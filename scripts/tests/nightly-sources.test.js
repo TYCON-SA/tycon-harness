@@ -565,6 +565,15 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   //    integrations/github/… (el control de verdad, check-core-neutrality.js, tampoco cuenta lo de integrations/)
   assert.deepStrictEqual(nombresNuevos(lab('scripts/ci/controls-from-base.json', '{ "rules": [{ "path": "integrations/github/scripts/command-reader.js" }, { "path": "scripts/lib/nuevo.js" }] }'), names, core), []);
   assert.deepStrictEqual(nombresNuevos(lab('scripts/ci/x.json', '{ "path": "integrations/gitlab/a.js", "host": "gitlab" }'), names, core).map((x) => x.archivo), ['scripts/ci/x.json'], 'fuera de la ruta, el nombre cuenta');
+  // 🔴 cambiar o mover una línea que ya nombraba una plataforma no suma ningún nombre: se cuenta por archivo, y frena
+  //    sólo si sube (cambiar de lugar un comentario que ya nombraba a GitHub frenaba a cualquier pedido)
+  const cambio = (archivo, menos, mas) => `diff --git a/${archivo} b/${archivo}\n--- a/${archivo}\n+++ b/${archivo}\n@@ -1,${menos.length} +1,${mas.length} @@\n${menos.map((x) => `-${x}`).join('\n')}\n${mas.map((x) => `+${x}`).join('\n')}\n`;
+  assert.deepStrictEqual(nombresNuevos(cambio('scripts/metrics/x.js', ["// en GitHub, un permiso aparte"], ['// la credencial va en el entorno;', "// en GitHub, un permiso aparte"]), names, core), [], 'mover una línea que ya lo nombraba no frena');
+  assert.deepStrictEqual(nombresNuevos(cambio('scripts/metrics/x.js', ["const h = 'github.com';"], ["const host = 'github.com';"]), names, core), [], 'cambiar una línea que ya lo nombraba no frena');
+  // sube: frena el archivo, con las líneas que entran (no se sabe cuál de las dos es la nueva)
+  const sube = nombresNuevos(cambio('scripts/metrics/x.js', ["const h = 'github.com';"], ["const h = 'github.com';", "const g = 'gitlab.com';"]), names, core);
+  assert.deepStrictEqual([...new Set(sube.map((x) => x.archivo))], ['scripts/metrics/x.js'], 'una línea más que nombra una plataforma sí frena');
+  assert.ok(sube.some((x) => x.linea.includes('gitlab.com')), 'el rojo trae la línea nueva');
   // el diff real de la historia
   const real = diffReal();
   // sin base no hay diff que mirar: no medido, nunca verde
@@ -1216,17 +1225,25 @@ const EXCLUIDOS = ['pipelines/operations/github/README.md', 'pipelines/operation
 /** Las líneas agregadas a un archivo del núcleo que nombran una plataforma. */
 function nombresNuevos(diff, names, core) {
   const re = new RegExp(`\\b(${names.join('|')})\\b`, 'i');
-  const out = [];
+  // por archivo: las líneas que entran y nombran una plataforma, y cuántas de esas salen. Cambiar o mover una línea que
+  // ya la nombraba no suma ninguna; frena el archivo donde suben, como el techo por archivo de check-core-neutrality.js
+  const porArchivo = new Map();
   let archivo = null;
   for (const l of diff.split('\n')) {
     const m = l.match(/^\+\+\+ b\/(.+)$/);
     if (m) { archivo = m[1]; continue; }
-    if (!archivo || !l.startsWith('+') || l.startsWith('+++')) continue;
+    if (/^--- /.test(l)) continue;
+    if (!archivo || !/^[+-]/.test(l) || l.startsWith('+++')) continue;
     // fuera del núcleo: la regla de check-core-neutrality.js, más lo que el AC16 pide nombrar (el README de la noche de
     // GitHub y el ejemplo) y los registros de la corrida, que no son código
     if (!core(archivo) || EXCLUIDOS.includes(archivo) || /^(stories|\.advisors)\//.test(archivo)) continue;
     // una ruta a la carpeta de un conector (`integrations/<nombre>/…`) no es un nombre: tampoco la cuenta la regla
-    if (re.test(l.replace(/\bintegrations\/[\w.-]+\//g, 'integrations/<conector>/'))) out.push({ archivo, linea: l.slice(1).trim() });
+    if (!re.test(l.replace(/\bintegrations\/[\w.-]+\//g, 'integrations/<conector>/'))) continue;
+    const c = porArchivo.get(archivo) || { entran: [], salen: 0 };
+    if (l.startsWith('+')) c.entran.push(l.slice(1).trim()); else c.salen++;
+    porArchivo.set(archivo, c);
   }
+  const out = [];
+  for (const [a, c] of porArchivo) if (c.entran.length > c.salen) for (const linea of c.entran) out.push({ archivo: a, linea });
   return out;
 }
