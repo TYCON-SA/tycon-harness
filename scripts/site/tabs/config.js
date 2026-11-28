@@ -558,7 +558,12 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
       const extras = {};
       if (!base2) {
         base2 = fuentes.config();
-        if (est.bandaConfig) extras.ultimoBueno = M('config.ultimoBueno', { desde: views.hora(est.bandaConfig.desde), motivo: est.bandaConfig.motivo });
+        if (est.bandaConfig) {
+          extras.ultimoBueno = M('config.ultimoBueno', { desde: views.hora(est.bandaConfig.desde), motivo: est.bandaConfig.motivo });
+          // el instante aparte, con el pedazo en UTC que lo dice: la pantalla lo cambia por la hora de quien mira
+          const desde = new Date(est.bandaConfig.desde);
+          if (Number.isFinite(desde.getTime())) { extras.ultimoBuenoDesde = desde.toISOString(); extras.ultimoBuenoHoraUtc = views.hora(est.bandaConfig.desde); }
+        }
         else { extras.vencido = M('config.peopleVencio'); v.soloLectura = true; v.motivo = extras.vencido; }
         v.borrador = { people: clone((base2 && base2.people) || {}) };
       }
