@@ -1,7 +1,7 @@
 {
   "agent": "tycon-ac-coverage-checker",
   "file": "agents/tycon-ac-coverage-checker.md",
-  "hash": "0b508759d1719de6dac86998033fb8f5450001f7",
+  "hash": "b91f92623c2ec34ff03c6f7da69d8b4503b2cb52",
   "passed": 6,
   "total": 6,
   "score": 1,

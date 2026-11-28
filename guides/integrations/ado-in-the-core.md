@@ -177,7 +177,7 @@ De `agents/tycon-retrospective-capturer.md`, cuando el repo vive en Azure DevOps
 
    - si el repo expone el estado de su CI (`az pipelines runs list`, `gh run list`): un run **failed**
      sobre la rama de integración dentro de la ventana. 🔴 La ausencia de un run en el LISTADO no es
-     evidencia de que no existió (el listado laguea minutos) — ver la regla ADO del `CLAUDE.md`.
+     evidencia de que no existió (el listado laguea minutos) — es la regla de la plataforma (`integrations/azure-devops/rules.md`): un listado no es evidencia de lo que no muestra.
 
 ## El tablero (`/tycon-dashboard`): lanzarlo y seguirlo
 
