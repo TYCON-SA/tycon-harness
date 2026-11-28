@@ -230,6 +230,11 @@ hallazgos. El paquete hace explícito quién decide que corran, y el pipeline lo
   sincronizadores de los bloques del núcleo (`scripts/setup/sync-claude-md-blocks.sh` y `.ps1`,
   `scripts/setup/agents-md-blocks.js`), que preguntan qué paquetes están activos a `scripts/lib/pack-pieces.js blocks
   --json`. Un bloque de paquete no tiene variantes por herramienta ni por estilo.
+- **`guides/advisor-rules-catalog.md`** (opcional): el catálogo de reglas de los revisores del paquete, con el formato del
+  catálogo del núcleo (`guides/advisor-rules-catalog.md`: secciones «## Nombre (paquete <p>) — `revisor`» y una fila por
+  regla). Los lectores del catálogo (`scripts/lib/rules-catalog.js`) suman al del núcleo el de cada paquete que trae el
+  arnés: el cartel de un crítico nombra la regla en llano y la poda la ve definida. Las reglas de un paquete no van en
+  el catálogo del núcleo.
 - **`reviewer-notes/`** (opcional, sin declararla en el manifiesto): las notas del paquete para los revisores del
   **núcleo**, una por revisor: `reviewer-notes/<revisor>.md`, con el nombre exacto del revisor de `agents/`. El
   revisor del núcleo queda neutro, y lo de un stack (el logger de un framework que no tiene `BeginScope`, la forma de

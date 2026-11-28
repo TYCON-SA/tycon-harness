@@ -126,7 +126,8 @@ function parseCatalog() {
   if (!fs.existsSync(CATALOG_PATH)) {
     throw new Error(`Catalog not found: ${CATALOG_PATH}`);
   }
-  const content = fs.readFileSync(CATALOG_PATH, 'utf8');
+  // el del núcleo y, detrás, el de cada paquete del árbol: las reglas de un revisor de paquete viven en el suyo
+  const content = catalogoDeReglas.textoDelCatalogo({ raiz: GUIDES_DIR }).texto;
 
   // Detectar IDs retirados primero (para no contarlos como activos).
   const retired = new Set();
@@ -190,7 +191,7 @@ function parseCatalog() {
   // ── Overlay de DEFINICIONES ──────────────────────────────────────────────────────
   // El dueño de una regla es quien la DEFINE, no quien la menciona primero. Y una regla definida
   // que nadie menciona en prosa existe igual: sin este overlay, las de `I18N` quedarían fuera.
-  const def = catalogoDeReglas.leer({ catalogo: CATALOG_PATH });
+  const def = catalogoDeReglas.leer({ raiz: GUIDES_DIR });
   let definedPairs = null, collisions = [];
   let reusedIds = [];
   if (def.estado === 'medido') {

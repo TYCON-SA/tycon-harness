@@ -21,6 +21,10 @@ my-pack/
 A pack can also bring `skills/`, `guides/`, `templates/` and `claude-md-blocks/`. The full manifest format is in
 [agent-architecture.md](agent-architecture.md), section «Paquetes de revisores».
 
+**The pack's rules catalog.** Your reviewers' rules go in the pack's `guides/advisor-rules-catalog.md`, with the format
+of the core catalog (one section «## Name (paquete <p>) — `reviewer`» per reviewer and one row per rule). The harness
+reads it together with the core one: the card of a critical finding names the rule and the count sees it.
+
 **Notes for the core reviewers.** The core reviewers work for any stack. If in yours one of their rules is met in a
 different way (your framework has no `BeginScope` and a prefix in the message does the job; your host puts a prefix on
 the routes), the pack brings `reviewer-notes/<reviewer>.md`, one note per core reviewer, with its exact name. With the

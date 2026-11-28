@@ -21,6 +21,10 @@ mi-paquete/
 Un paquete puede traer además `skills/`, `guides/`, `templates/` y `claude-md-blocks/`. El formato completo del
 manifiesto está en [agent-architecture.md](agent-architecture.md), sección «Paquetes de revisores».
 
+**El catálogo de reglas del paquete.** Las reglas de tus revisores van en `guides/advisor-rules-catalog.md` del
+paquete, con el formato del catálogo del núcleo (una sección «## Nombre (paquete <p>) — `revisor`» por revisor y una fila
+por regla). El arnés lo lee junto al del núcleo: el cartel de un hallazgo crítico nombra la regla y el conteo la ve.
+
 **Las notas para los revisores del núcleo.** Los revisores del núcleo sirven para cualquier stack. Si en el tuyo una
 de sus reglas se cumple de otra forma (tu framework no tiene `BeginScope` y un prefijo en el mensaje cumple; tu host
 pone un prefijo en las rutas), el paquete trae `reviewer-notes/<revisor>.md`, una nota por revisor del núcleo, con su

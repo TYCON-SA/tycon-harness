@@ -24,10 +24,12 @@ const REVIEWERS = path.join('adapters', 'codex', 'agents');
 const CLIENT_PACK = path.join('packs', 'clients', 'pack.json');
 
 // Los números cambian cuando una regla se agrega, se retira o se une a otra: se actualizan acá junto con el catálogo.
+// Son los del catálogo del NÚCLEO: las reglas de los revisores de un paquete viven en el catálogo de su paquete y no
+// cuentan acá.
 const EXPECTED = {
-  filas: 376,
-  reglas: 375,
-  identificadores: 373,
+  filas: 211,
+  reglas: 210,
+  identificadores: 208,
   i18n: 7,
   sinVerificacion: 8,
   retiradas: ['ACCOV-C9', 'REAL-C5', 'REAL-W5', 'SPEC-W8'],

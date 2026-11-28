@@ -314,8 +314,16 @@ const i = t.findIndex((l) => /^ +ORPHANS \(/.test(l)); const ids = [];
 if (i >= 0) for (let k = i + 1; k < t.length && !/^ +[A-Z-]+ \(\d+\)/.test(t[k]); k++) { const m = t[k].match(/^ {3,}([A-Z]+-[A-Z]*\d+[A-Za-z0-9-]*) +citado por/); if (m) ids.push(m[1]); }
 process.stdout.write(ids.join(" "));')"
 orph_cuentan=""
+# Lo mismo con las familias de bizuit y de nextjs-postgres: sus reglas viven en el catálogo de su paquete
+# (packs/<p>/guides/advisor-rules-catalog.md), y un revisor del núcleo que todavía las nombra no deja una regla huérfana
+# en un árbol sin ese paquete.
 for o in $orph_ids; do
-  case "$o" in XPAT-*) [ -d "$AQUI/packs/clients" ] && orph_cuentan="$orph_cuentan $o" ;; *) orph_cuentan="$orph_cuentan $o" ;; esac
+  case "$o" in
+    XPAT-*) [ -d "$AQUI/packs/clients" ] && orph_cuentan="$orph_cuentan $o" ;;
+    DOTNET-*|HTTP-*|MIGRATION-*|NEXT-*|REACT-*|SIGNALR-*|SIGNALRC-*|WIRING-*|WORKER-*) [ -d "$AQUI/packs/bizuit" ] && orph_cuentan="$orph_cuentan $o" ;;
+    AUTH-*|DRIZZLE-*|NEXTSEC-*|TENANT-*) [ -d "$AQUI/packs/nextjs-postgres" ] && orph_cuentan="$orph_cuentan $o" ;;
+    *) orph_cuentan="$orph_cuentan $o" ;;
+  esac
 done
 if echo "$fila_c9" | grep '~~ACCOV-C9~~' >/dev/null && echo "$fila_c9" | grep 'RETIRADA 2026-09-16' >/dev/null \
    && [ "$rd" = "0" ] && [ "$bc" = "0" ] && [ -n "$zomb" ] && [ "$zomb" -le 1 ] && [ -n "$orph" ] && [ -z "$orph_cuentan" ] && [ -z "$c9_listado" ]; then
