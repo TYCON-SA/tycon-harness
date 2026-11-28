@@ -29,6 +29,12 @@
 #     constancia no tapa un rojo que viene de otra regla. La firma `approve` la da el dueño: desde una sesión, con su «Sí»
 #     en la ventana de permiso; con `--terminal`, en una terminal de verdad, como `marker.js runtime-waiver`. El rojo
 #     imprime el comando exacto;
+#   · con dos o más archivos de regla cambiados, una pasada más por cada lista cambiada que la base tiene: sólo ésa en
+#     su versión de la base y lo demás del pedido, hasta el primer rojo. Así se ve la lista que afloja lo que trae otro
+#     archivo de regla del mismo pedido (algo nuevo del código de un control o de otra lista), que la pasada de la base
+#     no ve porque los vuelve a los dos. Límites conocidos: una excepción escrita en el código mismo de un control no se
+#     separa así (el código se vuelve entero, no de a un archivo); y sacar una excepción de la lista junto con el código
+#     que ya no la necesita puede frenar y pedir la constancia;
 #   · borrar una regla o un workflow que la base tiene es un aflojamiento;
 #   · borrar o cambiar una constancia del dueño que el ancestro tiene (un archivo de una carpeta de constancias, o un
 #     renglón de un registro .jsonl) pide la constancia del dueño, como una regla con «sign_on_change»: se compara lo que
@@ -1071,8 +1077,25 @@ function cmdRun() {
 
     // ninguna pasada corrió (todas «no aplica», o el inventario no trae): no se midió nada, y eso no es verde
     if (!baseRes.length) reasons.push('no corrió ninguna pasada del inventario desde la base: no medido no es verde');
-    const baseRed = baseRes.some((r) => !r.ok) || baseProblemsOfPr.length > 0;
     const prRed = prRes.some((r) => !r.ok);
+    // Con dos o más archivos de regla cambiados, una lista puede aflojar lo que trae otro archivo de regla del mismo
+    // pedido: permite algo nuevo del código de un control o de otra lista. La pasada de la base devuelve los dos a la base
+    // y no ve lo nuevo. Una pasada más por cada lista que la base tiene: sólo ésa en su versión de la base y todo lo demás
+    // del pedido; si frena y la del pedido pasa, esa lista afloja algo y pide la constancia. Se vuelven de a una las
+    // listas, no el código: un control y su biblioteca cambian juntos, y uno solo en la base se rompe sin aflojar nada
+    const reglas = new Set(a.rules);
+    const esLista = (p) => /\.(json|jsonl|ya?ml|txt)$/i.test(p);
+    const enLaPunta = a.changed.filter((p) => reglas.has(p) && blobOf(a.root, a.tip, p));
+    const listas = enLaPunta.filter((p) => esLista(p) && blobOf(a.root, a.base, p));
+    let unaRed = false;
+    const baseYaFrena = baseRes.some((r) => !r.ok) || baseProblemsOfPr.length > 0;
+    if (!armed.same && !prRed && !baseYaFrena && enLaPunta.length >= 2) {
+      for (const p of listas) {
+        const una = armPair(a, work, [p], `la base ${short(a.base)} sólo en ${p}`);
+        if (runPass(a, work, `la base ${short(a.base)} sólo en ${safe(p)}`, una.tip, una.base).some((r) => !r.ok)) { unaRed = true; break; }
+      }
+    }
+    const baseRed = baseYaFrena || unaRed;
     // mezclado con la base, el pedido trae también lo que main endureció: el rojo puede venir de ahí, no del pedido
     if (prRed) reasons.push(`la pasada del pedido frena: ${prRes.filter((r) => !r.ok).map((r) => r.name).join(', ')}${a.mezclado ? ' (se midió mezclado con la base: el rojo puede venir de una regla que main endureció; traé main para verlo en tu rama)' : ''}`);
     // una aprobación por delegación nueva (su hash no está en la base) ya no vale, salvo la refirma tras traer main que el
