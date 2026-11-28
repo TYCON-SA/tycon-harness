@@ -413,7 +413,7 @@ const SIGNATURES = Object.freeze([
   { id: 'autonomy-resume', approves: 'volver al modo autónomo una ejecución que el control de cierre detuvo, con las vueltas en cero', command: 'marker.js resume-autonomy', otherSession: otraSinDelegar('autonomy-resume'),
     terminal: 'marker.js resume-autonomy --terminal --for-session <id>',
     clickDelDueno: true, descripciones: Object.freeze(['La sesión vuelve a correr los controles y sigue arreglando sola, con vueltas nuevas', 'La sesión queda detenida hasta que entres a ella']) },
-  { id: 'save', approves: 'abrir el pull request: los pull requests y el push a una rama compartida; el commit de la corrida, sólo si el perfil pide que lo firme la coordinadora', command: 'marker.js approve-save [--for-session <D>]', otherSession: 'yes', terminal: 'marker.js approve-save --terminal --for-session <D>' },
+  { id: 'save', approves: 'abrir el pull request: los pull requests y el push a una rama compartida; el commit de la ejecución, sólo si el perfil pide que lo firme la coordinadora', command: 'marker.js approve-save [--for-session <D>]', otherSession: 'yes', terminal: 'marker.js approve-save --terminal --for-session <D>' },
   { id: 'designation-confirm', approves: 'confirmar qué sesión es la coordinadora de esta máquina', command: 'delegated-signing.js confirm-designation', otherSession: 'no', terminal: 'delegated-signing.js confirm-designation --terminal' },
   // nombrar y retirar a la coordinadora: el click del dueño en la pestaña de esa sesión, nunca por delegación
   { id: 'designation-set', approves: 'nombrar a esta sesión coordinadora de la máquina', command: 'marker.js designate-relay', otherSession: 'no', terminal: 'marker.js designate-relay --terminal',
