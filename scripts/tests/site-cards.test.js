@@ -123,7 +123,7 @@ test('2.36-ListaBlanca_SoloCamposPermitidos: del modelo del tablero llegan el n�
   const medida = { estado: 'medido', valor: 7, medidos: 7, total: 9, unidad: 'conteo', den_etiqueta: 'stories', fecha: '2026-10-17T05:00:00Z',
     detalle: 'repo-del-cliente-secreto/story-9', titulo: `Diagnóstico con ${casa}/proyecto`, motivo: null, extra: { repos: ['cliente-x'] } };
   const p = fichas.proyectar(def, medida, {});
-  assert.deepStrictEqual(Object.keys(p).sort(), ['den', 'estado', 'fecha', 'formato', 'id', 'medidos', 'motivo', 'nivel', 'pestana', 'pregunta', 'total', 'unidad', 'valor'].sort());
+  assert.deepStrictEqual(Object.keys(p).sort(), ['den', 'estado', 'fecha', 'formato', 'id', 'medidos', 'momento', 'motivo', 'nivel', 'pestana', 'pregunta', 'total', 'unidad', 'valor'].sort());
   assert.ok(!/cliente|Users|Diagn/.test(JSON.stringify(p)), 'un texto de la fuente llegó al modelo');
   assert.strictEqual(p.valor, 7);
   const n = fichas.proyectar(def, { estado: 'no_medido', valor: null, motivo: `no se pudo leer la carpeta de la fuente «x» (${casa}/dash): no existe`, fecha: null }, {});

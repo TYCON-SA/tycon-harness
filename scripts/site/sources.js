@@ -151,6 +151,10 @@ const enlace = (x) => (typeof x === 'string' && /^https?:\/\/[^\s"'<>]+$/.test(x
 const fechaDe = (nombre) => { const m = String(nombre).match(/(\d{4}-\d{2}-\d{2})/); return m ? m[1] : null; };
 const diaUtc = (ms) => new Date(ms).toISOString().slice(0, 10);
 const fuente = (estado, codigo, fecha, extra = {}) => ({ estado, codigo: codigo || null, motivo: null, fecha: fecha || null, ...extra });
+// una fuente medida que sale de una foto: su día (para la antigüedad) y el momento en que se generó su dato (lo que se
+// muestra, en la hora de quien mira), si la foto lo trae
+const fuenteDeFoto = (f, extra = {}) => fuente('medido', null, f.fecha, { momento: f.momento || null, ...extra });
+const { momentoDeLaFoto } = require('./when.js');
 const noMedida = (codigo, fecha = null) => fuente('no_medido', codigo, fecha);
 const decodificar = (s) => { try { return decodeURIComponent(s); } catch { return s; } };
 // controles C0 y C1 y los separadores de línea U+2028/U+2029 (armados por código: escritos tal cual cortan la expresión)
@@ -254,7 +258,7 @@ function ultimaFoto(dir, patron, raiz = dir) {
   if (!dentroDe(raiz, ruta)) return { codigo: 'ilegible', fecha: fechaDe(ultimo) };
   const r = leerJsonDe(ruta);
   if (!r.doc) return { codigo: 'ilegible', fecha: fechaDe(ultimo) };
-  return { fecha: fechaDe(ultimo), doc: r.doc, nombres };
+  return { fecha: fechaDe(ultimo), momento: momentoDeLaFoto(r.doc), doc: r.doc, nombres };
 }
 
 /** La foto de un día dado (para «rojo de esta noche»). */
@@ -455,8 +459,8 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
       if (f.codigo === 'ilegible') log(`la foto ${dir}/${patron}${f.fecha ? ` del ${f.fecha}` : ''} no se pudo leer`);
       return { fuente: noMedida(f.codigo, f.fecha) };
     }
-    if (edad(f.fecha) > edadMax(dir, patron)) return { fuente: noMedida('fuente_vieja', f.fecha), vieja: true };
-    return { ok: true, doc: f.doc, fecha: f.fecha, abs };
+    if (edad(f.fecha) > edadMax(dir, patron)) return { fuente: { ...noMedida('fuente_vieja', f.fecha), momento: f.momento || null }, vieja: true };
+    return { ok: true, doc: f.doc, fecha: f.fecha, momento: f.momento, abs };
   }
   const largo = (r) => (isObject(r) && r.motivo == null && Array.isArray(r.valor) ? r.valor.length : (isObject(r) && r.motivo == null && Number.isFinite(r.valor) ? r.valor : null));
   const ayerDe = (fecha) => diaUtc(Date.parse(`${fecha}T00:00:00Z`) - DIA);
@@ -473,7 +477,7 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
       vivas = {};
       for (const x of vp.valor) if (isObject(x) && texto(x.proyecto)) vivas[decodificar(texto(x.proyecto))] = Array.isArray(x.ids) ? x.ids.length : 0;
     }
-    m.dependencias = fuente('medido', null, dep.fecha, {
+    m.dependencias = fuenteDeFoto(dep, {
       rubros: { nuevos: largo(rub.nuevos), aceptadas_sin_resolver: largo(rub.aceptadas_sin_resolver), rechazadas_sin_deuda: largo(rub.rechazadas_sin_deuda), pedidos_cerrados_con_vivas: largo(rub.pedidos_cerrados_con_vivas) },
       vivas_por_proyecto: vivas,
     });
@@ -483,13 +487,14 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
   const vig = foto('vigilante', 'vigilante-*.json');
   if (vig.ok) {
     const rub = isObject(vig.doc.resumen) && isObject(vig.doc.resumen.rubros) ? vig.doc.resumen.rubros : {};
-    m.vigilante = fuente('medido', null, vig.fecha, { pendientes: largo(rub.pendientes), aceptadas_sin_story: largo(rub.aceptadas_sin_story), productos: isObject(vig.doc.productos) ? Object.keys(vig.doc.productos).map((k) => texto(k, 60)).filter(Boolean) : [] });
+    m.vigilante = fuenteDeFoto(vig, { pendientes: largo(rub.pendientes), aceptadas_sin_story: largo(rub.aceptadas_sin_story), productos: isObject(vig.doc.productos) ? Object.keys(vig.doc.productos).map((k) => texto(k, 60)).filter(Boolean) : [] });
   } else m.vigilante = vig.fuente;
 
   // lo que hay que decidir, ficha por ficha, con el pedido que anota cada una (decisions.js): sin ninguna de las dos
   // fotos, no medido
   m.decisiones = dep.ok || vig.ok
     ? fuente('medido', null, [dep.ok && dep.fecha, vig.ok && vig.fecha].filter(Boolean).sort().pop(), {
+      momento: [dep.ok && dep.momento, vig.ok && vig.momento].filter(Boolean).sort().pop() || null,
       items: require('./decisions.js').itemsDeLasColas({ clon, fotos: { dependencias: dep.ok ? dep.doc : null, vigilante: vig.ok ? vig.doc : null }, dentroDe }) })
     : noMedida('sin_foto');
 
@@ -501,7 +506,7 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
     const rojos = rojosDelBanco(banco.doc);
     // 🔴 una foto sin `results` no es «0 rojos»: es una foto que no se pudo leer
     if (rojos === null) { m.banco = noMedida('ilegible', banco.fecha); log(`la foto del banco del ${banco.fecha} no trae results`); }
-    else m.banco = fuente('medido', null, banco.fecha, { rojos, total: num(banco.doc.ran), ayer: ayer && rojosDelBanco(ayer) ? { fecha: ayerDe(banco.fecha), rojos: rojosDelBanco(ayer) } : null });
+    else m.banco = fuenteDeFoto(banco, { rojos, total: num(banco.doc.ran), ayer: ayer && rojosDelBanco(ayer) ? { fecha: ayerDe(banco.fecha), rojos: rojosDelBanco(ayer) } : null });
   } else m.banco = banco.fuente;
   const suites = foto('controls-bench', 'suites-*.json', { sinCarpeta: 'no_corre_banco' });
   // 🔴 suites-report.js deja en `failures` también las suites NO medidas, con la marca «(no-medida)»: no son rojas
@@ -510,14 +515,14 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
   if (suites.ok && nombresSuites(suites.doc) === null) { m.suites = noMedida('ilegible', suites.fecha); log(`la foto de las suites del ${suites.fecha} no trae failures`); }
   else if (suites.ok) {
     const ayer = fotoDelDia(suites.abs, 'suites-*.json', ayerDe(suites.fecha), clon, log);
-    m.suites = fuente('medido', null, suites.fecha, {
+    m.suites = fuenteDeFoto(suites, {
       rojas: nombresSuites(suites.doc) || [], sin_medir: Array.isArray(suites.doc.unmeasured) ? suites.doc.unmeasured.length : 0,
       total: num(suites.doc.corridas) ?? (Array.isArray(suites.doc.ran) ? suites.doc.ran.length : null),
       ayer: ayer && nombresSuites(ayer) ? { fecha: ayerDe(suites.fecha), rojas: nombresSuites(ayer) } : null,
     });
   } else m.suites = suites.fuente;
   const examen = foto('controls-bench', 'examen-*.json', { sinCarpeta: 'no_corre_banco' });
-  m.examen = examen.ok ? fuente('medido', null, examen.fecha, { fallos: num(examen.doc.failed), completo: examen.doc.estado === 'completo' }) : examen.fuente;
+  m.examen = examen.ok ? fuenteDeFoto(examen, { fallos: num(examen.doc.failed), completo: examen.doc.estado === 'completo' }) : examen.fuente;
 
   // datos declarados
   const decl = jsonDelClon('scripts', 'nightly', 'dashboard', 'declared.json');
@@ -547,6 +552,7 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
   const dirProy = path.join(dash, 'proyectos');
   const proyectos = [];
   let fechaProy = null;
+  let momentoProy = null;
   let ilegibles = 0;
   try {
     for (const n of fs.readdirSync(dirProy).filter((x) => x.endsWith('.json')).sort()) {
@@ -556,15 +562,17 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
       if (!isObject(d) || !texto(d.proyecto) || !texto(d.repo)) { ilegibles += 1; log(`la foto por proyecto ${n} no se pudo leer o no tiene proyecto y repo`); continue; }
       const fecha = texto(d.generated_at, 10);
       const vieja = !fecha || edad(fecha) > EDAD_MAXIMA_SIN_DECLARAR;
+      const momentoFoto = momentoDeLaFoto(d);
       if (fecha && !vieja && (!fechaProy || fecha > fechaProy)) fechaProy = fecha;
-      proyectos.push({ proyecto: decodificar(texto(d.proyecto)), repo: texto(d.repo), fecha, vieja, stories: (Array.isArray(d.stories) ? d.stories : []).filter(isObject).map((s) => ({ grupo: texto(s.grupo, 30), canonico: texto(s.canonico, 30), dias_en_estado: num(s.dias_en_estado) })),
+      if (momentoFoto && !vieja && (!momentoProy || momentoFoto > momentoProy)) momentoProy = momentoFoto;
+      proyectos.push({ proyecto: decodificar(texto(d.proyecto)), repo: texto(d.repo), fecha, momento: momentoFoto, vieja, stories: (Array.isArray(d.stories) ? d.stories : []).filter(isObject).map((s) => ({ grupo: texto(s.grupo, 30), canonico: texto(s.canonico, 30), dias_en_estado: num(s.dias_en_estado) })),
         epicas: (Array.isArray(d.epicas) ? d.epicas : []).filter(isObject).map((e) => ({ id: texto(String(e.id == null ? '' : e.id), 40), titulo: sinDatos(texto(e.titulo, 120)), estimacion: estimacionDe(e.estimacion) })),
         estimaciones: isObject(d.cobertura) ? estimacionesDe(d.cobertura.estimaciones) : null });
     }
     if (!proyectos.length) m.proyectos = noMedida(ilegibles ? 'ilegible' : 'sin_foto');
     // hay_al_dia: si el nocturno de métricas dejó alguna foto al día; viaja aparte porque la vista de una persona recorta
     // la lista a sus productos y sin esto no podría decir «sus repos no usan stories del arnés»
-    else m.proyectos = fuente('medido', ilegibles ? 'parcial' : null, fechaProy, { lista: proyectos, ilegibles, hay_al_dia: proyectos.some((x) => !x.vieja) });
+    else m.proyectos = fuente('medido', ilegibles ? 'parcial' : null, fechaProy, { momento: momentoProy, lista: proyectos, ilegibles, hay_al_dia: proyectos.some((x) => !x.vieja) });
   } catch (e) {
     m.proyectos = noMedida(e.code === 'ENOENT' ? 'sin_foto' : 'ilegible');
     if (e.code !== 'ENOENT') log(`la carpeta de fotos por proyecto no se pudo leer (${e.code || e.message})`);
@@ -585,18 +593,18 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
         main: codigoDe(p.main),
       };
     }
-    m.despliegues = fuente('medido', null, desp.fecha, { productos });
+    m.despliegues = fuenteDeFoto(desp, { productos });
   } else m.despliegues = desp.fuente;
 
   // lo que deja la noche para el sitio: pull requests y pedidos asignados
   const prs = foto('open-prs', 'open-prs-*.json');
   if (prs.ok && prs.doc.estado === 'medido' && Array.isArray(prs.doc.prs)) {
-    m.prs = fuente('medido', null, prs.fecha, { lista: prs.doc.prs.filter(isObject).map((p) => ({ numero: num(p.numero), proyecto: texto(p.proyecto), repo: texto(p.repo), dias: num(p.dias), autor: texto(p.autor, 200), enlace: enlace(p.enlace) })) });
+    m.prs = fuenteDeFoto(prs, { lista: prs.doc.prs.filter(isObject).map((p) => ({ numero: num(p.numero), proyecto: texto(p.proyecto), repo: texto(p.repo), dias: num(p.dias), autor: texto(p.autor, 200), enlace: enlace(p.enlace) })) });
   } else if (prs.ok && prs.doc.estado === 'medido') { m.prs = noMedida('ilegible', prs.fecha); log(`la foto de PR del ${prs.fecha} dice medido y no trae la lista`); }
   else m.prs = prs.ok ? noMedida('no_medido_noche', prs.fecha) : prs.fuente;
   const asig = foto('assigned', 'assigned-*.json');
   if (asig.ok && asig.doc.estado === 'medido' && Array.isArray(asig.doc.pedidos)) {
-    m.pedidos = fuente('medido', null, asig.fecha, { lista: asig.doc.pedidos.filter(isObject).map((p) => ({ id: num(p.id), proyecto: texto(p.proyecto), tipo: texto(p.tipo, 40), estado: texto(p.estado, 40), asignado: texto(p.asignado, 200), dias: num(p.dias_en_estado), enlace: enlace(p.enlace), dependencias: p.dependencias === true, titulo: texto(p.titulo, 120) })),
+    m.pedidos = fuenteDeFoto(asig, { lista: asig.doc.pedidos.filter(isObject).map((p) => ({ id: num(p.id), proyecto: texto(p.proyecto), tipo: texto(p.tipo, 40), estado: texto(p.estado, 40), asignado: texto(p.asignado, 200), dias: num(p.dias_en_estado), enlace: enlace(p.enlace), dependencias: p.dependencias === true, titulo: texto(p.titulo, 120) })),
       // de los proyectos que la noche no pudo medir, sólo el nombre: el motivo trae texto de la plataforma
       sin_medir: (Array.isArray(asig.doc.proyectos_no_medidos) ? asig.doc.proyectos_no_medidos : []).filter(isObject).map((x) => texto(x.proyecto)).filter(Boolean).map(decodificar) });
   } else if (asig.ok && asig.doc.estado === 'medido') { m.pedidos = noMedida('ilegible', asig.fecha); log(`la foto de pedidos asignados del ${asig.fecha} dice medido y no trae la lista`); }
@@ -605,7 +613,7 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
   // ella, el Inicio dice lo de siempre
   const ret = foto('retros', 'retros-*.json');
   if (ret.ok && ret.fecha === hoy && ret.doc.estado === 'medido' && Array.isArray(ret.doc.pendientes)) {
-    m.retros = fuente('medido', null, ret.fecha, { pendientes: ret.doc.pendientes.filter(isObject).map((x) => ({ repo: texto(x.repo, 200), dias: num(x.dias), merge: typeof x.merge === 'string' && /^[0-9a-f]{7,40}$/.test(x.merge) ? x.merge : null })) });
+    m.retros = fuenteDeFoto(ret, { pendientes: ret.doc.pendientes.filter(isObject).map((x) => ({ repo: texto(x.repo, 200), dias: num(x.dias), merge: typeof x.merge === 'string' && /^[0-9a-f]{7,40}$/.test(x.merge) ? x.merge : null })) });
   } else if (ret.ok && ret.doc.estado === 'medido' && !Array.isArray(ret.doc.pendientes)) { m.retros = noMedida('ilegible', ret.fecha); log(`la foto de retrospectivas del ${ret.fecha} dice medido y no trae la lista`); }
   else m.retros = ret.ok ? noMedida('no_medido_noche', ret.fecha) : ret.fuente;
 
@@ -618,7 +626,7 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
   else if (par.doc.estado === 'sin_productos') m.paridad = noMedida('sin_productos', par.fecha);
   else if (!['medido', 'parcial'].includes(par.doc.estado)) m.paridad = noMedida('paridad_no_medida', par.fecha);
   else {
-    m.paridad = fuente('medido', null, par.fecha, { por_ruta: (Array.isArray(par.doc.por_ruta) ? par.doc.por_ruta : []).filter(isObject).map((x) => ({
+    m.paridad = fuenteDeFoto(par, { por_ruta: (Array.isArray(par.doc.por_ruta) ? par.doc.por_ruta : []).filter(isObject).map((x) => ({
       ruta: texto(x.ruta, 200), estado: ['medido', 'desde_disco', 'no_medido'].includes(x.estado) ? x.estado : 'no_medido',
       motivo: MOTIVOS_PARIDAD.has(x.motivo) ? x.motivo : null, divergencias: num(x.divergencias), vencidas: num(x.vencidas),
     })).filter((x) => x.ruta) });
@@ -633,13 +641,13 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
     const seal = require('../nightly/dashboard/seal.js');
     const s = seal.leer(html);
     // «completa» con la regla del aviso de la mañana: el sello no trae el campo, lo dicen sus partes
-    m.tablero = fuente('medido', null, s.sello ? texto(s.sello.generado, 10) : null, { sello: s.sello ? { generado: texto(s.sello.generado, 30), completo: seal.completo(s.sello) } : null });
+    m.tablero = fuente('medido', null, s.sello ? texto(s.sello.generado, 10) : null, { momento: s.sello ? momentoDeLaFoto(s.sello) : null, sello: s.sello ? { generado: texto(s.sello.generado, 30), completo: seal.completo(s.sello) } : null });
   }
 
   // cada fuente de sources.json, al día o no (la misma lectura de antigüedad que el tablero)
   m.sources = { lista: lista.filter((s) => !s.dir.startsWith('~')).map((s) => {
     const f = foto(s.dir, s.pattern);
-    return f.ok ? { id: texto(s.id, 60), estado: 'medido', codigo: null, fecha: f.fecha } : { id: texto(s.id, 60), ...f.fuente };
+    return f.ok ? { id: texto(s.id, 60), estado: 'medido', codigo: null, fecha: f.fecha, momento: f.momento || null } : { id: texto(s.id, 60), ...f.fuente };
   }) };
   m.umbrales = umbralesProyectados(sourcesCfg.thresholds);
   m.stateAgeDays = stateAgeDaysProjected(sourcesCfg.params);
