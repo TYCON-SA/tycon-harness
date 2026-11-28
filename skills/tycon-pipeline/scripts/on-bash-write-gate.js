@@ -775,7 +775,8 @@ function handleCarrilEHistoria(event, opts = {}) {
       return out;
     };
     let asigs = [];
-    try { asigs = require('./lib/command-vars.js').asignaciones(cmd); } catch (e) { logHookError(e); }
+    // (sólo si hay algo que resolver: leer las asignaciones recorre los heredocs, y cuesta)
+    if (/[$`]/.test(String(cmd))) { try { asigs = require('./lib/command-vars.js').asignaciones(cmd); } catch (e) { logHookError(e); } }
     // la palabra entera del shell desde donde empieza el destino: el lector corta en una comilla o en un blanco adentro
     // de un `$(…)` (`"$HOME"/x/$(echo a)/y` llega como `$HOME`)
     const palabraEntera = (texto, desde) => {
@@ -810,7 +811,8 @@ function handleCarrilEHistoria(event, opts = {}) {
       return piezas.join('\n');
     };
     const texto = String(cmd);
-    for (const t of extractWriteTargets(cmd, { keep: () => true })) {
+    // sin `$` ni comillas invertidas no hay destino sin resolver: no se vuelve a leer el comando (leerlo cuesta)
+    for (const t of /[$`]/.test(texto) ? extractWriteTargets(cmd, { keep: () => true }) : []) {
       if (!/[$`]/.test(t)) continue;
       const ex = expandirRuta(cmd, t);
       const palabras = [];
