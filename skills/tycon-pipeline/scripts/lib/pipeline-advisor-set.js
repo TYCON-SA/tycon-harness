@@ -396,13 +396,26 @@ function computeConditional(repo, files, extras = []) {
     out.push('tycon-e2e-realness-checker');
   }
 
-  // silent-failure-hunter: stack-agnostic. Trigger sobre .cs/.ts/.tsx que contengan
-  // keywords típicos de error handling. Si el diff toca código pero sin esos keywords,
-  // no aplica (no hay nada que hunt). Inspirado en ECC silent-failure-hunter,
-  // adaptado al stack TYCON (.NET / TS / React / Next.js).
-  if (anyContentMatches(csContents, /\b(try|catch|async|Task\.Run|BackgroundService|EnsureSuccess|JSON\.parse|throw new)/) ||
-      anyContentMatches(jsTsContents, /\b(try|catch|async|await|\.catch\(|JSON\.parse|throw new)/) ||
-      anyContentMatches(otherSrcContents, /\b(try|catch|except|raise|async|await|throw|rescue|recover|panic)\b|\bif err != nil\b/) ||
+  // silent-failure-hunter: cualquier lenguaje. Se lanza cuando las líneas agregadas manejan, descartan o tapan un
+  // error: las palabras de manejo de errores de cada lenguaje y las formas que no usan ninguna (descartar con `_`,
+  // `void f()`, `contextlib.suppress`, `runCatching`, `unwrap_or_default`, el `@` de PHP). Si el diff toca código sin
+  // nada de eso no hay qué cazar. La tabla de formas por lenguaje está en el texto del revisor.
+  // Los espacios dentro de una forma son `[ \t]`, nunca `\s`: con la bandera `m`, un `\s*` después de `^` recorre todos
+  // los renglones en blanco que siguen, y un archivo con muchos se vuelve cuadrático.
+  const esRust = (c) => /\.rs$/i.test(c.file);
+  const esSwift = (c) => /\.swift$/i.test(c.file);
+  const esPhp = (c) => /\.php$/i.test(c.file) && !/\.blade\.php$/i.test(c.file);
+  if (anyContentMatches(csContents, /\b(try|catch|async|await|Task\.Run|BackgroundService|EnsureSuccess|JSON\.parse|throw new)|(^|[ \t;{(])_[ \t]*=[ \t]*[\w.?]+[(<]/m) ||
+      anyContentMatches(jsTsContents, /\b(try|catch|async|await|\.catch\(|JSON\.parse|throw new)|\bvoid[ \t]+[\w.]+\(/) ||
+      // Error tragado y tarea lanzada sin esperar, en Python, Go, Java/Kotlin, Ruby, Swift y las terminaciones de la
+      // organización. Descartar con `_` (`_ = f()`, `v, _ :=`) sin calzar `=>` (el comodín de un `match`) ni `==`.
+      anyContentMatches(otherSrcContents, /\b(try|catch|except|raise|async|await|throw|rescue|recover|panic|suppress|runCatching|create_task|ensure_future|run_in_executor|runAsync|supplyAsync)\b|\berr != nil\b|^[ \t]*_[ \t]*=(?![=>])|,[ \t]*_[ \t]*:?=(?![=>])|\bgo[ \t]+(func\b|[\w.]+\()|\bThread(\.new\b|\()|\bGlobalScope\.launch\b/m) ||
+      // Las de Rust, Swift y PHP, sólo en su lenguaje (`Task {` es un tipo cualquiera en otro): `.ok()` también es `ResponseEntity.ok()` en Java, y `@` es un
+      // decorador o una anotación en otros (y una directiva en las plantillas Blade).
+      anyContentMatches(otherSrcContents.filter(esRust), /\.ok\(\)|\bunwrap_or(_default|_else)?\(|\blet[ \t]+_[ \t]*=(?![=>])|\b(tokio|thread|task)::spawn\b|\bErr\(_\)/) ||
+      anyContentMatches(otherSrcContents.filter(esSwift), /\bTask(\.detached)?[ \t]*\{/) ||
+      // el `@` de PHP fuera de un renglón de comentario de documentación (`* @Route(...)`, `* @covers ::f`)
+      anyContentMatches(otherSrcContents.filter(esPhp), /^(?![ \t]*(\*|\/\*))[^\n]*@[ \t]*\\?\$?\w+[ \t]*(\(|->|::|\[)/m) ||
       // PIPE-DETECT: en un guion no hay palabra clave que filtre — casi todo es «tragar un error»
       // (`|| true`, `2>/dev/null`, `set -e` ausente). Alcanza con que haya un `.sh` de producción;
       // la misma exclusión de pruebas que usa el re-loop (ADVISOR_AUDITED_SURFACE).

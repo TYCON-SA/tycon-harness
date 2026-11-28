@@ -723,40 +723,42 @@ Anti-patterns (lo que NO hace este advisor):
 
 ## Silent Failure Hunter — `tycon-silent-failure-hunter`
 
-Advisor condicional. Caza fallos silenciosos en código TYCON: catch vacíos, return null sin log, generic rethrow que pierde stack, `async void` en backend, fire-and-forget en paths críticos, `.catch(() => default)` en TS, log-and-forget, HttpClient sin EnsureSuccess, transactions sin rollback, JSON.parse sin try, SignalR handlers que tragan throws. Stack-aware: distingue Polly retry, OperationCanceledException en BackgroundService, event handlers WinForms/WPF legítimos, y `Assert.Throws<X>()` en tests. Inspirado en ECC silent-failure-hunter, adaptado al stack TYCON 2026-05-23.
+Advisor condicional, para cualquier lenguaje. Caza fallos silenciosos en el código que cambió: errores que pasan sin que nadie se entere. Las reglas son tres ideas —**error tragado**, **tarea lanzada sin esperar** y **valor por defecto que tapa una falla**— y el texto del revisor trae una tabla de formas típicas por lenguaje (C#, TypeScript/JavaScript, Go, Rust, Python, Java/Kotlin, PHP, Ruby, Swift, C/C++ y bash). Un lenguaje que no está en la tabla se revisa por las tres ideas. Distingue lo legítimo: pruebas que esperan un error, la cancelación pedida de una tarea, reintentos con espera, manejadores de eventos de una interfaz de escritorio, limpiezas que ignoran un error a propósito.
 
-**Trigger**: diff toca `.cs`/`.ts`/`.tsx` con keywords `try`/`catch`/`async`/`await`/`Task.Run`/`.catch(`/`EnsureSuccess`/`BackgroundService`/`JSON.parse`/`throw new`.
+**Trigger**: diff con código de producción (cualquier fuente de `code-files.js`, las terminaciones que suma la organización en `stack.code_extensions`, y los guiones `.sh`) cuyas líneas agregadas manejan, descartan o tapan un error: las palabras de manejo de errores de cada lenguaje (`try`/`catch`/`except`/`rescue`/`recover`/`if err != nil`/`async`/`await`…) y las formas que no usan ninguna: descartar con `_` (`_ = f()`, `v, _ :=`), `void f()`, `contextlib.suppress`, `runCatching`, lanzar sin esperar (`go f()`, `create_task`, `runAsync`, `GlobalScope.launch`, `Thread.new`), y en su lenguaje, `Task {` de Swift, las de Rust (`unwrap_or_default`, `.ok()`, `let _ =`, `tokio::spawn`, `Err(_)`) y el `@` de PHP (no en plantillas `.blade.php` ni en comentarios de documentación). Un `.sh` de producción alcanza solo. Las pruebas no cuentan.
 
 ### CRITICAL
 
 | ID | Nombre | Fix típico |
 |---|---|---|
-| **SILENT-C1** | Catch block vacío (`catch (Exception) { }`, `catch { }`, `catch (e) { }` con `e` no usado) | Log con context + decidir si propagar (rethrow) o retornar default DOCUMENTADO en contrato |
-| **SILENT-C2** | Catch que retorna default sin log ni razón documentada (`return null`, `return new List<T>()`, `return []`, `return undefined`) | Log con context + retornar default SOLO si el contrato lo permite + comentario explicando intent |
-| **SILENT-C3** | Generic rethrow que pierde stack trace (`throw new Exception("...")` sin passar inner exception) | C#: `throw new InvalidOperationException("msg", ex);` o `throw;` (re-throw preservando stack). TS: `throw new Error("msg", { cause: e });` |
-| **SILENT-C4** | `async void` en código NO-event-handler (plugin/service/hub/worker .NET) | Cambiar return type a `async Task`. Si REALMENTE fire-and-forget: `Task.Run(async () => { try { ... } catch (Exception ex) { _logger.LogError(ex, "..."); } })` |
-| **SILENT-C5** | Fire-and-forget en path transaccional/crítico (`_ = SomeAsync()`, `Task.Run(() => ...)` sin await, `someAsyncFn()` sin await en TS) | await + manejar exception. Si fire-and-forget es necesario por performance: wrapper con try/catch + log + métrica counter |
+| **SILENT-C1** | Error atrapado o descartado sin nada: bloque vacío (`catch { }`, `except: pass`), error descartado o encadenado sin valor que se use (`f rescue nil`, `.catch(() => {})`, `_ = f()` en Go, `let _ =` sobre un `Result`), `\|\| true` o `set +e` sobre un paso que importa en un guion | Registrar con contexto y decidir: propagar, o devolver un valor por defecto que el contrato diga en forma explícita |
+| **SILENT-C2** | Bloque que atrapa el error (`catch`/`except`/`rescue`) y lo convierte en un valor normal sin registro ni razón escrita (`return null`/`[]`/`None`). La forma encadenada a la llamada es W1 | Registrar con contexto; el valor por defecto sólo si el contrato lo permite, con un comentario que lo diga |
+| **SILENT-C3** | Error vuelto a lanzar perdiendo la causa original (en Python, sólo `from None` la borra: lanzar dentro de un `except` ya la encadena); `from None` es legítimo cuando el error nuevo ya nombra la causa | Encadenar la causa: C# `throw new X("…", ex)` o `throw;`; TS/JS `{ cause: e }`; Python `raise … from e`; Go `%w`; Java `new X("…", e)` |
+| **SILENT-C4** | Función asíncrona cuyo error no puede llegar a nadie (`async void` fuera de un manejador de interfaz) | Que devuelva algo que se pueda esperar (`async Task` en lugar de `async void`) y que quien llama lo espere |
+| **SILENT-C5** | Tarea lanzada sin esperar en un camino que importa (`_ = FooAsync()`, promesa sin `await`, `forEach(async …)`, `asyncio.create_task` sin guardar, `go f()` sin canal de error, `cmd &` sin `wait`) | Esperarla y manejar su error (`forEach(async …)` → `for … of` con `await` o `Promise.all`); si tiene que correr aparte, envolverla para que registre (y cuente) su fallo |
 
 ### WARNING
 
 | ID | Nombre | Fix típico |
 |---|---|---|
-| **SILENT-W1** | `.catch(() => default)` en TS/JS sin log (`.catch(() => [])`, `.catch(() => null)`) | `.catch(err => { logger.error('X failed', { context, err }); return []; })` o propagar |
-| **SILENT-W2** | Log-and-forget (`catch (ex) { _logger.LogError(ex, "..."); return null; }`) | Documentar el contrato del método en XML doc / JSDoc + agregar métrica/alarma. O propagar con `throw;` |
-| **SILENT-W3** | HttpClient `GetAsync`/`PostAsync` sin `EnsureSuccessStatusCode` ni check manual de `IsSuccessStatusCode` | `resp.EnsureSuccessStatusCode();` antes de leer Content, o branch explícito sobre IsSuccessStatusCode |
-| **SILENT-W4** | Transaction (`BeginTransaction()` + `tx.Commit()`) sin rollback en catch | `catch (Exception) { tx.Rollback(); throw; }` o usar `TransactionScope` |
-| **SILENT-W5** | `JSON.parse(x)` sin try/catch (especialmente sobre input de localStorage, fetch, postMessage, postman) | `try { JSON.parse(x) } catch (e) { logger.warn('bad JSON', { preview: x.slice(0,200), e }); return defaultValue; }` o usar schema validator (zod) |
-| **SILENT-W6** | SignalR client `.on()` async handler sin try/catch (TS `connection.on(...)` o C# `hub.On<T>(...)`) — throws en handler se pierden silencio | Wrappear handler con try/catch + log + métrica counter de handler fails con label del evento |
-| **SILENT-W7** | El fallo de una OPERACIÓN se colapsa en un `bool`/`null` que el controller traduce a UNA sola respuesta al usuario, cuando el método distingue internamente ≥2 causas con nombre propio (logs, excepciones o mensajes distintos por rama). El código sabía por qué falló y tiró el dato: el usuario lee «not found» ante un conflicto de concurrencia y la hipótesis correcta se descarta de un vistazo. Las TRES condiciones juntas — consumidor HTTP + una sola respuesta + ≥2 causas —, y los predicados (`Is*`/`Has*`/`Can*`/`Try*` con `out`) quedan fuera por nombre y por forma: medido sobre 6.939 `.cs` de 12 repos, sin la tercera hay 353 candidatos, con las tres 13 (deuda declarada). Owner: `tycon-silent-failure-hunter`. | Resultado discriminado (`enum`/record: `Updated`/`NotFound`/`Conflict`) y el controller mapea cada causa a su código y su mensaje (409 ante conflicto real) |
+| **SILENT-W1** | Valor por defecto encadenado a la llamada que falla, sin registro (`.catch(() => [])`, `runCatching { … }.getOrNull()`, `.unwrap_or_default()`, `x rescue 0`) | Registrar antes de devolver el valor, o propagar |
+| **SILENT-W2** | Se registra el error y se sigue como si nada (registro + `return null`/`[]`) | Escribir el contrato («devuelve vacío si falla») en la documentación de la función y sumar alarma o métrica; o propagar |
+| **SILENT-W3** | Respuesta HTTP usada sin mirar su código de estado (`GetAsync` sin `EnsureSuccessStatusCode`, `fetch` sin `res.ok`, `requests` sin `raise_for_status()`) | Mirar el estado antes de usar el cuerpo, o manejar cada caso |
+| **SILENT-W4** | Transacción sin deshacer en el manejo de error | Deshacer y propagar, o la forma que deshace sola (`TransactionScope`, `with conn:`, `defer tx.Rollback()`) |
+| **SILENT-W5** | Datos de afuera leídos sin manejar que vengan mal (`JSON.parse` sobre `localStorage`, `fetch` o `postMessage`) | Atrapar el error de lectura, registrar una muestra corta y devolver un valor definido, o validar con un esquema |
+| **SILENT-W6** | Manejador asíncrono de eventos o mensajes sin manejo de error propio (SignalR `connection.on`, socket.io, `EventEmitter.on` con `async`): según la biblioteca, el fallo queda absorbido o como un rechazo que nadie atiende, y el evento se pierde | Envolver el cuerpo para que registre el fallo con el nombre del evento (y lo cuente) |
+| **SILENT-W7** | El fallo de una OPERACIÓN se colapsa en un `bool`/`null` que el controlador traduce a UNA sola respuesta al usuario, cuando la función distingue por dentro ≥2 causas con nombre propio (registros, errores o mensajes distintos por rama). El código sabía por qué falló y tiró el dato: el usuario lee «not found» ante un conflicto de concurrencia y la hipótesis correcta se descarta de un vistazo. Las TRES condiciones juntas — consumidor HTTP + una sola respuesta + ≥2 causas —, y las preguntas (`Is*`/`Has*`/`Can*`/`Try*` con parámetro de salida) quedan fuera por nombre y por forma: medido sobre un código .NET grande, sin la tercera condición sale un candidato cada veinte archivos, y con las tres queda menos del 4 % de esos (deuda declarada). Owner: `tycon-silent-failure-hunter`. | Un resultado que diga la causa (`enum`/record/tipo suma: `Updated`/`NotFound`/`Conflict`) y el controlador traduce cada causa a su código y su mensaje (409 ante el conflicto real) |
 
 ### Anti-patterns como advisor (false positives a NO flagear)
 
-- ❌ NO flagear `catch { /* expected */ }` con comentario justificando — el comentario ES la documentación.
-- ❌ NO flagear `Assert.Throws<X>(...)` en tests xUnit o `expect(() => ...).toThrow()` en vitest.
-- ❌ NO flagear `catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)` en BackgroundService — cancelación es flow normal.
-- ❌ NO flagear Polly `Policy.Handle<X>().WaitAndRetryAsync(...)` — es resilience pattern legítimo, no silent failure.
-- ❌ NO flagear event handlers `private async void Button_Click(...)` en WinForms/WPF. En backend TYCON (plugins, workers, hubs) sí flagear.
-- ❌ NO inventar fixes sin saber el contrato del método. Si dudás del intent, flageá como "needs review" no como fix concreto.
+- ❌ NO flagear un error ignorado con su razón escrita (`catch { /* esperado: … */ }`) — el comentario ES la documentación.
+- ❌ NO flagear las pruebas que esperan un error (`Assert.Throws<X>()`, `toThrow()`, `pytest.raises`, `assertThrows`).
+- ❌ NO flagear la cancelación pedida de una tarea (`OperationCanceledException` con el token cancelado, `asyncio.CancelledError` que se vuelve a lanzar, `context.Canceled`).
+- ❌ NO flagear una política de reintentos con espera (Polly, `tenacity`) mientras el último fallo termine visible.
+- ❌ NO flagear `async void` en un manejador de eventos de una interfaz de escritorio. En un servicio, un trabajador de fondo o un servidor, sí.
+- ❌ NO flagear en un guion la limpieza que ignora un error a propósito (`rm -f tmp || true`), la pregunta de si algo existe (`command -v x >/dev/null 2>&1`, `grep -q`), el «no encontré» o «distinto» que es la respuesta (`grep -c … || true`, `diff … || true`), ni un `2>/dev/null` sobre algo cuyo código de salida sí se mira.
+- ❌ NO responder «limpio» porque el lenguaje no está en la tabla: se revisa por las tres ideas.
+- ❌ NO inventar fixes sin saber el contrato de la función. Si dudás de la intención, marcalo como "needs review", no como fix concreto.
 
 ---
 
