@@ -231,10 +231,12 @@ function volcadoCompleto(sid, inicio, { story, repo, pasos, rojo, esquema }) {
     // la carpeta de trabajo es la de un dev, no una «acme»: el arnés lee esas como laboratorio (así se llaman sus pruebas)
     marker: { storyId: story, storyPath: `/home/dev/proyectos/specs/story-${story}-una-mejora.md`, repoPath: `/home/dev/proyectos/${repo}`, sessionId: sid, startedAt: m(0), lastTouch: m(120),
       ...(esquema === 2 ? { stepScheme: 2 } : {}), stepsCompleted: ids, stepsPending: [], stepTimings: tiempos,
-      iterations: llegoARevisores ? { 1: { ts: m(60) }, 2: { ts: m(85) } } : {} },
+      iterations: llegoARevisores ? { 1: { ts: m(78) }, 2: { ts: m(96) } } : {} },
+    // el control de compilar y el de pruebas corren dentro de Implementar (minutos 50 a 58), después de aprobar el plan;
+    // las vueltas de revisores, en Revisores y después de Hallazgos
     gates: [
-      { ts: m(20), sessionId: sid, check: 'build', status: 'green', exit: 0, durationMs: 11000 },
-      { ts: m(40), sessionId: sid, check: 'tests', status: rojo ? 'red:exit=1' : 'green', exit: rojo ? 1 : 0, durationMs: 61000 },
+      { ts: m(55), sessionId: sid, check: 'build', status: 'green', exit: 0, durationMs: 11000 },
+      { ts: m(57), sessionId: sid, check: 'tests', status: rojo ? 'red:exit=1' : 'green', exit: rojo ? 1 : 0, durationMs: 61000 },
     ],
     costo: { spawns, adhoc: 0, iteraciones: llegoARevisores ? 2 : 0, por_tipo: porTipo },
     revisores: { estado: 'medido', fuente: 'hilo_guardado', lanzamientos: spawns, con_resultado: spawns, sin_resultado: 0, no_ubicados: 0, fuera_del_registro: 0, con_tokens: spawns,
