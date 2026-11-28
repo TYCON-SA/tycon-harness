@@ -2885,7 +2885,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
     if (ftd && ftd.firstChild && ftd.firstChild.nodeType === 3) ftd.firstChild.nodeValue = fd;
     // la semana de abajo, también del día de quien mira: el servidor la cuenta por el día UTC, y el domingo a la noche
     // de Argentina ya es lunes en UTC
-    var fsm = ftd ? ftd.querySelector('small') : null, fsl = fsm ? semanaLocal(C[fk]) : null;
+    var fsm = ftd && typeof ftd.querySelector === 'function' ? ftd.querySelector('small') : null, fsl = fsm ? semanaLocal(C[fk]) : null;
     if (fsm && fsl) fsm.textContent = semanaVisible(fsl);
   }
   var cuentaRepo = {};
