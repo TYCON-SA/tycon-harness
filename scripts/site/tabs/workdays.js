@@ -279,15 +279,18 @@ const cerrarCosto = (c) => ({ usd: c.conCosto ? c.usd : null, conCosto: c.conCos
 
 /** El costo en texto: «US$ 12.00 estimado» y lo que no se contó, o por qué no hay costo; nunca cero sin medir. */
 function textoCosto(c, t) {
-  const sinPrecio = c.sinPrecio.length ? t('horas.sinPrecio', { lista: c.sinPrecio.join(', ') }) : null;
+  // los modelos sin precio se cuentan en el texto y se nombran aparte, en chico: la lista entera no entra en la ficha
+  const n = c.sinPrecio.length;
+  const sinPrecio = n ? t(n === 1 ? 'horas.sinPrecio1' : 'horas.sinPrecioN', { n }) : null;
+  const lista = n ? `<div class="nota">${esc(t('horas.sinPrecioLista', { lista: c.sinPrecio.join(', ') }))}</div>` : '';
   const sinModelo = c.sinModelo ? (c.sinModelo === 1 ? t('horas.sinModelo1') : t('horas.sinModeloN', { n: c.sinModelo })) : null;
   const sinPrecioCache = c.sinPrecioCache && c.sinPrecioCache.length ? t('horas.sinPrecioCache', { lista: c.sinPrecioCache.join(', ') }) : null;
   if (c.usd === null) {
     if (!sinPrecio && !sinModelo) return esc(t('horas.noMedido'));
-    return esc([sinPrecio, sinModelo ? t('horas.sinModelo') : null].filter(Boolean).join(' · '));
+    return `${esc([sinPrecio, sinModelo ? t('horas.sinModelo') : null].filter(Boolean).join(' · '))}${lista}`;
   }
   const faltan = [sinModelo, sinPrecio, sinPrecioCache].filter(Boolean);
-  return `${esc(t('horas.costoEstimado', { valor: c.usd.toFixed(2) }))}${faltan.length ? `<div class="nota">${esc(t('horas.costoParcial', { partes: faltan.join(' · ') }))}</div>` : ''}`;
+  return `${esc(t('horas.costoEstimado', { valor: c.usd.toFixed(2) }))}${faltan.length ? `<div class="nota">${esc(t('horas.costoParcial', { partes: faltan.join(' · ') }))}</div>` : ''}${lista}`;
 }
 
 /**
@@ -403,7 +406,10 @@ function htmlResumen(r, idioma) {
   const tabla = r.personas.length ? `<h3>${esc(t('horas.porPersona'))}</h3><div class="desliza" tabindex="0"><table class="horas-personas"><thead><tr><th>${esc(t('horas.persona'))}</th><th>${esc(t('horas.promedioDia'))}</th><th>${esc(t('horas.totalSemana'))}</th><th>${esc(t('horas.diasMedidos'))}</th><th>${esc(t('horas.tokensSinCache'))}</th><th>${esc(t('horas.costoColumna'))}</th></tr></thead><tbody>${filas}</tbody></table></div>` : '';
   const fuera = r.fuera ? `<p class="nota">${esc(r.fuera === 1 ? t('horas.fuera1') : t('horas.fueraN', { n: r.fuera }))}</p>` : '';
   const avisos = (r.sinHoras || []).map((m) => `<p class="aviso">${esc(t('horas.sinHoras', { maquina: m }))}</p>`).join('');
-  return `${titulo}${avisos}${fichas}${tabla}${fuera}`;
+  // cómo se suman las horas: cada máquina manda la unión de sus sesiones del día, y el sitio no tiene sus tramos para
+  // unir las de varias máquinas; por eso las de una persona se suman aunque trabajen a la vez, y la página lo dice
+  const comoSeSuman = `<p class="nota">${esc(t('horas.notaParalelo'))}</p>`;
+  return `${titulo}${avisos}${fichas}${comoSeSuman}${tabla}${fuera}`;
 }
 
 /**

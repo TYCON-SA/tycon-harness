@@ -456,13 +456,14 @@ test('OH10 Costo_V1yV2_EstimadoNuncaCero — la versión 1 dice «sin dato de mo
   assert.strictEqual(r.semana.costo.usd, 12);
   const html = WD().htmlResumen(r, 'es');
   assert.match(html, /US\$\s?12\.00 estimado/, 'la ficha dice «estimado»');
-  assert.match(html, /sin precio para kimi-k2\.7-code:cloud/);
+  assert.match(html, /sin precio para 1 modelo/);
+  assert.match(html, /Modelos sin precio: kimi-k2\.7-code:cloud/);
   assert.match(html, /sin dato de modelo/);
   assert.doesNotMatch(html, /US\$\s?0\.00/, 'nada sin medir sale en cero');
   // sin tabla de precios: todo dice que no hay precio, nunca cero
   const sinTabla = WD().htmlResumen(WD().resumen(t, PEOPLE, null), 'es');
   assert.doesNotMatch(sinTabla, /US\$/);
-  assert.match(sinTabla, /sin precio para claude-opus-5-5/);
+  assert.match(sinTabla, /Modelos sin precio: claude-opus-5-5/);
   // en inglés también dice «estimated»
   assert.match(WD().htmlResumen(r, 'en'), /US\$\s?12\.00 estimated/);
 });
@@ -675,4 +676,32 @@ test('A239 Horas_LaCarpetaDelNombreViejo_NoAvisa — si el nombre nuevo de la mi
   const dir2 = espejo({ 'mac-de-ana-xyz12345': { '2026-11-09': dia('2026-11-09') }, 'mac-de-ana-b274e1': { '2026-11-09': dia('2026-11-09') } });
   fs.mkdirSync(path.join(dir2, 'mac-de-ana'), { recursive: true }); fs.writeFileSync(path.join(dir2, 'mac-de-ana', 's1.json'), '{}');
   assert.deepStrictEqual(WD().leerJornadas(dir2).sinJornadas, ['mac-de-ana']);
+});
+
+// 🔴 Falla con: la ficha del costo con la lista entera de modelos sin precio en letra grande, que desborda la ficha; y
+// «horas por día» sin decir que las máquinas de una persona se suman aunque trabajen a la vez (19,2 h por día).
+test('A240 Costo_SinPrecio_DiceCuantos_YLaListaEnChico — y las horas dicen cómo se suman', () => {
+  const M = 1e6;
+  const modelos = ['fable-5-2', 'opus-5-5', 'sonnet-5-5', 'haiku-5-5', 'opus-4-8', 'gpt-6-luna'];
+  const porModelo = Object.fromEntries(modelos.map((m) => [m, { lectura: M, escritura: M, cache: 0 }]));
+  const t = WD().armarTabla(WD().leerJornadas(espejo({ 'maquina-c': { '2026-11-09': dia2('2026-11-09', porModelo) } })), { ayer: '2026-11-09' });
+  const r = WD().resumen(t, PEOPLE, {});
+  for (const [idioma, cuantos, lista, titulo] of [['es', 'sin precio para 6 modelos', 'Modelos sin precio:', 'Costo estimado de la semana'], ['en', 'no price for 6 models', 'Models without a price:', 'Estimated cost this week']]) {
+    const html = WD().htmlResumen(r, idioma);
+    // la ficha del costo: desde su título hasta la nota que sigue a las fichas
+    const desde = html.indexOf(titulo);
+    assert.ok(desde >= 0, `${idioma}: la ficha del costo`);
+    const ficha = html.slice(desde, html.indexOf('<p class="nota">', desde));
+    assert.ok(ficha.includes(cuantos), `${idioma}: la ficha dice cuántos («${cuantos}»)`);
+    const nota = new RegExp(`<div class="nota">${lista} ([^<]+)</div>`).exec(ficha);
+    assert.ok(nota, `${idioma}: la lista, en chico`);
+    assert.deepStrictEqual(nota[1].split(', ').sort(), [...modelos].sort(), `${idioma}: todos los modelos sin precio, nombrados`);
+    // el número grande de la ficha no trae la lista
+    assert.doesNotMatch(ficha.split('<div class="nota">')[0], /fable-5-2/);
+  }
+  const uno = WD().resumen(WD().armarTabla(WD().leerJornadas(espejo({ 'maquina-c': { '2026-11-09': dia2('2026-11-09', { 'gpt-6-luna': { lectura: M, escritura: M, cache: 0 } }) } })), { ayer: '2026-11-09' }), PEOPLE, {});
+  assert.ok(WD().htmlResumen(uno, 'es').includes('sin precio para 1 modelo<'), 'el singular');
+  // las horas: en cada máquina las sesiones en paralelo cuentan una vez; entre máquinas de una persona, se suman
+  assert.match(WD().htmlResumen(r, 'es'), /En cada máquina, las sesiones que trabajan a la vez cuentan una sola vez\. Las máquinas de una persona se suman/);
+  assert.match(WD().htmlResumen(r, 'en'), /On each machine, sessions working at the same time count once\. A person(?:'|&#39;)s machines are added up/);
 });
