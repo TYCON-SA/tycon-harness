@@ -5121,6 +5121,18 @@
       "requiere": []
     },
     {
+      "__nota": "Las tablas del detalle de una ejecución se leen en el celular: las reglas de pantalla angosta que rearman la tabla de ejecuciones en tarjetas tocan sólo la tabla principal, no las tablas de adentro del detalle (Controles, Archivos que tocó). Por lectura del CSS de scripts/nightly/dashboard/runs.js. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/runs-mobile-tables.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "La fila «El proceso de la noche» de Configuración dice lo que pasa sin modelo: la noche corre igual y sólo no redacta con un modelo (aprendizajes, propuestas de hallazgos). Antes decía que la noche no corría, con los datos de la noche de hoy a la vista. La opción vacía del selector es corta. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-nightly-model-text.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Lo que el arranque de Windows corre como el del .sh: el lanzador en orden (scripts/lib/run-in-order.js) corre la recolección de hallazgos antes de la subida y uno que falla no corta el otro; la recolección con --log agrega su salida al registro y no escribe en la consola; un programa que no se encuentra por su nombre corre con el Node del lanzador. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/windows-startup-batch.test.js",
@@ -5838,6 +5850,12 @@
       "__nota": "story 4.11, tanda D: la sección de lo que encontró la noche en la página de Ejecuciones del sitio (scripts/site/tabs/findings.js) — una fila por ficha pendiente de las tres fuentes, sólo para quien mantiene (otro rol: 403 y sin la sección), confirmar abre un pedido al repo de operaciones con el archivo de decisión y no escribe main, el segundo clic no abre otro, en dependencias sólo «Arreglar», sin clon o con fichas ilegibles una frase, y el demo dice lo que pasaría sin red. Levanta el servidor del sitio con sesiones reales y un clon de operaciones fabricado; sin red.",
       "raiz": "arnes",
       "ruta": "tests/site-findings.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Los títulos de las fichas de ejecuciones de Mantenimiento: como título dibujado arrancan con mayúscula (la noche escribe el nombre en minúscula), y el demo sólo usa causas que el catálogo de la noche conoce, con su nombre en inglés. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-findings-titles.test.js",
       "requiere": []
     },
     {

@@ -992,6 +992,13 @@ test('2.76-Demo_SitioPublico_NoindexYTope', async () => {
     assert.strictEqual((await desde('203.0.113.99, 198.51.100.2')).status, 200);
     // las sondas de la plataforma no cuentan: con el tope lleno siguen contestando
     assert.strictEqual((await h.pedir('/livez', { headers: { 'x-forwarded-for': '198.51.100.1' } })).status, 200);
+    // A210: lo estático (hoja de estilo, código, letras) tampoco: cada página pide unas seis piezas fijas, y con ellas
+    // contadas la séptima página del minuto salía sin estilos
+    const css = await h.pedir('/static/site.css', { headers: { 'x-forwarded-for': '198.51.100.1' } });
+    assert.strictEqual(css.status, 200, 'con el tope lleno, la hoja de estilo llega');
+    assert.match(String(css.headers['content-type']), /text\/css/);
+    for (let i = 0; i < 70; i++) await h.pedir('/static/site.css', { headers: { 'x-forwarded-for': '198.51.100.4' } });
+    assert.strictEqual((await desde('198.51.100.4')).status, 200, 'pedir lo estático no gasta el tope de las páginas');
     // nada del registro del sitio en las páginas
     for (const ruta of ['/', '/arnes', '/proyectos', '/configuracion', '/como-trabaja']) {
       const r = await h.pedir(ruta, { headers: { 'x-forwarded-for': '198.51.100.3' } });
@@ -1226,12 +1233,14 @@ test('8.101-Demo_Ejecuciones_TodoMedido', async () => {
     for (const c of lista.corridas) {
       assert.strictEqual(c.tiempos.trabajo_medido, true, `${c.story}: trabajo medido`);
       assert.ok(Number.isFinite(c.tiempos.espera_humana_ms), `${c.story}: espera medida`);
-      assert.ok(Number.isInteger(c.costo.vueltas) && c.costo.vueltas >= 1, `${c.story}: vueltas`);
+      // una ejecución que no llegó a Revisores tiene cero vueltas y cero revisores (A128); las demás, sus vueltas
+      const llego = c.tramos.some((t) => t.tipo === 'paso' && (t.pasos || []).map(String).some((p) => p === 'reviewers' || p === '7'));
+      assert.ok(llego ? Number.isInteger(c.costo.vueltas) && c.costo.vueltas >= 1 : !c.costo.vueltas, `${c.story}: vueltas`);
       assert.strictEqual(c.validador.estado, 'medido', `${c.story}: validador por fase`);
       for (const t of c.tramos) if (t.tipo === 'paso' && t.ms > 0) conTiempo.add(t.nombre);
       const d = (await h.pedir(`/api/corridas/${c.id}`)).json;
       assert.strictEqual(d.revisores.estado, 'medido', `${c.story}: revisores medidos`);
-      assert.ok(Object.keys(d.costo.por_tipo).length > 0, `${c.story}: desglose por tipo`);
+      if (llego) assert.ok(Object.keys(d.costo.por_tipo).length > 0, `${c.story}: desglose por tipo`);
       assert.strictEqual(Object.values(d.costo.por_tipo).reduce((a, b) => a + b, 0), d.costo.agentes, `${c.story}: el desglose suma los agentes`);
       for (const t of d.tramos) if (t.tipo === 'paso' && d.consumo.por_paso && Object.keys(d.consumo.por_paso).some((k) => t.pasos.map(String).includes(k))) conTokens.add(t.nombre);
     }
@@ -1345,6 +1354,25 @@ test('8.273-Demo_TerminaSinServidoresVivos', { timeout: 120000 }, async () => {
   assert.deepStrictEqual(cierresColgados, [], `cierres colgados: ${cierresColgados.join(' · ')}`);
 });
 
+// A124 (recorrido del sitio): el recuadro «Consumo de la conversación principal» dice el total (entrada + salida + caché
+// nueva) y debajo lo reparte por paso con la misma cuenta. En la demo, el reparto lo inventaba aparte y sumaba casi el
+// triple del total.
+// 🔴 Falla con: una ejecución de la demo cuyos pasos (más lo que cae fuera de todo paso) no suman su total.
+test('A124 Demo_ConsumoPorPaso_SumaElTotal: en cada ejecución de la demo, los pasos suman el total del recuadro', () => {
+  const D = require('../site/demo/data.js');
+  // la ejecución simple es la de las capturas de la guía (2.76-Capturas_MismosDatos cuida que no cambie sin rehacerlas):
+  // se mide la completa, la que muestra el sitio demo con sus pasos
+  for (const completo of [true]) {
+    for (const esquema of [1, 2]) {
+      const v = JSON.parse(D.volcadoDeEjecucion('s-demo', new Date('2026-11-20T10:00:00Z'), { story: '1.1', repo: 'Producto-X/FrontEnd', completo, esquema }));
+      const k = v.consumo;
+      const total = k.tokens.in + k.tokens.out + k.tokens.cache_new;
+      const pasos = Object.values(k.por_paso).reduce((a, n) => a + n, 0) + (k.fuera_de_ventana || 0);
+      assert.strictEqual(pasos, total, `completo ${completo}, esquema ${esquema}: los pasos suman ${pasos} y el total es ${total}`);
+    }
+  }
+});
+
 // 🔴 Falla con: el sitio demo muestra máquinas al día como «una versión del arnés anterior a la que manda la huella» (A163).
 test('A163_Demo_LasMaquinasAlDiaMandanSuHuella — sin huella queda sólo la de la versión vieja, con el motivo de siempre', () => {
   const D = DATOS();
@@ -1432,4 +1460,56 @@ test('A91-A93 Demo_LasFichasYLosResumenesDeLaNocheDicenLoMismo', () => {
     const n = (/^pedido:[ \t]*(\d+)/m.exec(txt) || /^[ \t]+id:[ \t]*(\d+)/m.exec(txt) || [])[1];
     if (n) assert.ok(!asignadas.has(n), `${rel}: su tarea ${n} no es «${(asignadas.get(n) || {}).titulo}»`);
   }
+});
+
+// 🔴 Falla con (A127, A128; recorrido F21): en el sitio demo, la ejecución con el paso viejo «Implementar + pruebas» corría
+//    en la máquina del arnés nuevo (y la de pasos partidos en la del viejo); y una ejecución frenada antes de Revisores
+//    traía dos vueltas de revisión.
+test('A127-A128 Demo_LasEjecucionesCuadranConSuMaquinaYSusPasos', () => {
+  const D = DATOS();
+  const b = D.blobsDelBuzon(AHORA_FIJO, { completo: true });
+  const versionDe = (maq) => (JSON.parse(b[`${maq}/registros/place.json`]).install || {}).version;
+  const corridas = Object.entries(b).filter(([k]) => /^[^/]+\/[0-9a-f-]{36}\.json$/.test(k)).map(([k, v]) => [k.split('/')[0], JSON.parse(v)]);
+  assert.ok(corridas.length >= 4);
+  // la primera con los pasos partidos: una con el paso viejo después de ésa sólo puede salir de una máquina sin actualizar
+  const desde = corridas.filter(([, c]) => c.marker.stepScheme === 2).map(([, c]) => c.marker.startedAt).sort()[0];
+  for (const [maq, c] of corridas) {
+    const pasos = c.marker.stepsCompleted;
+    const nuevo = c.marker.stepScheme === 2;
+    if (!nuevo && c.marker.startedAt > desde) assert.strictEqual(versionDe(maq), D.VERSION_VIEJA, `${c.marker.storyId}: el paso viejo, después de los partidos, sale de una máquina con el arnés viejo (${maq})`);
+    else assert.notStrictEqual(versionDe(maq), D.VERSION_VIEJA, `${c.marker.storyId}: los pasos partidos, de una máquina con el arnés nuevo`);
+    const llegoARevisores = pasos.includes('reviewers') || pasos.includes(7);
+    if (!llegoARevisores) {
+      assert.deepStrictEqual(c.marker.iterations || {}, {}, `${c.marker.storyId}: sin Revisores no hay vueltas`);
+      assert.strictEqual(c.revisores.lanzamientos, 0, `${c.marker.storyId}: ni revisores lanzados`);
+    }
+  }
+  // el aviso de los pasos partidos no dice que las de después ya los tienen partidos: depende de la versión del arnés
+  const RT = require(path.join(ROOT, 'scripts', 'nightly', 'dashboard', 'runs-texts.js'));
+  const textos = RT.TEXTOS || RT;
+  const aviso = JSON.stringify(textos['corridas.v.pasosPartidos'] || '');
+  assert.match(aviso, /versión anterior del arnés/);
+  assert.doesNotMatch(aviso, /Las ejecuciones de antes/);
+});
+
+// 🔴 Falla con (A136, recorrido F21): en el sitio demo las ejecuciones vivían en una carpeta «acme», que el arnés lee como
+//    laboratorio (sus pruebas se llaman así): el desplegable de producto decía «(laboratorio)» en todas, como si fueran
+//    ensayos y no trabajo de un producto.
+test('A136 Demo_LasEjecucionesSonDeUnProductoNoDeLaboratorio', () => {
+  const D = DATOS();
+  const R = require(path.join(ROOT, 'scripts', 'nightly', 'dashboard', 'runs.js'));
+  const b = D.blobsDelBuzon(AHORA_FIJO, { completo: true });
+  const corridas = Object.entries(b).filter(([k]) => /^[^/]+\/[0-9a-f-]{36}\.json$/.test(k)).map(([, v]) => JSON.parse(v));
+  assert.ok(corridas.length >= 4);
+  for (const c of corridas) assert.strictEqual(R.esLaboratorio(c.marker.repoPath), false, `${c.marker.storyId}: ${c.marker.repoPath} no es de laboratorio`);
+});
+
+// 🔴 Falla con (A101, recorrido F21): las fichas del demo traían la propuesta de la noche sin decir de qué modelo salió:
+//    el sitio, a propósito, no muestra una propuesta así, y en Mantenimiento la ficha salía «sin analizar» con la
+//    propuesta escondida. La noche siempre escribe el modelo junto con la propuesta.
+test('A101 Demo_CadaPropuestaDiceDeQueModeloSalio', () => {
+  const a = DATOS().operaciones({ ahora: AHORA_FIJO, completo: true });
+  const conPropuesta = Object.entries(a).filter(([k, v]) => k.startsWith('inbox/') && typeof v === 'string' && /^propuesta_accion:/m.test(v));
+  assert.ok(conPropuesta.length >= 2, 'hay fichas con propuesta');
+  for (const [k, v] of conPropuesta) assert.match(v, /^propuesta_modelo:[ \t]*\S/m, `${k} dice de qué modelo salió su propuesta`);
 });
