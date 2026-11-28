@@ -950,6 +950,74 @@ test('T46 CarpetaQueCumple_ConMuchasCarpetas @A50 — pasado el tope de carpetas
   pasa(c, 'find aaa -name specs -exec rm -rf {} +');
 });
 
+// T51 HeredocConDelimitadorRaro_AUnShell @A245
+// 🔴 Falla con: el cuerpo de un heredoc que va a un shell, con un delimitador que el freno no lee (`'E F'`, `"E F"`,
+// `E\ F`, `'E'F`, `''`, `$'E'`), sin leer como comando: `dash` corría `echo hi <>nota.txt` en la carpeta de estado.
+test('T51 HeredocConDelimitadorRaro_AUnShell @A245 — el cuerpo que corre otro shell se lee aunque el delimitador sea raro', () => {
+  const c = corral();
+  const estado = path.join(c.home, '.claude', '.tycon-pipeline');
+  fs.mkdirSync(estado, { recursive: true });
+  const enEstado = { home: c.home, dir: estado };
+  for (const [abre, cierra] of [["'E F'", 'E F'], ['"E F"', 'E F'], ['E\\ F', 'E F'], ["'E'F", 'EF'], ["''", ''], ["$'E'", 'E']]) {
+    for (const shell of ['dash', 'bash', 'sh']) {
+      const cmd = `${shell} << ${abre}\necho hi <>nota.txt\n${cierra}`;
+      const r = correr(enEstado, cmd);
+      assert.strictEqual(r.salida, 2, `frena: ${JSON.stringify(cmd)}\n${r.stderr}`);
+    }
+  }
+  // por una tubería, y con lo que va a otro programa que no es un shell, que no corre el cuerpo
+  const r = correr(enEstado, "cat << 'E F' | dash\necho hi <>nota.txt\nE F");
+  assert.strictEqual(r.salida, 2, `frena por la tubería\n${r.stderr}`);
+  const fuera = path.join(c.raiz, 'ok.txt');
+  const r2 = correr(enEstado, `cat << 'E F' > ${fuera}\necho hi <>nota.txt\nE F`);
+  assert.strictEqual(r2.salida, 0, `pasa: el cuerpo de un cat es texto\n${r2.stderr}`);
+  // revisión de Fable: el descriptor delante, varios heredocs raros, un comentario detrás, la tubería o el grupo en otro
+  // renglón, y comillas o escapes que el conteo por renglón leía mal
+  for (const cmd of [
+    "dash 0<< 'E F'\necho hi <>nota.txt\nE F",
+    "dash << 'E F'\ndash << 'G H'\necho hi <>nota.txt\nG H\nE F",
+    "cat << 'E F' >/dev/null\nsh << 'X Y'\nE F\ndash << 'G H'\necho hi <>nota.txt\nG H",
+    "dash << 'E F' # nota\necho hi <>nota.txt\nE F",
+    "cat << 'E F' |\necho hi <>nota.txt\nE F\ndash",
+    "{ cat << 'E F'\necho hi <>nota.txt\nE F\n} | dash",
+    'echo "a\n" && dash << \'E F\'\necho hi <>nota.txt\nE F',
+    "echo a\\ #b ; dash << 'E F'\necho hi <>nota.txt\nE F",
+    // segunda vuelta: más de dieciséis heredocs raros antes, y comillas o `#` que vienen de otro renglón
+    ": << 'a b'\na b\n".repeat(17) + "dash << 'E F'\necho hi <>nota.txt\nE F",
+    "echo 'x\na' ; dash << 'E F'\necho hi <>nota.txt\nE F",
+    'echo "x\na" ; dash << \'E F\'\necho hi <>nota.txt\nE F',
+    'echo "x\na # b" ; dash << \'E F\'\necho hi <>nota.txt\nE F',
+    ": \\$'a\\' ; dash << 'E F' #'\necho hi <>nota.txt\nE F",
+    "echo a\u00a0#b ; dash << 'E F'\necho hi <>nota.txt\nE F",
+    // tercera vuelta: un `<<` entre comillas en el cuerpo, un heredoc raro adentro del cuerpo de otro shell, y un
+    // comentario pegado a un paréntesis
+    "dash << 'E F'\necho '<<' ; echo hi <>nota.txt ; echo 'x'\nE F",
+    "dash <<A\ndash << 'G H'\necho hi <>nota.txt\nG H\nA",
+    "(dash << 'E F')#x\necho hi <>nota.txt\nE F",
+    // cuarta vuelta: delimitadores que el freno no lee sin comilla ni barra
+    "dash << -EOF\necho hi <>nota.txt\n-EOF", "dash <<--EOF\necho hi <>nota.txt\n--EOF",
+    "cat << -EOF | dash\necho hi <>nota.txt\n-EOF", "dash << E$F\necho hi <>nota.txt\nE$F",
+    "dash << $E\necho hi <>nota.txt\n$E", "dash << $\necho hi <>nota.txt\n$",
+    "dash << 'E F'\ndash << -G\necho hi <>nota.txt\n-G\nE F",
+    // quinta vuelta: barra y comilla al empezar la palabra (el shell lee `'E F`)
+    "dash << \\'E' F'\necho hi <>nota.txt\n'E F", 'dash << \\"E" F"\necho hi <>nota.txt\n"E F',
+    "dash <<- \\'E' F'\necho hi <>nota.txt\n'E F", "cat << \\'E' F' | dash\necho hi <>nota.txt\n'E F",
+  ]) {
+    const r3 = correr(enEstado, cmd);
+    assert.strictEqual(r3.salida, 2, `frena: ${JSON.stringify(cmd)}\n${r3.stderr}`);
+  }
+  // un `<<` adentro de un cuerpo bien leído (código C++ escrito a un archivo) no es un heredoc raro
+  const r4 = correr(enEstado, `cat > ${fuera} <<EOF\nstd::cout << "hola mundo" << std::endl;\nsh;\nEOF`);
+  assert.strictEqual(r4.salida, 0, `pasa: el cuerpo de un cat es texto\n${r4.stderr}`);
+  // un `<<` que no es un heredoc raro (una cuenta) no hace leer como comando el cuerpo de un `cat`
+  for (const cmd of [`n=$((1 << 4))\ncat > ${fuera} <<'EOF'\nejemplo: echo hi > nota.txt\nEOF\necho listo | sh`,
+    `python3 -c "print(1 << 3)"\ncat > ${fuera} <<'EOF'\nejemplo: echo hi > nota.txt\nEOF\necho listo | sh`,
+    `bash << 'END SCRIPT'\necho ok\nEND SCRIPT\ncat > ${fuera} <<'EOF'\nejemplo: echo hi <>nota.txt\nEOF`]) {
+    const r5 = correr(enEstado, cmd);
+    assert.strictEqual(r5.salida, 0, `pasa: ${JSON.stringify(cmd)}\n${r5.stderr}`);
+  }
+});
+
 // T47 Cuenta_EntreComillas_NoEsUnDestino @S247d
 // 🔴 Falla con: el `>` de una cuenta `$(( a > b ))`, con o sin comillas, leído como una redirección (frenaba con la palabra
 // de después como destino), o con lo que corre adentro de la cuenta, con una sustitución que sólo parece una cuenta
