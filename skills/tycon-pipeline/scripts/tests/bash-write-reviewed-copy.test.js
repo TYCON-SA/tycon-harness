@@ -205,3 +205,134 @@ test('T6 Bucle_NoTapaLoQueSigue_YUsaSuLista', () => {
   assert.equal(e.freno('ls t | while read f; do node --test t/"$f"; done'), FRENO, 'las comillas del medio');
   assert.equal(e.freno('for f in chica otra; do node --test "t/$f.test.js"; done'), '', 'con la lista a la vista, sólo sus palabras');
 });
+
+// T7 Bucle_ConModuloHondo_YVariableQueCambia
+// 🔴 Falla con: que el bucle deje al módulo que pasa el tope del recorrido (31 niveles, o más módulos que el tope) como
+//    visto sin anotar, y su corrida con una historia de argumento se descarte; usar la lista del `for` cuando la variable
+//    cambia en otro lado (`f=…`, `read f`, `printf -v f`, un `while read f` después, un `for` dentro de un texto), o
+//    cuando sus palabras no se leen tal cual (llaves de rango, comodines `?` y `[…]`, barras); o soltar los argumentos
+//    del guion armado con la variable.
+test('T7 Bucle_ConModuloHondo_YVariableQueCambia', () => {
+  const e = escena();
+  const herramienta = "require('fs').writeFileSync(process.argv[2], 'x');\n";
+  for (let i = 0; i < 30; i++) fs.writeFileSync(path.join(e.repo, `c${i}.js`), `require('./c${i + 1}.js');\n`);
+  fs.writeFileSync(path.join(e.repo, 'c30.js'), herramienta);
+  fs.mkdirSync(path.join(e.repo, 'w'));
+  fs.writeFileSync(path.join(e.repo, 'w0.js'), Array.from({ length: 300 }, (_, i) => `require('./w/m${i}.js');`).join('\n') + '\n');
+  for (let i = 0; i < 299; i++) fs.writeFileSync(path.join(e.repo, 'w', `m${i}.js`), `exports.n = ${i};\n`);
+  fs.writeFileSync(path.join(e.repo, 'w', 'm299.js'), herramienta);
+  fs.writeFileSync(path.join(e.repo, 'tool.js'), herramienta);
+  fs.writeFileSync(path.join(e.repo, 'lista.txt'), 's1.js\n');
+  const h = 'specs/story-1.1.md';
+  for (const c of [
+    `for f in c0.js; do node "$f"; done; node c30.js ${h}`,
+    `ls c0.js | while read f; do node "$f"; done; node c30.js ${h}`,
+    `for f in c0.js; do node --test "$f"; done; node c30.js ${h}`,
+    `for f in c*.js; do node "$f"; done; node c30.js ${h}`,
+    `for f in w0.js; do node "$f"; done; node w/m299.js ${h}`,
+    `for f in w*.js; do node --test "$f"; done; node w/m299.js ${h}`,
+    `for f in tool; do node "$f.js" ${h}; done`,
+  ]) assert.equal(e.freno(c), HISTORIA, c);
+  fs.mkdirSync(path.join(e.repo, 't'));
+  fs.mkdirSync(path.join(e.repo, 'u'));
+  fs.writeFileSync(path.join(e.repo, 't', 's1.js'), `require('fs').writeFileSync('${h}', 'x');\n`);
+  fs.writeFileSync(path.join(e.repo, 't', 's2.js'), 'console.log(2);\n');
+  fs.writeFileSync(path.join(e.repo, 't', 's1.py'), `open('${h}', 'w').write('x')\n`);
+  fs.writeFileSync(path.join(e.repo, 'u', 'only.js'), `require('fs').writeFileSync('${h}', 'x');\n`);
+  for (const c of [
+    'for i in {1..2}; do node "t/s$i.js"; done',
+    'for i in {1..2}; do python3 "t/s$i.py"; done',
+    'for f in {s1,s2}; do node "t/$f.js"; done',
+    'for f in {only,x}; do node "u/$f.js"; done',
+    'for d in {t,u}; do node "$d/s1.js"; done',
+    'for f in s?; do node "t/$f.js"; done',
+    'for f in s[12]; do node "t/$f.js"; done',
+    'for f in s\\1; do node "t/$f.js"; done',
+    'for f in x; do f=s1; node "t/$f.js"; done',
+    'for f in x; do f=$(echo s1); node "t/$f.js"; done',
+    'for f in x; do read f; node "t/$f.js"; done < lista.txt',
+    'for f in zzz; do f=${f/zzz/s1}; node "t/$f.js"; done',
+    'for f in zzz; do printf -v f s1; node "t/$f.js"; done',
+    'for f in /x/s1.js; do f=$(basename "$f"); node "t/$f"; done',
+    'for f in a.txt; do cat "$f"; done; ls t | while read f; do node "t/$f"; done',
+    'for f in zzz; do :; done; read f < lista.txt; node "t/$f"',
+    'for f in zzz; do :; done; f=$(ls t | head -1); node "t/$f"',
+    'for f in zzz; do :; done; export f=$(ls t | head -1); node "t/$f"',
+    "cat <<'EOF' >/dev/null\nfor f in zzz; do x\nEOF\nls t | while read f; do node \"t/$f\"; done",
+    'for f in zzz # nota\ndo :; done; ls t | while read f; do node "t/$f"; done',
+  ]) assert.equal(e.freno(c), HISTORIA, c);
+  fs.writeFileSync(path.join(e.repo, 't', 'w.test.js'), grande('// rango\n'));
+  assert.equal(e.freno('for i in {w,x}; do node --test "t/$i.test.js"; done'), FRENO, 'las llaves de la lista arman la suite');
+  fs.writeFileSync(path.join(e.repo, 't', 'c1.test.js'), "require('node:assert');\n");
+  fs.writeFileSync(path.join(e.repo, 't', 'c2.test.js'), "require('node:assert');\n");
+  assert.equal(e.freno('for i in {1..2}; do node --test "t/c$i.test.js"; done'), '', 'un rango sobre suites inocuas pasa');
+  assert.equal(e.freno('for f in c1 c2; do node --test "t/$f.test.js"; done'), '', 'la lista a la vista sigue mirando sólo sus palabras');
+});
+
+// T8 Bucle_ListaMasComodin_SoloConAsignaciones
+// 🔴 Falla con: cambiar la lista por el comodín cuando la variable cambia (el comodín no cruza carpetas: se pierde la
+//    que traía la lista); contar como cambio cualquier aparición del nombre (`echo "file $file"`, la carpeta `test/`)
+//    y barrer la carpeta; no ver las asignaciones escondidas (`printf -vf`, `read \f`, `let`, `(( ))`, `$[ ]`,
+//    `${f:=…}`, `source`, `eval`); leer mal la lista (comillas a medias, barras, rangos) o las llaves de la ruta.
+test('T8 Bucle_ListaMasComodin_SoloConAsignaciones', () => {
+  const e = escena();
+  const h = 'specs/story-1.1.md';
+  fs.mkdirSync(path.join(e.repo, 't'));
+  fs.writeFileSync(path.join(e.repo, 't', 's1.js'), `require('fs').writeFileSync('${h}', 'x');\n`);
+  fs.writeFileSync(path.join(e.repo, 'set.sh'), 'f=s1\n');
+  for (const c of [
+    'for f in t/s1; do echo "f=$f"; node "$f.js"; done',
+    'for f in t/s1; do export f; node "$f.js"; done',
+    'for f in t/s1 x\\ y; do node "$f.js"; done',
+    'for f in zzz; do printf -vf s1; node "t/$f.js"; done',
+    'for f in zzz; do read \\f < lista.txt; node "t/$f.js"; done',
+    'for f in zzz; do declare \\f=s1; node "t/$f.js"; done',
+    'for f in zzz; do let x=0,f=1; node "t/s$f.js"; done',
+    'for f in zzz; do ((x=0,f=1)); node "t/s$f.js"; done',
+    'for f in zzz; do : $[f=1]; node "t/s$f.js"; done',
+    'for f in zzz; do unset f; : ${f:=s1}; node "t/$f.js"; done',
+    'for f in zzz; do . ./set.sh; node "t/$f.js"; done',
+    'for f in zzz; do eval "$(cat set.sh)"; node "t/$f.js"; done',
+    'for f in s"1"; do node "t/$f.js"; done',
+    'for f in s1; do node t/{$f,zz}.js; done',
+    'for f in t/s{1..2}; do node "$f.js"; done',
+    'x=abc; for f in 9; do : ${x:f=1}; node "t/s$f.js"; done',
+    'for f in 9; do [[ 1 -eq x=f=1 ]]; node "t/s$f.js"; done',
+    'for f in zzz; do :; done; exec {f}<lista.txt; node "t/s$f.js"',
+    'for f in zzz; do :; done; for f (s1) node "t/$f.js"',
+    'n=f; for f in zzz; do read "$n" < lista.txt; node "t/$f"; done',
+    'n=f; for f in zzz; do printf -v $n s1; node "t/$f.js"; done',
+    "for f in zzz; do trap 'f=s1' DEBUG; :; node \"t/$f.js\"; done",
+    "for f in zzz; do IFS=' ' read -r f < lista.txt; node \"t/$f\"; done",  ]) assert.equal(e.freno(c), HISTORIA, c);
+  for (const d of ['test', 'u']) {
+    fs.mkdirSync(path.join(e.repo, d));
+    fs.writeFileSync(path.join(e.repo, d, 'a.test.js'), "require('node:assert');\n");
+    fs.writeFileSync(path.join(e.repo, d, 'b.test.js'), "require('node:assert');\n");
+    fs.writeFileSync(path.join(e.repo, d, '1.test.js'), "require('node:assert');\n");
+    fs.writeFileSync(path.join(e.repo, d, 'w.test.js'), grande(`// ${d}\n`));
+  }
+  for (const c of [
+    'for test in a b; do node --test "test/$test.test.js"; done',
+    'for file in a.test.js b.test.js; do echo "file $file"; node --test "u/$file"; done',
+    'for s in a b; do node --test "u/$s.test.js" | sed \'s/^/  /\'; done',
+    'for f in a b; do node --test "u/$f.test.js"; done; find . -type f > /dev/null',
+    'for i in {1..1}; do node --test "u/$i.test.js"; done',
+    'for f in a b; do printf \'%s\\n\' "$f"; node --test "u/$f.test.js"; done',
+    'export HOME=$(mktemp -d "$TMPDIR/home.XXXX") && for t in a b; do node --test u/$t.test.js; done',
+    'source ./set.sh && for f in a b; do node --test "u/$f.test.js"; done',
+    'for f in a b; do echo f=$f; node --test "u/$f.test.js"; done',
+    'export NODE_ENV=test; for test in a b; do node --test "u/$test.test.js"; done',
+    'for i in a b; do curl -s "http://localhost/x?a=1&i=$i"; node --test "u/$i.test.js"; done',
+    'for f in a b; do node --test "u/$f.test.js"; done; git commit -m "que hacer: do eval de x"',
+    'for f in a b; do node --test "u/$f.test.js"; done; echo "listo; source de datos ok"',
+    'run() { local f; for f in a b; do node --test "u/$f.test.js"; done; }; run',
+    'for f in a b; do export f; node --test "u/$f.test.js"; done; unset f',
+    'n=0; for f in a b; do ((n+=1)); : $((x=n*2)); node --test "u/$f.test.js"; done; echo $n',
+    'for i in a b; do ((i==1)) && continue; node --test "u/$i.test.js"; done',
+    'for f in a b; do node --test "u/$f.test.js"; done; git diff --stat $(git merge-base HEAD main) .',
+    'read -r -p "$msg" ok < lista.txt; for f in a b; do node --test "u/$f.test.js"; done',
+    'for f in a.test.js; do node --test "u/$f"; done; for f in b.test.js; do node --test "u/$f"; done',
+  ]) assert.equal(e.freno(c), '', c);
+  fs.copyFileSync(path.join(e.repo, 'u', 'w.test.js'), path.join(e.repo, 'u', '01.test.js'));
+  assert.equal(e.freno('for i in {01..02}; do node --test "u/$i.test.js"; done'), FRENO, 'el rango con ceros los conserva');
+});
