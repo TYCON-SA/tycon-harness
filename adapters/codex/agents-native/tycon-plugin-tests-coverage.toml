@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-plugin-tests-coverage.md
-# source_sha256: 94910ba697ceb1b4cd551d9f66d6dc735237a7f26c2a4eae97cecb6ee6eb9331
+# source_sha256: 53edaf38e972cfff1346e538bec56e7c1255623394d99c3200c2ac92674aacdb
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-plugin-tests-coverage.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-plugin-tests-coverage").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -37,7 +37,7 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 |---|---|---|
 | **TEST-C1** | Test suite en rojo o sin evidencia | `tests-result.json` reporta `suite_green: false` (exit ≠ 0 del run real de test-gate.sh), O el artefacto no existe (test-gate.sh no corrió en «Correr las pruebas»). Con `unscoped: true` (salida 7, «sin acotar»: una corrida cruzada no se pudo acotar y no corrió nada), con `all_green: false` o con un elemento de `companions` en rojo o con `unscoped`, **nunca es verde** aunque `suite_green` sea true (ese es sólo el repo de la story): reportarlo como «no medido acá, la cubre la CI del pedido» (con `unscoped_reason`), no como «suite roja». Con `no_stack: true` (salida 3: el portón no reconoce ninguna herramienta de pruebas en el repo) **no es TEST-C1**: es TEST-W11. Fix: arreglar los tests rojos / correr `test-gate.sh <repo> <story_path>` antes de commit. |
 | **TEST-C1b** | El gate FRENÓ: no se midió nada | `tests-result.json` con `halted: true` (2026-08-13). El repo tiene más de un proyecto testeable y el gate no pudo deducir cuál mirar, así que **no corrió ninguna suite**. NO es \"los tests fallaron\": es que no hay medición. Reportarlo como tal — decir \"suite roja\" acá sería inventar un resultado. Fix: re-correr con el alcance explícito (`test-gate.sh <repo> <story> <subdir>`) o pasando la ruta de la story para que lo deduzca. El motivo exacto está en `halt_reason`. |
-| **TEST-C2** | Método público nuevo con 0% coverage | Método agregado en el diff nunca se ejecuta en ningún test (ej: tests mockean el service entero). Los ACs que dependen de ese método no tienen red de seguridad real. Fix: mockear dependencies externas (`Mock<HttpMessageHandler>`, DB fake), no el service bajo test. Patrón de referencia: `VoipApiServiceTests`. |
+| **TEST-C2** | Método público nuevo con 0% coverage | Método agregado en el diff nunca se ejecuta en ningún test (ej: tests mockean el service entero). Los ACs que dependen de ese método no tienen red de seguridad real. Fix: mockear dependencies externas (un cliente HTTP falso, una base de prueba), no el service bajo test. |
 | **TEST-C3** | `Map()` / endpoint registration sin test | Endpoint registrado con `.RequireAuthorization(roles)` sin un test que falle si se remueve la autorización. Regresión silenciosa posible: alguien borra `.RequireAuthorization` en refactor y ningún test salta. Fix: test de reflection sobre `Map()` que asserta metadata de autorización en cada ruta. |
 
 ### WARNING
@@ -49,7 +49,7 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 | **TEST-W3** | Tests count menor al declarado en story | La tabla de Tests del story declara N tests pero existen menos en el código. Fix: implementar los tests faltantes o corregir la tabla del story. |
 | **TEST-W4** | Edge case/error path sin test | Métodos con branches (`if/else`, `try/catch`, early returns) donde solo el happy path tiene test. Fix: agregar tests de error/edge. |
 | **TEST-W9** | Doble o fixture armado a mano habiendo un constructor real | Un test (o un `__mocks__/*`) construye a mano un payload, props o estado para el que el repo tiene un constructor real (`build<X>Payload`, `create<X>`, o es el propio componente que el mock reemplaza) y no lo importa. Puede estar probando una forma de datos que el código real NO produce: es el patrón que deja verdes ACs falsos (medido: dos en un mismo merge). Semi-mecánico: existe el constructor, es importable, y el test no lo usa. Fix: importar y usar el constructor/componente real; si no se puede sin arrastrar dependencias pesadas, decirlo junto al doble. Es aviso, no freno. |
-| **TEST-W10** | Assert de performance sobre un AGREGADO entre tablas | Un test de integración mide con `SET STATISTICS IO` (o equivalente) y asserta un TOTAL o una suma que incluye tablas distintas de la que el cambio toca. El agregado es una propiedad del plan que el motor elige en cada entorno (versión, estadísticas, volumen sembrado), no del cambio: el total de lecturas puede SUBIR en CI (medido: 1.329→1.928) mientras la tabla tocada baja igual que en la máquina del dev (659→321) — rojo post-merge que el cambio no causa. Fix: assertar sólo la métrica que el cambio causa directamente (la tabla u operación tocada); el agregado se mide y se REPORTA en el mensaje de falla, nunca se asserta. Guía: `bizuit-plugin-dotnet.md` §9. Aviso, no freno. |
+| **TEST-W10** | Assert de performance sobre un AGREGADO entre tablas | Un test de integración mide con `SET STATISTICS IO` (o equivalente) y asserta un TOTAL o una suma que incluye tablas distintas de la que el cambio toca. El agregado es una propiedad del plan que el motor elige en cada entorno (versión, estadísticas, volumen sembrado), no del cambio: el total de lecturas puede SUBIR en CI (medido: 1.329→1.928) mientras la tabla tocada baja igual que en la máquina del dev (659→321) — rojo post-merge que el cambio no causa. Fix: assertar sólo la métrica que el cambio causa directamente (la tabla u operación tocada); el agregado se mide y se REPORTA en el mensaje de falla, nunca se asserta. Aviso, no freno. |
 | **TEST-W11** | Pruebas no medidas: el portón no sabe correrlas | `tests-result.json` con `no_stack: true` (salida 3): el portón no reconoce ninguna herramienta de pruebas en el repo y no corrió nada. No es «suite roja» ni «el portón no corrió»: es que no hay medición, y se dice así, citando `no_stack_reason`. Fix: declarar el comando de pruebas del repo en el sitio de la organización, pestaña Configuración → Tu tecnología → Cómo se corren las pruebas (`stack.test_runners` de `team-repos.json`); con eso el portón lo corre. Aviso, no freno; el cierre de la historia dice «pruebas no medidas». |
 
 ## Inputs
@@ -75,7 +75,7 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 **Coverage**: {%} de las líneas tocadas —o de los archivos nuevos, según `threshold_basis`— (threshold 75%)
 
 ## 🔴 CRITICAL
-- [TEST-C2] `PacaraService.IniciarLlamadaVozAsync` (línea 124) tiene 0% coverage. Los tests mockean `PacaraService` entero. Fix: patrón `Mock<HttpMessageHandler>` como VoipApiServiceTests. ACs 6/7/8/14 sin red de seguridad.
+- [TEST-C2] `CallService.StartVoiceCallAsync` (línea 124) tiene 0% coverage. Los tests mockean `CallService` entero. Fix: mockear el cliente HTTP que usa, no el service. ACs 6/7/8/14 sin red de seguridad.
 - [TEST-C3] `VoiceEndpoints.Map()` registra 4 rutas con `.RequireAuthorization(RoleConstants.Agent)` sin test. Regresión silenciosa si alguien borra la auth. Fix: test reflection sobre `Map()`.
 
 ## 🟡 WARNING
@@ -119,8 +119,11 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 
 ## Framework detection
 
-- `*.csproj` → .NET / `package.json` con `\"test\"` script → npm/vitest — solo para
-  interpretar el artefacto y los test files; la EJECUCIÓN ya pasó en test-gate.sh.
+- Sólo para interpretar el artefacto y los archivos de prueba; la EJECUCIÓN ya pasó en test-gate.sh:
+  `*.csproj`/`*.sln` → .NET (xUnit, NUnit, MSTest) · `package.json` con script `test` → npm (vitest, jest, mocha,
+  node:test) · `pyproject.toml`/`pytest.ini`/`setup.cfg`/`tox.ini` → pytest · `go.mod` → go test · `pom.xml` /
+  `build.gradle(.kts)` → JUnit (maven/gradle) · `Cargo.toml` → cargo test · `composer.json`/`phpunit.xml` → PHPUnit ·
+  `Gemfile` con rspec / `.rspec` → RSpec. Otro stack: leé lo que el artefacto diga y no inventes el framework.
 
 ## Regla de citación
 
@@ -135,45 +138,23 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 - NO corre tests de performance.
 - NO emite findings sin rule ID.
 
-## Gotchas de plugins Bizuit (NO marcar como CRITICAL)
+## Lo que impone el framework del host (NO marcar como CRITICAL)
 
-Antes de levantar un finding contra el código de un plugin Bizuit (`IBackendPlugin`), considerar el contexto del framework. **Ciertos patrones del .NET stack standard NO aplican** porque el plugin host inyecta abstracciones distintas:
+Algunos frameworks no exponen la API estándar de su lenguaje: un logger sin `BeginScope` (o sin contexto estructurado),
+dependencias que el host no inyecta, un ciclo de vida propio. Si un AC pide algo en términos de esa API y el código lo
+cumple con la alternativa que da el framework (por ejemplo, un prefijo `[feature:id]` en el mensaje en lugar de una
+dimensión del scope), **NO es CRITICAL ni WARNING**: es la forma idiomática de ese stack. Sólo INFO si el AC nombra
+literalmente la API que el framework no tiene, para que la historia lo corrija.
 
-### `PluginLogger` ≠ `ILogger<T>` — NO tiene `BeginScope`
-
-**Patrón estándar .NET**: `ILogger<T>.BeginScope(...)` para agregar dimensiones estructuradas a los logs anidados.
-
-**Realidad del plugin Bizuit**: el plugin loader expone `PluginLogger` (NO `ILogger<T>` — está blacklisted, ver `tycon-plugin-dotnet-conventions` rule DOTNET-C5). Su API es:
-
-```csharp
-public class PluginLogger
-{
-    public virtual Task LogInformationAsync(string message, string? correlationId = null);
-    public virtual Task LogWarningAsync(string message, string? correlationId = null);
-    public virtual Task LogErrorAsync(string message, Exception? exception = null, string? correlationId = null);
-}
-```
-
-**No expone `BeginScope`.** El equivalente funcional para \"agregar dimensión estructurada\" en plugins Bizuit es:
-
-- **Prefijo de mensaje**: `await logger.LogInformationAsync($\"[{feature}:{originId}] {message}\")`. Patrón ya en uso por todo el código del plugin (ej: `[PartnerA] OrderSync start orderId=…`).
-- **`correlationId` parameter**: cuando hay un identificador de request/correlación, pasarlo como segundo argumento.
-
-**Implicación para el advisor**: si una story declara un AC tipo *\"logs incluyen `origin_id` como dimensión del BeginScope\"* y el código del plugin lo cumple via prefix de mensaje (`[Feature:OriginId] ...`), **NO marcar como CRITICAL ni WARNING**. Es la forma idiomática Bizuit. Solo emitir INFO si el spec del story usa literalmente la palabra \"BeginScope\" sin contemplar la limitación del logger.
-
-### Otras blacklistadas (DOTNET-C5)
-
-- `IConfiguration` ctor injection → usar `IOptions<T>` (no es de logs pero relacionado)
-- `IHttpContextAccessor` → no garantizado en plugin loader
-- `IHostApplicationLifetime`, `IServer`, `IWebHostEnvironment`
-
-Si un AC pide algo que requiere una dependency blacklistada, el advisor debe asumir que el código cumple via API alternativa de `Bizuit.Backend.Core` (no flag).
+Cuál es la alternativa en cada stack no está acá: si el contexto de la vuelta trae una nota de un paquete para este
+revisor («Notas de los paquetes para los revisores del núcleo»), ahí está. Sin nota, decidí por lo que el código del
+repo ya hace en casos parecidos.
 
 ## Integración con pipeline
 
 Corre post-implementación, paralelo con `tycon-plugin-dotnet-conventions` y `tycon-plugin-security-basics`.
 
-**Dependencia**: BUILD-GATE previo + `test-gate.sh` corrido al cierre de «Correr las pruebas» (escribe el artefacto que este advisor lee). Si `dotnet build` falla, este advisor no corre (no tiene sentido medir coverage de código que no compila).
+**Dependencia**: BUILD-GATE previo + `test-gate.sh` corrido al cierre de «Correr las pruebas» (escribe el artefacto que este advisor lee). Si la compilación falla, este advisor no corre (no tiene sentido medir coverage de código que no compila).
 
 ## 🔴 Cómo se devuelve un reporte (regla dura del harness — 2026-07-27)
 
