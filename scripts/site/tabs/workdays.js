@@ -138,7 +138,11 @@ function leerJornadas(dirBuzon) {
       try { crudo[maq][m[1]] = fs.readFileSync(path.join(dirBuzon, maq, 'jornadas', n), 'utf8'); } catch { crudo[maq][m[1]] = null; }
     }
   }
-  return { ...jornadasDe(crudo), ilegibles, sinJornadas };
+  // la carpeta del nombre viejo de una máquina (el nuevo es el mismo más un sufijo de 8 hexadecimales) queda en el buzón
+  // con las ejecuciones de antes: si el nombre nuevo sube horas, es la misma máquina y no se avisa
+  const conHoras = Object.keys(crudo);
+  const renombrada = (viejo) => conHoras.some((n) => n.length === viejo.length + 9 && n.startsWith(`${viejo}-`) && /^[0-9a-f]{8}$/.test(n.slice(-8)));
+  return { ...jornadasDe(crudo), ilegibles, sinJornadas: sinJornadas.filter((m) => !renombrada(m)) };
 }
 
 const diaMas = (dia, n) => new Date(Date.parse(`${dia}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
