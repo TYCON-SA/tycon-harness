@@ -43,7 +43,10 @@ function nombreEnLlano(rule, { arnes = raizDelArnes() } = {}) {
   const r = String(rule || '').trim().toUpperCase();
   if (EN_LLANO[r]) return EN_LLANO[r];
   let cat;
-  try { cat = fs.readFileSync(path.join(arnes, 'guides', 'advisor-rules-catalog.md'), 'utf8'); } catch (_e) { return null; }
+  // el catálogo del núcleo y los de los paquetes del arnés (la regla de un revisor de paquete vive en el de su paquete)
+  try { cat = require(path.join(raizDelArnes(), 'scripts', 'lib', 'rules-catalog.js')).textoDelCatalogo({ raiz: arnes }).texto; } catch (_e) {
+    try { cat = fs.readFileSync(path.join(arnes, 'guides', 'advisor-rules-catalog.md'), 'utf8'); } catch (_e2) { return null; }
+  }
   const esc = r.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const m = new RegExp(`^\\|\\s*\\*\\*${esc}\\*\\*\\s*\\|([^|]+)\\|`, 'm').exec(cat);
   if (!m) return null;

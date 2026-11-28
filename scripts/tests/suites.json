@@ -2562,6 +2562,12 @@
       ]
     },
     {
+      "__nota": "A235: el catálogo de reglas de un paquete se lee junto al del núcleo — el conteo trae la regla del paquete con su dueño, el cartel de un crítico la nombra en llano y la poda no la cuenta zombi ni huérfana.",
+      "raiz": "arnes",
+      "ruta": "tests/pack-rules-catalog.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/collect-findings.test.sh",
       "requiere": []
