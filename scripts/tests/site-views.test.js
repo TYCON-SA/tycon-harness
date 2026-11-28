@@ -506,6 +506,29 @@ test('8.101-Retrospectivas_SinFotoComoHoy_ConFotoSeVe', () => {
   assert.strictEqual(r.valor, 2);
 });
 
+// Inicio_Retrospectivas_LlevanASuLista
+// 🔴 Falla con: la ficha de retrospectivas pendientes que pide decidir sin adónde ir (sin enlace ni lista abajo), una
+// lista sin el merge de cada una, o un merge que no es un sha que entra al HTML.
+test('Inicio_Retrospectivas_LlevanASuLista — la ficha lleva a la lista de abajo, con el repo, el merge y cómo se hace', () => {
+  const RETROS = `.dashboard/retros/retros-${HOY}.json`;
+  const pendientes = [{ repo: 'Producto-X/FrontEnd', merge: 'abc1234', dias: 2 }, { repo: 'Producto-Y/Backend', merge: '<b>x</b>', dias: 1 }];
+  const modelo = modeloDesde({ [RETROS]: { v: 1, fecha: HOY, estado: 'medido', pendientes } });
+  assert.strictEqual(fila(filasDe(modelo), 'retrospectivas').enlace, '#retros-pendientes', 'la ficha lleva a su lista');
+  const html = views.paginaInicio({ modelo: deMantenedor(modelo), quien: { rol: 'maintainer', email: LEAD }, pestanas: [], ahora: AHORA });
+  assert.match(tarjetaDe(html, 'Retrospectivas pendientes'), /href="#retros-pendientes"/);
+  const seccionRetros = (html.split('id="retros-pendientes"')[1] || '').split('</section>')[0];
+  assert.ok(seccionRetros, 'la lista está en la página');
+  const texto = sinEtiquetas(seccionRetros);
+  assert.match(texto, /Producto-X\/FrontEnd · merge abc1234 · 2 días/);
+  assert.match(texto, /Producto-Y\/Backend · 1 día/, 'un merge que no es un sha no se muestra');
+  assert.doesNotMatch(seccionRetros, /<b>x<\/b>/);
+  assert.match(texto, /máquina de quien mergeó/, 'dice dónde se hace');
+  // sin la foto de hoy no hay lista ni enlace: la ficha sigue gris con su motivo
+  const sin = modeloDesde({});
+  assert.strictEqual(fila(filasDe(sin), 'retrospectivas').enlace, null);
+  assert.doesNotMatch(views.paginaInicio({ modelo: deMantenedor(sin), quien: { rol: 'maintainer', email: LEAD }, pestanas: [], ahora: AHORA }), /id="retros-pendientes"/);
+});
+
 // Inicio_Vulnerabilidades_DicenSeguimiento
 // 🔴 Falla con: un recuadro de lo que sólo se sigue (las rechazadas sin deuda, que cada equipo sigue en su tarea) que diga
 // «decidir», o las dependencias por decidir, que se deciden en Mantenimiento, diciendo «seguimiento».
@@ -625,12 +648,12 @@ test('T20 2.79-Inicio_MaquinasSinConfirmar_Cargando_NoDiceNoMedido @story-2.79 @
   const reglas = (modelo) => access.crearReglas({ config: {}, modelo, personas: { informados: H.informados({ 'maq-x-12345678': null }), repos: null } });
   const pagina = (modelo) => views.paginaInicio({ modelo: access.filtrar(modelo, { rol: 'maintainer', email: LEAD }, reglas(modelo)), quien: { rol: 'maintainer', email: LEAD }, pestanas: [], ahora: AHORA });
   const cargando = pagina(modeloCompleto({ corridas: noMedida('cargando'), generado: AHORA }));
-  const t = tarjetaDe(cargando, 'Máquinas sin confirmar con ejecuciones');
+  const t = tarjetaDe(cargando, 'Máquinas por confirmar con ejecuciones');
   assert.ok(t.startsWith('cargando'), `la ficha está cargando, no gris: ${t.slice(0, 40)}`);
   assert.doesNotMatch(t, /no medido|buzón/i);
   assert.match(cargando, /<meta http-equiv="refresh" content="\d+">/, 'Inicio se recarga sola mientras carga');
   const leido = pagina(modeloCompleto({ generado: Date.parse('2026-10-15T11:58:00Z') }));
-  assert.match(tarjetaDe(leido, 'Máquinas sin confirmar con ejecuciones'), /leído 11:58 UTC/);
+  assert.match(tarjetaDe(leido, 'Máquinas por confirmar con ejecuciones'), /leído 11:58 UTC/);
   assert.doesNotMatch(leido, /<meta http-equiv="refresh"/, 'leído, ya no se recarga');
 });
 
@@ -757,6 +780,22 @@ test('T67 2.79-Prolijidad_ListasSingularYSinFalta @story-2.79 @ac-56 @ac-57 @ac-
   assert.strictEqual(t('es', 'fichas.falta'), 'sin dato');
 });
 
+// A125 (recorrido del sitio): el vigilante de la noche nombra los productos como los escribe (`producto-x`) y la lista de
+// la organización los nombra con espacio («Producto X»). La comparación quitaba espacios pero no guiones: el producto
+// salía «no» vigilado aunque lo estaba.
+// 🔴 Falla con: «Producto X» contra `producto-x` (o «Producto_Y» contra «producto y») que no coinciden.
+test('A125 Proyectos_Vigilado_EspacioGuionYMayusculas', () => {
+  const m = {
+    productos: [{ producto: 'Producto X', proyectos: ['Producto X'], rutas: ['Producto-X/FrontEnd'] },
+      { producto: 'Producto_Y', proyectos: ['Producto Y'], rutas: ['Producto-Y/Backend'] },
+      { producto: 'Producto Z', proyectos: ['Producto Z'], rutas: ['Producto-Z/Api'] }],
+    productosFuente: { estado: 'medido', codigo: null, motivo: null, fecha: HOY },
+    vigilante: { estado: 'medido', fecha: HOY, productos: ['producto-x', 'producto y'] },
+  };
+  const por = Object.fromEntries(views.filasProyectos(m).filas.map((f) => [f.producto, f.vigilado]));
+  assert.deepStrictEqual(por, { 'Producto X': true, Producto_Y: true, 'Producto Z': false });
+});
+
 // 🔴 Falla con (A115, A117, A118, A119; recorrido F21): Arnés no decía cuántos casos rojos del banco son nuevos (el Inicio
 //    sí); «1 casos rojos»; el renglón de un pull request de la persona arrancaba con «·» y sin su proyecto; los estados de
 //    la plataforma («Active», «New») y «story» sin traducir.
@@ -776,4 +815,20 @@ test('A115-A119 Vistas_BancoNuevosYRenglonesDeLaPersona', () => {
   assert.match(raro[1], /Riesgo · Mitigado/, 'uno que no se conoce va como lo dice la plataforma');
   assert.doesNotMatch(raro[1], /^#9 ·/, 'sin título tampoco queda un signo suelto');
   assert.doesNotMatch(require(path.join(H.SITE, 'texts.js')).t('es', 'inicio.vigilante_aceptadas_sin_story'), /story/);
+});
+
+// 🔴 Falla con: la ficha de «seguimiento» llevaba el mismo rombo y el mismo amarillo que «decidir»: no se distinguía lo que
+//    hay que decidir de lo que sólo se sigue (A120, recorrido F21).
+test('A120 Inicio_SeguimientoNoSeVeComoDecidir', () => {
+  const m = modeloCompleto({ dependencias: leida({ rubros: { nuevos: 3, aceptadas_sin_resolver: 1, rechazadas_sin_deuda: 2, pedidos_cerrados_con_vivas: 0 }, vivas_por_proyecto: {} }) });
+  const html = views.paginaInicio({ modelo: access.filtrar(m, { rol: 'maintainer' }, access.crearReglas({})), quien: { rol: 'maintainer', email: LEAD }, pestanas: [], ahora: AHORA });
+  const fichaDe = (texto) => (html.match(new RegExp(`<div class="tile [^"]*"><span class="chip [^"]*"><span class="g">[^<]*</span>${texto}</span>`, 'g')) || []);
+  const seguimiento = fichaDe('seguimiento');
+  const decidir = fichaDe('decidir');
+  assert.ok(seguimiento.length && decidir.length, 'hay de las dos');
+  for (const s of seguimiento) {
+    assert.doesNotMatch(s, /chip warn|◆/, `seguimiento sin el rombo ni el amarillo de decidir: ${s}`);
+    assert.doesNotMatch(s, /tile warn/);
+  }
+  for (const d of decidir) assert.match(d, /chip warn/, 'decidir sigue igual');
 });
