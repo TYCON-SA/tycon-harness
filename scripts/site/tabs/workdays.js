@@ -138,11 +138,21 @@ function leerJornadas(dirBuzon) {
       try { crudo[maq][m[1]] = fs.readFileSync(path.join(dirBuzon, maq, 'jornadas', n), 'utf8'); } catch { crudo[maq][m[1]] = null; }
     }
   }
-  // la carpeta del nombre viejo de una máquina (el nuevo es el mismo más un sufijo de 8 hexadecimales) queda en el buzón
-  // con las ejecuciones de antes: si el nombre nuevo sube horas, es la misma máquina y no se avisa
-  const conHoras = Object.keys(crudo);
-  const renombrada = (viejo) => conHoras.some((n) => n.length === viejo.length + 9 && n.startsWith(`${viejo}-`) && /^[0-9a-f]{8}$/.test(n.slice(-8)));
-  return { ...jornadasDe(crudo), ilegibles, sinJornadas: sinJornadas.filter((m) => !renombrada(m)) };
+  // la carpeta del nombre viejo de una máquina queda en el buzón con las ejecuciones de antes. Que sea la misma máquina
+  // lo dice la unión de carpetas que deja la bajada (`unida`, con su nueva); el parecido de los nombres no alcanza, porque
+  // otra máquina con el mismo nombre puede seguir subiendo a la vieja. Se calla sólo si la nueva trae algún día de horas;
+  // sin la unión, se avisa como siempre
+  let union = {};
+  try {
+    const doc = JSON.parse(fs.readFileSync(path.join(dirBuzon, '.carpetas-de-maquina.json'), 'utf8'));
+    if (doc && typeof doc.carpetas === 'object' && doc.carpetas) union = doc.carpetas;
+  } catch { /* sin la unión no se calla ninguna */ }
+  const subeHoras = (m) => Object.prototype.hasOwnProperty.call(crudo, m) && Object.keys(crudo[m]).length > 0;
+  const unidaAUnaConHoras = (vieja) => {
+    const u = Object.prototype.hasOwnProperty.call(union, vieja) ? union[vieja] : null;
+    return !!u && u.estado === 'unida' && typeof u.nueva === 'string' && subeHoras(u.nueva);
+  };
+  return { ...jornadasDe(crudo), ilegibles, sinJornadas: sinJornadas.filter((m) => !unidaAUnaConHoras(m)) };
 }
 
 const diaMas = (dia, n) => new Date(Date.parse(`${dia}T00:00:00Z`) + n * 864e5).toISOString().slice(0, 10);

@@ -663,19 +663,30 @@ test('A196 GraficosLegiblesEnElCelular — los rótulos de los gráficos por sem
 });
 
 // 🔴 Falla con: el aviso «sube ejecuciones pero no horas» para una máquina que sí sube horas todos los días bajo su
-// nombre nuevo, que es el viejo más un sufijo de 8 caracteres hexadecimales. La carpeta del nombre viejo, que quedó en
-// el buzón con sus ejecuciones de antes, contaba como otra máquina.
-test('A239 Horas_LaCarpetaDelNombreViejo_NoAvisa — si el nombre nuevo de la misma máquina sube horas', () => {
+// nombre nuevo. La carpeta del nombre viejo, que quedó en el buzón con sus ejecuciones de antes, contaba como otra
+// máquina. Que sea la misma lo dice la unión de carpetas que deja la bajada (`.carpetas-de-maquina.json`), no el
+// parecido de los nombres: otra máquina con el mismo nombre que todavía no actualizó se sigue avisando.
+test('A239 Horas_LaCarpetaDelNombreViejo_NoAvisa — si la bajada la unió a una nueva que sube horas', () => {
   const todos = diasAtras('2026-11-09', 7);
-  const dir = espejo({ 'mac-de-ana-b274e100': Object.fromEntries(todos.map((d) => [d, dia(d, { arnes: 3600, sesion: 7200 })])) });
-  // la carpeta del nombre viejo (sin sufijo), con ejecuciones y sin jornadas; y una máquina de verdad sin horas
-  for (const m of ['mac-de-ana', 'maquina-nb']) { fs.mkdirSync(path.join(dir, m), { recursive: true }); fs.writeFileSync(path.join(dir, m, 's1.json'), '{}'); }
-  const j = WD().leerJornadas(dir);
-  assert.deepStrictEqual(j.sinJornadas, ['maquina-nb'], 'el nombre viejo de una máquina que sube horas con el nuevo no se avisa');
-  // un sufijo que no es el de la máquina (otro largo, o letras que no son hexadecimales) no une dos máquinas
-  const dir2 = espejo({ 'mac-de-ana-xyz12345': { '2026-11-09': dia('2026-11-09') }, 'mac-de-ana-b274e1': { '2026-11-09': dia('2026-11-09') } });
-  fs.mkdirSync(path.join(dir2, 'mac-de-ana'), { recursive: true }); fs.writeFileSync(path.join(dir2, 'mac-de-ana', 's1.json'), '{}');
-  assert.deepStrictEqual(WD().leerJornadas(dir2).sinJornadas, ['mac-de-ana']);
+  const conCarpetas = (maquinas, viejas, carpetas) => {
+    const dir = espejo(maquinas);
+    for (const m of viejas) { fs.mkdirSync(path.join(dir, m), { recursive: true }); fs.writeFileSync(path.join(dir, m, 's1.json'), '{}'); }
+    if (carpetas) fs.writeFileSync(path.join(dir, '.carpetas-de-maquina.json'), JSON.stringify({ schema: 1, carpetas }));
+    return WD().leerJornadas(dir).sinJornadas;
+  };
+  const nueva = { 'mac-de-ana-b274e100': Object.fromEntries(todos.map((d) => [d, dia(d, { arnes: 3600, sesion: 7200 })])) };
+  const unida = { 'mac-de-ana': { estado: 'unida', nueva: 'mac-de-ana-b274e100', declarantes: 1, desde: '2026-11-01' } };
+  assert.deepStrictEqual(conCarpetas(nueva, ['mac-de-ana', 'maquina-nb'], unida), ['maquina-nb'], 'la vieja unida a una nueva que sube horas no se avisa; una máquina de verdad sin horas, sí');
+  // otra máquina con el mismo nombre que sigue subiendo a la carpeta vieja: la bajada no la une, y se avisa
+  assert.deepStrictEqual(conCarpetas(nueva, ['mac-de-ana'], { 'mac-de-ana': { estado: 'siguio_recibiendo', nueva: null, declarantes: 1, desde: '2026-11-01' } }), ['mac-de-ana']);
+  // sin la unión (no se bajó, o no se pudo leer), el nombre parecido no alcanza: se avisa como siempre
+  assert.deepStrictEqual(conCarpetas(nueva, ['mac-de-ana'], null), ['mac-de-ana']);
+  // unida a una nueva que tiene la carpeta de jornadas pero ningún día: nadie sube horas, y se avisa
+  const vacia = espejo({});
+  fs.mkdirSync(path.join(vacia, 'mac-de-ana-b274e100', 'jornadas'), { recursive: true });
+  fs.mkdirSync(path.join(vacia, 'mac-de-ana'), { recursive: true }); fs.writeFileSync(path.join(vacia, 'mac-de-ana', 's1.json'), '{}');
+  fs.writeFileSync(path.join(vacia, '.carpetas-de-maquina.json'), JSON.stringify({ schema: 1, carpetas: unida }));
+  assert.deepStrictEqual(WD().leerJornadas(vacia).sinJornadas, ['mac-de-ana']);
 });
 
 // 🔴 Falla con: la ficha del costo con la lista entera de modelos sin precio en letra grande, que desborda la ficha; y

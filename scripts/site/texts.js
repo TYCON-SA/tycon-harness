@@ -2832,7 +2832,7 @@ const TEXTOS = {
   'horas.sinPrecio1': { es: 'sin precio para 1 modelo', en: 'no price for 1 model' },
   'horas.sinPrecioN': { es: 'sin precio para {n} modelos', en: 'no price for {n} models' },
   'horas.sinPrecioLista': { es: 'Modelos sin precio: {lista}', en: 'Models without a price: {lista}' },
-  'horas.notaParalelo': { es: 'En cada máquina, las sesiones que trabajan a la vez cuentan una sola vez. Las máquinas de una persona se suman, aunque trabajen al mismo tiempo: dos máquinas trabajando una hora a la vez cuentan dos horas.', en: "On each machine, sessions working at the same time count once. A person's machines are added up, even when they work at the same time: two machines working the same hour count two hours." },
+  'horas.notaParalelo': { es: 'En cada máquina, las sesiones que trabajan a la vez cuentan una sola vez. Las máquinas de una persona se suman, aunque trabajen al mismo tiempo: dos máquinas trabajando una hora a la vez cuentan dos horas.', en: "On each machine, sessions working at the same time count once. A person's machines are added up, even when they work at the same time: two machines working the same hour count as two hours." },
   'horas.costoParcial': { es: 'sin contar: {partes}', en: 'not counted: {partes}' },
   'horas.sinPrecioCache': { es: 'sin precio de escritura de caché para {lista}', en: 'no cache-write price for {lista}' },
   'horas.sinModelo1': { es: '1 día sin dato de modelo', en: '1 day without model data' },
