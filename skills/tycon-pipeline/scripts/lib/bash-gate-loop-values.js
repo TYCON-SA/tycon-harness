@@ -14,7 +14,8 @@ const { heredocs } = require('./bash-gate-targets.js');
 
 // una variable dentro de una ruta: `$f`, `${f}`
 const VARIABLE_EN_RUTA = /\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*/g;
-const FOR_CON_LISTA = /(?:^|[\s;&|(])for[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]+in[ \t]+([^;\n]*?)[ \t]*(?:;|\n)[ \t\n]*do(?=[\s;])/g;
+// `in;{…}` es la lectura del freno que toma unas llaves como un bloque (`variantesConSeparador`): la lista es la misma
+const FOR_CON_LISTA = /(?:^|[\s;&|(])for[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]+in(?:[ \t]+|;(?=\{))([^;\n]*?)[ \t]*(?:;|\n)[ \t\n]*do(?=[\s;])/g;
 
 /**
  * Si la variable `nombre` puede tomar otro valor que los de la lista de su `for`: una asignación al comienzo de un
