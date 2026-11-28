@@ -803,7 +803,7 @@ function firmasDeLaCorrida(m) {
   return require('./save-ok.js').exencionesDeLaCorrida(firmadas, m);
 }
 
-// `approve-save [--for-session <D>] [--terminal]`: el ok de guardar la story (commit, push y los pedidos) es la firma
+// `approve-save [--for-session <D>] [--terminal]`: el ok de guardar la story es la firma
 // `save` (lib/save-ok.js). La da el dueño en la ventana o en su terminal, o la coordinadora por la delegación del
 // perfil: por delegación, antes de gastar el pedido, la corrida tiene que estar limpia, el cambio no tocar nada sensible
 // y el aviso tiene que haberle llegado al dueño. La constancia `saveOk` (las huellas de cada repo) queda en el marcador
@@ -861,7 +861,7 @@ function cmdApproveSave(argv) {
   writeMarker(fresco);
   const persona = process.env.USER || process.env.LOGNAME || process.env.USERNAME || 'persona';
   const q = quienFirmo(firma, persona);
-  anotarAprobacion(fresco, { que: 'el ok de guardar la story (commit, push y los pedidos)', via: q.via, tipo: q.tipo, quien: q.quien, ...porDe(firma), ...(q.delegacion ? { delegacion: q.delegacion } : {}),
+  anotarAprobacion(fresco, { que: 'el ok de guardar la story', via: q.via, tipo: q.tipo, quien: q.quien, ...porDe(firma), ...(q.delegacion ? { delegacion: q.delegacion } : {}),
     aprobacion: aprobacionDelCuadro(firma, 'save') });
   console.error(`✅ ok de guardar la story ${fresco.storyId} (${q.via}${ok.canales ? `, avisado por ${ok.canales.join(', ')}` : ''}). Antes de cada commit, push y pedido: marker.js save-check.`);
   process.exit(0);
