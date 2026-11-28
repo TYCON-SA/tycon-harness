@@ -716,3 +716,19 @@ test('A240 Costo_SinPrecio_DiceCuantos_YLaListaEnChico — y las horas dicen có
   assert.match(WD().htmlResumen(r, 'es'), /En cada máquina, las sesiones que trabajan a la vez cuentan una sola vez\. Las máquinas de una persona se suman/);
   assert.match(WD().htmlResumen(r, 'en'), /On each machine, sessions working at the same time count once\. A person(?:'|&#39;)s machines are added up/);
 });
+
+// 🔴 Falla con: en el celular, «Ver por máquina» parte cada renglón de una celda palabra por palabra («Horas con el /
+// arnés / trabajando: 5.0 / h») y cada día ocupa 160 px de alto: la tabla se achica para entrar en la pantalla en vez
+// de deslizarse en su caja. Cada renglón de una celda queda entero; la tabla se desliza.
+test('A197 HorasEnElCelular_LosRenglonesDeUnaCeldaNoSeParten — en la tabla por máquina y en la de día por persona', () => {
+  const raiz = path.join(__dirname, '..', '..');
+  const css = fs.readFileSync(path.join(raiz, 'scripts', 'site', 'static', 'site.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+  for (const sel of ['table.horas td div', 'table.por-persona td div']) {
+    const reglas = [...css.matchAll(/([^{}]+)\{([^}]*)\}/g)].filter((m) => m[1].split(',').map((s) => s.trim()).includes(sel));
+    assert.ok(reglas.some((m) => /white-space:\s*nowrap/.test(m[2])), `${sel}: cada renglón entero (white-space:nowrap)`);
+  }
+  // las dos tablas van en una caja que se desliza
+  const src = fs.readFileSync(path.join(raiz, 'scripts', 'site', 'tabs', 'workdays.js'), 'utf8');
+  assert.match(src, /<div class="desliza" tabindex="0"><table class="horas">/);
+  assert.match(src, /<div class="desliza" tabindex="0"><table class="por-persona">/);
+});
