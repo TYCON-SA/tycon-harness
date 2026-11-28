@@ -399,7 +399,8 @@ function computeConditional(repo, files, extras = []) {
   // silent-failure-hunter: cualquier lenguaje. Se lanza cuando las líneas agregadas manejan, descartan o tapan un
   // error: las palabras de manejo de errores de cada lenguaje y las formas que no usan ninguna (descartar con `_`,
   // `void f()`, `contextlib.suppress`, `runCatching`, `unwrap_or_default`, el `@` de PHP). Si el diff toca código sin
-  // nada de eso no hay qué cazar. La tabla de formas por lenguaje está en el texto del revisor.
+  // nada de eso no hay qué cazar. La tabla de formas por lenguaje está en el texto del revisor. Inspirado en ECC
+  // silent-failure-hunter.
   // Los espacios dentro de una forma son `[ \t]`, nunca `\s`: con la bandera `m`, un `\s*` después de `^` recorre todos
   // los renglones en blanco que siguen, y un archivo con muchos se vuelve cuadrático.
   const esRust = (c) => /\.rs$/i.test(c.file);

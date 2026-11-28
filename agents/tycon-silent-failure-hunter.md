@@ -327,7 +327,7 @@ las reglas de ejecución que antes le llegaban por ahí están acá. No se negoc
   completa congela la máquina del dev y es trabajo del cierre, no de un revisor.
 - **Nunca escribir en una base de datos ni levantar servicios** (`docker`, `npm run dev`, servidores de
   desarrollo o de prueba). Leés código; no cambiás estado.
-- **No consultar bases compartidas o remotas.** Las cadenas de conexión de los archivos de configuración suelen
+- **No consultar bases compartidas o remotas.** Las cadenas de conexión de los archivos de configuración (`appsettings.*`, `.env`…) suelen
   apuntar a staging o a bases de otros equipos: si no es una base local (`localhost`, `127.0.0.1`,
   `(local)`, `.`), no te conectes — verificá contra las migraciones del repo y decí que no pudiste
   verificar contra la base.
