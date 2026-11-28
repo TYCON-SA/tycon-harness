@@ -415,7 +415,8 @@ const TEXTOS = {
   'arnes.motivoUltima4': { es: 'la imagen de stable no trae la etiqueta de versión', en: 'the stable image has no version label' },
   'arnes.motivoUltima5': { es: 'el sitio no sabe de qué imagen es (.tycon-release.json sin image)', en: 'the site does not know which image it comes from (.tycon-release.json without image)' },
   'arnes.ultimaSinMirar': { es: 'todavía no se miró la última publicada', en: 'the latest published has not been checked yet' },
-  'arnes.ultimaMirada': { es: '{version}{del} · última publicada en stable (mirada {hora})', en: '{version}{del} · latest published in stable (checked {hora})' },
+  'arnes.ultimaMirada': { es: '{version}{del} · última publicada en stable (mirada el {hora})', en: '{version}{del} · latest published in stable (checked on {hora})' },
+  'arnes.ultimaSinHora': { es: '{version}{del} · última publicada en stable', en: '{version}{del} · latest published in stable' },
   'arnes.comoEsta': { es: 'Cómo está el arnés', en: 'How the harness is doing' },
   'arnes.lede': { es: 'Lo que midió la noche y la versión del sitio. Las fichas de la noche están repartidas entre Arnés, Proyectos y Ejecuciones.', en: 'What the night run measured and this site\'s version. The nightly cards are spread across Harness, Projects and Runs.' },
 

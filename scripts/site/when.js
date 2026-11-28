@@ -43,4 +43,31 @@ function momento(valor, { forma = 'fechaHora' } = {}) {
   return `<time datetime="${new Date(ms).toISOString()}" data-forma="${forma}">${textoUtc(ms, forma)}</time>`;
 }
 
-module.exports = { momento, instante, textoUtc, FORMAS };
+// Un momento dentro de un texto que después se escapa: la marca lleva el instante en UTC y la forma, entre dos
+// caracteres de control que el escape no toca. `conMomentos` la cambia por la etiqueta <time> sobre el HTML ya
+// escapado. Va sólo en texto visible, nunca en un atributo.
+const SEP = '\u0001';
+const MARCA = /\u0001([0-9A-Za-z:.+-]+)\|([A-Za-z]+)\u0001/g;
+
+/** La marca de un momento para meter en un texto, o '' si el valor no es un instante que se lea. */
+function marca(valor, forma = 'fechaHora') {
+  if (!FORMAS.includes(forma)) throw new TypeError(`when.js: forma desconocida «${forma}»`);
+  const ms = instante(valor);
+  return ms === null ? '' : `${SEP}${new Date(ms).toISOString()}|${forma}${SEP}`;
+}
+
+/**
+ * La marca si el valor trae la hora (un instante); si es un día solo («AAAA-MM-DD»), el día tal como vino: un día del
+ * calendario no se pasa a la hora de quien mira, porque se correría al día anterior o al siguiente.
+ */
+function marcaSiTieneHora(valor, forma = 'fecha') {
+  if (typeof valor === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(valor.trim())) return valor.trim();
+  return marca(valor, forma) || (valor == null ? '' : String(valor));
+}
+
+/** El HTML con cada marca cambiada por su etiqueta <time>; una marca con un instante que no se lee, se borra. */
+function conMomentos(html) {
+  return String(html).replace(MARCA, (m, iso, forma) => (FORMAS.includes(forma) ? momento(iso, { forma }) : ''));
+}
+
+module.exports = { momento, marca, marcaSiTieneHora, conMomentos, instante, textoUtc, FORMAS };

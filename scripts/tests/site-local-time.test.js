@@ -49,3 +49,28 @@ test('L2 Navegador_LoPasaALaHoraDeQuienMira — el 28 a las 02:00 UTC es el 27 a
   assert.strictEqual(f(iso, 'hora', 'es', 'UTC'), '02:00', 'en UTC, la misma hora del servidor');
   assert.strictEqual(f('mañana', 'hora', 'es', ba), null, 'un instante que no se lee no cambia el texto');
 });
+
+// 🔴 Falla con: un momento metido en un texto que después se escapa queda como texto en UTC. La marca viaja dentro del
+// texto (sobrevive al escape) y layout() la cambia por la etiqueta <time> al armar la página.
+test('L3 MarcaEnElTexto_SobreviveAlEscapeYSeVuelveEtiqueta — y un día sin hora no se corre de fecha', () => {
+  const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+  const texto = `Se rearmó desde ${W.marca(INSTANTE)} <ok>`;
+  assert.strictEqual(W.conMomentos(esc(texto)), `Se rearmó desde ${W.momento(INSTANTE)} &lt;ok&gt;`);
+  assert.strictEqual(W.marca('mañana'), '', 'sin instante, nada');
+  assert.strictEqual(W.conMomentos('sin marcas'), 'sin marcas');
+  // un día solo («AAAA-MM-DD») es un día del calendario, no un instante: pasarlo a la hora de quien mira lo correría al
+  // día anterior
+  assert.strictEqual(W.marcaSiTieneHora('2026-11-28', 'fecha'), '2026-11-28');
+  assert.strictEqual(W.conMomentos(W.marcaSiTieneHora('2026-11-28T02:00:00Z', 'fecha')), W.momento(INSTANTE, { forma: 'fecha' }));
+  assert.strictEqual(W.conMomentos(W.marcaSiTieneHora(INSTANTE, 'hora')), W.momento(INSTANTE, { forma: 'hora' }));
+  assert.strictEqual(W.conMomentos('\u0001no-es-fecha|fecha\u0001'), '', 'una marca con un instante que no se lee no deja basura');
+});
+
+test('L4 Pagina_LasBandasEnLaHoraDeQuienMira — sin «UTC» suelto en el texto de la banda', () => {
+  const views = require(path.join(SITE, 'views.js'));
+  const html = views.layout({ idioma: 'es', bandaRefresco: { desde: new Date(INSTANTE).toISOString(), estado: 'error' } }, 'Inicio', '<p>x</p>');
+  const banda = /<div class="banda">([\s\S]*?)<\/div>/.exec(html);
+  assert.ok(banda, 'la banda del refresco');
+  assert.match(banda[1], /<time datetime="2026-11-28T02:00:00\.000Z" data-forma="fechaHora">2026-11-28 02:00 UTC<\/time>/);
+  assert.doesNotMatch(html, /\u0001/, 'ninguna marca queda en la página');
+});
