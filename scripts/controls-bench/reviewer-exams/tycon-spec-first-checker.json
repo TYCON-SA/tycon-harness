@@ -1,9 +1,9 @@
 {
   "agent": "tycon-spec-first-checker",
   "file": "agents/tycon-spec-first-checker.md",
-  "hash": "f46bf1bb1682a519a83e0eb0dc29572243c853f3",
-  "passed": 3,
-  "total": 3,
+  "hash": "e67d6464bb709a597750cddee5d59056823ddd54",
+  "passed": 6,
+  "total": 6,
   "score": 1,
   "baseline": {
     "passed": 3,
@@ -14,6 +14,9 @@
   "cases": {
     "tycon-spec-first-checker::spec-c1-endpoint-nuevo-sin-ac": true,
     "tycon-spec-first-checker::spec-c2-componente-nuevo-sin-mencion": true,
-    "tycon-spec-first-checker::limpio-endpoint-documentado-sin-c1": true
+    "tycon-spec-first-checker::limpio-endpoint-documentado-sin-c1": true,
+    "tycon-spec-first-checker::spec-c1-endpoint-fastapi-sin-ac": true,
+    "tycon-spec-first-checker::spec-c2-componente-vue-sin-mencion": true,
+    "tycon-spec-first-checker::limpio-handler-go-documentado-sin-c1": true
   }
 }
