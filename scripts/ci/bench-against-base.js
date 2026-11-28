@@ -30,7 +30,14 @@
  * su caso o por un envoltorio, y leer datos que ninguna lectura de rutas ve, así que un ancla más angosta dejaría afuera
  * un aflojamiento que una firma vieja taparía. Vale sólo una constancia del dueño (`by: "dueño"`, sin `via`): ni la
  * delegación ni la sesión designada firmando por su ventana la cubren. Si el pedido cambia algo después, cambia el hash y
- * vuelve a pedirla.
+ * vuelve a pedirla. La excepción es traer main: si el clasificador de la BASE (scripts/lib/refresh-after-main.js)
+ * comprueba que lo que cambia es lo que el dueño firmó más lo que trajo main con fusión limpia, su constancia lo cubre
+ * sin firma nueva, como en run-base-controls.sh run, siempre que la constancia cuadre y cubra todo lo que firmó.
+ * El límite: un pedido que trae main quedándose con su versión del archivo firmado descarta lo que main endureció en ese
+ * archivo con el mismo hash, y la firma vieja lo cubre; lo mismo si reescribe su historia para que lo firmado salga de
+ * un main más nuevo. La constancia no anota contra qué base se firmó. Del lado seguro, piden la firma: un pedido que
+ * además borra o renombra un archivo, y uno cuyos commits con lo firmado salen de versiones distintas de main aunque sea
+ * honesto (main recibió una edición que el pedido ya tenía, o una rama apilada que trajo main antes).
  *
  * EL MERGE DE GITHUB. En un pedido la punta es el merge que arma GitHub: el pedido es su segundo padre, y de ahí salen el
  * cambio y los blobs que se firman (lo que el dueño tiene en su rama), como en run-base-controls.sh. Si main avanzó
@@ -165,6 +172,28 @@ function readApprovals(root, rev, files) {
   if (bad) say(`⚠️ ${bad} constancia(s) que no se leen (en ${short(rev)}): no firman nada`);
   return out;
 }
+// La constancia del dueño más lo que trajo main: el hash de la constancia del dueño si lo que cambia el pedido es lo que
+// él firmó más lo que trajo main con fusión limpia, o null. Lo comprueba el clasificador de la BASE
+// (scripts/lib/refresh-after-main.js), nunca el del pedido: es la misma regla que aplica run-base-controls.sh run. Sin
+// clasificador en la base, o ante cualquier duda, null (pide la firma).
+const CLASSIFIER = 'scripts/lib/refresh-after-main.js';
+function refreshedFrom(root, base, tip, entries, ownerApprovals, approvalFiles) {
+  if (!entries.length || !ownerApprovals.length) return null;
+  const text = show(root, base, CLASSIFIER);
+  if (text === null) return null;
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-refirma-'));
+  try {
+    const file = path.join(work, `refresh-after-main-${crypto.randomBytes(4).toString('hex')}.js`);
+    fs.writeFileSync(file, text);
+    let classifier;
+    try { classifier = require(file); } catch (e) { say(`⚠️ no pude cargar el clasificador de la refirma de la base: ${e.message}`); return null; }
+    if (!classifier || typeof classifier.classify !== 'function') return null;
+    const baseHashes = new Set(readApprovals(root, base, approvalFiles).map((x) => x && x.hash).filter((h) => typeof h === 'string'));
+    const c = classifier.classify({ root, base, tip, entries, approvals: ownerApprovals, baseHashes });
+    return c && c.clase === 'refresh-after-main' && typeof c.refirma_de === 'string' ? c.refirma_de : null;
+  } catch (_) { return null; } finally { fs.rmSync(work, { recursive: true, force: true }); }
+}
+
 // sólo la del dueño: sin vía (ni delegación ni refirma) y firmada por él, no por la sesión designada
 const ownerSigned = (a, hash) => a && a.hash === hash && Array.isArray(a.rules)
   && a.rules.every((r) => r && typeof r.path === 'string' && typeof r.blob === 'string') && hashOf(a.rules) === hash
@@ -299,12 +328,23 @@ function main(argv) {
     .filter((p) => !isApproval(p));
   const entries = changed.sort().map((p) => ({ path: p, blob: blobOf(root, prHead, p) || 'borrado' }));
   const hash = hashOf(entries);
-  const signed = readApprovals(root, prHead, approvalFiles).some((x) => ownerSigned(x, hash));
+  const approvals = readApprovals(root, prHead, approvalFiles);
+  const signed = approvals.some((x) => ownerSigned(x, hash));
+  // sin constancia para este hash: la del dueño cubre lo que trajo main, si el clasificador de la base lo comprueba
+  // la anterior cuadra y todo lo que firmó sigue entre lo que cambia: si una parte volvió a main, lo que queda no es lo
+  // que el dueño vio
+  const cambia = new Set(entries.map((e) => e.path));
+  const anteriores = approvals.filter((x) => x && ownerSigned(x, x.hash) && x.rules.every((r) => cambia.has(r.path)));
+  const viaMain = signed ? null : refreshedFrom(root, base, prHead, entries, anteriores, approvalFiles);
   if (signed && !unmeasured.length) {
     say(`✅ con la constancia del dueño (${short(hash)}…) para todo lo que cambia el pedido: ${entries.map((e) => e.path).join(', ')}`);
     return 0;
   }
-  if (signed) return 1;
+  if (viaMain && !unmeasured.length) {
+    say(`✅ con la constancia del dueño (${short(viaMain)}…) más lo que trajo main, sin firma nueva: ${entries.map((e) => e.path).join(', ')}`);
+    return 0;
+  }
+  if (signed || viaMain) return 1;
   say(`El pedido afloja ${loose.length === 1 ? 'un freno' : `${loose.length} frenos`} sin la constancia del dueño. La firma es del dueño, en la ventana del dueño o en su terminal: ni la delegación ni la sesión designada la cubren. Cubre todo lo que cambia el pedido (${entries.length} archivo(s)): si cambia algo más, se vuelve a pedir.`);
   const command = signCommand(entries, approvalFiles[0]);
   if (command) say(`El comando, en la rama del pedido:\n   ${command}`);

@@ -370,3 +370,42 @@ test('RefreshAfterMain_CarpetaDeOtraYMuchasRutas_MismoMotivo (fila 164)', () => 
   assert.strictEqual(r2.clase, 'control-change');
   assert.match(r2.motivo, /ya está firmado tal cual$/);
 });
+
+// 🔴 Falla con: el clasificador elige un solo commit del pedido con el archivo como se firmó, por el orden de
+// `git rev-list` (la fecha del commit, que pone quien commitea). Un commit hijo de un main más nuevo, con ese archivo y
+// fecha vieja, cambia contra qué main se compara, y el pedido saca lo que main endureció sin firma nueva (A54, H1).
+test('RefreshAfterMain_CommitConFechaViejaYOtroMain_EsControl (A54)', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'refresh-after-main-'));
+  LABS.push(dir);
+  git(dir, 'init', '-q', '-b', 'main');
+  escribir(dir, F, texto({}));
+  commit(dir, 'base');
+  git(dir, 'checkout', '-q', '-b', 'pedido');
+  escribir(dir, F, texto({ 1: 'linea 1 aflojada' }));
+  const c = commit(dir, 'el cambio propio');
+  const firmado = blob(dir, c);
+  const anterior = constancia([{ path: F, blob: firmado }]);
+  git(dir, 'checkout', '-q', 'main');
+  escribir(dir, F, texto({ 5: 'linea 5 endurecida por main' }));
+  const v1 = commit(dir, 'main endurece (v1)');
+  escribir(dir, F, texto({ 5: 'linea 5 endurecida por main', 10: 'linea 10 de main' }));
+  commit(dir, 'main vuelve a tocar el archivo (v2)');
+  git(dir, 'checkout', '-q', 'pedido');
+  git(dir, 'merge', '-q', '--no-edit', 'main');
+  // el pedido saca lo que endureció v1 y se queda con lo demás
+  escribir(dir, F, texto({ 1: 'linea 1 aflojada', 10: 'linea 10 de main' }));
+  commit(dir, 'saca lo que main endureció');
+  // el commit X: hijo de v1, con el archivo tal como se firmó y fecha de 1990, traído sin cambiar el árbol
+  git(dir, 'checkout', '-q', '--detach', v1);
+  fs.writeFileSync(path.join(dir, F), git(dir, 'cat-file', 'blob', firmado) + '\n');
+  git(dir, 'add', '-A');
+  const viejo = spawnSync('git', ['-C', dir, 'commit', '-q', '-m', 'X'], { env: { ...ENV, GIT_AUTHOR_DATE: '1990-01-01T00:00:00Z', GIT_COMMITTER_DATE: '1990-01-01T00:00:00Z' }, encoding: 'utf8' });
+  assert.strictEqual(viejo.status, 0, viejo.stderr);
+  const x = git(dir, 'rev-parse', 'HEAD');
+  assert.strictEqual(blob(dir, x), firmado);
+  git(dir, 'checkout', '-q', 'pedido');
+  git(dir, 'merge', '-q', '--no-edit', '-s', 'ours', x);
+  const r = clasificar(dir, { entries: [{ path: F, blob: blob(dir, 'HEAD') }], approvals: [anterior] });
+  assert.strictEqual(r.clase, 'control-change', `aceptó sacar lo de main: ${r.motivo}`);
+  assert.match(r.motivo, /versiones distintas de main/);
+});
