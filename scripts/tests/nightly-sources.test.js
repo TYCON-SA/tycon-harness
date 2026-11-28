@@ -560,6 +560,11 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   const lab = (archivo, linea) => `diff --git a/${archivo} b/${archivo}\n--- a/${archivo}\n+++ b/${archivo}\n@@ -1,0 +1,1 @@\n+${linea}\n`;
   assert.deepStrictEqual(nombresNuevos(lab('scripts/lib/x.js', "const p = 'gitlab';"), names, core).map((x) => x.archivo), ['scripts/lib/x.js']);
   assert.deepStrictEqual(nombresNuevos(lab('guides/integrations/x.md', 'GitLab y GitHub'), names, core), []);
+  // 🔴 una ruta a la carpeta de un conector (integrations/<nombre>/…) no es un nombre nuevo en el núcleo: el inventario
+  //    de controles lleva todas las reglas de un control en un renglón, y sumarle una tocaba un renglón que ya traía
+  //    integrations/github/… (el control de verdad, check-core-neutrality.js, tampoco cuenta lo de integrations/)
+  assert.deepStrictEqual(nombresNuevos(lab('scripts/ci/controls-from-base.json', '{ "rules": [{ "path": "integrations/github/scripts/command-reader.js" }, { "path": "scripts/lib/nuevo.js" }] }'), names, core), []);
+  assert.deepStrictEqual(nombresNuevos(lab('scripts/ci/x.json', '{ "path": "integrations/gitlab/a.js", "host": "gitlab" }'), names, core).map((x) => x.archivo), ['scripts/ci/x.json'], 'fuera de la ruta, el nombre cuenta');
   // el diff real de la historia
   const real = diffReal();
   // sin base no hay diff que mirar: no medido, nunca verde
@@ -1220,7 +1225,8 @@ function nombresNuevos(diff, names, core) {
     // fuera del núcleo: la regla de check-core-neutrality.js, más lo que el AC16 pide nombrar (el README de la noche de
     // GitHub y el ejemplo) y los registros de la corrida, que no son código
     if (!core(archivo) || EXCLUIDOS.includes(archivo) || /^(stories|\.advisors)\//.test(archivo)) continue;
-    if (re.test(l)) out.push({ archivo, linea: l.slice(1).trim() });
+    // una ruta a la carpeta de un conector (`integrations/<nombre>/…`) no es un nombre: tampoco la cuenta la regla
+    if (re.test(l.replace(/\bintegrations\/[\w.-]+\//g, 'integrations/<conector>/'))) out.push({ archivo, linea: l.slice(1).trim() });
   }
   return out;
 }
