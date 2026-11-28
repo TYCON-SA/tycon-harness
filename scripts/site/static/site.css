@@ -445,8 +445,10 @@ table.tabla#proyectos tbody tr:hover th{background:linear-gradient(var(--wash),v
    sea la del sitio (la de la noche pide una tipografía que el sitio no trae) y los gráficos no pasen del ancho */
 .shell .corridas *:not(code):not(pre):not(.mono):not(svg *){font-family:var(--sans)}
 .shell .corridas svg{min-width:0 !important;max-width:100%;height:auto}
-/* salvo la línea de tiempo del detalle: achicada al ancho del celular no se lee; su caja se desplaza de costado */
-.shell .corridas .tl svg{min-width:600px !important;max-width:none}
+/* salvo los dos gráficos y la línea de tiempo del detalle: achicados al ancho del celular, su letra quedaba en 3 a 4 px;
+   con estos anchos ningún rótulo baja de 9 px, y su caja se desplaza de costado */
+.shell .corridas #gsem>svg,.shell .corridas #gpasos>svg{min-width:600px !important}
+.shell .corridas .tl svg{min-width:1040px !important;max-width:none}
 .shell .corridas .card{min-width:0;max-width:100%}
 /* el enlace a una sola corrida (?solo=) esconde el resumen; las fichas del tablero, que van entre el resumen y la tabla, también */
 body.solo .corridas #fichas-corridas,body.solo .corridas #fichas-calculando{display:none}
@@ -624,6 +626,7 @@ body.demo .side{top:calc(var(--barra) + 36px);height:calc(100vh - var(--barra) -
 .m-sin{color:var(--ink-2)}
 .m-pie{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:center;justify-content:space-between;margin-top:10px}
 .m-autor{color:var(--ink-3);font-size:12.5px}
+.m-idioma{color:var(--ink-3);font-size:12.5px;margin:0 0 6px}
 .m-acciones{display:flex;gap:8px}
 .m-elegir{padding:6px 14px;border-radius:8px;border:1px solid var(--line-strong);background:var(--surface-2);color:var(--ink);font:13px var(--sans);cursor:pointer;min-height:36px}
 .m-elegir:hover{background:var(--wash)}

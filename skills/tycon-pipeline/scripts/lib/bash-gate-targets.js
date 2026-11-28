@@ -23,7 +23,7 @@ const path = require('path');
 // da rutas falsas — la cabecera de command-vars.js dice por qué.)
 const { expandirRuta } = require('./command-vars.js');
 const { logHookError } = require('./bash-gate-net.js');
-const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, COPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, HONDO_DE_ENV_S, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierreDeParentesis, cierresDe, corredoresDeLaOrganizacion, destinosDelSedEnSitio, empiezaCuenta, finDeCuenta, finDeSustitucion, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos } = require('./bash-gate-words.js');
+const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, COPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, HONDO_DE_ENV_S, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierreDeParentesis, cierresDe, variantesConSeparador, corredoresDeLaOrganizacion, destinosDelSedEnSitio, empiezaCuenta, finDeCuenta, finDeSustitucion, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos } = require('./bash-gate-words.js');
 const { TOPE_DE_CARPETAS_DE_CD, abreParaEscribir, cpMvDest, destinosDeCpMv, nombreDeComando, opcionesDelEnvoltorio, palabraConAnsi, palabraDelShell, palabrasEnteras, partidorComun, pelarEnv, resolveTarget, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
 
 /**
@@ -102,7 +102,10 @@ function stripNonCommandText(s, hondo = 0, { cuentas = false } = {}) {
   // nulo no llega al shell, y sale antes de marcar los cuerpos sacados (las marcas se borran al final)
   const sinNulos = String(s || '').split(MARCA_DE_CUERPO).join('');
   const sinCuerpos = conComentariosApagados(quitarCuerposDeHeredoc(sinNulos, true));
-  const t = cuentas ? sinCuentasSueltas(sinCuerpos, adentroDeUnaCuenta) : sinCuerpos;
+  // (con un `<<` en el comando no se leen: un heredoc cuyo cuerpo no se sacó, `dash << 'E F'`, lleva `((…))` que corre.
+  // Se busca con los saltos de renglón escapados unidos, como los une bash: `<\⏎<` es `<<`)
+  const conHeredoc = /(?<!<)<<(?!<)/.test(sinCuerpos.replace(/\\\n/g, ''));
+  const t = cuentas && !conHeredoc ? sinCuentasSueltas(sinCuerpos, adentroDeUnaCuenta) : sinCuerpos;
   return vaciarCitados(t, hondo).replace(RENGLON_DE_MARCA, '');
 }
 
@@ -191,6 +194,7 @@ function adentroDeUnaCuenta(t, i, fin, { sinPesos = false, conPuntoYComa = false
   if (t[i + 1] !== '(' || t[i + 2] !== '(' || t[fin - 1] !== ')') return null;
   let out = '';
   let hondo = 0;
+  let brackets = 0;
   for (let j = i + 2; j < fin; j++) {
     const ch = t[j];
     if (ch === '$' && t[j + 1] === '(') {
@@ -206,9 +210,12 @@ function adentroDeUnaCuenta(t, i, fin, { sinPesos = false, conPuntoYComa = false
     if (!LETRA_DE_CUENTA.test(ch) || ((ch === '<' || ch === '>') && t[j + 1] === '(')) return null;
     if (ch === '(') hondo++;
     else if (ch === ')' && --hondo === 0 && j !== fin - 1) return null;
+    // con un `]` sin abrir (o un `[` sin cerrar) zsh no la lee como cuenta y corre lo de adentro
+    if (ch === '[') brackets++;
+    else if (ch === ']' && --brackets < 0) return null;
     out += ' ';
   }
-  return hondo === 0 ? out : null;
+  return hondo === 0 && brackets === 0 ? out : null;
 }
 
 /**
@@ -345,14 +352,18 @@ const ANTES_DEL_CD_COMPLEJO = /['"`(){}|<>#\\]|\$\(|(?:^|[^&])&(?!&)|\b(?:if|the
  */
 function extractWriteTargets(cmd, { keep = null, cuentas = false } = {}) {
   const out = new Set();
-  const raw = String(cmd || '');
-  const s = stripNonCommandText(raw, 0, { cuentas });
-  const lecturas = [s];
-  // los cuerpos de los heredocs ya no están (`stripNonCommandText`): se puede unir aunque el comando tenga uno
-  const unidos = sinContinuaciones(s, { sinCuerpos: true });
-  if (unidos !== s) lecturas.push(unidos);
-  for (const l of lecturas) destinosDeEscritura(raw, l, keep, out);
-  destinosPorElPartidor(raw, keep, out, 0, { cuentas });
+  // tal cual y, con un `for ((`, también con el `;` detrás de las cabeceras: el cuerpo de un `for ((…)) do …` sin `;`
+  // antes del `do` es un comando (`variantesConSeparador`). Cuentan los destinos de todas
+  const tal = String(cmd || '');
+  for (const raw of [tal, ...variantesConSeparador(tal)]) {
+    const s = stripNonCommandText(raw, 0, { cuentas });
+    const lecturas = [s];
+    // los cuerpos de los heredocs ya no están (`stripNonCommandText`): se puede unir aunque el comando tenga uno
+    const unidos = sinContinuaciones(s, { sinCuerpos: true });
+    if (unidos !== s) lecturas.push(unidos);
+    for (const l of lecturas) destinosDeEscritura(raw, l, keep, out);
+    destinosPorElPartidor(raw, keep, out, 0, { cuentas });
+  }
   return [...out];
 }
 
