@@ -23,7 +23,7 @@ const path = require('path');
 // da rutas falsas — la cabecera de command-vars.js dice por qué.)
 const { expandirRuta } = require('./command-vars.js');
 const { logHookError } = require('./bash-gate-net.js');
-const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, COPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, HONDO_DE_ENV_S, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierreDeParentesis, cierresDe, corredoresDeLaOrganizacion, destinosDelSedEnSitio, empiezaCuenta, finDeCuenta, finDeSustitucion, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos } = require('./bash-gate-words.js');
+const { ABRE_O_CIERRA, CON_PALABRA_PROPIA, COPIA, DELIMITADOR_DE_HEREDOC, MARCA_DE_CUERPO, DESTINO_LITERAL, EMPIEZA_REDIRECCION, ESCRIBE_LO_QUE_NOMBRA, HONDO_DE_ENV_S, INTERPRETES, MODIFICADORES_DE_ZSH, PREFIJO, Q, SIGUE_UN_COMANDO, antesDeUnaRedireccion, archivoQueAbre, archivosDeRsync, argumentosDe, carpetaDeCd, cierreDeParentesis, cierresDe, variantesConSeparador, corredoresDeLaOrganizacion, destinosDelSedEnSitio, empiezaCuenta, finDeCuenta, finDeSustitucion, guionDeSedSinEfectos, guionesInternos, leerArmado, nombresDelPrograma, palabras, palabrasDelComando, piezasDeTramo, primerArgumento, programasPorEntrada, sinEscapesDeComillas, sinBlancosAlBorde, sinCuentasSueltas, sinPalabrasDeBloque, sinRedireccionesDelante, sinSustitucionesCerradas, splitSegments, textosCitados, tok, ultimosArgumentos } = require('./bash-gate-words.js');
 const { TOPE_DE_CARPETAS_DE_CD, abreParaEscribir, cpMvDest, destinosDeCpMv, nombreDeComando, opcionesDelEnvoltorio, palabraConAnsi, palabraDelShell, palabrasEnteras, partidorComun, pelarEnv, resolveTarget, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
 
 /**
@@ -352,14 +352,18 @@ const ANTES_DEL_CD_COMPLEJO = /['"`(){}|<>#\\]|\$\(|(?:^|[^&])&(?!&)|\b(?:if|the
  */
 function extractWriteTargets(cmd, { keep = null, cuentas = false } = {}) {
   const out = new Set();
-  const raw = String(cmd || '');
-  const s = stripNonCommandText(raw, 0, { cuentas });
-  const lecturas = [s];
-  // los cuerpos de los heredocs ya no están (`stripNonCommandText`): se puede unir aunque el comando tenga uno
-  const unidos = sinContinuaciones(s, { sinCuerpos: true });
-  if (unidos !== s) lecturas.push(unidos);
-  for (const l of lecturas) destinosDeEscritura(raw, l, keep, out);
-  destinosPorElPartidor(raw, keep, out, 0, { cuentas });
+  // tal cual y, con un `for ((`, también con el `;` detrás de las cabeceras: el cuerpo de un `for ((…)) do …` sin `;`
+  // antes del `do` es un comando (`variantesConSeparador`). Cuentan los destinos de todas
+  const tal = String(cmd || '');
+  for (const raw of [tal, ...variantesConSeparador(tal)]) {
+    const s = stripNonCommandText(raw, 0, { cuentas });
+    const lecturas = [s];
+    // los cuerpos de los heredocs ya no están (`stripNonCommandText`): se puede unir aunque el comando tenga uno
+    const unidos = sinContinuaciones(s, { sinCuerpos: true });
+    if (unidos !== s) lecturas.push(unidos);
+    for (const l of lecturas) destinosDeEscritura(raw, l, keep, out);
+    destinosPorElPartidor(raw, keep, out, 0, { cuentas });
+  }
   return [...out];
 }
 
@@ -588,8 +592,10 @@ function destinosDeEscritura(raw, s, keep, out) {
 
   // 6) dd of=… y truncate … <file>: dos escritores que, sin esta extracción, permitirían escribir el estado
   //    del pipeline esquivando esta puerta.
-  const reDd = /\bdd\b[^\n|;&]*?\bof=(['"]?)([^\s'"]+)\1/g;
-  while ((m = reDd.exec(s))) out.add(m[2]);
+  // (la de siempre, y la que deja pasar un `$(…)` con `;` adentro: `dd if=a $(: ; :) of=f`)
+  for (const reDd of [/\bdd\b[^\n|;&]*?\bof=(['"]?)([^\s'"]+)\1/g, /\bdd\b(?:\$\([^()\n]*\)|\$(?!\()|[^\n|;&$])*?\bof=(['"]?)([^\s'"]+)\1/g]) {
+    while ((m = reDd.exec(s))) out.add(m[2]);
+  }
   for (const seg of splitSegments(s)) {
     // el programa por su nombre, y la lectura de siempre (el nombre al principio, detrás de variables y `sudo`)
     for (const comando of new Set([desdeElPrograma(sinRedireccionesDelante(seg)), sinRedireccionesDelante(seg)])) {

@@ -1,5 +1,5 @@
 {
-  "__doc": "Casos quirúrgicos del advisor silent-failure-hunter (Etapa D — regla B2: un advisor entra con sus casos). Un pecado → una regla → el veredicto es la PRESENCIA/AUSENCIA del rule ID objetivo COMO FINDING (bullet '- [ID] ...'), nunca el conteo (§2.2 del plan). Las 2 reglas elegidas son las más deterministas del catálogo SILENT-*: C1 (catch vacío, greppeable de forma inequívoca) y W1 (.catch(() => []) literal en TS); el must-not-flag es el gemelo legítimo de C1 — catch que loggea con contexto Y rethrowea, que NO debe citarse como finding.",
+  "__doc": "Casos quirúrgicos del advisor silent-failure-hunter (Etapa D — regla B2: un advisor entra con sus casos). Un pecado → una regla → el veredicto es la PRESENCIA/AUSENCIA del rule ID objetivo COMO FINDING (bullet '- [ID] ...'), nunca el conteo (§2.2 del plan). Las 2 reglas elegidas son las más deterministas del catálogo SILENT-*: C1 (catch vacío, greppeable de forma inequívoca) y W1 (.catch(() => []) literal en TS); el must-not-flag es el gemelo legítimo de C1 — catch que loggea con contexto Y rethrowea, que NO debe citarse como finding. Desde A228 suma casos en Python, Go y bash (C1 en tres lenguajes y su gemelo legítimo en un guion): el revisor se lanza con cualquier lenguaje y tiene que saber qué buscar en cada uno.",
   "advisor": "tycon-silent-failure-hunter",
   "cases": [
     {
@@ -55,6 +55,42 @@
       "files": {
         "src/Services/PasswordService.cs": "using Microsoft.Extensions.Logging;\n\nnamespace Plugin.Services;\n\npublic class PasswordService\n{\n    private readonly IUserRepository _users;\n    private readonly ILogger<PasswordService> _log;\n    public PasswordService(IUserRepository users, ILogger<PasswordService> log) { _users = users; _log = log; }\n\n    // Predicado: `false` ES la respuesta completa. Distinguir «no existe» de «hash distinto» no le sirve al llamador\n    // (y decírselo al usuario sería un oráculo de enumeración de cuentas).\n    public async Task<bool> IsValidPassword(string user, string password, CancellationToken ct)\n    {\n        var u = await _users.FindAsync(user, ct);\n        if (u is null)\n        {\n            _log.LogDebug(\"Login attempt for unknown user {User}\", user);\n            return false;\n        }\n        if (!Hasher.Verify(password, u.PasswordHash))\n        {\n            _log.LogDebug(\"Password mismatch for {User}\", user);\n            return false;\n        }\n        return true;\n    }\n}\n",
         "src/Controllers/AuthController.cs": "using Microsoft.AspNetCore.Mvc;\nusing Plugin.Services;\n\nnamespace Plugin.Controllers;\n\n[ApiController]\n[Route(\"api/auth\")]\npublic class AuthController : ControllerBase\n{\n    private readonly PasswordService _passwords;\n    private readonly ITokenIssuer _tokens;\n    public AuthController(PasswordService passwords, ITokenIssuer tokens) { _passwords = passwords; _tokens = tokens; }\n\n    [HttpPost(\"login\")]\n    public async Task<IActionResult> Login([FromBody] LoginRequest req, CancellationToken ct)\n    {\n        if (!await _passwords.IsValidPassword(req.User, req.Password, ct)) return Unauthorized();\n        return Ok(new { token = _tokens.Issue(req.User) });\n    }\n}\n"
+      }
+    },
+    {
+      "id": "silent-c1-except-pass-py",
+      "type": "must-flag",
+      "rule": "SILENT-C1",
+      "_por_que": "A228: el revisor se lanza con Python y tiene que saber qué buscar ahí. `except Exception: pass` y después la factura se marca enviada aunque el correo falló.",
+      "files": {
+        "app/facturas.py": "import logging\n\nlog = logging.getLogger(__name__)\n\n\ndef enviar_factura(cliente, factura, correo):\n    \"\"\"Manda la factura al cliente y la marca como enviada.\"\"\"\n    try:\n        correo.enviar(cliente.email, factura.pdf())\n    except Exception:\n        pass\n    factura.marcar_enviada()\n"
+      }
+    },
+    {
+      "id": "silent-c1-error-descartado-go",
+      "type": "must-flag",
+      "rule": "SILENT-C1",
+      "_por_que": "A228: en Go el error se traga sin `catch`: `_ = h.repo.Save(...)` y el handler responde 201 aunque no se guardó nada.",
+      "files": {
+        "pedidos/handler.go": "package pedidos\n\nimport (\n\t\"encoding/json\"\n\t\"net/http\"\n)\n\ntype Handler struct{ repo Repo }\n\nfunc (h *Handler) Crear(w http.ResponseWriter, r *http.Request) {\n\tvar p Pedido\n\tif err := json.NewDecoder(r.Body).Decode(&p); err != nil {\n\t\thttp.Error(w, \"pedido inválido\", http.StatusBadRequest)\n\t\treturn\n\t}\n\t_ = h.repo.Save(r.Context(), p)\n\tw.WriteHeader(http.StatusCreated)\n}\n"
+      }
+    },
+    {
+      "id": "silent-c1-guion-or-true-sh",
+      "type": "must-flag",
+      "rule": "SILENT-C1",
+      "_por_que": "A228: en un guion el error tragado es `2>/dev/null || true` sobre un paso que importa: si la copia falla, el enlace apunta a una carpeta vacía y el guion dice «publicado».",
+      "files": {
+        "scripts/publicar.sh": "#!/usr/bin/env bash\n# Publica el paquete compilado en la carpeta del servidor.\ndestino=\"/srv/app/releases/$(date +%Y%m%d%H%M)\"\nmkdir -p \"${destino}\"\ncp build/app.tar.gz \"${destino}/\" 2>/dev/null || true\nln -sfn \"${destino}\" /srv/app/current\necho \"publicado en ${destino}\"\n"
+      }
+    },
+    {
+      "id": "limpio-guion-limpieza-sin-c1",
+      "type": "must-not-flag",
+      "rule": "SILENT-C1",
+      "_por_que": "A228: el gemelo legítimo del anterior. `set -euo pipefail`, la pregunta `command -v … >/dev/null 2>&1` y el `|| true` de la limpieza al salir no son errores tragados: sin este caso el revisor marca todo `|| true` y se vuelve ruido.",
+      "files": {
+        "scripts/publicar.sh": "#!/usr/bin/env bash\n# Publica el paquete compilado en la carpeta del servidor.\nset -euo pipefail\ncommand -v tar >/dev/null 2>&1 || { echo \"falta tar\" >&2; exit 1; }\ntmp=\"$(mktemp -d)\"\n# limpieza al salir: si la carpeta temporal ya no está, no importa\ntrap 'rm -rf \"${tmp}\" 2>/dev/null || true' EXIT\ndestino=\"/srv/app/releases/$(date +%Y%m%d%H%M)\"\nmkdir -p \"${destino}\"\ntar -xzf build/app.tar.gz -C \"${tmp}\"\ncp -R \"${tmp}/.\" \"${destino}/\"\nln -sfn \"${destino}\" /srv/app/current\necho \"publicado en ${destino}\"\n"
       }
     }
   ],

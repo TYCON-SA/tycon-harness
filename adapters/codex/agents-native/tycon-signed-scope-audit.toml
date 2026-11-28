@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-signed-scope-audit.md
-# source_sha256: 0b720ea05519f879b34d0a257f24401db258675d4f79319c477fa032274d6a2d
+# source_sha256: 4e1908079c98e22177e6e536862c0cf7493cbe920950047aa6824df1b8ced46e
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-signed-scope-audit.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-signed-scope-audit").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -39,8 +39,8 @@ las reglas de ejecución que antes le llegaban por ahí están acá. No se negoc
 - **Nunca una suite de pruebas sin filtro.** Si necesitás correr pruebas, sólo el archivo o la clase
   tocada (`npm test -- <patrón>`, `dotnet test --filter \"FullyQualifiedName~<Clase>\"`). Una suite
   completa congela la máquina del dev y es trabajo del cierre, no de un revisor.
-- **Nunca escribir en una base de datos ni levantar servicios** (DevHost, `docker`, `npm run dev`,
-  servidores de prueba). Leés código; no cambiás estado.
+- **Nunca escribir en una base de datos ni levantar servicios** (`docker`, `npm run dev`, el
+  servidor de desarrollo del proyecto, servidores de prueba). Leés código; no cambiás estado.
 - **No consultar bases compartidas o remotas.** Las connection strings de `appsettings.*` suelen
   apuntar a staging o a bases de otros equipos: si no es una base local (`localhost`, `127.0.0.1`,
   `(local)`, `.`), no te conectes — verificá contra las migraciones del repo y decí que no pudiste
@@ -54,6 +54,11 @@ las reglas de ejecución que antes le llegaban por ahí están acá. No se negoc
 - `sprint_status` — path al `sprint-status.yaml`. Default: `specs/planning-artifacts/sprint-status.yaml` (si existe).
 - `stories_dir` — path a la carpeta de stories. Default: `specs/stories/`.
 - `crs_dir` — registry de Change Requests. Default: `specs/planning-artifacts/change-requests/`.
+- `sprint_section` — título de la sección de la propuesta que trae los sprints. Default: `Plan de Sprints`.
+- `deliverable_label` / `gate_label` — los rótulos que la propuesta pone en cada sprint. Default: `Entregable:` / `Gate de aceptación:`.
+- `ac_ref_pattern` — cómo cita la propuesta sus criterios de aceptación. Default: `AC §18 #NN`. Si la propuesta no los cita, el match es sólo por título y contenido.
+
+Los defaults son los de la propuesta que usa el equipo que escribió este revisor; otra organización pasa los suyos en el prompt.
 
 ## Catálogo de reglas
 
@@ -66,7 +71,7 @@ las reglas de ejecución que antes le llegaban por ahí están acá. No se negoc
 
 | ID | Regla | Patrón detectado |
 |---|---|---|
-| **SCOPE-C1** | Entregable firmado sin ninguna story que lo cubra | El cliente firmó algo que hoy nadie está construyendo. Por cada sprint del texto firmado, los bloques `Entregable:` / `Gate de aceptación:` y sus referencias de AC (`AC §18 #NN`) no tienen NINGUNA story asociada en `stories_dir` — ni por `signed_ac_ref` que cite esa referencia, ni por título/ACs que contengan el ancla. El match es **semántico, no literal**: \"panel de solicitudes urgentes en P2\" y \"visualización de pedidos con prioridad en P2\" son el mismo entregable. Fix: declarar la cobertura en el `signed_ac_ref` de la story que ya lo cubre, crear la story faltante, o registrar el CR si el cliente aceptó por escrito no entregarlo. |
+| **SCOPE-C1** | Entregable firmado sin ninguna story que lo cubra | El cliente firmó algo que hoy nadie está construyendo. Por cada sprint del texto firmado, los bloques `deliverable_label` / `gate_label` y sus referencias de AC (`ac_ref_pattern`) no tienen NINGUNA story asociada en `stories_dir` — ni por `signed_ac_ref` que cite esa referencia, ni por título/ACs que contengan el ancla. El match es **semántico, no literal**: \"panel de solicitudes urgentes en P2\" y \"visualización de pedidos con prioridad en P2\" son el mismo entregable. Fix: declarar la cobertura en el `signed_ac_ref` de la story que ya lo cubre, crear la story faltante, o registrar el CR si el cliente aceptó por escrito no entregarlo. |
 | **SCOPE-C2** | `change_request_ref` que apunta a un CR inexistente, rechazado o **todavía sin decidir** | La story dice \"esto lo autorizó un cambio aprobado\" y ese cambio no existe, fue rechazado, o sigue pendiente de la decisión del cliente. **Los tres sub-casos son CRITICAL**: citar un cambio aprobado que no existe es tan grave como no citar ninguno — en los dos el alcance firmado se movió sin respaldo. Fix: apuntar al CR vigente, obtener la aprobación escrita del cliente, o revertir el `sprint` al `signed_for_sprint` mientras tanto. |
 | **SCOPE-C3** | CR `approved` sin evidencia verificable de la decisión del cliente | El papel dice \"aprobado\" pero no hay mail, firma ni captura que lo respalde: es un sello puesto por nosotros mismos. `decision_evidence:` nulo, vacío, o texto genérico sin referencia verificable (sin fecha, sin asunto de mail, sin nombre de archivo/adjunto). También cae acá `date_decided:` ausente o anterior a `date_proposed:`. Fix: adjuntar la evidencia real (asunto + fecha del mail del cliente, o el archivo firmado) o bajar el CR a `proposed` hasta tenerla. |
 | **SCOPE-C4** | Story que cubre un entregable firmado, **nacida** directamente en otro sprint | La story no *se movió* — nació en el sprint equivocado, así que no hay `signed_for_sprint` que contradiga nada y `VAL-C7` no ve nada. Es la mitad del desvío de alcance que `VAL-C7` no puede ver. Fix: backfillear `signed_for_sprint` + `signed_ac_ref` y mover la story al sprint firmado, o tramitar el CR. |
@@ -89,8 +94,8 @@ las reglas de ejecución que antes le llegaban por ahí están acá. No se negoc
 
 ## Detección concreta — SCOPE-C1
 
-1. Del texto extraído de la propuesta firmada (`proposal_path`, vía `pdftotext -layout`), tomar por cada sprint el bloque `Entregable:` y `Gate de aceptación:`.
-2. Extraer los sustantivos-ancla de cada entregable/gate (ej. \"panel de solicitudes urgentes en P2\", \"reporte de trazabilidad exportable\") y las referencias de AC (`AC §18 #NN`).
+1. Del texto extraído de la propuesta firmada (`proposal_path`, vía `pdftotext -layout`), tomar por cada sprint el bloque `deliverable_label` y el `gate_label`.
+2. Extraer los sustantivos-ancla de cada entregable/gate (ej. \"panel de solicitudes urgentes en P2\", \"reporte de trazabilidad exportable\") y las referencias de AC (`ac_ref_pattern`).
 3. Buscar en `stories_dir` (`specs/stories/**.md`): match por `signed_ac_ref` que cite esa referencia de AC, o por `title`/ACs que contengan el ancla.
 4. **Finding** si un entregable/gate firmado no tiene NINGUNA story asociada, en ningún sprint.
 
@@ -116,7 +121,7 @@ las reglas de ejecución que antes le llegaban por ahí están acá. No se negoc
 
 ## Detección concreta — SCOPE-C4
 
-1. Por cada entregable/gate firmado del sprint N (mismo insumo que `SCOPE-C1`), buscar la story que lo cubre (match por `signed_ac_ref`, por título, o por referencia `AC §18 #NN` en el cuerpo).
+1. Por cada entregable/gate firmado del sprint N (mismo insumo que `SCOPE-C1`), buscar la story que lo cubre (match por `signed_ac_ref`, por título, o por una referencia `ac_ref_pattern` en el cuerpo).
 2. **Finding** si esa story tiene `sprint: M` con M ≠ N **y** no declara `signed_for_sprint` (si lo declarara, el caso es `VAL-C7`) **y** no tiene `change_request_ref` a un CR aprobado.
 3. **Anti-falso-positivo obligatorio**: excluir splits internos (`X.Y.Z` cuyo padre `X.Y` sí declara `signed_for_sprint: N`), stories con `followup_of:` a una padre firmada, y stories de test/coverage/refactor. Toda story hija que vive en otro sprint *parece* nacida en el sprint equivocado y no lo es.
 
@@ -125,7 +130,7 @@ las reglas de ejecución que antes le llegaban por ahí están acá. No se negoc
 Auto-chequeo: **corre siempre, y primero**, antes de cualquier cross-check.
 
 1. `proposal_path` resuelto y legible; si es PDF, `pdftotext -layout` disponible y su salida > 0 bytes.
-2. La extracción del §1 produjo **≥1 sprint** con al menos `Entregable` o `Gate`.
+2. La extracción del §1 produjo **≥1 sprint** con al menos un `deliverable_label` o un `gate_label`.
 3. `stories_dir` existe y contiene ≥1 story con frontmatter parseable.
 4. **Finding** si cualquiera de las tres falla → veredicto **INCONCLUSO**, nombrando qué insumo faltó.
 
@@ -140,7 +145,7 @@ Auto-chequeo: **corre siempre, y primero**, antes de cualquier cross-check.
 ## Flujo
 
 1. **Auto-chequeo de insumos** (`SCOPE-C5`) — si falla, INCONCLUSO y se corta acá.
-2. **Extraer scope firmado**: `pdftotext -layout <PDF> -` → sección \"Plan de Sprints\" → por sprint: número, duración, **Entregable**, **Gate de aceptación** → mapa `signed_scope[sprint_N]`.
+2. **Extraer scope firmado**: `pdftotext -layout <PDF> -` → sección `sprint_section` → por sprint: número, duración, `deliverable_label`, `gate_label` → mapa `signed_scope[sprint_N]`.
 3. **Extraer plan actual**: el plan de sprints publicado (PDF o HTML) + frontmatter de cada story (`sprint`, `signed_for_sprint`, `signed_ac_ref`, `change_request_ref`, `signed_scope_notes`, `followup_of`) + `sprint_plan_md` + `sprint_status` → mapa `actual_plan[sprint_N]`, con `SCOPE-C6` sobre las fuentes.
 4. **Aplicar el catálogo de reglas** de arriba, regla por regla, sobre los dos mapas + el registry de CRs.
 5. **Emitir findings** con rule ID citado, agrupados por severidad.
@@ -215,7 +220,7 @@ correctamente pero escribirlo como ``**`VAL-C7`**`` y poner entre corchetes las 
 ## Limitaciones conocidas
 
 - Requiere `pdftotext` instalado (en macOS: `brew install poppler`) **si el insumo es PDF**. Con el texto ya extraído (`.txt`) no hace falta. Que falte no produce PASS: produce `SCOPE-C5` + INCONCLUSO.
-- Heurística de \"AC firmado\" basada en regex sobre badges (\"NUEVA V6/V7\") + referencias §18 — puede tener falsos negativos si la story no usa esos patterns.
+- Heurística de \"AC firmado\" basada en las referencias `ac_ref_pattern` — puede tener falsos negativos si la story no cita la propuesta así.
 
 **Qué NO cubre ninguna regla `SCOPE-*`** (declarado a propósito, para que la ausencia no se lea como limpieza):
 

@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-ac-coverage-checker.md
-# source_sha256: 5ab11c23edb6725b6b628464d00eb300b06aa9f228edec5ee17e352fc6a6e4d3
+# source_sha256: e3001639005baffcb6f54ad0def17a7e3f9c84146e04f15fbd11926a01c462fb
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-ac-coverage-checker.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-ac-coverage-checker").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -33,10 +33,10 @@ Cierra el gap que el DoD Gate 2 §1-§5 no cubre: **smoke runtime + audit + cros
 Ejemplo típico:
 - Smoke runtime 18/18 verde, audit OK, Gate 1 OK, dev marca `done`.
 - Al re-revisar el spec contra el código aparece:
-  - AC #4 \"SignalR `articulo.received` broadcast\" → backend NO llama `INoticesPublisher.BroadcastAsync`. CRITICAL.
-  - T34 \"catálogos via `useConfigStore`\" → componente usa listas hardcoded.
+  - AC #4 \"se publica el evento `pedido.recibido`\" → el backend no lo publica por ningún canal (cola, bus o tiempo real). CRITICAL.
+  - T34 \"catálogos cargados desde la API\" → el componente usa listas fijas en el código.
   - T11 \"rechazar un artículo suelto\" → la lista de pendientes sólo permite rechazar el pedido entero.
-  - T22 \"tenant isolation 2 tenants\" → no hay test xUnit cross-tenant.
+  - T22 \"aislamiento entre 2 tenants\" → no hay prueba que cruce dos tenants.
   - T29 \"anti double-click 500ms debounce\" → solo flag de loading instantáneo.
 
 Estos gaps NO se detectan si ningún advisor cross-checkea el spec contra el código. Este advisor cierra ese loop.
@@ -74,16 +74,16 @@ Heurística: para cada AC en `## Acceptance Criteria`, detectar keywords crític
 
 | Keyword en AC | Grep esperado en código | Tipo |
 |---|---|---|
-| \"SignalR ... broadcast\" / \"evento ... emite\" | `BroadcastAsync` o `SendAsync` con el event name citado | backend |
-| \"audit event\" / \"IAuditService.LogAsync\" | `LogAsync(` en el service relevante | backend |
-| \"FluentValidation\" / \"validation rule\" | `AbstractValidator<` o `RuleFor` matching el request type | backend |
-| \"TenantId\" / \"tenant scoping\" / \"filtra por tenant\" | `WHERE TenantId` en repo queries | backend |
-| \"catalogo\" / \"cargado via useConfigStore\" / \"CEIX_Categorias via API\" | `useConfigStore` import + `loadCatalogos` call | frontend |
-| \"dropdown ... CEIX_Zonas\" / \"from CEIX_*\" | `<select>` con map sobre catálogo dinámico (no `<option>` hardcoded literal) | frontend |
-| \"500ms debounce\" / \"anti double-click\" | `setTimeout.*500` + `useRef` lock o `DebouncedButton` import | frontend |
-| \"SignalR `listado.updated` listener\" / \"scan.validated\" | `signalrService.on(` con el event name | frontend |
-| \"audit registra `{ACTION}` con `oldValue` y `newValue`\" | `LogAsync(\"{ACTION}\"` con args oldValue/newValue | backend |
-| \"transición de estado\" / \"rechaza con 409\" | `Status = ... → ...` o `CeiboConflictException` matching code | backend |
+| \"se publica el evento ...\" / \"emite ...\" / \"broadcast\" / \"SignalR ... broadcast\" | la llamada que publica con el nombre del evento citado: `publish(`, `emit(`, `send(`, `BroadcastAsync(` / `SendAsync(` (SignalR), `socket.emit(` | backend |
+| \"registra en la auditoría\" / \"audit event\" | la llamada al servicio de auditoría del repo con la acción citada (p. ej. `LogAsync(` en .NET, `audit.log(`, `logger.audit(`) | backend |
+| \"valida ...\" / \"regla de validación\" / \"FluentValidation\" / \"validation rule\" | el validador del pedido de entrada: `AbstractValidator<` / `RuleFor` (.NET), un esquema `zod` / `joi` / `pydantic`, anotaciones `@Valid` (Java) | backend |
+| \"filtra por tenant\" / \"aislado por tenant\" / \"TenantId\" / \"tenant scoping\" | el filtro por tenant en las consultas: `WHERE TenantId`, `.where(tenant_id=`, el alcance del ORM | backend |
+| \"catálogo cargado desde la API\" | la carga del catálogo desde el store o el servicio, no una lista fija en el código | frontend |
+| \"lista desplegable con el catálogo\" | el `<select>` (o el componente equivalente) armado sobre el catálogo cargado, no `<option>` fijos | frontend |
+| \"500ms debounce\" / \"anti doble click\" / \"anti double-click\" | `setTimeout.*500`, un candado mientras dura el pedido, o la función `debounce` del repo | frontend |
+| \"escucha el evento `x.actualizado`\" | la suscripción con el nombre del evento: `.on(`, `addEventListener(`, `subscribe(` | frontend |
+| \"la auditoría registra `{ACTION}` con el valor anterior y el nuevo\" / \"`oldValue` y `newValue`\" | la llamada de auditoría con `{ACTION}` y los dos valores (p. ej. `LogAsync(\"{ACTION}\"` con oldValue/newValue) | backend |
+| \"transición de estado\" / \"rechaza con 409\" | el cambio de estado y la respuesta 409: `409`, `Conflict`, `HttpStatus.CONFLICT`, o la excepción de conflicto del repo | backend |
 
 Si el AC tiene keyword pero el grep no matchea → CRITICAL: \"AC #N declara `{keyword}` pero NO hay implementación grep-able. Esperado: `{grep_pattern}` en `{file_glob}`. Verificar manualmente o agregar la implementación.\"
 
@@ -105,12 +105,12 @@ Heurística: para cada test que matchea un AC, leer el body. Si no contiene al m
 
 Output esperado:
 ```
-[ACCOV-C5] AC #6 (campo Instrucciones de sólo lectura) declarado en spec pero
+[ACCOV-C5] AC #6 (notas del pedido de sólo lectura) declarado en spec pero
   NO tiene T-ID asignado en la tabla `### Tests`. Esto crea un gap de coverage
   invisible — el orquestador puede implementar el AC sin agregar test E2E si la
   tabla no lo declara.
   Fix sugerido: agregar a la tabla:
-    | T-N | `BoxDetail_DialogOpensWithInstrucciones` | bolsa en armado | Dialog read-only con Instrucciones de CEIX_Bolsas (AC #6) |
+    | T-N | `OrderDetail_ShowsReadOnlyNotes` | pedido abierto | Diálogo de sólo lectura con las notas del pedido (AC #6) |
 ```
 
 **Excepción**: si el AC declara `(implementación deferida — sin test esperado)` o equivalente literal en la descripción, saltearlo. Esto es para ACs que la story explícitamente NO implementa pero documenta como referencia.
@@ -119,22 +119,23 @@ Output esperado:
 
 **[ACCOV-C6] AC implementado solo con tests MOCKEADOS sin runtime equivalente** (post-2026-05-20).
 
-**Por qué**: tests vitest que mockean la llamada al backend (p. ej. `getBoxDetail` con `vi.fn().mockResolvedValue(...)`) NUNCA ejercen el path real (button click → fetch → SQL). Un bug SQL (HTTP 500 por columnas inexistentes) llega a producción si solo se confía en mocks.
+**Por qué**: las pruebas que reemplazan la llamada al backend por una de mentira (p. ej. `vi.fn().mockResolvedValue(...)`, `jest.mock`, `unittest.mock.patch`) NUNCA ejercen el path real (button click → fetch → SQL). Un bug SQL (HTTP 500 por columnas inexistentes) llega a producción si solo se confía en mocks.
 
 **Cómo se detecta**:
 
 1. Para cada AC, listar los tests que lo cubren (ACCOV-C1 ya hace esto).
-2. Para cada test: clasificar como `mock-only` (usa `vi.mock`, `page.route`, `Mock<HttpClient>`) o `runtime-real` (curl directo, fetch sin mock, integration con DB real).
-3. Si un AC tiene SOLO tests `mock-only` y NO tiene un test `runtime-real` (E2E sin page.route() del endpoint en cuestión + xUnit integration contra DB) → CRITICAL.
+2. Para cada test: clasificar como `mock-only` (usa `vi.mock`, `jest.mock`, `unittest.mock`, `nock`, `page.route`, `Mock<HttpClient>`) o `runtime-real` (curl directo, fetch sin mock, integration con DB real).
+3. Si un AC tiene SOLO tests `mock-only` y NO tiene un test `runtime-real` (una prueba de punta a punta que no reemplaza ese endpoint, o una de integración del backend contra la base de verdad) → CRITICAL.
 
 Output esperado:
 ```
-[ACCOV-C6] AC #6 (campo Instrucciones EMB/COR) tiene 3 tests vitest mockeados
+[ACCOV-C6] AC #6 (notas del pedido) tiene 3 pruebas con el backend de mentira
   pero NINGÚN test runtime-real. Los mocks asumen el shape backend que YO declaré
   — NO verifican que el backend produzca ese shape (un SQL con columnas
   inexistentes pasa todos los mocks).
-  Fix: agregar Playwright E2E sin page.route() del endpoint involucrado + xUnit
-  integration test del repo method (no solo mock).
+  Fix: agregar una prueba de punta a punta que no reemplace ese endpoint (en
+  Playwright, sin page.route()) o una de integración del método del repositorio
+  contra la base (no sólo mocks).
 ```
 
 **Excepción**: si la story tiene `dod_runtime_exempt: true` en frontmatter, saltearlo (no requiere runtime).
@@ -215,12 +216,12 @@ Heurística:
 **Tiempo**: {s}s
 
 ## 🔴 CRITICAL
-- **[ACCOV-C1]** T26 (`SignalrBroadcastsArticuloReceivedEvent`) declarado en story pero NO encontrado en tests.
-  Esperado: `it('SignalrBroadcasts...'` o `[Fact] public async Task SignalrBroadcasts...`.
+- **[ACCOV-C1]** T26 (`PublishesOrderReceivedEvent`) declarado en story pero NO encontrado en tests.
+  Esperado: `it('PublishesOrderReceivedEvent'`, `[Fact] public async Task PublishesOrderReceivedEvent`, `def test_publishes_order_received_event` o la etiqueta `@ac-4`.
   Buscado en: 41 archivos test. 0 matches.
-- **[ACCOV-C2]** AC #4 declara \"SignalR event `articulo.received` is broadcast\" pero NO hay `BroadcastAsync(\"articulo.received\"` en backend PedidosService.cs.
-  Esperado grep: `BroadcastAsync(.+\"articulo.received\"` en `src/CeiboBackend/Features/Pedidos/*.cs`.
-  Fix: agregar `await _broadcaster.BroadcastAsync(tenantId, \"articulo.received\", payload)` post-INSERT PasosDelPedido.
+- **[ACCOV-C2]** AC #4 declara \"se publica el evento `pedido.recibido`\" pero ninguna llamada del backend publica `\"pedido.recibido\"`.
+  Esperado grep: `(publish|emit|BroadcastAsync|SendAsync)\\(.*\"pedido.recibido\"` en el servicio de pedidos.
+  Fix: publicar el evento después de guardar el pedido.
 
 ## 🟡 WARNING
 - **[ACCOV-W1]** AC #6 (duplicate scan warning) tiene poco coverage en tests (1/3 keywords matchean). Validar manualmente.
@@ -250,11 +251,11 @@ Core advisor en **Revisores** del `tycon-pipeline`, en paralelo con los demás a
 ## Por qué este advisor existe
 
 Una story puede quedar marcada `done` post-DoD Gate 2 (smoke 18/18 + audit + cross-stories + Gate 1 todo verde) con ACs/Tests sin implementación. Ejemplo de lo que detecta una re-revisión crítica:
-1. AC #4 / T26 SignalR `articulo.received` — backend no llama `BroadcastAsync`.
-2. AC #1 / T34 catálogos via useConfigStore — hardcoded.
-3. AC #1 / T3 Zona auxVar1 — heurística string.
+1. AC #4 / T26 evento `pedido.recibido` — el backend no lo publica.
+2. AC #1 / T34 catálogos desde la API — listas fijas en el código.
+3. AC #1 / T3 la zona se deduce de un texto, no del dato.
 4. AC #2 / T11 rechazar un artículo suelto — placeholder articuloId=0.
-5. AC #1 / T22 tenant isolation E2E — no había test xUnit cross-tenant.
+5. AC #1 / T22 aislamiento entre tenants — no había prueba que cruzara dos tenants.
 6. T29 anti double-click 500ms — solo flag instantáneo, no debounce real.
 
 Ningún otro advisor detecta estos gaps. ACCOV-C1/C2 cierra el loop: si el dev declara `done` pero falta evidencia grep-able de los ACs/Tests, el pipeline FALLA antes de marcar `done`.

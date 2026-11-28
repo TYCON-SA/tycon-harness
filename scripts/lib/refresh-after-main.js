@@ -8,10 +8,11 @@
  * control.
  *
  * Es refirma sólo si una constancia del dueño (sin `via`) que agregó este pedido (su hash no está en la base) cubre cada
- * entrada {p, B2} así: un commit C del pedido (en `merge-base(punta, base)..punta`) tiene p con el blob firmado B1; el
- * ancestro O1 = blob(merge-base(C, base), p) y lo traído O2 = blob(merge-base(punta, base), p) los calcula este módulo
- * desde el historial; `git merge-file` (actual O2, ancestro O1, otro B1) no tiene conflictos y da exactamente B2; y p es
- * un archivo común con el mismo modo en C y en la punta. Una entrada que quedó tal cual la firmó el dueño (B1 = B2, con
+ * entrada {p, B2} así: todos los commits C del pedido (en `merge-base(punta, base)..punta`) que tienen p con el blob
+ * firmado B1 dan el mismo ancestro O1 = blob(merge-base(C, base), p), no uno elegido por orden (el orden sale de la fecha,
+ * que pone quien commitea); lo traído O2 = blob(merge-base(punta, base), p); los dos los calcula este módulo desde el
+ * historial; `git merge-file` (actual O2, ancestro O1, otro B1) no tiene conflictos y da exactamente B2; y p es un
+ * archivo común con el mismo modo en cada C y en la punta. Una entrada que quedó tal cual la firmó el dueño (B1 = B2, con
  * el mismo modo que en C) también cuadra, siempre que al menos otra sea lo que trajo main: todo tal cual ya tiene su
  * firma. Una ruta ausente en algún lado, un archivo nuevo, un conflicto, un commit que no está (clon superficial) o
  * cualquier error de git es cambio de control.
@@ -113,6 +114,24 @@ function mergeBaseEn(ctx, a, b) {
   if (!ctx.bases.has(k)) ctx.bases.set(k, mergeBase(ctx.root, a, b));
   return ctx.bases.get(k);
 }
+// merge-base(C, base) de un commit del pedido. Un commit con un solo padre, también del pedido, tiene el mismo que su
+// padre (C no está en la base): se sube por esa cadena y se pregunta a git una vez, no una por commit. Con ramas
+// cruzadas y un pedido que no trajo la base, git puede elegir otro ancestro igual de bueno: si da otro O1, es cambio de
+// control (el lado seguro)
+function baseDe(ctx, h) {
+  const cadena = [];
+  let x = h;
+  for (;;) {
+    if (ctx.bases.has(`${x} ${ctx.baseC}`)) break;
+    const padres = ctx.padres.get(x);
+    if (!padres || padres.length !== 1 || !ctx.padres.has(padres[0])) break;
+    cadena.push(x);
+    x = padres[0];
+  }
+  const b = mergeBaseEn(ctx, x, ctx.baseC);
+  for (const y of cadena) ctx.bases.set(`${y} ${ctx.baseC}`, b);
+  return b;
+}
 
 /** Las constancias que pueden ser la anterior de una refirma: del dueño (sin `via`) y que no están en la base. */
 function anteriores(approvals, baseHashes) {
@@ -131,15 +150,19 @@ function porQueNo(ctx, anterior, e) {
   if (!punta) return no(`${e.path} no está en la punta del pedido`);
   if (!comun(punta)) return no(`${e.path} no es un archivo común en la punta`);
   if (punta.blob !== e.blob) return no(`${e.path} en la punta no es el blob que se firma`);
-  // el más viejo con ese blob: un cambio de modo posterior deja el mismo blob y no es lo que se firmó
-  const c = [...commits].reverse().find((h) => { const x = entradaEn(ctx, h, e.path); return x && x.blob === regla.blob; });
-  if (!c) return no(`ningún commit del pedido tiene ${e.path} como lo firmó el dueño`);
-  const enC = entradaEn(ctx, c, e.path);
-  if (!comun(enC) || enC.modo !== punta.modo) return no(`${e.path} cambió de modo o de tipo desde lo firmado`);
+  // todos los commits del pedido con ese blob, no uno elegido por orden: el orden sale de la fecha, que pone quien
+  // commitea, y un commit con fecha vieja hijo de un main más nuevo cambiaría contra qué main se compara
+  const conFirma = commits.filter((h) => { const x = entradaEn(ctx, h, e.path); return x && x.blob === regla.blob; });
+  if (!conFirma.length) return no(`ningún commit del pedido tiene ${e.path} como lo firmó el dueño`);
+  // un cambio de modo deja el mismo blob y no es lo que se firmó
+  if (conFirma.some((h) => { const x = entradaEn(ctx, h, e.path); return !comun(x) || x.modo !== punta.modo; })) return no(`${e.path} cambió de modo o de tipo desde lo firmado`);
   if (regla.blob === e.blob) return { tal: true };
-  const o1 = entradaEn(ctx, mergeBaseEn(ctx, c, baseC), e.path);
+  // el ancestro O1 es el mismo desde cada uno: si dos salen de versiones distintas de main, no se sabe contra cuál se firmó
+  const desde = conFirma.map((h) => entradaEn(ctx, baseDe(ctx, h), e.path));
   const o2 = entradaEn(ctx, mb, e.path);
-  if (!comun(o1) || !comun(o2)) return no(`${e.path} no está como archivo común en main (nuevo, borrado o renombrado)`);
+  if (!desde.every(comun) || !comun(o2)) return no(`${e.path} no está como archivo común en main (nuevo, borrado o renombrado)`);
+  if (new Set(desde.map((x) => x.blob)).size > 1) return no(`los commits del pedido con ${e.path} como lo firmó el dueño salen de versiones distintas de main`);
+  const o1 = desde[0];
   if (o1.blob === o2.blob) return no(`main no cambió ${e.path}: no hay nada que traer`);
   const archivo = (nombre, blob) => {
     const f = path.join(tmp, nombre);
@@ -179,10 +202,10 @@ function classify({ root, base, tip = 'HEAD', entries, approvals, baseHashes } =
     const baseC = commitDe(root, base);
     const tipC = commitDe(root, tip);
     const mb = mergeBase(root, tipC, baseC);
-    const lista = una(root, ['rev-list', `${mb}..${tipC}`]).split('\n').filter(Boolean);
+    const lista = una(root, ['rev-list', '--parents', `${mb}..${tipC}`]).split('\n').filter(Boolean).map((l) => l.split(' '));
     if (lista.length > MAX_COMMITS) return control(`el pedido tiene más de ${MAX_COMMITS} commits`);
     tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'refresh-after-main-'));
-    const ctx = { root, mb, baseC, tipC, commits: lista, tmp, paths: rutasJuntas(entries), arboles: new Map(), bases: new Map() };
+    const ctx = { root, mb, baseC, tipC, commits: lista.map(([h]) => h), padres: new Map(lista.map(([h, ...ps]) => [h, ps])), tmp, paths: rutasJuntas(entries), arboles: new Map(), bases: new Map() };
     let motivo = null;
     for (const anterior of candidatas) {
       // la primera entrada que no es lo firmado descarta esta constancia: las demás no se miran

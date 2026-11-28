@@ -36,12 +36,12 @@ const GUIDES = [
     title: 'La pestaña «Oficinas»',
     must: [
       /`site\.offices\.visibility`/,
-      /de fábrica[^.]*`maintainers`/,
+      /de fábrica[^.]*`maintainers`/i,
       /`everyone`/,
       /pide el alta sola/,
       /huella/,
       /30 días sin conectarse/,
-      /lo mismo que muestra la oficina local/,
+      /lo mismo que muestra la oficina local/i,
       /quien mantiene ve en vivo qué hace cada dev/,
       /wss:\/\//,
       /una sola copia del sitio/i,
@@ -51,6 +51,8 @@ const GUIDES = [
       /check-deploy\.js/,
       /túnel/,
       /cero pasos para el dev/i,
+      /un proceso por máquina/i,
+      /la huella también va por el buzón/i,
     ],
   },
   {
@@ -58,7 +60,7 @@ const GUIDES = [
     title: 'The «Offices» tab',
     must: [
       /`site\.offices\.visibility`/,
-      /by default[^.]*`maintainers`/,
+      /by default[^.]*`maintainers`/i,
       /`everyone`/,
       /asks to join by itself/,
       /fingerprint/,
@@ -73,16 +75,18 @@ const GUIDES = [
       /check-deploy\.js/,
       /tunnel/,
       /zero steps for the dev/i,
+      /one process per machine/i,
+      /the fingerprint also goes through the mailbox/i,
     ],
   },
 ];
 
-test('T26 Guia_PestanaRolesAltaYDatos — @story-8.171 @ac-21: la pestaña, los roles, el alta, qué sale y lo que decidió el dueño', () => {
+test('T26 Guia_PestanaRolesAltaYDatos — @story-8.171 @ac-21: la pestaña, los roles, el alta, qué sale y cómo funciona por dentro', () => {
   for (const g of GUIDES) {
     const s = section(raw(g.file), g.title);
     for (const re of g.must) assert.match(s, re, `${g.file}: ${re}`);
-    // lo que decidió el dueño, de D1 a D7, cada una con su nombre
-    for (const d of ['D1', 'D1b', 'D2', 'D2b', 'D3', 'D4', 'D5', 'D7']) assert.match(s, new RegExp(`\\*\\*${d}\\b`), `${g.file}: falta ${d}`);
+    // lo de adentro se cuenta en texto llano: sin los rótulos de las decisiones de diseño (D1…D7)
+    assert.doesNotMatch(s, /\*\*D\d+b?\*\*|Lo que decidió el dueño|What the owner decided/, `${g.file}: quedan las notas de diseño`);
   }
 });
 

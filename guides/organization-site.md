@@ -567,15 +567,18 @@ entiende, y el sitio la guarda sólo en memoria: nada de la oficina queda en su 
 hace cada dev; cada dev lo sabe por la línea de la huella.
 
 <!-- maintainers-only -->
-**Lo que decidió el dueño.**
-- **D1** — La red: cada máquina abre una conexión de salida al sitio (`wss://`, puerto 443). Nada entra a la máquina.
-- **D1b** — Una sola copia del sitio: la última foto de cada máquina vive en su memoria, y cada receta fija una réplica.
-- **D2** — El alta es automática, con la huella también por el buzón: un pedido de afuera no tiene cómo subirla.
-- **D2b** — La clave no se renueva: vence sólo tras 30 días sin conectarse, y la baja es de la máquina.
-- **D3** — Sale lo mismo que muestra la oficina local; la lista es una sola (`scripts/tools/office/fields.js`).
-- **D4** — La perilla `site.offices.visibility`, de fábrica `maintainers`.
-- **D5** — Un proceso por máquina, de fondo, que avisa cada cambio y vive mientras haya sesiones.
-- **D7** — Las rutas de la máquina, `/live/machine` y `/live/enroll`, quedan fuera del candado de la plataforma.
+**Cómo funciona por dentro.**
+- **La red.** Cada máquina abre una conexión de salida al sitio (`wss://`, puerto 443). Nada entra a la máquina.
+- **Una sola copia del sitio.** La última foto de cada máquina vive en la memoria del sitio, por eso cada receta de
+  instalación deja una sola copia corriendo.
+- **La huella también va por el buzón.** Así, un pedido de alta que llega de afuera no tiene cómo traer una huella que
+  coincida.
+- **La clave no se renueva.** Vence sólo tras 30 días sin conectarse, y se da de baja máquina por máquina.
+- **Lo que sale, en una sola lista.** Es la de la oficina local (`scripts/tools/office/fields.js`): lo que se suma ahí
+  sale en las dos.
+- **Un proceso por máquina.** Corre de fondo, avisa cada cambio y vive mientras haya sesiones abiertas.
+- **Las rutas de la máquina.** `/live/machine` y `/live/enroll` quedan fuera del candado de la plataforma: la máquina
+  entra con su clave, no con una sesión del navegador.
 
 <!-- /maintainers-only -->
 
