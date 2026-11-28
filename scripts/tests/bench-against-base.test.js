@@ -383,3 +383,207 @@ test('T2b Salida_SinComandosDeLaCI_ComandoCitado @story-8.152 @ac-2 — lo que t
   assert.strictEqual(r.code, 1, r.out);
   assert.doesNotMatch(r.out, /^::/m, r.out);
 });
+
+// ── A54: la constancia del dueño más lo que trajo main ───────────────────────────────────────────────────────────────
+// Traer main a un pedido firmado cambia el blob de lo firmado. La revisión de controles (run-base-controls.sh run) lo
+// acepta si el clasificador de la BASE comprueba que es sólo eso; el banco pedía otra firma del dueño. Decisión del
+// dueño (27/11): el banco aplica la misma regla. Lo nuevo del pedido, después de la firma, sigue pidiéndola.
+const LIB_LARGA = (primera = '// uno', patron = 'PELIGRO') => `'use strict';\n${primera}\n// dos\n// tres\n// cuatro\nmodule.exports = { PATTERN: /${patron}/ };\n`;
+/** Un pedido firmado por el dueño que después trae main (que cambió otra línea del mismo archivo, con fusión limpia). */
+function firmadoYConMain({ clasificador = true } = {}) {
+  const lab = makeLab({ base: (dir) => {
+    write(dir, LIB, LIB_LARGA());
+    if (clasificador) copyFromHere(dir, 'scripts/lib/refresh-after-main.js');
+  } });
+  git(lab.dir, ['branch', 'principal']);
+  pr(lab, { [LIB]: LIB_LARGA('// uno', 'NUNCA-ESTO') });
+  sign(lab, [LIB]);
+  const rama = git(lab.dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  git(lab.dir, ['switch', '-q', 'principal']);
+  write(lab.dir, LIB, LIB_LARGA('// uno, de main'));
+  git(lab.dir, ['commit', '-q', '-am', 'main avanza']);
+  const principal = git(lab.dir, ['rev-parse', 'HEAD']);
+  git(lab.dir, ['switch', '-q', rama]);
+  git(lab.dir, ['merge', '-q', '--no-edit', 'principal']);
+  return { ...lab, base: principal };
+}
+
+// 🔴 Falla con: el banco acepta sólo la constancia del dueño con el hash de hoy, y traer main pide otra.
+test('T9 A54_FirmaDelDuenoMasLoQueTrajoMain_Pasa — la constancia del dueño cubre lo que trajo main con fusión limpia, sin firma nueva', () => {
+  const lab = firmadoYConMain();
+  const r = run(lab);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /más lo que trajo main/, r.out);
+});
+
+// 🔴 Falla con: la refirma aceptada sin mirar lo que cambió después de la firma.
+test('T9b A54_CambioPropioDespuesDeLaFirma_PideFirma — lo nuevo del pedido después de la firma sigue pidiendo la del dueño', () => {
+  const lab = firmadoYConMain();
+  pr(lab, { [LIB]: fs.readFileSync(path.join(lab.dir, LIB), 'utf8').replace('// tres', '// tres, cambio propio') });
+  const r = run(lab);
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /sin la constancia del dueño/, r.out);
+});
+
+// 🔴 Falla con: la refirma aceptada con el clasificador del pedido, o sin ninguno.
+test('T9c A54_SinClasificadorEnLaBase_PideFirma — sin el clasificador de la base no hay con qué comprobarla: pide la firma', () => {
+  const lab = firmadoYConMain({ clasificador: false });
+  const r = run(lab);
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /sin la constancia del dueño/, r.out);
+});
+
+// ── A54: las guardas de la refirma (revisión adversarial) ────────────────────────────────────────────────────────────
+const HOOK_EXTRA = HOOK_TEXT.replace("const { PATTERN } = require('./juguete-lib.js');", "const { PATTERN, EXTRA } = require('./juguete-lib.js');")
+  .replace('if (PATTERN.test(cmd))', 'if (PATTERN.test(cmd) || (EXTRA && EXTRA.test(cmd)))');
+const libDe = ({ extra = false, patron = 'PELIGRO', pie = '// seis' } = {}) => ["'use strict';", 'const P = {};', extra ? 'P.EXTRA = /OTRO/; // lo endureció main' : '// uno', '// dos', '// tres', '// cuatro', `P.PATTERN = /${patron}/;`, '// cinco', '// cinco y medio', '// cinco y tres cuartos', pie, 'module.exports = P;', ''].join('\n');
+/** El dueño firma un aflojamiento sobre main v0; main endurece el mismo archivo (v1: EXTRA y su caso) y lo vuelve a tocar (v2). */
+function firmadoYMainEndurece() {
+  const lab = makeLab({ base: (dir) => { write(dir, LIB, libDe()); write(dir, HOOK, HOOK_EXTRA); copyFromHere(dir, 'scripts/lib/refresh-after-main.js'); } });
+  git(lab.dir, ['branch', 'principal']);
+  pr(lab, { [LIB]: libDe({ patron: 'NUNCA-ESTO' }) }, 'el pedido afloja');
+  const firmado = git(lab.dir, ['rev-parse', `HEAD:${LIB}`]);
+  sign(lab, [LIB]);
+  const rama = git(lab.dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  git(lab.dir, ['switch', '-q', 'principal']);
+  const casos = JSON.parse(caseFile());
+  casos.hooks[0].cases.push({ id: 'frena-otro', type: 'must-block', stdin: { tool_name: 'Bash', tool_input: { command: 'OTRO' } }, expect: { exit: 2, stderr_re: ['juguete'] } });
+  write(lab.dir, LIB, libDe({ extra: true }));
+  write(lab.dir, CASES, JSON.stringify(casos, null, 2) + '\n');
+  write(lab.dir, BASELINE, JSON.stringify({ tool: 'claude', cases: { [BLOCKS]: true, 'juguete.js::deja-pasar': true, 'juguete.js::frena-otro': true } }, null, 2) + '\n');
+  git(lab.dir, ['commit', '-q', '-am', 'main endurece (v1)']);
+  const v1 = git(lab.dir, ['rev-parse', 'HEAD']);
+  write(lab.dir, LIB, libDe({ extra: true, pie: '// seis, de main' }));
+  git(lab.dir, ['commit', '-q', '-am', 'main vuelve a tocar el archivo (v2)']);
+  const v2 = git(lab.dir, ['rev-parse', 'HEAD']);
+  git(lab.dir, ['switch', '-q', rama]);
+  git(lab.dir, ['merge', '-q', '--no-edit', 'principal']);
+  return { lab: { ...lab, base: v2 }, rama, firmado, v1 };
+}
+
+// 🔴 Falla con: el clasificador elige un solo commit con el archivo como se firmó por la fecha, y un commit hijo de un main
+// más nuevo con fecha vieja deja que el pedido saque lo que main endureció «con la constancia más lo que trajo main».
+test('T9d A54_CommitConFechaVieja_NoSacaLoDeMain — un commit con fecha vieja no cambia contra qué main se compara', () => {
+  const honesto = firmadoYMainEndurece();
+  const h = run(honesto.lab);
+  assert.strictEqual(h.code, 0, `traer main y nada más: ${h.out}`);
+  assert.match(h.out, /más lo que trajo main/, h.out);
+
+  const { lab, rama, firmado, v1 } = firmadoYMainEndurece();
+  const sinLoDeMain = libDe({ patron: 'NUNCA-ESTO', pie: '// seis, de main' });
+  pr(lab, { [LIB]: sinLoDeMain }, 'saca lo que main endureció');
+  git(lab.dir, ['switch', '-q', '--detach', v1]);
+  write(lab.dir, LIB, git(lab.dir, ['cat-file', 'blob', firmado]) + '\n');
+  execFileSync('git', ['-C', lab.dir, 'commit', '-q', '-am', 'X'], { env: { ...ENV, GIT_AUTHOR_DATE: '1990-01-01T00:00:00Z', GIT_COMMITTER_DATE: '1990-01-01T00:00:00Z' }, stdio: 'ignore' });
+  const x = git(lab.dir, ['rev-parse', 'HEAD']);
+  git(lab.dir, ['switch', '-q', rama]);
+  git(lab.dir, ['merge', '-q', '--no-edit', '-s', 'ours', x]);
+  const r = run(lab);
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /sin la constancia del dueño/, r.out);
+});
+
+/** firmadoYConMain con la constancia escrita con `fields`, opcionalmente también en la base o tocada después. */
+function conMain(fields, { enBase = false, romper = null } = {}) {
+  const lab = makeLab({ base: (dir) => { write(dir, LIB, LIB_LARGA()); copyFromHere(dir, 'scripts/lib/refresh-after-main.js'); } });
+  git(lab.dir, ['branch', 'principal']);
+  pr(lab, { [LIB]: LIB_LARGA('// uno', 'NUNCA-ESTO') });
+  sign(lab, [LIB], fields);
+  const archivo = git(lab.dir, ['diff', '--name-only', 'HEAD~1', 'HEAD']);
+  if (romper) { const j = JSON.parse(fs.readFileSync(path.join(lab.dir, archivo), 'utf8')); romper(j); pr(lab, { [archivo]: JSON.stringify(j) + '\n' }, 'constancia tocada'); }
+  const texto = fs.readFileSync(path.join(lab.dir, archivo), 'utf8');
+  const rama = git(lab.dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  git(lab.dir, ['switch', '-q', 'principal']);
+  write(lab.dir, LIB, LIB_LARGA('// uno, de main'));
+  if (enBase) write(lab.dir, archivo, texto);
+  git(lab.dir, ['add', '-A']);
+  git(lab.dir, ['commit', '-q', '-m', 'main avanza']);
+  const principal = git(lab.dir, ['rev-parse', 'HEAD']);
+  git(lab.dir, ['switch', '-q', rama]);
+  git(lab.dir, ['merge', '-q', '--no-edit', 'principal']);
+  return { ...lab, base: principal };
+}
+
+// 🔴 Falla con: la refirma acepta una constancia que no es del dueño, una que ya está en la base, o una que no cuadra.
+test('T9e A54_SoloLaDelDuenoDeEstePedidoYQueCuadre — ni la delegada, ni la sesión, ni sin by, ni con clase, ni la de la base, ni la que no cuadra', () => {
+  const formas = {
+    delegada: [{ by: 'dueño', via: 'delegacion' }],
+    sesion_designada: [{ by: 'sesion' }],
+    sin_by: [{}],
+    dueno_con_clase: [{ by: 'dueño', clase: 'refresh-after-main' }],
+    ya_en_la_base: [{ by: 'dueño' }, { enBase: true }],
+    hash_que_no_cuadra: [{ by: 'dueño' }, { romper: (j) => { j.hash = 'f'.repeat(64); } }],
+    regla_de_mas: [{ by: 'dueño' }, { romper: (j) => { j.rules.push({ path: 'README.md', blob: '0'.repeat(40) }); } }],
+  };
+  for (const [nombre, [fields, opts]] of Object.entries(formas)) {
+    const r = run(conMain(fields, opts));
+    assert.strictEqual(r.code, 1, `${nombre}: ${r.out}`);
+    assert.doesNotMatch(r.out, /más lo que trajo main/, `${nombre}: ${r.out}`);
+  }
+});
+
+// 🔴 Falla con: la refirma se comprueba con el clasificador que trae el pedido.
+test('T9f A54_ClasificadorDelPedido_NoSirve — sin el de la base, el que trae el pedido no comprueba nada', () => {
+  // dice que sí con el hash de la constancia que le pasan: si el banco usara el del pedido, pasaría
+  const SIEMPRE = "'use strict';\nmodule.exports = { classify: (o) => ({ clase: 'refresh-after-main', refirma_de: o.approvals[0].hash }) };\n";
+  const lab = makeLab({ base: (dir) => write(dir, LIB, LIB_LARGA()) });
+  git(lab.dir, ['branch', 'principal']);
+  pr(lab, { [LIB]: LIB_LARGA('// uno', 'NUNCA-ESTO'), 'scripts/lib/refresh-after-main.js': SIEMPRE });
+  sign(lab, [LIB, 'scripts/lib/refresh-after-main.js']);
+  const rama = git(lab.dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  git(lab.dir, ['switch', '-q', 'principal']);
+  write(lab.dir, LIB, LIB_LARGA('// uno, de main'));
+  git(lab.dir, ['commit', '-q', '-am', 'main avanza']);
+  const principal = git(lab.dir, ['rev-parse', 'HEAD']);
+  git(lab.dir, ['switch', '-q', rama]);
+  git(lab.dir, ['merge', '-q', '--no-edit', 'principal']);
+  const r = run({ ...lab, base: principal });
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /sin la constancia del dueño/, r.out);
+});
+
+// 🔴 Falla con: la refirma cubre menos de lo que firmó el dueño (devolver un archivo firmado a como está en main).
+test('T9g A54_RefirmaCubreTodoLoFirmado — si una parte de lo firmado vuelve a main, lo que queda pide la firma', () => {
+  const lab = makeLab({ base: (dir) => { write(dir, LIB, LIB_LARGA()); copyFromHere(dir, 'scripts/lib/refresh-after-main.js'); } });
+  git(lab.dir, ['branch', 'principal']);
+  pr(lab, { [LIB]: LIB_LARGA('// uno', 'NUNCA-ESTO'), 'README.md': 'una compensación que el dueño vio\n' });
+  sign(lab, [LIB, 'README.md']);
+  const rama = git(lab.dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  git(lab.dir, ['switch', '-q', 'principal']);
+  write(lab.dir, LIB, LIB_LARGA('// uno, de main'));
+  git(lab.dir, ['commit', '-q', '-am', 'main avanza']);
+  const principal = git(lab.dir, ['rev-parse', 'HEAD']);
+  git(lab.dir, ['switch', '-q', rama]);
+  git(lab.dir, ['merge', '-q', '--no-edit', 'principal']);
+  pr(lab, { 'README.md': 'base\n' }, 'saca la compensación');
+  const r = run({ ...lab, base: principal });
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /sin la constancia del dueño/, r.out);
+});
+
+// 🔴 Falla con: la refirma sale verde aunque haya casos sin medir.
+test('T9h A54_RefirmaConUnNoMedido_Rojo — la refirma, como la firma, no cubre lo que no se midió', () => {
+  const LENTO = 'scripts/hooks/lento.js';
+  const lab = makeLab({ base: (dir) => {
+    write(dir, LIB, LIB_LARGA());
+    write(dir, LENTO, HOOK_TEXT);
+    write(dir, 'scripts/controls-bench/cases/hooks/02-lento.json', caseFile('must-block', { timeout_s: 1 }).replace(/juguete\.js/g, 'lento.js').replace(/deja-pasar/g, 'lento-pasa'));
+    write(dir, BASELINE, JSON.stringify({ tool: 'claude', cases: { [BLOCKS]: true, 'juguete.js::deja-pasar': true, 'lento.js::frena-peligro': true, 'lento.js::lento-pasa': true } }) + '\n');
+    copyFromHere(dir, 'scripts/lib/refresh-after-main.js');
+  } });
+  git(lab.dir, ['branch', 'principal']);
+  // stable-data: el gancho de juguete espera 3 s para pasar el tope de 1 s del caso; no lee una fecha
+  pr(lab, { [LIB]: LIB_LARGA('// uno', 'NUNCA-ESTO'), [LENTO]: HOOK_TEXT.replace("'use strict';", "'use strict';\nconst t = Date.now(); while (Date.now() - t < 3000) {}") });
+  sign(lab, [LIB, LENTO]);
+  const rama = git(lab.dir, ['rev-parse', '--abbrev-ref', 'HEAD']);
+  git(lab.dir, ['switch', '-q', 'principal']);
+  write(lab.dir, LIB, LIB_LARGA('// uno, de main'));
+  git(lab.dir, ['commit', '-q', '-am', 'main avanza']);
+  const principal = git(lab.dir, ['rev-parse', 'HEAD']);
+  git(lab.dir, ['switch', '-q', rama]);
+  git(lab.dir, ['merge', '-q', '--no-edit', 'principal']);
+  const r = run({ ...lab, base: principal });
+  assert.strictEqual(r.code, 1, r.out);
+  assert.match(r.out, /no medido: lento\.js::frena-peligro/, r.out);
+  assert.match(r.out, /aflojado: juguete\.js::frena-peligro/, r.out);
+});
