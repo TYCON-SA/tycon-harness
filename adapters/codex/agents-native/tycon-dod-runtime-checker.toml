@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-dod-runtime-checker.md
-# source_sha256: 5f905eee4e5af7a9dc9a387ebc9f6a530d1d96424281710be5fc5f99f8d144b3
+# source_sha256: 1c2de697aecaa51b77308420e622b6725ffed5e8d781b402f562fef976c4999d
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-dod-runtime-checker.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-dod-runtime-checker").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -23,7 +23,7 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 **Phase**: post-push, pre-`done` transition.
 **Severity**: CRITICAL inmediato para DODRT-C1..C5, C9 y C10 (bloquea transición a `done` / commit-prep de un run que cablea UI). WARNING informativo para DODRT-W1..W4.
 **Tier**: Core. Habilitado para TODAS las stories Mary+GOLD que estén en `status: review` y quieran transicionar a `done`.
-**Stack scope**: stack-agnostic — corre sobre cualquier stack TYCON (Ceibo, plugins Bizuit, etc.).
+**Stack scope**: stack-agnostic — corre sobre cualquier stack y cualquier lenguaje (backend, frontend o los dos).
 
 ## Qué hace
 
@@ -31,9 +31,9 @@ Cierra el gap entre **\"build verde + tests verde + advisors verde\"** y **\"pro
 
 **Por qué**: una story puede pasar por todos los advisors de código en verde (dotnet-conventions + tests-coverage + security-basics + story-validator post-impl + ac-coverage-checker + spec-first-checker + feature-wiring-checker), con build verde, tests PASS y deferrals trackeados, llegar a status `review`, y tener gaps reales **que ningún advisor caza**:
 
-- DoD smoke check runtime NO ejecutado (no se corrió, p. ej., `curl PUT /orders/batch/...` contra DevHost real).
+- DoD smoke check runtime NO ejecutado (no se corrió, p. ej., `curl PUT /orders/batch/...` contra el servidor local de desarrollo levantado de verdad).
 - CI run post-push del commit NO verificado.
-- TransactionScope + Dapper enlist NO verificado runtime (no hay test que fuerce DB exception mid-update y verifique rollback total).
+- Una transacción que envuelve varias escrituras NO verificada en runtime (no hay test que fuerce una excepción de la base en el medio y verifique el rollback total).
 
 Ningún otro advisor tiene en su scope verificar estos gates. Resultado: una story puede transicionar de `review → done` con **código funcional + tests verdes + advisors verdes pero sin smoke check ni CI verificado ni TX verified** — exactamente el anti-pattern que `definition-of-done.md` quiere evitar.
 
@@ -41,7 +41,7 @@ Ningún otro advisor tiene en su scope verificar estos gates. Resultado: una sto
 
 - `story_path`: path al `.md` de la story Mary+GOLD (con `status: review`).
 - `repo_path`: path al repo del código.
-- `evidence_dir` (opcional): dónde vive la evidencia de cierre — el repo de la STORY (`pipeline.js evidence-dir --story <spec> --repo <repo> --plain`), que puede no ser `repo_path` (URUTAU: stories en Project, código en Backend/VidrieraWeb). Sin este input, buscar en el repo git que contiene `story_path` ANTES que en `repo_path`.
+- `evidence_dir` (opcional): dónde vive la evidencia de cierre — el repo de la STORY (`pipeline.js evidence-dir --story <spec> --repo <repo> --plain`), que puede no ser `repo_path` (por ejemplo, las stories en un repo y el código en otro). Sin este input, buscar en el repo git que contiene `story_path` ANTES que en `repo_path`.
 - `commit_sha`: SHA del commit que shipped la implementación (para correlate con CI run).
 - `branch`: branch donde vive el commit (default `dev`).
 
@@ -57,33 +57,40 @@ Ningún otro advisor tiene en su scope verificar estos gates. Resultado: una sto
 
 #### [DODRT-C1] Smoke check runtime ausente
 
-**Qué detecta**: NO existe evidencia de smoke check runtime ejecutado contra DevHost real para los endpoints/features nuevos de la story.
+**Qué detecta**: NO existe evidencia de smoke check runtime ejecutado contra el servidor local de desarrollo, levantado de verdad, para los endpoints/features nuevos de la story.
 
 **Heurística**:
 
 1. Identificar endpoints/features nuevos:
-   - Backend .NET: grep `endpoints\\.Map(Get|Post|Put|Delete|Patch)\\s*\\(\\s*\"([^\"]+)\"` en files modificados de «Implementar» → lista de routes.
-   - Frontend (React): grep componentes nuevos exportados desde `*.tsx` modificados.
+   - Backend: las rutas nuevas en los archivos modificados de «Implementar», según el framework. Por ejemplo:
+     .NET Minimal API `endpoints\\.Map(Get|Post|Put|Delete|Patch)\\s*\\(\\s*\"([^\"]+)\"`; Express/Fastify
+     `\\b\\w+\\.(get|post|put|delete|patch)\\(\\s*['\"]/`; FastAPI/Flask
+     `@\\w+\\.(get|post|put|delete|patch|route)\\(`; Django `\\b(re_)?path\\(\\s*['\"]` en un `urls.py`; Go `HandleFunc\\(`,
+     `\\.(GET|POST|PUT|PATCH|DELETE)\\(` (gin, echo) o `\\b\\w+\\.(Get|Post|Put|Patch|Delete)\\(` (chi); Spring
+     `@(Get|Post|Put|Delete|Patch|Request)Mapping`; Rails `(get|post|put|patch|delete|resources) ['\":]` en `routes.rb`;
+     Laravel `Route::(get|post|put|patch|delete)`. Una llamada a un cliente HTTP (`axios.get(`, `fetch(`) o a un mapa
+     (`map.get(`) no es una ruta nueva.
+   - Frontend: los componentes nuevos exportados desde los archivos de UI modificados (`.tsx`, `.jsx`, `.vue`, `.svelte`, `.razor` o una plantilla de servidor).
 2. Para cada endpoint/feature, buscar evidencia de smoke check:
    - `.advisors/pipeline-runs/story-{N}-*/smoke-check.md` con output de curl real, response code, body parseable.
-   - Logs de DevHost en `logs/devhost.log` o equivalente con request del path nuevo.
+   - Logs del servidor local con el request del path nuevo.
    - Screenshot o paste de Postman/Insomnia con response.
 3. Si la evidencia falta para alguno → emit CRITICAL.
 
 **Output ejemplo**:
 
 ```
-[DODRT-C1] Endpoint PUT /api/ceibo/orders/batch/{pedidoId:int} (nuevo en commit <sha>) sin evidencia de smoke check runtime.
+[DODRT-C1] Endpoint PUT /api/orders/batch/{orderId} (nuevo en commit <sha>) sin evidencia de smoke check runtime.
   Esperado: `.advisors/pipeline-runs/story-<N-M>-*/smoke-check.md` con curl output + response code 200/409/etc.
   Encontrado: archivo ausente.
-  Fix: arrancar DevHost (`./scripts/devhost.sh start`), correr curl con X-Api-Key contra DevHost, capturar response, guardar evidence file. Sin esto, no se puede afirmar que el endpoint funciona end-to-end.
+  Fix: levantar el servidor local de desarrollo, correr curl con la credencial que pida el endpoint, capturar response, guardar evidence file. Sin esto, no se puede afirmar que el endpoint funciona end-to-end.
 ```
 
 #### [DODRT-C2] CI run post-push no verificado
 
 **Qué detecta**: el commit que shipped la implementación está pusheado a remote pero NO hay evidencia de que el CI run verde.
 
-**Branch-aware logic (2026-05-13)**: muchos proyectos TYCON usan flow `dev → /tycon-merge-to-main → main` con triggers configurados SOLO en `main`. En esos casos, el push a `dev` NO dispara CI by-design — flag-ear `CRITICAL` sería false positive. El advisor DEBE:
+**Branch-aware logic (2026-05-13)**: muchos proyectos usan el flujo `dev → main` (con `/tycon-merge-to-main`) con triggers configurados SOLO en `main`. En esos casos, el push a `dev` NO dispara CI by-design — flag-ear `CRITICAL` sería false positive. El advisor DEBE:
 
 0. **Repo sin CI** (2026-10-05): si el repo no tiene NINGÚN archivo de CI —ni `azure-pipelines*.yml` (en la raíz o en `pipelines/`), ni `.github/workflows/*.yml`, ni `.gitlab-ci.yml`— no hay corrida que verificar: **WAIVE con nota informativa** (\"DODRT-C2 waived: el repo no tiene CI configurado; la evidencia es la del pipeline local —build y pruebas de «Implementar» y «Correr las pruebas»—\"). No es «config no parseable» y NO es CRITICAL: un repo sin CI (típico de quien trabaja sin Azure DevOps ni GitHub Actions) no puede producir esa evidencia.
 1. Leer `azure-pipelines.yml` (o `.github/workflows/*.yml`) y extraer `trigger.branches.include`.
@@ -105,7 +112,7 @@ Ningún otro advisor tiene en su scope verificar estos gates. Resultado: una sto
      - `verde` (la corrida de ese commit terminó bien) → OK.
      - `corriendo` (todavía no terminó) → WARNING (esperar a que termine).
      - `rojo` (falló o la cancelaron) → CRITICAL (fix antes de transicionar).
-     - `ninguna` (no hay corrida de ese commit) → CRITICAL (puede que el trigger no se haya disparado — hay pipelines que no disparan con merge commits sin `.cs`; si el proyecto tiene esa regla, está en `~/.claude/CLAUDE.md`).
+     - `ninguna` (no hay corrida de ese commit) → CRITICAL (puede que el trigger no se haya disparado — un pipeline con filtro de rutas no se dispara si el commit no toca ninguna de esas rutas; mirá el `trigger` del pipeline).
    - Un «no» de la capa (`no_soportado`, `sin_plataforma`, `sin_credencial`, `red`, `no_medido`) → CRITICAL «no medido: <motivo>». No saber si el CI está verde no es verde.
 
 **Output ejemplo**:
@@ -113,8 +120,8 @@ Ningún otro advisor tiene en su scope verificar estos gates. Resultado: una sto
 ```
 [DODRT-C2] Commit <sha> pusheado a dev pero CI run no verificado.
   Capa de plataforma: ci read del commit <sha> en la rama dev → verdict `ninguna`.
-  Probable causa: trigger no disparado (review CLAUDE.md regla FRESNO para repos similares).
-  Fix: (a) verificar `azure-pipelines.yml` triggers — debe matchear el path de los files cambiados; (b) si correspondiera, agregar commit trivial sobre `.cs` (mismo patrón FRESNO) para forzar trigger; (c) re-correr este advisor cuando el CI run termine.
+  Probable causa: trigger no disparado (el filtro de rutas del pipeline no incluye los archivos cambiados).
+  Fix: (a) verificar el trigger del pipeline (`azure-pipelines.yml`, `.github/workflows/*.yml`, `.gitlab-ci.yml`) — debe matchear el path de los files cambiados; (b) si correspondiera, agregar un commit que toque una ruta del filtro para forzar el trigger; (c) re-correr este advisor cuando el CI run termine.
 ```
 
 #### [DODRT-C3] Patterns transaccionales sin runtime verification
@@ -125,18 +132,24 @@ Ningún otro advisor tiene en su scope verificar estos gates. Resultado: una sto
 
 1. Grep en files modificados:
    - .NET: `new TransactionScope\\(`, `BeginTransaction\\(\\)`, `IDbContextTransaction`, `\\.BeginTransactionAsync\\(`.
+   - Otros: `transaction.atomic` / `session.begin()` (Python), `db.BeginTx(` / `tx.Commit()` (Go), `@Transactional` (Java/Kotlin), `ActiveRecord::Base.transaction` (Ruby), `DB::transaction(` (PHP), `prisma.$transaction(` / `knex.transaction(` (JS/TS).
    - Si match → tx-path identificado.
-2. Para cada tx-path, buscar test correspondiente:
-   - Grep en tests del feature: `ThrowsAsync<` + setup de mock que tira excepción mid-update + assertion de que el state inicial NO cambió (rollback verified).
-   - O patron `Mock<I*>.Setup(...).ThrowsAsync(new DbException...)` + `_repo.Verify(... UpdateAsync ..., Times.Never)` después del primer Mock.Verify(... Times.Once).
+2. Para cada tx-path, buscar test correspondiente: uno que fuerce una excepción en medio de la transacción y verifique
+   que el estado inicial NO cambió (rollback verified). Según el lenguaje, por ejemplo:
+   - .NET: `ThrowsAsync<` + setup de mock que tira excepción mid-update + assertion de que el state inicial NO cambió, o
+     `Mock<I*>.Setup(...).ThrowsAsync(new DbException...)` + `_repo.Verify(... UpdateAsync ..., Times.Never)`.
+   - Python: `pytest.raises(...)` (o `assertRaises`) alrededor de la operación + la cuenta o el registro sin cambio después.
+   - Java/Kotlin: `assertThrows(...)` + el repositorio sin el cambio; Go: un error inyectado + la fila sin cambio;
+     Ruby: `expect { ... }.to raise_error` + `not_to change`; PHP: `expectException` + `assertDatabaseMissing`;
+     JS/TS: `rejects.toThrow` + el estado sin cambio.
 3. Si NO encuentra test que ejercite el rollback → emit CRITICAL.
 
 **Output ejemplo**:
 
 ```
 [DODRT-C3] OrderSyncService.UpdateBatchAsync usa TransactionScope(RepeatableRead) (línea 342) sin test que verifique rollback.
-  Esperado: test que mockea `_pedidosService.ApplyUpdateAsync` para ThrowsAsync(new SqlException...) post-UPDATE pero pre-commit, y verifica que (a) el response es 500 + auditEventId, (b) el state inicial del CEIX_Pedidos no cambió (rollback total).
-  Riesgo si no se verifica: el TransactionScope puede no estar enlistado correctamente con Dapper IConnectionFactory.CreateConnection() — el escenario de fallo silencioso (commit parcial) NO sería detectado por unit tests con mocks puros.
+  Esperado: test que mockea `_pedidosService.ApplyUpdateAsync` para ThrowsAsync(new SqlException...) post-UPDATE pero pre-commit, y verifica que (a) el response es 500 + auditEventId, (b) el state inicial de la tabla de pedidos no cambió (rollback total).
+  Riesgo si no se verifica: la conexión que abre la capa de datos puede no quedar dentro de la transacción — el escenario de fallo silencioso (commit parcial) NO sería detectado por unit tests con mocks puros.
   Fix: agregar test en `OrderSyncServiceUpdateBatchTests.cs` que use `TransactionScope` real con SQLite in-memory O TestContainers, fuerce excepción mid-update, y assert no-state-change.
 ```
 
@@ -163,7 +176,7 @@ Ningún otro advisor tiene en su scope verificar estos gates. Resultado: una sto
   Consecuencia: declarar status `done` con esta cobertura E2E daría falsa señal de \"user-visible feature verificada end-to-end\". El badge podría dejar de renderizar y el E2E seguiría verde.
 
   Fix:
-    (a) Refactorizar E6 para abrir PendingListModal real + assert `getByTestId('ceibo-aviso-badge').toBeVisible()` (ver patrón `story-b2-entrega-sin-firma.spec.ts:175-194`).
+    (a) Refactorizar E6 para abrir PendingListModal real + assert `getByTestId('aviso-badge').toBeVisible()` (ver cómo lo hace otra spec del repo que sí abre la pantalla real).
     (b) Agregar un E2E hermano que sí ejerza el flow UI real y agregarlo a `tests_done`.
     (c) Si E6 es intentional API contract check, agregar `// @realness-exempt: API contract only, badge visual covered in FullUI-2` al spec Y mover/agregar el E2E que sí cubre visual al `tests_done`.
 
@@ -177,14 +190,14 @@ Ningún otro advisor tiene en su scope verificar estos gates. Resultado: una sto
 
 #### [DODRT-C5] UI story con E2E diferido — smoke DRIVEN por-AC ausente, parcial o mockeado (2026-07-03)
 
-**Qué detecta**: la story toca frontend UI (componentes `.tsx` nuevos **montados** en la app — feature-wiring positivo) y sus specs E2E están **DIFERIDOS** (`pipelines.X.tests_pending: [E2E-...]` / `tests_pending_runtime:` — todavía sin escribir). No hay gate de specs que correr, pero el paso «Probar en vivo», parte 3 (diferido), EXIGE un **smoke DRIVEN de la UI** que asserte **CADA** AC de UI. Esta regla verifica que ese smoke (a) exista, (b) sea real (app viva + datos seedeados, no mocks), y (c) cubra **TODOS** los ACs de UI — no un subconjunto \"representativo\".
+**Qué detecta**: la story toca frontend UI (componentes nuevos **montados** en la app, en `.tsx`, `.jsx`, `.vue`, `.svelte`, `.razor` o una plantilla de servidor — feature-wiring positivo) y sus specs E2E están **DIFERIDOS** (`pipelines.X.tests_pending: [E2E-...]` / `tests_pending_runtime:` — todavía sin escribir). No hay gate de specs que correr, pero el paso «Probar en vivo», parte 3 (diferido), EXIGE un **smoke DRIVEN de la UI** que asserte **CADA** AC de UI. Esta regla verifica que ese smoke (a) exista, (b) sea real (app viva + datos seedeados, no mocks), y (c) cubra **TODOS** los ACs de UI — no un subconjunto \"representativo\".
 
 **Aplica aunque el `status` siga `in-progress`**: si la UI está cableada en la app, su render se verifica driven en el run que la cablea. El \"commit WIP\" NO exenta.
 
 **Heurística**:
-1. ¿Toca UI? grep componentes `.tsx` nuevos exportados + con callsite de montaje (import + JSX) en el diff. Si no toca UI → no aplica.
-2. ¿E2E diferidos? leer `pipelines.X.tests_pending` → si lista `E2E-*`/`FullUI-*` que NO existen aún como spec en `tests/e2e/` → caso diferido.
-3. Buscar evidencia de smoke driven: `<evidence-dir>/<storyId>-ui-smoke-*.md` con (a) **mapeo AC→assertion→PASS/FAIL**, (b) screenshots, (c) señal de app REAL (URL `dev.html` + datos seedeados; **NO** `page.route()`/`mockResolvedValue` — mismo principio que «Probar en vivo», parte 2.1).
+1. ¿Toca UI? componentes nuevos exportados (`.tsx`, `.jsx`, `.vue`, `.svelte`, `.razor` o una plantilla de servidor) con un lugar donde se montan (el import y su uso) en el diff. Si no toca UI → no aplica.
+2. ¿E2E diferidos? leer `pipelines.X.tests_pending` → si lista `E2E-*`/`FullUI-*` que NO existen aún como spec entre las pruebas de punta a punta del repo → caso diferido.
+3. Buscar evidencia de smoke driven: `<evidence-dir>/<storyId>-ui-smoke-*.md` con (a) **mapeo AC→assertion→PASS/FAIL**, (b) screenshots, (c) señal de app REAL (la URL de la app servida —el servidor de desarrollo o la página de entrada que use el repo— + datos seedeados; **NO** `page.route()`/`mockResolvedValue` — mismo principio que «Probar en vivo», parte 2.1).
 4. Enumerar los ACs de UI de la story (los que describen render/interacción/estado visible). Cross-check: ¿cada uno tiene una assertion **ejecutada** en la evidencia?
 5. Emit CRITICAL si: evidencia ausente (smoke nunca corrido) **O** parcial (algún AC de UI sin assertion) **O** mockeada (no ejerce la app real).
 
@@ -194,14 +207,14 @@ Ningún otro advisor tiene en su scope verificar estos gates. Resultado: una sto
 
 ```
 [DODRT-C5] Story <N.M> pipeline B toca UI (OrderSyncReviewModal + 4 variant bodies + ReviewQueue + ReviewNavButton, montados en index.tsx) con E2E-<N.M>.<k> diferidos (tests_pending, sin escribir). Smoke DRIVEN por-AC parcial:
-  Esperado: `.advisors/dod-runtime/<N.M>-ui-smoke-*.md` con Playwright manejando dev.html real + discrepancias seedeadas, aserteando CADA AC de UI (4 modales, permisos por rol, resolver/descartar, validación de la justificación, un caso de borde, badge sube/baja).
+  Esperado: `.advisors/dod-runtime/<N.M>-ui-smoke-*.md` con Playwright manejando la app real + discrepancias seedeadas, aserteando CADA AC de UI (4 modales, permisos por rol, resolver/descartar, validación de la justificación, un caso de borde, badge sube/baja).
   Encontrado: solo 3 de 4 modales aserteados; resolver/descartar/RBAC/validación NO ejercidos driven (solo unit tests + curl).
   Fix: correr un script Playwright que maneje la app real y asserte los N ACs de UI; capturar evidencia (mapeo AC→assertion + screenshots). \"E2E diferido\" y \"status in-progress\" NO waivean esto («Probar en vivo», parte 3, diferido).
   Por qué: declarar \"DoD complete\" con smoke parcial + guía de prueba de todos los casos como si estuvieran verificados es afirmar cobertura que no se ejecutó.
 ```
 
 **Cuándo NO disparar**:
-- La story NO toca UI (sin `.tsx`/`.vue`/`.razor` nuevos montados).
+- La story NO toca UI (sin componentes nuevos montados en `.tsx`, `.jsx`, `.vue`, `.svelte`, `.razor` o una plantilla de servidor).
 - `dod_runtime_exempt: true`.
 - Los E2E ya están escritos y corren (ahí aplica DODRT-C4 + el gate real de «Probar en vivo», parte 3, no C5).
 
@@ -238,7 +251,7 @@ invocados por «Probar en vivo»); este advisor NO las re-ejecuta, pero cuando l
 
 #### [DODRT-C9] Procedencia del target del smoke — \"verde contra la laptop\" indistinguible de \"verde\"
 
-**Qué detecta**: un smoke que corre contra un DevHost local que sirve
+**Qué detecta**: un smoke que corre contra un servidor local de desarrollo que sirve
 un backend cuyo commit existe SOLO en esa máquina (el push nunca se ejecutó). La evidencia dice
 \"31/31 verde\" sin registrar contra qué — y los endpoints responden 200 **precisamente porque** el
 código que falta en el remoto está en el disco. La evidencia sale verde por la misma razón por
@@ -249,8 +262,8 @@ es correcto para el commit propio, pero acá el agujero es el repo DEPENDIENTE.
 
 ```markdown
 ## Target
-- URL: http://localhost:5001
-- Backend: /abs/path/FRESNOBZExtBackend @ a1b2c3d (HEAD al momento del smoke)
+- URL: http://localhost:3000
+- Backend: /abs/path/acme-backend @ a1b2c3d (HEAD al momento del smoke)
 - En origin: NO — `git branch -r --contains a1b2c3d` vacío  ← esto es un finding
 ```
 
@@ -288,7 +301,7 @@ en el remoto: C9.
 
 **Límite honesto (declarado)**: el bloque lo escribe el auditado — el advisor verifica el SHA
 ANOTADO, no el SHA del binario que realmente corrió. v2 futura: el smoke-runner estampa la
-procedencia solo (endpoint `/version` del DevHost con el sha del build). Aun con ese límite, el
+procedencia solo (un endpoint `/version` del servidor local con el sha del build). Aun con ese límite, el
 caso típico se caza: el agente anota honesto, y \"no está en origin\" es mecánicamente detectable.
 
 #### [DODRT-C10] Resultado fabricado — la prueba encuentra lo que el propio flujo escribió
@@ -327,7 +340,7 @@ Detalle completo de cada regla: `~/.tycon/harness/guides/advisor-rules-catalog.m
 
 #### [DODRT-W1] Smoke check ejecutado pero sin captura estructurada
 
-**Qué detecta**: existe evidencia de smoke check (logs DevHost, etc.) pero no en formato canónico esperado (`.advisors/pipeline-runs/<story>/smoke-check.md`).
+**Qué detecta**: existe evidencia de smoke check (logs del servidor local, etc.) pero no en formato canónico esperado (`.advisors/pipeline-runs/<story>/smoke-check.md`).
 
 **Heurística**: el smoke check existe pero solo en forma de output transitorio en la conversación o terminal — no commiteado al run-dir.
 
@@ -343,21 +356,34 @@ Detalle completo de cada regla: `~/.tycon/harness/guides/advisor-rules-catalog.m
 
 **Heurística**: leer `azure-pipelines.yml` + extraer `trigger.paths.include`. Cross-check con `modified_files` del diff. Si ningún file del diff matchea ningún path → WARNING (probable trigger no-fire).
 
-#### [DODRT-W3] Smoke/script/E2E contra staging/prod con URL shape de DevHost (BZURL)
+#### [DODRT-W3] Smoke/script/E2E contra staging/prod con la forma de ruta del servidor local
 
-**Qué detecta**: evidencia de smoke, scripts o specs E2E que apuntan a un host Bizuit staging/prod (`https://<host>/...`, NO `localhost:5001`) usando el shape de ruta de DevHost (`/api/{ruta}`) **sin** el prefijo `/api/plugins/{pluginName}/`. También: diagnóstico \"endpoint roto en staging\" ante un 404 body-vacío cuando el mismo path funciona en DevHost — el 404 es la URL mal armada, no el endpoint.
+**Qué detecta**: evidencia de smoke, scripts o specs E2E que apuntan a un host desplegado (staging o prod:
+`https://<host>/...`, no `localhost`) usando la forma de ruta del servidor local de desarrollo, cuando el despliegue
+sirve la app con otra forma: un prefijo del host o del gateway, una base path, un nombre de app o de inquilino en la
+ruta. También: el diagnóstico \"endpoint roto en staging\" ante un 404 con el cuerpo vacío cuando el mismo path funciona
+en local — el 404 es la URL mal armada, no el endpoint.
 
-**Heurística**: grep en `smoke-check.md` / scripts `.sh` / specs E2E por URLs `https?://` que no sean localhost. Si el path empieza con `/api/` pero NO contiene `/api/plugins/` → WARNING. El nombre correcto sale del `plugin.json` del repo. **La versión NO va en la ruta**: el host sirve la versión activa del plugin.
+**Heurística**: grep en `smoke-check.md` / scripts / specs E2E por URLs `https?://` contra un entorno desplegado de la
+app (staging o prod: el host que declara el repo, o el que la evidencia nombra como tal); `localhost`, `127.0.0.1` y una
+URL de otro servicio que la app sólo llama no cuentan. Compará el path con la forma que declara el repo para ese entorno (la configuración del despliegue, del gateway o del
+proxy inverso, una base path en la configuración de la app, la guía del repo). Si el path tiene la forma local y el
+despliegue declara otra → WARNING. Sin forma declarada para el despliegue, no hay W3.
 
-**Qué NO marca**: una URL que ya lleva `/api/plugins/{pluginName}/` no es W3, lleve o no la versión detrás. La forma sin versión es la correcta; la con versión el host la contesta con 404 `{\"error\":\"Endpoint not found\"}`, pero W3 existe para el prefijo faltante y no la marca. Si un smoke con versión falló con ese 404, el diagnóstico es \"sobra la versión en la ruta\", no \"endpoint roto\": decilo en el texto del reporte, sin abrir un finding nuevo.
+**Qué NO marca**: una URL que ya tiene la forma del despliegue. Si un smoke con esa forma falló con un 404, el
+diagnóstico va en el texto del reporte, sin abrir un finding nuevo.
+
+Si el contexto de la vuelta trae una nota de un paquete para este revisor, ahí está la forma de las rutas desplegadas de
+ese stack: aplicala como la forma declarada.
 
 **Output ejemplo**:
 
 ```
-[DODRT-W3] smoke-check.md línea 12: `https://acme-test.example.com/api/pedidos/123` — target staging sin prefijo de plugin. Fix: `https://acme-test.example.com/api/plugins/ceibo/pedidos/123` (nombre de plugin.json, sin versión). Ver la regla BZURL del paquete bizuit (bizuit-plugin-dotnet.md §7).
+[DODRT-W3] smoke-check.md línea 12: `https://acme-test.example.com/api/orders/123` — target staging con la forma local; el despliegue sirve la app bajo `/orders-app/` (deploy/ingress.yaml línea 8). Fix: `https://acme-test.example.com/orders-app/api/orders/123`.
 ```
 
-**Por qué**: es un error recurrente entre proyectos (regla promovida 2026-07-15) — smokear staging con rutas DevHost y diagnosticar el 404 como bug del endpoint. Hasta el 2026-10-14 el arreglo sugerido metía la versión en la ruta; el host nunca la aceptó (medido en seis inquilinos de prueba y en su código), y el humo de despliegue del arnés siempre llamó sin versión.
+**Por qué**: es un error recurrente entre proyectos (regla promovida 2026-07-15) — smokear staging con rutas del
+servidor local y diagnosticar el 404 como bug del endpoint.
 
 #### [DODRT-W4] La expectativa del humo no dice nada, o la salida no la muestra
 
@@ -381,9 +407,9 @@ correr; esta regla juzga si el texto y la salida sostienen el AC.
 4. **DODRT-C2**: chequear que el SHA está pusheado + verificar la corrida del CI con `platform.js ci read` (la capa de plataforma).
 5. **DODRT-C3**: grep patterns transaccionales en files modificados. Para cada match, buscar test de rollback en tests del feature.
 6. **DODRT-C4**: leer frontmatter `pipelines:` block. Por cada E2E name en `tests_done` listas, localizar el spec entre las pruebas de punta a punta del repo (las del disparo de `tycon-e2e-realness-checker`) y aplicar reglas de `tycon-e2e-realness-checker` (REAL-C1..C3). Si algún spec falla → emit DODRT-C4.
-7. **DODRT-C5**: si el diff cablea UI nueva (`.tsx` montados) Y sus E2E están diferidos (`tests_pending`), verificar que exista un smoke DRIVEN por-AC (`.advisors/dod-runtime/<story>-ui-smoke-*.md`) real (no mocks) que asserte CADA AC de UI. Cruzar lo AFIRMADO por el orquestador (narración / guía \"cómo probar\") vs lo EJECUTADO (sub-check anti pre-claim). Ausente / parcial / mockeado / claim-sin-ejecución → emit DODRT-C5.
+7. **DODRT-C5**: si el diff cablea UI nueva (componentes montados en `.tsx`, `.jsx`, `.vue`, `.svelte`, `.razor` o una plantilla de servidor) Y sus E2E están diferidos (`tests_pending`), verificar que exista un smoke DRIVEN por-AC (`.advisors/dod-runtime/<story>-ui-smoke-*.md`) real (no mocks) que asserte CADA AC de UI. Cruzar lo AFIRMADO por el orquestador (narración / guía \"cómo probar\") vs lo EJECUTADO (sub-check anti pre-claim). Ausente / parcial / mockeado / claim-sin-ejecución → emit DODRT-C5.
 8. **DODRT-C9**: por cada evidencia de smoke en `.advisors/dod-runtime/`, exigir el bloque `## Target` (path + SHA + presencia en origin por repo involucrado) o el `target` que anota `smoke-run.sh` en el registro; si el path existe acá, verificar el SHA con `git branch -r --contains`; sin bloque / SHA ausente de origin / smoke localhost de story frontend sin backend declarado → emit C9; path no verificable → W explícito. El repo de la propia historia sin commits todavía NO es C9 (heurística 5); un repo del que se depende sin commits, sí.
-9. **DODRT-W3**: grep URLs no-localhost en evidencia de smoke/scripts/specs; si target es host Bizuit y el path es `/api/` sin `/api/plugins/` → emit.
+9. **DODRT-W3**: grep URLs contra un entorno desplegado de la app en la evidencia de smoke/scripts/specs (no localhost ni otro servicio); si el path tiene la forma del servidor local y el despliegue (o la nota del paquete) declara otra → emit.
 10. **DODRT-C10**: leer el registro de humos, las salidas guardadas, los `.md`/`.sql`/scripts de la carpeta de evidencia y el Debug Log; por AC, una escritura del dato del «Then» verificada después sin acción de la app en el medio → emit (sembrar el «Given» no es finding).
 11. **DODRT-W4**: por cada línea `\"v\":2` con `acs`, leer `pass_if` contra el «Then» del AC y contra su salida guardada → emit si está vacío de contenido, no habla del AC, o la salida no lo muestra.
 12. Emitir findings con severity + rule ID.
@@ -446,7 +472,7 @@ block-transition-to-done | proceed-to-done
 
 ## Override
 
-Como cualquier advisor TYCON, el dev puede explícitamente waive findings con registro en engram:
+Como cualquier revisor del arnés, el dev puede explícitamente waive findings con registro en engram:
 
 ```
 mem_save(
@@ -461,8 +487,8 @@ Sin engram entry → el waive es ilegítimo + el advisor lo levantará en próxi
 
 ## Referencias
 
-- `guides/definition-of-done.md` del arnés (la ruta completa, arriba) — DoD canónico TYCON.
-- `~/.claude/CLAUDE.md` — Regla del trigger de CI de un backend (el trigger ADO no se dispara con merge commits sin `.cs`).
+- `guides/definition-of-done.md` del arnés (la ruta completa, arriba) — la definición de terminado del arnés.
+- El `trigger` del pipeline de cada repo — un filtro de rutas no se dispara con un commit que no toca ninguna de sus rutas.
 
 ## 🔴 Cómo se devuelve un reporte (regla dura del harness — 2026-07-27)
 

@@ -244,7 +244,7 @@ sintaxis `{varName}` en `path` y `body`. Soporta `$.arr[0].field` para arrays.
 - Pattern transaccional complejo → runtime verification manual (rollback en exception).
 
 Por qué SPEED-3, medido: «Probar en vivo» manual toma ~2 min
-(devhost restart + curl orden + curl scan + curl verify + curl confirmar +
+(reiniciar el servidor local + curl orden + curl scan + curl verify + curl confirmar +
 escribir evidence file desde cero + recordar substrings hook-compliant). Con
 macro: ~10s + scenario JSON una sola vez.
 
@@ -257,7 +257,7 @@ El orquestador determina qué tipo de runtime check aplica:
 | Story toca | Smoke action |
 |---|---|
 | Frontend UI (`.tsx`/`.vue`/`.razor`) | E2E Playwright/Cypress + axe-core smoke |
-| Backend endpoint (`.cs`/`.go`/`.ts` API route) | curl/HTTP client contra DevHost vivo |
+| Backend endpoint (`.cs`/`.go`/`.ts` API route) | curl/HTTP client contra el servidor local vivo |
 | BackgroundService/Worker | Trigger 1 cycle real + assert event log |
 | Migraciones DB | Apply + rollback + apply en test DB |
 | Pattern transaccional (TransactionScope + Dapper) | Runtime verification — rollback en exception |
@@ -304,7 +304,7 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js reviewer-n
 Cuando se invoca, el advisor (definido en
 `~/.claude/agent-skills/agents/tycon-dod-runtime-checker.md`)
 ejecuta los gates per `definition-of-done.md`:
-- DODRT-C1: smoke check curl real contra DevHost (no mock).
+- DODRT-C1: smoke check curl real contra el servidor local de desarrollo (no mock).
 - DODRT-C2: CI run verde post-push (si ya hay push) o build-gate local.
 - DODRT-C3: evidencia transaccional con runtime verification.
 - DODRT-W1/W2: cobertura y trazabilidad.
@@ -319,7 +319,7 @@ capturada (curl outputs, E2E run logs, screenshots si aplica).
 verifican el CONTRATO del frontend asumiendo un shape backend que YO asumí
 correctamente — NO verifican que el backend REAL devuelva ese shape.
 
-Cuando se ejecutó DODRT-C1 efectivo (curl real contra DevHost vivo), se
+Cuando se ejecutó DODRT-C1 efectivo (curl real contra el servidor local vivo), se
 atrapó un bug REAL: `GetBoxDetailAsync` ejecutaba SQL con dos columnas
 inexistentes en `CEIX_Bolsas` → HTTP 500
 en runtime real. Bug iba a llegar a producción si solo se confiaba en
@@ -328,8 +328,8 @@ endpoint público).
 
 **Regla — DODRT-C1 EFECTIVO requiere TODOS estos elementos**:
 
-1. ✅ **Stack runtime levantado**: DevHost vivo (no devhost.sh status diciendo
-   "no está corriendo" Y el puerto respondiendo — chequear con `curl :5001/api/health`
+1. ✅ **Stack runtime levantado**: el servidor local vivo (no su comando de estado diciendo
+   "no está corriendo" Y el puerto respondiendo — chequear con `curl` a su ruta de salud
    directamente).
 
 2. ✅ **Curl/HTTP client real**: el comando que ejerce el endpoint debe ser
@@ -368,7 +368,7 @@ endpoint público).
 ```
 
 ```
-❌ "DODRT-C1 difered — no levanté DevHost porque toma 2 min más"
+❌ "DODRT-C1 difered — no levanté el servidor local porque toma 2 min más"
     → exactamente el patrón que la regla F.i del SKILL.md prohíbe.
       2 min más vs 1 bug en producción: el bug cuesta 100x más.
 ```
@@ -528,8 +528,8 @@ Playwright **todavía NO están escritos** — y el run se commitea con `status:
 verificación runtime. En este caso la parte 3 EXIGE un **smoke DRIVEN de la UI** (en vez del
 gate de specs, que no existen todavía):
 
-- Un script Playwright (o driver equivalente) que **maneje la app REAL** (`dev.html`
-  contra el stack vivo — dev-proxy + DevHost + **datos seedeados reales**, NO
+- Un script Playwright (o driver equivalente) que **maneje la app REAL** (la página
+  de entrada contra el stack vivo — el servidor local con su proxy + **datos seedeados reales**, NO
   `page.route()` mocks — mismo principio que la parte 2.1) y **asserte CADA AC de UI de la
   story**, no un subconjunto: cada modal/pantalla/estado que la story declara, cada
   acción, cada gate RBAC, cada validación visible.
@@ -654,7 +654,7 @@ mano); contiene:
 
 ## Gates ejecutados
 
-### DODRT-C1 — Smoke curl real contra DevHost
+### DODRT-C1 — Smoke curl real contra el servidor local
 - Endpoint: <method> <url>
 - Status: <200/4xx/5xx>
 - Output: <snippet>
@@ -1083,7 +1083,7 @@ con el resultado.
 ## Anti-patterns explícitos
 
 - ❌ Marcar `tests_done_playwright_spec: [...]` con tests no ejecutados,
-  anotando `(Run manual pending DevHost.)`. Eso es **una mentira al spec**.
+  anotando `(Run manual pending: falta levantar el servidor.)`. Eso es **una mentira al spec**.
   Si los tests no se corrieron → `tests_pending_runtime: [...]`.
 
 - ❌ Skipear el step alegando "los advisors de Revisores corrieron verde, eso es DoD".
