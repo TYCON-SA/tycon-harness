@@ -101,6 +101,40 @@ test('2.76-Demo_FuentesDeEjemplo_ArmanElModeloDeAcme', async () => {
   f.detener();
 });
 
+// 🔴 Falla con: el código de ejemplo se editaba en «Validar la historia» (min 20) y en «Aprobar el plan» (min 45), y la
+//    prueba roja corría en «Aprobar el plan» (min 40): el detalle de la ejecución mostraba código cambiado y probado antes
+//    de aprobar el plan, un recorrido que el pipeline no permite.
+test('Demo_LineaDeTiempo_EdicionesYPruebasDentroDeImplementar', async () => {
+  const { crearFuentesDemo } = DEMO();
+  const zlib = require('zlib');
+  const f = crearFuentesDemo({ dir: tmp('demo-tiempo-'), ahora: () => AHORA_FIJO });
+  await f.refrescar();
+  let medidas = 0;
+  for (const maquina of fs.readdirSync(f.dirBuzon)) {
+    const dm = path.join(f.dirBuzon, maquina);
+    if (!fs.statSync(dm).isDirectory()) continue;
+    for (const arch of fs.readdirSync(dm).filter((x) => /^[0-9a-f-]{36}\.json$/.test(x))) {
+      const v = JSON.parse(fs.readFileSync(path.join(dm, arch), 'utf8'));
+      const t = (v.marker && v.marker.stepTimings) || {};
+      // «Implementar» por su nombre (esquema 2) o por su número (4, «Implementar + pruebas» en el esquema viejo)
+      const impl = t.implement || t[4];
+      if (!impl || !impl.startedAt || !impl.completedAt) continue;
+      const desde = Date.parse(impl.startedAt); const hasta = Date.parse(impl.completedAt);
+      const dentro = (ts, que) => { const x = Date.parse(ts); assert.ok(x >= desde && x <= hasta, `${maquina}/${arch}: ${que} a las ${ts}, fuera de Implementar (${impl.startedAt} – ${impl.completedAt})`); medidas++; };
+      for (const g of v.gates || []) dentro(g.ts, `el control ${g.check}`);
+      const hilo = path.join(dm, arch.replace(/\.json$/, '.hilo.jsonl.gz'));
+      if (fs.existsSync(hilo)) {
+        for (const l of zlib.gunzipSync(fs.readFileSync(hilo)).toString().split('\n').filter(Boolean)) {
+          const e = JSON.parse(l);
+          if ((e.message && e.message.content || []).some((c) => c.type === 'tool_use' && c.name === 'Edit')) dentro(e.timestamp, 'una edición');
+        }
+      }
+    }
+  }
+  assert.ok(medidas > 0, 'el ejemplo trae ejecuciones con Implementar, controles y ediciones');
+  f.detener();
+});
+
 test('2.76-Demo_FuentesDeEjemplo_AlDiaSiguienteRehacenLosDatos', async () => {
   const { crearFuentesDemo } = DEMO();
   let t = AHORA_FIJO;
