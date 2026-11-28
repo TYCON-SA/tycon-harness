@@ -2568,6 +2568,12 @@
       ]
     },
     {
+      "__nota": "A235: el catálogo de reglas de un paquete se lee junto al del núcleo — el conteo trae la regla del paquete con su dueño, el cartel de un crítico la nombra en llano y la poda no la cuenta zombi ni huérfana.",
+      "raiz": "arnes",
+      "ruta": "tests/pack-rules-catalog.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/collect-findings.test.sh",
       "requiere": []
@@ -3438,6 +3444,12 @@
       "requiere": []
     },
     {
+      "__nota": "el revisor spec-first y su sección del catálogo no nombran a una organización, un cliente ni un tipo de su framework, y su sección de patrones sigue cubriendo cada familia de lenguaje (.NET, Node, Python, Go, Java y Kotlin, Ruby, PHP, frontend, contratos y predicados).",
+      "raiz": "arnes",
+      "ruta": "tests/spec-first-generic.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.5: cada skill de terceros sigue estando en su origen, en el commit y con el árbol del manifiesto. Con red (GitHub); sin red sale NO MEDIDO, nunca verde.",
       "raiz": "arnes",
       "ruta": "tests/third-party-origin.test.sh",
@@ -4045,6 +4057,12 @@
       "requiere": []
     },
     {
+      "__nota": "La noche mide los repos de las fuentes de operations.json (nightly.sources): repos.list y repos.clone por la plataforma de la fuente, el conector de GitLab contra servidores https de laboratorio (la API v4 y git por http-backend, con certificado propio), sources.js (carpetas sin choque, índice, estado por fuente, máscaras, motivos), clone-repos.sh sin fuentes igual que hoy, el secreto sólo en el paso que clona, dependencias, paridad, métricas, tablero y guías.",
+      "raiz": "arnes",
+      "ruta": "tests/nightly-sources.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "El freno de pedidos juzga --delete-source-branch de un az repos pr update con la rama del pedido, que le pregunta al conector de la plataforma del repo (con el az de mentira).",
       "raiz": "arnes",
       "ruta": "tests/pr-update-source-branch.test.js",
@@ -4534,6 +4552,12 @@
       "__nota": "Todo el sitio en la hora de quien mira: el servidor manda cada momento como <time> con el instante en UTC (when.js) y site.js lo dice en la hora y el idioma del navegador, con un solo formato. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/site-local-time.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Ejecuciones en la hora de quien mira: la tabla, el detalle, cada firma y el armado con el formato del sitio cuando está site.js; sin él, el texto de siempre en UTC. El año de las semanas, una sola vez. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/runs-local-time.test.js",
       "requiere": []
     },
     {

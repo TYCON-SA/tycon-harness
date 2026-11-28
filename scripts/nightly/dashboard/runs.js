@@ -85,6 +85,11 @@ const os = require('os');
 const crypto = require('crypto');
 const { execSync } = require('child_process');
 const { num1, esc, CSS_BASE, CSS_CHIPS } = require('./common');
+// el momento del sitio: un <time> en UTC que site.js pasa a la hora de quien mira (sin guiones, se lee en UTC). La
+// página de la noche anda sin el sitio: si no está, el sello queda con el texto en UTC de siempre
+const momento = (() => {
+  try { return require('../../site/when.js').momento; } catch { return () => ''; }
+})();
 const { readEnv, prepareStateWrite } = require('../../lib/legacy-names.js');
 
 const RAIZ = path.resolve(__dirname, '..', '..', '..');
@@ -1655,7 +1660,7 @@ function cabecera(M, opts = {}) {
   <div class="eyebrow">${eyebrow}</div>
   <h1>${x('v.titulo')}</h1>
   <p class="lede">${x('v.lede1')} <b>${x('v.lede2')}</b>${x('v.lede3')} <b>${x('v.lede4')}</b>${x('v.lede5')}</p>
-  <div class="stamp"><span><b>${x('v.selloEjecuciones')}</b> ${selloCorridas}</span><span><b>${x('v.selloConsumo')}</b> ${x('v.deN', { n: conConsumo, t: N })}</span><span><b>${x('v.selloControles')}</b> ${x('v.deN', { n: conControles, t: N })}</span><span><b>${x('v.selloAlFinal')}</b> ${x('v.deN', { n: alFinal, t: N })}</span><span><b>${x('v.selloGenerado')}</b> ${esc(M.generado.slice(0, 16).replace('T', ' '))} UTC · ${origen}</span><span><b>${x('v.selloAlcance')}</b> ${esc(alcance)}</span></div>
+  <div class="stamp"><span><b>${x('v.selloEjecuciones')}</b> ${selloCorridas}</span><span><b>${x('v.selloConsumo')}</b> ${x('v.deN', { n: conConsumo, t: N })}</span><span><b>${x('v.selloControles')}</b> ${x('v.deN', { n: conControles, t: N })}</span><span><b>${x('v.selloAlFinal')}</b> ${x('v.deN', { n: alFinal, t: N })}</span><span><b>${x('v.selloGenerado')}</b> ${momento(M.generado) || `${esc(M.generado.slice(0, 16).replace('T', ' '))} UTC`} · ${origen}</span><span><b>${x('v.selloAlcance')}</b> ${esc(alcance)}</span></div>
   ${bandaBuzon}${bandaPendientes}${bandaGrandes}${bandaUniones}${bandaRegistro}${bandaPasos}${bandaPartidos}${bandaRescate}${bandaTiempos}${bandaUmbrales}
 </header>
 `;
@@ -1920,6 +1925,24 @@ ul.commits{margin:0;padding-left:16px;font-size:12px;color:var(--ink-2)}
 .pie span{font-size:12.5px;line-height:1.5;color:var(--ink-2);text-wrap:pretty}.pie span b{font-family:inherit;font-size:inherit;letter-spacing:0;text-transform:none;color:var(--ink)}
 `;
 
+// Un momento en la hora y el idioma de quien mira, con el formato del resto del sitio (el mes en letras). El formateador
+// lo trae site.js en la pestaña del sitio; sin él (la página de la noche) queda `siNo`, el texto de siempre en UTC.
+// `formatear` e `idioma` sólo los pasa la prueba. Corre en el navegador: el cliente la lleva adentro, tal cual.
+function enLaHoraDeQuienMira(iso, forma, siNo, formatear, idioma) {
+  /* global horaLocalDelSitio */
+  // sin instante (una ejecución sin hora de inicio) no hay nada que pasar: nunca el comienzo de 1970
+  if (iso === null || iso === undefined || iso === '') return siNo;
+  var f =typeof formatear === 'function' ? formatear : (typeof horaLocalDelSitio === 'function' ? horaLocalDelSitio : null);
+  var lengua = idioma || (typeof document !== 'undefined' && document.documentElement && document.documentElement.lang === 'en' ? 'en' : 'es');
+  var r = f ? f(iso, forma, lengua) : null;
+  return r === null || r === undefined ? siNo : r;
+}
+// El año de las semanas del gráfico, una sola vez si todas son del mismo año. Va en el cliente, tal cual.
+function rotuloDeAnios(desde, hasta) {
+  var a = String(desde || '').slice(0, 4), b = String(hasta || '').slice(0, 4);
+  return a === b ? a : a + ' → ' + b;
+}
+
 // ───────────────────────────── el cliente ─────────────────────────────
 // Corre en el navegador (y en la suite, sobre un DOM mínimo en Node). Dibuja la capa ejecutiva
 // —para que el filtro la recalcule— y el detalle de cada corrida. Ningún número está tipeado:
@@ -1929,6 +1952,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
   // los textos, en el idioma de la página: el bloque #corridas-textos que pone el sitio; sin él (la página de la noche,
   // una página vieja), el castellano que trae el propio cliente
   var ES_TXT = /*TEXTOS_ES*/{};
+  /*MOMENTOS*/
   var TXT = (function () {
     try { var el = typeof document !== 'undefined' && document.getElementById('corridas-textos'); var d = el && el.dataset && el.dataset.textos; var j = d ? JSON.parse(d) : null; return j && typeof j === 'object' ? j : null; }
     catch (e) { if (typeof console !== 'undefined') console.warn('ejecuciones: los textos de la página no se pudieron leer; quedan en castellano', e); return null; }
@@ -2299,7 +2323,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
     };
     return '<div class="mini ancha"><h4>' + T('firmasTitulo') + ' — ' + T('firmasN', { n: ls.length }) + ': ' + partes.join(', ') + '</h4>'
       + '<ul class="nopaso firmas">' + ls.map(function (l) {
-        return '<li class="' + (clase(l) === 'delegada' ? 'firma-delegada' : '') + '"><span class="np-t">' + esc(String(l.cuando).slice(11, 16)) + ' UTC</span>'
+        return '<li class="' + (clase(l) === 'delegada' ? 'firma-delegada' : '') + '"><span class="np-t">' + esc(enLaHoraDeQuienMira(l.cuando, 'hora', String(l.cuando).slice(11, 16) + ' UTC')) + '</span>'
           + '<span class="np-n">' + esc(l.que || l.firma) + ' ' + marca(l) + '</span>'
           + (l.quien ? '<span class="np-m">' + esc(l.quien) + '</span>' : '')
           + (l.pedida_por ? '<span class="np-m">' + T('firmaPedidaPor', { s: esc(l.pedida_por) }) + '</span>' : '')
@@ -2557,7 +2581,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
       + '<div class="det-head"><div><b>Story ' + esc(c.story || '—') + '</b> <span class="mono">' + esc(c.producto ? rotulo(c.producto) : T('productoSinRegistrar')) + '</span>'
       + (M.multi ? ' <span class="mono">· ' + (c.maquina ? esc(c.maquina) + (c.maquina_nota ? ' (' + esc(c.maquina_nota) + ')' : '') : T('maquinaSinDeclarar') + ' ' + esc(c.maquina_motivo || '')) + '</span>' : '')
       + (c.descripcion ? '<div class="det-desc">' + esc(c.descripcion.texto) + ' <span class="nd">' + T('descSegun', { f: esc(c.descripcion.fuente) }) + '</span></div>' : '<div class="det-desc nd">' + T('sinDescripcion') + '</div>')
-      + '<div class="mono sub">' + esc((c.inicio || '').slice(0, 16).replace('T', ' ')) + ' UTC · ' + (c.dur_ms ? dt(c.dur_ms / 60000) : T('sinDuracion')) + '</div></div>'
+      + '<div class="mono sub">' + esc(enLaHoraDeQuienMira(c.inicio, 'fechaHora', (c.inicio || '').slice(0, 16).replace('T', ' ') + ' UTC')) + ' · ' + (c.dur_ms ? dt(c.dur_ms / 60000) : T('sinDuracion')) + '</div></div>'
       + '<div class="det-chips">' + chips + '<button class="cerrar">' + T('cerrar') + ' ✕</button></div></div>'
       + '<div class="tl">' + tl + '</div><div class="qtok" hidden></div>'
       + ((c._notas && c._notas.length) ? '<p class="fuera">' + c._notas.join(' ') + '</p>' : '')
@@ -2817,7 +2841,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
         + '<text x="' + cx.toFixed(1) + '" y="' + (Y(n) - 5).toFixed(1) + '" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="11.5" fill="var(--ink)">' + n + '</text>'
         + (ks.length <= 26 || i % 2 === 0 ? '<text x="' + cx.toFixed(1) + '" y="166" text-anchor="middle" font-family="IBM Plex Mono,monospace" font-size="11" fill="var(--ink-3)">' + semanaVisible(k).slice(5) + '</text>' : '');
     });
-    return s2 + '<text x="' + x0 + '" y="182" font-family="IBM Plex Sans,sans-serif" font-size="11" fill="var(--ink-3)">' + T('semanaIso') + ' · ' + ks[0].slice(0, 4) + ' → ' + ks[ks.length - 1].slice(0, 4) + '</text></svg>';
+    return s2 + '<text x="' + x0 + '" y="182" font-family="IBM Plex Sans,sans-serif" font-size="11" fill="var(--ink-3)">' + T('semanaIso') + ' · ' + rotuloDeAnios(ks[0], ks[ks.length - 1]) + '</text></svg>';
   }
 
   // Un tramo fusionado (5+6) no da un valor a ninguno de los dos pasos: se declara aparte.
@@ -2846,11 +2870,14 @@ const CLIENTE_FUENTE = String.raw`(function () {
   var diaLocal = function (iso) { if (!iso) return ''; var d = new Date(iso); return isNaN(d.getTime()) ? '' : ymd(d); };
   var fechas = C.map(function (c) { return diaLocal(c.inicio); }).filter(Boolean).sort();
   var RANGO = [fechas[0] || '', fechas[fechas.length - 1] || ''];
-  // la columna de la fecha, también en la del navegador: la tabla y el filtro dicen el mismo día (llega en UTC), y con el
-  // formato del navegador, el mismo que muestran los campos de fecha del filtro
+  // la columna de la fecha, también en la del navegador: la tabla y el filtro dicen el mismo día (llega en UTC). En la
+  // pestaña del sitio, con el formato del resto del sitio (el mes en letras); en la página de la noche, con el del
+  // navegador, el mismo que muestran los campos de fecha del filtro
   var diaVisible = function (iso) {
     var d = new Date(iso); if (isNaN(d.getTime())) return '';
-    try { return new Date(d.getFullYear(), d.getMonth(), d.getDate()).toLocaleDateString(undefined, { day: '2-digit', month: '2-digit', year: 'numeric' }); } catch (e) { return ymd(d); }
+    var delNavegador;
+    try { delNavegador = new Date(d.getFullYear(), d.getMonth(), d.getDate()).toLocaleDateString(undefined, { day: '2-digit', month: '2-digit', year: 'numeric' }); } catch (e) { delNavegador = ymd(d); }
+    return enLaHoraDeQuienMira(iso, 'fecha', delNavegador);
   };
   for (var fi = 0; fi < cuerpo.rows.length; fi++) {
     var fr = cuerpo.rows[fi], fk = fr.classList.contains('fila-det') ? null : enC(fr);
@@ -3096,7 +3123,8 @@ const CLIENTE_FUENTE = String.raw`(function () {
   }
 })();`;
 // el cliente con sus textos en castellano adentro: los usa cuando la página no trae el bloque #corridas-textos
-const CLIENTE = CLIENTE_FUENTE.replace('/*TEXTOS_ES*/{}', () => JSON.stringify(textosDelCliente(ES)).replace(/</g, '\\u003c'));
+const CLIENTE = CLIENTE_FUENTE.replace('/*TEXTOS_ES*/{}', () => JSON.stringify(textosDelCliente(ES)).replace(/</g, '\\u003c'))
+  .replace('/*MOMENTOS*/', () => `${enLaHoraDeQuienMira.toString()}\n  ${rotuloDeAnios.toString()}`);
 
 // ───────────────────────────── main ─────────────────────────────
 
@@ -3247,7 +3275,7 @@ function main(opts = {}) {
 // `dentroDelRepoDelEquipo` también la usa dashboard.js: la página de seis preguntas tiene un solo escritor en el repo.
 module.exports = { leerResumen, enIdioma, todoEnIdioma, textosDelCliente, bloqueDeTextos, main, modelo, leerRegistro, modeloDeCorrida, clasificar, agruparEventos, producto, unificarProductos, agruparRepos, esLaboratorio, nombresDePasos, lineaBasePasos, render, CONTROLES, filaControles, semanaVisible, dentroDelRepoDelEquipo,
   // Lo que usa la pestaña Corridas del sitio
-  idEstable, runKey, paraLista, paraDetalle, textosDe, cabecera, ejecutiva, tabla, pie, CLIENTE, CSS_PROPIO, SIN_HILOS,
+  idEstable, runKey, paraLista, paraDetalle, textosDe, cabecera, ejecutiva, enLaHoraDeQuienMira, rotuloDeAnios, tabla, pie, CLIENTE, CSS_PROPIO, SIN_HILOS,
   // el sitio con las conversaciones prendidas: el resumen de cada corrida y los textos de una, a demanda
   RESUMEN, resumirEspejo, textosDeUnaCorrida,
   // el pase no medido se pinta como error

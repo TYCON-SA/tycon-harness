@@ -1,7 +1,7 @@
 {
   "agent": "tycon-plugin-tests-coverage",
   "file": "agents/tycon-plugin-tests-coverage.md",
-  "hash": "76a139d6d0d70febdd7c7146064f7f7410fed5e8",
+  "hash": "cf740fbf6bbddc1fb15dd09d7fc0bf8ea94699c9",
   "passed": 9,
   "total": 9,
   "score": 1,

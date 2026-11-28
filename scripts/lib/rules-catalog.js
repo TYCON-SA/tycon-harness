@@ -53,11 +53,10 @@ const fs = require('fs');
 const path = require('path');
 const { readEnv, aliasArgv } = require('./legacy-names.js');
 
+// El árbol por defecto (el catálogo en guides/, los paquetes en packs/). El padrón de revisores es el que el arnés YA
+// mantiene: un .toml generado por advisor (`build/generate.js`) en adapters/codex/agents/. No se escribe una lista a mano
+// acá — sería la cuarta copia del mismo dato.
 const RAIZ = path.resolve(__dirname, '..', '..');
-const CATALOGO_DEFAULT = path.join(RAIZ, 'guides', 'advisor-rules-catalog.md');
-// El padrón de revisores es el que el arnés YA mantiene: un .toml generado por advisor
-// (`build/generate.js`). No se escribe una lista a mano acá — sería la cuarta copia del mismo dato.
-const REVISORES_DEFAULT = path.join(RAIZ, 'adapters', 'codex', 'agents');
 
 /** Cabecera de sección con dueño: `## <Nombre> — \`<dueño>\``. El guión es em dash o guión simple. */
 const SECCION_CON_DUENO = /^##\s+.*?[—-]\s*`([^`]+)`\s*$/;
@@ -86,6 +85,32 @@ const RETIRADA = new RegExp(`~~\`?(${ID})\`?~~`, 'g');
  */
 const MARCA_SIN_VERIFICACION = new RegExp(`^\\s*<!--\\s*sin-verificacion:\\s*((?:${ID}\\s*)+)-->\\s*$`);
 
+/**
+ * Las rutas del catálogo de un árbol: el del núcleo y, detrás, el de cada paquete que el árbol trae
+ * (`packs/<p>/guides/advisor-rules-catalog.md`, por orden de nombre). Las reglas de los revisores de un paquete viven en
+ * el catálogo de ese paquete y llegan con él; leer sólo el del núcleo las haría desaparecer (el cartel de un crítico sin
+ * nombre, la poda contando como huérfana una regla viva).
+ */
+function rutasDelCatalogo(raiz = RAIZ) {
+  const rutas = [path.join(raiz, 'guides', 'advisor-rules-catalog.md')];
+  let paquetes = [];
+  try { paquetes = fs.readdirSync(path.join(raiz, 'packs'), { withFileTypes: true }).filter((d) => d.isDirectory()).map((d) => d.name).sort(); } catch (_) { paquetes = []; }
+  for (const p of paquetes) {
+    const r = path.join(raiz, 'packs', p, 'guides', 'advisor-rules-catalog.md');
+    if (fs.existsSync(r)) rutas.push(r);
+  }
+  return rutas;
+}
+
+/**
+ * El texto del catálogo: el archivo pedido tal cual, o el del núcleo con los de los paquetes del árbol detrás. Tira si no
+ * se puede leer el del núcleo (o el pedido); uno de paquete que no se lee también tira: «no pude leer» no es «sin reglas».
+ */
+function textoDelCatalogo({ raiz = RAIZ, catalogo = null } = {}) {
+  const rutas = catalogo ? [catalogo] : rutasDelCatalogo(raiz);
+  return { rutas, texto: rutas.map((r) => fs.readFileSync(r, 'utf8')).join('\n') };
+}
+
 function noMedido(codigo, motivo) {
   return { estado: 'no_medido', codigo, motivo, filas: null, reglas: null, identificadores: null, lista: [], colisiones: [] };
 }
@@ -94,13 +119,15 @@ function noMedido(codigo, motivo) {
  * Lee el catálogo y devuelve el mapa regla→dueño.
  * @returns {{estado, motivo?, filas, reglas, identificadores, lista, colisiones, retiradas, sinDueno}}
  */
-function leer({ catalogo, revisores } = {}) {
-  const rutaCat = catalogo || readEnv('TYCON_CATALOG', { where: 'scripts/lib/rules-catalog.js' }) || CATALOGO_DEFAULT;
-  const rutaRev = revisores || readEnv('TYCON_REVIEWERS_DIR', { where: 'scripts/lib/rules-catalog.js' }) || REVISORES_DEFAULT;
+function leer({ catalogo, revisores, raiz = RAIZ } = {}) {
+  // un catálogo pedido (argumento o TYCON_CATALOG) se lee solo; sin pedido, el del núcleo y los de los paquetes del árbol
+  const pedido = catalogo || readEnv('TYCON_CATALOG', { where: 'scripts/lib/rules-catalog.js' }) || null;
+  const rutaCat = pedido || path.join(raiz, 'guides', 'advisor-rules-catalog.md');
+  const rutaRev = revisores || readEnv('TYCON_REVIEWERS_DIR', { where: 'scripts/lib/rules-catalog.js' }) || path.join(raiz, 'adapters', 'codex', 'agents');
 
   let texto;
   try {
-    texto = fs.readFileSync(rutaCat, 'utf8');
+    texto = textoDelCatalogo({ raiz, catalogo: pedido }).texto;
   } catch (e) {
     return noMedido(2, `no pude leer el catálogo (${e.code || e.message})`);
   }
@@ -207,11 +234,11 @@ function leer({ catalogo, revisores } = {}) {
 
   // El revisor de un paquete no tiene .toml en la versión (Codex lo genera desde el paquete): es revisor si su
   // paquete no está en este árbol (llega con él) o si está y trae su agente. Sin esto sus reglas saldrían «sin revisor».
-  const instalado = (p) => fs.existsSync(path.join(RAIZ, 'packs', p, 'pack.json'));
+  const instalado = (p) => fs.existsSync(path.join(raiz, 'packs', p, 'pack.json'));
   const agenteEnPaquete = (p, d) => {
     let dir = 'agents';
-    try { const m = JSON.parse(fs.readFileSync(path.join(RAIZ, 'packs', p, 'pack.json'), 'utf8')); if (typeof m.agents === 'string') dir = m.agents; } catch (_) { return false; }
-    return fs.existsSync(path.join(RAIZ, 'packs', p, dir, `${d}.md`));
+    try { const m = JSON.parse(fs.readFileSync(path.join(raiz, 'packs', p, 'pack.json'), 'utf8')); if (typeof m.agents === 'string') dir = m.agents; } catch (_) { return false; }
+    return fs.existsSync(path.join(raiz, 'packs', p, dir, `${d}.md`));
   };
   const esRevisorDe = (d) => !!d && (padron.has(d) || (paqueteDe.has(d) && (!instalado(paqueteDe.get(d)) || agenteEnPaquete(paqueteDe.get(d), d))));
 
@@ -311,4 +338,4 @@ if (require.main === module) {
   aliasArgv('scripts/lib/rules-catalog.js', { exitCode: 2, prefix: 'catalogo-de-reglas: ' });   // los nombres viejos siguen andando
   main();
 }
-module.exports = { leer, porPar, ID, DEFINICION, SECCION_CON_DUENO };
+module.exports = { leer, porPar, rutasDelCatalogo, textoDelCatalogo, ID, DEFINICION, SECCION_CON_DUENO };

@@ -285,7 +285,8 @@ SR="$(jq_py "sorted(x['regla'] for x in d['lista'] if not x['esRevisor'])")"
 [ "${RC}" = "0" ] && [ "${SP}" = "[]" ] && [ "${DP}" = "[('rev-del-paquete', 'stack-juguete')]" ] && [ "${N}" = "3" ] && [ "${SR}" = "[]" ] \
   && ok "T22 RulesCatalog_PackPerPrefix_SameCount · la sección dice su paquete; su revisor ausente se nombra con su paquete, no como faltante; la cuenta no cambia y sus reglas son de un revisor" \
   || mal "T22 · rc=${RC} sin_padron=${SP} de_paquetes=${DP} reglas=${N} sin_revisor=${SR} (esperado 0 · [] · [('rev-del-paquete', 'stack-juguete')] · 3 · [])"
-# y el catálogo real: cada sección de un revisor de paquete dice su paquete
+# y el catálogo real del núcleo: no trae secciones de paquete (cada paquete trae su catálogo, en
+# packs/<p>/guides/advisor-rules-catalog.md, y los lectores lo suman)
 SINP="$(python3 - "${RAIZ}/guides/advisor-rules-catalog.md" <<'PY'
 import re,sys
 t=open(sys.argv[1]).read()
@@ -293,8 +294,8 @@ heads=[l for l in t.split('\n') if l.startswith('## ') and '`' in l]
 print(sum(1 for l in heads if '(paquete ' in l))
 PY
 )"
-[ "${SINP}" -ge 13 ] && ok "T22 · el catálogo real marca con su paquete las secciones de los revisores de paquete (${SINP})" \
-  || mal "T22 · el catálogo real marca ${SINP} secciones con su paquete (esperado al menos 13: los nueve de bizuit y los cuatro de nextjs-postgres)"
+[ "${SINP}" -eq 0 ] && ok "T22 · el catálogo del núcleo no trae secciones de paquete: cada paquete trae la suya" \
+  || mal "T22 · el catálogo del núcleo trae ${SINP} sección(es) de paquete (esperado 0: van en packs/<p>/guides/advisor-rules-catalog.md)"
 
 # ── T22b · rules-distill: un paquete sin pack.json es un paquete ROTO, no uno ausente ─
 # Si se salteara callado, las reglas que sólo citan sus revisores contarían como no citadas sin que nada lo dijera.

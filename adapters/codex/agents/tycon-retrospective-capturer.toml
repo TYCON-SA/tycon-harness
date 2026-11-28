@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-retrospective-capturer.md
-# source_sha256: 0689fdece21a6dcb6e38acadd1a9f2bec06b9d27c84a07f91125ec11db4f691d
+# source_sha256: a9a2f1f75c09041981c752095ce50fe9e94b3e4a4f6a6dc28c03b26c8218221f
 # Se despliega como $CODEX_HOME/tycon-retrospective-capturer.config.toml y se invoca: codex exec -p tycon-retrospective-capturer
 # ⚠️ codex exec se cuelga para siempre si le queda stdin abierto: invocarlo SIEMPRE con < /dev/null
 
@@ -120,9 +120,9 @@ skip de cobertura no deja rastro en ninguna métrica (una story puede cerrar con
 Ejemplo de entry en engram tras merge:
 
 ```
-project: YatayBackEnd
+project: acme-backend
 topic: decision-arch
-content: \"Story <N.M>: implementación usó read-modify-write para metadata en vez de JSON_MODIFY. Razón: leccion previa de session-store. Warnings del dotnet-conventions se accionaron 3/3.\"
+content: \"Story <N.M>: la actualización de los metadatos se hizo leyendo, cambiando y volviendo a escribir el registro entero, en vez de cambiar sólo el campo en la base. Razón: lección previa del almacén de sesiones. Los avisos del revisor de convenciones se accionaron 3/3.\"
 ```
 
 ## Workflow
@@ -152,7 +152,7 @@ content: \"Story <N.M>: implementación usó read-modify-write para metadata en 
      alguien redactó el mensaje).
    - si el repo expone el estado de su CI (`platform.js ci read`, o el comando de su plataforma; el de Azure DevOps, en `guides/integrations/ado-in-the-core.md`): un run **failed**
      sobre la rama de integración dentro de la ventana. 🔴 La ausencia de un run en el LISTADO no es
-     evidencia de que no existió (el listado laguea minutos) — ver la regla ADO del `CLAUDE.md`.
+     evidencia de que no existió (el listado laguea minutos) — es la regla de la plataforma (`~/.tycon/harness/integrations/<plataforma>/rules.md`): un listado no es evidencia de lo que no muestra.
 
    Ninguna señal se usa para **acusar** por sí sola: marcan un candidato, y el vínculo warning↔incidente
    se afirma recién después de mirar el finding y el commit. Un falso positivo acá es barato; un
@@ -218,7 +218,7 @@ El capturer es el **único advisor inmune al kill switch**. Razón: sin él, no 
 ## Cómo se devuelve un reporte (regla madre de comunicación — 2026-07-30)
 
 El `final report` de este agente lo puede leer una persona, así que sigue la regla madre del
-`CLAUDE.md` (§estilo de respuesta):
+estilo de respuesta (`~/.tycon/harness/guides/response-style.md`):
 
 1. **Primero, 1-3 bullets en castellano llano**: qué se capturó y si hay algo que requiera acción
    (una correlación warning→incidente, una métrica en rojo). Sin rule IDs, sin `archivo:línea`.
