@@ -4549,6 +4549,12 @@
       "requiere": []
     },
     {
+      "__nota": "Ejecuciones en la hora de quien mira: la tabla, el detalle, cada firma y el armado con el formato del sitio cuando está site.js; sin él, el texto de siempre en UTC. El año de las semanas, una sola vez. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/runs-local-time.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "La cabecera de Ejecuciones en el sitio: el sello con la versión del sitio (o «desconocida») y el encabezado que nombra dónde están las seis preguntas. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/runs-site-stamp.test.js",

@@ -1183,7 +1183,8 @@ function normalizar260(s) {
   for (const d of tmps) t = t.split(d).join('<TMP>');
   return t
     .replace(/<TMP>\/[\w.-]+/g, '<TMP>/x')
-    .replace(/<b>Generated:<\/b>[^<]*|<b>Generado:<\/b>[^<]*/g, '<b>Generado:</b> X')
+    // el momento del armado llega como <time> (la hora de quien mira) seguido de su origen: la foto no guarda la hora
+    .replace(/<b>(?:Generated|Generado):<\/b>(?: ?<time [^>]*>[^<]*<\/time>)?[^<]*/g, '<b>Generado:</b> X')
     .replace(/data-generado="[^"]*"/g, 'data-generado="X"')
     .replace(/name="tok" value="[^"]*"/g, 'name="tok" value="X"')
     .replace(/nonce="[^"]*"/g, 'nonce="X"')
