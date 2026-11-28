@@ -304,7 +304,7 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js reviewer-n
 Cuando se invoca, el advisor (definido en
 `~/.claude/agent-skills/agents/tycon-dod-runtime-checker.md`)
 ejecuta los gates per `definition-of-done.md`:
-- DODRT-C1: smoke check curl real contra DevHost (no mock).
+- DODRT-C1: smoke check curl real contra el servidor local de desarrollo (no mock).
 - DODRT-C2: CI run verde post-push (si ya hay push) o build-gate local.
 - DODRT-C3: evidencia transaccional con runtime verification.
 - DODRT-W1/W2: cobertura y trazabilidad.
