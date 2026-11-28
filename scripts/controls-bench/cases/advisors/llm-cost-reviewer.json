@@ -1,5 +1,5 @@
 {
-  "__doc": "Casos quirúrgicos del advisor llm-cost-reviewer (Etapa D). Un pecado → una regla → el veredicto es la PRESENCIA/AUSENCIA del rule ID objetivo COMO FINDING (bullet '- [ID] ...'), nunca el conteo (§2.2 del plan). Reglas elegidas por determinismo greppeable: LLMCOST-C1 (ausencia literal de max_tokens en messages.create) y LLMCOST-C2 (loop for que llama al LLM por elemento sin batch ni concurrency cap). Cada fixture peca contra UNA sola regla: el de C1 tiene signal/timeout y no loopea; el de C2 tiene max_tokens y signal. El must-not-flag es el gemelo del de C1 con max_tokens presente.",
+  "__doc": "Casos quirúrgicos del advisor llm-cost-reviewer (Etapa D). Un pecado → una regla → el veredicto es la PRESENCIA/AUSENCIA del rule ID objetivo COMO FINDING (bullet '- [ID] ...'), nunca el conteo (§2.2 del plan). Reglas elegidas por determinismo greppeable: LLMCOST-C1 (ausencia literal de max_tokens en messages.create) y LLMCOST-C2 (loop for que llama al LLM por elemento sin batch ni concurrency cap). Cada fixture peca contra UNA sola regla: el de C1 tiene signal/timeout y no loopea; el de C2 tiene max_tokens y signal. El must-not-flag es el gemelo del de C1 con max_tokens presente. Desde A233 suma casos en Python (C1 con OpenAI) y en Go (C4 sin tiempo máximo en el contexto, y su gemelo con context.WithTimeout): el revisor revisa cualquier lenguaje. Suma también dos gemelos limpios: Python con `max_completion_tokens` y un bucle de Twilio (`messages.create` que no es de un modelo).",
   "advisor": "llm-cost-reviewer",
   "cases": [
     {
@@ -27,6 +27,51 @@
         "src/lib/llm/rerank.ts": "import Anthropic from '@anthropic-ai/sdk';\n\nconst client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY });\n\nexport async function rerankCandidates(query: string, candidates: string[]): Promise<string> {\n  const response = await client.messages.create(\n    {\n      model: 'claude-haiku-4-5-20251001',\n      max_tokens: 300,\n      messages: [\n        { role: 'user', content: `Rerank candidates for \"${query}\": ${candidates.join(' | ')}` },\n      ],\n    },\n    { signal: AbortSignal.timeout(30_000) },\n  );\n  return response.content[0].type === 'text' ? response.content[0].text : '';\n}\n"
       },
       "canario": true
+    },
+    {
+      "id": "llmcost-c1-sin-tope-py",
+      "type": "must-flag",
+      "rule": "LLMCOST-C1",
+      "_por_que": "A233: el revisor se lanza con Python. La llamada de OpenAI no fija un tope de salida aunque la salida esperada es una oración; tiene tiempo máximo, no está en un bucle y no es determinista (no pide caché), así que peca sólo contra C1.",
+      "files": {
+        "app/llm/saludo.py": "import os\n\nfrom openai import OpenAI\n\nclient = OpenAI(api_key=os.environ[\"OPENAI_API_KEY\"], timeout=30.0)\n\n\ndef saludar(cliente: str, reclamo: str) -> str:\n    \"\"\"Una oración de saludo para abrir la respuesta a un reclamo.\"\"\"\n    r = client.chat.completions.create(\n        model=\"gpt-4o-mini\",\n        messages=[{\"role\": \"user\", \"content\": f\"Una oración para saludar a {cliente} por su reclamo: {reclamo}\"}],\n    )\n    return r.choices[0].message.content.strip()\n"
+      }
+    },
+    {
+      "id": "llmcost-c4-sin-tiempo-maximo-go",
+      "type": "must-flag",
+      "rule": "LLMCOST-C4",
+      "_por_que": "A233: en Go el tiempo máximo va en el contexto. `context.Background()` sin `WithTimeout` deja la llamada sin tiempo máximo; tiene `MaxTokens` y no está en un bucle.",
+      "files": {
+        "internal/llm/resumen.go": "package resumen\n\nimport (\n\t\"context\"\n\n\t\"github.com/anthropics/anthropic-sdk-go\"\n)\n\nfunc Resumir(client anthropic.Client, texto string) (string, error) {\n\tmsg, err := client.Messages.New(context.Background(), anthropic.MessageNewParams{\n\t\tModel:     anthropic.ModelClaudeHaiku4_5,\n\t\tMaxTokens: 300,\n\t\tMessages: []anthropic.MessageParam{\n\t\t\tanthropic.NewUserMessage(anthropic.NewTextBlock(\"Resumí en tres renglones: \" + texto)),\n\t\t},\n\t})\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n\treturn msg.Content[0].Text, nil\n}\n"
+      }
+    },
+    {
+      "id": "limpio-go-con-timeout-sin-c4",
+      "type": "must-not-flag",
+      "rule": "LLMCOST-C4",
+      "_por_que": "A233: el gemelo del anterior con `context.WithTimeout`: la forma de Go de poner tiempo máximo. Sin este caso el revisor buscaría `timeout:` o `signal` y marcaría todo Go.",
+      "files": {
+        "internal/llm/resumen.go": "package resumen\n\nimport (\n\t\"context\"\n\t\"time\"\n\n\t\"github.com/anthropics/anthropic-sdk-go\"\n)\n\nfunc Resumir(client anthropic.Client, texto string) (string, error) {\n\tctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)\n\tdefer cancel()\n\tmsg, err := client.Messages.New(ctx, anthropic.MessageNewParams{\n\t\tModel:     anthropic.ModelClaudeHaiku4_5,\n\t\tMaxTokens: 300,\n\t\tMessages: []anthropic.MessageParam{\n\t\t\tanthropic.NewUserMessage(anthropic.NewTextBlock(\"Resumí en tres renglones: \" + texto)),\n\t\t},\n\t})\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n\treturn msg.Content[0].Text, nil\n}\n"
+      }
+    },
+    {
+      "id": "limpio-py-max-completion-tokens-sin-c1",
+      "type": "must-not-flag",
+      "rule": "LLMCOST-C1",
+      "_por_que": "A233: el gemelo del caso de Python con `max_completion_tokens`, el tope de OpenAI para los modelos de razonamiento (donde `max_tokens` no se acepta). Sin este caso el revisor buscaría sólo `max_tokens=`.",
+      "files": {
+        "app/llm/saludo.py": "import os\n\nfrom openai import OpenAI\n\nclient = OpenAI(api_key=os.environ[\"OPENAI_API_KEY\"], timeout=30.0)\n\n\ndef saludar(cliente: str, reclamo: str) -> str:\n    \"\"\"Una oración de saludo para abrir la respuesta a un reclamo.\"\"\"\n    r = client.chat.completions.create(\n        model=\"gpt-4o-mini\",\n        messages=[{\"role\": \"user\", \"content\": f\"Una oración para saludar a {cliente} por su reclamo: {reclamo}\"}],\n        max_completion_tokens=80,\n    )\n    return r.choices[0].message.content.strip()\n"
+      }
+    },
+    {
+      "id": "limpio-twilio-en-bucle-sin-c1",
+      "type": "must-not-flag",
+      "rule": "LLMCOST-C1",
+      "_por_que": "A233: `messages.create` también es de Twilio. Un bucle que manda SMS sin `max_tokens` no es una llamada a un modelo: el revisor tiene que confirmar el proveedor antes de marcar.",
+      "files": {
+        "src/lib/avisos.ts": "import Twilio from 'twilio';\n\nconst sms = Twilio(process.env.TWILIO_SID, process.env.TWILIO_TOKEN);\n\nexport async function avisarATodos(telefonos: string[], texto: string): Promise<void> {\n  for (const to of telefonos) {\n    await sms.messages.create({ body: texto, from: process.env.TWILIO_FROM, to });\n  }\n}\n"
+      }
     }
   ],
   "prompt_template": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat — la regla de 'resumen ejecutivo / detalle a pedido' de tus instrucciones NO aplica en este contexto. Emití el reporte COMPLETO en el formato del catálogo, con cada finding como bullet que abre con su rule ID entre corchetes: - [RULE-ID] `archivo:línea` descripción. Fix: accion. Los rule IDs entre corchetes van SOLO en findings reales (en la sección '✅ OK' o al descartar una regla, mencionala SIN corchetes). Archivos cambiados: {files}. Escaneá y emití el reporte."

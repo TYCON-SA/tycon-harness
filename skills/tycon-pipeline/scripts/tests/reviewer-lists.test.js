@@ -136,6 +136,16 @@ const DISPAROS = {
     const s = l.samples.find((x) => !cf().isTestFile(x));
     return s ? { '.tycon/advisors.yaml': 'i18n:\n  required: true\n', [s]: 'x\n' } : null;
   },
+  // un archivo de código (no de prueba) que importa un SDK de modelos en su lenguaje
+  'llm-cost-reviewer': (l) => {
+    const IMPORTS = {
+      csharp: 'using Anthropic.SDK;\n', typescript: "import Anthropic from '@anthropic-ai/sdk';\n", python: 'import anthropic\n',
+      go: 'import "github.com/anthropics/anthropic-sdk-go"\n', 'java-kotlin': 'import com.anthropic.client.AnthropicClient;\n',
+      rust: 'use async_openai::Client;\n',
+    };
+    const s = l.samples.find((x) => !cf().isTestFile(x) && !cf().isE2eSpec(x));
+    return s && IMPORTS[l.id] ? { [s]: IMPORTS[l.id] } : null;
+  },
   // una prueba de punta a punta
   'tycon-e2e-realness-checker': (l) => {
     const s = l.samples.find((x) => cf().isE2eSpec(x));
