@@ -15,9 +15,7 @@ const CARPETAS = ['pipelines', 'scripts', 'integrations', 'skills'];
 const TERMINACIONES = /\.(js|cjs|mjs|sh|ps1|ya?ml)$/;
 
 // Lo que todavía pasa la credencial por argumento, con el motivo. Una excepción que ya no hace falta, frena.
-const PENDIENTES = {
-  'pipelines/operations/github/clone-repos.sh': 'el clon de GitHub de la noche: lo mueve a integrations/github/scripts/repos.js un pedido de afuera en revisión; se arregla ahí, con la misma forma',
-};
+const PENDIENTES = {};
 
 function archivos(dir) {
   const out = [];
