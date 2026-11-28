@@ -68,8 +68,9 @@ function indiceDe(raiz) {
 function escribirHilos(dirBuzon) {
   const zlib = require('zlib');
   const ediciones = [
-    [20, 'src/lista.js', 'const limite = 10;', 'const limite = 25;\n// la lista pagina de a 25'],
-    [45, 'src/lista.test.js', "expect(pagina(1)).toHaveLength(10);", "expect(pagina(1)).toHaveLength(25);"],
+    // dentro de Implementar (minutos 50 a 58 del ejemplo), después de aprobar el plan: primero la prueba, después el código
+    [51, 'src/lista.test.js', "expect(pagina(1)).toHaveLength(10);", "expect(pagina(1)).toHaveLength(25);"],
+    [53, 'src/lista.js', 'const limite = 10;', 'const limite = 25;\n// la lista pagina de a 25'],
   ];
   for (const maquina of fs.readdirSync(dirBuzon)) {
     const dm = path.join(dirBuzon, maquina);
