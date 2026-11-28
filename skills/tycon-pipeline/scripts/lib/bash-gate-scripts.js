@@ -29,6 +29,7 @@ const { ANTES_DEL_PROGRAMA, BORRA_O_MUEVE, CORRE_ARCHIVO, EXTENSION_DE, GUION_TO
 const { CUERPOS_A_JUZGAR, LECTORES_DE_HISTORIA, NO_VA_FUERA_DEL_FOR, comodinDelShell, expandirComodin, interpreteDe, nombreDeComando, programaEscrito, resolveTarget, seguidos, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { CONTROL, ENVOLTORIOS, MARKER_LEE, VARIABLE_DEL_SHELL, anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, esteGuion, extractWriteTargets, gitQueLee, gitQueNombra, heredocs, opcionesDelInterprete, origenesMovidos, programaDelSistema, sedQueLee, sinContinuaciones, stripNonCommandText, tramos } = require('./bash-gate-targets.js');
 const { carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, deshacenEnBloque, destinosBorrados, guionesDeShellEscritos, sinCuerposDeTexto } = require('./bash-gate-commands.js');
+const { valoresDeLaVariable } = require('./bash-gate-loop-values.js');
 
 // programas que no corren sus argumentos: un guion que aparece entre ellos se lee o se nombra, no se ejecuta. Son los
 // lectores y vecinos que el freno ya conoce (LEE_ARCHIVOS, VECINOS, sin los intérpretes ni `cd`) más estos
@@ -95,29 +96,6 @@ function comienzoDe(real, bytes) {
  * lista dice que quedaron archivos sin mirar.
  */
 const SUITES_DEL_COMODIN = 5000;
-// una variable dentro de una ruta: `$f`, `${f}`
-const VARIABLE_EN_RUTA = /\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*/g;
-const FOR_CON_LISTA = /(?:^|[\s;&|(])for[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]+in[ \t]+([^;\n]*?)[ \t]*(?:;|\n)[ \t\n]*do(?=[\s;])/g;
-
-/**
- * Lo que puede valer la variable de un guion en una ruta (`t/$f.test.js`): con la lista de su `for` a la vista, la
- * ruta con cada palabra de la lista; si no (un `while read`, una lista con `$(…)`, varias variables, un `${f%x}`), la
- * ruta con un comodín en lugar de la variable. Las comillas del medio (`t/"$f"`) no cuentan.
- */
-function valoresDeLaVariable(cmd, valor) {
-  const v = String(valor).replace(/["']/g, '');
-  const usadas = [...v.matchAll(VARIABLE_EN_RUTA)].map((m) => m[0]);
-  const nombre = usadas.length === 1 ? (/^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/.exec(usadas[0]) || [])[1] : null;
-  if (nombre) {
-    const listas = [...String(cmd).matchAll(FOR_CON_LISTA)].filter((m) => m[1] === nombre).map((m) => m[2]);
-    const lista = listas.length === 1 ? palabras(listas[0]).map(sinGrupo).filter(Boolean) : null;
-    if (lista && lista.length && lista.length <= 200 && lista.every((w) => !/[$`]/.test(w))) {
-      return lista.map((w) => v.replace(usadas[0], w.replace(/^"([^"]*)"$|^'([^']*)'$/, (_, a, b) => (a !== undefined ? a : b))));
-    }
-  }
-  const conComodin = v.replace(VARIABLE_EN_RUTA, '*');
-  return /[^*]/.test(conComodin) ? [conComodin] : [];
-}
 function suitesDelComodin(patron, base) {
   const absoluto = path.isAbsolute(patron) ? patron : path.join(base, patron);
   const dir = path.dirname(absoluto);
@@ -134,7 +112,28 @@ function suitesDelComodin(patron, base) {
   return aviso.recortado ? [...out, null] : out;
 }
 
-function guionesEnArchivo(cmd, bases, instalados = [], topeDeLectura = RECORRIDO_BYTES) {
+/**
+ * Las carpetas de los `cd` que abren un subshell (`(cd scripts/site && node build.js)`), resueltas desde `cwd`: el
+ * guion de adentro corre desde ahí. Las que no se pueden resolver (`$d`, `$(…)`) quedan afuera.
+ */
+const CD_EN_SUBSHELL = /\(\s*cd[ \t]+('[^'\n]*'|"[^"\n]*"|[^\s;&|()<>'"`\\]+)[ \t]*(?:&&|;)/g;
+function carpetasDeSubshells(cmd, cwd) {
+  const out = [];
+  for (const m of String(cmd).matchAll(CD_EN_SUBSHELL)) {
+    const tok = m[1].replace(/^(['"])(.*)\1$/, '$2');
+    if (!tok || tok.startsWith('-')) continue;
+    const ex = expandirRuta(String(cmd).slice(0, m.index + m[0].length), tok);
+    if (ex.sinResolver.length) continue;
+    out.push(resolveTarget(ex.valor, cwd, process.platform, { homeVariable: true }));
+  }
+  return [...new Set(out)];
+}
+
+function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura = RECORRIDO_BYTES) {
+  // también las carpetas de los `(cd X && …)`: un guion hallado ahí lleva su carpeta, para resolver lo que escribe
+  const deSubshells = carpetasDeSubshells(cmd, basesDelComando[0]).filter((c) => !basesDelComando.includes(c));
+  const bases = [...basesDelComando, ...deSubshells];
+  let carpetaDelGuion = null;
   const out = [];
   const vistos = new Set();
   const escritos = heredocs(cmd).filter((h) => h.target);
@@ -205,7 +204,15 @@ function guionesEnArchivo(cmd, bases, instalados = [], topeDeLectura = RECORRIDO
   const agregar = (interprete, real, leido, argv, hondo = 0, exento = false) => {
     if (vistos.has(real)) {
       const antes = anotados.get(real);
-      if (hondo === 0 && antes && argv.length && argv.join('\0') !== antes.argv.join('\0')) out.push({ ...antes, interprete, argv });
+      if (hondo === 0 && antes && argv.length && argv.join('\0') !== antes.argv.join('\0')) out.push({ ...antes, interprete, argv, carpeta: carpetaDelGuion });
+      // visto antes sólo por el camino del tope (un módulo hondo de un guion que corrió antes): no quedó anotado, y el
+      // guion nombrado en el comando se mira siempre, con sus argumentos. Lo que importa ya se recorrió
+      else if (hondo === 0 && !antes && !exento) {
+        const revisado = leido.grande && igualAMainDelArbolPropio(real, memo);
+        const entrada = { interprete, archivo: real, texto: leido.texto, argv, grande: leido.grande && !revisado, revisado, carpeta: carpetaDelGuion };
+        out.push(entrada);
+        anotados.set(real, entrada);
+      }
       return;
     }
     const cuenta = exento ? 'exentos' : 'revisados';
@@ -215,7 +222,7 @@ function guionesEnArchivo(cmd, bases, instalados = [], topeDeLectura = RECORRIDO
     // tamaño, pero sigue la prueba de las historias entre sus argumentos, y lo que importa se mira igual
     const revisado = !exento && leido.grande && igualAMainDelArbolPropio(real, memo);
     if (!exento) {
-      const entrada = { interprete, archivo: real, texto: leido.texto, argv, grande: leido.grande && !revisado, revisado };
+      const entrada = { interprete, archivo: real, texto: leido.texto, argv, grande: leido.grande && !revisado, revisado, carpeta: carpetaDelGuion };
       out.push(entrada);
       anotados.set(real, entrada);
     }
@@ -229,7 +236,8 @@ function guionesEnArchivo(cmd, bases, instalados = [], topeDeLectura = RECORRIDO
     }
   };
   // un guion nombrado: su archivo, la carpeta (`__main__.py`, `index.js`) o el heredoc que lo escribe
-  const abrir = (interprete, valor, argv) => {
+  // `carpetaDada`: la del `(cd X && …)` desde donde se buscó, cuando el guion llega con su ruta entera (un comodín)
+  const abrir = (interprete, valor, argv, carpetaDada = null) => {
     for (const base of bases) {
       let real = rutaReal(valor, base);
       if (real && fs.statSync(real).isDirectory()) {
@@ -239,7 +247,8 @@ function guionesEnArchivo(cmd, bases, instalados = [], topeDeLectura = RECORRIDO
       if (real) {
         const leido = leer(real);
         if (!leido) { if (instalado(real)) return true; continue; }
-        agregar(interprete, real, leido, argv, 0, instalado(real));
+        carpetaDelGuion = carpetaDada || (deSubshells.includes(base) ? base : null);
+        try { agregar(interprete, real, leido, argv, 0, instalado(real)); } finally { carpetaDelGuion = null; }
         return true;
       }
       const abs = resolveTarget(valor, base, process.platform, { homeVariable: true });
@@ -325,9 +334,11 @@ function guionesEnArchivo(cmd, bases, instalados = [], topeDeLectura = RECORRIDO
         if (w === '-' || /^\/dev\/(?:stdin|fd\/0)$/.test(w) || /^(?:\d|&)?[<>]/.test(w)) { if (op.pruebas) continue; break; }
         const valor = palabraExpandida(cmd, w);
         if (expandirRuta(cmd, w).sinResolver.length) {
-          porVariable.push(String(valor));
+          // con sus argumentos: `for f in tool; do node "$f.js" <historia>; done`
+          const resto = op.pruebas ? [] : argumentos(words.slice(j + 1));
+          porVariable.push({ ruta: String(valor), argv: resto });
           // `t/"$f"` llega partido en `t/` y `$f`: la ruta es la de las dos juntas
-          if (j > op.desde && /\/$/.test(lista[j - 1])) porVariable.push(`${palabraExpandida(cmd, lista[j - 1])}${valor}`);
+          if (j > op.desde && /\/$/.test(lista[j - 1])) porVariable.push({ ruta: `${palabraExpandida(cmd, lista[j - 1])}${valor}`, argv: resto });
         }
         if (!op.pruebas) { hallado = abrir(interprete, valor, argumentos(words.slice(j + 1))); continue; }
         for (const x of expandirLlaves(String(valor))) {
@@ -336,7 +347,7 @@ function guionesEnArchivo(cmd, bases, instalados = [], topeDeLectura = RECORRIDO
           if (!/[*?[]/.test(x)) continue;
           for (const base of bases) for (const f of suitesDelComodin(x, base)) {
             if (f === null) out.push({ interprete, archivo: path.join(base, x), texto: '', argv: [], grande: true });
-            else if (abrir(interprete, f, [])) hallado = true;
+            else if (abrir(interprete, f, [], deSubshells.includes(base) ? base : null)) hallado = true;
           }
         }
       }
@@ -345,15 +356,15 @@ function guionesEnArchivo(cmd, bases, instalados = [], topeDeLectura = RECORRIDO
       // palabra de la lista de su `for` (se abre aunque no tenga extensión: el intérprete la corre igual) o, si la
       // lista no se ve, por un comodín (`scripts/tests/$f`)
       if (porVariable.length) {
-        const valores = porVariable.flatMap((v) => valoresDeLaVariable(cmd, v));
-        for (const v of valores) if (!/[*?[]/.test(v)) abrir(interprete, v, []);
-        const conComodin = valores.filter((v) => /\*/.test(v)).map((v) => (EXTENSION_DE[familia].test(v) ? v : `${v}*`));
+        const valores = porVariable.flatMap((p) => valoresDeLaVariable(cmd, p.ruta).map((ruta) => ({ ruta, argv: p.argv })));
+        for (const v of valores) for (const x of expandirLlaves(v.ruta)) if (!/[*?[]/.test(x)) abrir(interprete, x, v.argv);
+        const conComodin = valores.map((v) => v.ruta).filter((v) => /[*?[]/.test(v)).map((v) => (EXTENSION_DE[familia].test(v) ? v : `${v}*`));
         const candidatos = [...todasLasPalabras().map((x) => palabraExpandida(cmd, x)), ...conComodin];
         for (const c of candidatos) for (const x of expandirLlaves(String(c))) {
           if (!/[*?[]/.test(x)) { if (EXTENSION_DE[familia].test(x)) abrir(interprete, x, []); continue; }
           for (const base of bases) for (const f of suitesDelComodin(x, base)) {
             if (f === null) out.push({ interprete, archivo: path.join(base, x), texto: '', argv: [], grande: true });
-            else if (EXTENSION_DE[familia].test(f)) abrir(interprete, f, []);
+            else if (EXTENSION_DE[familia].test(f)) abrir(interprete, f, [], deSubshells.includes(base) ? base : null);
           }
         }
       }
@@ -1224,4 +1235,4 @@ function cdSinResolver(cmd) {
 }
 
 
-module.exports = { NO_CORRE_PROPIOS, noCorreSusArgumentos, guionesDelPeorCaso, comienzoDe, guionesEnArchivo, palabrasDelBucleSiFueraSoloSeLee, estadoPorOtroPrograma, frenoBorrarYArmados, heredocBodies, cuerposDistintos, destinosResueltos, renameOrCopyOfExistingStory, LEE, LEE_ARCHIVOS, VECINOS, comandoNoTocaElShell, tramoQueSoloNombra, soloLee, ejecucionPerdida, comoTramo, carpetasQueBorraOMueve, lasQuePoda, cartelBorraAbierta, constanciasSinCommitear, borraEjecucionAbierta, TOCAN_LO_QUE_NOMBRAN, PRIMERO_NO_ES_RUTA, ACCION_DE_MODO, MODO_CON_GUION, OPCION_CON_VALOR, GIT_CAMBIA_EL_ARBOL, FIND_QUE_ESCRIBE, destinosDeLaCoordinadora, sinMayoresQueNoRedirigen, conLosCdDeSiempre, cdSinResolver };
+module.exports = { carpetasDeSubshells, NO_CORRE_PROPIOS, noCorreSusArgumentos, guionesDelPeorCaso, comienzoDe, guionesEnArchivo, palabrasDelBucleSiFueraSoloSeLee, estadoPorOtroPrograma, frenoBorrarYArmados, heredocBodies, cuerposDistintos, destinosResueltos, renameOrCopyOfExistingStory, LEE, LEE_ARCHIVOS, VECINOS, comandoNoTocaElShell, tramoQueSoloNombra, soloLee, ejecucionPerdida, comoTramo, carpetasQueBorraOMueve, lasQuePoda, cartelBorraAbierta, constanciasSinCommitear, borraEjecucionAbierta, TOCAN_LO_QUE_NOMBRAN, PRIMERO_NO_ES_RUTA, ACCION_DE_MODO, MODO_CON_GUION, OPCION_CON_VALOR, GIT_CAMBIA_EL_ARBOL, FIND_QUE_ESCRIBE, destinosDeLaCoordinadora, sinMayoresQueNoRedirigen, conLosCdDeSiempre, cdSinResolver };

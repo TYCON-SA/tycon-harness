@@ -624,10 +624,12 @@ function handleCarrilEHistoria(event, opts = {}) {
   {
     for (const g of guionesEnArchivo(cmd, [...new Set([cwd, baseCwd])], installedRoots)) {
       const via = `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 100)} (el guion ${path.basename(g.archivo)})`;
+      // el de un `(cd X && …)` corre desde X: lo que escribe y sus argumentos se resuelven desde ahí
+      const aqui = g.carpeta || cwd;
       // uno muy grande no se lee entero: si escribe y nombra una historia o una constancia, frena. Donde corre y donde
       // vive sin historias, la palabra suelta no cuenta: sí la ruta de una historia y la constancia
       if (g.grande) {
-        const nombra = () => (repoConHistorias(cwd) || repoConHistorias(path.dirname(g.archivo)) ? MENCIONA_HISTORIA : NOMBRA_RUTA_DE_HISTORIA).test(g.texto);
+        const nombra = () => (repoConHistorias(aqui) || repoConHistorias(path.dirname(g.archivo)) ? MENCIONA_HISTORIA : NOMBRA_RUTA_DE_HISTORIA).test(g.texto);
         if (!g.texto || ((GUION_ESCRIBE.test(g.texto) || algunOpenEscribe(g.texto)) && nombra())) {
           return { block: `⛔ tycon-pipeline — GUION QUE NO SE PUEDE LEER ENTERO\n\n  ${g.archivo}\n  (detectado en ${via})\n  Es demasiado grande para ver qué escribe, y nombra una historia o una constancia. Una historia se edita con\n  la herramienta de edición (Edit/Write); una constancia la firma una persona.\n` };
         }
@@ -636,7 +638,7 @@ function handleCarrilEHistoria(event, opts = {}) {
       // el revisado (los bytes de main en otra copia) no se lee entero: lo que escribe ya pasó la revisión de main, y sus
       // argumentos cuentan como destinos (una constancia entre ellos frena)
       const escritos = g.revisado ? { rutas: [], armadosSinSaber: true } : escritosDelGuion(g);
-      const resolver = (t) => resolveTarget(t, cwd, process.platform, { homeVariable: true });
+      const resolver = (t) => resolveTarget(t, aqui, process.platform, { homeVariable: true });
       // un destino que arma de un modo que no se lee (`argparse`, un desempaquetado) puede ser cualquier argumento
       const abs = [...escritos.rutas, ...(escritos.armadosSinSaber ? g.argv : [])].map(resolver);
       const constancia = abs.find((p) => signedRecordKind(p) !== null || signedRecordKind(installedTree.realPath(p) || p) !== null);
@@ -657,11 +659,11 @@ function handleCarrilEHistoria(event, opts = {}) {
         return [...new Set(formas)];
       }).flatMap((v) => {
         // `$PWD` es la carpeta desde donde corre el comando
-        const valor = String(expandirRuta(cmd, v.replace(/^\$\{?PWD\}?(?=[\\/]|$)/, cwd)).valor ?? v);
+        const valor = String(expandirRuta(cmd, v.replace(/^\$\{?PWD\}?(?=[\\/]|$)/, aqui)).valor ?? v);
         return expandirLlaves(valor).flatMap((x) => {
           if (!/[*?[]/.test(x)) return [x];
           const aviso = {};
-          const halladas = expandirComodin(x, cwd, aviso);
+          const halladas = expandirComodin(x, aqui, aviso);
           if (aviso.recortado && !/\.(?!md$)[A-Za-z0-9]+$/i.test(x)) recortado = true;
           return halladas;
         });
