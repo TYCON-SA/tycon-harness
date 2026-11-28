@@ -523,6 +523,12 @@
       "requiere": []
     },
     {
+      "__nota": "lo que un revisor dice que busca es lo mismo que lo que lo dispara: las marcas de prueba salteada, los lenguajes de i18n y las pruebas de punta a punta, comparados con code-files.js.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/reviewer-lists.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 4.12: el freno del commit anota en bypass.log el commit que saltea los hooks, también con la opción abreviada que git acepta; corre el hook de verdad con una HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/pre-commit-no-verify.test.js",
@@ -3018,6 +3024,14 @@
       ]
     },
     {
+      "__nota": "A237: las notas de un paquete para los revisores del núcleo — la de un paquete activo llega al contexto de la vuelta (compartido y recortado), la de uno inactivo no, y una mal puesta es un paquete roto.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/reviewer-notes.test.js",
+      "requiere": [
+        "agent-skills"
+      ]
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/reviewer-rules.test.sh",
       "requiere": [
@@ -3602,6 +3616,12 @@
       "__nota": "story 2.42: la tabla única de textos del sitio — cada clave en castellano y en inglés, y ninguna página armada en inglés trae texto en castellano.",
       "raiz": "arnes",
       "ruta": "tests/site-texts.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Un texto del sitio con una cantidad dice el singular cuando es 1 (la forma «uno» de la tabla de textos). Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-plurals.test.js",
       "requiere": []
     },
     {
@@ -4511,6 +4531,12 @@
       "requiere": []
     },
     {
+      "__nota": "Todo el sitio en la hora de quien mira: el servidor manda cada momento como <time> con el instante en UTC (when.js) y site.js lo dice en la hora y el idioma del navegador, con un solo formato. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-local-time.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "La cabecera de Ejecuciones en el sitio: el sello con la versión del sitio (o «desconocida») y el encabezado que nombra dónde están las seis preguntas. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/runs-site-stamp.test.js",
@@ -4913,6 +4939,12 @@
       "__nota": "story 8.14, tanda A (T1-T6): el expansor y el partidor de scripts/lib/shell-parse.js — las llaves contra zsh y bash de verdad (un shell que falta sale NO MEDIDO), lo literal queda literal, los agrupamientos cortan por profundidad y las palabras quedan enteras, formas de zsh, $'…', variables y arreglos (lo desconocido vale *), y el presupuesto global calculado antes de generar.",
       "raiz": "arnes",
       "ruta": "tests/shell-parse-expand.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la versión de bash se lee con el idioma fijo: con LANG=es_ES.UTF-8 (Ubuntu) bash escribe «versión» y las pruebas que se saltean fuera de la referencia no la encontraban (A225, issue #1855); y ninguna prueba la lee por su cuenta",
+      "raiz": "arnes",
+      "ruta": "tests/bash-version-language.test.js",
       "requiere": []
     },
     {
