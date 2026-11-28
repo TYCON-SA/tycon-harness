@@ -67,8 +67,17 @@ function args(argv) {
   return a;
 }
 
-function git(cwd, argv, extra = []) {
-  return spawnSync('git', [...extra, '-C', cwd, ...argv], { windowsHide: true, encoding: 'utf8', timeout: 600000, maxBuffer: 64 * 1024 * 1024 });
+function git(cwd, argv, env = process.env) {
+  return spawnSync('git', ['-C', cwd, ...argv], { env, windowsHide: true, encoding: 'utf8', timeout: 600000, maxBuffer: 64 * 1024 * 1024 });
+}
+
+/**
+ * El entorno de un proceso de git con una cabecera más hacia `base` (`https://<host>/`), en GIT_CONFIG_* como
+ * operations-auth.sh: no va en los argumentos (los ve cualquiera con la lista de procesos) ni queda escrita en el clon.
+ */
+function conCabecera(env, base, cabecera) {
+  const n = Number(env.GIT_CONFIG_COUNT) || 0;
+  return { ...env, GIT_CONFIG_COUNT: String(n + 1), [`GIT_CONFIG_KEY_${n}`]: `http.${base}.extraheader`, [`GIT_CONFIG_VALUE_${n}`]: cabecera };
 }
 const firstLine = (t) => String(t || '').trim().split('\n').pop().slice(0, 300);
 
@@ -109,18 +118,20 @@ function obtain(repo, clones) {
   }
   if (!clones) return { motivo: 'no es una carpeta y falta --clone-dir para bajarlo' };
   const dir = path.join(clones, repo.nombre.replace(/[^\w.-]/g, '_'));
-  // la credencial, sólo en la línea de comando (no queda escrita en el clon) y sólo hacia su servidor (por el nombre
-  // del host, no por un pedazo de la dirección): en Azure, la de la ejecución (CLONE_TOKEN); en GitHub, un permiso de
-  // lectura aparte (GITHUB_CLONE_TOKEN): la de Azure mandada a GitHub haría fallar el clon de un repo público
+  // la credencial, en el entorno de ese proceso de git (ni en los argumentos ni escrita en el clon) y sólo hacia su
+  // servidor (por el nombre del host, no por un pedazo de la dirección): en Azure, la de la ejecución (CLONE_TOKEN); en
+  // GitHub, un permiso de lectura aparte (GITHUB_CLONE_TOKEN): la de Azure mandada a GitHub haría fallar el clon de un
+  // repo público
   let host = '';
   try { const u = new URL(repo.fuente); host = u.protocol === 'https:' ? u.hostname.toLowerCase() : ''; } catch (_) { host = ''; }
   const token = process.env.CLONE_TOKEN;
   const tokenGithub = process.env.GITHUB_CLONE_TOKEN;
-  const auth = (host === 'dev.azure.com' || host.endsWith('.visualstudio.com')) && token ? ['-c', `http.extraheader=AUTHORIZATION: bearer ${token}`]
-    : host === 'github.com' && tokenGithub ? ['-c', `http.extraheader=AUTHORIZATION: basic ${Buffer.from(`x-access-token:${tokenGithub}`).toString('base64')}`] : [];
+  const cabecera = (host === 'dev.azure.com' || host.endsWith('.visualstudio.com')) && token ? `AUTHORIZATION: bearer ${token}`
+    : host === 'github.com' && tokenGithub ? `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${tokenGithub}`).toString('base64')}` : null;
+  const env = cabecera ? conCabecera(process.env, `https://${host}/`, cabecera) : process.env;
   const r = fs.existsSync(path.join(dir, '.git'))
-    ? git(dir, ['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main'], auth)
-    : (fs.mkdirSync(clones, { recursive: true }), spawnSync('git', [...auth, 'clone', '--quiet', '--no-checkout', repo.fuente, dir], { windowsHide: true, encoding: 'utf8', timeout: 600000 }));
+    ? git(dir, ['fetch', '--quiet', 'origin', '+refs/heads/main:refs/remotes/origin/main'], env)
+    : (fs.mkdirSync(clones, { recursive: true }), spawnSync('git', ['clone', '--quiet', '--no-checkout', repo.fuente, dir], { env, windowsHide: true, encoding: 'utf8', timeout: 600000 }));
   // sin salida de git (un corte por tiempo, una señal), el motivo es el de la falla del proceso
   const porque = firstLine(r.stderr) || (r.error && (r.error.code || r.error.message)) || (r.signal ? `señal ${r.signal}` : `git salió ${r.status}`);
   if (r.status !== 0) return { motivo: `no se pudo bajar: ${String(porque).replace(/(bearer|basic) \S+/gi, '$1 ***')}` };

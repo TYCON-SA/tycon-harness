@@ -5763,6 +5763,12 @@
       "requiere": []
     },
     {
+      "__nota": "ninguna llamada a git del arnés lleva la credencial en sus argumentos: va en el entorno de ese git (GIT_CONFIG_*).",
+      "raiz": "arnes",
+      "ruta": "tests/git-credential-args.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "qué anota el reclamo de la retrospectiva al abrir un pedido (scripts/hooks/retro-pending.js): la punta del remoto antes que la local y la carpeta principal, y a qué carpeta manda el comando que lo paga. Repos de juguete con git de verdad. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/retro-pending-punta.test.js",
