@@ -232,6 +232,88 @@ test('@story-8.48 @ac-3 Adversarial_falsoNegativo3_EmptyCatchInMjsCallsHunter', 
   }
 });
 
+// A228: el cazador de fallos silenciosos se dispara por la idea (error tragado, tarea sin esperar, valor por defecto
+// que tapa la falla), no sólo por las palabras `try`/`catch`. Cada archivo de abajo traga un error sin ninguna de ellas.
+function cazadorSeDispara(archivo, contenido, extra) {
+  const fs = require('fs');
+  const os = require('os');
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'a228-'));
+  fs.mkdirSync(path.dirname(path.join(repo, archivo)), { recursive: true });
+  fs.writeFileSync(path.join(repo, archivo), contenido);
+  const r = correrConArbol(arbolConExtra(extra || []), `
+    const { computeAdvisorSet } = require('./pipeline.js');
+    const set = computeAdvisorSet({ repo: ${JSON.stringify(repo)}, story: null, files: [${JSON.stringify(archivo)}] });
+    process.stdout.write(JSON.stringify(set.all.includes('tycon-silent-failure-hunter')));`);
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+test('A228 Cazador_ErrorTragadoSinPalabrasClave_SeDispara — Go, Kotlin, Python, C# y JS que descartan un error', () => {
+  const casos = [
+    ['cmd/conv.go', 'package main\n\nfunc leer(s string) int {\n\tv, _ := strconv.Atoi(s)\n\treturn v\n}\n'],
+    ['cmd/guardar.go', 'package main\n\nfunc guardar(p Pedido) {\n\t_ = repo.Save(ctx, p)\n}\n'],
+    ['app/Pedidos.kt', 'fun pedidos() = runCatching { api.pedidos() }.getOrNull()\n'],
+    ['app/avisar.py', 'import contextlib\n\ndef avisar(c):\n    with contextlib.suppress(Exception):\n        enviar(c)\n'],
+    ['src/Svc.cs', 'public class Svc {\n  public void Guardar() {\n    _ = GuardarEnBase();\n  }\n}\n'],
+    ['src/pago.js', 'export function pagar(p) {\n  void registrarPago(p);\n}\n'],
+  ];
+  const sinDisparo = casos.filter(([f, c]) => !cazadorSeDispara(f, c)).map(([f]) => f);
+  assert.deepStrictEqual(sinDisparo, [], 'traga un error y el cazador no se lanza');
+});
+
+test('A228 Cazador_LenguajeDeLaOrganizacion_SeDispara — Rust y PHP sumados en stack.code_extensions', () => {
+  const casos = [
+    ['src/total.rs', 'fn total(a: &str) -> u64 {\n    leer(a).unwrap_or_default()\n}\n'],
+    ['src/canal.rs', 'fn avisar(tx: Sender<u8>) {\n    let _ = tx.send(1);\n}\n'],
+    ['src/leer.php', '<?php\nfunction leer($f) {\n    return @file_get_contents($f);\n}\n'],
+  ];
+  const sinDisparo = casos.filter(([f, c]) => !cazadorSeDispara(f, c, ['.rs', '.php'])).map(([f]) => f);
+  assert.deepStrictEqual(sinDisparo, [], 'traga un error y el cazador no se lanza');
+});
+
+test('A228 Cazador_TareaSinEsperar_SeDispara — Go, Python, Java, Kotlin, Ruby, Rust y C# que lanzan algo sin mirar cómo terminó', () => {
+  const casos = [
+    ['cmd/sync.go', 'package main\n\nfunc Crear(p Pedido) {\n\tgo sincronizar(p)\n}\n'],
+    ['app/pedidos.py', 'def crear(p):\n    loop.create_task(guardar_pedido(p))\n'],
+    ['app/Pedidos.java', 'class Pedidos {\n  void crear(Pedido p) {\n    CompletableFuture.runAsync(() -> guardar(p));\n  }\n}\n'],
+    ['app/Pedidos.kt', 'fun crear(p: Pedido) {\n    GlobalScope.launch { guardar(p) }\n}\n'],
+    ['app/pedidos.rb', 'def crear(p)\n  Thread.new { guardar(p) }\nend\n'],
+    ['app/Pedidos.swift', 'func crear(p: Pedido) {\n    Task { await guardar(p) }\n}\n'],
+    ['src/Svc.cs', 'public class Svc {\n  public void Crear(Pedido p) {\n    _ = _repo?.GuardarAsync(p);\n  }\n}\n'],
+  ];
+  const sinDisparo = casos.filter(([f, c]) => !cazadorSeDispara(f, c)).map(([f]) => f);
+  assert.deepStrictEqual(sinDisparo, [], 'lanza una tarea sin esperarla y el cazador no se lanza');
+  assert.equal(cazadorSeDispara('src/cola.rs', 'fn crear(p: Pedido) {\n    tokio::spawn(guardar(p));\n}\n', ['.rs']), true, 'Rust: tokio::spawn');
+});
+
+test('A228 Cazador_FormasDeOtroLenguaje_NoSeDisparan — el comodín de un match, ResponseEntity.ok(), Blade, un tipo Task de Go y las anotaciones de PHP', () => {
+  const rust = ['src/nombre.rs', 'fn nombre(c: Color) -> &\'static str {\n    match c {\n        Color::Rojo => "rojo",\n        _ => "otro",\n    }\n}\n'];
+  const java = ['app/Salud.java', 'class Salud {\n  ResponseEntity<String> salud() {\n    return ResponseEntity.ok().build();\n  }\n}\n'];
+  const blade = ['resources/views/lista.blade.php', '@foreach($items as $i)\n  <li>{{ $i }}</li>\n@endforeach\n'];
+  const tareaGo = ['cmd/tareas.go', 'package main\n\nfunc Nueva() Task {\n\treturn Task{ID: 1}\n}\n'];
+  const docPhp = ['src/Ctrl.php', '<?php\nclass Ctrl {\n    /**\n     * @Route("/pedidos")\n     * @covers ::listar\n     */\n    public function listar() { return $this->x; }\n}\n'];
+  const disparados = [rust, java, blade, tareaGo, docPhp].filter(([f, c]) => cazadorSeDispara(f, c, ['.rs', '.php'])).map(([f]) => f);
+  assert.deepStrictEqual(disparados, []);
+});
+
+test('A228 Cazador_MuchosRenglonesEnBlanco_NoTarda — las formas con `_` no recorren los renglones que siguen', () => {
+  // una duración, no una fecha: el contador de alta resolución no depende del día
+  const t0 = process.hrtime.bigint();
+  assert.equal(cazadorSeDispara('cmd/vacio.go', 'package main\n' + '\n'.repeat(190000) + 'func A() {}\n'), false);
+  const ms = Number((process.hrtime.bigint() - t0) / 1000000n);
+  assert.ok(ms < 5000, `tardó ${ms} ms`);
+});
+
+test('A228 Cazador_CodigoSinManejoDeErrores_NoSeDispara — el filtro por idea no lo vuelve «siempre»', () => {
+  const casos = [
+    ['cmd/suma.go', 'package main\n\nfunc Suma(xs []int) int {\n\tt := 0\n\tfor _, x := range xs {\n\t\tt += x\n\t}\n\treturn t\n}\n'],
+    ['app/util.py', '@functools.cache\ndef doble(x):\n    return x * 2\n'],
+    ['src/suma.rs', 'fn suma(a: u64, b: u64) -> u64 {\n    a + b\n}\n'],
+  ];
+  const disparados = casos.filter(([f, c]) => cazadorSeDispara(f, c, ['.rs'])).map(([f]) => f);
+  assert.deepStrictEqual(disparados, [], 'ni el `for _, x` de Go ni un decorador de Python son un error tragado');
+});
+
 test('CodeFiles_PorLenguaje_CubreTodas — cada terminación que el núcleo cuenta como código tiene su lenguaje, y la lista agrupada no repite ni pierde ninguna', () => {
   // 🔴 rojo: el sitio no puede mostrar qué terminaciones reconoce el arnés sin escribirlas a mano.
   const cf = require('../lib/code-files.js');

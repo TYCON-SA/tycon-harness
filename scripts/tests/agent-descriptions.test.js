@@ -34,7 +34,7 @@ function agentFiles() {
 // el disparador de cada agente condicional del núcleo: palabras que la descripción corta tiene que seguir nombrando
 const TRIGGERS = {
   'tycon-dod-runtime-checker': ['review', 'commit-prep'],
-  'tycon-silent-failure-hunter': ['.cs', '.tsx', 'catch'],
+  'tycon-silent-failure-hunter': ['cualquier lenguaje', 'manejo de errores', '.sh'],
   'tycon-e2e-realness-checker': ['e2e/', '.spec'],
   'tycon-signed-scope-audit': ['sprint-plan.md'],
   'i18n-hardcoded-text-reviewer': ['i18n.required'],
