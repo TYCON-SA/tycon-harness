@@ -221,9 +221,9 @@ function filtrar(modelo, quien, reglas) {
   const listaPedidos = Array.isArray(pedidos.lista) ? pedidos.lista : [];
   const aparece = listaPrs.some((p) => ids.todas.has(norm(p.autor))) || listaPedidos.some((p) => ids.todas.has(norm(p.asignado)));
   const propia = (fuente, lista, campo) => {
-    if (fuente.estado !== 'medido') return { estado: 'no_medido', codigo: fuente.codigo || null, motivo: fuente.motivo || null, fecha: fuente.fecha || null, lista: [] };
-    if (!aparece && !ids.conAlias) return { estado: 'no_medido', codigo: 'identidad_sin_asociar', motivo: FRASE_IDENTIDAD, fecha: fuente.fecha || null, lista: [] };
-    return { estado: 'medido', codigo: null, motivo: null, fecha: fuente.fecha || null, lista: lista.filter((x) => ids.todas.has(norm(x[campo]))).map(copia) };
+    if (fuente.estado !== 'medido') return { estado: 'no_medido', codigo: fuente.codigo || null, motivo: fuente.motivo || null, fecha: fuente.fecha || null, momento: fuente.momento || null, lista: [] };
+    if (!aparece && !ids.conAlias) return { estado: 'no_medido', codigo: 'identidad_sin_asociar', motivo: FRASE_IDENTIDAD, fecha: fuente.fecha || null, momento: fuente.momento || null, lista: [] };
+    return { estado: 'medido', codigo: null, motivo: null, fecha: fuente.fecha || null, momento: fuente.momento || null, lista: lista.filter((x) => ids.todas.has(norm(x[campo]))).map(copia) };
   };
   out.prs = propia(prs, listaPrs, 'autor');
   out.pedidos = propia(pedidos, listaPedidos, 'asignado');
@@ -241,7 +241,7 @@ function filtrar(modelo, quien, reglas) {
     // el cruce es por el nombre del PROYECTO (decodificado en sources.js), como en la pestaña de quien mantiene
     const proyectosSuyos = new Set(out.productos.flatMap((p) => p.proyectos || []));
     const pr = m.proyectos || {};
-    out.proyectos = { estado: pr.estado || 'no_medido', codigo: pr.codigo || null, motivo: pr.motivo || null, fecha: pr.fecha || null, hay_al_dia: pr.hay_al_dia === true,
+    out.proyectos = { estado: pr.estado || 'no_medido', codigo: pr.codigo || null, motivo: pr.motivo || null, fecha: pr.fecha || null, momento: pr.momento || null, hay_al_dia: pr.hay_al_dia === true,
       lista: (Array.isArray(pr.lista) ? pr.lista : []).filter((x) => proyectosSuyos.has(x.proyecto)).map(copia) };
     if (m.despliegues) {
       const d = copia(m.despliegues);
@@ -251,7 +251,7 @@ function filtrar(modelo, quien, reglas) {
     // los proyectos que la noche no pudo medir: sólo los suyos (el nombre de un proyecto ajeno es de otra persona)
     out.pedidos.sin_medir = (Array.isArray(pedidos.sin_medir) ? pedidos.sin_medir : []).filter((x) => proyectosSuyos.has(x));
     if (m.dependencias && m.dependencias.vivas_por_proyecto) {
-      out.dependencias = { estado: m.dependencias.estado, codigo: m.dependencias.codigo || null, fecha: m.dependencias.fecha || null,
+      out.dependencias = { estado: m.dependencias.estado, codigo: m.dependencias.codigo || null, fecha: m.dependencias.fecha || null, momento: m.dependencias.momento || null,
         vivas_por_proyecto: Object.fromEntries(Object.entries(m.dependencias.vivas_por_proyecto).filter(([k]) => proyectosSuyos.has(k))) };
     }
     if (m.paridad) {
@@ -261,7 +261,7 @@ function filtrar(modelo, quien, reglas) {
     // el vigilante nombra los productos a su manera (minúsculas, a veces con espacios): se compara como en la vista
     const forma = (s) => String(s).toLowerCase().replace(/\s+/g, '');
     const formas = new Set([...set].map(forma));
-    if (m.vigilante && Array.isArray(m.vigilante.productos)) out.vigilante = { estado: m.vigilante.estado, fecha: m.vigilante.fecha || null, productos: m.vigilante.productos.filter((p) => formas.has(forma(p))) };
+    if (m.vigilante && Array.isArray(m.vigilante.productos)) out.vigilante = { estado: m.vigilante.estado, fecha: m.vigilante.fecha || null, momento: m.vigilante.momento || null, productos: m.vigilante.productos.filter((p) => formas.has(forma(p))) };
   }
   out.umbrales = copia(m.umbrales);
   out.stateAgeDays = copia(m.stateAgeDays) || null;

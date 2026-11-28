@@ -87,4 +87,36 @@ function textoDia(dia, idioma, forma = 'diaMes') {
   return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat(idioma === 'en' ? 'en' : 'es', opciones).format(d) : s;
 }
 
-module.exports = { momento, marca, marcaSiTieneHora, conMomentos, textoDia, instante, textoUtc, FORMAS };
+/**
+ * La fecha de una fuente: el momento en que se generó su dato, como marca (la página la dice en la hora de quien mira);
+ * si la foto no trae ese momento, su día, con el formato del sitio y sin pasarlo de zona. Nunca el día en que se leyó.
+ */
+function fechaDeLaFuente(fecha, momentoDelDato, idioma) {
+  return marca(momentoDelDato, 'fecha') || textoDia(fecha, idioma, 'fecha');
+}
+
+/**
+ * Un dato que sale como JSON (no pasa por layout()): cada marca queda como su texto en UTC, en cualquier texto de
+ * adentro. Lo que no es texto, objeto ni lista queda como vino.
+ */
+function sinMarcas(valor) {
+  // una marca con un instante que no se lee (puede venir dentro de un texto ajeno) se borra, como en conMomentos
+  if (typeof valor === 'string') return valor.replace(MARCA, (m, iso, forma) => { const ms = Date.parse(iso); return FORMAS.includes(forma) && Number.isFinite(ms) ? textoUtc(ms, forma) : ''; });
+  if (Array.isArray(valor)) return valor.map(sinMarcas);
+  if (valor && typeof valor === 'object') return Object.fromEntries(Object.entries(valor).map(([k, v]) => [k, sinMarcas(v)]));
+  return valor;
+}
+
+/** El momento que trae una foto (`generado`, `generated_at` o `ts`), como ISO en UTC; sin un instante con hora, null. */
+function momentoDeLaFoto(doc) {
+  if (!doc || typeof doc !== 'object') return null;
+  for (const k of ['generado', 'generated_at', 'ts']) {
+    const v = doc[k];
+    if (typeof v !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/.test(v)) continue;
+    const ms = Date.parse(v);
+    if (Number.isFinite(ms)) return new Date(ms).toISOString();
+  }
+  return null;
+}
+
+module.exports = { momento, marca, marcaSiTieneHora, conMomentos, textoDia, instante, textoUtc, fechaDeLaFuente, momentoDeLaFoto, sinMarcas, FORMAS };
