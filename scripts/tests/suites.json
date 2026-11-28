@@ -4493,6 +4493,12 @@
       "requiere": []
     },
     {
+      "__nota": "Todo el sitio en la hora de quien mira: el servidor manda cada momento como <time> con el instante en UTC (when.js) y site.js lo dice en la hora y el idioma del navegador, con un solo formato. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-local-time.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 2.30: el workflow que publica la imagen del sitio — corre sólo en push a main con las rutas de lo que la imagen trae (cada COPY del Dockerfile), sin pull_request; los cuatro permisos y nada más; cada uses: fijado por el sha; ningún secreto salvo el token del workflow; etiquetas de versión y sha-, nunca latest; el nombre de la imagen sale del contexto. Lee el archivo por texto; sin red.",
       "raiz": "arnes",
       "ruta": "tests/site-image-workflow.test.js",
