@@ -567,15 +567,18 @@ that understands it, and the site keeps it only in memory: nothing from the offi
 live what each dev is doing; each dev knows it from the fingerprint line.
 
 <!-- maintainers-only -->
-**What the owner decided.**
-- **D1** — The network: each machine opens an outgoing connection to the site (`wss://`, port 443). Nothing comes in.
-- **D1b** — A single copy of the site: each machine's last snapshot lives in its memory, and each recipe pins one replica.
-- **D2** — Joining is automatic, with the fingerprint also through the mailbox: an outside request has no way to upload it.
-- **D2b** — The key is not renewed: it expires only after 30 days without connecting, and disabling is per machine.
-- **D3** — What leaves is what the local office shows; there is a single list (`scripts/tools/office/fields.js`).
-- **D4** — The `site.offices.visibility` knob, by default `maintainers`.
-- **D5** — One process per machine, in the background, that reports each change and lives while there are sessions.
-- **D7** — The machine routes, `/live/machine` and `/live/enroll`, stay outside the platform lock.
+**How it works inside.**
+- **The network.** Each machine opens an outgoing connection to the site (`wss://`, port 443). Nothing comes in.
+- **A single copy of the site.** Each machine's last snapshot lives in the site's memory, so each install recipe keeps
+  a single copy running.
+- **The fingerprint also goes through the mailbox.** That way, a join request from outside has no way to bring a
+  matching fingerprint.
+- **The key is not renewed.** It expires only after 30 days without connecting, and it is disabled machine by machine.
+- **What leaves, in a single list.** It is the local office's (`scripts/tools/office/fields.js`): what is added there
+  leaves in both.
+- **One process per machine.** It runs in the background, reports each change and lives while there are sessions open.
+- **The machine routes.** `/live/machine` and `/live/enroll` stay outside the platform lock: the machine comes in with
+  its key, not with a browser session.
 
 <!-- /maintainers-only -->
 

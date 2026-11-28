@@ -314,12 +314,12 @@ test('T3b Ayuda_RegistroYBajadaPorRol @story-2.41 @ac-2 @ac-5', async () => {
 });
 
 // 🔴 Falla con: la guía sin las marcas de quien mantiene dentro de las secciones que ven todos, o help.js que no las
-// aplica. Una persona recibía la instalación, las decisiones del dueño, las rutas del sitio y dónde se cargan los precios
+// aplica. Una persona recibía la instalación, cómo funcionan las oficinas por dentro, las rutas del sitio y dónde se cargan los precios
 // (recorrido del sitio del 27/11).
 test('T7 Ayuda_DentroDeLoComun_LoDeQuienMantieneNoLlegaALaPersona — y nadie ve las marcas', () => {
   const frases = {
-    es: ['después, cómo se instala', 'Instalarlo', 'Lo que decidió el dueño', 'RUTAS_SIN_SESION', 'site.prices', 'en la instalación', '### Configuración\n'],
-    en: ['then, how to install it', 'Installing it', 'What the owner decided', 'RUTAS_SIN_SESION', 'site.prices', 'in the installation', '### Configuration\n'],
+    es: ['después, cómo se instala', 'Instalarlo', 'Cómo funciona por dentro', 'RUTAS_SIN_SESION', 'site.prices', 'en la instalación', '### Configuración\n'],
+    en: ['then, how to install it', 'Installing it', 'How it works inside', 'RUTAS_SIN_SESION', 'site.prices', 'in the installation', '### Configuration\n'],
   };
   for (const idioma of ['es', 'en']) {
     const md = leer(GUIA[idioma]);
