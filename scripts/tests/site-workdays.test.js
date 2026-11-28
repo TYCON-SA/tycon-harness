@@ -456,13 +456,14 @@ test('OH10 Costo_V1yV2_EstimadoNuncaCero — la versión 1 dice «sin dato de mo
   assert.strictEqual(r.semana.costo.usd, 12);
   const html = WD().htmlResumen(r, 'es');
   assert.match(html, /US\$\s?12\.00 estimado/, 'la ficha dice «estimado»');
-  assert.match(html, /sin precio para kimi-k2\.7-code:cloud/);
+  assert.match(html, /sin precio para 1 modelo/);
+  assert.match(html, /Modelos sin precio: kimi-k2\.7-code:cloud/);
   assert.match(html, /sin dato de modelo/);
   assert.doesNotMatch(html, /US\$\s?0\.00/, 'nada sin medir sale en cero');
   // sin tabla de precios: todo dice que no hay precio, nunca cero
   const sinTabla = WD().htmlResumen(WD().resumen(t, PEOPLE, null), 'es');
   assert.doesNotMatch(sinTabla, /US\$/);
-  assert.match(sinTabla, /sin precio para claude-opus-5-5/);
+  assert.match(sinTabla, /Modelos sin precio: claude-opus-5-5/);
   // en inglés también dice «estimated»
   assert.match(WD().htmlResumen(r, 'en'), /US\$\s?12\.00 estimated/);
 });
@@ -659,4 +660,59 @@ test('A196 GraficosLegiblesEnElCelular — los rótulos de los gráficos por sem
     assert.ok(px >= 9, `el rótulo ${k} baja a ${px.toFixed(1)} px en el celular`);
   }
   assert.match(src, /<div class="desliza" tabindex="0"><figure class="grafico">/, 'la caja del gráfico se desliza de costado');
+});
+
+// 🔴 Falla con: el aviso «sube ejecuciones pero no horas» para una máquina que sí sube horas todos los días bajo su
+// nombre nuevo. La carpeta del nombre viejo, que quedó en el buzón con sus ejecuciones de antes, contaba como otra
+// máquina. Que sea la misma lo dice la unión de carpetas que deja la bajada (`.carpetas-de-maquina.json`), no el
+// parecido de los nombres: otra máquina con el mismo nombre que todavía no actualizó se sigue avisando.
+test('A239 Horas_LaCarpetaDelNombreViejo_NoAvisa — si la bajada la unió a una nueva que sube horas', () => {
+  const todos = diasAtras('2026-11-09', 7);
+  const conCarpetas = (maquinas, viejas, carpetas) => {
+    const dir = espejo(maquinas);
+    for (const m of viejas) { fs.mkdirSync(path.join(dir, m), { recursive: true }); fs.writeFileSync(path.join(dir, m, 's1.json'), '{}'); }
+    if (carpetas) fs.writeFileSync(path.join(dir, '.carpetas-de-maquina.json'), JSON.stringify({ schema: 1, carpetas }));
+    return WD().leerJornadas(dir).sinJornadas;
+  };
+  const nueva = { 'mac-de-ana-b274e100': Object.fromEntries(todos.map((d) => [d, dia(d, { arnes: 3600, sesion: 7200 })])) };
+  const unida = { 'mac-de-ana': { estado: 'unida', nueva: 'mac-de-ana-b274e100', declarantes: 1, desde: '2026-11-01' } };
+  assert.deepStrictEqual(conCarpetas(nueva, ['mac-de-ana', 'maquina-nb'], unida), ['maquina-nb'], 'la vieja unida a una nueva que sube horas no se avisa; una máquina de verdad sin horas, sí');
+  // otra máquina con el mismo nombre que sigue subiendo a la carpeta vieja: la bajada no la une, y se avisa
+  assert.deepStrictEqual(conCarpetas(nueva, ['mac-de-ana'], { 'mac-de-ana': { estado: 'siguio_recibiendo', nueva: null, declarantes: 1, desde: '2026-11-01' } }), ['mac-de-ana']);
+  // sin la unión (no se bajó, o no se pudo leer), el nombre parecido no alcanza: se avisa como siempre
+  assert.deepStrictEqual(conCarpetas(nueva, ['mac-de-ana'], null), ['mac-de-ana']);
+  // unida a una nueva que tiene la carpeta de jornadas pero ningún día: nadie sube horas, y se avisa
+  const vacia = espejo({});
+  fs.mkdirSync(path.join(vacia, 'mac-de-ana-b274e100', 'jornadas'), { recursive: true });
+  fs.mkdirSync(path.join(vacia, 'mac-de-ana'), { recursive: true }); fs.writeFileSync(path.join(vacia, 'mac-de-ana', 's1.json'), '{}');
+  fs.writeFileSync(path.join(vacia, '.carpetas-de-maquina.json'), JSON.stringify({ schema: 1, carpetas: unida }));
+  assert.deepStrictEqual(WD().leerJornadas(vacia).sinJornadas, ['mac-de-ana']);
+});
+
+// 🔴 Falla con: la ficha del costo con la lista entera de modelos sin precio en letra grande, que desborda la ficha; y
+// «horas por día» sin decir que las máquinas de una persona se suman aunque trabajen a la vez (19,2 h por día).
+test('A240 Costo_SinPrecio_DiceCuantos_YLaListaEnChico — y las horas dicen cómo se suman', () => {
+  const M = 1e6;
+  const modelos = ['fable-5-2', 'opus-5-5', 'sonnet-5-5', 'haiku-5-5', 'opus-4-8', 'gpt-6-luna'];
+  const porModelo = Object.fromEntries(modelos.map((m) => [m, { lectura: M, escritura: M, cache: 0 }]));
+  const t = WD().armarTabla(WD().leerJornadas(espejo({ 'maquina-c': { '2026-11-09': dia2('2026-11-09', porModelo) } })), { ayer: '2026-11-09' });
+  const r = WD().resumen(t, PEOPLE, {});
+  for (const [idioma, cuantos, lista, titulo] of [['es', 'sin precio para 6 modelos', 'Modelos sin precio:', 'Costo estimado de la semana'], ['en', 'no price for 6 models', 'Models without a price:', 'Estimated cost this week']]) {
+    const html = WD().htmlResumen(r, idioma);
+    // la ficha del costo: desde su título hasta la nota que sigue a las fichas
+    const desde = html.indexOf(titulo);
+    assert.ok(desde >= 0, `${idioma}: la ficha del costo`);
+    const ficha = html.slice(desde, html.indexOf('<p class="nota">', desde));
+    assert.ok(ficha.includes(cuantos), `${idioma}: la ficha dice cuántos («${cuantos}»)`);
+    const nota = new RegExp(`<div class="nota">${lista} ([^<]+)</div>`).exec(ficha);
+    assert.ok(nota, `${idioma}: la lista, en chico`);
+    assert.deepStrictEqual(nota[1].split(', ').sort(), [...modelos].sort(), `${idioma}: todos los modelos sin precio, nombrados`);
+    // el número grande de la ficha no trae la lista
+    assert.doesNotMatch(ficha.split('<div class="nota">')[0], /fable-5-2/);
+  }
+  const uno = WD().resumen(WD().armarTabla(WD().leerJornadas(espejo({ 'maquina-c': { '2026-11-09': dia2('2026-11-09', { 'gpt-6-luna': { lectura: M, escritura: M, cache: 0 } }) } })), { ayer: '2026-11-09' }), PEOPLE, {});
+  assert.ok(WD().htmlResumen(uno, 'es').includes('sin precio para 1 modelo<'), 'el singular');
+  // las horas: en cada máquina las sesiones en paralelo cuentan una vez; entre máquinas de una persona, se suman
+  assert.match(WD().htmlResumen(r, 'es'), /En cada máquina, las sesiones que trabajan a la vez cuentan una sola vez\. Las máquinas de una persona se suman/);
+  assert.match(WD().htmlResumen(r, 'en'), /On each machine, sessions working at the same time count once\. A person(?:'|&#39;)s machines are added up/);
 });
