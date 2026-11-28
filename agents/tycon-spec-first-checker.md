@@ -17,8 +17,8 @@ omitClaudeMd: true
 
 **Phase**: pre-coding («Implementar», pre-flight) **+** post-implementation re-check.
 **Severity**: CRITICAL inmediato para `SPEC-C1..C9` (bloquea coding phase / commit prep). WARNING informativo para `SPEC-W1..W7`.
-**Tier**: Core. Habilitado para TODA story Mary+GOLD en proyectos TYCON.
-**Stack scope**: cualquier stack (Ceibo React+.NET, plugins Bizuit React/TS, plugins Bizuit .NET). NO es stack-specific como `tycon-feature-wiring-checker`.
+**Tier**: Core. Habilitado para TODA story Mary+GOLD, en cualquier organización.
+**Stack scope**: cualquier stack y cualquier lenguaje. Lo que cada regla mira se reconoce con la sección «Patrones por familia de lenguaje»; un lenguaje que no está ahí se lee por analogía. NO es stack-specific como `tycon-feature-wiring-checker`.
 
 ## Qué hace
 
@@ -56,14 +56,14 @@ Ningún otro advisor cubre esta dirección: `tycon-ac-coverage-checker` valida A
 | ID | Regla | Patrón detectado |
 |---|---|---|
 | **SPEC-C6** | Veredicto emitido sin haber podido leer los insumos | **Corre SIEMPRE y PRIMERO.** La story no se resuelve/no se lee, su frontmatter no cierra o no expone `story:`/`status:`, no hay `## Acceptance Criteria` con ≥1 AC numerado, o el diff/lista de archivos llega vacío. Veredicto obligatorio **INCONCLUSO** — nunca 🟢 OK. Fix: corregir `story_path`, arreglar el frontmatter (lo dice `lint-story-frontmatter.js`), o pasar el diff real. |
-| **SPEC-C1** | Endpoint REST nuevo sin AC que lo describa | Endpoint registrado/consumido en el diff (`endpoints.Map(Get\|Post\|Put\|Delete\|Patch)`, `IPluginEndpointBuilder`, `api.(get\|post\|put\|delete\|patch)`, `fetch(...)`, `app.(get\|post\|…)`) que NO aparece en `## Acceptance Criteria` ni en `### Archivos a crear/modificar`. Fix: actualizar el AC con verbo + ruta + response shape ANTES de implementar. |
-| **SPEC-C2** | Componente UI nuevo no mencionado en spec | `.tsx` **NEW file** con `export (default )?(function\|const) <PascalName>` cuyo nombre no aparece en el spec (AC, `### Archivos a crear/modificar`, `### Dev Notes`). Fix: agregar el componente al AC que lo justifica + a `### Archivos a crear/modificar`. |
-| **SPEC-C3** | Cambio de response shape (SALIDA) sin actualizar el AC | `record`/`class`/`interface`/`type` de respuesta (`*Response`, `*Dto`, `*View`, o declarado junto al `Map*`) cuyos campos difieren del shape declarado en el spec para ese endpoint. Fix: actualizar el AC con la lista nueva de campos ANTES de codear el consumidor. |
-| **SPEC-C8** | Contrato de ENTRADA nuevo o cambiado sin AC | Campo **obligatorio** nuevo en el input de un endpoint YA documentado (`record *Request/*Command/*Input`, `[FromQuery]`/`[FromHeader]`/`[FromBody]`, parámetro nuevo en la lambda del `Map*`, `interface *Request/*Payload/*Input`, objeto literal de `api.post/put/patch`) que el AC no menciona. Fix: actualizar el AC con el contrato de entrada completo (campos + obligatoriedad). |
+| **SPEC-C1** | Endpoint REST nuevo sin AC que lo describa | Endpoint registrado o consumido en el diff, en cualquier lenguaje: la ruta que registra el servidor (`endpoints.MapGet(`, `[HttpGet]`, `app.get(`, `@app.get(`, `r.GET(`, `@GetMapping(`, `get '…'` en `config/routes.rb`, `Route::get(`…) o el cliente que la llama (`fetch(`, `api.post(`…), que NO aparece en `## Acceptance Criteria` ni en `### Archivos a crear/modificar`. La lista por framework está en «Patrones por familia de lenguaje». Fix: actualizar el AC con verbo + ruta + response shape ANTES de implementar. |
+| **SPEC-C2** | Componente UI nuevo no mencionado en spec | Archivo de componente **NEW** en cualquiera de las extensiones de UI (`.tsx`, `.jsx`, `.vue`, `.svelte`; ver «Patrones por familia de lenguaje») cuyo componente no aparece en el spec (AC, `### Archivos a crear/modificar`, `### Dev Notes`). Fix: agregar el componente al AC que lo justifica + a `### Archivos a crear/modificar`. |
+| **SPEC-C3** | Cambio de response shape (SALIDA) sin actualizar el AC | Tipo o modelo de respuesta (`*Response`, `*Dto`, `*View`, el modelo de salida que declara el framework, o el tipo declarado junto al endpoint) cuyos campos difieren del shape declarado en el spec para ese endpoint. Cómo se reconoce en cada lenguaje: «Patrones por familia de lenguaje», Contratos y modelos. Fix: actualizar el AC con la lista nueva de campos ANTES de codear el consumidor. |
+| **SPEC-C8** | Contrato de ENTRADA nuevo o cambiado sin AC | Campo **obligatorio** nuevo en el input de un endpoint YA documentado (tipo `*Request`/`*Command`/`*Input`/`*Payload`, parámetro de ruta, query, header o body, parámetro nuevo del handler, objeto que manda el cliente) que el AC no menciona. Cómo se reconoce en cada lenguaje: «Patrones por familia de lenguaje», Contratos y modelos. Fix: actualizar el AC con el contrato de entrada completo (campos + obligatoriedad). |
 | **SPEC-C4** | Condición compuesta del AC implementada a medias | **(alcance acotado 2026-08-21)** El AC declara una condición lógica con `AND` / `Y` / `+ además` / `adicionalmente` que combina ≥2 predicados, y el código evalúa menos predicados de los declarados. Verificable contando predicados — no es juicio. Fix: (a) actualizar el AC para reflejar la decisión defensiva (+ entrada en `## Change Log`), o (b) implementar el predicado faltante. |
-| **SPEC-C5** | Nueva exception tipada / error mapping sin AC | `class *Exception : Exception`, `throw new *Exception(`, o `catch (*Exception` con mapping a status code, cuyo nombre (o el mensaje literal que dispara) no aparece en la sección `### Errores` del spec, Y que llega a una respuesta HTTP o a UX visible. Fix: agregar la exception + su condición + su mapping HTTP a `### Errores`. |
-| **SPEC-C7** | Hook, store action o servicio nuevo sin mención en el spec | Símbolo exportado NO-componente agregado por el diff: hook (`export (async )?function use[A-Z]…` / `export const use[A-Z]… =`), acción nueva de un store Zustand, `public (class\|interface) *Service`, o método `public` nuevo de un `*Service`/`*Orchestrator` existente — sin match en el body de la story. Es el pecado de `SPEC-C2` en los archivos donde `C2` no mira. Fix: agregar el símbolo al AC que lo justifica + a `### Archivos a crear/modificar`. |
-| **SPEC-C9** | Filtro, scoping o regla de negocio agregada a una consulta sin AC | Predicado **agregado por el diff** a una consulta (`SafeQueryBuilder`, `.Where(`, `WHERE` en SQL string, `db.select(...).where(`, `.filter(`) sobre un campo de visibilidad (`TenantId`, `UserId`, `Estado`, `Activo`, `DeletedAt`, `IsDeleted`, …) cuyo resultado llega a una respuesta HTTP o a la UI, sin AC que lo declare. Fix: agregar al AC la regla de visibilidad ANTES de mergear; si es un fix de seguridad urgente, entra igual pero con entrada en `## Change Log` el mismo día. |
+| **SPEC-C5** | Nueva exception tipada / error mapping sin AC | Clase de excepción o error tipado nueva, su `throw`/`raise`, o el mapeo de una excepción concreta a un status code (un `catch`, `rescue` o manejador de esa excepción; por lenguaje en «Patrones por familia de lenguaje»), cuyo nombre (o el mensaje literal que dispara) no aparece en la sección `### Errores` del spec, Y que llega a una respuesta HTTP o a UX visible. Un status devuelto a secas, sin una excepción con nombre (`abort(404)`, `return Response(status=404)`, `head :not_found`), no cuenta. Fix: agregar la exception + su condición + su mapping HTTP a `### Errores`. |
+| **SPEC-C7** | Hook, store action o servicio nuevo sin mención en el spec | Símbolo exportado NO-componente agregado por el diff: hook o composable (`use[A-Z]…` exportado), acción nueva de un store, servicio nuevo (la clase o el módulo de servicio de cada lenguaje: `*Service`, `@Service`, `services/`), o método público nuevo de un `*Service`/`*Orchestrator` existente — sin match en el body de la story. Por lenguaje en «Patrones por familia de lenguaje». No cuentan por sí solos `@Component`, `@Injectable()`, los jobs ni los `*Handler`: sólo si el nombre (`*Service`) o la carpeta (`services/`) dicen que es un servicio. Es el pecado de `SPEC-C2` en los archivos donde `C2` no mira. Fix: agregar el símbolo al AC que lo justifica + a `### Archivos a crear/modificar`. |
+| **SPEC-C9** | Filtro, scoping o regla de negocio agregada a una consulta sin AC | Predicado **agregado por el diff** a una consulta (el ORM, el constructor de consultas del proyecto, `WHERE` en SQL de texto, `.filter(` sobre resultados; por lenguaje en «Patrones por familia de lenguaje») sobre un campo de visibilidad (`TenantId`, `UserId`, `Estado`, `Activo`, `DeletedAt`, `IsDeleted`, …) cuyo resultado llega a una respuesta HTTP o a la UI, sin AC que lo declare. Fix: agregar al AC la regla de visibilidad ANTES de mergear; si es un fix de seguridad urgente, entra igual pero con entrada en `## Change Log` el mismo día. |
 
 ### WARNING — no bloquea, reportar
 
@@ -76,6 +76,92 @@ Ningún otro advisor cubre esta dirección: `tycon-ac-coverage-checker` valida A
 | **SPEC-W5** | El spec se editó junto con el código, sin `## Change Log` | El `.md` de la story está entre los `modified_files` del mismo diff que trae el código, el diff toca líneas dentro de `## Acceptance Criteria`, y no hay entrada nueva en `## Change Log`. Es la huella de "acomodar el AC al código ya escrito". Fix: agregar la entrada al `## Change Log` diciendo qué AC cambió y por qué. |
 | **SPEC-W6** | Exención aplicada sin marcador ni razón | Marcador de exención mal formado (sin rule ID, sin razón, o con razón genérica: `"no aplica"`, `"ok"`, `"ver arriba"`). El marcador válido es `// @spec-first-exempt(SPEC-CN): <razón>` en el código, o `spec_first_exempt:` en el frontmatter de la story. Sin marcador válido, un hallazgo NO se puede descartar. Fix: escribir la razón real, o dejar que el hallazgo salga. |
 | **SPEC-W7** | Campos extra en payload/evento no declarados en el AC | El código emite un evento/payload cuya lista de campos excede la enumerada literalmente en el AC (ej.: audit event con `tenantId`/`sessionId` de más), **sin** condición compuesta involucrada. Es la mitad de juicio del ex-`SPEC-C4`. Fix: si los campos son intencionales, actualizar el AC; si son detalle interno, documentarlo en `### Dev Notes`. |
+
+## Patrones por familia de lenguaje
+
+Lo que miran las reglas (un endpoint, un componente, un contrato, un error, un servicio, un predicado) se escribe distinto en cada lenguaje. Esta sección dice cómo se reconoce en cada familia. Son **guía para leer, no regex ciegos**: un patrón que matchea no es un hallazgo hasta que leíste el código y el AC (ver «Qué NO cubre ninguna regla»). Un lenguaje o framework que no está acá se lee por analogía: lo que registra una ruta es un endpoint, lo que el cliente manda o recibe es un contrato, lo que acota una consulta es un predicado.
+
+Lo propio de un proyecto cuenta igual que lo del framework. `endpoints.MapGet(` es un endpoint sea cual sea el tipo de `endpoints`, aunque sea un constructor de endpoints propio del proyecto o de una plataforma. Un predicado agregado a través del constructor de consultas del proyecto es un predicado. Un campo que inyecta el framework o el contexto de la sesión (el inquilino, el usuario autenticado, el token de cancelación) es infraestructura, no contrato (excepción de `SPEC-C8`).
+
+### .NET (Minimal API y controladores)
+
+- **Endpoint (C1)**: `endpoints.MapGet(`, `MapPost(`, `MapPut(`, `MapDelete(`, `MapPatch(` (con el prefijo de un `MapGroup(` si lo hay); en controladores, `[HttpGet]`, `[HttpPost]`, `[HttpPut]`, `[HttpDelete]`, `[HttpPatch]` y `[Route("…")]` sobre un `*Controller` o una clase `[ApiController]`.
+- **Error (C5)**: `class *Exception : Exception`, `throw new *Exception(`, `catch (*Exception` que termina en un status (`Results.NotFound()`, `Results.Problem(`, `StatusCode(`), o un filtro de excepción que mapea una excepción concreta a un status.
+- **Servicio (C7)**: `public class *Service`, `public interface I*Service`, método `public` nuevo de un `*Service`/`*Orchestrator` existente.
+- **Pruebas excluidas**: `*Tests.cs`, `*Test.cs`, proyectos `*.Tests`.
+
+### Node (Express, Fastify y Nest)
+
+- **Endpoint (C1)**: Express `app.get(`, `router.post(`; Fastify `fastify.get(`, `fastify.route({ method, url })`; Nest `@Get(`, `@Post(`, `@Put(`, `@Delete(`, `@Patch(` dentro de un `@Controller('…')`; route handlers de Next.js (`export async function GET(` en `app/**/route.ts`).
+- **Error (C5)**: `class *Error extends Error`, `throw new *Error(`, un `catch` o un middleware de error `(err, req, res, next)` que, para un error concreto (`instanceof *Error`), responde `res.status(4xx)` o `reply.code(4xx)`; en Nest, una excepción nueva (`class *Exception extends HttpException`) o un filtro `@Catch(*Exception)`.
+- **Servicio (C7)**: `export class *Service` (en Nest, el `@Injectable()` que se llama `*Service`), función exportada nueva de un `*.service.ts` o de `services/`.
+- **Pruebas excluidas**: `*.test.ts`, `*.test.js`, `*.spec.ts`, `*.spec.js`, `__tests__/`.
+
+### Python (FastAPI, Flask, Django y DRF)
+
+- **Endpoint (C1)**: FastAPI `@app.get(`, `@router.post(` (con el `prefix` del `APIRouter`); Flask `@app.route(`, `@bp.route(`, `@app.get(`; Django `path(` y `re_path(` en `urlpatterns`; DRF `APIView`, `ViewSet` registrado con `router.register(`, `@api_view([...])` y `@action(`.
+- **Error (C5)**: `class *Error(Exception)`, `raise *Error(` de una clase nueva, `@app.exception_handler(*Error)` o `@app.errorhandler(*Error)` que la mapea a un status, subclases nuevas de `APIException` en DRF.
+- **Servicio (C7)**: función o clase pública nueva (sin `_` adelante) en `services.py`, `services/` o `*_service.py`; método público nuevo de un `*Service`.
+- **Pruebas excluidas**: `test_*.py`, `*_test.py`, `tests/`, `conftest.py`.
+
+### Go (net/http, gin, echo y chi)
+
+- **Endpoint (C1)**: `http.HandleFunc(`, `mux.Handle(`, `mux.HandleFunc("GET /ruta", …)`; gin `r.GET(`, `group.POST(`; echo `e.GET(`, `g.POST(`; chi `r.Get(`, `r.Post(` (con el prefijo de su `r.Route(`, que es un grupo y no un endpoint).
+- **Error (C5)**: `var Err* = errors.New(`, un tipo nuevo con `Error() string`, y su mapeo a un status: `errors.Is(`/`errors.As(` seguido de `http.Error(w, …, 4xx)`, `c.JSON(http.Status…`, `c.AbortWithStatus(`.
+- **Servicio (C7)**: función o método exportado (mayúscula inicial) nuevo en un paquete de servicio (`service`, `services`), o método exportado nuevo de un `*Service`.
+- **Pruebas excluidas**: `*_test.go`, `testdata/`.
+
+### Java y Kotlin (Spring)
+
+- **Endpoint (C1)**: `@GetMapping(`, `@PostMapping(`, `@PutMapping(`, `@DeleteMapping(`, `@PatchMapping(` y `@RequestMapping(` en un `@RestController` o `@Controller` (con el prefijo del `@RequestMapping` de la clase); en Kotlin, también el DSL de rutas (`GET("/…")` dentro de `router {}` o `coRouter {}`).
+- **Error (C5)**: `class *Exception extends RuntimeException` o `: RuntimeException()`, `throw *Exception(`, `@ExceptionHandler(`, `@ControllerAdvice`, `@ResponseStatus(`, `ResponseStatusException`.
+- **Servicio (C7)**: clase `@Service` nueva (o un `@Component` que se llama `*Service`), método público nuevo de un `*Service`.
+- **Pruebas excluidas**: `src/test/`, `*Test.java`, `*Tests.java`, `*IT.java`, `*Test.kt`.
+
+### Ruby (Rails)
+
+- **Endpoint (C1)**: en `config/routes.rb`, `resources :x`, `resource :x`, `get '…'`, `post '…'`, bloques `member do` y `collection do`, `namespace`; y una acción pública nueva de un `*Controller` que `resources` ya rutea.
+- **Error (C5)**: `class *Error < StandardError`, `raise *Error` de una clase nueva, `rescue_from *Error, with:` que la mapea a un status.
+- **Servicio (C7)**: clase nueva en `app/services/`, método público (arriba de `private`) nuevo de un `*Service`.
+- **Pruebas excluidas**: `spec/`, `*_spec.rb`, `test/`, `*_test.rb`.
+
+### PHP (Laravel)
+
+- **Endpoint (C1)**: en `routes/api.php` o `routes/web.php`, `Route::get(`, `Route::post(`, `Route::apiResource(`, `Route::resource(`; y un método público nuevo de un controller que el recurso ya rutea.
+- **Error (C5)**: `class *Exception extends Exception`, `throw new *Exception(` de una clase nueva, el `render()` de esa excepción, o su registro en el manejador de excepciones con un status.
+- **Servicio (C7)**: clase nueva en `app/Services/`, método `public` nuevo de un `*Service`.
+- **Pruebas excluidas**: `tests/`, `*Test.php`.
+
+### Frontend (React, Vue y Svelte)
+
+- **Componente (C2)**: React, archivo `.tsx` o `.jsx` nuevo que exporta un componente `PascalCase` (`export function Nombre`, `export const Nombre =`, `export default function Nombre`); Vue, archivo `.vue` nuevo (el componente se llama como el archivo, o como su `name`); Svelte, archivo `.svelte` nuevo (el componente se llama como el archivo).
+- **Llamada a un endpoint (C1, lado cliente)**: `fetch(`, `axios.get(`, `api.post(`, `$fetch(` o `useFetch(`, un cliente generado. Los endpoints que viven en el frontend también son C1: `+server.ts` de SvelteKit, `server/api/` de Nuxt, `route.ts` de Next.js.
+- **Hook, store o acción (C7)**: hook de React o composable de Vue exportado (`use[A-Z]…`); acción nueva de un store (Zustand, Redux `createSlice`, Pinia `defineStore(`); store de Svelte exportado (`writable(`, `readable(`, `derived(`) o función exportada de un `.svelte.ts`.
+- **Contratos (C3, C8)**: `interface` o `type` `*Response`/`*Dto`/`*View` (salida) y `*Request`/`*Payload`/`*Input` (entrada); el objeto literal que se manda en `api.post(`/`put(`/`patch(`; un esquema `z.object(` de zod.
+- **Pruebas excluidas**: `*.test.*`, `*.spec.*`, `*.cy.*`, `__tests__/`, `e2e/`, `*.stories.*`.
+
+### Contratos y modelos (C3 salida, C8 entrada)
+
+Un campo es **obligatorio** si el lenguaje o el validador lo exige: no admite nulo, no tiene default, o lo marca `required`, `binding:"required"`, `@NotNull` o equivalente.
+
+- **.NET**: `record` o `class` `*Response`/`*Dto`/`*View` (salida) y `*Request`/`*Command`/`*Input` (entrada); `[FromBody]`, `[FromQuery]`, `[FromHeader]`, `[FromRoute]`; parámetros de la lambda del `Map*` o de la acción del controlador.
+- **Node y TypeScript**: `interface` o `type` como en el frontend; DTO de Nest con `class-validator`; esquemas de zod o el `schema: { body, querystring, response }` de Fastify.
+- **Python**: pydantic `BaseModel` (en FastAPI, el modelo del parámetro es entrada y `response_model=` es salida), `@dataclass`, `TypedDict`, serializers de DRF (`serializers.Serializer`, `ModelSerializer` y sus `fields`), formularios de Django o WTForms, `Schema` de marshmallow.
+- **Go**: `struct` con tags `json:"…"` (con `binding:"required"` de gin o `validate:"required"` marcando lo obligatorio). Lo que se decodifica (`json.NewDecoder(r.Body).Decode(`, `c.ShouldBindJSON(`, `c.Bind(`) es entrada; lo que se codifica (`json.NewEncoder(w).Encode(`, `c.JSON(`) es salida.
+- **Java y Kotlin**: `record`, `data class` y DTO `*Request`/`*Response`/`*Dto`; `@RequestBody`, `@RequestParam`, `@PathVariable`, `@RequestHeader`; obligatoriedad por `@NotNull`, `@NotBlank`, `required = true` o un tipo no nulo de Kotlin.
+- **Ruby**: strong params (`params.require(:x).permit(…)`) son la entrada; serializers (`ActiveModel::Serializer`, jbuilder, `as_json` con `only:`) son la salida.
+- **PHP**: Form Request (`class *Request extends FormRequest` y sus `rules()`; `required` es obligatorio) o `$request->validate([…])` son la entrada; los API Resources (`JsonResource` y su `toArray()`) son la salida.
+
+### Predicados (C9)
+
+- **.NET**: `.Where(` de LINQ o Entity Framework, `WHERE` en SQL de texto (Dapper, ADO.NET), y el constructor de consultas del proyecto (un `.Where…(` como `WhereEquals(` o `WhereLike(`, un `.And(` o un `.Filter(` agregado a través de él cuenta igual).
+- **Node y TypeScript**: `db.select(...).where(` (Drizzle, Knex, Kysely), `where:` de Prisma, TypeORM o Sequelize, `.filter(` sobre los resultados.
+- **Python**: ORM de Django (`.filter(`, `.exclude(`, `Q(`), SQLAlchemy (`.filter(`, `.filter_by(`, `select(...).where(`).
+- **Go**: GORM (`.Where(`, `.Scopes(`), `database/sql` o sqlx con SQL de texto, `sq.Eq{` de squirrel.
+- **Java y Kotlin**: JPA y Spring Data (un método derivado nuevo `findBy…And…`, `@Query("… WHERE …")`, `Specification`, `CriteriaBuilder`), `.where(` de jOOQ.
+- **Ruby**: ActiveRecord (`.where(`, `scope :`, `default_scope`).
+- **PHP**: Eloquent (`->where(`, `::where(`, `addGlobalScope(`) y el query builder (`DB::table(...)->where(`).
+- **SQL en texto, en cualquier lenguaje**: un `WHERE` o `AND` nuevo en un string, una vista o un procedimiento.
 
 ## Detección concreta
 
@@ -91,32 +177,32 @@ Sólo las reglas cuya extracción o cuyas excepciones no entran en la tabla. Lo 
 
 ### `SPEC-C1` — endpoints
 
-1. Extraer verbo + ruta del diff (backend .NET, plugin Bizuit, caller frontend, Express).
-2. Normalizar: quitar prefix `api/<app>/` o `api/`, normalizar params (`{id:int}` → `{id}`).
+1. Extraer verbo + ruta del diff, del lado del servidor (lo que registra la ruta) y del lado del cliente (lo que la llama), con los patrones de cada framework en «Patrones por familia de lenguaje». Lo que registra una ruta cuenta como endpoint sea cual sea el tipo del constructor: `endpoints.MapGet(` lo es aunque `endpoints` sea un constructor de endpoints propio del proyecto o de una plataforma. Una ruta declarada aparte de su handler (`urlpatterns`, `config/routes.rb`, `routes/api.php`) se arma con el prefijo de su grupo o recurso.
+2. Normalizar: quitar prefix `api/<app>/` o `api/`, normalizar params (`{id:int}`, `:id`, `<int:id>`, `{id}` → `{id}`).
 3. Grep case-insensitive en el body del spec por la ruta normalizada **O** por el handler name (`PrintBatch`, `GetPreview`, `ListPending`).
-4. **Excepciones**: endpoint cuyo cambio es sólo interno y su ruta ya estaba en el spec; endpoints de `tasks/todo.md` o de otra story; endpoints en archivos de test (`*Tests.cs`, `*.test.ts(x)`).
+4. **Excepciones**: endpoint cuyo cambio es sólo interno y su ruta ya estaba en el spec; endpoints de `tasks/todo.md` o de otra story; endpoints en archivos de prueba (los que excluye cada familia en «Patrones por familia de lenguaje»).
 
 ### `SPEC-C2` — componentes UI, y qué es un "wrapper trivial"
 
-1. Sólo `.tsx` **NEW file** (no MODIFIED). Extraer `export (default )?(function|const) ([A-Z][A-Za-z0-9]+)`.
-2. Si el archivo se exporta desde el barrel `index.ts` del feature → es público (mayor riesgo).
-3. Grep case-insensitive del `<PascalName>` en el body del spec.
-4. **Excepciones**: `__tests__/`, `*.stories.tsx`; y **wrapper trivial**, definido mecánicamente para que no sea una puerta abierta: **≤15 líneas de cuerpo, sin estado (`useState`/`useReducer`/store), sin llamada a API, y sólo re-export o composición directa de un componente ya existente**. Un componente que no cumple los cuatro criterios NO es wrapper trivial.
+1. Sólo archivo de componente **NEW** (no MODIFIED) en una extensión de UI: `.tsx`, `.jsx`, `.vue` o `.svelte`. Extraer el nombre del componente: en React, el `PascalName` de `export (default )?(function|const) ([A-Z][A-Za-z0-9]+)`; en Vue y Svelte, el nombre del archivo (o el `name` que declare el componente).
+2. Si el archivo se exporta desde el barrel (`index.ts`, `index.js`) del feature → es público (mayor riesgo).
+3. Grep case-insensitive del nombre del componente en el body del spec.
+4. **Excepciones**: archivos de prueba y de stories (`__tests__/`, `*.test.*`, `*.spec.*`, `*.stories.*`); y **wrapper trivial**, definido mecánicamente para que no sea una puerta abierta: **≤15 líneas de cuerpo, sin estado (estado local como `useState`/`useReducer`, `ref`/`reactive` o `$state`, ni un store), sin llamada a API, y sólo re-export o composición directa de un componente ya existente**. Un componente que no cumple los cuatro criterios NO es wrapper trivial.
 
 ### `SPEC-C3` — response shape (SALIDA)
 
-1. Candidatos: `record`/`class` de respuesta en `.cs` (nombre `*Response`/`*Dto`/`*View`, o declarado en un archivo que también tiene `Map(Get|Post|…)`), e `interface (\w+Response|\w+Dto|\w+View)` / `type (\w+Response|\w+Dto)` en `.ts(x)`.
+1. Candidatos: el tipo o modelo de salida de un endpoint, en cualquier lenguaje (nombre `*Response`/`*Dto`/`*View`, el modelo de salida que declara el framework, o el tipo declarado en el mismo archivo que el endpoint). Cómo se ve en cada uno: «Patrones por familia de lenguaje», Contratos y modelos.
 2. Extraer la lista de propiedades y compararla con el shape declarado en el spec (bloques `{ campoA: int, … }` o ejemplo JSON cerca de la mención del endpoint).
 3. Finding si el spec menciona el endpoint pero lista **menos campos o campos distintos** que el código.
 4. `SPEC-C3` cubre **sólo la salida**. La entrada es `SPEC-C8`.
 
 ### `SPEC-C8` — contrato de ENTRADA
 
-1. En `.cs`: `record (\w+Request|\w+Command|\w+Input)\s*\(` con su lista de parámetros; `[FromQuery]`/`[FromHeader]`/`[FromBody]` nuevos; parámetros nuevos en la lambda de un `Map(Get|Post|Put|Delete|Patch)`.
-2. En `.ts(x)`: `interface (\w+Request|\w+Payload|\w+Input)` y el objeto literal pasado a `api.post/put/patch(...)`.
-3. Por cada campo **obligatorio** (no nullable, sin default), grep de su nombre en el body de la story — también en `snake_case` y `camelCase`.
+1. Candidatos: el tipo de entrada de un endpoint (`*Request`/`*Command`/`*Input`/`*Payload` y su lista de campos), los parámetros nuevos de ruta, query, header o body, los parámetros nuevos del handler, y el objeto que manda el cliente. Cómo se ve en cada lenguaje: «Patrones por familia de lenguaje», Contratos y modelos.
+2. Distinguir obligatorio de opcional con lo que dice el lenguaje o el validador (no admite nulo, sin default, `required`, `binding:"required"`, `@NotNull`).
+3. Por cada campo **obligatorio**, grep de su nombre en el body de la story — también en `snake_case` y `camelCase`.
 4. Finding si el endpoint SÍ está documentado pero el campo obligatorio **no aparece**.
-5. **Excepciones**: campos opcionales (nullable o con default); campos de infraestructura ya convencionales en el repo (`tenantId` inyectado por `BizuitUserContext`, `CancellationToken`).
+5. **Excepciones**: campos opcionales (nullable o con default); campos de infraestructura que inyecta el framework o el contexto de la sesión y que ya son convención en el repo: el inquilino o el usuario tomados de la sesión, el token de cancelación (`CancellationToken`, `context.Context`, `AbortSignal`), el request o el contexto HTTP, las dependencias inyectadas.
 
 ### `SPEC-C4` — condición compuesta (alcance acotado)
 
@@ -133,14 +219,14 @@ Sólo las reglas cuya extracción o cuyas excepciones no entran en la tabla. Lo 
 
 ### `SPEC-C7` — hooks, store actions y servicios (y su desempate con `SPEC-C2`)
 
-1. Sobre archivos agregados **o modificados**, extraer los símbolos exportados NO-componente que describe la tabla.
+1. Sobre archivos agregados **o modificados**, extraer los símbolos exportados NO-componente que describe la tabla, con los patrones de cada lenguaje en «Patrones por familia de lenguaje» («público» es lo que el lenguaje expone: `public`, `export`, mayúscula inicial en Go, sin `_` adelante en Python, arriba de `private` en Ruby).
 2. Grep case-insensitive del nombre del símbolo en el body de la story.
-3. **Excepciones**: símbolos en `__tests__/`, `*.test.ts(x)`, `*Tests.cs`; helpers `private` o no exportados; renombres donde el nombre viejo sí está en el spec.
-4. 🔴 **Regla de desempate con `SPEC-C2`** (para que un archivo no produzca dos findings por un solo pecado): si el símbolo es un **componente PascalCase en `.tsx`** → `SPEC-C2`. En cualquier otro caso → `SPEC-C7`. Nunca los dos sobre el mismo símbolo.
+3. **Excepciones**: símbolos en archivos de prueba (los que excluye cada familia); helpers privados o no exportados; renombres donde el nombre viejo sí está en el spec.
+4. 🔴 **Regla de desempate con `SPEC-C2`** (para que un archivo no produzca dos findings por un solo pecado): si el símbolo es un **componente de UI** (el componente de un archivo `.tsx`, `.jsx`, `.vue` o `.svelte`) → `SPEC-C2`. Todo lo demás → `SPEC-C7`. Nunca los dos sobre el mismo símbolo.
 
 ### `SPEC-C9` — filtros y scoping
 
-1. Tomar los **predicados agregados por el diff** (no los preexistentes) en archivos que construyen consultas.
+1. Tomar los **predicados agregados por el diff** (no los preexistentes) en archivos que construyen consultas, con el ORM, el constructor de consultas del proyecto o SQL de texto (por lenguaje en «Patrones por familia de lenguaje»).
 2. Extraer el campo del predicado y grep en el body de la story por ese nombre **y por su traducción de negocio** (`tenant`/`inquilino`, `deleted`/`borrado`, `activo`, `estado`).
 3. Finding sólo si **0 matches** Y el resultado de esa consulta llega a una respuesta HTTP o a la UI.
 4. **Excepciones**: predicados sobre la clave primaria del propio lookup (`Id == id`); filtros dentro de tests; predicados que ya existían y sólo se reordenaron o reformatearon.
@@ -185,7 +271,7 @@ Sólo las reglas cuya extracción o cuyas excepciones no entran en la tabla. Lo 
 
 1. Aplicar **`SPEC-C6`** (auto-chequeo de insumos). Si dispara → reportar INCONCLUSO y terminar.
 2. Leer `story_path`: frontmatter + body + ACs numerados.
-3. Del `proposed_diff` (o del plan textual del dev agent) extraer: endpoints, componentes PascalCase, hooks/store actions/servicios, records/DTOs de entrada y de salida, exception types, y predicados de consulta.
+3. Del `proposed_diff` (o del plan textual del dev agent) extraer: endpoints, componentes de UI, hooks/store actions/servicios, records/DTOs de entrada y de salida, exception types, y predicados de consulta.
 4. Aplicar `SPEC-C1`, `C2`, `C3`, `C4`, `C5`, `C7`, `C8`, `C9`.
 5. Aplicar `SPEC-W4` (degradación de `C4`), `SPEC-W6` (marcadores de exención) y `SPEC-W7` (campos extra).
 6. Reportar ANTES de proceder a coding.
@@ -269,7 +355,7 @@ regla correctamente pero escribirla sin corchetes y poner entre corchetes las qu
 
 - **NO valida tests** (eso es `tycon-plugin-tests-coverage` + `tycon-ac-coverage-checker`).
 - **NO valida wiring** (mount/callsite — eso es `tycon-feature-wiring-checker`).
-- **NO valida convenciones de código** (eso es `tycon-plugin-{dotnet|react}-conventions`).
+- **NO valida convenciones de código** (eso es de los revisores de convenciones de cada stack).
 - **NO bloquea WARNINGs** (`SPEC-W1..W7` son advisory).
 - **NO reescribe el spec** — solo reporta gaps; el dev/agent humano actualiza la story.
 - **NO emite findings sin rule ID.**

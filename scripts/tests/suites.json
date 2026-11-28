@@ -3424,6 +3424,12 @@
       "requiere": []
     },
     {
+      "__nota": "el revisor spec-first y su sección del catálogo no nombran a una organización, un cliente ni un tipo de su framework, y su sección de patrones sigue cubriendo cada familia de lenguaje (.NET, Node, Python, Go, Java y Kotlin, Ruby, PHP, frontend, contratos y predicados).",
+      "raiz": "arnes",
+      "ruta": "tests/spec-first-generic.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.5: cada skill de terceros sigue estando en su origen, en el commit y con el árbol del manifiesto. Con red (GitHub); sin red sale NO MEDIDO, nunca verde.",
       "raiz": "arnes",
       "ruta": "tests/third-party-origin.test.sh",
