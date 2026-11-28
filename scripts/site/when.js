@@ -70,4 +70,21 @@ function conMomentos(html) {
   return String(html).replace(MARCA, (m, iso, forma) => (FORMAS.includes(forma) ? momento(iso, { forma }) : ''));
 }
 
-module.exports = { momento, marca, marcaSiTieneHora, conMomentos, instante, textoUtc, FORMAS };
+// Un día del calendario («AAAA-MM-DD», el que anotó una máquina) no es un instante: se dice con el mismo formato que
+// los momentos del sitio, pero sin pasarlo a ninguna zona. El servidor lo arma en UTC, así el día nunca se corre.
+const FORMAS_DE_DIA = Object.freeze({
+  diaMes: { day: 'numeric', month: 'short', timeZone: 'UTC' },
+  fecha: { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' },
+});
+
+/** Un día en el idioma de la página («27 nov», «Nov 27»; con `fecha`, con el año); lo que no es un día queda como vino. */
+function textoDia(dia, idioma, forma = 'diaMes') {
+  const opciones = FORMAS_DE_DIA[forma];
+  if (!opciones) throw new TypeError(`when.js: forma de día desconocida «${forma}»`);
+  const s = String(dia == null ? '' : dia);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
+  const d = new Date(`${s}T12:00:00Z`);
+  return Number.isFinite(d.getTime()) ? new Intl.DateTimeFormat(idioma === 'en' ? 'en' : 'es', opciones).format(d) : s;
+}
+
+module.exports = { momento, marca, marcaSiTieneHora, conMomentos, textoDia, instante, textoUtc, FORMAS };

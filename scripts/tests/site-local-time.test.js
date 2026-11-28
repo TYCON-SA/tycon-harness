@@ -74,3 +74,17 @@ test('L4 Pagina_LasBandasEnLaHoraDeQuienMira — sin «UTC» suelto en el texto 
   assert.match(banda[1], /<time datetime="2026-11-28T02:00:00\.000Z" data-forma="fechaHora">2026-11-28 02:00 UTC<\/time>/);
   assert.doesNotMatch(html, /\u0001/, 'ninguna marca queda en la página');
 });
+
+// 🔴 Falla con: tres formatos para el mismo día en Horas (día/mes, mes-día y año-mes-día completo), y con los dos
+// primeros no se sabe cuál es el mes. Un día del calendario se dice con el mismo formato del sitio (el mes en letras), sin pasarlo
+// a ninguna zona: es el día que anotó la máquina.
+test('L5 Dia_UnSoloFormato_ConElMesEnLetras — sin correrse de fecha en ninguna zona', () => {
+  assert.strictEqual(W.textoDia('2026-11-27', 'es'), '27 nov');
+  assert.strictEqual(W.textoDia('2026-11-27', 'en'), 'Nov 27');
+  assert.strictEqual(W.textoDia('2026-11-27', 'es', 'fecha'), '27 nov 2026');
+  assert.strictEqual(W.textoDia('2026-11-27', 'en', 'fecha'), 'Nov 27, 2026');
+  assert.strictEqual(W.textoDia('2026-01-01', 'es'), '1 ene', 'el primero del año no se corre al 31');
+  assert.strictEqual(W.textoDia('no es un día', 'es'), 'no es un día', 'lo que no es un día queda como vino');
+  const f = formateador();
+  assert.strictEqual(W.textoDia('2026-11-27', 'es'), f('2026-11-27T12:00:00Z', 'diaMes', 'es', 'UTC'), 'el mismo formato que el navegador');
+});
