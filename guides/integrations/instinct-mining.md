@@ -1,5 +1,7 @@
 # instinct-mining — lo que el equipo repite, convertido en reglas
 
+En inglés: [instinct-mining.en.md](instinct-mining.en.md).
+
 **Para qué**: el arnés aprende del trabajo de todo el equipo, sin depender de que el agente se acuerde de guardar algo
 en la memoria. Lo que varias máquinas repiten se propone como regla, una persona la aprueba en el sitio de la
 organización y todas las máquinas la reciben.

@@ -1,5 +1,7 @@
 # Azure DevOps — por qué el bloque de reglas dice lo que dice
 
+En inglés: [ado-queue-and-listings.en.md](ado-queue-and-listings.en.md).
+
 > **Qué es este documento.** Las reglas de Azure DevOps viven en `integrations/azure-devops/rules.md` y el agente
 > las ve la primera vez que usa esa CLI en una sesión, sólo en las organizaciones que eligieron Azure DevOps. Antes
 > eran el bloque `claude-md-blocks/ado-runs-list-lag.md`, que se cargaba **entero, en cada sesión, en cada máquina del

@@ -1,5 +1,7 @@
 # Solidtime — el registro de horas con la instancia de tu organización
 
+En inglés: [solidtime.en.md](solidtime.en.md).
+
 Una integración opcional. Si tu organización eligió Solidtime como herramienta de horas, el arnés abre, mantiene y
 cierra una entrada de tiempo en su instancia mientras trabajás con una historia. Ninguna historia se frena por esto: si
 falta configurar algo o la instancia no contesta, lo dice en una línea y sigue.

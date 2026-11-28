@@ -1,5 +1,7 @@
 # Engram — Workflow TYCON
 
+En inglés: [engram-workflow.en.md](engram-workflow.en.md).
+
 Guía team-wide para usar **engram** (memoria persistente del arnés — la misma bajo Claude Code
 y Codex) en todos los proyectos del equipo. Esta convención es común a Pacara, Totora, FRESNO, los repos de la plataforma, Yatay y cualquier otro repo que tenga `.engram/` versionado.
 
@@ -369,7 +371,7 @@ node <clon del arnés>/scripts/lib/manifest-engram.js repair --apply --repo <el 
 git commit …          # de nuevo: la reparación deja el índice stageado
 ```
 
-**Qué hace `reparar`**: por cada archivo sin entrada busca la entrada **exacta** que engram escribió
+**Qué hace `repair`**: por cada archivo sin entrada busca la entrada **exacta** que engram escribió
 alguna vez, recorriendo toda la historia de git del índice —incluidos el otro lado de un merge y las
 ramas sin mergear—, y sólo si nadie la tuvo nunca la reconstruye contando el propio chunk. **Nunca
 inventa** (lo ilegible lo dice y no lo toca), **nunca borra** (una entrada cuyo archivo no está, o

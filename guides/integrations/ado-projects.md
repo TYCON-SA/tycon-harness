@@ -1,5 +1,7 @@
 # Integración Azure DevOps — work items por story
 
+En inglés: [ado-projects.en.md](ado-projects.en.md).
+
 Esta guía cubre el puente entre las stories Mary+GOLD y los work items (WI) de Azure
 DevOps: **al crear una story se crea automáticamente su WI en ADO**, y los work items se
 transicionan a lo largo del ciclo de vida del pipeline.
