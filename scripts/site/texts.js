@@ -313,7 +313,7 @@ const TEXTOS = {
   'proyectos.est.sinRango': { es: 'sin rango', en: 'no range' },
   'proyectos.est.encima': { es: 'encima por {por}', en: 'above by {por}' },
   'proyectos.est.debajo': { es: 'debajo por {por}', en: 'below by {por}' },
-  'proyectos.est.abierta': { es: 'abierta: faltan {n}', en: 'open: {n} missing' },
+  'proyectos.est.abierta': { es: 'abierta: faltan {n}', en: 'open: {n} left', uno: { es: 'abierta: falta 1', en: 'open: 1 left' } },
   'proyectos.est.totalDelProducto': { es: 'Total del producto', en: 'Product total' },
   'proyectos.est.parcial': { es: '(parcial: falta alguna épica)', en: '(partial: an epic is missing)' },
   'proyectos.est.parcialAbierta': { es: '(parcial: alguna épica sigue abierta)', en: '(partial: an epic is still open)' },
@@ -484,10 +484,10 @@ const TEXTOS = {
   'corridas.sinBuzon': { es: 'sin depósito configurado: no medido', en: 'no run storage set up: not measured' },
   'corridas.falla': { es: 'no se pudo armar la vista de ejecuciones', en: 'the runs view could not be built' },
   'corridas.fallaCodigo': { es: 'no se pudo armar la vista de ejecuciones (código {codigo})', en: 'the runs view could not be built (code {codigo})' },
-  'corridas.rearmado': { es: 'No se pudo rearmar la vista de ejecuciones desde {desde} UTC (código {codigo}).', en: 'The runs view could not be rebuilt since {desde} UTC (code {codigo}).' },
-  'corridas.rearmadoSeMuestra': { es: ' Se muestra la armada el {generado} UTC, entera.', en: ' The one built on {generado} UTC is shown, complete.' },
+  'corridas.rearmado': { es: 'No se pudo rearmar la vista de ejecuciones desde {desde} (código {codigo}).', en: 'The runs view could not be rebuilt since {desde} (code {codigo}).' },
+  'corridas.rearmadoSeMuestra': { es: ' Se muestra la armada el {generado}, entera.', en: ' The one built on {generado} is shown, complete.' },
   'corridas.fichasDeLaNoche': { es: 'Estas fichas son de la noche y no siguen el filtro: cuentan todas las ejecuciones que leyó el tablero de la noche, con la fecha de su fuente.', en: 'These cards are from last night and do not follow the filter: they count every run the nightly dashboard read, with the date of their source.' },
-  'corridas.guardada': { es: 'Se muestra la vista guardada el {generado} UTC; se actualiza sola cuando termine de bajar el depósito entero.', en: 'Showing the view saved on {generado} UTC; it updates itself once the run storage finishes downloading in full.' },
+  'corridas.guardada': { es: 'Se muestra la vista guardada el {generado}; se actualiza sola cuando termine de bajar el depósito entero.', en: 'Showing the view saved on {generado}; it updates itself once the run storage finishes downloading in full.' },
   'corridas.textosOcupado': { es: 'hay muchos cambios de ejecuciones bajándose ahora: probá de nuevo en un rato', en: 'many run changes are being downloaded right now: try again in a while' },
   'corridas.textosVuelven': { es: 'los cambios de esta ejecución vuelven cuando termine de armarse la vista', en: 'the changes of this run come back once the view finishes building' },
   'corridas.textosNoDisponibles': { es: 'los cambios de esta ejecución no están disponibles hasta el próximo armado de la vista', en: 'the changes of this run are not available until the view is built again' },
@@ -2950,7 +2950,15 @@ function problemasDeLaTabla(tabla) {
       if (typeof v[i] !== 'string' || !v[i].trim()) out.push(`${k}: falta el texto en «${i}»`);
       else if (v[i].includes('<')) out.push(`${k}: el texto en «${i}» trae HTML`);
     }
-    for (const i of Object.keys(v)) if (!IDIOMAS.includes(i)) out.push(`${k}: idioma desconocido «${i}»`);
+    // la forma `uno` (el singular, cuando `n` es 1): los dos idiomas, sin HTML, los mismos valores, y sólo en un texto con {n}
+    if (Object.prototype.hasOwnProperty.call(v, 'uno')) {
+      const u = v.uno;
+      if (!u || typeof u !== 'object' || IDIOMAS.some((i) => typeof u[i] !== 'string' || !u[i].trim()) || Object.keys(u).some((i) => !IDIOMAS.includes(i))) out.push(`${k}: la forma «uno» no es { es, en }`);
+      else if (IDIOMAS.some((i) => u[i].includes('<'))) out.push(`${k}: la forma «uno» trae HTML`);
+      else if (valoresDe(u.es).join(',') !== valoresDe(u.en).join(',')) out.push(`${k}: la forma «uno» no tiene los mismos valores en los dos idiomas`);
+      if (typeof v.es === 'string' && !v.es.includes('{n}')) out.push(`${k}: la forma «uno» sólo va en un texto con {n}`);
+    }
+    for (const i of Object.keys(v)) if (!IDIOMAS.includes(i) && i !== 'uno') out.push(`${k}: idioma desconocido «${i}»`);
     if (typeof v.es === 'string' && typeof v.en === 'string' && valoresDe(v.es).join(',') !== valoresDe(v.en).join(',')) out.push(`${k}: los valores con nombre no son los mismos en los dos idiomas (${valoresDe(v.es).join(', ') || 'ninguno'} / ${valoresDe(v.en).join(', ') || 'ninguno'})`);
   }
   return out;
@@ -2963,7 +2971,9 @@ function problemasDeLaTabla(tabla) {
 function t(idioma, clave, valores = {}) {
   const e = TEXTOS[clave];
   if (!e) throw new Error(`texts.js: no hay texto para la clave «${clave}»`);
-  const s = e[IDIOMAS.includes(idioma) ? idioma : POR_DEFECTO];
+  // una clave con forma `uno` la usa cuando la cantidad `n` es 1 («1 tarea», no «1 tareas»)
+  const forma = e.uno && Number(valores.n) === 1 && String(valores.n).trim() !== '' ? e.uno : e;
+  const s = forma[IDIOMAS.includes(idioma) ? idioma : POR_DEFECTO];
   return s.replace(/\{([A-Za-z][A-Za-z0-9_]*)\}/g, (m, n) => (Object.prototype.hasOwnProperty.call(valores, n) ? String(valores[n]) : m));
 }
 

@@ -47,8 +47,8 @@ Es una guía, no una lista cerrada. La última columna es lo que **no** se marca
 | C / C++ | valor de retorno sin mirar (`write`, `close`, `fclose`, `malloc`); `catch (...) {}`; `std::async` con el futuro descartado (se espera, pero su excepción se pierde) | `std::thread::detach` | devolver `0`/`-1` sin registro; `errno` sin mirar | descarte con `(void)` y su razón escrita |
 | Bash / sh | `\|\| true` o `set +e` sobre un paso que importa; `2>/dev/null` que además se lleva el único aviso de un fallo; `cmd \| tail` sin `pipefail`, que esconde el código de salida de `cmd` | `cmd &` sin `wait` ni mirar `$?` | `${x:-valor}` después de un comando que falló; `$(cmd)` vacío tomado como «no hay» | `rm -f tmp \|\| true` en una limpieza; `command -v x >/dev/null 2>&1` para preguntar si existe; `grep -q`, `grep -c … \|\| true` o `diff … \|\| true` cuyo «no encontré» o «distinto» es la respuesta; `2>/dev/null` sobre algo cuyo código de salida sí se mira (`git rev-parse … 2>/dev/null \|\| …`) |
 
-Los lenguajes que el arnés reconoce como código están en `code-files.js` (`SOURCE_EXTS` y los guiones `.sh`). Rust,
-PHP, C y C++ no están ahí: llegan a este revisor cuando la organización suma su terminación en
+Los lenguajes que el arnés reconoce como código están en `code-files.js` (`SOURCE_EXTS` y los guiones `.sh`). PHP,
+C y C++ no están ahí: llegan a este revisor cuando la organización suma su terminación en
 `team-repos.json → stack.code_extensions`.
 
 ## Cuándo NO marcar (falsos positivos típicos)
