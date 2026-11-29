@@ -1,5 +1,7 @@
 # Protocolo de governance ACCOV-C7..C10 — cierre de story
 
+En inglés: [accov-governance-protocol.en.md](accov-governance-protocol.en.md).
+
 > **Extraído de `tycon-ac-coverage-checker.md` el 2026-06-09**: estas 4 reglas
 > son protocolo de CIERRE de story (self-audit,
 > meta-audit, convergencia, checklist-manual prohibido), no checks de cobertura
