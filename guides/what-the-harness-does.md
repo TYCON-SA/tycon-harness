@@ -1,5 +1,7 @@
 # Qué hace el arnés — el recorrido
 
+En inglés: [what-the-harness-does.en.md](what-the-harness-does.en.md).
+
 Todo el arnés existe por un enemigo con tres caras, y las tres son la misma cosa: **algo que tenía
 que acordarse, y no se acordó.**
 
