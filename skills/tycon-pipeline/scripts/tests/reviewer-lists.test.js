@@ -146,6 +146,16 @@ const DISPAROS = {
     const s = l.samples.find((x) => !cf().isTestFile(x) && !cf().isE2eSpec(x));
     return s && IMPORTS[l.id] ? { [s]: IMPORTS[l.id] } : null;
   },
+  // un archivo de código (no de prueba) que traga un error con la forma de su lenguaje; en bash, cualquier guion
+  'tycon-silent-failure-hunter': (l) => {
+    const TRAGA = {
+      csharp: 'try { Guardar(); } catch { }\n', typescript: 'try { guardar(); } catch { }\n',
+      python: 'try:\n    guardar()\nexcept Exception:\n    pass\n', go: 'if err := guardar(); err != nil {\n\treturn nil\n}\n',
+      'java-kotlin': 'try { guardar(); } catch (Exception e) { }\n', rust: 'let _ = guardar();\n', bash: 'cp a b 2>/dev/null || true\n',
+    };
+    const s = l.samples.find((x) => !cf().isTestFile(x) && !cf().isE2eSpec(x));
+    return s && TRAGA[l.id] ? { [s]: TRAGA[l.id] } : null;
+  },
   // una prueba de punta a punta
   'tycon-e2e-realness-checker': (l) => {
     const s = l.samples.find((x) => cf().isE2eSpec(x));
