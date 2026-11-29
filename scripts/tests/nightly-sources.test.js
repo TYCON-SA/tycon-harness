@@ -1254,7 +1254,10 @@ function diffReal() {
   return d;
 }
 
-const EXCLUIDOS = ['pipelines/operations/github/README.md', 'pipelines/operations/examples/operations.json'];
+// el NOTICE y el registro de terceros acreditan a cada tercero con la dirección de su repo (`https://github.com/…`): es
+// un crédito, no un uso de la plataforma
+const EXCLUIDOS = ['pipelines/operations/github/README.md', 'pipelines/operations/examples/operations.json', 'NOTICE',
+  'scripts/publishing/third-party-skills.json'];
 
 /** Las líneas agregadas a un archivo del núcleo que nombran una plataforma. */
 /**

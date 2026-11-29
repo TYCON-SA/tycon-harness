@@ -1,5 +1,7 @@
 # clocki — Time tracking automático en Clockify
 
+En inglés: [clocki-tracking.en.md](clocki-tracking.en.md).
+
 Skill + hooks que abren y cierran entries de tiempo en Clockify cuando trabajás sobre algo (una story, un fix, un refactor, una sesión de planning). Diseñado para que el equipo TYCON tenga tracking transparente, sin fricción y cross-platform (Mac/Linux/Windows).
 
 ## Cómo funciona

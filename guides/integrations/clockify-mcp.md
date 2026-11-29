@@ -1,5 +1,7 @@
 # Clockify MCP Server
 
+En inglés: [clockify-mcp.en.md](clockify-mcp.en.md).
+
 MCP server opcional para integrar Clockify (tracking de horas) con Claude Code. Permite que el agente liste workspaces/projects/tasks, consulte time entries, genere summary reports y administre tracking conversacional desde cualquier proyecto.
 
 Implementación elegida: **[aslamanver/mcp_clockify](https://github.com/aslamanver/mcp_clockify)** — Node-based, distribución via npm, cobertura amplia de la API (time entries + projects + tasks + workspaces).

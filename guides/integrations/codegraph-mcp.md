@@ -1,5 +1,7 @@
 # CodeGraph MCP — índice de código para los agentes
 
+En inglés: [codegraph-mcp.en.md](codegraph-mcp.en.md).
+
 Setup de **CodeGraph** ([@colbymchenry/codegraph](https://www.npmjs.com/package/@colbymchenry/codegraph))
 como MCP server en Claude Code. CodeGraph indexa el codebase con tree-sitter y arma un
 **grafo semántico** (símbolos, call graph, dependencias) en una SQLite local. Los agentes

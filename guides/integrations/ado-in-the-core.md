@@ -1,5 +1,7 @@
 # Azure DevOps en los textos del núcleo
 
+En inglés: [ado-in-the-core.en.md](ado-in-the-core.en.md).
+
 Los textos del núcleo (guías, pasos, skills y comandos) hablan de la plataforma del equipo: el pedido de trabajo, el
 pedido de cambio, la CI. Lo que es sólo de Azure DevOps —sus comandos, sus direcciones, sus campos— vive acá, cada
 cosa con el texto que la nombra; el de GitHub, en `github-platform.md`. Cada sección trae los renglones tal como
