@@ -1,5 +1,7 @@
 # Las guías, los paquetes y la configuración
 
+En inglés: [guides.en.md](guides.en.md).
+
 Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada una dice **qué es** la pieza,
 **por qué existe**, **quién la usa** y **dónde se prueba**. El detalle de cada pieza está en
 [la guía de detalle](../maintaining/pieces-in-detail.md), bajo el mismo título.
