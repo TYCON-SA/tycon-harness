@@ -69,31 +69,31 @@ new one, until it is retired.
 
 ## Guides, packs and configuration
 
-In [pieces/guides.md](pieces/guides.md):
+In [pieces/guides.en.md](pieces/guides.en.md):
 
-- [guides/harness-pieces.md](pieces/guides.md#guidesharness-piecesmd)
-- [guides/what-the-harness-does.md](pieces/guides.md#guideswhat-the-harness-doesmd)
-- [artifacts/mapa-arnes.html](pieces/guides.md#artifactsmapa-arneshtml)
-- [story-format.md](pieces/guides.md#story-formatmd)
-- [guides/integrations/engram-workflow.md](pieces/guides.md#guidesintegrationsengram-workflowmd)
-- [guides/git-commit-conventions.md](pieces/guides.md#guidesgit-commit-conventionsmd)
-- [guides/workflow-orchestration.md](pieces/guides.md#guidesworkflow-orchestrationmd)
-- [packs/bizuit/guides/bizuit-plugin-dotnet.md](pieces/guides.md)
-- [packs/bizuit/guides/bizuit-plugin-react.md](pieces/guides.md)
-- [packs/bizuit/guides/bizuit-plugin-nextjs.md](pieces/guides.md)
-- [packs/bizuit/guides/bizuit-bpmn-spec-contract.md](pieces/guides.md)
-- [guides/agent-architecture.md](pieces/guides.md#guidesagent-architecturemd)
-- [packs/ (agent-skills) — reviewer packs](pieces/guides.md#packs-agent-skills--paquetes-de-revisores)
-- [scripts/lib/tycon-config.js + team-profile.json — the harness configuration](pieces/guides.md#scriptslibtycon-configjs--team-profilejson--la-configuración-del-arnés)
-- [guides/reviewer-rules.md](pieces/guides.md#guidesreviewer-rulesmd)
-- [guides/maintaining/bmad-contract.md](pieces/guides.md#guidesmaintainingbmad-contractmd)
-- [guides/advisor-rules-catalog.md](pieces/guides.md#guidesadvisor-rules-catalogmd)
-- [guides/accov-governance-protocol.md](pieces/guides.md#guidesaccov-governance-protocolmd)
-- [guides/guide-update-proposals.md](pieces/guides.md#guidesguide-update-proposalsmd)
-- [packs/bizuit/guides/dotnet-hooks.md](pieces/guides.md#packsbizuitguidesdotnet-hooksmd)
-- [guides/definition-of-done.md](pieces/guides.md#guidesdefinition-of-donemd)
-- [guides/test-execution-discipline.md](pieces/guides.md#guidestest-execution-disciplinemd)
-- [guides/git-worktrees.md](pieces/guides.md#guidesgit-worktreesmd) _(guides/git-worktrees.md + scripts/tools/tycon-worktree.sh)_
+- [guides/harness-pieces.md](pieces/guides.en.md#guidesharness-piecesmd)
+- [guides/what-the-harness-does.md](pieces/guides.en.md#guideswhat-the-harness-doesmd)
+- [artifacts/mapa-arnes.html](pieces/guides.en.md#artifactsmapa-arneshtml)
+- [story-format.md](pieces/guides.en.md#story-formatmd)
+- [guides/integrations/engram-workflow.md](pieces/guides.en.md#guidesintegrationsengram-workflowmd)
+- [guides/git-commit-conventions.md](pieces/guides.en.md#guidesgit-commit-conventionsmd)
+- [guides/workflow-orchestration.md](pieces/guides.en.md#guidesworkflow-orchestrationmd)
+- [packs/bizuit/guides/bizuit-plugin-dotnet.md](pieces/guides.en.md)
+- [packs/bizuit/guides/bizuit-plugin-react.md](pieces/guides.en.md)
+- [packs/bizuit/guides/bizuit-plugin-nextjs.md](pieces/guides.en.md)
+- [packs/bizuit/guides/bizuit-bpmn-spec-contract.md](pieces/guides.en.md)
+- [guides/agent-architecture.md](pieces/guides.en.md#guidesagent-architecturemd)
+- [packs/ (agent-skills) — reviewer packs](pieces/guides.en.md#packs-agent-skills--reviewer-packs)
+- [scripts/lib/tycon-config.js + team-profile.json — the harness configuration](pieces/guides.en.md#scriptslibtycon-configjs--team-profilejson--the-harness-configuration)
+- [guides/reviewer-rules.md](pieces/guides.en.md#guidesreviewer-rulesmd)
+- [guides/maintaining/bmad-contract.md](pieces/guides.en.md#guidesmaintainingbmad-contractmd)
+- [guides/advisor-rules-catalog.md](pieces/guides.en.md#guidesadvisor-rules-catalogmd)
+- [guides/accov-governance-protocol.md](pieces/guides.en.md#guidesaccov-governance-protocolmd)
+- [guides/guide-update-proposals.md](pieces/guides.en.md#guidesguide-update-proposalsmd)
+- [packs/bizuit/guides/dotnet-hooks.md](pieces/guides.en.md#packsbizuitguidesdotnet-hooksmd)
+- [guides/definition-of-done.md](pieces/guides.en.md#guidesdefinition-of-donemd)
+- [guides/test-execution-discipline.md](pieces/guides.en.md#guidestest-execution-disciplinemd)
+- [guides/git-worktrees.md](pieces/guides.en.md#guidesgit-worktreesmd) _(guides/git-worktrees.md + scripts/tools/tycon-worktree.sh)_
 
 ## CI controls, versions and deployments
 
@@ -156,21 +156,21 @@ In [pieces/nightly.en.md](pieces/nightly.en.md):
 
 ## Integrations and maintainer guides
 
-In [pieces/integrations.md](pieces/integrations.md):
+In [pieces/integrations.en.md](pieces/integrations.en.md):
 
-- [guides/integrations/ado-queue-and-listings.md](pieces/integrations.md#guidesintegrationsado-queue-and-listingsmd)
-- [guides/integrations/clockify-mcp.md](pieces/integrations.md#guidesintegrationsclockify-mcpmd)
-- [guides/integrations/clocki-tracking.md](pieces/integrations.md#guidesintegrationsclocki-trackingmd)
-- [guides/integrations/codegraph-mcp.md](pieces/integrations.md#guidesintegrationscodegraph-mcpmd)
-- [guides/signed-scope-guardrails.md](pieces/integrations.md#guidessigned-scope-guardrailsmd)
-- [guides/integrations/ado-projects.md](pieces/integrations.md#guidesintegrationsado-projectsmd)
-- [guides/safety-guard.md](pieces/integrations.md#guidessafety-guardmd)
-- [guides/maintaining/context-budget.md](pieces/integrations.md#guidesmaintainingcontext-budgetmd)
-- [guides/maintaining/skill-scout.md](pieces/integrations.md#guidesmaintainingskill-scoutmd)
-- [guides/maintaining/rules-distill.md](pieces/integrations.md#guidesmaintainingrules-distillmd)
-- [guides/maintaining/harness-audit.md](pieces/integrations.md#guidesmaintainingharness-auditmd)
-- [guides/integrations/instinct-mining.md](pieces/integrations.md#guidesintegrationsinstinct-miningmd)
-- [guides/harness-cost-tiering.md](pieces/integrations.md#guidesharness-cost-tieringmd)
+- [guides/integrations/ado-queue-and-listings.md](pieces/integrations.en.md#guidesintegrationsado-queue-and-listingsmd)
+- [guides/integrations/clockify-mcp.md](pieces/integrations.en.md#guidesintegrationsclockify-mcpmd)
+- [guides/integrations/clocki-tracking.md](pieces/integrations.en.md#guidesintegrationsclocki-trackingmd)
+- [guides/integrations/codegraph-mcp.md](pieces/integrations.en.md#guidesintegrationscodegraph-mcpmd)
+- [guides/signed-scope-guardrails.md](pieces/integrations.en.md#guidessigned-scope-guardrailsmd)
+- [guides/integrations/ado-projects.md](pieces/integrations.en.md#guidesintegrationsado-projectsmd)
+- [guides/safety-guard.md](pieces/integrations.en.md#guidessafety-guardmd)
+- [guides/maintaining/context-budget.md](pieces/integrations.en.md#guidesmaintainingcontext-budgetmd)
+- [guides/maintaining/skill-scout.md](pieces/integrations.en.md#guidesmaintainingskill-scoutmd)
+- [guides/maintaining/rules-distill.md](pieces/integrations.en.md#guidesmaintainingrules-distillmd)
+- [guides/maintaining/harness-audit.md](pieces/integrations.en.md#guidesmaintainingharness-auditmd)
+- [guides/integrations/instinct-mining.md](pieces/integrations.en.md#guidesintegrationsinstinct-miningmd)
+- [guides/harness-cost-tiering.md](pieces/integrations.en.md#guidesharness-cost-tieringmd)
 
 ## Measurement: the bench, metrics, the office and the dashboard
 
