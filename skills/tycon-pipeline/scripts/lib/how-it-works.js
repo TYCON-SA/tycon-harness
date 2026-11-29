@@ -269,6 +269,18 @@ const STORY_CONDITIONALS = Object.freeze([
     probes: { yes: { files: ['database/014_cobros.sql'] }, no: { files: ['src/a.js', 'docs/consultas.sql'] } } },
 ]);
 
+// la misma sección del mismo paso: el mismo archivo y el mismo ancla
+const mismaSeccion = (a, b) => a.code === b.code && (a.anchor || null) === (b.anchor || null);
+
+/**
+ * Las piezas «según la historia» de un paso. Una que hace lo mismo que una pieza de la organización a la vista en ese
+ * paso (la misma sección) no se muestra: sería la misma acción dos veces, y la de la organización ya dice su condición.
+ */
+function piezasDeLaHistoria(paso, piezasDeLaOrg) {
+  return STORY_CONDITIONALS.filter((c) => c.steps.includes(paso) && !(piezasDeLaOrg || []).some((o) => mismaSeccion(o, c)))
+    .map((c) => ({ id: c.id, code: c.code, anchor: c.anchor || null, guide: c.guide, textKey: c.textKey }));
+}
+
 /** Corre la función que decide una fila con una historia de juguete; devuelve true/false o tira. */
 function decideRow(row, probe, treeDir) {
   const mod = require(path.join(treeDir, row.decider.module));
@@ -499,7 +511,7 @@ function buildModel({ treeDir, profileDir = null, profileState = null, profileRe
       ...s, reviewers: bloque, controls: [...propios.values()],
       orgPiecesDeclared: declaradas.length,
       orgPieces: declaradas.filter((f) => !piezaApagada(f)).map((f) => ({ id: f.id, integration: f.timeTool ? (toolLabel ? org.timeTracking : null) : f.integration, timeTool: Boolean(f.timeTool), textKey: f.textKey, code: f.code, anchor: f.anchor || null })),
-      storyPieces: STORY_CONDITIONALS.filter((c) => c.steps.includes(s.id)).map((c) => ({ id: c.id, code: c.code, anchor: c.anchor || null, guide: c.guide, textKey: c.textKey })),
+      storyPieces: piezasDeLaHistoria(s.id, declaradas.filter((f) => !piezaApagada(f))),
       // los frenos del cierre que este paso muestra (`checkedIn`: el paso cuyo cierre los revisa)
       closeChecks: frenosDelCierre.filter((r) => r.shownIn === s.id).map((r) => ({ key: r.key, checkedIn: r.checkedIn, textKey: r.textKey, gate: r.gate || null, code: rel(path.join(PIPELINE_SCRIPTS, 'marker.js')) })),
     };
@@ -520,4 +532,4 @@ function buildModel({ treeDir, profileDir = null, profileState = null, profileRe
   };
 }
 
-module.exports = { readSteps, citedGuides, readControls, controlProblems, STORY_CONDITIONALS, checkConditionals, readOrg, readPacks, agentsFolderOf, agentFileOf, withoutAbsolutePaths, buildModel, INTEGRATION_PIECES, PER_REPO_INTEGRATIONS, DENY_RX };
+module.exports = { readSteps, citedGuides, readControls, controlProblems, STORY_CONDITIONALS, piezasDeLaHistoria, checkConditionals, readOrg, readPacks, agentsFolderOf, agentFileOf, withoutAbsolutePaths, buildModel, INTEGRATION_PIECES, PER_REPO_INTEGRATIONS, DENY_RX };

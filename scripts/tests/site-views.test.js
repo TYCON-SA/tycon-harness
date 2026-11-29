@@ -204,7 +204,7 @@ const CONFIG = { version: 1, owners: { default: LEAD }, site: { maintainers: [LE
 test('T30 Arnes_SuitesYSoloMantenedor', async () => {
   const modelo = modeloCompleto({ suites: leida({ rojas: Array.from({ length: 24 }, (_, i) => `s${i}.test.js`), sin_medir: 1, total: 280, ayer: null }) });
   const lineas = views.filasArnes(access.filtrar(modelo, { rol: 'maintainer' }, access.crearReglas({})), { ahora: AHORA });
-  assert.strictEqual(lineas.find((l) => l.clave === 'suites').texto, '24 rojas · 1 sin medir, de 280');
+  assert.strictEqual(lineas.find((l) => l.clave === 'suites').texto, '24 en rojo · 1 sin medir, de 280');
   await conSitio(modelo, CONFIG, async ({ h, entrar }) => {
     const sA = await entrar(A);
     for (const ruta of ['/arnes']) {
@@ -216,7 +216,7 @@ test('T30 Arnes_SuitesYSoloMantenedor', async () => {
     assert.doesNotMatch((await h.pedir('/', { cookie: sA })).texto, /href="\/arnes"/, 'el dev no ve la pestaña en Inicio');
     const lead = await h.pedir('/arnes', { cookie: await entrar(LEAD) });
     assert.strictEqual(lead.status, 200);
-    assert.match(lead.texto, /24 rojas · 1 sin medir, de 280/);
+    assert.match(lead.texto, /24 en rojo · 1 sin medir, de 280/);
   });
 });
 
@@ -363,7 +363,7 @@ test('2.23-R7 Inicio_SuitesNoMedidas_PrSinFecha_MaquinaUnida', () => {
   assert.deepStrictEqual(m.suites.rojas, ['a.test.js'], 'una suite no medida no es una roja');
   const filas = filasDe(m);
   assert.match(fila(filas, 'prs_trabados').detalle || '', /1 sin fecha/, 'el PR sin fecha se cuenta aparte');
-  assert.strictEqual(views.filasArnes(access.filtrar(m, { rol: 'maintainer' }, access.crearReglas({})), {}).find((l) => l.clave === 'suites').texto, '1 nuevas desde anoche, de 1 rojas · 1 sin medir, de 10', 'con la foto de ayer, las nuevas (2.79 AC 3)');
+  assert.strictEqual(views.filasArnes(access.filtrar(m, { rol: 'maintainer' }, access.crearReglas({})), {}).find((l) => l.clave === 'suites').texto, '1 nueva desde anoche, de 1 en rojo · 1 sin medir, de 10', 'con la foto de ayer, las nuevas (2.79 AC 3)');
   // el vigilante, para una persona, con el nombre del producto en otra forma (minúsculas, espacios)
   const cfg = { version: 1, owners: { default: LEAD }, site: { maintainers: [LEAD] }, people: { machines: { 'maq-a-11111111': { person: A } }, projects: { [A]: { add: ['Producto X'] } } } };
   const conVig = { ...m, productos: [{ producto: 'Producto X', proyectos: [], rutas: [] }] };
@@ -554,7 +554,7 @@ const tarjetaDe = (html, titulo) => html.split('<div class="tile ').find((x) => 
 test('T3 2.79-Arnes_SuitesRojas_DiceCuantasNuevasYCuales @story-2.79 @ac-3 — el mismo N que Inicio, y la lista', () => {
   const modelo = modeloCompleto({ suites: leida({ rojas: ['a.test.js', 'b.test.js', 'c.test.js'], sin_medir: 1, total: 300, ayer: { fecha: '2026-10-14', rojas: ['a.test.js'] } }) });
   const linea = views.filasArnes(deMantenedor(modelo), { ahora: AHORA }).find((l) => l.clave === 'suites');
-  assert.strictEqual(linea.texto, '2 nuevas desde anoche, de 3 rojas · 1 sin medir, de 300');
+  assert.strictEqual(linea.texto, '2 nuevas desde anoche, de 3 en rojo · 1 sin medir, de 300');
   assert.deepStrictEqual(linea.lista, [{ nombre: 'a.test.js', nueva: false }, { nombre: 'b.test.js', nueva: true }, { nombre: 'c.test.js', nueva: true }]);
   assert.strictEqual(fila(filasDe(modelo), 'suites_rojas_nuevas').valor, 2, 'Inicio cuenta las mismas dos');
   const html = views.paginaArnes({ modelo: deMantenedor(modelo), quien: { rol: 'maintainer', email: LEAD }, pestanas: [], ahora: AHORA });
