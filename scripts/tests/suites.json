@@ -4567,6 +4567,12 @@
       "requiere": []
     },
     {
+      "__nota": "Un 503 a los textos de una ejecución: el navegador de Ejecuciones dice el texto que manda el sitio (no «el sitio contestó 503») y, con Retry-After, lo vuelve a pedir solo, hasta cinco veces. Corre el guion del navegador con un documento mínimo y un fetch falso. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/runs-retry-503.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Cada fuente dice el momento en que se generó su dato, en la hora de quien mira: la lista de fuentes de Arnés y las fichas; una foto sin ese momento dice su día con el formato del sitio. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/site-source-moment.test.js",
