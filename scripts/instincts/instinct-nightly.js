@@ -7,9 +7,10 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * Cada máquina graba lo que hace el agente (integrations/instincts/scripts/instinct-observe.js) y sube un día por vez
  * al buzón de la organización. Esta pieza la corre la noche de la organización (pipelines/operations/instinct-proposals.yml):
- * baja esos días, cuenta sin modelo lo que se repite en el equipo, deja afuera el ruido, le pide al modelo de la noche
- * que escriba cada propuesta, y deja un archivo por propuesta en `inbox/instincts/propuestas/<huella>.json` del repo de
- * operaciones, que se decide en la pestaña Aprendizajes del sitio. Lo que recomienda hacer con cada pendiente va aparte,
+ * baja esos días, cuenta sin modelo lo que se repite en el equipo, deja afuera el ruido (también lo de una sola máquina
+ * y lo de los repos del arnés), le pide al modelo de la noche que escriba cada propuesta en el idioma del equipo, y
+ * deja un archivo por propuesta en `inbox/instincts/propuestas/<huella>.json` del repo de operaciones, que se decide en
+ * la pestaña Aprendizajes del sitio. Lo que recomienda hacer con cada pendiente va aparte,
  * en `.dashboard/instincts/recomendaciones.json`: recomendar no reescribe ninguna propuesta, así no choca con un pull
  * request de decisiones abierto sobre ella.
  *
@@ -131,6 +132,35 @@ function motivoDeRuido({ repo, summary }) {
   if (patronesDeCarpeta().some((re) => re.test(String(repo || '')) || re.test(resumen))) return 'carpeta_de_trabajo';
   return RUTA_DE_UNA_MAQUINA.test(String(repo || '')) || RUTA_DE_UNA_MAQUINA.test(resumen) ? 'ruta_de_una_maquina' : null;
 }
+
+// las secciones de team-repos.json que nombran un repo del arnés de la organización (no los productos)
+const SECCIONES_DEL_ARNES = ['public', 'profile', 'operations', 'maintainers', 'harness_copies'];
+/**
+ * Lo que delata un repo del arnés en un patrón: sus nombres (los que declara team-repos.json, más el lugar del arnés en la
+ * máquina y la carpeta de sus skills) y la carpeta propia del arnés instalado. Lo que se hace ahí, o con sus herramientas
+ * desde otro repo, es el trabajo de quien mantiene el arnés, no una regla del equipo. Un team-repos.json que no se lee
+ * deja sólo los nombres del lugar: la noche sigue.
+ */
+function delArnes(teamReposPath) {
+  const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const nombres = new Set([TH.PLACE_NAME, TH.LEGACY_PLACE_NAME, 'agent-skills'].map((n) => n.toLowerCase()));
+  let cfg = null;
+  try { cfg = JSON.parse(fs.readFileSync(teamReposPath, 'utf8')); } catch (_) { log('no se pudo leer team-repos.json: los repos del arnés se reconocen sólo por el nombre de su lugar'); }
+  for (const k of SECCIONES_DEL_ARNES) {
+    for (const r of [].concat((cfg && cfg[k]) || [])) if (r && typeof r.repo === 'string' && r.repo.trim()) nombres.add(r.repo.trim().toLowerCase());
+  }
+  const alt = [...nombres].map((n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
+  const propia = TH.OWN_DIR_NAME.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return {
+    nombres,
+    resumen: new RegExp(`${INICIO_DE_SEGMENTO}(?:(?:${alt})(?=$|--|[\\\\/\\s"'\x60;|)&])|${propia}[\\\\/]harness(?:[\\\\/]|$))`, 'i'),
+  };
+}
+const esDelArnes = (repo, resumen, arnes) => arnes.nombres.has(nombreDeProyecto(repo)) || arnes.resumen.test(String(repo || '')) || arnes.resumen.test(resumen);
+
+/** El idioma en que el modelo redacta: el de las respuestas del equipo (`response.language`); sin uno fijo, castellano. */
+const IDIOMAS = Object.freeze({ es: 'Spanish (castellano)', en: 'English' });
+const idiomaDe = (perfil) => IDIOMAS[String((perfil.response && perfil.response.language) || '').toLowerCase()] || IDIOMAS.es;
 
 /** El repo se guarda como ruta relativa: un proyecto se reconoce por su último segmento, sin el sufijo de una copia de trabajo. */
 const nombreDeProyecto = (repo) => (String(repo || '').trim().split(/[\\/]/).filter(Boolean).pop() || '').toLowerCase().replace(/--wt-.*$/, '');
@@ -468,7 +498,11 @@ async function correrNoche(opts) {
 
   const limpio = (t) => (t == null ? null : sanitize(String(t), home));
   const proyectos = leerProyectosConReglas(ops);
-  const filtradas = { conteo_sin_leccion: 0, carpeta_de_trabajo: 0, ruta_de_una_maquina: 0, un_solo_proyecto: proyectos.claves ? 0 : null };
+  const filtradas = { conteo_sin_leccion: 0, carpeta_de_trabajo: 0, ruta_de_una_maquina: 0, un_solo_proyecto: proyectos.claves ? 0 : null, una_sola_maquina: 0, repo_del_arnes: 0 };
+  const arnes = delArnes(opts.teamRepos);
+  // con más de una máquina en el equipo, lo que se repite en una sola es un hábito de esa máquina; un equipo de una
+  // máquina sigue con el corte de findTeamCandidates (diez veces)
+  const deUnaSola = (c) => informe.maquinas > 1 && c.maquinas < 2;
   const candidatos = findTeamCandidates(espejo.lineas);
   const nuevos = [];
   const aCompletar = [];
@@ -476,7 +510,9 @@ async function correrNoche(opts) {
   for (const c of candidatos) {
     const e = existentes.get(c.huella);
     // se juzga lo que guardaría la propuesta: lo filtrado no ocupa lugar en el tope ni queda en espera
-    const ruido = motivoDeRuido({ repo: limpio(c.repo), summary: limpio(c.summary) });
+    const ruido = motivoDeRuido({ repo: limpio(c.repo), summary: limpio(c.summary) })
+      || (esDelArnes(limpio(c.repo), String(limpio(c.summary) || '').slice(0, 60).trim(), arnes) ? 'repo_del_arnes' : null)
+      || (deUnaSola(c) ? 'una_sola_maquina' : null);
     if (!e) {
       if (ruido) filtradas[ruido]++; else nuevos.push(c);
       continue;
@@ -515,7 +551,7 @@ async function correrNoche(opts) {
   const fallo = (codigo) => { fallos[codigo] = (fallos[codigo] || 0) + 1; };
   for (let i = 0; i < aRedactar.length; i += TANDA) {
     const tanda = aRedactar.slice(i, i + TANDA);
-    const r = await llamar({ prompt: O.buildPrompt(tanda.map((c) => paraElModelo(c, limpio)), espejo.lineas.length, { proyectosConReglas: proyectos.nombres || undefined }), nightly: noche, env });
+    const r = await llamar({ prompt: O.buildPrompt(tanda.map((c) => paraElModelo(c, limpio)), espejo.lineas.length, { proyectosConReglas: proyectos.nombres || undefined, idioma: idiomaDe(perfil) }), nightly: noche, env });
     if (!r || !r.ok) { fallo((r && r.fallo) || 'red'); for (const c of tanda) resultado.set(c.huella, { tipo: 'sin', causa: 'fallo' }); continue; }
     sumar(r.tokens);
     const texto = String(r.texto || '');

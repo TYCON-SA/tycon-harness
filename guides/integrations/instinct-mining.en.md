@@ -121,12 +121,15 @@ installed, with its connection to the mailbox and the model's key, is in `pipeli
 - **It counts, without a model, what repeats across the team** in the last 60 days: the same repo, the same tool and the
   same 60 characters of the summary, 3 times or more on 2 machines or more, or 10 times or more on one. Machines are
   counted (an old folder that was merged counts as its new one), never named.
-- **It leaves out the noise**, before choosing what to write, with four rules: a count with no lesson (a tool that does
-  not record content), a work, temporary or harness state folder, a path from a single machine, and a rule for a single
-  project that the project did not ask for. What is filtered is counted in the report and does not take a slot in the
+- **It leaves out the noise**, before choosing what to write, with six rules: a count with no lesson (a tool that does
+  not record content), a work, temporary or harness state folder, a path from a single machine, a rule for a single
+  project that the project did not ask for, what repeats on a single machine when the team has more than one, and what is
+  done in a harness repo or with its tools (the repos `team-repos.json` declares, the harness place and its own folder):
+  that is the work of whoever maintains it, not a team rule. What is filtered is counted in the report and does not take a slot in the
   cap.
 - **The nightly model writes each proposal**: the one the organization chooses on the site (`models.nightly`), with the
-  key as a secret pipeline variable. The call lives in `scripts/instincts/instinct-model.js`: Ollama through its API or
+  key as a secret pipeline variable, in the language of the team's answers (`response.language` in the profile; without a
+  fixed one, in Spanish). The call lives in `scripts/instincts/instinct-model.js`: Ollama through its API or
   Anthropic through the `claude` CLI, and the key never shows up in what is written. At most 20 per night, first the
   pending ones without wording and then the new ones. What the model writes goes through a review against what was
   already decided and the harness catalog, and through the recorder's sanitizing.
