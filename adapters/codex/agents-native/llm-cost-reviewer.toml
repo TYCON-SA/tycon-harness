@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/llm-cost-reviewer.md
-# source_sha256: 8a8244e43d6ee101178607e674fe33200b160e45f355c3627ed7f03ba342baa3
+# source_sha256: 8a9c8245405586cfdd02368b97a667360fd8b153fa1c91e1b15b9e5966622364
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/llm-cost-reviewer.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "llm-cost-reviewer").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -52,7 +52,7 @@ El `tycon-pipeline` lo agrega si:
 |---|---|---|---|---|
 | TypeScript / JavaScript | `@anthropic-ai/sdk` (y `@anthropic-ai/bedrock-sdk`, `vertex-sdk`), `openai`, `voyageai`, `cohere-ai`, `@openrouter/sdk`, `@google/genai`, `@aws-sdk/client-bedrock-runtime`, `ai` y `@ai-sdk/*` (Vercel AI SDK), `@langchain/*` | `max_tokens` / `maxTokens`; `max_completion_tokens` (OpenAI con modelos de razonamiento); `max_output_tokens` / `maxOutputTokens` (OpenAI Responses, Google, Vercel AI SDK) | `signal: AbortSignal.timeout(…)` o `timeout` del cliente; `abortSignal:` en el Vercel AI SDK | `maxRetries` del cliente |
 | Python | `import anthropic`, `openai`, `voyageai`, `cohere`, `from google import genai`, `langchain*`, `litellm`, `mistralai`, `boto3` con `bedrock-runtime` | `max_tokens=`; `max_completion_tokens=` (OpenAI con modelos de razonamiento); `max_output_tokens=` (OpenAI Responses, Google) | `timeout=` del cliente o de la llamada; en `boto3`, `Config(read_timeout=…)` | `max_retries=` del cliente; en `boto3`, `Config(retries=…)` |
-| Go | `github.com/anthropics/anthropic-sdk-go`, `github.com/openai/openai-go`, `github.com/sashabaranov/go-openai`, `google.golang.org/genai`, `github.com/tmc/langchaingo` | `MaxTokens:`; `MaxCompletionTokens:` (openai-go) | `option.WithRequestTimeout(…)`, `context.WithTimeout` o un `http.Client{Timeout: …}`. Si la función **recibe** el `ctx` por parámetro, el plazo lo pone quien la llama: si eso no está en el diff, no es hallazgo | `option.WithMaxRetries` |
+| Go | los módulos `anthropics/anthropic-sdk-go`, `openai/openai-go`, `sashabaranov/go-openai` y `tmc/langchaingo` (con el servidor de código delante), y `google.golang.org/genai` | `MaxTokens:`; `MaxCompletionTokens:` (openai-go) | `option.WithRequestTimeout(…)`, `context.WithTimeout` o un `http.Client{Timeout: …}`. Si la función **recibe** el `ctx` por parámetro, el plazo lo pone quien la llama: si eso no está en el diff, no es hallazgo | `option.WithMaxRetries` |
 | Java / Kotlin | `com.anthropic.*`, `com.openai.*`, `dev.langchain4j.*`, `org.springframework.ai.*` (Spring AI), `com.google.genai.*`, `com.aallam.openai` (Kotlin) | `.maxTokens(…)`; `.maxCompletionTokens(…)` | `.timeout(Duration…)` del cliente | `.maxRetries(…)` |
 | C# | `Anthropic` (oficial) y `Anthropic.SDK`, `OpenAI`, `Azure.AI.OpenAI`, `Microsoft.Extensions.AI`, `Microsoft.SemanticKernel` | `MaxTokens` / `MaxOutputTokenCount` | `CancellationToken` con tiempo o `NetworkTimeout` del cliente | `RetryPolicy` / `MaxRetries` |
 | Ruby (gems oficiales `anthropic`, `openai`) | `require \"anthropic\"`, `require \"openai\"` | `max_tokens:` | `timeout:` o `request_options: { timeout: … }` | `max_retries:` |

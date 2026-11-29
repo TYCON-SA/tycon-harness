@@ -355,6 +355,20 @@ test('A233 CostoLLM_NombresParecidos_NoSeLanza — un módulo propio que se llam
   assert.deepStrictEqual(disparados, []);
 });
 
+test('A233 CostoLLM_ModuloGoConCualquierServidor_SoloElModuloExacto — un módulo que sólo comparte el comienzo del nombre no es el SDK', () => {
+  const si = [
+    ['cmd/a.go', 'import "example.com/anthropics/anthropic-sdk-go"\n'],
+    ['cmd/b.go', 'import "code.example.org/openai/openai-go/option"\n'],
+  ];
+  const no = [
+    ['cmd/c.go', 'import "example.com/openai/openai-go-mock"\n'],
+    ['cmd/d.go', 'import "example.com/acme/sashabaranov/go-openai"\n'],
+    ['cmd/e.go', 'import "example.com/anthropics/anthropic-sdk-gopher/util"\n'],
+  ];
+  assert.deepStrictEqual(si.filter(([f, c]) => !costoSeLanza(f, c)).map(([f]) => f), [], 'el SDK con cualquier servidor lanza');
+  assert.deepStrictEqual(no.filter(([f, c]) => costoSeLanza(f, c)).map(([f]) => f), [], 'un nombre que sólo empieza igual no lanza');
+});
+
 test('A233 CostoLLM_MuchosRenglonesEnBlanco_NoTarda', () => {
   // una duración, no una fecha: el contador de alta resolución no depende del día
   const t0 = process.hrtime.bigint();
