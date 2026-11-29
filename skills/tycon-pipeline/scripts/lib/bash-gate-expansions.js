@@ -144,11 +144,23 @@ function algunOpenEscribe(texto) {
   for (const m of s.matchAll(OPEN_LLAMADA)) if (abreParaEscribir(s, m.index + m[0].length, Boolean(m[1]))) return true;
   return false;
 }
+// una variable del shell en un guion de `sed`: `$n`, `${n}`, `$((n+28))`; no un `$w x`, `$W x` o `$e x` (la última línea)
+const VARIABLE_EN_GUION_DE_SED = /\$\{[^}]*\}|\$\(\((?:[^()]|\([^()]*\))*\)\)|\$(?![wWe][ \t])[A-Za-z_]\w*/g;
+
+/**
+ * El guion de `sed` con cada variable como un número, como en el uso diario (`sed -n "${n}p"`, `"s|a|$X|"`). Un guion
+ * que es sólo una variable queda sin comando, y un `w` a la vista sigue: los dos cuentan como que escriben. El `\$`
+ * escapado es la última línea. Límite: no ve una variable que trae ella misma un `w`.
+ */
+function guionConVariablesComoNumeros(guion) {
+  return String(guion).split('\\$').map((t) => t.replace(VARIABLE_EN_GUION_DE_SED, '1')).join('$');
+}
+
 /**
  * ¿Un `sed` sin `-i` escribe o corre algo con su guion? Las palabras que siguen a `sed`: un guion de `-e` o
  * `--expression`, o el primer argumento si no hay ninguno, que no sea sólo cambiar el texto que lee
  * (`guionDeSedSinEfectos`): `w`, `W`, `s///w` escriben el archivo que nombran y `e` corre un comando. Un guion de
- * archivo (`-f`) no se ve: cuenta como que sí.
+ * archivo (`-f`) no se ve: cuenta como que sí. Una variable del guion se lee como un número (`guionConVariablesComoNumeros`).
  */
 function sedConEfectos(args) {
   const guiones = [];
@@ -165,7 +177,9 @@ function sedConEfectos(args) {
     if (posicional == null) posicional = w;
   }
   if (!guiones.length && posicional != null) guiones.push(posicional);
-  return guiones.some((g) => !guionDeSedSinEfectos(g));
+  // las comillas ya no están: `'$d'` (la última línea) y `"$d"` (una variable) llegan iguales, y vale cualquiera de las
+  // dos lecturas
+  return guiones.some((g) => !guionDeSedSinEfectos(g) && !guionDeSedSinEfectos(guionConVariablesComoNumeros(g)));
 }
 
 /**
@@ -1453,4 +1467,4 @@ function cuerpoDePowerShell(tramo) {
   return w.slice(i + 1).join(' ');
 }
 
-module.exports = { PALABRA_CON_ANSI, palabrasConAnsi, cuerpoDePowerShell, TOPE_DE_VARIANTES, variantesDeVariables, entradasAlternativas, MAS_OPCIONES_CON_VALOR, opcionesDelEnvoltorio, palabraConAnsi, cpMvDest, destinosDeCpMv, programaEscrito, interpreteDe, abreParaEscribir, algunOpenEscribe, sedConEfectos, comodinSimple, ensayarSeds, FORMAS_DE_ESCRIBIR_RE, ESCRIBE, nombreDeComando, LECTORES_DE_XARGS, ANTES_DEL_ENV, ENVOLTORIOS_CON_VALOR, pelarEnv, TOPE_DE_CARPETAS_DE_CD, PALABRA_ENTERA, palabrasEnteras, sinCierreDeGrupo, posicionales, palabraDelShell, yaHayOrigin, constanciasDeOtraRama, archivoDeTar, contenidoDelArchivo, nombresDeConstancia, PALABRA_DEL_SHELL, sinPalabrasDelShell, sinRedireccionesDeSalida, HEREDOC_ENTERO, GRUPO_O_CONTROL, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, REDIRECCION_A_DESCRIPTOR, LEE_EL_CUERPO_COMO_TEXTO, ansiC, EXPANSION_DE_VARIABLE, SHELLS_CON_DASH_C, cuerpoConValores, partidorComun, ejecutaTexto, citados, posicionesFueraDeComillas, dentroDeUnRepo, conGuiones, OPCIONES_CON_VALOR, argumentosDeCopia, corcheteDelShell, comodinDelShell, expandirComodin, mdAdentro, SHELLS_QUE_LEEN_COMANDOS, LECTORES_DE_HISTORIA, XARGS_CON_VALOR, PALABRA_ANTES_DE_XARGS, REDIRECCION, guionDelShell, moverCds, formatoDePrintf, LA_ENTRADA_COMO_ARCHIVO, shellLeeEntrada, renglonesDelShell, FIN_DE_EXEC, citarParaElShell, cumplePatronDeFind, ordenesDeFind, ordenesDeXargs, marcaDeXargs, PARALLEL_CON_VALOR, ordenesDeParallel, sinComentarioAlFinal, sinCierre, NO_VA_FUERA_DEL_FOR, estadoDeHistoria, seguidos, CUERPOS_A_JUZGAR, inlineStoryText, resolveTarget, conCarpetaDelComando, alcanzadasPorFind };
+module.exports = { PALABRA_CON_ANSI, palabrasConAnsi, cuerpoDePowerShell, TOPE_DE_VARIANTES, variantesDeVariables, entradasAlternativas, MAS_OPCIONES_CON_VALOR, opcionesDelEnvoltorio, palabraConAnsi, cpMvDest, destinosDeCpMv, programaEscrito, interpreteDe, abreParaEscribir, algunOpenEscribe, sedConEfectos, guionConVariablesComoNumeros, comodinSimple, ensayarSeds, FORMAS_DE_ESCRIBIR_RE, ESCRIBE, nombreDeComando, LECTORES_DE_XARGS, ANTES_DEL_ENV, ENVOLTORIOS_CON_VALOR, pelarEnv, TOPE_DE_CARPETAS_DE_CD, PALABRA_ENTERA, palabrasEnteras, sinCierreDeGrupo, posicionales, palabraDelShell, yaHayOrigin, constanciasDeOtraRama, archivoDeTar, contenidoDelArchivo, nombresDeConstancia, PALABRA_DEL_SHELL, sinPalabrasDelShell, sinRedireccionesDeSalida, HEREDOC_ENTERO, GRUPO_O_CONTROL, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, REDIRECCION_A_DESCRIPTOR, LEE_EL_CUERPO_COMO_TEXTO, ansiC, EXPANSION_DE_VARIABLE, SHELLS_CON_DASH_C, cuerpoConValores, partidorComun, ejecutaTexto, citados, posicionesFueraDeComillas, dentroDeUnRepo, conGuiones, OPCIONES_CON_VALOR, argumentosDeCopia, corcheteDelShell, comodinDelShell, expandirComodin, mdAdentro, SHELLS_QUE_LEEN_COMANDOS, LECTORES_DE_HISTORIA, XARGS_CON_VALOR, PALABRA_ANTES_DE_XARGS, REDIRECCION, guionDelShell, moverCds, formatoDePrintf, LA_ENTRADA_COMO_ARCHIVO, shellLeeEntrada, renglonesDelShell, FIN_DE_EXEC, citarParaElShell, cumplePatronDeFind, ordenesDeFind, ordenesDeXargs, marcaDeXargs, PARALLEL_CON_VALOR, ordenesDeParallel, sinComentarioAlFinal, sinCierre, NO_VA_FUERA_DEL_FOR, estadoDeHistoria, seguidos, CUERPOS_A_JUZGAR, inlineStoryText, resolveTarget, conCarpetaDelComando, alcanzadasPorFind };

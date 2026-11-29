@@ -23,7 +23,7 @@ const path = require('path');
 const { expandirRuta } = require('./command-vars.js');
 const { logHookError } = require('./bash-gate-net.js');
 const { BORRA_O_MUEVE, LECTORES_DE_FIND, PREFIJO, variantesConSeparador, PS_CON_VALOR, SED_W_EN_COMANDO, SED_W_EN_GUION, TOPE_ANIDADOS, blancoPorRedireccion, expandirLlaves, guionDeSedSinEfectos, guionesInternos, leadingCd, palabras, posicionesDeComando, programaDePerlSoloSustituye, programasSinProcesos, sinComillasDeLosBordes, textosCitados } = require('./bash-gate-words.js');
-const { PALABRA_CON_ANSI, palabrasConAnsi, cuerpoDePowerShell, variantesDeVariables, entradasAlternativas, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, EXPANSION_DE_VARIABLE, GRUPO_O_CONTROL, HEREDOC_ENTERO, LEE_EL_CUERPO_COMO_TEXTO, PALABRA_ANTES_DE_XARGS, REDIRECCION_A_DESCRIPTOR, SHELLS_CON_DASH_C, XARGS_CON_VALOR, ansiC, argumentosDeCopia, citarParaElShell, comodinDelShell, comodinSimple, cuerpoConValores, expandirComodin, formatoDePrintf, guionDelShell, moverCds, nombreDeComando, ordenesDeFind, ordenesDeParallel, ordenesDeXargs, marcaDeXargs, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, renglonesDelShell, resolveTarget, sedConEfectos, shellLeeEntrada, sinCierre, sinComentarioAlFinal, sinPalabrasDelShell, conCarpetaDelComando, LECTORES_DE_XARGS, alcanzadasPorFind } = require('./bash-gate-expansions.js');
+const { PALABRA_CON_ANSI, palabrasConAnsi, cuerpoDePowerShell, variantesDeVariables, entradasAlternativas, CAT_O_TEE_REDEFINIDO, DETRAS_DE_LA_MARCA, EXPANSION_DE_VARIABLE, GRUPO_O_CONTROL, HEREDOC_ENTERO, LEE_EL_CUERPO_COMO_TEXTO, PALABRA_ANTES_DE_XARGS, REDIRECCION_A_DESCRIPTOR, SHELLS_CON_DASH_C, XARGS_CON_VALOR, ansiC, argumentosDeCopia, citarParaElShell, comodinDelShell, comodinSimple, cuerpoConValores, expandirComodin, formatoDePrintf, guionDelShell, moverCds, nombreDeComando, ordenesDeFind, ordenesDeParallel, ordenesDeXargs, marcaDeXargs, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, renglonesDelShell, resolveTarget, sedConEfectos, guionConVariablesComoNumeros, shellLeeEntrada, sinCierre, sinComentarioAlFinal, sinPalabrasDelShell, conCarpetaDelComando, LECTORES_DE_XARGS, alcanzadasPorFind } = require('./bash-gate-expansions.js');
 const { adentroDeUnaCuenta, ANTES_DEL_CD_COMPLEJO, delimitadoresQueAbre, destinosArmados, extractWriteTargets, heredocs, heredocsCerrados, origenesMovidos, palabrasProfundas, quitarCuerposDeHeredoc, tramos } = require('./bash-gate-targets.js');
 const { findsEnSustituciones, tramosConSustituciones } = require('./bash-gate-blocks.js');
 
@@ -745,11 +745,12 @@ function sedsLiterales(cmd) {
     const archivos = [];
     let enLugar = false;
     let finOpciones = false;
+    let conVariableEnElGuion = false;
     for (let n = 1; n < words.length; n++) {
       const w = words[n];
       if (finOpciones || !w.startsWith('-') || w === '-') { archivos.push(w); continue; }
       if (w === '--') { finOpciones = true; continue; }
-      if (w === '-e') { if (n + 1 >= words.length || conVariable.has(n + 1)) return null; guiones.push(words[++n]); continue; }
+      if (w === '-e') { if (n + 1 >= words.length) return null; if (conVariable.has(n + 1)) conVariableEnElGuion = true; guiones.push(words[++n]); continue; }
       const m = /^-([Enrsuz]*)(i(.*))?$/.exec(w);
       if (m && (m[1] || m[2] !== undefined)) {
         if (m[1]) opciones.push(`-${m[1]}`);
@@ -766,14 +767,20 @@ function sedsLiterales(cmd) {
       return null;
     }
     if (!enLugar) return null;
-    // el guion se lee tal cual: con una variable adentro (`"s/a/$X/"`) no se sabe qué hace
-    if (!guiones.length) { if (!archivos.length || conVariable.has(words.indexOf(archivos[0], 1))) return null; guiones.push(archivos.shift()); }
-    if (!archivos.length || !guiones.every(guionDeSedSinEfectos)) return null;
+    // un guion con una variable adentro (`"s|a|$X|"`) se lee con la variable como un número: escribe lo que nombra
+    // si no tiene un `w` a la vista, pero no se sabe qué le deja a una historia, así que no se ensaya (`variable`)
+    if (!guiones.length) {
+      if (!archivos.length) return null;
+      if (conVariable.has(words.indexOf(archivos[0], 1))) conVariableEnElGuion = true;
+      guiones.push(archivos.shift());
+    }
+    const leidos = conVariableEnElGuion ? guiones.map(guionConVariablesComoNumeros) : guiones;
+    if (!archivos.length || !leidos.every(guionDeSedSinEfectos)) return null;
     for (const a of archivos) {
       if (!a || /[{}]/.test(a) || /^~[+-]/.test(a) || a.includes('@') || !comodinSimple(a)) return null;
       const ex = expandirRuta(cmd, a);
       if (ex.sinResolver.length || /[{}]/.test(ex.valor) || !comodinSimple(ex.valor)) return null;
-      out.push({ sed: words[0], opciones, guiones, archivo: ex.valor });
+      out.push({ sed: words[0], opciones, guiones, archivo: ex.valor, variable: conVariableEnElGuion });
     }
   }
   return out;
