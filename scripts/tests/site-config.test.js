@@ -342,8 +342,8 @@ function clon(archivos) {
 const opsBase = (extra = {}) => ({ version: 1, owners: { default: LEAD }, site: { maintainers: [LEAD] }, ...extra });
 
 /** Las fuentes del sitio, de mentira, con los clones y el espejo que la pestaña lee. */
-function fuentesCon({ ops, perfil = null, config, informados = null, repos = null, espejo = null, estado = {}, indice = null, escritura = null, modelo = {} }) {
-  const f = H.fuentesFijas({ config: config || opsBase(), modelo, personas: { informados, repos } });
+function fuentesCon({ ops, perfil = null, config, informados = null, repos = null, espejo = null, estado = {}, indice = null, escritura = null, modelo = {}, escrito = false }) {
+  const f = H.fuentesFijas({ config: config || opsBase(), modelo, personas: { informados, repos }, escrito });
   const base = f.estado;
   f.estado = () => ({ ...base(), ...estado });
   // con la copia de operaciones: la carpeta de la foto con su índice, y el clon de escritura aparte
@@ -2194,7 +2194,7 @@ test('T2 Seccion_AutoApply_CambiaSoloSuHoja @story-2.39 @ac-2', () => {
 });
 
 /** El repo de operaciones por HTTP, Azure de juguete que deja completar y mueve main, y la pestaña encima. */
-async function conAplicar({ autoApply, politica = 'autor', ops = null, masPoliticas = () => [], log = () => {}, esperaRefrescoMs }, fn) {
+async function conAplicar({ autoApply, politica = 'autor', ops = null, masPoliticas = () => [], log = () => {}, esperaRefrescoMs, escrito = false }, fn) {
   const { arrancarAdoFalso } = require('./lib/fake-ado-api.js');
   let ado, r, dir;
   const remotos = { operaciones: { platform: 'azure', org: 'acme', project: 'Proy', repo: 'ops', web: 'https://dev.azure.com/acme/Proy/_git/ops' } };
@@ -2206,7 +2206,7 @@ async function conAplicar({ autoApply, politica = 'autor', ops = null, masPoliti
     ({ r, dir } = await opsPorHttp({ 'operations.json': doc }));
     ado.st.permitirCompletar = true;
     ado.st.alCompletar = (p) => { const s = r.ref(p.sourceRefName); spawnSync('git', ['update-ref', 'refs/heads/main', s], { cwd: r.bare }); };
-    const f = fuentesCon({ ops: dir, config: doc });
+    const f = fuentesCon({ ops: dir, config: doc, escrito });
     // el candado de la propuesta y el refresco: la prueba anota si se releyó con el candado tomado
     let dentro = false;
     const refrescos = [];
@@ -2287,6 +2287,42 @@ test('T9 Pestana_Aplicado_RelleeYLoMuestra @story-2.39 @ac-9', { skip: SIN_BACKE
     assert.strictEqual(p.codigo, 'no_aplica_solo', JSON.stringify(p));
     assert.deepStrictEqual(refrescos, [], 'sin releer');
     assert.match(p.message, /^No se pudo aplicar solo: .*«Build»/);
+  });
+});
+
+test('T9b A284-Pestana_AplicadoConLaFuenteAtrasada_LoMuestraYa — la copia todavía no trae el commit: la pestaña muestra lo aplicado igual', { skip: SIN_BACKEND }, async () => {
+  await conAplicar({ autoApply: true, escrito: true }, async ({ f, revisar, proponer, estado }) => {
+    // el refresco no trae nada nuevo: es la copia de operaciones, que la sube un trabajo aparte minutos después
+    f.releerDeVerdad = false;
+    const rev = await revisar('responsables', { owners: { default: 'otro@acme.example' } });
+    const p = await proponer('responsables', rev.texto);
+    assert.strictEqual(p.codigo, 'aplicado', JSON.stringify(p));
+    assert.match(p.message, /^Aplicado: el cambio ya está en la rama principal y el sitio lo usa/, 'lo ve ya, no «en el próximo refresco»');
+    const s = (await estado()).secciones.find((x) => x.id === 'responsables');
+    assert.strictEqual(s.texto, rev.texto, 'la sección muestra lo aplicado');
+    assert.deepStrictEqual(f.st.escritos.map((e) => [e.repo, e.archivos.map((a) => a.archivo)]), [['operaciones', ['operations.json']]]);
+  });
+});
+
+test('T9c A284-Pestana_PedidoQueApruebaUnaPersona_LoMuestraAlEntrar — el pedido entra después: al verlo entrado, la sección muestra lo nuevo sin esperar el refresco', { skip: SIN_BACKEND }, async () => {
+  await conAplicar({ autoApply: false, politica: 'otro', escrito: true }, async ({ ado, f, h, entrar, token, escribir, revisar, estado }) => {
+    f.releerDeVerdad = false;
+    const lead = await entrar(LEAD); const tok = await token(lead);
+    const marca = crypto.randomBytes(16).toString('hex');
+    const rev = await revisar('responsables', { owners: { default: 'otro@acme.example' } });
+    const s0 = (await estado()).secciones.find((x) => x.id === 'responsables');
+    const p = (await escribir('/api/config/proponer', lead, tok, { seccion: 'responsables', texto: rev.texto, oid: s0.oid, marca })).json;
+    assert.strictEqual(p.ok, true, JSON.stringify(p));
+    assert.notStrictEqual(p.codigo, 'aplicado');
+    // una persona lo aprueba y lo completa en la plataforma; el clon del sitio sigue en el commit de antes
+    const pedido = ado.st.pedidos[0];
+    ado.st.alCompletar(pedido);
+    pedido.status = 'completed'; pedido.closedDate = new Date(AHORA).toISOString();
+    const q = (await h.pedir(`/api/config/propuesta?seccion=responsables&marca=${marca}`, { cookie: lead })).json;
+    assert.strictEqual(q.estado, 'aplicado', JSON.stringify(q));
+    const s = (await estado()).secciones.find((x) => x.id === 'responsables');
+    assert.strictEqual(s.texto, rev.texto, 'la sección muestra lo que entró');
+    assert.deepStrictEqual(f.st.escritos.map((e) => [e.repo, e.archivos.map((a) => a.archivo)]), [['operaciones', ['operations.json']]]);
   });
 });
 

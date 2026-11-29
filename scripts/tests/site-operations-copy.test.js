@@ -1033,3 +1033,112 @@ test('T80 2.79-Rutas_TraenLosPipelinesDeCadaFuente @story-2.79 @ac-73 — la cop
   assert.ok(nombres.includes('pipelines/runs-review.yml'), nombres.join(', '));
   assert.ok(!nombres.includes('pipelines/otro.yml'), 'sólo los de la noche, no la carpeta entera');
 });
+
+// ── A284: lo que el sitio escribe se ve en el momento, aunque la copia todavía no lo traiga ──────────────────────────
+test('T90 A284-Escrito_SeVeYaYMandaLaFuente — lo escrito se pone en la foto abierta y se sostiene hasta que la copia lo trae; después manda la copia', async () => {
+  // 🔴 rojo: tras «Quedó aplicado», la página sigue mostrando la foto vieja hasta que la copia sube el commit nuevo y
+  //    pasa el próximo refresco (16 minutos), aunque el usuario recargue.
+  const { oidDeTexto } = require(path.join(ROOT, 'scripts', 'site', 'sources.js'));
+  const NUEVO = '{"version":1,"owners":{"default":"otro@acme.example"},"site":{"maintainers":["lead@acme.example"]}}\n';
+  const DECISION = 'inbox/runs-review/decisions/f1.json';
+  const repo = repoDeJuguete({ 'operations.json': OPS_VALIDO });
+  const al = almacenDeJuguete();
+  assert.strictEqual((await COPIA.subir({ repo, almacen: al, log: sinLog })).ok, true);
+  const { f } = fuentesConCopia(al, () => T0);
+  try {
+    await f.refrescar();
+    const avisos = [];
+    f.alRefrescar(() => avisos.push('aviso'));
+    const modeloAntes = f.modelo();
+    const r = await f.escrito({ repo: 'operaciones', archivos: [
+      { archivo: 'operations.json', contenido: NUEVO, antes: oidDeTexto(OPS_VALIDO) },
+      { archivo: DECISION, contenido: '{"accion":"archivar"}\n', antes: null },
+    ] });
+    assert.strictEqual(r.puestos, 2);
+    const dir = () => f.clones().operaciones.dir;
+    assert.strictEqual(f.config().owners.default, 'otro@acme.example', 'la configuración nueva vale ya');
+    assert.strictEqual(fs.readFileSync(path.join(dir(), DECISION), 'utf8'), '{"accion":"archivar"}\n', 'un archivo nuevo también');
+    assert.strictEqual(f.clones().operaciones.indice.archivos['operations.json'], oidDeTexto(NUEVO), 'la versión del índice es la de lo escrito: Configuración propone encima');
+    assert.notStrictEqual(f.modelo(), modeloAntes, 'un modelo nuevo: lo que se arma por modelo se vuelve a armar');
+    assert.deepStrictEqual(avisos, ['aviso'], 'quien espera un refresco se entera');
+    // un refresco con la misma copia: sigue
+    await f.refrescar();
+    assert.strictEqual(f.config().owners.default, 'otro@acme.example');
+    // la copia sube un commit que todavía no trae lo escrito (salió antes del merge): se vuelve a poner en la carpeta nueva
+    fs.writeFileSync(path.join(repo, '.dashboard', 'otro.json'), '{}\n');
+    git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'de la noche');
+    assert.strictEqual((await COPIA.subir({ repo, almacen: al, log: sinLog })).subido, true);
+    const antes = dir();
+    await f.refrescar();
+    assert.notStrictEqual(dir(), antes, 'otra foto');
+    assert.strictEqual(f.config().owners.default, 'otro@acme.example', 'la foto atrasada no lo esconde');
+    // llega la copia con lo escrito, y después alguien lo cambia otra vez: manda la copia
+    fs.writeFileSync(path.join(repo, 'operations.json'), NUEVO);
+    fs.mkdirSync(path.dirname(path.join(repo, DECISION)), { recursive: true });
+    fs.writeFileSync(path.join(repo, DECISION), '{"accion":"archivar"}\n');
+    git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'lo del sitio');
+    await COPIA.subir({ repo, almacen: al, log: sinLog });
+    await f.refrescar();
+    const OTRO = NUEVO.replace('otro@', 'tercero@');
+    fs.writeFileSync(path.join(repo, 'operations.json'), OTRO);
+    // la noche aplicó la decisión y la sacó de la carpeta
+    fs.rmSync(path.join(repo, DECISION));
+    git(repo, 'add', '-A'); git(repo, 'commit', '-qm', 'de otra persona');
+    await COPIA.subir({ repo, almacen: al, log: sinLog });
+    await f.refrescar();
+    assert.strictEqual(f.config().owners.default, 'tercero@acme.example', 'lo más nuevo de la fuente no se pisa');
+    assert.ok(!fs.existsSync(path.join(dir(), DECISION)), 'la decisión que la noche sacó no vuelve');
+  } finally { f.detener(); }
+});
+
+test('T91 A284-Escritos_SoloRutasDelRepo_YVencen — una ruta que sale de la carpeta no se pone; a las 24 horas se suelta', () => {
+  const { crearEscritos, oidDeTexto } = require(path.join(ROOT, 'scripts', 'site', 'sources.js'));
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'a.json'), 'viejo\n');
+  const reloj = { t: T0 };
+  const e = crearEscritos({ ahora: () => reloj.t });
+  e.anotar('operaciones', [
+    { archivo: '../fuera.json', contenido: 'x', antes: null },
+    { archivo: '/abs.json', contenido: 'x', antes: null },
+    { archivo: 'a/../../b.json', contenido: 'x', antes: null },
+    { archivo: 'a.json', contenido: 'nuevo\n', antes: oidDeTexto('viejo\n') },
+    { archivo: 'b.json', contenido: 'sin version\n' },
+  ]);
+  assert.strictEqual(e.cuantos(), 1, 'sólo la que tiene forma');
+  assert.strictEqual(e.poner('operaciones', dir).puestos, 1);
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'a.json'), 'utf8'), 'nuevo\n');
+  assert.ok(!fs.existsSync(path.join(path.dirname(dir), 'fuera.json')));
+  // la carpeta vuelve a traer lo de antes (una foto atrasada): se pone otra vez, hasta las 24 horas
+  fs.writeFileSync(path.join(dir, 'a.json'), 'viejo\n');
+  reloj.t += 23 * HORA;
+  assert.strictEqual(e.poner('operaciones', dir).puestos, 1);
+  fs.writeFileSync(path.join(dir, 'a.json'), 'viejo\n');
+  reloj.t += 2 * HORA;
+  assert.strictEqual(e.poner('operaciones', dir).puestos, 0);
+  assert.strictEqual(e.cuantos(), 0, 'se soltó');
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'a.json'), 'utf8'), 'viejo\n', 'manda la fuente');
+});
+
+test('T92 A284-Regla_CadaPropuestaDelSitioDiceQueMostrarAlEntrar — cada `RP.proponer` del sitio pasa `alEntrar`: una escritura nueva no puede dejar la pantalla vieja', () => {
+  // 🔴 rojo: una pestaña nueva escribe en main y su página sigue mostrando lo de antes hasta el próximo refresco
+  const raiz = path.join(ROOT, 'scripts', 'site');
+  const archivos = [];
+  const recorrer = (d) => { for (const n of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, n.name); if (n.isDirectory()) { if (n.name !== 'node_modules') recorrer(p); } else if (n.name.endsWith('.js')) archivos.push(p); } };
+  recorrer(raiz);
+  let vistas = 0;
+  const faltan = [];
+  for (const f of archivos) {
+    const texto = fs.readFileSync(f, 'utf8');
+    const rx = /RP\.proponer\(\{/g;
+    let m;
+    while ((m = rx.exec(texto))) {
+      vistas += 1;
+      // los argumentos de la llamada: hasta el cierre del objeto que abre
+      let hondo = 0; let i = m.index + m[0].length - 1;
+      for (; i < texto.length; i += 1) { if (texto[i] === '{') hondo += 1; else if (texto[i] === '}') { hondo -= 1; if (hondo === 0) break; } }
+      if (!/\balEntrar\s*:/.test(texto.slice(m.index, i))) faltan.push(`${path.relative(ROOT, f)}:${texto.slice(0, m.index).split('\n').length}`);
+    }
+  }
+  assert.ok(vistas >= 6, `encontré ${vistas} propuestas: la regla no está mirando`);
+  assert.deepStrictEqual(faltan, [], 'cada una pasa `alEntrar` (alEntrarEn de tabs/config.js), o `alEntrar: null` con su motivo');
+});

@@ -40,7 +40,7 @@ const NIGHT = require(DE_LA_NOCHE('instinct-nightly.js'));
 const views = require('../views.js');
 const TX = require('../texts.js');
 const BUSY = require('../busy.js');
-const { defensaDeEscritura } = require('./config.js');
+const { defensaDeEscritura, alEntrarEn, mostrarLoQueEntro } = require('./config.js');
 const HOW = require('./how-it-works.js');
 
 const DIR_PROPUESTAS = NIGHT.PROPUESTAS;
@@ -203,7 +203,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       const huellas = nombre === 'operaciones'
         ? a.archivos.map((f) => (new RegExp(`^${DIR_PROPUESTAS}/([0-9a-f]{10})\\.json$`).exec(f) || [])[1]).filter(Boolean)
         : [...String(a.cuerpo).matchAll(EN_EL_CUERPO)].map((m) => m[1]);
-      abiertos.push({ numero: x.numero, enlace });
+      abiertos.push({ numero: x.numero, enlace, archivos: a.archivos.filter((f) => typeof f === 'string') });
       for (const h of huellas) if (!porHuella.has(h)) porHuella.set(h, { repo: nombre, numero: x.numero, enlace });
     }
     return { estado: 'leido', porHuella, abiertos };
@@ -212,7 +212,28 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     const operaciones = await leerRepo('operaciones').catch((e) => ({ estado: 'no_se_pudo', error: (e && e.code) || 'error' }));
     const perfil = cfg.profileRepo ? await leerRepo('perfil').catch((e) => ({ estado: 'no_se_pudo', error: (e && e.code) || 'error' })) : { estado: 'sin_perfil', porHuella: new Map(), abiertos: [] };
     for (const [n, x] of [['operaciones', operaciones], ['perfil', perfil]]) if (x.estado === 'no_se_pudo') log(`aprendizajes: no se pudo ver qué espera aprobación en ${n} (${String(x.error).slice(0, 120)})`);
+    await mostrarLosQueEntraron({ operaciones, perfil });
     return { operaciones, perfil };
+  }
+  /**
+   * Un pedido de aprendizajes que estaba abierto y ya no está: si entró (lo aprobó una persona), lo que cambió se ve ya,
+   * sin esperar la copia de operaciones ni el refresco; las tarjetas que decidió no vuelven a «por decidir» mientras.
+   */
+  async function mostrarLosQueEntraron(ahoraLeida) {
+    if (!ultima) return;
+    for (const nombre of ['operaciones', 'perfil']) {
+      const antes = ultima[nombre];
+      const hoy = ahoraLeida[nombre];
+      if (!antes || antes.estado !== 'leido' || !hoy || hoy.estado !== 'leido') continue;
+      const r = REPOS[nombre];
+      for (const x of antes.abiertos || []) {
+        if (hoy.abiertos.some((y) => y.numero === x.numero) || !Array.isArray(x.archivos) || !x.archivos.length) continue;
+        let e = null;
+        try { e = await RP.estadoDelPedido({ remote: r.remote(), credencial: r.cred(), numero: x.numero, urlBase: r.urlBase, fetch }); } catch (err) { e = { error: (err && err.code) || 'error' }; }
+        if (!e || e.estado !== 'aplicado') continue;
+        try { await mostrarLoQueEntro({ fuentes, repo: nombre, rutas: x.archivos, credencial: r.cred(), log }); } catch (err) { log(`aprendizajes: lo que entró con el pedido ${x.numero} no se pudo mostrar (${(err && err.code) || 'error'}): se ve con la próxima lectura`); }
+      }
+    }
   }
   /** `{ operaciones, perfil }`, cada uno `{ estado: 'leido', porHuella, abiertos }` o `{ estado: 'no_se_pudo' }`. */
   async function membresia() {
@@ -318,6 +339,8 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     const vacio = { pendientes: [], historial: [], noche: null, pedidos: null, paquetes: null, escritura: escritura(idioma), aplicaSolo: aplicaSolo() };
     const dir = dirOps();
     if (!dir) return { ...vacio, estado: 'sin_clon', frase: T(idioma, 'aprend.sinClon') };
+    // primero lo que espera aprobación: un pedido que entró mientras tanto pone lo suyo en la carpeta antes de leerla
+    const m = await membresia();
     const l = leerPropuestas(dir);
     const inf = ultimoInforme(dir);
     const informe = inf && inf.informe ? inf.informe : null;
@@ -329,7 +352,6 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       : estado === 'apagado' ? T(idioma, 'aprend.apagado')
         : estado === 'no_medido' ? T(idioma, 'aprend.noMedido', { motivo: corto(informe.motivo, 60) || '?' })
           : estado === 'sin_propuestas' ? T(idioma, 'aprend.sinPropuestas') : null;
-    const m = await membresia();
     const pq = paquetes(idioma);
     const pendientes = l.lista.filter((x) => x.doc.estado === 'pendiente')
       .sort((a, b) => (b.doc.maquinas || 0) - (a.doc.maquinas || 0) || (b.doc.veces || 0) - (a.doc.veces || 0) || a.huella.localeCompare(b.huella))
@@ -546,7 +568,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       const secciones = nuevas.map((v) => `aprendizaje: ${v.huella}`);
       const r = await RP.proponer({
         clon: dir, archivos, idCorto: `aprendizajes-perfil-${sha12(secciones)}`, secciones, quien, credencial: cfg.escritura.perfil, remote: R.remote(), urlBase: R.urlBase,
-        exclusivo, now, fetch, log, aplicarSolo, marca: body.marca, titulo: `Aprendizajes del equipo (${nuevas.length})`,
+        exclusivo, now, fetch, log, aplicarSolo, marca: body.marca, titulo: `Aprendizajes del equipo (${nuevas.length})`, alEntrar: alEntrarEn(fuentes, 'perfil'),
       });
       if (r && r.codigo === 'cambio' && typeof r.textoActual === 'string') {
         // otro cambió el bloque o la capa desde la foto: se pone encima de lo de main y se vuelve a proponer
@@ -581,7 +603,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       const secciones = lista.length <= NOMBRADAS_MAX ? decisiones : [`${cuantas('approve')} se aprueban`, `${cuantas('reject')} se rechazan`];
       const r = await RP.proponer({
         clon, archivos, idCorto: `aprendizajes-${sha12(decisiones)}`, secciones, quien, credencial: R.cred(), remote: R.remote(), urlBase: R.urlBase,
-        exclusivo, now, fetch, log, aplicarSolo, titulo: `Decisiones sobre los aprendizajes (${lista.length})`,
+        exclusivo, now, fetch, log, aplicarSolo, titulo: `Decisiones sobre los aprendizajes (${lista.length})`, alEntrar: alEntrarEn(fuentes, 'operaciones'),
       });
       if (r && r.codigo === 'cambio') {
         // la propuesta cambió en main: si ya está decidida, sale de la lista; si no, no se pisa
@@ -624,10 +646,15 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
 // El cliente: marcar Aprobar (con el texto, editable) o Rechazar (con su motivo) en cada tarjeta; las marcas quedan en
 // el navegador hasta enviarlas o borrarlas. «Seguir las recomendaciones» marca lo que recomienda la noche, y «Rechazar las
 // elegidas» marca varias con un motivo: ninguno envía. Un envío lleva su marca: reenviarlo después de una falla no abre
-// otro pedido al perfil. «Volver a proponer al perfil» manda sólo esa propuesta.
+// otro pedido al perfil. «Volver a proponer al perfil» manda sólo esa propuesta. Un envío que salió vuelve a pedir la
+// página: el servidor ya muestra lo decidido fuera de la lista (o «Esperando aprobación») y el número del menú al día; lo
+// que dijo el envío se guarda en la pestaña del navegador y se muestra al volver.
 const CLIENTE = `(function () {
   var s = document.getElementById('aprendizajes');
   var barra = s && s.querySelector('.a-barra');
+  // lo que dijo el último envío antes de volver a pedir la página: se lee una vez, haya o no barra donde decirlo
+  var GUARDA_AVISO = 'aprend-aviso', aviso = null;
+  try { aviso = sessionStorage.getItem(GUARDA_AVISO); sessionStorage.removeItem(GUARDA_AVISO); } catch (e) { aviso = null; }
   if (!s || !barra) return;
   var GUARDA = 'aprend-marcas', GUARDA_MARCA = 'aprend-marca';
   var t = function (n) { return barra.getAttribute('data-t-' + n) || ''; };
@@ -756,6 +783,11 @@ ${BUSY.TRABAJANDO}
             try { localStorage.removeItem(GUARDA_MARCA); } catch (e) { /* nada */ }
             (j.enviadas || []).concat(omitidas).forEach(quitar);
             estado.textContent = ((j.queSigue && j.queSigue.texto) || '') + (omitidas.length ? ' ' + t('omitidas').replace('{n}', omitidas.length) : '');
+            pintar();
+            // la página vuelve a pedirse: lo decidido sale de la lista y el número del menú baja en el momento
+            try { sessionStorage.setItem(GUARDA_AVISO, estado.textContent); } catch (e) { /* sin almacenamiento: vuelve sin el aviso */ }
+            location.reload();
+            return j;
           } else {
             // otro envío con la marca vieja: la próxima vez sale con una nueva
             if (j && j.codigo === 'marca_otro_envio') { try { localStorage.removeItem(GUARDA_MARCA); } catch (e) { /* nada */ } }
@@ -767,6 +799,7 @@ ${BUSY.TRABAJANDO}
         }, function (e) { enviando = false; estado.textContent = t('error').replace('{motivo}', String(e && e.message || e)); pintar(); return { ok: false }; });
     }, { muestraSuError: true });
   }
+  if (aviso) barra.querySelector('.a-estado').textContent = aviso;
   barra.querySelector('.a-enviar').addEventListener('click', function () {
     var ks = Object.keys(marcas); if (!ks.length || falta()) return;
     mandar(ks.map(function (k) { var x = marcas[k]; return x.accion === 'reject' ? { huella: k, accion: 'reject', motivo: linea(x.motivo) } : { huella: k, accion: 'approve', texto: linea(x.texto) }; }), barra.querySelector('.a-enviar'));

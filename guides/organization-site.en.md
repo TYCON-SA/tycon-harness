@@ -45,7 +45,9 @@ works on GitLab has the harness on each machine, but the site does not show thos
 - **The night snapshot:** what the night processes measured and saved. On the cards it shows as "source of"
   and a date.
 - **The refresh:** how often the site reads everything again (15 minutes, unless the organization picks another
-  interval).
+  interval). What you do from the site does not wait for it: when an action is applied, or when the request it opened
+  goes in, the page already shows it (decided cards leave and the menu numbers go down), even if the operations copy
+  does not bring the new commit yet.
 - **The median:** the middle value; half of the runs are below it and half above.
 
 Each team machine uploads its runs to a shared place, the **runs mailbox**: an Azure Blob Storage container or a Google
@@ -698,7 +700,8 @@ The sections, in the order of the screen:
 - **How often the site rereads its data** (`site.refresh_minutes`, also in "Who gets into the site"): how many minutes
   pass before the site reads again the configuration (this operations repo), the runs mailbox and the team profile. It
   goes from 5 to 120 minutes; if you do not declare it, it is 15. It does not install versions: that is "How the site
-  updates", in Installation and updating.
+  updates", in Installation and updating. What the site itself changes does not wait for this interval: it shows as
+  soon as it goes into the main branch.
 - **"The changes of a site maintainer"**: whether a change proposed by a site maintainer goes in
   by itself, or stays as a request for another person to approve. It is off by default: undeclared, the request stays.
   The organization's rule turns it on ("The branch policy of the operations repo", below).

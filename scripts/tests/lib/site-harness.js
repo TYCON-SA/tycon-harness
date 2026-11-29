@@ -6,7 +6,9 @@
  *   · `fuentesFijas(…)`       unas fuentes de mentira con el contrato de scripts/site/sources.js (estado, config, modelo,
  *                             personas, refrescar), para probar el servidor sin repo ni buzón. `personas` es lo que
  *                             queda FUERA del modelo: lo informado por cada máquina (la forma de leerCorreosInformados
- *                             de people.js) y la lista de repos.json.
+ *                             de people.js) y la lista de repos.json. Con `escrito: true`, también `escrito` (lo que el
+ *                             sitio deja en main se ve ya): pone lo escrito en la carpeta de `clones()` con la misma
+ *                             memoria que las fuentes de verdad (`crearEscritos` de sources.js) y lo anota en `st.escritos`.
  *   · `informados(…)`         esa forma armada a mano: `{ carpeta: correo | null }` y las uniones de carpetas.
  *   · `arrancarSitio(…)`      el sitio en el proceso de la prueba, en un puerto libre; devuelve `pedir(ruta, opts)`.
  *   · `ingresar(…)`           el viaje entero del inicio de sesión contra el emisor local: pide `/`, sigue el 302 hasta
@@ -39,10 +41,21 @@ function envBase(extra = {}) {
 }
 
 /** Fuentes de mentira: lo que el servidor pide a scripts/site/sources.js, con setters para la prueba. */
-function fuentesFijas({ config = { version: 1, owners: { default: 'lead@acme.example' } }, modelo = {}, personas = { informados: null, repos: null }, cargado = true, navegable, frenado = null, bandaConfig = null, bandaRefresco = null } = {}) {
+function fuentesFijas({ config = { version: 1, owners: { default: 'lead@acme.example' } }, modelo = {}, personas = { informados: null, repos: null }, cargado = true, navegable, frenado = null, bandaConfig = null, bandaRefresco = null, escrito = false } = {}) {
   // `navegable`: ya se leyó el repo de operaciones (las pestañas que no esperan el buzón se ven); por defecto, como `cargado`
-  const st = { config, modelo, personas, cargado, navegable: navegable === undefined ? cargado : navegable, frenado, bandaConfig, bandaRefresco, refrescos: 0 };
+  const st = { config, modelo, personas, cargado, navegable: navegable === undefined ? cargado : navegable, frenado, bandaConfig, bandaRefresco, refrescos: 0, escritos: [] };
+  const memoria = escrito ? require(path.join(SITE, 'sources.js')).crearEscritos() : null;
   return {
+    ...(escrito ? {
+      async escrito({ repo, archivos } = {}) {
+        st.escritos.push({ repo, archivos });
+        const c = typeof this.clones === 'function' ? this.clones() : null;
+        const o = c && (repo === 'operaciones' ? c.operaciones : c.perfil);
+        memoria.anotar(repo, archivos);
+        const r = memoria.poner(repo, o && o.dir ? o.dir : null);
+        return { puestos: r.puestos };
+      },
+    } : {}),
     st,
     estado: () => ({ cargado: st.cargado, navegable: st.navegable || st.cargado, frenado: st.frenado, bandaConfig: st.bandaConfig, bandaRefresco: st.bandaRefresco }),
     config: () => st.config,
