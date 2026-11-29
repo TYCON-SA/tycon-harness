@@ -573,7 +573,7 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   // sube: frena el archivo, con las líneas que entran (no se sabe cuál de las dos es la nueva)
   const sube = nombresNuevos(cambio('scripts/metrics/x.js', ["const h = 'github.com';"], ["const h = 'github.com';", "const g = 'gitlab.com';"]), names, core);
   assert.deepStrictEqual([...new Set(sube.map((x) => x.archivo))], ['scripts/metrics/x.js'], 'una línea más que nombra una plataforma sí frena');
-  assert.ok(sube.some((x) => x.linea.includes('gitlab.com')), 'el rojo trae la línea nueva');
+  assert.ok(sube.some((x) => x.linea === "const g = 'gitlab.com';"), 'el rojo trae la línea nueva');
   // el diff real de la historia
   const real = diffReal();
   // sin base no hay diff que mirar: no medido, nunca verde
