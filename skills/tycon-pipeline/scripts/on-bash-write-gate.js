@@ -258,7 +258,7 @@ const { BORRA_O_MUEVE, MENCIONA_HISTORIA, RAIZ_DEL_ARNES, SHELL_CON_C, archivoQu
 const { algunOpenEscribe, comodinDelShell, estadoDeHistoria, expandirComodin, inlineStoryText, resolveTarget, sinCierre, sinComentarioAlFinal } = parte(() => require('./lib/bash-gate-expansions.js'));
 const { anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, escritosDelGuion, extractWriteTargets, heredocs, mensajeCarpetaSinSeguir, mensajeRutaSinResolver, modoDeLectura, nameSuggestsStory, quitarCuerposDeHeredoc, salidaAjenaALaRevision, sinBarras, stripNonCommandText } = parte(() => require('./lib/bash-gate-targets.js'));
 const { aprobacionesTocadas, buzonTocado, carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, corridasDeRevisoresTocadas, criticosTocados, fotosTocadas, cwdDelComando, destinosBorrados, lanzadasTocadas, marcadoresTocados, marcasDeTerminalTocadas, relativosDe, resolverCd, revisionDelPlanTocada } = parte(() => require('./lib/bash-gate-commands.js'));
-const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destinosResueltos, ejecucionPerdida, estadoPorOtroPrograma, frenoBorrarYArmados, guionesEnArchivo, heredocBodies, renameOrCopyOfExistingStory } = parte(() => require('./lib/bash-gate-scripts.js'));
+const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destinosResueltos, ejecucionPerdida, estadoPorOtroPrograma, frenoBorrarYArmados, guionesEnArchivo, heredocBodies, igualAlMainDeSuCopia, renameOrCopyOfExistingStory } = parte(() => require('./lib/bash-gate-scripts.js'));
 const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, historiasPorConsola } = parte(() => require('./lib/bash-gate-records.js'));
 
 // ── hook ──────────────────────────────────────────────────────────────────────────────────────────
@@ -656,6 +656,8 @@ function handleCarrilEHistoria(event, opts = {}) {
   // un guion guardado en un archivo (`python3 p.py`, `node p.js <historia>`): lo que escribe se mira como si llegara por
   // la entrada. La constancia frena sin interruptor; la historia, con el freno de historias prendido
   {
+    // el guion grande es el del main que trajo su copia: el arnés que frena está atrás (A224)
+    const alDia = (archivo) => (igualAlMainDeSuCopia(archivo) ? `  Es el archivo del main que trajo su copia, pero el arnés que frena tiene un main más viejo. Ponelo al día y\n  repetí el comando: node "${path.resolve(__dirname, '..', '..', '..', 'scripts', 'setup', 'harness.js')}" update (en un clon del arnés,\n  git -C "${path.resolve(__dirname, '..', '..', '..')}" fetch origin main).\n` : '');
     for (const g of guionesEnArchivo(cmd, [...new Set([cwd, baseCwd])], installedRoots)) {
       const via = `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 100)} (el guion ${path.basename(g.archivo)})`;
       // el de un `(cd X && …)` corre desde X: lo que escribe y sus argumentos se resuelven desde ahí
@@ -665,7 +667,7 @@ function handleCarrilEHistoria(event, opts = {}) {
       if (g.grande) {
         const nombra = () => (repoConHistorias(aqui) || repoConHistorias(path.dirname(g.archivo)) ? MENCIONA_HISTORIA : NOMBRA_RUTA_DE_HISTORIA).test(g.texto);
         if (!g.texto || ((GUION_ESCRIBE.test(g.texto) || algunOpenEscribe(g.texto)) && nombra())) {
-          return { block: `⛔ tycon-pipeline — GUION QUE NO SE PUEDE LEER ENTERO\n\n  ${g.archivo}\n  (detectado en ${via})\n  Es demasiado grande para ver qué escribe, y nombra una historia o una constancia. Una historia se edita con\n  la herramienta de edición (Edit/Write); una constancia la firma una persona.\n` };
+          return { block: `⛔ tycon-pipeline — GUION QUE NO SE PUEDE LEER ENTERO\n\n  ${g.archivo}\n  (detectado en ${via})\n  Es demasiado grande para ver qué escribe, y nombra una historia o una constancia. Una historia se edita con\n  la herramienta de edición (Edit/Write); una constancia la firma una persona.\n${alDia(g.archivo)}` };
         }
         continue;
       }

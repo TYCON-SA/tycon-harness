@@ -362,3 +362,49 @@ test('T9 GuionEnUnSubshellConCd_SeMiraDesdeSuCarpeta', () => {
   fs.mkdirSync(path.join(e.repo, 'p2', '__tests__'), { recursive: true });
   fs.writeFileSync(path.join(e.repo, 'p2', '__tests__', 'local.test.mjs'), `import fs from 'fs';\nfs.writeFileSync('${h}', 'x');\n`);
   assert.equal(e.freno('(cd p2 && node --test __tests__/*.test.mjs)'), '', 'desde p2, la ruta relativa cae en p2/specs');});
+
+// T10 CopiaConMainMasNuevo_FrenaYDiceComoPonerAlDia (A224)
+// 🔴 Falla con: creerle al main de la copia (la escribe el agente: sería un escape), o frenar sin decir que el arnés
+//    instalado tiene un main más viejo que el de la copia y cómo ponerlo al día; o decirlo cuando el archivo tampoco es
+//    el del main de la copia (cambiado a mano).
+test('T10 CopiaConMainMasNuevo_FrenaYDiceComoPonerAlDia', () => {
+  const e = escena();
+  const copia = path.join(e.raiz, 'copia-al-dia');
+  const herramienta = path.join(copia, 'scripts', 'tools', 'herramienta.js');
+  fs.mkdirSync(path.dirname(herramienta), { recursive: true });
+  // la copia trajo un main más nuevo que el del arnés instalado: la herramienta cambió en main
+  fs.writeFileSync(herramienta, grande('// main nuevo\n'));
+  // es una copia del arnés: tiene el freno (en otro repo, poner al día el arnés no cambia nada)
+  const freno = path.join(copia, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
+  fs.mkdirSync(path.dirname(freno), { recursive: true });
+  fs.writeFileSync(freno, '// freno\n');
+  const git = (...a) => execFileSync('git', ['-C', copia, '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...a], { stdio: 'ignore', env: GIT_ENV });
+  git('init', '-q', '.'); git('add', '-A'); git('commit', '-q', '-m', 'main nuevo');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const completo = (command) => conEnv(ENV, () => {
+    const r = require(path.join(e.clon, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js'))
+      .handle({ tool_name: 'Bash', session_id: 'sesion-copia-al-dia', cwd: e.repo, tool_input: { command } }, { stateDir: path.join(e.raiz, 'estado'), installedRoots: [] });
+    return r && r.block ? r.block : '';
+  });
+  const msg = completo(`node ${herramienta}`);
+  assert.ok(msg.startsWith(FRENO), `sigue frenando (${msg.slice(0, 80)})`);
+  assert.match(msg, /harness\.js[^\n]*update/, 'dice cómo poner al día el arnés instalado');
+  fs.appendFileSync(herramienta, '// cambiada a mano\n');
+  const otro = completo(`node ${herramienta}`);
+  assert.ok(otro.startsWith(FRENO), 'cambiada a mano, frena');
+  assert.doesNotMatch(otro, /harness\.js[^\n]*update/, 'y no manda a poner al día: no es el main de la copia');
+});
+
+// T11 NodeCheck_NoCorreElGuion (A224)
+// 🔴 Falla con: tratar `node --check` (o `node -c`) como si corriera el guion: sólo lo compila, no corre nada de lo
+//    que importa. `node --check g.js && grep … g.js` con un módulo grande de por medio frenaba.
+test('T11 NodeCheck_NoCorreElGuion', () => {
+  const e = escena();
+  fs.writeFileSync(path.join(e.repo, 'grande.js'), grande('// importado\n'));
+  fs.writeFileSync(path.join(e.repo, 'usa.js'), "require('./grande.js');\n");
+  assert.equal(e.freno('node --check usa.js && grep -c require usa.js'), '', '--check no corre el guion');
+  assert.equal(e.freno('node -c usa.js'), '', '-c tampoco');
+  assert.equal(e.freno('node usa.js'), FRENO, 'corrido de verdad, frena');
+  assert.equal(e.freno('node --check usa.js; node usa.js'), FRENO, 'y si después corre, frena');
+  for (const c of ['bun --check usa.js', 'bun -c usa.js', 'deno run --check usa.js']) assert.equal(e.freno(c), FRENO, `${c}: en bun y deno, --check también corre`);
+});

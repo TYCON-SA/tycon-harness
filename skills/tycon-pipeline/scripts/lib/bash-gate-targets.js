@@ -687,6 +687,8 @@ function opcionesDelInterprete(familia, words, i) {
       const nombre = largo ? largo[1] : w;
       if (['-e', '-p', '--eval', '--print'].includes(nombre) || /^-[A-Za-z]*[ep]$/.test(w)) r.enLinea = true;
       if (nombre === '--test') r.pruebas = true;
+      // `--check` (`-c`) sólo compila el guion: no corre nada de lo que importa
+      if (nombre === '--check' || w === '-c') r.compila = true;
       if (['-r', '--require', '--import', '--loader', '--experimental-loader'].includes(nombre)) {
         const v = largo && largo[2] != null ? largo[2] : words[++i];
         if (v) r.precargas.push(v);
