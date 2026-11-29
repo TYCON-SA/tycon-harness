@@ -452,9 +452,18 @@ function computeConditional(repo, files, extras = []) {
   }
 
   // ── LLM ──
-  if (anyContentMatches(jsTsContents, /@anthropic-ai\/sdk|voyageai|['"]openai['"]|cohere-ai|@openrouter\/sdk/) ||
-      anyFileMatches(files, /(^|\/)src\/lib\/(llm|embeddings)\//) ||
-      anyFileMatches(files, /(^|\/)src\/matcher\//)) {
+  // llm-cost: cualquier lenguaje. Se lanza cuando las líneas agregadas importan un SDK de modelos o de embeddings,
+  // agregan una llamada típica o llaman directo a la API de un proveedor, o cuando el diff toca una carpeta `llm/` o
+  // `embeddings/` en cualquier nivel. La tabla de SDK por lenguaje está en el texto del revisor. Los espacios son `[ \t]`, nunca `\s`, para que nada recorra renglones.
+  const LLAMADA_A_UN_MODELO = /\bmessages\.create\(|\bmessages\.stream\(|\bmessages\(\)\.create\(|\bchat\.completions\.(create|parse)\(|\bresponses\.create\(|\bembeddings\.create\(|\b(generateText|streamText|generate_content)\(|\blitellm\.completion\(|\.(Messages|Responses)\.New(Streaming)?\(|\.Chat\.Completions\.New\(|\bCreateChatCompletion\(/;
+  // la API de un proveedor llamada directo, sin SDK
+  const API_DE_UN_PROVEEDOR = /\bapi\.anthropic\.com\b|\bapi\.openai\.com\b|\bopenrouter\.ai\/api\b|\bgenerativelanguage\.googleapis\.com\b/;
+  if (anyContentMatches(jsTsContents, /@anthropic-ai\/|['"]voyageai['"]|['"]openai(\/[\w./-]+)?['"]|cohere-ai|@openrouter\/sdk|@google\/(genai|generative-ai)|@aws-sdk\/client-bedrock-runtime|@ai-sdk\/|@mistralai\/|['"]groq-sdk['"]|['"]@?langchain\b|\bfrom[ \t]+['"]ai['"]|\brequire\(['"]ai['"]\)/) ||
+      [jsTsContents, csContents, otherSrcContents].some((c) => anyContentMatches(c, LLAMADA_A_UN_MODELO) || anyContentMatches(c, API_DE_UN_PROVEEDOR)) ||
+      anyContentMatches(csContents, /^[ \t]*(global[ \t]+)?using[ \t]+(Anthropic|OpenAI|Azure\.AI\.(OpenAI|Inference)|Microsoft\.SemanticKernel|Microsoft\.Extensions\.AI|Amazon\.BedrockRuntime)\b|\bCompleteChat(Streaming)?(Async)?\(|\bGetChatCompletionsAsync\(|\bGetChatMessageContentAsync\(/m) ||
+      // Python, Go, Java/Kotlin, Ruby, Rust y las terminaciones de la organización: por la forma de importar de cada uno
+      anyContentMatches(otherSrcContents, /^[ \t]*(import|from)[ \t]+(anthropic|openai|voyageai|cohere|litellm|mistralai|groq|ollama|vertexai|pydantic_ai|llama_index|langchain\w*|google\.genai|google\.generativeai)\b|^[ \t]*from[ \t]+google[ \t]+import[ \t]+genai\b|bedrock-runtime|"[\w.-]+\/(anthropics\/anthropic-sdk-go|openai\/openai-go|sashabaranov\/go-openai|tmc\/langchaingo|google\/generative-ai-go)["\/]|"google\.golang\.org\/genai"|\/service\/bedrockruntime"|^[ \t]*import[ \t]+(com\.anthropic|com\.openai|dev\.langchain4j|org\.springframework\.ai|com\.azure\.ai\.openai|com\.google\.genai|com\.aallam\.openai|software\.amazon\.awssdk\.services\.bedrockruntime)\.|^[ \t]*require[ \t]+['"](anthropic|openai)['"]|\b(OpenAI|Anthropic)::Client\b|^[ \t]*use[ \t]+(async_openai|anthropic\w*|openai\w*)::/m) ||
+      anyFileMatches(files, /(^|\/)(llm|embeddings)\//)) {
     out.push('llm-cost-reviewer');
   }
 
@@ -562,10 +571,12 @@ const ADVISOR_AUDITED_SURFACE = {
   'tycon-e2e-realness-checker': { paths: codeFiles.E2E_SPEC_EXTS.map((e) => `**/*${e}`) },
 
   // (los revisores de un stack declaran su `surface` en el manifiesto de su paquete: la lee superficieDe())
-  // llm-cost: sin '**/*.ts' genérico — cualquier .ts del repo
-  // NO es superficie de costo LLM; los paths específicos + el trigger por contenido
-  // (@anthropic-ai/sdk etc.) cubren el caso real.
-  'llm-cost-reviewer': { paths: ['**/lib/llm/**', '**/lib/embeddings/**', '**/matcher/**'] },
+  // llm-cost: una vez en el set (porque el diff llama a un modelo), lo vuelve a lanzar un cambio en cualquier fuente de
+  // producción: el arreglo de un hallazgo puede caer en el archivo que importa el SDK, que no vive en `lib/llm/`.
+  'llm-cost-reviewer': {
+    paths: ['**/lib/llm/**', '**/lib/embeddings/**', '**/*.cs', '**/*.ts', '**/*.tsx', '**/*.js', '**/*.jsx', '**/*.mjs', '**/*.cjs', ...SOURCE_GLOBS],
+    excludePaths: ['**/tests/**', '**/Tests/**', '**/src/test/**', '**/*.Tests/**', '**/*.test.ts', '**/*.test.tsx', '**/*.test.js', '**/*.test.jsx', '**/*.spec.ts', '**/*.spec.tsx', '**/*.spec.js', '**/*.spec.jsx', '**/__tests__/**', ...TEST_GLOBS_8_48],
+  },
   // i18n: texto visible en código FE/BE. Excluye tests/stories (no son UI prod).
   'i18n-hardcoded-text-reviewer': {
     paths: ['**/*.tsx', '**/*.ts', '**/*.jsx', '**/*.js', '**/*.cs', ...SOURCE_GLOBS],

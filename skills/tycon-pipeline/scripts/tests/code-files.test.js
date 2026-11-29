@@ -314,6 +314,69 @@ test('A228 Cazador_CodigoSinManejoDeErrores_NoSeDispara — el filtro por idea n
   assert.deepStrictEqual(disparados, [], 'ni el `for _, x` de Go ni un decorador de Python son un error tragado');
 });
 
+// A233: el revisor de costo de los modelos se lanza por el SDK de cada lenguaje, y no por un nombre parecido.
+function costoSeLanza(archivo, contenido) {
+  const fs = require('fs');
+  const os = require('os');
+  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'a233-'));
+  fs.mkdirSync(path.dirname(path.join(repo, archivo)), { recursive: true });
+  fs.writeFileSync(path.join(repo, archivo), contenido);
+  const r = correrConArbol(arbolConExtra([]), `
+    const { computeAdvisorSet } = require('./pipeline.js');
+    const set = computeAdvisorSet({ repo: ${JSON.stringify(repo)}, story: null, files: [${JSON.stringify(archivo)}] });
+    process.stdout.write(JSON.stringify(set.all.includes('llm-cost-reviewer')));`);
+  assert.equal(r.status, 0, r.stderr);
+  return JSON.parse(r.stdout);
+}
+
+test('A233 CostoLLM_FormasSinImportClasico_SeLanzan — la llamada sola, el SDK nuevo de Google, Spring AI, la API directa y la carpeta llm/ en cualquier nivel', () => {
+  const casos = [
+    ['app/resumen.py', 'def resumir(t):\n    return client.chat.completions.create(model=M, messages=[t])\n'],
+    ['internal/resumen.go', 'func Resumir(ctx context.Context) {\n\tclient.Messages.New(ctx, params)\n}\n'],
+    ['src/resumen.ts', 'export const r = (t: string) => client.messages.create({ model: M, max_tokens: 200, messages: [t] });\n'],
+    ['cmd/respuesta.go', 'func Responder(ctx context.Context) {\n\tclient.Responses.New(ctx, params)\n}\n'],
+    ['app/gemini.py', 'from google import genai\n'],
+    ['src/Chat.cs', 'using Microsoft.Extensions.AI;\npublic class Chat {}\n'],
+    ['src/main/java/Chat.java', 'import org.springframework.ai.chat.client.ChatClient;\nclass Chat {}\n'],
+    ['src/directo.ts', "export const r = () => fetch('https://api.openai.com/v1/responses', { method: 'POST' });\n"],
+    ['internal/llm/config.go', 'package llm\n\nconst Modelo = "chico"\n'],
+  ];
+  const sinDisparo = casos.filter(([f, c]) => !costoSeLanza(f, c)).map(([f]) => f);
+  assert.deepStrictEqual(sinDisparo, []);
+});
+
+test('A233 CostoLLM_NombresParecidos_NoSeLanza — un módulo propio que se llama parecido no es un SDK', () => {
+  const casos = [
+    ['app/util.py', 'from ai_utils import limpiar\nimport openai_helpers\nimport anthropology\n'],
+    ['src/modo.ts', "const modo = 'ai';\nexport default modo;\n"],
+    ['src/Svc.cs', 'using OpenAIStyle.Helpers;\npublic class Svc {}\n'],
+  ];
+  const disparados = casos.filter(([f, c]) => costoSeLanza(f, c)).map(([f]) => f);
+  assert.deepStrictEqual(disparados, []);
+});
+
+test('A233 CostoLLM_ModuloGoConCualquierServidor_SoloElModuloExacto — un módulo que sólo comparte el comienzo del nombre no es el SDK', () => {
+  const si = [
+    ['cmd/a.go', 'import "example.com/anthropics/anthropic-sdk-go"\n'],
+    ['cmd/b.go', 'import "code.example.org/openai/openai-go/option"\n'],
+  ];
+  const no = [
+    ['cmd/c.go', 'import "example.com/openai/openai-go-mock"\n'],
+    ['cmd/d.go', 'import "example.com/acme/sashabaranov/go-openai"\n'],
+    ['cmd/e.go', 'import "example.com/anthropics/anthropic-sdk-gopher/util"\n'],
+  ];
+  assert.deepStrictEqual(si.filter(([f, c]) => !costoSeLanza(f, c)).map(([f]) => f), [], 'el SDK con cualquier servidor lanza');
+  assert.deepStrictEqual(no.filter(([f, c]) => costoSeLanza(f, c)).map(([f]) => f), [], 'un nombre que sólo empieza igual no lanza');
+});
+
+test('A233 CostoLLM_MuchosRenglonesEnBlanco_NoTarda', () => {
+  // una duración, no una fecha: el contador de alta resolución no depende del día
+  const t0 = process.hrtime.bigint();
+  assert.equal(costoSeLanza('app/vacio.py', 'x = 1\n' + '\n'.repeat(190000) + 'y = 2\n'), false);
+  const ms = Number((process.hrtime.bigint() - t0) / 1000000n);
+  assert.ok(ms < 5000, `tardó ${ms} ms`);
+});
+
 test('CodeFiles_PorLenguaje_CubreTodas — cada terminación que el núcleo cuenta como código tiene su lenguaje, y la lista agrupada no repite ni pierde ninguna', () => {
   // 🔴 rojo: el sitio no puede mostrar qué terminaciones reconoce el arnés sin escribirlas a mano.
   const cf = require('../lib/code-files.js');

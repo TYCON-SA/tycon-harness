@@ -292,7 +292,7 @@ Ejemplo de un stack Next.js + Postgres (los revisores del stack vienen de su paq
 Detección: package.json tiene "next" + .ts(x) modificados → set base: <convenciones Next.js del paquete> + tests-coverage + security-basics.
 Detección extra: diff toca `src/db/schema.ts` y `drizzle/0008_xxx.sql` → + <revisor de migraciones del paquete>.
 Detección extra: diff toca `src/app/api/auth/[...nextauth]/route.ts` → + <revisor de sesiones del paquete>.
-Detección extra: diff toca `src/matcher/llm-matcher.ts` (importa @anthropic-ai/sdk) → + llm-cost-reviewer.
+Detección extra: diff toca `src/lib/llm/rerank.ts` (importa @anthropic-ai/sdk) → + llm-cost-reviewer.
 Set final paralelo: el set de base + cada revisor de paquete que entró (con su paquete) + llm-cost-reviewer.
 ```
 

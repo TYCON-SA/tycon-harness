@@ -448,27 +448,27 @@ Advisor condicional, para cualquier lenguaje. Caza fallos silenciosos en el cód
 
 ## LLM Cost Reviewer — `llm-cost-reviewer`
 
-Advisor condicional para uso de SDKs de Anthropic/Voyage/OpenAI. Trigger: diff importa `@anthropic-ai/sdk`/`voyageai`/`openai`/`@openrouter/sdk`/`cohere-ai`, o toca `src/lib/llm/**`, `src/lib/embeddings/**`, `src/matcher/**`.
+Advisor condicional para el costo de las llamadas a modelos de lenguaje (Anthropic, OpenAI, Voyage, Cohere, Google, OpenRouter, Bedrock, y bibliotecas encima como LangChain o LiteLLM), en cualquier lenguaje. El texto del revisor trae una tabla por lenguaje (JS/TS, Python, Go, Java/Kotlin, C#, Ruby, Rust) con cómo se importa cada SDK y cómo se escribe el tope de salida, el tiempo máximo y los reintentos; un lenguaje o un SDK que no está ahí se revisa por la idea de cada regla. Trigger: diff cuyas líneas agregadas importan un SDK de modelos o de embeddings en cualquiera de esos lenguajes (o en las terminaciones que suma la organización) o agregan una llamada típica (`messages.create`, `chat.completions.create`, `responses.create`, `embeddings.create`, `generateText`, `Messages.New`) o una llamada directa a la API de un proveedor, o que toca una carpeta `llm/` o `embeddings/` en cualquier nivel. Antes de marcar, el revisor confirma que la llamada es a un modelo (`messages.create` también es de Twilio, Mailgun o un ORM). Una vez en el set, lo vuelve a lanzar un cambio en cualquier fuente de producción.
 
-### CRITICAL — cost runaway o falla sin recuperación
-
-| ID | Nombre | Fix típico |
-|---|---|---|
-| **LLMCOST-C1** | `messages.create()` sin `max_tokens` razonable | Sin max_tokens o con 8192 cuando output esperado es <500, gastás de más si el modelo divaga. Fix: max_tokens ajustado al output (rerank: 200-500; analysis: 1000-2000) |
-| **LLMCOST-C2** | Llamadas LLM en loop sin cap explícito | `for/map(async)` sobre N items sin batch ni `p-limit`. 1000 items = 1000 calls. Fix: batch (N items por prompt) o `pLimit(10)` |
-| **LLMCOST-C3** | Falta cache cross-tenant en operación determinista | Query "gaseosa cola sin azúcar 2.25L" repetida por 50 users = pagás 50 veces. Fix: cache key `(query_normalized, super, region_id)` con TTL 7-30d |
-| **LLMCOST-C4** | Llamada LLM sin `timeout`/`signal` | Anthropic puede colgar — sin timeout, request queda pendiente y agota connection pool. Fix: `signal: AbortSignal.timeout(30_000)` (30-60s messages, 10s embeddings) |
-| **LLMCOST-C5** | Falta rate-limit per-user en endpoint que invoca LLM | Un user (intencional o accidental) vacía la cuota mensual. Fix: `ratelimit.limit(userId)` con cap (10-50 LLM calls/hora/user) |
-| **LLMCOST-C6** | API key (Anthropic/Voyage/OpenAI) hardcoded o leída de archivo | Debe venir de `process.env`. Fix: `process.env.ANTHROPIC_API_KEY` con validación Zod en `src/config/env.ts`. Si commiteado, rotar la key |
-
-### WARNING — optimizaciones que perdés
+### CRITICAL — gasto sin techo o falla sin recuperación
 
 | ID | Nombre | Fix típico |
 |---|---|---|
-| **LLMCOST-W1** | Prompt caching no activado en system prompts > 1024 tokens | Anthropic descuenta 90% en tokens cacheados. Fix: agregar `cache_control: { type: 'ephemeral' }` al system prompt + few-shot constantes |
-| **LLMCOST-W2** | Embeddings sin batch | `embed([text])` × N en vez de `embed(texts, { batch_size: 128 })`. Fix: batch hasta cap del provider (Voyage: 128, OpenAI ada: 2048) |
-| **LLMCOST-W3** | Modelo más caro del necesario | Sonnet para rerank simple cuando Haiku alcanza (5x más caro). Fix: `claude-haiku-4-5-20251001` para rerank/extracción/clasificación; Sonnet solo para razonamiento complejo |
-| **LLMCOST-W4** | Falta fallback ante 529 (overloaded) | Sin retry+fallback, el feature falla cuando Anthropic se satura. Fix: retry exponencial (3 intentos) + fallback a Haiku si la primera era Sonnet. Confirmar `maxRetries: 3` en SDK |
+| **LLMCOST-C1** | Llamada al modelo sin un tope de salida razonable | Sin tope de tokens de salida, o en el máximo del modelo cuando la salida esperada es corta: se pagan tokens que nadie usa si el modelo divaga. Fix: un tope ajustado a lo esperado (reordenar o clasificar: 200-500; un análisis: 1000-2000) |
+| **LLMCOST-C2** | Llamadas al modelo en un bucle sin tope | Un bucle o un `map` asíncrono sobre N elementos sin juntar ni limitar la concurrencia: 1000 elementos = 1000 llamadas. Fix: juntar elementos en una llamada, o limitar la concurrencia (`pLimit(10)`, `asyncio.Semaphore(10)`, `errgroup.SetLimit(10)`) |
+| **LLMCOST-C3** | Sin caché compartida en una operación determinista | La misma consulta de 50 usuarios se paga 50 veces. Fix: caché con clave en la entrada normalizada (más lo que cambie el resultado), con vencimiento, mirada antes de llamar al modelo |
+| **LLMCOST-C4** | Llamada al modelo sin tiempo máximo | El servicio puede colgarse: sin tiempo máximo la llamada queda pendiente y agota las conexiones. Fix: un tiempo máximo explícito (30-60 s un mensaje, 10 s embeddings) con la forma de cada lenguaje |
+| **LLMCOST-C5** | Endpoint que llama al modelo sin límite por usuario | Un usuario, a propósito o sin querer, vacía la cuota del mes. Fix: un límite por usuario (10-50 llamadas por hora) |
+| **LLMCOST-C6** | Clave del proveedor escrita en el código o leída de un archivo | Tiene que venir del entorno o de un gestor de secretos. Fix: leerla del entorno y validar al arrancar que está. Si se commiteó, rotarla |
+
+### WARNING — ahorros que se pierden
+
+| ID | Nombre | Fix típico |
+|---|---|---|
+| **LLMCOST-W1** | Caché de prompt sin activar en un prompt de sistema grande (más de unos 1024 tokens) | Los tokens cacheados cuestan mucho menos (90 % menos en Anthropic). Fix: activar la caché del proveedor (`cache_control` en Anthropic; en otros, la parte fija primero) |
+| **LLMCOST-W2** | Embeddings sin juntar | Un texto por llamada, N veces. Fix: mandar los textos juntos hasta el máximo del proveedor por llamada |
+| **LLMCOST-W3** | Modelo más caro del necesario | El modelo grande de una familia para reordenar, extraer o clasificar, que el chico resuelve a varias veces menos. Fix: el chico para lo simple; el grande donde hace falta razonar |
+| **LLMCOST-W4** | Sin plan ante un servicio saturado (529, 429, 503) | Sin reintentos con espera ni respaldo, la función falla cuando el proveedor se satura. Fix: reintentos con espera exponencial (3 intentos) y, si hace falta, un modelo de respaldo; confirmar cuántas veces reintenta el SDK solo |
 
 ---
 
