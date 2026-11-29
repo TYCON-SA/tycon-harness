@@ -129,30 +129,30 @@ In [pieces/ci.md](pieces/ci.md):
 
 ## Pipeline libraries
 
-In [pieces/pipeline.md](pieces/pipeline.md):
+In [pieces/pipeline.en.md](pieces/pipeline.en.md):
 
-- [skills/tycon-pipeline/scripts/lib/first-story.js — the machine's first story](pieces/pipeline.md#skillstycon-pipelinescriptslibfirst-storyjs--la-primera-historia-de-la-máquina)
-- [skills/tycon-pipeline/scripts/lib/models.js — the model for each pipeline job](pieces/pipeline.md#skillstycon-pipelinescriptslibmodelsjs--el-modelo-de-cada-trabajo-del-pipeline)
-- [scripts/lib/models-env.js — Claude Code variables on another provider](pieces/pipeline.md#scriptslibmodels-envjs--las-variables-de-claude-code-sobre-otro-proveedor)
-- [scripts/lib/nightly-model.js — the model of the nightly process](pieces/pipeline.md#scriptslibnightly-modeljs--el-modelo-del-proceso-de-la-noche)
-- [skills/tycon-pipeline/scripts/lib/run-size.js — the size of the run](pieces/pipeline.md#skillstycon-pipelinescriptslibrun-sizejs--el-tamaño-de-la-corrida)
-- [skills/tycon-pipeline/scripts/lib/suite-times.js — times and concurrent suites](pieces/pipeline.md#skillstycon-pipelinescriptslibsuite-timesjs--tiempos-y-suites-a-la-vez)
-- [skills/tycon-pipeline/scripts/lib/story-review-record.js — the story review before coding](pieces/pipeline.md#skillstycon-pipelinescriptslibstory-review-recordjs--la-revisión-de-la-historia-antes-de-programar)
-- [skills/tycon-pipeline/scripts/lib/runtime-waiver.js — the matrix signature record](pieces/pipeline.md#skillstycon-pipelinescriptslibruntime-waiverjs--el-registro-de-firmas-de-la-matriz)
+- [skills/tycon-pipeline/scripts/lib/first-story.js — the machine's first story](pieces/pipeline.en.md#skillstycon-pipelinescriptslibfirst-storyjs--the-machines-first-story)
+- [skills/tycon-pipeline/scripts/lib/models.js — the model for each pipeline job](pieces/pipeline.en.md#skillstycon-pipelinescriptslibmodelsjs--the-model-for-each-pipeline-job)
+- [scripts/lib/models-env.js — Claude Code variables on another provider](pieces/pipeline.en.md#scriptslibmodels-envjs--claude-code-variables-on-another-provider)
+- [scripts/lib/nightly-model.js — the model of the nightly process](pieces/pipeline.en.md#scriptslibnightly-modeljs--the-model-of-the-nightly-process)
+- [skills/tycon-pipeline/scripts/lib/run-size.js — the size of the run](pieces/pipeline.en.md#skillstycon-pipelinescriptslibrun-sizejs--the-size-of-the-run)
+- [skills/tycon-pipeline/scripts/lib/suite-times.js — times and concurrent suites](pieces/pipeline.en.md#skillstycon-pipelinescriptslibsuite-timesjs--times-and-concurrent-suites)
+- [skills/tycon-pipeline/scripts/lib/story-review-record.js — the story review before coding](pieces/pipeline.en.md#skillstycon-pipelinescriptslibstory-review-recordjs--the-story-review-before-coding)
+- [skills/tycon-pipeline/scripts/lib/runtime-waiver.js — the matrix signature record](pieces/pipeline.en.md#skillstycon-pipelinescriptslibruntime-waiverjs--the-matrix-signature-record)
 
 ## Nightly processes and the site
 
-In [pieces/nightly.md](pieces/nightly.md):
+In [pieces/nightly.en.md](pieces/nightly.en.md):
 
-- [scripts/ci/check-stage-dependencies.js](pieces/nightly.md#scriptscicheck-stage-dependenciesjs)
-- [scripts/nightly/dependencies/](pieces/nightly.md#scriptsnightlydependencies) _(scripts/nightly/dependencies/ + scripts/ci/audit-dependencies.js)_
-- [scripts/nightly/dependencies/work-items.js](pieces/nightly.md#scriptsnightlydependencieswork-itemsjs)
-- [work-items.js state](pieces/nightly.md#work-itemsjs-state) _(work-items.js state + the cross-check in scripts/nightly/dependencies/nightly-dependencies.js)_
-- [scripts/nightly/dependencies/daily-summary.js](pieces/nightly.md#scriptsnightlydependenciesdaily-summaryjs)
-- [scripts/nightly/open-prs/open-prs.js](pieces/nightly.md#scriptsnightlyopen-prsopen-prsjs)
-- [scripts/nightly/assigned/assigned-items.js](pieces/nightly.md#scriptsnightlyassignedassigned-itemsjs)
-- [scripts/nightly/deployments/deployments.js](pieces/nightly.md#scriptsnightlydeploymentsdeploymentsjs)
-- [scripts/site/ — the organization site](pieces/nightly.md#scriptssite--el-sitio-de-la-organización)
+- [scripts/ci/check-stage-dependencies.js](pieces/nightly.en.md#scriptscicheck-stage-dependenciesjs)
+- [scripts/nightly/dependencies/](pieces/nightly.en.md#scriptsnightlydependencies) _(scripts/nightly/dependencies/ + scripts/ci/audit-dependencies.js)_
+- [scripts/nightly/dependencies/work-items.js](pieces/nightly.en.md#scriptsnightlydependencieswork-itemsjs)
+- [work-items.js state](pieces/nightly.en.md#work-itemsjs-state) _(work-items.js state + the cross-check in scripts/nightly/dependencies/nightly-dependencies.js)_
+- [scripts/nightly/dependencies/daily-summary.js](pieces/nightly.en.md#scriptsnightlydependenciesdaily-summaryjs)
+- [scripts/nightly/open-prs/open-prs.js](pieces/nightly.en.md#scriptsnightlyopen-prsopen-prsjs)
+- [scripts/nightly/assigned/assigned-items.js](pieces/nightly.en.md#scriptsnightlyassignedassigned-itemsjs)
+- [scripts/nightly/deployments/deployments.js](pieces/nightly.en.md#scriptsnightlydeploymentsdeploymentsjs)
+- [scripts/site/ — the organization site](pieces/nightly.en.md#scriptssite--the-organization-site)
 
 ## Integrations and maintainer guides
 
