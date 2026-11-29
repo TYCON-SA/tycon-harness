@@ -1972,8 +1972,50 @@ const CLIENTE_FUENTE = String.raw`(function () {
   // textos al abrir un cambio, ya filtrados por el servidor). El resto del cliente es el mismo.
   var FE = typeof document !== 'undefined' && document.getElementById('fuente-corridas');
   var API = FE && FE.dataset && FE.dataset.api;
+  // una respuesta que no es 200: la falla dice el texto que manda el sitio (texto plano, en el idioma de la página) o, si
+  // no manda uno, el estado; con un 503 y Retry-After, en cuántos segundos volver a pedir
+  function fallaDelSitio(r) {
+    var cab = function (k) { return r.headers && typeof r.headers.get === 'function' ? r.headers.get(k) : null; };
+    var leer = typeof r.text === 'function' ? Promise.resolve().then(function () { return r.text(); }).catch(function () { return ''; }) : Promise.resolve('');
+    return leer.then(function (cuerpo) {
+      var t = /^text\/plain/i.test(String(cab('content-type') || '')) ? String(cuerpo || '').trim() : '';
+      var e = new Error(t && t.length <= 400 ? t : T('sitioContesto', { s: r.status }));
+      e.status = r.status;
+      var ra = Number(cab('retry-after'));
+      e.reintentarEn = r.status === 503 && Number.isFinite(ra) && ra > 0 ? Math.min(Math.round(ra), 120) : 0;
+      throw e;
+    });
+  }
+  // los textos de un cambio que no se pudieron traer: la caja dice por qué (lo que contestó el sitio) y, si el sitio dijo
+  // en cuántos segundos volver (un 503 con Retry-After), lo vuelve a pedir sola, hasta INTENTOS_TEXTOS veces
+  var INTENTOS_TEXTOS = 5;
+  function alFallarElTexto(caja, err, repetir, intento) {
+    var escapar = function (s) { return String(s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); };
+    var espera = err && err.reintentarEn > 0 && (intento || 0) < INTENTOS_TEXTOS ? err.reintentarEn : 0;
+    caja.innerHTML = '<span class="nd">' + T('noSeAbrio') + ' ' + escapar(err && err.message ? err.message : String(err)) + (espera ? ' ' + escapar(T('loVuelvoAPedir', { s: espera })) : '') + '</span>';
+    return espera ? setTimeout(repetir, espera * 1000) : null;
+  }
+  if (typeof window !== 'undefined') window.__alFallarElTexto = alFallarElTexto;
+  // los intentos de un cambio (un <details>): alPintarElCambio al empezar a pintarlo —la persona lo abrió: la cuenta
+  // vuelve a cero; o es el reintento: sigue— y cancela un reloj pendiente (cerrar y reabrir no deja dos); alFallarElCambio
+  // pinta la falla y arma el reintento, que sólo pide si el cambio sigue abierto y sólo entonces suma un intento
+  function alPintarElCambio(det, esReintento) {
+    if (det._reloj && typeof clearTimeout === 'function') clearTimeout(det._reloj);
+    det._reloj = null;
+    if (!esReintento) det.dataset.intentos = '0';
+  }
+  function alFallarElCambio(det, caja, err, pintar) {
+    var n = +(det.dataset.intentos || 0);
+    det._reloj = alFallarElTexto(caja, err, function () {
+      det._reloj = null;
+      if (det.isConnected === false || det.open === false) return;
+      det.dataset.intentos = String(n + 1);
+      pintar(det, true);
+    }, n);
+  }
+  if (typeof window !== 'undefined') { window.__alPintarElCambio = alPintarElCambio; window.__alFallarElCambio = alFallarElCambio; }
   if (API) {
-    fetch(API, { credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw new Error(T('sitioContesto', { s: r.status })); return r.json(); }).then(function (M) {
+    fetch(API, { credentials: 'same-origin' }).then(function (r) { if (!r.ok) return fallaDelSitio(r); return r.json(); }).then(function (M) {
       // la tabla vino con la página: si el sitio rearmó entre la página y la lista, se recarga (nunca una mezcla)
       if (FE.dataset.generado && M.generado !== FE.dataset.generado) { location.reload(); return; }
       vista(M, fuenteRed(M));
@@ -1989,7 +2031,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
   }
   function fuenteRed(M) {
     var det = {}, tx = {};
-    var pedir = function (ruta) { return fetch(ruta, { credentials: 'same-origin' }).then(function (r) { if (!r.ok) throw new Error(T('sitioContesto', { s: r.status })); return r.json(); }); };
+    var pedir = function (ruta) { return fetch(ruta, { credentials: 'same-origin' }).then(function (r) { if (!r.ok) return fallaDelSitio(r); return r.json(); }); };
     return { forma: 'red',
       detalle: function (i, fn, falla) {
         if (det[i]) { fn(det[i]); return; }
@@ -2007,7 +2049,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
   }
 
   function vista(M, FUENTE) {
-  if (typeof window !== 'undefined') window.__fuente = { forma: FUENTE.forma };
+  if (typeof window !== 'undefined') window.__fuente = FUENTE;
   var C = M.corridas, PASOS = M.pasos.nombres, CTL = M.controles_nombres || {};
   // la corrida entera de la fila i: la embebida, o el detalle que ya trajo la fuente
   var DET = function (i) { return FUENTE.cargado ? FUENTE.cargado(i) : C[i]; };
@@ -2483,8 +2525,9 @@ const CLIENTE_FUENTE = String.raw`(function () {
       return cls ? '<span class="' + cls + '">' + esc(l) + '</span>' : esc(l);
     }).join('\n');
   }
-  function pintarGit(det) {
+  function pintarGit(det, esReintento) {
     var caja = det.querySelector('.cg-txt'); if (det.dataset.listo) return;
+    alPintarElCambio(det, esReintento);
     var g = DET(+det.dataset.cg).cambios.git, ai = +det.dataset.a, a = g.archivos[ai];
     var NOMBRE = { A: T('nuevo'), M: T('modificado'), D: T('borrado'), R: T('renombrado') };
     textosGit(+det.dataset.cg).then(function (todos) {
@@ -2501,7 +2544,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
         return '<div class="cz-lbl">' + cab + '</div>' + cuerpo + (p.cor ? '<div class="nd">' + T('cortadoMas', { n: p.cor }) + '</div>' : '');
       }).join('');
       det.dataset.listo = '1';
-    }).catch(function (err) { caja.innerHTML = '<span class="nd">' + T('noSeAbrio') + ' ' + esc(err.message) + '</span>'; });
+    }).catch(function (err) { alFallarElCambio(det, caja, err, pintarGit); });
   }
   // Clic en «en la conversación» de un archivo de git: la lista de abajo muestra sólo los momentos de ese archivo.
   function filtrarPorArchivo(fila, c, gi) {
@@ -2557,15 +2600,16 @@ const CLIENTE_FUENTE = String.raw`(function () {
     if (vistos.length <= 3) vistos.forEach(function (li) { var d = li.querySelector('details'); if (d && !d.open) { d.open = true; pintarCambio(d); } });
     caja.scrollIntoView({ behavior: 'smooth', block: 'start' });
   }
-  function pintarCambio(det) {
+  function pintarCambio(det, esReintento) {
     var caja = det.querySelector('.cz-txt'); if (det.dataset.listo) return;
+    alPintarElCambio(det, esReintento);
     var e = DET(+det.dataset.cz).cambios.lista[+det.dataset.k];
     textosDe(+det.dataset.cz).then(function (todos) {
       var par = todos[e.r !== undefined ? e.r : +det.dataset.k] || ['', ''];
       var bloque = function (txt, clase, rot) { return txt ? '<div class="cz-lbl">' + rot + '</div><pre class="' + clase + '">' + esc(txt) + '</pre>' : ''; };
       caja.innerHTML = bloque(par[0], 'viejo', T('antes')) + bloque(par[1], 'nuevo', e.k ? T('comandoConsola') : e.w ? T('contenidoEscrito') : T('despues')) + (e.c ? '<div class="nd">' + T('cortadoMas', { n: e.c }) + '</div>' : '');
       det.dataset.listo = '1';
-    }).catch(function (err) { caja.innerHTML = '<span class="nd">' + T('noSeAbrio') + ' ' + esc(err.message) + '</span>'; });
+    }).catch(function (err) { alFallarElCambio(det, caja, err, pintarCambio); });
   }
 
   // story 2.27: 'idx' es la fila de la corrida en C. En el sitio, 'c' es el detalle que trajo la red (otro objeto que

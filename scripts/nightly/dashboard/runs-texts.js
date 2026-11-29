@@ -449,6 +449,7 @@ const TEXTOS = {
   'corridas.c.sinTexto': { es: 'sin texto', en: 'no text' },
   'corridas.c.cortadoMas': { es: 'cortado: {n} caracteres más no se muestran', en: 'cut: {n} more characters are not shown' },
   'corridas.c.noSeAbrio': { es: 'no se pudo abrir el cambio:', en: 'the change could not be opened:' },
+  'corridas.c.loVuelvoAPedir': { es: '(lo vuelvo a pedir solo en {s} s)', en: '(asking again on its own in {s} s)' },
   'corridas.c.elUnico1': { es: 'El', en: 'The' },
   'corridas.c.elUnico2': { es: 'único', en: 'only' },
   'corridas.c.elUnico3': { es: 'momento', en: 'moment' },
