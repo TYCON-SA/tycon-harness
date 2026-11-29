@@ -97,35 +97,35 @@ In [pieces/guides.en.md](pieces/guides.en.md):
 
 ## CI controls, versions and deployments
 
-In [pieces/ci.md](pieces/ci.md):
+In [pieces/ci.en.md](pieces/ci.en.md):
 
-- [scripts/lib/tycon-telegram-notify.sh](pieces/ci.md#scriptslibtycon-telegram-notifysh)
-- [scripts/ci/release-notes.sh](pieces/ci.md#scriptscirelease-notessh)
-- [scripts/ci/recompute-zip-notes.sh](pieces/ci.md#scriptscirecompute-zip-notessh)
-- [scripts/tools/release-notes-parity.js](pieces/ci.md#scriptstoolsrelease-notes-parityjs)
-- [scripts/ci/publish-bump.sh](pieces/ci.md#scriptscipublish-bumpsh)
-- [scripts/lib/meter-backup.sh](pieces/ci.md#scriptslibmeter-backupsh)
-- [packs/bizuit/guides/deuda-de-pruebas-formularios.md](pieces/ci.md#packsbizuitguidesdeuda-de-pruebas-formulariosmd)
-- [scripts/ci/affected-forms.js](pieces/ci.md#scriptsciaffected-formsjs)
-- [scripts/ci/typecheck-forms.js](pieces/ci.md#scriptscitypecheck-formsjs)
-- [scripts/ci/forms-to-version.sh](pieces/ci.md#scriptsciforms-to-versionsh)
-- [scripts/ci/backend-to-version.sh](pieces/ci.md#scriptscibackend-to-versionsh)
-- [scripts/ci/label-prs.sh](pieces/ci.md#scriptscilabel-prssh)
-- [scripts/ci/nightly-dod-notice.sh](pieces/ci.md#scriptscinightly-dod-noticesh)
-- [scripts/ci/sql-compile.js](pieces/ci.md#scriptscisql-compilejs)
-- [scripts/ci/check-bash32-quoting.sh](pieces/ci.md#scriptscicheck-bash32-quotingsh)
-- [scripts/ci/public-ci.sh](pieces/ci.md#scriptscipublic-cish)
-- [scripts/ci/run-base-controls.sh](pieces/ci.md#scriptscirun-base-controlssh) _(scripts/ci/run-base-controls.sh + scripts/ci/controls-from-base.json + scripts/ci/bench-against-base.js + the `repo-lint` step of public-ci.sh with `--base`)_
-- [scripts/tests/clean-machine.test.sh](pieces/ci.md#scriptstestsclean-machinetestsh) _(scripts/tests/clean-machine.test.sh + scripts/tests/clean-machine/ + scripts/tests/fixtures/example-repo/)_
-- [scripts/ci/check-artifact-paths.js](pieces/ci.md#scriptscicheck-artifact-pathsjs)
-- [scripts/ci/rollback-guard.sh](pieces/ci.md#scriptscirollback-guardsh)
-- [scripts/ci/smoke-plugin.sh](pieces/ci.md#scriptscismoke-pluginsh) _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
-- [scripts/ci/deploy-plugin.sh](pieces/ci.md#scriptscideploy-pluginsh)
-- [scripts/ci/deploy-record.sh](pieces/ci.md#scriptscideploy-recordsh)
-- [scripts/ci/check-product-parity.js](pieces/ci.md#scriptscicheck-product-parityjs)
-- [scripts/ci/check-trigger-without-docs.js](pieces/ci.md#scriptscicheck-trigger-without-docsjs)
-- [scripts/ci/check-tests-without-ci.js](pieces/ci.md#scriptscicheck-tests-without-cijs)
-- [scripts/tests/hidden-window.test.js](pieces/ci.md#scriptstestshidden-windowtestjs)
+- [scripts/lib/tycon-telegram-notify.sh](pieces/ci.en.md#scriptslibtycon-telegram-notifysh)
+- [scripts/ci/release-notes.sh](pieces/ci.en.md#scriptscirelease-notessh)
+- [scripts/ci/recompute-zip-notes.sh](pieces/ci.en.md#scriptscirecompute-zip-notessh)
+- [scripts/tools/release-notes-parity.js](pieces/ci.en.md#scriptstoolsrelease-notes-parityjs)
+- [scripts/ci/publish-bump.sh](pieces/ci.en.md#scriptscipublish-bumpsh)
+- [scripts/lib/meter-backup.sh](pieces/ci.en.md#scriptslibmeter-backupsh)
+- [packs/bizuit/guides/deuda-de-pruebas-formularios.md](pieces/ci.en.md#packsbizuitguidesdeuda-de-pruebas-formulariosmd)
+- [scripts/ci/affected-forms.js](pieces/ci.en.md#scriptsciaffected-formsjs)
+- [scripts/ci/typecheck-forms.js](pieces/ci.en.md#scriptscitypecheck-formsjs)
+- [scripts/ci/forms-to-version.sh](pieces/ci.en.md#scriptsciforms-to-versionsh)
+- [scripts/ci/backend-to-version.sh](pieces/ci.en.md#scriptscibackend-to-versionsh)
+- [scripts/ci/label-prs.sh](pieces/ci.en.md#scriptscilabel-prssh)
+- [scripts/ci/nightly-dod-notice.sh](pieces/ci.en.md#scriptscinightly-dod-noticesh)
+- [scripts/ci/sql-compile.js](pieces/ci.en.md#scriptscisql-compilejs)
+- [scripts/ci/check-bash32-quoting.sh](pieces/ci.en.md#scriptscicheck-bash32-quotingsh)
+- [scripts/ci/public-ci.sh](pieces/ci.en.md#scriptscipublic-cish)
+- [scripts/ci/run-base-controls.sh](pieces/ci.en.md#scriptscirun-base-controlssh) _(scripts/ci/run-base-controls.sh + scripts/ci/controls-from-base.json + scripts/ci/bench-against-base.js + the `repo-lint` step of public-ci.sh with `--base`)_
+- [scripts/tests/clean-machine.test.sh](pieces/ci.en.md#scriptstestsclean-machinetestsh) _(scripts/tests/clean-machine.test.sh + scripts/tests/clean-machine/ + scripts/tests/fixtures/example-repo/)_
+- [scripts/ci/check-artifact-paths.js](pieces/ci.en.md#scriptscicheck-artifact-pathsjs)
+- [scripts/ci/rollback-guard.sh](pieces/ci.en.md#scriptscirollback-guardsh)
+- [scripts/ci/smoke-plugin.sh](pieces/ci.en.md#scriptscismoke-pluginsh) _(scripts/ci/smoke-plugin.sh + scripts/ci/smoke-forms.sh)_
+- [scripts/ci/deploy-plugin.sh](pieces/ci.en.md#scriptscideploy-pluginsh)
+- [scripts/ci/deploy-record.sh](pieces/ci.en.md#scriptscideploy-recordsh)
+- [scripts/ci/check-product-parity.js](pieces/ci.en.md#scriptscicheck-product-parityjs)
+- [scripts/ci/check-trigger-without-docs.js](pieces/ci.en.md#scriptscicheck-trigger-without-docsjs)
+- [scripts/ci/check-tests-without-ci.js](pieces/ci.en.md#scriptscicheck-tests-without-cijs)
+- [scripts/tests/hidden-window.test.js](pieces/ci.en.md#scriptstestshidden-windowtestjs)
 
 ## Pipeline libraries
 
@@ -174,39 +174,39 @@ In [pieces/integrations.en.md](pieces/integrations.en.md):
 
 ## Measurement: the bench, metrics, the office and the dashboard
 
-In [pieces/metrics.md](pieces/metrics.md):
+In [pieces/metrics.en.md](pieces/metrics.en.md):
 
-- [scripts/nightly/watcher/vigilante.js](pieces/metrics.md#scriptsnightlywatchervigilantejs) _(scripts/nightly/watcher/vigilante.js + inbox/watcher/)_
-- [scripts/controls-bench/periodic-exam.js](pieces/metrics.md#scriptscontrols-benchperiodic-examjs)
-- [scripts/ci/push-nightly-data.js](pieces/metrics.md#scriptscipush-nightly-datajs)
-- [scripts/lib/result-travel.js](pieces/metrics.md#scriptslibresult-traveljs)
-- [scripts/ci/carry-night-results.js](pieces/metrics.md#scriptscicarry-night-resultsjs)
-- [pipelines/azure-pipelines-banco.yml](pieces/metrics.md#pipelinesazure-pipelines-bancoyml)
-- [scripts/ci/suites-shard.js](pieces/metrics.md#scriptscisuites-shardjs) _(scripts/ci/suites-shard.js + scripts/ci/suites-weights.json)_
-- [scripts/ci/suites-over-limit.json](pieces/metrics.md#scriptscisuites-over-limitjson) _(scripts/ci/suites-over-limit.json + scripts/tests/lib/suite-parts.js + scripts/tests/lib/suite-parts.sh)_
-- [scripts/tests/lib/product-lab.js](pieces/metrics.md#scriptstestslibproduct-labjs) _(scripts/tests/lib/product-lab.js + scripts/tests/product-lab-known-gaps.json + scripts/tools/compare-matrix.js)_
-- [scripts/metrics/sdlc-stage-metrics.js](pieces/metrics.md#scriptsmetricssdlc-stage-metricsjs) _(scripts/metrics/sdlc-stage-metrics.js + scripts/nightly/dashboard/dashboard.js + scripts/nightly/projects/snapshot.js + scripts/nightly/projects/state-age.js + scripts/metrics/author-concentration.js)_
-- [scripts/metrics/tokens-digest.js](pieces/metrics.md#scriptsmetricstokens-digestjs)
-- [scripts/metrics/reviewers-cost.js](pieces/metrics.md#scriptsmetricsreviewers-costjs)
-- [scripts/metrics/run-change.js](pieces/metrics.md#scriptsmetricsrun-changejs)
-- [scripts/metrics/retro-heartbeat.js](pieces/metrics.md#scriptsmetricsretro-heartbeatjs)
-- [pipeline.js dod-checker-needed](pieces/metrics.md#pipelinejs-dod-checker-needed) _(pipeline.js dod-checker-needed · deferrals-open · qa-legibilidad (AgentSkills) + the «closing hooks» card)_
-- [scripts/lib/validator-verdict.js](pieces/metrics.md#scriptslibvalidator-verdictjs) _(scripts/lib/validator-verdict.js + the validator re-loop in pipeline.js (AgentSkills))_
-- [scripts/metrics/step-times.js](pieces/metrics.md#scriptsmetricsstep-timesjs) _(scripts/metrics/step-times.js + each commit's lane in scripts/hooks/unpushed-work-notice.js)_
-- [scripts/lib/office-messages.js](pieces/metrics.md#scriptsliboffice-messagesjs) _(scripts/lib/office-messages.js + the office route scripts/tools/office/messages.js + the hooks scripts/hooks/office-inbox-watch.js and office-message-rule.js + scripts/tools/office-message.js)_
-- [scripts/tools/work-in-progress.js](pieces/metrics.md#scriptstoolswork-in-progressjs) _(scripts/tools/work-in-progress.js + commands/wip.md; in 3D and live: scripts/tools/office.js; each session's state: scripts/hooks/session-state.js)_
-- [scripts/hooks/office-link-start.js](pieces/metrics.md#scriptshooksoffice-link-startjs) _(scripts/hooks/office-link-start.js + `harness.js team-refresh`; the connection: scripts/tools/office/site-link.js)_
-- [scripts/metrics/upload-runs.js](pieces/metrics.md#scriptsmetricsupload-runsjs) _(scripts/metrics/upload-runs.js + scripts/metrics/download-runs.js)_
-- [scripts/lib/merge-metrics.js](pieces/metrics.md#scriptslibmerge-metricsjs)
-- [scripts/lib/people.js](pieces/metrics.md#scriptslibpeoplejs)
-- [scripts/lib/guard-record.js](pieces/metrics.md#scriptslibguard-recordjs)
-- [scripts/metrics/controls-table.js](pieces/metrics.md#scriptsmetricscontrols-tablejs) _(scripts/metrics/controls-table.js + scripts/metrics/controls-classification.json + scripts/lib/session-model.js)_
-- [scripts/nightly/dashboard/reducer.js](pieces/metrics.md#scriptsnightlydashboardreducerjs)
-- [lib/installed-tree.js](pieces/metrics.md#libinstalled-treejs)
-- [test-gate.sh](pieces/metrics.md#test-gatesh) _(test-gate.sh (AgentSkills) + the «evaluated the threshold» card)_
-- [scripts/nightly/dashboard/prune.js](pieces/metrics.md#scriptsnightlydashboardprunejs) _(scripts/nightly/dashboard/prune.js + scripts/metrics/collect-findings.js + scripts/lib/rules-catalog.js)_
-- [pipelines/azure-pipelines-tablero.yml](pieces/metrics.md#pipelinesazure-pipelines-tableroyml) _(pipelines/azure-pipelines-tablero.yml + scripts/nightly/dashboard/seal.js + scripts/hooks/dashboard-notice.js)_
-- [scripts/controls-bench/report-name.js](pieces/metrics.md#scriptscontrols-benchreport-namejs)
+- [scripts/nightly/watcher/vigilante.js](pieces/metrics.en.md#scriptsnightlywatchervigilantejs) _(scripts/nightly/watcher/vigilante.js + inbox/watcher/)_
+- [scripts/controls-bench/periodic-exam.js](pieces/metrics.en.md#scriptscontrols-benchperiodic-examjs)
+- [scripts/ci/push-nightly-data.js](pieces/metrics.en.md#scriptscipush-nightly-datajs)
+- [scripts/lib/result-travel.js](pieces/metrics.en.md#scriptslibresult-traveljs)
+- [scripts/ci/carry-night-results.js](pieces/metrics.en.md#scriptscicarry-night-resultsjs)
+- [pipelines/azure-pipelines-banco.yml](pieces/metrics.en.md#pipelinesazure-pipelines-bancoyml)
+- [scripts/ci/suites-shard.js](pieces/metrics.en.md#scriptscisuites-shardjs) _(scripts/ci/suites-shard.js + scripts/ci/suites-weights.json)_
+- [scripts/ci/suites-over-limit.json](pieces/metrics.en.md#scriptscisuites-over-limitjson) _(scripts/ci/suites-over-limit.json + scripts/tests/lib/suite-parts.js + scripts/tests/lib/suite-parts.sh)_
+- [scripts/tests/lib/product-lab.js](pieces/metrics.en.md#scriptstestslibproduct-labjs) _(scripts/tests/lib/product-lab.js + scripts/tests/product-lab-known-gaps.json + scripts/tools/compare-matrix.js)_
+- [scripts/metrics/sdlc-stage-metrics.js](pieces/metrics.en.md#scriptsmetricssdlc-stage-metricsjs) _(scripts/metrics/sdlc-stage-metrics.js + scripts/nightly/dashboard/dashboard.js + scripts/nightly/projects/snapshot.js + scripts/nightly/projects/state-age.js + scripts/metrics/author-concentration.js)_
+- [scripts/metrics/tokens-digest.js](pieces/metrics.en.md#scriptsmetricstokens-digestjs)
+- [scripts/metrics/reviewers-cost.js](pieces/metrics.en.md#scriptsmetricsreviewers-costjs)
+- [scripts/metrics/run-change.js](pieces/metrics.en.md#scriptsmetricsrun-changejs)
+- [scripts/metrics/retro-heartbeat.js](pieces/metrics.en.md#scriptsmetricsretro-heartbeatjs)
+- [pipeline.js dod-checker-needed](pieces/metrics.en.md#pipelinejs-dod-checker-needed) _(pipeline.js dod-checker-needed · deferrals-open · qa-legibilidad (AgentSkills) + the «closing hooks» card)_
+- [scripts/lib/validator-verdict.js](pieces/metrics.en.md#scriptslibvalidator-verdictjs) _(scripts/lib/validator-verdict.js + the validator re-loop in pipeline.js (AgentSkills))_
+- [scripts/metrics/step-times.js](pieces/metrics.en.md#scriptsmetricsstep-timesjs) _(scripts/metrics/step-times.js + each commit's lane in scripts/hooks/unpushed-work-notice.js)_
+- [scripts/lib/office-messages.js](pieces/metrics.en.md#scriptsliboffice-messagesjs) _(scripts/lib/office-messages.js + the office route scripts/tools/office/messages.js + the hooks scripts/hooks/office-inbox-watch.js and office-message-rule.js + scripts/tools/office-message.js)_
+- [scripts/tools/work-in-progress.js](pieces/metrics.en.md#scriptstoolswork-in-progressjs) _(scripts/tools/work-in-progress.js + commands/wip.md; in 3D and live: scripts/tools/office.js; each session's state: scripts/hooks/session-state.js)_
+- [scripts/hooks/office-link-start.js](pieces/metrics.en.md#scriptshooksoffice-link-startjs) _(scripts/hooks/office-link-start.js + `harness.js team-refresh`; the connection: scripts/tools/office/site-link.js)_
+- [scripts/metrics/upload-runs.js](pieces/metrics.en.md#scriptsmetricsupload-runsjs) _(scripts/metrics/upload-runs.js + scripts/metrics/download-runs.js)_
+- [scripts/lib/merge-metrics.js](pieces/metrics.en.md#scriptslibmerge-metricsjs)
+- [scripts/lib/people.js](pieces/metrics.en.md#scriptslibpeoplejs)
+- [scripts/lib/guard-record.js](pieces/metrics.en.md#scriptslibguard-recordjs)
+- [scripts/metrics/controls-table.js](pieces/metrics.en.md#scriptsmetricscontrols-tablejs) _(scripts/metrics/controls-table.js + scripts/metrics/controls-classification.json + scripts/lib/session-model.js)_
+- [scripts/nightly/dashboard/reducer.js](pieces/metrics.en.md#scriptsnightlydashboardreducerjs)
+- [lib/installed-tree.js](pieces/metrics.en.md#libinstalled-treejs)
+- [test-gate.sh](pieces/metrics.en.md#test-gatesh) _(test-gate.sh (AgentSkills) + the «evaluated the threshold» card)_
+- [scripts/nightly/dashboard/prune.js](pieces/metrics.en.md#scriptsnightlydashboardprunejs) _(scripts/nightly/dashboard/prune.js + scripts/metrics/collect-findings.js + scripts/lib/rules-catalog.js)_
+- [pipelines/azure-pipelines-tablero.yml](pieces/metrics.en.md#pipelinesazure-pipelines-tableroyml) _(pipelines/azure-pipelines-tablero.yml + scripts/nightly/dashboard/seal.js + scripts/hooks/dashboard-notice.js)_
+- [scripts/controls-bench/report-name.js](pieces/metrics.en.md#scriptscontrols-benchreport-namejs)
 
 ## The machine: installation, git hooks and session notices
 
