@@ -113,6 +113,39 @@ function suitesDelComodin(patron, base) {
 }
 
 /**
+ * Si un guion grande de otra copia tiene los bytes del main que trajo esa copia (su `refs/remotes/origin/main` en la
+ * misma ruta). Es sólo para el mensaje: no lo deja pasar, porque esa copia la escribe quien corre el comando, pero dice
+ * que el arnés que frena tiene un main más viejo y cómo ponerlo al día (A224: un merge recién traído frenaba las pruebas).
+ */
+function igualAlMainDeSuCopia(real) {
+  try {
+    let copia = null;
+    for (let d = path.dirname(real); ; d = path.dirname(d)) {
+      if (fs.existsSync(path.join(d, '.git'))) { copia = d; break; }
+      if (path.dirname(d) === d) return false;
+    }
+    // sólo una copia del arnés: en otro repo, poner al día el arnés no cambia nada
+    if (!fs.existsSync(path.join(copia, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js'))) return false;
+    const rel = path.relative(copia, real).split(path.sep).join('/');
+    if (!rel || rel.startsWith('..') || path.isAbsolute(rel) || /[\n\r]/.test(rel)) return false;
+    // la copia la configura quien corre el comando: sin traer objetos que falten ni ningún transporte (un remoto
+    // «promisor» correría el programa que nombre su configuración)
+    const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_NO_REPLACE_OBJECTS: '1', GIT_NO_LAZY_FETCH: '1' };
+    for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[k];
+    const r = require('child_process').spawnSync('git', ['-C', copia, '-c', 'core.fsmonitor=false', '-c', 'protocol.allow=never', 'rev-parse', '--verify', '-q', `refs/remotes/origin/main:${rel}`], { windowsHide: true, encoding: 'utf8', timeout: 3000, env });
+    if (r.status !== 0) return false;
+    const oid = r.stdout.trim();
+    const algoritmo = oid.length === 64 ? 'sha256' : oid.length === 40 ? 'sha1' : null;
+    if (!algoritmo) return false;
+    const bytes = fs.readFileSync(real);
+    const h = require('crypto').createHash(algoritmo);
+    h.update(`blob ${bytes.length}\0`);
+    h.update(bytes);
+    return h.digest('hex') === oid;
+  } catch { return false; }
+}
+
+/**
  * Las carpetas de los `cd` que abren un subshell (`(cd scripts/site && node build.js)`), resueltas desde `cwd`: el
  * guion de adentro corre desde ahí. Las que no se pueden resolver (`$d`, `$(…)`) quedan afuera.
  */
@@ -321,7 +354,8 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
         const rel = m.replace(/\./g, '/');
         if (!abrir(interprete, `${rel}.py`, argumentos(words.slice(op.desde)))) abrir(interprete, `${rel}/__main__.py`, argumentos(words.slice(op.desde)));
       }
-      if (op.enLinea || op.modulos.length) continue;
+      // `--check` sólo compila con node: en deno y bun la misma opción revisa y corre
+      if (op.enLinea || op.modulos.length || (op.compila && /^(?:node|nodejs)$/.test(interprete))) continue;
       // con `node --test`, cada archivo nombrado es una suite que corre: se abren todos, no sólo el primero (una suite
       // chica delante no esconde a la que sigue), también detrás de un `-` y los que nombran llaves y comodines. Un
       // comodín con más archivos de los que se miran cuenta como un guion que no se pudo leer
@@ -1235,4 +1269,4 @@ function cdSinResolver(cmd) {
 }
 
 
-module.exports = { carpetasDeSubshells, NO_CORRE_PROPIOS, noCorreSusArgumentos, guionesDelPeorCaso, comienzoDe, guionesEnArchivo, palabrasDelBucleSiFueraSoloSeLee, estadoPorOtroPrograma, frenoBorrarYArmados, heredocBodies, cuerposDistintos, destinosResueltos, renameOrCopyOfExistingStory, LEE, LEE_ARCHIVOS, VECINOS, comandoNoTocaElShell, tramoQueSoloNombra, soloLee, ejecucionPerdida, comoTramo, carpetasQueBorraOMueve, lasQuePoda, cartelBorraAbierta, constanciasSinCommitear, borraEjecucionAbierta, TOCAN_LO_QUE_NOMBRAN, PRIMERO_NO_ES_RUTA, ACCION_DE_MODO, MODO_CON_GUION, OPCION_CON_VALOR, GIT_CAMBIA_EL_ARBOL, FIND_QUE_ESCRIBE, destinosDeLaCoordinadora, sinMayoresQueNoRedirigen, conLosCdDeSiempre, cdSinResolver };
+module.exports = { carpetasDeSubshells, igualAlMainDeSuCopia, NO_CORRE_PROPIOS, noCorreSusArgumentos, guionesDelPeorCaso, comienzoDe, guionesEnArchivo, palabrasDelBucleSiFueraSoloSeLee, estadoPorOtroPrograma, frenoBorrarYArmados, heredocBodies, cuerposDistintos, destinosResueltos, renameOrCopyOfExistingStory, LEE, LEE_ARCHIVOS, VECINOS, comandoNoTocaElShell, tramoQueSoloNombra, soloLee, ejecucionPerdida, comoTramo, carpetasQueBorraOMueve, lasQuePoda, cartelBorraAbierta, constanciasSinCommitear, borraEjecucionAbierta, TOCAN_LO_QUE_NOMBRAN, PRIMERO_NO_ES_RUTA, ACCION_DE_MODO, MODO_CON_GUION, OPCION_CON_VALOR, GIT_CAMBIA_EL_ARBOL, FIND_QUE_ESCRIBE, destinosDeLaCoordinadora, sinMayoresQueNoRedirigen, conLosCdDeSiempre, cdSinResolver };
