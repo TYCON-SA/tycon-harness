@@ -231,7 +231,7 @@ test('T1 Cabecera_SelloYBandas_IgualQueLaVista @story-2.27 @ac-1 @ac-18', async 
     assert.match(p, /versión del sitio/, 'el sello dice la versión del sitio, no el commit');
     assert.doesNotMatch(p, /Sin registro de ejecuciones propio/, 'el sitio no tiene registro propio y no lo declara como faltante');
     assert.doesNotMatch(p, /~\/\.claude\/\.tycon-pipeline\/timing-history/, 'la nota «De dónde sale» es la del sitio');
-    assert.match(p, /del espejo del depósito de ejecuciones que el sitio baja con su identidad de sólo lectura/);
+    assert.match(p, /de la copia de las ejecuciones que suben las máquinas del equipo, que el sitio sólo lee/);
     // la página vieja del tablero ya no se sirve: el eyebrow lleva a Arnés, donde están sus fichas
     assert.match(p, /href="\/arnes"/, 'el eyebrow enlaza Arnés para quien mantiene');
     assert.doesNotMatch(p, /href="\/arnes\/tablero"/, 'nada enlaza la página vieja del tablero');
@@ -2580,7 +2580,7 @@ test('A149 LineaDeTiempo_MarcasEnHorasYMinutos — «1 h 15′», nunca «1,3 h�
     const a1 = lista.corridas.find((x) => x.story === '3.1');
     const det = (await h.pedir(`/api/corridas/${a1.id}`, { cookie: dev })).json;
     const svg = c.w.__detalle({ ...det, dur_ms: 120 * 60000 });
-    const marcas = (svg.match(/font-size="10" fill="var\(--ink-3\)">[^<]*<\/text>/g) || []).map((x) => x.replace(/^[^>]*>|<\/text>$/g, ''));
+    const marcas = (svg.match(/font-size="11" fill="var\(--ink-3\)">[^<]*<\/text>/g) || []).map((x) => x.replace(/^[^>]*>|<\/text>$/g, ''));
     assert.ok(marcas.includes('1 h 15′'), `las marcas: ${marcas.join(', ')}`);
     assert.ok(marcas.includes('2 h'), 'la hora entera, sin minutos');
     assert.ok(!marcas.some((m) => /\d[.,]\d h/.test(m)), `sin horas con decimales: ${marcas.join(', ')}`);

@@ -874,8 +874,11 @@ test('T28 ComoTrabaja_IntegracionesSonPiezasDeSuPaso @story-2.61.3 @ac-3 — el 
   // lo que se declara en «Arranque» aparece en él: sus controles y lo que se suma según la historia (si no, la pieza
   // «pedido en ADO» no aparece en ningún paso)
   const arranque = m.steps.find((x) => x.id === 'start');
+  // (una que repite la sección de una pieza de la organización a la vista sale una sola vez: la de la organización)
   for (const c of H2.STORY_CONDITIONALS.filter((x) => x.steps.includes('start'))) {
-    assert.ok(arranque.storyPieces.some((x) => x.id === c.id), `${c.id} (de ${c.steps}) en «Arranque»`);
+    const comoHistoria = arranque.storyPieces.some((x) => x.id === c.id);
+    const comoOrg = arranque.orgPieces.some((x) => x.code === c.code && (x.anchor || null) === (c.anchor || null));
+    assert.ok(comoHistoria !== comoOrg, `${c.id} (de ${c.steps}) en «Arranque», una sola vez (historia ${comoHistoria}, organización ${comoOrg})`);
   }
   const { controls } = H2.readControls(ROOT);
   for (const c of controls.filter((x) => Array.isArray(x.steps) && x.steps.includes('start'))) {
@@ -1569,9 +1572,9 @@ test('HowItWorks_StartLinks_JumpToTheirSection @story-8.127 @ac-7 — los enlace
   const sec = seccionDe(paginaEs(), 'start');
   const enlaces = (texto) => [...itemDe(sec, texto).matchAll(/href="([^"]+)"/g)].map((x) => x[1]);
   const archivo = `${PUBLICO}/blob/main/skills/tycon-pipeline/steps/step-01-start.md`;
-  for (const clave of ['piezaOrg.pedidoDeTrabajoActivo', 'segun.pedidoAdo.pieza']) {
-    assert.ok(enlaces(TX().t('es', clave)).includes(`${archivo}#parte-opcional-el-pedido-de-trabajo`), `${clave}: ${enlaces(TX().t('es', clave))}`);
-  }
+  // la tarea activa sale una vez: la de la organización (la de la historia repetía la misma sección)
+  assert.ok(enlaces(TX().t('es', 'piezaOrg.pedidoDeTrabajoActivo')).includes(`${archivo}#parte-opcional-el-pedido-de-trabajo`), enlaces(TX().t('es', 'piezaOrg.pedidoDeTrabajoActivo')).join(' '));
+  assert.ok(!sec.includes(TX().t('es', 'segun.pedidoAdo.pieza')), 'la misma acción no sale dos veces');
   assert.ok(enlaces(TX().t('es', 'piezaOrg.registroDeHorasAbre')).includes(`${archivo}#parte-opcional-el-aviso-de-trabajo`), 'las horas');
 });
 

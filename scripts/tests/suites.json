@@ -4471,6 +4471,12 @@
       "requiere": []
     },
     {
+      "__nota": "Cuatro arreglos chicos del recorrido del sitio: la concordancia con una cantidad («1 entregada», «1 quedó a mitad de camino», «1 nueva desde anoche», sin «0 nuevas, de 0 rojas»); la acción de la tarea activa una sola vez en el Arranque de Cómo trabaja y el aviso de instintos con sus dos casos; Ejecuciones sin jerga interna; y Ejecuciones sin letra de menos de 11 px, tampoco en los gráficos. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-f21-small-fixes.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 2.46: «Proponer» usable en la pestaña Configuración, la parte del servidor — la diferencia por renglones (sólo lo que cambia con tres de contexto, y un archivo enorme no cuelga), el resumen en castellano o inglés de lo que se cambia, la marca de cada propuesta (dos envíos con la misma marca crean un solo pedido y reciben la misma respuesta), la marca en el cuerpo del pedido, buscar el pedido de una marca en Azure DevOps y GitHub (abierto o completado en las últimas 24 horas, nunca uno abandonado) y la ruta de consulta, sólo para quien mantiene, que devuelve sólo el estado y el enlace. Levanta el servidor del sitio con una sesión inyectada, repos git locales por HTTP y una API falsa de Azure DevOps y de GitHub en el proceso; sin red.",
       "raiz": "arnes",
       "ruta": "tests/site-propose.test.js",
@@ -5834,6 +5840,12 @@
       "__nota": "el barrido de las retrospectivas (scripts/metrics/retro-sweep.js): repos de juguete con git de verdad y el latido real; lo cubierto, lo que no pide retro, «no pude mirar», el reintento de lo que faltó, el clon por url y la regla de scripts/lib/retro-coverage.js. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/retro-sweep.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "ninguna llamada a git del arnés lleva la credencial en sus argumentos: va en el entorno de ese git (GIT_CONFIG_*).",
+      "raiz": "arnes",
+      "ruta": "tests/git-credential-args.test.js",
       "requiere": []
     },
     {
