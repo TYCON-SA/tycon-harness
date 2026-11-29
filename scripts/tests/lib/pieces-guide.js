@@ -1,7 +1,8 @@
 'use strict';
 /**
  * La guía de piezas está partida: `guides/harness-pieces.md` es el índice (el árbol «Dónde vive cada cosa» y la
- * lista de las piezas por grupo) y las fichas viven en `guides/pieces/<grupo>.md`, con su título `## <ruta>`.
+ * lista de las piezas por grupo) y las fichas viven en `guides/pieces/<grupo>.md`, con su título `## <ruta>`. Las
+ * versiones en inglés viven al lado (`harness-pieces.en.md`, `pieces/<grupo>.en.md`) y no cuentan acá.
  *
  * Las pruebas que buscan una ficha, o lo que dice una ficha, leen todo junto con `piecesText()`: así no dependen del
  * grupo donde cayó la pieza. Las que revisan archivo por archivo (que ninguno nombre algo) recorren `piecesFiles()`.
@@ -18,7 +19,8 @@ const GROUPS_DIR = 'guides/pieces';
  */
 function piecesFiles(root) {
   const dir = path.join(root, GROUPS_DIR);
-  const groups = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.md')).sort().map((f) => `${GROUPS_DIR}/${f}`) : [];
+  // la traducción de un grupo (`<grupo>.en.md`) vive a su lado y no es otro grupo: contada, cada ficha iría dos veces
+  const groups = fs.existsSync(dir) ? fs.readdirSync(dir).filter((f) => f.endsWith('.md') && !f.endsWith('.en.md')).sort().map((f) => `${GROUPS_DIR}/${f}`) : [];
   if (!groups.length) throw new Error(`no encontré las fichas de la guía de piezas en ${GROUPS_DIR}/: sin ellas no se mide nada`);
   return [INDEX, ...groups];
 }

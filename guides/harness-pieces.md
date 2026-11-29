@@ -1,5 +1,7 @@
 # Las piezas del arnés
 
+En inglés: [harness-pieces.en.md](harness-pieces.en.md).
+
 Este es el índice de las piezas. Cada pieza tiene su ficha en el archivo de su grupo, en `guides/pieces/`; abajo está
 cada grupo con la lista de sus piezas. Cada ficha dice, en pocas líneas, **qué es** la pieza, **por qué existe**,
 **quién la usa** y **dónde se prueba**, con su guía si la tiene. Su título `## <ruta>` es la pieza: se busca por nombre, y en la lista va con los archivos que la acompañan.
