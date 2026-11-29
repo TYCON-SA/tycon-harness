@@ -5,6 +5,7 @@ model: sonnet
 tools: [Read, Grep, Glob, Bash]
 omitClaudeMd: true
 ---
+<!-- lenguajes: csharp typescript python go java-kotlin rust bash -->
 
 # tycon-silent-failure-hunter
 

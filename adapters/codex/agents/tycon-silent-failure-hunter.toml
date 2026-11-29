@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-silent-failure-hunter.md
-# source_sha256: f545062dabf1bb31eb64db59abe2c20295f2efe98bf738dfb42af7ecd6876c91
+# source_sha256: abff424e3bf72c4917d78a1a85a5767efc007c438a809c9e796c3dc140f63505
 # Se despliega como $CODEX_HOME/tycon-silent-failure-hunter.config.toml y se invoca: codex exec -p tycon-silent-failure-hunter
 # ⚠️ codex exec se cuelga para siempre si le queda stdin abierto: invocarlo SIEMPRE con < /dev/null
 
@@ -15,6 +15,8 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 3. Antes de emitir el reporte, verificá: ¿ejecuté cada chequeo que el procedimiento manda para este caso? Los que no pudiste ejecutar se declaran como limitación del run (sin corchetes en el rule ID), nunca se omiten en silencio.
 
 ---
+
+<!-- lenguajes: csharp typescript python go java-kotlin rust bash -->
 
 # tycon-silent-failure-hunter
 
