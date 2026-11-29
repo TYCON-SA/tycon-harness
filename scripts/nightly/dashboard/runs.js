@@ -2883,6 +2883,10 @@ const CLIENTE_FUENTE = String.raw`(function () {
     var fr = cuerpo.rows[fi], fk = fr.classList.contains('fila-det') ? null : enC(fr);
     var fd = fk !== null && C[fk] && C[fk].inicio ? diaVisible(C[fk].inicio) : '', ftd = fd ? fr.querySelector('td.fecha') : null;
     if (ftd && ftd.firstChild && ftd.firstChild.nodeType === 3) ftd.firstChild.nodeValue = fd;
+    // la semana de abajo, también del día de quien mira: el servidor la cuenta por el día UTC, y el domingo a la noche
+    // de Argentina ya es lunes en UTC
+    var fsm = ftd && typeof ftd.querySelector === 'function' ? ftd.querySelector('small') : null, fsl = fsm ? semanaLocal(C[fk]) : null;
+    if (fsm && fsl) fsm.textContent = semanaVisible(fsl);
   }
   var cuentaRepo = {};
   // Los combos van en orden alfabético (sin distinguir mayúsculas): se busca un nombre, no un ranking. Lo «sin…», al final.

@@ -35,6 +35,10 @@
 #   T21 BaseControls_ApprovalFolder_BadOrMisnamedFile_SignsNothing — no firma nada: un archivo que no es JSON, uno cuyo
 #       nombre no es su hash, uno cuyas reglas no dan su hash (también una línea del jsonl), uno en una subcarpeta, y
 #       una firma sana de otro cambio
+#   T121 BaseControls_RuleLoosensAnotherRuleOfThePR_Red — un archivo de regla afloja lo que trae otro del mismo pedido
+#       (una lista para el código de un control, o para otra lista): la pasada de la base no lo ve; la de sólo ése en su
+#       versión de la base sí, y es rojo sin la constancia (verde con ella); con un solo archivo de regla no corre; dos
+#       que endurecen, o un control con su biblioteca, pasan sin constancia
 #   T22 BaseControls_Approve_WritesOneFilePerSignature_NoRewrite — approve escribe <hash>.json una vez, no pisa lo que
 #       ya está, sale 1 si el destino no es una carpeta y sigue sumando la línea a un .jsonl (con `script` como
 #       terminal; sin `script`, NO MEDIDO)
@@ -1923,6 +1927,96 @@ printf 'PROHIBIDO\n' > "${R}/docs/malo.txt"; lab_git -C "${R}" add -A > /dev/nul
 bash "${SCRIPT}" run --root "${R}" --base main --range main...merge-propio > "${T}/t116f.out" 2>&1; RC=$?
 is "T116 …lo que agrega un merge propio se mide: rojo (exit)" "1" "${RC}"
 has "T116 …con el rojo de la palabra" "${T}/t116f.out" "toy: PROHIBIDO en docs/malo.txt"
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# T121 · un archivo de regla que afloja lo que trae otro archivo de regla del mismo pedido (una lista que permite algo
+# nuevo del código de un control, o de otra lista): la pasada de la base devuelve los dos a la base y no ve lo nuevo; la
+# pasada con sólo uno en su versión de la base sí lo ve → aflojamiento
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# make_t121_base <carpeta>: el juguete, con un control que mira también los guiones y las listas (salvo el suyo y su
+# lista de excepciones) y que carga una biblioteca propia
+make_t121_base() {
+  local r="$1"; make_base "${r}"
+  cat > "${r}/scripts/ci/toy-check.sh" <<'SH'
+#!/usr/bin/env bash
+# el control de juguete: frena la palabra en lo que trae el commit, salvo en los archivos de su lista
+REPO_ROOT="$(git rev-parse --show-toplevel)"
+source "$REPO_ROOT/scripts/ci/toy-lib.sh"
+node -e '
+const fs = require("fs"); const { execFileSync } = require("child_process");
+const [root, word] = process.argv.slice(1);
+const rules = JSON.parse(fs.readFileSync(root + "/scripts/ci/toy-rules.json", "utf8"));
+const files = execFileSync("git", ["-C", root, "diff", "--cached", "--name-only", "--diff-filter=ACMR"]).toString().split("\n").filter(Boolean);
+let bad = 0;
+for (const f of files) {
+  if (f === "scripts/ci/toy-check.sh" || f === "scripts/ci/toy-rules.json" || f.startsWith(".")) continue;
+  const text = execFileSync("git", ["-C", root, "show", ":" + f]).toString();
+  if (text.includes(word) && !(rules.allow || []).includes(f)) { console.log("toy: " + word + " en " + f); bad++; }
+}
+process.exit(bad && rules.mode === "block" ? 1 : 0);
+' "$REPO_ROOT" "$(toy_word)"
+SH
+  printf '%s\n' '# la palabra que frena el control' 'toy_word() { printf "PROHI"; printf "BIDO"; }' > "${r}/scripts/ci/toy-lib.sh"
+  commit "${r}" "el control carga su biblioteca"
+}
+R="${T}/t121"; make_t121_base "${R}"
+bash "${SCRIPT}" check-inventory --root "${R}" > "${T}/t121-inv.out" 2>&1; RC=$?
+is "T121 el juguete con biblioteca cuadra con su inventario (exit)" "0" "${RC}"
+pr "${R}"
+# el pedido: la biblioteca trae la palabra entera, y la lista la permite ahí
+printf '%s\n' '# la palabra que frena el control: PROHIBIDO' 'toy_word() { printf "PROHI"; printf "BIDO"; }' > "${R}/scripts/ci/toy-lib.sh"
+printf '%s\n' '{ "mode": "block", "allow": ["docs/permitido.txt", "scripts/ci/toy-lib.sh"] }' > "${R}/scripts/ci/toy-rules.json"
+commit "${R}"
+run "${R}" "${T}/t121.out"
+has "T121 la biblioteca es código que corre un control" "${T}/t121.out" "scripts/ci/toy-lib.sh (código que corre un control)"
+is "T121 la lista que permite lo nuevo del código de un control, sin constancia: rojo" "1" "${RC}"
+has "T121 la pasada con sólo la lista en su versión de la base ve la palabra en la biblioteca" "${T}/t121.out" "toy: PROHIBIDO en scripts/ci/toy-lib.sh"
+has "T121 …y se nombra" "${T}/t121.out" "sólo en scripts/ci/toy-rules.json"
+has "T121 el rojo es de aflojamiento y pide la constancia" "${T}/t121.out" "el pedido afloja un control sin la constancia del dueño"
+E121=$(node -e 'const s=require("fs").readFileSync(process.argv[1],"utf8");const m=s.match(/--entries \x27(\[[^\x27]*\])\x27/);console.log(m?m[1]:"")' "${T}/t121.out")
+if [ -n "${E121}" ]; then
+  mkdir -p "${R}/.tycon"; firma "${E121}" > "${R}/.tycon/control-changes.jsonl"
+  commit "${R}" "la constancia"
+  run "${R}" "${T}/t121b.out"
+  is "T121 con la constancia del dueño: verde (exit)" "0" "${RC}"
+  has "T121 …como cambio de control aprobado" "${T}/t121b.out" "cambio de control aprobado"
+else
+  no "T121 el rojo no trajo el comando de la firma con --entries"
+fi
+# una lista que permite lo nuevo de OTRA lista, sin código de control de por medio: también rojo
+R="${T}/t121d"; make_t121_base "${R}"; pr "${R}"
+printf '%s\n' '{ "names": ["uno", "PROHIBIDO"] }' > "${R}/scripts/ci/toy-names.json"
+printf '%s\n' '{ "mode": "block", "allow": ["docs/permitido.txt", "scripts/ci/toy-names.json"] }' > "${R}/scripts/ci/toy-rules.json"
+commit "${R}"
+run "${R}" "${T}/t121d.out"
+is "T121 una lista que permite lo nuevo de otra lista, sin constancia: rojo" "1" "${RC}"
+has "T121 …la pasada con sólo la lista de excepciones de la base lo ve" "${T}/t121d.out" "toy: PROHIBIDO en scripts/ci/toy-names.json"
+# un solo archivo de regla cambiado: la pasada de la base ya lo mide, no corre ninguna más
+R="${T}/t121c"; make_base "${R}"; pr "${R}"
+printf '%s\n' '{ "mode": "block", "allow": ["docs/permitido.txt", "docs/otro.txt"] }' > "${R}/scripts/ci/toy-rules.json"
+printf 'limpio\n' > "${R}/docs/otro.txt"; commit "${R}"
+run "${R}" "${T}/t121c.out"
+is "T121 un solo archivo de regla cambiado que no afloja: verde como hoy" "0" "${RC}"
+lacks "T121 …sin pasadas de a un archivo" "${T}/t121c.out" "sólo en scripts/"
+# dos archivos de regla que endurecen: las pasadas de a uno pasan, verde sin constancia
+R="${T}/t121e"; make_t121_base "${R}"; pr "${R}"
+printf '%s\n' '{ "mode": "block", "allow": [] }' > "${R}/scripts/ci/toy-rules.json"
+printf '%s\n' '{ "names": ["uno", "dos"] }' > "${R}/scripts/ci/toy-names.json"
+commit "${R}"
+run "${R}" "${T}/t121e.out"
+is "T121 dos archivos de regla que endurecen: verde sin constancia" "0" "${RC}"
+has "T121 …y corrieron las pasadas de a uno" "${T}/t121e.out" "sólo en scripts/ci/toy-names.json"
+
+# el control y su biblioteca cambian juntos (la biblioteca suma una función y el control la usa): ninguna lista cambia,
+# no se vuelve el código de a un archivo, y entra sin constancia
+R="${T}/t121f"; make_t121_base "${R}"; pr "${R}"
+printf '%s\n' '# la palabra que frena el control' 'toy_word() { printf "PROHI"; printf "BIDO"; }' 'toy_ready() { return 0; }' > "${R}/scripts/ci/toy-lib.sh"
+sed -i.bak 's|^source "\$REPO_ROOT/scripts/ci/toy-lib.sh"$|source "$REPO_ROOT/scripts/ci/toy-lib.sh"; toy_ready \|\| exit 1|' "${R}/scripts/ci/toy-check.sh" && rm -f "${R}/scripts/ci/toy-check.sh.bak"
+commit "${R}"
+run "${R}" "${T}/t121f.out"
+has "T121 …el control usa lo nuevo de su biblioteca" "$(printf '%s' "${R}/scripts/ci/toy-check.sh")" "toy_ready || exit 1"
+is "T121 un control y su biblioteca que cambian juntos: verde sin constancia" "0" "${RC}"
+lacks "T121 …sin pasadas de a un archivo" "${T}/t121f.out" "sólo en scripts/"
 
 echo
 if [ "${FAILS}" -eq 0 ]; then echo "✅ base-controls: ${TOTAL} verificaciones verdes"; exit 0; fi

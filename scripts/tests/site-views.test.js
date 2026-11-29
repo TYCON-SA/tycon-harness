@@ -568,7 +568,7 @@ test('T3 2.79-Arnes_SuitesRojas_DiceCuantasNuevasYCuales @story-2.79 @ac-3 — e
 test('T4 2.79-Vulnerabilidades_CadaCuentaDiceQueCuenta @story-2.79 @ac-4 — Inicio «de la noche del», Mantenimiento «al momento», Proyectos «por proyecto»', () => {
   const m = deMantenedor(modeloCompleto({ generado: AHORA }));
   const inicio = views.paginaInicio({ modelo: m, quien: { rol: 'maintainer', email: LEAD }, pestanas: [], ahora: AHORA });
-  assert.match(tarjetaDe(inicio, 'Dependencias aceptadas sin resolver'), /de la noche del 2026-10-15/);
+  assert.match(tarjetaDe(inicio, 'Dependencias aceptadas sin resolver'), /de la noche del 15 oct 2026/);
   const textos = require(path.join(H.SITE, 'texts.js'));
   assert.match(textos.t('es', 'mant.vuln.resumen'), /al momento/);
   const proyectos = views.paginaProyectos({ modelo: m, quien: { rol: 'maintainer', email: LEAD }, pestanas: [], ahora: AHORA });
@@ -643,7 +643,7 @@ test('T19 2.79-Inicio_CadaFichaDiceDeCuandoEs @story-2.79 @ac-16 — «al moment
   const m = deMantenedor(modeloCompleto({ generado: AHORA }));
   const html = views.paginaInicio({ modelo: m, quien: { rol: 'maintainer', email: LEAD }, pestanas: [], ahora: AHORA, esperan: () => 3 });
   assert.match(tarjetaDe(html, 'Dependencias por decidir'), /al momento/);
-  assert.match(tarjetaDe(html, 'Datos declarados que vencen en 7 días'), /de la noche del 2026-10-15/);
+  assert.match(tarjetaDe(html, 'Datos declarados que vencen en 7 días'), /de la noche del 15 oct 2026/);
   assert.doesNotMatch(html, /fuente del/, 'ninguna ficha dice «fuente del» suelto');
 });
 
