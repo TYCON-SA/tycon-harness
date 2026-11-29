@@ -1047,7 +1047,9 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
       if (st.personas.informados.no_medido) log(`lo informado por las máquinas no se pudo leer: ${st.personas.informados.no_medido}`);
       if (c.estado !== 'medido') log(`el espejo del buzón se bajó entero pero no se pudo leer${c._motivo ? `: ${c._motivo}` : ''}`);
       delete c._motivo;
-      return { ...c, fecha: diaUtc(t) };
+      // `leido`: el momento de esta lectura. Una pasada que no lee el buzón devuelve la anterior (`previo`) con el suyo,
+      // así la ficha de máquinas de Inicio no dice «leído <ahora>» sobre una lectura vieja
+      return { ...c, fecha: diaUtc(t), leido: t };
     }
     if (memoria.generacion !== generacionAntes || verificar) guardarMemoria();
     const codigo = ESTADO_BUZON[est] || 'sin_red';
