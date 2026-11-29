@@ -11,6 +11,8 @@
  *     con los números o espere a la noche siguiente.
  *   · Que lo decidido no vuelva a proponerse ni se toque, y que la noche no caiga en otro modelo si el suyo no está.
  *   · Que lo que escribe el modelo pase por el saneado antes de llegar al repo.
+ *   · Que lo de una sola máquina (con más de una en el equipo) y lo de los repos del arnés no lleguen a propuesta, y que
+ *     el modelo redacte en el idioma del equipo (T50-T52).
  *
  * Sin red: el buzón, el modelo y el guardado son funciones de prueba que se le pasan a la noche; el espejo y el árbol
  * de operaciones son carpetas temporales.
@@ -54,11 +56,11 @@ const linea = (dia, repo, summary, extra = {}) => ({ ts: tsDe(dia), session_id: 
 const veces = (n, dia, repo, summary, extra) => Array.from({ length: n }, () => linea(dia, repo, summary, extra));
 
 /** El perfil y la configuración de la organización, de laboratorio. */
-function perfil(dir, prendida = true) {
+function perfil(dir, prendida = true, { perfilExtra = {}, teamRepos = { repos: [] } } = {}) {
   const p = path.join(dir, 'team-profile.json');
-  fs.writeFileSync(p, JSON.stringify({ integrations: { instincts: prendida } }));
+  fs.writeFileSync(p, JSON.stringify({ integrations: { instincts: prendida }, ...perfilExtra }));
   const t = path.join(dir, 'team-repos.json');
-  fs.writeFileSync(t, JSON.stringify({ repos: [] }));
+  fs.writeFileSync(t, JSON.stringify(teamRepos));
   return { profile: p, teamRepos: t };
 }
 
@@ -102,8 +104,8 @@ function modelo({ responder, cubre = {}, caido = false, recomendar, recomendacio
 }
 
 /** Corre la noche con todo de laboratorio; `guardados` junta los pedidos de guardado. */
-async function noche(base, { bajar = bajado(), resolver = listo, m = modelo(), guardar, today = HOY, noPush = false, prendida = true, home = '/home/lab' } = {}) {
-  const cfg = perfil(base.dir, prendida);
+async function noche(base, { bajar = bajado(), resolver = listo, m = modelo(), guardar, today = HOY, noPush = false, prendida = true, home = '/home/lab', perfilExtra, teamRepos } = {}) {
+  const cfg = perfil(base.dir, prendida, { perfilExtra, teamRepos });
   const guardados = [];
   const sincronizados = [];
   const r = await N.correrNoche({
@@ -983,7 +985,7 @@ test('T10 4.14-Report_HasFilteredAndRecommended @story-4.14 @ac-6 @ac-7 @ac-11 �
   vieja(b, 'cd /tmp/vieja');
   await noche(b, { m: modelo({ responder: () => [{ i: 1, scope: 'project' }, { i: 2 }] }) });
   const inf = informeDe(b);
-  assert.deepStrictEqual(inf.filtradas, { conteo_sin_leccion: 1, carpeta_de_trabajo: 1, ruta_de_una_maquina: 1, un_solo_proyecto: 1 });
+  assert.deepStrictEqual(inf.filtradas, { conteo_sin_leccion: 1, carpeta_de_trabajo: 1, ruta_de_una_maquina: 1, un_solo_proyecto: 1, una_sola_maquina: 0, repo_del_arnes: 0 });
   assert.deepStrictEqual(inf.recomendadas, { regla: 1, modelo: 1 });
   assert.deepStrictEqual(inf.sin_recomendacion, { fallo: 0, sin_modelo: 0, sin_llave: 0, tope: 0, sin_redaccion: 1, respuesta_ilegible: 0 });
   assert.deepStrictEqual(inf.en_espera_por, { tope: 0, fallo: 0, sin_modelo: 0, sin_llave: 0 });
@@ -1119,4 +1121,62 @@ test('T41a Nightly_DayThatOpensPastTheCap_IsUnreadableNotRead', () => {
   const e = N.leerEspejo(b.espejo, HOY);
   assert.strictEqual(e.dias_ilegibles, 1);
   assert.strictEqual(e.lineas.length, 0);
+});
+
+test('T50 Nightly_SingleMachine_LeftOutWhenTeamHasMore — lo que se repite en una sola máquina no es del equipo, salvo que el equipo sea una máquina', async () => {
+  const d = diaMenos(1);
+  const b = base('t50');
+  espejo(b.espejo, {
+    'mac-a-11111111': { [d]: [...veces(3, d, 'acme/api', 'npm test -- en las dos'), ...veces(12, d, 'acme/api', 'hábito de una sola')] },
+    'mac-b-22222222': { [d]: veces(3, d, 'acme/api', 'npm test -- en las dos') },
+  });
+  await noche(b);
+  assert.deepStrictEqual(propuestasDe(b).map((p) => p.patron), ['npm test -- en las dos'], 'sólo lo que se repite en dos máquinas');
+  assert.strictEqual(informeDe(b).filtradas.una_sola_maquina, 1, 'lo de una sola máquina se cuenta como filtrado');
+
+  const sola = base('t50-sola');
+  espejo(sola.espejo, { 'mac-a-11111111': { [d]: veces(12, d, 'acme/api', 'hábito de una sola') } });
+  await noche(sola);
+  assert.deepStrictEqual(propuestasDe(sola).map((p) => p.patron), ['hábito de una sola'], 'un equipo de una máquina sigue recibiendo propuestas');
+  assert.strictEqual(informeDe(sola).filtradas.una_sola_maquina, 0);
+});
+
+test('T51 Nightly_HarnessRepos_LeftOut — lo que se hace en los repos del arnés, o con sus herramientas, no es una regla del equipo', async () => {
+  const d = diaMenos(1);
+  const teamRepos = {
+    public: { platform: 'github', org: 'acme', repo: 'acme-harness' },
+    maintainers: { platform: 'azure', org: 'acme', project: 'x', repo: 'acme-harness-private' },
+    harness_copies: [{ platform: 'azure', org: 'acme', project: 'x', repo: 'acme-harness-ops' }],
+  };
+  const fuera = [
+    ['SourceCode/acme-harness-private', 'git status de mantenimiento'],
+    ['SourceCode/acme-harness-ops', 'git fetch de operaciones'],
+    ['acme/api', 'cd $HOME/SourceCode/acme-harness-private && git log origin/main'],
+    ['acme/api', 'node ~/.tycon/harness/scripts/tools/coordination.js stop'],
+    ['acme/api', 'node ~/.claude/agent-skills/skills/x/scripts/marker.js doing'],
+  ];
+  const dentro = [['acme/api', 'npm test -- del producto'], ['acme/harness-like', 'make build del producto']];
+  const a = []; const bb = [];
+  for (const [repo, s] of [...fuera, ...dentro]) { a.push(...veces(3, d, repo, s)); bb.push(...veces(3, d, repo, s)); }
+  const b = base('t51');
+  espejo(b.espejo, { 'mac-a-11111111': { [d]: a }, 'mac-b-22222222': { [d]: bb } });
+  await noche(b, { teamRepos });
+  assert.deepStrictEqual(propuestasDe(b).map((p) => p.patron).sort(), dentro.map(([, s]) => s).sort(), 'sólo lo de los productos');
+  assert.strictEqual(informeDe(b).filtradas.repo_del_arnes, fuera.length, 'los repos del arnés se cuentan como filtrados');
+});
+
+test('T52 Nightly_WordsInTeamLanguage — la noche pide la redacción en el idioma del equipo, y en castellano si el perfil no lo dice', async () => {
+  const d = diaMenos(1);
+  const pedido = async (perfilExtra) => {
+    const b = base('t52');
+    espejo(b.espejo, patrones(1, d));
+    const m = modelo();
+    await noche(b, { m, perfilExtra });
+    assert.strictEqual(m.propuestas.length, 1, 'un pedido de redacción');
+    return m.propuestas[0];
+  };
+  assert.match(await pedido({ response: { language: 'es' } }), /Write trigger, action and reasoning in Spanish/);
+  assert.match(await pedido({}), /Write trigger, action and reasoning in Spanish/, 'sin idioma en el perfil, castellano');
+  assert.match(await pedido({ response: { language: 'auto' } }), /in Spanish/, 'con «auto», castellano');
+  assert.match(await pedido({ response: { language: 'en' } }), /Write trigger, action and reasoning in English/);
 });

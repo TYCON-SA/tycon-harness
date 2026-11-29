@@ -115,11 +115,15 @@ pipeline, con su conexión al buzón y la llave del modelo, está en `pipelines/
 - **Cuenta sin modelo lo que se repite en el equipo** en los últimos 60 días: el mismo repo, la misma herramienta y los
   mismos 60 caracteres del resumen, 3 veces o más en 2 máquinas o más, o 10 veces o más en una. Las máquinas se cuentan
   (una carpeta vieja unida cuenta como su nueva), nunca se nombran.
-- **Deja afuera el ruido**, antes de elegir qué redactar, con cuatro reglas: un conteo sin lección (una herramienta que
-  no graba contenido), una carpeta de trabajo, temporal o del estado del arnés, una ruta de una sola máquina, y una regla
-  de un solo proyecto que ese proyecto no pidió. Lo filtrado se cuenta en el informe y no ocupa lugar en el tope.
+- **Deja afuera el ruido**, antes de elegir qué redactar, con seis reglas: un conteo sin lección (una herramienta que
+  no graba contenido), una carpeta de trabajo, temporal o del estado del arnés, una ruta de una sola máquina, una regla
+  de un solo proyecto que ese proyecto no pidió, lo que se repite en una sola máquina cuando el equipo tiene más de una,
+  y lo que se hace en un repo del arnés o con sus herramientas (los repos que declara `team-repos.json`, el lugar del
+  arnés y su carpeta propia): es el trabajo de quien lo mantiene, no una regla del equipo. Lo filtrado se cuenta en el
+  informe y no ocupa lugar en el tope.
 - **El modelo de la noche escribe cada propuesta**: el que la organización elige en el sitio (`models.nightly`), con la
-  llave como variable secreta del pipeline. La llamada vive en `scripts/instincts/instinct-model.js`: Ollama por su API
+  llave como variable secreta del pipeline, en el idioma de las respuestas del equipo (`response.language` del perfil;
+  sin uno fijo, en castellano). La llamada vive en `scripts/instincts/instinct-model.js`: Ollama por su API
   o Anthropic por la CLI `claude`, y la llave no sale nunca en lo que se escribe. Como mucho 20 por noche, primero las
   pendientes sin redacción y después las nuevas. Lo que el modelo escribe pasa por una revisión contra lo ya decidido y
   el catálogo del arnés, y por el saneado de la grabadora.
