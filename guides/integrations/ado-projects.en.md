@@ -28,7 +28,7 @@ the id to the frontmatter).
 
 ## Automatic WI creation — how it works
 
-1. The dev creates a story with `tycon-create-story` / `bmad-create-epics-and-stories` / `gds-create-story`, or by
+1. The dev creates a story with `tycon-create-story` / `tycon-create-epics` / `gds-create-story`, or by
    hand.
 2. The `PostToolUse` hook (matcher `Write`) `on-story-create.js` detects —**by content, not by path**— a newly created
    Mary+GOLD story without `ado_work_item:` and emits a `system-reminder`.

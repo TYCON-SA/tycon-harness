@@ -79,9 +79,10 @@ SOFTWARE.
 BMad Method (https://github.com/bmad-code-org/BMAD-METHOD):
 
 * skills/tycon-create-story — based on bmad-create-story from BMad Method (https://github.com/bmad-code-org/BMAD-METHOD, commit 1cc433e543cf2bd725cf0128a005d7aa852df76f, path src/bmm-skills/4-implementation/bmad-create-story), renamed as its trademark policy asks · MIT · Copyright (c) 2025 BMad Code, LLC · basada en bmad-create-story de BMad Method, renombrada como pide su política de marca
+* skills/tycon-create-epics — based on bmad-create-epics-and-stories from BMad Method (https://github.com/bmad-code-org/BMAD-METHOD, commit 31ae226bb43f8435352562edf6d94839dd3119dd, path src/bmm-skills/3-solutioning/bmad-create-epics-and-stories), renamed as its trademark policy asks · MIT · Copyright (c) 2025 BMad Code, LLC · basada en bmad-create-epics-and-stories de BMad Method, renombrada como pide su política de marca
 
-What the team changed is listed in skills/tycon-create-story/NOTICE.md, and the
-original license text is in skills/tycon-create-story/LICENSE, unchanged.
+What the team changed is listed in the NOTICE.md of each skill (skills/tycon-create-story,
+skills/tycon-create-epics), and the original license text is in its LICENSE, unchanged.
 
 MIT License, for the files above:
 

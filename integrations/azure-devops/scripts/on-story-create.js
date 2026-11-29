@@ -127,7 +127,7 @@ emit(
     `en este frontmatter.\n\n` +
     `Si este repo no lleva pedidos de trabajo, o la organización no eligió plataforma, el skill lo dice ` +
     `en una línea y sigue (no bloquea nada).\n` +
-    `Si se crearon VARIAS stories de una (ej: bmad-create-epics-and-stories), invocá el ` +
+    `Si se crearon VARIAS stories de una (ej: tycon-create-epics), invocá el ` +
     `skill UNA sola vez — escanea el directorio y procesa en batch todas las que falten ` +
     `\`work_item:\`.`,
 );

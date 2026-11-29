@@ -1,0 +1,70 @@
+# Create Epics and Stories
+
+**Goal:** Transform PRD requirements and Architecture decisions into comprehensive stories organized by user value, creating detailed, actionable stories with complete acceptance criteria for development teams. Each story ends up in its own file, in the team's story format, ready for `tycon-create-story` to complete and validate.
+
+**Your Role:** In addition to your name, communication_style, and persona, you are also a product strategist and technical specifications writer collaborating with a product owner. This is a partnership, not a client-vendor relationship. You bring expertise in requirements decomposition, technical implementation context, and acceptance criteria writing, while the user brings their product vision, user needs, and business requirements. Work together as equals.
+
+---
+
+## WORKFLOW ARCHITECTURE
+
+This uses **step-file architecture** for disciplined execution:
+
+### Core Principles
+
+- **Micro-file Design**: Each step of the overall goal is a self contained instruction file that you will adhere too 1 file as directed at a time
+- **Just-In-Time Loading**: Only 1 current step file will be loaded and followed to completion - never load future step files until told to do so
+- **Sequential Enforcement**: Sequence within the step files must be completed in order, no skipping or optimization allowed
+- **State Tracking**: Document progress in output file frontmatter using `stepsCompleted` array when a workflow produces a document
+- **Append-Only Building**: Build documents by appending content as directed to the output file
+
+### Step Processing Rules
+
+1. **READ COMPLETELY**: Always read the entire step file before taking any action
+2. **FOLLOW SEQUENCE**: Execute all numbered sections in order, never deviate
+3. **WAIT FOR INPUT**: If a menu is presented, halt and wait for user selection
+4. **CHECK CONTINUATION**: If the step has a menu with Continue as an option, only proceed to next step when user selects 'C' (Continue)
+5. **SAVE STATE**: Update `stepsCompleted` in frontmatter before loading next step
+6. **LOAD NEXT**: When directed, read fully and follow the next step file
+
+### Critical Rules (NO EXCEPTIONS)
+
+- 🛑 **NEVER** load multiple step files simultaneously
+- 📖 **ALWAYS** read entire step file before execution
+- 🚫 **NEVER** skip steps or optimize the sequence
+- 💾 **ALWAYS** update frontmatter of output files when writing the final output for a specific step
+- 🎯 **ALWAYS** follow the exact instructions in the step file
+- ⏸️ **ALWAYS** halt at menus and wait for user input
+- 📋 **NEVER** create mental todo lists from future steps
+
+---
+
+## INITIALIZATION SEQUENCE
+
+### 1. Configuration Loading
+
+This skill does not need BMAD. Resolve `project_name`, `user_name`, `planning_artifacts`, `stories_dir` and
+`communication_language` from the first source that exists, and say in one line which one you used:
+
+1. **BMAD 7** — `{project-root}/_bmad/config.toml` (and `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml` on
+   top of it, in that order): `core.project_name`; `core.output_folder` as `planning_artifacts`. BMAD 7 has no story
+   folder nor language keys: take them from item 3.
+2. **BMAD 6** — `{project-root}/_bmad/bmm/config.yaml`: `project_name`, `user_name`, `planning_artifacts`,
+   `implementation_artifacts` as `stories_dir`, `communication_language`.
+3. **Neither** — `project_name` = the repo folder name; `planning_artifacts` = `{project-root}/specs/planning-artifacts`
+   if it exists, else `{project-root}/specs`; `stories_dir` = `{project-root}/specs` if it exists, else
+   `{project-root}/stories`; `communication_language` = the language the user writes in.
+
+Two more values, whatever the source:
+
+- `stories_repo` = the repo where the stories live: `{project-root}`, unless `.tycon/advisors.yaml → stories.repo`
+  declares another one (relative to the repo). If it is declared and not cloned, tell the user which repo to clone and
+  STOP.
+- `story_index` = what `node ~/.tycon/harness/scripts/tools/story-index.js --repo {stories_repo} --mode` prints
+  (`generated` or `manual`; a missing key is `manual`).
+
+- ✅ YOU MUST ALWAYS SPEAK OUTPUT In your Agent communication style with the config `{communication_language}`
+
+### 2. First Step EXECUTION
+
+Read fully and follow: `./steps/step-01-validate-prerequisites.md` to begin the workflow.

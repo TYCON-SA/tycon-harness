@@ -114,7 +114,9 @@ test('statusOf: el estado del frontmatter, no el del cuerpo', () => {
 
 test('isCreatorSkill / ttlMsFrom / markState', () => {
   assert.equal(gate.isCreatorSkill('tycon-create-story'), true);
-  assert.equal(gate.isCreatorSkill('bmad-create-epics-and-stories'), true);
+  assert.equal(gate.isCreatorSkill('tycon-create-epics'), true);
+  // BMAD 7 sacó bmad-create-epics-and-stories: la de épicas que escribe historias es tycon-create-epics
+  assert.equal(gate.isCreatorSkill('bmad-create-epics-and-stories'), false);
   assert.equal(gate.isCreatorSkill('tycon-pipeline'), false);
   assert.equal(gate.isCreatorSkill(''), false);
 
