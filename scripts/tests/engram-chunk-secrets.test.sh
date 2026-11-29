@@ -168,8 +168,9 @@ if creado c14; then mal "E14: sin la carpeta en el disco, la clave preparada via
 echo "== E15 un enlace simbólico no se sigue: a /dev/zero no cuelga el commit"
 montar; ln -s /dev/zero "$T/repo/.engram/cero"; nota "$T/nota.json" "Decisión" "nada secreto"
 ( commitear c15 ) & PID=$!
-( sleep 60; kill "$PID" 2>/dev/null ) & VIGIA=$!
-wait "$PID"; kill "$VIGIA" 2>/dev/null
+# el vigía no hereda la salida de la prueba: matarlo deja vivo a su `sleep`, que la retendría hasta un minuto
+( sleep 60; kill "$PID" 2>/dev/null ) >/dev/null 2>&1 & VIGIA=$!
+wait "$PID"; pkill -P "$VIGIA" sleep 2>/dev/null; kill "$VIGIA" 2>/dev/null
 if creado c15; then ok "E15: el commit termina y pasa"; else mal "E15: el enlace a /dev/zero colgó o frenó el commit"; fi
 
 echo "== E16 la clave en el nombre de un archivo no viaja"

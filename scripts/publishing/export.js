@@ -1764,7 +1764,7 @@ function mencionesViejas(textos, viejos) {
   // copia del núcleo no sale.
   const lectores = require('./spanish-names.js').LEGACY_READERS;
   for (const [clave, texto] of textos) {
-    if (clave === 'arnes/guides/maintaining/english-names.md') continue;
+    if (clave === 'arnes/guides/maintaining/english-names.md' || clave === 'arnes/guides/maintaining/english-names.en.md') continue;
     if (clave.startsWith('arnes/') && lectores.has(clave.slice('arnes/'.length))) continue;
     // la foto de un pipeline de producto real nombra los guiones viejos a propósito: los productos no se tocan hasta el
     // retiro y T32 corre esas líneas así (`--stale-mentions` la exceptúa igual, en STALE_ZONES). Sin esto, la copia del

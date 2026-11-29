@@ -1,5 +1,7 @@
 # Nombres en inglés — lo que ejecuta la máquina se nombra en inglés; lo que lee una persona, en castellano
 
+En inglés: [english-names.en.md](english-names.en.md).
+
 Convención del arnés desde 2026-09-29. Alguien de afuera tiene que poder **usar** el núcleo sin leer
 castellano: lo que escribe en una terminal o en un archivo de configuración va en inglés, y también el nombre de archivo
 de cada guía, que es lo que busca para encontrarla. Lo que **lee** —la prosa, los mensajes, el contenido de las guías—

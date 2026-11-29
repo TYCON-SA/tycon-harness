@@ -1,5 +1,7 @@
 # Publicación con espejo: el exportador
 
+En inglés: [mirror-publishing.en.md](mirror-publishing.en.md).
+
 > Script: `scripts/publishing/export.js`. Pruebas: `scripts/tests/export.test.js` (repos y configuraciones de mentira)
 > y, en el repo del equipo, la prueba contra los repos reales (§«La prueba de verdad»).
 

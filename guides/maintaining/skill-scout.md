@@ -1,5 +1,7 @@
 # skill-scout — buscar primero, crear después
 
+En inglés: [skill-scout.en.md](skill-scout.en.md).
+
 Skill TYCON que se auto-dispara cuando vas a **crear una skill, agent, guide o hook nuevo**. Busca en el catálogo local primero, ranquea matches, y te muestra 3 caminos: usar / extender / crear.
 
 Por qué: las capas duplicadas son "tejido cicatrizal". Skill nueva que duplica algo existing → dos artifacts a medio mantener → conocimiento disperso. Adaptado de [ECC skill-scout](https://github.com/affaan-m/ECC/blob/main/skills/skill-scout/SKILL.md), pero con scope LOCAL solamente (sin búsqueda GitHub/web — el dolor TYCON es duplicar lo de adentro, no ignorar lo de afuera).

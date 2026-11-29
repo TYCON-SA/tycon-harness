@@ -1442,7 +1442,7 @@ const SCRIPT_NAME = /[A-Za-z0-9_.-]+\.(?:sh|js|mjs|cjs|ps1|py)\b/g;
 // tablero es zona mientras el nocturno no la regenere con el nombre nuevo.
 // La historia de agent-skills: el CHANGELOG de cada skill y la HISTORIA.md del pipeline (los párrafos que el
 // SKILL.md dejó al recortarse, con la fecha en que se escribieron).
-const STALE_ZONES = [/^specs\//, /^tasks\//, /^\.advisors\//, /^scripts\/publishing\/denylist\.json$/, /^guides\/maintaining\/incident-log\.md$/, /^guides\/maintaining\/english-names\.md$/, /^scripts\/tests\/legacy-names[^/]*$/,
+const STALE_ZONES = [/^specs\//, /^tasks\//, /^\.advisors\//, /^scripts\/publishing\/denylist\.json$/, /^guides\/maintaining\/incident-log\.md$/, /^guides\/maintaining\/english-names\.md$/, /^guides\/maintaining\/english-names\.en\.md$/, /^scripts\/tests\/legacy-names[^/]*$/,
   /^scripts\/tests\/fixtures\/product-pipeline\//, /^\.dashboard\//, /^guides\/guide-update-proposals\.md$/, /^guides\/(?:decisions\/)?revision-adversarial-[^/]*\.md$/,
   /^scripts\/publishing\/names-ceiling\.json$/,
   // Los archivos de deuda de los productos: el lector de scripts/ci lleva los pares escritos a mano porque
@@ -1741,5 +1741,5 @@ if (require.main === module) process.exitCode = main();
 
 module.exports = {
   CouldNotLook, WORDS_PATH, CEILING_PATH, loadWords, makeDetector, tokens, propose, kindOf, extract, pathNames, countFiles, countCopy,
-  pathMatchers, pathsNaming, keyMatchers, FOREIGN_SCHEMAS, LEGACY_READERS, PATH_SEP_AHEAD,
+  pathMatchers, pathsNaming, keyMatchers, FOREIGN_SCHEMAS, LEGACY_READERS, PATH_SEP_AHEAD, STALE_ZONES,
 };

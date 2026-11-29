@@ -14,6 +14,12 @@
 # total_codex; un techo 0 o de texto sale 2; los códigos ANSI no ciegan al detector; y «el dev preguntó»
 # —con acento— dispara la señal de cita. Seis de esos casos (C-10, C-12, C-13, C-14, C-15, C-18) se ponen rojos sin su arreglo;
 # C-11 pasa igual (el contenido de los bloques sale siempre del índice): fija la conducta, no la corrige.
+#
+# Cómo se corre en una máquina con el arnés instalado: por el corredor portable,
+#   cd scripts && TYCON_PORTABLE_ONLY=tests/claude-md-blocks.test.sh bash tests/portable-suites.test.sh
+# Con `bash tests/claude-md-blocks.test.sh` desde la sesión de un agente, el freno de escrituras por consola lee el
+# guion y frena el `tar xf -` de T34: la carpeta a la que extrae sale de `mktemp` y no la puede resolver antes de
+# correr. El freno hace bien: lo que llega por la entrada estándar no se ve antes de abrirlo.
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 G="$RAIZ/scripts/ci/check-claude-md-blocks.js"

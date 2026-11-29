@@ -1,5 +1,7 @@
 # harness-audit — check-up reproducible del harness TYCON
 
+En inglés: [harness-audit.en.md](harness-audit.en.md).
+
 Script Node que evalúa el estado del harness contra 7 categorías con score 0-10 cada una. Determinístico (sin LLM), reproducible (mismo commit → mismo score), corre en ~500ms.
 
 Reemplaza la auditoría manual ad-hoc, que encuentra las regresiones a mano. Inspirado en [ECC harness-audit](https://github.com/affaan-m/ECC/blob/main/commands/harness-audit.md), categorías adaptadas al stack TYCON.
