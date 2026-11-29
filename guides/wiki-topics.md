@@ -1,5 +1,7 @@
 # Wiki por temas (patrón Karpathy)
 
+En inglés: [wiki-topics.en.md](wiki-topics.en.md).
+
 Resumen vivo cross-archivo de un repo de specs, organizado **por tema** (no por sprint). Cada
 página-tema resume el estado vigente + decisiones + cambios pendientes + las stories afectadas
 + links a las fuentes canónicas. Permite responder *"¿cuál es el estado de X?"* abriendo **una**

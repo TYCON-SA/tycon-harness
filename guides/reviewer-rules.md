@@ -1,5 +1,7 @@
 # Reglas para revisores — la sección del CLAUDE.md que el revisor verifica
 
+En inglés: [reviewer-rules.en.md](reviewer-rules.en.md).
+
 **Desde el 2026-09-19.** Cada repo de producto declara sus reglas de revisión en una sección
 fija de su `CLAUDE.md`:
 
