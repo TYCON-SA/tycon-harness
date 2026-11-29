@@ -522,18 +522,19 @@ terminal (`npx @tyconsa/harness@latest`, which asks before updating). Then it ru
   first time one runs it says so, with how to leave it as it was: delete it or remove its execute permission.
 - **Third-party skills** downloaded from their origins into the `skills/` folder of the clone: the ones listed in
   `scripts/publishing/third-party-skills.json`, each pinned to a commit (`TYCON_THIRD_PARTY=0` skips the step).
-- **The install mechanism's own files**: its state and its pinned startup copy in `~/.claude/.tycon-pipeline/`, the
+- **The install mechanism's own files**: its state and its pinned startup copy in `~/.tycon/state/`, the
   startup line in `~/.claude/settings.json`, and a backup copy before each change in
-  `~/.claude/.tycon-pipeline/harness/backups/`: the five newest stay, plus the one from before installing (it never
-  rotates) and the one from before the current version. `harness.js rollback --list` shows them.
+  `~/.tycon/backups/`: the five newest stay, plus the one from before installing (it never
+  rotates) and the one from before the current version. `harness.js rollback --list` shows them. A machine that has
+  not moved to `~/.tycon` yet keeps its state in `~/.claude/.tycon-pipeline/`, with the backups inside it.
 - **The harness's own Node 24** in `~/.tycon/node/` (about 50 MB, downloaded from nodejs.org and checked against the
   fingerprints that travel in the harness): its hooks run with it, your projects keep your Node and the PATH is not
   touched. `TYCON_HARNESS_NODE=0` turns it off; `uninstall` leaves the folder and says how to delete it.
 - **What the hooks keep**, all on your machine: the last 8 requests of each session and the workflow state in
-  `~/.claude/.tycon-pipeline/`, the answers that went over the length cap in `~/.claude/response-style/`, what the
+  `~/.tycon/state/`, the answers that went over the length cap in `~/.claude/response-style/`, what the
   other two meters note in `~/.claude/blocking-meter/` and `~/.claude/lectura-grande/` (the working folder of each turn
   and the files read in full), the blocked commands in `~/.claude/safety-guard.log` and, for each run, its timings and a compressed copy of the
-  conversation (requests, paths and code included) in `~/.claude/.tycon-pipeline/timing-history/`, which is never
+  conversation (requests, paths and code included) in `~/.tycon/state/timing-history/`, which is never
   deleted automatically.
 
 **With the Codex side turned on** (it is off by default: `integrations.codex: true` or `"detect"`, or `TYCON_CODEX=1`),
@@ -571,7 +572,7 @@ registers take effect from the next session. `~/.claude/tycon.json` holds the op
 packs, not those variables.
 
 **Removing it**: `harness.js uninstall` removes only what the mechanism recorded. It leaves the clone,
-`~/.claude/tycon.json`, the backup copies and the state folder `~/.claude/.tycon-pipeline/`, the third-party skills
+`~/.claude/tycon.json`, the backup copies in `~/.tycon/backups/` and the state folder `~/.tycon/state/`, the third-party skills
 already downloaded, and what the hooks kept (`~/.claude/response-style/`, `~/.claude/blocking-meter/`,
 `~/.claude/lectura-grande/` and `~/.claude/safety-guard.log`); it lists them when it runs. It also removes `cleanupPeriodDays: 365` if it still has that value: Claude Code goes back to its
 default retention and deletes older conversations; to keep them, write that key yourself before uninstalling.
@@ -658,7 +659,7 @@ of yours stay untouched. `--tool claude` or `--tool codex` unplugs only that too
   version later than the one you undid comes out.
 - **Removing everything**: `harness.js uninstall --dry-run` shows what it would remove; `harness.js uninstall --yes`
   removes only what the mechanism recorded, and leaves anything of yours untouched.
-- **Startup**: the startup line runs from a pinned copy in `~/.claude/.tycon-pipeline/harness/`, not from the folder that gets updated,
+- **Startup**: the startup line runs from a pinned copy in `~/.tycon/state/harness/`, not from the folder that gets updated,
   so a half-finished update cannot break it. `TYCON_UPDATE=0` turns the update off; `TYCON_UPDATE_CHANNEL` and
   `TYCON_UPDATE_APPLY` set the channel and the policy.
 

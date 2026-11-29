@@ -78,7 +78,7 @@ function applies(when, { env = {}, platform = process.platform, integrations = {
  * acción que cambia algo), con lo necesario para describirlo.
  */
 function build({ applier = { known: true, pieces: [] }, own = [], effects = [], home = '', env = {}, platform = process.platform,
-  integrations = {}, first = false, backupRoot = null, profile = null } = {}) {
+  integrations = {}, first = false, backupRoot = null, stateRoot = null, profile = null } = {}) {
   const merged = new Map();
   for (const p of [...((applier && applier.pieces) || []), ...(own || [])]) {
     if (!p || !ACTIONS.has(p.action)) continue;
@@ -90,8 +90,17 @@ function build({ applier = { known: true, pieces: [] }, own = [], effects = [], 
     pieces: [...merged.values()],
     applierKnown: Boolean(applier && applier.known),
     effects: Array.isArray(effects) ? effects : [],
-    home, env, platform, integrations, first: Boolean(first), backupRoot, profile,
+    home, env, platform, integrations, first: Boolean(first), backupRoot, stateRoot, profile,
   };
+}
+
+// La lista de efectos nombra la carpeta del estado con su forma canónica, la de la casa propia (la que dice la portada).
+// Una casa sin mudar (una instalación desde un clon) guarda en otra: el plan dice la de ESA casa (`stateRoot`, la que da
+// `stateDir` de tycon-home.js), para no nombrarle una carpeta que no usa. Sin `stateRoot`, el texto tal cual.
+const STATE_FORM = '~/.tycon/state/';
+function storesShown(plan, stores) {
+  if (typeof stores !== 'string' || !plan.stateRoot || !stores.startsWith(STATE_FORM)) return stores;
+  return `${display(plan, plan.stateRoot)}/${stores.slice(STATE_FORM.length)}`;
 }
 
 /** Nada que escribir: el aplicador supo decir su plan y todo queda como está. */
@@ -186,8 +195,8 @@ function describe(plan) {
   ]).map((d) => `  - ${d}`));
   section('red:', uniq([...withEffect.map(({ e }) => e.network), ...tasks.map((e) => e.network)]).map((d) => `  - ${d}`));
   section('guarda en disco:', uniq([
-    ...withEffect.filter(({ p }) => p.kind === 'hook').map(({ e }) => e.stores),
-    ...tasks.map((e) => e.stores),
+    ...withEffect.filter(({ p }) => p.kind === 'hook').map(({ e }) => storesShown(plan, e.stores)),
+    ...tasks.map((e) => storesShown(plan, e.stores)),
   ]).map((d) => `  - ${d}`));
   section('no toca:', KEEPS.map((k) => `  - ${k}`));
   section('copia de respaldo:', [`  - se toma antes de escribir, de todo lo que cambia, en ${plan.backupRoot ? `${display(plan, plan.backupRoot)}/` : 'la carpeta de copias del arnés'}`]);

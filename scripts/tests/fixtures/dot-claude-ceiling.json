@@ -1,12 +1,10 @@
 {
-  "__doc": "Story 8.23 (AC 4): el techo de «.claude» en el código. Por archivo, cuántas veces aparece «.claude» fuera de los enchufes de Claude Code (clase B: settings.json, settings.local.json, CLAUDE.md, skills/, agents/, commands/, projects/, plugins/, channels/, ~/.claude.json) y fuera de los archivos de legacy-home-names.json. Barrido: los archivos rastreados de scripts/, skills/, agents/, build/ y adapters/, sin pruebas (tests/, *.test.*, fixtures/, controls-bench/cases/) ni prosa (.md); los comentarios cuentan. La regla: el techo SÓLO BAJA. Un archivo que sube frena nombrando sus líneas (pedile la ruta a scripts/setup/harness/tycon-home.js); uno que baja frena pidiendo bajar el techo. Re-medir: node scripts/tests/tycon-home.test.js --measure > scripts/tests/fixtures/dot-claude-ceiling.json. Lo compara scripts/tests/tycon-home.test.js (T3). El cero se exige en la tanda E.",
+  "__doc": "Story 8.23 (AC 4): el techo de «.claude» en el código. Por archivo, cuántas veces aparece «.claude» fuera de los enchufes de Claude Code (clase B: settings.json, settings.local.json, CLAUDE.md, skills/, agents/, commands/, projects/, plugins/, channels/, ~/.claude.json; y el lugar del arnés escrito ~/.claude/tycon-harness en un .json o un .js, donde ~ no se expande) y fuera de los archivos de legacy-home-names.json. Barrido: los archivos rastreados de scripts/, skills/, agents/, build/ y adapters/, sin pruebas (tests/, *.test.*, fixtures/, controls-bench/cases/) ni prosa (.md); los comentarios cuentan. La regla: el techo SÓLO BAJA, y desde la story 8.24 (tanda B1) está en cero: T4 de tycon-home.test.js lo exige. Un archivo que sube frena nombrando sus líneas (pedile la ruta a scripts/setup/harness/tycon-home.js). Re-medir: node scripts/tests/tycon-home.test.js --measure > scripts/tests/fixtures/dot-claude-ceiling.json. Lo compara scripts/tests/tycon-home.test.js (T3).",
   "__last_change": {
-    "date": "2026-11-27",
-    "direction": "baja: 18 → 2",
-    "reason": "Story 8.24, tanda B1d: el freno de producción. El lanzador y la puerta leen el nombre de la carpeta de Claude Code de lo que dejó el instalador en /opt/tycon, y el instalador le pregunta los lugares viejos a la instalación anterior del freno. Quedan los dos efectos de la portada, que se van con el retiro (tanda C)."
+    "date": "2026-11-29",
+    "direction": "baja: 2 → 0",
+    "reason": "Story 8.24, cierre de la tanda B1: el efecto que guarda los últimos pedidos dice la carpeta del estado de la casa propia (~/.tycon/state/; el plan del instalador muestra la de cada casa), y el lugar del arnés escrito con ~/ en un .json o un .js no cuenta, porque es un enchufe de Claude Code que no se retira (D3)."
   },
-  "total": 2,
-  "files": {
-    "scripts/setup/install-effects.json": 2
-  }
+  "total": 0,
+  "files": {}
 }

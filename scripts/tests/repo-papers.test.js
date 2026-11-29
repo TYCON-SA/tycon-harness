@@ -628,7 +628,8 @@ const FRONT_PAGE_KEYWORDS = [
   keywordPoint('cómo se actualiza: doctor', IN_UPDATES, { both: ['harness.js doctor'] }),
   keywordPoint('cómo se actualiza: uninstall', IN_UPDATES, { both: ['harness.js uninstall --dry-run', 'harness.js uninstall --yes'] }),
   keywordPoint('cómo se actualiza: la copia fija de arranque, con su carpeta y sus interruptores', IN_UPDATES, {
-    both: ['~/.claude/.tycon-pipeline/harness/', 'TYCON_UPDATE=0', 'TYCON_UPDATE_CHANNEL', 'TYCON_UPDATE_APPLY'],
+    // la copia fija vive en la carpeta del estado: ~/.tycon/state/harness/ en la casa propia
+    both: ['~/.tycon/state/harness/', 'TYCON_UPDATE=0', 'TYCON_UPDATE_CHANNEL', 'TYCON_UPDATE_APPLY'],
     en: ['pinned copy'],
     es: ['copia fija'],
   }),
@@ -867,7 +868,7 @@ const GUIDED_INSTALL_KEYWORDS = [
   }),
   keywordPoint('AC 5 · (c) el barrido diario de los repos vecinos', IN_WRITES, { both: ['200'], en: ['Once a day', 'parent folder'], es: ['Una vez por día', 'carpeta madre'] }),
   keywordPoint('AC 5 · (d) lo que guarda en disco', IN_WRITES, {
-    both: ['~/.claude/response-style/', '~/.claude/safety-guard.log', '~/.claude/commands/', '~/.claude/.tycon-pipeline/timing-history/',
+    both: ['~/.claude/response-style/', '~/.claude/safety-guard.log', '~/.claude/commands/', '~/.tycon/state/timing-history/',
       '~/.claude/blocking-meter/', '~/.claude/lectura-grande/'],
     en: ['a compressed copy of the conversation', 'the last 8 requests of each session'], es: ['una copia comprimida de la conversación', 'los últimos 8 pedidos de cada sesión'],
   }),
@@ -880,7 +881,7 @@ const GUIDED_INSTALL_KEYWORDS = [
     both: ['GitHub', 'scripts/publishing/third-party-skills.json'], en: ['sends no usage data'], es: ['no manda datos de uso'],
   }),
   // copias de respaldo, interruptores, uninstall, primer uso e idioma de la salida
-  keywordPoint('AC 6 · dónde quedan las copias de respaldo y cómo se vuelve', IN_WRITES, { both: ['~/.claude/.tycon-pipeline/harness/backups/', 'harness.js rollback --list'] }),
+  keywordPoint('AC 6 · dónde quedan las copias de respaldo y cómo se vuelve', IN_WRITES, { both: ['~/.tycon/backups/', 'harness.js rollback --list'] }),   // backupsDir de la casa propia
   keywordPoint('AC 6 · dónde se pone un interruptor', IN_WRITES, {
     both: ['`env`', '~/.claude/settings.json', '~/.claude/tycon.json'],
     en: ['the VS Code extension may not see'], es: ['la extensión de VS Code puede no ver'],
