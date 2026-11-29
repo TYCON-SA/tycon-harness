@@ -52,7 +52,8 @@ const fraseDe = (f, idioma = POR_DEFECTO) => {
   if (f && f.codigo && CODIGOS.includes(f.codigo) && (!f.motivo || f.motivo === FRASES[f.codigo])) return t(idioma, `frase.${f.codigo}`);
   return (f && f.motivo) || t(idioma, 'vista.noMedido');
 };
-const conFecha = (f, idioma = POR_DEFECTO) => `${fraseDe(f, idioma)}${f && f.fecha ? ` ${t(idioma, 'vista.fuenteDelParen', { fecha: f.fecha })}` : ''}`;
+// el día de una fuente que no se midió: el momento en que se generó su dato, en la hora de quien mira; o su día
+const conFecha = (f, idioma = POR_DEFECTO) => `${fraseDe(f, idioma)}${f && f.fecha ? ` ${t(idioma, 'vista.fuenteDelParen', { fecha: W.fechaDeLaFuente(f.fecha, f.momento, idioma) })}` : ''}`;
 const medida = (f) => Boolean(f && f.estado === 'medido');
 const enlace = (u) => (typeof u === 'string' && /^https?:\/\//.test(u) ? u : null);
 
@@ -83,7 +84,7 @@ function filasInicioMantenedor(m, { ahora = Date.now(), enlaceOperaciones = null
     if (!rub) filas.push(filaNoMedida(clave, titulo, cf(dep)));
     else if (!Number.isFinite(rub[k])) filas.push(filaNoMedida(clave, titulo, sinDato));
     // las rechazadas sin deuda no se deciden en el sitio: cada equipo las sigue en su tarea
-    else filas.push(filaMedida(clave, titulo, rub[k], { fecha: dep.fecha, ...(SOLO_SEGUIMIENTO.has(clave) ? { seguimiento: true } : {}) }));
+    else filas.push(filaMedida(clave, titulo, rub[k], { fecha: dep.fecha, momento: dep.momento, ...(SOLO_SEGUIMIENTO.has(clave) ? { seguimiento: true } : {}) }));
   }
   const vig = m.vigilante;
   for (const k of ['pendientes', 'aceptadas_sin_story']) {
@@ -91,7 +92,7 @@ function filasInicioMantenedor(m, { ahora = Date.now(), enlaceOperaciones = null
     const titulo = T(`inicio.${clave}`);
     if (!medida(vig)) filas.push(filaNoMedida(clave, titulo, cf(vig)));
     else if (!Number.isFinite(vig[k])) filas.push(filaNoMedida(clave, titulo, sinDato));
-    else filas.push(filaMedida(clave, titulo, vig[k], { fecha: vig.fecha }));
+    else filas.push(filaMedida(clave, titulo, vig[k], { fecha: vig.fecha, momento: vig.momento }));
   }
   const prs = m.prs;
   const tPrs = T('inicio.prs_trabados');
@@ -99,17 +100,17 @@ function filasInicioMantenedor(m, { ahora = Date.now(), enlaceOperaciones = null
   else {
     // un PR sin fecha legible no se puede medir: se cuenta aparte, nunca se descarta (como hace la sección del resumen)
     const sinFecha = (prs.lista || []).filter((p) => !Number.isFinite(p.dias)).length;
-    filas.push(filaMedida('prs_trabados', tPrs, (prs.lista || []).filter((p) => Number.isFinite(p.dias) && p.dias > 2).length, { fecha: prs.fecha, detalle: sinFecha ? T('inicio.prsSinFecha', { n: sinFecha }) : null }));
+    filas.push(filaMedida('prs_trabados', tPrs, (prs.lista || []).filter((p) => Number.isFinite(p.dias) && p.dias > 2).length, { fecha: prs.fecha, momento: prs.momento, detalle: sinFecha ? T('inicio.prsSinFecha', { n: sinFecha }) : null }));
   }
   const tCerrados = T('inicio.pedidos_cerrados_con_vivas');
   if (!rub) filas.push(filaNoMedida('pedidos_cerrados_con_vivas', tCerrados, cf(dep)));
   else if (!Number.isFinite(rub.pedidos_cerrados_con_vivas)) filas.push(filaNoMedida('pedidos_cerrados_con_vivas', tCerrados, sinDato));
-  else filas.push(filaMedida('pedidos_cerrados_con_vivas', tCerrados, rub.pedidos_cerrados_con_vivas, { fecha: dep.fecha }));
+  else filas.push(filaMedida('pedidos_cerrados_con_vivas', tCerrados, rub.pedidos_cerrados_con_vivas, { fecha: dep.fecha, momento: dep.momento }));
   for (const [clave, f, campo] of [['suites_rojas_nuevas', m.suites, 'rojas'], ['banco_rojos_nuevos', m.banco, 'rojos']]) {
     const titulo = T(`inicio.${clave}`);
     if (!medida(f)) filas.push(filaNoMedida(clave, titulo, cf(f)));
     else if (!f.ayer || !Array.isArray(f.ayer[campo])) filas.push(filaNoMedida(clave, titulo, fraseDeCodigo('sin_ayer', idioma)));
-    else filas.push(filaMedida(clave, titulo, nuevos(f[campo], f.ayer[campo]), { fecha: f.fecha }));
+    else filas.push(filaMedida(clave, titulo, nuevos(f[campo], f.ayer[campo]), { fecha: f.fecha, momento: f.momento }));
   }
   const dec = m.declarados;
   const tDec = T('inicio.declarados_por_vencer');
@@ -125,7 +126,7 @@ function filasInicioMantenedor(m, { ahora = Date.now(), enlaceOperaciones = null
   else filas.push(filaMedida('maquinas_sin_confirmar', tMaq, m.maquinasSinConfirmar, Number.isFinite(m.generado) ? { leido: m.generado } : { fecha: m.corridas.fecha }));
   // las retrospectivas viven en la máquina de quien mergeó: sólo con la foto del día (`.dashboard/retros/`) hay cuenta
   const ret = m.retros;
-  if (medida(ret) && Array.isArray(ret.pendientes)) filas.push(filaMedida('retrospectivas', T('inicio.retrospectivas'), ret.pendientes.length, { fecha: ret.fecha }));
+  if (medida(ret) && Array.isArray(ret.pendientes)) filas.push(filaMedida('retrospectivas', T('inicio.retrospectivas'), ret.pendientes.length, { fecha: ret.fecha, momento: ret.momento }));
   else filas.push(filaNoMedida('retrospectivas', T('inicio.retrospectivas'), T('inicio.retrospectivasMotivo')));
   // los proyectos cuyos pedidos asignados la noche no pudo medir: a cada dev le falta lo suyo de ahí
   const sinMedir = m.pedidos && Array.isArray(m.pedidos.sin_medir) ? m.pedidos.sin_medir : [];
@@ -231,7 +232,8 @@ function filasProyectos(m, { idioma = POR_DEFECTO } = {}) {
     let vivas = null;
     if (m.dependencias && medida(m.dependencias) && m.dependencias.vivas_por_proyecto) vivas = (p.proyectos || []).reduce((a, n) => a + (Number(m.dependencias.vivas_por_proyecto[n]) || 0), 0);
     const d = medida(dep) && dep.productos ? dep.productos[p.producto] : null;
-    const masNuevaVieja = viejas.map((s) => s.fecha).filter(Boolean).sort().pop();
+    const laMasNueva = viejas.filter((s) => s.fecha).sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0)).pop();
+    const masNuevaVieja = laMasNueva ? W.fechaDeLaFuente(laMasNueva.fecha, laMasNueva.momento, idioma) : null;
     const sinStories = !frescas.length && !viejas.length && medida(m.proyectos) && hayAlDia;
     return {
       producto: p.producto,
@@ -266,7 +268,7 @@ function filasArnes(m, { ahora = Date.now(), version = null, ultima = null, idio
   const cf = (f) => conFecha(f, idioma);
   const lineas = [];
   for (const s of (m.sources && Array.isArray(m.sources.lista) ? m.sources.lista : [])) {
-    lineas.push({ clave: `fuente:${s.id}`, titulo: T('arnes.fuente', { id: nombreDeFuente(s.id, idioma) }), estado: s.estado, texto: s.estado === 'medido' ? T('arnes.alDia', { fecha: s.fecha }) : cf(s) });
+    lineas.push({ clave: `fuente:${s.id}`, titulo: T('arnes.fuente', { id: nombreDeFuente(s.id, idioma) }), estado: s.estado, texto: s.estado === 'medido' ? T('arnes.alDia', { fecha: W.fechaDeLaFuente(s.fecha, s.momento, idioma) }) : cf(s) });
   }
   // banco, suites y examen los deja el proceso de la noche del tablero: una foto vieja lo nombra
   const sinMedir = (f) => `${cf(f)}${f && f.codigo === 'fuente_vieja' ? ` · ${T('arnes.laDejaElTablero')}` : ''}`;
@@ -275,7 +277,7 @@ function filasArnes(m, { ahora = Date.now(), version = null, ultima = null, idio
   const textoDelBanco = () => {
     const n = (b.rojos || []).length;
     const uno = n === 1 ? 'Uno' : '';
-    const base = T(Number.isFinite(b.total) ? `arnes.bancoRojosDe${uno}` : `arnes.bancoRojos${uno}`, { n, total: b.total, fecha: b.fecha });
+    const base = T(Number.isFinite(b.total) ? `arnes.bancoRojosDe${uno}` : `arnes.bancoRojos${uno}`, { n, total: b.total, fecha: W.fechaDeLaFuente(b.fecha, b.momento, idioma) });
     if (!b.ayer || !Array.isArray(b.ayer.rojos)) return base;
     const nuevas = nuevos(b.rojos || [], b.ayer.rojos);
     return `${T(nuevas === 1 ? 'arnes.bancoNuevoUno' : 'arnes.bancoNuevos', { n: nuevas })}, ${base}`;
@@ -291,7 +293,7 @@ function filasArnes(m, { ahora = Date.now(), version = null, ultima = null, idio
       lista: rojas.map((nombre) => ({ nombre, nueva: Boolean(ayer && !ayer.has(nombre)) })) });
   } else lineas.push({ clave: 'suites', titulo: T('arnes.suites'), estado: 'no_medido', texto: sinMedir(s) });
   const e = m.examen;
-  lineas.push({ clave: 'examen', titulo: T('arnes.examen'), estado: medida(e) ? 'medido' : 'no_medido', texto: medida(e) ? `${T(Number(e.fallos) === 1 ? 'arnes.examenFallos1' : 'arnes.examenFallos', { fecha: e.fecha, n: Number(e.fallos) || 0 })}${e.completo === false ? T('arnes.examenIncompleto') : ''}` : sinMedir(e) });
+  lineas.push({ clave: 'examen', titulo: T('arnes.examen'), estado: medida(e) ? 'medido' : 'no_medido', texto: medida(e) ? `${T(Number(e.fallos) === 1 ? 'arnes.examenFallos1' : 'arnes.examenFallos', { fecha: W.fechaDeLaFuente(e.fecha, e.momento, idioma), n: Number(e.fallos) || 0 })}${e.completo === false ? T('arnes.examenIncompleto') : ''}` : sinMedir(e) });
   const tb = m.tablero;
   const sello = medida(tb) && tb.sello ? tb.sello : null;
   lineas.push({ clave: 'sello', titulo: T('arnes.sello'), estado: sello ? 'medido' : 'no_medido', texto: sello ? `${W.marcaSiTieneHora(sello.generado, 'fecha') || String(sello.generado || '').slice(0, 10)} · ${T(sello.completo ? 'arnes.completa' : 'arnes.incompleta')}` : cf(tb) });
@@ -328,7 +330,7 @@ function tile(f, idioma) {
   // lo que sólo se sigue no lleva el rombo ni el amarillo de lo que hay que decidir: el estado neutro, con su propia marca
   const est = f.valor > 0 ? (f.seguimiento ? 'neutro' : 'warn') : 'ok';
   // de cuándo es la cuenta: al momento (la de Mantenimiento), leída recién (las máquinas) o de la noche
-  const cuando = f.alMomento ? T('vista.alMomento') : Number.isFinite(f.leido) ? T('vista.leido', { hora: W.marca(f.leido, 'hora') }) : f.fecha ? T('vista.deLaNocheDel', { fecha: f.fecha }) : null;
+  const cuando = f.alMomento ? T('vista.alMomento') : Number.isFinite(f.leido) ? T('vista.leido', { hora: W.marca(f.leido, 'hora') }) : f.fecha ? T('vista.deLaNocheDel', { fecha: W.fechaDeLaFuente(f.fecha, f.momento, idioma) }) : null;
   return `<div class="tile ${est}">${chip(est, T(f.valor > 0 ? (f.seguimiento ? 'vista.seguimiento' : 'vista.decidir') : 'vista.nada'))}<div class="t-label">${esc(f.titulo)}</div><div class="t-val">${esc(f.valor)}</div>${cuando ? `<div class="t-den">${esc(cuando)}</div>` : ''}${f.detalle ? `<div class="t-den">${esc(f.detalle)}</div>` : ''}${pie}</div>`;
 }
 
@@ -454,7 +456,7 @@ function prsTrabados(prs, idioma) {
   if (!medida(prs)) return seccion(titulo, `<p class="q-note">${esc(conFecha(prs, idioma))}</p>`, null, 'prs-trabados');
   const lista = (prs.lista || []).filter((p) => !Number.isFinite(p.dias) || p.dias > 2).sort((a, b) => (Number.isFinite(b.dias) ? b.dias : -1) - (Number.isFinite(a.dias) ? a.dias : -1));
   const fila = (p) => renglonDeLista(enlace(p.enlace) ? `<a href="${esc(p.enlace)}">#${esc(p.numero)}</a>` : null, `${enlace(p.enlace) ? '' : `#${esc(p.numero)} · `}${esc(p.proyecto)} / ${esc(p.repo)} · ${esc(Number.isFinite(p.dias) ? dias(p.dias, idioma) : T('vista.sinFecha'))}`);
-  return seccion(titulo, lista.length ? `<ul class="lista dos">${lista.map(fila).join('')}</ul>` : `<p class="q-note">${esc(T('vista.ninguno'))}</p>`, T('vista.deLaNocheDel', { fecha: prs.fecha }), 'prs-trabados');
+  return seccion(titulo, lista.length ? `<ul class="lista dos">${lista.map(fila).join('')}</ul>` : `<p class="q-note">${esc(T('vista.ninguno'))}</p>`, T('vista.deLaNocheDel', { fecha: W.fechaDeLaFuente(prs.fecha, prs.momento, idioma) }), 'prs-trabados');
 }
 
 /**
@@ -467,7 +469,7 @@ function retrosPendientes(ret, idioma) {
   const lista = [...ret.pendientes].sort((a, b) => (Number.isFinite(b.dias) ? b.dias : -1) - (Number.isFinite(a.dias) ? a.dias : -1));
   const fila = (r) => renglonDeLista(null, [esc(r.repo), r.merge ? `merge ${esc(r.merge)}` : null, Number.isFinite(r.dias) ? esc(dias(r.dias, idioma)) : null].filter(Boolean).join(' · '));
   const cuerpo = `<p class="q-note">${esc(T('inicio.retrosComo'))}</p>` + (lista.length ? `<ul class="lista dos">${lista.map(fila).join('')}</ul>` : `<p class="q-note">${esc(T('vista.ninguno'))}</p>`);
-  return seccion(T('inicio.retrospectivas'), cuerpo, T('vista.deLaNocheDel', { fecha: ret.fecha }), 'retros-pendientes');
+  return seccion(T('inicio.retrospectivas'), cuerpo, T('vista.deLaNocheDel', { fecha: W.fechaDeLaFuente(ret.fecha, ret.momento, idioma) }), 'retros-pendientes');
 }
 
 /**
@@ -510,7 +512,7 @@ function listasDeDecision(m, { enlaceOperaciones = null, remotoOperaciones = nul
         : d.sinLugar === 'en_su_tarea' ? renglonDeLista(`<a href="/mantenimiento">${esc(DEC.fraseSinLugar(d.sinLugar, idioma))}</a>`, nombre)
           : renglonDeLista(null, `${nombre} · ${esc(DEC.fraseSinLugar(d.sinLugar, idioma, { n: d.pr, tarea: d.tarea, proyecto: d.proyecto || '—' }))}`);
     };
-    out.push(seccion(titulo, ul(suyas.map(fila)), T('vista.deLaNocheDel', { fecha: m.decisiones.fecha }), `decidir-${clave}`));
+    out.push(seccion(titulo, ul(suyas.map(fila)), T('vista.deLaNocheDel', { fecha: W.fechaDeLaFuente(m.decisiones.fecha, m.decisiones.momento, idioma) }), `decidir-${clave}`));
   }
   return out.join('');
 }
@@ -558,7 +560,7 @@ function filasEstimaciones(m, { idioma = POR_DEFECTO } = {}) {
     const suyas = snaps.filter((s) => (p.proyectos || []).includes(s.proyecto));
     const repos = suyas.map((s) => {
       const e = s.estimaciones;
-      if (s.vieja) return { repo: s.repo, estado: 'no_medido', texto: T('vista.noMedidoCon', { motivo: T('proyectos.est.fotoVieja', { fecha: s.fecha || T('proyectos.sinFecha') }) }), ilegibles: 0, filas: [] };
+      if (s.vieja) return { repo: s.repo, estado: 'no_medido', texto: T('vista.noMedidoCon', { motivo: T('proyectos.est.fotoVieja', { fecha: s.fecha ? W.fechaDeLaFuente(s.fecha, s.momento, idioma) : T('proyectos.sinFecha') }) }), ilegibles: 0, filas: [] };
       if (!e) return { repo: s.repo, estado: 'no_medido', texto: T('vista.noMedidoCon', { motivo: T('proyectos.est.fotoAnterior') }), ilegibles: 0, filas: [] };
       if (e.estado === 'no_medido') return { repo: s.repo, estado: 'no_medido', texto: T('vista.noMedidoCon', { motivo: e.motivo || T('vista.noMedido') }), ilegibles: 0, filas: [] };
       const filas = (s.epicas || []).filter((x) => x && x.estimacion).map((x) => ({ epica: x.id, titulo: x.titulo || null, ...x.estimacion }));
@@ -708,7 +710,9 @@ function paginaArnes(ctx) {
 }
 
 /** Lo mismo que Inicio, como datos (para /api/inicio). */
-function inicioJson(ctx) {
+// sale como JSON, sin pasar por layout(): las marcas de momento quedan como su texto en UTC
+function inicioJson(ctx) { return W.sinMarcas(inicioJsonCrudo(ctx)); }
+function inicioJsonCrudo(ctx) {
   const idioma = idiomaDe(ctx);
   if (ctx.quien.rol === 'maintainer') return { rol: 'maintainer', filas: filasInicioMantenedor(ctx.modelo || {}, { ahora: ctx.ahora, enlaceOperaciones: ctx.enlaceOperaciones, idioma, esperan: ctx.esperan }) };
   return { rol: 'person', ...inicioDev(ctx.modelo || {}, { ahora: ctx.ahora, idioma }) };

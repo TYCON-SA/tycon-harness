@@ -1,6 +1,6 @@
 'use strict';
 /**
- * save-ok.test.js — el ok de guardar una story (commit, push y los pedidos) es una firma con constancia.
+ * save-ok.test.js — el ok de guardar una story (la firma `save`) es una firma con constancia.
  *
  * La biblioteca (`lib/save-ok.js`) en proceso, sobre repos de git descartables con su `origin/main`: la huella de cada
  * repo, si el ok sigue valiendo, si la corrida terminó limpia, lo sensible y el aviso al dueño con un canal de mentira.

@@ -1160,7 +1160,8 @@ function fichaSinHistoria(f) {
     if (r.estado !== 'medido') return r;
     const v = t.por_via || {};
     const via = (k) => (v[k] && Number.isFinite(v[k].sin) && Number.isFinite(v[k].con) ? `${v[k].sin} de ${v[k].con + v[k].sin}` : '—');
-    return { ...r, den_etiqueta: 'entradas de código', fecha: (f.ts || '').slice(0, 10),
+    // el día, para la página de la noche; el momento entero, para que el sitio lo diga en la hora de quien mira
+    return { ...r, den_etiqueta: 'entradas de código', fecha: (f.ts || '').slice(0, 10), momento: f.ts || null,
       detalle: `${t.sin} de ${t.codigo} en ${(d.ventana && d.ventana.dias) || 28} días · por pedido ${via('pedido')}, directo a main ${via('directo')} · ${c.repos_medidos} de ${c.repos_declarados} repos medidos`,
       sin_historia: { repos: Array.isArray(d.repos) ? d.repos : [], por_persona: t.por_persona || {}, por_tipo: t.por_tipo || {} } };
   });

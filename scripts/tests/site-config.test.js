@@ -606,6 +606,11 @@ test('T10 Personas_CorreccionDeDondeTrabaja @story-2.29 @ac-9', async () => {
       if (estado.frenado) { assert.strictEqual(r.status, 503); return; }
       const p = r.json.secciones.find((s) => s.id === 'personas');
       assert.match(p.extras.ultimoBueno, rx);
+      // el instante aparte, y el pedazo en UTC que la pantalla cambia por la hora de quien mira, dentro del aviso
+      if (estado.bandaConfig) {
+        assert.strictEqual(p.extras.ultimoBuenoDesde, new Date(estado.bandaConfig.desde).toISOString());
+        assert.ok(p.extras.ultimoBueno.includes(p.extras.ultimoBuenoHoraUtc), `${p.extras.ultimoBueno} | ${p.extras.ultimoBuenoHoraUtc}`);
+      }
       assert.strictEqual(!p.soloLectura, editable);
     });
   }

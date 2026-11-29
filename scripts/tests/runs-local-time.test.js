@@ -55,6 +55,8 @@ test('R3 Cliente_UsaLasDos — la tabla, el detalle, cada firma y el rótulo de 
   assert.doesNotMatch(c, /replace\('T', ' '\)\) \+ ' UTC · '/, 'el detalle no se arma en UTC a mano');
   assert.doesNotMatch(c, /' → ' \+ ks\[ks\.length - 1\]/, 'el rótulo de las semanas no repite el año');
   assert.match(c, /enLaHoraDeQuienMira\(iso, 'fecha'/, 'la fecha de la tabla, con el formato del sitio');
+  // la semana bajo la fecha de la tabla sale del día de quien mira, como la fecha y el filtro (no del día UTC del servidor)
+  assert.match(c, /querySelector\('small'\)[\s\S]{0,200}semanaLocal\(C\[fk\]\)[\s\S]{0,120}semanaVisible\(/, 'la semana de la tabla, del día de quien mira');
   // el guion sigue siendo un guion que se puede leer
   assert.doesNotThrow(() => new vm.Script(c));
 });

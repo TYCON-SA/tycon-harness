@@ -751,5 +751,8 @@ table.horas-personas td,table.por-persona td{font-variant-numeric:tabular-nums}
 div.desliza{overflow-x:auto;max-width:100%;background:linear-gradient(to right,var(--page) 30%,transparent),linear-gradient(to left,var(--page) 30%,transparent) 100% 0,radial-gradient(farthest-side at 0 50%,rgba(0,0,0,.18),transparent),radial-gradient(farthest-side at 100% 50%,rgba(0,0,0,.18),transparent) 100% 0;background-repeat:no-repeat;background-size:40px 100%,40px 100%,14px 100%,14px 100%;background-attachment:local,local,scroll,scroll}
 p.desliza-aviso{font-size:12.5px;color:var(--ink-2);margin:8px 0 2px}
 table.horas thead th,table.horas tbody th,table.horas-personas td,table.horas-personas th{white-space:nowrap}
+/* cada renglón de una celda (horas, sesiones, tokens) queda entero: en el celular la tabla se desliza en su caja en vez
+   de achicar las columnas hasta partir cada renglón palabra por palabra */
+table.horas td div,table.por-persona td div{white-space:nowrap}
 /* en el celular cada celda por máquina guarda un ancho que se lee, en vez de partirse palabra por palabra */
 table.horas td{min-width:13em}

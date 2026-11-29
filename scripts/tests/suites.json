@@ -4465,6 +4465,12 @@
       "requiere": []
     },
     {
+      "__nota": "Configuración dice sus momentos en la hora de quien mira: la última noticia de cada máquina (el instante del nombre de su carpeta o la fecha del archivo; el día que declara la máquina, como día) y el aviso del último bueno. El servidor manda el instante aparte y el guion de la pantalla cambia el pedazo en UTC con el formateador de site.js; sin él, el texto queda como vino. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-config-local-time.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 2.46: «Proponer» usable en la pestaña Configuración, la parte del servidor — la diferencia por renglones (sólo lo que cambia con tres de contexto, y un archivo enorme no cuelga), el resumen en castellano o inglés de lo que se cambia, la marca de cada propuesta (dos envíos con la misma marca crean un solo pedido y reciben la misma respuesta), la marca en el cuerpo del pedido, buscar el pedido de una marca en Azure DevOps y GitHub (abierto o completado en las últimas 24 horas, nunca uno abandonado) y la ruta de consulta, sólo para quien mantiene, que devuelve sólo el estado y el enlace. Levanta el servidor del sitio con una sesión inyectada, repos git locales por HTTP y una API falsa de Azure DevOps y de GitHub en el proceso; sin red.",
       "raiz": "arnes",
       "ruta": "tests/site-propose.test.js",
@@ -4558,6 +4564,12 @@
       "__nota": "Ejecuciones en la hora de quien mira: la tabla, el detalle, cada firma y el armado con el formato del sitio cuando está site.js; sin él, el texto de siempre en UTC. El año de las semanas, una sola vez. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/runs-local-time.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Cada fuente dice el momento en que se generó su dato, en la hora de quien mira: la lista de fuentes de Arnés y las fichas; una foto sin ese momento dice su día con el formato del sitio. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-source-moment.test.js",
       "requiere": []
     },
     {
