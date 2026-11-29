@@ -1,5 +1,7 @@
 # context-budget — auditoría de tokens del harness TYCON
 
+En inglés: [context-budget.en.md](context-budget.en.md).
+
 Script que mide cuántos tokens consume **lo que se carga en cada sesión nueva** de Claude Code, ANTES de empezar a trabajar: descripciones de skills, descripciones de agents, schemas de MCPs, CLAUDE.md chain. Identifica heavy hitters + propone recortes.
 
 Inspirado en [ECC context-budget](https://github.com/affaan-m/ECC/blob/main/skills/context-budget/SKILL.md), adaptado al stack TYCON (knowledge hardcoded de qué MCPs son core, qué skills son off-stack).

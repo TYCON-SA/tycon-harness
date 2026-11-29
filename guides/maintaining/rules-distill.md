@@ -1,5 +1,7 @@
 # rules-distill — auditoría estructural catalog ↔ advisors
 
+En inglés: [rules-distill.en.md](rules-distill.en.md).
+
 Script Node que cruza el catálogo de reglas (`advisor-rules-catalog.md`) con los rule IDs que realmente citan los advisors en `~/.claude/agents/`. Detecta drift entre lo documentado y lo enforced.
 
 Inspirado en [ECC rules-distill](https://github.com/affaan-m/ECC/blob/main/skills/rules-distill/SKILL.md). **Simplificado**: ECC usa LLM cross-read para extraer principios de skills sin IDs. TYCON ya tiene IDs estables (`SEC-C1`, `DOTNET-W3`, etc.), así que el check es 100% determinístico — no requiere LLM.
