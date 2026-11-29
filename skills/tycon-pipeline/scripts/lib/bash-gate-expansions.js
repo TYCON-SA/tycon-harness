@@ -24,7 +24,7 @@ const { NEVER_CODE_SEGMENTS } = require('./story-gate.js');
 // da rutas falsas — la cabecera de command-vars.js dice por qué.)
 const { expandirRuta } = require('./command-vars.js');
 const { FORMAS_DE_ESCRIBIR, logHookError } = require('./bash-gate-net.js');
-const { COMANDO_DE_POWERSHELL, COMANDO_CODIFICADO_DE_POWERSHELL, REDIRECCION_DE_ENTRADA_O_PROCESO, ARCHIVO_DE_POWERSHELL, ANTES_DEL_PROGRAMA, ARGUMENTOS_DE_LECTURA, ARGUMENTO_CON_NOMBRE, CLASES_POSIX, CORCHETE_TOPE, MODO_SOLO_LEE, OPEN_LLAMADA, PREFIJO, SOLO_VARIABLE, argumentosDeLlamada, guionDeSedSinEfectos, nativePath, noSeLeeElPrograma, palabras, palabrasDelComando, posicionesDeComando, sinComillasDeLosBordes, sinEscapesDeComillas, sinGrupo, sinRedireccionesDelante, ultimosArgumentos } = require('./bash-gate-words.js');
+const { COMANDO_DE_POWERSHELL, COMANDO_CODIFICADO_DE_POWERSHELL, REDIRECCION_DE_ENTRADA_O_PROCESO, ARCHIVO_DE_POWERSHELL, ANTES_DEL_PROGRAMA, ARGUMENTOS_DE_LECTURA, ARGUMENTO_CON_NOMBRE, CLASES_POSIX, CORCHETE_TOPE, MODO_SOLO_LEE, OPEN_LLAMADA, PREFIJO, SOLO_VARIABLE, argumentosDeLlamada, guionDeSedSinEfectos, guionConVariablesComoNumeros, nativePath, noSeLeeElPrograma, palabras, palabrasDelComando, posicionesDeComando, sinComillasDeLosBordes, sinEscapesDeComillas, sinGrupo, sinRedireccionesDelante, ultimosArgumentos } = require('./bash-gate-words.js');
 
 // Las opciones de un envoltorio que llevan su valor en la palabra siguiente: las de `ENVOLTORIOS_CON_VALOR` (más abajo en
 // el archivo: se juntan la primera vez que se piden) y las de estos
@@ -148,7 +148,7 @@ function algunOpenEscribe(texto) {
  * ¿Un `sed` sin `-i` escribe o corre algo con su guion? Las palabras que siguen a `sed`: un guion de `-e` o
  * `--expression`, o el primer argumento si no hay ninguno, que no sea sólo cambiar el texto que lee
  * (`guionDeSedSinEfectos`): `w`, `W`, `s///w` escriben el archivo que nombran y `e` corre un comando. Un guion de
- * archivo (`-f`) no se ve: cuenta como que sí.
+ * archivo (`-f`) no se ve: cuenta como que sí. Una variable del guion se lee como un número (`guionConVariablesComoNumeros`).
  */
 function sedConEfectos(args) {
   const guiones = [];
@@ -165,7 +165,9 @@ function sedConEfectos(args) {
     if (posicional == null) posicional = w;
   }
   if (!guiones.length && posicional != null) guiones.push(posicional);
-  return guiones.some((g) => !guionDeSedSinEfectos(g));
+  // las comillas ya no están: `'$d'` (la última línea) y `"$d"` (una variable) llegan iguales, y vale cualquiera de las
+  // dos lecturas
+  return guiones.some((g) => !guionDeSedSinEfectos(g) && !guionDeSedSinEfectos(guionConVariablesComoNumeros(g)));
 }
 
 /**

@@ -881,7 +881,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
     // un `sed` que deja el encabezado como estaba no la cierra: pasa como el cuerpo editado con Edit. Los `status:` de
     // arriba tienen que quedar iguales y, además, la herramienta de edición tiene que dejar pasar el mismo cambio (una
     // tanda del bloque `pipelines` a `done`, el número de la historia, un estado repetido)
-    if (sedsDe.has(abs) && !noSoloSed.has(abs)) {
+    if (sedsDe.has(abs) && !noSoloSed.has(abs) && !sedsDe.get(abs).some((x) => x.variable)) {
       let antes = null;
       try { antes = fs.readFileSync(abs, 'utf8'); } catch (e) { logHookError(e); }
       const despues = antes == null ? null : ensayarSeds(abs, [...new Set(sedsDe.get(abs))]);

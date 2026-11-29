@@ -1280,6 +1280,12 @@
       "requiere": []
     },
     {
+      "__nota": "fila A244: un `sed -n \"${n}p\"` con el número de línea en una variable sólo lee, y un `sed -i` con una variable en el reemplazo escribe sólo lo que nombra; sobre una historia sigue frenando.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-sed-variable.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.278: el lector de comandos. marker.js y pipeline.js cuentan sólo donde se corren, no donde otro programa los nombra.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/marker-command.test.js",
