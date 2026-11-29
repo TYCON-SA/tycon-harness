@@ -1,0 +1,223 @@
+# Contract between TYCON Advisors and BMAD skills
+
+In Spanish: [bmad-contract.md](bmad-contract.md).
+
+This guide documents **which inputs/outputs the TYCON advisors assume** from each BMAD skill they invoke. It serves to detect **breaking changes** when BMAD moves up a version.
+
+**Current pinned BMAD version**: `6.3.0` — it is the one of the **team's fork** (`~/SourceCode/BMAD`, its `package.json`).
+
+**The pipeline no longer plans or implements with BMAD**: the orchestrator does those two steps. What remains of BMAD
+is `bmad-code-review`, on demand, and `bmad-agent-analyst`, which a notice suggests. The other skills stay installed for whoever
+uses them by hand.
+
+**What agent-skills distributes is something else**: each `bmad-*` folder is pinned,
+one by one, by commit of the BMAD repo and by git tree hash in the harness's third-party manifest,
+`scripts/publishing/third-party-skills.json` (`third_party` entries with `from: bmad-code-org-bmad-method@…`), and
+`tycon-create-story` appears as derived (it has the team's changes). The manifest is the only source: this guide does not
+repeat which BMAD snapshot it is; it is read there, and `node scripts/publishing/third-party-coverage.js` checks that the tree of
+each folder is the declared one.
+
+---
+
+## Why this document exists
+
+The TYCON advisors are wrappers that run **before/after** BMAD skills. They do not modify BMAD, but **they depend on its output**. If BMAD v6.4 changes:
+
+- The format of the Dev Agent Record
+- The structure of files it generates
+- The names/signatures of skills
+- The behavior of `approach: [EXTRACT]` vs `[ADAPT]` vs `[CREATE]`
+
+The advisors break silently. This document is the map of **what we are assuming** so it can be checked quickly on an upgrade.
+
+---
+
+## BMAD upgrade workflow
+
+When BMAD v6.4 comes out (or any new version):
+
+1. **DO NOT run `npm install` directly** in `~/SourceCode/BMAD`. Create an upgrade branch.
+2. Read the upstream changelog (`bmad-code-org/BMAD-METHOD`).
+3. Review this document section by section. For each item: does the BMAD change break this assumption?
+4. If there are breaking changes → fix the affected advisors BEFORE pushing the upgrade to the BMAD fork repo.
+5. Run a test story end-to-end with the pipeline to detect problems not documented here.
+6. If everything is OK → merge the upgrade + update this document with the new pinned version + notes on the changes.
+7. Moving what agent-skills distributes is a separate, reviewed change: for each folder, the new `commit`, `path` and
+   `tree` of its entry in `scripts/publishing/third-party-skills.json` (the tree is measured with
+   `git rev-parse <commit>:<path>` in a clone of the origin). The installer's step replaces only what it wrote itself and
+   nobody touched; nothing updates by itself.
+
+---
+
+## Contracts per BMAD skill
+
+### `tycon-create-story`
+
+**Used by**: not directly by the pipeline (the pipeline assumes the story already exists).
+
+**Output `tycon-story-validator` assumes**:
+- A `.md` file with YAML frontmatter that includes:
+  - `epic`, `story`, `title`, `status`, `sprint`, `priority`, `approach`, `depends_on`
+- A body with the sections: `## Story`, `## Acceptance Criteria` (with H3 for subgroups), `### Tests` (table), `## Tasks / Subtasks`, `## Dev Notes`, `## Dev Agent Record`.
+- **Mary+GOLD** format according to `story-format.md`.
+
+**Fragility**: if `tycon-create-story` changes the format (e.g. renames `approach` to `mode`), the validator gets out of line.
+
+---
+
+### `bmad-dev-story`, `bmad-agent-dev` and `bmad-agent-quick-flow-solo-dev`
+
+**Used by**: nobody in the pipeline. «Armar el plan» and «Implementar» (build the plan, implement) bring their rules in `step-03-plan.md` and
+`step-05-implement.md`, and a change in these skills does not affect them. They stay installed to be used by hand.
+
+---
+
+### `bmad-code-review`
+
+**Used by**: optional, it can be run in Step 5 in parallel with the TYCON advisors.
+
+**Expected inputs**: the repo's diff (detected automatically).
+
+**Outputs**: a review report with findings classified by severity.
+
+**Fragility**: the pipeline consolidates outputs in Step 6. If `bmad-code-review` changes its output format (e.g. goes from markdown to JSON), the Step 6 consolidator needs updates.
+
+---
+
+### `bmad-party-mode`
+
+**Used by**: not in the main pipeline. Used for architectural design discussions.
+
+**Expected outputs**: transcripts of multi-persona subagents.
+
+**Fragility**: low — it is not a dependency of the implementation workflow.
+
+---
+
+### `bmad-advanced-elicitation`
+
+**Used by**: not in the pipeline. Used for refining specs.
+
+**Expected outputs**: structured prompts with elicitation techniques (pre-mortem, red team, etc.).
+
+**Fragility**: low.
+
+---
+
+## Directory structure the pipeline assumes
+
+The pipeline assumes the BMAD installer generates:
+
+```
+~/_bmad/
+├── core/
+│   └── config.yaml          # user_name, communication_language, document_output_language
+└── _config/
+    ├── manifest.yaml        # version: 6.3.0
+    └── skill-manifest.csv   # list of available skills
+
+~/.claude/agent-skills/
+└── skills/
+    ├── bmad-*/              # BMAD skills: the ones the team distributes are pinned by the third-party manifest;
+    │                        # the ones a newer BMAD installer adds stay unversioned and the step does not touch them
+    ├── gds-*/               # Game Dev Studio skills (v6.3.0+)
+    ├── wds-*/               # Web Dev Studio skills (v6.3.0+)
+    └── tycon-pipeline/      # the team's custom skill, not touched by the installer
+```
+
+**Fragility**: if BMAD v6.4 reorganizes these paths (e.g. moves skills to another directory), the pipeline does not find the skills and fails when invoking them.
+
+---
+
+## Naming conventions we assume
+
+### Agent skills
+
+| Pattern | Example | Role |
+|---|---|---|
+| `bmad-agent-*` | `bmad-agent-dev` (Amelia) | A persona with identity and communication style |
+| `bmad-agent-quick-flow-*` | `bmad-agent-quick-flow-solo-dev` (Barry) | Quick flow |
+| `bmad-*` (without `agent`) | `bmad-dev-story` | Workflow skill |
+
+If BMAD v6.4 unifies or renames these families, Step 2 of the pipeline (which picks a skill according to `approach`) needs updating.
+
+### Persona names
+
+- **Amelia** → `bmad-agent-dev`
+- **Barry** → `bmad-agent-quick-flow-solo-dev`
+- **Winston** → `bmad-agent-architect`
+- **Mary** → `bmad-agent-analyst`
+- **Bob** → `bmad-agent-sm`
+- **John** → `bmad-agent-pm`
+- **Sally** → `bmad-agent-ux-designer`
+- **Paige** → `bmad-agent-tech-writer`
+- **Quinn** → `bmad-agent-qa`
+
+The pipeline mentions Amelia and Barry by name in the steps. If BMAD renames personas, update the steps.
+
+---
+
+## Dev Agent Record format
+
+The orchestrator writes it in «Implementar» (implement), and several advisors read it to correlate warnings with changes. Current format:
+
+```markdown
+## Dev Agent Record
+
+### Agent Model Used
+Claude Opus 4.7 (1M context)
+
+### Debug Log References
+- Build: `dotnet build` — 0 errores
+- Tests: `dotnet test --filter "XYZ"` — N/N PASS
+- Full suite: `dotnet test` — M/M PASS
+
+### Completion Notes List
+- Implementación usó pattern X por razón Y
+- Edge case Z manejado con approach W
+
+### File List
+- `src/path/file1.cs` (NEW)
+- `src/path/file2.cs` (MODIFIED — added method)
+- `tests/path/file1Tests.cs` (NEW — 9 tests)
+
+### Change Log
+- 2026-04-18: Story implementada. Tests 9/9 PASS.
+```
+
+(The example is written in Spanish as the team writes it: 0 errors; the implementation used pattern X for reason Y; edge case Z
+handled with approach W; story implemented.)
+
+**The advisors parse this format**. If it changes in v6.4, the parsers have to be updated.
+
+---
+
+## Early signs of a breaking change
+
+After a BMAD upgrade, if you see any of this while using the pipeline, it is a sign of drift:
+
+- **An advisor reports "referenced file does not exist"** on files BMAD says it created → inconsistent File List.
+- **Step 4's build-gate does not find a build command** → the framework detector may have got out of line if BMAD changed how it initializes projects.
+- **Step 7 does not pause even though there are visible warnings** → the consolidated report's parser fails because of a format change in an advisor.
+
+Any of these signs = open this document, review the contract, update whatever breaks.
+
+---
+
+## What is still to be measured: the plans without BMAD
+
+No longer running the plans through BMAD can lower their quality, and the automatic review only runs on the plan of an
+open run. That is why it is measured in the **first three real runs** with the plan written by the orchestrator: the first
+verdict of each one's review.
+
+The baseline is the 149 results saved on one of the team's machines on 18/11: 22 rejected (15%), 126 approved and
+1 without a verdict. With **2 or more rejections out of 3**, the case goes back to the owner with the findings. Three plans are a
+small sample: they serve to see a big problem, not to claim that the quality is the same.
+
+---
+
+## When to update this document
+
+- When pinning a new BMAD version (mandatory).
+- When discovering an undocumented contract an advisor assumes (add it).
+- When retiring an advisor (remove its section if it was the only one depending on the contract).
