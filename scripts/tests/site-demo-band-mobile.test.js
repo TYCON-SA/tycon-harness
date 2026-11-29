@@ -45,7 +45,8 @@ test('D2 FranjaDemo_EntraEnElCelular — medido con Chrome en la página del sit
     const medir = '<script>window.addEventListener("load",function(){setTimeout(function(){var f=document.querySelector(".franja-demo form"),b=f.querySelector("button"),t=document.querySelector(".franja-demo b");'
       + 'parent.postMessage(JSON.stringify({vw:document.documentElement.clientWidth,form:Math.round(f.getBoundingClientRect().right),boton:Math.round(b.getBoundingClientRect().right),botonAncho:Math.round(b.getBoundingClientRect().width),titulo:Math.round(t.getBoundingClientRect().width)}),"*")},300)})</script>';
     const base = views.layout({ quien: { rol: 'maintainer' }, idioma: 'es' }, 'Horas y tokens', '<p>Horas y tokens</p>')
-      .replace('href="/static/site.css"', 'href="site.css"').replace(/<script[^>]*src="\/static\/site\.js"[^>]*><\/script>/, '').replace('</body>', `${medir}</body>`);
+      // las direcciones del sitio, a los archivos locales (la página carga lo mismo que la real)
+      .replace('href="/static/site.css"', 'href="site.css"').replace('src="/static/site.js"', `src="file://${path.join(SITE, 'static', 'site.js')}"`).replace('</body>', `${medir}</body>`);
     fs.writeFileSync(path.join(dir, 'pagina.html'), demo.marcarPagina(base, { idioma: 'es', como: 'mantenedor', url: new URL('http://sitio/horas') }));
     const anchos = [390, 360, 320];
     fs.writeFileSync(path.join(dir, 'marco.html'), `<!doctype html><html><body style="margin:0">${anchos.map((a) => `<iframe src="pagina.html" style="width:${a}px;height:600px;border:0;display:block"></iframe>`).join('')}`
