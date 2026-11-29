@@ -1,5 +1,7 @@
 # Workflow Orchestration — Guía TYCON
 
+En inglés: [workflow-orchestration.en.md](workflow-orchestration.en.md).
+
 Esta guía define cómo el agente (bajo Claude Code o Codex) debe operar en los repos de TYCON (Pacara, Totora, Ebano). Consolida las reglas presentes en los distintos `CLAUDE.md` de cada proyecto para que exista un único punto de referencia.
 
 Todo repo de TYCON debe cumplir esta guía. Si un `CLAUDE.md` específico se desvía, ese archivo debe explicar por qué.
