@@ -1,5 +1,7 @@
 # Estilo de respuesta — ejecutivo primero (el porqué del bloque)
 
+En inglés: [response-style.en.md](response-style.en.md).
+
 > **Regla de oro** (la que se obedece sin leer esto — vive siempre cargada en `~/.claude/CLAUDE.md`,
 > bloque `TYCON_BLOCK:response-style`, fuente `claude-md-blocks/response-style.md`): la conclusión
 > primero, en castellano llano, con el detalle guardado en un archivo y OFRECIDO en vez de volcado — y
