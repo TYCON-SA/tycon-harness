@@ -34,6 +34,7 @@ const TEXTOS = {
   'vista.deLaNocheDel': { es: 'de la noche del {fecha}', en: 'from the night of {fecha}' },
   'vista.alMomento': { es: 'al momento', en: 'right now' },
   'vista.leido': { es: 'leído {hora}', en: 'read at {hora}' },
+  'vista.leidoEl': { es: 'leído el {fecha}', en: 'read on {fecha}' },
   'vista.cargando': { es: 'cargando', en: 'loading' },
   'vista.cargandoMaquinas': { es: 'cargando las ejecuciones y lo que informan las máquinas: esta página se recarga sola hasta tenerlo', en: 'loading the runs and what the machines report: this page reloads by itself until it has it' },
   'vista.fuenteDelParen': { es: '(fuente del {fecha})', en: '(source from {fecha})' },

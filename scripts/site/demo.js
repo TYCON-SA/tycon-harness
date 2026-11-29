@@ -244,7 +244,7 @@ function marcarPagina(html, { idioma, como, url }) {
   const volver = url && /^\/(?![/\\])/.test(`${url.pathname}${url.search}`) ? `${url.pathname}${url.search}` : '/';
   const opcion = (v, k) => `<option value="${v}"${como === v ? ' selected' : ''}>${esc(T(k))}</option>`;
   const franja = `<div class="franja-demo" role="note"><b>${esc(T('demo.franja'))}</b><span class="franja-texto">${esc(T('demo.franjaTexto'))}</span>`
-    + `<form method="post" action="/demo/ver-como"><label>${esc(T('demo.verComo'))} <select name="como">${opcion('mantenedor', 'demo.comoMantiene')}${opcion('persona', 'demo.comoPersona')}</select></label>`
+    + `<form method="post" action="/demo/ver-como"><label><span class="franja-rotulo">${esc(T('demo.verComo'))}</span> <select name="como">${opcion('mantenedor', 'demo.comoMantiene')}${opcion('persona', 'demo.comoPersona')}</select></label>`
     + `<input type="hidden" name="volver" value="${esc(volver)}"><button type="submit">${esc(T('demo.cambiar'))}</button></form></div>`;
   return html
     .replace(/<form class="salir"[\s\S]*?<\/form>/, '')
