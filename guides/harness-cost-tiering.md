@@ -1,5 +1,7 @@
 # harness-cost-tiering — patrón "executor + advisor on-demand" en TYCON
 
+En inglés: [harness-cost-tiering.en.md](harness-cost-tiering.en.md).
+
 **Goal**: bajar el costo del pipeline TYCON sin perder calidad de findings, aplicando el patrón Anthropic *Advisor Strategy* — el executor barato (Sonnet/Haiku) corre la inspección mecánica, el advisor caro (Opus) entra solo en juicio sintético.
 
 Disparado por la slide *Advisor Strategy — Give agents a cost-effective intelligence boost* (2026-05-27). Adaptado al stack TYCON: en vez de un único API request server-side con tool entry, distribuimos el patrón en capas independientes del harness (4 movimientos a la fecha).
