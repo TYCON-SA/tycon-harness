@@ -1,5 +1,7 @@
 # Git worktrees en el harness TYCON
 
+En inglés: [git-worktrees.en.md](git-worktrees.en.md).
+
 **Qué es**: `git worktree add` crea un segundo directorio de trabajo del **mismo** repo
 (comparten el `.git`), con su propia branch checkeada. No es un clone: cero fetch extra,
 cero divergencia de historia, y los commits hechos en el worktree son visibles al instante
