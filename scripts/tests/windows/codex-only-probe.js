@@ -48,14 +48,21 @@ const wait = (ms) => { try { Atomics.wait(new Int32Array(new SharedArrayBuffer(4
 const kill = (p) => { if (p) { try { p.kill(); } catch (_) { /* ya */ } } };
 
 // con identidad propia: el agente de Windows no tiene user.name/user.email y `git commit` sale 128
-function git(dir, args, env) { return L.run('git', ['-C', dir, '-c', 'user.name=Lab', '-c', 'user.email=lab@example.com', ...args], { env, timeoutMs: 5 * 60 * 1000 }); }
+function git(dir, args, env, pre = []) { return L.run('git', ['-C', dir, '-c', 'user.name=Lab', '-c', 'user.email=lab@example.com', ...pre, ...args], { env, timeoutMs: 5 * 60 * 1000 }); }
 
-/** Una versión numerada publicada sobre `main` del remoto, con la copia «autor». */
+/**
+ * Una versión numerada publicada sobre `main` del remoto, con la copia «autor». El autor publica como lo hace la
+ * organización, no como un dev: sin los ganchos de git de la casa de juguete. Después de instalar, esa casa tiene el
+ * freno de publicación del arnés, el remoto de juguete lleva el nombre del arnés público y el freno frenaba el empuje a
+ * `main` («entra por la cola»): la segunda versión no salía y el escenario no se podía ensayar.
+ */
 function publish(author, number, env) {
   fs.writeFileSync(path.join(author, 'version.json'), `{ "version": "${number}", "source": { "harness": "${'1'.repeat(40)}", "agent_skills": "${'2'.repeat(40)}" } }\n`);
   fs.appendFileSync(path.join(author, 'CHANGES'), `${number}\n`);
+  const noHooks = path.join(path.dirname(author), 'author-no-hooks');
+  fs.mkdirSync(noHooks, { recursive: true });
   for (const args of [['add', '-A'], ['commit', '-q', '-m', `versión ${number}`], ['push', '-q', 'origin', 'HEAD:main']]) {
-    const r = git(author, args, env);
+    const r = git(author, args, env, ['-c', `core.hooksPath=${slash(noHooks)}`]);
     if (r.exit !== 0) return { ok: false, reason: `git ${args[0]} salió ${r.exit}: ${L.firstLine(r.stderr)}` };
   }
   return { ok: true };
