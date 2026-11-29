@@ -121,7 +121,7 @@ h1{font-size:clamp(28px,4.4vw,44px);line-height:1.06;letter-spacing:-.02em;margi
 /** Trama de «no medido» y chips: va después de lo propio de cada página, como en el original. */
 const CSS_CHIPS = `.tile.blind{border:1px dashed var(--line-strong);border-left:3px dashed var(--hatch);background-image:repeating-linear-gradient(135deg,transparent 0 7px,color-mix(in srgb,var(--hatch) 22%,transparent) 7px 8px);background-color:var(--surface-2);box-shadow:none}
 .tile.blind .t-val{color:var(--ink-3);font-size:22px;font-weight:500;letter-spacing:0}
-.chip{display:inline-flex;align-items:center;gap:5px;align-self:flex-start;font-family:"IBM Plex Mono",monospace;font-size:10.5px;letter-spacing:.07em;text-transform:uppercase;font-weight:600;padding:2px 7px;border:1px solid}
+.chip{display:inline-flex;align-items:center;gap:5px;align-self:flex-start;font-family:"IBM Plex Mono",monospace;font-size:11px;letter-spacing:.07em;text-transform:uppercase;font-weight:600;padding:2px 7px;border:1px solid}
 .chip.ok{color:var(--good);border-color:var(--good);background:var(--good-soft)}.chip.warn{color:var(--warn);border-color:var(--warn);background:var(--warn-soft)}.chip.bad{color:var(--crit);border-color:var(--crit);background:var(--crit-soft)}
 .chip.blind{color:var(--ink-3);border-color:var(--line-strong);border-style:dashed;background:transparent}.chip.decl{color:var(--ink-2);border-color:var(--ink-2);border-style:dashed;background:transparent}.chip.neutro{color:var(--ink-2);border-color:var(--line-strong)}.chip .g{font-size:11px;line-height:1}`;
 

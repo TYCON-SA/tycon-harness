@@ -289,7 +289,7 @@ function filasArnes(m, { ahora = Date.now(), version = null, ultima = null, idio
     const rojas = Array.isArray(s.rojas) ? s.rojas : [];
     const ayer = s.ayer && Array.isArray(s.ayer.rojas) ? new Set(s.ayer.rojas) : null;
     const v = { rojas: rojas.length, sinMedir: Number(s.sin_medir) || 0, total: s.total };
-    lineas.push({ clave: 'suites', titulo: T('arnes.suites'), estado: 'medido', texto: ayer ? T('arnes.suitesNuevas', { ...v, nuevas: nuevos(rojas, s.ayer.rojas) }) : T('arnes.suitesRojas', v),
+    lineas.push({ clave: 'suites', titulo: T('arnes.suites'), estado: 'medido', texto: ayer && rojas.length ? T('arnes.suitesNuevas', { ...v, n: nuevos(rojas, s.ayer.rojas) }) : T('arnes.suitesRojas', v),
       lista: rojas.map((nombre) => ({ nombre, nueva: Boolean(ayer && !ayer.has(nombre)) })) });
   } else lineas.push({ clave: 'suites', titulo: T('arnes.suites'), estado: 'no_medido', texto: sinMedir(s) });
   const e = m.examen;

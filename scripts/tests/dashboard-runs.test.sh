@@ -824,7 +824,7 @@ rm -rf "${TE}"
 # 🔴 Falla con: que, con corridas del buzón, la banda diga que las fichas salen sin medir mientras muestran números.
 TF=$(mktemp -d); volcado "${TF}/buzon/maq-a" "${S2}"; volcado "${TF}/buzon/maq-b" "${S3}"
 TYCON_MACHINE=maq-z node "${TABLERO}" --view runs --runs-dir "${TF}/no-hay-registro" --mailbox "${TF}/buzon" --output "${TF}/o.html" > "${TF}/log" 2>&1; RC=$?
-[ "${RC}" -eq 0 ] && ! grep -q 'Las fichas salen con trama' "${TF}/o.html" && grep -q 'sólo con lo bajado del depósito' "${TF}/o.html" && ok "2.16-T12f sin registro propio y con buzón → la banda dice que la página sale sólo con lo bajado, no «con trama»" || mal "2.16-T12f rc=${RC}: $(grep -o '<div class="banda gris">[^/]*' "${TF}/o.html" | head -2)"
+[ "${RC}" -eq 0 ] && ! grep -q 'Las fichas salen rayadas' "${TF}/o.html" && grep -q 'sólo con lo bajado del depósito' "${TF}/o.html" && ok "2.16-T12f sin registro propio y con buzón → la banda dice que la página sale sólo con lo bajado, no «con trama»" || mal "2.16-T12f rc=${RC}: $(grep -o '<div class="banda gris">[^/]*' "${TF}/o.html" | head -2)"
 rm -rf "${TF}"
 # T12g · un symlink de salida con «..» que atraviesa una carpeta enlazada tampoco esquiva la negativa
 # 🔴 Falla con: que path.resolve pliegue «lnk/..» como texto (afuera del repo) mientras el kernel sigue el enlace (adentro).
@@ -967,7 +967,7 @@ D="$(cliente "${T}/o.html" detail 0)"
 grep -q 'en 2 vuelta' <<< "${D}" && ok "7.1-T1 el detalle dice «en 2 vuelta(s)»" || mal "7.1-T1 el detalle no dice 2 vueltas"
 grep -q 'lista de revisores calculada 3 veces' <<< "${D}" && ok "7.1-T1 el detalle dice que el set se calculó 3 veces" || mal "7.1-T1 el detalle calla los cálculos del set"
 F="$(cliente "${T}/o.html" container fichas)"
-grep -q 'Vueltas de revisión por ejecución' <<< "${F}" && grep -q 'misma cuenta que el latido' <<< "${F}" && ok "7.1-T1 la ficha nombra la fuente (misma cuenta que el latido)" || mal "7.1-T1 la ficha no nombra la fuente"
+grep -q 'Vueltas de revisión por ejecución' <<< "${F}" && grep -q 'misma cuenta que la retrospectiva de la historia' <<< "${F}" && ok "7.1-T1 la ficha nombra la fuente (la misma cuenta que la retrospectiva)" || mal "7.1-T1 la ficha no nombra la fuente"
 rm -rf "${T}"
 # sin `revisores` ni fotos: vueltas null con motivo, aunque el conteo viejo tenga un número
 T=$(mktemp -d)

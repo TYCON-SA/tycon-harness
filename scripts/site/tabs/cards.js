@@ -291,7 +291,7 @@ function tile(f, idioma = 'es') {
     + (Array.isArray(f.causas) && f.causas.length ? `<div class="t-den">${esc(f.causas.map((c) => `${T(CAUSAS.includes(c.clave) ? `fichas.causa.${c.clave}` : 'fichas.causa.otra')} ${c.n}`).join(' · '))}</div>` : '')
     // una línea por mes: las entregadas y cada causa de lo rehecho, con su nombre en el idioma de la página
     + (Array.isArray(f.meses) ? f.meses.map((x) => `<div class="t-den">${esc(T(x.en_curso ? 'fichas.mes.filaEnCurso' : 'fichas.mes.fila', {
-      mes: x.mes, entregadas: x.entregadas,
+      mes: x.mes, n: x.entregadas,
       rehechas: x.causas.map((c) => `${T(CAUSAS.includes(c.clave) ? `fichas.causa.${c.clave}` : 'fichas.causa.otra')} ${c.n}`)
         .concat(`${T('fichas.causa.sin-declarar')} ${x.sin_declarar}`).join(' · '),
     }))}</div>`).join('') : '');
