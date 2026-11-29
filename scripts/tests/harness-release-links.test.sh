@@ -62,7 +62,9 @@ BASE="$(mktemp -d)"
 # (los nombres del lugar salen de su definición: no se escriben a mano)
 LEGACY_NAME="$(node -p "require('$RAIZ/scripts/setup/harness/tycon-home.js').LEGACY_PLACE_NAME")"
 case "$BASE" in *"$LEGACY_NAME"*|*agent-skills*|*/.claude*) echo "❌ harness-release-links: el laboratorio cayó en ${BASE}"; exit 1 ;; esac
-trap 'rm -rf "$BASE"; kill $(jobs -p) 2>/dev/null' EXIT
+# al salir, también lo que quedó suelto del laboratorio (un servidor de juguete que no llegó a morir): todo lo que nombra
+# su carpeta, antes de borrarla
+trap 'kill $(jobs -p) 2>/dev/null; pkill -f -- "$BASE" 2>/dev/null; rm -rf "$BASE"' EXIT
 j() { python3 -c "import json,sys; d=json.load(open(sys.argv[1], encoding='utf-8')); print($2)" "$1" 2>/dev/null; }
 ESTADO() { printf '%s' "$LAB_HOME/.claude/.tycon-pipeline/harness-state.json"; }
 estado() { j "$(ESTADO)" "$1"; }
