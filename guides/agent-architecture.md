@@ -1,5 +1,7 @@
 # Arquitectura de Agentes TYCON — Advisors + BMAD
 
+En inglés: [agent-architecture.en.md](agent-architecture.en.md).
+
 > Guía de referencia para combinar skills BMAD con subagentes custom TYCON en un pipeline HITL.
 > Resultado de mesa redonda con 5 agentes BMAD + pre-mortem + red team adversarial.
 
