@@ -1,6 +1,7 @@
 'use strict';
 /**
- * save-ok.js — el ok de guardar una story (commit, push y los pedidos): la firma `save` y su constancia (@story-8.143).
+ * save-ok.js — el ok de guardar una story: la firma `save` y su constancia (@story-8.143). El freno de guardar la
+ * pide antes de cada commit de la corrida sólo si el perfil dice `approvals.local_commit: coordinator`.
  *
  * `marker.js approve-save` lo firma y deja `saveOk` en el marcador de la corrida; `marker.js save-check` dice si
  * sigue valiendo. Acá vive todo lo que eso mide, sin depender de marker.js:
