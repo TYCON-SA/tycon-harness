@@ -133,6 +133,24 @@
       "step": "fire-registered",
       "closes": "W1",
       "note": "@tcg:unpushed-work-notice.js frena (el banco le pide frenar) y el banco no trae, para Stop, un caso «tiene que frenar» que se pueda disparar sin preparar un repo por shell: su freno se mide con el banco en Windows"
+    },
+    {
+      "id": "fire:no-portable-case:PreToolUse:@tcg:session-cap-guard.js",
+      "step": "fire-registered",
+      "closes": "W1",
+      "note": "@tcg:session-cap-guard.js frena (el banco le pide frenar) y el banco no trae, para PreToolUse, un caso «tiene que frenar» que se pueda disparar sin preparar un repo por shell: su freno se mide con el banco en Windows"
+    },
+    {
+      "id": "fire:no-portable-case:PreToolUse:tycon-pipeline/scripts/on-advisor-cap.js",
+      "step": "fire-registered",
+      "closes": "W1",
+      "note": "tycon-pipeline/scripts/on-advisor-cap.js frena (el banco le pide frenar) y el banco no trae, para PreToolUse, un caso «tiene que frenar» que se pueda disparar sin preparar un repo por shell: su freno se mide con el banco en Windows"
+    },
+    {
+      "id": "fire:no-portable-case:Stop:@tcg:coordination-fill-gate.js",
+      "step": "fire-registered",
+      "closes": "W1",
+      "note": "@tcg:coordination-fill-gate.js frena (el banco le pide frenar) y el banco no trae, para Stop, un caso «tiene que frenar» que se pueda disparar sin preparar un repo por shell: su freno se mide con el banco en Windows"
     }
   ]
 }
