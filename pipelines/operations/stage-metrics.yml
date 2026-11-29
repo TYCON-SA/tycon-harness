@@ -133,8 +133,10 @@ jobs:
               fi
               DEST="$CLONES/${PROJ}__${RNAME}"
               # El error del clon SE CONSERVA: con 2>/dev/null, un permiso que falta se ve igual que un repo que no existe.
-              CLONE_ERR=$(git -c http.extraHeader="AUTHORIZATION: bearer $(System.AccessToken)" \
-                   clone --quiet --filter=blob:none --no-checkout "$RURL" "$DEST" 2>&1)
+              # La credencial, en el entorno de este git (GIT_CONFIG_*, como operations-auth.sh): en los argumentos la
+              # vería cualquiera con la lista de procesos del agente.
+              CLONE_ERR=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.extraHeader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $(System.AccessToken)" \
+                   git clone --quiet --filter=blob:none --no-checkout "$RURL" "$DEST" 2>&1)
               if [ $? -eq 0 ]; then
                 # Un repo VACÍO no tiene HEAD: no es un fallo, es un repo sin nada que medir.
                 if ! git -C "$DEST" rev-parse -q --verify HEAD >/dev/null 2>&1; then

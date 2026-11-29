@@ -520,10 +520,15 @@ test('T53 Notify_Night_FallsBackToOldChannel @story-7.40 @ac-20', () => {
   assert.match(texto(), /no se pudo leer el perfil del equipo \(no se pudo bajar/);
 
   // la credencial de clonado va sólo a su servidor: la de Azure, al host de Azure (no a una dirección que lo nombra);
-  // a GitHub, sólo el permiso propio de GitHub
+  // a GitHub, sólo el permiso propio de GitHub. Viaja en el entorno de ese git (GIT_CONFIG_*), no en sus argumentos:
+  // el espía junta las dos cosas
   const espia = `
     const cp = require('child_process'); const vistos = [];
-    cp.spawnSync = (cmd, args) => { vistos.push((args || []).join(' ')); return { status: 1, stdout: '', stderr: 'fatal: probando' }; };
+    cp.spawnSync = (cmd, args, opts) => {
+      const conf = Object.entries((opts && opts.env) || {}).filter(([k]) => /^GIT_CONFIG_(KEY|VALUE)_/.test(k)).map(([, v]) => v);
+      vistos.push([...(args || []), ...conf].join(' '));
+      return { status: 1, stdout: '', stderr: 'fatal: probando' };
+    };
     const RS = require(${JSON.stringify(path.join(RAIZ, 'scripts', 'metrics', 'retro-sweep.js'))});
     const dir = require('fs').mkdtempSync(require('path').join(require('os').tmpdir(), 'espia-'));
     const auth = (fuente) => { vistos.length = 0; RS.obtain({ nombre: 'r', fuente }, dir); return (vistos.find((v) => v.includes('clone')) || '').match(/AUTHORIZATION: (\\w+)/i); };
