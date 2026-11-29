@@ -192,8 +192,10 @@ jobs:
               continue
             fi
             PROJ="${ADO%%/*}"; RNAME="${ADO##*/}"
-            if ! ERR=$(git -c http.extraheader="AUTHORIZATION: bearer $SYSTEM_ACCESSTOKEN" \
-                 clone --quiet --depth=1 --branch "$(RAMA_ANALIZADA)" \
+            # la credencial, en el entorno de este git (GIT_CONFIG_*, como operations-auth.sh) y sólo hacia la organización:
+            # en los argumentos la vería cualquiera con la lista de procesos del agente
+            if ! ERR=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${ORG}.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $SYSTEM_ACCESSTOKEN" \
+                 git clone --quiet --depth=1 --branch "$(RAMA_ANALIZADA)" \
                  "${ORG}${PROJ}/_git/${RNAME}" "$DEST" 2>&1); then
               # el error del clon SE CONSERVA: un permiso que falta no se ve igual que un repo que no existe
               echo "##vso[task.logissue type=warning]No se pudo clonar $PROJ/$RNAME: $ERR"
@@ -253,8 +255,9 @@ jobs:
             [ -z "$RUTA" ] && continue
             PROJ="${ADO%%/*}"; RNAME="${ADO##*/}"
             mkdir -p "$(dirname "$CLONES/$RUTA")"
-            if ! ERR=$(git -c http.extraheader="AUTHORIZATION: bearer $SYSTEM_ACCESSTOKEN" \
-                 clone --quiet --depth=1 --branch "$(RAMA_ANALIZADA)" \
+            # la credencial, en el entorno de este git, como en «Clonar los repos declarados»
+            if ! ERR=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${ORG}.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $SYSTEM_ACCESSTOKEN" \
+                 git clone --quiet --depth=1 --branch "$(RAMA_ANALIZADA)" \
                  "${ORG}${PROJ}/_git/${RNAME}" "$CLONES/$RUTA" 2>&1); then
               echo "##vso[task.logissue type=warning]Paridad: no se pudo clonar $PROJ/$RNAME: $(printf '%s' "$ERR" | tr '\r\n' '  ' | sed 's/##vso/## vso/g')"
             fi

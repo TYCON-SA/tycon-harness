@@ -408,3 +408,29 @@ test('T17 Cobertura_LaRegla @story-1.26 @ac-1: ruta absoluta, sufijo relativo, s
   fs.writeFileSync(path.join(d, 'm.json'), 'null');
   assert.throws(() => RC.coveringRecords({ repoPath: sub, sha: 'abc' }, [d]), /metrics null/);
 });
+
+// 🔴 Falla con: la credencial del clon viajaba como `-c http.extraheader=…` en los argumentos de git: cualquiera que
+//    mire la lista de procesos de la máquina la ve mientras dura el clon. Va en el entorno de ese proceso de git
+//    (GIT_CONFIG_*), sólo hacia su servidor.
+test('Sweep_LaCredencialDelClonNoVaEnLosArgumentosDeGit', () => {
+  const bin = tmp();
+  const log = path.join(tmp(), 'git.log');
+  // un git de juguete: anota sus argumentos y las variables GIT_CONFIG_*, y falla (no hay red en la prueba)
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\n{ printf 'ARGS:'; printf ' %s' "$@"; printf '\\n'; env | grep '^GIT_CONFIG_' ; } >> '${log}'\nexit 1\n`, { mode: 0o755 });
+  const PATH = `${bin}${path.delimiter}${process.env.PATH}`;
+  const deAzure = ['secreto', 'de', 'azure'].join('-');
+  const deGithub = ['secreto', 'de', 'github'].join('-');
+  const casos = [
+    { url: 'https://dev.azure.com/acme/proy/_git/juguete', extra: { CLONE_TOKEN: deAzure }, clave: 'http.https://dev.azure.com/.extraheader', valor: `AUTHORIZATION: bearer ${deAzure}` },
+    { url: 'https://github.com/acme/juguete.git', extra: { GITHUB_CLONE_TOKEN: deGithub }, clave: 'http.https://github.com/.extraheader', valor: `AUTHORIZATION: basic ${Buffer.from(`x-access-token:${deGithub}`).toString('base64')}` },
+  ];
+  for (const c of casos) {
+    fs.rmSync(log, { force: true });
+    sweep(['--repo', `juguete=${c.url}`, '--clone-dir', tmp(), '--out', tmp(), '--since', '2026-10-05'], { PATH, ...c.extra });
+    const anotado = fs.readFileSync(log, 'utf8');
+    const args = anotado.split('\n').filter((l) => l.startsWith('ARGS:')).join('\n');
+    assert.ok(/ARGS:.* clone /.test(args), `se intentó el clon: ${args}`);
+    assert.doesNotMatch(args, /secreto|extraheader|AUTHORIZATION|eC1hY2Nlc3MtdG9rZW46/i, `ningún argumento de git lleva la credencial: ${args}`);
+    assert.ok(anotado.includes(`=${c.clave}`) && anotado.includes(`=${c.valor}`), `la credencial va en GIT_CONFIG_*, sólo hacia su servidor: ${anotado.replace(/secreto[-\w]*/g, '***')}`);
+  }
+});
