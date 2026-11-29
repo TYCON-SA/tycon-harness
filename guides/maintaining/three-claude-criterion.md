@@ -1,5 +1,7 @@
 # Los tres "Claude" — criterio multi-modelo al escribir material del arnés
 
+En inglés: [three-claude-criterion.en.md](three-claude-criterion.en.md).
+
 Al escribir guías, skills, steps o material del sitio, "Claude" no es una sola cosa — y desde
 que el arnés es multi-modelo (corre igual bajo Claude Code y bajo Codex), usar la palabra
 equivocada enseña algo falso para la mitad de las herramientas. Tres clases:

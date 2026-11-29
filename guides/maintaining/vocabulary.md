@@ -1,5 +1,7 @@
 # Un solo vocabulario
 
+En inglés: [vocabulary.en.md](vocabulary.en.md).
+
 Las guías en castellano dicen cada cosa con una sola palabra. Esta es la lista, y un control la cuida: un commit que
 agrega una palabra de la columna «No se escribe» en la prosa de una guía no se crea.
 

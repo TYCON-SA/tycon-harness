@@ -1,5 +1,7 @@
 # Skills que no se cargan (`skills-inactivas/`)
 
+En inglés: [inactive-skills.en.md](inactive-skills.en.md).
+
 Todo lo que está en `skills/` se carga en cada sesión: el nombre y la descripción de cada skill van en la lista que el
 agente relee en cada respuesta, en todos los repos. Un paquete que no se usa cuesta igual. Por eso los paquetes sin uso
 se mueven a la carpeta **`skills-inactivas/`**, al lado de `skills/`: no se cargan, git los ignora y no se borra nada.

@@ -1,5 +1,7 @@
 # Probar un pipeline sin correrlo — las tres herramientas y qué compra cada una
 
+En inglés: [testing-pipelines-without-running.en.md](testing-pipelines-without-running.en.md).
+
 **Por qué.** Probar un pipeline corriéndolo de verdad es lento: con pull requests en cola y pocos
 carriles para toda la organización, cada prueba espera su turno. Hay formas más rápidas, y no hay
 que inventarlas: ya existen. Lo que sigue es lo que hay,

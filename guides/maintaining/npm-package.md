@@ -1,5 +1,7 @@
 # El paquete de npm: cómo sale, cómo se aprueba y cómo se retira
 
+En inglés: [npm-package.en.md](npm-package.en.md).
+
 El paquete `@tyconsa/harness` es el instalador que corre `npx @tyconsa/harness@latest`. **No trae el arnés**: trae un
 programa chico (`scripts/setup/npm/index.js`) que baja el arnés de GitHub, verificado contra el commit. Esta guía es para
 quien mantiene el arnés. Para instalar, la portada.

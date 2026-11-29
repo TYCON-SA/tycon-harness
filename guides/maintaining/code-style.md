@@ -1,5 +1,7 @@
 # Estilo de código — los comentarios dicen qué hace el código y por qué, en presente
 
+En inglés: [code-style.en.md](code-style.en.md).
+
 Un comentario lo lee alguien que abre el archivo para entenderlo o para cambiarlo. Le sirve saber qué hace esa parte y
 por qué está así. No le sirve cómo se llegó ahí: eso está en el historial de git y en las historias del equipo, que
 alguien de afuera no ve.

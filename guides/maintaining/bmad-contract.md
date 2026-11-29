@@ -1,5 +1,7 @@
 # Contrato entre Advisors TYCON y skills BMAD
 
+En inglés: [bmad-contract.en.md](bmad-contract.en.md).
+
 Esta guía documenta **qué inputs/outputs asumen los advisors TYCON** de cada skill BMAD que invocan. Sirve para detectar **breaking changes** cuando BMAD sube de versión.
 
 **Versión BMAD actual piñada**: `6.3.0` — es la del **fork del equipo** (`~/SourceCode/BMAD`, su `package.json`).
