@@ -16,7 +16,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { INDEX, piecesFiles } = require('./lib/pieces-guide.js');
+const { INDEX, piecesFiles, piecesText } = require('./lib/pieces-guide.js');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const GUIDE = path.join(ROOT, INDEX);
@@ -188,4 +188,24 @@ test('T12 Pieces_IndexListsEveryCardOnce', () => {
   }
   // cada grupo tiene su sección en el índice, que enlaza el archivo
   for (const g of groups()) assert.ok(index.includes(`](${g.link})`), `el índice no enlaza ${g.link}`);
+});
+
+// A271: la traducción de cada grupo vive al lado del suyo (`guides/pieces/<grupo>.en.md`), como las demás guías. No es
+// otro grupo: si contara, cada ficha aparecería dos veces.
+// 🔴 Falla con: piecesFiles() que toma cualquier .md de la carpeta, y un .en.md que suma el grupo traducido.
+test('PiecesFiles_SinLasTraducciones', () => {
+  const os = require('node:os');
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'pieces-en-'));
+  try {
+    fs.mkdirSync(path.join(root, 'guides', 'pieces'), { recursive: true });
+    fs.writeFileSync(path.join(root, INDEX), '# índice\n');
+    fs.writeFileSync(path.join(root, 'guides', 'pieces', 'ci.md'), '# CI\n\n## scripts/ci/a.js\n\nla ficha\n');
+    fs.writeFileSync(path.join(root, 'guides', 'pieces', 'ci.en.md'), '# CI\n\n## scripts/ci/a.js\n\nthe card\n');
+    assert.deepEqual(piecesFiles(root), [INDEX, 'guides/pieces/ci.md']);
+    assert.equal(piecesText(root).match(/^## scripts\/ci\/a\.js$/gm).length, 1, 'la ficha va una vez');
+  } finally { fs.rmSync(root, { recursive: true, force: true }); }
+  // cada traducción del árbol tiene su original
+  for (const f of fs.readdirSync(path.join(ROOT, 'guides', 'pieces')).filter((x) => x.endsWith('.en.md'))) {
+    assert.ok(fs.existsSync(path.join(ROOT, 'guides', 'pieces', f.replace(/\.en\.md$/, '.md'))), `${f} no tiene su original`);
+  }
 });
