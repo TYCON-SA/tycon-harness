@@ -1,5 +1,7 @@
 # La constitución del arnés
 
+En inglés: [constitution.en.md](constitution.en.md).
+
 Esta regla no se negocia. Toda historia que agregue o toque una integración la cumple. Una propuesta que no la cumple se
 corrige antes de implementarla.
 
