@@ -610,6 +610,9 @@ body.demo .side{top:calc(var(--barra) + 36px);height:calc(100vh - var(--barra) -
 /* en el celular el menú va arriba, con su alto: el del demo no ocupa la pantalla entera */
 @media (max-width:900px){body.demo .side{height:auto}}
 @media (max-width:760px){.franja-demo{padding:0 12px}.franja-demo .franja-texto{display:none}}
+/* en el celular el rótulo «Ver como» queda para el lector de pantalla, y el título y el selector se achican: el botón
+   no queda fuera de la vista */
+@media (max-width:480px){.franja-demo{gap:6px 8px;padding:0 8px}.franja-demo b{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;min-width:0}.franja-demo .franja-rotulo{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}.franja-demo form{flex:0 1 auto;min-width:0;gap:6px}.franja-demo form label{display:flex;flex:0 1 auto;min-width:0}.franja-demo select{flex:0 1 auto;min-width:0;max-width:44vw}.franja-demo button{flex:none}}
 
 /* Mantenimiento (tabs/findings.js): tres bloques por quién tiene la pelota, tarjetas con su decisión y la barra de abajo. */
 .m-pantalla{padding-bottom:84px}

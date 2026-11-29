@@ -58,6 +58,13 @@ const medida = (f) => Boolean(f && f.estado === 'medido');
 const enlace = (u) => (typeof u === 'string' && /^https?:\/\//.test(u) ? u : null);
 
 function filaMedida(clave, titulo, valor, extra = {}) { return { clave, titulo, estado: 'medido', valor, motivo: null, ...extra }; }
+// una fuente sin momento de generación (los datos declarados, el buzón): dice cuándo la leyó el sitio, con su hora (y el
+// día, si la lectura no es de las últimas horas) o, sin ella, el día de la lectura; nunca «de la noche del», que es el
+// momento en que se generó el dato de otras fuentes
+const LEIDO_SIN_DIA_MS = 20 * 3600000;
+const leidoPorElSitio = (m, f, ahora) => (Number.isFinite(m.generado)
+  ? { leido: m.generado, ...(Number.isFinite(ahora) && ahora - m.generado > LEIDO_SIN_DIA_MS ? { leidoConDia: true } : {}) }
+  : { leidoDia: f && f.fecha ? f.fecha : null });
 const SOLO_SEGUIMIENTO = new Set(['dependencias_rechazadas_sin_deuda']);
 function filaNoMedida(clave, titulo, motivo) { return { clave, titulo, estado: 'no_medido', valor: null, motivo }; }
 
@@ -115,7 +122,7 @@ function filasInicioMantenedor(m, { ahora = Date.now(), enlaceOperaciones = null
   const dec = m.declarados;
   const tDec = T('inicio.declarados_por_vencer');
   if (!medida(dec)) filas.push(filaNoMedida('declarados_por_vencer', tDec, cf(dec)));
-  else filas.push(filaMedida('declarados_por_vencer', tDec, (dec.lista || []).filter((d) => { const x = Date.parse(`${d.review_before}T00:00:00Z`); return Number.isFinite(x) && x - ahora <= 7 * DIA; }).length, { fecha: dec.fecha }));
+  else filas.push(filaMedida('declarados_por_vencer', tDec, (dec.lista || []).filter((d) => { const x = Date.parse(`${d.review_before}T00:00:00Z`); return Number.isFinite(x) && x - ahora <= 7 * DIA; }).length, leidoPorElSitio(m, dec, ahora)));
   const tMaq = T('inicio.maquinas_sin_confirmar');
   // el sitio recién despierto todavía está leyendo lo que informan las máquinas: «cargando», no «no medido»
   if (m.corridas && m.corridas.codigo === 'cargando') filas.push({ clave: 'maquinas_sin_confirmar', titulo: tMaq, estado: 'cargando', valor: null, motivo: T('vista.cargandoMaquinas') });
@@ -123,7 +130,7 @@ function filasInicioMantenedor(m, { ahora = Date.now(), enlaceOperaciones = null
   // sin lo que informa cada máquina la cuenta no se sabe: «no medido», nunca 0
   else if (!Number.isFinite(m.maquinasSinConfirmar)) filas.push(filaNoMedida('maquinas_sin_confirmar', tMaq, T('inicio.maquinasSinInforme')));
   // la cuenta sale de lo que el sitio leyó recién (la hora del modelo), no de una foto de la noche
-  else filas.push(filaMedida('maquinas_sin_confirmar', tMaq, m.maquinasSinConfirmar, Number.isFinite(m.generado) ? { leido: m.generado } : { fecha: m.corridas.fecha }));
+  else filas.push(filaMedida('maquinas_sin_confirmar', tMaq, m.maquinasSinConfirmar, leidoPorElSitio(m, m.corridas, ahora)));
   // las retrospectivas viven en la máquina de quien mergeó: sólo con la foto del día (`.dashboard/retros/`) hay cuenta
   const ret = m.retros;
   if (medida(ret) && Array.isArray(ret.pendientes)) filas.push(filaMedida('retrospectivas', T('inicio.retrospectivas'), ret.pendientes.length, { fecha: ret.fecha, momento: ret.momento }));
@@ -330,7 +337,7 @@ function tile(f, idioma) {
   // lo que sólo se sigue no lleva el rombo ni el amarillo de lo que hay que decidir: el estado neutro, con su propia marca
   const est = f.valor > 0 ? (f.seguimiento ? 'neutro' : 'warn') : 'ok';
   // de cuándo es la cuenta: al momento (la de Mantenimiento), leída recién (las máquinas) o de la noche
-  const cuando = f.alMomento ? T('vista.alMomento') : Number.isFinite(f.leido) ? T('vista.leido', { hora: W.marca(f.leido, 'hora') }) : f.fecha ? T('vista.deLaNocheDel', { fecha: W.fechaDeLaFuente(f.fecha, f.momento, idioma) }) : null;
+  const cuando = f.alMomento ? T('vista.alMomento') : Number.isFinite(f.leido) ? T('vista.leido', { hora: W.marca(f.leido, f.leidoConDia ? 'fechaHora' : 'hora') }) : f.leidoDia ? T('vista.leidoEl', { fecha: W.fechaDeLaFuente(f.leidoDia, null, idioma) }) : f.fecha ? T('vista.deLaNocheDel', { fecha: W.fechaDeLaFuente(f.fecha, f.momento, idioma) }) : null;
   return `<div class="tile ${est}">${chip(est, T(f.valor > 0 ? (f.seguimiento ? 'vista.seguimiento' : 'vista.decidir') : 'vista.nada'))}<div class="t-label">${esc(f.titulo)}</div><div class="t-val">${esc(f.valor)}</div>${cuando ? `<div class="t-den">${esc(cuando)}</div>` : ''}${f.detalle ? `<div class="t-den">${esc(f.detalle)}</div>` : ''}${pie}</div>`;
 }
 

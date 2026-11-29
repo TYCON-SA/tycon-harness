@@ -4477,6 +4477,18 @@
       "requiere": []
     },
     {
+      "__nota": "Una fuente sin momento de generación (los datos declarados, el buzón) dice en Inicio cuándo la leyó el sitio: «leído HH:MM» o, sin la hora del sitio, «leído el <día>»; nunca «de la noche del». Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-read-date.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "La franja de la demostración entra en el celular: a 390 px el formulario «Ver como» y su botón quedan dentro de la pantalla (el rótulo, sólo para el lector de pantalla). Con Chrome lo mide; sin él, mira las reglas de la hoja. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/site-demo-band-mobile.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Cuatro arreglos chicos del recorrido del sitio: la concordancia con una cantidad («1 entregada», «1 quedó a mitad de camino», «1 nueva desde anoche», sin «0 nuevas, de 0 rojas»); la acción de la tarea activa una sola vez en el Arranque de Cómo trabaja y el aviso de instintos con sus dos casos; Ejecuciones sin jerga interna; y Ejecuciones sin letra de menos de 11 px, tampoco en los gráficos. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/site-f21-small-fixes.test.js",

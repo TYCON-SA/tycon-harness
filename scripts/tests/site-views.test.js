@@ -639,11 +639,13 @@ test('T17 2.79-Proyectos_Filtro_FilasLlevanSusNumerosParaElTotal @story-2.79 @ac
 
 // T19 2.79-Inicio_CadaFichaDiceDeCuandoEs @story-2.79 @ac-16
 // 🔴 Falla con: una ficha de Inicio con «fuente del» suelto, sin decir si es de la noche o del momento.
-test('T19 2.79-Inicio_CadaFichaDiceDeCuandoEs @story-2.79 @ac-16 — «al momento» para lo vivo, la noche para lo declarado', () => {
+test('T19 2.79-Inicio_CadaFichaDiceDeCuandoEs @story-2.79 @ac-16 — «al momento» para lo vivo, «leído» para lo declarado', () => {
   const m = deMantenedor(modeloCompleto({ generado: AHORA }));
   const html = views.paginaInicio({ modelo: m, quien: { rol: 'maintainer', email: LEAD }, pestanas: [], ahora: AHORA, esperan: () => 3 });
   assert.match(tarjetaDe(html, 'Dependencias por decidir'), /al momento/);
-  assert.match(tarjetaDe(html, 'Datos declarados que vencen en 7 días'), /de la noche del 15 oct 2026/);
+  // lo declarado no trae el momento en que se generó: dice cuándo lo leyó el sitio, nunca «de la noche del»
+  assert.match(tarjetaDe(html, 'Datos declarados que vencen en 7 días'), /leído /);
+  assert.doesNotMatch(tarjetaDe(html, 'Datos declarados que vencen en 7 días'), /de la noche del/);
   assert.doesNotMatch(html, /fuente del/, 'ninguna ficha dice «fuente del» suelto');
 });
 
