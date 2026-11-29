@@ -17,6 +17,11 @@
       "reason": "Es un gancho de fondo que despierta a la sesión al terminar con 2: el banco corre ganchos que contestan y se van, no uno que espera un mensaje. Sus casos corren en office-inbox-watch.test.js (T5-T8, T41) con el gancho real; sale de acá cuando el banco sepa esperar a un gancho de fondo."
     },
     {
+      "script": "coordination-tasks-watch.js",
+      "date": "2026-11-29",
+      "reason": "Es un gancho de fondo que despierta a la coordinadora al terminar con 2, como el del buzón de la oficina: el banco corre ganchos que contestan y se van. Sus casos corren en coordination-tasks-watch.test.js (T5-T8) con el gancho real; sale de acá cuando el banco sepa esperar a un gancho de fondo."
+    },
+    {
       "script": "owner-approval-record.js",
       "date": "2026-11-01",
       "reason": "Anota el «aprobado» escrito y el click en el cuadro para firmar sin terminal. Su caso de verdad necesita un árbol de procesos con la herramienta arriba (sólo anota lo que lanza la herramienta, no la consola de un agente), que el banco no arma; corre en scripts/tests/owner-approvals.test.js (qué anota, qué no, quién lo lanzó, la transcripción, los ganchos ajenos) y en owner-window.test.js (la firma de punta a punta). Sale de acá cuando el banco sepa montar ese árbol."
