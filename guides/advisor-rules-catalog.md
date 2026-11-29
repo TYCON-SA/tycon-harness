@@ -1,5 +1,7 @@
 # Catálogo maestro de reglas de advisors TYCON
 
+En inglés: [advisor-rules-catalog.en.md](advisor-rules-catalog.en.md).
+
 Índice único de todas las reglas que los advisors pueden reportar. Cada regla tiene un **ID estable** que se cita en cada finding.
 
 ---
