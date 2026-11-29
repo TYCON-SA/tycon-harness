@@ -354,14 +354,41 @@ test('T10 Gitlab_PatronesLosPoneElNucleo @story-1.6 @ac-6', async () => {
   let r = resultado((await capa(m, 'repos.clone', { source: GL_SRC(lab.port), id: 'acme/web', dest: d1, sparse: ['**/*.md'], credential: TOKEN }, env)).out);
   assert.strictEqual(r.ok, true, JSON.stringify(r));
   assert.ok(fs.existsSync(path.join(d1, 'docs', 'a.md')) && !fs.existsSync(path.join(d1, '.tycon')) && !fs.existsSync(path.join(d1, 'src')));
-  // con los patrones del clon liviano del núcleo: Markdown, .advisors/ y .tycon/
+  // con los patrones del clon liviano del núcleo: Markdown, .advisors/, .tycon/ y cada .gitignore (T42)
   const { LIGHT_PATTERNS } = require(SOURCES);
-  assert.deepStrictEqual(LIGHT_PATTERNS, ['**/*.md', '.advisors/**', '.tycon/**']);
+  assert.deepStrictEqual(LIGHT_PATTERNS, ['**/*.md', '.advisors/**', '.tycon/**', '**/.gitignore']);
   const d2 = path.join(tmp('clon-'), 'w');
   r = resultado((await capa(m, 'repos.clone', { source: GL_SRC(lab.port), id: 'acme/web', dest: d2, sparse: LIGHT_PATTERNS, credential: TOKEN }, env)).out);
   assert.strictEqual(r.ok, true, JSON.stringify(r));
   assert.ok(fs.existsSync(path.join(d2, '.tycon', 'x.json')) && fs.existsSync(path.join(d2, '.advisors', 'y.md')) && !fs.existsSync(path.join(d2, 'src', 'app.js')));
   assert.doesNotMatch(fs.readFileSync(path.join(d2, '.git', 'config'), 'utf8'), /extraheader|oauth2|glpat/i);
+});
+
+// 🔴 Falla con: la foto por repo (scripts/nightly/projects/snapshot.js) lista los archivos con
+//    `ls-files -co --exclude-standard`, que lee cada .gitignore. El clon liviano no los bajaba, y sin la credencial de la
+//    fuente git no puede pedirlos: la foto del repo no se escribía.
+test('T42 Liviano_TraeLosGitignoreParaListarSinRed @story-1.6 @ac-6', async () => {
+  const repos = tmp('gl-repos-');
+  repoBare(repos, 'acme/web', { '.gitignore': 'tmp/\n', 'docs/.gitignore': '*.bak\n', 'README.md': '# w\n', 'docs/a.md': 'a\n', '.tycon/x.json': '{}\n', 'src/app.js': 'x\n' });
+  const lab = await gitlab({ repos });
+  const m = mundo();
+  const { LIGHT_PATTERNS } = require(SOURCES);
+  const d = path.join(tmp('clon-'), 'w');
+  const r = resultado((await capa(m, 'repos.clone', { source: GL_SRC(lab.port), id: 'acme/web', dest: d, sparse: LIGHT_PATTERNS, credential: TOKEN }, { TYCON_GITLAB_PORT: String(lab.port) })).out);
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  // cada .gitignore del repo está en el clon sin pedirlo a la red: las versiones nuevas de git lo leen del índice para
+  // --exclude-standard, y sin la credencial no lo pueden bajar (con una vieja, el ls-files de abajo pasa igual)
+  const sinRed = { ...sinGitDelPadre(), GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' };
+  const indice = spawnSync('git', ['-C', d, 'ls-files', '-s', '--', '.gitignore', '*/.gitignore'], { encoding: 'utf8', env: sinRed });
+  const blobs = indice.stdout.split('\n').filter(Boolean).map((l) => ({ ruta: l.split('\t')[1], blob: l.split(/\s+/)[1] }));
+  assert.deepStrictEqual(blobs.map((b) => b.ruta).sort(), ['.gitignore', 'docs/.gitignore']);
+  for (const b of blobs) assert.strictEqual(spawnSync('git', ['-C', d, 'cat-file', '-e', b.blob], { env: sinRed }).status, 0, `${b.ruta} no está en el clon: git tendría que bajarlo`);
+  // lo mismo que lista la foto por repo, sin dejar que git baje nada (como el paso de la foto, sin la credencial)
+  const ls = spawnSync('git', ['-C', d, '-c', 'core.quotepath=false', 'ls-files', '-co', '--exclude-standard', '-z', '--', '*.md', '*.yaml', '*.yml'],
+    { encoding: 'utf8', env: { ...sinGitDelPadre(), GIT_NO_LAZY_FETCH: '1', GIT_TERMINAL_PROMPT: '0' } });
+  assert.strictEqual(ls.status, 0, ls.stderr);
+  assert.deepStrictEqual(ls.stdout.split('\0').filter(Boolean).sort(), ['README.md', 'docs/a.md']);
+  assert.ok(!fs.existsSync(path.join(d, 'src', 'app.js')), 'el código sigue sin bajarse');
 });
 
 test('T11 Gitlab_ClonCompletoSinToken @story-1.6 @ac-6', async () => {

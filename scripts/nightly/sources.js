@@ -42,8 +42,9 @@ const P = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
 // plataforma, con un nombre de repo de relleno, según el lector de team-repos.js
 OC.useSourceValidator((s, at) => TR.repoProblems({ ...s, repo: 'x' }, at, { platforms: TR.PLATFORMS }));
 
-// lo que baja el clon liviano: lo que leen las métricas de la noche
-const LIGHT_PATTERNS = Object.freeze(['**/*.md', '.advisors/**', '.tycon/**']);
+// lo que baja el clon liviano: lo que leen las métricas de la noche, y cada .gitignore, que la foto por repo necesita
+// para listar los archivos (`ls-files --exclude-standard`) y que después, sin la credencial, git no puede bajar
+const LIGHT_PATTERNS = Object.freeze(['**/*.md', '.advisors/**', '.tycon/**', '**/.gitignore']);
 // el historial que leen las métricas (cada versión de cada Markdown: scripts/metrics/sdlc-stage-metrics.js): el conector
 // lo baja al clonar, porque el paso de las métricas no tiene la credencial de la fuente
 const HISTORY_PATHSPECS = Object.freeze(['*.md']);
