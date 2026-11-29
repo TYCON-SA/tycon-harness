@@ -49,8 +49,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   (--repo también va como <org>/<proyecto>/<repo>, un repo de Azure DevOps que team-repos.json no declara)
  *                            el vigilante de sólo lectura de un pedido: repite sólo su lectura por la capa de plataforma
  *                            (cada 120 s por defecto) y termina con 0 e imprime el estado cuando deja de estar abierto;
- *                            con 2 si la lectura falla tres veces seguidas. De fondo no le quita a la coordinadora la
- *                            firma por delegación (scripts/lib/owner-window.js)
+ *                            con 2 si la lectura falla tres veces seguidas. Si el arnés se actualiza mientras mira (su
+ *                            código cambió en el disco), se relanza con el mismo comando y sigue con la versión nueva.
+ *                            De fondo no le quita a la coordinadora la firma por delegación (scripts/lib/owner-window.js)
  *   keep-free --reason "<por qué>"
  *   keep-idle --reason "<por qué>"   (por qué la coordinadora deja quietas a sesiones con trabajo liviano a mano)
  *                            la coordinadora anota por qué deja lugares libres: con lugar, memoria libre y una historia
@@ -3942,6 +3943,36 @@ const FORMAS_DEL_REPO = '<organización/repo> (o <organización>/<proyecto>/<rep
 // el número de una historia: `8.326`, `2.3` o uno suelto (`25`)
 const HISTORIA = /^\d+(?:\.\d+)*$/;
 
+/**
+ * ¿Cambió en el disco el código que este proceso ya cargó? Un vigía largo que corre durante una actualización del arnés
+ * tiene el código viejo en memoria y lee del disco los archivos nuevos (los conectores, el contrato): falla con motivos
+ * que no dicen nada («operación desconocida: repos.list»). Devuelve una función: `true` si un módulo cargado cambió de
+ * fecha o se borró desde la foto. Un módulo que se carga después entra a la foto con su fecha de ese momento.
+ */
+function codeChangedSince(cache = require.cache) {
+  const foto = new Map();
+  const fecha = (f) => { try { return fs.statSync(f).mtimeMs; } catch (_) { return null; } };
+  const mirar = () => { for (const f of Object.keys(cache)) if (!foto.has(f) && path.isAbsolute(f)) foto.set(f, fecha(f)); };
+  mirar();
+  return () => {
+    for (const [f, antes] of foto) if (fecha(f) !== antes) return true;
+    mirar();
+    return false;
+  };
+}
+// lo que devuelve la espera cuando el arnés cambió: la consola se relanza con el mismo comando (`prWaitRelaunch`)
+const PR_WAIT_UPDATED = { code: 3, relaunch: true, error: 'pr-wait: el arnés se actualizó mientras miraba (su código cambió en el disco): sigo con la versión nueva' };
+
+/**
+ * Relanza este mismo comando (el mismo node, sus opciones y los mismos argumentos) y devuelve su código de salida. Si no
+ * arranca, 2 con lo que hay que hacer. `spawn`, `execPath`, `execArgv` y `argv` se pasan en las pruebas.
+ */
+function prWaitRelaunch({ spawn: correr = spawnSync, execPath = process.execPath, execArgv = process.execArgv, argv = process.argv } = {}) {
+  const r = correr(execPath, [...execArgv, ...argv.slice(1)], { stdio: 'inherit', windowsHide: true });
+  if (r.error || r.status === null) return { code: 2, error: `pr-wait: el arnés se actualizó y no pude relanzarme (${r.error ? r.error.message : `señal ${r.signal}`}): relanzá pr-wait con el mismo comando` };
+  return { code: r.status };
+}
+
 // las ramas de los bots de dependencias: sus títulos citan versiones («Bump foo from 2.3 to 2.4»), no historias
 const RAMA_DE_BOT = /^(dependabot|renovate)\//;
 // un revert deshace el pedido de la historia: su título lo copia entero, y no es el que la historia abre
@@ -3976,11 +4007,12 @@ function esDeLaHistoria(pedido, historia) {
  * la historia (`esDeLaHistoria`), y debajo un renglón por pedido con su número y su título. Tres lecturas fallidas
  * seguidas cortan con el motivo.
  */
-async function prWaitStory(f, { listar, opciones, repo, sinIdentidad, intervalo, sleep }) {
+async function prWaitStory(f, { listar, opciones, repo, sinIdentidad, intervalo, sleep, cambio }) {
   const platform = require('../lib/platform/platform.js');
   const lectura = listar || ((args, r) => platform.run('change-request.list', args, { ...opciones, repo: r }));
   let fallas = 0;
   for (;;) {
+    if (cambio()) return PR_WAIT_UPDATED;
     let r;
     try { r = await lectura({ checks: false }, repo); } catch (e) { r = { ok: false, detail: (e && e.message) || String(e) }; }
     if (r && r.ok && Array.isArray(r.value)) {
@@ -4002,10 +4034,11 @@ async function prWaitStory(f, { listar, opciones, repo, sinIdentidad, intervalo,
 /**
  * `{ code, text?, error? }`. Con `--number`: 0 con el estado nuevo (`merged` o `closed`). Con `--story`: 0 con
  * `open <número…>` y el título de cada uno cuando la historia abre su pedido (`prWaitStory`). 2 con el motivo
- * (argumentos con otra forma, o la lectura que falla tres veces seguidas). `leer`, `listar` y `sleep` se pasan en las
- * pruebas.
+ * (argumentos con otra forma, o la lectura que falla tres veces seguidas). 3 con `relaunch` si el arnés cambió en el
+ * disco mientras miraba (`codeChangedSince`): no lee más con el código viejo. `leer`, `listar`, `codeChanged` y `sleep`
+ * se pasan en las pruebas.
  */
-async function prWait(f, { leer, listar, tree, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)) } = {}) {
+async function prWait(f, { leer, listar, tree, codeChanged, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)) } = {}) {
   const intervalo = f.interval === undefined ? String(PR_WAIT_INTERVAL_S) : f.interval;
   const sobra = Object.keys(f).filter((k) => !['rest', 'repo', 'number', 'story', 'interval'].includes(k));
   if (typeof f.repo !== 'string' || !(ORG_REPO.test(f.repo) || ORG_PROYECTO_REPO.test(f.repo))) return { code: 2, error: `pr-wait pide --repo ${FORMAS_DEL_REPO}` };
@@ -4028,11 +4061,14 @@ async function prWait(f, { leer, listar, tree, sleep = (ms) => new Promise((ok) 
     // sin identidad, el motivo de una falla lo dice: en Azure DevOps es casi siempre por eso
     if (!repo) { repo = f.repo; sinIdentidad = ` · ${f.repo} no tiene identidad en team-repos.json${sinIdentidad}: se leyó como org/repo; para un repo de Azure DevOps va --repo <organización>/<proyecto>/<repo>`; }
   }
-  if (f.story !== undefined) return prWaitStory(f, { listar, opciones, repo, sinIdentidad, intervalo, sleep });
+  // la foto del código cargado, ya con la capa de plataforma adentro
+  const cambio = codeChanged || codeChangedSince();
+  if (f.story !== undefined) return prWaitStory(f, { listar, opciones, repo, sinIdentidad, intervalo, sleep, cambio });
   const lectura = leer || ((number, r) => platform.run('change-request.read', { number }, { ...opciones, repo: r }));
   const n = Number(f.number);
   let fallas = 0;
   for (;;) {
+    if (cambio()) return PR_WAIT_UPDATED;
     let r;
     try { r = await lectura(n, repo); } catch (e) { r = { ok: false, detail: (e && e.message) || String(e) }; }
     // los estados del contrato de change-request.read: open, merged y closed. Otro no termina la espera: cuenta como falla
@@ -4162,7 +4198,10 @@ function main(argv) {
     return prWait(f).then((r) => {
       if (r.text) process.stdout.write(`${r.text}\n`);
       if (r.error) process.stderr.write(`coordination.js: ${r.error}\n`);
-      return r.code;
+      if (!r.relaunch) return r.code;
+      const otra = prWaitRelaunch();
+      if (otra.error) process.stderr.write(`coordination.js: ${otra.error}\n`);
+      return otra.code;
     });
   }
   if (cmd === 'keep-free') {
@@ -4185,6 +4224,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, permissionTurn, relayNoteOf, prWait, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };

@@ -3072,6 +3072,64 @@ test('PrWait_OrgProjectRepo_ReadsWithoutTheProfile: --repo <org>/<proyecto>/<rep
   assert.match(r.error, /<organización>\/<proyecto>\/<repo>/);
 });
 
+// ── pr-wait cuando el arnés se actualiza mientras mira (A262) ────────────────────────────────────────────────────
+// 🔴 Falla con: el vigía viejo seguía leyendo con el código de antes en memoria y los archivos nuevos del disco, y caía
+// con «operación desconocida: repos.list» después de tres lecturas.
+
+test('A262 PrWait_ArnesActualizado_SeRelanzaSinLeerConElCodigoViejo', async () => {
+  for (const f of [{ number: '7' }, { story: '8.32' }]) {
+    let lecturas = 0;
+    // a la quinta lectura el pedido termina: sin mirar el cambio, la espera termina ahí (y no queda leyendo para siempre)
+    const abierto = async () => {
+      lecturas += 1;
+      if (lecturas < 5) return { ok: true, value: f.number ? { state: 'open' } : [] };
+      return { ok: true, value: f.number ? { state: 'merged' } : [{ number: 5, sourceBranch: 'story/8.32', title: 'x' }] };
+    };
+    let vueltas = 0;
+    const cambio = () => { vueltas += 1; return vueltas > 2; };
+    const r = await C.prWait({ rest: [], repo: 'acme/portal', interval: '1', ...f }, { leer: abierto, listar: abierto, codeChanged: cambio, sleep: async () => {} });
+    assert.strictEqual(r.code, 3, JSON.stringify(f));
+    assert.strictEqual(r.relaunch, true);
+    assert.match(r.error, /el arnés se actualizó/);
+    assert.strictEqual(lecturas, 2, 'no lee con el código viejo después del cambio');
+  }
+});
+
+test('A262 CodeChangedSince_VeUnModuloCargadoQueCambioOSeBorro', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'coord-a262-'));
+  try {
+    const archivo = path.join(dir, 'modulo.js');
+    fs.writeFileSync(archivo, 'module.exports = 1;\n');
+    const cache = { [archivo]: {} };
+    const cambio = C.codeChangedSince(cache);
+    assert.strictEqual(cambio(), false, 'sin cambios');
+    // uno que se carga después de la foto queda en la foto con su fecha de ese momento
+    const tarde = path.join(dir, 'tarde.js');
+    fs.writeFileSync(tarde, 'module.exports = 2;\n');
+    cache[tarde] = {};
+    assert.strictEqual(cambio(), false, 'uno cargado después no es un cambio');
+    const despues = new Date(Date.now() + 5000);
+    fs.utimesSync(archivo, despues, despues);
+    assert.strictEqual(cambio(), true, 'cambió en el disco');
+    const otra = C.codeChangedSince({ [tarde]: {} });
+    fs.rmSync(tarde);
+    assert.strictEqual(otra(), true, 'se borró');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('A262 PrWaitRelaunch_MismoComandoYSuCodigo_OElMotivoSiNoArranca', () => {
+  let visto = null;
+  const spawn = (exe, args, opts) => { visto = { exe, args, opts }; return { status: 0 }; };
+  const r = C.prWaitRelaunch({ spawn, execPath: '/n/node', execArgv: ['--x'], argv: ['/n/node', '/a/coordination.js', 'pr-wait', '--repo', 'acme/portal', '--number', '7'] });
+  assert.strictEqual(r.code, 0);
+  assert.deepStrictEqual(visto.exe, '/n/node');
+  assert.deepStrictEqual(visto.args, ['--x', '/a/coordination.js', 'pr-wait', '--repo', 'acme/portal', '--number', '7']);
+  assert.strictEqual(visto.opts.stdio, 'inherit');
+  const falla = C.prWaitRelaunch({ spawn: () => ({ error: new Error('ENOENT'), status: null }), execPath: 'n', execArgv: [], argv: ['n', 'c.js', 'pr-wait'] });
+  assert.strictEqual(falla.code, 2);
+  assert.match(falla.error, /relanzá pr-wait con el mismo comando/);
+});
+
 // ── El pase al lado de un portón acotado (8.286) ─────────────────────────────────────────────────────────────────
 
 // El registro de un portón sin turno de un proceso vivo (este, salvo que se diga otro), como lo deja heavy-turn.js.
