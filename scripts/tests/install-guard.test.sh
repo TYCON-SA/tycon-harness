@@ -14,6 +14,8 @@
 #   T32 — en una máquina con una versión BAJADA, el aviso de arranque juzga el freno contra esa versión y contra la
 #         constancia que deja el instalador, no contra el clon que la máquina mantiene: recién instalado es «al día»,
 #         tras una versión nueva «quedó viejo», y una biblioteca retocada en /opt sigue siendo «alguien lo cambió».
+#   Guard_NoLegacyConfig_WritesConfigFile — la organización no se busca en tycon.json de la carpeta de Claude Code, y
+#         places.json anota en config_file la configuración que lee el freno instalado.
 #   T34 — con el permiso guardado vencido y el repo público, el instalador sigue sin él y lo dice.
 #   T33 — el freno usa SÓLO el intérprete de root (/opt/tycon/bin/node): si falta, tiene otro dueño
 #         o su huella no coincide, un comando que nombra una base sale 2 (y uno que no, pasa). Si el freno no
@@ -657,6 +659,66 @@ if [ -f "$INSTALADOR" ] && [ -n "${HARNESS_T19:-}" ] && [ "$HARNESS_T19" = "$TMP
   done
   rm -f "$HARNESS_T19/team-profile.json" "$HARNESS_T19/perfil-equipo.json"
   [ "$MAPA_Q" = 1 ] && rm -f "$HARNESS_T19/scripts/lib/renames.json"
+fi
+
+# ── Guard_NoLegacyConfig_WritesConfigFile · la organización sin la configuración vieja, y config_file al lado del freno ──
+# La organización se busca en las variables, en ~/.tycon/config.json de la persona y en el perfil del equipo, nunca en
+# tycon.json de la carpeta de Claude Code. Y places.json anota la configuración que lee el freno instalado: el retiro
+# de tycon.json reconoce un freno nuevo por esa clave. Corre con su propio clon de laboratorio (sin perfil del equipo,
+# así ninguna organización llega por ahí) y una casa de laboratorio explícita: sin ella, en --no-sudo no se lee ninguna
+# casa, y «no la busca en el archivo viejo» no se distinguiría de «no leyó nada».
+if [ -f "$INSTALADOR" ] && [ -x "$TMP/bin/sudo" ]; then
+  ARNES9="$TMP/harness-9"; ORG9="https://dev.azure.com/lab-org"
+  rm -rf "$ARNES9"; mkdir -p "$ARNES9"
+  for f in $(sed -n '/^ARCHIVOS=(/,/^)/p' "$INSTALADOR" | grep '^  scripts/') scripts/lib/renames.json; do
+    [ -f "$AQUI/$f" ] || continue
+    mkdir -p "$ARNES9/$(dirname "$f")"; cp "$AQUI/$f" "$ARNES9/$f"
+  done
+  ( cd "$ARNES9" && git init -q . && git remote add origin "https://dev.azure.com/lab-org/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1
+  inst9(){ # $1 = la casa · $2 = la raíz · resto: variables extra · deja la salida en $TMP/inst-9
+    local casa="$1" raiz="$2"; shift 2
+    rm -rf "$raiz"; mkdir -p "$raiz/Library/Application Support/ClaudeCode" "$raiz/opt"
+    if [ -n "${PREVIO9:-}" ]; then mkdir -p "$raiz/opt/tycon"; printf '%s' "$PREVIO9" > "$raiz/opt/tycon/places.json"; fi
+    env -u TYCON_ADO_ORG -u ADO_ORG "$@" HOME="$casa" TYCON_PROD_TEST_HOME="$casa" PATH="$TMP/bin:$PATH" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$raiz" TYCON_PROD_HARNESS="$ARNES9" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-9" 2>&1
+  }
+  clave9(){ node -e 'try { const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.stdout.write(String(d[process.argv[2]])); } catch (_) {}' "$1" "$2"; }
+  # (a) casa mudada con la organización sólo en la configuración vieja; la raíz trae los lugares de un freno de antes
+  # (claude_dir en la casa), así un instalador que todavía la buscara la encontraría
+  CASA9="$TMP/casa-9a"; rm -rf "$CASA9"; mkdir -p "$CASA9/.tycon/state" "$CASA9/.claude"
+  printf '{ "ado": { "org": "%s" } }\n' "$ORG9" > "$CASA9/.claude/tycon.json"
+  PREVIO9="{\"home\":\"$CASA9\",\"claude_dir\":\"$CASA9/.claude\",\"legacy_state_dir\":\"$CASA9/.claude/.tycon-pipeline\"}"
+  inst9 "$CASA9" "$TMP/sys9a"; rc9=$?; PREVIO9=""
+  if [ "$rc9" = 1 ] && grep -q "sin organización de Azure DevOps configurada" "$TMP/inst-9" && ! grep -q "configuración vieja" "$TMP/inst-9" \
+     && [ ! -e "$TMP/sys9a/opt/tycon/production/trusted-origin.json" ]; then
+    ok "Guard_NoLegacyConfig_WritesConfigFile · con la organización sólo en tycon.json de la carpeta de Claude Code, no la toma, lo dice y no instala @story-8.24 @ac-9"
+  else no "Guard_NoLegacyConfig_WritesConfigFile · organización sólo en el archivo viejo: rc=$rc9 · $(tail -2 "$TMP/inst-9" | tr '\n' ' ') @story-8.24 @ac-9"; fi
+  # (b) la misma casa con la organización en ~/.tycon/config.json: instala y anota config_file junto con las de antes
+  printf '{ "ado": { "org": "%s" } }\n' "$ORG9" > "$CASA9/.tycon/config.json"
+  inst9 "$CASA9" "$TMP/sys9b"; rc9=$?
+  P9="$TMP/sys9b/opt/tycon/places.json"
+  if [ "$rc9" = 0 ] && [ "$(clave9 "$P9" config_file)" = "$CASA9/.tycon/config.json" ] \
+     && [ "$(clave9 "$P9" home)" = "$CASA9" ] && [ "$(clave9 "$P9" claude_dir)" = "$CASA9/.claude" ] \
+     && [ "$(clave9 "$P9" legacy_state_dir)" = "$CASA9/.claude/.tycon-pipeline" ] \
+     && [ -n "$(clave9 "$P9" place)" ] && [ "$(clave9 "$P9" place)" != undefined ] \
+     && [ -n "$(clave9 "$P9" legacy_place)" ] && [ "$(clave9 "$P9" legacy_place)" != undefined ]; then
+    ok "Guard_NoLegacyConfig_WritesConfigFile · casa mudada: la organización sale de ~/.tycon/config.json y places.json trae config_file con las cinco de antes @story-8.24 @ac-9"
+  else no "Guard_NoLegacyConfig_WritesConfigFile · casa mudada: rc=$rc9 · places.json «$(tr '\n' ' ' < "$P9" 2>/dev/null)» · $(tail -2 "$TMP/inst-9" | tr '\n' ' ') @story-8.24 @ac-9"; fi
+  # (c) casa sin mudar, la organización por la variable: anota la configuración de siempre, que su freno sigue leyendo
+  CASA9C="$TMP/casa-9c"; rm -rf "$CASA9C"; mkdir -p "$CASA9C/.claude"
+  inst9 "$CASA9C" "$TMP/sys9c" TYCON_ADO_ORG="$ORG9"; rc9=$?
+  if [ "$rc9" = 0 ] && [ "$(clave9 "$TMP/sys9c/opt/tycon/places.json" config_file)" = "$CASA9C/.claude/tycon.json" ]; then
+    ok "Guard_NoLegacyConfig_WritesConfigFile · casa sin mudar: places.json anota la configuración de siempre @story-8.24 @ac-9"
+  else no "Guard_NoLegacyConfig_WritesConfigFile · casa sin mudar: rc=$rc9 · config_file «$(clave9 "$TMP/sys9c/opt/tycon/places.json" config_file)» · $(tail -2 "$TMP/inst-9" | tr '\n' ' ') @story-8.24 @ac-9"; fi
+elif [ -f "$INSTALADOR" ]; then
+  # sin el doble de sudo que arma T19 no se puede instalar: no se saltea callado
+  no "Guard_NoLegacyConfig_WritesConfigFile · no corrió: falta el doble de sudo de T19 ($TMP/bin/sudo) @story-8.24 @ac-9"
+fi
+# (d) el renglón que arma los candidatos de la organización no nombra la configuración vieja
+if [ -f "$INSTALADOR" ]; then
+  ORG_LINEA9="$(grep -E '^ *ORG="\$\(/usr/bin/python3 -I -' "$INSTALADOR")"
+  if [ -n "$ORG_LINEA9" ] && ! printf '%s' "$ORG_LINEA9" | grep 'tycon\.json' >/dev/null; then
+    ok "Guard_NoLegacyConfig_WritesConfigFile · la búsqueda de la organización no recibe tycon.json como candidato @story-8.24 @ac-9"
+  else no "Guard_NoLegacyConfig_WritesConfigFile · la búsqueda de la organización: «${ORG_LINEA9:-no encontré el renglón}» @story-8.24 @ac-9"; fi
 fi
 
 # ── T19e-i · los demás casos del instalador ─────────────────────────────────────────────────
@@ -1466,8 +1528,8 @@ fs.writeFileSync(p, JSON.stringify(m, null, 1) + "\n");' "$ARNES30"
     cp "$MAPA_BAK30" "$SRC30/scripts/lib/renames.json"; G30 add -A >/dev/null; G30 commit -q -m "con el mapa y skills-dir" >/dev/null; G30 push -q -f "$BARE30" main >/dev/null 2>&1; ARBOL30="$(manifiesto30)"; estado30 "$ARBOL30"
   fi
   # (i) una máquina que no se mudó a ~/.tycon (el estado donde siempre) y nunca tuvo el freno: no hay un freno anterior
-  # que diga dónde queda ese estado, y el instalador no lo adivina. Frena diciendo qué hacer (decisión del dueño,
-  # 2026-11-26: las máquinas del equipo ya se mudaron)
+  # que diga dónde queda ese estado, y el instalador no lo adivina. Frena diciendo qué hacer: las máquinas del equipo ya
+  # se mudaron, y adivinar el estado podría instalar el freno mirando otra carpeta
   rm -rf "$SYS30/opt/tycon"; mkdir -p "$SYS30/opt" "$CASA30/.claude/.tycon-pipeline"; mv "$ESTADO30" "$CASA30/.claude/.tycon-pipeline/harness-state.json"
   # una máquina no mudada no tiene ~/.tycon/state: la carpeta se aparta entera (con lo que dejaron los casos de antes, que
   # rmdir no borraba y la hacían parecer mudada) y vuelve después
