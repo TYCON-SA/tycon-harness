@@ -145,6 +145,26 @@ test('Email_ElNoreplyDeGithubNoEsElCorreoDeNadie_UnoQueSoloSeLeParece_Si', () =>
   assert.deepStrictEqual(r.json.hallazgos.filter((h) => h.categoria === 'email').map((h) => h.linea), [4, 5]);
 });
 
+test('Email_UnDecoradorTrasUnSaltoEscapadoNo_UnCorreoAlInicioDeLineaSi', () => {
+  // Caso A241: un caso del banco con código de FastAPI dentro de un JSON (un `\n` seguido de `@router.get(…)`) frenaba la copia: la
+  // `n` del salto escapado se leía como la parte local de un correo con dominio `router.get`. Una arroba tras el salto
+  // escapado (o al comienzo del renglón) no tiene parte local: no es un correo. Uno de verdad sigue frenando, al
+  // comienzo del renglón y también tras un salto escapado. Las formas van partidas: escritas enteras, un freno
+  // instalado de antes de este arreglo frenaría este archivo.
+  const real = ['juana', 'empresa.com.ar'].join('@');
+  const otro = ['pedro', 'empresa.com.ar'].join('@');
+  const deco = ['\\n', 'router.get'].join('@').replace('\\n@', '\\n\\n@');
+  const json = JSON.stringify({ 'app/cuentas.py': ['router = APIRouter()\n\n\n', 'router.get("/{id}")\ndef f(id):\n    return id\n\t', 'app.post("/x")\n'].join('@') });
+  const { dir, cfgPath } = sandbox({
+    'caso.json': `${json}\n`,
+    'b.md': [`x = "${deco}(\\"/{id}\\")"`, '@router.get("/{id}")', `${real} avisa`, `"hola\\n${otro}"`, ''].join('\n'),
+  }, CFG);
+  const r = correrJson(dir, cfgPath);
+  const emails = r.json.hallazgos.filter((h) => h.categoria === 'email');
+  assert.deepStrictEqual(emails.filter((h) => h.archivo === 'caso.json'), [], 'el decorador dentro del JSON no es un correo');
+  assert.deepStrictEqual(emails.filter((h) => h.archivo === 'b.md').map((h) => h.linea), [3, 4], 'los dos correos de verdad siguen frenando');
+});
+
 test('Permitidos_ConMotivoSuprimeYSeCuenta', () => {
   const cfg = { ...CFG, permitidos: [{ archivo: 'docs/**', patron: 'Pepe', motivo: 'autor citado con permiso' }] };
   const { dir, cfgPath } = sandbox({ 'docs/sub/a.md': 'escrito por Pepe\n', 'b.md': 'Pepe otra vez\n' }, cfg);

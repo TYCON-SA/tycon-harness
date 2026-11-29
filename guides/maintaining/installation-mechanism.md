@@ -1,5 +1,7 @@
 # El mecanismo de instalación y actualización del arnés (`harness.js`)
 
+En inglés: [installation-mechanism.en.md](installation-mechanism.en.md).
+
 ## Qué es
 
 Un programa —`scripts/setup/harness.js`, Node ≥ 20, sin dependencias, uno solo para Mac, Linux y Windows— que toma el lugar de
