@@ -1,5 +1,7 @@
 # El portón de CI — lo que igual se verifica cuando el commit ya llegó al servidor
 
+En inglés: [ci-gate.en.md](ci-gate.en.md).
+
 **Qué significa su visto bueno: hay archivos con el nombre correcto y lo que el servidor verificó él mismo; el servidor no re-ejecuta nada.**
 Cada chequeo dice su nivel en la salida y en `--json` (`verificacion`): «verificado por el servidor», «archivo
 presente», «ejecución registrada» o «no medido». Un ✅ no quiere decir «se probó».
