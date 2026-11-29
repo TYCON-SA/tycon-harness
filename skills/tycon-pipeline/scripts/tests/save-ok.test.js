@@ -811,9 +811,11 @@ test('ControlesDelCommit_ConAlgoPreparado_MiraLoPreparado', (t) => {
   const r = SO.controlesDelCommit({ repos: [a] });
   assert.strictEqual(r.codigo, 0, r.motivo);
   assert.deepStrictEqual(fs.readFileSync(path.join(a, '.git', 'index')), indice, 'el índice de la persona no se tocó');
-  // lo preparado que frena, frena, y el motivo dice que miró lo preparado
-  escribir(a, 'excepcion.json', '{"PROHIBIDO": true}\n');
+  // lo preparado que frena, frena, y el motivo dice que miró lo preparado. El contenido nuevo tiene otro tamaño: escribir
+  // fija la misma fecha a todo, y con el mismo tamaño, el mismo inodo y el mismo segundo git add no lo ve cambiado
+  escribir(a, 'excepcion.json', '{"PROHIBIDO": true, "desde": "ahora"}\n');
   sh(a, 'add', 'excepcion.json');
+  assert.match(spawnSync('git', ['-C', a, 'show', ':excepcion.json'], { encoding: 'utf8' }).stdout, /PROHIBIDO/, 'lo preparado es lo nuevo');
   const n = SO.controlesDelCommit({ repos: [a] });
   assert.strictEqual(n.codigo, 2);
   assert.match(n.motivo, /lo preparado/);
