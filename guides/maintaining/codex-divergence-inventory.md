@@ -1,5 +1,7 @@
 # Inventario de divergencias Claude Code ↔ Codex
 
+En inglés: [codex-divergence-inventory.en.md](codex-divergence-inventory.en.md).
+
 **Fecha:** 2026-08-15 · Entregable de la primera etapa de la migración a Codex.
 Una fila por pieza del arnés, con su categoría de divergencia y qué caso de prueba la cubre.
 
