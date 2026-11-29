@@ -10,9 +10,6 @@ A new card goes in the group it belongs to and is added to its list; a full grou
 The detail of each piece (how it is calibrated, what it measures, its test net) is in
 [the detail guide](maintaining/pieces-in-detail.md), under the same title; the reason for each line, in the code header.
 
-The cards are being translated to English: a group without its English file (`pieces/<group>.en.md`) links to the
-Spanish one.
-
 ## Where each thing lives
 
 The harness tree as it is today, with the full path of each folder.
@@ -210,83 +207,83 @@ In [pieces/metrics.en.md](pieces/metrics.en.md):
 
 ## The machine: installation, git hooks and session notices
 
-In [pieces/machine.md](pieces/machine.md):
+In [pieces/machine.en.md](pieces/machine.en.md):
 
-- [scripts/install-tycon-hooks.sh](pieces/machine.md#scriptsinstall-tycon-hookssh) _(scripts/install-tycon-hooks.sh and scripts/install-tycon-hooks.ps1)_
-- [.githooks/pre-commit](pieces/machine.md#githookspre-commit) _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-commit-global.sh)_
-- [scripts/hooks/git-post-commit-global.sh](pieces/machine.md#scriptshooksgit-post-commit-globalsh)
-- [scripts/hooks/session-collision-guard.js](pieces/machine.md#scriptshookssession-collision-guardjs)
-- [scripts/lib/canonical-path.js](pieces/machine.md#scriptslibcanonical-pathjs)
-- [scripts/lib/harness-repo.js](pieces/machine.md#scriptslibharness-repojs)
-- [scripts/lib/night-data.js](pieces/machine.md#scriptslibnight-datajs)
-- [scripts/lib/repos-root.js](pieces/machine.md#scriptslibrepos-rootjs)
-- [scripts/hooks/worktree-sweep.js](pieces/machine.md#scriptshooksworktree-sweepjs)
-- [scripts/hooks/dev-behind-main-notice.js](pieces/machine.md#scriptshooksdev-behind-main-noticejs)
-- [scripts/hooks/stuck-pr-notice.js](pieces/machine.md#scriptshooksstuck-pr-noticejs)
-- [scripts/lib/outside-contributions.js](pieces/machine.md#scriptsliboutside-contributionsjs)
-- [scripts/hooks/extension-notices.js](pieces/machine.md#scriptshooksextension-noticesjs)
-- [scripts/hooks/missing-path-notice.js](pieces/machine.md#scriptshooksmissing-path-noticejs)
-- [scripts/hooks/deprecated-session-notice.js](pieces/machine.md#scriptshooksdeprecated-session-noticejs)
-- [scripts/hooks/deprecated-read-notice.js](pieces/machine.md#scriptshooksdeprecated-read-noticejs)
-- [skills/tycon-pipeline/scripts/lib/deprecated.js](pieces/machine.md#skillstycon-pipelinescriptslibdeprecatedjs)
-- [skills/tycon-pipeline/scripts/on-deprecated-edit.js](pieces/machine.md#skillstycon-pipelinescriptson-deprecated-editjs)
-- [scripts/hooks/cover-secrets.js](pieces/machine.md#scriptshookscover-secretsjs)
-- [scripts/hooks/failed-query-notice.js](pieces/machine.md#scriptshooksfailed-query-noticejs)
-- [scripts/hooks/context-size-notice.js](pieces/machine.md#scriptshookscontext-size-noticejs)
-- [scripts/hooks/wait-notice.js](pieces/machine.md#scriptshookswait-noticejs)
-- [scripts/hooks/prod-access-guard.js](pieces/machine.md#scriptshooksprod-access-guardjs) _(scripts/hooks/prod-access-guard.js + scripts/production/ + guides/production-with-permission.md)_
-- [claude-md-blocks/budget.json](pieces/machine.md#claude-md-blocksbudgetjson) _(claude-md-blocks/budget.json + scripts/ci/check-claude-md-blocks.js)_
-- [scripts/hooks/harness-bootstrap-heal.sh](pieces/machine.md#scriptshooksharness-bootstrap-healsh)
-- [tycon-pipeline/scripts/lib/guides-heal.js](pieces/machine.md#tycon-pipelinescriptslibguides-healjs) _(tycon-pipeline/scripts/lib/guides-heal.js (in agent-skills) + scripts/hooks/branch-guard-notice.js)_
-- [mods/harness-mods/](pieces/machine.md#modsharness-mods) _(mods/harness-mods/ + scripts/setup/harness/plugin-dirs.js)_
-- [claude-md-blocks/](pieces/machine.md#claude-md-blocks) _(claude-md-blocks/ + scripts/setup/sync-claude-md-blocks.sh / `scripts/setup/sync-claude-md-blocks.ps1`)_
-- [scripts/setup/harness/tools.js](pieces/machine.md#scriptssetupharnesstoolsjs) _(scripts/setup/harness/tools.js + `scripts/setup/harness/tool-change.js` + `scripts/setup/agents-md-blocks.js` + `scripts/hooks/harness-startup.js`)_
-- [scripts/setup/harness/harness-node.js — the harness's own Node](pieces/machine.md#scriptssetupharnessharness-nodejs--el-node-propio-del-arnés) _(scripts/setup/harness/harness-node.js + `scripts/lib/harness-node.sh` + `scripts/production/node-official.json`)_
-- [scripts/setup/harness/release.js — the version switch with links (Windows)](pieces/machine.md#scriptssetupharnessreleasejs--el-cambio-de-versión-con-enlaces-windows) _(scripts/setup/harness/release.js + `tycon-home.js` + `bootstrap.js` + `bootstrap-fallback.ps1`)_
-- [scripts/lib/canonical-path.js — skills and agents folders, always real](pieces/machine.md#scriptslibcanonical-pathjs--las-carpetas-de-skills-y-agentes-siempre-reales) _(scripts/lib/canonical-path.js `ensureRepoLinks` + `scripts/hooks/branch-guard-notice.js`)_
-- [scripts/lib/maintainers-sync.js — startup brings the maintenance clone up to date](pieces/machine.md#scriptslibmaintainers-syncjs--el-arranque-pone-al-día-el-clon-de-mantenimiento) _(scripts/lib/maintainers-sync.js + `scripts/hooks/branch-guard-notice.js`)_
-- [guides/response-style.md](pieces/machine.md#guidesresponse-stylemd)
-- [engram-version](pieces/machine.md#engram-version)
-- [scripts/setup/check-engram-project.sh](pieces/machine.md#scriptssetupcheck-engram-projectsh)
-- [scripts/setup/install-effects.json](pieces/machine.md#scriptssetupinstall-effectsjson)
-- [scripts/setup/harness/plan.js and prompt.js](pieces/machine.md#scriptssetupharnessplanjs-y-promptjs)
-- [scripts/setup/harness/profile.js](pieces/machine.md#scriptssetupharnessprofilejs)
-- [scripts/setup/harness/read-permissions.js](pieces/machine.md#scriptssetupharnessread-permissionsjs)
-- [scripts/setup/harness/questions.js](pieces/machine.md#scriptssetupharnessquestionsjs)
-- [scripts/setup/get-harness.sh and get-harness.ps1](pieces/machine.md#scriptssetupget-harnesssh-y-get-harnessps1)
+- [scripts/install-tycon-hooks.sh](pieces/machine.en.md#scriptsinstall-tycon-hookssh) _(scripts/install-tycon-hooks.sh and scripts/install-tycon-hooks.ps1)_
+- [.githooks/pre-commit](pieces/machine.en.md#githookspre-commit) _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-commit-global.sh)_
+- [scripts/hooks/git-post-commit-global.sh](pieces/machine.en.md#scriptshooksgit-post-commit-globalsh)
+- [scripts/hooks/session-collision-guard.js](pieces/machine.en.md#scriptshookssession-collision-guardjs)
+- [scripts/lib/canonical-path.js](pieces/machine.en.md#scriptslibcanonical-pathjs)
+- [scripts/lib/harness-repo.js](pieces/machine.en.md#scriptslibharness-repojs)
+- [scripts/lib/night-data.js](pieces/machine.en.md#scriptslibnight-datajs)
+- [scripts/lib/repos-root.js](pieces/machine.en.md#scriptslibrepos-rootjs)
+- [scripts/hooks/worktree-sweep.js](pieces/machine.en.md#scriptshooksworktree-sweepjs)
+- [scripts/hooks/dev-behind-main-notice.js](pieces/machine.en.md#scriptshooksdev-behind-main-noticejs)
+- [scripts/hooks/stuck-pr-notice.js](pieces/machine.en.md#scriptshooksstuck-pr-noticejs)
+- [scripts/lib/outside-contributions.js](pieces/machine.en.md#scriptsliboutside-contributionsjs)
+- [scripts/hooks/extension-notices.js](pieces/machine.en.md#scriptshooksextension-noticesjs)
+- [scripts/hooks/missing-path-notice.js](pieces/machine.en.md#scriptshooksmissing-path-noticejs)
+- [scripts/hooks/deprecated-session-notice.js](pieces/machine.en.md#scriptshooksdeprecated-session-noticejs)
+- [scripts/hooks/deprecated-read-notice.js](pieces/machine.en.md#scriptshooksdeprecated-read-noticejs)
+- [skills/tycon-pipeline/scripts/lib/deprecated.js](pieces/machine.en.md#skillstycon-pipelinescriptslibdeprecatedjs)
+- [skills/tycon-pipeline/scripts/on-deprecated-edit.js](pieces/machine.en.md#skillstycon-pipelinescriptson-deprecated-editjs)
+- [scripts/hooks/cover-secrets.js](pieces/machine.en.md#scriptshookscover-secretsjs)
+- [scripts/hooks/failed-query-notice.js](pieces/machine.en.md#scriptshooksfailed-query-noticejs)
+- [scripts/hooks/context-size-notice.js](pieces/machine.en.md#scriptshookscontext-size-noticejs)
+- [scripts/hooks/wait-notice.js](pieces/machine.en.md#scriptshookswait-noticejs)
+- [scripts/hooks/prod-access-guard.js](pieces/machine.en.md#scriptshooksprod-access-guardjs) _(scripts/hooks/prod-access-guard.js + scripts/production/ + guides/production-with-permission.md)_
+- [claude-md-blocks/budget.json](pieces/machine.en.md#claude-md-blocksbudgetjson) _(claude-md-blocks/budget.json + scripts/ci/check-claude-md-blocks.js)_
+- [scripts/hooks/harness-bootstrap-heal.sh](pieces/machine.en.md#scriptshooksharness-bootstrap-healsh)
+- [tycon-pipeline/scripts/lib/guides-heal.js](pieces/machine.en.md#tycon-pipelinescriptslibguides-healjs) _(tycon-pipeline/scripts/lib/guides-heal.js (in agent-skills) + scripts/hooks/branch-guard-notice.js)_
+- [mods/harness-mods/](pieces/machine.en.md#modsharness-mods) _(mods/harness-mods/ + scripts/setup/harness/plugin-dirs.js)_
+- [claude-md-blocks/](pieces/machine.en.md#claude-md-blocks) _(claude-md-blocks/ + scripts/setup/sync-claude-md-blocks.sh / `scripts/setup/sync-claude-md-blocks.ps1`)_
+- [scripts/setup/harness/tools.js](pieces/machine.en.md#scriptssetupharnesstoolsjs) _(scripts/setup/harness/tools.js + `scripts/setup/harness/tool-change.js` + `scripts/setup/agents-md-blocks.js` + `scripts/hooks/harness-startup.js`)_
+- [scripts/setup/harness/harness-node.js — the harness's own Node](pieces/machine.en.md#scriptssetupharnessharness-nodejs--the-harnesss-own-node) _(scripts/setup/harness/harness-node.js + `scripts/lib/harness-node.sh` + `scripts/production/node-official.json`)_
+- [scripts/setup/harness/release.js — the version switch with links (Windows)](pieces/machine.en.md#scriptssetupharnessreleasejs--the-version-switch-with-links-windows) _(scripts/setup/harness/release.js + `tycon-home.js` + `bootstrap.js` + `bootstrap-fallback.ps1`)_
+- [scripts/lib/canonical-path.js — skills and agents folders, always real](pieces/machine.en.md#scriptslibcanonical-pathjs--skills-and-agents-folders-always-real) _(scripts/lib/canonical-path.js `ensureRepoLinks` + `scripts/hooks/branch-guard-notice.js`)_
+- [scripts/lib/maintainers-sync.js — startup brings the maintenance clone up to date](pieces/machine.en.md#scriptslibmaintainers-syncjs--startup-brings-the-maintenance-clone-up-to-date) _(scripts/lib/maintainers-sync.js + `scripts/hooks/branch-guard-notice.js`)_
+- [guides/response-style.md](pieces/machine.en.md#guidesresponse-stylemd)
+- [engram-version](pieces/machine.en.md#engram-version)
+- [scripts/setup/check-engram-project.sh](pieces/machine.en.md#scriptssetupcheck-engram-projectsh)
+- [scripts/setup/install-effects.json](pieces/machine.en.md#scriptssetupinstall-effectsjson)
+- [scripts/setup/harness/plan.js and prompt.js](pieces/machine.en.md#scriptssetupharnessplanjs-and-promptjs)
+- [scripts/setup/harness/profile.js](pieces/machine.en.md#scriptssetupharnessprofilejs)
+- [scripts/setup/harness/read-permissions.js](pieces/machine.en.md#scriptssetupharnessread-permissionsjs)
+- [scripts/setup/harness/questions.js](pieces/machine.en.md#scriptssetupharnessquestionsjs)
+- [scripts/setup/get-harness.sh and get-harness.ps1](pieces/machine.en.md#scriptssetupget-harnesssh-and-get-harnessps1)
 
 ## Stories, the gate and publishing
 
-In [pieces/stories-and-publishing.md](pieces/stories-and-publishing.md):
+In [pieces/stories-and-publishing.en.md](pieces/stories-and-publishing.en.md):
 
-- [scripts/tools/tycon-backfill-followups.js](pieces/stories-and-publishing.md#scriptstoolstycon-backfill-followupsjs)
-- [scripts/lib/lint-story-frontmatter.js](pieces/stories-and-publishing.md#scriptsliblint-story-frontmatterjs)
-- [guides/wiki-topics.md](pieces/stories-and-publishing.md#guideswiki-topicsmd)
-- [scripts/hooks/engram-pre-commit.sh](pieces/stories-and-publishing.md#scriptshooksengram-pre-commitsh)
-- [scripts/lib/manifest-engram.js](pieces/stories-and-publishing.md#scriptslibmanifest-engramjs)
-- [guides/ci-gate.md](pieces/stories-and-publishing.md#guidesci-gatemd)
-- [scripts/hooks/lane-llm-notice.js](pieces/stories-and-publishing.md#scriptshookslane-llm-noticejs)
-- [guides/maintaining/controls-bench.md](pieces/stories-and-publishing.md#guidesmaintainingcontrols-benchmd)
-- [build/](pieces/stories-and-publishing.md#build)
-- [guides/maintaining/codex-divergence-inventory.md](pieces/stories-and-publishing.md#guidesmaintainingcodex-divergence-inventorymd)
-- [scripts/publishing/detector.js](pieces/stories-and-publishing.md#scriptspublishingdetectorjs)
-- [scripts/publishing/third-party-skills.json](pieces/stories-and-publishing.md#scriptspublishingthird-party-skillsjson)
-- [scripts/publishing/export.js](pieces/stories-and-publishing.md#scriptspublishingexportjs)
-- [scripts/publishing/mirror.js](pieces/stories-and-publishing.md#scriptspublishingmirrorjs)
-- [pipelines/azure-pipelines-public-leak-check.yml](pieces/stories-and-publishing.md#pipelinesazure-pipelines-public-leak-checkyml)
-- [scripts/hooks/public-push-guard.js](pieces/stories-and-publishing.md#scriptshookspublic-push-guardjs)
-- [scripts/tools/merge-pr.js](pieces/stories-and-publishing.md#scriptstoolsmerge-prjs)
-- [scripts/ci/version-tag.js](pieces/stories-and-publishing.md#scriptsciversion-tagjs)
-- [scripts/setup/npm/index.js](pieces/stories-and-publishing.md#scriptssetupnpmindexjs)
-- [.github/workflows/npm-publish.yml](pieces/stories-and-publishing.md#githubworkflowsnpm-publishyml)
-- [scripts/ci/npm-package-version.js](pieces/stories-and-publishing.md#scriptscinpm-package-versionjs)
-- [scripts/setup/harness/team-init.js](pieces/stories-and-publishing.md#scriptssetupharnessteam-initjs)
-- [scripts/setup/harness/team-local.js](pieces/stories-and-publishing.md#scriptssetupharnessteam-localjs)
-- [scripts/publishing/new-names.js](pieces/stories-and-publishing.md#scriptspublishingnew-namesjs)
-- [scripts/lib/legacy-names.js](pieces/stories-and-publishing.md#scriptsliblegacy-namesjs)
-- [scripts/ci/legacy-options.sh and legacy-options.js](pieces/stories-and-publishing.md#scriptscilegacy-optionssh-y-legacy-optionsjs)
-- [scripts/publishing/spanish-names.js](pieces/stories-and-publishing.md#scriptspublishingspanish-namesjs)
-- [scripts/publishing/internal-history.js](pieces/stories-and-publishing.md#scriptspublishinginternal-historyjs)
-- [scripts/lib/estimates.js](pieces/stories-and-publishing.md#scriptslibestimatesjs)
-- [scripts/lib/similar-stories.js](pieces/stories-and-publishing.md#scriptslibsimilar-storiesjs)
-- [skills/tycon-pipeline/scripts/lib/real-hours.js](pieces/stories-and-publishing.md#skillstycon-pipelinescriptslibreal-hoursjs)
+- [scripts/tools/tycon-backfill-followups.js](pieces/stories-and-publishing.en.md#scriptstoolstycon-backfill-followupsjs)
+- [scripts/lib/lint-story-frontmatter.js](pieces/stories-and-publishing.en.md#scriptsliblint-story-frontmatterjs)
+- [guides/wiki-topics.md](pieces/stories-and-publishing.en.md#guideswiki-topicsmd)
+- [scripts/hooks/engram-pre-commit.sh](pieces/stories-and-publishing.en.md#scriptshooksengram-pre-commitsh)
+- [scripts/lib/manifest-engram.js](pieces/stories-and-publishing.en.md#scriptslibmanifest-engramjs)
+- [guides/ci-gate.md](pieces/stories-and-publishing.en.md#guidesci-gatemd)
+- [scripts/hooks/lane-llm-notice.js](pieces/stories-and-publishing.en.md#scriptshookslane-llm-noticejs)
+- [guides/maintaining/controls-bench.md](pieces/stories-and-publishing.en.md#guidesmaintainingcontrols-benchmd)
+- [build/](pieces/stories-and-publishing.en.md#build)
+- [guides/maintaining/codex-divergence-inventory.md](pieces/stories-and-publishing.en.md#guidesmaintainingcodex-divergence-inventorymd)
+- [scripts/publishing/detector.js](pieces/stories-and-publishing.en.md#scriptspublishingdetectorjs)
+- [scripts/publishing/third-party-skills.json](pieces/stories-and-publishing.en.md#scriptspublishingthird-party-skillsjson)
+- [scripts/publishing/export.js](pieces/stories-and-publishing.en.md#scriptspublishingexportjs)
+- [scripts/publishing/mirror.js](pieces/stories-and-publishing.en.md#scriptspublishingmirrorjs)
+- [pipelines/azure-pipelines-public-leak-check.yml](pieces/stories-and-publishing.en.md#pipelinesazure-pipelines-public-leak-checkyml)
+- [scripts/hooks/public-push-guard.js](pieces/stories-and-publishing.en.md#scriptshookspublic-push-guardjs)
+- [scripts/tools/merge-pr.js](pieces/stories-and-publishing.en.md#scriptstoolsmerge-prjs)
+- [scripts/ci/version-tag.js](pieces/stories-and-publishing.en.md#scriptsciversion-tagjs)
+- [scripts/setup/npm/index.js](pieces/stories-and-publishing.en.md#scriptssetupnpmindexjs)
+- [.github/workflows/npm-publish.yml](pieces/stories-and-publishing.en.md#githubworkflowsnpm-publishyml)
+- [scripts/ci/npm-package-version.js](pieces/stories-and-publishing.en.md#scriptscinpm-package-versionjs)
+- [scripts/setup/harness/team-init.js](pieces/stories-and-publishing.en.md#scriptssetupharnessteam-initjs)
+- [scripts/setup/harness/team-local.js](pieces/stories-and-publishing.en.md#scriptssetupharnessteam-localjs)
+- [scripts/publishing/new-names.js](pieces/stories-and-publishing.en.md#scriptspublishingnew-namesjs)
+- [scripts/lib/legacy-names.js](pieces/stories-and-publishing.en.md#scriptsliblegacy-namesjs)
+- [scripts/ci/legacy-options.sh and legacy-options.js](pieces/stories-and-publishing.en.md#scriptscilegacy-optionssh-and-legacy-optionsjs)
+- [scripts/publishing/spanish-names.js](pieces/stories-and-publishing.en.md#scriptspublishingspanish-namesjs)
+- [scripts/publishing/internal-history.js](pieces/stories-and-publishing.en.md#scriptspublishinginternal-historyjs)
+- [scripts/lib/estimates.js](pieces/stories-and-publishing.en.md#scriptslibestimatesjs)
+- [scripts/lib/similar-stories.js](pieces/stories-and-publishing.en.md#scriptslibsimilar-storiesjs)
+- [skills/tycon-pipeline/scripts/lib/real-hours.js](pieces/stories-and-publishing.en.md#skillstycon-pipelinescriptslibreal-hoursjs)
