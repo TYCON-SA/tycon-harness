@@ -1114,6 +1114,13 @@ function buscarModelosDeHoy(tree) {
 // ── las versiones de cada máquina ────────────────────────────────────────────────────────────────────────
 const SIN_NOTICIAS_DIAS = 14;
 const CARPETA_CON_FECHA = /^v(\d{4})(\d{2})(\d{2})T\d{6}\d{3}Z$/;
+/** El instante del nombre de una carpeta con fecha (`vAAAAMMDDTHHMMSSmmmZ`), en ISO; uno que no se lee da null. */
+function momentoDeCarpeta(nombre) {
+  const d = /^v(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z$/.exec(nombre || '');
+  if (!d) return null;
+  const ms = Date.UTC(+d[1], +d[2] - 1, +d[3], +d[4], +d[5], +d[6], +d[7]);
+  return Number.isFinite(ms) && new Date(ms).toISOString().slice(0, 10) === `${d[1]}-${d[2]}-${d[3]}` ? new Date(ms).toISOString() : null;
+}
 /**
  * Del espejo del buzón (`<espejo>/<máquina>/registros[/v<AAAAMMDDTHHMMSSmmmZ>]/place.json`), una fila por máquina:
  * `{ maquina, version, dia, diaTexto, estado: 'al_dia' | 'atrasada' | 'sin_noticias' | 'no_medido', texto }`. La
@@ -1154,18 +1161,21 @@ function versionesDeMaquinas({ espejo, versionImagen, ahora = Date.now(), person
       // sin registros no es una máquina; con registros que no se pueden leer, sí: sale «no medido», no desaparece
       if (e && e.code !== 'ENOENT') { out.push({ maquina: m, persona: personas && personas[m] ? personas[m] : null, version: null, dia: null, diaTexto: M('org.sinFecha'), estado: 'no_medido', texto: M('org.registrosIlegibles', { codigo: e.code || 'error' }) }); continue; }
     }
-    let ruta = null; let dia = null;
-    if (carpetas.length) { const c = carpetas[carpetas.length - 1]; ruta = path.join(reg, c, 'place.json'); const d = CARPETA_CON_FECHA.exec(c); dia = `${d[1]}-${d[2]}-${d[3]}`; }
+    // `momento`: el instante de la noticia (el del nombre de la carpeta, o la fecha del archivo); el día que declara la
+    // máquina es un día del calendario, sin instante
+    let ruta = null; let dia = null; let momento = null;
+    if (carpetas.length) { const c = carpetas[carpetas.length - 1]; ruta = path.join(reg, c, 'place.json'); const d = CARPETA_CON_FECHA.exec(c); dia = `${d[1]}-${d[2]}-${d[3]}`; momento = momentoDeCarpeta(c); }
     else if (esArchivo(path.join(reg, 'place.json'))) ruta = path.join(reg, 'place.json');
     if (!ruta) continue;
     let doc = null;
     try { doc = JSON.parse(fs.readFileSync(ruta, 'utf8')); } catch { doc = null; }
     let delArchivo = false;
     if (!dia) ({ dia, delArchivo } = diaDe(doc, ruta));
+    if (delArchivo) { try { momento = new Date(fs.lstatSync(ruta).mtimeMs).toISOString(); } catch { momento = null; } }
     // la versión viene de otra máquina: acotada (la pantalla la dibuja como texto)
     const version = doc && isObject(doc.install) && typeof doc.install.version === 'string' ? doc.install.version.slice(0, 40) : null;
     const persona = personas && typeof personas === 'object' && personas[m] ? personas[m] : null;
-    const fila = { maquina: m, persona, version, dia, diaTexto: dia ? (delArchivo ? M('org.diaSegunElArchivo', { dia }) : dia) : M('org.sinFecha'), estado: 'no_medido', texto: '' };
+    const fila = { maquina: m, persona, version, dia, momento, diaTexto: dia ? (delArchivo ? M('org.diaSegunElArchivo', { dia }) : dia) : M('org.sinFecha'), estado: 'no_medido', texto: '' };
     if (!versionImagen) { fila.estado = 'no_medido'; fila.texto = M('org.imagenSinVersion'); }
     else if (!doc) { fila.texto = M('org.placeIlegible'); }
     else if (!version) { fila.texto = M('org.placeSinVersion'); }
@@ -1570,6 +1580,20 @@ function urlDeRepo(e) {
   return null;
 }
 
+/**
+ * Un momento de un texto que manda el servidor, en la hora y el idioma de quien mira: cambia el pedazo `utc` (lo que el
+ * texto dice en UTC) por `iso` con el formateador del sitio (site.js lo trae en la página). Sin el formateador, sin el
+ * instante o sin el pedazo, el texto queda como vino. `zona` fija la zona (UTC para un día del calendario, que no se pasa
+ * de zona); `formatear` sólo lo pasa la prueba. Corre en el navegador: el guion de la pantalla la lleva adentro, tal cual.
+ */
+function momentoEnElTexto(texto, utc, iso, forma, idioma, zona, formatear) {
+  /* global horaLocalDelSitio */
+  if (typeof texto !== 'string' || !utc || !iso || texto.indexOf(utc) < 0) return texto;
+  var f = typeof formatear === 'function' ? formatear : (typeof horaLocalDelSitio === 'function' ? horaLocalDelSitio : null);
+  var local = f ? f(iso, forma, idioma, zona) : null;
+  return local === null || local === undefined ? texto : texto.split(utc).join(local);
+}
+
 // ── el código de pantalla ────────────────────────────────────────────────────────────────────────────────────────
 /**
  * El JS de la pestaña Configuración, servido por el sitio como `/static/config.js`: un solo archivo, sin nada de
@@ -1606,6 +1630,7 @@ function pantalla(idioma = 'es') {
     var s = Object.prototype.hasOwnProperty.call(TX, k.slice(9)) ? TX[k.slice(9)] : k;
     return v ? s.replace(/\{([A-Za-z][A-Za-z0-9_]*)\}/g, function (m, n) { return Object.prototype.hasOwnProperty.call(v, n) ? String(v[n]) : m; }) : s;
   }
+  ${momentoEnElTexto.toString()}
   var meta = document.querySelector('meta[name="site-token"]');
   var TOKEN = meta ? meta.getAttribute('content') : '';
   var app = document.getElementById('config-app');
@@ -2349,14 +2374,14 @@ ${trabajandoJs}
     var box = el('div', { class: 'pila' });
     var ex = (s.extras || {});
     if (ex.vencido) box.appendChild(aviso('bad', T('pantalla.laListaDePersonasEsta'), ex.vencido));
-    if (ex.ultimoBueno) box.appendChild(aviso('warn', T('pantalla.seMuestraLaUltimaVersion'), ex.ultimoBueno));
+    if (ex.ultimoBueno) box.appendChild(aviso('warn', T('pantalla.seMuestraLaUltimaVersion'), momentoEnElTexto(ex.ultimoBueno, ex.ultimoBuenoHoraUtc, ex.ultimoBuenoDesde, 'fechaHora', IDIOMA)));
     var pc = el('ul', { class: 'renglones' });
     var enCurso = S.fila;
     var sigue = enCurso && (ex.porConfirmar || []).some(function (m) { return m.maquina === enCurso.maquina; });
     (ex.porConfirmar || []).forEach(function (m) {
       var mia = enCurso && enCurso.maquina === m.maquina;
       var persona = el('input', { value: mia ? enCurso.persona : (m.correo || ''), placeholder: T('pantalla.correoDeLaPersona'), 'aria-label': T('pantalla.correoDeLaPersona2') });
-      var li = el('li', {}, el('span', { class: 'quien', text: m.maquina }), el('span', { class: 'dato', text: (m.correo ? T('pantalla.diceSerDe') + m.correo : T('pantalla.noDiceDeQuienEs')) + T('pantalla.ultimaNoticia') + (m.dia || T('pantalla.sinFecha')) + ' · ' + (m.corridas == null ? T('pantalla.corridasSinContar') : m.corridas + (m.corridas === 1 ? T('pantalla.unaCorrida') : T('pantalla.corridas'))) }),
+      var li = el('li', {}, el('span', { class: 'quien', text: m.maquina }), el('span', { class: 'dato', text: (m.correo ? T('pantalla.diceSerDe') + m.correo : T('pantalla.noDiceDeQuienEs')) + T('pantalla.ultimaNoticia') + (m.dia ? momentoEnElTexto(m.dia, m.dia, m.dia + 'T12:00:00Z', 'fecha', IDIOMA, 'UTC') : T('pantalla.sinFecha')) + ' · ' + (m.corridas == null ? T('pantalla.corridasSinContar') : m.corridas + (m.corridas === 1 ? T('pantalla.unaCorrida') : T('pantalla.corridas'))) }),
         el('span', { class: 'acc' }, persona, botonQueTrabaja('confirmar:' + m.maquina, T('pantalla.revisando'), { text: T('pantalla.confirmar') }, function () { return confirmarMaquina(s, d, m.maquina, valorDe(persona)); }, { muestraSuError: true }),
           botonQueTrabaja('no-es:' + m.maquina, T('pantalla.revisando'), { class: 'sec', text: T('pantalla.noEsDelEquipo') }, function () { return ocultarMaquina(s, d, m.maquina, 'not_team'); }, { muestraSuError: true })));
       if (mia) li.appendChild(resultadoDeLaFila(s));
@@ -2381,7 +2406,7 @@ ${trabajandoJs}
       var ol = el('ul', { class: 'renglones' });
       ocultas.forEach(function (m) {
         var oli = el('li', {}, el('span', { class: 'quien', text: m.maquina }),
-          el('span', { class: 'dato', text: T(m.razon === 'not_team' ? 'pantalla.noEsDelEquipoDato' : 'pantalla.ocultaDato') + T('pantalla.ocultadaPor') + (m.por || T('pantalla.sinDato')) + T('pantalla.el') + (m.el || T('pantalla.sinFecha')) }),
+          el('span', { class: 'dato', text: T(m.razon === 'not_team' ? 'pantalla.noEsDelEquipoDato' : 'pantalla.ocultaDato') + T('pantalla.ocultadaPor') + (m.por || T('pantalla.sinDato')) + T('pantalla.el') + (m.el ? momentoEnElTexto(m.el, m.el, m.el + 'T12:00:00Z', 'fecha', IDIOMA, 'UTC') : T('pantalla.sinFecha')) }),
           el('span', { class: 'acc' }, botonQueTrabaja('mostrar:' + m.maquina, T('pantalla.revisando'), { class: 'sec', text: T('pantalla.mostrar') }, function () { return ocultarMaquina(s, d, m.maquina, 'show'); }, { muestraSuError: true })));
         ol.appendChild(oli);
       });
@@ -4727,7 +4752,7 @@ ${trabajandoJs}
     if (ex.productosEnlace) prod.appendChild(el('p', {}, el('a', { class: 'enlace-fuerte', href: ex.productosEnlace, text: T('pantalla.abrirLaListaDeLa') })));
     // cómo se actualizan depende de la opción: «solas» sólo con update.apply auto; de fábrica, cada máquina pregunta
     var act = porId.actualizacion && esObjeto(porId.actualizacion.borrador) && esObjeto(porId.actualizacion.borrador.update) ? porId.actualizacion.borrador.update.apply : null;
-    var ver = tablaDeMirar(T('pantalla.queVersionDelArnesTiene'), T(act === 'auto' ? 'pantalla.laQueInformoCadaUna' : 'pantalla.laQueInformoCadaUnaPregunta'), (ex.versiones || []).map(function (v) { return { maquina: v.maquina, persona: v.persona || T('pantalla.sinConfirmar'), version: v.version, dia: v.diaTexto, texto: v.texto }; }), [['maquina', T('pantalla.maquina')], ['persona', T('pantalla.persona2')], ['version', T('pantalla.version2')], ['dia', T('pantalla.ultimaNoticia2')], ['texto', T('pantalla.estado')]], 'versiones');
+    var ver = tablaDeMirar(T('pantalla.queVersionDelArnesTiene'), T(act === 'auto' ? 'pantalla.laQueInformoCadaUna' : 'pantalla.laQueInformoCadaUnaPregunta'), (ex.versiones || []).map(function (v) { return { maquina: v.maquina, persona: v.persona || T('pantalla.sinConfirmar'), version: v.version, dia: momentoEnElTexto(v.diaTexto, v.dia, v.momento || (v.dia ? v.dia + 'T12:00:00Z' : null), 'fecha', IDIOMA, v.momento ? undefined : 'UTC'), texto: v.estado === 'sin_noticias' ? momentoEnElTexto(v.texto, v.dia, v.momento || (v.dia ? v.dia + 'T12:00:00Z' : null), 'fecha', IDIOMA, v.momento ? undefined : 'UTC') : v.texto }; }), [['maquina', T('pantalla.maquina')], ['persona', T('pantalla.persona2')], ['version', T('pantalla.version2')], ['dia', T('pantalla.ultimaNoticia2')], ['texto', T('pantalla.estado')]], 'versiones');
     if (ex.versionesMotivo) ver.appendChild(aviso('bad', T('pantalla.noSePudoLeerLo'), ex.versionesMotivo));
     var tablas = { productos: prod, versiones: ver };
     if (ex.contenido !== undefined) tablas.contenido = tablaDeContenido(ex.contenido);
@@ -4824,6 +4849,6 @@ module.exports = {
   extrasDeAprobaciones, nombreDeMaquina,
   SECCIONES, seccionPorId, loadReader, PLATFORM_SINCE, lectorSabe, formatJson, remoteOf, TEAM_REPOS_SINCE, MERGE_SUITES_SINCE, MODELS_SINCE, MODEL_LEVELS_SINCE, CODEX_REVIEWERS_SINCE, MODEL_PROVIDERS_SINCE, ESTIMATES_SINCE, CONTEXT_NOTICE_SINCE, DEEP_REVIEW_SINCE, REVIEW_RUNNER_SINCE, PLAN_REVIEW_SINCE, DEEP_REVIEW_MATRIX_SINCE, REVIEW_SEVERITY_SINCE, WEEKLY_REVIEW_SINCE, STORY_INDEX_SINCE, WAIT_NOTICE_SINCE, COVERAGE_SINCE, REVIEW_SINCE, STACK_SINCE, RESPONSE_SINCE, APPROVALS_SINCE, QA_SINCE, GUARD_SINCE, COORDINATION_SINCE, SWITCHES_SINCE, SITE_SINCE, SESSION_NAMES_SINCE, OFFICE_SINCE, SHORT_PATH_SINCE, SIGNATURE_LIST_SINCE, LOCAL_COMMIT_SINCE, WAIT_NOTICE_ENABLED_SINCE, WAIT_NOTICE_OWNER_SINCE, WAIT_NOTICE_PEER_SINCE, DELEGATED_LIST_SINCE, OWNER_ONLY_SINCE, LEVELS_SINCE, TIME_TRACKING_SINCE, NOTIFY_SINCE, timeTrackingLayer, PACK_BLOCKS_SINCE, packBlocksLayer, capaQueSube, clavesQuePidenVersion, pedidasDelPerfil, direccionDelSitio, leerPerfil, estadoDelPerfil, origenDe, nombresDeLaLista, diferenciaDeJson, cambiaHoras, cambiaAvisos, cambiaLaCapa, rutasDeHoras, versionQuePide, versionAtLeast, profileGateProblem, packsListGateProblem, teamProfileGateProblem,
   problemasDeSeccion, problemasDelTope, sinPipelinePorRegla, queHacePorRegla, hojasAjenas, modelosDeHoy, motivoDeHoy, estimacionesDeHoy, modelosEnNiveles, equivalenciasDe, proveedoresDe,
-  thresholdsParse, aplicarSeccion, revisar, versionesDeMaquinas, paridadPorProducto, ramaDePropuesta, tituloDePropuesta, cuerpoDePropuesta, pantalla, diferencia, reaplicar, versionDeTexto,
+  thresholdsParse, aplicarSeccion, revisar, versionesDeMaquinas, momentoEnElTexto, paridadPorProducto, ramaDePropuesta, tituloDePropuesta, cuerpoDePropuesta, pantalla, diferencia, reaplicar, versionDeTexto,
   SIN_NOTICIAS_DIAS, CLAVES_DEL_REPO, lectorDeClave, reemplazarBloque, revisarClaveDelRepo, idDeRepo, urlDeRepo,
 };
