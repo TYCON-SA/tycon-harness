@@ -601,11 +601,18 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   const sube = nombresNuevos(cambio('scripts/metrics/x.js', ["const h = 'github.com';"], ["const h = 'github.com';", "const g = 'gitlab.com';"]), names, core);
   assert.deepStrictEqual([...new Set(sube.map((x) => x.archivo))], ['scripts/metrics/x.js'], 'una línea más que nombra una plataforma sí frena');
   assert.ok(sube.some((x) => x.linea === "const g = 'gitlab.com';"), 'el rojo trae la línea nueva');
+  // una traducción nombra lo que nombra su original en castellano, y no más
+  const enOriginal = fs.readFileSync(path.join(ROOT, 'guides', 'ci-gate.md'), 'utf8').split('\n').filter((l) => new RegExp(`\\b(${names.join('|')})\\b`, 'i').test(l)).length;
+  assert.ok(enOriginal > 0, 'guides/ci-gate.md nombra alguna plataforma');
+  const traduccion = (n) => Array.from({ length: n }, (_, i) => ({ archivo: 'guides/ci-gate.en.md', linea: `GitHub ${i}` }));
+  assert.deepStrictEqual(traduccionesDentroDeSuOriginal(traduccion(enOriginal), names), [], 'tantas como el original: no suma');
+  assert.strictEqual(traduccionesDentroDeSuOriginal(traduccion(enOriginal + 1), names).length, enOriginal + 1, 'más que el original: frena');
+  assert.strictEqual(traduccionesDentroDeSuOriginal([{ archivo: 'guides/nueva.en.md', linea: 'GitHub' }], names).length, 1, 'sin original: frena');
   // el diff real de la historia
   const real = diffReal();
   // sin base no hay diff que mirar: no medido, nunca verde
   if (real === null) { t.skip('no medido: no hay base para el diff (ni TYCON_DIFF_BASE, ni rama de arriba, ni origin/main, ni main)'); return; }
-  const malos = nombresNuevos(real, names, core);
+  const malos = traduccionesDentroDeSuOriginal(nombresNuevos(real, names, core), names);
   assert.deepStrictEqual(malos, [], malos.map((x) => `${x.archivo}: ${x.linea}`).join('\n'));
   const neutral = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'ci', 'check-core-neutrality.js'), '--repo', ROOT], { cwd: ROOT, encoding: 'utf8' });
   assert.strictEqual(neutral.status, 0, neutral.stdout + neutral.stderr);
@@ -1250,6 +1257,24 @@ function diffReal() {
 const EXCLUIDOS = ['pipelines/operations/github/README.md', 'pipelines/operations/examples/operations.json'];
 
 /** Las líneas agregadas a un archivo del núcleo que nombran una plataforma. */
+/**
+ * Una guía en inglés (`x.en.md`) nombra las plataformas que nombra su original en castellano (`x.md`): mientras no
+ * pase de las líneas del original que nombran una, la traducción no suma ningún nombre al núcleo.
+ */
+function traduccionesDentroDeSuOriginal(malos, names) {
+  const re = new RegExp(`\\b(${names.join('|')})\\b`, 'i');
+  const porArchivo = new Map();
+  for (const m of malos) porArchivo.set(m.archivo, [...(porArchivo.get(m.archivo) || []), m]);
+  const out = [];
+  for (const [archivo, lineas] of porArchivo) {
+    const original = /\.en\.md$/.test(archivo) ? path.join(ROOT, archivo.replace(/\.en\.md$/, '.md')) : null;
+    let delOriginal = -1;
+    if (original && fs.existsSync(original)) delOriginal = fs.readFileSync(original, 'utf8').split('\n').filter((l) => re.test(l.replace(/\bintegrations\/[\w.-]+\//g, ''))).length;
+    if (lineas.length > delOriginal) out.push(...lineas);
+  }
+  return out;
+}
+
 function nombresNuevos(diff, names, core) {
   const re = new RegExp(`\\b(${names.join('|')})\\b`, 'i');
   // por archivo: las líneas que entran y nombran una plataforma, y cuántas de esas salen. Cambiar o mover una línea que
