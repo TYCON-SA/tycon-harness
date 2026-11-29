@@ -598,3 +598,16 @@ test('8.131 T33b Rescue_LocalIndexDryRun_NotGreen: en seco, un índice local al 
   assert.equal(fs.existsSync(path.join(d, '.engram', 'manifest.json')), false, 'en seco no se escribe nada');
   fs.rmSync(L.raiz, { recursive: true, force: true });
 });
+
+// engram 3.0 rechaza la edición que no dice de qué proyecto es la observación (400) o que nombra otro (409): la edición
+// lleva el nombre tal como está guardado, codificado para ir en la dirección.
+test('cada edición nombra el proyecto de la observación (expected_project)', SKIP, async () => {
+  const L = lab();
+  db(L, [{ id: 'o1', project: 'mi&p|roy', sync_id: 's1' }]);
+  repo(L, 'Repo', { pin: 'mi&p|roy' });
+  const api = fakeApi(L, 'ok'); fakeEngram(L, 'exports', ['s1']);
+  const r = correr(L, api); api.close();
+  assert.equal(r.status, 0, r.stderr);
+  assert.deepEqual(r.patches, ['/observations/o1?expected_project=mi%26p%7Croy'], 'la edición sin el proyecto la 3.x la rechaza');
+  fs.rmSync(L.raiz, { recursive: true, force: true });
+});

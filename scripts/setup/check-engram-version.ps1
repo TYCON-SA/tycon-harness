@@ -4,7 +4,9 @@
 # Ver el header de la versión .sh para el porqué (las memorias se comparten por git; si
 # una máquina escribe otro formato, el resto no las lee y NO da error).
 #
-# Actualiza sola a la versión del equipo con `go install ...@vX.Y.Z`, que es el método
+# Actualiza sola a la versión del equipo con engram-upgrade.js (al lado de este guion): respalda la base y el
+# ejecutable, cuenta la memoria antes y después e instala el número exacto con su huella; con una sesión abierta no
+# toca nada y da el comando. Sin Node o sin ese guion queda el camino de antes, `go install ...@vX.Y.Z`, el método
 # que usa el equipo en Windows (onboarding/new-dev-harness-setup.md paso 5a) y el que
 # recomienda el README oficial de engram: los binarios prebuilt no están firmados y
 # Windows Defender los marca como falso positivo, así que se compila local.
@@ -84,6 +86,21 @@ try {
     $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
     $pinFile = Join-Path (Split-Path -Parent (Split-Path -Parent $scriptDir)) 'engram-version'
 
+    # la alarma de una actualización que perdió memoria (la deja engram-upgrade.js): en CADA arranque hasta --restore o --acknowledge
+    $tyconHomeLib = Join-Path (Join-Path $scriptDir 'harness') 'tycon-home.js'
+    if (Test-Path $tyconHomeLib) {
+        try {
+            $alarmFile = (& node -e 'process.stdout.write(require("path").join(require(process.argv[1]).stateDir(), "engram-upgrade-alarm.json"))' $tyconHomeLib 2>$null | Out-String).Trim()
+            if ($alarmFile -and (Test-Path $alarmFile)) {
+                $alarm = Get-Content $alarmFile -Raw | ConvertFrom-Json
+                Write-Host "🛑 tycon: la última actualización de engram en esta máquina PERDIÓ memoria o no pudo abrir la base:"
+                Write-Host "   $($alarm.motivo)"
+                Write-Host "   Para volver: $($alarm.volver)"
+                Write-Host "   Si ya lo revisaste: node `"$(Join-Path $scriptDir 'engram-upgrade.js')`" --acknowledge"
+            }
+        } catch { }
+    }
+
     if (-not (Test-Path $pinFile)) { exit 0 }
     if (-not (Get-Command engram -ErrorAction SilentlyContinue)) { exit 0 }
 
@@ -101,8 +118,12 @@ try {
     $local = Get-Semver $localRaw
     if (-not $local) { exit 0 }
 
-    $goPkg = 'github.com/Gentleman-Programming/engram/cmd/engram'
+    # cuando la versión mayor pasa de la primera, el paquete de Go la lleva en la ruta (/v2, /v3…): sin ella `go install` no la encuentra
+    $goPkg = if ($pin.Major -ge 2) { "github.com/Gentleman-Programming/engram/v$($pin.Major)/cmd/engram" } else { 'github.com/Gentleman-Programming/engram/cmd/engram' }
     $cmd = "go install $goPkg@v$pin"
+    $upgrader = Join-Path $scriptDir 'engram-upgrade.js'
+    $hasUpgrader = (Test-Path $upgrader) -and [bool](Get-Command node -ErrorAction SilentlyContinue)
+    if ($hasUpgrader) { $cmd = "node `"$upgrader`" --to $pin   (con las sesiones de Claude Code y de Codex cerradas)" }
     $needsUpgrade = $false
 
     # --- A · DRIFT ---
@@ -133,12 +154,18 @@ try {
 
         $canAuto = ($env:TYCON_ENGRAM_AUTO_UPGRADE -ne '0') -and
                    (-not $alreadyFailed) -and
-                   $goBin -and $engramPath -and
-                   ($engramPath -like (Join-Path $goBin 'bin\engram*'))
+                   ($hasUpgrader -or ($goBin -and $engramPath -and
+                   ($engramPath -like (Join-Path $goBin 'bin\engram*'))))
 
-        if (-not $canAuto) {
+        if ($hasUpgrader) {
+            # este chequeo no lanza la actualización: corre al arrancar una sesión, cuando la misma sesión levanta su
+            # servidor de engram, y migrar la base en ese momento es justo lo que no se puede
+            Write-Host "   Para actualizar sin perder memoria, cerrá las sesiones de Claude Code y de Codex y corré en una terminal:"
+            Write-Host "       node `"$upgrader`" --to $pin"
+            Write-Host "   (respalda la base, la cuenta antes y después, y con --restore vuelve atrás)"
+        } elseif (-not $canAuto) {
             Write-Host "   Actualizá cuando puedas: $cmd"
-            if (-not $goBin) { Write-Host "   (necesitás Go — ver onboarding/new-dev-harness-setup.md paso 0)" }
+            if (-not $goBin -and -not $hasUpgrader) { Write-Host "   (necesitás Go — ver onboarding/new-dev-harness-setup.md paso 0)" }
         } else {
             Write-Host "   Actualizando sola a la $pin (compila, puede tardar un poco)…"
             $ok = $false

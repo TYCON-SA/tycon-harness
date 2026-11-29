@@ -129,8 +129,20 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa l
    A6. PRENDER engram. Puede intentar instalar sqlite3 con winget: si Windows pide administrador, lo cancelo. Sin
        sqlite3 engram anda igual; sólo no corren dos de los chequeos de salud de la memoria.
    Nota: la memoria viaja en los commits sólo en los repos que tienen un archivo .engram-project
-   (~/.claude/tycon-harness/guides/integrations/engram-workflow.md). Cuando el equipo cambie de versión, el arranque lo avisa; con el
-   binario suelto se actualiza a mano, repitiendo A2 y A3 con el número nuevo.
+   (~/.claude/tycon-harness/guides/integrations/engram-workflow.md).
+   CUANDO EL EQUIPO CAMBIE DE VERSIÓN (el arranque lo avisa): no se repite este paso. Lo hace un guion que respalda
+   la memoria, la cuenta antes y después, y vuelve atrás si algo baja. PARÁ y decime que cierre TODAS las sesiones de
+   Claude Code y de Codex y que en una terminal corra:
+       node "$env:USERPROFILE\.claude\tycon-harness\scripts\setup\engram-upgrade.js" --status
+   (mira y no cambia nada: dice cuánta memoria hay, cuánta ya está en los repos y cuánta vive sólo en esta máquina) y
+   después:
+       node "$env:USERPROFILE\.claude\tycon-harness\scripts\setup\engram-upgrade.js"
+   Esperado: termina con «✓ engram <número> instalado, con la memoria contada completa» y el lugar del respaldo.
+   Antes del setup, el plugin nuevo de Claude Code necesita jq y curl: curl.exe ya viene con Windows; jq, con
+   winget install jqlang.jq (si Windows pide administrador, lo cancelo y te aviso).
+   Después corre engram setup claude-code (contesta que sí) y abre las sesiones de nuevo. Si en cualquier momento
+   dice 🛑 o ⛔, PARÁ: que no siga usando engram, que corra el mismo comando con --restore (deja el ejecutable, la
+   base y el plugin como estaban, sin borrar nada) y que mande la salida completa en el pedido o issue del arnés.
 
 B. codegraph — índice del código, para que el agente encuentre las cosas sin leer archivo por archivo. No pide cuenta.
    Se instala con npm en mi usuario, sin administrador. El equipo no fija versión: el instalador baja la última.

@@ -1,0 +1,104 @@
+#!/usr/bin/env bash
+# check-engram-version-command.test.sh — el chequeo del arranque no actualiza engram por su cuenta: da el comando del
+# guion que respalda, y repite la alarma de una actualización que perdió memoria hasta que se resuelve.
+#
+# La falla que caza: el chequeo actualizaba engram solo al arrancar una sesión (brew o go), sin respaldo y justo cuando
+# esa sesión levanta su servidor de engram; desde la 3.x la base se migra al abrirla, y eso puede perder memoria que vive
+# sólo en esa máquina. Además sugería `brew trust`, que el dueño del arnés no autoriza. Y un rojo de memoria perdida que
+# sale una sola vez se pierde.
+# Lo que fija: con engram-upgrade.js al lado, el chequeo muestra su comando con el número del equipo y NO lo lanza; nunca
+# nombra `brew trust`; la alarma sale en cada arranque, con la vuelta atrás y el --acknowledge; sin el guion, la ruta de
+# `go install` lleva la versión mayor (/v3); y el par de Windows hace lo mismo.
+# Cómo mide: un árbol de laboratorio con el chequeo, sus bibliotecas, un `engram-version` de juguete y un engram-upgrade.js
+# de mentira que anota si lo llamaron. `env -i`, HOME de laboratorio, engram de mentira.
+# Correr: bash scripts/tests/check-engram-version-command.test.sh   (~4 s)
+
+set -uo pipefail
+RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
+T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+FALLOS=0; TOTAL=0
+ok() { TOTAL=$((TOTAL+1)); echo "✅ check-engram-version-command: $1"; }
+no() { TOTAL=$((TOTAL+1)); FALLOS=$((FALLOS+1)); echo "❌ check-engram-version-command: $1"; }
+
+ARBOL="$T/arbol"
+mkdir -p "$ARBOL/scripts/setup" "$T/bin"
+cp "$RAIZ/scripts/setup/check-engram-version.sh" "$RAIZ/scripts/setup/check-engram-version.ps1" "$ARBOL/scripts/setup/"
+cp -R "$RAIZ/scripts/setup/harness" "$ARBOL/scripts/setup/harness"
+cp -R "$RAIZ/scripts/lib" "$ARBOL/scripts/lib"
+printf '# de juguete\n9.9.9\n' > "$ARBOL/engram-version"
+printf '#!/bin/sh\necho "engram 1.20.0"\n' > "$T/bin/engram"; chmod +x "$T/bin/engram"
+ln -s "$(command -v node)" "$T/bin/node"
+ln -s "$(command -v python3)" "$T/bin/python3"
+printf 'require("fs").appendFileSync(%s, process.argv.slice(2).join(" ") + "\\n");\n' \
+  "$(node -e 'console.log(JSON.stringify(process.argv[1]))' "$T/upgrader.log")" > "$ARBOL/scripts/setup/engram-upgrade.js"
+
+correr() { # <casa> [VAR=valor…] → corre el chequeo de bash; deja SAL
+  local casa="$1"; shift
+  mkdir -p "$casa"
+  SAL="$(env -i HOME="$casa" PATH="$T/bin:/usr/bin:/bin" "$@" bash "$ARBOL/scripts/setup/check-engram-version.sh" 2>&1)"
+}
+alarma() { # <casa> → deja la alarma de una actualización que perdió memoria en la carpeta del estado de esa casa
+  mkdir -p "$1/.claude/.tycon-pipeline"
+  printf '{"motivo":"BAJÓ LA MEMORIA CONTADA (observaciones: 3 → 2)","volver":"node x/engram-upgrade.js --restore \\"/r\\""}\n' \
+    > "$1/.claude/.tycon-pipeline/engram-upgrade-alarm.json"
+}
+
+# ── T1: atrasado: da el comando del guion con el número del equipo, no lo lanza, no nombra brew trust ──
+: > "$T/upgrader.log"; correr "$T/h1"
+if [ ! -s "$T/upgrader.log" ] && printf '%s\n' "$SAL" | grep 'engram-upgrade.js" --to 9.9.9' >/dev/null \
+   && printf '%s\n' "$SAL" | grep "cerrá las sesiones" >/dev/null && ! printf '%s\n' "$SAL" | grep -i "brew trust" >/dev/null \
+   && [ ! -e "$T/h1/.claude/.tycon-pipeline/.tycon-engram-upgrade-failed" ]; then
+  ok "T1 atrasado: da el comando del guion y no lo lanza (sin brew trust, sin marca de falla)"
+else
+  no "T1 esperaba el comando, ninguna llamada y ninguna marca — llamadas: $(cat "$T/upgrader.log") — salida: $SAL"
+fi
+
+# ── T2: la alarma sale en cada arranque, con la vuelta atrás y el --acknowledge ──
+alarma "$T/h2"
+correr "$T/h2"; PRIMERA="$SAL"; correr "$T/h2"
+if printf '%s\n%s\n' "$PRIMERA" "$SAL" | grep -c "PERDIÓ memoria" | grep -x 2 >/dev/null \
+   && printf '%s\n' "$SAL" | grep "observaciones: 3 → 2" >/dev/null && printf '%s\n' "$SAL" | grep -- "--restore" >/dev/null \
+   && printf '%s\n' "$SAL" | grep -- "--acknowledge" >/dev/null; then
+  ok "T2 la alarma de memoria perdida sale en cada arranque, con la vuelta atrás y el --acknowledge"
+else
+  no "T2 esperaba la alarma dos veces, con --restore y --acknowledge — salidas: $PRIMERA / $SAL"
+fi
+
+# ── T3: la alarma sale aunque la versión ya coincida con la del equipo ──
+printf '#!/bin/sh\necho "engram 9.9.9"\n' > "$T/bin/engram"
+alarma "$T/h3"; correr "$T/h3"
+if printf '%s\n' "$SAL" | grep "PERDIÓ memoria" >/dev/null; then
+  ok "T3 con la versión ya igual a la del equipo, la alarma sigue saliendo"
+else
+  no "T3 esperaba la alarma con la versión igual — salida: $SAL"
+fi
+printf '#!/bin/sh\necho "engram 1.20.0"\n' > "$T/bin/engram"
+
+# ── T4: sin el guion, la ruta de go install lleva la versión mayor ──
+mv "$ARBOL/scripts/setup/engram-upgrade.js" "$T/upgrader.js.aparte"
+GP="$T/gopath"; mkdir -p "$GP/bin" "$T/gobin"; cp "$T/bin/engram" "$GP/bin/engram"
+printf '#!/bin/sh\n[ "$1 $2" = "env GOPATH" ] && echo "%s"\nexit 0\n' "$GP" > "$T/gobin/go"; chmod +x "$T/gobin/go"
+SAL="$(env -i HOME="$T/h4" PATH="$GP/bin:$T/gobin:$T/bin:/usr/bin:/bin" TYCON_ENGRAM_AUTO_UPGRADE=0 bash "$ARBOL/scripts/setup/check-engram-version.sh" 2>&1)"
+if printf '%s\n' "$SAL" | grep "go install github.com/Gentleman-Programming/engram/v9/cmd/engram@v9.9.9" >/dev/null; then
+  ok "T4 sin el guion, go install usa la ruta con la versión mayor"
+else
+  no "T4 esperaba …/engram/v9/cmd/engram@v9.9.9 — salida: $SAL"
+fi
+mv "$T/upgrader.js.aparte" "$ARBOL/scripts/setup/engram-upgrade.js"
+
+# ── T5: el par de Windows hace lo mismo (con el pwsh de esta máquina; sin pwsh: NO MEDIDO) ──
+if command -v pwsh >/dev/null 2>&1; then
+  : > "$T/upgrader.log"; alarma "$T/h5"
+  SAL="$(env -i HOME="$T/h5" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+  if [ ! -s "$T/upgrader.log" ] && printf '%s\n' "$SAL" | grep 'engram-upgrade.js" --to 9.9.9' >/dev/null \
+     && printf '%s\n' "$SAL" | grep "PERDIÓ memoria" >/dev/null && ! printf '%s\n' "$SAL" | grep -i "brew trust" >/dev/null; then
+    ok "T5 el chequeo de Windows da el comando sin lanzarlo y muestra la alarma"
+  else
+    no "T5 esperaba el comando, la alarma y ninguna llamada — llamadas: $(cat "$T/upgrader.log") — salida: $SAL"
+  fi
+else
+  echo "– check-engram-version-command: T5 sin pwsh en esta máquina: NO MEDIDO"
+fi
+
+echo "check-engram-version-command: $((TOTAL-FALLOS))/$TOTAL"
+[ "$FALLOS" = 0 ]

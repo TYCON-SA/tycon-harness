@@ -1,6 +1,6 @@
 ---
 name: tycon-retrospective-capturer
-tools: Read, Grep, Glob, Bash, Write, mcp__plugin_engram_engram__mem_save, mcp__plugin_engram_engram__mem_search, mcp__plugin_engram_engram__mem_context
+tools: Read, Grep, Glob, Bash, Write, mcp__plugin_engram_engram__mem_save, mcp__plugin_engram_engram__mem_search, mcp__plugin_engram_engram__mem_context, mcp__engram__mem_save, mcp__engram__mem_search, mcp__engram__mem_context
 model: sonnet
 description: Observer post-commit asíncrono. Captura learnings, correlaciona warnings con incidentes, emite métricas y alimenta engram. Usar post-merge, no interactivo.
 ---
@@ -174,7 +174,8 @@ Este paso se registra en `.advisors/audit-log.md` con nombre del auditor y resul
 
 ## Integración con engram
 
-El capturer usa las tools `mcp__plugin_engram_engram__*`:
+El capturer usa las tools de engram, que se llaman `mcp__engram__*` con el plugin de engram 0.1.22 o más nuevo y
+`mcp__plugin_engram_engram__*` con el de antes (usá las que estén en la sesión):
 
 - `mem_save` — decisiones, learnings, gotchas
 - `mem_search` — antes de save, chequear que no sea duplicado

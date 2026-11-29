@@ -55,6 +55,15 @@ if ! { [[ -f "$SCRIPT_DIR/../lib/state-dir.sh" ]] && . "$SCRIPT_DIR/../lib/state
 STAMP_DIR="$(tycon_logs_dir)"
 LEGACY_MARK="$(tycon_claude_dir)/.tycon-engram-upgrade-failed"
 
+# La alarma de una actualización que perdió memoria (la deja engram-upgrade.js): se muestra en CADA arranque hasta que se
+# vuelve con --restore o una persona la da por revisada con --acknowledge. Un rojo que sale una sola vez se pierde.
+ALARM_FILE="$(node -e 'process.stdout.write(require("path").join(require(process.argv[1]).stateDir(), "engram-upgrade-alarm.json"))' "$SCRIPT_DIR/harness/tycon-home.js" 2>/dev/null || true)"
+if [[ -n "$ALARM_FILE" && -f "$ALARM_FILE" ]]; then
+  echo "🛑 tycon: la última actualización de engram en esta máquina PERDIÓ memoria o no pudo abrir la base:"
+  node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log("   " + a.motivo); console.log("   Para volver: " + a.volver); console.log("   Si ya lo revisaste: node " + JSON.stringify(process.argv[2]) + " --acknowledge")' \
+    "$ALARM_FILE" "$SCRIPT_DIR/engram-upgrade.js" 2>/dev/null || echo "   (ver $ALARM_FILE)"
+fi
+
 [[ -f "$PIN_FILE" ]] || exit 0
 command -v python3 >/dev/null 2>&1 || exit 0
 
@@ -190,7 +199,16 @@ PYEOF
 [[ -f "$SENTINEL" ]] || exit 0
 
 TARGET="$(cat "$SENTINEL" 2>/dev/null || true)"
-GOPKG="github.com/Gentleman-Programming/engram/cmd/engram"
+# cuando la versión mayor pasa de la primera, el paquete de Go la lleva en la ruta (/v2, /v3…): sin ella `go install` no la encuentra
+MAJOR="${TARGET%%.*}"
+if [[ "$MAJOR" =~ ^[0-9]+$ ]] && (( MAJOR >= 2 )); then GOPKG="github.com/Gentleman-Programming/engram/v$MAJOR/cmd/engram"
+else GOPKG="github.com/Gentleman-Programming/engram/cmd/engram"; fi
+# El que actualiza de verdad: respalda la base y el ejecutable, cuenta la memoria antes y después e instala el número
+# exacto (Homebrew, Go o el archivo publicado). Este chequeo NO lo lanza: corre al arrancar una sesión, cuando la misma
+# sesión está levantando su servidor de engram, y migrar la base en ese momento es justo lo que no se puede. Da el
+# comando, para correrlo con las sesiones cerradas. Sin Node o sin el guion queda el camino de antes.
+UPGRADER="$SCRIPT_DIR/engram-upgrade.js"
+HAS_UPGRADER=0; command -v node >/dev/null 2>&1 && [[ -f "$UPGRADER" ]] && HAS_UPGRADER=1
 FAILED_STAMP="$STAMP_DIR/.tycon-engram-upgrade-failed"
 # la marca, de la carpeta de hoy o, si ahí no está, de la de siempre: la pudo dejar una versión anterior
 failed_mark() { local m; m="$(cat "$FAILED_STAMP" 2>/dev/null)"; [[ -n "$m" ]] || m="$(cat "$LEGACY_MARK" 2>/dev/null)"; printf '%s' "$m"; }
@@ -223,6 +241,10 @@ else
   CMD="go install $GOPKG@v$TARGET"
 fi
 
+# con el guion, el comando que se le muestra a la persona es el suyo (salvo el cask viejo, que primero se migra)
+if [[ "$HAS_UPGRADER" == "1" && "$METHOD" != "cask-legacy" ]]; then
+  CMD="node \"$UPGRADER\" --to $TARGET   (con las sesiones de Claude Code y de Codex cerradas)"
+fi
 fallback_manual() {
   echo "   Actualizá cuando puedas: $CMD"
   [[ "$METHOD" == "unknown" ]] && \
@@ -231,7 +253,7 @@ fallback_manual() {
 }
 
 [[ "${TYCON_ENGRAM_AUTO_UPGRADE:-1}" == "0" ]] && fallback_manual
-[[ "$METHOD" == "unknown" ]] && fallback_manual
+[[ "$METHOD" == "unknown" && "$HAS_UPGRADER" != "1" ]] && fallback_manual
 
 # ------------------------------------------------------------
 # Migración automática cask (abandonado) → fórmula (viva).
@@ -298,23 +320,24 @@ if [[ "$(failed_mark)" == "$TARGET" ]]; then
   fallback_manual
 fi
 
+if [[ "$HAS_UPGRADER" == "1" ]]; then
+  echo "   Para actualizar sin perder memoria, cerrá las sesiones de Claude Code y de Codex y corré en una terminal:"
+  echo "       node \"$UPGRADER\" --to $TARGET"
+  echo "   (respalda la base, la cuenta antes y después, y con --restore vuelve atrás)"
+  exit 0
+fi
+
 echo "   Actualizando sola a la $TARGET (puede tardar un par de minutos)…"
 
 UPGRADE_OK=0
-UNTRUSTED_TAP=0
 if [[ "$METHOD" == "go" ]]; then
   GOFLAGS='' go install "$GOPKG@v$TARGET" >/dev/null 2>&1 && UPGRADE_OK=1
 else
   brew update >/dev/null 2>&1
-  # Homebrew moderno se NIEGA a cargar casks de taps de terceros hasta que el usuario
-  # los marca como confiables (`brew trust`). engram vive en gentleman-programming/tap,
-  # así que esto le pasa a TODA máquina de Mac del equipo la primera vez. No lo podemos
-  # resolver solos: marcar un tap como confiable es una decisión de seguridad del dueño
-  # de la máquina, no de un script que corre al arrancar la sesión. Se detecta y se pide.
-  BREW_OUT="$(brew upgrade gentleman-programming/tap/engram 2>&1)" && UPGRADE_OK=1
-  if [[ "$UPGRADE_OK" != "1" ]] && grep -qi "untrusted tap\|brew trust" <<< "$BREW_OUT"; then
-    UNTRUSTED_TAP=1
-  fi
+  # Homebrew moderno se niega a cargar taps de terceros que no se marcaron como confiables (`brew trust`). Eso no se
+  # autoriza desde acá: marcar como confiable un repositorio de terceros es una decisión de seguridad de quien es dueño
+  # de la máquina. Con el guion de actualización se instala el archivo publicado; sin él, el aviso de abajo.
+  brew upgrade gentleman-programming/tap/engram >/dev/null 2>&1 && UPGRADE_OK=1
 fi
 
 NEW="$(engram version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
@@ -328,25 +351,14 @@ fi
 mkdir -p "$(dirname "$FAILED_STAMP")" 2>/dev/null
 echo "$TARGET" > "$FAILED_STAMP" 2>/dev/null
 
-if [[ "$UNTRUSTED_TAP" == "1" ]]; then
-  # Caso esperado la PRIMERA vez en cada Mac. No es un error del harness ni de engram.
-  echo "   ⚠ Homebrew no instala desde el repo de engram hasta que lo autorices (es de terceros)."
-  echo "   Corré esto UNA vez y listo — es el mismo repo del que ya lo tenías instalado:"
-  echo "       brew trust gentleman-programming/tap && brew upgrade gentleman-programming/tap/engram"
-  echo "   Después se actualiza sola de nuevo."
-  exit 0
-elif [[ "$UPGRADE_OK" != "1" ]]; then
-  echo "   ⚠ No se pudo actualizar sola."
+if [[ "$UPGRADE_OK" != "1" ]]; then
+  echo "   ⚠ No se pudo actualizar sola. Bajá la $TARGET de https://github.com/Gentleman-Programming/engram/releases"
 elif [[ "$METHOD" == "brew" ]]; then
-  # Sobre-disparo: `brew upgrade` de la fórmula no sabe de la versión del equipo, instala la
-  # última que tenga. Si el equipo eligió a propósito una versión ANTERIOR a la última,
-  # este camino no puede acertarle. Con Go sí (`@vX.Y.Z` es exacto).
+  # Sobre-disparo: `brew upgrade` de la fórmula no sabe de la versión del equipo, instala la última que tenga.
   echo "   ⚠ Homebrew instaló la ${NEW:-desconocida}, no la $TARGET (brew siempre pone la última)."
   echo "   Para la versión exacta: go install $GOPKG@v$TARGET"
 else
   echo "   ⚠ Quedó en la ${NEW:-desconocida}, no en la $TARGET."
 fi
 echo "   No lo reintento solo hasta que la versión del equipo cambie."
-exit 0
-
 exit 0

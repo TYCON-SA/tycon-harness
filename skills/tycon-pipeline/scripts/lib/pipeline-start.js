@@ -1050,13 +1050,15 @@ function computeToolingExpected(repo, opts = {}) {
     const bin = findBinary(KNOWN_CLI.engram.bin);
     expected.push({
       name: 'engram',
-      mcp_prefix: 'mcp__plugin_engram_engram__',
+      mcp_prefix: 'mcp__engram__',
+      // el nombre del plugin viejo de engram (el que trae el servidor adentro): con ese plugin las herramientas se llaman así
+      mcp_prefix_alt: 'mcp__plugin_engram_engram__',
       why: 'protocolo de memoria persistente SIEMPRE activo (guides/integrations/engram-workflow.md) — el paso «Armar el plan» inyecta gotchas previos del repo y el cierre guarda session_summary',
       binary_found: bin,
       cli_fallback: KNOWN_CLI.engram.cli,
       fallback: 'run sin memoria persistente (el paso «Armar el plan» pierde las lecciones previas; el cierre no guarda summary)',
       raise_it: raisePlaybook(bin, KNOWN_CLI.engram),
-      if_unavailable: 'AVISAR al user en 1 línea ANTES de seguir: "engram MCP no disponible → este run pierde memoria persistente". Después seguir `raise_it` (el CLI engram cubre search/sync para este run).',
+      if_unavailable: 'Si no hay herramientas con ninguno de los dos prefijos: AVISAR al user en 1 línea ANTES de seguir: "engram MCP no disponible → este run pierde memoria persistente". Después seguir `raise_it` (el CLI engram cubre search/sync para este run).',
     });
   }
   expected.push({

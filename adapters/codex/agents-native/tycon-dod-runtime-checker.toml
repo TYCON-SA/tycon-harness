@@ -1,9 +1,10 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-dod-runtime-checker.md
-# source_sha256: 1c2de697aecaa51b77308420e622b6725ffed5e8d781b402f562fef976c4999d
+# source_sha256: f7d531e4689b77b9dc7772590706de75eab50e392b0ae4ef0fdffb1bc7d0bf16
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-dod-runtime-checker.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-dod-runtime-checker").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
+# ⚠️ ASIMETRÍA DECLARADA — servidor MCP "engram" NO se declara acá: Es el mismo servidor de memoria, con el nombre que le pone el plugin nuevo de engram en Claude Code (`engram setup claude-code` lo registra como `engram`). En Codex el arnés lo declara una sola vez, como `plugin_engram_engram`, con las mismas herramientas: el revisor lista los dos nombres para andar con el plugin viejo y con el nuevo.
 
 name = "tycon-dod-runtime-checker"
 description = "Verifica gates de DoD no code-level (smoke con curl real, CI verde, E2E real, URL por entorno). Invocar antes de pasar review a done, antes del commit-prep de UI nueva, o si piden validá DoD"

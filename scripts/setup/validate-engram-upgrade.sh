@@ -5,7 +5,10 @@
 # rojo, NO bumpees: propagarías una versión que parte la memoria del equipo en dos, y la
 # falla es silenciosa (nadie ve un error, simplemente dejan de aparecer memorias).
 #
-# Uso: TARGET=1.21.0 bash scripts/setup/validate-engram-upgrade.sh
+# Uso: TARGET=3.7.0 OLD_ENGRAM=~/.tycon/state/engram-backups/<carpeta>/engram bash scripts/setup/validate-engram-upgrade.sh
+#   OLD_ENGRAM: el ejecutable de la versión ANTERIOR (lo guarda engram-upgrade en su respaldo). Con él, el paso 5 mide que
+#   la versión anterior lee lo que escribió ésta, con una carpeta de datos propia: la base real no se toca. Hace falta
+#   cuando el índice pasó a la versión 2, que la versión anterior no escribe.
 set -uo pipefail
 FAIL=0
 ok(){ echo "  ✓ $1"; }
@@ -24,7 +27,7 @@ TARGET="${TARGET:-$(grep -vE '^#|^$' "$(dirname "$0")/../../engram-version" | he
 V="$(engram version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
 [ "$V" = "$TARGET" ] && ok "engram $V" || bad "esperaba $TARGET, hay ${V:-nada}"
 
-echo "== 2. leer chunks escritos por 1.12 (import) =="
+echo "== 2. leer los chunks que escribió la versión anterior (import) =="
 # El arnés, por la ubicación de este script; otros repos con memoria, por variable (nada escrito a mano).
 ARNES="$(cd "$(dirname "$0")/../.." && pwd)"
 # La variable está en inglés: el nombre viejo sigue valiendo hasta el retiro.
@@ -49,7 +52,7 @@ N="$(engram search --project tycon "harness" 2>/dev/null | grep -cE '^\[|#[0-9]+
 [ "${N:-0}" -gt 0 ] && ok "search encuentra $N resultados en 'tycon'" \
   || bad "search no devolvió nada — REVISAR ANTES DE PROPAGAR"
 
-echo "== 4. escribir con 1.20 y ver el formato del manifest =="
+echo "== 4. escribir con esta versión y ver el formato del índice =="
 # Un arnés que no lleva memoria —sin `.engram-project` y sin `.engram/`, como nace la copia pública— no
 # tiene manifest que comparar. Sincronizar ahí le CREARÍA una memoria, y exigirle el manifest dejaría este guion en ROJO
 # siempre, con cualquier versión: un rojo que no dice nada tapa al que sí importa. Se dice y no se cuenta como rojo.
@@ -60,8 +63,40 @@ else
   OUT="$(cd "$ARNES" && engram sync --project tycon 2>&1)"
   echo "$OUT" | grep -iE "error|panic|failed" >/dev/null && bad "sync falló: $(echo "$OUT"|head -2)" || ok "sync escribió sin error"
   MV="$(python3 -c "import json;print(json.load(open('$ARNES/.engram/manifest.json'))['version'])" 2>/dev/null)"
-  [ "$MV" = "1" ] && ok "manifest sigue en version 1 (mismo formato que 1.12)" \
-    || bad "manifest cambió a version $MV — 1.20 NO es compatible, NO propagar"
+  # 1: el formato de siempre. 2: el que escribe engram 2.x/3.x cuando el proyecto tiene sesiones propias; la versión
+  # anterior no lo escribe, así que el paso 5 tiene que medir que lo lee. Otro número no se conoce: rojo.
+  case "$MV" in
+    1) ok "índice en versión 1 (el formato de siempre)" ;;
+    2) ok "índice en versión 2: el paso 5 mide que la versión anterior lo lee"; NECESITA_VIEJA=1 ;;
+    *) bad "manifest (el índice) en versión ${MV:-ilegible}: formato que no se conoce — NO propagar" ;;
+  esac
+fi
+
+echo "== 5. la versión anterior lee lo que escribió ésta =="
+# La prueba que decide si pueden convivir las dos versiones mientras el equipo actualiza: la anterior, con una carpeta de
+# datos vacía y propia (ENGRAM_DATA_DIR), importa los chunks del repo y encuentra las memorias. La base real no se abre.
+OLD_ENGRAM="${OLD_ENGRAM:-}"
+if [ -z "$OLD_ENGRAM" ]; then
+  if [ "${NECESITA_VIEJA:-0}" = "1" ]; then
+    bad "el índice está en versión 2 y no se midió que la versión anterior lo lea — corré de nuevo con OLD_ENGRAM=<ejecutable anterior>"
+  else
+    echo "  – sin OLD_ENGRAM: no se midió (con el índice en versión 1, los pasos 2 a 4 alcanzan) — NO MEDIDO, no es un ✓"
+  fi
+elif [ ! -x "$OLD_ENGRAM" ]; then
+  bad "OLD_ENGRAM=$OLD_ENGRAM no existe o no se puede ejecutar — no pude medir"
+elif [ ! -f "$ARNES/.engram/manifest.json" ]; then
+  echo "  – este repo no lleva memoria: no hay qué leer — NO MEDIDO, no es un ✓"
+else
+  DATOS="$(mktemp -d "${TMPDIR:-/tmp}/engram-vieja.XXXXXX")"
+  OUT="$(cd "$ARNES" && ENGRAM_DATA_DIR="$DATOS" "$OLD_ENGRAM" sync --import 2>&1)"; rc=$?
+  if [ "$rc" != 0 ] || echo "$OUT" | grep -iE "error|panic|failed|corrupt|unsupported" >/dev/null; then
+    bad "la versión anterior no importó: $(echo "$OUT" | head -2 | tr '\n' ' ')"
+  else
+    N="$(ENGRAM_DATA_DIR="$DATOS" "$OLD_ENGRAM" search --project tycon "harness" 2>/dev/null | grep -cE '^\[|#[0-9]+' || true)"
+    [ "${N:-0}" -gt 0 ] && ok "la versión anterior importó y encuentra $N resultados en 'tycon'" \
+      || bad "la versión anterior importó pero no encuentra nada — una máquina vieja dejaría de ver la memoria: NO propagar"
+  fi
+  rm -rf "$DATOS"
 fi
 
 echo

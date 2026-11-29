@@ -1,6 +1,6 @@
 ---
 name: tycon-dod-runtime-checker
-tools: Read, Grep, Glob, Bash, mcp__plugin_engram_engram__mem_save
+tools: Read, Grep, Glob, Bash, mcp__plugin_engram_engram__mem_save, mcp__engram__mem_save
 model: sonnet
 description: Verifica gates de DoD no code-level (smoke con curl real, CI verde, E2E real, URL por entorno). Invocar antes de pasar review a done, antes del commit-prep de UI nueva, o si piden validá DoD
 ---
