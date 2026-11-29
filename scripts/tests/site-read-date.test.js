@@ -67,3 +67,18 @@ test('L3 LecturaVieja_ConElDia — «leído» lleva el día cuando la lectura no
   const html = views.paginaInicio({ modelo: { ...m, generado: T0 - 30 * 3600000 }, quien: { rol: 'maintainer' }, ahora: T0, idioma: 'es' });
   assert.match(html, /leído <time[^>]*data-forma="fechaHora"/, 'la ficha lleva la fecha y la hora');
 });
+
+// A270 — la ficha de máquinas dice cuándo se leyó el buzón, no cuándo se armó el modelo.
+// 🔴 Falla con: «leído <ahora>» sobre una lectura del buzón de hace 30 horas (la bajada falló o se salteó).
+test('L4 Maquinas_LeidoDelBuzon_NoDelArmado — la hora de la lectura del buzón, con el día si es vieja', () => {
+  const m = modelo();
+  const leido = T0 - 30 * 3600000;
+  const conBuzon = { ...m, generado: T0, corridas: { estado: 'medido', codigo: null, fecha: '2026-10-14', leido, lista: [] }, maquinasSinConfirmar: 1 };
+  const maq = views.inicioJson({ quien: { rol: 'maintainer' }, modelo: conBuzon, ahora: T0, idioma: 'es' }).filas.find((f) => f.clave === 'maquinas_sin_confirmar');
+  assert.ok(maq && maq.estado === 'medido', JSON.stringify(maq));
+  assert.strictEqual(maq.leido, leido, 'el momento de la lectura del buzón');
+  assert.strictEqual(maq.leidoConDia, true, 'de hace 30 horas: con el día');
+  // los declarados, que se leen en cada armado, siguen con el momento del modelo
+  const dec = views.inicioJson({ quien: { rol: 'maintainer' }, modelo: conBuzon, ahora: T0, idioma: 'es' }).filas.find((f) => f.clave === 'declarados_por_vencer');
+  assert.strictEqual(dec.leido, T0);
+});

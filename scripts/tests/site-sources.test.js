@@ -1177,3 +1177,25 @@ test('T48d Buzon_MientrasSePoneAlDia_NoReleeElEspejoEnCadaPasada', async () => {
     assert.strictEqual(f.modelo().corridas.estado, 'medido');
   } finally { fs.rmSync(dataDir, { recursive: true, force: true }); fs.rmSync(raiz, { recursive: true, force: true }); }
 });
+
+// A270 — la lectura de las corridas guarda su momento, y una pasada que no lee el buzón sirve la anterior con el suyo.
+// 🔴 Falla con: las corridas sin `leido`, y la ficha de máquinas de Inicio diciendo «leído <ahora>» (el momento del
+// último armado del modelo) sobre una lectura del buzón de hace horas.
+test('A270 Corridas_GuardanCuandoSeLeyo_YLaPasadaFallidaNoLoCambia — el momento de la lectura buena, no el del armado', async () => {
+  const raiz = tmp('site-a270-repo-');
+  const dataDir = tmp('site-a270-');
+  try {
+    repoConHilos(raiz);
+    let t = T0;
+    const { f } = fuentesConMemoria({ raiz, dataDir, pasadas: [{ bajados: 3 }, 'falla'], ahora: () => t });
+    await f.refrescar();
+    assert.strictEqual(f.modelo().corridas.estado, 'medido');
+    assert.strictEqual(f.modelo().corridas.leido, T0, 'la lectura buena guarda su momento');
+    t = T0 + 30 * HORA;
+    await f.refrescar();
+    const m = f.modelo();
+    assert.strictEqual(m.corridas.estado, 'medido', 'la pasada que falló sirve la lectura anterior');
+    assert.strictEqual(m.corridas.leido, T0, 'con el momento de esa lectura, no el de ahora');
+    assert.ok(m.generado > T0, 'el modelo sí se armó de nuevo');
+  } finally { fs.rmSync(dataDir, { recursive: true, force: true }); fs.rmSync(raiz, { recursive: true, force: true }); }
+});
