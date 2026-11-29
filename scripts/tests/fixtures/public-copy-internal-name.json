@@ -54,6 +54,11 @@
    "why": "el proyecto de Azure DevOps en los comandos az del pipeline del espejo"
   },
   {
+   "path": "guides/maintaining/mirror-publishing.en.md",
+   "kind": "azure",
+   "why": "la traducción de su original: el proyecto de Azure DevOps en los comandos az del pipeline del espejo"
+  },
+  {
    "path": "integrations/azure-devops/scripts/grant-new-product-permissions.js",
    "kind": "azure",
    "why": "el proyecto del arnés en Azure DevOps (el valor por defecto de --harness)"

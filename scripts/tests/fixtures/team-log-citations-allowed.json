@@ -12,6 +12,16 @@
       "reason": "la forma `incident-log` del freno de historia interna (scripts/publishing/internal-history.js), su configuración, sus mensajes o su prueba: el freno tiene que seguir reconociéndola"
     },
     {
+      "file": "guides/maintaining/mirror-publishing.en.md",
+      "text": "| arnes | `guides/maintaining/incident-log.md` `guides/guide-update-proposals.md`",
+      "reason": "la traducción de su original: la tabla de lo que nunca sale: tiene que coincidir con las exclusiones fijas del exportador (EXCLUIDOS_SIEMPRE en scripts/publishing/export.js), y el registro es una de ellas"
+    },
+    {
+      "file": "guides/maintaining/mirror-publishing.en.md",
+      "text": "| `incident-log` | a link or an anchor to the incident log",
+      "reason": "la traducción de su original: la forma `incident-log` del freno de historia interna (scripts/publishing/internal-history.js), su configuración, sus mensajes o su prueba: el freno tiene que seguir reconociéndola"
+    },
+    {
       "file": "scripts/hooks/prod-access-guard.js",
       "text": "l equipo — guides/maintaining/incident-log.md#produccion-sin-permiso-2026-09-15)",
       "reason": "un archivo del freno de producción: se copia a /opt/tycon y el aviso de arranque lo compara entero contra main, así que no se toca"

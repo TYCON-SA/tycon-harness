@@ -678,6 +678,16 @@ test('T24 Export_BrokenMapBlocksCopyNotTheBeforeSnapshot', () => {
     ['arnes/guides/maintaining/english-names.md', `scripts/metrics/${'corri' + 'das'}.js`],
   ], viejos);
   assert.deepStrictEqual(found.map((h) => h.archivo), ['arnes/scripts/a.sh'], 'la ruta completa: subir-…js no cuenta, y la guía de la convención puede nombrarla');
+  // la traducción de la guía de la convención puede nombrarla igual, por su ruta exacta; otra traducción, no
+  const enGuides = exporter.mencionesViejas([
+    ['arnes/guides/maintaining/english-names.en.md', `scripts/metrics/${'corri' + 'das'}.js`],
+    ['arnes/guides/maintaining/code-style.en.md', `scripts/metrics/${'corri' + 'das'}.js`],
+  ], viejos);
+  assert.deepStrictEqual(enGuides.map((h) => h.archivo), ['arnes/guides/maintaining/code-style.en.md'], 'sólo english-names.en.md queda afuera; otra .en.md con una ruta vieja frena');
+  const { STALE_ZONES } = require(path.join(RAIZ, 'scripts', 'publishing', 'spanish-names.js'));
+  const enZone = (rel) => STALE_ZONES.some((z) => z.test(rel));
+  assert.ok(enZone('guides/maintaining/english-names.en.md'), '--stale-mentions deja afuera la traducción de la guía de la convención');
+  assert.ok(!enZone('guides/maintaining/code-style.en.md') && !enZone('guides/maintaining/english-names.en.md.bak'), 'y sólo esa, por su ruta exacta');
   // otra ruta que TERMINA igual (un archivo de agent-skills) no es la vieja; la vieja con su raíz delante, sí
   const hook = { rutas: [{ fuente: 'arnes', ruta: 'scripts/lib/hook-io.js', carpeta: false }] };
   const m2 = exporter.mencionesViejas([
