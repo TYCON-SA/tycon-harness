@@ -781,6 +781,9 @@ test('Constancias_CdAOtroRepo_NoMiraLaCarpetaDePartida', () => {
     `cd ${otro} && ${fusionar} ${sha} 2>&1 | grep -E "CONFLICT|Merge made" | head -3 | cut -c1-200`,
     `cd ${otro} && git status --short && ${fusionar} ${sha}`,
     `builtin cd -P ${otro} && ${fusionar} ${sha}`,
+    // A275: lo que va después de un `;` corre aunque el cd falle, pero el merge de antes del `;` no
+    `cd ${otro} && ${fusionar} ${sha}; echo merge=$?; git log --oneline -1`,
+    `cd ${otro} && ${fusionar} ${sha} || echo falló`,
   ];
   for (const c of pasan) assert.ok(!(correr(c) || {}).block, `pasa: ${c}\n${(correr(c) || {}).block}`);
   const frenan = [
@@ -791,6 +794,10 @@ test('Constancias_CdAOtroRepo_NoMiraLaCarpetaDePartida', () => {
     `cd ${otro} || true && ${fusionar} ${sha}`,
     `cd ${otro}\n${fusionar} ${sha}`,
     `cd ${otro} & ${fusionar} ${sha}`,
+    // A275: el merge va después del `;` o del `||`, o se repite ahí: puede correr en la carpeta de partida
+    `cd ${otro} && true; ${fusionar} ${sha}`,
+    `cd ${otro} && ${fusionar} ${sha}; ${fusionar} ${sha}`,
+    `cd ${otro} && true || ${fusionar} ${sha}`,
     // el cd adentro de un paréntesis o de llaves no cambia dónde corre lo de afuera
     `(cd ${otro} && true) && ${fusionar} ${sha}`,
     `{ cd ${otro}; } && ${fusionar} ${sha}`,
@@ -880,6 +887,27 @@ test('Constancias_AvanceRapidoARamaDelRemotoConConstanciaFirmada_Pasa', () => {
     },
   });
   assert.ok(!(conCuadro.correr('git merge --ff-only origin/wt/X') || {}).block, 'pasa con el cuadro que coincide');
+});
+
+// 🔴 Falla con (A275): la sesión parada en otra carpeta trae la constancia con `cd <copia> && git merge -q --ff-only
+// origin/<rama>; echo merge=$?; git log --oneline -1` y el freno lo frenaba: por el `;`, miraba el merge también en la
+// carpeta de partida, donde no es un avance de la propia rama. El merge de antes del `;` sólo corre en la copia del cd.
+test('Constancias_AvanceRapidoDesdeOtraCarpetaConPuntoYComa_Pasa', () => {
+  const { raiz, esta } = ramaConConstanciaEnElRemoto();
+  const partida = path.join(raiz, 'partida');
+  fs.mkdirSync(partida);
+  execFileSync('git', ['init', '-q', partida], { env: sinGitDelPadre({}), stdio: 'ignore' });
+  const gate = require(GATE);
+  const correr = (command) => gate.handle({ tool_name: 'Bash', tool_input: { command }, cwd: partida, session_id: 'prueba' }, { stateDir: path.join(raiz, 'estado'), installedRoots: [] });
+  for (const c of [
+    `cd ${esta} && git merge -q --ff-only origin/wt/X; echo merge=$?; git log --oneline -1`,
+    `cd ${esta} && git merge -q --ff-only origin/wt/X`,
+  ]) {
+    const r = correr(c) || {};
+    assert.ok(!r.block, `pasa: ${c}\n${r.block}`);
+  }
+  // después del `;` el merge puede correr en la carpeta de partida: se sigue mirando ahí
+  assert.ok((correr(`cd ${esta}; git merge -q --ff-only origin/wt/X`) || {}).block, 'frena: el merge va después del ;');
 });
 
 // 🔴 Falla con: el avance hasta la rama del remoto dejando pasar una constancia que no coincide con su huella, una que no
