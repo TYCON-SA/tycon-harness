@@ -59,6 +59,11 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *                            no la deja cerrar hasta que abra una sesión o deje este motivo, que vale 30 minutos y cubre
  *                            sólo el trabajo listo que vio (scripts/lib/free-slots.js). Sale 2 sin motivo o con uno de
  *                            menos de 15 letras; 1 si no hay nada que justificar
+ *   watch-tasks [<ruta> | --off]
+ *                            el archivo de tareas de la coordinadora (las tandas que deja la de otra máquina en una
+ *                            carpeta compartida; el nombre puede llevar `*`). Con la ruta lo declara la designada, y el
+ *                            gancho coordination-tasks-watch.js la despierta cuando cambia (scripts/lib/tasks-watch.js);
+ *                            sin nada, dice cuál está declarado; --off lo saca
  *
  * Además, sin línea de comandos: `capNotice` es el aviso que la coordinadora ve en cada turno
  * (scripts/hooks/coordination-notice.js): el tope, las sesiones de fondo quietas, la fila de la suite completa parada
@@ -962,7 +967,13 @@ function coordinate(opts = {}) {
     ].join('\n') };
   }
   const firmas = r.firma ? '' : `\nFirmas: van a la ventana del dueño; sin approvals.relay_session en el perfil del equipo esta sesión ordena y no firma${r.aviso ? ` (${r.aviso.replace(/: nadie reenvía$/, '')})` : ''}.`;
-  return { code: 0, text: `${statusText(status(opts))}${firmas}` };
+  let tareas = '';
+  try {
+    const t = require(path.join(__dirname, '..', 'lib', 'tasks-watch.js')).read(stateDir(home));
+    tareas = t && !t.error ? `\nArchivo de tareas: ${t.pattern} (el arnés te despierta cuando cambia).`
+      : `\nArchivo de tareas: ${t && t.error ? t.error : 'sin declarar'}. Si otra máquina te deja tandas en un archivo, declaralo para que el arnés te despierte cuando cambie: node ${path.join(__dirname, 'coordination.js')} watch-tasks '<ruta>'.`;
+  } catch { /* sin la línea */ }
+  return { code: 0, text: `${statusText(status(opts))}${firmas}${tareas}` };
 }
 
 // ── Lo que ve la coordinadora sin pedirlo ──
@@ -3923,7 +3934,7 @@ function relaunch(opts = {}) {
 // ── La línea de comandos ──
 
 // las opciones que no llevan valor: las demás `--x` toman el argumento siguiente
-const SWITCHES = new Set(['json', 'slot', 'reuse']);
+const SWITCHES = new Set(['json', 'slot', 'reuse', 'off']);
 // ── pr-wait: el vigilante de sólo lectura de un pedido ──
 // Repite sólo la lectura del pedido por la capa de plataforma (`change-request.read`: el conector de cada plataforma sabe
 // cómo se lee; el núcleo no nombra ninguna herramienta), y termina cuando el pedido deja de estar abierto. Es la forma
@@ -4085,6 +4096,28 @@ async function prWait(f, { leer, listar, tree, codeChanged, sleep = (ms) => new 
     await sleep(Number(intervalo) * 1000);
   }
 }
+// El archivo de tareas de la coordinadora (scripts/lib/tasks-watch.js): declararlo es de la designada; mirarlo, de
+// cualquiera. `{ code, message }`.
+function watchTasks(opts = {}) {
+  const env = opts.env || process.env;
+  const home = opts.home || require('os').homedir();
+  const tw = require(path.join(__dirname, '..', 'lib', 'tasks-watch.js'));
+  const sdir = stateDir(home);
+  if (!opts.pattern && !opts.off) {
+    const d = tw.read(sdir);
+    if (d && d.error) return { code: 1, message: d.error };
+    return { code: 0, message: d ? `Archivo de tareas: ${d.pattern} (declarado ${d.at || 'sin fecha'}): el arnés despierta a la coordinadora cuando cambia.` : 'Sin archivo de tareas declarado: nadie despierta a la coordinadora cuando cambia.' };
+  }
+  const d = designacionVigente({ home });
+  const sid = env.CLAUDE_CODE_SESSION_ID || null;
+  if (d && d.error) return { code: 1, message: `no pude saber cuál es la coordinadora: ${d.error}` };
+  if (!d || !sid || d.sesion !== sid) return { code: 1, message: 'el archivo de tareas lo declara la coordinadora designada de esta máquina, y esta sesión no lo es' };
+  if (opts.off) return { code: 0, message: tw.clear(sdir) ? 'Listo: el archivo de tareas ya no se vigila.' : 'No había archivo de tareas declarado.' };
+  const r = tw.declare(sdir, { pattern: opts.pattern, by: sid });
+  if (r.error) return { code: 2, message: r.error };
+  return { code: 0, message: `Listo: ${opts.pattern} (${r.files.length} archivo(s) hoy, ya vistos). Cuando aparezca uno o cambie, el arnés despierta a la coordinadora al cerrar su turno o, quieta, enseguida.` };
+}
+
 function flags(argv) {
   const out = { rest: [] };
   for (let i = 0; i < argv.length; i += 1) {
@@ -4204,6 +4237,11 @@ function main(argv) {
       return otra.code;
     });
   }
+  if (cmd === 'watch-tasks') {
+    const r = watchTasks({ ...base, pattern: f.rest[0], off: f.off });
+    (r.code === 0 ? process.stdout : process.stderr).write(`${r.code === 0 ? '' : 'coordination.js: '}${r.message}\n`);
+    return r.code;
+  }
   if (cmd === 'keep-free') {
     const r = keepFree({ ...base, reason: f.reason });
     (r.code === 0 ? process.stdout : process.stderr).write(`${r.code === 0 ? '' : 'coordination.js: '}${r.message}\n`);
@@ -4214,7 +4252,7 @@ function main(argv) {
     (r.code === 0 ? process.stdout : process.stderr).write(`${r.code === 0 ? '' : 'coordination.js: '}${r.message}\n`);
     return r.code;
   }
-  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) -- <encargo> | close --name <n> | stop --name <n> | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>"\n');
+  process.stderr.write('uso: coordination.js status [--json] | coordinate | signature --kind <tema> --title <qué> --cwd <carpeta> -- <comando...> | signature-done <id> | owner-next [--after <id>] | owner-reject <id> | open [--name <n>|auto] (--cwd <carpeta> | --repo <repo> [--branch <rama>]) -- <encargo> | close --name <n> | stop --name <n> | owner-wait | pr-wait --repo <org/repo> (--number <n> | --story <historia>) [--interval <s>] | keep-free --reason "<por qué>" | keep-idle --reason "<por qué>" | watch-tasks [<ruta> | --off]\n');
   return 2;
 }
 
@@ -4224,6 +4262,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
