@@ -21,6 +21,9 @@
 #         `update --yes`; sin el pre-push del arnés en su lugar no la pone; si la persona la sacó, el arranque no la vuelve
 #         a poner.
 #
+#   Sin laboratorio (el servidor de juguete no arranca o su git no contesta, como en Windows): el último renglón dice
+#   «⏭ harness-release.test.sh: NO MEDIDO — <motivo>» y sale 77, sin contar ningún caso como rojo.
+#
 # Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|HP|VC]
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -36,6 +39,12 @@ export TYCON_STARTUP_DETACH=0
 export NVM_DIR="${TMPDIR:-/tmp}/harness-release-without-nvm"; unset NVM_HOME
 ONLY=""; [ "${1:-}" = "--only" ] && ONLY="${2:-}"
 corre() { [ -z "$ONLY" ] || [ "$ONLY" = "$1" ]; }
+# sin laboratorio no hay nada que medir (en Windows el git de juguete no contestaba y salían 180 rojos que no decían
+# nada del arnés): el último renglón lo dice con el motivo y la suite sale 77, la salida de «no se midió»
+no_medido() {
+  echo "⏭ harness-release.test.sh: NO MEDIDO — el laboratorio no se armó en esta máquina: ${LAB_NOT_MEASURED:-harness_lab_create falló (arriba, por qué)}"
+  exit 77
+}
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
@@ -63,8 +72,8 @@ instala() {
 # ───────────────────────────────────────────── T9 ─────────────────────────────────────────────
 if corre T9; then
   echo "T9 · update --check por la API: la ref del canal, el número, el ETag, el proxy, la red y los motivos"
-  harness_lab_create "$BASE/lab9"
-  harness_lab_release_server
+  harness_lab_create "$BASE/lab9" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   instala 2026.10.07.1
   [ "$INSTALL_RC" = 0 ] && ok "install --version 2026.10.07.1 sale 0" || mal "install --version salió $INSTALL_RC: $INSTALL_OUT"
@@ -160,8 +169,8 @@ fi
 # ───────────────────────────────────────────── T11 ────────────────────────────────────────────
 if corre T11; then
   echo "T11 · la credencial: siempre el permiso pegado; git nunca; el valor nunca escrito"
-  harness_lab_create "$BASE/lab11"
-  harness_lab_release_server
+  harness_lab_create "$BASE/lab11" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   harness_lab_git_witness
   LAB_PERMIT="permiso-de-laboratorio-$(date +%s)"   # no es un secreto: el detector de la copia pública lo toma por uno si se llama TOKEN
@@ -218,8 +227,8 @@ fi
 # ───────────────────────────────────────────── T8 ─────────────────────────────────────────────
 if corre T8; then
   echo "T8 · release al lado de tree: la máquina con clon no cambia; install --version sobre ella sale 2; latest y un número que no está"
-  harness_lab_create "$BASE/lab8"
-  harness_lab_release_server
+  harness_lab_create "$BASE/lab8" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   harness_lab_pull_tree
   # la máquina con clon: install de siempre, y después install --version → 2 sin escribir
@@ -276,8 +285,8 @@ fi
 # ───────────────────────────────────────────── T10 ────────────────────────────────────────────
 if corre T10; then
   echo "T10 · bajar el comprimido DEL commit: cambiado → no coincide y nada queda; la rama movida → usa el commit pedido; corte a mitad"
-  harness_lab_create "$BASE/lab10"
-  harness_lab_release_server
+  harness_lab_create "$BASE/lab10" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   instala latest
   [ "$INSTALL_RC" = 0 ] && ok "instalada 2026.10.07.1" || mal "install salió $INSTALL_RC: $INSTALL_OUT"
@@ -307,8 +316,8 @@ fi
 # ───────────────────────────────────────────── T12 ────────────────────────────────────────────
 if corre T12; then
   echo "T12 · el cambio con diario: versión sana; salud roja vuelve y failed; terceros desde la caché sin red"
-  harness_lab_create "$BASE/lab12"
-  harness_lab_release_server
+  harness_lab_create "$BASE/lab12" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   # el enlace del lugar ya apunta a OTRA carpeta válida: install lo fuerza a ~/.tycon/harness
   harness_lab_release_fresh_home
@@ -421,8 +430,8 @@ fi
 # ───────────────────────────────────────────── T13 ────────────────────────────────────────────
 if corre T13; then
   echo "T13 · un corte entre los dos rename se repara en el arranque siguiente desde el diario"
-  harness_lab_create "$BASE/lab13"
-  harness_lab_release_server
+  harness_lab_create "$BASE/lab13" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   instala latest
   harness_lab_publish_stable 2026.10.07.2
@@ -477,8 +486,8 @@ fi
 # ───────────────────────────────────────────── T17 ────────────────────────────────────────────
 if corre T17; then
   echo "T17 · doctor en release: cada archivo contra su manifiesto; lo de terceros no es «de más»; sin git; sin red salvo --fetch"
-  harness_lab_create "$BASE/lab17"
-  harness_lab_release_server
+  harness_lab_create "$BASE/lab17" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   instala latest
   T="$(TYCON_DIR)"
@@ -533,8 +542,8 @@ fi
 # ───────────────────────────────────────────── T18 ────────────────────────────────────────────
 if corre T18; then
   echo "T18 · los avisos sobre una instalación release: ninguno corre git sobre ~/.tycon; leen el clon declarado o callan; ninguno rojo"
-  harness_lab_create "$BASE/lab18"
-  harness_lab_release_server
+  harness_lab_create "$BASE/lab18" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   instala latest
   T="$(TYCON_DIR)"
@@ -584,8 +593,8 @@ fi
 # ───────────────────────────────────────────── T19 ────────────────────────────────────────────
 if corre T19; then
   echo "T19 · el respaldo en shell en release: con harness.js roto vuelve a previous/ y aplica, sin git ni bajar nada; sin previous/, el aviso"
-  harness_lab_create "$BASE/lab19"
-  harness_lab_release_server
+  harness_lab_create "$BASE/lab19" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   instala latest
   T="$(TYCON_DIR)"
@@ -620,8 +629,8 @@ fi
 # ───────────────────────────────────────────── T14 ────────────────────────────────────────────
 if corre T14; then
   echo "T14 · la previous/ vieja se aparta en el cambio y se borra en el arranque siguiente; nombrada por el estado o un enchufe, no"
-  harness_lab_create "$BASE/lab14"
-  harness_lab_release_server
+  harness_lab_create "$BASE/lab14" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   instala latest
   harness_lab_publish_stable 2026.10.07.2
@@ -652,8 +661,8 @@ fi
 # ───────────────────────────────────────────── T15 ────────────────────────────────────────────
 if corre T15; then
   echo "T15 · rollback: el cambio al revés sin bajar nada; sin previous/, dice install --version; hold"
-  harness_lab_create "$BASE/lab15"
-  harness_lab_release_server
+  harness_lab_create "$BASE/lab15" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   instala latest
   out="$(harness_release rollback 2>&1)"; rc=$?
@@ -686,8 +695,8 @@ fi
 if corre T15b; then
   echo "T15b · con «auto» fijado por el perfil del equipo, la retención vale mientras lo publicado sea lo deshecho"
   # 🔴 mutación: sin el vencimiento, una vuelta atrás frena para siempre la actualización que el equipo fijó
-  harness_lab_create "$BASE/lab15b"
-  harness_lab_release_server
+  harness_lab_create "$BASE/lab15b" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   instala latest
   harness_lab_publish_stable 2026.10.07.2
@@ -709,8 +718,8 @@ fi
 # ───────────────────────────────────────────── T16 ────────────────────────────────────────────
 if corre T16; then
   echo "T16 · diez actualizaciones y una vuelta: nada fuera de ~/.tycon nombra incoming/ ni previous/; la cuenta de hooks no cambia"
-  harness_lab_create "$BASE/lab16"
-  harness_lab_release_server
+  harness_lab_create "$BASE/lab16" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   instala latest
   [ "$INSTALL_RC" = 0 ] && ok "instalada" || mal "install salió $INSTALL_RC: $INSTALL_OUT"
@@ -746,8 +755,8 @@ fi
 # pegado; y doctor rotula el archivo de la máquina por su ruta real.
 if corre T46; then
   echo "T46 · config set: por argumento, por tubería viva, el secreto nunca por argumento, la terminal sin eco; el rótulo del archivo"
-  harness_lab_create "$BASE/lab46"
-  harness_lab_release_server
+  harness_lab_create "$BASE/lab46" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   instala latest
   T="$(TYCON_DIR)"
@@ -815,8 +824,8 @@ fi
 # entero; si falta algo, una línea con lo que falta y la acción.
 if corre T47; then
   echo "T47 · terceros en una instalación bajada: verifica contra el manifiesto; nombra lo que falta; nunca «no es un clon»"
-  harness_lab_create "$BASE/lab47"
-  harness_lab_release_server
+  harness_lab_create "$BASE/lab47" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   instala latest
   T="$(TYCON_DIR)"
@@ -872,8 +881,8 @@ fi
 # sola. El aplicador de juguete no deja el pre-push del arnés: se pone a mano, como lo deja el real.
 if corre HP; then
   echo "HP · la versión bajada: el arranque (auto) y update --yes ponen la carpeta global de hooks de git"
-  harness_lab_create "${BASE}/labhp"
-  harness_lab_release_server
+  harness_lab_create "${BASE}/labhp" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   harness_lab_release_fresh_home
   HPCFG="${LAB}/hp-gitconfig"; : > "${HPCFG}"
@@ -911,8 +920,8 @@ fi
 # de que la sacó usaba el registro antes de armarlo y la instalación se caía.
 if corre VC; then
   echo "VC · una ~/.tycon/state vacía de una instalación cortada: se saca y la instalación termina"
-  harness_lab_create "$BASE/labvc"
-  harness_lab_release_server
+  harness_lab_create "$BASE/labvc" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   harness_lab_release_fresh_home
   mkdir -p "$(TYCON_DIR)/state"
@@ -928,8 +937,8 @@ fi
 # lado, `npx … --profile minimal` instala full y el doctor dice «perfil sin elegir».
 if corre PF; then
   echo "PF · --profile en la versión bajada: queda escrito antes del aplicador, el plan lo nombra, un valor que no existe sale 2, y update no cambia el perfil solo"
-  harness_lab_create "$BASE/labpf"
-  harness_lab_release_server
+  harness_lab_create "$BASE/labpf" || no_medido
+  harness_lab_release_server || no_medido
   harness_lab_publish_stable 2026.10.07.1
   pf_fresh() { harness_lab_release_fresh_home; rm -f "$LAB_HOME/.claude/tycon.json"; }
   pf_saved() { j "$LAB_HOME/.claude/tycon.json" "(d.get('install') or {}).get('profile')"; }
@@ -998,8 +1007,8 @@ if corre PF; then
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 
   # casos de borde de --profile en la versión bajada
-  harness_lab_create "$BASE/labpf2"
-  harness_lab_release_server
+  harness_lab_create "$BASE/labpf2" || no_medido
+  harness_lab_release_server || no_medido
   # reinstalar full → minimal saca lo que sólo trae full (un bloque de CLAUDE.md con profiles:[full]), como el clon
   harness_lab_publish_stable 2026.10.07.1 lab-blocks.txt "response-style"
   pf_fresh

@@ -995,6 +995,10 @@ harness_lab_codex_links() {
 #                                            El servidor usa el git REAL por ruta absoluta: así un `git` testigo en el
 #                                            PATH sólo ve lo que invoca el mecanismo. Muere con la suite (su proceso en
 #                                            LAB_RELEASE_PROCESS; el `kill $(jobs -p)` del trap lo alcanza).
+#                                            Antes de volver mira que el git de juguete conteste: si no, sale 1 con el
+#                                            motivo en LAB_NOT_MEASURED, para que la suite diga NO MEDIDO en vez de
+#                                            contar cada caso como rojo. LAB_TOY_GIT cambia el git del servidor (lo
+#                                            rompe a propósito harness-lab-git.test.sh).
 #   harness_lab_release_control '<json>'   — reescribe el archivo de control (auth, ratelimit, mute, truncate, tamper…)
 #   harness_lab_release_fresh_home         — una HOME de juguete SIN arnés: sin clon de skills, sin estado, sin ~/.tycon,
 #                                            settings vacío (la máquina nueva que instala con `install --version`);
@@ -1023,11 +1027,21 @@ harness_lab_release_server() { # harness_lab_release_server [<org> <name>]
   harness_lab_git "$LAB_TREE" pull -q --ff-only origin main >/dev/null 2>&1 || true
   rm -f "$LAB_RELEASE_DIR/ports.env"
   node "$HARNESS_LAB_RAIZ/scripts/tests/fixtures/toy-release-server.js" --repo "$LAB_REMOTE_TREE" --org "$org" --name "$name" \
-    --git "$(command -v git)" --control "$LAB_RELEASE_CONTROL" --log "$LAB_RELEASE_LOG" --port-file "$LAB_RELEASE_DIR/ports.env" &
+    --git "${LAB_TOY_GIT:-$(command -v git)}" --control "$LAB_RELEASE_CONTROL" --log "$LAB_RELEASE_LOG" --port-file "$LAB_RELEASE_DIR/ports.env" &
   export LAB_RELEASE_PROCESS=$!
   for i in $(seq 1 100); do [ -f "$LAB_RELEASE_DIR/ports.env" ] && break; sleep 0.1; done
-  [ -f "$LAB_RELEASE_DIR/ports.env" ] || { echo "harness-lab: el servidor de versiones de juguete no arrancó" >&2; return 1; }
+  [ -f "$LAB_RELEASE_DIR/ports.env" ] || { LAB_NOT_MEASURED="el servidor de versiones de juguete no arrancó"; echo "harness-lab: $LAB_NOT_MEASURED" >&2; return 1; }
   _harness_lab_release_ports
+  # el git de juguete tiene que contestar: sin él (visto en Windows) cada instalación da 404 y cada caso de la suite sale
+  # rojo sin decir nada del arnés. El pedido de esta mirada no queda en el registro, que las suites cuentan
+  local refs
+  refs="$(harness_lab_git "$LAB" ls-remote "$LAB_RELEASE_GIT/$org/$name.git" refs/heads/main 2>&1)"
+  : > "$LAB_RELEASE_LOG"
+  if ! printf '%s\n' "$refs" | grep -q 'refs/heads/main$'; then
+    LAB_NOT_MEASURED="el git de juguete no contesta en esta máquina ($(printf '%s\n' "${refs:-sin respuesta}" | grep -v '^[[:space:]]*$' | tail -1))"
+    echo "harness-lab: $LAB_NOT_MEASURED" >&2
+    return 1
+  fi
 }
 # las direcciones del servidor de juguete: la API y las rutas públicas (git, raw, codeload) — sin
 # TYCON_RELEASE_GIT, una máquina con la API apuntada al juguete mira por la API (la salvaguarda de public-git.js)

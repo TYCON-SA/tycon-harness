@@ -126,5 +126,24 @@ echo "LabTreeList · la huella con un solo shasum da las mismas líneas que un s
   exit "$F"
 ) || FALLOS=$((FALLOS+1))
 
+# LabRelease_GitDeJugueteMudo_NoMedido (A87): en Windows el git del servidor de versiones de juguete no contestaba, las
+# instalaciones daban 404 y harness-release.test.sh imprimía 180 rojos que no decían nada del arnés. Con el laboratorio
+# sin armar, la suite no mide: lo dice en su último renglón, sale 77 y no imprime ni un rojo.
+# 🔴 Falla con: el servidor que arranca aunque su git no conteste, y la suite que sigue y cuenta cada caso como rojo.
+echo "LabRelease_GitDeJugueteMudo_NoMedido · sin el git de juguete, harness-release dice NO MEDIDO y no cuenta rojos"
+(
+  mkdir -p "$BASE/git-mudo"
+  printf '#!/usr/bin/env bash\nexit 1\n' > "$BASE/git-mudo/git"; chmod +x "$BASE/git-mudo/git"
+  LAB_TOY_GIT="$BASE/git-mudo/git" bash "$RAIZ/scripts/tests/harness-release.test.sh" --only T9 > "$BASE/release-mudo.out" 2>&1
+  rc=$?
+  ultimo="$(grep -v '^[[:space:]]*$' "$BASE/release-mudo.out" | tail -1)"
+  rojos="$(grep -c 'MAL  —' "$BASE/release-mudo.out")"
+  if [ "$rc" = 77 ] && [[ "$ultimo" == "⏭ harness-release.test.sh: NO MEDIDO — "*"git de juguete"* ]] && [ "$rojos" = 0 ]; then
+    echo "  ok   — sale 77, su último renglón dice NO MEDIDO con el motivo, y ningún rojo"
+  else
+    echo "  MAL  — salió ${rc} con ${rojos} rojo(s); último renglón: «${ultimo}»"; exit 1
+  fi
+) || FALLOS=$((FALLOS+1))
+
 if [ "$FALLOS" = 0 ]; then echo "✅ harness-lab-git: todo verde"; exit 0; fi
 echo "❌ harness-lab-git: $FALLOS fallo(s)"; exit 1
