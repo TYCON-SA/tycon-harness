@@ -36,7 +36,7 @@ async function esperar(cond, ms) {
 }
 
 /** Una raíz de juguete con la copia del corredor y una portable que anota sus pids y duerme. */
-function juguete() {
+function juguete(cuerpo) {
   const root = tmp('portable-suites-cut-');
   fs.mkdirSync(path.join(root, 'scripts', 'tests'), { recursive: true });
   fs.copyFileSync(PORTABLES, path.join(root, 'scripts', 'tests', 'portable-suites.test.sh'));
@@ -50,15 +50,15 @@ function juguete() {
     'sleep 120 &',
     `echo $! > ${JSON.stringify(path.join(pids, 'hijo'))}`,
     `echo $$ > ${JSON.stringify(path.join(pids, 'suite'))}`,
-    'wait',
+    ...(cuerpo || ['wait']),
   ].join('\n'));
   return { root, pids };
 }
 
-function lanzar(j) {
+function lanzar(j, extra) {
   const env = { ...process.env };
   for (const k of ['NODE_TEST_CONTEXT', 'TYCON_PORTABLE_ONLY', 'TYCON_PORTABLE_SHARD', 'TYCON_PORTABLE_SKIP', 'TYCON_PUBLIC_CI_OUT']) delete env[k];
-  Object.assign(env, { HOME: path.join(j.root, 'casa-real'), TYCON_PORTABLE_HOME: path.join(j.root, 'casa'), TYCON_SUITE_TIMES: 'off' });
+  Object.assign(env, { HOME: path.join(j.root, 'casa-real'), TYCON_PORTABLE_HOME: path.join(j.root, 'casa'), TYCON_SUITE_TIMES: 'off' }, extra || {});
   fs.mkdirSync(env.HOME);
   const p = spawn('bash', [path.join(j.root, 'scripts', 'tests', 'portable-suites.test.sh')], { env, stdio: ['ignore', 'pipe', 'pipe'] });
   let salida = '';
@@ -99,4 +99,22 @@ test('T2 CortarAlQueReparte_CortaSusSuitesYLoDice — una señal al que reparte 
   await esperar(() => m.c.p.exitCode !== null, 10000);
   assert.notStrictEqual(m.c.p.exitCode, 0, 'una corrida cortada no es verde');
   assert.match(m.c.salida(), /me cortaron \(SIGTERM\): corté 1 suite\(s\) en curso/);
+});
+
+test('T3 SuiteTerminaConUnHijoVivo_SeNombraYNoEsperaElTope — la salida retenida por un hijo no deja la corrida esperando', { skip: SIN_GRUPOS }, async (t) => {
+  // 🔴 mutación: sacar el `p.on('exit', …)` del corredor (espera hasta el tope y no nombra a nadie) o devolver verde con
+  // la salida retenida.
+  const j = juguete(['echo listo', 'exit 0']);
+  const c = lanzar(j, { TYCON_PORTABLE_EXIT_GRACE_MS: '1000', TYCON_PORTABLE_CAP_MS: '60000' });
+  const hijo = () => leerPid(path.join(j.pids, 'hijo'));
+  t.after(() => {
+    const x = hijo(); if (x && vivo(x)) try { process.kill(x, 'SIGKILL'); } catch { /* ya murió */ }
+    try { c.p.kill('SIGKILL'); } catch { /* ya murió */ }
+    fs.rmSync(j.root, { recursive: true, force: true });
+  });
+  const termino = await esperar(() => c.p.exitCode !== null, 20000);
+  assert.ok(termino, `la corrida siguió esperando con la salida retenida:\n${c.salida()}`);
+  assert.notStrictEqual(c.p.exitCode, 0, 'una suite que deja su salida retenida no es verde');
+  assert.match(c.salida(), /terminó \(exit 0\) pero 1s después su salida seguía abierta; la retenían: [^\n]*sleep \(pid \d+\)/);
+  assert.ok(!vivo(hijo()), 'el hijo que retenía la salida quedó vivo');
 });

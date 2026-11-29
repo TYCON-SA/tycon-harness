@@ -32,6 +32,7 @@
     { "name": "tool-names", "script": "scripts/ci/tool-names.js", "rules": [
       "scripts/ci/tool-names.json"
     ] },
+    { "name": "integration-guide-pairs", "script": "scripts/ci/integration-guide-pairs.js", "rules": [] },
     { "name": "core-neutrality", "script": "scripts/ci/check-core-neutrality.js", "rules": [
       "scripts/ci/neutrality-allowlist.json",
       "integrations/azure-devops/integration.json",

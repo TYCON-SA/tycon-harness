@@ -4032,6 +4032,12 @@
       "requiere": []
     },
     {
+      "__nota": "Cada guía de guides/integrations/ va con su versión en inglés al lado: el control del pre-commit frena un commit que suma o cambia una sin su .en.md, que cambia la castellana sin tocar su par, o que borra una dejando la otra; corregir sólo el inglés pasa. Repos de juguete en una carpeta temporal, y el repo de hoy sin guías de integraciones sin par. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/integration-guide-pairs.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "El control de las palabras de las guías en castellano (scripts/ci/vocabulary.js): una palabra que no se escribe se señala con archivo, línea y la que va en su lugar, sin frenar; el código, los enlaces, los nombres de la máquina y las excepciones declaradas no cuentan; el techo avisa; el glosario dice lo mismo que las reglas; y el árbol real informa sin frenar.",
       "raiz": "arnes",
       "ruta": "tests/vocabulary.test.js",

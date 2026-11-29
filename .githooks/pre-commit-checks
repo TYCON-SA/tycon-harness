@@ -244,6 +244,17 @@ elif [ -f "$TOOL_NAMES" ] && ! node "$TOOL_NAMES" --repo "$REPO_ROOT"; then
   exit 1
 fi
 
+# ── Cada guía de una integración con su versión en inglés al lado ──
+# Las guías de guides/integrations/ las usa gente de afuera: un commit que suma o cambia una sin su .en.md (o que cambia la
+# castellana sin tocar su par, o borra una dejando la otra) no se crea.
+# Casos: scripts/tests/integration-guide-pairs.test.js
+GUIDE_PAIRS="${TCG:-$REPO_ROOT}/scripts/ci/integration-guide-pairs.js"
+if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/ci/integration-guide-pairs.js; then :
+elif [ -f "$GUIDE_PAIRS" ] && ! node "$GUIDE_PAIRS" --repo "$REPO_ROOT"; then
+  echo "⛔ COMMIT RECHAZADO — una guía de una integración sin su versión en inglés al lado, o no se pudo mirar (arriba dice cuál)." >&2
+  exit 1
+fi
+
 # ── Los comandos y las direcciones de una plataforma fuera de su conector ──
 # El núcleo dice qué se hace; cómo, el conector: un commit que sube las líneas con un comando o una dirección de una
 # plataforma fuera de integrations/ y las pruebas, sobre el techo de su archivo o con una entrada mal escrita, no se crea.
