@@ -217,6 +217,20 @@ if (DECISION.warning) console.log(`⚠️  suites-portables: ${DECISION.warning}
 const POOL = DECISION.workers;
 if (ST) console.log(`suites-portables: ${ST.describeWorkers(DECISION, MAQUINA)}`);
 const TOPE_MS = Math.max(10000, Number(process.env.TYCON_PORTABLE_CAP_MS || 900000));
+// Una suite que ya terminó pero cuya salida sigue abierta dejó un proceso vivo que la retiene: el `close` no llega y la
+// corrida esperaba hasta el tope sin decir quién (A272: harness-release-links imprimió «todo en verde» y se agotaron los
+// 900 s). Pasado este margen desde que la suite terminó, se nombran los procesos de su grupo y se la corta en rojo.
+const GRACIA_MS = Math.max(1000, Number(process.env.TYCON_PORTABLE_EXIT_GRACE_MS || 30000));
+// Los procesos que siguen vivos en el grupo de la suite: pid y nombre del programa, nunca su línea de comando (puede
+// traer un permiso). Los huérfanos conservan el grupo aunque su padre haya muerto.
+function vivosDelGrupo(pgid) {
+  if (process.platform === 'win32') return 'no se puede saber en Windows';
+  const r = require('child_process').spawnSync('ps', ['-A', '-o', 'pid=,pgid=,comm='], { encoding: 'utf8', timeout: 5000 });
+  if (r.status !== 0 || !r.stdout) return `no pude listarlos (ps: ${r.error ? r.error.code || r.error.message : `exit ${r.status}`})`;
+  const lista = r.stdout.split('\n').map((l) => l.trim().split(/\s+/)).filter((c) => c.length >= 3 && Number(c[1]) === pgid)
+    .map((c) => `${path.basename(c.slice(2).join(' '))} (pid ${c[0]})`);
+  return lista.length ? lista.join(', ') : 'ninguno a la vista';
+}
 const raizDe = (e) => (e.raiz === 'arnes' ? path.join(RAIZ, 'scripts') : path.join(SK || '', 'skills'));
 
 const cola = portables.slice();
@@ -273,11 +287,18 @@ function siguiente() {
     const p = spawn(ej, [abs], { cwd: RAIZ, env: casa.env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     enCurso.add(p);
     const matar = () => { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } };
-    const timer = setTimeout(() => { agotado = true; matar(); }, TOPE_MS);
+    let retenida = null, salioCon = null, gracia = null;
+    const timer = setTimeout(() => { agotado = true; retenida = retenida || vivosDelGrupo(p.pid); matar(); }, TOPE_MS);
     p.stdout.on('data', (d) => { salida += d; });
     p.stderr.on('data', (d) => { salida += d; });
+    p.on('exit', (code) => {
+      salioCon = code;
+      gracia = setTimeout(() => { retenida = vivosDelGrupo(p.pid); matar(); }, GRACIA_MS);
+    });
     p.on('close', (code) => {
       clearTimeout(timer);
+      clearTimeout(gracia);
+      if (retenida !== null && !agotado) code = null;
       enCurso.delete(p);
       vivos--;
       try { fs.rmSync(casa.home, { recursive: true, force: true }); } catch (_) { /* se borra entera al final igual */ }
@@ -285,7 +306,9 @@ function siguiente() {
       tiempos.push({ s: e.ruta, ms: Date.now() - t0, exit: agotado ? 124 : (code === null ? 124 : code) });
       if (code === 0 && !agotado) { verdes++; console.log(`✅ ${b} (${seg(Date.now() - t0)})`); }
       else {
-        const motivo = agotado ? `se agotó el tope de ${seg(TOPE_MS)}` : `exit ${code}`;
+        const motivo = agotado ? `se agotó el tope de ${seg(TOPE_MS)}${retenida ? `; seguían vivos: ${retenida}` : ''}`
+          : retenida !== null ? `terminó (exit ${salioCon}) pero ${seg(GRACIA_MS)} después su salida seguía abierta; la retenían: ${retenida}`
+            : `exit ${code}`;
         rojas.push(`${e.ruta} (${motivo})`);
         const cola8 = salida.trim().split('\n').slice(-8).map((l) => `     ${l}`).join('\n');
         console.log(`❌ ${b} — ${motivo} (${seg(Date.now() - t0)})\n${cola8}`);
