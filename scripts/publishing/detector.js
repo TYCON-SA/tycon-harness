@@ -61,7 +61,9 @@ const PATRONES_GENERICOS = [
   // caja: un `.BPMN` es el mismo archivo.
   { nombre: 'nombre-con-sufijo-de-organizacion', categoria: 'cliente', regex: /[A-Za-z0-9]__[A-Za-z0-9][A-Za-z0-9-]*\.(?:bpmn|vdw)\b/gi },
   { nombre: 'ruta-de-maquina', categoria: 'ruta-de-maquina', regex: /\/(?:Users|home)\/[a-z][a-z0-9._-]*\/|\b[A-Z]:\\Users\\[A-Za-z][^\\\s]*\\/g },
-  { nombre: 'email', categoria: 'email', regex: /\b[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g, tirada: /[A-Za-z0-9._%+-]/, pista: /@/ },
+  // La parte local no puede ser sólo la cola de un salto escapado: en un `\n` seguido de `@router.get(…)` (un decorador dentro de un
+  // JSON) la `n` es del `\n`, no de una dirección. Un correo de verdad tras el salto (un `\n` seguido de `juana@…`) sigue contando.
+  { nombre: 'email', categoria: 'email', regex: /\b(?!(?<=\\)[ntr]@)[A-Za-z0-9._%+-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)*\.[A-Za-z]{2,}\b/g, tirada: /[A-Za-z0-9._%+-]/, pista: /@/ },
   // Una licencia ajena que no se puede redistribuir: el aviso de copyright CON la reserva de todos los
   // derechos en la misma línea, o el frontmatter de una skill propietaria. La frase suelta en prosa no alcanza. Escrito
   // con escapes para que este archivo, que sale en la copia, no se dispare a sí mismo.
