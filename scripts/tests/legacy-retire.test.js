@@ -10,6 +10,8 @@
  *   · Con el nombre nuevo y el viejo de contenido distinto, cada lector dice «no puedo» y nombra los dos: elegir uno en
  *     silencio cambiaría qué deuda ampara a quién (T2).
  *   · Los mensajes y las guías nombran sólo el nombre nuevo (T2).
+ *   · Lo que esta prueba lee con un nombre viejo queda anotado en la casa de su laboratorio, nunca en la de quien la corre
+ *     (T7): en la de quien corre, su aviso de arranque dice que la máquina usa nombres viejos.
  *
  * Los nombres viejos salen de los pares de `scripts/ci/legacy-files.js` en tiempo de ejecución: escritos acá, el
  * termómetro de nombres en castellano los contaría.
@@ -30,6 +32,12 @@ const TESTS = 'pending-tests.json';
 const lab = (name) => fs.mkdtempSync(path.join(os.tmpdir(), `retire-${name}-`));
 const write = (dir, rel, body) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), body); };
 const viejo = (nu) => require(HELPER).PAIRS[nu];
+// la casa de este proceso es la del laboratorio: las lecturas de T2 corren acá y anotan cada nombre de antes en el
+// registro de usos de la casa (en Windows, la de USERPROFILE); con la de quien corre, su aviso de arranque lo toma por
+// un uso de verdad
+const CASA = lab('casa');
+process.env.HOME = CASA;
+process.env.USERPROFILE = CASA;
 
 /** El artefacto `arnes-ci` como lo arma el pipeline de un producto: sólo `scripts/ci`, copiado entero. */
 function artifact() {
@@ -261,4 +269,16 @@ test('T2 RetireA_DebtFilesReadBothNames — los mensajes y las guías nombran s�
     const txt = fs.readFileSync(abs, 'utf8');
     for (const v of viejos) assert.ok(!txt.includes(v), `${rel} todavía nombra ${v}`);
   }
+});
+
+test('T7 RetireA_InProcessReadsWriteTheLabRegistry — un nombre de antes leído en este proceso se anota en la casa del laboratorio, nunca en la de quien corre la prueba', () => {
+  // las lecturas de T2 corren en este proceso: sin la casa del laboratorio, el uso va al registro de la máquina y su
+  // aviso de arranque dice «esta máquina usó nombres viejos» por una prueba
+  const { leerDeclaracion } = require(path.join(RAIZ, 'scripts', 'ci', 'audit-dependencies.js'));
+  const { stateDir } = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const old = viejo(VULN);
+  const repo = lab('audit-casa'); write(repo, old, JSON.stringify({ revision: '2099-01-01', paquetes: [] }));
+  assert.strictEqual(leerDeclaracion(repo, null, '2026-10-29').archivo, old, 'leyó el nombre de antes');
+  const registro = path.join(stateDir(CASA), 'legacy-names.jsonl');
+  assert.ok(fs.existsSync(registro) && fs.readFileSync(registro, 'utf8').includes(old), `el uso quedó en la casa del laboratorio (${registro})`);
 });

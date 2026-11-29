@@ -7,6 +7,8 @@
 #         (0 al día, con la nota); `stable` lee `main`; el segundo pedido lleva el ETag y no baja nada; pasa por el proxy
 #         de HTTP_PROXY; un proxy mudo es «proxy sin respuesta»; una IP no ruteable es «sin red» dentro del tope; 401,
 #         404 y el límite de la API son 2, cada uno con su motivo.
+#         Con el candado tomado por otro proceso vivo, `--check` mira igual: dice la versión nueva y quién tiene el
+#         candado, y no graba el estado ni toca el candado.
 #   T11 · la credencial es SIEMPRE el permiso pegado una vez (`config set github.token`, por stdin): con una guardada
 #         en git y un permiso, usa el permiso y nunca la guardada; sin permiso y el repo privado, `install` sale 1 y
 #         `update` 2 con UNA acción (crear el permiso, el enlace, pegarlo); un 404 nombra las tres causas y, con
@@ -103,6 +105,20 @@ if corre T9; then
   [ "$rc" = 3 ] && ok "versión nueva en main: --check sale 3" || mal "versión nueva: --check salió $rc: $out"
   case "$out" in *2026.10.07.2*) ok "dice el número nuevo" ;; *) mal "no dice 2026.10.07.2: $out" ;; esac
   case "$out" in *undefined*|*"[object"*) mal "la línea de lo disponible trae un hueco: $out" ;; *) ok "la línea de lo disponible está entera (sin undefined)" ;; esac
+
+  # con el candado tomado por otro proceso vivo (un arranque o un team-refresh que tarda), --check mira igual: sólo mira,
+  # y el candado es para escribir. Dice quién lo tiene, dice la versión nueva y no graba el estado
+  lock="$(node -e "console.log(require(process.argv[1]).paths(process.argv[2]).lockDir)" "$LAB_HOME/.tycon/harness/scripts/setup/harness/state.js" "$LAB_HOME")"
+  sleep 300 & vivo=$!
+  mkdir -p "$lock"; printf '%s\n%s\n' "$vivo" "$(node -e 'process.stdout.write(require("os").hostname())')" > "$lock/pid"
+  antes="$(cksum < "$(ESTADO)")"
+  out="$(harness_release update --check 2>&1)"; rc=$?
+  [ "$rc" = 3 ] && ok "candado tomado: --check sale 3 por la versión nueva" || mal "candado tomado: --check salió $rc: $out"
+  case "$out" in *2026.10.07.2*) ok "candado tomado: dice el número nuevo" ;; *) mal "candado tomado: no miró la versión (no dice 2026.10.07.2): $out" ;; esac
+  case "$out" in *"otra sesión"*) ok "candado tomado: dice que otra sesión tiene el candado" ;; *) mal "candado tomado: no dice que otra sesión lo tiene: $out" ;; esac
+  [ "$(cksum < "$(ESTADO)")" = "$antes" ] && ok "candado tomado: el estado no se grabó" || mal "candado tomado: --check grabó el estado sin el candado"
+  [ -d "$lock" ] && [ "$(head -1 "$lock/pid")" = "$vivo" ] && ok "candado tomado: el candado del otro sigue intacto" || mal "candado tomado: --check tocó el candado del otro"
+  kill "$vivo" 2>/dev/null; wait "$vivo" 2>/dev/null; rm -rf "$lock"
 
   # latest: mirror/sync MAYOR que main → 3 por la ref con barra; MENOR → lee main (nota); AUSENTE → lee main
   # (T44: con un público que no tiene esa rama, o que la dejó

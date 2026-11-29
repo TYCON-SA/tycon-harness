@@ -104,7 +104,9 @@ glob**: si no, sale en la copia por su ruta nueva. La exportación sale 2 y `exp
 
 Cada uso de un nombre viejo queda anotado, una línea por nombre, script y día, en
 `~/.claude/.tycon-pipeline/legacy-names.jsonl` (sin valores ni rutas de la máquina); en Azure DevOps deja además un
-warning en la corrida. El mapa lo valida `node scripts/publishing/spanish-names.js --check-map`, también en el
+warning en la corrida. Pasada la fecha de retiro, el aviso de arranque nombra los usos de los últimos 7 días que el
+mapa declara: lo que una prueba anotó con nombres inventados no entra. Una prueba que lee un nombre viejo en su propio
+proceso pone antes su casa de laboratorio (`HOME`, y `USERPROFILE` para Windows). El mapa lo valida `node scripts/publishing/spanish-names.js --check-map`, también en el
 pre-commit cuando cambia. **La copia pública no lleva el mapa ni los reemplazos** y ningún archivo que sale puede
 nombrar una ruta vieja: afuera nacen con los nombres nuevos y `legacy-names.*` es paso directo.
 

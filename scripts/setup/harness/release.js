@@ -2448,6 +2448,24 @@ function cmdUpdate(ctx, state, H, { log, asked = null }) {
 }
 
 /**
+ * `update --check` con el candado de otro (un arranque o una puesta al día de la capa del equipo que tarda, o uno que
+ * quedó colgado): sólo mira, y el candado es para escribir. Mira la versión sobre una copia del estado y no graba nada —
+ * ni el aviso ni la falla de los arranques: eso es de quien tiene el candado—. Con un cambio de versión a medias (el
+ * diario), la política mal escrita o la actualización apagada devuelve null: lo de siempre, «otra sesión está
+ * actualizando».
+ */
+function checkWhileBusy(ctx, state, H, { log, lock }) {
+  const own = TH.ownPathsOf(ctx);
+  if (exists(own.journal) || exists(own.linkJournal)) return null;
+  const policy = H.policyOf(ctx, own.harness);
+  if (policy.errors.length || !policy.enabled) return null;
+  const look = JSON.parse(JSON.stringify(state));
+  H.applyPolicy(ctx, look, policy);
+  const u = update(ctx, look, H, { mode: 'check', log, policy, startedAt: Date.now() });
+  return { code: u.code, lines: [`harness.js: ${lock.reason || 'otra sesión está actualizando'} — miré la versión sin grabar nada`, ...(u.lines || [])] };
+}
+
+/**
  * `team-refresh`, YA con el candado tomado: la capa del equipo sola (`refreshTeam`, la misma de `update`), sin mirar la
  * versión pública ni correr el aplicador. Con el perfil cambiado relee la política, como el arranque; el aplicador lo corre
  * el arranque de la próxima sesión. Un fallo queda en `state.team.last_error` y sale 0: la próxima vuelta lo reintenta.
@@ -2649,7 +2667,7 @@ function versionJson(state, { channel = null } = {}) {
 }
 
 module.exports = {
-  startup, cmdUpdate, cmdTeamRefresh, doctorItems, markHealth, healthDueAtStartup, startupHealth, versionLine, versionJson, FETCH_WINDOW_MS,
+  startup, cmdUpdate, checkWhileBusy, cmdTeamRefresh, doctorItems, markHealth, healthDueAtStartup, startupHealth, versionLine, versionJson, FETCH_WINDOW_MS,
   MANIFEST_NAME, MAIN_REF, SYNC_REF, API_DEFAULT,
   githubRepoOf, repoOf, apiBase, client, downloadBudgetS, explainFailure, tokenExpired, EXPIRED_TOKEN_TEXT, refCommit, versionAt, resolveChannel, check, locateVersion,
   resolvePublic, numberAt, tagNumberOf, tagsByApi, tagsFor, tagCommit, pendingTag, PENDING_TAG_SAY_MS, trustedCache, fromCache, adoptTag, treeNumberOk, stampVersion,

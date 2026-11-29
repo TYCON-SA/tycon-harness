@@ -105,7 +105,9 @@ glob**: otherwise, it goes out in the copy under its new path. The export exits 
 
 Each use of an old name is noted, one line per name, script and day, in
 `~/.claude/.tycon-pipeline/legacy-names.jsonl` (without values or machine paths); in Azure DevOps it also leaves a
-warning in the run. The map is validated by `node scripts/publishing/spanish-names.js --check-map`, also in the
+warning in the run. After the retirement date, the startup notice names the uses of the last 7 days that the map
+declares: what a test noted with made-up names does not get in. A test that reads an old name in its own process sets
+its lab home first (`HOME`, and `USERPROFILE` for Windows). The map is validated by `node scripts/publishing/spanish-names.js --check-map`, also in the
 pre-commit when it changes. **The public copy carries neither the map nor the replacements** and no file that goes out can
 name an old path: outside they are born with the new names and `legacy-names.*` is a pass-through.
 

@@ -323,10 +323,16 @@ const legacyUnread = (what, e) => `🔔 TYCON — nombres viejos: no pude leer $
 function legacyRetireLine() {
   try {
     const mapFile = process.env.TYCON_LEGACY_NAMES_MAP || path.join(__dirname, '..', 'lib', 'renames.json');
-    let retire;
-    try { retire = JSON.parse(fs.readFileSync(mapFile, 'utf8')).retire_after; } catch (e) {
+    let map;
+    try { map = JSON.parse(fs.readFileSync(mapFile, 'utf8')); } catch (e) {
       return e && e.code === 'ENOENT' ? null : legacyUnread('el mapa de renombres', e);
     }
+    const retire = map && map.retire_after;
+    // sólo cuenta un nombre viejo que el mapa declara (por tipo y nombre, como legacy-retire-check.js): una prueba que anotó
+    // en el registro de la máquina con nombres inventados no es un uso, y el aviso no lo repite
+    const known = new Set((Array.isArray(map && map.entries) ? map.entries : [])
+      .filter((e) => e && typeof e.kind === 'string' && typeof e.old === 'string')
+      .map((e) => `${e.kind}\0${e.kind === 'option' ? e.old.replace(/^-+/, '') : e.old}`));
     const fixed = readVar('TYCON_TODAY');
     const today = isDate(fixed) ? fixed : localDay(new Date());
     if (!isDate(retire) || today <= retire) return null;
@@ -346,6 +352,7 @@ function legacyRetireLine() {
       if (!LEGACY_NAME_SHAPE.test(u.old) || !LEGACY_NAME_SHAPE.test(u.new)) continue;
       if (LEGACY_NOT_FOR_PEOPLE.has(u.kind)) continue;
       const k = `${u.kind}\0${u.old}`;
+      if (!known.has(k)) continue;
       if (!used.has(k)) used.set(k, { u, last: u.day, scripts: new Map() });
       const g = used.get(k);
       if (u.day > g.last) g.last = u.day;

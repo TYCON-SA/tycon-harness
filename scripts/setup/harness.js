@@ -3493,7 +3493,12 @@ function cmdUpdate(ctx) {
       const r = loadState(ctx);
       if (r.status !== 'ok') { const f = S.fail(r, { home: ctx.home }); return { code: f.code, lines: [f.line] }; }
       return mod('release').cmdUpdate(ctx, r.state, releaseHelpers(ctx), { log });
-    }, { env: ctx.env, onBusy: busy });
+    }, { env: ctx.env, onBusy: (lock) => {
+      // `--check` sólo mira: con el candado de otro mira igual, sin grabar (un arranque colgado no le tapa la versión nueva)
+      if (!ctx.opts.check) return busy(lock);
+      const r = loadState(ctx);
+      return (r.status === 'ok' && mod('release').checkWhileBusy(ctx, r.state, releaseHelpers(ctx), { log, lock })) || busy(lock);
+    } });
   }
   if (ctx.opts.check) {
     // sólo mira (nada se graba): con el canal de la política vigente, que decide la ref de lo que se reescribe
