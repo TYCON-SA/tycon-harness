@@ -316,6 +316,12 @@ test('una opción mal escrita o un número mal formado salen 2', SKIP, () => {
   limpiar(L);
 });
 
+test('la dirección de engram sale de la línea GOPKG del chequeo de versión, sin escribirla dos veces', () => {
+  const m = require(GUION);
+  assert.match(m.GO_REPO || '', /^[\w.-]+\/[\w.-]+\/engram$/, 'el paquete sale de check-engram-version.sh');
+  if (!process.env.TYCON_ENGRAM_RELEASES_URL) assert.strictEqual(m.RELEASES, `https://${m.GO_REPO}/releases/download`);
+});
+
 test('el nombre del archivo publicado sigue la forma de engram', () => {
   const n = assetName('3.7.0');
   assert.match(n, /^engram_3\.7\.0_(darwin|linux|windows)_(amd64|arm64)\.(tar\.gz|zip)$/);

@@ -200,9 +200,9 @@ PYEOF
 
 TARGET="$(cat "$SENTINEL" 2>/dev/null || true)"
 # cuando la versión mayor pasa de la primera, el paquete de Go la lleva en la ruta (/v2, /v3…): sin ella `go install` no la encuentra
+GOPKG="github.com/Gentleman-Programming/engram/cmd/engram"
 MAJOR="${TARGET%%.*}"
-if [[ "$MAJOR" =~ ^[0-9]+$ ]] && (( MAJOR >= 2 )); then GOPKG="github.com/Gentleman-Programming/engram/v$MAJOR/cmd/engram"
-else GOPKG="github.com/Gentleman-Programming/engram/cmd/engram"; fi
+if [[ "$MAJOR" =~ ^[0-9]+$ ]] && (( MAJOR >= 2 )); then GOPKG="${GOPKG%/cmd/engram}/v$MAJOR/cmd/engram"; fi
 # El que actualiza de verdad: respalda la base y el ejecutable, cuenta la memoria antes y después e instala el número
 # exacto (Homebrew, Go o el archivo publicado). Este chequeo NO lo lanza: corre al arrancar una sesión, cuando la misma
 # sesión está levantando su servidor de engram, y migrar la base en ese momento es justo lo que no se puede. Da el
@@ -352,7 +352,7 @@ mkdir -p "$(dirname "$FAILED_STAMP")" 2>/dev/null
 echo "$TARGET" > "$FAILED_STAMP" 2>/dev/null
 
 if [[ "$UPGRADE_OK" != "1" ]]; then
-  echo "   ⚠ No se pudo actualizar sola. Bajá la $TARGET de https://github.com/Gentleman-Programming/engram/releases"
+  echo "   ⚠ No se pudo actualizar sola. Bajá la $TARGET de las versiones publicadas de engram."
 elif [[ "$METHOD" == "brew" ]]; then
   # Sobre-disparo: `brew upgrade` de la fórmula no sabe de la versión del equipo, instala la última que tenga.
   echo "   ⚠ Homebrew instaló la ${NEW:-desconocida}, no la $TARGET (brew siempre pone la última)."

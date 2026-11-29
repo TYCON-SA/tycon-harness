@@ -57,14 +57,22 @@ const IS_WIN = process.platform === 'win32';
 const EXE = IS_WIN ? '.exe' : '';
 const DATA_DIR = (process.env.ENGRAM_DATA_DIR || '').trim() || path.join(HOME, '.engram');
 const DB = path.join(DATA_DIR, 'engram.db');
-const RELEASES = (process.env.TYCON_ENGRAM_RELEASES_URL || 'https://github.com/Gentleman-Programming/engram/releases/download').replace(/\/+$/, '');
+// Dónde vive engram: el paquete de Go que declara check-engram-version.sh (`GOPKG="<host>/<dueño>/engram/cmd/engram"`),
+// que es el lugar donde el arnés lo nombra. De ahí salen el paquete para `go install` y la página de las versiones
+// publicadas: la dirección no se escribe dos veces. Sin esa línea, el guion no sabe de dónde bajar y lo dice.
+const GO_REPO = (() => {
+  try {
+    const m = /^GOPKG="([^"]+)\/cmd\/engram"$/m.exec(fs.readFileSync(path.join(__dirname, 'check-engram-version.sh'), 'utf8'));
+    return m ? m[1] : null;
+  } catch (_) { return null; }
+})();
+const RELEASES = (process.env.TYCON_ENGRAM_RELEASES_URL || (GO_REPO ? `https://${GO_REPO}/releases/download` : '')).replace(/\/+$/, '');
 const BREW_FORMULA = 'gentleman-programming/tap/engram';
-const GO_REPO = 'github.com/Gentleman-Programming/engram';
 
-// la carpeta del estado la sabe tycon-home.js; copiado suelto, la de siempre (la misma regla que engram-rescue-unexported.js)
+// la carpeta del estado la sabe tycon-home.js; copiado suelto, sin ella, la casa propia del arnés
 const STATE = (() => {
   const lib = path.join(__dirname, 'harness', 'tycon-home.js');
-  return fs.existsSync(lib) ? require(lib).stateDir(HOME) : path.join(HOME, '.claude', '.tycon-pipeline');
+  return fs.existsSync(lib) ? require(lib).stateDir(HOME) : path.join(HOME, '.tycon', 'state');
 })();
 const BACKUPS = path.join(STATE, 'engram-backups');
 const ALARM = path.join(STATE, 'engram-upgrade-alarm.json');
@@ -224,7 +232,7 @@ function stopProcesses(pids) {
   while (Date.now() < hasta) {
     const vivos = engramProcesses();
     if (vivos && vivos.length === 0) return;
-    spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},200)']);
+    spawnSync(process.execPath, ['-e', 'setTimeout(()=>{},200)'], { windowsHide: true });
   }
   if (!IS_WIN) for (const pid of pids) { try { process.kill(pid, 'SIGKILL'); } catch (_) { /* ya no está */ } }
 }
@@ -276,6 +284,7 @@ async function fetchBuffer(url) {
 }
 // Baja el archivo publicado del número exacto, comprueba su huella y deja el ejecutable en `destDir`.
 async function installFromArchive(version, destDir) {
+  if (!RELEASES) throw new Stop('no sé de dónde bajar engram: falta la línea GOPKG de check-engram-version.sh al lado de este guion');
   const name = assetName(version);
   const base = `${RELEASES}/v${version}`;
   const sums = (await fetchBuffer(`${base}/checksums.txt`)).toString('utf8');
@@ -301,6 +310,7 @@ async function installFromArchive(version, destDir) {
 async function install(version, how) {
   const v = semver(version);
   if (how.method === 'go') {
+    if (!GO_REPO) throw new Stop('no sé qué paquete de Go instalar: falta la línea GOPKG de check-engram-version.sh al lado de este guion');
     const mod = v[0] >= 2 ? `${GO_REPO}/v${v[0]}` : GO_REPO;   // con versión mayor 2 o más, el paquete lleva /v2, /v3…
     say(`   go install ${mod}/cmd/engram@v${version}`);
     const r = run(how.go, ['install', `${mod}/cmd/engram@v${version}`], { timeout: 600000 });
@@ -471,7 +481,7 @@ function lock() {
       if (e.code !== 'EEXIST') throw e;
       const pid = Number(fs.readFileSync(f, 'utf8'));
       let vivo = false; try { process.kill(pid, 0); vivo = true; } catch (_) { /* ya no está */ }
-      if (vivo) throw new Stop(`otra corrida de este guion está andando (proceso ${pid}). No toqué nada.`);
+      if (vivo) throw new Stop(`este guion ya se está ejecutando en otra terminal (proceso ${pid}). No toqué nada.`);
       fs.rmSync(f, { force: true });
     }
   }
@@ -594,4 +604,4 @@ async function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c));
-module.exports = { parseArgs, assetName, counts, dropped, safety, main };
+module.exports = { parseArgs, assetName, counts, dropped, safety, main, GO_REPO, RELEASES };
