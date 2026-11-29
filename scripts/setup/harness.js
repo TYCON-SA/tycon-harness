@@ -1055,7 +1055,7 @@ function installPlan(ctx, { pinned = null } = {}) {
   const plan = mod('plan').build({
     applier: ap, own, effects: eff.effects, home: ctx.home, env: ctx.env,
     platform: ctx.platform, integrations: integrationsOf(ctx, tree), first: !existing,
-    backupRoot: mod('snapshot').backupsRoot(ctx.home), profile: profile.value,
+    backupRoot: mod('snapshot').backupsRoot(ctx.home), stateRoot: mod('tycon-home').stateDir(ctx.home), profile: profile.value,
   });
   return { ok: true, plan, existing, fingerprint, notes, profile, switching };
 }
@@ -3639,7 +3639,7 @@ function cmdApply(ctx) {
       for (const p of mod('profile').toRemove(need.state.managed, staying, (x) => isOwnPiece(ctx, x), { effects: eff.ok ? eff.effects : [], profile: prof.value })) own.push({ kind: p.kind, where: p.where, id: p.id, action: 'remove' });
     }
     const plan = PL.build({ applier: ap, own, effects: eff.ok ? eff.effects : [], home: ctx.home, env: ctx.env, platform: ctx.platform,
-      integrations: integrationsOf(ctx, tree), first: false, backupRoot: mod('snapshot').backupsRoot(ctx.home), profile: prof.ok ? prof.value : null });
+      integrations: integrationsOf(ctx, tree), first: false, backupRoot: mod('snapshot').backupsRoot(ctx.home), stateRoot: mod('tycon-home').stateDir(ctx.home), profile: prof.ok ? prof.value : null });
     // una lista de efectos rota no se lee como «nada cambia en el asistente»: se dice
     const effNote = [...profNote, ...(eff.ok ? [] : [`ojo: no pude leer la lista de lo que la instalación cambia (${eff.reason}): el plan no dice qué cambia en cómo trabaja tu asistente`])];
     if (PL.nothingToWrite(plan)) return { code: 0, lines: [`apply --dry-run: el aplicador de ${tree} no cambiaría nada`, ...effNote] };

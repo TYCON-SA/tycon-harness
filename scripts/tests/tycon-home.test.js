@@ -383,6 +383,17 @@ function isFallbackLine(root, f, line) {
   return path.join(root, path.dirname(f), ...parts, 'tycon-home.js') === path.join(root, 'scripts', 'setup', 'harness', 'tycon-home.js');
 }
 
+// El lugar del arnés (`~/.claude/tycon-harness`) es un enchufe de Claude Code que no se retira. Su forma
+// con `~/`, en un .json o un .js, es texto que se le muestra a una persona: ahí `~` no se expande y no es una ruta que el
+// código use. En un guion de shell, de PowerShell o en un archivo sin extensión `~` sí es una ruta, y cuenta; una ruta
+// armada (`path.join(home, '.claude', …)`, `$HOME/.claude/…`) también: se la pide a tycon-home.js (`placePath`).
+const SHOWN_PLACE_FILE = /\.(?:json|js|cjs|mjs)$/;
+const SHOWN_PLACE_AFTER = /^\/tycon-harness(?![A-Za-z0-9_.-])/;
+/** ¿La aparición de «.claude» en `index` de `line` es el lugar, escrito con `~/` en un archivo donde `~` no se expande? */
+function isShownPlace(f, line, index) {
+  return SHOWN_PLACE_FILE.test(f) && line.slice(index - 2, index) === '~/' && SHOWN_PLACE_AFTER.test(line.slice(index + '.claude'.length));
+}
+
 /** Las apariciones de «.claude» que no son un enchufe, por archivo, en los archivos rastreados de `root`. */
 function measure(root, exempt) {
   // «sin git» es también una copia sin .git propio DENTRO de otro repo (un HOME versionado): ahí ls-files sale bien con la
@@ -412,7 +423,7 @@ function measure(root, exempt) {
       // no son rutas)
       const rx = /(?<![A-Za-z0-9_.-])\.claude(?![A-Za-z0-9_])/g;
       let m; let hit = false;
-      while ((m = rx.exec(line))) if (!PLUG_AFTER.test(line.slice(m.index + m[0].length))) { n++; hit = true; }
+      while ((m = rx.exec(line))) if (!PLUG_AFTER.test(line.slice(m.index + m[0].length)) && !isShownPlace(f, line, m.index)) { n++; hit = true; }
       if (hit) lines.push(i + 1);
     });
     if (n) files[f] = { n, lines };
@@ -476,7 +487,8 @@ it('T3 DotClaudeCeiling_NeverRises_ClassBAndLegacyExempt', () => {
   // lo que no es una ruta no cuenta: una propiedad y un dominio
   put('scripts/no-ruta.js', "const a = r.tools.claude;\nconst u = 'https://code.claude.com/docs';\nconst o = cfg.claude;\n");
   // un envoltorio de nombre viejo (por su marca) no cuenta: su nombre no puede salir en lo publicado
-  put('scripts/nombre-viejo.js', `#!/usr/bin/env node\n// ${SHIM_MARK} scripts/lib/x.js\nconst p = '~/.claude/tycon-harness';\n`);
+  // (una ruta armada, que sin la marca contaría: la forma con `~/` en un .js ya no cuenta, y no probaría la marca)
+  put('scripts/nombre-viejo.js', `#!/usr/bin/env node\n// ${SHIM_MARK} scripts/lib/x.js\nconst p = path.join(home, '.claude', 'tycon-harness');\n`);
   spawnSync('git', ['-C', t, 'add', '-A']);
   const ex = new Set(['scripts/exento.js']);
   // una carpeta sin .git propio dentro de este repo no se mide (no es «bajó todo»)
@@ -495,6 +507,34 @@ it('T3 DotClaudeCeiling_NeverRises_ClassBAndLegacyExempt', () => {
   spawnSync('git', ['-C', t, 'add', '-A']);
   const fell = judge(measure(t, ex), ceil);
   assert.deepStrictEqual(fell.down, ['scripts/b.sh: 1 → 0'], 'una aparición sacada no pide bajar el techo');
+  fs.rmSync(t, { recursive: true, force: true });
+});
+
+// ── T4: el techo en cero ───────────────────────────────────────────────────────────────────────────────────────────
+// El techo está en cero, y la T3 no deja que vuelva a subir. El lugar del arnés
+// (`~/.claude/tycon-harness`) es un enchufe de Claude Code que no se retira (D3): su forma CON `~/` en un .json o un .js
+// es texto que se le muestra a una persona (ahí `~` no se expande) y no cuenta. Una ruta que el código arma, o la misma
+// forma en un guion de shell o en un archivo sin extensión (donde `~` sí es una ruta), cuenta.
+it('T4 Ceiling_Zero_ShownPlaceFormOnly @story-8.24 @ac-4', () => {
+  const ceiling = JSON.parse(fs.readFileSync(CEILING_FILE, 'utf8'));
+  assert.strictEqual(ceiling.total, 0, `el techo de «.claude» tiene que estar en cero (está en ${ceiling.total})`);
+  assert.deepStrictEqual(ceiling.files, {}, 'el techo en cero no nombra archivos');
+  const t = tmp('tycon-home-t4-');
+  spawnSync('git', ['init', '-q', t]);
+  const put = (rel, text) => { fs.mkdirSync(path.dirname(path.join(t, rel)), { recursive: true }); fs.writeFileSync(path.join(t, rel), text); };
+  put('scripts/efectos.json', '{ "stores": "~/.claude/tycon-harness" }\n');
+  put('scripts/aviso.js', "const s = 'el lugar es ~/.claude/tycon-harness';\n");
+  put('scripts/aviso.mjs', 'const s = `~/.claude/tycon-harness`;\n');
+  put('scripts/guion.sh', 'cd ~/.claude/tycon-harness\n');
+  put('scripts/sin-extension', 'cd ~/.claude/tycon-harness\n');
+  put('scripts/arma.js', "const p = path.join(home, '.claude', 'tycon-harness');\n");
+  put('scripts/con-home.js', 'const p = `${home}/.claude/tycon-harness`;\n');
+  // el mismo comienzo con otro nombre no es el lugar
+  put('scripts/otro.js', "const s = '~/.claude/tycon-harness-viejo';\n");
+  spawnSync('git', ['-C', t, 'add', '-A']);
+  const got = Object.fromEntries(Object.entries(measure(t, new Set())).map(([f, x]) => [f, x.n]));
+  assert.deepStrictEqual(got, { 'scripts/guion.sh': 1, 'scripts/sin-extension': 1, 'scripts/arma.js': 1, 'scripts/con-home.js': 1, 'scripts/otro.js': 1 },
+    'la forma con ~/ del lugar no cuenta sólo en un .json o un .js');
   fs.rmSync(t, { recursive: true, force: true });
 });
 
@@ -633,6 +673,18 @@ it('T37 Retirement_CeilingZero_DatesSet_StoryWritten', () => {
   const L = legacy();
   const all = [...L.entries, ...(L.until_d || [])];
   assert.ok(L.entries.some((e) => e.path === 'scripts/setup/harness/tycon-home.js'), 'legacy-home-names.json: falta tycon-home.js, la definición de las rutas');
+  // la lista trae sólo las definiciones, que no le pueden
+  // preguntar a nadie: las tres de la ruta (en JS, en shell y la del instalador de npx) y dos copias de una definición
+  // (la del freno de producción y la del lado de las skills). Cualquier otra ruta se la pide a tycon-home.js.
+  assert.deepStrictEqual(L.entries.map((e) => e.path).sort(), [
+    'scripts/lib/state-dir.sh',
+    'scripts/production/guard-libs/setup/harness/tycon-home.js',
+    'scripts/setup/harness/tycon-home.js',
+    'scripts/setup/npm/home-paths.json',
+    'skills/tycon-pipeline/scripts/lib/state-dir.js',
+  ], 'legacy-home-names.json: las entries son las cinco definiciones del AC 3 de la 8.24');
+  for (const e of L.entries) assert.ok(String(e.why || '').trim().length > 10, `legacy-home-names.json: ${e.path} sin su motivo`);
+  assert.deepStrictEqual(L.until_d || [], [], 'legacy-home-names.json: until_d vacío (cada ruta le pregunta a tycon-home.js o lee el archivo del instalador)');
   const stories = new Set();
   for (const e of all) {
     assert.match(String(e.retire_after || ''), /^\d{4}-\d{2}-\d{2}$/, `legacy-home-names.json: ${e.path} sin fecha de retiro (retire_after AAAA-MM-DD)`);

@@ -516,17 +516,18 @@ vez cada 6 horas. Si la hay, avisa y espera: no la aplica sin que se lo pidas de
 - **Skills de terceros** bajadas de su origen a la carpeta `skills/` del clon: las que lista
   `scripts/publishing/third-party-skills.json`, cada una fijada a un commit (`TYCON_THIRD_PARTY=0` saltea el paso).
 - **Los archivos del propio mecanismo de instalación**: su estado y su copia fija de arranque en
-  `~/.claude/.tycon-pipeline/`, la línea de arranque en `~/.claude/settings.json`, y una copia de respaldo antes de cada
-  cambio en `~/.claude/.tycon-pipeline/harness/backups/`: quedan las cinco más nuevas, la de antes de instalar —que no
-  rota— y la anterior a la versión actual. `harness.js rollback --list` las muestra.
+  `~/.tycon/state/`, la línea de arranque en `~/.claude/settings.json`, y una copia de respaldo antes de cada
+  cambio en `~/.tycon/backups/`: quedan las cinco más nuevas, la de antes de instalar —que no
+  rota— y la anterior a la versión actual. `harness.js rollback --list` las muestra. Una máquina que todavía no se mudó
+  a `~/.tycon` tiene su estado en `~/.claude/.tycon-pipeline/`, con los respaldos adentro.
 - **El Node 24 propio del arnés** en `~/.tycon/node/` (unos 50 MB, bajado de nodejs.org y verificado contra las
   huellas que viajan en el arnés): sus hooks corren con él, tus proyectos siguen con tu Node y el PATH no se toca.
   `TYCON_HARNESS_NODE=0` lo apaga; `uninstall` deja la carpeta y dice cómo borrarla.
 - **Lo que guardan los hooks**, todo en tu máquina: los últimos 8 pedidos de cada sesión y el estado del recorrido en
-  `~/.claude/.tycon-pipeline/`, las respuestas que pasaron el tope de largo en `~/.claude/response-style/`, lo que
+  `~/.tycon/state/`, las respuestas que pasaron el tope de largo en `~/.claude/response-style/`, lo que
   anotan los otros dos medidores en `~/.claude/blocking-meter/` y `~/.claude/lectura-grande/` (la carpeta de trabajo de
   cada turno y los archivos leídos enteros), los comandos bloqueados en `~/.claude/safety-guard.log` y, de cada corrida, sus tiempos y una copia
-  comprimida de la conversación —pedidos, rutas y código incluidos— en `~/.claude/.tycon-pipeline/timing-history/`,
+  comprimida de la conversación —pedidos, rutas y código incluidos— en `~/.tycon/state/timing-history/`,
   que no se borra sola.
 
 **Con el lado Codex prendido** (viene apagado: `integrations.codex: true` o `"detect"`, o `TYCON_CODEX=1`), el
@@ -563,7 +564,7 @@ interruptores que apagan algo que el instalador registra valen desde la sesión 
 van las conexiones opcionales, la política de actualización y los paquetes, no esas variables.
 
 **Quitarlo**: `harness.js uninstall` quita sólo lo que el mecanismo registró. Deja el clon, `~/.claude/tycon.json`, las
-copias de respaldo y la carpeta de estado `~/.claude/.tycon-pipeline/`, las skills de terceros ya bajadas y lo que
+copias de respaldo en `~/.tycon/backups/` y la carpeta de estado `~/.tycon/state/`, las skills de terceros ya bajadas y lo que
 guardaron los hooks (`~/.claude/response-style/`, `~/.claude/blocking-meter/`, `~/.claude/lectura-grande/` y
 `~/.claude/safety-guard.log`); lo lista al correr. Quita también
 `cleanupPeriodDays: 365` si sigue con ese valor: Claude Code vuelve a su retención de fábrica y borra las
@@ -650,7 +651,7 @@ bloques, tareas de fondo) y dice lo que deja: tu `~/.claude/tycon.json`, tus rep
   sale una versión posterior a la que deshiciste.
 - **Quitar todo**: `harness.js uninstall --dry-run` muestra qué quitaría; `harness.js uninstall --yes` quita sólo lo que
   registró el mecanismo, y deja intacto lo tuyo.
-- **El arranque**: la línea de arranque corre desde una copia fija en `~/.claude/.tycon-pipeline/harness/`, no desde
+- **El arranque**: la línea de arranque corre desde una copia fija en `~/.tycon/state/harness/`, no desde
   la carpeta que se actualiza, así una actualización a medias no la rompe. `TYCON_UPDATE=0` apaga la actualización; `TYCON_UPDATE_CHANNEL` y
   `TYCON_UPDATE_APPLY` fijan el canal y la política.
 
