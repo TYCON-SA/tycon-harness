@@ -133,3 +133,15 @@ test('T9 Gancho_EntradaRota_NoFrena', () => {
   const r = spawnSync(process.execPath, [HOOK], { input: 'no es json', encoding: 'utf8', env: { ...process.env, HOME: l.home, USERPROFILE: l.home } });
   assert.strictEqual(r.status, 0, r.stderr);
 });
+
+test('T10 CarpetaRealBmad_EnLasDeCodexYDelInstalador_Avisa', () => {
+  // 🔴 rojo si: sólo se mira ~/.claude/skills (vuelta 1 de la revisión doble del #2047)
+  const { revisar } = require(HOOK);
+  const l = lugar();
+  fs.mkdirSync(path.join(l.home, '.codex', 'skills', 'bmad'), { recursive: true });
+  fs.mkdirSync(path.join(l.home, '.agents', 'skills', 'bmad-help'), { recursive: true });
+  const r = revisar({ home: l.home, cwd: l.repo });
+  assert.strictEqual(r.length, 2, JSON.stringify(r));
+  assert.ok(r.some((x) => x.includes(path.join('.codex', 'skills')) && x.includes('bmad')), JSON.stringify(r));
+  assert.ok(r.some((x) => x.includes(path.join('.agents', 'skills')) && x.includes('bmad-help')), JSON.stringify(r));
+});

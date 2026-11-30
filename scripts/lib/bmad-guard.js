@@ -91,6 +91,9 @@ const ENVOLTORIOS = {
   nice: new Set(['-n']),
   timeout: new Set(['-s', '-k', '--signal', '--kill-after']),
   time: new Set([]), nohup: new Set([]), command: new Set([]), exec: new Set(['-a']), builtin: new Set([]), caffeinate: new Set(['-t', '-w']),
+  // `eval` corre sus palabras como un comando; `xargs` corre el programa que sigue con lo que llega por la entrada
+  eval: new Set([]),
+  xargs: new Set(['-I', '-n', '-P', '-L', '-d', '-E', '-s', '-a', '--max-args', '--max-procs', '--delimiter', '--arg-file', '--replace']),
 };
 
 /** Las palabras del programa de verdad (sin envoltorios ni sus opciones), cada una `{ raw, v }`. */
@@ -119,7 +122,8 @@ function comandos(cmd, home) {
     let p;
     try { p = SP.parseSimpleCommand(seg.texto); } catch (_) { continue; }
     const palabras = (p.words || []).map((raw) => ({ raw, v: valor(raw, home) }));
-    if (palabras.length) out.push({ palabras });
+    // con `xargs` delante, lo que llega por la entrada se suma a las palabras: la raíz no se puede saber
+    if (palabras.length) out.push({ palabras, porXargs: palabras.some((w, i) => i < palabras.length - 1 && base(w.v) === 'xargs') });
   }
   return out;
 }
@@ -153,14 +157,23 @@ function llamadasALimpieza(c) {
   if (!limpia) return { limpia: false };
   let raiz = null;
   for (let j = 0; j < args.length; j++) {
-    const v = args[j].v;
-    if (v === DESCONOCIDO) continue;
+    const { v, raw } = args[j];
+    if (v === DESCONOCIDO) {
+      // `--project-root="$PWD"`: la opción se lee, el valor es la carpeta donde corre
+      const m = /^(--p[\w-]*)=(.*)$/.exec(raw);
+      if (m && esRaiz(m[1])) raiz = esPwd(m[2]) ? '.' : DESCONOCIDO;
+      continue;
+    }
     if (!esRaiz(v)) continue;
     if (v.includes('=')) raiz = v.slice(v.indexOf('=') + 1);
-    else raiz = j + 1 < args.length ? args[j + 1].v : null;
+    else if (j + 1 >= args.length) raiz = null;
+    else raiz = args[j + 1].v === DESCONOCIDO && esPwd(args[j + 1].raw) ? '.' : args[j + 1].v;
   }
-  return { limpia: true, raiz };
+  return { limpia: true, raiz: c.porXargs ? DESCONOCIDO : raiz };
 }
+
+// `$PWD`, `${PWD}` y entre comillas: la carpeta donde corre ese tramo del comando
+const esPwd = (raw) => /^(["']?)\$(?:PWD|\{PWD\})\1$/.test(String(raw || ''));
 
 const LIMPIEZA_ARREGLO = 'La puesta a punto de cada repo la hace el arnés con su guion, sin limpieza ni migración. Si la persona decide limpiar este repo, lo firma ella como emergencia; antes, las historias tienen que estar donde tycon-create-story las encuentra.';
 
@@ -197,8 +210,10 @@ function juzgarLimpieza(cmd, { cwd, home }) {
       if (nuestro) return motivo(`corre en ${raizDe(r)}, un repo con historias nuestras`);
     }
   }
-  // nombra el guion y la bandera pero no como una llamada que se pueda leer: dentro de un texto que se corre
-  if (!hubo && /migrate_v6/i.test(cmd) && /(^|[^\w-])--c(l(e(an?)?)?)?(?![\w-])/.test(cmd) && SP.ejecutaTexto(cmd)) {
+  // nombra el guion y la bandera pero no como una llamada que se pueda leer: dentro de un texto que se corre. Si el guion
+  // es una palabra suelta del comando (lo que lee `sed`, `grep` o `xargs grep`), no está escondido
+  const visible = lista.some((c) => c.palabras.some((w) => typeof w.v === 'string' && /migrate_v6/i.test(w.v) && !/\s/.test(w.v)));
+  if (!hubo && !visible && /migrate_v6/i.test(cmd) && /(^|[^\w-])--c(l(e(an?)?)?)?(?![\w-])/.test(cmd) && SP.ejecutaTexto(cmd)) {
     return {
       regla: 'BMAD-C1',
       motivo: 'El comando nombra la limpieza de BMAD 6 (migrate_v6.py --clean) dentro de algo que corre un texto, y no pude leer en qué repo correría. Borra _bmad/bmm/config.yaml, y tycon-create-story deja de ver las historias.',
@@ -269,7 +284,9 @@ function juzgarInstaladores(cmd, { cwd, home }) {
     const paquete = nombreDe(q.paquete);
     if (paquete === 'bmad-method') {
       const args = q.args.map((w) => w.v);
-      const ayuda = args.length === 1 && ['--help', '-h', '--version', '-V', '-v'].includes(args[0]);
+      // sólo opciones (`-y`, `--yes`…) y entre ellas la ayuda o la versión: no instala nada
+      const ayuda = args.length > 0 && args.every((v) => typeof v === 'string' && v.startsWith('-'))
+        && args.some((v) => ['--help', '-h', '--version', '-V', '-v'].includes(v));
       if (!ayuda) {
         return {
           regla: 'BMAD-C3',

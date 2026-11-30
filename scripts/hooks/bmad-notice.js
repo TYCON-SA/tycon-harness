@@ -44,10 +44,18 @@ function revisar({ home, cwd }) {
       out.push(`⚠️ BMAD: en ${raiz} corrió la limpieza de BMAD 6 (dejó ${respaldos.join(', ')}). Borra _bmad/bmm/config.yaml, y tycon-create-story puede no ver las historias de este repo. El arnés prepara cada repo sin limpieza: antes de crear una historia acá, revisá con la persona que las historias estén donde tycon-create-story las busca.`);
     }
   }
-  const skills = path.join(home, '.claude', 'skills');
-  const reales = nombres(skills, (n, st) => /^bmad/i.test(n) && st.isDirectory() && !st.isSymbolicLink());
-  if (reales.length) {
-    out.push(`⚠️ BMAD: ${reales.join(', ')} en ${skills} ${reales.length === 1 ? 'es una carpeta real' : 'son carpetas reales'}, no el enlace del arnés: el instalador de skills las puso, y esta máquina quedó fuera de la versión de BMAD que autorizó el equipo. Para volver, se borran esas carpetas y el arnés repone los enlaces en el próximo arranque.`);
+  // donde el arnés pone enlaces (Claude Code y Codex): una carpeta real ahí tapa el enlace
+  for (const skills of [path.join(home, '.claude', 'skills'), path.join(home, '.codex', 'skills')]) {
+    const reales = nombres(skills, (n, st) => /^bmad/i.test(n) && st.isDirectory() && !st.isSymbolicLink());
+    if (reales.length) {
+      out.push(`⚠️ BMAD: ${reales.join(', ')} en ${skills} ${reales.length === 1 ? 'es una carpeta real' : 'son carpetas reales'}, no el enlace del arnés: el instalador de skills las puso, y esta máquina quedó fuera de la versión de BMAD que autorizó el equipo. Para volver, se borran esas carpetas y el arnés repone los enlaces en el próximo arranque.`);
+    }
+  }
+  // la copia propia del instalador de skills: el arnés no pone nada ahí, así que BMAD ahí lo instaló él
+  const delInstalador = path.join(home, '.agents', 'skills');
+  const copias = nombres(delInstalador, (n, st) => /^bmad/i.test(n) && (st.isDirectory() || st.isSymbolicLink()));
+  if (copias.length) {
+    out.push(`⚠️ BMAD: ${copias.join(', ')} en ${delInstalador}: el instalador de skills instaló BMAD por su cuenta, fuera de la versión que reparte el arnés. Se sacan con «npx skills remove» de cada una.`);
   }
   const lock = path.join(home, '.agents', '.skill-lock.json');
   const n = entradasDeBmad(lock);

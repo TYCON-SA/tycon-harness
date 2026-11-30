@@ -281,3 +281,43 @@ test('T26 Freno_LoQueNombraBmadSinInstalar_Pasa', { skip: SKIP_WIN }, () => {
     assert.strictEqual(r.status, 0, `${c}\n${r.stderr}`);
   }
 });
+
+// ── Vuelta 1 de la revisión doble (#2047) ───────────────────────────────────────────────────────────────────────────
+
+test('T27 Limpieza_ConUvRunYUnInterpreteDelante_Frena', () => {
+  // la revisión dijo que `uv run python3 migrate_v6.py --clean` pasaba: esta prueba lo deja fijado
+  const l = lugar();
+  for (const c of [
+    `uv run python3 ${MIG} --project-root . --skill s --clean`,
+    `uv run --with pyyaml python3 ${MIG} --project-root . --skill s --clean`,
+    `uvx --from x python ${MIG} --project-root . --skill s --clean`,
+    `eval uv run ${MIG} --project-root . --skill s --clean`,
+  ]) assert.strictEqual(regla(juzgar(c, { cwd: l.conTycon, home: l.home })), 'BMAD-C1', c);
+});
+
+test('T28 BmadMethod_AyudaConOtrasOpciones_Pasa', () => {
+  // 🔴 rojo si: sólo pasa la ayuda sola; `npx bmad-method -y --help` frenaba
+  const l = lugar();
+  for (const c of ['npx -y bmad-method --help', 'npx bmad-method -y --help', 'npx bmad-method --help -y', 'npx bmad-method --version --yes']) {
+    assert.strictEqual(juzgar(c, { cwd: l.ajeno, home: l.home }), null, c);
+  }
+  assert.strictEqual(regla(juzgar('npx bmad-method install --help-me', { cwd: l.ajeno, home: l.home })), 'BMAD-C3', 'un subcomando con la ayuda mal escrita no es la ayuda');
+});
+
+test('T29 MirarElGuionConOtroPrograma_Pasa', () => {
+  // 🔴 rojo si: el guion nombrado por sed, grep o xargs se tomaba como una llamada escondida
+  const l = lugar();
+  for (const c of ['sed -n 1,5p migrate_v6.py --clean', 'ls | xargs grep --clean migrate_v6.py', 'find . -name migrate_v6.py | xargs grep -n -- --clean']) {
+    assert.strictEqual(juzgar(c, { cwd: l.conTycon, home: l.home }), null, c);
+  }
+  assert.strictEqual(regla(juzgar(`ls | xargs -I{} uv run ${MIG} --project-root {} --skill s --clean`, { cwd: l.conTycon, home: l.home })), 'BMAD-C1', 'xargs que corre la limpieza sí frena');
+});
+
+test('T30 Limpieza_ConLaRaizEnPWD_MiraLaCarpetaDondeCorre', () => {
+  // 🔴 rojo si: "$PWD" se toma como una raíz que no se puede saber y frena también en un repo ajeno
+  const l = lugar();
+  const c = `python3 ${MIG} --project-root "$PWD" --skill s --clean`;
+  assert.strictEqual(juzgar(c, { cwd: l.ajeno, home: l.home }), null);
+  assert.strictEqual(regla(juzgar(c, { cwd: l.conTycon, home: l.home })), 'BMAD-C1');
+  assert.strictEqual(regla(juzgar(`cd ${l.conHistoria} && python3 ${MIG} --project-root "\${PWD}" --skill s --clean`, { cwd: l.ajeno, home: l.home })), 'BMAD-C1');
+});
