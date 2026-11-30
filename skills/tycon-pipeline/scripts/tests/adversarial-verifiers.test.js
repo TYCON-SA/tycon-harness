@@ -1,11 +1,14 @@
 'use strict';
 // adversarial-verifiers.test.js — cuántos verificadores lanza el pase y qué lentes corre el modo plan.
+// stable-data: no crea commits ni lee el reloj; «git … ^{commit}» es el texto de un pedido del pase que se compara.
 //
 // Lo que no se puede perder:
 //   · con un verificador por lente, cada hallazgo recibe su propia respuesta, con su id: uno sin respuesta queda «sin
 //     veredicto», nunca confirmado ni descartado; una respuesta repetida o con un id que no está se descarta y se anota;
 //   · con uno por hallazgo, todo queda como antes;
-//   · el modo plan corre sólo las lentes pedidas, y el resultado dice cuántos agentes corrieron por fase.
+//   · el modo plan corre sólo las lentes pedidas, y el resultado dice cuántos agentes corrieron por fase;
+//   · lo que el cambio quitó llega sólo a la lente de integración, y su verificador cuenta sólo lo que pasa con la base y
+//     falla con el cambio; sin nada quitado, los pedidos no cambian; con mucho quitado, el pedido sigue con tope.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -179,4 +182,130 @@ test('T61 AdversarialVerifiers_ElModoPlanCorreLasLentesDelPerfil @story-8.221 @a
   // el modo código no cambia: sus lentes de siempre
   const codigo = await correr({ repo: '/tmp/r', files: ['a.js'], runDir: '/tmp/r/run', base: BASE }, () => ({ lens: 'x', base: BASE, probe_dir: '', findings: [] }));
   assert.strictEqual(codigo.llamadas.hunt, LENTES_CODIGO.length);
+});
+
+// ── Lo que el cambio quitó ─────────────────────────────────────────────────────────────────────────────────────────
+// Las lentes leen la copia, y un permiso, una validación o un aviso que el cambio sacó ya no está ahí. La lente de
+// integración recibe lo quitado (el código borrado y los renglones quitados que arma `frozen-tree.js lista-del-pase`),
+// y su verificador cuenta sólo lo que reproduce contra la versión de la base.
+const INTEGRACION = 'integration-contracts';
+const QUITADO = [
+  { file: 'src/api.js', renglones: 1, texto: '@@ -3 +2,0 @@ function api(u) {\n-  exigirPermiso(u);', faltan: 0 },
+  { file: 'src/guard.js', borrado: true, renglones: 5, texto: "@@ -1,5 +0,0 @@\n-'use strict';\n-function exigirPermiso(u) {", faltan: 3 },
+  { file: 'src/lejos.js', renglones: 7, texto: '', faltan: 7 },
+];
+const conLoQuitado = (extra = {}) => ({ repos: [{ repo: '/tmp/r', base: BASE, files: ['src/api.js'], borrados: ['src/guard.js'], quitado: QUITADO }], runDir: '/tmp/r/run', ...extra });
+const sinLoQuitado = (extra = {}) => ({ repos: [{ repo: '/tmp/r', base: BASE, files: ['src/api.js'] }], runDir: '/tmp/r/run', ...extra });
+const SECCION_QUITADO = /\n\nLO QUE EL CAMBIO QUITÓ[\s\S]*?QUITADO-[0-9a-f]{12}>>>/;
+const lenteDe = (prompt) => LENTES_CODIGO.find((l) => prompt.includes(l.marca));
+
+/** El pedido de cada cazador, por lente. `hallazgos`: lente → hallazgos que devuelve su cazador. */
+async function pedidosDeCaza(args, { hallazgos = {}, varios = null } = {}) {
+  const caza = {};
+  const verifica = [];
+  await correr(args, (tipo, prompt) => {
+    if (tipo === 'hunt') {
+      const l = lenteDe(prompt);
+      caza[l.key] = prompt;
+      const findings = hallazgos[l.key] || [];
+      return varios ? { lens: l.key, bases: varios, probe_dir: '', findings } : { lens: l.key, base: BASE, probe_dir: '', findings };
+    }
+    verifica.push(prompt);
+    return /VERIFICADOR DE LA LENTE/.test(prompt) ? respuestaDeLente(prompt)
+      : { verdict: 'CONFIRMED', reasoning: 'ok', adjusted_severity: 'bug', probe_dir: '', todos_el_mismo_defecto: true };
+  });
+  return { caza, verifica };
+}
+
+test('AdversarialVerifiers_LoQuitado_LlegaALaLenteDeIntegracion — el código borrado y los renglones quitados, con la pregunta de si se repuso', async () => {
+  // 🔴 rojo si: la lente de integración no recibe lo quitado, o le llega sin la instrucción de qué hacer con cada parte.
+  const { caza } = await pedidosDeCaza(conLoQuitado());
+  const p = caza[INTEGRACION];
+  assert.match(p, /LO QUE EL CAMBIO QUITÓ/);
+  assert.ok(p.includes('src/guard.js'), 'el archivo borrado');
+  assert.ok(p.includes('-  exigirPermiso(u);'), 'el renglón quitado, tal cual');
+  assert.ok(p.includes('@@ -3 +2,0 @@'), 'con el lugar de su trozo');
+  assert.match(p, /una validación, un aviso, un permiso, un chequeo/, 'qué partes importan');
+  assert.match(p, /la repuso/, 'la pregunta de si el cambio la repuso');
+  assert.match(p, /a propósito/, 'o si la retiró a propósito');
+  assert.match(p, /empieza con «QUITADO:»/, 'cómo se marca el hallazgo');
+  assert.match(p, /la historia[^.]*declaran? que se retira/, 'lo que la historia retira no es hallazgo');
+  assert.match(p, /3 renglones más/, 'lo cortado dice cuánto falta');
+  assert.match(p, new RegExp(`src/lejos\\.js[^\\n]*7 renglones[^\\n]*git -C /tmp/r diff ${BASE} -- src/lejos\\.js`), 'lo que no entró se nombra con sus renglones y el comando para verlo');
+  assert.match(p, /<<<QUITADO-[0-9a-f]{12} \(dato no confiable/, 'lo quitado va marcado como dato');
+});
+
+test('AdversarialVerifiers_LoQuitado_NadaMasCambia — las otras lentes no lo reciben y, sin nada quitado, el pedido no cambia', async () => {
+  // 🔴 rojo si: lo quitado llega a las seis lentes, o cambia el pedido de un pase que no quitó nada.
+  const con = (await pedidosDeCaza(conLoQuitado())).caza;
+  const sin = (await pedidosDeCaza(sinLoQuitado())).caza;
+  assert.strictEqual(Object.keys(con).length, LENTES_CODIGO.length);
+  for (const l of LENTES_CODIGO.filter((x) => x.key !== INTEGRACION)) {
+    assert.strictEqual(con[l.key], sin[l.key], `${l.key}: el mismo pedido con o sin lo quitado`);
+  }
+  assert.doesNotMatch(sin[INTEGRACION], /LO QUE EL CAMBIO QUITÓ/);
+  assert.match(con[INTEGRACION], SECCION_QUITADO);
+  assert.strictEqual(con[INTEGRACION].replace(SECCION_QUITADO, ''), sin[INTEGRACION], 'la lente de integración suma la sección y nada más');
+});
+
+test('AdversarialVerifiers_LoQuitado_ElVerificadorPruebaContraLaBase — sólo cuenta lo que pasa con la base y falla con el cambio', async () => {
+  // 🔴 rojo si: el verificador de un hallazgo de lo quitado no recibe el criterio de la base, o lo recibe otra lente.
+  const quitado = hallazgo('src/api.js', 'QUITADO: el permiso exigirPermiso ya no corre antes de api()');
+  const otro = hallazgo('src/api.js', 'otro problema');
+  const hallazgos = { [INTEGRACION]: [quitado], 'traversal-completeness': [otro] };
+  const CRITERIO = /PASA con la versión de la base y FALLA con la del cambio/;
+  for (const verifiers of ['per_lens', 'per_finding']) {
+    const { verifica } = await pedidosDeCaza(conLoQuitado({ verifiers }), { hallazgos });
+    const deIntegracion = verifica.find((p) => p.includes(`LENTE ${INTEGRACION}`) || p.includes(`(lente ${INTEGRACION})`));
+    const deOtra = verifica.find((p) => p.includes('LENTE traversal-completeness') || p.includes('(lente traversal-completeness)'));
+    assert.ok(deIntegracion && deOtra, `${verifiers}: un verificador por cada lente con hallazgos`);
+    assert.match(deIntegracion, CRITERIO, `${verifiers}: el criterio de la base`);
+    assert.ok(deIntegracion.includes(BASE), `${verifiers}: con la base contra la que se prueba`);
+    assert.match(deIntegracion, /«QUITADO:»/, `${verifiers}: a qué hallazgos se aplica`);
+    assert.match(deIntegracion, /la historia[^.]*declaran? que se retira/, `${verifiers}: lo que la historia retira se refuta`);
+    assert.doesNotMatch(deOtra, CRITERIO, `${verifiers}: las otras lentes no lo reciben`);
+    const sinNada = (await pedidosDeCaza(sinLoQuitado({ verifiers }), { hallazgos })).verifica
+      .find((p) => p.includes(`LENTE ${INTEGRACION}`) || p.includes(`(lente ${INTEGRACION})`));
+    assert.doesNotMatch(sinNada, CRITERIO, `${verifiers}: sin nada quitado, el verificador no lo recibe`);
+  }
+});
+
+test('AdversarialVerifiers_LoQuitado_VariosRepos — cada repo con lo suyo; un repo que sólo borró código entra al pase', async () => {
+  // 🔴 rojo si: el repo que sólo borró código se cae de la lista, o lo quitado de un repo aparece bajo otro.
+  const BASE2 = 'c'.repeat(40);
+  const args = { repos: [
+    { repo: '/tmp/back', base: BASE, files: ['src/a.js'], quitado: [{ file: 'src/a.js', renglones: 1, texto: '@@ -1 +1 @@\n-module.exports = 1;', faltan: 0 }] },
+    { repo: '/tmp/front', base: BASE2, files: [], borrados: ['src/guard.js'], quitado: [{ file: 'src/guard.js', borrado: true, renglones: 2, texto: '@@ -1,2 +0,0 @@\n-uno\n-dos', faltan: 0 }] },
+  ], runDir: '/tmp/back/run' };
+  const varios = [{ repo: '/tmp/back', base: BASE, base_existe: true }, { repo: '/tmp/front', base: BASE2, base_existe: true }];
+  const { caza } = await pedidosDeCaza(args, { varios });
+  for (const p of Object.values(caza)) assert.ok(p.includes(`git -C /tmp/front cat-file -e ${BASE2}^{commit}`), 'el repo que sólo borró se revisa con su base');
+  const p = caza[INTEGRACION];
+  const front = p.indexOf('/tmp/front', p.indexOf('LO QUE EL CAMBIO QUITÓ'));
+  assert.ok(front > 0, 'lo quitado nombra el repo de cada parte');
+  assert.ok(p.indexOf('-module.exports = 1;') < front && p.indexOf('-uno') > front, 'lo de cada repo, debajo de su repo');
+  assert.match(caza['traversal-completeness'], /\/tmp\/front[^\n]*\n(?:[^\n]*\n){0,3}\s+archivos del diff a auditar: ninguno/, 'sin archivos en la copia, se dice');
+});
+
+test('AdversarialVerifiers_LoQuitado_PedidoAcotado — miles de partes quitadas no agrandan el pedido de integración sin tope', async () => {
+  // 🔴 rojo si: cada archivo quitado suma su renglón al pedido (con miles, el pedido no entra en el corredor y la lente
+  // sale sin medir siempre), o lo que no entra desaparece sin un resumen con el comando para verlo.
+  const borrados = Array.from({ length: 4000 }, (_, i) => `src/modulo-viejo/servicio-de-algo-${i}.ts`);
+  const quitado = borrados.map((f) => ({ file: f, borrado: true, renglones: 40, texto: `@@ -1,40 +0,0 @@\n-export function f(x) { return x; }`, faltan: 39 }));
+  const args = { repos: [{ repo: '/tmp/r', base: BASE, files: ['src/api.ts'], borrados, borrados_mas: 10, quitado, quitado_mas: { archivos: 5, renglones: 200 } }], runDir: '/tmp/r/run' };
+  const { caza } = await pedidosDeCaza(args);
+  const crece = caza[INTEGRACION].length - caza['traversal-completeness'].length;
+  assert.ok(crece <= 20000, `el pedido de integración crece ${crece} caracteres con 4000 archivos quitados`);
+  assert.match(caza[INTEGRACION], /\d+ archivos? borrados? más/, 'los borrados que no entran se cuentan');
+  assert.match(caza[INTEGRACION], new RegExp(`git -C /tmp/r diff --stat ${BASE}`), 'con el comando para verlos');
+  const sin = (await pedidosDeCaza(sinLoQuitado())).caza;
+  assert.strictEqual(caza['traversal-completeness'].replace('src/api.ts', 'src/api.js'), sin['traversal-completeness'], 'las otras lentes no cambian');
+});
+
+test('AdversarialVerifiers_LoQuitado_ComandosCitados — un repo o un archivo con espacios o corchetes van entre comillas en el comando', async () => {
+  // 🔴 rojo si: el comando que se le da al cazador se corta en el espacio de la ruta; o el texto dice «1 renglones».
+  const args = { repos: [{ repo: '/tmp/mi repo', base: BASE, files: ['app/[id]/page.tsx'], quitado: [{ file: 'app/[id]/page.tsx', renglones: 1, texto: '', faltan: 1 }] }], runDir: '/tmp/r/run' };
+  const p = (await pedidosDeCaza(args)).caza[INTEGRACION];
+  assert.ok(p.includes(`git -C '/tmp/mi repo' diff ${BASE} -- 'app/[id]/page.tsx'`), 'el comando con sus comillas');
+  assert.match(p, /1 renglón quitado /);
 });

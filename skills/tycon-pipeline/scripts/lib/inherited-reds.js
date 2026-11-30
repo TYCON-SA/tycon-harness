@@ -47,8 +47,8 @@
  *    tiene roto, con los mismos casos, es de main: sigue rojo en el resumen (`fallas`, el informe y lo guardado lo ven rojo)
  *    y queda nombrado en `main_fails`; si no queda otra cosa roja, la corrida espera a main (`waiting_on_main`, salida 78).
  *    Un «no sé» (sin origin, la copia no se pudo armar, el tope, la suite no está en main, el árbol armado del privado) deja
- *    el rojo como de la historia. Topes: TYCON_MAIN_CHECK_MAX suites (3; 0 apaga el juez) y TYCON_MAIN_CHECK_TIMEOUT_S
- *    segundos por suite (600).
+ *    el rojo como de la historia. Topes: TYCON_MAIN_CHECK_MAX suites que se corren en main (3; lo ya guardado no cuenta;
+ *    0 apaga el juez) y TYCON_MAIN_CHECK_TIMEOUT_S segundos por suite (600).
  *
  * Lo heredado sale de `fallas` y de `ausentes` del resumen de run-suites-json.js y pasa a `inherited.suites`, cada una
  * con `measured_on` (`snapshot`, `base` o `branch-alone`). La cabecera `inherited` lleva la fecha de la foto (null sin foto

@@ -1393,6 +1393,15 @@ function cmdSignFile(firma, archivo) {
     console.error(`   Corré: ${ow.comoSeFirmaEnLaTerminal(firma, archivo, '<id de la sesión del agente>') || ow.sinFormaDeTerminal(archivo)}`);
     process.exit(2);
   }
+  // un pedido que hizo otra sesión, repetido sin --for-session: la firma quedaría a nombre de quien la corre y no le
+  // serviría a la sesión dueña. Antes de pedir la firma, para no gastar el click del dueño (el freno ya lo niega antes)
+  if (!process.argv.includes('--for-session')) {
+    const duena = ow.pedidoDeOtraSesion({ firma: `escape:${firma}`, palabras: ['marker.js', 'sign-file', firma, archivo], cwd: process.cwd(), casa: require('os').homedir(), sesion: estado.SID });
+    if (duena) {
+      console.error(`🔒 marker.js sign-file: ${ow.sinForSessionDeOtra(duena)}.`);
+      process.exit(2);
+    }
+  }
   const r = firmaDelDueno(`escape:${firma}`, `${firma} sobre ${archivo}`);
   const sesion = r.destino || estado.SID;
   if (sesion === '_nosession') {

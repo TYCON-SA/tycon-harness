@@ -523,6 +523,378 @@ test('T46 Observe_ThirdRoundRegressions — SSHPASS y DBPASS se tapan; date -u, 
   assert.ok(Date.now() - desde < 2000, `tardó ${Date.now() - desde} ms`);
 });
 
+// Una clave de laboratorio con «&» y «,» adentro, por partes: el shell no corta una palabra entre comillas en esos signos,
+// y una cadena de conexión tampoco
+const CON_SIGNOS = j('Ab1&', 'cd,ef9');
+const RESTO = j('cd,', 'ef9');
+
+test('T47 Observe_MongoShellPassword — la clave de mongo y mongosh con -p (suelta o pegada) se tapa por la posición del comando, no por la palabra', () => {
+  const s = (x) => obs.sanitize(x, null);
+  for (const cmd of [
+    `mongosh -u admin -p ${CLAVE} mongodb://localhost:27017/app`,
+    `mongo -p ${CLAVE}`,
+    `mongosh -p${CLAVE} --quiet`,
+    `mongosh -u admin -p '${CLAVE}' --authenticationDatabase admin`,
+    `mongosh --password ${CORTA} --quiet`,
+    `docker exec -it mongo mongosh -u admin -p ${CLAVE} --eval 'db.stats()'`,
+    `docker exec -e LANG=C -u root mongo mongosh -u admin -p ${CLAVE}`,
+    `sudo -u mongodb mongosh -u admin -p ${CLAVE}`,
+    `env LANG=C mongosh -u admin -p ${CLAVE}`,
+    `cd /srv && /usr/bin/mongo -u admin -p ${CLAVE} app`,
+    `kubectl exec -it db-0 -- mongosh -u admin -p ${CLAVE}`,
+    `mongodump -u admin -p ${CLAVE} --out /tmp/dump`,
+    `echo ok | mongosh -u admin -p ${CORTA}`,
+    `bash -c "mongosh -u admin -p ${CLAVE}"`,
+  ]) {
+    const out = s(cmd);
+    assert.ok(!out.includes(CLAVE) && !out.includes(CORTA), out);
+    assert.match(out, /\[REDACTED\]/, out);
+    assert.strictEqual(s(out), out, `sanear dos veces deja lo mismo: ${out}`);
+  }
+  // «mongo» como nombre de contenedor o de imagen no es el comando: su -p es el de otro programa
+  for (const cmd of [
+    'docker logs mongo -p 5',
+    'docker run -d --name mongo -p 27017:27017 mongo:7',
+    'docker exec mongo ls -p /data',
+    'docker compose up mongo -p proyecto',
+    'mongosh --port 27017 -u admin -p --authenticationDatabase admin',
+    'mongosh -u admin -p',
+    'grep -rn mongo -p src',
+  ]) {
+    assert.strictEqual(s(cmd), cmd);
+  }
+});
+
+test('T48 Observe_SecretWithAmpersandOrComma — una clave con «&» o «,» entre comillas o en una cadena de conexión se tapa entera', () => {
+  const s = (x) => obs.sanitize(x, null);
+  for (const cmd of [
+    `${PASS}="${CON_SIGNOS}"`,
+    `export DB_${PASS.slice(0, 4)}="${CON_SIGNOS}"`,
+    `MONGO_${PASS.slice(0, 4)}='${CON_SIGNOS}' node app.js`,
+    `export PG${PASS}="${CON_SIGNOS}"`,
+    `SSH${PASS.slice(0, 4)}="${CON_SIGNOS}" sshpass -e ssh dev@acme.test`,
+    `export DB_PWD="${CON_SIGNOS}"`,
+    `node app.js "Initial Catalog=db1;${PASS.slice(0, 1)}${PASS.slice(1).toLowerCase()}=${CON_SIGNOS};User Id=app"`,
+    `node app.js "Initial Catalog=db1;Pwd=${CON_SIGNOS};User Id=app"`,
+    `node app.js "${PASS.slice(0, 1)}${PASS.slice(1).toLowerCase()}=${CON_SIGNOS};Initial Catalog=db1"`,
+    `node app.js 'Initial Catalog=db1;User Id=app;${PASS.slice(0, 1)}${PASS.slice(1).toLowerCase()}=${CON_SIGNOS}'`,
+    `az storage blob list --connection-string "DefaultEndpointsProtocol=https;AccountName=acme;AccountKey=${CON_SIGNOS};EndpointSuffix=core"`,
+    `mongosh "mongodb://admin:${CON_SIGNOS}@db1.acme.test,db2.acme.test/app?replicaSet=rs0"`,
+    `mongosh "mongodb+srv://admin:${CON_SIGNOS}@cluster.acme.test/app"`,
+    `pwd="${CON_SIGNOS}"`,
+    // sin comillas, la «,» no corta la palabra del shell
+    `export ${PASS.toLowerCase()}=${CON_SIGNOS.replaceAll('&', '')}`,
+    `mount -t cifs //nas/share /mnt -o username=dev,${PASS.toLowerCase()}=${CON_SIGNOS.replaceAll('&', '')},uid=1000`,
+  ]) {
+    const out = s(cmd);
+    assert.ok(!out.includes(RESTO), out);
+    assert.ok(!out.includes(CON_SIGNOS), out);
+    assert.strictEqual(s(out), out, `sanear dos veces deja lo mismo: ${out}`);
+  }
+  // fuera de las comillas, el «&» del shell sí termina la palabra: lo que sigue es otro comando y queda
+  assert.strictEqual(s(`export DB_${PASS.slice(0, 4)}=${CLAVE} & echo listo`), `export DB_${PASS.slice(0, 4)}=[REDACTED] & echo listo`);
+  // una cadena de conexión sin secretos queda como está
+  for (const cmd of ['node app.js "Initial Catalog=db1;User Id=app;Encrypt=true"', `export DB_${PASS}="$PW"`, 'cd "$PWD" && ls']) {
+    assert.strictEqual(s(cmd), cmd);
+  }
+});
+
+test('T49 Observe_PassAsCommonWord — «pass» y «passphrase» de texto común quedan; las asignaciones y opciones de verdad se tapan', () => {
+  const s = (x) => obs.sanitize(x, null);
+  const pass = PASS.slice(0, 4).toLowerCase();
+  for (const cmd of [
+    `echo "the test will ${pass} now"`,
+    `git commit -m "make the flaky test ${pass}: retry once"`,
+    `ssh-keygen -t ed25519 # deja la ${pass}phrase vacía en el ${pass}phrase prompt`,
+    `grep -rn "${pass}phrase" docs`,
+    `npx jest --${pass}WithNoTests`,
+    `npx vitest run --${pass}-with-no-tests`,
+    `gpg --batch --${pass}phrase-fd 0 -d f.gpg`,
+    `openssl enc -d -in f.enc -${pass} env:ENC_KEY`,
+    `export TYCON_BYPASS=yesyesyes`,
+    `node -e "x({ ${pass}: true })"`,
+  ]) {
+    assert.strictEqual(s(cmd), cmd);
+  }
+  for (const cmd of [
+    `curl -d "user=dev&${pass}=${CLAVE}" https://acme.test/login`,
+    `node app.js --${pass} ${CLAVE}`,
+    `gpg --batch --${pass}phrase ${CLAVE} -d f.gpg`,
+    `gpg --batch --${pass}phrase '${CON_SIGNOS}' -c f`,
+    `openssl enc -aes-256-cbc -in f -out f.enc -${pass} ${pass}:${CLAVE}`,
+    `openssl pkcs12 -in c.p12 -${pass}in ${pass}:${CORTA} -nodes`,
+    `curl -d '{"${pass}":"${CLAVE}"}' x`,
+    `cat <<'EOF'\nkey_${pass}phrase: "${CON_SIGNOS}"\nEOF`,
+    `echo ${pass}phrase=${CORTA} >> .env`,
+  ]) {
+    const out = s(cmd);
+    assert.ok(!out.includes(CLAVE) && !out.includes(CORTA) && !out.includes(RESTO), out);
+    assert.strictEqual(s(out), out, `sanear dos veces deja lo mismo: ${out}`);
+  }
+});
+
+test('T50 Observe_NoRegressionOfCoveredForms — lo que ya se tapaba sigue tapándose', () => {
+  const s = (x) => obs.sanitize(x, null);
+  for (const [cmd, valor] of [
+    [`mongosh --${PASS.toLowerCase()} ${CLAVE}`, CLAVE],
+    [`mongosh "mongodb://admin:${CLAVE}@localhost/app"`, CLAVE],
+    [`${PASS}='${CON_SIGNOS}'`, RESTO],
+    [`${PASS.toLowerCase()}="${CON_SIGNOS}"`, RESTO],
+    [`api_token="${CON_SIGNOS}xyz"`, RESTO],
+    [`node app.js "Initial Catalog=db1;${PASS.slice(0, 1)}${PASS.slice(1).toLowerCase()}=${CLAVE};"`, CLAVE],
+    [`/usr/local/mysql/bin/mysql -uroot -p${CLAVE} app`, CLAVE],
+    [`${SQLCMD} -S h -U sa -P "${CLAVE}" -Q x`, CLAVE],
+    [`sshpass -p '${CLAVE}' ssh dev@acme.test`, CLAVE],
+    [`export PG${PASS}=${CORTA}`, CORTA],
+    [`curl -u admin:${CLAVE} https://acme.test`, CLAVE],
+  ]) {
+    const out = s(cmd);
+    assert.ok(!out.includes(valor), out);
+  }
+});
+
+test('T51 Observe_MongoPasswordAfterQuotesAndWrappers — la clave de mongo se tapa detrás de un argumento entre comillas, de las palabras del shell, de los envoltorios y con la ruta entre comillas', () => {
+  const s = (x) => obs.sanitize(x, null);
+  const pw = PASS.toLowerCase();
+  for (const [cmd, valor] of [
+    // un argumento entre comillas con «&» o «;» antes de la opción
+    [`mongosh "mongodb://localhost/app?authSource=admin&tls=true" -u admin -p ${CLAVE}`, CLAVE],
+    [`mongosh 'mongodb://localhost/app?replicaSet=rs0&authSource=admin' --username admin --${pw} ${j('Ab1', 'x9')}`, j('Ab1', 'x9')],
+    [`mongosh --eval "db.a.find(); db.b.find()" -u admin -p ${CLAVE}`, CLAVE],
+    [`mongodump --uri "mongodb://localhost/app?ssl=true&authSource=admin" -u admin -p ${CLAVE}`, CLAVE],
+    // las palabras del shell que abren un comando
+    [`until mongosh --host localhost -u root -p ${CLAVE} --eval "db.adminCommand('ping')"; do sleep 1; done`, CLAVE],
+    [`if ! mongosh -u root -p ${CLAVE} --quiet; then echo no; fi`, CLAVE],
+    [`while ! mongosh -u root -p ${CLAVE} --eval 1; do sleep 1; done`, CLAVE],
+    [`for i in 1 2; do mongosh -u root -p ${CLAVE}; done`, CLAVE],
+    [`{ mongosh -u admin -p ${CLAVE}; }`, CLAVE],
+    // los envoltorios
+    [`docker compose exec mongo mongosh -u root -p ${CLAVE}`, CLAVE],
+    [`docker-compose exec -T mongo mongosh -u root -p ${CLAVE}`, CLAVE],
+    [`docker compose exec -T mongo mongosh -u root -p ${CLAVE} --eval 'db.stats()'`, CLAVE],
+    [`kubectl -n db exec -it mongo-0 -- mongosh -u root -p ${CLAVE}`, CLAVE],
+    [`docker run --rm -it mongo:7 mongosh --host localhost -u root -p ${CLAVE}`, CLAVE],
+    [`docker exec -it $(docker ps -qf name=mongo) mongosh -u admin -p ${CLAVE}`, CLAVE],
+    [`docker exec -it "$C" mongosh -u admin -p ${CLAVE}`, CLAVE],
+    [`docker --context lab exec -it mongo mongosh -u admin -p ${CLAVE}`, CLAVE],
+    [`timeout 30 mongosh -u admin -p ${CLAVE}`, CLAVE],
+    [`ssh localhost mongosh -u admin -p ${CLAVE}`, CLAVE],
+    [`sudo --user mongodb mongosh -u admin -p ${CLAVE}`, CLAVE],
+    [`sudo --user=mongodb mongosh -u admin -p ${CLAVE}`, CLAVE],
+    [`npx mongosh -u admin -p ${CLAVE}`, CLAVE],
+    [`xargs -I{} mongosh -u admin -p ${CLAVE} --eval {}`, CLAVE],
+    // el programa con su ruta entre comillas (Windows, «Program Files»)
+    [`& "C:\\Program Files\\mongosh\\mongosh.exe" -u admin -p ${CLAVE}`, CLAVE],
+    [`& "C:\\Program Files\\MongoDB\\Server\\7.0\\bin\\mongosh.exe" -u admin -p ${CLAVE}`, CLAVE],
+    [`"C:\\Program Files\\mongosh\\mongosh.exe" -u admin -p ${CLAVE}`, CLAVE],
+    // entre comillas simples un «$» es parte de la clave, no una variable
+    [`mongosh -u admin -p '$${CLAVE}'`, CLAVE],
+  ]) {
+    const out = s(cmd);
+    assert.ok(!out.includes(valor), out);
+    assert.match(out, /\[REDACTED\]/, out);
+    assert.strictEqual(s(out), out, `sanear dos veces deja lo mismo: ${out}`);
+  }
+  // «mongo» como nombre entre comillas, detrás de la comilla que cierra otro argumento o en un mensaje no es el comando
+  for (const cmd of [
+    'docker logs mongo -p 5',
+    'docker logs "mongo" -p 5',
+    'docker run -d --name "db" mongo -p 27017:27017',
+    'docker run -d --name db mongo -p 27017:27017',
+    'docker run -d -p 27017:27017 --name db mongo:7',
+    'docker compose up mongo -p proyecto',
+    'docker compose -p proyecto up -d mongo',
+    'git commit -m "mongo -p fix"',
+    'mongosh -u admin -p > out.txt',
+  ]) {
+    assert.strictEqual(s(cmd), cmd);
+  }
+});
+
+test('T52 Observe_QuotedSecretWithAmpersandKeepsWhole — una clave con «&» o «,» entre comillas se tapa entera con cualquier nombre de secreto, y también cuando las comillas encierran la asignación', () => {
+  const s = (x) => obs.sanitize(x, null);
+  const pw = PASS.toLowerCase();
+  for (const cmd of [
+    `export ENCRYPTION_KEY="${CON_SIGNOS}"`,
+    `export SIGNING_KEY='${CON_SIGNOS}'`,
+    `export AZURE_DEVOPS_EXT_PAT="${CON_SIGNOS}"`,
+    `export PRIVATE_KEY="${CON_SIGNOS}"`,
+    `export API_KEY="${CON_SIGNOS}"`,
+    `"key": "${CON_SIGNOS}"`,
+    `key: "${CON_SIGNOS}"`,
+    `bearer="${CON_SIGNOS}"`,
+    `$env:AZURE_DEVOPS_EXT_PAT = "${CON_SIGNOS}"`,
+    `docker run -e "MONGO_INITDB_ROOT_${PASS}=${CON_SIGNOS}" mongo:7`,
+    `docker run -e 'APP_${PASS}=${CON_SIGNOS}' img`,
+    `echo "DB_${PASS}=${CON_SIGNOS}" >> .env`,
+    `export "DB_${PASS}=${CON_SIGNOS}"`,
+    `export "DB_${PASS.slice(0, 4)}=${CON_SIGNOS}"`,
+    `psql "host=localhost user=app ${pw}=${CON_SIGNOS} dbname=x"`,
+    `node app.js "P${pw.slice(1)}=${CON_SIGNOS}"`,
+    `kubectl create secret generic s --from-literal="${pw}=${CON_SIGNOS}"`,
+    `az webapp config appsettings set --settings "DB_${PASS}=${CON_SIGNOS}"`,
+    `curl -H "X-Api-Key: ${CON_SIGNOS}" https://acme.test`,
+  ]) {
+    const out = s(cmd);
+    assert.ok(!out.includes(RESTO), out);
+    assert.match(out, /\[REDACTED\]/, out);
+    assert.strictEqual(s(out), out, `sanear dos veces deja lo mismo: ${out}`);
+  }
+  // lo que sigue a la clave dentro de las comillas, separado por un blanco, queda
+  assert.strictEqual(s(`psql "host=localhost user=app ${pw}=${CON_SIGNOS} dbname=x"`), `psql "host=localhost user=app ${pw}=[REDACTED] dbname=x"`);
+  // texto entre comillas sin una clave queda como está
+  for (const cmd of ['mongosh --eval "db.a.find({ token: 1 }); db.b.find()"', 'echo "key=a&b"', 'curl "https://acme.test/?a=1&b=2"']) {
+    assert.strictEqual(s(cmd), cmd);
+  }
+});
+
+test('T53 Observe_LowercasePassInCodeAndResults — «pass» en código, en un resumen de pruebas o con un número detrás de un prefijo queda', () => {
+  const s = (x) => obs.sanitize(x, null);
+  const pass = PASS.slice(0, 4).toLowerCase();
+  for (const cmd of [
+    `node -e 'console.log({"${pass}": 1500, "fail": 2})'`,
+    `const ${pass} = results.filter((r) => r.ok)`,
+    `${pass} = total - failed`,
+    `git commit -m "tests ${pass} = verde"`,
+    `echo num_${pass}=1024`,
+  ]) {
+    assert.strictEqual(s(cmd), cmd);
+  }
+  // la asignación de shell y el JSON con la clave entre comillas siguen tapándose
+  // y el renglón de configuración con blancos, con su «&» o su «,»
+  for (const cmd of [`${pass}=${CLAVE}`, `curl -d '{"${pass}": "${CLAVE}"}' x`, `${pass}=1234567`, `cat <<EOF\n${pass} = ${CLAVE}\nEOF`, `x ${pass} = ${CON_SIGNOS} ; y`]) {
+    const out = s(cmd);
+    assert.ok(!out.includes(CLAVE) && !out.includes('1234567') && !out.includes(RESTO), out);
+  }
+});
+
+test('T54 Observe_QuotedValueInsideQuotedTextKeepsWhole — una clave entre sus comillas con «&» o «,» y un blanco o un «;» se tapa entera también dentro de otro texto entre comillas', () => {
+  const s = (x) => obs.sanitize(x, null);
+  const conBlanco = j('ab,cd', ' ef gh9');
+  const conPuntoYComa = j('ab&cd', ';efgh99');
+  for (const [cmd, resto] of [
+    [`sh -c '${PASS}="${conBlanco}" ./run.sh'`, 'ef gh9'],
+    [`bash -c "export DB_${PASS}='${conPuntoYComa}'; ./run.sh"`, 'efgh99'],
+    [`docker exec db sh -c 'mysql -uroot --${PASS.toLowerCase()}="${j('Xy7&kQ2', ' mN4pL9')}" app'`, 'mN4pL9'],
+    [`echo 'api_token: "${conBlanco}"' >> config.yml`, 'ef gh9'],
+    [`kubectl create secret generic s --from-literal='${PASS.toLowerCase()}="${conBlanco}"'`, 'ef gh9'],
+    [`echo it's listo; export ${PASS}="${conBlanco}"; echo that's all`, 'ef gh9'],
+  ]) {
+    const out = s(cmd);
+    assert.ok(!out.includes(resto), out);
+    assert.match(out, /\[REDACTED\]/, out);
+  }
+});
+
+test('T55 Observe_ShortSecretGluedToAnotherKeyInQuotes — dentro de un texto entre comillas, una palabra de secreto con un valor corto pegada por «,» o «&» a otra clave no se come el nombre de la segunda: su clave se tapa entera', () => {
+  const s = (x) => obs.sanitize(x, null);
+  const pass = PASS.toLowerCase();
+  const conBlancos = j('Zq7x W2vK', ' pLm4nB8t');
+  const junta = j('Zq7xW2vK', 'pLm4nB8t');
+  for (const cmd of [
+    `helm upgrade app ./chart --set 'api.key=abc,db.${pass}="${conBlancos}"'`,
+    `curl -d 'key=1&${pass}="${conBlancos}"' https://acme.test/login`,
+    `python3 -c 'db.connect(key=k,${pass}="${conBlancos}")'`,
+    `node -e 'const c={token:t,${pass}: "${junta}"}; run(c)'`,
+    `echo it's listo; ./deploy --opts key=k,${pass}='${junta}'; echo that's all`,
+    `x; token=k,${pass}= "${conBlancos}" ./run.sh`,
+    `node -e 'f({pat:p,secret:"${conBlancos}"})'`,
+    `ssh host './run.sh --opts ${j('pw', 'd')}=k&${j('api', '_key')}= "${conBlancos}"'`,
+  ]) {
+    const out = s(cmd);
+    assert.ok(!out.includes('pLm4nB8t'), out);
+    assert.match(out, /\[REDACTED\]/, out);
+  }
+});
+
+test('T56 Observe_ComparisonAfterSemicolonKeepsLiteralMasked — una comparación «==» o «===» después de un «;» no es una cadena de conexión: el literal comparado se tapa entero', () => {
+  const s = (x) => obs.sanitize(x, null);
+  const clave = j('Zq7xW2vK', 'pLm4nB8t');
+  for (const cmd of [
+    `node -e "const t = load(); token === '${clave}' ? ok() : no()"`,
+    `python3 -c "import os; ${PASS.toLowerCase()} == '${clave}'"`,
+    `x=1; token=="${clave}"`,
+    `x=1; secret=='${clave}'`,
+    `if [ "$X" ]; then token=="${clave}"; fi`,
+  ]) {
+    const out = s(cmd);
+    assert.ok(!out.includes('pLm4nB8t'), out);
+    assert.match(out, /\[REDACTED\]/, out);
+  }
+});
+
+test('T57 Observe_ShortSecureStringBehindSemicolon — una clave de 1 a 3 caracteres en ConvertTo-SecureString, detrás de un «;» y un nombre de clave (una tabla de PowerShell), se tapa', () => {
+  const s = (x) => obs.sanitize(x, null);
+  const CTS = j('ConvertTo-', 'Secure', 'String');
+  for (const k of ['Zq7', '123', 'ab', 'x']) {
+    for (const cmd of [
+      `$c = @{Name='lab'; ${PASS}=(${CTS} '${k}' -AsPlainText -Force)}`,
+      `pwsh -c "$p = @{ Name = 'lab'; ${PASS} = (${CTS} '${k}' -AsPlainText -Force) }; Use-Thing @p"`,
+      `$u='lab'; ${j('to', 'ken')}=${CTS} -String "${k}" -AsPlainText -Force`,
+      `New-Thing -Opts @{Name='lab';${j('Pw', 'd')}=(${CTS} '${k}' -AsPlainText -Force)}`,
+    ]) {
+      const out = s(cmd);
+      assert.ok(!out.includes(`'${k}'`) && !out.includes(`"${k}"`), out);
+      assert.match(out, /\[REDACTED\]/, out);
+      assert.strictEqual(s(out), out, `sanear dos veces deja lo mismo: ${out}`);
+    }
+  }
+});
+
+// Corre en un hijo con tope: un retroceso que crece sin freno haría colgar la prueba en vez de fallar
+test('T58 Observe_RepeatedWrapperOptionsStayFast — un envoltorio con su opción repetida 40, 400 o 4.000 veces no hace lento el saneado', () => {
+  const formas = [
+    ['env', ' -u '], ['env', ' -S '], ['env', ' -u A=1'], ['timeout', ' -s '], ['nice', ' -n '], ['watch', ' -n '], ['watch', ' -d '],
+    ['xargs', ' -n1'], ['xargs', ' -I{}'], ['xargs', ' -d -'], ['ssh', ' -o '], ['sudo', ' --user=x'], ['sudo', ' -u '],
+    ['docker exec', ' -e "A=1"'], ['docker exec', ' -e $(x)'], ['docker run', ' -e "A=1"'], ['docker', ' --context "c"'],
+    ['docker compose', ' -f "a"'], ['podman run', " -v 'a:b'"], ['', 'A="1" '], ['', "A='1' "], ['env', ' -u -u'],
+    // una opción con valor seguida de otro envoltorio: el valor y el envoltorio siguiente no se leen de dos maneras
+    ['', 'sudo env -u '], ['', 'timeout -s sudo '], ['', 'ssh -o ssh '], ['kubectl', ' exec'], ['mongosh', ' "a"'],
+  ];
+  const guion = `
+    const obs = require(${JSON.stringify(HOOK)});
+    const formas = ${JSON.stringify(formas)};
+    for (const [pre, rep] of formas) for (const n of [40, 400, 4000]) {
+      const x = pre + rep.repeat(n);
+      process.stdout.write(JSON.stringify(pre + rep) + ' x' + n + ': ');
+      const t0 = Date.now(); obs.sanitize(x, null);
+      process.stdout.write((Date.now() - t0) + ' ms\\n');
+    }`;
+  const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', timeout: 20000 });
+  assert.ok(!r.error && r.status === 0, `el saneado no terminó (${r.error ? r.error.code : r.status}); lo último medido:\n${r.stdout}${r.stderr}`);
+  for (const linea of r.stdout.trim().split('\n')) {
+    const ms = Number(/(\d+) ms$/.exec(linea)[1]);
+    assert.ok(ms < 1000, linea);
+  }
+});
+
+test('T59 Observe_MongoBehindWordWithQuotesInside — la clave de mongo se tapa detrás de una palabra con comillas en el medio («"$PWD":/b», «"$P"_mongo_1», «$(pwd):/b»), de watch -d y de una variable con comillas pegadas', () => {
+  const s = (x) => obs.sanitize(x, null);
+  for (const cmd of [
+    `docker run --rm -v $(pwd):/backup mongo:7 mongodump --host db -u root -p ${CLAVE} --out /backup`,
+    `docker run --rm -v "$(pwd)":/backup mongo:7 mongodump --host db -u root -p ${CLAVE} --out /backup`,
+    `docker run --rm -v "$PWD":/backup mongo:7 mongorestore --host db -u root -p ${CLAVE} /backup`,
+    `docker run --rm -v "\${PWD}/dump":/dump --network app mongo:7 mongorestore -u root -p ${CLAVE} /dump`,
+    `docker run --rm --env-file "$DIR"/.env mongo:7 mongosh --host db -u root -p ${CLAVE}`,
+    `docker run --rm -w "$PWD"/x mongo:7 mongosh --host db -u root -p ${CLAVE}`,
+    `docker exec -i "$PROJECT"_mongo_1 mongosh -u root -p ${CLAVE} --eval 'db.stats()'`,
+    `docker exec -it $(hostname)_mongo mongosh -u root -p ${CLAVE}`,
+    `docker compose -f "$DIR"/compose.yml exec -T db mongodump -u root -p ${CLAVE} --archive`,
+    `watch -d mongostat -u admin -p ${CLAVE} --host db1`,
+    `watch -d -n 5 mongosh --quiet -u admin -p ${CLAVE} --eval "db.serverStatus().connections"`,
+    `PATH="$HOME/bin":$PATH mongosh -u admin -p ${CLAVE}`,
+    `MONGOSH_HOME="$HOME"/.mongosh mongosh -u admin -p ${CLAVE}`,
+    // la última opción que lleva valor, leída suelta delante del programa
+    `sudo -u -i mongo -p ${CLAVE}`,
+    `timeout -k 10 mongosh -p ${CLAVE}`,
+    `env -u mongo -p ${CLAVE}`,
+  ]) {
+    const out = s(cmd);
+    assert.ok(!out.includes(CLAVE), out);
+    assert.strictEqual(s(out), out, `sanear dos veces deja lo mismo: ${out}`);
+  }
+});
+
 // El instalador viejo de instintos: la grabadora la registra el instalador del arnés cuando el perfil la prende. Sin
 // opciones sale 0 diciendo que ya no hace falta y no registra nada; `--uninstall` sigue sacando los dos ganchos viejos,
 // aunque los haya registrado otro clon (Mac y Linux: en Windows el instalador viejo nunca corrió).

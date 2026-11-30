@@ -1116,13 +1116,16 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
       # 78: la suite está roja también en la punta de main, con los mismos casos (el tercer juez, lib/main-check.js): es
       # de main, no de la historia. La corrida espera a main: la espera queda anotada (marcador, registro de main roto,
       # nota de la sesión) y la suite sale de la lista de repetir primero. No es verde ni rojo: no queda tests-result.json.
+      # Si la espera no se pudo anotar, no hay registro que la cierre ni id que esperar: no sale 78, sigue roja como si main
+      # no se hubiera medido, y lo dice (un «no sé» no pone a nadie a esperar).
       if [[ "$_tg_her" == "78" ]]; then
         # --merge: la espera de las otras suites sigue; esta repetición suma la suya, no la reemplaza
-        ( cd "$REPO" && TYCON_TEST_GATE=1 node "$MARKER_JS" waiting-on-main set --repo "$REPO_STORY" --tree "$REPO_RUN" --summary "$RESULTS_DIR/suites.json" --run "$TYCON_TEST_GATE_RUN" --merge --single-suite ) \
-          || echo "[test-gate] ⚠️  no pude anotar la espera a main: el check tests queda como lo dejó la corrida" >&2
-        rm -f "$OUT_FILE"
-        echo "🟡 [test-gate] $SUITE_ONLY está roja también en la punta de main, con los mismos casos: la corrida espera a main (arriba, el registro). No es un rojo de la historia: no toques esa prueba ni el código por eso; no quedó tests-result.json." >&2
-        borrar_arbol_privado; trap - EXIT; exit 78
+        if ( cd "$REPO" && TYCON_TEST_GATE=1 node "$MARKER_JS" waiting-on-main set --repo "$REPO_STORY" --tree "$REPO_RUN" --summary "$RESULTS_DIR/suites.json" --run "$TYCON_TEST_GATE_RUN" --merge --single-suite ); then
+          rm -f "$OUT_FILE"
+          echo "🟡 [test-gate] $SUITE_ONLY está roja también en la punta de main, con los mismos casos: la corrida espera a main (arriba, el registro). No es un rojo de la historia: no toques esa prueba ni el código por eso; no quedó tests-result.json." >&2
+          borrar_arbol_privado; trap - EXIT; exit 78
+        fi
+        echo "🔴 [test-gate] no pude anotar la espera a main (arriba, el motivo): $SUITE_ONLY sigue roja como si main no se hubiera medido" >&2
       fi
     fi
     # lo que corrió sale de la espera a main; roja y con la suite en la espera, si main ya pasó y la rama no lo trae, lo dice
@@ -1527,12 +1530,16 @@ if [[ "$RUNNER" == "suites-json" && "$SUITE_EXIT" == "1" && -f "$RESULTS_DIR/sui
   # registro de main roto, nota de la sesión), nada entra en la lista de repetir primero, y no queda tests-result.json.
   # No es verde ni rojo, y no llega a lo guardado ni a lo medido: no queda como último verde. Los repos hermanos corren
   # igual y se combinan (correr_hermanos_al_salir): un rojo de un hermano gana sobre la espera.
+  # Si la espera no se pudo anotar, no hay registro que la cierre ni id que esperar: no sale 78. Sigue roja como si main
+  # no se hubiera medido, con las de main nombradas y marcadas en la lista (no hay que repetirlas), y lo dice: un «no sé»
+  # no pone a nadie a esperar.
   if [[ "$_tg_her" == "78" ]]; then
-    ( cd "$REPO" && TYCON_TEST_GATE=1 node "$MARKER_JS" waiting-on-main set --repo "$REPO_STORY" --tree "$REPO_RUN" --summary "$RESULTS_DIR/suites.json" --run "$TYCON_TEST_GATE_RUN" ) \
-      || echo "[test-gate] ⚠️  no pude anotar la espera a main: el check tests queda como lo dejó la corrida" >&2
-    rm -f "$OUT_FILE"
-    echo "🟡 [test-gate] todo lo rojo está roto también en la punta de main, con los mismos casos: la corrida espera a main (arriba, el registro). No es un rojo de la historia: no toques esas pruebas ni el código por eso; no quedó tests-result.json." >&2
-    exit 78
+    if ( cd "$REPO" && TYCON_TEST_GATE=1 node "$MARKER_JS" waiting-on-main set --repo "$REPO_STORY" --tree "$REPO_RUN" --summary "$RESULTS_DIR/suites.json" --run "$TYCON_TEST_GATE_RUN" ); then
+      rm -f "$OUT_FILE"
+      echo "🟡 [test-gate] todo lo rojo está roto también en la punta de main, con los mismos casos: la corrida espera a main (arriba, el registro). No es un rojo de la historia: no toques esas pruebas ni el código por eso; no quedó tests-result.json." >&2
+      exit 78
+    fi
+    echo "🔴 [test-gate] no pude anotar la espera a main (arriba, el motivo): la corrida sigue roja como si main no se hubiera medido; las que están rojas también en main quedan nombradas aparte" >&2
   fi
 fi
 # En un repo de producto (.NET, jest, vitest, las herramientas de lib/test-runners.js), lo que ya fallaba antes del
