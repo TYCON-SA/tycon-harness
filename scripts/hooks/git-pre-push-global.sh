@@ -21,6 +21,8 @@
 #      salir sin mirar una rama del arnés empujada desde otra rama o desde un repo sin árbol.
 #   2b. Si el freno deja salir, corre las reglas que vigilan todo el repo del arnés (scripts/hooks/pre-push-repo-rules.js,
 #      del mismo arnés) sobre el commit que viaja; el guion decide si el empuje es del arnés. Si frena, no sale.
+#   2c. Si sale, avisa lo que la revisión del pedido va a pedir (scripts/hooks/pre-push-signature-notice.js, del mismo
+#      arnés): el comando de la firma de un cambio de control que no la trae, y main al día. Avisa, nunca frena.
 #   3. Si el freno no se puede correr (no está el guion, no hay `node`): el empuje sale si nada dice que sea del arnés
 #      (ni el árbol ni lo que se empuja traen scripts/install-tycon-hooks.sh). Si lo es, NO sale, tampoco a un remoto
 #      que no es público (Azure DevOps, o una carpeta local cuya cadena de `origin` termina en una carpeta): las reglas
@@ -159,7 +161,15 @@ if [ -z "$WHY" ]; then
     else
       "$HNODE" "$RULES" "$REMOTE_NAME" "$REMOTE_URL" --input-unreadable </dev/null
     fi
-    exit $?
+    _rc=$?
+    # ── 2c. El aviso de la firma y de main (scripts/hooks/pre-push-signature-notice.js), con el empuje ya decidido ──
+    # Lo que la revisión del pedido va a pedir, antes de empujar: la firma de un cambio de control y main al día. Avisa y
+    # nunca frena: su salida no cambia la del empuje. Sin el guion, o sin la entrada de git, no corre.
+    NOTICE="$(dirname "$GUARD")/pre-push-signature-notice.js"
+    if [ "$_rc" -eq 0 ] && [ "$INPUT_OK" -eq 1 ] && [ -f "$NOTICE" ]; then
+      feed | "$HNODE" "$NOTICE" "$REMOTE_NAME" "$REMOTE_URL" || true
+    fi
+    exit "$_rc"
   fi
   RULES_MISSING=1
 fi
