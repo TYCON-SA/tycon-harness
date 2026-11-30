@@ -1089,14 +1089,18 @@ function pedidoDeOtraSesion({ firma, palabras, cwd, casa, sesion, lista, ahora =
   if (!archivo || archivo.startsWith('sin-carpeta:')) return null;
   let filas;
   try { filas = require('./signature-list.js').abiertos(casa, { ...(lista || {}), ahora }).filas; } catch (_) { return null; }
-  for (const f of filas || []) {
-    if (!f || f.tipo !== 'firma' || f.firma !== firma || !f.destino || f.destino === sesion) continue;
+  const delArchivo = (filas || []).filter((f) => {
+    if (!f || f.tipo !== 'firma' || f.firma !== firma || !f.destino) return false;
     let can = null;
     try { can = canonicaDe(f.comando); } catch (_) { can = null; }
     const suyo = can ? archivoDelPedido(firma, can.palabras, f.cwd || null) : null;
-    if (suyo && suyo === archivo) return { destino: String(f.destino), id: String(f.id) };
-  }
-  return null;
+    return Boolean(suyo) && suyo === archivo;
+  });
+  // quien corre tiene su propia fila para ese archivo: el comando le sirve, aunque otra sesión pida lo mismo
+  if (delArchivo.some((f) => f.destino === sesion)) return null;
+  // entre varias ajenas, siempre la misma: la más vieja (y el id desempata), sea cual sea el orden de la lista
+  const ajena = delArchivo.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0) || String(a.id).localeCompare(String(b.id)))[0];
+  return ajena ? { destino: String(ajena.destino), id: String(ajena.id) } : null;
 }
 
 /**

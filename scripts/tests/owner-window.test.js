@@ -4998,3 +4998,26 @@ test('A315b SignFile_Guion_PedidoDeOtraSesion_SinForSession_Sale2', (t) => {
   assert.ok(r.stderr.includes(fila.id), 'nombra el renglón');
   assert.strictEqual(constanciasVigentes(casa).length, 0, 'no deja constancia');
 });
+
+// A315 · el pase adversarial: con una fila propia y otra ajena para la misma firma y el mismo archivo, la sesión dueña
+//    de la suya no se niega. Y con dos ajenas, el aviso nombra siempre la misma, sea cual sea el orden de la lista.
+test('A315c PedidoDeOtraSesion_ConFilaPropia_NoNiega_YConDosAjenas_Determinista', (t) => {
+  const archivo = '/r/.advisors/dod-runtime/8.203-recorrido.md';
+  const firma = 'escape:ALLOW_DOD_EVIDENCE_WRITE';
+  const cmd = SIGN_FILE('ALLOW_DOD_EVIDENCE_WRITE', archivo);
+  const casa = casaDeLista(t);
+  const sesionViva = (sid) => fs.writeFileSync(path.join(casa, '.claude', 'sessions', `${sid}.json`), JSON.stringify({ pid: process.pid, sessionId: sid, name: sid, status: 'idle', cwd: '/r' }));
+  sesionViva('ses-b');
+  const anotar = (destino, ahora) => sl.anotarFirma({ casa, firma, titulo: 'evidencia a mano', sesion: destino, destino, comando: cmd, palabras: ow.canonica(cmd), cwd: '/r', ahora });
+  const filaA = anotar('ses-a', AHORA - 600000);
+  const filaB = anotar('ses-b', AHORA - 300000);
+  const pregunta = (sesion) => ow.pedidoDeOtraSesion({ firma, palabras: ow.canonica(cmd), cwd: '/r', casa, sesion, lista: SIN_PERFIL(casa), ahora: AHORA });
+  assert.strictEqual(pregunta('ses-a'), null, 'ses-a tiene su fila: su comando le sirve');
+  assert.strictEqual(pregunta('ses-b'), null, 'ses-b también');
+  const antes = pregunta('ses-coord');
+  // la lista al revés: el aviso nombra la misma fila
+  fs.writeFileSync(sl.archivo(casa), JSON.stringify(renglones(casa).slice().reverse()));
+  assert.deepStrictEqual(pregunta('ses-coord'), antes, 'no depende del orden de la lista');
+  assert.ok([filaA.id, filaB.id].includes(antes.id), JSON.stringify(antes));
+  assert.deepStrictEqual(antes, { destino: 'ses-a', id: filaA.id }, 'la más vieja');
+});
