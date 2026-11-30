@@ -803,7 +803,7 @@ const claseDelRechazo = (detalle) => {
   return c ? c[0] : 'otro';
 };
 const FALTA_CONFIGURAR = 'falta configurar dónde va (work_items.org y work_items.project de operations.json, en la Configuración del sitio)';
-const SIN_PERMISO = 'la noche no tiene credencial para crear tareas (el paso no recibió el token de la corrida, o su identidad no puede crear elementos de trabajo)';
+const SIN_PERMISO = 'la noche no tiene credencial para crear tareas (el paso no recibió el token de la ejecución, o su identidad no puede crear elementos de trabajo)';
 // ¿El campo del vigilante tiene algo? El vacío de YAML escrito a mano no cuenta
 const conValor = (v) => v !== undefined && v !== null && !/^(|null|~|"")$/i.test(String(v).trim());
 
