@@ -403,3 +403,14 @@ test('CarpetaQueEmpiezaConDosPuntos_EsDelRepo — «..notas/specs» es una carpe
   assert.strictEqual(r.status, 0, JSON.stringify(r.json));
   assert.strictEqual(r.json.next, '8.8', JSON.stringify(r.json));
 });
+
+test('CarpetaQueEsUnEnlaceRoto_EsDuda — un enlace cuyo destino no existe es duda, apunte adentro o afuera', (t) => {
+  for (const destino of [(clon) => path.join(tmp('afuera'), 'no-existe'), (clon) => path.join(clon, 'no-existe')]) {
+    const { clon } = repos();
+    fs.rmSync(path.join(clon, 'specs'), { recursive: true });
+    try { fs.symlinkSync(destino(clon), path.join(clon, 'specs'), 'dir'); } catch (_) { t.skip('esta máquina no deja crear enlaces'); return; }
+    const r = correr(clon, '--no-fetch', '--specs', 'specs');
+    assert.strictEqual(r.status, 3, JSON.stringify(r.json));
+    assert.ok(r.json.doubts.some((d) => /enlace/.test(d)), JSON.stringify(r.json.doubts));
+  }
+});

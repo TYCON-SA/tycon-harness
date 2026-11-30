@@ -247,7 +247,16 @@ function specsInRepo(repo, raw) {
   const byText = path.relative(repo, abs);
   if (!out(byText)) {
     const linkOutside = fs.existsSync(abs) && out(path.relative(real(repo), real(abs)));
-    return { inside: true, specs: forBranches(byText), linkOutside };
+    // un enlace roto en el camino (la carpeta o una de arriba): `existsSync` sigue el enlace y no lo ve, `lstat` sí
+    let brokenLink = false;
+    let at = repo;
+    for (const part of byText.split(path.sep).filter(Boolean)) {
+      at = path.join(at, part);
+      let st = null;
+      try { st = fs.lstatSync(at); } catch (_) { break; }
+      if (st.isSymbolicLink() && !fs.existsSync(at)) { brokenLink = true; break; }
+    }
+    return { inside: true, specs: forBranches(byText), linkOutside, brokenLink };
   }
   // la ruta tal como la ve el disco, aunque la carpeta todavía no exista: la del antepasado más cercano que sí existe
   let base = abs; const rest = [];
@@ -349,6 +358,7 @@ function main(argv) {
   const r = collect({ repo: path.resolve(repo), epic, specs: where.specs, fetch: !argv.includes('--no-fetch') });
   // una carpeta fuera del repo, o que no existe en el clon, no ve ninguna historia y daría el primer número de la épica
   // callado; `specs` y `stories` pueden faltar todavía en un producto nuevo
+  if (where.brokenLink) r.doubts.push(`la carpeta ${raw} es un enlace roto, o pasa por uno: en este clon no veo sus historias, y el número de las ramas puede no alcanzar`);
   if (where.linkOutside) r.doubts.push(`la carpeta ${raw} es un enlace que sale fuera del repo: en este clon sus historias no son las del repo, y el número de las ramas puede no alcanzar`);
   if (!where.inside) r.doubts.push(`la carpeta ${raw} no está dentro del repo: queda fuera del repo de historias, y la carpeta va relativa a él`);
   else if (!['specs', 'stories'].includes(where.specs) && !fs.existsSync(path.join(repo, where.specs))) r.doubts.push(`la carpeta ${raw} no existe en este clon: con ella no veo ninguna historia de la épica`);
