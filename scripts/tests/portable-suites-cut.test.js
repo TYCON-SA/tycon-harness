@@ -118,3 +118,13 @@ test('T3 SuiteTerminaConUnHijoVivo_SeNombraYNoEsperaElTope — la salida retenid
   assert.match(c.salida(), /terminó \(exit 0\) pero 1s después su salida seguía abierta; la retenían: [^\n]*sleep \(pid \d+\)/);
   assert.ok(!vivo(hijo()), 'el hijo que retenía la salida quedó vivo');
 });
+
+test('T4 MatarAlQueRepartaConSIGKILL_NoDejaVivaLaSuite — el corte por memoria real no se puede atrapar', { skip: SIN_GRUPOS }, async (t) => {
+  // Un sistema sin memoria mata con SIGKILL, que no llega a ningún `process.on`: sin el guardián, la suite y su hijo
+  // quedan vivos en su propio grupo, reteniendo memoria.
+  // 🔴 mutación: no lanzar el guardián, o no avisarle el grupo de cada suite que arranca.
+  const m = await enMarcha(t);
+  process.kill(m.reparte, 'SIGKILL');
+  const limpio = await esperar(() => !vivo(m.suite) && !vivo(m.hijo), 10000);
+  assert.ok(limpio, `quedaron vivos: suite ${vivo(m.suite)} · hijo de la suite ${vivo(m.hijo)}\n${m.c.salida()}`);
+});
