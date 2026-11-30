@@ -446,6 +446,9 @@ test('T18 DownloadGcs_FromMachine_NotSupported @story-1.3 @ac-13 @story-1.5 @ac-
         assert.strictEqual(r.codigo, 1, `${args.join(' ')} (ado ${ado ? 'prendido' : 'apagado'}): ${r.salida}`);
         assert.strictEqual(r.res.estado, 'no_soportado');
         assert.match(r.res.motivo, /sitio/, 'dice que ese buzón lo lee el sitio');
+        // A297 (M11): el informe no ofrece «un buzón cuyo conector sabe bajar», que gcs sí sabe: dice que el informe es de Azure
+        assert.match(r.res.motivo, /informes[^.]*sólo leen Azure Blob Storage/, r.res.motivo);
+        assert.doesNotMatch(r.res.motivo, /conector sabe bajar/, r.res.motivo);
       }
     }
     assert.ok(!fs.existsSync(m.azLog), 'az no se llamó');
@@ -624,6 +627,27 @@ test('T6 Bajada_Gcs_Token401 @story-1.5 @ac-5 — un 401 al listar o al bajar es
     // todos los objetos contestan 401: ninguno queda escrito en el espejo
     const archivos = (d) => (fs.existsSync(d) ? fs.readdirSync(d, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? archivos(path.join(d, e.name)) : [path.join(d, e.name)])) : []);
     assert.deepStrictEqual(archivos(m2.espejo), [], 'el objeto del 401 no quedó en el espejo');
+  } finally { await fake.cerrar(); }
+});
+
+// A297 (M6 de la revisión del #1781) · 🔴 Falla con: un 401 a mitad de la pasada se lleva lo que ya había bajado (la guía
+//    dice que queda), o deja el objeto del 401 en el espejo o en el índice.
+test('A297 Bajada_Gcs_Token401AMitad_LoYaBajadoQueda — los registros bajados antes del 401 siguen en el espejo y en el índice; el objeto del 401, no', CON_GCLOUD, async () => {
+  const fake = await FAKE.crear({ bucket: BUCKET, accessId: ACCESS, secreto: SECRETO });
+  try {
+    bucketDeDosMaquinas(fake);
+    // los registros bajan en su fase, antes que las corridas: el 401 llega con la corrida de la segunda máquina
+    fake.modo.mediaPor = { [`${MAQ_B}/s3.json`]: '401' };
+    const m = bajadaGcs(fake);
+    const r = await bajarGcs(m);
+    assert.notStrictEqual(r.codigo, 0, r.salida);
+    assert.strictEqual(r.res.estado, 'credencial_rechazada');
+    assert.strictEqual(r.res.completo, false);
+    assert.ok(!r.salida.includes(TOKEN_GCLOUD), 'el token no sale');
+    assert.ok(fs.existsSync(path.join(m.espejo, MAQ_A, 'registros', 'gates.log.gz')), 'lo bajado antes del 401 queda en el espejo');
+    assert.ok(enElIndice(m).includes(`${MAQ_A}/registros/gates.log.gz`), 'y anotado en el índice');
+    assert.ok(!fs.existsSync(path.join(m.espejo, MAQ_B, 's3.json')), 'el objeto del 401 no quedó en el espejo');
+    assert.ok(!enElIndice(m).includes(`${MAQ_B}/s3.json`), 'ni en el índice');
   } finally { await fake.cerrar(); }
 });
 

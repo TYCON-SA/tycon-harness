@@ -24,6 +24,12 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * 🔴 LO PENDIENTE NO SE DESCARTA SOLO. Lo decide una persona: la noche le recomienda rechazarlo, con su motivo.
  * 🔴 SIN EL MODELO DE LA NOCHE, NINGÚN OTRO. Si `resolveNightly` no está listo, lo nuevo espera a otra noche, sin archivo.
  *
+ * El umbral: 3 veces o más. En 2 personas distintas o más es «del equipo»; en una sola, «de una persona», que va aparte
+ * como «¿vale para todos?» y, si se aprueba, pasa a regla del equipo: un hábito de una persona puede servirle a todos,
+ * pero lo decide alguien antes de que llegue a cada máquina. Se cuenta por persona,
+ * no por máquina: la persona de una máquina es el `owner` (su correo de git) que declara su `registros/place.json` del
+ * buzón; una máquina sin dueño legible cuenta como una persona y el informe la cuenta en `maquinas_sin_duenio`.
+ *
  * Topes: el modelo escribe como mucho 20 propuestas por noche, primero las pendientes sin redacción y después las nuevas
  * (en tandas de 15, el tope de `buildPrompt`), y recomienda como mucho 30. Una propuesta nueva nace redactada o descartada
  * con su motivo; las demás esperan, sin archivo, a la noche siguiente.
@@ -50,6 +56,12 @@ const { sanitize } = require(path.join(ROOT, 'integrations', 'instincts', 'scrip
 const VENTANA_DIAS = 60;          // la misma que dice buildPrompt: «in last 60d»
 const DIAS_SIN_REPORTAR = 7;
 const TOPE_MODELO = 20;
+// las propuestas nuevas de UNA persona que entran por noche (van aparte, como «¿vale para todos?»); las del equipo van primero
+const TOPE_DE_UNA_PERSONA = 5;
+// el umbral: tantas veces en la ventana. En dos personas o más es del equipo; en una sola, de una persona
+const MIN_VECES = 3;
+// el correo de git que declara cada máquina en su place.json: sólo para contar personas, nunca se escribe
+const CORREO = /^[^\s@"<>]+@[^\s@"<>]+$/;
 const TOPE_RECOMENDAR = 30;
 const TANDA = 15;                 // el tope de buildPrompt
 const MIN_CONFIANZA = O.MIN_CONFIDENCE; // el mismo corte que dice la consigna de buildPrompt
@@ -281,17 +293,19 @@ async function recomendarPendientes({ pendientes, anteriores, proyectos, noche, 
 }
 
 /**
- * Lo que se repite en el equipo. `lineas`: `{ maquina, dia, repo, tool, summary, ts, status }`, con la máquina ya
- * resuelta. Candidato: ≥3 veces en ≥2 máquinas, o ≥10 en una. Orden: más máquinas, más veces, y la clave.
+ * Lo que se repite en el equipo. `lineas`: `{ maquina, persona, dia, repo, tool, summary, ts, status }`, con la máquina
+ * y la persona ya resueltas (sin `persona`, la máquina cuenta como una). Candidato: ≥3 veces; `alcance: 'equipo'` en ≥2
+ * personas, `'persona'` en una. Orden: las del equipo, más personas, más máquinas, más veces, y la clave.
  */
 function findTeamCandidates(lineas) {
   const grupos = new Map();
   for (const l of lineas) {
     const clave = claveDe(l);
-    if (!grupos.has(clave)) grupos.set(clave, { clave, repo: l.repo, tool: l.tool, summary: String(l.summary || '').slice(0, 60).trim(), items: [], maquinas: new Set(), desde: l.dia, hasta: l.dia });
+    if (!grupos.has(clave)) grupos.set(clave, { clave, repo: l.repo, tool: l.tool, summary: String(l.summary || '').slice(0, 60).trim(), items: [], maquinas: new Set(), personas: new Set(), desde: l.dia, hasta: l.dia });
     const g = grupos.get(clave);
     g.items.push(l);
     g.maquinas.add(l.maquina);
+    g.personas.add(l.persona || `maquina:${l.maquina}`);
     if (l.dia < g.desde) g.desde = l.dia;
     if (l.dia > g.hasta) g.hasta = l.dia;
   }
@@ -299,10 +313,13 @@ function findTeamCandidates(lineas) {
   for (const g of grupos.values()) {
     const veces = g.items.length;
     const maquinas = g.maquinas.size;
-    if (!((veces >= 3 && maquinas >= 2) || veces >= 10)) continue;
-    out.push({ clave: g.clave, huella: huella(g.clave), repo: g.repo, tool: g.tool, summary: g.summary, veces, maquinas, desde: g.desde, hasta: g.hasta, items: g.items });
+    const personas = g.personas.size;
+    if (veces < MIN_VECES) continue;
+    const alcance = personas >= 2 ? 'equipo' : 'persona';
+    out.push({ clave: g.clave, huella: huella(g.clave), repo: g.repo, tool: g.tool, summary: g.summary, veces, maquinas, personas, alcance, desde: g.desde, hasta: g.hasta, items: g.items });
   }
-  out.sort((a, b) => (b.maquinas - a.maquinas) || (b.veces - a.veces) || (a.clave < b.clave ? -1 : a.clave > b.clave ? 1 : 0));
+  const delEquipo = (c) => (c.alcance === 'equipo' ? 0 : 1);
+  out.sort((a, b) => (delEquipo(a) - delEquipo(b)) || (b.personas - a.personas) || (b.maquinas - a.maquinas) || (b.veces - a.veces) || (a.clave < b.clave ? -1 : a.clave > b.clave ? 1 : 0));
   return out;
 }
 
@@ -329,12 +346,22 @@ const TOPE_DIA = 64 * 1024 * 1024;
 function leerEspejo(espejo, hoy) {
   const uniones = leerUniones(espejo);
   const maquinaDe = (c) => (uniones && uniones.a[c]) || c;
-  const r = { lineas: [], ilegibles: 0, dias_ilegibles: 0, sin_repo: 0, dias: 0, maquinas: new Set(), ultimo: new Map(), uniones: uniones ? uniones.resumen : 'no_medidas' };
+  const r = { lineas: [], ilegibles: 0, dias_ilegibles: 0, sin_repo: 0, dias: 0, maquinas: new Set(), personas: new Set(), maquinas_sin_duenio: 0, ultimo: new Map(), uniones: uniones ? uniones.resumen : 'no_medidas' };
   let carpetas = [];
   try { carpetas = fs.readdirSync(espejo, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) => e.name); } catch (_) { carpetas = []; }
   // una máquina que cambió de carpeta vuelve a subir sus días a la nueva: un día de una máquina se lee una sola vez, y
   // la carpeta nueva (la que es la máquina) va primero
   const propia = (c) => (maquinaDe(c) === c ? 0 : 1);
+  // la persona de cada máquina: el dueño que declara su place.json (la carpeta nueva primero, después una vieja unida).
+  // Se guarda una huella del correo, nunca el correo
+  const personaDe = new Map();
+  for (const c of carpetas.slice().sort((a, b) => (propia(a) - propia(b)) || (a < b ? -1 : a > b ? 1 : 0))) {
+    const m = maquinaDe(c);
+    if (personaDe.has(m)) continue;
+    let owner = null;
+    try { owner = JSON.parse(fs.readFileSync(path.join(espejo, c, 'registros', 'place.json'), 'utf8')).owner; } catch (_) { owner = null; }
+    if (typeof owner === 'string' && CORREO.test(owner.trim())) personaDe.set(m, `persona:${crypto.createHash('sha256').update(owner.trim().toLowerCase()).digest('hex').slice(0, 16)}`);
+  }
   const leidos = new Set();
   for (const c of carpetas.sort((a, b) => (propia(a) - propia(b)) || (a < b ? -1 : a > b ? 1 : 0))) {
     let archivos;
@@ -350,6 +377,10 @@ function leerEspejo(espejo, hoy) {
       if (atras >= VENTANA_DIAS || leidos.has(`${m}|${dia}`)) continue;
       leidos.add(`${m}|${dia}`);
       r.dias++;
+      if (!r.maquinas.has(m)) {
+        r.personas.add(personaDe.get(m) || `maquina:${m}`);
+        if (!personaDe.has(m)) r.maquinas_sin_duenio++;
+      }
       r.maquinas.add(m);
       let texto;
       // un día entero que no se lee no es «no hubo nada ese día»: la lectura queda a medias
@@ -363,7 +394,7 @@ function leerEspejo(espejo, hoy) {
         if (!l.repo || typeof l.repo !== 'string') { r.sin_repo++; continue; }
         // el resumen pasa por el saneado antes de todo: la clave del grupo, el patrón y lo que va al modelo salen de él
         // cortado y en minúscula, y un día subido antes de un arreglo del saneado puede traer un secreto
-        r.lineas.push({ maquina: m, dia, repo: l.repo, tool: String(l.tool || ''), summary: l.summary == null ? '' : sanitize(String(l.summary), null), ts: l.ts, status: l.status });
+        r.lineas.push({ maquina: m, persona: personaDe.get(m) || `maquina:${m}`, dia, repo: l.repo, tool: String(l.tool || ''), summary: l.summary == null ? '' : sanitize(String(l.summary), null), ts: l.ts, status: l.status });
       }
     }
   }
@@ -419,7 +450,7 @@ function archivoDecidido(propuesta, { estado, por, el, texto = null, motivo = nu
 
 function informeVacio(fecha) {
   return { fecha, estado: null, motivo: null, parcial: false, uniones: null, maquinas: null, maquinas_sin_reportar: null,
-    candidatos: null, ya_propuestas: null, nuevas: null, en_espera: null, en_espera_por: null, con_redaccion: null, sin_redaccion: null, sin_completar: null,
+    personas: null, maquinas_sin_duenio: null, de_una_persona: null, candidatos: null, ya_propuestas: null, nuevas: null, en_espera: null, en_espera_por: null, con_redaccion: null, sin_redaccion: null, sin_completar: null,
     descartadas: null, filtradas: null, recomendadas: null, sin_recomendacion: null, pendientes_total: null, ilegibles: null, dias_ilegibles: null, sin_repo: null, propuestas_ilegibles: null,
     modelo: null, revision: null, tokens: null };
 }
@@ -488,6 +519,8 @@ async function correrNoche(opts) {
 
   informe.uniones = espejo.uniones;
   informe.maquinas = espejo.maquinas.size;
+  informe.personas = espejo.personas.size;
+  informe.maquinas_sin_duenio = espejo.maquinas_sin_duenio;
   informe.maquinas_sin_reportar = [...espejo.ultimo.values()].filter((d) => diasEntre(d, today) > DIAS_SIN_REPORTAR).length;
   informe.ilegibles = espejo.ilegibles;
   informe.dias_ilegibles = espejo.dias_ilegibles;
@@ -498,11 +531,8 @@ async function correrNoche(opts) {
 
   const limpio = (t) => (t == null ? null : sanitize(String(t), home));
   const proyectos = leerProyectosConReglas(ops);
-  const filtradas = { conteo_sin_leccion: 0, carpeta_de_trabajo: 0, ruta_de_una_maquina: 0, un_solo_proyecto: proyectos.claves ? 0 : null, una_sola_maquina: 0, repo_del_arnes: 0 };
+  const filtradas = { conteo_sin_leccion: 0, carpeta_de_trabajo: 0, ruta_de_una_maquina: 0, un_solo_proyecto: proyectos.claves ? 0 : null, repo_del_arnes: 0 };
   const arnes = delArnes(opts.teamRepos);
-  // con más de una máquina en el equipo, lo que se repite en una sola es un hábito de esa máquina; un equipo de una
-  // máquina sigue con el corte de findTeamCandidates (diez veces)
-  const deUnaSola = (c) => informe.maquinas > 1 && c.maquinas < 2;
   const candidatos = findTeamCandidates(espejo.lineas);
   const nuevos = [];
   const aCompletar = [];
@@ -511,8 +541,7 @@ async function correrNoche(opts) {
     const e = existentes.get(c.huella);
     // se juzga lo que guardaría la propuesta: lo filtrado no ocupa lugar en el tope ni queda en espera
     const ruido = motivoDeRuido({ repo: limpio(c.repo), summary: limpio(c.summary) })
-      || (esDelArnes(limpio(c.repo), String(limpio(c.summary) || '').slice(0, 60).trim(), arnes) ? 'repo_del_arnes' : null)
-      || (deUnaSola(c) ? 'una_sola_maquina' : null);
+      || (esDelArnes(limpio(c.repo), String(limpio(c.summary) || '').slice(0, 60).trim(), arnes) ? 'repo_del_arnes' : null);
     if (!e) {
       if (ruido) filtradas[ruido]++; else nuevos.push(c);
       continue;
@@ -520,8 +549,10 @@ async function correrNoche(opts) {
     yaPropuestas++;
     if (e.p.estado === 'pendiente' && e.p.redaccion == null && !ruido && !e.p.rechazo_sugerido) aCompletar.push(c);
   }
-  // primero lo que ya espera una decisión sin redacción, después lo nuevo
-  const elegibles = [...aCompletar, ...nuevos];
+  // primero lo que ya espera una decisión sin redacción, después lo nuevo del equipo y, con su tope, lo de una persona
+  const nuevosDeUna = nuevos.filter((c) => c.alcance === 'persona');
+  const elegibles = [...aCompletar, ...nuevos.filter((c) => c.alcance !== 'persona'), ...nuevosDeUna.slice(0, TOPE_DE_UNA_PERSONA)];
+  const deUnaEnEspera = Math.max(0, nuevosDeUna.length - TOPE_DE_UNA_PERSONA);
 
   // el modelo de la noche, o ninguno
   let noche;
@@ -615,6 +646,8 @@ async function correrNoche(opts) {
   const sinCompletar = { tope: 0, fallo: 0, sin_modelo: 0, sin_llave: 0 };
   const enEsperaPor = { tope: 0, fallo: 0, sin_modelo: 0, sin_llave: 0 };
   let nuevasEscritas = 0;
+  let nuevasDeUna = 0;
+  enEsperaPor.tope += deUnaEnEspera;
   let conRedaccion = 0;
   let descartadas = 0;
   for (const c of elegibles) {
@@ -632,7 +665,7 @@ async function correrNoche(opts) {
     const descartada = r.tipo === 'descartada' && !previa;
     const p = {
       huella: c.huella, estado: descartada ? 'descartada' : 'pendiente', herramienta: c.tool, repo: limpio(c.repo),
-      patron: limpio(c.summary), veces: c.veces, maquinas: c.maquinas, desde: c.desde, hasta: c.hasta,
+      patron: limpio(c.summary), veces: c.veces, maquinas: c.maquinas, personas: c.personas, alcance: c.alcance, desde: c.desde, hasta: c.hasta,
       propuesta_el: previa && previa.p.propuesta_el ? previa.p.propuesta_el : today,
       redaccion: r.inst ? redaccionDe(r.inst) : null,
       sin_redaccion: null,
@@ -647,6 +680,7 @@ async function correrNoche(opts) {
     } else if (r.tipo === 'descartada') p.rechazo_sugerido = { motivo: r.motivo, cita: r.cita || null };
     else conRedaccion++;
     if (!previa) nuevasEscritas++;
+    if (!previa && c.alcance === 'persona' && !descartada) nuevasDeUna++;
     escribirJson(path.join(dirPropuestas, `${c.huella}.json`), p);
   }
 
@@ -670,7 +704,7 @@ async function correrNoche(opts) {
     estado: 'medido', motivo: null, candidatos: candidatos.length, ya_propuestas: yaPropuestas, nuevas: nuevasEscritas,
     en_espera: Object.values(enEsperaPor).reduce((a, b) => a + b, 0), en_espera_por: enEsperaPor, con_redaccion: conRedaccion,
     sin_redaccion: sinRedaccion, sin_completar: sinCompletar, descartadas, filtradas, recomendadas, sin_recomendacion: sinRecomendacion,
-    pendientes_total: pendientes.length,
+    pendientes_total: pendientes.length, de_una_persona: { nuevas: nuevasDeUna, en_espera: deUnaEnEspera },
     tokens: tokens.informados ? { entrada: tokens.entrada, salida: tokens.salida } : null,
   });
   if (listo) informe.modelo.fallos = fallos;
@@ -691,7 +725,7 @@ function parseArgs(argv) {
   return a;
 }
 
-module.exports = { correrNoche, findTeamCandidates, huella, leerEspejo, archivoDecidido, motivoDeRuido, MOTIVOS, RUTAS, PROPUESTAS, RECOMENDACIONES, MIN_CONFIANZA };
+module.exports = { correrNoche, findTeamCandidates, TOPE_DE_UNA_PERSONA, MIN_VECES, huella, leerEspejo, archivoDecidido, motivoDeRuido, MOTIVOS, RUTAS, PROPUESTAS, RECOMENDACIONES, MIN_CONFIANZA };
 
 if (require.main === module) {
   const a = parseArgs(process.argv.slice(2));

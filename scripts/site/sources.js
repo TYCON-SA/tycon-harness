@@ -747,7 +747,7 @@ function estadoDeGit(stderr) {
 /** Saca los caracteres de control de una línea que va al registro (saltos, escape de la consola). */
 function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}, ahora = Date.now, spawn = correr, urlBuzon, git = 'git', nubes: nubesDadas, presupuestoBuzonMs = 120000,
   topeConversacionesBytes = TOPE_CONVERSACIONES_BYTES, topeConversacionBytes = TOPE_CONVERSACION_BYTES, resumir = (o) => require('./summaries.js').resumirEnWorker({ ...o, skillsDir: process.env.TYCON_SKILLS_DIR || null }),
-  leerEspejo = (o) => require('./summaries.js').leerEspejoEnWorker(o), calcularFichasEn = (o) => require('./summaries.js').fichasEnWorker(o), almacenCopia = null, urlCopia = null, opcionesPodaCopia = {}, version = null, esperaArmadoMs = ESPERA_ARMADO_MS }) {
+  leerEspejo = (o) => require('./summaries.js').leerEspejoEnWorker(o), leerHuellasEspejo = (o) => require('./summaries.js').leerHuellasEnWorker(o), calcularFichasEn = (o) => require('./summaries.js').fichasEnWorker(o), almacenCopia = null, urlCopia = null, opcionesPodaCopia = {}, version = null, esperaArmadoMs = ESPERA_ARMADO_MS }) {
   // 🔴 todo lo que este módulo registra puede traer texto del repo de operaciones o del buzón (valores de operations.json,
   //    stderr de git, nombres de archivo): sale sin caracteres de control
   const log = (l) => logCrudo(limpiarLinea(l));
@@ -1050,6 +1050,17 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
     // una bajada que falló pudo escribir y podar antes de caerse sin contarlo: se da el espejo por cambiado y la
     // pasada siguiente verifica entera, sin confiar en el índice
     if (r.codigo !== 0) { espejoCambio(); memoria.verificado = null; }
+    // las huellas de las oficinas bajan primero (A299): una pasada a medias que las trajo enteras las relee ya. Sin eso,
+    // con el sitio poniéndose al día, una máquina esperaba su Aprobar hasta que el buzón bajara entero: la lectura de
+    // cada minuto no corre mientras hay una bajada en curso, y la vista parcial se rearma cada 5 minutos. Una pasada
+    // entera no hace falta: el armado de abajo las lee del mismo espejo. Se leen en un hilo aparte, como todo lo que
+    // recorre el espejo en el disco montado: el principal sigue contestando
+    if (res.huellas_enteras === true && !(r.codigo === 0 && res.completo === true)) {
+      try {
+        const h = await leerHuellasEspejo({ buzon: dirBuzon, log });
+        if (h && h.medido) st.huellas = h;
+      } catch (e) { log(`las huellas bajadas no se pudieron releer (${e.code || e.message}): quedan las de antes`); }
+    }
     // el resumen recorre el espejo entero: sólo si cambió desde el último resumen entero, o en la verificación
     if (conHilos && (verificar || memoria.resumido !== memoria.generacion)) {
       // pase lo que pase con la bajada: lo que llegó a bajar se resume y se borra (un disco lleno no se espera a la pasada entera)

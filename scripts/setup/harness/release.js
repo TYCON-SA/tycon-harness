@@ -122,6 +122,48 @@ function startupHealth(ctx, state, H, applied, { log = () => {}, force = false }
   log(`startup: ${h.failures.join(' · ')}`);
   return { ran: true, ok: false, line: `la comprobación de salud no pasó (${h.failures[0]}): harness.js doctor lo detalla; para volver a la versión anterior, harness.js rollback` };
 }
+
+/** Cuánto vale un aplicador sano para que un arranque sin nada nuevo no lo repita: pasado esto corre igual. */
+const APPLIER_SKIP_MAX_MS = 24 * 60 * 60 * 1000;
+/**
+ * Lo que decide lo que deja el aplicador, en una línea: la versión y el árbol, la capa del equipo, el perfil, las
+ * herramientas enchufadas y la configuración de la máquina (su tamaño y su hora, sin leerla: guarda un permiso).
+ */
+function applierKey(ctx, state, tree, sw) {
+  const m = readManifest(tree) || {};
+  let config = null;
+  try { const st = fs.statSync(TH.configFile(ctx.home)); config = `${st.size}:${Math.round(st.mtimeMs)}`; } catch (_) { config = null; }
+  return JSON.stringify({
+    commit: m.commit || null, tree: m.tree || null, version: (state.version && state.version.number) || null, dir: tree,
+    team: isObject(state.team) ? state.team.commit || null : null,
+    profile: sw && sw.profile && sw.profile.ok ? sw.profile.value : null,
+    tools: Array.isArray(state.tools) ? [...state.tools].sort() : state.tools || null,
+    config,
+  });
+}
+/**
+ * En Windows cada vuelta del aplicador y del enchufe de Codex cuesta entre 20 y 45 s, y el arranque la corría en CADA sesión
+ * aunque no hubiera nada nuevo. Se saltea si todo esto se cumple: la misma `applierKey` que el último aplicador sano, de
+ * hace menos de un día; ninguna pieza registrada falta en la máquina (si el dev sacó un hook, corre y lo repone); la salud
+ * de esta versión ya pasó; sin cambio de perfil, sin `--force`, sin una copia abierta de un corte ni una versión caída.
+ * Devuelve el resultado que hace de aplicador (`{ ok: true, skipped: true }`), o null: corre.
+ * Fuera de Windows el aplicador tarda segundos y corre siempre (`TYCON_HARNESS_APPLIER_PLATFORM` deja probarlo sin Windows).
+ */
+function applierUnchanged(ctx, state, { key, sw = null, cutNotice = null, force = false } = {}) {
+  const platform = (ctx.env && ctx.env.TYCON_HARNESS_APPLIER_PLATFORM) || ctx.platform || process.platform;
+  if (platform !== 'win32' || force || cutNotice || (sw && sw.switching) || state.failed) return null;
+  if (!state.last_apply_key || state.last_apply_key !== key) return null;
+  const at = Date.parse(state.last_apply || '');
+  if (!at || Date.now() - at >= APPLIER_SKIP_MAX_MS || Date.now() < at) return null;
+  if (healthDueAtStartup(state)) return null;
+  if (!Array.isArray(state.managed) || !state.managed.length) return null;
+  try {
+    const SL = require('./startup-line.js');
+    const gone = require('./managed.js').missing(state.managed, { home: ctx.home, env: ctx.env, isStartupLine: (c) => SL.isNew(c, ctx.home) });
+    if (gone.length) return null;
+  } catch (_) { return null; }
+  return { ok: true, skipped: true, status: 0, out: '', report: null, shared: [], warnings: [], reason: null };
+}
 const sha7 = (s) => (s ? String(s).slice(0, 7) : '—');
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const exists = (p) => { try { fs.lstatSync(p); return true; } catch (_) { return false; } };
@@ -2349,16 +2391,21 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   if (sw.notice) notice = notice || sw.notice;
   const reused = Boolean(justApplied && justApplied.ok && !sw.switching);
   if (reused) log('startup: el aplicador ya corrió en la actualización de este arranque: no se repite');
-  const a = reused ? justApplied : H.runApplier(ctx, applierTree, { log, snapshotDir: ((sw.snap || snap) && (sw.snap || snap).dir) || null });
-  if (!reused) state.last_apply = nowIso();
+  // en Windows, un arranque sin nada nuevo desde el último aplicador sano tampoco lo repite (applierUnchanged)
+  const key = applierKey(ctx, state, applierTree, sw);
+  const same = reused ? null : applierUnchanged(ctx, state, { key, sw, cutNotice, force: Boolean(ctx.opts && ctx.opts.force) });
+  if (same) log(`startup: nada cambió desde el aplicador sano de ${state.last_apply}: el aplicador no se repite`);
+  const a = reused ? justApplied : same || H.runApplier(ctx, applierTree, { log, snapshotDir: ((sw.snap || snap) && (sw.snap || snap).dir) || null });
+  if (!reused && !same) state.last_apply = nowIso();
   let healthRed = false;
   if (!a.ok) { const text = `el aplicador falló (${a.reason}): detalle en ${S.paths(ctx.home).log}`; notice = notice || text; log(`startup: ${text}`); line = line || text; }
   else {
     const dropped = sw.switching ? H.dropForProfile(ctx, state, applierTree, a, (l) => log(`startup: ${l}`), sw.profile.value) : true;
     if (sw.switching) H.profileSwitchNotes(dropped).forEach((n) => log(`startup: ${n}`));
-    // lo que dejó el aplicador reusado ya lo anotó la actualización, y su aviso de paquetes ya viaja en `dataNotice`
-    if (!reused) H.recordPieces(ctx, state, a.report, a.shared);
-    if (!reused) { const pl = typeof H.packRetiredLine === 'function' ? H.packRetiredLine(a) : null; if (pl) { log(`startup: ${pl}`); notice = notice ? `${notice} · ${pl}` : pl; } }
+    // lo que dejó el aplicador reusado ya lo anotó la actualización, y su aviso de paquetes ya viaja en `dataNotice`; el
+    // que no corrió (`same`) no dejó nada nuevo que anotar
+    if (!reused && !same) H.recordPieces(ctx, state, a.report, a.shared);
+    if (!reused && !same) { const pl = typeof H.packRetiredLine === 'function' ? H.packRetiredLine(a) : null; if (pl) { log(`startup: ${pl}`); notice = notice ? `${notice} · ${pl}` : pl; } }
     if (sw.profile && sw.profile.ok && dropped !== null) state.profile = { value: sw.profile.value, origin: sw.profile.origin };
     // la salud entera con `--force`, o si la última sana no la corrió esta versión (la juzgó el programa viejo que
     // lanzó la actualización, con su salud, que no entiende todo lo que trae ésta)
@@ -2367,9 +2414,16 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
     if (sh.line) { notice = notice ? `${notice} · ${sh.line}` : sh.line; line = line ? `${line} · ${sh.line}` : sh.line; }
     healthRed = sh.ran && !sh.ok;
   }
+  // lo que el arranque siguiente compara para saber si nada cambió: sólo tras un aplicador sano, con la salud en verde y
+  // el Node del arnés en su lugar (si no, el siguiente lo vuelve a intentar)
+  if (!same) {
+    if (a.ok && !healthRed && !(a.harnessNode && a.harnessNode.notice) && !healthDueAtStartup(state)) state.last_apply_key = key;
+    else delete state.last_apply_key;
+  }
   // el arranque corre el aplicador completo: sano, reescribió todo y cierra las copias de un corte anterior; con el
-  // aplicador en error o la salud en rojo, sus copias quedan «failed» y el aviso del corte sigue
-  const closing = !a.ok || healthRed ? { outcome: 'failed' } : { rewroteAll: true };
+  // aplicador en error o la salud en rojo, sus copias quedan «failed» y el aviso del corte sigue. El que no corrió no
+  // reescribió nada: cierra la suya sin cerrar las de un corte (con un corte abierto no se saltea)
+  const closing = !a.ok || healthRed ? { outcome: 'failed' } : same ? {} : { rewroteAll: true };
   H.finishSnapshot(ctx, sw.snap, log, closing);
   H.finishSnapshot(ctx, snap, log, closing);
   // la limpieza diferida: sólo con la salud en verde después del último cambio

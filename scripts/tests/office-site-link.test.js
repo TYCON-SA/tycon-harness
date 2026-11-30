@@ -277,7 +277,7 @@ function richFoto() {
       { kind: 'pipeline', title: '7.1 · La historia', batch: 'A-la-tanda', storyId: '7.1', steps: [step], current: 'run-tests', progress: 40, endAt: nowMs - 60000, promisedAt: nowMs - 120000, late: true, meanwhile: 'Revisa otra cosa' },
       { kind: 'entering', title: '7.2 · Otra', storyId: '7.2', endAt: nowMs - 60000 },
       { kind: 'loose', text: 'Un arreglo suelto' },
-      { kind: 'pipeline', title: '7.3 · La que pide', storyId: '7.3', steps: [step], current: 'run-tests' },
+      { kind: 'pipeline', title: '7.3 · La que pide', storyId: '7.3', steps: [step], current: 'run-tests', stepLine: '● Correr las pruebas — en curso desde las 11:40' },
       { kind: 'pipeline', title: '7.4 · La parada', storyId: '7.4', steps: [step], current: 'run-tests' },
       { kind: 'pipeline', title: '7.5 · La tapada', storyId: '7.5', steps: [step], current: 'run-tests', activityAt: nowMs - 600000, meanwhileAt: nowMs - 60000, meanwhileKind: 'loose', meanwhile: 'Un arreglo de ahora' },
       { kind: 'pipeline', title: '7.6 · La recalculada', storyId: '7.6', steps: [step], current: 'run-tests', endAt: nowMs + 3600000, hourStep: 'Correr pruebas' },
