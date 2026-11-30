@@ -86,18 +86,6 @@ function mapsOfRecord(text) {
   return out;
 }
 
-// las épicas que reserva cada renglón del registro (`"epics": [9, 10]`): tycon-create-epics las anota al iniciar el mapa,
-// antes de escribirlas en él, así otra sesión no toma el mismo número mientras ésta las diseña
-function epicsOfRecord(text) {
-  const out = [];
-  for (const line of String(text || '').replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n')) {
-    let m;
-    try { m = JSON.parse(line); } catch (_) { continue; }
-    if (m && Array.isArray(m.epics)) for (const e of m.epics) if (/^\d+$/.test(String(e))) out.push(String(Number(e)));
-  }
-  return out;
-}
-
 function git(repo, args) {
   const r = spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return { ok: r.status === 0, out: r.stdout || '', err: (r.stderr || '').trim() };
@@ -210,9 +198,7 @@ function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
   const fromMaps = (read, where) => {
     const intro = read('specs/epics-intro.md');
     if (intro !== null) seen(intro, `${where} (specs/epics-intro.md)`);
-    const record = read('.tycon/epic-maps.jsonl');
-    if (epicsOfRecord(record).includes(String(Number(epic)))) epicWhere.push(`${where} (.tycon/epic-maps.jsonl)`);
-    for (const m of mapsOfRecord(record)) {
+    for (const m of mapsOfRecord(read('.tycon/epic-maps.jsonl'))) {
       const map = read(m);
       if (map === null) continue;
       for (const n of numbersOfMap(map, epic)) add(n, `${where} (${m})`);

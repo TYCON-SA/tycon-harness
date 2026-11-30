@@ -270,16 +270,6 @@ test('CarpetaMuyHonda_Cuenta — una historia en una rama remota, diez carpetas 
   assert.strictEqual(r.json.next, '8.10', JSON.stringify(r.json));
 });
 
-test('EpicaReservadaEnElRegistro_Cuenta — el renglón del registro reserva sus épicas aunque el mapa todavía no las tenga', () => {
-  const { clon } = repos();
-  escribir(clon, 'specs/planning-artifacts/epic-map-pagos.md', '# x\n\n{{epics_list}}\n');
-  escribir(clon, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: 'specs/planning-artifacts/epic-map-pagos.md', sprint_status: null, stories_dir: 'specs', epics: [9] })}\n`);
-  const r = spawnSync(process.execPath, [GUION, 'next', '--repo', clon, '--epic', '9', '--no-fetch'], { env: ENV, encoding: 'utf8' });
-  const j = JSON.parse(r.stdout);
-  assert.ok(j.epic_in_use, r.stdout);
-  assert.ok(j.epic_seen_in.some((w) => /epic-maps\.jsonl/.test(w)), r.stdout);
-});
-
 test('LoteQueFalla_EsDuda — si git no puede leer las ramas de una vez, sale con duda, nunca con un número seguro', (t) => {
   if (process.platform === 'win32') { t.skip('el git de paso es un guion de sh'); return; }
   const { clon } = repos();

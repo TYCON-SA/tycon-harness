@@ -210,7 +210,8 @@ Then confirm that number against the other sessions and branches: run the step 3
 epic. It also reads the epic maps that other branches and worktrees listed in `.tycon/epic-maps.jsonl` and their
 `specs/epics-intro.md`. If its `epic_in_use` is `true`, another branch or worktree already has that epic (`epic_seen_in`
 and `used` say where): take the next number and check again. If it exits
-3, show its `doubts` and ask.
+3, show its `doubts` and ask. If another person is creating epics in this repo, agree on the epic numbers with them:
+two runs on different machines that pick a number at the same time cannot see each other until one of them pushes.
 
 Load ../templates/epics-template.md and initialize `{epic_map}` (for an existing file you append to, add only the
 sections below that are not there yet):
@@ -225,10 +226,8 @@ sections below that are not there yet):
 4. Leave {{requirements_coverage_map}} and {{epics_list}} as placeholders for now
 
 Right after initializing `{epic_map}`, record it in `{stories_repo}/.tycon/epic-maps.jsonl` as step 3 describes
-(«Record where they are»), with the first new epic number in `epics`, before designing any epic: that way another
-session that numbers an epic sees it as taken while you are still working on it. A reserved epic is released by
-removing its number from that line (or the whole line, if the map was never written); a reservation lives while the
-branch or worktree that has the line lives.
+(«Record where they are»), before designing any epic: that way another session that numbers an epic sees this map
+while you are still working on it.
 
 ### 8. Present Extracted Requirements
 

@@ -410,28 +410,14 @@ function recordLines(storiesRepo) {
     }
     const entry = { line: i + 1, raw: m, mapFile, sprintFile, storiesDir, file };
     const key = sameKey(mapFile);
-    const list = byMap.get(key) || [];
-    if (!list.some((e) => sameKey(e.sprintFile) === sameKey(sprintFile) && sameKey(e.storiesDir) === sameKey(storiesDir))) list.push(entry);
-    byMap.set(key, list);
+    const prev = byMap.get(key);
+    if (!prev) { byMap.set(key, entry); continue; }
+    if (sameKey(prev.sprintFile) === sameKey(sprintFile) && sameKey(prev.storiesDir) === sameKey(storiesDir)) continue;
+    const there = (p) => (fs.existsSync(p) ? 'está' : 'no está');
+    const show = (e) => `renglón ${e.line}: carpeta ${e.raw.stories_dir == null ? '(sin dato)' : shown(e.raw.stories_dir)} (${there(e.storiesDir)}), estado ${e.sprintFile ? `${shown(e.raw.sprint_status)} (${there(e.sprintFile)})` : 'ninguno (índice generado)'}`;
+    throw new Refusal(`${shown(file)} anota el mapa ${shown(m.epic_map)} con rutas distintas en los renglones ${prev.line} y ${i + 1}: ${show(prev)} · ${show(entry)}. Pasa al juntar dos ramas: una de las dos puede ser el renglón viejo, que volvió cuando la otra rama sumó un mapa al lado. La que vale suele ser la que está en disco con las historias de ese mapa. Decime cuál vale y saco el otro renglón; no elijo uno por fecha ni por orden.`);
   }
-  // un mapa con rutas distintas: si sólo uno de los renglones tiene en disco su carpeta (y su estado del sprint), vale ése
-  // y se avisa cuál sobra; si no, se pregunta
-  const there = (p) => (fs.existsSync(p) ? 'está' : 'no está');
-  const show = (e) => `renglón ${e.line}: carpeta ${e.raw.stories_dir == null ? '(sin dato)' : shown(e.raw.stories_dir)} (${there(e.storiesDir)}), estado ${e.sprintFile ? `${shown(e.raw.sprint_status)} (${there(e.sprintFile)})` : 'ninguno (índice generado)'}`;
-  const out = [];
-  out.warnings = [];
-  for (const list of byMap.values()) {
-    if (list.length === 1) { out.push(list[0]); continue; }
-    const present = list.filter((e) => fs.existsSync(e.storiesDir) && (!e.sprintFile || fs.existsSync(e.sprintFile)));
-    if (present.length === 1) {
-      out.push(present[0]);
-      for (const e of list.filter((x) => x !== present[0])) out.warnings.push(`${shown(file)} anota el mapa ${shown(e.raw.epic_map)} también en el ${show(e)}: tomo el renglón ${present[0].line}, el único con su carpeta en disco. Sacá el renglón ${e.line}: es el viejo.`);
-      continue;
-    }
-    const [a, b] = list;
-    throw new Refusal(`${shown(file)} anota el mapa ${shown(a.raw.epic_map)} con rutas distintas en los renglones ${a.line} y ${b.line}: ${show(a)} · ${show(b)}. Pasa al juntar dos ramas: una de las dos puede ser el renglón viejo, que volvió cuando la otra rama sumó un mapa al lado. Decime cuál vale y saco el otro renglón; no elijo uno por fecha ni por orden.`);
-  }
-  return out;
+  return [...byMap.values()];
 }
 
 /**
@@ -440,9 +426,7 @@ function recordLines(storiesRepo) {
  */
 function fromRecord(storiesRepo, existing) {
   const plans = [];
-  const lines = recordLines(storiesRepo);
-  plans.warnings = lines.warnings || [];
-  for (const { line, raw: m, mapFile, sprintFile, storiesDir, file } of lines) {
+  for (const { line, raw: m, mapFile, sprintFile, storiesDir, file } of recordLines(storiesRepo)) {
     const i = line - 1;
     if (!fs.existsSync(mapFile)) {
       const sprint = sprintFile ? readOrNull(sprintFile) : null;
@@ -465,15 +449,12 @@ function bmadEpicMaps(repo) {
     const declared = declaredStoriesPlace(repo);
     const repos = declared && declared.abs !== repo ? [repo, declared.abs] : [repo];
     const maps = [];
-    const warnings = [];
     for (const r of repos) {
       // sin registro no se recorre nada: el modo bmad contesta como siempre, sin leer el repo
       if (!fs.existsSync(path.join(r, EPIC_MAPS))) continue;
-      const plans = fromRecord(r, existingStories(r));
-      warnings.push(...plans.warnings);
-      for (const p of plans) maps.push({ epic_map: p.epic_map, sprint_status: p.sprint_status, stories_dir: p.stories_dir, backlog: p.backlog });
+      for (const p of fromRecord(r, existingStories(r))) maps.push({ epic_map: p.epic_map, sprint_status: p.sprint_status, stories_dir: p.stories_dir, backlog: p.backlog });
     }
-    return warnings.length ? { epic_maps: maps, warnings } : { epic_maps: maps };
+    return { epic_maps: maps };
   } catch (e) {
     if (e instanceof Refusal) return { epic_maps: [], epic_maps_problem: e.message };
     throw e;
@@ -553,10 +534,9 @@ function epicsPlan(repo, givenMap = null) {
         if (plan) { plans = [{ ...plan, ...storiesDirFor(dir, existing) }]; break; }
       }
     }
-    let warnings = [];
-    if (!plans.length) { plans = fromRecord(r, existing); warnings = plans.warnings; }
+    if (!plans.length) plans = fromRecord(r, existing);
     if (!plans.length) plans = bySearch(r, existing, givenMap);
-    if (plans.length) return { mode: 'epics', ...plans[0], maps: [...plans], ...(warnings.length ? { warnings } : {}) };
+    if (plans.length) return { mode: 'epics', ...plans[0], maps: plans };
   }
   return null;
 }
@@ -919,7 +899,7 @@ function main(argv) {
       let out;
       if (isBmad(repo)) {
         const extra = bmadEpicMaps(repo);
-        out = extra.epic_maps.length || extra.epic_maps_problem || extra.warnings ? { mode: 'bmad', ...extra } : { mode: 'bmad' };
+        out = extra.epic_maps.length || extra.epic_maps_problem ? { mode: 'bmad', ...extra } : { mode: 'bmad' };
       }
       else if ((out = epicsPlan(repo, arg(argv, '--epic-map') ? path.resolve(arg(argv, '--epic-map')) : null))) { /* historias del mapa de épicas, sin archivo todavía */ }
       else {

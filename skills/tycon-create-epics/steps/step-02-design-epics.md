@@ -181,10 +181,7 @@ Offer [A] and [P] only when that skill is installed (workflow.md, «Optional ski
 
 - IF A: Invoke the `bmad-advanced-elicitation` skill
 - IF P: Invoke the `bmad-party-mode` skill
-- IF C: For each new epic, run the step 3 `story-number.js` command again: if its `epic_in_use` is `true` because of
-  another branch or worktree, renumber that epic and tell the user. Then add every new epic number to `epics` in this map's line of
-  `{stories_repo}/.tycon/epic-maps.jsonl`, save approved epics_list to {epic_map}, update frontmatter, then read fully
-  and follow: ./step-03-create-stories.md
+- IF C: Save approved epics_list to {epic_map}, update frontmatter, then read fully and follow: ./step-03-create-stories.md
 - IF Any other comments or queries: help user respond then [Redisplay Menu Options](#8-present-menu-options)
 
 #### EXECUTION RULES:

@@ -207,7 +207,7 @@ When story is approved:
 
   <!-- epic-maps -->
   ```json
-  {"epic_map": "{epic_map relative to stories_repo}", "sprint_status": "{stories_rel}/sprint-status.yaml", "stories_dir": "{stories_rel}", "epics": ["{each new epic number}"], "written_at": "{the output of: date -u +%Y-%m-%dT%H:%M:%SZ}"}
+  {"epic_map": "{epic_map relative to stories_repo}", "sprint_status": "{stories_rel}/sprint-status.yaml", "stories_dir": "{stories_rel}", "written_at": "{the output of: date -u +%Y-%m-%dT%H:%M:%SZ}"}
   ```
 
   With a generated story index, `"sprint_status": null`. `written_at` comes from running
@@ -215,10 +215,7 @@ When story is approved:
   `epic_map` is already listed with the same `sprint_status` and `stories_dir`, leave it; if with other ones (the index
   changed, the story folder moved), change that line to this run's paths: never add a second line for the same map,
   because two lines with different paths are a conflict that stops `tycon-create-story` until a person says which one
-  is right. Never touch the lines of other maps. `epics` lists the epic numbers this map reserves, as numbers (`[7, 8]`): `story-number.js`
-  counts them as taken before the map has them. If `{stories_dir}` does not exist yet, create it with an empty
-  `.gitkeep` inside and commit it with the line: that way the folder exists in every clone, and `tycon-create-story`
-  can tell the current line from an old one. If `{stories_repo}/.gitattributes` has no `.tycon/epic-maps.jsonl merge=union`
+  is right. Never touch the lines of other maps. If `{stories_repo}/.gitattributes` has no `.tycon/epic-maps.jsonl merge=union`
   line, add it: two branches that each add a map then merge without a conflict. The file is committed together with
   the epic map and the sprint status.
 
