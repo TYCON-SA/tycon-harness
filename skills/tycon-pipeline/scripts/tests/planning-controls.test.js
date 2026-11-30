@@ -433,15 +433,15 @@ test('T35 InformeAbsoluto_OtraRutaAlternativa_NoVale @story-8.324 @ac-2', (t) =>
   }
 });
 
-test('T36 InformeAbsoluto_PorUnEnlaceOConLaCarpetaPorCrear_Vale @story-8.324 @ac-3', (t) => {
-  // un enlace al PRD correcto
+test('T36 InformeAbsoluto_PorUnEnlaceFrena_ConLaCarpetaPorCrearVale @story-8.324 @ac-3', (t) => {
+  // un enlace, aunque lleve al PRD correcto: la planificación no admite enlaces
   const d = repo(t);
   const prd = path.join(d, 'specs', 'planning-artifacts', 'prd.md');
   escribir(prd, cabecera(COMPLETA));
   fs.mkdirSync(path.join(d, 'docs'));
   try { fs.symlinkSync(prd, path.join(d, 'docs', 'el-prd.md')); } catch (_) { t.skip('esta máquina no deja crear enlaces'); return; }
   informeCon(d, path.join(d, 'docs', 'el-prd.md'));
-  assert.ok(!(aprobar(prd) || {}).block, 'el enlace lleva al PRD');
+  assert.match((aprobar(prd) || {}).block || '', /no admite enlaces/, 'un enlace frena aunque lleve al PRD');
   // la carpeta temporal nombrada sin resolver (en Mac, /var es /private/var) y el PRD todavía sin carpeta
   const crudo = fs.mkdtempSync(path.join(os.tmpdir(), 'planning-crudo-'));
   t.after(() => fs.rmSync(crudo, { recursive: true, force: true }));
@@ -533,13 +533,13 @@ test('T43 CarpetaConOtrasMayusculas_EnUnDiscoQueNoLasDistingue_SeMira @story-8.3
   }
 });
 
-test('T44 PrdPorCrear_InformeConOtrasMayusculas_Vale @story-8.324 @ac-3', (t) => {
+test('T44 PrdPorCrear_InformeConOtrasMayusculas_Frena @story-8.324 @ac-2', (t) => {
+  // si el archivo no existe no se sabe si el disco distingue mayúsculas: se compara exacto (frenar de más es el lado seguro)
   const d = repo(t);
-  if (!sinDistinguirMayusculas(d)) { t.skip('este disco distingue mayúsculas'); return; }
   const prd = path.join(d, 'specs', 'planning-artifacts', 'nuevo', 'PRD.md');
   escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validation-report.md'), cabecera({ validationTarget: 'specs/planning-artifacts/nuevo/prd.md' }));
   const r = aprobar(prd);
-  assert.ok(!r || !r.block, JSON.stringify(r));
+  assert.match((r || {}).block || '', /otro documento/, JSON.stringify(r));
 });
 
 test('T45 RutaDelDocumento_UnEnlaceLaSacaDelRepo_Frena @story-8.324 @ac-1', (t) => {
@@ -551,4 +551,33 @@ test('T45 RutaDelDocumento_UnEnlaceLaSacaDelRepo_Frena @story-8.324 @ac-1', (t) 
   escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'agente-b', validationTarget: 'specs/planning-artifacts/enl/prd.md' }));
   const r = write(path.join(pa, 'enl', 'prd.md'), cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
   assert.match((r || {}).block || '', /enlace/, JSON.stringify(r));
+});
+
+// ── Octava vuelta: la planificación no admite enlaces ──────────────────────────────────────────────────────────────
+test('T46 Informe_PorUnEnlace_Frena @story-8.324 @ac-2', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const prd = path.join(pa, 'prd.md');
+  const afuera = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'planning-afuera-')));
+  t.after(() => fs.rmSync(afuera, { recursive: true, force: true }));
+  try { fs.symlinkSync(afuera, path.join(pa, 'enl'), 'dir'); } catch (_) { t.skip('esta máquina no deja crear enlaces'); return; }
+  // el documento que nombra el informe pasa por el enlace
+  escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'agente-b', validationTarget: 'specs/planning-artifacts/enl/prd.md' }));
+  let r = write(prd, cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.match((r || {}).block || '', /no admite enlaces/, JSON.stringify(r));
+  // el informe mismo vive detrás del enlace
+  escribir(path.join(afuera, 'val.md'), cabecera({ validado_por: 'agente-b' }));
+  r = write(prd, cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/enl/val.md' }));
+  assert.match((r || {}).block || '', /no admite enlaces/, JSON.stringify(r));
+});
+
+test('T47 Documento_PorUnEnlaceRotoOAUnArchivoQueNoExiste_Frena @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  try { fs.symlinkSync(path.join(d, 'no-existe'), path.join(pa, 'roto'), 'dir'); } catch (_) { t.skip('esta máquina no deja crear enlaces'); return; }
+  let r = write(path.join(pa, 'roto', 'prd.md'), cabecera({ ...COMPLETA, estado: 'aprobado' }));
+  assert.match((r || {}).block || '', /no admite enlaces/, `enlace roto: ${JSON.stringify(r)}`);
+  fs.symlinkSync(path.join(d, 'otro', 'prd.md'), path.join(pa, 'prd.md'), 'file');
+  r = write(path.join(pa, 'prd.md'), cabecera({ ...COMPLETA, estado: 'borrador' }));
+  assert.match((r || {}).block || '', /no admite enlaces/, `enlace a un archivo que no existe: ${JSON.stringify(r)}`);
 });

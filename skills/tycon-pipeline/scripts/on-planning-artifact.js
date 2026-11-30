@@ -165,9 +165,27 @@ function canonica(p) {
   return path.join(actual, ...resto);
 }
 
-// En un disco que no distingue mayúsculas (Mac, Windows), lo que todavía no existe se compara sin distinguirlas
-const DISCO_SIN_MAYUSCULAS = process.platform === 'darwin' || process.platform === 'win32';
-const mismaRuta = (a, b) => a === b || (DISCO_SIN_MAYUSCULAS && a.toLowerCase() === b.toLowerCase());
+/**
+ * ¿La ruta pasa por un enlace dentro de su repo? Mira cada tramo que existe desde la raíz del repo (sano, roto o hacia
+ * afuera: `lstat` no lo sigue). La planificación no admite enlaces: por uno, el disco lleva la ruta a otro lugar que el
+ * texto, y comparar rutas deja de servir. Lo de arriba del repo (en Mac, `/var` es `/private/var`) no cuenta.
+ */
+function pasaPorEnlace(p) {
+  const abs = path.resolve(String(p));
+  const raiz = require('./lib/evidence-config.js').discoverRepoRoot(abs);
+  if (!raiz) return false;
+  const rel = path.relative(raiz, abs);
+  if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return false;
+  let actual = raiz;
+  for (const tramo of rel.split(path.sep)) {
+    actual = path.join(actual, tramo);
+    let st;
+    try { st = fs.lstatSync(actual); } catch (_e) { return false; }
+    if (st.isSymbolicLink()) return true;
+  }
+  return false;
+}
+const SIN_ENLACES = 'la planificación no admite enlaces: escribí el archivo real';
 
 /**
  * Regla 12.4: un PRD con `estado: aprobado` (o `status: approved`) necesita la validación de otro agente con su informe en
@@ -195,6 +213,7 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
   if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return `validacion: ${cab.validacion} sale del repo: el informe tiene que estar adentro`;
   // el mismo archivo aunque se lo nombre con otras mayúsculas (un disco que no las distingue): se compara el archivo
   const mismoArchivo = (a, b) => { try { const x = fs.statSync(a); const y = fs.statSync(b); return x.ino === y.ino && x.dev === y.dev; } catch (_e) { return false; } };
+  if (pasaPorEnlace(informe)) return `validacion: ${cab.validacion} pasa por un enlace: ${SIN_ENLACES}`;
   if (informe === path.resolve(filePath) || mismoArchivo(informe, filePath)) return `validacion: ${cab.validacion} es el mismo PRD: el informe de validación es otro archivo`;
   let texto;
   try { texto = fs.readFileSync(informe, 'utf8'); } catch (_e) {
@@ -237,7 +256,9 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
         if (destino.startsWith('_bmad-output/planning-artifacts/')) candidatos.push(path.join(raiz, 'specs', destino.slice('_bmad-output/'.length)));
       }
     }
-    const coincide = candidatos.some((c) => mismaRuta(canonica(c), prdCanon));
+    // un archivo que no existe se compara exacto, mayúsculas incluidas: no se sabe si el disco las distingue
+    if (candidatos.some(pasaPorEnlace)) return `el documento que nombra el informe ${cab.validacion} pasa por un enlace: ${SIN_ENLACES}`;
+    const coincide = candidatos.some((c) => canonica(c) === prdCanon);
     if (!coincide) return `el informe ${cab.validacion} es de otro documento (validationTarget: ${inf.validationTarget})`;
     // un informe de BMAD (sin `validado_por:`) vale tal cual; con `validado_por:`, sigue la comparación de autores
     if (!inf.validado_por) return null;
@@ -347,10 +368,10 @@ function handle(event) {
     return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): la ruta de ${crudo.split('/').pop()} trae «..»: por un enlace, el disco puede llevarla a otro lugar que el texto. Escribí la ruta del documento sin «..».` };
   }
   const zona = zonaDe(filePath);
-  if (!zona) {
-    if (zonaCruda) return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): ${crudo} pasa por un enlace que lo lleva fuera de la planificación de este repo (${filePath}): escribí el documento en su carpeta real.` };
-    return null;
+  if ((zonaCruda || zona) && pasaPorEnlace(crudo)) {
+    return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): ${crudo.split('/').pop()} pasa por un enlace: ${SIN_ENLACES}.` };
   }
+  if (!zona) return null;
   const nombre = filePath.split('/').pop();
   const nuevo = textoNuevo(event, crudo);
   if (nuevo === null) return null;
