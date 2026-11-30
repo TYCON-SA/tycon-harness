@@ -160,7 +160,8 @@ const GIT_PUSH = destinoGit.regexDeGit(destinoGit.VERBOS_QUE_PUBLICAN);
 // Quién es un repo DEL arnés: lo dice el remoto `origin`, no la carpeta. Criterio ÚNICO,
 // compartido con unpushed-work-notice.js y con el portón de carril de agent-skills. Se copia al sandbox del banco junto con el hook (setups).
 const { juzgarRepo, identidadRemoto, resolverRemoto, mismaIdentidad } = require(path.join(__dirname, '..', 'lib', 'harness-repo.js'));
-const tope = require(path.join(__dirname, '..', 'lib', 'stop-cap.js'));
+// el tope de cierres seguidos (lib/stop-cap.js); sin la pieza (una copia parcial del freno), retiene como antes de tenerlo
+const tope = (() => { try { return require(path.join(__dirname, '..', 'lib', 'stop-cap.js')); } catch (_) { return { otraVuelta: () => ({ retener: true, vuelta: 0 }), soltar: () => {} }; } })();
 // El cuerpo de un heredoc que NO va a un shell es TEXTO, no comandos. Caso: un `node - <<'EOF'` cuyo cuerpo trae, dentro de un
 // string, `cd ${dir} && … && git push -q origin main`. El recorrido por sentencias corta por `&&` sin mirar dónde
 // está, así que vería un `cd` a una variable que nadie define seguido de un `git push … main`: aviso de «no pude

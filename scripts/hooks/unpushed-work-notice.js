@@ -77,7 +77,8 @@ const { execFileSync } = require('child_process');
 // Criterio ÚNICO de "repo del arnés", compartido con retro-pending.js y el portón de carril.
 // Copiado al sandbox del banco junto con el hook (setups).
 const { esRepoDelArnes } = require(path.join(__dirname, '..', 'lib', 'harness-repo.js'));
-const tope = require(path.join(__dirname, '..', 'lib', 'stop-cap.js'));
+// el tope de cierres seguidos (lib/stop-cap.js); sin la pieza (una copia parcial del freno), retiene como antes de tenerlo
+const tope = (() => { try { return require(path.join(__dirname, '..', 'lib', 'stop-cap.js')); } catch (_) { return { otraVuelta: () => ({ retener: true, vuelta: 0 }), soltar: () => {} }; } })();
 
 const STATE_DIR = path.join(stateDirOf(os.homedir()));
 const STATE_FILE = path.join(STATE_DIR, 'unpushed-notice.json');
