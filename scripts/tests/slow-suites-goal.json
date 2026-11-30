@@ -176,6 +176,17 @@
           "motivo": "saltear pruebas primero pide la firma del dueño: el flag solo ya no satisface el gate; con la firma lo prueba atdd-skip.test.js (T4)"
         }
       ]
+    },
+    {
+      "archivo": "scripts/tests/harness-questions.test.sh",
+      "antes_s": 344,
+      "meta_s": 172,
+      "despues_s": 238,
+      "medida": "sola, en la Mac con la carga que había (10,2 antes y 8,6 después; otra pareja: 327 antes con 19,6 y 299 después con 8,6)",
+      "cambio": "el laboratorio se arma una vez (la plantilla) y cada caso recibe una copia: clon de copia-en-escritura en APFS, cp -Rp donde no se puede, con las rutas de la plantilla cambiadas por las de la copia. Armar los 37 laboratorios bajó de 180 s a 43 s. Los casos no cambiaron.",
+      "rompi": "askProfile de questions.js toma «full» con Enter: un perfil por defecto",
+      "caso_rojo": "T43 (5 fallos: Enter, Enter, «2»; el estado; empty3; invalid3; la respuesta inválida)",
+      "excepcion": "el resto es la instalación misma, el programa bajo prueba; bajarlo es probar menos. Aceptada por el dueño el 30/11 (vía la coordinadora)."
     }
   ],
   "github": [
