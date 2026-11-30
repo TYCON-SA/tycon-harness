@@ -146,7 +146,7 @@ function igualAlMainDeSuCopia(real) {
 }
 
 /**
- * Las carpetas de los `cd` que abren un subshell (`(cd scripts/site && node build.js)`), resueltas desde `cwd`: el
+ * Las carpetas de los `cd` que abren un subshell (`(cd herramientas && node build.js)`), resueltas desde `cwd`: el
  * guion de adentro corre desde ahí. Las que no se pueden resolver (`$d`, `$(…)`) quedan afuera.
  */
 const CD_EN_SUBSHELL = /\(\s*cd[ \t]+('[^'\n]*'|"[^"\n]*"|[^\s;&|()<>'"`\\]+)[ \t]*(?:&&|;)/g;

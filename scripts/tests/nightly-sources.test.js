@@ -1248,7 +1248,7 @@ function diffReal() {
   const base = baseDelDiff();
   if (!base) return null;
   let d = spawnSync('git', ['diff', '-U0', base], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 }).stdout;
-  const nuevos = spawnSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
+  const nuevos = spawnSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout.split('\n').filter(Boolean);
   for (const f of nuevos) {
     let t = ''; try { t = fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch (_) { continue; }
     d += `diff --git a/${f} b/${f}\n+++ b/${f}\n${t.split('\n').map((l) => `+${l}`).join('\n')}\n`;
