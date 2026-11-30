@@ -44,6 +44,11 @@ function leerEspejoEnWorker({ buzon, memoriaMb = 768, tiempoMs = 300000 }) {
   return enWorker({ __leerEspejo: true, buzon }, { memoriaMb, tiempoMs, frase: 'la lectura del espejo del buzón no terminó a tiempo' });
 }
 
+/** Sólo las huellas de las oficinas del espejo (sources.js → leerHuellas), en un hilo aparte: { medido, carpetas }. */
+function leerHuellasEnWorker({ buzon, log = () => {}, memoriaMb = 128, tiempoMs = 60000 }) {
+  return enWorker({ __leerHuellas: true, buzon }, { memoriaMb, tiempoMs, frase: 'la lectura de las huellas del espejo no terminó a tiempo', log });
+}
+
 /**
  * Las fichas del tablero nocturno (tabs/cards.js → fichasDelClon) en un hilo aparte: el cálculo común del tablero recorre
  * el espejo del buzón, y eso no se hace en el hilo principal. `log` recibe las líneas del hilo.
@@ -88,6 +93,9 @@ if (!isMainThread && workerData && workerData.__bajar) {
 if (!isMainThread && workerData && workerData.__leerEspejo) {
   trabajo(() => ({ corridas: require('./sources.js').leerCorridas(workerData.buzon), informados: require('../lib/people.js').leerCorreosInformados(workerData.buzon), huellas: require('./sources.js').leerHuellas(workerData.buzon, (l) => parentPort.postMessage({ __linea: String(l) })) }));
 }
+if (!isMainThread && workerData && workerData.__leerHuellas) {
+  trabajo(() => require('./sources.js').leerHuellas(workerData.buzon, (l) => parentPort.postMessage({ __linea: String(l) })));
+}
 if (!isMainThread && workerData && workerData.__huella) {
   trabajo(() => require('./tabs/runs.js').huellaDelEspejo(workerData.dir, workerData.extra));
 }
@@ -97,4 +105,4 @@ if (!isMainThread && workerData && workerData.__fichas) {
 if (!isMainThread && workerData && workerData.__resumir) trabajo(() => resumirAca(workerData));
 if (!isMainThread && workerData && workerData.__textos) trabajo(() => require(RUNS).textosDeUnaCorrida(workerData.volcado, { skillsDir: workerData.skillsDir }));
 
-module.exports = { fichasEnWorker, resumirEnWorker, resumirAca, textosEnWorker, bajarEnWorker, leerEspejoEnWorker, huellaEnWorker };
+module.exports = { fichasEnWorker, resumirEnWorker, resumirAca, textosEnWorker, bajarEnWorker, leerEspejoEnWorker, leerHuellasEnWorker, huellaEnWorker };

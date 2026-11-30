@@ -25,6 +25,7 @@ aparecería recién al programar:
 | **SADV-C3** | CRITICAL o WARNING | Un camino de falla real (vacío, sin permiso, tiempo agotado, dependencia caída, dato repetido) que la historia usa o implica y no tiene criterio | la pregunta «¿qué pasa cuando…?» y el criterio o la tarea que lo implica. CRITICAL sólo si el camino no tiene un comportamiento obvio y quien programa tendría que inventarlo; si no, WARNING |
 | **SADV-W1** | WARNING | Un supuesto sin marcar: la historia lo da por cierto sin decirlo ni verificarlo («el usuario ya tiene sesión», «la lista nunca pasa de 50») | la frase que lo supone |
 | **SADV-W2** | WARNING | Un criterio que se puede cumplir sin que cambie nada observable: no hay forma de verlo fallar | el criterio y por qué ningún resultado lo contradice |
+| **SADV-W3** | WARNING | Un criterio con dos lecturas razonables que llevan a programar cosas distintas (el error se muestra en pantalla o lo devuelve el servidor; «los activos» con o sin los suspendidos) | el criterio y las dos lecturas escritas, cada una con lo que haría quien programa |
 
 **Sin evidencia no es hallazgo.** Una sospecha sin la cita, sin el `archivo:línea` o sin la pregunta concreta no se
 reporta.
@@ -39,6 +40,9 @@ reporta.
 4. Para cada acción de la historia, preguntate qué pasa cuando falla, viene vacía, llega dos veces o no hay permiso
    (SADV-C3). Un camino que ya tiene criterio, o que la historia declara fuera de alcance, no es hallazgo.
 5. Marcá los supuestos (SADV-W1) y los criterios que no se pueden ver fallar (SADV-W2).
+6. Leé cada criterio como lo leería alguien que no escribió la historia: si admite dos lecturas razonables que llevan a
+   código distinto, escribí las dos (SADV-W3). Una lectura forzada, o una que las Dev Notes ya descartan, no cuenta. El
+   arreglo es una línea en la historia que elige una.
 
 **Una sola pasada.** No corrés código, no editás nada y no pedís que te relancen: quien orquesta corrige la historia
 con lo que reportás. No repetís lo que es del catálogo del validador (VAL-*): el pedido te dice si ya corrió y qué

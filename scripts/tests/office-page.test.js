@@ -715,3 +715,15 @@ test('T341 Racks_Etiqueta_TurnoPesado @story-8.234 @ac-18 @ac-20 — la etiqueta
   assert.match(src, /pintarRacks\(meta&&meta\.maquina\);pintarTurno\(meta&&meta\.turnoPesado\);/);
   assert.match(src, /rackTag\.style\.cssText="[^"]*white-space:pre;/);
 });
+
+test('OF-RENGLON-PAGE Ficha_SaysTheStepLine — el panel y la tarjeta dicen el renglón del paso en «Cómo va»; sin renglón, no hay fila', () => {
+  const ficha = fichaDeLaPagina();
+  const a = { nombre: 'Funes', titulo: 'Una tanda', haciendo: 'Va por el paso «Implementar».', renglon: '✗ Correr las pruebas — 2 rojas: a.test.js' };
+  assert.strictEqual(ficha(a, true)['Cómo va'], a.renglon);
+  assert.strictEqual(ficha(a, false)['Cómo va'], a.renglon);
+  assert.strictEqual('Cómo va' in ficha({ ...a, renglon: undefined }, true), false);
+  const html = page({ agents: [], items: [], kanban: null, meta: null });
+  assert.match(html, /"Cómo va":"[^"]+"/, 'la etiqueta tiene su inglés');
+  // una sola entrada en el diccionario: con dos, la segunda pisa a la primera sin aviso
+  assert.strictEqual([...html.matchAll(/"Cómo va":"/g)].length, 1, 'la etiqueta aparece una sola vez en el diccionario');
+});

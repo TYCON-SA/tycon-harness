@@ -113,12 +113,15 @@ pipeline, con su conexión al buzón y la llave del modelo, está en `pipelines/
 - **Baja los días de instintos del buzón** (`download-runs.js` con `--instincts`) y decide por su estado: sin poder leer
   el buzón, o sin ningún día, el informe sale «no medido» y no se propone nada.
 - **Cuenta sin modelo lo que se repite en el equipo** en los últimos 60 días: el mismo repo, la misma herramienta y los
-  mismos 60 caracteres del resumen, 3 veces o más en 2 máquinas o más, o 10 veces o más en una. Las máquinas se cuentan
-  (una carpeta vieja unida cuenta como su nueva), nunca se nombran.
-- **Deja afuera el ruido**, antes de elegir qué redactar, con seis reglas: un conteo sin lección (una herramienta que
+  mismos 60 caracteres del resumen, 3 veces o más. Se cuenta por persona, no por máquina: la persona de una máquina es
+  el dueño que declara su `place.json` del buzón, así que dos máquinas de la misma persona cuentan una. En 2 personas o
+  más es una propuesta **del equipo**; en una sola, **de una persona**, que la pestaña muestra aparte como «¿vale para
+  todos?» y, si se aprueba, pasa a regla del equipo. Entran como mucho 5 nuevas de una persona por noche; las demás
+  esperan. Las personas y las máquinas se cuentan, nunca se nombran: el correo no sale de la noche, y una máquina sin
+  dueño legible cuenta como una persona.
+- **Deja afuera el ruido**, antes de elegir qué redactar, con cinco reglas: un conteo sin lección (una herramienta que
   no graba contenido), una carpeta de trabajo, temporal o del estado del arnés, una ruta de una sola máquina, una regla
-  de un solo proyecto que ese proyecto no pidió, lo que se repite en una sola máquina cuando el equipo tiene más de una,
-  y lo que se hace en un repo del arnés o con sus herramientas (los repos que declara `team-repos.json`, el lugar del
+  de un solo proyecto que ese proyecto no pidió, y lo que se hace en un repo del arnés o con sus herramientas (los repos que declara `team-repos.json`, el lugar del
   arnés y su carpeta propia): es el trabajo de quien lo mantiene, no una regla del equipo. Lo filtrado se cuenta en el
   informe y no ocupa lugar en el tope.
 - **El modelo de la noche escribe cada propuesta**: el que la organización elige en el sitio (`models.nightly`), con la

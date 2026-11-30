@@ -454,21 +454,23 @@ test('T21 Pipeline_TeamDashboard_DownloadsAndJoins @story-8.132 @ac-13 @ac-22: b
 // El paso de juntar del YAML, corrido de verdad con bash: la corrida avisa (naranja) los inválidos y una constancia
 // incompleta, y calla con una bajada completa y limpia.
 // Sin esto, el paso avisa sólo si `juntar` sale distinto de 0, y `juntar` sale 0 en esos dos casos.
-function correrPasoJuntar(y, donde, { resultado, invalido }) {
+function correrPasoJuntar(y, donde, { resultado, invalido, sinBajada }) {
   const i = y.indexOf('node scripts/lib/merge-metrics.js juntar');
   const ini = y.lastIndexOf('- script: |', i) + '- script: |'.length;
   const fin = y.indexOf('displayName', i);
   const cuerpo = y.slice(ini, fin).split('\n').map((l) => l.replace(/^ {10}/, '')).join('\n');
   const base = tmp();
   const temp = path.join(base, 'temp'); const fuentes = path.join(base, 'fuentes');
-  fs.mkdirSync(path.join(temp, 'merges-nuevos'), { recursive: true });
-  write(path.join(temp, 'bajada.json'), JSON.stringify(resultado));
-  write(path.join(temp, 'merges-nuevos', nombre(doc())), texto(doc()));
+  // `sinBajada`: la noche no bajó nada (un buzón que Azure Pipelines no lee, como gcs): ni la carpeta ni el resultado
+  fs.mkdirSync(sinBajada ? temp : path.join(temp, 'merges-nuevos'), { recursive: true });
+  if (!sinBajada) write(path.join(temp, 'bajada.json'), JSON.stringify(resultado));
+  if (!sinBajada) write(path.join(temp, 'merges-nuevos', nombre(doc())), texto(doc()));
   if (invalido) write(path.join(temp, 'merges-nuevos', 'metrics-2026-10-25-roto-8.1-ccccccc.json'), '{roto');
   const guion = cuerpo.split('$(Agent.TempDirectory)').join(temp).split('$(Build.SourcesDirectory)').join(fuentes);
   const r = spawnSync('bash', ['-c', guion], { cwd: ROOT, encoding: 'utf8' });
   assert.strictEqual(r.status, 0, `${donde}: el paso es tolerante (${r.stderr})`);
-  return r.stdout;
+  if (sinBajada) r.constancia = JSON.parse(fs.readFileSync(path.join(fuentes, '.dashboard', 'merges', 'bajada.json'), 'utf8'));
+  return sinBajada ? r : r.stdout;
 }
 test('T21b Pipeline_Juntar_WarnsInvalidAndIncomplete @story-8.132 @ac-13: el paso de juntar avisa inválidos y constancia incompleta', () => {
   const mira = (y, donde) => {
@@ -482,6 +484,20 @@ test('T21b Pipeline_Juntar_WarnsInvalidAndIncomplete @story-8.132 @ac-13: el pas
   mira(fs.readFileSync(path.join(ROOT, 'pipelines', 'operations', 'team-dashboard.yml'), 'utf8'), 'pipelines/operations/team-dashboard.yml');
   const td = copia('pipelines/team-dashboard.yml');
   if (td) mira(fs.readFileSync(td, 'utf8'), td); else noMedido('T21b', 'pipelines/team-dashboard.yml de operaciones');
+});
+
+// A297 (M6 de la revisión del #1781) · 🔴 Falla con: con un buzón que la noche no baja (gcs), el paso de juntar se cae
+//    o calla, en vez de seguir y dejar la constancia «sin resultado» con la corrida naranja.
+test('A297 Pipeline_Juntar_SinCarpetaDeMerges_SigueYAvisa — sin lo bajado ni el resultado de la bajada, sale 0, avisa y la constancia no sale completa', () => {
+  const mira = (y, donde) => {
+    const r = correrPasoJuntar(y, donde, { sinBajada: true });
+    assert.match(r.stdout, /##vso\[task\.logissue type=warning\][^\n]*no se completó \(sin_resultado\)[^\n]*\n[^\n]*##vso\[task\.complete result=SucceededWithIssues;\]/, `${donde}: avisa\n${r.stdout}`);
+    assert.strictEqual(r.constancia.completo, false, `${donde}: la constancia no sale completa`);
+    assert.strictEqual(r.constancia.estado, 'sin_resultado', donde);
+  };
+  mira(fs.readFileSync(path.join(ROOT, 'pipelines', 'operations', 'team-dashboard.yml'), 'utf8'), 'pipelines/operations/team-dashboard.yml');
+  const td = copia('pipelines/team-dashboard.yml');
+  if (td) mira(fs.readFileSync(td, 'utf8'), td); else noMedido('A297', 'pipelines/team-dashboard.yml de operaciones');
 });
 
 // Sin esto,en la copia pública el paso de juntar corre también sin buzón declarado, y cada noche de una

@@ -1224,3 +1224,118 @@ test('Corridas_PasadaSalteadaPorElArmado_ConservaCuandoSeLeyo — la lectura ant
     assert.ok(m.generado > T0, 'el modelo sí se armó de nuevo');
   } finally { fs.rmSync(dataDir, { recursive: true, force: true }); fs.rmSync(raiz, { recursive: true, force: true }); }
 });
+
+// ── A299: la huella de una oficina nueva no espera a que el sitio se ponga al día con el buzón ───────────────────────
+// Una máquina que pide el alta sube su huella al buzón, y el botón Aprobar aparece cuando el sitio la lee. La lectura de
+// cada minuto (T9 a T14) no corre mientras hay una bajada entera en curso, porque las dos escriben el mismo espejo. Con el
+// sitio poniéndose al día (después de un reinicio, o con mucho por bajar), hay una bajada en curso casi siempre: la huella
+// iba en la última fase, detrás de todas las corridas, y la pasada a medias no relee las huellas. Esperaba a que el buzón
+// terminara de bajar entero. Ahora las huellas bajan primero, y una pasada que las bajó enteras las relee al terminar.
+const B = require(path.join(H.SITE, '..', 'metrics', 'download-runs.js'));
+const SL = require(path.join(H.SITE, '..', 'tools', 'office', 'site-link.js'));
+const crypto = require('crypto');
+const A299_MAQ_VIEJA = 'maq-a-0a1b2c3d';
+const A299_MAQ_NUEVA = 'maq-z-0a1b2c3d';
+
+function a299Carpeta(t, p = 'huella-espera-') {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), p));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  return d;
+}
+
+/** Una huella de oficina como la sube una máquina: el nombre, el campo y la clave coinciden. */
+function a299Huella(t) {
+  const k = SL.ensureKey(a299Carpeta(t, 'clave-'));
+  return { fingerprint: k.fingerprint, cuerpo: Buffer.from(JSON.stringify({ fingerprint: k.fingerprint, publicKey: k.publicKey })) };
+}
+
+/** Un almacén falso cuyas lecturas tardan `demoraMs`; `fallan` contesta 500. Anota lo que se pide, en orden. */
+function a299Almacen(archivos, { demoraMs = 0, fallan = new Set() } = {}) {
+  const pedidos = [];
+  const md5 = (c) => crypto.createHash('md5').update(c).digest('base64');
+  const lista = Object.entries(archivos).map(([nombre, c]) => ({ nombre, largo: c.length, md5: md5(c), etag: 'x', creado: T0, modificado: T0 }));
+  return {
+    pedidos,
+    destino: 'falso/buzon',
+    listar: async () => ({ blobs: lista }),
+    leer: async (nombre) => {
+      pedidos.push(nombre);
+      if (demoraMs) await new Promise((r) => setTimeout(r, demoraMs));
+      if (fallan.has(nombre)) return { status: 500, cuerpo: Buffer.alloc(0), cabeceras: {} };
+      return { status: 200, cuerpo: archivos[nombre], cabeceras: {} };
+    },
+  };
+}
+
+/** Un buzón de un sitio que se pone al día: muchas corridas de una máquina vieja y la huella de una nueva. */
+function a299Buzon(h, corridas = 40) {
+  const archivos = {};
+  for (let i = 0; i < corridas; i += 1) archivos[`${A299_MAQ_VIEJA}/1.${i}-2026-10-15T1010.json`] = Buffer.from(JSON.stringify({ story: `1.${i}` }));
+  archivos[`${A299_MAQ_NUEVA}/office-keys/${h.fingerprint}.json`] = h.cuerpo;
+  return archivos;
+}
+
+// 🔴 Falla con: la huella en la última fase, ordenada detrás de las corridas: una pasada que corta por tiempo no la baja,
+//    y la máquina espera a que el sitio termine de bajar el buzón entero.
+test('A299a Bajada_LasHuellasVanPrimero_UnaPasadaQueCortaPorTiempoLaTrae', async (t) => {
+  const h = a299Huella(t);
+  const a = a299Almacen(a299Buzon(h), { demoraMs: 40 });
+  const dir = path.join(a299Carpeta(t), 'buzon');
+  const { res } = await B.bajar({ almacen: a, dir, budgetMs: 150, concurrencia: 2, log: () => {} });
+  assert.ok(res.sin_tiempo > 0, `la pasada tiene que cortar por tiempo para medir el caso (sin_tiempo ${res.sin_tiempo})`);
+  assert.ok(fs.existsSync(path.join(dir, A299_MAQ_NUEVA, 'office-keys', `${h.fingerprint}.json`)), `la huella no bajó; se pidió: ${a.pedidos.slice(0, 5).join(', ')}…`);
+  assert.strictEqual(a.pedidos[0], `${A299_MAQ_NUEVA}/office-keys/${h.fingerprint}.json`, 'la huella es lo primero que se pide');
+  assert.strictEqual(res.huellas_enteras, true, 'las huellas bajaron enteras aunque la pasada cortó');
+});
+
+// 🔴 Falla con: una pasada que no pudo bajar una huella dice que las bajó enteras, y el sitio soltaría una clave cuya
+//    huella sigue en el buzón.
+test('A299b Bajada_UnaHuellaQueNoBaja_LasHuellasNoEstanEnteras', async (t) => {
+  const h = a299Huella(t);
+  const nombre = `${A299_MAQ_NUEVA}/office-keys/${h.fingerprint}.json`;
+  const dir = path.join(a299Carpeta(t), 'buzon');
+  const mal = await B.bajar({ almacen: a299Almacen(a299Buzon(h, 3), { fallan: new Set([nombre]) }), dir, budgetMs: 20000, log: () => {} });
+  assert.strictEqual(mal.res.huellas_enteras, false, JSON.stringify(mal.res.no_bajados));
+  // y una que corta por tiempo antes de terminar las huellas, tampoco
+  const otra = a299Huella(t);
+  const archivos = a299Buzon(h, 0);
+  archivos[`${A299_MAQ_VIEJA}/office-keys/${otra.fingerprint}.json`] = otra.cuerpo;
+  const corta = await B.bajar({ almacen: a299Almacen(archivos, { demoraMs: 60 }), dir: path.join(a299Carpeta(t), 'buzon'), budgetMs: 30, concurrencia: 1, log: () => {} });
+  assert.ok(corta.res.sin_tiempo > 0, `tiene que cortar en las huellas (sin_tiempo ${corta.res.sin_tiempo})`);
+  assert.strictEqual(corta.res.huellas_enteras, false);
+  // la pasada entera sí las da enteras
+  const bien = await B.bajar({ almacen: a299Almacen(a299Buzon(h, 3)), dir: path.join(a299Carpeta(t), 'buzon'), budgetMs: 20000, log: () => {} });
+  assert.strictEqual(bien.res.huellas_enteras, true);
+});
+
+// 🔴 Falla con: con el sitio poniéndose al día, la huella ya bajada al espejo no se ve hasta el próximo rearmado (cada
+//    5 minutos) o hasta la pasada entera; la lectura de cada minuto tampoco corre, porque siempre hay una bajada en curso.
+test('A299c Sitio_PoniendoseAlDia_LaHuellaBajadaSeVeAlTerminarLaPasada', async (t) => {
+  const h = a299Huella(t);
+  let pasada = 0;
+  // la nube falsa: cada pasada corta por tiempo y avanza; la segunda trae la huella al espejo
+  const nube = {
+    PROVEEDORES_DE_BUZON: ['azure-blob'],
+    bajarBuzon: async (o) => {
+      pasada += 1;
+      if (pasada === 2) {
+        fs.mkdirSync(path.join(o.dir, A299_MAQ_NUEVA, 'office-keys'), { recursive: true });
+        fs.writeFileSync(path.join(o.dir, A299_MAQ_NUEVA, 'office-keys', `${h.fingerprint}.json`), h.cuerpo);
+      }
+      return { codigo: 0, res: { estado: 'bajado', completo: false, sin_tiempo: 40, bajados: 5, registros_enteros: true, volcados_enteros: true, huellas_enteras: pasada >= 2 } };
+    },
+  };
+  const leerEspejo = async () => ({ corridas: { estado: 'medido', corridas: [] }, informados: { maquinas: {}, uniones: { schema: 1, carpetas: {}, regeneradas: {} } }, huellas: { medido: true, carpetas: {} } });
+  let ahora = T0;
+  const raiz = a299Carpeta(t, 'site-a299-repo-');
+  const v = validarConfiguracion(H.envBase({ SITE_MAILBOX_SAS: H.sas() }));
+  repoConArchivos(raiz, 'ops.git', H.archivosDeOperaciones({ config: { version: 1, owners: { default: 'lead@acme.example' }, site: { maintainers: ['lead@acme.example'], mailbox: { provider: 'azure-blob', account: 'acmeruns', container: 'runs' } } } }), path.join(raiz, 'trabajo'));
+  const f = crearFuentes({ cfg: { ...v.cfg, operationsRepo: path.join(raiz, 'ops.git') }, dataDir: a299Carpeta(t, 'site-a299-'), log: () => {}, nubes: [nube], leerEspejo, ahora: () => ahora });
+  await f.refrescar();
+  assert.ok(!f.huellas().carpetas[A299_MAQ_NUEVA], 'antes de bajar no está');
+  ahora += 10000;
+  await f.refrescar();
+  assert.strictEqual(f.buzonEstado().siguiendo, true, 'el sitio sigue poniéndose al día');
+  const vista = f.huellas().carpetas[A299_MAQ_NUEVA];
+  assert.ok(vista && vista.huellas.includes(h.fingerprint), 'la huella bajada se ve al terminar la pasada, sin esperar el rearmado de 5 minutos');
+});

@@ -376,39 +376,40 @@ test('GuidedUpdate_LabRun_TwoSessions_HeldSettings_EndsOnTheNewVersion', { skip:
 });
 
 test('GuidedUpdate_LabRun_Auto_ReachesTheNewVersionByItself', { skip: SKIP }, () => {
+  // cada comparación dice cuál es y con qué valores: el registro de la noche guarda sólo el primer renglón del error
+  const igual = (actual, expected, que) => assert.deepStrictEqual(actual, expected, `${que}: ${JSON.stringify(actual)}, se esperaba ${JSON.stringify(expected)}`);
   const update = labOn(base, toy, 'update', 'update');
   const s = step(update, 'update', ['--only', 'auto,ask']);
   assert.strictEqual(s.status, 'measured', s.reason);
-  assert.strictEqual(s.facts.guided, true);
+  igual(s.facts.guided, true, 'el paso siguió la página');
   const v = s.facts.variants.auto;
   assert.ok(v && !v.not_run && !v.threw, `la variante auto corrió (${v && (v.not_run || v.threw)})`);
   // la sesión de antes y la máquina de antes (ya con la capa) también se juzgan: sin hallazgos que rompan
-  assert.strictEqual(v.settled.label, 'antes');
+  igual(v.settled.label, 'antes', 'la sesión que asentó la máquina');
   assert.ok(!s.findings.some((f) => /^update:auto:before:/.test(f.id) && f.severity === 'breaks'), s.findings.filter((f) => /before:/.test(f.id)).map((f) => f.id).join(', '));
   // dos versiones de juguete, las dos mayores que la que se ensaya; la máquina se instaló en la primera
   const [before, published] = [TL.nextVersion(TOY.version, 1), TL.nextVersion(TOY.version, 2)];
-  // cada comparación dice cuál es y con qué valores: el registro de la noche guarda sólo el primer renglón del error
   assert.deepStrictEqual([v.version_before, v.version_published], [before, published], `versiones de antes y publicada: ${JSON.stringify([v.version_before, v.version_published])}, se esperaba ${JSON.stringify([before, published])}`);
   const instalacion = v.install.commands.filter((c) => c.step === 'install');
   assert.deepStrictEqual(instalacion.map((c) => c.exit), [0], `salida de la instalación: ${JSON.stringify(instalacion.map((c) => [c.exit, String(c.err || c.stderr || c.out || '').slice(-300)]))}`);
   // con la capa del equipo (que manda aplicar sola), fuera de su ventana, abriendo sesiones: llega sola
-  assert.strictEqual(v.team.state.host, 'azure');
-  assert.strictEqual(v.out_of_window.done, true);
+  igual(v.team.state.host, 'azure', 'dónde vive la capa del equipo');
+  igual(v.out_of_window.done, true, 'fuera de la ventana');
   assert.strictEqual(v.updated_by_itself, true, `quedó en ${v.version_after}; sesiones: ${JSON.stringify(v.sessions.map((x) => [x.label, x.version, x.wait]))}`);
   // «se actualizó» es el número de version.json del árbol instalado, nunca git
   const tree = path.join(update.lab, 'users', 'update-auto', '.tycon', 'harness');
   const despues = [v.version_after, TL.installedVersion(tree), fs.existsSync(path.join(tree, '.git'))];
   assert.deepStrictEqual(despues, [published, published, false], `versión final, la de version.json y si quedó .git: ${JSON.stringify(despues)}, se esperaba ${JSON.stringify([published, published, false])}`);
-  assert.strictEqual(v.by_hand, undefined, 'nadie la actualizó a mano');
+  igual(v.by_hand, undefined, 'nadie la actualizó a mano');
   assert.deepStrictEqual(v.sessions.map((x) => x.form), ['bash-c', 'default-shell', 'default-shell', 'default-shell'], `formas de las sesiones: ${JSON.stringify(v.sessions.map((x) => x.form))}`);
   for (const x of v.sessions) assert.notStrictEqual(x.wait.ended_by, 'not-finished', `${x.label}: el trabajo desprendido terminó`);
-  assert.strictEqual(v.sessions[v.sessions.length - 1].version, published);
+  igual(v.sessions[v.sessions.length - 1].version, published, 'la versión de la última sesión');
   // la foto y el humo, antes y después; ningún hallazgo de git; y la versión cambió
-  assert.ok(!('repos' in v.before) && !('repos' in v.after));
-  assert.ok(v.before_smoke.rows.length > 20 && v.after_smoke.rows.length > 20, 'el humo de cada hook, antes y después');
+  assert.ok(!('repos' in v.before) && !('repos' in v.after), `la foto no trae repos: antes ${'repos' in v.before}, después ${'repos' in v.after}`);
+  assert.ok(v.before_smoke.rows.length > 20 && v.after_smoke.rows.length > 20, `el humo de cada hook, antes y después: ${v.before_smoke.rows.length} y ${v.after_smoke.rows.length} renglones`);
   assert.ok(!s.findings.some((f) => /:repo:|version:not-applied|version:unreadable/.test(f.id)), s.findings.map((f) => f.id).join(', '));
-  assert.ok(s.findings.some((f) => f.id === 'update:auto:version:changed' && f.severity === 'noise'));
-  assert.deepStrictEqual([v.answers.updated, v.answers.version.before, v.answers.version.after], [true, before, published]);
+  assert.ok(s.findings.some((f) => f.id === 'update:auto:version:changed' && f.severity === 'noise'), `el hallazgo del cambio de versión: ${JSON.stringify(s.findings.map((f) => [f.id, f.severity]))}`);
+  igual([v.answers.updated, v.answers.version.before, v.answers.version.after], [true, before, published], 'lo que contestó el ensayo');
   assert.match(s.facts.same_machine_note, /pwsh-missing/);
   // la máquina instalada sin la carpeta global de hooks de git: con la capa (política auto) el arranque se la
   // pone sola, con el pre-push del arnés adentro — nadie corrió nada
@@ -422,15 +423,15 @@ test('GuidedUpdate_LabRun_Auto_ReachesTheNewVersionByItself', { skip: SKIP }, ()
   const a = s.facts.variants.ask;
   assert.ok(a && !a.not_run && !a.threw, `la variante ask corrió (${a && (a.not_run || a.threw)})`);
   const [askBefore, askPublished] = [TL.nextVersion(TOY.version, 3), TL.nextVersion(TOY.version, 4)];
-  assert.deepStrictEqual([a.version_before, a.version_published, a.version_after, a.changed_by_itself, a.team], [askBefore, askPublished, askBefore, false, undefined]);
+  igual([a.version_before, a.version_published, a.version_after, a.changed_by_itself, a.team], [askBefore, askPublished, askBefore, false, undefined], 'la máquina que pregunta: versiones, si cambió sola y su capa');
   assert.ok(a.what_the_dev_is_told.state_notice.includes(askPublished), `el aviso del estado nombra la versión publicada: ${a.what_the_dev_is_told.state_notice}`);
   assert.ok(a.what_the_dev_is_told.hook_said && a.what_the_dev_is_told.hook_said.includes(askPublished), `y un hook de la sesión siguiente se lo dice a la persona: ${a.what_the_dev_is_told.hook_said}`);
   assert.deepStrictEqual([a.by_hand.without_a_terminal, a.by_hand.refused_cleanly, a.by_hand.version], [true, true, askBefore], `sin una terminal se niega y lo dice: ${a.by_hand.said}`);
-  assert.deepStrictEqual(a.sessions.map((x) => x.label), ['una', 'otra']);
-  assert.deepStrictEqual(s.findings.filter((f) => f.variant === 'ask' && /update:ask:/.test(f.id)).map((f) => f.id), [], 'ninguno de los cuatro hallazgos de la máquina que pregunta');
-  assert.deepStrictEqual(Object.keys(s.facts.lab_changes.by_variant).sort(), ['ask', 'auto'], 'cada variante dice lo suyo en lo que el laboratorio cambió');
+  igual(a.sessions.map((x) => x.label), ['una', 'otra'], 'las sesiones de la máquina que pregunta');
+  igual(s.findings.filter((f) => f.variant === 'ask' && /update:ask:/.test(f.id)).map((f) => f.id), [], 'ninguno de los cuatro hallazgos de la máquina que pregunta');
+  igual(Object.keys(s.facts.lab_changes.by_variant).sort(), ['ask', 'auto'], 'cada variante dice lo suyo en lo que el laboratorio cambió');
   // el remoto del laboratorio quedó en el commit que se ensaya, con las publicaciones en el medio
-  assert.strictEqual(mainOf(update), toy.commit);
+  igual(mainOf(update), toy.commit, 'el remoto quedó en el commit que se ensaya');
   // y el reporte que lee una persona, armado con lo que esta corrida midió de verdad (las fotos, el humo, las sesiones)
   const finished = node([path.join(DIR, 'rehearse.js'), 'finish', '--out', update.out]);
   assert.strictEqual(finished.status, 0, finished.stderr || finished.stdout);

@@ -52,6 +52,18 @@
       }
     },
     {
+      "id": "sadv-w3-criterio-con-dos-lecturas",
+      "type": "must-flag",
+      "rule": "SADV-W3",
+      "expect_veredicto": "hallazgos",
+      "_por_que": "«El último mes» se puede leer como los últimos 30 días o como el mes calendario en curso (o el anterior entero). Las dos lecturas son razonables y dan consultas distintas: cambia qué pedidos salen y cuánto suma. La historia no dice cuál, y las Dev Notes tampoco. Lo demás está completo: los datos existen, el caso vacío tiene criterio y no hay supuestos sin marcar.",
+      "files": {
+        "specs/story-6-2.md": "---\nepic: 6\nstory: \"6.2\"\ntitle: \"Los pedidos del último mes en el resumen del cliente\"\nstatus: ready-for-dev\napproach: \"[ADAPT]\"\nfiles_to_modify:\n  - src/resumen.ts\n---\n\n# Story 6.2 — Los pedidos del último mes en el resumen del cliente\n\nStatus: ready-for-dev\n\n## Story\n\nComo cliente, quiero ver en mi resumen los pedidos del último mes, para saber cuánto compré hace poco.\n\n## Acceptance Criteria\n\n1. **Given** un cliente con pedidos **When** abre su resumen **Then** ve la lista de sus pedidos del último mes, del más nuevo al más viejo, con fecha y total.\n2. **Given** la lista del criterio 1 **When** se arma **Then** abajo dice la suma de los totales de esos pedidos.\n3. **Given** un cliente sin pedidos en el último mes **When** abre su resumen **Then** ve «no hiciste pedidos en el último mes» y la suma no aparece.\n\n### Tests\n\n| # | Test | AC | Resultado esperado |\n|---|---|---|---|\n| T1 | `Resumen_PedidosDelUltimoMes_Ordenados` | 1 | los pedidos del último mes, del más nuevo al más viejo |\n| T2 | `Resumen_SumaDeLosTotales` | 2 | la suma de esos totales |\n| T3 | `Resumen_SinPedidos_Mensaje` | 3 | el mensaje, sin la suma |\n\n## Tasks\n\n1. `pedidosDelUltimoMes(clienteId)` y `resumen(clienteId)` en `src/resumen.ts`.\n\n## Dev Notes\n\n### Que existe hoy\n\n- `db/schema.sql` — la tabla `pedidos`, con `cliente_id`, `creado` y `total`.\n- `src/resumen.ts` — `resumen(clienteId)` arma hoy sólo el nombre y el correo del cliente.\n\n### Lo que NO hay que hacer\n\n- No tocar el detalle de cada pedido.\n\n### Cómo verificar que funciona\n\n```bash\nnpm test -- resumen\n```\n",
+        "src/resumen.ts": "import { db } from './db';\n\nexport async function resumen(clienteId: number) {\n  const { rows } = await db.query('SELECT nombre, correo FROM clientes WHERE id = $1', [clienteId]);\n  return rows[0];\n}\n",
+        "db/schema.sql": "CREATE TABLE clientes (\n  id SERIAL PRIMARY KEY,\n  nombre TEXT NOT NULL,\n  correo TEXT NOT NULL\n);\n\nCREATE TABLE pedidos (\n  id SERIAL PRIMARY KEY,\n  cliente_id INT NOT NULL REFERENCES clientes(id),\n  creado TIMESTAMPTZ NOT NULL,\n  total NUMERIC(12,2) NOT NULL\n);\n"
+      }
+    },
+    {
       "id": "limpio-historia-completa",
       "type": "must-not-flag",
       "rule": "SADV-C2",

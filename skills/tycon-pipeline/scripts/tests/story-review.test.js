@@ -415,7 +415,7 @@ test('AdaptadorCodexYCatalogo_AlDia @story-8.84 @ac-18 @ac-19 — el .toml sale 
     assert.ok(toml.includes(sha), `${sub}: el source_sha256 no es el del .md`);
   }
   const cat = fs.readFileSync(path.join(RAIZ, 'guides', 'advisor-rules-catalog.md'), 'utf8');
-  for (const id of ['SADV-C1', 'SADV-C2', 'SADV-C3', 'SADV-W1', 'SADV-W2']) assert.match(cat, new RegExp(`\\|\\s*\\*\\*${id}\\*\\*\\s*\\|`), id);
+  for (const id of ['SADV-C1', 'SADV-C2', 'SADV-C3', 'SADV-W1', 'SADV-W2', 'SADV-W3']) assert.match(cat, new RegExp(`\\|\\s*\\*\\*${id}\\*\\*\\s*\\|`), id);
   const c = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'lib', 'rules-catalog-count.js'), '--root', RAIZ], { encoding: 'utf8' });
   assert.equal(c.status, 0, `${c.stdout}\n${c.stderr}`);
 });
@@ -423,14 +423,14 @@ test('AdaptadorCodexYCatalogo_AlDia @story-8.84 @ac-18 @ac-19 — el .toml sale 
 test('Examen_SadvCuatroMustFlagYUnLimpio @story-8.84 @ac-7 @ac-8 @ac-18 — el banco tiene los cinco casos y el examen dio 5 de 5', () => {
   const casos = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'controls-bench', 'cases', 'advisors', `${AGENTE}.json`), 'utf8'));
   const ids = casos.cases.map((c) => c.id).sort();
-  assert.deepEqual(ids, ['limpio-historia-completa', 'sadv-c1-dos-criterios-chocan', 'sadv-c2-la-columna-no-existe', 'sadv-c3-falla-sin-criterio', 'sadv-w1-supuesto-sin-marcar']);
-  assert.equal(casos.cases.filter((c) => c.type === 'must-flag').length, 4);
+  assert.deepEqual(ids, ['limpio-historia-completa', 'sadv-c1-dos-criterios-chocan', 'sadv-c2-la-columna-no-existe', 'sadv-c3-falla-sin-criterio', 'sadv-w1-supuesto-sin-marcar', 'sadv-w3-criterio-con-dos-lecturas']);
+  assert.equal(casos.cases.filter((c) => c.type === 'must-flag').length, 5);
   // el banco juzga el renglón final con el lector de veredictos: tiene que reconocer las reglas SADV
   const { veredictoDe } = require(path.join(RAIZ, 'scripts', 'lib', 'validator-verdict.js'));
   assert.deepEqual(veredictoDe('Veredicto: hallazgos (SADV-C2, SADV-W1) · bloquea: sí').reglas, ['SADV-C2', 'SADV-W1']);
   const examen = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'controls-bench', 'reviewer-exams', `${AGENTE}.json`), 'utf8'));
-  assert.equal(examen.passed, 5);
-  assert.equal(examen.total, 5);
+  assert.equal(examen.passed, 6);
+  assert.equal(examen.total, 6);
   // el examen es del revisor de hoy: un cambio al .md sin volver a examinarlo deja esto en rojo
   assert.ok(examenVale(examen.hash, path.join(RAIZ, 'agents', `${AGENTE}.md`)), 'el examen es de otra versión del revisor: correr reviewer-change-check.js run');
 });
