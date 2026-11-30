@@ -11,7 +11,8 @@ repo del perfil. Un valor malo cae al de fábrica sólo en su clave, y se dice.
 ## Delicada o de rutina
 
 Una historia es **delicada** si `pipeline.js risk-class` la marca así: toca seguridad, datos, frenos, firmas, el
-instalador, producción, una migración, o declara `sensible:`. En duda, delicada. Lo demás es **de rutina**.
+instalador, producción, una migración, código con hilos, colas, candados o servicios de fondo (o una ruta de
+`concurrency_paths:` en `.tycon/advisors.yaml`), o declara `sensible:`. En duda, delicada. Lo demás es **de rutina**.
 
 ## Cuándo el dueño cuenta como ausente
 

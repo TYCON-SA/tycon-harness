@@ -104,6 +104,7 @@ story and records it with `pipeline.js story-review-record`. No evidence, no fin
 |---|---|---|
 | **SADV-W1** | (2026-10-21) **An unmarked assumption** — the story takes something for granted without saying it or checking it («el usuario ya tiene sesión», «la lista nunca pasa de 50» — the user already has a session, the list never goes past 50). | Write the assumption in the Dev Notes, or check it |
 | **SADV-W2** | (2026-10-21) **A criterion that cannot be seen failing** — it is met without anything observable changing. | Rewrite the criterion with a result a test can contradict |
+| **SADV-W3** | (2026-11-30) **A criterion with two reasonable readings** — whoever programs could implement either one, and each gives different code. The finding carries both readings written out. It is a warning, not a block: the ambiguity is a question, and before programming it is fixed with one line. | Rewrite the criterion so it says which of the two is the one asked for |
 
 ---
 

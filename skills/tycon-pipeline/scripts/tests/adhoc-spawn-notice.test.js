@@ -183,3 +183,27 @@ test('T12 curatedReading: puntuación, el contexto de un revisor, lo que no es s
   assert.strictEqual(curatedReading('Leé //equipo/carpeta/caza-1.prompt.txt', []), null);
   assert.strictEqual(curatedReading('', ronda), null);
 });
+
+// A301 · 🔴 Falla con: SPAWN-1 sin la regla del motivo; la guía sin sus motivos en alguna de sus dos lenguas, o con una
+//    cantidad distinta de la que dice el SKILL; la excepción más angosta que lo que el arnés manda abrir (un paso, una
+//    skill, otra guía o la persona); el relevo como motivo para abrir un subagente; o un motivo que no se puede contar.
+test('A301 Spawn1_ConMotivoNombrado — SPAWN-1 dice los motivos de §2.2, la guía los trae en las dos lenguas y lo mandado no cuenta', () => {
+  const raiz = path.join(__dirname, '..', '..', '..', '..');
+  const skill = fs.readFileSync(path.join(raiz, 'skills', 'tycon-pipeline', 'SKILL.md'), 'utf8');
+  const spawn = skill.slice(skill.indexOf('## 🔴 SPAWN-1'), skill.indexOf('\n## ', skill.indexOf('## 🔴 SPAWN-1') + 5));
+  assert.match(spawn, /uno de los tres motivos de `guides\/workflow-orchestration\.md` §2\.2 \(exploración que llena el hilo, escritores aparte, verificar un riesgo alto\)/, spawn);
+  const seccion = (f, inicio) => { const g = fs.readFileSync(path.join(raiz, 'guides', f), 'utf8'); const i = g.indexOf(inicio); assert.ok(i >= 0, `${f}: falta ${inicio}`); return g.slice(i, g.indexOf('\n### ', i + 5)); };
+  const motivos = (t) => t.split('\n').filter((l) => /^\d+\. \*\*/.test(l));
+  const es = seccion('workflow-orchestration.md', '### 2.2');
+  const en = seccion('workflow-orchestration.en.md', '### 2.2');
+  assert.strictEqual(motivos(es).length, 3, `castellano: tres motivos, como dice el SKILL\n${motivos(es).join('\n')}`);
+  assert.strictEqual(motivos(en).length, motivos(es).length, 'inglés: los mismos motivos que castellano');
+  for (const m of [/Exploración, lectura o auditoría cuyo material llenaría el hilo principal/, /Escritores sobre partes separadas/, /isolation: worktree/,
+    /Verificador de un cambio de riesgo alto/, /pipeline\.js risk-class/, /Motivo: /, /una sesión larga no se releva con un subagente/i,
+    /Lo que manda abrir un paso del pipeline, una skill, otra guía o la persona no entra en esta cuenta/, /carga decenas de miles de tokens antes de leer nada/]) assert.match(es.replace(/\s+/g, ' '), m, `castellano: ${m}`);
+  for (const m of [/Exploration, reading or an audit whose material would fill the main thread/, /Writers on separate parts/, /isolation: worktree/,
+    /Verifier of a high-risk change/, /pipeline\.js risk-class/, /Reason: /, /a long session is not handed off to a subagent/i,
+    /What a pipeline step, a skill, another guide or the person asks to open does not count here/, /loads tens of thousands of tokens before reading anything/]) assert.match(en.replace(/\s+/g, ' '), m, `inglés: ${m}`);
+  // ni el relevo ni la lista de riesgo inventada siguen como motivo
+  for (const t of [es, en]) assert.doesNotMatch(t.replace(/\s+/g, ' '), /Relevo de una sesión larga\*\*|Hand-off of a long session\*\*|lista de riesgo|risk list/);
+});
