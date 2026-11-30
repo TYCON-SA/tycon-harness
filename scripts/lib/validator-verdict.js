@@ -71,12 +71,15 @@ const RESUELTOS = /·?\s*resueltos\s*\(([^)]*)\)/i;
  * `reglas`: las de los hallazgos de hoy, sin repetir; `hallazgos`: cuántos, contando cada regla las veces que el
  * renglón la nombra; `resueltos`: las de la vuelta anterior que confirma arregladas, que no cuentan como hallazgos.
  * Las mismas reglas que `veredictoDe`: gana el último renglón, sin renglón es `sin_veredicto`, y «limpio» con una
- * regla de hoy es `inconsistente`.
+ * regla de hoy es `inconsistente`. Además, «hallazgos» sin ninguna regla de hoy también es `inconsistente`: dice que
+ * encontró algo y no dice qué.
+ * 🔴 `hallazgos` es una cuenta medida sólo con un renglón válido (limpio, o hallazgos con sus reglas). Sin renglón, o
+ * con uno inconsistente, es null: nunca 0, que se sumaría como «no encontró nada».
  * @param {string} texto
- * @returns {{ estado: 'limpio'|'hallazgos'|'inconsistente'|'sin_veredicto', reglas: string[], hallazgos: number, bloquea: boolean|null, resueltos: string[] }}
+ * @returns {{ estado: 'limpio'|'hallazgos'|'inconsistente'|'sin_veredicto', reglas: string[], hallazgos: number|null, bloquea: boolean|null, resueltos: string[] }}
  */
 function veredictoDeRevisor(texto) {
-  const vacio = { estado: 'sin_veredicto', reglas: [], hallazgos: 0, bloquea: null, resueltos: [] };
+  const vacio = { estado: 'sin_veredicto', reglas: [], hallazgos: null, bloquea: null, resueltos: [] };
   if (typeof texto !== 'string' || !texto) return vacio;
   let ultimo = null;
   for (const renglon of texto.split(/\r?\n/)) {
@@ -92,14 +95,14 @@ function veredictoDeRevisor(texto) {
   const valor = plano(hoy).replace(/[*_`]/g, '').trim();
   if (/^limpio\b/.test(valor)) {
     return todas.length
-      ? { estado: 'inconsistente', reglas, hallazgos: todas.length, bloquea: null, resueltos }
+      ? { estado: 'inconsistente', reglas, hallazgos: null, bloquea: null, resueltos }
       : { estado: 'limpio', reglas: [], hallazgos: 0, bloquea: false, resueltos };
   }
-  if (/^hallazgos\b/.test(valor)) {
+  if (/^hallazgos\b/.test(valor) && todas.length) {
     const b = valor.match(/bloquea\s*:\s*(si|no)\b/);
     return { estado: 'hallazgos', reglas, hallazgos: todas.length, bloquea: b ? b[1] === 'si' : null, resueltos };
   }
-  return { estado: 'inconsistente', reglas, hallazgos: todas.length, bloquea: null, resueltos };
+  return { estado: 'inconsistente', reglas, hallazgos: null, bloquea: null, resueltos };
 }
 
 module.exports = { veredictoDe, veredictoDeRevisor };
