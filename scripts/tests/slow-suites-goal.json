@@ -176,6 +176,18 @@
           "motivo": "saltear pruebas primero pide la firma del dueño: el flag solo ya no satisface el gate; con la firma lo prueba atdd-skip.test.js (T4)"
         }
       ]
+    },
+    {
+      "archivo": "skills/tycon-pipeline/scripts/tests/bash-gate-clock.test.js",
+      "commit_antes": "ef166b6ee508fb9c85a1b8745146870a38498f8e",
+      "antes_s": 104,
+      "meta_s": 60,
+      "despues_s": 72,
+      "medida": "sola, con la carga que había (11,2 antes; 11,1 y 8,6 después). Con más carga, el antes dio 114 y 119 s (18 y 24)",
+      "cambio": "lo lento se prueba con un reloj de la pared de mentira (Date.now del hilo principal, adelantado por un mensaje del hilo), como T2c: T7 y T8 ya no esperan 6,4 s ni T7b 12,5 s. Los cortes de 2 s del reloj, que prueban un tiempo, no cambiaron. 204 aserciones antes y después; los casos no cambiaron.",
+      "rompi": "el reloj de gate-clock.js nunca corta (sin el setTimeout); y, aparte, el paso más lento queda siempre en el arranque",
+      "caso_rojo": "T1 BashGateClock_HungAnalysis_BlocksAndDies @story-8.308 @ac-1 — un análisis trabado frena dentro del reloj y el proceso termina (con T1b y T3; la segunda rotura, T7 y T7b)",
+      "excepcion": "el resto es arranque de Node y el tiempo del freno; las esperas de 2 s prueban el corte. Aceptada por el dueño el 30/11 (vía la coordinadora)."
     }
   ],
   "github": [
