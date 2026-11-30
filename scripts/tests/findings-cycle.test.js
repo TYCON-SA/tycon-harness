@@ -1328,7 +1328,7 @@ test('T54 Pedido_SinResponsable_SinAsignadoConMotivo', async () => {
   await cycle.pedirTrabajo({ base: gh.base, fuente: 'ejecuciones', operations: gh.operations, run: plataforma(() => ({ ok: true, value: { id: 78 } })).run });
   f = fichaEj(gh.base, gh.ej.id);
   assert.deepStrictEqual([f.asignado, f.pedido_motivo], [null, 'plataforma-sin-asignado']);
-  assert.deepStrictEqual(cycle.MOTIVOS_SIN_PEDIDO, ['sin-responsable', 'plataforma-sin-asignado', 'plataforma-caida', 'sin-confirmar', 'sin-configurar', 'sin-permiso', 'tope']);
+  assert.deepStrictEqual(cycle.MOTIVOS_SIN_PEDIDO, ['sin-responsable', 'plataforma-sin-asignado', 'plataforma-caida', 'sin-confirmar', 'sin-configurar', 'sin-permiso', 'freno']);
   assert.ok(cycle.problemasDeForma({ ...f, pedido_motivo: 'otro' }).length > 0);
   // un operations.json que no valida no dice dónde va el pedido: falta configurar, sin llamar, y el renglón no copia el archivo
   const roto = opsConArreglos();
@@ -1442,36 +1442,44 @@ test('A307a Pedido_SinPermiso_DiceElMotivoYReintenta', async () => {
   }
 });
 
-// Pedido_TopePorNoche (A307)
-// 🔴 Falla con: crear todos los pendientes de una vez la primera noche con permiso; no anotar a los que esperan; no
-//    decirlo en el registro; o dejar a los que esperan sin su tarea en las noches siguientes.
-test('A307b Pedido_TopePorNoche_LosDemasEsperan', async () => {
-  const { base, ej, operations } = opsConArreglos();
-  const ids = [ej.id];
-  for (let i = 0; i < 4; i += 1) {
-    const f = { ...cycle.nuevaFicha({ fuente: 'ejecuciones', causa: `RR-T${i}`, nombre: `Otra ${i}`, hoy: '2026-10-21' }), veredicto: 'arreglo', apariciones: 1 };
-    fs.writeFileSync(path.join(base, 'inbox', 'runs-review', 'promoted', `${f.id}.yaml`), cycle.serializar(f));
-    ids.push(f.id);
-  }
-  assert.strictEqual(cycle.TOPE_PEDIDOS_POR_NOCHE, 3);
+// Pedido_SinTopeConFrenoDeSeguridad (A307, decisión del dueño)
+// 🔴 Falla con: dejar tareas reales para otra noche cuando son pocas; no frenar en 30 (duplicados en bucle); decir el
+//    freno como «en espera» y no como problema; o no decirlo en el registro y en el resumen.
+const fichasDeArreglo = (base, n) => Array.from({ length: n }, (_, i) => {
+  const f = { ...cycle.nuevaFicha({ fuente: 'ejecuciones', causa: `RR-T${String(i).padStart(3, '0')}`, nombre: `Otra ${i}`, hoy: '2026-10-21' }), veredicto: 'arreglo', apariciones: 1 };
+  fs.writeFileSync(path.join(base, 'inbox', 'runs-review', 'promoted', `${f.id}.yaml`), cycle.serializar(f));
+  return f.id;
+});
+test('A307b Pedido_SinTope_TodasLasRealesEntran_YFrenoDe30EsProblema', async () => {
+  assert.strictEqual(cycle.FRENO_PEDIDOS_POR_NOCHE, 30);
+  assert.ok(!('TOPE_PEDIDOS_POR_NOCHE' in cycle), 'ya no hay tope normal');
+  // pocas: entran todas la misma noche
+  const pocas = opsConArreglos();
+  const idsPocas = [pocas.ej.id, ...fichasDeArreglo(pocas.base, 9)];
   const p = plataforma();
-  const r = await cycle.pedirTrabajo({ base, fuente: 'ejecuciones', operations, run: p.run });
-  assert.strictEqual(p.pedidos.length, 3, 'la noche pide hasta el tope');
-  const fichas = ids.map((id) => fichaEj(base, id));
-  assert.strictEqual(fichas.filter((f) => Number.isInteger(f.pedido)).length, 3);
-  const esperan = fichas.filter((f) => f.pedido === null);
-  assert.deepStrictEqual(esperan.map((f) => f.pedido_motivo), ['tope', 'tope']);
-  assert.strictEqual(r.sinCrear.filter((x) => x.motivo === 'tope').length, 2);
-  assert.match(r.lineas.join('\n'), /2 esperan a la noche siguiente \(tope de 3 pedidos por noche\)/, r.lineas.join('\n'));
-  // el resumen lo cuenta con su motivo
-  const linea = DS.lineaFichas('ejecuciones', path.join(base, 'inbox', 'runs-review'), '2026-10-25');
-  assert.match(linea, / · pedido sin crear 2 \(en espera por el tope 2\)$/, linea);
+  const rp = await cycle.pedirTrabajo({ base: pocas.base, fuente: 'ejecuciones', operations: pocas.operations, run: p.run });
+  assert.strictEqual(p.pedidos.length, 10);
+  assert.ok(idsPocas.every((id) => Number.isInteger(fichaEj(pocas.base, id).pedido)));
+  assert.doesNotMatch(rp.lineas.join('\n'), /se frenó/);
+  // más de 30: la noche frena en 30, las demás quedan «freno» y se dice como problema
+  const muchas = opsConArreglos();
+  const ids = [muchas.ej.id, ...fichasDeArreglo(muchas.base, 31)];
+  const q = plataforma();
+  const r = await cycle.pedirTrabajo({ base: muchas.base, fuente: 'ejecuciones', operations: muchas.operations, run: q.run });
+  assert.strictEqual(q.pedidos.length, 30, 'el freno corta en 30');
+  const frenadas = ids.map((id) => fichaEj(muchas.base, id)).filter((f) => f.pedido === null);
+  assert.deepStrictEqual(frenadas.map((f) => f.pedido_motivo), ['freno', 'freno']);
+  assert.strictEqual(r.sinCrear.filter((x) => x.motivo === 'freno').length, 2);
+  assert.match(r.lineas.join('\n'), /se frenó: 30 tareas en una noche, posible falla; 2 quedaron sin pedir/, r.lineas.join('\n'));
+  const linea = DS.lineaFichas('ejecuciones', path.join(muchas.base, 'inbox', 'runs-review'), '2026-10-25');
+  assert.match(linea, / · pedido sin crear 2 \(frenado 2\) · se frenó: 30 tareas en una noche, posible falla$/, linea);
+  assert.doesNotMatch(linea, /en espera/);
   assert.deepStrictEqual(DS.fichasDeLaConstancia({ fichas: [linea] }), [linea]);
-  // la noche siguiente entran los que esperaban
-  const q = plataforma((n) => ({ ok: true, value: { id: 950 + n, assigned: 'lead@acme.example' } }));
-  await cycle.pedirTrabajo({ base, fuente: 'ejecuciones', operations, run: q.run });
-  assert.strictEqual(q.pedidos.length, 2);
-  assert.ok(ids.map((id) => fichaEj(base, id)).every((f) => Number.isInteger(f.pedido) && f.pedido_motivo === null));
+  // la noche siguiente las frenadas van primero
+  const s2 = plataforma();
+  await cycle.pedirTrabajo({ base: muchas.base, fuente: 'ejecuciones', operations: muchas.operations, run: s2.run });
+  assert.strictEqual(s2.pedidos.length, 2);
+  assert.ok(ids.every((id) => Number.isInteger(fichaEj(muchas.base, id).pedido)));
   // y el resumen dice «sin permiso» con su palabra
   const sp = opsConArreglos();
   await cycle.pedirTrabajo({ base: sp.base, fuente: 'ejecuciones', operations: sp.operations, run: plataforma(() => ({ ok: false, reason: 'sin_credencial' })).run });
@@ -1480,27 +1488,20 @@ test('A307b Pedido_TopePorNoche_LosDemasEsperan', async () => {
   assert.deepStrictEqual(DS.fichasDeLaConstancia({ fichas: [lsp] }), [lsp]);
 });
 
-// Pedido_TopePorNoche_LasQueEsperanVanPrimero (A307, el pase adversarial)
-// 🔴 Falla con: que tres fichas que la plataforma rechaza cada noche por algo propio ocupen el tope para siempre y las que
-//    esperan por el tope no entren nunca.
-test('A307c Pedido_TopePorNoche_LasQueEsperanVanPrimero', async () => {
+// Pedido_FrenoDeSeguridad_LasFrenadasVanPrimero (A307, el pase adversarial)
+// 🔴 Falla con: que 30 fichas que la plataforma rechaza cada noche ocupen el freno para siempre y las frenadas no entren.
+test('A307c Pedido_FrenoDeSeguridad_LasFrenadasVanPrimero', async () => {
   const { base, ej, operations } = opsConArreglos();
-  const ids = [ej.id];
-  for (let i = 0; i < 4; i += 1) {
-    const f = { ...cycle.nuevaFicha({ fuente: 'ejecuciones', causa: `RR-T${i}`, nombre: `Otra ${i}`, hoy: '2026-10-21' }), veredicto: 'arreglo', apariciones: 1 };
-    fs.writeFileSync(path.join(base, 'inbox', 'runs-review', 'promoted', `${f.id}.yaml`), cycle.serializar(f));
-    ids.push(f.id);
-  }
-  // la plataforma rechaza siempre a las tres que se pidieron la primera noche, y acepta a las demás
+  const ids = [ej.id, ...fichasDeArreglo(base, 31)];
+  const etiqueta = (args) => args.tags.find((t) => t.startsWith('arnes:')).slice(6);
   const primera = plataforma(() => ({ ok: false, reason: 'rechazado', detail: 'exige campos que el pedido no trae' }));
   await cycle.pedirTrabajo({ base, fuente: 'ejecuciones', operations, run: primera.run });
-  const rechazadas = new Set(primera.pedidos.map((p) => p.args.tags.find((t) => t.startsWith('arnes:')).slice(6)));
-  assert.strictEqual(rechazadas.size, 3);
-  const segunda = plataforma((n, args) => (rechazadas.has(args.tags.find((t) => t.startsWith('arnes:')).slice(6))
+  const rechazadas = new Set(primera.pedidos.map((p) => etiqueta(p.args)));
+  assert.strictEqual(rechazadas.size, 30);
+  const segunda = plataforma((n, args) => (rechazadas.has(etiqueta(args))
     ? { ok: false, reason: 'rechazado', detail: 'exige campos que el pedido no trae' } : { ok: true, value: { id: 970 + n, assigned: 'lead@acme.example' } }));
   await cycle.pedirTrabajo({ base, fuente: 'ejecuciones', operations, run: segunda.run });
-  const esperaban = ids.filter((id) => !rechazadas.has(id));
-  assert.ok(esperaban.every((id) => Number.isInteger(fichaEj(base, id).pedido)), 'las que esperaban por el tope entran la noche siguiente');
+  assert.ok(ids.filter((id) => !rechazadas.has(id)).every((id) => Number.isInteger(fichaEj(base, id).pedido)), 'las frenadas entran la noche siguiente');
 });
 
 // Pedido_AsignadoAlResponsable @story-4.11 @ac-25 (el vigilante)

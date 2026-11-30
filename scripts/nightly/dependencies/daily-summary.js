@@ -977,8 +977,9 @@ const EJ_CONSTANCIA = 'ejecuciones: ? (la constancia de las 04:00 no se pudo lee
 const FUENTES_FICHAS = ['dependencias', 'vigilante', 'ejecuciones'];
 // cada motivo de un pedido sin crear, en llano y en el orden del renglón. La constancia de una noche de antes trae el
 // número solo, sin el paréntesis: también vale
-const MOTIVOS_SIN_CREAR = { 'plataforma-caida': 'rechazado por la plataforma', 'sin-permiso': 'sin permiso', 'sin-confirmar': 'sin confirmar', 'sin-configurar': 'sin configurar', tope: 'en espera por el tope' };
-const RENGLON_FICHAS = /^fichas de (dependencias|vigilante|ejecuciones): (\? \(no se pudieron leer\)|vivas \d+ · nuevas \d+ · reaparecidas (\d+|\? \(no medido\)) · resueltas (\d+|\? \(no medido\))( · ilegibles \d+)?( · sin asignado \d+)?( · pedido sin crear \d+( \((rechazado por la plataforma|sin permiso|sin confirmar|sin configurar|en espera por el tope) \d+(, (rechazado por la plataforma|sin permiso|sin confirmar|sin configurar|en espera por el tope) \d+){0,4}\))?)?)$/;
+const FRENO = require('../findings/cycle.js').FRENO_PEDIDOS_POR_NOCHE;
+const MOTIVOS_SIN_CREAR = { 'plataforma-caida': 'rechazado por la plataforma', 'sin-permiso': 'sin permiso', 'sin-confirmar': 'sin confirmar', 'sin-configurar': 'sin configurar', freno: 'frenado' };
+const RENGLON_FICHAS = /^fichas de (dependencias|vigilante|ejecuciones): (\? \(no se pudieron leer\)|vivas \d+ · nuevas \d+ · reaparecidas (\d+|\? \(no medido\)) · resueltas (\d+|\? \(no medido\))( · ilegibles \d+)?( · sin asignado \d+)?( · pedido sin crear \d+( \((rechazado por la plataforma|sin permiso|sin confirmar|sin configurar|frenado) \d+(, (rechazado por la plataforma|sin permiso|sin confirmar|sin configurar|frenado) \d+){0,4}\))?)?( · se frenó: \d+ tareas en una noche, posible falla)?)$/;
 // el renglón de cada ficha que volvió con pedido (hasta tres por fuente) y el que dice cuántas más
 const TOPE_VOLVIO = 3;
 const RENGLON_VOLVIO = /^↩️ volvió en (vigilante|ejecuciones): ([\p{L}\p{N} ()._-]{1,60}) — (avisado en el pedido [A-Za-z0-9._-]{1,20}|el aviso al pedido [A-Za-z0-9._-]{1,20} queda para mañana)$/u;
@@ -1077,14 +1078,15 @@ function lineaFichas(fuente, dirFuente, hoy) {
   const arreglos = vistas.filter((v) => v.veredicto === 'arreglo' && v.estado !== 'resuelta');
   const sinAsignado = arreglos.filter((v) => ['sin-responsable', 'plataforma-sin-asignado'].includes(v.pedido_motivo)).length;
   // el pedido sin crear dice por qué: la plataforma lo rechazó, la noche no tiene permiso, no se sabe si se creó, falta
-  // dónde crearlo, o espera por el tope de la noche
+  // dónde crearlo, o la noche se frenó por seguridad (y eso se dice aparte, como problema)
   const porMotivo = Object.entries(MOTIVOS_SIN_CREAR)
     .map(([motivo, llano]) => [llano, arreglos.filter((v) => v.pedido_motivo === motivo).length])
     .filter(([, n]) => n > 0);
   const sinCrear = porMotivo.reduce((t, [, n]) => t + n, 0);
   const detalle = porMotivo.map(([llano, n]) => `${llano} ${n}`).join(', ');
   return `fichas de ${fuente}: vivas ${vivas.length} · nuevas ${nuevas} · reaparecidas ${reaparecidas} · resueltas ${resueltas}`
-    + `${ilegibles ? ` · ilegibles ${ilegibles}` : ''}${sinAsignado ? ` · sin asignado ${sinAsignado}` : ''}${sinCrear ? ` · pedido sin crear ${sinCrear} (${detalle})` : ''}`;
+    + `${ilegibles ? ` · ilegibles ${ilegibles}` : ''}${sinAsignado ? ` · sin asignado ${sinAsignado}` : ''}${sinCrear ? ` · pedido sin crear ${sinCrear} (${detalle})` : ''}`
+    + `${arreglos.some((v) => v.pedido_motivo === 'freno') ? ` · se frenó: ${FRENO} tareas en una noche, posible falla` : ''}`;
 }
 
 /**

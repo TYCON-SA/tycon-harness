@@ -631,6 +631,7 @@ const TEXTOS = {
   'mant.sinTarea.plataforma-caida': { es: 'la plataforma no contestó anoche', en: 'the platform did not answer last night' },
   'mant.sinTarea.sin-confirmar': { es: 'no se pudo confirmar que la tarea se creó', en: 'it could not be confirmed that the work item was created' },
   'mant.sinTarea.sin-permiso': { es: 'la noche no tiene permiso para crear tareas; se reintenta cada noche', en: 'the night has no permission to create work items; it retries every night' },
+  'mant.sinTarea.freno': { es: 'la noche se frenó por seguridad (demasiadas tareas juntas, posible falla); va primero la noche siguiente', en: 'the night stopped for safety (too many work items at once, a possible failure); it goes first next night' },
   'mant.sinTarea.sin-configurar': { es: 'la organización no configuró dónde crear las tareas', en: 'the organization has not configured where to create work items' },
   'mant.sinTarea.tope': { es: 'la noche llegó a su tope de tareas; entra primero mañana', en: 'the night reached its work item limit; it goes first tomorrow' },
   'mant.sinTarea.sin-proyecto': { es: 'sus repos no tienen un proyecto conocido', en: 'its repos have no known project' },
