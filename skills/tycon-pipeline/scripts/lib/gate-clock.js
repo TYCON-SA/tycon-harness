@@ -73,7 +73,7 @@ function cortarLoLanzado() {
     } else {
       // de abajo hacia arriba, salteando este mismo shell, que también es hijo del freno
       const sh = 'k() { for c in $(pgrep -P "$1"); do [ "$c" = "$$" ] && continue; k "$c"; kill -KILL "$c" 2>/dev/null; done; }; k "$1"';
-      spawnSync('/bin/sh', ['-c', sh, 'sh', String(process.pid)], { timeout: 3000, stdio: 'ignore' });
+      spawnSync('/bin/sh', ['-c', sh, 'sh', String(process.pid)], { timeout: 3000, stdio: 'ignore', windowsHide: true });
     }
   } catch { /* sin poder cortarlo, frena igual */ }
 }
