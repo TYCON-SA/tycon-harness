@@ -843,8 +843,8 @@ test('T37d GuionDelArbolPropio_EnUnaRamaDelServidorQueNoEsMain_Frena', () => {
 });
 
 // T37e GuionDelArbolPropio_UnaConsultaPorArchivo
-// Un guion del arnés importa módulos que se importan entre sí: el freno pregunta a git UNA vez por archivo en cada
-// llamada, y sin commits propios en el clon no pregunta archivo por archivo cuáles los tocan. El veredicto es el mismo.
+// Un guion del arnés importa módulos que se importan entre sí: en cada llamada el freno lee de git una vez el índice y
+// lo cambiado del árbol entero (y, con commits propios, lo que tocan), no archivo por archivo. El veredicto es el mismo.
 // Caso: `critical-shown` hacía ~1100 llamadas a git por llamada del freno (75 archivos), 94 s con la máquina cargada.
 // 🔴 Falla con: preguntar por un módulo cada vez que otro lo importa, buscar la rama principal por archivo, o recordar
 //    la respuesta entre dos llamadas (un guion cambiado después de la primera pasaría).
@@ -874,14 +874,16 @@ test('T37e GuionDelArbolPropio_UnaConsultaPorArchivo', () => {
   };
   const llamadas = (re) => (fs.existsSync(traza) ? fs.readFileSync(traza, 'utf8').split('\n').filter((l) => /trace: built-in: git /.test(l) && re.test(l)).length : 0);
   assert.equal(freno(), '', 'todo versionado, sin cambios y en main: es el orquestador');
-  assert.equal(llamadas(/ ls-files .*comun\.js/), 1, 'comun.js se pregunta una vez, aunque lo importen tres');
+  assert.equal(llamadas(/ ls-files /), 1, 'el índice se lee una vez para el árbol entero, aunque a comun.js lo importen tres');
+  assert.equal(llamadas(/ ls-files .*comun\.js/), 0, 'y no archivo por archivo');
   assert.equal(llamadas(/ rev-parse --verify -q '?refs\/remotes\/origin\/main\^\{commit\}/), 1, 'la rama principal se busca una vez');
   assert.equal(llamadas(/ rev-list .* -- /), 0, 'sin commits propios no pregunta archivo por archivo');
   // un commit propio de comun.js: frena, y la memoria de la llamada anterior no lo esconde
   fs.appendFileSync(path.join(guiones, 'comun.js'), '// local\n');
   git('commit', '-q', '-am', 'comun local');
   assert.equal(freno(), HISTORIA, 'el módulo commiteado sólo en el clon frena, también después de una llamada que pasó');
-  assert.equal(llamadas(/ rev-list .* -- .*comun\.js/), 1, 'con commits propios, comun.js se pregunta una vez');
+  assert.equal(llamadas(/ log -m /), 1, 'con commits propios, lo que tocan se lee una vez para el árbol entero');
+  assert.equal(llamadas(/ rev-list .* -- /), 0, 'y no archivo por archivo');
 });
 
 // T38 HeredocQueElShellNoAbre_NoEscondeLoQueSigue
