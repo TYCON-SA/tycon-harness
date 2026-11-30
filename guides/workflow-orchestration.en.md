@@ -629,7 +629,9 @@ method; none of them requires BMAD.
    (`validationTarget:` on that PRD) counts as is. (The keys are read in Spanish: `estado` state, `validacion` validation, `escrito_por` written by, `validado_por` validated by.)
    If the report carries `validationTarget:`, with or without `validado_por:`, it has to be the exact path of the PRD
    from the repo root (also from `specs/`, with BMAD 6's output folder, `_bmad-output/planning-artifacts/`, or absolute
-   if it lands exactly on the PRD), never by the name alone.
+   if it lands exactly on the PRD), never by the name alone. It is compared as the disk resolves it, links included. If
+   a file exists at that path, that is the one: the other two forms count only when nothing is there. A path with
+   «..» blocks.
    With BMAD 7: the control also looks at every subfolder of `specs/planning-artifacts/` and, in a repo with BMAD 7
    (`_bmad/config.toml`), at its output folder: `_bmad-output`, or the one `core.output_folder` sets in the last layer
    that sets it (`_bmad/config.toml`, `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml`). If it cannot read

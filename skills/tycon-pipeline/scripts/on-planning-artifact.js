@@ -142,6 +142,19 @@ const APROBADO = (c) => /^(aprobado|aprobada)$/i.test(c.estado || '') || /^appro
 const mismoAutor = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
 /**
+ * La ruta canónica: absoluta y resuelta como el disco (enlaces incluidos). Si no existe, la del ancestro más cercano que
+ * existe, con lo que falta pegado detrás. Quien la llama no le pasa rutas con «..».
+ */
+function canonica(p) {
+  let base = path.resolve(p);
+  const resto = [];
+  while (!fs.existsSync(base) && path.dirname(base) !== base) { resto.unshift(path.basename(base)); base = path.dirname(base); }
+  let real = base;
+  try { real = fs.realpathSync.native(base); } catch (_e) { /* sin resolver */ }
+  return path.join(real, ...resto);
+}
+
+/**
  * Regla 12.4: un PRD con `estado: aprobado` (o `status: approved`) necesita la validación de otro agente con su informe en
  * el repo. Devuelve el motivo para frenar, o null si vale. El informe es `validacion: <ruta>`, relativa a la raíz del repo;
  * vale si nombra a quien validó (`validado_por:`, distinto de `escrito_por:` del PRD) o si es un informe de BMAD
@@ -185,30 +198,30 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
     // ruta alcanzan. Un PRD de `specs/planning-artifacts/` también se puede nombrar desde `specs/` o con la carpeta de
     // salida de BMAD 6 (`_bmad-output/planning-artifacts/`), de donde se mudaba. Una ruta absoluta (BMAD 6 la escribe así
     // en algunas máquinas) vale si cae exactamente en el PRD; la de otra máquina no se puede comprobar
-    let destino = inf.validationTarget.replace(/\\/g, '/').replace(/^\{project-root\}\//, '');
+    // Una sola forma de comparar: la ruta canónica (absoluta y resuelta como el disco) del PRD contra la del archivo que
+    // nombra el informe. Relativa, se lee desde la raíz del repo; si ahí existe un archivo, es ése. Sólo si no existe
+    // vale como el nombre que tenía este PRD antes de mudarse: desde `specs/` (`planning-artifacts/…`) o en la carpeta de
+    // salida de BMAD 6 (`_bmad-output/planning-artifacts/…`). Un `..` no se acepta: el texto lo acorta de una forma y el
+    // disco, por un enlace, de otra
+    const destino = inf.validationTarget.replace(/\\/g, '/').replace(/^\{project-root\}\//, '');
+    if (destino.split('/').includes('..')) return `el informe ${cab.validacion} nombra su PRD con «..» (validationTarget: ${inf.validationTarget}): escribí la ruta sin «..», desde la raíz del repo`;
     const otraMaquina = `el informe ${cab.validacion} nombra su PRD con una ruta absoluta que no cae en este repo (validationTarget: ${inf.validationTarget}): si es la ruta de otra máquina, escribila desde la raíz del repo`;
     if (/^[A-Za-z]:\//.test(destino) && process.platform !== 'win32') return otraMaquina;
-    let coincide = false;
+    const prdCanon = canonica(filePath);
+    let candidatos;
     if (path.isAbsolute(destino)) {
-      // una ruta absoluta vale sólo si es el PRD mismo, resuelta como el disco (un enlace al PRD, la carpeta temporal
-      // nombrada sin resolver, la carpeta del PRD que todavía no existe); las rutas alternativas de abajo, no
-      const enDisco = (q) => {
-        let base = path.resolve(q); const resto = [];
-        while (!fs.existsSync(base) && path.dirname(base) !== base) { resto.unshift(path.basename(base)); base = path.dirname(base); }
-        let real = base;
-        try { real = fs.realpathSync.native(base); } catch (_e) { /* sin resolver */ }
-        return path.join(real, ...resto);
-      };
-      const delInforme = enDisco(destino);
-      const rel = path.relative(enDisco(raiz), delInforme);
+      const rel = path.relative(canonica(raiz), canonica(destino));
       if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return otraMaquina;
-      coincide = delInforme === enDisco(filePath);
+      candidatos = [destino];
     } else {
-      destino = path.posix.normalize(destino).replace(/^\.\//, '');
-      const rutas = [path.relative(raiz, filePath).split(path.sep).join('/')];
-      if (zona && zona.planificacion) rutas.push(`planning-artifacts/${zona.dentro}`, `_bmad-output/planning-artifacts/${zona.dentro}`);
-      coincide = rutas.includes(destino);
+      const desdeLaRaiz = path.join(raiz, destino);
+      candidatos = [desdeLaRaiz];
+      if (!fs.existsSync(desdeLaRaiz) && zona && zona.planificacion) {
+        if (destino.startsWith('planning-artifacts/')) candidatos.push(path.join(raiz, 'specs', destino));
+        if (destino.startsWith('_bmad-output/planning-artifacts/')) candidatos.push(path.join(raiz, 'specs', destino.slice('_bmad-output/'.length)));
+      }
     }
+    const coincide = candidatos.some((c) => canonica(c) === prdCanon);
     if (!coincide) return `el informe ${cab.validacion} es de otro documento (validationTarget: ${inf.validationTarget})`;
     // un informe de BMAD (sin `validado_por:`) vale tal cual; con `validado_por:`, sigue la comparación de autores
     if (!inf.validado_por) return null;
@@ -270,11 +283,11 @@ const ES_TICKET = /^(?:(?:story|bug|spike)-.*\.md|notes\.md|.*-plan\.md|.*-retro
  * una épica vive en la carpeta de la épica, dentro del `tickets/` de su iniciativa), es planificación.
  */
 function zonaDe(filePath) {
-  if (!/\.md$/.test(filePath)) return null;
+  if (!/\.md$/i.test(filePath)) return null;
   let dentro = null;
   let aviso = null;
   let enSalida = false;
-  const m = /\/specs\/planning-artifacts\/((?:[^/]+\/)*[^/]+\.md)$/.exec(filePath);
+  const m = /\/specs\/planning-artifacts\/((?:[^/]+\/)*[^/]+\.md)$/i.exec(filePath);
   if (m) dentro = m[1];
   else {
     const raiz = require('./lib/evidence-config.js').discoverRepoRoot(filePath);

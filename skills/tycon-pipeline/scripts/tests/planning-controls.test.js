@@ -472,3 +472,38 @@ test('T38 InformeAbsoluto_ExactoPeroDelMismoAutor_Frena @story-8.324 @ac-2', (t)
   const r = write(prd, cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
   assert.match((r || {}).block || '', /el mismo que lo escribió/, 'la ruta que coincide no saltea la comparación de autores');
 });
+
+// ── Sexta vuelta: una sola forma canónica para comparar rutas ──────────────────────────────────────────────────────
+test('T39 InformeRelativo_NombraOtroArchivoQueExiste_NoVale @story-8.324 @ac-2', (t) => {
+  const d = repo(t);
+  const prd = path.join(d, 'specs', 'planning-artifacts', 'prd.md');
+  for (const otro of ['planning-artifacts/prd.md', '_bmad-output/planning-artifacts/prd.md']) {
+    escribir(path.join(d, otro), cabecera({ title: 'otro PRD' }));
+    informeCon(d, otro);
+    assert.match((aprobar(prd) || {}).block || '', /otro documento/, `${otro} existe y es otro archivo`);
+    fs.rmSync(path.join(d, otro));
+    assert.ok(!(aprobar(prd) || {}).block, `${otro}, si no existe, es el nombre de BMAD 6 para este PRD`);
+  }
+});
+
+test('T40 Informe_ConDosPuntos_Frena @story-8.324 @ac-2', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const prd = path.join(pa, 'prd.md');
+  fs.mkdirSync(path.join(d, 'otro', 'dir'), { recursive: true });
+  try { fs.symlinkSync(path.join(d, 'otro', 'dir'), path.join(pa, 'enl'), 'dir'); } catch (_) { t.skip('esta máquina no deja crear enlaces'); return; }
+  for (const destino of ['specs/planning-artifacts/enl/../prd.md', `${pa.split(path.sep).join('/')}/enl/../prd.md`, 'specs/planning-artifacts/../planning-artifacts/prd.md']) {
+    informeCon(d, destino);
+    const r = aprobar(prd);
+    assert.match((r || {}).block || '', /«\.\.»/, `${destino}: ${JSON.stringify(r)}`);
+  }
+});
+
+test('T41 ExtensionEnMayusculas_SeMira @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  escribir(path.join(d, '_bmad', 'config.toml'), '[core]\nproject_name = "acme"\n');
+  for (const rel of ['specs/planning-artifacts/PRD.MD', 'specs/planning-artifacts/prd-x/prd-x.Md', '_bmad-output/prd-x/prd-x.MD']) {
+    const r = write(path.join(d, rel), cabecera({ ...COMPLETA, estado: 'aprobado' }));
+    assert.ok(r && r.block, `${rel}: ${JSON.stringify(r)}`);
+  }
+});

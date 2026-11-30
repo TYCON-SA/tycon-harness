@@ -621,7 +621,8 @@ método; ninguno pide BMAD.
    (`validationTarget:` sobre ese PRD) vale tal cual.
    Si el informe trae `validationTarget:`, haya o no `validado_por:`, tiene que ser la ruta exacta del PRD desde la raíz
    del repo (también desde `specs/`, con la carpeta de salida de BMAD 6, `_bmad-output/planning-artifacts/`, o absoluta
-   si cae justo en el PRD), nunca por el nombre solo.
+   si cae justo en el PRD), nunca por el nombre solo. Se compara resuelta como el disco, enlaces incluidos. Si en esa
+   ruta existe un archivo, es ése: las otras dos formas valen sólo cuando ahí no hay nada. Una ruta con «..» frena.
    Con BMAD 7: el control mira también cada subcarpeta de `specs/planning-artifacts/` y, en un repo con BMAD 7
    (`_bmad/config.toml`), su carpeta de salida: `_bmad-output`, o la que diga `core.output_folder` en la última capa
    que lo dice (`_bmad/config.toml`, `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml`). Si no la sabe leer,
