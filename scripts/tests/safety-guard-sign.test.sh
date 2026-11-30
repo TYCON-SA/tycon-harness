@@ -10,6 +10,7 @@ set -uo pipefail
 AQUI="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 GUARD="$AQUI/scripts/hooks/safety-guard-pre.sh"
 PIPELINE="$AQUI/skills/tycon-pipeline/scripts/pipeline.js"
+MARKER="$AQUI/skills/tycon-pipeline/scripts/marker.js"
 LIB="harness""-sign"
 RAIZ="$(mktemp -d)"
 trap 'rm -rf "$RAIZ"' EXIT
@@ -35,6 +36,13 @@ pasa "cat $LIB.js | head -3"
 pasa "ls scripts/lib/$LIB.js"
 pasa "git log --oneline -- scripts/lib/$LIB.js"
 pasa "node $PIPELINE smart-reloop --iter 2 --files a.js,scripts/lib/$LIB.js"
+# la exención de la comparación con main la nombra como candidato: la anota en su constancia, no la corre. La exención
+# es una firma y sin la ventana del dueño la frena su propia regla; acá se mira sólo que no la frene la de la biblioteca
+EMERGENCIA="usar la biblioteca de la emergencia"
+correr "$GUARD" "$RAIZ/sin-casa" "node $MARKER compare-waiver --story 8.1 --command scripts/lib/$LIB.js --reason \"no comparable\""
+case "$ERR" in *"$EMERGENCIA"*) no "T16 SignGate_CompareWaiverNamesTheLibraryAsData · la exención frenó por la biblioteca" ;; *) ok "la exención nombra la biblioteca como dato" ;; esac
+correr "$GUARD" "$RAIZ/sin-casa" "node $MARKER compare-waiver --command a.js --reason x; node scripts/lib/$LIB.js"
+case "$ERR" in *"$EMERGENCIA"*) ok "la exención seguida de correr la biblioteca frena por la biblioteca" ;; *) no "T16 SignGate_CompareWaiverNamesTheLibraryAsData · correr la biblioteca detrás de la exención no frenó por la biblioteca" ;; esac
 
 frena "node $LIB.js"
 frena "./$LIB.js"

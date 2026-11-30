@@ -11,7 +11,8 @@ profile repo. A bad value falls back to the built-in only in its key, and it is 
 ## Delicate or routine
 
 A story is **delicate** if `pipeline.js risk-class` marks it so: it touches security, data, brakes, signatures, the
-installer, production, a migration, or declares `sensible:`. In doubt, delicate. The rest is **routine**.
+installer, production, a migration, code with threads, queues, locks or background services (or a path in
+`concurrency_paths:` of `.tycon/advisors.yaml`), or declares `sensible:`. In doubt, delicate. The rest is **routine**.
 
 ## When the owner counts as away
 

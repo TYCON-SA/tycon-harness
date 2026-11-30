@@ -367,6 +367,8 @@ function ficha(a,abiertos){const r=[],add=(k,v,x)=>{if(v!=null&&v!=="")r.push({k
   add("Trabajo",a.titulo);if(!hist)add("De la historia",a.historia);else if(abiertos)add("Historia",hist);if(abiertos&&!hist&&!a.historia)add("Historia","sin dato");add("Encargo",a.encargo);
   if(a.haciendoAhora)add("Haciendo ahora",a.haciendoAhora);else if(a.haciendo!==a.titulo&&!SOLO_COORDINA.test(a.haciendo||""))add("Haciendo",a.haciendo);
   if(a.agentesAhora)r.push({k:"",v:a.agentesAhora});
+  // el renglón del paso de la ejecución, el mismo de /wip: la marca, el paso y su motivo
+  add("Cómo va",a.renglon);
   add("Última acción",a.ultimaAccion);add("Espera",a.espera);add("Parada",a.parada);add("Novedades",a.callada);
   if(a.mano)add("Mano levantada",[a.manoEtiqueta,a.manoPor].filter(Boolean).join(" · "));
   // por qué espera al dueño: propone, nunca firma

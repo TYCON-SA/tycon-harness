@@ -60,11 +60,12 @@ const enlace = (u) => (typeof u === 'string' && /^https?:\/\//.test(u) ? u : nul
 function filaMedida(clave, titulo, valor, extra = {}) { return { clave, titulo, estado: 'medido', valor, motivo: null, ...extra }; }
 // una fuente sin momento de generación (los datos declarados, el buzón): dice cuándo la leyó el sitio, con su hora (y el
 // día, si la lectura no es de las últimas horas) o, sin ella, el día de la lectura; nunca «de la noche del», que es el
-// momento en que se generó el dato de otras fuentes. Una fuente que guarda cuándo se leyó (`f.leido`, el buzón) dice ese
-// momento: el modelo se puede armar de nuevo sobre una lectura vieja
+// momento en que se generó el dato de otras fuentes. Una fuente que guarda cuándo se leyó (`propio`, el buzón) dice ese
+// momento (`f.leido`) y nunca el del modelo: el modelo se arma de nuevo sobre una lectura vieja cuando la bajada falla o
+// se saltea, y una lectura sin su momento guardado dice su día, o no dice cuándo, en vez de «leído <ahora>»
 const LEIDO_SIN_DIA_MS = 20 * 3600000;
-const leidoPorElSitio = (m, f, ahora) => {
-  const cuando = f && Number.isFinite(f.leido) ? f.leido : m.generado;
+const leidoPorElSitio = (m, f, ahora, { propio = false } = {}) => {
+  const cuando = f && Number.isFinite(f.leido) ? f.leido : propio ? null : m.generado;
   return Number.isFinite(cuando)
     ? { leido: cuando, ...(Number.isFinite(ahora) && ahora - cuando > LEIDO_SIN_DIA_MS ? { leidoConDia: true } : {}) }
     : { leidoDia: f && f.fecha ? f.fecha : null };
@@ -134,7 +135,7 @@ function filasInicioMantenedor(m, { ahora = Date.now(), enlaceOperaciones = null
   // sin lo que informa cada máquina la cuenta no se sabe: «no medido», nunca 0
   else if (!Number.isFinite(m.maquinasSinConfirmar)) filas.push(filaNoMedida('maquinas_sin_confirmar', tMaq, T('inicio.maquinasSinInforme')));
   // la cuenta sale de la última lectura buena del buzón (su hora, `leido`), no de una foto de la noche
-  else filas.push(filaMedida('maquinas_sin_confirmar', tMaq, m.maquinasSinConfirmar, leidoPorElSitio(m, m.corridas, ahora)));
+  else filas.push(filaMedida('maquinas_sin_confirmar', tMaq, m.maquinasSinConfirmar, leidoPorElSitio(m, m.corridas, ahora, { propio: true })));
   // las retrospectivas viven en la máquina de quien mergeó: sólo con la foto del día (`.dashboard/retros/`) hay cuenta
   const ret = m.retros;
   if (medida(ret) && Array.isArray(ret.pendientes)) filas.push(filaMedida('retrospectivas', T('inicio.retrospectivas'), ret.pendientes.length, { fecha: ret.fecha, momento: ret.momento }));

@@ -230,14 +230,15 @@ const BIBLIOTECA_DE_FIRMA = ['harness', 'sign'].join('-');
 const LEEN_LO_QUE_NOMBRAN = new Set(['grep', 'echo', 'cat', 'head', 'tail', 'wc', 'ls']);
 const GIT_QUE_SOLO_LEE = new Set(['log', 'show', 'diff', 'status']);
 
-function esElPipelineInstalado(ruta) {
+function esElGuionInstalado(ruta, guion) {
   const fs = require('fs');
   const path = require('path');
   try {
     const dada = path.resolve(ruta.replace(/^~(?=\/)/, require('os').homedir()));
-    return fs.realpathSync(dada) === fs.realpathSync(path.join(__dirname, '..', 'pipeline.js'));
+    return fs.realpathSync(dada) === fs.realpathSync(path.join(__dirname, '..', guion));
   } catch { return false; }
 }
+const esElPipelineInstalado = (ruta) => esElGuionInstalado(ruta, 'pipeline.js');
 
 // `sed -n '<desde>,<hasta>p'`: muestra renglones. Cualquier otro guion de sed puede escribir (`w`) o correr (`e`)
 const SED_QUE_MUESTRA = /^\d+(,\d+)?p$/;
@@ -248,6 +249,10 @@ function tramoQueLeeLaFirma(w) {
   if (LEEN_LO_QUE_NOMBRAN.has(w[0])) return true;
   if (w[0] === 'sed') return w[1] === '-n' && SED_QUE_MUESTRA.test(w[2] || '') && w.slice(3).every((p) => !p.startsWith('-'));
   if (w[0] === 'git') return GIT_QUE_SOLO_LEE.has(w[1]);
+  // la exención de la comparación con main nombra la biblioteca como candidato: la anota en su constancia, no la corre
+  if (w[0] === 'node' && w[1] && w[2] === 'compare-waiver' && esElGuionInstalado(w[1], 'marker.js')) {
+    return w.every((p, k) => !p.includes(BIBLIOTECA_DE_FIRMA) || w[k - 1] === '--command');
+  }
   if (w[0] !== 'node' || !w[1] || !PIPELINE_LISTA.has(w[2]) || !esElPipelineInstalado(w[1])) return false;
   return w.every((p, k) => !p.includes(BIBLIOTECA_DE_FIRMA) || w[k - 1] === '--files');
 }

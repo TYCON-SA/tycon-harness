@@ -36,8 +36,14 @@ const NOCHES_POR_DEFECTO = 3;
 const CLAVES = ['id', 'fuente', 'causa', 'nombre', 'primera_vez', 'ultima_vez', 'apariciones', 'noches_sin_aparecer',
   'noche_contada', 'resuelta_el', 'reaparecio_el', 'aviso_volvio_el', 'aviso_cerrado_el', 'veredicto', 'veredicto_anterior', 'decidido_en_sitio', 'propuesta', 'propuesta_motivo', 'propuesta_fallas', 'propuesta_fallo_el',
   'hechos', 'analisis', 'analisis_motivo', 'pedido', 'asignado', 'pedido_motivo', 'estado', 'casos', 'casos_total', 'casos_vistos'];
-// Por qué un arreglo quedó sin pedido o sin asignado: una lista cerrada, nunca el texto de un error.
-const MOTIVOS_SIN_PEDIDO = ['sin-responsable', 'plataforma-sin-asignado', 'plataforma-caida', 'sin-confirmar', 'sin-configurar'];
+// Por qué un arreglo quedó sin pedido o sin asignado: una lista cerrada, nunca el texto de un error. `sin-permiso`: la
+// plataforma dijo que la noche no tiene credencial (el paso no recibió el token, o su identidad no puede crear tareas);
+// `freno`: la noche se frenó por seguridad antes de pedirla (ver FRENO_PEDIDOS_POR_NOCHE).
+const MOTIVOS_SIN_PEDIDO = ['sin-responsable', 'plataforma-sin-asignado', 'plataforma-caida', 'sin-confirmar', 'sin-configurar', 'sin-permiso', 'freno'];
+// El freno de seguridad: una noche no pide más que esto por fuente. No es un tope de trabajo —toda tarea real entra la
+// misma noche—: tantas juntas son una posible falla (duplicados en bucle), y el registro y el resumen lo dicen como
+// problema. Las que quedaron sin pedir tienen `freno` y van primero la noche siguiente.
+const FRENO_PEDIDOS_POR_NOCHE = 30;
 // La marca que la noche deja en la ficha antes de pedirle el pedido a la plataforma: una ficha que la tiene sin id no
 // vuelve a pedir (la noche anterior pudo crearlo y cortarse antes de anotarlo).
 const PIDIENDO = 'pidiendo';
@@ -781,8 +787,23 @@ function pedidoDeLaNoche(rutaOperations) {
 }
 
 // Lo que dice la plataforma cuando le falta configuración: no se reintenta solo, lo arregla una persona
-const SIN_CONFIGURAR = ['sin_credencial', 'sin_plataforma'];
+const SIN_CONFIGURAR = ['sin_plataforma'];
+// De qué clase es un rechazo, por el detalle que da la plataforma: una lista cerrada. El renglón dice la clase, nunca el
+// texto. El orden importa: «el tipo X exige campos» es de campos.
+const CLASES_DE_RECHAZO = [
+  ['permiso', /need to run the login command|az login|unauthori[sz]ed|forbidden|not authorized|access denied|authentication failed|permission|has expired|\bHTTP 40[13]\b|TF400813|TF401027|VS403403|sin permiso|credencial/i],
+  ['campos obligatorios', /\bcampos?\b|\bfields?\b/i],
+  ['tipo de tarea', /\btipo\b|work item type|\btype\b/i],
+  ['organización', /organizaci[oó]n|organization/i],
+  ['proyecto', /\bproyecto\b|\bproject\b/i],
+];
+const claseDelRechazo = (detalle) => {
+  if (typeof detalle !== 'string') return 'otro';
+  const c = CLASES_DE_RECHAZO.find(([, re]) => re.test(detalle));
+  return c ? c[0] : 'otro';
+};
 const FALTA_CONFIGURAR = 'falta configurar dónde va (work_items.org y work_items.project de operations.json, en la Configuración del sitio)';
+const SIN_PERMISO = 'la noche no tiene credencial para crear tareas (el paso no recibió el token de la ejecución, o su identidad no puede crear elementos de trabajo)';
 // ¿El campo del vigilante tiene algo? El vacío de YAML escrito a mano no cuenta
 const conValor = (v) => v !== undefined && v !== null && !/^(|null|~|"")$/i.test(String(v).trim());
 
@@ -822,7 +843,9 @@ function queHaraLaNoche(v, destino) {
  * Crea el pedido de cada arreglo de la fuente sin pedido. Antes de llamar deja `pedido: pidiendo`; sin poder escribirla,
  * no llama. Con el id lo anota, con el asignado que la plataforma confirmó y `pedido_motivo`. Con la plataforma que dice
  * que no, la ficha queda sin pedido con `plataforma-caida` y se reintenta la noche siguiente; si lo que falta es
- * configuración (o operations.json no dice dónde va), con `sin-configurar` y sin llamar. Una respuesta que no dice que no
+ * configuración (o operations.json no dice dónde va), con `sin-configurar` y sin llamar; si lo que falta es la
+ * credencial de la noche, con `sin-permiso`, y se reintenta. Al llegar a `FRENO_PEDIDOS_POR_NOCHE` la noche se frena: las
+ * demás quedan con `freno`, sin llamar, y el renglón lo dice como una posible falla. Una respuesta que no dice que no
  * pero tampoco trae el número (o que lanza) deja la marca: pudo crearlo. Una ficha que ya estaba `pidiendo` no pide otro
  * y queda `sin-confirmar`. Qué ficha se pide lo decide `queHaraLaNoche`. Devuelve `{ creados, sinAsignado, sinCrear, lineas }`; los
  * renglones no copian el texto de un error.
@@ -843,6 +866,15 @@ async function pedirTrabajo({ base, fuente, operations, run = null, dir = null, 
     return r;
   }
   const { responsable, destino } = pedidoDeLaNoche(operations);
+  // las que quedaron frenadas van primero: si no, unas fichas que la plataforma rechaza cada noche ocuparían el freno
+  // para siempre. Dentro de cada grupo, por nombre
+  const quedoFrenada = (nombre) => {
+    try { return /^pedido_motivo:\s*"?freno"?\s*$/m.test(fs.readFileSync(path.join(carpetas.promoted, nombre), 'utf8')); } catch { return false; }
+  };
+  const primero = new Set(nombres.filter(quedoFrenada));
+  nombres = [...nombres.filter((n) => primero.has(n)), ...nombres.filter((n) => !primero.has(n))];
+  let pedidos = 0;
+  let frenadas = 0;
   for (const nombre of nombres) {
     const ruta = path.join(carpetas.promoted, nombre);
     let txt;
@@ -871,6 +903,13 @@ async function pedirTrabajo({ base, fuente, operations, run = null, dir = null, 
       r.lineas.push(`pedido de ${v.id}: ${FALTA_CONFIGURAR}; no se pide`);
       continue;
     }
+    if (pedidos >= FRENO_PEDIDOS_POR_NOCHE) {
+      try { if (crudo.pedido_motivo !== 'freno') escribir({ pedido_motivo: 'freno' }); } catch { /* frenada igual: no se pidió */ }
+      r.sinCrear.push({ id: v.id, motivo: 'freno' });
+      frenadas += 1;
+      continue;
+    }
+    pedidos += 1;
     try { escribir({ pedido: PIDIENDO, pedido_motivo: null }); } catch (e) {
       r.lineas.push(`pedido de ${v.id}: la ficha no se pudo escribir (${(e && e.code) || 'error'}); no se pide`);
       continue;
@@ -889,13 +928,18 @@ async function pedirTrabajo({ base, fuente, operations, run = null, dir = null, 
     // «no_medido» no es un no: el conector lo dice también cuando la plataforma creó algo sin devolver el número
     if (!idValido && res && res.ok === false && res.reason !== 'no_medido') {
       const porque = typeof res.reason === 'string' && /^[a-z_]{1,30}$/.test(res.reason) ? res.reason : 'sin motivo';
-      const motivo = SIN_CONFIGURAR.includes(porque) ? 'sin-configurar' : 'plataforma-caida';
+      const clase = porque === 'rechazado' ? claseDelRechazo(res.detail) : null;
+      const motivo = SIN_CONFIGURAR.includes(porque) ? 'sin-configurar'
+        : porque === 'sin_credencial' || clase === 'permiso' ? 'sin-permiso' : 'plataforma-caida';
       try { escribir({ pedido: null, asignado: null, pedido_motivo: motivo }); } catch (e) {
         r.lineas.push(`pedido de ${v.id}: la plataforma no lo creó y la ficha no se pudo escribir (${(e && e.code) || 'error'}); queda «pidiendo»`);
         continue;
       }
       r.sinCrear.push({ id: v.id, motivo });
-      r.lineas.push(`pedido de ${v.id}: la plataforma no lo creó (${porque}); ${motivo === 'sin-configurar' ? FALTA_CONFIGURAR : 'se reintenta la noche siguiente'}`);
+      const como = motivo === 'sin-permiso' ? 'sin permiso' : clase ? `${porque}: ${clase}` : porque;
+      const luego = motivo === 'sin-configurar' ? FALTA_CONFIGURAR
+        : motivo === 'sin-permiso' ? `${SIN_PERMISO}; se reintenta la noche siguiente` : 'se reintenta la noche siguiente';
+      r.lineas.push(`pedido de ${v.id}: la plataforma no lo creó (${como}); ${luego}`);
       continue;
     }
     if (!idValido) {
@@ -919,6 +963,7 @@ async function pedirTrabajo({ base, fuente, operations, run = null, dir = null, 
     const tipo = res.value.typeFallback === true && typeof res.value.type === 'string' && /^[\p{L}\p{N} _-]{1,64}$/u.test(res.value.type) ? res.value.type : null;
     if (tipo) r.lineas.push(`pedido de ${v.id}: ${res.value.typeAsked ? 'el tipo configurado no existe en el proyecto' : 'no hay tipo configurado'}; va como ${tipo}`);
   }
+  if (frenadas) r.lineas.push(`pedidos de ${fuente}: se frenó: ${FRENO_PEDIDOS_POR_NOCHE} tareas en una noche, posible falla; ${frenadas} quedaron sin pedir y van primero la noche siguiente: que una persona mire si hay duplicados`);
   return r;
 }
 
@@ -1147,7 +1192,7 @@ async function cruzarCerrados({ base, fuente, operations, hoy, run, repoDir, car
 }
 
 module.exports = {
-  MOTIVOS_SIN_PEDIDO, PIDIENDO, IDENTIDAD, conValor, queHaraLaNoche, pedidoDeLaNoche, pedirTrabajo, avisarQueVolvio, avisarCerradoConFallaViva, leerAvisoCerrado, AVISO_CERRADO, noche,
+  MOTIVOS_SIN_PEDIDO, FRENO_PEDIDOS_POR_NOCHE, PIDIENDO, IDENTIDAD, conValor, queHaraLaNoche, pedidoDeLaNoche, pedirTrabajo, avisarQueVolvio, avisarCerradoConFallaViva, leerAvisoCerrado, AVISO_CERRADO, noche,
   FUENTES, VEREDICTOS, ESTADOS, CARPETAS, CLAVES, TOPE_CASOS, TOPE_HUELLAS, NOCHES_POR_DEFECTO,
   ACCIONES, ACCIONES_DE_DEPENDENCIAS, MOTIVOS_SIN_PROPUESTA, MOTIVOS_SIN_ANALISIS, FALLAS_MAX, razonSegura, textoDeAnalisis, problemasDeAnalisis, problemasDeForma, nuevaFicha, conCasos, registrarAparicion, fichaDeCausa, contarNoche, carpetaDe, carpetasDe,
   asegurarCarpetas, leerCarpetas, serializar, parsear, nochesParaResolver, formatoPorSecciones,

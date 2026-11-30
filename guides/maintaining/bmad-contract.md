@@ -13,7 +13,7 @@ las use a mano.
 **Lo que distribuye agent-skills es otra cosa**: cada carpeta `bmad-*` está fijada,
 una por una, por commit del repo de BMAD y por hash de árbol de git en el manifiesto de terceros del arnés,
 `scripts/publishing/third-party-skills.json` (entradas `third_party` con `from: bmad-code-org-bmad-method@…`), y
-`tycon-create-story` figura como derivada (tiene cambios del equipo). El manifiesto es la única fuente: esta guía no
+`tycon-create-story` y `tycon-create-epics` figuran como derivadas (tienen cambios del equipo). El manifiesto es la única fuente: esta guía no
 repite qué foto de BMAD es; se lee ahí, y `node scripts/publishing/third-party-coverage.js` verifica que el árbol de
 cada carpeta sea el declarado.
 

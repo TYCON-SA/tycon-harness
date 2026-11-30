@@ -10,10 +10,13 @@
  *   1. `origin/main`: los archivos de historia de la carpeta y los renglones de `sprint-status.yaml`;
  *   2. cada rama remota (después de traerlas): sus archivos de historia, y el número que nombra la rama;
  *   3. cada worktree del repo en esta máquina: su carpeta de historias en disco, con lo que no está commiteado;
+ *   en los tres, también las historias de los mapas de épicas que anota `.tycon/epic-maps.jsonl` (con índice generado,
+ *   una historia del mapa no tiene archivo ni renglón en el estado del sprint);
  *   4. la carpeta de este clon, también en disco.
  * Un pedido abierto sale siempre de una rama remota: por eso no se pregunta aparte.
  *
- * Imprime JSON `{ epic, next, used, doubts }` y sale 0 si el número es seguro, 3 si hay duda (una rama que nombra un
+ * Imprime JSON `{ epic, next, used, doubts, epic_in_use, epic_seen_in }` (`epic_in_use`: alguna rama o worktree ya tiene esa
+ * épica, aunque sin historias: la usa el número de una épica nueva) y sale 0 si el número es seguro, 3 si hay duda (una rama que nombra un
  * número sin historia, ramas que no se pudieron traer, un worktree que no se pudo leer) y 2 si la llamada está mal.
  * Con duda, `next` igual dice el número que saldría, pero la skill no lo asigna sola: lo pregunta.
  */
@@ -54,25 +57,234 @@ function numbersOfSprintStatus(text, epic) {
   return out;
 }
 
+// los encabezados `### Story <épica>.<n>` (también `####` y `Historia`) de un mapa de épicas: con índice generado, una historia
+// que tycon-create-epics dejó sólo en el mapa no tiene archivo ni renglón en sprint-status.yaml, y su número igual está tomado
+function numbersOfMap(text, epic) {
+  const out = [];
+  const re = new RegExp(`^#{3,4}\\s+(?:Story|Historia)\\s+${epicOf(epic)}\\.(\\d+)\\b`, 'gm');
+  for (const m of String(text || '').replace(/\r/g, '').matchAll(re)) out.push(Number(m[1]));
+  return out;
+}
+
+// ¿el texto nombra la épica? `## Epic <épica>` / `## Épica <épica>` de un mapa o de `specs/epics-intro.md`, y el renglón
+// `epic-<épica>:` del estado del sprint: una épica que todavía no tiene historias igual está tomada
+function namesEpic(text, epic) {
+  const e = epicOf(epic);
+  const s = String(text || '').replace(/\r/g, '');
+  return new RegExp(`^##\\s+(?:Epic|Épica|Epica)\\s+${e}(?!\\d)`, 'm').test(s) || new RegExp(`^\\s*epic-${e}\\s*:`, 'm').test(s);
+}
+
+// los mapas que anota `.tycon/epic-maps.jsonl` (un objeto por renglón), sólo los que viven dentro del repo
+function mapsOfRecord(text) {
+  const out = [];
+  for (const line of String(text || '').replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n')) {
+    let m;
+    try { m = JSON.parse(line); } catch (_) { continue; }
+    const p = m && typeof m.epic_map === 'string' ? path.posix.normalize(m.epic_map.replace(/\\/g, '/')) : null;
+    if (p && !p.startsWith('..') && !path.posix.isAbsolute(p) && !out.includes(p)) out.push(p);
+  }
+  return out;
+}
+
 function git(repo, args) {
   const r = spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return { ok: r.status === 0, out: r.stdout || '', err: (r.stderr || '').trim() };
 }
 
-function filesOfRef(repo, ref, specs) {
-  const r = git(repo, ['ls-tree', '-r', '--name-only', ref, '--', specs]);
-  return r.ok ? r.out.split('\n').filter(Boolean).map((f) => path.posix.basename(f)) : null;
+// varios objetos de una sola vez (`git cat-file --batch`): un proceso para todas las ramas, no uno por rama. Devuelve,
+// por cada pedido (`<ref>:<ruta>` o un id), `{ type, data }` con los bytes, o null si no existe
+function batch(repo, specs) {
+  const out = new Map();
+  const list = [...new Set(specs)];
+  if (!list.length) return out;
+  const r = spawnSync('git', ['-C', repo, 'cat-file', '--batch'], { input: `${list.join('\n')}\n`, windowsHide: true, maxBuffer: 1024 * 1024 * 1024 });
+  // un lote que falla deja a todas las ramas sin leer: lo dice quien lo llama, como duda
+  if (r.status !== 0 || !r.stdout) { out.failed = (r.error && r.error.message) || String(r.stderr || '').split('\n')[0] || `salió ${r.status}`; return out; }
+  const buf = r.stdout;
+  let pos = 0;
+  for (const spec of list) {
+    const nl = buf.indexOf(10, pos);
+    if (nl < 0) break;
+    const header = buf.slice(pos, nl).toString('utf8');
+    pos = nl + 1;
+    const m = header.match(/^[0-9a-f]+ (\w+) (\d+)$/);
+    if (!m) { out.set(spec, null); continue; }
+    const size = Number(m[2]);
+    out.set(spec, { type: m[1], data: buf.slice(pos, pos + size) });
+    pos += size + 1;
+  }
+  return out;
 }
+
+// las entradas de un árbol de git: `<modo> <nombre>\0<id en binario>`
+function treeEntries(data, oidBytes) {
+  const out = [];
+  let pos = 0;
+  while (pos < data.length) {
+    const sp = data.indexOf(32, pos);
+    const nul = data.indexOf(0, sp);
+    if (sp < 0 || nul < 0) break;
+    out.push({ mode: data.slice(pos, sp).toString('utf8'), name: data.slice(sp + 1, nul).toString('utf8'), oid: data.slice(nul + 1, nul + 1 + oidBytes).toString('hex') });
+    pos = nul + 1 + oidBytes;
+  }
+  return out;
+}
+
+/**
+ * Lo que cada rama tiene en la carpeta de historias y alrededor, con unos pocos procesos para todas las ramas: los nombres
+ * de los archivos de la carpeta (también en subcarpetas), su `sprint-status.yaml`, el registro de mapas, la introducción
+ * de épicas y los mapas que el registro anota. Los árboles iguales de varias ramas se leen una vez.
+ */
+function readRefs(repo, refList, specs) {
+  const fmt = git(repo, ['rev-parse', '--show-object-format']);
+  const oidBytes = fmt.ok && fmt.out.trim() === 'sha256' ? 32 : 20;
+  const text = (o) => (o && o.type === 'blob' ? o.data.toString('utf8') : null);
+  const first = batch(repo, refList.flatMap((ref) => [`${ref}^{tree}`, `${ref}:${specs === '.' ? '' : `${specs}/`}sprint-status.yaml`, `${ref}:.tycon/epic-maps.jsonl`, `${ref}:specs/epics-intro.md`]));
+  const failures = [first.failed].filter(Boolean);
+  // la carpeta de historias de cada rama, bajando desde la raíz carpeta por carpeta: así se distingue la rama que no la
+  // tiene (normal: el árbol de arriba no la nombra) del árbol que el repo no tiene (duda: `cat-file` dice «missing» en
+  // los dos casos si se pide `<rama>:<carpeta>` de una vez)
+  const specsTree = new Map(); // rama → id del árbol de su carpeta de historias
+  let at = new Map(); // rama → árbol en el que se está bajando
+  for (const ref of refList) {
+    const o = first.get(`${ref}^{tree}`);
+    if (o && o.type === 'tree') at.set(ref, o);
+    else if (!first.failed) failures.push(`falta el árbol raíz de ${ref} en el repo`);
+  }
+  const parts = specs === '.' ? [] : specs.split('/').filter(Boolean);
+  for (let i = 0; i < parts.length && at.size; i++) {
+    const want = new Map(); // rama → id de la carpeta siguiente
+    for (const [ref, o] of at) {
+      const e = treeEntries(o.data, oidBytes).find((x) => x.name === parts[i] && x.mode.startsWith('4'));
+      if (e) want.set(ref, e.oid);
+    }
+    if (i === parts.length - 1) { for (const [ref, oid] of want) specsTree.set(ref, oid); break; }
+    const got = batch(repo, [...want.values()]);
+    if (got.failed) { failures.push(got.failed); break; }
+    at = new Map();
+    for (const [ref, oid] of want) {
+      const o = got.get(oid);
+      if (o && o.type === 'tree') at.set(ref, o);
+      else failures.push(`falta el árbol ${oid.slice(0, 12)} de ${ref} en el repo`);
+    }
+  }
+  const roots = batch(repo, [...new Set(specsTree.values())]);
+  if (roots.failed) failures.push(roots.failed);
+  // los nombres de cada árbol, recorridos por niveles: un proceso por nivel, para todas las ramas juntas
+  const names = new Map(); // id de un árbol → nombres de sus archivos, también los de sus subcarpetas
+  const children = new Map(); // id de un árbol → ids de sus subcarpetas
+  let level = [];
+  // la carpeta es la raíz del repo (`--specs .`): su árbol ya está leído
+  if (!parts.length) for (const [ref, o] of at) level.push({ oid: null, ref, entries: treeEntries(o.data, oidBytes) });
+  for (const [ref, oid] of specsTree) {
+    const o = roots.get(oid);
+    if (o && o.type === 'tree') level.push({ oid: null, ref, entries: treeEntries(o.data, oidBytes) });
+    else if (!roots.failed) failures.push(`falta el árbol ${oid.slice(0, 12)} de ${ref} en el repo`);
+  }
+  const rootOf = new Map();
+  const visit = (key, entries) => {
+    names.set(key, entries.filter((e) => !e.mode.startsWith('4')).map((e) => e.name));
+    children.set(key, entries.filter((e) => e.mode.startsWith('4')).map((e) => e.oid));
+  };
+  for (const l of level) { visit(`ref:${l.ref}`, l.entries); rootOf.set(l.ref, `ref:${l.ref}`); }
+  // hasta el fondo, como `ls-tree -r`: los árboles de git no tienen ciclos, y cada nivel es un solo proceso
+  // un árbol que el repo no tiene (un clon roto o a medias) es duda: sus historias no se pueden contar. Cada árbol se pide
+  // una sola vez, así el recorrido termina aunque falte alguno
+  const asked = new Set();
+  let pending = [...new Set([...children.values()].flat())];
+  while (pending.length) {
+    const ask = pending.filter((oid) => !names.has(oid) && !asked.has(oid));
+    for (const oid of ask) asked.add(oid);
+    const got = batch(repo, ask);
+    if (got.failed) { failures.push(got.failed); break; }
+    for (const [oid, o] of got) {
+      if (o && o.type === 'tree') visit(oid, treeEntries(o.data, oidBytes));
+      else failures.push(`falta el árbol ${oid.slice(0, 12)} en el repo`);
+    }
+    pending = [...new Set(ask.flatMap((oid) => children.get(oid) || []))].filter((oid) => !names.has(oid) && !asked.has(oid));
+  }
+  const allNames = (key, seenKeys = new Set()) => {
+    if (seenKeys.has(key)) return [];
+    seenKeys.add(key);
+    return [...(names.get(key) || []), ...(children.get(key) || []).flatMap((c) => allNames(c, seenKeys))];
+  };
+  const maps = batch(repo, refList.flatMap((ref) => mapsOfRecord(text(first.get(`${ref}:.tycon/epic-maps.jsonl`))).map((m) => `${ref}:${m}`)));
+  if (maps.failed) failures.push(maps.failed);
+  const out = new Map();
+  out.failed = failures[0] || null;
+  for (const ref of refList) {
+    out.set(ref, {
+      files: rootOf.has(ref) ? allNames(rootOf.get(ref)) : null,
+      sprint: text(first.get(`${ref}:${specs === '.' ? '' : `${specs}/`}sprint-status.yaml`)),
+      read: (rel) => text(first.get(`${ref}:${rel}`) || maps.get(`${ref}:${rel}`)),
+    });
+  }
+  return out;
+}
+
 
 function filesOnDisk(dir) {
   try { return fs.readdirSync(dir); } catch (_) { return null; }
 }
 
-function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
+// la carpeta de historias en una sola forma: sin `./` al principio ni barras al final, y `.` para la raíz del repo. Las
+// ramas se recorren carpeta por carpeta con estos nombres, y `<rama>:./x` git lo lee relativo a la carpeta actual
+function specsPath(specs) {
+  const s = path.posix.normalize(String(specs || 'specs')).replace(/\/+$/, '');
+  return s === '' ? '.' : s;
+}
+
+// la carpeta que se pasa con `--specs`, como la ven las ramas: relativa al repo, con `/`. Acepta `\`, una ruta absoluta
+// que cae dentro del repo y `..` que vuelve a él. Primero por texto: un enlace dentro del clon (`specs` → `real-specs`) se
+// mira en las ramas por su nombre, que es el que ellas tienen; la ruta real del disco se usa sólo si por texto queda
+// afuera (`/tmp` y `/private/tmp` son la misma carpeta en Mac). Si queda afuera, `inside` es false; si la carpeta es un
+// enlace que sale del repo, `linkOutside` es true: quien la llama lo dice como duda
+function specsInRepo(repo, raw) {
+  const real = (p) => { try { return fs.realpathSync.native(p); } catch (_) { return p; } };
+  const out = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+  const forBranches = (rel) => specsPath(rel === '' ? '.' : rel.split(path.sep).join('/'));
+  const abs = path.resolve(repo, String(raw).replace(/\\/g, '/'));
+  const byText = path.relative(repo, abs);
+  if (!out(byText)) {
+    const linkOutside = fs.existsSync(abs) && out(path.relative(real(repo), real(abs)));
+    // un enlace roto en el camino (la carpeta o una de arriba): `existsSync` sigue el enlace y no lo ve, `lstat` sí
+    let brokenLink = false;
+    let at = repo;
+    for (const part of byText.split(path.sep).filter(Boolean)) {
+      at = path.join(at, part);
+      let st = null;
+      try { st = fs.lstatSync(at); } catch (_) { break; }
+      if (st.isSymbolicLink() && !fs.existsSync(at)) { brokenLink = true; break; }
+    }
+    return { inside: true, specs: forBranches(byText), linkOutside, brokenLink };
+  }
+  // la ruta tal como la ve el disco, aunque la carpeta todavía no exista: la del antepasado más cercano que sí existe
+  let base = abs; const rest = [];
+  while (!fs.existsSync(base) && path.dirname(base) !== base) { rest.unshift(path.basename(base)); base = path.dirname(base); }
+  const byDisk = path.relative(real(repo), path.join(real(base), ...rest));
+  if (!out(byDisk)) return { inside: true, specs: forBranches(byDisk), linkOutside: false };
+  return { inside: false, specs: specsPath(String(raw).replace(/\\/g, '/')), linkOutside: false };
+}
+
+function collect({ repo, epic: rawEpic, specs: rawSpecs = 'specs', fetch = true }) {
   const epic = epicOf(rawEpic);
+  const specs = specsPath(rawSpecs);
   const used = [];
   const doubts = [];
   const add = (n, where) => { if (Number.isInteger(n)) used.push({ n, where }); };
+  const epicWhere = [];
+  const seen = (text, where) => { if (namesEpic(text, epic)) epicWhere.push(where); };
+  // lo que reserva números aunque la carpeta de historias no exista todavía: los mapas del registro y epics-intro.md
+  const fromMaps = (read, where) => {
+    const intro = read('specs/epics-intro.md');
+    if (intro !== null) seen(intro, `${where} (specs/epics-intro.md)`);
+    for (const m of mapsOfRecord(read('.tycon/epic-maps.jsonl'))) {
+      const map = read(m);
+      if (map === null) continue;
+      for (const n of numbersOfMap(map, epic)) add(n, `${where} (${m})`);
+      seen(map, `${where} (${m})`);
+    }
+  };
 
   if (fetch) {
     const f = git(repo, ['fetch', '--quiet', '--prune', 'origin']);
@@ -83,12 +295,18 @@ function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
   const refs = git(repo, ['for-each-ref', '--format=%(refname:short)', 'refs/remotes']);
   if (!refs.ok) doubts.push(`no pude listar las ramas remotas (${refs.err.split('\n')[0]})`);
   const branchNumbers = [];
-  for (const ref of refs.ok ? refs.out.split('\n').filter((r) => r && !/\/HEAD$/.test(r)) : []) {
-    const files = filesOfRef(repo, ref, specs);
-    if (files) for (const f of files) add(numberOfFile(f, epic), ref);
+  const refList = refs.ok ? refs.out.split('\n').filter((r) => r && !/\/HEAD$/.test(r)) : [];
+  const atRefs = readRefs(repo, refList, specs);
+  if (atRefs.failed) doubts.push(`no pude leer las ramas remotas de una vez (${atRefs.failed}): una historia de otra sesión puede faltar`);
+  for (const ref of refList) {
+    const at = atRefs.get(ref);
+    if (at.files) for (const f of at.files) add(numberOfFile(f, epic), ref);
     for (const n of numbersOfBranch(ref.replace(/^[^/]+\//, ''), epic)) branchNumbers.push({ n, ref });
-    const sprint = git(repo, ['show', `${ref}:${specs}/sprint-status.yaml`]);
-    if (sprint.ok) for (const n of numbersOfSprintStatus(sprint.out, epic)) add(n, `${ref} (sprint-status)`);
+    if (at.sprint !== null) {
+      for (const n of numbersOfSprintStatus(at.sprint, epic)) add(n, `${ref} (sprint-status)`);
+      seen(at.sprint, `${ref} (sprint-status)`);
+    }
+    fromMaps(at.read, ref);
   }
 
   // 3 y 4: los worktrees de la máquina, este clon incluido, en disco
@@ -96,6 +314,7 @@ function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
   const trees = wt.ok ? wt.out.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)) : [repo];
   if (!wt.ok) doubts.push(`no pude listar los worktrees (${wt.err.split('\n')[0]})`);
   for (const t of trees) {
+    if (fs.existsSync(t)) fromMaps((rel) => { try { return fs.readFileSync(path.join(t, rel), 'utf8'); } catch (_) { return null; } }, t);
     const dir = path.join(t, specs);
     const files = filesOnDisk(dir);
     if (files === null) {
@@ -107,6 +326,7 @@ function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
     let sprint = null;
     try { sprint = fs.readFileSync(path.join(dir, 'sprint-status.yaml'), 'utf8'); } catch (_) { /* sin sprint-status */ }
     for (const n of numbersOfSprintStatus(sprint, epic)) add(n, `${t} (sprint-status)`);
+    seen(sprint, `${t} (sprint-status)`);
   }
 
   const max = used.reduce((m, u) => Math.max(m, u.n), 0);
@@ -116,7 +336,7 @@ function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
     if (!known.has(b.n) && b.n >= max) doubts.push(`la rama ${b.ref} nombra ${epic}.${b.n} y no encontré esa historia`);
   }
   const top = Math.max(max, ...branchNumbers.map((b) => b.n), 0);
-  return { epic: String(epic), next: `${epic}.${top + 1}`, used, doubts };
+  return { epic: String(epic), next: `${epic}.${top + 1}`, used, doubts, epic_in_use: used.length > 0 || epicWhere.length > 0, epic_seen_in: epicWhere };
 }
 
 function arg(argv, flag) {
@@ -133,11 +353,19 @@ function main(argv) {
     return 2;
   }
   if (!fs.existsSync(repo)) { process.stderr.write(`story-number.js: no existe ${repo}\n`); return 2; }
-  const r = collect({ repo: path.resolve(repo), epic, specs: arg(argv, '--specs') || 'specs', fetch: !argv.includes('--no-fetch') });
+  const raw = arg(argv, '--specs') || 'specs';
+  const where = specsInRepo(path.resolve(repo), raw);
+  const r = collect({ repo: path.resolve(repo), epic, specs: where.specs, fetch: !argv.includes('--no-fetch') });
+  // una carpeta fuera del repo, o que no existe en el clon, no ve ninguna historia y daría el primer número de la épica
+  // callado; `specs` y `stories` pueden faltar todavía en un producto nuevo
+  if (where.brokenLink) r.doubts.push(`la carpeta ${raw} es un enlace roto, o pasa por uno: en este clon no veo sus historias, y el número de las ramas puede no alcanzar`);
+  if (where.linkOutside) r.doubts.push(`la carpeta ${raw} es un enlace que sale fuera del repo: en este clon sus historias no son las del repo, y el número de las ramas puede no alcanzar`);
+  if (!where.inside) r.doubts.push(`la carpeta ${raw} no está dentro del repo: queda fuera del repo de historias, y la carpeta va relativa a él`);
+  else if (!['specs', 'stories'].includes(where.specs) && !fs.existsSync(path.join(repo, where.specs))) r.doubts.push(`la carpeta ${raw} no existe en este clon: con ella no veo ninguna historia de la épica`);
   process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
   return r.doubts.length ? 3 : 0;
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { collect, numberOfFile, numbersOfBranch, numbersOfSprintStatus, main };
+module.exports = { collect, numberOfFile, numbersOfBranch, numbersOfSprintStatus, numbersOfMap, namesEpic, main };

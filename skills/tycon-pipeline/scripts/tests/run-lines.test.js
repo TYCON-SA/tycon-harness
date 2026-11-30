@@ -881,3 +881,91 @@ test('T18 MarkerPr_SinMarcador_ConHistoria_YSinCarpeta @story-8.310 @ac-18', () 
   assert.match(sinVolcado.stderr, /volcado/);
   assert.ok(renglones(path.join(dod, archivos[0])).some((l) => l.pedido === 32));
 });
+
+// ── El renglón final con los tokens: la función pura que lo arma y su enchufe en `final` ─────────────────────────────
+
+const MEDIDO = { estado: 'medido', respuestas: 40, tokens: { in: 150000, out: 250000, cache_new: 800000, cache_read: 90000000 } };
+const DATOS = {
+  entro: 'entró el pedido #885', trabajoMs: 52 * 60000, esperaMs: 14 * 60000, vueltas: 2,
+  extras: { n: 0, completo: true }, firmas: { persona: 1, coordinadora: 0 },
+};
+
+test('RL20 FinalText_Pure_WithTokens_OrSaysNotMeasured', () => {
+  assert.strictEqual(typeof RL.finalText, 'function', 'run-lines.js exporta finalText');
+  assert.strictEqual(RL.finalText({ ...DATOS, consumo: MEDIDO }),
+    'entró el pedido #885 — 52 min de trabajo, 14 min de espera, 2 vueltas, 1 firma de una persona, 1,2 M tokens');
+  // lo medido y fallido se dice; la caché leída no se suma (la misma cuenta que el tablero de corridas)
+  for (const consumo of [{ estado: 'no_medido', motivo: 'x' }, { estado: 'borrada', motivo: 'y' }, { estado: 'medido', respuestas: 0, tokens: { in: 0, out: 0, cache_new: 0 } }, { estado: 'medido' }]) {
+    assert.match(RL.finalText({ ...DATOS, consumo }), /, tokens no medidos$/, JSON.stringify(consumo));
+  }
+  // sin el dato en absoluto (un volcado que nunca intentó medirlo), se omite: no es un «no medido» ni un cero
+  assert.strictEqual(RL.finalText({ ...DATOS }), 'entró el pedido #885 — 52 min de trabajo, 14 min de espera, 2 vueltas, 1 firma de una persona');
+  // lo que falta en el resto también se dice como no medido, nunca 0
+  assert.strictEqual(RL.finalText({ entro: 'pedido: no medido', trabajoMs: null, esperaMs: null, vueltas: 1, extras: { n: 0, completo: false }, firmas: null, consumo: { estado: 'no_medido' } }),
+    'pedido: no medido — trabajo no medido, espera no medida, 1 vuelta (extras: no medido), firmas de una persona no medidas, tokens no medidos');
+  assert.strictEqual(RL.finalText({ ...DATOS, extras: { n: 1, completo: true }, firmas: { persona: 1, coordinadora: 2 } }),
+    'entró el pedido #885 — 52 min de trabajo, 14 min de espera, 2 vueltas (+1 extra), 1 firma de una persona y 2 de la coordinadora');
+  // pura: no toca lo que recibe y da lo mismo dos veces
+  const congelado = Object.freeze({ ...DATOS, consumo: Object.freeze({ ...MEDIDO, tokens: Object.freeze({ ...MEDIDO.tokens }) }) });
+  assert.strictEqual(RL.finalText(congelado), RL.finalText(congelado));
+});
+
+test('RL21 TokensText_Scale', () => {
+  const t = (n) => RL.tokensText({ estado: 'medido', respuestas: 1, tokens: { in: n, out: 0, cache_new: 0, cache_read: 5e9 } });
+  assert.strictEqual(t(999), '999 tokens');
+  assert.strictEqual(t(850400), '850 mil tokens');
+  assert.strictEqual(t(999700), '1 M tokens');
+  assert.strictEqual(t(1000000), '1 M tokens');
+  assert.strictEqual(t(1240000), '1,2 M tokens');
+  assert.strictEqual(t(12400000), '12 M tokens');
+  assert.strictEqual(RL.tokensText(undefined), null);
+  assert.strictEqual(RL.tokensText({ estado: 'no_medido' }), 'tokens no medidos');
+  assert.strictEqual(RL.tokensText({ estado: 'medido', respuestas: 3, tokens: { in: 'x', out: 1, cache_new: 1 } }), 'tokens no medidos');
+  // singular, decimales redondeados con la forma de acá, y los miles de millones con su separador
+  assert.strictEqual(t(1), '1 token');
+  assert.strictEqual(t(12.75), '13 tokens');
+  assert.strictEqual(t(999500000), '1.000 M tokens');
+});
+
+test('RL23 TokensText_RepliesWithoutNumbers_SaysNotMeasured — respuestas sin ningún número de consumo no son «0 tokens»', () => {
+  // un proveedor que no informa el consumo: hay respuestas y la suma da cero
+  for (const tokens of [{ in: 0, out: 0, cache_new: 0, cache_read: 0 }, { in: 0, out: 0, cache_new: 0, cache_read: 5000 }, {}]) {
+    assert.strictEqual(RL.tokensText({ estado: 'medido', respuestas: 3, tokens }), 'tokens no medidos', JSON.stringify(tokens));
+  }
+  // lo mismo con el bloque real que arma `tokens-digest` de tres respuestas con `usage` vacío
+  const TD = require(path.join(RAIZ, 'scripts', 'metrics', 'tokens-digest.js'));
+  const lineas = [1, 2, 3].map((i) => ({ timestamp: at(i), message: { id: `msg_${i}`, model: 'modelo-sin-consumo', usage: {} } }));
+  const consumo = JSON.parse(JSON.stringify(TD.consumo(lineas, [])));
+  assert.match(RL.finalText({ ...DATOS, consumo }), /, tokens no medidos$/);
+});
+
+test('RL24 FinalText_MissingData_NeverInvents — lo que no llega se dice no medido, nunca 0, null ni undefined', () => {
+  const f = (d) => RL.finalText(d);
+  assert.strictEqual(f(), 'pedido: no medido — trabajo no medido, espera no medida, vueltas no medidas, firmas de una persona no medidas');
+  assert.strictEqual(f({ entro: 'entró el pedido #1' }),
+    'entró el pedido #1 — trabajo no medido, espera no medida, vueltas no medidas, firmas de una persona no medidas');
+  for (const vueltas of [null, NaN, -1, 1.5, '2']) {
+    assert.match(f({ ...DATOS, vueltas }), /, vueltas no medidas, 1 firma de una persona$/, String(vueltas));
+  }
+  // las vueltas medidas sin saber los extras dicen que los extras faltan
+  assert.match(f({ ...DATOS, extras: undefined }), /, 2 vueltas \(extras: no medido\), /);
+  for (const firmas of [{}, { persona: null, coordinadora: 0 }, { persona: -1 }]) {
+    assert.match(f({ ...DATOS, firmas }), /, firmas de una persona no medidas$/, JSON.stringify(firmas));
+  }
+  assert.match(f({ ...DATOS, firmas: { persona: 1 } }), /, 1 firma de una persona$/);
+  assert.match(f({ ...DATOS, trabajoMs: -5000 }), / — trabajo no medido, /);
+  assert.match(f({ ...DATOS, entro: '' }), /^pedido: no medido — /);
+});
+
+test('RL22 Final_FromDumpWithConsumo_SaysTokens', () => {
+  const j = juguete();
+  fs.writeFileSync(path.join(j.runDir, 'approvals.jsonl'), `${JSON.stringify({ que: 'plan', cuando: at(30), tipo: 'manual', quien: 'Ana' })}\n`);
+  const conConsumo = { ...volcado(j, { pr: { number: 885, merged: true } }), consumo: MEDIDO };
+  assert.strictEqual(RL.final({ dump: conConsumo, runDir: j.runDir, stateDir: j.stateDir, gatesLog: [] }),
+    'entró el pedido #885 — 52 min de trabajo, 14 min de espera, 2 vueltas, 1 firma de una persona, 1,2 M tokens');
+  const sinMedir = { ...volcado(j, { pr: { number: 885, merged: true } }), consumo: { estado: 'no_medido', motivo: 'la conversación ya no está' } };
+  assert.match(RL.final({ dump: sinMedir, runDir: j.runDir, stateDir: j.stateDir, gatesLog: [] }), /, 1 firma de una persona, tokens no medidos$/);
+  // el aviso del cierre lleva el mismo renglón
+  const fin = RL.final({ dump: conConsumo, runDir: j.runDir, stateDir: j.stateDir, gatesLog: [] });
+  assert.ok(RL.noticeText({ storyId: '9.9', title: 't', lines: [], final: fin }).split('\n').includes(fin));
+});
