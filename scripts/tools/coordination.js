@@ -1138,6 +1138,15 @@ function confirmedCoordinator(home) {
   return s && s.alive ? sid : null;
 }
 
+// Cuándo terminó el último owner-wait que despertó a la coordinadora: `{ at, coordinadora }`, o null. owner-wait sale al
+// anunciar algo y no corre hasta que ella lo relanza (con un cuadro abierto, tarda): el gancho de permisos lleva igual un
+// pedido que llega en ese rato, y el owner-wait relanzado lo anuncia (los renglones que ya estaban también se anuncian)
+const ownerWaitWoke = (home) => path.join(coordinationDir(home), 'owner-wait-woke.json');
+function ownerWaitWokeAt(home) {
+  const j = readJson(ownerWaitWoke(home), null);
+  return j && Number.isFinite(j.at) && typeof j.coordinadora === 'string' && j.coordinadora ? { at: j.at, coordinadora: j.coordinadora } : null;
+}
+
 // El pid del owner-wait vivo de esta máquina, o null.
 function ownerWaitAlive(home) {
   let pid;
@@ -1486,7 +1495,10 @@ function ownerWait(opts = {}) {
       const r = ownerWaitOnce({ ...opts, home });
       // termina sin novedades pero nunca mudo: sale el motivo, así quien lo lanzó no lo lee como «nada que avisar»
       if (r.stop) return { code: 0, text: r.why || 'dejo de esperar' };
-      if (r.wake) return { code: 0, text: r.lines.join('\n') };
+      if (r.wake) {
+        try { writeJson(ownerWaitWoke(home), { at: Number.isFinite(opts.now) ? opts.now : Date.now(), coordinadora: me, pid: process.pid }); } catch (e) { process.stderr.write(`owner-wait: no pude anotar que desperté a la coordinadora (${e.code || e.message}): un permiso que llegue antes de relanzarme se niega\n`); }
+        return { code: 0, text: r.lines.join('\n') };
+      }
       Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, poll);
     }
   } finally {
@@ -4262,6 +4274,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
