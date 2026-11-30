@@ -458,8 +458,17 @@ function handle(event) {
   // 🔴 `Edit` TAMBIÉN: con `tool_name !== 'Write'` el hook sólo vería la CREACIÓN del artefacto y nunca su
   // edición — que es la forma normal de cambiar un mapa de navegación ya existente.
   if (!event || (event.tool_name !== 'Write' && event.tool_name !== 'Edit')) return null;
-  // el destino de un `*** Move to:` de Codex: su sección del parche es la del origen, que ya se mira
-  if (event.tool_input?.move_from) return null;
+  // el destino de un `*** Move to:` de Codex es un documento nuevo, con el texto del origen después de su sección del
+  // parche: se juzga como una escritura de ese texto en el destino. El evento del origen mira sólo el origen: si el
+  // origen está fuera de la planificación, o no es un PRD, nadie más miraría el destino
+  if (event.tool_input?.move_from) {
+    const ti = event.tool_input;
+    const origen = String(ti.move_from);
+    const texto = textoNuevo({ ...event, tool_input: { ...ti, file_path: origen, move_from: undefined } }, origen);
+    if (texto === null) return null;
+    // el parche sigue en el evento: el informe de validación puede llegar en el mismo parche
+    event = { ...event, tool_name: 'Write', tool_input: { file_path: ti.file_path, content: texto, command: ti.command, patch: ti.patch, input: ti.input } };
+  }
   const crudo = String(event.tool_input?.file_path || '').replace(/\\/g, '/');
   const roto = crudo && enlaceRoto(crudo);
   if (roto) return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): ${crudo.split('/').pop()} pasa por un enlace roto (${roto}): a través de uno, el disco crea el archivo donde apunta. Escribí el archivo real.` };

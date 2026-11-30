@@ -839,3 +839,34 @@ test('T65 ClaveQueDecide_Anidada_NoFrenaUnBorrador @story-8.324 @ac-1', (t) => {
     assert.match((r || {}).block || '', /no sé leer la cabecera/, `${JSON.stringify(raro)}: ${JSON.stringify(r)}`);
   }
 });
+
+// ── A317: el `*** Move to:` de Codex escribe el destino, y el destino se juzga ─────────────────────────────────────
+// hook-io convierte el parche en un evento por archivo: el del origen y, para el mover, otro del destino con `move_from`.
+// El destino es un documento nuevo con el texto del origen después del parche: si cae en la planificación, se mira.
+const { editEventsFrom } = require(path.resolve(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'hook-io.js'));
+const porParche = (cwd, parche) => editEventsFrom({ tool_name: 'apply_patch', cwd, tool_input: { command: parche } }).map((e) => handle(e));
+
+test('T66 MoverDeCodex_AlaPlanificacionAprobado_SeJuzgaElDestino @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const borrador = '---\nmetodo: sin-bmad\nproceso: x\nescrito_por: agente-a\nestado: borrador\n---\n\n# PRD\n';
+  // desde fuera de la planificación
+  escribir(path.join(d, 'docs', 'borrador.md'), borrador);
+  let r = porParche(d, '*** Begin Patch\n*** Update File: docs/borrador.md\n*** Move to: specs/planning-artifacts/prd.md\n@@\n-estado: borrador\n+estado: aprobado\n*** End Patch');
+  assert.ok(r.some((x) => x && x.block), `afuera → prd.md: ${JSON.stringify(r)}`);
+  // desde una nota de la planificación (que no es un PRD) a un PRD
+  escribir(path.join(d, 'specs', 'planning-artifacts', 'notas.md'), borrador.replace('borrador\n---', 'aprobado\n---'));
+  r = porParche(d, '*** Begin Patch\n*** Update File: specs/planning-artifacts/notas.md\n*** Move to: specs/planning-artifacts/prd.md\n*** End Patch');
+  assert.ok(r.some((x) => x && x.block), `notas.md → prd.md: ${JSON.stringify(r)}`);
+});
+
+test('T67 MoverDeCodex_QueNoApruebaOQueValida_Pasa @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  escribir(path.join(d, 'docs', 'borrador.md'), '---\nmetodo: sin-bmad\nproceso: x\nescrito_por: agente-a\nestado: borrador\n---\n');
+  let r = porParche(d, '*** Begin Patch\n*** Update File: docs/borrador.md\n*** Move to: specs/planning-artifacts/prd.md\n@@\n-proceso: x\n+proceso: y\n*** End Patch');
+  assert.ok(!r.some((x) => x && x.block), `un borrador que se muda: ${JSON.stringify(r)}`);
+  // aprobado con la validación de otro agente, que llega en el mismo parche
+  r = porParche(d, '*** Begin Patch\n*** Add File: specs/planning-artifacts/val.md\n+---\n+validado_por: agente-b\n+---\n*** Update File: docs/borrador.md\n*** Move to: specs/planning-artifacts/prd.md\n@@\n-estado: borrador\n+estado: aprobado\n+validacion: specs/planning-artifacts/val.md\n*** End Patch');
+  assert.ok(!r.some((x) => x && x.block), `aprobado con su validación: ${JSON.stringify(r)}`);
+  void pa;
+});
