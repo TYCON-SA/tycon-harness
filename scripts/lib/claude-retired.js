@@ -122,12 +122,13 @@ function retiredSessions({ home, now = Date.now(), claudeDir } = {}) {
   return { measured: true, why: null, bytesRead: read.bytes, retired };
 }
 
-// La carpeta en que trabajaba la sesión de fondo `short`, de su archivo de trabajo de Claude Code; null si no se sabe.
-function jobCwd({ home, claudeDir, short } = {}) {
+// El nombre y la carpeta de la sesión de fondo `short`, tal como los guardó Claude Code en su archivo de trabajo:
+// `{ name, cwd }` (cada uno null si no está), o null si el archivo no se lee.
+function jobInfo({ home, claudeDir, short } = {}) {
   try {
     const j = JSON.parse(fs.readFileSync(path.join(claudeDir || claudeDirOf(home), 'jobs', String(short), 'state.json'), 'utf8'));
-    return typeof j.cwd === 'string' && j.cwd ? j.cwd : null;
+    return { name: typeof j.name === 'string' && j.name.trim() ? j.name.trim() : null, cwd: typeof j.cwd === 'string' && j.cwd ? j.cwd : null };
   } catch { return null; }
 }
 
-module.exports = { retiredSessions, jobCwd, TAIL_BYTES, WINDOW_MS };
+module.exports = { retiredSessions, jobInfo, TAIL_BYTES, WINDOW_MS };

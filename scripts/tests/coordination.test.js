@@ -3410,23 +3410,36 @@ function retiredBg(t, short, name, cwd) {
   fs.writeFileSync(path.join(t.home, '.claude', 'jobs', short, 'state.json'), JSON.stringify({ state: 'working', name, sessionId: `${short}-sesion`, daemonShort: short, cwd }));
 }
 
+// Una sesión anotada como abierta por la coordinación (`open` o `relaunch`), como lo deja noteLaunched.
+function launchedRow(t, name, cwd) {
+  const file = path.join(C.coordinationDir(t.home), 'launched.json');
+  const list = fs.existsSync(file) ? JSON.parse(fs.readFileSync(file, 'utf8')) : [];
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify([...list, { name, cwd, at: NOW - 3600000, por: 's-coord' }]));
+}
+
 // 🔴 Falla con: owner-wait y el aviso de cada turno anuncian toda sesión cerrada por Claude Code, también la de otro
-// proyecto, que no es trabajo de la coordinadora (la misma regla que la trabada de otro proyecto).
-test('A331 T1 Cerrada_OtroProyecto_NoDespiertaNiSeNombra: la cerrada de otro proyecto no despierta ni sale en el aviso del turno; la del proyecto, sí', () => {
+// proyecto o la que alguien abrió a mano: sólo las que abrió o relanzó la coordinación son trabajo suyo.
+test('A331 T1 Cerrada_SoloLasDeLaCoordinacion_DespiertanYSeNombran: la abierta a mano o de otro proyecto no despierta ni sale en el aviso del turno; la que abrió la coordinación, sí', () => {
   const { t, vuelta, restore } = ownerWaitLab();
   try {
-    prsPhoto(t, ['acme/arnes']);
+    const arnes = repoWithRemote(t, 'arnes', 'https://github.com/acme/arnes.git');
     retiredBg(t, 'aaaa1111', 'DeOtro', repoWithRemote(t, 'otro', 'https://github.com/acme/otro.git'));
-    retiredBg(t, 'bbbb2222', 'DelArnes', repoWithRemote(t, 'arnes', 'https://github.com/acme/arnes.git'));
+    retiredBg(t, 'bbbb2222', 'Coordinada', arnes);
+    retiredBg(t, 'cccc3333', 'AMano', arnes);
+    launchedRow(t, 'Coordinada', arnes);
+    // otra con el mismo nombre en otra carpeta no la vuelve coordinada
+    launchedRow(t, 'AMano', path.join(t.root, 'otra-carpeta'));
     const turno = JSON.stringify(C.capNotice({ ...t.opts, now: NOW, env: { CLAUDE_CODE_SESSION_ID: 's-coord' } }));
-    assert.doesNotMatch(turno, /DeOtro/);
-    assert.match(turno, /DelArnes: la cerró Claude Code/);
+    assert.doesNotMatch(turno, /DeOtro|AMano/);
+    assert.match(turno, /Coordinada: la cerró Claude Code/);
     const lines = vuelta(1);
-    assert.ok(!lines.some((l) => /DeOtro/.test(l)), lines.join(' | '));
-    // la del proyecto ya la dijo el aviso del turno: owner-wait no la repite
-    assert.ok(!lines.some((l) => /DelArnes/.test(l)), lines.join(' | '));
-    // la de otro proyecto sigue en el estado, que lo lista todo
-    assert.match(C.statusText(C.status({ ...t.opts, now: NOW })), /DeOtro/);
+    assert.ok(!lines.some((l) => /DeOtro|AMano/.test(l)), lines.join(' | '));
+    // la coordinada ya la dijo el aviso del turno: owner-wait no la repite
+    assert.ok(!lines.some((l) => /Coordinada/.test(l)), lines.join(' | '));
+    // el estado las sigue listando todas
+    const st = C.statusText(C.status({ ...t.opts, now: NOW }));
+    for (const n of ['DeOtro', 'AMano', 'Coordinada']) assert.match(st, new RegExp(n));
   } finally { restore(); }
 });
 

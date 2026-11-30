@@ -1384,20 +1384,23 @@ function otherProjectStalled(home, stalled, sessions, now) {
   }
 }
 
-// Las cerradas por Claude Code que son de otro proyecto, por su id corto: la misma regla que la trabada de otro proyecto,
-// con la carpeta que guardó Claude Code de cada una. Sin poder mirarlo, ninguna es de otro proyecto.
-function retiredOfOtherProject(home, retired, sessions, now) {
+// Las cerradas por Claude Code que NO abrió ni relanzó la coordinación, por su id corto: una abierta a mano, o de otro
+// proyecto, no es trabajo suyo. Se reconocen por su renglón en el registro de `open` y `relaunch` (`launched.json`):
+// mismo nombre y misma carpeta que guardó Claude Code de la sesión. Sin poder mirarlo (el registro o el archivo de la
+// sesión no se leen), se anuncian todas, como antes: callar una cerrada de la coordinación sería peor que una de más.
+function retiredNotCoordinated(home, retired) {
   if (!retired.length) return new Set();
-  let jobCwd = null;
-  try { ({ jobCwd } = require(path.join(__dirname, '..', 'lib', 'claude-retired.js'))); } catch { return new Set(); }
-  const live = new Map(sessions);
-  const items = retired.map((x) => {
-    const key = `retirada:${x.short}`;
-    live.set(key, { cwd: jobCwd({ home, short: x.short }) });
-    return { sid: key, session: x.session };
-  });
-  const others = otherProjectStalled(home, items, live, now);
-  return new Set(retired.filter((x) => others.has(`retirada:${x.short}`)).map((x) => String(x.short)));
+  let rows;
+  let jobInfo;
+  try { rows = readLaunched(home); ({ jobInfo } = require(path.join(__dirname, '..', 'lib', 'claude-retired.js'))); } catch { return new Set(); }
+  const out = new Set();
+  for (const x of retired) {
+    const j = jobInfo({ home, short: x.short });
+    if (!j || !j.name || !j.cwd) continue;
+    const mine = rows.some((r) => r && typeof r.name === 'string' && r.cwd && listedName(r.name) === listedName(j.name) && realDir(r.cwd) === realDir(j.cwd));
+    if (!mine) out.add(String(x.short));
+  }
+  return out;
 }
 
 /**
@@ -1453,11 +1456,11 @@ function ownerWaitOnce(opts = {}) {
     } else lines.push(`${prev.session} se cerró con un permiso abierto`);
     delete a.waits[sid];
   }
-  const otherRetired = retiredOfOtherProject(home, s.retired.filter((y) => y.sid !== me), sessions, opts.now == null ? Date.now() : Number(opts.now));
+  const otherRetired = retiredNotCoordinated(home, s.retired.filter((y) => y.sid !== me));
   for (const x of s.retired.filter((y) => y.sid !== me)) {
     const key = `${x.short}@${x.at}`;
     if (a.retired[key]) continue;
-    // la cerrada de otro proyecto no es trabajo de la coordinadora (la regla de la trabada de otro proyecto)
+    // la que no abrió ni relanzó la coordinación (a mano, de otro proyecto) no es trabajo suyo
     if (otherRetired.has(String(x.short))) continue;
     lines.push(retiredLine(x));
     a.retired[key] = true;
@@ -1610,7 +1613,7 @@ function ownerWaitLines(opts, sid, s) {
     said = true;
   }
   const mine = s.retired.filter((y) => y.sid !== sid && !a.retired[`${y.short}@${y.at}`]);
-  const otherRetired = mine.length ? retiredOfOtherProject(home, mine, sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null), now) : new Set();
+  const otherRetired = retiredNotCoordinated(home, mine);
   for (const x of mine) {
     if (otherRetired.has(String(x.short))) continue;
     out.push(`Coordinación: ${retiredLine(x)}`);
