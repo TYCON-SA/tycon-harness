@@ -621,7 +621,11 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
 - **No encola ni mezcla.** Conserva el re-encolado de siempre: vuelve a la cola, una vez por punta, un pedido que ya
   había pedido entrar (se cayó de la cola o tenía auto-merge) y quedó afuera tras un empuje, si está aprobado, limpio y
   en verde. Un pedido que nunca pidió entrar no se encola nunca: meterlo por primera vez es de la coordinadora.
-- **Fase 1.** Mira y avisa; todavía no empuja. Traer main solo y relanzar un rojo por azar llegan después.
+- **Lo que arregla solo.** A un pedido que quedó atrás de su destino y no choca le trae el destino en la plataforma. Si
+  el pedido lleva constancia de cambio de control, no lo trae: avisa, porque traerlo pide volver a firmar, y la firma
+  es del dueño. Ante un rojo, lee por qué en el registro de la CI. Si falta la constancia, avisa con el comando que la pide.
+  Un rojo que ningún trabajo explica (azar) lo relanza una vez por punta, y si vuelve a fallar, avisa. Un rojo del
+  pedido lo avisa con el motivo. Un choque nunca lo toca. Topes: uno por pedido por hora y tres por vuelta.
 
 ## Las firmas del dueño
 

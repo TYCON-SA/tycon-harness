@@ -238,7 +238,7 @@ merges it; checks that do not finish in time are `no_medido`, never «it went in
 | `assigned.list` | nothing | one row per assigned person: `tipo`, `id`, `titulo`, `estado`, `asignado`, `enlace` |
 | `ci.read` | `branch` or `commit` | `state` (`succeeded`, `failed`, `running` or `none`) and `stages`: each check with its conclusion |
 | `ci.why` | `commit` | `kind` and `text`: why the CI of that head is red, from its jobs' logs (`constancia`, `controles`, `suites`, `paso`, or `azar` if none says why), and `jobs`; with no red run, `no_encontrado` |
-| `ci.rerun` | `commit` | `rerun`: the runs of that head whose red jobs were rerun; with none red, `no_encontrado`. The pull request keeper asks for it on a flaky red |
+| `ci.rerun` | `commit` | `rerun`: the runs of that head whose red jobs were rerun; with no red run, `no_encontrado`. The pull request keeper asks for it on a flaky red |
 | `queue.read` | optional `repos` (if not, the team's in `team-repos.json`) | the list of runs waiting or in progress, with who triggered each one and since when |
 | `deployments.read` | `entrada` (the pipeline or repo, its stages, the environment) and `entorno` | the deployments of that environment |
 | `branch-rules.read` | optional `branch` (if not, the repo's main branch) | `branch` and `approval`: that branch's minimum approval rule (`enabled`, `blocking`, `minimum`, `creatorVoteCounts`, `resetOnSourcePush`), or `null` if it has none; with several, the one that is missing the least |

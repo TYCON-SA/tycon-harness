@@ -632,8 +632,12 @@ and what it sees on each request.
   in (it dropped out of the queue or had auto-merge) and was left out after a push goes back into the queue if it is
   approved, clean and green. A request that never asked to go in is never queued: queuing it for the first time is the
   coordinator's job.
-- **Phase 1.** It watches and reports; it does not push yet. Bringing main in on its own and rerunning a flaky red come
-  later.
+- **What it fixes on its own.** A request that is behind its target and does not conflict gets the target brought in on
+  the platform. If the request carries a control change record, it does not: it reports instead, because bringing main
+  in requires signing again, and signing is the owner's. On a red, it reads why in the CI log. If the owner's record is
+  missing, it reports with the command that asks for it. A red no job explains (flaky) is rerun once per head, and
+  reported if it fails again. A red of the request itself is reported with its reason. A conflict is never touched.
+  Caps: one per request per hour and three per pass.
 
 ## The owner's signatures
 

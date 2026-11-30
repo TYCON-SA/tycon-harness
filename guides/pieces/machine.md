@@ -142,7 +142,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 ## scripts/tools/pr-keeper.js
 
-**Qué es:** El cuidador de pedidos de la máquina: un solo proceso que cada 9 minutos lee los pedidos abiertos de los repos del arnés, deja un estado por pedido y avisa a la coordinadora cuando uno choca, quedó atrás de su destino o tiene sus comprobaciones o su análisis de seguridad en rojo.
+**Qué es:** El cuidador de pedidos de la máquina: un solo proceso que cada 9 minutos lee los pedidos abiertos de los repos del arnés, deja un estado por pedido y avisa a la coordinadora cuando uno choca, quedó atrás de su destino o tiene sus comprobaciones o su análisis de seguridad en rojo. Lo mecánico lo arregla solo, con topes: trae el destino a un pedido atrasado sin constancia y relanza una vez un rojo que la CI no explica.
 
 **Por qué existe:** Después de abrir un pedido nadie lo mira hasta que alguien se acuerda, y cada aviso leía la red por su cuenta. Con el cuidador hay una sola lectura: el aviso de arranque, el turno de la coordinadora y `pr-wait` leen su estado. Cada aviso sale una vez por pedido, causa y punta, y dice qué hacer.
 

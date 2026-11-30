@@ -41,6 +41,10 @@ const conFoto = (w, prs, ok = true) => async () => {
     lecturas: { [REPO]: ok ? { ok: true, value: prs } : { ok: false, reason: 'no_medido', detail: 'la red' } } }));
 };
 const sinLeer = async () => { throw new Error('no debía leer'); };
+// las operaciones con que arregla, de mentira: por defecto, una plataforma que no las tiene (avisa sin arreglar)
+const NO_SOPORTADO = async () => ({ ok: false, reason: 'no_soportado', detail: 'de prueba' });
+const sinArreglos = { files: NO_SOPORTADO, update: NO_SOPORTADO, why: NO_SOPORTADO, rerun: NO_SOPORTADO };
+const pasar = (o) => K.pass({ ops: sinArreglos, ...o });
 
 /** Un cuidador vivo en la casa: este mismo proceso, latiendo recién. */
 function cuidadorVivo(w, extra = {}) {
@@ -50,7 +54,7 @@ function cuidadorVivo(w, extra = {}) {
 
 test('PrKeeper_Pass_WritesOneStatePerOpenPr', async () => {
   const w = mundo();
-  const r = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(7), pr(8, { draft: true })]), readOne: sinLeer });
+  const r = await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(7), pr(8, { draft: true })]), readOne: sinLeer });
   assert.ok(r.ok, r.problems.join(' · '));
   assert.strictEqual(r.open, 2);
   const e = JSON.parse(fs.readFileSync(K.archivoDe(w.home, REPO, 7), 'utf8'));
@@ -62,24 +66,24 @@ test('PrKeeper_Pass_WritesOneStatePerOpenPr', async () => {
 test('PrKeeper_Notices_OncePerPrCauseAndHead', async () => {
   const w = mundo();
   const choca = [pr(7, { mergeState: 'conflict', ciState: 'FAILURE' })];
-  const r1 = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, choca), readOne: sinLeer });
+  const r1 = await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, choca), readOne: sinLeer });
   assert.strictEqual(r1.notices, 2);
   const lineas = K.takeNotices({ home: w.home });
   assert.strictEqual(lineas.length, 2, lineas.join('\n'));
   assert.match(lineas[0], /pedido 7 \(harness\) choca con su destino: traé main a su rama y resolvé el choque · wt\/7$/);
   assert.match(lineas[1], /pedido 7 \(harness\) tiene sus comprobaciones en rojo: mirá qué comprobación falló en su punta · wt\/7$/);
   // la misma causa con la misma punta no se repite
-  const r2 = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, choca), readOne: sinLeer });
+  const r2 = await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, choca), readOne: sinLeer });
   assert.strictEqual(r2.notices, 0);
   assert.deepStrictEqual(K.takeNotices({ home: w.home }), []);
   // con una punta nueva y la misma causa, es otra noticia
-  const r3 = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(7, { mergeState: 'conflict', sourceCommit: 'b'.repeat(40) })]), readOne: sinLeer });
+  const r3 = await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(7, { mergeState: 'conflict', sourceCommit: 'b'.repeat(40) })]), readOne: sinLeer });
   assert.strictEqual(r3.notices, 1);
 });
 
 test('PrKeeper_Notices_BehindAndCodeql', async () => {
   const w = mundo();
-  await K.pass({ home: w.home, tree: w.tree, readOne: sinLeer,
+  await pasar({ home: w.home, tree: w.tree, readOne: sinLeer,
     refresh: conFoto(w, [pr(9, { mergeStatus: 'BEHIND', codeScanning: { estado: 'rojo', motivo: 'una alerta abierta' } })]) });
   const lineas = K.takeNotices({ home: w.home });
   assert.match(lineas[0], /pedido 9 \(harness\) le falta lo último de su destino: traé main a su rama · wt\/9$/);
@@ -88,29 +92,29 @@ test('PrKeeper_Notices_BehindAndCodeql', async () => {
 
 test('PrKeeper_DraftOrBot_NoNotice', async () => {
   const w = mundo();
-  const r = await K.pass({ home: w.home, tree: w.tree, readOne: sinLeer, refresh: conFoto(w, [
+  const r = await pasar({ home: w.home, tree: w.tree, readOne: sinLeer, refresh: conFoto(w, [
     pr(10, { draft: true, mergeState: 'conflict' }), pr(11, { author: 'dependabot[bot]', ciState: 'FAILURE' })]) });
   assert.strictEqual(r.notices, 0);
 });
 
 test('PrKeeper_GonePr_ReadAndRecordedMerged', async () => {
   const w = mundo();
-  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(12)]), readOne: sinLeer });
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(12)]), readOne: sinLeer });
   const leidos = [];
-  const r = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, []),
+  const r = await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, []),
     readOne: async (repo, n) => { leidos.push(`${repo.org}/${repo.repo}#${n}`); return { ok: true, value: { state: 'merged', mergeCommit: 'c'.repeat(40) } }; } });
   assert.deepStrictEqual(leidos, ['acme/harness#12']);
   assert.strictEqual(r.closed, 1);
   const e = JSON.parse(fs.readFileSync(K.archivoDe(w.home, REPO, 12), 'utf8'));
   assert.strictEqual(e.state, 'merged');
   // la próxima vuelta no lo vuelve a leer
-  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: sinLeer });
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: sinLeer });
 });
 
 test('PrKeeper_GonePr_ReadFails_StaysOpenAndSaysSo', async () => {
   const w = mundo();
-  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(13)]), readOne: sinLeer });
-  const r = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: async () => ({ ok: false, reason: 'red', detail: 'sin red' }) });
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(13)]), readOne: sinLeer });
+  const r = await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: async () => ({ ok: false, reason: 'red', detail: 'sin red' }) });
   assert.strictEqual(r.ok, false);
   assert.match(r.problems.join(' · '), /pedido 13 \(harness\): no pude leer si entró \(sin red\)/);
   assert.strictEqual(JSON.parse(fs.readFileSync(K.archivoDe(w.home, REPO, 13), 'utf8')).state, 'open');
@@ -118,8 +122,8 @@ test('PrKeeper_GonePr_ReadFails_StaysOpenAndSaysSo', async () => {
 
 test('PrKeeper_FailedRead_NoMeasureNoChange', async () => {
   const w = mundo();
-  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(14)]), readOne: sinLeer });
-  const r = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [], false), readOne: sinLeer });
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(14)]), readOne: sinLeer });
+  const r = await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [], false), readOne: sinLeer });
   assert.strictEqual(r.ok, false);
   assert.match(r.problems[0], /harness: la red/);
   assert.strictEqual(JSON.parse(fs.readFileSync(K.archivoDe(w.home, REPO, 14), 'utf8')).state, 'open');
@@ -137,7 +141,7 @@ test('PrKeeper_Alive_NeedsLiveProcessAndRecentBeat', () => {
 
 test('PrKeeper_PrState_OnlyFromALiveKeeperThatSawItRecently', async () => {
   const w = mundo();
-  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(15)]), readOne: sinLeer });
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(15)]), readOne: sinLeer });
   assert.strictEqual(K.prState({ home: w.home, repo: REPO, number: 15 }), null, 'sin cuidador vivo');
   cuidadorVivo(w);
   assert.strictEqual(K.prState({ home: w.home, repo: REPO, number: 15 }).state, 'open');
@@ -168,7 +172,7 @@ test('PrKeeper_StaleRefresh_IsAFailedReadNotACurrentOne', async () => {
   fs.writeFileSync(path.join(stateDir(w.home), 'stuck-prs-photo.json'), JSON.stringify({ at: new Date(Date.now() - 20 * 60000).toISOString(), repos: [REPO],
     lecturas: { [REPO]: { ok: true, value: [pr(7, { mergeState: 'conflict' })] } } }));
   for (const refresh of [async () => {}, async () => { throw new Error('GitHub no contesta'); }]) {
-    const r = await K.pass({ home: w.home, tree: w.tree, refresh, readOne: sinLeer });
+    const r = await pasar({ home: w.home, tree: w.tree, refresh, readOne: sinLeer });
     assert.strictEqual(r.ok, false);
     assert.match(r.problems.join(' · '), /la lectura de esta vuelta no se hizo/);
     assert.strictEqual(r.open, 0);
@@ -179,14 +183,14 @@ test('PrKeeper_StaleRefresh_IsAFailedReadNotACurrentOne', async () => {
   assert.strictEqual(avisos.length, 2, avisos.join('\n'));
   for (const a of avisos) assert.match(a, /el cuidador de pedidos no pudo leer: .*la lectura de esta vuelta no se hizo/);
   assert.match(avisos[1], /la lectura se cayó \(GitHub no contesta\)/);
-  await K.pass({ home: w.home, tree: w.tree, refresh: async () => {}, readOne: sinLeer });
+  await pasar({ home: w.home, tree: w.tree, refresh: async () => {}, readOne: sinLeer });
   assert.strictEqual(K.takeNotices({ home: w.home }).length, 1, 'vuelve la primera falla después de otra distinta: es otra noticia');
 });
 
 test('PrKeeper_Notices_NeverDroppedOverTwenty', async () => {
   const w = mundo();
   const muchos = Array.from({ length: 25 }, (_, i) => pr(100 + i, { mergeState: 'conflict' }));
-  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, muchos), readOne: sinLeer });
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, muchos), readOne: sinLeer });
   const primero = K.takeNotices({ home: w.home });
   assert.strictEqual(primero.length, 21, primero.join('\n'));
   assert.match(primero[20], /\(\+5 avisos más del cuidador: salen en el próximo turno\)/);
@@ -198,15 +202,15 @@ test('PrKeeper_Notices_NeverDroppedOverTwenty', async () => {
 test('PrKeeper_RepoWithoutReading_SaysSo', async () => {
   const w = mundo();
   const sinRepo = async () => { fs.mkdirSync(stateDir(w.home), { recursive: true }); fs.writeFileSync(path.join(stateDir(w.home), 'stuck-prs-photo.json'), JSON.stringify({ at: new Date().toISOString(), repos: [], lecturas: {} })); };
-  const r1 = await K.pass({ home: w.home, tree: w.tree, refresh: sinRepo, readOne: sinLeer });
+  const r1 = await pasar({ home: w.home, tree: w.tree, refresh: sinRepo, readOne: sinLeer });
   assert.strictEqual(r1.ok, false);
   assert.match(r1.problems.join(' · '), /harness: la lectura no lo trae/);
   const noSoportado = async () => { fs.writeFileSync(path.join(stateDir(w.home), 'stuck-prs-photo.json'), JSON.stringify({ at: new Date().toISOString(), repos: [REPO], lecturas: { [REPO]: { ok: false, reason: 'no_soportado', detail: 'x' } } })); };
-  const r2 = await K.pass({ home: w.home, tree: w.tree, refresh: noSoportado, readOne: sinLeer });
+  const r2 = await pasar({ home: w.home, tree: w.tree, refresh: noSoportado, readOne: sinLeer });
   assert.match(r2.problems.join(' · '), /harness: su plataforma no lista pedidos, no lo miro/);
   // una lectura del repo que quedó en la foto aunque la foto ya no lo declara: no se toma
   const residual = async () => { fs.writeFileSync(path.join(stateDir(w.home), 'stuck-prs-photo.json'), JSON.stringify({ at: new Date().toISOString(), repos: [], lecturas: { [REPO]: { ok: true, value: [pr(30)] } } })); };
-  const r3 = await K.pass({ home: w.home, tree: w.tree, refresh: residual, readOne: sinLeer });
+  const r3 = await pasar({ home: w.home, tree: w.tree, refresh: residual, readOne: sinLeer });
   assert.match(r3.problems.join(' · '), /harness: la lectura no lo trae/);
   assert.strictEqual(r3.open, 0);
 });
@@ -217,7 +221,7 @@ test('PrKeeper_PhotoFromJustBeforeThePass_IsNotCurrent', async () => {
   fs.mkdirSync(stateDir(w.home), { recursive: true });
   fs.writeFileSync(path.join(stateDir(w.home), 'stuck-prs-photo.json'), JSON.stringify({ at: new Date(Date.now() - 500).toISOString(), repos: [REPO],
     lecturas: { [REPO]: { ok: true, value: [pr(31)] } } }));
-  const r = await K.pass({ home: w.home, tree: w.tree, refresh: async () => {}, readOne: sinLeer });
+  const r = await pasar({ home: w.home, tree: w.tree, refresh: async () => {}, readOne: sinLeer });
   assert.strictEqual(r.ok, false);
   assert.match(r.problems.join(' · '), /la lectura de esta vuelta no se hizo/);
   assert.strictEqual(r.open, 0);
@@ -225,20 +229,20 @@ test('PrKeeper_PhotoFromJustBeforeThePass_IsNotCurrent', async () => {
 
 test('PrKeeper_GonePrs_AtMostTenReadsPerPass', async () => {
   const w = mundo();
-  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, Array.from({ length: 15 }, (_, i) => pr(200 + i))), readOne: sinLeer });
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, Array.from({ length: 15 }, (_, i) => pr(200 + i))), readOne: sinLeer });
   let leidos = 0;
   const entro = async () => { leidos += 1; return { ok: true, value: { state: 'merged' } }; };
-  const r1 = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: entro });
+  const r1 = await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: entro });
   assert.strictEqual(leidos, 10, 'tope de lecturas por vuelta');
   assert.strictEqual(r1.closed, 10);
   assert.ok(r1.ok, 'los que no se leyeron esperan la próxima vuelta: no es una falla');
-  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: entro });
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: entro });
   assert.strictEqual(leidos, 15, 'la vuelta siguiente lee el resto');
 });
 
 test('PrKeeper_Notices_DeletedOnlyAfterDelivery', async () => {
   const w = mundo();
-  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(32, { mergeState: 'conflict' })]), readOne: sinLeer });
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(32, { mergeState: 'conflict' })]), readOne: sinLeer });
   const { lines, ack } = K.peekNotices({ home: w.home });
   assert.strictEqual(lines.length, 1);
   // un turno que se corta después de leerlos y antes de confirmar: siguen ahí
@@ -276,7 +280,7 @@ test('PrKeeper_PrWait_WithoutKeeper_ReadsAsBefore', async () => {
 
 test('PrKeeper_CoordinatorTurn_NoticesOnceAndLaunchCommand', async () => {
   const w = mundo();
-  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(16, { mergeState: 'conflict' })]), readOne: sinLeer });
+  await pasar({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(16, { mergeState: 'conflict' })]), readOne: sinLeer });
   const problemas = [];
   const l1 = C.keeperLines({ home: w.home, arnes: w.tree }, problemas);
   assert.deepStrictEqual(problemas, []);
@@ -333,4 +337,125 @@ test('PrKeeper_StartupNotice_UsesTheKeeperPhotoWithoutNetwork', () => {
   assert.match(r.stdout, /pedidos trabados: con la lectura del cuidador de hace 15 min/, r.stdout);
   assert.doesNotMatch(r.stdout, /no medido/, r.stdout);
   assert.ok(!fs.existsSync(path.join(stateDir(w.home), 'stuck-prs-refresh.lock')), 'no lanza la lectura de fondo');
+});
+
+// ── fase 2: lo que arregla solo ──
+
+/** Operaciones de mentira que anotan cada llamada; `x` reemplaza la respuesta de cada una. */
+function opsDePrueba(x = {}) {
+  const llamadas = [];
+  const op = (n, porDefecto) => async (repo, args) => { llamadas.push(`${n} ${JSON.stringify(args)}`); return x[n] || porDefecto; };
+  return { llamadas, ops: {
+    files: op('files', { ok: true, value: ['scripts/a.js'] }),
+    update: op('update', { ok: true, value: { updated: true } }),
+    why: op('why', { ok: true, value: { kind: 'azar', text: 'ningún trabajo en rojo dice por qué (Node 24 · checks)', jobs: [] } }),
+    rerun: op('rerun', { ok: true, value: { rerun: [11] } }),
+  } };
+}
+
+test('PrKeeper_Behind_BringsTheTargetOncePerHead', async () => {
+  const w = mundo();
+  const { llamadas, ops } = opsDePrueba();
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(40, { mergeStatus: 'BEHIND' })]), readOne: sinLeer });
+  assert.deepStrictEqual(llamadas, ['files {"number":40}', `update {"number":40,"expectedHead":"${'a'.repeat(40)}"}`]);
+  assert.match(K.takeNotices({ home: w.home })[0], /pedido 40 \(harness\) le faltaba lo último de su destino: lo traje a su rama \(lo hizo el cuidador/);
+  // la misma punta otra vez (antes de que la plataforma la mueva): no se repite
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(40, { mergeStatus: 'BEHIND' })]), readOne: sinLeer });
+  assert.strictEqual(llamadas.filter((l) => l.startsWith('update')).length, 1);
+});
+
+test('PrKeeper_Behind_WithAControlRecord_OnlyNotices', async () => {
+  const w = mundo();
+  const { llamadas, ops } = opsDePrueba({ files: { ok: true, value: ['.github/control-changes/2026-11-30-x.json', 'scripts/a.js'] } });
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(41, { mergeStatus: 'BEHIND' })]), readOne: sinLeer });
+  assert.ok(!llamadas.some((l) => l.startsWith('update')), 'con constancia no trae main');
+  assert.match(K.takeNotices({ home: w.home })[0], /pedido 41 \(harness\) le falta lo último de su destino y lleva constancia: traer main pide volver a firmar\. .*run-base-controls\.sh pending/);
+});
+
+test('PrKeeper_Behind_FilesUnreadable_DoesNotBringIt', async () => {
+  const w = mundo();
+  const { llamadas, ops } = opsDePrueba({ files: { ok: false, reason: 'red', detail: 'sin red' } });
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(42, { mergeStatus: 'BEHIND' })]), readOne: sinLeer });
+  assert.ok(!llamadas.some((l) => l.startsWith('update')), 'sin saber si lleva constancia, no lo trae');
+  assert.match(K.takeNotices({ home: w.home })[0], /no lo traigo solo porque no pude ver si lleva constancia \(sin red\)/);
+});
+
+test('PrKeeper_FlakyRed_RerunOnceThenNotices', async () => {
+  const w = mundo();
+  const { llamadas, ops } = opsDePrueba();
+  const rojo = [pr(43, { ciState: 'FAILURE' })];
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, rojo), readOne: sinLeer });
+  assert.deepStrictEqual(llamadas.filter((l) => l.startsWith('rerun')), [`rerun {"commit":"${'a'.repeat(40)}"}`]);
+  assert.match(K.takeNotices({ home: w.home })[0], /pedido 43 \(harness\) tenía un rojo que la CI no explica .*: relancé lo que falló/);
+  // corre de nuevo, y vuelve a salir en rojo con la misma punta: no se relanza otra vez, se avisa
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(43, { ciState: 'PENDING' })]), readOne: sinLeer });
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, rojo), readOne: sinLeer });
+  assert.strictEqual(llamadas.filter((l) => l.startsWith('rerun')).length, 1, 'una vez por punta');
+  const avisos = K.takeNotices({ home: w.home });
+  assert.strictEqual(avisos.length, 1, avisos.join('\n'));
+  assert.match(avisos[0], /pedido 43 \(harness\) volvió a salir en rojo después de relanzarlo: no es azar, miralo/);
+});
+
+test('PrKeeper_RedOfThePr_NoticesWhyAndNeverReruns', async () => {
+  const w = mundo();
+  for (const [n, kind, text, espera] of [
+    [44, 'suites', 'en rojo: x.test.js', /pedido 44 \(harness\) tiene un rojo del pedido: en rojo: x\.test\.js/],
+    [45, 'constancia', 'falta la constancia', /pedido 45 \(harness\) tiene la CI en rojo porque falta la constancia del dueño: en su copia, bash scripts\/ci\/run-base-controls\.sh pending/],
+  ]) {
+    const { llamadas, ops } = opsDePrueba({ why: { ok: true, value: { kind, text, jobs: [] } } });
+    await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(n, { ciState: 'FAILURE' })]), readOne: sinLeer });
+    assert.ok(!llamadas.some((l) => l.startsWith('rerun')), `${kind}: no se relanza`);
+    assert.match(K.takeNotices({ home: w.home })[0], espera);
+  }
+});
+
+test('PrKeeper_Fixes_CappedPerPassAndPerHour', async () => {
+  const w = mundo();
+  const { llamadas, ops } = opsDePrueba();
+  const atras = Array.from({ length: 5 }, (_, i) => pr(50 + i, { mergeStatus: 'BEHIND' }));
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, atras), readOne: sinLeer });
+  assert.strictEqual(llamadas.filter((l) => l.startsWith('update')).length, 3, 'tres por vuelta');
+  // una punta nueva del mismo pedido dentro de la hora: espera
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(50, { mergeStatus: 'BEHIND', sourceCommit: 'c'.repeat(40) })]), readOne: sinLeer });
+  assert.strictEqual(llamadas.filter((l) => l.startsWith('update')).length, 3, 'uno por pedido por hora');
+  // pasada la hora, sí
+  await pasar({ home: w.home, tree: w.tree, ops, now: Date.now() + 61 * 60000, refresh: conFoto(w, [pr(50, { mergeStatus: 'BEHIND', sourceCommit: 'c'.repeat(40) })]), readOne: sinLeer });
+  assert.strictEqual(llamadas.filter((l) => l.startsWith('update')).length, 4);
+});
+
+test('PrKeeper_Conflict_IsNeverFixed', async () => {
+  const w = mundo();
+  const { llamadas, ops } = opsDePrueba();
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(46, { mergeState: 'conflict', ciState: 'FAILURE' })]), readOne: sinLeer });
+  assert.deepStrictEqual(llamadas, [], 'un choque no lo arregla: lo decide una persona');
+});
+
+test('PrFixes_GithubConnector_WithToyGithub', async () => {
+  const d = tmp('prk-toy-');
+  const head = 'a'.repeat(40);
+  const st = path.join(d, 'st.json');
+  const registro = '2026-11-30T10:00:00.000Z ❌ base-controls: rojo — afloja un control sin la constancia del dueño';
+  fs.writeFileSync(st, JSON.stringify({
+    pulls: { [REPO]: [{ number: 5, state: 'open', head: { ref: 'wt/5', sha: head }, files: ['.github/control-changes/x.json', 'a.js'] }] },
+    runs: { [REPO]: [{ id: 11, head_sha: head, status: 'completed', conclusion: 'failure' }, { id: 12, head_sha: 'b'.repeat(40), status: 'completed', conclusion: 'failure' }] },
+    jobs: { 11: [{ id: 22, name: 'public-ci', conclusion: 'failure' }, { id: 21, name: 'Node 24 · checks', conclusion: 'failure' }] },
+    job_logs: { 21: registro, 22: 'nada que decir' },
+  }));
+  const P = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
+  const o = { env: { ...process.env, HOME: d, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: st }, repo: { platform: 'github', org: 'acme', repo: 'harness' } };
+  assert.deepStrictEqual((await P.run('change-request.files', { number: 5 }, o)).value, ['.github/control-changes/x.json', 'a.js']);
+  const por = await P.run('ci.why', { commit: head }, o);
+  assert.strictEqual(por.value.kind, 'constancia', JSON.stringify(por));
+  const mal = await P.run('change-request.update', { number: 5, expectedHead: 'b'.repeat(40) }, o);
+  assert.deepStrictEqual([mal.ok, mal.reason], [false, 'rechazado'], 'con otra punta no lo trae');
+  assert.strictEqual((await P.run('change-request.update', { number: 5, expectedHead: head }, o)).ok, true);
+  const otra = await P.run('ci.rerun', { commit: head }, o);
+  assert.deepStrictEqual(otra.value, { rerun: [11] }, 'sólo las corridas de esa punta');
+  const ya = JSON.parse(fs.readFileSync(st, 'utf8'));
+  assert.deepStrictEqual([ya.updated, ya.reruns], [[`${REPO}#5`], [11]]);
+  // un rojo que ningún trabajo explica es azar
+  fs.writeFileSync(st, JSON.stringify({ ...ya, runs: { [REPO]: [{ id: 13, head_sha: head, status: 'completed', conclusion: 'failure' }] }, jobs: { 13: [{ id: 31, name: 'Windows · all', conclusion: 'failure' }] }, job_logs: { 31: 'The runner has received a shutdown signal.' } }));
+  const azar = await P.run('ci.why', { commit: head }, o);
+  assert.strictEqual(azar.value.kind, 'azar', JSON.stringify(azar));
+  assert.match(azar.value.text, /Windows · all/);
 });

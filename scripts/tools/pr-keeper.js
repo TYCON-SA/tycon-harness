@@ -5,7 +5,7 @@
  *
  * Después de abrir un pedido, nadie lo mira hasta que alguien se acuerda: la caída de la cola, el choque con main o un
  * control en rojo se ven tarde. El cuidador mira cada pedido abierto de los repos del arnés hasta que entra o se cierra, y
- * avisa a la coordinadora una vez por pedido, por causa y por punta. Esta es la fase 1: mira y avisa, no empuja.
+ * avisa a la coordinadora una vez por pedido, por causa y por punta. Lo mecánico lo arregla solo, con topes (abajo).
  *
  * UNA SOLA LECTURA. Cada vuelta corre la lectura de fondo del aviso de arranque (`refrescar` de
  * scripts/hooks/stuck-pr-notice.js: la lista de pedidos abiertos de cada repo por la capa de plataforma, la cola, las
@@ -24,6 +24,17 @@
  *   behind     le falta lo último de su destino (la regla de la rama pide estar al día)
  *   ci-red     sus comprobaciones de la punta están en rojo
  *   codeql     su análisis de seguridad está en rojo
+ * LO QUE ARREGLA SOLO (fase 2), con la capa de plataforma y sin correr nada en la máquina:
+ *   · le falta lo último de su destino y no choca: lo trae en la plataforma (`change-request.update`, sólo con la punta
+ *     que vio). Si el pedido lleva una constancia de cambio de control (`.github/control-changes/`), no: traerlo cambia
+ *     la huella y pide volver a firmar, y la firma es del dueño: avisa con el comando que la pide;
+ *   · sus comprobaciones en rojo: lee por qué en el registro de la CI (`ci.why`). Si falta la constancia del dueño, avisa
+ *     con el comando que la pide. Si ningún trabajo en rojo dice por qué (un rojo por azar: la máquina, un corte, la red)
+ *     relanza lo que falló (`ci.rerun`), una vez por punta; si vuelve a salir en rojo, avisa que lo mire una persona. Un
+ *     rojo que el informe explica (suites, controles, un paso) es del pedido: avisa con el motivo.
+ *   Topes: un arreglo por pedido por hora, tres por vuelta en toda la máquina, y cada uno una sola vez por punta. Cada
+ *   intento se anota antes de hacerlo (`fixes.json`): uno que se corta no se repite. Nunca encola ni mezcla.
+ *
  * Las caídas de la cola y los listos sin encolar ya salen en cada turno de la coordinadora: no se repiten acá. Un aviso
  * sale una vez por `<repo>#<número>:<causa>@<punta>`; una punta nueva con la misma causa es otra noticia. Cada aviso es un
  * archivo en `notices/` hasta que el turno de la coordinadora lo entrega: de a 20 por turno, y lo que no entró sale en el
@@ -63,12 +74,19 @@ const SIN_COORDINADORA_MAX = 3;
 const POR_TURNO = 20;
 // los pedidos que dejaron de estar abiertos que se leen uno por uno en una vuelta; los demás, en la siguiente
 const CERRADOS_POR_VUELTA = 10;
+// los arreglos: tres por vuelta, uno por pedido por hora
+const ARREGLOS_POR_VUELTA = 3;
+const ARREGLO_CADA_MS = 3600000;
+// la carpeta de las constancias de cambio de control: un pedido que la toca pide firmar de nuevo si cambia su base
+const CONSTANCIAS = '.github/control-changes/';
+const PENDING = 'bash scripts/ci/run-base-controls.sh pending --root . --base origin/main --range origin/main...HEAD';
 const DIA_MS = 24 * 3600000;
 
 const dirDe = (home) => path.join(stateDir(home), 'pr-keeper');
 const latidoDe = (home) => path.join(dirDe(home), 'keeper.json');
 const prsDe = (home) => path.join(dirDe(home), 'prs');
 const avisosDe = (home) => path.join(dirDe(home), 'notices');
+const arreglosDe = (home) => path.join(dirDe(home), 'fixes.json');
 const enviadosDe = (home) => path.join(dirDe(home), 'sent.json');
 const puestoDe = (home) => path.join(dirDe(home), 'keeper.lock');
 const fotoDe = (home) => path.join(stateDir(home), 'stuck-prs-photo.json');
@@ -131,7 +149,7 @@ function alive({ home = os.homedir(), now = Date.now(), vivo = procesoVivo } = {
 }
 
 // Qué hacer con cada causa. El núcleo dice qué se hace; el comando de cada plataforma es de su conector
-// (guides/constitution.md), y lo trae la fase 2 junto con la operación que trae main.
+// (guides/constitution.md): lo mecánico lo hace el cuidador con las operaciones de la capa (`arreglar`).
 const SEGUIR = {
   conflict: (p) => `traé ${limpio(p.baseBranch || 'main', 60)} a su rama y resolvé el choque`,
   behind: (p) => `traé ${limpio(p.baseBranch || 'main', 60)} a su rama`,
@@ -194,11 +212,81 @@ function leerUno(repo, number, tree) {
   return platform.run('change-request.read', { number }, { env: process.env, repo, tree });
 }
 
+/** Las operaciones con que arregla, por la capa de plataforma: cada una `(repo, args) => resultado del contrato`. */
+function opsDe(tree) {
+  const platform = () => require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
+  const op = (nombre) => (repo, args) => platform().run(nombre, args, { env: process.env, repo, tree });
+  return { files: op('change-request.files'), update: op('change-request.update'), why: op('ci.why'), rerun: op('ci.rerun') };
+}
+
+const detalleDe = (x) => limpio((x && (x.detail || x.reason)) || 'sin respuesta', 160);
+
+/**
+ * Los arreglos de un pedido abierto en esta vuelta: devuelve `{ lineas: { <causa>: renglón }, extras: [[clave, renglón]] }`
+ * para los avisos, y anota cada intento en `arreglos` antes de hacerlo. `cupo` es `{ quedan }`, compartido en la vuelta.
+ */
+async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo }) {
+  const lineas = {};
+  const extras = [];
+  const k = `${clave}#${e.number}`;
+  const nombre = `pedido ${e.number} (${limpio(repo.repo, 60)})`;
+  const rama = limpio(p.sourceBranch, 120);
+  const reg = arreglos[k] && typeof arreglos[k] === 'object' ? arreglos[k] : (arreglos[k] = {});
+  const puede = () => cupo.quedan > 0 && !(now - Date.parse(reg.lastAt || 0) < ARREGLO_CADA_MS);
+  const anotar = (que) => { reg[que] = e.head; reg.lastAt = new Date(now).toISOString(); cupo.quedan -= 1; };
+  // relanzado y otra vez corriendo: si después vuelve a salir en rojo, ya no es azar
+  if (reg.rerun === e.head && ['PENDING', 'EXPECTED'].includes(String(p.ciState || '').toUpperCase())) reg.rerunRunning = e.head;
+  if (e.causes.includes('behind')) {
+    let archivos;
+    try { archivos = await ops.files(repo, { number: e.number }); } catch (err) { archivos = { ok: false, detail: err.message }; }
+    // una plataforma sin la operación avisa como siempre, sin arreglar
+    if (archivos && archivos.reason === 'no_soportado') { /* el aviso de siempre */ } else if (!archivos || !archivos.ok || !Array.isArray(archivos.value)) {
+      lineas.behind = `${nombre} le falta lo último de su destino; no lo traigo solo porque no pude ver si lleva constancia (${detalleDe(archivos)}): traé ${limpio(p.baseBranch || 'main', 60)} a su rama · ${rama}`;
+    } else if (archivos.value.some((f) => String(f).startsWith(CONSTANCIAS))) {
+      lineas.behind = `${nombre} le falta lo último de su destino y lleva constancia: traer ${limpio(p.baseBranch || 'main', 60)} pide volver a firmar. Traelo en su copia y pedí la firma con ${PENDING} · ${rama}`;
+    } else if (reg.update === e.head) {
+      lineas.behind = `${nombre} le falta lo último de su destino y ya intenté traerlo con esta punta: traelo a mano · ${rama}`;
+    } else if (puede()) {
+      anotar('update');
+      let r;
+      try { r = await ops.update(repo, { number: e.number, expectedHead: e.head }); } catch (err) { r = { ok: false, detail: err.message }; }
+      lineas.behind = r && r.ok
+        ? `${nombre} le faltaba lo último de su destino: lo traje a su rama (lo hizo el cuidador; corre su CI de nuevo) · ${rama}`
+        : `${nombre} le falta lo último de su destino y no pude traerlo (${detalleDe(r)}): traelo a mano · ${rama}`;
+    }
+  }
+  if (e.causes.includes('ci-red') && !e.causes.includes('behind') && !e.causes.includes('conflict')) {
+    let por;
+    try { por = await ops.why(repo, { commit: e.head }); } catch (err) { por = { ok: false, detail: err.message }; }
+    const v = por && por.ok && por.value ? por.value : null;
+    if (v && v.kind === 'constancia') {
+      lineas['ci-red'] = `${nombre} tiene la CI en rojo porque falta la constancia del dueño: en su copia, ${PENDING}, y pedí la firma · ${rama}`;
+    } else if (v && v.kind === 'azar') {
+      if (reg.rerunRunning === e.head) {
+        extras.push([`${k}:ci-red-again@${e.head}`, `${nombre} volvió a salir en rojo después de relanzarlo: no es azar, miralo (${limpio(v.text, 120)}) · ${rama}`]);
+        lineas['ci-red'] = null;
+      } else if (reg.rerun === e.head) {
+        lineas['ci-red'] = null;
+      } else if (puede()) {
+        anotar('rerun');
+        let r;
+        try { r = await ops.rerun(repo, { commit: e.head }); } catch (err) { r = { ok: false, detail: err.message }; }
+        lineas['ci-red'] = r && r.ok
+          ? `${nombre} tenía un rojo que la CI no explica (${limpio(v.text, 120)}): relancé lo que falló (lo hizo el cuidador) · ${rama}`
+          : `${nombre} tiene un rojo que la CI no explica (${limpio(v.text, 120)}) y no pude relanzarlo (${detalleDe(r)}) · ${rama}`;
+      }
+    } else if (v) {
+      lineas['ci-red'] = `${nombre} tiene un rojo del pedido: ${limpio(v.text, 200)} · ${rama}`;
+    }
+  }
+  return { lineas, extras };
+}
+
 /**
  * Una vuelta: la lectura única, el estado de cada pedido y los avisos nuevos. `refresh` y `readOne` se pasan en las
  * pruebas. `{ ok, problems, open, closed, notices }`.
  */
-async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON_TREE || ROOT), now = Date.now(), refresh, readOne = leerUno } = {}) {
+async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON_TREE || ROOT), now = Date.now(), refresh, readOne = leerUno, ops } = {}) {
   const SPN = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js'));
   const problems = [];
   const declarados = SPN.reposDelArnes(tree);
@@ -236,6 +324,13 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
   let abiertos = 0;
   let cerrados = 0;
   let lecturasDeCerrados = 0;
+  const conQue = ops || opsDe(tree);
+  const leidos = leerJson(arreglosDe(home));
+  const arreglos = leidos && typeof leidos === 'object' && !Array.isArray(leidos) ? leidos : {};
+  const cupo = { quedan: ARREGLOS_POR_VUELTA };
+  // cada intento queda anotado antes de hacerlo: si no se puede anotar, no se arregla nada en esta vuelta
+  const guardarArreglos = () => { try { escribirJson(arreglosDe(home), arreglos); return true; } catch (err) { problems.push(`no pude anotar los arreglos (${err.code || err.message})`); return false; } };
+  if (!guardarArreglos()) cupo.quedan = 0;
   for (const repo of declarados.repos) {
     const clave = claveDe(repo);
     // una lectura que quedó en la foto sin que la foto declare el repo es de otra vuelta
@@ -251,10 +346,26 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
       const e = estadoAbierto(clave, p, now);
       escribirJson(archivoDe(home, clave, p.number), e);
       abiertos += 1;
+      let hecho = { lineas: {}, extras: [] };
+      // también sin causas, si tiene un arreglo anotado: así ve que lo relanzado volvió a correr
+      if (!e.draft && !esBot(p.author) && (e.causes.length || arreglos[`${clave}#${e.number}`])) {
+        const antes = JSON.stringify(arreglos);
+        try { hecho = await arreglar({ repo, clave, p, e, now, ops: conQue, arreglos, cupo }); } catch (err) { problems.push(`pedido ${e.number}: el arreglo se cayó (${limpio(err.message, 120)})`); }
+        if (JSON.stringify(arreglos) !== antes) guardarArreglos();
+      }
       for (const causa of e.causes) {
-        try { avisar(`${clave}#${e.number}:${causa}@${e.head}`, lineaDe(repo, p, causa)); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
+        const linea = Object.prototype.hasOwnProperty.call(hecho.lineas, causa) ? hecho.lineas[causa] : lineaDe(repo, p, causa);
+        if (linea === null) { vigentes.add(`${clave}#${e.number}:${causa}@${e.head}`); continue; }
+        try { avisar(`${clave}#${e.number}:${causa}@${e.head}`, linea); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
+      }
+      for (const [k, linea] of hecho.extras) {
+        try { avisar(k, linea); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
       }
     }
+    // los arreglos anotados de los que ya no están abiertos se olvidan
+    const antesDeOlvidar = Object.keys(arreglos).length;
+    for (const k of Object.keys(arreglos)) if (k.startsWith(`${clave}#`) && !vistos.has(Number(k.slice(clave.length + 1)))) delete arreglos[k];
+    if (Object.keys(arreglos).length !== antesDeOlvidar) guardarArreglos();
     // los que ya no están abiertos: entraron o se cerraron. Se lee cada uno; si no se puede, sigue como estaba
     for (const [n, e] of Object.entries(guardados)) {
       if (vistos.has(Number(n))) continue;

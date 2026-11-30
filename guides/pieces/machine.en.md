@@ -142,7 +142,7 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 ## scripts/tools/pr-keeper.js
 
-**What it is:** The machine's pull request keeper: one process that every 9 minutes reads the open requests of the harness repos, keeps one state per request, and tells the coordinator when one conflicts, is behind its target, or has red checks or a red security analysis.
+**What it is:** The machine's pull request keeper: one process that every 9 minutes reads the open requests of the harness repos, keeps one state per request, and tells the coordinator when one conflicts, is behind its target, or has red checks or a red security analysis. It fixes the mechanical part on its own, with caps: it brings the target into a request that is behind and has no control change record, and reruns once a red the CI does not explain.
 
 **Why it exists:** After a request is opened, nobody looks at it until someone remembers, and each notice read the network on its own. With the keeper there is one reading: the startup notice, the coordinator's turn and `pr-wait` read its state. Each notice is reported once per request, cause and head, and says what to do.
 

@@ -234,8 +234,8 @@ controles que no terminan a tiempo son `no_medido`, nunca «entró».
 |---|---|---|
 | `assigned.list` | nada | una fila por persona asignada: `tipo`, `id`, `titulo`, `estado`, `asignado`, `enlace` |
 | `ci.read` | `branch` o `commit` | `state` (`succeeded`, `failed`, `running` o `none`) y `stages`: cada control con su conclusión |
-| `ci.why` | `commit` | `kind` y `text`: por qué salió en rojo la CI de esa punta, del registro de sus trabajos (`constancia`, `controles`, `suites`, `paso`, o `azar` si ninguno dice por qué), y `jobs`; sin corrida en rojo, `no_encontrado` |
-| `ci.rerun` | `commit` | `rerun`: las corridas de esa punta cuyos trabajos en rojo se relanzaron; sin ninguna en rojo, `no_encontrado`. Lo pide el cuidador de pedidos con un rojo por azar |
+| `ci.why` | `commit` | `kind` y `text`: por qué salió en rojo la CI de esa punta, del registro de sus trabajos (`constancia`, `controles`, `suites`, `paso`, o `azar` si ninguno dice por qué), y `jobs`; sin ejecución en rojo, `no_encontrado` |
+| `ci.rerun` | `commit` | `rerun`: las ejecuciones de esa punta cuyos trabajos en rojo se relanzaron; sin ninguna en rojo, `no_encontrado`. Lo pide el cuidador de pedidos con un rojo por azar |
 | `queue.read` | opcional `repos` (si no, los del equipo en `team-repos.json`) | la lista de ejecuciones esperando o en curso, con quién disparó cada una y desde cuándo |
 | `deployments.read` | `entrada` (el pipeline o repo, sus etapas, el entorno) y `entorno` | los despliegues de ese entorno |
 | `branch-rules.read` | opcional `branch` (si no, la rama principal del repo) | `branch` y `approval`: la regla de aprobación mínima de esa rama (`enabled`, `blocking`, `minimum`, `creatorVoteCounts`, `resetOnSourcePush`), o `null` si no tiene; con varias, la que menos le falta |
