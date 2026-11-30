@@ -102,12 +102,15 @@ const NOT_DRAFT = 'github.event.pull_request.draft != true';
 const JOB_IF = `${NOT_DRAFT} && (${AFTER_QUEUE})`;
 /**
  * Los trabajos que no corren en un pedido: su `if:` los saltea antes de pedir máquina (en un pedido, aun terminando al
- * instante, cada uno esperaba de 15 a 20 minutos una máquina de GitHub). Corren enteros en la cola y en el push a main
+ * instante, cada uno esperaba de 15 a 20 minutos una máquina de la plataforma). Corren enteros en la cola y en el push a main
  * que no hizo la cola; el veredicto acepta «salteado» sólo para ellos y sólo en un pedido. Un pedido nunca es borrador
  * acá: la condición ya lo deja afuera.
  */
 const QUEUE_ONLY_JOBS = ['installer-floor', 'windows'];
-const QUEUE_ONLY_IF = `github.event_name != 'pull_request' && (${AFTER_QUEUE})`;
+// la variable del evento es la misma de la condición de la cola (su primer tramo): así el nombre de la plataforma no se
+// escribe otra vez en el núcleo
+const EVENT_NAME = AFTER_QUEUE.split(' ')[0];
+const QUEUE_ONLY_IF = `${EVENT_NAME} != 'pull_request' && (${AFTER_QUEUE})`;
 /** El disparador de un pedido: los de siempre más `ready_for_review`, que corre todo al sacarlo del borrador. */
 const PR_TYPES = ['opened', 'synchronize', 'reopened', 'ready_for_review'];
 
@@ -260,13 +263,12 @@ const SHAPE = [
   '        env:',
   "          RESULTS: ${{ join(needs.*.result, ' ') }}",
   '          CHECKS: ${{ needs.checks.result }}',
-  '          EVENT: ${{ github.event_name }}',
   '          DRAFT: ${{ github.event.pull_request.draft == true }}',
   '        run: |',
   '          if [ "${DRAFT}" = "true" ]; then echo "::error::pedido en borrador: la CI no corrió; corre entera al sacarlo del borrador"; exit 1; fi',
   '          echo "resultados: ${RESULTS}"',
   '          [ -n "${RESULTS}" ] || exit 1',
-  '          if [ "${EVENT}" = "pull_request" ]; then',
+  '          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then',
   '            [ "${CHECKS}" = "success" ] || exit 1',
   '            for r in ${RESULTS}; do',
   '              [ "${r}" = "success" ] || [ "${r}" = "skipped" ] || exit 1',

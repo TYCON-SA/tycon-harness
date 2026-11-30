@@ -902,7 +902,7 @@ else
   altered "en main un push corta la corrida del anterior" "=shape" 'return t.replace("cancel-in-progress: ${{ github.ref != \x27refs/heads/main\x27 }}", "cancel-in-progress: true");'
   altered "el piso del instalador pide máquina en un pedido" "after-queue" 'return t.replace(/^(  installer-floor:\n    name: .*\n)    if: .*$/m, "$1    if: github.event.pull_request.draft != true && (github.event_name != \x27push\x27 || github.actor != \x27github-merge-queue[bot]\x27)");'
   altered "un trabajo de la matriz deja de correr en un pedido" "after-queue" 'return t.replace(/^    if: github\.event\.pull_request\.draft != true && /m, "    if: github.event_name != \x27pull_request\x27 && ");'
-  altered "el veredicto acepta salteado fuera de un pedido" "=shape" 'return t.replace("if [ \"${EVENT}\" = \"pull_request\" ]; then", "if true; then");'
+  altered "el veredicto acepta salteado fuera de un pedido" "=shape" 'return t.replace("if [ \"${GITHUB_EVENT_NAME}\" = \"pull_request\" ]; then", "if true; then");'
   # el push a main que hace la cola al entrar un pedido no corre nada (la cola ya probó ese commit), y sólo
   # ése: cualquier otro push a main —el merge directo de un administrador— corre entero, y un pedido o la cola, igual
   altered "sin la condición de la cola en el job de la matriz" "after-queue" 'return t.replace(/^    if: github\.event\.pull_request\.draft .*\n/m, "");'
@@ -1046,7 +1046,7 @@ awk '/^      - name: Todos los jobs terminaron bien$/ { s = 1; next }
 grep -q 'DRAFT' "${T}/verdict.sh" || no "T28 no encuentro el bloque run del veredicto en ${CI_YML#${ROOT}/}"
 # verdict <draft> <evento> <checks> <installer-floor> <windows> [otro]: RESULTS es la junta, como `needs.*.result`
 verdict() {
-  DRAFT="$1" EVENT="$2" CHECKS="$3" RESULTS="$3 $4 $5${6:+ $6}" bash -e "${T}/verdict.sh" > "${T}/verdict.out" 2>&1; echo "$?"
+  DRAFT="$1" GITHUB_EVENT_NAME="$2" CHECKS="$3" RESULTS="$3 $4 $5${6:+ $6}" bash -e "${T}/verdict.sh" > "${T}/verdict.out" 2>&1; echo "$?"
 }
 is "T28 en borrador, con todo salteado, el veredicto es rojo" 1 "$(verdict true pull_request skipped skipped skipped)"
 grep -q 'borrador' "${T}/verdict.out" && ok "T28 el rojo del borrador dice que la CI corre al sacarlo del borrador" || no "T28 el rojo del borrador no lo explica: $(cat "${T}/verdict.out")"

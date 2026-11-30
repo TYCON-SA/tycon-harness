@@ -33,7 +33,7 @@
 #     commit que probó el pedido. `installer-floor` y los cuatro trabajos de `windows` no corren en un pedido: su `if:`
 #     los saltea antes de pedir máquina, y el veredicto acepta «salteado» sólo para ellos y sólo ahí. Corren enteros en la
 #     cola y en un push a main que no hizo la cola. En 245 corridas ninguno de los cinco frenó un pedido que no frenara
-#     también otra parte, y cada uno, aun terminando al instante, esperaba de 15 a 20 minutos una máquina de GitHub (el
+#     también otra parte, y cada uno, aun terminando al instante, esperaba de 15 a 20 minutos una máquina de la plataforma (el
 #     tope es de 20 trabajos a la vez). `controls-bench-base` corre en un pedido sólo si cambia un gancho, una
 #     biblioteca o un caso del banco (lo decide el public-ci.sh de la base). Lo que un administrador mergea salteándola
 #     la corre después, en main, sin que nada la corte (ver `concurrency`);
@@ -223,7 +223,6 @@ jobs:
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
           CHECKS: ${{ needs.checks.result }}
-          EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
           if [ "${DRAFT}" = "true" ]; then echo "::error::pedido en borrador: la CI no corrió; corre entera al sacarlo del borrador"; exit 1; fi
@@ -232,7 +231,7 @@ jobs:
           # en un pedido el piso del instalador y el ensayo de Windows no piden máquina (su `if:`): salen salteados. Ahí
           # cada resultado tiene que ser verde o salteado, y checks, verde; sólo esos dos pueden saltearse en un pedido que
           # no es borrador (la regla after-queue del control fija la condición de cada job)
-          if [ "${EVENT}" = "pull_request" ]; then
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
             [ "${CHECKS}" = "success" ] || exit 1
             for r in ${RESULTS}; do
               [ "${r}" = "success" ] || [ "${r}" = "skipped" ] || exit 1
