@@ -74,8 +74,8 @@ const enCarpeta = (sesion, carpeta, ts) => ({ ts, sessionId: sesion, repoPath: c
 // 🔴 Falla con: el número o la rama mal leídos del mensaje del merge (GitHub y Azure DevOps escriben distinto).
 test('OwnerCost_LeeElPedidoDelMensajeDelMerge', () => {
   assert.deepStrictEqual(oc.pedidoDelMensaje('Merge pull request #1255 from acme-org/wt/MB-F-nombres'), { numero: 1255, rama: 'wt/MB-F-nombres' });
-  assert.deepStrictEqual(oc.pedidoDelMensaje('Merge pull request 7281 from wt/A301-deuda into main'), { numero: 7281, rama: 'wt/A301-deuda' });
-  assert.deepStrictEqual(oc.pedidoDelMensaje('Merged PR 412: arreglo del login'), { numero: 412, rama: null });
+  assert.deepStrictEqual(oc.pedidoDelMensaje('Merge pull request 9137 from wt/acme-arreglo into main'), { numero: 9137, rama: 'wt/acme-arreglo' });
+  assert.deepStrictEqual(oc.pedidoDelMensaje('Merged PR 905: arreglo del ingreso'), { numero: 905, rama: null });
   assert.strictEqual(oc.pedidoDelMensaje('docs: un commit directo'), null);
 });
 
