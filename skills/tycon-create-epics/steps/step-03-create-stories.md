@@ -179,12 +179,12 @@ When story is approved:
 
   <!-- story-number -->
   ```bash
-  node "<the tycon-create-story skill directory>/scripts/story-number.js" next --repo "{stories_repo}" --epic {N} --specs "{stories_rel}"
+  node "<this skill's directory>/../tycon-create-story/scripts/story-number.js" next --repo "{stories_repo}" --epic {N} --specs "{stories_rel}"
   ```
 
   - Exit 0: its `next` is the number of the first story of the epic. The next stories of the same epic count up from
-    it (`next` + 1, + 2…) without calling it again: this session writes them, and the harness does not read the sprint
-    status on disk. Before using a number, check that neither the sprint status nor `{stories_dir}` has it.
+    it (`next` + 1, + 2…) without calling it again: this session writes them, and the script only counts the
+    sprint status that is already committed. Before using a number, check that neither the sprint status nor `{stories_dir}` has it.
   - Exit 3 (a doubt: a branch that names a number, a worktree it could not read, no remote): tell the user all its
     `doubts` once and ask ONE question for the whole epic: from which number it starts. Never pick one yourself, and
     never ask story by story.
@@ -200,6 +200,20 @@ When story is approved:
   rebuilds it in `main`); the story is listed only in `{epic_map}`, and tell the user once that it shows in the sprint
   status when its file is written.
 - **Never write a story file** (`story-{N}.{M}-*.md` or `{N}-{M}-*.md`): `tycon-create-story` writes it.
+- **Record where they are**: with the first story of the run, add one entry to `{stories_repo}/.tycon/epic-maps.json`
+  (create it if missing; never remove an entry), with the paths relative to `{stories_repo}` (they may start with `../`,
+  when the planning folder is outside the repo). `tycon-create-story` reads it to find these stories in any folder:
+
+  <!-- epic-maps -->
+  ```json
+  {
+    "maps": [
+      { "epic_map": "{epic_map relative to stories_repo}", "sprint_status": "{stories_rel}/sprint-status.yaml", "stories_dir": "{stories_rel}" }
+    ]
+  }
+  ```
+
+  With a generated story index, `"sprint_status": null`. If the same `epic_map` is already listed, leave it.
 
 ### 4. Epic Completion
 

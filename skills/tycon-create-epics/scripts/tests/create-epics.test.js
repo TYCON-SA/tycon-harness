@@ -86,7 +86,7 @@ test('T3 el número, con el comando del paso 3, no repite una historia recién e
     // la historia que la sesión acaba de escribir, sin commitear
     fs.writeFileSync(path.join(dir, 'story-1.2-ingreso.md'), HISTORIA('1.2', 'Ingreso'));
     const linea = comando
-      .replace('<the tycon-create-story skill directory>', STORY_NUMBER_DIR)
+      .replace("<this skill's directory>", SKILL)
       .replace('{stories_repo}', repo).replace('{N}', '1').replace('{stories_rel}', carpeta);
     const argv = linea.match(/"[^"]*"|\S+/g).map((a) => a.replace(/^"|"$/g, ''));
     assert.equal(argv[0], 'node');
@@ -97,35 +97,53 @@ test('T3 el número, con el comando del paso 3, no repite una historia recién e
   }
 });
 
-test('T4 lo que deja la skill (mapa y estado del sprint) lo toma tycon-create-story, y no hay archivo de historia', () => {
-  // el mapa con dos historias en el formato del paso 3, y las dos claves `backlog` que el paso 3 manda anotar
+test('T4 lo que deja la skill (mapa, estado y registro) lo toma tycon-create-story en las formas de repo de los productos', () => {
   const formato = bloque(path.join('steps', 'step-03-create-stories.md'), 'story-format');
   const historia = (n, titulo) => formato.replace('{N}.{M}', n).replace('{story_title}', titulo)
     .replace('{user_type}', 'visitante').replace('{capability}', 'registrarme').replace('{value_benefit}', 'tener cuenta')
     .replace('{precondition}', 'un email nuevo').replace('{action}', 'completo el formulario')
     .replace('{expected_outcome}', 'la cuenta queda creada').replace('{additional_criteria}', 'recibo un email');
+  const mapa = `# acme - Epic Breakdown\n\n## Epic 1: Cuentas\n\n${historia('1.1', 'Registro con email')}\n\n${historia('1.2', 'Ingreso')}\n`;
   const p3 = leer('steps', 'step-03-create-stories.md');
   assert.match(p3, /`\{N\}-\{M\}-\{slug\}: backlog`/, 'el paso 3 tiene que anotar cada historia como backlog');
   assert.match(p3, /Never write a story file/);
-  const d = tmp('salida');
-  try {
-    fs.mkdirSync(path.join(d, 'specs', 'planning-artifacts'), { recursive: true });
-    fs.writeFileSync(path.join(d, 'specs', 'planning-artifacts', 'epics.md'), `# acme - Epic Breakdown\n\n## Epic 1: Cuentas\n\n${historia('1.1', 'Registro con email')}\n\n${historia('1.2', 'Ingreso')}\n`);
-    fs.writeFileSync(path.join(d, 'specs', 'sprint-status.yaml'), 'development_status:\n  epic-1: backlog\n  1-1-registro-con-email: backlog\n  1-2-ingreso: backlog\n');
-    const r = spawnSync(process.execPath, [path.join(STORY_NUMBER_DIR, 'scripts', 'story-without-bmad.js'), 'mode', '--repo', d, '--this-repo'], { encoding: 'utf8', env: { ...process.env, HOME: d, USERPROFILE: d } });
-    assert.equal(r.status, 0, r.stderr);
-    const out = JSON.parse(r.stdout);
-    assert.equal(out.mode, 'epics', `tycon-create-story no ve las historias del mapa: ${r.stdout}`);
-    assert.deepEqual(out.backlog, ['1-1-registro-con-email', '1-2-ingreso']);
-    // el mapa no es una historia para el arnés: el lint no lo revisa como tal
-    const l = spawnSync(process.execPath, [LINT, path.join(d, 'specs', 'planning-artifacts', 'epics.md')], { encoding: 'utf8', cwd: d });
-    assert.equal(l.status, 0, `${l.stdout}${l.stderr}`);
-    assert.match(`${l.stdout}${l.stderr}`, /0 revisadas/);
-  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+  const registro = JSON.parse(bloque(path.join('steps', 'step-03-create-stories.md'), 'epic-maps'));
+  const entrada = registro.maps[0];
+  const formas = [
+    { nombre: 'todo en specs/', mapa: 'specs/planning-artifacts/epics.md', rel: 'specs' },
+    { nombre: 'historias en specs/epics/stories', mapa: 'specs/planning-artifacts/epics.md', rel: 'specs/epics/stories', antes: true },
+    { nombre: 'BMAD 7 con la salida fuera del repo', mapa: '../_bmad-output/initiative-cuentas/epic-map-cuentas.md', rel: 'specs' },
+    { nombre: 'índice generado', mapa: 'specs/epic-map-cuentas.md', rel: 'specs', generado: true },
+  ];
+  for (const f of formas) {
+    const padre = tmp('salida');
+    const d = path.join(padre, 'acme');
+    try {
+      const poner = (rel, texto) => { const a = path.resolve(d, rel); fs.mkdirSync(path.dirname(a), { recursive: true }); fs.writeFileSync(a, texto); };
+      poner(f.mapa, mapa);
+      if (f.antes) poner(`${f.rel}/story-1.0-base.md`, HISTORIA('1.0', 'Base'));
+      if (!f.generado) poner(`${f.rel}/sprint-status.yaml`, 'development_status:\n  epic-1: backlog\n  1-1-registro-con-email: backlog\n  1-2-ingreso: backlog\n');
+      const e = JSON.parse(JSON.stringify(entrada)
+        .replace('{epic_map relative to stories_repo}', f.mapa).replace(/\{stories_rel\}/g, f.rel));
+      if (f.generado) e.sprint_status = null;
+      poner('.tycon/epic-maps.json', JSON.stringify({ maps: [e] }));
+      const r = spawnSync(process.execPath, [path.join(STORY_NUMBER_DIR, 'scripts', 'story-without-bmad.js'), 'mode', '--repo', d, '--this-repo'], { encoding: 'utf8', env: { ...process.env, HOME: padre, USERPROFILE: padre } });
+      assert.equal(r.status, 0, `${f.nombre}: ${r.stderr}`);
+      const out = JSON.parse(r.stdout);
+      assert.equal(out.mode, 'epics', `${f.nombre}: tycon-create-story no ve las historias del mapa: ${r.stdout}`);
+      assert.deepEqual(out.backlog, ['1-1-registro-con-email', '1-2-ingreso'], f.nombre);
+      // el mapa no es una historia para el arnés: el lint no lo revisa como tal
+      const l = spawnSync(process.execPath, [LINT, path.resolve(d, f.mapa)], { encoding: 'utf8', cwd: d });
+      assert.equal(l.status, 0, `${l.stdout}${l.stderr}`);
+      assert.match(`${l.stdout}${l.stderr}`, /0 revisadas/);
+    } finally { fs.rmSync(padre, { recursive: true, force: true }); }
+  }
 });
 
-/** `**\/` = de cero a tres carpetas; `*` = cualquier cosa dentro de un nombre. */
-function buscar(raiz, patron) {
+/** `**\/` = de cero a tres carpetas; `*` = cualquier cosa dentro de un nombre; `!x` al final = sin carpetas que sigan `x`. */
+function buscar(raiz, patronEntero) {
+  const [patron, excluir] = patronEntero.split(/\s+!/);
+  const fuera = excluir ? new RegExp(`(^|/)${excluir.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*')}(/|$)`) : null;
   const partes = patron.split('/');
   const out = [];
   const paso = (dir, i) => {
@@ -152,7 +170,7 @@ function buscar(raiz, patron) {
     }
   };
   paso(raiz, 0);
-  return out;
+  return fuera ? out.filter((f) => !fuera.test(path.relative(raiz, f).split(path.sep).join('/'))) : out;
 }
 
 function busqueda() {
@@ -177,16 +195,21 @@ test('T5 la búsqueda del paso 1 encuentra los documentos de BMAD 7 (con y sin i
   for (const [nombre, [prd, arq, ux]] of Object.entries(casos)) {
     const raiz = tmp('docs');
     for (const f of [prd, arq, ux]) { fs.mkdirSync(path.dirname(path.join(raiz, f)), { recursive: true }); fs.writeFileSync(path.join(raiz, f), '# doc\n'); }
-    assert.deepEqual(encontrar(raiz, 'prd').map((f) => path.relative(raiz, f)), [prd], `${nombre}: PRD`);
-    assert.deepEqual(encontrar(raiz, 'architecture').map((f) => path.relative(raiz, f)), [arq], `${nombre}: arquitectura`);
-    assert.deepEqual(encontrar(raiz, 'ux').map((f) => path.relative(raiz, f)), [ux], `${nombre}: UX`);
+    const rel = (fs_) => fs_.map((f) => path.relative(raiz, f).split(path.sep).join('/'));
+    assert.deepEqual(rel(encontrar(raiz, 'prd')), [prd], `${nombre}: PRD`);
+    assert.deepEqual(rel(encontrar(raiz, 'architecture')), [arq], `${nombre}: arquitectura`);
+    assert.deepEqual(rel(encontrar(raiz, 'ux')), [ux], `${nombre}: UX`);
     fs.rmSync(raiz, { recursive: true, force: true });
   }
   // el PRD de una épica no se confunde con el de la iniciativa
   const raiz = tmp('docs-epica');
-  fs.mkdirSync(path.join(raiz, 'initiative-x', 'epic-a', 'prd-epic-a'), { recursive: true });
-  fs.writeFileSync(path.join(raiz, 'initiative-x', 'epic-a', 'prd-epic-a', 'prd-epic-a.md'), '# doc\n');
-  assert.deepEqual(encontrar(raiz, 'epic-prd').map((f) => path.relative(raiz, f)), [path.join('initiative-x', 'epic-a', 'prd-epic-a', 'prd-epic-a.md')]);
+  for (const f of ['initiative-x/prd-x/prd-x.md', 'initiative-x/epic-a/prd-epic-a/prd-epic-a.md']) {
+    fs.mkdirSync(path.dirname(path.join(raiz, f)), { recursive: true });
+    fs.writeFileSync(path.join(raiz, f), '# doc\n');
+  }
+  const rel = (fs_) => fs_.map((f) => path.relative(raiz, f).split(path.sep).join('/'));
+  assert.deepEqual(rel(encontrar(raiz, 'prd')), ['initiative-x/prd-x/prd-x.md'], 'el PRD de la iniciativa, sin el de la épica');
+  assert.deepEqual(rel(encontrar(raiz, 'epic-prd')), ['initiative-x/epic-a/prd-epic-a/prd-epic-a.md']);
   fs.rmSync(raiz, { recursive: true, force: true });
 });
 
@@ -197,6 +220,7 @@ test('T6 no depende de BMAD, y el mapa de épicas no pisa el índice generado ni
   assert.match(p1, /never `\{stories_repo\}\/specs\/epics\.md`/);
   assert.match(p1, /epics-intro\.md/);
   assert.match(p1, /never overwrite it/);
+  assert.match(p1, /`story_index` is `manual` and `\{planning_artifacts\}\/epics\.md` does not exist\*\*: `\{planning_artifacts\}\/epics\.md`/, 'el paso 1 tiene que nombrar el mapa');
   assert.match(p1, /highest epic number already used, plus one/);
   // nadie escribe `{planning_artifacts}/epics.md` fuera de la elección del paso 1
   for (const f of pasos()) {

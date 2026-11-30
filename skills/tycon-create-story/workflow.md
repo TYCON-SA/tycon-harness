@@ -25,11 +25,15 @@ node <this skill's directory>/scripts/story-without-bmad.js mode --repo {project
 
 - `{"mode":"bmad"}` → continue with «Configuration Loading» below, unchanged.
 - `{"mode":"epics",...}` → the repo has no BMAD 6 project, but `tycon-create-epics` left stories that exist only in an
-  epic map, listed as `backlog` in the sprint status. Continue with «Configuration Loading» below, but take the paths
-  from the script instead of `_bmad/bmm/config.yaml`: `implementation_artifacts` = its `stories_dir`,
-  `planning_artifacts` = its `planning_artifacts`, `sprint_status` = its `sprint_status` and `epics_file` = its
-  `epic_map`; `project_name` = the repo folder name, `user_name` = `git config user.name`, the languages = the language
-  the user writes in. Its `backlog` lists the stories waiting for their file, in order.
+  epic map (it records where in `.tycon/epic-maps.json` of the stories repo). Continue with «Configuration Loading»
+  below, but take the paths from the script instead of `_bmad/bmm/config.yaml`: the stories repo = its `stories_repo`,
+  `implementation_artifacts` = its `stories_dir`, `planning_artifacts` = its `planning_artifacts`, `sprint_status` =
+  its `sprint_status` (`null` when the story index is generated: then skip every sprint status action) and
+  `epics_file` = its `epic_map`; `project_name` = the stories repo folder name, `user_name` = `git config user.name`,
+  the languages = the language the user writes in. Its `backlog` lists the stories waiting for their file, in order: in
+  step 1, without a story named by the person, take the first one. The story file is
+  `{implementation_artifacts}/story-{{epic_num}}.{{story_num}}-{{story_title}}.md` (the harness's name), not
+  `{{story_key}}.md`.
 - `{"mode":"first-time",...}` → the repo has no BMAD project. Read fully and follow `./first-time.md` instead of the
   rest of this workflow, and STOP here: do not load the config, do not ask for an epic or a sprint.
 - `{"mode":"existing",...}` → this product already has stories: in this repo with its own numbering, in the stories
@@ -37,8 +41,9 @@ node <this skill's directory>/scripts/story-without-bmad.js mode --repo {project
   the new story goes and wait: never choose a place yourself. Never offer to initialize BMAD here, and never write a
   first-time story in this repo. If the person says this repo starts on its own, run `mode` again with `--this-repo`.
   To create the story in another place, run this skill again with that repo as `{project-root}`.
-- The script exits 2 when the product's stories repo is declared but not cloned: tell the person what it says (which
-  repo to clone) and STOP.
+- The script exits 2 when the product's stories repo is declared but not cloned, or when stories are listed as
+  `backlog` and their epic map cannot be found: tell the person what it says and STOP. Never fall back to a first-time
+  story then: its number is already reserved.
 
 The script decides the mode from the repo. Never decide it yourself.
 
@@ -77,7 +82,9 @@ them after every merge. In that mode, for the whole workflow:
   `8.10`). The number of a new story still comes from `story-number.js`. A story that `tycon-create-epics` left only in
   an epic map (`specs/planning-artifacts/epic-map-*.md` or the like, with its `### Story N.M` heading and no file yet)
   is a candidate too: in that mode the sprint status does not list it, so read the map, take the first story whose
-  number has no file, and use the map as `{epics_file}` for that story.
+  number has no file, and use the map as `{epics_file}` for that story. A new story that is not in a map still gets
+  its number from `story-number.js`, and that number must not be one an epic map listed in `.tycon/epic-maps.json`
+  already gave: if it is, take the next free one.
 - Every "Update {{sprint_status}}" action is skipped: the state lives only in the frontmatter, and
   `marker.js update-story-status` writes it. Epic status checks are skipped too: a generated index has no epic status.
 - Do not regenerate the index on the branch either: the pre-commit stops an index that differs from the generated one,
@@ -105,7 +112,9 @@ If it prints `manual` (or the key is missing), follow the workflow as written.
   <critical>A NEW story number is never picked by looking at `main` alone: two sessions on the same machine can write
     stories at the same time, and the other one's story may live only in its worktree or in a branch with no pull
     request. Whenever the number is not given (by the person, by the coordinator, or by a `backlog` key of
-    {sprint_status}), run `node <this skill's directory>/scripts/story-number.js next --repo <stories repo> --epic <n>`. It
+    {sprint_status}), run `node <this skill's directory>/scripts/story-number.js next --repo <stories repo> --epic <n> --specs <story folder>`,
+    where `<story folder>` is `{implementation_artifacts}` relative to the stories repo (without `--specs` it only looks
+    at `specs/`, and a story in another folder would get a number already taken). It
     reads `origin/main`, every remote branch and every worktree of that repo on this machine (also uncommitted files)
     and prints `next`. Exit 0: use `next`. If it exits 3 (sale 3), there is doubt (a branch names a number with no
     story, or the branches could not be fetched): do NOT assign; show its `doubts` and ask the person (or the
@@ -122,8 +131,8 @@ If it prints `manual` (or the key is missing), follow the workflow as written.
     <output>🚫 No sprint status file found and no story specified</output>
     <output>
       **Required Options:**
-      1. Run `tycon-create-epics` to break the PRD into epics and list their stories (recommended)
-      2. Provide specific epic-story number to create (e.g., "1-2-user-auth")
+      1. If the PRD is not broken into epics yet: run `tycon-create-epics`, which writes the epic map and lists its stories
+      2. If there is an epic map already: provide the epic-story number to create (e.g., "1-2-user-auth")
       3. Provide path to story documents if sprint status doesn't exist yet
     </output>
     <ask>Choose option [1], provide epic-story number, path to story docs, or [q] to quit:</ask>
@@ -168,8 +177,8 @@ If it prints `manual` (or the key is missing), follow the workflow as written.
         All stories are either already created, in progress, or done.
 
         **Options:**
-        1. Run tycon-create-epics to add more epics and stories
-        2. Name the new story to create (its epic and its title)
+        1. If there is an epic map already, name the story to create (its epic and number)
+        2. If the PRD has epics that are not broken into stories yet, run tycon-create-epics
         3. Check if current sprint is complete and run retrospective
       </output>
       <action>HALT</action>
@@ -201,7 +210,7 @@ If it prints `manual` (or the key is missing), follow the workflow as written.
       <check if="epic status is not one of: backlog, contexted, in-progress, done">
         <output>🚫 ERROR: Invalid epic status '{{epic_status}}'</output>
         <output>Epic {{epic_num}} has invalid status. Expected: backlog, in-progress, or done</output>
-        <output>Please fix sprint-status.yaml manually or run tycon-create-epics to list the epic again</output>
+        <output>Please fix sprint-status.yaml manually or name the story to create</output>
         <action>HALT - Cannot proceed</action>
       </check>
       <output>📊 Epic {{epic_num}} status updated to in-progress</output>
@@ -225,8 +234,8 @@ If it prints `manual` (or the key is missing), follow the workflow as written.
       All stories are either already created, in progress, or done.
 
       **Options:**
-      1. Run tycon-create-epics to add more epics and stories
-      2. Name the new story to create (its epic and its title)
+      1. If there is an epic map already, name the story to create (its epic and number)
+      2. If the PRD has epics that are not broken into stories yet, run tycon-create-epics
       3. Check if current sprint is complete and run retrospective
     </output>
     <action>HALT</action>
@@ -258,7 +267,7 @@ If it prints `manual` (or the key is missing), follow the workflow as written.
     <check if="epic status is not one of: backlog, contexted, in-progress, done">
       <output>ERROR: Invalid epic status '{{epic_status}}'</output>
       <output>Epic {{epic_num}} has invalid status. Expected: backlog, in-progress, or done</output>
-      <output>Please fix sprint-status.yaml manually or run tycon-create-epics to list the epic again</output>
+      <output>Please fix sprint-status.yaml manually or name the story to create</output>
       <action>HALT - Cannot proceed</action>
     </check>
     <output>Epic {{epic_num}} status updated to in-progress</output>

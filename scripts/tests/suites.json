@@ -943,7 +943,7 @@
       "requiere": []
     },
     {
-      "__nota": "F18: las épicas del arnés (tycon-create-epics, derivada de la de BMAD 6): un archivo por historia en el formato del equipo, que pasa el lint; sin depender de BMAD; acreditada; los textos del arnés la nombran.",
+      "__nota": "F18: las épicas del arnés (tycon-create-epics, derivada de la de BMAD 6): deja el mapa y cada historia en backlog, con el registro que lee tycon-create-story; el número no se repite; encuentra los documentos de BMAD 6 y 7; acreditada.",
       "raiz": "agent-skills",
       "ruta": "tycon-create-epics/scripts/tests/create-epics.test.js",
       "requiere": []

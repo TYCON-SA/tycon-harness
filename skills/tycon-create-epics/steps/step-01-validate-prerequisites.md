@@ -59,14 +59,15 @@ is found, use it instead of the sharded version.
 
 <!-- doc-search -->
 ```text
-prd:          {planning_artifacts}/*prd*.md | {planning_artifacts}/*prd*/index.md | {planning_artifacts}/**/prd-*/prd-*.md
+prd:          {planning_artifacts}/*prd*.md | {planning_artifacts}/*prd*/index.md | {planning_artifacts}/**/prd-*/prd-*.md !prd-epic-*
 architecture: {planning_artifacts}/*architecture*.md | {planning_artifacts}/*architecture*/index.md | {planning_artifacts}/**/arch-*/arch-*.md
 ux:           {planning_artifacts}/*ux*.md | {planning_artifacts}/*ux*/index.md | {planning_artifacts}/**/ux-*/EXPERIENCE.md | {planning_artifacts}/**/ux-*/DESIGN.md
 epic-prd:     {planning_artifacts}/**/prd-epic-*/prd-epic-*.md
 ```
 
 The last pattern of each line is the BMAD 7 form: every document in its own folder, named after it, under the
-initiative or the epic. A BMAD 7 PRD folder that starts with `prd-epic-` is the PRD of one epic, not the initiative's.
+initiative or the epic. A BMAD 7 PRD folder that starts with `prd-epic-` is the PRD of one epic, not the initiative's (`!prd-epic-*`: that
+name does not count for the line).
 Architecture and UX are optional. If no PRD is found, ask the user for its path; never go on without one.
 
 **Which shape the PRD has** (it decides step 3 and step 2):
@@ -184,8 +185,8 @@ there (and as `backlog` in the sprint status) until `tycon-create-story` writes 
   `{planning_artifacts}/epic-map-{slug}.md`, where `{slug}` follows the story key rule of step 3. Each epic's
   title and introduction also go to `{stories_repo}/specs/epics-intro.md`, as `## Épica {N} — {title}` followed by its
   goal; add the epics that are not there, never rewrite one that is.
-- **`story_index` is `manual` and `{epic_map}` does not exist**: `{epic_map}`.
-- **`story_index` is `manual` and `{epic_map}` exists**: never overwrite it. Ask the user whether the
+- **`story_index` is `manual` and `{planning_artifacts}/epics.md` does not exist**: `{planning_artifacts}/epics.md`.
+- **`story_index` is `manual` and `{planning_artifacts}/epics.md` exists**: never overwrite it. Ask the user whether the
   new epics go at the end of that file or in a new `{planning_artifacts}/epic-map-{slug}.md`, and wait.
 
 **Epic numbers.** The first new epic is the highest epic number already used, plus one: look at the epic map(s), at

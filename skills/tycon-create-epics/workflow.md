@@ -54,9 +54,11 @@ harness path below starts there). Resolve these values, and say in one line whic
 - `stories_dir` = the story folder **inside `{stories_repo}`** (where `sprint-status.yaml` lives and where
   `tycon-create-story` writes each story file), and `stories_rel` = the same folder relative to
   `{stories_repo}` (for example `specs`, `specs/stories`, `_bmad-output/implementation-artifacts`). Take it from the
-  first that applies: BMAD 6 `implementation_artifacts` (when `{stories_repo}` is `{project-root}`); the folder where
-  `{stories_repo}` already has story files (`story-<epic>.<n>-*.md`); `specs` if `{stories_repo}/specs` exists; else
-  `stories`. Never a folder outside `{stories_repo}`.
+  first that applies: BMAD 6 `implementation_artifacts` (when `{stories_repo}` is `{project-root}` and that folder
+  exists); the folder where `{stories_repo}` already has story files (`story-<epic>.<n>-*.md` or `<epic>-<n>-*.md`);
+  `specs` if `{stories_repo}/specs` exists; else `stories`. Never a folder outside `{stories_repo}`. If BMAD 6 names a
+  folder that does not exist and the repo has story files in another one, say both and ask which one; never number
+  from 1 next to stories that already exist.
 - `story_index` = what `node "$H/scripts/tools/story-index.js" --repo {stories_repo} --mode` prints (`generated` or
   `manual`; a missing key is `manual`).
 
@@ -66,8 +68,8 @@ harness path below starts there). Resolve these values, and say in one line whic
    `_bmad/custom/config.user.toml` on top of it: `core.project_name`; `core.output_folder` as `planning_artifacts`;
    `core.active_initiative` as `active_initiative` (usually only in `_bmad/custom/config.user.toml`; it may be absent).
 2. **BMAD 6** — `{project-root}/_bmad/bmm/config.yaml`: `project_name`, `user_name`, `planning_artifacts`,
-   `communication_language`, `document_output_language`. If a path in it does not exist on this machine (an absolute
-   path from another one), say so and use item 3 for that value.
+   `communication_language`, `document_output_language`. If a path in it is absolute and outside the repo (written on
+   another machine), say so and use item 3 for that value.
 3. **Neither** — `project_name` = the repo folder name; `planning_artifacts` = `{project-root}/specs/planning-artifacts`
    if it exists, else `{project-root}/specs`.
 
