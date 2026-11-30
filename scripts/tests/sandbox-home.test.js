@@ -66,6 +66,20 @@ test('T3 TempSweep_InASandboxHome_WithAskedRoots_StillSweepsThem', () => {
   assert.ok(j.roots.length === 1 && fs.realpathSync(j.roots[0]) === raiz, JSON.stringify(j.roots));
 });
 
+test('T5 TempSweep_InASandboxHome_AskedRootsCannotReachTheMachine', { skip: process.platform === 'win32' && 'en Windows la carpeta temporal está en la HOME: ya es de la casa' }, () => {
+  // 🔴 rojo si: con la HOME de juguete y carpetas pedidas, la carpeta temporal de la máquina entera o la de las
+  // sesiones del agente entra en el barrido (con --dry-run: no borra)
+  const home = casa();
+  const maquina = process.platform === 'darwin' ? '/private/tmp' : '/tmp';
+  const { agentTempDir } = require(SWEEP);
+  const pedidas = [maquina, agentTempDir()].filter(Boolean);
+  const r = spawnSync(process.execPath, [SWEEP, '--json', '--dry-run', '--force'], { encoding: 'utf8', timeout: 60000, env: { ...process.env, ...LIMPIO, HOME: home, USERPROFILE: home, TYCON_TEMP_SWEEP_ROOTS: pedidas.join(path.delimiter) } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const j = JSON.parse(r.stdout);
+  assert.deepStrictEqual(j.roots, [], JSON.stringify(j.roots));
+  assert.ok(j.notes.some((n) => /casa de prueba/.test(n)), JSON.stringify(j.notes));
+});
+
 test('T4 ProductionNotice_InASandboxHome_DoesNotOpenTheInstaller', { skip: process.platform !== 'darwin' && 'el instalador se abre sólo en macOS' }, () => {
   // 🔴 rojo si: con la HOME de juguete el aviso abre el instalador (acá, un `open` de juguete que anota)
   const home = casa();
