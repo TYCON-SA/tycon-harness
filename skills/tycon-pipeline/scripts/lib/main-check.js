@@ -20,11 +20,12 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  *   · corre cada suite con el mismo corredor y el mismo tope que la base (run-suites-json.js dentro de run-capped.js),
  *     con el entorno sin TYCON_SKILLS_DIR ni TYCON_MAIN_CHECK (una suite que corre un portón de juguete adentro no prende
  *     un juez anidado): salida 0 → verde en main; 1 con la suite en las fallas → roja en main, con sus casos; el tope o
- *     cualquier otra cosa → no medida. Topes: TYCON_MAIN_CHECK_MAX suites por corrida (3; 0 apaga el juez) y
- *     TYCON_MAIN_CHECK_TIMEOUT_S segundos por suite (600).
+ *     cualquier otra cosa → no medida. Topes: TYCON_MAIN_CHECK_MAX suites que se corren en la copia por corrida (3; lo
+ *     guardado y el atajo no lo gastan; 0 apaga el juez) y TYCON_MAIN_CHECK_TIMEOUT_S segundos por suite (600).
  *   · guarda el RESULTADO de main, no el veredicto, en `<estado>/main-check/<clave del repo>.json`, sección `results`,
  *     por sha y suite, con quién lo midió y cuándo. Otra sesión con la misma suite y el mismo sha no corre nada: calcula
- *     su propio veredicto contra ese resultado. Un «no se pudo medir» no se guarda.
+ *     su propio veredicto contra ese resultado. Lo guardado se vuelve a mirar con la copia tomada: lo que otra sesión midió
+ *     mientras ésta esperaba el candado tampoco se corre. Un «no se pudo medir» no se guarda.
  *   · el veredicto por suite: `main-falla` (roja en main y todos los casos rojos de la historia están rojos en main; por
  *     caso con las dos listas completas, si no por suite y lo dice), `main-pasa` (verde en main, o con casos rojos de la
  *     historia que main no tiene) o `no-se` (con su motivo).
@@ -366,36 +367,42 @@ function judge({ tree, fallas = [], ausentes = [], assembled = false, max = DEFA
   if (!sha) return all('no hay origin/main después de traerlo');
   const paths = statePaths(mainRepo, home);
 
-  const medibles = [];
-  for (const f of fallas) {
-    if (!pathOf(f)) noSe(f, 'la falla no trae su entrada de suites.json');
-    else if (medibles.length < max) medibles.push(f);
-    else noSe(f, `pasó del tope de ${max} suites`);
-  }
-  if (!medibles.length) return done(sha);
-
-  // Lo guardado de esta punta vale para todos: se mide sólo lo que falta.
-  const cached = (readState(paths, mainRepo).results || {})[sha] || {};
+  // Lo guardado de esta punta vale para todos y no gasta el tope, que es de lo que se corre en la copia: si lo gastara, con
+  // main roto en más suites que el tope las primeras se juzgarían en cada corrida y las demás quedarían «no sé» siempre,
+  // y la corrida nunca llegaría a esperar a main.
+  const savedAt = (st) => (st.results || {})[sha] || {};
+  const cached = savedAt(readState(paths, mainRepo));
   const results = {};
-  const toMeasure = [];
-  for (const f of medibles) {
+  const pending = [];
+  for (const f of fallas) {
     const ruta = pathOf(f);
-    if (cached[claveDe(ruta, coverage)]) results[ruta] = { ...cached[claveDe(ruta, coverage)], cached: true };
-    else toMeasure.push(f);
+    if (!ruta) noSe(f, 'la falla no trae su entrada de suites.json');
+    else if (cached[claveDe(ruta, coverage)]) results[ruta] = { ...cached[claveDe(ruta, coverage)], cached: true };
+    else pending.push(f);
   }
 
   const measured = {};
   const errors = {};
-  if (toMeasure.length) {
+  let toMeasure = [];
+  if (pending.length) {
     const head = g(tree, 'rev-parse', 'HEAD').stdout.trim();
     const dirty = g(tree, 'status', '--porcelain');
     if (atajo && head === sha && dirty.status === 0 && !dirty.stdout.trim()) {
-      // el árbol ES la punta de main, sin cambios: el rojo del portón es el de main
-      for (const f of toMeasure) {
+      // el árbol ES la punta de main, sin cambios: el rojo del portón es el de main, y no se corre nada (tampoco gasta el tope)
+      for (const f of pending) {
         const casos = Array.isArray(f.casos) ? f.casos.map(String) : [];
         measured[pathOf(f)] = { estado: 'roja', casos, casos_completos: casos.length > 0 && casos.length < CASE_CAP, how: 'el árbol medido es la punta de main' };
       }
-    } else if (!fs.existsSync(RUN_CAPPED)) {
+    } else {
+      toMeasure = pending.slice(0, max);
+      for (const f of pending.slice(max)) noSe(f, `pasó del tope de ${max} suites`);
+    }
+  }
+  const medibles = fallas.filter((f) => pathOf(f) && (results[pathOf(f)] || measured[pathOf(f)] || toMeasure.includes(f)));
+  if (!medibles.length) return done(sha);
+
+  if (toMeasure.length) {
+    if (!fs.existsSync(RUN_CAPPED)) {
       for (const f of toMeasure) errors[pathOf(f)] = `falta ${RUN_CAPPED}`;
     } else {
       const lock = takeLock(paths.copyLock, { staleMs: COPY_LOCK_STALE_MS, waitMs: waitS * 1000, pollMs: COPY_LOCK_POLL_MS, session: sid });
@@ -403,30 +410,41 @@ function judge({ tree, fallas = [], ausentes = [], assembled = false, max = DEFA
       if (!lock.ok) {
         for (const f of toMeasure) errors[pathOf(f)] = lock.motivo;
       } else {
-        const work = fs.mkdtempSync(path.join(os.tmpdir(), 'main-check-'));
+        let work = null;
         try {
-          const copy = prepareCopy(tree, paths, sha);
-          if (!copy.ok) {
-            for (const f of toMeasure) errors[pathOf(f)] = copy.motivo;
-          } else {
-            if (copy.created) lines.push(`main-check: copia de main armada en ${copy.dir} (se reusa en las próximas mediciones)`);
-            // el árbol que se mide puede ser una subcarpeta del repo: en la copia, la misma
-            const prefix = g(tree, 'rev-parse', '--show-prefix').stdout.trim();
-            const copyRoot = prefix ? path.join(copy.dir, prefix) : copy.dir;
-            const list = suitesOf(copyRoot);
-            toMeasure.forEach((f, i) => {
-              const ruta = pathOf(f);
-              const raiz = f.entrada.raiz || null;
-              if (list.error) { errors[ruta] = `la lista de suites de main no se deja leer (${list.error})`; return; }
-              if (!list.entries.some((s) => s && s.ruta === ruta && (s.raiz || null) === raiz)) { errors[ruta] = 'la suite no está en main'; return; }
-              touchLock(paths.copyLock);
-              const r = runInCopy(copyRoot, ruta, { timeout, workDir: work, i, coverage });
-              if (r.error) errors[ruta] = r.error;
-              else measured[ruta] = r;
-            });
+          // Con la copia tomada se vuelve a mirar lo guardado: si otra sesión midió la misma suite en este main mientras
+          // ésta esperaba el candado, se usa su resultado y no se corre dos veces. Sin nada que correr, la copia no se toca.
+          const fresh = savedAt(readState(paths, mainRepo));
+          const missing = toMeasure.filter((f) => {
+            const hit = fresh[claveDe(pathOf(f), coverage)];
+            if (hit) results[pathOf(f)] = { ...hit, cached: true };
+            return !hit;
+          });
+          if (missing.length) {
+            work = fs.mkdtempSync(path.join(os.tmpdir(), 'main-check-'));
+            const copy = prepareCopy(tree, paths, sha);
+            if (!copy.ok) {
+              for (const f of missing) errors[pathOf(f)] = copy.motivo;
+            } else {
+              if (copy.created) lines.push(`main-check: copia de main armada en ${copy.dir} (se reusa en las próximas mediciones)`);
+              // el árbol que se mide puede ser una subcarpeta del repo: en la copia, la misma
+              const prefix = g(tree, 'rev-parse', '--show-prefix').stdout.trim();
+              const copyRoot = prefix ? path.join(copy.dir, prefix) : copy.dir;
+              const list = suitesOf(copyRoot);
+              missing.forEach((f, i) => {
+                const ruta = pathOf(f);
+                const raiz = f.entrada.raiz || null;
+                if (list.error) { errors[ruta] = `la lista de suites de main no se deja leer (${list.error})`; return; }
+                if (!list.entries.some((s) => s && s.ruta === ruta && (s.raiz || null) === raiz)) { errors[ruta] = 'la suite no está en main'; return; }
+                touchLock(paths.copyLock);
+                const r = runInCopy(copyRoot, ruta, { timeout, workDir: work, i, coverage });
+                if (r.error) errors[ruta] = r.error;
+                else measured[ruta] = r;
+              });
+            }
           }
         } finally {
-          fs.rmSync(work, { recursive: true, force: true });
+          if (work) fs.rmSync(work, { recursive: true, force: true });
           releaseLock(paths.copyLock);
         }
       }
