@@ -693,12 +693,14 @@ node -e 'const names = ["a", "b", "c", "heavy", "d", "mid", "e"];
 # El PATH del corredor: los programas que usa, las herramientas comunes del sistema que usa una portable (git, sed, awk
 # y las de siempre) y la carpeta con el engram de mentira, que el corredor tiene que dejar afuera. Con el PATH entero de
 # quien llama (o con /usr/bin entero) cada llamada arma un enlace por programa, cientos o miles de `ln`, y las trece
-# llamadas de acá eran casi todo el tiempo de la suite.
+# llamadas de acá se vuelven casi todo el tiempo de la suite.
 PS_BIN="${T}/portables-bin"; mkdir -p "${PS_BIN}"
 for tool in bash node mktemp dirname uname rm mkdir ln find sed sort cmp diff grep head tr ps; do
   tool_path="$(command -v "${tool}")"
   case "${tool_path}" in /*) ln -s "${tool_path}" "${PS_BIN}/${tool}" ;; *) no "T24 (b) no encuentro ${tool} en el PATH para el corredor de las portables" ;; esac
 done
+# Las herramientas comunes, una lista fija. Si una suite portable de acá necesita otra herramienta, la prueba da rojo a
+# la vista (no la encuentra) y la herramienta se suma a esta lista.
 for tool in sh git awk cat cut wc ls cp mv touch date sleep env xargs tee printf test basename tail uniq kill chmod readlink realpath perl python3 tar gzip; do
   tool_path="$(command -v "${tool}")"
   case "${tool_path}" in /*) ln -s "${tool_path}" "${PS_BIN}/${tool}" ;; esac
