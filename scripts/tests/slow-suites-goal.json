@@ -176,6 +176,17 @@
           "motivo": "saltear pruebas primero pide la firma del dueño: el flag solo ya no satisface el gate; con la firma lo prueba atdd-skip.test.js (T4)"
         }
       ]
+    },
+    {
+      "archivo": "scripts/tests/work-items.test.sh",
+      "antes_s": 328,
+      "meta_s": 164,
+      "despues_s": 94,
+      "medida": "sola, dos corridas de cada una con la carga que había (antes 312 s y 345 s con carga 29,1 y 17,6; después 110 s y 78 s con 17,0 y 11,8). Lo que no depende de la carga, la CPU de usuario y sistema, bajó de 178 s a 50 s",
+      "cambio": "el az de mentira y los ayudantes node -e que sólo tocan archivos los atiende un node que queda vivo toda la suite (scripts/tests/lib/fake-az-resident.js, con el mismo JavaScript de fake-az.sh): las 775 llamadas al az de mentira y los ayudantes ya no arrancan un node cada uno. Los casos no cambiaron; se sumó T0, que compara al residente con el az de mentira de siempre y con node -e.",
+      "rompi": "dependency-notices.js lee una consulta de duplicados que no se pudo hacer como «no hay ninguno»",
+      "caso_rojo": "T6 (FALLA) (con T6 (BASURA), T6d, T15c, T70 (búsqueda caída) y la foto de llamadas, 6 casos en rojo)",
+      "excepcion": null
     }
   ],
   "github": [
