@@ -102,6 +102,7 @@ historia y lo registra con `pipeline.js story-review-record`. Sin evidencia no h
 |---|---|---|
 | **SADV-W1** | (2026-10-21) **Un supuesto sin marcar** — la historia da algo por cierto sin decirlo ni verificarlo («el usuario ya tiene sesión», «la lista nunca pasa de 50»). | Escribir el supuesto en las Dev Notes, o verificarlo |
 | **SADV-W2** | (2026-10-21) **Un criterio que no se puede ver fallar** — se cumple sin que cambie nada observable. | Reescribir el criterio con un resultado que una prueba pueda contradecir |
+| **SADV-W3** | (2026-11-30) **Un criterio con dos lecturas razonables** — quien programa podría implementar cualquiera de las dos, y cada una da código distinto. El hallazgo trae las dos lecturas escritas. Es aviso, no bloqueo: la ambigüedad es una pregunta, y antes de programar se arregla con una línea. | Reescribir el criterio para que diga cuál de las dos es la pedida |
 
 ---
 
