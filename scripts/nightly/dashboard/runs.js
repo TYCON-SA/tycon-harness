@@ -1128,7 +1128,8 @@ function resumirEspejo(espejo, { skillsDir = null } = {}) {
         const { _texto, _textoGit, ...resto } = x;
         const doc = { v: 1, hilo_md5: huella(hilo), cambio_md5: huella(cambio), cambios: resto };
         const destino = RESUMEN.nombre(volcado);
-        const tmp = `${destino}.tmp-${process.pid}`;
+        // con algo al azar: el sitio corre esto en cada réplica, y en un contenedor todas son el proceso 1
+        const tmp = `${destino}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
         fs.writeFileSync(tmp, require('zlib').gzipSync(JSON.stringify(doc)));
         fs.renameSync(tmp, destino);
         fs.rmSync(hilo, { force: true });
