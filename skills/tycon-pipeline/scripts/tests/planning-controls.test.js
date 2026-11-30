@@ -110,6 +110,12 @@ test('T11 Guia_DiceLaRegla124 @story-8.324 @ac-9', () => {
   for (const palabra of ['estado: aprobado', 'validacion:', 'validado_por:', 'escrito_por:', 'metodo:', 'proceso:', 'suggestion-choices.js', 'template:', 'status: final', 'subcarpeta']) {
     assert.ok(regla.includes(palabra), `la regla 12.4 nombra ${palabra}`);
   }
+  const en = fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'guides', 'workflow-orchestration.en.md'), 'utf8');
+  const rule = (/### Rule 12\.4[\s\S]*?(?=\n### |\n## |$)/.exec(en) || [''])[0];
+  for (const palabra of ['estado: aprobado', 'validado_por:', 'template:', 'status: final', 'subfolder', '_bmad-output', 'tickets/']) {
+    assert.ok(rule.includes(palabra), `la regla 12.4 en inglés nombra ${palabra}`);
+  }
+  for (const palabra of ['_bmad-output', 'tickets/']) assert.ok(regla.includes(palabra), `la regla 12.4 nombra ${palabra}`);
 });
 
 // Pase adversarial (21/11): en Codex un parche llega como Edit sin old_string; un comentario al final del valor y un
@@ -197,6 +203,9 @@ test('T17 Bmad7_InformeDeLaPropia7SinCabecera_NoVale_YElDeOtroAgenteSi @story-8.
   escribir(path.join(carpeta, 'review-rubric.md'), '# Informe de validación — PRD Turnos\n\nVeredicto: listo.\n');
   const r = write(prd, cabecera({ ...V7, ...COMPLETA, escrito_por: 'bmad-agent-pm', estado: 'aprobado', validacion: 'specs/planning-artifacts/prd-turnos/review-rubric.md' }));
   assert.match(r.block, /validado_por:/);
+  escribir(path.join(carpeta, 'validacion-propia.md'), cabecera({ validado_por: 'bmad-agent-pm' }));
+  const propia = write(prd, cabecera({ ...V7, ...COMPLETA, escrito_por: 'bmad-agent-pm', estado: 'aprobado', validacion: 'specs/planning-artifacts/prd-turnos/validacion-propia.md' }));
+  assert.match(propia.block, /el mismo que lo escribió/);
   escribir(path.join(carpeta, 'validacion-otro.md'), cabecera({ validado_por: 'bmad-agent-architect' }));
   const ok = write(prd, cabecera({ ...V7, ...COMPLETA, escrito_por: 'bmad-agent-pm', estado: 'aprobado', validacion: 'specs/planning-artifacts/prd-turnos/validacion-otro.md' }));
   assert.ok(!ok || !ok.block, JSON.stringify(ok));
@@ -214,4 +223,76 @@ test('T19 Bmad7_FueraDePlanificacion_SigueSinActuar @story-8.324 @ac-5', (t) => 
   const d = repo(t);
   assert.strictEqual(write(path.join(d, 'specs', 'otra', 'prd-x', 'prd-x.md'), cabecera({ ...V7, estado: 'aprobado' })), null);
   assert.strictEqual(write(path.join(d, 'specs', 'planning-artifacts', 'prd-x', 'maqueta.html'), '<p>estado: aprobado</p>'), null);
+});
+
+// ── Segunda vuelta: dónde escribe de verdad BMAD 7, el informe de otra carpeta, las claves repetidas ────────────────
+// Medido en una instalación de BMAD 7 en una casa de prueba: con `output_folder = "{project-root}/_bmad-output"`, John deja
+// `_bmad-output/prd-<slug>/prd-<slug>.md`, y su árbol de iniciativas guarda las historias bajo `tickets/`.
+test('T20 Bmad7_CarpetaDeSalida_DefectoYConfigurada @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  for (const rel of ['_bmad-output/prd-turnos/prd-turnos.md', '_bmad-output/initiative-turnos/prd-turnos/prd-turnos.md']) {
+    const r = write(path.join(d, rel), cabecera({ ...V7, estado: 'aprobado' }));
+    assert.ok(r && r.block, `${rel}: ${JSON.stringify(r)}`);
+  }
+  escribir(path.join(d, '_bmad', 'config.toml'), '[core]\nproject_name = "acme"\noutput_folder = "{project-root}/planificacion"\n');
+  const r = write(path.join(d, 'planificacion', 'prd-turnos', 'prd-turnos.md'), cabecera({ ...V7, estado: 'aprobado' }));
+  assert.ok(r && r.block, `la carpeta configurada: ${JSON.stringify(r)}`);
+  escribir(path.join(d, '_bmad', 'custom', 'config.toml'), '[core]\noutput_folder = "otra"\n');
+  const r2 = write(path.join(d, 'otra', 'prd-x', 'prd-x.md'), cabecera({ ...V7, estado: 'aprobado' }));
+  assert.ok(r2 && r2.block, `la capa del equipo pisa a la de BMAD: ${JSON.stringify(r2)}`);
+  assert.strictEqual(write(path.join(d, 'docs', 'prd-x', 'prd-x.md'), cabecera({ ...V7, estado: 'aprobado' })), null, 'otra carpeta, nada');
+});
+
+test('T21 Bmad7_ArbolDeTickets_NoEsPlanificacion @story-8.324 @ac-5', (t) => {
+  const d = repo(t);
+  for (const rel of ['_bmad-output/initiative-x/tickets/epic-a/tickets/story-a.md', '_bmad-output/initiative-x/tickets/epic-a/tickets/story-a-plan.md',
+    '_bmad-output/backlog/bug-b.md', 'specs/planning-artifacts/initiative-x/tickets/epic-a/tickets/story-prd-a.md', '_bmad-output/initiative-x/.memlog.md']) {
+    assert.strictEqual(write(path.join(d, rel), cabecera({ estado: 'aprobado', template: 'story' })), null, rel);
+  }
+});
+
+test('T22 InformeDeOtraSubcarpeta_NoValida @story-8.324 @ac-2', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  escribir(path.join(pa, 'init-a', 'prd', 'val.md'), cabecera({ validationTarget: 'planning-artifacts/init-a/prd/prd.md' }));
+  let r = write(path.join(pa, 'init-b', 'prd', 'prd.md'), cabecera({ ...COMPLETA, estado: 'aprobado', validacion: 'specs/planning-artifacts/init-a/prd/val.md' }));
+  assert.match(r && r.block, /otro documento/, 'el informe de init-a no valida el PRD de init-b');
+  r = write(path.join(pa, 'xinit-a', 'prd', 'prd.md'), cabecera({ ...COMPLETA, estado: 'aprobado', validacion: 'specs/planning-artifacts/init-a/prd/val.md' }));
+  assert.match(r && r.block, /otro documento/, 'xinit-a no es init-a');
+  r = write(path.join(pa, 'init-a', 'prd', 'prd.md'), cabecera({ ...COMPLETA, estado: 'aprobado', validacion: 'specs/planning-artifacts/init-a/prd/val.md' }));
+  assert.ok(!r || !r.block, `el suyo sí: ${JSON.stringify(r)}`);
+  // un informe viejo de BMAD 6, hecho para el PRD de la carpeta, no valida un prd.md de una subcarpeta
+  escribir(path.join(pa, 'prd-validation-report.md'), cabecera({ validationTarget: '_bmad-output/planning-artifacts/prd.md' }));
+  r = write(path.join(pa, 'pagos', 'prd.md'), cabecera({ ...COMPLETA, estado: 'aprobado', validacion: 'specs/planning-artifacts/prd-validation-report.md' }));
+  assert.match(r && r.block, /otro documento/);
+});
+
+test('T23 CabeceraConClavesRepetidas_Frena @story-8.324 @ac-1 @ac-2', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const prd = path.join(pa, 'prd.md');
+  const repetida = (lineas) => `---\n${lineas.join('\n')}\n---\n\n# PRD\n`;
+  let r = write(prd, repetida(['metodo: sin-bmad', 'proceso: x', 'estado: borrador', 'estado: aprobado']));
+  assert.ok(r && r.block, `un lector de YAML se queda con el último valor: ${JSON.stringify(r)}`);
+  assert.match(r.block, /repite/);
+  escribir(path.join(pa, 'val.md'), repetida(['validado_por: agente-a', 'validado_por: agente-b']));
+  r = write(prd, cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.ok(r && r.block, JSON.stringify(r));
+  assert.match(r.block, /repite/);
+});
+
+test('T24 QueEsUnPrd_PlantillaExactaYCarpeta @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const aprobado = (rel, extra) => write(path.join(pa, rel), cabecera({ ...COMPLETA, estado: 'aprobado', ...extra }));
+  for (const template of ['prd', 'prd-epic', 'prd-program', 'PRD']) assert.ok(aprobado(`doc-${template}/doc.md`, { template }).block, template);
+  for (const template of ['checklist-prd', 'epics-from-prd']) assert.ok(!(aprobado(`doc-${template}/doc.md`, { template }) || {}).block, template);
+  assert.ok(aprobado('prd-x/index.md', {}).block, 'un archivo dentro de una carpeta prd-* es el PRD');
+});
+
+test('T25 Subcarpeta_SinCabecera_NoAvisa @story-8.324 @ac-4', (t) => {
+  const d = repo(t);
+  assert.strictEqual(write(path.join(d, 'specs', 'planning-artifacts', 'comercial', 'notas.md'), '# Notas\n\nsin cabecera\n'), null);
+  const r = write(path.join(d, 'specs', 'planning-artifacts', 'notas.md'), '# Notas\n');
+  assert.ok(r && r.reminder, 'en la carpeta misma sigue avisando');
 });

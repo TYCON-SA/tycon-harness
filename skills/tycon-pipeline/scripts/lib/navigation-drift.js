@@ -51,7 +51,9 @@ function rutaMarca(repoRoot) {
 /** ¿Este artefacto de planning ES el modelo de navegación / arquitectura de información? */
 function esMapaDeNavegacion(filePath) {
   const p = String(filePath || '').replace(/\\/g, '/');
-  if (!/\/specs\/planning-artifacts\/[^/]+\.md$/.test(p)) return false;
+  // también en una subcarpeta (BMAD 7 deja cada documento en la suya), salvo su árbol de tickets, que no es planificación
+  const m = /\/specs\/planning-artifacts\/((?:[^/]+\/)*)[^/]+\.md$/.exec(p);
+  if (!m || m[1].split('/').some((s) => s === 'tickets' || s === 'backlog')) return false;
   const base = p.split('/').pop();
   return /(navigation|navegaci[oó]n|sitemap|information[-_]architecture|arquitectura[-_]de[-_]informaci[oó]n|mapa)/i.test(base);
 }
