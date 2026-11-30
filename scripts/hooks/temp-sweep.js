@@ -629,7 +629,17 @@ function main() {
     if (split.outside.length) notes.push(`TYCON_TEMP_SWEEP_ROOTS: ${names(split.outside)} no está dentro de una carpeta temporal y no se mira`);
   }
 
-  const agentDir = agentTempDir();
+  // con una casa de prueba (una HOME que no es la de la cuenta) y sin carpetas pedidas, no se sale de ella: las carpetas
+  // temporales de la máquina y las sesiones del agente son de la máquina, y desde la casa no se ven los rastros de vida
+  // de las sesiones reales. Ver scripts/lib/sandbox-home.js
+  let sandbox = false;
+  try { sandbox = !process.env.TYCON_TEMP_SWEEP_ROOTS && require(path.join(__dirname, '..', 'lib', 'sandbox-home.js')).isSandboxHome(); } catch (_) { sandbox = false; }
+  if (sandbox) {
+    roots = [];
+    notes.push('con una casa de prueba (la HOME no es la de la cuenta) no miro las carpetas temporales de la máquina ni las sesiones del agente');
+  }
+
+  const agentDir = sandbox ? null : agentTempDir();
   const days = sessionDays();
   const agent = agentDir ? { name: path.basename(agentDir), days, life: lifeSigns(os.homedir()) } : null;
   const res = sweep({ roots, hours, now, budgetMs, dryRun, agent });

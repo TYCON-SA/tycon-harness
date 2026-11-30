@@ -5842,6 +5842,12 @@
       "requiere": []
     },
     {
+      "__nota": "scripts/lib/sandbox-home.js: con una casa de prueba (una HOME que no es la de la cuenta) el barrido de temporales no mira las carpetas de la máquina ni las sesiones del agente si nadie le pidió carpetas, y el aviso de producción no abre el instalador del freno. El barrido corre con --dry-run y el instalador con un open de juguete: la prueba nunca toca la máquina.",
+      "raiz": "arnes",
+      "ruta": "tests/sandbox-home.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "scripts/hooks/disk-notice.js, el aviso de disco casi lleno (story 8.164). Con el disco, la lista y la medición de juguete: al 10 % avisa con las cinco cosas que más ocupan y sus comandos, al 40 % calla y no mide; lo que no existe no se nombra; la medición que no vuelve a tiempo sale «no medido» y va siempre; el mismo día repite la medición sin volver a medir y al otro día mide; la lista cambia por sistema (Windows sin Homebrew). El gancho como proceso, con un HOME de prueba, el disco fingido y programas de juguete con el nombre de cada comando de limpieza: muestra los comandos y no corre ninguno; con el disco alto o apagado, calla. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/disk-notice.test.js",
