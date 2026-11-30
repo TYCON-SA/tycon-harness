@@ -44,17 +44,22 @@ Si durante la ejecución algo sale mal o las asunciones del plan no se cumplen �
 
 Delegar en subagentes cuando el trabajo es ancho e independiente —buscar un patrón en todo el codebase o en varios repos, auditorías en paralelo— o cuando leerlo en el hilo principal lo llenaría de material que después no se usa (el subagente devuelve el resumen, no las 500 líneas que leyó). Unas pocas lecturas o búsquedas se hacen directo, en paralelo, sin subagente. Tope de concurrencia por la carga de la máquina: `test-execution-discipline.md`, regla 4.
 
-Un subagente se abre sólo con uno de estos cuatro motivos, y el pedido lo nombra:
+Un subagente que el agente abre por su cuenta (ad-hoc) se justifica con uno de estos tres motivos:
 
-1. **Exploración que no entra en unas tres llamadas** del hilo principal (con índice de código, primero el índice).
-2. **Escritores sobre partes separadas**: dos o más tareas que tocan archivos distintos y no dependen una de otra.
-3. **Relevo de una sesión larga**: lo que queda se pasa a un agente fresco, con el traspaso escrito.
-4. **Verificador de algo de la lista de riesgo**: una mirada aparte sobre un freno, un portón, una firma o seguridad.
+1. **Exploración, lectura o auditoría cuyo material llenaría el hilo principal** y después no se usa: el subagente
+   devuelve el resumen. Unas pocas búsquedas o lecturas chicas van directo (con índice de código, primero el índice).
+2. **Escritores sobre partes separadas**: dos o más tareas grandes que tocan archivos distintos y no dependen una de
+   otra. Si escriben a la vez, cada uno con `isolation: worktree` (`git-worktrees.md`).
+3. **Verificador de un cambio de riesgo alto**: lo que `pipeline.js risk-class` marca delicado (producción,
+   migraciones, controles, seguridad, concurrencia) o algo que no se deshace fácil.
 
-Sin motivo, el trabajo va en el hilo principal: cada subagente arranca leyendo de cero y cuesta decenas de miles de
-tokens antes de hacer nada. Los revisores del pipeline no entran en esta cuenta: siguen siendo obligatorios.
+Sin motivo, el trabajo va en el hilo principal: cada subagente carga decenas de miles de tokens antes de leer nada.
+Lo que manda abrir un paso del pipeline, una skill, otra guía o la persona no entra en esta cuenta: sigue siendo
+obligatorio. Una sesión larga no se releva con un subagente: se escribe el traspaso y se sigue en una sesión nueva.
 
-**Regla:** una tarea por subagente, con el porqué y el formato de devolución en el pedido. No delegar "arreglá el bug" — delegar "buscá todos los lugares donde X es llamado y devolveme la lista".
+**Regla:** una tarea por subagente. El texto que recibe empieza con su motivo (`Motivo: exploración`, `Motivo:
+escritores aparte` o `Motivo: verificar riesgo alto`) y sigue con la tarea y el formato de devolución. No delegar
+"arreglá el bug" — delegar "buscá todos los lugares donde X es llamado y devolveme la lista".
 
 ### 2.3 Automejora Continua
 
