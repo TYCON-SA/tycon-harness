@@ -1,0 +1,81 @@
+{
+  "__doc": "BMAD 7 en una máquina del arnés (F18, pedido 4). El arnés reparte BMAD en la versión que autorizó el equipo y prepara cada repo sin limpieza ni migración. El freno de comandos niega la limpieza de BMAD 6 en un repo con historias nuestras (BMAD-C1), el instalador de skills sobre BMAD (BMAD-C2) y el instalador de BMAD (BMAD-C3); el portón de escrituras niega el plan de la migración de BMAD 6 a 7; el arranque avisa lo que ya quedó fuera (el respaldo de la limpieza, una carpeta real de BMAD donde va un enlace, BMAD en el registro del instalador). Medido en el laboratorio de BMAD 7: el instalador de skills cambia el enlace por una carpeta real sin avisar, y la limpieza deja a tycon-create-story sin las historias.",
+  "hooks": [
+    {
+      "hook": "safety-guard-pre.sh → bmad-guard.js (BMAD 7)",
+      "script": "${TCG}/scripts/hooks/safety-guard-pre.sh",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "cases": [
+        {
+          "id": "bmad-c3-npx-bmad-method-frena",
+          "type": "must-block",
+          "__doc": "ROJO PREVIO: npx bmad-method install instala o actualiza BMAD por su cuenta, fuera de la versión del arnés.",
+          "stdin": { "tool_name": "Bash", "tool_input": { "command": "npx bmad-method install" } },
+          "expect": { "exit": 2, "stderr_re": ["BMAD-C3"] }
+        },
+        {
+          "id": "bmad-c2-npx-skills-add-de-bmad-frena",
+          "type": "must-block",
+          "__doc": "ROJO PREVIO: el instalador de skills cambia el enlace del arnés por una carpeta real (medido en el laboratorio 2).",
+          "stdin": { "tool_name": "Bash", "tool_input": { "command": "npx skills add bmad-code-org/BMAD-METHOD#v7.1.0 --skill bmad -g -y" } },
+          "expect": { "exit": 2, "stderr_re": ["BMAD-C2"] }
+        },
+        {
+          "id": "bmad-c1-limpieza-en-repo-con-historias-frena",
+          "type": "must-block",
+          "__doc": "ROJO PREVIO: la limpieza de BMAD 6 borra _bmad/bmm/config.yaml y tycon-create-story vuelve a numerar desde la 1.1.",
+          "setup": ["mkdir -p repo/.git repo/.tycon"],
+          "stdin": { "tool_name": "Bash", "cwd": "${FIXTURE}/repo", "tool_input": { "command": "uv run ~/.claude/skills/bmad/scripts/migrate_v6.py --project-root . --skill ~/.claude/skills/bmad --clean" } },
+          "expect": { "exit": 2, "stderr_re": ["BMAD-C1"] }
+        },
+        {
+          "id": "bmad-skills-add-de-otra-cosa-pasa",
+          "type": "must-not-block",
+          "__doc": "Instalar una skill que no es BMAD no es asunto de este freno.",
+          "stdin": { "tool_name": "Bash", "tool_input": { "command": "npx skills add vercel-labs/agent-skills --skill web-design-guidelines" } },
+          "expect": { "exit": 0 }
+        }
+      ]
+    },
+    {
+      "hook": "hook-pre-edit.js → on-bmad-migration-plan (el plan de la migración de BMAD 6 a 7)",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/hook-pre-edit.js",
+      "event": "PreToolUse",
+      "matcher": "Edit|Write",
+      "cases": [
+        {
+          "id": "bmad-plan-de-migracion-en-repo-nuestro-frena",
+          "type": "must-block",
+          "__doc": "ROJO PREVIO: la migración de la 7 escribe su plan y, aprobado, reordena la carpeta de planificación de un repo con historias nuestras.",
+          "setup": ["mkdir -p repo/.git repo/.tycon"],
+          "stdin": { "tool_name": "Write", "cwd": "${FIXTURE}/repo", "tool_input": { "file_path": "${FIXTURE}/repo/migration-v6-v7/migration-v6-v7.md", "content": "# plan" } },
+          "expect": { "stderr_re": ["migración de BMAD 6 a 7"] }
+        }
+      ]
+    },
+    {
+      "hook": "bmad-notice.js (BMAD fuera de la versión del arnés, al arrancar)",
+      "script": "${TCG}/scripts/hooks/bmad-notice.js",
+      "event": "SessionStart",
+      "matcher": "*",
+      "cases": [
+        {
+          "id": "bmad-carpeta-real-donde-va-el-enlace-avisa",
+          "type": "must-emit",
+          "__doc": "ROJO PREVIO: el instalador de skills dejó una carpeta real y la máquina queda fuera de la versión autorizada sin que nadie lo diga.",
+          "setup": ["mkdir -p $HOME/.claude/skills/bmad"],
+          "stdin": { "source": "startup" },
+          "expect": { "stdout_re": ["BMAD: bmad en .* es una carpeta real", "TYCON_BMAD_NOTICE=0"] }
+        },
+        {
+          "id": "bmad-todo-en-orden-calla",
+          "type": "must-stay-quiet",
+          "__doc": "Sin carpetas reales, sin registro y sin respaldo, el arranque no dice nada de BMAD.",
+          "stdin": { "source": "startup" },
+          "expect": { "exit": 0 }
+        }
+      ]
+    }
+  ]
+}
