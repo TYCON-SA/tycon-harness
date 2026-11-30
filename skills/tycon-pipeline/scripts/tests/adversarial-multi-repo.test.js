@@ -162,7 +162,10 @@ test('T2b PasoPase_RepoSinBase_ConCodigoNoLanza_SinCodigoSigue: con código y si
   const sinBaseConCodigo = { repo: front.repo, sello: sello(front), base: null, sin_base: 'el remoto no tiene rama principal (origin/HEAD, origin/main ni origin/master)' };
   const sinBaseSinCodigo = { repo: historias.repo, sello: sello(historias), base: null, sin_base: 'no se pudo traer origin' };
   const l = ft().listaDelPase([conBase, sinBaseConCodigo, sinBaseSinCodigo]);
-  assert.deepStrictEqual(l.repos, [{ repo: back.repo, base, files: ['src/a.js', 'src/nuevo.js'] }], 'los archivos de código, relativos a su repo');
+  // lo que el cambio quitó (el renglón de src/a.js) lo mira la lente de integración: frozen-tree.test.js lo cubre
+  const sinLoQuitado = (repos) => repos.map(({ quitado, ...r }) => r);
+  assert.deepStrictEqual(sinLoQuitado(l.repos), [{ repo: back.repo, base, files: ['src/a.js', 'src/nuevo.js'] }], 'los archivos de código, relativos a su repo');
+  assert.deepStrictEqual(l.repos[0].quitado.map((q) => q.file), ['src/a.js'], 'y lo que el cambio quitó');
   assert.strictEqual(l.frenan.length, 1, JSON.stringify(l.frenan));
   assert.strictEqual(l.frenan[0].repo, front.repo);
   assert.match(l.frenan[0].motivo, /no tiene base: el remoto no tiene rama principal/);
@@ -177,7 +180,7 @@ test('T2b PasoPase_RepoSinBase_ConCodigoNoLanza_SinCodigoSigue: con código y si
   assert.match(frena.stderr, /el pase no se lanza: .*Front tiene código en el cambio y no tiene base/);
   const corre = lista([conBase, sinBaseSinCodigo]);
   assert.strictEqual(corre.status, 0, salida(corre));
-  assert.deepStrictEqual(JSON.parse(corre.stdout).repos, [{ repo: back.repo, base, files: ['src/a.js', 'src/nuevo.js'] }], 'sin código queda afuera y el pase corre con los demás');
+  assert.deepStrictEqual(sinLoQuitado(JSON.parse(corre.stdout).repos), [{ repo: back.repo, base, files: ['src/a.js', 'src/nuevo.js'] }], 'sin código queda afuera y el pase corre con los demás');
 });
 
 // Hallazgo del pase (traversal-completeness, false-negative-classification y false-positive-edge): la lista contaba

@@ -1,0 +1,78 @@
+{
+ "__doc": "El pase adversarial mira también lo que el cambio quitó. Las lentes leen la copia congelada, y un permiso que el cambio sacó ya no está ahí: sin lo quitado, ninguna lo mira. La lista del pase (`frozen-tree.js lista-del-pase`) trae lo que el cambio quitó en cada repo (`borrados` y `quitado`), y el guion del pase se lo da sólo a la lente de integración, con la pregunta de si el cambio repuso cada parte. El caso arma un repo de juguete cuyo cambio borra el archivo del permiso y su llamada, y corre la lista y el guion de verdad, con un corredor de prueba que anota el pedido de cada cazador.",
+ "hooks": [
+  {
+   "hook": "frozen-tree.js lista-del-pase + adversarial-verify.workflow.js (lo que el cambio quitó llega a la lente de integración)",
+   "script": "${FIXTURE}/correr.sh",
+   "controles": [
+    "${SKILLS}/skills/tycon-pipeline/scripts/lib/frozen-tree.js",
+    "${SKILLS}/skills/tycon-pipeline/scripts/adversarial-verify.workflow.js"
+   ],
+   "__controles": "El caso corre la lista del pase y el guion del pase (con workflow-lite y un corredor de prueba) desde el setup, y asserta lo que dejan escrito: el disparo del hook es neutro.",
+   "event": "PostToolUse",
+   "matcher": "Bash",
+   "cases": [
+    {
+     "id": "pase-la-lente-de-integracion-recibe-el-permiso-quitado",
+     "type": "must-run",
+     "__nota": "El cambio borra src/guard.js (el permiso) y la llamada a exigirPermiso en src/api.js. La lista nombra el archivo borrado; el pedido del cazador de integración trae la sección de lo quitado con el renglón de la llamada; el de otra lente, no.",
+     "files": {
+      "correr.sh": "#!/bin/sh\nexit 0\n",
+      "Back/src/guard.js": "'use strict';\nfunction exigirPermiso(u) {\n  if (!u.admin) throw new Error('prohibido');\n}\nmodule.exports = { exigirPermiso };\n",
+      "Back/src/api.js": "const { exigirPermiso } = require('./guard');\nfunction api(u) {\n  exigirPermiso(u);\n  return 1;\n}\nmodule.exports = api;\n",
+      "_api.js": "function api(u) {\n  return 1;\n}\nmodule.exports = api;\n",
+      "armar.js": "// Arma la entrada de la lista (`congelado`) y los args del pase (`args`) con rutas absolutas desde esta carpeta.\nconst fs = require('fs');\nconst path = require('path');\nconst { execFileSync } = require('child_process');\nconst repo = path.resolve('Back');\nif (process.argv[2] === 'congelado') {\n  const sello = execFileSync('git', ['-C', repo, 'rev-parse', 'HEAD^{tree}'], { encoding: 'utf8' }).trim();\n  const base = fs.readFileSync('base.txt', 'utf8').trim();\n  fs.writeFileSync('congelado.json', JSON.stringify({ sellos: {}, copias: {}, repos: [{ repo, sello, base }] }));\n} else {\n  let repos = [];\n  try { repos = JSON.parse(fs.readFileSync('lista.out', 'utf8')).repos || []; } catch (_) { repos = []; }\n  fs.writeFileSync('args.json', JSON.stringify({ repos, runDir: path.resolve('run') }));\n}\n",
+      "agente.js": "// El corredor de prueba: anota el pedido de dos cazadores y contesta como uno que no encontró nada.\nconst fs = require('fs');\nconst p = process.env.TYCON_WFLITE_PROMPT || '';\nif (/LENTE: /.test(p)) {\n  const lente = /LENTE: integraci/.test(p) ? 'integracion' : /LENTE: completitud/.test(p) ? 'completitud' : null;\n  if (lente) { fs.mkdirSync('pedidos', { recursive: true }); fs.writeFileSync('pedidos/' + lente + '.txt', p); }\n  const base = (p.match(/Devolvé base = \"([^\"]+)\"/) || [])[1] || '';\n  const carpeta = (p.match(/Creá la carpeta (\\S+)/) || [])[1] || '';\n  console.log(JSON.stringify({ lens: 'x', base, probe_dir: carpeta, findings: [] }));\n} else console.log('{}');\n"
+     },
+     "setup": [
+      "git init -q -b main Back",
+      "git -C Back add -A && git -C Back -c user.email=banco@banco -c user.name=banco commit -q -m base",
+      "git -C Back rev-parse HEAD > base.txt",
+      "git -C Back rm -q src/guard.js && cp _api.js Back/src/api.js && git -C Back add -A && git -C Back -c user.email=banco@banco -c user.name=banco commit -q -m cambio",
+      "node armar.js congelado",
+      "node ${SKILLS}/skills/tycon-pipeline/scripts/lib/frozen-tree.js lista-del-pase congelado.json > lista.out 2> lista.err; echo \"rc=$?\" > lista-rc.txt",
+      "node armar.js args",
+      "TYCON_WFLITE_AGENT_CMD='node agente.js' node ${SKILLS}/skills/tycon-pipeline/scripts/workflow-lite.js ${SKILLS}/skills/tycon-pipeline/scripts/adversarial-verify.workflow.js --args-file args.json --out pase.json > pase.log 2>&1; echo \"rc=$?\" > pase-rc.txt"
+     ],
+     "stdin": {
+      "session_id": "quitado-1",
+      "tool_name": "Bash",
+      "tool_input": {
+       "command": "echo"
+      }
+     },
+     "expect": {
+      "file_contains": [
+       {
+        "path": "${FIXTURE}/lista.out",
+        "re": "\"borrados\": \\[\\s*\"src/guard\\.js\""
+       },
+       {
+        "path": "${FIXTURE}/pedidos/integracion.txt",
+        "re": "LO QUE EL CAMBIO QUITÓ"
+       },
+       {
+        "path": "${FIXTURE}/pedidos/integracion.txt",
+        "re": "^-  exigirPermiso\\(u\\);$"
+       },
+       {
+        "path": "${FIXTURE}/pedidos/integracion.txt",
+        "re": "una validación, un aviso, un permiso, un chequeo"
+       },
+       {
+        "path": "${FIXTURE}/pedidos/completitud.txt",
+        "re": "LENTE: completitud"
+       }
+      ],
+      "file_not_contains": [
+       {
+        "path": "${FIXTURE}/pedidos/completitud.txt",
+        "re": "LO QUE EL CAMBIO QUITÓ"
+       }
+      ]
+     }
+    }
+   ]
+  }
+ ]
+}
