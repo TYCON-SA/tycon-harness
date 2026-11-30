@@ -313,6 +313,30 @@ test('T13 Release_PendingTag_QuietFirst_SaysItAfterHours', () => {
   assert.strictEqual(RL.pendingTag(src, { ref: 'main', commit: 'c'.repeat(40) }, []).status, 'up_to_date');
 });
 
+// La racha de puntas sin etiqueta sigue sólo mientras la punta pendiente anterior siga sin la suya (issue #2051): una
+// máquina que miró justo después de un merge, quedó apagada y vuelve a mirar justo después de otro merge no ve una
+// racha, ve dos esperas cortas.
+// 🔴 Falla con: el «since» de la punta anterior, que ya recibió su número, arrastrado a la punta nueva: el aviso dice
+// «lleva 65 h sin su número» de una punta que entró recién.
+test('T13b Release_PendingTag_PreviousTipGotItsTag_StartsOver', () => {
+  const A = 'a'.repeat(40);
+  const B = 'b'.repeat(40);
+  const viejo = new Date(Date.now() - 65 * 3600000).toISOString();
+  // A ya tiene su etiqueta: la racha se cortó y B recién entró
+  let src = { version: '2030.01.16.1', etags: { pending: { sha: A, since: viejo } } };
+  let r = RL.pendingTag(src, { ref: 'main', commit: B, tags: { 'v2030.01.16.2': A } }, []);
+  assert.deepStrictEqual([r.status, r.code], ['up_to_date', 0]);
+  assert.match(r.lines[0], /todavía no tiene su número/);
+  assert.notStrictEqual(src.etags.pending.since, viejo, 'la espera arranca de nuevo');
+  // también si A está entre las puntas vistas con número
+  src = { version: '2030.01.16.1', etags: { pending: { sha: A, since: viejo }, tips: { [A]: '2030.01.16.2' } } };
+  assert.strictEqual(RL.pendingTag(src, { ref: 'main', commit: B, tags: {} }, []).status, 'up_to_date');
+  // A sigue sin etiqueta: la racha sigue y el aviso sale (el proceso que etiqueta no corre)
+  src = { version: '2030.01.16.1', etags: { pending: { sha: A, since: viejo } } };
+  r = RL.pendingTag(src, { ref: 'main', commit: B, tags: { 'v2030.01.16.1': 'c'.repeat(40) } }, []);
+  assert.deepStrictEqual([r.status, src.etags.pending.since], ['blocked', viejo]);
+});
+
 test('T14 Release_TagsByApi_OnlyLightweightNumberedTags', () => {
   const c = {
     get(route) {

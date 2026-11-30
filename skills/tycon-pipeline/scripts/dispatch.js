@@ -228,6 +228,9 @@ const CHAINS = {
     // Los documentos de planificación: frena un PRD aprobado sin la validación de otro agente y avisa lo demás
     // (reglas 12.1 y 12.4 de workflow-orchestration.md). Abierto: un error del control no frena un documento.
     { name: 'on-planning-artifact', path: path.join(PIPELINE_SCRIPTS, 'on-planning-artifact.js'), steps: ['all'], effect: 'blocks', failMode: 'open' },
+    // El plan de la migración de BMAD 6 a 7 (migration-v6-v7/migration-v6-v7.md) en un repo con historias nuestras: la
+    // migración no avanza sin él. Cerrado: si no corre, no se escribe el plan.
+    { name: 'on-bmad-migration-plan', path: path.join(PIPELINE_SCRIPTS, 'on-bmad-migration-plan.js'), steps: ['all'], effect: 'blocks', failMode: 'closed' },
     // Código deprecado del repo (lib/deprecated.js): con `deprecated.edit: block`, editarlo sin una historia que lo pida
     // frena acá; con `warn`, el aviso sale después de editar (en post-edit), que es el que le llega al modelo.
     { name: 'on-deprecated-edit', path: path.join(PIPELINE_SCRIPTS, 'on-deprecated-edit.js'), steps: ['all'], effect: 'blocks', failMode: 'open' },

@@ -31,6 +31,9 @@ const FORWARDER = path.join(RAIZ, 'scripts', 'hooks', 'instinct-observe.sh');
 const NOTICE = path.join(RAIZ, 'integrations', 'instincts', 'scripts', 'instincts-notice.js');
 const obs = require(HOOK);
 const j = (...parts) => parts.join('');
+// relleno de `n` caracteres con un espacio cada diez: desde la A319 un tramo de más de 200 sin espacios se tapa entero, y las
+// pruebas del corte de 500 necesitan texto que se vea
+const relleno = (n) => 'aaaaaaaaa '.repeat(Math.ceil(n / 10)).slice(0, n);
 
 /** Una HOME de laboratorio con una raíz de repos adentro. */
 function lab() {
@@ -93,7 +96,7 @@ test('T2 Observe_SanitizesLikeThePythonRecorder @story-4.7 @ac-1 — los casos d
   assert.strictEqual(s(j('curl -H token=', 'abcdefgh12345')), 'curl -H token=[REDACTED]');
   assert.strictEqual(s(j('export K=', 'sk-', 'abcdefghijklmnopqrst')), 'export K=[REDACTED-SK]');
   assert.strictEqual(s(j('git push https://', 'ghp_', 'abcdefghijklmnopqrst')), 'git push https://[REDACTED-GHP]');
-  const long = s('x'.repeat(600));
+  const long = s(relleno(600));
   assert.strictEqual(long.length, 500);
   assert.ok(long.endsWith('...'));
   assert.strictEqual(s(j('curl "https://cuenta.blob.core.windows.net/c/a.json?sv=2024&', 'sig=', 'AbC%2Bdef123"')), 'curl "https://cuenta.blob.core.windows.net/c/a.json?sv=2024&sig=[REDACTED]"');
@@ -401,7 +404,7 @@ test('T40 Observe_BasicAuthHeaderForms_Masked — Authorization con = o con comi
 
 test('T41 Observe_SanitizeIsIdempotent — sanear dos veces deja lo mismo, también un resumen cortado después de un valor tapado', () => {
   const s = (x) => obs.sanitize(x, null);
-  const cortado = s(`cd x && ${'a'.repeat(470)} --token=${CLAVE}123 && echo fin`);
+  const cortado = s(`cd x && ${relleno(470)} --token=${CLAVE}123 && echo fin`);
   assert.ok(cortado.endsWith('...'), cortado.slice(-30));
   for (const x of [cortado, `curl -u :${PAT_ADO} x`, `git clone https://${PAT_ADO}@dev.azure.com/a/b`, `${SQLCMD} -P ${CLAVE}`, `x accessToken=${CLAVE}`, `export ${PASS}=${CORTA}`, `Authorization="Basic ${CLAVE}"`, j('ghp', '_', 'abcdefghijklmnopqrst')]) {
     const una = s(x);
@@ -462,7 +465,7 @@ test('T44 Observe_MoreCredentialForms_Masked — un nombre en mayúsculas, un JS
   assert.strictEqual(s(conPuntoYComa), conPuntoYComa);
   // el corte de 500 no parte una marca
   for (let n = 470; n < 500; n++) {
-    const una = s(`${'a'.repeat(n)} token=${CLAVE} y más texto después del valor para pasar el corte de quinientos`);
+    const una = s(`${relleno(n)} token=${CLAVE} y más texto después del valor para pasar el corte de quinientos`);
     assert.doesNotMatch(una, /\[REDACT?E?D?\.\.\.$|\[RE?D?A?C?\.\.\.$/, una.slice(-20));
     assert.strictEqual(s(una), una, una.slice(-30));
   }
@@ -543,7 +546,7 @@ test('T46 Observe_ThirdRoundRegressions — SSHPASS y DBPASS se tapan; date -u, 
     assert.strictEqual(s(cmd), cmd);
   }
   // una línea de antes, que el saneado de entonces no tapó y que el corte partió en medio de la clave
-  const vieja = `cd ~/repo && echo ${'a'.repeat(440)} && PG${PASS}=${CLAVE}${CLAVE}...`;
+  const vieja = `cd ~/repo && echo ${relleno(440)} && PG${PASS}=${CLAVE}${CLAVE}...`;
   assert.ok(!s(vieja).includes(CLAVE.slice(0, 10)), s(vieja).slice(-40));
   // un texto enorme hecho de signos que abren un comando: el saneado termina enseguida
   // stable-data: mide cuánto tarda el saneado, no una fecha
@@ -954,3 +957,56 @@ test('T36 InstallInstinctMining_SaysNotNeeded_UninstallStillWorks @story-4.7 @ac
     assert.deepStrictEqual(despues.hooks.PostToolUse, [{ hooks: [propio] }], 'lo ajeno queda');
   } finally { fs.rmSync(lab, { recursive: true, force: true }); }
 });
+
+// ── A319: el tope de largo ───────────────────────────────────────────────────────────────────────────────────────────
+// Un tramo largo sin espacios con una palabra de clave repetida («key_key_key_…») hacía lento el saneado: 9,7 s con
+// 4.000 caracteres, y crece ocho veces cada vez que el largo se duplica. El saneado corre en un gancho de cada
+// herramienta. Decisión del dueño (30/11): un tope de largo, no más pulido de expresiones.
+
+test('T60 Observe_LongRunWithoutSpacesStaysFast — un tramo de 4.000 caracteres sin espacios hecho de una palabra de clave repetida no hace lento el saneado', () => {
+  // 🔴 rojo si: el saneado recorre el tramo entero con las reglas (9,7 s medido en main)
+  const formas = ['key_', 'a_key_', 'secret_', 'password_', 'token_', 'api_key_', 'PASSWORD_', 'pwd_'];
+  const guion = `
+    const obs = require(${JSON.stringify(HOOK)});
+    for (const f of ${JSON.stringify(formas)}) {
+      const x = f.repeat(Math.ceil(4000 / f.length)).slice(0, 4000);
+      // también lo que el tope deja: veinte tramos de 200 justos, separados por espacios (45 ms medido)
+      const t0 = Date.now(); obs.sanitize(x, null); obs.sanitize('echo ' + x + ' y=1', null); obs.sanitize((x.slice(0, 200) + ' ').repeat(20), null);
+      process.stdout.write(JSON.stringify(f) + ': ' + (Date.now() - t0) + ' ms\\n');
+    }`;
+  const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', timeout: 20000 });
+  assert.ok(!r.error && r.status === 0, `el saneado no terminó (${r.error ? r.error.code : r.status}); lo medido:\n${r.stdout}${r.stderr}`);
+  for (const linea of r.stdout.trim().split('\n')) assert.ok(Number(/(\d+) ms$/.exec(linea)[1]) < 300, linea);
+});
+
+test('T61 Observe_LongRunIsCoveredWhole — un tramo de más de 200 caracteres sin espacios se tapa entero; uno de 200 queda', () => {
+  const s = (x) => obs.sanitize(x, null);
+  assert.strictEqual(s('x'.repeat(600)), '[REDACTED-LARGO]');
+  assert.strictEqual(s(`ls ${'b'.repeat(201)} -la`), 'ls [REDACTED-LARGO] -la');
+  assert.strictEqual(s(`ls ${'b'.repeat(200)} -la`), `ls ${'b'.repeat(200)} -la`);
+  // sanear dos veces da lo mismo
+  const una = s(`ls ${'key_'.repeat(100)} -la`);
+  assert.strictEqual(s(una), una);
+});
+
+test('T62 Observe_LongRunKeepsOptionNameAndQuotes — del tramo tapado quedan el nombre de la opción y las comillas de los bordes, y las reglas siguen leyendo alrededor', () => {
+  const s = (x) => obs.sanitize(x, null);
+  assert.strictEqual(s(`x --token=${'b'.repeat(300)}`), 'x --token=[REDACTED-LARGO]');
+  assert.strictEqual(s(`echo "${'c'.repeat(300)}" fin`), 'echo "[REDACTED-LARGO]" fin');
+  // la comilla de cierre queda: la regla de la clave entre comillas tapa también lo de antes del tramo
+  const conEspacios = s(`x ${PASS.toLowerCase()}="ab cd ${'c'.repeat(300)}" fin`);
+  assert.ok(!conEspacios.includes('ab cd'), conEspacios);
+});
+
+test('T63 Observe_LongRunFeedsTheFloor — una clave con nombre adentro de un tramo largo se tapa también donde aparece suelta', () => {
+  // 🔴 rojo si: el tramo se tapa sin darle al piso lo que tenía adentro, y la clave queda a la vista en otra parte
+  const s = (x) => obs.sanitize(x, null);
+  const url = `curl "https://h.acme.test/p?${'q=1&'.repeat(60)}token=${CLAVE}&z=1"`;
+  for (const cmd of [`echo ${CLAVE}; ${url}`, `${url}; echo ${CLAVE}`]) {
+    const r = s(cmd);
+    assert.ok(!r.includes(CLAVE.slice(0, 6)) && !r.includes(CLAVE.slice(-6)), r.slice(0, 120));
+  }
+  const conToken = s(`export X=${j('ghp', '_', 'abcdefghijklmnopqrst')}; echo ${'z'.repeat(250)}${j('ghp', '_', 'abcdefghijklmnopqrst')}`);
+  assert.ok(!conToken.includes('abcdefghijklmnopqrst'), conToken);
+});
+
