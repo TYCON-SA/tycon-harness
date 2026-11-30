@@ -142,12 +142,28 @@ const APROBADO = (c) => /^(aprobado|aprobada)$/i.test(c.estado || '') || /^appro
 const mismoAutor = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
 /**
+ * La raíz del repo: la carpeta más cercana hacia arriba con `.git`, sin tope de profundidad. Con un tope, un documento
+ * más hondo quedaba sin raíz y el control no lo miraba.
+ */
+function raizDelRepo(p) {
+  if (!p) return null;
+  let dir = path.resolve(String(p));
+  try { if (!fs.statSync(dir).isDirectory()) dir = path.dirname(dir); } catch (_e) { dir = path.dirname(dir); }
+  for (;;) {
+    if (fs.existsSync(path.join(dir, '.git'))) return dir;
+    const arriba = path.dirname(dir);
+    if (arriba === dir) return null;
+    dir = arriba;
+  }
+}
+
+/**
  * La ruta canónica: absoluta y resuelta como el disco, tramo por tramo. Cada carpeta que existe se resuelve con
  * `realpathSync.native` (los enlaces, y en Mac y Windows las mayúsculas que tiene en el disco), y un «..» sube desde la
- * carpeta real, como lo haría el disco, no desde el texto. Desde el primer tramo que no existe, el resto va como texto:
- * lo que no existe no puede ser un enlace.
+ * carpeta real, como lo haría el disco, no desde el texto. Un enlace roto también se sigue, hasta donde apunta: el disco
+ * escribe a través de él y crea el archivo allá. Desde el primer tramo que no existe, el resto va como texto.
  */
-function canonica(p) {
+function canonica(p, saltos = 0) {
   const s = String(p);
   const abs = path.isAbsolute(s) ? s : `${process.cwd()}${path.sep}${s}`;
   const raizDelDisco = path.parse(abs).root;
@@ -159,8 +175,14 @@ function canonica(p) {
     if (resto.length) { if (tramo === '..') resto.pop(); else resto.push(tramo); continue; }
     if (tramo === '..') { actual = path.dirname(actual); continue; }
     const siguiente = path.join(actual, tramo);
-    if (!fs.existsSync(siguiente)) { resto.push(tramo); continue; }
-    try { actual = fs.realpathSync.native(siguiente); } catch (_e) { actual = siguiente; }
+    if (fs.existsSync(siguiente)) {
+      try { actual = fs.realpathSync.native(siguiente); } catch (_e) { actual = siguiente; }
+      continue;
+    }
+    let enlace = null;
+    try { if (fs.lstatSync(siguiente).isSymbolicLink()) enlace = fs.readlinkSync(siguiente); } catch (_e) { /* no existe */ }
+    if (enlace !== null && saltos < 40) { actual = canonica(path.resolve(actual, enlace), saltos + 1); continue; }
+    resto.push(tramo);
   }
   return path.join(actual, ...resto);
 }
@@ -172,7 +194,7 @@ function canonica(p) {
  */
 function pasaPorEnlace(p) {
   const abs = path.resolve(String(p));
-  const raiz = require('./lib/evidence-config.js').discoverRepoRoot(abs);
+  const raiz = raizDelRepo(abs);
   if (!raiz) return false;
   const rel = path.relative(raiz, abs);
   if (!rel || rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return false;
@@ -205,7 +227,7 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
   if (repetidas.length) return `la cabecera repite ${repetidas.map((k) => `\`${k}:\``).join(' y ')}: no sé cuál vale. Dejá una sola`;
   const como = 'escribí en su cabecera `validacion: <ruta del informe, desde la raíz del repo>` y `escrito_por: <quién lo escribió>`; el informe dice `validado_por: <otro agente>`';
   if (!cab.validacion) return `falta validacion: un PRD no se aprueba sin la validación de otro agente con su informe en el repo. Para aprobarlo, ${como}`;
-  const raizCruda = require('./lib/evidence-config.js').discoverRepoRoot(filePath);
+  const raizCruda = raizDelRepo(filePath);
   const raiz = raizCruda && canonica(raizCruda);
   if (!raiz) return 'no encuentro la raíz del repo del PRD: sin ella no puedo leer el informe de validación';
   const informe = path.resolve(raiz, cab.validacion);
@@ -327,7 +349,7 @@ function zonaDe(filePath) {
   const m = /\/specs\/planning-artifacts\/((?:[^/]+\/)*[^/]+\.md)$/i.exec(filePath);
   if (m) dentro = m[1];
   else {
-    const raizCruda = require('./lib/evidence-config.js').discoverRepoRoot(filePath);
+    const raizCruda = raizDelRepo(filePath);
     const raiz = raizCruda && canonica(raizCruda);
     if (!raiz || !fs.existsSync(path.join(raiz, '_bmad', 'config.toml'))) return null;
     const rel = path.relative(raiz, canonica(filePath)).split(path.sep).join('/');
@@ -403,7 +425,7 @@ function avisoRegla121(event, filePath) {
   try {
     const nd = require('./lib/navigation-drift.js');
     if (nd.esMapaDeNavegacion(filePath)) {
-      const raiz = require('./lib/evidence-config.js').discoverRepoRoot(filePath);
+      const raiz = raizDelRepo(filePath);
       if (raiz) nd.marcar(raiz, path.relative(raiz, filePath), event.tool_name);
     }
   } catch (_e) { /* la marca es best-effort: nunca rompe la edición */ }

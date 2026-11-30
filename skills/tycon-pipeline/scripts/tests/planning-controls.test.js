@@ -581,3 +581,24 @@ test('T47 Documento_PorUnEnlaceRotoOAUnArchivoQueNoExiste_Frena @story-8.324 @ac
   r = write(path.join(pa, 'prd.md'), cabecera({ ...COMPLETA, estado: 'borrador' }));
   assert.match((r || {}).block || '', /no admite enlaces/, `enlace a un archivo que no existe: ${JSON.stringify(r)}`);
 });
+
+// ── Novena vuelta: el enlace roto fuera de la carpeta y la profundidad sin tope ─────────────────────────────────────
+test('T48 EnlaceRotoFueraDeLaCarpeta_HaciaUnPrdQueNoExiste_Frena @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  fs.mkdirSync(path.join(d, 'docs'));
+  for (const destino of [path.join(d, 'specs', 'planning-artifacts', 'prd.md'), path.join('..', 'specs', 'planning-artifacts', 'prd.md')]) {
+    const enlace = path.join(d, 'docs', 'notas.md');
+    fs.rmSync(enlace, { force: true });
+    try { fs.symlinkSync(destino, enlace, 'file'); } catch (_) { t.skip('esta máquina no deja crear enlaces'); return; }
+    const r = write(enlace, cabecera({ ...COMPLETA, estado: 'aprobado' }));
+    assert.match((r || {}).block || '', /no admite enlaces/, `${destino}: ${JSON.stringify(r)}`);
+  }
+});
+
+test('T49 SalidaDeBmad7_ConOnceSubcarpetas_SeMira @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  escribir(path.join(d, '_bmad', 'config.toml'), '[core]\nproject_name = "acme"\n');
+  const hondo = path.join(d, '_bmad-output', ...Array.from({ length: 11 }, (_, i) => `n${i}`), 'prd.md');
+  const r = write(hondo, cabecera({ ...COMPLETA, estado: 'aprobado' }));
+  assert.ok(r && r.block, JSON.stringify(r));
+});
