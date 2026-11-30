@@ -54,8 +54,9 @@ function valorEstricto(resto) {
  * Las claves que deciden (`SENSIBLES`) se leen sólo en su forma estricta: un renglón sin sangría, `clave: valor`, el
  * valor como dice `valorEstricto`. Cualquier otra aparición de su nombre como clave (con sangría, entre comillas, con
  * otras mayúsculas, con el valor en otro renglón, dentro de llaves, como clave compleja «?», repetida) y una clave
- * entre comillas dobles con escapes van a `ilegibles`: quien decide con ellas falla cerrado. Los demás renglones no se
- * juzgan: no pueden hacer pasar un PRD por aprobado.
+ * entre comillas dobles con escapes van a `ilegibles`, y también una clave que decide seguida de un renglón con
+ * sangría (YAML lo pega a su valor). En cualquier renglón, un ancla, un alias, una etiqueta o una clave explícita
+ * también: quien decide con ellas falla cerrado. Los demás renglones no se juzgan.
  */
 function cabeceraDe(texto) {
   const fm = (String(texto || '').replace(/^\uFEFF/, '').match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1];
@@ -66,12 +67,25 @@ function cabeceraDe(texto) {
   if (!fm) return out;
   const lineas = fm.split(/\r?\n/);
   const aparece = SENSIBLES.map((k) => [k, new RegExp(`(?:^|[^\\w-])["']?${k}["']?\\s*:|\\?\\s*["']?${k}(?![\\w-])`, 'i')]);
+  // un ancla (&a), un alias (*a), una etiqueta (!x) al comienzo de un valor, o una clave explícita («? »), en
+  // cualquier renglón, también dentro de una lista: por ellos YAML puede armar una clave que decide que el texto no
+  // muestra. Lo que va entre comillas no cuenta, ni un «&», «*» o «!» en medio del texto
+  for (const l of lineas) {
+    if (/^\s*#/.test(l)) continue;
+    const sinComillas = l.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""');
+    if (/(?:^\s*(?:-\s+)*|:\s+)[&*!]\S/.test(sinComillas) || (/[[{]/.test(sinComillas) && /[[{,]\s*[&*!]\S/.test(sinComillas))
+      || /^\s*(?:-\s+)*\?(?:\s|$)/.test(sinComillas)) out.ilegibles.add('un ancla, un alias, una etiqueta o una clave explícita («?»)');
+  }
   const vistas = new Set();
   for (let i = 0; i < lineas.length; i++) {
     const l = lineas[i];
     if (/^\s*#/.test(l)) continue;
     const e = /^([A-Za-z_][\w-]*):[ \t]+(\S.*)$/.exec(l);
     if (e && SENSIBLES.includes(e[1])) {
+      // si el próximo renglón con algo (salteando vacíos y comentarios) tiene sangría, YAML lo pega a este valor
+      let j = i + 1;
+      while (j < lineas.length && (!lineas[j].trim() || /^\s*#/.test(lineas[j]))) j++;
+      if (j < lineas.length && /^\s/.test(lineas[j])) out.ilegibles.add(e[1]);
       const v = valorEstricto(e[2]);
       if (vistas.has(e[1])) { out.repetidas.add(e[1]); out.ilegibles.add(e[1]); }
       if (v === null) out.ilegibles.add(e[1]);
@@ -444,8 +458,9 @@ function handle(event) {
   const cab = cabeceraDe(nuevo);
 
   // el freno del PRD aprobado (regla 12.4), antes que todo lo que sólo avisa
-  // un `template:` que no sé leer puede ser `template: prd`: se revisa como PRD, y frena
-  if (esPrd(zona.dentro, cab) || cab.ilegibles.has('template')) {
+  // un `template:` que no sé leer puede ser `template: prd`, y un alias o una clave entre comillas con escapes puede
+  // armar una: se revisa como PRD, y frena
+  if (esPrd(zona.dentro, cab) || [...cab.ilegibles].some((k) => k === 'template' || !SENSIBLES.includes(k))) {
     const motivo = motivoDelPrd(filePath, cab, event, zona);
     const queda = APROBADO(cab) ? 'queda aprobado sin una validación que valga' : 'no se puede revisar';
     if (motivo) return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): ${nombre} ${queda}: ${motivo}.${zona.aviso ? ` (Además: ${zona.aviso}.)` : ''}` };

@@ -731,3 +731,41 @@ test('T59 Informe_SinCabecera_Frena @story-8.324 @ac-2', (t) => {
   const r = write(path.join(pa, 'prd.md'), cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
   assert.match((r || {}).block || '', /no sé leer la cabecera del informe/, JSON.stringify(r));
 });
+
+// ── Decimotercera vuelta: anclas, alias, etiquetas, claves explícitas y continuaciones ─────────────────────────────
+test('T60 Cabecera_ConAnclaAliasEtiquetaOClaveExplicita_Frena @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const casos = [
+    ['prd.md', 'title: &k estado\n*k : aprobado'],
+    ['prd.md', 'estado: borrador\nx: &k estado\n*k : aprobado'],
+    ['prd.md', '?\n  estado\n: aprobado'],
+    ['prd.md', 'tags: [a, !!str b]'],
+    ['prd.md', 'lista:\n  - &a uno\n  - *a'],
+    ['requisitos.md', 'nombre: &t template\n*t : prd\nestado: aprobado'],
+  ];
+  for (const [nombre, raro] of casos) {
+    const r = write(path.join(pa, nombre), `---\nmetodo: sin-bmad\nproceso: x\n${raro}\n---\n`);
+    assert.match((r || {}).block || '', /no sé leer la cabecera/, `${JSON.stringify(raro)}: ${JSON.stringify(r)}`);
+  }
+  // en el informe, también
+  escribir(path.join(pa, 'val.md'), '---\nx: &v validado_por\n*v : agente-b\n---\n');
+  const r = write(path.join(pa, 'prd.md'), cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.match((r || {}).block || '', /no sé leer la cabecera/, JSON.stringify(r));
+  // un «&», un «*» o un «!» en medio del texto, o entre comillas, no son nada de eso
+  const ok = write(path.join(pa, 'prd.md'), '---\nmetodo: sin-bmad\nproceso: x\ntitle: R&D de pagos *nuevo*\nnota: "a, *b, &c, !d"\nlema: ¡Hola!\nestado: borrador\n---\n');
+  assert.ok(!ok || !ok.block, JSON.stringify(ok));
+});
+
+test('T61 ClaveQueDecide_SeguidaDeUnRenglonConSangria_Frena @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const prd = path.join(pa, 'prd.md');
+  for (const [clave, extra] of [['escrito_por: pm', '  -x'], ['validacion: informes/v.md', '\n  otra'], ['estado: aprobado', '# c\n  ya no']]) {
+    const r = write(prd, `---\nmetodo: sin-bmad\nproceso: x\n${clave}\n${extra}\n---\n`);
+    assert.match((r || {}).block || '', /no sé leer la cabecera/, `${clave} / ${JSON.stringify(extra)}: ${JSON.stringify(r)}`);
+  }
+  escribir(path.join(pa, 'val.md'), '---\nvalidado_por: agente-b\nvalidationTarget: specs/planning-artifacts/prd.md\n  otro-prd.md\n---\n');
+  const r = write(prd, cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.match((r || {}).block || '', /no sé leer la cabecera/, JSON.stringify(r));
+});

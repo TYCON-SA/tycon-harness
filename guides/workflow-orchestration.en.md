@@ -646,11 +646,14 @@ method; none of them requires BMAD.
    enough: it takes one from another agent, with `validado_por:`.
    The header fails closed, and looks only at the deciding keys: `estado`, `status`, `validacion`, `escrito_por`,
    `validado_por`, `validationTarget` and `template`. Each goes once, on an unindented line, as `key: value`, with the
-   value on the same line, unquoted or quoted without a backslash. Any other appearance of those names is a form the
-   control cannot read, and it blocks even in a draft: repeated, indented, quoted as a key, capitalized, with the value
-   on another line, inside braces or with an escape (`estado: "\x61probado"`). A `template:` it cannot read is reviewed
-   as a PRD. The other lines are not judged: `title: "PRD #2"` or a nested map read fine. A report with no header
-   between `---` also blocks.
+   value on the same line, unquoted or quoted without a backslash. Any other appearance of those names as a key is a
+   form the control cannot read, and it blocks even in a draft: repeated, indented, quoted, capitalized,
+   inside braces, with an escape (`estado: "\x61probado"`) or with no value on its line. It also blocks if one of those
+   keys is followed by an indented line, because YAML glues it to its value, and if any header line has an anchor
+   (`&a`), an alias (`*a`), a tag (`!x`) at the start of a value, or an explicit key (`? `). What is inside quotes,
+   and a `&`, `*` or `!` in the middle of the text, do not count. A `template:` it cannot read, an alias or a quoted key
+   with escapes make the document be reviewed as a PRD. The other lines are not judged: `title: "PRD #2"` or a nested
+   map read fine. A report with no header between `---` also blocks.
 2. **Each planning document says how it was made.** Its header carries `metodo:` (`bmad`, `sin-bmad` or `otro`) and
    `proceso:` (which steps were followed). If it is missing, a notice asks for it; it does not block. BMAD's header (`stepsCompleted:`)
    counts as the method, and so does BMAD 7's (`template:`). (`metodo` is method, with the values bmad, without BMAD or other; `proceso` is process.)

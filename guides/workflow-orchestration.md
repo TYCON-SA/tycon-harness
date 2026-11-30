@@ -639,10 +639,14 @@ método; ninguno pide BMAD.
    La cabecera falla cerrada, y mira sólo las claves que deciden: `estado`, `status`, `validacion`, `escrito_por`,
    `validado_por`, `validationTarget` y `template`. Cada una va una sola vez, en un renglón sin sangría, como
    `clave: valor`, con el valor en el mismo renglón, sin comillas o entre comillas sin barra invertida. Cualquier otra
-   aparición de esos nombres es una forma que el control no sabe leer, y frena aunque sea un borrador: repetida, con
-   sangría, entre comillas como clave, con mayúsculas, con el valor en otro renglón, dentro de llaves o con un escape
-   (`estado: "\x61probado"`). Un `template:` que no sabe leer se revisa como PRD. Los demás renglones no se juzgan:
-   `title: "PRD #2"` o un mapa anidado se leen bien. Un informe sin cabecera entre `---` también frena.
+   aparición de esos nombres como clave es una forma que el control no sabe leer, y frena aunque sea un borrador:
+   repetida, con sangría, entre comillas, con mayúsculas, dentro de llaves, con un escape (`estado: "\x61probado"`) o
+   sin valor en su renglón. También frena si a una de esas claves le sigue un renglón con sangría, porque YAML lo pega
+   a su valor, y si en cualquier renglón de la cabecera hay un ancla (`&a`), un alias (`*a`), una etiqueta (`!x`) al
+   comienzo de un valor o una clave explícita (`? `). Lo que va entre comillas, y un `&`, `*` o `!` en medio del
+   texto, no cuentan. Un `template:` que no sabe leer, un alias o una clave entre comillas con escapes hacen que el
+   documento se revise como PRD. Los demás renglones no se juzgan: `title: "PRD #2"` o un mapa anidado se leen bien.
+   Un informe sin cabecera entre `---` también frena.
 2. **Cada documento de planificación dice cómo se hizo.** Su cabecera lleva `metodo:` (`bmad`, `sin-bmad` u `otro`) y
    `proceso:` (qué pasos se siguieron). Si falta, un aviso lo pide; no frena. La cabecera de BMAD (`stepsCompleted:`)
    cuenta como el método, y también la de BMAD 7 (`template:`).
