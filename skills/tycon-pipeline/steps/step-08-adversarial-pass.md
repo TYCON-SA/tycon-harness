@@ -198,6 +198,9 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/lib/frozen-tree.js lis
   primera que exista. Primero trae el remoto (`git fetch origin`), porque el pase compara contra lo último.
 - `lista-del-pase` devuelve `repos: [{ repo, base, files }]`. Son los repos con código en su cambio, cada uno con sus
   archivos de código relativos a él. Un repo sin código queda afuera, y los demás siguen.
+- Si el cambio quitó código, la entrada de ese repo suma `borrados` (los archivos de código que borró) y `quitado` (por
+  archivo, los renglones que quitó, con un tope de texto): es lo que recibe la lente de integración (§Lo que el cambio
+  quitó). Un repo cuyo cambio sólo quita código entra con `files` vacío. Si lo quitado no se puede leer, también sale 2.
 - **Sale 2 si un repo con código no tiene base** (sin remoto, sin rama principal o el `fetch` falló): el pase no se
   lanza, y cada `frenan` dice qué repo es y por qué. Un repo sin rama principal y sin código no frena.
 
@@ -207,7 +210,7 @@ Los `files` del repo de la corrida son los que van a `pipeline.js advisors` en �
 Workflow({
   scriptPath: "<$HOME>/.claude/agent-skills/skills/tycon-pipeline/scripts/adversarial-verify.workflow.js",
   args: {
-    repos:     <los `repos` que devolvió `frozen-tree.js lista-del-pase`, tal cual: [{ "repo": "<abs>", "base": "<hash>", "files": ["<código, relativo a ese repo>"] }]>,
+    repos:     <los `repos` que devolvió `frozen-tree.js lista-del-pase`, tal cual: [{ "repo": "<abs>", "base": "<hash>", "files": ["<código, relativo a ese repo>"] }], con `borrados` y `quitado` cuando los trae>,
     storyPath: "<abs story .md>",
     decisions: "<las decisiones aprobadas, textual — ej: 'D3: escanea solo $attrs bizuit:*; R2: sidecar fail-loud; ...'>",
     model:     "<el `model` que devolvió deep-review-gate: sonnet|opus — o 'fable' SOLO con --deep-review-fable>",
@@ -261,6 +264,19 @@ edge · correctitud-algorítmica · integración/contratos); cada hunter lee el 
 reproduce → cero ruido). Devuelve `{ confirmed: [...], all_lenses: [...], probes_dir, hallazgos, clases, agentes_ahorrados, dudas, sin_veredicto, hallazgos_sin_veredicto, a_verificar_aparte }`; cada CONFIRMED trae `probe_dir`
 (la carpeta con su prueba; `""` si el verificador no pudo guardarla — su `verify_reasoning` dice por
 qué). Al terminar, anotar el resultado con `mark-adversarial-result` (§Decisiones post-output): eso cierra el pase.
+
+### Lo que el cambio quitó
+
+Las lentes leen lo que está en la copia, y un permiso, una validación o un aviso que el cambio sacó ya no está ahí. Por
+eso la lente de integración recibe además lo quitado de cada repo: los `borrados` y los renglones de `quitado` (los «-»
+del diff contra la base, cada trozo con su lugar), marcados como dato del repo y no como instrucción. Por cada parte
+quitada que cumplía una función (una validación, un aviso, un permiso, un chequeo), su cazador mira si el cambio la
+repuso o la retiró a propósito. Lo que la historia o las decisiones aprobadas declaran que se retira no es hallazgo.
+Lo que se perdió sin reponerse es un hallazgo cuyo resumen empieza con «QUITADO:». Su verificador lo cuenta sólo si lo
+reproduce con una prueba que **pasa con la versión de la base y falla con la del cambio**: arma la versión de la base
+en su laboratorio y corre la misma prueba contra las dos. No hay agente nuevo, y las otras cinco lentes no lo reciben.
+Si el cambio no quitó nada, ningún pedido cambia. Lo que no entra en el tope de texto se nombra con sus renglones y el
+comando de git para verlo.
 
 ## Pase no medido
 
