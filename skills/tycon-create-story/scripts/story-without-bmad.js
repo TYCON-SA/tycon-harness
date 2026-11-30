@@ -82,8 +82,8 @@ function v6Config(repo) {
   if (fs.existsSync(own)) return { file: own, from: BMAD_CONFIG };
   let names = [];
   try { names = fs.readdirSync(repo).filter((n) => BACKUP_NAME.test(n)); } catch { return null; }
-  // con el mismo formato de fecha, el orden del texto es el de la fecha
-  for (const n of names.sort().reverse()) {
+  // con el mismo formato de fecha, el orden de los números es el de la fecha (también `-1200-10` después de `-1200-2`)
+  for (const n of names.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).reverse()) {
     try {
       if (!fs.lstatSync(path.join(repo, n)).isDirectory()) continue;
       const file = path.join(repo, n, BMAD_CONFIG);
@@ -102,12 +102,15 @@ function v6Value(txt, key, repo) {
   return v || null;
 }
 
-/** ¿Tiene la carpeta una historia en el formato propio de la 6 (`<e>-<n>-*.md`, sin cabecera y con `Status:`)? */
+/**
+ * ¿Tiene la carpeta, o una de sus subcarpetas, una historia en el formato propio de la 6 (`<e>-<n>-*.md`, sin cabecera
+ * y con `Status:`)? El número de épica y el de historia son cortos: una nota con nombre de fecha (`AAAA-MM-DD-…`) no es una historia.
+ */
 function hasV6FormatStory(dir) {
   let files = [];
-  try { files = fs.readdirSync(dir).filter((f) => /^\d+-\d+-.*\.md$/.test(f)); } catch { return false; }
+  try { files = markdownFiles(dir).filter((f) => /^\d{1,3}-\d{1,3}-.*\.md$/.test(path.basename(f))); } catch { return false; }
   return files.some((f) => {
-    const head = (readOrNull(path.join(dir, f)) || '').slice(0, 2000);
+    const head = (readOrNull(f) || '').slice(0, 2000);
     return !head.startsWith('---') && /^Status\s*:\s*\S/m.test(head);
   });
 }
@@ -143,8 +146,11 @@ function cleanedPaths(repo) {
     if (hasV6FormatStory(path.join(repo, 'specs'))) dirs.push(path.join(repo, 'specs'));
     const existing = dirs.filter((d) => fs.existsSync(d));
     const withStories = existing.filter(hasStories);
+    // una carpeta de la 6 vacía vale sólo si las historias no están en otro lado: si `specs/` o `stories/` tienen, el
+    // modo sigue como sin BMAD (las nombra `existing`, o las toma `epics`)
+    const elsewhere = () => ['specs', 'stories'].some((d) => hasStories(path.join(repo, d)));
     if (withStories.length > 1) candidates = withStories;
-    else impl = withStories[0] || existing[0] || null;
+    else impl = withStories[0] || (existing.length && !elsewhere() ? existing[0] : null);
     if (!impl && !candidates) return null;
   }
   const planning = abs(v6Value(txt, 'planning_artifacts', repo))
@@ -387,7 +393,10 @@ function implementationArtifactsDir(repo) {
   let txt;
   try { txt = fs.readFileSync(cfg.file, 'utf8'); } catch { return null; }
   const v = v6Value(txt, 'implementation_artifacts', repo);
-  return v ? path.resolve(repo, v) : null;
+  const dir = v ? path.resolve(repo, v) : null;
+  // un repo que dejó BMAD (sólo el respaldo, sin `_bmad/` y sin la carpeta) no tiene carpeta de historias de la 6
+  if (dir && cfg.from !== BMAD_CONFIG && !fs.existsSync(path.join(repo, '_bmad')) && !fs.existsSync(dir)) return null;
+  return dir;
 }
 
 // Lo que deja tycon-create-epics: el mapa de épicas (con cada historia) y, salvo con índice generado, el estado del

@@ -1323,3 +1323,44 @@ test('T90 Paths_From_DiceDeDondeSalioLaCarpeta: de las carpetas, aunque los nomb
   assert.strictEqual(r.json.paths.from, 'carpetas', r.stdout);
   assert.match(r.json.paths.config_from, /20261129-1200/);
 });
+
+// ── Vuelta 2 de la revisión del pedido ───────────────────────────────────────────────────────────────────────────────
+test('T91 SinRespaldo_CarpetaDeLa6Vacia_NoLeGanaAHistoriasEnSpecs: sigue como antes (existing)', () => {
+  const d = limpiado({ respaldo: false, sprint: false, historias: 'specs', salida: 'specs' });
+  historia(path.join(d, 'specs'), 'story-2.2-otra.md', '2.2');
+  fs.mkdirSync(path.join(d, '_bmad-output', 'implementation-artifacts'), { recursive: true });
+  const r = correr(['mode', '--repo', d]);
+  assert.strictEqual(r.json.mode, 'existing', r.stdout);
+  // sin historias en specs/ ni en stories/, la carpeta vacía de la 6 vale (un repo como el que la limpieza deja vacío)
+  const e = limpiado({ respaldo: false, sprint: false });
+  fs.rmSync(path.join(e, '_bmad-output', 'implementation-artifacts', '2-3-el-envio.md'));
+  assert.strictEqual(correr(['mode', '--repo', e]).json.mode, 'bmad');
+});
+
+test('T92 SinRespaldo_HistoriasDeLa6EnUnaSubcarpetaDeSpecs_SonBmad', () => {
+  const d = limpiado({ respaldo: false, sprint: false, historias: 'specs', salida: 'specs' });
+  fs.rmSync(path.join(d, 'specs', '2-3-el-envio.md'));
+  historia6(path.join(d, 'specs', 'stories'), '3-1-x.md', '3.1');
+  const r = correr(['mode', '--repo', d]);
+  assert.strictEqual(r.json.mode, 'bmad', r.stdout);
+  assert.strictEqual(path.relative(d, r.json.paths.implementation_artifacts), 'specs');
+});
+
+test('T93 DosRespaldosDelMismoMinuto_ValeElNumeroMasAlto: -10 es más nuevo que -2', () => {
+  const d = limpiado({ respaldo: false });
+  for (const [n, carpeta] of [['20261129-1200-2', 'viejas'], ['20261129-1200-10', '_bmad-output/implementation-artifacts']]) {
+    const cfg = path.join(d, `.v6-v7-migration-backup-${n}`, '_bmad', 'bmm');
+    fs.mkdirSync(cfg, { recursive: true });
+    fs.writeFileSync(path.join(cfg, 'config.yaml'), `implementation_artifacts: "{project-root}/${carpeta}"\n`);
+  }
+  const r = correr(['mode', '--repo', d]);
+  assert.match(r.json.paths.from, /1200-10/, r.stdout);
+});
+
+test('T94 NotaConNombreDeFecha_NoEsUnaHistoriaDeLa6', () => {
+  const d = limpiado({ respaldo: false, sprint: false, historias: 'specs', salida: 'specs' });
+  fs.rmSync(path.join(d, 'specs', '2-3-el-envio.md'));
+  fs.writeFileSync(path.join(d, 'specs', '2026-11-30-reunion.md'), '# Reunión\n\nStatus: cerrada\n');
+  const r = correr(['mode', '--repo', d]);
+  assert.notStrictEqual(r.json.mode, 'bmad', r.stdout);
+});
