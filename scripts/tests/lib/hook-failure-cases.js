@@ -109,14 +109,14 @@ const CASOS = {
       fs.writeFileSync(path.join(L.estado, 'retro-pending.jsonl'), `${JSON.stringify({ ts: new Date().toISOString(), sessionId: SID, repoPath: dir, sha: 'a'.repeat(40), branch: 'main' })}\n`);
       return L.correr(RETRO, stop({ cwd: dir }), { cwd: dir, extra: { TYCON_RETRO_ASK_PR: '0' } });
     },
-    'contador-de-bloqueos-ilegible-frena-sin-tope': (L) => {
+    'contador-de-bloqueos-ilegible': (L) => {
       const dir = path.join(L.dir, 'no-es-repo');
       fs.mkdirSync(dir);
       // stable-data: el merge propio tiene que ser reciente para que el freno lo reclame; la hora no se compara
       fs.writeFileSync(path.join(L.estado, 'retro-pending.jsonl'), `${JSON.stringify({ ts: new Date().toISOString(), sessionId: SID, repoPath: dir, sha: 'a'.repeat(40), branch: 'main' })}\n`);
       fs.mkdirSync(path.join(L.estado, `retro-gate-${SID}.count`));
-      // pasa el tope de tres bloqueos seguidos: sin contador, retiene igual
-      return [1, 2, 3, 4].map(() => L.correr(RETRO, stop({ cwd: dir }), { cwd: dir, extra: { TYCON_RETRO_ASK_PR: '0' } }));
+      // sin contador retiene; cuántos cierres seguidos, lo dice el tope de los cierres y lo prueba su suite
+      return L.correr(RETRO, stop({ cwd: dir }), { cwd: dir, extra: { TYCON_RETRO_ASK_PR: '0' } });
     },
   },
   'unpushed-work-notice.js': {
@@ -225,13 +225,14 @@ const CONTROLES = {
       fs.writeFileSync(path.join(L.estado, 'retro-pending.jsonl'), `${JSON.stringify({ ts: new Date().toISOString(), sessionId: SID, repoPath: dir, sha: 'a'.repeat(40), branch: 'main' })}\n`);
       return L.correr(RETRO, stop({ cwd: L.dir }), { cwd: L.dir, extra: { TYCON_RETRO_ASK_PR: '0' } });
     },
-    // con el contador legible, el cuarto cierre seguido deja cerrar (el tope es tres)
-    'contador-de-bloqueos-ilegible-frena-sin-tope': (L) => {
+    // con el contador legible y en su tope de tres, el cierre deja pasar
+    'contador-de-bloqueos-ilegible': (L) => {
       const dir = path.join(L.dir, 'no-es-repo');
       fs.mkdirSync(dir);
       // stable-data: el merge propio tiene que ser reciente para que el freno lo reclame; la hora no se compara
       fs.writeFileSync(path.join(L.estado, 'retro-pending.jsonl'), `${JSON.stringify({ ts: new Date().toISOString(), sessionId: SID, repoPath: dir, sha: 'a'.repeat(40), branch: 'main' })}\n`);
-      return [1, 2, 3, 4].map(() => L.correr(RETRO, stop({ cwd: dir }), { cwd: dir, extra: { TYCON_RETRO_ASK_PR: '0' } })).pop();
+      fs.writeFileSync(path.join(L.estado, `retro-gate-${SID}.count`), '3');
+      return L.correr(RETRO, stop({ cwd: dir }), { cwd: dir, extra: { TYCON_RETRO_ASK_PR: '0' } });
     },
   },
   'unpushed-work-notice.js': {

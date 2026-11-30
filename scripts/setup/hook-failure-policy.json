@@ -1,5 +1,5 @@
 {
-  "$comentario": "Qué hace cada freno cuando falla (no puede leer su entrada, le falta una pieza o se queda sin tiempo). Un renglón por registro de scripts/setup/hooks-list.json con effect: blocks (el par spec, evento y matcher), más el freno de producción, que instala su propio instalador en la configuración administrada (origen: managed-settings). Clase: critico (frena en su terreno), calidad (deja pasar, avisa y anota) o cierre (deja cerrar y anota). como_frena: codigo-2, deny (un JSON con permissionDecision deny y código 0) o decision-block (el cierre del turno). fail_closed_today: los caminos que hoy, a propósito, frenan al fallar; la matriz (hook-failure-matrix.test.js) tiene un caso para cada uno y exige que siga frenando. fuera_de_la_matriz: los que la matriz no arma, con la suite que ejercita ese freno y por qué. salidas_1_a_proposito: «pasa y se dice». owner: el modo que decide otra historia. timeout_del_instalador: en segundos. modos_que_no_aplican: el modo y su motivo; la matriz comprueba que de verdad no lo usa. entrada_en_la_prueba: la entrada típica es un comando de una plataforma, y vive en la prueba, no acá.",
+  "$comentario": "Qué hace cada freno cuando falla (no puede leer su entrada, le falta una pieza o se queda sin tiempo). Un renglón por registro de scripts/setup/hooks-list.json con effect: blocks (el par spec, evento y matcher), más el freno de producción, que instala su propio instalador en la configuración administrada (origen: managed-settings). Clase: critico (frena en su terreno), calidad (deja pasar, avisa y anota) o cierre (deja cerrar y anota). como_frena: codigo-2, deny (un JSON con permissionDecision deny y código 0) o decision-block (el cierre del turno). fail_closed_today: los caminos que hoy, a propósito, frenan al fallar; la matriz (hook-failure-matrix.test.js) tiene un caso para cada uno y exige que siga frenando. fuera_de_la_matriz: los que la matriz no arma, con la suite que ejercita ese freno y por qué. salidas_1_a_proposito: «pasa y se dice». owner: el modo que decide otra historia. timeout_del_instalador: en segundos. modos_que_no_aplican: el modo y su motivo; la matriz comprueba que de verdad no lo usa. entrada_en_la_prueba: la entrada típica es un comando de una plataforma, y vive en la prueba, no acá. avisos_que_dejan_pasar: los caminos que dejan pasar avisando, que salen 0 con el aviso en JSON (la salida 1 dejaba correr el comando y el aviso no le llegaba a nadie, medido en las dos herramientas). Describe los frenos con las tandas B (la red de arranque y los avisos en JSON) y C (el tope de los cierres) adentro: la tanda A entra después de ellas.",
   "frenos": [
     {
       "guion": "public-push-guard.js",
@@ -111,7 +111,7 @@
         "windows": true
       },
       "limites": [
-        "sin una de las cinco bibliotecas que carga al arrancar sale 1: el comando pasa y no queda anotado"
+        "sin una de las cinco bibliotecas que carga al arrancar con la red de arranque (tanda B, #2065) deja pasar, lo anota en hook-errors.log como FAILED OPEN y lo avisa a la persona"
       ],
       "owner": {},
       "fail_closed_today": [
@@ -442,6 +442,84 @@
         "linux": true,
         "windows": true
       },
+      "limites": [
+        "sin on-advisor-run.js, la pieza donde vive la regla del tope, no arranca: con la red de arranque (tanda B, #2065) deja pasar, lo anota en hook-errors.log como FAILED OPEN y lo avisa a la persona",
+        "en Codex va con su propio matcher (collaborationspawn_agent): la matriz mide el de Claude Code"
+      ],
+      "owner": {},
+      "fail_closed_today": [],
+      "fail_closed_new": [],
+      "fuera_de_la_matriz": [],
+      "modos_que_no_aplican": {
+        "without-jq-or-node": "es un guion de Node: sin node lo cubre «sin node»"
+      },
+      "llama": [
+        "git"
+      ],
+      "guion": "on-advisor-cap.js",
+      "spec": "tycon-pipeline/scripts/on-advisor-cap.js",
+      "evento": "PreToolUse",
+      "matcher": "Task|Agent",
+      "clase": "calidad",
+      "como_frena": "codigo-2",
+      "entrada_tipica": {
+        "tool_name": "Agent",
+        "tool_input": {
+          "subagent_type": "tycon-plugin-security-basics",
+          "description": "revisar",
+          "prompt": "x"
+        }
+      }
+    },
+    {
+      "salidas_1_a_proposito": [],
+      "reloj_propio_ms": null,
+      "timeout_del_instalador": null,
+      "lanzador": null,
+      "plataformas": {
+        "mac": true,
+        "linux": true,
+        "windows": true
+      },
+      "limites": [
+        "un error al leer la máquina (el turno, la designación, las ejecuciones) no frena: deja pasar y lo anota como no-medido en gates.log",
+        "sin sus piezas lo atrapa por dentro y quiere anotarlo con una pieza que tampoco carga: deja pasar sin anotar en ningún lado (hallazgo; la red de arranque de la tanda B no lo cubre)",
+        "sin tiempo máximo a propósito: un freno que se agota deja pasar, y se agotaría con la máquina cargada, que es lo que cuida",
+        "Codex no tiene estas herramientas (adapters/codex/hooks.json)"
+      ],
+      "owner": {},
+      "fail_closed_today": [],
+      "fail_closed_new": [],
+      "fuera_de_la_matriz": [],
+      "modos_que_no_aplican": {
+        "without-jq-or-node": "es un guion de Node: sin node lo cubre «sin node»"
+      },
+      "llama": [],
+      "guion": "agile-pass-turn.js",
+      "spec": "@tcg:agile-pass-turn.js",
+      "evento": "PreToolUse",
+      "matcher": "Agent|Task|Workflow",
+      "clase": "calidad",
+      "como_frena": "deny",
+      "entrada_tipica": {
+        "tool_name": "Agent",
+        "tool_input": {
+          "subagent_type": "general-purpose",
+          "description": "pase adversarial",
+          "prompt": "x"
+        }
+      }
+    },
+    {
+      "salidas_1_a_proposito": [],
+      "reloj_propio_ms": null,
+      "timeout_del_instalador": null,
+      "lanzador": null,
+      "plataformas": {
+        "mac": true,
+        "linux": true,
+        "windows": true
+      },
       "limites": [],
       "owner": {},
       "fail_closed_today": [
@@ -455,7 +533,7 @@
         },
         {
           "camino": "contador-de-frenos-ilegible-retiene",
-          "dispara": "el contador de veces que retuvo no se puede leer ni anotar: retiene en cada cierre, sin tope"
+          "dispara": "el contador de veces que retuvo no se puede leer ni anotar: retiene, hasta tres cierres seguidos (el tope de la tanda C)"
         }
       ],
       "fail_closed_new": [],
@@ -553,7 +631,7 @@
         "windows": true
       },
       "limites": [
-        "en su camino de la consola, sin la biblioteca que dice si la sesión es de fondo sale 1: el comando pasa"
+        "en su camino de la consola, sin la biblioteca que dice si la sesión es de fondo con la red de arranque (tanda B, #2065) deja pasar, lo anota en hook-errors.log como FAILED OPEN y lo avisa a la persona"
       ],
       "owner": {},
       "fail_closed_today": [],
@@ -584,6 +662,44 @@
         "linux": true,
         "windows": true
       },
+      "limites": [
+        "lee las reglas «preguntar» de la configuración administrada de la máquina, fuera de la casa: la matriz no la aísla, y su entrada típica (un archivo del laboratorio) no cae en ninguna regla",
+        "con una regla que pregunta, sin la biblioteca que da la carpeta de Claude no puede ver si la sesión es de fondo: con la red de arranque (tanda B, #2065) deja pasar, lo anota en hook-errors.log como FAILED OPEN y lo avisa a la persona"
+      ],
+      "owner": {},
+      "fail_closed_today": [],
+      "fail_closed_new": [],
+      "fuera_de_la_matriz": [],
+      "modos_que_no_aplican": {
+        "without-jq-or-node": "es un guion de Node: sin node lo cubre «sin node»",
+        "without-ps": "no usa ps ni pgrep"
+      },
+      "llama": [],
+      "guion": "background-question-guard.js",
+      "spec": "@tcg:background-question-guard.js",
+      "evento": "PreToolUse",
+      "matcher": "Edit|Write|MultiEdit|NotebookEdit",
+      "clase": "calidad",
+      "como_frena": "deny",
+      "entrada_tipica": {
+        "tool_name": "Edit",
+        "tool_input": {
+          "file_path": "x.txt",
+          "old_string": "a",
+          "new_string": "b"
+        }
+      }
+    },
+    {
+      "salidas_1_a_proposito": [],
+      "reloj_propio_ms": null,
+      "timeout_del_instalador": null,
+      "lanzador": null,
+      "plataformas": {
+        "mac": true,
+        "linux": true,
+        "windows": true
+      },
       "limites": [],
       "owner": {},
       "fail_closed_today": [
@@ -596,8 +712,8 @@
           "dispara": "la carpeta del merge existe y no es un repo, o git no contesta sobre main: se reclama"
         },
         {
-          "camino": "contador-de-bloqueos-ilegible-frena-sin-tope",
-          "dispara": "el contador de bloqueos no se puede leer ni escribir: retiene en cada cierre, sin tope"
+          "camino": "contador-de-bloqueos-ilegible",
+          "dispara": "el contador de bloqueos no se puede leer ni escribir: retiene, hasta tres cierres seguidos (el tope de la tanda C)"
         }
       ],
       "fail_closed_new": [],
@@ -677,11 +793,11 @@
       "fail_closed_today": [
         {
           "camino": "repo-no-escaneado-retiene",
-          "dispara": "git no contesta sobre un repo del registro: retiene en cada cierre, sin memoria ni tope"
+          "dispara": "git no contesta sobre un repo del registro: retiene, hasta tres cierres seguidos (el tope de la tanda C)"
         },
         {
           "camino": "estado-de-avisados-no-anotable-retiene",
-          "dispara": "el archivo de lo ya avisado no se puede escribir: el mismo trabajo retiene en cada cierre"
+          "dispara": "el archivo de lo ya avisado no se puede escribir: el mismo trabajo retiene, hasta tres cierres seguidos (el tope de la tanda C)"
         },
         {
           "camino": "carpeta-borrada-sin-poder-mirarla",
@@ -710,12 +826,7 @@
       }
     },
     {
-      "salidas_1_a_proposito": [
-        {
-          "camino": "git-c4-ciego",
-          "dispara": "un `git add -A` o `git add .` cuando la carpeta de las skills es un enlace colgado o no se puede leer: pasa y lo dice"
-        }
-      ],
+      "salidas_1_a_proposito": [],
       "reloj_propio_ms": 20000,
       "timeout_del_instalador": null,
       "lanzador": null,
@@ -772,15 +883,16 @@
       "terreno": "todo comando: frena cuando no pudo leer el comando o no pudo correr; cuando lo leyó, decide normal aunque falte una pieza auxiliar",
       "como_frena": "codigo-2",
       "entrada_tipica": "ls -la",
-      "fuera_del_terreno": null
+      "fuera_del_terreno": null,
+      "avisos_que_dejan_pasar": [
+        {
+          "camino": "git-c4-ciego",
+          "dispara": "un `git add -A` o `git add .` cuando la carpeta de las skills es un enlace colgado o no se puede leer: pasa y lo dice; sale 0 con el aviso en JSON (mensaje a la persona y contexto del modelo)"
+        }
+      ]
     },
     {
-      "salidas_1_a_proposito": [
-        {
-          "camino": "cannot-read",
-          "dispara": "la entrada vacía o ilegible, o sin jq ni node: no revisó el comando y lo deja pasar"
-        }
-      ],
+      "salidas_1_a_proposito": [],
       "reloj_propio_ms": null,
       "timeout_del_instalador": null,
       "lanzador": null,
@@ -808,19 +920,16 @@
       "matcher": "Bash|PowerShell",
       "clase": "calidad",
       "como_frena": "codigo-2",
-      "entrada_tipica": "ls -la"
-    },
-    {
-      "salidas_1_a_proposito": [
+      "entrada_tipica": "ls -la",
+      "avisos_que_dejan_pasar": [
         {
           "camino": "cannot-read",
-          "dispara": "la entrada vacía o ilegible que nombra un commit, en un repo con memoria"
-        },
-        {
-          "camino": "destino-sin-ubicar",
-          "dispara": "no pudo saber en qué repo se hace el commit y la carpeta de la sesión guarda memoria"
+          "dispara": "la entrada vacía o ilegible, o sin jq ni node: no revisó el comando y lo deja pasar; sale 0 con el aviso en JSON (mensaje a la persona y contexto del modelo)"
         }
-      ],
+      ]
+    },
+    {
+      "salidas_1_a_proposito": [],
       "reloj_propio_ms": null,
       "timeout_del_instalador": null,
       "lanzador": null,
@@ -849,7 +958,17 @@
       "matcher": "Bash|PowerShell",
       "clase": "calidad",
       "como_frena": "codigo-2",
-      "entrada_tipica": "git commit -m x"
+      "entrada_tipica": "git commit -m x",
+      "avisos_que_dejan_pasar": [
+        {
+          "camino": "cannot-read",
+          "dispara": "la entrada vacía o ilegible que nombra un commit, en un repo con memoria; sale 0 con el aviso en JSON (mensaje a la persona y contexto del modelo)"
+        },
+        {
+          "camino": "destino-sin-ubicar",
+          "dispara": "no pudo saber en qué repo se hace el commit y la carpeta de la sesión guarda memoria; sale 0 con el aviso en JSON (mensaje a la persona y contexto del modelo)"
+        }
+      ]
     },
     {
       "salidas_1_a_proposito": [],
