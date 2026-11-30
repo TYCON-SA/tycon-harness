@@ -939,11 +939,11 @@ test('T69 MoverDeCodex_DeLaSalidaDeBmad6ASpecs_ConElInformeQueNombraElOrigen_Pas
   const d = repo(t);
   const prd = '---\nmetodo: bmad\nproceso: x\nescrito_por: agente-a\nestado: aprobado\nvalidacion: specs/planning-artifacts/prd-validation-report.md\n---\n';
   escribir(path.join(d, '_bmad-output', 'planning-artifacts', 'prd.md'), prd);
-  escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validation-report.md'), cabecera({ validationTarget: '_bmad-output/planning-artifacts/prd.md' }));
+  escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validation-report.md'), cabecera({ validationTarget: '_bmad-output/planning-artifacts/prd.md', ...HUELLA }));
   const r = porParche(d, '*** Begin Patch\n*** Update File: _bmad-output/planning-artifacts/prd.md\n*** Move to: specs/planning-artifacts/prd.md\n*** End Patch');
   assert.ok(!r.some((x) => x && x.block), JSON.stringify(r));
   // un informe de otro documento sigue frenando
-  escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validation-report.md'), cabecera({ validationTarget: '_bmad-output/planning-artifacts/otro.md' }));
+  escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validation-report.md'), cabecera({ validationTarget: '_bmad-output/planning-artifacts/otro.md', ...HUELLA }));
   const s = porParche(d, '*** Begin Patch\n*** Update File: _bmad-output/planning-artifacts/prd.md\n*** Move to: specs/planning-artifacts/prd.md\n*** End Patch');
   assert.ok(s.some((x) => x && x.block && /otro documento/.test(x.block)), JSON.stringify(s));
 });
