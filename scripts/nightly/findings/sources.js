@@ -317,4 +317,7 @@ function comoFicha(fuente, txt) {
     hechos: hechosDelVigilante(e, txt, reg.formato.listaDe) };
 }
 
-module.exports = { SIN_FORMA, CLAVES_DEL_AVISO, bloqueDe, FUENTES, ORDEN_FICHA, ORDEN_VIGILANTE, CLAVES_LISTA, CLAVES_DE_PROPUESTA, VEREDICTO_COMUN, MOTIVOS_SIN_TAREA, NOMBRE_DE_PERSONA, SIN_ASIGNAR, ASIGNADA_SIN_NOMBRE, esVieja, comoFicha, pedidoDeLaNocheDe };
+// la marca de una propuesta que repite el análisis de una persona (propose.js): el sitio la presenta como de la persona
+const PROPUESTA_DE_PERSONA = 'analisis-de-una-persona';
+
+module.exports = { PROPUESTA_DE_PERSONA, SIN_FORMA, CLAVES_DEL_AVISO, bloqueDe, FUENTES, ORDEN_FICHA, ORDEN_VIGILANTE, CLAVES_LISTA, CLAVES_DE_PROPUESTA, VEREDICTO_COMUN, MOTIVOS_SIN_TAREA, NOMBRE_DE_PERSONA, SIN_ASIGNAR, ASIGNADA_SIN_NOMBRE, esVieja, comoFicha, pedidoDeLaNocheDe };

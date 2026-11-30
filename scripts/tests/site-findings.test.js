@@ -1896,3 +1896,17 @@ test('A116-A119 Mantenimiento_NoRemiteALoQueNoEstaYConcuerda', { timeout: 60000 
     if (!/Historial de decisiones/.test(texto)) assert.doesNotMatch(texto, /historial de decisiones/i, 'no remite a un bloque que no está');
   });
 });
+
+// 🔴 A289 (29/11): desde el #2016 (A288), la noche repite sin modelo la recomendación de una persona cuando no hubo casos
+// nuevos (`modelo: analisis-de-una-persona`). La tarjeta igual decía «Lo propone el modelo de IA que revisa cada noche».
+test('A289 Mantenimiento_PropuestaDeUnaPersona_DiceQueEsDeLaPersona — la que repite el análisis de una persona no se presenta como del modelo', { timeout: 60000 }, async () => {
+  const persona = CYCLE.serializar({ ...EJ1_CON, propuesta: { accion: 'aceptar', razon: 'La misma del análisis de una persona del 26/11: no hubo casos nuevos desde entonces.', modelo: 'analisis-de-una-persona' } });
+  await conSitio({ extra: { [`inbox/runs-review/pending/${EJ1.id}.yaml`]: persona } }, async ({ h, lead }) => {
+    const es = cartaDe((await h.pedir('/mantenimiento', { cookie: lead })).texto, `ejecuciones/${EJ1.id}`);
+    assert.match(es, /<p class="m-propuesta">Lo recomienda el análisis de una persona: Archivar\./, 'dice de quién sale');
+    assert.doesNotMatch(es, /modelo de IA/, 'no la atribuye al modelo');
+    assert.doesNotMatch(es, /analisis-de-una-persona/, 'la marca interna no se muestra');
+    const en = cartaDe((await h.pedir('/mantenimiento', { cookie: `${lead}; sitio-idioma=en` })).texto, `ejecuciones/${EJ1.id}`);
+    assert.match(en, /Recommended by a person&#39;s analysis: Archive\./);
+  });
+});
