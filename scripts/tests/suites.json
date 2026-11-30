@@ -5764,6 +5764,12 @@
       "requiere": []
     },
     {
+      "__nota": "A80: el instalador de Windows corre las suites rápidas del .sh por quick-suite-run.js, menos story-gate (en Windows tarda unos 128 s; corre en la CI de Windows), y con -Check no corren. Lee los dos instaladores como texto; menos de 1 segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/installer-ps1-quick-suites.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "A313: la salud compila los hooks de Node en un solo proceso (en Windows, de a uno eran ~14 s); un hook roto sigue siendo falla con el mensaje de node --check, y un módulo ES sano no lo es. Archivos de juguete en una carpeta temporal; menos de 1 segundo.",
       "raiz": "arnes",
       "ruta": "tests/health-one-go.test.js",
@@ -5857,6 +5863,24 @@
       "__nota": "scripts/hooks/disk-notice.js, el aviso de disco casi lleno (story 8.164). Con el disco, la lista y la medición de juguete: al 10 % avisa con las cinco cosas que más ocupan y sus comandos, al 40 % calla y no mide; lo que no existe no se nombra; la medición que no vuelve a tiempo sale «no medido» y va siempre; el mismo día repite la medición sin volver a medir y al otro día mide; la lista cambia por sistema (Windows sin Homebrew). El gancho como proceso, con un HOME de prueba, el disco fingido y programas de juguete con el nombre de cada comando de limpieza: muestra los comandos y no corre ninguno; con el disco alto o apagado, calla. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/disk-notice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "scripts/lib/bmad-guard.js y su llamada desde safety-guard-pre.sh (F18, pedido 4): BMAD-C1 la limpieza de BMAD 6 (migrate_v6.py --clean y sus abreviaturas) en un repo con historias nuestras o que no se pudo saber; BMAD-C2 el instalador de skills sobre BMAD (add, update de todo con BMAD en el registro, install del registro del proyecto); BMAD-C3 npx bmad-method salvo su ayuda. Repos y casas de juguete; el freno entero con una casa de prueba. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-guard.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "scripts/hooks/bmad-notice.js (F18, pedido 4): el arranque avisa el respaldo de la limpieza de BMAD 6 en el repo, una carpeta real bmad* en ~/.claude/skills y entradas de BMAD en ~/.agents/.skill-lock.json; calla con todo en orden o apagado; el gancho sale 0 con la entrada rota. Casas de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-notice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "on-bmad-migration-plan.js (F18, pedido 4): el portón de escrituras niega el plan de la migración de BMAD 6 a 7 (migration-v6-v7/migration-v6-v7.md) en un repo con historias nuestras, con Write y con Edit, con mayúsculas o barras invertidas; pasa en otro repo y con archivos parecidos; está en la cadena de antes de editar, cerrado. Repos de juguete.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bmad-migration-plan.test.js",
       "requiere": []
     },
     {

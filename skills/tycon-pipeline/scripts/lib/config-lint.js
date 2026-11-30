@@ -293,7 +293,8 @@ function specsE2e(repoRoot, tope = 400) {
       if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
       const full = path.join(dir, e.name);
       if (e.isFile()) {
-        if (/\.spec\.[cm]?[jt]sx?$/.test(e.name) && /(^|\/)(tests\/)?e2e\//.test(full)) out.push(full);
+        // la carpeta se mira con barras normales: en Windows `full` trae barras invertidas y ningún spec contaba (la regla muerta no se decía)
+        if (/\.spec\.[cm]?[jt]sx?$/.test(e.name) && /(^|\/)(tests\/)?e2e\//.test(full.split(path.sep).join('/'))) out.push(full);
       } else if (e.isDirectory()) walk(full, depth + 1);
     }
   };

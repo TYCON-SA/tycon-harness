@@ -784,8 +784,12 @@ function handleCarrilEHistoria(event, opts = {}) {
     };
     // la carpeta del arnés en la casa cuenta como zona; en Mac y Windows el disco no distingue mayúsculas
     const sinMayusculas = process.platform === 'darwin' || process.platform === 'win32';
-    const comparable = (x) => (sinMayusculas ? String(x).toLowerCase() : String(x));
-    const nombresDeZona = [...zonas().filter(Boolean), ...(casa ? [path.join(casa, '.tycon')] : [])].flatMap(formasDe).map(comparable);
+    // en Windows la zona viene con barras invertidas y el comando de Git Bash la escribe con barras normales (`C:/…`) o
+    // en su forma (`/c/…`): se compara con barras normales, y la forma de Git Bash cuenta como otra forma de la zona
+    const enWindows = process.platform === 'win32';
+    const comparable = (x) => { const s = enWindows ? String(x).replace(/\\/g, '/') : String(x); return sinMayusculas ? s.toLowerCase() : s; };
+    const deGitBash = (z) => (enWindows && /^[A-Za-z]:[\\/]/.test(String(z)) ? [`/${String(z)[0].toLowerCase()}${String(z).slice(2)}`] : []);
+    const nombresDeZona = [...zonas().filter(Boolean), ...(casa ? [path.join(casa, '.tycon')] : [])].flatMap(formasDe).flatMap((z) => [z, ...deGitBash(z)]).map(comparable);
     const nombraZona = (t) => /(?:~|\$\{?HOME\}?)[\\/]\.tycon\b/i.test(t) || nombresDeZona.some((z) => comparable(t).includes(z));
     // un `cd` solo en el comando deja la carpeta en la casa
     const cdSolo = /(^|[;&|(]\s*)cd\s*(?=$|[;&|)])/.test(String(cmd));
@@ -872,9 +876,11 @@ function handleCarrilEHistoria(event, opts = {}) {
       const piezas = suyo.split('\n');
       // (las relativas y las que empiezan con `$PWD`, con la carpeta pegada y sus `..` colapsados)
       const colapsar = (x) => { let y = x; for (let v = 0; v < 20 && SUBE.test(y); v++) { SUBE.lastIndex = 0; y = y.replace(SUBE, ''); } SUBE.lastIndex = 0; return y; };
+      // (en Windows la carpeta del comando, con barras normales: si no, sus `..` no se colapsan)
+      const cwdB = enWindows ? String(cwd).replace(/\\/g, '/') : cwd;
       const conCarpeta = [
-        ...piezas.filter((x) => x && !/^[/~$`]/.test(x)).map((x) => `${cwd}/${x}`),
-        ...piezas.filter((x) => /^\$\{?PWD\b/.test(x)).map((x) => x.replace(/^\$\{PWD\}|^\$PWD\b/, cwd)),
+        ...piezas.filter((x) => x && !/^[/~$`]/.test(x)).map((x) => `${cwdB}/${x}`),
+        ...piezas.filter((x) => /^\$\{?PWD\b/.test(x)).map((x) => x.replace(/^\$\{PWD\}|^\$PWD\b/, cwdB)),
       ].map((x) => colapsar(x.replace(/\/{2,}/g, '/')));
       let frena = casaConNombre || [...piezas, ...conCarpeta].some(nombraZona) || piezas.some((x) => cuerposDe(x).some(nombraCasa))
         || (cortado && cuerposDe(texto).some(nombraCasa));

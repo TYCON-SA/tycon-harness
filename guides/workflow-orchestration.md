@@ -618,7 +618,11 @@ método; ninguno pide BMAD.
    `status: approved`) en su cabecera. En ese momento el control de `on-planning-artifact` frena si la cabecera no trae
    `validacion: <ruta del informe, desde la raíz del repo>` y `escrito_por: <quién lo escribió>`, o si el informe no dice
    `validado_por: <otro agente>` en su cabecera, distinto de quien lo escribió. El informe de validación de BMAD
-   (`validationTarget:` sobre ese PRD) vale tal cual.
+   (`validationTarget:` sobre ese PRD) vale si trae la huella de su flujo de validación: `validationStepsCompleted:`
+   con sus pasos (`step-v-01-discovery`…) como ítems de la lista; un texto suelto que nombra un paso, o la misma lista
+   en otra clave (`stepsCompleted:`), no cuenta. Sin `validado_por:` no hay autores que comparar, y la huella dice que lo hizo
+   el flujo de BMAD y no el mismo agente que escribió el PRD; escribirla a mano a propósito es un límite anotado: el
+   control es contra errores, no contra quien quiere esquivarlo.
    Si el informe trae `validationTarget:`, haya o no `validado_por:`, tiene que ser la ruta exacta del PRD desde la raíz
    del repo (también desde `specs/`, con la carpeta de salida de BMAD 6, `_bmad-output/planning-artifacts/`, o absoluta
    si cae justo en el PRD), nunca por el nombre solo. Se compara como la ve el disco (en Mac y Windows, con las
@@ -654,7 +658,8 @@ método; ninguno pide BMAD.
    que no sabe leer, un alias o una clave entre comillas con escapes hacen que el documento se revise como PRD. Los
    demás renglones no se juzgan: `title: "PRD #2"` o un mapa anidado se leen bien. Límite, del lado seguro: el nombre
    de una clave que decide seguido de `:` dentro de un bloque de texto (por ejemplo, en la descripción) también frena.
-   Un informe sin cabecera entre `---` también frena.
+   Un informe sin cabecera entre `---` también frena. Un documento que Codex muda con su parche (`*** Move to:`) se
+   juzga en su destino, con el texto que llega ahí.
 2. **Cada documento de planificación dice cómo se hizo.** Su cabecera lleva `metodo:` (`bmad`, `sin-bmad` u `otro`) y
    `proceso:` (qué pasos se siguieron). Si falta, un aviso lo pide; no frena. La cabecera de BMAD (`stepsCompleted:`)
    cuenta como el método, y también la de BMAD 7 (`template:`).

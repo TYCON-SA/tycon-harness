@@ -400,7 +400,8 @@ function tagsByApi(c, repo) {
 function withTag(target, tags) {
   const tagged = tagNumberOf(tags, target.commit);
   if (tagged) return Object.assign(target, { version: tagged, tagged: true, pending: false });
-  return Object.assign(target, { tagged: false, pending: Boolean(target.byTag) });
+  // las etiquetas leídas viajan con la punta que espera: dicen si la que esperaba antes ya recibió la suya (pendingTag)
+  return Object.assign(target, { tagged: false, pending: Boolean(target.byTag), tags });
 }
 
 /**
@@ -461,7 +462,7 @@ function resolvePublic(c, repo, channel, { tips = null } = {}) {
   if (!mainSha) return { status: 'blocked', reason: GA.explain404({ token: null, userStatus: null, repo: c.repos ? repo : null, repos: c.repos || null }) };
   const mainV = numberAt(c, repo, mainSha, tips, refs.tags);
   if (!mainV.ok) return mainV;
-  const atMain = { status: 'ok', ref: MAIN_REF, commit: mainSha, etag: null, version: mainV.version, tagged: Boolean(mainV.tagged), pending: Boolean(mainV.pending), note: null };
+  const atMain = { status: 'ok', ref: MAIN_REF, commit: mainSha, etag: null, version: mainV.version, tagged: Boolean(mainV.tagged), pending: Boolean(mainV.pending), tags: mainV.pending ? refs.tags : undefined, note: null };
   if (channel !== 'latest') return atMain;
   const syncSha = refs.heads[SYNC_REF];
   if (!syncSha) return Object.assign(atMain, { note: `latest lee ${MAIN_REF}: el remoto no tiene ${SYNC_REF}` });
@@ -594,8 +595,14 @@ const PENDING_TAG_SAY_MS = 6 * 60 * 60 * 1000;
 function pendingTag(src, t, notes) {
   const etags = isObject(src.etags) ? src.etags : (src.etags = {});
   // la espera se cuenta desde la PRIMERA punta sin etiqueta de una racha: si el proceso que etiqueta dejó de correr y
-  // los merges siguen entrando, cada punta nueva no reinicia la cuenta (el aviso saldría nunca)
-  const was = isObject(etags.pending) && etags.pending.since ? { sha: t.commit, since: etags.pending.since } : { sha: t.commit, since: nowIso() };
+  // los merges siguen entrando, cada punta nueva no reinicia la cuenta (el aviso saldría nunca). La racha sigue sólo si la
+  // punta que esperaba antes TODAVÍA no tiene su número: si ya lo recibió (una etiqueta la nombra, o está entre las puntas
+  // vistas con número), la racha se cortó y esta espera arranca ahora. Así una máquina que miró justo después de un merge
+  // y quedó apagada no arrastra esa hora a la punta de otro merge
+  const prev = isObject(etags.pending) ? etags.pending : null;
+  const tagged = new Set(isObject(t.tags) ? Object.values(t.tags) : []);
+  const prevGotIt = Boolean(prev && prev.sha && prev.sha !== t.commit && (tagged.has(prev.sha) || (isObject(etags.tips) && etags.tips[prev.sha])));
+  const was = prev && prev.since && !prevGotIt ? { sha: t.commit, since: prev.since } : { sha: t.commit, since: nowIso() };
   etags.pending = was;
   const waited = Date.now() - (Date.parse(was.since) || Date.now());
   if (waited >= PENDING_TAG_SAY_MS) {
