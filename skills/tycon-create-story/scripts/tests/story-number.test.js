@@ -296,3 +296,28 @@ test('ObjetoQueFalta_EsDuda — una rama con un árbol que falta en el repo term
   assert.strictEqual(r.status, 3, r.stdout);
   assert.ok(JSON.parse(r.stdout).doubts.some((d) => /falta/.test(d)), r.stdout);
 });
+
+test('CarpetaDeHistoriasQueFalta_EsDuda — si falta el árbol de la carpeta de historias de una rama, es duda; si la rama no la tiene, no', () => {
+  const { clon } = repos();
+  escribir(clon, 'specs/story-8.4-rota.md');
+  git(clon, 'add', '-A');
+  git(clon, 'commit', '-q', '-m', 'rota');
+  const raiz = git(clon, 'rev-parse', 'HEAD:specs').trim();
+  git(clon, 'update-ref', 'refs/remotes/origin/rota', 'HEAD');
+  git(clon, 'reset', '-q', '--hard', 'HEAD~1');
+  fs.rmSync(path.join(clon, '.git', 'objects', raiz.slice(0, 2), raiz.slice(2)));
+  const r = spawnSync(process.execPath, [GUION, 'next', '--repo', clon, '--epic', '8', '--no-fetch'], { env: ENV, encoding: 'utf8', timeout: 20000 });
+  assert.strictEqual(r.status, 3, r.stdout);
+  assert.ok(JSON.parse(r.stdout).doubts.some((d) => /falta/.test(d)), r.stdout);
+  // una rama sin carpeta de historias es normal: sin duda
+  const { semilla, clon: otro } = repos();
+  git(semilla, 'checkout', '-q', '--orphan', 'wt/sin-specs');
+  git(semilla, 'rm', '-rq', '--cached', '.');
+  fs.rmSync(path.join(semilla, 'specs'), { recursive: true });
+  escribir(semilla, 'README.md');
+  git(semilla, 'add', '-A');
+  git(semilla, 'commit', '-q', '-m', 'sin specs');
+  git(semilla, 'push', '-q', 'origin', 'wt/sin-specs');
+  const r2 = correr(otro);
+  assert.strictEqual(r2.status, 0, JSON.stringify(r2.json));
+});

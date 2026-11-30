@@ -139,14 +139,47 @@ function readRefs(repo, refList, specs) {
   const fmt = git(repo, ['rev-parse', '--show-object-format']);
   const oidBytes = fmt.ok && fmt.out.trim() === 'sha256' ? 32 : 20;
   const text = (o) => (o && o.type === 'blob' ? o.data.toString('utf8') : null);
-  const first = batch(repo, refList.flatMap((ref) => [`${ref}:${specs}`, `${ref}:${specs}/sprint-status.yaml`, `${ref}:.tycon/epic-maps.jsonl`, `${ref}:specs/epics-intro.md`]));
+  const first = batch(repo, refList.flatMap((ref) => [`${ref}^{tree}`, `${ref}:${specs}/sprint-status.yaml`, `${ref}:.tycon/epic-maps.jsonl`, `${ref}:specs/epics-intro.md`]));
+  const failures = [first.failed].filter(Boolean);
+  // la carpeta de historias de cada rama, bajando desde la raíz carpeta por carpeta: así se distingue la rama que no la
+  // tiene (normal: el árbol de arriba no la nombra) del árbol que el repo no tiene (duda: `cat-file` dice «missing» en
+  // los dos casos si se pide `<rama>:<carpeta>` de una vez)
+  const specsTree = new Map(); // rama → id del árbol de su carpeta de historias
+  let at = new Map(); // rama → árbol en el que se está bajando
+  for (const ref of refList) {
+    const o = first.get(`${ref}^{tree}`);
+    if (o && o.type === 'tree') at.set(ref, o);
+    else if (!first.failed) failures.push(`falta el árbol raíz de ${ref} en el repo`);
+  }
+  const parts = specs.split('/').filter(Boolean);
+  for (let i = 0; i < parts.length && at.size; i++) {
+    const want = new Map(); // rama → id de la carpeta siguiente
+    for (const [ref, o] of at) {
+      const e = treeEntries(o.data, oidBytes).find((x) => x.name === parts[i] && x.mode.startsWith('4'));
+      if (e) want.set(ref, e.oid);
+    }
+    if (i === parts.length - 1) { for (const [ref, oid] of want) specsTree.set(ref, oid); break; }
+    const got = batch(repo, [...want.values()]);
+    if (got.failed) { failures.push(got.failed); break; }
+    at = new Map();
+    for (const [ref, oid] of want) {
+      const o = got.get(oid);
+      if (o && o.type === 'tree') at.set(ref, o);
+      else failures.push(`falta el árbol ${oid.slice(0, 12)} de ${ref} en el repo`);
+    }
+  }
+  const roots = batch(repo, [...new Set(specsTree.values())]);
+  if (roots.failed) failures.push(roots.failed);
   // los nombres de cada árbol, recorridos por niveles: un proceso por nivel, para todas las ramas juntas
   const names = new Map(); // id de un árbol → nombres de sus archivos, también los de sus subcarpetas
   const children = new Map(); // id de un árbol → ids de sus subcarpetas
   let level = [];
-  for (const ref of refList) {
-    const o = first.get(`${ref}:${specs}`);
+  // la carpeta es la raíz del repo (`--specs .`): su árbol ya está leído
+  if (!parts.length) for (const [ref, o] of at) level.push({ oid: null, ref, entries: treeEntries(o.data, oidBytes) });
+  for (const [ref, oid] of specsTree) {
+    const o = roots.get(oid);
     if (o && o.type === 'tree') level.push({ oid: null, ref, entries: treeEntries(o.data, oidBytes) });
+    else if (!roots.failed) failures.push(`falta el árbol ${oid.slice(0, 12)} de ${ref} en el repo`);
   }
   const rootOf = new Map();
   const visit = (key, entries) => {
@@ -154,7 +187,6 @@ function readRefs(repo, refList, specs) {
     children.set(key, entries.filter((e) => e.mode.startsWith('4')).map((e) => e.oid));
   };
   for (const l of level) { visit(`ref:${l.ref}`, l.entries); rootOf.set(l.ref, `ref:${l.ref}`); }
-  const failures = [first.failed].filter(Boolean);
   // hasta el fondo, como `ls-tree -r`: los árboles de git no tienen ciclos, y cada nivel es un solo proceso
   // un árbol que el repo no tiene (un clon roto o a medias) es duda: sus historias no se pueden contar. Cada árbol se pide
   // una sola vez, así el recorrido termina aunque falte alguno
