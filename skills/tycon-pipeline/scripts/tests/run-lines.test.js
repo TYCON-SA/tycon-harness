@@ -921,6 +921,40 @@ test('RL21 TokensText_Scale', () => {
   assert.strictEqual(RL.tokensText(undefined), null);
   assert.strictEqual(RL.tokensText({ estado: 'no_medido' }), 'tokens no medidos');
   assert.strictEqual(RL.tokensText({ estado: 'medido', respuestas: 3, tokens: { in: 'x', out: 1, cache_new: 1 } }), 'tokens no medidos');
+  // singular, decimales redondeados con la forma de acá, y los miles de millones con su separador
+  assert.strictEqual(t(1), '1 token');
+  assert.strictEqual(t(12.75), '13 tokens');
+  assert.strictEqual(t(999500000), '1.000 M tokens');
+});
+
+test('RL23 TokensText_RepliesWithoutNumbers_SaysNotMeasured — respuestas sin ningún número de consumo no son «0 tokens»', () => {
+  // un proveedor que no informa el consumo: hay respuestas y la suma da cero
+  for (const tokens of [{ in: 0, out: 0, cache_new: 0, cache_read: 0 }, { in: 0, out: 0, cache_new: 0, cache_read: 5000 }, {}]) {
+    assert.strictEqual(RL.tokensText({ estado: 'medido', respuestas: 3, tokens }), 'tokens no medidos', JSON.stringify(tokens));
+  }
+  // lo mismo con el bloque real que arma `tokens-digest` de tres respuestas con `usage` vacío
+  const TD = require(path.join(RAIZ, 'scripts', 'metrics', 'tokens-digest.js'));
+  const lineas = [1, 2, 3].map((i) => ({ timestamp: at(i), message: { id: `msg_${i}`, model: 'modelo-sin-consumo', usage: {} } }));
+  const consumo = JSON.parse(JSON.stringify(TD.consumo(lineas, [])));
+  assert.match(RL.finalText({ ...DATOS, consumo }), /, tokens no medidos$/);
+});
+
+test('RL24 FinalText_MissingData_NeverInvents — lo que no llega se dice no medido, nunca 0, null ni undefined', () => {
+  const f = (d) => RL.finalText(d);
+  assert.strictEqual(f(), 'pedido: no medido — trabajo no medido, espera no medida, vueltas no medidas, firmas de una persona no medidas');
+  assert.strictEqual(f({ entro: 'entró el pedido #1' }),
+    'entró el pedido #1 — trabajo no medido, espera no medida, vueltas no medidas, firmas de una persona no medidas');
+  for (const vueltas of [null, NaN, -1, 1.5, '2']) {
+    assert.match(f({ ...DATOS, vueltas }), /, vueltas no medidas, 1 firma de una persona$/, String(vueltas));
+  }
+  // las vueltas medidas sin saber los extras dicen que los extras faltan
+  assert.match(f({ ...DATOS, extras: undefined }), /, 2 vueltas \(extras: no medido\), /);
+  for (const firmas of [{}, { persona: null, coordinadora: 0 }, { persona: -1 }]) {
+    assert.match(f({ ...DATOS, firmas }), /, firmas de una persona no medidas$/, JSON.stringify(firmas));
+  }
+  assert.match(f({ ...DATOS, firmas: { persona: 1 } }), /, 1 firma de una persona$/);
+  assert.match(f({ ...DATOS, trabajoMs: -5000 }), / — trabajo no medido, /);
+  assert.match(f({ ...DATOS, entro: '' }), /^pedido: no medido — /);
 });
 
 test('RL22 Final_FromDumpWithConsumo_SaysTokens', () => {

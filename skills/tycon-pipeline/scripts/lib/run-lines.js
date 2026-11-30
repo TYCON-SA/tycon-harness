@@ -407,7 +407,8 @@ function plural(n, uno, varios) { return `${n} ${n === 1 ? uno : varios}`; }
  * Los tokens de una corrida en palabras («1,2 M tokens», «850 mil tokens»), del `consumo` de su volcado. Suma la entrada,
  * la salida y la caché nueva, la misma cuenta que el tablero de corridas: la caché leída es un orden de magnitud mayor y
  * taparía lo que la corrida gastó de verdad. Sin el bloque, null (no se intentó medir: el renglón lo omite); con el bloque
- * sin medir, sin respuestas o con un número ilegible, «tokens no medidos», nunca un cero.
+ * sin medir, sin respuestas, con un número ilegible o con una suma en cero, «tokens no medidos», nunca un cero: una
+ * corrida con respuestas no gasta cero tokens, y una suma en cero es un proveedor que no informa el consumo.
  */
 function tokensText(consumo) {
   if (consumo === undefined || consumo === null) return null;
@@ -416,34 +417,42 @@ function tokensText(consumo) {
   if (consumo.estado !== 'medido' || !t || !(Number(consumo.respuestas) > 0)) return NO;
   const partes = [t.in, t.out, t.cache_new];
   if (!partes.every((v) => Number.isFinite(v) && v >= 0)) return NO;
-  const n = partes.reduce((a, v) => a + v, 0);
+  const n = Math.round(partes.reduce((a, v) => a + v, 0));
+  if (n === 0) return NO;
   if (n >= 999500) {
     const m = n / 1e6;
-    const txt = m >= 9.95 ? String(Math.round(m)) : m.toFixed(1).replace(/\.0$/, '').replace('.', ',');
+    // desde 10 M el número va entero, con el punto de los miles de acá («1.000 M»); antes, con una coma decimal
+    const txt = m >= 9.95 ? String(Math.round(m)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') : m.toFixed(1).replace(/\.0$/, '').replace('.', ',');
     return `${txt} M tokens`;
   }
   if (n >= 1000) return `${Math.round(n / 1000)} mil tokens`;
-  return `${n} tokens`;
+  return plural(n, 'token', 'tokens');
 }
 
 /**
  * El renglón final armado con datos ya leídos: no lee ni escribe nada, y para los mismos datos da el mismo texto.
  * `entro`: qué pasó con el pedido · `trabajoMs`/`esperaMs`: null si no se midieron · `vueltas`: las de los revisores ·
  * `extras`: `{ n, completo }` · `firmas`: `{ persona, coordinadora }` o null si no se pudieron contar · `consumo`: el bloque
- * del volcado, o nada si la corrida no lo tiene. Lo que falta se dice como no medido; los tokens sin bloque se omiten.
+ * del volcado, o nada si la corrida no lo tiene. Lo que falta o no es un número válido se dice como no medido, nunca como
+ * un 0 ni como «undefined»; los tokens sin bloque se omiten.
  */
-function finalText({ entro, trabajoMs = null, esperaMs = null, vueltas = 0, extras = { n: 0, completo: true }, firmas = null, consumo } = {}) {
-  const ok = (v) => Number.isFinite(v);
+function finalText({ entro, trabajoMs = null, esperaMs = null, vueltas = null, extras, firmas = null, consumo } = {}) {
+  const ok = (v) => Number.isFinite(v) && v >= 0;
+  const entero = (v) => Number.isInteger(v) && v >= 0;
   const partes = [];
   partes.push(ok(trabajoMs) ? `${duracion(trabajoMs)} de trabajo` : 'trabajo no medido');
   partes.push(ok(esperaMs) ? `${duracion(esperaMs)} de espera` : 'espera no medida');
-  const ex = extras || { n: 0, completo: false };
-  partes.push(`${plural(vueltas, 'vuelta', 'vueltas')}${!ex.completo ? ' (extras: no medido)' : ex.n ? ` (+${ex.n} extra)` : ''}`);
-  if (!firmas) partes.push('firmas de una persona no medidas');
-  else partes.push(`${plural(firmas.persona, 'firma de una persona', 'firmas de una persona')}${firmas.coordinadora ? ` y ${firmas.coordinadora} de la coordinadora` : ''}`);
+  if (!entero(vueltas)) partes.push('vueltas no medidas');
+  else {
+    // sin el dato de los extras, o con uno ilegible, se dice que faltan: un cero sería inventarlo
+    const exOk = extras && extras.completo === true && entero(extras.n);
+    partes.push(`${plural(vueltas, 'vuelta', 'vueltas')}${!exOk ? ' (extras: no medido)' : extras.n ? ` (+${extras.n} extra)` : ''}`);
+  }
+  if (!firmas || !entero(firmas.persona)) partes.push('firmas de una persona no medidas');
+  else partes.push(`${plural(firmas.persona, 'firma de una persona', 'firmas de una persona')}${entero(firmas.coordinadora) && firmas.coordinadora ? ` y ${firmas.coordinadora} de la coordinadora` : ''}`);
   const tk = tokensText(consumo);
   if (tk) partes.push(tk);
-  return `${entro} — ${partes.join(', ')}`;
+  return `${typeof entro === 'string' && entro ? entro : 'pedido: no medido'} — ${partes.join(', ')}`;
 }
 
 /** El renglón final de una corrida, de su volcado (o de un marcador en `dump.marker`): junta los datos y los pasa a `finalText`. */

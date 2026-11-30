@@ -724,4 +724,6 @@ test('OF-RENGLON-PAGE Ficha_SaysTheStepLine — el panel y la tarjeta dicen el r
   assert.strictEqual('Cómo va' in ficha({ ...a, renglon: undefined }, true), false);
   const html = page({ agents: [], items: [], kanban: null, meta: null });
   assert.match(html, /"Cómo va":"[^"]+"/, 'la etiqueta tiene su inglés');
+  // una sola entrada en el diccionario: con dos, la segunda pisa a la primera sin aviso
+  assert.strictEqual([...html.matchAll(/"Cómo va":"/g)].length, 1, 'la etiqueta aparece una sola vez en el diccionario');
 });
