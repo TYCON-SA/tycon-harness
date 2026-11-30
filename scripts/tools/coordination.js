@@ -1125,10 +1125,13 @@ function keeperLines(opts, problems) {
     const home = opts.home || require('os').homedir();
     const tree = opts.arnes || path.resolve((opts.env || process.env).TYCON_TREE || path.join(__dirname, '..', '..'));
     const K = require('./pr-keeper.js');
-    const lines = K.takeNotices({ home }).map((l) => `Coordinación: ${l}`);
+    const avisos = K.peekNotices({ home });
+    const lines = avisos.lines.map((l) => `Coordinación: ${l}`);
     if (!K.alive({ home, ...(opts.now == null ? {} : { now: Number(opts.now) }) }) && fs.existsSync(path.join(tree, 'team-repos.json'))) {
       lines.push(`Coordinación: el cuidador de pedidos no corre: lanzalo de fondo con node "${path.join(__dirname, 'pr-keeper.js')}" run`);
     }
+    // se borran recién con los renglones ya armados para el turno
+    avisos.ack();
     return lines;
   } catch (e) {
     problems.push(`el cuidador de pedidos (${e.message})`);

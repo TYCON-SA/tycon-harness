@@ -204,6 +204,47 @@ test('PrKeeper_RepoWithoutReading_SaysSo', async () => {
   const noSoportado = async () => { fs.writeFileSync(path.join(stateDir(w.home), 'stuck-prs-photo.json'), JSON.stringify({ at: new Date().toISOString(), repos: [REPO], lecturas: { [REPO]: { ok: false, reason: 'no_soportado', detail: 'x' } } })); };
   const r2 = await K.pass({ home: w.home, tree: w.tree, refresh: noSoportado, readOne: sinLeer });
   assert.match(r2.problems.join(' · '), /harness: su plataforma no lista pedidos, no lo miro/);
+  // una lectura del repo que quedó en la foto aunque la foto ya no lo declara: no se toma
+  const residual = async () => { fs.writeFileSync(path.join(stateDir(w.home), 'stuck-prs-photo.json'), JSON.stringify({ at: new Date().toISOString(), repos: [], lecturas: { [REPO]: { ok: true, value: [pr(30)] } } })); };
+  const r3 = await K.pass({ home: w.home, tree: w.tree, refresh: residual, readOne: sinLeer });
+  assert.match(r3.problems.join(' · '), /harness: la lectura no lo trae/);
+  assert.strictEqual(r3.open, 0);
+});
+
+test('PrKeeper_PhotoFromJustBeforeThePass_IsNotCurrent', async () => {
+  const w = mundo();
+  // la foto anterior es de medio segundo antes de la vuelta, y la lectura de esta vuelta no deja otra
+  fs.mkdirSync(stateDir(w.home), { recursive: true });
+  fs.writeFileSync(path.join(stateDir(w.home), 'stuck-prs-photo.json'), JSON.stringify({ at: new Date(Date.now() - 500).toISOString(), repos: [REPO],
+    lecturas: { [REPO]: { ok: true, value: [pr(31)] } } }));
+  const r = await K.pass({ home: w.home, tree: w.tree, refresh: async () => {}, readOne: sinLeer });
+  assert.strictEqual(r.ok, false);
+  assert.match(r.problems.join(' · '), /la lectura de esta vuelta no se hizo/);
+  assert.strictEqual(r.open, 0);
+});
+
+test('PrKeeper_GonePrs_AtMostTenReadsPerPass', async () => {
+  const w = mundo();
+  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, Array.from({ length: 15 }, (_, i) => pr(200 + i))), readOne: sinLeer });
+  let leidos = 0;
+  const entro = async () => { leidos += 1; return { ok: true, value: { state: 'merged' } }; };
+  const r1 = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: entro });
+  assert.strictEqual(leidos, 10, 'tope de lecturas por vuelta');
+  assert.strictEqual(r1.closed, 10);
+  assert.ok(r1.ok, 'los que no se leyeron esperan la próxima vuelta: no es una falla');
+  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: entro });
+  assert.strictEqual(leidos, 15, 'la vuelta siguiente lee el resto');
+});
+
+test('PrKeeper_Notices_DeletedOnlyAfterDelivery', async () => {
+  const w = mundo();
+  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(32, { mergeState: 'conflict' })]), readOne: sinLeer });
+  const { lines, ack } = K.peekNotices({ home: w.home });
+  assert.strictEqual(lines.length, 1);
+  // un turno que se corta después de leerlos y antes de confirmar: siguen ahí
+  assert.strictEqual(K.peekNotices({ home: w.home }).lines.length, 1);
+  ack();
+  assert.strictEqual(K.peekNotices({ home: w.home }).lines.length, 0);
 });
 
 test('PrKeeper_Run_EndsAfterThreePassesWithoutCoordinator', async () => {

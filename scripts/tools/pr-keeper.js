@@ -61,6 +61,8 @@ const CERRADO_DIAS = 7;
 const SIN_COORDINADORA_MAX = 3;
 // los avisos que entrega cada turno de la coordinadora; los demás esperan al siguiente
 const POR_TURNO = 20;
+// los pedidos que dejaron de estar abiertos que se leen uno por uno en una vuelta; los demás, en la siguiente
+const CERRADOS_POR_VUELTA = 10;
 const DIA_MS = 24 * 3600000;
 
 const dirDe = (home) => path.join(stateDir(home), 'pr-keeper');
@@ -226,16 +228,18 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
   const inicio = Date.now();
   try { await (refresh || ((t) => SPN.refrescar(t, home)))(tree); } catch (e) { problems.push(`la lectura se cayó (${limpio((e && e.message) || e, 160)})`); }
   const foto = leerJson(fotoDe(home));
-  // una foto de antes de esta vuelta es la de otra: no se procesa como de ahora
-  if (!foto || !foto.lecturas || !(Date.parse(foto.at) >= inicio - 1000)) {
+  // una foto de antes de esta vuelta, aunque sea de un instante antes, es la de otra: no se procesa como de ahora
+  if (!foto || !foto.lecturas || !(Date.parse(foto.at) >= inicio)) {
     problems.push('la lectura de esta vuelta no se hizo (sin foto nueva): no doy por visto ningún pedido');
     return cerrar({ open: 0, closed: 0 });
   }
   let abiertos = 0;
   let cerrados = 0;
+  let lecturasDeCerrados = 0;
   for (const repo of declarados.repos) {
     const clave = claveDe(repo);
-    const r = foto.lecturas[clave];
+    // una lectura que quedó en la foto sin que la foto declare el repo es de otra vuelta
+    const r = Array.isArray(foto.repos) && foto.repos.includes(clave) ? foto.lecturas[clave] : null;
     if (!r) { problems.push(`${limpio(repo.repo, 60)}: la lectura no lo trae`); continue; }
     if (r.reason === 'no_soportado') { problems.push(`${limpio(repo.repo, 60)}: su plataforma no lista pedidos, no lo miro`); continue; }
     if (!r.ok || !Array.isArray(r.value)) { problems.push(`${limpio(repo.repo, 60)}: ${limpio(r.detail || r.reason, 160)}`); continue; }
@@ -258,6 +262,9 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
         if (now - Date.parse(e.closedAt || e.seenAt) > CERRADO_DIAS * DIA_MS) { try { fs.rmSync(archivoDe(home, clave, n), { force: true }); } catch { /* la próxima */ } }
         continue;
       }
+      // con tope por vuelta: el resto sigue abierto y se lee en la siguiente
+      if (lecturasDeCerrados >= CERRADOS_POR_VUELTA) continue;
+      lecturasDeCerrados += 1;
       let x;
       try { x = await readOne(repo, Number(n), tree); } catch (err) { x = { ok: false, detail: (err && err.message) || String(err) }; }
       const estado = x && x.ok && x.value ? x.value.state : null;
@@ -271,21 +278,29 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
 }
 
 /**
- * Los avisos que esperan a la coordinadora, los más viejos primero y de a 20: los entrega y borra sólo esos. Si quedan
- * más, un renglón lo dice y salen en el turno siguiente. `[renglón]`.
+ * Los avisos que esperan a la coordinadora, los más viejos primero y de a 20, sin borrarlos: `{ lines, ack }`. `ack()`
+ * borra esos mismos, y se llama recién con los renglones ya puestos en el turno. Si quedan más, un renglón lo dice y
+ * salen en el turno siguiente.
  */
-function takeNotices({ home = os.homedir() } = {}) {
+function peekNotices({ home = os.homedir() } = {}) {
   let nombres = [];
-  try { nombres = fs.readdirSync(avisosDe(home)).filter((f) => f.endsWith('.json')).sort(); } catch { return []; }
-  const lineas = [];
-  for (const f of nombres.slice(0, POR_TURNO)) {
+  try { nombres = fs.readdirSync(avisosDe(home)).filter((f) => f.endsWith('.json')).sort(); } catch { return { lines: [], ack: () => {} }; }
+  const tomados = nombres.slice(0, POR_TURNO);
+  const lines = [];
+  for (const f of tomados) {
     const x = leerJson(path.join(avisosDe(home), f));
-    if (x && typeof x.line === 'string' && x.line) lineas.push(x.line);
-    fs.rmSync(path.join(avisosDe(home), f), { force: true });
+    if (x && typeof x.line === 'string' && x.line) lines.push(x.line);
   }
-  const quedan = nombres.length - Math.min(nombres.length, POR_TURNO);
-  if (quedan > 0) lineas.push(`(+${quedan} avisos más del cuidador: salen en el próximo turno)`);
-  return lineas;
+  const quedan = nombres.length - tomados.length;
+  if (quedan > 0) lines.push(`(+${quedan} avisos más del cuidador: salen en el próximo turno)`);
+  return { lines, ack: () => { for (const f of tomados) fs.rmSync(path.join(avisosDe(home), f), { force: true }); } };
+}
+
+/** `peekNotices` y su confirmación juntos, para quien entrega en el mismo paso: `[renglón]`. */
+function takeNotices({ home = os.homedir() } = {}) {
+  const { lines, ack } = peekNotices({ home });
+  ack();
+  return lines;
 }
 
 /**
@@ -369,5 +384,5 @@ function main(argv) {
   return Promise.resolve(2);
 }
 
-module.exports = { reserve, alive, causesOf, lineaDe, pass, takeNotices, prState, run, status, statusText, dirDe, archivoDe, INTERVALO_S };
+module.exports = { reserve, alive, causesOf, lineaDe, pass, peekNotices, takeNotices, prState, run, status, statusText, dirDe, archivoDe, INTERVALO_S };
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { process.stderr.write(`pr-keeper: ${(e && e.message) || e}\n`); process.exit(1); });
