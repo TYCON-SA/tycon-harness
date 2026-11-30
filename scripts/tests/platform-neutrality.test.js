@@ -438,3 +438,27 @@ test('IntegrationsOff_Others_Unchanged @story-8.85 @ac-31', (t) => {
     avisos: salida({ telegram: { chat_id: '1' } }),
   });
 });
+
+// Historia 1.7: el control de neutralidad (check-core-neutrality.js) cuenta las `hardSignals` de cada conector, y el
+// nombre de una plataforma suelto no es una. Este candado mira el nombre como palabra: ninguna plataforma de fuera de
+// las del propio arnés (TR.HARNESS_PLATFORMS) se nombra en el sitio ni en el núcleo que lee los repos de las fuentes.
+// team-repos.js ya trae la lista de plataformas que conoce: queda fuera.
+test('T12 Neutralidad_SinGitlab @story-1.7 @ac-11 — ni scripts/site ni el núcleo de las fuentes nombran una plataforma de afuera', () => {
+  const TR = require(path.join(ROOT, 'scripts', 'lib', 'team-repos.js'));
+  const nombres = fs.readdirSync(path.join(ROOT, 'integrations')).map((n) => {
+    try { const m = JSON.parse(fs.readFileSync(path.join(ROOT, 'integrations', n, 'integration.json'), 'utf8')); return m.kind === 'platform' ? m.name : null; } catch (_) { return null; }
+  }).filter((n) => n && !TR.HARNESS_PLATFORMS.includes(n));
+  assert.ok(nombres.length > 0, 'hay al menos una plataforma de fuera de las del arnés');
+  const re = new RegExp(`\\b(${nombres.join('|')})\\b`, 'i');
+  const hallazgos = (archivo, texto) => texto.split('\n').map((l, i) => (re.test(l) ? `${archivo}:${i + 1}: ${l.trim().slice(0, 120)}` : null)).filter(Boolean);
+  // el detector frena un texto que la nombra (sin esto, un candado que no mira nada daría verde)
+  assert.strictEqual(hallazgos('x.js', `const p = '${nombres[0].toUpperCase()}';\nconst q = 1;`).length, 1, 'el detector encuentra el nombre');
+  assert.deepStrictEqual(hallazgos('x.js', `const p = '${nombres[0]}lab-otra';`), [], 'como palabra entera');
+  const archivos = [];
+  const recorrer = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) { if (e.name !== 'node_modules') recorrer(p); } else if (/\.(js|mjs|cjs|html|css|json)$/.test(e.name)) archivos.push(p); } };
+  recorrer(path.join(ROOT, 'scripts', 'site'));
+  for (const d of ['open-prs', 'assigned']) recorrer(path.join(ROOT, 'scripts', 'nightly', d));
+  archivos.push(...['scripts/nightly/projects/snapshot.js', 'scripts/nightly/dashboard/runs.js', 'scripts/lib/people.js'].map((r) => path.join(ROOT, r)));
+  const malos = archivos.flatMap((f) => hallazgos(path.relative(ROOT, f), fs.readFileSync(f, 'utf8')));
+  assert.deepStrictEqual(malos, [], malos.join('\n'));
+});

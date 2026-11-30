@@ -2668,3 +2668,37 @@ test('A196 Corridas_GraficosLegiblesEnElCelular — la letra de los gráficos y 
   const col = /\.dos\{[^}]*minmax\(min\(100%,(\d+)px\),1fr\)/.exec(src);
   assert.ok(col && Number(col[1]) >= sem + 40, `la columna de la grilla de los gráficos (${col ? col[1] : 'fija'}) es más angosta que el gráfico (${sem} + 40)`);
 });
+
+// Historia 1.7: una corrida sobre un repo de una fuente de la noche (`source` en repos.json) queda bajo su producto. El
+// remoto de una corrida guarda los dos últimos tramos de su ruta (repo-attrib.js `remoteName`), así que un repo con
+// subgrupos cruza por esos dos tramos de su id.
+test('T5 Ejecuciones_AgrupaGitlab @story-1.7 @ac-4 — las corridas de un repo de fuente declarado van bajo su producto', () => {
+  const repos = [
+    { producto: 'Alfa', ruta: 'Alfa/Web', ado: 'Alfa/Web' },
+    { producto: 'Tienda', ruta: 'Equipo/Web', source: { platform: 'gitlab', namespace: 'grupo/sub', repo: 'web' } },
+    { producto: 'Caja', ruta: 'Caja/Api', source: { platform: 'gitlab', namespace: 'caja', repo: 'api' } },
+  ];
+  const corridas = [
+    { producto: 'clon-suelto', remoto: 'sub/web' },
+    { producto: 'otra-carpeta', remoto: 'caja/api' },
+    { producto: 'nada', remoto: 'otro/repo' },
+  ];
+  runs.agruparRepos(corridas, repos);
+  assert.deepStrictEqual(corridas.map((c) => c.grupo), ['Tienda', 'Caja', null], 'agrupadas bajo su producto; la que no está, suelta');
+});
+
+// los dos últimos tramos de dos repos de fuente (o de uno de fuente y uno de `ado`) pueden
+// coincidir; el último no gana: no se sabe cuál es, y la corrida queda sin producto, como con dos rutas iguales
+test('T18 Ejecuciones_DosTramosAmbiguos @story-1.7 @ac-4 — dos repos que comparten sus dos últimos tramos no inventan producto', () => {
+  const repos = [
+    { producto: 'ClienteA', source: { platform: 'gitlab', namespace: 'clientea/backend', repo: 'api' } },
+    { producto: 'ClienteB', source: { platform: 'gitlab', namespace: 'clienteb/backend', repo: 'api' } },
+    { producto: 'Ado', ado: 'Caja/Api' },
+    { producto: 'Fuente', source: { platform: 'gitlab', namespace: 'grupo/caja', repo: 'api' } },
+    { producto: 'Mismo', source: { platform: 'gitlab', namespace: 'g1/web', repo: 'front' } },
+    { producto: 'Mismo', source: { platform: 'gitlab', namespace: 'g2/web', repo: 'front' } },
+  ];
+  const corridas = [{ producto: 'a', remoto: 'backend/api' }, { producto: 'b', remoto: 'caja/api' }, { producto: 'c', remoto: 'web/front' }];
+  runs.agruparRepos(corridas, repos);
+  assert.deepStrictEqual(corridas.map((c) => c.grupo), [null, null, 'Mismo'], 'ambiguo: sin producto; dos del mismo producto: ese producto');
+});

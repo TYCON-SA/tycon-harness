@@ -14,13 +14,20 @@
 //      no terminan en `waitMinutes` son no_medido.
 // Siempre con commit de merge: nunca aplastado.
 //
-// Listar: los abiertos, con su autor y si la validación de su punta está corriendo (`ciRunning`: null si los estados no
-// se pudieron leer). Una lectura que no terminó es un «no», nunca una lista vacía ni una cortada.
+// Listar: los abiertos, con su autor, su enlace y si la validación de su punta está corriendo (`ciRunning`: null si los
+// estados no se pudieron leer). Una lectura que no terminó es un «no», nunca una lista vacía ni una cortada.
+//
+// Con `args.credential` (la credencial de la fuente, que pasa la noche del tablero), listar y lo asignado leen la API
+// por HTTP directo (gitlab-http.js), contra el servidor del repo (`host`, o el público): en el servidor de la noche no
+// hay glab. Sin credencial, por glab, con la sesión de la máquina.
 
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { glab, todas, no, servidorDe, projectPath } = require('./glab-api.js');
+const HTTP = require('./gitlab-http.js');
+
+const MAX_PAGINAS_HTTP = 50;
 
 // Los estados de commit que todavía no terminaron, y los que terminaron mal. Un trabajo manual queda en `manual` hasta
 // que alguien lo dispare, con el pipeline ya en verde: no es uno en curso. Y uno que GitLab deja fallar
@@ -54,12 +61,18 @@ function repoDe(ctx) {
  * por id: `{value: [{ name, status, allowFailure }]}` o `{problem}`. Lo que no se leyó nunca es verde.
  */
 function estados(ctx, t, punta) {
-  const l = todas(ctx, t.host, `${t.p}/repository/commits/${encodeURIComponent(punta)}/statuses`);
-  if (l.problem) return l;
+  const l = todas(ctx, t.host, rutaDeEstados(t, punta));
+  return l.problem ? l : ultimos(l.value);
+}
+
+const rutaDeEstados = (t, punta) => `${t.p}/repository/commits/${encodeURIComponent(punta)}/statuses`;
+
+/** De la lista de estados de commit de una punta, el más nuevo de cada contexto: `{ value }`. */
+function ultimos(lista) {
   const cuando = (s) => { const x = Date.parse((s && s.created_at) || ''); return Number.isNaN(x) ? 0 : x; };
   const id = (s) => (Number.isFinite(Number(s && s.id)) ? Number(s.id) : 0);
   const ultimo = new Map();
-  for (const s of l.value) {
+  for (const s of lista) {
     if (!s || typeof s.name !== 'string') continue;
     const previo = ultimo.get(s.name);
     if (!previo || cuando(s) > cuando(previo) || (cuando(s) === cuando(previo) && id(s) > id(previo))) ultimo.set(s.name, s);
@@ -212,23 +225,64 @@ function leerPedido(args, ctx) {
   };
 }
 
-/** Si la validación de una punta está corriendo: true, false, o null si los estados no se pudieron leer. */
-function corriendo(ctx, t, sha) {
-  if (!sha) return null;
-  const c = estados(ctx, t, sha);
-  return c.problem ? null : c.value.some(sinTerminar);
+/**
+ * Las páginas enteras de una lista por HTTP, siguiendo `x-next-page`: `{value}` o `{problem}`. Como `todas` de glab:
+ * una página que falla después de la primera, una respuesta sin forma de lista o el tope son no_medido.
+ */
+async function todasPorHttp(server, token, ruta, deadline) {
+  const out = [];
+  for (let page = 1; ;) {
+    const r = await HTTP.getJson(`${server}/api/v4/${ruta}${ruta.includes('?') ? '&' : '?'}per_page=100&page=${page}`, token, { deadline, donde: `la página ${page} de ${ruta.split('?')[0]}` });
+    if (!r.ok) return { problem: page === 1 ? r : no('no_medido', `la lista no se leyó entera (falló la página ${page}): ${r.detail}`) };
+    if (!Array.isArray(r.body)) return { problem: no('no_medido', 'GitLab contestó una lista sin forma') };
+    out.push(...r.body);
+    const next = String(r.headers.get('x-next-page') || '').trim();
+    if (!next) return { value: out };
+    if (page >= MAX_PAGINAS_HTTP) return { problem: no('no_medido', `tope de ${MAX_PAGINAS_HTTP} páginas: la lista no se leyó entera`) };
+    const n = Number(next);
+    if (!Number.isInteger(n) || n <= page) return { problem: no('no_medido', `la página siguiente que dice el servidor («${next}») no sigue a la ${page}`) };
+    page = n;
+  }
 }
 
-function listarPedidos(args, ctx) {
-  const t = repoDe(ctx);
-  if (t.problem) return t.problem;
+/**
+ * El repo y cómo se leen sus listas: `{ t, todas }` o `{ problem }`. Con la credencial de la fuente, por HTTP contra el
+ * servidor del repo (su `host`, o el público); sin ella, por glab (`repoDe`). La máscara del token sale en la salida del
+ * paso antes del primer pedido.
+ */
+function lectorDe(args, ctx) {
+  const token = args && args.credential ? String(args.credential) : '';
+  if (!token) {
+    const t = repoDe(ctx);
+    return t.problem ? t : { t, todas: async (ruta) => todas(ctx, t.host, ruta) };
+  }
+  const p = projectPath(ctx.repo);
+  if (!p) return { problem: no('rechazado', 'el repo no trae namespace y repo de GitLab') };
+  let server;
+  try { server = HTTP.serverOf(ctx.repo, ctx.env); } catch (e) { return { problem: no('rechazado', e.message) }; }
+  process.stdout.write(`::add-mask::${token}\n`);
+  const deadline = HTTP.deadlineFrom(ctx.env);
+  return { t: { p }, todas: (ruta) => todasPorHttp(server, token, ruta, deadline) };
+}
+
+/** Si la validación de una punta está corriendo: true, false, o null si los estados no se pudieron leer. */
+async function corriendo(lector, sha) {
+  if (!sha) return null;
+  const l = await lector.todas(rutaDeEstados(lector.t, sha));
+  return l.problem ? null : ultimos(l.value).value.some(sinTerminar);
+}
+
+async function listarPedidos(args, ctx) {
+  const lector = lectorDe(args, ctx);
+  if (lector.problem) return lector.problem;
   const rama = args.sourceBranch ? String(args.sourceBranch) : null;
-  const l = todas(ctx, t.host, `${t.p}/merge_requests?state=opened${rama ? `&source_branch=${encodeURIComponent(rama)}` : ''}`);
+  const l = await lector.todas(`${lector.t.p}/merge_requests?state=opened${rama ? `&source_branch=${encodeURIComponent(rama)}` : ''}`);
   if (l.problem) return l.problem;
-  const value = l.value.filter((p) => p && p.state === 'opened' && (!rama || p.source_branch === rama)).map((p) => {
+  const value = [];
+  for (const p of l.value.filter((x) => x && x.state === 'opened' && (!rama || x.source_branch === rama))) {
     const sha = String(p.sha || '');
     const estado = String(p.detailed_merge_status || '');
-    return {
+    value.push({
       number: Number(p.iid),
       draft: p.draft === true,
       autoComplete: p.merge_when_pipeline_succeeds === true,
@@ -239,20 +293,21 @@ function listarPedidos(args, ctx) {
       createdAt: String(p.created_at || ''),
       title: String(p.title || ''),
       author: p.author && p.author.username ? String(p.author.username).toLowerCase() : null,
+      url: p.web_url ? String(p.web_url) : null,
       // `checks: false`: quien sólo cuenta pedidos no paga una lectura de estados por cada uno
-      ciRunning: args.checks === false ? null : corriendo(ctx, t, sha),
-    };
-  });
+      ciRunning: args.checks === false ? null : await corriendo(lector, sha),
+    });
+  }
   return { ok: true, value };
 }
 
 /** Los issues y merge requests abiertos con alguien asignado: una fila por persona. */
-function asignados(args, ctx) {
-  const t = repoDe(ctx);
-  if (t.problem) return t.problem;
+async function asignados(args, ctx) {
+  const lector = lectorDe(args, ctx);
+  if (lector.problem) return lector.problem;
   const value = [];
   for (const [tipo, lista] of [['issue', 'issues'], ['merge request', 'merge_requests']]) {
-    const l = todas(ctx, t.host, `${t.p}/${lista}?state=opened`);
+    const l = await lector.todas(`${lector.t.p}/${lista}?state=opened`);
     if (l.problem) return l.problem;
     for (const i of l.value) {
       if (!i || i.state !== 'opened') continue;

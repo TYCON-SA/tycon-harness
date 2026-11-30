@@ -525,8 +525,21 @@ const decodificar = (s) => { try { return decodeURIComponent(String(s)); } catch
 const claveRepo = (s) => decodificar(s).trim().toLowerCase();
 
 /**
+ * El id del repo de una entrada `source` de repos.json, con las claves de la forma de repo de su conector; este archivo
+ * viaja suelto, así que sin el lector de team-repos.js valen el grupo y el repo. '' si no tiene forma.
+ */
+function idDeFuente(s) {
+  let claves = null;
+  try { const f = require(path.join(__dirname, '..', '..', 'lib', 'team-repos.js')).repoShape(s.platform); claves = f ? f.keys : null; } catch (_) { claves = null; }
+  claves = claves || [...Object.keys(s).filter((k) => !['platform', 'host', 'repo'].includes(k)), 'repo'];
+  const partes = claves.map((k) => s[k]);
+  return partes.every((x) => typeof x === 'string' && x.trim()) ? partes.join('/') : '';
+}
+
+/**
  * El grupo del filtro de cada ejecución (`c.grupo`): «laboratorio» si su carpeta es de prueba; si no, el producto de
- * `repos.json` (`repos`: `{ producto, ruta, ado }`). El cruce, en orden: el remoto contra `ado`, el nombre contra
+ * `repos.json` (`repos`: `{ producto, ruta, ado | source }`). El cruce, en orden: el remoto contra `ado` (o contra el id
+ * del repo de una fuente), el nombre contra
  * `ruta`, y un nombre suelto contra el último tramo de una ÚNICA `ruta` (`FrontEnd` suelto es de varios: no cruza; `Otro/Backend`
  * no cruza con `ClienteA/Backend`). Un repo
  * que no está queda con `grupo: null`, sin producto inventado. Se puede volver a correr: lee `lab`, `remoto` y
@@ -535,8 +548,14 @@ const claveRepo = (s) => decodificar(s).trim().toLowerCase();
 function agruparRepos(corridas, repos) {
   const lista = (Array.isArray(repos) ? repos : []).filter((r) => r && typeof r === 'object' && r.activo !== false && typeof r.producto === 'string' && r.producto.trim());
   const porAdo = {}, porRuta = {}, porTramo = {};
+  // dos entradas con el mismo remoto y distinto producto: no se sabe cuál es, no cruza (como con dos rutas iguales)
+  const ponerRemoto = (k, producto) => { porAdo[k] = porAdo[k] === undefined || porAdo[k] === producto ? producto : null; };
   for (const r of lista) {
-    if (r.ado) porAdo[claveRepo(r.ado)] = r.producto;
+    if (r.ado) ponerRemoto(claveRepo(r.ado), r.producto);
+    // un repo de una fuente de la noche (`source`): el remoto de una corrida guarda los dos últimos tramos de su ruta
+    // (repo-attrib.js `remoteName`), así que cruza por esos dos tramos de su id; dos repos de grupos distintos pueden
+    // compartirlos, y entonces no cruza ninguno
+    else if (r.source && typeof r.source === 'object') { const id = idDeFuente(r.source); if (id) ponerRemoto(claveRepo(id.split('/').slice(-2).join('/')), r.producto); }
     if (r.ruta) {
       const k = claveRepo(r.ruta);
       // dos entradas con la misma ruta y distinto producto: no se sabe cuál es, no cruza

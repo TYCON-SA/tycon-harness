@@ -466,6 +466,37 @@ const fm = ["pipelines:", "  - name: a", "    status: pending", "  - name: b", "
 console.log(tandasPendientes(fm).join(","));' "$FOTO" 2>&1)"
 [ "$T" = "a,b,d" ] && ok "T18 tandas con sublistas: el status se lee aunque venga después" || mal "T18 tandas: $T"
 
+# ── T2 (1.7) · Foto_GitlabConProyecto @story-1.7 @ac-2 ──
+# Un repo que la noche clonó de una fuente (scripts/nightly/sources.js) vive en una carpeta sin `__`
+# (`<plataforma>--<legible>--<resumen>`) y `sources-index.json`, en la raíz del scan, dice de qué repo es.
+# 🔴 Mutación que lo pone en rojo: no leer sources-index.json → `proyecto` null y `repo` = el nombre de la carpeta.
+R="$TMP/t17-2"; mkdir -p "$R"
+CARPETA="gitlab--grupo-sub-web--1a2b3c4d"
+repo_nuevo "$R/$CARPETA"; story "$R/$CARPETA" 1.1 backlog; commit_en "$R/$CARPETA" 2026-09-01T10:00:00Z inicial
+repo_nuevo "$R/A__S"; story "$R/A__S" 1.1 backlog; commit_en "$R/A__S" 2026-09-01T10:00:00Z inicial
+printf '{ "%s": { "source": "gitlab:grupo", "platform": "gitlab", "id": "grupo/sub/web", "group": "gitlab|gitlab.com|grupo/sub" } }\n' "$CARPETA" > "$R/sources-index.json"
+foto --scan "$R" --only-harness --out "$TMP/t17-2-out" >/dev/null 2>&1; RC=$?
+P="$(j "$TMP/t17-2-out/$CARPETA.json" 'j.proyecto + "|" + j.repo' 2>/dev/null)"
+[ "$RC" = 0 ] && [ "$P" = "grupo/sub/web|web" ] && ok "T2 (1.7) la foto de un repo de fuente lleva proyecto = id entero y repo = su último tramo" \
+  || mal "T2 (1.7) proyecto|repo esperado grupo/sub/web|web, hay «${P}» (exit $RC)"
+P="$(j "$TMP/t17-2-out/A__S.json" 'j.proyecto + "|" + j.repo' 2>/dev/null)"
+[ "$P" = "A|S" ] && ok "T2 (1.7) una carpeta dueño__repo sigue igual" || mal "T2 (1.7) A__S: «${P}»"
+
+# ── T19 (1.7) · Foto_FuenteEnCarpetaConDobleGuion @story-1.7 @ac-2 ──
+# Pase adversarial: un repo de fuente de la misma plataforma que la noche, sin servidor y con un id de dos tramos, vive en
+# `<grupo>__<repo>` (scripts/nightly/sources.js folderFor). Si sources-index.json nombra la carpeta, manda el índice.
+# 🔴 Mutación que lo pone en rojo: leer el índice sólo para carpetas sin `__` → proyecto = el grupo, no el id entero.
+R="$TMP/t17-2b"; mkdir -p "$R"
+repo_nuevo "$R/grupo__web"; story "$R/grupo__web" 1.1 backlog; commit_en "$R/grupo__web" 2026-09-01T10:00:00Z inicial
+repo_nuevo "$R/B__T"; story "$R/B__T" 1.1 backlog; commit_en "$R/B__T" 2026-09-01T10:00:00Z inicial
+printf '{ "grupo__web": { "source": "gitlab:grupo", "platform": "gitlab", "id": "grupo/web", "group": "gitlab|gitlab.com|grupo" } }\n' > "$R/sources-index.json"
+foto --scan "$R" --only-harness --out "$TMP/t17-2b-out" >/dev/null 2>&1; RC=$?
+P="$(j "$TMP/t17-2b-out/grupo__web.json" 'j.proyecto + "|" + j.repo' 2>/dev/null)"
+[ "$RC" = 0 ] && [ "$P" = "grupo/web|web" ] && ok "T19 (1.7) una carpeta grupo__repo que el índice nombra lleva el id entero" \
+  || mal "T19 (1.7) proyecto|repo esperado grupo/web|web, hay «${P}» (exit $RC)"
+P="$(j "$TMP/t17-2b-out/B__T.json" 'j.proyecto + "|" + j.repo' 2>/dev/null)"
+[ "$P" = "B|T" ] && ok "T19 (1.7) una carpeta dueño__repo que el índice no nombra sigue igual" || mal "T19 (1.7) B__T: «${P}»"
+
 echo
 if [ "$FALLOS" -gt 0 ]; then echo "FALLARON $FALLOS chequeo(s)"; exit 1; fi
 echo "todo verde"

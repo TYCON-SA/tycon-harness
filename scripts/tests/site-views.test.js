@@ -881,3 +881,30 @@ test('A120 Inicio_SeguimientoNoSeVeComoDecidir', () => {
   }
   for (const d of decidir) assert.match(d, /chip warn/, 'decidir sigue igual');
 });
+
+// Historia 1.7: las guías dicen que el sitio muestra los productos de GitLab declarados en repos.json (las entradas
+// `source`) y que la pestaña Configuración todavía no los ofrece (la historia que sigue).
+test('T13 Guias_SitioGitlab @story-1.7 @ac-12 — las tres guías dicen qué muestra el sitio de GitLab y qué falta', () => {
+  const fs = require('fs');
+  const leer = (r) => fs.readFileSync(path.join(__dirname, '..', '..', r), 'utf8');
+  const es = leer('guides/organization-site.md');
+  const en = leer('guides/organization-site.en.md');
+  const gl = leer('guides/integrations/gitlab-platform.md');
+  assert.doesNotMatch(es, /todavía no los usa|el sitio no muestra esos repos/, 'organization-site.md ya no dice que no los usa');
+  assert.doesNotMatch(en, /does not use GitLab repos yet|the site does not show those repos/, 'la versión en inglés tampoco');
+  assert.doesNotMatch(gl, /el sitio de la organización leyendo repos de GitLab/, 'gitlab-platform.md ya no lo lista entre lo que falta');
+  const parrafo = (t, re) => {
+    const i = t.search(re);
+    assert.ok(i >= 0, `está el párrafo de ${re}`);
+    // hasta el próximo título de sección (o, en un párrafo suelto, hasta el renglón en blanco)
+    const resto = t.slice(i + 1);
+    const fin = /^#/.test(t.slice(i)) ? resto.search(/\n## /) : resto.search(/\n\n/);
+    return t.slice(i, fin >= 0 ? i + 1 + fin : undefined);
+  };
+  const pEs = parrafo(es, /El sitio lee y configura repos/);
+  assert.match(pEs, /repos\.json/); assert.match(pEs, /`source`/); assert.match(pEs, /Configuración/);
+  const pEn = parrafo(en, /The site reads and configures/);
+  assert.match(pEn, /repos\.json/); assert.match(pEn, /`source`/); assert.match(pEn, /Configuration/);
+  const pGl = parrafo(gl, /## El sitio de la organización/);
+  assert.match(pGl, /repos\.json/); assert.match(pGl, /`source`/); assert.match(pGl, /Configuración/); assert.match(pGl, /HARNESS_SOURCE_CREDENTIALS/);
+});

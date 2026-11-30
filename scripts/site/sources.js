@@ -416,8 +416,50 @@ function leerRepos(clon) {
   const doc = leerJson(ruta);
   if (!isObject(doc) || !Array.isArray(doc.repos)) return { repos: null, motivo: 'repos.json no se pudo leer o no es JSON' };
   return { repos: doc.repos.filter((r) => isObject(r) && r.activo !== false && texto(r.producto))
-    .map((r) => ({ producto: texto(r.producto), ruta: texto(r.ruta, 200) || '', ado: texto(r.ado, 200) || '' })), motivo: null };
+    .map((r) => {
+      const f = !texto(r.ado) && isObject(r.source) ? idDeFuente(r.source) : {};
+      return { producto: texto(r.producto), ruta: texto(r.ruta, 200) || '', ado: texto(r.ado, 200) || '', ...(f.id ? { fuente: f.id } : {}) };
+    }), motivo: null };
 }
+
+/**
+ * El id del repo de una entrada `source` de repos.json (un repo de una fuente de la noche), con la forma de repo que
+ * declara el conector de su plataforma (`namespace/repo` con sus subgrupos, o `dueño/repo`): `{ id, source }`, o
+ * `{ motivo }` si la entrada no tiene esa forma o su plataforma no tiene conector.
+ */
+function idDeFuente(source) {
+  const TR = require('../lib/team-repos.js');
+  const problemas = TR.repoProblems(source, 'source', { platforms: TR.PLATFORMS });
+  if (problemas.length) return { motivo: problemas.map((p) => `${p.path}: ${p.message}`).join('; ') };
+  const forma = TR.repoShape(source.platform);
+  if (!forma) return { motivo: `source.platform: la plataforma «${source.platform}» no tiene conector` };
+  return { id: forma.keys.map((k) => String(source[k])).join('/'), source, forma };
+}
+
+/**
+ * La fila de `nightly-sources-<día>.json` de la fuente que trajo un repo, o null. Las filas nombran su fuente por la
+ * etiqueta `<plataforma>:[<servidor>/]<grupo>` (scripts/nightly/sources.js `labelOf`), que es ambigua (el servidor y el
+ * grupo van separados por la misma `/`): se arman las etiquetas de cada tramo del grupo del repo, con su servidor (y,
+ * si es el de por defecto, también sin él). Devuelve todas las que lo cubren, de la del grupo más largo a la del más
+ * corto: dos fuentes pueden solaparse (un grupo y su subgrupo), y la noche trae el repo con la que pueda.
+ */
+function filasDeFuente(filas, { id, source, forma }) {
+  const partes = id.split('/').slice(0, -1);
+  const defecto = forma.defaults && forma.defaults.host ? String(forma.defaults.host).toLowerCase() : null;
+  const host = source.host ? String(source.host).toLowerCase() : null;
+  const servidores = [...new Set([host || defecto, ...(!host || host === defecto ? [null] : [])])];
+  const out = [];
+  for (let n = partes.length; n > 0; n--) {
+    const grupo = partes.slice(0, n).join('/').toLowerCase();
+    const etiquetas = servidores.map((s) => `${source.platform}:${s ? `${s}/` : ''}${grupo}`);
+    const f = filas.find((x) => isObject(x) && x.platform === source.platform && typeof x.fuente === 'string' && etiquetas.includes(x.fuente.toLowerCase()));
+    if (f) out.push(f);
+  }
+  return out;
+}
+
+/** El motivo de una fila de las fuentes, sólo si es un código de la lista del contrato (nunca el texto de la plataforma). */
+const codigoDeFuente = (m) => (typeof m === 'string' && /^[a-z_]{1,30}$/.test(m) ? m : 'no_medido');
 
 const FORMA_CARPETA = /^[a-z0-9][a-z0-9._-]{0,80}$/;
 const ESTADOS_CARPETA = new Set(['unida', 'compartida', 'siguio_recibiendo']);
@@ -600,20 +642,58 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
 
   // productos (repos.json). 🔴 El cruce es por el NOMBRE DEL PROYECTO, decodificado: repos.json lista los repos de código con
   // el proyecto codificado («Proyecto%20Uno/Front»), las fotos por proyecto son de los repos de stories, y las
-  // vulnerabilidades vienen por proyecto decodificado. Una entrada de GitHub (`github: <dueño>/<repo>`) es su propio proyecto.
+  // vulnerabilidades vienen por proyecto decodificado. Una entrada de GitHub (`github: <dueño>/<repo>`) es su propio proyecto,
+  // y una de una fuente de la noche (`source`), también: el id entero de su repo (idDeFuente).
   const repos = jsonDelClon('scripts', 'nightly', 'dependencies', 'repos.json');
   const porProducto = new Map();
   for (const r of (repos.doc && Array.isArray(repos.doc.repos) ? repos.doc.repos : [])) {
     if (!isObject(r) || r.activo === false || !texto(r.producto)) continue;
     let proyecto = null;
+    let fuente = null;
     if (texto(r.ado) && texto(r.ado).includes('/')) proyecto = decodificar(texto(r.ado, 200).split('/')[0]);
     else if (texto(r.github)) proyecto = texto(r.github, 200);
+    else if (isObject(r.source)) {
+      fuente = idDeFuente(r.source);
+      if (!fuente.id) { log(`repos.json: la entrada de fuente del producto ${texto(r.producto)} no se lee (${fuente.motivo}): no se muestra`); continue; }
+      proyecto = texto(fuente.id, 200);
+    }
     if (!proyecto) continue;
-    if (!porProducto.has(texto(r.producto))) porProducto.set(texto(r.producto), { proyectos: new Set(), rutas: new Set() });
+    if (!porProducto.has(texto(r.producto))) porProducto.set(texto(r.producto), { proyectos: new Set(), rutas: new Set(), fuentes: [] });
     porProducto.get(texto(r.producto)).proyectos.add(proyecto);
+    if (fuente) porProducto.get(texto(r.producto)).fuentes.push(fuente);
     if (texto(r.ruta)) porProducto.get(texto(r.producto)).rutas.add(texto(r.ruta, 200));
   }
-  m.productos = [...porProducto].map(([producto, s]) => ({ producto, proyectos: [...s.proyectos], rutas: [...s.rutas] }));
+  // lo que la noche no pudo medir de cada fuente (nightly-sources-<día>.json): una fuente no medida deja sin medir
+  // todos sus repos; una medida en parte, sólo los que no devolvió (`faltan`) o no clonó (`fallidos`). Sin fila no es
+  // «medido»: una fuente que la noche no nombra, o un archivo que no está o no se lee, deja sus repos sin medir
+  const ns = foto('.', 'nightly-sources-*.json');
+  const filasFuentes = ns.ok && Array.isArray(ns.doc.fuentes) ? ns.doc.fuentes : [];
+  let sinArchivoNombrado = false;
+  // lo que dice una fila del repo: null si lo trajo; si no, el motivo
+  const segunFila = (fila, f) => {
+    if (fila.estado === 'medida') return null;
+    if (fila.estado !== 'en_parte') return { proyecto: f.id, motivo: codigoDeFuente(fila.motivo) };
+    const igual = (x) => String(x).toLowerCase() === f.id.toLowerCase();
+    const fallido = (Array.isArray(fila.fallidos) ? fila.fallidos : []).find((x) => isObject(x) && igual(x.id));
+    if (fallido) return { proyecto: f.id, motivo: codigoDeFuente(fallido.motivo) };
+    return (Array.isArray(fila.faltan) ? fila.faltan : []).some(igual) ? { proyecto: f.id, motivo: 'no_encontrado' } : null;
+  };
+  const sinMedirDeFuente = (f) => {
+    const filas = filasDeFuente(filasFuentes, f);
+    if (!filas.length) {
+      if (!filasFuentes.length && !sinArchivoNombrado) { sinArchivoNombrado = true; log(`nightly-sources-*.json: ${ns.ok ? 'no trae fuentes' : (ns.fuente && ns.fuente.codigo) || 'no está'}; los repos de las fuentes quedan no medidos`); }
+      return { proyecto: f.id, motivo: 'no_medido' };
+    }
+    // dos fuentes que se solapan: si alguna lo trajo, está medido; si ninguna, el motivo de la del grupo más largo
+    const segun = filas.map((fila) => segunFila(fila, f));
+    return segun.some((x) => x === null) ? null : segun[0];
+  };
+  m.productos = [...porProducto].map(([producto, s]) => {
+    // el mismo repo declarado dos veces en un producto se nombra una vez
+    const vistos = new Set();
+    const sinMedir = s.fuentes.map(sinMedirDeFuente).filter(Boolean).filter((x) => { const k = x.proyecto.toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; });
+    return { producto, proyectos: [...s.proyectos], rutas: [...s.rutas], ...(sinMedir.length ? { fuente_no_medida: sinMedir } : {}) };
+  });
   if (repos.doc && Array.isArray(repos.doc.repos)) m.productosFuente = fuente('medido', null, hoy);
   else { m.productosFuente = noMedida(repos.doc ? 'ilegible' : repos.codigo); log(`repos.json del repo de operaciones: ${m.productosFuente.codigo}`); }
 
@@ -634,7 +714,8 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
       const momentoFoto = momentoDeLaFoto(d);
       if (fecha && !vieja && (!fechaProy || fecha > fechaProy)) fechaProy = fecha;
       if (momentoFoto && !vieja && (!momentoProy || momentoFoto > momentoProy)) momentoProy = momentoFoto;
-      proyectos.push({ proyecto: decodificar(texto(d.proyecto)), repo: texto(d.repo), fecha, momento: momentoFoto, vieja, stories: (Array.isArray(d.stories) ? d.stories : []).filter(isObject).map((s) => ({ grupo: texto(s.grupo, 30), canonico: texto(s.canonico, 30), dias_en_estado: num(s.dias_en_estado) })),
+      // el proyecto con el mismo largo que el del producto (200): el id de un repo de fuente con muchos subgrupos pasa de 120
+      proyectos.push({ proyecto: decodificar(texto(d.proyecto, 200)), repo: texto(d.repo), fecha, momento: momentoFoto, vieja, stories: (Array.isArray(d.stories) ? d.stories : []).filter(isObject).map((s) => ({ grupo: texto(s.grupo, 30), canonico: texto(s.canonico, 30), dias_en_estado: num(s.dias_en_estado) })),
         epicas: (Array.isArray(d.epicas) ? d.epicas : []).filter(isObject).map((e) => ({ id: texto(String(e.id == null ? '' : e.id), 40), titulo: sinDatos(texto(e.titulo, 120)), estimacion: estimacionDe(e.estimacion) })),
         estimaciones: isObject(d.cobertura) ? estimacionesDe(d.cobertura.estimaciones) : null });
     }
@@ -668,7 +749,10 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
   // lo que deja la noche para el sitio: pull requests y pedidos asignados
   const prs = foto('open-prs', 'open-prs-*.json');
   if (prs.ok && prs.doc.estado === 'medido' && Array.isArray(prs.doc.prs)) {
-    m.prs = fuenteDeFoto(prs, { lista: prs.doc.prs.filter(isObject).map((p) => ({ numero: num(p.numero), proyecto: texto(p.proyecto), repo: texto(p.repo), dias: num(p.dias), autor: texto(p.autor, 200), enlace: enlace(p.enlace) })) });
+    // de los repos que la noche no pudo medir, sólo el nombre (como en los asignados): el motivo trae texto de la plataforma
+    const sinMedirPrs = (Array.isArray(prs.doc.proyectos_no_medidos) ? prs.doc.proyectos_no_medidos : []).filter(isObject).map((x) => texto(x.proyecto)).filter(Boolean).map(decodificar);
+    m.prs = fuenteDeFoto(prs, { lista: prs.doc.prs.filter(isObject).map((p) => ({ numero: num(p.numero), proyecto: texto(p.proyecto), repo: texto(p.repo), dias: num(p.dias), autor: texto(p.autor, 200), enlace: enlace(p.enlace) })),
+      ...(sinMedirPrs.length ? { sin_medir: sinMedirPrs } : {}) });
   } else if (prs.ok && prs.doc.estado === 'medido') { m.prs = noMedida('ilegible', prs.fecha); log(`la foto de PR del ${prs.fecha} dice medido y no trae la lista`); }
   else m.prs = prs.ok ? noMedida('no_medido_noche', prs.fecha) : prs.fuente;
   const asig = foto('assigned', 'assigned-*.json');

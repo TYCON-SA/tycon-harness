@@ -384,8 +384,28 @@ function entradasDeRepos(repos) {
   return lista.filter((r) => r && typeof r.producto === 'string').map((r) => {
     const ado = typeof r.ado === 'string' ? dec(r.ado) : '';
     const i = ado.indexOf('/');
-    return { producto: r.producto, ruta: typeof r.ruta === 'string' ? r.ruta : '', proyecto: i > 0 ? ado.slice(0, i) : '', repo: i > 0 ? ado.slice(i + 1) : '' };
+    if (i > 0) return { producto: r.producto, ruta: typeof r.ruta === 'string' ? r.ruta : '', proyecto: ado.slice(0, i), repo: ado.slice(i + 1) };
+    // un repo de una fuente de la noche: su id (el grupo, con sus subgrupos, y el repo), ya calculado por el sitio
+    // (`fuente`) o desde la entrada `source` de repos.json
+    const id = idDeFuente(r);
+    const j = id.lastIndexOf('/');
+    return { producto: r.producto, ruta: typeof r.ruta === 'string' ? r.ruta : '', proyecto: j > 0 ? id.slice(0, j) : '', repo: j > 0 ? id.slice(j + 1) : '' };
   });
+}
+
+/**
+ * El id del repo de una entrada de fuente: `fuente` (lo que arma el sitio) o, desde `source`, sus claves según la forma
+ * de repo de su conector (sin el lector, el grupo y el repo). '' si no es de una fuente.
+ */
+function idDeFuente(r) {
+  if (typeof r.fuente === 'string') return r.fuente;
+  const s = r.source;
+  if (!s || typeof s !== 'object' || typeof s.repo !== 'string') return '';
+  let claves = null;
+  try { const f = require('./team-repos.js').repoShape(s.platform); claves = f ? f.keys : null; } catch (_) { claves = null; }
+  claves = claves || [...Object.keys(s).filter((k) => !['platform', 'host', 'repo'].includes(k)), 'repo'];
+  const partes = claves.map((k) => s[k]);
+  return partes.every((x) => typeof x === 'string' && x.trim()) ? partes.join('/') : '';
 }
 const unicos = (xs) => [...new Set(xs)].sort();
 

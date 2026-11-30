@@ -28,8 +28,10 @@
  * Habla con Azure sólo por `TYCON_ADO_CMD` (por defecto `az`), siempre con `--org` y `-o json`, sin
  * descartar stderr. Las suites usan `scripts/tests/lib/fake-az.sh`.
  * Con `--provider github` lee los pedidos de cada repo de `--repos` que declara `github: dueño/nombre` (y no está
- * `activo: false`) por la capa de plataforma (`change-request.list`). Un repo que no se pudo leer deja la sección en
- * «no se pudo consultar», con el repo y el motivo.
+ * `activo: false`) por la capa de plataforma (`change-request.list`), y los de las fuentes de la noche (`source`), cada
+ * uno por la plataforma de su `source.platform` y con la credencial de HARNESS_SOURCE_CREDENTIALS (`deLasFuentes`). Cada
+ * repo se mide por su cuenta: uno que no se pudo leer va a `proyectos_no_medidos` del archivo del sitio con su motivo,
+ * los demás quedan medidos, y el guion sale 1; sin ninguno medido, la sección dice «no se pudo consultar».
  *
  * LO DE AFUERA (`--outside-from <team-repos.json> --outside-out <archivo>`): los pedidos y los issues abiertos de gente de
  * afuera del equipo en el repo `public` que declara ese archivo, si es de GitHub (scripts/lib/outside-contributions.js;
@@ -97,32 +99,89 @@ function listarActivos(conexion) {
 }
 
 /**
- * Los pedidos abiertos de los repos de GitHub de `repos.json`, por la capa, en la forma de la lista de Azure que leen la
- * sección y el sitio. Lanza NoSePudo con el repo y el motivo si uno no se pudo leer.
+ * Lo que contesta la capa de plataforma para cada repo de una fuente de la noche que declara repos.json (la clave
+ * `source`, en una entrada activa): `{ medidos: [{ id, value }], noMedidos: [{ proyecto, motivo }], descartadas, total }`.
+ * La plataforma la decide `source.platform`; la credencial sale de HARNESS_SOURCE_CREDENTIALS (`{ <plataforma>: <token> }`,
+ * enmascarada en la salida apenas se lee) y llega al conector en `args.credential`, con un entorno sin el secreto. Una
+ * entrada sin la forma de repo de su conector (o de una plataforma sin conector) se descarta con su motivo; un repo sin
+ * la credencial de su plataforma queda no medido sin llamar. Lo comparte assigned-items.js.
+ */
+async function deLasFuentes(decl, operacion, args, env = process.env) {
+  const entradas = (decl && Array.isArray(decl.repos) ? decl.repos : []).filter((r) => r && r.activo !== false && r.source && typeof r.source === 'object');
+  const out = { medidos: [], noMedidos: [], descartadas: [], total: 0 };
+  if (!entradas.length) return out;
+  const TR = require(path.join(__dirname, '..', '..', 'lib', 'team-repos.js'));
+  const P = require(path.join(__dirname, '..', '..', 'lib', 'platform', 'platform.js'));
+  const S = require(path.join(__dirname, '..', 'sources.js'));
+  const creds = S.readCredentials(env.HARNESS_SOURCE_CREDENTIALS);
+  const envConector = S.connectorEnv(env);
+  const vistos = new Set();
+  for (const r of entradas) {
+    const quien = typeof r.producto === 'string' && r.producto.trim() ? r.producto.trim() : '(sin producto)';
+    const problemas = TR.repoProblems(r.source, 'source', { platforms: TR.PLATFORMS });
+    const c = problemas.length ? null : P.connector(TR.connectorOf(r.source.platform), env);
+    if (problemas.length || c.problem) { out.descartadas.push(limpio(`${quien}: ${problemas.length ? problemas.map((x) => `${x.path}: ${x.message}`).join('; ') : c.problem}`, 240)); continue; }
+    const id = S.idOf(r.source);
+    // un repo declarado varias veces (una entrada por ecosistema) se lee una sola vez; sin servidor vale el de por
+    // defecto de su conector, como en la noche (scripts/nightly/sources.js `hostKey`)
+    const forma = TR.repoShape(r.source.platform);
+    const servidor = String(r.source.host || (forma && forma.defaults && forma.defaults.host) || '').toLowerCase();
+    const clave = `${r.source.platform}|${servidor}|${id.toLowerCase()}`;
+    if (vistos.has(clave)) continue;
+    vistos.add(clave);
+    out.total += 1;
+    const credential = creds[r.source.platform];
+    if (!credential) { out.noMedidos.push({ proyecto: id, motivo: limpio(`${id}: sin_credencial — falta la credencial de su fuente (${r.source.platform}) en HARNESS_SOURCE_CREDENTIALS`, 240) }); continue; }
+    const l = await P.call(c.manifest, operacion, { ...args, credential }, { env: envConector, repo: r.source });
+    if (!l.ok) out.noMedidos.push({ proyecto: id, motivo: limpio(`${id}: ${l.reason} — ${P.limpiar(l.detail || '')}`, 240) });
+    // una respuesta que no es una lista no es «sin pedidos»: el repo queda no medido
+    else if (!Array.isArray(l.value)) out.noMedidos.push({ proyecto: id, motivo: limpio(`${id}: respuesta_sin_forma — el conector no devolvió una lista`, 240) });
+    else out.medidos.push({ id, value: l.value });
+  }
+  return out;
+}
+
+/**
+ * Los pedidos abiertos de los repos de GitHub de `repos.json` y de los repos de sus fuentes (`source`), por la capa, en
+ * la forma de la lista de Azure que leen la sección y el sitio: `{ activos, noMedidos, total }`. Cada repo se mide por
+ * su cuenta: uno que no se pudo leer va a `noMedidos` con su motivo y los demás siguen.
  */
 async function listarGithub(reposJson) {
   let decl;
   try { decl = JSON.parse(fs.readFileSync(reposJson, 'utf8')); } catch (e) { throw new NoSePudo(`no pude leer ${path.basename(reposJson)} (${e.code || e.message})`); }
   const P = require(path.join(__dirname, '..', '..', 'lib', 'platform', 'platform.js'));
-  const c = P.connector('github', process.env);
-  if (c.problem) throw new NoSePudo(c.problem);
-  const todos = [];
+  const activos = [];
+  const noMedidos = [];
   // un repo declarado varias veces (una entrada por ecosistema, dos carpetas del mismo repo) se lee una sola vez
   const deGithub = [...new Set((decl && Array.isArray(decl.repos) ? decl.repos : [])
     .filter((x) => x && typeof x.github === 'string' && x.activo !== false).map((x) => x.github.trim()))].sort();
+  const fuentes = await deLasFuentes(decl, 'change-request.list', { checks: false });
+  for (const d of fuentes.descartadas) console.log(`::warning::prs-abiertos: una entrada de fuente de repos.json no se lee — ${d}`);
   // sin repos que mirar no hay medición: «ninguno» diría que se miró y no había pedidos
-  if (!deGithub.length) throw new NoSePudo(`${path.basename(reposJson)} no declara ningún repo de GitHub activo`);
+  if (!deGithub.length && !fuentes.total) throw new NoSePudo(`${path.basename(reposJson)} no declara ningún repo de GitHub activo`);
+  const c = deGithub.length ? P.connector('github', process.env) : null;
   for (const nombre of deGithub) {
     const [org, repo] = nombre.split('/');
-    const l = await P.call(c.manifest, 'change-request.list', { checks: false }, { env: process.env, repo: { platform: 'github', org, repo } });
-    if (!l.ok) throw new NoSePudo(`${nombre}: ${l.reason} — ${l.detail}`);
+    const l = c.problem ? { ok: false, reason: 'sin_plataforma', detail: c.problem }
+      : await P.call(c.manifest, 'change-request.list', { checks: false }, { env: process.env, repo: { platform: 'github', org, repo } });
+    if (!l.ok) { noMedidos.push({ proyecto: nombre, motivo: limpio(`${nombre}: ${l.reason} — ${l.detail}`, 240) }); continue; }
     for (const p of l.value) {
-      todos.push({ pullRequestId: p.number, isDraft: p.draft, sourceRefName: `refs/heads/${p.sourceBranch}`, creationDate: p.createdAt,
+      activos.push({ pullRequestId: p.number, isDraft: p.draft, sourceRefName: `refs/heads/${p.sourceBranch}`, creationDate: p.createdAt,
         repository: { name: repo, project: { name: org } }, createdBy: { uniqueName: p.author, displayName: p.author },
         _enlace: `https://github.com/${org}/${repo}/pull/${p.number}` });
     }
   }
-  return todos;
+  // los de las fuentes: el grupo (con sus subgrupos) hace de proyecto y el último tramo de repo, y el enlace es el que
+  // da el conector
+  for (const { id, value } of fuentes.medidos) {
+    const partes = id.split('/');
+    for (const p of value) {
+      activos.push({ pullRequestId: p.number, isDraft: p.draft, sourceRefName: `refs/heads/${p.sourceBranch}`, creationDate: p.createdAt,
+        repository: { name: partes[partes.length - 1], project: { name: partes.slice(0, -1).join('/') } }, createdBy: { uniqueName: p.author, displayName: p.author },
+        _enlace: typeof p.url === 'string' && /^https:\/\//.test(p.url) ? p.url : null });
+    }
+  }
+  return { activos, noMedidos: [...noMedidos, ...fuentes.noMedidos], total: deGithub.length + fuentes.total };
 }
 
 function diasAbierto(pr, hoy) {
@@ -163,7 +222,7 @@ function seccion(prs, { hoy, dias }) {
 const NO_MEDIDO = Object.freeze({ apagado: 'Azure DevOps apagado' });
 const cantidad = (dias, n) => (n === null ? `PR abiertos hace más de ${dias} días: ? (no se pudo consultar)`
   : n.noMedido ? `PR abiertos hace más de ${dias} días: ? (${NO_MEDIDO[n.noMedido]})`
-    : `PR abiertos hace más de ${dias} días: ${n.viejos}${n.sinFecha ? ` (+${n.sinFecha} sin fecha legible)` : ''}`);
+    : `PR abiertos hace más de ${dias} días: ${n.viejos}${n.sinFecha ? ` (+${n.sinFecha} sin fecha legible)` : ''}${n.sinMedir ? ` (+${n.sinMedir} repo(s) sin medir)` : ''}`);
 function contar(prs, { hoy, dias }) {
   const edades = prs.filter((p) => p && !p.isDraft && !RAMAS_DEL_ARNES.test(String(p.sourceRefName || ''))).map((p) => diasAbierto(p, hoy));
   return { viejos: edades.filter((d) => d !== null && d > dias).length, sinFecha: edades.filter((d) => d === null).length };
@@ -265,10 +324,20 @@ async function main(argv) {
   try {
     let org = a.org;
     if (a.provider === 'github') {
-      const activos = await listarGithub(a.repos);
-      lineas = seccion(activos, { hoy: a.hoy, dias });
-      n = contar(activos, { hoy: a.hoy, dias });
-      sitio = { estado: 'medido', motivo: null, prs: paraElSitio(activos, { hoy: a.hoy }) };
+      const { activos, noMedidos, total } = await listarGithub(a.repos);
+      // un repo que no se pudo leer no tapa a los demás: va en `proyectos_no_medidos` y el guion sale 1; sin ninguno
+      // medido, la sección dice que no se pudo consultar
+      const sinMedir = noMedidos.map((x) => `PR abiertos: sin medir — ${x.motivo}`);
+      if (noMedidos.length && noMedidos.length === total) {
+        const motivo = limpio(`no se pudo medir ningún repo: ${noMedidos[0].motivo}`, 180);
+        lineas = [`PR abiertos: no se pudo consultar (${motivo})`, ...sinMedir];
+        sitio = { estado: 'no_medido', motivo, prs: [], proyectos_no_medidos: noMedidos };
+      } else {
+        lineas = [...seccion(activos, { hoy: a.hoy, dias }), ...sinMedir];
+        n = { ...contar(activos, { hoy: a.hoy, dias }), sinMedir: noMedidos.length };
+        sitio = { estado: 'medido', motivo: null, prs: paraElSitio(activos, { hoy: a.hoy }), proyectos_no_medidos: noMedidos };
+      }
+      if (noMedidos.length) codigo = 1;
     }
     if (!lineas && !org) {
       const ado = organizacionConfigurada();
@@ -323,4 +392,4 @@ if (require.main === module) {
   require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/open-prs/open-prs.js', { exitCode: 2 });
   main(process.argv.slice(2)).then((code) => process.exit(code));
 }
-module.exports = { seccion, contar, cantidad, diasAbierto, parseArgs, paraElSitio };
+module.exports = { seccion, contar, cantidad, diasAbierto, parseArgs, paraElSitio, deLasFuentes };

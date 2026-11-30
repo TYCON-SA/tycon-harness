@@ -240,9 +240,11 @@ function filtrar(modelo, quien, reglas) {
     out.productosFuente = copia(m.productosFuente);
     // el cruce es por el nombre del PROYECTO (decodificado en sources.js), como en la pestaña de quien mantiene
     const proyectosSuyos = new Set(out.productos.flatMap((p) => p.proyectos || []));
+    // la foto de un repo de fuente lleva el id como lo devuelve la plataforma: se cruza sin distinguir mayúsculas
+    const suyosSinMayus = new Set([...proyectosSuyos].map((x) => String(x).toLowerCase()));
     const pr = m.proyectos || {};
     out.proyectos = { estado: pr.estado || 'no_medido', codigo: pr.codigo || null, motivo: pr.motivo || null, fecha: pr.fecha || null, momento: pr.momento || null, hay_al_dia: pr.hay_al_dia === true,
-      lista: (Array.isArray(pr.lista) ? pr.lista : []).filter((x) => proyectosSuyos.has(x.proyecto)).map(copia) };
+      lista: (Array.isArray(pr.lista) ? pr.lista : []).filter((x) => typeof x.proyecto === 'string' && suyosSinMayus.has(x.proyecto.toLowerCase())).map(copia) };
     if (m.despliegues) {
       const d = copia(m.despliegues);
       d.productos = Object.fromEntries(Object.entries(d.productos || {}).filter(([k]) => set.has(k)));
@@ -250,6 +252,7 @@ function filtrar(modelo, quien, reglas) {
     }
     // los proyectos que la noche no pudo medir: sólo los suyos (el nombre de un proyecto ajeno es de otra persona)
     out.pedidos.sin_medir = (Array.isArray(pedidos.sin_medir) ? pedidos.sin_medir : []).filter((x) => proyectosSuyos.has(x));
+    out.prs.sin_medir = (Array.isArray(prs.sin_medir) ? prs.sin_medir : []).filter((x) => proyectosSuyos.has(x));
     if (m.dependencias && m.dependencias.vivas_por_proyecto) {
       out.dependencias = { estado: m.dependencias.estado, codigo: m.dependencias.codigo || null, fecha: m.dependencias.fecha || null, momento: m.dependencias.momento || null,
         vivas_por_proyecto: Object.fromEntries(Object.entries(m.dependencias.vivas_por_proyecto).filter(([k]) => proyectosSuyos.has(k))) };

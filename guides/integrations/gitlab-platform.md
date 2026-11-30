@@ -121,6 +121,29 @@ liviano deja bajado el historial de los Markdown que leen las métricas, que cor
 cada fuente quedó medida, medida en parte o no medida, con su motivo. Cómo se declara, paso a paso, y lo que todavía no
 hace: `pipelines/operations/github/README.md`, punto 3.2.
 
+## El sitio de la organización
+
+El sitio muestra los productos de GitLab que el equipo declara en `scripts/nightly/dependencies/repos.json` del repo de
+operaciones, con una entrada por repo: `producto`, `ruta` (la carpeta donde lo clona cada dev) y `source` con
+`platform: "gitlab"`, `namespace` (el grupo con sus subgrupos) y `repo` (y `host` para una instalación propia). Un repo
+de GitLab que no está en repos.json no se muestra, aunque la noche lo mida.
+
+- **Proyectos**: el proyecto de cada repo es su ruta entera, `namespace/repo` (como `dueño/repo` en GitHub), con la foto
+  de la noche de métricas. Si la fuente quedó no medida esa noche, sus productos dicen «no medido» con el motivo; si
+  quedó medida en parte, sólo los repos que no devolvió o no pudo clonar.
+- **Inicio** («Tus proyectos») y **Ejecuciones**: el producto aparece para quien lo tiene asignado, y las ejecuciones
+  sobre su carpeta o su remoto quedan agrupadas bajo él.
+- **Pedidos abiertos y lo asignado**: los pide la noche del tablero por la capa de plataforma, con la credencial de la
+  fuente (`HARNESS_SOURCE_CREDENTIALS`, que ese paso recibe), por HTTP directo, sin glab. Un repo que no se pudo leer
+  (sin la credencial, con la credencial rechazada, sin red) queda «no medido» con su motivo y los demás se muestran.
+  GitLab nombra a cada persona por su usuario: sus pedidos aparecen a su nombre cuando ese usuario está entre sus
+  identidades (`people.<correo>.identities` de operations.json), como un usuario de cualquier otra plataforma.
+
+Lo que todavía no hace: la pestaña **Configuración** no ofrece repos de GitLab (el selector de plataforma por repo y
+la propuesta de un repo nuevo), así que las entradas `source` de repos.json se escriben a mano. La foto de despliegues
+de un producto de GitLab sigue saliendo «no medido», y dos servidores de GitLab en un mismo equipo no se distinguen
+(el proyecto es `namespace/repo`, sin el servidor).
+
 ## Lo que todavía no atiende
 
 - La cola (`queue.read`), los despliegues (`deployments.read`) y la regla de aprobación de una rama
@@ -130,6 +153,6 @@ hace: `pipelines/operations/github/README.md`, punto 3.2.
 - Votar un pedido de cambio registra sólo la aprobación; otro voto es «no soportado».
 - Los avisos de dependencias como issues de GitLab (piden un token que escribe), la paridad de los pipelines de un repo
   de GitLab, el pipeline de Azure DevOps leyendo fuentes de GitLab, el alta de una organización con su perfil en GitLab y
-  el sitio de la organización leyendo repos de GitLab.
+  la pestaña Configuración del sitio con repos de GitLab (el sitio ya los muestra: arriba).
 
 Las operaciones que sí atiende están en `integrations/gitlab/integration.json`.

@@ -28,7 +28,9 @@
  * GITHUB (`--provider github`): por cada repo activo con `github` en repos.json, los issues y los pull requests abiertos
  * con alguien asignado, por la capa de plataforma (`assigned.list`). Una fila por persona asignada, con `proyecto` =
  * `dueño/repo`, `dias_en_estado: null` (GitHub no da la fecha del estado) y `dependencias: false`; ordenadas por id. Un
- * repo que no se pudo leer queda en `proyectos_no_medidos`, igual que un proyecto de Azure.
+ * repo que no se pudo leer queda en `proyectos_no_medidos`, igual que un proyecto de Azure. La misma corrida suma los
+ * repos de las fuentes de la noche (`source` en repos.json), cada uno por la plataforma de su `source.platform` y con la
+ * credencial de la fuente (open-prs.js `deLasFuentes`), con `proyecto` = el id entero del repo.
  *
  * USO
  *   node scripts/nightly/assigned/assigned-items.js --today <AAAA-MM-DD> --out <dir> [--repos <repos.json>] [--org <url>]
@@ -197,8 +199,19 @@ async function consultarGithub(repos) {
       pedidos.push({ id: f.id, proyecto: nombre, tipo: f.tipo, estado: f.estado, asignado: f.asignado, dias_en_estado: null, enlace: f.enlace, dependencias: false, titulo });
     }
   }
+  // los repos de las fuentes de la noche (`source`): por la plataforma de cada uno, con la credencial de la fuente; el
+  // proyecto de la fila es el id entero del repo
+  const fuentes = await require(path.join(__dirname, '..', 'open-prs', 'open-prs.js')).deLasFuentes(repos, 'assigned.list', {});
+  for (const d of fuentes.descartadas) console.log(`::warning::pedidos asignados: una entrada de fuente de repos.json no se lee — ${d}`);
+  noMedidos.push(...fuentes.noMedidos);
+  for (const { id, value } of fuentes.medidos) {
+    for (const f of value) {
+      const titulo = String(f.titulo || '').replace(/\s+/g, ' ').trim().slice(0, TITULO) || null;
+      pedidos.push({ id: f.id, proyecto: id, tipo: f.tipo, estado: f.estado, asignado: f.asignado, dias_en_estado: null, enlace: f.enlace, dependencias: false, titulo });
+    }
+  }
   pedidos.sort((a, b) => a.id - b.id || a.proyecto.localeCompare(b.proyecto) || a.asignado.localeCompare(b.asignado));
-  return { pedidos, noMedidos, total: nombres.length };
+  return { pedidos, noMedidos, total: nombres.length + fuentes.total };
 }
 
 function parseArgs(argv) {

@@ -557,7 +557,14 @@ test('T15 Secreto_SoloEnElPasoQueClona @story-1.6 @ac-10', () => {
     assert.deepStrictEqual(fuera, [], `${n}: fuera del env del paso`);
     for (const s of pasos(t).filter((x) => /dotnet restore|nightly-dependencies\.js run/.test(x))) assert.doesNotMatch(s, SEC);
   }
-  assert.doesNotMatch(yml('team-dashboard.yml'), SEC, 'el tablero no lo recibe');
+  // el tablero lo recibe sólo en el paso que pide los pedidos abiertos y lo asignado (historia 1.7, criterio 5)
+  const tablero = yml('team-dashboard.yml');
+  const conSecreto = pasos(tablero).filter((s) => SEC.test(s));
+  assert.strictEqual(conSecreto.length, 1, 'team-dashboard.yml: el secreto en un solo paso');
+  assert.match(conSecreto[0], /open-prs\.js/, 'team-dashboard.yml: el de los pedidos abiertos');
+  assert.match(conSecreto[0], /assigned-items\.js/, 'team-dashboard.yml: y lo asignado');
+  assert.match(conSecreto[0], /^ {10}HARNESS_SOURCE_CREDENTIALS: \$\{\{ secrets\.HARNESS_SOURCE_CREDENTIALS \}\}$/m, 'team-dashboard.yml: en el env: del paso');
+  assert.deepStrictEqual(tablero.split('\n').filter((l) => SEC.test(l) && !/^ {10}HARNESS_SOURCE_CREDENTIALS:/.test(l) && !/^\s*#/.test(l)), [], 'team-dashboard.yml: fuera del env del paso');
 });
 
 test('T16 Secreto_MascaraYJsonMalEscrito @story-1.6 @ac-10', async () => {

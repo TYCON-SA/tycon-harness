@@ -1,5 +1,5 @@
 {
-  "__doc": "El conector de GitLab de la capa de plataforma (scripts/lib/platform/platform.js), para gitlab.com y para una instalación propia. Usa el glab de la máquina (TYCON_GLAB_CMD) con su sesión. Las operaciones que no declara contestan no_soportado. Guía: guides/integrations/gitlab-platform.md.",
+  "__doc": "El conector de GitLab de la capa de plataforma (scripts/lib/platform/platform.js), para gitlab.com y para una instalación propia. Usa el glab de la máquina (TYCON_GLAB_CMD) con su sesión; lo que lee la noche (repos.list, repos.clone, y change-request.list y assigned.list con la credencial de la fuente) va por HTTP directo. Las operaciones que no declara contestan no_soportado. Guía: guides/integrations/gitlab-platform.md.",
   "name": "gitlab",
   "label": "GitLab",
   "kind": "platform",

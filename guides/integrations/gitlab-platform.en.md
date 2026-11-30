@@ -113,13 +113,38 @@ They do not go in every session's `CLAUDE.md`: they show up the first time the a
 `glab api` or `glab issue` in a session, and only if the organization chose GitLab for something
 (`integrations/gitlab/notices.json`).
 
+## The organization site
+
+The site shows the GitLab products the team declares in `scripts/nightly/dependencies/repos.json` of the operations
+repo, with one entry per repo: `producto` (product), `ruta` (the folder where each dev clones it) and `source` with
+`platform: "gitlab"`, `namespace` (the group with its subgroups) and `repo` (and `host` for a self-managed instance). A
+GitLab repo that is not in repos.json is not shown, even if the nightly process measures it.
+
+- **Projects**: each repo's project is its full path, `namespace/repo` (like `owner/repo` on GitHub), with the snapshot
+  from the metrics night. If the source was not measured that night, its products say «no medido» (not measured) with
+  the reason; if it was measured in part, only the repos it did not return or could not clone.
+- **Home** («Tus proyectos», your projects) and **Runs**: the product shows up for whoever has it assigned, and the runs
+  on its folder or its remote are grouped under it.
+- **Open change requests and assigned work**: the dashboard night asks for them through the platform layer, with the
+  source credential (`HARNESS_SOURCE_CREDENTIALS`, which that step receives), over HTTP directly, without glab. A repo
+  that could not be read (no credential, a rejected credential, no network) stays «no medido» with its reason, and the
+  rest are shown. GitLab names each person by their username: their requests show up under their name when that
+  username is among their identities (`people.<email>.identities` in operations.json), like a username on any other
+  platform.
+
+What it does not do yet: the **Configuration** tab does not offer GitLab repos (the per-repo platform selector and the
+proposal of a new repo), so the `source` entries in repos.json are written by hand. The deployments snapshot of a GitLab
+product still comes out «no medido», and two GitLab servers in the same team are not told apart (the project is
+`namespace/repo`, without the server).
+
 ## What it does not handle yet
 
 - The queue (`queue.read`), the deployments (`deployments.read`) and a branch's approval rule (`branch-rules.read`): the
   connector does not declare them and the layer answers them «no soportado» (not supported).
 - Epics and merge trains, which belong to the paid plans.
 - Voting on a merge request records only the approval; any other vote is «no soportado» (not supported).
-- The nightly processes, onboarding an organization with its profile on GitLab, and the organization site do not use
-  GitLab repos yet.
+- Dependency notices as GitLab issues (they need a token that writes), the pipeline parity of a GitLab repo, the Azure
+  DevOps pipeline reading GitLab sources, onboarding an organization with its profile on GitLab, and the site's
+  Configuration tab with GitLab repos (the site already shows them: above).
 
 The operations it does handle are in `integrations/gitlab/integration.json`.
