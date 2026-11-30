@@ -139,7 +139,7 @@ function readRefs(repo, refList, specs) {
   const fmt = git(repo, ['rev-parse', '--show-object-format']);
   const oidBytes = fmt.ok && fmt.out.trim() === 'sha256' ? 32 : 20;
   const text = (o) => (o && o.type === 'blob' ? o.data.toString('utf8') : null);
-  const first = batch(repo, refList.flatMap((ref) => [`${ref}^{tree}`, `${ref}:${specs}/sprint-status.yaml`, `${ref}:.tycon/epic-maps.jsonl`, `${ref}:specs/epics-intro.md`]));
+  const first = batch(repo, refList.flatMap((ref) => [`${ref}^{tree}`, `${ref}:${specs === '.' ? '' : `${specs}/`}sprint-status.yaml`, `${ref}:.tycon/epic-maps.jsonl`, `${ref}:specs/epics-intro.md`]));
   const failures = [first.failed].filter(Boolean);
   // la carpeta de historias de cada rama, bajando desde la raíz carpeta por carpeta: así se distingue la rama que no la
   // tiene (normal: el árbol de arriba no la nombra) del árbol que el repo no tiene (duda: `cat-file` dice «missing» en
@@ -151,7 +151,7 @@ function readRefs(repo, refList, specs) {
     if (o && o.type === 'tree') at.set(ref, o);
     else if (!first.failed) failures.push(`falta el árbol raíz de ${ref} en el repo`);
   }
-  const parts = specs.split('/').filter(Boolean);
+  const parts = specs === '.' ? [] : specs.split('/').filter(Boolean);
   for (let i = 0; i < parts.length && at.size; i++) {
     const want = new Map(); // rama → id de la carpeta siguiente
     for (const [ref, o] of at) {
@@ -215,7 +215,7 @@ function readRefs(repo, refList, specs) {
   for (const ref of refList) {
     out.set(ref, {
       files: rootOf.has(ref) ? allNames(rootOf.get(ref)) : null,
-      sprint: text(first.get(`${ref}:${specs}/sprint-status.yaml`)),
+      sprint: text(first.get(`${ref}:${specs === '.' ? '' : `${specs}/`}sprint-status.yaml`)),
       read: (rel) => text(first.get(`${ref}:${rel}`) || maps.get(`${ref}:${rel}`)),
     });
   }
@@ -227,8 +227,16 @@ function filesOnDisk(dir) {
   try { return fs.readdirSync(dir); } catch (_) { return null; }
 }
 
-function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
+// la carpeta de historias en una sola forma: sin `./` al principio ni barras al final, y `.` para la raíz del repo. Las
+// ramas se recorren carpeta por carpeta con estos nombres, y `<rama>:./x` git lo lee relativo a la carpeta actual
+function specsPath(specs) {
+  const s = path.posix.normalize(String(specs || 'specs')).replace(/\/+$/, '');
+  return s === '' ? '.' : s;
+}
+
+function collect({ repo, epic: rawEpic, specs: rawSpecs = 'specs', fetch = true }) {
   const epic = epicOf(rawEpic);
+  const specs = specsPath(rawSpecs);
   const used = [];
   const doubts = [];
   const add = (n, where) => { if (Number.isInteger(n)) used.push({ n, where }); };

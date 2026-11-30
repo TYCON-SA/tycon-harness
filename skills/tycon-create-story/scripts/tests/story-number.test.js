@@ -321,3 +321,18 @@ test('CarpetaDeHistoriasQueFalta_EsDuda — si falta el árbol de la carpeta de 
   const r2 = correr(otro);
   assert.strictEqual(r2.status, 0, JSON.stringify(r2.json));
 });
+
+test('CarpetaEscritaConPuntoOBarra_EsLaMisma — «./specs», «specs/», «./docs/specs» y «.» miran la carpeta de verdad', () => {
+  const casos = [['./specs', 'specs'], ['specs/', 'specs'], ['./docs/specs', 'docs/specs'], ['.', '.']];
+  for (const [dada, real] of casos) {
+    const { semilla, clon } = repos();
+    git(semilla, 'checkout', '-q', '-b', 'wt/otra');
+    escribir(semilla, real === '.' ? 'story-8.7-raiz.md' : `${real}/story-8.7-cola.md`);
+    git(semilla, 'add', '-A');
+    git(semilla, 'commit', '-q', '-m', 'cola');
+    git(semilla, 'push', '-q', 'origin', 'wt/otra');
+    const r = correr(clon, '--specs', dada);
+    assert.ok(r.json, `${dada}: ${r.stderr}`);
+    assert.strictEqual(r.json.next, '8.8', `${dada}: ${JSON.stringify(r.json)}`);
+  }
+});
