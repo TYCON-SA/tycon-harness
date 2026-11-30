@@ -186,7 +186,7 @@
       "cambio": "las HOME de juguete se arman una vez y se copian; la HOME full recién aplicada y la recién instalada se arman una vez y se restauran en la misma ruta; el segundo fijo tras cada aplicador queda sólo en minimal y en full se espera a lo anotado; TYCON_HARNESS_NODE=0 como el laboratorio compartido: ya no baja el Node del arnés de internet en cada instalación, y con él las tareas de fondo corrían de verdad (T37 dejaba tres registros en la HOME de prueba). Los casos no cambiaron.",
       "rompi": "PROFILE_FULL de install-tycon-hooks.sh ignora el perfil (minimal se lee como full); aparte, full deja de lanzar periodic-exam.js",
       "caso_rojo": "T32 (y T36); el segundo, T32 control «full no lanzó periodic-exam.js»",
-      "excepcion": "El resto es el tiempo de instalaciones reales, cada una distinta; bajarlo es correr en paralelo o probar menos. Aceptada por la coordinadora con el criterio del dueño del 30/11 (office-server, install-guard, save-brake)."
+      "excepcion": "El resto es el tiempo de instalaciones reales, cada una distinta; bajarlo es correr en paralelo o probar menos. Aceptada por el dueño el 30/11 (vía la coordinadora)."
     }
   ],
   "github": [
