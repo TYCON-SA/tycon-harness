@@ -5984,13 +5984,15 @@ test('Proyeccion_ReportesPesados_SiguenAfuera @story-8.133 @ac-15', () => {
   fs.mkdirSync(path.join(c.runDir, 'step-05-advisor-reports'), { recursive: true });
   fs.writeFileSync(path.join(c.runDir, 'step-05-advisor-reports', 'sec.md'), 'pesado');
   fs.writeFileSync(path.join(c.runDir, 'step-02-bmad-plan.md'), 'el plan');
+  fs.writeFileSync(path.join(c.runDir, 'step-02-plan-aprobado.md'), 'el plan');
   fs.writeFileSync(path.join(c.runDir, 'review-roster.json'), '{"version":1}');
   fs.writeFileSync(path.join(c.runDir, 'findings.json'), '[]');
   fs.writeFileSync(path.join(c.runDir, 'approvals.jsonl'), `${lineaAp('plan')}\n`);
   const r = projectRunToStoryRepo(c.runDir, c.story);
-  // el plan aprobado viaja también (issue #2085): quien revisa, retoma o audita la story lo lee; los informes no
-  assert.deepEqual([...r.copied].sort(), ['approvals.jsonl', 'findings.json', 'review-roster.json', 'step-02-bmad-plan.md']);
-  assert.deepEqual(fs.readdirSync(c.dest).sort(), ['approvals.jsonl', 'findings.json', 'review-roster.json', 'step-02-bmad-plan.md']);
+  // la copia del plan aprobado viaja también (issue #2085): quien revisa, retoma o audita la story la lee; el borrador y
+  // los informes no
+  assert.deepEqual([...r.copied].sort(), ['approvals.jsonl', 'findings.json', 'review-roster.json', 'step-02-plan-aprobado.md']);
+  assert.deepEqual(fs.readdirSync(c.dest).sort(), ['approvals.jsonl', 'findings.json', 'review-roster.json', 'step-02-plan-aprobado.md']);
   c.limpiar();
 });
 

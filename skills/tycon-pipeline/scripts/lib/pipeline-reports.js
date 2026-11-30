@@ -31,8 +31,9 @@ const { isE2eSpecPath, relativeInsideRepo } = require('./path-forms.js');   // r
 // El registro de aprobaciones de la corrida viaja también: el portón de CI lo lee.
 const LINEA_APROBACIONES = '!**/.advisors/pipeline-runs/*/approvals.jsonl';
 // Y el plan aprobado: quien revisa el pedido, quien retoma la historia en otra máquina y quien la audita leen sólo lo
-// que viaja por git. Sólo el plan: los informes de cada revisor y los volcados de la corrida siguen sin viajar.
-const LINEA_PLAN = '!**/.advisors/pipeline-runs/*/step-02-bmad-plan.md';
+// que viaja por git. Sólo la copia que deja la aprobación (lib/approvals.js): el borrador del plan, los informes de cada
+// revisor y los volcados de la corrida siguen sin viajar, ni con `git add -A`.
+const LINEA_PLAN = '!**/.advisors/pipeline-runs/*/step-02-plan-aprobado.md';
 const GITIGNORE_ADVISORS = [
   '# TYCON — los artefactos efimeros de advisors NO viajan, pero la evidencia de cierre SI:',
   '# es auditable y el medidor SDLC la lee desde el servidor (si no viaja, mide 0% y miente).',
@@ -64,7 +65,7 @@ const SONDA_DASHBOARD = '.dashboard/__sonda-pipe-c2__';
 // Lo que el portón de CI exige para `done`: el registro de revisores de la corrida.
 const SONDA_ROSTER = '.advisors/pipeline-runs/__sonda-pipe-c2__/review-roster.json';
 const SONDA_APROBACIONES = '.advisors/pipeline-runs/__sonda-pipe-c2__/approvals.jsonl';
-const SONDA_PLAN = '.advisors/pipeline-runs/__sonda-pipe-c2__/step-02-bmad-plan.md';
+const SONDA_PLAN = '.advisors/pipeline-runs/__sonda-pipe-c2__/step-02-plan-aprobado.md';
 
 /**
  * PIPE-C2 · qué le falta al `.gitignore`, preguntándole a GIT y no al texto.

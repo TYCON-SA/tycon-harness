@@ -22,6 +22,10 @@ const fs = require('fs');
 const path = require('path');
 
 const FILE = 'approvals.jsonl';
+// El plan que se escribe al armarlo (borrador, nunca viaja) y la copia que se deja al aprobarlo, que sí viaja: así un plan
+// sin aprobar no entra a git ni con `git add -A` (el bloque canónico del .gitignore nombra sólo la copia).
+const PLAN_BORRADOR = 'step-02-bmad-plan.md';
+const PLAN_APROBADO = 'step-02-plan-aprobado.md';
 const SIN_NOMBRAR = 'sin nombrar';
 const TIPOS = new Set(['manual', 'automatica']);
 
@@ -172,6 +176,10 @@ function anotar(runDir, e) {
   if (sra) linea = sra.conCuadro(linea, e.aprobacion);
   fs.mkdirSync(runDir, { recursive: true });
   fs.appendFileSync(path.join(runDir, FILE), JSON.stringify(linea) + '\n');
+  // la aprobación del plan deja su copia, la que viaja; una aprobación nueva la pone al día con el plan de ese momento
+  if (linea.que === 'plan' && fs.existsSync(path.join(runDir, PLAN_BORRADOR))) {
+    fs.copyFileSync(path.join(runDir, PLAN_BORRADOR), path.join(runDir, PLAN_APROBADO));
+  }
   return linea;
 }
 
@@ -365,6 +373,6 @@ function unir(origenDir, destinoDir) {
 }
 
 module.exports = {
-  FILE, SIN_NOMBRAR, esAgente, lineasDeFirmaPorTerminal, deLaPersona, quienDesdeOpciones, normalizar, validar, anotar, aprobacionDe, leer, resumir,
+  FILE, PLAN_BORRADOR, PLAN_APROBADO, SIN_NOMBRAR, esAgente, lineasDeFirmaPorTerminal, deLaPersona, quienDesdeOpciones, normalizar, validar, anotar, aprobacionDe, leer, resumir,
   problemasDelRegistro, planHeredado, faltaElPlan, faltaLaMaqueta, unir, carpetasDeCorrida, POR_FALTA, DESDE_EN_LA_STORY, selloDeCorrida, anteriorAlControl,
 };

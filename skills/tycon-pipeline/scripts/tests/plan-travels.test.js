@@ -7,6 +7,9 @@
 // ignora todo lo de la carpeta de la corrida salvo el registro de revisores, los hallazgos y las aprobaciones. Sólo el
 // plan viaja: los informes de cada revisor y los volcados siguen siendo efímeros. Que el portón exija el plan queda
 // fuera.
+//
+// Viaja una COPIA con nombre propio, `step-02-plan-aprobado.md`, que se escribe al anotar la aprobación del plan. El
+// borrador, `step-02-bmad-plan.md`, sigue siempre ignorado: un plan sin aprobar no viaja, ni con `git add -A`.
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -17,7 +20,10 @@ const { spawnSync } = require('child_process');
 
 const SCRIPTS = path.join(__dirname, '..');
 const RAIZ = path.join(SCRIPTS, '..', '..', '..');
-const LINEA = '!**/.advisors/pipeline-runs/*/step-02-bmad-plan.md';
+const LINEA = '!**/.advisors/pipeline-runs/*/step-02-plan-aprobado.md';
+const BORRADOR = 'step-02-bmad-plan.md';
+const APROBADO = 'step-02-plan-aprobado.md';
+const aprobar = (runDir) => require(path.join(SCRIPTS, 'lib', 'approvals.js')).anotar(runDir, { que: 'plan', tipo: 'manual', quien: 'ana@example.com', via: 'chat', cita: 'dale, aprobado' });
 const CORRIDA = '.advisors/pipeline-runs/9.95-20991231120000';
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
@@ -30,7 +36,8 @@ test('T1 BloqueCanonico_DejaViajarSoloElPlan', () => {
   const repo = tmp('plan-gi-');
   git(repo, 'init', '-q');
   fs.writeFileSync(path.join(repo, '.gitignore'), pipeline.GITIGNORE_ADVISORS.join('\n') + '\n');
-  assert.equal(ignorado(repo, `${CORRIDA}/step-02-bmad-plan.md`), false, 'el plan viaja');
+  assert.equal(ignorado(repo, `${CORRIDA}/${APROBADO}`), false, 'el plan aprobado viaja');
+  assert.equal(ignorado(repo, `${CORRIDA}/${BORRADOR}`), true, 'el borrador no viaja');
   assert.equal(ignorado(repo, `${CORRIDA}/review-roster.json`), false, 'el registro de revisores sigue viajando');
   for (const efimero of ['step-01-start.md', 'step-06-consolidated-report.md', 'step-05-advisor-reports/sec.md', 'timing-dump-1.json']) {
     assert.equal(ignorado(repo, `${CORRIDA}/${efimero}`), true, `${efimero} sigue sin viajar`);
@@ -50,9 +57,9 @@ test('T2 Arranque_RepoConElBloqueViejo_AgregaSoloLaLineaDelPlan', () => {
   const viejo = tmp('plan-gi-');
   git(viejo, 'init', '-q');
   fs.writeFileSync(path.join(viejo, '.gitignore'), [...pipeline.GITIGNORE_ADVISORS.filter((l) => l !== LINEA), '.dashboard/'].join('\n') + '\n');
-  assert.equal(ignorado(viejo, `${CORRIDA}/step-02-bmad-plan.md`), true);
+  assert.equal(ignorado(viejo, `${CORRIDA}/${APROBADO}`), true);
   assert.deepEqual(aplicar(viejo).filter((l) => !l.startsWith('#')), [LINEA]);
-  assert.equal(ignorado(viejo, `${CORRIDA}/step-02-bmad-plan.md`), false);
+  assert.equal(ignorado(viejo, `${CORRIDA}/${APROBADO}`), false);
   assert.equal(ignorado(viejo, `${CORRIDA}/step-01-start.md`), true, 'agregar el plan no suelta lo efímero');
   assert.deepEqual(aplicar(viejo), [], 'idempotente');
   // Un repo que decidió ignorar `.advisors/` entero no se toca: es su decisión.
@@ -77,10 +84,10 @@ test('T2b Arranque_BloqueEditadoAMano_NoAgregaYAvisa', () => {
     git(repo, 'init', '-q');
     const texto = lineas.join('\n') + '\n';
     fs.writeFileSync(path.join(repo, '.gitignore'), texto);
-    assert.equal(ignorado(repo, `${CORRIDA}/step-02-bmad-plan.md`), true, nombre);
+    assert.equal(ignorado(repo, `${CORRIDA}/${APROBADO}`), true, nombre);
     const r = pipeline.computeGitignoreNeeds(pipeline.gitIgnoraProbe(repo), { gitignore: texto });
     assert.ok(!r.append.includes(LINEA), `${nombre}: no agrega la línea`);
-    assert.ok(r.notices.some((n) => /step-02-bmad-plan\.md/.test(n)), `${nombre}: avisa que el plan no viaja: ${JSON.stringify(r.notices)}`);
+    assert.ok(r.notices.some((n) => /step-02-plan-aprobado\.md/.test(n)), `${nombre}: avisa que el plan no viaja: ${JSON.stringify(r.notices)}`);
     fs.rmSync(repo, { recursive: true, force: true });
   }
 });
@@ -101,12 +108,13 @@ test('T3b PrepararElCommit_PlanSinAprobar_NoSeCopia', () => {
   fs.writeFileSync(path.join(runDir, 'step-02-bmad-plan.md'), '# Plan sin aprobar\n');
   const dest = path.join(proyecto, CORRIDA);
   const r = projectRunToStoryRepo(runDir, story);
-  assert.ok(!r.copied.includes('step-02-bmad-plan.md'), JSON.stringify(r.copied));
-  assert.ok(!fs.existsSync(path.join(dest, 'step-02-bmad-plan.md')), 'sin registro de aprobaciones');
+  assert.ok(!r.copied.some((c) => /step-02/.test(c)), JSON.stringify(r.copied));
+  assert.ok(!fs.existsSync(path.join(dest, BORRADOR)) && !fs.existsSync(path.join(dest, APROBADO)), 'sin registro de aprobaciones');
   // con el registro, pero sin la línea del plan (sólo la maqueta): tampoco
-  fs.writeFileSync(path.join(runDir, 'approvals.jsonl'), JSON.stringify({ que: 'maqueta', tipo: 'manual' }) + '\n');
+  require(path.join(SCRIPTS, 'lib', 'approvals.js')).anotar(runDir, { que: 'maqueta', tipo: 'manual', quien: 'ana@example.com' });
   projectRunToStoryRepo(runDir, story);
-  assert.ok(!fs.existsSync(path.join(dest, 'step-02-bmad-plan.md')), 'con el registro y sin el plan aprobado');
+  assert.ok(!fs.existsSync(path.join(dest, APROBADO)), 'con el registro y sin el plan aprobado');
+  assert.ok(!fs.existsSync(path.join(runDir, APROBADO)), 'la maqueta aprobada no escribe la copia del plan');
   for (const d of [proyecto, codigo]) fs.rmSync(d, { recursive: true, force: true });
 });
 
@@ -122,21 +130,43 @@ test('T3 PrepararElCommit_ProyectaElPlanAlRepoDeLaHistoria', () => {
   fs.mkdirSync(path.join(runDir, 'step-05-advisor-reports'), { recursive: true });
   fs.writeFileSync(path.join(runDir, 'review-roster.json'), '{"version":1}');
   fs.writeFileSync(path.join(runDir, 'step-02-bmad-plan.md'), '# Plan\n\n1. Hacer lo aprobado.\n');
-  fs.writeFileSync(path.join(runDir, 'approvals.jsonl'), JSON.stringify({ que: 'plan', tipo: 'manual' }) + '\n');
+  aprobar(runDir);
+  assert.equal(fs.readFileSync(path.join(runDir, APROBADO), 'utf8'), '# Plan\n\n1. Hacer lo aprobado.\n', 'aprobar escribe la copia');
   fs.writeFileSync(path.join(runDir, 'step-05-advisor-reports', 'sec.md'), 'pesado');
   const r = projectRunToStoryRepo(runDir, story);
   const dest = path.join(proyecto, CORRIDA);
   assert.equal(r.projected, true);
-  assert.ok(r.copied.includes('step-02-bmad-plan.md'), JSON.stringify(r.copied));
-  assert.equal(fs.readFileSync(path.join(dest, 'step-02-bmad-plan.md'), 'utf8'), '# Plan\n\n1. Hacer lo aprobado.\n');
+  assert.ok(r.copied.includes(APROBADO), JSON.stringify(r.copied));
+  assert.ok(!r.copied.includes(BORRADOR), 'el borrador no se copia');
+  assert.equal(fs.readFileSync(path.join(dest, APROBADO), 'utf8'), '# Plan\n\n1. Hacer lo aprobado.\n');
   assert.ok(!fs.existsSync(path.join(dest, 'step-05-advisor-reports')), 'la carpeta no viaja: sólo el plan');
   // una corrida sin plan (cortada antes de «Armar el plan») proyecta lo demás igual
-  fs.unlinkSync(path.join(runDir, 'step-02-bmad-plan.md'));
+  for (const p of [BORRADOR, APROBADO]) fs.unlinkSync(path.join(runDir, p));
   fs.rmSync(dest, { recursive: true, force: true });
   const sinPlan = projectRunToStoryRepo(runDir, story);
   assert.equal(sinPlan.projected, true);
-  assert.ok(!sinPlan.copied.includes('step-02-bmad-plan.md'));
+  assert.ok(!sinPlan.copied.some((c) => /step-02/.test(c)));
   for (const d of [proyecto, codigo]) fs.rmSync(d, { recursive: true, force: true });
+});
+
+// Mismo repo para el código y la historia: una corrida abandonada antes de aprobar deja su borrador, y un `git add -A`
+// no lo suma. Aprobado, entra la copia y el borrador sigue afuera.
+test('T5 MismoRepo_CorridaAbandonada_AddTodoNoSumaElPlan', () => {
+  const pipeline = require(path.join(SCRIPTS, 'pipeline.js'));
+  const repo = tmp('plan-add-');
+  git(repo, 'init', '-q');
+  fs.writeFileSync(path.join(repo, '.gitignore'), pipeline.GITIGNORE_ADVISORS.join('\n') + '\n');
+  const runDir = path.join(repo, CORRIDA);
+  fs.mkdirSync(runDir, { recursive: true });
+  fs.writeFileSync(path.join(runDir, BORRADOR), '# Plan sin aprobar\n');
+  fs.writeFileSync(path.join(runDir, 'review-roster.json'), '{"version":1}');
+  const enElIndice = () => git(repo, 'ls-files', '--', CORRIDA).stdout.split('\n').filter(Boolean).map((p) => path.basename(p)).sort();
+  assert.equal(git(repo, 'add', '-A').status, 0);
+  assert.deepEqual(enElIndice(), ['review-roster.json'], 'sin aprobar, el plan no entra');
+  aprobar(runDir);
+  assert.equal(git(repo, 'add', '-A').status, 0);
+  assert.deepEqual(enElIndice(), ['approvals.jsonl', APROBADO, 'review-roster.json'].sort(), 'aprobado, entra la copia y el borrador no');
+  fs.rmSync(repo, { recursive: true, force: true });
 });
 
 // El .gitignore del arnés no la lleva: ignora la carpeta de corridas entera (tampoco deja viajar el registro de
