@@ -576,6 +576,18 @@
       "form": "story-number",
       "value": "Épica 2",
       "reason": "la salida esperada del generador de índices, byte por byte: el comentario de cada épica es parte de lo que escribe, con el número inventado del repo de juguete"
+    },
+    {
+      "file": "scripts/tests/owner-cost.test.js",
+      "form": "pr-number",
+      "value": "pull request 7281",
+      "reason": "un dato de la prueba: el asunto con que un merge de pedido llega a main en una de las formas que escribe la plataforma, para que owner-cost.js saque de él el número y la rama"
+    },
+    {
+      "file": "scripts/tests/owner-cost.test.js",
+      "form": "pr-number",
+      "value": "PR 412",
+      "reason": "un dato de la prueba: el asunto con que un merge de pedido llega a main en una de las formas que escribe la plataforma, para que owner-cost.js saque de él el número y la rama"
     }
   ]
 }
