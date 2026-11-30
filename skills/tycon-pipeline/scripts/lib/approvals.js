@@ -183,6 +183,21 @@ function anotar(runDir, e) {
   return linea;
 }
 
+/**
+ * Si el plan cambió después de aprobarlo, viaja la copia aprobada, que quedó vieja. Devuelve el aviso de una línea para
+ * «Preparar el commit», o null: sin copia aprobada, sin borrador o con los dos iguales. No frena: decide la persona.
+ */
+function avisoDelPlanCambiado(runDir) {
+  let borrador;
+  let aprobado;
+  try {
+    borrador = fs.readFileSync(path.join(runDir, PLAN_BORRADOR));
+    aprobado = fs.readFileSync(path.join(runDir, PLAN_APROBADO));
+  } catch (_e) { return null; }
+  if (borrador.equals(aprobado)) return null;
+  return `⚠️  el plan cambió después de aprobarlo; viaja el aprobado: aprobá de nuevo si el cambio vale (${path.basename(runDir)}).`;
+}
+
 /** Lee el registro: { existe, lineas, ilegibles } — una línea que no es JSON se cuenta, no se descarta en silencio. */
 function leer(runDir) {
   let raw;
@@ -373,6 +388,6 @@ function unir(origenDir, destinoDir) {
 }
 
 module.exports = {
-  FILE, PLAN_BORRADOR, PLAN_APROBADO, SIN_NOMBRAR, esAgente, lineasDeFirmaPorTerminal, deLaPersona, quienDesdeOpciones, normalizar, validar, anotar, aprobacionDe, leer, resumir,
+  FILE, PLAN_BORRADOR, PLAN_APROBADO, avisoDelPlanCambiado, SIN_NOMBRAR, esAgente, lineasDeFirmaPorTerminal, deLaPersona, quienDesdeOpciones, normalizar, validar, anotar, aprobacionDe, leer, resumir,
   problemasDelRegistro, planHeredado, faltaElPlan, faltaLaMaqueta, unir, carpetasDeCorrida, POR_FALTA, DESDE_EN_LA_STORY, selloDeCorrida, anteriorAlControl,
 };

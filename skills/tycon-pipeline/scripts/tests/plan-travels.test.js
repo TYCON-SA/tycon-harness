@@ -169,6 +169,27 @@ test('T5 MismoRepo_CorridaAbandonada_AddTodoNoSumaElPlan', () => {
   fs.rmSync(repo, { recursive: true, force: true });
 });
 
+// Si el plan cambia después de aprobado, viaja la copia aprobada, que quedó vieja: «Preparar el commit» lo avisa en una
+// línea y no frena. Sin copia (no se aprobó) o con las dos iguales, nada.
+test('T6 PrepararElCommit_PlanCambiadoDespuesDeAprobar_Avisa', () => {
+  const approvals = require(path.join(SCRIPTS, 'lib', 'approvals.js'));
+  assert.equal(typeof approvals.avisoDelPlanCambiado, 'function', 'falta avisoDelPlanCambiado');
+  const runDir = path.join(tmp('plan-cambio-'), CORRIDA);
+  fs.mkdirSync(runDir, { recursive: true });
+  fs.writeFileSync(path.join(runDir, BORRADOR), '# Plan\n');
+  assert.equal(approvals.avisoDelPlanCambiado(runDir), null, 'sin aprobar: nada');
+  aprobar(runDir);
+  assert.equal(approvals.avisoDelPlanCambiado(runDir), null, 'recién aprobado: nada');
+  fs.writeFileSync(path.join(runDir, BORRADOR), '# Plan\n\n2. Algo nuevo.\n');
+  const aviso = approvals.avisoDelPlanCambiado(runDir);
+  assert.match(String(aviso), /el plan cambió después de aprobarlo; viaja el aprobado: aprobá de nuevo si el cambio vale/);
+  aprobar(runDir);
+  assert.equal(approvals.avisoDelPlanCambiado(runDir), null, 'aprobado de nuevo: nada');
+  // el cierre de «Preparar el commit» lo imprime
+  const cierre = fs.readFileSync(path.join(SCRIPTS, 'lib', 'marker-complete-step.js'), 'utf8');
+  assert.match(cierre, /avisoDelPlanCambiado\(/, 'el cierre del paso no lo llama');
+});
+
 // El .gitignore del arnés no la lleva: ignora la carpeta de corridas entera (tampoco deja viajar el registro de
 // revisores), y con la línea publicaría en el repo público los planes de las corridas del propio arnés.
 test('T4 LaGuia_TraeLaLinea', () => {
