@@ -107,7 +107,7 @@ test('T6 Regla121_SigueIgual @story-8.324 @ac-5', (t) => {
 test('T11 Guia_DiceLaRegla124 @story-8.324 @ac-9', () => {
   const guia = fs.readFileSync(path.join(__dirname, '..', '..', '..', '..', 'guides', 'workflow-orchestration.md'), 'utf8');
   const regla = (/### Regla 12\.4[\s\S]*?(?=\n### |\n## |$)/.exec(guia) || [''])[0];
-  for (const palabra of ['estado: aprobado', 'validacion:', 'validado_por:', 'escrito_por:', 'metodo:', 'proceso:', 'suggestion-choices.js']) {
+  for (const palabra of ['estado: aprobado', 'validacion:', 'validado_por:', 'escrito_por:', 'metodo:', 'proceso:', 'suggestion-choices.js', 'template:', 'status: final', 'subcarpeta']) {
     assert.ok(regla.includes(palabra), `la regla 12.4 nombra ${palabra}`);
   }
 });
@@ -157,4 +157,61 @@ test('T13 PrdAprobado_ParchesDeVariosArchivosYListasDeYaml @story-8.324 @ac-1 @a
     const m = write(prd, cabecera({ ...COMPLETA, escrito_por: 'agente-a', validado_por: 'otro', estado: 'aprobado', validacion: 'specs/planning-artifacts/PRD.md' }));
     assert.match(m.block, /mismo PRD/);
   }
+});
+
+// ── BMAD 7: escribe cada documento en su subcarpeta (`prd-x/prd-x.md`, con la iniciativa en dos niveles), marca
+//    `status: final` cuando lo termina y se reconoce por `template:` ─────────────────────────────────────────────────
+const V7 = { title: 'Turnos', template: 'prd', agents: '[bmad-agent-pm]', status: 'final', mode: 'fast' };
+
+test('T14 Bmad7_PrdEnSubcarpeta_AprobadoSinValidacion_Frena @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  for (const rel of ['prd-turnos/prd-turnos.md', 'initiative-turnos/prd-turnos/prd-turnos.md']) {
+    const prd = path.join(d, 'specs', 'planning-artifacts', rel);
+    const r = write(prd, cabecera({ ...V7, ...COMPLETA, estado: 'aprobado' }));
+    assert.ok(r && r.block, `${rel}: ${JSON.stringify(r)}`);
+    assert.match(r.block, /validacion:/);
+  }
+});
+
+test('T15 Bmad7_StatusFinal_NoEsAprobado @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const prd = path.join(d, 'specs', 'planning-artifacts', 'prd-turnos', 'prd-turnos.md');
+  const r = write(prd, cabecera({ ...V7, ...COMPLETA }));
+  assert.ok(!r || !r.block, `«final» en la 7 es documento terminado, no aprobado por otro: ${JSON.stringify(r)}`);
+});
+
+test('T16 Bmad7_SeReconocePorTemplate_ElPrdAunqueElNombreNoLoDiga @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const doc = path.join(d, 'specs', 'planning-artifacts', 'turnos', 'turnos.md');
+  const r = write(doc, cabecera({ ...V7, ...COMPLETA, estado: 'aprobado' }));
+  assert.ok(r && r.block, `un documento con template: prd es un PRD: ${JSON.stringify(r)}`);
+  const arq = write(path.join(d, 'specs', 'planning-artifacts', 'arch-turnos', 'arch-turnos.md'), cabecera({ template: 'arch-spine', ...COMPLETA, estado: 'aprobado' }));
+  assert.ok(!arq || !arq.block, 'una arquitectura aprobada no pide la validación del PRD');
+});
+
+test('T17 Bmad7_InformeDeLaPropia7SinCabecera_NoVale_YElDeOtroAgenteSi @story-8.324 @ac-2 @ac-3', (t) => {
+  const d = repo(t);
+  const carpeta = path.join(d, 'specs', 'planning-artifacts', 'prd-turnos');
+  const prd = path.join(carpeta, 'prd-turnos.md');
+  // el informe que deja la 7: sin cabecera y del mismo agente
+  escribir(path.join(carpeta, 'review-rubric.md'), '# Informe de validación — PRD Turnos\n\nVeredicto: listo.\n');
+  const r = write(prd, cabecera({ ...V7, ...COMPLETA, escrito_por: 'bmad-agent-pm', estado: 'aprobado', validacion: 'specs/planning-artifacts/prd-turnos/review-rubric.md' }));
+  assert.match(r.block, /validado_por:/);
+  escribir(path.join(carpeta, 'validacion-otro.md'), cabecera({ validado_por: 'bmad-agent-architect' }));
+  const ok = write(prd, cabecera({ ...V7, ...COMPLETA, escrito_por: 'bmad-agent-pm', estado: 'aprobado', validacion: 'specs/planning-artifacts/prd-turnos/validacion-otro.md' }));
+  assert.ok(!ok || !ok.block, JSON.stringify(ok));
+});
+
+test('T18 Bmad7_TemplateCuentaComoMetodo @story-8.324 @ac-4', (t) => {
+  const d = repo(t);
+  const r = write(path.join(d, 'specs', 'planning-artifacts', 'ux-turnos', 'EXPERIENCE.md'), cabecera({ template: 'ux-quick', status: 'final' }));
+  assert.ok(r && r.reminder, JSON.stringify(r));
+  assert.match(r.reminder, /proceso:/);
+  assert.doesNotMatch(r.reminder, /falta[^\n]*metodo:/, 'la cabecera de BMAD 7 cuenta como método');
+});
+
+test('T19 Bmad7_FueraDePlanificacion_SigueSinActuar @story-8.324 @ac-5', (t) => {
+  const d = repo(t);
+  assert.strictEqual(write(path.join(d, 'specs', 'otra', 'prd-x', 'prd-x.md'), cabecera({ ...V7, estado: 'aprobado' })), null);
+  assert.strictEqual(write(path.join(d, 'specs', 'planning-artifacts', 'prd-x', 'maqueta.html'), '<p>estado: aprobado</p>'), null);
 });

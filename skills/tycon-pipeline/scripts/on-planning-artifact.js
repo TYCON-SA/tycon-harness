@@ -13,6 +13,11 @@
  *     `validacion: <informe en el repo>` con `validado_por:` distinto de `escrito_por:` del PRD, o un informe de BMAD
  *     (`validationTarget:`) sobre ese PRD;
  *   - cualquier `.md` de la carpeta sin `metodo:` o sin `proceso:` en su cabecera recibe un aviso.
+ * Mira también las subcarpetas: BMAD 7 escribe cada documento en la suya (`prd-x/prd-x.md`, y con una iniciativa en dos
+ * niveles). Un documento de BMAD 7 se reconoce por `template:` (un PRD, por `template: prd`, aunque el nombre no lo
+ * diga), y `template:` cuenta como método, como `stepsCompleted:` de BMAD 6. Su `status: final` es «documento
+ * terminado», no aprobado por otro: aprobar sigue siendo `estado: aprobado`, y el informe de validación que deja la 7
+ * (sin cabecera, del mismo agente) no vale por sí solo.
  * Silencioso en todo lo demás. Casos: tests/planning-controls.test.js.
  */
 
@@ -158,7 +163,7 @@ function motivoDelPrd(filePath, cab, event = {}) {
 // Regla 12.4: cada documento de planificación dice en su cabecera con qué método y qué proceso se hizo. Sólo avisa.
 function avisoDeCabecera(cab) {
   const faltan = [];
-  if (!cab.metodo && !cab.stepsCompleted) faltan.push('metodo:');
+  if (!cab.metodo && !cab.stepsCompleted && !cab.template) faltan.push('metodo:');
   if (!cab.proceso) faltan.push('proceso:');
   if (!faltan.length) return null;
   return `Regla 12.4 (workflow-orchestration.md §12): a la cabecera de este documento de planificación le falta ${faltan.join(' y ')}. `
@@ -172,14 +177,14 @@ function handle(event) {
   // el destino de un `*** Move to:` de Codex: su sección del parche es la del origen, que ya se mira
   if (event.tool_input?.move_from) return null;
   const filePath = String(event.tool_input?.file_path || '').replace(/\\/g, '/');
-  if (!/\/specs\/planning-artifacts\/[^/]+\.md$/.test(filePath)) return null;
+  if (!/\/specs\/planning-artifacts\/(?:[^/]+\/)*[^/]+\.md$/.test(filePath)) return null;
   const nombre = filePath.split('/').pop();
   const nuevo = textoNuevo(event, filePath);
   if (nuevo === null) return null;
   const cab = cabeceraDe(nuevo);
 
   // el freno del PRD aprobado (regla 12.4), antes que todo lo que sólo avisa
-  if (/prd/i.test(nombre)) {
+  if (/prd/i.test(nombre) || /\bprd\b/i.test(cab.template || '')) {
     const motivo = motivoDelPrd(filePath, cab, event);
     if (motivo) return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): ${nombre} queda aprobado sin una validación que valga: ${motivo}.` };
   }

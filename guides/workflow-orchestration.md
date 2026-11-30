@@ -619,9 +619,14 @@ método; ninguno pide BMAD.
    `validacion: <ruta del informe, desde la raíz del repo>` y `escrito_por: <quién lo escribió>`, o si el informe no dice
    `validado_por: <otro agente>` en su cabecera, distinto de quien lo escribió. El informe de validación de BMAD
    (`validationTarget:` sobre ese PRD) vale tal cual.
+   Con BMAD 7: el control mira también cada subcarpeta de `specs/planning-artifacts/` (la 7 escribe cada documento en
+   la suya, `prd-x/prd-x.md`), y un documento con `template: prd` es un PRD aunque su nombre no lo diga. Su
+   `status: final` es «documento terminado», no aprobado: aprobar sigue siendo `estado: aprobado`. El informe que deja la
+   propia 7 no trae cabecera y lo escribe el mismo agente, así que no alcanza: hace falta el de otro agente, con
+   `validado_por:`.
 2. **Cada documento de planificación dice cómo se hizo.** Su cabecera lleva `metodo:` (`bmad`, `sin-bmad` u `otro`) y
    `proceso:` (qué pasos se siguieron). Si falta, un aviso lo pide; no frena. La cabecera de BMAD (`stepsCompleted:`)
-   cuenta como el método.
+   cuenta como el método, y también la de BMAD 7 (`template:`).
 3. **Se mide si la persona eligió la sugerencia del agente.** `node scripts/metrics/suggestion-choices.js --transcript
    <conversación> --json` cuenta los cuadros de opciones con una opción recomendada y si la respuesta fue esa. Cada
    corrida del pipeline lo guarda en su volcado (`consumo.decisiones`). Lo que se responde fuera de un cuadro no se cuenta.

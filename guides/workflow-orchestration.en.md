@@ -627,9 +627,14 @@ method; none of them requires BMAD.
    `validacion: <path of the report, from the repo root>` and `escrito_por: <who wrote it>`, or if the report does not say
    `validado_por: <another agent>` in its header, different from whoever wrote it. BMAD's validation report
    (`validationTarget:` on that PRD) counts as is. (The keys are read in Spanish: `estado` state, `validacion` validation, `escrito_por` written by, `validado_por` validated by.)
+   With BMAD 7: the control also looks at every subfolder of `specs/planning-artifacts/` (version 7 writes each document
+   in its own, `prd-x/prd-x.md`), and a document with `template: prd` is a PRD even if its name does not say so. Its
+   `status: final` means "document finished", not approved: approving is still `estado: aprobado`. The report that
+   version 7 leaves has no header and is written by the same agent, so it is not enough: it takes one from another
+   agent, with `validado_por:`.
 2. **Each planning document says how it was made.** Its header carries `metodo:` (`bmad`, `sin-bmad` or `otro`) and
    `proceso:` (which steps were followed). If it is missing, a notice asks for it; it does not block. BMAD's header (`stepsCompleted:`)
-   counts as the method. (`metodo` is method, with the values bmad, without BMAD or other; `proceso` is process.)
+   counts as the method, and so does BMAD 7's (`template:`). (`metodo` is method, with the values bmad, without BMAD or other; `proceso` is process.)
 3. **It is measured whether the person chose the agent's suggestion.** `node scripts/metrics/suggestion-choices.js --transcript
    <conversation> --json` counts the option boxes with a recommended option and whether the answer was that one. Each
    pipeline run saves it in its dump (`consumo.decisiones`). What is answered outside a box is not counted.
