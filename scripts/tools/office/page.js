@@ -24,9 +24,9 @@ const EN={
   "Lo que te necesita":"What needs you",
   "Las firmas y los cuadros se contestan donde dice cada uno. Desde acá sólo se contesta una espera en texto, y nada de lo que escribas acá firma, aprueba ni contesta un cuadro.":"Signatures and dialogs are answered where each one says. From here you can only answer a text wait, and nothing you write here signs, approves or answers a dialog.",
   "«Prometido» es la hora que dio la ejecución al arrancar; «Termina» es la de ahora, que se recalcula al entrar a cada paso y queda fija hasta el próximo. La diferencia sale en rojo si va más de 15 minutos tarde y en verde si va más de 15 minutos antes.":"«Promised» is the time the run gave when it started; «Ends» is the current one, recalculated when each step starts and fixed until the next. The difference shows in red if it is more than 15 minutes late and in green if it is more than 15 minutes early.",
-  "Flujo":"Flow","Por empezar":"To start","Validar":"Validate","Planear":"Plan","Programar":"Build","Revisar":"Review","Cerrar":"Close",
+  "Flujo":"Flow","Por empezar":"To start","Validar":"Validate","Planear":"Plan","Programar":"Build","Revisar":"Review",
   "Nada espera tu firma":"Nothing waits for your signature","Sin firmas en este paso":"No signatures in this step","Ninguna historia espera tu firma":"No story waits for your signature",
-  "1 historia espera tu firma":"1 story waits for your signature","1 espera tu firma":"1 waits for your signature","1 historia":"1 story","historia":"story","historias":"stories",
+  "1 historia espera tu firma":"1 story waits for your signature","1 historia":"1 story","historia":"story","historias":"stories",
   "Ninguna historia en este paso ahora.":"No story in this step now.","Se ve en la oficina local":"Shown in the local office","Historias listas sin ninguna sesión":"Ready stories without any session",
   "Sólo para leer: las firmas se dan en la sesión, como siempre.":"Read only: signatures are given in the session, as always.","Dónde está cada historia":"Where each story is",
   "El recorrido de una historia, de punta a punta. Cada caja dice cuántas historias están en ese paso ahora. Tocá una caja para ver cuáles son.":"The path of a story, end to end. Each box says how many stories are in that step now. Tap a box to see which ones.",
@@ -265,8 +265,8 @@ function renderFlujo(){const sec=document.getElementById("flujo"),f=DATA.flujo;i
       const m=[x.quien,x.paso?"ahora: "+x.paso:"",x.nota].filter(Boolean).join(" · ");if(m)it.appendChild(el("span","m",m));
       if(x.firma)it.appendChild(el("span","firma","✋ Espera tu firma: "+x.firma));lista.appendChild(it)});
     if(c.id==="porEmpezar"&&c.nota&&c.historias&&c.historias.length)lista.appendChild(el("p","none",c.nota));
-    lista.appendChild(el("p","none","Sólo para leer: las firmas se dan en la sesión, como siempre."));sec.appendChild(lista)}
-  sec.appendChild(el("p","none","Cuentan las historias de las sesiones de la máquina de esta oficina. Cada una está en la caja del paso en que va su ejecución; cuando avanza, cambia de caja con la foto siguiente."))}
+    lista.appendChild(el("p","none","Sólo para leer: las firmas se dan en la sesión, como siempre."));sec.appendChild(lista);}
+  sec.appendChild(el("p","none","Cuentan las historias de las sesiones de la máquina de esta oficina. Cada una está en la caja del paso en que va su ejecución; cuando avanza, cambia de caja con la foto siguiente."));}
 // el flujo: hasta
 // lo que de verdad quedó sin terminar, en las dos vistas, con qué hacer con cada cosa. Sin nada que decir, no aparece
 function renderHalfway(){const sec=document.getElementById("halfway"),k=DATA.kanban||{},half=k.medioCamino||[];sec.replaceChildren();sec.hidden=!half.length&&!k.medioCaminoNoSe;if(sec.hidden)return;

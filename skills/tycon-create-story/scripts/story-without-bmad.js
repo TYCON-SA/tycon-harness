@@ -64,7 +64,6 @@ function isBmad(repo) {
 // La limpieza de la 7 (`migrate_v6.py --clean`) copia `_bmad/` a `.v6-v7-migration-backup-<fecha>/` y borra
 // `_bmad/bmm/config.yaml`. El repo sigue siendo un proyecto BMAD con sus historias: sin esto, el modo caía a «primera
 // vez» y, con las historias en la carpeta de salida de BMAD, proponía una 1.1 en `stories/`.
-const BACKUP_PREFIX = '.v6-v7-migration-backup-';
 // el nombre que pone la 7: la fecha (`AAAAMMDD-HHMM`), y segundos o un número si se repite. Otro nombre no es un respaldo
 const BACKUP_NAME = /^\.v6-v7-migration-backup-\d{8}-\d{4}(?:\d{2})?(?:-\d+)?$/;
 // Sin respaldo, las carpetas de historias de la 6 por su nombre. `specs/` cuenta sólo si tiene una historia en el formato
