@@ -878,6 +878,7 @@ const TEXTOS = {
   'fichas.de': { es: '{medidos} de {total}', en: '{medidos} of {total}' },
   // los denominadores del tablero, por su código (scripts/nightly/dashboard/common.js, DENOMINADORES)
   'den.casos': { es: 'casos', en: 'cases' },
+  'den.pedidosAMain': { es: 'pedidos que entraron a main', en: 'pull requests merged to main' },
   'den.suites': { es: 'suites', en: 'suites' },
   'den.repos': { es: 'repos', en: 'repos' },
   'den.productosVigilados': { es: 'productos vigilados', en: 'watched products' },

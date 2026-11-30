@@ -1514,6 +1514,51 @@ function fichaConcentracion(doc) {
 }
 
 // Más anillo local: calidad de las pruebas y dependencia de personas.
+const DIAS_COSTO_DUENO = 30;
+const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
+
+/**
+ * La ficha «Firmas del dueño en los pedidos que entraron a main», de una medición de scripts/metrics/owner-cost.js.
+ * El número es la suma de las firmas y las constancias del dueño en los pedidos que se trabajaron desde esta máquina;
+ * el denominador, cuántos de los que entraron a main son ésos. Sin ningún pedido trabajado acá, o sin el registro de
+ * firmas, «no medido» con el motivo: nunca 0. Pura: la usa la prueba.
+ */
+function fichaCostoDelDueno(m) {
+  if (!m || !Array.isArray(m.pedidos) || !m.totales) return noMedida('la medición de lo que le costó al dueño no devolvió pedidos');
+  const t = m.totales;
+  if (!m.pedidos.length) return noMedida(`ningún pedido entró a main en los repos medidos en los últimos ${DIAS_COSTO_DUENO} días`);
+  const trabajados = m.pedidos.filter((p) => p.con_rastro);
+  if (!trabajados.length) return noMedida(`ninguno de los ${m.pedidos.length} pedidos que entraron a main se trabajó desde esta máquina`);
+  if (t.firmas_del_dueno === null || trabajados.some((p) => p.firmas_del_dueno === null)) return noMedida('el registro de firmas de esta máquina no está o no se pudo leer');
+  const firmas = trabajados.reduce((s, p) => s + p.firmas_del_dueno, 0);
+  const constancias = trabajados.reduce((s, p) => s + p.constancias_del_dueno, 0);
+  const partes = [`${plural(firmas, 'firma', 'firmas')} y ${plural(constancias, 'constancia', 'constancias')} de cambio de control`];
+  partes.push(t.clicks_del_dueno === null ? 'clicks: no medido' : plural(t.clicks_del_dueno, 'click', 'clicks'));
+  partes.push(t.minutos_de_espera === null ? 'espera: no medida'
+    : `${num1(t.minutos_de_espera)} minutos de espera (${t.esperas_medidas} medidas, ${t.esperas_sin_medir} sin medir)`);
+  partes.push(`${t.revertidos} de ${m.pedidos.length} revertidos después`);
+  const sp = m.sin_pedido;
+  const contado = (x) => Number.isInteger(x) && x >= 0;
+  partes.push(sp && contado(sp.firmas_del_dueno) && contado(sp.clicks_del_dueno)
+    ? `sin pedido: ${plural(sp.firmas_del_dueno, 'firma', 'firmas')} y ${plural(sp.clicks_del_dueno, 'click', 'clicks')} del dueño`
+    : 'sin pedido: no medido');
+  return medida(firmas + constancias, trabajados.length, m.pedidos.length, { unidad: 'conteo', den_etiqueta: 'pedidos que entraron a main', detalle: partes.join(' · ') });
+}
+
+/**
+ * Mide con owner-cost.js los últimos 30 días de `repos` con los registros de `home`, y arma la ficha. Nunca tira: un
+ * error sale «no medido» con el motivo.
+ */
+function costoDelDueno({ repos, home = require('os').homedir(), hoy = hoyUTC(), dueno } = {}) {
+  try {
+    const oc = require(path.join(__dirname, '..', '..', 'metrics', 'owner-cost.js'));
+    const desde = new Date(Date.parse(`${hoy}T00:00:00Z`) - (DIAS_COSTO_DUENO - 1) * 86400000).toISOString().slice(0, 10);
+    return fichaCostoDelDueno(oc.medir({ repos, home, desde, hasta: hoy, ...(dueno ? { dueno } : {}) }));
+  } catch (e) {
+    return noMedida(`no se pudo medir lo que le costó al dueño: ${String((e && (e.code || e.message)) || e).split('\n')[0]}`);
+  }
+}
+
 function localExtra(ctx, por, cfg) {
   const m = {};
   // Bus factor: la concentración del autor principal por producto DECLARADO, nunca el nombre. En el
@@ -1524,7 +1569,15 @@ function localExtra(ctx, por, cfg) {
     if (f && f.vigente) m.bus_factor = fichaConcentracion(f.doc);
     else if (!ctx.repos.length) m.bus_factor = noMedida(ctx.reposMotivo);
     else m.bus_factor = noMedida(f ? (f.motivo || 'el archivo de concentración no está al día') : 'la fuente «concentracion» no está declarada en sources.json');
+    m.costo_dueno = noAplica('las firmas y los clicks del dueño se anotan en el disco de cada máquina');
     return m;
+  }
+
+  // Lo que le costó al dueño cada pedido: el clon del arnés que corre y los repos declarados que están en este disco.
+  {
+    const ac = require(path.join(__dirname, '..', '..', 'metrics', 'author-concentration.js'));
+    const declarados = ctx.repos.length ? ac.resolverLocal(ctx.repos, SRC).map((r) => r.dir).filter(Boolean) : [];
+    m.costo_dueno = costoDelDueno({ repos: [...new Set([RAIZ, ...declarados])] });
   }
 
   // Mutación y guía de QA no se leen acá: salen de `equipo()`, que cuenta los registros de todas las máquinas.
@@ -1884,6 +1937,7 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-si
     ${F('', 'Una ejecución del pipeline, de punta a punta (mediana, horas)', L.corridas, num1, {}, [L.vueltas && L.vueltas.estado === 'medido' ? `<b>${L.vueltas.valor} vueltas de revisión de mediana</b>${L.agentes && L.agentes.estado === 'medido' ? ` y ${L.agentes.valor} agentes por ejecución` : ''}: si los revisores piden en la vuelta 2 y 3 algo que se sabía antes, eso se mueve a la spec.` : null, pieTiempos].filter(Boolean).join(' ') || null)}
     ${F('', 'Respuestas del modelo por ejecución del pipeline (mediana): la variable que explica lo que consume', L.pasos, redondo, {}, 'Una ejecución consume según cuántos pasos da, porque en cada paso el modelo relee todo lo anterior: <b>los tokens son la consecuencia, esto es la palanca</b>. Sale de las ejecuciones de todas las máquinas que las suben. <b>No tiene tope ni color a propósito</b>: primero la serie, y recién si alguna palanca la mueve se discute un umbral.')}
     ${F('', 'Commits por carril: pipeline, atajo declarado o ninguno', L.carriles, entero, {}, 'Sale del hook que ya registra cada commit de una sesión. <b>Los commits hechos fuera de una sesión no se ven</b> (desde la terminal o el editor), ni los que toman el mensaje de un archivo o de una variable: no están en este número, y eso es «no medido», no cero. Un commit hasta 3 h después de cerrar una ejecución cuenta como de esa ejecución; un atajo vencido no es un carril.')}
+    ${F('', 'Firmas del dueño en los pedidos que entraron a main (últimos 30 días)', L.costo_dueno, entero, {}, 'Firma del dueño: la suya en la ventana, la terminal, un click, un «aprobado» escrito o un comando, más cada constancia de cambio de control. <b>No cuentan</b> las de la coordinadora, las de trámite del arnés ni lo hecho y avisado. Cada firma es del pedido de la carpeta donde trabajaba su sesión; la espera va desde que salió el cuadro o se abrió la ventana. Sale de los registros de esta máquina. El mes entero, para el informe: <code>scripts/metrics/owner-cost.js --month</code>.')}
     ${F('', 'Máquinas con una vuelta atrás vigente: no se actualizan solas', L.vueltas_atras, entero, {}, 'Con la actualización fijada por el equipo, <code>harness.js rollback</code> deja retenida la actualización de <b>esa</b> máquina hasta que sale una versión posterior a la que deshizo. El detalle dice cuál, qué versión deshizo y desde cuándo. Cada máquina lo declara una vez por día, con sus registros; la que sube con un arnés anterior sale «sin medir».')}
     ${F('', 'Despliegues: productos con producción al día', E.despliegues, entero, {}, 'Sale de la foto de despliegues de cada noche, leída del <b>stage</b> de cada ejecución: una ejecución «succeeded» con la aprobación vencida no cuenta como desplegada. Sobre los productos medidos; el detalle dice cuáles tienen producción atrasada y cuántas aprobaciones vencieron. Duración, cola y frecuencia de despliegues: story 2.11.')}
   </div>
@@ -1994,6 +2048,6 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { fichaSinPipeline, colectar, encuentra, render, equipo, local, pasosPorCorrida, ratio, medida, noMedida, edadDias, estadoDelBuzon, selloDe, MOTIVOS_BUZON, fichaDespliegues, fichaVueltasAtras,
+module.exports = { fichaCostoDelDueno, costoDelDueno, fichaSinPipeline, colectar, encuentra, render, equipo, local, pasosPorCorrida, ratio, medida, noMedida, edadDias, estadoDelBuzon, selloDe, MOTIVOS_BUZON, fichaDespliegues, fichaVueltasAtras,
   fichaFuentes, filasFuentes, productosSinLectorDeDespliegues,
   DENOMINADORES: require('./common').DENOMINADORES };

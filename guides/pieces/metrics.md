@@ -332,9 +332,9 @@ _(scripts/metrics/upload-runs.js + scripts/metrics/download-runs.js)_
 
 **Por qué existe:** Antes de aflojar firmas en los cambios de riesgo bajo hace falta saber cuánto cuesta cada una y si lo que pasó con menos firmas se revierte más. Sale de lo que ya se registra (git, el registro de firmas, los clicks, las ventanas y gates.log) y sólo lee.
 
-**Quién la usa:** Quien mantiene el arnés, a mano, para el informe mensual.
+**Quién la usa:** Quien mantiene el arnés, a mano, para el informe mensual, y el tablero de cada máquina (los últimos 30 días, en la pregunta 4). En el nocturno no aplica: los registros viven en cada máquina.
 
-**Dónde se prueba:** `scripts/tests/owner-cost.test.js`
+**Dónde se prueba:** `scripts/tests/owner-cost.test.js` y `scripts/tests/dashboard-owner-cost.test.js`
 
 ## scripts/nightly/dashboard/reducer.js
 

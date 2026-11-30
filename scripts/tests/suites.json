@@ -3930,6 +3930,12 @@
       "requiere": []
     },
     {
+      "__nota": "la ficha del tablero «Firmas del dueño en los pedidos que entraron a main» (dashboard.js fichaCostoDelDueno y costoDelDueno, sobre scripts/metrics/owner-cost.js): número con su denominador, detalle con clicks, espera y reversiones, y «no medido» sin pedidos trabajados en la máquina o sin registro de firmas. Repo de git de prueba, segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/dashboard-owner-cost.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la clasificación de cada control (scripts/metrics/controls-classification.json): cada freno de guard-record.js y cada gancho que frena tiene su entrada con exigencia o preferencia, motivo y fecha de revisión; una exigencia dice qué protege. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/controls-classification.test.js",
