@@ -1,0 +1,189 @@
+'use strict';
+// bmad-repo-setup.test.js — la puesta a punto de BMAD 7 en un repo (scripts/tools/bmad-repo-setup.js).
+//
+// La 7 y `uv` no están en la CI: el guion `setup.py` de la 7 se reemplaza por un doble (`run`) que anota cada llamada y
+// contesta lo que contestaría. Lo que se cuida: corre sólo con la 7 puesta y `uv`, contesta sólo las preguntas que conoce,
+// nunca pide limpieza ni migración, y deja en `_bmad/custom/` la carpeta de salida y el camino del arnés sin pisar lo
+// que el equipo escribió.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const { prepare, RULE_IDS, TOPIC_FILE, OUTPUT_FOLDER } = require('../tools/bmad-repo-setup.js');
+
+function tmp(t, prefix) {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  return d;
+}
+function git(dir, ...args) {
+  // fecha fija y sin mantenimiento automático: el mismo commit en cada corrida y ningún proceso de git suelto
+  const env = { ...process.env, GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+  const r = spawnSync('git', ['-C', dir, '-c', 'user.name=prueba', '-c', 'user.email=prueba@ejemplo', '-c', 'commit.gpgsign=false', '-c', 'maintenance.auto=false', ...args], { encoding: 'utf8', env });
+  assert.strictEqual(r.status, 0, r.stderr);
+  return r.stdout.trim();
+}
+function repo(t, files = {}) {
+  const d = fs.realpathSync(tmp(t, 'brs-repo-'));
+  git(d, 'init', '-q');
+  for (const [rel, txt] of Object.entries({ 'README.md': '# acme\n', ...files })) {
+    fs.mkdirSync(path.dirname(path.join(d, rel)), { recursive: true });
+    fs.writeFileSync(path.join(d, rel), txt);
+  }
+  git(d, 'add', '-A');
+  git(d, 'commit', '-q', '-m', 'inicio');
+  return d;
+}
+function harness(t) {
+  const h = tmp(t, 'brs-harness-');
+  fs.mkdirSync(path.join(h, 'skills', 'bmad', 'scripts'), { recursive: true });
+  fs.writeFileSync(path.join(h, 'skills', 'bmad', 'scripts', 'setup.py'), '# doble\n');
+  return h;
+}
+const SIETE = () => ({ version: '7.1.0', motivo: 'en el piloto de BMAD 7.1.0 como «prueba»', machine: 'prueba' });
+const UV_OK = () => ({ ok: true, falta: null, version: 'uv 0.9.0', comando: null });
+const PREGUNTAS = [
+  { module: 'core-tools', key: 'design_system', default: '', scope: 'team' },
+  { module: 'method', key: 'repo_topology', default: 'monorepo', scope: 'team' },
+];
+
+// El doble de `uv run setup.py`: anota cada llamada y, si es la puesta a punto, escribe `_bmad/config.toml` como la 7.
+function doble({ preguntas = PREGUNTAS, informe = {} } = {}) {
+  const calls = [];
+  const run = (cmd, args) => {
+    const respuestas = args.includes('--module-answers') ? fs.readFileSync(args[args.indexOf('--module-answers') + 1], 'utf8') : null;
+    calls.push({ cmd, args, respuestas });
+    if (args.includes('--list-config-questions')) return { status: 0, stdout: JSON.stringify(preguntas), stderr: '' };
+    const root = args[args.indexOf('--project-root') + 1];
+    fs.mkdirSync(path.join(root, '_bmad', 'custom'), { recursive: true });
+    fs.writeFileSync(path.join(root, '_bmad', 'config.toml'), '[core]\noutput_folder = "{project-root}/_bmad-output"\n');
+    return { status: 0, stdout: JSON.stringify({ status: 'repaired', changed: true, problems: [], unmet_recommendations: [], ...informe }), stderr: '' };
+  };
+  return { run, calls };
+}
+const leer = (d, rel) => fs.readFileSync(path.join(d, rel), 'utf8');
+
+test('T1 FueraDelPiloto_NoCorreNada: con la 6 en esta máquina, sale 1 sin llamar a la 7 ni escribir @story-F18-5b', (t) => {
+  const d = repo(t);
+  const { run, calls } = doble();
+  const r = prepare({ repo: d, harnessRoot: harness(t), decide: () => ({ version: '6', motivo: 'interruptor apagado: queda la 6' }), uvCheck: UV_OK, run });
+  assert.strictEqual(r.code, 1);
+  assert.match(r.lines.join('\n'), /interruptor apagado/);
+  assert.strictEqual(calls.length, 0);
+  assert.ok(!fs.existsSync(path.join(d, '_bmad')));
+});
+
+test('T2 SinUv_DiceElComandoYNoCorre @story-F18-5b', (t) => {
+  const d = repo(t);
+  const { run, calls } = doble();
+  const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: () => ({ ok: false, falta: 'uv', comando: 'brew install uv' }), run });
+  assert.strictEqual(r.code, 1);
+  assert.match(r.lines.join('\n'), /brew install uv/);
+  assert.strictEqual(calls.length, 0);
+});
+
+test('T3 PuestaAPunto_ContestaFijoYNuncaLimpiaNiMigra: respuestas fijas, la carpeta de salida y el camino del arnés en _bmad/custom @story-F18-5b', (t) => {
+  const d = repo(t, { '_bmad/bmm/config.yaml': 'project_name: acme\n', 'specs/2-3-algo.md': '---\nstory: 2.3\n---\n' });
+  const { run, calls } = doble({ informe: { unmet_recommendations: [{ skill: 'bmad-agent-architect', requires: 'bmad-agent-po', install: 'npx skills add bmad-code-org/BMAD-METHOD --skill bmad-agent-po' }] } });
+  const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run });
+  assert.strictEqual(r.code, 0, r.lines.join('\n'));
+  // dos llamadas: las preguntas y la puesta a punto, las dos con `uv run` sobre el setup.py de la 7 del arnés
+  assert.deepStrictEqual(calls.map((c) => c.cmd), ['uv', 'uv']);
+  for (const c of calls) {
+    assert.strictEqual(c.args[0], 'run');
+    assert.match(c.args[1], /skills[\\/]bmad[\\/]scripts[\\/]setup\.py$/);
+    assert.ok(!c.args.some((a) => /^--remove-|migrate_v6|--clean/.test(a)), JSON.stringify(c.args));
+  }
+  assert.match(calls[1].respuestas, /\[modules\.core-tools\]\s*\ndesign_system = ""/);
+  assert.match(calls[1].respuestas, /\[modules\.method\]\s*\nrepo_topology = "monorepo"/);
+  // la carpeta de salida queda fijada aparte de lo que escribe la 7 (que dice _bmad-output)
+  assert.match(leer(d, '_bmad/custom/config.toml'), new RegExp(`output_folder = "${OUTPUT_FOLDER.replace(/[{}]/g, '\\$&')}"`));
+  // el camino del arnés: una regla para los agentes y un tema para el orquestador
+  // una regla para los agentes y otra para la facilitación, cada una con su superficie: sin ella la 7 avisa una clave que no casa
+  const reglas = leer(d, '_bmad/custom/rules.toml');
+  assert.deepStrictEqual(RULE_IDS.map((id) => reglas.includes(`id = "${id}"`)), [true, true]);
+  // cada una sólo donde su clave existe (John tiene [workflow] sin persistent_facts)
+  assert.match(reglas, /match = "bmad-agent-\*"\s*\nsurface = "agent"\s*\n\s*\n?\[rules\.agent\]/);
+  assert.match(reglas, /match = "bmad-facilitate"\s*\nsurface = "workflow"/);
+  assert.match(reglas, /surface = "workflow"\s*\n\s*\n?\[rules\.workflow\]/);
+  // la cabecera del tema se lee como YAML: un valor con «: » adentro la rompe y el orquestador pierde el título
+  const cab = leer(d, path.join('_bmad', 'custom', 'knowledge', TOPIC_FILE)).split('---')[1];
+  for (const l of cab.split('\n').filter(Boolean)) assert.ok(!/:\s/.test(l.replace(/^[a-z]+:\s/, '')), l);
+  assert.match(leer(d, '_bmad/custom/rules.toml'), /tycon-create-epics/);
+  assert.match(leer(d, path.join('_bmad', 'custom', 'knowledge', TOPIC_FILE)), /tycon-create-epics/);
+  // la 6 sigue donde estaba, y lo que la 7 ofrece instalar con npx se dice que no
+  assert.strictEqual(leer(d, '_bmad/bmm/config.yaml'), 'project_name: acme\n');
+  assert.match(r.lines.join('\n'), /npx/);
+  assert.match(r.lines.join('\n'), /commite/i);
+});
+
+test('T4 VariosRepos_SiElRepoDeclaraHermanos: repo_group de .tycon/advisors.yaml commiteado da polyrepo @story-F18-5b', (t) => {
+  const d = repo(t, { '.tycon/advisors.yaml': 'repo_group:\n  - acme-backend\n  - acme-historias\n' });
+  const { run, calls } = doble();
+  const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run });
+  assert.strictEqual(r.code, 0, r.lines.join('\n'));
+  assert.match(calls[1].respuestas, /repo_topology = "polyrepo"/);
+  // a mano se puede decir otra cosa
+  const otro = doble();
+  const s = prepare({ repo: repo(t), harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: otro.run, topology: 'polyrepo' });
+  assert.strictEqual(s.code, 0);
+  assert.match(otro.calls[1].respuestas, /repo_topology = "polyrepo"/);
+  assert.strictEqual(prepare({ repo: repo(t), harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble().run, topology: 'mono' }).code, 2);
+});
+
+test('T5 PreguntaNueva_NoSeAdivina: una pregunta que el arnés no conoce para todo antes de la puesta a punto @story-F18-5b', (t) => {
+  const d = repo(t);
+  const { run, calls } = doble({ preguntas: [...PREGUNTAS, { module: 'method', key: 'tracker', default: 'none', scope: 'team' }] });
+  const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run });
+  assert.strictEqual(r.code, 1);
+  assert.match(r.lines.join('\n'), /method\.tracker/);
+  assert.strictEqual(calls.length, 1, 'sólo la lista de preguntas');
+  assert.ok(!fs.existsSync(path.join(d, '_bmad')));
+});
+
+test('T6 SegundaVez_NoDuplicaYRespetaLoDelEquipo: sin preguntas pendientes no manda respuestas; la regla propia se reemplaza, la del equipo queda @story-F18-5b', (t) => {
+  const d = repo(t);
+  prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble().run });
+  const reglas = path.join(d, '_bmad', 'custom', 'rules.toml');
+  fs.appendFileSync(reglas, '\n[[rules]]\nid = "del-equipo"\nmatch = "bmad-*"\n\n[rules.agent]\npersistent_facts = ["fechas ISO"]\n');
+  const { run, calls } = doble({ preguntas: [] });
+  const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run });
+  assert.strictEqual(r.code, 0, r.lines.join('\n'));
+  assert.ok(!calls[1].args.includes('--module-answers'), JSON.stringify(calls[1].args));
+  const texto = fs.readFileSync(reglas, 'utf8');
+  for (const id of RULE_IDS) assert.strictEqual(texto.split(`id = "${id}"`).length - 1, 1, texto);
+  assert.match(texto, /id = "del-equipo"/);
+});
+
+test('T7 CarpetaDeSalidaDelEquipo_NoSePisa: otra output_folder en _bmad/custom/config.toml para y lo dice @story-F18-5b', (t) => {
+  const d = repo(t, { '_bmad/custom/config.toml': '[core]\noutput_folder = "{project-root}/docs/plan"\n' });
+  const { run, calls } = doble();
+  const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run });
+  assert.strictEqual(r.code, 1);
+  assert.match(r.lines.join('\n'), /docs\/plan/);
+  assert.strictEqual(leer(d, '_bmad/custom/config.toml'), '[core]\noutput_folder = "{project-root}/docs/plan"\n');
+  assert.strictEqual(calls.length, 0);
+});
+
+test('T8 LaSieteDiceProblemas_SaleUno @story-F18-5b', (t) => {
+  const d = repo(t);
+  const { run } = doble({ informe: { problems: [{ kind: 'config', problem: 'archivo roto' }] } });
+  const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run });
+  assert.strictEqual(r.code, 1);
+  assert.match(r.lines.join('\n'), /archivo roto/);
+});
+
+test('T9 NoEsLaRaizDeUnRepo_NiLaSieteEnElArnes: sale 2 o 1 sin llamar a nada @story-F18-5b', (t) => {
+  const d = repo(t);
+  fs.mkdirSync(path.join(d, 'sub'));
+  const { run, calls } = doble();
+  assert.strictEqual(prepare({ repo: path.join(d, 'sub'), harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run }).code, 2);
+  const sinSiete = tmp(t, 'brs-sin7-');
+  const r = prepare({ repo: d, harnessRoot: sinSiete, decide: SIETE, uvCheck: UV_OK, run });
+  assert.strictEqual(r.code, 1);
+  assert.match(r.lines.join('\n'), /setup\.py/);
+  assert.strictEqual(calls.length, 0);
+});
