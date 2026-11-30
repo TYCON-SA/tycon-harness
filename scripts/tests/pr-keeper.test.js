@@ -352,7 +352,7 @@ function opsDePrueba(x = {}) {
   return { llamadas, ops: {
     files: op('files', { ok: true, value: ['scripts/a.js'] }),
     update: op('update', { ok: true, value: { updated: true } }),
-    why: op('why', { ok: true, value: { kind: 'azar', text: 'ningún trabajo en rojo dice por qué (Node 24 · checks)', jobs: [] } }),
+    why: op('why', { ok: true, value: { kind: 'azar', text: 'ningún trabajo en rojo dice por qué (Node 24 · checks)', jobs: [], runs: [11] } }),
     rerun: op('rerun', { ok: true, value: { rerun: [11] } }),
   } };
 }
@@ -389,7 +389,8 @@ test('PrKeeper_FlakyRed_RerunOnceThenNotices', async () => {
   const { llamadas, ops } = opsDePrueba();
   const rojo = [pr(43, { ciState: 'FAILURE' })];
   await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, rojo), readOne: sinLeer });
-  assert.deepStrictEqual(llamadas.filter((l) => l.startsWith('rerun')), [`rerun {"commit":"${'a'.repeat(40)}"}`]);
+  // relanza sólo la ejecución cuyo rojo clasificó
+  assert.deepStrictEqual(llamadas.filter((l) => l.startsWith('rerun')), [`rerun {"commit":"${'a'.repeat(40)}","runs":[11]}`]);
   assert.match(K.takeNotices({ home: w.home })[0], /pedido 43 \(harness\) tenía un rojo que la CI no explica .*: relancé lo que falló/);
   // corre de nuevo, y vuelve a salir en rojo con la misma punta: no se relanza otra vez, se avisa
   await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(43, { ciState: 'PENDING' })]), readOne: sinLeer });
@@ -431,7 +432,8 @@ test('PrKeeper_Conflict_IsNeverFixed', async () => {
   const w = mundo();
   const { llamadas, ops } = opsDePrueba();
   await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(46, { mergeState: 'conflict', ciState: 'FAILURE' })]), readOne: sinLeer });
-  assert.deepStrictEqual(llamadas, [], 'un choque no lo arregla: lo decide una persona');
+  // lee el motivo del rojo, pero un choque no lo arregla ni lo relanza: lo decide una persona
+  assert.deepStrictEqual(llamadas.filter((l) => /^(update|rerun|files)/.test(l)), [], llamadas.join('\n'));
 });
 
 test('PrFixes_GithubConnector_WithToyGithub', async () => {
@@ -453,8 +455,11 @@ test('PrFixes_GithubConnector_WithToyGithub', async () => {
   const mal = await P.run('change-request.update', { number: 5, expectedHead: 'b'.repeat(40) }, o);
   assert.deepStrictEqual([mal.ok, mal.reason], [false, 'rechazado'], 'con otra punta no lo trae');
   assert.strictEqual((await P.run('change-request.update', { number: 5, expectedHead: head }, o)).ok, true);
-  const otra = await P.run('ci.rerun', { commit: head }, o);
-  assert.deepStrictEqual(otra.value, { rerun: [11] }, 'sólo las corridas de esa punta');
+  assert.deepStrictEqual(por.value.runs, [11], 'dice qué ejecución clasificó');
+  const sinCuales = await P.run('ci.rerun', { commit: head }, o);
+  assert.deepStrictEqual([sinCuales.ok, sinCuales.reason], [false, 'rechazado'], 'sin decir cuáles, no relanza nada');
+  const otra = await P.run('ci.rerun', { commit: head, runs: [11, 12] }, o);
+  assert.deepStrictEqual(otra.value, { rerun: [11] }, 'sólo las de esa punta');
   const ya = JSON.parse(fs.readFileSync(st, 'utf8'));
   assert.deepStrictEqual([ya.updated, ya.reruns], [[`${REPO}#5`], [11]]);
   // un rojo que ningún trabajo explica es azar
@@ -534,7 +539,45 @@ test('PrFixes_Cancelled_NotFlakyAndNotRerun', async () => {
   const o = { env: { ...process.env, HOME: d, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: st }, repo: { platform: 'github', org: 'acme', repo: 'harness' } };
   const por = await P.run('ci.why', { commit: head }, o);
   assert.strictEqual(por.value.kind, 'cancelado', JSON.stringify(por));
-  const otra = await P.run('ci.rerun', { commit: head }, o);
+  const otra = await P.run('ci.rerun', { commit: head, runs: [14] }, o);
   assert.deepStrictEqual([otra.ok, otra.reason], [false, 'no_encontrado'], 'una ejecución cancelada no se relanza');
+  assert.strictEqual(JSON.parse(fs.readFileSync(st, 'utf8')).reruns, undefined);
+});
+
+// ── fase 2, revisión 2 ──
+
+test('PrKeeper_BehindAndRed_StillReadsWhyButNeverReruns', async () => {
+  const w = mundo();
+  const { llamadas, ops } = opsDePrueba({ why: { ok: true, value: { kind: 'constancia', text: 'falta la constancia', jobs: [], runs: [11] } } });
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(70, { mergeStatus: 'BEHIND', ciState: 'FAILURE' })]), readOne: sinLeer });
+  assert.ok(llamadas.some((l) => l.startsWith('why')), 'lee el motivo del rojo aunque esté atrasado');
+  assert.ok(!llamadas.some((l) => l.startsWith('rerun')), 'atrasado: no relanza');
+  assert.match(K.takeNotices({ home: w.home }).join('\n'), /pedido 70 \(harness\) tiene la CI en rojo porque falta la constancia del dueño/);
+  // un rojo por azar con el pedido atrasado: lo dice, y no lo relanza (traer el destino corre la CI de nuevo)
+  const w2 = mundo();
+  const o2 = opsDePrueba();
+  await pasar({ home: w2.home, tree: w2.tree, ops: o2.ops, refresh: conFoto(w2, [pr(71, { mergeStatus: 'BEHIND', ciState: 'FAILURE' })]), readOne: sinLeer });
+  assert.ok(!o2.llamadas.some((l) => l.startsWith('rerun')));
+  assert.match(K.takeNotices({ home: w2.home }).join('\n'), /pedido 71 \(harness\) tiene un rojo que la CI no explica .*no lo relanzo porque le falta lo último de su destino/);
+});
+
+test('PrFixes_OnlyTheNewestRunOfEachWorkflowCounts', async () => {
+  const d = tmp('prk-toy-');
+  const head = 'a'.repeat(40);
+  const st = path.join(d, 'st.json');
+  // del mismo flujo, una fallida vieja y una cancelada nueva: cuenta la nueva, cancelada
+  fs.writeFileSync(st, JSON.stringify({
+    runs: { [REPO]: [
+      { id: 15, workflow_id: 1, head_sha: head, status: 'completed', conclusion: 'failure', created_at: '2026-11-30T10:00:00Z' },
+      { id: 16, workflow_id: 1, head_sha: head, status: 'completed', conclusion: 'cancelled', created_at: '2026-11-30T11:00:00Z' },
+    ] },
+    jobs: { 15: [{ id: 51, name: 'Node 24 · checks', conclusion: 'failure' }] },
+    job_logs: { 51: 'The runner has received a shutdown signal.' },
+  }));
+  const P = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
+  const o = { env: { ...process.env, HOME: d, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: st }, repo: { platform: 'github', org: 'acme', repo: 'harness' } };
+  assert.strictEqual((await P.run('ci.why', { commit: head }, o)).value.kind, 'cancelado');
+  const r = await P.run('ci.rerun', { commit: head, runs: [15] }, o);
+  assert.deepStrictEqual([r.ok, r.reason], [false, 'no_encontrado'], 'la vieja no se relanza');
   assert.strictEqual(JSON.parse(fs.readFileSync(st, 'utf8')).reruns, undefined);
 });

@@ -267,12 +267,17 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
         : `${nombre} le falta lo último de su destino y no pude traerlo (${detalleDe(r)}): traelo a mano · ${rama}`;
     }
   }
-  if (e.causes.includes('ci-red') && !e.causes.includes('behind') && !e.causes.includes('conflict')) {
+  // el motivo del rojo se lee siempre; relanzar, sólo si el pedido no está atrasado ni choca (traer el destino ya corre la
+  // CI de nuevo, y un choque lo decide una persona)
+  const atrasado = e.causes.includes('behind') || e.causes.includes('conflict');
+  if (e.causes.includes('ci-red')) {
     let por;
     try { por = await ops.why(repo, { commit: e.head }); } catch (err) { por = { ok: false, detail: err.message }; }
     const v = por && por.ok && por.value ? por.value : null;
     if (v && v.kind === 'constancia') {
       lineas['ci-red'] = `${nombre} tiene la CI en rojo porque falta la constancia del dueño: en su copia, ${PENDING}, y pedí la firma · ${rama}`;
+    } else if (v && v.kind === 'azar' && atrasado) {
+      lineas['ci-red'] = `${nombre} tiene un rojo que la CI no explica (${limpio(v.text, 120)}); no lo relanzo porque le falta lo último de su destino o choca · ${rama}`;
     } else if (v && v.kind === 'azar') {
       if (reg.rerunRunning === e.head) {
         extras.push([`${k}:ci-red-again@${e.head}`, `${nombre} volvió a salir en rojo después de relanzarlo: no es azar, miralo (${limpio(v.text, 120)}) · ${rama}`]);
@@ -282,7 +287,7 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, co
       } else if (puede('rerun')) {
         anotar('rerun');
         let r;
-        try { r = await ops.rerun(repo, { commit: e.head }); } catch (err) { r = { ok: false, detail: err.message }; }
+        try { r = await ops.rerun(repo, { commit: e.head, runs: Array.isArray(v.runs) ? v.runs : [] }); } catch (err) { r = { ok: false, detail: err.message }; }
         lineas['ci-red'] = r && r.ok
           ? `${nombre} tenía un rojo que la CI no explica (${limpio(v.text, 120)}): relancé lo que falló (lo hizo el cuidador) · ${rama}`
           : `${nombre} tiene un rojo que la CI no explica (${limpio(v.text, 120)}) y no pude relanzarlo (${detalleDe(r)}) · ${rama}`;
