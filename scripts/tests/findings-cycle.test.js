@@ -1328,7 +1328,7 @@ test('T54 Pedido_SinResponsable_SinAsignadoConMotivo', async () => {
   await cycle.pedirTrabajo({ base: gh.base, fuente: 'ejecuciones', operations: gh.operations, run: plataforma(() => ({ ok: true, value: { id: 78 } })).run });
   f = fichaEj(gh.base, gh.ej.id);
   assert.deepStrictEqual([f.asignado, f.pedido_motivo], [null, 'plataforma-sin-asignado']);
-  assert.deepStrictEqual(cycle.MOTIVOS_SIN_PEDIDO, ['sin-responsable', 'plataforma-sin-asignado', 'plataforma-caida', 'sin-confirmar', 'sin-configurar']);
+  assert.deepStrictEqual(cycle.MOTIVOS_SIN_PEDIDO, ['sin-responsable', 'plataforma-sin-asignado', 'plataforma-caida', 'sin-confirmar', 'sin-configurar', 'sin-permiso', 'tope']);
   assert.ok(cycle.problemasDeForma({ ...f, pedido_motivo: 'otro' }).length > 0);
   // un operations.json que no valida no dice dónde va el pedido: falta configurar, sin llamar, y el renglón no copia el archivo
   const roto = opsConArreglos();
@@ -1399,6 +1399,77 @@ test('T40b Pedido_StoryCreadaComoRuta_NoPideOtro', async () => {
   const r2 = await cycle.pedirTrabajo({ base: otro.base, fuente: 'ejecuciones', operations: otro.operations, run: q.run });
   assert.strictEqual(q.pedidos.length, 0);
   assert.match(r2.lineas.join('\n'), /no se pudo leer/);
+});
+
+// Pedido_SinPermiso_DiceElMotivo (A307)
+// 🔴 Falla con: anotar «sin configurar» (y decir «falta configurar dónde va») cuando la plataforma dice que la noche no
+//    tiene credencial; no reintentar la noche siguiente; un rechazo que no dice de qué clase es; o copiar el texto del error.
+test('A307a Pedido_SinPermiso_DiceElMotivoYReintenta', async () => {
+  const { base, ej, operations } = opsConArreglos();
+  const sin = plataforma(() => ({ ok: false, reason: 'sin_credencial', detail: 'ZZERROR Before you can run Azure DevOps commands' }));
+  const r = await cycle.pedirTrabajo({ base, fuente: 'ejecuciones', operations, run: sin.run });
+  let f = fichaEj(base, ej.id);
+  assert.deepStrictEqual([f.pedido, f.pedido_motivo], [null, 'sin-permiso']);
+  const linea = r.lineas.join('\n');
+  assert.match(linea, /sin permiso/, linea);
+  assert.doesNotMatch(linea, /falta configurar dónde va/, linea);
+  assert.doesNotMatch(linea + fs.readFileSync(path.join(base, 'inbox', 'runs-review', 'promoted', `${ej.id}.yaml`), 'utf8'), /ZZERROR/);
+  assert.deepStrictEqual(r.sinCrear, [{ id: ej.id, motivo: 'sin-permiso' }]);
+  // la noche siguiente, con permiso, la crea
+  const anda = plataforma();
+  await cycle.pedirTrabajo({ base, fuente: 'ejecuciones', operations, run: anda.run });
+  f = fichaEj(base, ej.id);
+  assert.deepStrictEqual([anda.pedidos.length, f.pedido, f.pedido_motivo], [1, 901, null]);
+  // un rechazo dice su clase, de una lista cerrada, sin el texto
+  const otra = opsConArreglos();
+  const rech = plataforma(() => ({ ok: false, reason: 'rechazado', detail: 'ZZERROR el tipo Riesgo de Operaciones exige campos que el pedido no trae (Custom.Impacto): no se crea' }));
+  const r2 = await cycle.pedirTrabajo({ base: otra.base, fuente: 'ejecuciones', operations: otra.operations, run: rech.run });
+  assert.match(r2.lineas.join('\n'), /no lo creó \(rechazado: campos obligatorios\)/, r2.lineas.join('\n'));
+  assert.doesNotMatch(r2.lineas.join('\n'), /ZZERROR|Custom\.Impacto/);
+  assert.strictEqual(fichaEj(otra.base, otra.ej.id).pedido_motivo, 'plataforma-caida');
+  // y un rechazo que es en realidad la sesión de az sin iniciar cuenta como sin permiso
+  const otra2 = opsConArreglos();
+  const login = plataforma(() => ({ ok: false, reason: 'rechazado', detail: 'ERROR: Before you can run Azure DevOps commands, you need to run the login command(az login if using AAD/MSA identity else az devops login if using PAT token) to setup credentials.' }));
+  await cycle.pedirTrabajo({ base: otra2.base, fuente: 'ejecuciones', operations: otra2.operations, run: login.run });
+  assert.strictEqual(fichaEj(otra2.base, otra2.ej.id).pedido_motivo, 'sin-permiso');
+});
+
+// Pedido_TopePorNoche (A307)
+// 🔴 Falla con: crear todos los pendientes de una vez la primera noche con permiso; no anotar a los que esperan; no
+//    decirlo en el registro; o dejar a los que esperan sin su tarea en las noches siguientes.
+test('A307b Pedido_TopePorNoche_LosDemasEsperan', async () => {
+  const { base, ej, operations } = opsConArreglos();
+  const ids = [ej.id];
+  for (let i = 0; i < 4; i += 1) {
+    const f = { ...cycle.nuevaFicha({ fuente: 'ejecuciones', causa: `RR-T${i}`, nombre: `Otra ${i}`, hoy: '2026-10-21' }), veredicto: 'arreglo', apariciones: 1 };
+    fs.writeFileSync(path.join(base, 'inbox', 'runs-review', 'promoted', `${f.id}.yaml`), cycle.serializar(f));
+    ids.push(f.id);
+  }
+  assert.strictEqual(cycle.TOPE_PEDIDOS_POR_NOCHE, 3);
+  const p = plataforma();
+  const r = await cycle.pedirTrabajo({ base, fuente: 'ejecuciones', operations, run: p.run });
+  assert.strictEqual(p.pedidos.length, 3, 'la noche pide hasta el tope');
+  const fichas = ids.map((id) => fichaEj(base, id));
+  assert.strictEqual(fichas.filter((f) => Number.isInteger(f.pedido)).length, 3);
+  const esperan = fichas.filter((f) => f.pedido === null);
+  assert.deepStrictEqual(esperan.map((f) => f.pedido_motivo), ['tope', 'tope']);
+  assert.strictEqual(r.sinCrear.filter((x) => x.motivo === 'tope').length, 2);
+  assert.match(r.lineas.join('\n'), /2 esperan a la noche siguiente \(tope de 3 pedidos por noche\)/, r.lineas.join('\n'));
+  // el resumen lo cuenta con su motivo
+  const linea = DS.lineaFichas('ejecuciones', path.join(base, 'inbox', 'runs-review'), '2026-10-25');
+  assert.match(linea, / · pedido sin crear 2 \(en espera por el tope 2\)$/, linea);
+  assert.deepStrictEqual(DS.fichasDeLaConstancia({ fichas: [linea] }), [linea]);
+  // la noche siguiente entran los que esperaban
+  const q = plataforma((n) => ({ ok: true, value: { id: 950 + n, assigned: 'lead@acme.example' } }));
+  await cycle.pedirTrabajo({ base, fuente: 'ejecuciones', operations, run: q.run });
+  assert.strictEqual(q.pedidos.length, 2);
+  assert.ok(ids.map((id) => fichaEj(base, id)).every((f) => Number.isInteger(f.pedido) && f.pedido_motivo === null));
+  // y el resumen dice «sin permiso» con su palabra
+  const sp = opsConArreglos();
+  await cycle.pedirTrabajo({ base: sp.base, fuente: 'ejecuciones', operations: sp.operations, run: plataforma(() => ({ ok: false, reason: 'sin_credencial' })).run });
+  const lsp = DS.lineaFichas('ejecuciones', path.join(sp.base, 'inbox', 'runs-review'), '2026-10-25');
+  assert.match(lsp, / · pedido sin crear 1 \(sin permiso 1\)$/, lsp);
+  assert.deepStrictEqual(DS.fichasDeLaConstancia({ fichas: [lsp] }), [lsp]);
 });
 
 // Pedido_AsignadoAlResponsable @story-4.11 @ac-25 (el vigilante)
@@ -1482,8 +1553,9 @@ test('T43c Pedido_SinConfigurar_NoLlamaYLoDice', async () => {
     assert.match(r.lineas.join('\n'), /falta configurar/);
     assert.doesNotMatch(r.lineas.join('\n'), /se reintenta/);
   }
-  // la plataforma que dice que le falta configuración es lo mismo
-  for (const reason of ['sin_credencial', 'sin_plataforma']) {
+  // la plataforma que dice que le falta configuración es lo mismo. La falta de credencial no: la arregla un token o un
+  // permiso, no operations.json, y se dice «sin permiso» (A307a)
+  for (const reason of ['sin_plataforma']) {
     const o = opsConArreglos();
     const r = await cycle.pedirTrabajo({ base: o.base, fuente: 'ejecuciones', operations: o.operations, run: plataforma(() => ({ ok: false, reason })).run });
     assert.strictEqual(fichaEj(o.base, o.ej.id).pedido_motivo, 'sin-configurar');

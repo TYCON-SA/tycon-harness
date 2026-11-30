@@ -1600,6 +1600,27 @@ test('RunsReview_SinEfectos_SinToken: el token llega a la revisión sólo con ef
   assert.match(RR, /noWorkItems: argv\.includes\('--no-work-items'\)/);
 });
 
+// A307: el vigilante pide la tarea de cada «Arreglar» en su propio paso; sin el token, Azure lo rechaza cada noche.
+// 🔴 Falla con: el paso del vigilante sin el token de la corrida, o con el token también en el ensayo.
+test('ProductionWatch_Vigilante_TokenSoloConEfectos (A307)', () => {
+  const lines = read('production-watch.yml').split('\n');
+  const at = lines.findIndex((l) => l.includes("displayName: 'Correr el vigilante'"));
+  assert.ok(at > 0, 'falta el paso «Correr el vigilante»');
+  let start = at;
+  while (start > 0 && !/^\s*- script: \|/.test(lines[start])) start -= 1;
+  const indent = lines[start].match(/^ */)[0].length;
+  let end = start + 1;
+  while (end < lines.length && (!lines[end].trim() || lines[end].match(/^ */)[0].length > indent)) end += 1;
+  const block = lines.slice(start, end);
+  assert.match(block.join('\n'), /vigilante\.js run/, 'es el paso que corre el vigilante (y pide las tareas)');
+  const tok = block.findIndex((l) => /^\s*AZURE_DEVOPS_EXT_PAT: \$\(System\.AccessToken\)\s*$/.test(l));
+  assert.ok(tok > 0, 'el paso recibe el token de la corrida');
+  const ind = block[tok].match(/^ */)[0].length;
+  let padre = tok - 1;
+  while (padre > 0 && (!block[padre].trim() || block[padre].match(/^ */)[0].length >= ind)) padre -= 1;
+  assert.match(block[padre], /^\s*\$\{\{ if eq\(parameters\.efectos, true\) \}\}:\s*$/, 'sólo con efectos: el ensayo no crea tareas');
+});
+
 test('ProductionWatch_EntradasAMain_PasoYLinea: sin parámetros no corre; con ellos, la línea va al resumen aunque el paso no la escriba @story-8.241 @ac-14', () => {
   const y = read(PW);
   const on = "or(ne(parameters.mainEntriesGithubRepo, ''), ne(parameters.mainEntriesAzureRepo, ''))";

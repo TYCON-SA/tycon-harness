@@ -79,6 +79,7 @@
 # con valores fijos de mentira (las llaves con un marcador que ninguna salida puede traer).
 #   Pasos: sesion proveedor grupo-recursos area ambiente almacen recurso-compartido llaves aplicacion rol inicio entrada rest
 #   TYCON_AZ_WITHOUT_SESSION=1   `account show` sale 1 con «Please run 'az login'» (como az sin sesión)
+#   TYCON_AZ_WITHOUT_SESSION=devops   los pedidos de trabajo salen 1 con el aviso de la extensión de Azure DevOps sin token
 #   TYCON_AZ_FAIL=rol       el rol sale 1 con un 403 de AuthorizationFailed (como sin Owner ni User Access Administrator)
 #   TYCON_AZ_GRAPH_DELAY=N  las N primeras veces el rol sale 1 con «Cannot find user or service principal in graph
 #                           database» (la identidad recién creada que Entra ID todavía no ve)
@@ -197,6 +198,8 @@ if (coincide(process.env.TYCON_AZ_FAIL)) {
 }
 // sin sesión, los comandos de boards fallan como az sin `az login`
 if (process.env.TYCON_AZ_WITHOUT_SESSION === '1' && ['wi', 'crear', 'comentario', 'actualizar', 'relacion'].includes(paso)) falla("Please run 'az login' to setup account.");
+// `devops`: lo que dice la extensión de Azure DevOps cuando el paso no recibió el token (ni AZURE_DEVOPS_EXT_PAT ni az login)
+if (process.env.TYCON_AZ_WITHOUT_SESSION === 'devops' && ['wi', 'crear', 'comentario', 'actualizar', 'relacion'].includes(paso)) falla('Before you can run Azure DevOps commands, you need to run the login command(az login if using AAD/MSA identity else az devops login if using PAT token) to setup credentials.  Please see https://aka.ms/azure-devops-cli-auth for more information.');
 if (coincide(process.env.TYCON_AZ_GARBAGE)) { process.stdout.write('esto no es JSON, es lo que devuelve un proxy caído\n'); process.exit(0); }
 
 if (paso === 'version') { process.stdout.write('azure-cli 2.79.0 (doble de pruebas)\n'); process.exit(0); }
