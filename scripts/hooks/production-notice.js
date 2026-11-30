@@ -105,12 +105,6 @@ const PUBLICADO = (() => {
 })();
 const git = (args) => (PUBLICADO ? spawnSync('git', ['-C', PUBLICADO, ...args], { windowsHide: true, encoding: 'utf8', timeout: 5000 }) : { status: 1, stdout: '', stderr: 'sin clon que mantener' });
 
-/** Hash de blob de git de un archivo (para compararlo con lo publicado sin depender del disco del clon). */
-function blobDe(archivo) {
-  const r = spawnSync('git', ['hash-object', archivo], { windowsHide: true, encoding: 'utf8', timeout: 5000 });
-  return r.status === 0 ? r.stdout.trim() : null;
-}
-
 /**
  * Las rutas que tuvo `rutaEnRepo` antes del renombre a inglés, según el mapa: la de su entrada `file` y, si la carpeta
  * se renombró, la misma ruta en la carpeta vieja. Sin mapa (la copia pública), ninguna.
@@ -134,7 +128,8 @@ function rutasViejas(rutaEnRepo) {
  * @returns {'al-dia'|'vieja'|'alterada'|'sin-publicado'} estado de lo instalado contra origin/main
  */
 function estadoContraPublicado(instalado, rutaEnRepo, antes) {
-  const blob = blobDe(instalado);
+  // la huella de lo instalado se calcula acá, sin lanzar git: es la misma que da `git hash-object`
+  const blob = blobSinGit(instalado);
   if (!blob) return 'alterada';
   const actual = git(['rev-parse', `origin/main:${rutaEnRepo}`]);
   if (actual.status !== 0) return 'sin-publicado';
@@ -145,11 +140,14 @@ function estadoContraPublicado(instalado, rutaEnRepo, antes) {
   const rutas = [rutaEnRepo, ...rutasViejas(rutaEnRepo)];
   if (antes) rutas.push(antes, ...rutasViejas(antes));
   for (const ruta of rutas) {
-    const hist = git(['log', '--format=%H', '-n', '100', 'origin/main', '--', ruta]);
+    // las versiones publicadas de los últimos 100 commits que la tocaron, en UNA lectura: cada renglón «:modo modo
+    // <antes> <después> M\t<ruta>» trae las huellas de las dos versiones (con `-m`, también la que dejó un merge). Un
+    // `git rev-parse` por commit eran cientos de procesos en cada arranque con el freno viejo
+    const hist = git(['log', '-m', '--raw', '--no-abbrev', '--format=', '-n', '100', 'origin/main', '--', ruta]);
     if (hist.status !== 0) continue;
-    for (const commit of hist.stdout.split('\n').filter(Boolean)) {
-      const b = git(['rev-parse', `${commit}:${ruta}`]);
-      if (b.status === 0 && b.stdout.trim() === blob) return 'vieja';
+    for (const renglon of hist.stdout.split('\n')) {
+      const m = /^:\d+ \d+ ([0-9a-f]{40,64}) ([0-9a-f]{40,64}) /.exec(renglon);
+      if (m && (m[1] === blob || m[2] === blob)) return 'vieja';
     }
   }
   return 'alterada';
