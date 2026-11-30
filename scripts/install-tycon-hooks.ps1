@@ -606,6 +606,10 @@ if (-not $Link) {
         $readSteps += @{ id = 'skills'; script = 'skills-dir'; args = @('--skills', '--installed'); env = @{ TYCON_SKILLS_DIR = $null } }
         $readSteps += @{ id = 'source'; script = 'skills-dir'; args = @('--source', '--installed'); env = @{ TYCON_SKILLS_DIR = $null } }
     }
+    # dónde están las skills para quien LEE (con la variable, como en el .sh): lo usan las suites rápidas, más abajo
+    if (-not $Check -and (Test-Path $SkillsDirJs)) {
+        $readSteps += @{ id = 'skillsread'; script = 'skills-dir'; args = @('--skills') }
+    }
     if (Test-Path $cfgJs) {
         $readSteps += @{ id = 'integrations'; script = 'tycon-config'; args = @('integrations', '--json') }
         $readSteps += @{ id = 'profile'; script = 'tycon-config'; args = @('get', 'install.profile') }
@@ -1201,18 +1205,20 @@ if (-not $Check -and (Get-Command node -ErrorAction SilentlyContinue)) {
     $UtNames = @('story-discovery', 'advisor-ledger', 'config-lint', 'navigation-drift', 'ledger-honesty')
     $utSkills = $null
     if (Test-Path $SkillsDirJs) {
-        $utSkills = @(& node $SkillsDirJs --skills 2>$null | ForEach-Object { "$_" })[0]
-        if ($LASTEXITCODE -ne 0 -or -not $utSkills) { $utSkills = $null; Write-Host '⚠ tycon: la suite de la capa determinista NO corrió — scripts/lib/skills-dir.js no contestó' }
+        # lo que trajo la tanda de lectura (un Node menos por arranque); si no lo trajo, la misma pregunta suelta
+        $utRead = if ($script:ReadBatch) { $script:ReadBatch['skillsread'] } else { $null }
+        if ($utRead) { $utRc = $utRead.Rc; $utSkills = @(Split-NativeLines (Get-ChunkText $utRead.Chunks 'o'))[0] }
+        else { $utSkills = @(& node $SkillsDirJs --skills 2>$null | ForEach-Object { "$_" })[0]; $utRc = $LASTEXITCODE }
+        if ($utSkills) { $utSkills = "$utSkills".Trim() }
+        if ($utRc -ne 0 -or -not $utSkills) { $utSkills = $null; Write-Host '⚠ tycon: la suite de la capa determinista NO corrió — scripts/lib/skills-dir.js no contestó' }
     }
     if ($utSkills) {
         $utDir = Join-Path (Join-Path $utSkills 'tycon-pipeline') 'scripts'
         $utTests = @($UtNames | ForEach-Object { Join-Path (Join-Path $utDir 'tests') "$_.test.js" } | Where-Object { Test-Path $_ })
         if ($utTests.Count -gt 0 -and -not (Test-Path $QuickSuiteJs)) { Write-Host "⚠ tycon: la suite de la capa determinista NO corrió — falta $QuickSuiteJs" }
         elseif ($utTests.Count -gt 0) {
-            # la carpeta del estado la sabe tycon-home.js; en una copia parcial sin él, una carpeta temporal
-            $thJs = Join-Path (Join-Path (Join-Path $PSScriptRoot 'setup') 'harness') 'tycon-home.js'
-            $qsState = if (Test-Path $thJs) { "$(& node -e 'process.stdout.write(require(process.argv[1]).stateDir())' $thJs 2>$null)" } else { '' }
-            if (-not $qsState) { $qsState = Join-Path ([IO.Path]::GetTempPath()) 'tycon-quick-suite' }
+            # la carpeta del estado ya la sabe este archivo ($StateDir, de la tanda de lectura); si no la supo, una temporal
+            $qsState = if ($StateDir) { $StateDir } else { Join-Path ([IO.Path]::GetTempPath()) 'tycon-quick-suite' }
             & node $QuickSuiteJs --state-dir $qsState --watch $utDir @utTests *> $null
             if ($LASTEXITCODE -ne 0) {
                 Write-Host "🛑 tycon: la suite de la capa determinista FALLÓ tras el pull (skills: $utSkills) — hooks/gates pueden tener una regresión."
