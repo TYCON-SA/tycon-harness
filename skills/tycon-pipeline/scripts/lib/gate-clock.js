@@ -2,7 +2,7 @@
 // El reloj de los frenos de consola que protegen lo que no se deshace: el de escrituras, el del commit (on-pre-commit) y
 // el de auto-completar (pr-auto-complete-guard). El análisis corre en un hilo, y este hilo sólo mira el tiempo: si el
 // análisis se traba, acá nada se traba con él y el comando no corre. No lee el comando con ninguna expresión: una
-// que no termine dejaría al reloj sin quien lo atienda. No lanza procesos: el freno corre en cada comando.
+// que no termine dejaría al reloj sin quien lo atienda. No lanza procesos (el freno corre en cada comando), salvo al vencer.
 const { Worker } = require('worker_threads');
 const fs = require('fs');
 const os = require('os');
@@ -61,10 +61,29 @@ function anotarPaso(texto) {
   try { parentPort.postMessage({ paso: String(texto).slice(0, 200) }); } catch { /* sin a quién decírselo, sigue */ }
 }
 
+// Lo que lanzó el análisis (un git, un gh) y sus hijos, cortado al vencer el reloj: si no, siguen vivos después de
+// frenar. Y un hilo que espera a uno de ellos se destraba: en Windows es lo único que deja terminar a `process.exit`. Lanza
+// un proceso, sólo al vencer. Uno que el análisis dejó suelto (otro grupo, `&` dentro de un guion) no siempre se alcanza.
+function cortarLoLanzado() {
+  const { spawnSync } = require('child_process');
+  try {
+    if (process.platform === 'win32') {
+      const ps = `Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid}" | Where-Object { $_.ProcessId -ne $PID } | ForEach-Object { taskkill /T /F /PID $_.ProcessId | Out-Null }`;
+      spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeout: 5000, windowsHide: true, stdio: 'ignore' });
+    } else {
+      // de abajo hacia arriba, salteando este mismo shell, que también es hijo del freno
+      const sh = 'k() { for c in $(pgrep -P "$1"); do [ "$c" = "$$" ] && continue; k "$c"; kill -KILL "$c" 2>/dev/null; done; }; k "$1"';
+      spawnSync('/bin/sh', ['-c', sh, 'sh', String(process.pid)], { timeout: 3000, stdio: 'ignore' });
+    }
+  } catch { /* sin poder cortarlo, frena igual */ }
+}
+
 // Un hilo trabado en una llamada del sistema no deja terminar a `process.exit`, que lo espera. Reemplazar el proceso
-// termina todos sus hilos. En Windows no existe: ahí un hilo trabado en JavaScript se corta igual, y uno trabado en
-// una llamada del sistema deja al freno esperando, como antes de tener reloj.
+// termina todos sus hilos. En Windows no existe: ahí un hilo trabado en JavaScript se corta igual, uno que espera a un
+// programa lanzado se destraba al cortarlo (arriba), y uno trabado en otra llamada del sistema deja al freno esperando,
+// como antes de tener reloj.
 function salirConDos() {
+  cortarLoLanzado();
   if (process.platform !== 'win32' && typeof process.execve === 'function') {
     try { process.execve('/bin/sh', ['sh', '-c', 'exit 2'], {}); } catch { /* sigue con la salida común */ }
   }

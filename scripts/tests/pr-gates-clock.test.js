@@ -44,11 +44,20 @@ function lab(t) {
 function binTrabado(dir) {
   const bin = path.join(dir, 'bin-trabado');
   fs.mkdirSync(bin, { recursive: true });
+  // cada uno anota su número de proceso y se duerme con un hijo propio (`sleep`): lo que el reloj tiene que cortar al
+  // frenar es el árbol entero
   for (const p of ['git', 'gh', 'az']) {
-    fs.writeFileSync(path.join(bin, p), '#!/bin/sh\nsleep 60\n');
+    fs.writeFileSync(path.join(bin, p), `#!/bin/sh\necho $$ >> "${path.join(bin, 'pids')}"\nsleep 60 &\necho $! >> "${path.join(bin, 'pids')}"\nwait\n`);
     fs.chmodSync(path.join(bin, p), 0o755);
   }
   return `${bin}${path.delimiter}${process.env.PATH}`;
+}
+
+/** Los procesos que lanzó el git falso y siguen vivos. */
+function vivos(dir) {
+  let pids = [];
+  try { pids = fs.readFileSync(path.join(dir, 'bin-trabado', 'pids'), 'utf8').split('\n').filter(Boolean).map(Number); } catch (_) { return []; }
+  return pids.filter((pid) => { try { process.kill(pid, 0); return true; } catch (_) { return false; } });
 }
 
 /**
@@ -81,6 +90,10 @@ test('T1 PreCommit_GitHangs_BlocksWithinItsClock @story-8.308 — con git trabad
   assert.ok(r.ms < 15000, `frena a tiempo (${r.ms} ms)`);
   assert.match(r.err, /el freno del commit no alcanzó a decidir/);
   assert.match(L.registro(), /on-pre-commit FRENÓ POR FALLA: no contestó en 2 s/);
+  // 🔴 Falla con (lo encontró la revisión): el freno sale y el git trabado, con su hijo, sigue vivo
+  const quedan = vivos(L.dir);
+  for (const pid of quedan) { try { process.kill(pid, 'SIGKILL'); } catch (_) { /* ya no está */ } }
+  assert.deepStrictEqual(quedan, [], 'al frenar no queda vivo nada de lo que lanzó el freno');
 });
 
 // 🔴 Falla con: el freno de auto-completar sin reloj, colgado al cargar una pieza, espera hasta que la herramienta lo corta.
