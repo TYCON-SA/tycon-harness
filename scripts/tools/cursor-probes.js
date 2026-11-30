@@ -41,8 +41,10 @@ const DEFAULT_TIMEOUT_MS = 20000;
 // the most setTimeout takes: above it Node fires at once
 const MAX_TIMEOUT_MS = 2147483647;
 const MAX_OUTPUT = 4000;
-// what a hook launched without waiting gets to finish after the CLI exits, before its process group is killed
+// the most a hook launched without waiting gets to finish after the CLI exits, before its process group is killed
 const RUN_GRACE_MS = 1500;
+// how often the grace looks whether the process group of the CLI is already empty
+const GRACE_POLL_MS = 25;
 const RUN_PROMPT = 'Respondé sólo: ok';
 const HOOK_EVENTS = ['sessionStart', 'sessionEnd', 'workspaceOpen', 'beforeSubmitPrompt', 'preToolUse', 'postToolUse',
   'postToolUseFailure', 'beforeShellExecution', 'afterShellExecution', 'beforeMCPExecution', 'beforeReadFile',
@@ -158,16 +160,39 @@ function runCmd(file, args, { cwd, env, timeoutMs, graceMs = 0 }) {
     child.stdout.on('data', (d) => { stdout = `${stdout}${d}`.slice(-MAX_OUTPUT * 2); });
     child.stderr.on('data', (d) => { stderr = `${stderr}${d}`.slice(-MAX_OUTPUT * 2); });
     child.on('error', (e) => finish({ code: null, error: e.message }));
+    let closed = false;
+    child.on('close', () => { closed = true; });
     child.on('exit', (code) => {
       clearTimeout(timer);
-      setTimeout(() => {
-        // a grandchild may keep the pipes open: the exit is what counts
+      const end = () => {
+        // a grandchild may keep the pipes open: the exit is what counts. What is left of the output gets until the pipes
+        // close, and at most 50 ms
         if (!IS_WIN) { try { process.kill(-child.pid, 'SIGKILL'); } catch (_e) { /* group already gone */ } }
+        if (closed) { finish({ code }); return; }
+        child.on('close', () => finish({ code }));
         setTimeout(() => finish({ code }), 50);
-      }, graceMs);
+      };
+      if (IS_WIN) { setTimeout(end, graceMs); return; }
+      // the grace is for what is still running in the process group: once the group is empty there is nothing to wait for
+      let left = Math.ceil(graceMs / GRACE_POLL_MS);
+      const settle = () => {
+        if (left-- > 0 && groupAlive(child.pid)) setTimeout(settle, GRACE_POLL_MS);
+        else end();
+      };
+      settle();
     });
     child.stdin.end();
   });
+}
+
+/** Whether the process group still holds a process. EPERM means one is there, under another user. */
+function groupAlive(pgid) {
+  try {
+    process.kill(-pgid, 0);
+    return true;
+  } catch (e) {
+    return e.code === 'EPERM';
+  }
 }
 
 function hungReason(ms) {

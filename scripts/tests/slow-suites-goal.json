@@ -176,6 +176,18 @@
           "motivo": "saltear pruebas primero pide la firma del dueño: el flag solo ya no satisface el gate; con la firma lo prueba atdd-skip.test.js (T4)"
         }
       ]
+    },
+    {
+      "archivo": "scripts/tests/cursor-probes.test.js",
+      "commit_antes": "5adb9a5328f3c99d9cbcf42431f1a062ffc527ea",
+      "antes_s": 140,
+      "meta_s": 70,
+      "despues_s": 47,
+      "medida": "sola, con la carga que había (13,6 y 24,6 antes, 140 s las dos; 7,2 y 8,0 después, 45 y 47 s; con 10,8 y 11,5, 54 s antes de sumar el caso nuevo)",
+      "cambio": "cursor-probes.js ya no espera siempre 1,5 s después de que Cursor sale: espera mientras quede un proceso en su grupo, con el mismo tope de 1,5 s, y el resto de la salida hasta que se cierran las tuberías, con el mismo tope de 50 ms. Cada corrida de las sondas bajó de ~3 s a ~1 s. Los casos no cambiaron; se sumó uno.",
+      "rompi": "groupAlive de cursor-probes.js contesta siempre «el grupo está vacío»: la gracia no espera al hook que sigue corriendo. Ningún caso de antes lo veía (tampoco quitar la gracia del código de antes): por eso se sumó el caso que da rojo",
+      "caso_rojo": "un hook lanzado sin esperar que sigue corriendo cuando Cursor sale se espera",
+      "excepcion": null
     }
   ],
   "github": [
