@@ -1050,6 +1050,14 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
     // una bajada que falló pudo escribir y podar antes de caerse sin contarlo: se da el espejo por cambiado y la
     // pasada siguiente verifica entera, sin confiar en el índice
     if (r.codigo !== 0) { espejoCambio(); memoria.verificado = null; }
+    // las huellas de las oficinas bajan primero (A299): una pasada a medias que las trajo enteras las relee ya. Sin eso,
+    // con el sitio poniéndose al día, una máquina esperaba su Aprobar hasta que el buzón bajara entero: la lectura de
+    // cada minuto no corre mientras hay una bajada en curso, y la vista parcial se rearma cada 5 minutos. Una pasada
+    // entera no hace falta: el armado de abajo las lee del mismo espejo
+    if (res.huellas_enteras === true && !(r.codigo === 0 && res.completo === true)) {
+      const h = leerHuellas(dirBuzon, log);
+      if (h.medido) st.huellas = h;
+    }
     // el resumen recorre el espejo entero: sólo si cambió desde el último resumen entero, o en la verificación
     if (conHilos && (verificar || memoria.resumido !== memoria.generacion)) {
       // pase lo que pase con la bajada: lo que llegó a bajar se resume y se borra (un disco lleno no se espera a la pasada entera)
