@@ -42,7 +42,7 @@ If something goes wrong during execution or the plan's assumptions do not hold �
 
 ### 2.2 Subagents for wide research or independent work
 
-Delegate to subagents when the work is wide and independent —searching for a pattern across the whole codebase or several repos, parallel audits— or when reading it in the main thread would fill it with material that is not used afterwards (the subagent returns the summary, not the 500 lines it read). A few reads or searches are done directly, in parallel, without a subagent. Concurrency cap, because of machine load: `test-execution-discipline.md`, rule 4.
+Delegate to subagents when the work is wide and independent —searching for a pattern across the whole codebase or several repos, parallel audits— or when reading it in the main thread would fill it with material that is not used afterwards (the subagent returns the summary, not the 500 lines it read). These are reasons 1 and 2 below: there are no others. A few reads or searches are done directly, in parallel, without a subagent. Concurrency cap, because of machine load: `test-execution-discipline.md`, rule 4.
 
 A subagent the agent opens on its own (ad hoc) is justified by one of these three reasons:
 

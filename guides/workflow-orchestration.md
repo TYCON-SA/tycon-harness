@@ -42,7 +42,7 @@ Si durante la ejecución algo sale mal o las asunciones del plan no se cumplen �
 
 ### 2.2 Subagentes para investigación ancha o trabajo independiente
 
-Delegar en subagentes cuando el trabajo es ancho e independiente —buscar un patrón en todo el codebase o en varios repos, auditorías en paralelo— o cuando leerlo en el hilo principal lo llenaría de material que después no se usa (el subagente devuelve el resumen, no las 500 líneas que leyó). Unas pocas lecturas o búsquedas se hacen directo, en paralelo, sin subagente. Tope de concurrencia por la carga de la máquina: `test-execution-discipline.md`, regla 4.
+Delegar en subagentes cuando el trabajo es ancho e independiente —buscar un patrón en todo el codebase o en varios repos, auditorías en paralelo— o cuando leerlo en el hilo principal lo llenaría de material que después no se usa (el subagente devuelve el resumen, no las 500 líneas que leyó). Son los motivos 1 y 2 de abajo: no hay otros. Unas pocas lecturas o búsquedas se hacen directo, en paralelo, sin subagente. Tope de concurrencia por la carga de la máquina: `test-execution-discipline.md`, regla 4.
 
 Un subagente que el agente abre por su cuenta (ad-hoc) se justifica con uno de estos tres motivos:
 

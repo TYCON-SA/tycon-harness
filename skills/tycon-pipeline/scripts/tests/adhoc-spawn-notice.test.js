@@ -212,6 +212,11 @@ test('A301 Spawn1_ConMotivoNombrado — SPAWN-1 dice los motivos de §2.2, la gu
     /Verifier of a high-risk change/, /pipeline\.js risk-class/, /Reason: /, /a long session is not handed off to a subagent/i,
     /What a pipeline step, a skill, another guide or the person asks to open does not count here/, /loads tens of thousands of tokens before reading anything/]) assert.match(en.replace(/\s+/g, ' '), m, `inglés: ${m}`);
   for (const f of FORMAS_ES) assert.ok(es.includes(f), `castellano: falta la forma ${f}, entera y en un renglón`);
+  // las mismas formas, ni una más, en el SKILL y en la guía
+  const formas = (t, palabra) => [...new Set(t.match(new RegExp('`' + palabra + ': [^`]+`', 'g')) || [])].sort();
+  assert.deepStrictEqual(formas(spawn, 'Motivo'), formas(es, 'Motivo'), 'el SKILL y la guía nombran las mismas formas');
+  assert.deepStrictEqual(formas(es, 'Motivo'), [...FORMAS_ES].sort(), 'castellano: sólo las tres formas');
+  assert.deepStrictEqual(formas(en, 'Reason'), [...FORMAS_EN].sort(), 'inglés: sólo las tres formas');
   for (const f of FORMAS_EN) assert.ok(en.includes(f), `inglés: falta la forma ${f}, entera y en un renglón`);
   // el motivo lo lleva el ad-hoc, no todo subagente (un revisor del pipeline no tiene ninguno de los tres)
   assert.match(es.replace(/\s+/g, ' '), /El texto que recibe un ad-hoc empieza con su motivo/, 'castellano: el motivo es del ad-hoc');
