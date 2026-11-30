@@ -203,7 +203,7 @@ Cualquiera de estas señales = abrir este documento, revisar el contrato, update
 
 ## BMAD 7: el piloto
 
-El arnés trae BMAD 7.1.0 sólo para planificar: 13 carpetas, que van en el bloque `bmad7` de
+El arnés trae una versión de BMAD 7 sólo para planificar (la que fija el bloque `bmad7`): 13 carpetas, en el bloque de
 `scripts/publishing/third-party-skills.json`. Son Mary, John, Winston, Sally, `bmad`, `bmad-facilitate`,
 `bmad-party-mode`, `bmad-advanced-elicitation`, `bmad-brainstorming`, `bmad-review`, `bmad-deep-recon` y los dos registros
 de módulo. No trae `bmad-build`, Sofia ni el `bmad-agent-dev` de la 7. Mientras dura el piloto, las demás máquinas siguen

@@ -206,7 +206,7 @@ Any of these signs = open this document, review the contract, update whatever br
 
 ## BMAD 7: the pilot
 
-The harness carries BMAD 7.1.0 for planning only: 13 folders, in the `bmad7` block of
+The harness carries one BMAD 7 version for planning only (the one the `bmad7` block pins): 13 folders, in that block of
 `scripts/publishing/third-party-skills.json`. They are Mary, John, Winston, Sally, `bmad`, `bmad-facilitate`,
 `bmad-party-mode`, `bmad-advanced-elicitation`, `bmad-brainstorming`, `bmad-review`, `bmad-deep-recon` and the two module
 registries. It does not carry `bmad-build`, Sofia or the 7's `bmad-agent-dev`. While the pilot lasts, every other machine

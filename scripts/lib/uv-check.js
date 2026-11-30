@@ -52,7 +52,9 @@ function comandoUv(platform, has) {
   if (platform === 'darwin') return 'falta Homebrew (https://brew.sh); con Homebrew: brew install uv';
   if (has('dnf')) return 'sudo dnf install -y uv';
   if (has('pacman')) return 'sudo pacman -S uv';
-  return 'pipx install uv';
+  if (has('pipx')) return 'pipx install uv';
+  // la página, no su comando: el instalador oficial se baja y se pasa a un shell, y el freno de mano lo niega
+  return 'instalalo con el instalador oficial (https://docs.astral.sh/uv/getting-started/installation/)';
 }
 
 function check({ run, env = process.env, platform = process.platform, has } = {}) {
@@ -97,10 +99,12 @@ function warm({ dirs, run, env = process.env, timeoutMs = SCRIPT_TIMEOUT_MS, bud
   for (const g of guiones(dirs)) {
     if (now() >= hasta) { cortado = true; break; }
     corridos++;
-    const r = correr('uv', ['run', '--quiet', g, '--help'], { timeout: timeoutMs, cwd: path.dirname(g) });
+    // cada guion, con lo que le queda al total si es menos que su tope: así el total no se pasa
+    const r = correr('uv', ['run', '--quiet', g, '--help'], { timeout: Math.max(1, Math.min(timeoutMs, hasta - now())), cwd: path.dirname(g) });
     if (r && !r.error && r.status === 0) continue;
     const texto = `${(r && r.stderr) || ''}${(r && r.error && `${r.error.code || ''} ${r.error.message}`) || ''}`;
-    if (SIN_RED.test(texto)) { sinRed = true; continue; }
+    // sin red, los que siguen tampoco van a llenar la caché: se corta acá
+    if (SIN_RED.test(texto)) { sinRed = true; break; }
     const renglon = texto.trim().split('\n').filter(Boolean).pop() || `salió ${r && r.status}`;
     fallidos.push({ guion: g, motivo: renglon.slice(0, 200) });
   }

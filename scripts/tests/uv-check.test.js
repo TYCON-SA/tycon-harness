@@ -58,7 +58,8 @@ test('T2 UvCheck_NoUv_CommandOfThisMachine', () => {
     ['linux', ['brew', 'apt-get'], 'brew install uv'],
     ['linux', ['dnf'], 'sudo dnf install -y uv'],
     ['linux', ['pacman'], 'sudo pacman -S uv'],
-    ['linux', ['apt-get'], 'pipx install uv'],
+    ['linux', ['apt-get', 'pipx'], 'pipx install uv'],
+    ['linux', ['apt-get'], 'instalalo con el instalador oficial (https://docs.astral.sh/uv/getting-started/installation/)'],
   ];
   for (const [platform, hay, comando] of casos) {
     const r = lib().check({ run, platform, has: (c) => hay.includes(c) });
@@ -138,4 +139,21 @@ test('T7 UvCheck_Warm_TimeoutIsNoNetwork_TotalCap', () => {
   const lento = (cmd, args) => { reloj += 50000; return { status: 0, stdout: '', stderr: '' }; };
   r = lib().warm({ dirs: [dir], run: lento, budgetMs: 90000, now: () => reloj });
   assert.deepEqual([r.ok, r.cortado, r.corridos < 3], [false, true, true], 'con el tope total, corta y lo dice');
+});
+
+// T8 UvCheck_Warm_EachScriptWithinWhatIsLeft_StopsAtFirstNoNetwork
+// 🔴 Falla con: un guion que arranca con su tope entero aunque al total le quede menos (el total pasaría de 120 s), o
+// seguir con los demás guiones después de ver que no hay red (gastaría el tope entero para nada).
+test('T8 UvCheck_Warm_EachScriptWithinWhatIsLeft_StopsAtFirstNoNetwork', () => {
+  const dir = tmp('uvcheck-skills-');
+  for (const n of ['a.py', 'b.py', 'c.py']) fs.writeFileSync(path.join(dir, n), '# /// script\n# ///\nprint(1)\n');
+  let reloj = 0;
+  const topes = [];
+  const run = (cmd, args, opts) => { topes.push(opts.timeout); reloj += 25000; return { status: 0, stdout: '', stderr: '' }; };
+  lib().warm({ dirs: [dir], run, timeoutMs: 30000, budgetMs: 60000, now: () => reloj });
+  assert.deepEqual(topes, [30000, 30000, 10000], 'el último guion, con lo que le queda al total');
+  let corridos = 0;
+  const sinRed = () => { corridos++; return { status: 1, stdout: '', stderr: 'pyyaml was not found in the cache\n' }; };
+  const r = lib().warm({ dirs: [dir], run: sinRed });
+  assert.deepEqual([r.sinRed, corridos], [true, 1], 'sin red, corta en el primero');
 });
