@@ -383,6 +383,23 @@ test('2.76-Demo_VerComoPersona', async () => {
   } finally { await h.cerrar(); }
 });
 
+test('Demo_MaquinasPorConfirmar_DiceLaHoraDeLaLectura', async () => {
+  // la lectura del buzón del demo guarda su momento como la del sitio real: la ficha dice la hora, como la de declarados
+  const h = await arrancarDemo();
+  try {
+    const cookie = 'sitio-demo-vista=mantenedor';
+    const api = await h.pedir('/api/inicio', { cookie });
+    assert.strictEqual(api.status, 200);
+    const fila = (api.json.filas || []).find((f) => f.clave === 'maquinas_sin_confirmar');
+    assert.ok(fila, 'la ficha de máquinas por confirmar está en Inicio');
+    assert.ok(Number.isFinite(fila.leido), `la ficha trae el momento de la lectura: ${JSON.stringify(fila)}`);
+    const html = (await h.pedir('/', { cookie })).texto;
+    const i = html.indexOf('Máquinas por confirmar');
+    assert.ok(i >= 0, 'la ficha se dibuja');
+    assert.match(html.slice(i, i + 400), /leído <time [^>]*data-forma="hora"/, 'dice la hora de la lectura, no sólo el día');
+  } finally { await h.cerrar(); }
+});
+
 test('2.76-SinDemo_ComoHoy', async () => {
   const S = SERVER();
   const D = DEMO();

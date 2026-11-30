@@ -13,7 +13,7 @@ uses them by hand.
 **What agent-skills distributes is something else**: each `bmad-*` folder is pinned,
 one by one, by commit of the BMAD repo and by git tree hash in the harness's third-party manifest,
 `scripts/publishing/third-party-skills.json` (`third_party` entries with `from: bmad-code-org-bmad-method@…`), and
-`tycon-create-story` appears as derived (it has the team's changes). The manifest is the only source: this guide does not
+`tycon-create-story` and `tycon-create-epics` appear as derived (they have the team's changes). The manifest is the only source: this guide does not
 repeat which BMAD snapshot it is; it is read there, and `node scripts/publishing/third-party-coverage.js` checks that the tree of
 each folder is the declared one.
 

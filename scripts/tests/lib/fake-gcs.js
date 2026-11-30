@@ -65,6 +65,8 @@ function firmaEsperada(req, u, secreto) {
  *   pisar        lo que contesta un PUT SIN precondición de un objeto que ya está: 'AccessDenied' (la cuenta no puede
  *                borrar) u 'ok' (lo pisa)
  *   json         la respuesta del listado JSON: 'ok', '401', '403' o '404'
+ *   mediaPor     { '<parte del nombre del objeto>': '401' | '403' | '500' }: lo que contesta la bajada de ese objeto; los
+ *                demás siguen `media`
  *   media        la respuesta a la bajada de un objeto (?alt=media): 'ok', '401', '403', '500' o 'inflado' (sirve 32 MB
  *                para un objeto listado con pocos bytes, como la transcodificación de un objeto con Content-Encoding gzip;
  *                `servidos` cuenta lo que llegó a escribir)
@@ -134,6 +136,8 @@ function crear({ bucket, accessId, secreto, token = 'token-de-prueba' }) {
           res.on('close', () => { i = 32; });
           return dar();
         }
+        const propio = Object.entries(modo.mediaPor || {}).find(([parte]) => nombre.includes(parte));
+        if (propio) return jsonError(res, Number(propio[1]));
         if (modo.media !== 'ok') return jsonError(res, Number(modo.media));
         const o = objetos.get(nombre);
         if (!o) return jsonError(res, 404);

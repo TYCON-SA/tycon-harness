@@ -44,7 +44,23 @@ If something goes wrong during execution or the plan's assumptions do not hold �
 
 Delegate to subagents when the work is wide and independent —searching for a pattern across the whole codebase or several repos, parallel audits— or when reading it in the main thread would fill it with material that is not used afterwards (the subagent returns the summary, not the 500 lines it read). A few reads or searches are done directly, in parallel, without a subagent. Concurrency cap, because of machine load: `test-execution-discipline.md`, rule 4.
 
-**Rule:** one task per subagent, with the why and the return format in the request. Do not delegate "fix the bug" — delegate "find every place where X is called and give me the list".
+A subagent the agent opens on its own (ad hoc) is justified by one of these three reasons:
+
+1. **Exploration, reading or an audit whose material would fill the main thread** and is not used afterwards: the
+   subagent returns the summary. A few small searches or reads are done directly (with a code index, the index first).
+2. **Writers on separate parts**: two or more large tasks that touch different files and do not depend on each other.
+   If they write at the same time, each one with `isolation: worktree` (`git-worktrees.md`).
+3. **Verifier of a high-risk change**: what `pipeline.js risk-class` marks delicate (production, migrations, controls,
+   security, concurrency) or something that is not easy to undo.
+
+Without a reason, the work stays in the main thread: every subagent loads tens of thousands of tokens before reading
+anything. What a pipeline step, a skill, another guide or the person asks to open does not count here: it is still
+mandatory. A long session is not handed off to a subagent: the hand-off is written down and work goes on in a new
+session.
+
+**Rule:** one task per subagent. The text it receives starts with its reason (`Reason: exploration`, `Reason: separate
+writers` or `Reason: verify high risk`) and goes on with the task and the return format. Do not delegate "fix the bug" —
+delegate "find every place where X is called and give me the list".
 
 ### 2.3 Continuous Self-Improvement
 

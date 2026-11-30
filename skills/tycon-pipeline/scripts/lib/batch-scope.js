@@ -340,7 +340,8 @@ const comoPatron = (p) => new RegExp(`^${p.replace(/[.+^${}()|[\]\\]/g, '\\$&').
   .replace(/\u0002/g, '(?:.*/)?').replace(/\u0001/g, '.*')}(/.*)?$`);
 
 /**
- * Las dos señales, como aviso (nunca cambian el riesgo, la delicada ni el pase): «ninguna prueba lo ataja» (un archivo
+ * Las dos señales, como aviso (no cambian el riesgo ni el pase; la concurrencia, además, hace delicada la historia en
+ * `computeDelicate` de pipeline-risk.js, que mira también el contenido): «ninguna prueba lo ataja» (un archivo
  * de código a modificar que ningún archivo de prueba del árbol nombra, por su nombre sin extensión; nunca se miran
  * `specs/qa/` ni `.advisors/`) y concurrencia (la parte toca una ruta que el repo declara en `concurrency_paths:`; sin
  * declaración, nada: no se mira el contenido). Con una parte válida, miran la parte; sin ella, la historia entera.
@@ -412,4 +413,4 @@ function gitDe(repo, args) {
   return require('child_process').execFileSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000 }).trim();
 }
 
-module.exports = { sinPunto, renglonesDeLista, esRegistroDeCorrida, tandasQueNombran, filasQueNombran, normRuta, validarParte, parteMedible, huellaDeLaLista, sensibleDeclarado, esCodigoDeParte, volverAlPlan, planEsperaPersona, cierreDelPlanDelegado, frenoDelCierre, senales, rutasDeConcurrencia };
+module.exports = { sinPunto, renglonesDeLista, esRegistroDeCorrida, tandasQueNombran, filasQueNombran, normRuta, validarParte, parteMedible, huellaDeLaLista, sensibleDeclarado, esCodigoDeParte, volverAlPlan, planEsperaPersona, cierreDelPlanDelegado, frenoDelCierre, senales, rutasDeConcurrencia, comoPatron };

@@ -943,6 +943,12 @@
       "requiere": []
     },
     {
+      "__nota": "F18: las épicas del arnés (tycon-create-epics, derivada de la de BMAD 6): deja el mapa y cada historia en backlog, con el registro que lee tycon-create-story; el número no se repite; encuentra los documentos de BMAD 6 y 7; acreditada.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-create-epics/scripts/tests/create-epics.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/backfill-discovery.test.js",
       "requiere": []
@@ -5737,6 +5743,12 @@
       "__nota": "la limpieza diferida de Windows le pregunta a las tareas programadas UNA vez por limpieza y con tope de 10 s (antes, una vez por carpeta con 20 s cada una: minutos en la actualización aparte del arranque); lo que no se pudo saber no se borra. Un schtasks de juguete en el PATH; unos 11 segundos.",
       "raiz": "arnes",
       "ruta": "tests/release-cleanup-tasks.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "A313: la salud compila los hooks de Node en un solo proceso (en Windows, de a uno eran ~14 s); un hook roto sigue siendo falla con el mensaje de node --check, y un módulo ES sano no lo es. Archivos de juguete en una carpeta temporal; menos de 1 segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/health-one-go.test.js",
       "requiere": []
     },
     {

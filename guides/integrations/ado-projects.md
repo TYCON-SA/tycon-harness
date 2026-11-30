@@ -29,7 +29,7 @@ era manual (web de ADO + copiar el id al frontmatter).
 
 ## Creación automática del WI — cómo funciona
 
-1. El dev crea una story con `tycon-create-story` / `bmad-create-epics-and-stories` /
+1. El dev crea una story con `tycon-create-story` /
    `gds-create-story`, o a mano.
 2. El hook `PostToolUse` (matcher `Write`) `on-story-create.js` detecta —**por contenido,
    no por path**— una story Mary+GOLD recién creada sin `ado_work_item:` y emite un
