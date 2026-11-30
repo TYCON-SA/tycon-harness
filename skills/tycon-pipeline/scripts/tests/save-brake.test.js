@@ -23,7 +23,10 @@ const SCRIPTS = path.join(__dirname, '..');
 // el árbol, el freno de paquetes frena todo lo que esta suite lanza. La suite fija el valor del perfil del equipo, en
 // este proceso y en todo lo que lanza (antes de SIN_SESION, que copia el entorno al cargar).
 process.env.TYCON_PACKS_DEFAULT = 'all';
-const HOOK = path.join(SCRIPTS, 'on-pre-commit.js');
+// El gancho y el tope de los que corren de a varios (`ganchos`). Las dos variables son sólo para
+// save-brake-hook-cap.test.js, que prueba el tope con un gancho de juguete que no termina.
+const HOOK = process.env.TYCON_SAVE_BRAKE_TEST_HOOK || path.join(SCRIPTS, 'on-pre-commit.js');
+const TOPE_DEL_GANCHO_MS = Number(process.env.TYCON_SAVE_BRAKE_TEST_HOOK_MS) > 0 ? Number(process.env.TYCON_SAVE_BRAKE_TEST_HOOK_MS) : 60000;
 const MARKER = path.join(SCRIPTS, 'marker.js');
 const BRAKE_LIB = path.join(SCRIPTS, 'lib', 'save-brake.js');
 
@@ -131,26 +134,45 @@ function gancho(h, command, o) {
 }
 // Cuántos ganchos corren a la vez en `ganchos`: los núcleos menos dos, entre 1 y 4.
 const A_LA_VEZ = Math.max(1, Math.min(4, (os.availableParallelism ? os.availableParallelism() : os.cpus().length) - 2));
-/** El mismo gancho, sin esperarlo: el proceso es el mismo, con el mismo evento, el mismo ambiente y el mismo tope. */
+/** Mata un proceso y lo que lanzó: su grupo en Unix (el gancho se lanza como cabeza de grupo), su árbol en Windows. */
+function matarConSuGrupo(p) {
+  try {
+    if (process.platform === 'win32') spawnSync('taskkill', ['/pid', String(p.pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+    else process.kill(-p.pid, 'SIGKILL');
+  } catch (_) { /* ya terminó */ }
+}
+/**
+ * El mismo gancho, sin esperarlo: el proceso es el mismo, con el mismo evento y el mismo ambiente. Al tope
+ * (`TOPE_DEL_GANCHO_MS`, 60 s) se mata con su grupo y el resultado trae `colgado`.
+ */
 function ganchoSinEsperar(h, command, o) {
   const { args, input, opciones } = lanzamiento(h, command, o);
+  const { timeout: _tope, ...resto } = opciones;
   return new Promise((resolve) => {
-    const p = spawn(process.execPath, args, opciones);
+    const p = spawn(process.execPath, args, { ...resto, detached: process.platform !== 'win32', windowsHide: true });
     let stdout = '';
     let stderr = '';
+    let colgado = false;
+    const tope = setTimeout(() => { colgado = true; matarConSuGrupo(p); }, TOPE_DEL_GANCHO_MS);
     p.stdout.setEncoding('utf8').on('data', (c) => { stdout += c; });
     p.stderr.setEncoding('utf8').on('data', (c) => { stderr += c; });
     // el gancho puede salir sin leer toda la entrada: eso no es una falla de la prueba
     p.stdin.on('error', () => {});
-    p.on('error', () => resolve({ status: null, stderr, stdout }));
-    p.on('close', (status) => resolve({ status, stderr, stdout }));
+    const fin = (status) => {
+      clearTimeout(tope);
+      // lo que el gancho lanzó y quedó vivo en su grupo tampoco sobrevive al caso
+      if (colgado) matarConSuGrupo(p);
+      resolve(colgado ? { status, stderr, stdout, colgado: true } : { status, stderr, stdout });
+    };
+    p.on('error', () => fin(null));
+    p.on('close', (status) => fin(status));
     p.stdin.end(input);
   });
 }
 /**
  * Varios ganchos contra el mismo estado, `A_LA_VEZ` por vez; los resultados en el orden de `lista` (`[comando, opciones]`).
  * Sólo para los que no cambian lo que lee el siguiente: el gancho de estos casos no commitea, no empuja ni toca el
- * marcador, y cada uno se afirma igual que si hubiera corrido solo.
+ * marcador, y cada uno se afirma igual que si hubiera corrido solo. Si alguno llegó al tope, el caso da rojo diciendo cuál.
  */
 async function ganchos(h, lista) {
   const out = new Array(lista.length);
@@ -162,6 +184,8 @@ async function ganchos(h, lista) {
     }
   };
   await Promise.all(Array.from({ length: Math.min(A_LA_VEZ, lista.length) }, trabajador));
+  const colgados = lista.filter((_, k) => out[k].colgado).map(([cmd]) => `«${cmd}»`);
+  if (colgados.length) throw new Error(`el gancho no terminó en ${TOPE_DEL_GANCHO_MS} ms y se mató con su grupo: ${colgados.join(', ')}`);
   return out;
 }
 function guion(script, h, args, { cwd, sid = SID, env = {} } = {}) {
