@@ -50,17 +50,17 @@ A subagent the agent opens on its own (ad hoc) is justified by one of these thre
    subagent returns the summary. A few small searches or reads are done directly (with a code index, the index first).
 2. **Writers on separate parts**: two or more large tasks that touch different files and do not depend on each other.
    If they write at the same time, each one with `isolation: worktree` (`git-worktrees.md`).
-3. **Verifier of a high-risk change**: what `pipeline.js risk-class` marks delicate (production, migrations, controls,
-   security, concurrency) or something that is not easy to undo.
+3. **Verifier of a high-risk change**: within a run, what `pipeline.js risk-class` marks delicate; outside a run, what
+   `automatic-reviews.en.md` §«Delicate or routine» lists. Also something that is not easy to undo.
 
 Without a reason, the work stays in the main thread: every subagent loads tens of thousands of tokens before reading
-anything. What a pipeline step, a skill, another guide or the person asks to open does not count here: it is still
-mandatory. A long session is not handed off to a subagent: the hand-off is written down and work goes on in a new
-session.
+anything. What a pipeline step, a skill, another guide or the person asks to open does not count here. A long session
+is not handed off to a subagent: the hand-off is written down (what was done, what is left and where the files are)
+and work goes on in a new session.
 
-**Rule:** one task per subagent. The text it receives starts with its reason (`Reason: exploration`, `Reason: separate
-writers` or `Reason: verify high risk`) and goes on with the task and the return format. Do not delegate "fix the bug" —
-delegate "find every place where X is called and give me the list".
+**Rule:** one task per subagent. The text an ad hoc subagent receives starts with its reason, as written:
+`Reason: exploration`, `Reason: writers` or `Reason: verification`. It goes on with the task and the return format.
+Do not delegate "fix the bug" — delegate "find every place where X is called and give me the list".
 
 ### 2.3 Continuous Self-Improvement
 
