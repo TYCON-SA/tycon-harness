@@ -26,7 +26,7 @@
 #   Sin laboratorio (el servidor de juguete no arranca o su git no contesta, como en Windows): el último renglón dice
 #   «⏭ harness-release.test.sh: NO MEDIDO — <motivo>» y sale 77, sin contar ningún caso como rojo.
 #
-# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|HP|VC]
+# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|HP|VC|AP]
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
@@ -671,6 +671,30 @@ PY
   harness_release startup >/dev/null 2>&1
   [ -d "$apartada" ] && ok "nombrada por settings.json: no se borra" || mal "se borró una carpeta que un enchufe nombra"
   grep -q "no se borra: lo nombra" "$(LOG)" && ok "y el registro dice quién la nombra" || mal "el registro no lo dice"
+  kill "$LAB_RELEASE_PROCESS" 2>/dev/null
+fi
+
+# ───────────────────────────────────────────── AP ─────────────────────────────────────────────
+if corre AP; then
+  echo "AP · el arranque que aplica una versión nueva corre el aplicador UNA vez (en Windows cada vuelta cuesta minutos)"
+  harness_lab_create "$BASE/labap" || no_medido
+  harness_lab_release_server || no_medido
+  harness_lab_publish_stable 2026.10.07.1
+  instala latest
+  harness_lab_publish_stable 2026.10.07.2
+  reg="$(find "$LAB_HOME" -name lab-applier.log -print 2>/dev/null | head -1)"
+  antes_ap="$(grep -c '^run check=0' "$reg" 2>/dev/null)"; antes_ap="${antes_ap:-0}"
+  harness_release startup >/dev/null 2>&1
+  despues_ap="$(grep -c '^run check=0' "$reg" 2>/dev/null)"; despues_ap="${despues_ap:-0}"
+  [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && ok "el arranque aplicó la 2026.10.07.2" || mal "el arranque no aplicó la .2: $(estado "d['version']['number']")"
+  [ "$((despues_ap - antes_ap))" = 1 ] && ok "el aplicador corrió una vez en ese arranque" || mal "el aplicador corrió $((despues_ap - antes_ap)) veces en el arranque que aplicó la versión nueva"
+  [ -n "$(estado "d.get('last_apply')")" ] && ok "el estado anota la hora del aplicador" || mal "el estado no anota last_apply"
+  [ "$(estado "d.get('last_health_version')")" = 2026.10.07.2 ] && ok "la salud de la versión nueva quedó anotada" || mal "la salud no quedó anotada: $(estado "d.get('last_health_version')")"
+  # sin versión nueva, el arranque sigue corriendo el aplicador (lo que hacía siempre)
+  antes_ap="$despues_ap"
+  harness_release startup --force >/dev/null 2>&1
+  despues_ap="$(grep -c '^run check=0' "$reg" 2>/dev/null)"; despues_ap="${despues_ap:-0}"
+  [ "$((despues_ap - antes_ap))" = 1 ] && ok "sin versión nueva, el arranque corre el aplicador una vez" || mal "sin versión nueva corrió $((despues_ap - antes_ap)) veces"
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 

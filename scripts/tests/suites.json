@@ -5734,6 +5734,12 @@
       "requiere": []
     },
     {
+      "__nota": "la limpieza diferida de Windows le pregunta a las tareas programadas UNA vez por limpieza y con tope de 10 s (antes, una vez por carpeta con 20 s cada una: minutos en la actualización aparte del arranque); lo que no se pudo saber no se borra. Un schtasks de juguete en el PATH; unos 11 segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/release-cleanup-tasks.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.26, tanda F1 (T55): el freno antes de publicar disparado por un `git push` DE VERDAD, con la carpeta global de hooks puesta como git la pone (scripts/hooks/git-pre-push-global.sh). Mira el efecto: la ref remota no cambia. Desde un clon recién hecho; con un pre-push propio que acepta y que rechaza; un repo que no es del arnés (misma salida que sin hook); sin el guion y sin node; una rama que trae su propio freno saboteado. Unos 10 segundos.",
       "raiz": "arnes",
       "ruta": "tests/githook-pre-push.test.sh",
