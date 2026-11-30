@@ -46,7 +46,7 @@ const CASOS = {
     },
   },
   'pr-auto-complete-guard.js': {
-    'lector-de-merge-no-carga': (L) => L.correr(AUTO_COMPLETE, bash('gh pr merge 5 --merge', L.dir), { extra: L.sinModulo('gh-pr\\.js$') }),
+    'lector-de-merge-no-carga': (L) => L.correr(AUTO_COMPLETE, bash('gh pr merge 5 --merge', L.dir), { extra: L.sinModulo('integrations/github/scripts/command-reader\\.js$') }),
   },
   'session-cap-guard.js': {
     'entrada-ilegible-con-claude': (L) => L.correr(SESSION_CAP, 'claude --bg x'),

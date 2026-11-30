@@ -383,10 +383,54 @@
       "guion": "on-bash-write-gate.js",
       "spec": "tycon-pipeline/scripts/on-bash-write-gate.js",
       "evento": "PreToolUse",
-      "matcher": "Bash|PowerShell",
+      "matcher": "Bash|PowerShell|Monitor",
       "clase": "calidad",
       "como_frena": "codigo-2",
       "entrada_tipica": "rm specs/a.md"
+    },
+    {
+      "guion": "on-bash-write-after.js",
+      "spec": "tycon-pipeline/scripts/on-bash-write-after.js",
+      "evento": "PreToolUse",
+      "matcher": "Bash|PowerShell|Monitor|Edit|Write|MultiEdit|NotebookEdit",
+      "clase": "calidad",
+      "como_frena": "codigo-2",
+      "entrada_tipica": "touch x",
+      "llama": [
+        "git"
+      ],
+      "salidas_1_a_proposito": [],
+      "reloj_propio_ms": null,
+      "timeout_del_instalador": null,
+      "lanzador": null,
+      "plataformas": {
+        "mac": true,
+        "linux": true,
+        "windows": true
+      },
+      "limites": [
+        "en Codex no se registra: sus ediciones llegan como apply_patch (asimetría declarada en adapters/codex/hooks.json)"
+      ],
+      "owner": {},
+      "fail_closed_today": [],
+      "fail_closed_new": [],
+      "fuera_de_la_matriz": [
+        {
+          "camino": "sesion-frenada-por-una-mirada-fallida",
+          "dispara": "un comando anterior no se pudo mirar: la sesión corre sólo lo que lee",
+          "suite": "tycon-pipeline/scripts/tests/bash-write-after.test.js",
+          "motivo": "sólo frena con el modo que deshace (TYCON_WRITE_AFTER_MODE=undo), que no es el de la instalación: lo prueba su suite"
+        },
+        {
+          "camino": "sin-donde-guardar-la-foto",
+          "dispara": "no se puede anotar el inicio ni guardar la foto de antes del comando",
+          "suite": "tycon-pipeline/scripts/tests/bash-write-after.test.js",
+          "motivo": "sólo frena con el modo que deshace (TYCON_WRITE_AFTER_MODE=undo), que no es el de la instalación: lo prueba su suite"
+        }
+      ],
+      "modos_que_no_aplican": {
+        "without-jq-or-node": "es un guion de Node: sin node lo cubre «sin node»"
+      }
     },
     {
       "salidas_1_a_proposito": [],
