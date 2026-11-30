@@ -248,7 +248,8 @@ function scan({ home = os.homedir(), harnessRoot = path.resolve(__dirname, '..',
   return { fecha: new Date(now).toISOString().slice(0, 10), days, idleDays, avisos: avisos({ claude, harnessRoot, now, days, idleDays }), memoria: memoria({ claude, harnessRoot }), pruebas: pruebas({ harnessRoot }) };
 }
 
-const celda = (s) => String(s).replace(/\|/g, '\\|').replace(/\n/g, ' ');
+// una celda de tabla: primero la barra invertida (si no, «\|» quedaría como una invertida escapada y un corte de columna)
+const celda = (s) => String(s).replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\n/g, ' ');
 function render(r) {
   const l = [`# Poda del mes — ${r.fecha}`, '',
     'Informe de sólo lectura: propone candidatos con el criterio con que se retiran las reglas de los revisores (no dispara, da ruido, otra lo cubre). **Nada sale solo: decide el dueño, uno por uno**, y lo retirado se anota con fecha y motivo.', '',
@@ -295,4 +296,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { scan, render, rotulo, renglones };
+module.exports = { scan, render, rotulo, renglones, celda };

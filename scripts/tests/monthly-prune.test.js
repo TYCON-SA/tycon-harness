@@ -159,3 +159,11 @@ test('T5 el informe: escribe sólo su archivo, dice la regla de decisión y no t
   assert.strictEqual(fs.readFileSync(path.join(home, '.claude/projects/-repo/memory/vieja.md'), 'utf8'), antes, 'no borra ni cambia la nota');
   assert.ok(fs.existsSync(path.join(harnessRoot, 'scripts/hooks/aviso-mudo.js')), 'no saca el gancho');
 });
+
+// 🔴 Falla con: una celda que escapa la barra vertical pero no la invertida (alerta de CodeQL del #2080): «a\|b» quedaba
+// «a\\|b», que el markdown lee como una barra invertida escapada seguida de un corte de columna
+test('T6 las celdas del informe escapan primero la barra invertida y después la vertical', () => {
+  const { celda } = require(TOOL);
+  assert.strictEqual(celda('a\\|b'), 'a\\\\\\|b');
+  assert.strictEqual(celda('c:\\x|y\nz'), 'c:\\\\x\\|y z');
+});
