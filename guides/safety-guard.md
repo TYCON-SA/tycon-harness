@@ -133,18 +133,19 @@ suyas (en Codex, su archivo). `TYCON_NO_DENY_RULES=1` no las suma, y en Codex sa
 
 ## Cuando un freno no alcanza a decidir
 
-La regla: un freno que no alcanzó a decidir no deja pasar. Hoy la cumplen dos de los doce frenos de consola; los otros
-diez no tienen reloj propio y, si se cuelgan, Claude Code los corta al vencer el tope de la herramienta y el comando
-corre. El freno de producción va aparte, en la configuración administrada: tiene su reloj, y si su gancho falla el
+La regla: un freno que no alcanzó a decidir no deja pasar. Hoy la cumplen cinco de los doce frenos de consola, los que
+protegen lo que no se deshace. Los otros siete no tienen reloj propio: si se cuelgan, Claude Code los corta al vencer
+el tope de la herramienta y el comando corre. El reloj cuesta un hilo por comando: unos 20 ms más en cada freno, medido
+en una Mac. El freno de producción va aparte, en la configuración administrada: tiene su reloj, y si su gancho falla el
 comando no corre ([producción con permiso](production-with-permission.md)).
 
 | Freno | Reloj propio | Si se traba |
 |---|---|---|
-| `on-pre-commit.js` | No | Pasa a los 600 s |
+| `on-pre-commit.js` | 20 s (`TYCON_PRE_COMMIT_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `pr-one-per-repo-guard.js` | No | Pasa a los 600 s |
-| `pr-auto-complete-guard.js` | No | Pasa a los 600 s |
+| `pr-auto-complete-guard.js` | 20 s (`TYCON_PR_AUTO_COMPLETE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `session-cap-guard.js` | No | Pasa a los 600 s |
-| `public-push-guard.js` | No | Pasa a los 600 s |
+| `public-push-guard.js` | 60 s | Frena en su terreno (un `gh` que publica o un `push`) y deja pasar fuera de él |
 | `on-bash-write-gate.js` | 20 s (`TYCON_BASH_GATE_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `safety-guard-pre.sh` | 20 s (`TYCON_SAFETY_TIMEOUT_S`, de 1 a 50) | Frena y pide reintentar |
 | `test-scope-guard-pre.sh` | No | Pasa a los 600 s |
