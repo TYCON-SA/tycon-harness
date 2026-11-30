@@ -6,8 +6,8 @@
  *
  * Sale de lo que ya se registra; no escribe nada en la carpeta de estado:
  *   · git de cada repo medido: los merges de pedidos en main (el número y la rama salen del mensaje del merge, el de
- *     GitHub o el de Azure DevOps), las constancias de cambio de control que agregó cada pedido
- *     (`.github/control-changes/*.json`, campo `by`) y las reversiones (un commit posterior con «This reverts commit
+ *     de cada plataforma), las constancias de cambio de control que agregó cada pedido
+ *     (las carpetas que nombra control-change-prints.js, campo `by`) y las reversiones (un commit posterior con «This reverts commit
  *     <sha>» sobre el merge o sobre un commit del pedido). Límite: un merge que corrige o deshace a mano, sin ese
  *     mensaje, no se ve.
  *   · `signatures.jsonl` (scripts/lib/signature-log.js): las firmas.
@@ -56,7 +56,9 @@ const { transcriptIndex } = require(path.join(__dirname, '..', 'lib', 'session-m
 const NO_MEDIDO = 'no medido';
 const VIAS_DEL_DUENO = new Set(['window', 'terminal', 'click', 'message', 'command']);
 const VIAS_DELEGADAS = new Set(['delegation', 'review']);
-const CONSTANCIAS = '.github/control-changes/';
+// dónde viven las constancias lo sabe control-change-prints.js, el mismo que lee el freno de la consola: no se repite acá
+const { CARPETAS: CARPETAS_DE_CONSTANCIAS } = require(path.join(LIB, 'control-change-prints.js'));
+const CONSTANCIAS = CARPETAS_DE_CONSTANCIAS.map((c) => `${c}/`);
 const DUENO = 'dueño';
 // la firma y su ventana se escriben con segundos de diferencia; dos minutos alcanzan y no juntan firmas distintas
 const MARGEN_VENTANA_MS = 2 * 60 * 1000;
@@ -71,7 +73,7 @@ const MOTIVOS = Object.freeze({
 
 // ── lo que dice un merge y una carpeta ─────────────────────────────────────────────────────────────────────────────
 
-/** `{ numero, rama }` del mensaje de un merge de pedido (GitHub o Azure DevOps), o null si no es uno. */
+/** `{ numero, rama }` del mensaje de un merge de pedido (en las formas que escribe cada plataforma), o null si no es uno. */
 function pedidoDelMensaje(asunto) {
   const s = String(asunto || '');
   let m = /^Merge pull request #?(\d+) from (\S+) into \S+/.exec(s);
@@ -173,7 +175,7 @@ function pedidosDelRepo(repo, { ref, desde, hasta }) {
   }
   // las constancias que agregó cada merge, contra su primer padre
   const agregadas = [];
-  for (const bloque of git(repo, ['log', '--first-parent', '--diff-merges=first-parent', '--diff-filter=A', '--name-only', '--format=%x1e%H', `--since=${desdeGit}`, ref, '--', CONSTANCIAS]).split('\x1e')) {
+  for (const bloque of git(repo, ['log', '--first-parent', '--diff-merges=first-parent', '--diff-filter=A', '--name-only', '--format=%x1e%H', `--since=${desdeGit}`, ref, '--', ...CONSTANCIAS]).split('\x1e')) {
     const [sha, ...archivos] = bloque.split('\n').map((x) => x.trim()).filter(Boolean);
     if (!sha || !porSha.has(sha)) continue;
     for (const a of archivos) agregadas.push({ p: porSha.get(sha), clave: `${sha}:${a}` });
