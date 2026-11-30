@@ -52,15 +52,15 @@ Matriz de triggers: `computeAdvisorSet()` de `pipeline.js` (única fuente). Deta
 - **Regla C**: al terminar CADA iteración, `check-count` y reportar N ejecutados vs expected. Si falta
   alguno → STOP y reportar.
 
-## 🔴 SPAWN-1 — agentes ad-hoc (antes de los revisores)
+## 🔴 SPAWN-1 — agentes ad-hoc
 
-La palanca de costo es abrir MENOS agentes (un spawn cuesta ~60-100K tokens antes de leer nada):
-1. **Índice antes que agente**: con `.codegraph/`, *dónde está X / quién llama a Y / qué rompe Z* se
-   contesta con `codegraph_*`. No se spawnea un agente de búsqueda en un repo indexado.
-2. **Ningún agente arranca en cero**: recibe el material masticado (digest de la story, archivos, convenciones).
-3. **Modelo por tarea**: buscar → `models.helpers` de `start` (o `haiku`); juzgar → el de la sesión.
-4. **Tope por fase**: >5 agentes ad-hoc en una fase → parar y justificar (`on-advisor-run.js` avisa;
-   `TYCON_ADHOC_SPAWN_WARN`, apagable con `TYCON_SPAWN_GOVERNANCE=0`).
+Un agente ad-hoc (no lo pide un paso, una skill, una guía ni la persona) lleva al empezar su texto
+uno de los tres motivos de `guides/workflow-orchestration.md` §2.2 (exploración que llena el hilo, escritores aparte, verificar un riesgo alto)
+(`Motivo: …`); sin motivo, va en el hilo (cada spawn: ~60-100K tokens).
+1. **Índice primero**: con `.codegraph/`, se pregunta a `codegraph_*`.
+2. **Nunca en cero**: recibe el digest de la story, los archivos y las convenciones.
+3. **Modelo**: buscar → `models.helpers` de `start` (o `haiku`); juzgar → el de la sesión.
+4. **Tope**: >5 en una fase → parar y justificar (`on-advisor-run.js`, `TYCON_ADHOC_SPAWN_WARN`; `TYCON_SPAWN_GOVERNANCE=0`).
 
 ## Reglas de diseño
 

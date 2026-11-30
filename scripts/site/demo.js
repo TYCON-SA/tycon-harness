@@ -122,7 +122,8 @@ function crearFuentesDemo({ dir, ahora = Date.now, log = () => {}, version = DAT
     const dia = new Date(t).toISOString().slice(0, 10);
     const c = SRC.leerCorridas(dirBuzon);
     delete c._motivo;
-    const corridas = { ...c, fecha: dia };
+    // la lectura guarda su momento, como la del sitio real: la ficha de máquinas dice la hora en que se leyó el buzón
+    const corridas = { ...c, fecha: dia, leido: t };
     const fichas = require('./tabs/cards.js').fichasDelClon({ clon: dirOps, dirBuzon, buzonLeido: corridas.estado === 'medido', ahora: t, log: (l) => log(`fichas: ${l}`) });
     const repos = SRC.leerRepos(dirOps);
     st = {

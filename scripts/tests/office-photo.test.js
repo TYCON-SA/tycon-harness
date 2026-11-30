@@ -1661,3 +1661,18 @@ test('T340 Office_Foto_TraeElTurnoPesado @story-8.234 @ac-16 — la foto dice qu
   const owner = await collect({ home, now: iso, siteUrl: noSite, machine: false });
   assert.strictEqual('turnoPesado' in owner.meta, false);
 });
+
+test('OF-RENGLON Card_CarriesTheStepLine — la tarjeta de una ejecución lleva el renglón de su paso, el mismo de /wip', () => {
+  const renglon = '● Implementar — en curso desde las 10:20';
+  const { data } = buildOffice({
+    wip: wip([
+      { session: 'ConRenglon', status: 'busy', extra: { kind: 'pipeline', current: 'implement', stepLine: renglon } },
+      { session: 'SinRenglon', status: 'busy', extra: { kind: 'pipeline', current: 'implement' } },
+      { session: 'Marcada', status: 'busy', extra: { kind: 'pipeline', current: 'implement', stepLine: renglon, mark: 'en pausa por la persona' } },
+    ]),
+    nowMs: NOW,
+  });
+  assert.strictEqual(byName(data, 'ConRenglon').renglon, renglon);
+  assert.strictEqual('renglon' in byName(data, 'SinRenglon'), false, 'sin renglón no se inventa uno');
+  assert.strictEqual('renglon' in byName(data, 'Marcada'), false, 'la marca manda: la tarjeta dice la marca');
+});

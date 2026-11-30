@@ -470,6 +470,13 @@ test('WorkItem_NoPlatform_StepSkippedOneLine @story-8.85 @ac-11', () => {
   assert.strictEqual(b.status, 0);
   assert.strictEqual(b.json.reason, 'sin_credencial');
   assert.match(b.json.summary, /no se tocó.*az login/);
+  // A307: el paso de la noche que no recibió el token: la extensión de Azure DevOps lo dice con otras palabras, y es
+  // falta de credencial, no un rechazo del pedido
+  const sinToken = mundo({ platform: { default: 'azure-devops' } });
+  sinToken.env.TYCON_AZ_WITHOUT_SESSION = 'devops';
+  const c = cli(sinToken, ['work-item', 'close', '--args', JSON.stringify({ repoDir: repo, id: 101, hours: 1 })]);
+  assert.strictEqual(c.status, 0);
+  assert.strictEqual(c.json.reason, 'sin_credencial', c.out);
   // los dos pasos piden a la capa y no llaman a az por su cuenta
   for (const f of ['step-01-start.md', 'close-work-item.md']) {
     const t = fs.readFileSync(path.join(STEPS, f), 'utf8');

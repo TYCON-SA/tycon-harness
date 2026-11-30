@@ -214,6 +214,25 @@ test('T8 4.13-Tab_ListsPendingWithNumbersAndSuggestion @story-4.13 @ac-9 @ac-10 
   });
 });
 
+// A306: lo que se repitió en una sola persona va en su propio bloque, después de las del equipo, como «¿vale para todos?»
+// 🔴 Falla con: mezclarla con las del equipo, no preguntar si vale para todos, o contar máquinas donde la noche contó personas.
+test('A306d Tab_OnePersonListApart_AsksIfForEveryone', async () => {
+  const UNA = prop(H6, { veces: 4, maquinas: 2, personas: 1, alcance: 'persona', redaccion: REGLA('cuando se arma la imagen', 'usar la caché') });
+  await conSitio({ ops: { [`inbox/instincts/propuestas/${H6}.json`]: json(UNA) } }, async ({ pagina, modelo, seccion }) => {
+    const m = cuerpo(await modelo());
+    const p6 = m.pendientes.find((p) => p.huella === H6);
+    assert.deepStrictEqual([p6.alcance, p6.personas], ['persona', 1]);
+    assert.strictEqual(m.pendientes.find((p) => p.huella === H1).alcance, 'equipo', 'sin alcance (de antes) es del equipo');
+    assert.strictEqual(m.pendientes[m.pendientes.length - 1].huella, H6, 'las de una persona, al final');
+    const s = seccion((await pagina()).texto);
+    const bloque = s.indexOf('¿Vale para todos?');
+    assert.ok(bloque > 0, 'su bloque, con la pregunta');
+    assert.ok(s.indexOf('patron a000000003') < bloque && bloque < s.indexOf(`patron ${H6}`), 'después de las del equipo');
+    assert.match(s, /De 1 persona, 4 veces/, 'cuenta personas');
+    assert.match(s, /En 3 máquinas, 5 veces/, 'una de antes, sin personas, sigue contando máquinas');
+  });
+});
+
 // ── T9 los estados ─────────────────────────────────────────────────────────────────────────────────────────────────────
 test('T9 4.13-Tab_StatesNotConfusedWithEmpty @story-4.13 @ac-9 — sin carpeta, apagado, no medido y un archivo ilegible: cuatro textos, ninguno una lista vacía', async () => {
   await conSitio({}, async ({ ops, modelo, pagina, seccion }) => {

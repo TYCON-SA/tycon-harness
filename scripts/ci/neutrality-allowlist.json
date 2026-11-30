@@ -31,7 +31,7 @@
     {"path":"pipelines/operations/examples/repos.json","ceiling":1,"reason":"pipeline de Azure del repo de operaciones o su ejemplo; su par de GitHub vive en pipelines/operations/github/"},
     {"path":"pipelines/operations/examples/sources.json","ceiling":1,"reason":"pipeline de Azure del repo de operaciones o su ejemplo; su par de GitHub vive en pipelines/operations/github/"},
     {"path":"pipelines/operations/instinct-proposals.yml","ceiling":1,"reason":"pipeline de Azure del repo de operaciones o su ejemplo; su par de GitHub vive en pipelines/operations/github/"},
-    {"path":"pipelines/operations/production-watch.yml","ceiling":14,"reason":"pipeline de Azure del repo de operaciones o su ejemplo; su par de GitHub vive en pipelines/operations/github/"},
+    {"path":"pipelines/operations/production-watch.yml","ceiling":15,"reason":"pipeline de Azure del repo de operaciones o su ejemplo; su par de GitHub vive en pipelines/operations/github/. 15: el token de la corrida también llega al paso del vigilante, que pide las tareas de los «Arreglar» (A307)"},
     {"path":"pipelines/operations/README.md","ceiling":3,"reason":"pipeline de Azure del repo de operaciones o su ejemplo; su par de GitHub vive en pipelines/operations/github/"},
     {"path":"pipelines/operations/runs-review.yml","ceiling":2,"reason":"pipeline de Azure del repo de operaciones o su ejemplo; su par de GitHub vive en pipelines/operations/github/"},
     {"path":"pipelines/operations/stage-metrics.yml","ceiling":8,"reason":"pipeline de Azure del repo de operaciones o su ejemplo; su par de GitHub vive en pipelines/operations/github/"},

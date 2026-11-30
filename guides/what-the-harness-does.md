@@ -151,7 +151,7 @@ Cinco etapas y **tres decisiones tuyas antes de la primera línea de código**:
 1  Entender      brainstorming, research      → ¿se entiende el problema?
 2  PRD           create-prd + party-mode      → ⏸ revisás el PRD
 3  Arquitectura  create-architecture          → ⏸ revisás la arquitectura
-4  Stories       épicas → sprints → stories   → ⏸ revisás cada story
+4  Stories       tycon-create-epics → tycon-create-story → ⏸ revisás cada story
 5  Código        el pipeline del recorrido    → el código se revisa contra la story
 ```
 
