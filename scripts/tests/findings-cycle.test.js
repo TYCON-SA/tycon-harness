@@ -1432,6 +1432,14 @@ test('A307a Pedido_SinPermiso_DiceElMotivoYReintenta', async () => {
   const login = plataforma(() => ({ ok: false, reason: 'rechazado', detail: 'ERROR: Before you can run Azure DevOps commands, you need to run the login command(az login if using AAD/MSA identity else az devops login if using PAT token) to setup credentials.' }));
   await cycle.pedirTrabajo({ base: otra2.base, fuente: 'ejecuciones', operations: otra2.operations, run: login.run });
   assert.strictEqual(fichaEj(otra2.base, otra2.ej.id).pedido_motivo, 'sin-permiso');
+  // los rechazos de permiso de Azure DevOps en inglés (el pase adversarial): también son sin permiso
+  for (const detail of ['TF401027: You need the Create work items permission(s) for the area path to perform this action.',
+    'Access Denied: lead needs the following permission(s) on the resource to perform this action',
+    'VS403403: The Personal Access Token used has expired.', 'Operation returned a HTTP 401 error.', 'Authentication failed for user']) {
+    const o = opsConArreglos();
+    await cycle.pedirTrabajo({ base: o.base, fuente: 'ejecuciones', operations: o.operations, run: plataforma(() => ({ ok: false, reason: 'rechazado', detail })).run });
+    assert.strictEqual(fichaEj(o.base, o.ej.id).pedido_motivo, 'sin-permiso', detail);
+  }
 });
 
 // Pedido_TopePorNoche (A307)
@@ -1470,6 +1478,29 @@ test('A307b Pedido_TopePorNoche_LosDemasEsperan', async () => {
   const lsp = DS.lineaFichas('ejecuciones', path.join(sp.base, 'inbox', 'runs-review'), '2026-10-25');
   assert.match(lsp, / · pedido sin crear 1 \(sin permiso 1\)$/, lsp);
   assert.deepStrictEqual(DS.fichasDeLaConstancia({ fichas: [lsp] }), [lsp]);
+});
+
+// Pedido_TopePorNoche_LasQueEsperanVanPrimero (A307, el pase adversarial)
+// 🔴 Falla con: que tres fichas que la plataforma rechaza cada noche por algo propio ocupen el tope para siempre y las que
+//    esperan por el tope no entren nunca.
+test('A307c Pedido_TopePorNoche_LasQueEsperanVanPrimero', async () => {
+  const { base, ej, operations } = opsConArreglos();
+  const ids = [ej.id];
+  for (let i = 0; i < 4; i += 1) {
+    const f = { ...cycle.nuevaFicha({ fuente: 'ejecuciones', causa: `RR-T${i}`, nombre: `Otra ${i}`, hoy: '2026-10-21' }), veredicto: 'arreglo', apariciones: 1 };
+    fs.writeFileSync(path.join(base, 'inbox', 'runs-review', 'promoted', `${f.id}.yaml`), cycle.serializar(f));
+    ids.push(f.id);
+  }
+  // la plataforma rechaza siempre a las tres que se pidieron la primera noche, y acepta a las demás
+  const primera = plataforma(() => ({ ok: false, reason: 'rechazado', detail: 'exige campos que el pedido no trae' }));
+  await cycle.pedirTrabajo({ base, fuente: 'ejecuciones', operations, run: primera.run });
+  const rechazadas = new Set(primera.pedidos.map((p) => p.args.tags.find((t) => t.startsWith('arnes:')).slice(6)));
+  assert.strictEqual(rechazadas.size, 3);
+  const segunda = plataforma((n, args) => (rechazadas.has(args.tags.find((t) => t.startsWith('arnes:')).slice(6))
+    ? { ok: false, reason: 'rechazado', detail: 'exige campos que el pedido no trae' } : { ok: true, value: { id: 970 + n, assigned: 'lead@acme.example' } }));
+  await cycle.pedirTrabajo({ base, fuente: 'ejecuciones', operations, run: segunda.run });
+  const esperaban = ids.filter((id) => !rechazadas.has(id));
+  assert.ok(esperaban.every((id) => Number.isInteger(fichaEj(base, id).pedido)), 'las que esperaban por el tope entran la noche siguiente');
 });
 
 // Pedido_AsignadoAlResponsable @story-4.11 @ac-25 (el vigilante)

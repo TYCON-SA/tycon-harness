@@ -790,7 +790,7 @@ const SIN_CONFIGURAR = ['sin_plataforma'];
 // De qué clase es un rechazo, por el detalle que da la plataforma: una lista cerrada. El renglón dice la clase, nunca el
 // texto. El orden importa: «el tipo X exige campos» es de campos.
 const CLASES_DE_RECHAZO = [
-  ['permiso', /need to run the login command|az login|unauthori[sz]ed|forbidden|not authorized|TF400813|sin permiso|credencial/i],
+  ['permiso', /need to run the login command|az login|unauthori[sz]ed|forbidden|not authorized|access denied|authentication failed|permission|has expired|\bHTTP 40[13]\b|TF400813|TF401027|VS403403|sin permiso|credencial/i],
   ['campos obligatorios', /\bcampos?\b|\bfields?\b/i],
   ['tipo de tarea', /\btipo\b|work item type|\btype\b/i],
   ['organización', /organizaci[oó]n|organization/i],
@@ -865,6 +865,13 @@ async function pedirTrabajo({ base, fuente, operations, run = null, dir = null, 
     return r;
   }
   const { responsable, destino } = pedidoDeLaNoche(operations);
+  // las que esperaron por el tope van primero: si no, unas fichas que la plataforma rechaza cada noche ocuparían el tope
+  // para siempre. Dentro de cada grupo, por nombre
+  const esperoPorElTope = (nombre) => {
+    try { return /^pedido_motivo:\s*"?tope"?\s*$/m.test(fs.readFileSync(path.join(carpetas.promoted, nombre), 'utf8')); } catch { return false; }
+  };
+  const primero = new Set(nombres.filter(esperoPorElTope));
+  nombres = [...nombres.filter((n) => primero.has(n)), ...nombres.filter((n) => !primero.has(n))];
   let pedidos = 0;
   let esperan = 0;
   for (const nombre of nombres) {
