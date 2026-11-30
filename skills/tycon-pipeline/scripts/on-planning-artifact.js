@@ -31,6 +31,40 @@ const ARTIFACT_NAME_RE = /(ux|design|navigation|architecture|arquitectura|prd|ca
 
 // Lo que se lee de una cabecera: claves de primer nivel, con su valor sin comillas. Sin cabecera, {}.
 // Un comentario de YAML al final del valor (` # …`) no es parte del valor; un BOM al comienzo no es parte de la cabecera.
+/**
+ * La lista blanca de la cabecera. Un renglón sin sangría es una de cuatro cosas: vacío, un comentario, `clave: valor`
+ * simple (la clave sin comillas, pegada a «:»; el valor sin llaves, anclas, alias, etiquetas, directivas ni bloques, y
+ * los corchetes y las comillas cerrados en el mismo renglón) o un ítem `- valor` debajo de una `clave:` vacía. Un
+ * renglón con sangría vale sólo debajo de una `clave:` vacía: es contenido de esa clave (un mapa anidado o una lista de
+ * mapas, como traen las cabeceras reales) y no puede definir una clave de arriba. Cualquier otra forma, como
+ * `{estado: aprobado}`, puede esconder una clave que decide: devuelve ese renglón.
+ */
+function fueraDeLaListaBlanca(lineas) {
+  const simple = (v) => {
+    v = v.replace(/\s+#.*$/, '').trim();
+    if (!v) return true;
+    if (/^[{&*!|>%@`?]/.test(v)) return false;
+    if (v.startsWith('[')) return /\]$/.test(v) && !/[{}]/.test(v);
+    if (/^["']/.test(v)) return /^(["']).*\1$/.test(v);
+    return true;
+  };
+  let abierta = false;
+  for (const l of lineas) {
+    if (!l.trim() || /^\s*#/.test(l)) continue;
+    if (/^\s/.test(l)) { if (abierta) continue; return l; }
+    const m = /^([A-Za-z_][\w-]*):(?:\s(.*))?$/.exec(l);
+    if (m) {
+      if (!simple(m[2] || '')) return l;
+      abierta = !(m[2] || '').replace(/\s+#.*$/, '').trim();
+      continue;
+    }
+    const item = /^-(?:\s(.*))?$/.exec(l);
+    if (item && abierta && simple(item[1] || '')) continue;
+    return l;
+  }
+  return null;
+}
+
 function cabeceraDe(texto) {
   const fm = (String(texto || '').replace(/^﻿/, '').match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1];
   const out = {};
@@ -41,8 +75,11 @@ function cabeceraDe(texto) {
   // mayúsculas o sangría, un espacio antes de «:», un valor en bloque, un ancla, una lista, una comilla sin cerrar): quien
   // decide con ellas falla cerrado
   Object.defineProperty(out, 'ilegibles', { value: new Set(), enumerable: false });
+  // el primer renglón fuera de la lista blanca, o null (`formaRara`, fuera de las claves de la cabecera)
+  Object.defineProperty(out, 'formaRara', { value: null, enumerable: false, writable: true });
   if (!fm) return out;
   const lineas = fm.split(/\r?\n/);
+  out.formaRara = fueraDeLaListaBlanca(lineas);
   for (let i = 0; i < lineas.length; i++) {
     const s = /^(\s*)(["']?)([A-Za-z_][\w-]*)\2(\s*):(.*)$/.exec(lineas[i]);
     const canon = s && SENSIBLES.find((k) => k.toLowerCase() === s[3].toLowerCase());
@@ -160,10 +197,10 @@ function raizDelRepo(p) {
 /**
  * La ruta canónica: absoluta y resuelta como el disco, tramo por tramo. Cada carpeta que existe se resuelve con
  * `realpathSync.native` (los enlaces, y en Mac y Windows las mayúsculas que tiene en el disco), y un «..» sube desde la
- * carpeta real, como lo haría el disco, no desde el texto. Un enlace roto también se sigue, hasta donde apunta: el disco
- * escribe a través de él y crea el archivo allá. Desde el primer tramo que no existe, el resto va como texto.
+ * carpeta real, como lo haría el disco, no desde el texto. Desde el primer tramo que no existe, el resto va como texto:
+ * un enlace roto ahí no llega, porque escribir a través de uno frena antes (`enlaceRoto`).
  */
-function canonica(p, saltos = 0) {
+function canonica(p) {
   const s = String(p);
   const abs = path.isAbsolute(s) ? s : `${process.cwd()}${path.sep}${s}`;
   const raizDelDisco = path.parse(abs).root;
@@ -179,9 +216,6 @@ function canonica(p, saltos = 0) {
       try { actual = fs.realpathSync.native(siguiente); } catch (_e) { actual = siguiente; }
       continue;
     }
-    let enlace = null;
-    try { if (fs.lstatSync(siguiente).isSymbolicLink()) enlace = fs.readlinkSync(siguiente); } catch (_e) { /* no existe */ }
-    if (enlace !== null && saltos < 40) { actual = canonica(path.resolve(actual, enlace), saltos + 1); continue; }
     resto.push(tramo);
   }
   return path.join(actual, ...resto);
@@ -207,6 +241,27 @@ function pasaPorEnlace(p) {
   }
   return false;
 }
+/**
+ * ¿Escribir en esta ruta pasa por un enlace roto dentro de un repo? Se recorre como el disco: cada tramo que existe se
+ * resuelve y un «..» sube desde la carpeta real. A través de un enlace roto el disco escribe y crea el archivo donde
+ * apunta, y no hay forma segura de saber dónde: devuelve ese enlace, o null.
+ */
+function enlaceRoto(p) {
+  const abs = path.resolve(String(p));
+  const raizDelDisco = path.parse(abs).root;
+  let actual = raizDelDisco;
+  for (const tramo of abs.slice(raizDelDisco.length).split(/[\\/]+/).filter(Boolean)) {
+    if (tramo === '.') continue;
+    if (tramo === '..') { actual = path.dirname(actual); continue; }
+    const siguiente = path.join(actual, tramo);
+    let st;
+    try { st = fs.lstatSync(siguiente); } catch (_e) { return null; }
+    if (st.isSymbolicLink() && !fs.existsSync(siguiente)) return raizDelRepo(siguiente) ? siguiente : null;
+    try { actual = fs.realpathSync.native(siguiente); } catch (_e) { return null; }
+  }
+  return null;
+}
+
 const SIN_ENLACES = 'la planificación no admite enlaces: escribí el archivo real';
 
 /**
@@ -216,6 +271,7 @@ const SIN_ENLACES = 'la planificación no admite enlaces: escribí el archivo re
  * (`validationTarget:`) sobre este PRD.
  */
 function motivoDelPrd(filePath, cab, event = {}, zona = null) {
+  if (cab.formaRara) return `no sé leer la cabecera del PRD tal como está escrita (el renglón «${cab.formaRara.trim().slice(0, 80)}»): cada renglón sin sangría va como \`clave: valor\`, un comentario o un ítem \`- valor\` de la clave de arriba`;
   const raras = ilegible(cab, ['estado', 'status']);
   if (raras.length) return `no sé leer ${raras.map((k) => `\`${k}:\``).join(' y ')} de la cabecera tal como está escrito (con comillas, mayúsculas, sangría, en bloque o en lista): escribilo como \`estado: aprobado\`, en un solo renglón`;
   const dudosas = ['estado', 'status'].filter((k) => cab.repetidas.has(k));
@@ -246,6 +302,7 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
     texto = nuevo.filter((l) => l.startsWith('+')).map((l) => l.slice(1)).join('\n');
   }
   const inf = cabeceraDe(texto);
+  if (inf.formaRara) return `no sé leer la cabecera del informe ${cab.validacion} tal como está escrita (el renglón «${inf.formaRara.trim().slice(0, 80)}»): cada renglón sin sangría va como \`clave: valor\`, un comentario o un ítem \`- valor\` de la clave de arriba`;
   const rarasInforme = ilegible(inf, ['validado_por', 'validationTarget']);
   if (rarasInforme.length) return `no sé leer ${rarasInforme.map((k) => `\`${k}:\``).join(' y ')} de la cabecera del informe ${cab.validacion} tal como está escrito: escribilo en un solo renglón`;
   if (inf.repetidas.has('validado_por') || inf.repetidas.has('validationTarget')) return `la cabecera del informe ${cab.validacion} repite \`validado_por:\` o \`validationTarget:\`: no sé cuál vale`;
@@ -383,6 +440,8 @@ function handle(event) {
   // el destino de un `*** Move to:` de Codex: su sección del parche es la del origen, que ya se mira
   if (event.tool_input?.move_from) return null;
   const crudo = String(event.tool_input?.file_path || '').replace(/\\/g, '/');
+  const roto = crudo && enlaceRoto(crudo);
+  if (roto) return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): ${crudo.split('/').pop()} pasa por un enlace roto (${roto}): a través de uno, el disco crea el archivo donde apunta. Escribí el archivo real.` };
   // la ruta del documento, resuelta como el disco: así se decide si es planificación y se compara con el informe
   const filePath = /\.md$/i.test(crudo) ? canonica(crudo).split(path.sep).join('/') : crudo;
   const zonaCruda = zonaDe(path.posix.normalize(crudo));

@@ -633,7 +633,11 @@ method; none of them requires BMAD.
    the letter case it has there); a file that does not exist yet, exactly, letter case included. If a file exists at
    that path, that is the one: the other two forms count only when nothing is there. A path with «..» blocks. Planning
    does not admit links: if the document's path, the report's or the one the report names goes through a link inside
-   the repo (sound, broken or pointing outside), it blocks; write the real file.
+   the repo (sound, broken or pointing outside), it blocks; write the real file. Writing through a broken link blocks
+   anywhere in the repo: the disk creates the file where it points. The PRD's and the report's headers follow an
+   allowlist: each unindented line is a simple `key: value`, a comment, empty, or a `- value` item of the key above;
+   indented, only the content of an empty `key:` (a nested map, a list of maps). Any other form (`{estado: aprobado}`,
+   anchors, tags, blocks) blocks.
    With BMAD 7: the control also looks at every subfolder of `specs/planning-artifacts/` and, in a repo with BMAD 7
    (`_bmad/config.toml`), at its output folder: `_bmad-output`, or the one `core.output_folder` sets in the last layer
    that sets it (`_bmad/config.toml`, `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml`). If it cannot read

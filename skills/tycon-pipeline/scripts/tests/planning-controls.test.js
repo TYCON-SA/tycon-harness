@@ -576,10 +576,10 @@ test('T47 Documento_PorUnEnlaceRotoOAUnArchivoQueNoExiste_Frena @story-8.324 @ac
   const pa = path.join(d, 'specs', 'planning-artifacts');
   try { fs.symlinkSync(path.join(d, 'no-existe'), path.join(pa, 'roto'), 'dir'); } catch (_) { t.skip('esta máquina no deja crear enlaces'); return; }
   let r = write(path.join(pa, 'roto', 'prd.md'), cabecera({ ...COMPLETA, estado: 'aprobado' }));
-  assert.match((r || {}).block || '', /no admite enlaces/, `enlace roto: ${JSON.stringify(r)}`);
+  assert.match((r || {}).block || '', /enlace roto/, `enlace roto: ${JSON.stringify(r)}`);
   fs.symlinkSync(path.join(d, 'otro', 'prd.md'), path.join(pa, 'prd.md'), 'file');
   r = write(path.join(pa, 'prd.md'), cabecera({ ...COMPLETA, estado: 'borrador' }));
-  assert.match((r || {}).block || '', /no admite enlaces/, `enlace a un archivo que no existe: ${JSON.stringify(r)}`);
+  assert.match((r || {}).block || '', /enlace roto/, `enlace a un archivo que no existe: ${JSON.stringify(r)}`);
 });
 
 // ── Novena vuelta: el enlace roto fuera de la carpeta y la profundidad sin tope ─────────────────────────────────────
@@ -591,7 +591,7 @@ test('T48 EnlaceRotoFueraDeLaCarpeta_HaciaUnPrdQueNoExiste_Frena @story-8.324 @a
     fs.rmSync(enlace, { force: true });
     try { fs.symlinkSync(destino, enlace, 'file'); } catch (_) { t.skip('esta máquina no deja crear enlaces'); return; }
     const r = write(enlace, cabecera({ ...COMPLETA, estado: 'aprobado' }));
-    assert.match((r || {}).block || '', /no admite enlaces/, `${destino}: ${JSON.stringify(r)}`);
+    assert.match((r || {}).block || '', /enlace roto/, `${destino}: ${JSON.stringify(r)}`);
   }
 });
 
@@ -601,4 +601,57 @@ test('T49 SalidaDeBmad7_ConOnceSubcarpetas_SeMira @story-8.324 @ac-1', (t) => {
   const hondo = path.join(d, '_bmad-output', ...Array.from({ length: 11 }, (_, i) => `n${i}`), 'prd.md');
   const r = write(hondo, cabecera({ ...COMPLETA, estado: 'aprobado' }));
   assert.ok(r && r.block, JSON.stringify(r));
+});
+
+// ── Décima vuelta: reglas simples en vez de casos ──────────────────────────────────────────────────────────────────
+test('T50 Cabecera_FueraDeLaListaBlanca_Frena @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const prd = path.join(pa, 'prd.md');
+  for (const raro of ['{estado: aprobado, metodo: sin-bmad}', '? estado\n: aprobado', '<<: *base', 'estado: !!str aprobado', '  estado: aprobado\n  metodo: sin-bmad', 'resumen: |\n  algo', '- suelto']) {
+    const r = write(prd, `---\n${raro}\n---\n`);
+    assert.match((r || {}).block || '', /no sé leer la cabecera/, `${JSON.stringify(raro)}: ${JSON.stringify(r)}`);
+  }
+  // el informe, también
+  escribir(path.join(pa, 'val.md'), '---\n{validationTarget: specs/planning-artifacts/otro.md, validado_por: agente-b}\n---\n');
+  const r = write(prd, cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.match((r || {}).block || '', /no sé leer la cabecera/, JSON.stringify(r));
+});
+
+test('T51 Cabecera_ConMapasAnidadosYListasDeMapas_SeLee @story-8.324 @ac-1', (t) => {
+  // así vienen 2 de las 3 cabeceras reales de PRD medidas: un mapa anidado y una lista de mapas, debajo de su clave
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'agente-b' }));
+  const cab = '---\nmetodo: sin-bmad\nproceso: relevamiento\n# un comentario\nclassification:\n  domain: salud\n  complexity: media\ninputDocuments:\n  - name: brief\n    path: specs/brief.md\n- suelto-bajo-la-lista\nstepsCompleted: [step-01, step-02]\nescrito_por: agente-a\nestado: aprobado\nvalidacion: specs/planning-artifacts/val.md\n\n---\n';
+  const r = write(path.join(pa, 'prd.md'), cab);
+  assert.ok(!r || !r.block, JSON.stringify(r));
+});
+
+test('T52 EscribirPorUnEnlaceRoto_FrenaEnCualquierParteDelRepo @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  fs.mkdirSync(path.join(pa, 'x'), { recursive: true });
+  fs.mkdirSync(path.join(d, 'docs'));
+  try { fs.symlinkSync(path.join(pa, 'x'), path.join(d, 'docs', 'tramp'), 'dir'); } catch (_) { t.skip('esta máquina no deja crear enlaces'); return; }
+  // por el texto, docs/prd.md; por el disco, specs/planning-artifacts/prd.md
+  fs.symlinkSync('tramp/../prd.md', path.join(d, 'docs', 'notas.md'), 'file');
+  let r = write(path.join(d, 'docs', 'notas.md'), cabecera({ ...COMPLETA, estado: 'aprobado' }));
+  assert.match((r || {}).block || '', /enlace roto/, JSON.stringify(r));
+  // y cualquier otro archivo del repo
+  fs.symlinkSync(path.join(d, 'no-existe.txt'), path.join(d, 'docs', 'otro.txt'), 'file');
+  r = write(path.join(d, 'docs', 'otro.txt'), 'hola');
+  assert.match((r || {}).block || '', /enlace roto/, JSON.stringify(r));
+  // un enlace sano fuera de la planificación no frena
+  fs.writeFileSync(path.join(d, 'docs', 'real.txt'), 'x');
+  fs.symlinkSync(path.join(d, 'docs', 'real.txt'), path.join(d, 'docs', 'sano.txt'), 'file');
+  assert.strictEqual(write(path.join(d, 'docs', 'sano.txt'), 'hola'), null);
+});
+
+test('T53 InformeBmad6_AlternativaQueExisteYEsOtroArchivo_NoVale @story-8.324 @ac-2', (t) => {
+  const d = repo(t);
+  const prd = path.join(d, 'specs', 'planning-artifacts', 'prd.md');
+  escribir(path.join(d, '_bmad-output', 'planning-artifacts', 'prd.md'), cabecera({ title: 'otro' }));
+  informeCon(d, '_bmad-output/planning-artifacts/prd.md');
+  assert.match((aprobar(prd) || {}).block || '', /otro documento/);
 });

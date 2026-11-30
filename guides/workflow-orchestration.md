@@ -625,7 +625,11 @@ método; ninguno pide BMAD.
    mayúsculas que tiene ahí); un archivo que todavía no existe, exacto, mayúsculas incluidas. Si en esa ruta existe un
    archivo, es ése: las otras dos formas valen sólo cuando ahí no hay nada. Una ruta con «..» frena. La planificación no
    admite enlaces: si la ruta del documento, la del informe o la que nombra el informe pasa por un enlace dentro del
-   repo (sano, roto o hacia afuera), frena; hay que escribir el archivo real.
+   repo (sano, roto o hacia afuera), frena; hay que escribir el archivo real. Escribir a través de un enlace roto
+   frena en cualquier parte del repo: el disco crea el archivo donde apunta. La cabecera del PRD y la del informe van
+   con una lista blanca: cada renglón sin sangría es `clave: valor` simple, un comentario, vacío o un ítem `- valor` de
+   la clave de arriba; con sangría, sólo el contenido de una `clave:` vacía (un mapa anidado, una lista de mapas).
+   Cualquier otra forma (`{estado: aprobado}`, anclas, etiquetas, bloques) frena.
    Con BMAD 7: el control mira también cada subcarpeta de `specs/planning-artifacts/` y, en un repo con BMAD 7
    (`_bmad/config.toml`), su carpeta de salida: `_bmad-output`, o la que diga `core.output_folder` en la última capa
    que lo dice (`_bmad/config.toml`, `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml`). Si no la sabe leer,
