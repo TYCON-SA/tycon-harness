@@ -13,9 +13,10 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  *
  * QUÉ HAY:
  *   · check({ run, env, platform, has }) → { ok, falta: null | 'uv' | 'python', version, comando }
- *   · warm({ dirs, run, env, timeoutMs }) → { ok, corridos, sinRed, fallidos: [{ guion, motivo }] }: corre una vez con
- *     `--help` cada guion de esas carpetas que trae la cabecera de `uv` (`# /// script`). Así la caché queda llena
- *     mientras hay red. Un guion que falla por la red cuenta como `sinRed`, no como roto.
+ *   · warm({ dirs, run, env, timeoutMs, budgetMs }) → { ok, corridos, sinRed, cortado, fallidos: [{ guion, motivo }] }:
+ *     corre una vez con `--help` cada guion de esas carpetas que trae la cabecera de `uv` (`# /// script`). Así la caché
+ *     queda llena mientras hay red. Un guion que falla por la red (o se pasa de su tope) cuenta como `sinRed`, no como
+ *     roto; pasado el tope de todos juntos, corta (`cortado`).
  *   · notice(resultado, { stateDir, today }) → el aviso, o null si la máquina está lista o ya se avisó hoy.
  * `run` y `has` se pasan en las pruebas; sin ellos se corre el `uv` del PATH.
  *
@@ -29,7 +30,10 @@ const PYTHON_MIN = '>=3.11';
 const PYTHON_A_INSTALAR = '3.12';
 const CABECERA_UV = /^# \/\/\/ script\s*$/m;
 // lo que dice `uv` cuando no pudo bajar algo: no es un guion roto, es la red
-const SIN_RED = /not found in the cache|failed to fetch|dns error|could not connect|network is unreachable|connection refused|timed out/i;
+const SIN_RED = /not found in the cache|failed to fetch|dns error|could not connect|network is unreachable|connection refused|timed out|ETIMEDOUT/i;
+// el tope de cada guion y el de todos juntos: esto corre dentro de una actualización y no puede trabar el arranque
+const SCRIPT_TIMEOUT_MS = 30000;
+const TOTAL_BUDGET_MS = 120000;
 
 function runReal(env) {
   return (cmd, args, opts = {}) => spawnSync(cmd, args, { encoding: 'utf8', windowsHide: true, env, timeout: opts.timeout || 30000, cwd: opts.cwd });
@@ -83,21 +87,24 @@ function guiones(dirs) {
   return out;
 }
 
-function warm({ dirs, run, env = process.env, timeoutMs = 60000 } = {}) {
+function warm({ dirs, run, env = process.env, timeoutMs = SCRIPT_TIMEOUT_MS, budgetMs = TOTAL_BUDGET_MS, now = Date.now } = {}) {
   const correr = run || runReal(env);
   const fallidos = [];
   let corridos = 0;
   let sinRed = false;
+  let cortado = false;
+  const hasta = now() + budgetMs;
   for (const g of guiones(dirs)) {
+    if (now() >= hasta) { cortado = true; break; }
     corridos++;
     const r = correr('uv', ['run', '--quiet', g, '--help'], { timeout: timeoutMs, cwd: path.dirname(g) });
     if (r && !r.error && r.status === 0) continue;
-    const texto = `${(r && r.stderr) || ''}${(r && r.error && r.error.message) || ''}`;
+    const texto = `${(r && r.stderr) || ''}${(r && r.error && `${r.error.code || ''} ${r.error.message}`) || ''}`;
     if (SIN_RED.test(texto)) { sinRed = true; continue; }
     const renglon = texto.trim().split('\n').filter(Boolean).pop() || `salió ${r && r.status}`;
     fallidos.push({ guion: g, motivo: renglon.slice(0, 200) });
   }
-  return { ok: !sinRed && fallidos.length === 0, corridos, sinRed, fallidos };
+  return { ok: !sinRed && !cortado && fallidos.length === 0, corridos, sinRed, cortado, fallidos };
 }
 
 /** El aviso del día, o null. Se anota en `<stateDir>/bmad7-uv-notice` la fecha del último. */

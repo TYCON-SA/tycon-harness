@@ -88,9 +88,20 @@ function arbol({ pilot = null, puesta = '6', b7 = true } = {}) {
   if (puesta === '7') { poner('bmad-agent-dev', '6'); for (const n of SIETE) poner(n, '7'); }
   if (pilot) fs.writeFileSync(path.join(tree, 'bmad-pilot.json'), JSON.stringify(pilot));
   const pedidos = [];
-  // la restitución de mentira: copia de la caché, como restoreThirdParty
-  const restore = (entries) => { for (const e of entries) { pedidos.push(e.target); poner(e.target.replace('skills/', ''), e.commit === COMMIT7 ? '7' : '6'); } return { notes: [] }; };
-  return { tree, cache, estado: tmp('bmadvar-estado-'), pedidos, poner, restore };
+  const bajadas = [];
+  const red = { hay: true };
+  // la restitución de mentira, como restoreThirdParty: al árbol (copia de la caché) o a una carpeta aparte, que deja la
+  // entrada en la caché (la bajada antes de poner); sin red no baja nada
+  const restore = (entries, dir) => {
+    for (const e of entries) {
+      const n = e.target.replace('skills/', '');
+      const v = e.commit === COMMIT7 ? '7' : '6';
+      if (dir && dir !== tree) { bajadas.push(e.target); if (red.hay) cachear(n, v, e.commit); continue; }
+      pedidos.push(e.target); poner(n, v);
+    }
+    return { notes: [] };
+  };
+  return { tree, cache, estado: tmp('bmadvar-estado-'), pedidos, bajadas, red, poner, restore, sinCache7: () => fs.rmSync(path.join(cache, COMMIT7.slice(0, 12)), { recursive: true, force: true }) };
 }
 const PILOTO = { version: '7.1.0', machines: [{ id: ESTA, label: 'Mac de ejemplo' }] };
 const UV_OK = { check: () => ({ ok: true, version: '0.7.2' }), warm: () => ({ ok: true, corridos: 1, sinRed: false, fallidos: [] }) };
@@ -164,18 +175,78 @@ test('T6 BmadVariant_FreshTree_PutsWhatItNeeds', () => {
   assert.ok(a.pedidos.includes('skills/bmad-agent-pm'), 'en un árbol recién bajado no hay cambios de una persona: se pone');
 });
 
-// T7 BmadVariant_WarmsUvCacheOncePerVersion_NoNetworkRetries
-test('T7 BmadVariant_WarmsUvCacheOncePerVersion_NoNetworkRetries', () => {
+// T7 BmadVariant_WarmsBeforePutting_FailureStaysSixUntilTomorrow
+// 🔴 Falla con: la 7 puesta antes de calentar la caché de uv (sin red quedaría la 7 sin sus dependencias), o un intento
+// fallido repetido en cada arranque.
+test('T7 BmadVariant_WarmsBeforePutting_FailureStaysSixUntilTomorrow', () => {
   const a = arbol({ pilot: PILOTO });
   let calientes = 0;
-  let red = false;
-  const uv = { check: () => ({ ok: true }), warm: ({ dirs }) => { calientes++; assert.ok(dirs.some((d) => d.endsWith(path.join('skills', 'bmad')))); return red ? { ok: true, corridos: 1, sinRed: false, fallidos: [] } : { ok: false, corridos: 1, sinRed: true, fallidos: [] }; } };
-  let r = aplicar(a, { uv });
+  let ok = false;
+  const uv = {
+    check: () => ({ ok: true }),
+    warm: ({ dirs }) => {
+      calientes++;
+      assert.ok(dirs.every((d) => d.startsWith(a.cache)), 'se calienta desde la caché de terceros, no desde el árbol');
+      assert.match(leer(a, 'bmad-agent-pm'), /6/, 'todavía con la 6 al calentar');
+      return ok ? { ok: true, corridos: 1, sinRed: false, fallidos: [] } : { ok: false, corridos: 1, sinRed: true, fallidos: [] };
+    },
+  };
+  let r = aplicar(a, { uv, today: '2026-12-01' });
+  assert.deepEqual([r.version, a.pedidos], ['6', []], 'sin red al calentar: queda la 6, sin poner nada');
   assert.match(r.notes.join('\n'), /sin red/);
-  red = true;
-  aplicar(a, { uv });
-  aplicar(a, { uv });
-  assert.equal(calientes, 2, 'sin red se reintenta; con la caché llena, no se vuelve a correr');
-  r = aplicar(a, { uv, live: false });
-  assert.equal(calientes, 2, 'en un árbol recién bajado no se calienta (las rutas cambian al instalarlo)');
+  r = aplicar(a, { uv, today: '2026-12-01' });
+  assert.deepEqual([calientes, r.version, r.notes], [1, '6', []], 'el mismo día no se reintenta ni se repite el aviso');
+  ok = true;
+  r = aplicar(a, { uv, today: '2026-12-02' });
+  assert.deepEqual([calientes, r.version], [2, '7.1.0'], 'al día siguiente, con la caché llena, pone la 7');
+  assert.match(leer(a, 'bmad-agent-pm'), /7/);
+  aplicar(a, { uv, today: '2026-12-02' });
+  aplicar(a, { uv, today: '2026-12-03', live: false });
+  assert.equal(calientes, 2, 'calentada esta versión, no se vuelve a correr');
+});
+
+// T8 BmadVariant_NotInCache_DownloadsApartFirst
+// 🔴 Falla con: bajar la 7 directo sobre el árbol en uso (un corte sin red la dejaría a medias).
+test('T8 BmadVariant_NotInCache_DownloadsApartFirst', () => {
+  const a = arbol({ pilot: PILOTO });
+  a.sinCache7();
+  a.red.hay = false;
+  let r = aplicar(a, { today: '2026-12-01' });
+  assert.deepEqual([r.version, a.pedidos], ['6', []], 'sin poder bajarla, queda la 6');
+  assert.deepEqual(a.bajadas.sort(), SIETE.map((n) => `skills/${n}`).sort(), 'la bajada va a una carpeta aparte');
+  assert.match(r.notes.join('\n'), /BMAD 7/);
+  a.red.hay = true;
+  r = aplicar(a, { today: '2026-12-02' });
+  assert.equal(r.version, '7.1.0');
+  assert.match(leer(a, 'bmad'), /7/);
+});
+
+// T9 BmadVariant_CutCopy_IsRepaired
+// 🔴 Falla con: una carpeta que quedó a medias por un corte (sólo archivos del arnés, faltan algunos) tomada por cambiada
+// a mano: no se repararía nunca.
+test('T9 BmadVariant_CutCopy_IsRepaired', () => {
+  let a = arbol({ pilot: PILOTO });
+  fs.rmSync(path.join(a.tree, 'skills', 'bmad-agent-pm', 'SKILL.md'));   // el corte, justo después de vaciarla
+  let r = aplicar(a, { today: '2026-12-01' });
+  assert.equal(r.version, '7.1.0');
+  assert.match(leer(a, 'bmad-agent-pm'), /7/);
+  assert.doesNotMatch(r.notes.join('\n'), /a mano/);
+  a = arbol({ pilot: { ...PILOTO, machines: [{ id: 'fedcba9876543210', label: 'Otra' }] }, puesta: '7' });
+  fs.rmSync(path.join(a.tree, 'skills', 'bmod-method', 'scripts'), { recursive: true });   // la 7 a medias
+  r = aplicar(a);
+  assert.equal(hay(a, 'bmod-method'), false, 'la que sólo tiene la 7, a medias, también se saca');
+  assert.doesNotMatch(r.notes.join('\n'), /a mano/);
+});
+
+// T10 BmadVariant_NoPilot_SharedFoldersLeftToTheUsualRepair
+// 🔴 Falla con: sin bmad-pilot.json, un aviso de «cambios a mano» o un cambio en cómo se reparan las carpetas compartidas.
+test('T10 BmadVariant_NoPilot_SharedFoldersLeftToTheUsualRepair', () => {
+  const a = arbol();
+  fs.appendFileSync(path.join(a.tree, 'skills', 'bmad-agent-pm', 'SKILL.md'), 'otro contenido\n');
+  const r = aplicar(a);
+  assert.deepEqual([r.version, a.pedidos, r.notes], ['6', [], []], 'la deja para la reposición de siempre, callado');
+  const { missingThirdParty } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
+  assert.deepEqual(missingThirdParty(a.tree, { thirdParty: a.cache }), ['skills/bmad-agent-pm'], 'y la reposición de siempre la ve');
+  a.poner('bmad-agent-pm', '7');
+  assert.deepEqual(missingThirdParty(a.tree, { thirdParty: a.cache }), [], 'con la 7 adentro, la reposición de la 6 no la toca: es del interruptor');
 });

@@ -227,9 +227,10 @@ not a file in the person's home. If the machine could say it, the agent would en
 is off** and every machine stays on 6. A broken file also leaves 6: the layer is not stacked and the installer says why.
 
 **What the machine needs.** `uv` and a Python 3.11 or newer that `uv` can find. If something is missing, the machine stays
-on 6 and says so once a day, with its package manager's command (Homebrew, winget, dnf, pacman or pipx). With 7 in place,
-the harness runs each of the 7's scripts once with `--help` to fill the `uv` cache. Without network it says so and
-retries.
+on 6 and says so once a day, with its package manager's command (Homebrew, winget, dnf, pacman or pipx). **Before putting 7 in
+place**, the harness downloads it to its cache and runs each script once with `--help` to fill the `uv` cache, within a
+time cap. If it cannot (no network, or a script that does not start), the machine stays on 6, says so and retries the
+next day: a 7 without its dependencies is never left in place.
 
 **When it changes.** On install, on update and on every "up to date" update: joining or leaving the list takes effect
 without waiting for a new version. A clone (not a downloaded install) stays on 6, and says so if the list names the
@@ -237,8 +238,9 @@ machine.
 
 **Rolling back.** For one machine, take it off the list; for all, delete the file. The harness puts 6 back from the
 cache, with no network, and removes the folders only 7 has. **What a person changed by hand is never overwritten or
-removed**: a folder is replaced or removed only if it is, file by file, the 6 or the 7 the harness put there. Otherwise it
-stays as it is and the installer says so.
+removed**: a folder is replaced or removed only if it holds files of the 6 or the 7 the harness put there, with no others
+and none changed (some may be missing: that is how a copy cut halfway is repaired). Otherwise it stays as it is and the
+installer says so. Without the pilot, the folders 6 and 7 share are repaired as always.
 
 **By hand, read-only:** `node scripts/lib/bmad-switch.js` (which version this machine gets and why) and
 `node scripts/lib/uv-check.js` (whether it can run 7).

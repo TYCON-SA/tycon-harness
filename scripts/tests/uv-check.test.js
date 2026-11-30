@@ -124,3 +124,18 @@ test('T6 UvCheck_RealRunner_UsesPath', { skip: process.platform === 'win32' && '
   r = lib().check({ env: { ...process.env, PATH: tmp('uvcheck-vacio-') }, platform: 'linux', has: () => false });
   assert.deepEqual([r.ok, r.falta], [false, 'uv']);
 });
+
+// T7 UvCheck_Warm_TimeoutIsNoNetwork_TotalCap
+// 🔴 Falla con: un guion que se pasa de tiempo contado como roto (el aviso diría otra cosa y se reintentaría en cada
+// arranque), o calentar sin tope total (37 guiones de a uno podrían trabar el arranque).
+test('T7 UvCheck_Warm_TimeoutIsNoNetwork_TotalCap', () => {
+  const dir = tmp('uvcheck-skills-');
+  for (const n of ['a.py', 'b.py', 'c.py']) fs.writeFileSync(path.join(dir, n), '# /// script\n# ///\nprint(1)\n');
+  let { run } = corredor([[/a\.py/, { status: null, error: Object.assign(new Error('spawnSync uv ETIMEDOUT'), { code: 'ETIMEDOUT' }) }], [/[bc]\.py/, {}]]);
+  let r = lib().warm({ dirs: [dir], run });
+  assert.deepEqual([r.ok, r.sinRed, r.fallidos.length], [false, true, 0], 'el corte por tiempo es la red');
+  let reloj = 0;
+  const lento = (cmd, args) => { reloj += 50000; return { status: 0, stdout: '', stderr: '' }; };
+  r = lib().warm({ dirs: [dir], run: lento, budgetMs: 90000, now: () => reloj });
+  assert.deepEqual([r.ok, r.cortado, r.corridos < 3], [false, true, true], 'con el tope total, corta y lo dice');
+});

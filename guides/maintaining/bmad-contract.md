@@ -226,16 +226,19 @@ se metería solo. **Sin el archivo, el interruptor está apagado** y todas las m
 también deja la 6: la capa no se apila y el instalador lo dice.
 
 **Qué pide la máquina.** `uv` y un Python 3.11 o más que `uv` encuentre. Si falta algo, la máquina sigue con la 6 y lo
-avisa una vez por día, con el comando de su gestor (Homebrew, winget, dnf, pacman o pipx). Con la 7 puesta, el arnés
-corre una vez cada guion de la 7 con `--help` para llenar la caché de `uv`. Sin red lo dice y lo reintenta.
+avisa una vez por día, con el comando de su gestor (Homebrew, winget, dnf, pacman o pipx). **Antes de poner la 7**, el
+arnés la baja a su caché y corre una vez cada guion con `--help` para llenar la caché de `uv`, con un tope de tiempo. Si
+no puede (sin red, o un guion que no arranca), la máquina sigue con la 6, lo dice y lo reintenta al día siguiente: nunca
+queda una 7 sin sus dependencias.
 
 **Cuándo cambia.** Al instalar, al actualizar y en cada actualización «al día»: entrar o salir de la lista vale sin
 esperar una versión nueva. En un clon (no una instalación bajada) queda la 6, y si la lista nombra la máquina, lo dice.
 
 **Vuelta atrás.** Para una máquina, sacarla de la lista; para todas, borrar el archivo. El arnés repone la 6 desde la
 caché, sin red, y saca las carpetas que sólo tiene la 7. **Lo que una persona cambió a mano no se pisa ni se borra**: una
-carpeta se reemplaza o se saca sólo si es, archivo por archivo, la 6 o la 7 que puso el arnés. Si no, queda como está y el
-instalador lo dice.
+carpeta se reemplaza o se saca sólo si trae archivos de la 6 o de la 7 que puso el arnés, sin otros ni cambiados (le
+pueden faltar: así se repara una copia que se cortó a mitad). Si no, queda como está y el instalador lo dice. Sin el
+piloto, las carpetas que la 6 y la 7 comparten se reparan como siempre.
 
 **A mano, sólo mirando:** `node scripts/lib/bmad-switch.js` (qué versión le toca a esta máquina y por qué) y
 `node scripts/lib/uv-check.js` (si puede correr la 7).

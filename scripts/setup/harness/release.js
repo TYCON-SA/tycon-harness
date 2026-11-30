@@ -739,7 +739,8 @@ function bmadVariant(ctx, c, tree, { log = null, live = false } = {}) {
     const own = TH.ownPathsOf(ctx);
     const r = require('./bmad-variant.js').apply({
       tree, live, env: ctx.env, log, thirdPartyCache: own.thirdParty, stateDir: TH.ownStateDir(ctx.home),
-      restore: (entries) => restoreThirdParty(ctx, c, tree, { log, entriesOverride: entries }),
+      // al árbol, o a una carpeta aparte para que la 7 quede en la caché antes de ponerla
+      restore: (entries, dir) => restoreThirdParty(ctx, c, dir || tree, { log, entriesOverride: entries }),
     });
     if (log && r.version) log(`bmad: ${r.version} (${r.motivo})`);
     return r.notes;
@@ -756,8 +757,9 @@ function missingThirdParty(tree, own = null) {
   let raw;
   try { raw = JSON.parse(fs.readFileSync(path.join(tree, 'scripts', 'publishing', 'third-party-skills.json'), 'utf8')); } catch (_) { return []; }
   const origins = isObject(raw.origins) ? raw.origins : {};
-  // las carpetas de BMAD 7 del piloto: pueden tener la 7 o la 6; las juzga y las pone el interruptor (bmadVariant)
-  const seven = require('./bmad-variant.js').sevenTargets(raw);
+  // las carpetas de BMAD 7 del piloto que se parecen a la 7: las juzga y las pone el interruptor (bmadVariant); las que
+  // tienen la 6 (o una 6 cambiada) siguen con esta reposición, como antes del piloto
+  const seven = require('./bmad-variant.js').sharedLeftToSwitch(tree, raw, own && own.thirdParty, lib('git-tree-hash.js'));
   const entries = (raw.thirdParty || raw.third_party || []).filter((e) => isObject(e) && e.install === 'download' && typeof e.target === 'string' && !seven.has(e.target))
     .map((e) => Object.assign({}, e, { commit: e.commit !== undefined ? e.commit : (e.from && isObject(origins[e.from]) ? origins[e.from].commit : undefined) }));
   const GH = lib('git-tree-hash.js');
@@ -2778,7 +2780,7 @@ module.exports = {
   MANIFEST_NAME, MAIN_REF, SYNC_REF, API_DEFAULT,
   githubRepoOf, repoOf, apiBase, client, downloadBudgetS, explainFailure, tokenExpired, EXPIRED_TOKEN_TEXT, refCommit, versionAt, resolveChannel, check, locateVersion,
   resolvePublic, numberAt, tagNumberOf, tagsByApi, tagsFor, tagCommit, pendingTag, PENDING_TAG_SAY_MS, trustedCache, fromCache, adoptTag, treeNumberOk, stampVersion,
-  download, readManifest, restoreThirdParty, swap, swapBack, repair, cleanupDeferred, isNamed, makeSource, shortPlanOf,
+  download, readManifest, restoreThirdParty, missingThirdParty, swap, swapBack, repair, cleanupDeferred, isNamed, makeSource, shortPlanOf,
   convertLayout, swapLinks, swapBackLinks, repairLinks,
   cmdInstall, update, failedNotUpToDate, rollback, auditTree, refreshTeam, refreshTeamWithNewCode,
 };
