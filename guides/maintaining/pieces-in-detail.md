@@ -210,8 +210,16 @@ las escrituras por consola (`on-bash-write-gate.js`): un cambio a un freno pasa 
 salió «entra sin constancia», con las dos pasadas en verde. Por eso llevan `sign_on_change`, como el juez y las
 bibliotecas de la firma. También lo llevan las piezas del freno de producción que se instalan o en las que confía y que
 ningún banco prueba: el instalador y la puesta al día que corren como root, su regla de sudo, el lanzador y la
-configuración administrada que lo registran, la carga de la clave, las mudanzas del origen y el Node oficial. `pending` dice si la revisión va a exigir la constancia. Sin un archivo que firma siempre, la
-exige sólo si la base da rojo, y eso lo mide `run`. Red: `base-controls.test.sh`, T57, T115, T116 y T120.
+configuración administrada que lo registran, la carga de la clave, las mudanzas del origen y el Node oficial. Y
+lo que decide un verde de la máquina o qué se tapa antes de que viaje, que ninguna pasada corre: el portón de pruebas
+(`test-gate.sh`, `main-check.js`, qué rojo ya estaba en `inherited-reds.js`, qué suites corre en `test-gate-scope.js`
+y si el verde sigue valiendo en `suite-freshness.js`), el pase adversarial (`adversarial-verify.workflow.js`,
+`frozen-tree.js`, `marker-adversarial.js`) y lo que tapa secretos (`instinct-observe.js`, `cover-secrets.js`,
+`smoke-secrets.js`), y el control de planificación que frena un PRD aprobado sin validación
+(`on-planning-artifact.js`). Entraban a la lista de rebote, porque un catálogo nombra su ruta, o no entraban, y un cambio que
+los aflojaba pasaba las dos pasadas en verde. Quedan sin marca, por su costo, los que se tocan en casi cada pedido
+(`marker.js`, `pipeline.js`, `story-gate.js`, `save-brake.js`, `on-pre-commit.js`, `runtime-matrix.js`). `pending` dice si la revisión va a exigir la constancia. Sin un archivo que firma siempre, la
+exige sólo si la base da rojo, y eso lo mide `run`. Red: `base-controls.test.sh`, T57, T115, T116, T120 y T122.
 
 **Que la máquina no pise lo que vale sólo el perfil.** La lista de esas claves firma siempre, pero el código que la
 aplica vive en `tycon-config.js`, que no firma. Lo prueba una pasada de la revisión, `scripts/ci/check-profile-only.js`.
