@@ -836,6 +836,12 @@
       "requiere": []
     },
     {
+      "__nota": "adentro de una decisión, el freno de guardar le pregunta a git la raíz de cada carpeta una vez y decide igual que preguntando cada vez; aparte de save-brake.test.js, que es de las suites bajadas.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-brake-roots.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el cambio a mano del estado de una historia lo ve el freno en cada tanda del bloque pipelines (la forma de lista y la de mapa), no sólo en la última.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/story-transition.test.js",

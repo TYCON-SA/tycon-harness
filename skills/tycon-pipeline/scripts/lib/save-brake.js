@@ -1570,9 +1570,13 @@ function preguntaDelPedido({ forma, m, repos, noLeo = false }) {
  * rápido abierto (`decidirCarril`); sin ninguno de los dos, nada pregunta. Lo delicado lo cubre la firma de control.
  * Si el perfil del equipo pide que la coordinadora firme cada commit (`approvals.local_commit: coordinator`), el commit
  * de la corrida no guarda sin su ok de guardar vigente; si el perfil no dice con certeza quién lo firma, pregunta.
- * `arnes`: otra raíz del árbol, para las pruebas.
+ * `arnes`: otra raíz del árbol, para las pruebas. Adentro de la decisión, la raíz de cada carpeta se le pregunta a git
+ * una vez (save-ok.js `conRaicesRecordadas`).
  */
-function decidir({ command, cwd, sid, home, arnes }) {
+function decidir(args) {
+  return SO().conRaicesRecordadas(() => decidirUnaVez(args));
+}
+function decidirUnaVez({ command, cwd, sid, home, arnes }) {
   const markerPath = require('./open-runs.js').markerPath(sid, home);
   let crudo = null;
   try { crudo = fs.readFileSync(markerPath, 'utf8'); } catch (e) {

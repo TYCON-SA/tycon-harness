@@ -135,9 +135,20 @@ const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path
 // las carpetas temporales de la máquina: la del sistema y las de siempre de Unix
 const CARPETAS_TEMPORALES = [os.tmpdir(), '/tmp', '/var/tmp'];
 
+// Las raíces ya contestadas mientras dura una decisión del freno de guardar (`conRaicesRecordadas`), o null fuera de
+// una. Una decisión pregunta por las mismas carpetas varias veces (el repo y la story de la corrida, la carpeta del
+// comando) y en lo que dura ninguna cambia de repo; la decisión siguiente vuelve a preguntar.
+let raicesRecordadas = null;
+/** `fn()` con las raíces recordadas; adentro de otra, usa la de afuera. */
+function conRaicesRecordadas(fn) {
+  if (raicesRecordadas) return fn();
+  raicesRecordadas = new Map();
+  try { return fn(); } finally { raicesRecordadas = null; }
+}
+
 /**
  * La raíz del repo de git que contiene `p` (un archivo que puede no existir, o una carpeta), o null si no está en
- * ningún repo. Cualquier otro fallo de git tira: no poder preguntar no es «no hay repo».
+ * ningún repo. Cualquier otro fallo de git tira: no poder preguntar no es «no hay repo», y no se recuerda.
  */
 function raizDe(p) {
   let d = path.resolve(String(p));
@@ -147,10 +158,14 @@ function raizDe(p) {
     if (arriba === d) return null;
     d = arriba;
   }
+  if (raicesRecordadas && raicesRecordadas.has(d)) return raicesRecordadas.get(d);
   const r = git(d, ['rev-parse', '--show-toplevel']);
-  if (r.ok && r.out) return real(r.out);
-  if (/not a git repository/i.test(r.err)) return null;
-  throw new Error(`no pude preguntarle a git por ${d} (${r.err || 'sin salida'})`);
+  let raiz;
+  if (r.ok && r.out) raiz = real(r.out);
+  else if (/not a git repository/i.test(r.err)) raiz = null;
+  else throw new Error(`no pude preguntarle a git por ${d} (${r.err || 'sin salida'})`);
+  if (raicesRecordadas) raicesRecordadas.set(d, raiz);
+  return raiz;
 }
 
 /** ¿El repo tiene cambios: algo en `git status`, o commits propios contra su base? */
@@ -791,4 +806,4 @@ function evidenciaDelPedido({ marker = {}, findings = null } = {}) {
   return `Pruebas: ${pruebas} · Revisores: ${revisores} · Pase: ${pase} · Hallazgos: ${hallazgos}`;
 }
 
-module.exports = { FIRMA: 'save', raizDe, tieneCambios, esPapeleoDeLaHuella, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, arbolDelCommit, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };
+module.exports = { FIRMA: 'save', raizDe, conRaicesRecordadas, tieneCambios, esPapeleoDeLaHuella, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, arbolDelCommit, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };
