@@ -1078,7 +1078,7 @@ const CONVERT_SAY_ATTEMPTS = 10;
  * uso—; lo apartado se borra. Lo tomado queda en `state.link_pending` con la fecha en que quedó pendiente; lo nombrado no
  * se toca. Devuelve lo de `cleanupDeferred` más `held` y `oldHeld` (las tomadas de 7 días o más).
  */
-function cleanupVersions(ctx, state, out, { log = null } = {}) {
+function cleanupVersions(ctx, state, out, { log = null, tasks = {} } = {}) {
   const own = TH.ownPathsOf(ctx);
   out.held = [];
   out.oldHeld = [];
@@ -1093,7 +1093,7 @@ function cleanupVersions(ctx, state, out, { log = null } = {}) {
   for (const n of names) {
     const dir = path.join(own.versions, n);
     if (linked.some((t) => sameDir(t, dir))) continue;
-    const named = isNamed(ctx, dir, { state });
+    const named = isNamed(ctx, dir, { state, tasks });
     // (lo nombrado también va a doctor, por el nombre de la versión, como lo pendiente)
     if (named) { namedBy[n] = named; out.kept.push(dir); out.lines.push(`${dir} no se borra: lo nombra ${named}`); continue; }
     try { fs.mkdirSync(own.trash, { recursive: true }); } catch (e) { out.kept.push(dir); out.lines.push(`${dir} queda: no pude crear ${own.trash} (${e.code || e.message})`); continue; }
@@ -1303,7 +1303,7 @@ function namesDir(text, forms) {
   }
   return false;
 }
-function isNamed(ctx, dir, { state = null } = {}) {
+function isNamed(ctx, dir, { state = null, tasks = null } = {}) {
   const H = ctx.home || os.homedir();
   // la carpeta como se la pidió y por su ruta real: una pieza pudo escribirla con la casa escrita de otra forma (la
   // ruta real, /var y /private/var en Mac) y tiene que contar igual
@@ -1333,13 +1333,30 @@ function isNamed(ctx, dir, { state = null } = {}) {
     try { const text = fs.readFileSync(f, 'utf8'); if (namesDir(text, forms)) return f; } catch (_) { /* no está */ }
   }
   // en Windows la tarea del examen es una tarea programada, no un archivo: se le pregunta al sistema (si no contesta, no
-  // se sabe → la carpeta no se borra en este arranque)
-  if (process.platform === 'win32') {
-    const r = require('child_process').spawnSync('schtasks', ['/Query', '/FO', 'LIST', '/V'], { encoding: 'utf8', timeout: 20000, windowsHide: true });
-    if (r.status !== 0) return 'la tarea programada del examen (schtasks no contestó)';
-    if (namesDir(String(r.stdout || ''), allForms)) return 'la tarea programada del examen';
+  // se sabe → la carpeta no se borra en este arranque). Una limpieza pregunta UNA vez para todas sus carpetas (`tasks`)
+  if ((ctx.platform || process.platform) === 'win32') {
+    const t = scheduledTasksText(tasks || {});
+    if (t === null) return 'la tarea programada del examen (schtasks no contestó)';
+    if (namesDir(t, allForms)) return 'la tarea programada del examen';
   }
   return null;
+}
+
+/**
+ * Cuánto se espera a `schtasks`: una máquina donde no contesta no frena el arranque más que esto. En una máquina
+ * virtual de Windows contestó entre 5 y 10 s; con menos, la limpieza no borraría nunca.
+ */
+const TASKS_TIMEOUT_MS = 10000;
+/**
+ * El texto de las tareas programadas de Windows, o null si `schtasks` no contestó. Se pregunta una vez por `cache`: la
+ * limpieza revisa varias carpetas y cada consulta lista todas las tareas.
+ */
+function scheduledTasksText(cache) {
+  if (!Object.prototype.hasOwnProperty.call(cache, 'text')) {
+    const r = require('child_process').spawnSync('schtasks', ['/Query', '/FO', 'LIST', '/V'], { encoding: 'utf8', timeout: TASKS_TIMEOUT_MS, windowsHide: true });
+    cache.text = r.status === 0 ? String(r.stdout || '') : null;
+  }
+  return cache.text;
 }
 
 /**
@@ -1355,8 +1372,9 @@ function cleanupDeferred(ctx, state, { log = null } = {}) {
   const candidates = [];
   try { for (const n of fs.readdirSync(own.trash)) candidates.push(path.join(own.trash, n)); } catch (_) { /* sin trash */ }
   try { for (const n of fs.readdirSync(own.incoming)) candidates.push(path.join(own.incoming, n)); } catch (_) { /* sin incoming */ }
+  const tasks = {};   // las tareas programadas de Windows, preguntadas una sola vez en esta limpieza
   for (const dir of candidates) {
-    const named = isNamed(ctx, dir);
+    const named = isNamed(ctx, dir, { tasks });
     if (named) { out.kept.push(dir); out.lines.push(`${dir} no se borra: lo nombra ${named}`); continue; }
     try { fs.rmSync(dir, { recursive: true, force: true }); out.removed.push(dir); if (log) log(`release: limpieza: ${dir} borrada`); } catch (e) {
       out.kept.push(dir);
@@ -1364,7 +1382,7 @@ function cleanupDeferred(ctx, state, { log = null } = {}) {
     }
   }
   // la forma con enlaces: las versiones que ningún enlace usa
-  if (linksOn(ctx)) cleanupVersions(ctx, state, out, { log });
+  if (linksOn(ctx)) cleanupVersions(ctx, state, out, { log, tasks });
   return out;
 }
 
@@ -2093,7 +2111,7 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
   if (packLine && log) log(`update: ${packLine}`);
   const dataNotice = [...(sw.kept || []), ...moved.lines, ...packLines].join(' · ') || null;
   // las reglas de lectura que esta actualización sumó o sacó (si no cambió ninguna, nada)
-  return { status: 'applied', code: 0, lines: [`arnés ${before} → ${t.version}`, ...holdLines, ...(a.readNotes || []), ...tp.notes, ...teamLines, ...(sw.kept || []), ...moved.lines, ...packLines], from: before, to: t.version, backup: snap && snap.dir ? snap.dir : null, dataNotice };
+  return { status: 'applied', code: 0, lines: [`arnés ${before} → ${t.version}`, ...holdLines, ...(a.readNotes || []), ...tp.notes, ...teamLines, ...(sw.kept || []), ...moved.lines, ...packLines], from: before, to: t.version, backup: snap && snap.dir ? snap.dir : null, dataNotice, applier: a };
 }
 
 /** `rollback` en release: el cambio al revés, los enchufes, la salud; sin previous/, dice `install --version`. */
@@ -2267,6 +2285,7 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   // mirar y actualizar según la política y sus ventanas
   let fetched = false;
   let teamNotice = null;
+  let justApplied = null;   // el aplicador de la versión nueva que aplicó este arranque (lo reusa el paso del aplicador)
   if (state.mode === 'developer') log(`startup: modo desarrollador (${state.tree}): no se actualiza`);
   else if (!policy.enabled) log('startup: TYCON_UPDATE=0: sin actualización');
   else if (!policy.errors.length) {
@@ -2306,7 +2325,7 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
         log(`startup: ${u.lines.join(' · ')}`);
         if (state.api_limited_notice !== state.api_limited_until) { state.api_limited_notice = state.api_limited_until; notice = notice || u.lines[0].replace(/^harness\.js update: /, ''); line = u.lines[0]; }
       } else if (u.status === 'new') { const text = H.availableText(state, policy, u); notice = notice || text; log(`startup: ${text}`); line = text; }
-      else if (u.status === 'applied') { line = u.lines[0]; log(`startup: ${u.lines.join(' · ')}`); if (u.dataNotice) notice = notice ? `${notice} · ${u.dataNotice}` : u.dataNotice; }
+      else if (u.status === 'applied') { justApplied = u.applier || null; line = u.lines[0]; log(`startup: ${u.lines.join(' · ')}`); if (u.dataNotice) notice = notice ? `${notice} · ${u.dataNotice}` : u.dataNotice; }
       else if (u.status === 'up_to_date' || u.status === 'older') { if (u.status === 'older') log(`startup: ${u.lines.join(' · ')}`); }
       else if (u.status === 'failed') { notice = notice || state.notice; line = u.lines[0]; log(`startup: ${u.lines.join(' · ')}`); }
       else if (u.status === 'held' || u.status === 'skipped' || convertWait) log(`startup: ${u.lines.join(' · ')}`);
@@ -2322,19 +2341,24 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   }
   // sin permiso guardado, no hay nada que avisar: la marca se borra
   if (state.token_expired_notice && !GA.readToken({ env: ctx.env }).token) state.token_expired_notice = null;
-  // el cambio de perfil, como en un clon; y el aplicador, SIEMPRE, con el registro de lo que dejó
+  // el cambio de perfil, como en un clon; y el aplicador, con el registro de lo que dejó. Si este arranque ya aplicó una
+  // versión nueva, el aplicador de esa actualización corrió recién sobre el mismo árbol y dejó su registro: no se repite
+  // (en Windows cada vuelta cuesta minutos). Con un cambio de perfil pendiente, sí: ése tiene que correr con el perfil nuevo
   const applierTree = state.mode === 'developer' ? state.tree : own.harness;
   const sw = H.profileSwitch(ctx, state, applierTree, log);
   if (sw.notice) notice = notice || sw.notice;
-  const a = H.runApplier(ctx, applierTree, { log, snapshotDir: ((sw.snap || snap) && (sw.snap || snap).dir) || null });
-  state.last_apply = nowIso();
+  const reused = Boolean(justApplied && justApplied.ok && !sw.switching);
+  if (reused) log('startup: el aplicador ya corrió en la actualización de este arranque: no se repite');
+  const a = reused ? justApplied : H.runApplier(ctx, applierTree, { log, snapshotDir: ((sw.snap || snap) && (sw.snap || snap).dir) || null });
+  if (!reused) state.last_apply = nowIso();
   let healthRed = false;
   if (!a.ok) { const text = `el aplicador falló (${a.reason}): detalle en ${S.paths(ctx.home).log}`; notice = notice || text; log(`startup: ${text}`); line = line || text; }
   else {
     const dropped = sw.switching ? H.dropForProfile(ctx, state, applierTree, a, (l) => log(`startup: ${l}`), sw.profile.value) : true;
     if (sw.switching) H.profileSwitchNotes(dropped).forEach((n) => log(`startup: ${n}`));
-    H.recordPieces(ctx, state, a.report, a.shared);
-    { const pl = typeof H.packRetiredLine === 'function' ? H.packRetiredLine(a) : null; if (pl) { log(`startup: ${pl}`); notice = notice ? `${notice} · ${pl}` : pl; } }
+    // lo que dejó el aplicador reusado ya lo anotó la actualización, y su aviso de paquetes ya viaja en `dataNotice`
+    if (!reused) H.recordPieces(ctx, state, a.report, a.shared);
+    if (!reused) { const pl = typeof H.packRetiredLine === 'function' ? H.packRetiredLine(a) : null; if (pl) { log(`startup: ${pl}`); notice = notice ? `${notice} · ${pl}` : pl; } }
     if (sw.profile && sw.profile.ok && dropped !== null) state.profile = { value: sw.profile.value, origin: sw.profile.origin };
     // la salud entera con `--force`, o si la última sana no la corrió esta versión (la juzgó el programa viejo que
     // lanzó la actualización, con su salud, que no entiende todo lo que trae ésta)
