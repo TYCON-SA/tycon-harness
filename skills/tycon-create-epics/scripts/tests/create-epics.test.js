@@ -269,14 +269,16 @@ test('T8 los textos que se publican no mandan a la skill de épicas de BMAD', ()
     if (fuera.has(rel) || /(^|\/)(tests|node_modules|fixtures|\.git)(\/|$)/.test(rel) || /^skills\/bmad-[^/]*$/.test(rel)) return;
     const abs = path.join(RAIZ, rel);
     let st;
-    try { st = fs.statSync(abs); } catch (_) { return; }
+    // sin seguir enlaces: la HOME de prueba de la CI vive en `.advisors/` del clon y enlaza a las skills, entre ellas las de BMAD
+    try { st = fs.lstatSync(abs); } catch (_) { return; }
+    if (st.isSymbolicLink()) return;
     if (st.isDirectory()) { for (const n of fs.readdirSync(abs)) recorrer(rel ? `${rel}/${n}` : n); return; }
     if (!/\.(md|js|cjs|mjs|ts|py|json|ya?ml|toml|html|sh|ps1|txt)$/.test(rel) || st.size > 2 * 1024 * 1024) return;
     const texto = fs.readFileSync(abs, 'utf8');
     if (texto.includes('bmad-create-epics-and-stories')) hallados.push(rel);
   };
   // todo el árbol menos las carpetas de trabajo; las skills de BMAD 6 (skills/bmad-*) son de terceros y se reparten tal cual
-  const publicadas = fs.readdirSync(RAIZ).filter((n) => !['.git', 'node_modules', '.claude', '.tycon'].includes(n));
+  const publicadas = fs.readdirSync(RAIZ).filter((n) => !['.git', 'node_modules', '.claude', '.tycon', '.advisors'].includes(n));
   for (const p of publicadas) recorrer(p);
   assert.ok(fs.existsSync(path.join(RAIZ, 'skills', 'tycon-create-story')), 'el recorrido tiene que estar mirando el árbol del arnés');
   assert.deepEqual(hallados, [], `textos que todavía nombran la skill de BMAD:\n${hallados.join('\n')}`);
