@@ -1517,3 +1517,25 @@ test('T343 Kanban_FirmaDeSesionQueNoEsta_SinSesion: una firma del tablero para u
   assert.ok(col(otra, 'sinEmpezar').tarjetas.some((t) => t.titulo === 'De Tero-2'), 'la de Tero-2 va a «Sin sesión»');
   assert.ok(hora && /^estaba para /.test(hora.hora) && !hora.cls, `sin sesión no hay nadie atrasado: ${JSON.stringify(hora)}`);
 });
+
+// 🔴 A286 (29/11): un tablero que nadie toca desde hace días seguía sumando sus filas en «Sin sesión» para siempre (27
+// filas de un tablero congelado el 26/11, en la otra máquina). Una fila sin movimiento de días deja de contar, y se dice.
+test('A286 Board_RowsWithoutMovementForDays_StopCounting — un tablero sin tocar hace días: sus filas sin sesión no cuentan, y un aviso lo dice', () => {
+  const DIA = 24 * 3600000;
+  const ymd = (ms) => localIsoAt(ms).slice(0, 10);
+  const filas = [
+    { titulo: 'Vieja sin empezar', estado: 'sin-empezar', alta: ymd(NOW - 6 * DIA) },
+    { titulo: 'Vieja que decía curso', estado: 'curso', quien: 'Nadie', alta: ymd(NOW - 6 * DIA) },
+    { titulo: 'Nueva sin empezar', estado: 'sin-empezar', alta: ymd(NOW - 1 * DIA) },
+    { titulo: 'Vieja con un hecho de ayer', estado: 'sin-empezar', alta: ymd(NOW - 9 * DIA), ultimoHecho: { clave: 'x', at: localIsoAt(NOW - 1 * DIA) } },
+  ];
+  const oficina = (writtenAt) => buildOffice({ wip: wip([]), board: buildBoard({ pendientes: filas }, { now: NOW, writtenAt }), nowMs: NOW }).data;
+  // el tablero se escribió hace cinco días: las filas sin movimiento desde entonces no cuentan
+  const quieta = oficina(NOW - 5 * DIA);
+  assert.deepStrictEqual(titles(quieta, 'sinEmpezar').sort(), ['Nueva sin empezar', 'Vieja con un hecho de ayer'].sort());
+  assert.match(quieta.meta.tocaAviso || '', /2 filas sin movimiento hace más de 3 días no se cuentan/);
+  // el mismo tablero, guardado hoy: la coordinadora lo mantiene, cuentan todas
+  const viva = oficina(NOW - 3600000);
+  assert.strictEqual(titles(viva, 'sinEmpezar').length, 4);
+  assert.ok(!/sin movimiento/.test(viva.meta.tocaAviso || ''));
+});
