@@ -216,7 +216,8 @@ lo que decide un verde de la máquina o qué se tapa antes de que viaje, que nin
 y si el verde sigue valiendo en `suite-freshness.js`), el pase adversarial (`adversarial-verify.workflow.js`,
 `frozen-tree.js`, `marker-adversarial.js`) y lo que tapa secretos (`instinct-observe.js`, `cover-secrets.js`,
 `smoke-secrets.js`), y el control de planificación que frena un PRD aprobado sin validación
-(`on-planning-artifact.js`). Entraban a la lista de rebote, porque un catálogo nombra su ruta, o no entraban, y un cambio que
+(`on-planning-artifact.js`). También lo que decide qué entra a cada máquina: la lista cerrada de la capa del equipo
+(`team.js`) y el instalador de la versión bajada (`release.js`). Entraban a la lista de rebote, porque un catálogo nombra su ruta, o no entraban, y un cambio que
 los aflojaba pasaba las dos pasadas en verde. Quedan sin marca, por su costo, los que se tocan en casi cada pedido
 (`marker.js`, `pipeline.js`, `story-gate.js`, `save-brake.js`, `on-pre-commit.js`, `runtime-matrix.js`). `pending` dice si la revisión va a exigir la constancia. Sin un archivo que firma siempre, la
 exige sólo si la base da rojo, y eso lo mide `run`. Red: `base-controls.test.sh`, T57, T115, T116, T120 y T122.
