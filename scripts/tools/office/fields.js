@@ -38,6 +38,7 @@ function headAtSpace(s, n) {
 const AGENT_STATES = ['trabajando', 'prueba', 'parada', 'espera', 'esperando', 'firma', 'pregunta', 'libre', 'coordina', 'inactiva', 'cerrar'];
 const END_CLASSES = ['late', 'early', 'ontime', ''];
 const KANBAN_COLUMNS = ['firma', 'curso', 'entrando', 'sinEmpezar', 'hechos'];
+const FLOW_BOXES = ['validar', 'planear', 'programar', 'revisar', 'cerrar'];
 const LOCAL_HOUR = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d)$/;
 
 const text = { form: 'text' };
@@ -87,6 +88,12 @@ const FIELDS = {
     medioCaminoLeido: text,
   }),
   tablas: record({ hoy: TABLE, pendientes: TABLE, hechos: TABLE }),
+  // la vista «Flujo»: cuántas historias de la máquina hay en cada caja del recorrido y cuáles esperan una de las tres firmas
+  flujo: record({
+    cajas: list(record({ id: oneOf(FLOW_BOXES), nombre: text, pasos: list(text), cantidad: count, firmas: count, historias: list(record({ titulo: text, quien: text, paso: text, firma: text })) })),
+    firmas: count,
+    firmasLinea: text,
+  }),
   meta: record({ esperan: record({ dueno: list(text), main: list(text), sesion: list(text) }), actualizado: text, pedidosLeidos: text, teToca: list(text), tocaAviso: text, trabado: list(record({ titulo: text, filas: list(text) })), extra: number, puestos: list(list(number)), sitio: text, quietMin: number, recorte: text,
     // la memoria y el procesador en uso, para los racks: sólo los dos porcentajes, nada que diga qué máquina es
     maquina: record({ memoria: percent, procesador: percent }),
@@ -125,6 +132,7 @@ const LOCAL_ONLY = Object.freeze({
   'tablas.pendientes.pie': 'los avisos de la lectura de las historias de esta máquina: sus filas tampoco viajan',
   'tablas.pendientes.filas.local': 'marca la fila de un proyecto de esta máquina, que no viaja entera',
   'tablas.pendientes.filas.seccion': 'el título «De tus proyectos» va sólo con las filas de proyecto, que no viajan',
+  'flujo.porEmpezar': 'las historias listas de los proyectos de esta máquina, sin sesión: como sus tarjetas del kanban, son de la máquina que lee, no de quien mira',
   'meta.teNecesita': 'la página de lo que te necesita es de la oficina local: desde ella se le contesta a una sesión de esta máquina',});
 
 // La conversación de una sesión: lo que devuelve la ruta local de la conversación (`readConversation`), con cada texto

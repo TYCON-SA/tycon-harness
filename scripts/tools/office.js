@@ -53,6 +53,7 @@ const { OVERDUE_HOUR: OVERDUE, wipNow, sessionsBySid, codexNames, realState, rep
 const topics = require(path.join(__dirname, 'office', 'topics.js'));
 const boardTool = require(path.join(__dirname, 'office', 'board.js'));
 const PS = require(path.join(__dirname, 'office', 'project-stories.js'));
+const FLOW = require(path.join(__dirname, 'office', 'flow.js'));
 // el estado de una historia de los proyectos, en palabras
 const STORY_STATE_WORD = { 'ready-for-dev': 'lista', 'in-progress': 'en curso', review: 'en revisión' };
 // la fila escrita a mano sin numerar
@@ -862,9 +863,11 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
   if (kanban.medioCamino.length || kanban.medioCaminoNoSe) kanban.medioCaminoLeido = `Leído a las ${hhmm(wip.halfwayReadAt || nowMs)}`;
   // las historias de los proyectos de la persona, de la lectura de fondo (`{ snap, nota, runs }`): van al final de «Sin
   // sesión», después de las filas del tablero, y sus filas de «Pendientes» se guardan para las tablas
+  let storyCards = null;
   if (projectStories) {
     const names = new Map((wip.details || []).map((d, i) => [d && d.sid, wip.rows && wip.rows[i] ? wip.rows[i].session : null]));
     const v = PS.view({ ...projectStories, filas: (board && board.filas) || [], nameOf: (sid) => names.get(sid) || null, wordOf: (e) => STORY_STATE_WORD[e] || e, now: nowMs });
+    storyCards = { cards: v.cards, nota: projectStories.nota || null };
     kanban.columnas.find((c) => c.id === 'sinEmpezar').tarjetas.push(...v.cards);
     kanban.historias = { filas: v.rows, pie: v.pie, ...(projectStories.nota ? { nota: projectStories.nota } : {}) };
     // las historias abiertas en main: una sesión con tarjeta (la misma regla que la columna del kanban) que nombra su
@@ -876,6 +879,7 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
       .map((a) => ({ id: storyOfAgent.get(a), remote: a.carpeta ? remoteOf(a.carpeta) : null }));
     kanban.abiertas = openStories({ ...projectStories, coordinator: projectStories.coordinator || (coordinatorSid ? { sid: coordinatorSid, cwd: null, remote: null } : null), sessionStories, nowMs });
   }
+  const flujo = FLOW.buildFlow({ runs: flowRuns({ agents, stepOf, halfwayCards, closedRuns }), porEmpezar: storyCards });
   const meta = {
     actualizado: hhmm(nowMs),
     teToca,
@@ -894,7 +898,43 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
   // la tabla dice lo mismo que las tarjetas, en llano
   const rows = agents.filter((a) => a.tipo).map((a) => ({ work: a.titulo || '', state: a.mientras ? `${a.haciendo} Mientras tanto: ${a.mientras}.` : a.haciendo, end: a.fin ? a.fin.hora + (a.fin.dif ? ` · ${a.fin.dif}` : '') : '', session: a.nombre, folder: a.carpeta || '' }));
   cerradas.sort((a, b) => (b.ultimaNovedad || 0) - (a.ultimaNovedad || 0));
-  return { data: { agents, items, kanban, meta, rows, free: (wip.free || []).filter((name) => !notFree.has(name)), unreadable: wip.unreadable || [], cerradas }, promises: kept, facts: facts.list, factsComplete: facts.complete && !halfwayUnknown };
+  return { data: { agents, items, kanban, flujo, meta, rows, free: (wip.free || []).filter((name) => !notFree.has(name)), unreadable: wip.unreadable || [], cerradas }, promises: kept, facts: facts.list, factsComplete: facts.complete && !halfwayUnknown };
+}
+
+// Las ejecuciones de historia de esta máquina para la vista «Flujo» (office/flow.js): el paso en que va cada una y si espera
+// una de las tres firmas del dueño. Un arreglo suelto, una nota o una sesión de prueba no son una historia en curso; la
+// ejecución tapada por un trabajo más nuevo tampoco se ve en su tarjeta, y acá tampoco.
+const RUN_ENDED = new Set(['finished', 'entering', 'stalled']);
+function flowRuns({ agents, stepOf, halfwayCards = [], closedRuns = [] }) {
+  const runs = [];
+  const titleOf = (titulo, otro) => (otro ? 'Otro proyecto' : titulo);
+  for (const a of agents) {
+    if (a.comoTrabaja === 'Sesión de prueba') continue;
+    let paso = null;
+    let ahora = null;
+    if (a.tipo === 'pipeline') { paso = stepOf.get(a) || null; if (!paso) ahora = 'Terminó la ejecución'; }
+    else if (RUN_ENDED.has(a.tipo)) ahora = a.tipo === 'finished' ? 'Terminó la ejecución' : 'Espera entrar a main';
+    else if (a.tipo === 'archivo') {
+      paso = a.espera === 'que apruebes el plan' ? 'approve-plan' : FLOW.stepIdOfName(a.paso);
+      if (!paso && a.espera !== SAVE_WAIT) continue;
+      if (!paso) ahora = 'Terminó la ejecución';
+    } else continue;
+    // las tres firmas: el plan, los hallazgos (un cuadro en su paso) y el pull request (el sí para abrirlo, o el permiso
+    // de su paso). Un permiso o una pregunta en otro paso no es una de ellas
+    const firma = a.estado === 'firma' && a.espera === 'que apruebes el plan' ? 'plan'
+      : paso === 'findings' && ASKS_OWNER.has(a.estado) ? 'hallazgos'
+        : a.estado === 'firma' && (a.espera === SAVE_WAIT || paso === 'prepare-commit') ? 'pedido' : null;
+    runs.push({ titulo: titleOf(a.titulo || a.historiaTitulo || a.haciendo, a.otroProyecto), quien: a.nombre, paso, ahora, firma });
+  }
+  // la de una sesión cerrada que espera el plan o el sí para el pull request
+  for (const h of halfwayCards) {
+    if (h.columna !== 'firma' || !h.card) continue;
+    const plan = h.card.espera === 'que apruebes el plan';
+    runs.push({ titulo: titleOf(h.card.titulo, h.proyecto === 'otro'), quien: h.card.quien, paso: plan ? 'approve-plan' : null, ahora: plan ? null : 'Terminó la ejecución', firma: plan ? 'plan' : 'pedido' });
+  }
+  // la que terminó y espera entrar, de una sesión que siguió con otra cosa
+  for (const r of closedRuns) runs.push({ titulo: titleOf(r.titulo, r.proyecto === 'otro'), quien: r.quien, paso: null, ahora: 'Espera entrar a main', firma: null });
+  return runs;
 }
 
 /** Los pedidos que chocan con main según la fila de /wip («x #236 (choca con main)»), con la clave de su tarjeta. */
