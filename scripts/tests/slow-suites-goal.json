@@ -182,8 +182,8 @@
       "antes_s": 593,
       "meta_s": 297,
       "despues_s": 230,
-      "medida": "sola, dos corridas de cada lado con la carga que había (antes 510 y 676 s, carga 15 a 24; después 208 y 251 s, carga 10 a 24); en la CI de GitHub tardaba unos 228 s",
-      "cambio": "las trece llamadas de T24 (b) y T25 (b) al corredor real de las portables le pasan un PATH con sólo los programas que usa: con el PATH entero armaba un enlace por programa, miles de `ln` por llamada (17 s contra 0,5 s cada una). La suite no cambió nada de lo que afirma: las mismas 384 verificaciones, con los mismos nombres.",
+      "medida": "sola, dos corridas de cada lado con la carga que había (antes 510 y 676 s, carga 15 a 24; después 208 y 251 s, carga 10 a 24); en la CI de GitHub tardaba unos 228 s. Después de la revisión se sumaron las herramientas comunes: el bloque T24 (b) y T25 (b) solo tarda 33 s con carga 26 (con /usr/bin entero tardaba 282 s)",
+      "cambio": "las trece llamadas de T24 (b) y T25 (b) al corredor real de las portables le pasan un PATH corto: los programas que usa el corredor, las herramientas comunes del sistema que usa una portable (git, sed, awk y las de siempre) y la carpeta con el engram de mentira. Con el PATH entero armaba un enlace por programa, miles de `ln` por llamada (17 s contra 0,5 s cada una). Lo que ya afirmaba no cambió: las mismas 384 verificaciones, con los mismos nombres, y una nueva: una portable encuentra git, sed y awk, y ninguna herramienta del vocabulario.",
       "rompi": "el corredor de las portables (portable-suites.test.sh, en una copia) ignora TYCON_PORTABLE_SKIP",
       "caso_rojo": "T25 (b) con TYCON_PORTABLE_SKIP no corren las salteadas",
       "excepcion": null
