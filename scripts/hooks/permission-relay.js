@@ -9,7 +9,8 @@
  *
  * Lleva el pedido sólo si la sesión es de fondo (`kind` bg o background en su archivo de Claude Code), está en modo
  * normal (`permission_mode: default`), la lista está encendida (`approvals.signature_list`), hay una coordinadora
- * confirmada y viva que no es ella, y su `owner-wait` corre. En Windows, sólo por Bash: por PowerShell el click no se
+ * confirmada y viva que no es ella, y su `owner-wait` corre (o terminó hace menos de lo que dura la espera de un
+ * permiso por despertarla a ella: hasta que lo relance, el pedido llega igual y el relanzado lo anuncia). En Windows, sólo por Bash: por PowerShell el click no se
  * puede comprobar. Entonces anota el renglón `permiso` (signature-list.js) con el pedido entero y espera, mirando cada 2 s:
  *   - el click «Sí, aprobar» de la persona en ese mismo cuadro, anotado por la herramienta en la pestaña de la
  *     coordinadora (owner-approvals.js `buscarPermiso`): lo gasta y devuelve `allow` para esa sola vez, sin agregar
@@ -219,7 +220,7 @@ function alcance(e, { casa, env, plataforma, arnes, ownerWaitVivo }) {
   const coordinadora = L.coordinadoraViva(casa, s);
   if (!coordinadora) return sinCuadro('sin coordinadora confirmada y viva');
   if (coordinadora === sesion) return { lleva: false, motivo: 'es la coordinadora' };
-  if (!ownerWaitVivo(casa)) return sinCuadro('la coordinadora no tiene owner-wait corriendo');
+  if (!ownerWaitVivo(casa, coordinadora)) return sinCuadro('la coordinadora no tiene owner-wait corriendo');
   return { lleva: true, sesion, herramienta, coordinadora };
 }
 
@@ -235,7 +236,16 @@ function decidir(evento, opts = {}) {
   const dormir = opts.dormir || dormirDeVerdad;
   const pollMs = Number.isFinite(opts.pollMs) ? opts.pollMs : POLL_MS;
   const plataforma = opts.plataforma || process.platform;
-  const ownerWaitVivo = opts.ownerWaitVivo || ((c) => Boolean(require(path.join(ROOT, 'scripts', 'tools', 'coordination.js')).ownerWaitAlive(c)));
+  // owner-wait corriendo, o recién terminado porque despertó a ESTA coordinadora: hasta que ella lo relance (con un cuadro
+  // abierto tarda) el pedido llega al cuadro igual, y el owner-wait relanzado lo anuncia. Pasado lo que dura la espera de un
+  // permiso, no: nadie lo relanzó
+  const ownerWaitVivo = opts.ownerWaitVivo || ((c, coordinadora) => {
+    const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+    if (C.ownerWaitAlive(c)) return true;
+    const w = typeof C.ownerWaitWokeAt === 'function' ? C.ownerWaitWokeAt(c) : null;
+    const hace = w ? ahora() - w.at : -1;
+    return Boolean(w && w.coordinadora === coordinadora && hace >= 0 && hace < esperaMs(c, env));
+  });
   if (env.TYCON_PERMISSION_RELAY === '0') return { decision: null, motivo: 'apagado' };
   const inicio = ahora();
   const a = alcance(evento, { casa, env, plataforma, arnes: opts.arnes, ownerWaitVivo });

@@ -77,6 +77,9 @@ test('reconoce el mapa de navegación y descarta el resto del planning', () => {
   assert.equal(nd.esMapaDeNavegacion('/r/specs/planning-artifacts/information-architecture.md'), true);
   assert.equal(nd.esMapaDeNavegacion('/r/specs/planning-artifacts/prd.md'), false, 'un PRD no es el modelo de navegación');
   assert.equal(nd.esMapaDeNavegacion('/r/docs/navigation-map.md'), false, 'fuera de planning-artifacts no cuenta');
+  assert.equal(nd.esMapaDeNavegacion('/r/specs/planning-artifacts/ux-turnos/navigation-map.md'), true, 'BMAD 7 lo deja en una subcarpeta');
+  assert.equal(nd.esMapaDeNavegacion('/r/specs/planning-artifacts/initiative-x/tickets/epic-a/tickets/story-mapa.md'), false, 'una historia no es planificación');
+  assert.equal(nd.esMapaDeNavegacion('/r/specs/planning-artifacts/initiative-x/tickets/epic-a/ux-epic-a/navigation-map.md'), true, 'el documento de una épica vive bajo tickets/');
   assert.equal(nd.esMapaDeNavegacion(''), false);
 });
 

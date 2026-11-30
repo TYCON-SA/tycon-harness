@@ -4,7 +4,8 @@
  * (scripts/lib/owner-approvals.js).
  *
  *   UserPromptSubmit                → si el mensaje lo escribió la persona y dice «aprob…», lo anota
- *   PostToolUse sobre AskUserQuestion → anota un click por cada pregunta del cuadro cuya respuesta aprueba
+ *   PostToolUse sobre AskUserQuestion → anota un click por cada pregunta del cuadro cuya respuesta aprueba; si es el
+ *                                       cuadro de un permiso que ya no espera, le dice a la coordinadora que no aprobó nada
  *   PostToolUseFailure de un comando  → si salió 126 o 127 sin llegar a correr, el click que gastó vuelve a valer, una
  *                                       vez (owner-window.js `devolverSiNoCorrio`)
  *
@@ -39,6 +40,26 @@ function registrosDe(evento, { ahora = Date.now() } = {}) {
     return oa.aprobadasDelCuadro(e.tool_response).map(({ pregunta, respuesta }) => ({ tipo: 'click', ...comun, tool_use_id, pregunta, respuesta }));
   }
   return [];
+}
+
+/**
+ * El aviso para la coordinadora cuando la persona aprueba con un click el cuadro de un permiso que ya no espera (venció, o
+ * su sesión dejó de esperar): el renglón ya no está en la lista, así que el click no aprobó nada. Sin esto la coordinadora
+ * le decía «Aprobaste el pedido…». null si todos los clicks son de permisos que esperan, o no son de permisos.
+ */
+const PERMISO_RX = /\(permiso ([\w-]+) · sesión /;
+function clickTardio(casa, registros) {
+  const ids = (registros || []).filter((r) => r && r.tipo === 'click').map((r) => (PERMISO_RX.exec(String(r.pregunta || '')) || [])[1]).filter(Boolean);
+  if (!ids.length) return null;
+  let filas;
+  try { filas = require(path.join(LIB, 'signature-list.js')).leer(casa); } catch (_) { return null; }   // sin leer la lista no se afirma nada
+  const tarde = ids.filter((id) => !filas.some((f) => f && f.id === id && f.relay === true));
+  if (!tarde.length) return null;
+  return `El pedido ${tarde.join(', ')} ya no esperaba cuando llegó el click (venció o su sesión dejó de esperar): el click no aprobó nada y no corrió nada. Decíselo así a la persona y no le digas que lo aprobó; si todavía hace falta, la sesión lo vuelve a pedir.`;
+}
+/** La salida del gancho con ese aviso: contexto para la coordinadora en el mismo evento, sin frenar nada. */
+function salidaDelClick(texto) {
+  return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: texto } });
 }
 
 /** El primer renglón que el gancho anota para un evento, o null. */
@@ -76,6 +97,9 @@ function main() {
   const h = oa.lanzadoPorLaHerramienta({ casa });
   if (!h.ok) return;
   for (const r of rs) oa.anotar(casa, conElProceso(r, h.herramienta, casa, oa));
+  const tarde = clickTardio(casa, rs);
+  // a mano y de una vez: main sale con process.exit, que en un tubo de Mac puede cortar una escritura pendiente
+  if (tarde) fs.writeSync(1, salidaDelClick(tarde));
 }
 
 if (require.main === module) {
@@ -83,4 +107,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { registroDe, registrosDe, conElProceso };
+module.exports = { registroDe, registrosDe, conElProceso, clickTardio, salidaDelClick };

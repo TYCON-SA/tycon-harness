@@ -404,6 +404,29 @@ test('DesignateRelay_NoProfile_DesignatesWithoutConfirmation (T27)', (t) => {
   assert.deepStrictEqual(designaciones(sale), []);
 });
 
+// 🔴 Falla con: sin approvals.relay_session, un cuadro que se contradice: «Qué hace» dice que ordena y que las firmas
+// siguen yendo a la persona, y «Si sale mal» o lo que hace «Sí» dicen que firma en tu nombre lo que el perfil delega. Con
+// el perfil, el cuadro dice lo de siempre: también firma lo que el perfil le delega.
+test('DesignateRelay_Box_SaysWhatHappens_WithAndWithoutProfile (T27b)', (t) => {
+  const comando = `node ${MARKER} designate-relay`;
+  const sig = require(path.join(LIB, 'signatures.js'));
+  const s = sig.SIGNATURES.find((x) => x.id === 'designation-set');
+  const sin = cuadroDe(laboratorio(t, { perfil: null }), 'designation-set', comando);
+  const siSaleMal = (c) => /Si sale mal: (.*?)\. \(firma /.exec(c.pregunta)[1];
+  assert.match(sin.pregunta, /ordena, y las firmas siguen yendo a la persona/);
+  for (const [donde, texto] of [['Si sale mal', siSaleMal(sin)], ['«Sí»', sin.descripciones[0]]]) {
+    assert.doesNotMatch(texto, /firma en tu nombre|firma lo que el perfil|perfil le delega|perfil delega/, `${donde} sin perfil: ${texto}`);
+    assert.match(texto, /ordena/, `${donde} sin perfil: ${texto}`);
+    assert.match(texto, /firmas siguen yendo a la persona/, `${donde} sin perfil: ${texto}`);
+    assert.doesNotMatch(texto, /dueño/, `${donde} sin perfil: ${texto}`);
+  }
+  // con el perfil, lo de siempre
+  const con = cuadroDe(laboratorio(t), 'designation-set', comando);
+  assert.strictEqual(siSaleMal(con), s.ifWrong.replace(/[.\s]+$/, ''));
+  assert.deepStrictEqual(con.descripciones, s.descripciones);
+  assert.doesNotMatch(con.pregunta, /firmas siguen yendo a la persona/);
+});
+
 // 🔴 Falla con: un click dado al cuadro de una máquina sin perfil que, si el perfil gana approvals.relay_session con el
 // mismo nombre antes de que el comando corra en otro proceso, anota la confirmación (la firma por delegación).
 test('DesignateRelay_ProfileGainsRoleAfterTheBox_NoConfirmation', (t) => {

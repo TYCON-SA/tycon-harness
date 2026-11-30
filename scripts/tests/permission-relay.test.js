@@ -747,3 +747,76 @@ test('F91c ClickDelUltimoMomento_Cuenta', (t) => {
   assert.ok(puesto, 'la prueba puso el click en el último momento');
   assert.strictEqual(r.decision, 'allow', JSON.stringify(r));
 });
+
+// ── owner-wait termina al despertar a la coordinadora: el permiso que llega en ese rato ─────────────────────────────────
+// owner-wait sale cuando anuncia algo (así despierta a la coordinadora) y no vuelve a correr hasta que ella lo relanza; si
+// tiene un cuadro abierto, eso tarda. Un permiso que llega en ese rato se negaba («sin owner-wait»). Mientras la
+// coordinadora que despertó sigue siendo la designada y no pasó lo que dura la espera de un permiso, el pedido llega al
+// cuadro: el owner-wait que ella relanza anuncia los renglones que ya estaban.
+
+test('Permiso_OwnerWaitRecienDesperto_LlegaAlCuadro (DEF-8.180-B-owner-wait-hueco)', (t) => {
+  const desperto = (L, at, coordinadora = COORD) => {
+    fs.mkdirSync(C.coordinationDir(L.casa), { recursive: true });
+    fs.writeFileSync(path.join(C.coordinationDir(L.casa), 'owner-wait-woke.json'), JSON.stringify({ at, coordinadora, pid: MUERTO }));
+  };
+  // despertó hace 20 s, sin owner-wait corriendo: el pedido llega al cuadro (el laboratorio espera un permiso 1 minuto)
+  const L = lab(t);
+  desperto(L, AHORA - 20 * 1000);
+  let llevado = false;
+  const nuevo = correr(L, evento(), { ownerWaitVivo: undefined, pasos: [({ fila }) => { llevado = Boolean(fila); }] });
+  assert.ok(llevado, `recién despierta la coordinadora, el pedido llega al cuadro aunque owner-wait no corra (${nuevo.r.motivo})`);
+  // despertó hace más de lo que dura la espera de un permiso: no se lleva, como antes
+  const V = lab(t);
+  desperto(V, AHORA - 2 * 60 * 1000);
+  const viejo = correr(V, evento(), { ownerWaitVivo: undefined });
+  assert.strictEqual(viejo.vueltas, 0, 'despierta hace 2 min, con 1 minuto de espera: sale sin demora');
+  assert.match(viejo.r.motivo, /no tiene owner-wait corriendo/);
+  // lo despertó otra coordinadora (la designada cambió): no cuenta
+  const O = lab(t);
+  desperto(O, AHORA - 20 * 1000, 'ses-otra');
+  const otra = correr(O, evento(), { ownerWaitVivo: undefined });
+  assert.strictEqual(otra.vueltas, 0, 'lo despertó otra coordinadora: sale sin demora');
+  assert.deepStrictEqual(delGancho(O), []);
+});
+
+test('OwnerWait_AlDespertar_AnotaCuandoYAQuien (DEF-8.180-B-owner-wait-hueco)', (t) => {
+  const L = lab(t);
+  const opts = { home: L.casa, arnes: L.arnes, env: { ...L.env, TYCON_OWNER_WAIT_POLL_MS: '1' }, sessionId: COORD, now: AHORA, noTranscripts: true, codexHome: path.join(L.raiz, 'sin-codex'), ownerWaits: () => ({ esperas: [], problemas: [] }) };
+  assert.strictEqual(typeof C.ownerWaitWokeAt, 'function', 'coordination.js dice cuándo despertó owner-wait por última vez');
+  assert.strictEqual(C.ownerWaitWokeAt(L.casa), null, 'sin despertar nunca: nada');
+  sl.anotarPermiso({ casa: L.casa, herramienta: 'Bash', pedido: 'touch v1-si.txt', carpeta: '/r/pro', sesion: BG, pid: process.pid, ahora: AHORA, relay: true });
+  const fin = C.ownerWait(opts);
+  assert.match(fin.text, /un permiso para la persona/, 'despertó por el permiso');
+  const w = C.ownerWaitWokeAt(L.casa);
+  assert.ok(w, 'quedó anotado que despertó');
+  assert.strictEqual(w.coordinadora, COORD, 'a quién despertó');
+  assert.strictEqual(w.at, AHORA, 'a qué hora');
+  assert.strictEqual(C.ownerWaitAlive(L.casa), null, 'y ya no corre');
+});
+
+// ── el click a un permiso que ya no espera ────────────────────────────────────────────────────────────────────────
+// El vencido se niega bien y el click tardío no aprueba nada, pero nada se lo decía a la coordinadora: contestaba
+// «Aprobaste el pedido…». El gancho del cuadro, al anotar el click, le dice que ese pedido ya no esperaba.
+
+test('Permiso_ClickTardio_LaCoordinadoraNoDiceAprobaste (DEF-8.180-B-click-tardio-texto)', (t) => {
+  const L = lab(t);
+  const a = sl.anotarPermiso({ casa: L.casa, herramienta: 'Bash', pedido: 'touch v1-vence.txt', carpeta: '/r/pro', sesion: BG, pid: process.pid, ahora: AHORA, relay: true });
+  const fila = delGancho(L).find((f) => f.id === a.id);
+  const clic = { tipo: 'click', sesion: COORD, ts: iso(AHORA + 700000), pregunta: pregunta(fila), respuesta: 'Sí, aprobar' };
+  assert.strictEqual(typeof record.clickTardio, 'function', 'el gancho del cuadro mira si el permiso todavía espera');
+  // todavía espera: nada que decir (el gancho de permisos lo aprueba)
+  assert.strictEqual(record.clickTardio(L.casa, [clic]), null);
+  // venció (el gancho sacó su renglón): se dice, con el id, y que no aprobó nada
+  sl.renglonDelGancho(L.casa, a.id, { quitar: true });
+  const texto = record.clickTardio(L.casa, [clic]);
+  assert.ok(texto, 'el click tardío trae un aviso');
+  assert.ok(texto.includes(a.id), 'nombra el pedido');
+  assert.match(texto, /no aprobó nada/);
+  assert.match(texto, /no le digas que lo aprobó/);
+  // un click que no es de un permiso (una firma): nada
+  assert.strictEqual(record.clickTardio(L.casa, [{ ...clic, pregunta: '¿Firmás la constancia? (firma x)' }]), null);
+  // y sale como contexto del evento, sin frenar nada
+  const salida = JSON.parse(record.salidaDelClick(texto));
+  assert.strictEqual(salida.hookSpecificOutput.hookEventName, 'PostToolUse');
+  assert.strictEqual(salida.hookSpecificOutput.additionalContext, texto);
+});
