@@ -304,32 +304,30 @@ test('T7c Server_MachineOnly_NeverCloserThanTheInterval @story-8.301 @ac-7: sin 
 });
 
 test('T7 Events_BurstOfChanges_OneSnapshot @story-8.301 @ac-7: cinco cambios juntos dan una foto; una igual, o que sólo cambia la carga antes de 30 s, no manda nada', async () => {
-  // la foto lleva la hora en minutos: si el minuto cambia en medio, la foto nueva es legítima. En vez de esperar a que
-  // pase el cambio de minuto (hasta 15 s), la prueba corre y, sólo si falló con el minuto cambiado en medio, corre otra
-  // vez: dura unos 4 s, así que la segunda vuelta arranca al principio de un minuto y no lo cruza. Un rojo sin cambio de
-  // minuto es rojo enseguida; uno de verdad lo es también en la segunda vuelta.
-  const rafaga = async () => {
-    const m = toy();
-    openSync(m);
-    const lock = readLock(m);
-    const p = page(lock);
-    try {
-      await p.next();
-      const coordination = path.join(m.sdir, 'coordination');
-      fs.mkdirSync(coordination, { recursive: true });
-      const board = path.join(coordination, 'tablero.json');
-      for (let i = 0; i < 5; i += 1) fs.writeFileSync(board, JSON.stringify({ pendientes: [{ titulo: `fila ${i}`, estado: 'espera' }] }));
-      await p.next(PLAZO);
-      await sleep(800);
-      assert.strictEqual(p.fotos.length, 2, 'una sola foto por la ráfaga');
-      fs.writeFileSync(board, fs.readFileSync(board));
-      await sleep(900);
-      assert.strictEqual(p.fotos.length, 2, 'la foto igual no se manda');
-    } finally { p.close(); }
-  };
-  const minuto = () => Math.floor(Date.now() / 60000);
-  const desde = minuto();
-  try { await rafaga(); } catch (e) { if (minuto() === desde) throw e; await rafaga(); }
+  // la foto lleva la hora en minutos: si el minuto cambia en medio, la foto nueva es legítima. La prueba no espera a que
+  // pase el cambio de minuto (hasta 15 s) ni reintenta: no cuenta la foto cuyo único cambio, carga aparte, es una hora
+  // HH:MM. Cualquier otra foto de más cuenta, también en el cruce: una repetida igual, o una con otra cosa cambiada
+  const sinCarga = (f) => JSON.stringify({ ...f.data, meta: { ...f.data.meta, maquina: null } });
+  const sinHora = (f) => sinCarga(f).replace(/\b\d\d:\d\d\b/g, 'hh:mm');
+  const delMinuto = (f, previa) => sinCarga(f) !== sinCarga(previa) && sinHora(f) === sinHora(previa);
+  const m = toy();
+  openSync(m);
+  const lock = readLock(m);
+  const p = page(lock);
+  const contadas = () => p.fotos.filter((f, i) => i === 0 || !delMinuto(f, p.fotos[i - 1])).length;
+  try {
+    await p.next();
+    const coordination = path.join(m.sdir, 'coordination');
+    fs.mkdirSync(coordination, { recursive: true });
+    const board = path.join(coordination, 'tablero.json');
+    for (let i = 0; i < 5; i += 1) fs.writeFileSync(board, JSON.stringify({ pendientes: [{ titulo: `fila ${i}`, estado: 'espera' }] }));
+    await p.next(PLAZO);
+    await sleep(800);
+    assert.strictEqual(contadas(), 2, 'una sola foto por la ráfaga');
+    fs.writeFileSync(board, fs.readFileSync(board));
+    await sleep(900);
+    assert.strictEqual(contadas(), 2, 'la foto igual no se manda');
+  } finally { p.close(); }
 });
 
 // el reloj de la carga de la máquina relee cada 30 s (T7c): la prueba dura menos, y mide que nada más lea
