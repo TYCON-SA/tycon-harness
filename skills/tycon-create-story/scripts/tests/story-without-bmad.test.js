@@ -1010,7 +1010,7 @@ test('T67 Busqueda_IgnoraPlantillasYAceptaCuatroNumerales: un estado de juguete 
   poner(d, 'tests/fixtures/sprint-status.yaml', 'development_status:\n  1-1-juguete: backlog\n');
   const r = correr(['mode', '--repo', d, '--this-repo']);
   assert.equal(r.status, 0, r.stderr);
-  const e = repoConMapa({ registro: false, encabezado: '#Story'.replace('#', '#') });
+  const e = repoConMapa({ registro: false });
   fs.writeFileSync(path.join(e, 'specs', 'planning-artifacts', 'epics.md'), MAPA.replace(/### Story/g, '#### Story'));
   const r2 = correr(['mode', '--repo', e, '--this-repo']);
   assert.equal(r2.json && r2.json.mode, 'epics', `${r2.stdout}${r2.stderr}`);
