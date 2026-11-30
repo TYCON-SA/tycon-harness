@@ -225,8 +225,10 @@ sections below that are not there yet):
 4. Leave {{requirements_coverage_map}} and {{epics_list}} as placeholders for now
 
 Right after initializing `{epic_map}`, record it in `{stories_repo}/.tycon/epic-maps.jsonl` as step 3 describes
-(«Record where they are»), before designing any epic: that way another session that numbers an epic sees this map
-while you are still working on it.
+(«Record where they are»), with the first new epic number in `epics`, before designing any epic: that way another
+session that numbers an epic sees it as taken while you are still working on it. A reserved epic is released by
+removing its number from that line (or the whole line, if the map was never written); a reservation lives while the
+branch or worktree that has the line lives.
 
 ### 8. Present Extracted Requirements
 

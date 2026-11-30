@@ -226,6 +226,13 @@ test('T6 no depende de BMAD, y el mapa de épicas no pisa el índice generado ni
   // el renglón del registro se escribe al iniciar el mapa: así otra sesión ve la épica mientras ésta la diseña
   assert.match(p1.replace(/\s+/g, ' '), /Right after initializing `\{epic_map\}`, record it in `\{stories_repo\}\/\.tycon\/epic-maps\.jsonl`/);
   assert.doesNotMatch(leer('steps', 'step-03-create-stories.md'), /with the first story of the run, add one line/);
+  // el renglón reserva las épicas, y la carpeta de historias nueva existe en cada clon
+  const p3 = leer('steps', 'step-03-create-stories.md');
+  assert.match(bloque(path.join('steps', 'step-03-create-stories.md'), 'epic-maps'), /"epics": \[/);
+  assert.match(p3.replace(/\s+/g, ' '), /create it with an empty `\.gitkeep`/);
+  assert.match(p1.replace(/\s+/g, ' '), /A reserved epic is released by removing its number from that line/);
+  assert.match(leer('steps', 'step-02-design-epics.md').replace(/\s+/g, ' '), /add every new epic number to `epics` in this map's line/);
+  assert.match(fs.readFileSync(path.join(RAIZ, 'skills', 'tycon-create-story', 'workflow.md'), 'utf8'), /`warnings`/);
   assert.match(p1.replace(/\s+/g, ' '), /If its `epic_in_use` is `true`, another branch or worktree already has that epic/);
   assert.match(leer('steps', 'step-03-create-stories.md'), /date -u \+%Y-%m-%dT%H:%M:%SZ/, 'la fecha sale del reloj, no de memoria');
   assert.match(leer('steps', 'step-03-create-stories.md').replace(/\s+/g, ' '), /is only information: nothing is decided by it/);

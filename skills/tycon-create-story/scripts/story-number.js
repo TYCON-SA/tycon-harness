@@ -86,6 +86,18 @@ function mapsOfRecord(text) {
   return out;
 }
 
+// las épicas que reserva cada renglón del registro (`"epics": [9, 10]`): tycon-create-epics las anota al iniciar el mapa,
+// antes de escribirlas en él, así otra sesión no toma el mismo número mientras ésta las diseña
+function epicsOfRecord(text) {
+  const out = [];
+  for (const line of String(text || '').replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n')) {
+    let m;
+    try { m = JSON.parse(line); } catch (_) { continue; }
+    if (m && Array.isArray(m.epics)) for (const e of m.epics) if (/^\d+$/.test(String(e))) out.push(String(Number(e)));
+  }
+  return out;
+}
+
 function git(repo, args) {
   const r = spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return { ok: r.status === 0, out: r.stdout || '', err: (r.stderr || '').trim() };
@@ -98,7 +110,8 @@ function batch(repo, specs) {
   const list = [...new Set(specs)];
   if (!list.length) return out;
   const r = spawnSync('git', ['-C', repo, 'cat-file', '--batch'], { input: `${list.join('\n')}\n`, windowsHide: true, maxBuffer: 1024 * 1024 * 1024 });
-  if (r.status !== 0 || !r.stdout) return out;
+  // un lote que falla deja a todas las ramas sin leer: lo dice quien lo llama, como duda
+  if (r.status !== 0 || !r.stdout) { out.failed = (r.error && r.error.message) || String(r.stderr || '').split('\n')[0] || `salió ${r.status}`; return out; }
   const buf = r.stdout;
   let pos = 0;
   for (const spec of list) {
@@ -153,9 +166,12 @@ function readRefs(repo, refList, specs) {
     children.set(key, entries.filter((e) => e.mode.startsWith('4')).map((e) => e.oid));
   };
   for (const l of level) { visit(`ref:${l.ref}`, l.entries); rootOf.set(l.ref, `ref:${l.ref}`); }
+  const failures = [first.failed].filter(Boolean);
+  // hasta el fondo, como `ls-tree -r`: los árboles de git no tienen ciclos, y cada nivel es un solo proceso
   let pending = [...new Set([...children.values()].flat())];
-  for (let depth = 0; depth < 8 && pending.length; depth++) {
+  while (pending.length) {
     const got = batch(repo, pending.filter((oid) => !names.has(oid)));
+    if (got.failed) { failures.push(got.failed); break; }
     for (const [oid, o] of got) if (o && o.type === 'tree') visit(oid, treeEntries(o.data, oidBytes));
     pending = [...new Set(pending.flatMap((oid) => children.get(oid) || []))].filter((oid) => !names.has(oid));
   }
@@ -165,7 +181,9 @@ function readRefs(repo, refList, specs) {
     return [...(names.get(key) || []), ...(children.get(key) || []).flatMap((c) => allNames(c, seenKeys))];
   };
   const maps = batch(repo, refList.flatMap((ref) => mapsOfRecord(text(first.get(`${ref}:.tycon/epic-maps.jsonl`))).map((m) => `${ref}:${m}`)));
+  if (maps.failed) failures.push(maps.failed);
   const out = new Map();
+  out.failed = failures[0] || null;
   for (const ref of refList) {
     out.set(ref, {
       files: rootOf.has(ref) ? allNames(rootOf.get(ref)) : null,
@@ -192,7 +210,9 @@ function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
   const fromMaps = (read, where) => {
     const intro = read('specs/epics-intro.md');
     if (intro !== null) seen(intro, `${where} (specs/epics-intro.md)`);
-    for (const m of mapsOfRecord(read('.tycon/epic-maps.jsonl'))) {
+    const record = read('.tycon/epic-maps.jsonl');
+    if (epicsOfRecord(record).includes(String(Number(epic)))) epicWhere.push(`${where} (.tycon/epic-maps.jsonl)`);
+    for (const m of mapsOfRecord(record)) {
       const map = read(m);
       if (map === null) continue;
       for (const n of numbersOfMap(map, epic)) add(n, `${where} (${m})`);
@@ -211,6 +231,7 @@ function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
   const branchNumbers = [];
   const refList = refs.ok ? refs.out.split('\n').filter((r) => r && !/\/HEAD$/.test(r)) : [];
   const atRefs = readRefs(repo, refList, specs);
+  if (atRefs.failed) doubts.push(`no pude leer las ramas remotas de una vez (${atRefs.failed}): una historia de otra sesión puede faltar`);
   for (const ref of refList) {
     const at = atRefs.get(ref);
     if (at.files) for (const f of at.files) add(numberOfFile(f, epic), ref);

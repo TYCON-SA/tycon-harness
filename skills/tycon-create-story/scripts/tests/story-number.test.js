@@ -232,7 +232,8 @@ test('EpicaSinHistoriasEnElMapa_Cuenta — un «## Epic N» de un mapa o de epic
   assert.ok(JSON.parse(r.stdout).epic_in_use, r.stdout);
 });
 
-test('ProcesosPorRama_NoCrecen — con muchas ramas remotas, los procesos de git no crecen con la cantidad de ramas', () => {
+test('ProcesosPorRama_NoCrecen — con muchas ramas remotas, los procesos de git no crecen con la cantidad de ramas', (t) => {
+  if (process.platform === 'win32') { t.skip('el git de paso es un guion de sh'); return; }
   const contar = (ramas) => {
     const { semilla, clon } = repos();
     for (let i = 0; i < ramas; i++) {
@@ -256,4 +257,36 @@ test('ProcesosPorRama_NoCrecen — con muchas ramas remotas, los procesos de git
   const pocas = contar(2);
   const muchas = contar(12);
   assert.ok(muchas - pocas <= 2, `con 2 ramas ${pocas} llamadas, con 12 ramas ${muchas}`);
+});
+
+test('CarpetaMuyHonda_Cuenta — una historia en una rama remota, diez carpetas adentro, reserva su número', () => {
+  const { semilla, clon } = repos();
+  git(semilla, 'checkout', '-q', '-b', 'wt/honda');
+  escribir(semilla, 'specs/a/b/c/d/e/f/g/h/i/j/story-8.9-honda.md');
+  git(semilla, 'add', '-A');
+  git(semilla, 'commit', '-q', '-m', 'honda');
+  git(semilla, 'push', '-q', 'origin', 'wt/honda');
+  const r = correr(clon);
+  assert.strictEqual(r.json.next, '8.10', JSON.stringify(r.json));
+});
+
+test('EpicaReservadaEnElRegistro_Cuenta — el renglón del registro reserva sus épicas aunque el mapa todavía no las tenga', () => {
+  const { clon } = repos();
+  escribir(clon, 'specs/planning-artifacts/epic-map-pagos.md', '# x\n\n{{epics_list}}\n');
+  escribir(clon, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: 'specs/planning-artifacts/epic-map-pagos.md', sprint_status: null, stories_dir: 'specs', epics: [9] })}\n`);
+  const r = spawnSync(process.execPath, [GUION, 'next', '--repo', clon, '--epic', '9', '--no-fetch'], { env: ENV, encoding: 'utf8' });
+  const j = JSON.parse(r.stdout);
+  assert.ok(j.epic_in_use, r.stdout);
+  assert.ok(j.epic_seen_in.some((w) => /epic-maps\.jsonl/.test(w)), r.stdout);
+});
+
+test('LoteQueFalla_EsDuda — si git no puede leer las ramas de una vez, sale con duda, nunca con un número seguro', (t) => {
+  if (process.platform === 'win32') { t.skip('el git de paso es un guion de sh'); return; }
+  const { clon } = repos();
+  const bin = tmp('bin-roto');
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = cat-file ] && exit 128; done\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const r = spawnSync(process.execPath, [GUION, 'next', '--repo', clon, '--epic', '8', '--no-fetch'], { env: { ...ENV, PATH: `${bin}${path.delimiter}${ENV.PATH || process.env.PATH}` }, encoding: 'utf8' });
+  assert.strictEqual(r.status, 3, r.stdout);
+  assert.ok(JSON.parse(r.stdout).doubts.some((d) => /no pude leer las ramas/.test(d)), r.stdout);
 });

@@ -1137,16 +1137,30 @@ test('T77 Registro_MismaRutaConOtrasMayusculas: en un disco que no distingue may
   assert.equal(r2.json.maps.length, 1);
 });
 
-test('T78 Registro_ConflictoDiceCualExiste: el mensaje avisa que uno puede ser el renglón viejo y marca qué ruta está en disco', () => {
+test('T78 Registro_ConflictoConLasDosEnDisco_Frena: las dos carpetas están; pregunta, avisa que una puede ser la vieja', () => {
   const d = repoConMapa({ registro: false, mapa: 'specs/planning-artifacts/epics.md', estado: null });
   fs.mkdirSync(path.join(d, 'nueva'));
+  fs.mkdirSync(path.join(d, 'vieja'));
   poner(d, '.tycon/epic-maps.jsonl', [
     JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'nueva' }),
-    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'borrada' }),
+    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'vieja' }),
   ].join('\n') + '\n');
   const r = correr(['mode', '--repo', d, '--this-repo']);
   assert.equal(r.status, 2);
   assert.match(r.stderr, /renglón viejo/);
   assert.match(r.stderr, /renglón 1: carpeta nueva \(está\)/);
-  assert.match(r.stderr, /renglón 2: carpeta borrada \(no está\)/);
+  assert.match(r.stderr, /renglón 2: carpeta vieja \(está\)/);
+});
+
+test('T79 Registro_ConflictoConUnaSolaEnDisco_UsaEsaYAvisa: no frena; dice qué renglón sobra', () => {
+  for (const orden of [['nueva', 'borrada'], ['borrada', 'nueva']]) {
+    const d = repoConMapa({ registro: false, mapa: 'specs/planning-artifacts/epics.md', estado: null });
+    fs.mkdirSync(path.join(d, 'nueva'));
+    poner(d, '.tycon/epic-maps.jsonl', orden.map((c) => JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: c })).join('\n') + '\n');
+    const r = correr(['mode', '--repo', d, '--this-repo']);
+    assert.equal(r.status, 0, `${orden}: ${r.stderr}`);
+    assert.equal(r.json.stories_dir, path.join(d, 'nueva'));
+    const sobra = orden.indexOf('borrada') + 1;
+    assert.ok(r.json.warnings && r.json.warnings.some((w) => w.includes(`renglón ${sobra}`) && /no está/.test(w)), JSON.stringify(r.json.warnings));
+  }
 });

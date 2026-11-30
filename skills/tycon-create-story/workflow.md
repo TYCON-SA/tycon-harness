@@ -23,6 +23,8 @@ Before anything else, run:
 node <this skill's directory>/scripts/story-without-bmad.js mode --repo {project-root}
 ```
 
+- If the answer has `warnings` (in any mode), tell the person each one in one line before going on: for example, the
+  record lists an epic map twice and the script took the line whose folder is on disk.
 - `{"mode":"bmad"}` → continue with «Configuration Loading» below, unchanged. If it also lists `epic_maps` (epic maps
   that `tycon-create-epics` wrote apart from `epics.md`), a `backlog` story may live in one of them: for the story you
   take, use as `{epics_file}` the map whose `backlog` has its key, and that map's `sprint_status` and `stories_dir` for
