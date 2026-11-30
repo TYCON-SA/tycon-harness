@@ -1,5 +1,9 @@
 {
-  "$comentario": "Qué hace cada freno cuando falla (no puede leer su entrada, le falta una pieza o se queda sin tiempo). Un renglón por registro de scripts/setup/hooks-list.json con effect: blocks (el par spec, evento y matcher), más el freno de producción, que instala su propio instalador en la configuración administrada (origen: managed-settings). Clase: critico (frena en su terreno), calidad (deja pasar, avisa y anota) o cierre (deja cerrar y anota). como_frena: codigo-2, deny (un JSON con permissionDecision deny y código 0) o decision-block (el cierre del turno). fail_closed_today: los caminos que hoy, a propósito, frenan al fallar; la matriz (hook-failure-matrix.test.js) tiene un caso para cada uno y exige que siga frenando. fuera_de_la_matriz: los que la matriz no arma, con la suite que ejercita ese freno y por qué. salidas_1_a_proposito: «pasa y se dice». owner: el modo que decide otra historia. timeout_del_instalador: en segundos. modos_que_no_aplican: el modo y su motivo; la matriz comprueba que de verdad no lo usa. entrada_en_la_prueba: la entrada típica es un comando de una plataforma, y vive en la prueba, no acá. avisos_que_dejan_pasar: los caminos que dejan pasar avisando, que salen 0 con el aviso en JSON (la salida 1 dejaba correr el comando y el aviso no le llegaba a nadie, medido en las dos herramientas). Describe los frenos con las tandas B (la red de arranque y los avisos en JSON) y C (el tope de los cierres) adentro: la tanda A entra después de ellas.",
+  "$comentario": "Qué hace cada freno cuando falla (no puede leer su entrada, le falta una pieza o se queda sin tiempo). Un renglón por registro de scripts/setup/hooks-list.json con effect: blocks (el par spec, evento y matcher), más el freno de producción, que instala su propio instalador en la configuración administrada (origen: managed-settings). Clase: critico (frena en su terreno), calidad (deja pasar, avisa y anota) o cierre (deja cerrar y anota). como_frena: codigo-2, deny (un JSON con permissionDecision deny y código 0) o decision-block (el cierre del turno). fail_closed_today: los caminos que hoy, a propósito, frenan al fallar; la matriz (hook-failure-matrix.test.js) tiene un caso para cada uno y exige que siga frenando. fuera_de_la_matriz: los que la matriz no arma, con la suite que ejercita ese freno y por qué. salidas_1_a_proposito: «pasa y se dice». owner: el modo que decide otra historia. timeout_del_instalador: en segundos. modos_que_no_aplican: el modo y su motivo; la matriz comprueba que de verdad no lo usa. entrada_en_la_prueba: la entrada típica es un comando de una plataforma, y vive en la prueba, no acá. avisos_que_dejan_pasar: los caminos que dejan pasar avisando, que salen 0 con el aviso en JSON (la salida 1 dejaba correr el comando y el aviso no le llegaba a nadie, medido en las dos herramientas). Describe los frenos con las tandas B (la red de arranque y los avisos en JSON) y C (el tope de los cierres) adentro: la tanda A entra después de ellas. se_aparta_de_su_clase: el modo en que el freno no hace lo que pide su clase (un crítico frena en su terreno, calidad y cierre dejan pasar), con lo que hace y su motivo; la matriz compara lo medido con lo declarado. sin_node_sin_lanzador: lo que hace un guion de Node sin lanzador cuando falta node. varios_registros: el guion frena en más de un registro del mismo evento, y cada renglón dice cuántos y cuáles.",
+  "sin_node_sin_lanzador": {
+    "resultado": "127",
+    "motivo": "sin node un guion de Node no arranca y sale 127: la herramienta deja pasar (medido en las dos con live-fire.js --failure-modes) y no queda anotado; sólo un lanzador lo cambia"
+  },
   "frenos": [
     {
       "guion": "public-push-guard.js",
@@ -57,7 +61,23 @@
       },
       "owner": {},
       "fuera_de_la_matriz": [],
-      "entrada_en_la_prueba": true
+      "entrada_en_la_prueba": true,
+      "se_aparta_de_su_clase": {
+        "empty": {
+          "resultado": {
+            "en su terreno": "pasa",
+            "fuera de su terreno": "pasa"
+          },
+          "motivo": "la entrada vacía no trae ningún texto, así que no trae un `gh` que publica: pasa y lo dice"
+        },
+        "without-git": {
+          "resultado": {
+            "en su terreno": "pasa",
+            "fuera de su terreno": "pasa"
+          },
+          "motivo": "sin git revisa el texto y decide igual que con git; en el laboratorio, sin la lista del equipo, el `gh` revisado pasa"
+        }
+      }
     },
     {
       "salidas_1_a_proposito": [],
@@ -295,7 +315,17 @@
       "matcher": "Bash|PowerShell",
       "clase": "calidad",
       "como_frena": "codigo-2",
-      "entrada_tipica": "claude --bg x"
+      "entrada_tipica": "claude --bg x",
+      "se_aparta_de_su_clase": {
+        "not-json": {
+          "resultado": "frena",
+          "motivo": "a propósito: la entrada ilegible cuyo texto abre una sesión de `claude` (el camino entrada-ilegible-con-claude)"
+        },
+        "missing-library": {
+          "resultado": "frena",
+          "motivo": "a propósito: sin el lector del comando no puede decidir y el comando abre una sesión de `claude` (el camino no-pude-decidir)"
+        }
+      }
     },
     {
       "salidas_1_a_proposito": [],
@@ -386,7 +416,17 @@
       "matcher": "Bash|PowerShell|Monitor",
       "clase": "calidad",
       "como_frena": "codigo-2",
-      "entrada_tipica": "rm specs/a.md"
+      "entrada_tipica": "rm specs/a.md",
+      "se_aparta_de_su_clase": {
+        "not-json": {
+          "resultado": "frena",
+          "motivo": "a propósito: el freno no puede leer la entrada y el texto escribe y nombra una historia (el camino red-del-freno-caido-escribe-historia)"
+        },
+        "missing-library": {
+          "resultado": "frena",
+          "motivo": "a propósito: el freno no carga y el texto escribe y nombra una historia (el camino red-del-freno-caido-escribe-historia)"
+        }
+      }
     },
     {
       "guion": "on-bash-write-after.js",
@@ -618,6 +658,10 @@
             }
           ]
         }
+      },
+      "varios_registros": {
+        "cuantos": 3,
+        "cuales": "las preguntas y los mensajes (AskUserQuestion, el dictado, SendMessage), la consola (Bash, PowerShell) y las ediciones (Edit, Write, MultiEdit, NotebookEdit): un registro de hooks-list.json para cada uno, y un renglón para cada registro"
       }
     },
     {
@@ -650,7 +694,11 @@
       "matcher": "Bash|PowerShell",
       "clase": "calidad",
       "como_frena": "deny",
-      "entrada_tipica": "rm -rf x"
+      "entrada_tipica": "rm -rf x",
+      "varios_registros": {
+        "cuantos": 3,
+        "cuales": "las preguntas y los mensajes (AskUserQuestion, el dictado, SendMessage), la consola (Bash, PowerShell) y las ediciones (Edit, Write, MultiEdit, NotebookEdit): un registro de hooks-list.json para cada uno, y un renglón para cada registro"
+      }
     },
     {
       "salidas_1_a_proposito": [],
@@ -688,6 +736,10 @@
           "old_string": "a",
           "new_string": "b"
         }
+      },
+      "varios_registros": {
+        "cuantos": 3,
+        "cuales": "las preguntas y los mensajes (AskUserQuestion, el dictado, SendMessage), la consola (Bash, PowerShell) y las ediciones (Edit, Write, MultiEdit, NotebookEdit): un registro de hooks-list.json para cada uno, y un renglón para cada registro"
       }
     },
     {
@@ -889,7 +941,29 @@
           "camino": "git-c4-ciego",
           "dispara": "un `git add -A` o `git add .` cuando la carpeta de las skills es un enlace colgado o no se puede leer: pasa y lo dice; sale 0 con el aviso en JSON (mensaje a la persona y contexto del modelo)"
         }
-      ]
+      ],
+      "se_aparta_de_su_clase": {
+        "json-without-field": {
+          "resultado": "pasa",
+          "motivo": "un JSON legible sin comando no trae nada que revisar: lo que frena es no poder leer la entrada"
+        },
+        "missing-library": {
+          "resultado": "pasa",
+          "motivo": "es un guion de shell sin bibliotecas propias: la copia sola decide igual"
+        },
+        "without-node": {
+          "resultado": "pasa",
+          "motivo": "lee la entrada con jq: sin node decide igual; sin jq ni node frena"
+        },
+        "without-ps": {
+          "resultado": "pasa",
+          "motivo": "sin ps ni /proc el reloj no actúa y decide igual (límite declarado)"
+        },
+        "without-git": {
+          "resultado": "pasa",
+          "motivo": "git sólo lo usa para mirar las skills ante un `git add` masivo: la entrada típica no lo necesita"
+        }
+      }
     },
     {
       "salidas_1_a_proposito": [],
@@ -1112,7 +1186,16 @@
       "entrada_tipica": "sqlcmd -S prod.example.com -Q x",
       "fuera_del_terreno": "ls -la",
       "guion_repo": "scripts/hooks/prod-access-guard.js",
-      "lanzador_repo": "scripts/production/node-shim.sh"
+      "lanzador_repo": "scripts/production/node-shim.sh",
+      "se_aparta_de_su_clase": {
+        "empty": {
+          "resultado": {
+            "en su terreno": "pasa",
+            "fuera de su terreno": "pasa"
+          },
+          "motivo": "la entrada vacía no trae ningún texto, así que no nombra una base"
+        }
+      }
     }
   ]
 }

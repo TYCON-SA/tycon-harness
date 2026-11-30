@@ -1,9 +1,10 @@
 'use strict';
 // hook-failure-matrix.test.js — la matriz de fallas de los frenos (historia 8.159): cada freno de la tabla
 // (scripts/setup/hook-failure-policy.json), con cada modo de falla; y los caminos que hoy frenan al fallar, protegidos.
-// Para los frenos que no son de publicación, la matriz mide: escribe la tabla de lo que hace hoy cada freno y no falla
-// por una diferencia con su clase. Lo que sí exige: un caso por modo que aplica, el motivo de cada modo que no, y que
-// cada camino que hoy frena al fallar siga frenando. El freno de publicación ya exige su clase entera.
+// Para cada freno, la matriz mide lo que hace con cada modo de falla, escribe la tabla de hoy y la compara con lo que
+// declara su renglón: lo que pide su clase, salvo lo que el renglón declara aparte con su motivo. Exige además un renglón
+// exacto por registro, un caso por modo que aplica, el motivo de cada modo que no, y que cada camino que hoy frena al
+// fallar siga frenando. El freno de publicación tiene además sus casos propios.
 // Todo aislado: casa temporal, un clon falso, sin red. Nada escribe en los registros de la máquina.
 // Correr: cd scripts/tests && HOME=$(mktemp -d) node --test hook-failure-matrix.test.js < /dev/null
 // La tabla medida va a $TYCON_HOOK_MATRIX_OUT (si no, a una carpeta temporal que se borra).
@@ -166,6 +167,26 @@ test('T1 Policy_EveryBlockingRegistrationHasARow @story-8.159 @ac-1 @ac-2 — ca
   assert.strictEqual(POL.frenos.filter((f) => f.spec).length, registros.length, 'un renglón por registro, sin repetidos');
 });
 
+// 🔴 Falla con: un renglón repetido que tapa uno que falta, o un guion con varios registros que su renglón no dice.
+test('T15 Policy_ExactlyOneRowPerRegistration @story-8.159 @ac-2 — un renglón exacto por registro; un guion con varios registros lo dice en cada uno', () => {
+  const claves = POL.frenos.map(claveDe);
+  assert.deepStrictEqual(claves.filter((k, i) => claves.indexOf(k) !== i), [], 'ningún renglón repetido (guion, evento y matcher)');
+  const registros = LISTA.hooks.filter((h) => h.effect === 'blocks');
+  const porGuion = new Map();
+  for (const h of registros) porGuion.set(`${h.spec}\0${h.event}`, (porGuion.get(`${h.spec}\0${h.event}`) || 0) + 1);
+  for (const [k, n] of porGuion) {
+    const filas = POL.frenos.filter((f) => `${f.spec}\0${f.evento}` === k);
+    const [spec, evento] = k.split('\0');
+    assert.strictEqual(filas.length, n, `${spec} (${evento}): ${n} registro(s) que frenan y ${filas.length} renglón(es)`);
+    if (n === 1) continue;
+    for (const f of filas) {
+      const v = f.varios_registros || {};
+      assert.strictEqual(v.cuantos, n, `${spec} (${f.matcher}): dice que el guion frena en ${n} registros`);
+      assert.match(String(v.cuales || ''), /\S/, `${spec} (${f.matcher}): dice cuáles`);
+    }
+  }
+});
+
 test('T2 Policy_RowWithoutRegistration_Fails_ExceptManagedSettings @story-8.159 @ac-2 — un renglón sin registro falla, salvo el de producción; otra historia y fuera de la matriz, con su suite', () => {
   const claves = new Set(LISTA.hooks.filter((h) => h.effect === 'blocks').map((h) => `${h.spec}\0${h.event}\0${h.matcher || ''}`));
   for (const f of POL.frenos) {
@@ -280,6 +301,46 @@ test('T5 T10 Matrix_MeasureMode_WritesTodayTable_RunsIsolated @story-8.159 @ac-4
   assert.ok(JSON.parse(fs.readFileSync(out, 'utf8')).frenos.length === POL.frenos.length, 'la tabla trae un renglón por freno');
   const agregado = agregadoDesde(antes);
   assert.ok(!agregado.includes(SID_DE_LA_MEDICION) && !agregado.includes(L.dir), 'la matriz no escribió en los registros de la casa real');
+  MEDIDA = tabla;
+});
+
+// lo que mide T5, para compararlo con lo que declara cada renglón
+let MEDIDA = null;
+
+/**
+ * Lo que el renglón declara para un modo y una variante: lo que se aparta de su clase, con su motivo; si no, lo de la
+ * tabla para un guion de Node sin lanzador y sin node; si no, lo que pide su clase (un crítico frena en su terreno y deja
+ * pasar fuera de él; calidad y cierre dejan pasar).
+ */
+function declaradoPara(f, modo, variante) {
+  const d = (f.se_aparta_de_su_clase || {})[modo];
+  if (d) return typeof d.resultado === 'string' ? d.resultado : d.resultado[variante];
+  if (modo === 'without-node' && !f.guion.endsWith('.sh') && !f.lanzador) return POL.sin_node_sin_lanzador.resultado;
+  if (f.clase === 'critico') return variante === 'fuera de su terreno' ? 'pasa' : 'frena';
+  return 'pasa';
+}
+
+// 🔴 Falla con: un renglón que declara una clase que su freno no cumple, sin declarar la diferencia con su motivo.
+test('T14 Matrix_MeasuredMatchesTheRow @story-8.159 @ac-4 — lo que hace cada freno con cada modo es lo que declara su renglón', () => {
+  assert.ok(MEDIDA, 'la tabla medida existe (la escribe T5)');
+  assert.match(String(POL.sin_node_sin_lanzador && POL.sin_node_sin_lanzador.motivo), /\S/, 'lo de sin node dice su motivo');
+  const distintos = [];
+  POL.frenos.forEach((f, i) => {
+    const medida = MEDIDA.frenos[i];
+    assert.strictEqual(medida.guion, f.guion, 'la tabla medida va en el orden de los renglones');
+    for (const [modo, d] of Object.entries(f.se_aparta_de_su_clase || {})) {
+      assert.ok(d.motivo, `${f.guion} (${f.matcher}) · ${modo}: lo que se aparta de su clase dice su motivo`);
+      assert.ok(modosDe(f).includes(modo), `${f.guion} (${f.matcher}) · ${modo}: se aparta en un modo que corre`);
+    }
+    if (medida.no_medido) return;
+    for (const [modo, vs] of Object.entries(medida.modos)) {
+      for (const [variante, res] of Object.entries(vs)) {
+        const declarado = declaradoPara(f, modo, variante);
+        if (res !== declarado) distintos.push(`${f.guion} (${f.matcher || f.evento}) · ${modo} · ${variante}: declara «${declarado}» y hace «${res}»`);
+      }
+    }
+  });
+  assert.deepStrictEqual(distintos, [], 'cada freno hace lo que declara su renglón');
 });
 
 test('T11 Matrix_FailClosedToday_EveryPathStillBlocks_TheOtherHooks @story-8.159 @ac-7 — cada camino que hoy frena al fallar sigue frenando', (t) => {
