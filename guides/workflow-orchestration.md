@@ -640,13 +640,15 @@ método; ninguno pide BMAD.
    `validado_por`, `validationTarget` y `template`. Cada una va una sola vez, en un renglón sin sangría, como
    `clave: valor`, con el valor en el mismo renglón, sin comillas o entre comillas sin barra invertida. Cualquier otra
    aparición de esos nombres como clave es una forma que el control no sabe leer, y frena aunque sea un borrador:
-   repetida, con sangría, entre comillas, con mayúsculas, dentro de llaves, con un escape (`estado: "\x61probado"`) o
+   repetida, entre comillas, con mayúsculas, dentro de llaves, con un escape (`estado: "\x61probado"`) o
    sin valor en su renglón. `escrito_por:` y `validado_por:` tienen que ser un nombre: empiezan con una letra y siguen
    con letras, números, `-`, `_`, `.` o espacios, y no son una palabra que YAML lee como otra cosa (`true`, `no`,
    `off`, `null`…). También frena si a una de esas claves le sigue un renglón con sangría, porque YAML lo pega a su
-   valor, y si la cabecera tiene un ancla (`&a`), un alias (`*a`), una etiqueta (`!x`) o una clave explícita (`? `): en
-   un renglón con sangría o con `[` o `{`, en cualquier lugar; en un renglón de arriba, al comienzo de un valor. Lo que
-   va entre comillas y los comentarios no cuentan, ni un `R&D` en medio del texto de un renglón de arriba. Y frena un
+   valor, y si la cabecera arma una clave que el texto no muestra: un alias usado como clave (`*k : aprobado`), la
+   clave de mezcla (`<<:`) o una clave explícita (`? `). Un ancla, un alias como valor o una etiqueta solos no frenan
+   (`R&D`, `**Redis**`, `docs/*.md`); lo que va entre comillas y los comentarios no cuentan. Si la cabecera empieza con
+   una clave en la columna 0, una clave con sangría está anidada (un `status:` dentro de `classification:`) y no
+   frena; si empieza con sangría o con `{`, sí. Y frena un
    carácter de control o un salto de renglón raro (NEL, los separadores de Unicode, un retorno suelto, un avance de
    página, un BOM en medio, un carácter de ancho cero); el tabulador y el fin de renglón de Windows, no. Un `template:`
    que no sabe leer, un alias o una clave entre comillas con escapes hacen que el documento se revise como PRD. Los

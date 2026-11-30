@@ -740,8 +740,6 @@ test('T60 Cabecera_ConAnclaAliasEtiquetaOClaveExplicita_Frena @story-8.324 @ac-1
     ['prd.md', 'title: &k estado\n*k : aprobado'],
     ['prd.md', 'estado: borrador\nx: &k estado\n*k : aprobado'],
     ['prd.md', '?\n  estado\n: aprobado'],
-    ['prd.md', 'tags: [a, !!str b]'],
-    ['prd.md', 'lista:\n  - &a uno\n  - *a'],
     ['requisitos.md', 'nombre: &t template\n*t : prd\nestado: aprobado'],
   ];
   for (const [nombre, raro] of casos) {
@@ -786,16 +784,24 @@ test('T62 Cabecera_ConUnCaracterDeControlOUnSaltoRaro_Frena @story-8.324 @ac-1',
   assert.ok(!ok || !ok.block, JSON.stringify(ok));
 });
 
-test('T63 AnclaAliasOEtiqueta_ConSangriaODentroDeCorchetes_FrenaEnCualquierLugar @story-8.324 @ac-1', (t) => {
+test('T63 AnclaYEtiquetaEnElTexto_NoFrenan_AliasComoClaveYMezcla_Si @story-8.324 @ac-1', (t) => {
   const d = repo(t);
-  const prd = path.join(d, 'specs', 'planning-artifacts', 'prd.md');
-  for (const raro of ['refs:\n  - uno &a', 'refs:\n  - uno\n    *a', 'tags: [x, y *a]', 'mapa: {a: b, c: x !!str}', 'descripcion: >\n  texto con &ancla']) {
-    const r = write(prd, `---\nmetodo: sin-bmad\nproceso: x\n${raro}\nestado: borrador\n---\n`);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  // un ancla, un alias como valor o una etiqueta no arman ninguna clave: un borrador (también una arquitectura) pasa
+  const textos = ['refs:\n  - R&D pagos', 'descripcion: >\n  R&D con **Redis** como cache', 'inputDocuments:\n  - docs/*.md', 'tags: [R&D, pagos]',
+    'refs:\n  - uno &a', 'refs:\n  - uno\n    *a', 'tags: [x, y *a]', 'mapa: {a: b, c: x !!str}', 'tags: [a, !!str b]', 'lista:\n  - &a uno\n  - *a'];
+  for (const nombre of ['prd.md', 'architecture.md']) {
+    for (const texto of textos) {
+      const r = write(path.join(pa, nombre), `---\nmetodo: sin-bmad\nproceso: x\n${texto}\nestado: borrador\n---\n`);
+      assert.ok(!r || !r.block, `${nombre} ${JSON.stringify(texto)}: ${JSON.stringify(r)}`);
+    }
+  }
+  // un alias usado como clave, la clave de mezcla «<<» o un alias como clave detrás de una etiqueta, sí
+  const prd = path.join(pa, 'prd.md');
+  for (const raro of ['x: &k estado\nmapa: {a: b, *k : aprobado}', 'x: [a,\nb, &k estado]\n<<: {c: 1,\nd: 2, *k : aprobado}', 'base: &b {c: 1}\n<<: *b', 'x: &k estado\n!!str *k : aprobado']) {
+    const r = write(prd, `---\nmetodo: sin-bmad\nproceso: x\n${raro}\n---\n`);
     assert.match((r || {}).block || '', /no sé leer la cabecera/, `${JSON.stringify(raro)}: ${JSON.stringify(r)}`);
   }
-  // en un renglón de arriba, en medio del texto, entre comillas o en un comentario, no
-  const ok = write(prd, '---\nmetodo: sin-bmad\nproceso: x\ntitle: R&D de pagos *nuevo*\nrefs:\n  - "a &b *c"\n  - uno # **nota**\ntotal: 52  # **Nota:** ver\nestado: borrador\n---\n');
-  assert.ok(!ok || !ok.block, JSON.stringify(ok));
 });
 
 test('T64 Autor_QueNoEsUnNombre_Frena @story-8.324 @ac-1 @ac-2', (t) => {
@@ -814,4 +820,22 @@ test('T64 Autor_QueNoEsUnNombre_Frena @story-8.324 @ac-1 @ac-2', (t) => {
   escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'Revisora Dos' }));
   const ok = write(prd, cabecera({ ...COMPLETA, escrito_por: 'pm.bmad_7', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
   assert.ok(!ok || !ok.block, JSON.stringify(ok));
+});
+
+// ── Decimoquinta vuelta: una clave anidada no es una de arriba ─────────────────────────────────────────────────────
+test('T65 ClaveQueDecide_Anidada_NoFrenaUnBorrador @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const prd = path.join(pa, 'prd.md');
+  const anidado = 'classification:\n  status: activo\n  estado: x\n  template: interno\n';
+  let r = write(prd, `---\nmetodo: sin-bmad\nproceso: x\n${anidado}estado: borrador\n---\n`);
+  assert.ok(!r || !r.block, JSON.stringify(r));
+  escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'agente-b' }));
+  r = write(prd, `---\nmetodo: sin-bmad\nproceso: x\n${anidado}escrito_por: agente-a\nestado: aprobado\nvalidacion: specs/planning-artifacts/val.md\n---\n`);
+  assert.ok(!r || !r.block, JSON.stringify(r));
+  // sin una clave en la columna 0 al comienzo, una clave con sangría puede ser de arriba: frena
+  for (const raro of ['  metodo: sin-bmad\n  estado: aprobado', '{metodo: sin-bmad,\n  estado: aprobado}']) {
+    r = write(prd, `---\n${raro}\n---\n`);
+    assert.match((r || {}).block || '', /no sé leer la cabecera/, `${JSON.stringify(raro)}: ${JSON.stringify(r)}`);
+  }
 });

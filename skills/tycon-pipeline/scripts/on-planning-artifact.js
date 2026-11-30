@@ -81,18 +81,23 @@ function cabeceraDe(texto) {
   if (CARACTER_RARO.test(fm.replace(/\r\n/g, '\n').replace(/[\t\n]/g, ''))) out.ilegibles.add('un carácter de control o un salto de renglón raro');
   const lineas = fm.split(/\r?\n/);
   const aparece = SENSIBLES.map((k) => [k, new RegExp(`(?:^|[^\\w-])["']?${k}["']?\\s*:|\\?\\s*["']?${k}(?![\\w-])`, 'i')]);
-  // un ancla (&a), un alias (*a), una etiqueta (!x) o una clave explícita («? »): por ellos YAML puede armar una
-  // clave que decide que el texto no muestra. En un renglón con sangría o con «[» o «{», en cualquier lugar; en un
-  // renglón de arriba, al comienzo de un valor (un «R&D» en medio del texto no es nada de eso). Lo que va entre comillas
-  // y los comentarios no cuentan
+  // Lo que puede armar una clave que el texto no muestra: un alias usado como clave (`*k :`), la clave de mezcla
+  // (`<<`), que trae las claves de otro mapa, y una clave explícita (`? `). Se miran en el lugar de una clave: al comienzo
+  // del renglón (después de la sangría y de los `- `), después de `{` o `,`, o de `? `, aunque haya antes un ancla o una
+  // etiqueta. Un ancla, un alias como valor o una etiqueta solos no arman ninguna: `R&D`, `**Redis**` o `docs/*.md` no
+  // frenan. Lo que va entre comillas y los comentarios no cuentan
+  const LUGAR_DE_CLAVE = '(?:^\\s*(?:-\\s+)*|[{,]\\s*|\\?\\s+)(?:[&!][^\\s,{}\\[\\]]*\\s+)*';
+  const ARMA_UNA_CLAVE = new RegExp(`${LUGAR_DE_CLAVE}(?:\\*[^\\s,{}\\[\\]]+\\s*:(?:\\s|$)|<<\\s*:)|^\\s*(?:-\\s+)*\\?(?:\\s|$)`);
   for (const l of lineas) {
     if (/^\s*#/.test(l)) continue;
     const s = l.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""').replace(/(^|\s)#.*$/, '');
-    const arriba = !/^\s/.test(l) && !/[[{]/.test(s);
-    if ((arriba ? /(?:^(?:-\s+)*|:\s+)[&*!]\S/.test(s) : /[&*!]\S/.test(s)) || /^\s*(?:-\s+)*\?(?:\s|$)/.test(s)) {
-      out.ilegibles.add('un ancla, un alias, una etiqueta o una clave explícita («?»)');
-    }
+    if (ARMA_UNA_CLAVE.test(s)) out.ilegibles.add('un alias como clave, la clave de mezcla «<<» o una clave explícita («?»)');
   }
+  // Si la cabecera empieza con una clave en la columna 0, es un mapa en bloque y una clave con sangría está anidada: no
+  // es de arriba (salvo por `<<` o `?`, que frenan). Si empieza con sangría o con `{`, una clave con sangría puede ser de
+  // arriba
+  const primera = lineas.find((l) => l.trim() && !/^\s*#/.test(l)) || '';
+  const raizEnBloque = /^[A-Za-z_][\w.-]*\s*:(?:\s|$)/.test(primera);
   const vistas = new Set();
   for (let i = 0; i < lineas.length; i++) {
     const l = lineas[i];
@@ -110,7 +115,7 @@ function cabeceraDe(texto) {
       if (v !== null && !(e[1] in out)) out[e[1]] = v;
       continue;
     }
-    for (const [k, re] of aparece) if (re.test(l)) out.ilegibles.add(k);
+    if (!(raizEnBloque && /^\s/.test(l))) for (const [k, re] of aparece) if (re.test(l)) out.ilegibles.add(k);
     if (/"[^"]*\\[^"]*"\s*:/.test(l)) out.ilegibles.add('una clave entre comillas con escapes');
     // las demás claves de primer nivel (método, proceso, título…), sin juzgarlas
     const m = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(l);

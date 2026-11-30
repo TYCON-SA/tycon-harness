@@ -647,14 +647,15 @@ method; none of them requires BMAD.
    The header fails closed, and looks only at the deciding keys: `estado`, `status`, `validacion`, `escrito_por`,
    `validado_por`, `validationTarget` and `template`. Each goes once, on an unindented line, as `key: value`, with the
    value on the same line, unquoted or quoted without a backslash. Any other appearance of those names as a key is a
-   form the control cannot read, and it blocks even in a draft: repeated, indented, quoted, capitalized,
+   form the control cannot read, and it blocks even in a draft: repeated, quoted, capitalized,
    inside braces, with an escape (`estado: "\x61probado"`) or with no value on its line. `escrito_por:` and
    `validado_por:` have to be a name: they start with a letter and go on with letters, digits, `-`, `_`, `.` or spaces,
    and are not a word YAML reads as something else (`true`, `no`, `off`, `null`…). It also blocks if one of those keys
-   is followed by an indented line, because YAML glues it to its value, and if the header has an anchor (`&a`), an alias
-   (`*a`), a tag (`!x`) or an explicit key (`? `): on an indented line or one with `[` or `{`, anywhere; on a top line,
-   at the start of a value. What is inside quotes and comments do not count, nor an `R&D` in the middle of a top line's
-   text. And a control character or an odd line break blocks (NEL, Unicode separators, a lone carriage return, a form
+   is followed by an indented line, because YAML glues it to its value, and if the header builds a key the text does
+   not show: an alias used as a key (`*k : aprobado`), the merge key (`<<:`) or an explicit key (`? `). An anchor, an
+   alias as a value or a tag alone do not block (`R&D`, `**Redis**`, `docs/*.md`); what is inside quotes and comments
+   do not count. If the header starts with a key in column 0, an indented key is nested (a `status:` inside
+   `classification:`) and does not block; if it starts indented or with `{`, it does. And a control character or an odd line break blocks (NEL, Unicode separators, a lone carriage return, a form
    feed, a BOM in the middle, a zero-width character); a tab and the Windows line ending do not. A `template:` it cannot
    read, an alias or a quoted key with escapes make the document be reviewed as a PRD. The other lines are not judged:
    `title: "PRD #2"` or a nested map read fine. Limit, on the safe side: a deciding key's name followed by `:` inside a
