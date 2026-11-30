@@ -109,7 +109,7 @@ test('T3 PrePushNotice_BranchBehindRemoteMain_WarnsAndPushes @art-verif-06 — l
   assert.strictEqual(r.code, 0, r.err);
   assert.ok(enRemoto(L, 'trabajo'));
   assert.match(r.err, /la rama no trae main al día/);
-  assert.match(r.err, /git fetch origin main && git merge origin\/main/);
+  assert.match(r.err, /git fetch origin main && git merge FETCH_HEAD/);
 });
 
 test('T4 PrePushNotice_AlreadySignedOrPendingFails_NeverBlocks @art-verif-06 — ya firmado lo dice; si pending falla, lo dice y sale', (t) => {
@@ -137,4 +137,31 @@ test('T5 PrePushNotice_TagsOrOtherTip_Skips @art-verif-06 — una marca, o una r
   r = empujar(L, 'origin', 'trabajo');
   assert.strictEqual(r.code, 0, r.err);
   assert.doesNotMatch(r.err, /\[firma y main\]/, 'la rama que viaja no es el HEAD: el rango no sería el suyo');
+});
+
+// 🔴 Falla con (lo encontró la revisión): el aviso atado a las reglas del repo. Sin esa pieza el gancho cae a la reserva y
+//    el aviso no corre aunque el empuje salga: avisar no puede depender de cómo se decidió que sale.
+test('T6 PrePushNotice_WithoutRepoRules_StillWarnsWhenThePushPasses @art-verif-06 — sin las reglas del repo, el empuje que sale igual avisa', (t) => {
+  const L = lab(t);
+  fs.rmSync(path.join(L.T, 'arnes', 'scripts', 'hooks', 'pre-push-repo-rules.js'));
+  L.pending(`hash: 1234abcd\nbase-controls: la revisión va a exigir la constancia: cambia x\nla firma: ${FIRMA}\n`);
+  const r = empujar(L, 'origin', 'trabajo');
+  assert.strictEqual(r.code, 0, r.err);
+  assert.ok(enRemoto(L, 'trabajo'), 'el repo no es del arnés: sale');
+  assert.ok(r.err.includes(FIRMA), 'y avisa la firma');
+});
+
+// 🔴 Falla con (lo encontró la revisión): el aviso que imprime la dirección del remoto con su usuario y clave.
+test('T7 PrePushNotice_RemoteUrlWithCredentials_NeverPrintsThem @art-verif-06 — una dirección con usuario y clave no se imprime con ellos', (t) => {
+  const L = lab(t);
+  L.pending('base-controls: no hay nada que firmar\n');
+  const head = g(L.repo, ['rev-parse', 'HEAD']);
+  const url = 'http://usuario-x:clave-secreta@127.0.0.1:9/repo.git';
+  const r = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'hooks', 'pre-push-signature-notice.js'), url, url], {
+    cwd: L.repo, encoding: 'utf8', input: `refs/heads/trabajo ${head} refs/heads/trabajo ${'0'.repeat(40)}\n`,
+    env: { ...process.env, HOME: path.join(L.T, 'casa'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null', GIT_TERMINAL_PROMPT: '0' },
+  });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /no pude preguntarle/);
+  assert.doesNotMatch(r.stderr, /clave-secreta|usuario-x/);
 });

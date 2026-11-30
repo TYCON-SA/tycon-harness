@@ -53,8 +53,16 @@ function mainDelRemoto(top, remoto) {
   return m ? m[1] : null;
 }
 
+/** El remoto para mostrar: un nombre tal cual; una dirección, sin el usuario ni la clave que puede traer. */
+function paraMostrar(remoto) {
+  return String(remoto).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^@/]*@/i, '$1');
+}
+
 function main(argv, entrada) {
   const [remoto = 'origin'] = argv;
+  const nombre = paraMostrar(remoto);
+  // el comando para traer main nombra el remoto: con una dirección, sólo si no trae usuario ni clave
+  const paraTraer = nombre === remoto ? remoto : '<el remoto>';
   const top = (git(process.cwd(), ['rev-parse', '--show-toplevel']).stdout || '').trim();
   if (!top) return 0;
   const guion = path.join(top, 'scripts', 'ci', 'run-base-controls.sh');
@@ -67,11 +75,11 @@ function main(argv, entrada) {
   const enRemoto = mainDelRemoto(top, remoto);
   let base = 'origin/main';
   if (!enRemoto) {
-    decir(`no pude preguntarle a ${remoto} por su main: no sé si la rama la trae al día.`);
+    decir(`no pude preguntarle a ${nombre} por su main: no sé si la rama la trae al día.`);
   } else if (git(top, ['cat-file', '-e', `${enRemoto}^{commit}`]).status !== 0
     || git(top, ['merge-base', '--is-ancestor', enRemoto, head]).status !== 0) {
-    decir(`⚠️ la rama no trae main al día (main en ${remoto}: ${enRemoto.slice(0, 9)}). La CI la mide mezclada con esa main:`);
-    decir(`   si algo de main la cambia, se ve en otra vuelta. Traela antes: git fetch ${remoto} main && git merge ${remoto}/main`);
+    decir(`⚠️ la rama no trae main al día (main en ${nombre}: ${enRemoto.slice(0, 9)}). La CI la mide mezclada con esa main:`);
+    decir(`   si algo de main la cambia, se ve en otra vuelta. Traela antes: git fetch ${paraTraer} main && git merge FETCH_HEAD`);
   }
   if (enRemoto && git(top, ['cat-file', '-e', `${enRemoto}^{commit}`]).status === 0) base = enRemoto;
 
