@@ -5854,6 +5854,24 @@
       "requiere": []
     },
     {
+      "__nota": "scripts/lib/bmad-guard.js y su llamada desde safety-guard-pre.sh (F18, pedido 4): BMAD-C1 la limpieza de BMAD 6 (migrate_v6.py --clean y sus abreviaturas) en un repo con historias nuestras o que no se pudo saber; BMAD-C2 el instalador de skills sobre BMAD (add, update de todo con BMAD en el registro, install del registro del proyecto); BMAD-C3 npx bmad-method salvo su ayuda. Repos y casas de juguete; el freno entero con una casa de prueba. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-guard.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "scripts/hooks/bmad-notice.js (F18, pedido 4): el arranque avisa el respaldo de la limpieza de BMAD 6 en el repo, una carpeta real bmad* en ~/.claude/skills y entradas de BMAD en ~/.agents/.skill-lock.json; calla con todo en orden o apagado; el gancho sale 0 con la entrada rota. Casas de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-notice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "on-bmad-migration-plan.js (F18, pedido 4): el portón de escrituras niega el plan de la migración de BMAD 6 a 7 (migration-v6-v7/migration-v6-v7.md) en un repo con historias nuestras, con Write y con Edit, con mayúsculas o barras invertidas; pasa en otro repo y con archivos parecidos; está en la cadena de antes de editar, cerrado. Repos de juguete.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bmad-migration-plan.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.164 (T2, T3): los textos que le muestran al agente cómo abrir un pedido en Azure DevOps (los tres del freno de pedidos y el paso de cierre) traen --delete-source-branch al lado de --auto-complete true --squash false; la guía de commits trae la tarea humana de GitHub («Automatically delete head branches») con su ruta. Sólo lee archivos.",
       "raiz": "arnes",
       "ruta": "tests/machine-cleanup-guides.test.js",
