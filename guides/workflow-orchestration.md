@@ -658,7 +658,8 @@ método; ninguno pide BMAD.
    que no sabe leer, un alias o una clave entre comillas con escapes hacen que el documento se revise como PRD. Los
    demás renglones no se juzgan: `title: "PRD #2"` o un mapa anidado se leen bien. Límite, del lado seguro: el nombre
    de una clave que decide seguido de `:` dentro de un bloque de texto (por ejemplo, en la descripción) también frena.
-   Un informe sin cabecera entre `---` también frena.
+   Un informe sin cabecera entre `---` también frena. Un documento que Codex muda con su parche (`*** Move to:`) se
+   juzga en su destino, con el texto que llega ahí.
 2. **Cada documento de planificación dice cómo se hizo.** Su cabecera lleva `metodo:` (`bmad`, `sin-bmad` u `otro`) y
    `proceso:` (qué pasos se siguieron). Si falta, un aviso lo pide; no frena. La cabecera de BMAD (`stepsCompleted:`)
    cuenta como el método, y también la de BMAD 7 (`template:`).

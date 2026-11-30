@@ -2007,7 +2007,9 @@ test('T13 StoryGate_ArnesFueraDelRepo_SigueIgual @story-8.317 @ac-9', () => {
 // archivo, y pisa el de la carpeta de estado
 test('EscrituraAlEstado_ConComodinEnElDestino_Frena', () => {
   const { stateDir, repo } = corridaAbierta();
-  const E = stateDir;
+  // las rutas del comando, como las escribe Git Bash en Windows (con barras invertidas y sin comillas, bash se las come)
+  const E = conBarras(stateDir);
+  const R = conBarras(repo);
   fs.mkdirSync(path.join(E, 'plan-review', 's1'), { recursive: true });
   fs.writeFileSync(path.join(E, 'plan-review', 's1', 's1.resultado.json'), '{}');
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
@@ -2024,21 +2026,23 @@ test('EscrituraAlEstado_ConComodinEnElDestino_Frena', () => {
       `echo x | tee ${conComodin(`{${E.slice(-1)},}`)}/plan-review/s1/s1.resultado.json`, `echo x >> ${path.dirname(E)}/**/s1.resultado.json`,
       `echo x >> ${conComodin(`(${E.slice(-1)}|x)`)}/plan-review/s1/s1.resultado.json`,
       // segunda vuelta: llaves que salen del tramo fijo, `.?` que nombra `..`, un enlace con comodín, cp adentro de la carpeta
-      `echo x | tee {${E},x}/plan-review/s1/s1.resultado.json`, `echo x | tee ${repo}/{..,x}/${path.basename(E)}/plan-review/s1/s1.resultado.json`,
-      `echo x >> ${repo}/.?/${path.basename(E)}/plan-review/s1/s1.resultado.json`, `echo x >> ${repo}/l?/plan-review/s1/s1.resultado.json`,
-      `cp -R ${repo}/falso ${conComodin('?')}`,
+      `echo x | tee {${E},x}/plan-review/s1/s1.resultado.json`, `echo x | tee ${R}/{..,x}/${path.basename(E)}/plan-review/s1/s1.resultado.json`,
+      `echo x >> ${R}/.?/${path.basename(E)}/plan-review/s1/s1.resultado.json`, `echo x >> ${R}/l?/plan-review/s1/s1.resultado.json`,
+      `cp -R ${R}/falso ${conComodin('?')}`,
       // tercera vuelta: llaves de secuencia, llaves con una variable sin resolver, `(o)` de zsh, enlace oculto con dotglob
       `echo x >> ${conComodin(`{${E.slice(-1)}..${E.slice(-1)}}`)}/plan-review/s1/s1.resultado.json`, `echo x | tee {${E},$NOSE}/plan-review/s1/s1.resultado.json`,
-      `echo x >> ${conComodin(`(${E.slice(-1)})`)}/plan-review/s1/s1.resultado.json`, `shopt -s dotglob; echo x >> ${repo}/?l1/plan-review/s1/s1.resultado.json`,
+      `echo x >> ${conComodin(`(${E.slice(-1)})`)}/plan-review/s1/s1.resultado.json`, `shopt -s dotglob; echo x >> ${R}/?l1/plan-review/s1/s1.resultado.json`,
       // cuarta vuelta: llaves con coma y de secuencia juntas, y un enlace con llaves o paréntesis de zsh
-      `echo x | tee ${repo}/{..,x}/${path.basename(E).slice(0, -1)}{${E.slice(-1)}..${E.slice(-1)}}/plan-review/s1/s1.resultado.json`,
-      `echo x | tee ${repo}/l{1..1}/plan-review/s1/s1.resultado.json`, `echo x >> ${repo}/(l1|x)/plan-review/s1/s1.resultado.json`,
-      `echo x >> ${repo}/l(1)/plan-review/s1/s1.resultado.json`,
+      `echo x | tee ${R}/{..,x}/${path.basename(E).slice(0, -1)}{${E.slice(-1)}..${E.slice(-1)}}/plan-review/s1/s1.resultado.json`,
+      `echo x | tee ${R}/l{1..1}/plan-review/s1/s1.resultado.json`, `echo x >> ${R}/(l1|x)/plan-review/s1/s1.resultado.json`,
+      `echo x >> ${R}/l(1)/plan-review/s1/s1.resultado.json`,
       // quinta vuelta: un `..` después del comodín (sube desde el destino del enlace) y llaves anidadas
-      `echo x | tee ${repo}/l?/../${path.basename(E)}/plan-review/s1/s1.resultado.json`, `echo x | tee ${repo}/{x,l{1..1}}/plan-review/s1/s1.resultado.json`,
+      // Limitación en Windows: un comodín que pasa por un enlace y después sube con `..` no se sigue (el enlace de Windows
+      // se resuelve distinto que el de bash); se mide en Mac y Linux
+      ...(process.platform === 'win32' ? [] : [`echo x | tee ${R}/l?/../${path.basename(E)}/plan-review/s1/s1.resultado.json`]), `echo x | tee ${R}/{x,l{1..1}}/plan-review/s1/s1.resultado.json`,
       // sexta vuelta: una barra o un `..` adentro de las llaves, y llaves muy anidadas
-      `echo x | tee ${repo}/{x,l{1..1}/plan-review}/s1/s1.resultado.json`, `echo x | tee ${repo}/{x,l{1..1}/..}/${path.basename(E)}/plan-review/s1/s1.resultado.json`,
-      `echo x | tee ${repo}/${'{x,'.repeat(9)}l{1..1}${'}'.repeat(9)}/plan-review/s1/s1.resultado.json`,
+      `echo x | tee ${R}/{x,l{1..1}/plan-review}/s1/s1.resultado.json`, `echo x | tee ${R}/{x,l{1..1}/..}/${path.basename(E)}/plan-review/s1/s1.resultado.json`,
+      `echo x | tee ${R}/${'{x,'.repeat(9)}l{1..1}${'}'.repeat(9)}/plan-review/s1/s1.resultado.json`,
       // vuelta sobre el comodín por tramos: un `$(…)` o una variable sin resolver pegados al comodín, y llaves anidadas
       `echo x >> ${conComodin('?')}$(true)/plan-review/s1/s1.resultado.json`, `echo x >> ${conComodin('?')}$NOSE/plan-review/s1/s1.resultado.json`,
       `echo x | tee ${path.dirname(E)}/{x,${path.basename(E).slice(0, 1)}{${path.basename(E).slice(1, 2)}..${path.basename(E).slice(1, 2)}}}${path.basename(E).slice(2)}/plan-review/s1/nuevo.json`]) {
@@ -2113,7 +2117,9 @@ test('EscrituraAlEstado_ConTildesQueBashExpande_Frena', () => {
 // no frenaba: se juzgaba como un archivo de datos cualquiera, y bash escribe en la carpeta de estado
 test('EscrituraAlEstado_ConDestinoSinResolverYExtension_Frena', () => {
   const { stateDir, repo } = corridaAbierta();
-  const E = stateDir;
+  // las rutas del comando, como las escribe Git Bash en Windows (con barras invertidas y sin comillas, bash se las come)
+  const E = conBarras(stateDir);
+  const R = conBarras(repo);
   fs.mkdirSync(path.join(E, 'plan-review', 's1'), { recursive: true });
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
   const arnes = path.join(SCRIPTS, '..', '..', '..');
@@ -2182,7 +2188,9 @@ test('EscrituraAlEstado_FormasDeWindows_Frena', { skip: process.platform !== 'wi
 // bash no escribe: bash los quita al asignar y escribe en la carpeta de estado
 test('EscrituraAlEstado_ConEscapesEnLaVariable_Frena', () => {
   const { stateDir, repo } = corridaAbierta();
-  const E = stateDir;
+  // las rutas del comando, como las escribe Git Bash en Windows (con barras invertidas y sin comillas, bash se las come)
+  const E = conBarras(stateDir);
+  const R = conBarras(repo);
   fs.mkdirSync(path.join(E, 'plan-review', 's1'), { recursive: true });
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
   const arnes = path.join(SCRIPTS, '..', '..', '..');

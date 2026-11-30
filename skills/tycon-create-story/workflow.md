@@ -28,6 +28,13 @@ node <this skill's directory>/scripts/story-without-bmad.js mode --repo {project
   take, use as `{epics_file}` the map whose `backlog` has its key, and that map's `sprint_status` and `stories_dir` for
   that story (they can be another repo's: a product with a separate stories repo). If it brings `epic_maps_problem`, tell the person in
   one line and go on with `epics.md`.
+  - If it also brings `paths`, the repo has no `_bmad/bmm/config.yaml` any more (BMAD 7's cleanup of version 6 removes
+    it and keeps a copy in `.v6-v7-migration-backup-<date>/`): in «Configuration Loading», take every value from
+    `paths` instead of that file (`implementation_artifacts`, `planning_artifacts`, `project_name` and, when present,
+    `user_name`, the two languages and `user_skill_level`). For a missing one, use `git config user.name` and the
+    language the user writes in. Never recreate `_bmad/bmm/config.yaml`, and never treat the repo as a first-time one.
+    If its `implementation_artifacts` is `null`, two BMAD 6 story folders have stories: ask the person which one the
+    new story goes to, showing `implementation_artifacts_candidates`, and use it.
 - `{"mode":"epics",...}` → the repo has no BMAD 6 project, but `tycon-create-epics` left stories that exist only in an
   epic map (it records where in `.tycon/epic-maps.jsonl` of the stories repo). Continue with «Configuration Loading»
   below, but take the paths from the script instead of `_bmad/bmm/config.yaml`: the stories repo = its `stories_repo`,
@@ -63,7 +70,7 @@ The script decides the mode from the repo. Never decide it yourself.
 
 ### Configuration Loading
 
-Load config from `{project-root}/_bmad/bmm/config.yaml` and resolve:
+Load config from `{project-root}/_bmad/bmm/config.yaml` (or from the script's `paths`, as step 0 says) and resolve:
 
 - `project_name`, `user_name`
 - `communication_language`, `document_output_language`
