@@ -684,11 +684,19 @@ node -e 'const names = ["a", "b", "c", "heavy", "d", "mid", "e"];
   const diarias = names.map((n) => ({ raiz: "arnes", ruta: `tests/${n}.test.sh`, requiere: [] }));
   diarias.push({ raiz: "arnes", ruta: "tests/other.test.sh", requiere: ["engram"] });
   require("fs").writeFileSync(process.argv[1], JSON.stringify({ diarias, semanales: [] }, null, 2));' "${PS}/scripts/tests/suites.json"
+# El PATH del corredor: sólo los programas que usa. Con el PATH entero, cada llamada arma un enlace por programa (miles,
+# un `ln` por cada uno), y las trece llamadas de acá eran casi todo el tiempo de la suite. Lo que se afirma acá es el
+# reparto, el orden y el salteo; el control de que el PATH armado no trae las herramientas del vocabulario corre igual.
+PS_BIN="${T}/portables-bin"; mkdir -p "${PS_BIN}"
+for tool in bash node mktemp dirname uname rm mkdir ln find sed sort cmp diff grep head tr ps; do
+  tool_path="$(command -v "${tool}")"
+  case "${tool_path}" in /*) ln -s "${tool_path}" "${PS_BIN}/${tool}" ;; *) no "T24 (b) no encuentro ${tool} en el PATH para el corredor de las portables" ;; esac
+done
 # run_ps <parte> → corre la prueba real sobre el repo de mentira, de a una suite (el orden se puede medir); salida en
 # ${PS}.out, lo que corrió en ${PS}.ran (en el orden en que arrancó) y el exit en RC
 run_ps() {
   rm -f "${PS}/.ran"
-  ( cd "${PS}" && env TYCON_PORTABLE_SHARD="$1" TYCON_PORTABLE_SKIP="${PS_SKIP:-}" TYCON_PORTABLE_PARALLEL=1 bash scripts/tests/portable-suites.test.sh < /dev/null ) > "${PS}.out" 2>&1; RC=$?
+  ( cd "${PS}" && env PATH="${PS_BIN}" TYCON_PORTABLE_SHARD="$1" TYCON_PORTABLE_SKIP="${PS_SKIP:-}" TYCON_PORTABLE_PARALLEL=1 bash scripts/tests/portable-suites.test.sh < /dev/null ) > "${PS}.out" 2>&1; RC=$?
   cp "${PS}/.ran" "${PS}.ran" 2>/dev/null || : > "${PS}.ran"
 }
 ALL_RAN=""; EMPTY_PART=""; PART_RC=""

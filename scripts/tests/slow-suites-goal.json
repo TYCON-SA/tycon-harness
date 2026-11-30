@@ -176,6 +176,17 @@
           "motivo": "saltear pruebas primero pide la firma del dueño: el flag solo ya no satisface el gate; con la firma lo prueba atdd-skip.test.js (T4)"
         }
       ]
+    },
+    {
+      "archivo": "scripts/tests/public-ci.test.sh",
+      "antes_s": 593,
+      "meta_s": 297,
+      "despues_s": 230,
+      "medida": "sola, dos corridas de cada lado con la carga que había (antes 510 y 676 s, carga 15 a 24; después 208 y 251 s, carga 10 a 24); en la CI de GitHub tardaba unos 228 s",
+      "cambio": "las trece llamadas de T24 (b) y T25 (b) al corredor real de las portables le pasan un PATH con sólo los programas que usa: con el PATH entero armaba un enlace por programa, miles de `ln` por llamada (17 s contra 0,5 s cada una). La suite no cambió nada de lo que afirma: las mismas 385 verificaciones, con los mismos nombres.",
+      "rompi": "el corredor de las portables (portable-suites.test.sh, en una copia) ignora TYCON_PORTABLE_SKIP",
+      "caso_rojo": "T25 (b) con TYCON_PORTABLE_SKIP no corren las salteadas",
+      "excepcion": null
     }
   ],
   "github": [
