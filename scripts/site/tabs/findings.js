@@ -879,8 +879,10 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       } else {
         // con la propuesta del modelo no dice además «Sin analizar»; el lugar de decidir se ve con su título
         const pr = f.propuesta;
-        // de dónde salió, sin nombres internos: el nombre del modelo queda en los datos, no en la pantalla
-        const propuesta = pr ? `<p class="m-propuesta">${esc(T(idioma, pr.modelo ? 'mant.propuestaDe' : 'mant.propuesta', { accion: accion(pr.accion) }))}${pr.razon ? ` ${es(pr.razon)}${idioma === 'es' ? '' : ` ${esc(T(idioma, 'mant.razonEnCastellano'))}`}` : ''}</p>` : '';
+        // de dónde salió, sin nombres internos: el nombre del modelo queda en los datos, no en la pantalla; la que repite el
+        // análisis de una persona (la noche no llamó al modelo) se dice de la persona
+        const deQuien = pr && pr.modelo === SOURCES.PROPUESTA_DE_PERSONA ? 'mant.propuestaDePersona' : pr && pr.modelo ? 'mant.propuestaDe' : 'mant.propuesta';
+        const propuesta = pr ? `<p class="m-propuesta">${esc(T(idioma, deQuien, { accion: accion(pr.accion) }))}${pr.razon ? ` ${es(pr.razon)}${idioma === 'es' ? '' : ` ${esc(T(idioma, 'mant.razonEnCastellano'))}`}` : ''}</p>` : '';
         // con propuesta, el título no la repite: está en el renglón de arriba y su botón va resaltado
         const titulo = T(idioma, pr ? 'mant.decidir.titulo' : 'mant.decidir.sinAnalisis');
         cuerpo = `${pr ? '' : `<p class="m-sin">${esc(f.sin_analizar)}</p>`}${propuesta}<div class="m-decidir"><p class="m-decidir-tit">${esc(titulo)}</p>${acciones}</div>`;

@@ -327,7 +327,9 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     try { const b = borradorAlArnes(p, { idioma, publicRepo, version: versionImagen }); alArnes = b ? b.url : null; } catch (e) { log(`aprendizajes: el borrador de ${x.huella} no se pudo armar (${(e && e.code) || 'error'})`); }
     return {
       huella: x.huella, herramienta: corto(p.herramienta, 60), patron: corto(p.patron), repo: corto(p.repo, 120),
-      maquinas: Number.isInteger(p.maquinas) ? p.maquinas : null, veces: Number.isInteger(p.veces) ? p.veces : null, desde: corto(p.desde, 10), hasta: corto(p.hasta, 10),
+      maquinas: Number.isInteger(p.maquinas) ? p.maquinas : null, personas: Number.isInteger(p.personas) ? p.personas : null,
+      // lo de una sola persona va aparte, como «¿vale para todos?»; una propuesta de antes, sin el campo, es del equipo
+      alcance: p.alcance === 'persona' ? 'persona' : 'equipo', veces: Number.isInteger(p.veces) ? p.veces : null, desde: corto(p.desde, 10), hasta: corto(p.hasta, 10),
       regla: r ? { trigger: corto(r.trigger), action: corto(r.action), confianza } : null,
       sinRedaccion: r ? null : T(idioma, 'aprend.sinRedaccion', { motivo: T(idioma, `aprend.motivo.${['tope', 'fallo', 'sin_modelo', 'sin_llave'].includes(p.sin_redaccion) ? p.sin_redaccion : 'otro'}`) }),
       sugerida: r ? `${corto(r.trigger, 140)}: ${corto(r.action, 150)}`.slice(0, TEXTO_MAX) : '',
@@ -354,7 +356,8 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
           : estado === 'sin_propuestas' ? T(idioma, 'aprend.sinPropuestas') : null;
     const pq = paquetes(idioma);
     const pendientes = l.lista.filter((x) => x.doc.estado === 'pendiente')
-      .sort((a, b) => (b.doc.maquinas || 0) - (a.doc.maquinas || 0) || (b.doc.veces || 0) - (a.doc.veces || 0) || a.huella.localeCompare(b.huella))
+      .sort((a, b) => (Number(a.doc.alcance === 'persona') - Number(b.doc.alcance === 'persona')) || (b.doc.personas || 0) - (a.doc.personas || 0)
+        || (b.doc.maquinas || 0) - (a.doc.maquinas || 0) || (b.doc.veces || 0) - (a.doc.veces || 0) || a.huella.localeCompare(b.huella))
       .map((x) => filaPendiente(x, m, idioma, recos));
     const desde = new Date(ahora() - VIGENCIA_HISTORIA_MS).toISOString().slice(0, 10);
     const perfilLeido = m.perfil.estado === 'leido';
@@ -403,7 +406,9 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     };
     const enlace = (texto, url) => (url && ENLACE.test(url) ? `<a href="${esc(url)}" rel="noopener noreferrer" target="_blank">${esc(texto)}</a>` : esc(texto));
     const carta = (p) => {
-      const numeros = t('aprend.numeros', { maquinas: p.maquinas === null ? '?' : p.maquinas, veces: p.veces === null ? '?' : p.veces, desde: dia(p.desde), hasta: dia(p.hasta) });
+      const numeros = p.personas === null
+        ? t('aprend.numeros', { maquinas: p.maquinas === null ? '?' : p.maquinas, veces: p.veces === null ? '?' : p.veces, desde: dia(p.desde), hasta: dia(p.hasta) })
+        : t(p.personas === 1 ? 'aprend.numerosUnaPersona' : 'aprend.numerosPersonas', { personas: p.personas, veces: p.veces === null ? '?' : p.veces, desde: dia(p.desde), hasta: dia(p.hasta) });
       const regla = p.regla ? `<p class="a-regla"><b>${esc(t('aprend.reglaSugerida'))}</b> ${esc(p.regla.trigger)} → ${esc(p.regla.action)}${p.regla.confianza === null ? '' : ` <span class="a-meta">${esc(t('aprend.confianza', { n: Math.round(p.regla.confianza * 100) }))}</span>`}</p>`
         : `<p class="a-sin">${esc(p.sinRedaccion)}</p>`;
       // lo que ya espera un pull request no se vuelve a decidir: ni botones, ni casilla, ni resaltado
@@ -418,7 +423,10 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       return `<article class="a-carta" data-huella="${esc(p.huella)}"${datos}><header><b class="a-nombre">${esc(p.herramienta || '?')} · ${esc(p.patron || '')}</b> <span class="a-meta">${esc(p.repo || '')}</span></header>`
         + `<p class="a-meta">${esc(numeros)}</p>${regla}${recomendacion(p)}${arnes}${pie}</article>`;
     };
-    const pendientes = `<div class="a-bloque"><h2>${esc(t('aprend.titulo', { n: m.pendientes.length }))}</h2>${m.pendientes.length ? m.pendientes.map(carta).join('') : `<p class="q-note">${esc(t('aprend.vacio'))}</p>`}</div>`;
+    const delEquipo = m.pendientes.filter((p) => p.alcance !== 'persona');
+    const deUna = m.pendientes.filter((p) => p.alcance === 'persona');
+    const pendientes = `<div class="a-bloque"><h2>${esc(t('aprend.titulo', { n: delEquipo.length }))}</h2>${delEquipo.length ? delEquipo.map(carta).join('') : `<p class="q-note">${esc(t('aprend.vacio'))}</p>`}</div>`
+      + (deUna.length ? `<div class="a-bloque a-de-una"><h2>${esc(t('aprend.tituloDeUna', { n: deUna.length }))}</h2><p class="q-note">${esc(t('aprend.deUnaNota'))}</p>${deUna.map(carta).join('')}</div>` : '');
     const decidida = (x) => {
       const que = x.estado === 'aprobada' ? `${t('aprend.aprobada')}: ${x.texto || ''}` : `${t('aprend.rechazada')}: ${x.motivo || ''}`;
       const perfil = x.estado !== 'aprobada' ? '' : x.esperando ? ` · ${enlace(t('aprend.esperando'), x.esperando.enlace)}`

@@ -732,3 +732,32 @@ test('A197 HorasEnElCelular_LosRenglonesDeUnaCeldaNoSeParten — en la tabla por
   assert.match(src, /<div class="desliza" tabindex="0"><table class="horas">/);
   assert.match(src, /<div class="desliza" tabindex="0"><table class="por-persona">/);
 });
+
+// 🔴 A282 (29/11): «US$ 0.00 estimado» con ningún modelo con precio. Un día medido sin tokens cuesta cero de verdad, y
+// sumado a días con modelos sin precio daba un cero que parecía medido.
+test('A282 Costo_SinNingunPrecio_DiceSinPrecio_NuncaCero — un día sin tokens y otros con modelos sin precio: no hay costo, hay «sin precio»', () => {
+  const M = 1e6;
+  const maquinas = {
+    'maquina-c': {
+      '2026-11-09': dia2('2026-11-09', { 'gpt-6-luna': { lectura: M, escritura: M, cache: 0 } }),
+      // un día medido, sin tokens
+      '2026-11-08': dia2('2026-11-08', {}),
+    },
+  };
+  const t = WD().armarTabla(WD().leerJornadas(espejo(maquinas)), { ayer: '2026-11-09' });
+  for (const precios of [{}, null]) {
+    const r = WD().resumen(t, PEOPLE, precios);
+    assert.strictEqual(r.semana.costo.usd, null, 'sin ningún precio, no hay costo');
+    for (const idioma of ['es', 'en']) {
+      const html = WD().htmlResumen(r, idioma);
+      assert.doesNotMatch(html, /US\$\s?0\.00/, `${idioma}: nunca cero`);
+      assert.match(html, idioma === 'es' ? /sin precio para 1 modelo/ : /no price for 1 model/);
+    }
+  }
+  // sólo días sin tokens y nada sin precio: ahí sí es cero de verdad
+  const cero = WD().resumen(WD().armarTabla(WD().leerJornadas(espejo({ 'maquina-c': { '2026-11-09': dia2('2026-11-09', {}) } })), { ayer: '2026-11-09' }), PEOPLE, {});
+  assert.strictEqual(cero.semana.costo.usd, 0);
+  // con un modelo con precio, el costo es el suyo y lo sin precio se dice aparte
+  const mezcla = WD().resumen(WD().armarTabla(WD().leerJornadas(espejo({ 'maquina-c': { ...maquinas['maquina-c'], '2026-11-07': dia2('2026-11-07', { 'claude-opus-5-5': { lectura: M, escritura: 0, cache: 0 } }) } })), { ayer: '2026-11-09' }), PEOPLE, PRECIOS);
+  assert.strictEqual(mezcla.semana.costo.usd, 4);
+});

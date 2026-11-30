@@ -50,6 +50,7 @@ const TEXTOS = {
   'rp.seCompletaSolo': { es: 'Aprobado por el sitio. La plataforma todavía está evaluando la revisión: el pull request se completa solo cuando termine de evaluar, sin saltear ninguna política. {enlace}', en: 'Approved by the site. The platform is still evaluating the review: the pull request completes on its own when it finishes, without bypassing any policy. {enlace}' },
   'rp.sinEvaluar': { es: 'No se pudo aplicar solo: la plataforma todavía no terminó de evaluar la revisión después del voto del sitio. El pull request queda para aprobar: {enlace}', en: "It could not be applied automatically: the platform has not finished evaluating the review after the site's vote. The request is waiting for approval: {enlace}" },
   'rp.pideMas': { es: 'No se pudo aplicar solo: además del voto del sitio, la rama principal pide {nombres}. El pull request queda para aprobar: {enlace}', en: "It could not be applied automatically: in addition to the site's vote, the main branch requires {nombres}. The request is waiting for approval: {enlace}" },
+  'rp.completaSolo': { es: 'Aprobado por el sitio. La plataforma todavía lo está completando: el pull request entra solo cuando termine, sin saltear ninguna política. {enlace}', en: 'Approved by the site. The platform is still completing it: the request goes in on its own when it finishes, without bypassing any policy. {enlace}' },
   'rp.aplicado': { es: 'Aplicado: el cambio entró en la rama principal. Pull request: {enlace}', en: 'Applied: the change went into the main branch. Request: {enlace}' },
   'rp.sinCredencial': { es: 'el sitio no tiene identidad de escritura: descargá el archivo y abrí el pull request a mano', en: 'the site has no write identity: download the file and open the request by hand' },
   'rp.sinVersion': { es: 'falta la versión del archivo que abriste: recargá', en: 'the version of the file you opened is missing: reload' },
@@ -572,6 +573,12 @@ async function aplicarPedido({ remote, cred, urlBase, fetch: f, secretos, pedido
   }
   // «no pude mirar» no es «no se completó»: si la última lectura falló, se dice eso
   if (estado !== 'completed' && ultimaLectura !== 'leida') return queda(`El pedido quedó aprobado por el sitio y se pidió completarlo, pero no pude confirmar si se completó (${ultimaLectura}): miralo en ${enlace}`);
+  // aprobado y todavía activo: la plataforma tarda (un pedido grande se mezcla de fondo). Queda con su completar automático
+  // prendido, que lo cierra cuando termine, sin saltear políticas; sólo si eso no se puede, se dice que quedó abierto
+  if (estado === 'active') {
+    const auto = await llamar({ method: 'PATCH', url: `${rutaPedido}?${API_AZURE}`, remote, cred, fetch: f, secretos, cuerpo: { autoCompleteSetBy: { id: pedido.creador }, completionOptions: { deleteSourceBranch: true, mergeCommitMessage: `${titulo} (aplicado por el sitio)` } } });
+    if (auto.status === 200) return { ok: true, codigo: 'no_aplica_solo', autoCompletar: true, rama, enlace, message: M('rp.completaSolo', { enlace }) };
+  }
   if (estado !== 'completed') return queda(`El pedido quedó abierto y aprobado por el sitio, pero todavía no se completó (${estado || 'sin estado'}): miralo en ${enlace}`);
   return { ok: true, codigo: 'aplicado', rama, enlace, message: M('rp.aplicado', { enlace }) };
 }

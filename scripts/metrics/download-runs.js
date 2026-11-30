@@ -42,7 +42,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   --harness-node-report: sólo LISTA el contenedor, como --overwrites-report, y dice por máquina si su
  *   place.json es de una versión que trae el Node propio del arnés; `todas: true` decide cuándo sacar Node 22 de la CI.
  *
- *   (los archivos se bajan de a 8 a la vez, por fases: registros, coberturas y corridas; `bajar({ concurrencia })` lo
+ *   (los archivos se bajan de a 8 a la vez, por fases: huellas de las oficinas, registros, coberturas y corridas; `bajar({ concurrencia })` lo
  *   cambia; de a uno, la primera pasada de un espejo vacío no entraría en el tope del sitio). Entre los que vuelan a la
  *   vez no se piden más de 128 MB del listado (`TOPE_EN_VUELO`; `bajar({ topeEnVueloBytes })` lo cambia)
  *   --no-threads: baja los registros y los volcados, NUNCA los hilos ni los cambios de git
@@ -256,6 +256,9 @@ function pedir(url, cred, timeoutMs, maxBytes) {
  * los informes de mantenimiento, que leen sólo Azure con la sesión de az. Ese buzón lo lee el sitio de la organización.
  */
 const noSoportado = (proveedor) => `la llave de esta máquina es de un buzón «${proveedor}», que lee el sitio de la organización: desde una máquina, esto sólo sabe leer Azure Blob Storage o un buzón cuyo conector sabe bajar (no se pidió nada a la red)`;
+// los dos informes a mano (re-subidas y Node del arnés) leen sólo Azure Blob Storage, aunque el conector de ese buzón sepa
+// bajar: el otro texto ofrecía justo lo que el conector ya hace
+const noSoportadoEnInformes = (proveedor) => `la llave de esta máquina es de un buzón «${proveedor}»: los informes de re-subidas y del Node del arnés sólo leen Azure Blob Storage. Ese buzón lo lee el sitio de la organización, y la bajada de siempre (sin opciones) también desde esta máquina (no se pidió nada a la red)`;
 
 /** El token de storage con la sesión de az que ya existe. { token } o { estado, motivo }. Nunca pregunta. */
 function tokenDeAz(tenant) {
@@ -343,7 +346,7 @@ async function informeDeReescrituras(opts = {}) {
     if (integ.error) return fin(2, 'config_rota', integ.error);
     if (!integ.prendida) return fin(0, 'apagado', integ.apagada);
     // la llave de otro proveedor se mira con el buzón prendido y antes que Azure DevOps (que esta máquina no necesita)
-    if (llave === 'mailbox' && proveedorDeLaLlave()) return fin(1, 'no_soportado', noSoportado(proveedorDeLaLlave()));
+    if (llave === 'mailbox' && proveedorDeLaLlave()) return fin(1, 'no_soportado', noSoportadoEnInformes(proveedorDeLaLlave()));
   }
   const lc = leerConfig(['cuenta', 'contenedor', 'tenant']);
   if (!lc.cfg) return fin(1, lc.estado, lc.motivo);
@@ -795,7 +798,7 @@ async function bajarUnaCorrida(opts = {}) {
 }
 
 async function bajar(opts = {}) {
-  const res = { bajado: false, estado: null, motivo: null, codigo: null, completo: false, blobs: 0, bajados: 0, bytes: 0, al_dia: 0, ignorados: 0, ignorados_nombres: [], omitidos: 0, versiones_viejas: 0, versiones_incompletas: 0, sin_tiempo: 0, aviso: null, resumidos: 0, por_tope: 0, podados: 0, hilos_grandes: 0, grandes: 0, grandes_nombres: [], coberturas_ilegibles: 0, registros_enteros: true, volcados_enteros: true };
+  const res = { bajado: false, estado: null, motivo: null, codigo: null, completo: false, blobs: 0, bajados: 0, bytes: 0, al_dia: 0, ignorados: 0, ignorados_nombres: [], omitidos: 0, versiones_viejas: 0, versiones_incompletas: 0, sin_tiempo: 0, aviso: null, resumidos: 0, por_tope: 0, podados: 0, hilos_grandes: 0, grandes: 0, grandes_nombres: [], coberturas_ilegibles: 0, registros_enteros: true, volcados_enteros: true, huellas_enteras: false };
   const log = (m) => { if (opts.log) opts.log(m); };
   // Desde que el listado se leyó, toda pasada —también la parcial— deja la unión de carpetas en el espejo, salvo la que
   // cortó antes de bajar todos los volcados, o la que no pudo bajar un archivo de una carpeta vieja: con la vieja a medio
@@ -1183,10 +1186,12 @@ async function bajar(opts = {}) {
     pendientes.push({ ...b, ...forma, local, ...(base ? { base } : {}) });
   }
 
-  // 🔴 Los REGISTROS primero: los .gz de cada máquina, después su cobertura, y recién ahí las corridas.
+  // 🔴 Las HUELLAS de las oficinas primero (A299): son unos cientos de bytes, y una máquina que pidió el alta espera que
+  //    el sitio las lea para que aparezca Aprobar. Detrás de las corridas, con el sitio poniéndose al día, esperaban a que
+  //    el buzón bajara entero. Después los REGISTROS: los .gz de cada máquina, su cobertura, y recién ahí las corridas.
   //    Con el orden del listado (bypass, cobertura, gates) un corte dejaría la cobertura nueva junto a un gates viejo,
   //    y los registros esperarían detrás de todas las corridas de la máquina.
-  const rango = (p) => (p.archivo.startsWith('registros/') ? (p.archivo === 'registros/cobertura.json' ? 1 : 0) : 2);
+  const rango = (p) => (p.archivo.startsWith('office-keys/') ? 0 : p.archivo.startsWith('registros/') ? (p.archivo === 'registros/cobertura.json' ? 2 : 1) : 3);
   pendientes.sort((a, b) => rango(a) - rango(b) || (a.nombre < b.nombre ? -1 : a.nombre > b.nombre ? 1 : 0));
 
   // Lo que no se baja se NOMBRA: la llave de escritura está en el repo, así que cualquiera puede dejar un
@@ -1297,7 +1302,7 @@ async function bajar(opts = {}) {
     }
     return decididas.get(p.base);
   };
-  for (const fase of [0, 1, 2]) {
+  for (const fase of [0, 1, 2, 3]) {
     const cola = pendientes.filter((p) => rango(p) === fase);
     let k = 0;
     const trabajador = async () => {
@@ -1318,8 +1323,11 @@ async function bajar(opts = {}) {
     };
     await Promise.all(Array.from({ length: Math.min(conc, cola.length) }, trabajador));
     // un corte en cualquier fase deja volcados sin bajar; en las de registros, además, registros
-    if (fatal) { clearInterval(relojIndice); guardarIndiceSiToca(true); res.volcados_enteros = false; if (fase < 2) res.registros_enteros = false; return fin(...fatal); }
-    if (corto) { res.sin_tiempo = pendientes.length - tomados; res.volcados_enteros = false; if (fase < 2) res.registros_enteros = false; break; }
+    if (fatal) { clearInterval(relojIndice); guardarIndiceSiToca(true); res.volcados_enteros = false; if (fase < 3) res.registros_enteros = false; return fin(...fatal); }
+    if (corto) { res.sin_tiempo = pendientes.length - tomados; res.volcados_enteros = false; if (fase < 3) res.registros_enteros = false; break; }
+    // `huellas_enteras`: todas las huellas del listado están en el espejo (bajadas o ya al día). El sitio las relee con
+    // eso aunque la pasada siga a medias; una que no bajó lo apaga abajo
+    if (fase === 0) res.huellas_enteras = true;
   }
   clearInterval(relojIndice);
   guardarIndiceSiToca(true);
@@ -1328,6 +1336,7 @@ async function bajar(opts = {}) {
   res.sin_tiempo += res.por_tope;
 
   if (noLeidos.length || malos.length) {
+    if ([...noLeidos, ...malos].some((x) => x.split('/')[1] === 'office-keys')) res.huellas_enteras = false;
     // un archivo que no bajó puede ser un volcado: la huella de su carpeta no se puede confiar
     aMedias = new Set([...noLeidos, ...malos].map((x) => x.split('/')[0]));
     if (noLeidos.length) res.no_leidos = noLeidos;
