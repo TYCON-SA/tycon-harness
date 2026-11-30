@@ -1375,3 +1375,16 @@ test('T95 SinRespaldo_HistoriasDeLa6EnSpecsImplementationArtifacts_UnaSolaFuente
   assert.strictEqual(path.relative(d, r.json.paths.implementation_artifacts).split(path.sep).join('/'), 'specs/implementation-artifacts');
   assert.strictEqual(r.json.paths.implementation_artifacts_candidates, undefined);
 });
+
+// ── Vuelta 4 de la revisión del pedido ───────────────────────────────────────────────────────────────────────────────
+test('T96 SinRespaldo_HistoriasDistintasEnSpecsYEnSuSubcarpeta_Pregunta: la padre con historias propias no se descarta', () => {
+  const d = limpiado({ respaldo: false, sprint: false, historias: 'specs/implementation-artifacts', salida: 'specs' });
+  fs.rmSync(path.join(d, 'specs', 'implementation-artifacts', '2-3-el-envio.md'));
+  historia6(path.join(d, 'specs', 'implementation-artifacts'), '2-3-el-envio.md', '2.3');
+  historia6(path.join(d, 'specs'), '1-1-arranque.md', '1.1');
+  const r = correr(['mode', '--repo', d]);
+  assert.strictEqual(r.json.mode, 'bmad', r.stdout);
+  assert.strictEqual(r.json.paths.implementation_artifacts, null, r.stdout);
+  assert.deepStrictEqual(r.json.paths.implementation_artifacts_candidates.map((c) => path.relative(d, c).split(path.sep).join('/')).sort(),
+    ['specs', 'specs/implementation-artifacts']);
+});

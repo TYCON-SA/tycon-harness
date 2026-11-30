@@ -106,19 +106,22 @@ function v6Value(txt, key, repo) {
  * ¿Tiene la carpeta, o una de sus subcarpetas, una historia en el formato propio de la 6 (`<e>-<n>-*.md`, sin cabecera
  * y con `Status:`)? El número de épica y el de historia son cortos: una nota con nombre de fecha (`AAAA-MM-DD-…`) no es una historia.
  */
-function hasV6FormatStory(dir) {
+function hasV6FormatStory(dir, without = []) {
   let files = [];
-  try { files = markdownFiles(dir).filter((f) => /^\d{1,3}-\d{1,3}-.*\.md$/.test(path.basename(f))); } catch { return false; }
+  try { files = markdownFiles(dir).filter((f) => /^\d{1,3}-\d{1,3}-.*\.md$/.test(path.basename(f)) && !underAny(f, without)); } catch { return false; }
   return files.some((f) => {
     const head = (readOrNull(f) || '').slice(0, 2000);
     return !head.startsWith('---') && /^Status\s*:\s*\S/m.test(head);
   });
 }
 
-/** ¿Tiene la carpeta historias, con la cabecera del arnés o en el formato de la 6? */
-function hasStories(dir) {
-  if (hasV6FormatStory(dir)) return true;
-  try { return markdownFiles(dir).some((f) => probeStoryFile(f)); } catch { return false; }
+/** ¿Está el archivo dentro de alguna de esas carpetas? */
+const underAny = (f, dirs) => dirs.some((d) => f.startsWith(d + path.sep));
+
+/** ¿Tiene la carpeta historias, con la cabecera del arnés o en el formato de la 6, fuera de las carpetas `without`? */
+function hasStories(dir, without = []) {
+  if (hasV6FormatStory(dir, without)) return true;
+  try { return markdownFiles(dir).some((f) => !underAny(f, without) && probeStoryFile(f)); } catch { return false; }
 }
 
 /**
@@ -145,9 +148,13 @@ function cleanedPaths(repo) {
     const dirs = V6_STORY_DIRS.map((d) => path.join(repo, d));
     if (hasV6FormatStory(path.join(repo, 'specs'))) dirs.push(path.join(repo, 'specs'));
     const existing = dirs.filter((d) => fs.existsSync(d));
-    // una carpeta contenida en otra es la misma fuente: vale la más profunda que tiene las historias
-    const conHistorias = existing.filter(hasStories);
-    const withStories = conHistorias.filter((c) => !conHistorias.some((o) => o !== c && o.startsWith(c + path.sep)));
+    // una carpeta contenida en otra es la misma fuente si la de afuera no tiene historias propias fuera de la de adentro:
+    // entonces vale la más profunda. Con historias propias en las dos, son dos fuentes y la persona elige
+    const conHistorias = existing.filter((c) => hasStories(c));
+    const withStories = conHistorias.filter((c) => {
+      const hijas = conHistorias.filter((o) => o !== c && o.startsWith(c + path.sep));
+      return !hijas.length || hasStories(c, hijas);
+    });
     // una carpeta de la 6 vacía vale sólo si las historias no están en otro lado: si `specs/` o `stories/` tienen, el
     // modo sigue como sin BMAD (las nombra `existing`, o las toma `epics`)
     const elsewhere = () => ['specs', 'stories'].some((d) => hasStories(path.join(repo, d)));
