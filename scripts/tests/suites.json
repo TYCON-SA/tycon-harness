@@ -5586,6 +5586,12 @@
       "requiere": []
     },
     {
+      "__nota": "Los programas que lanza el freno de seguridad en una llamada común: un solo jq (o un solo node sin jq) para toda la entrada, y ni dirname, cat, rm, mkdir ni tr. Envoltorios en el PATH que anotan cada ejecución; lo que frena sigue frenado.",
+      "raiz": "arnes",
+      "ruta": "tests/safety-guard-processes.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el aviso de arranque de las fallas de los controles: cuenta por control las de las últimas 24 horas de hook-errors.log (todas las formas de línea), deja afuera lo viejo, lo del freno de producción y lo que no es una falla, calla sin fallas y dice cuando no puede leer el registro.",
       "raiz": "arnes",
       "ruta": "tests/hook-failures-notice.test.js",

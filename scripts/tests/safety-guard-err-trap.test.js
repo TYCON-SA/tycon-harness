@@ -15,8 +15,8 @@ const { spawnSync } = require('child_process');
 const SCRIPTS = path.join(__dirname, '..');
 const GUARD = path.join(SCRIPTS, 'hooks', 'safety-guard-pre.sh');
 const STATE_DIR_LIB = path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js');
-// el renglón después del cual se agrega el que falla: la lectura del comando, antes de la primera regla
-const ANCLA = 'CMD="$(read_field tool_input.command)" || cannot_read';
+// el renglón después del cual se agrega el que falla: justo después de leer el comando, antes de la primera regla
+const ANCLA = 'CMD_SHOWN="$CMD"';
 const RENGLON_QUE_FALLA = 'grep -q zz-no-esta <<< "$CMD"';
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), `sg-err-trap-${p}`));
