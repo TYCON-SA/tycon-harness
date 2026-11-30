@@ -12,7 +12,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const { prepare, RULE_IDS, TOPIC_FILE, OUTPUT_FOLDER } = require('../tools/bmad-repo-setup.js');
+const { prepare, samePath, RULE_IDS, TOPIC_FILE, OUTPUT_FOLDER } = require('../tools/bmad-repo-setup.js');
 
 function tmp(t, prefix) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -245,4 +245,25 @@ test('T13 SoloLaVersionFijada: otra 7 del piloto o de la instalada, o un arnés 
     assert.match(r.lines.join('\n'), c.re);
     assert.strictEqual(calls.length, 0);
   }
+});
+
+test('T14 FinDeLineaDeWindows_NoReescribe: con autocrlf los archivos llegan con CRLF y son los mismos; una segunda corrida no los toca @story-F18-5b', (t) => {
+  const d = repo(t);
+  prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble().run });
+  const archivos = ['_bmad/custom/config.toml', '_bmad/custom/rules.toml', `_bmad/custom/knowledge/${TOPIC_FILE}`].map((r) => path.join(d, r));
+  for (const a of archivos) fs.writeFileSync(a, fs.readFileSync(a, 'utf8').replace(/\n/g, '\r\n'));
+  const antes = archivos.map((a) => fs.readFileSync(a, 'utf8'));
+  const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble({ preguntas: [] }).run });
+  assert.strictEqual(r.code, 0, r.lines.join('\n'));
+  assert.deepStrictEqual(r.changed, []);
+  assert.ok(!/a mano/.test(r.lines.join('\n')), r.lines.join('\n'));
+  assert.deepStrictEqual(archivos.map((a) => fs.readFileSync(a, 'utf8')), antes);
+});
+
+test('T15 RutasDeWindows_SinDistinguirMayusculasNiBarras: la raíz que dice git y la que se pasó son la misma @story-F18-5b', () => {
+  assert.ok(samePath('C:/Users/dev/Repo', 'c:\\users\\dev\\repo', 'win32'));
+  assert.ok(samePath('C:/Users/dev/Repo/', 'C:\\Users\\dev\\Repo', 'win32'));
+  assert.ok(!samePath('C:/Users/dev/Repo', 'C:/Users/dev/Repo/sub', 'win32'));
+  assert.ok(!samePath('/home/dev/Repo', '/home/dev/repo', 'linux'));
+  assert.ok(samePath('/home/dev/repo', '/home/dev/repo', 'linux'));
 });

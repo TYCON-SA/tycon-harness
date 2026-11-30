@@ -111,10 +111,20 @@ function uvCheckReal(harnessRoot) {
   return uv.check();
 }
 
+const realpath = (p) => (fs.realpathSync.native || fs.realpathSync)(p);
 function gitTop(dir) {
   const r = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
   if (r.status !== 0) return null;
-  try { return fs.realpathSync(r.stdout.trim()); } catch (_) { return null; }
+  try { return realpath(r.stdout.trim()); } catch (_) { return null; }
+}
+// ¿Son la misma ruta? En Windows git dice «C:/…» y la persona escribe «c:\…»: ahí no cuentan mayúsculas ni barras.
+function samePath(a, b, platform = process.platform) {
+  if (!a || !b) return false;
+  const norm = (p) => {
+    const s = String(p).replace(/[\\/]+$/, '');
+    return platform === 'win32' ? s.replace(/\\/g, '/').toLowerCase() : s;
+  };
+  return norm(a) === norm(b);
 }
 
 // Las entradas de `repo_group` de `.tycon/advisors.yaml` (o `.yml`) commiteado en HEAD: la lista en línea o la de guiones.
@@ -183,7 +193,9 @@ function savedTopology(texto) {
   return null;
 }
 const sha = (s) => require('crypto').createHash('sha256').update(s).digest('hex');
-const readOrNull = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return null; } };
+// El texto con fin de línea de Unix: con autocrlf (lo común en Git para Windows) los archivos llegan con CRLF y son los
+// mismos; sin esto cada corrida los reescribiría.
+const readOrNull = (f) => { try { return fs.readFileSync(f, 'utf8').replace(/\r\n/g, '\n'); } catch (_) { return null; } };
 function writeIfChanged(file, texto, changed, repo) {
   if (readOrNull(file) === texto) return;
   fs.mkdirSync(path.dirname(file), { recursive: true });
@@ -203,8 +215,8 @@ function prepare({ repo, harnessRoot = ARNES, topology = null, decide, uvCheck, 
   if (!repo) return fin(2, 'falta --repo <raíz del repo>');
   if (topology !== null && !TOPOLOGIES.includes(topology)) return fin(2, `--topology es ${TOPOLOGIES.join(' o ')}, no «${topology}»`);
   let root;
-  try { root = fs.realpathSync(repo); } catch (_) { return fin(2, `no existe ${repo}`); }
-  if (gitTop(root) !== root) return fin(2, `${repo} no es la raíz de un repo git: la puesta a punto va en la raíz, donde queda _bmad/`);
+  try { root = realpath(repo); } catch (_) { return fin(2, `no existe ${repo}`); }
+  if (!samePath(gitTop(root), root)) return fin(2, `${repo} no es la raíz de un repo git: la puesta a punto va en la raíz, donde queda _bmad/`);
 
   const d = (decide || (() => decideReal(harnessRoot)))();
   if (!d || !/^7\./.test(String(d.version))) return fin(1, `esta máquina usa la 6 (${(d && d.motivo) || 'sin respuesta del interruptor'}): la puesta a punto de la 7 no corre`);
@@ -296,4 +308,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { prepare, declaredGroup, outputFolderState, withRulesBlock, RULE_IDS, TOPIC_FILE, OUTPUT_FOLDER, CAMINO };
+module.exports = { prepare, samePath, declaredGroup, outputFolderState, withRulesBlock, RULE_IDS, TOPIC_FILE, OUTPUT_FOLDER, CAMINO };
