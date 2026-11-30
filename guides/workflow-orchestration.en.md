@@ -660,6 +660,7 @@ method; none of them requires BMAD.
    read, an alias or a quoted key with escapes make the document be reviewed as a PRD. The other lines are not judged:
    `title: "PRD #2"` or a nested map read fine. Limit, on the safe side: a deciding key's name followed by `:` inside a
    block of text (for example, in the description) also blocks. A report with no header between `---` also blocks.
+   A document Codex moves with its patch (`*** Move to:`) is judged at its destination, with the text that lands there.
 2. **Each planning document says how it was made.** Its header carries `metodo:` (`bmad`, `sin-bmad` or `otro`) and
    `proceso:` (which steps were followed). If it is missing, a notice asks for it; it does not block. BMAD's header (`stepsCompleted:`)
    counts as the method, and so does BMAD 7's (`template:`). (`metodo` is method, with the values bmad, without BMAD or other; `proceso` is process.)
