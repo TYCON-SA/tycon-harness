@@ -21,7 +21,10 @@
  *    de suite mal calculada, una suite con un caso de menos o renombrado (salvo el que el registro declara en
  *    `casos_renombrados`, con su historia y su motivo), un `skip`
  *    nuevo, un peso o un tope menor, o una suite que pasó a correr sólo cuando se la toca.
- * stable-data: no crea commits ni lee el reloj; de git sólo lee el propio clon (`show`, `cat-file -e` y `rev-parse`).
+ * Una bajada medida después de la medición de antes trae su propio `commit_antes`, el del público donde se midió su antes:
+ * sus casos, sus saltos y sus topes se comparan con ese commit, que tiene que ser un ancestro de HEAD.
+ * stable-data: no crea commits ni lee el reloj; de git sólo lee el propio clon (`show`, `cat-file -e`, `rev-parse` y
+ * `merge-base --is-ancestor`).
  * 0 deps (node:test). Lee git del propio clon; sin el commit de antes (un clon recortado, o el árbol armado del privado,
  * que no trae la historia del público), T19 y T22 lo dicen y no miden.
  */
@@ -51,6 +54,16 @@ function commitDisponible(t, commit) {
   t.skip(`NO MEDIDO: ${recortado ? 'clon recortado' : 'copia sin la historia del público'}, sin el commit de antes (${commit}). No es un verde.`);
   return false;
 }
+/**
+ * El commit contra el que se compara una bajada: el que declara en `commit_antes`, o el de la medición global. Ese commit
+ * propio tiene que ser un ancestro de HEAD: uno de otra rama no es el punto de partida de la suite.
+ */
+function commitAntesDe(r, b) {
+  if (b.commit_antes == null) return r.antes.commit;
+  assert.match(String(b.commit_antes), /^[0-9a-f]{40}$/, `${b.archivo}: commit_antes es un commit entero`);
+  return b.commit_antes;
+}
+const esAncestro = (commit) => git('merge-base', '--is-ancestor', commit, 'HEAD').status === 0;
 
 /** Los casos de una suite: los nombres de `test(`/`it(`/`describe(` en node:test; en bash, sus `T<n>` y lo que nombra `corre`. */
 function casos(archivo, texto) {
@@ -117,9 +130,11 @@ test('T18 Lentas_TablaCompletaEnElRegistro — las dos mediciones, las bajadas c
 test('T19 Lentas_MismosCasos — cada suite bajada tiene todos los casos del commit de antes (puede sumar)', (t) => {
   const r = registro();
   assert.ok(r.antes && r.bajadas.length > 0, 'el registro no está medido');
-  if (!commitDisponible(t, r.antes.commit)) return;
-  for (const b of r.bajadas) {
-    const antes = enCommit(r.antes.commit, b.archivo);
+  const bases = r.bajadas.map((b) => commitAntesDe(r, b));
+  for (const c of new Set([r.antes.commit, ...bases])) if (!commitDisponible(t, c)) return;
+  for (const [i, b] of r.bajadas.entries()) {
+    if (bases[i] !== r.antes.commit) assert.ok(esAncestro(bases[i]), `${b.archivo}: su commit_antes no es un ancestro de HEAD`);
+    const antes = enCommit(bases[i], b.archivo);
     assert.ok(antes !== null, `${b.archivo} no existía en el commit de antes`);
     const ahora = fs.readFileSync(path.join(ROOT, b.archivo), 'utf8');
     assert.ok(casos(b.archivo, antes).length > 0, `${b.archivo}: no encontré sus casos`);
@@ -173,18 +188,21 @@ test('T30 Lentas_MedicionConCarga — el antes y el después también en un día
 test('T22 Lentas_NadaSeEscondio — ni a la noche, ni salteado, ni tope menor, ni fuera de suites.json', (t) => {
   const r = registro();
   assert.ok(r.antes && r.bajadas.length > 0, 'el registro no está medido');
-  if (!commitDisponible(t, r.antes.commit)) return;
+  const bases = r.bajadas.map((b) => commitAntesDe(r, b));
+  for (const c of new Set([r.antes.commit, ...bases])) if (!commitDisponible(t, c)) return;
   const leer = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const suitesAhora = JSON.parse(leer('scripts/tests/suites.json'));
-  const suitesAntes = JSON.parse(enCommit(r.antes.commit, 'scripts/tests/suites.json'));
   const pesadasAhora = leer('scripts/ci/heavy-suites.json');
-  const pesadasAntes = enCommit(r.antes.commit, 'scripts/ci/heavy-suites.json') || '';
   const pesosAhora = JSON.parse(leer('scripts/ci/suites-weights.json'));
-  const pesosAntes = JSON.parse(enCommit(r.antes.commit, 'scripts/ci/suites-weights.json'));
   const topePortables = (s) => Number((/TYCON_PORTABLE_CAP_MS \|\| (\d+)/.exec(s) || [])[1]);
   assert.ok(topePortables(leer('scripts/tests/portable-suites.test.sh')) >= topePortables(enCommit(r.antes.commit, 'scripts/tests/portable-suites.test.sh')),
     'el tope de las portables bajó');
-  for (const b of r.bajadas) {
+  for (const [i, b] of r.bajadas.entries()) {
+    const base = bases[i];
+    if (base !== r.antes.commit) assert.ok(esAncestro(base), `${b.archivo}: su commit_antes no es un ancestro de HEAD`);
+    const suitesAntes = JSON.parse(enCommit(base, 'scripts/tests/suites.json'));
+    const pesadasAntes = enCommit(base, 'scripts/ci/heavy-suites.json') || '';
+    const pesosAntes = JSON.parse(enCommit(base, 'scripts/ci/suites-weights.json'));
     const nombre = path.basename(b.archivo);
     const ahora = entradaDe(suitesAhora, b.archivo);
     const antes = entradaDe(suitesAntes, b.archivo);
@@ -195,7 +213,7 @@ test('T22 Lentas_NadaSeEscondio — ni a la noche, ni salteado, ni tope menor, n
     const pa = numerosDe(pesosAntes, nombre);
     const pn = numerosDe(pesosAhora, nombre);
     for (const [k, v] of pa) assert.ok(pn.has(k) && pn.get(k) >= v, `${b.archivo}: suites-weights.json ${k} bajó de ${v} a ${pn.get(k)}`);
-    const codigoAntes = enCommit(r.antes.commit, b.archivo);
+    const codigoAntes = enCommit(base, b.archivo);
     const codigoAhora = leer(b.archivo);
     assert.ok(saltos(codigoAhora) <= saltos(codigoAntes), `${b.archivo}: un caso salteado o pendiente nuevo`);
     const ta = topes(codigoAntes);
