@@ -583,8 +583,8 @@ test('T48 Observe_SecretWithAmpersandOrComma — una clave con «&» o «,» ent
     `mongosh "mongodb+srv://admin:${CON_SIGNOS}@cluster.acme.test/app"`,
     `pwd="${CON_SIGNOS}"`,
     // sin comillas, la «,» no corta la palabra del shell
-    `export ${PASS.toLowerCase()}=${CON_SIGNOS.replace('&', '')}`,
-    `mount -t cifs //nas/share /mnt -o username=dev,${PASS.toLowerCase()}=${CON_SIGNOS.replace('&', '')},uid=1000`,
+    `export ${PASS.toLowerCase()}=${CON_SIGNOS.replaceAll('&', '')}`,
+    `mount -t cifs //nas/share /mnt -o username=dev,${PASS.toLowerCase()}=${CON_SIGNOS.replaceAll('&', '')},uid=1000`,
   ]) {
     const out = s(cmd);
     assert.ok(!out.includes(RESTO), out);
