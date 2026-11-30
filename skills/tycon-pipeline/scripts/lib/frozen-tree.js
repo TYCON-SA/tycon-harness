@@ -124,21 +124,180 @@ function archivosDeCodigo(repo, base, sello) {
   return { files: r.crudo.split('\0').filter((f) => f && (isCode(f, { extra }) || /\.sql$/i.test(f))) };
 }
 
+// Cuánto de lo quitado viaja en la lista del pase. Va en el pedido del cazador de integración, que el corredor del pase
+// pasa también por una variable de entorno con tope (en Windows, unos 32.000 caracteres): un borrado grande no tiene que
+// llenarlo. El texto tiene tope por archivo y en total, y los nombres de los archivos borrados, el suyo. Lo que no entra
+// se cuenta (cuántos archivos y renglones) y el cazador lo mira con git.
+const TOPE_QUITADO_POR_ARCHIVO = 3 * 1024;
+const TOPE_QUITADO_TOTAL = 10 * 1024;
+const TOPE_NOMBRES_QUITADO = 2 * 1024;
+
 /**
- * La lista del pase adversarial (historia 8.330, D1 y D2.1), desde los repos congelados con su base: los que tienen
- * archivos de código en su cambio, cada uno con su base y sus archivos relativos a él. Un repo sin código queda afuera.
- * Uno sin base y con código no se puede revisar: va a `frenan` con el motivo, y el pase no se lanza. `archivosDe` se
- * pasa en las pruebas.
+ * Los renglones con «-» de un parche, cada uno detrás del encabezado de su trozo (`@@ -a,b +c,d @@`, que dice dónde
+ * estaba y dónde queda). Lo agregado y el encabezado de cada archivo no van; un trozo sin renglones quitados, tampoco.
+ * El fin de renglón CRLF de un archivo no viaja: el `\r` es del archivo, no del renglón.
  */
-function listaDelPase(repos, { archivosDe = archivosDeCodigo } = {}) {
+function renglonesQuitados(parche) {
+  const out = [];
+  let enTrozo = false;
+  let encabezado = null;
+  for (const crudo of String(parche).split('\n')) {
+    const l = crudo.endsWith('\r') ? crudo.slice(0, -1) : crudo;
+    // un cambio de tipo trae dos secciones: el encabezado de la segunda («--- a/…») no es un renglón quitado
+    if (l.startsWith('diff --git ')) { enTrozo = false; continue; }
+    if (l.startsWith('@@ ')) { enTrozo = true; encabezado = l; continue; }
+    if (!enTrozo || !l.startsWith('-')) continue;
+    if (encabezado) { out.push(encabezado); encabezado = null; }
+    out.push(l);
+  }
+  return out;
+}
+
+/** Los renglones que entran en `tope` caracteres, enteros y sin un encabezado suelto al final. */
+function hastaElTope(renglones, tope) {
+  const out = [];
+  let largo = 0;
+  for (const l of renglones) {
+    const suma = largo + (out.length ? 1 : 0) + l.length;
+    if (suma > tope) break;
+    out.push(l);
+    largo = suma;
+  }
+  while (out.length && out[out.length - 1].startsWith('@@ ')) out.pop();
+  return out;
+}
+
+/** Los renglones de cada ruta según `git diff-tree --numstat -z`: `Map(ruta → quitados)`, null en un binario. */
+function cuentaDeRenglones(crudo) {
+  const quitados = new Map();
+  const c = String(crudo).split('\0');
+  for (let i = 0; i < c.length; i++) {
+    const m = /^(\d+|-)\t(\d+|-)\t([\s\S]*)$/.exec(c[i]);
+    if (!m) continue;
+    // un renombre trae su ruta de antes y la de ahora en los dos campos que siguen
+    const ruta = m[3] || c[i + 2];
+    if (!m[3]) i += 2;
+    quitados.set(ruta, m[2] === '-' ? null : Number(m[2]));
+  }
+  return quitados;
+}
+
+/**
+ * Lo que el cambio de `repo` quitó entre la base y el sello, en sus archivos de código (el criterio de
+ * `archivosDeCodigo`): `{ borrados, borrados_mas, quitado, quitado_mas }` o `{ error }` en una línea. `borrados`, los
+ * archivos de código que el cambio borró, hasta el tope de nombres; `borrados_mas`, cuántos más. Un archivo de código
+ * renombrado a algo que no es código (`guard.js` → `guard.js.off`) cuenta como borrado: el código dejó de existir.
+ * `quitado`, uno por archivo con renglones quitados cuyo texto entra: `{ file, renglones, texto, faltan }`, con
+ * `borrado: true` si el archivo ya no está y `desde` (la ruta de antes) si se renombró. Van primero los archivos que
+ * siguen, que traen más señal por renglón (lo que se sacó de en medio de un archivo vivo), y después los borrados; cada
+ * grupo en orden de ruta. `texto` trae cada trozo con su encabezado y sus renglones con «-»: lo agregado no va; `faltan`,
+ * los renglones del archivo que no van. `quitado_mas`, `{ archivos, renglones }` de los que no entraron. Los renombres
+ * se reconocen, así que uno sin cambios no quitó nada. `presupuesto` (`{ queda, nombres }`) es lo que todavía entra en
+ * la lista, de texto y de nombres, y se descuenta: lo comparten todos los repos. Los comandos son de plomería
+ * (`diff-tree`): la configuración de diff de la persona (colores, prefijos, un diff externo) no cambia la salida.
+ */
+function loQuitado(repo, base, sello, presupuesto = { queda: TOPE_QUITADO_TOTAL, nombres: TOPE_NOMBRES_QUITADO }) {
+  const fallo = (r) => ({ error: `no pude leer lo que el cambio quitó (${unaLinea(r.err)})` });
+  const estado = git(['-C', repo, 'diff-tree', '-r', '-z', '--name-status', '-M', base, sello]);
+  if (!estado.ok) return fallo(estado);
+  const cuenta = git(['-C', repo, 'diff-tree', '-r', '-z', '--numstat', '-M', base, sello]);
+  if (!cuenta.ok) return fallo(cuenta);
+  const { isCode } = require('./code-files.js');
+  const extra = require('./stack-config.js').orgExtra();
+  const esCodigo = (f) => !!f && (isCode(f, { extra }) || /\.sql$/i.test(f));
+  // cuántos renglones quitó cada archivo (por su ruta de ahora)
+  const quitados = cuentaDeRenglones(cuenta.crudo);
+  const borradosTodos = [];
+  const entradas = [];
+  const apagados = [];
+  const e = estado.crudo.split('\0');
+  for (let i = 0; i < e.length; i++) {
+    const tipo = e[i] && e[i][0];
+    if (!tipo) continue;
+    const renombre = tipo === 'R' || tipo === 'C';
+    const antes = e[i + 1];
+    const ahora = renombre ? e[i + 2] : antes;
+    i += renombre ? 2 : 1;
+    // lo agregado y lo copiado no quitan nada; lo demás cuenta si era o es código
+    if (!'DMTR'.includes(tipo) || !(esCodigo(ahora) || esCodigo(antes))) continue;
+    // un archivo de código renombrado a algo que no es código deja de correr: cuenta como borrado, con su contenido entero
+    if (tipo === 'R' && esCodigo(antes) && !esCodigo(ahora)) { borradosTodos.push(antes); apagados.push(antes); continue; }
+    if (tipo === 'D') borradosTodos.push(antes);
+    const renglones = quitados.get(ahora);
+    if (!renglones) continue;
+    entradas.push({ file: ahora, ...(tipo === 'D' ? { borrado: true } : {}), ...(tipo === 'R' ? { desde: antes } : {}), renglones, rutas: tipo === 'R' ? [antes, ahora] : [ahora] });
+  }
+  if (apagados.length) {
+    const c = git(['-C', repo, 'diff-tree', '-r', '-z', '--numstat', '--no-renames', base, sello, '--', ...apagados]);
+    if (!c.ok) return fallo(c);
+    const deBase = cuentaDeRenglones(c.crudo);
+    for (const f of apagados) {
+      const renglones = deBase.get(f);
+      if (renglones) entradas.push({ file: f, borrado: true, renglones, rutas: [f], sinRenombres: true });
+    }
+  }
+  const porRuta = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+  entradas.sort((a, b) => (!!a.borrado - !!b.borrado) || porRuta(a.file, b.file));
+  const quitado = [];
+  const mas = { archivos: 0, renglones: 0 };
+  const queda = (q) => { mas.archivos += 1; mas.renglones += q.renglones; };
+  for (const { rutas, sinRenombres, ...q } of entradas) {
+    // el nombre y la ruta de antes viajan con el texto: se descuentan del mismo tope
+    const nombres = q.file.length + (q.desde ? q.desde.length : 0);
+    const cabe = Math.min(TOPE_QUITADO_POR_ARCHIVO, presupuesto.queda - nombres);
+    if (cabe <= 0) { queda(q); continue; }
+    const p = git(['-C', repo, 'diff-tree', '-p', '-U0', sinRenombres ? '--no-renames' : '-M', '--no-color', base, sello, '--', ...rutas]);
+    if (!p.ok) return fallo(p);
+    const todos = renglonesQuitados(p.crudo);
+    const renglones = todos.filter((l) => !l.startsWith('@@ ')).length;
+    // el parche manda sobre la cuenta: sin renglones quitados en él, no hay nada que mostrar
+    if (!renglones) continue;
+    const van = hastaElTope(todos, cabe);
+    if (!van.length) { queda({ ...q, renglones }); continue; }
+    const texto = van.join('\n');
+    presupuesto.queda -= texto.length + nombres;
+    quitado.push({ ...q, renglones, texto, faltan: renglones - van.filter((l) => !l.startsWith('@@ ')).length });
+  }
+  borradosTodos.sort(porRuta);
+  const borrados = [];
+  for (const f of borradosTodos) {
+    if (f.length > presupuesto.nombres) break;
+    presupuesto.nombres -= f.length;
+    borrados.push(f);
+  }
+  return { borrados, borrados_mas: borradosTodos.length - borrados.length, quitado, quitado_mas: mas };
+}
+
+/**
+ * La lista del pase adversarial, desde los repos congelados con su base: los que tienen código en su cambio, cada uno
+ * con su base y sus archivos relativos a él. Si el cambio quitó código (`loQuitado`), la entrada suma `borrados` y
+ * `quitado`, que recibe la lente de integración, y `borrados_mas` y `quitado_mas` si algo no entró en el tope; sin nada
+ * quitado es `{ repo, base, files }`, sin campos de más. Un repo cuyo cambio sólo quita código entra con `files` vacío.
+ * Un repo sin código queda afuera. Uno sin base y con código no se puede revisar: va a `frenan` con el motivo, y el pase
+ * no se lanza; también uno cuyo cambio no se deja leer. Lo quitado comparte un tope entre todos los repos, en su orden.
+ * `archivosDe` y `quitadoDe` se pasan en las pruebas.
+ */
+function listaDelPase(repos, { archivosDe = archivosDeCodigo, quitadoDe = loQuitado } = {}) {
   const lista = [];
   const frenan = [];
+  const presupuesto = { queda: TOPE_QUITADO_TOTAL, nombres: TOPE_NOMBRES_QUITADO };
   for (const r of repos || []) {
     const a = archivosDe(r.repo, r.base || null, r.sello);
     if (a.error) { frenan.push({ repo: r.repo, motivo: a.error }); continue; }
-    if (!a.files.length) continue;
-    if (!r.base) { frenan.push({ repo: r.repo, motivo: `tiene código en el cambio y no tiene base: ${r.sin_base || 'sin rama principal'}` }); continue; }
-    lista.push({ repo: r.repo, base: r.base, files: a.files });
+    // sin base no se sabe qué cambió ni qué se quitó: cuenta todo el código del sello
+    if (!r.base) {
+      if (a.files.length) frenan.push({ repo: r.repo, motivo: `tiene código en el cambio y no tiene base: ${r.sin_base || 'sin rama principal'}` });
+      continue;
+    }
+    const q = quitadoDe(r.repo, r.base, r.sello, presupuesto);
+    if (q.error) { frenan.push({ repo: r.repo, motivo: q.error }); continue; }
+    const borrados = q.borrados || [];
+    const quitado = q.quitado || [];
+    const borradosMas = Number(q.borrados_mas) || 0;
+    const quitadoMas = q.quitado_mas && q.quitado_mas.archivos ? q.quitado_mas : null;
+    if (!a.files.length && !borrados.length && !quitado.length && !borradosMas && !quitadoMas) continue;
+    lista.push({ repo: r.repo, base: r.base, files: a.files, ...(borrados.length ? { borrados } : {}), ...(borradosMas ? { borrados_mas: borradosMas } : {}),
+      ...(quitado.length ? { quitado } : {}), ...(quitadoMas ? { quitado_mas: quitadoMas } : {}) });
   }
   return { repos: lista, frenan };
 }
@@ -910,7 +1069,7 @@ function procedencia(repo, { env = process.env, home = os.homedir(), proceso = '
 
 module.exports = {
   encabezadoDeLaIntencion,
-  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, seccionDelContexto, sinPapeleoDeLaHistoria, procedencia,
+  seal, puntoComunConMain, baseDelPase, archivosDeCodigo, loQuitado, TOPE_QUITADO_POR_ARCHIVO, TOPE_QUITADO_TOTAL, TOPE_NOMBRES_QUITADO, listaDelPase, freeze, gitDeLaCopia, verify, changed, anidadosConCambios, copyDir, remove, sweep, reposDe, reposDelPase, hermanosCambiados, sealAndFreeze, vueltas, ultimaVuelta, seccionDelContexto, sinPapeleoDeLaHistoria, procedencia,
   contenidoDelSello, tipoContraElSello, vueltaCerradaDeLosRevisores, tiposDesdeLaVuelta,
 };
 
@@ -922,8 +1081,10 @@ if (require.main === module && process.argv[2] === 'procedencia') {
 }
 
 // `node frozen-tree.js lista-del-pase <archivo>`: con la salida de `marker.js freeze-adversarial` guardada en <archivo>,
-// la lista del pase (`repos: [{ repo, base, files }]`, lo que va a los args del Workflow) y los repos que frenan. Sale 0
-// con la lista, 2 si algún repo con código no tiene base (el pase no se lanza: lo dice cada `frenan`) y 1 si no pudo leer.
+// la lista del pase (`repos: [{ repo, base, files }]`, con `borrados` y `quitado` si el cambio quitó código: lo que va
+// a los args del Workflow) y los repos que frenan. Sale 0 con la lista; 2 si algún repo con código no tiene base o su
+// cambio no se deja leer, aunque sea lo que quitó (el pase no se lanza: lo dice cada `frenan`); y 1 si no pudo leer el
+// archivo.
 if (require.main === module && process.argv[2] === 'lista-del-pase') {
   let congelado = null;
   try { congelado = JSON.parse(fs.readFileSync(process.argv[3] || '', 'utf8')); } catch (e) {
