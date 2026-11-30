@@ -281,3 +281,39 @@ test('T12 Update_UpToDate_TeamFirstThenSwitch_ApplierWhenFoldersChanged', () => 
   assert.strictEqual(RL.needsApplier({ team: { status: 'same' }, bmadChanged: false }), false);
   assert.strictEqual(RL.needsApplier({}), false);
 });
+
+// T13 Update_UpToDate_TeamRefreshFailed_SwitchDoesNotRun
+// 🔴 Falla con: el interruptor decide con una capa del equipo vieja o a medio refrescar (revisión de Codex del 5a): con el
+// refresco fallido, lo instalado queda tal cual y se dice
+test('T13 Update_UpToDate_TeamRefreshFailed_SwitchDoesNotRun', () => {
+  const RL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
+  let corrio = false;
+  const up = RL.upToDateUpkeep({ refreshTeam: () => ({ status: 'failed', lines: ['no pude'] }), variant: () => { corrio = true; return { notes: [], changed: true }; } });
+  assert.strictEqual(corrio, false, 'el interruptor no corre con la capa a medias');
+  assert.strictEqual(up.changed, false);
+  assert.match(up.notes.join('\n'), /BMAD.*capa del equipo.*no se pudo refrescar/);
+  assert.deepStrictEqual(up.team, { status: 'failed', lines: ['no pude'] });
+});
+
+// T14 Startup_Windows_SwitchChangedFolders_ApplierNotSkipped
+// 🔴 Falla con: el atajo de Windows saltea el aplicador porque su clave no cambió, aunque el interruptor haya puesto la 7
+// hoy (ayer no se pudo): las carpetas nuevas quedaban sin enlace hasta un día (revisión de Opus del 5a)
+test('T14 Startup_Windows_SwitchChangedFolders_ApplierNotSkipped', () => {
+  const RL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
+  const pieza = path.join(tmp('bmadvar-pieza-'), 'algo');
+  fs.writeFileSync(pieza, 'x');
+  // stable-data: el atajo mide la edad del último aplicador contra el reloj real; el caso arma «hace un minuto»
+  const state = { last_apply_key: 'k', last_apply: new Date(Date.now() - 60 * 1000).toISOString(), version: { number: '1' }, last_health_version: '1', managed: [{ kind: 'file', where: pieza, id: 'algo' }] };
+  const ctx = { env: { TYCON_HARNESS_APPLIER_PLATFORM: 'win32' }, home: tmp('bmadvar-casa-') };
+  assert.ok(RL.applierUnchanged(ctx, state, { key: 'k' }), 'sin cambios del interruptor, el atajo saltea (el caso de siempre)');
+  assert.strictEqual(RL.applierUnchanged(ctx, state, { key: 'k', bmadChanged: true }), null, 'con carpetas puestas o sacadas, corre');
+});
+
+// T15 BmadVariant_RestoreFailed_NotAChange
+// 🔴 Falla con: `changed` aunque la reposición haya fallado: con una falla que se repite, el aplicador corre en cada update
+test('T15 BmadVariant_RestoreFailed_NotAChange', () => {
+  const a = arbol({ pilot: PILOTO });
+  const r = aplicar(a, { restore: (entries, dir) => { if (dir && dir !== a.tree) return a.restore(entries, dir); throw new Error('disco lleno'); } });
+  assert.strictEqual(r.changed, false, 'no puso nada');
+  assert.match(r.notes.join('\n'), /no pude poner/);
+});

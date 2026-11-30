@@ -171,10 +171,11 @@ function apply({ tree, restore, thirdPartyCache, stateDir, live = false, env = p
     toPut.push(e);
   }
   if (toPut.length) {
-    changed = true;
     try {
       const r = restore(toPut, tree) || {};
       for (const n of r.notes || []) notes.push(n);
+      // cambió si quedó puesta alguna: una reposición que falla no es un cambio (si no, el aplicador correría en cada vuelta)
+      changed = toPut.some((e) => quickSame(dirOf(e.target), e, thirdPartyCache, GH) || isEntry(diskFiles(dirOf(e.target), GH), e));
     } catch (e) { notes.push(`BMAD ${d.version}: no pude poner ${toPut.map((x) => x.target).join(', ')} (${e.message}); se reintenta en el próximo arranque`); }
     if (log) log(`bmad: ${d.version} — ${toPut.length} carpeta(s) puestas (${d.motivo})`);
   }

@@ -149,9 +149,10 @@ function applierKey(ctx, state, tree, sw) {
  * Devuelve el resultado que hace de aplicador (`{ ok: true, skipped: true }`), o null: corre.
  * Fuera de Windows el aplicador tarda segundos y corre siempre (`TYCON_HARNESS_APPLIER_PLATFORM` deja probarlo sin Windows).
  */
-function applierUnchanged(ctx, state, { key, sw = null, cutNotice = null, force = false } = {}) {
+function applierUnchanged(ctx, state, { key, sw = null, cutNotice = null, force = false, bmadChanged = false } = {}) {
   const platform = (ctx.env && ctx.env.TYCON_HARNESS_APPLIER_PLATFORM) || ctx.platform || process.platform;
-  if (platform !== 'win32' || force || cutNotice || (sw && sw.switching) || state.failed) return null;
+  // el interruptor de BMAD puso o sacó carpetas: la clave no lo ve (no mira las carpetas de terceros) y hay que enlazarlas
+  if (platform !== 'win32' || force || cutNotice || bmadChanged || (sw && sw.switching) || state.failed) return null;
   if (!state.last_apply_key || state.last_apply_key !== key) return null;
   const at = Date.parse(state.last_apply || '');
   if (!at || Date.now() - at >= APPLIER_SKIP_MAX_MS || Date.now() < at) return null;
@@ -754,6 +755,10 @@ function bmadVariant(ctx, c, tree, { log = null, live = false } = {}) {
  */
 function upToDateUpkeep({ refreshTeam: refresh, variant }) {
   const team = refresh ? refresh() : undefined;
+  // con la capa que no se pudo refrescar (vieja o a medias) no se decide: lo instalado queda tal cual hasta la próxima
+  if (team && team.status === 'failed') {
+    return { team, notes: ['BMAD: la capa del equipo no se pudo refrescar; el piloto no se decide con una capa a medias y las carpetas de BMAD quedan como están'], changed: false };
+  }
   const v = variant();
   return { team, notes: v.notes, changed: v.changed };
 }
@@ -2380,6 +2385,7 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   let fetched = false;
   let teamNotice = null;
   let justApplied = null;   // el aplicador de la versión nueva que aplicó este arranque (lo reusa el paso del aplicador)
+  let bmadChanged = false;   // el interruptor de BMAD puso o sacó carpetas en este arranque: el aplicador corre
   if (state.mode === 'developer') log(`startup: modo desarrollador (${state.tree}): no se actualiza`);
   else if (!policy.enabled) log('startup: TYCON_UPDATE=0: sin actualización');
   else if (!policy.errors.length) {
@@ -2395,6 +2401,7 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
     else {
       fetched = true;
       const u = update(ctx, state, H, { mode: policy.apply === 'auto' ? 'apply' : 'check', log, snapshot: snap, policy, teamRefresh: true, respectLimit: true });
+      if (u.bmadChanged) bmadChanged = true;
       // la capa del equipo refrescada en el lugar: su línea si no hay otra, su aviso se SUMA, y con el perfil
       // cambiado la política se relee antes de grabar el estado (si no, el arranque siguiente diría «el canal cambió»)
       if (u.team && u.team.status !== 'none' && u.team.status !== 'same') {
@@ -2445,7 +2452,7 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   if (reused) log('startup: el aplicador ya corrió en la actualización de este arranque: no se repite');
   // en Windows, un arranque sin nada nuevo desde el último aplicador sano tampoco lo repite (applierUnchanged)
   const key = applierKey(ctx, state, applierTree, sw);
-  const same = reused ? null : applierUnchanged(ctx, state, { key, sw, cutNotice, force: Boolean(ctx.opts && ctx.opts.force) });
+  const same = reused ? null : applierUnchanged(ctx, state, { key, sw, cutNotice, force: Boolean(ctx.opts && ctx.opts.force), bmadChanged });
   if (same) log(`startup: nada cambió desde el aplicador sano de ${state.last_apply}: el aplicador no se repite`);
   const a = reused ? justApplied : same || H.runApplier(ctx, applierTree, { log, snapshotDir: ((sw.snap || snap) && (sw.snap || snap).dir) || null });
   if (!reused && !same) state.last_apply = nowIso();
@@ -2798,7 +2805,7 @@ function versionJson(state, { channel = null } = {}) {
 }
 
 module.exports = {
-  upToDateUpkeep, needsApplier,
+  upToDateUpkeep, needsApplier, applierUnchanged,
   startup, cmdUpdate, checkWhileBusy, cmdTeamRefresh, doctorItems, markHealth, healthDueAtStartup, startupHealth, versionLine, versionJson, FETCH_WINDOW_MS,
   MANIFEST_NAME, MAIN_REF, SYNC_REF, API_DEFAULT,
   githubRepoOf, repoOf, apiBase, client, downloadBudgetS, explainFailure, tokenExpired, EXPIRED_TOKEN_TEXT, refCommit, versionAt, resolveChannel, check, locateVersion,
