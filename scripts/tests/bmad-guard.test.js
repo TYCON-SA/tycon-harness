@@ -293,6 +293,14 @@ test('T27 Limpieza_ConUvRunYUnInterpreteDelante_Frena', () => {
     `uvx --from x python ${MIG} --project-root . --skill s --clean`,
     `eval uv run ${MIG} --project-root . --skill s --clean`,
   ]) assert.strictEqual(regla(juzgar(c, { cwd: l.conTycon, home: l.home })), 'BMAD-C1', c);
+  // la forma literal que la revisión doble decía que pasaba, en un repo con una historia nuestra
+  assert.strictEqual(regla(juzgar('uv run python3 migrate_v6.py --project-root . --clean', { cwd: l.conHistoria, home: l.home })), 'BMAD-C1');
+});
+
+test('T31 InformeSinLimpieza_ConLaRaizEnPWD_Pasa', () => {
+  // 🔴 rojo si: "$PWD" se toma como una palabra que no se puede leer y podría ser la bandera (vuelta 2 de la revisión)
+  const l = lugar();
+  assert.strictEqual(juzgar(`python3 ${MIG} --project-root "$PWD" --skill s`, { cwd: l.conTycon, home: l.home }), null);
 });
 
 test('T28 BmadMethod_AyudaConOtrasOpciones_Pasa', () => {

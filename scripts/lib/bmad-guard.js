@@ -152,8 +152,8 @@ function llamadasALimpieza(c) {
   }
   if (desde < 0) return null;
   const args = p.slice(desde);
-  // una palabra que no se puede leer podría ser la bandera
-  const limpia = args.some((w) => esLimpieza(w.v) || w.v === DESCONOCIDO);
+  // una palabra que no se puede leer podría ser la bandera; `$PWD` no: es una carpeta
+  const limpia = args.some((w) => esLimpieza(w.v) || (w.v === DESCONOCIDO && !esPwd(w.raw) && !/^--p[\w-]*=/.test(w.raw)));
   if (!limpia) return { limpia: false };
   let raiz = null;
   for (let j = 0; j < args.length; j++) {
