@@ -743,9 +743,23 @@ function bmadVariant(ctx, c, tree, { log = null, live = false } = {}) {
       restore: (entries, dir) => restoreThirdParty(ctx, c, dir || tree, { log, entriesOverride: entries }),
     });
     if (log && r.version) log(`bmad: ${r.version} (${r.motivo})`);
-    return r.notes;
-  } catch (e) { return [`BMAD 7: el interruptor no pudo correr (${e.message}); las carpetas de BMAD quedan como están`]; }
+    return { notes: r.notes, changed: Boolean(r.changed) };
+  } catch (e) { return { notes: [`BMAD 7: el interruptor no pudo correr (${e.message}); las carpetas de BMAD quedan como están`], changed: false }; }
 }
+
+/**
+ * Lo que `update` hace con la versión al día, en este orden: la capa del equipo primero (puede traer o sacar la máquina
+ * del piloto, `bmad-pilot.json`) y después el interruptor de BMAD, que decide con la capa ya puesta. Al revés, la vuelta
+ * que trae el piloto decidía sin él y la 7 entraba una vuelta tarde. `refreshTeam` null: la capa no se pidió.
+ */
+function upToDateUpkeep({ refreshTeam: refresh, variant }) {
+  const team = refresh ? refresh() : undefined;
+  const v = variant();
+  return { team, notes: v.notes, changed: v.changed };
+}
+
+/** ¿El `update` a mano corre el aplicador? Si la capa del equipo cambió, o si el interruptor de BMAD puso o sacó carpetas. */
+function needsApplier(u) { return Boolean(u && ((u.team && u.team.status === 'refreshed') || u.bmadChanged)); }
 
 // ── las skills de terceros, desde la caché ───────────────────────────────────────────────────────────────
 /**
@@ -1630,7 +1644,7 @@ function cmdInstall(ctx, H) {
   }
 
   // 3 ter. el interruptor del piloto de BMAD 7, con la capa ya apilada (trae bmad-pilot.json)
-  tp.notes.push(...bmadVariant(ctx, cDown, d.dir, { log }));
+  tp.notes.push(...bmadVariant(ctx, cDown, d.dir, { log }).notes);
 
   // 4. las preguntas y la conformidad de install, sobre la versión bajada (con terminal)
   const asked = H.installQuestions(ctx, d.dir, read.status === 'ok' ? read.state : null);
@@ -1980,7 +1994,9 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
   // la capa del equipo en el lugar: cuando en ESTA corrida no se instala una versión pública, y sólo si
   // quien llama lo pide (el arranque; `update` salvo --check/--dry-run). También sin poder mirar la copia: la capa no depende
   // de GitHub. El resultado va aparte (`res.team`): el estado de la copia no cambia por la capa
-  const withTeam = (res) => { if (teamRefresh && mode !== 'dry-run' && state.mode !== 'developer') res.team = refreshTeam(ctx, state, { log, publicRepo: repo(src) }); return res; };
+  const teamWanted = teamRefresh && mode !== 'dry-run' && state.mode !== 'developer';
+  // (con la versión al día la capa ya se refrescó antes del interruptor de BMAD: no se refresca dos veces)
+  const withTeam = (res) => { if (teamWanted && res.team === undefined) res.team = refreshTeam(ctx, state, { log, publicRepo: repo(src) }); return res; };
   if (c0.status === 'unknown') {
     state.last_fetch_failed = nowIso();
     if (c0.limitedUntil) { state.api_limited_until = new Date(c0.limitedUntil).toISOString(); return withTeam(Object.assign(c0, { status: 'limited' })); }
@@ -2007,8 +2023,13 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
     }
     // el interruptor del piloto de BMAD 7 sobre el árbol en uso: entrar o salir de la lista vale sin esperar una versión nueva
     const cb = client(ctx, { deadlineAt: Date.now() + Math.max(budgetS(ctx.env), TARBALL_BUDGET_S_DEFAULT) * 1000, waitUntil });
-    const bmadNotes = bmadVariant(ctx, cb, own.harness, { log, live: true });
-    if (bmadNotes.length) c0.lines = [...(c0.lines || []), ...bmadNotes];
+    const up = upToDateUpkeep({
+      refreshTeam: teamWanted ? () => refreshTeam(ctx, state, { log, publicRepo: repo(src) }) : null,
+      variant: () => bmadVariant(ctx, cb, own.harness, { log, live: true }),
+    });
+    if (up.team !== undefined) c0.team = up.team;
+    if (up.notes.length) c0.lines = [...(c0.lines || []), ...up.notes];
+    if (up.changed) c0.bmadChanged = true;
   }
   if (c0.status !== 'new') return failedNotUpToDate(withTeam(c0), state, src);
   const t = c0.target;
@@ -2109,7 +2130,7 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
     for (const l of teamLines) if (log) log(`update: ${l}`);
   }
   // el interruptor del piloto de BMAD 7 sobre la versión que va a quedar, con su capa del equipo ya apilada
-  tp.notes.push(...bmadVariant(ctx, c, d.dir, { log }));
+  tp.notes.push(...bmadVariant(ctx, c, d.dir, { log }).notes);
   const before = src.version;
   const snap = snapshot && snapshot.created ? snapshot : H.takeSnapshot(ctx, own.harness, { reason: 'update', from: before, to: `harness@${sha7(t.commit)}`, log, force: true, state });
   const sw = swap(ctx, { incomingDir: d.dir, version: t.version, log });
@@ -2531,8 +2552,9 @@ function cmdUpdate(ctx, state, H, { log, asked = null }) {
     else { state.policy = { channel: p2.channel, apply: p2.apply, enabled: p2.enabled }; H.applyPolicy(ctx, state, p2); }
   }
   // la capa refrescada en el lugar pasa por el aplicador, como en el arranque: sin él, un revisor que la capa cambió de
-  // carpeta queda con su enlace viejo colgado hasta la sesión siguiente
-  if (u.team && u.team.status === 'refreshed') {
+  // carpeta queda con su enlace viejo colgado hasta la sesión siguiente. Lo mismo si el interruptor de BMAD puso o sacó
+  // carpetas: las nuevas de la 7 quedaban sin su enlace
+  if (needsApplier(u)) {
     const a = H.runApplier(ctx, own.harness, { log });
     state.last_apply = nowIso();
     if (!a.ok) u.lines = [...(u.lines || []), `el aplicador falló (${a.reason}): detalle en ${S.paths(ctx.home).log}`];
@@ -2776,6 +2798,7 @@ function versionJson(state, { channel = null } = {}) {
 }
 
 module.exports = {
+  upToDateUpkeep, needsApplier,
   startup, cmdUpdate, checkWhileBusy, cmdTeamRefresh, doctorItems, markHealth, healthDueAtStartup, startupHealth, versionLine, versionJson, FETCH_WINDOW_MS,
   MANIFEST_NAME, MAIN_REF, SYNC_REF, API_DEFAULT,
   githubRepoOf, repoOf, apiBase, client, downloadBudgetS, explainFailure, tokenExpired, EXPIRED_TOKEN_TEXT, refCommit, versionAt, resolveChannel, check, locateVersion,

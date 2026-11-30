@@ -70,7 +70,8 @@ function quickSame(dir, e, cacheRoot, GH) {
 }
 
 /**
- * `{ tree, restore, thirdPartyCache, stateDir, live, env, log, machine, uv }` → `{ version, motivo, notes }`.
+ * `{ tree, restore, thirdPartyCache, stateDir, live, env, log, machine, uv }` → `{ version, motivo, notes, changed }`.
+ * `changed`: puso o sacó carpetas (quien llama corre el aplicador, que enlaza las carpetas nuevas).
  * `restore(entries)`: pone esas entradas en el árbol (release.js: restoreThirdParty con la lista dada).
  * `machine` y `uv` se pasan en las pruebas; sin ellos, machine-id.js y uv-check.js del árbol.
  */
@@ -155,6 +156,7 @@ function apply({ tree, restore, thirdPartyCache, stateDir, live = false, env = p
   const remove = d.version === '6' ? seven.filter((e) => !sixByTarget.has(e.target)) : [];
   const toPut = [];
   const handEdited = [];
+  let changed = false;
   for (const e of want) {
     if (quickSame(dirOf(e.target), e, thirdPartyCache, GH)) continue;   // ya está la que corresponde
     const cur = diskFiles(dirOf(e.target), GH);
@@ -169,6 +171,7 @@ function apply({ tree, restore, thirdPartyCache, stateDir, live = false, env = p
     toPut.push(e);
   }
   if (toPut.length) {
+    changed = true;
     try {
       const r = restore(toPut, tree) || {};
       for (const n of r.notes || []) notes.push(n);
@@ -179,12 +182,12 @@ function apply({ tree, restore, thirdPartyCache, stateDir, live = false, env = p
     const cur = diskFiles(dirOf(e.target), GH);
     if (cur === null) continue;
     if (!ownedBy(cur, e)) { handEdited.push(e.target); continue; }
-    try { fs.rmSync(dirOf(e.target), { recursive: true, force: true }); } catch (err) { notes.push(`BMAD 6: no pude sacar ${e.target} (${err.code || err.message})`); }
+    try { fs.rmSync(dirOf(e.target), { recursive: true, force: true }); changed = true; } catch (err) { notes.push(`BMAD 6: no pude sacar ${e.target} (${err.code || err.message})`); }
   }
   if (handEdited.length) {
     notes.push(`BMAD ${d.version}: ${handEdited.join(', ')} ${handEdited.length === 1 ? 'tiene' : 'tienen'} cambios hechos a mano (no es la 6 ni la 7 que puso el arnés): no ${handEdited.length === 1 ? 'la' : 'las'} toco. Para que el arnés ponga la que corresponde, deshacé el cambio o borrá la carpeta.`);
   }
-  return { version: d.version, motivo: d.motivo, notes };
+  return { version: d.version, motivo: d.motivo, notes, changed };
 }
 
 /**

@@ -250,3 +250,34 @@ test('T10 BmadVariant_NoPilot_SharedFoldersLeftToTheUsualRepair', () => {
   a.poner('bmad-agent-pm', '7');
   assert.deepEqual(missingThirdParty(a.tree, { thirdParty: a.cache }), [], 'con la 7 adentro, la reposición de la 6 no la toca: es del interruptor');
 });
+
+// T11 BmadVariant_SaysWhenItChangedFolders
+// 🔴 Falla con: el interruptor sin decir si puso o sacó carpetas: `update` al día no sabe que tiene que correr el aplicador,
+// y las carpetas nuevas de la 7 quedan sin su enlace hasta el arranque siguiente (laboratorio 6, grupo 11)
+test('T11 BmadVariant_SaysWhenItChangedFolders', () => {
+  const a = arbol({ pilot: PILOTO });
+  assert.strictEqual(aplicar(a).changed, true, 'puso la 7');
+  assert.strictEqual(aplicar(a).changed, false, 'con la 7 en su lugar no cambió nada');
+  const b = arbol({ pilot: { ...PILOTO, machines: [{ id: 'fedcba9876543210', label: 'Otra' }] }, puesta: '7' });
+  assert.strictEqual(aplicar(b).changed, true, 'volvió a la 6 y sacó las de la 7');
+  assert.strictEqual(aplicar(arbol()).changed, false, 'apagado y la 6 en su lugar');
+});
+
+// T12 Update_UpToDate_TeamFirstThenSwitch_ApplierWhenFoldersChanged
+// 🔴 Falla con: el interruptor decide antes de refrescar la capa del equipo (la vuelta que trae bmad-pilot.json todavía
+// decide sin él: el piloto entra una vuelta tarde), o `update` al día no corre el aplicador cuando el interruptor puso o
+// sacó carpetas (laboratorio 6, grupo 11)
+test('T12 Update_UpToDate_TeamFirstThenSwitch_ApplierWhenFoldersChanged', () => {
+  const RL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
+  const orden = [];
+  const up = RL.upToDateUpkeep({ refreshTeam: () => { orden.push('capa'); return { status: 'refreshed' }; }, variant: () => { orden.push('interruptor'); return { notes: ['n'], changed: true }; } });
+  assert.deepStrictEqual(orden, ['capa', 'interruptor'], 'la capa primero: el interruptor decide con bmad-pilot.json ya puesto');
+  assert.deepStrictEqual([up.team, up.notes, up.changed], [{ status: 'refreshed' }, ['n'], true]);
+  const sinCapa = RL.upToDateUpkeep({ refreshTeam: null, variant: () => ({ notes: [], changed: false }) });
+  assert.strictEqual(sinCapa.team, undefined, 'sin pedir la capa no se refresca');
+  // el aplicador corre si la capa cambió o si el interruptor puso o sacó carpetas
+  assert.strictEqual(RL.needsApplier({ team: { status: 'refreshed' } }), true);
+  assert.strictEqual(RL.needsApplier({ bmadChanged: true }), true);
+  assert.strictEqual(RL.needsApplier({ team: { status: 'same' }, bmadChanged: false }), false);
+  assert.strictEqual(RL.needsApplier({}), false);
+});
