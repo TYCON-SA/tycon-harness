@@ -2008,6 +2008,12 @@
       "requiere": []
     },
     {
+      "__nota": "el revisor que lee el pedido de la entrada estándar lo recibe por ahí (`stdin_arg`): en Windows la línea de comando topa en unos 32.000 caracteres y la revisión del plan pesa más. Con un corredor de juguete en Mac, Linux y Windows; también la corre el ensayo portable de Windows.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/review-runner-stdin.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "las revisiones automáticas: un verificador por lente, las lentes pedidas del modo plan y el corte de gravedad del guion del pase.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adversarial-verifiers.test.js",
@@ -2833,6 +2839,12 @@
     {
       "raiz": "arnes",
       "ruta": "tests/office-project-stories.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la vista «Flujo» de la oficina: las seis cajas del recorrido de una historia y las tres firmas del dueño",
+      "raiz": "arnes",
+      "ruta": "tests/office-flow.test.js",
       "requiere": []
     },
     {
