@@ -23,6 +23,8 @@ function repo(t) {
 const cabecera = (campos) => `---\n${Object.entries(campos).map(([k, v]) => `${k}: ${v}`).join('\n')}\n---\n\n# Documento\n`;
 const escribir = (archivo, contenido) => { fs.mkdirSync(path.dirname(archivo), { recursive: true }); fs.writeFileSync(archivo, contenido); };
 const write = (file_path, content) => handle({ tool_name: 'Write', tool_input: { file_path, content } });
+// la huella del flujo de validación de BMAD que traen sus informes (A318)
+const HUELLA = { validationStepsCompleted: "['step-v-01-discovery', 'step-v-02-format-detection']" };
 const COMPLETA = { metodo: 'sin-bmad', proceso: 'relevamiento, borrador y validación' };
 
 test('T1 PrdAprobado_SinValidacion_Frena @story-8.324 @ac-1', (t) => {
@@ -64,10 +66,10 @@ test('T3 PrdAprobado_InformeDeOtroOBmad_Pasa @story-8.324 @ac-3', (t) => {
   escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validacion.md'), cabecera({ validado_por: 'agente-b' }));
   let r = write(prd, cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/prd-validacion.md' }));
   assert.ok(!r || !r.block, JSON.stringify(r));
-  escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validation-report.md'), cabecera({ validationTarget: "'_bmad-output/planning-artifacts/prd.md'", validationDate: "'2026-03-14'" }));
+  escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validation-report.md'), cabecera({ validationTarget: "'_bmad-output/planning-artifacts/prd.md'", validationDate: "'2026-03-14'", ...HUELLA }));
   r = write(prd, cabecera({ ...COMPLETA, estado: 'aprobado', validacion: 'specs/planning-artifacts/prd-validation-report.md' }));
   assert.ok(!r || !r.block, `el informe de BMAD vale sin escrito_por: ${JSON.stringify(r)}`);
-  escribir(path.join(d, 'specs', 'planning-artifacts', 'otro-report.md'), cabecera({ validationTarget: "'planning-artifacts/architecture.md'" }));
+  escribir(path.join(d, 'specs', 'planning-artifacts', 'otro-report.md'), cabecera({ validationTarget: "'planning-artifacts/architecture.md'", ...HUELLA }));
   r = write(prd, cabecera({ ...COMPLETA, estado: 'aprobado', validacion: 'specs/planning-artifacts/otro-report.md' }));
   assert.match(r.block, /otro documento/);
   r = write(prd, cabecera({ ...COMPLETA, escrito_por: 'agente-a' }));
@@ -257,7 +259,7 @@ test('T21 Bmad7_ArbolDeTickets_NoEsPlanificacion @story-8.324 @ac-5', (t) => {
 test('T22 InformeDeOtraSubcarpeta_NoValida @story-8.324 @ac-2', (t) => {
   const d = repo(t);
   const pa = path.join(d, 'specs', 'planning-artifacts');
-  escribir(path.join(pa, 'init-a', 'prd', 'val.md'), cabecera({ validationTarget: 'planning-artifacts/init-a/prd/prd.md' }));
+  escribir(path.join(pa, 'init-a', 'prd', 'val.md'), cabecera({ validationTarget: 'planning-artifacts/init-a/prd/prd.md', ...HUELLA }));
   let r = write(path.join(pa, 'init-b', 'prd', 'prd.md'), cabecera({ ...COMPLETA, estado: 'aprobado', validacion: 'specs/planning-artifacts/init-a/prd/val.md' }));
   assert.match(r && r.block, /otro documento/, 'el informe de init-a no valida el PRD de init-b');
   r = write(path.join(pa, 'xinit-a', 'prd', 'prd.md'), cabecera({ ...COMPLETA, estado: 'aprobado', validacion: 'specs/planning-artifacts/init-a/prd/val.md' }));
@@ -265,7 +267,7 @@ test('T22 InformeDeOtraSubcarpeta_NoValida @story-8.324 @ac-2', (t) => {
   r = write(path.join(pa, 'init-a', 'prd', 'prd.md'), cabecera({ ...COMPLETA, estado: 'aprobado', validacion: 'specs/planning-artifacts/init-a/prd/val.md' }));
   assert.ok(!r || !r.block, `el suyo sí: ${JSON.stringify(r)}`);
   // un informe viejo de BMAD 6, hecho para el PRD de la carpeta, no valida un prd.md de una subcarpeta
-  escribir(path.join(pa, 'prd-validation-report.md'), cabecera({ validationTarget: '_bmad-output/planning-artifacts/prd.md' }));
+  escribir(path.join(pa, 'prd-validation-report.md'), cabecera({ validationTarget: '_bmad-output/planning-artifacts/prd.md', ...HUELLA }));
   r = write(path.join(pa, 'pagos', 'prd.md'), cabecera({ ...COMPLETA, estado: 'aprobado', validacion: 'specs/planning-artifacts/prd-validation-report.md' }));
   assert.match(r && r.block, /otro documento/);
 });
@@ -306,7 +308,7 @@ test('T26 Informe_RutaExactaDesdeLaRaiz_NadaDeSufijos @story-8.324 @ac-2', (t) =
   escribir(path.join(d, '_bmad', 'config.toml'), '[core]\nproject_name = "acme"\n');
   const pa = path.join(d, 'specs', 'planning-artifacts');
   const caso = (prdRel, destino) => {
-    escribir(path.join(d, 'specs', 'val.md'), cabecera({ validationTarget: destino }));
+    escribir(path.join(d, 'specs', 'val.md'), cabecera({ validationTarget: destino, ...HUELLA }));
     return write(path.join(d, prdRel), cabecera({ ...COMPLETA, estado: 'aprobado', validacion: 'specs/val.md' }));
   };
   for (const [prd, destino] of [
@@ -322,6 +324,29 @@ test('T26 Informe_RutaExactaDesdeLaRaiz_NadaDeSufijos @story-8.324 @ac-2', (t) =
     ['_bmad-output/prd-x/prd-x.md', '_bmad-output/prd-x/prd-x.md'],
   ]) assert.ok(!(caso(prd, destino) || {}).block, `${destino} valida ${prd}`);
   void pa;
+});
+
+// ── A318: un informe sin `validado_por:` vale sólo con la huella del flujo de validación de BMAD ─────────────────
+// Sin `validado_por:` no hay autores que comparar: lo que dice que lo hizo el flujo de BMAD, y no el mismo agente que
+// escribió el PRD, es `validationStepsCompleted:` con sus pasos (`step-v-NN-…`). Así lo traen los informes reales, en una
+// lista corta o en bloque. Escribirla a mano a propósito queda como límite: el control es contra errores.
+test('T68 InformeDeBmad_SinValidadoPor_ValeSoloConLaHuellaDelFlujo @story-8.324 @ac-2', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const prd = path.join(pa, 'prd.md');
+  const con = (extra) => {
+    escribir(path.join(pa, 'prd-validation-report.md'), `---\nvalidationTarget: specs/planning-artifacts/prd.md\n${extra}---\n`);
+    return write(prd, cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/prd-validation-report.md' }));
+  };
+  // sin la huella: el mismo agente pudo escribir el informe
+  for (const extra of ['', 'validationStatus: COMPLETE\n', 'validationStepsCompleted: []\n', 'validationStepsCompleted: [discovery]\n']) {
+    assert.match((con(extra) || {}).block || '', /huella del flujo de validación/, JSON.stringify(extra));
+  }
+  // con la huella, en lista corta o en bloque
+  for (const extra of ["validationStepsCompleted: ['step-v-01-discovery', 'step-v-02-format-detection']\n", 'validationStepsCompleted:\n  - step-v-01-discovery\n  - step-v-02-format-detection\n']) {
+    const r = con(extra);
+    assert.ok(!r || !r.block, `${JSON.stringify(extra)}: ${JSON.stringify(r)}`);
+  }
 });
 
 test('T27 Cabecera_FormaQueNoSeSabeLeer_Frena @story-8.324 @ac-1 @ac-2', (t) => {
@@ -393,7 +418,7 @@ test('T32 Informe_RutaAbsolutaDelPrd_Vale_YLaDeOtraMaquinaSeDice @story-8.324 @a
   const pa = path.join(d, 'specs', 'planning-artifacts');
   const prd = path.join(pa, 'prd.md');
   const con = (destino) => {
-    escribir(path.join(pa, 'prd-validation-report.md'), cabecera({ validationTarget: `'${destino}'` }));
+    escribir(path.join(pa, 'prd-validation-report.md'), cabecera({ validationTarget: `'${destino}'`, ...HUELLA }));
     return write(prd, cabecera({ ...COMPLETA, estado: 'aprobado', validacion: 'specs/planning-artifacts/prd-validation-report.md' }));
   };
   for (const destino of [prd, '{project-root}/specs/planning-artifacts/prd.md']) assert.ok(!(con(destino) || {}).block, destino);
@@ -421,7 +446,7 @@ test('T34 Bmad7_NotasDelArbol_QuedanAfuera @story-8.324 @ac-5', (t) => {
 });
 
 // ── Quinta vuelta: con la ruta absoluta, sólo el PRD mismo (resuelto como el disco), y la de otra máquina se dice ──────
-const informeCon = (d, destino) => escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validation-report.md'), cabecera({ validationTarget: `'${destino}'` }));
+const informeCon = (d, destino) => escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validation-report.md'), cabecera({ validationTarget: `'${destino}'`, ...HUELLA }));
 const aprobar = (prd) => write(prd, cabecera({ ...COMPLETA, estado: 'aprobado', validacion: 'specs/planning-artifacts/prd-validation-report.md' }));
 
 test('T35 InformeAbsoluto_OtraRutaAlternativa_NoVale @story-8.324 @ac-2', (t) => {
@@ -537,7 +562,7 @@ test('T44 PrdPorCrear_InformeConOtrasMayusculas_Frena @story-8.324 @ac-2', (t) =
   // si el archivo no existe no se sabe si el disco distingue mayúsculas: se compara exacto (frenar de más es el lado seguro)
   const d = repo(t);
   const prd = path.join(d, 'specs', 'planning-artifacts', 'nuevo', 'PRD.md');
-  escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validation-report.md'), cabecera({ validationTarget: 'specs/planning-artifacts/nuevo/prd.md' }));
+  escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validation-report.md'), cabecera({ validationTarget: 'specs/planning-artifacts/nuevo/prd.md', ...HUELLA }));
   const r = aprobar(prd);
   assert.match((r || {}).block || '', /otro documento/, JSON.stringify(r));
 });

@@ -360,8 +360,14 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
     if (candidatos.some(pasaPorEnlace)) return `el documento que nombra el informe ${cab.validacion} pasa por un enlace: ${SIN_ENLACES}`;
     const coincide = candidatos.some((c) => canonica(c) === prdCanon);
     if (!coincide) return `el informe ${cab.validacion} es de otro documento (validationTarget: ${inf.validationTarget})`;
-    // un informe de BMAD (sin `validado_por:`) vale tal cual; con `validado_por:`, sigue la comparación de autores
-    if (!inf.validado_por) return null;
+    // un informe de BMAD (sin `validado_por:`) no tiene autores que comparar: vale si trae la huella de su flujo de
+    // validación, `validationStepsCompleted:` con los pasos del flujo (`step-v-NN-…`), como la traen los informes reales.
+    // Escribirla a mano a propósito queda como límite: el control es contra errores, no contra quien quiere esquivarlo.
+    // Con `validado_por:`, sigue la comparación de autores
+    if (!inf.validado_por) {
+      if (/\bstep-v-\d+/.test(String(inf.validationStepsCompleted || ''))) return null;
+      return `el informe ${cab.validacion} nombra el PRD pero no dice quién validó ni trae la huella del flujo de validación de BMAD (\`validationStepsCompleted:\` con sus pasos): escribí \`validado_por: <otro agente>\` en su cabecera, o validalo con el flujo de BMAD`;
+    }
   }
   if (!inf.validado_por) return `el informe ${cab.validacion} no dice quién validó: falta validado_por: en su cabecera`;
   if (!cab.escrito_por) return 'falta escrito_por: en la cabecera del PRD (quién lo escribió), para ver que lo validó otro';
