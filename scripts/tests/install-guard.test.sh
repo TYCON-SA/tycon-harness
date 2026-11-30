@@ -208,6 +208,16 @@ SALIDA_F="$(node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[
 if [ "$SALIDA_F" = "block - -" ]; then ok "T6 ManagedTemplate_ConsoleHookBlocksOnFailure · sólo el gancho de consola lleva onFailure"
 else no "T6 ManagedTemplate_ConsoleHookBlocksOnFailure · onFailure quedó así (consola, arranque, cierre): «${SALIDA_F}»"; fi
 
+# T33r · las reglas de archivos de la plantilla son todas de edición (A339). Claude Code no aplica una regla `Write(…)`
+# sobre una ruta: la de edición ya cubre crear y escribir. Y los dos archivos del cortafuegos siguen cuidados.
+# 🔴 Falla con: `Write(//**/…/production-firewall.json)` en la lista, una regla que Claude Code ignora.
+REGLAS_R="$(node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const a=(t.permissions||{}).ask||[];
+  const malas=a.filter((r)=>!/^(Edit|Bash)\(/.test(r)); const fw=a.filter((r)=>/^Edit\(.*production-firewall\.json\)$/.test(r)).length;
+  console.log(malas.length ? "malas:" + malas.join(",") : "fw:" + fw)' \
+  "$AQUI/scripts/production/managed-settings.tycon-production.json.template" 2>/dev/null)"
+if [ "$REGLAS_R" = "fw:2" ]; then ok "T33r ManagedTemplate_FileRulesAreEdit · las reglas de archivos son Edit(…) y el cortafuegos sigue cuidado en sus dos lugares"
+else no "T33r ManagedTemplate_FileRulesAreEdit · reglas de la plantilla: «${REGLAS_R}»"; fi
+
 # T33q · la guía dice qué pasa cuando el freno no contesta a tiempo, y hasta dónde llega el corte de Claude Code.
 GUIA_Q="$AQUI/guides/production-with-permission.md"
 if grep -q "no contesta a tiempo" "$GUIA_Q" && grep -qi "frena" "$GUIA_Q" && grep -qi "reinstal" "$GUIA_Q" \
