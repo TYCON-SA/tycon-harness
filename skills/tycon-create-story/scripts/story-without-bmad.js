@@ -60,6 +60,74 @@ function isBmad(repo) {
   return fs.existsSync(path.join(repo, BMAD_CONFIG));
 }
 
+// ── Después de la limpieza de BMAD 6 que hace la 7 ───────────────────────────────────────────────────────────────────
+// La limpieza de la 7 (`migrate_v6.py --clean`) copia `_bmad/` a `.v6-v7-migration-backup-<fecha>/` y borra
+// `_bmad/bmm/config.yaml`. El repo sigue siendo un proyecto BMAD con sus historias: sin esto, el modo caía a «primera
+// vez» y, con las historias en la carpeta de salida de BMAD, proponía una 1.1 en `stories/`.
+const BACKUP_PREFIX = '.v6-v7-migration-backup-';
+// Sin respaldo, las carpetas de historias de la 6 por su nombre. `specs/` no: también es la carpeta de las historias de
+// primera vez y de las que deja `tycon-create-epics` con su `sprint-status.yaml` en un repo con la 7. Unas historias
+// numeradas por épica en `specs/` igual se ven: el modo `existing` las nombra y no propone una 1.1
+const V6_STORY_DIRS = ['_bmad-output/implementation-artifacts', 'specs/implementation-artifacts'];
+
+/** La configuración de BMAD 6: `_bmad/bmm/config.yaml` o la del respaldo más nuevo de la limpieza. */
+function v6Config(repo) {
+  const own = path.join(repo, BMAD_CONFIG);
+  if (fs.existsSync(own)) return { file: own, from: BMAD_CONFIG };
+  let names = [];
+  try { names = fs.readdirSync(repo).filter((n) => n.startsWith(BACKUP_PREFIX)); } catch { return null; }
+  // el nombre lleva la fecha (`AAAAMMDD-HHMM`, y segundos o un número si se repite): el orden del texto es el de la fecha
+  for (const n of names.sort().reverse()) {
+    const file = path.join(repo, n, BMAD_CONFIG);
+    if (fs.existsSync(file)) return { file, from: path.join(n, BMAD_CONFIG).split(path.sep).join('/') };
+  }
+  return null;
+}
+
+/** Un valor de la configuración de la 6 (una clave de primer nivel), sin comillas, con `{project-root}` por el repo. */
+function v6Value(txt, key, repo) {
+  const m = new RegExp(`^${key}\\s*:\\s*(.+?)\\s*(?:#.*)?$`, 'm').exec(txt || '');
+  if (!m) return null;
+  const v = m[1].trim().replace(/^(['"])(.*)\1$/, '$2').replace(/\{project-root\}/g, repo);
+  return v || null;
+}
+
+/**
+ * Los caminos de un repo que la limpieza dejó sin `_bmad/bmm/config.yaml`, o null. Del respaldo, si dice dónde están las
+ * historias; si no, de la carpeta de historias de la 6 que exista, en un repo con `_bmad/` (la 7, o lo que dejó la 6).
+ * Un repo sin `_bmad/` ni respaldo no es un proyecto BMAD.
+ */
+function cleanedPaths(repo) {
+  if (isBmad(repo)) return null;
+  const cfg = v6Config(repo);
+  if (!cfg && !fs.existsSync(path.join(repo, '_bmad'))) return null;
+  let txt = '';
+  if (cfg) { try { txt = fs.readFileSync(cfg.file, 'utf8'); } catch { txt = ''; } }
+  const abs = (v) => (v ? path.resolve(repo, v) : null);
+  let impl = abs(v6Value(txt, 'implementation_artifacts', repo));
+  let from = impl ? cfg.from : 'carpetas';
+  if (!impl) {
+    impl = V6_STORY_DIRS.map((d) => path.join(repo, d)).find((d) => fs.existsSync(d)) || null;
+    if (impl && cfg) from = cfg.from;
+  }
+  if (!impl) return null;
+  const planning = abs(v6Value(txt, 'planning_artifacts', repo))
+    || ['_bmad-output/planning-artifacts', 'specs/planning-artifacts'].map((d) => path.join(repo, d)).find((d) => fs.existsSync(d))
+    || path.join(repo, '_bmad-output', 'planning-artifacts');
+  const out = { implementation_artifacts: impl, planning_artifacts: planning, project_name: v6Value(txt, 'project_name', repo) || path.basename(repo) };
+  for (const k of ['user_name', 'communication_language', 'document_output_language', 'user_skill_level']) {
+    const v = v6Value(txt, k, repo);
+    if (v) out[k] = v;
+  }
+  out.from = from;
+  return out;
+}
+
+/** ¿Es un proyecto BMAD 6, con su configuración o con lo que dejó la limpieza de la 7? */
+function bmadProject(repo) {
+  return isBmad(repo) || cleanedPaths(repo) !== null;
+}
+
 const MAX_DEPTH = 4;
 
 /** Los .md de la carpeta y sus subcarpetas. Lo que no se puede leer frena: un número no se adivina. */
@@ -168,7 +236,7 @@ function numbering(ids) {
 
 /** Un lugar con historias: el repo, la carpeta, cuántas, cómo numera, si es BMAD y, si sigue la primera vez, el número. */
 function placeOf(repo, own = null) {
-  const bmad = isBmad(repo);
+  const bmad = bmadProject(repo);
   let s;
   try { s = own || storiesOf(repo); } catch (e) {
     if (!(e instanceof Refusal)) throw e;
@@ -275,11 +343,11 @@ function storyPlaces(repo, { thisRepo = false } = {}) {
  * `{project-root}` por la raíz), o null: sin la clave, o con un archivo que no se puede leer, es «no declarado».
  */
 function implementationArtifactsDir(repo) {
+  const cfg = v6Config(repo);
+  if (!cfg) return null;
   let txt;
-  try { txt = fs.readFileSync(path.join(repo, BMAD_CONFIG), 'utf8'); } catch { return null; }
-  const m = /^implementation_artifacts\s*:\s*(.+?)\s*(?:#.*)?$/m.exec(txt);
-  if (!m) return null;
-  const v = m[1].trim().replace(/^(['"])(.*)\1$/, '$2').replace(/\{project-root\}/g, repo);
+  try { txt = fs.readFileSync(cfg.file, 'utf8'); } catch { return null; }
+  const v = v6Value(txt, 'implementation_artifacts', repo);
   return v ? path.resolve(repo, v) : null;
 }
 
@@ -522,7 +590,7 @@ function bySearch(repo, existing, givenMap) {
  */
 function epicsPlan(repo, givenMap = null) {
   const declared = declaredStoriesPlace(repo);
-  const repos = (declared && declared.abs !== repo ? [declared.abs, repo] : [repo]).filter((r) => r === repo || !isBmad(r));
+  const repos = (declared && declared.abs !== repo ? [declared.abs, repo] : [repo]).filter((r) => r === repo || !bmadProject(r));
   for (const r of repos) {
     const existing = existingStories(r);
     let plans = [];
@@ -833,7 +901,7 @@ function writeNew(target, contenido) {
 }
 
 function write(repo, answersPath, home, { thisRepo = false } = {}) {
-  if (isBmad(repo)) throw new Refusal(`este repo es un proyecto BMAD (${BMAD_CONFIG}): la historia se crea con el flujo de BMAD, no con el modo primera vez`);
+  if (bmadProject(repo)) throw new Refusal(`este repo es un proyecto BMAD (${isBmad(repo) ? BMAD_CONFIG : 'lo que dejó la limpieza de la 6'}): la historia se crea con el flujo de BMAD, no con el modo primera vez`);
   // un repo que ya tiene historias propias, o cuyo producto las tiene en otro lado, no escribe una de primera vez
   const where = storyPlaces(repo, { thisRepo });
   if (where.places.length) throw new Refusal(`no escribí la historia: este repo ya tiene historias, o su producto las tiene en otro lado. ${placesMessage(where.places, where.siblingsOnly)}`);
@@ -897,9 +965,12 @@ function main(argv) {
     const thisRepo = argv.includes('--this-repo');
     if (cmd === 'mode') {
       let out;
-      if (isBmad(repo)) {
+      const paths = cleanedPaths(repo);
+      if (isBmad(repo) || paths) {
         const extra = bmadEpicMaps(repo);
         out = extra.epic_maps.length || extra.epic_maps_problem ? { mode: 'bmad', ...extra } : { mode: 'bmad' };
+        // sin `_bmad/bmm/config.yaml` (la limpieza de la 6 lo borra): los caminos, del respaldo o de las carpetas
+        if (paths) out.paths = paths;
       }
       else if ((out = epicsPlan(repo, arg(argv, '--epic-map') ? path.resolve(arg(argv, '--epic-map')) : null))) { /* historias del mapa de épicas, sin archivo todavía */ }
       else {
