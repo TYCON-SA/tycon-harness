@@ -33,6 +33,8 @@ node <this skill's directory>/scripts/story-without-bmad.js mode --repo {project
     `paths` instead of that file (`implementation_artifacts`, `planning_artifacts`, `project_name` and, when present,
     `user_name`, the two languages and `user_skill_level`). For a missing one, use `git config user.name` and the
     language the user writes in. Never recreate `_bmad/bmm/config.yaml`, and never treat the repo as a first-time one.
+    If its `implementation_artifacts` is `null`, two BMAD 6 story folders have stories: ask the person which one the
+    new story goes to, showing `implementation_artifacts_candidates`, and use it.
 - `{"mode":"epics",...}` → the repo has no BMAD 6 project, but `tycon-create-epics` left stories that exist only in an
   epic map (it records where in `.tycon/epic-maps.jsonl` of the stories repo). Continue with «Configuration Loading»
   below, but take the paths from the script instead of `_bmad/bmm/config.yaml`: the stories repo = its `stories_repo`,

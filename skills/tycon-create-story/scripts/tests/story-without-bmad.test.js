@@ -1243,7 +1243,7 @@ test('T84 Limpieza_LaPrimeraVezNoEscribe: con el respaldo, `write` se niega como
   assert.match(r.stderr + r.stdout, /BMAD/);
 });
 
-test('T85 SinBmad_NiRespaldo_SigueComoAntes: una carpeta specs/ sin sprint-status.yaml ni _bmad/ no es un proyecto BMAD', () => {
+test('T85 SinRespaldo_HistoriasDePrimeraVez_SigueComoAntes: specs/ con historias de primera vez no es una carpeta de la 6, ni una carpeta vacía de la 6 sin _bmad/', () => {
   // con _bmad/ (la 7 sola) y historias de primera vez en specs/, sin sprint-status.yaml: sigue la primera vez
   const d = limpiado({ respaldo: false, sprint: false, historias: 'specs', salida: 'specs' });
   fs.rmSync(path.join(d, 'specs', '2-3-el-envio.md'));
@@ -1255,4 +1255,71 @@ test('T85 SinBmad_NiRespaldo_SigueComoAntes: una carpeta specs/ sin sprint-statu
   const e = tmp('sin');
   fs.mkdirSync(path.join(e, '_bmad-output', 'implementation-artifacts'), { recursive: true });
   assert.strictEqual(correr(['mode', '--repo', e]).json.mode, 'first-time');
+});
+
+// ── Vuelta 1 de la revisión del pedido ───────────────────────────────────────────────────────────────────────────────
+// Una historia en el formato propio de BMAD 6: sin cabecera, con su título y su `Status:`.
+function historia6(dir, nombre, id) {
+  fs.mkdirSync(dir, { recursive: true });
+  fs.writeFileSync(path.join(dir, nombre), `# Story ${id}: El envío\n\nStatus: done\n\n## Story\n\nAs a buyer…\n`);
+}
+
+test('T86 SinRespaldo_DosCarpetasDeLa6_ValeLaQueTieneHistorias_YConLasDosPregunta', () => {
+  const d = limpiado({ respaldo: false, sprint: false, historias: 'specs/implementation-artifacts' });
+  fs.mkdirSync(path.join(d, '_bmad-output', 'implementation-artifacts'), { recursive: true });
+  let r = correr(['mode', '--repo', d]);
+  assert.strictEqual(r.json.mode, 'bmad', r.stdout);
+  assert.strictEqual(path.relative(d, r.json.paths.implementation_artifacts).split(path.sep).join('/'), 'specs/implementation-artifacts');
+  // con historias en las dos, no elige: trae las dos candidatas
+  historia6(path.join(d, '_bmad-output', 'implementation-artifacts'), '4-1-otra.md', '4.1');
+  r = correr(['mode', '--repo', d]);
+  assert.strictEqual(r.json.paths.implementation_artifacts, null, r.stdout);
+  assert.deepStrictEqual(r.json.paths.implementation_artifacts_candidates.map((c) => path.relative(d, c).split(path.sep).join('/')).sort(),
+    ['_bmad-output/implementation-artifacts', 'specs/implementation-artifacts']);
+});
+
+test('T87 Respaldo_SoloUnaCarpetaDeLa7ConConfigLegible: una más nueva que no es un respaldo no tapa al bueno', () => {
+  const d = limpiado();
+  // un archivo con el nombre de un respaldo, una carpeta cuyo config.yaml es una carpeta, y un nombre sin fecha
+  fs.writeFileSync(path.join(d, '.v6-v7-migration-backup-20261205-0900'), 'no soy una carpeta');
+  fs.mkdirSync(path.join(d, '.v6-v7-migration-backup-20261204-0900', '_bmad', 'bmm', 'config.yaml'), { recursive: true });
+  const raro = path.join(d, '.v6-v7-migration-backup-zz', '_bmad', 'bmm');
+  fs.mkdirSync(raro, { recursive: true });
+  fs.writeFileSync(path.join(raro, 'config.yaml'), 'implementation_artifacts: "{project-root}/otra"\n');
+  const r = correr(['mode', '--repo', d]);
+  assert.strictEqual(r.json.mode, 'bmad', r.stdout);
+  assert.match(r.json.paths.from, /20261129-1200/);
+  assert.strictEqual(path.relative(d, r.json.paths.implementation_artifacts).split(path.sep).join('/'), '_bmad-output/implementation-artifacts');
+});
+
+test('T88 SinRespaldo_HistoriasDeLa6EnSpecs_SinCabecera: con _bmad/ es un proyecto BMAD, y la primera vez no escribe', () => {
+  const d = limpiado({ respaldo: false, sprint: false, historias: 'specs', salida: 'specs' });
+  fs.rmSync(path.join(d, 'specs', '2-3-el-envio.md'));
+  historia6(path.join(d, 'specs'), '2-3-el-envio.md', '2.3');
+  fs.writeFileSync(path.join(d, 'specs', 'sprint-status.yaml'), 'development_status:\n  2-3-el-envio: done\n');
+  const r = correr(['mode', '--repo', d]);
+  assert.strictEqual(r.json.mode, 'bmad', r.stdout);
+  assert.strictEqual(path.relative(d, r.json.paths.implementation_artifacts), 'specs');
+  const a = path.join(tmp('resp'), 'r.json');
+  fs.writeFileSync(a, JSON.stringify(respuestas()));
+  const w = correr(['write', '--repo', d, '--answers', a]);
+  assert.notStrictEqual(w.status, 0, w.stdout);
+});
+
+test('T89 SoloElRespaldo_SinBmadNiCarpeta_DejaDeSerBmad: un repo que dejó BMAD vuelve a la primera vez', () => {
+  const d = limpiado({ siete: false });
+  fs.rmSync(path.join(d, '_bmad-output'), { recursive: true, force: true });
+  const r = correr(['mode', '--repo', d]);
+  assert.strictEqual(r.json.mode, 'first-time', r.stdout);
+  // con _bmad/ sigue siendo un proyecto BMAD, aunque la carpeta de historias todavía no exista
+  fs.mkdirSync(path.join(d, '_bmad'));
+  assert.strictEqual(correr(['mode', '--repo', d]).json.mode, 'bmad');
+});
+
+test('T90 Paths_From_DiceDeDondeSalioLaCarpeta: de las carpetas, aunque los nombres salgan del respaldo', () => {
+  const d = limpiado();
+  fs.writeFileSync(path.join(d, '.v6-v7-migration-backup-20261129-1200', '_bmad', 'bmm', 'config.yaml'), 'project_name: acme\n');
+  const r = correr(['mode', '--repo', d]);
+  assert.strictEqual(r.json.paths.from, 'carpetas', r.stdout);
+  assert.match(r.json.paths.config_from, /20261129-1200/);
 });

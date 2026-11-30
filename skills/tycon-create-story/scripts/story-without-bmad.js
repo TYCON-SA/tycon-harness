@@ -65,21 +65,31 @@ function isBmad(repo) {
 // `_bmad/bmm/config.yaml`. El repo sigue siendo un proyecto BMAD con sus historias: sin esto, el modo caía a «primera
 // vez» y, con las historias en la carpeta de salida de BMAD, proponía una 1.1 en `stories/`.
 const BACKUP_PREFIX = '.v6-v7-migration-backup-';
-// Sin respaldo, las carpetas de historias de la 6 por su nombre. `specs/` no: también es la carpeta de las historias de
-// primera vez y de las que deja `tycon-create-epics` con su `sprint-status.yaml` en un repo con la 7. Unas historias
-// numeradas por épica en `specs/` igual se ven: el modo `existing` las nombra y no propone una 1.1
+// el nombre que pone la 7: la fecha (`AAAAMMDD-HHMM`), y segundos o un número si se repite. Otro nombre no es un respaldo
+const BACKUP_NAME = /^\.v6-v7-migration-backup-\d{8}-\d{4}(?:\d{2})?(?:-\d+)?$/;
+// Sin respaldo, las carpetas de historias de la 6 por su nombre. `specs/` cuenta sólo si tiene una historia en el formato
+// propio de la 6 (sin cabecera, con `Status:`): también es la carpeta de las historias de primera vez y de las que deja
+// `tycon-create-epics` con su `sprint-status.yaml` en un repo con la 7. Unas historias con cabecera, numeradas por épica,
+// en `specs/` igual se ven: el modo `existing` las nombra y no propone una 1.1
 const V6_STORY_DIRS = ['_bmad-output/implementation-artifacts', 'specs/implementation-artifacts'];
 
-/** La configuración de BMAD 6: `_bmad/bmm/config.yaml` o la del respaldo más nuevo de la limpieza. */
+/**
+ * La configuración de BMAD 6: `_bmad/bmm/config.yaml` o la del respaldo más nuevo de la limpieza. Un respaldo es una
+ * carpeta con el nombre de la 7 y una configuración que se puede leer: otra cosa con un nombre parecido no tapa al bueno.
+ */
 function v6Config(repo) {
   const own = path.join(repo, BMAD_CONFIG);
   if (fs.existsSync(own)) return { file: own, from: BMAD_CONFIG };
   let names = [];
-  try { names = fs.readdirSync(repo).filter((n) => n.startsWith(BACKUP_PREFIX)); } catch { return null; }
-  // el nombre lleva la fecha (`AAAAMMDD-HHMM`, y segundos o un número si se repite): el orden del texto es el de la fecha
+  try { names = fs.readdirSync(repo).filter((n) => BACKUP_NAME.test(n)); } catch { return null; }
+  // con el mismo formato de fecha, el orden del texto es el de la fecha
   for (const n of names.sort().reverse()) {
-    const file = path.join(repo, n, BMAD_CONFIG);
-    if (fs.existsSync(file)) return { file, from: path.join(n, BMAD_CONFIG).split(path.sep).join('/') };
+    try {
+      if (!fs.lstatSync(path.join(repo, n)).isDirectory()) continue;
+      const file = path.join(repo, n, BMAD_CONFIG);
+      fs.readFileSync(file, 'utf8');
+      return { file, from: path.join(n, BMAD_CONFIG).split(path.sep).join('/') };
+    } catch { /* no es un respaldo que se pueda leer: el anterior */ }
   }
   return null;
 }
@@ -92,34 +102,63 @@ function v6Value(txt, key, repo) {
   return v || null;
 }
 
+/** ¿Tiene la carpeta una historia en el formato propio de la 6 (`<e>-<n>-*.md`, sin cabecera y con `Status:`)? */
+function hasV6FormatStory(dir) {
+  let files = [];
+  try { files = fs.readdirSync(dir).filter((f) => /^\d+-\d+-.*\.md$/.test(f)); } catch { return false; }
+  return files.some((f) => {
+    const head = (readOrNull(path.join(dir, f)) || '').slice(0, 2000);
+    return !head.startsWith('---') && /^Status\s*:\s*\S/m.test(head);
+  });
+}
+
+/** ¿Tiene la carpeta historias, con la cabecera del arnés o en el formato de la 6? */
+function hasStories(dir) {
+  if (hasV6FormatStory(dir)) return true;
+  try { return markdownFiles(dir).some((f) => probeStoryFile(f)); } catch { return false; }
+}
+
 /**
  * Los caminos de un repo que la limpieza dejó sin `_bmad/bmm/config.yaml`, o null. Del respaldo, si dice dónde están las
- * historias; si no, de la carpeta de historias de la 6 que exista, en un repo con `_bmad/` (la 7, o lo que dejó la 6).
- * Un repo sin `_bmad/` ni respaldo no es un proyecto BMAD.
+ * historias; si no, de la carpeta de historias de la 6, en un repo con `_bmad/` (la 7, o lo que dejó la 6): la que tiene
+ * historias, y con historias en dos, ninguna (`implementation_artifacts: null` y las dos en
+ * `implementation_artifacts_candidates`, para que la persona elija). Un repo sin `_bmad/` no es un proyecto BMAD si su
+ * respaldo apunta a una carpeta que ya no existe: dejó BMAD.
  */
 function cleanedPaths(repo) {
   if (isBmad(repo)) return null;
   const cfg = v6Config(repo);
-  if (!cfg && !fs.existsSync(path.join(repo, '_bmad'))) return null;
+  const conBmad = fs.existsSync(path.join(repo, '_bmad'));
+  if (!cfg && !conBmad) return null;
   let txt = '';
   if (cfg) { try { txt = fs.readFileSync(cfg.file, 'utf8'); } catch { txt = ''; } }
   const abs = (v) => (v ? path.resolve(repo, v) : null);
   let impl = abs(v6Value(txt, 'implementation_artifacts', repo));
+  if (impl && !conBmad && !fs.existsSync(impl)) return null;
   let from = impl ? cfg.from : 'carpetas';
+  let candidates = null;
   if (!impl) {
-    impl = V6_STORY_DIRS.map((d) => path.join(repo, d)).find((d) => fs.existsSync(d)) || null;
-    if (impl && cfg) from = cfg.from;
+    if (!conBmad) return null;
+    const dirs = V6_STORY_DIRS.map((d) => path.join(repo, d));
+    if (hasV6FormatStory(path.join(repo, 'specs'))) dirs.push(path.join(repo, 'specs'));
+    const existing = dirs.filter((d) => fs.existsSync(d));
+    const withStories = existing.filter(hasStories);
+    if (withStories.length > 1) candidates = withStories;
+    else impl = withStories[0] || existing[0] || null;
+    if (!impl && !candidates) return null;
   }
-  if (!impl) return null;
   const planning = abs(v6Value(txt, 'planning_artifacts', repo))
     || ['_bmad-output/planning-artifacts', 'specs/planning-artifacts'].map((d) => path.join(repo, d)).find((d) => fs.existsSync(d))
     || path.join(repo, '_bmad-output', 'planning-artifacts');
   const out = { implementation_artifacts: impl, planning_artifacts: planning, project_name: v6Value(txt, 'project_name', repo) || path.basename(repo) };
+  if (candidates) out.implementation_artifacts_candidates = candidates;
   for (const k of ['user_name', 'communication_language', 'document_output_language', 'user_skill_level']) {
     const v = v6Value(txt, k, repo);
     if (v) out[k] = v;
   }
+  // de dónde salió la carpeta de historias, y de dónde los nombres si salieron de otro lado
   out.from = from;
+  if (cfg && from !== cfg.from) out.config_from = cfg.from;
   return out;
 }
 
