@@ -539,6 +539,7 @@ const TEXTOS = {
   'mant.sinAnalizar.sinIntentoProduccion': { es: 'la noche todavía no le llegó a esta ficha', en: 'the night has not reached this finding yet' },
   'mant.sinAnalizar.agotado': { es: 'el modelo falló tres noches seguidas y la noche dejó de pedírselo', en: 'the model failed three nights in a row and the night stopped asking' },
   'mant.propuesta': { es: 'Propuesta del modelo: {accion}.', en: 'Model proposal: {accion}.' },
+  'mant.propuestaDePersona': { es: 'Lo recomienda el análisis de una persona: {accion}.', en: "Recommended by a person's analysis: {accion}." },
   'mant.propuestaDe': { es: 'Lo propone el modelo de IA que revisa cada noche: {accion}.', en: 'Proposed by the AI model that reviews every night: {accion}.' },
   'mant.sinAnalizar.sin-modelo': { es: 'la organización no tiene un modelo configurado', en: 'the organization has no model configured' },
   'mant.sinAnalizar.sin-llave': { es: 'falta la llave del modelo', en: 'the model key is missing' },

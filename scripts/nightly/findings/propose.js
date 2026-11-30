@@ -269,7 +269,7 @@ function avisoParaLaFicha(avisos) {
 // recomendación de la persona y cuáles son los casos nuevos, y la razón que se guarda los nombra.
 
 // la marca de una propuesta que repite el análisis de una persona (el sitio muestra sólo las que dicen de dónde salieron)
-const DE_PERSONA = 'analisis-de-una-persona';
+const DE_PERSONA = SOURCES.PROPUESTA_DE_PERSONA;
 const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
 const STORY = /^[0-9A-Za-z.]{1,12}$/;
 const TOPE_RAZON = 200;
