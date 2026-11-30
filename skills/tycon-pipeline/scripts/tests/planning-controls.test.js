@@ -507,3 +507,48 @@ test('T41 ExtensionEnMayusculas_SeMira @story-8.324 @ac-1', (t) => {
     assert.ok(r && r.block, `${rel}: ${JSON.stringify(r)}`);
   }
 });
+
+// ── Séptima vuelta: la ruta del documento también se resuelve como el disco ─────────────────────────────────────────
+const sinDistinguirMayusculas = (d) => fs.existsSync(path.join(d, 'SPECS'));
+
+test('T42 RutaDelDocumento_ConDosPuntos_Frena @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  fs.mkdirSync(path.join(d, 'otro', 'dir'), { recursive: true });
+  try { fs.symlinkSync(path.join(d, 'otro', 'dir'), path.join(pa, 'enl'), 'dir'); } catch (_) { t.skip('esta máquina no deja crear enlaces'); return; }
+  escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'agente-b', validationTarget: 'specs/planning-artifacts/prd.md' }));
+  // por texto es specs/planning-artifacts/prd.md; por el disco, otro/prd.md
+  const r = write(`${pa.split(path.sep).join('/')}/enl/../prd.md`, cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.match((r || {}).block || '', /«\.\.»/, JSON.stringify(r));
+});
+
+test('T43 CarpetaConOtrasMayusculas_EnUnDiscoQueNoLasDistingue_SeMira @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  if (!sinDistinguirMayusculas(d)) { t.skip('este disco distingue mayúsculas'); return; }
+  escribir(path.join(d, '_bmad', 'config.toml'), '[core]\nproject_name = "acme"\n');
+  fs.mkdirSync(path.join(d, '_bmad-output'));
+  for (const rel of ['specs/Planning-Artifacts/prd.md', 'SPECS/planning-artifacts/prd-x/prd-x.md', '_BMAD-OUTPUT/prd-x/prd-x.md']) {
+    const r = write(path.join(d, rel), cabecera({ ...COMPLETA, estado: 'aprobado' }));
+    assert.ok(r && r.block, `${rel}: ${JSON.stringify(r)}`);
+  }
+});
+
+test('T44 PrdPorCrear_InformeConOtrasMayusculas_Vale @story-8.324 @ac-3', (t) => {
+  const d = repo(t);
+  if (!sinDistinguirMayusculas(d)) { t.skip('este disco distingue mayúsculas'); return; }
+  const prd = path.join(d, 'specs', 'planning-artifacts', 'nuevo', 'PRD.md');
+  escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validation-report.md'), cabecera({ validationTarget: 'specs/planning-artifacts/nuevo/prd.md' }));
+  const r = aprobar(prd);
+  assert.ok(!r || !r.block, JSON.stringify(r));
+});
+
+test('T45 RutaDelDocumento_UnEnlaceLaSacaDelRepo_Frena @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const afuera = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'planning-afuera-')));
+  t.after(() => fs.rmSync(afuera, { recursive: true, force: true }));
+  try { fs.symlinkSync(afuera, path.join(pa, 'enl'), 'dir'); } catch (_) { t.skip('esta máquina no deja crear enlaces'); return; }
+  escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'agente-b', validationTarget: 'specs/planning-artifacts/enl/prd.md' }));
+  const r = write(path.join(pa, 'enl', 'prd.md'), cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.match((r || {}).block || '', /enlace/, JSON.stringify(r));
+});

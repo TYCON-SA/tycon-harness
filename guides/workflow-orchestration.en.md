@@ -631,7 +631,8 @@ method; none of them requires BMAD.
    from the repo root (also from `specs/`, with BMAD 6's output folder, `_bmad-output/planning-artifacts/`, or absolute
    if it lands exactly on the PRD), never by the name alone. It is compared as the disk resolves it, links included. If
    a file exists at that path, that is the one: the other two forms count only when nothing is there. A path with
-   «..» blocks.
+   «..» blocks. The document's own path is also resolved as the disk does (on Mac and Windows, with the letter case
+   it has there): with «..», or if a link takes it out of the repo's planning, it blocks.
    With BMAD 7: the control also looks at every subfolder of `specs/planning-artifacts/` and, in a repo with BMAD 7
    (`_bmad/config.toml`), at its output folder: `_bmad-output`, or the one `core.output_folder` sets in the last layer
    that sets it (`_bmad/config.toml`, `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml`). If it cannot read

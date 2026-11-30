@@ -142,17 +142,32 @@ const APROBADO = (c) => /^(aprobado|aprobada)$/i.test(c.estado || '') || /^appro
 const mismoAutor = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
 /**
- * La ruta canónica: absoluta y resuelta como el disco (enlaces incluidos). Si no existe, la del ancestro más cercano que
- * existe, con lo que falta pegado detrás. Quien la llama no le pasa rutas con «..».
+ * La ruta canónica: absoluta y resuelta como el disco, tramo por tramo. Cada carpeta que existe se resuelve con
+ * `realpathSync.native` (los enlaces, y en Mac y Windows las mayúsculas que tiene en el disco), y un «..» sube desde la
+ * carpeta real, como lo haría el disco, no desde el texto. Desde el primer tramo que no existe, el resto va como texto:
+ * lo que no existe no puede ser un enlace.
  */
 function canonica(p) {
-  let base = path.resolve(p);
+  const s = String(p);
+  const abs = path.isAbsolute(s) ? s : `${process.cwd()}${path.sep}${s}`;
+  const raizDelDisco = path.parse(abs).root;
+  let actual = raizDelDisco;
+  try { actual = fs.realpathSync.native(raizDelDisco); } catch (_e) { /* tal cual */ }
   const resto = [];
-  while (!fs.existsSync(base) && path.dirname(base) !== base) { resto.unshift(path.basename(base)); base = path.dirname(base); }
-  let real = base;
-  try { real = fs.realpathSync.native(base); } catch (_e) { /* sin resolver */ }
-  return path.join(real, ...resto);
+  for (const tramo of abs.slice(raizDelDisco.length).split(/[\\/]+/).filter(Boolean)) {
+    if (tramo === '.') continue;
+    if (resto.length) { if (tramo === '..') resto.pop(); else resto.push(tramo); continue; }
+    if (tramo === '..') { actual = path.dirname(actual); continue; }
+    const siguiente = path.join(actual, tramo);
+    if (!fs.existsSync(siguiente)) { resto.push(tramo); continue; }
+    try { actual = fs.realpathSync.native(siguiente); } catch (_e) { actual = siguiente; }
+  }
+  return path.join(actual, ...resto);
 }
+
+// En un disco que no distingue mayúsculas (Mac, Windows), lo que todavía no existe se compara sin distinguirlas
+const DISCO_SIN_MAYUSCULAS = process.platform === 'darwin' || process.platform === 'win32';
+const mismaRuta = (a, b) => a === b || (DISCO_SIN_MAYUSCULAS && a.toLowerCase() === b.toLowerCase());
 
 /**
  * Regla 12.4: un PRD con `estado: aprobado` (o `status: approved`) necesita la validación de otro agente con su informe en
@@ -172,7 +187,8 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
   if (repetidas.length) return `la cabecera repite ${repetidas.map((k) => `\`${k}:\``).join(' y ')}: no sé cuál vale. Dejá una sola`;
   const como = 'escribí en su cabecera `validacion: <ruta del informe, desde la raíz del repo>` y `escrito_por: <quién lo escribió>`; el informe dice `validado_por: <otro agente>`';
   if (!cab.validacion) return `falta validacion: un PRD no se aprueba sin la validación de otro agente con su informe en el repo. Para aprobarlo, ${como}`;
-  const raiz = require('./lib/evidence-config.js').discoverRepoRoot(filePath);
+  const raizCruda = require('./lib/evidence-config.js').discoverRepoRoot(filePath);
+  const raiz = raizCruda && canonica(raizCruda);
   if (!raiz) return 'no encuentro la raíz del repo del PRD: sin ella no puedo leer el informe de validación';
   const informe = path.resolve(raiz, cab.validacion);
   const rel = path.relative(raiz, informe);
@@ -221,7 +237,7 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
         if (destino.startsWith('_bmad-output/planning-artifacts/')) candidatos.push(path.join(raiz, 'specs', destino.slice('_bmad-output/'.length)));
       }
     }
-    const coincide = candidatos.some((c) => canonica(c) === prdCanon);
+    const coincide = candidatos.some((c) => mismaRuta(canonica(c), prdCanon));
     if (!coincide) return `el informe ${cab.validacion} es de otro documento (validationTarget: ${inf.validationTarget})`;
     // un informe de BMAD (sin `validado_por:`) vale tal cual; con `validado_por:`, sigue la comparación de autores
     if (!inf.validado_por) return null;
@@ -290,11 +306,14 @@ function zonaDe(filePath) {
   const m = /\/specs\/planning-artifacts\/((?:[^/]+\/)*[^/]+\.md)$/i.exec(filePath);
   if (m) dentro = m[1];
   else {
-    const raiz = require('./lib/evidence-config.js').discoverRepoRoot(filePath);
+    const raizCruda = require('./lib/evidence-config.js').discoverRepoRoot(filePath);
+    const raiz = raizCruda && canonica(raizCruda);
     if (!raiz || !fs.existsSync(path.join(raiz, '_bmad', 'config.toml'))) return null;
-    const rel = path.relative(raiz, filePath).split(path.sep).join('/');
+    const rel = path.relative(raiz, canonica(filePath)).split(path.sep).join('/');
     const s = salidaDe(raiz);
-    const salida = s.carpetas.find((c) => c === '.' || rel.startsWith(`${c}/`));
+    // la carpeta de la configuración, también resuelta como el disco (sus mayúsculas reales)
+    const enDisco = (c) => (c === '.' ? '.' : path.relative(raiz, canonica(path.join(raiz, c))).split(path.sep).join('/'));
+    const salida = s.carpetas.map(enDisco).find((c) => c === '.' || rel.startsWith(`${c}/`));
     if (!salida) return null;
     dentro = salida === '.' ? rel : rel.slice(salida.length + 1);
     aviso = s.problema;
@@ -320,11 +339,20 @@ function handle(event) {
   if (!event || (event.tool_name !== 'Write' && event.tool_name !== 'Edit')) return null;
   // el destino de un `*** Move to:` de Codex: su sección del parche es la del origen, que ya se mira
   if (event.tool_input?.move_from) return null;
-  const filePath = String(event.tool_input?.file_path || '').replace(/\\/g, '/');
+  const crudo = String(event.tool_input?.file_path || '').replace(/\\/g, '/');
+  // la ruta del documento, resuelta como el disco: así se decide si es planificación y se compara con el informe
+  const filePath = /\.md$/i.test(crudo) ? canonica(crudo).split(path.sep).join('/') : crudo;
+  const zonaCruda = zonaDe(path.posix.normalize(crudo));
+  if (crudo.split('/').includes('..') && (zonaCruda || zonaDe(filePath))) {
+    return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): la ruta de ${crudo.split('/').pop()} trae «..»: por un enlace, el disco puede llevarla a otro lugar que el texto. Escribí la ruta del documento sin «..».` };
+  }
   const zona = zonaDe(filePath);
-  if (!zona) return null;
+  if (!zona) {
+    if (zonaCruda) return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): ${crudo} pasa por un enlace que lo lleva fuera de la planificación de este repo (${filePath}): escribí el documento en su carpeta real.` };
+    return null;
+  }
   const nombre = filePath.split('/').pop();
-  const nuevo = textoNuevo(event, filePath);
+  const nuevo = textoNuevo(event, crudo);
   if (nuevo === null) return null;
   const cab = cabeceraDe(nuevo);
 
