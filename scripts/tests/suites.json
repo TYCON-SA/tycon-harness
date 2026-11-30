@@ -2836,6 +2836,12 @@
       "requiere": []
     },
     {
+      "__nota": "la vista «Flujo» de la oficina: las seis cajas del recorrido de una historia y las tres firmas del dueño",
+      "raiz": "arnes",
+      "ruta": "tests/office-flow.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/hour-notice.test.js",
       "requiere": []
