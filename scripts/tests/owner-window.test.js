@@ -4949,3 +4949,52 @@ test('T2 RunBaseControls_IsExecutableInTheTree @fila-263', { skip: process.platf
   if (r.status !== 0 || !r.stdout.trim()) { fs.accessSync(CONTROLES, fs.constants.X_OK); return; }
   assert.match(r.stdout, /^100755 /, 'el modo en git es ejecutable');
 });
+
+// A315 · 🔴 rojo: una firma sobre un archivo que pidió OTRA sesión, corrida sin --for-session (la coordinadora repite el
+//    comando de la fila tal cual), dejaba la constancia a nombre de quien la corre y salía en verde: la escritura de la
+//    sesión dueña no la encontraba y el click del dueño se gastaba para nada. Ahora el freno la niega antes de pedir nada,
+//    con el comando correcto, y el guion hace lo mismo si llega a correr.
+test('A315 SignFile_PedidoDeOtraSesion_SinForSession_NiegaConElComandoCorrecto', (t) => {
+  const archivo = '/r/.advisors/dod-runtime/8.203-recorrido.md';
+  const cmd = SIGN_FILE('ALLOW_DOD_EVIDENCE_WRITE', archivo);
+  const casa = casaDeLista(t);
+  const fila = sl.anotarFirma({ casa, firma: 'escape:ALLOW_DOD_EVIDENCE_WRITE', titulo: 'escribir a mano la evidencia', sesion: 'ses-a', destino: 'ses-a',
+    comando: cmd, palabras: ow.canonica(cmd), cwd: '/r', ahora: AHORA - 600000 });
+  const pedirComo = (sid, c) => ow.decidir({ evento: evento(c, { session_id: sid, cwd: '/r' }), escapes: [], arbol: arbolDelFreno(), pid: 201, casa, ahora: AHORA,
+    delegacion: SIN_DELEGACION, tramite: SIN_TRAMITE, clasificar: () => null, comprobar: () => null, aprobador: DEL_ARNES, lista: SIN_PERFIL(casa) });
+  const coord = pedirComo('ses-coord', cmd);
+  assert.strictEqual(coord.decision, 'deny', JSON.stringify(coord));
+  assert.match(coord.texto, /es de la sesión ses-a/, coord.texto);
+  assert.ok(coord.texto.includes(fila.id), 'nombra el renglón');
+  assert.match(coord.texto, /--for-session ses-a/, 'da el comando correcto');
+  assert.strictEqual(coord.cuadro, undefined, 'sin cuadro: no hay click que gastar');
+  assert.strictEqual(vigentes(casa).length, 0, 'no pide la ventana');
+  // con --for-session, o corrida por la sesión dueña, sigue como siempre
+  for (const [sid, c] of [['ses-coord', `${cmd} --for-session ses-a`], ['ses-a', cmd]]) {
+    const r = pedirComo(sid, c);
+    assert.doesNotMatch(String(r.texto || ''), /es de la sesión ses-a/, `${sid}: ${c}`);
+  }
+  // otro archivo, sin fila de nadie: tampoco
+  assert.doesNotMatch(String(pedirComo('ses-coord', SIGN_FILE('ALLOW_DOD_EVIDENCE_WRITE', '/r/otro.md')).texto || ''), /es de la sesión/);
+  // el mismo control, para el guion: quién es la dueña del pedido
+  assert.deepStrictEqual(ow.pedidoDeOtraSesion({ firma: 'escape:ALLOW_DOD_EVIDENCE_WRITE', palabras: ow.canonica(cmd), cwd: '/r', casa, sesion: 'ses-coord', lista: SIN_PERFIL(casa), ahora: AHORA }),
+    { destino: 'ses-a', id: fila.id });
+  assert.strictEqual(ow.pedidoDeOtraSesion({ firma: 'escape:ALLOW_DOD_EVIDENCE_WRITE', palabras: ow.canonica(cmd), cwd: '/r', casa, sesion: 'ses-a', lista: SIN_PERFIL(casa), ahora: AHORA }), null);
+});
+
+// A315 · 🔴 rojo: el mismo pedido, con el guion corriendo (sin el freno delante): salía a pedir la firma a nombre de la
+//    coordinadora. Ahora sale 2 antes de pedir nada, con el comando correcto, y no deja constancia.
+test('A315b SignFile_Guion_PedidoDeOtraSesion_SinForSession_Sale2', (t) => {
+  const archivo = '/r/.advisors/dod-runtime/8.203-recorrido.md';
+  const cmd = SIGN_FILE('ALLOW_DOD_EVIDENCE_WRITE', archivo);
+  const casa = casaDeLista(t);
+  const fila = sl.anotarFirma({ casa, firma: 'escape:ALLOW_DOD_EVIDENCE_WRITE', titulo: 'escribir a mano la evidencia', sesion: 'ses-a', destino: 'ses-a',
+    comando: cmd, palabras: ow.canonica(cmd), cwd: '/r', ahora: Date.now() - 60000 });
+  const env = { ...process.env, HOME: casa, USERPROFILE: casa, CLAUDE_CODE_SESSION_ID: 'ses-coord' };
+  for (const k of ['TYCON_SESSION_ID', 'CODEX_SESSION_ID']) delete env[k];
+  const r = spawnSync(process.execPath, [MARKER, 'sign-file', 'ALLOW_DOD_EVIDENCE_WRITE', archivo], { input: '', encoding: 'utf8', env, cwd: casa });
+  assert.strictEqual(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /es de la sesión ses-a/, r.stderr);
+  assert.ok(r.stderr.includes(fila.id), 'nombra el renglón');
+  assert.strictEqual(constanciasVigentes(casa).length, 0, 'no deja constancia');
+});
