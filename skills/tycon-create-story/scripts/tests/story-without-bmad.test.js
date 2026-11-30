@@ -790,3 +790,363 @@ test('T45 Write_QueExisteHoy_ArchivoDeUnHermano: `<Repo>/…` se busca en el her
   assert.match(hoy, /\*\*No existe:\*\* `Front\/src\/envio\.js`/);
   assert.doesNotMatch(hoy, /No existe:[^\n]*cart\.js/);
 });
+
+// ── Historias que sólo existen en el mapa de épicas (las anota tycon-create-epics) ──────────────────────────────────
+// tycon-create-epics deja el mapa y el estado del sprint donde el repo los tiene, y anota las dos rutas en
+// `.tycon/epic-maps.jsonl` del repo de historias (un renglón por mapa): así se encuentran en cualquier carpeta, con el repo de historias
+// declarado y con la salida de BMAD 7 fuera del repo.
+const MAPA = '# acme - Epic Breakdown\n\n## Epic 1: Cuentas\n\n### Story 1.1: Registro con email\n\nAs a visitante,\nI want registrarme,\nSo that tenga cuenta.\n\n### Story 1.2: Ingreso\n\nAs a cliente,\nI want ingresar,\nSo that vea mis datos.\n';
+const ESTADO = 'development_status:\n  epic-1: backlog\n  1-1-registro-con-email: backlog\n  1-2-ingreso: backlog\n';
+
+function poner(base, rel, texto) {
+  const f = path.join(base, rel);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  fs.writeFileSync(f, texto);
+  return f;
+}
+
+/** Un repo con lo que deja tycon-create-epics: el mapa, el estado y, salvo `registro: false`, el registro de las rutas. */
+function repoConMapa({ mapa = 'specs/planning-artifacts/epics.md', estado = 'specs/sprint-status.yaml', registro = true, conArchivo = false, base = null, encabezado = 'Story' } = {}) {
+  const d = base || repo();
+  poner(d, mapa, MAPA.replace(/### Story/g, `### ${encabezado}`));
+  if (estado) poner(d, estado, ESTADO);
+  if (registro) poner(d, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: mapa, sprint_status: estado, stories_dir: estado ? path.posix.dirname(estado) : 'specs' })}\n`);
+  if (conArchivo) poner(d, path.posix.join(estado ? path.posix.dirname(estado) : 'specs', 'story-1.1-registro-con-email.md'), '---\nepic: 1\nstory: "1.1"\ntitle: "Registro con email"\nstatus: draft\n---\n# x\n');
+  return d;
+}
+
+test('T49 Mode_MapaDeEpicas: sin BMAD 6, historias backlog del mapa → modo epics con sus rutas', () => {
+  const d = repoConMapa();
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+  assert.equal(r.json.sprint_status, path.join(d, 'specs', 'sprint-status.yaml'));
+  assert.equal(r.json.epic_map, path.join(d, 'specs', 'planning-artifacts', 'epics.md'));
+  assert.equal(r.json.stories_dir, path.join(d, 'specs'));
+  assert.equal(r.json.planning_artifacts, path.join(d, 'specs', 'planning-artifacts'));
+  assert.equal(r.json.stories_repo, d);
+  assert.deepEqual(r.json.backlog, ['1-1-registro-con-email', '1-2-ingreso']);
+});
+
+test('T50 Mode_MapaDeEpicas_SoloLasQueNoTienenArchivo: una backlog con archivo ya no cuenta', () => {
+  const d = repoConMapa({ conArchivo: true });
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+  assert.deepEqual(r.json.backlog, ['1-2-ingreso']);
+});
+
+test('T51 Mode_MapaDeEpicas_CarpetasDeProductos: historias en carpetas anidadas, con historias de antes en la misma carpeta', () => {
+  for (const carpeta of ['specs/stories', 'specs/epics/stories', 'docs/planning/stories', 'specs/acme-mcp']) {
+    const d = repo();
+    poner(d, `${carpeta}/story-1.0-base.md`, '---\nepic: 1\nstory: "1.0"\ntitle: "Base"\nstatus: done\n---\n# x\n');
+    repoConMapa({ base: d, mapa: 'specs/planning-artifacts/epics.md', estado: `${carpeta}/sprint-status.yaml` });
+    const r = correr(['mode', '--repo', d, '--this-repo']);
+    assert.equal(r.json.mode, 'epics', `${carpeta}: ${r.stdout}`);
+    assert.equal(r.json.stories_dir, path.join(d, carpeta));
+  }
+});
+
+test('T52 Mode_MapaDeEpicas_SalidaDeBmad7FueraDelRepo: el mapa en ../_bmad-output, bajo la iniciativa, con BMAD 7', () => {
+  const padre = tmp('producto');
+  const d = path.join(padre, 'acme-stories');
+  fs.mkdirSync(d);
+  poner(d, '_bmad/config.toml', '[core]\nproject_name = "acme"\noutput_folder = "../_bmad-output"\n');
+  poner(padre, '_bmad-output/initiative-cuentas/epic-map-cuentas.md', MAPA);
+  poner(d, 'specs/sprint-status.yaml', ESTADO);
+  poner(d, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: '../_bmad-output/initiative-cuentas/epic-map-cuentas.md', sprint_status: 'specs/sprint-status.yaml', stories_dir: 'specs' })}\n`);
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+  assert.equal(r.json.epic_map, path.join(padre, '_bmad-output', 'initiative-cuentas', 'epic-map-cuentas.md'));
+});
+
+test('T53 Mode_MapaDeEpicas_RepoDeHistoriasDeclarado: desde el repo de código, toma lo que dejó la skill en el de historias', () => {
+  const padre = tmp('producto');
+  const codigo = path.join(padre, 'acme-backend');
+  const historias = path.join(padre, 'acme-stories');
+  fs.mkdirSync(codigo); fs.mkdirSync(path.join(historias, '.git'), { recursive: true });
+  poner(codigo, '.tycon/advisors.yaml', 'stories:\n  repo: ../acme-stories\n');
+  repoConMapa({ base: historias, mapa: 'specs/planning-artifacts/epics.md', estado: 'specs/stories/sprint-status.yaml' });
+  const r = correr(['mode', '--repo', codigo]);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+  assert.equal(r.json.stories_repo, historias);
+  assert.equal(r.json.stories_dir, path.join(historias, 'specs', 'stories'));
+});
+
+test('T54 Mode_MapaDeEpicas_EncabezadoEnCastellano: «### Historia 1.1» también cuenta', () => {
+  const d = repoConMapa({ encabezado: 'Historia' });
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+  assert.deepEqual(r.json.backlog, ['1-1-registro-con-email', '1-2-ingreso']);
+});
+
+test('T55 Mode_MapaDeEpicas_IndiceGenerado: sin estado del sprint, las historias del mapa sin archivo', () => {
+  const d = repoConMapa({ mapa: 'specs/epic-map-cuentas.md', estado: null });
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+  assert.equal(r.json.sprint_status, null);
+  assert.deepEqual(r.json.backlog, ['1-1-registro-con-email', '1-2-ingreso']);
+});
+
+test('T56 Mode_BacklogSinMapa_SeDetiene: historias backlog anotadas y ningún mapa → lo dice y sale 2, nunca «primera vez»', () => {
+  const d = repo({ specs: true });
+  poner(d, 'specs/sprint-status.yaml', 'development_status:\n  1-1-registro: backlog\n');
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 2, r.stdout);
+  assert.match(r.stderr, /backlog/);
+  assert.match(r.stderr, /mapa de épicas/);
+  // y si el registro nombra un mapa que no está, también
+  const e = repoConMapa();
+  fs.rmSync(path.join(e, 'specs', 'planning-artifacts', 'epics.md'));
+  const r2 = correr(['mode', '--repo', e, '--this-repo']);
+  assert.equal(r2.status, 2, r2.stdout);
+  assert.match(r2.stderr, /epic-maps\.jsonl/);
+});
+
+test('T57 Mode_MapaDeEpicas_SinRegistro: el mapa y el estado en las carpetas de siempre se encuentran igual', () => {
+  const d = repoConMapa({ registro: false, mapa: '_bmad-output/epic-map-cuentas.md', estado: '_bmad-output/implementation-artifacts/sprint-status.yaml' });
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+  assert.equal(r.json.stories_dir, path.join(d, '_bmad-output', 'implementation-artifacts'));
+});
+
+test('T58 Workflow_ModoEpics: el flujo sigue con las rutas del guion, pide el número con la carpeta y no manda a skills que BMAD 7 sacó', () => {
+  const w = fs.readFileSync(path.join(SKILL, 'workflow.md'), 'utf8');
+  assert.match(w, /\{"mode":"epics"/);
+  assert.doesNotMatch(w, /sprint-planning|correct-course/);
+  assert.match(w, /story-number\.js next --repo <stories repo> --epic <n> --specs/);
+});
+
+// ── Vuelta 3: las salidas de los frenos, BMAD 6 declarado, la carpeta de historias, Windows, varios mapas ──────────
+test('T59 Registro_MapaMovidoSinPendientes_NoFrena: todas tienen archivo y el mapa ya no está → sigue como si no hubiera mapa', () => {
+  const d = repoConMapa();
+  poner(d, 'specs/story-1.1-registro-con-email.md', '---\nepic: 1\nstory: "1.1"\ntitle: "Registro con email"\nstatus: done\n---\n# x\n');
+  poner(d, 'specs/story-1.2-ingreso.md', '---\nepic: 1\nstory: "1.2"\ntitle: "Ingreso"\nstatus: done\n---\n# x\n');
+  fs.rmSync(path.join(d, 'specs', 'planning-artifacts', 'epics.md'));
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.notEqual(r.json.mode, 'epics');
+});
+
+test('T60 Registro_MapaMovidoConPendientes_FrenaConSalida: dice cómo seguir (la ruta con --epic-map o corregir el renglón)', () => {
+  const d = repoConMapa();
+  fs.rmSync(path.join(d, 'specs', 'planning-artifacts', 'epics.md'));
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 2, r.stdout);
+  assert.match(r.stderr, /--epic-map/);
+  assert.match(r.stderr, /epic-maps\.jsonl/);
+});
+
+test('T61 Mode_EpicMapDado: con --epic-map <ruta> toma ese mapa, aunque el registro o la búsqueda no lo encuentren', () => {
+  const d = repoConMapa({ mapa: 'specs/planning-artifacts/epics.md' });
+  fs.renameSync(path.join(d, 'specs', 'planning-artifacts', 'epics.md'), path.join(d, 'specs', 'planning-artifacts', 'mapa-movido.md'));
+  const r = correr(['mode', '--repo', d, '--this-repo', '--epic-map', path.join(d, 'specs', 'planning-artifacts', 'mapa-movido.md')]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+  assert.equal(r.json.epic_map, path.join(d, 'specs', 'planning-artifacts', 'mapa-movido.md'));
+  // también para el freno sin registro
+  const e = repo({ specs: true });
+  poner(e, 'specs/sprint-status.yaml', 'development_status:\n  1-1-registro-con-email: backlog\n');
+  poner(e, 'docs/plan.md', MAPA);
+  const r2 = correr(['mode', '--repo', e, '--this-repo', '--epic-map', path.join(e, 'docs', 'plan.md')]);
+  assert.equal(r2.json && r2.json.mode, 'epics', `${r2.stdout}${r2.stderr}`);
+});
+
+test('T62 Mode_RepoDeHistoriasDeclaradoConBmad6: desde el repo de código, el de historias con BMAD 6 contesta como hoy', () => {
+  const padre = tmp('producto');
+  const codigo = path.join(padre, 'acme-backend');
+  const historias = path.join(padre, 'acme-stories');
+  fs.mkdirSync(codigo); fs.mkdirSync(path.join(historias, '.git'), { recursive: true });
+  poner(codigo, '.tycon/advisors.yaml', 'stories:\n  repo: ../acme-stories\n');
+  poner(historias, '_bmad/bmm/config.yaml', 'project_name: acme\nimplementation_artifacts: "{project-root}/_bmad-output/implementation-artifacts"\n');
+  repoConMapa({ base: historias, registro: false, mapa: '_bmad-output/planning-artifacts/epics.md', estado: '_bmad-output/implementation-artifacts/sprint-status.yaml' });
+  poner(historias, '_bmad-output/implementation-artifacts/1-1-registro-con-email.md', '---\nepic: 1\nstory: "1.1"\ntitle: "Registro con email"\nstatus: done\n---\n# x\n');
+  const r = correr(['mode', '--repo', codigo]);
+  assert.equal(r.status, 0, r.stderr);
+  assert.notEqual(r.json.mode, 'epics', 'un repo de historias con BMAD 6 lo maneja su flujo de BMAD, no el modo epics');
+});
+
+test('T63 Mode_SinRegistro_HistoriasEnOtraCarpeta: si la carpeta del estado no tiene historias y el repo sí, pregunta dónde', () => {
+  const d = repo();
+  poner(d, 'docs/planning/epics.md', MAPA);
+  poner(d, 'docs/planning/sprint-status.yaml', ESTADO);
+  poner(d, 'spec/stories/epic-9-pagos/story-9.1-cobro.md', '---\nepic: 9\nstory: "9.1"\ntitle: "Cobro"\nstatus: done\n---\n# x\n');
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+  assert.equal(r.json.stories_dir, null, 'no tiene que adivinar la carpeta');
+  assert.ok(r.json.stories_dir_candidates.includes(path.join(d, 'spec', 'stories', 'epic-9-pagos')), r.stdout);
+});
+
+test('T64 Registro_EscritoEnWindows: barras invertidas y BOM se leen igual', () => {
+  const d = repoConMapa({ registro: false });
+  poner(d, '.tycon/epic-maps.jsonl', '﻿{"epic_map":"specs\\\\planning-artifacts\\\\epics.md","sprint_status":"specs\\\\sprint-status.yaml","stories_dir":"specs"}\r\n');
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+  assert.equal(r.json.epic_map, path.join(d, 'specs', 'planning-artifacts', 'epics.md'));
+});
+
+test('T65 Registro_VariosMapas: lista todos los mapas con pendientes, para tomar el de la historia que nombra la persona', () => {
+  const d = repoConMapa();
+  poner(d, 'specs/planning-artifacts/epic-map-pagos.md', MAPA.replace(/Epic 1: Cuentas/, 'Epic 2: Pagos').replace(/Story 1\./g, 'Story 2.'));
+  fs.appendFileSync(path.join(d, 'specs', 'sprint-status.yaml'), '  epic-2: backlog\n  2-1-registro-con-email: backlog\n');
+  fs.appendFileSync(path.join(d, '.tycon', 'epic-maps.jsonl'), `${JSON.stringify({ epic_map: 'specs/planning-artifacts/epic-map-pagos.md', sprint_status: 'specs/sprint-status.yaml', stories_dir: 'specs' })}\n`);
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+  assert.deepEqual(r.json.maps.map((m) => path.basename(m.epic_map)), ['epics.md', 'epic-map-pagos.md']);
+  assert.deepEqual(r.json.maps[1].backlog, ['2-1-registro-con-email']);
+});
+
+test('T66 Registro_RenglonRoto: un renglón que no se lee (un choque de ramas) frena nombrando el renglón', () => {
+  const d = repoConMapa();
+  fs.appendFileSync(path.join(d, '.tycon', 'epic-maps.jsonl'), '<<<<<<< HEAD\n');
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 2, r.stdout);
+  assert.match(r.stderr, /renglón 2/);
+});
+
+test('T67 Busqueda_IgnoraPlantillasYAceptaCuatroNumerales: un estado de juguete en fixtures no frena; «#### Story» cuenta', () => {
+  const d = repo({ specs: true });
+  poner(d, 'tests/fixtures/sprint-status.yaml', 'development_status:\n  1-1-juguete: backlog\n');
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 0, r.stderr);
+  const e = repoConMapa({ registro: false });
+  fs.writeFileSync(path.join(e, 'specs', 'planning-artifacts', 'epics.md'), MAPA.replace(/### Story/g, '#### Story'));
+  const r2 = correr(['mode', '--repo', e, '--this-repo']);
+  assert.equal(r2.json && r2.json.mode, 'epics', `${r2.stdout}${r2.stderr}`);
+});
+
+test('T68 Workflow_SalidasDeLosFrenos: el flujo dice cómo seguir con --epic-map, con la carpeta a preguntar y con varios mapas', () => {
+  const w = fs.readFileSync(path.join(SKILL, 'workflow.md'), 'utf8');
+  assert.match(w, /--epic-map/);
+  assert.match(w, /stories_dir_candidates/);
+  assert.match(w, /`maps`/);
+  assert.match(w, /story-\{\{epic_num\}\}\.\{\{previous_story_num\}\}-\*\.md/);
+});
+
+// ── Vuelta 4: el último renglón de un mapa manda, BMAD 6 con un mapa aparte, rutas dentro del repo ─────────────────
+test('T70 Mode_Bmad6ConMapaAparte: en un repo con BMAD 6, el mapa que anotó tycon-create-epics sale junto al modo bmad', () => {
+  const d = repo({ bmad: true });
+  repoConMapa({ base: d, mapa: 'specs/planning-artifacts/epic-map-pagos.md', estado: 'specs/sprint-status.yaml' });
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.mode, 'bmad');
+  assert.equal(r.json.epic_maps[0].epic_map, path.join(d, 'specs', 'planning-artifacts', 'epic-map-pagos.md'));
+  assert.deepEqual(r.json.epic_maps[0].backlog, ['1-1-registro-con-email', '1-2-ingreso']);
+  // sin registro, el modo bmad queda como siempre
+  const e = repo({ bmad: true });
+  assert.deepEqual(correr(['mode', '--repo', e, '--this-repo']).json, { mode: 'bmad' });
+});
+
+test('T71 Registro_RutasFueraDelRepo: la carpeta de historias y el estado del sprint no pueden salir del repo de historias', () => {
+  for (const campo of [{ stories_dir: '../../afuera' }, { sprint_status: '../afuera/sprint-status.yaml' }, { stories_dir: path.join(path.parse(process.cwd()).root, 'afuera') }]) {
+    const d = repoConMapa({ registro: false });
+    poner(d, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: 'specs/sprint-status.yaml', stories_dir: 'specs', ...campo })}\n`);
+    const r = correr(['mode', '--repo', d, '--this-repo']);
+    assert.equal(r.status, 2, `${JSON.stringify(campo)}: ${r.stdout}`);
+    assert.match(r.stderr, /fuera del repo/);
+  }
+});
+
+// ── Vuelta 5: el más nuevo gana aunque la mezcla de ramas lo deje primero; BMAD 6 con repo de historias declarado ──
+test('T74 Mode_Bmad6ConRepoDeHistoriasDeclarado: desde el repo de código con BMAD 6, ve el mapa que la skill dejó en el de historias', () => {
+  const padre = tmp('producto');
+  const codigo = path.join(padre, 'acme-backend');
+  const historias = path.join(padre, 'acme-stories');
+  fs.mkdirSync(path.join(historias, '.git'), { recursive: true });
+  poner(codigo, '_bmad/bmm/config.yaml', 'project_name: acme\n');
+  poner(codigo, '.tycon/advisors.yaml', 'stories:\n  repo: ../acme-stories\n');
+  repoConMapa({ base: historias, mapa: 'specs/planning-artifacts/epic-map-pagos.md', estado: 'specs/stories/sprint-status.yaml' });
+  const r = correr(['mode', '--repo', codigo, '--this-repo']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.mode, 'bmad');
+  assert.ok(r.json.epic_maps && r.json.epic_maps.length === 1, r.stdout);
+  assert.equal(r.json.epic_maps[0].epic_map, path.join(historias, 'specs', 'planning-artifacts', 'epic-map-pagos.md'));
+  assert.equal(r.json.epic_maps[0].sprint_status, path.join(historias, 'specs', 'stories', 'sprint-status.yaml'));
+  assert.equal(r.json.epic_maps[0].stories_dir, path.join(historias, 'specs', 'stories'));
+});
+
+// ── Vuelta 6: la fecha del registro es un instante, no un texto ────────────────────────────────────────────────────
+test('T76 Mode_MapaMovido_ElMensajeDiceQueRenglon: nombra el renglón y pide cambiarlo por la ruta buena (un renglón más sería un conflicto)', () => {
+  const d = repoConMapa();
+  fs.rmSync(path.join(d, 'specs', 'planning-artifacts', 'epics.md'));
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /renglón 1/);
+  assert.match(r.stderr, /cambiá ese renglón por la ruta buena/);
+  assert.doesNotMatch(r.stderr, /agregá un renglón/);
+});
+
+// ── El mismo mapa con dos rutas distintas es un conflicto: se pregunta, no se adivina por fecha ni por orden ────────
+const dosRenglones = (a, b) => {
+  const d = repoConMapa({ registro: false, mapa: 'specs/planning-artifacts/epics.md', estado: null });
+  fs.mkdirSync(path.join(d, 'vieja'));
+  fs.mkdirSync(path.join(d, 'nueva'));
+  poner(d, '.tycon/epic-maps.jsonl', [a, b].map((l) => JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, ...l })).join('\n') + '\n');
+  return { d, r: correr(['mode', '--repo', d, '--this-repo']) };
+};
+
+test('T69 Registro_DosRutasParaUnMapa_FrenaYPregunta: nombra los dos renglones y no elige ninguno', () => {
+  for (const [a, b] of [
+    [{ stories_dir: 'vieja', written_at: '2026-11-01T10:00:00Z' }, { stories_dir: 'nueva', written_at: '2026-11-30T10:00:00Z' }],
+    [{ stories_dir: 'nueva', written_at: '2026-11-30T10:00:00Z' }, { stories_dir: 'vieja', written_at: '2026-11-01T10:00:00Z' }],
+    [{ stories_dir: 'vieja', written_at: '2026-11-30T10:00:00Z' }, { stories_dir: 'nueva', written_at: '2026-11-30T10:00:00Z' }],
+    [{ stories_dir: 'vieja' }, { stories_dir: 'nueva', written_at: 'zzz' }],
+  ]) {
+    const { r } = dosRenglones(a, b);
+    assert.equal(r.status, 2, `${JSON.stringify([a, b])}: ${r.stdout}`);
+    assert.match(r.stderr, /renglones 1 y 2/);
+    assert.match(r.stderr, /cuál vale/);
+  }
+});
+
+test('T72 Registro_MismoMapaMismasRutas_NoEsConflicto: dos renglones iguales (con otra fecha) valen como uno', () => {
+  const { d, r } = dosRenglones({ stories_dir: 'nueva', written_at: '2026-11-01T10:00:00Z' }, { stories_dir: 'nueva', written_at: '2026-11-30T10:00:00Z' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.stories_dir, path.join(d, 'nueva'));
+  assert.equal(r.json.maps.length, 1);
+});
+
+test('T73 Registro_RenglonConRutaMala_FrenaNombrandolo: una carpeta fuera del repo frena, aunque haya otro renglón', () => {
+  const { r } = dosRenglones({ stories_dir: '../../afuera' }, { stories_dir: 'nueva' });
+  assert.equal(r.status, 2, r.stdout);
+  assert.match(r.stderr, /renglón 1/);
+});
+
+// ── Vuelta 7: rutas iguales con otras mayúsculas, y un mensaje de conflicto que ayude a elegir ─────────────────────
+test('T77 Registro_MismaRutaConOtrasMayusculas: en un disco que no distingue mayúsculas es el mismo mapa y la misma carpeta', (t) => {
+  const d = repoConMapa({ registro: false, mapa: 'specs/planning-artifacts/epics.md', estado: null });
+  if (!fs.existsSync(path.join(d, 'SPECS'))) { t.skip('este disco distingue mayúsculas'); return; }
+  fs.mkdirSync(path.join(d, 'vieja'));
+  fs.mkdirSync(path.join(d, 'nueva'));
+  // el mismo mapa escrito de dos maneras, con carpetas distintas: es un conflicto
+  poner(d, '.tycon/epic-maps.jsonl', [
+    JSON.stringify({ epic_map: 'Specs/Planning-Artifacts/Epics.md', sprint_status: null, stories_dir: 'vieja' }),
+    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'nueva' }),
+  ].join('\n') + '\n');
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 2, r.stdout);
+  assert.match(r.stderr, /renglones 1 y 2/);
+  // la misma carpeta escrita de dos maneras: no es conflicto, y el mapa sale una sola vez
+  poner(d, '.tycon/epic-maps.jsonl', [
+    JSON.stringify({ epic_map: 'Specs/Planning-Artifacts/Epics.md', sprint_status: null, stories_dir: 'Nueva' }),
+    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'nueva' }),
+  ].join('\n') + '\n');
+  const r2 = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.equal(r2.json.maps.length, 1);
+});
+
+test('T78 Registro_ConflictoDiceCualExiste: el mensaje avisa que uno puede ser el renglón viejo y marca qué ruta está en disco', () => {
+  const d = repoConMapa({ registro: false, mapa: 'specs/planning-artifacts/epics.md', estado: null });
+  fs.mkdirSync(path.join(d, 'nueva'));
+  poner(d, '.tycon/epic-maps.jsonl', [
+    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'nueva' }),
+    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'borrada' }),
+  ].join('\n') + '\n');
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /renglón viejo/);
+  assert.match(r.stderr, /renglón 1: carpeta nueva \(está\)/);
+  assert.match(r.stderr, /renglón 2: carpeta borrada \(no está\)/);
+});

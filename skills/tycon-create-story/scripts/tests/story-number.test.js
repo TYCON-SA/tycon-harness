@@ -174,3 +174,243 @@ test('RamaDeSesionConNumero_NoEsHistoriaDeEsaEpica — un número de cuatro cifr
   assert.deepStrictEqual(lib.numbersOfBranch('wt/4-15-algo', 4), [15], 'una historia de verdad sigue contando');
   assert.deepStrictEqual(lib.numbersOfBranch('story/4.123-x', 4), [123]);
 });
+
+test('CarpetaQueNoExiste_EsDuda — `--specs` con una carpeta que no está en el clon no da un número callado', () => {
+  const { clon } = repos();
+  for (const specs of ['specs/historias-mal-escrita', path.join(path.parse(process.cwd()).root, 'otra-carpeta', 'specs'), 'specs\\stories']) {
+    const r = correr(clon, '--no-fetch', '--specs', specs);
+    assert.equal(r.status, 3, `${specs}: ${JSON.stringify(r.json)}`);
+    assert.ok(r.json.doubts.some((d) => /no existe|no está|escrita con/.test(d)), `${specs}: ${JSON.stringify(r.json.doubts)}`);
+  }
+  // la carpeta de siempre, aunque falte (un producto nuevo), sigue sin duda
+  const r = correr(clon, '--no-fetch');
+  assert.equal(r.status, 0, JSON.stringify(r.json));
+});
+
+test('MapaDeEpicasEnOtraRama_Cuenta — con índice generado, las historias que otra rama dejó sólo en su mapa reservan número', () => {
+  const { semilla, clon } = repos();
+  git(semilla, 'checkout', '-q', '-b', 'wt/otra-sesion');
+  escribir(semilla, 'specs/planning-artifacts/epic-map-pagos.md', '# x\n\n## Epic 8: Pagos\n\n### Story 8.5: Cobro\n\n### Story 8.6: Reintegro\n');
+  escribir(semilla, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: 'specs/planning-artifacts/epic-map-pagos.md', sprint_status: null, stories_dir: 'specs' })}\n`);
+  git(semilla, 'add', '-A');
+  git(semilla, 'commit', '-q', '-m', 'mapa');
+  git(semilla, 'push', '-q', 'origin', 'wt/otra-sesion');
+  const r = correr(clon);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.json.next, '8.7', JSON.stringify(r.json));
+  // y en un worktree de la máquina, sin commitear
+  const { clon: otro } = repos();
+  escribir(otro, 'specs/planning-artifacts/epics.md', '# x\n\n## Epic 8: Pagos\n\n### Story 8.9: Cobro\n');
+  escribir(otro, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'specs' })}\n`);
+  assert.strictEqual(correr(otro, '--no-fetch').json.next, '8.10');
+});
+
+test('MapaEnWorktreeSinCarpetaDeHistorias_Cuenta — con índice generado la carpeta aparece con la primera historia; el mapa ya reserva', () => {
+  const base = tmp('sin-specs');
+  const solo = path.join(base, 'solo');
+  git(base, 'init', '-q', '-b', 'main', solo);
+  escribir(solo, 'README.md');
+  git(solo, 'add', '-A');
+  git(solo, 'commit', '-q', '-m', 'inicio');
+  escribir(solo, 'specs/planning-artifacts/epic-map-pagos.md', '# x\n\n## Epic 8: Pagos\n\n### Story 8.5: Cobro\n');
+  escribir(solo, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: 'specs/planning-artifacts/epic-map-pagos.md', sprint_status: null, stories_dir: 'specs/stories' })}\n`);
+  const r = correr(solo, '--no-fetch', '--specs', 'specs/stories');
+  assert.strictEqual(r.json.next, '8.6', JSON.stringify(r.json));
+});
+
+test('EpicaSinHistoriasEnElMapa_Cuenta — un «## Epic N» de un mapa o de epics-intro.md reserva la épica, aunque no tenga historias', () => {
+  const { clon } = repos();
+  escribir(clon, 'specs/planning-artifacts/epic-map-pagos.md', '# x\n\n## Epic 8: Pagos\n');
+  escribir(clon, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: 'specs/planning-artifacts/epic-map-pagos.md', sprint_status: null, stories_dir: 'specs' })}\n`);
+  const conMapa = spawnSync(process.execPath, [GUION, 'next', '--repo', clon, '--epic', '9', '--no-fetch'], { env: ENV, encoding: 'utf8' });
+  assert.deepStrictEqual(JSON.parse(conMapa.stdout).used.map((u) => u.n), [], 'la 9 no la nombra nadie');
+  const ocho = correr(clon, '--no-fetch');
+  assert.ok(ocho.json.epic_in_use, JSON.stringify(ocho.json));
+  const { clon: otro } = repos();
+  escribir(otro, 'specs/epics-intro.md', '## Épica 12 — Reportes\n\nTexto.\n');
+  const r = spawnSync(process.execPath, [GUION, 'next', '--repo', otro, '--epic', '12', '--no-fetch'], { env: ENV, encoding: 'utf8' });
+  assert.ok(JSON.parse(r.stdout).epic_in_use, r.stdout);
+});
+
+test('ProcesosPorRama_NoCrecen — con muchas ramas remotas, los procesos de git no crecen con la cantidad de ramas', (t) => {
+  if (process.platform === 'win32') { t.skip('el git de paso es un guion de sh'); return; }
+  const contar = (ramas) => {
+    const { semilla, clon } = repos();
+    for (let i = 0; i < ramas; i++) {
+      git(semilla, 'checkout', '-q', '-b', `wt/sesion-${i}`, 'main');
+      escribir(semilla, `specs/nota-${i}.md`, `${i}\n`);
+      git(semilla, 'add', '-A');
+      git(semilla, 'commit', '-q', '-m', `nota ${i}`);
+      git(semilla, 'push', '-q', 'origin', `wt/sesion-${i}`);
+    }
+    git(clon, 'fetch', '-q', 'origin');
+    // un git de paso que anota cada llamada
+    const bin = tmp('bin');
+    const log = path.join(bin, 'llamadas.txt');
+    const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho x >> "${log}"\nexec "${real}" "$@"\n`, { mode: 0o755 });
+    const r = spawnSync(process.execPath, [GUION, 'next', '--repo', clon, '--epic', '8', '--no-fetch'], { env: { ...ENV, PATH: `${bin}${path.delimiter}${ENV.PATH || process.env.PATH}` }, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(JSON.parse(r.stdout).next, '8.3');
+    return fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).length;
+  };
+  const pocas = contar(2);
+  const muchas = contar(12);
+  assert.ok(muchas - pocas <= 2, `con 2 ramas ${pocas} llamadas, con 12 ramas ${muchas}`);
+});
+
+test('CarpetaMuyHonda_Cuenta — una historia en una rama remota, diez carpetas adentro, reserva su número', () => {
+  const { semilla, clon } = repos();
+  git(semilla, 'checkout', '-q', '-b', 'wt/honda');
+  escribir(semilla, 'specs/a/b/c/d/e/f/g/h/i/j/story-8.9-honda.md');
+  git(semilla, 'add', '-A');
+  git(semilla, 'commit', '-q', '-m', 'honda');
+  git(semilla, 'push', '-q', 'origin', 'wt/honda');
+  const r = correr(clon);
+  assert.strictEqual(r.json.next, '8.10', JSON.stringify(r.json));
+});
+
+test('LoteQueFalla_EsDuda — si git no puede leer las ramas de una vez, sale con duda, nunca con un número seguro', (t) => {
+  if (process.platform === 'win32') { t.skip('el git de paso es un guion de sh'); return; }
+  const { clon } = repos();
+  const bin = tmp('bin-roto');
+  const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+  fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\nfor a in "$@"; do [ "$a" = cat-file ] && exit 128; done\nexec "${real}" "$@"\n`, { mode: 0o755 });
+  const r = spawnSync(process.execPath, [GUION, 'next', '--repo', clon, '--epic', '8', '--no-fetch'], { env: { ...ENV, PATH: `${bin}${path.delimiter}${ENV.PATH || process.env.PATH}` }, encoding: 'utf8' });
+  assert.strictEqual(r.status, 3, r.stdout);
+  assert.ok(JSON.parse(r.stdout).doubts.some((d) => /no pude leer las ramas/.test(d)), r.stdout);
+});
+
+test('ObjetoQueFalta_EsDuda — una rama con un árbol que falta en el repo termina y sale con duda, sin colgarse', () => {
+  const { clon } = repos();
+  // una rama remota de juguete con una subcarpeta de historias cuyo árbol se borra del repo
+  escribir(clon, 'specs/sub/story-8.4-rota.md');
+  git(clon, 'add', '-A');
+  git(clon, 'commit', '-q', '-m', 'rota');
+  const sub = git(clon, 'rev-parse', 'HEAD:specs/sub').trim();
+  git(clon, 'update-ref', 'refs/remotes/origin/rota', 'HEAD');
+  git(clon, 'reset', '-q', '--hard', 'HEAD~1');
+  fs.rmSync(path.join(clon, '.git', 'objects', sub.slice(0, 2), sub.slice(2)));
+  const r = spawnSync(process.execPath, [GUION, 'next', '--repo', clon, '--epic', '8', '--no-fetch'], { env: ENV, encoding: 'utf8', timeout: 20000 });
+  assert.notStrictEqual(r.error && r.error.code, 'ETIMEDOUT', 'se colgó');
+  assert.strictEqual(r.status, 3, r.stdout);
+  assert.ok(JSON.parse(r.stdout).doubts.some((d) => /falta/.test(d)), r.stdout);
+});
+
+test('CarpetaDeHistoriasQueFalta_EsDuda — si falta el árbol de la carpeta de historias de una rama, es duda; si la rama no la tiene, no', () => {
+  const { clon } = repos();
+  escribir(clon, 'specs/story-8.4-rota.md');
+  git(clon, 'add', '-A');
+  git(clon, 'commit', '-q', '-m', 'rota');
+  const raiz = git(clon, 'rev-parse', 'HEAD:specs').trim();
+  git(clon, 'update-ref', 'refs/remotes/origin/rota', 'HEAD');
+  git(clon, 'reset', '-q', '--hard', 'HEAD~1');
+  fs.rmSync(path.join(clon, '.git', 'objects', raiz.slice(0, 2), raiz.slice(2)));
+  const r = spawnSync(process.execPath, [GUION, 'next', '--repo', clon, '--epic', '8', '--no-fetch'], { env: ENV, encoding: 'utf8', timeout: 20000 });
+  assert.strictEqual(r.status, 3, r.stdout);
+  assert.ok(JSON.parse(r.stdout).doubts.some((d) => /falta/.test(d)), r.stdout);
+  // una rama sin carpeta de historias es normal: sin duda
+  const { semilla, clon: otro } = repos();
+  git(semilla, 'checkout', '-q', '--orphan', 'wt/sin-specs');
+  git(semilla, 'rm', '-rq', '--cached', '.');
+  fs.rmSync(path.join(semilla, 'specs'), { recursive: true });
+  escribir(semilla, 'README.md');
+  git(semilla, 'add', '-A');
+  git(semilla, 'commit', '-q', '-m', 'sin specs');
+  git(semilla, 'push', '-q', 'origin', 'wt/sin-specs');
+  const r2 = correr(otro);
+  assert.strictEqual(r2.status, 0, JSON.stringify(r2.json));
+});
+
+test('CarpetaEscritaConPuntoOBarra_EsLaMisma — «./specs», «specs/», «./docs/specs» y «.» miran la carpeta de verdad', () => {
+  const casos = [['./specs', 'specs'], ['specs/', 'specs'], ['./docs/specs', 'docs/specs'], ['.', '.']];
+  for (const [dada, real] of casos) {
+    const { semilla, clon } = repos();
+    git(semilla, 'checkout', '-q', '-b', 'wt/otra');
+    escribir(semilla, real === '.' ? 'story-8.7-raiz.md' : `${real}/story-8.7-cola.md`);
+    git(semilla, 'add', '-A');
+    git(semilla, 'commit', '-q', '-m', 'cola');
+    git(semilla, 'push', '-q', 'origin', 'wt/otra');
+    const r = correr(clon, '--specs', dada);
+    assert.ok(r.json, `${dada}: ${r.stderr}`);
+    assert.strictEqual(r.json.next, '8.8', `${dada}: ${JSON.stringify(r.json)}`);
+  }
+});
+
+test('CarpetaEnCualquierForma_RelativaAlRepo — absoluta adentro, con «..» que vuelve al repo o con «\\» es la misma; afuera es duda', () => {
+  const { semilla, clon } = repos();
+  git(semilla, 'checkout', '-q', '-b', 'wt/otra');
+  escribir(semilla, 'specs/story-8.7-cola.md');
+  git(semilla, 'add', '-A');
+  git(semilla, 'commit', '-q', '-m', 'cola');
+  git(semilla, 'push', '-q', 'origin', 'wt/otra');
+  for (const dada of [path.join(clon, 'specs'), `../${path.basename(clon)}/specs`, 'specs\\', '.\\specs']) {
+    const r = correr(clon, '--specs', dada);
+    assert.strictEqual(r.status, 0, `${dada}: ${JSON.stringify(r.json)}`);
+    assert.strictEqual(r.json.next, '8.8', `${dada}: ${JSON.stringify(r.json)}`);
+  }
+  for (const dada of ['..', '../afuera/specs', path.join(path.parse(clon).root, 'afuera', 'specs')]) {
+    const r = correr(clon, '--specs', dada);
+    assert.strictEqual(r.status, 3, `${dada}: ${JSON.stringify(r.json)}`);
+    assert.ok(r.json.doubts.some((d) => /fuera del repo/.test(d)), `${dada}: ${JSON.stringify(r.json.doubts)}`);
+  }
+});
+
+test('CarpetaConPuntoQueElClonNoTiene_SinDudaFalsa — «./specs» y «specs/» valen lo mismo que «specs», que puede faltar todavía', () => {
+  const { clon } = repos();
+  fs.rmSync(path.join(clon, 'specs'), { recursive: true });
+  for (const dada of ['./specs', 'specs/']) {
+    const r = correr(clon, '--no-fetch', '--specs', dada);
+    assert.strictEqual(r.status, 0, `${dada}: ${JSON.stringify(r.json)}`);
+  }
+});
+
+test('CarpetaQueEsUnEnlace — un enlace a otra carpeta del repo mira las ramas por su nombre; uno que sale del repo es duda', (t) => {
+  const conRama = () => {
+    const { semilla, clon } = repos();
+    git(semilla, 'checkout', '-q', '-b', 'wt/otra');
+    escribir(semilla, 'specs/story-8.7-cola.md');
+    git(semilla, 'add', '-A');
+    git(semilla, 'commit', '-q', '-m', 'cola');
+    git(semilla, 'push', '-q', 'origin', 'wt/otra');
+    return clon;
+  };
+  const enlazar = (clon, destino) => {
+    fs.renameSync(path.join(clon, 'specs'), destino);
+    try { fs.symlinkSync(destino, path.join(clon, 'specs'), 'dir'); return true; } catch (_) { return false; }
+  };
+  const adentro = conRama();
+  if (!enlazar(adentro, path.join(adentro, 'real-specs'))) { t.skip('esta máquina no deja crear enlaces'); return; }
+  const r = correr(adentro, '--specs', 'specs');
+  assert.strictEqual(r.status, 0, JSON.stringify(r.json));
+  assert.strictEqual(r.json.next, '8.8', JSON.stringify(r.json));
+  const afuera = conRama();
+  enlazar(afuera, path.join(tmp('compartida'), 'specs'));
+  const r2 = correr(afuera, '--specs', 'specs');
+  assert.strictEqual(r2.status, 3, JSON.stringify(r2.json));
+  assert.strictEqual(r2.json.next, '8.8', 'el número sigue siendo el de las ramas');
+  assert.ok(r2.json.doubts.some((d) => /enlace/.test(d) && /fuera del repo/.test(d)), JSON.stringify(r2.json.doubts));
+});
+
+test('CarpetaQueEmpiezaConDosPuntos_EsDelRepo — «..notas/specs» es una carpeta del repo, no la de arriba', () => {
+  const { semilla, clon } = repos();
+  escribir(semilla, '..notas/specs/story-8.7-cola.md');
+  git(semilla, 'add', '-A');
+  git(semilla, 'commit', '-q', '-m', 'notas');
+  git(semilla, 'push', '-q', 'origin', 'main');
+  git(clon, 'pull', '-q');
+  const r = correr(clon, '--specs', '..notas/specs');
+  assert.strictEqual(r.status, 0, JSON.stringify(r.json));
+  assert.strictEqual(r.json.next, '8.8', JSON.stringify(r.json));
+});
+
+test('CarpetaQueEsUnEnlaceRoto_EsDuda — un enlace cuyo destino no existe es duda, apunte adentro o afuera', (t) => {
+  for (const destino of [(clon) => path.join(tmp('afuera'), 'no-existe'), (clon) => path.join(clon, 'no-existe')]) {
+    const { clon } = repos();
+    fs.rmSync(path.join(clon, 'specs'), { recursive: true });
+    try { fs.symlinkSync(destino(clon), path.join(clon, 'specs'), 'dir'); } catch (_) { t.skip('esta máquina no deja crear enlaces'); return; }
+    const r = correr(clon, '--no-fetch', '--specs', 'specs');
+    assert.strictEqual(r.status, 3, JSON.stringify(r.json));
+    assert.ok(r.json.doubts.some((d) => /enlace/.test(d)), JSON.stringify(r.json.doubts));
+  }
+});

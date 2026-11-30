@@ -587,6 +587,8 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   const lab = (archivo, linea) => `diff --git a/${archivo} b/${archivo}\n--- a/${archivo}\n+++ b/${archivo}\n@@ -1,0 +1,1 @@\n+${linea}\n`;
   assert.deepStrictEqual(nombresNuevos(lab('scripts/lib/x.js', "const p = 'gitlab';"), names, core).map((x) => x.archivo), ['scripts/lib/x.js']);
   assert.deepStrictEqual(nombresNuevos(lab('guides/integrations/x.md', 'GitLab y GitHub'), names, core), []);
+  assert.deepStrictEqual(nombresNuevos(lab('skills/x/NOTICE.md', '- **Origin**: https://github.com/acme/x'), names, core), [], 'el aviso de licencia de una skill nombra su origen');
+  assert.deepStrictEqual(nombresNuevos(lab('skills/x/SKILL.md', 'en GitHub'), names, core).map((x) => x.archivo), ['skills/x/SKILL.md'], 'el resto de la skill sí cuenta');
   // 🔴 una ruta a la carpeta de un conector (integrations/<nombre>/…) no es un nombre nuevo en el núcleo: el inventario
   //    de controles lleva todas las reglas de un control en un renglón, y sumarle una tocaba un renglón que ya traía
   //    integrations/github/… (el control de verdad, check-core-neutrality.js, tampoco cuenta lo de integrations/)
@@ -1291,7 +1293,9 @@ function nombresNuevos(diff, names, core) {
     if (!archivo || !/^[+-]/.test(l) || l.startsWith('+++')) continue;
     // fuera del núcleo: la regla de check-core-neutrality.js, más lo que el AC16 pide nombrar (el README de la noche de
     // GitHub y el ejemplo) y los registros de la corrida, que no son código
-    if (!core(archivo) || EXCLUIDOS.includes(archivo) || /^(stories|\.advisors)\//.test(archivo)) continue;
+    // el aviso de licencia de una skill derivada (`skills/<skill>/NOTICE.md`) es atribución, como el NOTICE de la raíz:
+    // tiene que nombrar el repositorio de origen con su dirección (lo exige third-party-attribution.test.js)
+    if (!core(archivo) || EXCLUIDOS.includes(archivo) || /^skills\/[^/]+\/NOTICE\.md$/.test(archivo) || /^(stories|\.advisors)\//.test(archivo)) continue;
     // una ruta a la carpeta de un conector (`integrations/<nombre>/…`) no es un nombre: tampoco la cuenta la regla
     if (!re.test(l.replace(/\bintegrations\/[\w.-]+\//g, 'integrations/<conector>/'))) continue;
     const c = porArchivo.get(archivo) || { entran: [], salen: 0 };

@@ -3,11 +3,13 @@
 /**
  * story-without-bmad.js — la historia de un repo sin proyecto BMAD (el modo primera vez de tycon-create-story).
  *
- *   node story-without-bmad.js mode  --repo <dir>
+ *   node story-without-bmad.js mode  --repo <dir> [--epic-map <ruta del mapa>]
  *   node story-without-bmad.js write --repo <dir> --answers <archivo.json>
  *
  * `mode` decide el modo por lo que hay en el repo, no por lo que infiera el modelo: con `_bmad/bmm/config.yaml` es el
- * flujo de BMAD (`{"mode":"bmad"}`). Sin él, primero mira si el producto ya tiene historias: las del propio repo con
+ * flujo de BMAD (`{"mode":"bmad"}`). Sin él, primero mira si `tycon-create-epics` dejó historias que sólo existen en un
+ * mapa de épicas (`{"mode":"epics"}`, por `.tycon/epic-maps.jsonl` o buscando; `--epic-map` es el mapa que nombró la
+ * persona), y frena si hay historias `backlog` reservadas sin su mapa. Si no, mira si el producto ya tiene historias: las del propio repo con
  * otra numeración (A-1, AP-2), el repo de historias que declara `.tycon/advisors.yaml → stories.repo` (relativo al
  * repo; `stories.remote` dice qué clonar; es opcional) y, si no declara ninguno, los otros repos del mismo producto
  * (lib/product-siblings.js: compañeros declarados, o al lado y en el mismo proyecto de su remoto). Con alguno,
@@ -279,6 +281,264 @@ function implementationArtifactsDir(repo) {
   if (!m) return null;
   const v = m[1].trim().replace(/^(['"])(.*)\1$/, '$2').replace(/\{project-root\}/g, repo);
   return v ? path.resolve(repo, v) : null;
+}
+
+// Lo que deja tycon-create-epics: el mapa de épicas (con cada historia) y, salvo con índice generado, el estado del
+// sprint con cada historia `backlog`. Anota las dos rutas en `.tycon/epic-maps.jsonl` del repo de historias, un renglón
+// por mapa, relativas a ese repo (pueden salir de él: BMAD 7 guarda la salida en `../_bmad-output` cuando el producto
+// tiene varios repos). Un renglón por mapa y `merge=union`, como `.tycon/estimates.jsonl`: dos ramas que suman un mapa
+// no chocan. Sin registro, se buscan en las carpetas de siempre, para los mapas escritos a mano o antes del registro.
+const EPIC_MAPS = path.join('.tycon', 'epic-maps.jsonl');
+const MAP_DIRS = ['specs/planning-artifacts', 'specs', '_bmad-output/planning-artifacts', '_bmad-output', 'stories', 'docs'];
+const SPRINT_DEPTH = 3;
+const SKIP_DIRS = new Set(['node_modules', '.git', 'bin', 'obj', 'dist', 'build', 'fixtures', 'templates', 'test', 'tests', '__tests__']);
+const FIX = 'Si sabés dónde quedó el mapa, decímelo y sigo con `mode --epic-map <ruta del mapa>`';
+
+/** Las claves `<épica>-<n>-<título>: backlog` del estado del sprint, en su orden. */
+function backlogKeys(text) {
+  const out = [];
+  const re = /^\s+(\d+)-(\d+)-([a-z0-9-]+)\s*:\s*backlog\s*(?:#.*)?$/gm;
+  for (const m of String(text).replace(/\r/g, '').matchAll(re)) out.push({ key: `${m[1]}-${m[2]}-${m[3]}`, epic: m[1], n: m[2] });
+  return out;
+}
+
+/** Las historias del mapa (`### Story <e>.<n>: <título>`, también `####` y `Historia`), en su orden. */
+function mapStories(text) {
+  const out = [];
+  const re = /^#{3,4}\s+(?:Story|Historia)\s+(\d+)\.(\d+)\s*[:.—-]?\s*(.*?)\s*$/gm;
+  for (const m of String(text).replace(/\r/g, '').matchAll(re)) out.push({ key: `${m[1]}-${m[2]}-${slug(m[3] || 'historia')}`, epic: m[1], n: m[2] });
+  return out;
+}
+
+/** ¿Hay en la carpeta un archivo de esa historia (`story-<e>.<n>-*.md` o `<e>-<n>-*.md`)? */
+function hasStoryFile(dir, epic, n) {
+  let files = [];
+  try { files = fs.readdirSync(dir); } catch { return false; }
+  const re = new RegExp(`^(?:story-${epic}\\.${n}|${epic}-${n})-.*\\.md$`);
+  return files.some((f) => re.test(f));
+}
+
+const readOrNull = (f) => { try { return fs.readFileSync(f, 'utf8').replace(/^﻿/, ''); } catch { return null; } };
+
+/**
+ * Las historias que el repo ya tiene, en cualquier carpeta: sus números (`story:` de la cabecera), los nombres de sus
+ * archivos sin `.md` y las carpetas donde están. Una historia del mapa que ya tiene archivo no está pendiente, aunque el
+ * archivo viva lejos del estado del sprint. Lo que no se puede recorrer no cuenta (la carpeta del estado se mira igual).
+ */
+function existingStories(repo) {
+  const ids = new Set();
+  const names = new Set();
+  const dirs = new Map();
+  const walk = (dir, depth) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (depth < 5 && !SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) walk(p, depth + 1); continue; }
+      if (!e.isFile() || !e.name.endsWith('.md')) continue;
+      names.add(e.name.slice(0, -3));
+      let s = null;
+      try { s = probeStoryFile(p); } catch { s = null; }
+      if (s && s.id) {
+        ids.add(String(s.id).replace(/\s+#.*$/, '').replace(/^"|"$/g, ''));
+        dirs.set(dir, (dirs.get(dir) || 0) + 1);
+      }
+    }
+  };
+  walk(repo, 0);
+  return { ids, names, dirs };
+}
+
+const pendingIn = (keys, dir, existing) => keys.filter((k) => !hasStoryFile(dir, k.epic, k.n) && !existing.names.has(k.key) && !existing.ids.has(`${k.epic}.${k.n}`));
+
+/** El plan de un mapa y su estado, o null si no queda ninguna historia sin archivo. */
+function planOf(storiesRepo, mapFile, sprintFile, storiesDir, existing) {
+  const map = readOrNull(mapFile);
+  if (map === null) return null;
+  const inMap = mapStories(map);
+  const sprint = sprintFile ? readOrNull(sprintFile) : null;
+  // con estado del sprint, las `backlog` que el mapa trae; con índice generado (sin estado), las del mapa
+  const candidates = sprint === null ? inMap : backlogKeys(sprint).filter((k) => inMap.some((s) => s.epic === k.epic && s.n === k.n));
+  const pending = pendingIn(candidates, storiesDir || path.dirname(mapFile), existing);
+  if (!pending.length) return null;
+  return {
+    stories_repo: storiesRepo, sprint_status: sprint === null ? null : sprintFile, epic_map: mapFile,
+    stories_dir: storiesDir, planning_artifacts: path.dirname(mapFile), backlog: pending.map((k) => k.key),
+  };
+}
+
+/**
+ * La forma de una ruta para comparar: la del disco si existe (en un disco que no distingue mayúsculas, como el de Mac o
+ * el de Windows, `Specs/Mapa.md` y `specs/mapa.md` son el mismo archivo); si no existe, la ruta tal cual.
+ */
+function sameKey(p) {
+  if (!p) return p;
+  try { return fs.realpathSync.native(p); } catch { return p; }
+}
+
+/** Una ruta del registro, escrita en cualquier sistema: con `\` o `/`, relativa al repo de historias. */
+const recordPath = (storiesRepo, v) => path.resolve(storiesRepo, String(v).replace(/\\/g, '/'));
+
+/** ¿La ruta queda dentro del repo? */
+const inside = (repo, p) => { const rel = path.relative(repo, p); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+
+/**
+ * Los renglones del registro, uno por mapa. Un mapa anotado más de una vez con las mismas rutas vale como uno; con rutas
+ * distintas es un conflicto (dos ramas que anotaron el mismo mapa y se juntaron con `merge=union`): frena nombrando los
+ * renglones y pregunta cuál vale. No se elige por fecha ni por orden: `written_at` es informativo, porque los relojes de
+ * dos máquinas no se pueden comparar y el orden después de juntar ramas no dice nada. Un renglón que no se lee, o con la
+ * carpeta de historias o el estado del sprint fuera del repo de historias, frena nombrándolo (el mapa sí puede quedar
+ * afuera: un registro de antes pudo anotarlo al lado).
+ */
+function recordLines(storiesRepo) {
+  const file = path.join(storiesRepo, EPIC_MAPS);
+  const text = readOrNull(file);
+  if (text === null) return [];
+  const byMap = new Map();
+  const lines = text.replace(/\r/g, '').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    let m;
+    try { m = JSON.parse(line); } catch (e) { throw new Refusal(`${shown(file)}, renglón ${i + 1}, no se puede leer (${e.message}): es el registro que deja tycon-create-epics, un mapa por renglón. Si es un choque de ramas, dejá los renglones de las dos.`); }
+    if (!m || typeof m.epic_map !== 'string') continue;
+    const mapFile = recordPath(storiesRepo, m.epic_map);
+    const sprintFile = typeof m.sprint_status === 'string' ? recordPath(storiesRepo, m.sprint_status) : null;
+    const storiesDir = recordPath(storiesRepo, typeof m.stories_dir === 'string' ? m.stories_dir : (sprintFile ? path.dirname(sprintFile) : 'specs'));
+    for (const [campo, p] of [['stories_dir', storiesDir], ['sprint_status', sprintFile]]) {
+      if (p && !inside(storiesRepo, p)) throw new Refusal(`${shown(file)}, renglón ${i + 1}: \`${campo}\` queda fuera del repo de historias (${shown(m[campo])}). La historia se escribe dentro del repo: cambiá ese renglón por la ruta buena.`);
+    }
+    const entry = { line: i + 1, raw: m, mapFile, sprintFile, storiesDir, file };
+    const key = sameKey(mapFile);
+    const prev = byMap.get(key);
+    if (!prev) { byMap.set(key, entry); continue; }
+    if (sameKey(prev.sprintFile) === sameKey(sprintFile) && sameKey(prev.storiesDir) === sameKey(storiesDir)) continue;
+    const there = (p) => (fs.existsSync(p) ? 'está' : 'no está');
+    const show = (e) => `renglón ${e.line}: carpeta ${e.raw.stories_dir == null ? '(sin dato)' : shown(e.raw.stories_dir)} (${there(e.storiesDir)}), estado ${e.sprintFile ? `${shown(e.raw.sprint_status)} (${there(e.sprintFile)})` : 'ninguno (índice generado)'}`;
+    throw new Refusal(`${shown(file)} anota el mapa ${shown(m.epic_map)} con rutas distintas en los renglones ${prev.line} y ${i + 1}: ${show(prev)} · ${show(entry)}. Pasa al juntar dos ramas: una de las dos puede ser el renglón viejo, que volvió cuando la otra rama sumó un mapa al lado. La que vale suele ser la que está en disco con las historias de ese mapa. Decime cuál vale y saco el otro renglón; no elijo uno por fecha ni por orden.`);
+  }
+  return [...byMap.values()];
+}
+
+/**
+ * Los mapas que anotó tycon-create-epics en el repo de historias, con sus pendientes. Un mapa anotado que ya no está
+ * frena sólo si su estado del sprint tiene historias `backlog` sin archivo (hay números reservados); si no, se saltea.
+ */
+function fromRecord(storiesRepo, existing) {
+  const plans = [];
+  for (const { line, raw: m, mapFile, sprintFile, storiesDir, file } of recordLines(storiesRepo)) {
+    const i = line - 1;
+    if (!fs.existsSync(mapFile)) {
+      const sprint = sprintFile ? readOrNull(sprintFile) : null;
+      const reserved = sprint === null ? [] : pendingIn(backlogKeys(sprint), storiesDir, existing);
+      if (!reserved.length) continue;
+      throw new Refusal(`${shown(file)}, renglón ${i + 1}, dice que el mapa de épicas está en ${shown(m.epic_map)} y ahí no hay nada, con historias \`backlog\` sin archivo (${reserved.slice(0, 3).map((k) => k.key).join(', ')}${reserved.length > 3 ? '…' : ''}). ${FIX}, y cambiá ese renglón por la ruta buena. Si esas historias ya no van, sacá sus líneas \`backlog\` del estado del sprint. No creo una historia nueva en su lugar: su número está reservado.`);
+    }
+    const plan = planOf(storiesRepo, mapFile, sprintFile && fs.existsSync(sprintFile) ? sprintFile : null, storiesDir, existing);
+    if (plan) plans.push(plan);
+  }
+  return plans;
+}
+
+/**
+ * En un repo con BMAD 6, los mapas aparte que anotó tycon-create-epics (`epic-map-*.md`, además de `epics.md`): el flujo
+ * de BMAD toma de ahí la historia que no está en `epics.md`. Un registro roto ahí no frena el flujo de BMAD: se dice.
+ */
+function bmadEpicMaps(repo) {
+  try {
+    const declared = declaredStoriesPlace(repo);
+    const repos = declared && declared.abs !== repo ? [repo, declared.abs] : [repo];
+    const maps = [];
+    for (const r of repos) {
+      // sin registro no se recorre nada: el modo bmad contesta como siempre, sin leer el repo
+      if (!fs.existsSync(path.join(r, EPIC_MAPS))) continue;
+      for (const p of fromRecord(r, existingStories(r))) maps.push({ epic_map: p.epic_map, sprint_status: p.sprint_status, stories_dir: p.stories_dir, backlog: p.backlog });
+    }
+    return { epic_maps: maps };
+  } catch (e) {
+    if (e instanceof Refusal) return { epic_maps: [], epic_maps_problem: e.message };
+    throw e;
+  }
+}
+
+/** Los `sprint-status.yaml` del repo, hasta tres carpetas de profundidad, sin los de pruebas ni plantillas. */
+function sprintFiles(repo) {
+  const out = [];
+  const walk = (dir, depth) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.isFile() && e.name === 'sprint-status.yaml') out.push(path.join(dir, e.name));
+      else if (e.isDirectory() && depth < SPRINT_DEPTH && !SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) walk(path.join(dir, e.name), depth + 1);
+    }
+  };
+  walk(repo, 0);
+  return out.sort();
+}
+
+/**
+ * La carpeta de historias de un estado del sprint encontrado sin registro: la suya, si tiene historias o el repo no
+ * tiene ninguna; si no, null y las carpetas donde el repo sí las tiene, para preguntar.
+ */
+function storiesDirFor(dir, existing) {
+  if (existing.dirs.has(dir) || !existing.dirs.size) return { stories_dir: dir };
+  const candidates = [...existing.dirs.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([d]) => d);
+  return { stories_dir: null, stories_dir_candidates: [dir, ...candidates] };
+}
+
+/** Sin registro: el estado del sprint en cualquier carpeta del repo, y el mapa en las carpetas de planificación de siempre. */
+function bySearch(repo, existing, givenMap) {
+  const orphan = [];
+  for (const sprintFile of sprintFiles(repo)) {
+    const dir = path.dirname(sprintFile);
+    const pending = pendingIn(backlogKeys(readOrNull(sprintFile) || ''), dir, existing);
+    if (!pending.length) continue;
+    const mapFiles = [];
+    if (givenMap) mapFiles.push(givenMap);
+    for (const mrel of MAP_DIRS.concat([path.relative(repo, dir)])) {
+      const mdir = path.join(repo, mrel);
+      let names = [];
+      try { names = fs.readdirSync(mdir).filter((f) => f === 'epics.md' || /^epic-map.*\.md$/.test(f) || /^epics-.*\.md$/.test(f)).sort(); } catch { continue; }
+      for (const name of names) mapFiles.push(path.join(mdir, name));
+    }
+    for (const mapFile of mapFiles) {
+      const where = storiesDirFor(dir, existing);
+      const plan = planOf(repo, mapFile, sprintFile, where.stories_dir || dir, existing);
+      if (plan) return [{ ...plan, ...where }];
+    }
+    orphan.push({ sprintFile, keys: pending.map((k) => k.key) });
+  }
+  if (orphan.length) {
+    const o = orphan[0];
+    throw new Refusal(`${shown(o.sprintFile)} tiene historias \`backlog\` sin archivo (${o.keys.slice(0, 3).join(', ')}${o.keys.length > 3 ? '…' : ''}) y no encuentro el mapa de épicas que las trae. ${FIX}. Si querés una historia que no está en ese mapa, decime su número y su título. No propongo una historia nueva con un número que ya está reservado.`);
+  }
+  return [];
+}
+
+/**
+ * Las historias que sólo existen en un mapa de épicas, en el repo de historias (este, o el que declara
+ * `.tycon/advisors.yaml`, salvo que ése tenga BMAD 6: lo maneja su propio flujo). null si no hay ninguna; frena si
+ * hay historias `backlog` reservadas y no aparece su mapa. `givenMap`: el mapa que nombró la persona.
+ */
+function epicsPlan(repo, givenMap = null) {
+  const declared = declaredStoriesPlace(repo);
+  const repos = (declared && declared.abs !== repo ? [declared.abs, repo] : [repo]).filter((r) => r === repo || !isBmad(r));
+  for (const r of repos) {
+    const existing = existingStories(r);
+    let plans = [];
+    if (givenMap) {
+      const sprints = sprintFiles(r);
+      for (const s of sprints.length ? sprints : [null]) {
+        const dir = s ? path.dirname(s) : path.dirname(givenMap);
+        const plan = planOf(r, givenMap, s, storiesDirFor(dir, existing).stories_dir || dir, existing);
+        if (plan) { plans = [{ ...plan, ...storiesDirFor(dir, existing) }]; break; }
+      }
+    }
+    if (!plans.length) plans = fromRecord(r, existing);
+    if (!plans.length) plans = bySearch(r, existing, givenMap);
+    if (plans.length) return { mode: 'epics', ...plans[0], maps: plans };
+  }
+  return null;
 }
 
 /**
@@ -625,7 +885,7 @@ function main(argv) {
   const cmd = argv[0];
   const repoArg = arg(argv, '--repo');
   if (!['mode', 'write'].includes(cmd) || !repoArg) {
-    process.stderr.write('uso: story-without-bmad.js mode --repo <dir> [--this-repo] | write --repo <dir> --answers <archivo.json> [--this-repo]\n');
+    process.stderr.write('uso: story-without-bmad.js mode --repo <dir> [--this-repo] [--epic-map <ruta>] | write --repo <dir> --answers <archivo.json> [--this-repo]\n');
     return 2;
   }
   const repo = path.resolve(repoArg);
@@ -637,7 +897,11 @@ function main(argv) {
     const thisRepo = argv.includes('--this-repo');
     if (cmd === 'mode') {
       let out;
-      if (isBmad(repo)) out = { mode: 'bmad' };
+      if (isBmad(repo)) {
+        const extra = bmadEpicMaps(repo);
+        out = extra.epic_maps.length || extra.epic_maps_problem ? { mode: 'bmad', ...extra } : { mode: 'bmad' };
+      }
+      else if ((out = epicsPlan(repo, arg(argv, '--epic-map') ? path.resolve(arg(argv, '--epic-map')) : null))) { /* historias del mapa de épicas, sin archivo todavía */ }
       else {
         const where = storyPlaces(repo, { thisRepo });
         out = where.places.length

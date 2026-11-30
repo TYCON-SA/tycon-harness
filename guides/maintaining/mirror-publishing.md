@@ -81,7 +81,7 @@ queda afuera dentro de ella:
 | arnes | `LICENSE` `NOTICE` | entra (núcleo): la licencia y los avisos de titularidad y de atribución |
 | arnes | `artifacts/` _(del repo del equipo; no está en esta copia)_ `onboarding/` _(del repo del equipo; no está en esta copia)_ | afuera: páginas, charlas y onboarding del equipo |
 | agent-skills | `agents/` | entra: en el núcleo `agents/*.md` (los revisores de un stack viven en su paquete, que llega con la capa del equipo) |
-| agent-skills | `skills/` | entra: en el núcleo `skills/tycon-*/`, `skills/check-story-drift/` y `skills/tycon-create-story/` (las de un stack viven en su paquete, que llega con la capa del equipo). Afuera: `skills/bizuit-sdd/` _(del repo del equipo; no está en esta copia)_ (deprecada, no se publica), `skills/core/signalr-realtime/` _(del repo del equipo; no está en esta copia)_ (describe el producto de un cliente; sólo serviría reescrita) y `skills/tycon-pipeline/HISTORIA.md` _(del repo del equipo; no está en esta copia)_ (la historia de la skill, con casos del equipo) |
+| agent-skills | `skills/` | entra: en el núcleo `skills/tycon-*/`, `skills/check-story-drift/`, `skills/tycon-create-story/` y `skills/tycon-create-epics/` (las de un stack viven en su paquete, que llega con la capa del equipo). Afuera: `skills/bizuit-sdd/` _(del repo del equipo; no está en esta copia)_ (deprecada, no se publica), `skills/core/signalr-realtime/` _(del repo del equipo; no está en esta copia)_ (describe el producto de un cliente; sólo serviría reescrita) y `skills/tycon-pipeline/HISTORIA.md` _(del repo del equipo; no está en esta copia)_ (la historia de la skill, con casos del equipo) |
 | agent-skills | `packs/` | entra: en el núcleo `packs/README.md` (la carpeta sin paquetes: los de un equipo llegan con su capa). Afuera: `packs/*/**` (cada paquete) |
 | agent-skills | `.tycon/` | afuera: la configuración del equipo para este repo |
 
@@ -90,8 +90,8 @@ interno»). Por eso agent-skills ya no trae un `.gitignore` ni un `README.md` pr
 arnés—, y de `.tycon/` le toca un archivo: `post-commit-ignore`. Los controles del commit (`.githooks/pre-commit` y
 `.githooks/pre-commit-checks`) son del arnés.
 
-`skills/tycon-create-story` sale: es de BMAD (MIT), modificada por el equipo, y viaja con su `LICENSE`
-original y un `NOTICE.md` de lo que cambió (la licencia del espejo es Apache-2.0). La copia la publica
+`skills/tycon-create-story` y `skills/tycon-create-epics` salen: son de BMAD (MIT), modificadas por el equipo, y viajan con su `LICENSE`
+original y un `NOTICE.md` de lo que cambió (la licencia del espejo es Apache-2.0). La copia publica `tycon-create-story`
 renombrada (§«Lo que se renombra o se poda en la copia»). La skill de SDD de Bizuit está deprecada y no
 se publica (sus dos suites se van con ella). Las
 skills de terceros no figuran: agent-skills no las versiona (§«Las skills de terceros»).
