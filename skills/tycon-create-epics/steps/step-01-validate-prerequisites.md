@@ -224,6 +224,10 @@ sections below that are not there yet):
    - {{ux_design_requirements}} → extracted UX Design Requirements (if UX document exists)
 4. Leave {{requirements_coverage_map}} and {{epics_list}} as placeholders for now
 
+Right after initializing `{epic_map}`, record it in `{stories_repo}/.tycon/epic-maps.jsonl` as step 3 describes
+(«Record where they are»), before designing any epic: that way another session that numbers an epic sees this map
+while you are still working on it.
+
 ### 8. Present Extracted Requirements
 
 Display to user:

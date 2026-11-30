@@ -223,6 +223,9 @@ test('T6 no depende de BMAD, y el mapa de épicas no pisa el índice generado ni
   assert.match(p1, /`story_index` is `manual` and `\{epic_map_dir\}\/epics\.md` does not exist\*\*: `\{epic_map_dir\}\/epics\.md`/, 'el paso 1 tiene que nombrar el mapa');
   assert.match(p1, /highest epic number already used, plus one/);
   assert.match(p1, /It always lives inside `\{stories_repo\}`/, 'el mapa se versiona con el repo de historias');
+  // el renglón del registro se escribe al iniciar el mapa: así otra sesión ve la épica mientras ésta la diseña
+  assert.match(p1.replace(/\s+/g, ' '), /Right after initializing `\{epic_map\}`, record it in `\{stories_repo\}\/\.tycon\/epic-maps\.jsonl`/);
+  assert.doesNotMatch(leer('steps', 'step-03-create-stories.md'), /with the first story of the run, add one line/);
   assert.match(p1.replace(/\s+/g, ' '), /If its `epic_in_use` is `true`, another branch or worktree already has that epic/);
   assert.match(leer('steps', 'step-03-create-stories.md'), /date -u \+%Y-%m-%dT%H:%M:%SZ/, 'la fecha sale del reloj, no de memoria');
   assert.match(leer('steps', 'step-03-create-stories.md').replace(/\s+/g, ' '), /is only information: nothing is decided by it/);

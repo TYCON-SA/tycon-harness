@@ -91,16 +91,17 @@ function git(repo, args) {
   return { ok: r.status === 0, out: r.stdout || '', err: (r.stderr || '').trim() };
 }
 
-// varios `<ref>:<ruta>` de una sola vez (`git cat-file --batch`): un proceso para todas las ramas, no uno por rama.
-// Devuelve el texto de cada uno, o null si no existe
-function readMany(repo, specs) {
+// varios objetos de una sola vez (`git cat-file --batch`): un proceso para todas las ramas, no uno por rama. Devuelve,
+// por cada pedido (`<ref>:<ruta>` o un id), `{ type, data }` con los bytes, o null si no existe
+function batch(repo, specs) {
   const out = new Map();
-  if (!specs.length) return out;
-  const r = spawnSync('git', ['-C', repo, 'cat-file', '--batch'], { input: `${specs.join('\n')}\n`, windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
+  const list = [...new Set(specs)];
+  if (!list.length) return out;
+  const r = spawnSync('git', ['-C', repo, 'cat-file', '--batch'], { input: `${list.join('\n')}\n`, windowsHide: true, maxBuffer: 1024 * 1024 * 1024 });
   if (r.status !== 0 || !r.stdout) return out;
   const buf = r.stdout;
   let pos = 0;
-  for (const spec of specs) {
+  for (const spec of list) {
     const nl = buf.indexOf(10, pos);
     if (nl < 0) break;
     const header = buf.slice(pos, nl).toString('utf8');
@@ -108,16 +109,73 @@ function readMany(repo, specs) {
     const m = header.match(/^[0-9a-f]+ (\w+) (\d+)$/);
     if (!m) { out.set(spec, null); continue; }
     const size = Number(m[2]);
-    out.set(spec, m[1] === 'blob' ? buf.slice(pos, pos + size).toString('utf8') : null);
+    out.set(spec, { type: m[1], data: buf.slice(pos, pos + size) });
     pos += size + 1;
   }
   return out;
 }
 
-function filesOfRef(repo, ref, specs) {
-  const r = git(repo, ['ls-tree', '-r', '--name-only', ref, '--', specs]);
-  return r.ok ? r.out.split('\n').filter(Boolean).map((f) => path.posix.basename(f)) : null;
+// las entradas de un árbol de git: `<modo> <nombre>\0<id en binario>`
+function treeEntries(data, oidBytes) {
+  const out = [];
+  let pos = 0;
+  while (pos < data.length) {
+    const sp = data.indexOf(32, pos);
+    const nul = data.indexOf(0, sp);
+    if (sp < 0 || nul < 0) break;
+    out.push({ mode: data.slice(pos, sp).toString('utf8'), name: data.slice(sp + 1, nul).toString('utf8'), oid: data.slice(nul + 1, nul + 1 + oidBytes).toString('hex') });
+    pos = nul + 1 + oidBytes;
+  }
+  return out;
 }
+
+/**
+ * Lo que cada rama tiene en la carpeta de historias y alrededor, con unos pocos procesos para todas las ramas: los nombres
+ * de los archivos de la carpeta (también en subcarpetas), su `sprint-status.yaml`, el registro de mapas, la introducción
+ * de épicas y los mapas que el registro anota. Los árboles iguales de varias ramas se leen una vez.
+ */
+function readRefs(repo, refList, specs) {
+  const fmt = git(repo, ['rev-parse', '--show-object-format']);
+  const oidBytes = fmt.ok && fmt.out.trim() === 'sha256' ? 32 : 20;
+  const text = (o) => (o && o.type === 'blob' ? o.data.toString('utf8') : null);
+  const first = batch(repo, refList.flatMap((ref) => [`${ref}:${specs}`, `${ref}:${specs}/sprint-status.yaml`, `${ref}:.tycon/epic-maps.jsonl`, `${ref}:specs/epics-intro.md`]));
+  // los nombres de cada árbol, recorridos por niveles: un proceso por nivel, para todas las ramas juntas
+  const names = new Map(); // id de un árbol → nombres de sus archivos, también los de sus subcarpetas
+  const children = new Map(); // id de un árbol → ids de sus subcarpetas
+  let level = [];
+  for (const ref of refList) {
+    const o = first.get(`${ref}:${specs}`);
+    if (o && o.type === 'tree') level.push({ oid: null, ref, entries: treeEntries(o.data, oidBytes) });
+  }
+  const rootOf = new Map();
+  const visit = (key, entries) => {
+    names.set(key, entries.filter((e) => !e.mode.startsWith('4')).map((e) => e.name));
+    children.set(key, entries.filter((e) => e.mode.startsWith('4')).map((e) => e.oid));
+  };
+  for (const l of level) { visit(`ref:${l.ref}`, l.entries); rootOf.set(l.ref, `ref:${l.ref}`); }
+  let pending = [...new Set([...children.values()].flat())];
+  for (let depth = 0; depth < 8 && pending.length; depth++) {
+    const got = batch(repo, pending.filter((oid) => !names.has(oid)));
+    for (const [oid, o] of got) if (o && o.type === 'tree') visit(oid, treeEntries(o.data, oidBytes));
+    pending = [...new Set(pending.flatMap((oid) => children.get(oid) || []))].filter((oid) => !names.has(oid));
+  }
+  const allNames = (key, seenKeys = new Set()) => {
+    if (seenKeys.has(key)) return [];
+    seenKeys.add(key);
+    return [...(names.get(key) || []), ...(children.get(key) || []).flatMap((c) => allNames(c, seenKeys))];
+  };
+  const maps = batch(repo, refList.flatMap((ref) => mapsOfRecord(text(first.get(`${ref}:.tycon/epic-maps.jsonl`))).map((m) => `${ref}:${m}`)));
+  const out = new Map();
+  for (const ref of refList) {
+    out.set(ref, {
+      files: rootOf.has(ref) ? allNames(rootOf.get(ref)) : null,
+      sprint: text(first.get(`${ref}:${specs}/sprint-status.yaml`)),
+      read: (rel) => text(first.get(`${ref}:${rel}`) || maps.get(`${ref}:${rel}`)),
+    });
+  }
+  return out;
+}
+
 
 function filesOnDisk(dir) {
   try { return fs.readdirSync(dir); } catch (_) { return null; }
@@ -152,22 +210,16 @@ function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
   if (!refs.ok) doubts.push(`no pude listar las ramas remotas (${refs.err.split('\n')[0]})`);
   const branchNumbers = [];
   const refList = refs.ok ? refs.out.split('\n').filter((r) => r && !/\/HEAD$/.test(r)) : [];
-  const atRefs = readMany(repo, refList.flatMap((ref) => [`${ref}:.tycon/epic-maps.jsonl`, `${ref}:specs/epics-intro.md`]));
+  const atRefs = readRefs(repo, refList, specs);
   for (const ref of refList) {
-    const files = filesOfRef(repo, ref, specs);
-    if (files) for (const f of files) add(numberOfFile(f, epic), ref);
+    const at = atRefs.get(ref);
+    if (at.files) for (const f of at.files) add(numberOfFile(f, epic), ref);
     for (const n of numbersOfBranch(ref.replace(/^[^/]+\//, ''), epic)) branchNumbers.push({ n, ref });
-    const sprint = git(repo, ['show', `${ref}:${specs}/sprint-status.yaml`]);
-    if (sprint.ok) {
-      for (const n of numbersOfSprintStatus(sprint.out, epic)) add(n, `${ref} (sprint-status)`);
-      seen(sprint.out, `${ref} (sprint-status)`);
+    if (at.sprint !== null) {
+      for (const n of numbersOfSprintStatus(at.sprint, epic)) add(n, `${ref} (sprint-status)`);
+      seen(at.sprint, `${ref} (sprint-status)`);
     }
-    fromMaps((rel) => {
-      const key = `${ref}:${rel}`;
-      if (atRefs.has(key)) return atRefs.get(key);
-      const r = git(repo, ['show', key]);
-      return r.ok ? r.out : null;
-    }, ref);
+    fromMaps(at.read, ref);
   }
 
   // 3 y 4: los worktrees de la máquina, este clon incluido, en disco

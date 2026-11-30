@@ -231,3 +231,29 @@ test('EpicaSinHistoriasEnElMapa_Cuenta — un «## Epic N» de un mapa o de epic
   const r = spawnSync(process.execPath, [GUION, 'next', '--repo', otro, '--epic', '12', '--no-fetch'], { env: ENV, encoding: 'utf8' });
   assert.ok(JSON.parse(r.stdout).epic_in_use, r.stdout);
 });
+
+test('ProcesosPorRama_NoCrecen — con muchas ramas remotas, los procesos de git no crecen con la cantidad de ramas', () => {
+  const contar = (ramas) => {
+    const { semilla, clon } = repos();
+    for (let i = 0; i < ramas; i++) {
+      git(semilla, 'checkout', '-q', '-b', `wt/sesion-${i}`, 'main');
+      escribir(semilla, `specs/nota-${i}.md`, `${i}\n`);
+      git(semilla, 'add', '-A');
+      git(semilla, 'commit', '-q', '-m', `nota ${i}`);
+      git(semilla, 'push', '-q', 'origin', `wt/sesion-${i}`);
+    }
+    git(clon, 'fetch', '-q', 'origin');
+    // un git de paso que anota cada llamada
+    const bin = tmp('bin');
+    const log = path.join(bin, 'llamadas.txt');
+    const real = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+    fs.writeFileSync(path.join(bin, 'git'), `#!/bin/sh\necho x >> "${log}"\nexec "${real}" "$@"\n`, { mode: 0o755 });
+    const r = spawnSync(process.execPath, [GUION, 'next', '--repo', clon, '--epic', '8', '--no-fetch'], { env: { ...ENV, PATH: `${bin}${path.delimiter}${ENV.PATH || process.env.PATH}` }, encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.strictEqual(JSON.parse(r.stdout).next, '8.3');
+    return fs.readFileSync(log, 'utf8').split('\n').filter(Boolean).length;
+  };
+  const pocas = contar(2);
+  const muchas = contar(12);
+  assert.ok(muchas - pocas <= 2, `con 2 ramas ${pocas} llamadas, con 12 ramas ${muchas}`);
+});

@@ -367,6 +367,15 @@ function planOf(storiesRepo, mapFile, sprintFile, storiesDir, existing) {
   };
 }
 
+/**
+ * La forma de una ruta para comparar: la del disco si existe (en un disco que no distingue mayúsculas, como el de Mac o
+ * el de Windows, `Specs/Mapa.md` y `specs/mapa.md` son el mismo archivo); si no existe, la ruta tal cual.
+ */
+function sameKey(p) {
+  if (!p) return p;
+  try { return fs.realpathSync.native(p); } catch { return p; }
+}
+
 /** Una ruta del registro, escrita en cualquier sistema: con `\` o `/`, relativa al repo de historias. */
 const recordPath = (storiesRepo, v) => path.resolve(storiesRepo, String(v).replace(/\\/g, '/'));
 
@@ -400,11 +409,13 @@ function recordLines(storiesRepo) {
       if (p && !inside(storiesRepo, p)) throw new Refusal(`${shown(file)}, renglón ${i + 1}: \`${campo}\` queda fuera del repo de historias (${shown(m[campo])}). La historia se escribe dentro del repo: cambiá ese renglón por la ruta buena.`);
     }
     const entry = { line: i + 1, raw: m, mapFile, sprintFile, storiesDir, file };
-    const prev = byMap.get(mapFile);
-    if (!prev) { byMap.set(mapFile, entry); continue; }
-    if (prev.sprintFile === sprintFile && prev.storiesDir === storiesDir) continue;
-    const show = (e) => `renglón ${e.line}: carpeta ${shown(e.raw.stories_dir == null ? '(sin dato)' : e.raw.stories_dir)}, estado ${e.raw.sprint_status == null ? 'ninguno (índice generado)' : shown(e.raw.sprint_status)}`;
-    throw new Refusal(`${shown(file)} anota el mapa ${shown(m.epic_map)} con rutas distintas en los renglones ${prev.line} y ${i + 1} (dos ramas que lo anotaron y se juntaron): ${show(prev)} · ${show(entry)}. Decime cuál vale y saco el otro renglón; no elijo uno por fecha ni por orden.`);
+    const key = sameKey(mapFile);
+    const prev = byMap.get(key);
+    if (!prev) { byMap.set(key, entry); continue; }
+    if (sameKey(prev.sprintFile) === sameKey(sprintFile) && sameKey(prev.storiesDir) === sameKey(storiesDir)) continue;
+    const there = (p) => (fs.existsSync(p) ? 'está' : 'no está');
+    const show = (e) => `renglón ${e.line}: carpeta ${e.raw.stories_dir == null ? '(sin dato)' : shown(e.raw.stories_dir)} (${there(e.storiesDir)}), estado ${e.sprintFile ? `${shown(e.raw.sprint_status)} (${there(e.sprintFile)})` : 'ninguno (índice generado)'}`;
+    throw new Refusal(`${shown(file)} anota el mapa ${shown(m.epic_map)} con rutas distintas en los renglones ${prev.line} y ${i + 1}: ${show(prev)} · ${show(entry)}. Pasa al juntar dos ramas: una de las dos puede ser el renglón viejo, que volvió cuando la otra rama sumó un mapa al lado. La que vale suele ser la que está en disco con las historias de ese mapa. Decime cuál vale y saco el otro renglón; no elijo uno por fecha ni por orden.`);
   }
   return [...byMap.values()];
 }

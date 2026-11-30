@@ -200,8 +200,8 @@ When story is approved:
   rebuilds it in `main`); the story is listed only in `{epic_map}`, and tell the user once that it shows in the sprint
   status when its file is written.
 - **Never write a story file** (`story-{N}.{M}-*.md` or `{N}-{M}-*.md`): `tycon-create-story` writes it.
-- **Record where they are**: with the first story of the run, add one line to `{stories_repo}/.tycon/epic-maps.jsonl`
-  (create it if missing), one JSON object per line, with the paths relative to `{stories_repo}` and always with `/`
+- **Record where they are**: step 1 already added this map's line to `{stories_repo}/.tycon/epic-maps.jsonl` when it
+  initialized the map (if it is missing, add it now, creating the file if needed), one JSON object per line, with the paths relative to `{stories_repo}` and always with `/`
   (all three inside `{stories_repo}`: step 1 keeps the epic map there). `tycon-create-story` reads it to find
   these stories in any folder:
 

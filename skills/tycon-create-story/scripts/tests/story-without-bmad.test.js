@@ -1112,3 +1112,41 @@ test('T73 Registro_RenglonConRutaMala_FrenaNombrandolo: una carpeta fuera del re
   assert.equal(r.status, 2, r.stdout);
   assert.match(r.stderr, /renglón 1/);
 });
+
+// ── Vuelta 7: rutas iguales con otras mayúsculas, y un mensaje de conflicto que ayude a elegir ─────────────────────
+test('T77 Registro_MismaRutaConOtrasMayusculas: en un disco que no distingue mayúsculas es el mismo mapa y la misma carpeta', (t) => {
+  const d = repoConMapa({ registro: false, mapa: 'specs/planning-artifacts/epics.md', estado: null });
+  if (!fs.existsSync(path.join(d, 'SPECS'))) { t.skip('este disco distingue mayúsculas'); return; }
+  fs.mkdirSync(path.join(d, 'vieja'));
+  fs.mkdirSync(path.join(d, 'nueva'));
+  // el mismo mapa escrito de dos maneras, con carpetas distintas: es un conflicto
+  poner(d, '.tycon/epic-maps.jsonl', [
+    JSON.stringify({ epic_map: 'Specs/Planning-Artifacts/Epics.md', sprint_status: null, stories_dir: 'vieja' }),
+    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'nueva' }),
+  ].join('\n') + '\n');
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 2, r.stdout);
+  assert.match(r.stderr, /renglones 1 y 2/);
+  // la misma carpeta escrita de dos maneras: no es conflicto, y el mapa sale una sola vez
+  poner(d, '.tycon/epic-maps.jsonl', [
+    JSON.stringify({ epic_map: 'Specs/Planning-Artifacts/Epics.md', sprint_status: null, stories_dir: 'Nueva' }),
+    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'nueva' }),
+  ].join('\n') + '\n');
+  const r2 = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r2.status, 0, r2.stderr);
+  assert.equal(r2.json.maps.length, 1);
+});
+
+test('T78 Registro_ConflictoDiceCualExiste: el mensaje avisa que uno puede ser el renglón viejo y marca qué ruta está en disco', () => {
+  const d = repoConMapa({ registro: false, mapa: 'specs/planning-artifacts/epics.md', estado: null });
+  fs.mkdirSync(path.join(d, 'nueva'));
+  poner(d, '.tycon/epic-maps.jsonl', [
+    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'nueva' }),
+    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'borrada' }),
+  ].join('\n') + '\n');
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /renglón viejo/);
+  assert.match(r.stderr, /renglón 1: carpeta nueva \(está\)/);
+  assert.match(r.stderr, /renglón 2: carpeta borrada \(no está\)/);
+});
