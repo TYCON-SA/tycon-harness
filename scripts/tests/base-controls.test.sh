@@ -68,6 +68,9 @@
 #       en profile-only.js, marcado, y tycon-config.js las lee de ahí sin una copia propia
 #   T120 BaseControls_ProfileOnlyFilter_RunsAsPassAndSignsOnChange — una pasada de la revisión prueba que la máquina no
 #       pisa esas claves, y su control pide la constancia en cada cambio (los casos del control: check-profile-only.test.js)
+#   T122 BaseControls_TestGateAdversarialPassAndSecretCovers_SignOnEveryChange — el inventario real marca el portón de
+#       pruebas, el pase adversarial, lo que tapa secretos y el control de planificación, que ninguna pasada corre, y
+#       cambiar cualquiera pide la firma
 #   T9 (8.152) BaseControls_BenchAgainstBase_IsARule — el inventario real tiene el guion del banco de la base como regla
 #       con «sign_on_change», y un pedido que lo cambia sin la constancia es rojo
 #   Las constancias del dueño (por nombre): borrar o reescribir una del ancestro es rojo y pide la firma, con ella pasa;
@@ -2017,6 +2020,34 @@ run "${R}" "${T}/t121f.out"
 has "T121 …el control usa lo nuevo de su biblioteca" "$(printf '%s' "${R}/scripts/ci/toy-check.sh")" "toy_ready || exit 1"
 is "T121 un control y su biblioteca que cambian juntos: verde sin constancia" "0" "${RC}"
 lacks "T121 …sin pasadas de a un archivo" "${T}/t121f.out" "sólo en scripts/"
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# T122 · el portón de pruebas, el pase adversarial y lo que tapa secretos piden la constancia en cada cambio. Ninguna
+#        pasada de la revisión los corre: entran a la lista de rebote (un catálogo nombra su ruta), o no entran, y un
+#        cambio que los afloja pasaba las dos pasadas en verde, sin firma (fila A316, decisión del dueño del 30/11).
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# 🔴 mutación: sin la marca en el inventario real, un pedido que cambia cualquiera de ellos sale «entra sin constancia»
+PORTON_Y_PASE="skills/tycon-pipeline/scripts/test-gate.sh skills/tycon-pipeline/scripts/lib/main-check.js skills/tycon-pipeline/scripts/lib/inherited-reds.js skills/tycon-pipeline/scripts/lib/test-gate-scope.js skills/tycon-pipeline/scripts/lib/suite-freshness.js skills/tycon-pipeline/scripts/adversarial-verify.workflow.js skills/tycon-pipeline/scripts/lib/frozen-tree.js skills/tycon-pipeline/scripts/lib/marker-adversarial.js integrations/instincts/scripts/instinct-observe.js scripts/hooks/cover-secrets.js skills/tycon-pipeline/scripts/lib/smoke-secrets.js skills/tycon-pipeline/scripts/on-planning-artifact.js"
+for p in ${PORTON_Y_PASE}; do
+  MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");console.log((c.rules||[]).some(r=>r&&r.path===process.argv[2]&&r.sign_on_change===true)?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json" "${p}")"
+  is "T122 el inventario real marca ${p} con «sign_on_change»" "si" "${MARKED}"
+  [ -f "${ROOT}/${p}" ] && ok "T122 …y ${p} existe" || no "T122 ${p} no existe: la marca no protege nada"
+done
+R="${T}/t122"; make_base "${R}"
+for p in ${PORTON_Y_PASE}; do mkdir -p "${R}/$(dirname "${p}")"; printf '// %s\n' "${p}" > "${R}/${p}"; done
+# el juguete lleva de la regla real sólo las entradas de estos archivos, tal como están: sin las demás, el inventario de
+# la base no frena por un archivo que el juguete no trae, y el rojo que se mide es el de la constancia
+node -e 'const fs=require("fs");const real=JSON.parse(fs.readFileSync(process.argv[1],"utf8")).controls.find(x=>x.name==="base-controls");const f=process.argv[2];const mios=process.argv[3].split(" ");const j=JSON.parse(fs.readFileSync(f,"utf8"));const c=j.controls.find(x=>x.name==="base-controls");c.rules=c.rules.concat(real.rules.filter(r=>r&&typeof r==="object"&&mios.includes(r.path)));fs.writeFileSync(f,JSON.stringify(j,null,2))' "${ROOT}/scripts/ci/controls-from-base.json" "${R}/scripts/ci/controls-from-base.json" "${PORTON_Y_PASE}"
+commit "${R}" "el portón y el pase con las marcas del inventario real"
+pr "${R}"
+for p in ${PORTON_Y_PASE}; do printf '// un cambio que ninguna pasada pone a prueba\n' >> "${R}/${p}"; done
+commit "${R}"
+run "${R}" "${T}/t122.out"
+is "T122 cambiar el portón, el pase y lo que tapa secretos sin constancia: rojo" "1" "${RC}"
+for p in ${PORTON_Y_PASE}; do
+  grep -F "afloja un control sin la constancia del dueño:" "${T}/t122.out" | grep -F "${p}" > /dev/null \
+    && ok "T122 …pide la firma del dueño por ${p}" || no "T122 ${p} cambió y la revisión no pidió la firma del dueño"
+done
 
 echo
 if [ "${FAILS}" -eq 0 ]; then echo "✅ base-controls: ${TOTAL} verificaciones verdes"; exit 0; fi
