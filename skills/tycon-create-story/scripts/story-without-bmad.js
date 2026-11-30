@@ -145,7 +145,9 @@ function cleanedPaths(repo) {
     const dirs = V6_STORY_DIRS.map((d) => path.join(repo, d));
     if (hasV6FormatStory(path.join(repo, 'specs'))) dirs.push(path.join(repo, 'specs'));
     const existing = dirs.filter((d) => fs.existsSync(d));
-    const withStories = existing.filter(hasStories);
+    // una carpeta contenida en otra es la misma fuente: vale la más profunda que tiene las historias
+    const conHistorias = existing.filter(hasStories);
+    const withStories = conHistorias.filter((c) => !conHistorias.some((o) => o !== c && o.startsWith(c + path.sep)));
     // una carpeta de la 6 vacía vale sólo si las historias no están en otro lado: si `specs/` o `stories/` tienen, el
     // modo sigue como sin BMAD (las nombra `existing`, o las toma `epics`)
     const elsewhere = () => ['specs', 'stories'].some((d) => hasStories(path.join(repo, d)));
