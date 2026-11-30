@@ -106,7 +106,7 @@ function ramaCoincide(rama, slug) {
 // ── git ──────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
 function git(repo, args) {
-  return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'] });
+  return execFileSync('git', ['-C', repo, ...args], { encoding: 'utf8', maxBuffer: 256 * 1024 * 1024, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
 }
 
 function refDe(repo, pedida) {
@@ -132,7 +132,7 @@ const dia = (t) => iso(t).slice(0, 10);
 function leerArchivos(repo, pedidosDeArchivos) {
   const out = new Map();
   if (!pedidosDeArchivos.length) return out;
-  const crudo = execFileSync('git', ['-C', repo, 'cat-file', '--batch'], { input: `${pedidosDeArchivos.join('\n')}\n`, maxBuffer: 256 * 1024 * 1024 });
+  const crudo = execFileSync('git', ['-C', repo, 'cat-file', '--batch'], { input: `${pedidosDeArchivos.join('\n')}\n`, maxBuffer: 256 * 1024 * 1024, windowsHide: true });
   let i = 0;
   for (const pedido of pedidosDeArchivos) {
     const fin = crudo.indexOf(0x0a, i);
