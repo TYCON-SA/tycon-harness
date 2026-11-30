@@ -32,7 +32,7 @@ To validate that all required input documents exist and extract all requirements
 ## EXECUTION PROTOCOLS:
 
 - 🎯 Extract requirements systematically from all documents
-- 💾 Populate {planning_artifacts}/epics.md with extracted requirements
+- 💾 Populate {epic_map} with extracted requirements
 - 📖 Update frontmatter with extraction progress
 - 🚫 FORBIDDEN to load next step until user selects 'C' and requirements are extracted
 
@@ -52,31 +52,44 @@ Verify required documents exist and are complete:
 
 ### 2. Document Discovery and Validation
 
-Search for required documents using these patterns (sharded means a large document was split into multiple small files with an index.md into a folder) - if the whole document is found, use that instead of the sharded version:
+Search for the documents with these patterns, in this order; the first that finds something wins for that document.
+`**/` is zero to three folders. When `active_initiative` is set, look first under `{planning_artifacts}/{active_initiative}/`
+and use what is there. Sharded means a large document split into small files with an `index.md`: if the whole document
+is found, use it instead of the sharded version.
 
-**PRD Document Search Priority:**
+<!-- doc-search -->
+```text
+prd:          {planning_artifacts}/*prd*.md | {planning_artifacts}/*prd*/index.md | {planning_artifacts}/**/prd-*/prd-*.md
+architecture: {planning_artifacts}/*architecture*.md | {planning_artifacts}/*architecture*/index.md | {planning_artifacts}/**/arch-*/arch-*.md
+ux:           {planning_artifacts}/*ux*.md | {planning_artifacts}/*ux*/index.md | {planning_artifacts}/**/ux-*/EXPERIENCE.md | {planning_artifacts}/**/ux-*/DESIGN.md
+epic-prd:     {planning_artifacts}/**/prd-epic-*/prd-epic-*.md
+```
 
-1. `{planning_artifacts}/*prd*.md` (whole document)
-2. `{planning_artifacts}/*prd*/index.md` (sharded version)
-3. `{planning_artifacts}/*prd*/*prd*.md` (a BMAD 7 document: its own folder, named after the document)
+The last pattern of each line is the BMAD 7 form: every document in its own folder, named after it, under the
+initiative or the epic. A BMAD 7 PRD folder that starts with `prd-epic-` is the PRD of one epic, not the initiative's.
+Architecture and UX are optional. If no PRD is found, ask the user for its path; never go on without one.
 
-**Architecture Document Search Priority:**
+**Which shape the PRD has** (it decides step 3 and step 2):
 
-1. `{planning_artifacts}/*architecture*.md` (whole document)
-2. `{planning_artifacts}/*architecture*/index.md` (sharded version)
-3. `{planning_artifacts}/*architecture*/*architecture*.md` (a BMAD 7 document: its own folder, named after the document)
+- **BMAD 6 or hand-written**: numbered requirements (`FR1:`, `NFR1:`). Steps 3 and 4 extract them.
+- **BMAD 7**: frontmatter with `template: prd` (or `prd-program`, `prd-epic`); no `FR` list (the template forbids it),
+  but OKRs (`OKR-1`…), invariants (`INV-1`…) and an epic map with stable ids (`E01`, `E02`…). For it, step 3 extracts the
+  epic map and the invariants instead of FRs, and each epic's PRD (`epic-prd` above), when it exists, gives that epic's
+  requirements (`E01-FR-01`…).
 
-**UX Design Document Search (Optional):**
-
-1. `{planning_artifacts}/*ux*.md` (whole document)
-2. `{planning_artifacts}/*ux*/index.md` (sharded version)
-3. `{planning_artifacts}/*ux*/*ux*.md` (a BMAD 7 document: its own folder, named after the document)
-
-Before proceeding, Ask the user if there are any other documents to include for analysis, and if anything found should be excluded. Wait for user confirmation. Once confirmed, create the {planning_artifacts}/epics.md from the ../templates/epics-template.md and in the front matter list the files in the array of `inputDocuments: []`.
+Before proceeding, ask the user if there are any other documents to include for analysis, and if anything found should
+be excluded. Wait for user confirmation. Once confirmed, initialize `{epic_map}` (section 7) and list the files in its
+frontmatter array `inputDocuments: []`.
 
 ### 3. Extract Functional Requirements (FRs)
 
-From the PRD document (full or sharded), read then entire document and extract ALL functional requirements:
+**BMAD 7 PRD:** do not look for `FR1:`. Extract instead, keeping their ids: the epic map (each `E0X` with its title and
+what it delivers), the invariants (`INV-N`) and the OKRs (`OKR-N`). For each epic that has its own PRD, extract that
+PRD's requirements (`E0X-FR-xx`). Use them below wherever this step and the next ones say FR: the coverage map covers
+`E0X-FR-xx` (or the epic's own description when it has no PRD), and every `INV-N` becomes a no-regression criterion of
+the stories it touches.
+
+**BMAD 6 or hand-written PRD:** from the PRD document (full or sharded), read the entire document and extract ALL functional requirements:
 
 **Extraction Method:**
 
@@ -161,14 +174,31 @@ UX-DR2: [Actionable UX design requirement with clear implementation scope]
 
 **🚨 CRITICAL**: Do NOT reduce UX requirements to vague summaries. Each UX-DR must be specific enough to generate a story with testable acceptance criteria. If the UX spec identifies 6 reusable components, list all 6 — not "create reusable components."
 
-### 7. Load and Initialize Template
+### 7. Choose the Epic Map File and Initialize It
 
-Load ../templates/epics-template.md and initialize {planning_artifacts}/epics.md:
+The epic map holds the requirements inventory, the coverage map and the epic list. It never holds the stories: each
+story has its own file (step 3). Choose `{epic_map}`:
 
-1. Copy the entire template to {planning_artifacts}/epics.md
+- **`story_index` is `generated`**: never `{stories_repo}/specs/epics.md` (the harness builds that file from each story
+  and rebuilds it in `main`; a hand edit is stopped at commit and lost). Use
+  `{planning_artifacts}/epic-map-{slug}.md`, where `{slug}` follows the story file name rule of step 3. Each epic's
+  title and introduction also go to `{stories_repo}/specs/epics-intro.md`, as `## Épica {N} — {title}` followed by its
+  goal; add the epics that are not there, never rewrite one that is.
+- **`story_index` is `manual` and `{epic_map}` does not exist**: `{epic_map}`.
+- **`story_index` is `manual` and `{epic_map}` exists**: never overwrite it. Ask the user whether the
+  new epics go at the end of that file or in a new `{planning_artifacts}/epic-map-{slug}.md`, and wait.
+
+**Epic numbers.** The first new epic is the highest epic number already used, plus one: look at the epic map(s), at
+`sprint-status.yaml` (`epic-N:` lines) and at the story files in `{stories_dir}`. Never start at 1 in a product that
+already has epics.
+
+Load ../templates/epics-template.md and initialize `{epic_map}` (for an existing file you append to, add only the
+sections below that are not there yet):
+
+1. Copy the template to `{epic_map}`
 2. Replace {{project_name}} with the actual project name
 3. Replace placeholder sections with extracted requirements:
-   - {{fr_list}} → extracted FRs
+   - {{fr_list}} → extracted FRs (or, for a BMAD 7 PRD, the epic map, its invariants and its OKRs)
    - {{nfr_list}} → extracted NFRs
    - {{additional_requirements}} → extracted additional requirements (from Architecture)
    - {{ux_design_requirements}} → extracted UX Design Requirements (if UX document exists)
@@ -209,7 +239,7 @@ Update the requirements based on user feedback until confirmation is received.
 
 ## CONTENT TO SAVE TO DOCUMENT:
 
-After extraction and confirmation, update {planning_artifacts}/epics.md with:
+After extraction and confirmation, update {epic_map} with:
 
 - Complete FR list in {{fr_list}} section
 - Complete NFR list in {{nfr_list}} section
@@ -228,7 +258,7 @@ Display: `**Confirm the Requirements are complete and correct to [C] continue:**
 
 #### Menu Handling Logic:
 
-- IF C: Save all to {planning_artifacts}/epics.md, update frontmatter, then read fully and follow: ./step-02-design-epics.md
+- IF C: Save all to {epic_map}, update frontmatter, then read fully and follow: ./step-02-design-epics.md
 - IF Any other comments or queries: help user respond then [Redisplay Menu Options](#10-present-menu-options)
 
 ## CRITICAL STEP COMPLETION NOTE

@@ -107,7 +107,7 @@
 
 'use strict';
 
-if (require.main === module) { try { require('./node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
+if (require.main === module) { try { require('./node-floor.js').guard({ onlyReexec: true }); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
 
 const fs = require('fs');
 const path = require('path');

@@ -43,25 +43,39 @@ This uses **step-file architecture** for disciplined execution:
 
 ### 1. Configuration Loading
 
-This skill does not need BMAD. Resolve `project_name`, `user_name`, `planning_artifacts`, `stories_dir` and
-`communication_language` from the first source that exists, and say in one line which one you used:
+This skill does not need BMAD. Let `H` = `${TYCON_GUIDES_DIR:-$HOME/.claude/tycon-harness}`, the harness folder (every
+harness path below starts there). Resolve these values, and say in one line which source you used:
 
-1. **BMAD 7** — `{project-root}/_bmad/config.toml` (and `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml` on
-   top of it, in that order): `core.project_name`; `core.output_folder` as `planning_artifacts`. BMAD 7 has no story
-   folder nor language keys: take them from item 3.
-2. **BMAD 6** — `{project-root}/_bmad/bmm/config.yaml`: `project_name`, `user_name`, `planning_artifacts`,
-   `implementation_artifacts` as `stories_dir`, `communication_language`.
-3. **Neither** — `project_name` = the repo folder name; `planning_artifacts` = `{project-root}/specs/planning-artifacts`
-   if it exists, else `{project-root}/specs`; `stories_dir` = `{project-root}/specs` if it exists, else
-   `{project-root}/stories`; `communication_language` = the language the user writes in.
-
-Two more values, whatever the source:
+**Where the stories live.**
 
 - `stories_repo` = the repo where the stories live: `{project-root}`, unless `.tycon/advisors.yaml → stories.repo`
   declares another one (relative to the repo). If it is declared and not cloned, tell the user which repo to clone and
   STOP.
-- `story_index` = what `node ~/.tycon/harness/scripts/tools/story-index.js --repo {stories_repo} --mode` prints
-  (`generated` or `manual`; a missing key is `manual`).
+- `stories_dir` = the story folder **inside `{stories_repo}`**, and `stories_rel` = the same folder relative to
+  `{stories_repo}` (for example `specs`, `specs/stories`, `_bmad-output/implementation-artifacts`). Take it from the
+  first that applies: BMAD 6 `implementation_artifacts` (when `{stories_repo}` is `{project-root}`); the folder where
+  `{stories_repo}` already has story files (`story-<epic>.<n>-*.md`); `specs` if `{stories_repo}/specs` exists; else
+  `stories`. Never a folder outside `{stories_repo}`.
+- `story_index` = what `node "$H/scripts/tools/story-index.js" --repo {stories_repo} --mode` prints (`generated` or
+  `manual`; a missing key is `manual`).
+
+**Where the planning documents are, and the rest**, from the first source that exists:
+
+1. **BMAD 7** — `{project-root}/_bmad/config.toml`, with `_bmad/custom/config.toml` and then
+   `_bmad/custom/config.user.toml` on top of it: `core.project_name`; `core.output_folder` as `planning_artifacts`;
+   `core.active_initiative` as `active_initiative` (usually only in `_bmad/custom/config.user.toml`; it may be absent).
+2. **BMAD 6** — `{project-root}/_bmad/bmm/config.yaml`: `project_name`, `user_name`, `planning_artifacts`,
+   `communication_language`, `document_output_language`. If a path in it does not exist on this machine (an absolute
+   path from another one), say so and use item 3 for that value.
+3. **Neither** — `project_name` = the repo folder name; `planning_artifacts` = `{project-root}/specs/planning-artifacts`
+   if it exists, else `{project-root}/specs`.
+
+Whatever the source: `user_name` = BMAD 6's, else `git config user.name`, else nothing (then greet without a name);
+`communication_language` = BMAD 6's, else the language the user writes in; `document_output_language` = BMAD 6's, else
+`communication_language`. Write every epic map and story in `{document_output_language}`.
+
+**Optional skills.** The menus of steps 2 and 3 offer `bmad-advanced-elicitation` and `bmad-party-mode`. Offer each one
+only if it is installed; if neither is, the menu offers only [C] Continue.
 
 - ✅ YOU MUST ALWAYS SPEAK OUTPUT In your Agent communication style with the config `{communication_language}`
 

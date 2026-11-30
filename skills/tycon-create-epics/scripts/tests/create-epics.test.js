@@ -4,13 +4,15 @@
  * create-epics.test.js — las épicas del arnés (`tycon-create-epics`), derivada de `bmad-create-epics-and-stories`.
  *
  * Lo que no se puede perder:
- *   - La skill escribe en el formato del equipo: un archivo por historia, nacido como borrador, con el número que da
- *     `story-number.js` y la plantilla de `tycon-create-story`; el mapa de épicas no reemplaza a las historias.
- *   - La historia de ejemplo que trae el paso 3 pasa el lint de historias del arnés: lo que la skill enseña a escribir
- *     es lo que los controles aceptan.
- *   - No depende de BMAD: la configuración de BMAD 6 o de BMAD 7 se lee si está, y sin ninguna hay valores propios.
- *   - No nombra skills que la 7 borró (`bmad-help`, `bmad-create-epics-and-stories`).
- *   - El origen y la licencia quedan acreditados (MIT de BMad Code, LLC), y los textos del arnés nombran la nuestra.
+ *   - La skill escribe en el formato del equipo: un archivo por historia, nacido como borrador, con la plantilla de
+ *     `tycon-create-story`; el mapa de épicas no guarda historias ni pisa el índice generado.
+ *   - El número: el comando que la skill manda correr, tal como está escrito en el paso 3, no repite el número de una
+ *     historia que la sesión acaba de escribir, en las carpetas de historias que usan los productos.
+ *   - La historia de ejemplo del paso 3 pasa el lint de historias (lo revisa de verdad: «1 revisadas») y el arnés la
+ *     encuentra como historia.
+ *   - La búsqueda de documentos, tal como está escrita en el paso 1, encuentra el PRD, la arquitectura y la UX donde los
+ *     deja BMAD 7 (con y sin iniciativa) y donde los dejaba BMAD 6.
+ *   - No depende de BMAD, no nombra skills que la 7 borró, y el origen y la licencia quedan acreditados.
  *
  * Todo corre sobre los archivos del árbol y en carpetas temporales: nunca toca la casa de quien la corre.
  */
@@ -20,13 +22,30 @@ const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { spawnSync } = require('child_process');
+const { spawnSync, execFileSync } = require('child_process');
 
 const SKILL = path.resolve(__dirname, '..', '..');
 const RAIZ = path.resolve(SKILL, '..', '..');
 const LINT = path.join(RAIZ, 'scripts', 'lib', 'lint-story-frontmatter.js');
+const STORY_NUMBER_DIR = path.join(RAIZ, 'skills', 'tycon-create-story');
 const leer = (...p) => fs.readFileSync(path.join(SKILL, ...p), 'utf8');
 const existe = (...p) => fs.existsSync(path.join(SKILL, ...p));
+const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), `epicas-${p}-`));
+const pasos = () => fs.readdirSync(path.join(SKILL, 'steps')).map((s) => path.join('steps', s));
+
+/** El bloque de código que sigue a un marcador `<!-- nombre -->` en un archivo de la skill. */
+function bloque(rel, marca) {
+  const m = new RegExp(`<!-- ${marca} -->\\s*\`\`\`[a-z]*\\n([\\s\\S]*?)\\n\\s*\`\`\``).exec(leer(rel));
+  assert.ok(m, `${rel} tiene que traer el bloque <!-- ${marca} -->`);
+  return m[1];
+}
+
+const GIT_ENV = { ...process.env, GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+function git(cwd, ...args) {
+  return execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'init.defaultBranch=main', ...args], { cwd, env: GIT_ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+}
+
+const HISTORIA = (n, titulo) => `---\nepic: 1\nstory: "${n}"\ntitle: "${titulo}"\nstatus: draft\n---\n\n# ${titulo}\n`;
 
 test('T1 la skill existe con su nombre y la piden en castellano', () => {
   assert.ok(existe('SKILL.md'), 'falta skills/tycon-create-epics/SKILL.md');
@@ -37,9 +56,7 @@ test('T1 la skill existe con su nombre y la piden en castellano', () => {
 });
 
 test('T2 origen y licencia acreditados: LICENSE de BMad sin cambios, NOTICE con commit y ruta', () => {
-  assert.ok(existe('LICENSE'), 'falta LICENSE');
   assert.match(leer('LICENSE'), /MIT License[\s\S]*Copyright \(c\) 2025 BMad Code, LLC/);
-  assert.ok(existe('NOTICE.md'), 'falta NOTICE.md');
   const n = leer('NOTICE.md');
   assert.match(n, /31ae226bb43f8435352562edf6d94839dd3119dd/);
   assert.match(n, /src\/bmm-skills\/3-solutioning\/bmad-create-epics-and-stories/);
@@ -51,55 +68,150 @@ test('T2 origen y licencia acreditados: LICENSE de BMad sin cambios, NOTICE con 
   assert.match(fs.readFileSync(path.join(RAIZ, 'NOTICE'), 'utf8'), /^\* skills\/tycon-create-epics — /m);
 });
 
-test('T3 un archivo por historia, borrador, con el número del arnés y la plantilla del equipo', () => {
-  const p3 = leer('steps', 'step-03-create-stories.md');
-  assert.match(p3, /one file per story/i);
-  assert.match(p3, /tycon-create-story\/template\.md/);
-  assert.match(p3, /story-format\.md/);
-  assert.match(p3, /story-number\.js next/);
-  assert.match(p3, /status: draft/);
-  assert.match(p3, /story-index\.js --repo/, 'con índice generado no se toca sprint-status.yaml ni epics.md a mano');
-  assert.doesNotMatch(p3, /Append it to \{planning_artifacts\}\/epics\.md/, 'las historias no van sólo adentro del mapa de épicas');
-});
-
-test('T4 la historia de ejemplo del paso 3 pasa el lint de historias del arnés', () => {
-  const p3 = leer('steps', 'step-03-create-stories.md');
-  const m = /<!-- story-example -->\s*```markdown\n([\s\S]*?)\n```/.exec(p3);
-  assert.ok(m, 'el paso 3 tiene que traer la historia de ejemplo entre <!-- story-example --> y un bloque markdown');
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'epicas-lint-'));
-  try {
-    const f = path.join(dir, 'story-1.1-ejemplo.md');
-    fs.writeFileSync(f, m[1] + '\n');
-    const r = spawnSync(process.execPath, [LINT, f], { encoding: 'utf8', cwd: dir });
-    assert.equal(r.status, 0, `el lint frena la historia de ejemplo:\n${r.stdout}${r.stderr}`);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
-});
-
-test('T5 el cierre valida cada archivo y pasa cada historia por tycon-create-story', () => {
-  const p4 = leer('steps', 'step-04-final-validation.md');
-  assert.match(p4, /lint-story-frontmatter\.js/);
-  assert.match(p4, /tycon-create-story/);
-  assert.match(p4, /ready-for-dev/);
-});
-
-test('T6 no depende de BMAD: lee la configuración de la 6 o de la 7 si está, y si no hay valores propios', () => {
-  const w = leer('workflow.md');
-  assert.match(w, /_bmad\/config\.toml/);
-  assert.match(w, /_bmad\/bmm\/config\.yaml/);
-  assert.match(w, /neither/i, 'tiene que decir qué hace sin ninguna de las dos');
-});
-
-test('T7 no nombra skills que BMAD 7 borró', () => {
-  for (const f of ['SKILL.md', 'workflow.md', ...fs.readdirSync(path.join(SKILL, 'steps')).map((s) => path.join('steps', s))]) {
-    const t = leer(f);
-    assert.doesNotMatch(t, /bmad-help|bmad-create-epics-and-stories|bmad-create-story\b/, `${f} nombra una skill que la 7 ya no trae`);
+test('T3 el número, con el comando del paso 3, no repite una historia recién escrita', () => {
+  const comando = bloque(path.join('steps', 'step-03-create-stories.md'), 'story-number');
+  for (const carpeta of ['specs/stories', 'specs/producto', '_bmad-output/implementation-artifacts', 'stories', 'specs']) {
+    const base = tmp('numero');
+    const remoto = path.join(base, 'remoto.git');
+    const repo = path.join(base, 'repo');
+    git(base, 'init', '-q', '--bare', remoto);
+    git(base, 'clone', '-q', remoto, repo);
+    const dir = path.join(repo, carpeta);
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, 'story-1.1-registro.md'), HISTORIA('1.1', 'Registro'));
+    git(repo, 'add', '-A');
+    git(repo, 'commit', '-q', '-m', 'base');
+    git(repo, 'push', '-q', 'origin', 'HEAD:main');
+    // la historia que la sesión acaba de escribir, sin commitear
+    fs.writeFileSync(path.join(dir, 'story-1.2-ingreso.md'), HISTORIA('1.2', 'Ingreso'));
+    const linea = comando
+      .replace('<the tycon-create-story skill directory>', STORY_NUMBER_DIR)
+      .replace('{stories_repo}', repo).replace('{N}', '1').replace('{stories_rel}', carpeta);
+    const argv = linea.match(/"[^"]*"|\S+/g).map((a) => a.replace(/^"|"$/g, ''));
+    assert.equal(argv[0], 'node');
+    const r = spawnSync(process.execPath, argv.slice(1), { cwd: repo, encoding: 'utf8' });
+    assert.equal(r.status, 0, `${carpeta}: ${r.stdout}${r.stderr}`);
+    assert.equal(JSON.parse(r.stdout).next, '1.3', `${carpeta}: el número repetiría una historia que ya existe`);
+    fs.rmSync(base, { recursive: true, force: true });
   }
 });
 
-test('T8 los textos del arnés nombran la nuestra, no la de BMAD', () => {
-  const r = spawnSync('git', ['grep', '-n', 'bmad-create-epics-and-stories', '--', '.', ':!skills/tycon-create-epics', ':!scripts/publishing/third-party-skills.json', ':!.gitignore', ':!NOTICE', ':!**/tests/**'], { cwd: RAIZ, encoding: 'utf8' });
-  if (r.status === 128) return; // sin git (una copia suelta): no hay a quién preguntarle
-  assert.equal(r.stdout.trim(), '', `textos que todavía nombran la skill de BMAD:\n${r.stdout}`);
+test('T4 la historia de ejemplo del paso 3 pasa el lint de verdad y el arnés la encuentra', () => {
+  const ejemplo = bloque(path.join('steps', 'step-03-create-stories.md'), 'story-example');
+  const dir = tmp('lint');
+  try {
+    const f = path.join(dir, 'story-1.1-registro-con-email.md');
+    fs.writeFileSync(f, ejemplo + '\n');
+    const r = spawnSync(process.execPath, [LINT, f], { encoding: 'utf8', cwd: dir });
+    assert.equal(r.status, 0, `el lint frena la historia de ejemplo:\n${r.stdout}${r.stderr}`);
+    assert.match(`${r.stdout}${r.stderr}`, /1 revisadas/, 'el lint tiene que haber revisado la historia, no salido sin mirarla');
+    const { probeStoryFile } = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-discovery.js'));
+    assert.ok(probeStoryFile(f), 'el descubridor de historias del arnés no la reconoce como historia');
+    assert.match(ejemplo, /^status: draft$/m);
+    assert.doesNotMatch(ejemplo, /^work_item:/m);
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+/** `**\/` = de cero a tres carpetas; `*` = cualquier cosa dentro de un nombre. */
+function buscar(raiz, patron) {
+  const partes = patron.split('/');
+  const out = [];
+  const paso = (dir, i) => {
+    if (i === partes.length) return;
+    const p = partes[i];
+    let entradas = [];
+    try { entradas = fs.readdirSync(dir, { withFileTypes: true }); } catch (_) { return; }
+    if (p === '**') {
+      paso(dir, i + 1);
+      const hondo = (d, n) => {
+        if (n === 0) return;
+        let es = [];
+        try { es = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return; }
+        for (const e of es) if (e.isDirectory()) { paso(path.join(d, e.name), i + 1); hondo(path.join(d, e.name), n - 1); }
+      };
+      hondo(dir, 3);
+      return;
+    }
+    const re = new RegExp(`^${p.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*')}$`);
+    for (const e of entradas) {
+      if (!re.test(e.name)) continue;
+      const abs = path.join(dir, e.name);
+      if (i === partes.length - 1) { if (e.isFile()) out.push(abs); } else if (e.isDirectory()) paso(abs, i + 1);
+    }
+  };
+  paso(raiz, 0);
+  return out;
+}
+
+function busqueda() {
+  const reglas = {};
+  for (const linea of bloque(path.join('steps', 'step-01-validate-prerequisites.md'), 'doc-search').split('\n')) {
+    const m = /^([a-z-]+):\s*(.*)$/.exec(linea.trim());
+    if (m) reglas[m[1]] = m[2].split('|').map((s) => s.trim().replace(/^\{planning_artifacts\}\//, ''));
+  }
+  return (raiz, tipo) => {
+    for (const p of reglas[tipo] || []) { const r = buscar(raiz, p); if (r.length) return r; }
+    return [];
+  };
+}
+
+test('T5 la búsqueda del paso 1 encuentra los documentos de BMAD 7 (con y sin iniciativa) y los de BMAD 6', () => {
+  const encontrar = busqueda();
+  const casos = {
+    'BMAD 7 sin iniciativa': ['prd-turnos/prd-turnos.md', 'arch-spine-turnos/arch-spine-turnos.md', 'ux-quick-panel/EXPERIENCE.md'],
+    'BMAD 7 con iniciativa': ['initiative-turnos/prd-turnos/prd-turnos.md', 'initiative-turnos/arch-turnos/arch-turnos.md', 'initiative-turnos/ux-turnos/DESIGN.md'],
+    'BMAD 6': ['prd.md', 'architecture.md', 'ux-design-specification.md'],
+  };
+  for (const [nombre, [prd, arq, ux]] of Object.entries(casos)) {
+    const raiz = tmp('docs');
+    for (const f of [prd, arq, ux]) { fs.mkdirSync(path.dirname(path.join(raiz, f)), { recursive: true }); fs.writeFileSync(path.join(raiz, f), '# doc\n'); }
+    assert.deepEqual(encontrar(raiz, 'prd').map((f) => path.relative(raiz, f)), [prd], `${nombre}: PRD`);
+    assert.deepEqual(encontrar(raiz, 'architecture').map((f) => path.relative(raiz, f)), [arq], `${nombre}: arquitectura`);
+    assert.deepEqual(encontrar(raiz, 'ux').map((f) => path.relative(raiz, f)), [ux], `${nombre}: UX`);
+    fs.rmSync(raiz, { recursive: true, force: true });
+  }
+  // el PRD de una épica no se confunde con el de la iniciativa
+  const raiz = tmp('docs-epica');
+  fs.mkdirSync(path.join(raiz, 'initiative-x', 'epic-a', 'prd-epic-a'), { recursive: true });
+  fs.writeFileSync(path.join(raiz, 'initiative-x', 'epic-a', 'prd-epic-a', 'prd-epic-a.md'), '# doc\n');
+  assert.deepEqual(encontrar(raiz, 'epic-prd').map((f) => path.relative(raiz, f)), [path.join('initiative-x', 'epic-a', 'prd-epic-a', 'prd-epic-a.md')]);
+  fs.rmSync(raiz, { recursive: true, force: true });
+});
+
+test('T6 no depende de BMAD, y el mapa de épicas no pisa el índice generado ni un mapa que ya existe', () => {
+  const w = leer('workflow.md');
+  for (const clave of ['_bmad/config.toml', '_bmad/bmm/config.yaml', 'active_initiative', 'git config user.name', 'stories_rel']) assert.ok(w.includes(clave), `workflow.md: falta ${clave}`);
+  const p1 = leer('steps', 'step-01-validate-prerequisites.md');
+  assert.match(p1, /never `\{stories_repo\}\/specs\/epics\.md`/);
+  assert.match(p1, /epics-intro\.md/);
+  assert.match(p1, /never overwrite it/);
+  assert.match(p1, /highest epic number already used, plus one/);
+  // nadie escribe `{planning_artifacts}/epics.md` fuera de la elección del paso 1
+  for (const f of pasos()) {
+    const usos = leer(f).split('\n').filter((l) => l.includes('{planning_artifacts}/epics.md'));
+    if (f.endsWith('step-01-validate-prerequisites.md')) assert.ok(usos.every((l) => /story_index|exists|new epics/.test(l)), `${f}: ${usos.join(' | ')}`);
+    else assert.deepEqual(usos, [], `${f} escribe epics.md sin pasar por la elección del paso 1`);
+  }
+  // la plantilla del mapa no trae historias enteras
+  assert.doesNotMatch(leer('templates', 'epics-template.md'), /Acceptance Criteria|\{\{precondition\}\}/);
+});
+
+test('T7 no nombra skills que BMAD 7 borró, y los menús optativos tienen su condición', () => {
+  for (const f of ['SKILL.md', 'workflow.md', ...pasos()]) {
+    assert.doesNotMatch(leer(f), /bmad-help|bmad-create-epics-and-stories|bmad-create-story\b/, `${f} nombra una skill que la 7 ya no trae`);
+  }
+  for (const f of pasos()) {
+    const t = leer(f);
+    if (/\[A\] Advanced Elicitation/.test(t)) assert.match(t, /only when that skill is installed/, `${f}: el menú ofrece skills que pueden no estar`);
+  }
+});
+
+test('T8 los textos que se publican nombran la nuestra, no la de BMAD', () => {
+  // sólo las carpetas que publica el arnés: el árbol que arma la validación del repo privado trae historias y tareas
+  // del equipo que citan la skill vieja como historia, y esas no son textos del arnés
+  const publicadas = ['skills', 'scripts', 'guides', 'integrations', 'agents', 'packs', 'INDEX.md'].filter((p) => fs.existsSync(path.join(RAIZ, p)));
+  const r = spawnSync('git', ['grep', '-n', 'bmad-create-epics-and-stories', '--', ...publicadas, ':!skills/tycon-create-epics', ':!scripts/publishing/third-party-skills.json', ':!**/tests/**'], { cwd: RAIZ, encoding: 'utf8' });
+  if (r.status !== 128) assert.equal(r.stdout.trim(), '', `textos que todavía nombran la skill de BMAD:\n${r.stdout}`);
   const gate = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-skill-gate.js'));
   assert.equal(gate.isCreatorSkill('tycon-create-epics'), true, 'la skill nueva escribe historias: el freno tiene que reconocerla');
 });

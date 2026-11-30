@@ -78,7 +78,7 @@ Review the complete epic and story breakdown to ensure EVERY FR is covered:
 - Be completable by a single dev agent
 - Have clear acceptance criteria
 - Reference specific FRs it implements
-- Include necessary technical details
+- Leave its developer context pending, without invented paths or code (tycon-create-story fills it)
 - **Not have forward dependencies** (can only depend on PREVIOUS stories)
 - Be implementable without waiting for future stories
 
@@ -116,10 +116,10 @@ For each epic, review stories in order:
 For each story written in step 3, run the harness's story lint:
 
 ```bash
-node ~/.tycon/harness/scripts/lib/lint-story-frontmatter.js {stories_dir}/story-{N}.{M}-{slug}.md
+node "$H/scripts/lib/lint-story-frontmatter.js" "{stories_dir}/story-{N}.{M}-{slug}.md"
 ```
 
-Exit 0: the harness can read the story. Any other exit: fix what it says in that file and run it again. Never leave a
+Exit 0 with `1 revisadas` in its output: the harness can read the story. Exit 0 with `0 revisadas` means the lint did not find the file: check the path. Any other exit: fix what it says in that file and run it again. Never leave a
 story the lint stops: the validator, the pipeline and the status scripts would skip it without saying so.
 
 Also check, for every story: `status: draft` in the frontmatter and in the `Status:` line; the number matches the
@@ -132,7 +132,7 @@ If all validations pass:
 
 - Update any remaining placeholders in the epic map
 - Ensure proper formatting
-- Save the final epics.md
+- Save the final epic map (`{epic_map}`)
 
 **Present Final Menu:**
 **All validations complete!** [C] Complete Workflow
@@ -145,6 +145,6 @@ Report, in the user's language: how many epics and stories were written, the pat
 step. Each story is still a draft: before it can be implemented, run `tycon-create-story` on it, one story at a time
 (it reads the code, fills the developer context, runs the validator and the adversarial review of the story, and only
 then sets `ready-for-dev`). If the team creates work items from stories, `tycon-story-work-item` creates them for the
-whole batch.
+whole batch: this is the moment to answer the work item notices that appeared while the stories were written.
 
 Upon Completion of task output: offer to answer any questions about the Epics and Stories.

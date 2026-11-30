@@ -24,8 +24,8 @@ To generate all epics with their stories based on the approved epics_list, follo
 
 ### Step-Specific Rules:
 
-- 🎯 Generate stories for each epic following the template exactly
-- 🚫 FORBIDDEN to deviate from template structure
+- 🎯 Generate stories for each epic following the story format below exactly
+- 🚫 FORBIDDEN to deviate from the story format, or to write a story inside the epic map
 - 💬 Each story must have clear acceptance criteria
 - 🚪 ENSURE each story is completable by a single dev agent
 - 🔗 **CRITICAL: Stories MUST NOT depend on future stories within the same epic**
@@ -33,7 +33,7 @@ To generate all epics with their stories based on the approved epics_list, follo
 ## EXECUTION PROTOCOLS:
 
 - 🎯 Generate stories collaboratively with user input
-- 💾 Keep the epic map in {planning_artifacts}/epics.md, and write one file per story in {stories_dir}
+- 💾 Keep the epic map in {epic_map}, and write one file per story in {stories_dir}
 - 📖 Process epics one at a time in sequence
 - 🚫 FORBIDDEN to skip any epic or rush through stories
 
@@ -41,12 +41,11 @@ To generate all epics with their stories based on the approved epics_list, follo
 
 ### 1. Load Approved Epic Structure
 
-Load {planning_artifacts}/epics.md and review:
+Load {epic_map} and review:
 
 - Approved epics_list from Step 2
 - FR coverage map
 - All requirements (FRs, NFRs, additional, **UX Design requirements if present**)
-- Template structure at the end of the document
 
 **UX Design Integration**: If UX Design Requirements (UX-DRs) were extracted in Step 1, ensure they are visible during story creation. UX-DRs must be covered by stories — either within existing epics (e.g., accessibility fixes for a feature epic) or in a dedicated "Design System / UX Polish" epic.
 
@@ -56,7 +55,7 @@ Load {planning_artifacts}/epics.md and review:
 
 For each epic, create stories that:
 
-- Follow the exact template structure
+- Follow the story format below
 - Are sized for single dev agent completion
 - Have clear user value
 - Include specific acceptance criteria
@@ -80,14 +79,20 @@ Stories must be independently completable in sequence:
 
 Each story is written in its own file, from the team's story template: `../../tycon-create-story/template.md` (the
 `tycon-create-story/template.md` of the harness). Before writing the first one, READ `story-format.md` from the harness
-(`$TYCON_GUIDES_DIR/story-format.md`, default `~/.claude/tycon-harness/story-format.md`): the template carries the
+(`$H/story-format.md`, with `H` from workflow.md): the template carries the
 structure, the rules of every section live in that guide. If it cannot be read, say so and continue with the template.
 
 At this point a story carries what the epic breakdown knows: the frontmatter, the user story, the numbered acceptance
 criteria (main group, failure modes, no-regression) and the tests table, with every criterion in at least one row.
 The developer context (what exists today, the delta, the files, how to verify) is filled later by `tycon-create-story`
-(step 4), which reads the code. Leave those sections of the template with their headings and a one-line `Pendiente:
-lo completa tycon-create-story.` instead of inventing paths or code.
+(step 4), which reads the code. Do not write those sections: write only `## Dev Notes` with the one line `Pendiente: lo
+completa tycon-create-story.`, as in the example, instead of inventing paths or code.
+
+The frontmatter values: `epic` and `story` from the number below; `title` = the story title; `sprint: 1` unless the user
+gives the sprint of the epic; `priority` = `P0` (blocks others) to `P3` (nice to have), from the epic's order and what
+the user said, `P1` when nothing says otherwise; `approach` = `[CREATE]` for something new, `[ADAPT]` when it adapts a
+pattern the product already has, `[EXTRACT]` when it copies from a source (story-format.md §1); `depends_on` = the
+earlier stories it needs, as `["1.1"]`.
 
 A story written by this skill looks like this (it passes the harness's story lint as is):
 
@@ -106,7 +111,7 @@ files_to_create: []
 files_to_modify: []
 ---
 
-# Story {N}.{M}: Registro con email
+# Story 1.1: Registro con email
 
 Status: draft
 
@@ -146,6 +151,10 @@ Pendiente: lo completa tycon-create-story.
 Rules for the frontmatter (story-format.md §1, §1.0): `status: draft` always (the harness only lets a new story without
 the validator's record be written as a draft); no `work_item:` (`tycon-story-work-item` adds it); no double quotes
 inside a YAML comment nor inside the `title` value; `depends_on:` names only earlier stories.
+
+**Work item notices.** If the team creates work items from stories, a notice asks for one after each story file is
+written. While this skill runs, do not act on it: the numbers and the stories can still change. It is answered once,
+for the whole batch, in step 4.
 
 **✅ GOOD STORY EXAMPLES:**
 
@@ -219,17 +228,29 @@ After writing each story:
 
 When story is approved:
 
-- **Number**: run `node <the tycon-create-story skill directory>/scripts/story-number.js next --repo {stories_repo}
-  --epic {N}`. Exit 0: use its `next`. Exit 3 (a doubt: a branch that names a number, a worktree it could not read):
-  tell the user its `doubts` and ask which number to use; never pick one yourself. Exit 2: say its line and STOP.
-- **File**: `{stories_dir}/story-{N}.{M}-{slug}.md`, where `{slug}` is the title in lowercase with dashes. Never
-  overwrite an existing file: if the name is taken, the number is wrong — run `story-number.js` again.
+- **Number**: the first story of each epic gets its number from the harness, with the story folder:
+
+  <!-- story-number -->
+  ```bash
+  node "<the tycon-create-story skill directory>/scripts/story-number.js" next --repo "{stories_repo}" --epic {N} --specs "{stories_rel}"
+  ```
+
+  - Exit 0: its `next` is the number of the first story of the epic. The next stories of the same epic count up from
+    it (`next` + 1, + 2…) without calling it again: this session writes them. Before writing each file, check that
+    `{stories_dir}` has no `story-{N}.{M}-*.md`; if it has one, call it again adding `--no-fetch` and use the new `next`.
+  - Exit 3 (a doubt: a branch that names a number, a worktree it could not read, no remote): tell the user all its
+    `doubts` once and ask ONE question for the whole epic: from which number it starts. Never pick one yourself, and
+    never ask story by story.
+  - Exit 2: say its line and STOP.
+- **File**: `{stories_dir}/story-{N}.{M}-{slug}.md`. `{slug}` is the title without accents, in lowercase, with every run
+  of characters other than `a-z` and `0-9` turned into one dash, no dash at the start or the end, at most 60 characters
+  (`historia` if nothing is left): the same rule as `story-without-bmad.js`. Never overwrite an existing file.
 - **Content**: the story format above, with `status: draft`.
-- **Index**: if `story_index` is `generated`, do not touch `sprint-status.yaml` nor the story list of `epics.md`: the
-  harness builds them from each story's frontmatter (`node ~/.tycon/harness/scripts/tools/story-index.js --repo
-  {stories_repo} --mode` said so in the initialization). If it is `manual`, add `{N}-{M}-{slug}: backlog` under
+- **Index**: if `story_index` is `generated`, do not touch `sprint-status.yaml` nor `specs/epics.md`: the harness
+  builds them from each story's frontmatter. The epic map (`{epic_map}`) gets the story as one line with a link to its
+  file. If it is `manual`, add `{N}-{M}-{slug}: backlog` under
   `development_status` in `{stories_dir}/sprint-status.yaml` (create the epic line `epic-{N}: backlog` if missing),
-  preserving every comment, and add the story to its epic in `{planning_artifacts}/epics.md` as one line with a link to
+  preserving every comment, and add the story to its epic in `{epic_map}` as one line with a link to
   its file.
 
 ### 4. Epic Completion
@@ -249,15 +270,15 @@ Continue the process for each epic in the approved list, processing them in orde
 
 After all epics and stories are generated:
 
-- Verify the document follows template structure exactly
-- Ensure all placeholders are replaced
+- Verify the epic map follows the structure below and every story has its own file
+- Ensure all placeholders of the epic map are replaced
 - Confirm all FRs are covered
 - **Confirm all UX Design Requirements (UX-DRs) are covered by at least one story** (if UX document was an input)
 - Check formatting consistency
 
 ## TEMPLATE STRUCTURE COMPLIANCE:
 
-Every story lives in its own file (above). The epic map, {planning_artifacts}/epics.md, must follow this structure exactly:
+Every story lives in its own file (above). The epic map, {epic_map}, must follow this structure exactly:
 
 1. **Overview** section with project name
 2. **Requirements Inventory** with all three subsections populated
@@ -273,11 +294,13 @@ After all epics and stories are complete:
 
 Display: "**Select an Option:** [A] Advanced Elicitation [P] Party Mode [C] Continue"
 
+Offer [A] and [P] only when that skill is installed (workflow.md, «Optional skills»).
+
 #### Menu Handling Logic:
 
 - IF A: Invoke the `bmad-advanced-elicitation` skill
 - IF P: Invoke the `bmad-party-mode` skill
-- IF C: Save the epic map to {planning_artifacts}/epics.md, check that every story has its file, update frontmatter, then read fully and follow: ./step-04-final-validation.md
+- IF C: Save the epic map to {epic_map}, check that every story has its file, update frontmatter, then read fully and follow: ./step-04-final-validation.md
 - IF Any other comments or queries: help user respond then [Redisplay Menu Options](#7-present-final-menu-options)
 
 #### EXECUTION RULES:
@@ -299,15 +322,15 @@ ONLY WHEN [C continue option] is selected and [every story written to its own fi
 
 - All epics processed in sequence
 - Stories created for each epic
-- Template structure followed exactly
+- Story format and epic map structure followed exactly
 - All FRs covered by stories
 - Stories appropriately sized
 - Acceptance criteria are specific and testable
-- Document is complete and ready for development
+- Every story has its file with its criteria and tests; its developer context is pending
 
 ### ❌ SYSTEM FAILURE:
 
-- Deviating from template structure
+- Deviating from the story format, or writing a story inside the epic map
 - Missing epics or stories
 - Stories too large or unclear
 - Missing acceptance criteria

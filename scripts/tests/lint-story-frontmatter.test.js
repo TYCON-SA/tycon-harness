@@ -755,3 +755,17 @@ test('T52 FilesToModify_GitColgado_ElRespaldoTieneTopeTotal: con git colgado, el
   // lo que no se pudo mirar no se da por inventado
   assert.strictEqual(r.code, 0, r.out);
 });
+
+test('lint: con un Node más viejo que el piso y sin el Node del arnés, revisa igual y no rechaza el commit', () => {
+  // el pre-commit de cada repo de historias rechaza con cualquier salida distinta de 0: la guarda del piso no puede
+  // convertir un problema de instalación en «hay stories que el arnés no puede leer»
+  const root = mkRepo('lint-node-viejo-');
+  const f = story(root, 'specs/story-1.1-sana.md', ['epic: 1', 'story: "1.1"', 'status: draft']);
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'lint-node-viejo-home-'));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_NODE_FLOOR_FAKE_VERSION: 'v18.20.4' };
+  for (const k of ['TYCON_HOME', 'TYCON_GUIDES_DIR', 'TYCON_NODE_FLOOR_RELAUNCHED']) delete env[k];
+  let r;
+  try { r = { code: 0, out: execFileSync('node', [LINT, f], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env }) }; } catch (e) { r = { code: e.status ?? 1, out: `${e.stdout || ''}${e.stderr || ''}` }; }
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /1 revisadas/, 'tiene que haber revisado la historia, no salido antes');
+});
