@@ -1386,12 +1386,14 @@ function otherProjectStalled(home, stalled, sessions, now) {
 
 // Las cerradas por Claude Code que NO abrió ni relanzó la coordinación, por su id corto: una abierta a mano, o de otro
 // proyecto, no es trabajo suyo. Se reconocen por su renglón en el registro de `open` y `relaunch` (`launched.json`):
-// mismo nombre y misma carpeta que guardó Claude Code de la sesión. Sin poder mirarlo (el registro o el archivo de la
-// sesión no se leen), se anuncian todas, como antes: callar una cerrada de la coordinación sería peor que una de más.
+// mismo nombre y misma carpeta que guardó Claude Code de la sesión. Sin poder mirarlo (el registro no está o no se lee,
+// o el archivo de la sesión no se lee), se anuncian todas, como antes: callar una cerrada de la coordinación sería peor que una de más.
 function retiredNotCoordinated(home, retired) {
   if (!retired.length) return new Set();
   let rows;
   let jobInfo;
+  // un registro que no está no dice que ninguna sea suya: se anuncian todas, igual que con uno ilegible
+  if (!fs.existsSync(launchedFile(home))) return new Set();
   try { rows = readLaunched(home); ({ jobInfo } = require(path.join(__dirname, '..', 'lib', 'claude-retired.js'))); } catch { return new Set(); }
   const out = new Set();
   for (const x of retired) {

@@ -3443,6 +3443,18 @@ test('A331 T1 Cerrada_SoloLasDeLaCoordinacion_DespiertanYSeNombran: la abierta a
   } finally { restore(); }
 });
 
+// 🔴 Falla con: sin launched.json (nunca se anotó, o se borró) el registro se lee vacío y se callan todas las cerradas,
+// también las que abrió la coordinación: un registro que no está no dice que ninguna sea suya.
+test('A331 T3 Cerrada_SinRegistro_SeAnuncian: sin launched.json, las cerradas se anuncian como antes', () => {
+  const { t, vuelta, restore } = ownerWaitLab();
+  try {
+    retiredBg(t, 'dddd4444', 'SinRegistro', repoWithRemote(t, 'arnes', 'https://github.com/acme/arnes.git'));
+    assert.ok(!fs.existsSync(path.join(C.coordinationDir(t.home), 'launched.json')));
+    const lines = vuelta(1);
+    assert.ok(lines.some((l) => /SinRegistro: la cerró Claude Code/.test(l)), lines.join(' | '));
+  } finally { restore(); }
+});
+
 // 🔴 Falla con: el aviso de cada turno dice la trabada y no la anota como dicha: owner-wait la repite y el turno
 // siguiente la vuelve a nombrar.
 test('A331 T2 AvisoDelTurno_LoDichoQuedaAnotado: una trabada que nombró el aviso del turno no la repiten owner-wait ni el turno siguiente', () => {
