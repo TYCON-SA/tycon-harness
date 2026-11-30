@@ -661,7 +661,9 @@ test('T20 2.79-Inicio_MaquinasSinConfirmar_Cargando_NoDiceNoMedido @story-2.79 @
   assert.ok(t.startsWith('cargando'), `la ficha está cargando, no gris: ${t.slice(0, 40)}`);
   assert.doesNotMatch(t, /no medido|buzón/i);
   assert.match(cargando, /<meta http-equiv="refresh" content="\d+">/, 'Inicio se recarga sola mientras carga');
-  const leido = pagina(modeloCompleto({ generado: Date.parse('2026-10-15T11:58:00Z') }));
+  // la hora es la de la lectura del buzón (`leido`), la que guardan las corridas
+  const t0 = Date.parse('2026-10-15T11:58:00Z');
+  const leido = pagina(modeloCompleto({ generado: t0, corridas: leida({ lista: [{ maquina: 'maq-x-12345678', inicio: '2026-10-15T08:00:00Z' }], leido: t0 }) }));
   assert.match(tarjetaDe(leido, 'Máquinas por confirmar con ejecuciones'), /leído <time datetime="2026-10-15T11:58:00\.000Z" data-forma="hora">11:58 UTC<\/time>/);
   assert.doesNotMatch(leido, /<meta http-equiv="refresh"/, 'leído, ya no se recarga');
 });

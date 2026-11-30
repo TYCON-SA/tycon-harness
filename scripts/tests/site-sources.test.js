@@ -839,13 +839,14 @@ test('UltimaFoto_PatronConCaracteresDeExpresion_SeLeeTalCual', () => {
  * lectura del espejo y las fichas son de mentira y cuentan sus llamadas. La bajada guarda las opciones que recibió; una
  * pasada `'falla'` se cae a mitad, sin contar lo que escribió.
  */
-function fuentesConMemoria({ raiz, dataDir, pasadas, ahora, version = 'v1' }) {
+function fuentesConMemoria({ raiz, dataDir, pasadas, ahora, version = 'v1', esperaArmadoMs }) {
   const cuenta = { bajadas: [], resumir: 0, leerEspejo: 0, fichas: 0 };
   let i = 0;
   const nube = { PROVEEDORES_DE_BUZON: ['azure-blob'], bajarBuzon: async (o) => { cuenta.bajadas.push(o); const p = pasadas[Math.min(i, pasadas.length - 1)]; i += 1; if (p === 'falla') throw new Error('el hilo se quedó sin memoria'); return { codigo: 0, res: { estado: 'bajado', completo: true, sin_tiempo: 0, ...p } }; } };
   const v = validarConfiguracion(H.envBase({ SITE_MAILBOX_SAS: H.sas() }));
   const f = crearFuentes({
     cfg: { ...v.cfg, operationsRepo: path.join(raiz, 'ops.git'), dataDir }, dataDir, log: () => {}, nubes: [nube], ahora, version,
+    ...(Number.isFinite(esperaArmadoMs) ? { esperaArmadoMs } : {}),
     resumir: async () => { cuenta.resumir += 1; return { resumidas: 0, fallidas: 0 }; },
     leerEspejo: async () => { cuenta.leerEspejo += 1; return { corridas: { estado: 'medido', codigo: null, fecha: null, lista: [{ maquina: 'maq-a', carpeta: 'maq-a', inicio: '2026-10-15T10:00:00Z', producto: 'p' }] }, informados: { maquinas: {}, uniones: { schema: 1, carpetas: {}, regeneradas: {} } } }; },
     calcularFichasEn: async () => { cuenta.fichas += 1; return { lista: [], ocultas: 0 }; },
@@ -1195,6 +1196,30 @@ test('A270 Corridas_GuardanCuandoSeLeyo_YLaPasadaFallidaNoLoCambia — el moment
     await f.refrescar();
     const m = f.modelo();
     assert.strictEqual(m.corridas.estado, 'medido', 'la pasada que falló sirve la lectura anterior');
+    assert.strictEqual(m.corridas.leido, T0, 'con el momento de esa lectura, no el de ahora');
+    assert.ok(m.generado > T0, 'el modelo sí se armó de nuevo');
+  } finally { fs.rmSync(dataDir, { recursive: true, force: true }); fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+// La pasada salteada: con el armado de Ejecuciones en curso, la bajada no corre y se sirve la lectura anterior.
+// 🔴 Falla con: esa lectura con el momento de ahora (o sin el suyo), y la ficha de máquinas diciendo «leído <ahora>».
+test('Corridas_PasadaSalteadaPorElArmado_ConservaCuandoSeLeyo — la lectura anterior, con su momento', async () => {
+  const raiz = tmp('site-a270b-repo-');
+  const dataDir = tmp('site-a270b-');
+  try {
+    repoConHilos(raiz);
+    let t = T0;
+    let arma = false;
+    const { f, cuenta } = fuentesConMemoria({ raiz, dataDir, pasadas: [{ bajados: 3 }], ahora: () => t, esperaArmadoMs: 30 });
+    f.alArmar(() => arma);
+    await f.refrescar();
+    assert.strictEqual(f.modelo().corridas.leido, T0, 'la lectura buena guarda su momento');
+    arma = true;
+    t = T0 + 30 * HORA;
+    await f.refrescar();
+    assert.strictEqual(cuenta.bajadas.length, 1, 'con el armado en curso, la pasada no baja');
+    const m = f.modelo();
+    assert.strictEqual(m.corridas.estado, 'medido', 'se sirve la lectura anterior');
     assert.strictEqual(m.corridas.leido, T0, 'con el momento de esa lectura, no el de ahora');
     assert.ok(m.generado > T0, 'el modelo sí se armó de nuevo');
   } finally { fs.rmSync(dataDir, { recursive: true, force: true }); fs.rmSync(raiz, { recursive: true, force: true }); }
