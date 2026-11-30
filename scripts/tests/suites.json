@@ -5746,6 +5746,12 @@
       "requiere": []
     },
     {
+      "__nota": "A80: el instalador de Windows corre las suites rápidas del .sh por quick-suite-run.js, menos story-gate (en Windows tarda unos 128 s; corre en la CI de Windows), y con -Check no corren. Lee los dos instaladores como texto; menos de 1 segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/installer-ps1-quick-suites.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "A313: la salud compila los hooks de Node en un solo proceso (en Windows, de a uno eran ~14 s); un hook roto sigue siendo falla con el mensaje de node --check, y un módulo ES sano no lo es. Archivos de juguete en una carpeta temporal; menos de 1 segundo.",
       "raiz": "arnes",
       "ruta": "tests/health-one-go.test.js",
