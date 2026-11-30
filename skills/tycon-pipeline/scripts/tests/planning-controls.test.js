@@ -870,3 +870,29 @@ test('T67 MoverDeCodex_QueNoApruebaOQueValida_Pasa @story-8.324 @ac-1', (t) => {
   assert.ok(!r.some((x) => x && x.block), `aprobado con su validación: ${JSON.stringify(r)}`);
   void pa;
 });
+
+// ── A317, vuelta 1 de la revisión ─────────────────────────────────────────────────────────────────────────────────
+test('T68 MoverDeCodex_RutasRelativasALaCarpetaDelParche: el informe del mismo parche se encuentra aunque el gancho corra desde otra carpeta', (t) => {
+  const d = repo(t);
+  const sub = path.join(d, 'sub');
+  fs.mkdirSync(sub);
+  escribir(path.join(d, 'docs', 'borrador.md'), '---\nmetodo: sin-bmad\nproceso: x\nescrito_por: agente-a\nestado: borrador\n---\n');
+  const r = porParche(sub, '*** Begin Patch\n*** Add File: ../specs/planning-artifacts/val.md\n+---\n+validado_por: agente-b\n+---\n*** Update File: ../docs/borrador.md\n*** Move to: ../specs/planning-artifacts/prd.md\n@@\n-estado: borrador\n+estado: aprobado\n+validacion: specs/planning-artifacts/val.md\n*** End Patch');
+  assert.ok(!r.some((x) => x && x.block), JSON.stringify(r));
+  // y sin el informe, la misma mudanza frena: el texto del origen se arma con su sección del parche
+  const s = porParche(sub, '*** Begin Patch\n*** Update File: ../docs/borrador.md\n*** Move to: ../specs/planning-artifacts/prd.md\n@@\n-estado: borrador\n+estado: aprobado\n*** End Patch');
+  assert.ok(s.some((x) => x && x.block), JSON.stringify(s));
+});
+
+test('T69 MoverDeCodex_DeLaSalidaDeBmad6ASpecs_ConElInformeQueNombraElOrigen_Pasa', (t) => {
+  const d = repo(t);
+  const prd = '---\nmetodo: bmad\nproceso: x\nescrito_por: agente-a\nestado: aprobado\nvalidacion: specs/planning-artifacts/prd-validation-report.md\n---\n';
+  escribir(path.join(d, '_bmad-output', 'planning-artifacts', 'prd.md'), prd);
+  escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validation-report.md'), cabecera({ validationTarget: '_bmad-output/planning-artifacts/prd.md' }));
+  const r = porParche(d, '*** Begin Patch\n*** Update File: _bmad-output/planning-artifacts/prd.md\n*** Move to: specs/planning-artifacts/prd.md\n*** End Patch');
+  assert.ok(!r.some((x) => x && x.block), JSON.stringify(r));
+  // un informe de otro documento sigue frenando
+  escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validation-report.md'), cabecera({ validationTarget: '_bmad-output/planning-artifacts/otro.md' }));
+  const s = porParche(d, '*** Begin Patch\n*** Update File: _bmad-output/planning-artifacts/prd.md\n*** Move to: specs/planning-artifacts/prd.md\n*** End Patch');
+  assert.ok(s.some((x) => x && x.block && /otro documento/.test(x.block)), JSON.stringify(s));
+});
