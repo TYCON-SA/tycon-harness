@@ -640,7 +640,8 @@ test('T5 Proponer_PoliticaPideMas_DejaElPedidoYLoDice @story-2.39 @ac-3 @ac-5', 
 test('T6 Proponer_CompletarFalla_DiceLoQueQuedo @story-2.39 @ac-7', { skip: SIN_BACKEND }, async () => {
   const casos = {
     'el completar contesta 409': (m) => { m.api.st.fallarCompletar = 409; },
-    'el pedido sigue activo al vencer el plazo': (m) => { m.api.st.completarTarde = true; },
+    // y la plataforma no deja prenderle el completar automático: queda abierto, y se dice
+    'el pedido sigue activo al vencer el plazo': (m) => { m.api.st.completarTarde = true; m.api.st.permitirAutoCompletar = true; m.api.st.fallarAutoCompletar = 403; },
     'el voto falla': (m) => { m.api.st.fallarVoto = 403; },
     'la evaluación no se puede leer': (m) => { m.api.st.fallarEvaluacion = 500; },
   };
@@ -660,9 +661,31 @@ test('T6 Proponer_CompletarFalla_DiceLoQueQuedo @story-2.39 @ac-7', { skip: SIN_
       if (nombre === 'el voto falla') assert.match(res.message, /sin aprobar|no pudo aprobarlo/, nombre);
       else assert.match(res.message, /aprobado/, nombre);
       assert.strictEqual(m.r.ref('refs/heads/main'), puntaAntes, `${nombre}: main sin mover`);
-      assert.ok(llamadasA(m, 'PUT', /reviewers/).length <= 1 && m.api.llamadas.filter((l) => l.method === 'PATCH').length <= 1, `${nombre}: no repite nada`);
+      assert.ok(llamadasA(m, 'PUT', /reviewers/).length <= 1 && m.api.llamadas.filter((l) => l.method === 'PATCH' && !(l.cuerpo && l.cuerpo.autoCompleteSetBy)).length <= 1, `${nombre}: no repite nada`);
     } finally { await m.cerrar(); }
   }
+});
+
+// A287 (29/11): el pedido de decisiones 7271 quedó aprobado por el sitio y abierto: la plataforma tardó más que la espera
+// en completarlo, y el sitio dijo «No se pudo enviar». Ahora le deja prendido el completar automático, que lo cierra
+// cuando la plataforma termine, sin saltear ninguna política.
+test('T6b A287-Aplicar_CompletarQueTarda_QuedaConCierreAutomatico — aprobado y todavía activo: se completa solo, sin decir que no se pudo', { skip: SIN_BACKEND }, async () => {
+  const m = await montar();
+  try {
+    m.api.st.politicas = [votoDelAutorCuenta(m.api)];
+    dejarCompletar(m);
+    m.api.st.permitirAutoCompletar = true;
+    m.api.st.completarTarde = true;
+    const pausas = [];
+    const res = await proponer(aplicando(m, { esperar: async (ms) => { pausas.push(ms); } }));
+    assert.deepStrictEqual([res.ok, res.codigo, res.autoCompletar], [true, 'no_aplica_solo', true], textoDe(res));
+    assert.match(res.message, /entra solo cuando termine/, 'dice que entra solo');
+    assert.ok(!/no se pudo|quedó abierto/i.test(res.message), res.message);
+    assert.ok(res.enlace && res.message.includes(res.enlace), res.message);
+    assert.strictEqual(m.api.st.pedidos[0].autoCompleteSetBy.id, m.api.st.pedidos[0].createdBy.id, 'con la identidad del sitio');
+    assert.deepStrictEqual(m.api.prohibidas(), [], 'sin saltear políticas');
+    assert.ok(pausas.length >= 1, 'antes esperó a que se completara');
+  } finally { await m.cerrar(); }
 });
 
 test('T7 Proponer_GitHubEncendido_MergeDirectoOAutoMerge @story-2.39 @ac-5 — en GitHub, sin voto: merge directo si el repo lo deja, si no auto-merge', { skip: SIN_BACKEND }, async () => {
