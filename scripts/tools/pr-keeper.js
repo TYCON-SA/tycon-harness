@@ -25,11 +25,18 @@
  *   ci-red     sus comprobaciones de la punta están en rojo
  *   codeql     su análisis de seguridad está en rojo
  * Las caídas de la cola y los listos sin encolar ya salen en cada turno de la coordinadora: no se repiten acá. Un aviso
- * sale una vez por `<repo>#<número>:<causa>@<punta>`; una punta nueva con la misma causa es otra noticia.
+ * sale una vez por `<repo>#<número>:<causa>@<punta>`; una punta nueva con la misma causa es otra noticia. Cada aviso es un
+ * archivo en `notices/` hasta que el turno de la coordinadora lo entrega: de a 20 por turno, y lo que no entró sale en el
+ * siguiente, nunca se pierde.
  *
- * UNO POR MÁQUINA: `run` anota su proceso en `keeper.json` y, con otro cuidador vivo, sale sin hacer nada. Lo lanza la
- * coordinadora confirmada, de fondo (su turno le dice el comando cuando no corre), y termina solo cuando la máquina lleva
- * tres vueltas seguidas sin coordinadora confirmada y viva.
+ * LO QUE NO PUDO LEER también se avisa, una vez mientras siga igual: una vuelta sin foto nueva (la lectura se cayó o no
+ * terminó) no procesa la foto vieja como de ahora; un repo que la lectura no trae, o cuya plataforma no lista pedidos, se
+ * nombra. Callar se leería como «no hay nada».
+ *
+ * UNO POR MÁQUINA: `run` toma el puesto de la máquina de una vez (`keeper.lock`, creado con un enlace que falla si ya
+ * existe) y, con el puesto de otro proceso vivo, sale sin hacer nada; el de un proceso muerto lo toma. Su latido va en
+ * `keeper.json`. Lo lanza la coordinadora confirmada, de fondo (su turno le dice el comando cuando no corre), y termina
+ * solo cuando la máquina lleva tres vueltas seguidas sin coordinadora confirmada y viva.
  *
  *   run [--interval <s>]   una vuelta cada <s> segundos (540) hasta que no haya coordinadora
  *   once                   una vuelta y termina
@@ -52,14 +59,16 @@ const vencidoMs = (intervaloS) => (2 * intervaloS + 300) * 1000;
 const CERRADO_DIAS = 7;
 // las vueltas seguidas sin coordinadora que lo terminan
 const SIN_COORDINADORA_MAX = 3;
-// los avisos que esperan a la coordinadora: los más viejos se caen
-const PENDIENTES_MAX = 20;
+// los avisos que entrega cada turno de la coordinadora; los demás esperan al siguiente
+const POR_TURNO = 20;
 const DIA_MS = 24 * 3600000;
 
 const dirDe = (home) => path.join(stateDir(home), 'pr-keeper');
 const latidoDe = (home) => path.join(dirDe(home), 'keeper.json');
 const prsDe = (home) => path.join(dirDe(home), 'prs');
-const avisosDe = (home) => path.join(dirDe(home), 'notices.json');
+const avisosDe = (home) => path.join(dirDe(home), 'notices');
+const enviadosDe = (home) => path.join(dirDe(home), 'sent.json');
+const puestoDe = (home) => path.join(dirDe(home), 'keeper.lock');
 const fotoDe = (home) => path.join(stateDir(home), 'stuck-prs-photo.json');
 
 const claveDe = (repo) => [repo.org, repo.project, repo.repo].filter((v) => v != null && v !== '').join('/');
@@ -77,6 +86,34 @@ function escribirJson(archivo, valor) {
   fs.renameSync(tmp, archivo);
 }
 const procesoVivo = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+const unico = () => `${process.pid}.${process.hrtime.bigint()}`;
+const duenoDelPuesto = (home) => { try { const n = Number(fs.readFileSync(puestoDe(home), 'utf8').trim()); return Number.isInteger(n) && n > 0 ? n : 0; } catch { return null; } };
+
+/**
+ * Toma el puesto de la máquina para `pid`, de una vez: un enlace al archivo del puesto falla si ya existe, así que de
+ * dos que lo intentan a la vez gana uno. El de un proceso muerto se aparta y se toma; si al apartarlo resulta que ya era
+ * de otro (lo tomó entre medio), se devuelve. true si el puesto queda de `pid`.
+ */
+function reserve({ home = os.homedir(), pid = process.pid, vivo = procesoVivo } = {}) {
+  const puesto = puestoDe(home);
+  fs.mkdirSync(dirDe(home), { recursive: true });
+  for (let intento = 0; intento < 3; intento++) {
+    const tmp = `${puesto}.${unico()}.tmp`;
+    fs.writeFileSync(tmp, String(pid));
+    try { fs.linkSync(tmp, puesto); return true; } catch (e) { if (e.code !== 'EEXIST') throw e; } finally { fs.rmSync(tmp, { force: true }); }
+    const dueno = duenoDelPuesto(home);
+    if (dueno === null) continue;
+    if (dueno === pid) return true;
+    if (dueno && vivo(dueno)) return false;
+    const apartado = `${puesto}.${unico()}.muerto`;
+    try { fs.renameSync(puesto, apartado); } catch { continue; }
+    let era = null;
+    try { era = Number(fs.readFileSync(apartado, 'utf8').trim()); } catch { /* ilegible: se toma igual */ }
+    if (era !== null && era !== dueno) { try { fs.linkSync(apartado, puesto); } catch { /* ya lo tiene otro */ } fs.rmSync(apartado, { force: true }); return false; }
+    fs.rmSync(apartado, { force: true });
+  }
+  return false;
+}
 
 /**
  * El cuidador vivo de esta máquina: `{ pid, beatAt, interval }`, o null. Vivo es con su proceso en pie y un latido de
@@ -164,20 +201,43 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
   const problems = [];
   const declarados = SPN.reposDelArnes(tree);
   if (declarados.problema) return { ok: false, problems: [declarados.problema], open: 0, closed: 0, notices: 0 };
-  try { await (refresh || ((t) => SPN.refrescar(t, home)))(tree); } catch (e) { problems.push(`la lectura se cayó (${(e && e.message) || e})`); }
-  const foto = leerJson(fotoDe(home));
-  if (!foto || !foto.lecturas) return { ok: false, problems: [...problems, 'sin foto de la lectura'], open: 0, closed: 0, notices: 0 };
-  const avisos = leerJson(avisosDe(home)) || {};
-  const enviados = avisos.sent && typeof avisos.sent === 'object' ? avisos.sent : {};
-  const pendientes = Array.isArray(avisos.pending) ? avisos.pending : [];
+  const leido = leerJson(enviadosDe(home));
+  const enviados = leido && typeof leido === 'object' && !Array.isArray(leido) ? leido : {};
   const vigentes = new Set();
+  let nuevos = 0;
+  // un aviso nuevo, una vez mientras siga vigente: su archivo espera en notices/ hasta que lo entrega la coordinadora
+  const avisar = (k, linea) => {
+    vigentes.add(k);
+    if (enviados[k]) return;
+    escribirJson(path.join(avisosDe(home), `${String(now).padStart(15, '0')}-${String(nuevos).padStart(4, '0')}-${unico()}.json`), { key: k, line: linea });
+    enviados[k] = new Date(now).toISOString();
+    nuevos += 1;
+  };
+  const cerrar = (r) => {
+    // lo que no pudo leer, a la coordinadora: una vez mientras diga lo mismo
+    if (problems.length) {
+      const texto = limpio(problems.join(' · '), 400);
+      try { avisar(`lectura:${texto}`, `el cuidador de pedidos no pudo leer: ${texto}`); } catch (e) { problems.push(`no pude guardar un aviso (${e.code || e.message})`); }
+    }
+    // lo enviado que ya no está vigente se olvida: si vuelve, es otra noticia
+    try { escribirJson(enviadosDe(home), Object.fromEntries(Object.entries(enviados).filter(([k]) => vigentes.has(k)))); } catch (e) { problems.push(`no pude guardar los avisos enviados (${e.code || e.message})`); }
+    return { ok: problems.length === 0, problems, notices: nuevos, ...r };
+  };
+  const inicio = Date.now();
+  try { await (refresh || ((t) => SPN.refrescar(t, home)))(tree); } catch (e) { problems.push(`la lectura se cayó (${limpio((e && e.message) || e, 160)})`); }
+  const foto = leerJson(fotoDe(home));
+  // una foto de antes de esta vuelta es la de otra: no se procesa como de ahora
+  if (!foto || !foto.lecturas || !(Date.parse(foto.at) >= inicio - 1000)) {
+    problems.push('la lectura de esta vuelta no se hizo (sin foto nueva): no doy por visto ningún pedido');
+    return cerrar({ open: 0, closed: 0 });
+  }
   let abiertos = 0;
   let cerrados = 0;
-  let nuevos = 0;
   for (const repo of declarados.repos) {
     const clave = claveDe(repo);
     const r = foto.lecturas[clave];
-    if (!r || r.reason === 'no_soportado') continue;
+    if (!r) { problems.push(`${limpio(repo.repo, 60)}: la lectura no lo trae`); continue; }
+    if (r.reason === 'no_soportado') { problems.push(`${limpio(repo.repo, 60)}: su plataforma no lista pedidos, no lo miro`); continue; }
     if (!r.ok || !Array.isArray(r.value)) { problems.push(`${limpio(repo.repo, 60)}: ${limpio(r.detail || r.reason, 160)}`); continue; }
     const guardados = guardadosDe(home, clave);
     const vistos = new Set();
@@ -188,12 +248,7 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
       escribirJson(archivoDe(home, clave, p.number), e);
       abiertos += 1;
       for (const causa of e.causes) {
-        const k = `${clave}#${e.number}:${causa}@${e.head}`;
-        vigentes.add(k);
-        if (enviados[k]) continue;
-        enviados[k] = new Date(now).toISOString();
-        pendientes.push({ key: k, line: lineaDe(repo, p, causa), at: enviados[k] });
-        nuevos += 1;
+        try { avisar(`${clave}#${e.number}:${causa}@${e.head}`, lineaDe(repo, p, causa)); } catch (err) { problems.push(`no pude guardar un aviso (${err.code || err.message})`); }
       }
     }
     // los que ya no están abiertos: entraron o se cerraron. Se lee cada uno; si no se puede, sigue como estaba
@@ -212,18 +267,25 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
       } else if (estado !== 'open') problems.push(`pedido ${Number(n)} (${limpio(repo.repo, 60)}): no pude leer si entró (${limpio((x && (x.detail || x.reason)) || 'sin estado', 120)})`);
     }
   }
-  // lo enviado de pedidos o puntas que ya no tienen esa causa se olvida: si vuelve con otra punta, es otra noticia
-  const sent = Object.fromEntries(Object.entries(enviados).filter(([k]) => vigentes.has(k)));
-  try { escribirJson(avisosDe(home), { pending: pendientes.slice(-PENDIENTES_MAX), sent }); } catch (e) { problems.push(`no pude guardar los avisos (${e.code || e.message})`); }
-  return { ok: problems.length === 0, problems, open: abiertos, closed: cerrados, notices: nuevos };
+  return cerrar({ open: abiertos, closed: cerrados });
 }
 
-/** Los avisos que esperan a la coordinadora, y los da por entregados: `[renglón]`. */
+/**
+ * Los avisos que esperan a la coordinadora, los más viejos primero y de a 20: los entrega y borra sólo esos. Si quedan
+ * más, un renglón lo dice y salen en el turno siguiente. `[renglón]`.
+ */
 function takeNotices({ home = os.homedir() } = {}) {
-  const a = leerJson(avisosDe(home));
-  if (!a || !Array.isArray(a.pending) || !a.pending.length) return [];
-  escribirJson(avisosDe(home), { ...a, pending: [] });
-  return a.pending.map((x) => String(x.line || '')).filter(Boolean);
+  let nombres = [];
+  try { nombres = fs.readdirSync(avisosDe(home)).filter((f) => f.endsWith('.json')).sort(); } catch { return []; }
+  const lineas = [];
+  for (const f of nombres.slice(0, POR_TURNO)) {
+    const x = leerJson(path.join(avisosDe(home), f));
+    if (x && typeof x.line === 'string' && x.line) lineas.push(x.line);
+    fs.rmSync(path.join(avisosDe(home), f), { force: true });
+  }
+  const quedan = nombres.length - Math.min(nombres.length, POR_TURNO);
+  if (quedan > 0) lineas.push(`(+${quedan} avisos más del cuidador: salen en el próximo turno)`);
+  return lineas;
 }
 
 /**
@@ -247,15 +309,18 @@ function latir(home, intervalo, extra = {}) {
 
 /** El bucle de la máquina. `{ code, text }`. `coordinadora`, `vuelta`, `sleep` y `vueltas` se pasan en las pruebas. */
 async function run({ home = os.homedir(), intervalo = INTERVALO_S, coordinadora, vuelta = (h) => pass({ home: h }), sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)), vueltas = Infinity } = {}) {
-  const otro = alive({ home });
-  if (otro && otro.pid !== process.pid) return { code: 0, text: `ya hay un cuidador en esta máquina (proceso ${otro.pid}): no lanzo otro` };
+  if (!reserve({ home })) return { code: 0, text: `ya hay un cuidador en esta máquina (proceso ${duenoDelPuesto(home) || 'sin leer'}): no lanzo otro` };
   const hayCoordinadora = coordinadora || (() => Boolean(require(path.join(__dirname, 'coordination.js')).confirmedCoordinator(home)));
   latir(home, intervalo, { startedAt: new Date().toISOString() });
-  const soltar = () => { try { const k = leerJson(latidoDe(home)); if (k && k.pid === process.pid) fs.rmSync(latidoDe(home), { force: true }); } catch { /* vence solo */ } };
+  const soltar = () => {
+    try { const k = leerJson(latidoDe(home)); if (k && k.pid === process.pid) fs.rmSync(latidoDe(home), { force: true }); } catch { /* vence solo */ }
+    try { if (duenoDelPuesto(home) === process.pid) fs.rmSync(puestoDe(home), { force: true }); } catch { /* lo toma el próximo */ }
+  };
   process.once('SIGTERM', () => { soltar(); process.exit(0); });
   let sinCoordinadora = 0;
   try {
     for (let i = 0; i < vueltas; i++) {
+      if (duenoDelPuesto(home) !== process.pid) return { code: 0, text: 'otro proceso tomó el puesto del cuidador: termino' };
       const r = await vuelta(home);
       latir(home, intervalo, { lastPass: { at: new Date().toISOString(), ok: r.ok, problems: r.problems.slice(0, 5), open: r.open, notices: r.notices } });
       let hay = false;
@@ -304,5 +369,5 @@ function main(argv) {
   return Promise.resolve(2);
 }
 
-module.exports = { alive, causesOf, lineaDe, pass, takeNotices, prState, run, status, statusText, dirDe, archivoDe, INTERVALO_S };
+module.exports = { reserve, alive, causesOf, lineaDe, pass, takeNotices, prState, run, status, statusText, dirDe, archivoDe, INTERVALO_S };
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { process.stderr.write(`pr-keeper: ${(e && e.message) || e}\n`); process.exit(1); });

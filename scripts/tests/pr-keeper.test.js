@@ -147,9 +147,63 @@ test('PrKeeper_PrState_OnlyFromALiveKeeperThatSawItRecently', async () => {
 
 test('PrKeeper_Run_OnePerMachine', async () => {
   const w = mundo();
-  cuidadorVivo(w, { pid: process.ppid });
+  // el puesto lo tiene otro proceso vivo: aunque todavía no haya latido, no se lanza otro
+  assert.strictEqual(K.reserve({ home: w.home, pid: process.ppid }), true);
   const r = await K.run({ home: w.home, vuelta: async () => { throw new Error('no debía dar vueltas'); }, coordinadora: () => true, vueltas: 1 });
   assert.match(r.text, new RegExp(`ya hay un cuidador en esta máquina \\(proceso ${process.ppid}\\)`));
+});
+
+test('PrKeeper_Reserve_IsAtomicAndTakesOverADeadOne', () => {
+  const w = mundo();
+  assert.strictEqual(K.reserve({ home: w.home, pid: process.pid }), true, 'el primero lo toma');
+  assert.strictEqual(K.reserve({ home: w.home, pid: process.ppid }), false, 'el segundo, con el primero vivo, no');
+  assert.strictEqual(K.reserve({ home: w.home, pid: process.ppid, vivo: () => false }), true, 'el del puesto murió: lo toma');
+  assert.strictEqual(K.reserve({ home: w.home, pid: process.pid }), false, 'y ya es del segundo');
+});
+
+test('PrKeeper_StaleRefresh_IsAFailedReadNotACurrentOne', async () => {
+  const w = mundo();
+  // una foto vieja con el pedido 7 abierto, y una lectura que no deja foto nueva: no se procesa como de ahora
+  fs.mkdirSync(stateDir(w.home), { recursive: true });
+  fs.writeFileSync(path.join(stateDir(w.home), 'stuck-prs-photo.json'), JSON.stringify({ at: new Date(Date.now() - 20 * 60000).toISOString(), repos: [REPO],
+    lecturas: { [REPO]: { ok: true, value: [pr(7, { mergeState: 'conflict' })] } } }));
+  for (const refresh of [async () => {}, async () => { throw new Error('GitHub no contesta'); }]) {
+    const r = await K.pass({ home: w.home, tree: w.tree, refresh, readOne: sinLeer });
+    assert.strictEqual(r.ok, false);
+    assert.match(r.problems.join(' · '), /la lectura de esta vuelta no se hizo/);
+    assert.strictEqual(r.open, 0);
+    assert.ok(!fs.existsSync(K.archivoDe(w.home, REPO, 7)), 'no lo da por visto ahora');
+  }
+  // un aviso por cada falla distinta (la segunda dice además por qué se cayó), y la misma no se repite
+  const avisos = K.takeNotices({ home: w.home });
+  assert.strictEqual(avisos.length, 2, avisos.join('\n'));
+  for (const a of avisos) assert.match(a, /el cuidador de pedidos no pudo leer: .*la lectura de esta vuelta no se hizo/);
+  assert.match(avisos[1], /la lectura se cayó \(GitHub no contesta\)/);
+  await K.pass({ home: w.home, tree: w.tree, refresh: async () => {}, readOne: sinLeer });
+  assert.strictEqual(K.takeNotices({ home: w.home }).length, 1, 'vuelve la primera falla después de otra distinta: es otra noticia');
+});
+
+test('PrKeeper_Notices_NeverDroppedOverTwenty', async () => {
+  const w = mundo();
+  const muchos = Array.from({ length: 25 }, (_, i) => pr(100 + i, { mergeState: 'conflict' }));
+  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, muchos), readOne: sinLeer });
+  const primero = K.takeNotices({ home: w.home });
+  assert.strictEqual(primero.length, 21, primero.join('\n'));
+  assert.match(primero[20], /\(\+5 avisos más del cuidador: salen en el próximo turno\)/);
+  const segundo = K.takeNotices({ home: w.home });
+  assert.strictEqual(segundo.length, 5, segundo.join('\n'));
+  assert.deepStrictEqual(K.takeNotices({ home: w.home }), []);
+});
+
+test('PrKeeper_RepoWithoutReading_SaysSo', async () => {
+  const w = mundo();
+  const sinRepo = async () => { fs.mkdirSync(stateDir(w.home), { recursive: true }); fs.writeFileSync(path.join(stateDir(w.home), 'stuck-prs-photo.json'), JSON.stringify({ at: new Date().toISOString(), repos: [], lecturas: {} })); };
+  const r1 = await K.pass({ home: w.home, tree: w.tree, refresh: sinRepo, readOne: sinLeer });
+  assert.strictEqual(r1.ok, false);
+  assert.match(r1.problems.join(' · '), /harness: la lectura no lo trae/);
+  const noSoportado = async () => { fs.writeFileSync(path.join(stateDir(w.home), 'stuck-prs-photo.json'), JSON.stringify({ at: new Date().toISOString(), repos: [REPO], lecturas: { [REPO]: { ok: false, reason: 'no_soportado', detail: 'x' } } })); };
+  const r2 = await K.pass({ home: w.home, tree: w.tree, refresh: noSoportado, readOne: sinLeer });
+  assert.match(r2.problems.join(' · '), /harness: su plataforma no lista pedidos, no lo miro/);
 });
 
 test('PrKeeper_Run_EndsAfterThreePassesWithoutCoordinator', async () => {

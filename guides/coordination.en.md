@@ -624,7 +624,10 @@ and what it sees on each request.
   closed. Without a live keeper, all three read as before.
 - **What it reports.** A request that conflicts with its target, that is behind its target, whose checks are red, or
   whose security analysis is red. Each notice says what to do and is reported once per request, cause
-  and head. It reaches the coordinator's turn. Queue drops and ready requests nobody queued are reported as before.
+  and head. It reaches the coordinator's turn, 20 at a time; the rest come in the next turn. Queue drops and ready
+  requests nobody queued are reported as before.
+- **What it could not read is reported too.** A pass without a new reading does not mark any request as seen, and a
+  repo that could not be read is named. Silence would read as «nothing to report».
 - **It does not queue or merge.** It keeps the existing requeue: once per head, a request that had already asked to go
   in (it dropped out of the queue or had auto-merge) and was left out after a push goes back into the queue if it is
   approved, clean and green. A request that never asked to go in is never queued: queuing it for the first time is the

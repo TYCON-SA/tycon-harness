@@ -614,8 +614,10 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   Sin cuidador vivo, los tres leen como antes.
 - **Qué avisa.** Un pedido que choca con su destino, al que le falta lo último de su destino, con sus comprobaciones en
   rojo o con su análisis de seguridad en rojo. Cada aviso dice qué hacer y sale una vez por pedido, causa
-  y punta. Llega en el turno de la coordinadora. Las caídas de la cola y los listos sin encolar siguen saliendo como
-  antes.
+  y punta. Llega en el turno de la coordinadora, de a 20; lo que no entró sale en el turno siguiente. Las caídas de la
+  cola y los listos sin encolar siguen saliendo como antes.
+- **Lo que no pudo leer también se avisa.** Una vuelta sin lectura nueva no da por visto ningún pedido, y un repo que
+  no se pudo leer se nombra. Callar se leería como «no hay nada».
 - **No encola ni mezcla.** Conserva el re-encolado de siempre: vuelve a la cola, una vez por punta, un pedido que ya
   había pedido entrar (se cayó de la cola o tenía auto-merge) y quedó afuera tras un empuje, si está aprobado, limpio y
   en verde. Un pedido que nunca pidió entrar no se encola nunca: meterlo por primera vez es de la coordinadora.
