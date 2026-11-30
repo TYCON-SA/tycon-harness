@@ -277,6 +277,20 @@ function prepare({ repo, harnessRoot = ARNES, topology = null, decide, uvCheck, 
   const nuevas = preguntas.filter((p) => !Object.prototype.hasOwnProperty.call(conocidas, `${p.module}.${p.key}`));
   if (nuevas.length) return fin(1, `la 7 trae ${nuevas.length === 1 ? 'una pregunta' : 'preguntas'} que el arnés no sabe contestar: ${nuevas.map((p) => `${p.module}.${p.key}`).join(', ')}. No la adivino: va en un pedido al arnés (scripts/tools/bmad-repo-setup.js)`);
 
+  // la carpeta de salida va ANTES de la puesta a punto: la 7 la lee de _bmad/custom/config.toml al armarse y, si no la
+  // encuentra, pone la suya (_bmad-output) en la configuración base y crea esa carpeta vacía. Si la 7 falla, el archivo
+  // vuelve a como estaba: un problema no deja nada escrito
+  let customAntes;
+  try { customAntes = fs.readFileSync(customConfig); } catch (_) { customAntes = null; }
+  const volverCustom = () => {
+    const i = changed.indexOf('_bmad/custom/config.toml');
+    if (i < 0) return;
+    changed.splice(i, 1);
+    try { if (customAntes === null) fs.unlinkSync(customConfig); else fs.writeFileSync(customConfig, customAntes); } catch (_) { /* queda como lo dejó la 7 */ }
+  };
+  if (of.estado === 'falta') writeIfChanged(customConfig, `[core]\noutput_folder = "${OUTPUT_FOLDER}"\n`, changed, root);
+  else if (of.estado === 'sin-core') writeIfChanged(customConfig, `${readOrNull(customConfig).replace(/\n*$/, '\n')}\n[core]\noutput_folder = "${OUTPUT_FOLDER}"\n`, changed, root);
+
   const args = [...base];
   let tmpDir = null;
   if (preguntas.length) {
@@ -291,13 +305,15 @@ function prepare({ repo, harnessRoot = ARNES, topology = null, decide, uvCheck, 
   let s;
   try { s = run('uv', args, { cwd: root }); } finally { if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true }); }
   const informe = s.status === 0 ? parseJson(s.stdout) : undefined;
-  if (!informe || typeof informe !== 'object') return fin(1, `la puesta a punto de la 7 falló (salida ${s.status}): ${String(s.stderr || s.stdout).trim().split('\n').slice(-3).join(' · ')}`);
+  if (!informe || typeof informe !== 'object') {
+    volverCustom();
+    return fin(1, `la puesta a punto de la 7 falló (salida ${s.status}): ${String(s.stderr || s.stdout).trim().split('\n').slice(-3).join(' · ')}`);
+  }
   if (Array.isArray(informe.problems) && informe.problems.length) {
+    volverCustom();
     return fin(1, 'la 7 dijo problemas en la puesta a punto:', ...informe.problems.map((p) => `  · ${p.problem || p.message || JSON.stringify(p)}`));
   }
 
-  if (of.estado === 'falta') writeIfChanged(customConfig, `[core]\noutput_folder = "${OUTPUT_FOLDER}"\n`, changed, root);
-  else if (of.estado === 'sin-core') writeIfChanged(customConfig, `${readOrNull(customConfig).replace(/\n*$/, '\n')}\n[core]\noutput_folder = "${OUTPUT_FOLDER}"\n`, changed, root);
   const reglas = path.join(root, '_bmad', 'custom', 'rules.toml');
   writeIfChanged(reglas, withRulesBlock(readOrNull(reglas)), changed, root);
   const tema = path.join(root, '_bmad', 'custom', 'knowledge', TOPIC_FILE);

@@ -56,6 +56,8 @@ const PREGUNTAS = [
 ];
 
 // El doble de `uv run setup.py`: anota cada llamada y, si es la puesta a punto, escribe `_bmad/config.toml` como la 7.
+// Como la 7, toma la carpeta de salida de `_bmad/custom/config.toml` si ya está fijada ahí; si no, pone la suya
+// (`_bmad-output`) en la configuración base y crea la carpeta.
 function doble({ preguntas = PREGUNTAS, informe = {} } = {}) {
   const calls = [];
   const run = (cmd, args) => {
@@ -66,7 +68,10 @@ function doble({ preguntas = PREGUNTAS, informe = {} } = {}) {
     fs.mkdirSync(path.join(root, '_bmad', 'custom'), { recursive: true });
     const topo = (/repo_topology = "(\w+)"/.exec(respuestas || '') || [])[1];
     const cfg = path.join(root, '_bmad', 'config.toml');
-    if (!fs.existsSync(cfg) || topo) fs.writeFileSync(cfg, `[core]\noutput_folder = "{project-root}/_bmad-output"\n\n[modules.method]\nrepo_topology = "${topo || 'monorepo'}"\n`);
+    const custom = path.join(root, '_bmad', 'custom', 'config.toml');
+    const fijada = (/^\s*output_folder\s*=\s*"([^"]*)"/m.exec(fs.existsSync(custom) ? fs.readFileSync(custom, 'utf8') : '') || [])[1];
+    if (!fijada) fs.mkdirSync(path.join(root, '_bmad-output'), { recursive: true });
+    if (!fs.existsSync(cfg) || topo) fs.writeFileSync(cfg, `[core]\noutput_folder = "${fijada || '{project-root}/_bmad-output'}"\n\n[modules.method]\nrepo_topology = "${topo || 'monorepo'}"\n`);
     return { status: 0, stdout: JSON.stringify({ status: 'repaired', changed: true, problems: [], unmet_recommendations: [], ...informe }), stderr: '' };
   };
   return { run, calls };
@@ -108,6 +113,10 @@ test('T3 PuestaAPunto_ContestaFijoYNuncaLimpiaNiMigra: respuestas fijas, la carp
   assert.match(calls[1].respuestas, /\[modules\.method\]\s*\nrepo_topology = "monorepo"/);
   // la carpeta de salida queda fijada aparte de lo que escribe la 7 (que dice _bmad-output)
   assert.match(leer(d, '_bmad/custom/config.toml'), new RegExp(`output_folder = "${OUTPUT_FOLDER.replace(/[{}]/g, '\\$&')}"`));
+  // 🔴 rojo si: se fija DESPUÉS de la puesta a punto de la 7, que entonces crea _bmad-output/ vacía y deja la
+  // configuración base apuntando ahí (cruce del pedido 5 con el laboratorio 6)
+  assert.ok(!fs.existsSync(path.join(d, '_bmad-output')), 'no aparece _bmad-output/');
+  assert.match(leer(d, '_bmad/config.toml'), new RegExp(`output_folder = "${OUTPUT_FOLDER.replace(/[{}]/g, '\\$&')}"`), 'la configuración base apunta a la carpeta del arnés');
   // el camino del arnés: una regla para los agentes y un tema para el orquestador
   // una regla para los agentes y otra para la facilitación, cada una con su superficie: sin ella la 7 avisa una clave que no casa
   const reglas = leer(d, '_bmad/custom/rules.toml');
@@ -181,6 +190,17 @@ test('T8 LaSieteDiceProblemas_SaleUno @story-F18-5b', (t) => {
   const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run });
   assert.strictEqual(r.code, 1);
   assert.match(r.lines.join('\n'), /archivo roto/);
+  // la carpeta de salida se fija antes de la 7, pero si la 7 falla no queda: lo del equipo vuelve a como estaba
+  assert.ok(!fs.existsSync(path.join(d, '_bmad', 'custom', 'config.toml')), 'no queda la carpeta de salida escrita');
+  const d2 = repo(t, { '_bmad/custom/config.toml': '# del equipo\n' });
+  const r2 = prepare({ repo: d2, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble({ informe: { problems: [{ problem: 'x' }] } }).run });
+  assert.strictEqual(r2.code, 1);
+  assert.strictEqual(leer(d2, '_bmad/custom/config.toml'), '# del equipo\n', 'lo del equipo vuelve a como estaba');
+  // y si la 7 ni siquiera contesta, tampoco
+  const d3 = repo(t);
+  const r3 = prepare({ repo: d3, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: (c, a) => (a.includes('--list-config-questions') ? { status: 0, stdout: JSON.stringify(PREGUNTAS), stderr: '' } : { status: 3, stdout: '', stderr: 'se cayó' }) });
+  assert.strictEqual(r3.code, 1);
+  assert.ok(!fs.existsSync(path.join(d3, '_bmad', 'custom', 'config.toml')));
 });
 
 test('T9 NoEsLaRaizDeUnRepo_NiLaSieteEnElArnes: sale 2 o 1 sin llamar a nada @story-F18-5b', (t) => {
