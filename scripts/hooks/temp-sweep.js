@@ -21,6 +21,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * Dice una línea si borró algo, si algo no se dejó borrar, si no pudo mirar o si el tope lo cortó. Silencio si no
  * hay nada. Si el tope lo corta, lo que quedó sigue de fondo, con el tope largo (600 s): la sesión no espera. Si la
  * continuación tampoco llega, vuelve a pasar en la próxima sesión que arranque después de una hora.
+ * Un barrido a la vez: el primero toma un candado (`temp-sweep.lock`, junto al sello) y los arranques que llegan mientras
+ * tanto se callan. El candado vence a los 15 minutos, por si quien lo tenía murió.
  *
  * ── LO QUE NUNCA TOCA ────────────────────────────────────────────────────────────────────────────────────────────
  *   · un nombre sin sufijo al azar. El sufijo tiene que mezclar al menos dos de minúsculas, mayúsculas y dígitos,
@@ -91,6 +93,10 @@ const path = require('path');
 const { spawn, spawnSync } = require('child_process');
 
 const STAMP_NAME = 'temp-sweep-last-run';
+// el candado: una carpeta (mkdir es atómico) que toma un barrido a la vez. Vence pasado el tope más largo, por si su
+// dueño murió sin soltarlo
+const LOCK_NAME = 'temp-sweep.lock';
+const LOCK_STALE_MS = 15 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const EVERY_MS = 24 * HOUR_MS;
 const RETRY_MS = HOUR_MS;
@@ -602,6 +608,43 @@ function main() {
     try { const age = Date.now() - fs.statSync(stamp).mtimeMs; if (age >= 0 && age < EVERY_MS) return 0; } catch (_) { /* sin sello: toca hoy */ }
   }
 
+  // un barrido a la vez: dos sesiones que arrancan juntas (la coordinadora abre varias) ven el sello vencido y, sin el
+  // candado, barren las dos y lanzan dos continuaciones. Sin el candado se calla: el otro barrido dice lo suyo
+  const lock = path.join(path.dirname(stamp), LOCK_NAME);
+  if (!dryRun && !takeLock(lock)) return 0;
+  // se suelta una sola vez: después de soltarlo para la continuación, el candado ya puede ser de ella
+  const held = { lock, held: !dryRun };
+  try {
+    return sweepWithLock({ stamp, held, dryRun, json, notes });
+  } finally {
+    releaseLock(held);
+  }
+}
+
+/** Toma el candado; uno vencido se suelta y se toma. false si otro barrido lo tiene. */
+function takeLock(lock) {
+  for (let i = 0; i < 2; i++) {
+    try { fs.mkdirSync(path.dirname(lock), { recursive: true }); fs.mkdirSync(lock); return true; } catch (e) {
+      if (!e || e.code !== 'EEXIST') return true; // sin poder usar el candado se barre como antes: no se deja de limpiar
+      let edad = 0;
+      try { edad = Date.now() - fs.statSync(lock).mtimeMs; } catch (_) { continue; }
+      if (edad < LOCK_STALE_MS) return false;
+      try { fs.rmdirSync(lock); } catch (_) { return false; }
+    }
+  }
+  return false;
+}
+function releaseLock(held) {
+  if (!held.held) return;
+  held.held = false;
+  try { fs.rmdirSync(held.lock); } catch (_) { /* ya no estaba */ }
+}
+
+function sweepWithLock({ stamp, held, dryRun, json, notes }) {
+  // con el candado, el sello se mira de nuevo: otra sesión pudo barrer entre la primera mirada y el candado
+  if (!process.argv.includes('--force')) {
+    try { const age = Date.now() - fs.statSync(stamp).mtimeMs; if (age >= 0 && age < EVERY_MS) return 0; } catch (_) { /* sin sello: toca hoy */ }
+  }
   // el sello va antes de todo: si el barrido muere a mitad de camino no se repite en cada sesión, y otra sesión que
   // arranca a la vez ya lo encuentra
   let stamped = false;
@@ -652,7 +695,8 @@ function main() {
     try { const at = new Date(Date.now() - (EVERY_MS - RETRY_MS)); fs.utimesSync(stamp, at, at); } catch (_) { notes.push('no pude atrasar el sello: lo que quedó sin mirar espera a mañana'); }
     // y lo que quedó sigue de fondo, con el tope largo: con miles de entradas viejas, cada hora un arranque esperaba el
     // tope entero. La continuación sella el día al empezar y no lanza otra: si tampoco llega, el sello vuelve a una hora
-    if (!process.argv.includes('--continuation') && process.env.TYCON_TEMP_SWEEP_BACKGROUND !== '0') background = continueInBackground();
+    // la continuación toma el candado ella misma: éste se suelta antes de lanzarla
+    if (!process.argv.includes('--continuation') && process.env.TYCON_TEMP_SWEEP_BACKGROUND !== '0') { releaseLock(held); background = continueInBackground(); }
   }
   const line = startupLine(res, { dryRun, hours, notes, sessionDays: days, background });
   if (json) process.stdout.write(JSON.stringify({ dryRun, hours, sessionDays: days, roots, notes, ...res }, null, 2) + '\n');

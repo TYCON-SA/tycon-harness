@@ -485,6 +485,44 @@ test('T23b el gancho cortado por el tope sigue de fondo: la sesión no espera, l
   assert.ok(edad < HOUR, `la continuación terminó y selló el día entero (edad ${Math.round(edad / HOUR)} h)`);
 });
 
+// 🔴 Falla con: dos arranques a la vez ven el sello vencido y barren los dos, y si los corta el tope lanzan dos
+// continuaciones (revisión de Codex del #2074). El candado (`temp-sweep.lock`, una carpeta) lo toma uno solo
+test('T23c un barrido en curso (el candado tomado) deja callado al otro arranque: no mira, no borra y no sella', () => {
+  const L = lugar();
+  const dir = carpeta(L.root, 'coord-aB3dEh');
+  const candado = path.join(stateDir(L.home), 'temp-sweep.lock');
+  fs.mkdirSync(candado, { recursive: true });
+  const r = gancho(L, { env: { TYCON_TEMP_SWEEP_BACKGROUND: '0' } });
+  assert.strictEqual(r.status, 0);
+  assert.strictEqual(r.stdout, '', 'otro barrido está corriendo: silencio');
+  assert.ok(fs.existsSync(dir), 'no borró nada');
+  assert.ok(!fs.existsSync(sello(L)), 'no selló el día: lo sella el que tiene el candado');
+  assert.ok(fs.existsSync(candado), 'el candado ajeno queda');
+  // un candado vencido (su dueño murió) no frena para siempre: se toma, se barre y se suelta
+  const viejo = new Date(Date.now() - 60 * 60 * 1000);
+  fs.utimesSync(candado, viejo, viejo);
+  const r2 = gancho(L, { env: { TYCON_TEMP_SWEEP_BACKGROUND: '0' } });
+  assert.match(r2.stdout, /borré 1/);
+  assert.ok(!fs.existsSync(dir));
+  assert.ok(!fs.existsSync(candado), 'al terminar suelta el candado');
+});
+
+test('T23d dos arranques a la vez: barre uno solo', async () => {
+  const L = lugar();
+  carpeta(L.root, 'coord-aB3dEi');
+  const lanzar = () => new Promise((resolve) => {
+    const child = spawn(process.execPath, [HOOK], {
+      cwd: L.base, stdio: ['ignore', 'pipe', 'inherit'],
+      env: { ...process.env, HOME: L.home, USERPROFILE: L.home, TYCON_TEMP_SWEEP_ROOTS: L.root, TYCON_TEMP_SWEEP_NOW: new Date(pasadoElPlazo()).toISOString(), TYCON_TEMP_SWEEP_HOURS: '', TYCON_TEMP_SWEEP: '', TYCON_EVAL_SANDBOX: '', TYCON_TEMP_SWEEP_BACKGROUND: '0' },
+    });
+    let out = '';
+    child.stdout.on('data', (b) => { out += b; });
+    child.on('close', () => resolve(out));
+  });
+  const salidas = await Promise.all([lanzar(), lanzar(), lanzar()]);
+  assert.strictEqual(salidas.filter((s) => /borré 1/.test(s)).length, 1, `una sola pasada borra: ${JSON.stringify(salidas)}`);
+});
+
 test('T24 los dos interruptores: apagado no mira, no borra y no sella', () => {
   for (const env of [{ TYCON_TEMP_SWEEP: '0' }, { TYCON_EVAL_SANDBOX: '1' }]) {
     const L = lugar();
