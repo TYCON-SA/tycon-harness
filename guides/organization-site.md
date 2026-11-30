@@ -265,7 +265,8 @@ nombre, se cuentan aparte («2 ejecuciones sin nombre»). Una ejecución cerrada
 lo trae. Si hay análisis, dice **por qué** pasa, qué **recomienda** y qué
 se haría si se arregla, y aclara si lo escribió el modelo de la noche o una persona. Sin análisis, dice por qué no lo
 tiene. Si la noche dejó una propuesta, dice que la escribió el modelo de IA que revisa cada noche, y su botón queda
-resaltado. Los botones para decidir están siempre a la vista, bajo el título **Decidir**.
+resaltado. Con el análisis de una persona, la propuesta repite su recomendación si no hubo casos nuevos desde la fecha
+del análisis; si los hubo, se los dice al modelo y la razón nombra cuáles. Los botones para decidir están siempre a la vista, bajo el título **Decidir**.
 
 **Archivar** quiere decir «es normal, no hay que tocar nada». **Arreglar** quiere decir que la noche crea una tarea para
 corregirlo. Marcás una opción en cada tarjeta (o «Seguir las recomendaciones» para todas las que tienen análisis) y al

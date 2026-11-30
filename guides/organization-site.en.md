@@ -263,7 +263,8 @@ hyphen or underscore, no spaces, up to 40 characters); runs with a name without 
 apart ("2 runs without a name"). A run closed before the harness recorded the names does not have it. With an analysis, it says **why** it happens, what it **recommends** and what
 fixing it would do, and whether the night's model or a person wrote it (the analysis is in Spanish). Without one, it
 says why. If the night left a proposal, it says the AI model that reviews every night wrote it, and its button is
-highlighted. The buttons to decide are always in view, under the heading **Decide**.
+highlighted. With an analysis written by a person, the proposal repeats its recommendation if there were no new cases
+after the analysis date; if there were, the model is told, and the reason names them. The buttons to decide are always in view, under the heading **Decide**.
 
 **Archive** means "this is normal, nothing to touch". **Fix** means the night creates a work item to correct it. You
 mark an option on each card (or "Follow the recommendations" for all the analyzed ones) and then **Send for approval**:

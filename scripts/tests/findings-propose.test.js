@@ -900,3 +900,86 @@ test('V8 DosAvisosLargos_LlegaAlSitio — dos resúmenes con su tope y su CVE en
   assert.match(vista.aviso.resumen, /CVE-2026-987654321\)$/);
   assert.strictEqual(vista.propuesta && vista.propuesta.accion, 'revisar');
 });
+
+// El análisis que escribió una persona manda: sin casos nuevos desde su fecha, la noche recomienda lo mismo sin llamar al
+// modelo; con casos nuevos, se lo dice al modelo y la razón nombra cuáles. Sin esto, «Seguir las recomendaciones» deshace
+// lo que la persona ya decidió.
+const ANALISIS_DE_PERSONA = { recomendacion: 'aceptar', por_que_pasa: 'Una noche de carga la máquina se quedó sin procesos libres.', por_que_recomienda: 'Fue un solo episodio y no frenó nada.', si_vuelve: 'Respetar el tope de sesiones.', autor: 'persona', el: '2026-10-20' };
+const caso = (dia, story) => ({ ejecucion: 'c6062895a342073a', base: `${story}-${dia}T1000`, dia, maquina: 'mac-lab-1', story });
+
+// 🔴 Falla con: pedirle al modelo una ficha que analizó una persona y no tuvo casos nuevos, o recomendar otra cosa.
+test('P1 Propone_AnalisisDePersona_SinCasosNuevos_RepiteSinModelo — repite la recomendación de la persona, aun sin modelo', async () => {
+  const base = tmp();
+  const ruta = fichaComun(base, 'RR-HOOK:PostToolUse/otro', { estado: 'reaparecio', veredicto_anterior: 'aceptada', analisis: ANALISIS_DE_PERSONA, casos: [caso('2026-10-18', '8.113'), caso('2026-10-20', '8.116')], casos_total: 2 });
+  const m = modelo({ accion: 'arreglar', razon: 'el error persiste' });
+  const r = await correr(base, { llamar: m.llamar });
+  assert.strictEqual(m.pedidos.length, 0, 'no le pide al modelo');
+  const f = leerComun(ruta);
+  assert.strictEqual(f.propuesta.accion, 'aceptar', 'la misma que la persona');
+  assert.match(f.propuesta.razon, /análisis de una persona del 20\/10/);
+  assert.strictEqual(f.propuesta.modelo, 'analisis-de-una-persona', 'dice de dónde salió');
+  assert.strictEqual(r.propuestas, 1);
+  assert.deepStrictEqual(cycle.problemasDeForma(f), [], 'la ficha sigue con su forma');
+
+  const sinModelo = tmp();
+  const ruta2 = fichaComun(sinModelo, 'RR-HOOK:PostToolUse/otro', { estado: 'reaparecio', analisis: ANALISIS_DE_PERSONA, casos: [caso('2026-10-19', '8.113')], casos_total: 1 });
+  await P.run({ base: sinModelo, teamRepos: org(sinModelo, null), env: ENV, hoy: HOY, fetch: apiDeAvisos().fetch, llamar: m.llamar });
+  assert.strictEqual(leerComun(ruta2).propuesta.accion, 'aceptar', 'sin modelo configurado, también');
+});
+
+// 🔴 Falla con: que el modelo no sepa lo que dijo la persona, o que la razón no diga cuáles son los casos nuevos.
+test('P2 Propone_AnalisisDePersona_ConCasosNuevos_DiceCuales — el modelo recibe el análisis, y la razón nombra los casos nuevos', async () => {
+  const base = tmp();
+  const ruta = fichaComun(base, 'RR-HOOK:PreToolUse/otro', { estado: 'reaparecio', analisis: ANALISIS_DE_PERSONA, casos: [caso('2026-10-18', '8.113'), caso('2026-10-22', '8.45'), caso('2026-10-23', '8.46')], casos_total: 3 });
+  const m = modelo({ accion: 'arreglar', razon: 'los casos nuevos son de otra causa' });
+  await correr(base, { llamar: m.llamar });
+  assert.strictEqual(m.pedidos.length, 1);
+  assert.match(m.pedidos[0].texto, /persona/, 'el pedido dice que una persona la analizó');
+  assert.match(m.pedidos[0].texto, /«aceptar»/);
+  assert.match(m.pedidos[0].texto, /22\/10.*23\/10/, 'y cuáles son los casos nuevos');
+  const f = leerComun(ruta);
+  assert.strictEqual(f.propuesta.accion, 'arreglar');
+  assert.match(f.propuesta.razon, /^los casos nuevos son de otra causa/);
+  assert.match(f.propuesta.razon, /Casos nuevos desde el análisis del 20\/10: 22\/10 \(8\.45\), 23\/10 \(8\.46\)/);
+  assert.ok(f.propuesta.razon.length <= 200, 'entra en el tope de la razón');
+});
+
+// 🔴 Falla con: tomar por análisis de persona el que escribió el modelo.
+test('P3 Propone_AnalisisDelModelo_NoManda — un análisis que escribió el modelo no reemplaza la propuesta', async () => {
+  const base = tmp();
+  const ruta = fichaComun(base, 'RR-HOOK:Stop/otro', { estado: 'reaparecio', analisis: { ...ANALISIS_DE_PERSONA, autor: 'modelo' }, casos: [caso('2026-10-18', '8.113')], casos_total: 1 });
+  const m = modelo({ accion: 'arreglar', razon: 'el error persiste' });
+  await correr(base, { llamar: m.llamar });
+  assert.strictEqual(m.pedidos.length, 1);
+  assert.strictEqual(leerComun(ruta).propuesta.accion, 'arreglar');
+});
+
+// 🔴 Falla con: dejar en pie una propuesta que se hizo sin mirar el análisis de la persona, o rehacer una que ya lo miró.
+test('P4 Propone_PropuestaSinElAnalisis_SeRehace — la que se hizo sin mirar el análisis de la persona se vuelve a pedir una vez', async () => {
+  const base = tmp();
+  const vieja = fichaComun(base, 'RR-HOOK:PostToolUse/otro', { estado: 'reaparecio', analisis: ANALISIS_DE_PERSONA, casos: [caso('2026-10-18', '8.113')], casos_total: 1, propuesta: { accion: 'arreglar', razon: 'el error persiste', modelo: 'gemma4:31b' } });
+  const conNuevos = fichaComun(base, 'RR-HOOK:PreToolUse/otro', { estado: 'reaparecio', analisis: ANALISIS_DE_PERSONA, casos: [caso('2026-10-22', '8.45')], casos_total: 1, propuesta: { accion: 'arreglar', razon: 'el error persiste', modelo: 'gemma4:31b' } });
+  const yaLaMiro = fichaComun(base, 'RR-HOOK:Stop/otro', { estado: 'reaparecio', analisis: ANALISIS_DE_PERSONA, casos: [caso('2026-10-22', '8.45')], casos_total: 1, propuesta: { accion: 'arreglar', razon: 'otra causa. Casos nuevos desde el análisis del 20/10: 22/10 (8.45).', modelo: 'gemma4:31b' } });
+  const sinAnalisis = fichaComun(base, 'RR-HOOK:Notification/otro', { estado: 'reaparecio', propuesta: { accion: 'arreglar', razon: 'el error persiste', modelo: 'gemma4:31b' } });
+  const m = modelo({ accion: 'aceptar', razon: 'los casos nuevos son el mismo episodio' });
+  await correr(base, { llamar: m.llamar });
+  assert.strictEqual(leerComun(vieja).propuesta.accion, 'aceptar', 'sin casos nuevos: repite a la persona');
+  assert.match(leerComun(conNuevos).propuesta.razon, /Casos nuevos desde el análisis del 20\/10: 22\/10 \(8\.45\)/, 'con casos nuevos: se pidió de nuevo, con el análisis');
+  assert.strictEqual(m.pedidos.length, 1, 'sólo la que tenía casos nuevos va al modelo');
+  assert.strictEqual(leerComun(yaLaMiro).propuesta.razon, 'otra causa. Casos nuevos desde el análisis del 20/10: 22/10 (8.45).', 'la que ya miró el análisis no se toca');
+  assert.strictEqual(leerComun(sinAnalisis).propuesta.razon, 'el error persiste', 'sin análisis de persona, la propuesta sigue');
+});
+
+// 🔴 Falla con: borrar la propuesta de antes cuando no se la pudo rehacer (sin modelo, o con el modelo caído).
+test('P5 Propone_RehacerSinModelo_NoBorraLaDeAntes — si no se pudo rehacer, la propuesta de antes sigue', async () => {
+  const antes = { accion: 'arreglar', razon: 'el error persiste', modelo: 'gemma4:31b' };
+  const base = tmp();
+  const ruta = fichaComun(base, 'RR-HOOK:PreToolUse/otro', { estado: 'reaparecio', analisis: ANALISIS_DE_PERSONA, casos: [caso('2026-10-22', '8.45')], casos_total: 1, propuesta: antes });
+  await P.run({ base, teamRepos: org(base, null), env: ENV, hoy: HOY, fetch: apiDeAvisos().fetch, llamar: modelo().llamar });
+  assert.deepStrictEqual(leerComun(ruta).propuesta, antes, 'sin modelo');
+  const caido = modelo(() => ({ ok: false, caido: true }));
+  await correr(base, { llamar: caido.llamar });
+  assert.strictEqual(caido.pedidos.length, 1);
+  assert.deepStrictEqual(leerComun(ruta).propuesta, antes, 'con el modelo caído');
+  assert.deepStrictEqual(cycle.problemasDeForma(leerComun(ruta)), []);
+});
