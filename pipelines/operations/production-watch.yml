@@ -197,6 +197,11 @@ jobs:
           TYCON_WATCHER_SECRET_NAMES: ${{ join(',', parameters.hostsSecrets) }}
           ${{ each name in parameters.hostsSecrets }}:
             ${{ name }}: $(${{ name }})
+          # el vigilante pide la tarea de cada borrador decidido «Arreglar» y le avisa a su tarea cuando vuelve: la
+          # identidad de compilación necesita poder crear y comentar elementos de trabajo. Sólo con efectos: el ensayo
+          # no pide ni comenta nada.
+          ${{ if eq(parameters.efectos, true) }}:
+            AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)
 
       - ${{ if or(ne(parameters.mainEntriesGithubRepo, ''), ne(parameters.mainEntriesAzureRepo, '')) }}:
         - script: |
