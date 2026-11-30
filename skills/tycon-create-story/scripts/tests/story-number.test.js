@@ -174,3 +174,15 @@ test('RamaDeSesionConNumero_NoEsHistoriaDeEsaEpica — un número de cuatro cifr
   assert.deepStrictEqual(lib.numbersOfBranch('wt/4-15-algo', 4), [15], 'una historia de verdad sigue contando');
   assert.deepStrictEqual(lib.numbersOfBranch('story/4.123-x', 4), [123]);
 });
+
+test('CarpetaQueNoExiste_EsDuda — `--specs` con una carpeta que no está en el clon no da un número callado', () => {
+  const { clon } = repos();
+  for (const specs of ['specs/historias-mal-escrita', path.join(path.parse(process.cwd()).root, 'otra-carpeta', 'specs'), 'specs\\stories']) {
+    const r = correr(clon, '--no-fetch', '--specs', specs);
+    assert.equal(r.status, 3, `${specs}: ${JSON.stringify(r.json)}`);
+    assert.ok(r.json.doubts.some((d) => /no existe|no está|escrita con/.test(d)), `${specs}: ${JSON.stringify(r.json.doubts)}`);
+  }
+  // la carpeta de siempre, aunque falte (un producto nuevo), sigue sin duda
+  const r = correr(clon, '--no-fetch');
+  assert.equal(r.status, 0, JSON.stringify(r.json));
+});

@@ -118,7 +118,9 @@ Unless `story_index` is `generated`, check `{stories_dir}/sprint-status.yaml`:
 - every story of the epic map has its line `{N}-{M}-{slug}: backlog`, and every epic its `epic-{N}:` line;
 - no two stories share a number, and no number is taken by a story that already exists in the repo;
 - no story file was written for them (`story-{N}.{M}-*.md` or `{N}-{M}-*.md` in `{stories_dir}`);
-- `{stories_repo}/.tycon/epic-maps.json` lists this epic map, with the paths that exist.
+
+Whatever `story_index` is, check `{stories_repo}/.tycon/epic-maps.jsonl`: one line lists this epic map, with paths
+that exist, written with `/`; `.gitattributes` has its `merge=union` line.
 
 Fix what is missing before going on.
 

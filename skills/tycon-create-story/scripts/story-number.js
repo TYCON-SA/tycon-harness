@@ -133,7 +133,13 @@ function main(argv) {
     return 2;
   }
   if (!fs.existsSync(repo)) { process.stderr.write(`story-number.js: no existe ${repo}\n`); return 2; }
-  const r = collect({ repo: path.resolve(repo), epic, specs: arg(argv, '--specs') || 'specs', fetch: !argv.includes('--no-fetch') });
+  const specs = arg(argv, '--specs') || 'specs';
+  const r = collect({ repo: path.resolve(repo), epic, specs, fetch: !argv.includes('--no-fetch') });
+  // una carpeta mal escrita, de otra máquina o con `\` no ve ninguna historia y daría el primer número de la épica
+  // callado; `specs` y `stories` pueden faltar todavía en un producto nuevo
+  if (specs.includes('\\')) r.doubts.push(`la carpeta ${specs} está escrita con \`\\\`: va con \`/\`, relativa al repo`);
+  else if (path.isAbsolute(specs)) r.doubts.push(`la carpeta ${specs} no está dentro del repo: va relativa al repo de historias`);
+  else if (!['specs', 'stories'].includes(specs) && !fs.existsSync(path.join(repo, specs))) r.doubts.push(`la carpeta ${specs} no existe en este clon: con ella no veo ninguna historia de la épica`);
   process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
   return r.doubts.length ? 3 : 0;
 }

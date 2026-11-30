@@ -107,8 +107,7 @@ test('T4 lo que deja la skill (mapa, estado y registro) lo toma tycon-create-sto
   const p3 = leer('steps', 'step-03-create-stories.md');
   assert.match(p3, /`\{N\}-\{M\}-\{slug\}: backlog`/, 'el paso 3 tiene que anotar cada historia como backlog');
   assert.match(p3, /Never write a story file/);
-  const registro = JSON.parse(bloque(path.join('steps', 'step-03-create-stories.md'), 'epic-maps'));
-  const entrada = registro.maps[0];
+  const entrada = JSON.parse(bloque(path.join('steps', 'step-03-create-stories.md'), 'epic-maps'));
   const formas = [
     { nombre: 'todo en specs/', mapa: 'specs/planning-artifacts/epics.md', rel: 'specs' },
     { nombre: 'historias en specs/epics/stories', mapa: 'specs/planning-artifacts/epics.md', rel: 'specs/epics/stories', antes: true },
@@ -126,7 +125,7 @@ test('T4 lo que deja la skill (mapa, estado y registro) lo toma tycon-create-sto
       const e = JSON.parse(JSON.stringify(entrada)
         .replace('{epic_map relative to stories_repo}', f.mapa).replace(/\{stories_rel\}/g, f.rel));
       if (f.generado) e.sprint_status = null;
-      poner('.tycon/epic-maps.json', JSON.stringify({ maps: [e] }));
+      poner('.tycon/epic-maps.jsonl', `${JSON.stringify(e)}\n`);
       const r = spawnSync(process.execPath, [path.join(STORY_NUMBER_DIR, 'scripts', 'story-without-bmad.js'), 'mode', '--repo', d, '--this-repo'], { encoding: 'utf8', env: { ...process.env, HOME: padre, USERPROFILE: padre } });
       assert.equal(r.status, 0, `${f.nombre}: ${r.stderr}`);
       const out = JSON.parse(r.stdout);

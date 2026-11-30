@@ -25,7 +25,7 @@ node <this skill's directory>/scripts/story-without-bmad.js mode --repo {project
 
 - `{"mode":"bmad"}` → continue with «Configuration Loading» below, unchanged.
 - `{"mode":"epics",...}` → the repo has no BMAD 6 project, but `tycon-create-epics` left stories that exist only in an
-  epic map (it records where in `.tycon/epic-maps.json` of the stories repo). Continue with «Configuration Loading»
+  epic map (it records where in `.tycon/epic-maps.jsonl` of the stories repo). Continue with «Configuration Loading»
   below, but take the paths from the script instead of `_bmad/bmm/config.yaml`: the stories repo = its `stories_repo`,
   `implementation_artifacts` = its `stories_dir`, `planning_artifacts` = its `planning_artifacts`, `sprint_status` =
   its `sprint_status` (`null` when the story index is generated: then skip every sprint status action) and
@@ -34,6 +34,10 @@ node <this skill's directory>/scripts/story-without-bmad.js mode --repo {project
   step 1, without a story named by the person, take the first one. The story file is
   `{implementation_artifacts}/story-{{epic_num}}.{{story_num}}-{{story_title}}.md` (the harness's name), not
   `{{story_key}}.md`.
+  - If its `stories_dir` is `null`, the sprint status sits in a folder with no stories while the repo has them
+    elsewhere: ask the person which folder the new story goes to, showing its `stories_dir_candidates`, and use it.
+  - Its `maps` lists every epic map with stories waiting (the first one is the one above). If the person names a story,
+    use the map whose `backlog` has it.
 - `{"mode":"first-time",...}` → the repo has no BMAD project. Read fully and follow `./first-time.md` instead of the
   rest of this workflow, and STOP here: do not load the config, do not ask for an epic or a sprint.
 - `{"mode":"existing",...}` → this product already has stories: in this repo with its own numbering, in the stories
@@ -43,7 +47,11 @@ node <this skill's directory>/scripts/story-without-bmad.js mode --repo {project
   To create the story in another place, run this skill again with that repo as `{project-root}`.
 - The script exits 2 when the product's stories repo is declared but not cloned, or when stories are listed as
   `backlog` and their epic map cannot be found: tell the person what it says and STOP. Never fall back to a first-time
-  story then: its number is already reserved.
+  story then: its number is already reserved. If the person says where the epic map is, run `mode` again adding
+  `--epic-map <that path>`, and fix the path of that line in `.tycon/epic-maps.jsonl` (one JSON object per line;
+  `epic_map`, `sprint_status` and `stories_dir`, relative to the stories repo, always with `/`). If the person names a
+  story that is not in any map, go on with that number and title as in «If the user provided the epic and story
+  number» of step 1.
 
 The script decides the mode from the repo. Never decide it yourself.
 
@@ -66,7 +74,7 @@ Load config from `{project-root}/_bmad/bmm/config.yaml` and resolve:
 - `ux_file` = `{planning_artifacts}/*ux*.md`
 - `story_title` = "" (will be elicited if not derivable)
 - `project_context` = `**/project-context.md` (load if exists)
-- `default_output_file` = `{implementation_artifacts}/{{story_key}}.md`
+- `default_output_file` = `{implementation_artifacts}/{{story_key}}.md` (in `epics` mode: `{implementation_artifacts}/story-{{epic_num}}.{{story_num}}-{{story_title}}.md`)
 
 <!-- story-index:generated -->
 ### Generated story index (`story_index: generated`)
@@ -83,7 +91,7 @@ them after every merge. In that mode, for the whole workflow:
   an epic map (`specs/planning-artifacts/epic-map-*.md` or the like, with its `### Story N.M` heading and no file yet)
   is a candidate too: in that mode the sprint status does not list it, so read the map, take the first story whose
   number has no file, and use the map as `{epics_file}` for that story. A new story that is not in a map still gets
-  its number from `story-number.js`, and that number must not be one an epic map listed in `.tycon/epic-maps.json`
+  its number from `story-number.js`, and that number must not be one an epic map listed in `.tycon/epic-maps.jsonl`
   already gave: if it is, take the next free one.
 - Every "Update {{sprint_status}}" action is skipped: the state lives only in the frontmatter, and
   `marker.js update-story-status` writes it. Epic status checks are skipped too: a generated index has no epic status.
@@ -294,7 +302,7 @@ If it prints `manual` (or the key is missing), follow the workflow as written.
   Business context and value - Success criteria <!-- Previous story analysis for context continuity -->
   <check if="story_num > 1">
     <action>Find {{previous_story_num}}: scan {implementation_artifacts} for the story file in epic {{epic_num}} with the highest story number less than {{story_num}}</action>
-    <action>Load previous story file: {implementation_artifacts}/{{epic_num}}-{{previous_story_num}}-*.md</action> **PREVIOUS STORY INTELLIGENCE:** -
+    <action>Load previous story file: {implementation_artifacts}/{{epic_num}}-{{previous_story_num}}-*.md or {implementation_artifacts}/story-{{epic_num}}.{{previous_story_num}}-*.md</action> **PREVIOUS STORY INTELLIGENCE:** -
   Dev notes and learnings from previous story - Review feedback and corrections needed - Files that were created/modified and their
   patterns - Testing approaches that worked/didn't work - Problems encountered and solutions found - Code patterns established <action>Extract
   all learnings that could impact current story implementation</action>
