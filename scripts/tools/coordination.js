@@ -1384,6 +1384,22 @@ function otherProjectStalled(home, stalled, sessions, now) {
   }
 }
 
+// Las cerradas por Claude Code que son de otro proyecto, por su id corto: la misma regla que la trabada de otro proyecto,
+// con la carpeta que guardó Claude Code de cada una. Sin poder mirarlo, ninguna es de otro proyecto.
+function retiredOfOtherProject(home, retired, sessions, now) {
+  if (!retired.length) return new Set();
+  let jobCwd = null;
+  try { ({ jobCwd } = require(path.join(__dirname, '..', 'lib', 'claude-retired.js'))); } catch { return new Set(); }
+  const live = new Map(sessions);
+  const items = retired.map((x) => {
+    const key = `retirada:${x.short}`;
+    live.set(key, { cwd: jobCwd({ home, short: x.short }) });
+    return { sid: key, session: x.session };
+  });
+  const others = otherProjectStalled(home, items, live, now);
+  return new Set(retired.filter((x) => others.has(`retirada:${x.short}`)).map((x) => String(x.short)));
+}
+
 /**
  * Una vuelta de owner-wait, sin dormir: `{ lines, wake, stop }`. `lines` son las novedades, que quedan anotadas como
  * anunciadas; `wake` es que alguna pide algo y la coordinadora tiene que enterarse ya. Las que no piden nada (la frenada
@@ -1437,9 +1453,12 @@ function ownerWaitOnce(opts = {}) {
     } else lines.push(`${prev.session} se cerró con un permiso abierto`);
     delete a.waits[sid];
   }
+  const otherRetired = retiredOfOtherProject(home, s.retired.filter((y) => y.sid !== me), sessions, opts.now == null ? Date.now() : Number(opts.now));
   for (const x of s.retired.filter((y) => y.sid !== me)) {
     const key = `${x.short}@${x.at}`;
     if (a.retired[key]) continue;
+    // la cerrada de otro proyecto no es trabajo de la coordinadora (la regla de la trabada de otro proyecto)
+    if (otherRetired.has(String(x.short))) continue;
     lines.push(retiredLine(x));
     a.retired[key] = true;
   }
@@ -1581,8 +1600,24 @@ function ownerWaitLines(opts, sid, s) {
   const pending = s.stalled.filter((x) => x.sid !== sid && now - x.since >= STALLED_NOTICE_MS && !a.waits[x.sid]);
   // la regla de owner-wait: la trabada de otro proyecto no es trabajo de la coordinadora, tampoco en su aviso de cada turno
   const others = pending.length ? otherProjectStalled(home, pending, sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null), now) : new Set();
-  for (const x of pending) if (!others.has(String(x.sid))) out.push(`Coordinación: ${stalledLine(x)}`);
-  for (const x of s.retired.filter((y) => y.sid !== sid)) if (!a.retired[`${x.short}@${x.at}`]) out.push(`Coordinación: ${retiredLine(x)}`);
+  // lo que este aviso dice queda anotado como dicho, igual que lo que dice owner-wait: si no, owner-wait lo repetía al
+  // despertar y el turno siguiente lo volvía a nombrar
+  let said = false;
+  for (const x of pending) {
+    if (others.has(String(x.sid))) continue;
+    out.push(`Coordinación: ${stalledLine(x)}`);
+    a.waits[x.sid] = { since: x.since, session: x.session, key: x.key };
+    said = true;
+  }
+  const mine = s.retired.filter((y) => y.sid !== sid && !a.retired[`${y.short}@${y.at}`]);
+  const otherRetired = mine.length ? retiredOfOtherProject(home, mine, sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null), now) : new Set();
+  for (const x of mine) {
+    if (otherRetired.has(String(x.short))) continue;
+    out.push(`Coordinación: ${retiredLine(x)}`);
+    a.retired[`${x.short}@${x.at}`] = true;
+    said = true;
+  }
+  if (said) writeJson(ownerWaitFile(home), a);
   return out;
 }
 

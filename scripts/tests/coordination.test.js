@@ -330,6 +330,23 @@ test('T8d Status_SuiteQueue_FromWaitingNotes: la fila de la suite sale de las es
   assert.ok(!/Esperando turno de suite/.test(C.statusText(C.status(t.opts))));
 });
 
+// 🔴 Falla con: la fila cuenta como «esperando turno» a una sesión que anotó una espera de suite y ya corre su suite
+// liviana (menos de 100 suites: no toma el turno ni es un portón).
+test('A335 Status_SuiteLivianaCorriendo_NoEsperaTurno: con su suite liviana anotada y viva, la sesión no está en la fila', () => {
+  const t = toy();
+  const doing = path.join(t.state, 'doing');
+  fs.mkdirSync(doing, { recursive: true });
+  session(t, 's-1', 'Uno', { status: 'busy' });
+  fs.writeFileSync(path.join(doing, 's-1.json'), JSON.stringify({ text: 'probar lo tocado', at: new Date(mins(3)).toISOString(), waitingFor: 'que termine mi suite', waitingSince: new Date(mins(3)).toISOString() }));
+  assert.deepStrictEqual(C.status(t.opts).suiteWaiting.map((w) => w.session), ['Uno'], 'sin el registro, la nota cuenta');
+  const light = path.join(t.state, 'coordination', 'light');
+  fs.mkdirSync(light, { recursive: true });
+  fs.writeFileSync(path.join(light, `${process.pid}.json`), JSON.stringify({ pid: process.pid, sid: 's-1', session: 'Uno', what: '12 suites de repo', at: mins(2) }));
+  assert.deepStrictEqual(C.status(t.opts).suiteWaiting, []);
+  // y la fila del «arrancá» no la ve como un portón: una suite liviana no ocupa el turno
+  assert.doesNotMatch(C.statusText(C.status(t.opts)), /12 suites de repo/);
+});
+
 test('T10 Signature_TerminalPath_WritesOnceOrPrints @story-8.122 @ac-10: uno escrito y ejecutable con su pendiente; el segundo no; sin carpeta sólo imprime; done borra los dos', () => {
   const t = toy();
   const folder = path.join(t.root, 'firmas');
@@ -3383,6 +3400,47 @@ test('8.281 T1b AvisoDelTurno_OtroProyecto_NoLaNombra @story-8.281 @ac-1: el avi
     fs.writeFileSync(file, JSON.stringify(a));
     vuelta(30);
     assert.ok(!JSON.parse(fs.readFileSync(file, 'utf8')).waits['s-otro'], 'la sacada queda escrita');
+  } finally { restore(); }
+});
+
+// Una sesión de fondo que Claude Code cerró: su renglón en el registro de fondo y su archivo de trabajo, con su carpeta.
+function retiredBg(t, short, name, cwd) {
+  fs.appendFileSync(path.join(t.home, '.claude', 'daemon.log'), `[${new Date(NOW - 60000).toISOString()}] [bg] bg retire ${short}: idle-prompt, idle 27m [low memory]\n`);
+  fs.mkdirSync(path.join(t.home, '.claude', 'jobs', short), { recursive: true });
+  fs.writeFileSync(path.join(t.home, '.claude', 'jobs', short, 'state.json'), JSON.stringify({ state: 'working', name, sessionId: `${short}-sesion`, daemonShort: short, cwd }));
+}
+
+// 🔴 Falla con: owner-wait y el aviso de cada turno anuncian toda sesión cerrada por Claude Code, también la de otro
+// proyecto, que no es trabajo de la coordinadora (la misma regla que la trabada de otro proyecto).
+test('A331 T1 Cerrada_OtroProyecto_NoDespiertaNiSeNombra: la cerrada de otro proyecto no despierta ni sale en el aviso del turno; la del proyecto, sí', () => {
+  const { t, vuelta, restore } = ownerWaitLab();
+  try {
+    prsPhoto(t, ['acme/arnes']);
+    retiredBg(t, 'aaaa1111', 'DeOtro', repoWithRemote(t, 'otro', 'https://github.com/acme/otro.git'));
+    retiredBg(t, 'bbbb2222', 'DelArnes', repoWithRemote(t, 'arnes', 'https://github.com/acme/arnes.git'));
+    const turno = JSON.stringify(C.capNotice({ ...t.opts, now: NOW, env: { CLAUDE_CODE_SESSION_ID: 's-coord' } }));
+    assert.doesNotMatch(turno, /DeOtro/);
+    assert.match(turno, /DelArnes: la cerró Claude Code/);
+    const lines = vuelta(1);
+    assert.ok(!lines.some((l) => /DeOtro/.test(l)), lines.join(' | '));
+    // la del proyecto ya la dijo el aviso del turno: owner-wait no la repite
+    assert.ok(!lines.some((l) => /DelArnes/.test(l)), lines.join(' | '));
+    // la de otro proyecto sigue en el estado, que lo lista todo
+    assert.match(C.statusText(C.status({ ...t.opts, now: NOW })), /DeOtro/);
+  } finally { restore(); }
+});
+
+// 🔴 Falla con: el aviso de cada turno dice la trabada y no la anota como dicha: owner-wait la repite y el turno
+// siguiente la vuelve a nombrar.
+test('A331 T2 AvisoDelTurno_LoDichoQuedaAnotado: una trabada que nombró el aviso del turno no la repiten owner-wait ni el turno siguiente', () => {
+  const { t, vuelta, restore } = ownerWaitLab();
+  try {
+    session(t, 's-traba', 'Trabada', { ...perm, statusUpdatedAt: NOW - 5 * 60000 });
+    const turno = (n) => JSON.stringify(C.capNotice({ ...t.opts, now: NOW + n * 1000, env: { CLAUDE_CODE_SESSION_ID: 's-coord' } }));
+    assert.match(turno(0), /Trabada/);
+    const lines = vuelta(1);
+    assert.ok(!lines.some((l) => /Trabada/.test(l)), `owner-wait la repitió: ${lines.join(' | ')}`);
+    assert.doesNotMatch(turno(60), /Trabada/);
   } finally { restore(); }
 });
 
