@@ -185,7 +185,7 @@ function anotar(runDir, e) {
 
 /**
  * Si el plan cambió después de aprobarlo, viaja la copia aprobada, que quedó vieja. Devuelve el aviso de una línea para
- * «Preparar el commit», o null: sin copia aprobada, sin borrador o con los dos iguales. No frena: decide la persona.
+ * «Preparar el pull request», o null: sin copia aprobada, sin borrador o con los dos iguales. No frena: decide la persona.
  */
 function avisoDelPlanCambiado(runDir) {
   let borrador;

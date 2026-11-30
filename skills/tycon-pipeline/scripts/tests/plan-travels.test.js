@@ -94,7 +94,7 @@ test('T2b Arranque_BloqueEditadoAMano_NoAgregaYAvisa', () => {
 
 // Sólo el plan APROBADO: la copia corre también al escribir el registro de revisores, antes de «Aprobar el plan». Un plan
 // sin su línea en el registro de aprobaciones no se copia.
-test('T3b PrepararElCommit_PlanSinAprobar_NoSeCopia', () => {
+test('T3b PrepararElPullRequest_PlanSinAprobar_NoSeCopia', () => {
   const { projectRunToStoryRepo } = require(path.join(SCRIPTS, 'pipeline.js'));
   const proyecto = tmp('plan-story-');
   const codigo = tmp('plan-code-');
@@ -118,7 +118,7 @@ test('T3b PrepararElCommit_PlanSinAprobar_NoSeCopia', () => {
   for (const d of [proyecto, codigo]) fs.rmSync(d, { recursive: true, force: true });
 });
 
-test('T3 PrepararElCommit_ProyectaElPlanAlRepoDeLaHistoria', () => {
+test('T3 PrepararElPullRequest_ProyectaElPlanAlRepoDeLaHistoria', () => {
   const { projectRunToStoryRepo } = require(path.join(SCRIPTS, 'pipeline.js'));
   const proyecto = tmp('plan-story-');
   const codigo = tmp('plan-code-');
@@ -169,9 +169,9 @@ test('T5 MismoRepo_CorridaAbandonada_AddTodoNoSumaElPlan', () => {
   fs.rmSync(repo, { recursive: true, force: true });
 });
 
-// Si el plan cambia después de aprobado, viaja la copia aprobada, que quedó vieja: «Preparar el commit» lo avisa en una
+// Si el plan cambia después de aprobado, viaja la copia aprobada, que quedó vieja: «Preparar el pull request» lo avisa en una
 // línea y no frena. Sin copia (no se aprobó) o con las dos iguales, nada.
-test('T6 PrepararElCommit_PlanCambiadoDespuesDeAprobar_Avisa', () => {
+test('T6 PrepararElPullRequest_PlanCambiadoDespuesDeAprobar_Avisa', () => {
   const approvals = require(path.join(SCRIPTS, 'lib', 'approvals.js'));
   assert.equal(typeof approvals.avisoDelPlanCambiado, 'function', 'falta avisoDelPlanCambiado');
   const runDir = path.join(tmp('plan-cambio-'), CORRIDA);
@@ -185,7 +185,7 @@ test('T6 PrepararElCommit_PlanCambiadoDespuesDeAprobar_Avisa', () => {
   assert.match(String(aviso), /el plan cambió después de aprobarlo; viaja el aprobado: aprobá de nuevo si el cambio vale/);
   aprobar(runDir);
   assert.equal(approvals.avisoDelPlanCambiado(runDir), null, 'aprobado de nuevo: nada');
-  // el cierre de «Preparar el commit» lo imprime
+  // el cierre de «Preparar el pull request» lo imprime
   const cierre = fs.readFileSync(path.join(SCRIPTS, 'lib', 'marker-complete-step.js'), 'utf8');
   assert.match(cierre, /avisoDelPlanCambiado\(/, 'el cierre del paso no lo llama');
 });

@@ -141,13 +141,15 @@ function computeGitignoreNeeds(probe, opts = {}) {
 /**
  * ¿El `.gitignore` trae el bloque canónico de antes de la línea del plan, reconocible? Sus reglas (sin los comentarios ni
  * las líneas que se sumaron después: aprobaciones y plan) aparecen en orden y seguidas, sin otra regla en el medio, y
- * ninguna otra regla del archivo nombra el plan. Un bloque editado a mano es una decisión del repo.
+ * ninguna otra regla del archivo habla de la carpeta de las corridas. Un bloque editado a mano es una decisión del repo.
  */
 function bloqueCanonicoReconocible(texto) {
   const esRegla = (l) => l && !l.startsWith('#');
   const esperado = GITIGNORE_ADVISORS.filter((l) => esRegla(l) && l !== LINEA_APROBACIONES && l !== LINEA_PLAN);
   const reglas = String(texto).split(/\r?\n/).map((l) => l.trim()).filter(esRegla).filter((l) => l !== LINEA_APROBACIONES);
-  if (reglas.some((l) => /step-02/.test(l))) return false;
+  // otra regla sobre la carpeta de las corridas, fuera del bloque, es una decisión propia (sobre el plan o sobre otra cosa)
+  const delBloque = new Set(esperado);
+  if (reglas.some((l) => /pipeline-runs/.test(l) && !delBloque.has(l))) return false;
   const i = reglas.indexOf(esperado[0]);
   return i >= 0 && esperado.every((l, k) => reglas[i + k] === l);
 }
