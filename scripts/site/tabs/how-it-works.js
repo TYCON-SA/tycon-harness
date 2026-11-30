@@ -20,7 +20,7 @@ const BUSY = require('../busy.js');
 const views = require('../views.js');
 const RP = require('../../lib/repo-proposal.js');
 const ORG = require('../../lib/org-config.js');
-const { defensaDeEscritura } = require('./config.js');
+const { defensaDeEscritura, alEntrarEn } = require('./config.js');
 
 const TREE = path.join(__dirname, '..', '..', '..');
 const HIW = () => require(path.join(TREE, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'how-it-works.js'));
@@ -1017,7 +1017,7 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, fetc
       // el nombre del paquete va adelante: el pedido abierto se busca por el comienzo de la rama, y «svelte» no puede
       // encontrar el de «svelte-fastapi»
       idCorto: `${r.pack}.reviewers`, secciones: [`${TX.t('es', 'pestana.comoTrabaja')}: ${r.pack}`], quien: ctx.sesion && ctx.sesion.email, credencial: cred, remote, urlBase,
-      exclusivo: fuentes.exclusivo || ((fn) => fn()), now: new Date(ahora()), fetch, log, aplicarSolo: aplicarSolo(),
+      exclusivo: fuentes.exclusivo || ((fn) => fn()), now: new Date(ahora()), fetch, log, aplicarSolo: aplicarSolo(), alEntrar: alEntrarEn(fuentes, 'perfil'),
     });
     const { textoActual, ...sinTexto } = res || {};
     // aplicado solo: el clon del perfil se pone al día ya, como en Configuración, para que la página no muestre lo de antes

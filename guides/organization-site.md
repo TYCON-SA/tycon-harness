@@ -43,6 +43,9 @@ trabaja en GitLab tiene el arnés en cada máquina, pero el sitio no muestra eso
 - **La foto de la noche:** lo que los procesos de la noche midieron y dejaron guardado. En las fichas aparece como
   «fuente del» y una fecha.
 - **El refresco:** cada cuánto el sitio vuelve a leer todo (15 minutos, salvo que la organización elija otro plazo).
+  Lo que hacés desde el sitio no lo espera: cuando una acción queda aplicada, o cuando entra el pedido que abrió, la
+  página ya lo muestra (las tarjetas decididas salen y los números del menú bajan), aunque la copia de operaciones
+  todavía no traiga el commit nuevo.
 - **La mediana:** el valor del medio; la mitad de las ejecuciones está por debajo y la otra mitad por encima.
 
 Cada máquina del equipo sube sus ejecuciones a un lugar compartido, el **buzón de ejecuciones**: un contenedor de Azure
@@ -262,7 +265,8 @@ nombre, se cuentan aparte («2 ejecuciones sin nombre»). Una ejecución cerrada
 lo trae. Si hay análisis, dice **por qué** pasa, qué **recomienda** y qué
 se haría si se arregla, y aclara si lo escribió el modelo de la noche o una persona. Sin análisis, dice por qué no lo
 tiene. Si la noche dejó una propuesta, dice que la escribió el modelo de IA que revisa cada noche, y su botón queda
-resaltado. Los botones para decidir están siempre a la vista, bajo el título **Decidir**.
+resaltado. Con el análisis de una persona, la propuesta repite su recomendación si no hubo casos nuevos desde la fecha
+del análisis; si los hubo, se los dice al modelo y la razón nombra cuáles. Los botones para decidir están siempre a la vista, bajo el título **Decidir**.
 
 **Archivar** quiere decir «es normal, no hay que tocar nada». **Arreglar** quiere decir que la noche crea una tarea para
 corregirlo. Marcás una opción en cada tarjeta (o «Seguir las recomendaciones» para todas las que tienen análisis) y al
@@ -696,7 +700,8 @@ Las secciones, en el orden de la pantalla:
 - **Cada cuánto el sitio relee sus datos** (`site.refresh_minutes`, también en «Quién entra al sitio»): cada cuántos
   minutos el sitio vuelve a leer la configuración (este repo de operaciones), el buzón de ejecuciones y el perfil del
   equipo. Va de 5 a 120 minutos; si no lo declarás, son 15. No instala versiones: eso es «Cómo se actualiza el sitio»,
-  en Instalación y actualización.
+  en Instalación y actualización. Lo que cambia el propio sitio no espera este plazo: se ve en cuanto entra en la rama
+  principal.
 - **Los cambios de quien mantiene el sitio**: si un cambio que propone quien mantiene el sitio entra solo, o queda un pedido para
   que lo apruebe otra persona. Viene apagada: sin declarar, queda el pedido. La regla de la organización la prende
   («La política de rama del repo de operaciones», más abajo). Prendida («sí», `site.auto_apply` en

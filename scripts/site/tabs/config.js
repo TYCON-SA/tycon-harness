@@ -41,7 +41,7 @@ const TX = require('../texts.js');
 // los mensajes se arman en castellano (así los guarda el caché y los compara la página local) y se dicen en el idioma
 // del pedido al salir de cada ruta (texts.js, `traducirRespuesta`)
 const M = (clave, valores) => TX.t('es', clave, valores);
-const { dentroDe, limpiarLinea } = require('../sources.js');
+const { dentroDe, limpiarLinea, oidDeTexto } = require('../sources.js');
 const { displayFingerprint } = require('../../tools/office/fields.js');
 const LANG = require('../language.js');
 
@@ -81,9 +81,13 @@ function leer(dir, rel, indice = null) {
     return { estado: 'leido', texto, oid };
   }
   const r = spawnSync('git', ['-C', dir, 'rev-parse', `HEAD:${rel}`], { encoding: 'utf8', windowsHide: true });
-  // sin la versión del archivo, «Proponer» no puede saber si cambió: se dice, no se sigue con null
-  if (r.status !== 0) return { estado: 'ilegible', motivo: M('config.gitSinVersion', { rel }) };
-  return { estado: 'leido', texto, oid: r.stdout.trim() };
+  // lo que el sitio acaba de dejar en main y el clon todavía no bajó (`escrito` de sources.js) difiere de HEAD, o no está
+  // en HEAD: su versión es la de los bytes del archivo, como la calcularía git. El clon del sitio no tiene otros cambios
+  // (cada bajada hace `reset --hard` y `clean`)
+  let crudo = null;
+  try { const b = fs.readFileSync(ruta); crudo = crypto.createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${b.length}\0`), b])).digest('hex'); } catch { crudo = null; }
+  if (r.status !== 0) return crudo && fs.existsSync(path.join(dir, '.git')) ? { estado: 'leido', texto, oid: crudo } : { estado: 'ilegible', motivo: M('config.gitSinVersion', { rel }) };
+  return { estado: 'leido', texto, oid: crudo || r.stdout.trim() };
 }
 // con la marca de orden de bytes, como la lee la máquina (team.js)
 const docDe = (t) => { try { const v = JSON.parse(String(t).replace(/^﻿/, '')); return isObject(v) ? v : null; } catch { return null; } };
@@ -865,6 +869,8 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
       idCorto: `advisors-${String(e.repo).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40) || 'repo'}`,
       secciones: [`${d.titulo} (${e.nombre})`], quien: norm(ctx.sesion.email), credencial: cred, remote, urlBase,
       exclusivo: fuentes.exclusivo || ((fn) => fn()), now: new Date(ahora()), fetch, log, aplicarSolo: false, marca: body.marca || null,
+      // un repo de producto no se aplica solo, y su sección lo lee de main cada vez que se abre: no hay nada que mostrar antes
+      alEntrar: null,
     });
     if (r && r.ok) lecturasDeRepo.delete(e.id);
     if (r && r.codigo === 'cambio') { const { textoActual: _t, oidActual: _o, ...cambio } = r; return cambio; }
@@ -1121,7 +1127,7 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     const r = await RP.proponer({
       clon: dir, ...(archivos ? { archivos } : { archivo: v.archivo, contenido: texto, oidEsperado: body.oid }), idCorto: s.idCorto,
       secciones: [s.titulo], quien: norm(ctx.sesion.email), credencial: cred, remote, urlBase, exclusivo: fuentes.exclusivo || ((fn) => fn()),
-      now: new Date(ahora()), fetch, log, aplicarSolo: aplicaSoloLaSeccion(s), marca: body.marca || null,
+      now: new Date(ahora()), fetch, log, aplicarSolo: aplicaSoloLaSeccion(s), marca: body.marca || null, alEntrar: alEntrarEn(fuentes, s.repo),
     });
     if (!r || r.codigo !== 'cambio') return r;
     // lo que cambió en main fue la capa, no el archivo de la sección: no se mezcla, se pide abrir de nuevo
@@ -1187,11 +1193,19 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
       if (r.codigo === 'aplicado') return { ok: true, estado: 'aplicado', enlace: r.enlace };
       // abierta cuando se propuso: si ya entró o se cerró lo sabe la plataforma; si no contesta, sigue abierta
       const ahoraEn = await pedidoEnLaPlataforma(s, marca);
+      if (ahoraEn && ahoraEn.estado === 'aplicado') await entroLaSeccion(s);
       return ahoraEn && !ahoraEn.error ? { ok: true, estado: ahoraEn.estado, ...(ahoraEn.enlace ? { enlace: ahoraEn.enlace } : {}) } : { ok: true, estado: 'abierto', enlace: r.enlace };
     }
     const r = await pedidoEnLaPlataforma(s, marca);
     if (r.error) return { ok: true, estado: 'no_se_pudo_mirar' };
+    if (r.estado === 'aplicado') await entroLaSeccion(s);
     return r.enlace ? { ok: true, estado: r.estado, enlace: r.enlace } : { ok: true, estado: r.estado };
+  }
+  /** El pedido de la sección entró en main: la página lo ve ya (con la capa, si el pedido la subió). */
+  async function entroLaSeccion(s) {
+    const rutas = [s.archivo, ...(s.archivoViejo ? [s.archivoViejo] : []), ...(s.repo === 'perfil' && s.archivo === 'team-profile.json' ? ['team-layer.json'] : [])];
+    const r = await mostrarLoQueEntro({ fuentes, repo: s.repo, rutas, credencial: cfg.escritura && cfg.escritura[s.repo], log });
+    if (r && r.puestos) guardado = null;
   }
   /** El pedido de una marca según la plataforma: `{ estado, enlace? }` (`no_hay` si no está) o `{ error }`. */
   async function pedidoEnLaPlataforma(s, marca) {
@@ -1248,7 +1262,7 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     const r = await RP.proponer({
       clon: dir, archivo: v.archivo, contenido: texto, oidEsperado: v.oid, idCorto: s.idCorto, secciones: [s.titulo, ORG.seccionPorId('personas').titulo],
       quien: norm(ctx.sesion.email), credencial: cred, remote, urlBase, exclusivo: fuentes.exclusivo || ((fn) => fn()),
-      now: new Date(ahora()), fetch, log, aplicarSolo: aplicarSolo(), marca: marca || null,
+      now: new Date(ahora()), fetch, log, aplicarSolo: aplicarSolo(), marca: marca || null, alEntrar: alEntrarEn(fuentes, 'operaciones'),
     });
     guardado = null;
     if (r && r.codigo === 'cambio') { const { textoActual: _t, oidActual: _o, ...cambio } = r; return cambio; }
@@ -1588,6 +1602,44 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
  * La defensa de una escritura de la pestaña: mismo origen, el token de la sesión, JSON y un cuerpo
  * chico. `{ body }` con el cuerpo leído, o `{ error }` con la respuesta de rechazo. La usa también «Cómo trabaja».
  */
+/**
+ * Lo que va en `alEntrar` de cada `RP.proponer` del sitio: cuando el cambio entra en main de `repo` ('operaciones' o
+ * 'perfil'), las fuentes lo muestran ya (`escrito` de sources.js), sin esperar el refresco ni la copia de operaciones.
+ * Unas fuentes sin `escrito` (las de algunas pruebas) no hacen nada.
+ */
+const alEntrarEn = (fuentes, repo) => (archivos) => (fuentes && typeof fuentes.escrito === 'function' ? fuentes.escrito({ repo, archivos }) : null);
+
+/**
+ * Un pedido del sitio que entró en main más tarde (lo aprobó una persona en la plataforma): trae de main los archivos
+ * que cambió (`rutas`) y los muestra ya, como lo que el sitio aplica solo. Lee main con la credencial de escritura, en el
+ * clon de escritura si el sitio lee la copia de operaciones, o en el clon que lee (`leerArchivosDeMain` sólo trae la
+ * punta: no toca su árbol). Lo que main ya no trae, o lo que la página ya muestra igual, no se pone. Si main no se lee,
+ * se ve con la próxima lectura. `{ puestos }`.
+ */
+async function mostrarLoQueEntro({ fuentes, repo, rutas, credencial, log = () => {} }) {
+  if (!fuentes || typeof fuentes.escrito !== 'function' || !Array.isArray(rutas) || !rutas.length || !credencial) return { puestos: 0 };
+  const cl = typeof fuentes.clones === 'function' ? fuentes.clones() || {} : {};
+  const lectura = repo === 'operaciones' ? cl.operaciones : repo === 'perfil' ? cl.perfil : null;
+  if (!lectura || !lectura.dir) return { puestos: 0 };
+  let dir = lectura.dir;
+  if (lectura.indice) {
+    const e = typeof fuentes.clonDeEscritura === 'function' ? await fuentes.clonDeEscritura() : null;
+    if (!e || !e.dir) { log('lo que entró en main: sin clon de escritura no se lee; se ve con la próxima lectura'); return { puestos: 0 }; }
+    dir = e.dir;
+  }
+  const r = await RP.leerArchivosDeMain({ clon: dir, archivos: [...new Set(rutas)], credencial, exclusivo: fuentes.exclusivo || ((fn) => fn()), log });
+  if (!r.ok) { log(`lo que entró en main no se pudo leer (${r.codigo}): se ve con la próxima lectura`); return { puestos: 0 }; }
+  const archivos = [];
+  for (const [archivo, x] of Object.entries(r.textos)) {
+    if (!x) continue;
+    let actual = null;
+    try { actual = fs.readFileSync(path.join(lectura.dir, archivo), 'utf8'); } catch (e) { if (!(e && e.code === 'ENOENT')) continue; }
+    if (actual === x.texto) continue;
+    archivos.push({ archivo, contenido: x.texto, antes: actual === null ? null : oidDeTexto(actual) });
+  }
+  return archivos.length ? fuentes.escrito({ repo, archivos }) : { puestos: 0 };
+}
+
 async function defensaDeEscritura(cfg, ctx) {
   const h = ctx.req.headers;
   if (h.origin) { if (h.origin !== cfg.publicUrl) return { error: rechazo(403, M('config.otroOrigen')) }; }
@@ -1608,4 +1660,4 @@ async function defensaDeEscritura(cfg, ctx) {
   try { return { body: cuerpo.texto ? JSON.parse(cuerpo.texto) : {} }; } catch { return { error: rechazo(400, M('config.noEsJson')) }; }
 }
 
-module.exports = { crearRutas, defensaDeEscritura, docDe };
+module.exports = { crearRutas, defensaDeEscritura, alEntrarEn, mostrarLoQueEntro, docDe };

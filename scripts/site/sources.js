@@ -45,8 +45,13 @@
  * refresco pasa por ahí (salvo la bajada del buzón, que no toca los clones), y la propuesta de la pestaña también: así un refresco no hace `reset --hard` mientras se arma un
  * commit, y un commit no ve un clon a medio bajar.
  *
+ * LO QUE EL SITIO ESCRIBE: `escrito({ repo, archivos })` pone en lo que lee el sitio lo que una pestaña acaba de dejar en
+ * main, sin esperar el refresco ni a que la copia lo traiga (ver «Lo que el sitio acaba de escribir», `crearEscritos`).
+ * Lo llama `alEntrar` de cada propuesta (repo-proposal.js), y lo que entra con un pedido que aprobó una persona
+ * (`mostrarLoQueEntro` de tabs/config.js).
+ *
  * Contrato con server.js: crearFuentes(…) → { arrancar, refrescar, estado, config, modelo, personas, detener, clones,
- * exclusivo, dirBuzon }.
+ * exclusivo, dirBuzon, escrito }.
  */
 const fs = require('fs');
 const os = require('os');
@@ -243,6 +248,70 @@ function escribirAtomico(archivo, contenido) {
   const tmp = `${archivo}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
   fs.writeFileSync(tmp, contenido);
   fs.renameSync(tmp, archivo);
+}
+
+// ── Lo que el sitio acaba de escribir ────────────────────────────────────────────────────────────────────────────
+// Un cambio que el sitio dejó en `main` (una acción aplicada sola, o un pedido suyo que entró) se ve en la página en el
+// momento: cada archivo escrito se pone en la carpeta que lee el sitio, sin esperar el próximo refresco ni a que la copia
+// de operaciones traiga el commit nuevo (la copia la sube un trabajo aparte, minutos después). Después de cada bajada se
+// vuelve a poner mientras la fuente siga trayendo la versión de antes (`antes`: la versión que el cambio pisó; null si el
+// archivo no existía). Cuando la fuente trae otra cosa —lo escrito, o algo más nuevo— se suelta: manda la fuente. A las
+// 24 horas se suelta igual. Una carpeta de copia ya puesta no se vuelve a mirar hasta que se abre una foto nueva.
+const ESCRITO_VIGENCIA_MS = 24 * 3600000;
+const ESCRITO_TOPE_BYTES = 2 * 1024 * 1024;
+const ESCRITOS_TOPE = 500;
+const RUTA_DE_REPO = /^(?!.*(?:^|\/)\.{1,2}(?:\/|$))[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*$/;
+/** La versión de un texto como la calcula git (el hash de su blob). */
+const oidDeTexto = (t) => crypto.createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${Buffer.byteLength(t)}\0`), Buffer.from(t)])).digest('hex');
+
+/**
+ * La memoria de lo escrito: `{ anotar(repo, archivos), poner(repo, dir, { nueva }), cuantos() }`.
+ * `archivos`: `[{ archivo, contenido, antes }]`. `poner` devuelve `{ puestos, activos }`: `activos` son los que esa
+ * carpeta muestra desde la memoria (`[{ archivo, oid }]`), para la versión de cada archivo en el índice de la copia.
+ */
+function crearEscritos({ ahora = Date.now, log = () => {} } = {}) {
+  const lista = new Map();
+  const clave = (repo, archivo) => `${repo}\0${archivo}`;
+  const leerTexto = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { return e && e.code === 'ENOENT' ? null : undefined; } };
+  // la ruta queda adentro de la carpeta: por su forma y por la carpeta más honda que ya existe (un enlace no la saca)
+  const adentro = (dir, rel) => {
+    if (!RUTA_DE_REPO.test(rel)) return null;
+    const abs = path.join(dir, rel);
+    let p = path.dirname(abs);
+    while (!fs.existsSync(p) && p !== path.dirname(p)) p = path.dirname(p);
+    return dentroDe(dir, p) ? abs : null;
+  };
+  function anotar(repo, archivos) {
+    for (const x of Array.isArray(archivos) ? archivos : []) {
+      const archivo = isObject(x) && typeof x.archivo === 'string' ? x.archivo : null;
+      const antes = isObject(x) && (x.antes === null || (typeof x.antes === 'string' && /^[0-9a-f]{40}$/.test(x.antes))) ? x.antes : undefined;
+      if (!archivo || !RUTA_DE_REPO.test(archivo) || typeof x.contenido !== 'string' || Buffer.byteLength(x.contenido) > ESCRITO_TOPE_BYTES || antes === undefined) { log(`lo escrito: un archivo sin forma no se anota (${archivo ? limpiarLinea(archivo).slice(0, 120) : 'sin ruta'})`); continue; }
+      lista.delete(clave(repo, archivo));
+      if (lista.size >= ESCRITOS_TOPE) lista.delete(lista.keys().next().value);
+      lista.set(clave(repo, archivo), { repo, archivo, contenido: x.contenido, antes, t: ahora(), puesto: false });
+    }
+  }
+  function poner(repo, dir, { nueva = true } = {}) {
+    let puestos = 0;
+    const activos = [];
+    for (const [k, e] of lista) {
+      if (e.repo !== repo) continue;
+      if (ahora() - e.t > ESCRITO_VIGENCIA_MS) { lista.delete(k); log(`lo escrito: ${e.archivo} se suelta a las 24 horas; manda la fuente`); continue; }
+      const abs = dir ? adentro(dir, e.archivo) : null;
+      if (!abs) { lista.delete(k); continue; }
+      // la misma carpeta de copia que ya tiene lo escrito: no cambió nada
+      if (!nueva && e.puesto) { activos.push({ archivo: e.archivo, oid: oidDeTexto(e.contenido) }); continue; }
+      const actual = leerTexto(abs);
+      if (actual === undefined) continue;
+      if ((actual === null ? null : oidDeTexto(actual)) !== e.antes) { lista.delete(k); continue; }
+      try { escribirAtomico(abs, e.contenido); } catch (err) { log(`lo escrito: ${e.archivo} no se pudo poner (${err.code || err.message}); se ve con la próxima bajada`); continue; }
+      e.puesto = true;
+      puestos += 1;
+      activos.push({ archivo: e.archivo, oid: oidDeTexto(e.contenido) });
+    }
+    return { puestos, activos };
+  }
+  return { anotar, poner, cuantos: () => lista.size };
 }
 
 /** La foto más nueva de una carpeta con un patrón: { fecha, doc, archivos } o { codigo }. `raiz`: lo leído queda adentro. */
@@ -705,6 +774,11 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
   const st = { perfil: cfg.profileRepo ? { estado: 'pendiente', motivo: 'el perfil del equipo todavía se está bajando' } : { estado: 'sin_configurar', motivo: 'no configurado: faltan SITE_PROFILE_REPO y SITE_PROFILE_TOKEN' }, cargado: false, ultimoBueno: null, fallaDesde: null, fallaMotivo: null, fallaRutas: null, frenado: null, bandaConfig: null, modelo: null, personas: { informados: null, repos: null }, huellas: { medido: false, carpetas: {} }, fallas: { repo: null, buzon: null }, hilos: false, buzon: { completo: false, armable: false, generacion: 0, seguir: false, pendientes: 0, grandes: 0 }, copia: null, copiaHora: null };
   // quien quiere saber que el refresco terminó (la pestaña Corridas rearma su vista si el espejo cambió)
   const oyentes = [];
+  // lo que el sitio acaba de escribir en main, hasta que la fuente lo traiga (ver «Lo que el sitio acaba de escribir»)
+  const escritos = crearEscritos({ ahora, log });
+  let copiaNueva = true;
+  // la unión de carpetas de la última pasada, tal como se leyó: rearmar el modelo con lo escrito no relee el espejo
+  let ultimasCarpetas = null;
   let temporizador = null;
   let enCurso = null;
   const lasNubes = () => (Array.isArray(nubesDadas) ? nubesDadas : nubes(log));
@@ -794,14 +868,15 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
       if (r.status !== 0 || String(r.stdout || '').trim() !== url) { log(`el clon guardado es de otro ${nombre}: se vuelve a clonar`); hayClon = false; }
     }
     const pasos = hayClon
-      ? [['-C', dir, 'fetch', '--depth', '1', '--no-tags', 'origin', 'main'], ['-C', dir, 'reset', '--hard', '-q', 'FETCH_HEAD']]
+      // `clean`: un archivo que el sitio puso en el clon (lo que acaba de escribir) y main ya no trae no queda suelto
+      ? [['-C', dir, 'fetch', '--depth', '1', '--no-tags', 'origin', 'main'], ['-C', dir, 'reset', '--hard', '-q', 'FETCH_HEAD'], ['-C', dir, 'clean', '-fdq']]
       : [['clone', '-q', '--depth', '1', '--branch', 'main', '--single-branch', '--no-tags', url, dir]];
     if (!hayClon) fs.rmSync(dir, { recursive: true, force: true });
     for (const args of pasos) {
       const r = await correrGit(args, cab, undefined, url);
       if (r.error || r.status !== 0) {
         const err = String((r.stderr || '') + (r.error ? ` ${r.error.code || r.error.message}` : '')).split(cab).join('[credencial]').split('\n').map((l) => l.trim()).filter(Boolean).slice(-2).join(' · ');
-        return { estado: estadoDeGit(err), motivo: `git ${args.find((a) => a === 'fetch' || a === 'clone' || a === 'reset')} del ${nombre} falló: ${err.slice(0, 300)}` };
+        return { estado: estadoDeGit(err), motivo: `git ${args.find((a) => a === 'fetch' || a === 'clone' || a === 'reset' || a === 'clean')} del ${nombre} falló: ${err.slice(0, 300)}` };
       }
     }
     return { ok: true };
@@ -821,6 +896,7 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
     // vacía, la carpeta se borra: un refresco no vuelve a listar el disco compartido para nada
     if (fs.existsSync(dirCopiasViejas)) COPIA.programarPoda({ dir: dirCopiasViejas, actual: null, conservar: 0, log, ...opcionesPodaCopia }).then(() => fs.promises.rmdir(dirCopiasViejas)).catch(() => { /* con algo adentro todavía: la próxima */ });
     st.copia = { carpeta: r.carpeta, indice: r.indice };
+    copiaNueva = r.cambio !== false;
     const hora = Date.parse(r.indice.hora);
     if (Number.isFinite(hora) && hora !== st.copiaHora) { st.copiaHora = hora; guardarEstado(); }
     clon = r.carpeta;
@@ -842,7 +918,7 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
     const cab = `Basic ${Buffer.from(`x-access-token:${cfg.profileCredencial.token}`).toString('base64')}`;
     const r = await actualizarClon({ url: cfg.profileRepo, dir: dirPerfil, cab, nombre: 'perfil del equipo' });
     // el registro dice cada cambio: bajado la primera vez y cuando vuelve, y cada falla con su motivo (sin la credencial)
-    if (r.ok) { if (st.perfil.estado !== 'medido') log('perfil del equipo: bajado'); st.perfil = { estado: 'medido', motivo: null }; }
+    if (r.ok) { if (st.perfil.estado !== 'medido') log('perfil del equipo: bajado'); st.perfil = { estado: 'medido', motivo: null }; ponerEscritos('perfil'); }
     else { log(r.motivo); st.perfil = { estado: r.estado, motivo: `el perfil del equipo no se pudo leer (${r.estado})` }; }
   }
 
@@ -1069,6 +1145,41 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
     return r.doc && isObject(r.doc) ? r.doc : null;
   }
 
+  /** Pone lo escrito en la carpeta de `repo`; con la copia, la versión de cada archivo puesto va también a su índice. */
+  function ponerEscritos(repo, { nueva = true } = {}) {
+    if (!escritos.cuantos()) return 0;
+    const dir = repo === 'operaciones' ? (hayLectura() ? clon : null) : (fs.existsSync(path.join(dirPerfil, '.git')) ? dirPerfil : null);
+    const r = escritos.poner(repo, dir, { nueva });
+    if (repo === 'operaciones' && conCopia && st.copia && st.copia.indice && r.activos.length) {
+      const i = st.copia.indice;
+      st.copia = { ...st.copia, indice: { ...i, archivos: { ...(isObject(i.archivos) ? i.archivos : {}), ...Object.fromEntries(r.activos.map((a) => [a.archivo, a.oid])) } } };
+    }
+    if (r.puestos) log(`lo escrito: ${r.puestos === 1 ? 'un archivo' : `${r.puestos} archivos`} del ${repo === 'operaciones' ? 'repo de operaciones' : 'perfil del equipo'} en lo que lee el sitio, hasta que la fuente lo traiga`);
+    return r.puestos;
+  }
+
+  /**
+   * Lo que el sitio acaba de dejar en main de `repo` ('operaciones' | 'perfil'), `[{ archivo, contenido, antes }]`: se ve
+   * ya. Con lo puesto relee la configuración y rearma el modelo (sin bajar nada), y avisa a quien espera un refresco.
+   */
+  async function escrito({ repo, archivos } = {}) {
+    if (!['operaciones', 'perfil'].includes(repo) || !Array.isArray(archivos) || !archivos.length) return { puestos: 0 };
+    const puestos = await exclusivo(async () => {
+      escritos.anotar(repo, archivos);
+      const n = ponerEscritos(repo);
+      if (!n) return 0;
+      const t = ahora();
+      const nombres = new Set(archivos.map((x) => (isObject(x) ? x.archivo : null)));
+      if (repo === 'operaciones' && nombres.has('operations.json')) aplicarConfig(leerOperaciones(), t);
+      if (repo === 'operaciones' && nombres.has('repos.json')) { const rp = leerRepos(clon); if (rp.repos) st.personas.repos = rp.repos; }
+      // un modelo nuevo: lo que se arma una vez por modelo (Configuración) se vuelve a armar
+      if (st.modelo && hayLectura()) st.modelo = construir({ corridas: st.modelo.corridas, carpetas: ultimasCarpetas, t });
+      return n;
+    });
+    if (puestos) for (const fn of oyentes) { try { fn(); } catch (e) { log(`un aviso de refresco falló: ${e && e.message ? e.message : e}`); } }
+    return { puestos };
+  }
+
   const construir = ({ corridas, carpetas, t }) => construirDesdeClon(clon, { ahora: t, corridas, carpetas, fichas: st.fichas || null, dataDir, log });
 
   /**
@@ -1118,7 +1229,8 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
     const corridas = await leerBuzon(st.ultimoBueno, st.modelo && st.modelo.corridas && st.modelo.corridas.codigo !== 'cargando' ? st.modelo.corridas : null, t);
     await exclusivo(async () => {
       st.fichas = await calcularFichas(corridas, t);
-      st.modelo = construir({ corridas, carpetas: await leerCarpetas(), t });
+      ultimasCarpetas = await leerCarpetas();
+      st.modelo = construir({ corridas, carpetas: ultimasCarpetas, t });
       st.cargado = true;
     });
     for (const fn of oyentes) { try { fn(); } catch (e) { log(`un aviso de refresco falló: ${e && e.message ? e.message : e}`); } }
@@ -1138,6 +1250,8 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
       return false;
     }
     st.fallas.repo = null;
+    // lo que el sitio acaba de escribir, antes de leer: una copia que todavía no lo trae lo muestra igual
+    ponerEscritos('operaciones', { nueva: conCopia ? copiaNueva : true });
     aplicarConfig(leerOperaciones(), t);
     // repos.json que no se lee deja la última lista buena (como el resto de las fuentes), y lo dice el registro
     const repos = leerRepos(clon);
@@ -1286,9 +1400,11 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
     proximoRefrescoMs,
     /** A qué hora (ms) va la próxima lectura programada del buzón; null si todavía no hay una, o si está leyendo. */
     proximaLectura: () => proximaEn,
-    /** `fn` corre al terminar cada refresco (la pestaña Corridas mira si el espejo cambió). */
+    /** `fn` corre al terminar cada refresco (la pestaña Corridas mira si el espejo cambió) y después de `escrito`. */
     alRefrescar(fn) { oyentes.push(fn); },
+    /** Lo que el sitio acaba de dejar en main se ve ya, sin esperar el refresco ni la copia (ver «Lo que el sitio acaba de escribir»). */
+    escrito,
   };
 }
 
-module.exports = { escribirAtomico, crearFuentes, nubes, prepararClonDeEscritura, construirDesdeClon, estadoDeLaConfiguracion, estadoDelSitio, leerRepos, estadoDeGit, limpiarLinea, leerCorridas, leerHuellas, ultimaFoto, correr, dentroDe, PLAZO_CONFIG_MS };
+module.exports = { escribirAtomico, crearEscritos, oidDeTexto, crearFuentes, nubes, prepararClonDeEscritura, construirDesdeClon, estadoDeLaConfiguracion, estadoDelSitio, leerRepos, estadoDeGit, limpiarLinea, leerCorridas, leerHuellas, ultimaFoto, correr, dentroDe, PLAZO_CONFIG_MS };

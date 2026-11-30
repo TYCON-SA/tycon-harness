@@ -622,9 +622,12 @@ function enlaceManual(remote, rama) {
  * { ok: false, codigo, message, rama?, manual?, enlace? }. Códigos: plataforma_desconocida · sin_credencial · cambio ·
  * pedido_abierto · sin_politica · no_se_pudo_leer · sin_permiso · git · pedido_no_abierto. Con `aplicarSolo`, además
  * { ok: true, codigo: 'aplicado' | 'no_aplica_solo' } o { ok: false, codigo: 'quedo_abierto' } (ver `aplicarPedido`).
+ * `alEntrar(archivos)` corre cuando el cambio entró en main (`aplicado`), fuera del candado, con
+ * `[{ archivo, contenido, antes }]` (`antes`: la versión que se pisó): el sitio lo usa para mostrar lo escrito en el
+ * momento (`escrito` de scripts/site/sources.js). Si falla, se dice en el registro y la respuesta no cambia.
  * `esperar(ms)` se inyecta para las pruebas.
  */
-async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, archivos: varios = null, idCorto, secciones = [], quien, credencial, remote, urlBase, exclusivo = (fn) => fn(), now, git = 'git', fetch: f, log = () => {}, aplicarSolo = false, marca = null, titulo: tituloPropio = null, esperar = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, archivos: varios = null, idCorto, secciones = [], quien, credencial, remote, urlBase, exclusivo = (fn) => fn(), now, git = 'git', fetch: f, log = () => {}, aplicarSolo = false, marca = null, titulo: tituloPropio = null, alEntrar = null, esperar = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   if (!remote || (remote.platform !== 'azure' && remote.platform !== 'github')) return { ok: false, codigo: 'plataforma_desconocida', message: M('rp.sinPlataforma') };
   const cred = credenciales(credencial);
   if (!cred.git || !cred.api) return { ok: false, codigo: 'sin_credencial', message: M('rp.sinCredencial') };
@@ -639,7 +642,7 @@ async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, 
   const registrar = (l) => log(tapar(l, secretos));
   const correr = typeof git === 'function' ? git : (args, opts) => correrGit(args, { ...opts, git });
 
-  return exclusivo(async () => {
+  const r = await exclusivo(async () => {
     // el origen del clon, para la cabecera (nunca en la dirección ni en el disco)
     const origenR = await correr(['config', '--get', 'remote.origin.url'], { cwd: clon, env: envDeGit(null, null) });
     if (origenR.status !== 0) return { ok: false, codigo: 'git', message: M('rp.sinOrigin') };
@@ -741,6 +744,11 @@ async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, 
     registrar(aplicado.codigo === 'aplicado' ? `cambio aplicado: ${archivo}, pedido ${pedido.enlace}` : `propuesta de ${archivo}: no se aplicó sola (${aplicado.codigo}): ${aplicado.message}`);
     return aplicado;
   });
+  if (r && r.codigo === 'aplicado' && typeof alEntrar === 'function') {
+    try { await alEntrar(lista.map((x) => ({ archivo: x.archivo, contenido: x.contenido, antes: x.oidEsperado }))); }
+    catch (e) { registrar(`cambio aplicado: ${archivo}; no se pudo mostrar en el momento (${(e && (e.code || e.message)) || 'error'}): se ve con la próxima lectura`); }
+  }
+  return r;
 }
 
 /**
@@ -750,8 +758,22 @@ async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, 
  * `{ ok: false, codigo: 'sin_permiso' | 'git', message }`.
  */
 async function leerDeMain({ clon, archivo, credencial, git = 'git', exclusivo = (fn) => fn(), log = () => {} }) {
-  const cred = credenciales(credencial);
   if (!clon || !archivo) return { ok: false, codigo: 'git', message: M('rp.faltanDatos') };
+  const r = await leerArchivosDeMain({ clon, archivos: [archivo], credencial, git, exclusivo, log });
+  if (!r.ok) return r;
+  const x = r.textos[archivo];
+  return { ok: true, oid: x ? x.oid : null, texto: x ? x.texto : null, archivos: r.archivos };
+}
+
+/**
+ * Lo mismo que `leerDeMain` para varios archivos con una sola traída: `{ ok: true, textos: { archivo: { oid, texto } |
+ * null }, archivos }` (null: el archivo no existe en main) o `{ ok: false, codigo, message }`. El sitio lo usa para
+ * mostrar lo que un pedido suyo dejó en main cuando lo aprobó una persona.
+ */
+async function leerArchivosDeMain({ clon, archivos: pedidos, credencial, git = 'git', exclusivo = (fn) => fn(), log = () => {} }) {
+  const cred = credenciales(credencial);
+  const archivo = Array.isArray(pedidos) ? pedidos.join(', ') : '';
+  if (!clon || !Array.isArray(pedidos) || !pedidos.length || pedidos.some((x) => typeof x !== 'string' || !x)) return { ok: false, codigo: 'git', message: M('rp.faltanDatos') };
   const cabecera = cred.git ? `Basic ${Buffer.from(`x-access-token:${cred.git}`).toString('base64')}` : null;
   const secretos = secretosDe(cred);
   const correr = typeof git === 'function' ? git : (args, opts) => correrGit(args, { ...opts, git });
@@ -773,12 +795,17 @@ async function leerDeMain({ clon, archivo, credencial, git = 'git', exclusivo = 
     const lista = await correr(['ls-tree', '-r', '-z', '--name-only', sha], { cwd: clon, env });
     if (lista.status !== 0) return { ok: false, codigo: 'git', message: M('rp.noLeiLista') };
     const archivos = String(lista.stdout).split('\0').filter(Boolean);
-    if (!archivos.includes(archivo)) return { ok: true, oid: null, texto: null, archivos };
-    const oidR = await correr(['rev-parse', '--verify', '--quiet', `${sha}:${archivo}`], { cwd: clon, env });
-    const oid = oidR.status === 0 ? String(oidR.stdout).trim() : null;
-    const blob = oid ? await correr(['cat-file', 'blob', oid], { cwd: clon, env }) : null;
-    if (!blob || blob.status !== 0) return { ok: false, codigo: 'git', message: M('rp.noLeiArchivo', { archivo }) };
-    return { ok: true, oid, texto: String(blob.stdout), archivos };
+    const enMain = new Set(archivos);
+    const textos = {};
+    for (const uno of pedidos) {
+      if (!enMain.has(uno)) { textos[uno] = null; continue; }
+      const oidR = await correr(['rev-parse', '--verify', '--quiet', `${sha}:${uno}`], { cwd: clon, env });
+      const oid = oidR.status === 0 ? String(oidR.stdout).trim() : null;
+      const blob = oid ? await correr(['cat-file', 'blob', oid], { cwd: clon, env }) : null;
+      if (!blob || blob.status !== 0) return { ok: false, codigo: 'git', message: M('rp.noLeiArchivo', { archivo: uno }) };
+      textos[uno] = { oid, texto: String(blob.stdout) };
+    }
+    return { ok: true, textos, archivos };
   });
 }
 
@@ -967,4 +994,4 @@ async function camposDelTipo({ tipo, ...opts }) {
 }
 
 module.exports = {
-  TEXTOS, remoteOf, stagesPropuestos, pipelinesDelProyecto, tiposDePedido, camposDelTipo, dondeLeerPedidos, porQueNoSeLeenPedidos, nombreDeOrganizacion, enlaceArchivo, politicaDeRevision, pedidoAbierto, pedidosAbiertos, archivosDelPedido, estadoDelPedido, destinoDeTareas, enlaceDeTarea, esRamaDe, pedidoDeMarca, cuerpoDelPedido, FORMA_DE_MARCA, proponer, leerDeMain, correrGit, enlaceManual, stamp, NO_PERMISSION, TIPO_REVISORES_AZURE };
+  TEXTOS, remoteOf, stagesPropuestos, pipelinesDelProyecto, tiposDePedido, camposDelTipo, dondeLeerPedidos, porQueNoSeLeenPedidos, nombreDeOrganizacion, enlaceArchivo, politicaDeRevision, pedidoAbierto, pedidosAbiertos, archivosDelPedido, estadoDelPedido, destinoDeTareas, enlaceDeTarea, esRamaDe, pedidoDeMarca, cuerpoDelPedido, FORMA_DE_MARCA, proponer, leerDeMain, leerArchivosDeMain, correrGit, enlaceManual, stamp, NO_PERMISSION, TIPO_REVISORES_AZURE };

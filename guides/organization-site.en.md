@@ -45,7 +45,9 @@ works on GitLab has the harness on each machine, but the site does not show thos
 - **The night snapshot:** what the night processes measured and saved. On the cards it shows as "source of"
   and a date.
 - **The refresh:** how often the site reads everything again (15 minutes, unless the organization picks another
-  interval).
+  interval). What you do from the site does not wait for it: when an action is applied, or when the request it opened
+  goes in, the page already shows it (decided cards leave and the menu numbers go down), even if the operations copy
+  does not bring the new commit yet.
 - **The median:** the middle value; half of the runs are below it and half above.
 
 Each team machine uploads its runs to a shared place, the **runs mailbox**: an Azure Blob Storage container or a Google
@@ -261,7 +263,8 @@ hyphen or underscore, no spaces, up to 40 characters); runs with a name without 
 apart ("2 runs without a name"). A run closed before the harness recorded the names does not have it. With an analysis, it says **why** it happens, what it **recommends** and what
 fixing it would do, and whether the night's model or a person wrote it (the analysis is in Spanish). Without one, it
 says why. If the night left a proposal, it says the AI model that reviews every night wrote it, and its button is
-highlighted. The buttons to decide are always in view, under the heading **Decide**.
+highlighted. With an analysis written by a person, the proposal repeats its recommendation if there were no new cases
+after the analysis date; if there were, the model is told, and the reason names them. The buttons to decide are always in view, under the heading **Decide**.
 
 **Archive** means "this is normal, nothing to touch". **Fix** means the night creates a work item to correct it. You
 mark an option on each card (or "Follow the recommendations" for all the analyzed ones) and then **Send for approval**:
@@ -698,7 +701,8 @@ The sections, in the order of the screen:
 - **How often the site rereads its data** (`site.refresh_minutes`, also in "Who gets into the site"): how many minutes
   pass before the site reads again the configuration (this operations repo), the runs mailbox and the team profile. It
   goes from 5 to 120 minutes; if you do not declare it, it is 15. It does not install versions: that is "How the site
-  updates", in Installation and updating.
+  updates", in Installation and updating. What the site itself changes does not wait for this interval: it shows as
+  soon as it goes into the main branch.
 - **"The changes of a site maintainer"**: whether a change proposed by a site maintainer goes in
   by itself, or stays as a request for another person to approve. It is off by default: undeclared, the request stays.
   The organization's rule turns it on ("The branch policy of the operations repo", below).
