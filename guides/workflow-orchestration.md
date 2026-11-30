@@ -641,11 +641,17 @@ método; ninguno pide BMAD.
    `clave: valor`, con el valor en el mismo renglón, sin comillas o entre comillas sin barra invertida. Cualquier otra
    aparición de esos nombres como clave es una forma que el control no sabe leer, y frena aunque sea un borrador:
    repetida, con sangría, entre comillas, con mayúsculas, dentro de llaves, con un escape (`estado: "\x61probado"`) o
-   sin valor en su renglón. También frena si a una de esas claves le sigue un renglón con sangría, porque YAML lo pega
-   a su valor, y si en cualquier renglón de la cabecera hay un ancla (`&a`), un alias (`*a`), una etiqueta (`!x`) al
-   comienzo de un valor o una clave explícita (`? `). Lo que va entre comillas, y un `&`, `*` o `!` en medio del
-   texto, no cuentan. Un `template:` que no sabe leer, un alias o una clave entre comillas con escapes hacen que el
-   documento se revise como PRD. Los demás renglones no se juzgan: `title: "PRD #2"` o un mapa anidado se leen bien.
+   sin valor en su renglón. `escrito_por:` y `validado_por:` tienen que ser un nombre: empiezan con una letra y siguen
+   con letras, números, `-`, `_`, `.` o espacios, y no son una palabra que YAML lee como otra cosa (`true`, `no`,
+   `off`, `null`…). También frena si a una de esas claves le sigue un renglón con sangría, porque YAML lo pega a su
+   valor, y si la cabecera tiene un ancla (`&a`), un alias (`*a`), una etiqueta (`!x`) o una clave explícita (`? `): en
+   un renglón con sangría o con `[` o `{`, en cualquier lugar; en un renglón de arriba, al comienzo de un valor. Lo que
+   va entre comillas y los comentarios no cuentan, ni un `R&D` en medio del texto de un renglón de arriba. Y frena un
+   carácter de control o un salto de renglón raro (NEL, los separadores de Unicode, un retorno suelto, un avance de
+   página, un BOM en medio, un carácter de ancho cero); el tabulador y el fin de renglón de Windows, no. Un `template:`
+   que no sabe leer, un alias o una clave entre comillas con escapes hacen que el documento se revise como PRD. Los
+   demás renglones no se juzgan: `title: "PRD #2"` o un mapa anidado se leen bien. Límite, del lado seguro: el nombre
+   de una clave que decide seguido de `:` dentro de un bloque de texto (por ejemplo, en la descripción) también frena.
    Un informe sin cabecera entre `---` también frena.
 2. **Cada documento de planificación dice cómo se hizo.** Su cabecera lleva `metodo:` (`bmad`, `sin-bmad` u `otro`) y
    `proceso:` (qué pasos se siguieron). Si falta, un aviso lo pide; no frena. La cabecera de BMAD (`stepsCompleted:`)

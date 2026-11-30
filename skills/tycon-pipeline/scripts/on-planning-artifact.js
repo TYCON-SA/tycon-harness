@@ -48,6 +48,19 @@ function valorEstricto(resto) {
 }
 
 /**
+ * Un autor (`escrito_por`, `validado_por`) es un nombre: empieza con una letra y sigue con letras, números, «-», «_»,
+ * «.» y espacios. No una palabra que YAML lee como otra cosa (true, no, off, null…): con ella, dos autores distintos
+ * para el texto pueden ser el mismo para YAML.
+ */
+function nombreDeAutor(v) {
+  return /^\p{L}[\p{L}\p{N}\-_. ]*$/u.test(v) && !/^(?:true|false|yes|no|on|off|null|y|n)$/i.test(v.trim());
+}
+
+// Lo que la cabecera no admite: un carácter de control (también NEL), uno de formato (ancho cero, BOM en medio) o un
+// separador de renglón o de párrafo de Unicode. El tabulador y el fin de renglón (\n, \r\n) se sacan antes de mirar
+const CARACTER_RARO = new RegExp(`[\\p{Cc}\\p{Cf}${String.fromCharCode(0x2028, 0x2029)}]`, 'u');
+
+/**
  * Lo que se lee de una cabecera: claves de primer nivel, con su valor sin comillas. Sin cabecera, {}. Un BOM al
  * comienzo no es parte de la cabecera.
  *
@@ -65,16 +78,20 @@ function cabeceraDe(texto) {
   Object.defineProperty(out, 'repetidas', { value: new Set(), enumerable: false });
   Object.defineProperty(out, 'ilegibles', { value: new Set(), enumerable: false });
   if (!fm) return out;
+  if (CARACTER_RARO.test(fm.replace(/\r\n/g, '\n').replace(/[\t\n]/g, ''))) out.ilegibles.add('un carácter de control o un salto de renglón raro');
   const lineas = fm.split(/\r?\n/);
   const aparece = SENSIBLES.map((k) => [k, new RegExp(`(?:^|[^\\w-])["']?${k}["']?\\s*:|\\?\\s*["']?${k}(?![\\w-])`, 'i')]);
-  // un ancla (&a), un alias (*a), una etiqueta (!x) al comienzo de un valor, o una clave explícita («? »), en
-  // cualquier renglón, también dentro de una lista: por ellos YAML puede armar una clave que decide que el texto no
-  // muestra. Lo que va entre comillas no cuenta, ni un «&», «*» o «!» en medio del texto
+  // un ancla (&a), un alias (*a), una etiqueta (!x) o una clave explícita («? »): por ellos YAML puede armar una
+  // clave que decide que el texto no muestra. En un renglón con sangría o con «[» o «{», en cualquier lugar; en un
+  // renglón de arriba, al comienzo de un valor (un «R&D» en medio del texto no es nada de eso). Lo que va entre comillas
+  // y los comentarios no cuentan
   for (const l of lineas) {
     if (/^\s*#/.test(l)) continue;
-    const sinComillas = l.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""');
-    if (/(?:^\s*(?:-\s+)*|:\s+)[&*!]\S/.test(sinComillas) || (/[[{]/.test(sinComillas) && /[[{,]\s*[&*!]\S/.test(sinComillas))
-      || /^\s*(?:-\s+)*\?(?:\s|$)/.test(sinComillas)) out.ilegibles.add('un ancla, un alias, una etiqueta o una clave explícita («?»)');
+    const s = l.replace(/"(?:[^"\\]|\\.)*"|'[^']*'/g, '""').replace(/(^|\s)#.*$/, '');
+    const arriba = !/^\s/.test(l) && !/[[{]/.test(s);
+    if ((arriba ? /(?:^(?:-\s+)*|:\s+)[&*!]\S/.test(s) : /[&*!]\S/.test(s)) || /^\s*(?:-\s+)*\?(?:\s|$)/.test(s)) {
+      out.ilegibles.add('un ancla, un alias, una etiqueta o una clave explícita («?»)');
+    }
   }
   const vistas = new Set();
   for (let i = 0; i < lineas.length; i++) {
@@ -88,7 +105,7 @@ function cabeceraDe(texto) {
       if (j < lineas.length && /^\s/.test(lineas[j])) out.ilegibles.add(e[1]);
       const v = valorEstricto(e[2]);
       if (vistas.has(e[1])) { out.repetidas.add(e[1]); out.ilegibles.add(e[1]); }
-      if (v === null) out.ilegibles.add(e[1]);
+      if (v === null || ((e[1] === 'escrito_por' || e[1] === 'validado_por') && !nombreDeAutor(v))) out.ilegibles.add(e[1]);
       vistas.add(e[1]);
       if (v !== null && !(e[1] in out)) out[e[1]] = v;
       continue;

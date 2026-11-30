@@ -719,8 +719,8 @@ test('T58 RenglonesQueNoDeciden_NoSeJuzgan @story-8.324 @ac-1', (t) => {
   let r = write(prd, `---\nmetodo: sin-bmad\nproceso: x\n${libres}estado: borrador\n---\n`);
   assert.ok(!r || !r.block, JSON.stringify(r));
   // y en las claves que deciden, un «#» entre comillas y un comentario al final se leen
-  escribir(path.join(pa, 'val.md'), cabecera({ validado_por: '"agente #2"' }));
-  r = write(prd, `---\nmetodo: sin-bmad\nproceso: x\n${libres}escrito_por: "agente #1"\nestado: aprobado # firmado\nvalidacion: specs/planning-artifacts/val.md\n---\n`);
+  escribir(path.join(pa, 'val.md'), cabecera({ validado_por: '"agente dos" # quien validó' }));
+  r = write(prd, `---\nmetodo: sin-bmad\nproceso: x\n${libres}escrito_por: "agente uno"\nestado: aprobado # firmado\nvalidacion: specs/planning-artifacts/val.md\n---\n`);
   assert.ok(!r || !r.block, JSON.stringify(r));
 });
 
@@ -768,4 +768,50 @@ test('T61 ClaveQueDecide_SeguidaDeUnRenglonConSangria_Frena @story-8.324 @ac-1',
   escribir(path.join(pa, 'val.md'), '---\nvalidado_por: agente-b\nvalidationTarget: specs/planning-artifacts/prd.md\n  otro-prd.md\n---\n');
   const r = write(prd, cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
   assert.match((r || {}).block || '', /no sé leer la cabecera/, JSON.stringify(r));
+});
+
+// ── Decimocuarta vuelta: caracteres, anclas en cualquier lugar y autores ───────────────────────────────────────────
+const car = (...n) => String.fromCharCode(...n);
+
+test('T62 Cabecera_ConUnCaracterDeControlOUnSaltoRaro_Frena @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const prd = path.join(d, 'specs', 'planning-artifacts', 'prd.md');
+  // NEL, separador de renglón y de párrafo, retorno suelto, avance de página, tabulador vertical, BOM en medio, ancho cero
+  for (const n of [0x85, 0x2028, 0x2029, 0x0d, 0x0c, 0x0b, 0xfeff, 0x200b]) {
+    const r = write(prd, `---\nmetodo: sin-bmad\nproceso: x\ntitle: a${car(n)}b\nestado: borrador\n---\n`);
+    assert.match((r || {}).block || '', /no sé leer la cabecera/, `U+${n.toString(16)}: ${JSON.stringify(r)}`);
+  }
+  // el tabulador y el fin de renglón de Windows, no
+  const ok = write(prd, `---\r\nmetodo: sin-bmad\r\nproceso: x\r\ntitle: a${car(9)}b\r\nestado: borrador\r\n---\r\n`);
+  assert.ok(!ok || !ok.block, JSON.stringify(ok));
+});
+
+test('T63 AnclaAliasOEtiqueta_ConSangriaODentroDeCorchetes_FrenaEnCualquierLugar @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const prd = path.join(d, 'specs', 'planning-artifacts', 'prd.md');
+  for (const raro of ['refs:\n  - uno &a', 'refs:\n  - uno\n    *a', 'tags: [x, y *a]', 'mapa: {a: b, c: x !!str}', 'descripcion: >\n  texto con &ancla']) {
+    const r = write(prd, `---\nmetodo: sin-bmad\nproceso: x\n${raro}\nestado: borrador\n---\n`);
+    assert.match((r || {}).block || '', /no sé leer la cabecera/, `${JSON.stringify(raro)}: ${JSON.stringify(r)}`);
+  }
+  // en un renglón de arriba, en medio del texto, entre comillas o en un comentario, no
+  const ok = write(prd, '---\nmetodo: sin-bmad\nproceso: x\ntitle: R&D de pagos *nuevo*\nrefs:\n  - "a &b *c"\n  - uno # **nota**\ntotal: 52  # **Nota:** ver\nestado: borrador\n---\n');
+  assert.ok(!ok || !ok.block, JSON.stringify(ok));
+});
+
+test('T64 Autor_QueNoEsUnNombre_Frena @story-8.324 @ac-1 @ac-2', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const prd = path.join(pa, 'prd.md');
+  escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'agente-b' }));
+  for (const autor of ['true', 'No', 'off', 'null', '~', '123', '1.5', '"yes"', '-x', 'agente@uno']) {
+    const r = write(prd, cabecera({ ...COMPLETA, escrito_por: autor, estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
+    assert.match((r || {}).block || '', /no sé leer la cabecera/, `escrito_por: ${autor}: ${JSON.stringify(r)}`);
+  }
+  escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'false' }));
+  const r = write(prd, cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.match((r || {}).block || '', /no sé leer la cabecera/, JSON.stringify(r));
+  // un nombre de verdad pasa
+  escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'Revisora Dos' }));
+  const ok = write(prd, cabecera({ ...COMPLETA, escrito_por: 'pm.bmad_7', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.ok(!ok || !ok.block, JSON.stringify(ok));
 });

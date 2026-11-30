@@ -648,12 +648,17 @@ method; none of them requires BMAD.
    `validado_por`, `validationTarget` and `template`. Each goes once, on an unindented line, as `key: value`, with the
    value on the same line, unquoted or quoted without a backslash. Any other appearance of those names as a key is a
    form the control cannot read, and it blocks even in a draft: repeated, indented, quoted, capitalized,
-   inside braces, with an escape (`estado: "\x61probado"`) or with no value on its line. It also blocks if one of those
-   keys is followed by an indented line, because YAML glues it to its value, and if any header line has an anchor
-   (`&a`), an alias (`*a`), a tag (`!x`) at the start of a value, or an explicit key (`? `). What is inside quotes,
-   and a `&`, `*` or `!` in the middle of the text, do not count. A `template:` it cannot read, an alias or a quoted key
-   with escapes make the document be reviewed as a PRD. The other lines are not judged: `title: "PRD #2"` or a nested
-   map read fine. A report with no header between `---` also blocks.
+   inside braces, with an escape (`estado: "\x61probado"`) or with no value on its line. `escrito_por:` and
+   `validado_por:` have to be a name: they start with a letter and go on with letters, digits, `-`, `_`, `.` or spaces,
+   and are not a word YAML reads as something else (`true`, `no`, `off`, `null`…). It also blocks if one of those keys
+   is followed by an indented line, because YAML glues it to its value, and if the header has an anchor (`&a`), an alias
+   (`*a`), a tag (`!x`) or an explicit key (`? `): on an indented line or one with `[` or `{`, anywhere; on a top line,
+   at the start of a value. What is inside quotes and comments do not count, nor an `R&D` in the middle of a top line's
+   text. And a control character or an odd line break blocks (NEL, Unicode separators, a lone carriage return, a form
+   feed, a BOM in the middle, a zero-width character); a tab and the Windows line ending do not. A `template:` it cannot
+   read, an alias or a quoted key with escapes make the document be reviewed as a PRD. The other lines are not judged:
+   `title: "PRD #2"` or a nested map read fine. Limit, on the safe side: a deciding key's name followed by `:` inside a
+   block of text (for example, in the description) also blocks. A report with no header between `---` also blocks.
 2. **Each planning document says how it was made.** Its header carries `metodo:` (`bmad`, `sin-bmad` or `otro`) and
    `proceso:` (which steps were followed). If it is missing, a notice asks for it; it does not block. BMAD's header (`stepsCompleted:`)
    counts as the method, and so does BMAD 7's (`template:`). (`metodo` is method, with the values bmad, without BMAD or other; `proceso` is process.)
