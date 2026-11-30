@@ -627,8 +627,9 @@ method; none of them requires BMAD.
    `validacion: <path of the report, from the repo root>` and `escrito_por: <who wrote it>`, or if the report does not say
    `validado_por: <another agent>` in its header, different from whoever wrote it. BMAD's validation report
    (`validationTarget:` on that PRD) counts as is. (The keys are read in Spanish: `estado` state, `validacion` validation, `escrito_por` written by, `validado_por` validated by.)
-   BMAD's report counts if its `validationTarget:` is the exact path of the PRD from the repo root (also from `specs/`,
-   or with BMAD 6's output folder, `_bmad-output/planning-artifacts/`), never by the name alone.
+   If the report carries `validationTarget:`, with or without `validado_por:`, it has to be the exact path of the PRD
+   from the repo root (also from `specs/`, with BMAD 6's output folder, `_bmad-output/planning-artifacts/`, or absolute
+   if it lands exactly on the PRD), never by the name alone.
    With BMAD 7: the control also looks at every subfolder of `specs/planning-artifacts/` and, in a repo with BMAD 7
    (`_bmad/config.toml`), at its output folder: `_bmad-output`, or the one `core.output_folder` sets in the last layer
    that sets it (`_bmad/config.toml`, `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml`). If it cannot read
@@ -640,8 +641,9 @@ method; none of them requires BMAD.
    enough: it takes one from another agent, with `validado_por:`.
    The header fails closed: if it repeats `estado:` or `status:` (even in a draft), or, in an approved PRD,
    `validacion:` or `escrito_por:`, or in the report `validado_por:` or `validationTarget:`, it blocks. It also blocks
-   if one of those keys is written in a form the control cannot read (quoted, capitalized or indented, as a block, a
-   list, with an anchor or an unclosed quote): it goes on one line, `key: value`.
+   if one of those keys is written in a form the control cannot read (the key quoted, capitalized or indented, the value
+   as a block, a list, with an anchor or an unclosed quote): it goes on one line, `key: value`. A quoted value
+   (`estado: 'aprobado'`) reads fine.
 2. **Each planning document says how it was made.** Its header carries `metodo:` (`bmad`, `sin-bmad` or `otro`) and
    `proceso:` (which steps were followed). If it is missing, a notice asks for it; it does not block. BMAD's header (`stepsCompleted:`)
    counts as the method, and so does BMAD 7's (`template:`). (`metodo` is method, with the values bmad, without BMAD or other; `proceso` is process.)

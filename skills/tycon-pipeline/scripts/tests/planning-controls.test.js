@@ -375,3 +375,47 @@ test('T30 CarpetaDeSalida_SoloConBmad7 @story-8.324 @ac-5', (t) => {
   escribir(path.join(d, '_bmad', 'bmm', 'config.yaml'), 'project_name: acme\n');
   assert.strictEqual(write(path.join(d, '_bmad-output', 'planning-artifacts', 'prd.md'), cabecera({ status: 'approved' })), null);
 });
+
+// ── Cuarta vuelta: la ruta del informe se mira siempre que la tenga, y puede venir absoluta ─────────────────────────
+test('T31 Informe_ConValidadoPorYRutaDeOtroPrd_NoVale @story-8.324 @ac-2', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'agente-b', validationTarget: 'specs/planning-artifacts/otro/prd.md' }));
+  const r = write(path.join(pa, 'prd.md'), cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.match((r || {}).block || '', /otro documento/);
+  escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'agente-b', validationTarget: 'specs/planning-artifacts/prd.md' }));
+  const ok = write(path.join(pa, 'prd.md'), cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.ok(!ok || !ok.block, JSON.stringify(ok));
+});
+
+test('T32 Informe_RutaAbsolutaDelPrd_Vale_YLaDeOtraMaquinaSeDice @story-8.324 @ac-3', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const prd = path.join(pa, 'prd.md');
+  const con = (destino) => {
+    escribir(path.join(pa, 'prd-validation-report.md'), cabecera({ validationTarget: `'${destino}'` }));
+    return write(prd, cabecera({ ...COMPLETA, estado: 'aprobado', validacion: 'specs/planning-artifacts/prd-validation-report.md' }));
+  };
+  for (const destino of [prd, '{project-root}/specs/planning-artifacts/prd.md']) assert.ok(!(con(destino) || {}).block, destino);
+  assert.match((con(path.join(pa, 'otro.md')) || {}).block || '', /otro documento/);
+  assert.match((con('C:\\Users\\alguien\\repo\\specs\\planning-artifacts\\prd.md') || {}).block || '', /absoluta/);
+});
+
+test('T33 Cabecera_LoComunSigueLeyendose @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  escribir(path.join(pa, 'val.md'), "---\r\nvalidado_por: 'agente-b'\r\n---\r\n");
+  for (const cab of ["---\r\nmetodo: sin-bmad\r\nproceso: relevamiento y validación\r\nescrito_por: 'agente-a'\r\nestado: 'aprobado'\r\nvalidacion: specs/planning-artifacts/val.md\r\n---\r\n",
+    '---\nmetodo: sin-bmad\nproceso: revisión con el área de cobranzas\nescrito_por: "agente-a"\nestado: "aprobado"\nvalidacion: specs/planning-artifacts/val.md\n---\n']) {
+    const r = write(path.join(pa, 'prd.md'), cab);
+    assert.ok(!r || !r.block, JSON.stringify(r));
+  }
+});
+
+test('T34 Bmad7_NotasDelArbol_QuedanAfuera @story-8.324 @ac-5', (t) => {
+  const d = repo(t);
+  escribir(path.join(d, '_bmad', 'config.toml'), '[core]\nproject_name = "acme"\n');
+  for (const rel of ['_bmad-output/initiative-x/tickets/epic-a/notes.md', '_bmad-output/backlog/notes.md', 'specs/planning-artifacts/initiative-x/tickets/notes.md']) {
+    assert.strictEqual(write(path.join(d, rel), cabecera({ estado: 'aprobado' })), null, rel);
+  }
+});

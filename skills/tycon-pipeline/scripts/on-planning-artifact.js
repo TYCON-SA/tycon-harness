@@ -179,15 +179,25 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
   const rarasInforme = ilegible(inf, ['validado_por', 'validationTarget']);
   if (rarasInforme.length) return `no sé leer ${rarasInforme.map((k) => `\`${k}:\``).join(' y ')} de la cabecera del informe ${cab.validacion} tal como está escrito: escribilo en un solo renglón`;
   if (inf.repetidas.has('validado_por') || inf.repetidas.has('validationTarget')) return `la cabecera del informe ${cab.validacion} repite \`validado_por:\` o \`validationTarget:\`: no sé cuál vale`;
-  if (inf.validationTarget && !inf.validado_por) {
-    // la ruta del PRD, exacta, desde la raíz del repo: con las subcarpetas puede haber dos `prd.md`, así que ni el nombre
-    // solo ni el final de la ruta alcanzan. Un PRD de `specs/planning-artifacts/` también se puede nombrar desde `specs/`
-    // o con la carpeta de salida de BMAD 6 (`_bmad-output/planning-artifacts/`), de donde se mudaba
-    const destino = path.posix.normalize(inf.validationTarget.replace(/\\/g, '/')).replace(/^\.\//, '');
+  if (inf.validationTarget) {
+    // siempre que el informe nombre su documento, tiene que ser este PRD (también con `validado_por:`): la ruta exacta
+    // desde la raíz del repo, porque con las subcarpetas puede haber dos `prd.md` y ni el nombre solo ni el final de la
+    // ruta alcanzan. Un PRD de `specs/planning-artifacts/` también se puede nombrar desde `specs/` o con la carpeta de
+    // salida de BMAD 6 (`_bmad-output/planning-artifacts/`), de donde se mudaba. Una ruta absoluta (BMAD 6 la escribe así
+    // en algunas máquinas) vale si cae exactamente en el PRD; la de otra máquina no se puede comprobar
+    let destino = inf.validationTarget.replace(/\\/g, '/').replace(/^\{project-root\}\//, '');
+    if (/^[A-Za-z]:\//.test(destino) && process.platform !== 'win32') return `el informe ${cab.validacion} nombra su PRD con una ruta absoluta de otra máquina (validationTarget: ${inf.validationTarget}): escribila desde la raíz del repo`;
+    if (path.isAbsolute(destino)) {
+      const real = (q) => { try { return fs.realpathSync.native(q); } catch (_e) { return path.resolve(q); } };
+      const rel = path.relative(real(raiz), path.join(real(path.dirname(destino)), path.basename(destino)));
+      if (rel.startsWith('..') || path.isAbsolute(rel)) return `el informe ${cab.validacion} nombra un PRD fuera de este repo (validationTarget: ${inf.validationTarget}): escribí su ruta desde la raíz del repo`;
+      destino = rel.split(path.sep).join('/');
+    }
+    destino = path.posix.normalize(destino).replace(/^\.\//, '');
     const rutas = [path.relative(raiz, filePath).split(path.sep).join('/')];
     if (zona && zona.planificacion) rutas.push(`planning-artifacts/${zona.dentro}`, `_bmad-output/planning-artifacts/${zona.dentro}`);
-    if (rutas.includes(destino)) return null;
-    return `el informe ${cab.validacion} es de otro documento (validationTarget: ${inf.validationTarget})`;
+    if (!rutas.includes(destino)) return `el informe ${cab.validacion} es de otro documento (validationTarget: ${inf.validationTarget})`;
+    if (!inf.validado_por) return null;
   }
   if (!inf.validado_por) return `el informe ${cab.validacion} no dice quién validó: falta validado_por: en su cabecera`;
   if (!cab.escrito_por) return 'falta escrito_por: en la cabecera del PRD (quién lo escribió), para ver que lo validó otro';
@@ -236,8 +246,8 @@ function salidaDe(raiz) {
 }
 
 // Los archivos que son tickets de BMAD 7 (o historias del arnés), no planificación: historias, errores, pruebas de
-// concepto, sus planes y retrospectivas, `tickets.toml` y las notas `.memlog.md`
-const ES_TICKET = /^(?:(?:story|bug|spike)-.*\.md|.*-plan\.md|.*-retrospective\.md|\d+-\d+-.*\.md|\..*)$/i;
+// concepto, sus planes y retrospectivas, `tickets.toml` y las notas (`notes.md`, `.memlog.md`)
+const ES_TICKET = /^(?:(?:story|bug|spike)-.*\.md|notes\.md|.*-plan\.md|.*-retrospective\.md|\d+-\d+-.*\.md|\..*)$/i;
 
 /**
  * Dónde cae el documento: en `specs/planning-artifacts/` (con sus subcarpetas) o, en un repo con BMAD 7

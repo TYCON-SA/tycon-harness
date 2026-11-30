@@ -619,8 +619,9 @@ método; ninguno pide BMAD.
    `validacion: <ruta del informe, desde la raíz del repo>` y `escrito_por: <quién lo escribió>`, o si el informe no dice
    `validado_por: <otro agente>` en su cabecera, distinto de quien lo escribió. El informe de validación de BMAD
    (`validationTarget:` sobre ese PRD) vale tal cual.
-   El informe de BMAD vale si su `validationTarget:` es la ruta exacta del PRD desde la raíz del repo (también desde
-   `specs/`, o con la carpeta de salida de BMAD 6, `_bmad-output/planning-artifacts/`), nunca por el nombre solo.
+   Si el informe trae `validationTarget:`, haya o no `validado_por:`, tiene que ser la ruta exacta del PRD desde la raíz
+   del repo (también desde `specs/`, con la carpeta de salida de BMAD 6, `_bmad-output/planning-artifacts/`, o absoluta
+   si cae justo en el PRD), nunca por el nombre solo.
    Con BMAD 7: el control mira también cada subcarpeta de `specs/planning-artifacts/` y, en un repo con BMAD 7
    (`_bmad/config.toml`), su carpeta de salida: `_bmad-output`, o la que diga `core.output_folder` en la última capa
    que lo dice (`_bmad/config.toml`, `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml`). Si no la sabe leer,
@@ -632,8 +633,9 @@ método; ninguno pide BMAD.
    alcanza: hace falta el de otro agente, con `validado_por:`.
    La cabecera falla cerrada: si repite `estado:` o `status:` (aunque sea un borrador), o, en un PRD aprobado,
    `validacion:` o `escrito_por:`, o en el informe `validado_por:` o `validationTarget:`, frena. También frena si alguna
-   de esas claves está escrita de una forma que el control no sabe leer (con comillas, mayúsculas o sangría, en bloque,
-   en lista, con un ancla o una comilla sin cerrar): va en un solo renglón, `clave: valor`.
+   de esas claves está escrita de una forma que el control no sabe leer (la clave entre comillas, con mayúsculas o con
+   sangría, el valor en bloque, en lista, con un ancla o con una comilla sin cerrar): va en un solo renglón,
+   `clave: valor`. Un valor entre comillas (`estado: 'aprobado'`) se lee bien.
 2. **Cada documento de planificación dice cómo se hizo.** Su cabecera lleva `metodo:` (`bmad`, `sin-bmad` u `otro`) y
    `proceso:` (qué pasos se siguieron). Si falta, un aviso lo pide; no frena. La cabecera de BMAD (`stepsCompleted:`)
    cuenta como el método, y también la de BMAD 7 (`template:`).
