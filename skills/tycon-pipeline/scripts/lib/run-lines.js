@@ -1,10 +1,11 @@
 'use strict';
 if (require.main === module) { try { require('./node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
 // lib/run-lines.js — los renglones de una corrida: uno por paso empezado («✓ Revisores — 2 vueltas de revisores…») y el
-// renglón final («entró el pedido #12 — 52 min de trabajo, 14 min de espera, 2 vueltas, 1 firma de una persona»).
+// renglón final («entró el pedido #12 — 52 min de trabajo, 14 min de espera, 2 vueltas, 1 firma de una persona, 1,2 M tokens»).
 //
-// Es la única pieza que arma ese texto: la sesión (`marker.js complete-step` y `clear`), /wip y el aviso del cierre lo
-// piden acá, y para el mismo marcador o volcado dicen lo mismo, carácter por carácter.
+// Es la única pieza que arma ese texto: la sesión (`marker.js complete-step` y `clear`), /wip, la tarjeta de la oficina
+// (que lo toma de /wip) y el aviso del cierre lo piden acá, y para el mismo marcador o volcado dicen lo mismo, carácter
+// por carácter. El renglón final lo arma `finalText`, sin leer nada, con los datos que junta `final`.
 //
 // Cada motivo sale de un dato guardado (el marcador, la carpeta de la corrida, `.advisors/` del repo, `gates.log`);
 // sin el dato dice «sin motivo registrado» o «no medido», nunca «ok». Armar los renglones no escribe nada: el tope de
@@ -402,13 +403,55 @@ function stateLine(opts) {
 
 function plural(n, uno, varios) { return `${n} ${n === 1 ? uno : varios}`; }
 
-/** El renglón final de una corrida, de su volcado (o de un marcador en `dump.marker`). */
+/**
+ * Los tokens de una corrida en palabras («1,2 M tokens», «850 mil tokens»), del `consumo` de su volcado. Suma la entrada,
+ * la salida y la caché nueva, la misma cuenta que el tablero de corridas: la caché leída es un orden de magnitud mayor y
+ * taparía lo que la corrida gastó de verdad. Sin el bloque, null (no se intentó medir: el renglón lo omite); con el bloque
+ * sin medir, sin respuestas o con un número ilegible, «tokens no medidos», nunca un cero.
+ */
+function tokensText(consumo) {
+  if (consumo === undefined || consumo === null) return null;
+  const NO = 'tokens no medidos';
+  const t = consumo.tokens;
+  if (consumo.estado !== 'medido' || !t || !(Number(consumo.respuestas) > 0)) return NO;
+  const partes = [t.in, t.out, t.cache_new];
+  if (!partes.every((v) => Number.isFinite(v) && v >= 0)) return NO;
+  const n = partes.reduce((a, v) => a + v, 0);
+  if (n >= 999500) {
+    const m = n / 1e6;
+    const txt = m >= 9.95 ? String(Math.round(m)) : m.toFixed(1).replace(/\.0$/, '').replace('.', ',');
+    return `${txt} M tokens`;
+  }
+  if (n >= 1000) return `${Math.round(n / 1000)} mil tokens`;
+  return `${n} tokens`;
+}
+
+/**
+ * El renglón final armado con datos ya leídos: no lee ni escribe nada, y para los mismos datos da el mismo texto.
+ * `entro`: qué pasó con el pedido · `trabajoMs`/`esperaMs`: null si no se midieron · `vueltas`: las de los revisores ·
+ * `extras`: `{ n, completo }` · `firmas`: `{ persona, coordinadora }` o null si no se pudieron contar · `consumo`: el bloque
+ * del volcado, o nada si la corrida no lo tiene. Lo que falta se dice como no medido; los tokens sin bloque se omiten.
+ */
+function finalText({ entro, trabajoMs = null, esperaMs = null, vueltas = 0, extras = { n: 0, completo: true }, firmas = null, consumo } = {}) {
+  const ok = (v) => Number.isFinite(v);
+  const partes = [];
+  partes.push(ok(trabajoMs) ? `${duracion(trabajoMs)} de trabajo` : 'trabajo no medido');
+  partes.push(ok(esperaMs) ? `${duracion(esperaMs)} de espera` : 'espera no medida');
+  const ex = extras || { n: 0, completo: false };
+  partes.push(`${plural(vueltas, 'vuelta', 'vueltas')}${!ex.completo ? ' (extras: no medido)' : ex.n ? ` (+${ex.n} extra)` : ''}`);
+  if (!firmas) partes.push('firmas de una persona no medidas');
+  else partes.push(`${plural(firmas.persona, 'firma de una persona', 'firmas de una persona')}${firmas.coordinadora ? ` y ${firmas.coordinadora} de la coordinadora` : ''}`);
+  const tk = tokensText(consumo);
+  if (tk) partes.push(tk);
+  return `${entro} — ${partes.join(', ')}`;
+}
+
+/** El renglón final de una corrida, de su volcado (o de un marcador en `dump.marker`): junta los datos y los pasa a `finalText`. */
 function final(opts) {
   const { dump } = opts || {};
   const m = (dump && dump.marker) || {};
   // lo de `gates.log` hasta el cierre: una corrida posterior de la misma historia no cambia este renglón
   const c = contexto({ ...opts, marker: m, until: dump && dump.archivedAt });
-  const partes = [];
 
   // qué entró
   let entro;
@@ -422,24 +465,16 @@ function final(opts) {
   const ok = (v) => Number.isFinite(v);
   const trabajo = t && t.trabajo_medido !== false && ok(t.trabajo_ms) && Object.keys(m.stepTimings || {}).length ? t.trabajo_ms : null;
   const espera = t && ok(t.espera_humana_ms) && ok(t.entre_pasos_ms) && trabajo !== null ? t.espera_humana_ms + t.entre_pasos_ms : null;
-  partes.push(trabajo === null ? 'trabajo no medido' : `${duracion(trabajo)} de trabajo`);
-  partes.push(espera === null ? 'espera no medida' : `${duracion(espera)} de espera`);
-
-  // vueltas
-  const n = RR.vueltas(m);
-  const ex = extras(c);
-  partes.push(`${plural(n, 'vuelta', 'vueltas')}${!ex.completo ? ' (extras: no medido)' : ex.n ? ` (+${ex.n} extra)` : ''}`);
 
   // firmas de una persona y de la coordinadora
   const r = c.dir ? APPROVALS.leer(c.dir) : { existe: false, lineas: [] };
   // una línea ilegible puede ser justo otra firma: el número no se puede dar
-  if (!r.existe || r.error || r.ilegibles) partes.push('firmas de una persona no medidas');
-  else {
-    const persona = r.lineas.filter((l) => l && l.tipo === 'manual').length;
-    const coord = r.lineas.filter((l) => l && l.tipo !== 'manual' && l.delegacion).length;
-    partes.push(`${plural(persona, 'firma de una persona', 'firmas de una persona')}${coord ? ` y ${coord} de la coordinadora` : ''}`);
-  }
-  return `${entro} — ${partes.join(', ')}`;
+  const firmas = !r.existe || r.error || r.ilegibles ? null : {
+    persona: r.lineas.filter((l) => l && l.tipo === 'manual').length,
+    coordinadora: r.lineas.filter((l) => l && l.tipo !== 'manual' && l.delegacion).length,
+  };
+
+  return finalText({ entro, trabajoMs: trabajo, esperaMs: espera, vueltas: RR.vueltas(m), extras: extras(c), firmas, consumo: dump ? dump.consumo : undefined });
 }
 
 /** El texto del aviso del cierre: el título, los renglones en ✗ y el renglón final. */
@@ -528,6 +563,6 @@ function main(argv) {
   return 0;
 }
 
-module.exports = { lines, stepLine, stateLine, final, noticeText, gatesSince, ultimoVolcado, carpetaDe, recortar, duracion, SIN_MOTIVO };
+module.exports = { lines, stepLine, stateLine, final, finalText, tokensText, noticeText, gatesSince, ultimoVolcado, carpetaDe, recortar, duracion, SIN_MOTIVO };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));

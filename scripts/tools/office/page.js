@@ -49,7 +49,7 @@ const EN={
   "La conversación de esta sesión todavía no llegó al sitio.":"This session's conversation has not reached the site yet.","La oficina se cerró. Corré /office otra vez para verla al día.":"The office closed. Run /office again to see it up to date.",
   "Llegan de la máquina al sitio, que los guarda sólo en su memoria.":"They go from the machine to the site, which keeps them only in memory.","Lo recibió.":"It received it.",
   "Lo va a recibir cuando termine lo que está haciendo.":"It will receive it when it finishes what it is doing.","Mandar igual":"Send anyway","Mano levantada":"Hand raised","Memoria: no medida":"Memory: not measured",
-  "Mensaje de arranque":"Starting message","Mientras tanto":"Meanwhile","Nada por ahora":"Nothing for now","Nada por ahora: no hay firmas pendientes ni pedidos en el tablero.":"Nothing for now: no pending signatures or requests on the board.",
+  "Mensaje de arranque":"Starting message","Mientras tanto":"Meanwhile","Cómo va":"How it is going","Nada por ahora":"Nothing for now","Nada por ahora: no hay firmas pendientes ni pedidos en el tablero.":"Nothing for now: no pending signatures or requests on the board.",
   "Nadie trabaja en esta máquina.":"Nobody is working on this machine.","No hay mensajes con la coordinadora en lo último de su conversación.":"No messages with the coordinator in the latest part of its conversation.",
   "No hay mensajes con las sesiones en lo último de su conversación.":"No messages with the sessions in the latest part of its conversation.","No hay mensajes con vos en lo último de su conversación.":"No messages with you in the latest part of its conversation.",
   "No hay nada pendiente en esta máquina.":"Nothing is pending on this machine.","No hay sesiones abiertas en esta máquina.":"There are no open sessions on this machine.","No le llegó.":"It did not get it.",
@@ -367,6 +367,8 @@ function ficha(a,abiertos){const r=[],add=(k,v,x)=>{if(v!=null&&v!=="")r.push({k
   add("Trabajo",a.titulo);if(!hist)add("De la historia",a.historia);else if(abiertos)add("Historia",hist);if(abiertos&&!hist&&!a.historia)add("Historia","sin dato");add("Encargo",a.encargo);
   if(a.haciendoAhora)add("Haciendo ahora",a.haciendoAhora);else if(a.haciendo!==a.titulo&&!SOLO_COORDINA.test(a.haciendo||""))add("Haciendo",a.haciendo);
   if(a.agentesAhora)r.push({k:"",v:a.agentesAhora});
+  // el renglón del paso de la ejecución, el mismo de /wip: la marca, el paso y su motivo
+  add("Cómo va",a.renglon);
   add("Última acción",a.ultimaAccion);add("Espera",a.espera);add("Parada",a.parada);add("Novedades",a.callada);
   if(a.mano)add("Mano levantada",[a.manoEtiqueta,a.manoPor].filter(Boolean).join(" · "));
   // por qué espera al dueño: propone, nunca firma
