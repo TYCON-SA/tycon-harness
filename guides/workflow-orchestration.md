@@ -619,9 +619,45 @@ método; ninguno pide BMAD.
    `validacion: <ruta del informe, desde la raíz del repo>` y `escrito_por: <quién lo escribió>`, o si el informe no dice
    `validado_por: <otro agente>` en su cabecera, distinto de quien lo escribió. El informe de validación de BMAD
    (`validationTarget:` sobre ese PRD) vale tal cual.
+   Si el informe trae `validationTarget:`, haya o no `validado_por:`, tiene que ser la ruta exacta del PRD desde la raíz
+   del repo (también desde `specs/`, con la carpeta de salida de BMAD 6, `_bmad-output/planning-artifacts/`, o absoluta
+   si cae justo en el PRD), nunca por el nombre solo. Se compara como la ve el disco (en Mac y Windows, con las
+   mayúsculas que tiene ahí); un archivo que todavía no existe, exacto, mayúsculas incluidas. Si en esa ruta existe un
+   archivo, es ése: las otras dos formas valen sólo cuando ahí no hay nada. Una ruta con «..» frena. La planificación no
+   admite enlaces: si la ruta del documento, la del informe o la que nombra el informe pasa por un enlace dentro del
+   repo (sano, roto o hacia afuera), frena; hay que escribir el archivo real. Escribir a través de un enlace roto
+   frena en cualquier parte del repo: el disco crea el archivo donde apunta.
+   Con BMAD 7: el control mira también cada subcarpeta de `specs/planning-artifacts/` y, en un repo con BMAD 7
+   (`_bmad/config.toml`), su carpeta de salida: `_bmad-output`, o la que diga `core.output_folder` en la última capa
+   que lo dice (`_bmad/config.toml`, `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml`). Si no la sabe leer,
+   avisa y mira también `_bmad-output`. La 7 escribe cada documento en la suya (`prd-x/prd-x.md`; el PRD de una épica,
+   dentro del `tickets/` de su iniciativa). Sus tickets (historias, errores, planes, retrospectivas) no son
+   planificación y quedan afuera. Un PRD se reconoce por el nombre, por su carpeta `prd-…/` o por `template: prd`
+   (también `prd-epic` y `prd-program`). Su `status: final` es «documento terminado», no aprobado: aprobar sigue siendo
+   `estado: aprobado`. El informe que deja la propia 7 no trae cabecera y lo escribe el mismo agente, así que no
+   alcanza: hace falta el de otro agente, con `validado_por:`.
+   La cabecera falla cerrada, y mira sólo las claves que deciden: `estado`, `status`, `validacion`, `escrito_por`,
+   `validado_por`, `validationTarget` y `template`. Cada una va una sola vez, en un renglón sin sangría, como
+   `clave: valor`, con el valor en el mismo renglón, sin comillas o entre comillas sin barra invertida. Cualquier otra
+   aparición de esos nombres como clave es una forma que el control no sabe leer, y frena aunque sea un borrador:
+   repetida, entre comillas, con mayúsculas, dentro de llaves, con un escape (`estado: "\x61probado"`) o
+   sin valor en su renglón. `escrito_por:` y `validado_por:` tienen que ser un nombre: empiezan con una letra y siguen
+   con letras, números, `-`, `_`, `.` o espacios, y no son una palabra que YAML lee como otra cosa (`true`, `no`,
+   `off`, `null`…). También frena si a una de esas claves le sigue un renglón con sangría, porque YAML lo pega a su
+   valor, y si la cabecera arma una clave que el texto no muestra: un alias usado como clave (`*k : aprobado`), la
+   clave de mezcla (`<<:`) o una clave explícita (`? `). Un ancla, un alias como valor o una etiqueta solos no frenan
+   (`R&D`, `**Redis**`, `docs/*.md`); lo que va entre comillas y los comentarios no cuentan. Si la cabecera empieza con
+   una clave en la columna 0, una clave con sangría está anidada (un `status:` dentro de `classification:`) y no
+   frena; si empieza con sangría o con `{`, sí. Y frena un
+   carácter de control o un salto de renglón raro (NEL, los separadores de Unicode, un retorno suelto, un avance de
+   página, un BOM en medio, un carácter de ancho cero); el tabulador y el fin de renglón de Windows, no. Un `template:`
+   que no sabe leer, un alias o una clave entre comillas con escapes hacen que el documento se revise como PRD. Los
+   demás renglones no se juzgan: `title: "PRD #2"` o un mapa anidado se leen bien. Límite, del lado seguro: el nombre
+   de una clave que decide seguido de `:` dentro de un bloque de texto (por ejemplo, en la descripción) también frena.
+   Un informe sin cabecera entre `---` también frena.
 2. **Cada documento de planificación dice cómo se hizo.** Su cabecera lleva `metodo:` (`bmad`, `sin-bmad` u `otro`) y
    `proceso:` (qué pasos se siguieron). Si falta, un aviso lo pide; no frena. La cabecera de BMAD (`stepsCompleted:`)
-   cuenta como el método.
+   cuenta como el método, y también la de BMAD 7 (`template:`).
 3. **Se mide si la persona eligió la sugerencia del agente.** `node scripts/metrics/suggestion-choices.js --transcript
    <conversación> --json` cuenta los cuadros de opciones con una opción recomendada y si la respuesta fue esa. Cada
    corrida del pipeline lo guarda en su volcado (`consumo.decisiones`). Lo que se responde fuera de un cuadro no se cuenta.
