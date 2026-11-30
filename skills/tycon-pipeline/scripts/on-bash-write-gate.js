@@ -784,8 +784,12 @@ function handleCarrilEHistoria(event, opts = {}) {
     };
     // la carpeta del arnés en la casa cuenta como zona; en Mac y Windows el disco no distingue mayúsculas
     const sinMayusculas = process.platform === 'darwin' || process.platform === 'win32';
-    const comparable = (x) => (sinMayusculas ? String(x).toLowerCase() : String(x));
-    const nombresDeZona = [...zonas().filter(Boolean), ...(casa ? [path.join(casa, '.tycon')] : [])].flatMap(formasDe).map(comparable);
+    // en Windows la zona viene con barras invertidas y el comando de Git Bash la escribe con barras normales (`C:/…`) o
+    // en su forma (`/c/…`): se compara con barras normales, y la forma de Git Bash cuenta como otra forma de la zona
+    const enWindows = process.platform === 'win32';
+    const comparable = (x) => { const s = enWindows ? String(x).replace(/\\/g, '/') : String(x); return sinMayusculas ? s.toLowerCase() : s; };
+    const deGitBash = (z) => (enWindows && /^[A-Za-z]:[\\/]/.test(String(z)) ? [`/${String(z)[0].toLowerCase()}${String(z).slice(2)}`] : []);
+    const nombresDeZona = [...zonas().filter(Boolean), ...(casa ? [path.join(casa, '.tycon')] : [])].flatMap(formasDe).flatMap((z) => [z, ...deGitBash(z)]).map(comparable);
     const nombraZona = (t) => /(?:~|\$\{?HOME\}?)[\\/]\.tycon\b/i.test(t) || nombresDeZona.some((z) => comparable(t).includes(z));
     // un `cd` solo en el comando deja la carpeta en la casa
     const cdSolo = /(^|[;&|(]\s*)cd\s*(?=$|[;&|)])/.test(String(cmd));
