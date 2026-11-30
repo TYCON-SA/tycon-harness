@@ -30,10 +30,12 @@
 #     no conoce la parte `controls-bench` corre el banco dentro de `checks`: esa parte sale verde y lo dice;
 #   · en un pull request corren `checks`, `controls-bench` y las suites: el error de un pedido se ve en su pedido, y no
 #     recién en la cola. La cola las corre otra vez sobre el pedido combinado con los que entraron antes, que no es el
-#     commit que probó el pedido. `installer-floor`, `controls-bench-base` y los cuatro trabajos de `windows` terminan al
-#     instante en un pedido, verdes, con una línea que lo dice: corren enteros en la cola y en un push a main que no hizo
-#     la cola. En 245 corridas ninguno de los cinco frenó un pedido que no frenara también otra parte, y Windows es el más
-#     lento: correrlos en cada pedido llenaba la cola de trabajos de GitHub. Lo que un administrador mergea salteándola
+#     commit que probó el pedido. `installer-floor` y los cuatro trabajos de `windows` no corren en un pedido: su `if:`
+#     los saltea antes de pedir máquina, y el veredicto acepta «salteado» sólo para ellos y sólo ahí. Corren enteros en la
+#     cola y en un push a main que no hizo la cola. En 245 corridas ninguno de los cinco frenó un pedido que no frenara
+#     también otra parte, y cada uno, aun terminando al instante, esperaba de 15 a 20 minutos una máquina de GitHub (el
+#     tope es de 20 trabajos a la vez). `controls-bench-base` corre en un pedido sólo si cambia un gancho, una
+#     biblioteca o un caso del banco (lo decide el public-ci.sh de la base). Lo que un administrador mergea salteándola
 #     la corre después, en main, sin que nada la corte (ver `concurrency`);
 #   · el ensayo de Windows (`windows`): un trabajo windows-latest por escenario, los cuatro de
 #     scripts/ci/windows-rehearsal.js. Los escenarios y el job los exige la regla `windows` del control;
@@ -132,10 +134,11 @@ jobs:
           done
 
   # El piso del instalador: sólo las suites de lo que corre con el Node del sistema, con Node 22 (ver la cabecera).
+  # En un pedido no corre (su `if:`, sin pedir máquina); en la cola y en el push a main corre siempre, entero.
   # Obligatorio: el chequeo `public-ci` lo espera como a los demás.
   installer-floor:
     name: Node 22 · installer-floor
-    if: github.event.pull_request.draft != true && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
+    if: github.event_name != 'pull_request' && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -151,11 +154,6 @@ jobs:
           TYCON_PUBLIC_CI_OUT: ${{ runner.temp }}/public-ci
           TYCON_PUBLIC_CI_PART: installer-floor
         run: |
-          # en un pedido no corre: el piso lo corre la cola, y en la cola y en el push a main corre siempre, entero
-          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
-            echo "en un pedido no corre installer-floor: corre en la cola de merge"
-            exit 0
-          fi
           bash scripts/ci/public-ci.sh --clean-machine
       - name: La salida completa de cada paso (sólo si algo quedó en rojo)
         if: failure()
@@ -174,13 +172,13 @@ jobs:
   # la actualización; `waiver`, las firmas del dueño por terminal; `old-node`, un Node más viejo que el piso; `npx`, el
   # instalador por npx. Sin setup-node a propósito: se ensaya con el Node que trae la máquina, como un dev. Rojo es no
   # haber podido ensayar, o que ningún paso midiera; lo que el ensayo encuentra va en el resumen de la corrida y no pone
-  # rojo el trabajo. En un pedido cada paso termina al instante, verde, y lo dice; corre entero en la cola de merge y en
+  # rojo el trabajo. En un pedido no corre (su `if:`, sin pedir máquina); corre entero en la cola de merge y en
   # el push a main que no hizo la cola (unos 13 minutos el más largo). El tope
   # es el de Azure: si un paso se cuelga, cada uno corta en el suyo y el reporte llega a salir.
   # Obligatorio: el chequeo `public-ci` lo espera como a los demás.
   windows:
     name: Windows · ${{ matrix.scenario }}
-    if: github.event.pull_request.draft != true && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
+    if: github.event_name != 'pull_request' && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
     runs-on: windows-latest
     timeout-minutes: 150
     strategy:
@@ -196,7 +194,6 @@ jobs:
       # sale con el código de la prueba, así que un rojo pone rojo el trabajo y el pedido no entra
       - name: Los comandos de la ejecución perdida en las tres consolas de Windows
         run: |
-          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') { Write-Output "en un pedido no corre el ensayo de Windows: corre en la cola de merge"; exit 0 }
           node --test --test-name-pattern "T13 " skills/tycon-pipeline/scripts/tests/lost-run-loop.test.js
           exit $LASTEXITCODE
       - name: El ensayo de Windows de este escenario
@@ -204,7 +201,6 @@ jobs:
           SCENARIO: ${{ matrix.scenario }}
           WORK: ${{ runner.workspace }}\tycon-rehearsal
         run: |
-          if ($env:GITHUB_EVENT_NAME -eq 'pull_request') { Write-Output "en un pedido no corre el ensayo de Windows: corre en la cola de merge"; exit 0 }
           node scripts/ci/windows-rehearsal.js --scenario "$env:SCENARIO" --work "$env:WORK"
           exit $LASTEXITCODE
 
@@ -212,7 +208,9 @@ jobs:
   # cuenta como aprobado): mira el resultado de cada job del que depende y falla si alguno no terminó bien. El resultado
   # de un job con matriz es uno solo para todas sus combinaciones: `success` sólo si TODAS (cada Node, cada parte)
   # terminaron bien; una que falló, se canceló o no corrió lo deja en otra cosa, y acá eso es rojo. La única excepción es
-  # el push a main que hace la cola al entrar un pedido: ahí se saltea con los demás (la cola ya probó ese commit).
+  # el push a main que hace la cola al entrar un pedido: ahí se saltea con los demás (la cola ya probó ese commit). Y en
+  # un pedido, `installer-floor` y `windows` salen salteados por su `if:`: ahí, y sólo para esos dos, «salteado» vale, y
+  # `checks` tiene que terminar bien.
   # En un pedido en borrador los demás no corren y éste sale ROJO, nunca salteado: un chequeo salteado cuenta como
   # aprobado. Sacar el pedido del borrador corre todo de nuevo.
   public-ci:
@@ -224,11 +222,23 @@ jobs:
       - name: Todos los jobs terminaron bien
         env:
           RESULTS: ${{ join(needs.*.result, ' ') }}
+          CHECKS: ${{ needs.checks.result }}
+          EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event.pull_request.draft == true }}
         run: |
           if [ "${DRAFT}" = "true" ]; then echo "::error::pedido en borrador: la CI no corrió; corre entera al sacarlo del borrador"; exit 1; fi
           echo "resultados: ${RESULTS}"
           [ -n "${RESULTS}" ] || exit 1
+          # en un pedido el piso del instalador y el ensayo de Windows no piden máquina (su `if:`): salen salteados. Ahí
+          # cada resultado tiene que ser verde o salteado, y checks, verde; sólo esos dos pueden saltearse en un pedido que
+          # no es borrador (la regla after-queue del control fija la condición de cada job)
+          if [ "${EVENT}" = "pull_request" ]; then
+            [ "${CHECKS}" = "success" ] || exit 1
+            for r in ${RESULTS}; do
+              [ "${r}" = "success" ] || [ "${r}" = "skipped" ] || exit 1
+            done
+            exit 0
+          fi
           for r in ${RESULTS}; do
             [ "${r}" = "success" ] || exit 1
           done

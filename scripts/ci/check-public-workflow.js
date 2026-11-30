@@ -28,6 +28,7 @@
  *                        `--base`, y en la cola la base es la del grupo
  *   clean-machine        toda llamada a `public-ci.sh` lleva `--clean-machine`
  *   aggregate-job        el job `public-ci` corre siempre, depende de todos los demás y falla si alguno no terminó bien
+ *                        (en un pedido acepta «salteado» sólo de `installer-floor` y `windows`, que ahí no corren)
  *   parts                la matriz parte la corrida en `checks`, `controls-bench`, `controls-bench-base` y
  *                        `suites-1-of-<n>` … `suites-<n>-of-<n>`, todas, en orden y una vez, y la parte llega a
  *                        public-ci.sh desde la matriz (`TYCON_PUBLIC_CI_PART: ${{ matrix.part }}`): una parte que falta
@@ -39,7 +40,9 @@
  *                        sin correr un merge directo de un administrador —la salida de urgencia—; el job `public-ci` la
  *                        suma detrás de `always()`, que en los demás eventos sigue mandando. Los demás jobs además no
  *                        corren en un pedido en borrador (`github.event.pull_request.draft != true`, que fuera de un
- *                        pedido es verdadera: la cola nunca se saltea); `public-ci` sí corre ahí, y sale rojo
+ *                        pedido es verdadera: la cola nunca se saltea); `public-ci` sí corre ahí, y sale rojo.
+ *                        `installer-floor` y `windows` llevan otra: no corren en ningún pedido (no piden máquina para
+ *                        terminar al instante), y en la cola y en el push a main corren enteros
  * …y la decimocuarta es la red:
  *   shape                las líneas de código del archivo son EXACTAMENTE las de `SHAPE` (abajo), en ese orden
  *
@@ -97,6 +100,14 @@ const AFTER_QUEUE = "github.event_name != 'push' || github.actor != 'github-merg
  */
 const NOT_DRAFT = 'github.event.pull_request.draft != true';
 const JOB_IF = `${NOT_DRAFT} && (${AFTER_QUEUE})`;
+/**
+ * Los trabajos que no corren en un pedido: su `if:` los saltea antes de pedir máquina (en un pedido, aun terminando al
+ * instante, cada uno esperaba de 15 a 20 minutos una máquina de GitHub). Corren enteros en la cola y en el push a main
+ * que no hizo la cola; el veredicto acepta «salteado» sólo para ellos y sólo en un pedido. Un pedido nunca es borrador
+ * acá: la condición ya lo deja afuera.
+ */
+const QUEUE_ONLY_JOBS = ['installer-floor', 'windows'];
+const QUEUE_ONLY_IF = `github.event_name != 'pull_request' && (${AFTER_QUEUE})`;
 /** El disparador de un pedido: los de siempre más `ready_for_review`, que corre todo al sacarlo del borrador. */
 const PR_TYPES = ['opened', 'synchronize', 'reopened', 'ready_for_review'];
 
@@ -105,12 +116,6 @@ const PR_TYPES = ['opened', 'synchronize', 'reopened', 'ready_for_review'];
  * Está en la forma y la regla `base-controls` lo exige; con la sangría con que va en el paso.
  */
 const BASE_SCRIPT_GUARD = '            git cat-file -e "${BASE}:scripts/ci/run-base-controls.sh" || { echo "::error::no pude correr: la base no trae scripts/ci/run-base-controls.sh; los controles de un pedido salen de la base, nunca del pedido"; exit 1; }';
-
-/**
- * La primera línea de cada paso del ensayo de Windows: en un pull request termina al instante, verde, y lo dice. Está en
- * la forma y la regla `windows` la exige; sin la sangría.
- */
-const WINDOWS_PR_EXIT = 'if ($env:GITHUB_EVENT_NAME -eq \'pull_request\') { Write-Output "en un pedido no corre el ensayo de Windows: corre en la cola de merge"; exit 0 }';
 
 /** Una línea `uses:` de la forma: la acción es fija; el sha completo y el tag del comentario son un patrón. */
 const pinned = (prefix, action) => ({
@@ -192,7 +197,7 @@ const SHAPE = [
   '          done',
   '  installer-floor:',
   '    name: Node 22 · installer-floor',
-  `    if: ${JOB_IF}`,
+  `    if: ${QUEUE_ONLY_IF}`,
   '    runs-on: ubuntu-latest',
   '    timeout-minutes: 60',
   '    steps:',
@@ -208,10 +213,6 @@ const SHAPE = [
   '          TYCON_PUBLIC_CI_OUT: ${{ runner.temp }}/public-ci',
   '          TYCON_PUBLIC_CI_PART: installer-floor',
   '        run: |',
-  '          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then',
-  '            echo "en un pedido no corre installer-floor: corre en la cola de merge"',
-  '            exit 0',
-  '          fi',
   '          bash scripts/ci/public-ci.sh --clean-machine',
   '      - name: La salida completa de cada paso (sólo si algo quedó en rojo)',
   '        if: failure()',
@@ -226,7 +227,7 @@ const SHAPE = [
   '          done',
   '  windows:',
   '    name: Windows · ${{ matrix.scenario }}',
-  `    if: ${JOB_IF}`,
+  `    if: ${QUEUE_ONLY_IF}`,
   '    runs-on: windows-latest',
   '    timeout-minutes: 150',
   '    strategy:',
@@ -240,7 +241,6 @@ const SHAPE = [
   '          persist-credentials: false',
   '      - name: Los comandos de la ejecución perdida en las tres consolas de Windows',
   '        run: |',
-  `          ${WINDOWS_PR_EXIT}`,
   '          node --test --test-name-pattern "T13 " skills/tycon-pipeline/scripts/tests/lost-run-loop.test.js',
   '          exit $LASTEXITCODE',
   '      - name: El ensayo de Windows de este escenario',
@@ -248,7 +248,6 @@ const SHAPE = [
   '          SCENARIO: ${{ matrix.scenario }}',
   '          WORK: ${{ runner.workspace }}\\tycon-rehearsal',
   '        run: |',
-  `          ${WINDOWS_PR_EXIT}`,
   '          node scripts/ci/windows-rehearsal.js --scenario "$env:SCENARIO" --work "$env:WORK"',
   '          exit $LASTEXITCODE',
   '  public-ci:',
@@ -260,11 +259,20 @@ const SHAPE = [
   '      - name: Todos los jobs terminaron bien',
   '        env:',
   "          RESULTS: ${{ join(needs.*.result, ' ') }}",
+  '          CHECKS: ${{ needs.checks.result }}',
+  '          EVENT: ${{ github.event_name }}',
   '          DRAFT: ${{ github.event.pull_request.draft == true }}',
   '        run: |',
   '          if [ "${DRAFT}" = "true" ]; then echo "::error::pedido en borrador: la CI no corrió; corre entera al sacarlo del borrador"; exit 1; fi',
   '          echo "resultados: ${RESULTS}"',
   '          [ -n "${RESULTS}" ] || exit 1',
+  '          if [ "${EVENT}" = "pull_request" ]; then',
+  '            [ "${CHECKS}" = "success" ] || exit 1',
+  '            for r in ${RESULTS}; do',
+  '              [ "${r}" = "success" ] || [ "${r}" = "skipped" ] || exit 1',
+  '            done',
+  '            exit 0',
+  '          fi',
   '          for r in ${RESULTS}; do',
   '            [ "${r}" = "success" ] || exit 1',
   '          done',
@@ -769,7 +777,9 @@ const RULES = [
       const missing = ids.filter((id) => id !== 'public-ci' && !waits.includes(id));
       if (missing.length) return `el job \`public-ci\` no depende (\`needs\`) de: ${missing.join(', ')}`;
       const text = block.map((l) => l.body).join('\n');
-      const looks = /needs\.\*\.result/.test(text) || ids.filter((id) => id !== 'public-ci').every((id) => text.includes(`needs.${id}.result`));
+      // la lista entera (`needs.*.result`): nombrar el resultado de algunos jobs uno por uno no alcanza, porque uno que se
+      // suma después quedaría sin mirar
+      const looks = /needs\.\*\.result/.test(text);
       if (!looks || !/\bsuccess\b/.test(text) || !/\bexit 1\b/.test(text)) return 'el job `public-ci` no mira el resultado de cada job (`needs.*.result`) ni falla si alguno no dio `success`';
       return null;
     },
@@ -809,7 +819,7 @@ const RULES = [
       const bad = jobs.filter((job) => {
         const id = unquote(job.body.replace(/\s*:.*$/, ''));
         const cond = childrenOf(blockOf(lines, lines.indexOf(job))).find((l) => /^if\s*:/.test(l.body));
-        const want = id === 'public-ci' ? `always() && (${AFTER_QUEUE})` : JOB_IF;
+        const want = id === 'public-ci' ? `always() && (${AFTER_QUEUE})` : QUEUE_ONLY_JOBS.includes(id) ? QUEUE_ONLY_IF : JOB_IF;
         return !cond || valueOf(cond.body) !== want;
       });
       return bad.length ? `el job ${bad.map((l) => `\`${unquote(l.body.replace(/\s*:.*$/, ''))}\``).join(', ')} no lleva \`if: ${JOB_IF}\` (\`public-ci\`, \`if: always() && (${AFTER_QUEUE})\`): se saltea sólo el push a main de la cola, que ya probó ese commit, y un pedido en borrador; \`public-ci\` corre siempre (línea ${at(bad)})` : null;
@@ -830,11 +840,12 @@ const RULES = [
       // los comandos de la ejecución perdida en las tres consolas (8.318, AC 12), con el código de la prueba
       const consolas = job.findIndex((l) => l.body === 'node --test --test-name-pattern "T13 " skills/tycon-pipeline/scripts/tests/lost-run-loop.test.js');
       if (consolas < 0 || !job[consolas + 1] || job[consolas + 1].body !== 'exit $LASTEXITCODE') return 'el job `windows` corre la T13 de `lost-run-loop.test.js` (los comandos de la ejecución perdida en PowerShell 5.1, PowerShell 7 y cmd) y sale con su código';
-      // en un pedido cada paso termina al instante, y SÓLO en un pedido: en la cola y en el push a main corre entero
-      const ensayo = job.findIndex((l) => /^node scripts\/ci\/windows-rehearsal\.js /.test(l.body));
+      // en un pedido no corre: su `if:` lo saltea antes de pedir máquina (la regla after-queue mira la condición). Ningún
+      // paso vuelve a mirar el evento: en la cola y en el push a main corre entero
+      const cond = job.find((l) => /^if\s*:/.test(l.body));
+      if (!cond || valueOf(cond.body) !== QUEUE_ONLY_IF) return `el job \`windows\` lleva \`if: ${QUEUE_ONLY_IF}\`: no pide máquina en un pedido, y corre entero en la cola y en el push a main`;
       const evento = job.filter((l) => /GITHUB_EVENT_NAME|github\.event_name/.test(l.body) && !/^if\s*:/.test(l.body));
-      const sale = (k) => k > 0 && job[k - 1].body === WINDOWS_PR_EXIT;
-      if (!sale(consolas) || !sale(ensayo) || evento.length !== 2) return `cada paso del job \`windows\` empieza con \`${WINDOWS_PR_EXIT}\` y no mira el evento en otra línea: en un pedido termina al instante, y en la cola y en el push a main corre entero${evento.length ? ` (línea ${at(evento)})` : ''}`;
+      if (evento.length) return `un paso del job \`windows\` mira el evento (línea ${at(evento)}): el trabajo no corre en un pedido, y en la cola y en el push a main corre entero`;
       return null;
     },
   },
