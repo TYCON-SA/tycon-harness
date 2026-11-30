@@ -183,3 +183,17 @@ test('T12 curatedReading: puntuación, el contexto de un revisor, lo que no es s
   assert.strictEqual(curatedReading('Leé //equipo/carpeta/caza-1.prompt.txt', []), null);
   assert.strictEqual(curatedReading('', ronda), null);
 });
+
+// A301 · 🔴 Falla con: SPAWN-1 sin la regla del motivo, o la guía sin los cuatro motivos en alguna de sus dos lenguas: un
+//    agente se abre «por las dudas» y nadie dice cuándo no hace falta.
+test('A301 Spawn1_ConMotivoNombrado — SPAWN-1 manda a los cuatro motivos de §2.2, y la guía los trae en castellano y en inglés', () => {
+  const raiz = path.join(__dirname, '..', '..', '..', '..');
+  const skill = fs.readFileSync(path.join(raiz, 'skills', 'tycon-pipeline', 'SKILL.md'), 'utf8');
+  const spawn = skill.slice(skill.indexOf('## 🔴 SPAWN-1'), skill.indexOf('\n## ', skill.indexOf('## 🔴 SPAWN-1') + 5));
+  assert.match(spawn, /cuatro motivos de `workflow-orchestration\.md` §2\.2, o no se abre/, spawn);
+  const seccion = (f, inicio) => { const g = fs.readFileSync(path.join(raiz, 'guides', f), 'utf8'); const i = g.indexOf(inicio); assert.ok(i >= 0, `${f}: falta ${inicio}`); return g.slice(i, g.indexOf('\n### ', i + 5)); };
+  const es = seccion('workflow-orchestration.md', '### 2.2');
+  for (const m of [/Exploración que no entra en unas tres llamadas/, /Escritores sobre partes separadas/, /Relevo de una sesión larga/, /Verificador de algo de la lista de riesgo/, /Sin motivo, el trabajo va en el hilo principal/, /revisores del pipeline[^.]*obligatorios/]) assert.match(es, m, `castellano: ${m}`);
+  const en = seccion('workflow-orchestration.en.md', '### 2.2');
+  for (const m of [/Exploration that does not fit in about three calls/, /Writers on separate parts/, /Hand-off of a long session/, /Verifier of something on the risk list/, /Without a reason, the work stays in the main thread/, /pipeline reviewers[^.]*mandatory/]) assert.match(en, m, `inglés: ${m}`);
+});

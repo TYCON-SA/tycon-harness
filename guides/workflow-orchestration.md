@@ -44,6 +44,16 @@ Si durante la ejecución algo sale mal o las asunciones del plan no se cumplen �
 
 Delegar en subagentes cuando el trabajo es ancho e independiente —buscar un patrón en todo el codebase o en varios repos, auditorías en paralelo— o cuando leerlo en el hilo principal lo llenaría de material que después no se usa (el subagente devuelve el resumen, no las 500 líneas que leyó). Unas pocas lecturas o búsquedas se hacen directo, en paralelo, sin subagente. Tope de concurrencia por la carga de la máquina: `test-execution-discipline.md`, regla 4.
 
+Un subagente se abre sólo con uno de estos cuatro motivos, y el pedido lo nombra:
+
+1. **Exploración que no entra en unas tres llamadas** del hilo principal (con índice de código, primero el índice).
+2. **Escritores sobre partes separadas**: dos o más tareas que tocan archivos distintos y no dependen una de otra.
+3. **Relevo de una sesión larga**: lo que queda se pasa a un agente fresco, con el traspaso escrito.
+4. **Verificador de algo de la lista de riesgo**: una mirada aparte sobre un freno, un portón, una firma o seguridad.
+
+Sin motivo, el trabajo va en el hilo principal: cada subagente arranca leyendo de cero y cuesta decenas de miles de
+tokens antes de hacer nada. Los revisores del pipeline no entran en esta cuenta: siguen siendo obligatorios.
+
 **Regla:** una tarea por subagente, con el porqué y el formato de devolución en el pedido. No delegar "arreglá el bug" — delegar "buscá todos los lugares donde X es llamado y devolveme la lista".
 
 ### 2.3 Automejora Continua

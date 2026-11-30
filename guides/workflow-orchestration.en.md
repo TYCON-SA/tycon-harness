@@ -44,6 +44,16 @@ If something goes wrong during execution or the plan's assumptions do not hold �
 
 Delegate to subagents when the work is wide and independent —searching for a pattern across the whole codebase or several repos, parallel audits— or when reading it in the main thread would fill it with material that is not used afterwards (the subagent returns the summary, not the 500 lines it read). A few reads or searches are done directly, in parallel, without a subagent. Concurrency cap, because of machine load: `test-execution-discipline.md`, rule 4.
 
+A subagent is opened only for one of these four reasons, and the request names it:
+
+1. **Exploration that does not fit in about three calls** of the main thread (with a code index, the index first).
+2. **Writers on separate parts**: two or more tasks that touch different files and do not depend on each other.
+3. **Hand-off of a long session**: what is left goes to a fresh agent, with the hand-off written down.
+4. **Verifier of something on the risk list**: a separate look at a brake, a gate, a signature or security.
+
+Without a reason, the work stays in the main thread: every subagent starts reading from scratch and costs tens of
+thousands of tokens before doing anything. The pipeline reviewers do not count here: they are still mandatory.
+
 **Rule:** one task per subagent, with the why and the return format in the request. Do not delegate "fix the bug" — delegate "find every place where X is called and give me the list".
 
 ### 2.3 Continuous Self-Improvement
