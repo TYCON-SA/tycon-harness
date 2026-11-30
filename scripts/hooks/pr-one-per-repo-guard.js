@@ -41,8 +41,8 @@ if (require.main === module) {
     const frena = process.exitCode === 2;
     const que = String((e && e.message) || e).split('\n')[0].replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').slice(0, 300);
     try {
-      // la carpeta del estado la decide el arnés (tycon-home.js, buscado hacia arriba desde este guion); sin él, la misma
-      // regla a mano. Nunca se crea: que exista la casa propia cambia qué estado usa la máquina
+      // la carpeta del estado la decide el arnés (tycon-home.js, buscado hacia arriba desde este guion); sin él no se anota
+      // y queda el aviso. Nunca se crea: que exista la casa propia cambia qué estado usa la máquina
       let dir = null;
       try {
         for (let d = __dirname, i = 0; i < 6 && !dir; i++, d = path.dirname(d)) {
@@ -50,12 +50,7 @@ if (require.main === module) {
           if (fs.existsSync(lib)) dir = require(lib).stateDir(os.homedir());
         }
       } catch (_) { dir = null; }
-      if (!dir) {
-        const propia = String(process.env.TYCON_HOME || '').trim();
-        dir = path.join(path.isAbsolute(propia) ? propia : path.join(os.homedir(), '.tycon'), 'state');
-        if (!fs.existsSync(dir)) dir = path.join(os.homedir(), '.claude', '.tycon-pipeline');
-      }
-      if (fs.existsSync(dir)) {
+      if (dir && fs.existsSync(dir)) {
         fs.appendFileSync(path.join(dir, 'hook-errors.log'),
           `[${new Date().toISOString()}] ${nombre} ${frena ? 'FAILED CLOSED' : 'FAILED OPEN'}: se cayó sin revisar (${que})\n`);
       }
