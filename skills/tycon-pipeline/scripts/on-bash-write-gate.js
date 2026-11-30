@@ -876,9 +876,11 @@ function handleCarrilEHistoria(event, opts = {}) {
       const piezas = suyo.split('\n');
       // (las relativas y las que empiezan con `$PWD`, con la carpeta pegada y sus `..` colapsados)
       const colapsar = (x) => { let y = x; for (let v = 0; v < 20 && SUBE.test(y); v++) { SUBE.lastIndex = 0; y = y.replace(SUBE, ''); } SUBE.lastIndex = 0; return y; };
+      // (en Windows la carpeta del comando, con barras normales: si no, sus `..` no se colapsan)
+      const cwdB = enWindows ? String(cwd).replace(/\\/g, '/') : cwd;
       const conCarpeta = [
-        ...piezas.filter((x) => x && !/^[/~$`]/.test(x)).map((x) => `${cwd}/${x}`),
-        ...piezas.filter((x) => /^\$\{?PWD\b/.test(x)).map((x) => x.replace(/^\$\{PWD\}|^\$PWD\b/, cwd)),
+        ...piezas.filter((x) => x && !/^[/~$`]/.test(x)).map((x) => `${cwdB}/${x}`),
+        ...piezas.filter((x) => /^\$\{?PWD\b/.test(x)).map((x) => x.replace(/^\$\{PWD\}|^\$PWD\b/, cwdB)),
       ].map((x) => colapsar(x.replace(/\/{2,}/g, '/')));
       let frena = casaConNombre || [...piezas, ...conCarpeta].some(nombraZona) || piezas.some((x) => cuerposDe(x).some(nombraCasa))
         || (cortado && cuerposDe(texto).some(nombraCasa));
