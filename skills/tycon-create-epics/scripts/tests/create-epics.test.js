@@ -83,8 +83,8 @@ test('T3 el número, con el comando del paso 3, no repite una historia recién e
     git(repo, 'add', '-A');
     git(repo, 'commit', '-q', '-m', 'base');
     git(repo, 'push', '-q', 'origin', 'HEAD:main');
-    // la historia que la sesión acaba de escribir, sin commitear
-    fs.writeFileSync(path.join(dir, 'story-1.2-ingreso.md'), HISTORIA('1.2', 'Ingreso'));
+    // lo que la sesión acaba de anotar, sin commitear: la historia 1.2 sólo existe como renglón `backlog`
+    fs.writeFileSync(path.join(dir, 'sprint-status.yaml'), 'development_status:\n  epic-1: in-progress\n  1-1-registro: done\n  1-2-ingreso: backlog\n');
     const linea = comando
       .replace("<this skill's directory>", SKILL)
       .replace('{stories_repo}', repo).replace('{N}', '1').replace('{stories_rel}', carpeta);
@@ -92,7 +92,7 @@ test('T3 el número, con el comando del paso 3, no repite una historia recién e
     assert.equal(argv[0], 'node');
     const r = spawnSync(process.execPath, argv.slice(1), { cwd: repo, encoding: 'utf8' });
     assert.equal(r.status, 0, `${carpeta}: ${r.stdout}${r.stderr}`);
-    assert.equal(JSON.parse(r.stdout).next, '1.3', `${carpeta}: el número repetiría una historia que ya existe`);
+    assert.equal(JSON.parse(r.stdout).next, '1.3', `${carpeta}: el número repetiría una historia reservada en el estado del sprint`);
     fs.rmSync(base, { recursive: true, force: true });
   }
 });
@@ -111,7 +111,7 @@ test('T4 lo que deja la skill (mapa, estado y registro) lo toma tycon-create-sto
   const formas = [
     { nombre: 'todo en specs/', mapa: 'specs/planning-artifacts/epics.md', rel: 'specs' },
     { nombre: 'historias en specs/epics/stories', mapa: 'specs/planning-artifacts/epics.md', rel: 'specs/epics/stories', antes: true },
-    { nombre: 'BMAD 7 con la salida fuera del repo', mapa: '../_bmad-output/initiative-cuentas/epic-map-cuentas.md', rel: 'specs' },
+    { nombre: 'BMAD 7 con la salida fuera del repo (el mapa queda dentro)', mapa: 'specs/planning-artifacts/epic-map-cuentas.md', rel: 'specs', prdAfuera: true },
     { nombre: 'índice generado', mapa: 'specs/epic-map-cuentas.md', rel: 'specs', generado: true },
   ];
   for (const f of formas) {
@@ -120,6 +120,7 @@ test('T4 lo que deja la skill (mapa, estado y registro) lo toma tycon-create-sto
     try {
       const poner = (rel, texto) => { const a = path.resolve(d, rel); fs.mkdirSync(path.dirname(a), { recursive: true }); fs.writeFileSync(a, texto); };
       poner(f.mapa, mapa);
+      if (f.prdAfuera) poner('../_bmad-output/initiative-cuentas/prd-cuentas/prd-cuentas.md', '# PRD\n');
       if (f.antes) poner(`${f.rel}/story-1.0-base.md`, HISTORIA('1.0', 'Base'));
       if (!f.generado) poner(`${f.rel}/sprint-status.yaml`, 'development_status:\n  epic-1: backlog\n  1-1-registro-con-email: backlog\n  1-2-ingreso: backlog\n');
       const e = JSON.parse(JSON.stringify(entrada)
@@ -221,6 +222,9 @@ test('T6 no depende de BMAD, y el mapa de épicas no pisa el índice generado ni
   assert.match(p1, /never overwrite it/);
   assert.match(p1, /`story_index` is `manual` and `\{planning_artifacts\}\/epics\.md` does not exist\*\*: `\{planning_artifacts\}\/epics\.md`/, 'el paso 1 tiene que nombrar el mapa');
   assert.match(p1, /highest epic number already used, plus one/);
+  assert.match(p1, /The epic map always lives inside `\{stories_repo\}`/, 'el mapa se versiona con el repo de historias');
+  assert.match(p1, /If its `used` list is not empty, another branch or worktree already has that epic/);
+  assert.match(leer('steps', 'step-03-create-stories.md'), /for each map, the last line wins/);
   // nadie escribe `{planning_artifacts}/epics.md` fuera de la elección del paso 1
   for (const f of pasos()) {
     const usos = leer(f).split('\n').filter((l) => l.includes('{planning_artifacts}/epics.md'));
@@ -242,11 +246,23 @@ test('T7 no nombra skills que BMAD 7 borró, y los menús optativos tienen su co
 });
 
 test('T8 los textos que se publican no mandan a la skill de épicas de BMAD', () => {
-  // sólo las carpetas que publica el arnés: el árbol que arma la validación del repo privado trae historias y tareas
-  // del equipo que citan la skill vieja como historia, y esas no son textos del arnés
-  const publicadas = ['skills', 'scripts', 'guides', 'integrations', 'agents', 'packs', 'INDEX.md'].filter((p) => fs.existsSync(path.join(RAIZ, p)));
-  // el freno de historias la sigue nombrando a propósito: la de BMAD 6 se reparte hasta que llegue la 7, y la nuestra no
-  // escribe archivos de historia, así que no tiene que estar en esa lista
-  const r = spawnSync('git', ['grep', '-n', 'bmad-create-epics-and-stories', '--', ...publicadas, ':!skills/tycon-create-epics', ':!scripts/publishing/third-party-skills.json', ':!skills/tycon-pipeline/scripts/lib/story-skill-gate.js', ':!**/tests/**'], { cwd: RAIZ, encoding: 'utf8' });
-  if (r.status !== 128) assert.equal(r.stdout.trim(), '', `textos que todavía nombran la skill de BMAD:\n${r.stdout}`);
+  // se recorre el árbol con fs, no con git: el árbol que arma la validación es una carpeta suelta, sin `.git`, y un
+  // archivo nuevo todavía sin agregar también cuenta. El freno de historias la sigue nombrando a propósito: la de BMAD 6
+  // se reparte hasta que llegue la 7, y la nuestra no escribe archivos de historia.
+  const fuera = new Set(['skills/tycon-create-epics', 'scripts/publishing/third-party-skills.json', 'skills/tycon-pipeline/scripts/lib/story-skill-gate.js']);
+  const hallados = [];
+  const recorrer = (rel) => {
+    if (fuera.has(rel) || /(^|\/)(tests|node_modules|fixtures)(\/|$)/.test(rel) || /(^|\/)bmad-[^/]*$/.test(rel)) return;
+    const abs = path.join(RAIZ, rel);
+    let st;
+    try { st = fs.statSync(abs); } catch (_) { return; }
+    if (st.isDirectory()) { for (const n of fs.readdirSync(abs)) recorrer(rel ? `${rel}/${n}` : n); return; }
+    if (!/\.(md|js|json|ya?ml|sh|ps1|txt)$/.test(rel) || st.size > 2 * 1024 * 1024) return;
+    const texto = fs.readFileSync(abs, 'utf8');
+    if (texto.includes('bmad-create-epics-and-stories')) hallados.push(rel);
+  };
+  const publicadas = ['skills', 'scripts', 'guides', 'integrations', 'agents', 'packs', 'INDEX.md'];
+  for (const p of publicadas) recorrer(p);
+  assert.ok(fs.existsSync(path.join(RAIZ, 'skills', 'tycon-create-story')), 'el recorrido tiene que estar mirando el árbol del arnés');
+  assert.deepEqual(hallados, [], `textos que todavía nombran la skill de BMAD:\n${hallados.join('\n')}`);
 });

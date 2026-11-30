@@ -202,7 +202,7 @@ When story is approved:
 - **Never write a story file** (`story-{N}.{M}-*.md` or `{N}-{M}-*.md`): `tycon-create-story` writes it.
 - **Record where they are**: with the first story of the run, add one line to `{stories_repo}/.tycon/epic-maps.jsonl`
   (create it if missing), one JSON object per line, with the paths relative to `{stories_repo}` and always with `/`
-  (they may start with `../`, when the planning folder is outside the repo). `tycon-create-story` reads it to find
+  (all three inside `{stories_repo}`: step 1 keeps the epic map there). `tycon-create-story` reads it to find
   these stories in any folder:
 
   <!-- epic-maps -->
@@ -210,8 +210,9 @@ When story is approved:
   {"epic_map": "{epic_map relative to stories_repo}", "sprint_status": "{stories_rel}/sprint-status.yaml", "stories_dir": "{stories_rel}"}
   ```
 
-  With a generated story index, `"sprint_status": null`. If the same `epic_map` is already listed, leave it. Never
-  rewrite or remove the other lines. If `{stories_repo}/.gitattributes` has no `.tycon/epic-maps.jsonl merge=union`
+  With a generated story index, `"sprint_status": null`. If the same `epic_map` is already listed with the same
+  `sprint_status` and `stories_dir`, leave it; if with other ones (the index changed, the story folder moved), add a new
+  line with this run's paths: for each map, the last line wins. Never rewrite or remove a line. If `{stories_repo}/.gitattributes` has no `.tycon/epic-maps.jsonl merge=union`
   line, add it: two branches that each add a map then merge without a conflict. The file is committed together with
   the epic map and the sprint status.
 

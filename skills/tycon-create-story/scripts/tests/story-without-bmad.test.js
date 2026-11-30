@@ -1023,3 +1023,43 @@ test('T68 Workflow_SalidasDeLosFrenos: el flujo dice cómo seguir con --epic-map
   assert.match(w, /`maps`/);
   assert.match(w, /story-\{\{epic_num\}\}\.\{\{previous_story_num\}\}-\*\.md/);
 });
+
+// ── Vuelta 4: el último renglón de un mapa manda, BMAD 6 con un mapa aparte, rutas dentro del repo ─────────────────
+test('T69 Registro_UltimoRenglonManda: el mismo mapa anotado dos veces, con otras rutas → valen las del último', () => {
+  // la carpeta de historias se mudó de `historias-viejas/` a `specs/stories/` y la segunda corrida anotó el mapa otra vez
+  const d = repoConMapa({ registro: false, mapa: 'specs/planning-artifacts/epics.md', estado: null });
+  fs.mkdirSync(path.join(d, 'historias-viejas'));
+  fs.mkdirSync(path.join(d, 'specs', 'stories'), { recursive: true });
+  poner(d, '.tycon/epic-maps.jsonl', [
+    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'historias-viejas' }),
+    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'specs/stories' }),
+  ].join('\n') + '\n');
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+  assert.equal(r.json.stories_dir, path.join(d, 'specs', 'stories'));
+  assert.equal(r.json.maps.length, 1, 'un mapa anotado dos veces es un solo mapa');
+});
+
+test('T70 Mode_Bmad6ConMapaAparte: en un repo con BMAD 6, el mapa que anotó tycon-create-epics sale junto al modo bmad', () => {
+  const d = repo({ bmad: true });
+  repoConMapa({ base: d, mapa: 'specs/planning-artifacts/epic-map-pagos.md', estado: 'specs/sprint-status.yaml' });
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.mode, 'bmad');
+  assert.equal(r.json.epic_maps[0].epic_map, path.join(d, 'specs', 'planning-artifacts', 'epic-map-pagos.md'));
+  assert.deepEqual(r.json.epic_maps[0].backlog, ['1-1-registro-con-email', '1-2-ingreso']);
+  // sin registro, el modo bmad queda como siempre
+  const e = repo({ bmad: true });
+  assert.deepEqual(correr(['mode', '--repo', e, '--this-repo']).json, { mode: 'bmad' });
+});
+
+test('T71 Registro_RutasFueraDelRepo: la carpeta de historias y el estado del sprint no pueden salir del repo de historias', () => {
+  for (const campo of [{ stories_dir: '../../afuera' }, { sprint_status: '../afuera/sprint-status.yaml' }, { stories_dir: path.join(path.parse(process.cwd()).root, 'afuera') }]) {
+    const d = repoConMapa({ registro: false });
+    poner(d, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: 'specs/sprint-status.yaml', stories_dir: 'specs', ...campo })}\n`);
+    const r = correr(['mode', '--repo', d, '--this-repo']);
+    assert.equal(r.status, 2, `${JSON.stringify(campo)}: ${r.stdout}`);
+    assert.match(r.stderr, /fuera del repo/);
+  }
+});

@@ -370,16 +370,19 @@ function planOf(storiesRepo, mapFile, sprintFile, storiesDir, existing) {
 /** Una ruta del registro, escrita en cualquier sistema: con `\` o `/`, relativa al repo de historias. */
 const recordPath = (storiesRepo, v) => path.resolve(storiesRepo, String(v).replace(/\\/g, '/'));
 
+/** ¿La ruta queda dentro del repo? */
+const inside = (repo, p) => { const rel = path.relative(repo, p); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+
 /**
- * Los mapas que anotó tycon-create-epics en el repo de historias, con sus pendientes. Un renglón que no se lee frena
- * nombrándolo. Un mapa anotado que ya no está frena sólo si su estado del sprint tiene historias `backlog` sin archivo
- * (hay números reservados); si no, el renglón se saltea.
+ * Los renglones del registro, uno por mapa: si un mapa está anotado más de una vez (otra corrida, con otras rutas),
+ * vale el último. Un renglón que no se lee frena nombrándolo; la carpeta de historias y el estado del sprint no pueden
+ * salir del repo de historias (el mapa sí: la salida de BMAD 7 puede vivir al lado).
  */
-function fromRecord(storiesRepo, existing) {
+function recordLines(storiesRepo) {
   const file = path.join(storiesRepo, EPIC_MAPS);
   const text = readOrNull(file);
   if (text === null) return [];
-  const plans = [];
+  const byMap = new Map();
   const lines = text.replace(/\r/g, '').split('\n');
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i].trim();
@@ -390,6 +393,23 @@ function fromRecord(storiesRepo, existing) {
     const mapFile = recordPath(storiesRepo, m.epic_map);
     const sprintFile = typeof m.sprint_status === 'string' ? recordPath(storiesRepo, m.sprint_status) : null;
     const storiesDir = recordPath(storiesRepo, typeof m.stories_dir === 'string' ? m.stories_dir : (sprintFile ? path.dirname(sprintFile) : 'specs'));
+    for (const [campo, p] of [['stories_dir', storiesDir], ['sprint_status', sprintFile]]) {
+      if (p && !inside(storiesRepo, p)) throw new Refusal(`${shown(file)}, renglón ${i + 1}: \`${campo}\` queda fuera del repo de historias (${shown(m[campo])}). La historia se escribe dentro del repo: corregí ese renglón.`);
+    }
+    byMap.delete(mapFile);
+    byMap.set(mapFile, { line: i + 1, raw: m, mapFile, sprintFile, storiesDir });
+  }
+  return [...byMap.values()].map((e) => ({ ...e, file }));
+}
+
+/**
+ * Los mapas que anotó tycon-create-epics en el repo de historias, con sus pendientes. Un mapa anotado que ya no está
+ * frena sólo si su estado del sprint tiene historias `backlog` sin archivo (hay números reservados); si no, se saltea.
+ */
+function fromRecord(storiesRepo, existing) {
+  const plans = [];
+  for (const { line, raw: m, mapFile, sprintFile, storiesDir, file } of recordLines(storiesRepo)) {
+    const i = line - 1;
     if (!fs.existsSync(mapFile)) {
       const sprint = sprintFile ? readOrNull(sprintFile) : null;
       const reserved = sprint === null ? [] : pendingIn(backlogKeys(sprint), storiesDir, existing);
@@ -400,6 +420,19 @@ function fromRecord(storiesRepo, existing) {
     if (plan) plans.push(plan);
   }
   return plans;
+}
+
+/**
+ * En un repo con BMAD 6, los mapas aparte que anotó tycon-create-epics (`epic-map-*.md`, además de `epics.md`): el flujo
+ * de BMAD toma de ahí la historia que no está en `epics.md`. Un registro roto ahí no frena el flujo de BMAD: se dice.
+ */
+function bmadEpicMaps(repo) {
+  try {
+    return { epic_maps: fromRecord(repo, existingStories(repo)).map((p) => ({ epic_map: p.epic_map, sprint_status: p.sprint_status, backlog: p.backlog })) };
+  } catch (e) {
+    if (e instanceof Refusal) return { epic_maps: [], epic_maps_problem: e.message };
+    throw e;
+  }
 }
 
 /** Los `sprint-status.yaml` del repo, hasta tres carpetas de profundidad, sin los de pruebas ni plantillas. */
@@ -838,7 +871,10 @@ function main(argv) {
     const thisRepo = argv.includes('--this-repo');
     if (cmd === 'mode') {
       let out;
-      if (isBmad(repo)) out = { mode: 'bmad' };
+      if (isBmad(repo)) {
+        const extra = bmadEpicMaps(repo);
+        out = extra.epic_maps.length || extra.epic_maps_problem ? { mode: 'bmad', ...extra } : { mode: 'bmad' };
+      }
       else if ((out = epicsPlan(repo, arg(argv, '--epic-map') ? path.resolve(arg(argv, '--epic-map')) : null))) { /* historias del mapa de épicas, sin archivo todavía */ }
       else {
         const where = storyPlaces(repo, { thisRepo });

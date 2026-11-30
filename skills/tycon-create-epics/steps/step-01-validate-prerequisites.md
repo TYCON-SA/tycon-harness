@@ -68,7 +68,10 @@ epic-prd:     {planning_artifacts}/**/prd-epic-*/prd-epic-*.md
 The last pattern of each line is the BMAD 7 form: every document in its own folder, named after it, under the
 initiative or the epic. A BMAD 7 PRD folder that starts with `prd-epic-` is the PRD of one epic, not the initiative's (`!prd-epic-*`: that
 name does not count for the line).
-Architecture and UX are optional. If no PRD is found, ask the user for its path; never go on without one.
+Architecture and UX are optional. If no PRD is found, ask the user for its path; never go on without one. If a line finds
+more than one document (two initiatives with their PRD, and no `active_initiative`), list them and ask which one; never
+pick one. `active_initiative` is the name of the initiative's folder as BMAD 7 writes it (for example
+`initiative-cuentas`).
 
 **Which shape the PRD has** (it decides step 3 and step 2):
 
@@ -184,7 +187,8 @@ there (and as `backlog` in the sprint status) until `tycon-create-story` writes 
   and rebuilds it in `main`; a hand edit is stopped at commit and lost). Use
   `{planning_artifacts}/epic-map-{slug}.md`, where `{slug}` follows the story key rule of step 3. Each epic's
   title and introduction also go to `{stories_repo}/specs/epics-intro.md`, as `## Épica {N} — {title}` followed by its
-  goal; add the epics that are not there, never rewrite one that is.
+  goal; add the epics that are not there, never rewrite one that is. It is always `specs/epics-intro.md`, whatever the
+  story folder: that is where the harness's index reads it.
 - **`story_index` is `manual` and `{planning_artifacts}/epics.md` does not exist**: `{planning_artifacts}/epics.md`.
 - **`story_index` is `manual` and `{planning_artifacts}/epics.md` exists**: never overwrite it. Ask the user whether the
   new epics go at the end of that file or in a new `{planning_artifacts}/epic-map-{slug}.md`, and wait.
@@ -192,6 +196,14 @@ there (and as `backlog` in the sprint status) until `tycon-create-story` writes 
 **Epic numbers.** The first new epic is the highest epic number already used, plus one: look at the epic map(s), at
 `sprint-status.yaml` (`epic-N:` lines) and at the story files in `{stories_dir}`. Never start at 1 in a product that
 already has epics.
+Then confirm that number against the other sessions and branches: run the step 3 `story-number.js` command for that
+epic. If its `used` list is not empty, another branch or worktree already has that epic: take the next number and check
+again. If it exits 3, show its `doubts` and ask.
+
+**The epic map always lives inside `{stories_repo}`**, so that it is committed with the sprint status and every clone
+has it. If `{planning_artifacts}` is outside `{stories_repo}` (BMAD 7 can keep its output next to the repos), use
+`{stories_repo}/specs/planning-artifacts/` if it exists, else `{stories_repo}/{stories_rel}/`, for `{epic_map}`; the
+PRD and the other documents stay where they are.
 
 Load ../templates/epics-template.md and initialize `{epic_map}` (for an existing file you append to, add only the
 sections below that are not there yet):
