@@ -261,13 +261,13 @@ Same priority order as `tycon-pipeline/steps/step-01-start.md` and
    repo can live in another organization).
 2. **The harness configuration** — `ado.org`:
    `node ~/.claude/tycon-harness/scripts/lib/tycon-config.js get ado.org` (it reads `TYCON_ADO_ORG`,
-   `~/.claude/tycon.json` and the team profile, in that order; exit 3 = no organization; exit 2 =
+   `~/.tycon/config.json` and the team profile, in that order; exit 3 = no organization; exit 2 =
    broken configuration, and it says so with file, key and reason). The project: `TYCON_ADO_PROJECT`, or
    ask the dev.
 3. **No organization = Azure DevOps turned off on this machine** — say it in ONE line («Azure DevOps
-   apagado en esta máquina — el work item no se crea; prender: ado.org en ~/.claude/tycon.json o
+   apagado en esta máquina — el work item no se crea; prender: ado.org en ~/.tycon/config.json o
    TYCON_ADO_ORG» (Azure DevOps turned off on this machine — the work item is not created; to turn it on: ado.org in
-   ~/.claude/tycon.json or TYCON_ADO_ORG)), do not call `az` and finish cleanly. There is no longer a «table per
+   ~/.tycon/config.json or TYCON_ADO_ORG)), do not call `az` and finish cleanly. There is no longer a «table per
    project» level.
 
 Full schema of `.tycon/ado-config.yaml` (see also `~/.claude/tycon-harness/guides/integrations/ado-projects.en.md`):
