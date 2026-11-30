@@ -729,6 +729,23 @@ function readManifest(dir) {
   try { const j = JSON.parse(fs.readFileSync(path.join(dir, MANIFEST_NAME), 'utf8')); return isObject(j) && Array.isArray(j.files) ? j : null; } catch (_) { return null; }
 }
 
+/**
+ * El interruptor del piloto de BMAD 7 sobre `tree` (bmad-variant.js): la 7 o la 6 en las carpetas de BMAD, con lo que
+ * falta puesto desde la caché de terceros o su origen (restoreThirdParty con la lista dada). `live`: el árbol en uso (lo
+ * tocado a mano no se pisa ni se borra). Devuelve las líneas para el aviso. Nunca tira.
+ */
+function bmadVariant(ctx, c, tree, { log = null, live = false } = {}) {
+  try {
+    const own = TH.ownPathsOf(ctx);
+    const r = require('./bmad-variant.js').apply({
+      tree, live, env: ctx.env, log, thirdPartyCache: own.thirdParty, stateDir: TH.ownStateDir(ctx.home),
+      restore: (entries) => restoreThirdParty(ctx, c, tree, { log, entriesOverride: entries }),
+    });
+    if (log && r.version) log(`bmad: ${r.version} (${r.motivo})`);
+    return r.notes;
+  } catch (e) { return [`BMAD 7: el interruptor no pudo correr (${e.message}); las carpetas de BMAD quedan como están`]; }
+}
+
 // ── las skills de terceros, desde la caché ───────────────────────────────────────────────────────────────
 /**
  * Los destinos `download` del manifiesto de terceros del árbol que hay que reponer: los que NO están en el disco y, cuando
@@ -739,7 +756,9 @@ function missingThirdParty(tree, own = null) {
   let raw;
   try { raw = JSON.parse(fs.readFileSync(path.join(tree, 'scripts', 'publishing', 'third-party-skills.json'), 'utf8')); } catch (_) { return []; }
   const origins = isObject(raw.origins) ? raw.origins : {};
-  const entries = (raw.thirdParty || raw.third_party || []).filter((e) => isObject(e) && e.install === 'download' && typeof e.target === 'string')
+  // las carpetas de BMAD 7 del piloto: pueden tener la 7 o la 6; las juzga y las pone el interruptor (bmadVariant)
+  const seven = require('./bmad-variant.js').sevenTargets(raw);
+  const entries = (raw.thirdParty || raw.third_party || []).filter((e) => isObject(e) && e.install === 'download' && typeof e.target === 'string' && !seven.has(e.target))
     .map((e) => Object.assign({}, e, { commit: e.commit !== undefined ? e.commit : (e.from && isObject(origins[e.from]) ? origins[e.from].commit : undefined) }));
   const GH = lib('git-tree-hash.js');
   const out = [];
@@ -773,7 +792,7 @@ function missingThirdParty(tree, own = null) {
  * del origen en su commit por la API, verificando el árbol y guardándolo en la caché. Lo que no se pudo queda dicho y
  * la versión se instala igual (el aplicador lo cuenta como pendiente). Nunca tira.
  */
-function restoreThirdParty(ctx, c, incomingDir, { log = null, only = null } = {}) {
+function restoreThirdParty(ctx, c, incomingDir, { log = null, only = null, entriesOverride = null } = {}) {
   const notes = [];
   let manifest;
   const manifestFile = path.join(incomingDir, 'scripts', 'publishing', 'third-party-skills.json');
@@ -791,7 +810,8 @@ function restoreThirdParty(ctx, c, incomingDir, { log = null, only = null } = {}
   // su lector (loadManifest) ya lo resuelve y lo renombra a `thirdParty`: se aceptan los dos, resolviendo lo crudo igual
   const origins = isObject(manifest.origins) ? manifest.origins : {};
   const resolved = (e) => { const base = e.from && isObject(origins[e.from]) ? origins[e.from] : {}; return Object.assign({}, e, { origin: e.origin !== undefined ? e.origin : base.origin, commit: e.commit !== undefined ? e.commit : base.commit }); };
-  const rawEntries = Array.isArray(manifest.thirdParty) ? manifest.thirdParty : Array.isArray(manifest.third_party) ? manifest.third_party.map((e) => (isObject(e) ? resolved(e) : e)) : [];
+  // `entriesOverride`: la lista que pide el interruptor de BMAD 7 (ya resuelta por el lector del manifiesto)
+  const rawEntries = Array.isArray(entriesOverride) ? entriesOverride : Array.isArray(manifest.thirdParty) ? manifest.thirdParty : Array.isArray(manifest.third_party) ? manifest.third_party.map((e) => (isObject(e) ? resolved(e) : e)) : [];
   // la forma de cada entrada ANTES de usarla para borrar o escribir: un destino
   // relativo, sin `..` ni segmentos vacíos, que quede dentro del árbol; un commit de 40 hexadecimales. Lo que no cumple se
   // dice y no se toca (el manifiesto publicado está verificado, pero este código escribe también en el árbol en uso).
@@ -1607,6 +1627,9 @@ function cmdInstall(ctx, H) {
     }
   }
 
+  // 3 ter. el interruptor del piloto de BMAD 7, con la capa ya apilada (trae bmad-pilot.json)
+  tp.notes.push(...bmadVariant(ctx, cDown, d.dir, { log }));
+
   // 4. las preguntas y la conformidad de install, sobre la versión bajada (con terminal)
   const asked = H.installQuestions(ctx, d.dir, read.status === 'ok' ? read.state : null);
   if (asked.code !== undefined) { fs.rmSync(d.dir, { recursive: true, force: true }); undoOwnHome(); return { code: asked.code, lines: asked.lines }; }
@@ -1980,6 +2003,10 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
       c0.lines = [...(c0.lines || []), `skills de terceros que faltaban (${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ', …' : ''}): ${still.length ? `${missing.length - still.length} repuesta(s), ${still.length} siguen faltando` : 'repuestas'}`, ...tp.notes];
       if (log) { log(`update: al día; terceros que faltaban: ${missing.length}, siguen faltando: ${still.length}`); for (const n of tp.notes) log(`update: ${n}`); }   // el porqué, también en el registro (el arranque descarta las líneas)
     }
+    // el interruptor del piloto de BMAD 7 sobre el árbol en uso: entrar o salir de la lista vale sin esperar una versión nueva
+    const cb = client(ctx, { deadlineAt: Date.now() + Math.max(budgetS(ctx.env), TARBALL_BUDGET_S_DEFAULT) * 1000, waitUntil });
+    const bmadNotes = bmadVariant(ctx, cb, own.harness, { log, live: true });
+    if (bmadNotes.length) c0.lines = [...(c0.lines || []), ...bmadNotes];
   }
   if (c0.status !== 'new') return failedNotUpToDate(withTeam(c0), state, src);
   const t = c0.target;
@@ -2079,6 +2106,8 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
     teamManifest = st.manifest;
     for (const l of teamLines) if (log) log(`update: ${l}`);
   }
+  // el interruptor del piloto de BMAD 7 sobre la versión que va a quedar, con su capa del equipo ya apilada
+  tp.notes.push(...bmadVariant(ctx, c, d.dir, { log }));
   const before = src.version;
   const snap = snapshot && snapshot.created ? snapshot : H.takeSnapshot(ctx, own.harness, { reason: 'update', from: before, to: `harness@${sha7(t.commit)}`, log, force: true, state });
   const sw = swap(ctx, { incomingDir: d.dir, version: t.version, log });
@@ -2214,7 +2243,7 @@ function auditTree(ctx, tree) {
   // lo de más: lo que está en el disco y el manifiesto no nombra, salvo el manifiesto mismo, lo de terceros y lo ignorado
   // por el repo (.dashboard/, .advisors/: lo escriben los nocturnos y las corridas)
   let thirdTargets = [];
-  try { const raw = JSON.parse(fs.readFileSync(path.join(tree, 'scripts', 'publishing', 'third-party-skills.json'), 'utf8')); thirdTargets = (raw.thirdParty || raw.third_party || []).map((e) => String(e.target)); } catch (_) { thirdTargets = []; }
+  try { const raw = JSON.parse(fs.readFileSync(path.join(tree, 'scripts', 'publishing', 'third-party-skills.json'), 'utf8')); thirdTargets = [...(raw.thirdParty || raw.third_party || []).map((e) => String(e.target)), ...require('./bmad-variant.js').sevenTargets(raw)]; } catch (_) { thirdTargets = []; }
   // …y la capa del equipo: sus archivos y su manifiesto son del árbol, no «de más»
   // (y los temporales de un refresco de la capa cortado a mitad —sólo ARCHIVOS al lado de un destino de la capa: el refresco
   // siguiente los borra—; nada más se esconde)

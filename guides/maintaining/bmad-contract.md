@@ -201,6 +201,47 @@ Cualquiera de estas señales = abrir este documento, revisar el contrato, update
 
 ---
 
+## BMAD 7: el piloto
+
+El arnés trae BMAD 7.1.0 sólo para planificar: 13 carpetas, que van en el bloque `bmad7` de
+`scripts/publishing/third-party-skills.json`. Son Mary, John, Winston, Sally, `bmad`, `bmad-facilitate`,
+`bmad-party-mode`, `bmad-advanced-elicitation`, `bmad-brainstorming`, `bmad-review`, `bmad-deep-recon` y los dos registros
+de módulo. No trae `bmad-build`, Sofia ni el `bmad-agent-dev` de la 7. Mientras dura el piloto, las demás máquinas siguen
+con la 6.
+
+**Quién la usa.** Las máquinas que nombra `bmad-pilot.json`, en el repo del perfil del equipo, al lado de
+`team-profile.json`:
+
+```json
+{ "version": "7.1.0", "machines": [{ "id": "<huella de 16 hex>", "label": "Mac de ejemplo" }] }
+```
+
+La huella de una máquina la da `node scripts/lib/machine-id.js`. El archivo llega a cada máquina con la capa del equipo.
+El repo que lo suma sube en el mismo commit `requires.harness` de `team-layer.json` a esta versión del arnés; si no, una
+máquina con una versión anterior rechaza la capa entera.
+
+**La máquina no lo pisa.** Sólo cuenta el archivo de la capa del equipo: ni la configuración de la máquina, ni una
+variable, ni un archivo en la casa de la persona meten una máquina en el piloto. Si la máquina pudiera decirlo, el agente
+se metería solo. **Sin el archivo, el interruptor está apagado** y todas las máquinas quedan con la 6. Un archivo roto
+también deja la 6: la capa no se apila y el instalador lo dice.
+
+**Qué pide la máquina.** `uv` y un Python 3.11 o más que `uv` encuentre. Si falta algo, la máquina sigue con la 6 y lo
+avisa una vez por día, con el comando de su gestor (Homebrew, winget, dnf, pacman o pipx). Con la 7 puesta, el arnés
+corre una vez cada guion de la 7 con `--help` para llenar la caché de `uv`. Sin red lo dice y lo reintenta.
+
+**Cuándo cambia.** Al instalar, al actualizar y en cada actualización «al día»: entrar o salir de la lista vale sin
+esperar una versión nueva. En un clon (no una instalación bajada) queda la 6, y si la lista nombra la máquina, lo dice.
+
+**Vuelta atrás.** Para una máquina, sacarla de la lista; para todas, borrar el archivo. El arnés repone la 6 desde la
+caché, sin red, y saca las carpetas que sólo tiene la 7. **Lo que una persona cambió a mano no se pisa ni se borra**: una
+carpeta se reemplaza o se saca sólo si es, archivo por archivo, la 6 o la 7 que puso el arnés. Si no, queda como está y el
+instalador lo dice.
+
+**A mano, sólo mirando:** `node scripts/lib/bmad-switch.js` (qué versión le toca a esta máquina y por qué) y
+`node scripts/lib/uv-check.js` (si puede correr la 7).
+
+---
+
 ## Qué falta medir: los planes sin BMAD
 
 Dejar de pasar los planes por BMAD puede bajar su calidad, y la revisión automática sólo corre sobre el plan de una

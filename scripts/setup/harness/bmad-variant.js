@@ -1,0 +1,158 @@
+'use strict';
+// bmad-variant.js — el interruptor del piloto de BMAD 7 sobre un árbol instalado: deja la 7 o la 6 en las carpetas de BMAD.
+//
+// Por qué: una instalación bajada arma un árbol nuevo en cada versión y le pone las skills de terceros desde la caché
+// (release.js, restoreThirdParty). La 7 del piloto se pone sólo en las máquinas que nombra bmad-pilot.json, que llega con
+// la capa del equipo DESPUÉS de las skills de terceros: por eso esto corre después de apilar la capa, sobre el árbol que
+// va a quedar. Y al día, sobre el árbol en uso: sacar una máquina de la lista repone la 6 sin esperar una versión nueva.
+//
+// Qué decide, con las bibliotecas DEL ÁRBOL (las de la versión que va a quedar), cargadas al usarlas:
+//   · scripts/lib/bmad-switch.js: si esta máquina está en el piloto y la versión es la que trae el manifiesto;
+//   · scripts/lib/uv-check.js: si puede correr la 7 (uv y un Python 3.11 o más). Si no, queda la 6 y lo avisa una vez
+//     por día con el comando de esa máquina.
+// Qué hace:
+//   · con la 7: pone las carpetas del bloque `bmad7` del manifiesto (las que se llaman como una de la 6, en su lugar);
+//   · con la 6: repone la 6 en esas carpetas y SACA las que sólo tiene la 7.
+// Lo que una persona cambió a mano no se pisa ni se borra: en el árbol en uso, una carpeta
+// sólo se reemplaza o se saca si su contenido es, archivo por archivo, el de la 6 o el de la 7 que puso el arnés (el
+// manifiesto de la caché de terceros, `<commit12>/<destino>/.tycon-release.json`). Sin ese manifiesto no se sabe: no se
+// toca y se dice. Un árbol recién bajado (`live: false`) no tiene cambios de nadie.
+// Con la 7 en su lugar en el árbol en uso, calienta la caché de uv una vez por versión (sin red, se dice y se reintenta).
+//
+// Nunca tira: lo que no se pudo queda en `notes`, para el aviso del instalador.
+
+const fs = require('fs');
+const path = require('path');
+
+const MANIFEST_NAME = '.tycon-release.json';
+const fromTree = (tree, ...rel) => path.join(tree, ...rel);
+
+/** Los archivos de una carpeta, `ruta\tblob` ordenados; null si no está. Los modos no cuentan: no viajan a Windows. */
+function diskFiles(dir, GH) {
+  if (!fs.existsSync(dir)) return null;
+  const out = [];
+  const walk = (d, rel) => {
+    let ents = [];
+    try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { out.push(`${rel}\t?`); return; }
+    for (const it of ents) {
+      const r = rel ? `${rel}/${it.name}` : it.name;
+      if (it.isDirectory()) walk(path.join(d, it.name), r);
+      else if (it.isFile()) { try { out.push(`${r}\t${GH.blobSha(fs.readFileSync(path.join(d, it.name)))}`); } catch (_) { out.push(`${r}\t?`); } }
+      else out.push(`${r}\t?`);
+    }
+  };
+  walk(dir, '');
+  return out.sort().join('\n');
+}
+/** Lo que el arnés pone en esa carpeta para una entrada, según la caché de terceros; null si no se sabe. */
+function cachedFiles(cacheRoot, e) {
+  if (!cacheRoot || !e || !e.commit) return null;
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(cacheRoot, String(e.commit).slice(0, 12), String(e.target).replace(/[\\/]/g, '__'), MANIFEST_NAME), 'utf8'));
+    if (!m || m.tree !== e.tree || !Array.isArray(m.files)) return null;
+    return m.files.map((f) => `${f.path}\t${f.blob}`).sort().join('\n');
+  } catch (_) { return null; }
+}
+
+/**
+ * El camino rápido del arranque: el `SKILL.md` de la carpeta es el que pone el arnés para esa entrada (un solo archivo, no
+ * la carpeta entera: esto corre en cada actualización al día). La comparación completa la hace el chequeo del arranque
+ * (install-third-party.js, checkReleaseTree).
+ */
+function quickSame(dir, e, cacheRoot, GH) {
+  if (!cacheRoot || !e || !e.commit) return false;
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(cacheRoot, String(e.commit).slice(0, 12), String(e.target).replace(/[\\/]/g, '__'), MANIFEST_NAME), 'utf8'));
+    const f = m && m.tree === e.tree && Array.isArray(m.files) ? m.files.find((x) => x.path === 'SKILL.md') : null;
+    return Boolean(f) && GH.blobSha(fs.readFileSync(path.join(dir, 'SKILL.md'))) === f.blob;
+  } catch (_) { return false; }
+}
+
+/**
+ * `{ tree, restore, thirdPartyCache, stateDir, live, env, log, machine, uv }` → `{ version, motivo, notes }`.
+ * `restore(entries)`: pone esas entradas en el árbol (release.js: restoreThirdParty con la lista dada).
+ * `machine` y `uv` se pasan en las pruebas; sin ellos, machine-id.js y uv-check.js del árbol.
+ */
+function apply({ tree, restore, thirdPartyCache, stateDir, live = false, env = process.env, log = null, machine = null, uv = null }) {
+  const notes = [];
+  const covFile = fromTree(tree, 'scripts', 'publishing', 'third-party-coverage.js');
+  const swFile = fromTree(tree, 'scripts', 'lib', 'bmad-switch.js');
+  const manifestFile = fromTree(tree, 'scripts', 'publishing', 'third-party-skills.json');
+  // una versión sin el interruptor (anterior a F18): nada que decidir
+  if (![covFile, swFile, manifestFile].every((f) => fs.existsSync(f))) return { version: null, motivo: 'esta versión no trae el interruptor de BMAD 7', notes };
+  let manifest;
+  try { manifest = require(covFile).loadManifest(manifestFile); } catch (e) { return { version: null, motivo: 'manifiesto ilegible', notes: [`BMAD 7: no pude leer el manifiesto de terceros (${String(e.message).split('\n')[0]}): las carpetas de BMAD quedan como están`] }; }
+  if (!manifest.bmad7) return { version: '6', motivo: 'esta versión no trae la 7', notes };
+  let GH;
+  try { GH = require(fromTree(tree, 'scripts', 'lib', 'git-tree-hash.js')); } catch (_) { GH = require(path.join(__dirname, '..', '..', 'lib', 'git-tree-hash.js')); }
+
+  let d;
+  try { d = require(swFile).decide({ harnessRoot: tree, available: manifest.bmad7.version, machine: machine || undefined }); } catch (e) { d = { version: '6', motivo: `el interruptor falló (${e.message})` }; }
+  const UV = uv || (() => { try { return require(fromTree(tree, 'scripts', 'lib', 'uv-check.js')); } catch (_) { return null; } })();
+  if (d.error) notes.push(`BMAD 7: ${d.motivo}`);
+  if (d.version !== '6') {
+    const u = UV ? UV.check({ env }) : { ok: false, falta: 'uv', comando: null };
+    if (!u.ok) {
+      const n = UV && typeof UV.notice === 'function' ? UV.notice(u, { stateDir }) : `⚠️ BMAD 7: esta máquina sigue con la 6 porque falta ${u.falta}.${u.comando ? ` Instalalo: ${u.comando}` : ''}`;
+      if (n) notes.push(n);
+      d = { version: '6', motivo: `falta ${u.falta}` };
+    }
+  }
+
+  const seven = manifest.bmad7.entries;
+  const sixByTarget = new Map(manifest.thirdParty.filter((e) => e.install === 'download').map((e) => [e.target, e]));
+  const sevenByTarget = new Map(seven.map((e) => [e.target, e]));
+  const want = d.version === '6' ? seven.map((e) => sixByTarget.get(e.target)).filter(Boolean) : seven;
+  const remove = d.version === '6' ? seven.filter((e) => !sixByTarget.has(e.target)) : [];
+  const dirOf = (t) => path.join(tree, ...t.split('/'));
+  const isEntry = (cur, e) => Boolean(e) && cur !== null && cur === cachedFiles(thirdPartyCache, e);
+
+  const toPut = [];
+  const handEdited = [];
+  for (const e of want) {
+    if (quickSame(dirOf(e.target), e, thirdPartyCache, GH)) continue;   // ya está la que corresponde
+    const cur = diskFiles(dirOf(e.target), GH);
+    if (isEntry(cur, e)) continue;   // ya está la que corresponde
+    // en el árbol en uso, se reemplaza sólo lo que puso el arnés (la otra versión) o lo que falta
+    if (live && cur !== null && !isEntry(cur, sixByTarget.get(e.target)) && !isEntry(cur, sevenByTarget.get(e.target))) { handEdited.push(e.target); continue; }
+    toPut.push(e);
+  }
+  if (toPut.length) {
+    try {
+      const r = restore(toPut) || {};
+      for (const n of r.notes || []) notes.push(n);
+    } catch (e) { notes.push(`BMAD ${d.version}: no pude poner ${toPut.map((x) => x.target).join(', ')} (${e.message}); se reintenta en el próximo arranque`); }
+    if (log) log(`bmad: ${d.version} — ${toPut.length} carpeta(s) puestas (${d.motivo})`);
+  }
+  for (const e of remove) {
+    const cur = diskFiles(dirOf(e.target), GH);
+    if (cur === null) continue;
+    if (!isEntry(cur, e)) { handEdited.push(e.target); continue; }
+    try { fs.rmSync(dirOf(e.target), { recursive: true, force: true }); } catch (err) { notes.push(`BMAD 6: no pude sacar ${e.target} (${err.code || err.message})`); }
+  }
+  if (handEdited.length) {
+    notes.push(`BMAD ${d.version}: ${handEdited.join(', ')} ${handEdited.length === 1 ? 'tiene' : 'tienen'} cambios hechos a mano (no es la 6 ni la 7 que puso el arnés): no ${handEdited.length === 1 ? 'la' : 'las'} toco. Para que el arnés ponga la que corresponde, deshacé el cambio o borrá la carpeta.`);
+  }
+
+  // con la 7 en su lugar en el árbol en uso: la caché de uv, una vez por versión
+  if (d.version !== '6' && live && UV && typeof UV.warm === 'function' && stateDir) {
+    const stamp = path.join(stateDir, 'bmad7-uv-warm');
+    let done = null;
+    try { done = fs.readFileSync(stamp, 'utf8').trim(); } catch (_) { done = null; }
+    if (done !== d.version && seven.every((e) => isEntry(diskFiles(dirOf(e.target), GH), e))) {
+      const w = UV.warm({ dirs: seven.map((e) => dirOf(e.target)), env });
+      if (w.ok) { try { fs.mkdirSync(stateDir, { recursive: true }); fs.writeFileSync(stamp, `${d.version}\n`); } catch (_) { /* se reintenta */ } }
+      else if (w.sinRed) notes.push(`BMAD ${d.version}: sin red, la caché de uv no se llenó; los guiones de la 7 la bajan la primera vez que corren con red. Se reintenta en el próximo arranque.`);
+      else notes.push(`BMAD ${d.version}: ${w.fallidos.length} guion(es) de la 7 no arrancaron al calentar la caché de uv (${w.fallidos.slice(0, 2).map((f) => `${path.basename(f.guion)}: ${f.motivo}`).join('; ')})`);
+    }
+  }
+  return { version: d.version, motivo: d.motivo, notes };
+}
+
+/** Las carpetas de BMAD 7 del manifiesto crudo de un árbol (para que la reposición de terceros no las juzgue contra la 6). */
+function sevenTargets(rawManifest) {
+  const b = rawManifest && rawManifest.bmad7;
+  return new Set(b && Array.isArray(b.entries) ? b.entries.map((e) => e && e.target).filter((t) => typeof t === 'string') : []);
+}
+
+module.exports = { apply, sevenTargets, diskFiles, cachedFiles };

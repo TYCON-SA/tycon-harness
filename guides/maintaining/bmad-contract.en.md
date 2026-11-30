@@ -204,6 +204,47 @@ Any of these signs = open this document, review the contract, update whatever br
 
 ---
 
+## BMAD 7: the pilot
+
+The harness carries BMAD 7.1.0 for planning only: 13 folders, in the `bmad7` block of
+`scripts/publishing/third-party-skills.json`. They are Mary, John, Winston, Sally, `bmad`, `bmad-facilitate`,
+`bmad-party-mode`, `bmad-advanced-elicitation`, `bmad-brainstorming`, `bmad-review`, `bmad-deep-recon` and the two module
+registries. It does not carry `bmad-build`, Sofia or the 7's `bmad-agent-dev`. While the pilot lasts, every other machine
+stays on 6.
+
+**Who uses it.** The machines named in `bmad-pilot.json`, in the team profile repo, next to `team-profile.json`:
+
+```json
+{ "version": "7.1.0", "machines": [{ "id": "<16-hex fingerprint>", "label": "Example Mac" }] }
+```
+
+A machine's fingerprint comes from `node scripts/lib/machine-id.js`. The file reaches each machine with the team layer.
+The repo that adds it raises `requires.harness` in `team-layer.json` to this harness version in the same commit; otherwise
+a machine on an older version rejects the whole layer.
+
+**The machine cannot override it.** Only the team layer's file counts: not the machine's configuration, not a variable,
+not a file in the person's home. If the machine could say it, the agent would enrol itself. **Without the file, the switch
+is off** and every machine stays on 6. A broken file also leaves 6: the layer is not stacked and the installer says why.
+
+**What the machine needs.** `uv` and a Python 3.11 or newer that `uv` can find. If something is missing, the machine stays
+on 6 and says so once a day, with its package manager's command (Homebrew, winget, dnf, pacman or pipx). With 7 in place,
+the harness runs each of the 7's scripts once with `--help` to fill the `uv` cache. Without network it says so and
+retries.
+
+**When it changes.** On install, on update and on every "up to date" update: joining or leaving the list takes effect
+without waiting for a new version. A clone (not a downloaded install) stays on 6, and says so if the list names the
+machine.
+
+**Rolling back.** For one machine, take it off the list; for all, delete the file. The harness puts 6 back from the
+cache, with no network, and removes the folders only 7 has. **What a person changed by hand is never overwritten or
+removed**: a folder is replaced or removed only if it is, file by file, the 6 or the 7 the harness put there. Otherwise it
+stays as it is and the installer says so.
+
+**By hand, read-only:** `node scripts/lib/bmad-switch.js` (which version this machine gets and why) and
+`node scripts/lib/uv-check.js` (whether it can run 7).
+
+---
+
 ## What is still to be measured: the plans without BMAD
 
 No longer running the plans through BMAD can lower their quality, and the automatic review only runs on the plan of an
