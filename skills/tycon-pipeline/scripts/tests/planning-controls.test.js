@@ -613,11 +613,11 @@ function leerYaml(texto) {
 }
 
 // ── Décima vuelta: reglas simples en vez de casos ──────────────────────────────────────────────────────────────────
-test('T50 Cabecera_FueraDeLaListaBlanca_Frena @story-8.324 @ac-1', (t) => {
+test('T50 ClaveQueDecide_FueraDeSuFormaEstricta_Frena @story-8.324 @ac-1', (t) => {
   const d = repo(t);
   const pa = path.join(d, 'specs', 'planning-artifacts');
   const prd = path.join(pa, 'prd.md');
-  for (const raro of ['{estado: aprobado, metodo: sin-bmad}', '? estado\n: aprobado', '<<: *base', 'estado: !!str aprobado', '  estado: aprobado\n  metodo: sin-bmad', 'resumen: |\n  algo', '- suelto', 'inputDocuments:\n  - name: a\n- suelto']) {
+  for (const raro of ['{estado: aprobado, metodo: sin-bmad}', '? estado\n: aprobado', 'estado: !!str aprobado', '  estado: aprobado\n  metodo: sin-bmad', '{"\\x65stado": aprobado}', 'base: &b\n  estado: aprobado\n<<: *b']) {
     const r = write(prd, `---\n${raro}\n---\n`);
     assert.match((r || {}).block || '', /no sé leer la cabecera/, `${JSON.stringify(raro)}: ${JSON.stringify(r)}`);
   }
@@ -686,7 +686,48 @@ test('T54 ValorQueDecide_ConEscape_Frena @story-8.324 @ac-1', (t) => {
 
 test('T55 Borrador_ConCabeceraQueNoSeLee_NoDiceAprobado @story-8.324 @ac-1', (t) => {
   const d = repo(t);
-  const r = write(path.join(d, 'specs', 'planning-artifacts', 'prd.md'), '---\nmetodo: sin-bmad\nestado: borrador\ndescription: >\n  algo\n---\n');
+  const r = write(path.join(d, 'specs', 'planning-artifacts', 'prd.md'), '---\nmetodo: sin-bmad\nestado: borrador\nvalidacion:\n  specs/val.md\n---\n');
   assert.match((r || {}).block || '', /no sé leer la cabecera/, JSON.stringify(r));
   assert.doesNotMatch(r.block, /queda aprobado/);
+});
+
+// ── Duodécima vuelta: se vigilan sólo las claves que deciden, en su forma estricta ──────────────────────────────────
+test('T56 ClaveQueDecide_ConSuValorEnOtroRenglon_Frena @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const prd = path.join(d, 'specs', 'planning-artifacts', 'prd.md');
+  for (const raro of ['estado:\n\n  aprobado', 'estado:\n# c\n  aprobado', 'status:\n\n  approved']) {
+    const r = write(prd, `---\nmetodo: sin-bmad\nproceso: x\n${raro}\n---\n`);
+    assert.match((r || {}).block || '', /no sé leer la cabecera/, `${JSON.stringify(raro)}: ${JSON.stringify(r)}`);
+  }
+});
+
+test('T57 Template_FueraDeSuFormaEstricta_SeTomaComoPrdYFrena @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const doc = path.join(d, 'specs', 'planning-artifacts', 'requisitos.md');
+  for (const raro of ['template: "\\x70rd"', 'template:\n  prd']) {
+    const r = write(doc, `---\nmetodo: sin-bmad\nproceso: x\n${raro}\nestado: aprobado\n---\n`);
+    assert.match((r || {}).block || '', /no sé leer la cabecera/, `${JSON.stringify(raro)}: ${JSON.stringify(r)}`);
+  }
+});
+
+test('T58 RenglonesQueNoDeciden_NoSeJuzgan @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const prd = path.join(pa, 'prd.md');
+  // un «#» entre comillas, un bloque, una clave con punto: YAML los lee y no deciden nada
+  const libres = 'title: "PRD #2 - pagos"\ntags: [pagos, "issue #4"]\nrefs:\n  - "ticket #12"\ndescription: >\n  algo\nversion.mayor: 2\n';
+  let r = write(prd, `---\nmetodo: sin-bmad\nproceso: x\n${libres}estado: borrador\n---\n`);
+  assert.ok(!r || !r.block, JSON.stringify(r));
+  // y en las claves que deciden, un «#» entre comillas y un comentario al final se leen
+  escribir(path.join(pa, 'val.md'), cabecera({ validado_por: '"agente #2"' }));
+  r = write(prd, `---\nmetodo: sin-bmad\nproceso: x\n${libres}escrito_por: "agente #1"\nestado: aprobado # firmado\nvalidacion: specs/planning-artifacts/val.md\n---\n`);
+  assert.ok(!r || !r.block, JSON.stringify(r));
+});
+
+test('T59 Informe_SinCabecera_Frena @story-8.324 @ac-2', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  escribir(path.join(pa, 'val.md'), '# Informe\n\nvalidationTarget: specs/planning-artifacts/prd.md\nvalidado_por: agente-b\n');
+  const r = write(path.join(pa, 'prd.md'), cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.match((r || {}).block || '', /no sé leer la cabecera del informe/, JSON.stringify(r));
 });

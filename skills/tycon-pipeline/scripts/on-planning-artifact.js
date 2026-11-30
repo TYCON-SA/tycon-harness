@@ -29,75 +29,61 @@ const path = require('path');
 // Tipos de artefacto que la Regla 12.1 cubre (heurística por nombre/contenido).
 const ARTIFACT_NAME_RE = /(ux|design|navigation|architecture|arquitectura|prd|catalogo|catálogo|pantallas|spec)/i;
 
-// Lo que se lee de una cabecera: claves de primer nivel, con su valor sin comillas. Sin cabecera, {}.
-// Un comentario de YAML al final del valor (` # …`) no es parte del valor; un BOM al comienzo no es parte de la cabecera.
 /**
- * La lista blanca de la cabecera. Un renglón sin sangría es una de cuatro cosas: vacío, un comentario, `clave: valor`
- * simple (la clave sin comillas, pegada a «:»; el valor sin llaves, anclas, alias, etiquetas, directivas ni bloques, y
- * los corchetes y las comillas cerrados en el mismo renglón) o un ítem `- valor` debajo de una `clave:` vacía. Un
- * renglón con sangría vale sólo debajo de una `clave:` vacía: es contenido de esa clave (un mapa anidado o una lista de
- * mapas, como traen las cabeceras reales) y no puede definir una clave de arriba. Cualquier otra forma, como
- * `{estado: aprobado}`, puede esconder una clave que decide: devuelve ese renglón.
+ * El valor de una clave que decide, en su forma estricta: en el mismo renglón, no vacío; sin comillas, o entre comillas
+ * sin barra invertida (entre comillas dobles YAML lee los escapes: «"\x61probado"» es «aprobado»), con un comentario
+ * ` # …` sólo después. Sin comillas, nada que YAML lea como otra cosa (llaves, corchetes, anclas, alias, etiquetas,
+ * bloques, un ítem de lista, un «: »). Null si no es esa forma.
  */
-function fueraDeLaListaBlanca(lineas) {
-  const simple = (v) => {
-    v = v.replace(/\s+#.*$/, '').trim();
-    if (!v) return true;
-    if (/^[{&*!|>%@`?]/.test(v)) return false;
-    if (v.startsWith('[')) return /\]$/.test(v) && !/[{}]/.test(v);
-    if (/^["']/.test(v)) return /^(["']).*\1$/.test(v);
-    return true;
-  };
-  // `abierta`: la última clave quedó vacía; `forma`: cómo empezó su contenido. Si empezó con sangría, un ítem sin
-  // sangría ya no es suyo (YAML no lo lee); si empezó con ítems sin sangría, la sangría es la continuación de un ítem
-  let abierta = false;
-  let forma = null;
-  for (const l of lineas) {
-    if (!l.trim() || /^\s*#/.test(l)) continue;
-    if (/^\s/.test(l)) { if (!abierta) return l; forma = forma || 'sangria'; continue; }
-    const m = /^([A-Za-z_][\w-]*):(?:\s(.*))?$/.exec(l);
-    if (m) {
-      if (!simple(m[2] || '')) return l;
-      abierta = !(m[2] || '').replace(/\s+#.*$/, '').trim();
-      forma = null;
-      continue;
-    }
-    const item = /^-(?:\s(.*))?$/.exec(l);
-    if (item && abierta && forma !== 'sangria' && simple(item[1] || '')) { forma = 'guion'; continue; }
-    return l;
-  }
-  return null;
+function valorEstricto(resto) {
+  const r = String(resto).trim();
+  let m = /^"([^"\\]*)"(?:\s+#.*)?$/.exec(r);
+  if (m) return m[1].trim() || null;
+  m = /^'([^']*)'(?:\s+#.*)?$/.exec(r);
+  if (m) return m[1].trim() || null;
+  if (/^["']/.test(r)) return null;
+  const v = r.replace(/\s+#.*$/, '').trim();
+  if (!v || /^[[\]{}&*!|>%@`?,#]/.test(v) || /^-(\s|$)/.test(v) || /:(\s|$)/.test(v)) return null;
+  return v;
 }
 
+/**
+ * Lo que se lee de una cabecera: claves de primer nivel, con su valor sin comillas. Sin cabecera, {}. Un BOM al
+ * comienzo no es parte de la cabecera.
+ *
+ * Las claves que deciden (`SENSIBLES`) se leen sólo en su forma estricta: un renglón sin sangría, `clave: valor`, el
+ * valor como dice `valorEstricto`. Cualquier otra aparición de su nombre como clave (con sangría, entre comillas, con
+ * otras mayúsculas, con el valor en otro renglón, dentro de llaves, como clave compleja «?», repetida) y una clave
+ * entre comillas dobles con escapes van a `ilegibles`: quien decide con ellas falla cerrado. Los demás renglones no se
+ * juzgan: no pueden hacer pasar un PRD por aprobado.
+ */
 function cabeceraDe(texto) {
-  const fm = (String(texto || '').replace(/^﻿/, '').match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1];
+  const fm = (String(texto || '').replace(/^\uFEFF/, '').match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1];
   const out = {};
-  // las claves que aparecen más de una vez: un lector de YAML se queda con el último valor y éste con el primero, así que
-  // quien decide con ellas no puede elegir (`repetidas`, fuera de las claves de la cabecera)
+  Object.defineProperty(out, 'tieneCabecera', { value: fm !== undefined, enumerable: false });
   Object.defineProperty(out, 'repetidas', { value: new Set(), enumerable: false });
-  // las claves que deciden escritas de una forma que esto no sabe leer como lo haría un lector de YAML (con comillas,
-  // mayúsculas o sangría, un espacio antes de «:», un valor en bloque, un ancla, una lista, una comilla sin cerrar): quien
-  // decide con ellas falla cerrado
   Object.defineProperty(out, 'ilegibles', { value: new Set(), enumerable: false });
-  // el primer renglón fuera de la lista blanca, o null (`formaRara`, fuera de las claves de la cabecera)
-  Object.defineProperty(out, 'formaRara', { value: null, enumerable: false, writable: true });
   if (!fm) return out;
   const lineas = fm.split(/\r?\n/);
-  out.formaRara = fueraDeLaListaBlanca(lineas);
+  const aparece = SENSIBLES.map((k) => [k, new RegExp(`(?:^|[^\\w-])["']?${k}["']?\\s*:|\\?\\s*["']?${k}(?![\\w-])`, 'i')]);
+  const vistas = new Set();
   for (let i = 0; i < lineas.length; i++) {
-    const s = /^(\s*)(["']?)([A-Za-z_][\w-]*)\2(\s*):(.*)$/.exec(lineas[i]);
-    const canon = s && SENSIBLES.find((k) => k.toLowerCase() === s[3].toLowerCase());
-    if (canon) {
-      const valor = s[5].replace(/\s+#.*$/, '').trim();
-      const siguienteSangrada = i + 1 < lineas.length && /^\s+\S/.test(lineas[i + 1]);
-      const comillaAbierta = /^["']/.test(valor) && !/^(["']).*\1$/.test(valor);
-      // entre comillas dobles, YAML lee los escapes («"\x61probado"» es «aprobado») y esto no: falla cerrado
-      const conEscape = /^"/.test(valor) && valor.includes('\\');
-      if (s[1] || s[2] || s[3] !== canon || s[4] || /^[>|&*!{[%@`]/.test(valor) || comillaAbierta || conEscape || (!valor && siguienteSangrada)) out.ilegibles.add(canon);
+    const l = lineas[i];
+    if (/^\s*#/.test(l)) continue;
+    const e = /^([A-Za-z_][\w-]*):[ \t]+(\S.*)$/.exec(l);
+    if (e && SENSIBLES.includes(e[1])) {
+      const v = valorEstricto(e[2]);
+      if (vistas.has(e[1])) { out.repetidas.add(e[1]); out.ilegibles.add(e[1]); }
+      if (v === null) out.ilegibles.add(e[1]);
+      vistas.add(e[1]);
+      if (v !== null && !(e[1] in out)) out[e[1]] = v;
+      continue;
     }
-    const m = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(lineas[i]);
-    if (m && m[1] in out) out.repetidas.add(m[1]);
-    if (!m || m[1] in out) continue;
+    for (const [k, re] of aparece) if (re.test(l)) out.ilegibles.add(k);
+    if (/"[^"]*\\[^"]*"\s*:/.test(l)) out.ilegibles.add('una clave entre comillas con escapes');
+    // las demás claves de primer nivel (método, proceso, título…), sin juzgarlas
+    const m = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(l);
+    if (!m || SENSIBLES.some((k) => k.toLowerCase() === m[1].toLowerCase()) || m[1] in out) continue;
     // una lista en bloque (`clave:` y debajo `  - a`, `  - b`): sus elementos, unidos por «, »
     if (!m[2].replace(/\s+#.*$/, '').trim()) {
       const items = [];
@@ -179,8 +165,9 @@ function textoNuevo(event, filePath) {
   return ti.replace_all ? actual.split(viejo).join(nuevo) : actual.replace(viejo, () => nuevo);
 }
 
-const SENSIBLES = ['estado', 'status', 'validacion', 'escrito_por', 'validado_por', 'validationTarget'];
-const ilegible = (cab, claves) => claves.filter((k) => cab.ilegibles.has(k));
+const SENSIBLES = ['estado', 'status', 'validacion', 'escrito_por', 'validado_por', 'validationTarget', 'template'];
+const nombresDe = (claves) => claves.map((k) => (SENSIBLES.includes(k) ? `\`${k}:\`` : k)).join(', ');
+const COMO_SE_ESCRIBE = 'cada clave que decide va una sola vez, en un renglón sin sangría, como `clave: valor`, con el valor en el mismo renglón y sin barra invertida';
 const APROBADO = (c) => /^(aprobado|aprobada)$/i.test(c.estado || '') || /^approved$/i.test(c.status || '');
 const mismoAutor = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
@@ -277,16 +264,9 @@ const SIN_ENLACES = 'la planificación no admite enlaces: escribí el archivo re
  * (`validationTarget:`) sobre este PRD.
  */
 function motivoDelPrd(filePath, cab, event = {}, zona = null) {
-  if (cab.formaRara) return `no sé leer la cabecera del PRD tal como está escrita (el renglón «${cab.formaRara.trim().slice(0, 80)}»): cada renglón sin sangría va como \`clave: valor\`, un comentario o un ítem \`- valor\` de la clave de arriba`;
-  const raras = ilegible(cab, ['estado', 'status']);
-  if (raras.length) return `no sé leer ${raras.map((k) => `\`${k}:\``).join(' y ')} de la cabecera tal como está escrito (con comillas en la clave, escapes, mayúsculas, sangría, en bloque o en lista): escribilo como \`estado: aprobado\`, en un solo renglón`;
-  const dudosas = ['estado', 'status'].filter((k) => cab.repetidas.has(k));
-  if (dudosas.length) return `la cabecera repite ${dudosas.map((k) => `\`${k}:\``).join(' y ')}: un lector de YAML toma el último valor y yo el primero, así que no sé si está aprobado. Dejá una sola`;
+  const raras = [...cab.ilegibles];
+  if (raras.length) return `no sé leer la cabecera: ${nombresDe(raras)} no está escrito de una forma que sé leer, o se repite; ${COMO_SE_ESCRIBE}`;
   if (!APROBADO(cab)) return null;
-  const rarasAprobado = ilegible(cab, ['validacion', 'escrito_por']);
-  if (rarasAprobado.length) return `no sé leer ${rarasAprobado.map((k) => `\`${k}:\``).join(' y ')} de la cabecera tal como está escrito: escribilo en un solo renglón, \`clave: valor\``;
-  const repetidas = ['validacion', 'escrito_por'].filter((k) => cab.repetidas.has(k));
-  if (repetidas.length) return `la cabecera repite ${repetidas.map((k) => `\`${k}:\``).join(' y ')}: no sé cuál vale. Dejá una sola`;
   const como = 'escribí en su cabecera `validacion: <ruta del informe, desde la raíz del repo>` y `escrito_por: <quién lo escribió>`; el informe dice `validado_por: <otro agente>`';
   if (!cab.validacion) return `falta validacion: un PRD no se aprueba sin la validación de otro agente con su informe en el repo. Para aprobarlo, ${como}`;
   const raizCruda = raizDelRepo(filePath);
@@ -308,10 +288,9 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
     texto = nuevo.filter((l) => l.startsWith('+')).map((l) => l.slice(1)).join('\n');
   }
   const inf = cabeceraDe(texto);
-  if (inf.formaRara) return `no sé leer la cabecera del informe ${cab.validacion} tal como está escrita (el renglón «${inf.formaRara.trim().slice(0, 80)}»): cada renglón sin sangría va como \`clave: valor\`, un comentario o un ítem \`- valor\` de la clave de arriba`;
-  const rarasInforme = ilegible(inf, ['validado_por', 'validationTarget']);
-  if (rarasInforme.length) return `no sé leer ${rarasInforme.map((k) => `\`${k}:\``).join(' y ')} de la cabecera del informe ${cab.validacion} tal como está escrito: escribilo en un solo renglón`;
-  if (inf.repetidas.has('validado_por') || inf.repetidas.has('validationTarget')) return `la cabecera del informe ${cab.validacion} repite \`validado_por:\` o \`validationTarget:\`: no sé cuál vale`;
+  if (!inf.tieneCabecera) return `no sé leer la cabecera del informe ${cab.validacion}: no tiene una cabecera entre «---» al comienzo. Escribila con \`validado_por: <otro agente>\`, o con \`validationTarget:\` si es un informe de BMAD`;
+  const rarasInforme = [...inf.ilegibles];
+  if (rarasInforme.length) return `no sé leer la cabecera del informe ${cab.validacion}: ${nombresDe(rarasInforme)} no está escrito de una forma que sé leer, o se repite; ${COMO_SE_ESCRIBE}`;
   if (inf.validationTarget) {
     // siempre que el informe nombre su documento, tiene que ser este PRD (también con `validado_por:`): la ruta exacta
     // desde la raíz del repo, porque con las subcarpetas puede haber dos `prd.md` y ni el nombre solo ni el final de la
@@ -465,7 +444,8 @@ function handle(event) {
   const cab = cabeceraDe(nuevo);
 
   // el freno del PRD aprobado (regla 12.4), antes que todo lo que sólo avisa
-  if (esPrd(zona.dentro, cab)) {
+  // un `template:` que no sé leer puede ser `template: prd`: se revisa como PRD, y frena
+  if (esPrd(zona.dentro, cab) || cab.ilegibles.has('template')) {
     const motivo = motivoDelPrd(filePath, cab, event, zona);
     const queda = APROBADO(cab) ? 'queda aprobado sin una validación que valga' : 'no se puede revisar';
     if (motivo) return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): ${nombre} ${queda}: ${motivo}.${zona.aviso ? ` (Además: ${zona.aviso}.)` : ''}` };

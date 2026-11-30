@@ -626,11 +626,7 @@ método; ninguno pide BMAD.
    archivo, es ése: las otras dos formas valen sólo cuando ahí no hay nada. Una ruta con «..» frena. La planificación no
    admite enlaces: si la ruta del documento, la del informe o la que nombra el informe pasa por un enlace dentro del
    repo (sano, roto o hacia afuera), frena; hay que escribir el archivo real. Escribir a través de un enlace roto
-   frena en cualquier parte del repo: el disco crea el archivo donde apunta. La cabecera del PRD y la del informe van
-   con una lista blanca: cada renglón sin sangría es `clave: valor` simple, un comentario, vacío o un ítem `- valor` de
-   la clave de arriba; con sangría, sólo el contenido de una `clave:` vacía (un mapa anidado, una lista de mapas).
-   Cualquier otra forma (`{estado: aprobado}`, anclas, etiquetas, bloques) frena, y también un escape entre comillas
-   dobles en una clave que decide (`estado: "\x61probado"`).
+   frena en cualquier parte del repo: el disco crea el archivo donde apunta.
    Con BMAD 7: el control mira también cada subcarpeta de `specs/planning-artifacts/` y, en un repo con BMAD 7
    (`_bmad/config.toml`), su carpeta de salida: `_bmad-output`, o la que diga `core.output_folder` en la última capa
    que lo dice (`_bmad/config.toml`, `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml`). Si no la sabe leer,
@@ -640,11 +636,13 @@ método; ninguno pide BMAD.
    (también `prd-epic` y `prd-program`). Su `status: final` es «documento terminado», no aprobado: aprobar sigue siendo
    `estado: aprobado`. El informe que deja la propia 7 no trae cabecera y lo escribe el mismo agente, así que no
    alcanza: hace falta el de otro agente, con `validado_por:`.
-   La cabecera falla cerrada: si repite `estado:` o `status:` (aunque sea un borrador), o, en un PRD aprobado,
-   `validacion:` o `escrito_por:`, o en el informe `validado_por:` o `validationTarget:`, frena. También frena si alguna
-   de esas claves está escrita de una forma que el control no sabe leer (la clave entre comillas, con mayúsculas o con
-   sangría, el valor en bloque, en lista, con un ancla o con una comilla sin cerrar): va en un solo renglón,
-   `clave: valor`. Un valor entre comillas (`estado: 'aprobado'`) se lee bien.
+   La cabecera falla cerrada, y mira sólo las claves que deciden: `estado`, `status`, `validacion`, `escrito_por`,
+   `validado_por`, `validationTarget` y `template`. Cada una va una sola vez, en un renglón sin sangría, como
+   `clave: valor`, con el valor en el mismo renglón, sin comillas o entre comillas sin barra invertida. Cualquier otra
+   aparición de esos nombres es una forma que el control no sabe leer, y frena aunque sea un borrador: repetida, con
+   sangría, entre comillas como clave, con mayúsculas, con el valor en otro renglón, dentro de llaves o con un escape
+   (`estado: "\x61probado"`). Un `template:` que no sabe leer se revisa como PRD. Los demás renglones no se juzgan:
+   `title: "PRD #2"` o un mapa anidado se leen bien. Un informe sin cabecera entre `---` también frena.
 2. **Cada documento de planificación dice cómo se hizo.** Su cabecera lleva `metodo:` (`bmad`, `sin-bmad` u `otro`) y
    `proceso:` (qué pasos se siguieron). Si falta, un aviso lo pide; no frena. La cabecera de BMAD (`stepsCompleted:`)
    cuenta como el método, y también la de BMAD 7 (`template:`).

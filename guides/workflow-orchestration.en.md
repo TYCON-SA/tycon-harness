@@ -634,11 +634,7 @@ method; none of them requires BMAD.
    that path, that is the one: the other two forms count only when nothing is there. A path with «..» blocks. Planning
    does not admit links: if the document's path, the report's or the one the report names goes through a link inside
    the repo (sound, broken or pointing outside), it blocks; write the real file. Writing through a broken link blocks
-   anywhere in the repo: the disk creates the file where it points. The PRD's and the report's headers follow an
-   allowlist: each unindented line is a simple `key: value`, a comment, empty, or a `- value` item of the key above;
-   indented, only the content of an empty `key:` (a nested map, a list of maps). Any other form (`{estado: aprobado}`,
-   anchors, tags, blocks) blocks, and so does an escape inside double quotes in a deciding key
-   (`estado: "\x61probado"`).
+   anywhere in the repo: the disk creates the file where it points.
    With BMAD 7: the control also looks at every subfolder of `specs/planning-artifacts/` and, in a repo with BMAD 7
    (`_bmad/config.toml`), at its output folder: `_bmad-output`, or the one `core.output_folder` sets in the last layer
    that sets it (`_bmad/config.toml`, `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml`). If it cannot read
@@ -648,11 +644,13 @@ method; none of them requires BMAD.
    `prd-epic` and `prd-program`). Its `status: final` means "document finished", not approved: approving is still
    `estado: aprobado`. The report that version 7 leaves has no header and is written by the same agent, so it is not
    enough: it takes one from another agent, with `validado_por:`.
-   The header fails closed: if it repeats `estado:` or `status:` (even in a draft), or, in an approved PRD,
-   `validacion:` or `escrito_por:`, or in the report `validado_por:` or `validationTarget:`, it blocks. It also blocks
-   if one of those keys is written in a form the control cannot read (the key quoted, capitalized or indented, the value
-   as a block, a list, with an anchor or an unclosed quote): it goes on one line, `key: value`. A quoted value
-   (`estado: 'aprobado'`) reads fine.
+   The header fails closed, and looks only at the deciding keys: `estado`, `status`, `validacion`, `escrito_por`,
+   `validado_por`, `validationTarget` and `template`. Each goes once, on an unindented line, as `key: value`, with the
+   value on the same line, unquoted or quoted without a backslash. Any other appearance of those names is a form the
+   control cannot read, and it blocks even in a draft: repeated, indented, quoted as a key, capitalized, with the value
+   on another line, inside braces or with an escape (`estado: "\x61probado"`). A `template:` it cannot read is reviewed
+   as a PRD. The other lines are not judged: `title: "PRD #2"` or a nested map read fine. A report with no header
+   between `---` also blocks.
 2. **Each planning document says how it was made.** Its header carries `metodo:` (`bmad`, `sin-bmad` or `otro`) and
    `proceso:` (which steps were followed). If it is missing, a notice asks for it; it does not block. BMAD's header (`stepsCompleted:`)
    counts as the method, and so does BMAD 7's (`template:`). (`metodo` is method, with the values bmad, without BMAD or other; `proceso` is process.)
