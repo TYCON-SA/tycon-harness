@@ -629,7 +629,8 @@ método; ninguno pide BMAD.
    frena en cualquier parte del repo: el disco crea el archivo donde apunta. La cabecera del PRD y la del informe van
    con una lista blanca: cada renglón sin sangría es `clave: valor` simple, un comentario, vacío o un ítem `- valor` de
    la clave de arriba; con sangría, sólo el contenido de una `clave:` vacía (un mapa anidado, una lista de mapas).
-   Cualquier otra forma (`{estado: aprobado}`, anclas, etiquetas, bloques) frena.
+   Cualquier otra forma (`{estado: aprobado}`, anclas, etiquetas, bloques) frena, y también un escape entre comillas
+   dobles en una clave que decide (`estado: "\x61probado"`).
    Con BMAD 7: el control mira también cada subcarpeta de `specs/planning-artifacts/` y, en un repo con BMAD 7
    (`_bmad/config.toml`), su carpeta de salida: `_bmad-output`, o la que diga `core.output_folder` en la última capa
    que lo dice (`_bmad/config.toml`, `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml`). Si no la sabe leer,

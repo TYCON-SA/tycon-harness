@@ -48,18 +48,22 @@ function fueraDeLaListaBlanca(lineas) {
     if (/^["']/.test(v)) return /^(["']).*\1$/.test(v);
     return true;
   };
+  // `abierta`: la última clave quedó vacía; `forma`: cómo empezó su contenido. Si empezó con sangría, un ítem sin
+  // sangría ya no es suyo (YAML no lo lee); si empezó con ítems sin sangría, la sangría es la continuación de un ítem
   let abierta = false;
+  let forma = null;
   for (const l of lineas) {
     if (!l.trim() || /^\s*#/.test(l)) continue;
-    if (/^\s/.test(l)) { if (abierta) continue; return l; }
+    if (/^\s/.test(l)) { if (!abierta) return l; forma = forma || 'sangria'; continue; }
     const m = /^([A-Za-z_][\w-]*):(?:\s(.*))?$/.exec(l);
     if (m) {
       if (!simple(m[2] || '')) return l;
       abierta = !(m[2] || '').replace(/\s+#.*$/, '').trim();
+      forma = null;
       continue;
     }
     const item = /^-(?:\s(.*))?$/.exec(l);
-    if (item && abierta && simple(item[1] || '')) continue;
+    if (item && abierta && forma !== 'sangria' && simple(item[1] || '')) { forma = 'guion'; continue; }
     return l;
   }
   return null;
@@ -87,7 +91,9 @@ function cabeceraDe(texto) {
       const valor = s[5].replace(/\s+#.*$/, '').trim();
       const siguienteSangrada = i + 1 < lineas.length && /^\s+\S/.test(lineas[i + 1]);
       const comillaAbierta = /^["']/.test(valor) && !/^(["']).*\1$/.test(valor);
-      if (s[1] || s[2] || s[3] !== canon || s[4] || /^[>|&*!{[%@`]/.test(valor) || comillaAbierta || (!valor && siguienteSangrada)) out.ilegibles.add(canon);
+      // entre comillas dobles, YAML lee los escapes («"\x61probado"» es «aprobado») y esto no: falla cerrado
+      const conEscape = /^"/.test(valor) && valor.includes('\\');
+      if (s[1] || s[2] || s[3] !== canon || s[4] || /^[>|&*!{[%@`]/.test(valor) || comillaAbierta || conEscape || (!valor && siguienteSangrada)) out.ilegibles.add(canon);
     }
     const m = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(lineas[i]);
     if (m && m[1] in out) out.repetidas.add(m[1]);
@@ -273,7 +279,7 @@ const SIN_ENLACES = 'la planificación no admite enlaces: escribí el archivo re
 function motivoDelPrd(filePath, cab, event = {}, zona = null) {
   if (cab.formaRara) return `no sé leer la cabecera del PRD tal como está escrita (el renglón «${cab.formaRara.trim().slice(0, 80)}»): cada renglón sin sangría va como \`clave: valor\`, un comentario o un ítem \`- valor\` de la clave de arriba`;
   const raras = ilegible(cab, ['estado', 'status']);
-  if (raras.length) return `no sé leer ${raras.map((k) => `\`${k}:\``).join(' y ')} de la cabecera tal como está escrito (con comillas, mayúsculas, sangría, en bloque o en lista): escribilo como \`estado: aprobado\`, en un solo renglón`;
+  if (raras.length) return `no sé leer ${raras.map((k) => `\`${k}:\``).join(' y ')} de la cabecera tal como está escrito (con comillas en la clave, escapes, mayúsculas, sangría, en bloque o en lista): escribilo como \`estado: aprobado\`, en un solo renglón`;
   const dudosas = ['estado', 'status'].filter((k) => cab.repetidas.has(k));
   if (dudosas.length) return `la cabecera repite ${dudosas.map((k) => `\`${k}:\``).join(' y ')}: un lector de YAML toma el último valor y yo el primero, así que no sé si está aprobado. Dejá una sola`;
   if (!APROBADO(cab)) return null;
@@ -461,7 +467,8 @@ function handle(event) {
   // el freno del PRD aprobado (regla 12.4), antes que todo lo que sólo avisa
   if (esPrd(zona.dentro, cab)) {
     const motivo = motivoDelPrd(filePath, cab, event, zona);
-    if (motivo) return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): ${nombre} queda aprobado sin una validación que valga: ${motivo}.${zona.aviso ? ` (Además: ${zona.aviso}.)` : ''}` };
+    const queda = APROBADO(cab) ? 'queda aprobado sin una validación que valga' : 'no se puede revisar';
+    if (motivo) return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): ${nombre} ${queda}: ${motivo}.${zona.aviso ? ` (Además: ${zona.aviso}.)` : ''}` };
   }
   const avisos = zona.aviso ? [`Regla 12.4: ${zona.aviso}.`] : [];
   // en una subcarpeta o en la salida de BMAD 7, sólo se pide método y proceso a un documento que tiene cabecera: ahí

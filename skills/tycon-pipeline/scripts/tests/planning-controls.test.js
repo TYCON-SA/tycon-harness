@@ -603,12 +603,21 @@ test('T49 SalidaDeBmad7_ConOnceSubcarpetas_SeMira @story-8.324 @ac-1', (t) => {
   assert.ok(r && r.block, JSON.stringify(r));
 });
 
+// Un lector de YAML de verdad, sólo para las pruebas: el de Python si está a mano; undefined si no hay ninguno, null si
+// no es YAML válido
+function leerYaml(texto) {
+  const r = require('child_process').spawnSync('python3', ['-c', 'import sys, json, yaml; print(json.dumps(yaml.safe_load(sys.stdin.read()), default=str))'], { input: texto, encoding: 'utf8' });
+  if (r.error || (r.status !== 0 && /ModuleNotFoundError|No module named/.test(r.stderr || ''))) return undefined;
+  if (r.status !== 0) return null;
+  return JSON.parse(r.stdout);
+}
+
 // ── Décima vuelta: reglas simples en vez de casos ──────────────────────────────────────────────────────────────────
 test('T50 Cabecera_FueraDeLaListaBlanca_Frena @story-8.324 @ac-1', (t) => {
   const d = repo(t);
   const pa = path.join(d, 'specs', 'planning-artifacts');
   const prd = path.join(pa, 'prd.md');
-  for (const raro of ['{estado: aprobado, metodo: sin-bmad}', '? estado\n: aprobado', '<<: *base', 'estado: !!str aprobado', '  estado: aprobado\n  metodo: sin-bmad', 'resumen: |\n  algo', '- suelto']) {
+  for (const raro of ['{estado: aprobado, metodo: sin-bmad}', '? estado\n: aprobado', '<<: *base', 'estado: !!str aprobado', '  estado: aprobado\n  metodo: sin-bmad', 'resumen: |\n  algo', '- suelto', 'inputDocuments:\n  - name: a\n- suelto']) {
     const r = write(prd, `---\n${raro}\n---\n`);
     assert.match((r || {}).block || '', /no sé leer la cabecera/, `${JSON.stringify(raro)}: ${JSON.stringify(r)}`);
   }
@@ -623,9 +632,13 @@ test('T51 Cabecera_ConMapasAnidadosYListasDeMapas_SeLee @story-8.324 @ac-1', (t)
   const d = repo(t);
   const pa = path.join(d, 'specs', 'planning-artifacts');
   escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'agente-b' }));
-  const cab = '---\nmetodo: sin-bmad\nproceso: relevamiento\n# un comentario\nclassification:\n  domain: salud\n  complexity: media\ninputDocuments:\n  - name: brief\n    path: specs/brief.md\n- suelto-bajo-la-lista\nstepsCompleted: [step-01, step-02]\nescrito_por: agente-a\nestado: aprobado\nvalidacion: specs/planning-artifacts/val.md\n\n---\n';
+  const cab = '---\nmetodo: sin-bmad\nproceso: relevamiento\n# un comentario\nclassification:\n  domain: salud\n  complexity: media\ninputDocuments:\n  - name: brief\n    path: specs/brief.md\nreferencias:\n- specs/brief.md\n- name: notas\n  path: specs/notas.md\nstepsCompleted: [step-01, step-02]\nescrito_por: agente-a\nestado: aprobado\nvalidacion: specs/planning-artifacts/val.md\n\n---\n';
   const r = write(path.join(pa, 'prd.md'), cab);
   assert.ok(!r || !r.block, JSON.stringify(r));
+  // y es YAML válido, que un lector de YAML lee igual (sólo si la máquina tiene uno a mano)
+  const leido = leerYaml(cab.split('---')[1]);
+  if (leido === undefined) { t.diagnostic('sin lector de YAML a mano: no comprobé que la cabecera sea YAML válido'); return; }
+  assert.ok(leido && leido.estado === 'aprobado' && leido.classification.domain === 'salud' && leido.referencias.length === 2, JSON.stringify(leido));
 });
 
 test('T52 EscribirPorUnEnlaceRoto_FrenaEnCualquierParteDelRepo @story-8.324 @ac-1', (t) => {
@@ -654,4 +667,26 @@ test('T53 InformeBmad6_AlternativaQueExisteYEsOtroArchivo_NoVale @story-8.324 @a
   escribir(path.join(d, '_bmad-output', 'planning-artifacts', 'prd.md'), cabecera({ title: 'otro' }));
   informeCon(d, '_bmad-output/planning-artifacts/prd.md');
   assert.match((aprobar(prd) || {}).block || '', /otro documento/);
+});
+
+// ── Undécima vuelta: los valores que deciden, sin escapes ──────────────────────────────────────────────────────────
+test('T54 ValorQueDecide_ConEscape_Frena @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const prd = path.join(pa, 'prd.md');
+  // YAML lee "\x61probado" como «aprobado»
+  let r = write(prd, '---\nmetodo: sin-bmad\nproceso: relevamiento\nestado: "\\x61probado"\n---\n');
+  assert.match((r || {}).block || '', /no sé leer/, JSON.stringify(r));
+  r = write(prd, cabecera({ ...COMPLETA, estado: 'aprobado', escrito_por: '"agente-\\x61"', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.match((r || {}).block || '', /no sé leer/, JSON.stringify(r));
+  escribir(path.join(pa, 'val.md'), '---\nvalidado_por: "agente-\\x61"\n---\n');
+  r = write(prd, cabecera({ ...COMPLETA, estado: 'aprobado', escrito_por: 'agente-a', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.match((r || {}).block || '', /no sé leer/, JSON.stringify(r));
+});
+
+test('T55 Borrador_ConCabeceraQueNoSeLee_NoDiceAprobado @story-8.324 @ac-1', (t) => {
+  const d = repo(t);
+  const r = write(path.join(d, 'specs', 'planning-artifacts', 'prd.md'), '---\nmetodo: sin-bmad\nestado: borrador\ndescription: >\n  algo\n---\n');
+  assert.match((r || {}).block || '', /no sé leer la cabecera/, JSON.stringify(r));
+  assert.doesNotMatch(r.block, /queda aprobado/);
 });

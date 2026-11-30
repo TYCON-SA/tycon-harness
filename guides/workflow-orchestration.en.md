@@ -637,7 +637,8 @@ method; none of them requires BMAD.
    anywhere in the repo: the disk creates the file where it points. The PRD's and the report's headers follow an
    allowlist: each unindented line is a simple `key: value`, a comment, empty, or a `- value` item of the key above;
    indented, only the content of an empty `key:` (a nested map, a list of maps). Any other form (`{estado: aprobado}`,
-   anchors, tags, blocks) blocks.
+   anchors, tags, blocks) blocks, and so does an escape inside double quotes in a deciding key
+   (`estado: "\x61probado"`).
    With BMAD 7: the control also looks at every subfolder of `specs/planning-artifacts/` and, in a repo with BMAD 7
    (`_bmad/config.toml`), at its output folder: `_bmad-output`, or the one `core.output_folder` sets in the last layer
    that sets it (`_bmad/config.toml`, `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml`). If it cannot read
