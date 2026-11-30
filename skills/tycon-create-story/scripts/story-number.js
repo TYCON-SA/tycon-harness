@@ -234,6 +234,20 @@ function specsPath(specs) {
   return s === '' ? '.' : s;
 }
 
+// la carpeta que se pasa con `--specs`, como la ven las ramas: relativa al repo, con `/`. Acepta `\\`, una ruta absoluta
+// que cae dentro del repo y `..` que vuelve a él; si queda afuera, `inside` es false y quien la llama lo dice como duda
+function specsInRepo(repo, raw) {
+  const real = (p) => { try { return fs.realpathSync.native(p); } catch (_) { return p; } };
+  const root = real(repo);
+  const abs = path.resolve(repo, String(raw).replace(/\\/g, '/'));
+  // la ruta tal como la ve el disco, aunque la carpeta todavía no exista: la del antepasado más cercano que sí existe
+  let base = abs; const rest = [];
+  while (!fs.existsSync(base) && path.dirname(base) !== base) { rest.unshift(path.basename(base)); base = path.dirname(base); }
+  const rel = path.relative(root, path.join(real(base), ...rest));
+  const inside = rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  return { inside, specs: inside ? specsPath(rel === '' ? '.' : rel.split(path.sep).join('/')) : specsPath(String(raw).replace(/\\/g, '/')) };
+}
+
 function collect({ repo, epic: rawEpic, specs: rawSpecs = 'specs', fetch = true }) {
   const epic = epicOf(rawEpic);
   const specs = specsPath(rawSpecs);
@@ -321,13 +335,13 @@ function main(argv) {
     return 2;
   }
   if (!fs.existsSync(repo)) { process.stderr.write(`story-number.js: no existe ${repo}\n`); return 2; }
-  const specs = arg(argv, '--specs') || 'specs';
-  const r = collect({ repo: path.resolve(repo), epic, specs, fetch: !argv.includes('--no-fetch') });
-  // una carpeta mal escrita, de otra máquina o con `\` no ve ninguna historia y daría el primer número de la épica
+  const raw = arg(argv, '--specs') || 'specs';
+  const where = specsInRepo(path.resolve(repo), raw);
+  const r = collect({ repo: path.resolve(repo), epic, specs: where.specs, fetch: !argv.includes('--no-fetch') });
+  // una carpeta fuera del repo, o que no existe en el clon, no ve ninguna historia y daría el primer número de la épica
   // callado; `specs` y `stories` pueden faltar todavía en un producto nuevo
-  if (specs.includes('\\')) r.doubts.push(`la carpeta ${specs} está escrita con \`\\\`: va con \`/\`, relativa al repo`);
-  else if (path.isAbsolute(specs)) r.doubts.push(`la carpeta ${specs} no está dentro del repo: va relativa al repo de historias`);
-  else if (!['specs', 'stories'].includes(specs) && !fs.existsSync(path.join(repo, specs))) r.doubts.push(`la carpeta ${specs} no existe en este clon: con ella no veo ninguna historia de la épica`);
+  if (!where.inside) r.doubts.push(`la carpeta ${raw} no está dentro del repo: queda fuera del repo de historias, y la carpeta va relativa a él`);
+  else if (!['specs', 'stories'].includes(where.specs) && !fs.existsSync(path.join(repo, where.specs))) r.doubts.push(`la carpeta ${raw} no existe en este clon: con ella no veo ninguna historia de la épica`);
   process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);
   return r.doubts.length ? 3 : 0;
 }

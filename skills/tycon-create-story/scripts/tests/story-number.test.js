@@ -336,3 +336,31 @@ test('CarpetaEscritaConPuntoOBarra_EsLaMisma — «./specs», «specs/», «./do
     assert.strictEqual(r.json.next, '8.8', `${dada}: ${JSON.stringify(r.json)}`);
   }
 });
+
+test('CarpetaEnCualquierForma_RelativaAlRepo — absoluta adentro, con «..» que vuelve al repo o con «\\» es la misma; afuera es duda', () => {
+  const { semilla, clon } = repos();
+  git(semilla, 'checkout', '-q', '-b', 'wt/otra');
+  escribir(semilla, 'specs/story-8.7-cola.md');
+  git(semilla, 'add', '-A');
+  git(semilla, 'commit', '-q', '-m', 'cola');
+  git(semilla, 'push', '-q', 'origin', 'wt/otra');
+  for (const dada of [path.join(clon, 'specs'), `../${path.basename(clon)}/specs`, 'specs\\', '.\\specs']) {
+    const r = correr(clon, '--specs', dada);
+    assert.strictEqual(r.status, 0, `${dada}: ${JSON.stringify(r.json)}`);
+    assert.strictEqual(r.json.next, '8.8', `${dada}: ${JSON.stringify(r.json)}`);
+  }
+  for (const dada of ['..', '../afuera/specs', path.join(path.parse(clon).root, 'afuera', 'specs')]) {
+    const r = correr(clon, '--specs', dada);
+    assert.strictEqual(r.status, 3, `${dada}: ${JSON.stringify(r.json)}`);
+    assert.ok(r.json.doubts.some((d) => /fuera del repo/.test(d)), `${dada}: ${JSON.stringify(r.json.doubts)}`);
+  }
+});
+
+test('CarpetaConPuntoQueElClonNoTiene_SinDudaFalsa — «./specs» y «specs/» valen lo mismo que «specs», que puede faltar todavía', () => {
+  const { clon } = repos();
+  fs.rmSync(path.join(clon, 'specs'), { recursive: true });
+  for (const dada of ['./specs', 'specs/']) {
+    const r = correr(clon, '--no-fetch', '--specs', dada);
+    assert.strictEqual(r.status, 0, `${dada}: ${JSON.stringify(r.json)}`);
+  }
+});
