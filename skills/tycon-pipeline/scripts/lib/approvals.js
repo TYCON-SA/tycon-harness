@@ -22,6 +22,10 @@ const fs = require('fs');
 const path = require('path');
 
 const FILE = 'approvals.jsonl';
+// El plan que se escribe al armarlo (borrador, nunca viaja) y la copia que se deja al aprobarlo, que sí viaja: así un plan
+// sin aprobar no entra a git ni con `git add -A` (el bloque canónico del .gitignore nombra sólo la copia).
+const PLAN_BORRADOR = 'step-02-bmad-plan.md';
+const PLAN_APROBADO = 'step-02-plan-aprobado.md';
 const SIN_NOMBRAR = 'sin nombrar';
 const TIPOS = new Set(['manual', 'automatica']);
 
@@ -172,7 +176,26 @@ function anotar(runDir, e) {
   if (sra) linea = sra.conCuadro(linea, e.aprobacion);
   fs.mkdirSync(runDir, { recursive: true });
   fs.appendFileSync(path.join(runDir, FILE), JSON.stringify(linea) + '\n');
+  // la aprobación del plan deja su copia, la que viaja; una aprobación nueva la pone al día con el plan de ese momento
+  if (linea.que === 'plan' && fs.existsSync(path.join(runDir, PLAN_BORRADOR))) {
+    fs.copyFileSync(path.join(runDir, PLAN_BORRADOR), path.join(runDir, PLAN_APROBADO));
+  }
   return linea;
+}
+
+/**
+ * Si el plan cambió después de aprobarlo, viaja la copia aprobada, que quedó vieja. Devuelve el aviso de una línea para
+ * «Preparar el pull request», o null: sin copia aprobada, sin borrador o con los dos iguales. No frena: decide la persona.
+ */
+function avisoDelPlanCambiado(runDir) {
+  let borrador;
+  let aprobado;
+  try {
+    borrador = fs.readFileSync(path.join(runDir, PLAN_BORRADOR));
+    aprobado = fs.readFileSync(path.join(runDir, PLAN_APROBADO));
+  } catch (_e) { return null; }
+  if (borrador.equals(aprobado)) return null;
+  return `⚠️  el plan cambió después de aprobarlo; viaja el aprobado: aprobá de nuevo si el cambio vale (${path.basename(runDir)}).`;
 }
 
 /** Lee el registro: { existe, lineas, ilegibles } — una línea que no es JSON se cuenta, no se descarta en silencio. */
@@ -365,6 +388,6 @@ function unir(origenDir, destinoDir) {
 }
 
 module.exports = {
-  FILE, SIN_NOMBRAR, esAgente, lineasDeFirmaPorTerminal, deLaPersona, quienDesdeOpciones, normalizar, validar, anotar, aprobacionDe, leer, resumir,
+  FILE, PLAN_BORRADOR, PLAN_APROBADO, avisoDelPlanCambiado, SIN_NOMBRAR, esAgente, lineasDeFirmaPorTerminal, deLaPersona, quienDesdeOpciones, normalizar, validar, anotar, aprobacionDe, leer, resumir,
   problemasDelRegistro, planHeredado, faltaElPlan, faltaLaMaqueta, unir, carpetasDeCorrida, POR_FALTA, DESDE_EN_LA_STORY, selloDeCorrida, anteriorAlControl,
 };
