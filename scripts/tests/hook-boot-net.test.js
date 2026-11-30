@@ -132,8 +132,41 @@ test('T6 BootNet_ControlCharsInTheError_StayOneLineAndValidJson @story-8.159 —
   assert.doesNotMatch(renglones[0], /[\u0000-\u001f\u007f\u2028\u2029]/);
 });
 
+// 🔴 Falla con (lo encontró la revisión): la red que crea una carpeta de estado. La existencia de `~/.tycon/state` cambia
+//    qué estado usa la máquina; la red anota sólo donde el arnés ya lee, con su función si la encuentra, y nunca crea una.
+test('T11 BootNet_NeverCreatesAStateFolder_WritesWhereTheHarnessReads @story-8.159 — la red no crea carpetas de estado: anota donde el arnés ya lee', (t) => {
+  const propia = (L) => path.join(L.casa, '.tycon', 'state');
+  // sólo el estado de siempre: ahí anota, y la casa propia sigue sin existir
+  const L1 = HL.lab(t);
+  const r1 = L1.correr(juguete(L1, "throw new Error('roto');"), '{}');
+  assert.strictEqual(r1.code, 0, r1.err);
+  assert.match(registro(L1), /juguete\.js FAILED OPEN/);
+  assert.ok(!fs.existsSync(propia(L1)), 'no crea ~/.tycon/state');
+  // ninguna carpeta de estado: no crea ninguna, y el aviso a la persona sale igual
+  const L2 = HL.lab(t);
+  fs.rmSync(L2.estado, { recursive: true, force: true });
+  const r2 = L2.correr(juguete(L2, "throw new Error('roto');"), '{}');
+  assert.strictEqual(r2.code, 0, r2.err);
+  assert.match(JSON.parse(r2.out).systemMessage, /se cayó/);
+  assert.ok(!fs.existsSync(L2.estado), 'no crea ~/.claude/.tycon-pipeline');
+  assert.ok(!fs.existsSync(propia(L2)), 'no crea ~/.tycon/state');
+  // con el arnés a mano (un guion en su árbol), la carpeta la decide su función: con las dos, la casa propia
+  const L3 = HL.lab(t);
+  fs.mkdirSync(propia(L3), { recursive: true });
+  const arbol = path.join(L3.dir, 'arnes');
+  fs.mkdirSync(path.join(arbol, 'scripts', 'setup', 'harness'), { recursive: true });
+  fs.mkdirSync(path.join(arbol, 'scripts', 'hooks'), { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'), path.join(arbol, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const enElArbol = path.join(arbol, 'scripts', 'hooks', 'juguete.js');
+  fs.copyFileSync(juguete(L3, "throw new Error('roto');"), enElArbol);
+  const r3 = L3.correr(enElArbol, '{}');
+  assert.strictEqual(r3.code, 0, r3.err);
+  assert.match(fs.readFileSync(path.join(propia(L3), 'hook-errors.log'), 'utf8'), /juguete\.js FAILED OPEN/);
+  assert.strictEqual(registro(L3), '', 'no anota en el estado viejo');
+});
+
 // 🔴 Falla con: la red que cambia lo que hace un freno sano, o que se queda puesta cuando el guion se carga como módulo.
-test('T7 BootNet_HealthyOrRequired_ChangesNothing @story-8.159 — un freno sano no escribe nada de más, y cargado como módulo no pone la red', (t) => {
+test('T7BootNet_HealthyOrRequired_ChangesNothing @story-8.159 — un freno sano no escribe nada de más, y cargado como módulo no pone la red', (t) => {
   const L = HL.lab(t);
   const r = L.correr(juguete(L, "process.stdout.write('sano\\n');"), '{}');
   assert.deepStrictEqual([r.code, r.out, registro(L)], [0, 'sano\n', '']);
