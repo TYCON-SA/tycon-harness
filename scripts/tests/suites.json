@@ -5740,6 +5740,12 @@
       "requiere": []
     },
     {
+      "__nota": "A80: el instalador de Windows corre las suites rápidas del .sh por quick-suite-run.js, menos story-gate (en Windows tarda unos 128 s; corre en la CI de Windows), y con -Check no corren. Lee los dos instaladores como texto; menos de 1 segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/installer-ps1-quick-suites.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.26, tanda F1 (T55): el freno antes de publicar disparado por un `git push` DE VERDAD, con la carpeta global de hooks puesta como git la pone (scripts/hooks/git-pre-push-global.sh). Mira el efecto: la ref remota no cambia. Desde un clon recién hecho; con un pre-push propio que acepta y que rechaza; un repo que no es del arnés (misma salida que sin hook); sin el guion y sin node; una rama que trae su propio freno saboteado. Unos 10 segundos.",
       "raiz": "arnes",
       "ruta": "tests/githook-pre-push.test.sh",

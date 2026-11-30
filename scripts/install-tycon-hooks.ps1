@@ -42,8 +42,8 @@
 # este archivo, settings.json, los nombres viejos, los bloques de CLAUDE.md, el despliegue de Codex en este archivo— no
 # corre, y nada se escribe en la carpeta de Claude Code: lo que va al estado va a la carpeta del estado de la casa propia.
 # Las skills de esa máquina llegan por la versión bajada y harness.js las enlaza en la carpeta de Codex. Cada parte
-# saltada lleva la guarda `CLAUDE_OFF`. (Este archivo no corre las suites rápidas del .sh, con o sin Claude Code: varias
-# de esas pruebas todavía no corren en Windows.)
+# saltada lleva la guarda `CLAUDE_OFF`. (Las suites rápidas del .sh corren acá también, salvo story-gate, que en Windows
+# tarda minutos y corre en la CI de Windows: el bloque está más abajo.)
 
 # -Enlace es el nombre viejo de -Link (en castellano): sigue andando por el alias de PowerShell hasta el
 # retiro, y su uso se anota (más abajo, con la biblioteca ya cargada).
@@ -726,7 +726,7 @@ if (-not $ClaudeOff) {
 # La regla vive en scripts/lib/skills-dir.js (contrato C3) y acá se le pregunta con la variante de quien ESCRIBE en la
 # máquina (`--installed`: lo instalado mientras exista; si no, el propio clon), y SIN la variable TYCON_SKILLS_DIR: una
 # variable que apunta a un clon de trabajo no puede re-apuntar los hooks de la máquina a una carpeta que mañana se borra.
-# Este archivo no corre las suites rápidas del .sh: sólo escribe, así que sólo usa esa variante.
+# Las suites rápidas, más abajo, preguntan con la variante de quien lee, como en el .sh.
 # Devuelve la línea que da la biblioteca, o $null si la carpeta no existe (su motivo queda en $script:SkillsWhy).
 # Va acá y no antes: en el repo único, Invoke-RepoLinks 'agent-skills' acaba de dejar el enlace, que es «lo instalado».
 # ⚠️ Medido con pwsh en macOS (installer-ps1.test.sh); en Windows, NO MEDIDO (misma deuda declarada que el resto del .ps1).
@@ -1188,6 +1188,39 @@ if ($Check) {
 # `exit 0` no sincronizaría los bloques del CLAUDE.md (un bloque editado en el clon no llegaría nunca), no revisaría la
 # versión de engram ni sqlite3, no limpiaría el core.hooksPath vestigial ni imprimiría el estado de las integraciones.
 # Cada corrida, con cambios o sin ellos, sigue hasta el final; con -Check, revisando todo sin escribir nada.
+
+# ============================================================
+# Las suites rápidas de la capa determinista (espejo del bloque UNIT_TESTS del .sh), salvo story-gate: en Windows tarda
+# unos 128 s (en Mac 18 s) y corre en la CI de Windows; las de acá suman unos 17 s. Por quick-suite-run.js, como el .sh:
+# sólo si cambió lo que prueban desde la última corrida verde, con tope de núcleos y una corrida por máquina. De dónde
+# salen lo dice la regla para quien lee (skills-dir.js, sin --installed), como en el .sh. Con -Check no corren: escriben
+# en la carpeta del estado.
+# ============================================================
+$QuickSuiteJs = Join-Path (Join-Path $PSScriptRoot 'lib') 'quick-suite-run.js'
+if (-not $Check -and (Get-Command node -ErrorAction SilentlyContinue)) {
+    $UtNames = @('story-discovery', 'advisor-ledger', 'config-lint', 'navigation-drift', 'ledger-honesty')
+    $utSkills = $null
+    if (Test-Path $SkillsDirJs) {
+        $utSkills = @(& node $SkillsDirJs --skills 2>$null | ForEach-Object { "$_" })[0]
+        if ($LASTEXITCODE -ne 0 -or -not $utSkills) { $utSkills = $null; Write-Host '⚠ tycon: la suite de la capa determinista NO corrió — scripts/lib/skills-dir.js no contestó' }
+    }
+    if ($utSkills) {
+        $utDir = Join-Path (Join-Path $utSkills 'tycon-pipeline') 'scripts'
+        $utTests = @($UtNames | ForEach-Object { Join-Path (Join-Path $utDir 'tests') "$_.test.js" } | Where-Object { Test-Path $_ })
+        if ($utTests.Count -gt 0 -and -not (Test-Path $QuickSuiteJs)) { Write-Host "⚠ tycon: la suite de la capa determinista NO corrió — falta $QuickSuiteJs" }
+        elseif ($utTests.Count -gt 0) {
+            # la carpeta del estado la sabe tycon-home.js; en una copia parcial sin él, una carpeta temporal
+            $thJs = Join-Path (Join-Path (Join-Path $PSScriptRoot 'setup') 'harness') 'tycon-home.js'
+            $qsState = if (Test-Path $thJs) { "$(& node -e 'process.stdout.write(require(process.argv[1]).stateDir())' $thJs 2>$null)" } else { '' }
+            if (-not $qsState) { $qsState = Join-Path ([IO.Path]::GetTempPath()) 'tycon-quick-suite' }
+            & node $QuickSuiteJs --state-dir $qsState --watch $utDir @utTests *> $null
+            if ($LASTEXITCODE -ne 0) {
+                Write-Host "🛑 tycon: la suite de la capa determinista FALLÓ tras el pull (skills: $utSkills) — hooks/gates pueden tener una regresión."
+                Write-Host "   Diagnóstico: node --test $($utTests -join ' ')"
+            }
+        }
+    }
+}
 
 # ============================================================
 # Bloques team-wide de ~/.claude/CLAUDE.md.
