@@ -80,9 +80,9 @@ const CLAVE_DE_HERRAMIENTA = (valor) => [
   new RegExp(`(${COMANDO}(?:docker|podman|nerdctl|helm|oras)\\s+(?:registry\\s+)?login(?=\\s)${TRAMO}\\s-p\\s+)${valor}`, 'g'),
   new RegExp(`(${COMANDO}az\\s+login(?=\\s)${TRAMO}\\s-p\\s+)${valor}`, 'g'),
   // la clave del certificado de desarrollo (`dotnet dev-certs https -ep x.pfx -p …`) y la de twine al subir un paquete
-  // (`twine upload -p …`, también `python -m twine`): `-p` suelto, o `--password` con blanco o con «=»
-  new RegExp(`(${HERRAMIENTA(['dotnet'], CUALQUIER_RUTA)}\\s+dev-certs(?=\\s)${TRAMO}\\s(?:-p\\s+|--password(?:\\s+|=)))${valor}`, 'g'),
-  new RegExp(`((?:${HERRAMIENTA(['twine'], CUALQUIER_RUTA)}|${COMANDO}(?:python3?|py)(?:\\.exe)?\\s+-m\\s+twine(?=\\s))${TRAMO}\\s(?:-p\\s+|--password(?:\\s+|=)))${valor}`, 'g'),
+  // (`twine upload -p …`, también `python -m twine`): `-p` o `--password`, con blanco o con «=»
+  new RegExp(`(${HERRAMIENTA(['dotnet'], CUALQUIER_RUTA)}\\s+dev-certs(?=\\s)${TRAMO}\\s(?:-p|--password)(?:\\s+|=))${valor}`, 'g'),
+  new RegExp(`((?:${HERRAMIENTA(['twine'], CUALQUIER_RUTA)}|${COMANDO}(?:python3?|py)(?:\\.exe)?\\s+-m\\s+twine(?=\\s))${TRAMO}\\s(?:-p|--password)(?:\\s+|=))${valor}`, 'g'),
 ];
 const CLAVE_DE_HERRAMIENTA_RES = CLAVE_DE_HERRAMIENTA(VALOR_DE_OPCION);
 // mongo y sus herramientas sólo en la posición de un comando: al principio, después de un separador, de una palabra del

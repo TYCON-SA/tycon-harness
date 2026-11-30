@@ -481,6 +481,9 @@ test('T45b Observe_DevCertsAndTwine — la clave de dotnet dev-certs y de twine 
     `twine upload dist/* --password "${CLAVE}"`,
     `python -m twine upload -p ${CLAVE} dist/*`,
     `python3 -m twine upload --password=${CLAVE} dist/*`,
+    // 🔴 Falla con: `-p=` pegado con «=» (revisión de Codex del #2064): la regla pedía un blanco después de -p
+    `dotnet dev-certs https -ep c.pfx -p=${CLAVE}`,
+    `twine upload -p=${CLAVE} dist/*`,
   ]) {
     const out = s(cmd);
     assert.ok(!out.includes(CLAVE), out);
