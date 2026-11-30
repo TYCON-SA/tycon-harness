@@ -19,14 +19,14 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * mismo). Nada sale solo: el informe propone y decide el dueño, una por una; lo retirado se anota con fecha y motivo.
  *
  * QUÉ MIRA, sin red y sin modelo:
- *   · avisos de arranque: las transcripciones de Claude Code (`<.claude>/projects/<proyecto>/*.jsonl`) guardan la
+ *   · avisos de arranque: las transcripciones de Claude Code (`projects/<proyecto>/*.jsonl` de su carpeta) guardan la
  *     salida de cada gancho de arranque. Un arranque son los avisos con el mismo `toolUseID` de una sesión. Cada aviso
  *     se agrupa por su rótulo (su primer renglón hasta el primer «:», «(» o «—», con los números como «#»). Da ruido el
  *     que sale en el 80 % de los arranques o más de la ventana corta con el mismo texto (números aparte). No dispara el
  *     gancho de arranque de `scripts/setup/hooks-list.json` cuyo texto no aparece en ningún aviso de la ventana larga:
  *     se reconoce porque su archivo contiene las palabras de algún rótulo visto. Es una aproximación: un gancho que
  *     calla a propósito (un barrido sin nada que barrer) también sale, y se mira antes de decidir;
- *   · notas de memoria (`<.claude>/projects/<proyecto>/memory/*.md`): la que nombra un archivo del arnés que ya no
+ *   · notas de memoria (`projects/<proyecto>/memory/*.md` de la carpeta de Claude Code): la que nombra un archivo del arnés que ya no
  *     existe, o la marcada RESUELTO;
  *   · pruebas repetidas: el mismo nombre de prueba (`test('…')`) en dos lugares de los archivos de prueba del arnés.
  *
