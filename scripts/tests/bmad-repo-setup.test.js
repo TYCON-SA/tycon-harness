@@ -267,3 +267,26 @@ test('T15 RutasDeWindows_SinDistinguirMayusculasNiBarras: la raíz que dice git 
   assert.ok(!samePath('/home/dev/Repo', '/home/dev/repo', 'linux'));
   assert.ok(samePath('/home/dev/repo', '/home/dev/repo', 'linux'));
 });
+
+test('T16 MarcaSuelta_ParaSinEscribir: rules.toml con una sola de las marcas del arnés no se toca y se dice cuál falta @story-F18-5b', (t) => {
+  const { BEGIN, END } = require('../tools/bmad-repo-setup.js');
+  for (const [texto, falta] of [[`${BEGIN}\n[[rules]]\nid = "x"\n`, /<<< tycon-harness/], [`[[rules]]\nid = "x"\n${END}\n`, />>> tycon-harness/]]) {
+    const d = repo(t, { '_bmad/custom/rules.toml': texto });
+    const { run, calls } = doble();
+    const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run });
+    assert.strictEqual(r.code, 1, r.lines.join('\n'));
+    assert.match(r.lines.join('\n'), falta);
+    assert.strictEqual(fs.readFileSync(path.join(d, '_bmad', 'custom', 'rules.toml'), 'utf8'), texto);
+    assert.strictEqual(calls.length, 0);
+  }
+});
+
+test('T17 TopologiaGuardadaAMano_ManaSobreRepoGroup: sin --topology se usa la guardada y se dice que repo_group daría otra @story-F18-5b', (t) => {
+  const d = repo(t, { '.tycon/advisors.yaml': 'repo_group: [acme-backend]\n' });
+  prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble().run, topology: 'monorepo' });
+  const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble({ preguntas: [] }).run });
+  assert.strictEqual(r.code, 0, r.lines.join('\n'));
+  assert.match(r.lines.join('\n'), /monorepo/);
+  assert.match(r.lines.join('\n'), /repo_group/);
+  assert.match(r.lines.join('\n'), /polyrepo/);
+});

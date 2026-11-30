@@ -168,6 +168,19 @@ function outputFolderState(texto) {
   return { estado: hayCore ? 'con-core' : 'sin-core' };
 }
 
+// Qué tienen de malo las marcas del bloque del arnés en `rules.toml`, o null: una sin la otra, o en orden equivocado.
+function rulesMarkersProblem(texto) {
+  if (!texto) return null;
+  const i = texto.indexOf(BEGIN);
+  const j = texto.indexOf(END);
+  if (i < 0 && j < 0) return null;
+  if (i < 0) return `tiene la marca de fin del arnés («${END}») sin la de inicio («# >>> tycon-harness…»)`;
+  if (j < 0) return `tiene la marca de inicio del arnés («# >>> tycon-harness…») sin la de fin («${END}»)`;
+  if (j < i) return 'tiene la marca de fin del arnés antes que la de inicio';
+  if (texto.indexOf(BEGIN, i + 1) >= 0 || texto.indexOf(END, j + 1) >= 0) return 'tiene más de un bloque del arnés';
+  return null;
+}
+
 // El texto de `rules.toml` con el bloque del arnés en su lugar: reemplaza el que hay entre las marcas, o lo agrega al final.
 function withRulesBlock(texto) {
   if (texto === null || texto === '') return RULES_BLOCK;
@@ -242,17 +255,23 @@ function prepare({ repo, harnessRoot = ARNES, topology = null, decide, uvCheck, 
   const of = outputFolderState(readOrNull(customConfig));
   if (of.estado === 'otra') return fin(1, `_bmad/custom/config.toml ya fija otra carpeta de salida («${of.valor}»): el arnés usa «${OUTPUT_FOLDER}». No la piso; si el equipo la cambió a propósito, decidí cuál queda y corré esto de nuevo`);
   if (of.estado === 'con-core') return fin(1, `_bmad/custom/config.toml tiene una tabla [core] sin output_folder: agregale output_folder = "${OUTPUT_FOLDER}" a mano y corré esto de nuevo`);
+  const marcas = rulesMarkersProblem(readOrNull(path.join(root, '_bmad', 'custom', 'rules.toml')));
+  if (marcas) return fin(1, `_bmad/custom/rules.toml: ${marcas}. No sé dónde termina el bloque del arnés y no lo toco: arreglá las marcas (o sacá el bloque entero) y corré esto de nuevo`);
 
   const q = run('uv', [...base, '--list-config-questions'], { cwd: root });
   const preguntas = q.status === 0 ? parseJson(q.stdout) : undefined;
   if (!Array.isArray(preguntas)) return fin(2, `la 7 no dijo sus preguntas (salida ${q.status}): ${String(q.stderr || q.stdout).trim().split('\n').slice(-3).join(' · ')}`);
   const grupo = declaredGroup(root);
   // repo_group nombra sólo a los hermanos, sin el repo mismo: con uno ya son varios repos
-  const topo = topology || (grupo.length > 0 ? 'polyrepo' : 'monorepo');
+  const segunGrupo = grupo.length > 0 ? 'polyrepo' : 'monorepo';
+  let topo = topology || segunGrupo;
+  let origen = topology ? 'dicho a mano' : grupo.length > 0 ? 'por repo_group' : '';
   // la 7 no vuelve a preguntar lo contestado: otra topología no se aplica callada, se dice
   if (!preguntas.some((p) => p.module === 'method' && p.key === 'repo_topology')) {
     const guardada = savedTopology(readOrNull(path.join(root, '_bmad', 'config.toml')));
-    if (guardada && guardada !== topo) return fin(1, `_bmad/config.toml ya dice repo_topology = "${guardada}" y ${topology ? 'pediste' : 'repo_group da'} «${topo}»: la 7 no vuelve a preguntarlo. Si cambió, editá [modules.method] repo_topology en _bmad/config.toml y commitealo; no lo cambio solo`);
+    if (guardada && guardada !== topo && topology) return fin(1, `_bmad/config.toml ya dice repo_topology = "${guardada}" y pediste «${topo}»: la 7 no vuelve a preguntarlo. Si cambió, editá [modules.method] repo_topology en _bmad/config.toml y commitealo; no lo cambio solo`);
+    // sin --topology, lo guardado es la decisión del repo (la 7 lo contestó o el equipo lo editó): no se discute
+    if (guardada && guardada !== topo) { topo = guardada; origen = `la guardada en _bmad/config.toml; repo_group daría ${segunGrupo}`; }
   }
   const conocidas = { 'core-tools.design_system': '', 'method.repo_topology': topo };
   const nuevas = preguntas.filter((p) => !Object.prototype.hasOwnProperty.call(conocidas, `${p.module}.${p.key}`));
@@ -286,7 +305,7 @@ function prepare({ repo, harnessRoot = ARNES, topology = null, decide, uvCheck, 
   if (actual === null || actual === TOPIC || TOPIC_PREVIOUS.includes(sha(actual))) writeIfChanged(tema, TOPIC, changed, root);
   else lines.push(`_bmad/custom/knowledge/${TOPIC_FILE} lo cambiaron a mano: no lo piso. Para volver al del arnés, borralo y corré esto de nuevo.`);
 
-  lines.push(`BMAD ${d.version} puesta a punto en ${root} (${topo}${topology ? ', dicho a mano' : grupo.length > 0 ? ', por repo_group' : ''}).`);
+  lines.push(`BMAD ${d.version} puesta a punto en ${root} (${topo}${origen ? `, ${origen}` : ''}).`);
   const npx = (informe.unmet_recommendations || []).filter((u) => /npx/.test(String(u.install || '')));
   if (npx.length) lines.push(`La 7 recomienda ${npx.length} skill(s) que el arnés no pone (${[...new Set(npx.map((u) => u.requires))].join(', ')}), con «npx skills add»: no se aceptan, sacan la máquina del arnés. El camino del arnés quedó en _bmad/custom/.`);
   lines.push('Commiteá _bmad/ en un pedido de este repo (no se commitean los .user.toml): así llega a todas las copias.');
@@ -308,4 +327,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { prepare, samePath, declaredGroup, outputFolderState, withRulesBlock, RULE_IDS, TOPIC_FILE, OUTPUT_FOLDER, CAMINO };
+module.exports = { prepare, samePath, rulesMarkersProblem, BEGIN, END, declaredGroup, outputFolderState, withRulesBlock, RULE_IDS, TOPIC_FILE, OUTPUT_FOLDER, CAMINO };
