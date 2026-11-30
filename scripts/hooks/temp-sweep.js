@@ -685,7 +685,25 @@ function sweepWithLock({ stamp, held, dryRun, json, notes }) {
     if (split.outside.length) notes.push(`TYCON_TEMP_SWEEP_ROOTS: ${names(split.outside)} no está dentro de una carpeta temporal y no se mira`);
   }
 
-  const agentDir = agentTempDir();
+  // con una casa de prueba (una HOME que no es la de la cuenta) no se sale de ella: las carpetas temporales de la máquina
+  // y las sesiones del agente son de la máquina, y desde la casa no se ven los rastros de vida de las sesiones reales.
+  // Las carpetas pedidas se miran sólo si están dentro de una temporal de la máquina sin ser ella entera, y fuera de la
+  // carpeta de sesiones del agente. Ver scripts/lib/sandbox-home.js
+  let sandbox = false;
+  try { sandbox = require(path.join(__dirname, '..', 'lib', 'sandbox-home.js')).isSandboxHome(); } catch (_) { sandbox = false; }
+  if (sandbox) {
+    const bases = known.map(real).filter(Boolean);
+    const sessions = agentTempDir() && real(agentTempDir());
+    const kept = process.env.TYCON_TEMP_SWEEP_ROOTS ? roots.filter((p) => {
+      const r = real(p);
+      return r && !bases.some((b) => same(r, b)) && !(sessions && under(r, sessions));
+    }) : [];
+    // sin línea al arrancar: una máquina limpia (un contenedor, donde la HOME no es la de la cuenta) espera silencio
+    // cuando no hay nada que contar; la salida en JSON lo dice con `sandbox`
+    roots = kept;
+  }
+
+  const agentDir = sandbox && !process.env.TYCON_TEMP_SWEEP_ROOTS ? null : agentTempDir();
   const days = sessionDays();
   const agent = agentDir ? { name: path.basename(agentDir), days, life: lifeSigns(os.homedir()) } : null;
   const res = sweep({ roots, hours, now, budgetMs, dryRun, agent });
@@ -699,7 +717,7 @@ function sweepWithLock({ stamp, held, dryRun, json, notes }) {
     if (!process.argv.includes('--continuation') && process.env.TYCON_TEMP_SWEEP_BACKGROUND !== '0') { releaseLock(held); background = continueInBackground(); }
   }
   const line = startupLine(res, { dryRun, hours, notes, sessionDays: days, background });
-  if (json) process.stdout.write(JSON.stringify({ dryRun, hours, sessionDays: days, roots, notes, ...res }, null, 2) + '\n');
+  if (json) process.stdout.write(JSON.stringify({ dryRun, hours, sessionDays: days, roots, sandbox, notes, ...res }, null, 2) + '\n');
   else if (line) process.stdout.write(line + '\n');
   return 0;
 }

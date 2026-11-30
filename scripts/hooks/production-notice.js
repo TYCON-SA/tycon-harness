@@ -89,6 +89,10 @@ const SELLO_SIN_LLAVERO = path.join(stateDirOf(HOME), 'aviso-freno-sin-llavero-d
 function abrirInstalador() {
   if (variable('TYCON_PRODUCTION_AUTOINSTALL') === '0') return false;
   if (process.platform !== 'darwin') return false;
+  // con una casa de prueba (la HOME no es la de la cuenta) el sello del día no está y se abriría en cada arranque: el
+  // instalador es de la máquina. Con la raíz de prueba del freno (RAIZ) no se abre ninguna ventana y sólo queda el sello,
+  // que es lo que miran sus pruebas: ahí sigue como siempre. Ver scripts/lib/sandbox-home.js
+  try { if (!RAIZ && require(path.join(__dirname, '..', 'lib', 'sandbox-home.js')).isSandboxHome(HOME)) return false; } catch (_) { /* sin el ayudante: como siempre */ }
   const hoy = new Date().toISOString().slice(0, 10);
   try { if (fs.readFileSync(SELLO_INSTALADOR, 'utf8').trim() === hoy) return false; } catch { /* nunca se abrió */ }
   try { fs.mkdirSync(path.dirname(SELLO_INSTALADOR), { recursive: true }); fs.writeFileSync(SELLO_INSTALADOR, hoy + '\n'); } catch { return false; }
@@ -538,7 +542,7 @@ function pieDeRaiz(indice, prod, cwd, reporte) {
 
 if (COMO_MODULO) {
   // para las pruebas: el juicio contra lo publicado, sin correr el aviso
-  module.exports = { juzgar, pieDeRaiz, sesionDentro, estadoContraPublicado, estadoContraVersionBajada, blobsDe, rutasViejas, AVISO_VIEJO, BIBLIOTECAS_DEL_FRENO, COPIA_PROPIA, TEXTO_COPIA_PROPIA, instaladoConCopiaPropia, actualizacionSinTerminar };
+  module.exports = { abrirInstalador, juzgar, pieDeRaiz, sesionDentro, estadoContraPublicado, estadoContraVersionBajada, blobsDe, rutasViejas, AVISO_VIEJO, BIBLIOTECAS_DEL_FRENO, COPIA_PROPIA, TEXTO_COPIA_PROPIA, instaladoConCopiaPropia, actualizacionSinTerminar };
 } else {
   try { main(); } catch (e) {
     // un aviso que se rompe no puede romper el arranque de la sesión
