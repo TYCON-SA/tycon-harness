@@ -419,3 +419,56 @@ test('T34 Bmad7_NotasDelArbol_QuedanAfuera @story-8.324 @ac-5', (t) => {
     assert.strictEqual(write(path.join(d, rel), cabecera({ estado: 'aprobado' })), null, rel);
   }
 });
+
+// ── Quinta vuelta: con la ruta absoluta, sólo el PRD mismo (resuelto como el disco), y la de otra máquina se dice ──────
+const informeCon = (d, destino) => escribir(path.join(d, 'specs', 'planning-artifacts', 'prd-validation-report.md'), cabecera({ validationTarget: `'${destino}'` }));
+const aprobar = (prd) => write(prd, cabecera({ ...COMPLETA, estado: 'aprobado', validacion: 'specs/planning-artifacts/prd-validation-report.md' }));
+
+test('T35 InformeAbsoluto_OtraRutaAlternativa_NoVale @story-8.324 @ac-2', (t) => {
+  const d = repo(t);
+  const prd = path.join(d, 'specs', 'planning-artifacts', 'prd.md');
+  for (const otro of [path.join(d, 'planning-artifacts', 'prd.md'), path.join(d, '_bmad-output', 'planning-artifacts', 'prd.md')]) {
+    informeCon(d, otro);
+    assert.match((aprobar(prd) || {}).block || '', /otro documento/, `${otro} es otro archivo`);
+  }
+});
+
+test('T36 InformeAbsoluto_PorUnEnlaceOConLaCarpetaPorCrear_Vale @story-8.324 @ac-3', (t) => {
+  // un enlace al PRD correcto
+  const d = repo(t);
+  const prd = path.join(d, 'specs', 'planning-artifacts', 'prd.md');
+  escribir(prd, cabecera(COMPLETA));
+  fs.mkdirSync(path.join(d, 'docs'));
+  try { fs.symlinkSync(prd, path.join(d, 'docs', 'el-prd.md')); } catch (_) { t.skip('esta máquina no deja crear enlaces'); return; }
+  informeCon(d, path.join(d, 'docs', 'el-prd.md'));
+  assert.ok(!(aprobar(prd) || {}).block, 'el enlace lleva al PRD');
+  // la carpeta temporal nombrada sin resolver (en Mac, /var es /private/var) y el PRD todavía sin carpeta
+  const crudo = fs.mkdtempSync(path.join(os.tmpdir(), 'planning-crudo-'));
+  t.after(() => fs.rmSync(crudo, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(crudo, '.git'));
+  fs.mkdirSync(path.join(crudo, 'specs', 'planning-artifacts'), { recursive: true });
+  const nuevo = path.join(crudo, 'specs', 'planning-artifacts', 'nuevo', 'prd.md');
+  informeCon(crudo, nuevo);
+  assert.ok(!(aprobar(nuevo) || {}).block, `la carpeta del PRD todavía no existe: ${JSON.stringify(aprobar(nuevo))}`);
+});
+
+test('T37 InformeAbsoluto_DeOtraMaquina_SeDiceComoTal @story-8.324 @ac-2', (t) => {
+  const d = repo(t);
+  const prd = path.join(d, 'specs', 'planning-artifacts', 'prd.md');
+  const otraMaquina = process.platform === 'win32' ? 'D:\\otra\\repo\\specs\\planning-artifacts\\prd.md' : path.join(path.parse(d).root, 'otra-maquina', 'repo', 'specs', 'planning-artifacts', 'prd.md');
+  for (const destino of [otraMaquina, 'C:\\Users\\alguien\\repo\\specs\\planning-artifacts\\prd.md']) {
+    informeCon(d, destino);
+    const r = aprobar(prd);
+    assert.match((r || {}).block || '', /absoluta/, `${destino}: ${JSON.stringify(r)}`);
+    assert.match(r.block, /desde la raíz del repo/);
+  }
+});
+
+test('T38 InformeAbsoluto_ExactoPeroDelMismoAutor_Frena @story-8.324 @ac-2', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const prd = path.join(pa, 'prd.md');
+  escribir(path.join(pa, 'val.md'), cabecera({ validado_por: 'agente-a', validationTarget: `'${prd}'` }));
+  const r = write(prd, cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.match((r || {}).block || '', /el mismo que lo escribió/, 'la ruta que coincide no saltea la comparación de autores');
+});

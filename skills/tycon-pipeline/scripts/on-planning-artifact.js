@@ -186,17 +186,31 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
     // salida de BMAD 6 (`_bmad-output/planning-artifacts/`), de donde se mudaba. Una ruta absoluta (BMAD 6 la escribe así
     // en algunas máquinas) vale si cae exactamente en el PRD; la de otra máquina no se puede comprobar
     let destino = inf.validationTarget.replace(/\\/g, '/').replace(/^\{project-root\}\//, '');
-    if (/^[A-Za-z]:\//.test(destino) && process.platform !== 'win32') return `el informe ${cab.validacion} nombra su PRD con una ruta absoluta de otra máquina (validationTarget: ${inf.validationTarget}): escribila desde la raíz del repo`;
+    const otraMaquina = `el informe ${cab.validacion} nombra su PRD con una ruta absoluta que no cae en este repo (validationTarget: ${inf.validationTarget}): si es la ruta de otra máquina, escribila desde la raíz del repo`;
+    if (/^[A-Za-z]:\//.test(destino) && process.platform !== 'win32') return otraMaquina;
+    let coincide = false;
     if (path.isAbsolute(destino)) {
-      const real = (q) => { try { return fs.realpathSync.native(q); } catch (_e) { return path.resolve(q); } };
-      const rel = path.relative(real(raiz), path.join(real(path.dirname(destino)), path.basename(destino)));
-      if (rel.startsWith('..') || path.isAbsolute(rel)) return `el informe ${cab.validacion} nombra un PRD fuera de este repo (validationTarget: ${inf.validationTarget}): escribí su ruta desde la raíz del repo`;
-      destino = rel.split(path.sep).join('/');
+      // una ruta absoluta vale sólo si es el PRD mismo, resuelta como el disco (un enlace al PRD, la carpeta temporal
+      // nombrada sin resolver, la carpeta del PRD que todavía no existe); las rutas alternativas de abajo, no
+      const enDisco = (q) => {
+        let base = path.resolve(q); const resto = [];
+        while (!fs.existsSync(base) && path.dirname(base) !== base) { resto.unshift(path.basename(base)); base = path.dirname(base); }
+        let real = base;
+        try { real = fs.realpathSync.native(base); } catch (_e) { /* sin resolver */ }
+        return path.join(real, ...resto);
+      };
+      const delInforme = enDisco(destino);
+      const rel = path.relative(enDisco(raiz), delInforme);
+      if (rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel)) return otraMaquina;
+      coincide = delInforme === enDisco(filePath);
+    } else {
+      destino = path.posix.normalize(destino).replace(/^\.\//, '');
+      const rutas = [path.relative(raiz, filePath).split(path.sep).join('/')];
+      if (zona && zona.planificacion) rutas.push(`planning-artifacts/${zona.dentro}`, `_bmad-output/planning-artifacts/${zona.dentro}`);
+      coincide = rutas.includes(destino);
     }
-    destino = path.posix.normalize(destino).replace(/^\.\//, '');
-    const rutas = [path.relative(raiz, filePath).split(path.sep).join('/')];
-    if (zona && zona.planificacion) rutas.push(`planning-artifacts/${zona.dentro}`, `_bmad-output/planning-artifacts/${zona.dentro}`);
-    if (!rutas.includes(destino)) return `el informe ${cab.validacion} es de otro documento (validationTarget: ${inf.validationTarget})`;
+    if (!coincide) return `el informe ${cab.validacion} es de otro documento (validationTarget: ${inf.validationTarget})`;
+    // un informe de BMAD (sin `validado_por:`) vale tal cual; con `validado_por:`, sigue la comparación de autores
     if (!inf.validado_por) return null;
   }
   if (!inf.validado_por) return `el informe ${cab.validacion} no dice quién validó: falta validado_por: en su cabecera`;
