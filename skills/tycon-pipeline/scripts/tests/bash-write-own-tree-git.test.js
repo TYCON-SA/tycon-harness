@@ -109,3 +109,19 @@ test('T3 OwnTreeScript_LocalCommits_FewGitCallsSameAnswer @fila-A364 — con com
   L.git('add', '-A'); L.git('commit', '-q', '-m', 'vuelve');
   assert.strictEqual(freno(L, `node ${path.join(guiones, 'orq-a364.js')}`).titulo, '', 'tocado por commits propios pero igual a main: pasa');
 });
+
+// 🔴 Falla con (lo encontró la revisión): separar las rutas de los commits propios con un carácter que puede estar en un
+//    nombre de archivo: la ruta cortada no aparece como tocada y el archivo cambiado pasa como el de main.
+test('T4 OwnTreeScript_OddFileName_StillSeenAsTouched @fila-A364 — un archivo cargado con un carácter de control en el nombre, cambiado en un commit propio, frena', (t) => {
+  const L = lab(t);
+  const guiones = path.join(L.clon, 'skills', 'tycon-pipeline', 'scripts');
+  const raro = `mod-${String.fromCharCode(1)}raro.js`;
+  const ESCRIBE = `require('fs').writeFileSync(${JSON.stringify(path.join(L.repo, 'specs', 'story-x.md'))}, 'x');\n`;
+  // el carácter va crudo en el guion, como lo lee el freno (JSON.stringify lo escribiría escapado)
+  fs.writeFileSync(path.join(guiones, 'orq-raro.js'), `require('./${raro}');\n`);
+  fs.writeFileSync(path.join(guiones, raro), '// nada\n');
+  L.git('add', '-A'); L.git('commit', '-q', '-m', 'orq'); L.git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  fs.writeFileSync(path.join(guiones, raro), ESCRIBE);
+  L.git('add', '-A'); L.git('commit', '-q', '-m', 'cambia el raro');
+  assert.match(freno(L, `node ${path.join(guiones, 'orq-raro.js')}`).titulo, /HISTORIA ESCRITA POR CONSOLA/, 'cambiado en un commit propio: frena');
+});

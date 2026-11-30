@@ -749,16 +749,12 @@ function lotePropios(arbol, git, memo, main) {
   if (memo.propios && memo.propios.raiz === arbol && memo.propios.main === main) return memo.propios.datos;
   let datos = null;
   try {
-    const log = git(['log', '-m', '--root', '--no-renames', '--name-only', '-z', '--format=%x01%H', 'HEAD', '--not', main]);
+    // con el formato vacío salen sólo las rutas, separadas por NUL: ningún encabezado que se pueda confundir con una
+    const log = git(['log', '-m', '--root', '--no-renames', '--name-only', '-z', '--format=', 'HEAD', '--not', main]);
     const head = log.status === 0 ? git(['ls-tree', '-r', '-z', '--full-tree', 'HEAD']) : null;
     const enMain = head && head.status === 0 ? git(['ls-tree', '-r', '-z', '--full-tree', main]) : null;
     if (enMain && enMain.status === 0) {
-      const tocados = new Set();
-      for (const bloque of log.stdout.split('\x01')) {
-        // `<commit>\0\n<ruta>\0<ruta>\0…`: lo primero es el commit
-        const partes = bloque.split('\0');
-        for (const r of partes.slice(1)) { const ruta = r.replace(/^\n/, ''); if (ruta) tocados.add(ruta); }
-      }
+      const tocados = new Set(log.stdout.split('\0').filter(Boolean));
       const objetos = (salida) => {
         const m = new Map();
         for (const e of salida.split('\0').filter(Boolean)) {
