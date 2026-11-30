@@ -223,10 +223,11 @@ const primeraOracion = (s) => { const t = enUnRenglon(s); const m = /^(.+?[.!?])
  *
  * El tope: la pregunta con su sello entra en `LARGO_EN_TELEFONO`, achicando en orden (el título al detalle, la cita a su
  * primera oración, «Qué hace» a un renglón, la revisión sin notas, los criterios en tramos, «Completo en» al detalle, la
- * cita al detalle, «Qué hace» al lugar que queda). «Completo en» se va antes que la cita: su ruta ya está siempre en el
- * detalle, y la cita es lo único que dice la sesión con sus palabras. El sello lleva el id entero de la sesión (36 letras
- * con la herramienta; otros guiones lo comparan con el de la sesión), así que con un id real la pregunta llega más larga
- * que con uno corto. Lo que se aprueba, la sesión, los números de los criterios, los archivos,
+ * cita al detalle con «Completo en» de vuelta, los dos al detalle, «Qué hace» al lugar que queda). «Completo en» se va
+ * antes que la cita: su ruta ya está siempre en el detalle, y la cita es lo único que dice la sesión con sus palabras;
+ * pero si la cita no entra igual, «Completo en» vuelve, para que la pregunta no pierda las dos piezas cuando hay lugar
+ * para una. El sello lleva el id entero de la sesión (el que da Claude Code, de 36 letras; otros guiones lo comparan con
+ * el de la sesión), así que con un id real la pregunta llega más larga que con uno corto. Lo que se aprueba, la sesión, los números de los criterios, los archivos,
  * «si sale mal», lo que hace cada opción y el sello no se sacan; si igual no entra, `pasaElTope` lo dice y la pregunta se
  * da entera (`renglonDelTope`). Los cuadros del click del dueño no se achican: llevan lo que hace cada opción. Con
  * `todoQueHace` (el guardado ajeno) nada se corta, se resume ni se cambia: la fuente promete que todo lo que se aprueba
@@ -313,7 +314,8 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
     }
     const zonas = require('./file-zones.js').zonasDe(archivos);
     if (zonas) partes.push(`Archivos: ${zonas}.`);
-    if (todo && nivel < 6) partes.push(`Completo en: ${sinPunto(recortar(completoEnPalabras ? enUnRenglon(completoEnPalabras) : sinRutas(todo), LARGO_DE_FRASE))}.`);
+    // «Completo en» deja su lugar a la cita en el nivel 6; si la cita tampoco entra (nivel 7), vuelve
+    if (todo && (nivel < 6 || nivel === 7)) partes.push(`Completo en: ${sinPunto(recortar(completoEnPalabras ? enUnRenglon(completoEnPalabras) : sinRutas(todo), LARGO_DE_FRASE))}.`);
     // el resultado de la revisión automática del plan, con sus notas debajo
     if (revision && revision.linea) {
       const debajo = nivel >= 4 ? [] : notas.slice(0, LINEAS_QUE_HACE).map((l) => sinPunto(recortar(vista(l), LARGO_DE_LINEA)));
@@ -330,10 +332,10 @@ function cuadroDeSiempre({ firma, destino, que, historia = null, criterios = [],
   // el guardado ajeno y los cuadros del click del dueño no se achican (llevan lo que hace cada opción): se dan enteros,
   // con el aviso del tope si no entran
   let nivel = 0;
-  if (!todoQueHace && !clickDelDueno) while (nivel < 7 && armar(nivel).length > LARGO_EN_TELEFONO) nivel += 1;
+  if (!todoQueHace && !clickDelDueno) while (nivel < 8 && armar(nivel).length > LARGO_EN_TELEFONO) nivel += 1;
   // con todo lo demás achicado, «Qué hace» toma el lugar que queda, sin bajar de 60 letras
   let largoQueHace = LARGO_DE_LINEA;
-  if (nivel === 7) while (largoQueHace > MINIMO_QUE_HACE && armar(nivel, largoQueHace).length > LARGO_EN_TELEFONO) largoQueHace -= 5;
+  if (nivel === 8) while (largoQueHace > MINIMO_QUE_HACE && armar(nivel, largoQueHace).length > LARGO_EN_TELEFONO) largoQueHace -= 5;
   const pregunta = armar(nivel, largoQueHace);
   const texto = pregunta.slice(0, pregunta.length - sello.length - 3);
 

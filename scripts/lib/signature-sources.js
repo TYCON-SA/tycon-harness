@@ -660,6 +660,13 @@ function delGuardadoAjeno(estado, destino) {
 // lo que se firma al retirar a OTRA sesión (`withdraw-relay --session <id>`, historia 8.314): el título de la lista y del cuadro
 const RETIRAR_OTRA = 'retirar a otra sesión de coordinadora de la máquina';
 
+// nombrar a la coordinadora cuando el perfil no trae `approvals.relay_session` (o no hay perfil): ordena la máquina y
+// no firma por nadie
+const DESIGNACION_SIN_ROL = Object.freeze({
+  siSaleMal: 'una sesión que no querías ordena esta máquina, hasta que la retires o nombres otra; no firma por nadie, y las firmas siguen yendo a la persona',
+  descripciones: Object.freeze(['Esa sesión ordena la máquina hasta que se nombre otra o la retires; no firma por nadie, y las firmas siguen yendo a la persona.', 'No cambia nada.']),
+});
+
 function deLaDesignacion(firma, destino, cwd, palabras) {
   if (!destino) return null;
   let rol = null;
@@ -684,14 +691,9 @@ function deLaDesignacion(firma, destino, cwd, palabras) {
   const aLaVista = [`La sesión ${String(destino).slice(0, 8)} ${verbo} la «${rol || 'coordinadora'}» de esta máquina${modo}`, `Su carpeta: ${path.basename(cwd || process.cwd())}`];
   // sin el rol, «si sale mal» y lo que hace «Sí» dicen lo mismo que «Qué hace»: ordena y no firma. Con el rol, los del
   // catálogo de firmas
-  const sinPerfil = modo ? { siSaleMal: SIN_PERFIL.siSaleMal, descripciones: SIN_PERFIL.descripciones } : {};
-  return { queHace: lineas, queHaceALaVista: aLaVista, fuente: lineas.join('\n'), ...sinPerfil };
+  const sinRol = modo ? { siSaleMal: DESIGNACION_SIN_ROL.siSaleMal, descripciones: DESIGNACION_SIN_ROL.descripciones } : {};
+  return { queHace: lineas, queHaceALaVista: aLaVista, fuente: lineas.join('\n'), ...sinRol };
 }
-// nombrar a la coordinadora sin `approvals.relay_session` en el perfil: ordena la máquina y no firma por nadie
-const SIN_PERFIL = Object.freeze({
-  siSaleMal: 'una sesión que no querías ordena esta máquina, hasta que la retires o nombres otra; no firma por nadie: las firmas siguen yendo a la persona',
-  descripciones: Object.freeze(['Esa sesión ordena la máquina hasta que se nombre otra o la retires; no firma por nadie: las firmas siguen yendo a la persona.', 'No cambia nada.']),
-});
 
 /**
  * El rojo esperado de la matriz (`marker.js expect-red acmatrix --tests … --until …`): los criterios que la lista deja

@@ -572,6 +572,29 @@ test('SignatureQuestion_Case8205_RealSessionId_KeepsTheQuote (T41b)', (t) => {
   assert.ok(q.endsWith(`(firma plan-approval · sesión ${SESION} · código ${r.sello.split('código ')[1]})`), q);
 });
 
+// 🔴 Falla con: una cita larga que no entra se lleva también «Completo en», aunque sobra lugar para él.
+test('SignatureQuestion_RealSessionId_LongQuote_KeepsCompleteIn (T41c)', (t) => {
+  const SESION = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const c = corrida(t, { story: '8.205', titulo: 'El click del dueño vale en sesiones sin foto', sesion: SESION });
+  escribirPlan(c);
+  // una sola oración de más de 100 letras: recortarla a su primera oración no la achica
+  for (const cita of [
+    'pido el click del dueño para el plan de la opción A, que deja la cita a la vista y manda la ruta entera al detalle',
+    'pido el click del dueño para el plan de la opción A, que deja la cita a la vista, manda la ruta entera al detalle y no toca el sello',
+  ]) {
+    const r = cuadro(c, `node ${MARKER} complete-step approve-plan --approved "${cita}"`, { firma: 'plan-approval' });
+    const q = r.pregunta;
+    assert.ok(q.length <= r.tope, `pasa el tope: ${q.length} de ${r.tope}: ${q}`);
+    // si la cita no entra, «Completo en» vuelve a la pregunta: alguna de las dos queda a la vista
+    if (!q.includes('Cita de la sesión: «')) {
+      assert.ok(q.includes('Completo en: el plan, en la carpeta de la ejecución.'), `ni la cita ni «Completo en» a la vista, con ${r.tope - q.length} letras libres: ${q}`);
+      assert.ok(r.detalle.includes(`Cita: ${cita}`), JSON.stringify(r.detalle));
+    }
+    assert.match(q, /Si sale mal: /);
+    assert.ok(r.detalle.some((l) => l.startsWith('Completo en: ') && l.endsWith('step-02-bmad-plan.md')), JSON.stringify(r.detalle));
+  }
+});
+
 // 🔴 Falla con: un click que firma un plan distinto del que se mostró.
 test('SignatureQuestion_SourceChangedAfterBox_ClickDoesNotCount (T43)', (t) => {
   const c = corrida(t);
