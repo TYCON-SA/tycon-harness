@@ -497,7 +497,9 @@ function normalizeFindingRecord(raw, warnings, ctx) {
 // una story a `done`, que en el repo de la STORY exista ese run dir con `review-roster.json`
 // coherente con `findings.json`, y que el registro de aprobaciones traiga el plan. Cuando son dos repos distintos, se
 // proyectan SÓLO esos tres archivos al repo de la story, con el mismo nombre de corrida, más el plan aprobado
-// (`step-02-bmad-plan.md`), que viaja para quien revisa, retoma o audita la story; el portón no lo exige. El registro no se copia
+// (`step-02-bmad-plan.md`), que viaja para quien revisa, retoma o audita la story; el portón no lo exige.
+// 🔴 El plan, sólo APROBADO: esto corre también al escribir el registro de revisores, que puede ser antes de «Aprobar el
+// plan». Aprobado es lo que dice el registro de aprobaciones de la corrida (una línea del plan), la misma regla del portón. El registro no se copia
 // encima: se le suman las líneas que le faltan (lib/approvals.js → unir). Mismo repo → no hace nada.
 // Nunca rompe a quien lo llama: es evidencia, y una copia que falla se DICE (`warning`).
 function projectRunToStoryRepo(runDir, storyPath) {
@@ -512,9 +514,12 @@ function projectRunToStoryRepo(runDir, storyPath) {
   const copied = [];
   try {
     fs.mkdirSync(dest, { recursive: true });
+    const approvals = require('./approvals.js');
+    const planAprobado = approvals.leer(runDir).lineas.some((l) => l && l.que === 'plan');
     for (const f of ['review-roster.json', 'findings.json', 'step-02-bmad-plan.md']) {
       const src = path.join(runDir, f);
       if (!fs.existsSync(src)) continue;
+      if (f === 'step-02-bmad-plan.md' && !planAprobado) continue;
       if (f === 'review-roster.json') {
         // 🔴 El roster proyectado dice DE DÓNDE viene: el freno local del repo de la
         // story cruza el roster contra el ledger de spawns filtrando por repo, y los spawns están
@@ -528,7 +533,6 @@ function projectRunToStoryRepo(runDir, storyPath) {
       }
       copied.push(f);
     }
-    const approvals = require('./approvals.js');
     if (fs.existsSync(path.join(runDir, approvals.FILE))) {
       approvals.unir(runDir, dest);
       copied.push(approvals.FILE);

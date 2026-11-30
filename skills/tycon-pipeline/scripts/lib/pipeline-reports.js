@@ -80,9 +80,12 @@ const SONDA_PLAN = '.advisors/pipeline-runs/__sonda-pipe-c2__/step-02-bmad-plan.
  * pudo preguntar). **`null` NO se trata como «falta»**: no tocamos un `.gitignore` sin saber qué
  * hay, y se deja constancia — «no pude mirar» y «miré y falta» no se escriben igual.
  *
+ * `opts.gitignore`: el texto del `.gitignore`, para la línea del plan aprobado (ver `bloqueCanonicoReconocible`). Sin él, esa
+ * línea no se agrega ni se avisa.
+ *
  * Devuelve `{ append: [líneas a agregar], notices: [avisos para la persona] }`.
  */
-function computeGitignoreNeeds(probe) {
+function computeGitignoreNeeds(probe, opts = {}) {
   const append = [];
   const notices = [];
 
@@ -105,10 +108,16 @@ function computeGitignoreNeeds(probe) {
     if (probe(SONDA_ROSTER) === false && probe(SONDA_APROBACIONES) === true) {
       append.push('# ...y el registro de aprobaciones de la corrida (manual o automática), que el portón de CI lee:', LINEA_APROBACIONES);
     }
-    // Lo mismo con el plan aprobado: un repo con el bloque estándar de antes recibe sólo su negación, que no suelta nada
-    // más de la carpeta de la corrida.
-    if (probe(SONDA_ROSTER) === false && probe(SONDA_PLAN) === true) {
-      append.push('# ...y el plan aprobado de la corrida, para quien revisa, retoma o audita la story en otra máquina:', LINEA_PLAN);
+    // Lo mismo con el plan aprobado, pero sólo sobre el bloque canónico reconocible: la negación al final pisaría lo que
+    // un repo decidió a mano sobre la carpeta de la corrida. Si no se reconoce, se avisa y no se toca.
+    if (probe(SONDA_ROSTER) === false && probe(SONDA_PLAN) === true && typeof opts.gitignore === 'string') {
+      if (bloqueCanonicoReconocible(opts.gitignore)) {
+        append.push('# ...y el plan aprobado de la corrida, para quien revisa, retoma o audita la story en otra máquina:', LINEA_PLAN);
+      } else {
+        notices.push('PIPE-C2 AVISO: el plan aprobado de cada corrida no viaja: el .gitignore de este repo no trae el bloque '
+          + 'canónico tal cual (le falta una línea, o decide algo propio sobre el plan), y no lo cambio solo. Para que viaje, '
+          + `agregá a mano \`${LINEA_PLAN}\`.`);
+      }
     }
     if (traga.length) {
       notices.push('PIPE-C2 AVISO: el .gitignore de este repo ignora TAMBIÉN '
@@ -126,6 +135,20 @@ function computeGitignoreNeeds(probe) {
   }
 
   return { append, notices };
+}
+
+/**
+ * ¿El `.gitignore` trae el bloque canónico de antes de la línea del plan, reconocible? Sus reglas (sin los comentarios ni
+ * las líneas que se sumaron después: aprobaciones y plan) aparecen en orden y seguidas, sin otra regla en el medio, y
+ * ninguna otra regla del archivo nombra el plan. Un bloque editado a mano es una decisión del repo.
+ */
+function bloqueCanonicoReconocible(texto) {
+  const esRegla = (l) => l && !l.startsWith('#');
+  const esperado = GITIGNORE_ADVISORS.filter((l) => esRegla(l) && l !== LINEA_APROBACIONES && l !== LINEA_PLAN);
+  const reglas = String(texto).split(/\r?\n/).map((l) => l.trim()).filter(esRegla).filter((l) => l !== LINEA_APROBACIONES);
+  if (reglas.some((l) => /step-02/.test(l))) return false;
+  const i = reglas.indexOf(esperado[0]);
+  return i >= 0 && esperado.every((l, k) => reglas[i + k] === l);
 }
 
 /** El `probe` real: le pregunta a git. 0 = ignorada · 1 = no · cualquier otra cosa = no sé. */
