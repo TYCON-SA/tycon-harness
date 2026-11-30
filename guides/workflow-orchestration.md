@@ -619,14 +619,21 @@ método; ninguno pide BMAD.
    `validacion: <ruta del informe, desde la raíz del repo>` y `escrito_por: <quién lo escribió>`, o si el informe no dice
    `validado_por: <otro agente>` en su cabecera, distinto de quien lo escribió. El informe de validación de BMAD
    (`validationTarget:` sobre ese PRD) vale tal cual.
-   Con BMAD 7: el control mira también cada subcarpeta de `specs/planning-artifacts/` y la carpeta de salida de la 7
-   (`_bmad-output`, o la que diga `output_folder` en `_bmad/config.toml` o `_bmad/custom/config.toml`), donde la 7
-   escribe cada documento en la suya (`prd-x/prd-x.md`). Su árbol de tickets (`tickets/`, `backlog/`: historias, planes,
-   retrospectivas) no es planificación y queda afuera. Un PRD se reconoce por el nombre, por su carpeta `prd-…/` o por
-   `template: prd` (también `prd-epic` y `prd-program`). Su `status: final` es «documento terminado», no aprobado:
-   aprobar sigue siendo `estado: aprobado`. El informe que deja la propia 7 no trae cabecera y lo escribe el mismo
-   agente, así que no alcanza: hace falta el de otro agente, con `validado_por:`. Una cabecera que repite `estado:`,
-   `validacion:`, `escrito_por:` o `validado_por:` frena: no se sabe cuál vale.
+   El informe de BMAD vale si su `validationTarget:` es la ruta exacta del PRD desde la raíz del repo (también desde
+   `specs/`, o con la carpeta de salida de BMAD 6, `_bmad-output/planning-artifacts/`), nunca por el nombre solo.
+   Con BMAD 7: el control mira también cada subcarpeta de `specs/planning-artifacts/` y, en un repo con BMAD 7
+   (`_bmad/config.toml`), su carpeta de salida: `_bmad-output`, o la que diga `core.output_folder` en la última capa
+   que lo dice (`_bmad/config.toml`, `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml`). Si no la sabe leer,
+   avisa y mira también `_bmad-output`. La 7 escribe cada documento en la suya (`prd-x/prd-x.md`; el PRD de una épica,
+   dentro del `tickets/` de su iniciativa). Sus tickets (historias, errores, planes, retrospectivas) no son
+   planificación y quedan afuera. Un PRD se reconoce por el nombre, por su carpeta `prd-…/` o por `template: prd`
+   (también `prd-epic` y `prd-program`). Su `status: final` es «documento terminado», no aprobado: aprobar sigue siendo
+   `estado: aprobado`. El informe que deja la propia 7 no trae cabecera y lo escribe el mismo agente, así que no
+   alcanza: hace falta el de otro agente, con `validado_por:`.
+   La cabecera falla cerrada: si repite `estado:` o `status:` (aunque sea un borrador), o, en un PRD aprobado,
+   `validacion:` o `escrito_por:`, o en el informe `validado_por:` o `validationTarget:`, frena. También frena si alguna
+   de esas claves está escrita de una forma que el control no sabe leer (con comillas, mayúsculas o sangría, en bloque,
+   en lista, con un ancla o una comilla sin cerrar): va en un solo renglón, `clave: valor`.
 2. **Cada documento de planificación dice cómo se hizo.** Su cabecera lleva `metodo:` (`bmad`, `sin-bmad` u `otro`) y
    `proceso:` (qué pasos se siguieron). Si falta, un aviso lo pide; no frena. La cabecera de BMAD (`stepsCompleted:`)
    cuenta como el método, y también la de BMAD 7 (`template:`).

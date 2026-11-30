@@ -13,9 +13,10 @@
  *     `validacion: <informe en el repo>` con `validado_por:` distinto de `escrito_por:` del PRD, o un informe de BMAD
  *     (`validationTarget:`) sobre ese PRD;
  *   - cualquier `.md` de la carpeta sin `metodo:` o sin `proceso:` en su cabecera recibe un aviso.
- * Mira también las subcarpetas, y las carpetas de salida de BMAD 7 (`_bmad-output`, o la que diga `output_folder` en
- * `_bmad/config.toml` o `_bmad/custom/config.toml`): la 7 escribe cada documento en la suya (`prd-x/prd-x.md`, y con
- * una iniciativa en dos niveles). Su árbol de tickets (`tickets/`, `backlog/`) no es planificación y queda afuera. Un documento de BMAD 7 se reconoce por `template:` (un PRD, por `template: prd`, aunque el nombre no lo
+ * Mira también las subcarpetas y, en un repo con BMAD 7 (`_bmad/config.toml`), su carpeta de salida (`_bmad-output`, o
+ * la que diga `core.output_folder` en la última capa de su configuración): la 7 escribe cada documento en la suya
+ * (`prd-x/prd-x.md`; el de una épica, dentro del `tickets/` de su iniciativa). Sus tickets (historias, planes,
+ * retrospectivas) no son planificación y quedan afuera. Un documento de BMAD 7 se reconoce por `template:` (un PRD, por `template: prd`, aunque el nombre no lo
  * diga), y `template:` cuenta como método, como `stepsCompleted:` de BMAD 6. Su `status: final` es «documento
  * terminado», no aprobado por otro: aprobar sigue siendo `estado: aprobado`, y el informe de validación que deja la 7
  * (sin cabecera, del mismo agente) no vale por sí solo.
@@ -36,9 +37,21 @@ function cabeceraDe(texto) {
   // las claves que aparecen más de una vez: un lector de YAML se queda con el último valor y éste con el primero, así que
   // quien decide con ellas no puede elegir (`repetidas`, fuera de las claves de la cabecera)
   Object.defineProperty(out, 'repetidas', { value: new Set(), enumerable: false });
+  // las claves que deciden escritas de una forma que esto no sabe leer como lo haría un lector de YAML (con comillas,
+  // mayúsculas o sangría, un espacio antes de «:», un valor en bloque, un ancla, una lista, una comilla sin cerrar): quien
+  // decide con ellas falla cerrado
+  Object.defineProperty(out, 'ilegibles', { value: new Set(), enumerable: false });
   if (!fm) return out;
   const lineas = fm.split(/\r?\n/);
   for (let i = 0; i < lineas.length; i++) {
+    const s = /^(\s*)(["']?)([A-Za-z_][\w-]*)\2(\s*):(.*)$/.exec(lineas[i]);
+    const canon = s && SENSIBLES.find((k) => k.toLowerCase() === s[3].toLowerCase());
+    if (canon) {
+      const valor = s[5].replace(/\s+#.*$/, '').trim();
+      const siguienteSangrada = i + 1 < lineas.length && /^\s+\S/.test(lineas[i + 1]);
+      const comillaAbierta = /^["']/.test(valor) && !/^(["']).*\1$/.test(valor);
+      if (s[1] || s[2] || s[3] !== canon || s[4] || /^[>|&*!{[%@`]/.test(valor) || comillaAbierta || (!valor && siguienteSangrada)) out.ilegibles.add(canon);
+    }
     const m = /^([A-Za-z_][\w-]*)\s*:\s*(.*)$/.exec(lineas[i]);
     if (m && m[1] in out) out.repetidas.add(m[1]);
     if (!m || m[1] in out) continue;
@@ -123,6 +136,8 @@ function textoNuevo(event, filePath) {
   return ti.replace_all ? actual.split(viejo).join(nuevo) : actual.replace(viejo, () => nuevo);
 }
 
+const SENSIBLES = ['estado', 'status', 'validacion', 'escrito_por', 'validado_por', 'validationTarget'];
+const ilegible = (cab, claves) => claves.filter((k) => cab.ilegibles.has(k));
 const APROBADO = (c) => /^(aprobado|aprobada)$/i.test(c.estado || '') || /^approved$/i.test(c.status || '');
 const mismoAutor = (a, b) => String(a || '').trim().toLowerCase() === String(b || '').trim().toLowerCase();
 
@@ -133,9 +148,13 @@ const mismoAutor = (a, b) => String(a || '').trim().toLowerCase() === String(b |
  * (`validationTarget:`) sobre este PRD.
  */
 function motivoDelPrd(filePath, cab, event = {}, zona = null) {
+  const raras = ilegible(cab, ['estado', 'status']);
+  if (raras.length) return `no sé leer ${raras.map((k) => `\`${k}:\``).join(' y ')} de la cabecera tal como está escrito (con comillas, mayúsculas, sangría, en bloque o en lista): escribilo como \`estado: aprobado\`, en un solo renglón`;
   const dudosas = ['estado', 'status'].filter((k) => cab.repetidas.has(k));
   if (dudosas.length) return `la cabecera repite ${dudosas.map((k) => `\`${k}:\``).join(' y ')}: un lector de YAML toma el último valor y yo el primero, así que no sé si está aprobado. Dejá una sola`;
   if (!APROBADO(cab)) return null;
+  const rarasAprobado = ilegible(cab, ['validacion', 'escrito_por']);
+  if (rarasAprobado.length) return `no sé leer ${rarasAprobado.map((k) => `\`${k}:\``).join(' y ')} de la cabecera tal como está escrito: escribilo en un solo renglón, \`clave: valor\``;
   const repetidas = ['validacion', 'escrito_por'].filter((k) => cab.repetidas.has(k));
   if (repetidas.length) return `la cabecera repite ${repetidas.map((k) => `\`${k}:\``).join(' y ')}: no sé cuál vale. Dejá una sola`;
   const como = 'escribí en su cabecera `validacion: <ruta del informe, desde la raíz del repo>` y `escrito_por: <quién lo escribió>`; el informe dice `validado_por: <otro agente>`';
@@ -157,17 +176,17 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
     texto = nuevo.filter((l) => l.startsWith('+')).map((l) => l.slice(1)).join('\n');
   }
   const inf = cabeceraDe(texto);
+  const rarasInforme = ilegible(inf, ['validado_por', 'validationTarget']);
+  if (rarasInforme.length) return `no sé leer ${rarasInforme.map((k) => `\`${k}:\``).join(' y ')} de la cabecera del informe ${cab.validacion} tal como está escrito: escribilo en un solo renglón`;
   if (inf.repetidas.has('validado_por') || inf.repetidas.has('validationTarget')) return `la cabecera del informe ${cab.validacion} repite \`validado_por:\` o \`validationTarget:\`: no sé cuál vale`;
   if (inf.validationTarget && !inf.validado_por) {
-    // la ruta del PRD tiene que coincidir entera, cortando en una «/»: con las subcarpetas puede haber dos `prd.md`. Sólo
-    // un PRD de la carpeta misma, donde no hay dos con el mismo nombre, se reconoce por el nombre (un informe de BMAD 6
-    // que lo nombra con la carpeta de salida de BMAD, `_bmad-output/planning-artifacts/`)
-    const destino = inf.validationTarget.replace(/\\/g, '/').replace(/^\.\//, '');
-    const rutas = [path.relative(raiz, filePath), path.relative(path.join(raiz, 'specs'), filePath)].map((r) => r.split(path.sep).join('/'));
-    if (zona && zona.dentro) rutas.push(zona.dentro);
-    const coincide = rutas.some((r) => destino === r || destino.endsWith(`/${r}`));
-    const enLaCarpeta = zona && zona.dentro && !zona.dentro.includes('/');
-    if (coincide || (enLaCarpeta && destino.split('/').pop() === path.basename(filePath))) return null;
+    // la ruta del PRD, exacta, desde la raíz del repo: con las subcarpetas puede haber dos `prd.md`, así que ni el nombre
+    // solo ni el final de la ruta alcanzan. Un PRD de `specs/planning-artifacts/` también se puede nombrar desde `specs/`
+    // o con la carpeta de salida de BMAD 6 (`_bmad-output/planning-artifacts/`), de donde se mudaba
+    const destino = path.posix.normalize(inf.validationTarget.replace(/\\/g, '/')).replace(/^\.\//, '');
+    const rutas = [path.relative(raiz, filePath).split(path.sep).join('/')];
+    if (zona && zona.planificacion) rutas.push(`planning-artifacts/${zona.dentro}`, `_bmad-output/planning-artifacts/${zona.dentro}`);
+    if (rutas.includes(destino)) return null;
     return `el informe ${cab.validacion} es de otro documento (validationTarget: ${inf.validationTarget})`;
   }
   if (!inf.validado_por) return `el informe ${cab.validacion} no dice quién validó: falta validado_por: en su cabecera`;
@@ -187,44 +206,67 @@ function avisoDeCabecera(cab) {
 }
 
 /**
- * Las carpetas de salida de BMAD 7 del repo: `_bmad-output` (la de fábrica) y la que diga `output_folder` en
- * `_bmad/config.toml` o en `_bmad/custom/config.toml` (con `{project-root}`), relativas a la raíz.
+ * La carpeta de salida de BMAD 7 del repo, como la resuelve la 7: `core.output_folder` de la última capa que lo dice
+ * (`_bmad/config.toml`, `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml`), con `{project-root}`; sin ninguna,
+ * `_bmad-output`. Una forma que esto no sabe leer (otra variable, una tabla en línea, una comilla sin cerrar) se dice en
+ * `problema`, y entonces se mira además `_bmad-output`: mejor de más que una carpeta sin mirar. La capa de la casa
+ * (`~/.bmad/config.toml`) no se lee: es de cada persona.
  */
-function carpetasDeSalida(raiz) {
-  const out = new Set(['_bmad-output']);
-  for (const capa of [path.join('_bmad', 'config.toml'), path.join('_bmad', 'custom', 'config.toml')]) {
+function salidaDe(raiz) {
+  let carpeta = '_bmad-output';
+  let problema = null;
+  for (const capa of ['config.toml', path.join('custom', 'config.toml'), path.join('custom', 'config.user.toml')]) {
     let texto = '';
-    try { texto = fs.readFileSync(path.join(raiz, capa), 'utf8'); } catch (_e) { continue; }
-    const m = /^\s*output_folder\s*=\s*["']([^"']+)["']/m.exec(texto);
-    if (!m) continue;
-    const abs = path.resolve(raiz, m[1].replace(/\{project-root\}\/?/g, ''));
-    const rel = path.relative(raiz, abs);
-    if (rel && !rel.startsWith('..') && !path.isAbsolute(rel)) out.add(rel.split(path.sep).join('/'));
+    try { texto = fs.readFileSync(path.join(raiz, '_bmad', capa), 'utf8'); } catch (_e) { continue; }
+    let seccion = '';
+    for (const linea of texto.split(/\r?\n/)) {
+      const sec = /^\s*\[([^\]]+)\]\s*(#.*)?$/.exec(linea);
+      if (sec) { seccion = sec[1].trim(); continue; }
+      if (!/output_folder/.test(linea) || /^\s*#/.test(linea)) continue;
+      if (seccion && seccion !== 'core') continue;
+      const m = /^\s*output_folder\s*=\s*(["'])([^"']*)\1\s*(#.*)?$/.exec(linea);
+      const valor = m && seccion === 'core' ? m[2].replace(/\{project-root\}\/?/g, '') : null;
+      if (valor === null || /[{}]/.test(valor)) { problema = `no sé leer \`output_folder\` en _bmad/${capa.split(path.sep).join('/')} («${linea.trim()}»): miro también _bmad-output`; continue; }
+      const rel = path.relative(raiz, path.resolve(raiz, valor || '.'));
+      if (rel.startsWith('..') || path.isAbsolute(rel)) { problema = `\`output_folder\` de _bmad/${capa.split(path.sep).join('/')} sale del repo (${valor}): esa carpeta no la miro`; continue; }
+      carpeta = rel.split(path.sep).join('/') || '.';
+    }
   }
-  return [...out];
+  return { carpetas: problema ? [...new Set([carpeta, '_bmad-output'])] : [carpeta], problema };
 }
 
+// Los archivos que son tickets de BMAD 7 (o historias del arnés), no planificación: historias, errores, pruebas de
+// concepto, sus planes y retrospectivas, `tickets.toml` y las notas `.memlog.md`
+const ES_TICKET = /^(?:(?:story|bug|spike)-.*\.md|.*-plan\.md|.*-retrospective\.md|\d+-\d+-.*\.md|\..*)$/i;
+
 /**
- * Dónde cae el documento: en `specs/planning-artifacts/` (con sus subcarpetas) o en una carpeta de salida de BMAD 7.
- * Devuelve `{ dentro }` (la ruta del documento desde esa carpeta) o null. El árbol de tickets de BMAD 7 (`tickets/`,
- * `backlog/`, las notas `.memlog.md`) no es planificación: historias, planes y retrospectivas quedan afuera.
+ * Dónde cae el documento: en `specs/planning-artifacts/` (con sus subcarpetas) o, en un repo con BMAD 7
+ * (`_bmad/config.toml`), en su carpeta de salida. Devuelve `{ dentro, planificacion, aviso }` (la ruta del documento
+ * desde esa carpeta) o null. Los tickets quedan afuera; lo demás del árbol de la 7, también bajo `tickets/` (el PRD de
+ * una épica vive en la carpeta de la épica, dentro del `tickets/` de su iniciativa), es planificación.
  */
 function zonaDe(filePath) {
   if (!/\.md$/.test(filePath)) return null;
   let dentro = null;
+  let aviso = null;
+  let enSalida = false;
   const m = /\/specs\/planning-artifacts\/((?:[^/]+\/)*[^/]+\.md)$/.exec(filePath);
   if (m) dentro = m[1];
   else {
     const raiz = require('./lib/evidence-config.js').discoverRepoRoot(filePath);
-    if (!raiz) return null;
+    if (!raiz || !fs.existsSync(path.join(raiz, '_bmad', 'config.toml'))) return null;
     const rel = path.relative(raiz, filePath).split(path.sep).join('/');
-    const salida = carpetasDeSalida(raiz).find((c) => rel.startsWith(`${c}/`));
+    const s = salidaDe(raiz);
+    const salida = s.carpetas.find((c) => c === '.' || rel.startsWith(`${c}/`));
     if (!salida) return null;
-    dentro = rel.slice(salida.length + 1);
+    dentro = salida === '.' ? rel : rel.slice(salida.length + 1);
+    aviso = s.problema;
+    enSalida = true;
   }
   const partes = dentro.split('/');
-  if (partes.slice(0, -1).some((p) => p === 'tickets' || p === 'backlog') || partes[partes.length - 1].startsWith('.')) return null;
-  return { dentro };
+  const enTickets = partes.slice(0, -1).some((p) => p === 'tickets' || p === 'backlog');
+  if ((enSalida || enTickets) && ES_TICKET.test(partes[partes.length - 1])) return null;
+  return { dentro, planificacion: !enSalida, aviso };
 }
 
 // Un PRD: por el nombre del archivo, por la carpeta del documento de BMAD 7 (`prd-<slug>/`) o por su plantilla (`prd`,
@@ -252,9 +294,9 @@ function handle(event) {
   // el freno del PRD aprobado (regla 12.4), antes que todo lo que sólo avisa
   if (esPrd(zona.dentro, cab)) {
     const motivo = motivoDelPrd(filePath, cab, event, zona);
-    if (motivo) return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): ${nombre} queda aprobado sin una validación que valga: ${motivo}.` };
+    if (motivo) return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): ${nombre} queda aprobado sin una validación que valga: ${motivo}.${zona.aviso ? ` (Además: ${zona.aviso}.)` : ''}` };
   }
-  const avisos = [];
+  const avisos = zona.aviso ? [`Regla 12.4: ${zona.aviso}.`] : [];
   // en una subcarpeta o en la salida de BMAD 7, sólo se pide método y proceso a un documento que tiene cabecera: ahí
   // viven también notas, pedidos de cambio y pedazos de un PRD partido
   const enLaRaiz = !zona.dentro.includes('/') && /\/specs\/planning-artifacts\//.test(filePath);
