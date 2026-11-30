@@ -324,3 +324,26 @@ test('PlugCodex_EnWindowsConGitBash_NoFrenaPorGit', () => {
     assert.doesNotMatch(String(r.reason), /necesitan Git para Windows/);
   } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
+
+// Con el Node del arnés en una ruta con espacio («C:\Program Files\nodejs»), el comando no puede empezar con comillas
+// (PowerShell lo toma como un texto) y antes iba `node` a secas: en cmd, un `node` puesto en la carpeta del proyecto corría
+// primero. Va el nombre corto de Windows, que no tiene espacios; sin nombre corto, `node` a secas como antes.
+test('Substitute_EnWindows_NodeConEspacio_VaPorSuNombreCorto', () => {
+  const frag = { PreToolUse: [{ hooks: [{ command: 'bash ${TCG}/scripts/hooks/safety-guard-pre.sh' }] }], Stop: [{ hooks: [{ command: 'node ${TCG}/scripts/hooks/blocking-meter.js' }] }] };
+  const interp = { prefix: '"C:/Program Files/nodejs/node.exe"', own: true, switch: 'on' };
+  const pedidos = [];
+  const corto = (p) => { pedidos.push(p); return 'C:\\PROGRA~1\\nodejs\\node.exe'; };
+  const todos = comandos(substitute(frag, CASA, SKILLS, { interp, platform: 'win32', shortPath: corto }));
+  assert.deepStrictEqual(pedidos, ['C:/Program Files/nodejs/node.exe'], 'pide el nombre corto de la ruta del Node, una vez');
+  for (const [, c] of todos) {
+    assert.ok(c.startsWith('C:/PROGRA~1/nodejs/node.exe '), `arranca con el Node del arnés por su nombre corto: ${c}`);
+    assert.doesNotMatch(c, /^"/, `sin comillas al principio: ${c}`);
+  }
+  assert.match(todos[0][1], /run-sh-hook\.js --gate /, 'el freno sigue por el lanzador, con --gate');
+  // sin nombre corto (el disco no los guarda): `node` a secas, como antes
+  const sin = comandos(substitute(frag, CASA, SKILLS, { interp, platform: 'win32', shortPath: () => null }));
+  for (const [, c] of sin) assert.match(c, /^node /, c);
+  // un nombre corto que todavía tiene algo que cmd interpreta no sirve: tampoco
+  const raro = comandos(substitute(frag, CASA, SKILLS, { interp, platform: 'win32', shortPath: () => 'C:\\Program Files\\x.exe' }));
+  for (const [, c] of raro) assert.match(c, /^node /, c);
+});

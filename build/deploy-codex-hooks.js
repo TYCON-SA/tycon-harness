@@ -50,7 +50,7 @@ const SH_RUNNER = 'scripts/lib/run-sh-hook.js';
  * y la lectura tira («Bad escaped character»), y el despliegue de hooks de Codex falla entero en cualquier Windows.
  * Reemplazando en cada texto, la ruta entra tal cual y quien serializa después la escapa.
  */
-function substitute(fragment, tcg0, skills0, { interp = harnessInterpreter(), platform = process.platform } = {}) {
+function substitute(fragment, tcg0, skills0, { interp = harnessInterpreter(), platform = process.platform, shortPath = null } = {}) {
   // En Windows, Codex lanza cada gancho con la consola de la sesión (`cmd` o PowerShell). Un `.sh` va por el lanzador en
   // Node, porque `bash` no está en el camino de búsqueda; un freno, también el `.js`, porque PowerShell cambia su 2 por 1 y
   // Codex sigue: el lanzador niega de una forma que no depende de la consola (scripts/lib/run-sh-hook.js). Barras normales
@@ -70,8 +70,17 @@ function substitute(fragment, tcg0, skills0, { interp = harnessInterpreter(), pl
   // harness-node.js#interpreter MIRANDO EL DISCO (el Node propio del arnés, o `node`): la misma regla que el aplicador de
   // Claude Code, así quien despliega y quien audita (harness-parity.js, que llama a esta función) no se contradicen
   const prefix0 = (interp && interp.prefix) || 'node';
-  // en Windows el comando no puede empezar con comillas: PowerShell lo toma como un texto, da error y Codex sigue
-  const prefix = enWindows && needsQuotes(prefix0.replace(/"/g, '')) ? 'node' : needsQuotes(prefix0) && !prefix0.startsWith('"') ? `"${prefix0}"` : prefix0;
+  // en Windows el comando no puede empezar con comillas: PowerShell lo toma como un texto, da error y Codex sigue. Un Node
+  // en una ruta con espacio («C:\Program Files\nodejs») va por su nombre corto de Windows, que no tiene espacios; sin
+  // nombre corto, `node` a secas (en cmd, un `node` de la carpeta del proyecto correría primero: por eso no es lo primero)
+  const winPrefix = () => {
+    const bare = prefix0.replace(/"/g, '');
+    const short = (shortPath || windowsShortPath)(bare);
+    const fwd = short ? String(short).replace(/\\/g, '/') : null;
+    // el `~` del nombre corto no lo interpreta ninguna de las dos consolas en el medio de una ruta
+    return fwd && /^[A-Za-z]:\//.test(fwd) && !/[^A-Za-z0-9_./:~-]/.test(fwd) ? fwd : 'node';
+  };
+  const prefix = enWindows && needsQuotes(prefix0.replace(/"/g, '')) ? winPrefix() : needsQuotes(prefix0) && !prefix0.startsWith('"') ? `"${prefix0}"` : prefix0;
   // sin el Node del arnés (y sin apagarlo a propósito), un comando del arnés va por el piso de Node, como en el aplicador
   // de Claude Code: con un Node viejo en el PATH vuelve a lanzar con el del arnés o lo dice
   const floor = path.join(tcg, 'scripts', 'lib', 'node-floor.js');
@@ -108,6 +117,27 @@ function substitute(fragment, tcg0, skills0, { interp = harnessInterpreter(), pl
   if (fragment && typeof fragment === 'object' && !Array.isArray(fragment) && Object.keys(fragment).length
     && Object.entries(fragment).every(([k, v]) => /^[A-Z][A-Za-z]+$/.test(k) && Array.isArray(v))) return byEvent(fragment);
   return walk(fragment, null);
+}
+
+/**
+ * El nombre corto de Windows de un archivo (`C:\PROGRA~1\nodejs\node.exe`), o null: fuera de Windows, si el archivo no
+ * está, si el disco no guarda nombres cortos (entonces sale la misma ruta con su espacio) o si cmd no contesta. Lo da cmd
+ * (`%~s`), que es quien los conoce; una vez por ruta en este proceso.
+ */
+const shortPaths = new Map();
+function windowsShortPath(file) {
+  if (process.platform !== 'win32' || !file || !fs.existsSync(file)) return null;
+  if (shortPaths.has(file)) return shortPaths.get(file);
+  let out = null;
+  try {
+    // la línea de cmd tal cual (sin las comillas que Node agrega a cada argumento): /s saca las de afuera
+    const win = String(file).replace(/\//g, '\\');
+    const r = require('child_process').spawnSync('cmd.exe', ['/d', '/s', '/c', `"for %I in ("${win}") do @echo %~sI"`], { encoding: 'utf8', windowsHide: true, timeout: 5000, windowsVerbatimArguments: true });
+    const s = r.status === 0 ? String(r.stdout || '').trim().split(/\r?\n/).pop() : '';
+    out = s && !/\s/.test(s) && fs.existsSync(s) ? s : null;
+  } catch (_) { out = null; }
+  shortPaths.set(file, out);
+  return out;
 }
 
 /** La cola de ruta de cada freno antes de una herramienta de la lista de Claude Code (`scripts/hooks/x.js`, `tycon-pipeline/…`). */
