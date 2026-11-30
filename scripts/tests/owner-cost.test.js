@@ -19,6 +19,8 @@ const { stateDir, claudeDir } = require(path.join(__dirname, '..', '..', 'skills
 const SES_A = 'aaaaaaaa-1111-4111-8111-111111111111';
 const SES_B = 'bbbbbbbb-2222-4222-8222-222222222222';
 const SES_C = 'cccccccc-3333-4333-8333-333333333333';
+// quien firma como dueño en las pruebas: un nombre inventado
+const DUENO = 'dev-a';
 
 const jsonl = (filas) => filas.map((f) => (typeof f === 'string' ? f : JSON.stringify(f))).join('\n') + '\n';
 
@@ -95,8 +97,8 @@ test('OwnerCost_LaCarpetaDeUnaHistoriaEsSuRama', (t) => {
   const r = repoNuevo(t, casa);
   r.pedido({ rama: 'story/3.5-editor-visual', mensaje: 'Merge pull request 60 from story/3.5-editor-visual into main', inicio: '2026-11-09T08:00:00Z', entra: '2026-11-09T18:00:00Z' });
   escribir(estado, 'gates.log', jsonl([enCarpeta(SES_A, `${r.repo}--wt-3.5`, '2026-11-09T08:30:00Z')]));
-  escribir(estado, 'signatures.jsonl', jsonl([{ ts: '2026-11-09T09:00:00Z', signature: 'plan-approval', via: 'click', delegated: false, target: SES_A }]));
-  const m = oc.medir({ repos: [r.repo], home: casa, desde: '2026-11-01', hasta: '2026-11-30' });
+  escribir(estado, 'signatures.jsonl', jsonl([{ ts: '2026-11-09T09:00:00Z', signature: 'plan-approval', via: 'click', delegated: false, target: SES_A, signer: DUENO }]));
+  const m = oc.medir({ repos: [r.repo], home: casa, desde: '2026-11-01', hasta: '2026-11-30', dueno: DUENO });
   assert.strictEqual(m.pedidos[0].firmas_del_dueno, 1);
 });
 
@@ -114,7 +116,7 @@ test('OwnerCost_CuentaLasFirmasDelDuenoPorPedido', (t) => {
     enCarpeta(SES_A, carpetaA, '2026-11-03T10:30:00Z'),
     enCarpeta(SES_B, r.repo, '2026-11-03T10:30:00Z'),
   ]));
-  const firma = (signature, via, delegated, ts, target = SES_A) => ({ ts, signature, via, delegated, target, ordered_by: target });
+  const firma = (signature, via, delegated, ts, target = SES_A) => ({ ts, signature, via, delegated, target, ordered_by: target, signer: delegated ? 'coordinadora (sesión x)' : DUENO });
   escribir(estado, 'signatures.jsonl', jsonl([
     firma('plan-approval', 'click', false, '2026-11-03T11:00:00Z'),
     firma('critical-waiver', 'terminal', false, '2026-11-03T12:00:00Z'),
@@ -126,7 +128,7 @@ test('OwnerCost_CuentaLasFirmasDelDuenoPorPedido', (t) => {
     firma('adhoc-lane', 'terminal', false, '2026-11-03T13:00:00Z', SES_B),
     'no es json',
   ]));
-  const m = oc.medir({ repos: [r.repo], home: casa, desde: '2026-11-01', hasta: '2026-11-30' });
+  const m = oc.medir({ repos: [r.repo], home: casa, desde: '2026-11-01', hasta: '2026-11-30', dueno: DUENO });
   const p10 = m.pedidos.find((p) => p.numero === 10);
   const p11 = m.pedidos.find((p) => p.numero === 11);
   assert.strictEqual(p10.firmas_del_dueno, 2);
@@ -140,6 +142,29 @@ test('OwnerCost_CuentaLasFirmasDelDuenoPorPedido', (t) => {
   assert.strictEqual(m.totales.firmas_de_tramite, 1);
   assert.strictEqual(m.totales.firmas_avisadas, 1);
   assert.strictEqual(m.registros.firmas.malas, 1);
+});
+
+// 🔴 Falla con: una firma desviada a la coordinadora, o una con la vía de una persona pero de otro firmante, contada
+//    como del dueño; o una sin firmante atribuida al dueño en vez de quedar aparte.
+test('OwnerCost_SoloCuentaLoQueFirmoElDueno', (t) => {
+  const { casa, estado } = casaNueva(t);
+  const r = repoNuevo(t, casa);
+  r.pedido({ rama: 'wt/cinco', mensaje: 'Merge pull request #70 from acme-org/wt/cinco', inicio: '2026-11-10T08:00:00Z', entra: '2026-11-10T18:00:00Z' });
+  escribir(estado, 'gates.log', jsonl([enCarpeta(SES_A, `${r.repo}--wt-cinco`, '2026-11-10T08:10:00Z')]));
+  const base = { signature: 'adhoc-lane', delegated: false, target: SES_A };
+  escribir(estado, 'signatures.jsonl', jsonl([
+    { ...base, ts: '2026-11-10T09:00:00Z', via: 'click', signer: DUENO },
+    { ...base, ts: '2026-11-10T09:10:00Z', via: 'click', routed: true, signer: 'coordinadora (sesión y)' },
+    { ...base, ts: '2026-11-10T09:20:00Z', via: 'click', routed: true, signer: DUENO },
+    { ...base, ts: '2026-11-10T09:30:00Z', via: 'terminal', signer: 'otra-persona' },
+    { ...base, ts: '2026-11-10T09:40:00Z', via: 'terminal' },
+  ]));
+  const m = oc.medir({ repos: [r.repo], home: casa, desde: '2026-11-01', hasta: '2026-11-30', dueno: DUENO });
+  assert.strictEqual(m.pedidos[0].firmas_del_dueno, 1);
+  assert.strictEqual(m.totales.firmas_del_dueno_en_el_periodo, 1);
+  assert.strictEqual(m.totales.firmas_desviadas, 2);
+  assert.strictEqual(m.totales.firmas_de_otros, 1);
+  assert.strictEqual(m.totales.firmas_sin_firmante, 1);
 });
 
 // 🔴 Falla con: la espera del click medida desde otra hora que la del cuadro, la espera de una firma en la terminal sin
@@ -167,11 +192,11 @@ test('OwnerCost_MideLosMinutosQueSeEsperoAlDueno', (t) => {
   escribir(path.join(estado, 'owner-window'), `critical-waiver--${SES_C}--${SES_C}.json.consumido-${consumida}`,
     JSON.stringify({ firma: 'critical-waiver', sesion: SES_C, destino: SES_C, ts: abierta, via: 'terminal' }));
   escribir(estado, 'signatures.jsonl', jsonl([
-    { ts: '2026-11-05T12:30:01.000Z', signature: 'critical-waiver', via: 'terminal', delegated: false, target: SES_C },
+    { ts: '2026-11-05T12:30:01.000Z', signature: 'critical-waiver', via: 'terminal', delegated: false, target: SES_C, signer: DUENO },
     // otra firma en la terminal sin ventana: no se mide
-    { ts: '2026-11-05T13:00:00.000Z', signature: 'adhoc-lane', via: 'terminal', delegated: false, target: SES_C },
+    { ts: '2026-11-05T13:00:00.000Z', signature: 'adhoc-lane', via: 'terminal', delegated: false, target: SES_C, signer: DUENO },
   ]));
-  const m = oc.medir({ repos: [r.repo], home: casa, desde: '2026-11-01', hasta: '2026-11-30' });
+  const m = oc.medir({ repos: [r.repo], home: casa, desde: '2026-11-01', hasta: '2026-11-30', dueno: DUENO });
   const p = m.pedidos.find((x) => x.numero === 20);
   assert.strictEqual(p.clicks_del_dueno, 2);
   assert.strictEqual(p.mensajes_del_dueno, 1);
@@ -190,7 +215,7 @@ test('OwnerCost_DiceSiElPedidoSeRevirtioDespues', (t) => {
   r.revertir(malo, '2026-11-07T09:00:00Z');
   // se deshace sólo el commit de adentro del pedido, no su merge
   r.git(['revert', '--no-edit', r.git(['rev-parse', `${adentro}^2`])], '2026-11-08T09:00:00Z');
-  const m = oc.medir({ repos: [r.repo], home: casa, desde: '2026-11-01', hasta: '2026-11-30' });
+  const m = oc.medir({ repos: [r.repo], home: casa, desde: '2026-11-01', hasta: '2026-11-30', dueno: DUENO });
   const p30 = m.pedidos.find((p) => p.numero === 30);
   const p31 = m.pedidos.find((p) => p.numero === 31);
   const p32 = m.pedidos.find((p) => p.numero === 32);
@@ -212,9 +237,11 @@ test('OwnerCost_SinRegistros_DiceNoMedidoYNoEscribe', (t) => {
   assert.strictEqual(res.status, 0, res.stderr);
   assert.match(res.stdout, /#40/);
   assert.match(res.stdout, /no medido/);
+  // el límite de la reversión va en la salida: un merge correctivo sin el mensaje no se ve
+  assert.match(res.stdout, /merge que corrige o deshace a mano sin ese mensaje no se ve/);
   assert.doesNotMatch(res.stdout, /\| 0 \| 0 \| 0 \|/);
   assert.deepStrictEqual(fs.readdirSync(estado, { recursive: true }).sort(), antes);
-  const m = oc.medir({ repos: [r.repo], home: casa, desde: '2026-11-01', hasta: '2026-11-30' });
+  const m = oc.medir({ repos: [r.repo], home: casa, desde: '2026-11-01', hasta: '2026-11-30', dueno: DUENO });
   assert.strictEqual(m.totales.firmas_del_dueno, null);
   assert.match(m.registros.firmas.estado, /ausente/);
 });
@@ -225,7 +252,7 @@ test('OwnerCost_RespetaElPeriodoYRechazaArgumentosRaros', (t) => {
   const r = repoNuevo(t, casa);
   r.pedido({ rama: 'wt/oct', mensaje: 'Merge pull request #50 from acme-org/wt/oct', inicio: '2026-10-30T08:00:00Z', entra: '2026-10-30T09:00:00Z' });
   r.pedido({ rama: 'wt/nov', mensaje: 'Merge pull request #51 from acme-org/wt/nov', inicio: '2026-11-02T08:00:00Z', entra: '2026-11-02T09:00:00Z' });
-  const m = oc.medir({ repos: [r.repo], home: casa, desde: '2026-11-01', hasta: '2026-11-30' });
+  const m = oc.medir({ repos: [r.repo], home: casa, desde: '2026-11-01', hasta: '2026-11-30', dueno: DUENO });
   assert.deepStrictEqual(m.pedidos.map((p) => p.numero), [51]);
   const res = spawnSync(process.execPath, [GUION, '--repo', r.repo, '--home', casa, '--month', 'noviembre'], { encoding: 'utf8', env: { ...process.env, HOME: casa } });
   assert.strictEqual(res.status, 2);

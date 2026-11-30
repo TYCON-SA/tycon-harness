@@ -8,7 +8,8 @@
  *   · git de cada repo medido: los merges de pedidos en main (el número y la rama salen del mensaje del merge, el de
  *     GitHub o el de Azure DevOps), las constancias de cambio de control que agregó cada pedido
  *     (`.github/control-changes/*.json`, campo `by`) y las reversiones (un commit posterior con «This reverts commit
- *     <sha>» sobre el merge o sobre un commit del pedido).
+ *     <sha>» sobre el merge o sobre un commit del pedido). Límite: un merge que corrige o deshace a mano, sin ese
+ *     mensaje, no se ve.
  *   · `signatures.jsonl` (scripts/lib/signature-log.js): las firmas.
  *   · `owner-approvals/<sesión>.jsonl` (scripts/lib/owner-approvals.js): los clicks del dueño en el cuadro de opciones y
  *     sus «aprobado» escritos.
@@ -18,8 +19,9 @@
  *   · `gates.log`: en qué carpeta trabajaba cada sesión, para saber de qué pedido es cada firma.
  *
  * QUÉ CUENTA COMO FIRMA DEL DUEÑO: un renglón del registro de firmas que no es delegado y cuya vía es una persona
- * (`window`, `terminal`, `click`, `message`, `command`), más cada constancia de cambio de control firmada por el dueño
- * (`by: "dueño"`). NO cuentan: las de la coordinadora (`delegation`, `review`), las de trámite del arnés (`automatic`)
+ * (`window`, `terminal`, `click`, `message`, `command`), que no se desvió a la coordinadora (`routed`) y cuyo
+ * firmante (`signer`) es el dueño (`--owner`, por defecto el usuario del sistema), más cada constancia de cambio de control firmada por el dueño
+ * (`by: "dueño"`). Una firma con vía de persona sin firmante no se atribuye a nadie. NO cuentan: las de la coordinadora (`delegation`, `review`), las de trámite del arnés (`automatic`)
  * ni lo hecho y avisado (`notified`); se informan aparte. El renglón `control-change` del registro no se suma: esa firma
  * ya está en su constancia. Un click del dueño es una respuesta suya en el cuadro de opciones que el arnés anotó como
  * aprobación; un click que firma cuenta como firma y como click.
@@ -38,7 +40,7 @@
  *
  * Uso:
  *   node scripts/metrics/owner-cost.js --repo <dir> [--repo <dir>…] [--month AAAA-MM | --since AAAA-MM-DD --until AAAA-MM-DD]
- *        [--ref <rama>] [--home <dir>] [--json] [--out <archivo>]
+ *        [--ref <rama>] [--home <dir>] [--owner <usuario>] [--json] [--out <archivo>]
  *   Sin período: el mes en curso. Sin --ref: origin/main si existe, si no main.
  * Sale 0 si midió (aunque algo sea «no medido»); 2 si un argumento no se entiende o no puede escribir --out.
  */
@@ -303,20 +305,34 @@ function horasDeLosCuadros(clicks, home) {
 
 // ── la medición ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-function claseDeFirma(f) {
+/**
+ * La clase de un renglón del registro de firmas. Es del dueño sólo si la vía es de una persona, no se desvió a la
+ * coordinadora y quien firmó es el dueño: la vía sola no alcanza. Sin firmante no se le atribuye a nadie.
+ */
+function claseDeFirma(f, dueno) {
   // la de trámite viene marcada como delegada en el registro: se mira antes
   if (f.via === 'automatic') return 'tramite';
+  // lo desviado a la coordinadora (delegation-routing.js) lo cierra ella, aunque llegue con la vía de un click
+  if (f.routed === true) return 'desviada';
   if (f.delegated === true || VIAS_DELEGADAS.has(f.via)) return 'delegada';
   if (f.via === 'notified') return 'avisada';
-  if (VIAS_DEL_DUENO.has(f.via)) return 'dueno';
+  if (VIAS_DEL_DUENO.has(f.via)) {
+    if (typeof f.signer !== 'string' || !f.signer.trim()) return 'sin_firmante';
+    return dueno && f.signer === dueno ? 'dueno' : 'de_otro';
+  }
   return 'otra';
+}
+
+/** Quién es el dueño en esta máquina: el usuario del sistema, que es el que el arnés anota cuando firma una persona. */
+function duenoPorDefecto() {
+  try { return os.userInfo().username || null; } catch (_) { return null; }
 }
 
 /**
  * La medición entera. `repos`: los repos a medir; `desde`/`hasta`: AAAA-MM-DD, las dos incluidas (por la fecha del
  * merge); `home`: la casa cuyos registros se leen.
  */
-function medir({ repos, desde, hasta, home = os.homedir(), ref = null } = {}) {
+function medir({ repos, desde, hasta, home = os.homedir(), ref = null, dueno = duenoPorDefecto() } = {}) {
   const estado = stateDir(home);
   const firmas = leerRenglones(path.join(estado, 'signatures.jsonl'));
   const aprob = leerAprobaciones(path.join(estado, 'owner-approvals'));
@@ -375,17 +391,15 @@ function medir({ repos, desde, hasta, home = os.homedir(), ref = null } = {}) {
     sinPedido[campo]++;
     sinPedido.motivos[motivo] = (sinPedido.motivos[motivo] || 0) + 1;
   };
-  const totales = { firmas_del_dueno_en_el_periodo: 0, firmas_por_via: {}, firmas_delegadas: 0, firmas_de_tramite: 0, firmas_avisadas: 0, firmas_otras: 0 };
+  const totales = { firmas_del_dueno_en_el_periodo: 0, firmas_por_via: {}, firmas_delegadas: 0, firmas_de_tramite: 0, firmas_avisadas: 0, firmas_desviadas: 0, firmas_de_otros: 0, firmas_sin_firmante: 0, firmas_otras: 0 };
 
   // las firmas
   for (const f of firmas.filas) {
     const ts = iso(f.ts);
-    const clase = claseDeFirma(f);
+    const clase = claseDeFirma(f, dueno);
     if (dentro(ts)) {
-      if (clase === 'delegada') totales.firmas_delegadas++;
-      else if (clase === 'tramite') totales.firmas_de_tramite++;
-      else if (clase === 'avisada') totales.firmas_avisadas++;
-      else if (clase === 'otra') totales.firmas_otras++;
+      const campo = { delegada: 'firmas_delegadas', tramite: 'firmas_de_tramite', avisada: 'firmas_avisadas', desviada: 'firmas_desviadas', de_otro: 'firmas_de_otros', sin_firmante: 'firmas_sin_firmante', otra: 'firmas_otras' }[clase];
+      if (campo) totales[campo]++;
     }
     // la firma de un cambio de control está en su constancia: el renglón no se suma otra vez
     if (clase !== 'dueno' || f.signature === 'control-change') continue;
@@ -489,10 +503,11 @@ function texto(m) {
   l.push(`# Lo que le costó al dueño cada pedido — ${m.desde} a ${m.hasta}`, '');
   l.push(`- Pedidos que entraron a main: ${t.pedidos}. En ${t.pedidos_con_rastro} trabajó alguna sesión de esta máquina; en los demás, firmas, clicks y espera salen «${NO_MEDIDO}».`);
   l.push(`- Firmas del dueño en el período: ${cel(t.firmas_del_dueno_en_el_periodo)}${t.firmas_del_dueno_en_el_periodo === null ? '' : ` (${vias(t.firmas_por_via)})`}, más ${t.constancias_del_dueno} constancias de cambio de control. En los pedidos: ${cel(t.firmas_del_dueno)}.`);
-  l.push(`- No son del dueño: ${t.firmas_delegadas} de la coordinadora por delegación, ${t.firmas_de_tramite} de trámite del arnés y ${t.firmas_avisadas} hechas y avisadas.`);
+  l.push(`- No son del dueño: ${t.firmas_delegadas} de la coordinadora por delegación, ${t.firmas_desviadas} desviadas a la coordinadora, ${t.firmas_de_tramite} de trámite del arnés, ${t.firmas_avisadas} hechas y avisadas y ${t.firmas_de_otros} de otra persona.`);
+  if (t.firmas_sin_firmante) l.push(`- No atribuibles: ${t.firmas_sin_firmante} firmas con vía de una persona que no dicen quién firmó; no se cuentan como del dueño.`);
   l.push(`- Clicks del dueño en los pedidos: ${cel(t.clicks_del_dueno)}, y ${cel(t.mensajes_del_dueno)} «aprobado» escritos.`);
   l.push(`- Minutos que se esperó al dueño: ${cel(t.minutos_de_espera)}${t.esperas_medidas === null ? '' : ` (${t.esperas_medidas} esperas medidas, ${t.esperas_sin_medir} sin medir)`}.`);
-  l.push(`- Revertidos después: ${t.revertidos} de ${t.pedidos}.`);
+  l.push(`- Revertidos después: ${t.revertidos} de ${t.pedidos}. Sólo se ven las reversiones con «This reverts commit»: un merge que corrige o deshace a mano sin ese mensaje no se ve.`);
   const sp = m.sin_pedido;
   const motivos = Object.entries(sp.motivos).map(([k, v]) => `${v}: ${MOTIVOS[k] || k}`).join('; ');
   l.push(`- Sin pedido: ${sp.firmas_del_dueno} firmas y ${sp.clicks_del_dueno} clicks del dueño en el período${motivos ? ` (${motivos})` : ''}.`);
@@ -512,7 +527,7 @@ function texto(m) {
     for (const p of conMotivo) porMotivo.set(p.no_medido, (porMotivo.get(p.no_medido) || 0) + 1);
     for (const [motivo, n] of porMotivo) l.push(`- ${n} pedido(s): ${motivo}.`);
   }
-  l.push('', 'Firma del dueño: una firma suya en la ventana, la terminal, un click, un «aprobado» escrito o un comando, más cada constancia de cambio de control que firmó. No cuentan las de la coordinadora, las de trámite del arnés ni lo hecho y avisado. La espera de un click va desde que salió el cuadro; la de una firma en la terminal, desde que se abrió su ventana. Una reversión se ve si se hizo con git revert.');
+  l.push('', 'Firma del dueño: una firma suya en la ventana, la terminal, un click, un «aprobado» escrito o un comando, más cada constancia de cambio de control que firmó. No cuentan las de la coordinadora, las de trámite del arnés ni lo hecho y avisado. La espera de un click va desde que salió el cuadro; la de una firma en la terminal, desde que se abrió su ventana. Una reversión se ve sólo si su commit dice «This reverts commit <sha>» (git revert); un merge correctivo sin ese mensaje no se ve.');
   return `${l.join('\n')}\n`;
 }
 
@@ -535,6 +550,7 @@ function parseArgs(argv, hoy = new Date().toISOString().slice(0, 10)) {
     else if (k === '--until') a.hasta = v();
     else if (k === '--home') a.home = path.resolve(v());
     else if (k === '--ref') a.ref = v();
+    else if (k === '--owner') a.dueno = v();
     else if (k === '--out') a.out = path.resolve(v());
     else if (k === '--json') a.json = true;
     else if (k === '--help' || k === '-h') a.help = true;
@@ -559,7 +575,7 @@ function main(argv) {
     return 2;
   }
   if (a.help) { process.stdout.write(fs.readFileSync(__filename, 'utf8').split('*/')[0]); return 0; }
-  const m = medir({ repos: a.repos, desde: a.desde, hasta: a.hasta, home: a.home, ref: a.ref });
+  const m = medir({ repos: a.repos, desde: a.desde, hasta: a.hasta, home: a.home, ref: a.ref, ...(a.dueno ? { dueno: a.dueno } : {}) });
   const salida = a.json ? `${JSON.stringify(m, null, 2)}\n` : texto(m);
   if (a.out) {
     try { fs.writeFileSync(a.out, salida); } catch (e) {
