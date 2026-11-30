@@ -41,7 +41,7 @@ function temporal(t, prefijo) {
  * escribe la historia sin título; `historia: false` no escribe el archivo. `criterios`: los criterios de la historia
  * (`[{ n, texto }]`) en lugar de los dos de siempre, todos cubiertos por T1.
  */
-function corrida(t, { titulo = TITULO, historia = true, story = '9.99', extraHistoria = [], criterios = null } = {}) {
+function corrida(t, { titulo = TITULO, historia = true, story = '9.99', extraHistoria = [], criterios = null, sesion = 'ses-a' } = {}) {
   const casa = temporal(t, 'sigq-casa-');
   // el repo, solo en una carpeta propia: la matriz de criterios revisa los repos vecinos por evidencia de la historia, y
   // suelto en la carpeta temporal de la máquina revisaría miles de carpetas ajenas (unos 15 s por pregunta)
@@ -63,13 +63,13 @@ function corrida(t, { titulo = TITULO, historia = true, story = '9.99', extraHis
     // stable-data: la matriz compara el resultado de las pruebas con la hora del código de la historia, que es la de ahora
     fs.writeFileSync(path.join(repo, '.advisors', 'tests-result.json'), JSON.stringify({ ts: new Date().toISOString(), story_id: story, suite_green: true }));
   }
-  fs.writeFileSync(path.join(estado, 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: story, storyPath: ruta, repoPath: repo,
+  fs.writeFileSync(path.join(estado, 'active', `${sesion}.json`), JSON.stringify({ sessionId: sesion, storyId: story, storyPath: ruta, repoPath: repo,
     startedAt: '2026-11-04T12:00:00Z' }));
   const runDir = historia ? pl.resolveRunDir(repo, story, true, ruta) : null;
-  return { casa, repo, estado, ruta, runDir };
+  return { casa, repo, estado, ruta, runDir, sesion };
 }
 
-const cuadro = (c, cmd, o = {}) => ow.cuadroPara({ firma: o.firma, comando: cmd, palabras: ow.canonica(cmd), destino: 'ses-a', sesion: 'ses-a', cwd: o.cwd || c.repo, casa: c.casa });
+const cuadro = (c, cmd, o = {}) => ow.cuadroPara({ firma: o.firma, comando: cmd, palabras: ow.canonica(cmd), destino: c.sesion || 'ses-a', sesion: c.sesion || 'ses-a', cwd: o.cwd || c.repo, casa: c.casa });
 const conFirma = (firma) => (c, cmd) => ow.cuadroPara({ firma, comando: cmd, palabras: ow.canonica(cmd), destino: 'ses-a', sesion: 'ses-a', cwd: c.repo, casa: c.casa });
 
 const PLAN = ['# Plan', '', '## Qué hace', '', 'Nombra a la coordinadora con un click.', 'Las preguntas de firma dicen qué se aprueba.', '',
@@ -548,6 +548,28 @@ test('SignatureQuestion_Case8205_IsDecidable (T41)', (t) => {
   assert.ok(q.includes('Completo en: el plan, en la carpeta de la ejecución.'), q);
   assert.ok(cuadro(c, `node ${MARKER} complete-step approve-plan --approved "pido el click del dueño para el plan de la opción A"`, { firma: 'plan-approval' }).detalle.includes(`Completo en: ${f}`));
   assert.ok(q.indexOf('Cita de la sesión: «pido el click del dueño para el plan de la opción A»') > q.indexOf('Si sale mal:'), q);
+});
+
+// 🔴 Falla con: el caso de la 8.205 con el id de sesión que da la herramienta (36 letras, no `ses-a`): el sello lo lleva
+// entero, la pregunta queda dos letras sobre el tope y el achique saca la cita. Con el id real, la cita entra, y lo que no
+// entra (el título, la 2.ª línea de «Qué hace») sigue entero en el detalle.
+test('SignatureQuestion_Case8205_RealSessionId_KeepsTheQuote (T41b)', (t) => {
+  const SESION = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee';
+  const c = corrida(t, { story: '8.205', titulo: 'El click del dueño vale en sesiones sin foto', sesion: SESION });
+  escribirPlan(c);
+  const r = cuadro(c, APRUEBA_PLAN, { firma: 'plan-approval' });
+  const q = r.pregunta;
+  assert.ok(q.length <= r.tope, `pasa el tope: ${q.length} de ${r.tope}: ${q}`);
+  assert.strictEqual(r.pasaElTope, false);
+  assert.ok(q.includes('Cita de la sesión: «pido el click del dueño para el plan de la opción A».'), q);
+  assert.match(q, /Historia 8\.205(, «El click del dueño vale en sesiones sin foto»)?, sesión aaaaaaaa\./);
+  assert.match(q, /Qué hace: Nombra a la coordinadora con un click/);
+  // ninguna pieza se pierde: lo que no se ve, entero en el detalle
+  if (!q.includes('«El click del dueño vale en sesiones sin foto»')) assert.ok(r.detalle.includes('Título: El click del dueño vale en sesiones sin foto'), JSON.stringify(r.detalle));
+  if (!q.includes('Las preguntas de firma dicen qué se aprueba')) assert.ok(r.detalle.includes('Qué hace: Las preguntas de firma dicen qué se aprueba.'), JSON.stringify(r.detalle));
+  assert.ok(r.detalle.some((l) => l.startsWith('Completo en: ') && l.endsWith('step-02-bmad-plan.md')), JSON.stringify(r.detalle));
+  // el sello sigue con el id entero: el freno de las sesiones de fondo lo compara con el de la sesión
+  assert.ok(q.endsWith(`(firma plan-approval · sesión ${SESION} · código ${r.sello.split('código ')[1]})`), q);
 });
 
 // 🔴 Falla con: un click que firma un plan distinto del que se mostró.

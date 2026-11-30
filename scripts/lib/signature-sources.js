@@ -682,8 +682,16 @@ function deLaDesignacion(firma, destino, cwd, palabras) {
   const lineas = [`La sesión ${destino} ${verbo} la «${rol || 'coordinadora'}» de esta máquina${modo}`, `Su carpeta: ${cwd || process.cwd()}`];
   // con el rol, la fuente queda como estaba (la huella no cambia); lo que se ve dice la sesión por sus 8 letras y la carpeta por su nombre
   const aLaVista = [`La sesión ${String(destino).slice(0, 8)} ${verbo} la «${rol || 'coordinadora'}» de esta máquina${modo}`, `Su carpeta: ${path.basename(cwd || process.cwd())}`];
-  return { queHace: lineas, queHaceALaVista: aLaVista, fuente: lineas.join('\n') };
+  // sin el rol, «si sale mal» y lo que hace «Sí» dicen lo mismo que «Qué hace»: ordena y no firma. Con el rol, los del
+  // catálogo de firmas
+  const sinPerfil = modo ? { siSaleMal: SIN_PERFIL.siSaleMal, descripciones: SIN_PERFIL.descripciones } : {};
+  return { queHace: lineas, queHaceALaVista: aLaVista, fuente: lineas.join('\n'), ...sinPerfil };
 }
+// nombrar a la coordinadora sin `approvals.relay_session` en el perfil: ordena la máquina y no firma por nadie
+const SIN_PERFIL = Object.freeze({
+  siSaleMal: 'una sesión que no querías ordena esta máquina, hasta que la retires o nombres otra; no firma por nadie: las firmas siguen yendo a la persona',
+  descripciones: Object.freeze(['Esa sesión ordena la máquina hasta que se nombre otra o la retires; no firma por nadie: las firmas siguen yendo a la persona.', 'No cambia nada.']),
+});
 
 /**
  * El rojo esperado de la matriz (`marker.js expect-red acmatrix --tests … --until …`): los criterios que la lista deja
