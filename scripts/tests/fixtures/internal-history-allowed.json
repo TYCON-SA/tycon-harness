@@ -580,13 +580,13 @@
     {
       "file": "scripts/tests/owner-cost.test.js",
       "form": "pr-number",
-      "value": "pull request 7281",
+      "value": "pull request 9137",
       "reason": "un dato de la prueba: el asunto con que un merge de pedido llega a main en una de las formas que escribe la plataforma, para que owner-cost.js saque de él el número y la rama"
     },
     {
       "file": "scripts/tests/owner-cost.test.js",
       "form": "pr-number",
-      "value": "PR 412",
+      "value": "PR 905",
       "reason": "un dato de la prueba: el asunto con que un merge de pedido llega a main en una de las formas que escribe la plataforma, para que owner-cost.js saque de él el número y la rama"
     }
   ]
