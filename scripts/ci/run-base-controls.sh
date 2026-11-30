@@ -35,6 +35,8 @@
 #     no ve porque los vuelve a los dos. Límites conocidos: una excepción escrita en el código mismo de un control no se
 #     separa así (el código se vuelve entero, no de a un archivo); y sacar una excepción de la lista junto con el código
 #     que ya no la necesita puede frenar y pedir la constancia;
+#   · una lista de interruptores con «sign_on_change: "turns-off"» (la de las variables) pide la constancia sólo si
+#     cambia una entrada que apaga un control: se suma, cambia, pasa de configuración a «apaga» o se saca una que apagaba;
 #   · borrar una regla o un workflow que la base tiene es un aflojamiento;
 #   · borrar o cambiar una constancia del dueño que el ancestro tiene (un archivo de una carpeta de constancias, o un
 #     renglón de un registro .jsonl) pide la constancia del dueño, como una regla con «sign_on_change»: se compara lo que
@@ -271,6 +273,28 @@ const isOptional = (r) => typeof r === 'object' && r !== null && r.optional === 
 // una regla que ninguna pasada lee (un modo que sólo mira la máquina, como el alcance del portón): con «sign_on_change» su
 // cambio pide la constancia aunque la base y el pedido pasen
 const signsOnChange = (r) => typeof r === 'object' && r !== null && r.sign_on_change === true;
+// una lista de interruptores (`{ entradas: [{ nombre, apagan, firma, clase }] }`) con «sign_on_change: "turns-off"»: pide la
+// constancia sólo si cambia una entrada que apaga un control —se suma, cambia, pasa de configuración a «apaga» o se saca
+// una que apagaba—. Una variable de configuración entra sin firma: con la firma en cada cambio, cada pedido que traía
+// main perdía la suya aunque sólo sumara configuración. Una lista que no se lee de un lado firma, como si apagara
+const signsOnTurnOff = (r) => typeof r === 'object' && r !== null && r.sign_on_change === 'turns-off';
+const turnsOff = (e) => !!e && ((Array.isArray(e.apagan) && e.apagan.length > 0) || e.firma === true || (typeof e.clase === 'string' && e.clase !== 'configuracion'));
+function switchesChangeTurnOff(before, after) {
+  const entries = (text) => {
+    if (text === null) return new Map();
+    const j = JSON.parse(text);
+    if (!j || !Array.isArray(j.entradas)) throw new Error('sin «entradas»');
+    return new Map(j.entradas.map((e) => [e && e.nombre, e]));
+  };
+  let a;
+  let b;
+  try { a = entries(before); b = entries(after); } catch (_e) { return true; }
+  for (const n of new Set([...a.keys(), ...b.keys()])) {
+    if (JSON.stringify(a.get(n)) === JSON.stringify(b.get(n))) continue;
+    if (turnsOff(a.get(n)) || turnsOff(b.get(n))) return true;
+  }
+  return false;
+}
 const approvalFiles = (inv) => [].concat(inv.approvals || []).filter((x) => typeof x === 'string' && x);
 
 // ── el inventario ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -393,13 +417,18 @@ function resolveInventory(root, rev, inv) {
   const owner = new Map();
   const rules = new Set();
   const signOnChange = new Set();
+  const signOnTurnOff = new Set();
   const add = (p, who) => { if (!p) return; rules.add(p); if (!owner.has(p)) owner.set(p, who); };
   add(inv.hook, 'el pre-commit');
   add(INVENTORY, 'el inventario');
   const scripts = inv.controls.map((c) => c.script).filter(Boolean);
   for (const c of inv.controls) {
     add(c.script, `control ${c.name}`);
-    for (const r of c.rules || []) { add(asPath(r), `control ${c.name}`); if (signsOnChange(r) && asPath(r)) signOnChange.add(asPath(r)); }
+    for (const r of c.rules || []) {
+      add(asPath(r), `control ${c.name}`);
+      if (signsOnChange(r) && asPath(r)) signOnChange.add(asPath(r));
+      if (signsOnTurnOff(r) && asPath(r)) signOnTurnOff.add(asPath(r));
+    }
   }
   const closure = codeClosure(root, rev, [inv.hook, ...scripts]);
   for (const f of closure) add(f, 'código que corre un control');
@@ -409,7 +438,7 @@ function resolveInventory(root, rev, inv) {
   if (hookText !== null) for (const p of scriptsCalledByHook(hookText)) add(p, 'el pre-commit');
   const workflows = (inv.workflows || []).filter((w) => w && w.path);
   for (const w of workflows) if (!owner.has(w.path)) owner.set(w.path, 'workflow');
-  return { rules, owner, closure, workflows, signOnChange };
+  return { rules, owner, closure, workflows, signOnChange, signOnTurnOff };
 }
 
 /**
@@ -880,7 +909,7 @@ function analyze() {
   if (read.missing) notRun(`la base ${short(base)} no trae ${INVENTORY}: no sé qué controles correr desde ella`);
   if (read.error) notRun(`el inventario de la base (${INVENTORY}) no se lee: ${read.error}`);
   const inv = read.inv;
-  const { rules, owner, workflows, signOnChange } = resolveInventory(root, base, inv);
+  const { rules, owner, workflows, signOnChange, signOnTurnOff } = resolveInventory(root, base, inv);
   // la copia que delega en el gancho público (delegatesUnnamed): su llamada se lee como texto, así que cambiarla pide la
   // constancia del dueño aunque la base y el pedido pasen. También la del pedido que empieza a delegar: con la
   // declaración de la base, podría sumar una delegación que nunca corre y sacar un control en el mismo pedido
@@ -907,6 +936,8 @@ function analyze() {
   changed.sort();
   // la constancia ancla lo que el dueño ve en su rama: el pedido, no el merge que arma GitHub
   const signedRev = prHead || tip;
+  // una lista de interruptores firma sólo si el pedido cambia una entrada que apaga un control (signsOnTurnOff)
+  for (const p of changed) if (signOnTurnOff.has(p) && switchesChangeTurnOff(show(root, mb, p), show(root, signedRev, p))) signOnChange.add(p);
   const entries = changed.map((p) => ({ path: p, blob: blobOf(root, signedRev, p) || 'borrado' }));
   // con la mezcla, la firma ancla lo del pedido y se mide lo mezclado: si en una regla difieren (main la cambió o la
   // renombró también), lo firmado no sería lo medido, y la constancia serviría después para otra cosa. Ahí no se firma
