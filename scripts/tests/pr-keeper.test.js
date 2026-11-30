@@ -1,0 +1,241 @@
+'use strict';
+// pr-keeper.test.js — el cuidador de pedidos (scripts/tools/pr-keeper.js), y cómo lo leen el aviso de arranque, el turno
+// de la coordinadora y `coordination.js pr-wait`. Casas y árboles temporales; la lectura de la plataforma se inyecta, y la
+// prueba de punta a punta usa el GitHub de juguete (scripts/tests/lib/fake-gh.js). Nunca la casa real ni pedidos reales.
+// stable-data: cada fecha es «ahora» o «ahora menos N minutos», la misma cuenta que hace el cuidador con su reloj; el
+// resultado no depende del día en que corre.
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const KEEPER = path.join(ROOT, 'scripts', 'tools', 'pr-keeper.js');
+const FAKE_GH = path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-gh.js');
+const K = require(KEEPER);
+const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+
+const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
+const REPO = 'acme/harness';
+
+/** Un mundo: casa temporal y árbol con un solo repo del arnés, en GitHub (los cuatro lugares lo nombran). */
+function mundo() {
+  const home = tmp('prk-home-');
+  const tree = tmp('prk-tree-');
+  fs.writeFileSync(path.join(tree, 'team-repos.json'), JSON.stringify({ version: 1, ...Object.fromEntries(['public', 'profile', 'operations', 'maintainers'].map((k) => [k, { platform: 'github', org: 'acme', repo: 'harness' }])) }));
+  return { home, tree };
+}
+
+/** Un pedido como lo deja la lista de la capa de plataforma. */
+const pr = (n, o = {}) => ({ number: n, draft: false, autoComplete: false, inQueue: false, mergeState: 'clean', mergeStatus: 'CLEAN',
+  ciState: 'SUCCESS', sourceBranch: `wt/${n}`, sourceCommit: 'a'.repeat(40), baseBranch: 'main', title: `pedido ${n}`, author: 'alguien', ...o });
+
+/** La lectura de fondo de mentira: deja la foto que dejaría la de verdad. */
+const conFoto = (w, prs, ok = true) => async () => {
+  fs.mkdirSync(stateDir(w.home), { recursive: true });
+  fs.writeFileSync(path.join(stateDir(w.home), 'stuck-prs-photo.json'), JSON.stringify({ at: new Date().toISOString(), repos: [REPO],
+    lecturas: { [REPO]: ok ? { ok: true, value: prs } : { ok: false, reason: 'no_medido', detail: 'la red' } } }));
+};
+const sinLeer = async () => { throw new Error('no debía leer'); };
+
+/** Un cuidador vivo en la casa: este mismo proceso, latiendo recién. */
+function cuidadorVivo(w, extra = {}) {
+  fs.mkdirSync(K.dirDe(w.home), { recursive: true });
+  fs.writeFileSync(path.join(K.dirDe(w.home), 'keeper.json'), JSON.stringify({ pid: process.pid, interval: 540, beatAt: new Date().toISOString(), ...extra }));
+}
+
+test('PrKeeper_Pass_WritesOneStatePerOpenPr', async () => {
+  const w = mundo();
+  const r = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(7), pr(8, { draft: true })]), readOne: sinLeer });
+  assert.ok(r.ok, r.problems.join(' · '));
+  assert.strictEqual(r.open, 2);
+  const e = JSON.parse(fs.readFileSync(K.archivoDe(w.home, REPO, 7), 'utf8'));
+  assert.strictEqual(e.state, 'open');
+  assert.strictEqual(e.head, 'a'.repeat(40));
+  assert.deepStrictEqual(e.causes, []);
+});
+
+test('PrKeeper_Notices_OncePerPrCauseAndHead', async () => {
+  const w = mundo();
+  const choca = [pr(7, { mergeState: 'conflict', ciState: 'FAILURE' })];
+  const r1 = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, choca), readOne: sinLeer });
+  assert.strictEqual(r1.notices, 2);
+  const lineas = K.takeNotices({ home: w.home });
+  assert.strictEqual(lineas.length, 2, lineas.join('\n'));
+  assert.match(lineas[0], /pedido 7 \(harness\) choca con su destino: traé main a su rama y resolvé el choque · wt\/7$/);
+  assert.match(lineas[1], /pedido 7 \(harness\) tiene sus comprobaciones en rojo: mirá qué comprobación falló en su punta · wt\/7$/);
+  // la misma causa con la misma punta no se repite
+  const r2 = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, choca), readOne: sinLeer });
+  assert.strictEqual(r2.notices, 0);
+  assert.deepStrictEqual(K.takeNotices({ home: w.home }), []);
+  // con una punta nueva y la misma causa, es otra noticia
+  const r3 = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(7, { mergeState: 'conflict', sourceCommit: 'b'.repeat(40) })]), readOne: sinLeer });
+  assert.strictEqual(r3.notices, 1);
+});
+
+test('PrKeeper_Notices_BehindAndCodeql', async () => {
+  const w = mundo();
+  await K.pass({ home: w.home, tree: w.tree, readOne: sinLeer,
+    refresh: conFoto(w, [pr(9, { mergeStatus: 'BEHIND', codeScanning: { estado: 'rojo', motivo: 'una alerta abierta' } })]) });
+  const lineas = K.takeNotices({ home: w.home });
+  assert.match(lineas[0], /pedido 9 \(harness\) le falta lo último de su destino: traé main a su rama · wt\/9$/);
+  assert.match(lineas[1], /pedido 9 \(harness\) tiene su análisis de seguridad en rojo \(una alerta abierta\)/);
+});
+
+test('PrKeeper_DraftOrBot_NoNotice', async () => {
+  const w = mundo();
+  const r = await K.pass({ home: w.home, tree: w.tree, readOne: sinLeer, refresh: conFoto(w, [
+    pr(10, { draft: true, mergeState: 'conflict' }), pr(11, { author: 'dependabot[bot]', ciState: 'FAILURE' })]) });
+  assert.strictEqual(r.notices, 0);
+});
+
+test('PrKeeper_GonePr_ReadAndRecordedMerged', async () => {
+  const w = mundo();
+  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(12)]), readOne: sinLeer });
+  const leidos = [];
+  const r = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, []),
+    readOne: async (repo, n) => { leidos.push(`${repo.org}/${repo.repo}#${n}`); return { ok: true, value: { state: 'merged', mergeCommit: 'c'.repeat(40) } }; } });
+  assert.deepStrictEqual(leidos, ['acme/harness#12']);
+  assert.strictEqual(r.closed, 1);
+  const e = JSON.parse(fs.readFileSync(K.archivoDe(w.home, REPO, 12), 'utf8'));
+  assert.strictEqual(e.state, 'merged');
+  // la próxima vuelta no lo vuelve a leer
+  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: sinLeer });
+});
+
+test('PrKeeper_GonePr_ReadFails_StaysOpenAndSaysSo', async () => {
+  const w = mundo();
+  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(13)]), readOne: sinLeer });
+  const r = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, []), readOne: async () => ({ ok: false, reason: 'red', detail: 'sin red' }) });
+  assert.strictEqual(r.ok, false);
+  assert.match(r.problems.join(' · '), /pedido 13 \(harness\): no pude leer si entró \(sin red\)/);
+  assert.strictEqual(JSON.parse(fs.readFileSync(K.archivoDe(w.home, REPO, 13), 'utf8')).state, 'open');
+});
+
+test('PrKeeper_FailedRead_NoMeasureNoChange', async () => {
+  const w = mundo();
+  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(14)]), readOne: sinLeer });
+  const r = await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [], false), readOne: sinLeer });
+  assert.strictEqual(r.ok, false);
+  assert.match(r.problems[0], /harness: la red/);
+  assert.strictEqual(JSON.parse(fs.readFileSync(K.archivoDe(w.home, REPO, 14), 'utf8')).state, 'open');
+});
+
+test('PrKeeper_Alive_NeedsLiveProcessAndRecentBeat', () => {
+  const w = mundo();
+  assert.strictEqual(K.alive({ home: w.home }), null);
+  cuidadorVivo(w);
+  assert.strictEqual(K.alive({ home: w.home }).pid, process.pid);
+  assert.strictEqual(K.alive({ home: w.home, vivo: () => false }), null, 'proceso muerto');
+  cuidadorVivo(w, { beatAt: new Date(Date.now() - 30 * 60000).toISOString() });
+  assert.strictEqual(K.alive({ home: w.home }), null, 'latido de hace 30 min con vueltas de 9');
+});
+
+test('PrKeeper_PrState_OnlyFromALiveKeeperThatSawItRecently', async () => {
+  const w = mundo();
+  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(15)]), readOne: sinLeer });
+  assert.strictEqual(K.prState({ home: w.home, repo: REPO, number: 15 }), null, 'sin cuidador vivo');
+  cuidadorVivo(w);
+  assert.strictEqual(K.prState({ home: w.home, repo: REPO, number: 15 }).state, 'open');
+  assert.strictEqual(K.prState({ home: w.home, repo: REPO, number: 99 }), null, 'uno que no mira');
+  assert.strictEqual(K.prState({ home: w.home, repo: REPO, number: 15, now: Date.now() + 40 * 60000, vivo: () => true }), null, 'visto hace demasiado');
+});
+
+test('PrKeeper_Run_OnePerMachine', async () => {
+  const w = mundo();
+  cuidadorVivo(w, { pid: process.ppid });
+  const r = await K.run({ home: w.home, vuelta: async () => { throw new Error('no debía dar vueltas'); }, coordinadora: () => true, vueltas: 1 });
+  assert.match(r.text, new RegExp(`ya hay un cuidador en esta máquina \\(proceso ${process.ppid}\\)`));
+});
+
+test('PrKeeper_Run_EndsAfterThreePassesWithoutCoordinator', async () => {
+  const w = mundo();
+  let n = 0;
+  const r = await K.run({ home: w.home, intervalo: 1, sleep: async () => {}, coordinadora: () => false,
+    vuelta: async () => { n += 1; return { ok: true, problems: [], open: 0, notices: 0 }; } });
+  assert.strictEqual(n, 3);
+  assert.match(r.text, /sin coordinadora confirmada en 3 vueltas seguidas/);
+  assert.strictEqual(K.alive({ home: w.home }), null, 'al terminar suelta su latido');
+});
+
+test('PrKeeper_PrWait_UsesTheKeeperAndNeverTheNetwork', async () => {
+  const vistos = ['open', 'merged'];
+  const r = await C.prWait({ rest: [], repo: REPO, number: '15', interval: '1' }, {
+    cuidador: () => ({ state: vistos.shift() }), leer: async () => { throw new Error('no debía leer'); },
+    codeChanged: () => false, sleep: async () => {} });
+  assert.deepStrictEqual(r, { code: 0, text: 'merged' });
+});
+
+test('PrKeeper_PrWait_WithoutKeeper_ReadsAsBefore', async () => {
+  let lecturas = 0;
+  const r = await C.prWait({ rest: [], repo: REPO, number: '15', interval: '1' }, {
+    cuidador: () => null, leer: async () => { lecturas += 1; return { ok: true, value: { state: 'closed' } }; },
+    codeChanged: () => false, sleep: async () => {} });
+  assert.deepStrictEqual(r, { code: 0, text: 'closed' });
+  assert.strictEqual(lecturas, 1);
+});
+
+test('PrKeeper_CoordinatorTurn_NoticesOnceAndLaunchCommand', async () => {
+  const w = mundo();
+  await K.pass({ home: w.home, tree: w.tree, refresh: conFoto(w, [pr(16, { mergeState: 'conflict' })]), readOne: sinLeer });
+  const problemas = [];
+  const l1 = C.keeperLines({ home: w.home, arnes: w.tree }, problemas);
+  assert.deepStrictEqual(problemas, []);
+  assert.match(l1[0], /^Coordinación: pedido 16 \(harness\) choca con su destino/);
+  assert.match(l1[1], /^Coordinación: el cuidador de pedidos no corre: lanzalo de fondo con node ".*pr-keeper\.js" run$/);
+  cuidadorVivo(w);
+  assert.deepStrictEqual(C.keeperLines({ home: w.home, arnes: w.tree }, problemas), [], 'ya avisado y el cuidador corre');
+});
+
+test('PrKeeper_RequeueRule_NeverForAPrThatNeverAskedToEnter', () => {
+  // el re-encolado que conserva el cuidador (decisión del 30/11): sólo uno que ya pidió entrar
+  const SPN = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js'));
+  const repos = [{ platform: 'github', org: 'acme', repo: 'harness' }];
+  const listo = { reviewDecision: 'APPROVED', mergeStatus: 'CLEAN', ciState: 'SUCCESS', nodeId: 'PR_x', headCommittedAt: '2026-11-30T10:00:00Z' };
+  const nunca = SPN.paraReencolar(repos, { [REPO]: { ok: true, value: [pr(17, { ...listo, lastQueueDrop: null, autoComplete: false })] } });
+  assert.deepStrictEqual(nunca.encolar, [], 'nunca pidió entrar: no se encola');
+  const pidio = SPN.paraReencolar(repos, { [REPO]: { ok: true, value: [pr(18, { ...listo, autoComplete: true, autoMergeSince: '2026-11-30T09:00:00Z' })] } });
+  assert.deepStrictEqual(pidio.encolar.map((e) => e.number), [18], 'tenía auto-merge antes del empuje: vuelve');
+});
+
+test('PrKeeper_Once_EndToEnd_WithToyGithub', () => {
+  const w = mundo();
+  const gh = path.join(tmp('prk-gh-'), 'estado.json');
+  fs.writeFileSync(gh, JSON.stringify({ pulls: { [REPO]: [{ number: 21, state: 'open', title: 'choca', head: { ref: 'wt/21', sha: 'd'.repeat(40) },
+    base: { repo: { full_name: REPO } }, user: { login: 'alguien', type: 'User' }, mergeable: false, mergeable_state: 'dirty', created_at: '2026-11-30T10:00:00Z' }] } }));
+  const env = { PATH: process.env.PATH, HOME: w.home, TYCON_TREE: w.tree, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: gh, TYCON_PROFILE: '0',
+    GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+  const r = spawnSync(process.execPath, [KEEPER, 'once'], { env, encoding: 'utf8', timeout: 60000 });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /1 abiertos, 0 cerrados, 1 avisos nuevos/, r.stdout);
+  const e = JSON.parse(fs.readFileSync(K.archivoDe(w.home, REPO, 21), 'utf8'));
+  assert.deepStrictEqual(e.causes, ['conflict']);
+});
+
+test('PrKeeper_StartupNotice_UsesTheKeeperPhotoWithoutNetwork', () => {
+  const w = mundo();
+  cuidadorVivo(w);
+  const hace15 = new Date(Date.now() - 15 * 60000).toISOString();
+  fs.writeFileSync(path.join(stateDir(w.home), 'stuck-prs-photo.json'), JSON.stringify({ at: hace15, repos: [REPO], lecturas: { [REPO]: { ok: true, value: [] } } }));
+  for (const f of ['outside-contributions.json', 'main-security-alerts.json']) {
+    fs.writeFileSync(path.join(stateDir(w.home), f), JSON.stringify(f.startsWith('outside')
+      ? { at: new Date().toISOString(), repo: REPO, medicion: { ok: true, prs: [], issues: [], capped: false } } : { at: new Date().toISOString(), lecturas: {} }));
+  }
+  const cwd = tmp('prk-repo-');
+  spawnSync('git', ['init', '-q', cwd]);
+  spawnSync('git', ['-C', cwd, 'remote', 'add', 'origin', 'https://github.com/acme/harness.git']);
+  // un gh que falla si lo llaman: el arranque no tiene que salir a la red
+  const gh = path.join(tmp('prk-gh-'), 'estado.json');
+  fs.writeFileSync(gh, JSON.stringify({ fail: { 'POST graphql': { status: 500, message: 'no debía salir a la red' } } }));
+  const env = { PATH: process.env.PATH, HOME: w.home, TYCON_TREE: w.tree, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: gh, TYCON_PROFILE: '0',
+    TYCON_HARNESS_IDENTITIES: 'https://github.com/acme/harness', GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' };
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js')], { input: JSON.stringify({ source: 'startup', cwd }), env, encoding: 'utf8', timeout: 30000 });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /pedidos trabados: con la lectura del cuidador de hace 15 min/, r.stdout);
+  assert.doesNotMatch(r.stdout, /no medido/, r.stdout);
+  assert.ok(!fs.existsSync(path.join(stateDir(w.home), 'stuck-prs-refresh.lock')), 'no lanza la lectura de fondo');
+});

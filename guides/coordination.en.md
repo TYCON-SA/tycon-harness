@@ -610,6 +610,28 @@ box: if the coordinator passes it too, one click is good, and the extra one expi
 Requests to the public repo go in through its queue. The private repo's requests start as drafts, and the coordinator
 publishes them in order, once their public pair is in.
 
+### The pull request keeper
+
+An open request is watched by the machine's keeper (`scripts/tools/pr-keeper.js`), not by a session that happens to
+remember. There is one process per machine: the confirmed coordinator launches it in the background with
+`node <harness>/scripts/tools/pr-keeper.js run`, and its turn shows that command while it is not running. It stops on
+its own after three passes in a row without a confirmed, live coordinator. `pr-keeper.js status` says whether it runs
+and what it sees on each request.
+
+- **One reading.** Every 9 minutes it reads the open requests of the harness repos, once for all of them, and keeps one
+  state per request in `~/.tycon/state/pr-keeper/`. With the keeper alive, the startup notice and the coordinator's
+  turn use that reading and do not go to the network. `pr-wait --number` waits until the keeper sees the request
+  closed. Without a live keeper, all three read as before.
+- **What it reports.** A request that conflicts with its target, that is behind its target, whose checks are red, or
+  whose security analysis is red. Each notice says what to do and is reported once per request, cause
+  and head. It reaches the coordinator's turn. Queue drops and ready requests nobody queued are reported as before.
+- **It does not queue or merge.** It keeps the existing requeue: once per head, a request that had already asked to go
+  in (it dropped out of the queue or had auto-merge) and was left out after a push goes back into the queue if it is
+  approved, clean and green. A request that never asked to go in is never queued: queuing it for the first time is the
+  coordinator's job.
+- **Phase 1.** It watches and reports; it does not push yet. Bringing main in on its own and rerunning a flaky red come
+  later.
+
 ## The owner's signatures
 
 A task or a message between sessions signs nothing, even if it says «aprobado». The owner signs in the permission window;
