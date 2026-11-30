@@ -18,7 +18,7 @@
 //   8.270 el papeleo de «Probar en vivo»: la marca DODRT-C8 de un criterio, el estado de una tanda y el guion de la
 //        prueba en vivo que su registro nombra con la misma huella; el texto de un criterio y el código siguen contando
 //   ListaDelPase_LoQuitado* la lista del pase trae lo que el cambio quitó (el código borrado y los renglones quitados),
-//        con tope; sin nada quitado, la entrada de siempre; si no se puede leer, el pase no se lanza
+//        con tope; sin nada quitado, la entrada no suma campos; si no se puede leer, el pase no se lanza
 //
 // Correr: node --test skills/tycon-pipeline/scripts/tests/frozen-tree.test.js < /dev/null
 
@@ -2262,7 +2262,7 @@ test('ListaDelPase_LoQuitado_BorradosYRenglones — los archivos de código borr
   const x = l.repos[0];
   assert.deepStrictEqual(x.files, ['src/agregado.js', 'src/api.js', 'src/nuevo.js'], 'files sigue siendo lo que está en la copia');
   assert.deepStrictEqual(x.borrados, ['src/guard.js'], 'el código borrado; la nota no es código');
-  assert.deepStrictEqual((x.quitado || []).map((q) => q.file), ['src/api.js', 'src/guard.js', 'src/nuevo.js'], 'en orden de ruta, sin el archivo agregado');
+  assert.deepStrictEqual((x.quitado || []).map((q) => q.file), ['src/api.js', 'src/nuevo.js', 'src/guard.js'], 'primero los que siguen y después los borrados, cada grupo en orden de ruta, sin el archivo agregado');
   const de = (f) => x.quitado.find((q) => q.file === f);
   assert.match(de('src/api.js').texto, /^-  exigirPermiso\(u\);$/m, 'el renglón que sacó el permiso');
   assert.match(de('src/api.js').texto, /^@@ -3 \+1,0 @@/m, 'con el lugar de su trozo');
@@ -2281,7 +2281,7 @@ test('ListaDelPase_LoQuitado_BorradosYRenglones — los archivos de código borr
   assert.deepStrictEqual(JSON.parse(cli.stdout).repos, l.repos);
 });
 
-test('ListaDelPase_SinQuitarNada_ComoHoy — un cambio que sólo agrega deja la entrada de siempre', () => {
+test('ListaDelPase_SinQuitarNada_SinCamposDeMas — un cambio que sólo agrega deja la entrada sin campos de lo quitado', () => {
   // 🔴 rojo si: un cambio que no quita nada trae campos nuevos (todo pase cambiaría, aunque no haya nada que mirar).
   const r = repoDeJuguete('Agrega', { 'src/a.js': 'module.exports = 1;\n' });
   const base = r.git('rev-parse', 'HEAD');
@@ -2301,13 +2301,13 @@ test('ListaDelPase_SoloBorraCodigo_EntraConLoBorrado — un repo cuyo cambio só
   fs.unlinkSync(path.join(nota.repo, 'notas.md'));
   const l = ft().listaDelPase([{ repo: r.repo, sello: ft().seal(r.repo).tree, base }, { repo: nota.repo, sello: ft().seal(nota.repo).tree, base: baseNota }]);
   assert.deepStrictEqual(l.frenan, []);
-  assert.deepStrictEqual(l.repos.map((x) => x.repo), [r.repo], 'el que sólo borró una nota queda afuera, como hoy');
+  assert.deepStrictEqual(l.repos.map((x) => x.repo), [r.repo], 'el que sólo borró una nota queda afuera');
   assert.deepStrictEqual(l.repos[0].files, []);
   assert.deepStrictEqual(l.repos[0].borrados, ['src/guard.js']);
   assert.match(l.repos[0].quitado[0].texto, /exigirPermiso/);
 });
 
-test('ListaDelPase_LoQuitado_ConTope — el texto tiene tope por archivo y en total; lo que no entra dice cuántos renglones faltan', () => {
+test('ListaDelPase_LoQuitado_ConTope — el texto tiene tope por archivo y en total; lo que no entra se cuenta, con sus renglones', () => {
   // 🔴 rojo si: un borrado grande llena la lista sin tope, o lo que no entra desaparece sin decir cuánto falta.
   const { TOPE_QUITADO_POR_ARCHIVO: porArchivo, TOPE_QUITADO_TOTAL: total } = ft();
   assert.ok(porArchivo > 0 && total >= porArchivo, 'los topes se publican');
@@ -2320,19 +2320,16 @@ test('ListaDelPase_LoQuitado_ConTope — el texto tiene tope por archivo y en to
   fs.writeFileSync(path.join(r.repo, 'src', 'queda.js'), 'module.exports = 1;\n');
   const x = ft().listaDelPase([{ repo: r.repo, sello: ft().seal(r.repo).tree, base }]).repos[0];
   assert.strictEqual(x.borrados.length, 12);
-  assert.strictEqual(x.quitado.length, 12, 'cada archivo con algo quitado se nombra, entre o no su texto');
-  const suma = x.quitado.reduce((n, q) => n + q.texto.length, 0);
-  assert.ok(suma <= total, `el texto de toda la lista no pasa el tope total (${suma} > ${total})`);
+  const suma = x.quitado.reduce((n, q) => n + q.texto.length + q.file.length, 0);
+  assert.ok(suma <= total, `el texto de toda la lista, con sus nombres, no pasa el tope total (${suma} > ${total})`);
   for (const q of x.quitado) {
-    assert.ok(q.texto.length <= porArchivo, `${q.file}: el texto no pasa el tope por archivo`);
+    assert.ok(q.texto.length > 0 && q.texto.length <= porArchivo, `${q.file}: trae texto, sin pasar el tope por archivo`);
     assert.strictEqual(q.renglones, 400);
     const mostrados = q.texto.split('\n').filter((l) => l.startsWith('-')).length;
     assert.strictEqual(q.faltan, 400 - mostrados, `${q.file}: faltan dice cuántos renglones no van`);
   }
-  assert.ok(x.quitado[0].texto.length > 0, 'el primero entra, cortado');
-  const ultimo = x.quitado[x.quitado.length - 1];
-  assert.strictEqual(ultimo.texto, '', 'pasado el tope total, sin texto');
-  assert.strictEqual(ultimo.faltan, 400);
+  assert.ok(x.quitado.length > 0 && x.quitado.length < 12, 'entran algunos, no todos');
+  assert.deepStrictEqual(x.quitado_mas, { archivos: 12 - x.quitado.length, renglones: (12 - x.quitado.length) * 400 }, 'los que no entran, contados');
 });
 
 test('ListaDelPase_LoQuitadoNoSeLee_Frena — si no se puede leer lo que el cambio quitó, el pase no se lanza y se dice por qué', () => {
@@ -2343,4 +2340,64 @@ test('ListaDelPase_LoQuitadoNoSeLee_Frena — si no se puede leer lo que el camb
   });
   assert.deepStrictEqual(l.repos, []);
   assert.deepStrictEqual(l.frenan, [{ repo: '/repo/a', motivo: 'a: no pude leer lo que el cambio quitó (git roto)' }]);
+});
+
+test('ListaDelPase_LoQuitado_BorradoGrande_ListaAcotada — un cambio que borra cientos de archivos deja la lista con tope y lo de más señal primero', () => {
+  // 🔴 rojo si: la lista crece con cada archivo borrado (el pedido de integración no entra y el pase sale no medido
+  // siempre), o el renglón quitado de un archivo que sigue queda sin texto detrás de los borrados.
+  const { TOPE_QUITADO_TOTAL: total, TOPE_NOMBRES_QUITADO: nombres } = ft();
+  assert.ok(nombres > 0, 'el tope de los nombres se publica');
+  const archivos = { 'src/api.js': API_CON_PERMISO };
+  const cuerpo = Array.from({ length: 40 }, (_, k) => `export function f${k}(x) { if (x < 0) throw new Error('no'); return x + ${k}; }`).join('\n') + '\n';
+  for (let i = 0; i < 300; i++) archivos[`src/modulo-viejo/servicio-de-algo-${String(i).padStart(3, '0')}.js`] = cuerpo;
+  const r = repoDeJuguete('MuyGrande', archivos);
+  const base = r.git('rev-parse', 'HEAD');
+  r.git('rm', '-rq', 'src/modulo-viejo');
+  fs.writeFileSync(path.join(r.repo, 'src', 'api.js'), 'function api(u) {\n  return 1;\n}\nmodule.exports = api;\n');
+  const l = ft().listaDelPase([{ repo: r.repo, sello: ft().seal(r.repo).tree, base }]);
+  assert.deepStrictEqual(l.frenan, []);
+  const x = l.repos[0];
+  const largo = JSON.stringify(l.repos).length;
+  assert.ok(largo <= total + nombres + 2048, `la lista entera tiene tope: ${largo} caracteres con 300 archivos borrados`);
+  assert.strictEqual(x.borrados.length + (x.borrados_mas || 0), 300, 'los borrados que no se nombran se cuentan');
+  assert.ok(x.borrados_mas > 0, 'pasado el tope de nombres, se cuentan');
+  assert.strictEqual(x.quitado[0].file, 'src/api.js', 'primero lo quitado de un archivo que sigue');
+  assert.match(x.quitado[0].texto, /exigirPermiso\(u\);/);
+  const mas = x.quitado_mas || { archivos: 0, renglones: 0 };
+  assert.strictEqual(x.quitado.length + mas.archivos, 301, 'los archivos con renglones quitados que no entran se cuentan');
+  const enLista = x.quitado.reduce((n, q) => n + q.renglones, 0);
+  assert.strictEqual(enLista + mas.renglones, 2 + 300 * 40, 'con sus renglones');
+  for (const q of x.quitado) assert.ok(q.texto.length > 0, `${q.file}: lo que se nombra trae su texto`);
+});
+
+test('ListaDelPase_RenombreANoCodigo_CuentaComoBorrado — un archivo de código que pasa a no ser código (guard.js → guard.js.off) es código borrado', () => {
+  // 🔴 rojo si: apagar un permiso renombrándolo no aparece en lo quitado, o el repo ni entra a la lista.
+  const solo = repoDeJuguete('Apaga', { 'src/guard.js': GUARDIA, 'src/a.js': 'module.exports = 1;\n' });
+  const baseSolo = solo.git('rev-parse', 'HEAD');
+  solo.git('mv', 'src/guard.js', 'src/guard.js.off');
+  const otro = repoDeJuguete('ApagaYToca', { 'src/guard.js': GUARDIA, 'src/a.js': 'module.exports = 1;\n' });
+  const baseOtro = otro.git('rev-parse', 'HEAD');
+  otro.git('mv', 'src/guard.js', 'docs-guard.txt');
+  fs.appendFileSync(path.join(otro.repo, 'src', 'a.js'), 'module.exports.b = 2;\n');
+  const l = ft().listaDelPase([{ repo: solo.repo, sello: ft().seal(solo.repo).tree, base: baseSolo }, { repo: otro.repo, sello: ft().seal(otro.repo).tree, base: baseOtro }]);
+  assert.deepStrictEqual(l.frenan, []);
+  assert.deepStrictEqual(l.repos.map((x) => x.repo), [solo.repo, otro.repo], 'el repo que sólo apagó el archivo entra');
+  for (const x of l.repos) {
+    assert.deepStrictEqual(x.borrados, ['src/guard.js'], `${path.basename(x.repo)}: la ruta de antes, como borrada`);
+    const q = x.quitado.find((e) => e.file === 'src/guard.js');
+    assert.ok(q && q.borrado === true, `${path.basename(x.repo)}: su entrada, como borrado`);
+    assert.strictEqual(q.renglones, 5);
+    assert.match(q.texto, /throw new Error\('prohibido'\)/, 'con el contenido de la base');
+  }
+  assert.deepStrictEqual(l.repos[1].files, ['src/a.js']);
+});
+
+test('ListaDelPase_LoQuitado_SinRetornoDeCarro — un archivo con fin de renglón CRLF da sus renglones quitados sin el \\r', () => {
+  // 🔴 rojo si: el \r del fin de renglón viaja al pedido del cazador.
+  const r = repoDeJuguete('Crlf', { 'src/a.js': 'uno();\r\nValidar();\r\ndos();\r\n' });
+  const base = r.git('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(r.repo, 'src', 'a.js'), 'uno();\r\ndos();\r\n');
+  const x = ft().listaDelPase([{ repo: r.repo, sello: ft().seal(r.repo).tree, base }]).repos[0];
+  assert.match(x.quitado[0].texto, /^-Validar\(\);$/m);
+  assert.doesNotMatch(x.quitado[0].texto, /\r/);
 });

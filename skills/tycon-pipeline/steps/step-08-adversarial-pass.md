@@ -198,9 +198,12 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/lib/frozen-tree.js lis
   primera que exista. Primero trae el remoto (`git fetch origin`), porque el pase compara contra lo último.
 - `lista-del-pase` devuelve `repos: [{ repo, base, files }]`. Son los repos con código en su cambio, cada uno con sus
   archivos de código relativos a él. Un repo sin código queda afuera, y los demás siguen.
-- Si el cambio quitó código, la entrada de ese repo suma `borrados` (los archivos de código que borró) y `quitado` (por
-  archivo, los renglones que quitó, con un tope de texto): es lo que recibe la lente de integración (§Lo que el cambio
-  quitó). Un repo cuyo cambio sólo quita código entra con `files` vacío. Si lo quitado no se puede leer, también sale 2.
+- Si el cambio quitó código, la entrada de ese repo suma `borrados` (los archivos de código que borró, o que renombró a
+  algo que no es código) y `quitado` (por archivo, los renglones que quitó): es lo que recibe la lente de integración
+  (§Lo que el cambio quitó). Lo que no entra en el tope se cuenta en `borrados_mas` y `quitado_mas`. Un repo cuyo
+  cambio sólo quita código entra con `files` vacío: lo revisa la lente de integración si otro repo de la lista tiene
+  archivos de código; si ninguno los tiene, el pase sale no medido, porque las lentes no tienen archivos que leer. Si
+  lo quitado no se puede leer, también sale 2.
 - **Sale 2 si un repo con código no tiene base** (sin remoto, sin rama principal o el `fetch` falló): el pase no se
   lanza, y cada `frenan` dice qué repo es y por qué. Un repo sin rama principal y sin código no frena.
 
@@ -275,8 +278,9 @@ repuso o la retiró a propósito. Lo que la historia o las decisiones aprobadas 
 Lo que se perdió sin reponerse es un hallazgo cuyo resumen empieza con «QUITADO:». Su verificador lo cuenta sólo si lo
 reproduce con una prueba que **pasa con la versión de la base y falla con la del cambio**: arma la versión de la base
 en su laboratorio y corre la misma prueba contra las dos. No hay agente nuevo, y las otras cinco lentes no lo reciben.
-Si el cambio no quitó nada, ningún pedido cambia. Lo que no entra en el tope de texto se nombra con sus renglones y el
-comando de git para verlo.
+Si el cambio no quitó nada, ningún pedido cambia. Lo quitado tiene tope en la lista y en el pedido, así que un borrado
+de miles de archivos no deja la lente sin poder lanzarse: primero van los renglones quitados de los archivos que siguen,
+que traen más señal, después los borrados, y lo que no entra se cuenta en un renglón con el comando de git para verlo.
 
 ## Pase no medido
 
