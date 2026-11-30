@@ -6,7 +6,7 @@
  * POR QUÉ EXISTE. Un pedido que cambia un archivo de control sin su constancia sale rojo en la CI, y recién ahí se ve el
  * comando de la firma: firma, otro empuje y otra corrida entera. Lo mismo con una rama que no trae main: la CI la mide
  * mezclada con main, y lo que main cambió después se ve en otra vuelta. Cada corrida son unos 16 trabajos en la cola de
- * GitHub, que comparten todos los pedidos.
+ * la plataforma, que comparten todos los pedidos.
  *
  * QUÉ HACE. Lo llama `git-pre-push-global.sh` después de las reglas del repo, parado en el repo, con los argumentos y la
  * entrada que git le da al gancho. Mira sólo el empuje de una rama (no una marca ni un borrado) cuya punta es el HEAD
