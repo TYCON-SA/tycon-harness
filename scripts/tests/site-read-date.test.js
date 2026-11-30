@@ -82,3 +82,24 @@ test('L4 Maquinas_LeidoDelBuzon_NoDelArmado — la hora de la lectura del buzón
   const dec = views.inicioJson({ quien: { rol: 'maintainer' }, modelo: conBuzon, ahora: T0, idioma: 'es' }).filas.find((f) => f.clave === 'declarados_por_vencer');
   assert.strictEqual(dec.leido, T0);
 });
+
+// 🔴 Falla con: una lectura del buzón que no guardó su momento (de antes de que lo guardara) diciendo «leído <ahora>»,
+// con el momento del último armado del modelo. Sin ese momento la ficha no sabe la hora: dice el día de la lectura,
+// «leído el <día>», y sin día no dice cuándo. Los declarados, que se leen en cada armado, siguen con el del modelo.
+test('L5 Maquinas_LecturaSinMomento_NoDiceAhora — sin la hora de la lectura del buzón, su día; nunca la del armado', () => {
+  const m = modelo();
+  const vieja = '2026-10-13';
+  const sinMomento = { ...m, generado: T0, corridas: { estado: 'medido', codigo: null, fecha: vieja, lista: [] }, maquinasSinConfirmar: 1 };
+  const filas = views.inicioJson({ quien: { rol: 'maintainer' }, modelo: sinMomento, ahora: T0, idioma: 'es' }).filas;
+  const maq = filas.find((f) => f.clave === 'maquinas_sin_confirmar');
+  assert.ok(maq && maq.estado === 'medido', JSON.stringify(maq));
+  assert.ok(!Number.isFinite(maq.leido), `sin la hora del armado del modelo: ${JSON.stringify(maq)}`);
+  assert.strictEqual(maq.leidoDia, vieja, 'el día de esa lectura');
+  const html = W.conMomentos(views.paginaInicio({ modelo: sinMomento, quien: { rol: 'maintainer' }, ahora: T0, idioma: 'es' }));
+  assert.ok(html.includes('leído el 13 oct 2026'), 'la ficha dice «leído el 13 oct 2026»');
+  // sin día tampoco: la ficha no dice cuándo, nunca «ahora»
+  const sinDia = views.inicioJson({ quien: { rol: 'maintainer' }, modelo: { ...sinMomento, corridas: { estado: 'medido', codigo: null, lista: [] } }, ahora: T0, idioma: 'es' }).filas.find((f) => f.clave === 'maquinas_sin_confirmar');
+  assert.ok(!Number.isFinite(sinDia.leido) && !sinDia.leidoDia, JSON.stringify(sinDia));
+  // los declarados siguen con el momento del modelo
+  assert.strictEqual(filas.find((f) => f.clave === 'declarados_por_vencer').leido, T0);
+});
