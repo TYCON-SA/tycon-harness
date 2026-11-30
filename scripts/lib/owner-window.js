@@ -1075,6 +1075,35 @@ function archivoDelPedido(firma, palabras, cwd) {
 }
 
 /**
+ * La sesión dueña de un pedido de firma sobre un archivo, si es OTRA: la fila abierta de la lista de firmas con la misma
+ * firma y el mismo archivo (su ruta real), pedida para otra sesión. `{ destino, id }` o null. Sin eso, quien repite el
+ * comando de esa fila sin `--for-session` (la coordinadora) firmaría a su propio nombre: la constancia no le serviría a la
+ * escritura de la sesión dueña y el click del dueño se gastaría para nada. No poder leer la lista no es «no hay»: sale
+ * null y el pedido sigue como siempre, sin este aviso.
+ */
+/** El texto de la negativa de `pedidoDeOtraSesion`, el mismo en el freno y en el guion. */
+const sinForSessionDeOtra = (duena) => `ese pedido es de la sesión ${duena.destino} (renglón ${duena.id}): repetí el mismo comando con --for-session ${duena.destino} al final. Sin eso la firma quedaría a nombre de esta sesión y no le serviría a la que va a escribir el archivo`;
+
+function pedidoDeOtraSesion({ firma, palabras, cwd, casa, sesion, lista, ahora = Date.now() }) {
+  const archivo = archivoDelPedido(firma, palabras, cwd);
+  if (!archivo || archivo.startsWith('sin-carpeta:')) return null;
+  let filas;
+  try { filas = require('./signature-list.js').abiertos(casa, { ...(lista || {}), ahora }).filas; } catch (_) { return null; }
+  const delArchivo = (filas || []).filter((f) => {
+    if (!f || f.tipo !== 'firma' || f.firma !== firma || !f.destino) return false;
+    let can = null;
+    try { can = canonicaDe(f.comando); } catch (_) { can = null; }
+    const suyo = can ? archivoDelPedido(firma, can.palabras, f.cwd || null) : null;
+    return Boolean(suyo) && suyo === archivo;
+  });
+  // quien corre tiene su propia fila para ese archivo: el comando le sirve, aunque otra sesión pida lo mismo
+  if (delArchivo.some((f) => f.destino === sesion)) return null;
+  // entre varias ajenas, siempre la misma: la más vieja (y el id desempata), sea cual sea el orden de la lista
+  const ajena = delArchivo.sort((a, b) => (Number(a.at) || 0) - (Number(b.at) || 0) || String(a.id).localeCompare(String(b.id)))[0];
+  return ajena ? { destino: String(ajena.destino), id: String(ajena.id) } : null;
+}
+
+/**
  * El cuadro de opciones de una firma, armado por este módulo y no por el agente (owner-approvals.js `cuadroDe`). El mismo
  * pedido da el mismo cuadro: la huella y el comando que se muestra salen de su forma canónica (`formaCanonica`), sin la
  * ruta del guion ni `--for-session`, así da igual si lo corre la sesión destino o la coordinadora y en qué orden escribió
@@ -1880,6 +1909,12 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   }
   if (destino === SIN_SESION && destino !== sesion) return negar(NO_ES_SESION, pendientes);
   paraTerminal = destino;
+  // una firma sobre un archivo que pidió otra sesión, repetida sin --for-session: se niega antes de pedir la ventana o el
+  // cuadro, con el comando que sí le sirve a la sesión dueña
+  if (guion && pedida === null && destino === sesion) {
+    const duena = pedidoDeOtraSesion({ firma: guion, palabras: can && can.palabras, cwd: evento.cwd || null, casa, sesion, lista, ahora });
+    if (duena) return negar(sinForSessionDeOtra(duena), pendientes);
+  }
   if (destino !== sesion && guion && firmaDe(guion).otherSession !== 'yes') return negar(`«${firmaDe(guion).approves}» no se corre desde la pestaña de otra sesión`, pendientes);
   // la refirma tras traer main: la dice el clasificador del guion (decisión 28); si no la comprueba, cambio de control
   let firmaGuion = guion;
@@ -2790,7 +2825,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
+module.exports = { pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 
