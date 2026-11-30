@@ -83,7 +83,7 @@ test('L4 Maquinas_LeidoDelBuzon_NoDelArmado — la hora de la lectura del buzón
   assert.strictEqual(dec.leido, T0);
 });
 
-// 🔴 Falla con: una lectura del buzón que no guardó su momento (de antes de que lo guardara) diciendo «leído <ahora>»,
+// 🔴 Falla con: una lectura del buzón sin su momento diciendo «leído <ahora>»,
 // con el momento del último armado del modelo. Sin ese momento la ficha no sabe la hora: dice el día de la lectura,
 // «leído el <día>», y sin día no dice cuándo. Los declarados, que se leen en cada armado, siguen con el del modelo.
 test('L5 Maquinas_LecturaSinMomento_NoDiceAhora — sin la hora de la lectura del buzón, su día; nunca la del armado', () => {
