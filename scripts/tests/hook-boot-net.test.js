@@ -56,8 +56,9 @@ test('T1 BootNet_EveryFrenoThatFellSilently_HasTheSameNet @story-8.159 — cada 
     const red = redDe(texto);
     assert.ok(red, `${rel}: tiene la red de arranque`);
     assert.strictEqual(red, comun, `${rel}: la red es la misma en todos (se cambia en todos a la vez)`);
-    // la red va antes que cualquier pieza propia del arnés: si la primera falta, ya tiene que estar puesta
-    const primerRequirePropio = texto.search(/require\((?!'(fs|os|path|child_process|worker_threads|crypto)'\))/);
+    // la red va antes que cualquier pieza propia del arnés: si la primera falta, ya tiene que estar puesta. La guarda del
+    // piso de Node va primero (node-floor.test.js) y atrapa su propia falta
+    const primerRequirePropio = texto.search(/require\((?!'(fs|os|path|child_process|worker_threads|crypto)'\))(?![^)]*node-floor)/);
     assert.ok(texto.indexOf(INICIO) < primerRequirePropio, `${rel}: la red va antes de cargar la primera pieza`);
   }
 });
