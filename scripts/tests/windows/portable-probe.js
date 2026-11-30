@@ -88,6 +88,8 @@ const TEST_FILES = Object.freeze({
   'pipeline-unit': 'skills/tycon-pipeline/scripts/tests/unit.test.js',
   // el conector de pedidos de trabajo: en Windows az es az.cmd y va por la consola
   'work-items-az': 'scripts/tests/work-items-az-windows.test.js',
+  // la revisión del plan: el pedido pasa el tope de la línea de comando y va por la entrada estándar
+  'review-runner-stdin': 'skills/tycon-pipeline/scripts/tests/review-runner-stdin.test.js',
 });
 const GIT_BASH = path.join(__dirname, '..', '..', 'lib', 'git-bash.js');
 const FINDER = 'scripts/lib/git-bash.js';

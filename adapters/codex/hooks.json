@@ -102,6 +102,10 @@
           },
           {
             "type": "command",
+            "command": "node ${TCG}/scripts/hooks/bmad-notice.js"
+          },
+          {
+            "type": "command",
             "command": "node ${TCG}/scripts/hooks/production-notice.js"
           },
           {

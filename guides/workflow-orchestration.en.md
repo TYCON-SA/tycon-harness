@@ -626,7 +626,11 @@ method; none of them requires BMAD.
    `status: approved`) in its header. At that moment the `on-planning-artifact` control blocks if the header does not carry
    `validacion: <path of the report, from the repo root>` and `escrito_por: <who wrote it>`, or if the report does not say
    `validado_por: <another agent>` in its header, different from whoever wrote it. BMAD's validation report
-   (`validationTarget:` on that PRD) counts as is. (The keys are read in Spanish: `estado` state, `validacion` validation, `escrito_por` written by, `validado_por` validated by.)
+   (`validationTarget:` on that PRD) counts if it carries the trace of its validation flow: `validationStepsCompleted:`
+   with its steps (`step-v-01-discovery`…) as items of the list; loose text naming a step, or the same list under
+   another key (`stepsCompleted:`), does not count. Without `validado_por:` there are no authors to compare, and the trace says
+   BMAD's flow did it, not the same agent that wrote the PRD; writing it by hand on purpose is a noted limit: the
+   control is against mistakes, not against someone trying to get around it. (The keys are read in Spanish: `estado` state, `validacion` validation, `escrito_por` written by, `validado_por` validated by.)
    If the report carries `validationTarget:`, with or without `validado_por:`, it has to be the exact path of the PRD
    from the repo root (also from `specs/`, with BMAD 6's output folder, `_bmad-output/planning-artifacts/`, or absolute
    if it lands exactly on the PRD), never by the name alone. It is compared as the disk sees it (on Mac and Windows, with
