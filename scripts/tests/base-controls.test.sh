@@ -2060,7 +2060,8 @@ done
 #        pedido que traía main perdía la suya aunque sólo sumara configuración)
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # 🔴 mutación: con el modo leído como «firma siempre», el caso de configuración pide la constancia; leído como «nunca»,
-# los tres que apagan entran sin ella
+# los tres que apagan entran sin ella. Con un nombre repetido, el lector toma la primera entrada: comparar por nombre se quedaría con la
+# última y dejaría pasar sin firma una primera que apaga; un nombre repetido firma
 t123_base() {
   make_base "$1"
   cat > "$1/docs/interruptores.json" <<'JSON'
@@ -2101,6 +2102,11 @@ R="${T}/t123e"; t123_base "${R}"
 printf 'no es json\n' > "${R}/docs/interruptores.json"; commit "${R}"
 run "${R}" "${T}/t123e.out"
 is "T123 una lista que no se lee: rojo (no se da por configuración)" "1" "${RC}"
+R="${T}/t123f"; t123_base "${R}"
+t123_set "${R}" 'j.entradas.push({nombre:"TOY_CONFIG",apagan:["0"],clase:"configuracion",firma:false}); j.entradas.push({nombre:"TOY_CONFIG",apagan:[],clase:"configuracion",firma:false})'
+run "${R}" "${T}/t123f.out"
+is "T123 un nombre repetido en la lista (el lector toma la primera, que apaga): rojo" "1" "${RC}"
+has "T123 …pide la firma del dueño" "${T}/t123f.out" "afloja un control sin la constancia del dueño: docs/interruptores.json"
 MODE="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");const r=(c.rules||[]).find(r=>r&&r.path==="scripts/lib/env-switches.json");console.log(r?String(r.sign_on_change):"falta")' "${ROOT}/scripts/ci/controls-from-base.json")"
 is "T123 el inventario real marca la lista de variables con «turns-off»" "turns-off" "${MODE}"
 

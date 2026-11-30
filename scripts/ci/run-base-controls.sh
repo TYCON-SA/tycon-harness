@@ -276,7 +276,9 @@ const signsOnChange = (r) => typeof r === 'object' && r !== null && r.sign_on_ch
 // una lista de interruptores (`{ entradas: [{ nombre, apagan, firma, clase }] }`) con «sign_on_change: "turns-off"»: pide la
 // constancia sólo si cambia una entrada que apaga un control —se suma, cambia, pasa de configuración a «apaga» o se saca
 // una que apagaba—. Una variable de configuración entra sin firma: con la firma en cada cambio, cada pedido que traía
-// main perdía la suya aunque sólo sumara configuración. Una lista que no se lee de un lado firma, como si apagara
+// main perdía la suya aunque sólo sumara configuración. Una lista que no se lee de un lado firma, como si apagara; y
+// también una con un nombre repetido: el lector (env-switches.js) toma la primera entrada, y comparar por nombre se
+// quedaría con otra
 const signsOnTurnOff = (r) => typeof r === 'object' && r !== null && r.sign_on_change === 'turns-off';
 const turnsOff = (e) => !!e && ((Array.isArray(e.apagan) && e.apagan.length > 0) || e.firma === true || (typeof e.clase === 'string' && e.clase !== 'configuracion'));
 function switchesChangeTurnOff(before, after) {
@@ -284,7 +286,13 @@ function switchesChangeTurnOff(before, after) {
     if (text === null) return new Map();
     const j = JSON.parse(text);
     if (!j || !Array.isArray(j.entradas)) throw new Error('sin «entradas»');
-    return new Map(j.entradas.map((e) => [e && e.nombre, e]));
+    const m = new Map();
+    for (const e of j.entradas) {
+      const n = e && e.nombre;
+      if (m.has(n)) throw new Error(`nombre repetido: ${n}`);
+      m.set(n, e);
+    }
+    return m;
   };
   let a;
   let b;
