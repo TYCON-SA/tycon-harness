@@ -1,5 +1,34 @@
 #!/usr/bin/env node
 'use strict';
+// ── red de arranque (8.159): un error que se le escapa a este freno (una pieza que falta, un módulo roto) no deja pasar
+// callado. Queda en hook-errors.log, que el aviso de arranque de la sesión cuenta, y se le dice a la persona. Frenar o
+// pasar no cambia: la salida 1 de antes también dejaba pasar, y un 2 ya decidido se respeta. Usa sólo módulos de Node,
+// porque la pieza que falta puede ser cualquiera del arnés. El mismo texto en cada freno (hook-boot-net.test.js).
+if (require.main === module) {
+  process.on('uncaughtException', (e) => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const nombre = path.basename(__filename);
+    const frena = process.exitCode === 2;
+    const que = String((e && e.message) || e).split('\n')[0].replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').slice(0, 300);
+    try {
+      const propia = String(process.env.TYCON_HOME || '').trim();
+      let dir = path.join(path.isAbsolute(propia) ? propia : path.join(os.homedir(), '.tycon'), 'state');
+      if (!fs.existsSync(dir)) dir = path.join(os.homedir(), '.claude', '.tycon-pipeline');
+      fs.mkdirSync(dir, { recursive: true });
+      fs.appendFileSync(path.join(dir, 'hook-errors.log'),
+        `[${new Date().toISOString()}] ${nombre} ${frena ? 'FAILED CLOSED' : 'FAILED OPEN'}: se cayó sin revisar (${que})\n`);
+    } catch (_) { /* sin dónde anotarlo, queda el aviso */ }
+    const aviso = `⚠️ TYCON ${nombre} se cayó y ${frena ? 'frenó' : 'dejó pasar sin revisar'}: ${que}. `
+      + 'Reparalo: /tycon-harness dice si el arnés quedó bien instalado.';
+    const escribio = (process.stdout.bytesWritten || 0) + (process.stdout.writableLength || 0) > 0;
+    try { if (!frena && !escribio) fs.writeSync(1, `${JSON.stringify({ systemMessage: aviso })}\n`); } catch (_) { /* queda la salida de errores */ }
+    try { fs.writeSync(2, `${aviso}\n`); } catch (_) { /* no hay otro canal */ }
+    process.exit(frena ? 2 : 0);
+  });
+}
+// ── fin de la red de arranque
 // el piso de Node: con uno viejo, este guion se vuelve a lanzar con el Node del arnés o lo dice en una línea
 if (require.main === module) { try { require('../lib/node-floor.js').guard({ hook: true }); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
 /**

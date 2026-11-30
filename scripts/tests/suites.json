@@ -5699,6 +5699,12 @@
       "requiere": []
     },
     {
+      "__nota": "un freno roto no deja pasar callado: la red de arranque de los que caían con 1 (anota y avisa) y los caminos que dejan pasar avisando, con el aviso en JSON (8.159, tanda B).",
+      "raiz": "arnes",
+      "ruta": "tests/hook-boot-net.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/public-push-guard-commit.test.js",
       "requiere": []
