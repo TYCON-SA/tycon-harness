@@ -2461,3 +2461,50 @@ test('T91 SoloLoQueAgregaElCommit_LoQueYaTeniaElArchivoNoFrena', (t) => {
   commitOn(fx, 'otro-secreto', { 'scripts/s.js': `const t = '${TOKEN}';\nconst u = '${OTRO}';\n` });
   assertBlocked(fx, guard(fx, branchLine(fx, 'otro-secreto')), { category: 'secreto', secret: [OTRO] });
 });
+
+// T92 LaVersionAnteriorSoloSiHaceFalta_ElRenglonNuevo_OtroTexto_YUnMerge
+// La versión anterior de un archivo se lee sólo si el archivo trae hallazgos: cada lectura corre el detector otra vez,
+// contra el tope de tiempo. Se descuenta primero el hallazgo cuyo renglón ya estaba igual, para que el aviso señale el
+// renglón nuevo. Un texto distinto de la misma regla no se descuenta. En un merge cuenta lo que ya traía cualquiera de
+// los padres.
+// 🔴 Falla con: leer la versión anterior de todos los archivos, señalar el renglón viejo, sacar el texto de la clave, o
+//    no mirar los dos padres de un merge.
+test('T92 LaVersionAnteriorSoloSiHaceFalta_ElRenglonNuevo_OtroTexto_YUnMerge', (t) => {
+  const fx = lab(t);
+  const RUTA = `${MACHINE_PATH}guion.sh`;
+  const OTRA = ['', 'Users', 'otro', 'proyecto', 'x.sh'].join('/');
+  git(fx.work, ['checkout', '--quiet', 'main']);
+  commitHere(fx, { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\n`, 'scripts/limpio.js': 'const a = 1;\n' }, 'ejemplo en main');
+  git(fx.work, ['push', '--quiet', 'origin', 'main']);
+  // un archivo sin hallazgos no lee su versión anterior; uno con hallazgos, sí
+  commitOn(fx, 'limpio', { 'scripts/limpio.js': 'const a = 2;\n' });
+  const limpio = guard(fx, branchLine(fx, 'limpio'));
+  assertPassed(limpio, 'un archivo limpio');
+  assert.strictEqual(limpio.json.looked.previous, 0, `leyó versiones anteriores sin hallazgos: ${limpio.all}`);
+  commitOn(fx, 'con-ruta', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 2;\n` });
+  const conRuta = guard(fx, branchLine(fx, 'con-ruta'));
+  assertPassed(conRuta, 'el archivo que ya tenía la ruta');
+  assert.strictEqual(conRuta.json.looked.previous, 1, conRuta.all);
+  // la ruta nueva arriba de la vieja: el aviso señala el renglón nuevo
+  commitOn(fx, 'arriba', { 'scripts/tests/x.test.js': `const b = '${MACHINE_PATH}otro.sh';\nconst casa = '${RUTA}';\nconst a = 1;\n` });
+  const arriba = guard(fx, branchLine(fx, 'arriba'));
+  assertBlocked(fx, arriba, { category: 'ruta-de-maquina', place: /x\.test\.js:1 /, secret: [MACHINE_PATH] });
+  assert.ok(!arriba.json.findings.some((f) => /x\.test\.js:2 /.test(f.place)), `señaló el renglón viejo: ${arriba.all}`);
+  // otro texto de la misma regla en lugar del viejo: misma cantidad, pero no es lo que ya estaba
+  commitOn(fx, 'otro-texto', { 'scripts/tests/x.test.js': `const casa = '${OTRA}';\nconst a = 1;\n` });
+  assertBlocked(fx, guard(fx, branchLine(fx, 'otro-texto')), { category: 'ruta-de-maquina', secret: [OTRA] });
+  // un merge con dos padres: lo que traen los padres no es del merge; lo que agrega la resolución, sí
+  commitOn(fx, 'lado-a', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\nconst lado = 'a';\n` });
+  commitOn(fx, 'lado-b', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\nconst lado = 'b';\n` });
+  git(fx.work, ['merge', '--quiet', '--no-ff', '--no-commit', 'lado-a'], { tolerate: true });
+  write(fx.work, 'scripts/tests/x.test.js', `const casa = '${RUTA}';\nconst a = 1;\nconst lado = 'ab';\n`);
+  git(fx.work, ['add', '-A']);
+  git(fx.work, ['commit', '--quiet', '-m', 'merge que resuelve sin agregar']);
+  assertPassed(guard(fx, branchLine(fx, 'lado-b')), 'el merge que conserva la ruta de los dos padres');
+  commitOn(fx, 'lado-c', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\nconst lado = 'c';\n` });
+  git(fx.work, ['merge', '--quiet', '--no-ff', '--no-commit', 'lado-a'], { tolerate: true });
+  write(fx.work, 'scripts/tests/x.test.js', `const casa = '${RUTA}';\nconst a = 1;\nconst lado = '${OTRA}';\n`);
+  git(fx.work, ['add', '-A']);
+  git(fx.work, ['commit', '--quiet', '-m', 'merge que agrega una ruta']);
+  assertBlocked(fx, guard(fx, branchLine(fx, 'lado-c')), { category: 'ruta-de-maquina', secret: [OTRA] });
+});
