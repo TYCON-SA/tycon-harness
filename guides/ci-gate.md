@@ -160,7 +160,9 @@ runners (macro, gate E2E, smoke-run). Para el freno local no cambia nada: la evi
 de la story es "propia" por definición. Para `done`, el arnés **proyecta** al repo de la story
 sólo `review-roster.json` y `findings.json` de la corrida (`write-findings` y el hook
 `on-advisor-run.js`), y `approvals.jsonl` (marker.js), que es lo que este portón exige; los reportes pesados de cada advisor se
-quedan donde corrió el pipeline.
+quedan donde corrió el pipeline. Viaja también el plan aprobado (`step-02-bmad-plan.md`), para quien revisa el pull
+request, retoma la story en otra máquina o la audita cerrada; el portón no lo exige. A un repo con el bloque de antes, el
+preflight le agrega sólo esa línea.
 
 **Lo que tiene que dejar viajar el `.gitignore` del repo de specs** (es el bloque canónico que el
 preflight agrega a un repo sin decisión previa; a uno que ya tiene `.advisors/` a secas sólo le
@@ -176,6 +178,7 @@ AVISA, no se lo pisa):
 !**/.advisors/pipeline-runs/*/review-roster.json
 !**/.advisors/pipeline-runs/*/findings.json
 !**/.advisors/pipeline-runs/*/approvals.jsonl
+!**/.advisors/pipeline-runs/*/step-02-bmad-plan.md
 .dashboard/
 ```
 

@@ -5988,8 +5988,9 @@ test('Proyeccion_ReportesPesados_SiguenAfuera @story-8.133 @ac-15', () => {
   fs.writeFileSync(path.join(c.runDir, 'findings.json'), '[]');
   fs.writeFileSync(path.join(c.runDir, 'approvals.jsonl'), `${lineaAp('plan')}\n`);
   const r = projectRunToStoryRepo(c.runDir, c.story);
-  assert.deepEqual([...r.copied].sort(), ['approvals.jsonl', 'findings.json', 'review-roster.json']);
-  assert.deepEqual(fs.readdirSync(c.dest).sort(), ['approvals.jsonl', 'findings.json', 'review-roster.json']);
+  // el plan aprobado viaja también (issue #2085): quien revisa, retoma o audita la story lo lee; los informes no
+  assert.deepEqual([...r.copied].sort(), ['approvals.jsonl', 'findings.json', 'review-roster.json', 'step-02-bmad-plan.md']);
+  assert.deepEqual(fs.readdirSync(c.dest).sort(), ['approvals.jsonl', 'findings.json', 'review-roster.json', 'step-02-bmad-plan.md']);
   c.limpiar();
 });
 

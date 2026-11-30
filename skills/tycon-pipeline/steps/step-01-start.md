@@ -90,7 +90,9 @@ frontmatter (`git log`) y ofrecer: **retomar** (resumen de engram, `git status`,
 - **PIPE-C2 — `.gitignore`** (no bloquea): `start` pregunta a git qué ignora y arregla solo lo aditivo, en el repo de
   trabajo y en el de la story. Sin decisión previa agrega el bloque canónico de `.advisors/` (🔴 NUNCA `.advisors/` a
   secas: anula toda negación y la evidencia de cierre deja de viajar). Con el bloque anterior al registro de
-  aprobaciones agrega sólo la línea `!**/.advisors/pipeline-runs/*/approvals.jsonl`. Si el repo ya decidió pero se traga
+  aprobaciones agrega sólo la línea `!**/.advisors/pipeline-runs/*/approvals.jsonl`, y con el anterior al plan aprobado sólo
+  `!**/.advisors/pipeline-runs/*/step-02-bmad-plan.md` (el plan viaja para quien revisa, retoma o audita la story; el
+  portón no lo exige). Si el repo ya decidió pero se traga
   lo que tiene que viajar (evidencia de cierre, `review-roster.json`, `findings.json`, `approvals.jsonl`), NO se toca:
   decir qué no viaja y que decide una persona (un repo así deja rojo al portón de CI al cerrar). Si no es repo git, no
   se toca nada y queda constancia.
