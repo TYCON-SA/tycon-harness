@@ -37,10 +37,15 @@ function repo(t, files = {}) {
   git(d, 'commit', '-q', '-m', 'inicio');
   return d;
 }
-function harness(t) {
+// Un arnés con la 7 puesta: el manifiesto fija la versión y el registro de la 7 instalada dice la suya.
+function harness(t, { fijada = '7.1.0', instalada = '7.1.0' } = {}) {
   const h = tmp(t, 'brs-harness-');
   fs.mkdirSync(path.join(h, 'skills', 'bmad', 'scripts'), { recursive: true });
   fs.writeFileSync(path.join(h, 'skills', 'bmad', 'scripts', 'setup.py'), '# doble\n');
+  fs.mkdirSync(path.join(h, 'skills', 'bmod-core-tools'), { recursive: true });
+  if (instalada) fs.writeFileSync(path.join(h, 'skills', 'bmod-core-tools', 'bmod.toml'), `[bmod]\ncode = "core-tools"\nversion = "${instalada}"\n`);
+  fs.mkdirSync(path.join(h, 'scripts', 'publishing'), { recursive: true });
+  if (fijada) fs.writeFileSync(path.join(h, 'scripts', 'publishing', 'third-party-skills.json'), JSON.stringify({ bmad7: { version: fijada, entries: [] } }));
   return h;
 }
 const SIETE = () => ({ version: '7.1.0', motivo: 'en el piloto de BMAD 7.1.0 como «prueba»', machine: 'prueba' });
@@ -59,7 +64,9 @@ function doble({ preguntas = PREGUNTAS, informe = {} } = {}) {
     if (args.includes('--list-config-questions')) return { status: 0, stdout: JSON.stringify(preguntas), stderr: '' };
     const root = args[args.indexOf('--project-root') + 1];
     fs.mkdirSync(path.join(root, '_bmad', 'custom'), { recursive: true });
-    fs.writeFileSync(path.join(root, '_bmad', 'config.toml'), '[core]\noutput_folder = "{project-root}/_bmad-output"\n');
+    const topo = (/repo_topology = "(\w+)"/.exec(respuestas || '') || [])[1];
+    const cfg = path.join(root, '_bmad', 'config.toml');
+    if (!fs.existsSync(cfg) || topo) fs.writeFileSync(cfg, `[core]\noutput_folder = "{project-root}/_bmad-output"\n\n[modules.method]\nrepo_topology = "${topo || 'monorepo'}"\n`);
     return { status: 0, stdout: JSON.stringify({ status: 'repaired', changed: true, problems: [], unmet_recommendations: [], ...informe }), stderr: '' };
   };
   return { run, calls };
@@ -181,9 +188,61 @@ test('T9 NoEsLaRaizDeUnRepo_NiLaSieteEnElArnes: sale 2 o 1 sin llamar a nada @st
   fs.mkdirSync(path.join(d, 'sub'));
   const { run, calls } = doble();
   assert.strictEqual(prepare({ repo: path.join(d, 'sub'), harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run }).code, 2);
-  const sinSiete = tmp(t, 'brs-sin7-');
+  // un arnés que fija la versión pero todavía no tiene la 7 puesta
+  const sinSiete = harness(t);
+  fs.rmSync(path.join(sinSiete, 'skills', 'bmad'), { recursive: true, force: true });
   const r = prepare({ repo: d, harnessRoot: sinSiete, decide: SIETE, uvCheck: UV_OK, run });
   assert.strictEqual(r.code, 1);
   assert.match(r.lines.join('\n'), /setup\.py/);
   assert.strictEqual(calls.length, 0);
+});
+
+test('T10 TemaCambiadoAMano_NoSePisa: el tema del orquestador sólo se reescribe si es el que dejó el arnés @story-F18-5b', (t) => {
+  const d = repo(t);
+  prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble().run });
+  const tema = path.join(d, '_bmad', 'custom', 'knowledge', TOPIC_FILE);
+  const propio = fs.readFileSync(tema, 'utf8') + '\nY en este equipo, la arquitectura la firma el líder técnico.\n';
+  fs.writeFileSync(tema, propio);
+  const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble({ preguntas: [] }).run });
+  assert.strictEqual(r.code, 0, r.lines.join('\n'));
+  assert.strictEqual(fs.readFileSync(tema, 'utf8'), propio);
+  assert.match(r.lines.join('\n'), /tycon-next-steps\.md.*a mano/);
+  assert.ok(!r.changed.includes('_bmad/custom/knowledge/tycon-next-steps.md'));
+});
+
+test('T11 UnSoloHermano_EsVariosRepos: repo_group nombra sólo a los hermanos, sin el repo mismo @story-F18-5b', (t) => {
+  const d = repo(t, { '.tycon/advisors.yaml': 'repo_group: [acme-backend]\n' });
+  const { run, calls } = doble();
+  assert.strictEqual(prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run }).code, 0);
+  assert.match(calls[1].respuestas, /repo_topology = "polyrepo"/);
+});
+
+test('T12 TopologiaYaContestada_NoSeCambiaCallado: otra en una segunda corrida para y lo dice; la misma pasa @story-F18-5b', (t) => {
+  const d = repo(t);
+  prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble().run });
+  const antes = fs.readFileSync(path.join(d, '_bmad', 'config.toml'), 'utf8');
+  const otra = doble({ preguntas: [] });
+  const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: otra.run, topology: 'polyrepo' });
+  assert.strictEqual(r.code, 1);
+  assert.match(r.lines.join('\n'), /monorepo/);
+  assert.match(r.lines.join('\n'), /repo_topology/);
+  assert.strictEqual(otra.calls.length, 1, 'sólo las preguntas: no corre la puesta a punto');
+  assert.strictEqual(fs.readFileSync(path.join(d, '_bmad', 'config.toml'), 'utf8'), antes);
+  assert.strictEqual(prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble({ preguntas: [] }).run, topology: 'monorepo' }).code, 0);
+});
+
+test('T13 SoloLaVersionFijada: otra 7 del piloto o de la instalada, o un arnés que no fija ninguna, para sin llamar a la 7 @story-F18-5b', (t) => {
+  const casos = [
+    { h: { instalada: '7.2.0' }, decide: SIETE, re: /7\.2\.0/ },
+    { h: {}, decide: () => ({ version: '7.2.0', motivo: 'piloto' }), re: /7\.2\.0/ },
+    { h: { fijada: null }, decide: SIETE, re: /no fija/ },
+    { h: { instalada: null }, decide: SIETE, re: /bmod\.toml/ },
+  ];
+  for (const c of casos) {
+    const { run, calls } = doble();
+    const r = prepare({ repo: repo(t), harnessRoot: harness(t, c.h), decide: c.decide, uvCheck: UV_OK, run });
+    assert.strictEqual(r.code, 1, JSON.stringify(c.h));
+    assert.match(r.lines.join('\n'), c.re);
+    assert.strictEqual(calls.length, 0);
+  }
 });

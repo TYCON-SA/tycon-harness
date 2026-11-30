@@ -42,6 +42,9 @@ const OUTPUT_FOLDER = '{project-root}/specs/planning-artifacts';
 // superficie y sólo donde su clave existe: si no, la 7 avisa en cada skill que la clave no casa
 const RULE_IDS = ['tycon-harness-next-steps-agents', 'tycon-harness-next-steps-workflows'];
 const TOPIC_FILE = 'tycon-next-steps.md';
+// Las huellas (sha256) de los textos del tema que el arnés dejó antes: ésos se reemplazan por el de ahora; uno que no
+// está acá lo cambiaron a mano y no se pisa. Al cambiar el texto del tema, la huella del anterior se suma acá.
+const TOPIC_PREVIOUS = [];
 const BEGIN = '# >>> tycon-harness: lo escribe scripts/tools/bmad-repo-setup.js del arnés; no se edita a mano';
 const END = '# <<< tycon-harness';
 const TOPOLOGIES = ['monorepo', 'polyrepo'];
@@ -168,6 +171,18 @@ function withRulesBlock(texto) {
   return `${texto.replace(/\n*$/, '\n')}\n${RULES_BLOCK}`;
 }
 
+// La topología que la 7 guardó en _bmad/config.toml ([modules.method] repo_topology), o null.
+function savedTopology(texto) {
+  let enMethod = false;
+  for (const l of String(texto || '').split(/\r?\n/)) {
+    const tabla = /^\s*\[([^\]]+)\]\s*(#.*)?$/.exec(l);
+    if (tabla) { enMethod = tabla[1].trim() === 'modules.method'; continue; }
+    const m = /^\s*repo_topology\s*=\s*["']([^"']*)["']/.exec(l);
+    if (enMethod && m) return m[1];
+  }
+  return null;
+}
+const sha = (s) => require('crypto').createHash('sha256').update(s).digest('hex');
 const readOrNull = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (_) { return null; } };
 function writeIfChanged(file, texto, changed, repo) {
   if (readOrNull(file) === texto) return;
@@ -198,9 +213,17 @@ function prepare({ repo, harnessRoot = ARNES, topology = null, decide, uvCheck, 
     const que = uv && uv.falta === 'python' ? 'un Python 3.11 o más que uv encuentre' : 'uv';
     return fin(1, `falta ${que} para correr la 7${uv && uv.motivo ? ` (${uv.motivo})` : ''}${uv && uv.comando ? `: ${uv.comando}` : ''}`);
   }
+  // las respuestas son para la versión que fija el arnés: la del piloto y la de la 7 instalada tienen que ser ésa
+  const fijada = available(harnessRoot);
+  if (!fijada) return fin(1, 'este arnés no fija ninguna versión de la 7 (el bloque bmad7 de scripts/publishing/third-party-skills.json): la puesta a punto no corre');
+  if (String(d.version) !== fijada) return fin(1, `el piloto dice la ${d.version} y este arnés fija la ${fijada}: las respuestas son para la ${fijada}. Corré esto cuando coincidan`);
   const skill = path.join(harnessRoot, 'skills', 'bmad');
   const setupPy = path.join(skill, 'scripts', 'setup.py');
   if (!fs.existsSync(setupPy)) return fin(1, `la 7 no está puesta en este arnés (no hay ${setupPy}): se pone cuando la máquina entra al piloto, con la próxima actualización`);
+  const registro = path.join(harnessRoot, 'skills', 'bmod-core-tools', 'bmod.toml');
+  const instalada = (/^\s*version\s*=\s*"([^"]+)"/m.exec(readOrNull(registro) || '') || [])[1];
+  if (!instalada) return fin(1, `no se pudo leer la versión de la 7 instalada (${registro}): la puesta a punto no corre`);
+  if (instalada !== fijada) return fin(1, `la 7 instalada es la ${instalada} y este arnés fija la ${fijada}: las respuestas son para la ${fijada}. Corré esto después de actualizar el arnés`);
   const base = ['run', setupPy, '--project-root', root, '--skill', skill, '--root', path.join(harnessRoot, 'skills')];
 
   const customConfig = path.join(root, '_bmad', 'custom', 'config.toml');
@@ -212,7 +235,13 @@ function prepare({ repo, harnessRoot = ARNES, topology = null, decide, uvCheck, 
   const preguntas = q.status === 0 ? parseJson(q.stdout) : undefined;
   if (!Array.isArray(preguntas)) return fin(2, `la 7 no dijo sus preguntas (salida ${q.status}): ${String(q.stderr || q.stdout).trim().split('\n').slice(-3).join(' · ')}`);
   const grupo = declaredGroup(root);
-  const topo = topology || (grupo.length > 1 ? 'polyrepo' : 'monorepo');
+  // repo_group nombra sólo a los hermanos, sin el repo mismo: con uno ya son varios repos
+  const topo = topology || (grupo.length > 0 ? 'polyrepo' : 'monorepo');
+  // la 7 no vuelve a preguntar lo contestado: otra topología no se aplica callada, se dice
+  if (!preguntas.some((p) => p.module === 'method' && p.key === 'repo_topology')) {
+    const guardada = savedTopology(readOrNull(path.join(root, '_bmad', 'config.toml')));
+    if (guardada && guardada !== topo) return fin(1, `_bmad/config.toml ya dice repo_topology = "${guardada}" y ${topology ? 'pediste' : 'repo_group da'} «${topo}»: la 7 no vuelve a preguntarlo. Si cambió, editá [modules.method] repo_topology en _bmad/config.toml y commitealo; no lo cambio solo`);
+  }
   const conocidas = { 'core-tools.design_system': '', 'method.repo_topology': topo };
   const nuevas = preguntas.filter((p) => !Object.prototype.hasOwnProperty.call(conocidas, `${p.module}.${p.key}`));
   if (nuevas.length) return fin(1, `la 7 trae ${nuevas.length === 1 ? 'una pregunta' : 'preguntas'} que el arnés no sabe contestar: ${nuevas.map((p) => `${p.module}.${p.key}`).join(', ')}. No la adivino: va en un pedido al arnés (scripts/tools/bmad-repo-setup.js)`);
@@ -240,9 +269,12 @@ function prepare({ repo, harnessRoot = ARNES, topology = null, decide, uvCheck, 
   else if (of.estado === 'sin-core') writeIfChanged(customConfig, `${readOrNull(customConfig).replace(/\n*$/, '\n')}\n[core]\noutput_folder = "${OUTPUT_FOLDER}"\n`, changed, root);
   const reglas = path.join(root, '_bmad', 'custom', 'rules.toml');
   writeIfChanged(reglas, withRulesBlock(readOrNull(reglas)), changed, root);
-  writeIfChanged(path.join(root, '_bmad', 'custom', 'knowledge', TOPIC_FILE), TOPIC, changed, root);
+  const tema = path.join(root, '_bmad', 'custom', 'knowledge', TOPIC_FILE);
+  const actual = readOrNull(tema);
+  if (actual === null || actual === TOPIC || TOPIC_PREVIOUS.includes(sha(actual))) writeIfChanged(tema, TOPIC, changed, root);
+  else lines.push(`_bmad/custom/knowledge/${TOPIC_FILE} lo cambiaron a mano: no lo piso. Para volver al del arnés, borralo y corré esto de nuevo.`);
 
-  lines.push(`BMAD ${d.version} puesta a punto en ${root} (${topo}${topology ? ', dicho a mano' : grupo.length > 1 ? ', por repo_group' : ''}).`);
+  lines.push(`BMAD ${d.version} puesta a punto en ${root} (${topo}${topology ? ', dicho a mano' : grupo.length > 0 ? ', por repo_group' : ''}).`);
   const npx = (informe.unmet_recommendations || []).filter((u) => /npx/.test(String(u.install || '')));
   if (npx.length) lines.push(`La 7 recomienda ${npx.length} skill(s) que el arnés no pone (${[...new Set(npx.map((u) => u.requires))].join(', ')}), con «npx skills add»: no se aceptan, sacan la máquina del arnés. El camino del arnés quedó en _bmad/custom/.`);
   lines.push('Commiteá _bmad/ en un pedido de este repo (no se commitean los .user.toml): así llega a todas las copias.');
