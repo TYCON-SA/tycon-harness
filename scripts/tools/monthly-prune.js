@@ -10,8 +10,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * sesión, segundos en cada arranque, minutos de CI. Las reglas de los revisores ya se retiran con un criterio
  * (guides/advisor-rules-catalog.md, «Retirar una regla»); éste usa el mismo para las otras tres cosas.
  *
- * Tarda alrededor de un minuto y medio con varios meses de transcripciones: las lee enteras (sólo los renglones de
- * arranque se analizan). Es una vez por mes.
+ * Tarda alrededor de un minuto y medio con varios meses de transcripciones: las lee por partes, sin cargar ninguna
+ * entera en memoria (sólo se analizan los renglones de arranque). Es una vez por mes. El texto de un aviso no sale
+ * nunca en el informe: puede traer una clave o una ruta personal.
  *
  * EL CRITERIO. Una pieza es candidata si, medida, pasa una de tres cosas: no dispara (cero veces en la ventana larga), da
  * ruido (sale casi siempre con el mismo texto, o lo que dice ya no es verdad) u otra la cubre (otra dice o prueba lo
@@ -72,6 +73,51 @@ function archivos(dir, test) {
 }
 const proyectos = (claude) => { try { return fs.readdirSync(path.join(claude, 'projects')).map((p) => path.join(claude, 'projects', p)); } catch (_) { return []; } };
 
+/**
+ * Los renglones de un archivo, leídos por partes (`parte` bytes por vez): una transcripción de meses no entra entera en
+ * memoria. Un renglón que cruza dos partes llega entero.
+ */
+function* renglones(file, { parte = 1024 * 1024 } = {}) {
+  const fd = fs.openSync(file, 'r');
+  try {
+    const buf = Buffer.alloc(parte);
+    let resto = Buffer.alloc(0);
+    for (;;) {
+      const n = fs.readSync(fd, buf, 0, parte, null);
+      if (n <= 0) break;
+      let trozo = Buffer.concat([resto, buf.subarray(0, n)]);
+      let i;
+      while ((i = trozo.indexOf(10)) >= 0) { yield trozo.toString('utf8', 0, i); trozo = trozo.subarray(i + 1); }
+      resto = Buffer.from(trozo);
+    }
+    if (resto.length) yield resto.toString('utf8');
+  } finally { fs.closeSync(fd); }
+}
+
+const huella = (s) => require('crypto').createHash('sha1').update(s).digest('hex').slice(0, 10);
+
+/** Los ganchos de arranque del árbol: `[{ nombre, src }]` (su código, para reconocer qué aviso es de cuál). */
+function ganchosDeArranque(harnessRoot) {
+  let hooks = [];
+  try { hooks = JSON.parse(fs.readFileSync(path.join(harnessRoot, 'scripts', 'setup', 'hooks-list.json'), 'utf8')).hooks || []; } catch (_) { hooks = []; }
+  const out = [];
+  for (const h of hooks) {
+    if (!h || h.event !== 'SessionStart' || typeof h.spec !== 'string') continue;
+    const spec = h.spec.split(' ')[0];
+    let file = null;
+    if (spec.startsWith('@tcg:')) file = path.join(harnessRoot, 'scripts', 'hooks', spec.slice(5));
+    else if (/^@int:[a-z0-9-]+\/[\w./-]+$/.test(spec) && !spec.includes('..')) { const [n, ...r] = spec.slice(5).split('/'); file = path.join(harnessRoot, 'integrations', n, ...r); }
+    if (!file) continue;
+    try { const nombre = path.basename(file); if (!out.some((g) => g.nombre === nombre)) out.push({ nombre, src: fs.readFileSync(file, 'utf8') }); } catch (_) { /* no está */ }
+  }
+  return out;
+}
+
+/**
+ * Los avisos de arranque. El texto de un aviso nunca sale de acá (su primer renglón puede traer una clave o una ruta
+ * personal): cada uno se nombra por su gancho —el que tiene en su código las palabras del rótulo, una aproximación— o,
+ * si ninguno las tiene, por una huella del rótulo.
+ */
 function avisos({ claude, harnessRoot, now, days, idleDays }) {
   const desdeCorto = now - days * DIA;
   const desdeLargo = now - idleDays * DIA;
@@ -82,58 +128,46 @@ function avisos({ claude, harnessRoot, now, days, idleDays }) {
     for (const f of archivos(proy, (n) => n.endsWith('.jsonl'))) {
       if (path.basename(path.dirname(f)) === 'memory') continue;
       try { if (fs.statSync(f).mtimeMs < desdeLargo) continue; } catch (_) { continue; }
-      let texto;
-      try { texto = fs.readFileSync(f, 'utf8'); } catch (_) { continue; }
-      // sólo los renglones de arranque: buscarlos en el texto entero es mucho más rápido que partirlo en renglones
-      for (let i = texto.indexOf(MARCA_DE_ARRANQUE); i >= 0; i = texto.indexOf(MARCA_DE_ARRANQUE, i + MARCA_DE_ARRANQUE.length)) {
-        const fin = texto.indexOf('\n', i);
-        const l = texto.slice(texto.lastIndexOf('\n', i) + 1, fin < 0 ? texto.length : fin);
-        let d;
-        try { d = JSON.parse(l); } catch (_) { continue; }
-        const a = d && d.attachment;
-        if (!a || a.hookEvent !== 'SessionStart') continue;
-        const t = Date.parse(d.timestamp);
-        const salida = limpio(a.stdout || a.content);
-        if (!Number.isFinite(t) || t < desdeLargo) continue;
-        if (salida) vistosLargo.add(rotulo(salida));
-        if (t < desdeCorto) continue;
-        const arranque = `${d.sessionId}|${a.toolUseID}`;
-        arranques.add(arranque);
-        if (!salida) continue;
-        const r = rotulo(salida);
-        const g = grupos.get(r) || { rotulo: r, arranques: new Set(), textos: new Map() };
-        g.arranques.add(arranque);
-        const norm = conNumeros(salida);
-        g.textos.set(norm, (g.textos.get(norm) || 0) + 1);
-        grupos.set(r, g);
-      }
+      let lineas;
+      try { lineas = renglones(f); } catch (_) { continue; }
+      try {
+        for (const l of lineas) {
+          if (!l.includes(MARCA_DE_ARRANQUE)) continue;
+          let d;
+          try { d = JSON.parse(l); } catch (_) { continue; }
+          const a = d && d.attachment;
+          if (!a || a.hookEvent !== 'SessionStart') continue;
+          const t = Date.parse(d.timestamp);
+          const salida = limpio(a.stdout || a.content);
+          if (!Number.isFinite(t) || t < desdeLargo) continue;
+          if (salida) vistosLargo.add(rotulo(salida));
+          if (t < desdeCorto) continue;
+          const arranque = `${d.sessionId}|${a.toolUseID}`;
+          arranques.add(arranque);
+          if (!salida) continue;
+          const r = rotulo(salida);
+          const g = grupos.get(r) || { rotulo: r, arranques: new Set(), textos: new Map() };
+          g.arranques.add(arranque);
+          const norm = huella(conNumeros(salida));
+          g.textos.set(norm, (g.textos.get(norm) || 0) + 1);
+          grupos.set(r, g);
+        }
+      } catch (_) { /* un archivo que no se deja leer entero: lo leído cuenta */ }
     }
   }
+  const ganchos = ganchosDeArranque(harnessRoot);
+  const deQuien = (r) => { const m = palabras(r); return m ? (ganchos.find((g) => g.src.includes(m)) || {}).nombre || null : null; };
   const total = arranques.size;
   const lista = [...grupos.values()].map((g) => {
     const veces = g.arranques.size;
     const masComun = Math.max(...g.textos.values());
     const deTodos = total ? veces / total : 0;
     const igual = masComun / [...g.textos.values()].reduce((x, y) => x + y, 0);
-    return { rotulo: g.rotulo, veces, parte: Math.round(deTodos * 100), mismoTexto: Math.round(igual * 100), candidato: deTodos >= RUIDO && igual >= RUIDO ? 'da ruido' : null };
+    return { gancho: deQuien(g.rotulo), huella: huella(g.rotulo), veces, parte: Math.round(deTodos * 100), mismoTexto: Math.round(igual * 100), candidato: deTodos >= RUIDO && igual >= RUIDO ? 'da ruido' : null };
   }).sort((a, b) => b.veces - a.veces);
   // los ganchos de arranque que no hablaron en la ventana larga
-  let hooks = [];
-  try { hooks = JSON.parse(fs.readFileSync(path.join(harnessRoot, 'scripts', 'setup', 'hooks-list.json'), 'utf8')).hooks || []; } catch (_) { hooks = []; }
   const marcas = [...vistosLargo].map(palabras).filter(Boolean);
-  const mudos = [];
-  for (const h of hooks) {
-    if (!h || h.event !== 'SessionStart' || typeof h.spec !== 'string') continue;
-    const spec = h.spec.split(' ')[0];
-    let file = null;
-    if (spec.startsWith('@tcg:')) file = path.join(harnessRoot, 'scripts', 'hooks', spec.slice(5));
-    else if (/^@int:[a-z0-9-]+\/[\w./-]+$/.test(spec) && !spec.includes('..')) { const [n, ...r] = spec.slice(5).split('/'); file = path.join(harnessRoot, 'integrations', n, ...r); }
-    if (!file) continue;
-    let src;
-    try { src = fs.readFileSync(file, 'utf8'); } catch (_) { continue; }
-    const nombre = path.basename(file);
-    if (!marcas.some((m) => src.includes(m)) && !mudos.includes(nombre)) mudos.push(nombre);
-  }
+  const mudos = ganchos.filter((g) => !marcas.some((m) => g.src.includes(m))).map((g) => g.nombre);
   return { arranques: total, grupos: lista, mudos };
 }
 
@@ -160,7 +194,8 @@ function memoria({ claude, harnessRoot }) {
     const dir = path.join(proy, 'memory');
     if (!fs.existsSync(dir)) continue;
     // una nota nombra archivos del arnés o del repo de su proyecto (el privado, por ejemplo): vale cualquiera de los dos
-    const raices = [harnessRoot, repoDelProyecto(proy)].filter(Boolean);
+    const repo = repoDelProyecto(proy);
+    const raices = [harnessRoot, repo].filter(Boolean);
     let notas = [];
     try { notas = fs.readdirSync(dir).filter((n) => n.endsWith('.md') && n !== 'MEMORY.md'); } catch (_) { continue; }
     for (const n of notas) {
@@ -175,7 +210,8 @@ function memoria({ claude, harnessRoot }) {
       if (faltan.size) motivos.push(`nombra ${[...faltan].slice(0, 3).join(', ')}, que ya no existe en el arnés`);
       const cabeza = t.split('\n').slice(0, 8).join('\n');
       if (/\bRESUELT[OA]\b|\bRESOLVED\b/.test(cabeza)) motivos.push('marcada RESUELTO');
-      if (motivos.length) out.push({ archivo: f, motivo: motivos.join('; ') });
+      // la nota por su repo y su nombre, sin la ruta de la casa
+      if (motivos.length) out.push({ nota: `${repo ? path.basename(repo) : path.basename(proy)}/${n}`, motivo: motivos.join('; ') });
     }
   }
   return out;
@@ -219,12 +255,13 @@ function render(r) {
     `## Avisos de arranque (${r.avisos.arranques} arranques en ${r.days} días)`, ''];
   const ruido = r.avisos.grupos.filter((g) => g.candidato);
   if (ruido.length) {
-    l.push('Dan ruido: salen en casi todos los arranques con el mismo texto.', '', '| Aviso | Arranques | Mismo texto |', '|---|---|---|');
-    for (const g of ruido) l.push(`| ${celda(g.rotulo)} | ${g.veces} (${g.parte} %) | ${g.mismoTexto} % |`);
+    l.push('Dan ruido: salen en casi todos los arranques con el mismo texto.', '', '| Gancho | Arranques | Mismo texto |', '|---|---|---|');
+    for (const g of ruido) l.push(`| ${celda(g.gancho || `sin gancho reconocido (huella ${g.huella})`)} | ${g.veces} (${g.parte} %) | ${g.mismoTexto} % |`);
   } else l.push('Ninguno da ruido.');
-  l.push('', `No dispararon en ${r.idleDays} días (aproximado: un gancho que calla a propósito también sale; mirarlo antes de decidir): ${r.avisos.mudos.length ? r.avisos.mudos.join(', ') : 'ninguno'}.`, '');
+  l.push('', `No dispararon en ${r.idleDays} días: ${r.avisos.mudos.length ? r.avisos.mudos.join(', ') : 'ninguno'}.`, '',
+    'Límite: el informe no copia el texto de los avisos; reconoce a qué gancho es cada uno buscando las palabras de su primer renglón en el código del gancho. Es aproximado: un gancho que calla a propósito (un barrido sin nada que barrer) o que arma su texto por partes también puede salir como que no disparó. Mirarlo antes de decidir.', '');
   l.push(`## Notas de memoria (${r.memoria.length})`, '');
-  if (r.memoria.length) { l.push('| Nota | Por qué |', '|---|---|'); for (const m of r.memoria) l.push(`| ${celda(m.archivo)} | ${celda(m.motivo)} |`); } else l.push('Ninguna.');
+  if (r.memoria.length) { l.push('| Nota | Por qué |', '|---|---|'); for (const m of r.memoria) l.push(`| ${celda(m.nota)} | ${celda(m.motivo)} |`); } else l.push('Ninguna.');
   l.push('', `## Pruebas repetidas (${r.pruebas.length})`, '');
   if (r.pruebas.length) { l.push('| Nombre | Dónde |', '|---|---|'); for (const p of r.pruebas) l.push(`| ${celda(p.nombre)} | ${celda(p.archivos.join(', '))}${p.veces > p.archivos.length ? ` (${p.veces} veces)` : ''} |`); } else l.push('Ninguna.');
   return `${l.join('\n')}\n`;
@@ -258,4 +295,4 @@ function main(argv) {
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
 
-module.exports = { scan, render, rotulo };
+module.exports = { scan, render, rotulo, renglones };

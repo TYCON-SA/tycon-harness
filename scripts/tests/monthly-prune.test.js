@@ -16,6 +16,8 @@ const TOOL = path.join(ROOT, 'scripts', 'tools', 'monthly-prune.js');
 const DIA = 86400000;
 // stable-data: la fecha del informe se inyecta (`now`); los renglones de juguete se arman relativos a ella
 const AHORA = Date.parse('2030-03-01T12:00:00Z');
+// una ruta personal de juguete, armada al correr dentro de la carpeta temporal
+const CASA_AJENA = path.join(os.tmpdir(), 'casa-de-alguien', 'x');
 
 function tmp(t, prefix) {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -64,6 +66,8 @@ function casa(t) {
   for (let i = 0; i < 10; i++) {
     lineas.push(renglon('s1', `arr-${i}`, i + 1, '🔔 recordatorio de la regla del arnés: leé la guía antes de empezar'));
     if (i < 4) lineas.push(renglon('s1', `arr-${i}`, i + 1, `⚠️ disco: quedan ${10 + i} GB libres`));
+    // un aviso que trae una clave en su primer renglón (no lo reconoce ningún gancho): el informe nunca copia su texto
+    if (i === 0) lineas.push(renglon('s1', `arr-${i}`, i + 1, `⚠️ token sk-ant-CLAVE-DE-PRUEBA-123 vencido en ${CASA_AJENA}`));
   }
   // uno viejo, fuera de la ventana de 90 días: no cuenta
   lineas.push(renglon('s0', 'viejo', 120, '🔴 algo raro que nunca pasa en esta máquina'));
@@ -94,12 +98,30 @@ const escanear = (t) => {
 test('T1 avisos: el que sale con el mismo texto en casi todos los arranques es candidato por ruido; el que cambia, no', (t) => {
   const { r } = escanear(t);
   assert.strictEqual(r.avisos.arranques, 10);
-  const de = (rot) => r.avisos.grupos.find((g) => g.rotulo.includes(rot));
-  const ruidoso = de('recordatorio de la regla');
+  const de = (gancho) => r.avisos.grupos.find((g) => g.gancho === gancho);
+  const ruidoso = de('aviso-ruidoso.js');
   assert.deepStrictEqual([ruidoso.veces, ruidoso.candidato], [10, 'da ruido']);
-  const disco = de('disco');
+  const disco = de('aviso-que-cambia.js');
   assert.strictEqual(disco.veces, 4);
   assert.strictEqual(disco.candidato, null, 'cambia de texto y no sale siempre');
+});
+
+// 🔴 Falla con: el informe (o su JSON) con el texto de un aviso: un primer renglón puede traer una clave o una ruta
+// personal (revisión de Codex del #2080). Lleva el nombre del gancho, o una huella si no se reconoce, y conteos
+test('T1b avisos: el informe nunca lleva el texto de un aviso, ni la ruta personal de una nota', (t) => {
+  const { r, P } = escanear(t);
+  const todo = JSON.stringify(r) + P.render(r);
+  for (const s of ['sk-ant-CLAVE', CASA_AJENA, 'recordatorio de la regla', 'quedan']) assert.ok(!todo.includes(s), s);
+  const otro = r.avisos.grupos.find((g) => !g.gancho);
+  assert.match(otro.huella, /^[0-9a-f]{10}$/);
+  for (const m of r.memoria) assert.ok(!path.isAbsolute(m.nota), m.nota);
+});
+
+// 🔴 Falla con: la transcripción entera en memoria; leída por partes, un renglón que cruza dos partes llega entero
+test('T1c las transcripciones se leen por partes: un renglón partido entre dos lecturas llega entero', (t) => {
+  const P = require(TOOL);
+  const f = escribir(tmp(t, 'poda-partes-'), 'x.jsonl', 'uno\nun renglón bastante más largo que la parte\n\ntres');
+  assert.deepStrictEqual([...P.renglones(f, { parte: 7 })], ['uno', 'un renglón bastante más largo que la parte', '', 'tres']);
 });
 
 test('T2 avisos: el gancho de arranque que no habló en 90 días es candidato «no dispara»; los demás ganchos no cuentan', (t) => {
@@ -109,7 +131,7 @@ test('T2 avisos: el gancho de arranque que no habló en 90 días es candidato «
 
 test('T3 memoria: una nota que nombra un archivo que ya no está, o marcada RESUELTO, es candidata; la sana no', (t) => {
   const { r } = escanear(t);
-  const por = Object.fromEntries(r.memoria.map((m) => [path.basename(m.archivo), m.motivo]));
+  const por = Object.fromEntries(r.memoria.map((m) => [path.basename(m.nota), m.motivo]));
   assert.match(por['vieja.md'], /scripts\/lib\/no-existe-mas\.js/);
   assert.match(por['resuelta.md'], /RESUELTO/);
   assert.ok(!('sana.md' in por), 'un .json que existe no se lee como un .js que falta');
@@ -133,7 +155,7 @@ test('T5 el informe: escribe sólo su archivo, dice la regla de decisión y no t
     { encoding: 'utf8', env: { ...process.env, HOME: home, USERPROFILE: home } });
   assert.strictEqual(p.status, 0, p.stderr);
   const md = fs.readFileSync(out, 'utf8');
-  for (const s of ['recordatorio de la regla', 'aviso-mudo.js', 'no-existe-mas.js', 'T1 el sello se arma igual', 'decide el dueño']) assert.ok(md.includes(s), s);
+  for (const s of ['aviso-ruidoso.js', 'aviso-mudo.js', 'aproximado', 'no-existe-mas.js', 'T1 el sello se arma igual', 'decide el dueño']) assert.ok(md.includes(s), s);
   assert.strictEqual(fs.readFileSync(path.join(home, '.claude/projects/-repo/memory/vieja.md'), 'utf8'), antes, 'no borra ni cambia la nota');
   assert.ok(fs.existsSync(path.join(harnessRoot, 'scripts/hooks/aviso-mudo.js')), 'no saca el gancho');
 });
