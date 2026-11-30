@@ -1025,22 +1025,6 @@ test('T68 Workflow_SalidasDeLosFrenos: el flujo dice cómo seguir con --epic-map
 });
 
 // ── Vuelta 4: el último renglón de un mapa manda, BMAD 6 con un mapa aparte, rutas dentro del repo ─────────────────
-test('T69 Registro_UltimoRenglonManda: el mismo mapa anotado dos veces, con otras rutas → valen las del último', () => {
-  // la carpeta de historias se mudó de `historias-viejas/` a `specs/stories/` y la segunda corrida anotó el mapa otra vez
-  const d = repoConMapa({ registro: false, mapa: 'specs/planning-artifacts/epics.md', estado: null });
-  fs.mkdirSync(path.join(d, 'historias-viejas'));
-  fs.mkdirSync(path.join(d, 'specs', 'stories'), { recursive: true });
-  poner(d, '.tycon/epic-maps.jsonl', [
-    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'historias-viejas' }),
-    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'specs/stories' }),
-  ].join('\n') + '\n');
-  const r = correr(['mode', '--repo', d, '--this-repo']);
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.json.mode, 'epics', r.stdout);
-  assert.equal(r.json.stories_dir, path.join(d, 'specs', 'stories'));
-  assert.equal(r.json.maps.length, 1, 'un mapa anotado dos veces es un solo mapa');
-});
-
 test('T70 Mode_Bmad6ConMapaAparte: en un repo con BMAD 6, el mapa que anotó tycon-create-epics sale junto al modo bmad', () => {
   const d = repo({ bmad: true });
   repoConMapa({ base: d, mapa: 'specs/planning-artifacts/epic-map-pagos.md', estado: 'specs/sprint-status.yaml' });
@@ -1065,29 +1049,6 @@ test('T71 Registro_RutasFueraDelRepo: la carpeta de historias y el estado del sp
 });
 
 // ── Vuelta 5: el más nuevo gana aunque la mezcla de ramas lo deje primero; BMAD 6 con repo de historias declarado ──
-test('T72 Registro_GanaElMasNuevo: con merge=union el orden de los renglones no dice cuál es más nuevo; manda written_at', () => {
-  const d = repoConMapa({ registro: false, mapa: 'specs/planning-artifacts/epics.md', estado: null });
-  fs.mkdirSync(path.join(d, 'historias-viejas'));
-  fs.mkdirSync(path.join(d, 'specs', 'stories'), { recursive: true });
-  poner(d, '.tycon/epic-maps.jsonl', [
-    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'specs/stories', written_at: '2026-11-30T10:00:00Z' }),
-    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'historias-viejas', written_at: '2026-11-01T10:00:00Z' }),
-  ].join('\n') + '\n');
-  const r = correr(['mode', '--repo', d, '--this-repo']);
-  assert.equal(r.json && r.json.stories_dir, path.join(d, 'specs', 'stories'), `${r.stdout}${r.stderr}`);
-});
-
-test('T73 Registro_RenglonViejoReemplazado_NoFrena: una ruta mala en un renglón que ya tiene reemplazo no frena', () => {
-  const d = repoConMapa({ registro: false });
-  poner(d, '.tycon/epic-maps.jsonl', [
-    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: 'specs/sprint-status.yaml', stories_dir: '../../afuera', written_at: '2026-11-01T10:00:00Z' }),
-    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: 'specs/sprint-status.yaml', stories_dir: 'specs', written_at: '2026-11-30T10:00:00Z' }),
-  ].join('\n') + '\n');
-  const r = correr(['mode', '--repo', d, '--this-repo']);
-  assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.json.mode, 'epics', r.stdout);
-});
-
 test('T74 Mode_Bmad6ConRepoDeHistoriasDeclarado: desde el repo de código con BMAD 6, ve el mapa que la skill dejó en el de historias', () => {
   const padre = tmp('producto');
   const codigo = path.join(padre, 'acme-backend');
@@ -1103,4 +1064,51 @@ test('T74 Mode_Bmad6ConRepoDeHistoriasDeclarado: desde el repo de código con BM
   assert.equal(r.json.epic_maps[0].epic_map, path.join(historias, 'specs', 'planning-artifacts', 'epic-map-pagos.md'));
   assert.equal(r.json.epic_maps[0].sprint_status, path.join(historias, 'specs', 'stories', 'sprint-status.yaml'));
   assert.equal(r.json.epic_maps[0].stories_dir, path.join(historias, 'specs', 'stories'));
+});
+
+// ── Vuelta 6: la fecha del registro es un instante, no un texto ────────────────────────────────────────────────────
+test('T76 Mode_MapaMovido_ElMensajeDiceQueRenglon: nombra el renglón y pide cambiarlo por la ruta buena (un renglón más sería un conflicto)', () => {
+  const d = repoConMapa();
+  fs.rmSync(path.join(d, 'specs', 'planning-artifacts', 'epics.md'));
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 2);
+  assert.match(r.stderr, /renglón 1/);
+  assert.match(r.stderr, /cambiá ese renglón por la ruta buena/);
+  assert.doesNotMatch(r.stderr, /agregá un renglón/);
+});
+
+// ── El mismo mapa con dos rutas distintas es un conflicto: se pregunta, no se adivina por fecha ni por orden ────────
+const dosRenglones = (a, b) => {
+  const d = repoConMapa({ registro: false, mapa: 'specs/planning-artifacts/epics.md', estado: null });
+  fs.mkdirSync(path.join(d, 'vieja'));
+  fs.mkdirSync(path.join(d, 'nueva'));
+  poner(d, '.tycon/epic-maps.jsonl', [a, b].map((l) => JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, ...l })).join('\n') + '\n');
+  return { d, r: correr(['mode', '--repo', d, '--this-repo']) };
+};
+
+test('T69 Registro_DosRutasParaUnMapa_FrenaYPregunta: nombra los dos renglones y no elige ninguno', () => {
+  for (const [a, b] of [
+    [{ stories_dir: 'vieja', written_at: '2026-11-01T10:00:00Z' }, { stories_dir: 'nueva', written_at: '2026-11-30T10:00:00Z' }],
+    [{ stories_dir: 'nueva', written_at: '2026-11-30T10:00:00Z' }, { stories_dir: 'vieja', written_at: '2026-11-01T10:00:00Z' }],
+    [{ stories_dir: 'vieja', written_at: '2026-11-30T10:00:00Z' }, { stories_dir: 'nueva', written_at: '2026-11-30T10:00:00Z' }],
+    [{ stories_dir: 'vieja' }, { stories_dir: 'nueva', written_at: 'zzz' }],
+  ]) {
+    const { r } = dosRenglones(a, b);
+    assert.equal(r.status, 2, `${JSON.stringify([a, b])}: ${r.stdout}`);
+    assert.match(r.stderr, /renglones 1 y 2/);
+    assert.match(r.stderr, /cuál vale/);
+  }
+});
+
+test('T72 Registro_MismoMapaMismasRutas_NoEsConflicto: dos renglones iguales (con otra fecha) valen como uno', () => {
+  const { d, r } = dosRenglones({ stories_dir: 'nueva', written_at: '2026-11-01T10:00:00Z' }, { stories_dir: 'nueva', written_at: '2026-11-30T10:00:00Z' });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.stories_dir, path.join(d, 'nueva'));
+  assert.equal(r.json.maps.length, 1);
+});
+
+test('T73 Registro_RenglonConRutaMala_FrenaNombrandolo: una carpeta fuera del repo frena, aunque haya otro renglón', () => {
+  const { r } = dosRenglones({ stories_dir: '../../afuera' }, { stories_dir: 'nueva' });
+  assert.equal(r.status, 2, r.stdout);
+  assert.match(r.stderr, /renglón 1/);
 });

@@ -223,8 +223,10 @@ test('T6 no depende de BMAD, y el mapa de épicas no pisa el índice generado ni
   assert.match(p1, /`story_index` is `manual` and `\{epic_map_dir\}\/epics\.md` does not exist\*\*: `\{epic_map_dir\}\/epics\.md`/, 'el paso 1 tiene que nombrar el mapa');
   assert.match(p1, /highest epic number already used, plus one/);
   assert.match(p1, /It always lives inside `\{stories_repo\}`/, 'el mapa se versiona con el repo de historias');
-  assert.match(p1.replace(/\s+/g, ' '), /If its `used` list is not empty, another branch or worktree already has that epic/);
-  assert.match(leer('steps', 'step-03-create-stories.md'), /the line with the newest `written_at` wins/);
+  assert.match(p1.replace(/\s+/g, ' '), /If its `epic_in_use` is `true`, another branch or worktree already has that epic/);
+  assert.match(leer('steps', 'step-03-create-stories.md'), /date -u \+%Y-%m-%dT%H:%M:%SZ/, 'la fecha sale del reloj, no de memoria');
+  assert.match(leer('steps', 'step-03-create-stories.md').replace(/\s+/g, ' '), /is only information: nothing is decided by it/);
+  assert.match(leer('steps', 'step-03-create-stories.md').replace(/\s+/g, ' '), /never add a second line for the same map/);
   // la carpeta del mapa se resuelve ANTES de mirar si existe epics.md: si no, se miraría afuera y se pisaría el de adentro
   const carpeta = p1.indexOf('**First, the folder of the epic map, `{epic_map_dir}`.');
   const eleccion = p1.indexOf('**Then choose `{epic_map}`:**');

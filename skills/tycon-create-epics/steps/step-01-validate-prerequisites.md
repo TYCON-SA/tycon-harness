@@ -207,8 +207,9 @@ keeps its planning in the code repo), it is `{stories_repo}/specs/planning-artif
 `sprint-status.yaml` (`epic-N:` lines) and at the story files in `{stories_dir}`. Never start at 1 in a product that
 already has epics.
 Then confirm that number against the other sessions and branches: run the step 3 `story-number.js` command for that
-epic. It also reads the epic maps that other branches and worktrees listed in `.tycon/epic-maps.jsonl`. If its `used`
-list is not empty, another branch or worktree already has that epic: take the next number and check again. If it exits
+epic. It also reads the epic maps that other branches and worktrees listed in `.tycon/epic-maps.jsonl` and their
+`specs/epics-intro.md`. If its `epic_in_use` is `true`, another branch or worktree already has that epic (`epic_seen_in`
+and `used` say where): take the next number and check again. If it exits
 3, show its `doubts` and ask.
 
 Load ../templates/epics-template.md and initialize `{epic_map}` (for an existing file you append to, add only the

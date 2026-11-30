@@ -15,7 +15,8 @@
  *   4. la carpeta de este clon, también en disco.
  * Un pedido abierto sale siempre de una rama remota: por eso no se pregunta aparte.
  *
- * Imprime JSON `{ epic, next, used, doubts }` y sale 0 si el número es seguro, 3 si hay duda (una rama que nombra un
+ * Imprime JSON `{ epic, next, used, doubts, epic_in_use, epic_seen_in }` (`epic_in_use`: alguna rama o worktree ya tiene esa
+ * épica, aunque sin historias: la usa el número de una épica nueva) y sale 0 si el número es seguro, 3 si hay duda (una rama que nombra un
  * número sin historia, ramas que no se pudieron traer, un worktree que no se pudo leer) y 2 si la llamada está mal.
  * Con duda, `next` igual dice el número que saldría, pero la skill no lo asigna sola: lo pregunta.
  */
@@ -65,6 +66,14 @@ function numbersOfMap(text, epic) {
   return out;
 }
 
+// ¿el texto nombra la épica? `## Epic <épica>` / `## Épica <épica>` de un mapa o de `specs/epics-intro.md`, y el renglón
+// `epic-<épica>:` del estado del sprint: una épica que todavía no tiene historias igual está tomada
+function namesEpic(text, epic) {
+  const e = epicOf(epic);
+  const s = String(text || '').replace(/\r/g, '');
+  return new RegExp(`^##\\s+(?:Epic|Épica|Epica)\\s+${e}(?!\\d)`, 'm').test(s) || new RegExp(`^\\s*epic-${e}\\s*:`, 'm').test(s);
+}
+
 // los mapas que anota `.tycon/epic-maps.jsonl` (un objeto por renglón), sólo los que viven dentro del repo
 function mapsOfRecord(text) {
   const out = [];
@@ -82,6 +91,29 @@ function git(repo, args) {
   return { ok: r.status === 0, out: r.stdout || '', err: (r.stderr || '').trim() };
 }
 
+// varios `<ref>:<ruta>` de una sola vez (`git cat-file --batch`): un proceso para todas las ramas, no uno por rama.
+// Devuelve el texto de cada uno, o null si no existe
+function readMany(repo, specs) {
+  const out = new Map();
+  if (!specs.length) return out;
+  const r = spawnSync('git', ['-C', repo, 'cat-file', '--batch'], { input: `${specs.join('\n')}\n`, windowsHide: true, maxBuffer: 256 * 1024 * 1024 });
+  if (r.status !== 0 || !r.stdout) return out;
+  const buf = r.stdout;
+  let pos = 0;
+  for (const spec of specs) {
+    const nl = buf.indexOf(10, pos);
+    if (nl < 0) break;
+    const header = buf.slice(pos, nl).toString('utf8');
+    pos = nl + 1;
+    const m = header.match(/^[0-9a-f]+ (\w+) (\d+)$/);
+    if (!m) { out.set(spec, null); continue; }
+    const size = Number(m[2]);
+    out.set(spec, m[1] === 'blob' ? buf.slice(pos, pos + size).toString('utf8') : null);
+    pos += size + 1;
+  }
+  return out;
+}
+
 function filesOfRef(repo, ref, specs) {
   const r = git(repo, ['ls-tree', '-r', '--name-only', ref, '--', specs]);
   return r.ok ? r.out.split('\n').filter(Boolean).map((f) => path.posix.basename(f)) : null;
@@ -96,6 +128,19 @@ function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
   const used = [];
   const doubts = [];
   const add = (n, where) => { if (Number.isInteger(n)) used.push({ n, where }); };
+  const epicWhere = [];
+  const seen = (text, where) => { if (namesEpic(text, epic)) epicWhere.push(where); };
+  // lo que reserva números aunque la carpeta de historias no exista todavía: los mapas del registro y epics-intro.md
+  const fromMaps = (read, where) => {
+    const intro = read('specs/epics-intro.md');
+    if (intro !== null) seen(intro, `${where} (specs/epics-intro.md)`);
+    for (const m of mapsOfRecord(read('.tycon/epic-maps.jsonl'))) {
+      const map = read(m);
+      if (map === null) continue;
+      for (const n of numbersOfMap(map, epic)) add(n, `${where} (${m})`);
+      seen(map, `${where} (${m})`);
+    }
+  };
 
   if (fetch) {
     const f = git(repo, ['fetch', '--quiet', '--prune', 'origin']);
@@ -106,17 +151,23 @@ function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
   const refs = git(repo, ['for-each-ref', '--format=%(refname:short)', 'refs/remotes']);
   if (!refs.ok) doubts.push(`no pude listar las ramas remotas (${refs.err.split('\n')[0]})`);
   const branchNumbers = [];
-  for (const ref of refs.ok ? refs.out.split('\n').filter((r) => r && !/\/HEAD$/.test(r)) : []) {
+  const refList = refs.ok ? refs.out.split('\n').filter((r) => r && !/\/HEAD$/.test(r)) : [];
+  const atRefs = readMany(repo, refList.flatMap((ref) => [`${ref}:.tycon/epic-maps.jsonl`, `${ref}:specs/epics-intro.md`]));
+  for (const ref of refList) {
     const files = filesOfRef(repo, ref, specs);
     if (files) for (const f of files) add(numberOfFile(f, epic), ref);
     for (const n of numbersOfBranch(ref.replace(/^[^/]+\//, ''), epic)) branchNumbers.push({ n, ref });
     const sprint = git(repo, ['show', `${ref}:${specs}/sprint-status.yaml`]);
-    if (sprint.ok) for (const n of numbersOfSprintStatus(sprint.out, epic)) add(n, `${ref} (sprint-status)`);
-    const record = git(repo, ['show', `${ref}:.tycon/epic-maps.jsonl`]);
-    if (record.ok) for (const m of mapsOfRecord(record.out)) {
-      const map = git(repo, ['show', `${ref}:${m}`]);
-      if (map.ok) for (const n of numbersOfMap(map.out, epic)) add(n, `${ref} (${m})`);
+    if (sprint.ok) {
+      for (const n of numbersOfSprintStatus(sprint.out, epic)) add(n, `${ref} (sprint-status)`);
+      seen(sprint.out, `${ref} (sprint-status)`);
     }
+    fromMaps((rel) => {
+      const key = `${ref}:${rel}`;
+      if (atRefs.has(key)) return atRefs.get(key);
+      const r = git(repo, ['show', key]);
+      return r.ok ? r.out : null;
+    }, ref);
   }
 
   // 3 y 4: los worktrees de la máquina, este clon incluido, en disco
@@ -124,6 +175,7 @@ function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
   const trees = wt.ok ? wt.out.split('\n').filter((l) => l.startsWith('worktree ')).map((l) => l.slice(9)) : [repo];
   if (!wt.ok) doubts.push(`no pude listar los worktrees (${wt.err.split('\n')[0]})`);
   for (const t of trees) {
+    if (fs.existsSync(t)) fromMaps((rel) => { try { return fs.readFileSync(path.join(t, rel), 'utf8'); } catch (_) { return null; } }, t);
     const dir = path.join(t, specs);
     const files = filesOnDisk(dir);
     if (files === null) {
@@ -135,13 +187,7 @@ function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
     let sprint = null;
     try { sprint = fs.readFileSync(path.join(dir, 'sprint-status.yaml'), 'utf8'); } catch (_) { /* sin sprint-status */ }
     for (const n of numbersOfSprintStatus(sprint, epic)) add(n, `${t} (sprint-status)`);
-    let record = null;
-    try { record = fs.readFileSync(path.join(t, '.tycon', 'epic-maps.jsonl'), 'utf8'); } catch (_) { /* sin registro */ }
-    for (const m of mapsOfRecord(record)) {
-      let map = null;
-      try { map = fs.readFileSync(path.join(t, m), 'utf8'); } catch (_) { continue; }
-      for (const n of numbersOfMap(map, epic)) add(n, `${t} (${m})`);
-    }
+    seen(sprint, `${t} (sprint-status)`);
   }
 
   const max = used.reduce((m, u) => Math.max(m, u.n), 0);
@@ -151,7 +197,7 @@ function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
     if (!known.has(b.n) && b.n >= max) doubts.push(`la rama ${b.ref} nombra ${epic}.${b.n} y no encontré esa historia`);
   }
   const top = Math.max(max, ...branchNumbers.map((b) => b.n), 0);
-  return { epic: String(epic), next: `${epic}.${top + 1}`, used, doubts };
+  return { epic: String(epic), next: `${epic}.${top + 1}`, used, doubts, epic_in_use: used.length > 0 || epicWhere.length > 0, epic_seen_in: epicWhere };
 }
 
 function arg(argv, flag) {
@@ -181,4 +227,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { collect, numberOfFile, numbersOfBranch, numbersOfSprintStatus, main };
+module.exports = { collect, numberOfFile, numbersOfBranch, numbersOfSprintStatus, numbersOfMap, namesEpic, main };

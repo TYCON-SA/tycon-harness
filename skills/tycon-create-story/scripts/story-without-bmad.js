@@ -374,11 +374,12 @@ const recordPath = (storiesRepo, v) => path.resolve(storiesRepo, String(v).repla
 const inside = (repo, p) => { const rel = path.relative(repo, p); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
 
 /**
- * Los renglones del registro, uno por mapa. Si un mapa está anotado más de una vez (otra corrida, con otras rutas), vale
- * el de `written_at` más nuevo; con la misma fecha, o sin fecha, el que está más abajo. La fecha manda porque con
- * `merge=union` el orden de los renglones después de juntar dos ramas no dice cuál es más nuevo. Un renglón que no se
- * lee frena nombrándolo; en el que gana, la carpeta de historias y el estado del sprint no pueden salir del repo de
- * historias (el mapa sí: un registro de antes pudo anotarlo al lado).
+ * Los renglones del registro, uno por mapa. Un mapa anotado más de una vez con las mismas rutas vale como uno; con rutas
+ * distintas es un conflicto (dos ramas que anotaron el mismo mapa y se juntaron con `merge=union`): frena nombrando los
+ * renglones y pregunta cuál vale. No se elige por fecha ni por orden: `written_at` es informativo, porque los relojes de
+ * dos máquinas no se pueden comparar y el orden después de juntar ramas no dice nada. Un renglón que no se lee, o con la
+ * carpeta de historias o el estado del sprint fuera del repo de historias, frena nombrándolo (el mapa sí puede quedar
+ * afuera: un registro de antes pudo anotarlo al lado).
  */
 function recordLines(storiesRepo) {
   const file = path.join(storiesRepo, EPIC_MAPS);
@@ -393,19 +394,19 @@ function recordLines(storiesRepo) {
     try { m = JSON.parse(line); } catch (e) { throw new Refusal(`${shown(file)}, renglón ${i + 1}, no se puede leer (${e.message}): es el registro que deja tycon-create-epics, un mapa por renglón. Si es un choque de ramas, dejá los renglones de las dos.`); }
     if (!m || typeof m.epic_map !== 'string') continue;
     const mapFile = recordPath(storiesRepo, m.epic_map);
-    const when = typeof m.written_at === 'string' ? m.written_at : '';
-    const prev = byMap.get(mapFile);
-    if (!prev || when >= prev.when) byMap.set(mapFile, { line: i + 1, raw: m, mapFile, when });
-  }
-  return [...byMap.values()].map((e) => {
-    const m = e.raw;
     const sprintFile = typeof m.sprint_status === 'string' ? recordPath(storiesRepo, m.sprint_status) : null;
     const storiesDir = recordPath(storiesRepo, typeof m.stories_dir === 'string' ? m.stories_dir : (sprintFile ? path.dirname(sprintFile) : 'specs'));
     for (const [campo, p] of [['stories_dir', storiesDir], ['sprint_status', sprintFile]]) {
-      if (p && !inside(storiesRepo, p)) throw new Refusal(`${shown(file)}, renglón ${e.line}: \`${campo}\` queda fuera del repo de historias (${shown(m[campo])}). La historia se escribe dentro del repo: agregá un renglón con la ruta buena y la fecha de hoy en \`written_at\`; ése pasa a valer.`);
+      if (p && !inside(storiesRepo, p)) throw new Refusal(`${shown(file)}, renglón ${i + 1}: \`${campo}\` queda fuera del repo de historias (${shown(m[campo])}). La historia se escribe dentro del repo: cambiá ese renglón por la ruta buena.`);
     }
-    return { ...e, sprintFile, storiesDir, file };
-  });
+    const entry = { line: i + 1, raw: m, mapFile, sprintFile, storiesDir, file };
+    const prev = byMap.get(mapFile);
+    if (!prev) { byMap.set(mapFile, entry); continue; }
+    if (prev.sprintFile === sprintFile && prev.storiesDir === storiesDir) continue;
+    const show = (e) => `renglón ${e.line}: carpeta ${shown(e.raw.stories_dir == null ? '(sin dato)' : e.raw.stories_dir)}, estado ${e.raw.sprint_status == null ? 'ninguno (índice generado)' : shown(e.raw.sprint_status)}`;
+    throw new Refusal(`${shown(file)} anota el mapa ${shown(m.epic_map)} con rutas distintas en los renglones ${prev.line} y ${i + 1} (dos ramas que lo anotaron y se juntaron): ${show(prev)} · ${show(entry)}. Decime cuál vale y saco el otro renglón; no elijo uno por fecha ni por orden.`);
+  }
+  return [...byMap.values()];
 }
 
 /**
@@ -420,7 +421,7 @@ function fromRecord(storiesRepo, existing) {
       const sprint = sprintFile ? readOrNull(sprintFile) : null;
       const reserved = sprint === null ? [] : pendingIn(backlogKeys(sprint), storiesDir, existing);
       if (!reserved.length) continue;
-      throw new Refusal(`${shown(file)}, renglón ${i + 1}, dice que el mapa de épicas está en ${shown(m.epic_map)} y ahí no hay nada, con historias \`backlog\` sin archivo (${reserved.slice(0, 3).map((k) => k.key).join(', ')}${reserved.length > 3 ? '…' : ''}). ${FIX}, y corregí la ruta de ese renglón. Si esas historias ya no van, sacá ese renglón y sus líneas \`backlog\` del estado del sprint. No creo una historia nueva en su lugar: su número está reservado.`);
+      throw new Refusal(`${shown(file)}, renglón ${i + 1}, dice que el mapa de épicas está en ${shown(m.epic_map)} y ahí no hay nada, con historias \`backlog\` sin archivo (${reserved.slice(0, 3).map((k) => k.key).join(', ')}${reserved.length > 3 ? '…' : ''}). ${FIX}, y cambiá ese renglón por la ruta buena. Si esas historias ya no van, sacá sus líneas \`backlog\` del estado del sprint. No creo una historia nueva en su lugar: su número está reservado.`);
     }
     const plan = planOf(storiesRepo, mapFile, sprintFile && fs.existsSync(sprintFile) ? sprintFile : null, storiesDir, existing);
     if (plan) plans.push(plan);

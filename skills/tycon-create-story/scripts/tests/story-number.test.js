@@ -204,3 +204,30 @@ test('MapaDeEpicasEnOtraRama_Cuenta — con índice generado, las historias que 
   escribir(otro, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'specs' })}\n`);
   assert.strictEqual(correr(otro, '--no-fetch').json.next, '8.10');
 });
+
+test('MapaEnWorktreeSinCarpetaDeHistorias_Cuenta — con índice generado la carpeta aparece con la primera historia; el mapa ya reserva', () => {
+  const base = tmp('sin-specs');
+  const solo = path.join(base, 'solo');
+  git(base, 'init', '-q', '-b', 'main', solo);
+  escribir(solo, 'README.md');
+  git(solo, 'add', '-A');
+  git(solo, 'commit', '-q', '-m', 'inicio');
+  escribir(solo, 'specs/planning-artifacts/epic-map-pagos.md', '# x\n\n## Epic 8: Pagos\n\n### Story 8.5: Cobro\n');
+  escribir(solo, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: 'specs/planning-artifacts/epic-map-pagos.md', sprint_status: null, stories_dir: 'specs/stories' })}\n`);
+  const r = correr(solo, '--no-fetch', '--specs', 'specs/stories');
+  assert.strictEqual(r.json.next, '8.6', JSON.stringify(r.json));
+});
+
+test('EpicaSinHistoriasEnElMapa_Cuenta — un «## Epic N» de un mapa o de epics-intro.md reserva la épica, aunque no tenga historias', () => {
+  const { clon } = repos();
+  escribir(clon, 'specs/planning-artifacts/epic-map-pagos.md', '# x\n\n## Epic 8: Pagos\n');
+  escribir(clon, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: 'specs/planning-artifacts/epic-map-pagos.md', sprint_status: null, stories_dir: 'specs' })}\n`);
+  const conMapa = spawnSync(process.execPath, [GUION, 'next', '--repo', clon, '--epic', '9', '--no-fetch'], { env: ENV, encoding: 'utf8' });
+  assert.deepStrictEqual(JSON.parse(conMapa.stdout).used.map((u) => u.n), [], 'la 9 no la nombra nadie');
+  const ocho = correr(clon, '--no-fetch');
+  assert.ok(ocho.json.epic_in_use, JSON.stringify(ocho.json));
+  const { clon: otro } = repos();
+  escribir(otro, 'specs/epics-intro.md', '## Épica 12 — Reportes\n\nTexto.\n');
+  const r = spawnSync(process.execPath, [GUION, 'next', '--repo', otro, '--epic', '12', '--no-fetch'], { env: ENV, encoding: 'utf8' });
+  assert.ok(JSON.parse(r.stdout).epic_in_use, r.stdout);
+});

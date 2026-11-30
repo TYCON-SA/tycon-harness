@@ -119,7 +119,7 @@ Unless `story_index` is `generated`, check `{stories_dir}/sprint-status.yaml`:
 - no two stories share a number, and no number is taken by a story that already exists in the repo;
 - no story file was written for them (`story-{N}.{M}-*.md` or `{N}-{M}-*.md` in `{stories_dir}`);
 
-Whatever `story_index` is, check `{stories_repo}/.tycon/epic-maps.jsonl`: the last line that lists this epic map has
+Whatever `story_index` is, check `{stories_repo}/.tycon/epic-maps.jsonl`: exactly one line lists this epic map, with
 this run's `sprint_status` and `stories_dir`, with paths that exist inside `{stories_repo}`, written with `/`;
 `.gitattributes` has its `merge=union` line.
 

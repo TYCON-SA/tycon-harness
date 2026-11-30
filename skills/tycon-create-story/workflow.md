@@ -52,8 +52,10 @@ node <this skill's directory>/scripts/story-without-bmad.js mode --repo {project
 - The script exits 2 when the product's stories repo is declared but not cloned, or when stories are listed as
   `backlog` and their epic map cannot be found: tell the person what it says and STOP. Never fall back to a first-time
   story then: its number is already reserved. If the person says where the epic map is, run `mode` again adding
-  `--epic-map <that path>`, and fix the path of that line in `.tycon/epic-maps.jsonl` (one JSON object per line;
-  `epic_map`, `sprint_status` and `stories_dir`, relative to the stories repo, always with `/`). If the person names a
+  `--epic-map <that path>`, and change that map's line in `.tycon/epic-maps.jsonl` to the right path (one JSON object
+  per line; `epic_map`, `sprint_status` and `stories_dir`, relative to the stories repo, always with `/`). Never add a
+  second line for the same map: two lines with different paths are a conflict. If `mode` says the same map has two
+  lines with different paths, show both and ask which one is right; then remove the other line and run `mode` again. If the person names a
   story that is not in any map, go on with that number and title as in «If the user provided the epic and story
   number» of step 1.
 
