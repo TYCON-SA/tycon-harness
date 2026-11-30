@@ -5,12 +5,14 @@
 //                           siendo `expectedHead`: con otra punta, o con choque, GitHub contesta 422 y es `rechazado`
 //   change-request.files    los archivos que cambia el pedido: `[ruta]`
 //   ci.rerun                relanza los trabajos que fallaron en las corridas de Actions de una punta (`commit`); sin
-//                           ninguna corrida fallada, `no_encontrado` (el rojo vino de otra CI, o ya se relanzó)
+//                           ninguna corrida fallada, `no_encontrado` (el rojo vino de otra CI, o ya se relanzó). Una
+//                           cancelada no se relanza nunca: alguien la cortó a propósito
 //   ci.why                  por qué salió en rojo la CI de una punta (`commit`), del registro de sus trabajos en rojo, con
 //                           el mismo lector que la caída de la cola: `{ kind, text, jobs }`. `kind` es `constancia` (falta
 //                           la del dueño), `controles`, `suites` o `paso` (un rojo que el informe de la CI explica), o
 //                           `azar` si ningún trabajo en rojo dice por qué (se cayó la máquina, se cortó, la red): ése es
-//                           el que se puede relanzar. Sin corrida fallada, `no_encontrado`
+//                           el que se puede relanzar. `cancelado` si las únicas en rojo son canceladas: no es azar. Sin
+//                           corrida fallada, `no_encontrado`
 
 const { gh, no, esRepoGithub } = require('./gh-api.js');
 const { MALOS, motivoDelRegistro } = require('./change-requests.js');
@@ -61,7 +63,7 @@ function relanzar(args, ctx) {
   if (g.problem) return g.problem;
   const corridas = g.value && Array.isArray(g.value.workflow_runs) ? g.value.workflow_runs : null;
   if (!corridas) return no('no_medido', 'GitHub contestó las corridas sin forma');
-  const falladas = corridas.filter((r) => r && r.status === 'completed' && ['failure', 'timed_out', 'cancelled'].includes(r.conclusion));
+  const falladas = corridas.filter((r) => r && r.status === 'completed' && ['failure', 'timed_out'].includes(r.conclusion));
   if (!falladas.length) return no('no_encontrado', 'ninguna corrida de Actions fallada en esa punta');
   const relanzadas = [];
   for (const r of falladas) {
@@ -79,9 +81,12 @@ function porQue(args, ctx) {
   if (!SHA.test(sha)) return no('rechazado', 'falta la punta (commit) cuya CI se lee');
   const g = gh(ctx, 'GET', `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`);
   if (g.problem) return g.problem;
-  const corridas = g.value && Array.isArray(g.value.workflow_runs) ? g.value.workflow_runs.filter((r) => r && r.status === 'completed' && MALOS.has(r.conclusion)) : null;
-  if (!corridas) return no('no_medido', 'GitHub contestó las corridas sin forma');
-  if (!corridas.length) return no('no_encontrado', 'ninguna corrida de Actions en rojo en esa punta');
+  const enRojo = g.value && Array.isArray(g.value.workflow_runs) ? g.value.workflow_runs.filter((r) => r && r.status === 'completed' && MALOS.has(r.conclusion)) : null;
+  if (!enRojo) return no('no_medido', 'GitHub contestó las corridas sin forma');
+  if (!enRojo.length) return no('no_encontrado', 'ninguna corrida de Actions en rojo en esa punta');
+  // una cancelada la cortó alguien: no es un rojo por azar ni del pedido
+  const corridas = enRojo.filter((r) => r.conclusion !== 'cancelled');
+  if (!corridas.length) return { ok: true, value: { kind: 'cancelado', text: 'las ejecuciones en rojo de esa punta se cancelaron', jobs: [] } };
   const nombres = [];
   for (const c of corridas) {
     const j = gh(ctx, 'GET', `repos/${repo}/actions/runs/${Number(c.id)}/jobs?filter=latest&per_page=100`);
@@ -89,7 +94,7 @@ function porQue(args, ctx) {
     const trabajos = j.value && Array.isArray(j.value.jobs) ? j.value.jobs : null;
     if (!trabajos) return no('no_medido', 'GitHub contestó los trabajos sin forma');
     // el que sólo junta a los demás va al final: su rojo es el de otro
-    const rojos = trabajos.filter((x) => x && MALOS.has(x.conclusion)).sort((a, b) => (a.name === 'public-ci') - (b.name === 'public-ci'));
+    const rojos = trabajos.filter((x) => x && MALOS.has(x.conclusion) && x.conclusion !== 'cancelled').sort((a, b) => (a.name === 'public-ci') - (b.name === 'public-ci'));
     for (const t of rojos) {
       nombres.push(String(t.name || ''));
       const l = gh(ctx, 'GET', `repos/${repo}/actions/jobs/${Number(t.id)}/logs`, null, { texto: true });

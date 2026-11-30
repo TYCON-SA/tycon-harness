@@ -636,8 +636,9 @@ and what it sees on each request.
   the platform. If the request carries a control change record, it does not: it reports instead, because bringing main
   in requires signing again, and signing is the owner's. On a red, it reads why in the CI log. If the owner's record is
   missing, it reports with the command that asks for it. A red no job explains (flaky) is rerun once per head, and
-  reported if it fails again. A red of the request itself is reported with its reason. A conflict is never touched.
-  Caps: one per request per hour and three per pass.
+  reported if it fails again. A red of the request itself is reported with its reason. A conflict is never touched, nor
+  a cancelled run. It only fixes requests by this machine's person: another person's or an outsider's is reported and
+  left alone. Caps: each kind of fix, one per request per hour, and three per pass.
 
 ## The owner's signatures
 

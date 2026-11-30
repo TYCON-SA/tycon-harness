@@ -625,7 +625,9 @@ tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` 
   el pedido lleva constancia de cambio de control, no lo trae: avisa, porque traerlo pide volver a firmar, y la firma
   es del dueño. Ante un rojo, lee por qué en el registro de la CI. Si falta la constancia, avisa con el comando que la pide.
   Un rojo que ningún trabajo explica (azar) lo relanza una vez por punta, y si vuelve a fallar, avisa. Un rojo del
-  pedido lo avisa con el motivo. Un choque nunca lo toca. Topes: uno por pedido por hora y tres por vuelta.
+  pedido lo avisa con el motivo. Un choque nunca lo toca, ni una ejecución cancelada. Sólo arregla los pedidos de la
+  persona de esta máquina: el de otra persona o de afuera lo avisa y no lo toca. Topes: cada tipo de arreglo, uno por
+  pedido por hora, y tres por vuelta.
 
 ## Las firmas del dueño
 

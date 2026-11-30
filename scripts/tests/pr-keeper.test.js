@@ -35,10 +35,14 @@ const pr = (n, o = {}) => ({ number: n, draft: false, autoComplete: false, inQue
   ciState: 'SUCCESS', sourceBranch: `wt/${n}`, sourceCommit: 'a'.repeat(40), baseBranch: 'main', title: `pedido ${n}`, author: 'alguien', ...o });
 
 /** La lectura de fondo de mentira: deja la foto que dejaría la de verdad. */
-const conFoto = (w, prs, ok = true) => async () => {
+// `mios`: los números de los pedidos de la persona de esta máquina, que la lectura deja en own-prs.json (todos, si no
+// se dice)
+const conFoto = (w, prs, ok = true, mios = prs.map((p) => p.number)) => async () => {
   fs.mkdirSync(stateDir(w.home), { recursive: true });
   fs.writeFileSync(path.join(stateDir(w.home), 'stuck-prs-photo.json'), JSON.stringify({ at: new Date().toISOString(), repos: [REPO],
     lecturas: { [REPO]: ok ? { ok: true, value: prs } : { ok: false, reason: 'no_medido', detail: 'la red' } } }));
+  fs.writeFileSync(path.join(stateDir(w.home), 'own-prs.json'), JSON.stringify({ at: new Date().toISOString(), fallos: [],
+    lecturas: { [REPO]: { ok: true, value: mios.map((number) => ({ number })) } } }));
 };
 const sinLeer = async () => { throw new Error('no debía leer'); };
 // las operaciones con que arregla, de mentira: por defecto, una plataforma que no las tiene (avisa sin arreglar)
@@ -458,4 +462,79 @@ test('PrFixes_GithubConnector_WithToyGithub', async () => {
   const azar = await P.run('ci.why', { commit: head }, o);
   assert.strictEqual(azar.value.kind, 'azar', JSON.stringify(azar));
   assert.match(azar.value.text, /Windows · all/);
+});
+
+// ── fase 2, revisión 1 ──
+
+test('PrKeeper_Fixes_OnlyThePrsOfThisMachinesPerson', async () => {
+  const w = mundo();
+  const { llamadas, ops } = opsDePrueba();
+  // el pedido 60 es de otra persona: no está entre los de la persona de esta máquina
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(60, { mergeStatus: 'BEHIND', author: 'otra' }), pr(61, { ciState: 'FAILURE', author: 'otra' })], true, []), readOne: sinLeer });
+  assert.ok(!llamadas.some((l) => /^(update|rerun)/.test(l)), llamadas.join('\n'));
+  const avisos = K.takeNotices({ home: w.home });
+  assert.ok(avisos.some((a) => /pedido 60 \(harness\) le falta lo último de su destino: .*no es de la persona de esta máquina, no lo toco/.test(a)), avisos.join('\n'));
+  // sin saber cuáles son de la persona (la lectura de los propios falló o es vieja), tampoco
+  const w2 = mundo();
+  const viejos = async () => {
+    await conFoto(w2, [pr(62, { mergeStatus: 'BEHIND' })])();
+    fs.writeFileSync(path.join(stateDir(w2.home), 'own-prs.json'), JSON.stringify({ at: new Date(Date.now() - 3600000).toISOString(), fallos: [], lecturas: { [REPO]: { ok: true, value: [{ number: 62 }] } } }));
+  };
+  const o2 = opsDePrueba();
+  await pasar({ home: w2.home, tree: w2.tree, ops: o2.ops, refresh: viejos, readOne: sinLeer });
+  assert.ok(!o2.llamadas.some((l) => l.startsWith('update')), 'sin la lista de esta vuelta no lo trae');
+});
+
+test('PrKeeper_Cancelled_IsNeverRerun', async () => {
+  const w = mundo();
+  const { llamadas, ops } = opsDePrueba({ why: { ok: true, value: { kind: 'cancelado', text: 'la ejecución se canceló', jobs: [] } } });
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(63, { ciState: 'FAILURE' })]), readOne: sinLeer });
+  assert.ok(!llamadas.some((l) => l.startsWith('rerun')));
+  assert.match(K.takeNotices({ home: w.home })[0], /pedido 63 \(harness\) tiene la CI cancelada: no la relanzo/);
+});
+
+test('PrKeeper_ControlRecord_UsesTheControlsList', async () => {
+  const w = mundo();
+  // el árbol declara sus constancias como los controles: un registro .jsonl también cuenta
+  fs.mkdirSync(path.join(w.tree, 'scripts', 'ci'), { recursive: true });
+  fs.writeFileSync(path.join(w.tree, 'scripts', 'ci', 'controls-from-base.json'), JSON.stringify({ approvals: ['.github/control-changes/', '.tycon/control-changes.jsonl'] }));
+  const { llamadas, ops } = opsDePrueba({ files: { ok: true, value: ['.tycon/control-changes.jsonl', 'a.js'] } });
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(64, { mergeStatus: 'BEHIND' })]), readOne: sinLeer });
+  assert.ok(!llamadas.some((l) => l.startsWith('update')), 'lleva constancia según la lista de los controles');
+  // sin la lista de los controles no se sabe: no lo trae
+  const w2 = mundo();
+  fs.mkdirSync(path.join(w2.tree, 'scripts', 'ci'), { recursive: true });
+  fs.writeFileSync(path.join(w2.tree, 'scripts', 'ci', 'controls-from-base.json'), '{ roto');
+  const o2 = opsDePrueba();
+  await pasar({ home: w2.home, tree: w2.tree, ops: o2.ops, refresh: conFoto(w2, [pr(65, { mergeStatus: 'BEHIND' })]), readOne: sinLeer });
+  assert.ok(!o2.llamadas.some((l) => l.startsWith('update')), 'sin la lista, no lo trae');
+  assert.match(K.takeNotices({ home: w2.home }).join('\n'), /no pude leer qué archivos son constancias/);
+});
+
+test('PrKeeper_HourlyCap_IsPerKindOfFix', async () => {
+  const w = mundo();
+  const { llamadas, ops } = opsDePrueba();
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(66, { ciState: 'FAILURE' })]), readOne: sinLeer });
+  assert.strictEqual(llamadas.filter((l) => l.startsWith('rerun')).length, 1);
+  // dentro de la hora, una punta nueva que quedó atrás: traer el destino es otro arreglo, con su propio tope
+  await pasar({ home: w.home, tree: w.tree, ops, refresh: conFoto(w, [pr(66, { mergeStatus: 'BEHIND', sourceCommit: 'd'.repeat(40) })]), readOne: sinLeer });
+  assert.strictEqual(llamadas.filter((l) => l.startsWith('update')).length, 1);
+});
+
+test('PrFixes_Cancelled_NotFlakyAndNotRerun', async () => {
+  const d = tmp('prk-toy-');
+  const head = 'a'.repeat(40);
+  const st = path.join(d, 'st.json');
+  fs.writeFileSync(st, JSON.stringify({
+    runs: { [REPO]: [{ id: 14, head_sha: head, status: 'completed', conclusion: 'cancelled' }] },
+    jobs: { 14: [{ id: 41, name: 'Node 24 · checks', conclusion: 'cancelled' }] },
+    job_logs: { 41: 'The operation was canceled.' },
+  }));
+  const P = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
+  const o = { env: { ...process.env, HOME: d, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: st }, repo: { platform: 'github', org: 'acme', repo: 'harness' } };
+  const por = await P.run('ci.why', { commit: head }, o);
+  assert.strictEqual(por.value.kind, 'cancelado', JSON.stringify(por));
+  const otra = await P.run('ci.rerun', { commit: head }, o);
+  assert.deepStrictEqual([otra.ok, otra.reason], [false, 'no_encontrado'], 'una ejecución cancelada no se relanza');
+  assert.strictEqual(JSON.parse(fs.readFileSync(st, 'utf8')).reruns, undefined);
 });

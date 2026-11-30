@@ -26,13 +26,16 @@
  *   codeql     su análisis de seguridad está en rojo
  * LO QUE ARREGLA SOLO (fase 2), con la capa de plataforma y sin correr nada en la máquina:
  *   · le falta lo último de su destino y no choca: lo trae en la plataforma (`change-request.update`, sólo con la punta
- *     que vio). Si el pedido lleva una constancia de cambio de control (`.github/control-changes/`), no: traerlo cambia
+ *     que vio). Si el pedido lleva una constancia de cambio de control (las rutas de la lista `approvals` del inventario
+ *     de los controles, scripts/ci/controls-from-base.json; sin esa lista, tampoco), no: traerlo cambia
  *     la huella y pide volver a firmar, y la firma es del dueño: avisa con el comando que la pide;
  *   · sus comprobaciones en rojo: lee por qué en el registro de la CI (`ci.why`). Si falta la constancia del dueño, avisa
  *     con el comando que la pide. Si ningún trabajo en rojo dice por qué (un rojo por azar: la máquina, un corte, la red)
  *     relanza lo que falló (`ci.rerun`), una vez por punta; si vuelve a salir en rojo, avisa que lo mire una persona. Un
  *     rojo que el informe explica (suites, controles, un paso) es del pedido: avisa con el motivo.
- *   Topes: un arreglo por pedido por hora, tres por vuelta en toda la máquina, y cada uno una sola vez por punta. Cada
+ *   Sólo toca los pedidos de la persona de esta máquina (los que la misma lectura deja en own-prs.json): el de otra
+ *   persona, el de afuera o uno que no se sabe de quién es, lo avisa y no lo toca. Una ejecución cancelada no se relanza.
+ *   Topes: cada tipo de arreglo, uno por pedido por hora; tres por vuelta en toda la máquina; cada uno una sola vez por punta. Cada
  *   intento se anota antes de hacerlo (`fixes.json`): uno que se corta no se repite. Nunca encola ni mezcla.
  *
  * Las caídas de la cola y los listos sin encolar ya salen en cada turno de la coordinadora: no se repiten acá. Un aviso
@@ -77,8 +80,8 @@ const CERRADOS_POR_VUELTA = 10;
 // los arreglos: tres por vuelta, uno por pedido por hora
 const ARREGLOS_POR_VUELTA = 3;
 const ARREGLO_CADA_MS = 3600000;
-// la carpeta de las constancias de cambio de control: un pedido que la toca pide firmar de nuevo si cambia su base
-const CONSTANCIAS = '.github/control-changes/';
+// dónde dicen los controles que viven las constancias de cambio de control (la lista `approvals` de su inventario)
+const INVENTARIO = path.join('scripts', 'ci', 'controls-from-base.json');
 const PENDING = 'bash scripts/ci/run-base-controls.sh pending --root . --base origin/main --range origin/main...HEAD';
 const DIA_MS = 24 * 3600000;
 
@@ -225,28 +228,37 @@ const detalleDe = (x) => limpio((x && (x.detail || x.reason)) || 'sin respuesta'
  * Los arreglos de un pedido abierto en esta vuelta: devuelve `{ lineas: { <causa>: renglón }, extras: [[clave, renglón]] }`
  * para los avisos, y anota cada intento en `arreglos` antes de hacerlo. `cupo` es `{ quedan }`, compartido en la vuelta.
  */
-async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo }) {
+async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo, esMio, constancias }) {
   const lineas = {};
   const extras = [];
   const k = `${clave}#${e.number}`;
   const nombre = `pedido ${e.number} (${limpio(repo.repo, 60)})`;
   const rama = limpio(p.sourceBranch, 120);
   const reg = arreglos[k] && typeof arreglos[k] === 'object' ? arreglos[k] : (arreglos[k] = {});
-  const puede = () => cupo.quedan > 0 && !(now - Date.parse(reg.lastAt || 0) < ARREGLO_CADA_MS);
-  const anotar = (que) => { reg[que] = e.head; reg.lastAt = new Date(now).toISOString(); cupo.quedan -= 1; };
+  // el tope horario es de cada tipo de arreglo: relanzar no gasta el de traer el destino
+  const puede = (que) => cupo.quedan > 0 && !(now - Date.parse(reg[`${que}At`] || 0) < ARREGLO_CADA_MS);
+  const anotar = (que) => { reg[que] = e.head; reg[`${que}At`] = new Date(now).toISOString(); cupo.quedan -= 1; };
   // relanzado y otra vez corriendo: si después vuelve a salir en rojo, ya no es azar
   if (reg.rerun === e.head && ['PENDING', 'EXPECTED'].includes(String(p.ciState || '').toUpperCase())) reg.rerunRunning = e.head;
+  // sólo los pedidos de la persona de esta máquina: el de otra persona o de afuera se avisa y no se toca
+  if (esMio !== true) {
+    const porQue = esMio === false ? 'no es de la persona de esta máquina, no lo toco' : 'no sé si es de la persona de esta máquina (su lista no es de esta vuelta), no lo toco';
+    if (e.causes.includes('behind')) lineas.behind = `${nombre} le falta lo último de su destino: traé ${limpio(p.baseBranch || 'main', 60)} a su rama; ${porQue} · ${rama}`;
+    return { lineas, extras };
+  }
   if (e.causes.includes('behind')) {
     let archivos;
     try { archivos = await ops.files(repo, { number: e.number }); } catch (err) { archivos = { ok: false, detail: err.message }; }
     // una plataforma sin la operación avisa como siempre, sin arreglar
     if (archivos && archivos.reason === 'no_soportado') { /* el aviso de siempre */ } else if (!archivos || !archivos.ok || !Array.isArray(archivos.value)) {
       lineas.behind = `${nombre} le falta lo último de su destino; no lo traigo solo porque no pude ver si lleva constancia (${detalleDe(archivos)}): traé ${limpio(p.baseBranch || 'main', 60)} a su rama · ${rama}`;
-    } else if (archivos.value.some((f) => String(f).startsWith(CONSTANCIAS))) {
+    } else if (!constancias) {
+      lineas.behind = `${nombre} le falta lo último de su destino; no lo traigo solo porque no pude leer qué archivos son constancias (${INVENTARIO}): traé ${limpio(p.baseBranch || 'main', 60)} a su rama · ${rama}`;
+    } else if (archivos.value.some((f) => constancias.some((c) => (c.endsWith('/') ? String(f).startsWith(c) : String(f) === c)))) {
       lineas.behind = `${nombre} le falta lo último de su destino y lleva constancia: traer ${limpio(p.baseBranch || 'main', 60)} pide volver a firmar. Traelo en su copia y pedí la firma con ${PENDING} · ${rama}`;
     } else if (reg.update === e.head) {
       lineas.behind = `${nombre} le falta lo último de su destino y ya intenté traerlo con esta punta: traelo a mano · ${rama}`;
-    } else if (puede()) {
+    } else if (puede('update')) {
       anotar('update');
       let r;
       try { r = await ops.update(repo, { number: e.number, expectedHead: e.head }); } catch (err) { r = { ok: false, detail: err.message }; }
@@ -267,7 +279,7 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo }) {
         lineas['ci-red'] = null;
       } else if (reg.rerun === e.head) {
         lineas['ci-red'] = null;
-      } else if (puede()) {
+      } else if (puede('rerun')) {
         anotar('rerun');
         let r;
         try { r = await ops.rerun(repo, { commit: e.head }); } catch (err) { r = { ok: false, detail: err.message }; }
@@ -275,6 +287,8 @@ async function arreglar({ repo, clave, p, e, now, ops, arreglos, cupo }) {
           ? `${nombre} tenía un rojo que la CI no explica (${limpio(v.text, 120)}): relancé lo que falló (lo hizo el cuidador) · ${rama}`
           : `${nombre} tiene un rojo que la CI no explica (${limpio(v.text, 120)}) y no pude relanzarlo (${detalleDe(r)}) · ${rama}`;
       }
+    } else if (v && v.kind === 'cancelado') {
+      lineas['ci-red'] = `${nombre} tiene la CI cancelada: no la relanzo (${limpio(v.text, 120)}) · ${rama}`;
     } else if (v) {
       lineas['ci-red'] = `${nombre} tiene un rojo del pedido: ${limpio(v.text, 200)} · ${rama}`;
     }
@@ -325,6 +339,20 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
   let cerrados = 0;
   let lecturasDeCerrados = 0;
   const conQue = ops || opsDe(tree);
+  // los pedidos de la persona de esta máquina, de la misma lectura: una lista de antes de esta vuelta no sirve
+  const propios = leerJson(path.join(stateDir(home), 'own-prs.json'));
+  const propiosDeAhora = Boolean(propios && propios.lecturas && Date.parse(propios.at) >= inicio);
+  const esMioDe = (clave, n) => {
+    const x = propiosDeAhora ? propios.lecturas[clave] : null;
+    if (!x || !x.ok || !Array.isArray(x.value)) return null;
+    return x.value.some((q) => q && Number(q.number) === Number(n));
+  };
+  // la lista de las constancias, la de los controles: la del árbol, o la del arnés si el árbol no la trae
+  const constancias = (() => {
+    let texto = null;
+    for (const raiz of [tree, ROOT]) { try { texto = fs.readFileSync(path.join(raiz, INVENTARIO), 'utf8'); break; } catch (err) { if (err.code !== 'ENOENT') break; } }
+    try { const l = JSON.parse(texto).approvals; return Array.isArray(l) && l.length && l.every((x) => typeof x === 'string' && x) ? l : null; } catch { return null; }
+  })();
   const leidos = leerJson(arreglosDe(home));
   const arreglos = leidos && typeof leidos === 'object' && !Array.isArray(leidos) ? leidos : {};
   const cupo = { quedan: ARREGLOS_POR_VUELTA };
@@ -350,7 +378,7 @@ async function pass({ home = os.homedir(), tree = path.resolve(process.env.TYCON
       // también sin causas, si tiene un arreglo anotado: así ve que lo relanzado volvió a correr
       if (!e.draft && !esBot(p.author) && (e.causes.length || arreglos[`${clave}#${e.number}`])) {
         const antes = JSON.stringify(arreglos);
-        try { hecho = await arreglar({ repo, clave, p, e, now, ops: conQue, arreglos, cupo }); } catch (err) { problems.push(`pedido ${e.number}: el arreglo se cayó (${limpio(err.message, 120)})`); }
+        try { hecho = await arreglar({ repo, clave, p, e, now, ops: conQue, arreglos, cupo, esMio: esMioDe(clave, e.number), constancias }); } catch (err) { problems.push(`pedido ${e.number}: el arreglo se cayó (${limpio(err.message, 120)})`); }
         if (JSON.stringify(arreglos) !== antes) guardarArreglos();
       }
       for (const causa of e.causes) {
