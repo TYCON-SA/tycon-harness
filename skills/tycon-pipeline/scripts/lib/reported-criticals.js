@@ -650,18 +650,22 @@ function checkRun(o) {
 
 /**
  * Lo que findings.json anota como preexistente (`deuda: preexistente`, diferido) contra lo que marcaron los revisores. La
- * etiqueta la pone el revisor, no quien arregla: por regla, valen tantos como marcó el revisor que más marcó en su último
- * reporte legible; los de más, y los que nadie marcó, quedan `open` y sin la etiqueta. Sin renglones de la corrida no hay
- * con qué cotejar: ninguno vale. `{ records, preexistentes, sinRespaldo }`; no toca el arreglo que recibe.
+ * etiqueta la pone el revisor, no quien arregla, y vale sólo para los hallazgos de ese revisor: por revisor y regla, valen
+ * tantos como marcó en su último reporte legible. El hallazgo dice de qué revisor es (`advisor`); la marca de otro revisor
+ * sobre la misma regla no lo cubre. Los de más, los que su revisor no marcó y los que no dicen de quién son quedan `open`
+ * y sin la etiqueta. Sin renglones de la corrida no hay con qué cotejar: ninguno vale. `{ records, preexistentes,
+ * sinRespaldo }`; no toca el arreglo que recibe.
  */
 function aplicarPreexistentes(records, lines) {
   const reports = (lines || []).filter((l) => l && l.kind === 'report');
+  // la clave es el revisor y la regla: la marca de un revisor no respalda el hallazgo de otro
+  const clave = (advisor, rule) => `${advisor}\u0000${rule}`;
   const marcados = new Map();
   for (const a of new Set(reports.map((r) => r.advisor))) {
     const ordenados = porVuelta(reports.filter((r) => r.advisor === a));
     const ultimo = ordenados[ordenados.length - 1];
     for (const p of (ultimo && Array.isArray(ultimo.preexisting) ? ultimo.preexisting : [])) {
-      if (p && p.rule && Number.isInteger(p.count) && p.count > 0) marcados.set(p.rule, Math.max(marcados.get(p.rule) || 0, p.count));
+      if (p && p.rule && Number.isInteger(p.count) && p.count > 0) marcados.set(clave(a, p.rule), p.count);
     }
   }
   const usados = new Map();
@@ -669,9 +673,10 @@ function aplicarPreexistentes(records, lines) {
   const sinRespaldo = [];
   const out = (records || []).map((f) => {
     if (!f || f.deuda !== 'preexistente') return f;
-    const rule = ruleOf(f);
-    const n = (usados.get(rule) || 0) + 1;
-    if (n <= (marcados.get(rule) || 0)) { usados.set(rule, n); preexistentes.push(f); return f; }
+    const advisor = String(f.advisor || '').trim();
+    const k = clave(advisor, ruleOf(f));
+    const n = (usados.get(k) || 0) + 1;
+    if (advisor && n <= (marcados.get(k) || 0)) { usados.set(k, n); preexistentes.push(f); return f; }
     const { deuda, ...resto } = f; // eslint-disable-line no-unused-vars
     const abierto = { ...resto, disposition: 'open' };
     sinRespaldo.push(abierto);

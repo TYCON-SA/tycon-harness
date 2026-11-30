@@ -766,7 +766,7 @@ function writeFindings(args) {
     records.splice(0, records.length, ...pre.records);
     preexistentes = pre.preexistentes;
     if (pre.sinRespaldo.length) {
-      normWarnings.push(`${pre.sinRespaldo.length} hallazgo(s) anotado(s) como preexistente(s) sin que un revisor lo marcara en su renglón de veredicto `
+      normWarnings.push(`${pre.sinRespaldo.length} hallazgo(s) anotado(s) como preexistente(s) sin que su revisor lo marcara en su renglón de veredicto `
         + `(«· preexistentes (…)»): quedan abiertos — ${pre.sinRespaldo.map((f) => `${f.rule_id}${f.file ? ` en ${f.file}` : ''}`).join(', ')}`);
     }
     if (cruce.unreadable) normWarnings.push(`el registro de críticos reportados tiene ${cruce.unreadable} renglón(es) ilegible(s): no cuentan`);

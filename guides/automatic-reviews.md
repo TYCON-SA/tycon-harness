@@ -152,7 +152,7 @@ constancia del verificador, diferido, o eximido por el dueño.
 Lo que ya estaba antes del cambio lo marca el revisor, no quien arregla. Si un hallazgo no lo introdujo el diff, el
 revisor suma su regla al renglón en `preexistentes (…)`: `Veredicto: hallazgos (SEC-C1, SEC-W2) · bloquea: no ·
 preexistentes (SEC-C1, SEC-W2)`. Ese hallazgo va a seguimiento (`deferred`, con `deuda: preexistente`) y no abre otra
-vuelta. Al escribir los hallazgos, el arnés acepta la etiqueta sólo hasta cuantos marcó el revisor para esa regla; lo
+vuelta. Al escribir los hallazgos, el arnés acepta la etiqueta sólo en los hallazgos de ese revisor, hasta cuantos marcó para esa regla; lo
 demás queda abierto, y lo avisa. Un crítico de seguridad o de datos preexistente igual lo decide una persona al cerrar.
 
 ## Las opciones

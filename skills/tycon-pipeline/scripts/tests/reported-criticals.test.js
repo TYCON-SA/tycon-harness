@@ -1307,7 +1307,7 @@ test('Preexistentes_WriteFindings_SinLaMarcaDelRevisor_QuedaAbierto — quien ar
   assert.equal(w.status, 0, out(w));
   const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
   assert.deepEqual(escrito.map((f) => [f.file, f.disposition, f.deuda || null]), [['a.js', 'deferred', 'preexistente'], ['c.js', 'open', null], ['b.js', 'open', null]]);
-  assert.match(out(w), /preexistente[\s\S]*sin que un revisor lo marcara/);
+  assert.match(out(w), /preexistente[\s\S]*sin que su revisor lo marcara/);
 });
 
 test('Preexistentes_SinRegistro_NadaRespaldado — sin lo que marcaron los revisores, la etiqueta no vale', () => {
@@ -1333,4 +1333,22 @@ test('Preexistentes_ElPedidoLoEnsenia — el paso de revisores y el pedido de Co
   assert.match(promptFor({ advisor: SEC, contextFile: 'c', storyPath: 's', repo: 'r' }), /preexistentes \(/, 'el pedido de Codex no enseña «preexistentes (…)»');
   const skill = fs.readFileSync(path.join(SCRIPTS, '..', 'SKILL.md'), 'utf8');
   assert.match(skill, /D\.i\.3[^\n]*\n?[^\n]*preexistente/, 'la regla D.i.3 no nombra lo preexistente');
+});
+
+test('Preexistentes_LaMarcaEsDeSuRevisor — dos hallazgos de la misma regla y uno solo marcado por su revisor: el otro queda abierto', () => {
+  const rc = rcLib();
+  const OTRO_REV = 'tycon-silent-failure-hunter';
+  const lineas = [
+    LANZADO(at(-100)), CON_PREEXISTENTES(REPORTE(at(-90), [{ rule: 'SEC-C1', count: 1 }]), [{ rule: 'SEC-C1', count: 1 }]),
+    LANZADO(at(-80), 1, OTRO_REV), REPORTE(at(-70), [{ rule: 'SEC-C1', count: 1 }], { advisor: OTRO_REV }),
+  ];
+  const del = (advisor, file) => ({ rule_id: 'SEC-C1', severity: 'CRITICAL', advisor, file, disposition: 'deferred', deuda: 'preexistente', reason: 'viejo' });
+  // quien arregla manda a seguimiento el del revisor que no lo marcó: no vale, aunque la regla tenga una marca
+  const ajeno = rc.aplicarPreexistentes([del(OTRO_REV, 'b.js')], lineas);
+  assert.deepEqual(ajeno.records.map((f) => [f.file, f.disposition, f.deuda || null]), [['b.js', 'open', null]]);
+  // los dos anotados: vale sólo el de su revisor, aunque venga segundo
+  const ambos = rc.aplicarPreexistentes([del(OTRO_REV, 'b.js'), del(SEC, 'a.js')], lineas);
+  assert.deepEqual(ambos.records.map((f) => [f.file, f.disposition, f.deuda || null]), [['b.js', 'open', null], ['a.js', 'deferred', 'preexistente']]);
+  // sin revisor anotado en el hallazgo no hay de quién es la marca
+  assert.equal(rc.aplicarPreexistentes([del('', 'c.js')], lineas).records[0].disposition, 'open');
 });

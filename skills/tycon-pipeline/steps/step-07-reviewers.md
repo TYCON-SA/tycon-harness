@@ -382,7 +382,7 @@ Veredicto: hallazgos (SEC-C1, SEC-W2) · bloquea: no · preexistentes (SEC-C1, S
 
 **Lo preexistente lo marca el revisor, no quien arregla.** El arnés lee la parte «preexistentes (…)» del renglón
 (`lib/reported-criticals.js`) y `write-findings` acepta `"deuda": "preexistente"` (con `"disposition": "deferred"`)
-sólo hasta cuantos marcó el revisor para esa regla; lo demás queda `open`. Un crítico de seguridad o de datos
+sólo para los hallazgos de ese revisor, hasta cuantos marcó para esa regla; lo demás queda `open`. Un crítico de seguridad o de datos
 preexistente igual lo decide una persona al cerrar.
 
 **En la vuelta 2 en adelante, el prompt de cada revisor que vuelve trae su veredicto de la vuelta anterior y el detalle

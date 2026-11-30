@@ -153,7 +153,7 @@ refuted with the verifier's record, deferred, or waived by the owner.
 What was already there before the change is marked by the reviewer, not by whoever fixes. If the diff did not introduce
 a finding, the reviewer adds its rule to the line under `preexistentes (…)`: `Veredicto: hallazgos (SEC-C1, SEC-W2) ·
 bloquea: no · preexistentes (SEC-C1, SEC-W2)`. That finding goes to follow-up (`deferred`, with `deuda: preexistente`)
-and opens no new round. When the findings are written, the harness accepts the label only up to as many as the reviewer
+and opens no new round. When the findings are written, the harness accepts the label only on that reviewer's findings, up to as many as it
 marked for that rule; the rest stays open, and it says so. A pre-existing security or data critical is still decided by
 a person at the close.
 

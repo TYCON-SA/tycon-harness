@@ -202,7 +202,7 @@ stories sanas con hallazgos que eran del propio control.
   = follow-up documentado; `open` = accionable sin resolver.
 - **Lo preexistente** (el revisor lo marcó en «preexistentes (…)» de su renglón: el cambio no lo introdujo) va
   `"disposition": "deferred"` con `"deuda": "preexistente"`: a seguimiento, sin arreglarlo en esta story y sin otra
-  vuelta. `write-findings` lo coteja con lo que marcó el revisor; lo anotado sin su marca queda `open` y lo avisa. Un
+  vuelta. `write-findings` lo coteja con lo que marcó el revisor de ese hallazgo (su `advisor`); lo anotado sin su marca queda `open` y lo avisa. Un
   crítico de seguridad o de datos preexistente igual frena el cierre hasta que lo decide una persona.
 - Escribe `<run-dir>/findings.json` (mismo dir que `step-06-consolidated-report.md`). Devuelve counts
   (critical/warning + por disposition). Un run con 0 findings igual escribe `[]` (el artefacto SIEMPRE existe).
