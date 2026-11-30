@@ -330,7 +330,7 @@ test('T26 Informe_RutaExactaDesdeLaRaiz_NadaDeSufijos @story-8.324 @ac-2', (t) =
 // Sin `validado_por:` no hay autores que comparar: lo que dice que lo hizo el flujo de BMAD, y no el mismo agente que
 // escribió el PRD, es `validationStepsCompleted:` con sus pasos (`step-v-NN-…`). Así lo traen los informes reales, en una
 // lista corta o en bloque. Escribirla a mano a propósito queda como límite: el control es contra errores.
-test('T68 InformeDeBmad_SinValidadoPor_ValeSoloConLaHuellaDelFlujo @story-8.324 @ac-2', (t) => {
+test('T70 InformeDeBmad_SinValidadoPor_ValeSoloConLaHuellaDelFlujo @story-8.324 @ac-2', (t) => {
   const d = repo(t);
   const pa = path.join(d, 'specs', 'planning-artifacts');
   const prd = path.join(pa, 'prd.md');
@@ -347,6 +347,32 @@ test('T68 InformeDeBmad_SinValidadoPor_ValeSoloConLaHuellaDelFlujo @story-8.324 
     const r = con(extra);
     assert.ok(!r || !r.block, `${JSON.stringify(extra)}: ${JSON.stringify(r)}`);
   }
+});
+
+test('T71 Huella_SoloComoItemsDeLaLista: un texto que la contiene no alcanza; la lista en varios renglones o sin sangría sí @story-8.324 @ac-2', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  const prd = path.join(pa, 'prd.md');
+  const con = (extra) => {
+    escribir(path.join(pa, 'prd-validation-report.md'), `---\nvalidationTarget: specs/planning-artifacts/prd.md\n${extra}---\n`);
+    return write(prd, cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/prd-validation-report.md' }));
+  };
+  for (const extra of ['validationStepsCompleted: "nota step-v-01"\n', 'validationStepsCompleted: hice step-v-01-discovery a mano\n', 'validationStepsCompleted: [nota step-v-01]\n']) {
+    assert.match((con(extra) || {}).block || '', /huella del flujo de validación/, JSON.stringify(extra));
+  }
+  for (const extra of ['validationStepsCompleted:\n- step-v-01-discovery\n- step-v-02-format-detection\n', "validationStepsCompleted: ['step-v-01-discovery',\n  'step-v-02-format-detection']\n"]) {
+    const r = con(extra);
+    assert.ok(!r || !r.block, `${JSON.stringify(extra)}: ${JSON.stringify(r)}`);
+  }
+});
+
+test('T72 InformeSinCabecera_ElMensajeDiceLosDosCaminos @story-8.324 @ac-2', (t) => {
+  const d = repo(t);
+  const pa = path.join(d, 'specs', 'planning-artifacts');
+  escribir(path.join(pa, 'val.md'), '# Informe\n\nlo validó otro\n');
+  const r = write(path.join(pa, 'prd.md'), cabecera({ ...COMPLETA, escrito_por: 'agente-a', estado: 'aprobado', validacion: 'specs/planning-artifacts/val.md' }));
+  assert.match((r || {}).block || '', /validado_por:/, JSON.stringify(r));
+  assert.match(r.block, /validationStepsCompleted:/);
 });
 
 test('T27 Cabecera_FormaQueNoSeSabeLeer_Frena @story-8.324 @ac-1 @ac-2', (t) => {

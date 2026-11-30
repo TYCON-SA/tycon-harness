@@ -627,7 +627,8 @@ method; none of them requires BMAD.
    `validacion: <path of the report, from the repo root>` and `escrito_por: <who wrote it>`, or if the report does not say
    `validado_por: <another agent>` in its header, different from whoever wrote it. BMAD's validation report
    (`validationTarget:` on that PRD) counts if it carries the trace of its validation flow: `validationStepsCompleted:`
-   with its steps (`step-v-01-discovery`…). Without `validado_por:` there are no authors to compare, and the trace says
+   with its steps (`step-v-01-discovery`…) as items of the list; loose text naming a step, or the same list under
+   another key (`stepsCompleted:`), does not count. Without `validado_por:` there are no authors to compare, and the trace says
    BMAD's flow did it, not the same agent that wrote the PRD; writing it by hand on purpose is a noted limit: the
    control is against mistakes, not against someone trying to get around it. (The keys are read in Spanish: `estado` state, `validacion` validation, `escrito_por` written by, `validado_por` validated by.)
    If the report carries `validationTarget:`, with or without `validado_por:`, it has to be the exact path of the PRD

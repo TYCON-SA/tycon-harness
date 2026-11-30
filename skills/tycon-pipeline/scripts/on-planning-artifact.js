@@ -224,6 +224,38 @@ function raizDelRepo(p) {
 }
 
 /**
+ * ¿Trae la cabecera del informe la huella del flujo de validación de BMAD? Es la lista `validationStepsCompleted:` con
+ * algún paso del flujo (`step-v-NN…`) como ítem: en una línea (`[a, b]`), partida en varios renglones, o en bloque
+ * (`- a`, con sangría o sin ella, como la escribe un lector de YAML). Un texto suelto que nombra un paso no es la lista.
+ * La misma huella en otra clave (`stepsCompleted:`) no cuenta: ningún informe de validación real la usa.
+ */
+function huellaDeBmad(texto) {
+  const fm = (String(texto || '').replace(/^\uFEFF/, '').match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1];
+  if (!fm) return false;
+  const lineas = fm.split(/\r?\n/);
+  const i = lineas.findIndex((l) => /^validationStepsCompleted\s*:/.test(l));
+  if (i < 0) return false;
+  const quitar = (v) => v.replace(/\s+#.*$/, '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+  const paso = (v) => /^step-v-\d+(?:-[\w-]+)?$/.test(v);
+  let resto = lineas[i].replace(/^validationStepsCompleted\s*:\s*/, '').replace(/\s+#.*$/, '').trim();
+  let items = [];
+  if (resto.startsWith('[')) {
+    // la lista corta, aunque siga en los renglones de abajo hasta el «]»
+    for (let k = i + 1; !resto.includes(']') && k < lineas.length; k++) resto += ` ${lineas[k].trim()}`;
+    const m = /^\[(.*)\]$/.exec(resto);
+    if (!m) return false;
+    items = m[1].split(',').map(quitar).filter(Boolean);
+  } else if (!resto) {
+    for (let k = i + 1; k < lineas.length; k++) {
+      const it = /^\s*-\s+(.*)$/.exec(lineas[k]);
+      if (!it) break;
+      items.push(quitar(it[1]));
+    }
+  }
+  return items.some(paso);
+}
+
+/**
  * La ruta canónica: absoluta y resuelta como el disco, tramo por tramo. Cada carpeta que existe se resuelve con
  * `realpathSync.native` (los enlaces, y en Mac y Windows las mayúsculas que tiene en el disco), y un «..» sube desde la
  * carpeta real, como lo haría el disco, no desde el texto. Desde el primer tramo que no existe, el resto va como texto:
@@ -324,7 +356,7 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
     texto = nuevo.filter((l) => l.startsWith('+')).map((l) => l.slice(1)).join('\n');
   }
   const inf = cabeceraDe(texto);
-  if (!inf.tieneCabecera) return `no sé leer la cabecera del informe ${cab.validacion}: no tiene una cabecera entre «---» al comienzo. Escribila con \`validado_por: <otro agente>\`, o con \`validationTarget:\` si es un informe de BMAD`;
+  if (!inf.tieneCabecera) return `no sé leer la cabecera del informe ${cab.validacion}: no tiene una cabecera entre «---» al comienzo. Escribila con \`validado_por: <otro agente>\`, o validá el PRD con el flujo de BMAD, que la escribe con \`validationTarget:\` y su huella, \`validationStepsCompleted:\``;
   const rarasInforme = [...inf.ilegibles];
   if (rarasInforme.length) return `no sé leer la cabecera del informe ${cab.validacion}: ${nombresDe(rarasInforme)} no está escrito de una forma que sé leer, o se repite; ${COMO_SE_ESCRIBE}`;
   if (inf.validationTarget) {
@@ -365,7 +397,7 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
     // Escribirla a mano a propósito queda como límite: el control es contra errores, no contra quien quiere esquivarlo.
     // Con `validado_por:`, sigue la comparación de autores
     if (!inf.validado_por) {
-      if (/\bstep-v-\d+/.test(String(inf.validationStepsCompleted || ''))) return null;
+      if (huellaDeBmad(texto)) return null;
       return `el informe ${cab.validacion} nombra el PRD pero no dice quién validó ni trae la huella del flujo de validación de BMAD (\`validationStepsCompleted:\` con sus pasos): escribí \`validado_por: <otro agente>\` en su cabecera, o validalo con el flujo de BMAD`;
     }
   }
