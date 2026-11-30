@@ -78,7 +78,7 @@ Review the complete epic and story breakdown to ensure EVERY FR is covered:
 - Be completable by a single dev agent
 - Have clear acceptance criteria
 - Reference specific FRs it implements
-- Leave its developer context pending, without invented paths or code (tycon-create-story fills it)
+- Include necessary technical details
 - **Not have forward dependencies** (can only depend on PREVIOUS stories)
 - Be implementable without waiting for future stories
 
@@ -111,20 +111,15 @@ For each epic, review stories in order:
 - ❌ WRONG: Story references features not yet implemented
 - ✅ RIGHT: Each story builds only on previous stories
 
-### 6. Check Every Story File
+### 6. Check the Sprint Status
 
-For each story written in step 3, run the harness's story lint:
+Unless `story_index` is `generated`, check `{stories_dir}/sprint-status.yaml`:
 
-```bash
-node "$H/scripts/lib/lint-story-frontmatter.js" "{stories_dir}/story-{N}.{M}-{slug}.md"
-```
+- every story of the epic map has its line `{N}-{M}-{slug}: backlog`, and every epic its `epic-{N}:` line;
+- no two stories share a number, and no number is taken by a story that already exists in the repo;
+- no story file was written for them (`story-{N}.{M}-*.md` or `{N}-{M}-*.md` in `{stories_dir}`).
 
-Exit 0 with `1 revisadas` in its output: the harness can read the story. Exit 0 with `0 revisadas` means the lint did not find the file: check the path. Any other exit: fix what it says in that file and run it again. Never leave a
-story the lint stops: the validator, the pipeline and the status scripts would skip it without saying so.
-
-Also check, for every story: `status: draft` in the frontmatter and in the `Status:` line; the number matches the
-file name; every acceptance criterion appears in at least one row of the tests table; `depends_on:` names only earlier
-stories.
+Fix what is missing before going on.
 
 ### 7. Complete and Save
 
@@ -139,12 +134,12 @@ If all validations pass:
 
 HALT — wait for user input before proceeding.
 
-When C is selected, the workflow is complete: the epic map and one draft file per story are written.
+When C is selected, the workflow is complete: the epic map is written and every story is listed as `backlog`.
 
-Report, in the user's language: how many epics and stories were written, the path of each story file, and the next
-step. Each story is still a draft: before it can be implemented, run `tycon-create-story` on it, one story at a time
-(it reads the code, fills the developer context, runs the validator and the adversarial review of the story, and only
-then sets `ready-for-dev`). If the team creates work items from stories, `tycon-story-work-item` creates them for the
-whole batch: this is the moment to answer the work item notices that appeared while the stories were written.
+Report, in the user's language: how many epics and stories were written, the path of the epic map, and that each story
+is listed as `backlog` in the sprint status (or, with a generated index, only in the epic map). The next step, one
+story at a time: `tycon-create-story` takes a `backlog` story from the epic map, writes its file in the team's story
+format (it reads the code, fills the developer context, runs the validator and the adversarial review of the story) and
+moves it to `ready-for-dev`. Work items, if the team uses them, are created when each file is written.
 
 Upon Completion of task output: offer to answer any questions about the Epics and Stories.

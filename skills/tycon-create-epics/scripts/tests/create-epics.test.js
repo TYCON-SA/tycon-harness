@@ -4,12 +4,13 @@
  * create-epics.test.js — las épicas del arnés (`tycon-create-epics`), derivada de `bmad-create-epics-and-stories`.
  *
  * Lo que no se puede perder:
- *   - La skill escribe en el formato del equipo: un archivo por historia, nacido como borrador, con la plantilla de
- *     `tycon-create-story`; el mapa de épicas no guarda historias ni pisa el índice generado.
+ *   - La skill no escribe archivos de historia, como BMAD 6: deja el mapa de épicas con cada
+ *     historia y la anota `backlog` en el estado del sprint; `tycon-create-story` la toma de ahí y escribe su archivo.
+ *     El mapa no pisa el índice generado.
  *   - El número: el comando que la skill manda correr, tal como está escrito en el paso 3, no repite el número de una
  *     historia que la sesión acaba de escribir, en las carpetas de historias que usan los productos.
- *   - La historia de ejemplo del paso 3 pasa el lint de historias (lo revisa de verdad: «1 revisadas») y el arnés la
- *     encuentra como historia.
+ *   - Lo que deja la skill, armado con su propio formato, lo reconoce `tycon-create-story` (modo epics), y el mapa no es
+ *     una historia para el lint.
  *   - La búsqueda de documentos, tal como está escrita en el paso 1, encuentra el PRD, la arquitectura y la UX donde los
  *     deja BMAD 7 (con y sin iniciativa) y donde los dejaba BMAD 6.
  *   - No depende de BMAD, no nombra skills que la 7 borró, y el origen y la licencia quedan acreditados.
@@ -96,20 +97,31 @@ test('T3 el número, con el comando del paso 3, no repite una historia recién e
   }
 });
 
-test('T4 la historia de ejemplo del paso 3 pasa el lint de verdad y el arnés la encuentra', () => {
-  const ejemplo = bloque(path.join('steps', 'step-03-create-stories.md'), 'story-example');
-  const dir = tmp('lint');
+test('T4 lo que deja la skill (mapa y estado del sprint) lo toma tycon-create-story, y no hay archivo de historia', () => {
+  // el mapa con dos historias en el formato del paso 3, y las dos claves `backlog` que el paso 3 manda anotar
+  const formato = bloque(path.join('steps', 'step-03-create-stories.md'), 'story-format');
+  const historia = (n, titulo) => formato.replace('{N}.{M}', n).replace('{story_title}', titulo)
+    .replace('{user_type}', 'visitante').replace('{capability}', 'registrarme').replace('{value_benefit}', 'tener cuenta')
+    .replace('{precondition}', 'un email nuevo').replace('{action}', 'completo el formulario')
+    .replace('{expected_outcome}', 'la cuenta queda creada').replace('{additional_criteria}', 'recibo un email');
+  const p3 = leer('steps', 'step-03-create-stories.md');
+  assert.match(p3, /`\{N\}-\{M\}-\{slug\}: backlog`/, 'el paso 3 tiene que anotar cada historia como backlog');
+  assert.match(p3, /Never write a story file/);
+  const d = tmp('salida');
   try {
-    const f = path.join(dir, 'story-1.1-registro-con-email.md');
-    fs.writeFileSync(f, ejemplo + '\n');
-    const r = spawnSync(process.execPath, [LINT, f], { encoding: 'utf8', cwd: dir });
-    assert.equal(r.status, 0, `el lint frena la historia de ejemplo:\n${r.stdout}${r.stderr}`);
-    assert.match(`${r.stdout}${r.stderr}`, /1 revisadas/, 'el lint tiene que haber revisado la historia, no salido sin mirarla');
-    const { probeStoryFile } = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-discovery.js'));
-    assert.ok(probeStoryFile(f), 'el descubridor de historias del arnés no la reconoce como historia');
-    assert.match(ejemplo, /^status: draft$/m);
-    assert.doesNotMatch(ejemplo, /^work_item:/m);
-  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+    fs.mkdirSync(path.join(d, 'specs', 'planning-artifacts'), { recursive: true });
+    fs.writeFileSync(path.join(d, 'specs', 'planning-artifacts', 'epics.md'), `# acme - Epic Breakdown\n\n## Epic 1: Cuentas\n\n${historia('1.1', 'Registro con email')}\n\n${historia('1.2', 'Ingreso')}\n`);
+    fs.writeFileSync(path.join(d, 'specs', 'sprint-status.yaml'), 'development_status:\n  epic-1: backlog\n  1-1-registro-con-email: backlog\n  1-2-ingreso: backlog\n');
+    const r = spawnSync(process.execPath, [path.join(STORY_NUMBER_DIR, 'scripts', 'story-without-bmad.js'), 'mode', '--repo', d, '--this-repo'], { encoding: 'utf8', env: { ...process.env, HOME: d, USERPROFILE: d } });
+    assert.equal(r.status, 0, r.stderr);
+    const out = JSON.parse(r.stdout);
+    assert.equal(out.mode, 'epics', `tycon-create-story no ve las historias del mapa: ${r.stdout}`);
+    assert.deepEqual(out.backlog, ['1-1-registro-con-email', '1-2-ingreso']);
+    // el mapa no es una historia para el arnés: el lint no lo revisa como tal
+    const l = spawnSync(process.execPath, [LINT, path.join(d, 'specs', 'planning-artifacts', 'epics.md')], { encoding: 'utf8', cwd: d });
+    assert.equal(l.status, 0, `${l.stdout}${l.stderr}`);
+    assert.match(`${l.stdout}${l.stderr}`, /0 revisadas/);
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
 
 /** `**\/` = de cero a tres carpetas; `*` = cualquier cosa dentro de un nombre. */
@@ -192,8 +204,8 @@ test('T6 no depende de BMAD, y el mapa de épicas no pisa el índice generado ni
     if (f.endsWith('step-01-validate-prerequisites.md')) assert.ok(usos.every((l) => /story_index|exists|new epics/.test(l)), `${f}: ${usos.join(' | ')}`);
     else assert.deepEqual(usos, [], `${f} escribe epics.md sin pasar por la elección del paso 1`);
   }
-  // la plantilla del mapa no trae historias enteras
-  assert.doesNotMatch(leer('templates', 'epics-template.md'), /Acceptance Criteria|\{\{precondition\}\}/);
+  // las historias viven en el mapa: la plantilla trae su bloque
+  assert.match(leer('templates', 'epics-template.md'), /### Story \{\{N\}\}\.\{\{M\}\}/);
 });
 
 test('T7 no nombra skills que BMAD 7 borró, y los menús optativos tienen su condición', () => {
@@ -206,12 +218,12 @@ test('T7 no nombra skills que BMAD 7 borró, y los menús optativos tienen su co
   }
 });
 
-test('T8 los textos que se publican nombran la nuestra, no la de BMAD', () => {
+test('T8 los textos que se publican no mandan a la skill de épicas de BMAD', () => {
   // sólo las carpetas que publica el arnés: el árbol que arma la validación del repo privado trae historias y tareas
   // del equipo que citan la skill vieja como historia, y esas no son textos del arnés
   const publicadas = ['skills', 'scripts', 'guides', 'integrations', 'agents', 'packs', 'INDEX.md'].filter((p) => fs.existsSync(path.join(RAIZ, p)));
-  const r = spawnSync('git', ['grep', '-n', 'bmad-create-epics-and-stories', '--', ...publicadas, ':!skills/tycon-create-epics', ':!scripts/publishing/third-party-skills.json', ':!**/tests/**'], { cwd: RAIZ, encoding: 'utf8' });
+  // el freno de historias la sigue nombrando a propósito: la de BMAD 6 se reparte hasta que llegue la 7, y la nuestra no
+  // escribe archivos de historia, así que no tiene que estar en esa lista
+  const r = spawnSync('git', ['grep', '-n', 'bmad-create-epics-and-stories', '--', ...publicadas, ':!skills/tycon-create-epics', ':!scripts/publishing/third-party-skills.json', ':!skills/tycon-pipeline/scripts/lib/story-skill-gate.js', ':!**/tests/**'], { cwd: RAIZ, encoding: 'utf8' });
   if (r.status !== 128) assert.equal(r.stdout.trim(), '', `textos que todavía nombran la skill de BMAD:\n${r.stdout}`);
-  const gate = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-skill-gate.js'));
-  assert.equal(gate.isCreatorSkill('tycon-create-epics'), true, 'la skill nueva escribe historias: el freno tiene que reconocerla');
 });

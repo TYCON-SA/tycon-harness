@@ -107,8 +107,6 @@
 
 'use strict';
 
-if (require.main === module) { try { require('./node-floor.js').guard({ onlyReexec: true }); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
-
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');

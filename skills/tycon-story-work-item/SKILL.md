@@ -1,6 +1,6 @@
 ---
 name: tycon-story-work-item
-description: Crea el work item en Azure DevOps cuando se crea una story Mary+GOLD y escribe el `work_item:` de vuelta en el frontmatter (el nombre viejo `ado_work_item:` se sigue leyendo). Resuelve el destino del pedido en la configuración del repo (.tycon/work-items.yaml o su nombre viejo → la máquina → preguntar), auto-detecta el tipo de WI por process template, pide confirmación al dev antes de crear, y linkea el WI como hijo del Epic. Usar cuando un hook emite el reminder "tycon-story-work-item STORY-CREATE-detect", cuando el usuario pide "crear el work item en ADO para esta story", o tras crear stories con tycon-create-story / tycon-create-epics.
+description: Crea el work item en Azure DevOps cuando se crea una story Mary+GOLD y escribe el `work_item:` de vuelta en el frontmatter (el nombre viejo `ado_work_item:` se sigue leyendo). Resuelve el destino del pedido en la configuración del repo (.tycon/work-items.yaml o su nombre viejo → la máquina → preguntar), auto-detecta el tipo de WI por process template, pide confirmación al dev antes de crear, y linkea el WI como hijo del Epic. Usar cuando un hook emite el reminder "tycon-story-work-item STORY-CREATE-detect", cuando el usuario pide "crear el work item en ADO para esta story", o tras crear stories con tycon-create-story.
 ---
 
 # tycon-story-work-item — Crear el pedido de trabajo al crear la story
@@ -10,7 +10,7 @@ description: Crea el work item en Azure DevOps cuando se crea una story Mary+GOL
 
 ## Propósito
 
-Cuando se crea una story Mary+GOLD (vía `tycon-create-story`, `tycon-create-epics`,
+Cuando se crea una story Mary+GOLD (vía `tycon-create-story`,
 `gds-create-story`, o a mano), este skill crea el **work item correspondiente en Azure
 DevOps** (o la plataforma que elige el perfil del equipo) y escribe `work_item: <id>` de vuelta en el frontmatter de la story.
 
@@ -40,7 +40,7 @@ tycon-create-story  ──►  story.md (sin work_item)
    reminder `tycon-story-work-item STORY-CREATE-detect`. El agente invoca este skill.
 2. **Invocación manual** — el usuario pide "crear el WI en ADO para esta story" /
    "linkeá esta story a ADO".
-3. **Batch** — tras `tycon-create-epics` (varias stories de una): invocar el
+3. **Batch** — tras crear varias stories seguidas: invocar el
    skill UNA vez con cualquiera de las stories; escanea el directorio y procesa todas las
    que falten `work_item:`.
 

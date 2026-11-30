@@ -41,6 +41,21 @@ This document provides the complete epic and story breakdown for {{project_name}
 
 {{epic_goal_N}}
 
-<!-- One line per story (M = 1, 2, 3...) within epic N. The story itself lives in its own file. -->
+<!-- Repeat for each story (M = 1, 2, 3...) within epic N -->
 
-- [Story {{N}}.{{M}}: {{story_title_N_M}}]({{story_file_N_M}})
+### Story {{N}}.{{M}}: {{story_title_N_M}}
+
+As a {{user_type}},
+I want {{capability}},
+So that {{value_benefit}}.
+
+**Acceptance Criteria:**
+
+<!-- for each AC on this story -->
+
+**Given** {{precondition}}
+**When** {{action}}
+**Then** {{expected_outcome}}
+**And** {{additional_criteria}}
+
+<!-- End story repeat -->

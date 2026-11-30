@@ -576,12 +576,6 @@
       "form": "story-number",
       "value": "Épica 2",
       "reason": "la salida esperada del generador de índices, byte por byte: el comentario de cada épica es parte de lo que escribe, con el número inventado del repo de juguete"
-    },
-    {
-      "file": "skills/tycon-create-epics/steps/step-03-create-stories.md",
-      "form": "story-number",
-      "value": "Story 1.1",
-      "reason": "un ejemplo para quien lee, no historia del arnés: el título de la historia de muestra que la skill enseña a escribir, con el número inventado de su cabecera (la prueba create-epics.test.js la pasa por el lint tal cual)"
     }
   ]
 }

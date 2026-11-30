@@ -790,3 +790,56 @@ test('T45 Write_QueExisteHoy_ArchivoDeUnHermano: `<Repo>/…` se busca en el her
   assert.match(hoy, /\*\*No existe:\*\* `Front\/src\/envio\.js`/);
   assert.doesNotMatch(hoy, /No existe:[^\n]*cart\.js/);
 });
+
+// ── Historias que sólo existen en el mapa de épicas (las anota tycon-create-epics) ──────────────────────────────────
+function repoConMapa({ mapa = 'specs/planning-artifacts/epics.md', estado = 'specs/sprint-status.yaml', conArchivo = false } = {}) {
+  const d = repo();
+  fs.mkdirSync(path.dirname(path.join(d, mapa)), { recursive: true });
+  fs.mkdirSync(path.dirname(path.join(d, estado)), { recursive: true });
+  fs.writeFileSync(path.join(d, mapa), '# acme - Epic Breakdown\n\n## Epic 1: Cuentas\n\n### Story 1.1: Registro con email\n\nAs a visitante,\nI want registrarme,\nSo that tenga cuenta.\n\n### Story 1.2: Ingreso\n\nAs a cliente,\nI want ingresar,\nSo that vea mis datos.\n');
+  fs.writeFileSync(path.join(d, estado), 'development_status:\n  epic-1: backlog\n  1-1-registro-con-email: backlog\n  1-2-ingreso: backlog\n');
+  if (conArchivo) fs.writeFileSync(path.join(path.dirname(path.join(d, estado)), 'story-1.1-registro-con-email.md'), '---\nepic: 1\nstory: "1.1"\ntitle: "Registro con email"\nstatus: draft\n---\n# x\n');
+  return d;
+}
+
+test('T44 Mode_MapaDeEpicas: sin BMAD 6, historias backlog del mapa → modo epics con sus rutas', () => {
+  const d = repoConMapa();
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+  assert.equal(r.json.sprint_status, path.join(d, 'specs', 'sprint-status.yaml'));
+  assert.equal(r.json.epic_map, path.join(d, 'specs', 'planning-artifacts', 'epics.md'));
+  assert.equal(r.json.stories_dir, path.join(d, 'specs'));
+  assert.equal(r.json.planning_artifacts, path.join(d, 'specs', 'planning-artifacts'));
+  assert.deepEqual(r.json.backlog, ['1-1-registro-con-email', '1-2-ingreso']);
+});
+
+test('T45 Mode_MapaDeEpicas_OtrasCarpetas: el mapa de BMAD 7 y la carpeta de salida de BMAD también valen', () => {
+  const d = repoConMapa({ mapa: '_bmad-output/epic-map-cuentas.md', estado: '_bmad-output/implementation-artifacts/sprint-status.yaml' });
+  fs.mkdirSync(path.join(d, '_bmad'), { recursive: true });
+  fs.writeFileSync(path.join(d, '_bmad', 'config.toml'), '[core]\nproject_name = "acme"\n');
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+  assert.equal(r.json.epic_map, path.join(d, '_bmad-output', 'epic-map-cuentas.md'));
+  assert.equal(r.json.stories_dir, path.join(d, '_bmad-output', 'implementation-artifacts'));
+});
+
+test('T46 Mode_MapaDeEpicas_SoloLasQueNoTienenArchivo: una backlog con archivo ya no cuenta', () => {
+  const d = repoConMapa({ conArchivo: true });
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+  assert.deepEqual(r.json.backlog, ['1-2-ingreso']);
+});
+
+test('T47 Mode_EstadoSinMapa: backlog en el sprint-status sin un mapa que la nombre no es modo epics', () => {
+  const d = repo({ specs: true });
+  fs.writeFileSync(path.join(d, 'specs', 'sprint-status.yaml'), 'development_status:\n  1-1-registro: backlog\n');
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.notEqual(r.json.mode, 'epics', r.stdout);
+});
+
+test('T48 Workflow_ModoEpics_SinSprintPlanningNiCorrectCourse: el flujo sigue con las rutas del guion y no manda a skills que BMAD 7 sacó', () => {
+  const w = fs.readFileSync(path.join(SKILL, 'workflow.md'), 'utf8');
+  assert.match(w, /\{"mode":"epics"/);
+  assert.doesNotMatch(w, /sprint-planning|correct-course/);
+});

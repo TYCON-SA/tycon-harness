@@ -72,7 +72,7 @@ const path = require('path');
 /** Skills cuya invocación HABILITA crear stories en la sesión (la familia que las crea). */
 const CREATOR_SKILLS = Object.freeze([
   'tycon-create-story',
-  'tycon-create-epics',
+  'bmad-create-epics-and-stories',
   'bmad-correct-course',
   'gds-create-story',
   'gds-create-epics-and-stories',

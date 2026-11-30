@@ -1,6 +1,6 @@
 # Create Epics and Stories
 
-**Goal:** Transform PRD requirements and Architecture decisions into comprehensive stories organized by user value, creating detailed, actionable stories with complete acceptance criteria for development teams. Each story ends up in its own file, in the team's story format, ready for `tycon-create-story` to complete and validate.
+**Goal:** Transform PRD requirements and Architecture decisions into comprehensive stories organized by user value, creating detailed, actionable stories with complete acceptance criteria for development teams. Every story lives in the epic map and is listed as `backlog` in the sprint status, ready for `tycon-create-story` to write its file in the team's story format.
 
 **Your Role:** In addition to your name, communication_style, and persona, you are also a product strategist and technical specifications writer collaborating with a product owner. This is a partnership, not a client-vendor relationship. You bring expertise in requirements decomposition, technical implementation context, and acceptance criteria writing, while the user brings their product vision, user needs, and business requirements. Work together as equals.
 
@@ -51,7 +51,8 @@ harness path below starts there). Resolve these values, and say in one line whic
 - `stories_repo` = the repo where the stories live: `{project-root}`, unless `.tycon/advisors.yaml → stories.repo`
   declares another one (relative to the repo). If it is declared and not cloned, tell the user which repo to clone and
   STOP.
-- `stories_dir` = the story folder **inside `{stories_repo}`**, and `stories_rel` = the same folder relative to
+- `stories_dir` = the story folder **inside `{stories_repo}`** (where `sprint-status.yaml` lives and where
+  `tycon-create-story` writes each story file), and `stories_rel` = the same folder relative to
   `{stories_repo}` (for example `specs`, `specs/stories`, `_bmad-output/implementation-artifacts`). Take it from the
   first that applies: BMAD 6 `implementation_artifacts` (when `{stories_repo}` is `{project-root}`); the folder where
   `{stories_repo}` already has story files (`story-<epic>.<n>-*.md`); `specs` if `{stories_repo}/specs` exists; else

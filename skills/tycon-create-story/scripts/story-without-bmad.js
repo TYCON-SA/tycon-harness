@@ -281,6 +281,56 @@ function implementationArtifactsDir(repo) {
   return v ? path.resolve(repo, v) : null;
 }
 
+// Dónde se busca el estado del sprint y el mapa de épicas que escribe tycon-create-epics (también con BMAD 7, que no
+// tiene `_bmad/bmm/config.yaml`): las carpetas de historias que usan los productos y la de salida de BMAD.
+const SPRINT_DIRS = ['specs', 'stories', '_bmad-output/implementation-artifacts'];
+const MAP_DIRS = ['specs/planning-artifacts', 'specs', '_bmad-output/planning-artifacts', '_bmad-output', 'stories'];
+
+/** Las claves `<épica>-<n>-<título>: backlog` del estado del sprint, en su orden. */
+function backlogKeys(text) {
+  const out = [];
+  const re = /^\s+(\d+)-(\d+)-([a-z0-9-]+)\s*:\s*backlog\s*(?:#.*)?$/gm;
+  for (const m of String(text).matchAll(re)) out.push({ key: `${m[1]}-${m[2]}-${m[3]}`, epic: m[1], n: m[2] });
+  return out;
+}
+
+/** ¿Hay en la carpeta un archivo de esa historia (`story-<e>.<n>-*.md` o `<e>-<n>-*.md`)? */
+function hasStoryFile(files, epic, n) {
+  const re = new RegExp(`^(?:story-${epic}\\.${n}|${epic}-${n})-.*\\.md$`);
+  return files.some((f) => re.test(f));
+}
+
+/**
+ * Las historias que sólo existen en un mapa de épicas: el estado del sprint las anota `backlog`, no tienen archivo, y
+ * un mapa (`epics.md` o `epic-map-*.md`) las trae con su encabezado `### Story <e>.<n>`. null si no hay ninguna.
+ */
+function epicsPlan(repo) {
+  for (const rel of SPRINT_DIRS) {
+    const dir = path.join(repo, rel);
+    let text;
+    try { text = fs.readFileSync(path.join(dir, 'sprint-status.yaml'), 'utf8'); } catch { continue; }
+    const files = fs.readdirSync(dir);
+    const pending = backlogKeys(text).filter((k) => !hasStoryFile(files, k.epic, k.n));
+    if (!pending.length) continue;
+    for (const mrel of MAP_DIRS) {
+      const mdir = path.join(repo, mrel);
+      let names;
+      try { names = fs.readdirSync(mdir).filter((f) => f === 'epics.md' || /^epic-map-.*\.md$/.test(f)).sort(); } catch { continue; }
+      for (const name of names) {
+        let map;
+        try { map = fs.readFileSync(path.join(mdir, name), 'utf8'); } catch { continue; }
+        const listed = pending.filter((k) => new RegExp(`^###\\s+Story\\s+${k.epic}\\.${k.n}\\b`, 'm').test(map));
+        if (!listed.length) continue;
+        return {
+          mode: 'epics', sprint_status: path.join(dir, 'sprint-status.yaml'), epic_map: path.join(mdir, name),
+          stories_dir: dir, planning_artifacts: mdir, backlog: listed.map((k) => k.key),
+        };
+      }
+    }
+  }
+  return null;
+}
+
 /**
  * Dónde están las historias de un repo para la oficina: los mismos lugares que `storyPlaces`, sin el filtro de la
  * primera vez (un repo cuyas historias son todas de la primera épica también da su carpeta) y con la carpeta de
@@ -638,6 +688,7 @@ function main(argv) {
     if (cmd === 'mode') {
       let out;
       if (isBmad(repo)) out = { mode: 'bmad' };
+      else if ((out = epicsPlan(repo))) { /* historias del mapa de épicas, sin archivo todavía */ }
       else {
         const where = storyPlaces(repo, { thisRepo });
         out = where.places.length

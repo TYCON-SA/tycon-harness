@@ -176,12 +176,12 @@ UX-DR2: [Actionable UX design requirement with clear implementation scope]
 
 ### 7. Choose the Epic Map File and Initialize It
 
-The epic map holds the requirements inventory, the coverage map and the epic list. It never holds the stories: each
-story has its own file (step 3). Choose `{epic_map}`:
+The epic map holds the requirements inventory, the coverage map, the epic list and every story: a story exists only
+there (and as `backlog` in the sprint status) until `tycon-create-story` writes its file. Choose `{epic_map}`:
 
 - **`story_index` is `generated`**: never `{stories_repo}/specs/epics.md` (the harness builds that file from each story
   and rebuilds it in `main`; a hand edit is stopped at commit and lost). Use
-  `{planning_artifacts}/epic-map-{slug}.md`, where `{slug}` follows the story file name rule of step 3. Each epic's
+  `{planning_artifacts}/epic-map-{slug}.md`, where `{slug}` follows the story key rule of step 3. Each epic's
   title and introduction also go to `{stories_repo}/specs/epics-intro.md`, as `## Épica {N} — {title}` followed by its
   goal; add the epics that are not there, never rewrite one that is.
 - **`story_index` is `manual` and `{epic_map}` does not exist**: `{epic_map}`.
