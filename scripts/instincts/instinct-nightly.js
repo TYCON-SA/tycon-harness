@@ -112,7 +112,7 @@ function patronesDeCarpeta() {
     /\$\{?CLAUDE_JOB_DIR\b/,
     new RegExp(`${INICIO_DE_PALABRA}(?:(?:/private)?/tmp(?:/|[\\s"'\\x60;|)>]|$)|(?:/private)?/var/folders/|\\$\\{?TMPDIR\\b)`, 'i'),
     new RegExp(`${INICIO_DE_SEGMENTO}AppData[\\\\/]Local[\\\\/]Temp(?:[\\\\/\\s]|$)`, 'i'),
-    /\$\{?env:(?:TEMP|TMP)\b|%(?:TEMP|TMP)%|\$\{?env:LOCALAPPDATA\}?[\\/]Temp(?:[\\/\s"']|$)/i,
+    /\$\{?env:(?:TEMP|TMP)\b|%(?:TEMP|TMP)%|(?:\$\{?env:LOCALAPPDATA\}?|%LOCALAPPDATA%)[\\/]Temp(?:[\\/\s"']|$)/i,
     new RegExp(`${INICIO_DE_SEGMENTO}\\.tycon[\\\\/]state[\\\\/]`, 'i'),
     new RegExp(`${INICIO_DE_SEGMENTO}\\.advisors[\\\\/]`, 'i'),
   ];
