@@ -50,9 +50,52 @@ trap 'rm -rf "$T"' EXIT
 # shellcheck source=lib/harness-lab.sh
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
 # qlab <nombre> → un laboratorio nuevo de una máquina de AFUERA que nunca instaló: sin perfil del equipo (ni el del
-# laboratorio), sin ~/.claude/.tycon-pipeline, con Codex sin fijar
+# laboratorio), sin ~/.claude/.tycon-pipeline, con Codex sin fijar.
+# El laboratorio se arma UNA vez (la plantilla, que ningún caso usa) y cada caso recibe una copia: armar los dos repos con
+# sus remotos y sus clones, de cero en cada caso, era casi la mitad de la suite, y sale igual en todos. La copia
+# (qlab_copy) es un clon de copia-en-escritura del árbol entero cuando el disco lo permite (APFS), y si no `cp -Rp`; en
+# ella cada ruta de la plantilla (las variables LAB_* y los remotos y registros de los clones) pasa a ser la de la copia,
+# y la máquina de juguete se vuelve a armar encima (_harness_lab_machine: la HOME, el entorno, el perfil del laboratorio).
+QLAB_TPL=""; QLAB_VARS=()
+qlab_copy() { # qlab_copy <plantilla> <destino> — copia el laboratorio y cambia la ruta de la plantilla por la del destino
+  python3 - "$1" "$2" <<'PY'
+import ctypes, os, shutil, sys
+tpl, dst = sys.argv[1], sys.argv[2]
+cloned = False
+try:
+    f = getattr(ctypes.CDLL(None, use_errno=True), "clonefile", None)   # macOS: un árbol entero en una llamada
+    cloned = f is not None and f(tpl.encode(), dst.encode(), 0) == 0
+except OSError:
+    cloned = False
+if not cloned:
+    shutil.rmtree(dst, ignore_errors=True)
+    if os.spawnvp(os.P_WAIT, "cp", ["cp", "-Rp", tpl, dst]) != 0: sys.exit(1)
+old, new = tpl.encode(), dst.encode()
+for root, dirs, files in os.walk(dst):
+    # los objetos de git no guardan rutas, y de un árbol de trabajo sólo su .git: lo versionado nace antes que la ruta
+    dirs[:] = [d for d in dirs if d != "objects" and (".git" not in dirs or d == ".git")]
+    for n in files:
+        p = os.path.join(root, n)
+        if os.path.islink(p):
+            t = os.readlink(p)
+            if tpl in t: os.remove(p); os.symlink(t.replace(tpl, dst), p)
+            continue
+        with open(p, "rb") as fh: b = fh.read()
+        if old in b:
+            with open(p, "r+b") as fh: fh.write(b.replace(old, new)); fh.truncate()
+PY
+}
 qlab() {
-  harness_lab_create "$T/lab-$1" >/dev/null || { mal "no se pudo armar el laboratorio $1"; return 1; }
+  if [ -z "$QLAB_TPL" ]; then
+    harness_lab_create "$T/plantilla" >/dev/null || { mal "no se pudo armar el laboratorio $1"; return 1; }
+    QLAB_TPL="$LAB"
+    local v
+    for v in $(compgen -e); do case "$v" in LAB*) case "${!v}" in "$QLAB_TPL"|"$QLAB_TPL"/*) QLAB_VARS+=("$v=${!v}") ;; esac ;; esac; done
+  fi
+  local dir="$T/lab-$1" kv val
+  { [ ! -e "$dir" ] && qlab_copy "$QLAB_TPL" "$dir"; } || { mal "no se pudo copiar el laboratorio $1"; return 1; }
+  for kv in "${QLAB_VARS[@]}"; do val="${kv#*=}"; export "${kv%%=*}=${dir}${val#"$QLAB_TPL"}"; done
+  _harness_lab_machine || { mal "no se pudo armar la máquina del laboratorio $1"; return 1; }
   rm -rf "$LAB_HOME/.claude/.tycon-pipeline"
   export TYCON_PROFILE=0
   unset TYCON_CODEX TYCON_INSTALL_PROFILE TYCON_CLOCKIFY TYCON_TIME_TRACKING TYCON_ENGRAM TYCON_CODEGRAPH TYCON_PACKS_DEFAULT
