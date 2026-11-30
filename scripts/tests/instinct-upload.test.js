@@ -361,7 +361,9 @@ test('T16 Coverage_UnreadableJsonl_IsNotMeasuredNotZero @story-4.7 @ac-13 — un
 test('T17 Upload_OverCap_TruncatesAndDeclares @story-4.7 @ac-14 — pasa el tope: sube hasta el tope y lo declara', () => {
   const up = require(INSTINCT_UPLOAD);
   const lineas = [];
-  for (let i = 0; i < 400; i++) lineas.push(linea(`2026-10-16T10:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}.000Z`, { summary: crypto.randomBytes(120).toString('hex') }));
+  // el relleno va con espacios: desde la A319 un tramo de más de 200 caracteres sin espacios se sanea a una marca corta,
+  // y el día no llegaría al tope
+  for (let i = 0; i < 400; i++) lineas.push(linea(`2026-10-16T10:${String(Math.floor(i / 60)).padStart(2, '0')}:${String(i % 60).padStart(2, '0')}.000Z`, { summary: crypto.randomBytes(120).toString('hex').match(/.{1,40}/g).join(' ') }));
   const l = lab({ lineas });
   const out = path.join(l.home, 'armado');
   const tope = 20 * 1024;
