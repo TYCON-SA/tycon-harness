@@ -610,6 +610,14 @@ Hook `PreToolUse` matcher `Bash|PowerShell` (la herramienta PowerShell de Claude
 | **SUP-C1** | `curl ... \| bash` / `wget ... \| sh` / `... \| zsh` | Bajar primero (`curl -o /tmp/x.sh URL`), inspeccionar, luego `bash /tmp/x.sh` |
 | **SUP-C2** | `eval $(curl ...)` / `eval $(wget ...)` | Idem SUP-C1 |
 
+### CRITICAL — BMAD fuera de la versión del arnés
+
+| ID | Nombre | Fix típico |
+|---|---|---|
+| **BMAD-C1** | La limpieza de BMAD 6 (`migrate_v6.py --clean` o abreviada) en un repo con historias nuestras, o en uno que no se puede saber | La puesta a punto del repo la hace el arnés, sin limpieza; si la persona decide limpiar, firma la emergencia |
+| **BMAD-C2** | El instalador de skills (`npx skills add\|update`) sobre BMAD | BMAD lo reparte el arnés; para volver, se borra la carpeta real y el arnés repone el enlace |
+| **BMAD-C3** | El instalador de BMAD (`npx bmad-method`), salvo su ayuda o su versión | Idem BMAD-C2 |
+
 ### CRITICAL — Publicación accidental
 
 | ID | Nombre | Fix típico |
