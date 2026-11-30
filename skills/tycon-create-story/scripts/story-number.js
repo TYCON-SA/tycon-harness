@@ -234,18 +234,27 @@ function specsPath(specs) {
   return s === '' ? '.' : s;
 }
 
-// la carpeta que se pasa con `--specs`, como la ven las ramas: relativa al repo, con `/`. Acepta `\\`, una ruta absoluta
-// que cae dentro del repo y `..` que vuelve a él; si queda afuera, `inside` es false y quien la llama lo dice como duda
+// la carpeta que se pasa con `--specs`, como la ven las ramas: relativa al repo, con `/`. Acepta `\`, una ruta absoluta
+// que cae dentro del repo y `..` que vuelve a él. Primero por texto: un enlace dentro del clon (`specs` → `real-specs`) se
+// mira en las ramas por su nombre, que es el que ellas tienen; la ruta real del disco se usa sólo si por texto queda
+// afuera (`/tmp` y `/private/tmp` son la misma carpeta en Mac). Si queda afuera, `inside` es false; si la carpeta es un
+// enlace que sale del repo, `linkOutside` es true: quien la llama lo dice como duda
 function specsInRepo(repo, raw) {
   const real = (p) => { try { return fs.realpathSync.native(p); } catch (_) { return p; } };
-  const root = real(repo);
+  const out = (rel) => rel === '..' || rel.startsWith(`..${path.sep}`) || path.isAbsolute(rel);
+  const forBranches = (rel) => specsPath(rel === '' ? '.' : rel.split(path.sep).join('/'));
   const abs = path.resolve(repo, String(raw).replace(/\\/g, '/'));
+  const byText = path.relative(repo, abs);
+  if (!out(byText)) {
+    const linkOutside = fs.existsSync(abs) && out(path.relative(real(repo), real(abs)));
+    return { inside: true, specs: forBranches(byText), linkOutside };
+  }
   // la ruta tal como la ve el disco, aunque la carpeta todavía no exista: la del antepasado más cercano que sí existe
   let base = abs; const rest = [];
   while (!fs.existsSync(base) && path.dirname(base) !== base) { rest.unshift(path.basename(base)); base = path.dirname(base); }
-  const rel = path.relative(root, path.join(real(base), ...rest));
-  const inside = rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-  return { inside, specs: inside ? specsPath(rel === '' ? '.' : rel.split(path.sep).join('/')) : specsPath(String(raw).replace(/\\/g, '/')) };
+  const byDisk = path.relative(real(repo), path.join(real(base), ...rest));
+  if (!out(byDisk)) return { inside: true, specs: forBranches(byDisk), linkOutside: false };
+  return { inside: false, specs: specsPath(String(raw).replace(/\\/g, '/')), linkOutside: false };
 }
 
 function collect({ repo, epic: rawEpic, specs: rawSpecs = 'specs', fetch = true }) {
@@ -340,6 +349,7 @@ function main(argv) {
   const r = collect({ repo: path.resolve(repo), epic, specs: where.specs, fetch: !argv.includes('--no-fetch') });
   // una carpeta fuera del repo, o que no existe en el clon, no ve ninguna historia y daría el primer número de la épica
   // callado; `specs` y `stories` pueden faltar todavía en un producto nuevo
+  if (where.linkOutside) r.doubts.push(`la carpeta ${raw} es un enlace que sale fuera del repo: en este clon sus historias no son las del repo, y el número de las ramas puede no alcanzar`);
   if (!where.inside) r.doubts.push(`la carpeta ${raw} no está dentro del repo: queda fuera del repo de historias, y la carpeta va relativa a él`);
   else if (!['specs', 'stories'].includes(where.specs) && !fs.existsSync(path.join(repo, where.specs))) r.doubts.push(`la carpeta ${raw} no existe en este clon: con ella no veo ninguna historia de la épica`);
   process.stdout.write(`${JSON.stringify(r, null, 2)}\n`);

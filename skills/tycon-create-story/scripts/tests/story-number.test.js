@@ -364,3 +364,42 @@ test('CarpetaConPuntoQueElClonNoTiene_SinDudaFalsa — «./specs» y «specs/» 
     assert.strictEqual(r.status, 0, `${dada}: ${JSON.stringify(r.json)}`);
   }
 });
+
+test('CarpetaQueEsUnEnlace — un enlace a otra carpeta del repo mira las ramas por su nombre; uno que sale del repo es duda', (t) => {
+  const conRama = () => {
+    const { semilla, clon } = repos();
+    git(semilla, 'checkout', '-q', '-b', 'wt/otra');
+    escribir(semilla, 'specs/story-8.7-cola.md');
+    git(semilla, 'add', '-A');
+    git(semilla, 'commit', '-q', '-m', 'cola');
+    git(semilla, 'push', '-q', 'origin', 'wt/otra');
+    return clon;
+  };
+  const enlazar = (clon, destino) => {
+    fs.renameSync(path.join(clon, 'specs'), destino);
+    try { fs.symlinkSync(destino, path.join(clon, 'specs'), 'dir'); return true; } catch (_) { return false; }
+  };
+  const adentro = conRama();
+  if (!enlazar(adentro, path.join(adentro, 'real-specs'))) { t.skip('esta máquina no deja crear enlaces'); return; }
+  const r = correr(adentro, '--specs', 'specs');
+  assert.strictEqual(r.status, 0, JSON.stringify(r.json));
+  assert.strictEqual(r.json.next, '8.8', JSON.stringify(r.json));
+  const afuera = conRama();
+  enlazar(afuera, path.join(tmp('compartida'), 'specs'));
+  const r2 = correr(afuera, '--specs', 'specs');
+  assert.strictEqual(r2.status, 3, JSON.stringify(r2.json));
+  assert.strictEqual(r2.json.next, '8.8', 'el número sigue siendo el de las ramas');
+  assert.ok(r2.json.doubts.some((d) => /enlace/.test(d) && /fuera del repo/.test(d)), JSON.stringify(r2.json.doubts));
+});
+
+test('CarpetaQueEmpiezaConDosPuntos_EsDelRepo — «..notas/specs» es una carpeta del repo, no la de arriba', () => {
+  const { semilla, clon } = repos();
+  escribir(semilla, '..notas/specs/story-8.7-cola.md');
+  git(semilla, 'add', '-A');
+  git(semilla, 'commit', '-q', '-m', 'notas');
+  git(semilla, 'push', '-q', 'origin', 'main');
+  git(clon, 'pull', '-q');
+  const r = correr(clon, '--specs', '..notas/specs');
+  assert.strictEqual(r.status, 0, JSON.stringify(r.json));
+  assert.strictEqual(r.json.next, '8.8', JSON.stringify(r.json));
+});
