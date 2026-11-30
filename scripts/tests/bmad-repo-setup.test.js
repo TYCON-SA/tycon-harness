@@ -201,6 +201,27 @@ test('T8 LaSieteDiceProblemas_SaleUno @story-F18-5b', (t) => {
   const r3 = prepare({ repo: d3, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: (c, a) => (a.includes('--list-config-questions') ? { status: 0, stdout: JSON.stringify(PREGUNTAS), stderr: '' } : { status: 3, stdout: '', stderr: 'se cayó' }) });
   assert.strictEqual(r3.code, 1);
   assert.ok(!fs.existsSync(path.join(d3, '_bmad', 'custom', 'config.toml')));
+  // las carpetas que creó para escribirlo tampoco quedan, vacías
+  assert.ok(!fs.existsSync(path.join(d3, '_bmad')), 'no queda _bmad/ vacía');
+  // 🔴 rojo si: algo tira entre escribir la carpeta de salida y mirar lo que dijo la 7 (la llamada, la carpeta de las
+  // respuestas): el guion sale sin volver atrás y el archivo queda escrito
+  const d4 = repo(t);
+  const tira = (c, a) => { if (a.includes('--list-config-questions')) return { status: 0, stdout: JSON.stringify(PREGUNTAS), stderr: '' }; throw new Error('uv se cayó a mitad de camino'); };
+  assert.throws(() => prepare({ repo: d4, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: tira }), /a mitad de camino/);
+  assert.ok(!fs.existsSync(path.join(d4, '_bmad')), 'ni el archivo ni sus carpetas quedan');  // si la vuelta atrás no puede, se dice y el archivo sigue en la lista de lo que cambió
+  if (process.platform !== 'win32' && !(process.getuid && process.getuid() === 0)) {
+    const d5 = repo(t);
+    const bloquea = (c, a) => {
+      if (a.includes('--list-config-questions')) return { status: 0, stdout: JSON.stringify(PREGUNTAS), stderr: '' };
+      fs.chmodSync(path.join(d5, '_bmad', 'custom'), 0o500);
+      return { status: 0, stdout: JSON.stringify({ problems: [{ problem: 'roto' }] }), stderr: '' };
+    };
+    const r5 = prepare({ repo: d5, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: bloquea });
+    fs.chmodSync(path.join(d5, '_bmad', 'custom'), 0o700);
+    assert.strictEqual(r5.code, 1);
+    assert.match(r5.lines.join('\n'), /no pude volver _bmad\/custom\/config\.toml a como estaba/);
+    assert.ok(r5.changed.includes('_bmad/custom/config.toml'), 'sigue en la lista de lo que cambió');
+  }
 });
 
 test('T9 NoEsLaRaizDeUnRepo_NiLaSieteEnElArnes: sale 2 o 1 sin llamar a nada @story-F18-5b', (t) => {

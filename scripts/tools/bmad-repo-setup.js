@@ -278,40 +278,58 @@ function prepare({ repo, harnessRoot = ARNES, topology = null, decide, uvCheck, 
   if (nuevas.length) return fin(1, `la 7 trae ${nuevas.length === 1 ? 'una pregunta' : 'preguntas'} que el arnés no sabe contestar: ${nuevas.map((p) => `${p.module}.${p.key}`).join(', ')}. No la adivino: va en un pedido al arnés (scripts/tools/bmad-repo-setup.js)`);
 
   // la carpeta de salida va ANTES de la puesta a punto: la 7 la lee de _bmad/custom/config.toml al armarse y, si no la
-  // encuentra, pone la suya (_bmad-output) en la configuración base y crea esa carpeta vacía. Si la 7 falla, el archivo
-  // vuelve a como estaba: un problema no deja nada escrito
+  // encuentra, pone la suya (_bmad-output) en la configuración base y crea esa carpeta vacía. Si la puesta a punto no
+  // termina bien (la 7 falla, dice problemas o algo tira en el medio), el archivo vuelve a como estaba y las carpetas que
+  // se crearon para él, si quedaron vacías, se borran: un problema no deja nada escrito
   let customAntes;
   try { customAntes = fs.readFileSync(customConfig); } catch (_) { customAntes = null; }
+  const carpetasNuevas = [path.join(root, '_bmad', 'custom'), path.join(root, '_bmad')].filter((c) => !fs.existsSync(c));
+  let vuelta = false;
   const volverCustom = () => {
+    if (vuelta) return;
+    vuelta = true;
     const i = changed.indexOf('_bmad/custom/config.toml');
     if (i < 0) return;
-    changed.splice(i, 1);
-    try { if (customAntes === null) fs.unlinkSync(customConfig); else fs.writeFileSync(customConfig, customAntes); } catch (_) { /* queda como lo dejó la 7 */ }
+    try {
+      if (customAntes === null) fs.unlinkSync(customConfig); else fs.writeFileSync(customConfig, customAntes);
+      changed.splice(i, 1);
+    } catch (e) {
+      // queda en la lista de lo que cambió: la persona lo ve y lo revisa
+      lines.push(`no pude volver _bmad/custom/config.toml a como estaba (${(e && e.code) || (e && e.message) || e}): revisalo antes de commitear`);
+      return;
+    }
+    // de la más honda a la de arriba; una que la 7 llenó no está vacía y queda
+    for (const c of carpetasNuevas) { try { fs.rmdirSync(c); } catch (_) { /* no está vacía o ya no está */ } }
   };
   if (of.estado === 'falta') writeIfChanged(customConfig, `[core]\noutput_folder = "${OUTPUT_FOLDER}"\n`, changed, root);
   else if (of.estado === 'sin-core') writeIfChanged(customConfig, `${readOrNull(customConfig).replace(/\n*$/, '\n')}\n[core]\noutput_folder = "${OUTPUT_FOLDER}"\n`, changed, root);
 
-  const args = [...base];
-  let tmpDir = null;
-  if (preguntas.length) {
-    const porModulo = {};
-    for (const p of preguntas) (porModulo[p.module] = porModulo[p.module] || []).push(`${p.key} = ${JSON.stringify(conocidas[`${p.module}.${p.key}`])}`);
-    const toml = Object.entries(porModulo).map(([m, ls]) => `[modules.${m}]\n${ls.join('\n')}\n`).join('\n');
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bmad-repo-setup-'));
-    const answers = path.join(tmpDir, 'answers.toml');
-    fs.writeFileSync(answers, toml);
-    args.push('--module-answers', answers);
-  }
-  let s;
-  try { s = run('uv', args, { cwd: root }); } finally { if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true }); }
-  const informe = s.status === 0 ? parseJson(s.stdout) : undefined;
-  if (!informe || typeof informe !== 'object') {
+  // con error, la vuelta atrás va antes de armar la respuesta: así su aviso, si no pudo, llega a la persona
+  const falla = (...l) => { volverCustom(); return fin(1, ...l); };
+  let informe;
+  try {
+    const args = [...base];
+    let tmpDir = null;
+    if (preguntas.length) {
+      const porModulo = {};
+      for (const p of preguntas) (porModulo[p.module] = porModulo[p.module] || []).push(`${p.key} = ${JSON.stringify(conocidas[`${p.module}.${p.key}`])}`);
+      const toml = Object.entries(porModulo).map(([m, ls]) => `[modules.${m}]\n${ls.join('\n')}\n`).join('\n');
+      tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bmad-repo-setup-'));
+      const answers = path.join(tmpDir, 'answers.toml');
+      fs.writeFileSync(answers, toml);
+      args.push('--module-answers', answers);
+    }
+    let s;
+    try { s = run('uv', args, { cwd: root }); } finally { if (tmpDir) fs.rmSync(tmpDir, { recursive: true, force: true }); }
+    informe = s.status === 0 ? parseJson(s.stdout) : undefined;
+    if (!informe || typeof informe !== 'object') return falla(`la puesta a punto de la 7 falló (salida ${s.status}): ${String(s.stderr || s.stdout).trim().split('\n').slice(-3).join(' · ')}`);
+    if (Array.isArray(informe.problems) && informe.problems.length) {
+      return falla('la 7 dijo problemas en la puesta a punto:', ...informe.problems.map((p) => `  · ${p.problem || p.message || JSON.stringify(p)}`));
+    }
+    vuelta = true; // terminó bien: lo escrito queda
+  } finally {
+    // si algo tiró en el medio, la vuelta atrás igual (con error o bien, ya marcó «vuelta»)
     volverCustom();
-    return fin(1, `la puesta a punto de la 7 falló (salida ${s.status}): ${String(s.stderr || s.stdout).trim().split('\n').slice(-3).join(' · ')}`);
-  }
-  if (Array.isArray(informe.problems) && informe.problems.length) {
-    volverCustom();
-    return fin(1, 'la 7 dijo problemas en la puesta a punto:', ...informe.problems.map((p) => `  · ${p.problem || p.message || JSON.stringify(p)}`));
   }
 
   const reglas = path.join(root, '_bmad', 'custom', 'rules.toml');
