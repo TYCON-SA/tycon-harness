@@ -79,7 +79,7 @@ tell it once:
 node ~/.tycon/harness/scripts/lib/tycon-config.js set integrations.mcp_servers '{"clockify":"<tu nombre>"}'
 ```
 
-It stays in `~/.claude/tycon.json`, only on your machine: the team profile cannot set it. If the installed production
+It stays in `~/.tycon/config.json`, only on your machine: the team profile cannot set it. If the installed production
 guard is older than this key, the command does not write it and tells you how to bring the guard up to date first.
 
 Limit: deploying the server to Codex still looks for it as `clockify`. With another name, Codex does not get it.

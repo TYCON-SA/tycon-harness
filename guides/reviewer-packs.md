@@ -170,7 +170,7 @@ sobrevive a las actualizaciones.
 
 Lo que nunca se hace: escribir el paquete en la instalación del arnés (`~/.tycon/harness/packs/`, o
 `~/.claude/agent-skills/packs/`, que es lo mismo). El arnés lo niega, y la próxima actualización lo borraría. Tampoco
-se pone `packs.default` en la configuración de la máquina (`~/.claude/tycon.json`) para un paquete del perfil: va en
+se pone `packs.default` en la configuración de la máquina (`~/.tycon/config.json`) para un paquete del perfil: va en
 `team-profile.json`.
 
 1. **El perfil.** Si `harness.js doctor` no muestra un perfil del equipo, armá uno local:
