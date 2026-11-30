@@ -468,6 +468,32 @@ test('T44 Observe_MoreCredentialForms_Masked — un nombre en mayúsculas, un JS
   }
 });
 
+// 🔴 Falla con: la clave de `dotnet dev-certs … -p` o de `twine … -p` grabada a la vista (A329): ninguna regla de
+// herramienta las nombraba, y lo grabado viaja al repo de operaciones
+test('T45b Observe_DevCertsAndTwine — la clave de dotnet dev-certs y de twine se tapa; sus otras opciones quedan', () => {
+  const s = (x) => obs.sanitize(x, null);
+  for (const cmd of [
+    `dotnet dev-certs https -ep ./cert.pfx -p ${CLAVE}`,
+    `dotnet dev-certs https --export-path cert.pfx --password "${CLAVE}"`,
+    `dotnet dev-certs https -ep cert.pfx --password=${CLAVE} --trust`,
+    `C:\\dotnet\\dotnet.exe dev-certs https -ep c.pfx -p '${CLAVE}'`,
+    `twine upload -u __token__ -p ${CLAVE} dist/*`,
+    `twine upload dist/* --password "${CLAVE}"`,
+    `python -m twine upload -p ${CLAVE} dist/*`,
+    `python3 -m twine upload --password=${CLAVE} dist/*`,
+  ]) {
+    const out = s(cmd);
+    assert.ok(!out.includes(CLAVE), out);
+    assert.strictEqual(s(out), out, `sanear dos veces deja lo mismo: ${out}`);
+  }
+  for (const cmd of [
+    'dotnet dev-certs https --trust', 'dotnet dev-certs https -ep cert.pfx -p $CERT_PW', 'dotnet test -p:Configuration=Release',
+    'twine check dist/*', 'twine upload -p "$TWINE_PASSWORD" dist/*', 'dotnet build -p 4',
+  ]) {
+    assert.strictEqual(s(cmd), cmd);
+  }
+});
+
 test('T45 Observe_ThirdRoundForms — la herramienta por su ruta o con .exe, secretKey, una sigla delante, PowerShell, sshpass, redis-cli -a, un usuario de dominio', () => {
   const s = (x) => obs.sanitize(x, null);
   for (const cmd of [

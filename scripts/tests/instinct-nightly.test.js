@@ -737,8 +737,9 @@ test('T1 4.14-Filter_EmptySummary_IsCountWithoutLesson @story-4.14 @ac-1 @ac-7 �
 });
 
 test('T2 4.14-Filter_WorktreeTempAndHarnessState @story-4.14 @ac-2 @ac-7 — carpetas de trabajo, temporales y estado del arnés, sin falsos positivos', async () => {
+  // 🔴 Falla con: `%LOCALAPPDATA%\Temp` (cmd de Windows) contado como un patrón del equipo (A329)
   const ruido = ['cat acme--wt-uno/specs/x.md', 'ls .claude/worktrees/dos/', 'cd /private/tmp/x', 'rm /var/folders/a/T/x', 'type AppData\\Local\\Temp\\x',
-    'cat $HOME/.tycon/state/advisor-context/x', 'ls .advisors/x'];
+    'cat $HOME/.tycon/state/advisor-context/x', 'ls .advisors/x', 'del %LOCALAPPDATA%\\Temp\\x.log', 'dir "%LocalAppData%\\Temp"'];
   for (const summary of ruido) assert.strictEqual(N.motivoDeRuido({ repo: 'acme/api', summary }), 'carpeta_de_trabajo', summary);
   assert.strictEqual(N.motivoDeRuido({ repo: 'acme--wt-tres', summary: 'npm test' }), 'carpeta_de_trabajo', 'el repo también cuenta');
   const pasan = ['cat $HOME/acme/tmp/x.md', 'node build/var/folders.js'];

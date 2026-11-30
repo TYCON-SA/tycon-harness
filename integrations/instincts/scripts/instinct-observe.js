@@ -30,7 +30,8 @@ const MAX_ERRORS_LOG = 100 * 1024;
 // (desde 4 caracteres) se tapa después de `password`, `passwd` o `secret` con `=` o `:`. Además: las claves con forma propia (`sk-`,
 // un token de GitHub, un permiso de Azure DevOps, un JWT, una llave de AWS), la firma de un enlace firmado, las
 // credenciales en una URL (`usuario:clave@` hasta la última `@`, y un permiso largo puesto como usuario), `-u` y `--user`
-// con `usuario:clave` (también con el usuario vacío), la clave en la opción de sqlcmd, bcp, mysql, `docker login` o `az login`,
+// con `usuario:clave` (también con el usuario vacío), la clave en la opción de sqlcmd, bcp, mysql, `docker login`, `az login`,
+// `dotnet dev-certs` o twine,
 // la de mongo y sus herramientas en la posición de un comando, y `Authorization`. Entre comillas y en una cadena de conexión
 // la clave llega entera aunque traiga un «&» o una «,»; «pass» y «passphrase» cuentan sólo como asignación u opción. Una
 // palabra cuenta también pegada a un escape (`\n`, `\t`) o a un signo codificado (`%20`), en un nombre en mayúsculas que
@@ -78,6 +79,10 @@ const CLAVE_DE_HERRAMIENTA = (valor) => [
   new RegExp(`(${HERRAMIENTA(['redis-cli'], CUALQUIER_RUTA)}${TRAMO}\\s-a\\s+)${valor}`, 'g'),
   new RegExp(`(${COMANDO}(?:docker|podman|nerdctl|helm|oras)\\s+(?:registry\\s+)?login(?=\\s)${TRAMO}\\s-p\\s+)${valor}`, 'g'),
   new RegExp(`(${COMANDO}az\\s+login(?=\\s)${TRAMO}\\s-p\\s+)${valor}`, 'g'),
+  // la clave del certificado de desarrollo (`dotnet dev-certs https -ep x.pfx -p …`) y la de twine al subir un paquete
+  // (`twine upload -p …`, también `python -m twine`): `-p` suelto, o `--password` con blanco o con «=»
+  new RegExp(`(${HERRAMIENTA(['dotnet'], CUALQUIER_RUTA)}\\s+dev-certs(?=\\s)${TRAMO}\\s(?:-p\\s+|--password(?:\\s+|=)))${valor}`, 'g'),
+  new RegExp(`((?:${HERRAMIENTA(['twine'], CUALQUIER_RUTA)}|${COMANDO}(?:python3?|py)(?:\\.exe)?\\s+-m\\s+twine(?=\\s))${TRAMO}\\s(?:-p\\s+|--password(?:\\s+|=)))${valor}`, 'g'),
 ];
 const CLAVE_DE_HERRAMIENTA_RES = CLAVE_DE_HERRAMIENTA(VALOR_DE_OPCION);
 // mongo y sus herramientas sólo en la posición de un comando: al principio, después de un separador, de una palabra del
