@@ -51,7 +51,9 @@ test('T1 ShellSyntaxCheck_DoesNotRunTheScript_Passes @fila-A367 — bash -n (y s
 test('T2 ShellRunsTheScript_StillBlocks @fila-A367 — si el guion corre, frena: sin -n, con -n después del guion, o corrido después', (t) => {
   const c = corral(t);
   for (const cmd of ['bash scripts/guion.sh', 'bash scripts/guion.sh -n', 'bash -n scripts/guion.sh && bash scripts/guion.sh',
-    'bash -e scripts/guion.sh', 'bash -o errexit scripts/guion.sh', 'bash +n scripts/guion.sh']) {
+    'bash -e scripts/guion.sh', 'bash -o errexit scripts/guion.sh', 'bash +n scripts/guion.sh',
+    // el `-n` como valor de la opción anterior (lo encontró la revisión): el guion corre
+    'bash --rcfile -n scripts/guion.sh', 'bash --init-file -n scripts/guion.sh', 'bash -O -n scripts/guion.sh', 'bash -o -n scripts/guion.sh']) {
     const r = correr(c, cmd);
     assert.strictEqual(r.salida, 2, `${cmd}: frena (${r.stderr.split('\n')[0]})`);
   }
