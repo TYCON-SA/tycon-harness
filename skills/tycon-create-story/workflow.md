@@ -25,7 +25,8 @@ node <this skill's directory>/scripts/story-without-bmad.js mode --repo {project
 
 - `{"mode":"bmad"}` → continue with «Configuration Loading» below, unchanged. If it also lists `epic_maps` (epic maps
   that `tycon-create-epics` wrote apart from `epics.md`), a `backlog` story may live in one of them: for the story you
-  take, use as `{epics_file}` the map whose `backlog` has its key. If it brings `epic_maps_problem`, tell the person in
+  take, use as `{epics_file}` the map whose `backlog` has its key, and that map's `sprint_status` and `stories_dir` for
+  that story (they can be another repo's: a product with a separate stories repo). If it brings `epic_maps_problem`, tell the person in
   one line and go on with `epics.md`.
 - `{"mode":"epics",...}` → the repo has no BMAD 6 project, but `tycon-create-epics` left stories that exist only in an
   epic map (it records where in `.tycon/epic-maps.jsonl` of the stories repo). Continue with «Configuration Loading»

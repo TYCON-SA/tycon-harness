@@ -374,9 +374,11 @@ const recordPath = (storiesRepo, v) => path.resolve(storiesRepo, String(v).repla
 const inside = (repo, p) => { const rel = path.relative(repo, p); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
 
 /**
- * Los renglones del registro, uno por mapa: si un mapa está anotado más de una vez (otra corrida, con otras rutas),
- * vale el último. Un renglón que no se lee frena nombrándolo; la carpeta de historias y el estado del sprint no pueden
- * salir del repo de historias (el mapa sí: la salida de BMAD 7 puede vivir al lado).
+ * Los renglones del registro, uno por mapa. Si un mapa está anotado más de una vez (otra corrida, con otras rutas), vale
+ * el de `written_at` más nuevo; con la misma fecha, o sin fecha, el que está más abajo. La fecha manda porque con
+ * `merge=union` el orden de los renglones después de juntar dos ramas no dice cuál es más nuevo. Un renglón que no se
+ * lee frena nombrándolo; en el que gana, la carpeta de historias y el estado del sprint no pueden salir del repo de
+ * historias (el mapa sí: un registro de antes pudo anotarlo al lado).
  */
 function recordLines(storiesRepo) {
   const file = path.join(storiesRepo, EPIC_MAPS);
@@ -391,15 +393,19 @@ function recordLines(storiesRepo) {
     try { m = JSON.parse(line); } catch (e) { throw new Refusal(`${shown(file)}, renglón ${i + 1}, no se puede leer (${e.message}): es el registro que deja tycon-create-epics, un mapa por renglón. Si es un choque de ramas, dejá los renglones de las dos.`); }
     if (!m || typeof m.epic_map !== 'string') continue;
     const mapFile = recordPath(storiesRepo, m.epic_map);
+    const when = typeof m.written_at === 'string' ? m.written_at : '';
+    const prev = byMap.get(mapFile);
+    if (!prev || when >= prev.when) byMap.set(mapFile, { line: i + 1, raw: m, mapFile, when });
+  }
+  return [...byMap.values()].map((e) => {
+    const m = e.raw;
     const sprintFile = typeof m.sprint_status === 'string' ? recordPath(storiesRepo, m.sprint_status) : null;
     const storiesDir = recordPath(storiesRepo, typeof m.stories_dir === 'string' ? m.stories_dir : (sprintFile ? path.dirname(sprintFile) : 'specs'));
     for (const [campo, p] of [['stories_dir', storiesDir], ['sprint_status', sprintFile]]) {
-      if (p && !inside(storiesRepo, p)) throw new Refusal(`${shown(file)}, renglón ${i + 1}: \`${campo}\` queda fuera del repo de historias (${shown(m[campo])}). La historia se escribe dentro del repo: corregí ese renglón.`);
+      if (p && !inside(storiesRepo, p)) throw new Refusal(`${shown(file)}, renglón ${e.line}: \`${campo}\` queda fuera del repo de historias (${shown(m[campo])}). La historia se escribe dentro del repo: agregá un renglón con la ruta buena y la fecha de hoy en \`written_at\`; ése pasa a valer.`);
     }
-    byMap.delete(mapFile);
-    byMap.set(mapFile, { line: i + 1, raw: m, mapFile, sprintFile, storiesDir });
-  }
-  return [...byMap.values()].map((e) => ({ ...e, file }));
+    return { ...e, sprintFile, storiesDir, file };
+  });
 }
 
 /**
@@ -428,7 +434,15 @@ function fromRecord(storiesRepo, existing) {
  */
 function bmadEpicMaps(repo) {
   try {
-    return { epic_maps: fromRecord(repo, existingStories(repo)).map((p) => ({ epic_map: p.epic_map, sprint_status: p.sprint_status, backlog: p.backlog })) };
+    const declared = declaredStoriesPlace(repo);
+    const repos = declared && declared.abs !== repo ? [repo, declared.abs] : [repo];
+    const maps = [];
+    for (const r of repos) {
+      // sin registro no se recorre nada: el modo bmad contesta como siempre, sin leer el repo
+      if (!fs.existsSync(path.join(r, EPIC_MAPS))) continue;
+      for (const p of fromRecord(r, existingStories(r))) maps.push({ epic_map: p.epic_map, sprint_status: p.sprint_status, stories_dir: p.stories_dir, backlog: p.backlog });
+    }
+    return { epic_maps: maps };
   } catch (e) {
     if (e instanceof Refusal) return { epic_maps: [], epic_maps_problem: e.message };
     throw e;

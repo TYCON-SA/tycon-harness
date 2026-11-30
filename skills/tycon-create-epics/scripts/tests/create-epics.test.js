@@ -220,11 +220,18 @@ test('T6 no depende de BMAD, y el mapa de épicas no pisa el índice generado ni
   assert.match(p1, /never `\{stories_repo\}\/specs\/epics\.md`/);
   assert.match(p1, /epics-intro\.md/);
   assert.match(p1, /never overwrite it/);
-  assert.match(p1, /`story_index` is `manual` and `\{planning_artifacts\}\/epics\.md` does not exist\*\*: `\{planning_artifacts\}\/epics\.md`/, 'el paso 1 tiene que nombrar el mapa');
+  assert.match(p1, /`story_index` is `manual` and `\{epic_map_dir\}\/epics\.md` does not exist\*\*: `\{epic_map_dir\}\/epics\.md`/, 'el paso 1 tiene que nombrar el mapa');
   assert.match(p1, /highest epic number already used, plus one/);
-  assert.match(p1, /The epic map always lives inside `\{stories_repo\}`/, 'el mapa se versiona con el repo de historias');
-  assert.match(p1, /If its `used` list is not empty, another branch or worktree already has that epic/);
-  assert.match(leer('steps', 'step-03-create-stories.md'), /for each map, the last line wins/);
+  assert.match(p1, /It always lives inside `\{stories_repo\}`/, 'el mapa se versiona con el repo de historias');
+  assert.match(p1.replace(/\s+/g, ' '), /If its `used` list is not empty, another branch or worktree already has that epic/);
+  assert.match(leer('steps', 'step-03-create-stories.md'), /the line with the newest `written_at` wins/);
+  // la carpeta del mapa se resuelve ANTES de mirar si existe epics.md: si no, se miraría afuera y se pisaría el de adentro
+  const carpeta = p1.indexOf('**First, the folder of the epic map, `{epic_map_dir}`.');
+  const eleccion = p1.indexOf('**Then choose `{epic_map}`:**');
+  assert.ok(carpeta >= 0 && eleccion > carpeta, 'la carpeta del mapa va antes de elegir el archivo');
+  const vinetas = p1.slice(eleccion, p1.indexOf('**Epic numbers.**'));
+  assert.doesNotMatch(vinetas, /\{planning_artifacts\}\/(epics|epic-map)/, 'las viñetas miran {epic_map_dir}, no {planning_artifacts}');
+  assert.match(vinetas, /`\{epic_map_dir\}\/epics\.md` exists\*\*: never overwrite it/);
   // nadie escribe `{planning_artifacts}/epics.md` fuera de la elección del paso 1
   for (const f of pasos()) {
     const usos = leer(f).split('\n').filter((l) => l.includes('{planning_artifacts}/epics.md'));
@@ -252,16 +259,17 @@ test('T8 los textos que se publican no mandan a la skill de épicas de BMAD', ()
   const fuera = new Set(['skills/tycon-create-epics', 'scripts/publishing/third-party-skills.json', 'skills/tycon-pipeline/scripts/lib/story-skill-gate.js']);
   const hallados = [];
   const recorrer = (rel) => {
-    if (fuera.has(rel) || /(^|\/)(tests|node_modules|fixtures)(\/|$)/.test(rel) || /(^|\/)bmad-[^/]*$/.test(rel)) return;
+    if (fuera.has(rel) || /(^|\/)(tests|node_modules|fixtures|\.git)(\/|$)/.test(rel) || /^skills\/bmad-[^/]*$/.test(rel)) return;
     const abs = path.join(RAIZ, rel);
     let st;
     try { st = fs.statSync(abs); } catch (_) { return; }
     if (st.isDirectory()) { for (const n of fs.readdirSync(abs)) recorrer(rel ? `${rel}/${n}` : n); return; }
-    if (!/\.(md|js|json|ya?ml|sh|ps1|txt)$/.test(rel) || st.size > 2 * 1024 * 1024) return;
+    if (!/\.(md|js|cjs|mjs|ts|py|json|ya?ml|toml|html|sh|ps1|txt)$/.test(rel) || st.size > 2 * 1024 * 1024) return;
     const texto = fs.readFileSync(abs, 'utf8');
     if (texto.includes('bmad-create-epics-and-stories')) hallados.push(rel);
   };
-  const publicadas = ['skills', 'scripts', 'guides', 'integrations', 'agents', 'packs', 'INDEX.md'];
+  // todo el árbol menos las carpetas de trabajo; las skills de BMAD 6 (skills/bmad-*) son de terceros y se reparten tal cual
+  const publicadas = fs.readdirSync(RAIZ).filter((n) => !['.git', 'node_modules', '.claude', '.tycon'].includes(n));
   for (const p of publicadas) recorrer(p);
   assert.ok(fs.existsSync(path.join(RAIZ, 'skills', 'tycon-create-story')), 'el recorrido tiene que estar mirando el árbol del arnés');
   assert.deepEqual(hallados, [], `textos que todavía nombran la skill de BMAD:\n${hallados.join('\n')}`);

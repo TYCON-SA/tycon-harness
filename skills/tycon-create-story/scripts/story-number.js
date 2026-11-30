@@ -10,6 +10,8 @@
  *   1. `origin/main`: los archivos de historia de la carpeta y los renglones de `sprint-status.yaml`;
  *   2. cada rama remota (después de traerlas): sus archivos de historia, y el número que nombra la rama;
  *   3. cada worktree del repo en esta máquina: su carpeta de historias en disco, con lo que no está commiteado;
+ *   en los tres, también las historias de los mapas de épicas que anota `.tycon/epic-maps.jsonl` (con índice generado,
+ *   una historia del mapa no tiene archivo ni renglón en el estado del sprint);
  *   4. la carpeta de este clon, también en disco.
  * Un pedido abierto sale siempre de una rama remota: por eso no se pregunta aparte.
  *
@@ -54,6 +56,27 @@ function numbersOfSprintStatus(text, epic) {
   return out;
 }
 
+// los encabezados `### Story <épica>.<n>` (también `####` y `Historia`) de un mapa de épicas: con índice generado, una historia
+// que tycon-create-epics dejó sólo en el mapa no tiene archivo ni renglón en sprint-status.yaml, y su número igual está tomado
+function numbersOfMap(text, epic) {
+  const out = [];
+  const re = new RegExp(`^#{3,4}\\s+(?:Story|Historia)\\s+${epicOf(epic)}\\.(\\d+)\\b`, 'gm');
+  for (const m of String(text || '').replace(/\r/g, '').matchAll(re)) out.push(Number(m[1]));
+  return out;
+}
+
+// los mapas que anota `.tycon/epic-maps.jsonl` (un objeto por renglón), sólo los que viven dentro del repo
+function mapsOfRecord(text) {
+  const out = [];
+  for (const line of String(text || '').replace(/^\uFEFF/, '').replace(/\r/g, '').split('\n')) {
+    let m;
+    try { m = JSON.parse(line); } catch (_) { continue; }
+    const p = m && typeof m.epic_map === 'string' ? path.posix.normalize(m.epic_map.replace(/\\/g, '/')) : null;
+    if (p && !p.startsWith('..') && !path.posix.isAbsolute(p) && !out.includes(p)) out.push(p);
+  }
+  return out;
+}
+
 function git(repo, args) {
   const r = spawnSync('git', ['-C', repo, ...args], { windowsHide: true, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   return { ok: r.status === 0, out: r.stdout || '', err: (r.stderr || '').trim() };
@@ -89,6 +112,11 @@ function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
     for (const n of numbersOfBranch(ref.replace(/^[^/]+\//, ''), epic)) branchNumbers.push({ n, ref });
     const sprint = git(repo, ['show', `${ref}:${specs}/sprint-status.yaml`]);
     if (sprint.ok) for (const n of numbersOfSprintStatus(sprint.out, epic)) add(n, `${ref} (sprint-status)`);
+    const record = git(repo, ['show', `${ref}:.tycon/epic-maps.jsonl`]);
+    if (record.ok) for (const m of mapsOfRecord(record.out)) {
+      const map = git(repo, ['show', `${ref}:${m}`]);
+      if (map.ok) for (const n of numbersOfMap(map.out, epic)) add(n, `${ref} (${m})`);
+    }
   }
 
   // 3 y 4: los worktrees de la máquina, este clon incluido, en disco
@@ -107,6 +135,13 @@ function collect({ repo, epic: rawEpic, specs = 'specs', fetch = true }) {
     let sprint = null;
     try { sprint = fs.readFileSync(path.join(dir, 'sprint-status.yaml'), 'utf8'); } catch (_) { /* sin sprint-status */ }
     for (const n of numbersOfSprintStatus(sprint, epic)) add(n, `${t} (sprint-status)`);
+    let record = null;
+    try { record = fs.readFileSync(path.join(t, '.tycon', 'epic-maps.jsonl'), 'utf8'); } catch (_) { /* sin registro */ }
+    for (const m of mapsOfRecord(record)) {
+      let map = null;
+      try { map = fs.readFileSync(path.join(t, m), 'utf8'); } catch (_) { continue; }
+      for (const n of numbersOfMap(map, epic)) add(n, `${t} (${m})`);
+    }
   }
 
   const max = used.reduce((m, u) => Math.max(m, u.n), 0);

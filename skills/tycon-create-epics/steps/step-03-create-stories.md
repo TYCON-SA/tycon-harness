@@ -207,12 +207,13 @@ When story is approved:
 
   <!-- epic-maps -->
   ```json
-  {"epic_map": "{epic_map relative to stories_repo}", "sprint_status": "{stories_rel}/sprint-status.yaml", "stories_dir": "{stories_rel}"}
+  {"epic_map": "{epic_map relative to stories_repo}", "sprint_status": "{stories_rel}/sprint-status.yaml", "stories_dir": "{stories_rel}", "written_at": "{now, UTC, as 2026-01-31T14:05:00Z}"}
   ```
 
   With a generated story index, `"sprint_status": null`. If the same `epic_map` is already listed with the same
   `sprint_status` and `stories_dir`, leave it; if with other ones (the index changed, the story folder moved), add a new
-  line with this run's paths: for each map, the last line wins. Never rewrite or remove a line. If `{stories_repo}/.gitattributes` has no `.tycon/epic-maps.jsonl merge=union`
+  line with this run's paths and `written_at`: for each map, the line with the newest `written_at` wins (after two
+  branches merge, the newest line may not be the last one). Never rewrite or remove a line. If `{stories_repo}/.gitattributes` has no `.tycon/epic-maps.jsonl merge=union`
   line, add it: two branches that each add a map then merge without a conflict. The file is committed together with
   the epic map and the sprint status.
 

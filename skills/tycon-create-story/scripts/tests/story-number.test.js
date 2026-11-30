@@ -186,3 +186,21 @@ test('CarpetaQueNoExiste_EsDuda — `--specs` con una carpeta que no está en el
   const r = correr(clon, '--no-fetch');
   assert.equal(r.status, 0, JSON.stringify(r.json));
 });
+
+test('MapaDeEpicasEnOtraRama_Cuenta — con índice generado, las historias que otra rama dejó sólo en su mapa reservan número', () => {
+  const { semilla, clon } = repos();
+  git(semilla, 'checkout', '-q', '-b', 'wt/otra-sesion');
+  escribir(semilla, 'specs/planning-artifacts/epic-map-pagos.md', '# x\n\n## Epic 8: Pagos\n\n### Story 8.5: Cobro\n\n### Story 8.6: Reintegro\n');
+  escribir(semilla, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: 'specs/planning-artifacts/epic-map-pagos.md', sprint_status: null, stories_dir: 'specs' })}\n`);
+  git(semilla, 'add', '-A');
+  git(semilla, 'commit', '-q', '-m', 'mapa');
+  git(semilla, 'push', '-q', 'origin', 'wt/otra-sesion');
+  const r = correr(clon);
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.json.next, '8.7', JSON.stringify(r.json));
+  // y en un worktree de la máquina, sin commitear
+  const { clon: otro } = repos();
+  escribir(otro, 'specs/planning-artifacts/epics.md', '# x\n\n## Epic 8: Pagos\n\n### Story 8.9: Cobro\n');
+  escribir(otro, '.tycon/epic-maps.jsonl', `${JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'specs' })}\n`);
+  assert.strictEqual(correr(otro, '--no-fetch').json.next, '8.10');
+});

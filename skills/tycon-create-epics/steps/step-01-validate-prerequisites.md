@@ -181,29 +181,35 @@ UX-DR2: [Actionable UX design requirement with clear implementation scope]
 ### 7. Choose the Epic Map File and Initialize It
 
 The epic map holds the requirements inventory, the coverage map, the epic list and every story: a story exists only
-there (and as `backlog` in the sprint status) until `tycon-create-story` writes its file. Choose `{epic_map}`:
+there (and as `backlog` in the sprint status) until `tycon-create-story` writes its file.
+
+**First, the folder of the epic map, `{epic_map_dir}`. It always lives inside `{stories_repo}`**, so that it is
+committed with the sprint status and every clone has it. It is `{planning_artifacts}` when that folder is inside
+`{stories_repo}`. If not (BMAD 7 can keep its output next to the repos, and a product with a separate stories repo
+keeps its planning in the code repo), it is `{stories_repo}/specs/planning-artifacts/` if it exists, else
+`{stories_repo}/{stories_rel}/`; the PRD and the other documents stay where they are. Every check below looks inside
+`{epic_map_dir}`, never in `{planning_artifacts}`.
+
+**Then choose `{epic_map}`:**
 
 - **`story_index` is `generated`**: never `{stories_repo}/specs/epics.md` (the harness builds that file from each story
-  and rebuilds it in `main`; a hand edit is stopped at commit and lost). Use
-  `{planning_artifacts}/epic-map-{slug}.md`, where `{slug}` follows the story key rule of step 3. Each epic's
-  title and introduction also go to `{stories_repo}/specs/epics-intro.md`, as `## Épica {N} — {title}` followed by its
-  goal; add the epics that are not there, never rewrite one that is. It is always `specs/epics-intro.md`, whatever the
-  story folder: that is where the harness's index reads it.
-- **`story_index` is `manual` and `{planning_artifacts}/epics.md` does not exist**: `{planning_artifacts}/epics.md`.
-- **`story_index` is `manual` and `{planning_artifacts}/epics.md` exists**: never overwrite it. Ask the user whether the
-  new epics go at the end of that file or in a new `{planning_artifacts}/epic-map-{slug}.md`, and wait.
+  and rebuilds it in `main`; a hand edit is stopped at commit and lost). Use `{epic_map_dir}/epic-map-{slug}.md`, where
+  `{slug}` follows the story key rule of step 3. Each epic's title and introduction also go to
+  `{stories_repo}/specs/epics-intro.md`, as `## Épica {N} — {title}` followed by its goal; add the epics that are not
+  there, never rewrite one that is. It is always `specs/epics-intro.md`, whatever the story folder: that is where the
+  harness's index reads it.
+- **`story_index` is `manual` and `{epic_map_dir}/epics.md` does not exist**: `{epic_map_dir}/epics.md`.
+- **`story_index` is `manual` and `{epic_map_dir}/epics.md` exists**: never overwrite it. Ask the user whether the new
+  epics go at the end of that file or in a new `{epic_map_dir}/epic-map-{slug}.md`, and wait. Whatever file you pick,
+  if it already exists you only append to it.
 
 **Epic numbers.** The first new epic is the highest epic number already used, plus one: look at the epic map(s), at
 `sprint-status.yaml` (`epic-N:` lines) and at the story files in `{stories_dir}`. Never start at 1 in a product that
 already has epics.
 Then confirm that number against the other sessions and branches: run the step 3 `story-number.js` command for that
-epic. If its `used` list is not empty, another branch or worktree already has that epic: take the next number and check
-again. If it exits 3, show its `doubts` and ask.
-
-**The epic map always lives inside `{stories_repo}`**, so that it is committed with the sprint status and every clone
-has it. If `{planning_artifacts}` is outside `{stories_repo}` (BMAD 7 can keep its output next to the repos), use
-`{stories_repo}/specs/planning-artifacts/` if it exists, else `{stories_repo}/{stories_rel}/`, for `{epic_map}`; the
-PRD and the other documents stay where they are.
+epic. It also reads the epic maps that other branches and worktrees listed in `.tycon/epic-maps.jsonl`. If its `used`
+list is not empty, another branch or worktree already has that epic: take the next number and check again. If it exits
+3, show its `doubts` and ask.
 
 Load ../templates/epics-template.md and initialize `{epic_map}` (for an existing file you append to, add only the
 sections below that are not there yet):

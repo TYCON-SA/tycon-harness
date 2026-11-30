@@ -1063,3 +1063,44 @@ test('T71 Registro_RutasFueraDelRepo: la carpeta de historias y el estado del sp
     assert.match(r.stderr, /fuera del repo/);
   }
 });
+
+// ── Vuelta 5: el más nuevo gana aunque la mezcla de ramas lo deje primero; BMAD 6 con repo de historias declarado ──
+test('T72 Registro_GanaElMasNuevo: con merge=union el orden de los renglones no dice cuál es más nuevo; manda written_at', () => {
+  const d = repoConMapa({ registro: false, mapa: 'specs/planning-artifacts/epics.md', estado: null });
+  fs.mkdirSync(path.join(d, 'historias-viejas'));
+  fs.mkdirSync(path.join(d, 'specs', 'stories'), { recursive: true });
+  poner(d, '.tycon/epic-maps.jsonl', [
+    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'specs/stories', written_at: '2026-11-30T10:00:00Z' }),
+    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: null, stories_dir: 'historias-viejas', written_at: '2026-11-01T10:00:00Z' }),
+  ].join('\n') + '\n');
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.json && r.json.stories_dir, path.join(d, 'specs', 'stories'), `${r.stdout}${r.stderr}`);
+});
+
+test('T73 Registro_RenglonViejoReemplazado_NoFrena: una ruta mala en un renglón que ya tiene reemplazo no frena', () => {
+  const d = repoConMapa({ registro: false });
+  poner(d, '.tycon/epic-maps.jsonl', [
+    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: 'specs/sprint-status.yaml', stories_dir: '../../afuera', written_at: '2026-11-01T10:00:00Z' }),
+    JSON.stringify({ epic_map: 'specs/planning-artifacts/epics.md', sprint_status: 'specs/sprint-status.yaml', stories_dir: 'specs', written_at: '2026-11-30T10:00:00Z' }),
+  ].join('\n') + '\n');
+  const r = correr(['mode', '--repo', d, '--this-repo']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.mode, 'epics', r.stdout);
+});
+
+test('T74 Mode_Bmad6ConRepoDeHistoriasDeclarado: desde el repo de código con BMAD 6, ve el mapa que la skill dejó en el de historias', () => {
+  const padre = tmp('producto');
+  const codigo = path.join(padre, 'acme-backend');
+  const historias = path.join(padre, 'acme-stories');
+  fs.mkdirSync(path.join(historias, '.git'), { recursive: true });
+  poner(codigo, '_bmad/bmm/config.yaml', 'project_name: acme\n');
+  poner(codigo, '.tycon/advisors.yaml', 'stories:\n  repo: ../acme-stories\n');
+  repoConMapa({ base: historias, mapa: 'specs/planning-artifacts/epic-map-pagos.md', estado: 'specs/stories/sprint-status.yaml' });
+  const r = correr(['mode', '--repo', codigo, '--this-repo']);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.json.mode, 'bmad');
+  assert.ok(r.json.epic_maps && r.json.epic_maps.length === 1, r.stdout);
+  assert.equal(r.json.epic_maps[0].epic_map, path.join(historias, 'specs', 'planning-artifacts', 'epic-map-pagos.md'));
+  assert.equal(r.json.epic_maps[0].sprint_status, path.join(historias, 'specs', 'stories', 'sprint-status.yaml'));
+  assert.equal(r.json.epic_maps[0].stories_dir, path.join(historias, 'specs', 'stories'));
+});
