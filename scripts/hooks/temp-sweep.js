@@ -642,7 +642,8 @@ function main() {
       const r = real(p);
       return r && !bases.some((b) => same(r, b)) && !(sessions && under(r, sessions));
     }) : [];
-    if (kept.length < roots.length) notes.push('con una casa de prueba (la HOME no es la de la cuenta) no miro las carpetas temporales de la máquina ni las sesiones del agente');
+    // sin línea al arrancar: una máquina limpia (un contenedor, donde la HOME no es la de la cuenta) espera silencio
+    // cuando no hay nada que contar; la salida en JSON lo dice con `sandbox`
     roots = kept;
   }
 
@@ -655,7 +656,7 @@ function main() {
     try { const at = new Date(Date.now() - (EVERY_MS - RETRY_MS)); fs.utimesSync(stamp, at, at); } catch (_) { notes.push('no pude atrasar el sello: lo que quedó sin mirar espera a mañana'); }
   }
   const line = startupLine(res, { dryRun, hours, notes, sessionDays: days });
-  if (json) process.stdout.write(JSON.stringify({ dryRun, hours, sessionDays: days, roots, notes, ...res }, null, 2) + '\n');
+  if (json) process.stdout.write(JSON.stringify({ dryRun, hours, sessionDays: days, roots, sandbox, notes, ...res }, null, 2) + '\n');
   else if (line) process.stdout.write(line + '\n');
   return 0;
 }

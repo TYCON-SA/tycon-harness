@@ -51,8 +51,17 @@ test('T2 TempSweep_InASandboxHome_DoesNotLookAtTheMachine', { skip: process.plat
   assert.strictEqual(r.status, 0, r.stderr);
   const j = JSON.parse(r.stdout);
   assert.deepStrictEqual(j.roots, [], JSON.stringify(j.roots));
-  assert.ok((j.notes || []).some((n) => /casa de prueba/.test(n)), JSON.stringify(j.notes));
+  assert.strictEqual(j.sandbox, true, 'la salida en JSON dice que es una casa de prueba');
   assert.strictEqual((j.sessions && j.sessions.removed || []).length, 0);
+});
+
+test('T6 TempSweep_InASandboxHome_SaysNothingAtStartup', { skip: process.platform === 'win32' && 'en Windows la carpeta temporal está en la HOME: ya es de la casa' }, () => {
+  // 🔴 rojo si: con la HOME de juguete el barrido habla al arrancar; una máquina limpia (un contenedor, donde la HOME
+  // no es la de la cuenta) espera silencio de los ganchos de arranque cuando no hay nada que contar
+  const home = casa();
+  const r = spawnSync(process.execPath, [SWEEP, '--dry-run', '--force'], { encoding: 'utf8', timeout: 60000, env: { ...process.env, ...LIMPIO, HOME: home, USERPROFILE: home } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(r.stdout, '', r.stdout);
 });
 
 test('T3 TempSweep_InASandboxHome_WithAskedRoots_StillSweepsThem', () => {
@@ -77,7 +86,7 @@ test('T5 TempSweep_InASandboxHome_AskedRootsCannotReachTheMachine', { skip: proc
   assert.strictEqual(r.status, 0, r.stderr);
   const j = JSON.parse(r.stdout);
   assert.deepStrictEqual(j.roots, [], JSON.stringify(j.roots));
-  assert.ok(j.notes.some((n) => /casa de prueba/.test(n)), JSON.stringify(j.notes));
+  assert.strictEqual(j.sandbox, true, 'la salida en JSON dice que es una casa de prueba');
 });
 
 test('T4 ProductionNotice_InASandboxHome_DoesNotOpenTheInstaller', { skip: process.platform !== 'darwin' && 'el instalador se abre sólo en macOS' }, () => {
