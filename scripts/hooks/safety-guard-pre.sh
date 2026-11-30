@@ -2316,6 +2316,29 @@ if ps_match "(^|[^a-z-])${_PS_IEX}([[:space:]]|\()[^;|]*(^|[^a-z.-])(invoke-webr
     "Mismo que SUP-C1: bajalo, inspeccionalo, después ejecutalo."
 fi
 
+# --- BMAD: lo que deshace la versión que reparte el arnés -------------------
+# BMAD-C1 la limpieza de BMAD 6 (migrate_v6.py --clean) en un repo con historias nuestras · BMAD-C2 el instalador de
+# skills (npx skills add|update) sobre BMAD · BMAD-C3 el instalador de BMAD (npx bmad-method). Lo decide
+# scripts/lib/bmad-guard.js, que lee el comando como el shell; acá sólo se lo llama cuando el texto nombra la limpieza,
+# BMAD o el instalador de skills. Sale 3 con la regla, el motivo y el arreglo; otra salida que no sea 0 es una falla
+# del ayudante: pasa, con su renglón en hook-errors.log, como cualquier falla de este freno.
+_bmad_lanzador='(npx|bunx|pnpx|dlx|npm[[:space:]]+(exec|x)|bun[[:space:]]+x)([[:space:]]|$)'
+if [[ "$HAS_NODE" == "1" ]] && { [[ "$CMD" =~ [Mm][Ii][Gg][Rr][Aa][Tt][Ee]_[Vv]6 || "$CMD" =~ [Bb][Mm][Aa][Dd] ]] \
+     || { [[ "$CMD" == *skills* ]] && [[ "$CMD" =~ $_bmad_lanzador ]]; }; }; then
+  _bmad_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/bmad-guard.js"
+  _bmad_rc=0
+  _bmad_out="$(printf '%s' "$CMD" | "$HNODE" "$_bmad_lib" --cwd "${CWD:-$PWD}" 2>/dev/null)" || _bmad_rc=$?
+  if [[ "$_bmad_rc" == "3" ]]; then
+    _bmad_regla="$(printf '%s\n' "$_bmad_out" | sed -n 1p)"
+    _bmad_motivo="$(printf '%s\n' "$_bmad_out" | sed -n 2p)"
+    _bmad_arreglo="$(printf '%s\n' "$_bmad_out" | sed -n 3p)"
+    [[ "$_bmad_regla" =~ ^BMAD-C[0-9]$ ]] || _bmad_regla="BMAD-C1"
+    block "$_bmad_regla" "$_bmad_motivo" "$_bmad_arreglo"
+  elif [[ "$_bmad_rc" != "0" ]]; then
+    sg_registro "bmad-guard" "el ayudante salió ${_bmad_rc} y no decidió: el comando pasa"
+  fi
+fi
+
 # --- Publicación accidental --------------------------------------------------
 
 if [[ "$CMD" =~ (^|[[:space:]])npm[[:space:]]+publish([[:space:]]|$) ]]; then
