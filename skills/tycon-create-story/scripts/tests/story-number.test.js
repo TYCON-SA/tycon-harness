@@ -280,3 +280,19 @@ test('LoteQueFalla_EsDuda — si git no puede leer las ramas de una vez, sale co
   assert.strictEqual(r.status, 3, r.stdout);
   assert.ok(JSON.parse(r.stdout).doubts.some((d) => /no pude leer las ramas/.test(d)), r.stdout);
 });
+
+test('ObjetoQueFalta_EsDuda — una rama con un árbol que falta en el repo termina y sale con duda, sin colgarse', () => {
+  const { clon } = repos();
+  // una rama remota de juguete con una subcarpeta de historias cuyo árbol se borra del repo
+  escribir(clon, 'specs/sub/story-8.4-rota.md');
+  git(clon, 'add', '-A');
+  git(clon, 'commit', '-q', '-m', 'rota');
+  const sub = git(clon, 'rev-parse', 'HEAD:specs/sub').trim();
+  git(clon, 'update-ref', 'refs/remotes/origin/rota', 'HEAD');
+  git(clon, 'reset', '-q', '--hard', 'HEAD~1');
+  fs.rmSync(path.join(clon, '.git', 'objects', sub.slice(0, 2), sub.slice(2)));
+  const r = spawnSync(process.execPath, [GUION, 'next', '--repo', clon, '--epic', '8', '--no-fetch'], { env: ENV, encoding: 'utf8', timeout: 20000 });
+  assert.notStrictEqual(r.error && r.error.code, 'ETIMEDOUT', 'se colgó');
+  assert.strictEqual(r.status, 3, r.stdout);
+  assert.ok(JSON.parse(r.stdout).doubts.some((d) => /falta/.test(d)), r.stdout);
+});

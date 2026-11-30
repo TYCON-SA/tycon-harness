@@ -227,7 +227,7 @@ test('T6 no depende de BMAD, y el mapa de épicas no pisa el índice generado ni
   assert.match(p1.replace(/\s+/g, ' '), /Right after initializing `\{epic_map\}`, record it in `\{stories_repo\}\/\.tycon\/epic-maps\.jsonl`/);
   assert.doesNotMatch(leer('steps', 'step-03-create-stories.md'), /with the first story of the run, add one line/);
   // límite anotado: dos máquinas que eligen el número en el mismo minuto no se ven; el paso lo dice
-  assert.match(p1.replace(/\s+/g, ' '), /If another person is creating epics in this repo, agree on the epic numbers with them/);
+  assert.match(p1.replace(/\s+/g, ' '), /If another person or another session, even on this same machine, is creating epics in this repo, agree on the epic numbers/);
   assert.match(p1.replace(/\s+/g, ' '), /If its `epic_in_use` is `true`, another branch or worktree already has that epic/);
   assert.match(leer('steps', 'step-03-create-stories.md'), /date -u \+%Y-%m-%dT%H:%M:%SZ/, 'la fecha sale del reloj, no de memoria');
   assert.match(leer('steps', 'step-03-create-stories.md').replace(/\s+/g, ' '), /is only information: nothing is decided by it/);

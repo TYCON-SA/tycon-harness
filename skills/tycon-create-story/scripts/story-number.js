@@ -156,12 +156,20 @@ function readRefs(repo, refList, specs) {
   for (const l of level) { visit(`ref:${l.ref}`, l.entries); rootOf.set(l.ref, `ref:${l.ref}`); }
   const failures = [first.failed].filter(Boolean);
   // hasta el fondo, como `ls-tree -r`: los árboles de git no tienen ciclos, y cada nivel es un solo proceso
+  // un árbol que el repo no tiene (un clon roto o a medias) es duda: sus historias no se pueden contar. Cada árbol se pide
+  // una sola vez, así el recorrido termina aunque falte alguno
+  const asked = new Set();
   let pending = [...new Set([...children.values()].flat())];
   while (pending.length) {
-    const got = batch(repo, pending.filter((oid) => !names.has(oid)));
+    const ask = pending.filter((oid) => !names.has(oid) && !asked.has(oid));
+    for (const oid of ask) asked.add(oid);
+    const got = batch(repo, ask);
     if (got.failed) { failures.push(got.failed); break; }
-    for (const [oid, o] of got) if (o && o.type === 'tree') visit(oid, treeEntries(o.data, oidBytes));
-    pending = [...new Set(pending.flatMap((oid) => children.get(oid) || []))].filter((oid) => !names.has(oid));
+    for (const [oid, o] of got) {
+      if (o && o.type === 'tree') visit(oid, treeEntries(o.data, oidBytes));
+      else failures.push(`falta el árbol ${oid.slice(0, 12)} en el repo`);
+    }
+    pending = [...new Set(ask.flatMap((oid) => children.get(oid) || []))].filter((oid) => !names.has(oid) && !asked.has(oid));
   }
   const allNames = (key, seenKeys = new Set()) => {
     if (seenKeys.has(key)) return [];

@@ -210,8 +210,9 @@ Then confirm that number against the other sessions and branches: run the step 3
 epic. It also reads the epic maps that other branches and worktrees listed in `.tycon/epic-maps.jsonl` and their
 `specs/epics-intro.md`. If its `epic_in_use` is `true`, another branch or worktree already has that epic (`epic_seen_in`
 and `used` say where): take the next number and check again. If it exits
-3, show its `doubts` and ask. If another person is creating epics in this repo, agree on the epic numbers with them:
-two runs on different machines that pick a number at the same time cannot see each other until one of them pushes.
+3, show its `doubts` and ask. If another person or another session, even on this same machine, is creating epics in
+this repo, agree on the epic numbers with them: two runs that pick a number at the same time cannot see each other
+until one of them writes the epic into its map (and, on another machine, pushes it).
 
 Load ../templates/epics-template.md and initialize `{epic_map}` (for an existing file you append to, add only the
 sections below that are not there yet):
