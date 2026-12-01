@@ -263,8 +263,7 @@ test('T7c Server_MachineOnly_NeverCloserThanTheInterval @story-8.301 @ac-7: sin 
   await p.next(PLAZO);
   // una foto de la carga es la que, respecto de la anterior, sólo cambia la carga; una novedad (otra cosa cambió: el
   // minuto, un tablero) sale enseguida y no cuenta. El intervalo se mide como lo mide el servidor (`photoDue`): desde
-  // que empezó a leerse la foto anterior hasta que empezó a leerse esta. La llegada no sirve: una lectura lenta seguida
-  // de una rápida manda dos fotos más juntas que sus lecturas, y eso depende de la carga del runner
+  // que se mandó la foto anterior hasta que se manda esta. La llegada no sirve: depende de la carga del runner
   const sinCarga = (f) => JSON.stringify({ ...f.data, meta: { ...f.data.meta, maquina: null } });
   const fotosDeLaCarga = () => {
     const vistas = p.fotos.slice(desde);
@@ -280,12 +279,12 @@ test('T7c Server_MachineOnly_NeverCloserThanTheInterval @story-8.301 @ac-7: sin 
       await sleep(300);
     }
   };
-  // relecturas sin novedad, más seguidas que el intervalo: ninguna puede leer una foto de la carga antes de tiempo. Con
-  // el intervalo en 2 s el margen es de 200 ms: entre su lectura y la de la foto anterior, al menos 1800 ms
+  // relecturas sin novedad, más seguidas que el intervalo: ninguna puede mandar una foto de la carga antes de tiempo. Con
+  // el intervalo en 2 s el margen es de 200 ms: entre su envío y el de la foto anterior, al menos 1800 ms
   await mirar(5000, true);
   const carga = fotosDeLaCarga();
-  assert.ok(carga.every(({ f, previa }) => Number.isFinite(f.leidaEn) && Number.isFinite(previa.leidaEn)), 'el servidor de prueba dice cuándo leyó cada foto');
-  for (const { f, previa } of carga) assert.ok(f.leidaEn - previa.leidaEn >= 1800, `una foto de la carga leída a ${f.leidaEn - previa.leidaEn} ms de la anterior`);
+  assert.ok(carga.every(({ f, previa }) => Number.isFinite(f.enviadaEn) && Number.isFinite(previa.enviadaEn)), 'el servidor de prueba dice cuándo mandó cada foto');
+  for (const { f, previa } of carga) assert.ok(f.enviadaEn - previa.enviadaEn >= 1800, `una foto de la carga mandada a ${f.enviadaEn - previa.enviadaEn} ms de la anterior`);
   assert.ok(carga.length <= 3, `a lo sumo una por intervalo: ${carga.length} en 5 s`);
   // sin ninguna novedad ni relectura de afuera: sólo el reloj de la carga la pone al día, y lo vuelve a hacer. Se esperan
   // dos fotos más de la carga con un plazo holgado y no se cuentan en una ventana fija: en un runner lento cada lectura
@@ -296,7 +295,33 @@ test('T7c Server_MachineOnly_NeverCloserThanTheInterval @story-8.301 @ac-7: sin 
   p.close();
   const todas = fotosDeLaCarga();
   assert.ok(todas.length - antes >= 2, `la carga se pone al día sola: ${todas.length - antes} fotos en ${2 * PLAZO} ms con el intervalo en 2 s`);
-  for (const { f, previa } of todas.slice(antes)) assert.ok(f.leidaEn - previa.leidaEn >= 1800, `una foto del reloj leída a ${f.leidaEn - previa.leidaEn} ms de la anterior`);
+  for (const { f, previa } of todas.slice(antes)) assert.ok(f.enviadaEn - previa.enviadaEn >= 1800, `una foto del reloj mandada a ${f.enviadaEn - previa.enviadaEn} ms de la anterior`);
+});
+
+// 🔴 Falla con: el servidor mide el intervalo desde que LEYÓ la foto anterior, y la foto sale después de leer: una lectura
+// lenta seguida de una rápida manda dos fotos de la carga más juntas que el intervalo.
+test('A336 Server_LecturasDesparejas_LosEnviosRespetanElIntervalo: con una lectura lenta y otra rápida, dos fotos de la carga nunca salen a menos del intervalo', async () => {
+  const m = toy();
+  // la carga cambia en cada lectura, y una de cada dos lecturas tarda 700 ms más
+  openSync(m, { TYCON_OFFICE_MACHINE_PHOTO_MS: '2000', TYCON_OFFICE_TEST_LOAD: 'changes', TYCON_OFFICE_TEST_SLOW_READ_MS: '700' });
+  const lock = readLock(m);
+  const pg = page(lock);
+  await pg.next();
+  const desde = pg.fotos.length;
+  const coordination = path.join(m.sdir, 'coordination');
+  fs.mkdirSync(coordination, { recursive: true });
+  const board = path.join(coordination, 'tablero.json');
+  fs.writeFileSync(board, JSON.stringify({ pendientes: [] }));
+  const reescribir = () => { fs.writeFileSync(`${board}.tmp`, fs.readFileSync(board)); fs.renameSync(`${board}.tmp`, board); };
+  const t0 = Date.now();
+  while (Date.now() - t0 < 9000) { reescribir(); await sleep(250); }
+  pg.close();
+  const sinCarga = (f) => JSON.stringify({ ...f.data, meta: { ...f.data.meta, maquina: null } });
+  const vistas = pg.fotos.slice(desde);
+  const carga = vistas.slice(1).map((f, k) => ({ f, previa: vistas[k] })).filter(({ f, previa }) => sinCarga(f) === sinCarga(previa));
+  assert.ok(carga.length >= 2, `hubo fotos de la carga para medir: ${carga.length}`);
+  assert.ok(carga.every(({ f, previa }) => Number.isFinite(f.enviadaEn) && Number.isFinite(previa.enviadaEn)), 'el servidor de prueba dice cuándo mandó cada foto');
+  for (const { f, previa } of carga) assert.ok(f.enviadaEn - previa.enviadaEn >= 1800, `dos fotos de la carga mandadas a ${f.enviadaEn - previa.enviadaEn} ms`);
 });
 
 test('T7 Events_BurstOfChanges_OneSnapshot @story-8.301 @ac-7: cinco cambios juntos dan una foto; una igual, o que sólo cambia la carga antes de 30 s, no manda nada', async () => {

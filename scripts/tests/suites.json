@@ -2130,6 +2130,11 @@
     },
     {
       "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-spawn-motive.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/steps-names.test.js",
       "requiere": []
     },
@@ -3954,6 +3959,12 @@
       "requiere": []
     },
     {
+      "__nota": "lo que le costó al dueño cada pedido (scripts/metrics/owner-cost.js): firmas del dueño separadas de las delegadas, de trámite y avisadas, clicks, minutos de espera desde el cuadro o la ventana, reversiones con git revert y el pedido de cada firma por la carpeta de su sesión; lo que falta sale «no medido», nunca 0, y no escribe en la carpeta de estado. Repos de git de prueba, segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-cost.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la clasificación de cada control (scripts/metrics/controls-classification.json): cada freno de guard-record.js y cada gancho que frena tiene su entrada con exigencia o preferencia, motivo y fecha de revisión; una exigencia dice qué protege. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/controls-classification.test.js",
@@ -4023,6 +4034,24 @@
       "__nota": "story 8.116 (tanda A): la huella de la máquina (scripts/lib/machine-id.js, el id del sistema por ruta fija y con el ambiente vacío, guardado como resumen) y la casa de la cuenta (scripts/lib/real-home.js, de la base de usuarios y no de HOME).",
       "raiz": "arnes",
       "ruta": "tests/machine-id.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "F18, pedido 5a: si la máquina puede correr BMAD 7 (uv, un Python 3.11 o más, la caché de uv) y el aviso de una vez por día (scripts/lib/uv-check.js).",
+      "raiz": "arnes",
+      "ruta": "tests/uv-check.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "F18, pedido 5a: el interruptor del piloto de BMAD 7 (scripts/lib/bmad-switch.js): sólo bmad-pilot.json del arnés, la versión que trae el manifiesto y la huella de la máquina.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-switch.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "F18, pedido 5a: el interruptor de BMAD 7 sobre un árbol instalado (scripts/setup/harness/bmad-variant.js): pone la 7 o repone la 6, saca las carpetas que sólo tiene la 7 y no toca lo cambiado a mano.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-variant.test.js",
       "requiere": []
     },
     {
