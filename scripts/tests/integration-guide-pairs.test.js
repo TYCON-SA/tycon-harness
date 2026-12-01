@@ -126,8 +126,11 @@ test('P6 Enchufado — el pre-commit lo corre, y es un control de la base', () =
   assert.match(fs.readFileSync(require('./lib/pre-commit-hook.js').publicHarnessHook(ROOT), 'utf8'), /scripts\/ci\/integration-guide-pairs\.js/);
   const inv = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'controls-from-base.json'), 'utf8'));
   assert.ok(inv.controls.some((c) => c.script === 'scripts/ci/integration-guide-pairs.js'));
-  // y el repo, hoy, cumple: cada guía de integración tiene su par
+  // y el repo, hoy, cumple: cada guía de integración tiene su par. El aviso que queda en la ruta vieja de una guía
+  // mudada (la marca de lib/legacy-names.js `isShim`, en la segunda línea) no es una guía: apunta a la nueva y no lleva par
+  const { isShim } = require(path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'));
   const dir = path.join(ROOT, 'guides', 'integrations');
-  const sinPar = fs.readdirSync(dir).filter((n) => n.endsWith('.md') && !n.endsWith('.en.md') && !fs.existsSync(path.join(dir, n.replace(/\.md$/, '.en.md'))));
+  const sinPar = fs.readdirSync(dir).filter((n) => n.endsWith('.md') && !n.endsWith('.en.md') && !fs.existsSync(path.join(dir, n.replace(/\.md$/, '.en.md')))
+    && !isShim(fs.readFileSync(path.join(dir, n), 'utf8')));
   assert.deepStrictEqual(sinPar, [], `guías de integraciones sin su .en.md: ${sinPar.join(', ')}`);
 });
