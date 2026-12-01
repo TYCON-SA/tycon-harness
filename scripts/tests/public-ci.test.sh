@@ -680,15 +680,36 @@ cp "${ROOT}/scripts/tests/portable-suites.test.sh" "${PS}/scripts/tests/portable
 cp "${ROOT}/scripts/ci/suites-shard.js" "${PS}/scripts/ci/suites-shard.js"
 printf '%s\n' '{ "default": 1, "weights": {}, "github": { "default": 1, "weights": { "heavy.test.sh": 50, "mid.test.sh": 20 } } }' > "${PS}/scripts/ci/suites-weights.json"
 for s in a b c heavy d mid e other; do printf '%s\n' "echo ${s} >> \"\${PWD}/.ran\"" > "${PS}/scripts/tests/${s}.test.sh"; done
+# `a` es una portable que usa herramientas comunes del sistema: tiene que encontrarlas, y no ver ninguna del vocabulario
+# (el PATH de quien llama trae un engram de mentira). Anota lo que le falta y lo que le sobra en .tools
+printf '%s\n' 'faltan=""; for t in git sed awk; do command -v "$t" >/dev/null 2>&1 || faltan="${faltan} $t"; done' \
+  'sobran=""; for t in az engram codegraph codex claude; do command -v "$t" >/dev/null 2>&1 && sobran="${sobran} $t"; done' \
+  'echo "faltan=${faltan# } sobran=${sobran# }" > "${PWD}/.tools"' \
+  '[ -z "${faltan}${sobran}" ] || exit 1' 'echo a >> "${PWD}/.ran"' > "${PS}/scripts/tests/a.test.sh"
 node -e 'const names = ["a", "b", "c", "heavy", "d", "mid", "e"];
   const diarias = names.map((n) => ({ raiz: "arnes", ruta: `tests/${n}.test.sh`, requiere: [] }));
   diarias.push({ raiz: "arnes", ruta: "tests/other.test.sh", requiere: ["engram"] });
   require("fs").writeFileSync(process.argv[1], JSON.stringify({ diarias, semanales: [] }, null, 2));' "${PS}/scripts/tests/suites.json"
+# El PATH del corredor: los programas que usa, las herramientas comunes del sistema que usa una portable (git, sed, awk
+# y las de siempre) y la carpeta con el engram de mentira, que el corredor tiene que dejar afuera. Con el PATH entero de
+# quien llama (o con /usr/bin entero) cada llamada arma un enlace por programa, cientos o miles de `ln`, y las trece
+# llamadas de acá se vuelven casi todo el tiempo de la suite.
+PS_BIN="${T}/portables-bin"; mkdir -p "${PS_BIN}"
+for tool in bash node mktemp dirname uname rm mkdir ln find sed sort cmp diff grep head tr ps; do
+  tool_path="$(command -v "${tool}")"
+  case "${tool_path}" in /*) ln -s "${tool_path}" "${PS_BIN}/${tool}" ;; *) no "T24 (b) no encuentro ${tool} en el PATH para el corredor de las portables" ;; esac
+done
+# Las herramientas comunes, una lista fija. Si una suite portable de acá necesita otra herramienta, la prueba da rojo a
+# la vista (no la encuentra) y la herramienta se suma a esta lista.
+for tool in sh git awk cat cut wc ls cp mv touch date sleep env xargs tee printf test basename tail uniq kill chmod readlink realpath perl python3 tar gzip; do
+  tool_path="$(command -v "${tool}")"
+  case "${tool_path}" in /*) ln -s "${tool_path}" "${PS_BIN}/${tool}" ;; esac
+done
 # run_ps <parte> → corre la prueba real sobre el repo de mentira, de a una suite (el orden se puede medir); salida en
 # ${PS}.out, lo que corrió en ${PS}.ran (en el orden en que arrancó) y el exit en RC
 run_ps() {
   rm -f "${PS}/.ran"
-  ( cd "${PS}" && env TYCON_PORTABLE_SHARD="$1" TYCON_PORTABLE_SKIP="${PS_SKIP:-}" TYCON_PORTABLE_PARALLEL=1 bash scripts/tests/portable-suites.test.sh < /dev/null ) > "${PS}.out" 2>&1; RC=$?
+  ( cd "${PS}" && env PATH="${PS_BIN}:${T}/fakebin" TYCON_PORTABLE_SHARD="$1" TYCON_PORTABLE_SKIP="${PS_SKIP:-}" TYCON_PORTABLE_PARALLEL=1 bash scripts/tests/portable-suites.test.sh < /dev/null ) > "${PS}.out" 2>&1; RC=$?
   cp "${PS}/.ran" "${PS}.ran" 2>/dev/null || : > "${PS}.ran"
 }
 ALL_RAN=""; EMPTY_PART=""; PART_RC=""
@@ -704,8 +725,9 @@ is "T24 (b) ninguna parte queda sin suites" "" "${EMPTY_PART}"
 is "T24 (b) las tres partes juntas son las siete portables, cada una una sola vez, y nunca la que pide engram" \
   "a b c d e heavy mid" "$(printf '%s' "${ALL_RAN}" | grep -v '^$' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 has "T24 (b) cada parte dice cuál es y cuántas le tocaron" "${PS}.out" "suites-portables: parte 3 de 3 (repartidas por peso con scripts/ci/suites-shard.js, juego github): "
-run_ps ""
+rm -f "${PS}/.tools"; run_ps ""
 is "T24 (b) sin parte corren las siete" "a b c d e heavy mid" "$(LC_ALL=C sort "${PS}.ran" | tr '\n' ' ' | sed 's/ $//')"
+is "T24 (b) una portable encuentra git, sed y awk, y ninguna herramienta del vocabulario" "faltan= sobran=" "$(cat "${PS}/.tools" 2>/dev/null)"
 for bad in 4/3 0/3 x 1/3x; do
   run_ps "${bad}"
   if [ "${RC}" -eq 1 ] && grep -qF "TYCON_PORTABLE_SHARD=${bad} no es una parte" "${PS}.out" && [ ! -s "${PS}.ran" ]; then ok "T24 (b) TYCON_PORTABLE_SHARD=${bad} es rojo sin correr ninguna"

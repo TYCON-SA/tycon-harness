@@ -204,6 +204,98 @@ Any of these signs = open this document, review the contract, update whatever br
 
 ---
 
+## BMAD 7: the pilot
+
+The harness carries one BMAD 7 version for planning only (the one the `bmad7` block pins): 13 folders, in that block of
+`scripts/publishing/third-party-skills.json`. They are Mary, John, Winston, Sally, `bmad`, `bmad-facilitate`,
+`bmad-party-mode`, `bmad-advanced-elicitation`, `bmad-brainstorming`, `bmad-review`, `bmad-deep-recon` and the two module
+registries. It does not carry `bmad-build`, Sofia or the 7's `bmad-agent-dev`. While the pilot lasts, every other machine
+stays on 6.
+
+**Who uses it.** The machines named in `bmad-pilot.json`, in the team profile repo, next to `team-profile.json`:
+
+```json
+{ "version": "7.1.0", "machines": [{ "id": "<16-hex fingerprint>", "label": "Example Mac" }] }
+```
+
+A machine's fingerprint comes from `node scripts/lib/machine-id.js`. The file reaches each machine with the team layer.
+The repo that adds it raises `requires.harness` in `team-layer.json` to this harness version in the same commit; otherwise
+a machine on an older version rejects the whole layer.
+
+**The machine cannot override it.** Only the team layer's file counts: not the machine's configuration, not a variable,
+not a file in the person's home. If the machine could say it, the agent would enrol itself. **Without the file, the switch
+is off** and every machine stays on 6. A broken file also leaves 6: the layer is not stacked and the installer says why.
+
+**What the machine needs.** `uv` and a Python 3.11 or newer that `uv` can find. If something is missing, the machine stays
+on 6 and says so once a day, with its package manager's command (Homebrew, winget, dnf, pacman or pipx). **Before putting 7 in
+place**, the harness downloads it to its cache and runs each script once with `--help` to fill the `uv` cache, within a
+time cap. If it cannot (no network, or a script that does not start), the machine stays on 6, says so and retries the
+next day: a 7 without its dependencies is never left in place.
+
+**When it changes.** On install, on update and on every "up to date" update: joining or leaving the list takes effect
+without waiting for a new version. A clone (not a downloaded install) stays on 6, and says so if the list names the
+machine.
+
+**Rolling back.** For one machine, take it off the list; for all, delete the file. The harness puts 6 back from the
+cache, with no network, and removes the folders only 7 has. **What a person changed by hand is never overwritten or
+removed**: a folder is replaced or removed only if it holds files of the 6 or the 7 the harness put there, with no others
+and none changed (some may be missing: that is how a copy cut halfway is repaired). Otherwise it stays as it is and the
+installer says so. Without the pilot, the folders 6 and 7 share are repaired as always.
+
+**By hand, read-only:** `node scripts/lib/bmad-switch.js` (which version this machine gets and why) and
+`node scripts/lib/uv-check.js` (whether it can run 7).
+
+
+### A repo on 7: the setup
+
+Version 7 keeps its configuration in the repo, in `_bmad/`, and builds it with its own script, which asks questions. If
+each person answers differently, each copy ends up different. So a repo is set up once, with
+`node scripts/tools/bmad-repo-setup.js --repo <repo root>`, and what it leaves in `_bmad/` is committed in a pull request
+of that repo: that way it reaches every copy the same. It does not commit or push.
+
+**Who runs it.** A person in the pilot, by hand, once per repo. It is run from the installed harness
+(`~/.tycon/harness/scripts/tools/bmad-repo-setup.js`): from a clone of the harness it always says «this machine uses 6»,
+because the pilot is decided with the installed harness. At the end it gives the command to commit `_bmad/` without
+the `.user.toml` files, which belong to each person.
+
+**If someone in the pilot uses 7 in a repo that was not set up**, 7 sets itself up, with its own questions, and offers
+the cleanup of 6 and the migration. They are not accepted: stop and run this setup.
+
+**What it answers.** Only the questions it knows: the design system, empty, and the repo topology. The topology is
+«several repos» if the repo declares siblings in `repo_group` of `.tycon/advisors.yaml` (what is committed), or «one
+repo» if not; `--topology monorepo|polyrepo` sets it by hand. A topology already saved in `_bmad/config.toml` wins over
+`repo_group`, because 7 does not ask it again, and the script says which one stayed. A `--topology` different from
+the saved one stops and says so: it is changed by hand in `_bmad/config.toml`. A question it does not know stops
+everything: it is answered in a pull request to the harness, never guessed.
+
+**What it never does.** The cleanup of 6 or the migration that moves the stories: 7's flow offers them, and the harness
+does not run them.
+
+**What it leaves in `_bmad/custom/`:**
+
+- the output folder (`core.output_folder` in `config.toml`), the harness's planning folder. It is written before the
+  setup: 7 reads it while setting up, and without it creates `_bmad-output/` in the repo. If the team already set
+  another one, it stops and says so: it does not overwrite it. If the repo plans with 6 in another folder
+  (`planning_artifacts` of `_bmad/bmm/config.yaml`, almost always `specs/`), it also stops without writing: with 7 set
+  up, `tycon-create-epics` takes 7's folder and would stop finding the PRD and the epic map. The notice gives both ways
+  out: set 6's folder by hand in `_bmad/custom/config.toml`, or move the documents to the harness's folder. With 6's
+  folder, the planning control watches that whole folder (for example, all of `specs/` except the stories), not only
+  `planning-artifacts/`;
+- a rule for 7's agents and facilitation (`rules.toml`, between its markers: what is outside belongs to the team and is
+  not touched), and a topic for the orchestrator (`knowledge/tycon-next-steps.md`). Both say that epics are cut by
+  `tycon-create-epics`, stories are written by `tycon-create-story` and implemented by `tycon-pipeline`, and that what
+  BMAD lacks is not installed with `npx`. A topic changed by hand is not overwritten.
+
+**When it runs.** Only on a pilot machine, with `uv` and the version of 7 the harness pins. Otherwise it exits without
+calling 7 or writing anything, and says what is missing. A second run duplicates nothing: with no pending questions it
+sends no answers.
+
+**If 7 fails halfway.** The output folder goes back to how it was, but what 7 already wrote in `_bmad/` is not undone:
+the notice says what remained, that it is not committed, and that running the setup again, once the problem is fixed,
+redoes it.
+
+---
+
 ## What is still to be measured: the plans without BMAD
 
 No longer running the plans through BMAD can lower their quality, and the automatic review only runs on the plan of an

@@ -33,8 +33,8 @@ Pull requests are welcome. This repository is where the harness is written, not 
 - **Controls need the maintainer's approval**: a control is a check that blocks a commit or a pull request (a hook, a
   CI script, a case of the controls bench). Loosening one, or touching `.github/workflows/ci.yml`, stays red until the
   maintainer signs it, and that can take a while.
-- **License**: Apache-2.0, the one in [`LICENSE`](../LICENSE).
-- **Security**: never in a public issue; [SECURITY.md](SECURITY.md) has the private channels.
+- **License**: Apache-2.0, the one in [`LICENSE`](/LICENSE).
+- **Security**: never in a public issue; [SECURITY.md](/.github/SECURITY.md) has the private channels.
 
 ## Los pull requests son bienvenidos
 
@@ -115,7 +115,7 @@ TYCON_PORTABLE_ONLY=tests/repo-papers.test.js bash scripts/tests/portable-suites
 ```
 
 Corre esa suite con una HOME vacía, como la CI. Varias van separadas por coma. La guía
-[`guides/test-execution-discipline.md`](../guides/test-execution-discipline.md) explica por qué no conviene correr todo
+[`guides/test-execution-discipline.md`](/guides/test-execution-discipline.md) explica por qué no conviene correr todo
 mientras se itera.
 
 ## Lo que se escribe
@@ -124,7 +124,7 @@ Dos reglas, las mismas que sigue el equipo:
 
 1. **Lo que ejecuta la máquina, en inglés**: nombres de archivos, opciones, variables, claves de configuración,
    funciones. Los mensajes y los comentarios pueden ir en castellano. La guía es
-   [`guides/maintaining/english-names.md`](../guides/maintaining/english-names.md). La CI lo controla en el
+   [`guides/maintaining/english-names.md`](/guides/maintaining/english-names.md). La CI lo controla en el
    paso `spanish-names`; si salta, renombrá a inglés lo que señala.
 2. **Los ejemplos, con nombres inventados** (`acme`, «Cliente A»): ningún cliente, persona, servidor o máquina de
    verdad, ni en el código ni en las pruebas ni en la documentación. Lo frena el control de nombres de TYCON
@@ -144,7 +144,7 @@ La aprobación la da una persona, así que puede demorar. Conviene explicar en e
 
 ## Licencia
 
-Una contribución entra bajo la misma licencia del repo, Apache-2.0, la de [`LICENSE`](../LICENSE) (la sección 5: lo
+Una contribución entra bajo la misma licencia del repo, Apache-2.0, la de [`LICENSE`](/LICENSE) (la sección 5: lo
 que se envía para incluir en el trabajo queda bajo sus términos). No hay CLA que firmar.
 
 ## Idioma
@@ -153,5 +153,5 @@ Los issues y los pull requests pueden ir en castellano o en inglés.
 
 ## Conducta y seguridad
 
-Participar en este repo es aceptar el [código de conducta](CODE_OF_CONDUCT.md). Una vulnerabilidad no se reporta en un
-issue público: [SECURITY.md](SECURITY.md) dice cómo reportarla en privado.
+Participar en este repo es aceptar el [código de conducta](/.github/CODE_OF_CONDUCT.md). Una vulnerabilidad no se reporta en un
+issue público: [SECURITY.md](/.github/SECURITY.md) dice cómo reportarla en privado.

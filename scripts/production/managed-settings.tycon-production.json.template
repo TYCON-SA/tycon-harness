@@ -10,9 +10,7 @@
       "Edit(//**/.tycon/state/production-memory.json)",
       "Edit(//**/.tycon/produccion.json)",
       "Edit(//**/.tycon-pipeline/production-firewall.json)",
-      "Edit(//**/.tycon/state/production-firewall.json)",
-      "Write(//**/.tycon-pipeline/production-firewall.json)",
-      "Write(//**/.tycon/state/production-firewall.json)"
+      "Edit(//**/.tycon/state/production-firewall.json)"
     ]
   },
   "hooks": {

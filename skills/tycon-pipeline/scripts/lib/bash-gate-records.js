@@ -151,6 +151,13 @@ function sinComillasPegadas(cmd) {
 // (o el `PATH`/`HOME` de dónde lo busca y qué lee al arrancar, también citados: `export "VIMINIT"=…`)
 const EDITOR_REDEFINIDO = /(?:^|[\s;&|(])(?:function[ \t]+(?:vi|vim|nvim|gvim|rvim|view|vimdiff)\b|(?:vi|vim|nvim|gvim|rvim|view|vimdiff)[ \t]*\([ \t]*\)|alias[ \t]+(?:vi|vim|nvim|gvim|rvim|view|vimdiff)=)|\b(?:VIMINIT|EXINIT|MYVIMRC|VIMRUNTIME|VIM|PATH|HOME|XDG_CONFIG_HOME)['"]?=/;
 
+/** ¿La ruta (absoluta) cae en la Papelera de la casa? La de macOS (`~/.Trash`) y la de Linux (`~/.local/share/Trash`). */
+function enLaPapelera(ruta) {
+  const casa = process.env.HOME || os.homedir();
+  const r = path.resolve(String(ruta));
+  return [path.join(casa, '.Trash'), path.join(casa, '.local', 'share', 'Trash')].some((p) => r === p || r.startsWith(p + path.sep));
+}
+
 /**
  * Las constancias de cambio de control que el comando pone por otro camino que el guion: lo que deja una copia, un
  * movimiento o un enlace (`cp`, `git mv`, `install`, `rsync`, `ditto`, `scp`, `ln`) en su destino (el último argumento o
@@ -580,6 +587,9 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
           continue;
         }
         if (!st.isDirectory()) continue;
+        // una carpeta entera a la Papelera (una copia de trabajo vieja con sus constancias) no escribe una constancia: la
+        // copia queda fuera de todo repo. Lo que no es la Papelera misma (un `..` que sale de ella) se resuelve antes
+        if (enLaPapelera(lugar)) continue;
         const hallados = nombresDeConstancia(abs(o));
         if (hallados === null) {
           if (dentroDeUnRepo(destino)) { out.push(`${o} (no pude revisar todo lo que trae)`); break; }

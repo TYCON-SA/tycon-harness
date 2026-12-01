@@ -794,5 +794,5 @@ if (require.main === module) {
 module.exports = {
   detectar, cargarConfig, globARegex, esBinario, ErrorDeConfig, PATRONES_GENERICOS,
   regexOtraCaja, regexMayusculas, regexPartes, partesDe, conSeparador,
-  reviewText, saltandoTiradas,
+  reviewText, saltandoTiradas, CATEGORIAS_ENMASCARADAS,
 };

@@ -3,7 +3,7 @@
  * save-brake-way-out.test.js — el pedido sin preparar, cuando no es de la historia (el arreglo que destraba su cierre, por
  * ejemplo), dice la salida en una línea: la coordinadora cierra la ejecución con el comando exacto. El freno no se afloja.
  *
- * Vive aparte de save-brake.test.js porque esa suite es de las bajadas (scripts/tests/slow-suites-goal.json): no se le
+ * Vive aparte de save-brake.test.js porque esa suite es de las bajadas (scripts/tests/slow-suites-goal/): no se le
  * suman casos. Laboratorio por prueba: una HOME vacía, un repo con su `origin` (un repo desnudo local) y la rama de la
  * story empujada con seguimiento, y el marcador de la corrida en el estado de esa HOME; el freno se llama directo.
  *
