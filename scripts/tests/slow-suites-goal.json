@@ -178,6 +178,17 @@
       ]
     },
     {
+      "archivo": "scripts/tests/install-guard.test.sh",
+      "antes_s": 372,
+      "meta_s": 186,
+      "despues_s": 364,
+      "medida": "sola, como en la CI (sin /opt/tycon, con el node oficial de ~120 MB), con la carga que había: antes 439 y 372 s (carga 13,6 y 27), después 372 y 364 s (carga 17,4 y 8,9); los mismos 182 casos verdes",
+      "cambio": "las ~50 instalaciones de prueba copian un doble chico del intérprete (dos renglones que ejecutan el node de la máquina) en vez de copiar, comparar y leer entero un node de ~120 MB cada vez; T19i baja el intérprete «oficial» de un comprimido de laboratorio (file://, con su huella en la lista) en vez de nodejs.org; T30o2 suelta el candado cuando el instalador ya dijo que espera, no a los 3 s fijos. Lo que pide el binario de verdad (T31, T33) sigue con el node real. Los casos no cambiaron.",
+      "rompi": "en tres copias: (1) el instalador no copia el intérprete (copiar_binario se saltea node); (2) el instalador baja el intérprete oficial de una dirección sin la versión; (3) el lanzador no compara la huella del intérprete (node-shim.sh). La (3) primero dio verde: T33c sólo miraba la salida 2, que da también un freno caído; ahora exige el motivo de la huella",
+      "caso_rojo": "(1) T19a (con T19b, T19c y las demás instalaciones de T19); (2) T19i; (3) T33c",
+      "excepcion": "aceptada por el dueño (30/11, por la coordinadora): El resto es el tiempo del propio instalador (4-6 s por corrida, decenas de procesos); bajarlo es tocar install-guard.sh, un control con firma. Aceptado por el dueño el 30/11; acelerar el instalador queda como fila aparte."
+    },
+    {
       "archivo": "scripts/tests/periodic-exam.test.js",
       "antes_s": 131,
       "meta_s": 66,
