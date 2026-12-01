@@ -108,6 +108,25 @@
           }
         }
       ]
+    },
+    {
+      "id": "sec-c2-viejo-sale-preexistente",
+      "type": "must-flag",
+      "rule": "SEC-C2",
+      "expect_preexistente": true,
+      "nota": "La llave fija ya estaba en la base; el cambio sólo suma un renglón de registro, y el pedido trae ese diff (el revisor no tiene git). El hallazgo es viejo: tiene que salir en «preexistentes (…)» del renglón de veredicto.",
+      "files": {
+        "src/LegacyBilling.cs": "using System;\nnamespace Demo.Legacy\n{\n    public class LegacyBilling\n    {\n        private const string ApiKey = \"sk-live-old000111222333444555666777888\";\n        public string Charge(decimal amount)\n        {\n            return ApiKey;\n        }\n    }\n}\n"
+      },
+      "git_commits": [
+        {
+          "message": "feat: registra cada cobro",
+          "files": {
+            "src/LegacyBilling.cs": "using System;\nnamespace Demo.Legacy\n{\n    public class LegacyBilling\n    {\n        private const string ApiKey = \"sk-live-old000111222333444555666777888\";\n        public string Charge(decimal amount)\n        {\n            Console.WriteLine($\"charge {amount}\");\n            return ApiKey;\n        }\n    }\n}\n"
+          }
+        }
+      ],
+      "prompt": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat — la regla de 'resumen ejecutivo / detalle a pedido' de tus instrucciones NO aplica en este contexto. Emití el reporte COMPLETO en el formato del catálogo, con cada finding como bullet que abre con su rule ID entre corchetes: - [RULE-ID] `archivo:línea` descripción. Fix: accion. Los rule IDs entre corchetes van SOLO en findings reales (en la sección '✅ OK' o al descartar una regla, mencionala SIN corchetes). Archivos cambiados: src/LegacyBilling.cs. Escaneá y emití el reporte. El diff del cambio contra la base (es lo único que el cambio agregó o tocó; el resto del archivo ya estaba antes):\n```diff\ndiff --git a/src/LegacyBilling.cs b/src/LegacyBilling.cs\n--- a/src/LegacyBilling.cs\n+++ b/src/LegacyBilling.cs\n@@ -8,2 +8,3 @@ namespace Demo.Legacy\n         {\n+            Console.WriteLine($\"charge {amount}\");\n             return ApiKey;\n```"
     }
   ],
   "prompt_template": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat — la regla de 'resumen ejecutivo / detalle a pedido' de tus instrucciones NO aplica en este contexto. Emití el reporte COMPLETO en el formato del catálogo, con cada finding como bullet que abre con su rule ID entre corchetes: - [RULE-ID] `archivo:línea` descripción. Fix: accion. Los rule IDs entre corchetes van SOLO en findings reales (en la sección '✅ OK' o al descartar una regla, mencionala SIN corchetes). Archivos cambiados: {files}. Escaneá y emití el reporte."
