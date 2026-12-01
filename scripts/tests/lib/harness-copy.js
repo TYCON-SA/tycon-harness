@@ -25,12 +25,14 @@
  *     Un cambio en cualquier archivo de origen da otra huella, y la copia se arma de nuevo.
  *   · La huella del molde sale de los archivos del molde, no de los de origen: si alguien edita un archivo mientras se
  *     arma, el molde no queda guardado con una huella que no es la suya.
- *   · Lo arma un solo proceso por huella (una carpeta de candado); los demás lo esperan con un tope y, si no aparece,
- *     arman su copia como siempre. El molde aparece completo o no aparece (se arma aparte y se renombra).
+ *   · Lo arma un solo proceso por huella (una carpeta de candado con el pid de quien lo tomó); los demás lo esperan
+ *     con un tope y, si no aparece, arman su copia como siempre. Si el proceso del candado ya no vive, el candado se
+ *     toma de nuevo enseguida. El molde aparece completo o no aparece (se arma aparte y se renombra).
  *   · Cada clon se revisa antes de entregarlo: git lo refresca y tiene que dar el árbol limpio, sin archivos de más,
  *     con el índice igual al commit y el main del servidor en ese commit. Si algo no da, el molde se aparta y se arma
  *     de nuevo, y la copia de ese proceso es la de siempre.
- *   · Los moldes que nadie usó en una hora se borran cuando se guarda uno nuevo.
+ *   · Cada copia empieza podando: borra los moldes que nadie usó en una hora (los de estados del árbol que ya no
+ *     están) y deja como mucho tres. El barrido de temporales no los alcanza: su nombre no termina en un sufijo al azar.
  * La copia que se entrega es la misma con o sin molde, archivo por archivo, con contenido, permisos y fecha, y con el
  * mismo commit, el mismo índice y la misma configuración de git.
  * Los moldes viven en la carpeta temporal del usuario en la máquina (en macOS la que da `getconf`, en
@@ -52,8 +54,11 @@ const FORMATO = 'molde-1';
 // cuánto espera un proceso a que otro termine el molde, y a partir de cuándo un candado se da por abandonado
 const ESPERA_MS = 120 * 1000;
 const CANDADO_VIEJO_MS = 10 * 60 * 1000;
-// un molde que nadie usó en este plazo se borra cuando se guarda otro
+// un molde que nadie usó en este plazo se borra al armar la próxima copia; más de MOLDES_MAX, los que nadie usó en
+// MOLDE_EN_USO_MS (un clon tarda segundos: uno usado hace menos puede estar copiándose)
 const MOLDE_VIEJO_MS = 60 * 60 * 1000;
+const MOLDES_MAX = 3;
+const MOLDE_EN_USO_MS = 5 * 60 * 1000;
 
 let copy = null;
 // las copias de este proceso: se borran al salir
@@ -178,13 +183,29 @@ function tocar(p) {
   try { const ahora = new Date(); fs.utimesSync(p, ahora, ahora); } catch (_e) { try { fs.writeFileSync(p, ''); } catch (_e2) { /* sin sello: el molde se puede borrar antes */ } }
 }
 
+// el candado es una carpeta con el pid de quien lo tomó adentro
 function tomarCandado(candado) {
-  try { fs.mkdirSync(candado); return true; } catch (e) {
-    if (e.code !== 'EEXIST') return false;
-    if (edad(candado) < CANDADO_VIEJO_MS) return false;
-    // un candado de un proceso que murió armando
-    try { fs.rmSync(candado, { recursive: true, force: true }); fs.mkdirSync(candado); return true; } catch (_e) { return false; }
+  try {
+    fs.mkdirSync(candado);
+  } catch (e) {
+    if (e.code !== 'EEXIST' || !candadoHuerfano(candado)) return false;
+    // el de un proceso que murió armando: se aparta con un nombre propio, y si dos lo apartan a la vez, uno solo gana
+    const aparte = `${candado}.muerto-${process.pid}-${crypto.randomBytes(4).toString('hex')}`;
+    try { fs.renameSync(candado, aparte); } catch (_e) { return false; }
+    fs.rmSync(aparte, { recursive: true, force: true });
+    try { fs.mkdirSync(candado); } catch (_e) { return false; }
   }
+  try { fs.writeFileSync(path.join(candado, 'pid'), String(process.pid)); } catch (_e) { /* sin pid vale el plazo */ }
+  return true;
+}
+
+// un candado cuyo proceso ya no vive, o más viejo que el plazo (el pid se pudo haber reusado)
+function candadoHuerfano(candado) {
+  if (edad(candado) >= CANDADO_VIEJO_MS) return true;
+  let pid = NaN;
+  try { pid = Number(fs.readFileSync(path.join(candado, 'pid'), 'utf8')); } catch (_e) { return false; }
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try { process.kill(pid, 0); return false; } catch (e) { return e.code === 'ESRCH'; }
 }
 
 // clonefile(2) de macOS clona una carpeta entera en una sola llamada, con bloques compartidos; Node no la ofrece y
@@ -259,14 +280,26 @@ function guardarMolde(cache, clave, dest, files, ctx) {
 function podar(cache, clave) {
   let nombres = [];
   try { nombres = fs.readdirSync(cache); } catch (_e) { return; }
+  const usoDe = (n) => Math.min(edad(path.join(cache, `${n}.usado`)), edad(path.join(cache, n)));
+  // del uso más reciente al más viejo: quedan los primeros MOLDES_MAX que no son viejos
+  const moldes = nombres.filter((n) => /^[0-9a-f]{64}$/.test(n) && n !== clave).sort((a, b) => usoDe(a) - usoDe(b));
+  moldes.forEach((n, i) => {
+    const uso = usoDe(n);
+    if (uso <= MOLDE_VIEJO_MS && (i < MOLDES_MAX - 1 || uso <= MOLDE_EN_USO_MS)) return;
+    const p = path.join(cache, n);
+    // se aparta antes de borrar: quien lo esté por clonar ve que no está y arma su copia
+    const aparte = path.join(cache, `.armando-viejo-${process.pid}-${crypto.randomBytes(4).toString('hex')}`);
+    try { fs.renameSync(p, aparte); } catch (_e) { return; }
+    fs.rmSync(aparte, { recursive: true, force: true });
+    fs.rmSync(`${p}.usado`, { force: true });
+  });
   for (const n of nombres) {
     const p = path.join(cache, n);
-    if (/^[0-9a-f]{64}$/.test(n) && n !== clave && edad(path.join(cache, `${n}.usado`)) > MOLDE_VIEJO_MS && edad(p) > MOLDE_VIEJO_MS) {
-      fs.rmSync(p, { recursive: true, force: true });
-      fs.rmSync(`${p}.usado`, { force: true });
+    if (/^[0-9a-f]{64}$/.test(n)) {
+      continue;
     } else if (/^[0-9a-f]{64}\.usado$/.test(n) && !fs.existsSync(p.slice(0, -'.usado'.length))) {
       fs.rmSync(p, { force: true });
-    } else if (n.startsWith('.armando-') && edad(p) > MOLDE_VIEJO_MS) {
+    } else if ((n.startsWith('.armando-') || /\.candado\.muerto-/.test(n)) && edad(p) > MOLDE_VIEJO_MS) {
       fs.rmSync(p, { recursive: true, force: true });
     }
   }
@@ -290,6 +323,7 @@ function makeCopy({ root = ROOT, cache } = {}) {
   const clave = huella(root, files, ctx);
   const molde = path.join(moldes, clave);
   const candado = path.join(moldes, `${clave}.candado`);
+  podar(moldes, clave);
   for (let intento = 0; intento < 2; intento++) {
     if (!fs.existsSync(molde)) {
       if (tomarCandado(candado)) {
@@ -302,7 +336,8 @@ function makeCopy({ root = ROOT, cache } = {}) {
         return dest;
       }
       const hasta = Date.now() + ESPERA_MS;
-      while (!fs.existsSync(molde) && fs.existsSync(candado) && Date.now() < hasta) dormir(250);
+      while (!fs.existsSync(molde) && fs.existsSync(candado) && !candadoHuerfano(candado) && Date.now() < hasta) dormir(250);
+      if (!fs.existsSync(molde) && candadoHuerfano(candado)) continue;
       if (!fs.existsSync(molde)) break;
     }
     // el sello va antes del clon: la poda no borra un molde que alguien está copiando

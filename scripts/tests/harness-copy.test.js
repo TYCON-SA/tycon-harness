@@ -13,7 +13,7 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
-const { execFileSync, spawn } = require('child_process');
+const { execFileSync, spawn, spawnSync } = require('child_process');
 
 const HC = path.join(__dirname, 'lib', 'harness-copy.js');
 const { makeCopy, copyOrigin } = require(HC);
@@ -216,4 +216,47 @@ test('una carpeta de moldes que otros pueden leer no se usa', { skip: process.pl
   const copia = makeCopy({ root: origen, cache });
   assert.deepStrictEqual(retrato(copia), esperado);
   assert.strictEqual(moldesEn(cache).length, 0, 'no deja molde');
+});
+
+test('un candado de un proceso que ya no vive no hace esperar: se toma de nuevo y el molde se arma', (t) => {
+  const origen = arnesDeJuguete(t);
+  const cache = temporal(t, 'hc-moldes-');
+  fs.chmodSync(cache, 0o700);
+  const esperado = retrato(makeCopy({ root: origen, cache: '0' }));
+  makeCopy({ root: origen, cache });
+  const [clave] = moldesEn(cache);
+  fs.rmSync(path.join(cache, clave), { recursive: true, force: true });
+  // el pid de un proceso que ya terminó
+  const muerto = spawnSync(process.execPath, ['-e', '']).pid;
+  fs.mkdirSync(path.join(cache, `${clave}.candado`));
+  fs.writeFileSync(path.join(cache, `${clave}.candado`, 'pid'), String(muerto));
+  const desde = Date.now();
+  const copia = makeCopy({ root: origen, cache });
+  assert.ok(Date.now() - desde < 60000, `no esperó el tope: ${Date.now() - desde} ms`);
+  assert.deepStrictEqual(retrato(copia), esperado);
+  assert.deepStrictEqual(moldesEn(cache), [clave], 'el molde se armó');
+  assert.ok(!fs.existsSync(path.join(cache, `${clave}.candado`)), 'el candado se soltó');
+});
+
+test('al armar una copia se borran los moldes viejos y quedan como mucho tres, aunque la copia salga del molde', (t) => {
+  const origen = arnesDeJuguete(t);
+  const cache = temporal(t, 'hc-moldes-');
+  fs.chmodSync(cache, 0o700);
+  makeCopy({ root: origen, cache });
+  const [clave] = moldesEn(cache);
+  // moldes de otros estados del árbol, con su último uso hace tantos minutos
+  const otros = { viejo1: 120, viejo2: 180, medio10: 10, medio20: 20, medio30: 30 };
+  const nombre = (k) => crypto.createHash('sha256').update(k).digest('hex');
+  for (const [k, min] of Object.entries(otros)) {
+    const d = path.join(cache, nombre(k));
+    fs.mkdirSync(path.join(d, 'scripts'), { recursive: true });
+    fs.writeFileSync(path.join(d, 'scripts', 'x.js'), 'x\n');
+    fs.writeFileSync(`${d}.usado`, '');
+    const cuando = new Date(Date.now() - min * 60000);
+    for (const p of [path.join(d, 'scripts'), d, `${d}.usado`]) fs.utimesSync(p, cuando, cuando);
+  }
+  const copia = makeCopy({ root: origen, cache });
+  assert.ok(vinoDelMolde(copia), 'la copia sale del molde');
+  assert.deepStrictEqual(moldesEn(cache).sort(), [clave, nombre('medio10'), nombre('medio20')].sort());
+  assert.ok(!fs.existsSync(path.join(cache, `${nombre('viejo1')}.usado`)), 'el sello del borrado también se va');
 });
