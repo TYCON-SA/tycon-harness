@@ -95,7 +95,7 @@ function copyProblems(text) {
 const isShimText = (text) => text.split('\n').slice(0, 3).some((l) => l.includes(LIST.generated[0].mark));
 /** Los archivos de código que corren (sin pruebas, documentos ni historia), relativos a la raíz. */
 function codeFiles(root) {
-  const r = spawnSync('git', ['-C', root, 'ls-files', '-co', '--exclude-standard'], { encoding: 'utf8' });
+  const r = spawnSync('git', ['-C', root, 'ls-files', '-co', '--exclude-standard'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   assert.strictEqual(r.status, 0, `git ls-files: ${r.stderr}`);
   return r.stdout.split('\n').filter(Boolean)
     .filter((f) => !/\.(md|json|ya?ml|html|txt|toml|tsv|csv|png|svg)$/.test(f))
@@ -364,7 +364,7 @@ const PLACE_PATH_RX = new RegExp(`\\.claude[/\\\\]+${PLACE.PLACE_NAME}(?![A-Za-z
 // que las guías decían sólo para el equipo, tal como estaba (las máquinas de antes, con el nombre viejo); no viaja.
 const HISTORY_RX = /^(specs|tasks|inbox|instincts|\.advisors|\.engram|\.dashboard|onboarding\/interno)\/|^guides\/((maintaining\/)?incident-log\.md|decisions\/|codex-migration\.md)|^scripts\/tests\/fixtures\/startup-lines\.json$/;
 function sweepScope(root) {
-  const r = spawnSync('git', ['-C', root, 'ls-files'], { encoding: 'utf8' });
+  const r = spawnSync('git', ['-C', root, 'ls-files'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   assert.strictEqual(r.status, 0, `git ls-files: ${r.stderr}`);
   return r.stdout.split('\n').filter(Boolean).filter((f) => !HISTORY_RX.test(f)).filter((f) => fs.existsSync(path.join(root, f)));
 }

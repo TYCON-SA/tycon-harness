@@ -712,7 +712,9 @@ function readObjects(top, shas) {
     if (eol < 0) throw new Blind('no pude leer los objetos del repo (la respuesta de git se cortó)');
     const head = buf.slice(at, eol).toString('utf8').split(' ');
     at = eol + 1;
-    if (head[1] === 'missing' || head.length < 3) { out.set(sha, null); continue; }
+    // un objeto que está empieza con su sha entero; si no, git repite lo pedido y dice que falta (y lo pedido puede ser
+    // `<commit>^1:<ruta>`, con espacios)
+    if (head[1] === 'missing' || head.length < 3 || !/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/.test(head[0])) { out.set(sha, null); continue; }
     const size = Number(head[2]);
     out.set(sha, { type: head[1], data: buf.slice(at, at + size) });
     at += size + 1;
@@ -946,6 +948,10 @@ function reviewCommitsInto(R, looked, { top, tips, excludes, list, tick }) {
     tick();
     const chunk = readable.slice(i, i + CHUNK);
     const blobs = readObjects(top, chunk.map((p) => p.sha));
+    // la versión anterior de cada archivo, en cada padre de su commit (`<commit>^<n>:<ruta>`): lo que ya tenía no lo
+    // agrega este commit. Un archivo nuevo no tiene ninguna; una ruta con un salto de línea no se pide así y se mira entera
+    const previas = (p) => (/[\n\r]/.test(p.rel) ? [] : Array.from({ length: parentsOf.get(p.commit) || 0 }, (_, k) => `${p.commit}^${k + 1}:${p.rel}`));
+    const anteriores = readObjects(top, chunk.flatMap(previas));
     for (const p of chunk) {
       looked.objects += 1;
       const blob = blobs.get(p.sha);
@@ -955,7 +961,23 @@ function reviewCommitsInto(R, looked, { top, tips, excludes, list, tick }) {
         if (!allowed) R.add('sin-leer', null, `${shown(p)} ${at(p)}: un binario`);
         continue;
       }
-      for (const h of D.reviewText(list.cfg, blob.data.toString('utf8'), p.rel).hallazgos) R.add(h.categoria, h.regla, `${shown(p)}:${h.linea} ${at(p)}`);
+      // cuántas veces aparece cada hallazgo (regla y texto, no el renglón) en la versión anterior: de cada padre, el que
+      // más tiene. Ésos se descuentan; uno más del mismo texto, o uno nuevo, se cuenta. Un secreto no se descuenta nunca:
+      // el detector lo da enmascarado (sus primeras letras) y uno nuevo se confundiría con el que ya estaba
+      const clave = (h) => `${h.categoria}\0${h.regla}\0${h.texto}`;
+      const yaEstaban = new Map();
+      for (const spec of previas(p)) {
+        const prev = anteriores.get(spec);
+        if (!prev || prev.type !== 'blob' || D.esBinario(prev.data)) continue;
+        const enEste = new Map();
+        for (const h of D.reviewText(list.cfg, prev.data.toString('utf8'), p.rel).hallazgos) enEste.set(clave(h), (enEste.get(clave(h)) || 0) + 1);
+        for (const [k, n] of enEste) if (n > (yaEstaban.get(k) || 0)) yaEstaban.set(k, n);
+      }
+      for (const h of D.reviewText(list.cfg, blob.data.toString('utf8'), p.rel).hallazgos) {
+        const quedan = h.categoria === 'secreto' ? 0 : yaEstaban.get(clave(h)) || 0;
+        if (quedan > 0) { yaEstaban.set(clave(h), quedan - 1); continue; }
+        R.add(h.categoria, h.regla, `${shown(p)}:${h.linea} ${at(p)}`);
+      }
     }
   }
 }

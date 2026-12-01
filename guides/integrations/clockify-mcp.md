@@ -73,7 +73,7 @@ vez:
 node ~/.tycon/harness/scripts/lib/tycon-config.js set integrations.mcp_servers '{"clockify":"<tu nombre>"}'
 ```
 
-Queda en `~/.claude/tycon.json`, sólo en tu máquina: el perfil del equipo no puede ponerlo. Si el freno de producción
+Queda en `~/.tycon/config.json`, sólo en tu máquina: el perfil del equipo no puede ponerlo. Si el freno de producción
 instalado es anterior a esta clave, el comando no la escribe y te dice cómo ponerlo al día primero.
 
 Límite: el despliegue del servidor a Codex todavía lo busca por `clockify`. Con otro nombre, Codex no lo recibe.
