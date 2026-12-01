@@ -1558,7 +1558,7 @@ function fichaCostoDelDueno(m) {
   const spClicks = clicksLeidos && sp && contado(sp.clicks_del_dueno) ? plural(sp.clicks_del_dueno, 'click', 'clicks') : 'clicks sin medir';
   partes.push(`sin pedido: ${spFirmas} del dueño y ${spClicks}`);
   return medida(firmas + constancias, trabajados.length, m.pedidos.length, {
-    unidad: 'conteo', den_etiqueta: 'pedidos que entraron a main', detalle: partes.join(' · '), ...(sinLeer.length ? { en_parte: true } : {}),
+    unidad: 'conteo', den_etiqueta: 'pull requests que entraron a main', detalle: partes.join(' · '), ...(sinLeer.length ? { en_parte: true } : {}),
   });
 }
 

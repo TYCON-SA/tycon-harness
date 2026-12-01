@@ -390,6 +390,7 @@ their tabs as before.
 - **Rules the test bench actually tested** (`reglas_probadas`). A rule without a test that forces it to fire is not judged: it shows as "not tested", never as a candidate.
 - **Commits per lane: pipeline, declared shortcut or none** (`carriles`). How many commits went through the pipeline, how many through a declared shortcut and how many through none.
 - **Machines with an active rollback: they do not update on their own** (`vueltas_atras`). How many machines undid an update and hold it back until a later version comes out.
+- **Owner signatures on the pull requests merged to main (last 30 days)** (`costo_dueno`). How many times the owner had to sign for a change to be merged to main: what the controls cost them. It is measured on the disk of each machine.
 
 **In Projects:**
 

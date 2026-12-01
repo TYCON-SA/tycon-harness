@@ -56,6 +56,8 @@ const DEFINICIONES = [
   { id: 'pasos', pregunta: 4, pestana: 'corridas', de: ['local', 'pasos'], formato: 'redondo', clave: '' },
   { id: 'carriles', pregunta: 4, pestana: 'arnes', de: ['local', 'carriles'], formato: 'entero', clave: '' },
   { id: 'vueltas_atras', pregunta: 4, pestana: 'arnes', de: ['local', 'vueltas_atras'], formato: 'entero', clave: '' },
+  // se mide en el disco de cada máquina: en el sitio (la foto del nocturno) sale no medida, «sólo en la máquina»
+  { id: 'costo_dueno', pregunta: 4, pestana: 'arnes', de: ['local', 'costo_dueno'], formato: 'entero', clave: '' },
   { id: 'bus_factor', pregunta: 5, pestana: 'proyectos', de: ['local', 'bus_factor'], formato: 'entero', clave: 'bus_factor_productos_en_riesgo' },
   { id: 'sin_pipeline_de_prod', pregunta: 5, pestana: 'proyectos', de: ['extra', 'sin_prod'], formato: 'entero', clave: '' },
 ];
