@@ -5,7 +5,6 @@ model: sonnet
 description: Verifica que los tests cubran los ACs, que la suite pasó y coverage >75%, leyendo .advisors/tests-result.json. Usar post-implementación antes del commit.
 omitClaudeMd: true
 ---
-<!-- lenguajes: no mira código (lee .advisors/tests-result.json, que arma el portón con la herramienta de pruebas de cada lenguaje) -->
 
 # tycon-plugin-tests-coverage
 
