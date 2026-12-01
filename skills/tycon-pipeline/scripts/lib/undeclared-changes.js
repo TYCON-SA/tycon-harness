@@ -10,6 +10,8 @@
  * Lo que ya estaba cambiado o sin rastrear antes de arrancar (su fecha es anterior al arranque) no es de la ejecución:
  * sale como aviso. Las líneas que el propio arranque agrega al `.gitignore` (las de `.advisors`) tampoco cuentan.
  * Lo borrado por la terminal que el freno deja pasar (node_modules) no aparece en git: sale de `console-writes`, como aviso.
+ * Lo que entró por la rama troncal del repo después del arranque y quedó igual que en ella tampoco cuenta: la troncal es
+ * la que el repo declara (`lib/trunk-branch.js`), o main.
  * La memoria que exporta el cierre antes del commit (los trozos de `.engram/chunks/` y su índice) tampoco cuenta: es la
  * misma regla que la huella de guardar (`save-ok.js esPapeleoDeLaHuella`), y sale como aviso con la cuenta.
  * Sin commit de arranque o sin git, no se mide y se dice: «no pude mirar» no es «no sobra nada».
@@ -19,6 +21,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { parseDeclaredFiles } = require('./test-scope.js');
 const { esPapeleoDeLaHuella } = require('./save-ok.js');
+const { trunkOf } = require('./trunk-branch.js');
 
 // el modo de git de un archivo de la carpeta: un enlace no es papeleo; uno borrado no tiene qué mirar
 function modoDe(abs) {
@@ -178,23 +181,29 @@ function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registr
   const previos = sinDeclarar.filter(previo).sort();
   if (previos.length) avisos.push(`ya estaba(n) cambiado(s) antes de arrancar (no cuenta(n) como de esta ejecución): ${previos.join(', ')}`);
   const tocadosPorConsola = new Set(consola.filter((l) => l && l.path).map((l) => relDe(l.path)).filter(Boolean));
-  const deMain = entradosPorMain(repo, baseSha, sinDeclarar.filter((f) => !previos.includes(f) && !tocadosPorConsola.has(f)));
-  if (deMain.length) avisos.push(`entró por main después del arranque, igual que en origin/main y sin tocar por la ejecución (no cuenta): ${deMain.join(', ')}`);
+  // la troncal que declara el repo (main si no declara ninguna): una declarada que no se puede usar no cae a main, se dice
+  const troncal = trunkOf(repo);
+  if (troncal.problem) avisos.push(`no descuento lo que entró por la rama troncal: ${troncal.problem}`);
+  else if (troncal.declared && git(repo, ['rev-parse', '--verify', '--quiet', troncal.ref]).error) {
+    avisos.push(`no encontré la rama troncal declarada (${troncal.short}) en la copia del remoto: no descuento lo que entró por ella`);
+  }
+  const deMain = troncal.ref ? entradosPorMain(repo, baseSha, sinDeclarar.filter((f) => !previos.includes(f) && !tocadosPorConsola.has(f)), troncal.ref) : [];
+  if (deMain.length) avisos.push(`entró por ${troncal.name} después del arranque, igual que en ${troncal.short} y sin tocar por la ejecución (no cuenta): ${deMain.join(', ')}`);
   const sobra = sinDeclarar.filter((f) => !previos.includes(f) && !deMain.includes(f)).sort();
   return { medido: true, motivo: null, sobra, previos, borrados, avisos };
 }
 
 /**
  * De `candidatos` (rutas relativas a la carpeta de la ejecución, ya sin lo que la ejecución tocó), los que llegaron por
- * main: una tanda que sale de main después de que otra story entró, o que pone su rama al día con main, ve en el diff
- * contra su arranque los archivos que trajo main. Cuenta como de main sólo si main lo cambió después del arranque (el
- * diff entre el ancestro común y `origin/main`: incluye lo que entró como resolución de un merge, que el log no muestra)
- * y quedó igual que en `origin/main`: el mismo blob, o borrado en los dos. Sin `origin/main`, o si git no contesta, no
- * se descuenta nada: se sigue contando.
+ * la troncal del repo (`MAIN`, la referencia de su copia del remoto; `origin/main` si el repo no declara otra): una tanda
+ * que sale de la troncal después de que otra story entró, o que pone su rama al día con ella, ve en el diff contra su
+ * arranque los archivos que trajo. Cuenta como de la troncal sólo si la troncal lo cambió después del arranque (el diff
+ * entre el ancestro común y la troncal: incluye lo que entró como resolución de un merge, que el log no muestra) y quedó
+ * igual que en la troncal: el mismo blob, o borrado en los dos. Sin esa referencia, o si git no contesta, no se
+ * descuenta nada: se sigue contando.
  */
-function entradosPorMain(repo, baseSha, candidatos) {
+function entradosPorMain(repo, baseSha, candidatos, MAIN) {
   if (!candidatos.length) return [];
-  const MAIN = 'refs/remotes/origin/main';
   if (git(repo, ['rev-parse', '--verify', '--quiet', MAIN]).error) return [];
   const d = git(repo, ['diff', '--name-only', '--no-renames', '--relative', `${baseSha}...${MAIN}`, '--']);
   if (d.error) return [];

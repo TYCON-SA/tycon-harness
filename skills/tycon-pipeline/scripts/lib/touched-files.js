@@ -18,6 +18,7 @@
  * tocado se sabe, pero sin correr alguna suite no vale como medido. Con esa misma opción, lo que llegó sólo por main
  * (main traído durante la corrida) sale del diff y queda en `sources.from_main`: igual a `origin/main` en el disco y sin
  * commits propios de la rama que lo toquen; sin `origin/main` cuenta todo. Las demás llamadas siguen sin la opción.
+ * En un repo que declara otra rama troncal (`trunk_branch`, lib/trunk-branch.js), «main» es esa rama.
  * Límites conocidos:
  *   · en un repo sin remoto, con los commits de la story sobre la propia `main` local, `main..HEAD` da 0 y no se ven
  *     como propios. Pedir el remoto haría correr todo en cualquier repo sin él; un clon real tiene `origin/main`;
@@ -36,6 +37,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { parseDeclaredFiles } = require('./test-scope');
+const { trunkOf } = require('./trunk-branch.js');
 
 // «<carpeta>/**»: ruta relativa, sin comodines antes del /** final. Otra forma no se interpreta.
 // Cada segmento excluye «/» (una barra doble no calza) y no puede ser «.» ni «..»: «scripts//<carpeta>/**»
@@ -64,15 +66,21 @@ function git(repo, args) {
   return { out: r.stdout };
 }
 
-/** Cuántos commits tiene HEAD que la rama principal no tiene; la principal es la primera que exista de la lista. */
+/**
+ * Cuántos commits tiene HEAD que la rama principal no tiene; la principal es la primera que exista de la lista. La
+ * troncal que declara el repo va primero: sin eso, un repo sin `origin/main` no tiene contra qué contar.
+ */
 function branchCommits(repo) {
-  for (const main of ['origin/main', 'origin/master', 'main', 'master']) {
+  const troncal = trunkOf(repo);
+  const declarada = troncal.declared && troncal.short ? [troncal.short] : [];
+  for (const main of [...new Set([...declarada, 'origin/main', 'origin/master', 'main', 'master'])]) {
     if (git(repo, ['rev-parse', '--verify', '-q', `${main}^{commit}`]).error) continue;
     const c = git(repo, ['rev-list', '--count', `${main}..HEAD`]);
     if (c.error) return { error: `no pude contar los commits propios de la rama (${c.error})` };
     return { main, count: Number(c.out.trim()) || 0 };
   }
-  return { error: 'no hay rama principal (origin/main, origin/master, main ni master) contra la que contar los commits propios de la rama' };
+  const buscadas = `${declarada.map((d) => `${d}, `).join('')}origin/main, origin/master, main ni master`;
+  return { error: `no hay rama principal (${buscadas}) contra la que contar los commits propios de la rama` };
 }
 
 /**
@@ -96,13 +104,16 @@ const lines = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).filter(
  * Propios son los commits que descienden de la base y llegan a HEAD sin estar en la línea principal de `origin/main`
  * (sus primeros padres): así un commit de la corrida que ya entró a main por un merge sigue siendo propio. Un pedido que
  * entró a main sin commit de fusión (squash o rebase) queda en esa línea y se toma como de main.
+ * «main» es la troncal del repo: la que declara (`lib/trunk-branch.js`) o, sin declarar, `origin/main`. Con una
+ * declarada que no se puede usar o no está en la copia del remoto no saca nada.
  */
 function soloDeMain(repo, baseRef, files) {
-  if (!files.length || git(repo, ['rev-parse', '--verify', '-q', 'origin/main^{commit}']).error) return new Set();
-  const deMain = git(repo, ['diff', '--name-only', '--no-renames', baseRef, 'origin/main', '--']);
-  const distintos = git(repo, ['diff', '--name-only', '--no-renames', 'origin/main', '--']);
+  const MAIN = trunkOf(repo).ref;
+  if (!files.length || !MAIN || git(repo, ['rev-parse', '--verify', '-q', `${MAIN}^{commit}`]).error) return new Set();
+  const deMain = git(repo, ['diff', '--name-only', '--no-renames', baseRef, MAIN, '--']);
+  const distintos = git(repo, ['diff', '--name-only', '--no-renames', MAIN, '--']);
   const desdeLaBase = git(repo, ['rev-list', '--ancestry-path', '--no-merges', `${baseRef}..HEAD`]);
-  const lineaDeMain = git(repo, ['rev-list', '--first-parent', `${baseRef}..origin/main`]);
+  const lineaDeMain = git(repo, ['rev-list', '--first-parent', `${baseRef}..${MAIN}`]);
   if (deMain.error || distintos.error || desdeLaBase.error || lineaDeMain.error) return new Set();
   const deLaLinea = new Set(lines(lineaDeMain.out));
   const propios = lines(desdeLaBase.out).filter((c) => !deLaLinea.has(c));
