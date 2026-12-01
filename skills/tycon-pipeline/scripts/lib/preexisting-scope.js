@@ -42,6 +42,20 @@ function rangosDe(repo, base, rel) {
   return { rangos };
 }
 
+/**
+ * La ruta y el renglón contra los que se coteja un hallazgo: `{ file, line }`, con `line` entero ≥ 1 o null. Los
+ * revisores escriben el renglón pegado a la ruta («a.js:42», «a.js:42:7»): si el hallazgo no trae `line`, o trae el
+ * mismo, se lee de ahí. Sólo para este cotejo: el hallazgo queda como vino, para que las constancias y las exenciones
+ * lo sigan reconociendo. Un renglón 0, o que no coincide con el de la ruta, no se cree: queda sin renglón.
+ */
+function dondeEsta(f) {
+  let file = String((f && f.file) || '').trim();
+  let line = f && Number.isInteger(f.line) ? f.line : null;
+  const m = file.match(/^(.+?):(\d+)(?::\d+)?$/);
+  if (m && !/^[a-zA-Z]$/.test(m[1]) && (line === null || line === Number(m[2]))) { file = m[1]; line = Number(m[2]); }
+  return { file, line: line !== null && line >= 1 ? line : null };
+}
+
 function comprobar(lista, { repo, marker = null } = {}) {
   const aceptados = [];
   const rechazados = [];
@@ -59,7 +73,7 @@ function comprobar(lista, { repo, marker = null } = {}) {
   }
   const cache = new Map();
   for (const f of lista) {
-    const file = String((f && f.file) || '').trim();
+    const { file, line } = dondeEsta(f);
     if (!file) { rechazados.push({ f, motivo: 'no dice en qué archivo está' }); continue; }
     let real = raiz;
     try { real = fs.realpathSync(raiz); } catch (_e) { /* queda la que dio git */ }
@@ -77,15 +91,15 @@ function comprobar(lista, { repo, marker = null } = {}) {
     const c = cache.get(rel);
     if (c.error) { rechazados.push({ f, motivo: c.error }); continue; }
     if (c.nuevo) { rechazados.push({ f, motivo: `${rel} no estaba en la base: lo agregó la historia` }); continue; }
-    if (!Number.isInteger(f.line)) {
+    if (line === null) {
       if (c.rangos.length) rechazados.push({ f, motivo: `sin renglón, en ${rel}, que lo cambió la historia` });
       else aceptados.push(f);
       continue;
     }
-    if (c.rangos.some(([a, z]) => f.line >= a && f.line <= z)) rechazados.push({ f, motivo: `${rel}:${f.line} lo cambió la historia` });
+    if (c.rangos.some(([a, z]) => line >= a && line <= z)) rechazados.push({ f, motivo: `${rel}:${line} lo cambió la historia` });
     else aceptados.push(f);
   }
   return { aceptados, rechazados };
 }
 
-module.exports = { comprobar, rangosDe };
+module.exports = { comprobar, rangosDe, dondeEsta };
