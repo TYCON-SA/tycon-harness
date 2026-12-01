@@ -378,7 +378,10 @@ if [ -f "${CATALOGO_REAL}" ]; then
   ln -sfn "${AGENTES}" "${HOME}/.claude/agents"
   ln -sfn "$(dirname "${AGENTES}")" "${HOME}/.claude/agent-skills"
   TYCON_GUIDES_DIR="${RAIZ}" node "${RD}" --json > "${BASE}/rd.json" 2> "${BASE}/rd.err"; RC=$?
-  leer "${CATALOGO_REAL}" "${RAIZ}/adapters/codex/agents" --json
+  # el lector lee el mismo texto que rules-distill: el catálogo del núcleo y, detrás, el de cada paquete del árbol
+  # (textoDelCatalogo). Con el del núcleo solo, en un árbol con paquetes los dos cuentan universos distintos.
+  node -e 'process.stdout.write(require(process.argv[1]).textoDelCatalogo({ raiz: process.argv[2] }).texto)' "${LECTOR}" "${RAIZ}" > "${BASE}/catalogo-entero.md"
+  leer "${BASE}/catalogo-entero.md" "${RAIZ}/adapters/codex/agents" --json
   IDS_LECTOR="$(jq_py "d['identificadores']")"
   if [ "${RC}" -ne 0 ]; then
     mal "C7 · rules-distill salió ${RC}: $(head -c 200 "${BASE}/rd.err")"

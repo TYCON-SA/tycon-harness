@@ -588,6 +588,18 @@
       "form": "pr-number",
       "value": "PR 905",
       "reason": "un dato de la prueba: el asunto con que un merge de pedido llega a main en una de las formas que escribe la plataforma, para que owner-cost.js saque de él el número y la rama"
+    },
+    {
+      "file": "scripts/tests/owner-cost.test.js",
+      "form": "pr-number",
+      "value": "pull request #1255",
+      "reason": "un dato de la prueba: el asunto con que un merge de pedido llega a main en la otra forma que escribe la plataforma («Merge pull request #N from …»), para que owner-cost.js saque de él el número y la rama"
+    },
+    {
+      "file": "scripts/tests/site-decisions.test.js",
+      "form": "pr-number",
+      "value": "pull request #202",
+      "reason": "un número inventado: la forma vieja de una fila de dependencias aceptadas en el Inicio del sitio, que la prueba cita en su comentario para decir qué cambió"
     }
   ]
 }

@@ -81,6 +81,11 @@ function repoDeJuguete({ claude, claudeDot, conCambio = true } = {}) {
   git(repo, 'config', 'user.email', 't@t');
   git(repo, 'config', 'user.name', 't');
   fs.writeFileSync(path.join(repo, 'app.js'), 'module.exports = 1;\n');
+  // sin paquetes, a propósito: un repo que no declara los suyos recibe los que activa la organización, y sus notas para
+  // los revisores van también al principio del contexto. Estas pruebas miran las reglas del CLAUDE.md, no al perfil de
+  // la organización que corre la suite (el árbol armado del equipo activa uno).
+  fs.mkdirSync(path.join(repo, '.tycon'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.tycon', 'advisors.yaml'), 'packs: []\n');
   if (claude != null) fs.writeFileSync(path.join(repo, 'CLAUDE.md'), claude);
   if (claudeDot != null) {
     fs.mkdirSync(path.join(repo, '.claude'), { recursive: true });
