@@ -317,6 +317,24 @@ test('T6v Team_TeamReposInTheClosedList_ValidatedWithReaderOfTree — dónde viv
   assert.match(r.reason, /no trae su lector/);
 });
 
+// 🔴 Falla con: bmad-pilot.json fuera de la lista cerrada (la capa del equipo que lo trae se rechaza ENTERA en cada
+// máquina) o apilado sin validar (un archivo roto llegaría a todas las máquinas).
+test('T6x Team_BmadPilotInTheClosedList_ValidatedWithReaderOfTree — el interruptor del piloto de BMAD 7 viaja en la capa, validado por la versión que va a quedar', () => {
+  assert.equal(TEAM.PILOT_PATH, 'bmad-pilot.json');
+  assert.equal(TEAM.layerPathProblem(TEAM.PILOT_PATH), null, 'bmad-pilot.json entra en la capa');
+  assert.equal(TEAM.isContentChecked(TEAM.PILOT_PATH), true, 'y se juzga por su contenido antes de escribir nada');
+  const sane = JSON.stringify({ version: '7.1.0', machines: [{ id: '0123456789abcdef', label: 'Mac de ejemplo' }] });
+  assert.deepEqual(TEAM.validatePilotFile(sane, { readerTree: ROOT }), { ok: true });
+  const bad = TEAM.validatePilotFile(JSON.stringify({ version: '7.1.0', machines: [{ id: 'XYZ', label: 'a' }] }), { readerTree: ROOT });
+  assert.equal(bad.ok, false);
+  assert.match(bad.reason, /bmad-pilot\.json de la capa: .*huella/);
+  assert.match(TEAM.validatePilotFile('{ roto', { readerTree: ROOT }).reason, /no es JSON/);
+  const old = casa('sin-lector-del-piloto');
+  const r = TEAM.validatePilotFile(sane, { readerTree: old });
+  assert.equal(r.ok, false);
+  assert.match(r.reason, /no trae su lector/);
+});
+
 test('T6w Team_DeferReaders_ProfileAndTeamReposLeftForTheVersionThatStays — sin la versión que va a quedar, los lectores no juzgan: se difieren y se dicen', () => {
   // la mudanza de un clon viejo (sin scripts/lib/team-repos.js): juzgar con los lectores del clon frenaría una capa válida.
   // Con deferReaders, el perfil y team-repos.json NO se juzgan con readerTree y vuelven nombrados en readersDeferred; todo

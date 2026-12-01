@@ -380,16 +380,18 @@ async function serve() {
   let idle = null;
   let cap = null;
   let done = false;
-  // cuándo empezó a leerse la última foto mandada (la primera también cuenta): la mide `photoDue`
+  // cuándo se mandó la última foto (la primera también cuenta): la mide `photoDue`, contra la hora de decidir la próxima.
+  // Si se midiera desde la lectura, una lectura lenta seguida de una rápida mandaría dos fotos más juntas que el intervalo
   let lastSentAt = 0;
   const broadcast = (readAt = Date.now()) => {
     // en las pruebas, la hora en que empezó a leerse: el intervalo de la carga se mide ahí, no a la llegada, que corre
     // con lo que tardó cada lectura
-    const msg = JSON.stringify({ type: 'foto', data: last, ...(testing ? { leidaEn: readAt } : {}) });
+    const sentAt = Date.now();
+    const msg = JSON.stringify({ type: 'foto', data: last, ...(testing ? { leidaEn: readAt, enviadaEn: sentAt } : {}) });
     for (const c of clients) if (c.readyState === WebSocket.OPEN) c.send(msg);
     if (link) link.update(last);
     counters.sends += 1;
-    lastSentAt = readAt;
+    lastSentAt = sentAt;
   };
   // en las pruebas, una carga que cambia en cada lectura: la de verdad, en números enteros, puede quedar igual
   let testLoad = 0;
@@ -397,6 +399,12 @@ async function serve() {
     if (!testing || process.env.TYCON_OFFICE_TEST_LOAD !== 'changes' || !d || !d.meta) return d;
     testLoad += 1;
     return { ...d, meta: { ...d.meta, maquina: { memoria: testLoad % 100, procesador: 50 } } };
+  };
+  // en las pruebas, una de cada dos fotos tarda más en leerse: las lecturas desparejas de una máquina cargada
+  const testSlowRead = async () => {
+    const ms = testing ? Number(process.env.TYCON_OFFICE_TEST_SLOW_READ_MS) : 0;
+    // lenta la lectura que sigue a una foto mandada en número par: dos fotos seguidas, una lenta y otra rápida
+    if (ms > 0 && counters.sends % 2 === 0) await new Promise((r) => setTimeout(r, ms));
   };
   let pending = null;
   let running = false;
@@ -409,10 +417,11 @@ async function serve() {
       const turn = linkTurn;
       const readAt = Date.now();
       const data = withTestLoad(await snapshot());
+      await testSlowRead();
       // el enlace cambió mientras se armaba: esta foto nombra el sitio de antes; se arma otra con la dirección nueva
       if (turn !== linkTurn) { pendingCharlas = null; again = true; return; }
       const json = photoKey(data);
-      if (photoDue({ json, lastJson, data, last, now: readAt, lastSentAt, everyMs: machineEveryMs })) { last = data; lastJson = json; broadcast(readAt); }
+      if (photoDue({ json, lastJson, data, last, now: Date.now(), lastSentAt, everyMs: machineEveryMs })) { last = data; lastJson = json; broadcast(readAt); }
       deliverCharlas();
     } catch (e) {
       // la página se entera con la foto que tiene, más el aviso (uno solo); la próxima foto buena lo saca
@@ -809,9 +818,9 @@ async function serve() {
   // mientras se arma la primera foto, un cambio deja pedida otra (`again`): se calcula apenas termina
   running = true;
   try {
-    lastSentAt = Date.now();
     last = withTestLoad(await snapshot());
     lastJson = photoKey(last);
+    lastSentAt = Date.now();
   } catch (e) {
     unwatch();
     // el candado se borra sólo si es el de este proceso: otro arranque pudo haberlo escrito encima

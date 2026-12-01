@@ -3,15 +3,17 @@
 // no, y qué decide la plataforma de cada operación. Lo comparten el lector de integraciones (que valida los manifiestos
 // de los conectores) y la capa (scripts/lib/platform/platform.js), sin requerirse entre ellos.
 
-// Las diecisiete operaciones: cinco del pedido de trabajo (crear, cambiar, cerrar, buscar por etiqueta y leer su estado),
-// cuatro del pedido de cambio (abrir, votar, listar los abiertos y leer uno por su número), lo asignado, la CI, la cola,
+// Las veintiuna operaciones: cinco del pedido de trabajo (crear, cambiar, cerrar, buscar por etiqueta y leer su estado),
+// seis del pedido de cambio (abrir, votar, listar los abiertos, leer uno por su número, sus archivos y traerle la rama
+// destino), lo asignado, la CI (leerla, por qué salió en rojo y relanzar lo que falló), la cola,
 // los despliegues, la regla de aprobación de una rama, las alertas abiertas del análisis de seguridad en la rama
 // principal, y los repos de una fuente (listarlos y clonar uno). Un conector declara cuáles implementa; las demás
 // contestan no_soportado.
 const OPERATIONS = Object.freeze([
   'work-item.create', 'work-item.update', 'work-item.close', 'work-item.find', 'work-item.read',
   'change-request.open', 'change-request.vote', 'change-request.list', 'change-request.read',
-  'assigned.list', 'ci.read', 'queue.read', 'deployments.read', 'branch-rules.read', 'security-alerts.list',
+  'change-request.files', 'change-request.update',
+  'assigned.list', 'ci.read', 'ci.why', 'ci.rerun', 'queue.read', 'deployments.read', 'branch-rules.read', 'security-alerts.list',
   'repos.list', 'repos.clone',
 ]);
 
@@ -19,7 +21,7 @@ const OPERATIONS = Object.freeze([
 const REASONS = Object.freeze(['sin_plataforma', 'sin_credencial', 'no_soportado', 'no_encontrado', 'rechazado', 'red', 'no_medido']);
 
 // Las operaciones atadas a un repo: van por la plataforma que declara ese repo en team-repos.json.
-const REPO_OPERATIONS = Object.freeze(['change-request.open', 'change-request.vote', 'change-request.list', 'change-request.read', 'ci.read', 'branch-rules.read', 'security-alerts.list']);
+const REPO_OPERATIONS = Object.freeze(['change-request.open', 'change-request.vote', 'change-request.list', 'change-request.read', 'change-request.files', 'change-request.update', 'ci.read', 'ci.why', 'ci.rerun', 'branch-rules.read', 'security-alerts.list']);
 
 // Las operaciones de una fuente (un dueño o un grupo de repos que mide la noche, `nightly.sources` de operations.json):
 // van por la plataforma de esa fuente (`source.platform`), nunca por el perfil ni por el repo actual.
