@@ -198,6 +198,7 @@ In [pieces/metrics.en.md](pieces/metrics.en.md):
 - [scripts/lib/people.js](pieces/metrics.en.md#scriptslibpeoplejs)
 - [scripts/lib/guard-record.js](pieces/metrics.en.md#scriptslibguard-recordjs)
 - [scripts/metrics/controls-table.js](pieces/metrics.en.md#scriptsmetricscontrols-tablejs) _(scripts/metrics/controls-table.js + scripts/metrics/controls-classification.json + scripts/lib/session-model.js)_
+- [scripts/metrics/monthly-report.js](pieces/metrics.en.md#scriptsmetricsmonthly-reportjs)
 - [scripts/nightly/dashboard/reducer.js](pieces/metrics.en.md#scriptsnightlydashboardreducerjs)
 - [lib/installed-tree.js](pieces/metrics.en.md#libinstalled-treejs)
 - [test-gate.sh](pieces/metrics.en.md#test-gatesh) _(test-gate.sh (AgentSkills) + the «evaluated the threshold» card)_

@@ -326,6 +326,16 @@ _(scripts/metrics/upload-runs.js + scripts/metrics/download-runs.js)_
 
 **Where it is tested:** `scripts/tests/controls-table.test.js`
 
+## scripts/metrics/monthly-report.js
+
+**What it is:** The report of one month of what the harness caught on this machine: blocks per brake, pipeline controls that went red, signatures, escapes, failures of the harness itself and merges with their heartbeat, six numbers on top and the month's control table below.
+
+**Why it exists:** To tell what the harness did in the month without gathering the records by hand. It uses the counts of `controls-table.js`, only reads, and a missing record says «not measured».
+
+**Who uses it:** Whoever maintains the harness, by hand: `--month YYYY-MM`. It writes `informe-YYYY-MM.md` in the dashboard folder.
+
+**Where it is tested:** `scripts/tests/monthly-report.test.js`
+
 ## scripts/nightly/dashboard/reducer.js
 
 **What it is:** It counts the guards and escapes of all machines from the runs mailbox and publishes only the counts. It also gathers which machine has a rollback in effect (it does not update on its own), which version it undid and since when.
