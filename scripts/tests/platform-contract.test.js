@@ -70,7 +70,7 @@ test('Platform_OperationsList_MatchesContract @story-8.85 @ac-1', () => {
   const ops = C().OPERATIONS;
   // el lector de configuración guarda su copia de las áreas: tienen que ser las mismas del contrato
   assert.deepStrictEqual([...require(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js')).AREAS_PLATAFORMA], [...C().AREAS]);
-  assert.strictEqual(ops.length, 17, 'las diecisiete operaciones del dominio');
+  assert.strictEqual(ops.length, 21, 'las veintiuna operaciones del dominio');
   // las dos de fuente (repos.list y repos.clone) no van por un área del perfil: las elige la plataforma de la fuente
   assert.deepStrictEqual([...C().SOURCE_OPERATIONS], ['repos.list', 'repos.clone']);
   for (const o of C().SOURCE_OPERATIONS) assert.strictEqual(C().areaOf(o), null, o);

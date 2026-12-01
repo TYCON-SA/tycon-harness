@@ -60,6 +60,67 @@ const HALLAZGO = { lens: 'ac-sin-cubrir', severity: 'bug', file: 'plan', summary
 const RECHAZADO = { ...APROBADO, confirmed: [HALLAZGO] };
 const SIN_MEDIR = { ...APROBADO, medido: false, lentes_sin_medir: ['ac-sin-cubrir'] };
 
+/** Las rutas, el ambiente y el marker.js de un laboratorio que vive en `base`. */
+function enLaCarpeta(base) {
+  const repo = path.join(base, 'repo');
+  const home = path.join(base, 'home');
+  const stories = { [DESTINO]: path.join(repo, 'specs', 'story-9.91-juguete.md'), [COORD]: path.join(repo, 'specs', 'story-9.92-juguete.md') };
+  const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_LANE_LLM: '0', TYCON_PROFILE: '0' };
+  for (const k of ['TYCON_HOME', 'CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'NODE_OPTIONS', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS']) delete env[k];
+  const marker = (sid, args, ventana, extraEnv = {}) => spawnSync(process.execPath, [MARKER, ...args], { cwd: repo, encoding: 'utf8',
+    env: ventana ? conVentana({ ...env, ...extraEnv, CLAUDE_CODE_SESSION_ID: sid }, ventana) : { ...env, ...extraEnv, CLAUDE_CODE_SESSION_ID: sid } });
+  return { repo, home, stories, env, marker };
+}
+
+/**
+ * El molde del laboratorio: el repo con las dos stories y las corridas de ses-a y ses-coord abiertas con marker.js y en
+ * «Aprobar el plan». Armarlo son cinco procesos de git y ocho de marker.js, y sale igual en cada prueba: se arma una vez
+ * por proceso y por valor de `sensible`, y cada laboratorio es una copia.
+ */
+const moldes = new Map();
+function molde(sensible) {
+  if (moldes.has(sensible)) return moldes.get(sensible);
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plan-review-molde-')));
+  process.on('exit', () => { try { fs.rmSync(base, { recursive: true, force: true }); } catch (_) { /* la carpeta temporal la limpia el sistema */ } });
+  const { repo, home, stories, marker } = enLaCarpeta(base);
+  fs.mkdirSync(path.join(repo, 'specs'), { recursive: true });
+  fs.mkdirSync(home);
+  const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...a], { stdio: 'ignore' });
+  git('init', '-q'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't');
+  const historia = (f, n, extra = []) => fs.writeFileSync(f, ['---', `story: "${n}"`, 'title: "juguete"', 'status: in-progress', ...extra, 'files_to_modify:', '  - README.md', '---', '', `# Story ${n}`, ''].join('\n'));
+  historia(stories[DESTINO], '9.91', sensible ? [`sensible: ${sensible}`] : []);
+  historia(stories[COORD], '9.92');
+  fs.writeFileSync(path.join(repo, 'README.md'), 'x\n');
+  git('add', '.'); git('commit', '-qm', 'base');
+  for (const [sid, storyId] of [[DESTINO, '9.91'], [COORD, '9.92']]) {
+    const set = marker(sid, ['set', JSON.stringify({ storyId, storyPath: stories[sid], repoPath: repo })]);
+    assert.strictEqual(set.status, 0, set.stderr);
+    for (const n of ['0', '1', '2']) marker(sid, ['complete-step', n], {});
+  }
+  const m = { base, hecho: Date.now() };
+  moldes.set(sensible, m);
+  return m;
+}
+
+/**
+ * La copia del molde en `base`: lo que marker.js escribió en la HOME de juguete nombra las rutas del molde y sus horas;
+ * en la copia nombra las suyas, y las horas quedan corridas como si las corridas se hubieran abierto recién.
+ */
+function copiarMolde(m, base) {
+  fs.cpSync(m.base, base, { recursive: true });
+  const corrimiento = Date.now() - m.hecho;
+  const reescribir = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const f = path.join(dir, e.name);
+      if (e.isDirectory()) { reescribir(f); continue; }
+      const texto = fs.readFileSync(f, 'utf8');
+      fs.writeFileSync(f, texto.split(m.base).join(base)
+        .replace(/\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d\.\d{3}Z/g, (h) => new Date(Date.parse(h) + corrimiento).toISOString()));
+    }
+  };
+  reescribir(path.join(base, 'home'));
+}
+
 /**
  * El laboratorio: un repo con dos stories, la HOME de juguete, las corridas de ses-a (9.91, en «Aprobar el plan», con su
  * plan escrito) y de ses-coord (9.92), y ses-coord designada y confirmada.
@@ -67,33 +128,13 @@ const SIN_MEDIR = { ...APROBADO, medido: false, lentes_sin_medir: ['ac-sin-cubri
 function laboratorio(t, { sensible = null, designada = COORD, plan = PLAN } = {}) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'plan-review-')));
   t.after(() => fs.rmSync(base, { recursive: true, force: true }));
-  const repo = path.join(base, 'repo');
-  const home = path.join(base, 'home');
-  fs.mkdirSync(path.join(repo, 'specs'), { recursive: true });
-  fs.mkdirSync(home);
-  const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...a], { stdio: 'ignore' });
-  git('init', '-q'); git('config', 'user.email', 't@t'); git('config', 'user.name', 't');
-  const historia = (n, extra = []) => {
-    const f = path.join(repo, 'specs', `story-${n}-juguete.md`);
-    fs.writeFileSync(f, ['---', `story: "${n}"`, 'title: "juguete"', 'status: in-progress', ...extra, 'files_to_modify:', '  - README.md', '---', '', `# Story ${n}`, ''].join('\n'));
-    return f;
-  };
-  const stories = { [DESTINO]: historia('9.91', sensible ? [`sensible: ${sensible}`] : []), [COORD]: historia('9.92') };
-  fs.writeFileSync(path.join(repo, 'README.md'), 'x\n');
-  git('add', '.'); git('commit', '-qm', 'base');
-  const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_LANE_LLM: '0', TYCON_PROFILE: '0' };
-  for (const k of ['TYCON_HOME', 'CLAUDE_CODE_SESSION_ID', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'NODE_OPTIONS', 'CI', 'TF_BUILD', 'GITHUB_ACTIONS']) delete env[k];
+  copiarMolde(molde(sensible), base);
+  const { repo, home, stories, env, marker } = enLaCarpeta(base);
   const estado = path.join(home, '.claude', '.tycon-pipeline');
   const lab = { base, repo, home, env, estado, stories };
-  lab.marker = (sid, args, ventana, extraEnv = {}) => spawnSync(process.execPath, [MARKER, ...args], { cwd: repo, encoding: 'utf8',
-    env: ventana ? conVentana({ ...env, ...extraEnv, CLAUDE_CODE_SESSION_ID: sid }, ventana) : { ...env, ...extraEnv, CLAUDE_CODE_SESSION_ID: sid } });
+  lab.marker = marker;
   lab.marcador = (sid) => path.join(estado, 'active', `${sid}.json`);
   lab.leer = (sid) => { try { return fs.readFileSync(lab.marcador(sid), 'utf8'); } catch (_) { return null; } };
-  for (const [sid, storyId] of [[DESTINO, '9.91'], [COORD, '9.92']]) {
-    const set = lab.marker(sid, ['set', JSON.stringify({ storyId, storyPath: stories[sid], repoPath: repo })]);
-    assert.strictEqual(set.status, 0, set.stderr);
-    for (const n of ['0', '1', '2']) lab.marker(sid, ['complete-step', n], {});
-  }
   lab.runDir = (sid) => require(PIPELINE).resolveRunDir(repo, sid === DESTINO ? '9.91' : '9.92', true, stories[sid]);
   lab.planFile = path.join(lab.runDir(DESTINO), 'step-02-bmad-plan.md');
   if (plan !== null) fs.writeFileSync(lab.planFile, plan);

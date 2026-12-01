@@ -81,6 +81,9 @@ function guionesDelPeorCaso(cmd, crudas, todas, escrito) {
  * módulos locales que importa. Un guion de la instalación del arnés no cuenta, por la ruta real ya resuelta: el
  * orquestador escribe historias. Un guion que un tramo sólo nombra tampoco (`tramoQueSoloNombra`).
  */
+// lo que no existe o es una carpeta no es un guion; cualquier otra falla al leerlo (`EIO`, `EMFILE`) lo deja ilegible
+const NO_ES_UN_ARCHIVO = ['ENOENT', 'ENOTDIR', 'EISDIR'];
+
 // el comienzo de un archivo, sin leerlo entero: un ejecutable puede ser enorme y su línea `#!` no pide más
 function comienzoDe(real, bytes) {
   const fd = fs.openSync(real, 'r');
@@ -146,7 +149,7 @@ function igualAlMainDeSuCopia(real) {
 }
 
 /**
- * Las carpetas de los `cd` que abren un subshell (`(cd scripts/site && node build.js)`), resueltas desde `cwd`: el
+ * Las carpetas de los `cd` que abren un subshell (`(cd herramientas && node build.js)`), resueltas desde `cwd`: el
  * guion de adentro corre desde ahí. Las que no se pueden resolver (`$d`, `$(…)`) quedan afuera.
  */
 const CD_EN_SUBSHELL = /\(\s*cd[ \t]+('[^'\n]*'|"[^"\n]*"|[^\s;&|()<>'"`\\]+)[ \t]*(?:&&|;)/g;
@@ -202,7 +205,11 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
       gastado += costo;
       const texto = fs.readFileSync(real, 'utf8').replace(/\u0000/g, ' ');
       return { texto, grande: st.size > GUION_TOPE };
-    } catch { return null; }
+    } catch (e) {
+      if (NO_ES_UN_ARCHIVO.includes(e && e.code)) return null;
+      logHookError(e);
+      return { texto: '', grande: true };
+    }
   };
   const leer = (real) => {
     if (!lecturas.has(real)) lecturas.set(real, leerDelDisco(real));
@@ -313,9 +320,11 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
       for (const base of bases) {
         const real = rutaReal(valor, base);
         if (!real) continue;
+        let ejecutable = false;
         try {
           const st = fs.statSync(real);
           if (!st.isFile() || !(st.mode & 0o111)) break;
+          ejecutable = true;
           const linea = comienzoDe(real, 200).split('\n')[0];
           // `#!/usr/bin/python3` · `#!/usr/bin/env -S python3 -u`: con `env`, el intérprete es su primera palabra
           const partes = linea.startsWith('#!') ? linea.slice(2).trim().split(/\s+/) : [];
@@ -326,8 +335,14 @@ function guionesEnArchivo(cmd, basesDelComando, instalados = [], topeDeLectura =
             const leido = leer(real);
             if (leido) agregar(interprete, real, leido, argumentos(words.slice(k + 1)), 0, instalado(real));
           }
-        } catch (e) {   // no se lee: no es un guion. Lo que no es «no existe» o «es una carpeta» queda dicho
-          if (!['ENOENT', 'ENOTDIR', 'EISDIR'].includes(e && e.code)) logHookError(e);
+        } catch (e) {   // no se lee: no es un guion, salvo un ejecutable que el disco no deja leer, que cuenta como ilegible
+          if (!NO_ES_UN_ARCHIVO.includes(e && e.code)) {
+            logHookError(e);
+            if (ejecutable && !vistos.has(real) && !instalado(real)) {
+              vistos.add(real);
+              out.push({ interprete: '', archivo: real, texto: '', argv: [], grande: true });
+            }
+          }
         }
         break;
       }

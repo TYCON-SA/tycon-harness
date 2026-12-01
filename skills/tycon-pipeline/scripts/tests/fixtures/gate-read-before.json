@@ -1,0 +1,17 @@
+{
+  "__doc": "Las lecturas de JSON de test-gate.sh sueltas, cada una con su `node -e` propio, tal como estaban antes de juntarlas en lib/gate-read.js. gate-read.test.js corre cada una y la de gate-read.js sobre los mismos casos y exige la misma salida y el mismo aviso. No se edita: es la referencia.",
+  "runner_campo": "try{const j=JSON.parse(process.argv[1]);const r=j.runner||{};const v=process.argv[2].split(\".\").reduce((o,k)=>o==null?o:o[k],r);process.stdout.write(v==null?\"\":String(v))}catch(e){}",
+  "runner_problemas": "try{for(const p of JSON.parse(process.argv[1]).problems||[])console.error(\"[test-gate] ⚠️  \"+p)}catch(e){}",
+  "espera_suites": "try{process.stdout.write(JSON.stringify(JSON.parse(process.argv[1]).suites||[]))}catch(e){process.stdout.write(\"[]\")}",
+  "base_ref": "try{const j=JSON.parse(process.argv[1]);process.stdout.write(j.ref||\"\")}catch(e){process.stderr.write(`[test-gate] ⚠️  la base de la corrida es ilegible (${e.message}): ${process.argv[2]}\\n`)}",
+  "base_source": "try{const j=JSON.parse(process.argv[1]);process.stdout.write(j.source||\"\")}catch(e){}",
+  "marker_size": "let t=\"\";process.stdin.on(\"data\",d=>t+=d).on(\"end\",()=>{try{process.stdout.write(String(JSON.parse(t).size||\"\"))}catch(e){process.stderr.write(\"[test-gate] no pude leer el tamaño de la corrida del marcador: corren las suites de siempre\\n\")}})",
+  "marker_story": "let t=\"\";process.stdin.on(\"data\",d=>t+=d).on(\"end\",()=>{try{process.stdout.write(String(JSON.parse(t).storyId||\"\"))}catch(e){}})",
+  "marker_nota": "\n    let t=\"\"; process.stdin.on(\"data\",(d)=>{t+=d;}).on(\"end\",()=>{ try {\n      if (!t.trim() || t.trim() === \"null\") return;\n      const m = JSON.parse(t); const fs = require(\"fs\");\n      let r = process.argv[1]; try { r = fs.realpathSync(r); } catch (_) { /* la ruta tal cual */ }\n      const n = (Array.isArray(m.testsSavedNote) ? m.testsSavedNote : []).find((x) => x && x.repo === r && (x.storyId || null) === (m.storyId || null));\n      if (!n) return;\n      const d = new Date(n.at); const hh = Number.isNaN(d.getTime()) ? \"??:??\" : `${String(d.getHours()).padStart(2,\"0\")}:${String(d.getMinutes()).padStart(2,\"0\")}`;\n      process.stdout.write(n.guardo === \"no\" ? `la última corrida, de las ${hh}, no guardó: ${n.motivo || \"sin motivo\"}` : \"-\");\n    } catch (e) { process.stdout.write(\"?\"); } });",
+  "decision_campo": "try{const v=JSON.parse(process.argv[1])[process.argv[2]];process.stdout.write(Array.isArray(v)?v.join(\",\"):String(v??\"\"))}catch(e){}",
+  "decision_nombres": "try{const v=JSON.parse(process.argv[1])[process.argv[2]];process.stdout.write(Array.isArray(v)?v.map((x)=>x&&x.nombre).filter(Boolean).join(\", \"):\"\")}catch(e){}",
+  "foto_no": "try{const f=JSON.parse(require(\"fs\").readFileSync(process.argv[1],\"utf8\"));process.stdout.write(f.no?`la corrida no midió todo lo suyo (${f.no})`:\"\")}catch(e){process.stdout.write(`no pude leer la foto del arranque (${e.message})`)}",
+  "foto_cambio": "try{process.stdout.write(JSON.parse(require(\"fs\").readFileSync(process.argv[1],\"utf8\")).cambio_durante?\"1\":\"\")}catch(e){}",
+  "acoto": "process.exit(JSON.parse(require(\"fs\").readFileSync(process.argv[1],\"utf8\")).scoped ? 0 : 1)",
+  "tope": "try{const c=JSON.parse(require(\"fs\").readFileSync(process.argv[1],\"utf8\")).scoped.capped;if(c)process.stdout.write(`, hasta el tope de ${c.max} (las ${c.deferred} menos cercanas quedan para quien corre la completa)`)}catch(e){}"
+}

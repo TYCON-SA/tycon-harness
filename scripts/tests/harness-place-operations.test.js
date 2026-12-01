@@ -538,7 +538,10 @@ function bashPath(p) {
 }
 /** La función `harness_dir` tal como está escrita en un archivo de shell (los lectores en shell la llevan igual). */
 function shellFn(rel) {
-  const text = fs.readFileSync(path.join(ROOT, rel), 'utf8');
+  // el gancho del arnés público, también en el árbol armado de la noche, donde .githooks/pre-commit-checks es la copia
+  // propia del privado (lib/pre-commit-hook.js publicHarnessHook)
+  const file = rel === '.githooks/pre-commit-checks' ? require('./lib/pre-commit-hook.js').publicHarnessHook(ROOT) : path.join(ROOT, rel);
+  const text = fs.readFileSync(file, 'utf8');
   const i = text.indexOf('harness_dir() {');
   assert.ok(i >= 0, `${rel}: no tiene harness_dir`);
   return text.slice(i, text.indexOf('\n}\n', i) + 2);

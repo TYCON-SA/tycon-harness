@@ -59,8 +59,10 @@ function pickRunners({ order, mode, integration, customCommand }) {
 
 /**
  * La línea de comando de un corredor: `{ bin, args, env, input, cwd, shell: false, answer, outFile }`. `input` dice
- * por dónde va el pedido: `stdin`, `arg` (ya puesto al final de `args` si se pasa `prompt`) o `env`
- * (`TYCON_WFLITE_PROMPT`, que va siempre). Nunca por un shell: el comando propio se parte en palabras.
+ * por dónde va el pedido: `stdin` (con su `stdin_arg` al final de `args`, si lo declara), `arg` (ya puesto al final de
+ * `args` si se pasa `prompt`) o `env` (`TYCON_WFLITE_PROMPT`, que va siempre). Nunca por un shell: el comando propio
+ * se parte en palabras. En Windows la línea topa en unos 32.000 caracteres y el pedido de la revisión del plan pesa
+ * más: un corredor que puede leerlo de la entrada estándar lo recibe por ahí.
  */
 function commandFor(name, runner, { model, schema, schemaFile, outFile, cwd, customCommand, prompt } = {}) {
   let bin;
@@ -80,6 +82,8 @@ function commandFor(name, runner, { model, schema, schemaFile, outFile, cwd, cus
   if (outFile && runner.output_flag) args.push(runner.output_flag, outFile);
   if (cwd && runner.cwd_flag) args.push(runner.cwd_flag, cwd);
   if (runner.prompt === 'arg' && prompt !== undefined) args.push(String(prompt));
+  // el corredor que lee el pedido de la entrada estándar sólo si se lo dice un argumento (`stdin_arg`), al final
+  if (runner.prompt === 'stdin' && typeof runner.stdin_arg === 'string' && runner.stdin_arg) args.push(runner.stdin_arg);
   const env = { ...(isObject(runner.env) ? runner.env : {}) };
   if (runner.answer === 'file-env' && outFile) env.TYCON_REVIEW_OUT = outFile;
   return { name, label: runner.label || name, bin, args, env, input: runner.prompt, cwd, shell: false, answer: runner.answer, outFile };
