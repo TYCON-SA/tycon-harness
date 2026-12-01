@@ -82,12 +82,52 @@ function computeFollowupsStatus(args) {
 // ── Los helpers mecánicos del cierre de una story ────
 // El cierre de una story no relee la evidencia con un modelo. Lo que queda para decidir es mecánico y deja rastro: no lo infiere el orquestador (E.i).
 
-// Candidatos a worker: sólo fuentes .NET. `BackgroundService`/`IHostedService` son tipos de .NET: un `.md`, una guía
-// o un `.js` que los NOMBRA —este mismo archivo, que es el más tocado del arnés— no es un worker (con la
-// lista amplia, todo cambio a pipeline.js invocaría el checker caro).
-const CODIGO_PARA_WORKER = /\.(cs|vb|fs)$/i;
+// Qué delata un proceso de fondo (un worker) en cada lenguaje. Cada lenguaje busca SUS señales sólo en SUS archivos, y
+// nunca en una prueba: un `.md`, una guía o un `.js` que NOMBRA la señal de otro lenguaje —este mismo archivo, que es
+// el más tocado del arnés— no es un worker (con una sola lista para todos, todo cambio a pipeline.js invocaría el
+// checker caro). La señal es la biblioteca de colas o de tareas programadas JUNTO con su uso como consumidor, y en un
+// renglón de código: importar `Queue` para encolar, un import sólo de tipos, una anotación en un comentario, una
+// espera que cuenta vueltas con `time.NewTicker` o un módulo propio que se llama `agenda` no son un worker. Bash no tiene una forma que no
+// confunda un servicio con un bucle de reintentos: queda fuera del disparo, y el checker igual se lanza por las otras
+// dos preguntas.
+const sinComentarios = (txt, marca) => txt.split('\n').filter((l) => !l.trimStart().startsWith(marca)).join('\n');
+const importaDe = (txt, paquetes) => new RegExp(`^\\s*(import\\s+(?!type\\b)[^;\\n]*?\\bfrom\\s+|(const|let|var)\\s+[^=\\n]+=\\s*require\\(\\s*|import\\s+)['"](${paquetes})['"]`, 'm').test(txt);
+const WORKER_POR_LENGUAJE = [
+  { lenguaje: '.NET', ext: /\.(cs|vb|fs)$/i, es: (x) => /\b(BackgroundService|IHostedService)\b/.test(sinComentarios(x, '//')) },
+  { lenguaje: 'Python', ext: /\.pyw?$/i,
+    es: (x) => {
+      const c = sinComentarios(x, '#');
+      return (/^\s*(from\s+celery\b|import\s+celery\b)/m.test(c) && /^\s*@(\w+\.)?(shared_task|task)\b/m.test(c))
+        || (/^\s*import\s+dramatiq\b/m.test(c) && /^\s*@dramatiq\.actor\b/m.test(c))
+        || /\b(BackgroundScheduler|AsyncIOScheduler|BlockingScheduler)\(/.test(c)
+        || /^\s*from\s+rq\s+import\s+.*\bWorker\b/m.test(c);
+    } },
+  { lenguaje: 'JS/TS', ext: /\.(m|c)?(js|ts)x?$/i,
+    es: (x) => {
+      const c = sinComentarios(x, '//');
+      return (importaDe(c, 'bullmq|bull|bee-queue') && /\bnew\s+Worker\(|\.process\(/.test(c))
+        || (importaDe(c, 'node-cron|node-schedule') && /\.(schedule|scheduleJob)\(/.test(c))
+        || (importaDe(c, 'agenda') && /\.define\(/.test(c))
+        || (importaDe(c, '@nestjs/schedule|@nestjs/bull|@nestjs/bullmq') && /^\s*@(Cron|Interval|Processor)\(/m.test(c));
+    } },
+  { lenguaje: 'Go', ext: /\.go$/i,
+    es: (x) => {
+      const c = sinComentarios(x, '//');
+      // el módulo se reconoce por su dueño y su nombre, sea cual sea el servidor que lo aloja; un ticker es un worker si se
+      // recorre sin fin (`for range t.C`); una espera que cuenta vueltas con `<-t.C` no
+      return /^\s*(import\s+)?(\w+\s+)?"([\w.-]+\/)?(robfig\/cron|go-co-op\/gocron|hibiken\/asynq)\b[^"]*"/m.test(c)
+        || (/\btime\.NewTicker\(/.test(c) && /\bfor\s+range\s+\w+\.C\b/.test(c));
+    } },
+  { lenguaje: 'Java/Kotlin', ext: /\.(java|kt|kts)$/i,
+    es: (x) => /^\s*@(Scheduled|KafkaListener|RabbitListener|SqsListener|JmsListener)\b/m.test(sinComentarios(x, '//')) },
+  { lenguaje: 'Rust', ext: /\.rs$/i,
+    es: (x) => /\b(tokio::)?time::interval\(|\btokio_cron_scheduler\b|\bJobScheduler::new\(/.test(sinComentarios(x, '//')) },
+];
+// el grupo de un archivo por su ruta RELATIVA al repo: con la absoluta, un repo que vive bajo una carpeta `tests/`
+// haría pasar todo por prueba
+const { isTestFile } = require('./code-files.js');
+const grupoDeWorker = (rel) => (isTestFile(rel) ? null : WORKER_POR_LENGUAJE.find((g) => g.ext.test(rel)) || null);
 const TOPE_WORKER_BYTES = 20 * 1024 * 1024;
-const WORKER_RE = /\b(BackgroundService|IHostedService)\b/;
 const TX_RE = /TransactionScope|transacci[oó]n.*(rollback|compensa)/i;
 
 // Una cita en backticks con metacaracteres de regex es un PATRÓN nombrado, no una declaración: una story que
@@ -150,7 +190,7 @@ function computeDodCheckerNeeded(args, deps = {}) {
   // marcador de la misma story: un worker creado en el backend saldría «no invocar».
   const deLaCorrida = marcador && Array.isArray(marcador.filesTouched)
     && (!marcador.storyId || String(marcador.storyId) === String(storyId))
-    ? marcador.filesTouched.filter((f) => typeof f === 'string' && path.isAbsolute(f) && CODIGO_PARA_WORKER.test(f))
+    ? marcador.filesTouched.filter((f) => typeof f === 'string' && path.isAbsolute(f) && WORKER_POR_LENGUAJE.some((g) => g.ext.test(f)))
     : [];
   if (!base.ref || (base.source !== 'env' && base.source !== 'marcador')) {
     const por = (base.descartadas || []).map((d) => d.motivo).join('; ') || 'sin --base ni marcador de la corrida en este repo';
@@ -171,7 +211,7 @@ function computeDodCheckerNeeded(args, deps = {}) {
       preguntas.worker = { respuesta: null, detalle: 'git diff falló' };
     } else {
       const delDiff = [...d.stdout.split('\0'), ...u.stdout.split('\0')].filter(Boolean)
-        .filter((f) => CODIGO_PARA_WORKER.test(f)).map((f) => path.join(top, f));
+        .filter((f) => grupoDeWorker(f)).map((f) => path.join(top, f));
       const tocados = [...new Set([...delDiff, ...deLaCorrida])];
       const workers = [];
       const ilegibles = [];
@@ -180,12 +220,13 @@ function computeDodCheckerNeeded(args, deps = {}) {
         const rel = abs.startsWith(top + path.sep) ? abs.slice(top.length + 1) : abs;
         try {
           if (fs.statSync(abs).size > TOPE_WORKER_BYTES) { ilegibles.push(rel); continue; }
-          if (WORKER_RE.test(fs.readFileSync(abs, 'utf8'))) workers.push(rel);
+          const grupo = grupoDeWorker(rel === abs ? path.basename(abs) : rel);
+          if (grupo && grupo.es(fs.readFileSync(abs, 'utf8'))) workers.push(rel);
         } catch { ilegibles.push(rel); }
       }
-      if (ilegibles.length) motivos.push(`no pude leer ${ilegibles.length} archivo(s) .NET del diff (ilegibles o de más de 20 MB): se invoca`);
-      preguntas.worker = { respuesta: workers.length > 0, detalle: workers.length ? workers.slice(0, 5).join(', ') : `ningún archivo .NET del diff ni de la corrida (${tocados.length}) es un worker` };
-      if (workers.length) motivos.push(`el diff toca un worker (BackgroundService/IHostedService): ${workers.slice(0, 3).join(', ')}`);
+      if (ilegibles.length) motivos.push(`no pude leer ${ilegibles.length} archivo(s) de código del diff (ilegibles o de más de 20 MB): se invoca`);
+      preguntas.worker = { respuesta: workers.length > 0, detalle: workers.length ? workers.slice(0, 5).join(', ') : `ningún archivo de código del diff ni de la corrida (${tocados.length}) es un worker` };
+      if (workers.length) motivos.push(`el diff toca un worker (un proceso de fondo: servicio, cola o tarea programada): ${workers.slice(0, 3).join(', ')}`);
     }
   }
 
