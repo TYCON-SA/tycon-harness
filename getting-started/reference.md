@@ -166,7 +166,7 @@ and answer `y`.
 
 `install` asks what it cannot decide on its own: the profile, which integrations to turn on, and whether you use the
 stack pack in all your repos. It asks only once, on the first install with a terminal: with the profile already set (by
-its variable or in `~/.claude/tycon.json`), with `--yes`, or over an existing install it asks nothing, and at the end it
+its variable or in `~/.tycon/config.json`), with `--yes`, or over an existing install it asks nothing, and at the end it
 says how to change the profile or the integrations. All three can also be answered with options:
 `--profile minimal|full`, `--integrations <list|none>` and `--packs all|none`.
 
@@ -279,12 +279,12 @@ files in repos, and there are two ways to change it:
 
 | Where | What it holds | How it changes |
 |---|---|---|
-| Your machine: `~/.claude/tycon.json`, the `TYCON_…` variables and `~/.tycon/config.json` | what is personal (paths, the Telegram chat, read permissions) and your preferences (optional connections, update channel and policy, minimal or full install, how the agent answers) | you change it, without a pull request; it is never versioned |
+| Your machine: `~/.tycon/config.json` (on a machine not yet moved, `~/.claude/tycon.json`) and the `TYCON_…` variables | what is personal (paths, the Telegram chat, read permissions) and your preferences (optional connections, update channel and policy, minimal or full install, how the agent answers) | you change it, without a pull request; it is never versioned |
 | The team repo: `team-profile.json`, `team-repos.json`, `skills/` and `packs/` | what applies to every machine: optional connections, updates, minimal or full install, the reviewers for the team's stack, how the agent answers, where each repo lives, which model each job uses | a pull request, by hand or from the site; it reaches each machine with its next update |
 | The operations repo: `operations.json` | who gets the nightly notices, who reviews, the channel of the morning notice, who signs in to the site | a pull request, by hand or from the site; the nightly jobs and the site read it, never the machines |
 | The site | no configuration of its own: it reads both repos and proposes the changes | — |
 
-**What your machine can override.** For almost everything the order is `TYCON_…` variable › `~/.claude/tycon.json` ›
+**What your machine can override.** For almost everything the order is `TYCON_…` variable › `~/.tycon/config.json` ›
 team repo (`team-profile.json`). So your machine can turn off, for itself only, a connection the team turns on, or
 stay on `ask` while the team says `auto`. One key belongs to the team when its `team-profile.json` declares it: in
 `packs.default` the team wins over your file and only `TYCON_PACKS_DEFAULT` overrides it. What is personal cannot go in the team repo: the
@@ -294,7 +294,7 @@ your file but not used.
 
 ### Configure your machine without a site or a team
 
-A solo dev needs no repos and no site: their configuration lives in `~/.claude/tycon.json`, and `tycon-config.js` reads
+A solo dev needs no repos and no site: their configuration lives in `~/.tycon/config.json`, and `tycon-config.js` reads
 and writes it.
 
 ```bash
@@ -358,7 +358,7 @@ pass `--profile`.
   terminal, and the one against committing a story without the evidence it asks for), the three blocks that change how the assistant answers in all your projects (in Spanish,
   conclusion first, with a length cap), the two `settings.json` settings, the git hooks and the background tasks.
 
-You choose with `--profile minimal` or `--profile full`, with `install.profile` in `~/.claude/tycon.json`, or with the
+You choose with `--profile minimal` or `--profile full`, with `install.profile` in `~/.tycon/config.json`, or with the
 `TYCON_INSTALL_PROFILE` variable. Switching from one to the other removes or restores what applies, with a backup
 first. In `minimal`, the other brakes still turn on with their variable set to `1` (`TYCON_TEST_SCOPE_GUARD=1`), and
 the destructive-commands brake turns off only with `TYCON_SAFETY_GUARD=0`.
@@ -392,7 +392,7 @@ every update, with nothing to do.
 
 **Your organization turns them on**: `packs.default` in the team repo (or in the site's Configuration tab, Packs
 section). It takes `all`, `none` or a list of names. Your machine can set its own value (`TYCON_PACKS_DEFAULT`, or
-`packs.default` in `~/.claude/tycon.json`) when the team does not set one. A product repo can narrow that list with
+`packs.default` in `~/.tycon/config.json`) when the team does not set one. A product repo can narrow that list with
 `packs:` in its `.tycon/advisors.yaml`, not add to it.
 
 A repo that asks for a pack your machine does not have stops the workflow (exit 2) with this message (the message is in
@@ -408,12 +408,12 @@ If you see it, the pack did not arrive with what your team brings: update with
 ## What is optional
 
 The optional connections ("integrations" in the configuration), all **off** by default. Each one is turned on with a
-key in `~/.claude/tycon.json` or with its variable; `node ~/.claude/tycon-harness/scripts/lib/tycon-config.js explain` shows each value and where it came
+key in `~/.tycon/config.json` or with its variable; `node ~/.claude/tycon-harness/scripts/lib/tycon-config.js explain` shows each value and where it came
 from.
 
 | Connection | What it does | How to turn it on |
 |---|---|---|
-| `ado` | Azure DevOps: work items for stories, pull request and pipeline (job) checks | `ado.org` in `~/.claude/tycon.json`, or `TYCON_ADO_ORG` |
+| `ado` | Azure DevOps: work items for stories, pull request and pipeline (job) checks | `ado.org` in `~/.tycon/config.json`, or `TYCON_ADO_ORG` |
 | `integrations.<tool>` (the old one) | the old key of the time-tracking tool: the tool is picked with `integrations.timeTracking` (see [guides/integrations/](../guides/integrations/)) | `integrations.timeTracking`: `none` or the name of a time-tracking integration, or `TYCON_TIME_TRACKING` |
 | `engram` | engram persistent memory: sync on commit and a daily check | `integrations.engram: true`, or `TYCON_ENGRAM=1` |
 | `codegraph` | CodeGraph code index for the agents (informative: you install CodeGraph yourself) | `integrations.codegraph: true`, or `TYCON_CODEGRAPH=1` |
@@ -422,7 +422,7 @@ from.
 | `claude` | plugs Claude Code (hooks, settings, the index import) | `integrations.claude: true` or `"detect"`, or `TYCON_CLAUDE=1` |
 | `nightly` | notices from your organization's nightly jobs (dashboard, dependencies, retrospectives), which run from its operations repo: see [For teams](../README.md#for-teams) | `integrations.nightly: true`, or `TYCON_NIGHTLY=1` |
 | `instincts` | the instinct recorder: one sanitized line per tool used, to find what the team keeps repeating; your team profile turns it on | `integrations.instincts: true` in the team profile, or `TYCON_INSTINCTS=1` to try it on one machine (`TYCON_INSTINCTS=0` turns it off) |
-| `telegram` | progress notices to a Telegram chat | `telegram.chat_id` in `~/.claude/tycon.json`, or `TYCON_TELEGRAM_CHAT_ID` |
+| `telegram` | progress notices to a Telegram chat | `telegram.chat_id` in `~/.tycon/config.json`, or `TYCON_TELEGRAM_CHAT_ID` |
 
 **The Codex side**: the same harness under Codex, translated and deployed automatically. It needs `codex` on the PATH
 and logged in, and `TYCON_CODEX=1`. Details in [INSTALL.md](../INSTALL.md).
@@ -568,11 +568,12 @@ registry); git, Python and CA certificates (Debian's package repository); the sa
 **Where a switch goes**: export the `TYCON_…` variable in the shell you open Claude Code from and, in addition, write
 it under `env` in `~/.claude/settings.json`. Use both places: the VS Code extension may not see what your shell startup
 file exports, and `harness.js` run from a terminal does not read `env`. Switches that turn off something the installer
-registers take effect from the next session. `~/.claude/tycon.json` holds the optional connections, the update policy and the
+registers take effect from the next session. `~/.tycon/config.json` (on a machine not yet moved, `~/.claude/tycon.json`)
+holds the optional connections, the update policy and the
 packs, not those variables.
 
 **Removing it**: `harness.js uninstall` removes only what the mechanism recorded. It leaves the clone,
-`~/.claude/tycon.json`, the backup copies in `~/.tycon/backups/` and the state folder `~/.tycon/state/`, the third-party skills
+`~/.tycon/config.json`, the backup copies in `~/.tycon/backups/` and the state folder `~/.tycon/state/`, the third-party skills
 already downloaded, and what the hooks kept (`~/.claude/response-style/`, `~/.claude/blocking-meter/`,
 `~/.claude/lectura-grande/` and `~/.claude/safety-guard.log`); it lists them when it runs. It also removes `cleanupPeriodDays: 365` if it still has that value: Claude Code goes back to its
 default retention and deletes older conversations; to keep them, write that key yourself before uninstalling.
@@ -636,7 +637,7 @@ node ~/.claude/tycon-harness/scripts/setup/harness.js uninstall --yes
 ```
 
 The first one shows what it would remove, and changes nothing. The second one removes only what the installer recorded
-(hooks, links, blocks, background tasks) and says what it leaves: your `~/.claude/tycon.json`, your repos and anything
+(hooks, links, blocks, background tasks) and says what it leaves: your `~/.tycon/config.json`, your repos and anything
 of yours stay untouched. `--tool claude` or `--tool codex` unplugs only that tool and keeps the harness.
 
 ## How it updates
@@ -648,7 +649,7 @@ of yours stay untouched. `--tool claude` or `--tool codex` unplugs only that too
 - **Channel**: `stable` by default. See or set it with
   `node ~/.claude/tycon-harness/scripts/setup/harness.js channel [latest|stable]`, or with `TYCON_UPDATE_CHANNEL`.
 - **Policy**: `ask` by default (it tells you and waits); `auto` applies on its own. Set it with `TYCON_UPDATE_APPLY` or
-  `update.apply` in `~/.claude/tycon.json`. Choosing `latest` together with `auto` asks you to confirm: you get every
+  `update.apply` in `~/.tycon/config.json`. Choosing `latest` together with `auto` asks you to confirm: you get every
   change that lands on `main`, within minutes, with no review of yours. If your team profile sets `auto`, the profile
   wins: neither the machine, the variable nor `TYCON_UPDATE=0` changes it, and `doctor` says which value went unused.
 - **By hand**: `harness.js update --check` says whether there is a new version; `npx @tyconsa/harness@latest` applies it (it asks first);
