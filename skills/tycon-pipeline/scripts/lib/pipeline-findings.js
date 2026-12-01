@@ -465,7 +465,7 @@ function normalizeFindingRecord(raw, warnings, ctx) {
       + 'el firmante se elige de los que corrieron, no se escribe libre.',
     );
   }
-  return {
+  const record = {
     rule_id: ruleId,
     severity,
     advisor: firmante.advisor,
@@ -490,6 +490,10 @@ function normalizeFindingRecord(raw, warnings, ctx) {
     // coteja contra lo que marcó el revisor (lib/reported-criticals.js → aplicarPreexistentes)
     ...(disposition === 'deferred' && String(raw.deuda || '').trim() === 'preexistente' ? { deuda: 'preexistente' } : {}),
   };
+  // si el revisor dio un `line` que no se pudo usar (texto, negativo), el cotejo de lo preexistente no le cree al renglón
+  // pegado a la ruta (lib/preexisting-scope.js). No se escribe en findings.json: sólo viaja con el hallazgo en memoria
+  if (raw.line !== undefined && raw.line !== null && record.line === undefined) Object.defineProperty(record, 'lineaDescartada', { value: true });
+  return record;
 }
 
 // write-findings: escribe (validado) el findings.json del paso de hallazgos en el run dir. Input via --findings

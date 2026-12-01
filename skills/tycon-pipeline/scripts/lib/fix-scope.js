@@ -37,11 +37,14 @@ function lineasDelArreglo(r, rel) {
   const d = spawnSync('git', ['-C', r.repo, 'diff', '-U0', '--no-color', r.desde, r.hasta, '--', rel], { encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
   if (d.status !== 0) return null;
   const rangos = [];
-  for (const m of String(d.stdout).matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
-    const desde = Number(m[1]);
-    const n = m[2] === undefined ? 1 : Number(m[2]);
-    // un borrado puro (n = 0) toca el renglón donde estaba
-    rangos.push([desde, desde + Math.max(n, 1) - 1]);
+  for (const m of String(d.stdout).matchAll(/^@@ -\d+(?:,(\d+))? \+(\d+)(?:,(\d+))? @@/gm)) {
+    const quitados = m[1] === undefined ? 1 : Number(m[1]);
+    const desde = Number(m[2]);
+    const n = m[3] === undefined ? 1 : Number(m[3]);
+    // lo que el cambio tocó del lado nuevo y, si borró algo, también el renglón de abajo, que quedó donde estaba lo
+    // borrado (si borra una guarda, el hallazgo cae ahí). Un borrado puro (n = 0) cuenta además el de arriba (`desde`)
+    if (n === 0) rangos.push([desde, desde + 1]);
+    else rangos.push([desde, desde + n - (quitados > n ? 0 : 1)]);
   }
   return { cambio: rangos.length > 0, rangos };
 }

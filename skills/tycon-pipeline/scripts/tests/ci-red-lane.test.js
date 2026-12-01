@@ -346,3 +346,24 @@ test('Findings_OutsideFix_Deferred (T22) @story-8.322 @ac-19 @ac-20 @ac-21', (t)
   assert.strictEqual(fixScope.alcanceDelArreglo({ stateDir: casa, sid: 's1', story: '7.7' }), null);
   assert.strictEqual(fixScope.estaFuera(h({ file: 'src/b.js' }), { iter: 2, repos: [{ repo, desde: 'f'.repeat(40), hasta: ahora }] }), false);
 });
+
+// 🔴 Falla con: un borrado que sólo cuenta el renglón de arriba. Si el arreglo borra una guarda, el hallazgo cae en el
+// renglón que quedó donde estaba (el de abajo): ése lo tocó el arreglo, y no puede ir a seguimiento como «fuera»
+test('Findings_OutsideFix_DeletionCountsBothNeighbours @story-8.322 @ac-19', (t) => {
+  const repo = tmp(t, 'arreglo-borrado-');
+  spawnSync('git', ['init', '-q', '-b', 'main', repo]);
+  escribir(repo, 'src/a.js', ['uno', 'guarda', 'tres', 'cuatro', 'cinco', 'seis'].join('\n') + '\n');
+  const antes = sello(repo);
+  escribir(repo, 'src/a.js', ['uno', 'tres', 'cuatro', 'cinco', 'seis'].join('\n') + '\n');
+  const ahora = sello(repo);
+  const alcance = { iter: 2, repos: [{ repo, desde: antes, hasta: ahora }] };
+  const h = (line) => ({ rule_id: 'X-W1', severity: 'WARNING', advisor: 'r', disposition: 'open', reason: 'x', iter: 2, file: 'src/a.js', line });
+  assert.strictEqual(fixScope.estaFuera(h(1), alcance), false, 'arriba del borrado');
+  assert.strictEqual(fixScope.estaFuera(h(2), alcance), false, 'abajo del borrado: donde estaba la guarda');
+  assert.strictEqual(fixScope.estaFuera(h(4), alcance), true, 'lejos del borrado');
+  // un cambio que además borra (`@@ -1,2 +1 @@`): cambia el renglón 1 y borra la guarda del 2
+  escribir(repo, 'src/a.js', ['UNO', 'tres', 'cuatro', 'cinco', 'seis'].join('\n') + '\n');
+  const cambioYBorrado = { iter: 2, repos: [{ repo, desde: antes, hasta: sello(repo) }] };
+  assert.strictEqual(fixScope.estaFuera(h(2), cambioYBorrado), false, 'abajo de un cambio que borró: donde estaba la guarda');
+  assert.strictEqual(fixScope.estaFuera(h(3), cambioYBorrado), true);
+});

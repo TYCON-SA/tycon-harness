@@ -1446,6 +1446,60 @@ test('Preexistentes_ContraElDiff — la marca vale sólo fuera de lo que cambió
   assert.match(out(w), /lo cambió la historia|no estaba en la base/);
 });
 
+// 🔴 Falla con: un renglón que llega pegado a la ruta («viejo.js:2», como lo escriben los revisores): sin leerlo, el
+// hallazgo queda sin renglón (o en un archivo «que no estaba en la base») y, abierto, pide otra vuelta. El hallazgo
+// queda escrito como vino: las constancias y las exenciones lo reconocen por su ruta
+test('Preexistentes_RenglonEnLaRuta_SeLee — «viejo.js:2» se coteja como el renglón 2; el 0 y uno distinto no valen', () => {
+  const l = labConBase();
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), []), [{ rule: 'SEC-W2', count: 8 }]));
+  const w = l.writeFindings([PRE('viejo.js:2', null), PRE('viejo.js:2', 2), PRE('viejo.js:5:12', null), PRE('viejo.js:0', null),
+    { ...PRE('viejo.js', null), line: 0 }, PRE('viejo.js:2', 3), PRE('viejo.js:999', null), { ...PRE('viejo.js:2', null), line: '5' }]);
+  assert.equal(w.status, 0, out(w));
+  const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
+  assert.deepEqual(escrito.map((f) => [f.file, f.line === undefined ? null : f.line, f.disposition]), [
+    ['viejo.js:2', null, 'deferred'],
+    ['viejo.js:2', 2, 'deferred'], // la ruta con el mismo renglón que `line`
+    ['viejo.js:5:12', null, 'open'], // el renglón que cambió la historia, aunque traiga la columna
+    ['viejo.js:0', null, 'open'], // el renglón 0 no existe: sin renglón, en un archivo que cambió
+    ['viejo.js', 0, 'open'],
+    ['viejo.js:2', 3, 'open'], // dos renglones distintos: no se cree ninguno
+    ['viejo.js:999', null, 'open'], // más allá del final: ese renglón no existe
+    ['viejo.js:2', null, 'open'], // el revisor dio line «5» (texto, se descarta): no se le cree al 2 de la ruta
+  ]);
+});
+
+// 🔴 Falla con: un borrado puro que sólo cuenta el renglón de arriba. Si la historia borra una guarda, el hallazgo cae
+// en el renglón que quedó donde estaba la guarda (el de abajo): ése también lo cambió la historia
+test('Preexistentes_RenglonBorrado_CuentaElDeArribaYElDeAbajo — lo que quedó donde estaba la guarda no es preexistente', () => {
+  const l = labConBase();
+  // la historia además borra «dos» (el renglón 2 de la base): quedan uno, tres, cuatro, CINCO NUEVO, seis
+  fs.writeFileSync(path.join(l.repo, 'viejo.js'), ['uno', 'tres', 'cuatro', 'CINCO NUEVO', 'seis'].map((x) => `// ${x}`).join('\n') + '\n');
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), []), [{ rule: 'SEC-W2', count: 3 }]));
+  const w = l.writeFindings([PRE('viejo.js', 1), PRE('viejo.js', 2), PRE('viejo.js', 3)]);
+  assert.equal(w.status, 0, out(w));
+  const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
+  assert.deepEqual(escrito.map((f) => [f.line, f.disposition]), [
+    [1, 'open'], // arriba del borrado
+    [2, 'open'], // abajo del borrado: donde estaba la guarda
+    [3, 'deferred'], // lejos del borrado y del cambio
+  ]);
+});
+
+// 🔴 Falla con: el renglón de abajo contado sólo en un borrado puro. Un cambio que además borra (`@@ -1,2 +1 @@`:
+// cambia el renglón 1 y borra la guarda del 2) deja el hallazgo en el renglón que quedó donde estaba la guarda
+test('Preexistentes_CambioQueBorra_CuentaElDeAbajo — abajo de un cambio que borró no es preexistente', () => {
+  const l = labConBase();
+  fs.writeFileSync(path.join(l.repo, 'viejo.js'), ['UNO', 'tres', 'cuatro', 'CINCO NUEVO', 'seis'].map((x) => `// ${x}`).join('\n') + '\n');
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), []), [{ rule: 'SEC-W2', count: 2 }]));
+  const w = l.writeFindings([PRE('viejo.js', 2), PRE('viejo.js', 3)]);
+  assert.equal(w.status, 0, out(w));
+  const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
+  assert.deepEqual(escrito.map((f) => [f.line, f.disposition]), [[2, 'open'], [3, 'deferred']]);
+});
+
 test('Preexistentes_SinBaseLegible_NoSeAcepta — sin una base que se pueda leer, todo cuenta como nuevo', () => {
   const l = labConBase();
   l.anotar(LANZADO(at(-100)));
