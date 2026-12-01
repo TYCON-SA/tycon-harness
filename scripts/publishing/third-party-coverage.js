@@ -168,7 +168,37 @@ function validateManifest(m) {
   // una entrada dentro de otra: el destino de una pisaría el de la otra
   const targets = (Array.isArray(m.third_party) ? m.third_party : []).map((e) => e && e.target).filter(nonEmpty);
   for (const a of targets) for (const b of targets) if (a !== b && isUnder(a, b)) errors.push(`${a}: está dentro de otra entrada (${b})`);
+  if (m.bmad7 !== undefined) validateBmad7(m.bmad7, m.origins || {}, errors);
   return errors;
+}
+
+/**
+ * El bloque `bmad7` (F18): la versión de BMAD 7 que trae el arnés para el piloto y sus carpetas, una por destino, del mismo
+ * origen y commit (`from`), fijada por árbol de git como toda entrada que se baja. Lo pone el paso de terceros sólo en
+ * las máquinas del piloto (scripts/lib/bmad-switch.js). Un destino puede llamarse como una de la 6: en esas máquinas la
+ * reemplaza.
+ */
+function validateBmad7(b, origins, errors) {
+  if (!b || typeof b !== 'object' || Array.isArray(b)) { errors.push('bmad7: tiene que ser un objeto { version, from, entries }'); return; }
+  if (typeof b.version !== 'string' || !/^7\.\d+\.\d+$/.test(b.version)) errors.push(`bmad7: el campo «version» tiene que ser una versión de la 7 (como 7.1.0), no ${JSON.stringify(b.version)}`);
+  const o = origins[b.from];
+  if (!o) errors.push(`bmad7: el campo «from» nombra ${JSON.stringify(b.from)}, que no está en origins`);
+  else {
+    if (!validOrigin(o.origin)) errors.push(`bmad7: el origen de «${b.from}» tiene que ser una URL con esquema, nunca una opción`);
+    if (!SHA.test(o.commit || '')) errors.push(`bmad7: el commit de «${b.from}» tiene que ser un sha de 40 hexadecimales`);
+    validateLicense('bmad7', o, errors);
+  }
+  if (!Array.isArray(b.entries) || !b.entries.length) { errors.push('bmad7: el campo «entries» tiene que ser una lista no vacía'); return; }
+  const vistos = new Set();
+  for (const e of b.entries) {
+    const t = e && e.target;
+    if (typeof t !== 'string' || !/^skills\/[a-z0-9][a-z0-9-]*$/.test(t)) { errors.push(`bmad7: ${JSON.stringify(t)}: el campo «target» tiene que ser una carpeta skills/<nombre>`); continue; }
+    if (vistos.has(t)) errors.push(`bmad7: ${t} está dos veces`);
+    vistos.add(t);
+    if (typeof e.path !== 'string' || !e.path || e.path.split('/').includes('..') || e.path.startsWith('/')) errors.push(`bmad7: ${t}: el campo «path» tiene que ser la carpeta dentro del origen, sin subir`);
+    if (!SHA.test(e.tree || '')) errors.push(`bmad7: ${t}: el campo «tree» tiene que ser el hash de árbol de git (40 hexadecimales)`);
+    if (!Array.isArray(e.omit)) errors.push(`bmad7: ${t}: el campo «omit» tiene que ser una lista (vacía si no hay)`);
+  }
 }
 
 /** La entrada con lo que hereda de su bloque de origins (origen, commit y licencia; la entrada pisa). */
@@ -201,6 +231,7 @@ function loadManifest(file = DEFAULT_MANIFEST) {
     own: m.own.map((o) => ({ ...o, re: globToRegex(o.glob) })),
     derived: m.derived,
     thirdParty: m.third_party.map((e) => resolveEntry(e, origins)),
+    bmad7: m.bmad7 ? { version: m.bmad7.version, entries: m.bmad7.entries.map((e) => resolveEntry({ ...e, from: m.bmad7.from, install: 'download' }, origins)) } : null,
   };
 }
 
@@ -294,6 +325,14 @@ function checkCoverage({ repo, manifest, skipContent = false }) {
       if (versioned) findings.push(`${e.target}: retiro incompleto — el retiro está hecho y todavía está versionado`);
       else toCheckIgnore.push(e.target);
       for (const l of e.links || []) if (files.some((f) => f.path === l)) findings.push(`${l}: retiro incompleto — el enlace de ${e.target} todavía está versionado`);
+    }
+  }
+  // las carpetas de la 7 del piloto: se ponen en algunas máquinas y nunca se versionan, como las de la 6 con el retiro hecho
+  if (manifest.bmad7 && manifest.retirement !== 'pending') {
+    for (const e of manifest.bmad7.entries) {
+      if (toCheckIgnore.includes(e.target) || manifest.thirdParty.some((x) => x.target === e.target)) continue;
+      if (versionedUnder(e.target)) findings.push(`${e.target}: la carpeta de BMAD 7 está versionada: la pone el paso de terceros`);
+      else toCheckIgnore.push(e.target);
     }
   }
   if (toCheckIgnore.length) {

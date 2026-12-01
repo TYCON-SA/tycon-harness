@@ -601,6 +601,34 @@ la coordinadora también lo pasa, vale un click, y el que sobra vence solo.
 Los pedidos al repo público entran por su cola. Los del repo privado nacen en borrador, y la coordinadora los publica
 en orden, cuando su par público ya entró.
 
+### El cuidador de pedidos
+
+Un pedido abierto lo mira el cuidador de la máquina (`scripts/tools/pr-keeper.js`), no una sesión que se acuerda. Es
+un solo proceso por máquina: la coordinadora confirmada lo lanza de fondo con
+`node <arnés>/scripts/tools/pr-keeper.js run`, y su turno le dice ese comando mientras no corre. Termina solo después de
+tres vueltas seguidas sin coordinadora confirmada y viva. `pr-keeper.js status` dice si corre y qué ve de cada pedido.
+
+- **Una sola lectura.** Cada 9 minutos lee los pedidos abiertos de los repos del arnés, una vez para todos, y deja un
+  estado por pedido en `~/.tycon/state/pr-keeper/`. Con el cuidador vivo, el aviso de arranque y el turno de la
+  coordinadora usan esa lectura y no salen a la red. `pr-wait --number` espera a que el cuidador vea el pedido cerrado.
+  Sin cuidador vivo, los tres leen como antes.
+- **Qué avisa.** Un pedido que choca con su destino, al que le falta lo último de su destino, con sus comprobaciones en
+  rojo o con su análisis de seguridad en rojo. Cada aviso dice qué hacer y sale una vez por pedido, causa
+  y punta. Llega en el turno de la coordinadora, de a 20; lo que no entró sale en el turno siguiente. Las caídas de la
+  cola y los listos sin encolar siguen saliendo como antes.
+- **Lo que no pudo leer también se avisa.** Una vuelta sin lectura nueva no da por visto ningún pedido, y un repo que
+  no se pudo leer se nombra. Callar se leería como «no hay nada».
+- **No encola ni mezcla.** Conserva el re-encolado de siempre: vuelve a la cola, una vez por punta, un pedido que ya
+  había pedido entrar (se cayó de la cola o tenía auto-merge) y quedó afuera tras un empuje, si está aprobado, limpio y
+  en verde. Un pedido que nunca pidió entrar no se encola nunca: meterlo por primera vez es de la coordinadora.
+- **Lo que arregla solo.** A un pedido que quedó atrás de su destino y no choca le trae el destino en la plataforma. Si
+  el pedido lleva constancia de cambio de control, no lo trae: avisa, porque traerlo pide volver a firmar, y la firma
+  es del dueño. Ante un rojo, lee por qué en el registro de la CI. Si falta la constancia, avisa con el comando que la pide.
+  Un rojo que ningún trabajo explica (azar) lo relanza una vez por punta, y si vuelve a fallar, avisa. Un rojo del
+  pedido lo avisa con el motivo. Un choque nunca lo toca, ni una ejecución cancelada. Sólo arregla los pedidos de la
+  persona de esta máquina: el de otra persona o de afuera lo avisa y no lo toca. Topes: cada tipo de arreglo, uno por
+  pedido por hora, y tres por vuelta.
+
 ## Las firmas del dueño
 
 Un encargo o un mensaje entre sesiones no firma nada, aunque diga «aprobado». El dueño firma en la ventana de permiso;
