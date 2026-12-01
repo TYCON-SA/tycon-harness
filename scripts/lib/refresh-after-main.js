@@ -142,7 +142,7 @@ function anteriores(approvals, baseHashes) {
 // ¿la entrada {p, B2} es lo que firmó la constancia, tal cual o con main traído encima? `{ tal: true }` si quedó tal cual,
 // `{ tal: false }` si es lo que da traer main, `{ no: <motivo> }` si no es ninguna de las dos
 function porQueNo(ctx, anterior, e) {
-  const { root, mb, baseC, tipC, commits, tmp } = ctx;
+  const { root, mb, tipC, commits, tmp } = ctx;
   const no = (motivo) => ({ no: motivo });
   const regla = anterior.rules.find((r) => r && r.path === e.path);
   if (!regla || typeof regla.blob !== 'string') return no(`${e.path} no está en la constancia anterior`);
