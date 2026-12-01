@@ -53,11 +53,23 @@ function binTrabado(dir) {
   return `${bin}${path.delimiter}${process.env.PATH}`;
 }
 
-/** Los procesos que lanzó el git falso y siguen vivos. */
+/**
+ * Los procesos que lanzó el git falso y siguen vivos. Un proceso recién cortado puede quedar un instante como zombi (en
+ * Linux, hasta que el proceso que lo heredó lo recoge): ya no corre, pero `kill(pid, 0)` lo sigue viendo. No cuenta como
+ * vivo, y se espera hasta 2 s a que los demás terminen de irse antes de decir que quedan.
+ */
 function vivos(dir) {
   let pids = [];
   try { pids = fs.readFileSync(path.join(dir, 'bin-trabado', 'pids'), 'utf8').split('\n').filter(Boolean).map(Number); } catch (_) { return []; }
-  return pids.filter((pid) => { try { process.kill(pid, 0); return true; } catch (_) { return false; } });
+  const zombi = (pid) => { try { return /^\d+ \(.*\) Z /.test(fs.readFileSync(`/proc/${pid}/stat`, 'utf8')); } catch (_) { return false; } };
+  const corre = (pid) => { try { process.kill(pid, 0); } catch (_) { return false; } return !zombi(pid); };
+  const hasta = Date.now() + 2000;
+  let quedan = pids.filter(corre);
+  while (quedan.length && Date.now() < hasta) {
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    quedan = quedan.filter(corre);
+  }
+  return quedan;
 }
 
 /**
