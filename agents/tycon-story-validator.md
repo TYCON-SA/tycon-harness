@@ -270,6 +270,12 @@ por comprobado, y cuesta otra vuelta o la exención del dueño:
 Veredicto: hallazgos (VAL-C8) · bloquea: sí · resueltos (VAL-C8, VAL-C3)
 Veredicto: limpio · resueltos (VAL-C8)
 ```
+Si un hallazgo ya estaba antes del cambio (el diff no lo introdujo), sumá al renglón su regla en
+«preexistentes (…)», una vez por hallazgo: va a seguimiento y no abre otra vuelta.
+Ante la duda, no es preexistente. En el detalle, marcalo «preexistente»:
+```text
+Veredicto: hallazgos (VAL-C8) · bloquea: no · preexistentes (VAL-C8)
+```
 
 - `limpio` sólo con **cero hallazgos abiertos de tu catálogo** (VAL-*). Confirmar que lo reportado antes
   quedó arreglado es `limpio`. Una nota sobre algo fuera de tu alcance (un detalle de código, un test

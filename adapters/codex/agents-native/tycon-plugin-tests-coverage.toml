@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-plugin-tests-coverage.md
-# source_sha256: 53edaf38e972cfff1346e538bec56e7c1255623394d99c3200c2ac92674aacdb
+# source_sha256: 0be56f6e5424797bd2d1cc35c8048291be6e472f6b806e4adcc28eaa97db4154
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-plugin-tests-coverage.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-plugin-tests-coverage").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -183,6 +183,12 @@ Tu reporte final se estructura SIEMPRE así:
    ```text
    Veredicto: hallazgos (SEC-C1) · bloquea: sí · resueltos (SEC-C1, SEC-C3)
    Veredicto: limpio · resueltos (SEC-C1)
+   ```
+   Si un hallazgo ya estaba antes del cambio (el diff no lo introdujo), sumá al renglón su regla en
+   «preexistentes (…)», una vez por hallazgo: va a seguimiento y no abre otra vuelta.
+   Ante la duda, no es preexistente. En el detalle, marcalo «preexistente»:
+   ```text
+   Veredicto: hallazgos (SEC-C1, SEC-W2) · bloquea: no · preexistentes (SEC-C1, SEC-W2)
    ```
 
 **Tope duro: 1000 caracteres de prosa** (600 si el prompt no pide lo contrario). Sin hallazgos:

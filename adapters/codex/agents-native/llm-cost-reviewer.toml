@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/llm-cost-reviewer.md
-# source_sha256: 8a9c8245405586cfdd02368b97a667360fd8b153fa1c91e1b15b9e5966622364
+# source_sha256: 4c888a0654104bdd78bd73ef439a3aac5e1d691fc5fd8f7299f9cf379abc8963
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/llm-cost-reviewer.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "llm-cost-reviewer").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -131,6 +131,12 @@ por comprobado, y cuesta otra vuelta o la exención del dueño:
 ```text
 Veredicto: hallazgos (LLMCOST-C1) · bloquea: sí · resueltos (LLMCOST-C1, LLMCOST-C2)
 Veredicto: limpio · resueltos (LLMCOST-C1)
+```
+Si un hallazgo ya estaba antes del cambio (el diff no lo introdujo), sumá al renglón su regla en
+«preexistentes (…)», una vez por hallazgo: va a seguimiento y no abre otra vuelta.
+Ante la duda, no es preexistente. En el detalle, marcalo «preexistente»:
+```text
+Veredicto: hallazgos (LLMCOST-C1) · bloquea: no · preexistentes (LLMCOST-C1)
 ```
 
 Lo lee el arnés: anota cada regla crítica con cuántas veces la reportaste, y no deja cerrar la historia si los hallazgos

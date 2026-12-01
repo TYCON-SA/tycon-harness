@@ -838,7 +838,7 @@ be, to copy it and open the request by hand.
 - **Which model each level is, by provider**: below the job tables, one
   table per provider (Anthropic, OpenAI, Ollama, Cursor) with one row per level (`models.providers.<provider>.<level>`).
   Jobs still choose a level; this table says which model that level is in each provider, and each machine uses its
-  provider's table (`models.provider` in `~/.claude/tycon.json`, or `TYCON_MODEL_PROVIDER`; undeclared, Codex is OpenAI
+  provider's table (`models.provider` in `~/.tycon/config.json`, or `TYCON_MODEL_PROVIDER`; undeclared, Codex is OpenAI
   and everything else Anthropic). Anthropic's is fixed: each level is its alias. OpenAI's comes with today's models.
   Ollama's and Cursor's start as «the dev's» (`inherit`): with no model loaded, each dev keeps their own. Cursor's is
   saved but not applied yet. Below each table, the provider's **allowed models list** (`models.allowed`,

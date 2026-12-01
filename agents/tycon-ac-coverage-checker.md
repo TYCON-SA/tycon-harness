@@ -276,6 +276,12 @@ Tu reporte final se estructura SIEMPRE así:
    Veredicto: hallazgos (SEC-C1) · bloquea: sí · resueltos (SEC-C1, SEC-C3)
    Veredicto: limpio · resueltos (SEC-C1)
    ```
+   Si un hallazgo ya estaba antes del cambio (el diff no lo introdujo), sumá al renglón su regla en
+   «preexistentes (…)», una vez por hallazgo: va a seguimiento y no abre otra vuelta.
+   Ante la duda, no es preexistente. En el detalle, marcalo «preexistente»:
+   ```text
+   Veredicto: hallazgos (SEC-C1, SEC-W2) · bloquea: no · preexistentes (SEC-C1, SEC-W2)
+   ```
 
 **Tope duro: 1000 caracteres de prosa** (600 si el prompt no pide lo contrario). Sin hallazgos:
 `Limpio, 0 hallazgos.` y nada más — enumerar todo lo que revisaste y salió bien es el modo más común de

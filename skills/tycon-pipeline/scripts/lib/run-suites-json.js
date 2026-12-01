@@ -885,12 +885,29 @@ function main(argv, env = process.env) {
       }
     }
   }
+  // Una corrida liviana (sin turno ni portón) se anota mientras corre, si la máquina tiene coordinadora: la espera de
+  // suite que anotó su sesión («que termine mi suite») no la deja en la fila de la coordinadora. No poder anotarla no
+  // frena nada: la fila la vería esperando, como antes.
+  let lightTurn = null;
+  if (!turn && !gateTurn && !env.TYCON_GATE_PROCESS) {
+    for (const m of [path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tools', 'heavy-turn.js'), path.join(repo, 'scripts', 'tools', 'heavy-turn.js')]) {
+      if (!fs.existsSync(m)) continue;
+      try {
+        const x = require(m);
+        if (typeof x.lightStarted !== 'function') continue;
+        const l = x.lightStarted({ env, what: `${count} suites de ${path.basename(process.cwd())}` });
+        if (l && l.file) lightTurn = x;
+      } catch (_) { /* sin anotarla, la fila la ve esperando: no frena */ }
+      break;
+    }
+  }
   // con el turno ya tomado: un portón que no arranca no deja aviso ni dice su hora de fin
   const slowGate = avisarSiLento({ env, repo, decision, maquina, items: [...parallel, ...exclusives], callado: anunciado });
   console.log(`[suites.json] ${suiteTimes.describeWorkers(decision, maquina)} · en paralelo: ${parallel.length} · solas al final: ${exclusives.length} · diferidas: ${resumen.deferred_suites.length}${portables ? ` · ${portables} portables con su HOME vacía, como en la CI` : ''}`);
   const releaseTurn = () => {
     if (turn) { try { turn.release({}); } catch (_) { /* vence con el proceso */ } turn = null; }
     if (gateTurn) { try { gateTurn.gateEnded({}); } catch (_) { /* se descarta con el proceso */ } gateTurn = null; }
+    if (lightTurn) { try { lightTurn.lightEnded({}); } catch (_) { /* se descarta con el proceso */ } lightTurn = null; }
     // el aviso de portón lento se va con la corrida; si queda, la coordinadora lo descarta por el proceso muerto
     if (slowGate) { try { fs.rmSync(slowGate, { force: true }); } catch (_) { /* nada */ } }
   };

@@ -11,8 +11,8 @@
  *
  * Con `--gate`, un freno niega con la respuesta que Codex documenta, en la salida estándar y saliendo con 0: no depende de
  * la consola. Niega si el gancho terminó con 2, y también si no pudo correr: sin el archivo, sin Git Bash, o si terminó con
- * algo que no es 0, 1 ni 2. El 1 se respeta: los frenos lo usan a propósito para «dejo pasar y aviso», y negarlo pararía un `git commit`
- * legítimo. Sin `--gate`, sin Git Bash avisa y sale 0: un gancho que no frena no tiene por qué parar a nadie.
+ * algo que no es 0, 1 ni 2. El 1 se respeta: en las dos herramientas deja pasar, y negarlo pararía un `git commit` legítimo.
+ * El aviso de un freno que deja pasar va en JSON con 0, y la salida estándar de un 0 pasa tal cual. Sin `--gate`, sin Git Bash avisa y sale 0: un gancho que no frena no tiene por qué parar a nadie.
  */
 const fs = require('fs');
 const path = require('path');

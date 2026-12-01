@@ -1,6 +1,7 @@
 'use strict';
 /**
- * slow-suites-goal.test.js — la meta de las suites lentas, contra su registro (`slow-suites-goal.json`).
+ * slow-suites-goal.test.js — la meta de las suites lentas, contra su registro (`slow-suites-goal.json` y, una suite por
+ * archivo, las bajadas de `slow-suites-goal/`).
  *
  * La suite completa del arnés tiene que tardar menos de 20 min de reloj en la Mac de quien mantiene. Las suites que se
  * bajan para llegar se bajan en su tiempo, no en lo que prueban: los mismos casos, cada uno rojo cuando se rompe lo que
@@ -16,12 +17,16 @@
  *   T21 Guia_TrabajadoresLentasYBase     — las dos guías: cuántas a la vez y por qué, las lentas, la base del portón
  *   T22 Lentas_NadaSeEscondio            — ni a la noche, ni salteado, ni tope menor, ni fuera de suites.json
  *   T30 Lentas_MedicionConCarga          — el antes y el después también en un día normal, con su carga
+ *   T31 Lentas_UnArchivoPorSuite         — cada suite bajada en su archivo, y dos pedidos con suites distintas no chocan
  *
  * 🔴 Falla con: un registro sin medir, un después sobre la meta sin lo que falta o sin la excepción del dueño, una meta
  *    de suite mal calculada, una suite con un caso de menos o renombrado (salvo el que el registro declara en
  *    `casos_renombrados`, con su historia y su motivo), un `skip`
  *    nuevo, un peso o un tope menor, o una suite que pasó a correr sólo cuando se la toca.
- * stable-data: no crea commits ni lee el reloj; de git sólo lee el propio clon (`show`, `cat-file -e` y `rev-parse`).
+ * Una bajada medida después de la medición de antes trae su propio `commit_antes`, el del público donde se midió su antes:
+ * sus casos, sus saltos y sus topes se comparan con ese commit, que tiene que ser un ancestro de HEAD.
+ * stable-data: no crea commits ni lee el reloj; de git sólo lee el propio clon (`show`, `cat-file -e`, `rev-parse` y
+ * `merge-base --is-ancestor`).
  * 0 deps (node:test). Lee git del propio clon; sin el commit de antes (un clon recortado, o el árbol armado del privado,
  * que no trae la historia del público), T19 y T22 lo dicen y no miden.
  */
@@ -30,12 +35,21 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { sinGitDelPadre } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const REGISTRO = path.join(__dirname, 'slow-suites-goal.json');
+// las bajadas, un archivo por suite (`<nombre de la suite>.json`, con la lista de sus bajadas): un pedido que baja una
+// suite suma o toca sólo el suyo, y dos pedidos con suites distintas no chocan en la cola
+const CARPETA = path.join(__dirname, 'slow-suites-goal');
 const META_RELOJ_S = 20 * 60;
 
-const registro = () => JSON.parse(fs.readFileSync(REGISTRO, 'utf8'));
+/** El registro con sus bajadas: las de la carpeta, por nombre de archivo y en el orden de cada uno. */
+const registro = () => {
+  const r = JSON.parse(fs.readFileSync(REGISTRO, 'utf8'));
+  const archivos = fs.existsSync(CARPETA) ? fs.readdirSync(CARPETA).filter((f) => f.endsWith('.json')).sort() : [];
+  return { ...r, bajadas: [...(r.bajadas || []), ...archivos.flatMap((f) => JSON.parse(fs.readFileSync(path.join(CARPETA, f), 'utf8')))] };
+};
 const git = (...a) => spawnSync('git', ['-C', ROOT, ...a], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 const enCommit = (commit, rel) => {
   const r = git('show', `${commit}:${rel}`);
@@ -51,6 +65,16 @@ function commitDisponible(t, commit) {
   t.skip(`NO MEDIDO: ${recortado ? 'clon recortado' : 'copia sin la historia del público'}, sin el commit de antes (${commit}). No es un verde.`);
   return false;
 }
+/**
+ * El commit contra el que se compara una bajada: el que declara en `commit_antes`, o el de la medición global. Ese commit
+ * propio tiene que ser un ancestro de HEAD: uno de otra rama no es el punto de partida de la suite.
+ */
+function commitAntesDe(r, b) {
+  if (b.commit_antes == null) return r.antes.commit;
+  assert.match(String(b.commit_antes), /^[0-9a-f]{40}$/, `${b.archivo}: commit_antes es un commit entero`);
+  return b.commit_antes;
+}
+const esAncestro = (commit) => git('merge-base', '--is-ancestor', commit, 'HEAD').status === 0;
 
 /** Los casos de una suite: los nombres de `test(`/`it(`/`describe(` en node:test; en bash, sus `T<n>` y lo que nombra `corre`. */
 function casos(archivo, texto) {
@@ -117,9 +141,11 @@ test('T18 Lentas_TablaCompletaEnElRegistro — las dos mediciones, las bajadas c
 test('T19 Lentas_MismosCasos — cada suite bajada tiene todos los casos del commit de antes (puede sumar)', (t) => {
   const r = registro();
   assert.ok(r.antes && r.bajadas.length > 0, 'el registro no está medido');
-  if (!commitDisponible(t, r.antes.commit)) return;
-  for (const b of r.bajadas) {
-    const antes = enCommit(r.antes.commit, b.archivo);
+  const bases = r.bajadas.map((b) => commitAntesDe(r, b));
+  for (const c of new Set([r.antes.commit, ...bases])) if (!commitDisponible(t, c)) return;
+  for (const [i, b] of r.bajadas.entries()) {
+    if (bases[i] !== r.antes.commit) assert.ok(esAncestro(bases[i]), `${b.archivo}: su commit_antes no es un ancestro de HEAD`);
+    const antes = enCommit(bases[i], b.archivo);
     assert.ok(antes !== null, `${b.archivo} no existía en el commit de antes`);
     const ahora = fs.readFileSync(path.join(ROOT, b.archivo), 'utf8');
     assert.ok(casos(b.archivo, antes).length > 0, `${b.archivo}: no encontré sus casos`);
@@ -170,21 +196,73 @@ test('T30 Lentas_MedicionConCarga — el antes y el después también en un día
   assert.equal(r.despues_con_carga.commit, r.despues.commit, 'y el después en el del después');
 });
 
+// 🔴 Falla con: las bajadas en una sola lista del registro, donde cada pedido que baja una suite suma su renglón al final
+//    del mismo lugar y choca con todos los demás en la cola; o un archivo de la carpeta que no lleva el nombre de su suite.
+test('T31 Lentas_UnArchivoPorSuite — cada suite bajada en su archivo, y dos pedidos con suites distintas no chocan', () => {
+  assert.ok(!('bajadas' in JSON.parse(fs.readFileSync(REGISTRO, 'utf8'))), 'las bajadas viven en la carpeta, una suite por archivo, no en la lista del registro');
+  // la carpeta sólo trae los archivos de las suites: un `.json.bak`, otra extensión o una subcarpeta no se leería y
+  // dejaría una bajada sin validar
+  const entradas = fs.readdirSync(CARPETA, { withFileTypes: true });
+  assert.deepEqual(entradas.filter((e) => !e.isFile() || !e.name.endsWith('.json')).map((e) => e.name), [], `${path.relative(ROOT, CARPETA)}: sólo archivos <suite>.json`);
+  const archivos = entradas.map((e) => e.name);
+  assert.ok(archivos.length > 0, `la carpeta ${path.relative(ROOT, CARPETA)} no tiene bajadas`);
+  for (const f of archivos) {
+    const lista = JSON.parse(fs.readFileSync(path.join(CARPETA, f), 'utf8'));
+    assert.ok(Array.isArray(lista) && lista.length > 0, `${f}: una lista con las bajadas de su suite`);
+    for (const b of lista) assert.equal(`${path.basename(String(b.archivo))}.json`, f, `${f}: trae una bajada de ${b.archivo}, que va en su propio archivo`);
+    // una suite por archivo: dos suites con el mismo nombre en carpetas distintas compartirían archivo y volverían a chocar
+    assert.equal(new Set(lista.map((b) => b.archivo)).size, 1, `${f}: dos suites distintas con el mismo nombre; renombrá una`);
+  }
+  // dos pedidos que bajan suites distintas, sobre el registro de hoy: cada uno suma su archivo y git los junta sin choque.
+  // El git del laboratorio va sin las variables de git del proceso que lo lanza: desde un gancho, en un worktree, harían
+  // que escriba en el repo de verdad.
+  const d = fs.mkdtempSync(path.join(require('os').tmpdir(), 'lentas-choque-'));
+  const env = sinGitDelPadre();
+  const g = (...a) => {
+    const r = spawnSync('git', ['-C', d, '-c', 'user.name=lab', '-c', 'user.email=lab@example.invalid', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8', env });
+    assert.equal(r.status, 0, `git ${a.join(' ')} en el laboratorio:\n${r.stdout}${r.stderr}`);
+    return r;
+  };
+  try {
+    g('init', '-q', '-b', 'main');
+    fs.copyFileSync(REGISTRO, path.join(d, 'slow-suites-goal.json'));
+    fs.cpSync(CARPETA, path.join(d, 'slow-suites-goal'), { recursive: true });
+    g('add', '-A'); g('commit', '-q', '-m', 'base');
+    const sumar = (rama, archivo) => {
+      g('checkout', '-q', '-b', rama, 'main');
+      const f = path.join(d, 'slow-suites-goal', `${path.basename(archivo)}.json`);
+      assert.ok(!fs.existsSync(f), `${path.basename(f)} ya existe en el registro: el laboratorio necesita una suite nueva`);
+      fs.writeFileSync(f, `${JSON.stringify([{ archivo, antes_s: 200, meta_s: 100, despues_s: 90 }], null, 2)}\n`);
+      g('add', '-A'); g('commit', '-q', '-m', rama);
+    };
+    sumar('a', 'scripts/tests/una-lenta.test.js');
+    sumar('b', 'scripts/tests/otra-lenta.test.sh');
+    g('checkout', '-q', 'a');
+    g('merge', '-q', '--no-edit', 'b');
+    assert.equal(fs.readdirSync(path.join(d, 'slow-suites-goal')).length, archivos.length + 2, 'la mezcla trae las dos suites nuevas');
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true });
+  }
+});
+
 test('T22 Lentas_NadaSeEscondio — ni a la noche, ni salteado, ni tope menor, ni fuera de suites.json', (t) => {
   const r = registro();
   assert.ok(r.antes && r.bajadas.length > 0, 'el registro no está medido');
-  if (!commitDisponible(t, r.antes.commit)) return;
+  const bases = r.bajadas.map((b) => commitAntesDe(r, b));
+  for (const c of new Set([r.antes.commit, ...bases])) if (!commitDisponible(t, c)) return;
   const leer = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
   const suitesAhora = JSON.parse(leer('scripts/tests/suites.json'));
-  const suitesAntes = JSON.parse(enCommit(r.antes.commit, 'scripts/tests/suites.json'));
   const pesadasAhora = leer('scripts/ci/heavy-suites.json');
-  const pesadasAntes = enCommit(r.antes.commit, 'scripts/ci/heavy-suites.json') || '';
   const pesosAhora = JSON.parse(leer('scripts/ci/suites-weights.json'));
-  const pesosAntes = JSON.parse(enCommit(r.antes.commit, 'scripts/ci/suites-weights.json'));
   const topePortables = (s) => Number((/TYCON_PORTABLE_CAP_MS \|\| (\d+)/.exec(s) || [])[1]);
   assert.ok(topePortables(leer('scripts/tests/portable-suites.test.sh')) >= topePortables(enCommit(r.antes.commit, 'scripts/tests/portable-suites.test.sh')),
     'el tope de las portables bajó');
-  for (const b of r.bajadas) {
+  for (const [i, b] of r.bajadas.entries()) {
+    const base = bases[i];
+    if (base !== r.antes.commit) assert.ok(esAncestro(base), `${b.archivo}: su commit_antes no es un ancestro de HEAD`);
+    const suitesAntes = JSON.parse(enCommit(base, 'scripts/tests/suites.json'));
+    const pesadasAntes = enCommit(base, 'scripts/ci/heavy-suites.json') || '';
+    const pesosAntes = JSON.parse(enCommit(base, 'scripts/ci/suites-weights.json'));
     const nombre = path.basename(b.archivo);
     const ahora = entradaDe(suitesAhora, b.archivo);
     const antes = entradaDe(suitesAntes, b.archivo);
@@ -195,7 +273,7 @@ test('T22 Lentas_NadaSeEscondio — ni a la noche, ni salteado, ni tope menor, n
     const pa = numerosDe(pesosAntes, nombre);
     const pn = numerosDe(pesosAhora, nombre);
     for (const [k, v] of pa) assert.ok(pn.has(k) && pn.get(k) >= v, `${b.archivo}: suites-weights.json ${k} bajó de ${v} a ${pn.get(k)}`);
-    const codigoAntes = enCommit(r.antes.commit, b.archivo);
+    const codigoAntes = enCommit(base, b.archivo);
     const codigoAhora = leer(b.archivo);
     assert.ok(saltos(codigoAhora) <= saltos(codigoAntes), `${b.archivo}: un caso salteado o pendiente nuevo`);
     const ta = topes(codigoAntes);

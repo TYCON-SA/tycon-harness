@@ -159,6 +159,8 @@ function promptFor({ advisor, contextFile, storyPath, repo, preamble, previous }
     `Revisá según tu procedimiento (${advisor}) lo que dice el context_file: la story y los archivos tocados. ` +
     'Devolvé el reporte con tu formato, cada hallazgo con su regla entre corchetes, y cerrá con el renglón de veredicto, ' +
     'solo, con la regla de cada hallazgo una vez por hallazgo: «Veredicto: limpio» o «Veredicto: hallazgos (SEC-C1, SEC-C1, SEC-W2) · bloquea: sí».' +
+    ' Si un hallazgo ya estaba antes del cambio (el diff no lo introdujo), sumá al renglón su regla en «preexistentes (…)», una vez por ' +
+    'hallazgo: va a seguimiento y no abre otra vuelta. Ante la duda, no es preexistente: «Veredicto: hallazgos (SEC-C1, SEC-W2) · bloquea: sí · preexistentes (SEC-W2)».' +
     (previous
       ? `\n\nTu reporte de la vuelta anterior está en ${previous}. Sumá al renglón los críticos de esa vuelta que confirmás `
         + 'arreglados, una vez por hallazgo, aunque hoy reportes otro con el mismo código: «Veredicto: hallazgos (SEC-C1) · bloquea: sí · '
@@ -393,4 +395,4 @@ async function run(o) {
   return { code: bad.length ? 1 : 0, launched: pending, skipped: [...done], results, reports_dir: reportsDir };
 }
 
-module.exports = { run, findCodex, sessionArgs, adversarialInFlight, killLeftovers, WINDOW, WINDOW_WITH_ADVERSARIAL, DEFAULT_TIMEOUT_MS };
+module.exports = { run, promptFor, findCodex, sessionArgs, adversarialInFlight, killLeftovers, WINDOW, WINDOW_WITH_ADVERSARIAL, DEFAULT_TIMEOUT_MS };

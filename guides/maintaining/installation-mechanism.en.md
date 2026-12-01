@@ -53,7 +53,7 @@ policy, leaves state, and starts from a fixed copy that does not live in the tre
 
 ## The policy: channel and application
 
-Two keys of the configuration (`scripts/lib/tycon-config.js`; variable › `~/.claude/tycon.json` › team profile › by
+Two keys of the configuration (`scripts/lib/tycon-config.js`; variable › `~/.tycon/config.json` › team profile › by
 default): `update.channel` (`latest` | `stable`, by default `stable`) and `update.apply` (`auto` | `ask`, by default `ask`).
 Variables: `TYCON_UPDATE_CHANNEL`, `TYCON_UPDATE_APPLY`, `TYCON_UPDATE=0` (fully off). The team profile brings
 `latest` + `auto`; without a profile (the public copy does not bring it) a machine stays on `stable` + `ask`. While the team installs
@@ -173,7 +173,7 @@ as it was, and `doctor` says it once, as data: «dos clones: en transición» (t
 `~/.claude/agent-skills` that is not a clone of agent-skills still warns, as always.
 
 **The key** is `update.skills_source` (`scripts/lib/tycon-config.js`; variable `TYCON_UPDATE_SKILLS_SOURCE` ›
-`~/.claude/tycon.json` › team profile › by default). It is `separate` (by default: each clone follows its repo) or
+`~/.tycon/config.json` › team profile › by default). It is `separate` (by default: each clone follows its repo) or
 `unified`. Another value is a policy error: `update` moves nothing and says so. The variable only counts for that
 command —a move made with it is undone in the next session—: to leave a machine re-pointed, the key goes in
 `tycon.json` or in the profile. And the machine's line beats the profile: a machine with `separate` in its `tycon.json` does not
@@ -212,7 +212,7 @@ to a tree from before the union: there the skills come from the other clone.
 
 ### How to go back
 
-Set `update.skills_source` to `separate` (in the profile, by pull request; or in a machine's `~/.claude/tycon.json`).
+Set `update.skills_source` to `separate` (in the profile, by pull request; or in a machine's `~/.tycon/config.json`).
 In its next session each machine goes back by itself: the old clone to its repo and to its earlier commit, showing everything; going and
 coming back leave the machine byte for byte as it was. If the old repo does not answer, it touches nothing and says so: that is why
 agent-skills is not disabled while a re-pointed machine remains. By hand:
@@ -364,10 +364,10 @@ Two profiles: `minimal` and `full`. What each one brings is said by `scripts/set
 entry); the rule: only in `full` goes what can stop, what changes how the assistant answers, what touches git
 outside the clone and what runs by itself in the background without belonging to an integration. What belongs to an integration that is on goes in both.
 
-- **The key**: `install.profile` in the harness's configuration (`TYCON_INSTALL_PROFILE` › `~/.claude/tycon.json` ›
+- **The key**: `install.profile` in the harness's configuration (`TYCON_INSTALL_PROFILE` › `~/.tycon/config.json` ›
   team profile). **No default value**: without choosing it behaves like `full`, which is the usual;
   `install` asks it in a first installation (§«The questions»). The team profile sets `full`. A value outside the list is BROKEN configuration, never `full`.
-  `tycon-config.js` exports `setKey`, the writer of `~/.claude/tycon.json`: it validates, writes atomically keeping the rest
+  `tycon-config.js` exports `setKey`, the writer of `~/.tycon/config.json`: it validates, writes atomically keeping the rest
   and warns if a variable beats it or if the installed production brake does not know the section.
 - **The applier** (`.sh` and `.ps1`) reads the profile once: in `minimal` it registers only the `minimal` hooks (seven: six that note and the destructive
   commands brake, plus those of each integration that is on) and removes the others with the reason «fuera del perfil minimal» (outside the minimal profile); the destructive
@@ -396,7 +396,7 @@ outside the clone and what runs by itself in the background without belonging to
 
 In a **first installation**, `install` asks what it cannot decide by itself, **before** the plan, and writes the
 answers only **after** consent (with `setKey`, before the applier). If the person says no, not even
-`~/.claude/tycon.json` is left. The text and the reading of each answer live in `scripts/setup/harness/questions.js`; when
+`~/.tycon/config.json` is left. The text and the reading of each answer live in `scripts/setup/harness/questions.js`; when
 it is asked, in `installQuestions` of `harness.js`. The same code on any system. (The questions are asked in Spanish.)
 
 - **The profile**, when nobody said it (neither `--profile`, nor `TYCON_INSTALL_PROFILE`, nor the file, nor the team
@@ -426,7 +426,7 @@ it is asked, in `installQuestions` of `harness.js`. The same code on any system.
   the four (and `--yes`) there is no question and no terminal is needed; without a terminal, what did not come by option is not
   written. An invalid value exits 2 with the valid ones; an option that contradicts its environment variable, 2 naming it.
 - **The plan's header** (and the close) say the profile, the integrations and the pack, each one with its origin
-  (`respuesta` (answer), the option, `~/.claude/tycon.json`, `perfil` (profile), the variable, `de fábrica` (factory)).
+  (`respuesta` (answer), the option, `~/.tycon/config.json`, `perfil` (profile), the variable, `de fábrica` (factory)).
 - **`node scripts/lib/tycon-config.js set <clave> <valor>`** (key, value): what used to be edited by hand, with `setKey` (a switch
   accepts `true`, `false`, `1` or `0`, and `integrations.codex` also `detect`); it says «before → after» and that it applies at the
   next startup or with `harness.js apply`. `channel` also writes through `setKey`: a single writer of the file.

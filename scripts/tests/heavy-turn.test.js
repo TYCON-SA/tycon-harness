@@ -543,6 +543,19 @@ test('HT18 BesidePass_SmallGate_Runs @story-8.286 @ac-1 — con un pase en vuelo
 });
 
 // 🔴 mutación: comparar con el corte de 100 deja correr al lado del pase un portón que dura dos pases.
+
+// 🔴 Falla con: una suite liviana (sin turno ni portón) no deja rastro, y la espera de suite que anotó su sesión la deja
+// en la fila de la coordinadora mientras corre.
+test('A335 HT LightRun_CuentaComoCorriendo_NoComoPorton: una suite liviana anotada está en runningSids mientras vive, no en los portones, y se borra al terminar', () => {
+  const m = toy();
+  const l = HT.lightStarted({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma' }, pid: process.pid, what: '12 suites de repo' });
+  assert.ok(l.file, l.error);
+  assert.ok(HT.runningSids({ state: stateDir(m.home) }).has('s-uma'));
+  assert.deepStrictEqual(HT.gatesRunning({ home: m.home }), []);
+  HT.lightEnded({ home: m.home, pid: process.pid });
+  assert.ok(!fs.existsSync(l.file));
+  assert.ok(!HT.runningSids({ state: stateDir(m.home) }).has('s-uma'));
+});
 test('HT19 BesidePass_MediumGate_Waits @story-8.286 @ac-2 — con un pase en vuelo, uno de 41 suites espera y dice por qué', () => {
   const m = toy();
   addSession(m, 's-ana', 'Ana');

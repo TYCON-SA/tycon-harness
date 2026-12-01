@@ -282,6 +282,14 @@
     "ganchos": [],
     "dentro_de": "skills/tycon-pipeline/scripts/hook-pre-edit.js"
   },
+  "on-bmad-migration-plan": {
+    "tipo": "exigencia",
+    "motivo": "Protege las historias de un repo del equipo: la migración de BMAD 6 a 7 reordena la carpeta de planificación y tycon-create-story deja de verlas. Sin su plan, la migración no avanza.",
+    "review_before": "2027-11-30",
+    "estado": "propuesta",
+    "ganchos": [],
+    "dentro_de": "skills/tycon-pipeline/scripts/hook-pre-edit.js"
+  },
   "on-deprecated-edit": {
     "tipo": "preferencia",
     "motivo": "Un estilo del repo: no editar código deprecado, sólo si el repo lo configuró para frenar.",
