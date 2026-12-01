@@ -259,15 +259,16 @@ test('T7 no nombra skills que BMAD 7 borró, y los menús optativos tienen su co
   }
 });
 
-test('T8 los textos que se publican no mandan a la skill de épicas de BMAD', () => {
-  // se recorre el árbol con fs, no con git: el árbol que arma la validación es una carpeta suelta, sin `.git`, y un
-  // archivo nuevo todavía sin agregar también cuenta. El freno de historias la sigue nombrando a propósito: la de BMAD 6
-  // se reparte hasta que llegue la 7, y la nuestra no escribe archivos de historia.
+// Los textos de `raiz` que nombran la skill de épicas de BMAD.
+// Se recorre el árbol con fs, no con git: el árbol que arma la validación es una carpeta suelta, sin `.git`, y un
+// archivo nuevo todavía sin agregar también cuenta. El freno de historias la sigue nombrando a propósito: la de BMAD 6
+// se reparte hasta que llegue la 7, y la nuestra no escribe archivos de historia.
+function nombranLaDeBmad(raiz) {
   const fuera = new Set(['skills/tycon-create-epics', 'scripts/publishing/third-party-skills.json', 'skills/tycon-pipeline/scripts/lib/story-skill-gate.js']);
   const hallados = [];
   const recorrer = (rel) => {
     if (fuera.has(rel) || /(^|\/)(tests|node_modules|fixtures|\.git)(\/|$)/.test(rel) || /^skills\/bmad-[^/]*$/.test(rel)) return;
-    const abs = path.join(RAIZ, rel);
+    const abs = path.join(raiz, rel);
     let st;
     // sin seguir enlaces: la HOME de prueba de la CI vive en `.advisors/` del clon y enlaza a las skills, entre ellas las de BMAD
     try { st = fs.lstatSync(abs); } catch (_) { return; }
@@ -278,8 +279,26 @@ test('T8 los textos que se publican no mandan a la skill de épicas de BMAD', ()
     if (texto.includes('bmad-create-epics-and-stories')) hallados.push(rel);
   };
   // todo el árbol menos las carpetas de trabajo; las skills de BMAD 6 (skills/bmad-*) son de terceros y se reparten tal cual
-  const publicadas = fs.readdirSync(RAIZ).filter((n) => !['.git', 'node_modules', '.claude', '.tycon', '.advisors'].includes(n));
+  const publicadas = fs.readdirSync(raiz).filter((n) => !['.git', 'node_modules', '.claude', '.tycon', '.advisors'].includes(n));
   for (const p of publicadas) recorrer(p);
+  // en el árbol armado de los nocturnos, sólo lo que viaja al público: las historias y notas del privado no se publican
+  const viaja = require(path.join(RAIZ, 'scripts', 'publishing', 'internal-history.js')).travels(raiz);
+  return hallados.filter((rel) => viaja(rel));
+}
+
+test('T8 los textos que se publican no mandan a la skill de épicas de BMAD', () => {
+  const hallados = nombranLaDeBmad(RAIZ);
   assert.ok(fs.existsSync(path.join(RAIZ, 'skills', 'tycon-create-story')), 'el recorrido tiene que estar mirando el árbol del arnés');
   assert.deepEqual(hallados, [], `textos que todavía nombran la skill de BMAD:\n${hallados.join('\n')}`);
+});
+
+test('T8b en el árbol armado, un texto sólo del privado que nombra la skill de BMAD no cuenta; uno del público sí', (t) => {
+  // 🔴 rojo: las historias y notas del privado (specs/, tasks/), que no se publican, ponían roja la noche
+  const { overlayLab } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'overlay-lab.js'));
+  const lab = overlayLab({
+    privado: { 'tasks/nota.md': 'bmad-create-epics-and-stories\n', 'specs/story-1.md': 'bmad-create-epics-and-stories\n' },
+    publico: { 'guides/g.md': 'bmad-create-epics-and-stories\n', 'guides/otra.md': 'nada\n' },
+  });
+  t.after(lab.cleanup);
+  assert.deepEqual(nombranLaDeBmad(lab.root), ['guides/g.md']);
 });

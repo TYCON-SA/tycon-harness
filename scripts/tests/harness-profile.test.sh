@@ -509,6 +509,7 @@ PY
     #     arrancar y al cerrar el turno: dos veces)
     #   tycon-pipeline/scripts/on-bash-write-after.js — mira después de un comando lo que escribió en lo protegido (8.320; antes,
     #     después y tras una falla: tres veces)
+    #   scripts/hooks/bmad-notice.js — avisa al arrancar si las skills de BMAD de la máquina no son las que reparte el arnés
     # «ruta=N»: registrado N veces (un hook en varios eventos); sin «=N», una.
     T40_ADDED=(scripts/hooks/public-push-guard.js scripts/hooks/owner-email-notice.js scripts/hooks/wait-notice.js=6
       scripts/hooks/session-collision-guard.js
@@ -523,7 +524,8 @@ PY
       scripts/hooks/hook-failures-notice.js tycon-pipeline/scripts/on-advisor-done.js
       scripts/hooks/temp-sweep.js scripts/hooks/agile-pass-turn.js scripts/hooks/provider-retry.js
       scripts/hooks/disk-notice.js tycon-pipeline/scripts/on-bash-write-after.js=3
-      tycon-pipeline/scripts/on-advisor-cap.js scripts/hooks/coordination-tasks-watch.js=2)
+      tycon-pipeline/scripts/on-advisor-cap.js scripts/hooks/coordination-tasks-watch.js=2
+      scripts/hooks/bmad-notice.js)
     t40_apart() { # t40_apart <settings> <salida> → aparta los declarados del settings (lo reescribe); en <salida>, los que no están UNA vez
       rm -f "$2"
       python3 - "$1" "$2" "${T40_ADDED[@]}" <<'PY'
