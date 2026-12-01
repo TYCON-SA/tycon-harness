@@ -6,6 +6,7 @@
  * `puntosDeOtrasCabeceras` dice dónde un bloque corre lo de después sin `;` (`if (true) then cp …`, `for x do …`, las
  * formas cortas de zsh), para las lecturas de `variantesConSeparador` (bash-gate-words.js). `tramosConSustituciones`
  * parte el comando sin cortar adentro de un `$(…)` (`rm $(: # x⏎) h.md`), para quien lee lo que se borra.
+ * `shellNoEjecuta` dice si un shell sólo revisa la sintaxis (`bash -n`), para quien lee los guiones que corre.
  */
 
 // detrás del cierre de una condición, lo que no es un comando: un separador, un cierre o un comentario (una redirección
@@ -185,4 +186,26 @@ function findsEnSustituciones(texto, absoluta) {
   return out;
 }
 
-module.exports = { cuerposDeHeredoc, findsEnSustituciones, puntosDeOtrasCabeceras, tramosConSustituciones, vaUnComando };
+/**
+ * ¿El shell sólo revisa la sintaxis y no corre nada? `-n` (solo o agrupado: `-en`) u `-o noexec`, antes del guion: lo
+ * que va después del guion son sus argumentos, y un `-n` ahí no cambia que el guion corra. `+n` lo vuelve a apagar.
+ */
+function shellNoEjecuta(words) {
+  let noejecuta = false;
+  for (let i = 1; i < words.length; i++) {
+    const w = words[i];
+    if (w === '--') break;
+    if (/^[+-][A-Za-z]*[oO]$/.test(w) || /^--(?:rcfile|init-file)$/.test(w)) {
+      if (/^[+-]o$/.test(w) && words[i + 1] === 'noexec') noejecuta = w[0] === '-';
+      if (/^-[A-Za-z]*n[A-Za-z]*[oO]$/.test(w)) noejecuta = true;
+      i++; continue;
+    }
+    if (/^-[A-Za-z]*n[A-Za-z]*$/.test(w)) { noejecuta = true; continue; }
+    if (/^\+[A-Za-z]*n[A-Za-z]*$/.test(w)) { noejecuta = false; continue; }
+    if (/^[+-]/.test(w)) continue;
+    break;
+  }
+  return noejecuta;
+}
+
+module.exports = { shellNoEjecuta, cuerposDeHeredoc, findsEnSustituciones, puntosDeOtrasCabeceras, tramosConSustituciones, vaUnComando };
