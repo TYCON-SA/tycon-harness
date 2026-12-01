@@ -1,6 +1,7 @@
 'use strict';
 /**
- * slow-suites-goal.test.js — la meta de las suites lentas, contra su registro (`slow-suites-goal.json`).
+ * slow-suites-goal.test.js — la meta de las suites lentas, contra su registro (`slow-suites-goal.json` y, una suite por
+ * archivo, las bajadas de `slow-suites-goal/`).
  *
  * La suite completa del arnés tiene que tardar menos de 20 min de reloj en la Mac de quien mantiene. Las suites que se
  * bajan para llegar se bajan en su tiempo, no en lo que prueban: los mismos casos, cada uno rojo cuando se rompe lo que
@@ -16,6 +17,7 @@
  *   T21 Guia_TrabajadoresLentasYBase     — las dos guías: cuántas a la vez y por qué, las lentas, la base del portón
  *   T22 Lentas_NadaSeEscondio            — ni a la noche, ni salteado, ni tope menor, ni fuera de suites.json
  *   T30 Lentas_MedicionConCarga          — el antes y el después también en un día normal, con su carga
+ *   T31 Lentas_UnArchivoPorSuite         — cada suite bajada en su archivo, y dos pedidos con suites distintas no chocan
  *
  * 🔴 Falla con: un registro sin medir, un después sobre la meta sin lo que falta o sin la excepción del dueño, una meta
  *    de suite mal calculada, una suite con un caso de menos o renombrado (salvo el que el registro declara en
@@ -33,9 +35,17 @@ const { spawnSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const REGISTRO = path.join(__dirname, 'slow-suites-goal.json');
+// las bajadas, un archivo por suite (`<nombre de la suite>.json`, con la lista de sus bajadas): un pedido que baja una
+// suite suma o toca sólo el suyo, y dos pedidos con suites distintas no chocan en la cola
+const CARPETA = path.join(__dirname, 'slow-suites-goal');
 const META_RELOJ_S = 20 * 60;
 
-const registro = () => JSON.parse(fs.readFileSync(REGISTRO, 'utf8'));
+/** El registro con sus bajadas: las de la carpeta, por nombre de archivo y en el orden de cada uno. */
+const registro = () => {
+  const r = JSON.parse(fs.readFileSync(REGISTRO, 'utf8'));
+  const archivos = fs.existsSync(CARPETA) ? fs.readdirSync(CARPETA).filter((f) => f.endsWith('.json')).sort() : [];
+  return { ...r, bajadas: [...(r.bajadas || []), ...archivos.flatMap((f) => JSON.parse(fs.readFileSync(path.join(CARPETA, f), 'utf8')))] };
+};
 const git = (...a) => spawnSync('git', ['-C', ROOT, ...a], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
 const enCommit = (commit, rel) => {
   const r = git('show', `${commit}:${rel}`);
@@ -168,6 +178,40 @@ test('T30 Lentas_MedicionConCarga — el antes y el después también en un día
   }
   assert.equal(r.antes_con_carga.commit, r.antes.commit, 'el antes con carga corre en el commit del antes');
   assert.equal(r.despues_con_carga.commit, r.despues.commit, 'y el después en el del después');
+});
+
+// 🔴 Falla con: las bajadas en una sola lista del registro, donde cada pedido que baja una suite suma su renglón al final
+//    del mismo lugar y choca con todos los demás en la cola; o un archivo de la carpeta que no lleva el nombre de su suite.
+test('T31 Lentas_UnArchivoPorSuite — cada suite bajada en su archivo, y dos pedidos con suites distintas no chocan', () => {
+  assert.ok(!('bajadas' in JSON.parse(fs.readFileSync(REGISTRO, 'utf8'))), 'las bajadas viven en la carpeta, una suite por archivo, no en la lista del registro');
+  const archivos = fs.readdirSync(CARPETA).filter((f) => f.endsWith('.json'));
+  assert.ok(archivos.length > 0, `la carpeta ${path.relative(ROOT, CARPETA)} no tiene bajadas`);
+  for (const f of archivos) {
+    const lista = JSON.parse(fs.readFileSync(path.join(CARPETA, f), 'utf8'));
+    assert.ok(Array.isArray(lista) && lista.length > 0, `${f}: una lista con las bajadas de su suite`);
+    for (const b of lista) assert.equal(`${path.basename(String(b.archivo))}.json`, f, `${f}: trae una bajada de ${b.archivo}, que va en su propio archivo`);
+  }
+  // dos pedidos que bajan suites distintas, sobre el registro de hoy: cada uno suma su archivo y git los junta sin choque
+  const d = fs.mkdtempSync(path.join(require('os').tmpdir(), 'lentas-choque-'));
+  const g = (...a) => spawnSync('git', ['-C', d, '-c', 'user.name=lab', '-c', 'user.email=lab@example.invalid', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8' });
+  try {
+    g('init', '-q', '-b', 'main');
+    fs.copyFileSync(REGISTRO, path.join(d, 'slow-suites-goal.json'));
+    fs.cpSync(CARPETA, path.join(d, 'slow-suites-goal'), { recursive: true });
+    g('add', '-A'); g('commit', '-q', '-m', 'base');
+    const sumar = (rama, archivo) => {
+      g('checkout', '-q', '-b', rama, 'main');
+      fs.writeFileSync(path.join(d, 'slow-suites-goal', `${path.basename(archivo)}.json`), `${JSON.stringify([{ archivo, antes_s: 200, meta_s: 100, despues_s: 90 }], null, 2)}\n`);
+      g('add', '-A'); g('commit', '-q', '-m', rama);
+    };
+    sumar('a', 'scripts/tests/una-lenta.test.js');
+    sumar('b', 'scripts/tests/otra-lenta.test.sh');
+    g('checkout', '-q', 'a');
+    const m = g('merge', '-q', '--no-edit', 'b');
+    assert.equal(m.status, 0, `dos suites distintas chocaron:\n${m.stdout}${m.stderr}`);
+  } finally {
+    fs.rmSync(d, { recursive: true, force: true });
+  }
 });
 
 test('T22 Lentas_NadaSeEscondio — ni a la noche, ni salteado, ni tope menor, ni fuera de suites.json', (t) => {
