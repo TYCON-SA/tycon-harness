@@ -22,6 +22,8 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  *     un juez anidado): salida 0 → verde en main; 1 con la suite en las fallas → roja en main, con sus casos; el tope o
  *     cualquier otra cosa → no medida. Topes: TYCON_MAIN_CHECK_MAX suites que se corren en la copia por corrida (3; lo
  *     guardado y el atajo no lo gastan; 0 apaga el juez) y TYCON_MAIN_CHECK_TIMEOUT_S segundos por suite (600).
+ *   · con el árbol en la punta de main y sin cambios (el atajo), el rojo del portón es el de main y no se corre nada; con
+ *     más de 3 rojos en la corrida, no se dan por main ni se guardan (pueden ser de la máquina): «no sé».
  *   · guarda el RESULTADO de main, no el veredicto, en `<estado>/main-check/<clave del repo>.json`, sección `results`,
  *     por sha y suite, con quién lo midió y cuándo. Otra sesión con la misma suite y el mismo sha no corre nada: calcula
  *     su propio veredicto contra ese resultado. Lo guardado se vuelve a mirar con la copia tomada: lo que otra sesión midió
@@ -66,6 +68,9 @@ const COPY_LOCK_STALE_MS = 15 * 60 * 1000;
 const COPY_LOCK_POLL_MS = 2000;
 const LOCK_EMPTY_GRACE_MS = 5000;
 const DEFAULTS = { max: 3, timeout: 600, lockWait: 900, fetchTimeout: 120 };
+// Con el árbol en la punta de main (el atajo), cuántos rojos a la vez se dan por main. Más pueden ser de la máquina. No
+// depende del tope de lo que se corre en la copia: el atajo no corre nada.
+const SHORTCUT_MAX_REDS = 3;
 
 const g = (dir, ...a) => spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', dir, ...a], { windowsHide: true, encoding: 'utf8' });
 const lastLine = (r) => String((r && (r.stderr || r.stdout)) || '').trim().split('\n').pop().slice(0, 200);
@@ -388,10 +393,18 @@ function judge({ tree, fallas = [], ausentes = [], assembled = false, max = DEFA
     const head = g(tree, 'rev-parse', 'HEAD').stdout.trim();
     const dirty = g(tree, 'status', '--porcelain');
     if (atajo && head === sha && dirty.status === 0 && !dirty.stdout.trim()) {
-      // el árbol ES la punta de main, sin cambios: el rojo del portón es el de main, y no se corre nada (tampoco gasta el tope)
-      for (const f of pending) {
-        const casos = Array.isArray(f.casos) ? f.casos.map(String) : [];
-        measured[pathOf(f)] = { estado: 'roja', casos, casos_completos: casos.length > 0 && casos.length < CASE_CAP, how: 'el árbol medido es la punta de main' };
+      // el árbol ES la punta de main, sin cambios: el rojo del portón es el de main, y no se corre nada (tampoco gasta el tope).
+      // Más de SHORTCUT_MAX_REDS rojos en la corrida (también los ya guardados) pueden ser de la máquina (memoria, un
+      // servicio caído) y no de main: el atajo no los da por main ni los guarda. Quedan «no sé», el portón sale rojo como siempre, y otra
+      // sesión que llegue con esas suites las mide en su copia.
+      const rojos = fallas.filter((f) => pathOf(f)).length;
+      if (rojos > SHORTCUT_MAX_REDS) {
+        for (const f of pending) noSe(f, `${rojos} suites rojas a la vez sobre la punta de main, más de ${SHORTCUT_MAX_REDS}: puede ser la máquina y no main, así que no se dan por main ni se guardan`);
+      } else {
+        for (const f of pending) {
+          const casos = Array.isArray(f.casos) ? f.casos.map(String) : [];
+          measured[pathOf(f)] = { estado: 'roja', casos, casos_completos: casos.length > 0 && casos.length < CASE_CAP, how: 'el árbol medido es la punta de main' };
+        }
       }
     } else {
       toMeasure = pending.slice(0, max);

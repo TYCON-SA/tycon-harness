@@ -856,6 +856,38 @@ test('MC14 Cache_ReadAgainAfterWaitingForTheCopy — la sesión que esperó la c
   assert.ok(!fs.existsSync(l.copia), 'armó la copia sin nada que medir');
 });
 
+test('MC15 Shortcut_MoreRedsThanTheCap_NotBlamedOnMain @A309 — con el árbol en la punta de main, más de 3 rojos en la corrida no se dan por main ni se guardan', () => {
+  // 🔴 Falla con: el atajo da por main y guarda todos los rojos de una corrida sobre un main limpio, sin tope. Si la
+  //    máquina falló por algo propio (memoria, un servicio caído), todas esas suites quedan como culpa de main, la sesión
+  //    espera a main (78) y las otras sesiones reusan esos rojos sin medirlos.
+  const p = lab({ conCambio: false });
+  const f1 = resumen(p, [[A, ['a-1']], [B, ['b-1']], [C, ['c-1']], [D, ['d-1']]]);
+  const r1 = aplicar(p, f1);
+  assert.equal(r1.status, 1, `no tenía que esperar a main:\n${r1.stderr}`);
+  for (const ruta of [A, B, C, D]) {
+    assert.equal(veredicto(leer(f1), ruta).verdict, 'no-se', `${ruta}:\n${r1.stderr}`);
+    assert.match(veredicto(leer(f1), ruta).motivo, /4 suites rojas a la vez sobre la punta de main, más de 3: puede ser la máquina/);
+  }
+  assert.deepEqual(corridas(p), [], `el atajo corrió una suite:\n${corridas(p).join('\n')}`);
+  // sin nada guardado, la carpeta del estado puede no existir
+  const guardadoDe = (l, f) => (((() => { try { return estadoDe(l); } catch (_) { return {}; } })().results || {})[leer(f).main_check.sha]) || {};
+  assert.deepEqual(Object.keys(guardadoDe(p, f1)).filter((k) => [A, B, C, D].includes(k)), [], 'guardó como de main más de 3 rojos');
+  // cuenta los rojos de la corrida, también los ya guardados: con a guardada por otra sesión, b, c y d tampoco se dan por
+  // main (contando sólo los pendientes eran 3, dentro del tope, y se guardaban)
+  const g = conLib(p, `mc.saveResult({ tree: ${JSON.stringify(p.repo)}, sha: ${JSON.stringify(leer(f1).main_check.sha)}, ruta: ${JSON.stringify(A)}, result: { estado: 'roja', casos: ['✖ a-1'], casos_completos: true }, session: 'otra-sesion' });`);
+  assert.equal(g.status, 0, g.stderr);
+  const f2 = resumen(p, [[A, ['a-1']], [B, ['b-1']], [C, ['c-1']], [D, ['d-1']]]);
+  const r2 = aplicar(p, f2);
+  assert.equal(r2.status, 1, r2.stderr);
+  assert.equal(veredicto(leer(f2), B).verdict, 'no-se', r2.stderr);
+  assert.deepEqual(Object.keys(guardadoDe(p, f2)).filter((k) => [B, C, D].includes(k)), [], 'con uno ya guardado, guardó los otros tres');
+  // hasta 3, el atajo da por main y guarda como siempre, con cualquier tope de la copia
+  const q = lab({ conCambio: false });
+  const f3 = resumen(q, [[A, ['a-1']], [B, ['b-1']], [C, ['c-1']]]);
+  assert.equal(aplicar(q, f3, { TYCON_MAIN_CHECK_MAX: '1' }).status, 78);
+  assert.deepEqual(Object.keys(guardadoDe(q, f3)).filter((k) => [A, B, C].includes(k)).sort(), [A, B, C]);
+});
+
 test('TG7 Gate_WaitNotRecorded_RedAsToday — si la espera no se puede anotar, el portón no sale 78: sigue rojo como si main no se hubiera medido, y lo dice', () => {
   // 🔴 Falla con: salir 78 aunque `waiting-on-main set` falle. La corrida queda «esperando» sin id que esperar ni registro
   //    que la cierre, con el check tests en rojo: en modo autónomo el cierre del turno la cobra como vuelta.
