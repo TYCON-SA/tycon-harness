@@ -137,6 +137,17 @@
       "excepcion": null
     },
     {
+      "archivo": "skills/tycon-pipeline/scripts/tests/plan-review.test.js",
+      "antes_s": 684,
+      "meta_s": 342,
+      "despues_s": 208,
+      "medida": "segunda bajada (30/11), sola, dos corridas de cada lado con la carga que había (antes 781 y 588 s, carga 11 a 19; después 172 y 243 s, carga 12 a 19); los mismos 72 casos verdes y las mismas 555 aserciones escritas; en la CI de GitHub tardaba unos 100 s",
+      "cambio": "el laboratorio de cada caso (el repo con sus dos historias y las corridas de ses-a y ses-coord abiertas hasta «Aprobar el plan») se arma una vez por proceso y por valor de `sensible`, con los mismos cinco git y ocho marker.js de antes, y cada caso recibe una copia: las rutas del molde que marker.js escribió en la HOME de juguete pasan a las de la copia y sus horas se corren a la de la copia. Eran 79 laboratorios, 632 procesos de marker.js. Los casos no cambiaron.",
+      "rompi": "revisionEnContra de lib/plan-review.js contesta que no hay revisión en contra (null), en una copia del árbol",
+      "caso_rojo": "Delicado_ConRevisionAprobada_EsperaAlDev (T11) @story-1.29 @ac-9",
+      "excepcion": null
+    },
+    {
       "archivo": "skills/tycon-pipeline/scripts/tests/save-brake.test.js",
       "antes_s": 450,
       "meta_s": 225,
@@ -178,15 +189,15 @@
       ]
     },
     {
-      "archivo": "skills/tycon-pipeline/scripts/tests/plan-review.test.js",
-      "antes_s": 684,
-      "meta_s": 342,
-      "despues_s": 208,
-      "medida": "segunda bajada (30/11), sola, dos corridas de cada lado con la carga que había (antes 781 y 588 s, carga 11 a 19; después 172 y 243 s, carga 12 a 19); los mismos 72 casos verdes y las mismas 555 aserciones escritas; en la CI de GitHub tardaba unos 100 s",
-      "cambio": "el laboratorio de cada caso (el repo con sus dos historias y las corridas de ses-a y ses-coord abiertas hasta «Aprobar el plan») se arma una vez por proceso y por valor de `sensible`, con los mismos cinco git y ocho marker.js de antes, y cada caso recibe una copia: las rutas del molde que marker.js escribió en la HOME de juguete pasan a las de la copia y sus horas se corren a la de la copia. Eran 79 laboratorios, 632 procesos de marker.js. Los casos no cambiaron.",
-      "rompi": "revisionEnContra de lib/plan-review.js contesta que no hay revisión en contra (null), en una copia del árbol",
-      "caso_rojo": "Delicado_ConRevisionAprobada_EsperaAlDev (T11) @story-1.29 @ac-9",
-      "excepcion": null
+      "archivo": "scripts/tests/install-guard.test.sh",
+      "antes_s": 372,
+      "meta_s": 186,
+      "despues_s": 364,
+      "medida": "sola, como en la CI (sin /opt/tycon, con el node oficial de ~120 MB), con la carga que había: antes 439 y 372 s (carga 13,6 y 27), después 372 y 364 s (carga 17,4 y 8,9); los mismos 182 casos verdes",
+      "cambio": "las ~50 instalaciones de prueba copian un doble chico del intérprete (dos renglones que ejecutan el node de la máquina) en vez de copiar, comparar y leer entero un node de ~120 MB cada vez; T19i baja el intérprete «oficial» de un comprimido de laboratorio (file://, con su huella en la lista) en vez de nodejs.org; T30o2 suelta el candado cuando el instalador ya dijo que espera, no a los 3 s fijos. Lo que pide el binario de verdad (T31, T33) sigue con el node real. Los casos no cambiaron.",
+      "rompi": "en tres copias: (1) el instalador no copia el intérprete (copiar_binario se saltea node); (2) el instalador baja el intérprete oficial de una dirección sin la versión; (3) el lanzador no compara la huella del intérprete (node-shim.sh). La (3) primero dio verde: T33c sólo miraba la salida 2, que da también un freno caído; ahora exige el motivo de la huella",
+      "caso_rojo": "(1) T19a (con T19b, T19c y las demás instalaciones de T19); (2) T19i; (3) T33c",
+      "excepcion": "aceptada por el dueño (30/11, por la coordinadora): El resto es el tiempo del propio instalador (4-6 s por corrida, decenas de procesos); bajarlo es tocar install-guard.sh, un control con firma. Aceptado por el dueño el 30/11; acelerar el instalador queda como fila aparte."
     }
   ],
   "github": [

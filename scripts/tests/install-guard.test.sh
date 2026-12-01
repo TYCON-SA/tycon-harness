@@ -148,8 +148,11 @@ else
   cp "$AQUI/scripts/hooks/prod-access-guard.js" "$RAIZ/opt/tycon/hooks/"
   cp "$(command -v node)" "$RAIZ/opt/tycon/bin/node"
   printf '{"/opt/tycon/bin/node":"0000000000000000000000000000000000000000000000000000000000000000"}' > "$RAIZ/opt/tycon/huellas.json"
-  printf '%s' "$payload_base" | HOME="$TMP/casa-33" TYCON_PROD_ROOT="$RAIZ" bash "$SHIM" >/dev/null 2>&1
-  [ $? -eq 2 ] && ok "T33c · con la huella del intérprete cambiada, sale 2" || no "T33c · huella distinta y el shim ejecutó igual"
+  # con el motivo de la huella: sin él, un lanzador que no compara la huella ejecuta este freno sin sus bibliotecas, que
+  # se cae, y sale 2 igual. Con el freno instalado (/opt/tycon) el lanzador ignora la raíz de prueba y frena el de verdad:
+  # ahí el motivo no se puede pedir y queda la salida 2 sola; lo mide entero la CI, sin el freno instalado
+  printf '%s' "$payload_base" | HOME="$TMP/casa-33" TYCON_PROD_ROOT="$RAIZ" bash "$SHIM" >/dev/null 2>"$TMP/err-33c"
+  [ $? -eq 2 ] && { [ -d /opt/tycon ] || grep -q "no coincide con su huella" "$TMP/err-33c"; } && ok "T33c · con la huella del intérprete cambiada, sale 2" || no "T33c · huella distinta y el shim ejecutó igual — err: $(head -c 160 "$TMP/err-33c")"
 fi
 
 # 🔴 CONTROL POSITIVO (su ausencia tapa un defecto real):
@@ -398,6 +401,12 @@ fi
 }
 
 # ── T19 · el instalador ───────────────────────────────────────────────────────────────────────
+# doble del intérprete que copian las instalaciones de prueba (TYCON_PROD_NODE_LOCAL=1, con $TMP/bin primero): dos
+# renglones que ejecutan el node de esta máquina. El instalador lo copia, le saca la huella y los datos, y el ensayo y la
+# puerta lo ejecutan, igual que al binario; pero no copia, compara ni lee entero un node de ~120 MB en cada una de las
+# ~50 instalaciones de la suite (el de la CI es así). Lo que pide el binario de verdad copiado (T31, T33) no pasa por acá.
+doble_node(){ [ -x "$TMP/bin/node" ] && return 0; mkdir -p "$TMP/bin"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$(node -e 'process.stdout.write(process.execPath)')" > "$TMP/bin/node"; chmod +x "$TMP/bin/node"; }
 if [ ! -f "$INSTALADOR" ]; then
   no "T19 · el instalador no existe todavía ($INSTALADOR)"
 else
@@ -413,7 +422,8 @@ SH
 #!/usr/bin/env bash
 echo "doble de sqlcmd para T19"; exit 0
 SH
-          chmod +x "$TMP/bin/sqlcmd"; }
+          chmod +x "$TMP/bin/sqlcmd"
+          doble_node; }
   prep
   # ── de qué clon instala T19 ──────────────────────────────────────────────────────
   # El instalador exige que el `origin` del arnés sea el https de Azure DevOps del equipo y que haya una organización
@@ -790,7 +800,29 @@ if [ -f "$INSTALADOR" ]; then
   # 🔴 «falla» sólo no alcanza. Con un clon cuyo remoto el instalador rechaza, esto daría verde por el motivo
   #    equivocado (moriría por el remoto, antes de buscar el cliente). Se instala desde el mismo clon que T19a —que sí
   #    llega a instalar— y se exige que el motivo sea el cliente de base.
+  # Sin TYCON_PROD_NODE_LOCAL el instalador baja el intérprete oficial antes de buscar el cliente. En el clon de
+  # laboratorio lo baja de un comprimido de juguete (file://) con su huella en node-official.json: el mismo camino
+  # (bajar, verificar la huella contra la lista, descomprimir, copiar) sin depender de nodejs.org ni bajar ~50 MB.
+  LISTA19I="$HARNESS_T19/scripts/production/node-official.json"; LISTA19I_BAK=""
+  if [ "$HARNESS_T19" = "$TMP/harness-t19" ] && [ -f "$LISTA19I" ]; then
+    LISTA19I_BAK="$TMP/node-official.19i"; cp "$LISTA19I" "$LISTA19I_BAK"
+    python3 - "$LISTA19I" "$TMP/dist-19i" <<'PY'
+import hashlib, io, json, os, sys, tarfile
+lista, dist = sys.argv[1], sys.argv[2]
+d = json.load(open(lista, encoding="utf-8"))
+os.makedirs(os.path.join(dist, d["version"]), exist_ok=True)
+for arch in ("darwin-arm64", "darwin-x64"):
+    tar = d["files"][arch]["tar"]; ruta = os.path.join(dist, d["version"], tar)
+    with tarfile.open(ruta, "w:gz") as t:
+        datos = b"#!/bin/sh\nexit 0\n"; i = tarfile.TarInfo(tar[: -len(".tar.gz")] + "/bin/node"); i.size = len(datos); i.mode = 0o755
+        t.addfile(i, io.BytesIO(datos))
+    d["files"][arch]["sha256"] = hashlib.sha256(open(ruta, "rb").read()).hexdigest()
+d["base_url"] = "file://" + dist + "/"
+json.dump(d, open(lista, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+PY
+  fi
   salida="$(TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/sinsql:/usr/bin:/bin" TYCON_PROD_ROOT="$TMP/sys4" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo 2>&1)"; rc=$?
+  [ -n "$LISTA19I_BAK" ] && mv -f "$LISTA19I_BAK" "$LISTA19I"
   if [ "$rc" != 0 ] && ! printf '%s' "$salida" | grep "✅" >/dev/null && printf '%s' "$salida" | grep -i "sqlcmd" >/dev/null; then ok "T19i · sin el cliente de base falla diciéndolo, y no termina en ✅"
   else no "T19i · sin sqlcmd terminó rc=$rc, dijo ✅ o no nombró al cliente: $(printf '%s' "$salida" | tail -1)"; fi
 fi
@@ -1024,6 +1056,7 @@ if [ -f "$INSTALADOR" ]; then
   rm -rf "$CASA30" "$SYS30"; mkdir -p "$ARNES30" "$CASA30/.tycon/state" "$SYS30/Library/Application Support/ClaudeCode" "$SYS30/opt" "$TMP/bin"
   [ -x "$TMP/bin/sudo" ] || { printf '#!/usr/bin/env bash\nexec "$@"\n' > "$TMP/bin/sudo"; chmod +x "$TMP/bin/sudo"; }
   [ -x "$TMP/bin/sqlcmd" ] || { printf '#!/usr/bin/env bash\necho "doble de sqlcmd para T30"; exit 0\n' > "$TMP/bin/sqlcmd"; chmod +x "$TMP/bin/sqlcmd"; }
+  doble_node
   for f in $(sed -n '/^ARCHIVOS=(/,/^)/p' "$INSTALADOR" | grep '^  scripts/') scripts/lib/renames.json team-profile.json perfil-equipo.json scripts/lib/git-tree-hash.js; do
     [ -f "$AQUI/$f" ] || continue
     mkdir -p "$ARNES30/$(dirname "$f")"; cp "$AQUI/$f" "$ARNES30/$f"
@@ -1329,8 +1362,10 @@ json.dump(m, open(p, "w"), indent=1)' "$COMPARTIDA32/.tycon-release.json"
   if ! TYCON_GUARD_UPDATE_WAIT_S=2 instala30 && grep -q 'se está actualizando' "$TMP/inst-30"; then ok "T30n2 · con la actualización del arnés corriendo (su candado, de un proceso vivo): espera, y al vencer la espera frena y lo dice"
   else no "T30n2 · con el candado tomado: $(grep '⛔' "$TMP/inst-30" | head -1 | cut -c1-300)"; fi
   [ -d "$SYS30/opt/tycon" ] && no "T30n2 · …y además dejó algo en /opt/tycon" || ok "T30n2 · …sin dejar nada en /opt"
-  # (c4) el candado se suelta durante la espera: sigue e instala
-  ( sleep 3; rm -rf "$CANDADO30" ) &
+  # (c4) el candado se suelta durante la espera: sigue e instala. Se suelta cuando el instalador ya dijo que espera (con
+  # tope de 30 s), no a los 3 s fijos: así la suelta cae siempre dentro de la espera, sin esperar de más
+  : > "$TMP/inst-30"
+  ( for _ in $(seq 1 300); do grep -q 'espero a que termine' "$TMP/inst-30" 2>/dev/null && break; sleep 0.1; done; rm -rf "$CANDADO30" ) &
   if TYCON_GUARD_UPDATE_WAIT_S=30 instala30 && grep -q 'espero a que termine' "$TMP/inst-30"; then ok "T30o2 · la actualización del arnés termina durante la espera: el instalador esperó, siguió e instaló"
   else no "T30o2 · con el candado soltado durante la espera: $(grep -E '⛔|espero' "$TMP/inst-30" | head -2 | cut -c1-300)"; fi
   # (c4b) 🔴 el candado vive en el HOME y el instalador corre como root: un «pid» que es un enlace no se sigue (ni se
