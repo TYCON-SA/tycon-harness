@@ -2,8 +2,8 @@
   "agent": "tycon-plugin-tests-coverage",
   "file": "agents/tycon-plugin-tests-coverage.md",
   "hash": "b48145f1d37ed1ecd78e56caeeb51f7ae17dff96",
-  "passed": 9,
-  "total": 9,
+  "passed": 11,
+  "total": 11,
   "score": 1,
   "baseline": {
     "passed": 3,
@@ -20,6 +20,8 @@
     "tycon-plugin-tests-coverage::test-w10-assert-sobre-el-total-entre-tablas": true,
     "tycon-plugin-tests-coverage::limpio-assert-sobre-la-tabla-tocada-y-el-total-reportado-sin-w10": true,
     "tycon-plugin-tests-coverage::test-w2-lineas-tocadas-bajo-umbral": true,
-    "tycon-plugin-tests-coverage::limpio-sin-cruce-de-lineas-tocadas": true
+    "tycon-plugin-tests-coverage::limpio-sin-cruce-de-lineas-tocadas": true,
+    "tycon-plugin-tests-coverage::test-c3-ruta-fastapi-con-rol-sin-test": true,
+    "tycon-plugin-tests-coverage::limpio-c3-ruta-go-con-prueba-sin-rol": true
   }
 }
