@@ -331,3 +331,92 @@ test('T17 TopologiaGuardadaAMano_ManaSobreRepoGroup: sin --topology se usa la gu
   assert.match(r.lines.join('\n'), /repo_group/);
   assert.match(r.lines.join('\n'), /polyrepo/);
 });
+
+test('T18 CarpetaDeLaSeis_SeRespetaOSeFrena: un repo que ya planifica con la 6 en otra carpeta para sin escribir; con esa carpeta fijada a mano pasa @story-F18-5b', (t) => {
+  // 🔴 rojo si: la puesta a punto fija specs/planning-artifacts sin mirar _bmad/bmm/config.yaml; tycon-create-epics toma
+  // después la carpeta de la 7 y deja de encontrar el PRD y el mapa de épicas de specs/, sin avisar
+  const SEIS = '_bmad/bmm/config.yaml';
+  const d = repo(t, { [SEIS]: 'project_name: acme\nplanning_artifacts: "{project-root}/specs"\noutput_folder: "{project-root}/specs"\n' });
+  const a = doble();
+  const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: a.run });
+  assert.strictEqual(r.code, 1, r.lines.join('\n'));
+  const msg = r.lines.join('\n');
+  assert.match(msg, /\{project-root\}\/specs»/, 'dice la carpeta de la 6');
+  assert.match(msg, /tycon-create-epics/, 'dice qué se rompería');
+  assert.ok(msg.includes('output_folder = "{project-root}/specs"'), 'dice la línea para quedarse con la de la 6');
+  assert.strictEqual(a.calls.length, 0, 'no llama a la 7');
+  assert.ok(!fs.existsSync(path.join(d, '_bmad', 'custom')), 'no escribe nada');
+  // con la carpeta de la 6 fijada a mano en _bmad/custom/config.toml, pasa y no la toca
+  const custom = '[core]\noutput_folder = "{project-root}/specs"\n';
+  const d2 = repo(t, { [SEIS]: 'planning_artifacts: \'{project-root}/specs/\'\n', '_bmad/custom/config.toml': custom });
+  const r2 = prepare({ repo: d2, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble().run });
+  assert.strictEqual(r2.code, 0, r2.lines.join('\n'));
+  assert.strictEqual(leer(d2, '_bmad/custom/config.toml'), custom);
+  // la 6 ya en la carpeta del arnés: pasa y la fija
+  const d3 = repo(t, { [SEIS]: 'planning_artifacts: "{project-root}/specs/planning-artifacts"\n' });
+  const r3 = prepare({ repo: d3, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble().run });
+  assert.strictEqual(r3.code, 0, r3.lines.join('\n'));
+  assert.ok(leer(d3, '_bmad/custom/config.toml').includes(`output_folder = "${OUTPUT_FOLDER}"`));
+  // una ruta escrita en otra máquina (fuera del repo) para y lo dice
+  const d4 = repo(t, { [SEIS]: 'planning_artifacts: C:\\Users\\alguien\\Desktop\\acme/specs\n' });
+  const r4 = prepare({ repo: d4, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble().run });
+  assert.strictEqual(r4.code, 1, r4.lines.join('\n'));
+  assert.match(r4.lines.join('\n'), /fuera del repo/);
+  assert.ok(!fs.existsSync(path.join(d4, '_bmad', 'custom')));
+  // una ruta absoluta dentro del repo cuenta como la misma carpeta
+  const d5 = repo(t);
+  fs.mkdirSync(path.join(d5, '_bmad', 'bmm'), { recursive: true });
+  fs.writeFileSync(path.join(d5, SEIS), `planning_artifacts: ${path.join(d5, 'specs', 'planning-artifacts')}\n`);
+  const r5 = prepare({ repo: d5, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble().run });
+  assert.strictEqual(r5.code, 0, r5.lines.join('\n'));
+});
+
+test('T19 LaSieteFallaDespuesDeEscribir_DiceQueQuedoYQueVolverACorrerLoArregla @story-F18-5b', (t) => {
+  // 🔴 rojo si: la 7 escribe parte de _bmad/ y después falla o dice problemas; la vuelta atrás sólo saca la carpeta de
+  // salida y el mensaje no dice que _bmad/ quedó apuntando a _bmad-output
+  const escribeYFalla = (fallo) => (c, a) => {
+    if (a.includes('--list-config-questions')) return { status: 0, stdout: JSON.stringify(PREGUNTAS), stderr: '' };
+    const root = a[a.indexOf('--project-root') + 1];
+    fs.mkdirSync(path.join(root, '_bmad', 'core-tools'), { recursive: true });
+    fs.writeFileSync(path.join(root, '_bmad', 'config.toml'), '[core]\noutput_folder = "{project-root}/_bmad-output"\n');
+    fs.writeFileSync(path.join(root, '_bmad', 'core-tools', 'module.toml'), 'x = 1\n');
+    fs.mkdirSync(path.join(root, '_bmad-output'), { recursive: true });
+    return fallo;
+  };
+  for (const fallo of [
+    { status: 0, stdout: JSON.stringify({ problems: [{ problem: 'roto' }] }), stderr: '' },
+    { status: 3, stdout: '', stderr: 'Traceback: se cayó' },
+  ]) {
+    const d = repo(t);
+    const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: escribeYFalla(fallo) });
+    assert.strictEqual(r.code, 1);
+    const msg = r.lines.join('\n');
+    assert.match(msg, /_bmad\/config\.toml/, `dice qué quedó escrito: ${msg}`);
+    assert.match(msg, /_bmad\/core-tools\/module\.toml/);
+    assert.match(msg, /_bmad-output\//, 'dice la carpeta que creó');
+    assert.match(msg, /no lo commitees/);
+    assert.match(msg, /corré esto de nuevo/, 'dice que volver a correrlo lo arregla');
+  }
+  // lo que estaba antes y no cambió no se nombra
+  const d2 = repo(t, { '_bmad/viejo.toml': 'v = 1\n' });
+  const r2 = prepare({ repo: d2, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: escribeYFalla({ status: 3, stdout: '', stderr: 'x' }) });
+  assert.doesNotMatch(r2.lines.join('\n'), /viejo\.toml/);
+});
+
+test('T20 CommitSinLosUserToml: el comando que se sugiere deja afuera los .user.toml de cada persona @story-F18-5b', (t) => {
+  // 🔴 rojo si: el guion dice «commiteá _bmad/» y git add _bmad/ mete los .user.toml de cada persona
+  const { COMMIT_PATHSPEC } = require('../tools/bmad-repo-setup.js');
+  const d = repo(t);
+  const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: doble().run });
+  assert.strictEqual(r.code, 0, r.lines.join('\n'));
+  assert.ok(Array.isArray(COMMIT_PATHSPEC), 'exporta el pathspec del commit');
+  const comando = `git add ${COMMIT_PATHSPEC.map((p) => (/[*:()]/.test(p) ? `'${p}'` : p)).join(' ')}`;
+  assert.ok(r.lines.join('\n').includes(comando), `el mensaje trae el comando: ${comando}`);
+  fs.writeFileSync(path.join(d, '_bmad', 'custom', 'config.user.toml'), '[core]\nuser_name = "x"\n');
+  fs.writeFileSync(path.join(d, '_bmad', 'config.user.toml'), 'y = 1\n');
+  git(d, 'add', ...COMMIT_PATHSPEC);
+  const staged = git(d, 'diff', '--cached', '--name-only').split('\n');
+  assert.ok(staged.includes('_bmad/config.toml'), staged.join(','));
+  assert.ok(staged.includes('_bmad/custom/config.toml'));
+  assert.ok(!staged.some((f) => /\.user\.toml$/.test(f)), `no entra ningún .user.toml: ${staged.join(',')}`);
+});

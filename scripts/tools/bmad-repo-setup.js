@@ -18,7 +18,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *      `polyrepo` si el repo declara hermanos en `repo_group` de `.tycon/advisors.yaml` (lo commiteado) o `monorepo` si
  *      no (`--topology` lo dice a mano). Una pregunta que no conoce para todo: se contesta en un pedido al arnés;
  *   3. fija la carpeta de salida en `_bmad/custom/config.toml` (`core.output_folder`, la carpeta de planificación del
- *      arnés). Si el equipo ya fijó otra, para y lo dice: no la pisa;
+ *      arnés). Si el equipo ya fijó otra, para y lo dice: no la pisa. Si el repo planifica con la 6 en otra carpeta
+ *      (`planning_artifacts` de `_bmad/bmm/config.yaml`), también para: con la 7 puesta, `tycon-create-epics` toma la
+ *      carpeta de la 7 y dejaría de encontrar el PRD y el mapa de épicas. Con esa carpeta fijada a mano, pasa;
  *   4. corre la puesta a punto de la 7 (`uv run setup.py`, nunca `--remove-retired`, `--remove-copies` ni
  *      `migrate_v6.py`);
  *   5. deja el camino del arnés en `_bmad/custom/`: una regla para los agentes y la facilitación de la 7 (`rules.toml`,
@@ -26,7 +28,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *      (`knowledge/tycon-next-steps.md`). Los dos dicen que las épicas las corta `tycon-create-epics`, las historias las
  *      escribe `tycon-create-story` y las implementa `tycon-pipeline`, y que lo que falta de BMAD no se instala con `npx`.
  *
- * No commitea ni empuja: dice qué quedó para commitear.
+ * No commitea ni empuja: dice qué quedó para commitear, sin los `.user.toml` de cada persona. Si la 7 falla después de
+ * escribir parte de `_bmad/`, eso no se deshace: se dice qué quedó y que volver a correr esto lo rehace.
  *
  * Uso:  node scripts/tools/bmad-repo-setup.js --repo <raíz del repo> [--topology monorepo|polyrepo]
  * Sale: 0 listo · 1 falta algo o la 7 dijo un problema · 2 uso equivocado o algo no se pudo mirar.
@@ -48,6 +51,9 @@ const TOPIC_PREVIOUS = [];
 const BEGIN = '# >>> tycon-harness: lo escribe scripts/tools/bmad-repo-setup.js del arnés; no se edita a mano';
 const END = '# <<< tycon-harness';
 const TOPOLOGIES = ['monorepo', 'polyrepo'];
+const V6_CONFIG = '_bmad/bmm/config.yaml';
+// lo que se commitea: _bmad/ sin los .user.toml, que son de cada persona (el «*» de git cruza carpetas)
+const COMMIT_PATHSPEC = ['_bmad/', ':(exclude)_bmad/*.user.toml'];
 
 const CAMINO = 'En este repo, después de la planificación sigue el camino del arnés: el corte en épicas e historias lo hace '
   + '`tycon-create-epics` (no Sofia, `bmad-agent-po`); cada historia la escribe `tycon-create-story` y la implementa '
@@ -150,8 +156,13 @@ function declaredGroup(repo) {
   return [];
 }
 
+// Una carpeta sin la barra del final y con barras de Unix, para comparar.
+const sinBarra = (s) => String(s).replace(/\\/g, '/').replace(/\/+$/, '');
+
 // ¿Qué dice `_bmad/custom/config.toml` de la carpeta de salida? `{ estado: 'falta' | 'nuestra' | 'otra' | 'sin-core' | 'con-core', valor }`.
-function outputFolderState(texto) {
+// «nuestra» es cualquiera de `aceptadas`: la del arnés y, si el repo planifica con la 6 en otra, ésa.
+function outputFolderState(texto, aceptadas = [OUTPUT_FOLDER]) {
+  const es = (v) => (aceptadas.map(sinBarra).includes(sinBarra(v)) ? 'nuestra' : 'otra');
   if (texto === null) return { estado: 'falta' };
   let enCore = false;
   let hayCore = false;
@@ -159,13 +170,49 @@ function outputFolderState(texto) {
     const tabla = /^\s*\[([^\]]+)\]\s*(#.*)?$/.exec(l);
     if (tabla) { enCore = tabla[1].trim() === 'core'; hayCore = hayCore || enCore; continue; }
     const m = /^\s*output_folder\s*=\s*"([^"]*)"/.exec(l);
-    if (enCore && m) return { estado: m[1] === OUTPUT_FOLDER ? 'nuestra' : 'otra', valor: m[1] };
+    if (enCore && m) return { estado: es(m[1]), valor: m[1] };
     if (/^\s*core\.output_folder\s*=\s*"([^"]*)"/.test(l)) {
       const v = /"([^"]*)"/.exec(l)[1];
-      return { estado: v === OUTPUT_FOLDER ? 'nuestra' : 'otra', valor: v };
+      return { estado: es(v), valor: v };
     }
   }
   return { estado: hayCore ? 'con-core' : 'sin-core' };
+}
+
+// La carpeta de planificación de la 6 (`planning_artifacts` de `_bmad/bmm/config.yaml`), escrita como la 7:
+// `{ valor: '{project-root}/…' }`, `{ ajena }` si es una ruta absoluta fuera del repo (escrita en otra máquina), o null.
+function v6PlanningFolder(root, texto) {
+  const m = texto && /^planning_artifacts\s*:\s*(.*)$/m.exec(texto);
+  if (!m) return null;
+  const crudo = m[1].replace(/\s+#.*$/, '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+  if (!crudo) return null;
+  if (/^\{project-root\}([\\/]|$)/.test(crudo)) return { valor: sinBarra(crudo) };
+  if (path.isAbsolute(crudo)) {
+    const rel = path.relative(root, crudo);
+    if (!rel) return { valor: '{project-root}' };
+    if (!rel.startsWith('..') && !path.isAbsolute(rel)) return { valor: `{project-root}/${sinBarra(rel)}` };
+    return { ajena: crudo };
+  }
+  // una ruta de Windows leída en otra máquina, o al revés
+  if (/^[A-Za-z]:[\\/]|^[\\/]/.test(crudo)) return { ajena: crudo };
+  return { valor: `{project-root}/${sinBarra(crudo).replace(/^\.\//, '')}` };
+}
+
+// Los archivos que hay bajo `dir`, con su tamaño y su hora: lo que la 7 escribió se ve comparando dos fotos.
+function fotoDe(dir, root) {
+  const foto = new Map();
+  const pendientes = [dir];
+  while (pendientes.length && foto.size < 5000) {
+    const d = pendientes.pop();
+    let entradas;
+    try { entradas = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { continue; }
+    for (const e of entradas) {
+      const p = path.join(d, e.name);
+      if (e.isDirectory()) { pendientes.push(p); continue; }
+      try { const s = fs.statSync(p); foto.set(path.relative(root, p).split(path.sep).join('/'), `${s.size}:${s.mtimeMs}`); } catch (_) { /* se fue */ }
+    }
+  }
+  return foto;
 }
 
 // Qué tienen de malo las marcas del bloque del arnés en `rules.toml`, o null: una sin la otra, o en orden equivocado.
@@ -252,7 +299,16 @@ function prepare({ repo, harnessRoot = ARNES, topology = null, decide, uvCheck, 
   const base = ['run', setupPy, '--project-root', root, '--skill', skill, '--root', path.join(harnessRoot, 'skills')];
 
   const customConfig = path.join(root, '_bmad', 'custom', 'config.toml');
-  const of = outputFolderState(readOrNull(customConfig));
+  // la carpeta de la 6: si el repo ya planifica en otra, la 7 no se pone callada en la del arnés
+  const seis = v6PlanningFolder(root, readOrNull(path.join(root, ...V6_CONFIG.split('/'))));
+  if (seis && seis.ajena) return fin(1, `${V6_CONFIG} (la 6) pone la carpeta de planificación en «${seis.ajena}», fuera del repo (escrita en otra máquina): no sé dónde están el PRD y el mapa de épicas. Corregí planning_artifacts en ese archivo (por ejemplo «{project-root}/specs») y corré esto de nuevo`);
+  const deLaSeis = seis && seis.valor !== sinBarra(OUTPUT_FOLDER) ? seis.valor : null;
+  const of = outputFolderState(readOrNull(customConfig), deLaSeis ? [OUTPUT_FOLDER, deLaSeis] : [OUTPUT_FOLDER]);
+  if (deLaSeis && of.estado !== 'nuestra' && of.estado !== 'otra') {
+    return fin(1, `este repo planifica con la 6 en «${deLaSeis}» (planning_artifacts de ${V6_CONFIG}) y el arnés pone la 7 en «${OUTPUT_FOLDER}». Con la 7 puesta, tycon-create-epics toma la carpeta de la 7 y dejaría de encontrar el PRD y el mapa de épicas de la 6. No la cambio callado:`,
+      `  · para seguir en la de la 6, agregá output_folder = "${deLaSeis}" en la tabla [core] de _bmad/custom/config.toml (creala si no está) y corré esto de nuevo;`,
+      `  · para pasar a la del arnés, mové los documentos a ${OUTPUT_FOLDER.replace('{project-root}/', '')}/, cambiá planning_artifacts en ${V6_CONFIG} y corré esto de nuevo.`);
+  }
   if (of.estado === 'otra') return fin(1, `_bmad/custom/config.toml ya fija otra carpeta de salida («${of.valor}»): el arnés usa «${OUTPUT_FOLDER}». No la piso; si el equipo la cambió a propósito, decidí cuál queda y corré esto de nuevo`);
   if (of.estado === 'con-core') return fin(1, `_bmad/custom/config.toml tiene una tabla [core] sin output_folder: agregale output_folder = "${OUTPUT_FOLDER}" a mano y corré esto de nuevo`);
   const marcas = rulesMarkersProblem(readOrNull(path.join(root, '_bmad', 'custom', 'rules.toml')));
@@ -279,8 +335,20 @@ function prepare({ repo, harnessRoot = ARNES, topology = null, decide, uvCheck, 
 
   // la carpeta de salida va ANTES de la puesta a punto: la 7 la lee de _bmad/custom/config.toml al armarse y, si no la
   // encuentra, pone la suya (_bmad-output) en la configuración base y crea esa carpeta vacía. Si la puesta a punto no
-  // termina bien (la 7 falla, dice problemas o algo tira en el medio), el archivo vuelve a como estaba y las carpetas que
-  // se crearon para él, si quedaron vacías, se borran: un problema no deja nada escrito
+  // termina bien (la 7 falla, dice problemas o algo tira en el medio), ese archivo vuelve a como estaba y las carpetas
+  // que se crearon para él, si quedaron vacías, se borran. Lo que la 7 ya escribió en _bmad/ NO se deshace: se dice qué
+  // quedó (comparando con la foto de antes) y que volver a correr esto lo rehace con la carpeta del arnés
+  const bmadDir = path.join(root, '_bmad');
+  const salida7 = path.join(root, '_bmad-output');
+  const fotoAntes = fotoDe(bmadDir, root);
+  const habiaSalida7 = fs.existsSync(salida7);
+  const loQueQuedo = () => {
+    const quedo = [...fotoDe(bmadDir, root)].filter(([f, h]) => f !== '_bmad/custom/config.toml' && fotoAntes.get(f) !== h).map(([f]) => f).sort();
+    if (!habiaSalida7 && fs.existsSync(salida7)) quedo.push('_bmad-output/');
+    if (!quedo.length) return [];
+    const nombres = quedo.length > 8 ? `${quedo.slice(0, 8).join(', ')} y ${quedo.length - 8} más` : quedo.join(', ');
+    return [`La 7 ya había escrito antes de parar: ${nombres}. Puede quedar apuntando a su carpeta (_bmad-output) y no a la del arnés: no lo commitees. Cuando se arregle el problema, corré esto de nuevo: la 7 lo rehace con la carpeta del arnés.`];
+  };
   let customAntes;
   try { customAntes = fs.readFileSync(customConfig); } catch (_) { customAntes = null; }
   const carpetasNuevas = [path.join(root, '_bmad', 'custom'), path.join(root, '_bmad')].filter((c) => !fs.existsSync(c));
@@ -305,7 +373,7 @@ function prepare({ repo, harnessRoot = ARNES, topology = null, decide, uvCheck, 
   else if (of.estado === 'sin-core') writeIfChanged(customConfig, `${readOrNull(customConfig).replace(/\n*$/, '\n')}\n[core]\noutput_folder = "${OUTPUT_FOLDER}"\n`, changed, root);
 
   // con error, la vuelta atrás va antes de armar la respuesta: así su aviso, si no pudo, llega a la persona
-  const falla = (...l) => { volverCustom(); return fin(1, ...l); };
+  const falla = (...l) => { volverCustom(); return fin(1, ...l, ...loQueQuedo()); };
   let informe;
   try {
     const args = [...base];
@@ -342,7 +410,7 @@ function prepare({ repo, harnessRoot = ARNES, topology = null, decide, uvCheck, 
   lines.push(`BMAD ${d.version} puesta a punto en ${root} (${topo}${origen ? `, ${origen}` : ''}).`);
   const npx = (informe.unmet_recommendations || []).filter((u) => /npx/.test(String(u.install || '')));
   if (npx.length) lines.push(`La 7 recomienda ${npx.length} skill(s) que el arnés no pone (${[...new Set(npx.map((u) => u.requires))].join(', ')}), con «npx skills add»: no se aceptan, sacan la máquina del arnés. El camino del arnés quedó en _bmad/custom/.`);
-  lines.push('Commiteá _bmad/ en un pedido de este repo (no se commitean los .user.toml): así llega a todas las copias.');
+  lines.push(`Commiteá _bmad/ en un pedido de este repo, sin los .user.toml (son de cada persona): git add ${COMMIT_PATHSPEC.map((p) => (/[*:()]/.test(p) ? `'${p}'` : p)).join(' ')}. Así llega a todas las copias.`);
   return fin(0);
 }
 
@@ -361,4 +429,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { prepare, samePath, rulesMarkersProblem, BEGIN, END, declaredGroup, outputFolderState, withRulesBlock, RULE_IDS, TOPIC_FILE, OUTPUT_FOLDER, CAMINO };
+module.exports = { prepare, samePath, rulesMarkersProblem, BEGIN, END, declaredGroup, outputFolderState, v6PlanningFolder, COMMIT_PATHSPEC, withRulesBlock, RULE_IDS, TOPIC_FILE, OUTPUT_FOLDER, CAMINO };

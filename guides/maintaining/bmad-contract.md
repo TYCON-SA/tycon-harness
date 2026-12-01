@@ -251,10 +251,19 @@ contesta distinto, cada copia queda distinta. Por eso la puesta a punto de un re
 `node scripts/tools/bmad-repo-setup.js --repo <raíz del repo>`, y lo que deja en `_bmad/` se commitea en un pedido del
 repo: así llega igual a todas las copias. No commitea ni empuja.
 
+**Quién la corre.** Una persona del piloto, a mano, una vez por repo. Se corre desde el arnés instalado
+(`~/.tycon/harness/scripts/tools/bmad-repo-setup.js`): desde un clon del arnés sale siempre «esta máquina usa la 6»,
+porque el piloto se decide con el arnés instalado. Al terminar dice el comando para commitear `_bmad/` sin los
+`.user.toml`, que son de cada persona.
+
+**Si alguien del piloto usa la 7 en un repo sin preparar**, la 7 se pone a punto sola, con sus propias preguntas, y
+ofrece la limpieza de la 6 y la migración. No se aceptan: se corta y se corre esta puesta a punto.
+
 **Qué contesta.** Sólo las preguntas que conoce: el sistema de diseño, vacío, y la topología del repo. La topología es
 «varios repos» si el repo declara hermanos en `repo_group` de `.tycon/advisors.yaml` (lo commiteado), o «un repo» si
 no; `--topology monorepo|polyrepo` la dice a mano. Una topología ya guardada en `_bmad/config.toml` manda sobre
-`repo_group`, porque la 7 no vuelve a preguntarla, y se dice cuál quedó. Una pregunta que no conoce para todo: se
+`repo_group`, porque la 7 no vuelve a preguntarla, y se dice cuál quedó. Un `--topology` distinto del guardado para y
+lo dice: se cambia a mano en `_bmad/config.toml`. Una pregunta que no conoce para todo: se
 contesta en un pedido al arnés, nunca se adivina.
 
 **Qué no hace nunca.** La limpieza de la 6 ni la migración que mueve las historias: el flujo de la 7 las ofrece, y el
@@ -264,7 +273,10 @@ arnés no las corre.
 
 - la carpeta de salida (`core.output_folder` en `config.toml`), que es la de planificación del arnés. Se escribe antes
   de la puesta a punto: la 7 la lee al ponerse a punto, y sin ella crea `_bmad-output/` en el repo. Si el equipo ya
-  fijó otra, para y lo dice: no la pisa;
+  fijó otra, para y lo dice: no la pisa. Si el repo planifica con la 6 en otra carpeta (`planning_artifacts` de
+  `_bmad/bmm/config.yaml`, casi siempre `specs/`), también para sin escribir: con la 7 puesta, `tycon-create-epics` toma
+  la carpeta de la 7 y dejaría de encontrar el PRD y el mapa de épicas. El aviso dice las dos salidas: fijar a mano la
+  carpeta de la 6 en `_bmad/custom/config.toml`, o mover los documentos a la del arnés;
 - una regla para los agentes y la facilitación de la 7 (`rules.toml`, entre sus marcas: lo de afuera es del equipo y
   no se toca), y un tema para el orquestador (`knowledge/tycon-next-steps.md`). Los dos dicen que las épicas las corta
   `tycon-create-epics`, las historias las escribe `tycon-create-story` y las implementa `tycon-pipeline`, y que lo que
@@ -273,6 +285,10 @@ arnés no las corre.
 **Cuándo corre.** Sólo en una máquina del piloto, con `uv` y con la versión de la 7 que fija el arnés. Si no, sale sin
 llamar a la 7 ni escribir nada, y dice qué falta. Una segunda corrida no duplica nada: sin preguntas pendientes no
 manda respuestas.
+
+**Si la 7 falla a mitad de camino.** La carpeta de salida vuelve a como estaba, pero lo que la 7 ya escribió en
+`_bmad/` no se deshace: el aviso dice qué quedó, que no se commitea y que volver a correr la puesta a punto, cuando se
+arregle el problema, lo rehace.
 
 ---
 

@@ -253,10 +253,19 @@ each person answers differently, each copy ends up different. So a repo is set u
 `node scripts/tools/bmad-repo-setup.js --repo <repo root>`, and what it leaves in `_bmad/` is committed in a pull request
 of that repo: that way it reaches every copy the same. It does not commit or push.
 
+**Who runs it.** A person in the pilot, by hand, once per repo. It is run from the installed harness
+(`~/.tycon/harness/scripts/tools/bmad-repo-setup.js`): from a clone of the harness it always says «this machine uses 6»,
+because the pilot is decided with the installed harness. At the end it gives the command to commit `_bmad/` without
+the `.user.toml` files, which belong to each person.
+
+**If someone in the pilot uses 7 in a repo that was not set up**, 7 sets itself up, with its own questions, and offers
+the cleanup of 6 and the migration. They are not accepted: stop and run this setup.
+
 **What it answers.** Only the questions it knows: the design system, empty, and the repo topology. The topology is
 «several repos» if the repo declares siblings in `repo_group` of `.tycon/advisors.yaml` (what is committed), or «one
 repo» if not; `--topology monorepo|polyrepo` sets it by hand. A topology already saved in `_bmad/config.toml` wins over
-`repo_group`, because 7 does not ask it again, and the script says which one stayed. A question it does not know stops
+`repo_group`, because 7 does not ask it again, and the script says which one stayed. A `--topology` different from
+the saved one stops and says so: it is changed by hand in `_bmad/config.toml`. A question it does not know stops
 everything: it is answered in a pull request to the harness, never guessed.
 
 **What it never does.** The cleanup of 6 or the migration that moves the stories: 7's flow offers them, and the harness
@@ -266,7 +275,10 @@ does not run them.
 
 - the output folder (`core.output_folder` in `config.toml`), the harness's planning folder. It is written before the
   setup: 7 reads it while setting up, and without it creates `_bmad-output/` in the repo. If the team already set
-  another one, it stops and says so: it does not overwrite it;
+  another one, it stops and says so: it does not overwrite it. If the repo plans with 6 in another folder
+  (`planning_artifacts` of `_bmad/bmm/config.yaml`, almost always `specs/`), it also stops without writing: with 7 set
+  up, `tycon-create-epics` takes 7's folder and would stop finding the PRD and the epic map. The notice gives both ways
+  out: set 6's folder by hand in `_bmad/custom/config.toml`, or move the documents to the harness's folder;
 - a rule for 7's agents and facilitation (`rules.toml`, between its markers: what is outside belongs to the team and is
   not touched), and a topic for the orchestrator (`knowledge/tycon-next-steps.md`). Both say that epics are cut by
   `tycon-create-epics`, stories are written by `tycon-create-story` and implemented by `tycon-pipeline`, and that what
@@ -275,6 +287,10 @@ does not run them.
 **When it runs.** Only on a pilot machine, with `uv` and the version of 7 the harness pins. Otherwise it exits without
 calling 7 or writing anything, and says what is missing. A second run duplicates nothing: with no pending questions it
 sends no answers.
+
+**If 7 fails halfway.** The output folder goes back to how it was, but what 7 already wrote in `_bmad/` is not undone:
+the notice says what remained, that it is not committed, and that running the setup again, once the problem is fixed,
+redoes it.
 
 ---
 
