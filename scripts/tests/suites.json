@@ -1665,6 +1665,12 @@
       "requiere": []
     },
     {
+      "__nota": "las lecturas de JSON de test-gate.sh juntadas en lib/gate-read.js: cada una da lo mismo que su node -e de antes.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/gate-read.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/test-gate-scoped-by-repo.test.js",
       "requiere": []
