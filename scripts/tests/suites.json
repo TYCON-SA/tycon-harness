@@ -17,6 +17,12 @@
       "requiere": []
     },
     {
+      "__nota": "Toda prueba que lista el árbol entero con git ls-files pasa un tope de salida propio: en el árbol armado de la noche la lista pasa 1 MiB y daba ENOBUFS sin medir nada.",
+      "raiz": "arnes",
+      "ruta": "tests/tests-ls-files-buffer.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 1.3: el buzón de ejecuciones sobre Google Cloud Storage (integrations/gcs/), con un doble de Cloud Storage y de su servidor de metadatos en 127.0.0.1",
       "raiz": "arnes",
       "ruta": "tests/mailbox-gcs.test.js",
@@ -719,6 +725,12 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/approvals.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "El plan aprobado de cada corrida viaja por git: el bloque canónico, la línea que el arranque agrega a un repo con el bloque de antes, la copia al repo de la historia y la guía (issue público #2085).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/plan-travels.test.js",
       "requiere": []
     },
     {
@@ -2008,6 +2020,12 @@
       "requiere": []
     },
     {
+      "__nota": "el revisor que lee el pedido de la entrada estándar lo recibe por ahí (`stdin_arg`): en Windows la línea de comando topa en unos 32.000 caracteres y la revisión del plan pesa más. Con un corredor de juguete en Mac, Linux y Windows; también la corre el ensayo portable de Windows.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/review-runner-stdin.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "las revisiones automáticas: un verificador por lente, las lentes pedidas del modo plan y el corte de gravedad del guion del pase.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adversarial-verifiers.test.js",
@@ -2102,6 +2120,11 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-spawn-notice.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-spawn-motive.test.js",
       "requiere": []
     },
     {
@@ -2833,6 +2856,12 @@
     {
       "raiz": "arnes",
       "ruta": "tests/office-project-stories.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la vista «Flujo» de la oficina: las seis cajas del recorrido de una historia y las tres firmas del dueño",
+      "raiz": "arnes",
+      "ruta": "tests/office-flow.test.js",
       "requiere": []
     },
     {
@@ -5842,9 +5871,33 @@
       "requiere": []
     },
     {
+      "__nota": "scripts/lib/sandbox-home.js: con una casa de prueba (una HOME que no es la de la cuenta) el barrido de temporales no mira las carpetas de la máquina ni las sesiones del agente si nadie le pidió carpetas, y el aviso de producción no abre el instalador del freno. El barrido corre con --dry-run y el instalador con un open de juguete: la prueba nunca toca la máquina.",
+      "raiz": "arnes",
+      "ruta": "tests/sandbox-home.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "scripts/hooks/disk-notice.js, el aviso de disco casi lleno (story 8.164). Con el disco, la lista y la medición de juguete: al 10 % avisa con las cinco cosas que más ocupan y sus comandos, al 40 % calla y no mide; lo que no existe no se nombra; la medición que no vuelve a tiempo sale «no medido» y va siempre; el mismo día repite la medición sin volver a medir y al otro día mide; la lista cambia por sistema (Windows sin Homebrew). El gancho como proceso, con un HOME de prueba, el disco fingido y programas de juguete con el nombre de cada comando de limpieza: muestra los comandos y no corre ninguno; con el disco alto o apagado, calla. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/disk-notice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "scripts/lib/bmad-guard.js y su llamada desde safety-guard-pre.sh (F18, pedido 4): BMAD-C1 la limpieza de BMAD 6 (migrate_v6.py --clean y sus abreviaturas) en un repo con historias nuestras o que no se pudo saber; BMAD-C2 el instalador de skills sobre BMAD (add, update de todo con BMAD en el registro, install del registro del proyecto); BMAD-C3 npx bmad-method salvo su ayuda. Repos y casas de juguete; el freno entero con una casa de prueba. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-guard.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "scripts/hooks/bmad-notice.js (F18, pedido 4): el arranque avisa el respaldo de la limpieza de BMAD 6 en el repo, una carpeta real bmad* en ~/.claude/skills y entradas de BMAD en ~/.agents/.skill-lock.json; calla con todo en orden o apagado; el gancho sale 0 con la entrada rota. Casas de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-notice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "on-bmad-migration-plan.js (F18, pedido 4): el portón de escrituras niega el plan de la migración de BMAD 6 a 7 (migration-v6-v7/migration-v6-v7.md) en un repo con historias nuestras, con Write y con Edit, con mayúsculas o barras invertidas; pasa en otro repo y con archivos parecidos; está en la cadena de antes de editar, cerrado. Repos de juguete.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bmad-migration-plan.test.js",
       "requiere": []
     },
     {

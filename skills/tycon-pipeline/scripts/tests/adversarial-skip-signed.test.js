@@ -757,6 +757,11 @@ test('AdversarialSkip_ConsolaSinInterprete_NoEscribeLaConstancia', (t) => {
     for (const cmd of formas(d)) assert.ok(corre(cmd)?.block, `frena: ${cmd}`);
   }
   for (const cmd of [`tar -xzf /tmp/g.tgz -C ${carpeta}`, `unzip -o /tmp/g.zip -d ${carpeta}`]) assert.ok(corre(cmd)?.block, `frena: ${cmd}`);
+  // 🔴 Falla con: la carpeta pegada a `-d` leída como opciones de listar (A330): en `-dout/…` la `t` de «out» parecía
+  // un `-t` (probar), el comando contaba como que no extrae y pasaba sin mirar adónde escribe
+  const pegada = `out/../${path.relative(repo, carpeta)}`;
+  for (const cmd of [`unzip -o /tmp/g.zip -d${pegada}`, `unzip -o -d${pegada} /tmp/g.zip`]) assert.ok(corre(cmd)?.block, `frena: ${cmd}`);
+  for (const cmd of [`unzip -l /tmp/g.zip -d${pegada}`, `unzip -qql /tmp/g.zip`, `unzip -Z1 /tmp/g.zip`]) assert.ok(!corre(cmd)?.block, `listar pasa: ${cmd}`);
   for (const cmd of [...formas(afuera), `tar -xzf /tmp/g.tgz -C ${path.dirname(afuera)}`, `tar -czf /tmp/g.tgz ${carpeta}`]) {
     assert.ok(!corre(cmd)?.block, `pasa: ${cmd}`);
   }

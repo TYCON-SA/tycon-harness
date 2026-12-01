@@ -155,7 +155,10 @@ It is not copied: the smoke ledger grows with each run and two copies diverge. T
 nothing changes: the evidence of the story's repo is "its own" by definition. For `done`, the harness **projects** to
 the story's repo only the run's `review-roster.json` and `findings.json` (`write-findings` and the
 `on-advisor-run.js` hook), and `approvals.jsonl` (marker.js), which is what this gate requires; each advisor's heavy
-reports stay where the pipeline ran.
+reports stay where the pipeline ran. The approved plan travels too, for whoever reviews the pull request, picks the story
+up on another machine or audits it once closed; the gate does not require it. What travels is the copy left on approval
+(`step-02-plan-aprobado.md`); the draft (`step-02-bmad-plan.md`) does not, not even with `git add -A`. To a repo with the
+older block, the preflight adds only that line.
 
 **What the specs repo's `.gitignore` has to let travel** (it is the canonical block the preflight adds to a repo with no
 previous decision; to one that already has a bare `.advisors/` it only WARNS, it does not overwrite it):
@@ -170,6 +173,7 @@ previous decision; to one that already has a bare `.advisors/` it only WARNS, it
 !**/.advisors/pipeline-runs/*/review-roster.json
 !**/.advisors/pipeline-runs/*/findings.json
 !**/.advisors/pipeline-runs/*/approvals.jsonl
+!**/.advisors/pipeline-runs/*/step-02-plan-aprobado.md
 .dashboard/
 ```
 

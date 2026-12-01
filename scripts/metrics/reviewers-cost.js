@@ -62,6 +62,9 @@
  *   · Un informe entregado por TRASPASO (la notificación sólo dice «se entregó como mensaje de
  *     <agente>») se lee del mensaje `<agent-message>` de ese agente: para el veredicto y para
  *     `devuelto_bytes`, que de otro modo mediría el aviso.
+ *   · Los demás revisores (los de código) llevan también su veredicto, leído por `veredictoDeRevisor`: `veredicto`,
+ *     `veredicto_reglas` (sin repetir), `veredicto_hallazgos` (cuántos), `veredicto_bloquea` y `veredicto_resueltos`
+ *     (lo de la vuelta anterior que confirma arreglado). Sin resultado medido, `no_medido` (ART-VERIF-01).
  *   · `veredictosDeConversacion` es la misma lectura para `pipeline.js` (agent-skills), que decide si
  *     relanza al validador en un re-loop: una sola lectura de la conversación, no dos.
  */
@@ -82,7 +85,7 @@ const TOPE_HILO = 512 * 1024 * 1024;
 const crypto = require('crypto');
 
 const digest = require('./tokens-digest.js');
-const { veredictoDe } = require('../lib/validator-verdict.js');
+const { veredictoDe, veredictoDeRevisor } = require('../lib/validator-verdict.js');
 
 // Cuánto puede separarse la línea del registro del `tool_use` que la generó. Medido: el hook
 // escribe antes del spawn, a un segundo; 2 minutos absorben una máquina cargada.
@@ -549,8 +552,8 @@ function medir({ registro, conversacion, costo, supuesto, hoy, consumo, storyPat
   let noUbicados = 0;
   for (const l of (lanzamientos || [])) {
     const item = { tipo: l.tipo, modelo: l.modelo, vuelta: l.vuelta, lanzado: l.ts || null, en_registro: l.en_registro !== false };
-    // El validador de stories deja su veredicto. Se decide ANTES de medir y se completa
-    // abajo; los demás revisores no ganan campos.
+    // El validador de stories deja su veredicto, y los demás revisores el suyo (ART-VERIF-01). Se decide ANTES de
+    // medir y se completa abajo.
     const esValidador = l.tipo === VALIDADOR;
     if (!hayConv) {
       item.estado = 'no_medido';
@@ -585,6 +588,15 @@ function medir({ registro, conversacion, costo, supuesto, hoy, consumo, storyPat
       item.veredicto_reglas = v ? v.reglas : [];
       item.veredicto_bloquea = v ? v.bloquea : null;
       item.sobre_otra_story = l.id && promptPorId.has(l.id) ? sobreOtraStory(promptPorId.get(l.id), storyPath) : null;
+    } else {
+      // Los revisores de código: el mismo «no_medido» sin resultado, más cuántos hallazgos y qué dio por resuelto.
+      const r = item.estado === 'medido' ? resultados.get(l.id) : null;
+      const v = r ? veredictoDeRevisor(r.informe) : null;
+      item.veredicto = v ? v.estado : 'no_medido';
+      item.veredicto_reglas = v ? v.reglas : [];
+      item.veredicto_hallazgos = v ? v.hallazgos : null;
+      item.veredicto_bloquea = v ? v.bloquea : null;
+      item.veredicto_resueltos = v ? v.resueltos : [];
     }
     detalle.push(item);
   }

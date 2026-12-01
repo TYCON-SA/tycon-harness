@@ -69,8 +69,9 @@
 #   T120 BaseControls_ProfileOnlyFilter_RunsAsPassAndSignsOnChange — una pasada de la revisión prueba que la máquina no
 #       pisa esas claves, y su control pide la constancia en cada cambio (los casos del control: check-profile-only.test.js)
 #   T122 BaseControls_TestGateAdversarialPassAndSecretCovers_SignOnEveryChange — el inventario real marca el portón de
-#       pruebas, el pase adversarial, lo que tapa secretos y el control de planificación, que ninguna pasada corre, y
-#       cambiar cualquiera pide la firma
+#       pruebas, el pase adversarial, lo que tapa secretos, el control de planificación, la lista cerrada de la capa del
+#       equipo (team.js) y el instalador de la versión bajada (release.js), que ninguna pasada corre, y cambiar cualquiera
+#       pide la firma
 #   T9 (8.152) BaseControls_BenchAgainstBase_IsARule — el inventario real tiene el guion del banco de la base como regla
 #       con «sign_on_change», y un pedido que lo cambia sin la constancia es rojo
 #   Las constancias del dueño (por nombre): borrar o reescribir una del ancestro es rojo y pide la firma, con ella pasa;
@@ -2025,9 +2026,11 @@ lacks "T121 …sin pasadas de a un archivo" "${T}/t121f.out" "sólo en scripts/"
 # T122 · el portón de pruebas, el pase adversarial y lo que tapa secretos piden la constancia en cada cambio. Ninguna
 #        pasada de la revisión los corre: entran a la lista de rebote (un catálogo nombra su ruta), o no entran, y un
 #        cambio que los afloja pasaba las dos pasadas en verde, sin firma (fila A316, decisión del dueño del 30/11).
+#        También la capa del equipo (team.js: qué archivos del repo del equipo entran) y el instalador de la versión
+#        bajada (release.js: qué reemplaza o saca al instalar), por lo mismo (fila A322, decisión del dueño del 30/11).
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # 🔴 mutación: sin la marca en el inventario real, un pedido que cambia cualquiera de ellos sale «entra sin constancia»
-PORTON_Y_PASE="skills/tycon-pipeline/scripts/test-gate.sh skills/tycon-pipeline/scripts/lib/main-check.js skills/tycon-pipeline/scripts/lib/inherited-reds.js skills/tycon-pipeline/scripts/lib/test-gate-scope.js skills/tycon-pipeline/scripts/lib/suite-freshness.js skills/tycon-pipeline/scripts/adversarial-verify.workflow.js skills/tycon-pipeline/scripts/lib/frozen-tree.js skills/tycon-pipeline/scripts/lib/marker-adversarial.js integrations/instincts/scripts/instinct-observe.js scripts/hooks/cover-secrets.js skills/tycon-pipeline/scripts/lib/smoke-secrets.js skills/tycon-pipeline/scripts/on-planning-artifact.js"
+PORTON_Y_PASE="skills/tycon-pipeline/scripts/test-gate.sh skills/tycon-pipeline/scripts/lib/main-check.js skills/tycon-pipeline/scripts/lib/inherited-reds.js skills/tycon-pipeline/scripts/lib/test-gate-scope.js skills/tycon-pipeline/scripts/lib/suite-freshness.js skills/tycon-pipeline/scripts/adversarial-verify.workflow.js skills/tycon-pipeline/scripts/lib/frozen-tree.js skills/tycon-pipeline/scripts/lib/marker-adversarial.js integrations/instincts/scripts/instinct-observe.js scripts/hooks/cover-secrets.js skills/tycon-pipeline/scripts/lib/smoke-secrets.js skills/tycon-pipeline/scripts/on-planning-artifact.js scripts/setup/harness/team.js scripts/setup/harness/release.js"
 for p in ${PORTON_Y_PASE}; do
   MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");console.log((c.rules||[]).some(r=>r&&r.path===process.argv[2]&&r.sign_on_change===true)?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json" "${p}")"
   is "T122 el inventario real marca ${p} con «sign_on_change»" "si" "${MARKED}"

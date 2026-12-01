@@ -175,7 +175,7 @@ test('Core_NamesNoTimeTool_CapturesAreNotCore_NewCoreFileCounts @story-7.40 @ac-
 // del núcleo no viaja nada, no hubo qué medir: rojo, no verde.
 function onlyWhatTravels(root, files) {
   const ih = require(path.join(ROOT, 'scripts', 'publishing', 'internal-history.js'));
-  const r = spawnSync('git', ['-C', root, 'ls-files', '-z', '--', '.', ...TOOL_NAMES_OUTSIDE_CORE], { encoding: 'utf8' });
+  const r = spawnSync('git', ['-C', root, 'ls-files', '-z', '--', '.', ...TOOL_NAMES_OUTSIDE_CORE], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   assert.strictEqual(r.status, 0, `git ls-files falló: ${r.stderr}`);
   ih.travelling(root, r.stdout.split('\0').filter(Boolean), 'el núcleo');
   return files.filter(ih.travels(root));

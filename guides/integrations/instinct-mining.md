@@ -43,7 +43,7 @@ integración `instincts` prendida:
 
 - **Para el equipo, la prende el perfil** (`integrations.instincts: true` en `team-profile.json`) y llega a cada
   máquina con la actualización.
-- **En una máquina**, `TYCON_INSTINCTS=0` (o `~/.claude/tycon.json`) la apaga, y `TYCON_INSTINCTS=1` la prende para
+- **En una máquina**, `TYCON_INSTINCTS=0` (o `~/.tycon/config.json`) la apaga, y `TYCON_INSTINCTS=1` la prende para
   probar.
 - **Las variables viejas no deciden nada.** `TYCON_INSTINCT_MINING` y `TYCON_INSTINCT_OBSERVER` ya no prenden ni lanzan
   nada.
