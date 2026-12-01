@@ -800,7 +800,10 @@ const SIN_HERE_DOCUMENTS = [
 test('F226 GuionesDeLosControles_SinHereDocuments: los guiones de bash del camino de los controles no usan here documents ni here-strings', () => {
   const malos = [];
   for (const rel of SIN_HERE_DOCUMENTS) {
-    fs.readFileSync(path.join(RAIZ, rel), 'utf8').split('\n').forEach((l, i) => {
+    // el gancho del arnés público, también en el árbol armado de la noche, donde .githooks/pre-commit-checks es la copia
+    // propia del privado (lib/pre-commit-hook.js publicHarnessHook)
+    const file = rel === '.githooks/pre-commit-checks' ? require('./lib/pre-commit-hook.js').publicHarnessHook(RAIZ) : path.join(RAIZ, rel);
+    fs.readFileSync(file, 'utf8').split('\n').forEach((l, i) => {
       if (!/^\s*#/.test(l) && l.includes('<<')) malos.push(`${rel}:${i + 1}: ${l.trim()}`);
     });
   }
