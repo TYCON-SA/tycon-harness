@@ -89,7 +89,7 @@ function metricasDelTablero() {
 
 /** Lo que falta declarar: las métricas del tablero que ni la lista del sitio ni «ya estaban» nombran. */
 function sinDeclarar(metricas) {
-  const conocidas = new Set([...fichas.FICHAS.map(fichas.exprDelTablero), ...fichas.YA_EN_EL_SITIO]);
+  const conocidas = new Set([...fichas.FICHAS.map(fichas.exprDelTablero), ...fichas.YA_EN_EL_SITIO, ...fichas.SOLO_EN_LA_MAQUINA]);
   return metricas.filter((m) => !conocidas.has(m));
 }
 
@@ -113,8 +113,30 @@ test('2.36-Lista_IgualAlTablero: cada ficha del tablero está en la lista o decl
   const delTablero = new Set(metricas);
   for (const f of fichas.FICHAS) assert.ok(delTablero.has(fichas.exprDelTablero(f)), `${f.id}: el tablero ya no arma ${fichas.exprDelTablero(f)}`);
   for (const ya of fichas.YA_EN_EL_SITIO) assert.ok(delTablero.has(ya), `${ya}: el tablero ya no la arma`);
+  for (const solo of fichas.SOLO_EN_LA_MAQUINA) assert.ok(delTablero.has(solo), `${solo}: el tablero ya no la arma`);
   // rojo: una ficha nueva del tablero sin declarar hace fallar la comparación
   assert.deepStrictEqual(sinDeclarar([...metricas, 'E.ficha_nueva_sin_declarar']), ['E.ficha_nueva_sin_declarar']);
+});
+
+test('2.36-SoloEnLaMaquina_NoVaAlSitio: lo que sólo se mide en cada máquina sale «no aplica» en la noche y el sitio no lo lleva', () => {
+  const vacio = tmp('fichas-solo-');
+  try {
+    const r = spawnSync(process.execPath, ['-e', `
+      const d = require(${JSON.stringify(TABLERO)}).colectar({ dir: ${JSON.stringify(vacio)}, nocturno: true, hoy: ${JSON.stringify(HOY)}, ahora: Date.parse('${HOY}T12:00:00Z') });
+      process.stdout.write(JSON.stringify(d.paneles));`], { encoding: 'utf8', env: { ...process.env, HOME: HOME_FALSO, TYCON_TODAY: HOY }, maxBuffer: 1 << 26 });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const paneles = JSON.parse(r.stdout);
+    const prefijos = Object.fromEntries(Object.entries({ extra: 'E', local: 'L', mejora: 'M', encuentra: 'X', poda: 'P' }).map(([k, v]) => [v, k]));
+    const delSitio = new Set(fichas.FICHAS.map(fichas.exprDelTablero));
+    for (const solo of fichas.SOLO_EN_LA_MAQUINA) {
+      const [pre, clave] = solo.split('.');
+      const m = paneles[prefijos[pre]] && paneles[prefijos[pre]][clave];
+      assert.ok(m, `${solo}: el tablero de la noche no la trae`);
+      assert.ok(m.valor === null || m.valor === undefined, `${solo}: en la noche trae un número`);
+      assert.match(String(m.motivo || ''), /no aplica en el nocturno/, `${solo}: en la noche no dice que no aplica`);
+      assert.ok(!delSitio.has(solo), `${solo}: está a la vez en la lista del sitio`);
+    }
+  } finally { fs.rmSync(vacio, { recursive: true, force: true }); }
 });
 
 test('2.36-ListaBlanca_SoloCamposPermitidos: del modelo del tablero llegan el número, su denominador, la fecha y un motivo cerrado', () => {

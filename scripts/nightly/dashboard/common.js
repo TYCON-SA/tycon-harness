@@ -139,6 +139,7 @@ const DENOMINADORES = Object.freeze({
   maquinasQueDeclararon: 'máquinas que lo declararon', ejecuciones: 'ejecuciones', reglasDelCatalogo: 'reglas del catálogo',
   reglasConRevisor: 'reglas con revisor', productosMedidos: 'productos medidos', storiesEmpezadas: 'stories empezadas con dato',
   entradasDeCodigo: 'entradas de código', reposConCierres: 'repos con cierres', productosDeclarados: 'productos declarados',
+  pedidosAMain: 'pull requests que entraron a main',
 });
 
 // La forma de comparar el nombre de un producto entre fuentes que lo escriben distinto: la lista de la organización

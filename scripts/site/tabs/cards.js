@@ -70,6 +70,12 @@ const FICHAS = Object.freeze(DEFINICIONES.map((f) => Object.freeze({ ...f, titul
  */
 const YA_EN_EL_SITIO = Object.freeze(['E.en_curso', 'dInc', 'X.banco_rojos', 'X.suites', 'E.despliegues', 'E.vigilados']);
 
+/**
+ * Las fichas del tablero que sólo se pueden medir en el disco de cada máquina: el sitio se arma con la foto de la noche,
+ * donde salen siempre «no aplica», así que no las lleva. Siguen en el tablero que cada máquina genera para sí.
+ */
+const SOLO_EN_LA_MAQUINA = Object.freeze(['L.costo_dueno']);
+
 const PREFIJO_DE_PANEL = Object.freeze({ extra: 'E', local: 'L', mejora: 'M', encuentra: 'X', poda: 'P' });
 
 /** La expresión con que `render()` del tablero nombra la métrica de la ficha. */
@@ -331,4 +337,4 @@ function formatear(f, idioma = 'es') {
   return (FORMATOS[f.formato] || FORMATOS.entero)(f.valor, idioma);
 }
 
-module.exports = { fichasNoMedidas, fichasDelClon, tile, seccionesDe, avisoDeOcultas, tituloDe, paraQueDe, FRASES_MOTIVO, FICHAS, PREGUNTAS, PESTANAS, YA_EN_EL_SITIO, exprDelTablero, MOTIVOS, motivoCerrado, proyectar, modeloDeFichas, formatear };
+module.exports = { fichasNoMedidas, fichasDelClon, tile, seccionesDe, avisoDeOcultas, tituloDe, paraQueDe, FRASES_MOTIVO, FICHAS, PREGUNTAS, PESTANAS, YA_EN_EL_SITIO, SOLO_EN_LA_MAQUINA, exprDelTablero, MOTIVOS, motivoCerrado, proyectar, modeloDeFichas, formatear };
