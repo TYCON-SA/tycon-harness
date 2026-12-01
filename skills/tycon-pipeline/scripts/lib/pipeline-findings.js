@@ -499,7 +499,10 @@ function normalizeFindingRecord(raw, warnings, ctx) {
 // —el del código—, y es pesado (reportes de cada advisor). Pero el portón de CI exige, para pasar
 // una story a `done`, que en el repo de la STORY exista ese run dir con `review-roster.json`
 // coherente con `findings.json`, y que el registro de aprobaciones traiga el plan. Cuando son dos repos distintos, se
-// proyectan SÓLO esos tres archivos al repo de la story, con el mismo nombre de corrida. El registro no se copia
+// proyectan SÓLO esos tres archivos al repo de la story, con el mismo nombre de corrida, más el plan aprobado
+// (`step-02-plan-aprobado.md`), que viaja para quien revisa, retoma o audita la story; el portón no lo exige.
+// 🔴 El plan, sólo APROBADO: esto corre también al escribir el registro de revisores, que puede ser antes de «Aprobar el
+// plan». Se copia la copia que deja la aprobación (lib/approvals.js → anotar), nunca el borrador. El registro no se copia
 // encima: se le suman las líneas que le faltan (lib/approvals.js → unir). Mismo repo → no hace nada.
 // Nunca rompe a quien lo llama: es evidencia, y una copia que falla se DICE (`warning`).
 function projectRunToStoryRepo(runDir, storyPath) {
@@ -514,7 +517,8 @@ function projectRunToStoryRepo(runDir, storyPath) {
   const copied = [];
   try {
     fs.mkdirSync(dest, { recursive: true });
-    for (const f of ['review-roster.json', 'findings.json']) {
+    const approvals = require('./approvals.js');
+    for (const f of ['review-roster.json', 'findings.json', approvals.PLAN_APROBADO]) {
       const src = path.join(runDir, f);
       if (!fs.existsSync(src)) continue;
       if (f === 'review-roster.json') {
@@ -530,7 +534,6 @@ function projectRunToStoryRepo(runDir, storyPath) {
       }
       copied.push(f);
     }
-    const approvals = require('./approvals.js');
     if (fs.existsSync(path.join(runDir, approvals.FILE))) {
       approvals.unir(runDir, dest);
       copied.push(approvals.FILE);

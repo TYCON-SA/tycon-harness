@@ -30,7 +30,8 @@ const MAX_ERRORS_LOG = 100 * 1024;
 // (desde 4 caracteres) se tapa después de `password`, `passwd` o `secret` con `=` o `:`. Además: las claves con forma propia (`sk-`,
 // un token de GitHub, un permiso de Azure DevOps, un JWT, una llave de AWS), la firma de un enlace firmado, las
 // credenciales en una URL (`usuario:clave@` hasta la última `@`, y un permiso largo puesto como usuario), `-u` y `--user`
-// con `usuario:clave` (también con el usuario vacío), la clave en la opción de sqlcmd, bcp, mysql, `docker login` o `az login`,
+// con `usuario:clave` (también con el usuario vacío), la clave en la opción de sqlcmd, bcp, mysql, `docker login`, `az login`,
+// `dotnet dev-certs` o twine,
 // la de mongo y sus herramientas en la posición de un comando, y `Authorization`. Entre comillas y en una cadena de conexión
 // la clave llega entera aunque traiga un «&» o una «,»; «pass» y «passphrase» cuentan sólo como asignación u opción. Una
 // palabra cuenta también pegada a un escape (`\n`, `\t`) o a un signo codificado (`%20`), en un nombre en mayúsculas que
@@ -78,6 +79,10 @@ const CLAVE_DE_HERRAMIENTA = (valor) => [
   new RegExp(`(${HERRAMIENTA(['redis-cli'], CUALQUIER_RUTA)}${TRAMO}\\s-a\\s+)${valor}`, 'g'),
   new RegExp(`(${COMANDO}(?:docker|podman|nerdctl|helm|oras)\\s+(?:registry\\s+)?login(?=\\s)${TRAMO}\\s-p\\s+)${valor}`, 'g'),
   new RegExp(`(${COMANDO}az\\s+login(?=\\s)${TRAMO}\\s-p\\s+)${valor}`, 'g'),
+  // la clave del certificado de desarrollo (`dotnet dev-certs https -ep x.pfx -p …`) y la de twine al subir un paquete
+  // (`twine upload -p …`, también `python -m twine`): `-p` o `--password`, con blanco o con «=»
+  new RegExp(`(${HERRAMIENTA(['dotnet'], CUALQUIER_RUTA)}\\s+dev-certs(?=\\s)${TRAMO}\\s(?:-p|--password)(?:\\s+|=))${valor}`, 'g'),
+  new RegExp(`((?:${HERRAMIENTA(['twine'], CUALQUIER_RUTA)}|${COMANDO}(?:python3?|py)(?:\\.exe)?\\s+-m\\s+twine(?=\\s))${TRAMO}\\s(?:-p|--password)(?:\\s+|=))${valor}`, 'g'),
 ];
 const CLAVE_DE_HERRAMIENTA_RES = CLAVE_DE_HERRAMIENTA(VALOR_DE_OPCION);
 // mongo y sus herramientas sólo en la posición de un comando: al principio, después de un separador, de una palabra del
@@ -292,16 +297,52 @@ function aplicarReglas(texto) {
   return out;
 }
 
+// El tope de largo (A319). Un tramo largo sin espacios con una palabra de clave repetida («key_key_key_…») hacía lento el
+// saneado: las reglas lo recorren de muchas maneras, y el tiempo crecía ocho veces cada vez que el largo se duplicaba
+// (9,7 s con 4.000 caracteres). Un tramo de más de TRAMO_MAX caracteres sin espacios se tapa entero antes de las reglas:
+// en un resumen de 500 no aporta nada legible, y puede ser una clave. Quedan el nombre de la opción (`--token=`) y las
+// comillas de los bordes, para que las reglas sigan leyendo lo de alrededor. Lo que el piso necesita del tramo —el valor
+// de cada `nombre=valor` cuyo nombre es de clave y los tokens con forma propia— se saca con una pasada lineal.
+const TRAMO_MAX = 200;
+const TRAMO_LARGO_RE = new RegExp(`\\S{${TRAMO_MAX + 1},}`, 'g');
+const NOMBRE_DE_CLAVE_RE = /(?:key|token|pass|pwd|secret|bearer|pat|sig|auth|cred)/i;
+const TOKENS_RE = [SK_RE, GHP_RE, ADO_RE, JWT_RE, AKIA_RE];
+const SIN_COMILLAS = (x) => x.replace(/^["'`]+|["'`]+$/g, '');
+
+/** El texto con cada tramo largo tapado, y lo que el piso tiene que tapar en el resto: `{ texto, quitados }`. */
+function taparTramosLargos(texto) {
+  const quitados = [];
+  const out = texto.replace(TRAMO_LARGO_RE, (tramo) => {
+    for (const re of TOKENS_RE) for (const m of tramo.matchAll(re)) if (m[0].length >= TROZO) quitados.push(m[0]);
+    for (const pieza of tramo.split(/[&?;,|]+/)) {
+      const k = pieza.search(/[=:]/);
+      if (k <= 0 || k > 64) continue;
+      const valor = SIN_COMILLAS(pieza.slice(k + 1).replace(/^[=:]+/, ''));
+      if (NOMBRE_DE_CLAVE_RE.test(pieza.slice(0, k)) && valor.length >= TROZO) quitados.push(valor);
+    }
+    const abre = /^["'`(]*/.exec(tramo)[0];
+    const cierra = /["'`)]*$/.exec(tramo.slice(abre.length))[0];
+    const medio = tramo.slice(abre.length, tramo.length - cierra.length);
+    // el nombre de la opción, si es corto y de letras: `--token=`, `password:`
+    const nombre = /^-{0,2}[A-Za-z_][\w.-]{0,63}[=:]/.exec(medio);
+    return `${abre}${nombre ? nombre[0] : ''}[REDACTED-LARGO]${cierra}`;
+  });
+  return { texto: out, quitados };
+}
+
 function sanitize(s, home) {
   if (!s) return s;
   // del resumen quedan 500 caracteres: de un comando enorme se sanea un tramo de sobra, y el saneado no se vuelve lento
   let out = String(s).slice(0, 8 * MAX_SUMMARY);
   if (home) out = out.split(home).join('$HOME');
+  const largos = taparTramosLargos(out);
+  out = largos.texto;
   // vueltas hasta que otra no cambie nada (a lo sumo cuatro): una marca puede dejar a la vista de otra regla un valor que
-  // antes no veía, y sanear dos veces tiene que dar lo mismo. En cada vuelta el piso mira el texto que entra
+  // antes no veía, y sanear dos veces tiene que dar lo mismo. En cada vuelta el piso mira el texto que entra, y lo que
+  // tenían adentro los tramos largos
   for (let vuelta = 0; vuelta < 4; vuelta++) {
     const antes = out;
-    out = taparLoDelPiso(aplicarReglas(out), quitadosPorElPiso(out));
+    out = taparLoDelPiso(aplicarReglas(out), [...quitadosPorElPiso(out), ...largos.quitados]);
     if (out === antes) break;
   }
   if (out.length > MAX_SUMMARY) {

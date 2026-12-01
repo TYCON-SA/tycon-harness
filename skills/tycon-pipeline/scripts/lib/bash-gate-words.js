@@ -1520,6 +1520,8 @@ function guionDeSedSinEfectos(guion) {
   const hasta = (d, j) => { for (; j < s.length; j++) { if (s[j] === '\\') { j++; continue; } if (s[j] === d) return j; } return -1; };
   const direccion = () => {
     if (/\d/.test(s[i] || '')) { while (/[\d~]/.test(s[i] || '')) i++; return true; }
+    // las de GNU sed después de la coma: `addr,+N` (N líneas más) y `addr,~N` (hasta un múltiplo de N)
+    if (/[+~]/.test(s[i] || '') && /\d/.test(s[i + 1] || '')) { i++; while (/\d/.test(s[i] || '')) i++; return true; }
     if (s[i] === '$') { i++; return true; }
     if (s[i] === '/' || s[i] === '\\') {
       const d = s[i] === '\\' ? s[++i] : '/';
