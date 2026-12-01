@@ -1,7 +1,7 @@
 {
   "agent": "tycon-story-validator",
   "file": "agents/tycon-story-validator.md",
-  "hash": "392a89523abc14192f06de09d485cc2e6a060467",
+  "hash": "f309ffa74b1ab564bace65571871521a6d19fc7e",
   "passed": 15,
   "total": 15,
   "score": 1,

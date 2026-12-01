@@ -76,8 +76,11 @@ const RENAMES_PATH = 'scripts/lib/renames.json';
 /** Dónde vive cada repo del arnés de la organización: la escribe la página de configuración y la valida
  * el lector de la versión que va a quedar (scripts/lib/team-repos.js). */
 const TEAM_REPOS_PATH = 'team-repos.json';
+/** El interruptor del piloto de BMAD 7: qué versión y en qué máquinas (scripts/lib/bmad-switch.js). Viaja sólo en la capa,
+ * así ninguna máquina se mete sola en el piloto; lo valida el lector de la versión que va a quedar. */
+const PILOT_PATH = 'bmad-pilot.json';
 /** Las rutas exactas de la lista cerrada. La copia que leen las personas y las pruebas vive junto a harness-team.test.js (que comprueba que coinciden). */
-const CLOSED_PATHS = Object.freeze([...A1_PATHS, RENAMES_PATH, TEAM_REPOS_PATH]);
+const CLOSED_PATHS = Object.freeze([...A1_PATHS, RENAMES_PATH, TEAM_REPOS_PATH, PILOT_PATH]);
 /**
  * Además, por patrón —el manifiesto de un paquete, un agente y los `.md` de una skill—; sólo texto, nunca
  * un guion, un hook, un comando ni una traducción a Codex. Es la regla POR RUTA; la del conjunto (cada archivo de skills/
@@ -891,6 +894,22 @@ function validateTeamRepos(text, { readerTree } = {}) {
   return { ok: false, reason: `${TEAM_REPOS_PATH} de la capa: ${r.problems.map((x) => `${x.path || '(el archivo)'} · ${x.message}`).join(' | ')}` };
 }
 
+/**
+ * `bmad-pilot.json` de la capa, con el lector de la versión que va a quedar (`readerTree`), como `team-repos.json`.
+ * `{ ok: true }` o `{ ok: false, reason }`.
+ */
+function validatePilotFile(text, { readerTree } = {}) {
+  const readerFile = path.join(readerTree || '', 'scripts', 'lib', 'bmad-switch.js');
+  let BS;
+  try { BS = require(readerFile); } catch (e) { return { ok: false, reason: `${PILOT_PATH}: la versión que va a quedar no trae su lector (${readerFile}: ${(e && e.code) || e.message})` }; }
+  if (typeof BS.validatePilot !== 'function') return { ok: false, reason: `${PILOT_PATH}: el lector de la versión que va a quedar no sabe validarlo` };
+  if (text === null || text === undefined) return { ok: false, reason: `${PILOT_PATH}: no se pudo leer` };
+  let p;
+  try { p = JSON.parse(String(text).replace(/^\uFEFF/, '')); } catch (e) { return { ok: false, reason: `${PILOT_PATH} de la capa: no es JSON válido (${e.message})` }; }
+  const motivo = BS.validatePilot(p);
+  return motivo ? { ok: false, reason: `${PILOT_PATH} de la capa: ${motivo}` } : { ok: true };
+}
+
 // ── resolver (sin escribir), bajar y apilar ───────────────────────────────────────────────────────────────────────
 
 /** Un pedido que no sirvió, dicho: 404 y 403 (sin ser el límite de la API) son «sin acceso» al repo del equipo. */
@@ -917,7 +936,7 @@ function contentsAt(c, repo, file, sha) {
 }
 
 /** Los archivos que se juzgan por su CONTENIDO antes de escribir nada (momento 1): el perfil, los agentes, los SKILL.md y los manifiestos de paquete. */
-const isContentChecked = (p) => isProfilePath(p) || p === TEAM_REPOS_PATH || AGENT_RE.test(p)
+const isContentChecked = (p) => isProfilePath(p) || p === TEAM_REPOS_PATH || p === PILOT_PATH || AGENT_RE.test(p)
   || isSkillMd(p) || /^packs\/[^/]+\/pack\.json$/.test(p);
 const rmQuiet = (d) => { try { fs.rmSync(d, { recursive: true, force: true }); } catch (_) { /* queda en la temporal del sistema */ } };
 // las temporales de lo leído que todavía no se movieron a la caché: se borran al salir pase lo que pase (`--dry-run`, un aborto)
@@ -973,6 +992,11 @@ function judgeContentIn(dir, plan, read, { version, readerTree, deferReaders = f
   if (plan.files.some((f) => f.path === TEAM_REPOS_PATH) && deferReaders) readersDeferred.push(TEAM_REPOS_PATH);
   else if (plan.files.some((f) => f.path === TEAM_REPOS_PATH)) {
     const v = validateTeamRepos(readText(TEAM_REPOS_PATH), { readerTree });
+    if (!v.ok) return fail({ ok: false, status: 'blocked', invalid: true, commit, reason: `${head} @ ${sha7(commit)}: ${v.reason} — la capa no se apila (${plan.files.length} archivo(s) declarados)` });
+  }
+  if (plan.files.some((f) => f.path === PILOT_PATH) && deferReaders) readersDeferred.push(PILOT_PATH);
+  else if (plan.files.some((f) => f.path === PILOT_PATH)) {
+    const v = validatePilotFile(readText(PILOT_PATH), { readerTree });
     if (!v.ok) return fail({ ok: false, status: 'blocked', invalid: true, commit, reason: `${head} @ ${sha7(commit)}: ${v.reason} — la capa no se apila (${plan.files.length} archivo(s) declarados)` });
   }
   const cp = contentProblems(dir, plan.files.filter((f) => isContentChecked(f.path)));
@@ -1855,6 +1879,6 @@ module.exports = {
   EXTRAS_FILE, MAX_EXTRAS, validateExtras, loadExtras, extrasEntryFor, extrasPathProblem, extrasReviewDue, dataHomeOf,
   extrasInLayer, findLegacyData, moveSkillData, extrasForeign, skillDataDoctor, blobStore,
   layerPathProblem, contentProblems, frontmatterKeys, versionIndex, checkAgainstVersion, judgeContent, dropStaged, isContentChecked, pruneEmptyDirs,
-  parseTeam, openSource, teamOf, planTeam, validateDeclaration, validateProfile, validateTeamRepos, TEAM_REPOS_PATH, resolveTeam, planLine, collisionWith, collisionReason, fetchTeam, stackTeam, carryTeam,
+  parseTeam, openSource, teamOf, planTeam, validateDeclaration, validateProfile, validateTeamRepos, TEAM_REPOS_PATH, validatePilotFile, PILOT_PATH, resolveTeam, planLine, collisionWith, collisionReason, fetchTeam, stackTeam, carryTeam,
   stateEntry, readTeamManifest, layerPaths, cacheDirOf, syncStateWithTree, refreshInPlace, teamStatus, keepEdited, blobOf, filesIntact,
 };

@@ -140,6 +140,16 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Dónde se prueba:** `scripts/tests/stuck-pr-notice.test.js`, `scripts/tests/outside-contributions.test.js`
 
+## scripts/tools/pr-keeper.js
+
+**Qué es:** El cuidador de pedidos de la máquina: un proceso que lee los pedidos abiertos del arnés cada 9 minutos y avisa a la coordinadora. Lo mecánico lo arregla solo, con topes.
+
+**Por qué existe:** Nadie miraba un pedido abierto hasta acordarse. Ahora hay una sola lectura, y cada aviso sale una vez por pedido, causa y punta.
+
+**Quién la usa:** La coordinadora confirmada lo lanza de fondo (`pr-keeper.js run`); termina solo sin coordinadora. Lo leen `scripts/hooks/stuck-pr-notice.js` y `scripts/tools/coordination.js` (su turno y `pr-wait`). `guides/coordination.md` §«El cuidador de pedidos».
+
+**Dónde se prueba:** `scripts/tests/pr-keeper.test.js`
+
 ## scripts/lib/outside-contributions.js
 
 **Qué es:** Mide los pedidos y los issues abiertos de gente de afuera del equipo en el repo público, y si la CI de un pedido espera aprobación.
