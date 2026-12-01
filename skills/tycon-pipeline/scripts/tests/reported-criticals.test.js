@@ -1359,9 +1359,14 @@ test('Preexistentes_LaMarcaEsDeSuRevisor — dos hallazgos de la misma regla y u
 test('Preexistentes_LosRevisoresDelNucleoLoEnsenian — cada definición enseña la parte «preexistentes (…)» del veredicto', () => {
   const { CORE_REVIEWERS } = require(PIPELINE);
   const raiz = path.join(SCRIPTS, '..', '..', '..');
-  // pendiente con su motivo: su examen pide la herramienta de memoria, que la casa de prueba de los exámenes no tiene;
-  // su definición cambia cuando el examen pueda correr con ella. Sacarlo de acá es parte de ese cambio
-  const PENDIENTES = new Map([['tycon-deferral-tracker', 'su examen necesita la herramienta de memoria']]);
+  // pendiente con su motivo y su vencimiento: su examen pide la herramienta de memoria, que la casa de prueba de los
+  // exámenes no tiene; su definición cambia cuando el examen pueda correr con ella. Vencido, la prueba se pone roja y lo
+  // dice: el pendiente no se salta callado
+  const PENDIENTES = new Map([['tycon-deferral-tracker', { motivo: 'su examen necesita la herramienta de memoria', vence: '2026-12-31' }]]);
+  const hoy = new Date().toISOString().slice(0, 10);
+  for (const [agent, p] of PENDIENTES) {
+    assert.ok(hoy < p.vence, `${agent}: venció su pendiente (${p.vence}; ${p.motivo}). Correr su examen y sumarle la parte «preexistentes (…)», o renovar el vencimiento con motivo`);
+  }
   for (const { agent } of CORE_REVIEWERS) {
     if (PENDIENTES.has(agent)) continue;
     const def = fs.readFileSync(path.join(raiz, 'agents', `${agent}.md`), 'utf8');

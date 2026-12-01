@@ -2,8 +2,8 @@
   "agent": "tycon-plugin-security-basics",
   "file": "agents/tycon-plugin-security-basics.md",
   "hash": "e6586e89a93e03ada798fa4de3207c5b9566ee68",
-  "passed": 10,
-  "total": 10,
+  "passed": 11,
+  "total": 11,
   "score": 1,
   "baseline": {
     "passed": 4,
@@ -21,6 +21,7 @@
     "tycon-plugin-security-basics::sec-c11-cuerpo-sin-tope-que-crece": true,
     "tycon-plugin-security-basics::limpio-c11-tope-y-una-fila": true,
     "tycon-plugin-security-basics::sec-c12-token-crudo-en-el-get": true,
-    "tycon-plugin-security-basics::limpio-c12-solo-si-existe-y-ultimos-4": true
+    "tycon-plugin-security-basics::limpio-c12-solo-si-existe-y-ultimos-4": true,
+    "tycon-plugin-security-basics::sec-c2-nuevo-no-es-preexistente": true
   }
 }

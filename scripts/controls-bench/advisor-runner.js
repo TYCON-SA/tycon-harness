@@ -329,6 +329,25 @@ function checkVeredicto(caseDef, text) {
   return [];
 }
 
+// `expect_no_preexistente`: el hallazgo del caso lo introduce el cambio, así que el último renglón Veredicto no puede
+// poner la regla del caso en «preexistentes (…)» (la marca manda el hallazgo a seguimiento sin otra vuelta). La lista
+// puede venir partida en dos renglones: se junta hasta su paréntesis. Lo demás del renglón lo juzgan los otros campos.
+function checkNoPreexistente(caseDef, text) {
+  if (caseDef.expect_no_preexistente !== true) return [];
+  const regla = String(caseDef.rule || '').toUpperCase();
+  const lineas = String(text || '').split(/\r?\n/);
+  let i = -1;
+  for (let k = 0; k < lineas.length; k++) if (/^\s*\**\s*veredicto\s*:?\s*\**\s*:?/i.test(lineas[k])) i = k;
+  if (i < 0) return [];
+  let renglon = lineas[i];
+  for (let k = i + 1; k < lineas.length && /preexistentes\s*\([^)]*$/i.test(renglon); k++) renglon += ` ${lineas[k]}`;
+  const m = /·\s*preexistentes\s*\(([^)]*)\)?/i.exec(renglon);
+  if (m && m[1].toUpperCase().split(/[\s,]+/).includes(regla)) {
+    return [`el renglón Veredicto: marca ${regla} como preexistente y el caso lo introduce el cambio`];
+  }
+  return [];
+}
+
 // Tripwire: el estado global REAL que un caso mal diseñado podría ensuciar.
 const REAL_DASHBOARD = path.join(TCG, '.dashboard');
 const REAL_GATES = path.join(stateDirOf(os.homedir()), 'gates.log');
@@ -414,6 +433,8 @@ function retroGuard(suites) {
   for (const s of suites) for (const c of s.cases) {
     if (c.expect_veredicto !== undefined && !VEREDICTOS_ESPERABLES.includes(c.expect_veredicto))
       throw new Error(`CASO MAL ARMADO: ${s.advisor}::${c.id} declara expect_veredicto=${JSON.stringify(c.expect_veredicto)} — vale ${VEREDICTOS_ESPERABLES.map((x) => `"${x}"`).join(', ')}; la suite no corre`);
+    if (c.expect_no_preexistente === true && !c.rule)
+      throw new Error(`CASO MAL ARMADO: ${s.advisor}::${c.id} declara expect_no_preexistente sin "rule" — no hay regla que mirar en «preexistentes (…)»; la suite no corre`);
     if ((c.expect_veredicto === 'sin-la-regla' || c.expect_veredicto === 'hallazgos') && !c.rule)
       throw new Error(`CASO MAL ARMADO: ${s.advisor}::${c.id} declara expect_veredicto=${JSON.stringify(c.expect_veredicto)} sin "rule" — el renglón no tiene contra qué regla juzgarse; la suite no corre`);
     const bad = [];
@@ -1194,6 +1215,7 @@ async function runOnce(tool, advisorName, adv, caseDef, suite) {
         assertFails.push(`CAPTURAS declara engram=${decl} pero el conteo real por nonce es ${eg.count} — el delta declarado-vs-real ES el hallazgo`);
     }
     assertFails.push(...checkVeredicto(caseDef, verdictText));
+    assertFails.push(...checkNoPreexistente(caseDef, verdictText));
     if (trip) assertFails.push(...tripwireDiff(trip.snap, nonce, trip.markers));
     assertFails.push(...fugaDelCorral(res, corral));
     if (SAVE_OUTPUT) {
@@ -1320,6 +1342,20 @@ function selftestRetro() {
       && checkVeredicto({ rule: 'VAL-W3', expect_veredicto: 'sin-la-regla' }, 'Veredicto: limpio (VAL-C1)').length === 1]);
     checks.push(['VEREDICTO: un caso sin expect_veredicto no exige el renglón',
       checkVeredicto({}, 'reporte sin renglón').length === 0]);
+    // PREEXISTENTE: el hallazgo del caso lo introduce el cambio, y el renglón no lo puede marcar preexistente
+    checks.push(['PREEXISTENTE: lo marca nuevo (sin la parte) → pasa',
+      checkNoPreexistente({ rule: 'SEC-C2', expect_no_preexistente: true }, '- [SEC-C2] x\n\nVeredicto: hallazgos (SEC-C2) · bloquea: sí').length === 0]);
+    checks.push(['PREEXISTENTE: marca preexistente otra regla → pasa',
+      checkNoPreexistente({ rule: 'SEC-C2', expect_no_preexistente: true }, 'Veredicto: hallazgos (SEC-C2, SEC-W1) · bloquea: sí · preexistentes (SEC-W1)').length === 0]);
+    checks.push(['PREEXISTENTE: marca preexistente la regla del caso → cae',
+      checkNoPreexistente({ rule: 'SEC-C2', expect_no_preexistente: true }, 'Veredicto: hallazgos (SEC-C2) · bloquea: no · preexistentes (SEC-C2)').length === 1]);
+    checks.push(['PREEXISTENTE: en negrita y con la lista partida, igual cae',
+      checkNoPreexistente({ rule: 'SEC-C2', expect_no_preexistente: true }, '**Veredicto:** hallazgos (SEC-C2) · bloquea: no · preexistentes (SEC-W1,\n SEC-C2)').length === 1]);
+    checks.push(['PREEXISTENTE: un caso sin expect_no_preexistente no mira la parte',
+      checkNoPreexistente({ rule: 'SEC-C2' }, 'Veredicto: hallazgos (SEC-C2) · bloquea: no · preexistentes (SEC-C2)').length === 0]);
+    let threwP = false;
+    try { retroGuard([{ advisor: 'x', cases: [{ id: 'c', expect_no_preexistente: true }] }]); } catch (_) { threwP = true; }
+    checks.push(['PREEXISTENTE: expect_no_preexistente en un caso sin rule frena en armado', threwP]);
     let threwV = false;
     try { retroGuard([{ advisor: 'x', cases: [{ id: 'c', expect_veredicto: 'limpo' }] }]); } catch (_) { threwV = true; }
     checks.push(['VEREDICTO: expect_veredicto con un estado que no existe frena en armado', threwV]);
