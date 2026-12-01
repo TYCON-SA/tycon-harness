@@ -361,4 +361,9 @@ test('Findings_OutsideFix_DeletionCountsBothNeighbours @story-8.322 @ac-19', (t)
   assert.strictEqual(fixScope.estaFuera(h(1), alcance), false, 'arriba del borrado');
   assert.strictEqual(fixScope.estaFuera(h(2), alcance), false, 'abajo del borrado: donde estaba la guarda');
   assert.strictEqual(fixScope.estaFuera(h(4), alcance), true, 'lejos del borrado');
+  // un cambio que además borra (`@@ -1,2 +1 @@`): cambia el renglón 1 y borra la guarda del 2
+  escribir(repo, 'src/a.js', ['UNO', 'tres', 'cuatro', 'cinco', 'seis'].join('\n') + '\n');
+  const cambioYBorrado = { iter: 2, repos: [{ repo, desde: antes, hasta: sello(repo) }] };
+  assert.strictEqual(fixScope.estaFuera(h(2), cambioYBorrado), false, 'abajo de un cambio que borró: donde estaba la guarda');
+  assert.strictEqual(fixScope.estaFuera(h(3), cambioYBorrado), true);
 });
