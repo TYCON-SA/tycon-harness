@@ -5771,6 +5771,12 @@
       "requiere": []
     },
     {
+      "__nota": "el tope de cierres seguidos de los frenos del cierre del turno que no pueden leer su estado: retienen a lo sumo tres cierres y el siguiente deja cerrar, diciéndolo (8.159).",
+      "raiz": "arnes",
+      "ruta": "tests/stop-cap.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/hook-failure-critical.test.js",
       "requiere": []
