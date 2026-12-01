@@ -52,7 +52,7 @@ política, deja estado, y arranca desde una copia fija que no vive en el árbol 
 
 ## La política: canal y aplicación
 
-Dos claves de la configuración (`scripts/lib/tycon-config.js`; variable › `~/.claude/tycon.json` › perfil del equipo › por
+Dos claves de la configuración (`scripts/lib/tycon-config.js`; variable › `~/.tycon/config.json` › perfil del equipo › por
 defecto): `update.channel` (`latest` | `stable`, por defecto `stable`) y `update.apply` (`auto` | `ask`, por defecto `ask`).
 Variables: `TYCON_UPDATE_CHANNEL`, `TYCON_UPDATE_APPLY`, `TYCON_UPDATE=0` (apagado del todo). El perfil del equipo trae
 `latest` + `auto`; sin perfil (la copia pública no lo trae) una máquina queda en `stable` + `ask`. Mientras el equipo instala
@@ -172,7 +172,7 @@ como estaba, y `doctor` lo dice una vez, como dato: «dos clones: en transición
 `~/.claude/agent-skills` que no es un clon de agent-skills sigue avisando, como siempre.
 
 **La llave** es `update.skills_source` (`scripts/lib/tycon-config.js`; variable `TYCON_UPDATE_SKILLS_SOURCE` ›
-`~/.claude/tycon.json` › perfil del equipo › por defecto). Vale `separate` (por defecto: cada clon sigue a su repo) o
+`~/.tycon/config.json` › perfil del equipo › por defecto). Vale `separate` (por defecto: cada clon sigue a su repo) o
 `unified`. Otro valor es un error de la política: `update` no mueve nada y lo dice. La variable vale sólo para ese
 comando —una ida hecha con ella se deshace en la sesión siguiente—: para dejar una máquina re-apuntada, la llave va en
 `tycon.json` o en el perfil. Y la línea de la máquina le gana al perfil: una máquina con `separate` en su `tycon.json` no
@@ -211,7 +211,7 @@ a un árbol de antes de la unión: ahí las skills salen del otro clon.
 
 ### Cómo se vuelve
 
-Poner `update.skills_source` en `separate` (en el perfil, por pull request; o en `~/.claude/tycon.json` de una máquina).
+Poner `update.skills_source` en `separate` (en el perfil, por pull request; o en `~/.tycon/config.json` de una máquina).
 En su próxima sesión cada máquina vuelve sola: el clon viejo a su repo y a su commit de antes, mostrando todo; ida y
 vuelta dejan la máquina byte a byte como estaba. Si el repo viejo no contesta, no toca nada y lo dice: por eso
 agent-skills no se deshabilita mientras quede una máquina re-apuntada. A mano:
@@ -364,10 +364,10 @@ Dos perfiles: `minimal` y `full`. Qué trae cada uno lo dice `scripts/setup/inst
 entrada); la regla: sólo en `full` queda lo que puede frenar, lo que cambia cómo contesta el asistente, lo que toca git
 fuera del clon y lo que corre solo de fondo sin ser de una integración. Lo de una integración prendida va en los dos.
 
-- **La clave**: `install.profile` en la configuración del arnés (`TYCON_INSTALL_PROFILE` › `~/.claude/tycon.json` ›
+- **La clave**: `install.profile` en la configuración del arnés (`TYCON_INSTALL_PROFILE` › `~/.tycon/config.json` ›
   perfil del equipo). **Sin valor por defecto**: sin elegir se comporta como `full`, que es lo de siempre;
   `install` lo pregunta en una primera instalación (§«Las preguntas»). El perfil del equipo fija `full`. Un valor fuera de la lista es configuración ROTA, nunca `full`.
-  `tycon-config.js` exporta `setKey`, el escritor de `~/.claude/tycon.json`: valida, escribe atómico conservando el resto
+  `tycon-config.js` exporta `setKey`, el escritor de `~/.tycon/config.json`: valida, escribe atómico conservando el resto
   y avisa si una variable le gana o si el freno de producción instalado no conoce la sección.
 - **El aplicador** (`.sh` y `.ps1`) lee el perfil una vez: en `minimal` registra sólo los hooks de `minimal` (siete: seis que anotan y el freno
   de comandos destructivos, más los de cada integración prendida) y saca los demás con el motivo «fuera del perfil minimal»; el freno de comandos
@@ -396,7 +396,7 @@ fuera del clon y lo que corre solo de fondo sin ser de una integración. Lo de u
 
 En una **primera instalación**, `install` pregunta lo que no puede decidir solo, **antes** del plan, y escribe las
 respuestas recién **después** de la conformidad (con `setKey`, antes del aplicador). Si la persona dice que no, no queda
-ni `~/.claude/tycon.json`. El texto y la lectura de cada respuesta viven en `scripts/setup/harness/questions.js`; cuándo
+ni `~/.tycon/config.json`. El texto y la lectura de cada respuesta viven en `scripts/setup/harness/questions.js`; cuándo
 se pregunta, en `installQuestions` de `harness.js`. El mismo código en cualquier sistema.
 
 - **El perfil**, cuando nadie lo dijo (ni `--profile`, ni `TYCON_INSTALL_PROFILE`, ni el archivo, ni el perfil del
@@ -426,7 +426,7 @@ se pregunta, en `installQuestions` de `harness.js`. El mismo código en cualquie
   las cuatro (y `--yes`) no hay ninguna pregunta ni hace falta terminal; sin terminal, lo que no vino por opción no se
   escribe. Un valor inválido sale 2 con los válidos; una opción que contradice a su variable de entorno, 2 nombrándola.
 - **La cabecera del plan** (y el cierre) dicen el perfil, las integraciones y el paquete, cada uno con su origen
-  (`respuesta`, la opción, `~/.claude/tycon.json`, `perfil`, la variable, `de fábrica`).
+  (`respuesta`, la opción, `~/.tycon/config.json`, `perfil`, la variable, `de fábrica`).
 - **`node scripts/lib/tycon-config.js set <clave> <valor>`**: lo que antes se editaba a mano, con `setKey` (una llave
   acepta `true`, `false`, `1` o `0`, y `integrations.codex` además `detect`); dice «antes → después» y que se aplica en el
   próximo arranque o con `harness.js apply`. `channel` también escribe por `setKey`: un solo escritor del archivo.
