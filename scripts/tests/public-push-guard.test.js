@@ -2417,3 +2417,47 @@ test('T90 CorreoReal_EquipoDueno_SigueFrenando', (t) => {
   assert.strictEqual(r.status, 1, r.all);
   assert.ok(r.json.findings.some((f) => f.category === 'identidad'), r.all);
 });
+
+// T91 SoloLoQueAgregaElCommit_LoQueYaTeniaElArchivoNoFrena (#2101)
+// Un archivo que ya existía se mira contra su versión anterior (la del padre del commit): lo que ya estaba no es de este
+// commit. Se compara por regla y texto encontrado, no por renglón, y cuenta las veces: uno más del mismo texto frena.
+// 🔴 Falla con: mirar el archivo entero (frena en un fork rutas de ejemplo que main ya publicó), o descontar de más (una
+//    ruta nueva, un archivo nuevo, o una que entra y sale en commits distintos pasarían).
+test('T91 SoloLoQueAgregaElCommit_LoQueYaTeniaElArchivoNoFrena', (t) => {
+  const fx = lab(t);
+  const RUTA = `${MACHINE_PATH}guion.sh`;
+  // main ya publica un archivo de prueba con una ruta de ejemplo
+  git(fx.work, ['checkout', '--quiet', 'main']);
+  commitHere(fx, { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\n` }, 'ejemplo en main');
+  git(fx.work, ['push', '--quiet', 'origin', 'main']);
+  // el caso de #2101: cambiar otra línea del archivo pasa
+  commitOn(fx, 'otra-linea', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 2;\n` });
+  assertPassed(guard(fx, branchLine(fx, 'otra-linea')), 'cambiar otra línea de un archivo que ya tenía la ruta');
+  // una ruta nueva en ese archivo frena, también si es el mismo texto otra vez
+  commitOn(fx, 'otra-ruta', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst b = '${MACHINE_PATH}otro.sh';\n` });
+  assertBlocked(fx, guard(fx, branchLine(fx, 'otra-ruta')), { category: 'ruta-de-maquina', place: /x\.test\.js:2/, secret: [MACHINE_PATH] });
+  commitOn(fx, 'la-misma-dos-veces', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst b = '${RUTA}';\n` });
+  assertBlocked(fx, guard(fx, branchLine(fx, 'la-misma-dos-veces')), { category: 'ruta-de-maquina', secret: [MACHINE_PATH] });
+  // un archivo nuevo entero frena
+  commitOn(fx, 'archivo-nuevo', { 'scripts/tests/y.test.js': `const casa = '${RUTA}';\n` });
+  assertBlocked(fx, guard(fx, branchLine(fx, 'archivo-nuevo')), { category: 'ruta-de-maquina', place: /y\.test\.js:1/, secret: [MACHINE_PATH] });
+  // una que entra en un commit y sale en el siguiente: el primero se mira solo y frena
+  commitOn(fx, 'entra-y-sale', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst b = '${MACHINE_PATH}otro.sh';\n` });
+  commitHere(fx, { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 3;\n` }, 'la saca');
+  assertBlocked(fx, guard(fx, branchLine(fx, 'entra-y-sale')), { category: 'ruta-de-maquina', secret: [MACHINE_PATH] });
+  // con espacios en la ruta: el archivo nuevo frena y el cambio de otra línea pasa
+  commitOn(fx, 'con-espacio', { 'scripts/tests/con espacio.test.js': `const casa = '${RUTA}';\n`, 'scripts/tests/otro y.test.js': 'nada\n' });
+  assertBlocked(fx, guard(fx, branchLine(fx, 'con-espacio')), { category: 'ruta-de-maquina', secret: [MACHINE_PATH] });
+  git(fx.work, ['checkout', '--quiet', 'main']);
+  commitHere(fx, { 'scripts/tests/con espacio.test.js': `const casa = '${RUTA}';\nconst a = 1;\n` }, 'otro ejemplo en main');
+  git(fx.work, ['push', '--quiet', 'origin', 'main']);
+  commitOn(fx, 'con-espacio-otra-linea', { 'scripts/tests/con espacio.test.js': `const casa = '${RUTA}';\nconst a = 2;\n` });
+  assertPassed(guard(fx, branchLine(fx, 'con-espacio-otra-linea')), 'con espacios: cambiar otra línea');
+  // un secreto no se descuenta: llega enmascarado, y otro distinto con las mismas primeras letras pasaría
+  const OTRO = `gh${'p'}_${'z9Y8'.repeat(9)}`;
+  git(fx.work, ['checkout', '--quiet', 'main']);
+  commitHere(fx, { 'scripts/s.js': `const t = '${TOKEN}';\n` }, 'un secreto en main');
+  git(fx.work, ['push', '--quiet', 'origin', 'main']);
+  commitOn(fx, 'otro-secreto', { 'scripts/s.js': `const t = '${TOKEN}';\nconst u = '${OTRO}';\n` });
+  assertBlocked(fx, guard(fx, branchLine(fx, 'otro-secreto')), { category: 'secreto', secret: [OTRO] });
+});
