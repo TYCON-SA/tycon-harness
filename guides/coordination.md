@@ -826,7 +826,7 @@ coordinadora lo muestra sin cambiarle una letra, con «Sí, aprobar» y «No».
   `negado-de-fondo`. Pasa sin respuesta en `coordination.permission_wait_minutes` (10 sin valor, de 1 a 30), si la
   coordinadora muere o deja de ser la designada mientras espera, y cuando el pedido no se lleva: otro modo (automático,
   sin permisos, aceptar ediciones, plan), sin coordinadora confirmada y viva, sin `owner-wait`, la lista apagada, en
-  Windows un comando por PowerShell, o un pedido que no se puede mostrar entero (más de 1500 caracteres, caracteres que
+  Windows un comando por PowerShell, o un pedido que no se puede mostrar entero (más de 4000 caracteres, caracteres que
   no se ven o se ven en blanco, un salto de línea en una ruta o una dirección, datos que el cuadro no muestra). Un click
   tardío no aprueba nada.
 - **Sale la ventana de siempre** sólo donde hay quien la conteste o el gancho no actúa: una pestaña abierta, la propia

@@ -728,6 +728,12 @@
       "requiere": []
     },
     {
+      "__nota": "El plan aprobado de cada corrida viaja por git: el bloque canónico, la línea que el arranque agrega a un repo con el bloque de antes, la copia al repo de la historia y la guía (issue público #2085).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/plan-travels.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.62: el plan que se aprueba solo (riesgo bajo) se muestra igual — sin plan escrito no cierra el paso 3, con plan lo imprime; los pasos 2, 3 y 8 y la nota de risk-class lo dicen.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-visible.test.js",
