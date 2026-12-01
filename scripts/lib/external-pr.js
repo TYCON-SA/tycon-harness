@@ -27,6 +27,8 @@
  *   node external-pr.js --event-stdin   (el evento del gancho por la entrada) → `firma=<detalle>` o `frena=<motivo>`,
  *     un renglón cada uno; nada si no hay forma. Sale 0 si leyó el evento.
  */
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
@@ -64,8 +66,53 @@ function repoDe(c, cmd) {
   if (c.repo) return { repo: c.repo };
   if (/\brepo\s+set-default\b/.test(cmd)) return { ilegible: 'cambia el repo de la carpeta en la misma línea: agregale -R <organización>/<repo> al merge' };
   if (c.cdIncierto || c.cwdDesconocido) return { ilegible: 'cambia a una carpeta que arma la terminal y no dice el repo: agregale -R <organización>/<repo>' };
-  const cds = c.cds || [];
-  return { repo: null, carpeta: cds.length ? cds[cds.length - 1] : null };
+  return { repo: null, cds: [...(c.cds || [])] };
+}
+
+/**
+ * La carpeta desde donde corre el `gh` sin repo: los `cd` literales de la línea, cada uno relativo al anterior desde la
+ * carpeta de la sesión, con `~` como la casa (como resuelve la terminal; el freno de publicación lee igual). `{ dir }`, o
+ * `{ frena }` si no se sabe: un nombre suelto con CDPATH puesto lo busca la terminal en otras carpetas, y una carpeta que
+ * no está deja al `gh` sin correr desde ahí. Preguntarle a GitHub desde otra carpeta dice de quién es el pedido de otro
+ * repo: un pedido de afuera pasaría sin firma si el número es del equipo en el repo de la sesión.
+ */
+function carpetaDe(cds, { cwd, home, env = process.env, comando = '' } = {}) {
+  // CDPATH del ambiente, o puesto en la misma línea (`CDPATH=… cd x`, `export CDPATH=…`)
+  const conCdpath = Boolean(env.CDPATH) || /(^|[\s;&|(])(export\s+)?CDPATH=/.test(String(comando));
+  let dir = cwd;
+  let fisica = real(cwd);
+  for (const paso of cds || []) {
+    const texto = String(paso);
+    if (conCdpath && !path.isAbsolute(texto) && !/^(~|\.\.?)($|[\\/])/.test(texto)) {
+      return { frena: `\`cd ${texto}\` con CDPATH puesto: la terminal busca esa carpeta en otros lados y no se sabe a qué repo va el merge; agregale -R <organización>/<repo>` };
+    }
+    const destino = texto.replace(/^~(?=$|[\\/])/, home || os.homedir());
+    dir = path.resolve(dir, destino);
+    fisica = fisica === null ? null : porElDisco(fisica, destino);
+  }
+  let esta = false;
+  try { esta = fs.statSync(dir).isDirectory(); } catch (_) { esta = false; }
+  if (!esta) return { frena: `la carpeta del merge (${dir}) no está: no sé a qué repo va; agregale -R <organización>/<repo>` };
+  // la terminal resuelve el `..` por el texto (`cd -L`, lo de siempre) o por el disco (`cd -P`, `set -o physical`): un
+  // `..` detrás de un enlace simbólico lleva a carpetas distintas, y no se sabe cuál de las dos usa
+  if (fisica === null || real(dir) !== fisica) {
+    return { frena: `un \`cd\` pasa por un enlace simbólico y la carpeta del merge depende de cómo lo resuelva la terminal (${dir}): agregale -R <organización>/<repo>` };
+  }
+  return { dir };
+}
+
+/** La ruta real (sin enlaces), o null si no está. */
+function real(p) { try { return fs.realpathSync(p); } catch (_) { return null; } }
+
+/** `cd -P`: cada parte de la ruta resuelta en el disco, el `..` sobre la carpeta real; null si una parte no está. */
+function porElDisco(desde, texto) {
+  let actual = path.isAbsolute(texto) ? path.parse(texto).root : desde;
+  for (const parte of texto.split(/[\\/]+/)) {
+    if (!parte || parte === '.') continue;
+    actual = parte === '..' ? path.dirname(actual) : real(path.join(actual, parte));
+    if (actual === null) return null;
+  }
+  return real(actual);
 }
 
 /** `gh pr merge`: el pedido, o null si no encola nada. */
@@ -85,7 +132,7 @@ function deMerge(ps, c, cmd) {
   if (d) return { repo: d[1], numero: Number(d[2]) };
   if (!/^#?\d+$/.test(sel) || Number(sel.replace(/^#/, '')) < 1) return { ilegible: `«${sel}» no es el número de un pedido: escribí el número` };
   const r = repoDe(c, cmd);
-  return r.ilegible ? r : { repo: r.repo, carpeta: r.carpeta, numero: Number(sel.replace(/^#/, '')) };
+  return r.ilegible ? r : { repo: r.repo, cds: r.cds, numero: Number(sel.replace(/^#/, '')) };
 }
 
 /** `gh api`: el pedido de una mutación o de la ruta de merge, o null si no es una forma. */
@@ -253,7 +300,15 @@ function decidir(comando, { cwd, home, env = process.env, arnes, run } = {}) {
   if (eq.error) return { frena: `${eq.error}: no sé quién es del equipo` };
   const firmas = [];
   for (const p of pedidos) {
-    const d = datosDelPedido(p, { cwd: p.carpeta && path.isAbsolute(p.carpeta) ? p.carpeta : cwd, env, run });
+    // con el repo nombrado (`-R`, la dirección del pedido) la carpeta no decide; sin él, el merge va al repo de la
+    // carpeta donde termina la línea, no al de la sesión
+    let desde = cwd;
+    if (!p.repo && p.cds && p.cds.length) {
+      const l = carpetaDe(p.cds, { cwd, home, env, comando });
+      if (l.frena) return { frena: l.frena };
+      desde = l.dir;
+    }
+    const d = datosDelPedido(p, { cwd: desde, env, run });
     if (d.error) return { frena: d.error };
     if (!eq.cuentas.includes(cuentaComparable(d.autor))) firmas.push(detalleDe(d));
   }
