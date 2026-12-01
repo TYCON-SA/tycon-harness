@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-spec-first-checker.md
-# source_sha256: bb1d9fe2c433fc9e7e598f1124e736fe87d5245245414344ee0b651a21fa6158
+# source_sha256: 4d8d3fcca77f63bc2dcae60516e8f9feb5070c4755c722a24fa9fc455fac3f06
 # Se despliega como $CODEX_HOME/tycon-spec-first-checker.config.toml y se invoca: codex exec -p tycon-spec-first-checker
 # ⚠️ codex exec se cuelga para siempre si le queda stdin abierto: invocarlo SIEMPRE con < /dev/null
 
@@ -15,6 +15,8 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 3. Antes de emitir el reporte, verificá: ¿ejecuté cada chequeo que el procedimiento manda para este caso? Los que no pudiste ejecutar se declaran como limitación del run (sin corchetes en el rule ID), nunca se omiten en silencio.
 
 ---
+
+<!-- lenguajes: csharp typescript python go java-kotlin rust bash -->
 
 > **Cost tiering**: `model: opus` aplica al PRIMER pase (juicio
 > de scope completo spec↔code). En re-loops (iter≥2) el orquestador te invoca con
@@ -127,6 +129,20 @@ Lo propio de un proyecto cuenta igual que lo del framework. `endpoints.MapGet(` 
 - **Error (C5)**: `class *Exception extends RuntimeException` o `: RuntimeException()`, `throw *Exception(`, `@ExceptionHandler(`, `@ControllerAdvice`, `@ResponseStatus(`, `ResponseStatusException`.
 - **Servicio (C7)**: clase `@Service` nueva (o un `@Component` que se llama `*Service`), método público nuevo de un `*Service`.
 - **Pruebas excluidas**: `src/test/`, `*Test.java`, `*Tests.java`, `*IT.java`, `*Test.kt`.
+
+### Rust (axum y actix-web)
+
+- **Endpoint (C1)**: axum `Router::new().route(\"/ruta\", get(handler))`, `.route(…, post(…))`, con el prefijo de un `.nest(\"/prefijo\", …)`; actix-web `#[get(\"/ruta\")]`, `#[post(…)]`, `web::resource(\"/ruta\").route(web::get().to(handler))`, `.service(` de un handler anotado.
+- **Error (C5)**: un `enum *Error` nuevo, o una variante nueva de uno que existe, con su `impl IntoResponse` (axum) o `impl ResponseError` (actix) que la mapea a un status.
+- **Servicio (C7)**: `pub struct *Service` con su `impl`, `pub fn` nueva en un `service.rs` o en `services/`, `pub trait` nuevo que lo describe.
+- **Pruebas excluidas**: `tests/**/*.rs`, los `#[cfg(test)] mod tests` dentro de un archivo, `benches/`.
+
+### Guiones de bash
+
+- **Contrato de entrada (C8)**: un subcomando nuevo (`case \"$1\" in nuevo)`), una bandera nueva (`--algo` en el `case` o en `getopts`), o una variable de entorno nueva que el guion exige (`: \"${NOMBRE:?…}\"`).
+- **Error (C5)**: un código de salida nuevo (`exit 3`) que quien lo llama tiene que distinguir, o un mensaje de error que otro guion lee.
+- **Servicio (C7)**: una función nueva que otro guion carga con `source` o `.` y llama.
+- **Pruebas excluidas**: `*.test.sh`, `*.bats`, `tests/`.
 
 ### Ruby (Rails)
 

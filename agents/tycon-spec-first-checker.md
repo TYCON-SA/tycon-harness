@@ -5,6 +5,7 @@ model: opus
 description: Detecta scope creep no documentado entre el spec y lo implementado (endpoints, contratos o filtros sin AC). Solo invocar antes de cada coding phase o sobre un diff antes de «Implementar»
 omitClaudeMd: true
 ---
+<!-- lenguajes: csharp typescript python go java-kotlin rust bash -->
 
 > **Cost tiering**: `model: opus` aplica al PRIMER pase (juicio
 > de scope completo spec↔code). En re-loops (iter≥2) el orquestador te invoca con
@@ -117,6 +118,20 @@ Lo propio de un proyecto cuenta igual que lo del framework. `endpoints.MapGet(` 
 - **Error (C5)**: `class *Exception extends RuntimeException` o `: RuntimeException()`, `throw *Exception(`, `@ExceptionHandler(`, `@ControllerAdvice`, `@ResponseStatus(`, `ResponseStatusException`.
 - **Servicio (C7)**: clase `@Service` nueva (o un `@Component` que se llama `*Service`), método público nuevo de un `*Service`.
 - **Pruebas excluidas**: `src/test/`, `*Test.java`, `*Tests.java`, `*IT.java`, `*Test.kt`.
+
+### Rust (axum y actix-web)
+
+- **Endpoint (C1)**: axum `Router::new().route("/ruta", get(handler))`, `.route(…, post(…))`, con el prefijo de un `.nest("/prefijo", …)`; actix-web `#[get("/ruta")]`, `#[post(…)]`, `web::resource("/ruta").route(web::get().to(handler))`, `.service(` de un handler anotado.
+- **Error (C5)**: un `enum *Error` nuevo, o una variante nueva de uno que existe, con su `impl IntoResponse` (axum) o `impl ResponseError` (actix) que la mapea a un status.
+- **Servicio (C7)**: `pub struct *Service` con su `impl`, `pub fn` nueva en un `service.rs` o en `services/`, `pub trait` nuevo que lo describe.
+- **Pruebas excluidas**: `tests/**/*.rs`, los `#[cfg(test)] mod tests` dentro de un archivo, `benches/`.
+
+### Guiones de bash
+
+- **Contrato de entrada (C8)**: un subcomando nuevo (`case "$1" in nuevo)`), una bandera nueva (`--algo` en el `case` o en `getopts`), o una variable de entorno nueva que el guion exige (`: "${NOMBRE:?…}"`).
+- **Error (C5)**: un código de salida nuevo (`exit 3`) que quien lo llama tiene que distinguir, o un mensaje de error que otro guion lee.
+- **Servicio (C7)**: una función nueva que otro guion carga con `source` o `.` y llama.
+- **Pruebas excluidas**: `*.test.sh`, `*.bats`, `tests/`.
 
 ### Ruby (Rails)
 
