@@ -4,7 +4,7 @@
  * cuenta un `ask` como gancho fallido y el comando corre (medición 562, 21/11). El freno de guardar, con el pedido
  * preparado, niega con la pregunta y cómo aprobarlo a mano; en Claude Code, pregunta.
  *
- * Vive aparte de save-brake.test.js porque esa suite es de las bajadas (scripts/tests/slow-suites-goal.json): no se le
+ * Vive aparte de save-brake.test.js porque esa suite es de las bajadas (scripts/tests/slow-suites-goal/): no se le
  * suman casos. Laboratorio por prueba: una HOME vacía, un repo con su `origin` (un repo desnudo local) y la rama de la
  * story empujada con seguimiento, y el marcador de la corrida en el estado de esa HOME. El gancho (`on-pre-commit.js`)
  * corre como lo corre cada herramienta, con el evento por la entrada.

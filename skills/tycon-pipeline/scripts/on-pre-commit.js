@@ -36,6 +36,19 @@
  *   }
  */
 
+// El reloj (lib/gate-clock.js): el análisis corre en un hilo y, si no alcanza a decidir en su tope (20 s,
+// TYCON_PRE_COMMIT_TIMEOUT_S, de 1 a 50), el commit no corre. Sin el reloj, la herramienta lo cortaría a los 600 s y el
+// commit correría. Si la biblioteca del reloj no carga, decide como antes, sin reloj.
+if (require.main === module && require('worker_threads').isMainThread) {
+  let reloj = null;
+  try { reloj = require('./lib/gate-clock.js'); } catch { reloj = null; }
+  if (reloj) {
+    reloj.vigilar({ archivo: __filename, segundos: reloj.segundosDelReloj(process.env.TYCON_PRE_COMMIT_TIMEOUT_S),
+      nombre: 'on-pre-commit', que: 'el freno del commit', siCae: 'pasa' });
+    return;
+  }
+}
+
 const fs = require('fs');
 const path = require('path');
 const { stateDir: stateDirOf } = require('./lib/state-dir.js');   // La carpeta del estado, de una sola pieza

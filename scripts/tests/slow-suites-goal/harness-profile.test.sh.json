@@ -1,0 +1,13 @@
+[
+  {
+    "archivo": "scripts/tests/harness-profile.test.sh",
+    "antes_s": 384,
+    "meta_s": 192,
+    "despues_s": 286,
+    "medida": "sola, en pares alternados antes/después con la carga que había (8 a 19): medianas de cuatro corridas cada una (antes 395, 373, 440, 341; después 214, 401, 348, 223); CPU de 214 a 167 s",
+    "cambio": "las HOME de juguete se arman una vez y se copian; la HOME full recién aplicada y la recién instalada se arman una vez y se restauran en la misma ruta; el segundo fijo tras cada aplicador queda sólo en minimal y en full se espera a lo anotado; TYCON_HARNESS_NODE=0 como el laboratorio compartido: ya no baja el Node del arnés de internet en cada instalación, y con él las tareas de fondo corrían de verdad (T37 dejaba tres registros en la HOME de prueba). Los casos no cambiaron.",
+    "rompi": "PROFILE_FULL de install-tycon-hooks.sh ignora el perfil (minimal se lee como full); aparte, full deja de lanzar periodic-exam.js",
+    "caso_rojo": "T32 (y T36); el segundo, T32 control «full no lanzó periodic-exam.js»",
+    "excepcion": "El resto es el tiempo de instalaciones reales, cada una distinta; bajarlo es correr en paralelo o probar menos. Aceptada por el dueño el 30/11 (vía la coordinadora)."
+  }
+]

@@ -1,0 +1,13 @@
+[
+  {
+    "archivo": "scripts/tests/base-controls.test.sh",
+    "antes_s": 714,
+    "meta_s": 357,
+    "despues_s": 357,
+    "medida": "sola, con la carga que había (12,7 antes y 16,3 después)",
+    "cambio": "run-base-controls.sh recuerda cada commit:ruta y cada versión escrita entera: las preguntas a git bajaron de 23 986 a 14 320. Los casos no cambiaron.",
+    "rompi": "recordar «no está» (salida 1) de un commit entero aunque no se sepa que existe: la corrida crea commits después",
+    "caso_rojo": "T36 (con T26 y MainChangedSignedFileWithCleanMerge, 21 casos en rojo)",
+    "excepcion": null
+  }
+]

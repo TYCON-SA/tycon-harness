@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-spec-first-checker.md
-# source_sha256: 3307b18644a52aa4dadc8e75eec312b630f79d856178178f79c434246ee9fab4
+# source_sha256: bb1d9fe2c433fc9e7e598f1124e736fe87d5245245414344ee0b651a21fa6158
 # Se despliega como $CODEX_HOME/tycon-spec-first-checker.config.toml y se invoca: codex exec -p tycon-spec-first-checker
 # ⚠️ codex exec se cuelga para siempre si le queda stdin abierto: invocarlo SIEMPRE con < /dev/null
 
@@ -431,6 +431,12 @@ Tu reporte final se estructura SIEMPRE así:
    ```text
    Veredicto: hallazgos (SEC-C1) · bloquea: sí · resueltos (SEC-C1, SEC-C3)
    Veredicto: limpio · resueltos (SEC-C1)
+   ```
+   Si un hallazgo ya estaba antes del cambio (el diff no lo introdujo), sumá al renglón su regla en
+   «preexistentes (…)», una vez por hallazgo: va a seguimiento y no abre otra vuelta.
+   Ante la duda, no es preexistente. En el detalle, marcalo «preexistente»:
+   ```text
+   Veredicto: hallazgos (SEC-C1, SEC-W2) · bloquea: no · preexistentes (SEC-C1, SEC-W2)
    ```
 
 **Tope duro: 1000 caracteres de prosa** (600 si el prompt no pide lo contrario). Sin hallazgos:

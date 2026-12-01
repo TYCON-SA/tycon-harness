@@ -27,7 +27,11 @@ function plazoDeEspera(env = process.env) {
 const PLAZO = plazoDeEspera();
 
 const started = new Set();
-test.after(() => { for (const pid of started) { try { process.kill(pid, 'SIGKILL'); } catch { /* ya salió */ } } });
+// cada caso apaga los procesos que arrancó al terminar: no quedan decenas vivos, con su hilo de la foto, mientras corren
+// los siguientes
+const killStarted = () => { for (const pid of started) { try { process.kill(pid, 'SIGKILL'); } catch { /* ya salió */ } } started.clear(); };
+test.afterEach(killStarted);
+test.after(killStarted);
 
 // A toy machine: the state folders the office watches and one live session. These tests measure the office without the
 // organization site: the team's profile, laid over the tree in the validation runs, does bring a site.url.
@@ -325,26 +329,30 @@ test('A336 Server_LecturasDesparejas_LosEnviosRespetanElIntervalo: con una lectu
 });
 
 test('T7 Events_BurstOfChanges_OneSnapshot @story-8.301 @ac-7: cinco cambios juntos dan una foto; una igual, o que sólo cambia la carga antes de 30 s, no manda nada', async () => {
-  // la foto lleva la hora en minutos: si el minuto cambia en medio, la foto nueva es legítima.
-  // La prueba arranca lejos del cambio de minuto (dura unos 4 s, aun con la máquina cargada).
-  const enElMinuto = Date.now() % 60000;
-  if (enElMinuto > 45000) await sleep(60000 - enElMinuto + 300);
+  // la foto lleva la hora en minutos: si el minuto cambia en medio, la foto nueva es legítima. La prueba no espera a que
+  // pase el cambio de minuto (hasta 15 s) ni reintenta: no cuenta la foto cuyo único cambio, carga aparte, es una hora
+  // HH:MM. Cualquier otra foto de más cuenta, también en el cruce: una repetida igual, o una con otra cosa cambiada
+  const sinCarga = (f) => JSON.stringify({ ...f.data, meta: { ...f.data.meta, maquina: null } });
+  const sinHora = (f) => sinCarga(f).replace(/\b\d\d:\d\d\b/g, 'hh:mm');
+  const delMinuto = (f, previa) => sinCarga(f) !== sinCarga(previa) && sinHora(f) === sinHora(previa);
   const m = toy();
   openSync(m);
   const lock = readLock(m);
   const p = page(lock);
-  await p.next();
-  const coordination = path.join(m.sdir, 'coordination');
-  fs.mkdirSync(coordination, { recursive: true });
-  const board = path.join(coordination, 'tablero.json');
-  for (let i = 0; i < 5; i += 1) fs.writeFileSync(board, JSON.stringify({ pendientes: [{ titulo: `fila ${i}`, estado: 'espera' }] }));
-  await p.next(PLAZO);
-  await sleep(800);
-  assert.strictEqual(p.fotos.length, 2, 'una sola foto por la ráfaga');
-  fs.writeFileSync(board, fs.readFileSync(board));
-  await sleep(900);
-  assert.strictEqual(p.fotos.length, 2, 'la foto igual no se manda');
-  p.close();
+  const contadas = () => p.fotos.filter((f, i) => i === 0 || !delMinuto(f, p.fotos[i - 1])).length;
+  try {
+    await p.next();
+    const coordination = path.join(m.sdir, 'coordination');
+    fs.mkdirSync(coordination, { recursive: true });
+    const board = path.join(coordination, 'tablero.json');
+    for (let i = 0; i < 5; i += 1) fs.writeFileSync(board, JSON.stringify({ pendientes: [{ titulo: `fila ${i}`, estado: 'espera' }] }));
+    await p.next(PLAZO);
+    await sleep(800);
+    assert.strictEqual(contadas(), 2, 'una sola foto por la ráfaga');
+    fs.writeFileSync(board, fs.readFileSync(board));
+    await sleep(900);
+    assert.strictEqual(contadas(), 2, 'la foto igual no se manda');
+  } finally { p.close(); }
 });
 
 // el reloj de la carga de la máquina relee cada 30 s (T7c): la prueba dura menos, y mide que nada más lea
@@ -843,10 +851,12 @@ test('T55 VendoredWs_PinnedAndOffline: ws 8.22.0 copiada tal cual, cargada sin r
   assert.ok(!loaded.some((f) => f.includes('node_modules')));
 });
 
-// A preload that makes the first photo of server.js slow: it reads for real, writes `flag`, then waits `ms`.
+// A preload that makes the first photo of server.js slow: it reads for real, writes `flag`, then waits `ms`, or until
+// the test writes `release` (the photo cannot end earlier: whoever waits for it waits for the test).
 function slowFirstPhoto(ms) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'office-slow-'));
   const flag = path.join(dir, 'leyo');
+  const release = path.join(dir, 'soltar');
   const file = path.join(dir, 'slow.js');
   fs.writeFileSync(file, `if (!require('worker_threads').isMainThread) {
   const Module = require('module'); const orig = Module.prototype.require; let done = false;
@@ -854,12 +864,20 @@ function slowFirstPhoto(ms) {
     const m = orig.apply(this, arguments);
     if (!done && /tools[\\\\/]office\\.js$/.test(id)) {
       done = true; const c = m.collect; let first = true;
-      m.collect = async (...a) => { const d = await c(...a); if (first) { first = false; require('fs').writeFileSync(${JSON.stringify(flag)}, 'x'); await new Promise((r) => setTimeout(r, ${ms})); } return d; };
+      m.collect = async (...a) => {
+        const d = await c(...a);
+        if (first) {
+          first = false; require('fs').writeFileSync(${JSON.stringify(flag)}, 'x');
+          const end = Date.now() + ${ms};
+          while (Date.now() < end && !require('fs').existsSync(${JSON.stringify(release)})) await new Promise((r) => setTimeout(r, 25));
+        }
+        return d;
+      };
     }
     return m;
   };
 }\n`);
-  return { NODE_OPTIONS: `--require ${file}`, flag };
+  return { NODE_OPTIONS: `--require ${file}`, flag, release: () => fs.writeFileSync(release, 'x') };
 }
 const until = async (cond, ms) => { const end = Date.now() + ms; while (Date.now() < end) { if (cond()) return true; await sleep(50); } return cond(); };
 const watchedOf = (m) => require(SERVER).watchedDirs(m.home, m.sdir);
@@ -888,6 +906,8 @@ test('T60 FirstPhoto_Slow_OpenStillAnswers: una primera foto lenta no hace falla
   const lock = readLock(m);
   assert.ok(lock && alive(lock.pid), 'el proceso sigue vivo');
   const p = page(lock);
+  // la foto sigue trabada hasta acá (12 s si nadie la suelta): --open ya contestó sin ella; soltarla ahora no espera sus 12 s
+  slow.release();
   const first = await p.next(16000);
   assert.strictEqual(first.type, 'foto');
   p.close();
@@ -1366,7 +1386,10 @@ test('T39 Mensaje_TomadoSinAparecer_LoDice @story-8.183 @ac-24: sólo con la ses
       const sent = await r.send({ s: 'Alfa', texto: `mensaje con la sesión ${estado}` });
       assert.strictEqual(sent.status, 200);
       assert.strictEqual(om.take(m.sdir, 's1').estado, 'recibido');
-      await sleep(1200);
+      // con la sesión quieta el aviso llega pasado el plazo (300 ms) y se espera a que llegue; sin él, la ventana entera
+      // de 1200 ms, que es lo que prueba que no avisa
+      const end = Date.now() + 1200;
+      while (Date.now() < end && !(shouldSay && r.said.some((x) => x.estado === 'recibido') && r.said.some((x) => x.estado === 'no-aparece'))) await sleep(50);
       assert.ok(r.said.some((x) => x.estado === 'recibido'), `${estado}: dijo que lo recibió`);
       assert.strictEqual(r.said.some((x) => x.estado === 'no-aparece'), shouldSay, estado);
       if (shouldSay) assert.strictEqual(r.said.find((x) => x.estado === 'no-aparece').motivo, 'Se le entregó y no aparece en su conversación.');

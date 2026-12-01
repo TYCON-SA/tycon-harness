@@ -35,7 +35,8 @@ if (workerData.modo === 'net') {
 const entrada = fs.readFileSync(0, 'utf8');
 require(process.env.CLOCK_LIB).entregarEntrada(parentPort, workerData, entrada);
 if (modo === 'slow' || modo === 'slow-hung') require(process.env.CLOCK_LIB).anotarPaso('leyendo un guion de juguete');
-if (modo === 'slow') spawnSync('sleep', ['6.4']);
+// el paso se demora 6,4 s en el reloj de mentira (RELOJ_DE_MENTIRA), no en el de verdad
+if (modo === 'slow') parentPort.postMessage({ salto: 6400 });
 if (modo === 'slow-hung') for (;;);
 if (modo === 'loop') for (;;);
 if (modo === 'regex') /(a+)+$/.test('a'.repeat(60) + 'b');
@@ -46,6 +47,32 @@ if (modo === 'verdict-2') { process.stdout.write('salida'); process.stderr.write
 if (modo === 'big-output') { process.stdout.write('x'.repeat(1024 * 1024)); process.exit(0); }
 process.stdout.write('largo ' + entrada.length);
 process.exit(0);
+`;
+
+/**
+ * El reloj de la pared, de mentira, para lo lento: el reloj del freno decide «lento» y en qué paso se fue el tiempo con
+ * `Date.now`, y el corte, con el temporizador, que no se toca. En el hilo principal, cada mensaje `{ salto: ms }` de un
+ * hilo adelanta `Date.now` esa cantidad, en el orden en que llegan los mensajes: el tiempo cae en el paso en el que el
+ * hilo lo pidió, sin esperarlo. En el hilo del análisis, cargar un módulo que termina en `JUMP_ON` pide `JUMP_MS`.
+ */
+const RELOJ_DE_MENTIRA = `
+const wt = require('worker_threads');
+if (wt.isMainThread) {
+  const real = Date.now;
+  let desfase = 0;
+  Date.now = () => real() + desfase;
+  const Hilo = wt.Worker;
+  wt.Worker = class extends Hilo {
+    constructor(...a) { super(...a); this.on('message', (m) => { if (m && typeof m.salto === 'number') desfase += m.salto; }); }
+  };
+} else if (process.env.JUMP_ON) {
+  const M = require('module');
+  const cargar = M._load;
+  M._load = function (p, ...r) {
+    if (String(p).endsWith(process.env.JUMP_ON)) wt.parentPort.postMessage({ salto: Number(process.env.JUMP_MS) });
+    return cargar.call(this, p, ...r);
+  };
+}
 `;
 
 /**
@@ -67,17 +94,19 @@ function corral(t) {
   fs.mkdirSync(home);
   const juguete = path.join(dir, 'juguete.js');
   fs.writeFileSync(juguete, JUGUETE);
+  const relojDeMentira = path.join(dir, 'reloj-de-mentira.js');
+  fs.writeFileSync(relojDeMentira, RELOJ_DE_MENTIRA);
   const log = path.join(home, '.claude', '.tycon-pipeline', 'hook-errors.log');
-  const correr = (modo, entrada = 'ls', extra = {}) => {
+  const correr = (modo, entrada = 'ls', extra = {}, argsPrevios = []) => {
     const ini = performance.now();
-    const r = conEntrada(dir, entrada, (stdio) => spawnSync(process.execPath, [juguete], {
+    const r = conEntrada(dir, entrada, (stdio) => spawnSync(process.execPath, [...argsPrevios, juguete], {
       stdio, encoding: 'utf8', timeout: 15000, killSignal: 'SIGKILL', maxBuffer: 1 << 24,
       env: { ...process.env, HOME: home, USERPROFILE: home, TYCON_HOME: '', CLOCK_LIB: RELOJ, TOY_MODE: modo, TOY_SECONDS: '2', ...extra },
     }));
     return { ...r, ms: performance.now() - ini };
   };
   const registro = () => (fs.existsSync(log) ? fs.readFileSync(log, 'utf8') : '');
-  return { dir, home, correr, registro, log };
+  return { dir, home, correr, registro, log, relojDeMentira };
 }
 
 const noDecidio = (r, c) => {
@@ -228,10 +257,10 @@ test('T3b BashGateClock_ClockDoesNotLoad_RunsAsToday @story-8.308 @ac-3 — sin 
 test('T7 BashGateClock_SlowOrCut_LogsWhereItWas — el freno lento o cortado anota cuánto tardó y en qué paso', (t) => {
   const c = corral(t);
   const { contar } = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'hooks', 'hook-failures-notice.js'));
-  // un reloj de 12 s y una espera de 6,4 s: «lento» desde los 6 s, y 5,6 s de margen para el arranque del hilo en una
-  // máquina cargada (la cola de merge corre cuatro suites a la vez)
+  // un reloj de 12 s y un paso de 6,4 s en el reloj de mentira: «lento» desde los 6 s. El corte de 12 s no llega: el
+  // paso no se espera de verdad
   const doce = { TOY_SECONDS: '12' };
-  let r = c.correr('slow', 'ls', doce);
+  let r = c.correr('slow', 'ls', doce, ['-r', c.relojDeMentira]);
   assert.deepStrictEqual([r.status, r.stdout], [0, 'largo 2'], r.stderr);
   const lento = c.registro();
   assert.match(lento, /^\[[^\]]+\] on-bash-write-gate LENTO: decidió en \d+ ms, con un tope de 12 s; el paso más lento: leyendo un guion de juguete \(\d+ ms\); la máquina: [^\n]+\n/);
@@ -253,7 +282,7 @@ test('T8 BashGateClock_SlowOrCut_LogsTheMachineLoad — el corte y lo lento anot
   const c = corral(t);
   // la carga va con hasta dos decimales y sin el cero del final (5,5 y no 5,50)
   const MAQUINA = /; la máquina: memoria libre \d+ % \(\d+(?:,\d)? de \d+(?:,\d)? GB\)(?:, carga de 1 min \d+(?:,\d{1,2})? con \d+ núcleos)?\n/;
-  let r = c.correr('slow', 'ls', { TOY_SECONDS: '12' });
+  let r = c.correr('slow', 'ls', { TOY_SECONDS: '12' }, ['-r', c.relojDeMentira]);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(c.registro(), /on-bash-write-gate LENTO: .*\(\d+ ms\); la máquina: /);
   assert.match(c.registro(), MAQUINA);
@@ -278,13 +307,10 @@ test('T8 BashGateClock_SlowOrCut_LogsTheMachineLoad — el corte y lo lento anot
 // 🔴 Falla con: el freno de verdad no anota sus pasos, y el renglón de lo lento no dice dónde se fue el tiempo.
 test('T7b BashGateClock_RealGate_SlowStepIsNamed — el freno de verdad dice en qué paso se le fue el tiempo', (t) => {
   const c = corral(t);
-  const previa = path.join(c.dir, 'lenta.js');
-  // el paso del stash se demora 12,5 s (sin lanzar procesos), con un reloj de 24 s: el arranque del freno de verdad, con
-  // la máquina cargada (la cola de merge corre cuatro suites a la vez), se come varios segundos del reloj, y le quedan
-  // 11,5 s de margen
-  fs.writeFileSync(previa, "const M = require('module'); const c = M._load; M._load = function (p, ...r) { if (String(p).endsWith('stash-guard.js')) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 12500); return c.call(this, p, ...r); };\n");
-  const f = freno(t, ['-r', previa]);
-  const r = f.correr('git stash list', { TYCON_BASH_GATE_TIMEOUT_S: '24' });
+  // cargar el freno del stash se demora 12,5 s en el reloj de mentira, con un reloj de 24 s: «lento» desde los 12 s, y el
+  // corte de 24 s no llega, porque la carga no se espera de verdad
+  const f = freno(t, ['-r', c.relojDeMentira]);
+  const r = f.correr('git stash list', { TYCON_BASH_GATE_TIMEOUT_S: '24', JUMP_ON: 'stash-guard.js', JUMP_MS: '12500' });
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(f.registro(), /on-bash-write-gate LENTO: decidió en \d+ ms, con un tope de 24 s; el paso más lento: mirando un stash \((1[2-9]\d\d\d|[2-9]\d{4}) ms\)/);
 });

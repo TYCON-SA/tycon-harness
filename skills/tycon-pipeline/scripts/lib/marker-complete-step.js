@@ -881,7 +881,7 @@ function cmdCompleteStep(nRaw, flags) {
       const bloquean = rr.abiertos(h.lista).filter((a) => a.bloquea);
       if (bloquean.length) {
         appendLog('gates.log', { name: 'review-cap-blocking', status: 'blocked', story: marker.storyId, step: 8, abiertos: bloquean.map((a) => a.regla) });
-        console.error(`marker.js complete-step ${n} BLOQUEADO — ${bloquean.length} crítico(s) de seguridad o de datos abierto(s) o diferido(s):`);
+        console.error(`marker.js complete-step ${n} BLOQUEADO — ${bloquean.length} crítico(s) de seguridad o de datos abierto(s) o diferido(s), o preexistente(s) sin decidir:`);
         for (const l of rr.resumen(bloquean)) console.error(`   · ${l}`);
         console.error('   Lo decide una persona: arreglarlo (si se llegó al tope, una vuelta más con pipeline.js smart-reloop --extra-round,');
         console.error('   que le pide el permiso en la ventana de permiso), o eximirlo (marker.js waive-critical, con su permiso a ese crítico).');

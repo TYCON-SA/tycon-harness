@@ -182,6 +182,9 @@ function cuentaDeRenglones(crudo) {
   return quitados;
 }
 
+// las rutas van a git como texto, no como patrón: en un patrón, `app/[id]/page.js` (una ruta dinámica de Next.js) nombra
+// también a `app/i/page.js`, y lo quitado de los dos se mezclaba
+const RUTAS_LITERALES = { GIT_LITERAL_PATHSPECS: '1' };
 /**
  * Lo que el cambio de `repo` quitó entre la base y el sello, en sus archivos de código (el criterio de
  * `archivosDeCodigo`): `{ borrados, borrados_mas, quitado, quitado_mas }` o `{ error }` en una línea. `borrados`, los
@@ -195,6 +198,9 @@ function cuentaDeRenglones(crudo) {
  * se reconocen, así que uno sin cambios no quitó nada. `presupuesto` (`{ queda, nombres }`) es lo que todavía entra en
  * la lista, de texto y de nombres, y se descuenta: lo comparten todos los repos. Los comandos son de plomería
  * (`diff-tree`): la configuración de diff de la persona (colores, prefijos, un diff externo) no cambia la salida.
+ * Límites conocidos: el tope se reparte en el orden de arriba, sin mirar qué dice cada renglón, así que un cambio grande
+ * puede dejar afuera justo el renglón quitado de un permiso (queda contado en `quitado_mas`); y sólo cuenta el código: la
+ * configuración borrada (un pipeline, un settings) no entra.
  */
 function loQuitado(repo, base, sello, presupuesto = { queda: TOPE_QUITADO_TOTAL, nombres: TOPE_NOMBRES_QUITADO }) {
   const fallo = (r) => ({ error: `no pude leer lo que el cambio quitó (${unaLinea(r.err)})` });
@@ -228,7 +234,7 @@ function loQuitado(repo, base, sello, presupuesto = { queda: TOPE_QUITADO_TOTAL,
     entradas.push({ file: ahora, ...(tipo === 'D' ? { borrado: true } : {}), ...(tipo === 'R' ? { desde: antes } : {}), renglones, rutas: tipo === 'R' ? [antes, ahora] : [ahora] });
   }
   if (apagados.length) {
-    const c = git(['-C', repo, 'diff-tree', '-r', '-z', '--numstat', '--no-renames', base, sello, '--', ...apagados]);
+    const c = git(['-C', repo, 'diff-tree', '-r', '-z', '--numstat', '--no-renames', base, sello, '--', ...apagados], RUTAS_LITERALES);
     if (!c.ok) return fallo(c);
     const deBase = cuentaDeRenglones(c.crudo);
     for (const f of apagados) {
@@ -246,7 +252,7 @@ function loQuitado(repo, base, sello, presupuesto = { queda: TOPE_QUITADO_TOTAL,
     const nombres = q.file.length + (q.desde ? q.desde.length : 0);
     const cabe = Math.min(TOPE_QUITADO_POR_ARCHIVO, presupuesto.queda - nombres);
     if (cabe <= 0) { queda(q); continue; }
-    const p = git(['-C', repo, 'diff-tree', '-p', '-U0', sinRenombres ? '--no-renames' : '-M', '--no-color', base, sello, '--', ...rutas]);
+    const p = git(['-C', repo, 'diff-tree', '-p', '-U0', sinRenombres ? '--no-renames' : '-M', '--no-color', base, sello, '--', ...rutas], RUTAS_LITERALES);
     if (!p.ok) return fallo(p);
     const todos = renglonesQuitados(p.crudo);
     const renglones = todos.filter((l) => !l.startsWith('@@ ')).length;
