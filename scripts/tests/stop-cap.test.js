@@ -48,7 +48,7 @@ const CAMINOS = {
   'portón de la prueba en vivo, lista de corridas ilegible': portón('lista-de-corridas-ilegible-retiene'),
   'portón de la prueba en vivo, no pudo revisar las piezas': portón('no-pude-revisar-las-piezas-retiene', { cwd: 123 }),
   'portón de la prueba en vivo, contador ilegible': portón('contador-de-frenos-ilegible-retiene'),
-  'retro-pending, contador de bloqueos ilegible': retro('contador-de-bloqueos-ilegible-frena-sin-tope'),
+  'retro-pending, contador de bloqueos ilegible': retro('contador-de-bloqueos-ilegible'),
   'unpushed-work-notice, repo que git no contesta': unpushed('repo-no-escaneado-retiene'),
   'unpushed-work-notice, lo avisado no se guarda': unpushed('estado-de-avisados-no-anotable-retiene'),
 };
