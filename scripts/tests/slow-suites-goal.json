@@ -137,6 +137,17 @@
       "excepcion": null
     },
     {
+      "archivo": "skills/tycon-pipeline/scripts/tests/plan-review.test.js",
+      "antes_s": 684,
+      "meta_s": 342,
+      "despues_s": 208,
+      "medida": "segunda bajada (30/11), sola, dos corridas de cada lado con la carga que había (antes 781 y 588 s, carga 11 a 19; después 172 y 243 s, carga 12 a 19); los mismos 72 casos verdes y las mismas 555 aserciones escritas; en la CI de GitHub tardaba unos 100 s",
+      "cambio": "el laboratorio de cada caso (el repo con sus dos historias y las corridas de ses-a y ses-coord abiertas hasta «Aprobar el plan») se arma una vez por proceso y por valor de `sensible`, con los mismos cinco git y ocho marker.js de antes, y cada caso recibe una copia: las rutas del molde que marker.js escribió en la HOME de juguete pasan a las de la copia y sus horas se corren a la de la copia. Eran 79 laboratorios, 632 procesos de marker.js. Los casos no cambiaron.",
+      "rompi": "revisionEnContra de lib/plan-review.js contesta que no hay revisión en contra (null), en una copia del árbol",
+      "caso_rojo": "Delicado_ConRevisionAprobada_EsperaAlDev (T11) @story-1.29 @ac-9",
+      "excepcion": null
+    },
+    {
       "archivo": "skills/tycon-pipeline/scripts/tests/save-brake.test.js",
       "antes_s": 450,
       "meta_s": 225,
