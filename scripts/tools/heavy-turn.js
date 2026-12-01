@@ -497,6 +497,24 @@ function gateEnded({ home = require('os').homedir(), pid = process.pid } = {}) {
   try { fs.unlinkSync(path.join(gatesDir(home), `${pid}.json`)); } catch { /* no estaba */ }
 }
 
+// Una suite liviana (menos suites que las que toman el turno, y no un portón) que corre: no ocupa el turno ni frena el
+// «arrancá», pero su sesión ya está probando. La espera de suite que anotó («que termine mi suite») no la pone en la fila
+// de la coordinadora mientras corre: `runningSids` la cuenta. Se anota sólo con coordinadora, que es quien la lee.
+const lightDirIn = (state) => path.join(state, 'coordination', 'light');
+function lightStarted({ home = require('os').homedir(), env = process.env, arnes, pid = process.pid, what, now = Date.now() } = {}) {
+  const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
+  if (!sid || !coordinator({ home, env, arnes })) return { file: null, error: null };
+  const file = path.join(lightDirIn(stateDir(home)), `${pid}.json`);
+  try {
+    writeWhole(file, { pid, sid, session: sessionName(home, sid), what: oneLine(what) || 'suite liviana', at: now });
+    return { file, error: null };
+  } catch (e) { return { file: null, error: e.code || oneLine(e.message) }; }
+}
+/** Borra la anotación de la suite liviana de `pid`. */
+function lightEnded({ home = require('os').homedir(), pid = process.pid } = {}) {
+  try { fs.unlinkSync(path.join(lightDirIn(stateDir(home)), `${pid}.json`)); } catch { /* no estaba */ }
+}
+
 /**
  * Los portones sin turno que corren: `[{ pid, sid, session, what, at }]`, del más viejo al más nuevo. Los de un proceso
  * que ya no vive, o de más de TURN_MAX_MS, se descartan (y se borran). Con `problems`, la carpeta que no se lee se anota.
@@ -542,6 +560,12 @@ function runningSids({ state, now = Date.now(), problems = null } = {}) {
   }
   // un portón ilegible deja a su sesión con la espera de la nota: se dice, como el lugar del turno que no se lee
   for (const n of names) add(readSlot(path.join(dir, n), problems).turn);
+  // la suite liviana que corre (`lightStarted`): su sesión ya prueba, aunque no ocupe el turno
+  let light = [];
+  try { light = fs.readdirSync(lightDirIn(state)).filter((n) => /^\d+\.json$/.test(n)); } catch (e) {
+    if (e.code !== 'ENOENT' && problems) problems.push(`las suites livianas en curso (${lightDirIn(state)}) no se pueden leer (${e.code || oneLine(e.message)})`);
+  }
+  for (const n of light) add(readSlot(path.join(lightDirIn(state), n), problems).turn);
   return out;
 }
 
@@ -730,4 +754,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { take, release, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, readWait, swapFree, userProcs, GRANT_MS, RESERVE_MS, describe, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { take, release, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, readWait, swapFree, userProcs, GRANT_MS, RESERVE_MS, describe, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };

@@ -1405,6 +1405,27 @@ function otherProjectStalled(home, stalled, sessions, now) {
   }
 }
 
+// Las cerradas por Claude Code que NO abrió ni relanzó la coordinación, por su id corto: una abierta a mano, o de otro
+// proyecto, no es trabajo suyo. Se reconocen por su renglón en el registro de `open` y `relaunch` (`launched.json`):
+// mismo nombre y misma carpeta que guardó Claude Code de la sesión. Sin poder mirarlo (el registro no está o no se lee,
+// o el archivo de la sesión no se lee), se anuncian todas, como antes: callar una cerrada de la coordinación sería peor que una de más.
+function retiredNotCoordinated(home, retired) {
+  if (!retired.length) return new Set();
+  let rows;
+  let jobInfo;
+  // un registro que no está no dice que ninguna sea suya: se anuncian todas, igual que con uno ilegible
+  if (!fs.existsSync(launchedFile(home))) return new Set();
+  try { rows = readLaunched(home); ({ jobInfo } = require(path.join(__dirname, '..', 'lib', 'claude-retired.js'))); } catch { return new Set(); }
+  const out = new Set();
+  for (const x of retired) {
+    const j = jobInfo({ home, short: x.short });
+    if (!j || !j.name || !j.cwd) continue;
+    const mine = rows.some((r) => r && typeof r.name === 'string' && r.cwd && listedName(r.name) === listedName(j.name) && realDir(r.cwd) === realDir(j.cwd));
+    if (!mine) out.add(String(x.short));
+  }
+  return out;
+}
+
 /**
  * Una vuelta de owner-wait, sin dormir: `{ lines, wake, stop }`. `lines` son las novedades, que quedan anotadas como
  * anunciadas; `wake` es que alguna pide algo y la coordinadora tiene que enterarse ya. Las que no piden nada (la frenada
@@ -1458,9 +1479,12 @@ function ownerWaitOnce(opts = {}) {
     } else lines.push(`${prev.session} se cerró con un permiso abierto`);
     delete a.waits[sid];
   }
+  const otherRetired = retiredNotCoordinated(home, s.retired.filter((y) => y.sid !== me));
   for (const x of s.retired.filter((y) => y.sid !== me)) {
     const key = `${x.short}@${x.at}`;
     if (a.retired[key]) continue;
+    // la que no abrió ni relanzó la coordinación (a mano, de otro proyecto) no es trabajo suyo
+    if (otherRetired.has(String(x.short))) continue;
     lines.push(retiredLine(x));
     a.retired[key] = true;
   }
@@ -1602,8 +1626,24 @@ function ownerWaitLines(opts, sid, s) {
   const pending = s.stalled.filter((x) => x.sid !== sid && now - x.since >= STALLED_NOTICE_MS && !a.waits[x.sid]);
   // la regla de owner-wait: la trabada de otro proyecto no es trabajo de la coordinadora, tampoco en su aviso de cada turno
   const others = pending.length ? otherProjectStalled(home, pending, sessionsBySid(path.join(claudeDir(home), 'sessions'), [], null), now) : new Set();
-  for (const x of pending) if (!others.has(String(x.sid))) out.push(`Coordinación: ${stalledLine(x)}`);
-  for (const x of s.retired.filter((y) => y.sid !== sid)) if (!a.retired[`${x.short}@${x.at}`]) out.push(`Coordinación: ${retiredLine(x)}`);
+  // lo que este aviso dice queda anotado como dicho, igual que lo que dice owner-wait: si no, owner-wait lo repetía al
+  // despertar y el turno siguiente lo volvía a nombrar
+  let said = false;
+  for (const x of pending) {
+    if (others.has(String(x.sid))) continue;
+    out.push(`Coordinación: ${stalledLine(x)}`);
+    a.waits[x.sid] = { since: x.since, session: x.session, key: x.key };
+    said = true;
+  }
+  const mine = s.retired.filter((y) => y.sid !== sid && !a.retired[`${y.short}@${y.at}`]);
+  const otherRetired = retiredNotCoordinated(home, mine);
+  for (const x of mine) {
+    if (otherRetired.has(String(x.short))) continue;
+    out.push(`Coordinación: ${retiredLine(x)}`);
+    a.retired[`${x.short}@${x.at}`] = true;
+    said = true;
+  }
+  if (said) writeJson(ownerWaitFile(home), a);
   return out;
 }
 

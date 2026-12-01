@@ -1473,6 +1473,28 @@ test('ConBase_NoAvisa — sabiendo qué se tocó, y en un repo que no acota, no 
   assert.doesNotMatch(una.stdout, /sin base:/);
 });
 
+
+test('A335 SuiteLiviana_SeAnotaMientrasCorre: una corrida de menos de 100 suites sin portón se anota como suite liviana mientras corre y se borra al terminar', () => {
+  // 🔴 mutación: no anotar la suite liviana deja a su sesión «esperando turno» en la fila de la coordinadora mientras
+  // corre; no borrarla al salir la deja «corriendo» hasta que el proceso muera
+  const { stateDir } = require('../lib/state-dir.js');
+  const f = armar({ diarias: [{ raiz: 'arnes', ruta: 'tests/a.test.js' }] });
+  const home = path.join(f.root, 'home');
+  const light = path.join(stateDir(home), 'coordination', 'light');
+  const visto = path.join(f.root, 'visto.json');
+  escribirVigia(f, 'tests/a.test.js', light, visto);
+  const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: 's-liviana', TYCON_SUITE_TURN: '1' };
+  delete env.TYCON_HOME;
+  delete env.CODEX_SESSION_ID;
+  delete env.TYCON_GATE_PROCESS;
+  const r = spawnSync('node', [RUNNER, f.repo, path.join(f.root, 'out.json'), '--skills', f.skills], { encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stderr);
+  const anotados = JSON.parse(fs.readFileSync(visto, 'utf8'));
+  assert.equal(anotados.length, 1, JSON.stringify(anotados));
+  assert.equal(anotados[0].sid, 's-liviana');
+  assert.deepEqual(fs.existsSync(light) ? fs.readdirSync(light) : [], [], 'al terminar, el registro se va');
+});
+
 test('T4 Porton_AcotadoArranca_BorraLaEspera @story-8.274 @ac-5: un portón sin turno borra la espera anotada al arrancar y se anota mientras corre', () => {
   // 🔴 mutación: no llamar a gateStarted cuando no se toma el turno (la nota de espera sigue, y la fila no ve el portón),
   // o no llamar a gateEnded al salir (el registro queda y la fila lo ve corriendo hasta que el proceso muera)
