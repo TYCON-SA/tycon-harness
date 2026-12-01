@@ -4031,6 +4031,24 @@
       "requiere": []
     },
     {
+      "__nota": "F18, pedido 5a: si la máquina puede correr BMAD 7 (uv, un Python 3.11 o más, la caché de uv) y el aviso de una vez por día (scripts/lib/uv-check.js).",
+      "raiz": "arnes",
+      "ruta": "tests/uv-check.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "F18, pedido 5a: el interruptor del piloto de BMAD 7 (scripts/lib/bmad-switch.js): sólo bmad-pilot.json del arnés, la versión que trae el manifiesto y la huella de la máquina.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-switch.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "F18, pedido 5a: el interruptor de BMAD 7 sobre un árbol instalado (scripts/setup/harness/bmad-variant.js): pone la 7 o repone la 6, saca las carpetas que sólo tiene la 7 y no toca lo cambiado a mano.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-variant.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.116: la copia del lector que usa el freno de producción (scripts/production/guard-libs/lib/tycon-config.js) conoce todas las claves del lector principal; si no, un perfil con una clave nueva se lee en el freno como configuración rota.",
       "raiz": "arnes",
       "ruta": "tests/guard-libs-vocabulary.test.js",
