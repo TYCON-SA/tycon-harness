@@ -620,7 +620,9 @@ function pinnedClock(dir) {
   ].join('\n'));
   return [process.env.NODE_OPTIONS, `--require ${JSON.stringify(file)}`].filter(Boolean).join(' ');
 }
-const TOY_COPIES = ['scripts/nightly', 'scripts/lib', 'scripts/metrics'];
+// el conector de Azure DevOps: los pedidos de trabajo de dependencias los arma su
+// integrations/azure-devops/scripts/dependency-notices.js, que work-items.js carga por la plataforma elegida
+const TOY_COPIES = ['scripts/nightly', 'scripts/lib', 'scripts/metrics', 'integrations/azure-devops'];
 const TOY_REPOS = {
   azure: { org: 'https://dev.azure.com/acme' },
   repos: [
