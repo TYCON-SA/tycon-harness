@@ -2242,6 +2242,12 @@
       "requiere": []
     },
     {
+      "__nota": "1.8: la rama troncal que declara cada repo (trunk_branch en .tycon/advisors.yaml, leída del commit de arranque de la corrida); sin declararla es main, y un valor que no es un nombre de rama no se usa.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/trunk-branch.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "8.267 tanda B: cuando main avanza durante una corrida, el sello de lo revisado y «cambios sin declarar» no se contradicen (rama al día, sin traer main, y main que vuelve a avanzar después de traerlo).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/main-advances-during-run.test.js",
