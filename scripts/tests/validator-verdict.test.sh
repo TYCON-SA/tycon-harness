@@ -193,6 +193,45 @@ else
   bad "T16b autotest del banco" "rc=${rc}; $(printf '%s' "${salida}" | grep -i 'veredicto\|❌' | tr '\n' ' ' | cut -c1-400)"
 fi
 
+# ── T17 · VeredictoRevisor_Parser_ReglasDeCualquierRevisorYResueltos ─────────────────────────
+# El renglón con que cierran los revisores de código (agents/tycon-plugin-security-basics.md, «el último renglón es
+# SIEMPRE el veredicto»): reglas de cualquier revisor, una vez por hallazgo, y la parte «resueltos (…)», que no son
+# hallazgos de hoy. Se guarda por lanzamiento en cada corrida (ART-VERIF-01).
+# Mutación que lo pone en rojo: contar las de «resueltos» como hallazgos (T17c, «limpio · resueltos» saldría
+# inconsistente), perder las repeticiones en la cuenta (T17b), mayusculizar el sufijo de una regla (T17e, TEST-C1b),
+# o dar una cuenta medida (0, o las reglas que nombre) a un renglón que no es válido: «hallazgos» sin ninguna regla
+# (T17j, T17k) o uno que se contradice (T17f, T17l). Ése es inconsistente y su cuenta, null: no se midió.
+salida="$(LIB="${LIB}" node - <<'JS' 2>&1
+const lib = require(process.env.LIB);
+if (typeof lib.veredictoDeRevisor !== 'function') { console.log('SIN_FUNCION veredictoDeRevisor'); process.exit(0); }
+const casos = [
+  ['T17a limpio', 'Limpio, 0 hallazgos.\nVeredicto: limpio', { estado: 'limpio', reglas: [], hallazgos: 0, bloquea: false, resueltos: [] }],
+  ['T17b hallazgos repetidos', '- uno\n\nVeredicto: hallazgos (SEC-C1, SEC-C1, SEC-W2) · bloquea: sí', { estado: 'hallazgos', reglas: ['SEC-C1', 'SEC-W2'], hallazgos: 3, bloquea: true, resueltos: [] }],
+  ['T17c limpio con resueltos', 'Veredicto: limpio · resueltos (SEC-C1)', { estado: 'limpio', reglas: [], hallazgos: 0, bloquea: false, resueltos: ['SEC-C1'] }],
+  ['T17d hallazgos y resueltos', 'Veredicto: hallazgos (SEC-C1) · bloquea: sí · resueltos (SEC-C1, SEC-C3)', { estado: 'hallazgos', reglas: ['SEC-C1'], hallazgos: 1, bloquea: true, resueltos: ['SEC-C1', 'SEC-C3'] }],
+  ['T17e reglas con punto y sufijo', 'Veredicto: hallazgos (DODRT-C5.1, TEST-C1b) · bloquea: no', { estado: 'hallazgos', reglas: ['DODRT-C5.1', 'TEST-C1b'], hallazgos: 2, bloquea: false, resueltos: [] }],
+  ['T17f limpio con una regla', 'Veredicto: limpio (SEC-W2)', { estado: 'inconsistente', reglas: ['SEC-W2'], hallazgos: null, bloquea: null, resueltos: [] }],
+  ['T17j hallazgos sin ninguna regla', 'Veredicto: hallazgos · bloquea: sí', { estado: 'inconsistente', reglas: [], hallazgos: null, bloquea: null, resueltos: [] }],
+  ['T17k hallazgos con sólo resueltos', 'Veredicto: hallazgos · bloquea: no · resueltos (SEC-C1)', { estado: 'inconsistente', reglas: [], hallazgos: null, bloquea: null, resueltos: ['SEC-C1'] }],
+  ['T17l valor desconocido', 'Veredicto: casi todo bien (SEC-W1)', { estado: 'inconsistente', reglas: ['SEC-W1'], hallazgos: null, bloquea: null, resueltos: [] }],
+  ['T17g sin renglón', 'Limpio, 0 hallazgos.', { estado: 'sin_veredicto', reglas: [], hallazgos: null, bloquea: null, resueltos: [] }],
+  ['T17h gana el último', 'El formato: «Veredicto: limpio».\nVeredicto: hallazgos (SILENT-C2) · bloquea: no', { estado: 'hallazgos', reglas: ['SILENT-C2'], hallazgos: 1, bloquea: false, resueltos: [] }],
+];
+let mal = 0;
+for (const [nombre, texto, esperado] of casos) {
+  const r = lib.veredictoDeRevisor(texto);
+  const a = JSON.stringify({ estado: r.estado, reglas: r.reglas, hallazgos: r.hallazgos, bloquea: r.bloquea, resueltos: r.resueltos });
+  const e = JSON.stringify(esperado);
+  if (a !== e) { mal += 1; console.log(`MAL ${nombre}: ${a} ≠ ${e}`); }
+}
+// el del validador no cambia: «limpio · resueltos» sigue siendo inconsistente para él
+const v = lib.veredictoDe('Veredicto: limpio · resueltos (VAL-C1)');
+if (v.estado !== 'inconsistente') { mal += 1; console.log(`MAL T17i validador: ${v.estado}`); }
+console.log(mal ? `ROJO ${mal}` : 'VERDE');
+JS
+)"
+if printf '%s' "${salida}" | grep '^VERDE$' >/dev/null; then ok "T17 VeredictoRevisor_Parser_ReglasDeCualquierRevisorYResueltos"; else bad "T17 VeredictoRevisor_Parser" "$(printf '%s' "${salida}" | tr '\n' ' ' | cut -c1-600)"; fi
+
 echo
 if [ "${fallos}" -eq 0 ]; then echo "veredicto-validador: todo verde"; exit 0; fi
 echo "veredicto-validador: ${fallos} en rojo"; exit 1
