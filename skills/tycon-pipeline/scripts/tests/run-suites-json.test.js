@@ -1900,3 +1900,15 @@ test('TopeDeSuite_LaQuePasaSuTopeSeCortaConSuGrupoYCuentaRoja (fila 126 c)', () 
   assert.deepStrictEqual(anotadas, ['tests/rapida.test.js']);
   fs.rmSync(home, { recursive: true, force: true });
 });
+
+test('Launch_SinElGitDelPadre (A378): GIT_DIR y compañía no llegan a la suite', () => {
+  // 🔴 rojo: el portón corre dentro de un gancho de git; heredadas, esas variables hacían que los git de una suite sobre su
+  // repo de juguete cayeran sobre el repo de verdad (un commit «base» y un empuje a main, en una revisión del 1/12)
+  const { launch } = require(RUNNER);
+  const padre = { PATH: process.env.PATH, GIT_DIR: '/otro/.git', GIT_WORK_TREE: '/otro', GIT_INDEX_FILE: '/otro/.git/index', GIT_COMMON_DIR: '/otro/.git', OTRA: 'queda' };
+  for (const ruta of ['tests/x.test.js', 'tests/x.test.sh']) {
+    const env = launch({ ruta }, null, padre)[2];
+    for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) assert.ok(!(k in env), `${ruta}: ${k} llega a la suite`);
+    assert.strictEqual(env.OTRA, 'queda', 'el resto del ambiente pasa');
+  }
+});

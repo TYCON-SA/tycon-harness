@@ -41,6 +41,11 @@ function bloque(rel, marca) {
   return m[1];
 }
 
+// Las variables que git les pasa a sus ganchos (GIT_DIR y compañía) no llegan a los repos de juguete de esta prueba: con
+// ellas heredadas, los git de abajo y el comando del paso 3 caían sobre otra copia (el ambiente de un gancho, o una
+// revisión que las exportó para imitarlo)
+for (const k of require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js')).DEL_PADRE) delete process.env[k];
+
 const GIT_ENV = { ...process.env, GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
 function git(cwd, ...args) {
   return execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'init.defaultBranch=main', ...args], { cwd, env: GIT_ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -95,6 +100,31 @@ test('T3 el número, con el comando del paso 3, no repite una historia recién e
     assert.equal(JSON.parse(r.stdout).next, '1.3', `${carpeta}: el número repetiría una historia reservada en el estado del sprint`);
     fs.rmSync(base, { recursive: true, force: true });
   }
+});
+
+test('T3b con GIT_DIR heredado de un repo ajeno, T3 no lo toca', () => {
+  // 🔴 rojo: con el ambiente de un gancho de git (GIT_DIR apuntando a otra copia), los git de T3 caían sobre esa copia:
+  // un commit «base» que borra el árbol y un push a su main. Pasó en una revisión, el 1/12
+  const base = tmp('ajeno');
+  const ajeno = path.join(base, 'ajeno');
+  fs.mkdirSync(ajeno);
+  git(ajeno, 'init', '-q');
+  fs.writeFileSync(path.join(ajeno, 'propio.txt'), 'de la persona\n');
+  git(ajeno, 'add', '-A');
+  git(ajeno, 'commit', '-q', '-m', 'lo de la persona');
+  const antes = git(ajeno, 'rev-parse', 'HEAD').trim();
+  const lectura = { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: base } };
+  // como en la revisión (sólo GIT_DIR) y como en un gancho desde una copia de trabajo (con GIT_WORK_TREE)
+  for (const extra of [{ GIT_DIR: path.join(ajeno, '.git') }, { GIT_DIR: path.join(ajeno, '.git'), GIT_WORK_TREE: ajeno }]) {
+    const env = { ...process.env, ...extra };
+    delete env.NODE_TEST_CONTEXT;
+    const r = spawnSync(process.execPath, ['--test', '--test-name-pattern', '^T3 el número', __filename], { env, encoding: 'utf8' });
+    const quien = Object.keys(extra).join(' y ');
+    assert.equal(execFileSync('git', ['-C', ajeno, 'rev-parse', 'HEAD'], lectura).trim(), antes, `con ${quien}, T3 commiteó sobre el repo ajeno:\n${r.stdout.slice(-800)}`);
+    assert.equal(execFileSync('git', ['-C', ajeno, 'ls-files'], lectura).trim(), 'propio.txt', `con ${quien}, el índice del repo ajeno cambió`);
+    assert.equal(r.status, 0, `con ${quien}, T3 tiene que pasar igual:\n${r.stdout.slice(-800)}${r.stderr.slice(-400)}`);
+  }
+  fs.rmSync(base, { recursive: true, force: true });
 });
 
 test('T4 lo que deja la skill (mapa, estado y registro) lo toma tycon-create-story en las formas de repo de los productos', () => {
