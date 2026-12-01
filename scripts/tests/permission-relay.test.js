@@ -161,10 +161,25 @@ test('Permiso_Cuadro_LoArmaElGuion (T10) @story-8.180 @ac-10', (t) => {
 
 // ── AC 11: lo que no entra entero no se lleva ──────────────────────────────────────────────────────────────────────
 
+// F34: el cuadro lleva un pedido de hasta 4000 caracteres, entero; uno más largo va a la ventana normal, nunca cortado
+test('Permiso_TopeDe4000_EnteroOVentanaNormal (F34)', () => {
+  for (const largo of [1588, 3999, 4000]) {
+    const command = `echo ${'x'.repeat(largo - 5)}`;
+    const r = PR.pedidoDe('Bash', { command });
+    assert.strictEqual(r.motivo, undefined, `${largo}: ${r.motivo}`);
+    assert.strictEqual(r.pedido.length >= largo, true, `${largo}: entero`);
+    assert.ok(r.pedido.includes(command), `${largo}: el comando va entero, sin cortar`);
+  }
+  const r = PR.pedidoDe('Bash', { command: `echo ${'x'.repeat(3996)}` });
+  assert.strictEqual(r.pedido, undefined, '4001: no se lleva');
+  assert.match(r.motivo, /el pedido tiene 4001 caracteres y el cuadro lleva hasta 4000/);
+  assert.strictEqual(PR.PEDIDO_MAX, 4000);
+});
+
 test('Permiso_NoEntraEntero_VentanaNormal (T11) @story-8.180 @ac-11', (t) => {
   const L = lab(t);
   const casos = [
-    ['más de 1500', `echo ${'x'.repeat(1500)}`, /1505 caracteres/],
+    ['más de 4000', `echo ${'x'.repeat(3996)}`, /4001 caracteres/],
     ['control', 'echo a\u0007b', /no se ven/],
     ['retorno de carro', 'echo a\rb', /no se ven/],
     ['bidireccional', 'echo \u202Eabc', /no se ven/],
