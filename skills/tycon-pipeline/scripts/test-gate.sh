@@ -108,9 +108,17 @@ esac
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MARKER_JS="$SCRIPT_DIR/marker.js"
 # Las lecturas de un JSON van juntas en un solo proceso (lib/gate-read.js), no un `node -e` por campo: cada node cuesta su
-# arranque. gate-read.js da un valor por campo terminado en NUL, ya sin los saltos del final (como `$(…)`); `_tg_leer`
-# los deja en las variables nombradas, en orden, y una que no llega queda vacía.
-_tg_leer() { local __v; for __v in "$@"; do IFS= read -r -d '' "$__v" || true; done; }
+# arranque. gate-read.js da un valor por campo terminado en NUL, ya sin los saltos del final ni bytes nulos (como `$(…)`);
+# `_tg_leer` los deja en las variables nombradas, en orden, y falla si alguno no llega (gate-read.js ausente o roto).
+# Un dato del portón que no llegó no se decide en blanco: `_tg_sin_lectura` deja el check `tests` en rojo y sale 1, que
+# no es verde ni «sin pruebas» (3).
+_tg_leer() { local __v; for __v in "$@"; do IFS= read -r -d '' "$__v" || return 1; done; }
+_tg_sin_lectura() {
+  echo "🔴 [test-gate] no pude leer $1 (lib/gate-read.js no contestó): el portón no decide sin ese dato — no es verde" >&2
+  rm -f "$OUT_FILE"
+  marcar_tests_en_rojo 1 "no pude leer $1 (lib/gate-read.js no contestó)"
+  borrar_arbol_privado; trap - EXIT; exit 1
+}
 GATE_READ="$SCRIPT_DIR/lib/gate-read.js"
 OUT_DIR="$REPO/.advisors"
 OUT_FILE="$OUT_DIR/tests-result.json"
@@ -647,7 +655,8 @@ RUNNER=""
 # de la configuración del arnés, nunca del repo que se prueba.
 GENERICO_JSON="$(node "$SCRIPT_DIR/lib/test-runners.js" resolve "$REPO" 2>/dev/null)" || GENERICO_JSON=""
 # los problemas que encontró (por stderr), el nombre, de dónde salió y la herramienta que lanza: una sola lectura
-_tg_leer GENERICO_NOMBRE GENERICO_ORIGEN GENERICO_HERRAMIENTA < <(node "$GATE_READ" runner "$GENERICO_JSON" --problems name source tool)
+_tg_leer GENERICO_NOMBRE GENERICO_ORIGEN GENERICO_HERRAMIENTA < <(node "$GATE_READ" runner "$GENERICO_JSON" --problems name source tool) \
+  || _tg_sin_lectura "la herramienta de pruebas del repo"
 if [[ -n "$GENERICO_NOMBRE" && "$GENERICO_ORIGEN" == "organizacion" ]]; then
   RUNNER="$GENERICO_NOMBRE"; GENERICO=1
 elif [[ -n "$_HAY_DOTNET" && ( -n "$_DOTNET_CORRIBLE" || -z "$GENERICO_NOMBRE" ) ]]; then
@@ -874,7 +883,8 @@ if [[ -n "$GENERICO" ]]; then
   node "$SCRIPT_DIR/lib/test-runners.js" resolve "$REPO_RUN" --results "$RESULTS_DIR" > "$RESULTS_DIR/runner.json" 2>/dev/null
   GENERICO_JSON="$(cat "$RESULTS_DIR/runner.json")"
   # el comando, de dónde salió y el comando sin cobertura (por si pytest no tiene pytest-cov): una sola lectura
-  _tg_leer _CMD _CMD_ORIGEN _SIN_COV < <(node "$GATE_READ" runner "$GENERICO_JSON" command source commandWithoutCoverage)
+  _tg_leer _CMD _CMD_ORIGEN _SIN_COV < <(node "$GATE_READ" runner "$GENERICO_JSON" command source commandWithoutCoverage) \
+    || _tg_sin_lectura "el comando de la herramienta de pruebas"
   touch "$RESULTS_DIR/.inicio"
   echo "[test-gate] $RUNNER ($_CMD_ORIGEN): $_CMD"
   ( cd "$REPO_RUN" && node "$MARKER_JS" run-check tests -- \
@@ -1051,7 +1061,7 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
     out="$(cd "$REPO" && TYCON_TEST_GATE=1 node "$MARKER_JS" waiting-on-main suites --repo "$REPO_STORY" --list "$_TG_SUITES_FILE")" || rc=$?
     if [[ "$rc" == "0" && -n "$out" ]]; then
       TG_WAIT_JSON="$out"
-      _tg_leer TG_WAIT_SUITES < <(node "$GATE_READ" wait-suites "$TG_WAIT_JSON")
+      _tg_leer TG_WAIT_SUITES < <(node "$GATE_READ" wait-suites "$TG_WAIT_JSON") || _tg_sin_lectura "las suites que esperan a main"
     else TG_WAIT_NO="no pude leer la espera a main (salió $rc)"; fi
   }
   _tg_espera_suites() { printf '%s' "$TG_WAIT_SUITES"; }
@@ -1191,7 +1201,7 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
   [[ "$TG_CROSS" == "1" ]] && _TG_SIN_TOCADO="sin acotar — no corre ninguna suite (salida 7), la cubre la CI del pedido"
   # La base y de dónde salió (env · marcador · HEAD), en una lectura: con «HEAD» por defecto lo commiteado no se ve, y
   # touched-files contesta «no sé» (pase adversarial 2026-09-29). Una base ilegible se avisa por stderr.
-  _tg_leer _TG_BASE _TG_BASE_SRC < <(node "$GATE_READ" base "$BASE_JSON" "$_TG_SIN_TOCADO")
+  _tg_leer _TG_BASE _TG_BASE_SRC < <(node "$GATE_READ" base "$BASE_JSON" "$_TG_SIN_TOCADO") || _tg_sin_lectura "la base de la corrida"
   _TG_STORY_FILE=""; [[ -n "$STORY_ARG" && -f "$STORY_ARG" ]] && _TG_STORY_FILE="$STORY_ARG"
   # `${arr[@]+…}`: con el arreglo vacío y `set -u`, el bash 3.2 de macOS corta con «unbound variable».
   TOUCHED_ARGS=()
@@ -1272,7 +1282,8 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
   # corrida (abajo); un tamaño ilegible se avisa por stderr.
   _TG_GET_RC=0
   _TG_GET="$(node "$MARKER_JS" get --strict 2>/dev/null)" || _TG_GET_RC=$?
-  _tg_leer _TG_SIZE _TG_MARKER_STORY _TG_NOTA_LEIDA < <(printf '%s' "$_TG_GET" | node "$GATE_READ" marker "$REPO_STORY")
+  _tg_leer _TG_SIZE _TG_MARKER_STORY _TG_NOTA_LEIDA < <(printf '%s' "$_TG_GET" | node "$GATE_READ" marker "$REPO_STORY") \
+    || _tg_sin_lectura "el marcador de la corrida"
   if [[ "$_TG_SIZE" == "liviana" ]]; then
     LIGHT_ARGS+=(--light)
     echo "[test-gate] corrida liviana: sólo las suites que leen algún archivo tocado (las demás, diferidas por corrida liviana)"
@@ -1344,7 +1355,8 @@ elif [[ "$RUNNER" == "suites-json" ]]; then
       # los campos de la decisión, en una lectura: las listas juntadas con comas; de `reactivadas`, sus nombres
       # (`{ raiz, ruta, nombre, motivo }`), para el renglón
       _tg_leer _TGD_MODE _TGD_DIR _TGD_ORIGEN _TGD_ORIGEN_AT _TGD_FILES _TGD_RERUN _TGD_REASON _TGD_REACTIVADAS \
-        < <(node "$GATE_READ" decision "$_tg_dec" mode dir origen origen_at files rerun reason nombres:reactivadas)
+        < <(node "$GATE_READ" decision "$_tg_dec" mode dir origen origen_at files rerun reason nombres:reactivadas) \
+        || _tg_sin_lectura "la decisión sobre lo guardado"
       TG_CLOSE_MODE="$_TGD_MODE"; TG_CLOSE_DIR="$_TGD_DIR"; TG_CLOSE_ORIGIN="$_TGD_ORIGEN"; TG_RUN_ORIGEN_AT="$_TGD_ORIGEN_AT"
       case "$TG_CLOSE_MODE" in
         same) TG_RUN_MODO="sin correr"
@@ -1592,7 +1604,10 @@ if [[ "$TG_TOP_FULL" == "1" && "$RUNNER" == "suites-json" ]]; then
   if [[ -z "${TG_MEASURED:-}" || ! -s "$_TG_FOTO" ]]; then
     _TG_FOTO_NO="no hay foto de la carpeta al arrancar"
   else
-    _tg_leer _TG_FOTO_NO _TG_FOTO_CAMBIO < <(node "$GATE_READ" photo "$_TG_FOTO")
+    # arranca en «no pude leer»: una foto que no se leyó nunca se da por buena
+    _TG_FOTO_NO="no pude leer la foto del arranque (lib/gate-read.js no contestó)"
+    _tg_leer _TG_FOTO_NO _TG_FOTO_CAMBIO < <(node "$GATE_READ" photo "$_TG_FOTO") \
+      || { _TG_FOTO_NO="no pude leer la foto del arranque (lib/gate-read.js no contestó)"; _TG_FOTO_CAMBIO=""; }
   fi
   _tg_antes="$RESULTS_DIR/suites.json"; _tg_perdon=()
   [[ -s "$RESULTS_DIR/suites-antes-del-perdon.json" ]] && { _tg_antes="$RESULTS_DIR/suites-antes-del-perdon.json"; _tg_perdon=(--after-inherited "$RESULTS_DIR/suites.json"); }
@@ -1779,7 +1794,8 @@ fi
 _tg_acoto=""; _tg_tope=""
 if [[ -n "${TG_FULL_SUITE_BY:-}" && "$RUNNER" == "suites-json" ]]; then
   # si acotó y hasta qué tope, en una lectura del resumen
-  _tg_leer _tg_acoto _tg_tope < <(node "$GATE_READ" scoped "$RESULTS_DIR/suites.json")
+  _tg_leer _tg_acoto _tg_tope < <(node "$GATE_READ" scoped "$RESULTS_DIR/suites.json") \
+    || { _tg_acoto=""; _tg_tope=""; echo "[test-gate] ⚠️  no pude leer si el corredor acotó (lib/gate-read.js no contestó)" >&2; }
 fi
 if [[ "$_tg_acoto" == "1" ]]; then
   echo "[test-gate] la suite completa la corre $TG_FULL_SUITE_BY: en esta máquina corrieron sólo las suites que leen lo tocado${_tg_tope}" >&2

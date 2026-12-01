@@ -24,8 +24,14 @@
  *   gate-read.js scoped <archivo>                         del resumen de suites: si acotó ("1" o "") y el texto del tope
  */
 const fs = require('fs');
+const { Writable } = require('stream');
 
-const sinFinales = (s) => String(s).replace(/\n+$/, '');
+// como `$(…)`: sin bytes nulos (bash los descarta; acá además partirían los campos) y sin saltos de línea al final
+const sinFinales = (s) => String(s).replace(/\0/g, '').replace(/\n+$/, '');
+// la lectura suelta escribía el valor con `process.stdout.write`, que tira con algo que no es texto (un número, un
+// objeto) y su `catch` lo tomaba como ilegible; acá se tira igual, con el mismo error
+const VALIDA = new Writable({ write(c, e, cb) { cb(); } });
+const comoEscrito = (v) => { VALIDA.write(v); return v; };
 const salida = [];
 const dar = (v) => salida.push(`${sinFinales(v)}\0`);
 
@@ -42,10 +48,10 @@ function esperaSuites(json) {
 }
 
 function baseRef(json, sinTocado) {
-  try { const j = JSON.parse(json); return j.ref || ''; } catch (e) { process.stderr.write(`[test-gate] ⚠️  la base de la corrida es ilegible (${e.message}): ${sinTocado}\n`); return ''; }
+  try { const j = JSON.parse(json); return comoEscrito(j.ref || ''); } catch (e) { process.stderr.write(`[test-gate] ⚠️  la base de la corrida es ilegible (${e.message}): ${sinTocado}\n`); return ''; }
 }
 function baseSource(json) {
-  try { const j = JSON.parse(json); return j.source || ''; } catch (e) { return ''; }
+  try { const j = JSON.parse(json); return comoEscrito(j.source || ''); } catch (e) { return ''; }
 }
 
 function markerSize(t) {
@@ -120,4 +126,4 @@ function main(argv) {
 }
 
 if (require.main === module) main(process.argv.slice(2));
-module.exports = { campoRunner, esperaSuites, baseRef, baseSource, markerSize, markerStory, markerNota, campoDecision, nombresDecision, fotoNo, fotoCambio, acoto, tope };
+module.exports = { main, campoRunner, esperaSuites, baseRef, baseSource, markerSize, markerStory, markerNota, campoDecision, nombresDecision, fotoNo, fotoCambio, acoto, tope };

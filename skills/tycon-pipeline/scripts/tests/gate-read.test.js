@@ -10,6 +10,9 @@
  * igual que con `$(…)`, y ya no trae las lecturas sueltas ni pregunta tres veces el marcador.
  *
  * 🔴 REGLA DE ADMISIÓN: cada caso trae escrita la mutación que lo pone en rojo.
+ *
+ * stable-data: lee el reloj a propósito — el marcador de prueba de T9 lleva la hora de ahora para que marker.js no lo dé
+ * por abandonado.
  */
 const test = require('node:test');
 const assert = require('node:assert/strict');
@@ -17,13 +20,17 @@ const fs = require('fs');
 const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { Writable } = require('stream');
 
 const SCRIPTS = path.resolve(__dirname, '..');
 const GR = path.join(SCRIPTS, 'lib', 'gate-read.js');
 const GATE = path.join(SCRIPTS, 'test-gate.sh');
 const ANTES = JSON.parse(fs.readFileSync(path.join(__dirname, 'fixtures', 'gate-read-before.json'), 'utf8'));
 
-const sinFinales = (s) => String(s).replace(/\n+$/, '');
+// lo que da `$(…)`: sin los bytes nulos (bash los descarta) y sin los saltos de línea del final
+const sinFinales = (s) => String(s).replace(/\0/g, '').replace(/\n+$/, '');
+// la salida de node acepta sólo texto o bytes: con otra cosa, `process.stdout.write` tira, como esta
+const VALIDA = new Writable({ write(c, e, cb) { cb(); } });
 
 /**
  * Una lectura de antes, en este proceso: su código tal cual, con `process.argv`, la salida, stderr, `process.exit` y la
@@ -34,7 +41,7 @@ function antes(nombre, args = [], entrada = '') {
   const handlers = {};
   const fake = {
     argv: [process.execPath, ...args],
-    stdout: { write: (s) => { out += s; return true; } },
+    stdout: { write: (s) => { VALIDA.write(s); out += s; return true; } },
     stderr: { write: (s) => { err += s; return true; } },
     exit: (c) => { status = Number(c) || 0; throw Object.assign(new Error('exit'), { __exit: true }); },
     stdin: { on(ev, f) { handlers[ev] = f; return this; } },
@@ -88,7 +95,7 @@ test('T2 GateRead_EsperaYBase_MismoValorYMismoAviso — las suites que esperan a
     assert.deepEqual(ahora(['wait-suites', json]).valores, [antes('espera_suites', [json]).valor], json);
   }
   // 🔴 mutación: perder el aviso de la base ilegible, o cambiar su texto, deja sin decir por qué corren todas
-  for (const json of ['{"ref":"abc123","source":"HEAD"}', '{"ref":null,"source":null}', '{}', '', 'null', '{malo']) {
+  for (const json of ['{"ref":"abc123","source":"HEAD"}', '{"ref":null,"source":null}', '{}', '', 'null', '{malo', '{"ref":5,"source":7}', '{"ref":{"a":1},"source":["x"]}', '{"ref":true}']) {
     const n = ahora(['base', json, 'corren todas las suites']);
     const ref = antes('base_ref', [json, 'corren todas las suites']);
     assert.deepEqual(n.valores, [ref.valor, antes('base_source', [json]).valor], json);
@@ -119,6 +126,8 @@ test('T4 GateRead_Decision_CamposYNombres — la decisión sobre lo guardado, le
       reactivadas: [{ raiz: 'arnes', ruta: 'tests/a.test.sh', nombre: 'a.test.sh', motivo: 'm' }, { ruta: 'x' }, null] }),
     JSON.stringify({ mode: 'full', reason: 'no pude decidir (x)' }), JSON.stringify({ mode: 'same', files: 'texto', rerun: ['tests/b.test.sh'], reactivadas: 'no' }),
     '', 'null', 'roto', JSON.stringify({ mode: 0, dir: false }),
+    // un byte nulo adentro de un valor: `$(…)` lo descarta y los campos que siguen no se corren
+    JSON.stringify({ mode: 'changed', dir: 'a\u0000b', files: ['x\u0000.md', 'y.md'], reason: '\u0000' }),
   ];
   const campos = ['mode', 'dir', 'origen', 'origen_at', 'files', 'rerun', 'reason'];
   // 🔴 mutación: juntar las listas con «, » en vez de «,» cambia lo que recibe `failed-first.js merge --changed`
@@ -155,13 +164,15 @@ test('T6 GateRead_LeerEnBash_ComoConSubstitucion — `_tg_leer` deja cada valor 
     def[0],
     'f() { local A B C D E F; _tg_leer A B C D E F < <(printf "%s\\0" "$@"); printf "<%s>" "$A" "$B" "$C" "$D" "$E" "$F"; }',
     'f "$@"',
-    // menos valores que variables: las que faltan quedan vacías y la corrida sigue
-    'g() { local X=antes Y=antes; _tg_leer X Y < <(printf "%s\\0" solo); printf "|%s|%s|" "$X" "$Y"; }',
+    // 🔴 mutación: dar por leído lo que no llegó (menos valores que variables, o nada) deja la decisión con un vacío
+    'g() { local X=antes Y=antes; if _tg_leer X Y < <(printf "%s\\0" solo); then echo leyo; else echo falta; fi; }',
     'g',
+    'h() { local Z; if _tg_leer Z < <(exit 1); then echo leyo; else echo falta; fi; }',
+    'h',
   ].join('\n');
   const r = spawnSync('bash', ['-c', guion, 'bash', ...valores], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stderr);
-  assert.equal(r.stdout, `${valores.map((v) => `<${v}>`).join('')}|solo||`);
+  assert.equal(r.stdout, `${valores.map((v) => `<${v}>`).join('')}falta\nfalta\n`);
 });
 
 test('T7 GateRead_ElPortonLeeJuntas — test-gate.sh no trae las lecturas sueltas de antes y pregunta el marcador una vez', () => {
@@ -176,4 +187,91 @@ test('T7 GateRead_ElPortonLeeJuntas — test-gate.sh no trae las lecturas suelta
     assert.match(texto, new RegExp(`node "\\$GATE_READ" ${lectura}\\b`), `el portón lee «${lectura}» con lib/gate-read.js`);
   }
   assert.match(texto, /^GATE_READ="\$SCRIPT_DIR\/lib\/gate-read\.js"$/m);
+});
+
+// ── Sin lib/gate-read.js: el portón no decide con un vacío ─────────────────────────────────────────────────────────
+const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
+const DEL_ENTORNO = ['NODE_TEST_CONTEXT', 'TYCON_SESSION_ID', 'CODEX_SESSION_ID', 'CLAUDE_CODE_SESSION_ID', 'TYCON_TEST_SCOPE',
+  'TYCON_TEST_GATE', 'TYCON_TEST_GATE_COMPANION', 'TYCON_TEST_GATE_PART', 'TYCON_TEST_GATE_MARK', 'TYCON_TEST_GATE_OUT_FILE',
+  'TYCON_TEST_GATE_STORY_REPO', 'TYCON_EVIDENCE_DIR', 'TYCON_EVIDENCE_KEY', 'TYCON_EVIDENCE_KEY_FAILED', 'TYCON_COVERAGE_BASE',
+  'TYCON_GUIDES_DIR', 'TCG', 'TYCON_COVERAGE_MIN', 'TYCON_MUTATION_CHECK', 'STOP_AUTONOMY', 'TYCON_HOME',
+  'TYCON_HARNESS_LOCK_HELD', 'TYCON_GATE_ALL_SUITES', 'TYCON_SKILLS_DIR', 'TYCON_SUITE_RUNNER', 'TYCON_TEST_GATE_ALL_PARTS'];
+const nuevo = (prefijo) => fs.realpathSync(fs.mkdtempSync(path.join(tmp, prefijo)));
+const FECHA = '2026-01-01T00:00:00Z';
+const gitEn = (d, ...a) => spawnSync('git', ['-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-C', d, ...a],
+  { encoding: 'utf8', env: { ...process.env, GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA } });
+const escribir = (d, rel, txt) => { fs.mkdirSync(path.dirname(path.join(d, rel)), { recursive: true }); fs.writeFileSync(path.join(d, rel), txt); };
+
+/**
+ * Una copia del arnés hecha de enlaces, igual salvo lib/gate-read.js: `missing` (no está), `broken` (contesta un solo
+ * valor) o `without-snapshot` (no contesta la foto del arranque y lee lo demás). Devuelve su test-gate.sh.
+ */
+function portonSinLectura(modo) {
+  const t = nuevo('arbol-');
+  const espejo = (origen, destino, salvo) => {
+    fs.mkdirSync(destino, { recursive: true });
+    for (const n of fs.readdirSync(origen)) if (n !== salvo) fs.symlinkSync(path.join(origen, n), path.join(destino, n));
+  };
+  const scripts = path.join(t, 'skills', 'tycon-pipeline', 'scripts');
+  espejo(RAIZ, t, 'skills');
+  espejo(path.join(RAIZ, 'skills'), path.join(t, 'skills'), 'tycon-pipeline');
+  espejo(path.join(RAIZ, 'skills', 'tycon-pipeline'), path.dirname(scripts), 'scripts');
+  espejo(SCRIPTS, scripts, 'lib');
+  espejo(path.join(SCRIPTS, 'lib'), path.join(scripts, 'lib'), 'gate-read.js');
+  const gr = path.join(scripts, 'lib', 'gate-read.js');
+  if (modo === 'broken') fs.writeFileSync(gr, "process.stdout.write('pytest\\0');\n");
+  if (modo === 'without-snapshot') fs.writeFileSync(gr, `if (process.argv[2] === 'photo') process.exit(1);\nrequire(${JSON.stringify(GR)}).main(process.argv.slice(2));\n`);
+  return path.join(scripts, 'test-gate.sh');
+}
+
+function correrPorton(gate, repo, home, extra = {}) {
+  const env = { ...process.env };
+  for (const k of DEL_ENTORNO) delete env[k];
+  const r = spawnSync('bash', [gate, repo], { cwd: repo, encoding: 'utf8', timeout: 240000,
+    env: { ...env, HOME: home, USERPROFILE: home, ...extra } });
+  let art = null; try { art = JSON.parse(fs.readFileSync(path.join(repo, '.advisors', 'tests-result.json'), 'utf8')); } catch (_) { art = null; }
+  return { status: r.status, out: `${r.stdout}\n${r.stderr}`, art };
+}
+
+test('T8 GateRead_SinLectura_NoEsVerdeNiSinPruebas — sin gate-read.js, o roto, el portón sale en rojo y lo dice', () => {
+  for (const modo of ['missing', 'broken']) {
+    // un repo con su suite de `node --test` en verde: con la herramienta leída en blanco, el portón la corre y da verde
+    const repo = nuevo('repo-');
+    gitEn(repo, 'init', '-q'); gitEn(repo, 'config', 'user.email', 'prueba@ejemplo.invalid'); gitEn(repo, 'config', 'user.name', 'prueba');
+    escribir(repo, 'package.json', '{"name":"r","scripts":{"test":"node --test"}}\n');
+    escribir(repo, 'test/a.test.js', "require('node:test')('a', () => {});\n");
+    gitEn(repo, 'add', '-A'); gitEn(repo, 'commit', '-q', '-m', 'base');
+    const r = correrPorton(portonSinLectura(modo), repo, nuevo('home-'), { CLAUDE_CODE_SESSION_ID: 'gate-read' });
+    // 🔴 mutación: `_tg_leer` que no falla cuando no llega un valor deja seguir con la herramienta en blanco
+    assert.ok(r.status !== 0 && r.status !== 3, `${modo}: salió ${r.status}, que pasa por verde o por «sin pruebas»:\n${r.out}`);
+    assert.notEqual(r.art && r.art.suite_green, true, `${modo}: quedó una constancia verde`);
+    assert.match(r.out, /no pude leer la herramienta de pruebas del repo/, modo);
+  }
+});
+
+test('T9 GateRead_SinFoto_NoGuardaElVerde — si la foto del arranque no se deja leer, el verde no se guarda', () => {
+  // el laboratorio de test-gate-green-saved.test.js: un repo que acota, tres suites de bash y un marcador de prueba
+  const repo = nuevo('repo-'); const home = nuevo('home-'); const state = nuevo('state-'); const skills = nuevo('skills-');
+  gitEn(repo, 'init', '-q'); gitEn(repo, 'config', 'user.email', 'prueba@ejemplo.invalid'); gitEn(repo, 'config', 'user.name', 'prueba');
+  const suite = (n) => `#!/usr/bin/env bash\n# lee docs/${n}.md\necho "${n}" >> "$GS_STATE/corridas"\nexit 0\n`;
+  escribir(repo, 'scripts/tests/suites.json', `${JSON.stringify({ diarias: ['a', 'b'].map((n) => ({ raiz: 'arnes', ruta: `tests/${n}.test.sh` })), semanales: [] })}\n`);
+  for (const n of ['a', 'b']) { escribir(repo, `scripts/tests/${n}.test.sh`, suite(n)); escribir(repo, `docs/${n}.md`, `${n}\n`); }
+  escribir(repo, '.test-gate.yaml', 'test_gate:\n  scope: touched\n  full_suite_by: "la CI de prueba"\n');
+  escribir(repo, '.gitignore', '.advisors/\n');
+  gitEn(repo, 'add', '-A'); gitEn(repo, 'commit', '-q', '-m', 'base');
+  const base = gitEn(repo, 'rev-parse', 'HEAD').stdout.trim();
+  for (const n of ['a', 'b']) fs.appendFileSync(path.join(repo, 'docs', `${n}.md`), 'tocado\n');
+  const sid = 'gate-read-foto';
+  const marcador = path.join(home, '.claude', '.tycon-pipeline', 'active', `${sid}.json`);
+  escribir(home, path.relative(home, marcador), JSON.stringify({ storyId: '9.263', storyPath: '', repoPath: repo, baseSha: base, sessionId: sid,
+    startedAt: new Date().toISOString(), lastTouch: new Date().toISOString(), stepsCompleted: [0, 1, 2, 3, 4, 5], stepsPending: [6, 7, 8, 9, 10, 11],
+    filesTouched: [], iterations: {}, fileEvents: [], checks: {} }));
+  const r = correrPorton(portonSinLectura('without-snapshot'), repo, home, { CLAUDE_CODE_SESSION_ID: sid, GS_STATE: state, TYCON_SKILLS_DIR: skills });
+  assert.equal(r.status, 0, r.out);
+  // 🔴 mutación: arrancar la foto en blanco da por buena una foto que no se leyó y guarda el verde con ella
+  const guardado = (JSON.parse(fs.readFileSync(marcador, 'utf8')).testsGreenFull || []).find((x) => x.repo === repo);
+  assert.equal(guardado, undefined, `guardó el verde sin haber leído la foto:\n${r.out}`);
+  // y el renglón de la corrida dice por qué no guardó
+  const registro = fs.readFileSync(path.join(home, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8');
+  assert.match(registro, /"guardo":"no","guardo_motivo":"no pude leer la foto del arranque/, registro);
 });
