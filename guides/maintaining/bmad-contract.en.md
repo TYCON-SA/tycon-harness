@@ -245,6 +245,37 @@ installer says so. Without the pilot, the folders 6 and 7 share are repaired as 
 **By hand, read-only:** `node scripts/lib/bmad-switch.js` (which version this machine gets and why) and
 `node scripts/lib/uv-check.js` (whether it can run 7).
 
+
+### A repo on 7: the setup
+
+Version 7 keeps its configuration in the repo, in `_bmad/`, and builds it with its own script, which asks questions. If
+each person answers differently, each copy ends up different. So a repo is set up once, with
+`node scripts/tools/bmad-repo-setup.js --repo <repo root>`, and what it leaves in `_bmad/` is committed in a pull request
+of that repo: that way it reaches every copy the same. It does not commit or push.
+
+**What it answers.** Only the questions it knows: the design system, empty, and the repo topology. The topology is
+«several repos» if the repo declares siblings in `repo_group` of `.tycon/advisors.yaml` (what is committed), or «one
+repo» if not; `--topology monorepo|polyrepo` sets it by hand. A topology already saved in `_bmad/config.toml` wins over
+`repo_group`, because 7 does not ask it again, and the script says which one stayed. A question it does not know stops
+everything: it is answered in a pull request to the harness, never guessed.
+
+**What it never does.** The cleanup of 6 or the migration that moves the stories: 7's flow offers them, and the harness
+does not run them.
+
+**What it leaves in `_bmad/custom/`:**
+
+- the output folder (`core.output_folder` in `config.toml`), the harness's planning folder. It is written before the
+  setup: 7 reads it while setting up, and without it creates `_bmad-output/` in the repo. If the team already set
+  another one, it stops and says so: it does not overwrite it;
+- a rule for 7's agents and facilitation (`rules.toml`, between its markers: what is outside belongs to the team and is
+  not touched), and a topic for the orchestrator (`knowledge/tycon-next-steps.md`). Both say that epics are cut by
+  `tycon-create-epics`, stories are written by `tycon-create-story` and implemented by `tycon-pipeline`, and that what
+  BMAD lacks is not installed with `npx`. A topic changed by hand is not overwritten.
+
+**When it runs.** Only on a pilot machine, with `uv` and the version of 7 the harness pins. Otherwise it exits without
+calling 7 or writing anything, and says what is missing. A second run duplicates nothing: with no pending questions it
+sends no answers.
+
 ---
 
 ## What is still to be measured: the plans without BMAD

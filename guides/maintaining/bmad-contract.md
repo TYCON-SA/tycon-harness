@@ -243,6 +243,37 @@ piloto, las carpetas que la 6 y la 7 comparten se reparan como siempre.
 **A mano, sólo mirando:** `node scripts/lib/bmad-switch.js` (qué versión le toca a esta máquina y por qué) y
 `node scripts/lib/uv-check.js` (si puede correr la 7).
 
+
+### Un repo con la 7: la puesta a punto
+
+La 7 guarda su configuración en el repo, en `_bmad/`, y la arma con su propio guion, que pregunta. Si cada persona
+contesta distinto, cada copia queda distinta. Por eso la puesta a punto de un repo se hace una vez, con
+`node scripts/tools/bmad-repo-setup.js --repo <raíz del repo>`, y lo que deja en `_bmad/` se commitea en un pedido del
+repo: así llega igual a todas las copias. No commitea ni empuja.
+
+**Qué contesta.** Sólo las preguntas que conoce: el sistema de diseño, vacío, y la topología del repo. La topología es
+«varios repos» si el repo declara hermanos en `repo_group` de `.tycon/advisors.yaml` (lo commiteado), o «un repo» si
+no; `--topology monorepo|polyrepo` la dice a mano. Una topología ya guardada en `_bmad/config.toml` manda sobre
+`repo_group`, porque la 7 no vuelve a preguntarla, y se dice cuál quedó. Una pregunta que no conoce para todo: se
+contesta en un pedido al arnés, nunca se adivina.
+
+**Qué no hace nunca.** La limpieza de la 6 ni la migración que mueve las historias: el flujo de la 7 las ofrece, y el
+arnés no las corre.
+
+**Qué deja en `_bmad/custom/`:**
+
+- la carpeta de salida (`core.output_folder` en `config.toml`), que es la de planificación del arnés. Se escribe antes
+  de la puesta a punto: la 7 la lee al ponerse a punto, y sin ella crea `_bmad-output/` en el repo. Si el equipo ya
+  fijó otra, para y lo dice: no la pisa;
+- una regla para los agentes y la facilitación de la 7 (`rules.toml`, entre sus marcas: lo de afuera es del equipo y
+  no se toca), y un tema para el orquestador (`knowledge/tycon-next-steps.md`). Los dos dicen que las épicas las corta
+  `tycon-create-epics`, las historias las escribe `tycon-create-story` y las implementa `tycon-pipeline`, y que lo que
+  falta de BMAD no se instala con `npx`. Un tema cambiado a mano no se pisa.
+
+**Cuándo corre.** Sólo en una máquina del piloto, con `uv` y con la versión de la 7 que fija el arnés. Si no, sale sin
+llamar a la 7 ni escribir nada, y dice qué falta. Una segunda corrida no duplica nada: sin preguntas pendientes no
+manda respuestas.
+
 ---
 
 ## Qué falta medir: los planes sin BMAD
