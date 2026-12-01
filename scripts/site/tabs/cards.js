@@ -56,8 +56,6 @@ const DEFINICIONES = [
   { id: 'pasos', pregunta: 4, pestana: 'corridas', de: ['local', 'pasos'], formato: 'redondo', clave: '' },
   { id: 'carriles', pregunta: 4, pestana: 'arnes', de: ['local', 'carriles'], formato: 'entero', clave: '' },
   { id: 'vueltas_atras', pregunta: 4, pestana: 'arnes', de: ['local', 'vueltas_atras'], formato: 'entero', clave: '' },
-  // se mide en el disco de cada máquina: en el sitio (la foto del nocturno) sale no medida, «sólo en la máquina»
-  { id: 'costo_dueno', pregunta: 4, pestana: 'arnes', de: ['local', 'costo_dueno'], formato: 'entero', clave: '' },
   { id: 'bus_factor', pregunta: 5, pestana: 'proyectos', de: ['local', 'bus_factor'], formato: 'entero', clave: 'bus_factor_productos_en_riesgo' },
   { id: 'sin_pipeline_de_prod', pregunta: 5, pestana: 'proyectos', de: ['extra', 'sin_prod'], formato: 'entero', clave: '' },
 ];
@@ -71,6 +69,12 @@ const FICHAS = Object.freeze(DEFINICIONES.map((f) => Object.freeze({ ...f, titul
  * fallar la prueba de la lista: hay que decidir si el sitio la lleva.
  */
 const YA_EN_EL_SITIO = Object.freeze(['E.en_curso', 'dInc', 'X.banco_rojos', 'X.suites', 'E.despliegues', 'E.vigilados']);
+
+/**
+ * Las fichas del tablero que sólo se pueden medir en el disco de cada máquina: el sitio se arma con la foto de la noche,
+ * donde salen siempre «no aplica», así que no las lleva. Siguen en el tablero que cada máquina genera para sí.
+ */
+const SOLO_EN_LA_MAQUINA = Object.freeze(['L.costo_dueno']);
 
 const PREFIJO_DE_PANEL = Object.freeze({ extra: 'E', local: 'L', mejora: 'M', encuentra: 'X', poda: 'P' });
 
@@ -333,4 +337,4 @@ function formatear(f, idioma = 'es') {
   return (FORMATOS[f.formato] || FORMATOS.entero)(f.valor, idioma);
 }
 
-module.exports = { fichasNoMedidas, fichasDelClon, tile, seccionesDe, avisoDeOcultas, tituloDe, paraQueDe, FRASES_MOTIVO, FICHAS, PREGUNTAS, PESTANAS, YA_EN_EL_SITIO, exprDelTablero, MOTIVOS, motivoCerrado, proyectar, modeloDeFichas, formatear };
+module.exports = { fichasNoMedidas, fichasDelClon, tile, seccionesDe, avisoDeOcultas, tituloDe, paraQueDe, FRASES_MOTIVO, FICHAS, PREGUNTAS, PESTANAS, YA_EN_EL_SITIO, SOLO_EN_LA_MAQUINA, exprDelTablero, MOTIVOS, motivoCerrado, proyectar, modeloDeFichas, formatear };

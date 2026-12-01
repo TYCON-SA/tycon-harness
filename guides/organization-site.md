@@ -392,7 +392,6 @@ tabla. Son 26, todas de la organización: sólo las ve quien mantiene. Una perso
 - **Reglas que el banco de pruebas probó de verdad** (`reglas_probadas`). Una regla sin prueba que la obligue a marcar no se juzga: sale «sin probar», nunca candidata.
 - **Commits por carril: pipeline, atajo declarado o ninguno** (`carriles`). Cuántos commits pasaron por el pipeline, cuántos por un atajo declarado y cuántos por ninguno.
 - **Máquinas con una vuelta atrás vigente: no se actualizan solas** (`vueltas_atras`). Cuántas máquinas deshicieron una actualización y la retienen hasta que sale una versión posterior.
-- **Firmas del dueño en los pull requests que entraron a main (últimos 30 días)** (`costo_dueno`). Cuántas veces tuvo que firmar el dueño para que un cambio entrara a main: lo que le cuestan los controles. Se mide en el disco de cada máquina.
 
 **En Proyectos:**
 

@@ -89,7 +89,7 @@ function metricasDelTablero() {
 
 /** Lo que falta declarar: las métricas del tablero que ni la lista del sitio ni «ya estaban» nombran. */
 function sinDeclarar(metricas) {
-  const conocidas = new Set([...fichas.FICHAS.map(fichas.exprDelTablero), ...fichas.YA_EN_EL_SITIO]);
+  const conocidas = new Set([...fichas.FICHAS.map(fichas.exprDelTablero), ...fichas.YA_EN_EL_SITIO, ...fichas.SOLO_EN_LA_MAQUINA]);
   return metricas.filter((m) => !conocidas.has(m));
 }
 
@@ -103,7 +103,7 @@ test('2.36-Lista_ConSuIdentificador: cada ficha tiene identificador fijo, pregun
     assert.ok(f.titulo && f.paraQue && Array.isArray(f.de) && f.de.length === 2, `${f.id}: título, para qué y de dónde`);
     assert.ok(['pct', 'num1', 'entero', 'redondo'].includes(f.formato), `${f.id}: formato`);
   }
-  assert.strictEqual(fichas.FICHAS.length, 29);
+  assert.strictEqual(fichas.FICHAS.length, 28);
 });
 
 test('2.36-Lista_IgualAlTablero: cada ficha del tablero está en la lista o declarada «ya estaba», y al revés', () => {
@@ -113,8 +113,30 @@ test('2.36-Lista_IgualAlTablero: cada ficha del tablero está en la lista o decl
   const delTablero = new Set(metricas);
   for (const f of fichas.FICHAS) assert.ok(delTablero.has(fichas.exprDelTablero(f)), `${f.id}: el tablero ya no arma ${fichas.exprDelTablero(f)}`);
   for (const ya of fichas.YA_EN_EL_SITIO) assert.ok(delTablero.has(ya), `${ya}: el tablero ya no la arma`);
+  for (const solo of fichas.SOLO_EN_LA_MAQUINA) assert.ok(delTablero.has(solo), `${solo}: el tablero ya no la arma`);
   // rojo: una ficha nueva del tablero sin declarar hace fallar la comparación
   assert.deepStrictEqual(sinDeclarar([...metricas, 'E.ficha_nueva_sin_declarar']), ['E.ficha_nueva_sin_declarar']);
+});
+
+test('2.36-SoloEnLaMaquina_NoVaAlSitio: lo que sólo se mide en cada máquina sale «no aplica» en la noche y el sitio no lo lleva', () => {
+  const vacio = tmp('fichas-solo-');
+  try {
+    const r = spawnSync(process.execPath, ['-e', `
+      const d = require(${JSON.stringify(TABLERO)}).colectar({ dir: ${JSON.stringify(vacio)}, nocturno: true, hoy: ${JSON.stringify(HOY)}, ahora: Date.parse('${HOY}T12:00:00Z') });
+      process.stdout.write(JSON.stringify(d.paneles));`], { encoding: 'utf8', env: { ...process.env, HOME: HOME_FALSO, TYCON_TODAY: HOY }, maxBuffer: 1 << 26 });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const paneles = JSON.parse(r.stdout);
+    const prefijos = Object.fromEntries(Object.entries({ extra: 'E', local: 'L', mejora: 'M', encuentra: 'X', poda: 'P' }).map(([k, v]) => [v, k]));
+    const delSitio = new Set(fichas.FICHAS.map(fichas.exprDelTablero));
+    for (const solo of fichas.SOLO_EN_LA_MAQUINA) {
+      const [pre, clave] = solo.split('.');
+      const m = paneles[prefijos[pre]] && paneles[prefijos[pre]][clave];
+      assert.ok(m, `${solo}: el tablero de la noche no la trae`);
+      assert.ok(m.valor === null || m.valor === undefined, `${solo}: en la noche trae un número`);
+      assert.match(String(m.motivo || ''), /no aplica en el nocturno/, `${solo}: en la noche no dice que no aplica`);
+      assert.ok(!delSitio.has(solo), `${solo}: está a la vez en la lista del sitio`);
+    }
+  } finally { fs.rmSync(vacio, { recursive: true, force: true }); }
 });
 
 test('2.36-ListaBlanca_SoloCamposPermitidos: del modelo del tablero llegan el número, su denominador, la fecha y un motivo cerrado', () => {
@@ -188,15 +210,15 @@ test('2.36-UnaSolaCuenta_TableroYSitio: sobre la misma foto, cada ficha da en el
 test('2.36-Oculta_NoSeCalculaNiLlega: una ficha oculta no entra al modelo, y el modelo dice cuántas hay ocultas', () => {
   const paneles = { extra: { backlog: { estado: 'medido', valor: 3, medidos: 3, total: 3 }, estados_sin_diccionario: { estado: 'medido', valor: 1, medidos: 1, total: 1 } }, local: {}, mejora: {}, poda: {} };
   const todas = fichas.modeloDeFichas(paneles, {});
-  assert.strictEqual(todas.lista.length, 29);
+  assert.strictEqual(todas.lista.length, 28);
   assert.strictEqual(todas.ocultas, 0);
   const algunas = fichas.modeloDeFichas(paneles, { ocultas: ['backlog', 'estados_sin_diccionario'] });
-  assert.strictEqual(algunas.lista.length, 27);
+  assert.strictEqual(algunas.lista.length, 26);
   assert.strictEqual(algunas.ocultas, 2);
   assert.ok(!algunas.lista.some((f) => f.id === 'backlog' || f.id === 'estados_sin_diccionario'));
   assert.ok(!/backlog|estados_sin_diccionario/.test(JSON.stringify(algunas)), 'el nombre de una ficha oculta viajó al modelo');
   // sin la clave se muestran todas, también con algo que no es una lista
-  assert.strictEqual(fichas.modeloDeFichas(paneles, { ocultas: 'backlog' }).lista.length, 29);
+  assert.strictEqual(fichas.modeloDeFichas(paneles, { ocultas: 'backlog' }).lista.length, 28);
 });
 
 // ── el sitio: Arnés con sus fichas ───────────────────────────────────────────────────────────────────────────
@@ -360,7 +382,7 @@ test('2.36-Oculta_NoSeCalculaNiLlega (sitio): las ocultas por site.hidden_cards 
   assert.doesNotMatch(views.paginaArnes({ modelo: todas, quien: { rol: 'maintainer', email: LEAD }, pestanas: [], ahora: 0 }), /fichas? ocultas?/);
   // el cálculo roto no tira el sitio: cada ficha sale no medida
   const sinClon = fichas.fichasDelClon({ clon: path.join(clon, 'no-existe'), ahora: AHORA, ocultas: [] });
-  assert.strictEqual(sinClon.lista.length, 29);
+  assert.strictEqual(sinClon.lista.length, 28);
   assert.ok(sinClon.lista.every((f) => f.estado === 'no_medido'));
 });
 
@@ -454,7 +476,7 @@ test('2.36-Sello_CompletoComoElAviso: el sello de Arnés dice «completa» con l
 test('2.36-Guia_ListaYComoOcultar: la guía, en los dos idiomas, trae las 26 con su para qué, cómo se oculta una y lo que todavía no se mide', () => {
   const { t } = require(path.join(H.SITE, 'texts.js'));
   const guias = { es: fs.readFileSync(path.join(RAIZ, 'guides', 'organization-site.md'), 'utf8'), en: fs.readFileSync(path.join(RAIZ, 'guides', 'organization-site.en.md'), 'utf8') };
-  assert.strictEqual(fichas.FICHAS.length, 29);
+  assert.strictEqual(fichas.FICHAS.length, 28);
   for (const [idioma, guia] of Object.entries(guias)) {
     for (const f of fichas.FICHAS) {
       assert.ok(guia.includes(t(idioma, `ficha.${f.id}.titulo`)), `${idioma}: falta el título de ${f.id}`);
@@ -651,7 +673,7 @@ test('A142 Fichas_ConDesgloseComoDato — frenos, carriles y reproceso por carri
 test('8.327-Sitio_FichaMesPorMes: mismo número y filas que el tablero, título en dos idiomas', () => {
   const def = fichas.FICHAS.find((x) => x.id === 'rework_por_mes');
   assert.ok(def, 'la ficha rework_por_mes está en la lista del sitio');
-  assert.strictEqual(fichas.FICHAS.length, 29);
+  assert.strictEqual(fichas.FICHAS.length, 28);
   assert.strictEqual(def.pregunta, 2);
   const OPS = require('../lib/operations-config.js');
   assert.ok(OPS.CARD_IDS.includes('rework_por_mes'), 'se puede esconder con site.hidden_cards');
@@ -724,31 +746,5 @@ test('8.327-Guia_FichaMesPorMes_EnLasDosGuias', () => {
     assert.ok(linea.includes(t(idioma, 'ficha.rework_por_mes.paraQue')), `${idioma}: y qué contesta`);
     const causa = guia.indexOf('(`rework_por_causa`)');
     assert.ok(causa >= 0 && guia.indexOf('(`rework_por_mes`)') > causa, `${idioma}: en la lista de la pregunta 2, después de «por qué volvió»`);
-  }
-});
-
-// 2062-Sitio_CostoDelDueno_SoloEnLaMaquina
-// 🔴 Falla con: la ficha fuera de la lista del sitio o de la que se puede ocultar; la foto del nocturno (que no la mide)
-//    mostrada como un cero; el denominador sin su código; «pedidos» en su texto en castellano.
-test('2062-Sitio_CostoDelDueno_SoloEnLaMaquina: en el sitio sale no medida con su motivo, nunca cero; medida, con su denominador', () => {
-  const { t } = require('../site/texts.js');
-  const D = require('../nightly/dashboard/common.js');
-  const def = fichas.FICHAS.find((x) => x.id === 'costo_dueno');
-  assert.ok(def, 'la ficha costo_dueno está en la lista del sitio');
-  assert.strictEqual(def.pregunta, 4);
-  assert.ok(require('../lib/operations-config.js').CARD_IDS.includes('costo_dueno'), 'se puede esconder con site.hidden_cards');
-  // lo que escribe el nocturno: no aplica, porque las firmas se anotan en el disco de cada máquina
-  const noche = { estado: 'no_medido', valor: 0, motivo: 'no aplica en el nocturno: la página la genera Azure DevOps, que no es una máquina del equipo — las firmas y los clicks del dueño se anotan en el disco de cada máquina' };
-  const p = fichas.proyectar(def, noche, {});
-  assert.strictEqual(p.estado, 'no_medido');
-  assert.strictEqual(p.valor, null);
-  assert.strictEqual(p.motivo, 'solo_en_la_maquina');
-  assert.doesNotMatch(fichas.tile(p, 'es').replace(/<[^>]+>/g, ' '), /(^|\s)0(\s|$)/, 'la ficha no medida no muestra un cero');
-  const medida = fichas.proyectar(def, D.medida(3, 2, 5, { unidad: 'conteo', den_etiqueta: D.DENOMINADORES.pedidosAMain }), {});
-  assert.strictEqual(medida.valor, 3);
-  assert.strictEqual(medida.den, 'pedidosAMain');
-  for (const k of ['ficha.costo_dueno.titulo', 'ficha.costo_dueno.paraQue', 'pantalla.fichaLlana.costo_dueno', 'den.pedidosAMain']) {
-    assert.doesNotMatch(t('es', k), /\bpedidos?\b/i, `${k}: sin «pedido» en castellano`);
-    assert.ok(t('en', k) && t('en', k) !== k, `${k}: tiene su texto en inglés`);
   }
 });
