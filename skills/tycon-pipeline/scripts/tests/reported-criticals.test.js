@@ -1356,6 +1356,40 @@ test('Preexistentes_LaMarcaEsDeSuRevisor — dos hallazgos de la misma regla y u
   assert.equal(rc.aplicarPreexistentes([del('', 'c.js')], lineas).records[0].disposition, 'open');
 });
 
+/**
+ * Un pendiente vencido: avisa en toda corrida y frena sólo en la programada (la nocturna: `BUILD_REASON=Schedule` en Azure
+ * DevOps, `GITHUB_EVENT_NAME=schedule` en GitHub). Así no deja en rojo la CI de los pedidos de todos hasta que alguien lo
+ * renueve, y tampoco se saltea callado. `{ frena, aviso }`.
+ */
+function vencimientoDelPendiente(agent, p, { hoy, env = {} }) {
+  if (hoy < p.vence) return { frena: false, aviso: null };
+  const programada = env.BUILD_REASON === 'Schedule' || env.GITHUB_EVENT_NAME === 'schedule';
+  const aviso = `${agent}: venció su pendiente (${p.vence}; ${p.motivo}). Correr su examen y sumarle la parte «preexistentes (…)», o renovar el vencimiento con motivo`;
+  return { frena: programada, aviso };
+}
+
+test('Preexistentes_LosRevisoresDelNucleoLoEnsenian — cada definición enseña la parte «preexistentes (…)» del veredicto', () => {
+  const { CORE_REVIEWERS } = require(PIPELINE);
+  const raiz = path.join(SCRIPTS, '..', '..', '..');
+  // pendiente con su motivo y su vencimiento: su examen pide la herramienta de memoria, que la casa de prueba de los
+  // exámenes no tiene; su definición cambia cuando el examen pueda correr con ella. Vencido, la prueba se pone roja y lo
+  // dice: el pendiente no se salta callado
+  const PENDIENTES = new Map([['tycon-deferral-tracker', { motivo: 'su examen necesita la herramienta de memoria', vence: '2026-12-31' }]]);
+  for (const [agent, p] of PENDIENTES) {
+    const r = vencimientoDelPendiente(agent, p, { hoy: new Date().toISOString().slice(0, 10), env: process.env });
+    if (r.aviso) process.stderr.write(`⚠️  ${r.aviso}\n`);
+    assert.ok(!r.frena, r.aviso);
+  }
+  for (const { agent } of CORE_REVIEWERS) {
+    if (PENDIENTES.has(agent)) continue;
+    const def = fs.readFileSync(path.join(raiz, 'agents', `${agent}.md`), 'utf8');
+    // 🔴 sin la parte en su definición, el revisor deja lo viejo mezclado con lo nuevo y cada hallazgo de código viejo
+    // pide otra vuelta
+    assert.match(def, /Veredicto: hallazgos \([^)\n]*\) · bloquea: no · preexistentes \(/, `${agent}: no enseña la parte «preexistentes (…)» del veredicto`);
+    assert.match(def, /[Aa]nte la duda, no es preexistente/, `${agent}: no dice que ante la duda no es preexistente`);
+  }
+});
+
 test('Preexistentes_CriticoSoloEnPreexistentes_SigueAnotado — «limpio · preexistentes (SEC-C1)» no borra el crítico del registro', () => {
   const rc = rcLib();
   assert.deepEqual(rc.extractCriticals('Veredicto: limpio · preexistentes (SEC-C1)'), [{ rule: 'SEC-C1', count: 1 }]);
@@ -1423,4 +1457,18 @@ test('Preexistentes_SinBaseLegible_NoSeAcepta — sin una base que se pueda leer
   const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
   assert.deepEqual(escrito.map((f) => [f.disposition, f.deuda || null]), [['open', null]]);
   assert.match(out(w), /no pude (leer|comparar)[^\n]*base|base[^\n]*no/i);
+});
+
+test('Preexistentes_PendienteVencido_AvisaSinRomperLaCI — vencido, avisa en todas las corridas y frena sólo en la programada', () => {
+  const v = vencimientoDelPendiente;
+  const p = { motivo: 'su examen necesita la herramienta de memoria', vence: '2026-12-31' };
+  // con la fecha de hoy movida más allá del vencimiento, la CI de un pedido no queda en rojo: avisa
+  const ci = v('tycon-deferral-tracker', p, { hoy: '2027-01-15', env: {} });
+  assert.equal(ci.frena, false, 'la CI de un pedido quedó en rojo por un pendiente vencido');
+  assert.match(ci.aviso, /venció su pendiente \(2026-12-31/);
+  // la corrida programada (la nocturna) sí frena, para que alguien lo renueve o lo cierre
+  assert.equal(v('tycon-deferral-tracker', p, { hoy: '2027-01-15', env: { BUILD_REASON: 'Schedule' } }).frena, true);
+  assert.equal(v('tycon-deferral-tracker', p, { hoy: '2027-01-15', env: { GITHUB_EVENT_NAME: 'schedule' } }).frena, true);
+  // sin vencer, ni aviso ni freno
+  assert.deepEqual(v('tycon-deferral-tracker', p, { hoy: '2026-12-01', env: { BUILD_REASON: 'Schedule' } }), { frena: false, aviso: null });
 });
