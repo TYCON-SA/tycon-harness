@@ -1242,6 +1242,12 @@
       "requiere": []
     },
     {
+      "__nota": "En un clon del arnés, el freno de escrituras mira un guion que carga cien archivos (marker.js) con unas pocas llamadas a git para el árbol entero, no dos por archivo, con o sin commits propios; un archivo cargado y cambiado sigue frenando. Un clon de juguete con su main y un git envuelto que cuenta.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-own-tree-git.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "una tirada larga de espacios no vuelve lento al freno de consola (on-bash-write-gate.js y shell-parse.js): el cierre, el comentario y el recorte de las líneas a mano, iguales a las expresiones de antes; el gancho entero con 40 KB de espacios, con casa de juguete.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-long-blanks.test.js",
