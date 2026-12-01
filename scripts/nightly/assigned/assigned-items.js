@@ -28,7 +28,9 @@
  * GITHUB (`--provider github`): por cada repo activo con `github` en repos.json, los issues y los pull requests abiertos
  * con alguien asignado, por la capa de plataforma (`assigned.list`). Una fila por persona asignada, con `proyecto` =
  * `dueño/repo`, `dias_en_estado: null` (GitHub no da la fecha del estado) y `dependencias: false`; ordenadas por id. Un
- * repo que no se pudo leer queda en `proyectos_no_medidos`, igual que un proyecto de Azure.
+ * repo que no se pudo leer queda en `proyectos_no_medidos`, igual que un proyecto de Azure. La misma corrida suma los
+ * repos de las fuentes de la noche (`source` en repos.json), cada uno por la plataforma de su `source.platform` y con la
+ * credencial de la fuente (open-prs.js `deLasFuentes`), con `proyecto` = el id entero del repo.
  *
  * USO
  *   node scripts/nightly/assigned/assigned-items.js --today <AAAA-MM-DD> --out <dir> [--repos <repos.json>] [--org <url>]
@@ -181,6 +183,8 @@ function consultar({ cmd, org, hoy, proyectos }) {
 async function consultarGithub(repos) {
   const P = require(path.join(__dirname, '..', '..', 'lib', 'platform', 'platform.js'));
   const c = P.connector('github', process.env);
+  // gh no necesita las credenciales de las fuentes: el entorno de este paso las trae, y se le pasa sin ellas
+  const envGithub = require(path.join(__dirname, '..', 'sources.js')).connectorEnv(process.env);
   const nombres = [...new Set((repos && Array.isArray(repos.repos) ? repos.repos : [])
     .filter((r) => r && r.activo !== false && typeof r.github === 'string').map((r) => r.github.trim()))].sort();
   const pedidos = [];
@@ -190,15 +194,26 @@ async function consultarGithub(repos) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(nombre)) { noMedidos.push({ proyecto: nombre, motivo: recortar(`${nombre}: no es dueño/nombre de un repo de GitHub (repos.json)`, 240) }); continue; }
     const [org, repo] = nombre.split('/');
     const l = c.problem ? { ok: false, reason: 'sin_plataforma', detail: c.problem }
-      : await P.call(c.manifest, 'assigned.list', {}, { env: process.env, repo: { platform: 'github', org, repo } });
+      : await P.call(c.manifest, 'assigned.list', {}, { env: envGithub, repo: { platform: 'github', org, repo } });
     if (!l.ok) { noMedidos.push({ proyecto: nombre, motivo: recortar(`${nombre}: ${l.reason} — ${l.detail}`, 240) }); continue; }
     for (const f of l.value) {
       const titulo = String(f.titulo || '').replace(/\s+/g, ' ').trim().slice(0, TITULO) || null;
       pedidos.push({ id: f.id, proyecto: nombre, tipo: f.tipo, estado: f.estado, asignado: f.asignado, dias_en_estado: null, enlace: f.enlace, dependencias: false, titulo });
     }
   }
+  // los repos de las fuentes de la noche (`source`): por la plataforma de cada uno, con la credencial de la fuente; el
+  // proyecto de la fila es el id entero del repo
+  const fuentes = await require(path.join(__dirname, '..', 'open-prs', 'open-prs.js')).deLasFuentes(repos, 'assigned.list', {});
+  for (const d of fuentes.descartadas) console.log(`::warning::pedidos asignados: una entrada de fuente de repos.json no se lee — ${d}`);
+  noMedidos.push(...fuentes.noMedidos);
+  for (const { id, value } of fuentes.medidos) {
+    for (const f of value) {
+      const titulo = String(f.titulo || '').replace(/\s+/g, ' ').trim().slice(0, TITULO) || null;
+      pedidos.push({ id: f.id, proyecto: id, tipo: f.tipo, estado: f.estado, asignado: f.asignado, dias_en_estado: null, enlace: f.enlace, dependencias: false, titulo });
+    }
+  }
   pedidos.sort((a, b) => a.id - b.id || a.proyecto.localeCompare(b.proyecto) || a.asignado.localeCompare(b.asignado));
-  return { pedidos, noMedidos, total: nombres.length };
+  return { pedidos, noMedidos, total: nombres.length + fuentes.total };
 }
 
 function parseArgs(argv) {

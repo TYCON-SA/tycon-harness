@@ -143,6 +143,9 @@ function filasInicioMantenedor(m, { ahora = Date.now(), enlaceOperaciones = null
   // los proyectos cuyos pedidos asignados la noche no pudo medir: a cada dev le falta lo suyo de ahí
   const sinMedir = m.pedidos && Array.isArray(m.pedidos.sin_medir) ? m.pedidos.sin_medir : [];
   if (sinMedir.length) filas.push(filaNoMedida('pedidos_asignados_sin_medir', T('inicio.loAsignado'), T('inicio.asignadoSinMedir', { proyectos: sinMedir.join(', ') })));
+  // lo mismo con los repos cuyos pull requests abiertos la noche no pudo leer
+  const prsSinMedir = m.prs && Array.isArray(m.prs.sin_medir) ? m.prs.sin_medir : [];
+  if (prsSinMedir.length) filas.push(filaNoMedida('prs_sin_medir', T('inicio.prs_trabados'), T('inicio.prsSinMedir', { proyectos: prsSinMedir.join(', ') })));
   // dónde se decide cada cosa: lo de las colas y lo declarado, en su lista de abajo, una ficha por renglón con el enlace
   // a SU pedido (listasDeDecision; nunca la portada del repo de operaciones, donde no se ve qué decidir); lo del arnés,
   // en Arnés; los PR, en su lista de abajo, cada uno con su enlace (pueden estar en varios repos y proyectos)
@@ -183,7 +186,8 @@ function inicioDev(m, { ahora = Date.now(), idioma = POR_DEFECTO } = {}) {
     ? { estado: 'medido', lista: m.productos.map((p) => p.producto) }
     : { estado: 'no_medido', motivo: fraseDe(m.proyectos, idioma), lista: [] };
   const sinMedir = m.pedidos && Array.isArray(m.pedidos.sin_medir) ? m.pedidos.sin_medir : [];
-  return { corridas, prs: lado(m.prs), pedidos: { ...lado(m.pedidos), sin_medir: sinMedir }, proyectos };
+  const prsSinMedir = m.prs && Array.isArray(m.prs.sin_medir) ? m.prs.sin_medir : [];
+  return { corridas, prs: { ...lado(m.prs), sin_medir: prsSinMedir }, pedidos: { ...lado(m.pedidos), sin_medir: sinMedir }, proyectos };
 }
 
 /** Las filas de Proyectos: una por producto, sin sumar dos veces lo compartido. */
@@ -191,13 +195,15 @@ function filasProyectos(m, { idioma = POR_DEFECTO } = {}) {
   const T = (k, v) => t(idioma, k, v);
   const productos = Array.isArray(m.productos) ? m.productos : [];
   // las fotos por proyecto se cruzan por el NOMBRE DEL PROYECTO (los productos nombran sus repos de código; las fotos son
-  // de los repos de stories); una foto vieja no cuenta como al día
+  // de los repos de stories), sin distinguir mayúsculas: la foto de un repo de fuente lleva el id como lo devuelve la
+  // plataforma y repos.json lo puede escribir distinto (la noche ya los compara así); una foto vieja no cuenta como al día
   const snaps = medida(m.proyectos) && Array.isArray(m.proyectos.lista) ? m.proyectos.lista : [];
-  const frescasDe = (proyecto) => snaps.filter((s) => s.proyecto === proyecto && !s.vieja);
+  const mismo = (a, b) => typeof a === 'string' && typeof b === 'string' && a.toLowerCase() === b.toLowerCase();
+  const frescasDe = (proyecto) => snaps.filter((s) => mismo(s.proyecto, proyecto) && !s.vieja);
   // el nocturno de métricas deja foto sólo de los repos con stories del arnés: con alguna foto al día, un producto sin
   // ninguna (ni vieja) es uno cuyos repos no las usan; sin ninguna al día no se sabe si el nocturno corrió
   const hayAlDia = (m.proyectos && m.proyectos.hay_al_dia === true) || snaps.some((s) => !s.vieja);
-  const viejasDe = (proyecto) => snaps.filter((s) => s.proyecto === proyecto && s.vieja);
+  const viejasDe = (proyecto) => snaps.filter((s) => mismo(s.proyecto, proyecto) && s.vieja);
   const cuantos = new Map();
   for (const p of productos) for (const k of p.proyectos || []) cuantos.set(k, (cuantos.get(k) || 0) + 1);
   const dep = m.despliegues;
@@ -247,11 +253,18 @@ function filasProyectos(m, { idioma = POR_DEFECTO } = {}) {
     const laMasNueva = viejas.filter((s) => s.fecha).sort((a, b) => (a.fecha < b.fecha ? -1 : a.fecha > b.fecha ? 1 : 0)).pop();
     const masNuevaVieja = laMasNueva ? W.fechaDeLaFuente(laMasNueva.fecha, laMasNueva.momento, idioma) : null;
     const sinStories = !frescas.length && !viejas.length && medida(m.proyectos) && hayAlDia;
+    // lo que la noche no pudo leer de las fuentes: con todos sus repos sin leer, el producto queda no medido con el
+    // motivo (aunque haya una foto); con algunos, se nombran
+    const deFuente = Array.isArray(p.fuente_no_medida) ? p.fuente_no_medida : [];
+    const fuenteEntera = deFuente.length > 0 && (p.proyectos || []).every((k) => deFuente.some((x) => x.proyecto === k));
+    const fraseFuente = (codigo) => (FRASES_FUENTE.includes(codigo) ? T(`proyectos.fuente.${codigo}`) : T('proyectos.fuente.no_medido'));
     return {
       producto: p.producto,
-      medido: frescas.length > 0,
-      ...(sinStories ? { sin_stories: true } : {}),
-      motivo: frescas.length ? null
+      medido: frescas.length > 0 && !fuenteEntera,
+      ...(sinStories && !fuenteEntera ? { sin_stories: true } : {}),
+      ...(deFuente.length && !fuenteEntera ? { fuente_no_medida: T('proyectos.fuenteEnParte', { proyectos: deFuente.map((x) => x.proyecto).join(', ') }) } : {}),
+      motivo: fuenteEntera ? T('proyectos.fuenteNoMedida', { motivo: [...new Set(deFuente.map((x) => fraseFuente(x.motivo)))].join(', ') })
+        : frescas.length ? null
         : (viejas.length ? T('proyectos.fotoVieja', { fecha: masNuevaVieja || T('proyectos.sinFecha') })
           : (sinStories ? T('proyectos.sinStories') : (medida(m.proyectos) ? T('proyectos.sinFoto') : conFecha(m.proyectos, idioma)))),
       ...contar(stories),
@@ -269,6 +282,9 @@ function filasProyectos(m, { idioma = POR_DEFECTO } = {}) {
   const tot = contar(unicos.flatMap(frescasDe).flatMap((s) => s.stories || []));
   return { filas, totales: { en_curso_total: tot.en_curso, paradas_total: tot.paradas, sin_medir_total: tot.sin_medir, bloqueadas_total: tot.bloqueadas, edad: tot.edad } };
 }
+
+/** Los motivos de una fuente de la noche que tienen su frase (los del contrato de la capa de plataforma). */
+const FRASES_FUENTE = ['rechazado', 'sin_credencial', 'red', 'no_encontrado', 'no_soportado', 'no_medido'];
 
 /** Por qué no se midió un despliegue (o su aprobación), en llano: nunca el código crudo. */
 const motivoDeDespliegue = (codigo, idioma) => (codigo === 'sin_declarar' ? t(idioma, 'proyectos.desp.sinDeclarar') : (fraseDeCodigo(codigo, idioma) || t(idioma, 'proyectos.desp.noLeido')));
@@ -551,7 +567,7 @@ function paginaInicio(ctx) {
   const proy = d.proyectos.estado === 'medido' ? lista(d.proyectos.lista, (p) => [null, esc(p)]) : filaNo(T('inicio.tusProyectos'), d.proyectos.motivo);
   return layout(ctx, T('pestana.inicio'), [
     seccion(T('inicio.tusCorridas'), `<div class="grid">${corr}</div>`),
-    seccion(T('inicio.tusPrs'), prs),
+    seccion(T('inicio.tusPrs'), `${prs}${d.prs.sin_medir.length ? `<p class="q-note">${esc(T('inicio.prsSinMedir', { proyectos: d.prs.sin_medir.join(', ') }))}</p>` : ''}`),
     seccion(T('inicio.loAsignado'), `${ped}${Array.isArray(d.pedidos.sin_medir) && d.pedidos.sin_medir.length ? `<p class="q-note">${esc(T('inicio.asignadoSinMedir', { proyectos: d.pedidos.sin_medir.join(', ') }))}</p>` : ''}<p class="q-note">${esc(T('inicio.asignadoAtraso'))}</p>`),
     seccion(T('inicio.tusProyectos'), proy),
   ].join(''), T('inicio.ledePersona'));
@@ -639,7 +655,7 @@ function paginaProyectos(ctx) {
     const apr = !ea ? '—' : esc(APROBACIONES.includes(ea) ? T(`proyectos.aprob.${ea}`) : T('proyectos.aprob.sinMedir', { motivo: motivoDeDespliegue(d.aprobacion && d.aprobacion.motivo, idioma) }));
     return `<td>${fecha(d.staging)}</td><td>${prod}</td><td>${apr}${d.main === 'roto' ? ` · <b>${esc(T('proyectos.mainRoto'))}</b>` : ''}</td>`;
   };
-  const filasHtml = filas.map((f) => `<tr data-producto="${esc(f.producto)}" data-por-proyecto="${esc(JSON.stringify(f.por_proyecto || {}))}"><th scope="row">${esc(f.producto)}${f.compartido ? ` <span class="nota">${esc(T('proyectos.compartido', { n: f.compartido }))}</span>` : ''}</th>${f.medido
+  const filasHtml = filas.map((f) => `<tr data-producto="${esc(f.producto)}" data-por-proyecto="${esc(JSON.stringify(f.por_proyecto || {}))}"><th scope="row">${esc(f.producto)}${f.compartido ? ` <span class="nota">${esc(T('proyectos.compartido', { n: f.compartido }))}</span>` : ''}${f.fuente_no_medida ? ` <span class="nota nm">${esc(f.fuente_no_medida)}</span>` : ''}</th>${f.medido
     ? `<td>${esc(T('proyectos.enCursoCelda', { n: f.en_curso, revision: f.en_revision }))}</td>${f.edad.estado === 'medido'
       ? `<td>${esc(T('proyectos.paradasCelda', { paradas: f.paradas, sinMedir: f.sin_medir }))}</td><td>${esc(T('proyectos.edadCelda', { d1: f.edad.d1, d2: f.edad.d2, n1: f.edad.mas_de_d1, n2: f.edad.mas_de_d2 }))}</td>`
       : `<td class="nm" colspan="2">${noMedido(f.edad.motivo)}</td>`}<td>${f.bloqueadas}</td>`

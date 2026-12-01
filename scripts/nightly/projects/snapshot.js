@@ -24,8 +24,10 @@
  * ── EL CONTRATO (v 1) ──────────────────────────────────────────────────────────────────────────
  * `<out>/<Proyecto>__<Repo>.json`, reemplazado cada corrida (sin fecha en el nombre: la historia la
  * guarda git), con EXACTAMENTE estas claves de primer nivel:
- *   v (1) · generated_at (UTC ISO) · proyecto · repo (los dos tramos del nombre de la carpeta; sin
- *   `__`, proyecto null) · cobertura · plan · epicas · sprints · stories · alertas · metricas
+ *   v (1) · generated_at (UTC ISO) · proyecto · repo (si sources-index.json nombra la carpeta, el id del
+ *   repo de fuente —proyecto = el id entero, repo = su último tramo—, aunque la carpeta tenga `__`; si no,
+ *   los dos tramos de `<Proyecto>__<Repo>`, o, sin `__`, proyecto null) · cobertura · plan · epicas · sprints ·
+ *   stories · alertas · metricas
  *
  * stories[] (orden numérico del id, el del descubridor) — 16 claves y nada más. 🔴 El `id` puede
  * repetirse entre temas de un mismo repo (hay repos que numeran cada tema desde 1.1): la clave única
@@ -674,6 +676,23 @@ function metricasDe(repo, opts, dic) {
 
 // ── escritura ────────────────────────────────────────────────────────────────────────────────
 
+const INDICES = new Map();
+/**
+ * El id de un repo de una fuente de la noche (`<grupo>/<repo>`, con sus subgrupos) según `sources-index.json` de la
+ * carpeta que lo contiene, o null si el índice no está, no se lee o no nombra esa carpeta.
+ */
+function idDeFuente(repo) {
+  const dir = path.dirname(repo);
+  if (!INDICES.has(dir)) {
+    let idx = null;
+    try { idx = JSON.parse(fs.readFileSync(path.join(dir, 'sources-index.json'), 'utf8')); } catch (_) { /* sin índice */ }
+    INDICES.set(dir, idx && typeof idx === 'object' && !Array.isArray(idx) ? idx : null);
+  }
+  const e = INDICES.get(dir) && INDICES.get(dir)[path.basename(repo)];
+  const id = e && typeof e.id === 'string' ? e.id : '';
+  return /^[A-Za-z0-9_][A-Za-z0-9._-]*(\/[A-Za-z0-9_][A-Za-z0-9._-]*)+$/.test(id) ? id : null;
+}
+
 function escribir(out, nombre, datos) {
   const destino = path.join(out, `${nombre}.json`);
   const tmp = path.join(out, `.${nombre}.json.tmp-${process.pid}`);
@@ -722,12 +741,16 @@ function main() {
       }
       continue;
     }
-    const sep = nombre.indexOf('__');
+    // un repo que la noche trajo de una fuente: su id (el grupo con sus subgrupos y el repo) lo dice sources-index.json,
+    // en la raíz del scan (scripts/nightly/sources.js). Manda aunque la carpeta tenga `__`: uno de la misma plataforma
+    // que la noche, sin servidor y de dos tramos, vive en `<grupo>__<repo>`. Sin índice que la nombre, `<dueño>__<repo>`.
+    const deFuente = idDeFuente(repo);
+    const sep = deFuente ? -1 : nombre.indexOf('__');
     const datos = {
       v: 1,
       generated_at: new Date().toISOString(),
-      proyecto: sep > 0 ? nombre.slice(0, sep) : null,
-      repo: sep > 0 ? nombre.slice(sep + 2) : nombre,
+      proyecto: sep > 0 ? nombre.slice(0, sep) : (deFuente || null),
+      repo: sep > 0 ? nombre.slice(sep + 2) : (deFuente ? deFuente.split('/').pop() : nombre),
       cobertura: f.cobertura,
       plan: f.plan,
       epicas: f.epicas,

@@ -266,3 +266,137 @@ test('T9 Asignados_TipoYEstadoLargos_SeJuzganEnteros', () => {
     assert.match(r.stdout, /2 pedido\(s\) del tipo Bug en «Estado Viejo»/);
   } finally { fs.rmSync(n.d, { recursive: true, force: true }); }
 });
+
+// ── Historia 1.7: lo asignado en los repos de las fuentes de la noche (`source` en repos.json) ──────────────────────
+// La corrida del tablero (`--provider github`) suma las entradas con `source`, cada una por la plataforma de su
+// `source.platform`, por la capa (`assigned.list`), con la credencial de HARNESS_SOURCE_CREDENTIALS en `args.credential`.
+// La plataforma es una falsa de pruebas: un conector en TYCON_INTEGRATIONS_DIR con el manifiesto del de verdad.
+const PLAT = 'gitlab';
+const TOKEN17 = `tok17-${require('crypto').randomBytes(6).toString('hex')}`;
+const CONECTOR_FALSO = `'use strict';
+const fs = require('fs');
+module.exports = { run(op, args, ctx) {
+  const id = ctx.repo.namespace + '/' + ctx.repo.repo;
+  fs.appendFileSync(process.env.FAKE_PLATFORM_LOG, JSON.stringify({ op, id, igual: Boolean(args && args.credential === process.env.FAKE_PLATFORM_TOKEN), secretoEnElEntorno: Object.prototype.hasOwnProperty.call(ctx.env, 'HARNESS_SOURCE_CREDENTIALS') }) + '\\n');
+  const r = JSON.parse(fs.readFileSync(process.env.FAKE_PLATFORM_FIXTURE, 'utf8'))[id];
+  if (!r || r.falla) return { ok: false, reason: r ? r.falla : 'no_encontrado', detail: 'falla de prueba de ' + id };
+  return { ok: true, value: op === 'assigned.list' ? r.asignados : r.prs };
+} };
+`;
+/** Un mundo con dos repos de fuente y la plataforma falsa que contesta `fix`. */
+function mundoFuente(fix) {
+  const m = mundo();
+  fs.writeFileSync(m.repos, JSON.stringify({ repos: [
+    { producto: 'Tienda', ruta: 'Equipo/Web', source: { platform: PLAT, namespace: 'grupo/sub', repo: 'web' }, activo: true },
+    { producto: 'Api', ruta: 'Equipo/Api', source: { platform: PLAT, namespace: 'grupo/sub', repo: 'api' }, activo: true },
+  ] }));
+  const dir = path.join(m.d, 'int', PLAT, 'scripts');
+  fs.mkdirSync(dir, { recursive: true });
+  fs.copyFileSync(path.join(ROOT, 'integrations', PLAT, 'integration.json'), path.join(m.d, 'int', PLAT, 'integration.json'));
+  fs.writeFileSync(path.join(dir, 'connector.js'), CONECTOR_FALSO);
+  fs.writeFileSync(path.join(m.d, 'fix.json'), JSON.stringify(fix));
+  fs.writeFileSync(path.join(m.d, 'llamadas.log'), '');
+  return m;
+}
+const correrFuente = (m, creds) => correr(m, ['--provider', 'github'], { TYCON_INTEGRATIONS_DIR: path.join(m.d, 'int'), FAKE_PLATFORM_FIXTURE: path.join(m.d, 'fix.json'), FAKE_PLATFORM_LOG: path.join(m.d, 'llamadas.log'), FAKE_PLATFORM_TOKEN: TOKEN17, HARNESS_SOURCE_CREDENTIALS: creds });
+const llamadas = (m) => fs.readFileSync(path.join(m.d, 'llamadas.log'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+const asig = (id, quien) => ({ tipo: 'issue', id, titulo: `pedido ${id}`, estado: 'open', asignado: quien, enlace: `https://example.test/grupo/sub/web/-/issues/${id}` });
+/** El token no aparece en la salida (salvo la máscara) ni en el archivo. */
+const sinToken = (m, r) => {
+  const fuera = `${r.stdout}\n${r.stderr}`.split('\n').filter((l) => !l.startsWith('::add-mask::')).join('\n');
+  assert.ok(!fuera.includes(TOKEN17), 'el token no aparece en la salida');
+  assert.ok(!fs.readFileSync(path.join(m.out, `assigned-${HOY}.json`), 'utf8').includes(TOKEN17), 'ni en el archivo');
+};
+
+test('T7 Asignados_Gitlab @story-1.7 @ac-6 — lo asignado en un repo de fuente, una fila por persona, por la capa', () => {
+  const m = mundoFuente({ 'grupo/sub/web': { asignados: [asig(3, 'ana'), asig(3, 'beto')] }, 'grupo/sub/api': { asignados: [] } });
+  try {
+    const r = correrFuente(m, JSON.stringify({ [PLAT]: TOKEN17 }));
+    assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+    const d = leer(m);
+    assert.strictEqual(d.estado, 'medido');
+    assert.deepStrictEqual(d.pedidos.map((p) => [p.proyecto, p.id, p.asignado]), [['grupo/sub/web', 3, 'ana'], ['grupo/sub/web', 3, 'beto']]);
+    assert.deepStrictEqual(d.pedidos[0], { id: 3, proyecto: 'grupo/sub/web', tipo: 'issue', estado: 'open', asignado: 'ana', dias_en_estado: null, enlace: 'https://example.test/grupo/sub/web/-/issues/3', dependencias: false, titulo: 'pedido 3' });
+    const l = llamadas(m);
+    assert.strictEqual(l.length, 2);
+    assert.ok(l.every((x) => x.op === 'assigned.list' && x.igual && !x.secretoEnElEntorno), `la credencial en args y no en el entorno: ${JSON.stringify(l)}`);
+    sinToken(m, r);
+  } finally { fs.rmSync(m.d, { recursive: true, force: true }); }
+});
+
+test('T10 Credencial_Falta @story-1.7 @ac-9 — lo asignado sin la credencial o con la credencial rechazada', () => {
+  const sin = mundoFuente({ 'grupo/sub/web': { asignados: [] }, 'grupo/sub/api': { asignados: [] } });
+  try {
+    const r = correrFuente(sin, JSON.stringify({ github: 'otro' }));
+    assert.strictEqual(r.status, 1);
+    const d = leer(sin);
+    assert.strictEqual(d.estado, 'no_medido');
+    assert.deepStrictEqual(d.proyectos_no_medidos.map((x) => x.proyecto).sort(), ['grupo/sub/api', 'grupo/sub/web']);
+    assert.ok(d.proyectos_no_medidos.every((x) => /credencial/i.test(x.motivo)), JSON.stringify(d.proyectos_no_medidos));
+    assert.deepStrictEqual(llamadas(sin), [], 'sin la credencial no se llama');
+  } finally { fs.rmSync(sin.d, { recursive: true, force: true }); }
+  const mal = mundoFuente({ 'grupo/sub/web': { falla: 'rechazado' }, 'grupo/sub/api': { falla: 'rechazado' } });
+  try {
+    const r = correrFuente(mal, JSON.stringify({ [PLAT]: TOKEN17 }));
+    assert.strictEqual(r.status, 1);
+    const d = leer(mal);
+    assert.strictEqual(d.estado, 'no_medido');
+    assert.ok(d.proyectos_no_medidos.length === 2 && d.proyectos_no_medidos.every((x) => /rechazado/.test(x.motivo)), JSON.stringify(d.proyectos_no_medidos));
+    sinToken(mal, r);
+  } finally { fs.rmSync(mal.d, { recursive: true, force: true }); }
+});
+
+test('T15 PedidosAsignados_MedidaEnParte @story-1.7 @ac-9 — un repo que se lee y otro que falla', () => {
+  const m = mundoFuente({ 'grupo/sub/web': { asignados: [asig(3, 'ana')] }, 'grupo/sub/api': { falla: 'red' } });
+  try {
+    const r = correrFuente(m, JSON.stringify({ [PLAT]: TOKEN17 }));
+    assert.strictEqual(r.status, 1, 'sale 1: quedó uno sin medir');
+    const d = leer(m);
+    assert.strictEqual(d.estado, 'medido', 'el contrato de hoy: medido con los que faltaron aparte');
+    assert.deepStrictEqual(d.pedidos.map((p) => p.id), [3]);
+    assert.deepStrictEqual(d.proyectos_no_medidos.map((x) => x.proyecto), ['grupo/sub/api']);
+    assert.match(d.proyectos_no_medidos[0].motivo, /red/);
+  } finally { fs.rmSync(m.d, { recursive: true, force: true }); }
+});
+
+// el mismo repo declarado sin servidor y con el servidor de por defecto de su conector es uno
+// solo; se lee (y se cuenta) una vez
+test('T20 Fuentes_MismoRepoConYSinServidor @story-1.7 @ac-9 — el servidor de por defecto no duplica el repo', async () => {
+  const { deLasFuentes } = require(path.join(ROOT, 'scripts', 'nightly', 'open-prs', 'open-prs.js'));
+  const decl = { repos: [
+    { producto: 'Tienda', source: { platform: PLAT, namespace: 'grupo', repo: 'web' } },
+    { producto: 'Tienda', source: { platform: PLAT, host: 'gitlab.com', namespace: 'grupo', repo: 'web' } },
+    { producto: 'Tienda', source: { platform: PLAT, host: 'gitlab.example.com', namespace: 'grupo', repo: 'web' } },
+  ] };
+  // sin la credencial no se llama al conector: alcanza para contar
+  const r = await deLasFuentes(decl, 'change-request.list', { checks: false }, { HARNESS_SOURCE_CREDENTIALS: '{}' });
+  assert.strictEqual(r.total, 2, `el de por defecto una vez, el de otro servidor aparte: ${JSON.stringify(r)}`);
+  assert.deepStrictEqual(r.noMedidos.map((x) => x.proyecto), ['grupo/web', 'grupo/web']);
+});
+
+// Revisión del pedido: una entrada `source` de GitHub usa la credencial de la fuente aunque el secreto de la noche se
+// llame distinto (ORG_TOKEN), y gh nunca recibe las credenciales de las fuentes en su entorno, tampoco en el camino de
+// las entradas `github:`. El gh falso anota con qué token lo llamaron y si vio el secreto.
+test('T7b Asignados_FuenteGithub @story-1.7 @ac-6 — una fuente de GitHub con su credencial; gh sin el secreto en el entorno', () => {
+  const m = mundo();
+  try {
+    fs.writeFileSync(m.repos, JSON.stringify({ repos: [
+      { producto: 'Viejo', ruta: 'V/web', github: 'acme/viejo', activo: true },
+      { producto: 'Nuevo', ruta: 'N/web', source: { platform: 'github', org: 'otra', repo: 'nuevo' }, activo: true },
+    ] }));
+    const log = path.join(m.d, 'gh.log');
+    const gh = path.join(m.d, 'gh-falso.js');
+    fs.writeFileSync(gh, `const fs = require('fs');
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ ruta: process.argv.find((a) => a.startsWith('repos/')) || '', token: process.env.GH_TOKEN || '', secreto: 'HARNESS_SOURCE_CREDENTIALS' in process.env }) + '\\n');
+process.stdout.write('[]');
+`);
+    const r = correr(m, ['--provider', 'github'], { TYCON_GH_CMD: gh, GH_TOKEN: 'de-la-maquina', ORG_TOKEN: 'otro', HARNESS_SOURCE_CREDENTIALS: JSON.stringify({ github: 'de-la-fuente' }) });
+    assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+    assert.strictEqual(leer(m).estado, 'medido');
+    const l = fs.readFileSync(log, 'utf8').trim().split('\n').map((x) => JSON.parse(x));
+    const de = (repo) => l.filter((x) => x.ruta.startsWith(`repos/${repo}/`));
+    assert.ok(de('otra/nuevo').length > 0 && de('otra/nuevo').every((x) => x.token === 'de-la-fuente'), `la fuente con su credencial: ${JSON.stringify(l)}`);
+    assert.ok(de('acme/viejo').length > 0 && de('acme/viejo').every((x) => x.token === 'de-la-maquina'), `la entrada github: con la sesión de la máquina: ${JSON.stringify(l)}`);
+    assert.ok(l.every((x) => !x.secreto), 'gh nunca ve HARNESS_SOURCE_CREDENTIALS');
+  } finally { fs.rmSync(m.d, { recursive: true, force: true }); }
+});

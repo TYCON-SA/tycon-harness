@@ -881,3 +881,52 @@ test('A120 Inicio_SeguimientoNoSeVeComoDecidir', () => {
   }
   for (const d of decidir) assert.match(d, /chip warn/, 'decidir sigue igual');
 });
+
+// Historia 1.7: las guías dicen que el sitio muestra los productos de GitLab declarados en repos.json (las entradas
+// `source`) y que la pestaña Configuración todavía no los ofrece (la historia que sigue).
+test('T13 Guias_SitioGitlab @story-1.7 @ac-12 — las tres guías dicen qué muestra el sitio de GitLab y qué falta', () => {
+  const fs = require('fs');
+  const leer = (r) => fs.readFileSync(path.join(__dirname, '..', '..', r), 'utf8');
+  const es = leer('guides/organization-site.md');
+  const en = leer('guides/organization-site.en.md');
+  const gl = leer('guides/integrations/gitlab-platform.md');
+  assert.doesNotMatch(es, /todavía no los usa|el sitio no muestra esos repos/, 'organization-site.md ya no dice que no los usa');
+  assert.doesNotMatch(en, /does not use GitLab repos yet|the site does not show those repos/, 'la versión en inglés tampoco');
+  assert.doesNotMatch(gl, /el sitio de la organización leyendo repos de GitLab/, 'gitlab-platform.md ya no lo lista entre lo que falta');
+  const parrafo = (t, re) => {
+    const i = t.search(re);
+    assert.ok(i >= 0, `está el párrafo de ${re}`);
+    // hasta el próximo título de sección (o, en un párrafo suelto, hasta el renglón en blanco)
+    const resto = t.slice(i + 1);
+    const fin = /^#/.test(t.slice(i)) ? resto.search(/\n## /) : resto.search(/\n\n/);
+    return t.slice(i, fin >= 0 ? i + 1 + fin : undefined);
+  };
+  const pEs = parrafo(es, /El sitio lee y configura repos/);
+  assert.match(pEs, /repos\.json/); assert.match(pEs, /`source`/); assert.match(pEs, /Configuración/);
+  const pEn = parrafo(en, /The site reads and configures/);
+  assert.match(pEn, /repos\.json/); assert.match(pEn, /`source`/); assert.match(pEn, /Configuration/);
+  const pGl = parrafo(gl, /## El sitio de la organización/);
+  assert.match(pGl, /repos\.json/); assert.match(pGl, /`source`/); assert.match(pGl, /Configuración/); assert.match(pGl, /HARNESS_SOURCE_CREDENTIALS/);
+});
+
+// Revisión del pedido: un producto con dos repos de fuente y uno que la noche no pudo leer queda medido, y la tabla de
+// Proyectos dice cuál quedó sin medir; sin eso se vería medido entero. Con los dos sin leer, el producto queda no medido.
+test('T7c Proyectos_FuenteEnParte @story-1.7 @ac-7 — la tabla dice qué repo de la fuente quedó sin medir esta noche', () => {
+  const st = (grupo, canonico, dias) => ({ grupo, canonico, dias_en_estado: dias });
+  const conMarca = (marca) => {
+    const modelo = access.filtrar(modeloCompleto({
+      productos: [{ producto: 'Tienda', proyectos: ['grupo/sub/web', 'grupo/sub/api'], ...(marca ? { fuente_no_medida: marca } : {}) }],
+      proyectos: leida({ lista: [{ proyecto: 'grupo/sub/web', repo: 'web', fecha: HOY, stories: [st('en_curso', 'in-progress', 1)] }] }),
+    }), { rol: 'maintainer' }, access.crearReglas({}));
+    const { filas } = views.filasProyectos(modelo);
+    const html = views.paginaProyectos({ modelo, quien: { rol: 'maintainer', email: LEAD }, pestanas: [], ahora: AHORA });
+    return { fila: filas[0], renglon: (/<tr data-producto="Tienda"[\s\S]*?<\/tr>/.exec(html) || [''])[0] };
+  };
+  const enParte = conMarca([{ proyecto: 'grupo/sub/api', motivo: 'red' }]);
+  assert.strictEqual(enParte.fila.medido, true, 'el producto se ve medido con lo que sí se leyó');
+  assert.match(enParte.renglon, /sin medir esta noche: grupo\/sub\/api/, 'y el renglón nombra el repo que no se leyó');
+  const entero = conMarca([{ proyecto: 'grupo/sub/web', motivo: 'red' }, { proyecto: 'grupo/sub/api', motivo: 'rechazado' }]);
+  assert.strictEqual(entero.fila.medido, false, 'todos sin leer: no medido');
+  assert.doesNotMatch(entero.renglon, /sin medir esta noche/, 'el motivo va en la celda, no repetido como nota');
+  assert.doesNotMatch(conMarca(null).renglon, /sin medir esta noche/, 'sin marca, sin nota');
+});

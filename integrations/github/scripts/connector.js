@@ -23,9 +23,18 @@ function leerDespliegues(args, ctx) {
 const OPERACIONES = { ...require('./work-items.js'), ...require('./change-requests.js'), ...require('./ci-queue.js'), ...require('./security-alerts.js'), ...require('./pr-fixes.js'), 'deployments.read': leerDespliegues,
   'repos.list': require('./repos.js')['repos.list'], 'repos.clone': require('./repos.js')['repos.clone'] };
 
+/**
+ * La credencial de la fuente (`args.credential`, la que pasa la noche del tablero para un repo de una fuente) manda
+ * sobre la sesión de gh de la máquina: gh la toma de GH_TOKEN. Sin ella, el entorno queda como vino.
+ */
+function conCredencial(args, ctx) {
+  const credential = args && typeof args.credential === 'string' && args.credential ? args.credential : '';
+  return credential ? { ...ctx, env: { ...ctx.env, GH_TOKEN: credential } } : ctx;
+}
+
 function run(operacion, args, ctx) {
   const f = OPERACIONES[operacion];
-  return f ? f(args, ctx) : { ok: false, reason: 'no_soportado', detail: `GitHub no atiende ${operacion} todavía` };
+  return f ? f(args, conCredencial(args, ctx)) : { ok: false, reason: 'no_soportado', detail: `GitHub no atiende ${operacion} todavía` };
 }
 
 module.exports = { run };

@@ -26,8 +26,9 @@ things: their tasks, their change requests, their runs. Whoever maintains the ha
 the **Configuration** tab, where the organization is customized (who is responsible for what, the
 notice channel, the thresholds).
 
-The site reads and configures GitHub or Azure DevOps repos. It does not use GitLab repos yet: an organization that
-works on GitLab has the harness on each machine, but the site does not show those repos.
+The site reads and configures GitHub or Azure DevOps repos, and also shows the GitLab ones the team declares in
+`repos.json` of the operations repo, with one `source` entry per repo: their products, snapshots, open change requests,
+assigned work and runs. The **Configuration** tab does not offer them yet: those entries are written by hand.
 
 **The words the site uses**, for whoever does not program:
 

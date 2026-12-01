@@ -24,8 +24,9 @@ Es una página web para toda la organización. Cada persona entra con la cuenta 
 tareas, sus pedidos de cambio, sus ejecuciones. Quienes mantienen el arnés ven todo, y además tienen la pestaña
 **Configuración**, donde se personaliza la organización (quién es responsable de qué, el canal del aviso, los umbrales).
 
-El sitio lee y configura repos de GitHub o de Azure DevOps. Los de GitLab todavía no los usa: una organización que
-trabaja en GitLab tiene el arnés en cada máquina, pero el sitio no muestra esos repos.
+El sitio lee y configura repos de GitHub o de Azure DevOps, y muestra también los de GitLab que el equipo declara en
+`repos.json` del repo de operaciones, con una entrada `source` por repo: sus productos, sus fotos, sus pedidos abiertos,
+lo asignado y sus ejecuciones. La pestaña **Configuración** todavía no los ofrece: esas entradas se escriben a mano.
 
 **Las palabras que usa el sitio**, para quien no programa:
 

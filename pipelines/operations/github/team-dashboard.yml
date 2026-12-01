@@ -117,11 +117,14 @@ jobs:
 
       # Lo que deja la noche para el sitio de la organización: los pull requests abiertos y lo asignado de los repos de
       # GitHub, leídos por la capa de plataforma. Corren con la credencial propia del workflow, que no lee los repos de
-      # producto: hasta que la organización le dé una que los lea, salen «no medido» con su motivo. Cada uno sale 1
-      # cuando no pudo medir todo, pero escribe igual su archivo con lo que no se midió: el paso lo anota como aviso y
-      # sigue, para que el otro productor y la página del tablero corran igual.
+      # producto: hasta que la organización le dé una que los lea, salen «no medido» con su motivo. Los repos de las
+      # fuentes de la noche (`source` en repos.json) se leen con la credencial de su fuente, el secreto de las fuentes,
+      # que llega sólo a este paso. Cada uno sale 1 cuando no pudo medir todo, pero escribe igual su archivo con lo que
+      # no se midió: el paso lo anota como aviso y sigue, para que el otro productor y la página del tablero corran igual.
       - name: Lo que deja la noche para el sitio (pull requests y pedidos asignados)
         working-directory: harness
+        env:
+          HARNESS_SOURCE_CREDENTIALS: ${{ secrets.HARNESS_SOURCE_CREDENTIALS }}
         run: |
           set -uo pipefail
           DAY=$(date -u +%Y-%m-%d)

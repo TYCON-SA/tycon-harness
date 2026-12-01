@@ -875,7 +875,7 @@ function escribirConstancia(archivo, resumen) {
 const DE_AFUERA = '(?:pedido|issue) #\\d+ de (?:\\?|(?:app\\/)?[A-Za-z0-9][A-Za-z0-9-]{0,38}) (?:hace \\d+ (?:min|h|días)|sin fecha)(?: \\(borrador\\))?(?: \\(CI espera aprobación\\))?';
 const FORMAS_EXTRA = [
   { inicio: /^PR abiertos\b/, sin: () => 'PR abiertos: ? (no se pudo consultar)',
-    forma: /^PR abiertos hace más de \d+ días: (\d+( \(\+\d+ sin fecha legible\))?|\? \((no se pudo consultar|Azure DevOps apagado|GitHub todavía no se lee)\))$/ },
+    forma: /^PR abiertos hace más de \d+ días: (\d+( \(\+\d+ sin fecha legible\))?( \(\+\d+ repo\(s\) sin medir\))?|\? \((no se pudo consultar|Azure DevOps apagado|GitHub todavía no se lee)\))$/ },
   { inicio: /^Main sin su CI\b/, sin: (l) => `${(/^Main sin su CI \(\d+ h\)/.exec(l) || ['Main sin su CI'])[0]}: ? (no se pudo consultar)`,
     forma: /^Main sin su CI \(\d+ h\): GitHub (\d+|\?) · Azure (\d+|\?) · reglas (al día|cambiaron|\?)$/ },
   // los pedidos y los issues de afuera del repo público (open-prs.js --outside-out): número, cuenta de GitHub y edad

@@ -573,3 +573,79 @@ test('Regresion_UnionRechazada_NoHeredaLaOculta @story-8.234 @ac-23 — una carp
   assert.strictEqual(r2.oculta('maq-old'), true);
   assert.strictEqual(r2.corridaOculta({ maquina: 'maq-new', carpeta: 'maq-old' }), true);
 });
+
+// Historia 1.7: un producto de una fuente de la noche (`source` en repos.json) llega a «Tus proyectos» como uno de
+// Azure DevOps o GitHub, y la regla de dónde trabaja lo ubica por la ruta de su repo.
+test('T4 Inicio_TusProyectosGitlab @story-1.7 @ac-3 — un dev que trabaja en la ruta del repo de la fuente ve su producto', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const sources = require(path.join(H.SITE, 'sources.js'));
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'site-17-t4-'));
+  try {
+    const clon = path.join(raiz, 'operaciones');
+    const escribir = (rel, c) => { fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true }); fs.writeFileSync(path.join(clon, rel), JSON.stringify(c)); };
+    for (const [rel, c] of Object.entries(H.archivosDeOperaciones())) escribir(rel, c);
+    escribir('scripts/nightly/dependencies/repos.json', { repos: [
+      { producto: 'Alfa', ruta: 'Alfa/Web', ado: 'Alfa/Web', activo: true },
+      { producto: 'Tienda', ruta: 'Equipo/Web', source: { platform: 'gitlab', namespace: 'grupo/sub', repo: 'web' }, activo: true },
+    ] });
+    const inicio = new Date(haceHoras(1)).toISOString();
+    const modelo = { ...sources.construirDesdeClon(clon, { log: () => {} }),
+      corridas: { estado: 'medido', fecha: '2026-10-15', lista: [
+        // A y B trabajan en la carpeta del repo de la fuente (el sitio no baja los cambios de git: la corrida se ubica
+        // por la carpeta del volcado); A lo tiene declarado, B no
+        { maquina: 'maq-a-11111111', inicio, producto: 'Equipo/Web', cambio: null },
+        { maquina: 'maq-b-22222222', inicio, producto: 'Equipo/Web', cambio: null },
+      ] } };
+    const config = opsBase({ people: {
+      machines: {
+        'maq-a-11111111': { person: A, reported_sha256: sha(A), confirmed_by: LEAD, confirmed_on: '2026-10-15' },
+        'maq-b-22222222': { person: B, reported_sha256: sha(B), confirmed_by: LEAD, confirmed_on: '2026-10-15' },
+      },
+      projects: { [A]: { add: ['Tienda'] } },
+    } });
+    const personas = { informados: H.informados({ 'maq-a-11111111': A, 'maq-b-22222222': B }), repos: sources.leerRepos(clon).repos };
+    const reglas = access.crearReglas({ config, modelo, personas });
+    const mA = access.filtrar(modelo, access.quienPide(persona(A), { config }), reglas);
+    assert.deepStrictEqual(views.inicioDev(mA).proyectos, { estado: 'medido', lista: ['Tienda'] }, '«Tus proyectos» con el producto de la fuente');
+    assert.deepStrictEqual(mA.productos.map((p) => p.producto), ['Tienda']);
+    assert.deepStrictEqual(reglas.sugeridosDe(B), ['Tienda'], 'B, sin nada declarado: el producto de la fuente como sugerencia para quien mantiene');
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+// el filtro por persona perdía los repos cuyos pedidos abiertos
+// no se leyeron, y el dev veía su lista como medida entera
+test('T17 Inicio_PrsSinMedirParaUnaPersona @story-1.7 @ac-9 — un dev ve los repos suyos cuyos pedidos abiertos no se leyeron, y sólo los suyos', () => {
+  const fs = require('fs');
+  const os = require('os');
+  const sources = require(path.join(H.SITE, 'sources.js'));
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'site-17-t10-'));
+  try {
+    const clon = path.join(raiz, 'operaciones');
+    const hoy = new Date().toISOString().slice(0, 10);
+    const escribir = (rel, c) => { fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true }); fs.writeFileSync(path.join(clon, rel), JSON.stringify(c)); };
+    for (const [rel, c] of Object.entries(H.archivosDeOperaciones())) escribir(rel, c);
+    escribir('scripts/nightly/dependencies/repos.json', { repos: [
+      { producto: 'Tienda', ruta: 'Equipo/Web', source: { platform: 'gitlab', namespace: 'grupo/sub', repo: 'web' }, activo: true },
+      { producto: 'Tienda', ruta: 'Equipo/Api', source: { platform: 'gitlab', namespace: 'grupo/sub', repo: 'api' }, activo: true },
+      { producto: 'Ajeno', ruta: 'Otro/Repo', source: { platform: 'gitlab', namespace: 'otro', repo: 'repo' }, activo: true },
+    ] });
+    escribir(`.dashboard/open-prs/open-prs-${hoy}.json`, { v: 1, fecha: hoy, estado: 'medido', motivo: null,
+      prs: [{ numero: 7, proyecto: 'grupo/sub', repo: 'web', dias: 3, autor: A, enlace: 'https://example.test/x' }],
+      proyectos_no_medidos: [{ proyecto: 'grupo/sub/api', motivo: 'grupo/sub/api: rechazado' }, { proyecto: 'otro/repo', motivo: 'otro/repo: red' }] });
+    // la foto lleva el id con las mayúsculas de la plataforma: es de su producto igual
+    escribir('.dashboard/proyectos/gitlab--grupo-sub-web--1a2b3c4d.json', { v: 1, generated_at: `${hoy}T05:00:00Z`, proyecto: 'Grupo/Sub/Web', repo: 'Web', stories: [], epicas: [], cobertura: {} });
+    const modelo = sources.construirDesdeClon(clon, { log: () => {} });
+    assert.deepStrictEqual(modelo.prs.sin_medir, ['grupo/sub/api', 'otro/repo'], 'el modelo los trae');
+    const config = opsBase({ people: {
+      machines: { 'maq-a-11111111': { person: A, reported_sha256: sha(A), confirmed_by: LEAD, confirmed_on: '2026-10-15' } },
+      projects: { [A]: { add: ['Tienda'] } },
+    } });
+    const personas = { informados: H.informados({ 'maq-a-11111111': A }), repos: sources.leerRepos(clon).repos };
+    const reglas = access.crearReglas({ config, modelo, personas });
+    const mA = access.filtrar(modelo, access.quienPide(persona(A), { config }), reglas);
+    assert.deepStrictEqual(mA.prs.sin_medir, ['grupo/sub/api'], 'el suyo, no el ajeno (el nombre de un proyecto ajeno es de otra persona)');
+    assert.deepStrictEqual(views.inicioDev(mA).prs.sin_medir, ['grupo/sub/api'], 'el Inicio del dev lo nombra');
+    assert.deepStrictEqual(mA.proyectos.lista.map((x) => x.proyecto), ['Grupo/Sub/Web'], 'su foto, con otras mayúsculas, le llega');
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});

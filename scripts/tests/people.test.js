@@ -519,3 +519,16 @@ test('A163 LeerCorreosInformados_SinHuella_ElMotivoNoInventaLaVersion', () => {
   assert.ok(!('machine_id_motivo' in r.maquinas['maq-vieja']), 'la vieja sí es una versión que no la manda: queda el texto de siempre');
   assert.equal(r.maquinas['maq-sin-place'].machine_id_motivo, 'la máquina no subió place.json');
 });
+
+// Historia 1.7: una entrada de repos.json con `source` ubica un repo por su id (el grupo con sus subgrupos y el repo),
+// tanto en repos.json crudo como en la lista que arma el sitio (`fuente`: el id ya calculado)
+test('T4b DondeTrabaja_EntradaDeFuente @story-1.7 @ac-3', () => {
+  const corrida = { maquina: 'maq-a', producto: 'otra/carpeta', cambio: { repos: [{ nombre: 'web', proyecto: 'grupo/sub', principal: true }] } };
+  const crudo = { repos: [...REPOS, { producto: 'Tienda', ruta: 'Equipo/Web', source: { platform: 'gitlab', namespace: 'grupo/sub', repo: 'web' } }] };
+  const delSitio = [...REPOS, { producto: 'Tienda', ruta: 'Equipo/Web', ado: '', fuente: 'grupo/sub/web' }];
+  for (const repos of [crudo, delSitio]) {
+    const { c, datos } = datosDeA({ repos, corridas: [corrida] });
+    const d = P.dondeTrabaja('dev.a@ejemplo.test', c, datos);
+    assert.ok(d.productos.some((p) => p.producto === 'Tienda' && p.de.includes('corridas')), `ubicado por el repo de la fuente: ${JSON.stringify(d.productos)} · ${JSON.stringify(d.sin_ubicar)}`);
+  }
+});
