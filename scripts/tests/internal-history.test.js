@@ -32,7 +32,7 @@ function publicados() {
   if (!EN_EL_REPO) {
     // en un clon de la copia, lo que viaja es lo que git conoce: las carpetas que otras pruebas escriben mientras ésta
     // recorre (las carpetas personales de juguete bajo `.advisors/`) no son de la copia, y un archivo puede irse a mitad
-    const git = spawnSync('git', ['-C', RAIZ, 'ls-files', '-z'], { encoding: 'utf8' });
+    const git = spawnSync('git', ['-C', RAIZ, 'ls-files', '-z'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
     if (fs.existsSync(path.join(RAIZ, '.git')) && git.status === 0) return git.stdout.split('\0').filter((r) => r && fs.existsSync(path.join(RAIZ, r)));
     const out = [];
     (function walk(dir, base) {

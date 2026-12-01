@@ -42,7 +42,7 @@ Si durante la ejecución algo sale mal o las asunciones del plan no se cumplen �
 
 ### 2.2 Subagentes para investigación ancha o trabajo independiente
 
-Delegar en subagentes cuando el trabajo es ancho e independiente —buscar un patrón en todo el codebase o en varios repos, auditorías en paralelo— o cuando leerlo en el hilo principal lo llenaría de material que después no se usa (el subagente devuelve el resumen, no las 500 líneas que leyó). Unas pocas lecturas o búsquedas se hacen directo, en paralelo, sin subagente. Tope de concurrencia por la carga de la máquina: `test-execution-discipline.md`, regla 4.
+Delegar en subagentes cuando el trabajo es ancho e independiente —buscar un patrón en todo el codebase o en varios repos, auditorías en paralelo— o cuando leerlo en el hilo principal lo llenaría de material que después no se usa (el subagente devuelve el resumen, no las 500 líneas que leyó). Son los motivos 1 y 2 de abajo: no hay otros. Unas pocas lecturas o búsquedas se hacen directo, en paralelo, sin subagente. Tope de concurrencia por la carga de la máquina: `test-execution-discipline.md`, regla 4.
 
 Un subagente que el agente abre por su cuenta (ad-hoc) se justifica con uno de estos tres motivos:
 
@@ -50,16 +50,17 @@ Un subagente que el agente abre por su cuenta (ad-hoc) se justifica con uno de e
    devuelve el resumen. Unas pocas búsquedas o lecturas chicas van directo (con índice de código, primero el índice).
 2. **Escritores sobre partes separadas**: dos o más tareas grandes que tocan archivos distintos y no dependen una de
    otra. Si escriben a la vez, cada uno con `isolation: worktree` (`git-worktrees.md`).
-3. **Verificador de un cambio de riesgo alto**: lo que `pipeline.js risk-class` marca delicado (producción,
-   migraciones, controles, seguridad, concurrencia) o algo que no se deshace fácil.
+3. **Verificador de un cambio de riesgo alto**: en una corrida, lo que `pipeline.js risk-class` marca delicado; sin
+   corrida, lo que lista `automatic-reviews.md` §«Delicada o de rutina». También algo que no se deshace fácil.
 
 Sin motivo, el trabajo va en el hilo principal: cada subagente carga decenas de miles de tokens antes de leer nada.
-Lo que manda abrir un paso del pipeline, una skill, otra guía o la persona no entra en esta cuenta: sigue siendo
-obligatorio. Una sesión larga no se releva con un subagente: se escribe el traspaso y se sigue en una sesión nueva.
+Lo que manda abrir un paso del pipeline, una skill, otra guía o la persona no entra en esta cuenta. Una sesión larga
+no se releva con un subagente: se escribe el traspaso (qué se hizo, qué falta y dónde están los archivos) y se sigue
+en una sesión nueva.
 
-**Regla:** una tarea por subagente. El texto que recibe empieza con su motivo (`Motivo: exploración`, `Motivo:
-escritores aparte` o `Motivo: verificar riesgo alto`) y sigue con la tarea y el formato de devolución. No delegar
-"arreglá el bug" — delegar "buscá todos los lugares donde X es llamado y devolveme la lista".
+**Regla:** una tarea por subagente. El texto que recibe un ad-hoc empieza con su motivo, tal cual:
+`Motivo: exploración`, `Motivo: escritores` o `Motivo: verificación`. Sigue con la tarea y el formato de devolución.
+No delegar "arreglá el bug" — delegar "buscá todos los lugares donde X es llamado y devolveme la lista".
 
 ### 2.3 Automejora Continua
 
