@@ -2061,13 +2061,15 @@ done
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # 🔴 mutación: con el modo leído como «firma siempre», el caso de configuración pide la constancia; leído como «nunca»,
 # los tres que apagan entran sin ella. Con un nombre repetido, el lector toma la primera entrada: comparar por nombre se quedaría con la
-# última y dejaría pasar sin firma una primera que apaga; un nombre repetido firma
+# última y dejaría pasar sin firma una primera que apaga; un nombre repetido firma. Y el lector toma como apagado lo que
+# trae «en_configuracion», «noche» o «enforce_from» aunque su clase diga configuración: cambiar uno de esos firma
 t123_base() {
   make_base "$1"
   cat > "$1/docs/interruptores.json" <<'JSON'
 { "entradas": [
   {"nombre":"TOY_FRENO_OFF","apagan":["0"],"clase":"kill-switch","firma":false},
-  {"nombre":"TOY_CONFIG","apagan":[],"clase":"configuracion","firma":false}
+  {"nombre":"TOY_CONFIG","apagan":[],"clase":"configuracion","firma":false},
+  {"nombre":"TOY_CUALQUIERA","apagan":[],"clase":"configuracion","firma":false,"en_configuracion":"cualquiera"}
 ] }
 JSON
   node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));const c=j.controls.find(x=>x.name==="base-controls");c.rules.push({path:"docs/interruptores.json",sign_on_change:"turns-off"});require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "$1/scripts/ci/controls-from-base.json"
@@ -2107,6 +2109,19 @@ t123_set "${R}" 'j.entradas.push({nombre:"TOY_CONFIG",apagan:["0"],clase:"config
 run "${R}" "${T}/t123f.out"
 is "T123 un nombre repetido en la lista (el lector toma la primera, que apaga): rojo" "1" "${RC}"
 has "T123 …pide la firma del dueño" "${T}/t123f.out" "afloja un control sin la constancia del dueño: docs/interruptores.json"
+R="${T}/t123g"; t123_base "${R}"
+t123_set "${R}" 'delete j.entradas[2].en_configuracion'
+run "${R}" "${T}/t123g.out"
+is "T123 sacarle «en_configuracion» a una que el lector toma como apagado con cualquier valor: rojo" "1" "${RC}"
+has "T123 …pide la firma del dueño" "${T}/t123g.out" "afloja un control sin la constancia del dueño: docs/interruptores.json"
+R="${T}/t123h"; t123_base "${R}"
+t123_set "${R}" 'j.entradas[1].noche=true'
+run "${R}" "${T}/t123h.out"
+is "T123 pasar una de configuración a «la cuenta la noche»: rojo" "1" "${RC}"
+R="${T}/t123i"; t123_base "${R}"
+t123_set "${R}" 'j.entradas[1].enforce_from="2030-01-01"'
+run "${R}" "${T}/t123i.out"
+is "T123 ponerle fecha de corte a una de configuración: rojo" "1" "${RC}"
 MODE="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");const r=(c.rules||[]).find(r=>r&&r.path==="scripts/lib/env-switches.json");console.log(r?String(r.sign_on_change):"falta")' "${ROOT}/scripts/ci/controls-from-base.json")"
 is "T123 el inventario real marca la lista de variables con «turns-off»" "turns-off" "${MODE}"
 

@@ -280,7 +280,13 @@ const signsOnChange = (r) => typeof r === 'object' && r !== null && r.sign_on_ch
 // también una con un nombre repetido: el lector (env-switches.js) toma la primera entrada, y comparar por nombre se
 // quedaría con otra
 const signsOnTurnOff = (r) => typeof r === 'object' && r !== null && r.sign_on_change === 'turns-off';
-const turnsOff = (e) => !!e && ((Array.isArray(e.apagan) && e.apagan.length > 0) || e.firma === true || (typeof e.clase === 'string' && e.clase !== 'configuracion'));
+// «apaga» como lo lee el lector (env-switches.js, controls-off.js), que no mira la clase: valores que apagan, una firma,
+// una clase que no es de configuración, «en_configuracion» (apaga con cualquier valor), «noche» (la cuenta la revisión de
+// la noche) o una fecha de corte («enforce_from»)
+const turnsOff = (e) => !!e && ((Array.isArray(e.apagan) && e.apagan.length > 0) || e.firma === true
+  || (typeof e.clase === 'string' && e.clase !== 'configuracion')
+  || (e.en_configuracion !== undefined && e.en_configuracion !== null) || e.noche === true
+  || (e.enforce_from !== undefined && e.enforce_from !== null));
 function switchesChangeTurnOff(before, after) {
   const entries = (text) => {
     if (text === null) return new Map();
