@@ -389,3 +389,49 @@ test('T14 Vigilante_ConsultasDeSoloLecturaEnUnBucle_NoFrenan — y encolar o mer
     'for n in 1; do gh pr view $n --json mergedAt | bash; done',
   ]) assert.ok(leer(cmd).length > 0, `${cmd}: tendría que frenar o nombrar el pedido`);
 });
+
+// 🔴 Falla con (A380): un `cd` relativo antes de un `gh pr merge` sin `-R`. El lector usaba la carpeta del `cd` sólo si
+//    era absoluta: con `cd ../otro` le preguntaba a GitHub desde la carpeta de la sesión, y si el número era del equipo en
+//    el repo de la sesión, un pedido de afuera del otro repo pasaba sin firma.
+test('T15 Carpeta_CdRelativo_PreguntaDesdeLaCarpetaDelMerge — y lo que no se sabe dónde queda, frena', (t) => {
+  // el `gh` falso contesta según la carpeta desde donde corre: en «otro», el 77 es de afuera; en las demás, del equipo
+  const gh = carpeta(t, 'gh-falso-');
+  fs.writeFileSync(path.join(gh, 'gh'), GH_FALSO.replace('if [ "$1" = "pr" ] && [ "$2" = "view" ]; then dato "$3"; exit $?; fi',
+    'if [ "$1" = "pr" ] && [ "$2" = "view" ]; then case "$PWD" in */otro) dato 1304; exit $? ;; esac; dato "$3"; exit $?; fi'), { mode: 0o755 });
+  const tree = arbol(t);
+  const base = carpeta(t, 'external-pr-dos-repos-');
+  for (const d of ['sesion', 'otro', 'sesion/sub']) fs.mkdirSync(path.join(base, d), { recursive: true });
+  const env = { ...process.env, PATH: `${gh}${path.delimiter}${process.env.PATH}` };
+  delete env.CDPATH;
+  const E = require(path.join(tree, 'scripts', 'lib', 'external-pr.js'));
+  const decidirDesde = (cwd, comando, extra = {}) => E.decidir(comando, { cwd, home: base, arnes: tree, env: { ...env, ...extra } });
+  const sesion = path.join(base, 'sesion');
+  // desde la sesión el 77 es del equipo; tras `cd ../otro`, el mismo número es de afuera y pide firma
+  assert.strictEqual(decidirDesde(sesion, 'gh pr merge 77 --merge'), null, 'desde la carpeta de la sesión, del equipo');
+  const r = decidirDesde(sesion, 'cd ../otro && gh pr merge 77 --merge');
+  assert.ok(r && r.firmas && r.firmas.length === 1, `tras cd ../otro, el pedido es el del otro repo y pide firma: ${JSON.stringify(r)}`);
+  // los `cd` se encadenan: cada uno relativo al anterior
+  assert.ok((decidirDesde(path.join(sesion, 'sub'), 'cd .. && cd ../otro && gh pr merge 77 --merge') || {}).firmas, 'dos cd relativos seguidos');
+  // `~` es la casa
+  assert.ok((decidirDesde(sesion, 'cd ~/otro && gh pr merge 77 --merge') || {}).firmas, 'cd ~/otro');
+  // un nombre suelto con CDPATH puesto: la terminal lo busca en otras carpetas, no se sabe dónde corre
+  const cdpath = decidirDesde(sesion, 'cd otro && gh pr merge 77 --merge', { CDPATH: base });
+  assert.ok(cdpath && cdpath.frena, `con CDPATH, un nombre suelto no se sabe dónde cae: ${JSON.stringify(cdpath)}`);
+  // una carpeta que no está: el `gh` no corre desde ahí, y no se le pregunta a GitHub desde otra
+  const falta = decidirDesde(sesion, 'cd ../no-esta && gh pr merge 77 --merge');
+  assert.ok(falta && falta.frena, `una carpeta que no está frena: ${JSON.stringify(falta)}`);
+  // CDPATH puesto en la misma línea, no sólo en el ambiente
+  for (const cmd of ['CDPATH=.. cd otro && gh pr merge 77 --merge', 'export CDPATH=.. && cd otro && gh pr merge 77 --merge']) {
+    const r2 = decidirDesde(sesion, cmd);
+    assert.ok(r2 && r2.frena, `${cmd}: ${JSON.stringify(r2)}`);
+  }
+  // un `..` detrás de un enlace: por el texto queda en la sesión, por el disco (`cd -P`) en el otro repo. No se sabe
+  // cuál usa la terminal: frena (revisión de Fable)
+  fs.symlinkSync(path.join(base, 'otro'), path.join(sesion, 'enlace'));
+  for (const cmd of ['cd -P enlace/.. && gh pr merge 77 --merge', 'cd enlace/.. && gh pr merge 77 --merge', 'cd enlace && cd .. && gh pr merge 77 --merge']) {
+    const r3 = decidirDesde(sesion, cmd);
+    assert.ok(r3 && r3.frena, `${cmd}: ${JSON.stringify(r3)}`);
+  }
+  // sin `..` detrás del enlace, las dos lecturas coinciden y pregunta desde donde corre
+  assert.ok((decidirDesde(sesion, 'cd enlace && gh pr merge 77 --merge') || {}).firmas, 'cd a un enlace al otro repo pregunta desde el otro repo');
+});
