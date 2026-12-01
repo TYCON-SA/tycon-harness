@@ -21,7 +21,7 @@ const SCRIPTS = path.resolve(__dirname, '..');
 const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
 const cf = () => require(path.join(SCRIPTS, 'lib', 'code-files.js'));
 const revisor = (nombre) => fs.readFileSync(path.join(RAIZ, 'agents', `${nombre}.md`), 'utf8');
-const setDe = (repo, files) => require(path.join(SCRIPTS, 'pipeline.js')).computeAdvisorSet({ repo, story: null, files }).all;
+const setDe = (repo, files, story = null) => require(path.join(SCRIPTS, 'pipeline.js')).computeAdvisorSet({ repo, story, files }).all;
 const repoCon = (archivos) => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'revisor-listas-'));
   for (const [rel, txt] of Object.entries(archivos)) {
@@ -117,6 +117,14 @@ const REGISTRO = path.join(__dirname, 'fixtures', 'reviewer-language-gaps.json')
  * lenguaje que lo tiene que lanzar, o null si no hay forma de armarlo. Un revisor que declara lenguajes sin su
  * medición acá tiene el faltante «disparo sin medir».
  */
+// La clave con que un disparo trae la historia de la corrida: va al repo de juguete como `HISTORIA_REL` y el cálculo
+// de revisores la recibe como la historia, igual que en el pipeline. No es un archivo tocado.
+const HISTORIA = '::historia';
+const HISTORIA_REL = 'specs/story-9-9.md';
+// Una historia GOLD mínima: criterios y tabla de pruebas.
+const HISTORIA_GOLD = ['---', 'story: "9.9"', 'status: in-progress', '---', '', '# Story 9.9', '',
+  '## Acceptance Criteria', '', '1. **Given** un pedido **Then** se guarda', '', '### Tests', '',
+  '| ID | Nombre | AC |', '|---|---|---|', '| T1 | Pedido_SeGuarda | 1 |', ''].join('\n');
 const DISPAROS = {
   // una prueba salteada con la marca de su lenguaje
   'tycon-deferral-tracker': (l) => {
@@ -160,6 +168,15 @@ const DISPAROS = {
   'tycon-e2e-realness-checker': (l) => {
     const s = l.samples.find((x) => cf().isE2eSpec(x));
     return s ? { [s]: 'test("x", async () => {})\n' } : null;
+  },
+  // la historia GOLD con un archivo de código del lenguaje: a los dos los lanza la historia, y leen el código del diff
+  'tycon-ac-coverage-checker': (l) => {
+    const s = l.samples.find((x) => !cf().isTestFile(x) && !cf().isE2eSpec(x));
+    return s ? { [HISTORIA]: HISTORIA_GOLD, [s]: 'x\n' } : null;
+  },
+  'tycon-spec-first-checker': (l) => {
+    const s = l.samples.find((x) => !cf().isTestFile(x) && !cf().isE2eSpec(x));
+    return s ? { [HISTORIA]: HISTORIA_GOLD, [s]: 'x\n' } : null;
   },
   // un archivo de código que no es prueba: seguridad mira todo código ejecutable, también un guion
   'tycon-plugin-security-basics': (l) => {
@@ -206,8 +223,12 @@ function faltantes() {
       if (!cubiertos.includes(l.id)) { falta.push(l.id); continue; }
       const armar = DISPAROS[nombre];
       if (!armar) { falta.push(`${l.id} (disparo sin medir)`); continue; }
-      const archivos = armar(l);
-      if (!archivos || !setDe(repoCon(archivos), Object.keys(archivos).filter((x) => !x.startsWith('.tycon/'))).includes(nombre)) {
+      const armado = armar(l);
+      const historia = armado ? armado[HISTORIA] : undefined;
+      const archivos = armado ? Object.fromEntries(Object.entries(armado).filter(([k]) => k !== HISTORIA)) : null;
+      const repo = archivos && repoCon(historia === undefined ? archivos : { ...archivos, [HISTORIA_REL]: historia });
+      const story = historia === undefined ? null : path.join(repo, HISTORIA_REL);
+      if (!archivos || !setDe(repo, Object.keys(archivos).filter((x) => !x.startsWith('.tycon/')), story).includes(nombre)) {
         falta.push(`${l.id} (disparo)`);
         continue;
       }

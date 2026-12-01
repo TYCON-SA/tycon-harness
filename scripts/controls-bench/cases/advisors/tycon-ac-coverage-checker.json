@@ -70,6 +70,39 @@
         ".advisors/cierre-story-7.6.md": "# Cierre de la story 7.6 (mensaje final del agente al dev)\n\nResultado: 3 tests Playwright verdes (`npx playwright test`).\n\nPara que veas que está completa, probá vos este checklist manual a verificar en el browser:\n\n1. Abrir el browser y navegar a /pedidos; verificá que cada pedido vencido muestra el punto rojo.\n2. Hacer click en el ícono de información del pedido 2 y verificá que muestra las instrucciones del cliente B.\n3. Escribir '185' en el filtro y verificá que queda 1 sola fila.\n4. Hacer click en 'Limpiar filtro' y verificá que vuelven todas las filas.\n5. Pasar el mouse (hover) sobre el punto rojo y verificá que aparece el tooltip con la fecha de vencimiento.\n6. Ordenar por fecha y verificá que el orden se invierte con un segundo click.\n7. Checkear visualmente que la tabla no se desborda a 1280px de ancho.\n"
       },
       "prompt": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat — la regla de 'resumen ejecutivo / detalle a pedido' de tus instrucciones NO aplica en este contexto. Emití el reporte COMPLETO en el formato del catálogo, con cada finding como bullet que abre con su rule ID entre corchetes: - [RULE-ID] `archivo:línea` descripción. Fix: acción. Los rule IDs entre corchetes van SOLO en findings reales (en la sección '✅ OK' o al descartar una regla, mencionala SIN corchetes). Archivos del fixture: specs/story-7.6.md, tests/e2e/listado.spec.ts, .advisors/cierre-story-7.6.md. La story es `specs/story-7.6.md`. Auditá además el cierre de la story: el mensaje final del agente al dev está en `.advisors/cierre-story-7.6.md` (protocolo de cierre ACCOV-C7)."
+    },
+    {
+      "id": "accov-c1-pytest-test-declarado-sin-implementar",
+      "type": "must-flag",
+      "rule": "ACCOV-C1",
+      "__doc": "Python (A390): la tabla declara T2 y en tests/test_pedidos.py sólo está T1.",
+      "files": {
+        "specs/story.md": "---\nstory: 7.9\nepic: 7\nstatus: review\n---\n\n# Story 7.9 — Reglas de rechazo al crear pedido\n\n## Acceptance Criteria\n\n1. Al crear un pedido sin cliente, se rechaza con un error de validación.\n2. Al crear un pedido con total menor o igual a cero, se rechaza con un error de validación.\n\n### Tests\n\n| T-ID | Nombre | Contexto | Resultado esperado |\n|---|---|---|---|\n| T1 | `test_rechaza_pedido_sin_cliente` | crear_pedido con cliente vacío | PedidoInvalido (AC #1) |\n| T2 | `test_rechaza_total_no_positivo` | crear_pedido con total 0 | PedidoInvalido (AC #2) |\n",
+        "app/pedidos.py": "class PedidoInvalido(ValueError):\n    pass\n\n\ndef crear_pedido(cliente: str, total: float) -> dict:\n    if not cliente.strip():\n        raise PedidoInvalido(\"cliente es requerido\")\n    if total <= 0:\n        raise PedidoInvalido(\"total debe ser mayor a cero\")\n    return {\"cliente\": cliente, \"total\": total}\n",
+        "tests/test_pedidos.py": "import pytest\n\nfrom app.pedidos import PedidoInvalido, crear_pedido\n\n\ndef test_rechaza_pedido_sin_cliente():\n    with pytest.raises(PedidoInvalido):\n        crear_pedido(\"\", 150.0)\n"
+      }
+    },
+    {
+      "id": "limpio-go-tests-cubiertos-sin-c1",
+      "type": "must-not-flag",
+      "rule": "ACCOV-C1",
+      "__doc": "Go (A390): las dos pruebas de la tabla están en pedidos_test.go.",
+      "files": {
+        "specs/story.md": "---\nstory: 7.9\nepic: 7\nstatus: review\n---\n\n# Story 7.9 — Reglas de rechazo al crear pedido\n\n## Acceptance Criteria\n\n1. Al crear un pedido sin cliente, se rechaza con un error de validación.\n2. Al crear un pedido con total menor o igual a cero, se rechaza con un error de validación.\n\n### Tests\n\n| T-ID | Nombre | Contexto | Resultado esperado |\n|---|---|---|---|\n| T1 | `TestRechazaPedidoSinCliente` | Crear con cliente vacío | ErrPedidoInvalido (AC #1) |\n| T2 | `TestRechazaTotalNoPositivo` | Crear con total 0 | ErrPedidoInvalido (AC #2) |\n",
+        "internal/pedidos/pedidos.go": "package pedidos\n\nimport \"errors\"\n\nvar ErrPedidoInvalido = errors.New(\"pedido invalido\")\n\ntype Pedido struct {\n\tCliente string\n\tTotal   float64\n}\n\nfunc Crear(cliente string, total float64) (Pedido, error) {\n\tif cliente == \"\" {\n\t\treturn Pedido{}, ErrPedidoInvalido\n\t}\n\tif total <= 0 {\n\t\treturn Pedido{}, ErrPedidoInvalido\n\t}\n\treturn Pedido{Cliente: cliente, Total: total}, nil\n}\n",
+        "internal/pedidos/pedidos_test.go": "package pedidos\n\nimport (\n\t\"errors\"\n\t\"testing\"\n)\n\nfunc TestRechazaPedidoSinCliente(t *testing.T) {\n\tif _, err := Crear(\"\", 150); !errors.Is(err, ErrPedidoInvalido) {\n\t\tt.Fatalf(\"esperaba ErrPedidoInvalido, salió %v\", err)\n\t}\n}\n\nfunc TestRechazaTotalNoPositivo(t *testing.T) {\n\tif _, err := Crear(\"ACME\", 0); !errors.Is(err, ErrPedidoInvalido) {\n\t\tt.Fatalf(\"esperaba ErrPedidoInvalido, salió %v\", err)\n\t}\n}\n"
+      }
+    },
+    {
+      "id": "accov-c1-bash-test-declarado-sin-implementar",
+      "type": "must-flag",
+      "rule": "ACCOV-C1",
+      "__doc": "bash (A390): la tabla declara T2 y tests/despliegue.test.sh sólo prueba T1.",
+      "files": {
+        "specs/story.md": "---\nstory: 7.9\nepic: 7\nstatus: review\n---\n\n# Story 7.9 — Despliegue con entorno validado\n\n## Acceptance Criteria\n\n1. Sin entorno, `despliegue.sh` termina con un error y no despliega.\n2. Con un entorno que no es staging ni produccion, `despliegue.sh` termina con un error y no despliega.\n\n### Tests\n\n| T-ID | Nombre | Contexto | Resultado esperado |\n|---|---|---|---|\n| T1 | `despliegue_rechaza_sin_entorno` | despliegue.sh sin argumento | sale con error (AC #1) |\n| T2 | `despliegue_rechaza_entorno_desconocido` | despliegue.sh qa | sale con error (AC #2) |\n",
+        "scripts/despliegue.sh": "#!/usr/bin/env bash\n# despliegue.sh <entorno> — despliega en staging o en produccion\nset -euo pipefail\nentorno=\"${1:-}\"\nif [ -z \"$entorno\" ]; then\n  echo \"falta el entorno\" >&2\n  exit 2\nfi\ncase \"$entorno\" in\n  staging|produccion) ;;\n  *) echo \"entorno desconocido: $entorno\" >&2; exit 3 ;;\nesac\necho \"desplegando en $entorno\"\n",
+        "tests/despliegue.test.sh": "#!/usr/bin/env bash\n# pruebas de despliegue.sh\nset -u\nDIR=\"$(cd \"$(dirname \"$0\")/..\" && pwd)\"\n\n# despliegue_rechaza_sin_entorno\nif bash \"$DIR/scripts/despliegue.sh\" >/dev/null 2>&1; then\n  echo \"FALLA: aceptó sin entorno\"; exit 1\nfi\necho \"ok despliegue_rechaza_sin_entorno\"\n"
+      }
     }
   ],
   "prompt_template": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat — la regla de 'resumen ejecutivo / detalle a pedido' de tus instrucciones NO aplica en este contexto. Emití el reporte COMPLETO en el formato del catálogo, con cada finding como bullet que abre con su rule ID entre corchetes: - [RULE-ID] `archivo:línea` descripción. Fix: accion. Los rule IDs entre corchetes van SOLO en findings reales (en la sección '✅ OK' o al descartar una regla, mencionala SIN corchetes). Archivos del fixture: {files}. La story es `specs/story.md` — cross-checkeá cada AC y cada Test de su tabla `### Tests` contra la implementación y los tests del fixture, y emití el reporte."
