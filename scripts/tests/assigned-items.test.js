@@ -373,3 +373,30 @@ test('T20 Fuentes_MismoRepoConYSinServidor @story-1.7 @ac-9 — el servidor de p
   assert.strictEqual(r.total, 2, `el de por defecto una vez, el de otro servidor aparte: ${JSON.stringify(r)}`);
   assert.deepStrictEqual(r.noMedidos.map((x) => x.proyecto), ['grupo/web', 'grupo/web']);
 });
+
+// Revisión del pedido: una entrada `source` de GitHub usa la credencial de la fuente aunque el secreto de la noche se
+// llame distinto (ORG_TOKEN), y gh nunca recibe las credenciales de las fuentes en su entorno, tampoco en el camino de
+// las entradas `github:`. El gh falso anota con qué token lo llamaron y si vio el secreto.
+test('T7b Asignados_FuenteGithub @story-1.7 @ac-6 — una fuente de GitHub con su credencial; gh sin el secreto en el entorno', () => {
+  const m = mundo();
+  try {
+    fs.writeFileSync(m.repos, JSON.stringify({ repos: [
+      { producto: 'Viejo', ruta: 'V/web', github: 'acme/viejo', activo: true },
+      { producto: 'Nuevo', ruta: 'N/web', source: { platform: 'github', org: 'otra', repo: 'nuevo' }, activo: true },
+    ] }));
+    const log = path.join(m.d, 'gh.log');
+    const gh = path.join(m.d, 'gh-falso.js');
+    fs.writeFileSync(gh, `const fs = require('fs');
+fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ ruta: process.argv.find((a) => a.startsWith('repos/')) || '', token: process.env.GH_TOKEN || '', secreto: 'HARNESS_SOURCE_CREDENTIALS' in process.env }) + '\\n');
+process.stdout.write('[]');
+`);
+    const r = correr(m, ['--provider', 'github'], { TYCON_GH_CMD: gh, GH_TOKEN: 'de-la-maquina', ORG_TOKEN: 'otro', HARNESS_SOURCE_CREDENTIALS: JSON.stringify({ github: 'de-la-fuente' }) });
+    assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+    assert.strictEqual(leer(m).estado, 'medido');
+    const l = fs.readFileSync(log, 'utf8').trim().split('\n').map((x) => JSON.parse(x));
+    const de = (repo) => l.filter((x) => x.ruta.startsWith(`repos/${repo}/`));
+    assert.ok(de('otra/nuevo').length > 0 && de('otra/nuevo').every((x) => x.token === 'de-la-fuente'), `la fuente con su credencial: ${JSON.stringify(l)}`);
+    assert.ok(de('acme/viejo').length > 0 && de('acme/viejo').every((x) => x.token === 'de-la-maquina'), `la entrada github: con la sesión de la máquina: ${JSON.stringify(l)}`);
+    assert.ok(l.every((x) => !x.secreto), 'gh nunca ve HARNESS_SOURCE_CREDENTIALS');
+  } finally { fs.rmSync(m.d, { recursive: true, force: true }); }
+});

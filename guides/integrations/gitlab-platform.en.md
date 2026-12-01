@@ -135,7 +135,9 @@ GitLab repo that is not in repos.json is not shown, even if the nightly process 
 What it does not do yet: the **Configuration** tab does not offer GitLab repos (the per-repo platform selector and the
 proposal of a new repo), so the `source` entries in repos.json are written by hand. The deployments snapshot of a GitLab
 product still comes out «no medido», and two GitLab servers in the same team are not told apart (the project is
-`namespace/repo`, without the server).
+`namespace/repo`, without the server). There is one credential per platform (`{ "gitlab": "…" }`): with two servers,
+the same token goes to both, and the one that does not accept it leaves its repos «no medido» with a rejected
+credential.
 
 ## What it does not handle yet
 

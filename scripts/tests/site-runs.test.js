@@ -2702,3 +2702,14 @@ test('T18 Ejecuciones_DosTramosAmbiguos @story-1.7 @ac-4 — dos repos que compa
   runs.agruparRepos(corridas, repos);
   assert.deepStrictEqual(corridas.map((c) => c.grupo), [null, null, 'Mismo'], 'ambiguo: sin producto; dos del mismo producto: ese producto');
 });
+
+// Cambio declarado con main (revisión del pedido): dos entradas `ado` del mismo repo con distinto producto. Antes ganaba la
+// última; ahora no se sabe cuál es y la corrida queda sin producto, como con dos rutas iguales. Con el mismo producto, ese.
+test('T18b Ejecuciones_DosAdoMismoRepo @story-1.7 @ac-4 — el mismo remoto de ado con dos productos no inventa producto', () => {
+  const corridas = [{ producto: 'x', remoto: 'Caja/Api' }, { producto: 'y', remoto: 'Caja/Web' }];
+  runs.agruparRepos(corridas, [
+    { producto: 'Uno', ado: 'Caja/Api' }, { producto: 'Dos', ado: 'Caja/Api' },
+    { producto: 'Tres', ado: 'Caja/Web' }, { producto: 'Tres', ado: 'Caja/Web' },
+  ]);
+  assert.deepStrictEqual(corridas.map((c) => c.grupo), [null, 'Tres']);
+});

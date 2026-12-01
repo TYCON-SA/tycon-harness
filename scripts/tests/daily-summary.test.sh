@@ -1075,8 +1075,10 @@ OPS_FILE="$D/ops-roto.json" entregar "$D" dependencias "$HOY" --site-check "$D/c
 grep -qx 'sitio: no se pudo probar desde el nocturno' "$D/entregar.txt" && ! grep -q 'sitio: sin configurar' "$D/entregar.txt" \
   && ok "2.30-T22 operations.json ilegible: «no se pudo probar», nunca «sin configurar»" || no "2.30-T22 ops roto: $(head -c 400 "$D/entregar.txt")"
 # la cantidad de PR con otro plazo (--days 5) y con PR sin fecha legible sí entra, con su forma
+# y con repos que no se pudieron medir (open-prs.js, un repo caído de varios)
 printf 'PR abiertos hace más de 5 días: 4\n' > "$D/prs5.txt"; printf 'PR abiertos hace más de 2 días: 1 (+2 sin fecha legible)\n' > "$D/prs-sf.txt"
-for P in prs5 prs-sf; do
+printf 'PR abiertos hace más de 2 días: 1 (+1 repo(s) sin medir)\n' > "$D/prs-sm.txt"; printf 'PR abiertos hace más de 2 días: 0 (+2 sin fecha legible) (+1 repo(s) sin medir)\n' > "$D/prs-sfsm.txt"
+for P in prs5 prs-sf prs-sm prs-sfsm; do
   snap "$D" "$HOY" '{}'; reset_srv ok:1; entregar "$D" dependencias "$HOY" --extra "$D/$P.txt" >/dev/null
   [ "$(ultimo 'j.text.split("\n").slice(-2)[0]')" = "$(cat "$D/$P.txt")" ] && ok "2.30-T22 la línea de PR «$(cat "$D/$P.txt")» entra tal cual" || no "2.30-T22 línea de PR $P: $(ultimo 'j.text')"
 done

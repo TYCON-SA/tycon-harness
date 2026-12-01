@@ -302,6 +302,29 @@ process.exit(d.estado === "medido" && d.prs.length === 1 && d.prs[0].numero === 
   ok "T15 (1.7) un repo que se lee y otro que falla: el medido con sus pedidos, el otro en proyectos_no_medidos, sale 1"
 else no "T15 (1.7) rc=$RC · $(head -c 400 "$D/prs.json" 2>/dev/null) · $(head -c 300 "$D/out.txt")"; fi
 
+# T15b PedidosAbiertos_DosGithubUnoCaido @story-1.7 @ac-9 — revisión del pedido: con dos repos `github:` (sin `source`)
+# y uno que falla, el medido queda con sus pedidos, el caído en proyectos_no_medidos, sale 1, y la línea del aviso dice
+# «(+1 repo(s) sin medir)» con la forma que acepta el resumen diario (daily-summary.js).
+# 🔴 Mutación que lo pone en rojo: cortar en el primer repo que falla (lo de antes) → todo no_medido; o un sufijo que el
+# resumen no reconoce → «?».
+D="$TMP/t17-15b"; mkdir -p "$D"
+printf '%s' '{"repos":[{"producto":"A","ruta":"A/web","github":"acme/web","activo":true},{"producto":"B","ruta":"B/api","github":"acme/api","activo":true}]}' > "$D/repos.json"
+cat > "$D/gh.js" <<'JS'
+const ruta = process.argv.find((x) => x.startsWith('repos/')) || '';
+if (ruta.startsWith('repos/acme/api')) { process.stderr.write('error connecting to api.github.com'); process.exit(1); }
+const pedido = { number: 4, state: 'open', draft: false, head: { ref: 'feature/x', sha: 'abc' }, created_at: '2026-09-10T10:00:00Z', title: 't', user: { login: 'ana' } };
+process.stdout.write(JSON.stringify(/^repos\/acme\/web\/pulls\?state=open&per_page=100&page=1$/.test(ruta) ? [pedido] : []));
+JS
+RC=$(TYCON_GH_CMD="$D/gh.js" node "$GUION" --today "$HOY" --provider github --repos "$D/repos.json" --json "$D/prs.json" --out "$D/seccion.txt" > "$D/out.txt" 2>&1; echo $?)
+if [ "$RC" = 1 ] && node -e '
+const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+const nm = d.proyectos_no_medidos || [];
+process.exit(d.estado === "medido" && d.prs.length === 1 && d.prs[0].numero === 4 && d.prs[0].repo === "web" && nm.length === 1 && nm[0].proyecto === "acme/api" && /red/.test(nm[0].motivo) ? 0 : 1);' "$D/prs.json" \
+  && grep -qx 'PR abiertos hace más de 2 días: 1 (+1 repo(s) sin medir)' "$D/seccion.txt" \
+  && [ "$(node -e 'const S = require(process.argv[1]); process.stdout.write(S.seccionExtra(process.argv[2], 0))' "$RAIZ/scripts/nightly/dependencies/daily-summary.js" "$D/seccion.txt" 2>/dev/null)" = "$(cat "$D/seccion.txt")" ]; then
+  ok "T15b (1.7) dos repos github: y uno caído: medido en parte, sale 1, y el resumen diario toma la línea tal cual"
+else no "T15b (1.7) rc=$RC · $(head -c 400 "$D/prs.json" 2>/dev/null) · $(cat "$D/seccion.txt" 2>/dev/null) · $(head -c 300 "$D/out.txt")"; fi
+
 echo
 if [ "$FALLOS" -eq 0 ]; then echo "✅ prs-abiertos: $TOTAL/$TOTAL"; exit 0; fi
 echo "❌ prs-abiertos: $FALLOS de $TOTAL en rojo"; exit 1

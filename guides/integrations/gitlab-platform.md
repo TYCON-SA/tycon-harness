@@ -142,7 +142,8 @@ de GitLab que no está en repos.json no se muestra, aunque la noche lo mida.
 Lo que todavía no hace: la pestaña **Configuración** no ofrece repos de GitLab (el selector de plataforma por repo y
 la propuesta de un repo nuevo), así que las entradas `source` de repos.json se escriben a mano. La foto de despliegues
 de un producto de GitLab sigue saliendo «no medido», y dos servidores de GitLab en un mismo equipo no se distinguen
-(el proyecto es `namespace/repo`, sin el servidor).
+(el proyecto es `namespace/repo`, sin el servidor). La credencial es una por plataforma (`{ "gitlab": "…" }`): con dos
+servidores, el mismo token va a los dos, y el que no lo acepta deja sus repos «no medido» por credencial rechazada.
 
 ## Lo que todavía no atiende
 

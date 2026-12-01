@@ -489,13 +489,18 @@ P="$(j "$TMP/t17-2-out/A__S.json" 'j.proyecto + "|" + j.repo' 2>/dev/null)"
 R="$TMP/t17-2b"; mkdir -p "$R"
 repo_nuevo "$R/grupo__web"; story "$R/grupo__web" 1.1 backlog; commit_en "$R/grupo__web" 2026-09-01T10:00:00Z inicial
 repo_nuevo "$R/B__T"; story "$R/B__T" 1.1 backlog; commit_en "$R/B__T" 2026-09-01T10:00:00Z inicial
-printf '{ "grupo__web": { "source": "gitlab:grupo", "platform": "gitlab", "id": "grupo/web", "group": "gitlab|gitlab.com|grupo" } }\n' > "$R/sources-index.json"
+# Cambio declarado con main: en una noche de GitHub con fuentes, `acme__web` que el índice nombra pasa de proyecto `acme`
+# a `acme/web`, el mismo proyecto con el que el sitio cruza la entrada `source` de repos.json (state-age.js agrupa por él).
+repo_nuevo "$R/acme__web"; story "$R/acme__web" 1.1 backlog; commit_en "$R/acme__web" 2026-09-01T10:00:00Z inicial
+printf '{ "grupo__web": { "source": "gitlab:grupo", "platform": "gitlab", "id": "grupo/web", "group": "gitlab|gitlab.com|grupo" }, "acme__web": { "source": "github:acme", "platform": "github", "id": "acme/web", "group": "github||acme" } }\n' > "$R/sources-index.json"
 foto --scan "$R" --only-harness --out "$TMP/t17-2b-out" >/dev/null 2>&1; RC=$?
 P="$(j "$TMP/t17-2b-out/grupo__web.json" 'j.proyecto + "|" + j.repo' 2>/dev/null)"
 [ "$RC" = 0 ] && [ "$P" = "grupo/web|web" ] && ok "T19 (1.7) una carpeta grupo__repo que el índice nombra lleva el id entero" \
   || mal "T19 (1.7) proyecto|repo esperado grupo/web|web, hay «${P}» (exit $RC)"
 P="$(j "$TMP/t17-2b-out/B__T.json" 'j.proyecto + "|" + j.repo' 2>/dev/null)"
 [ "$P" = "B|T" ] && ok "T19 (1.7) una carpeta dueño__repo que el índice no nombra sigue igual" || mal "T19 (1.7) B__T: «${P}»"
+P="$(j "$TMP/t17-2b-out/acme__web.json" 'j.proyecto + "|" + j.repo' 2>/dev/null)"
+[ "$P" = "acme/web|web" ] && ok "T19 (1.7) una fuente de GitHub en dueño__repo que el índice nombra: proyecto dueño/repo (cambio declarado)" || mal "T19 (1.7) acme__web: «${P}»"
 
 echo
 if [ "$FALLOS" -gt 0 ]; then echo "FALLARON $FALLOS chequeo(s)"; exit 1; fi

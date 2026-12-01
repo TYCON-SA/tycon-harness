@@ -160,10 +160,12 @@ async function listarGithub(reposJson) {
   // sin repos que mirar no hay medición: «ninguno» diría que se miró y no había pedidos
   if (!deGithub.length && !fuentes.total) throw new NoSePudo(`${path.basename(reposJson)} no declara ningún repo de GitHub activo`);
   const c = deGithub.length ? P.connector('github', process.env) : null;
+  // gh no necesita las credenciales de las fuentes: el entorno de estos pasos las trae, y se le pasa sin ellas
+  const envGithub = require(path.join(__dirname, '..', 'sources.js')).connectorEnv(process.env);
   for (const nombre of deGithub) {
     const [org, repo] = nombre.split('/');
     const l = c.problem ? { ok: false, reason: 'sin_plataforma', detail: c.problem }
-      : await P.call(c.manifest, 'change-request.list', { checks: false }, { env: process.env, repo: { platform: 'github', org, repo } });
+      : await P.call(c.manifest, 'change-request.list', { checks: false }, { env: envGithub, repo: { platform: 'github', org, repo } });
     if (!l.ok) { noMedidos.push({ proyecto: nombre, motivo: limpio(`${nombre}: ${l.reason} — ${l.detail}`, 240) }); continue; }
     for (const p of l.value) {
       activos.push({ pullRequestId: p.number, isDraft: p.draft, sourceRefName: `refs/heads/${p.sourceBranch}`, creationDate: p.createdAt,

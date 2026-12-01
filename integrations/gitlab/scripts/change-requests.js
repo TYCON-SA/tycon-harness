@@ -248,7 +248,8 @@ async function todasPorHttp(server, token, ruta, deadline) {
 /**
  * El repo y cómo se leen sus listas: `{ t, todas }` o `{ problem }`. Con la credencial de la fuente, por HTTP contra el
  * servidor del repo (su `host`, o el público); sin ella, por glab (`repoDe`). La máscara del token sale en la salida del
- * paso antes del primer pedido.
+ * paso antes del primer pedido. La credencial es una por plataforma (HARNESS_SOURCE_CREDENTIALS): dos servidores de
+ * GitLab reciben el mismo token, y el que no lo acepta contesta «rechazado».
  */
 function lectorDe(args, ctx) {
   const token = args && args.credential ? String(args.credential) : '';

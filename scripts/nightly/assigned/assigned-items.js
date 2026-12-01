@@ -183,6 +183,8 @@ function consultar({ cmd, org, hoy, proyectos }) {
 async function consultarGithub(repos) {
   const P = require(path.join(__dirname, '..', '..', 'lib', 'platform', 'platform.js'));
   const c = P.connector('github', process.env);
+  // gh no necesita las credenciales de las fuentes: el entorno de este paso las trae, y se le pasa sin ellas
+  const envGithub = require(path.join(__dirname, '..', 'sources.js')).connectorEnv(process.env);
   const nombres = [...new Set((repos && Array.isArray(repos.repos) ? repos.repos : [])
     .filter((r) => r && r.activo !== false && typeof r.github === 'string').map((r) => r.github.trim()))].sort();
   const pedidos = [];
@@ -192,7 +194,7 @@ async function consultarGithub(repos) {
     if (!/^[\w.-]+\/[\w.-]+$/.test(nombre)) { noMedidos.push({ proyecto: nombre, motivo: recortar(`${nombre}: no es dueño/nombre de un repo de GitHub (repos.json)`, 240) }); continue; }
     const [org, repo] = nombre.split('/');
     const l = c.problem ? { ok: false, reason: 'sin_plataforma', detail: c.problem }
-      : await P.call(c.manifest, 'assigned.list', {}, { env: process.env, repo: { platform: 'github', org, repo } });
+      : await P.call(c.manifest, 'assigned.list', {}, { env: envGithub, repo: { platform: 'github', org, repo } });
     if (!l.ok) { noMedidos.push({ proyecto: nombre, motivo: recortar(`${nombre}: ${l.reason} — ${l.detail}`, 240) }); continue; }
     for (const f of l.value) {
       const titulo = String(f.titulo || '').replace(/\s+/g, ' ').trim().slice(0, TITULO) || null;
