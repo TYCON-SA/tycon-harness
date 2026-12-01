@@ -115,7 +115,8 @@ function copiarPlantilla(conRemoto, repo, remoto) {
 // Los ejecutables falsos. En macOS la PRIMERA ejecución de un archivo recién escrito cuesta ~250 ms (el sistema lo
 // revisa; la segunda, 4 ms; una copia vuelve a pagar). Cada contenido se escribe una vez y cada caso recibe un enlace
 // duro con su nombre y en su carpeta: el mismo archivo, ya revisado. Ningún caso reescribe uno de estos ni le cambia los
-// permisos después de armarlo (lo haría para todos); el binario de node NO va por acá (ver binDeNode).
+// permisos después de armarlo (lo haría para todos los que lo comparten): por eso nace de sólo lectura, y T99, al final
+// de la suite, comprueba que todos siguen como se escribieron. El binario de node NO va por acá (ver binDeNode).
 const EJECUTABLES = new Map();
 let COMPARTIDOS = null;
 function ejecutable(destino, contenido) {
@@ -124,7 +125,8 @@ function ejecutable(destino, contenido) {
   if (!fuente) {
     fuente = path.join(COMPARTIDOS, `e${EJECUTABLES.size}`);
     fs.writeFileSync(fuente, contenido);
-    fs.chmodSync(fuente, 0o755);
+    // de sólo lectura: un caso que lo reescriba falla en el acto (lo cambiaría para todos); T99 mira el final
+    fs.chmodSync(fuente, 0o555);
     EJECUTABLES.set(contenido, fuente);
   }
   fs.rmSync(destino, { force: true });
@@ -2451,4 +2453,14 @@ test('Repeticion_AvisoLeeLaRepeticion — sin repetición medida no hay «0 ines
   escribir(b.reporteQueViaja, { ...base, inestables: null, repeticion: { repetidos: 1, inestables: 1, siguen: 0, sin_repetir: 0 } });
   a = avisar(b);
   assert.match(a.stdout, /1 inestables de 1 que fallaron y se repitieron/, `el recuento no calla al inestable: «${a.stdout}»`);
+});
+
+// 🔴 Falla con: un caso que reescribe un ejecutable falso, o le cambia los permisos, después de armarlo. Con el enlace
+// duro de `ejecutable()` eso cambiaría el de TODOS los casos que lo comparten. Corre al final de la suite.
+test('T99 los ejecutables falsos compartidos siguen como se escribieron: ningún caso los cambió para los demás', () => {
+  assert.ok(EJECUTABLES.size > 0, 'la suite no armó ningún ejecutable compartido');
+  for (const [contenido, fuente] of EJECUTABLES) {
+    assert.strictEqual(fs.readFileSync(fuente, 'utf8'), contenido, `${fuente}: alguien lo reescribió`);
+    assert.strictEqual(fs.statSync(fuente).mode & 0o777, 0o555, `${fuente}: alguien le cambió los permisos`);
+  }
 });
