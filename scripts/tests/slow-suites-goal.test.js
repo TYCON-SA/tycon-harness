@@ -32,6 +32,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
+const { sinGitDelPadre } = require(path.join(__dirname, '..', 'lib', 'clean-git-env.js'));
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const REGISTRO = path.join(__dirname, 'slow-suites-goal.json');
@@ -184,16 +185,29 @@ test('T30 Lentas_MedicionConCarga — el antes y el después también en un día
 //    del mismo lugar y choca con todos los demás en la cola; o un archivo de la carpeta que no lleva el nombre de su suite.
 test('T31 Lentas_UnArchivoPorSuite — cada suite bajada en su archivo, y dos pedidos con suites distintas no chocan', () => {
   assert.ok(!('bajadas' in JSON.parse(fs.readFileSync(REGISTRO, 'utf8'))), 'las bajadas viven en la carpeta, una suite por archivo, no en la lista del registro');
-  const archivos = fs.readdirSync(CARPETA).filter((f) => f.endsWith('.json'));
+  // la carpeta sólo trae los archivos de las suites: un `.json.bak`, otra extensión o una subcarpeta no se leería y
+  // dejaría una bajada sin validar
+  const entradas = fs.readdirSync(CARPETA, { withFileTypes: true });
+  assert.deepEqual(entradas.filter((e) => !e.isFile() || !e.name.endsWith('.json')).map((e) => e.name), [], `${path.relative(ROOT, CARPETA)}: sólo archivos <suite>.json`);
+  const archivos = entradas.map((e) => e.name);
   assert.ok(archivos.length > 0, `la carpeta ${path.relative(ROOT, CARPETA)} no tiene bajadas`);
   for (const f of archivos) {
     const lista = JSON.parse(fs.readFileSync(path.join(CARPETA, f), 'utf8'));
     assert.ok(Array.isArray(lista) && lista.length > 0, `${f}: una lista con las bajadas de su suite`);
     for (const b of lista) assert.equal(`${path.basename(String(b.archivo))}.json`, f, `${f}: trae una bajada de ${b.archivo}, que va en su propio archivo`);
+    // una suite por archivo: dos suites con el mismo nombre en carpetas distintas compartirían archivo y volverían a chocar
+    assert.equal(new Set(lista.map((b) => b.archivo)).size, 1, `${f}: dos suites distintas con el mismo nombre; renombrá una`);
   }
-  // dos pedidos que bajan suites distintas, sobre el registro de hoy: cada uno suma su archivo y git los junta sin choque
+  // dos pedidos que bajan suites distintas, sobre el registro de hoy: cada uno suma su archivo y git los junta sin choque.
+  // El git del laboratorio va sin las variables de git del proceso que lo lanza: desde un gancho, en un worktree, harían
+  // que escriba en el repo de verdad.
   const d = fs.mkdtempSync(path.join(require('os').tmpdir(), 'lentas-choque-'));
-  const g = (...a) => spawnSync('git', ['-C', d, '-c', 'user.name=lab', '-c', 'user.email=lab@example.invalid', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8' });
+  const env = sinGitDelPadre();
+  const g = (...a) => {
+    const r = spawnSync('git', ['-C', d, '-c', 'user.name=lab', '-c', 'user.email=lab@example.invalid', '-c', 'commit.gpgsign=false', ...a], { encoding: 'utf8', env });
+    assert.equal(r.status, 0, `git ${a.join(' ')} en el laboratorio:\n${r.stdout}${r.stderr}`);
+    return r;
+  };
   try {
     g('init', '-q', '-b', 'main');
     fs.copyFileSync(REGISTRO, path.join(d, 'slow-suites-goal.json'));
@@ -201,14 +215,16 @@ test('T31 Lentas_UnArchivoPorSuite — cada suite bajada en su archivo, y dos pe
     g('add', '-A'); g('commit', '-q', '-m', 'base');
     const sumar = (rama, archivo) => {
       g('checkout', '-q', '-b', rama, 'main');
-      fs.writeFileSync(path.join(d, 'slow-suites-goal', `${path.basename(archivo)}.json`), `${JSON.stringify([{ archivo, antes_s: 200, meta_s: 100, despues_s: 90 }], null, 2)}\n`);
+      const f = path.join(d, 'slow-suites-goal', `${path.basename(archivo)}.json`);
+      assert.ok(!fs.existsSync(f), `${path.basename(f)} ya existe en el registro: el laboratorio necesita una suite nueva`);
+      fs.writeFileSync(f, `${JSON.stringify([{ archivo, antes_s: 200, meta_s: 100, despues_s: 90 }], null, 2)}\n`);
       g('add', '-A'); g('commit', '-q', '-m', rama);
     };
     sumar('a', 'scripts/tests/una-lenta.test.js');
     sumar('b', 'scripts/tests/otra-lenta.test.sh');
     g('checkout', '-q', 'a');
-    const m = g('merge', '-q', '--no-edit', 'b');
-    assert.equal(m.status, 0, `dos suites distintas chocaron:\n${m.stdout}${m.stderr}`);
+    g('merge', '-q', '--no-edit', 'b');
+    assert.equal(fs.readdirSync(path.join(d, 'slow-suites-goal')).length, archivos.length + 2, 'la mezcla trae las dos suites nuevas');
   } finally {
     fs.rmSync(d, { recursive: true, force: true });
   }
