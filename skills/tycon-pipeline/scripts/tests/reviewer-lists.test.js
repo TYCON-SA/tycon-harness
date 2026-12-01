@@ -161,6 +161,16 @@ const DISPAROS = {
     const s = l.samples.find((x) => cf().isE2eSpec(x));
     return s ? { [s]: 'test("x", async () => {})\n' } : null;
   },
+  // un archivo de código que no es prueba: seguridad mira todo código ejecutable, también un guion
+  'tycon-plugin-security-basics': (l) => {
+    const s = l.samples.find((x) => !cf().isTestFile(x) && !cf().isE2eSpec(x));
+    return s ? { [s]: 'x\n' } : null;
+  },
+  // un archivo de código que no es prueba: el revisor de pruebas va con todo diff de código fuente
+  'tycon-plugin-tests-coverage': (l) => {
+    const s = l.samples.find((x) => !cf().isTestFile(x) && !cf().isE2eSpec(x));
+    return s ? { [s]: 'x\n' } : null;
+  },
 };
 
 /** Los faltantes de cada revisor del núcleo: `{ revisor: ['rust', 'go (disparo)', 'sin declarar', …] }`. */
