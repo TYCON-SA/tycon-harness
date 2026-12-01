@@ -30,6 +30,10 @@ const { isE2eSpecPath, relativeInsideRepo } = require('./path-forms.js');   // r
 // directorio y con eso ANULA cualquier negación, así que la evidencia deja de viajar.
 // El registro de aprobaciones de la corrida viaja también: el portón de CI lo lee.
 const LINEA_APROBACIONES = '!**/.advisors/pipeline-runs/*/approvals.jsonl';
+// Y el plan aprobado: quien revisa el pedido, quien retoma la historia en otra máquina y quien la audita leen sólo lo
+// que viaja por git. Sólo la copia que deja la aprobación (lib/approvals.js): el borrador del plan, los informes de cada
+// revisor y los volcados de la corrida siguen sin viajar, ni con `git add -A`.
+const LINEA_PLAN = '!**/.advisors/pipeline-runs/*/step-02-plan-aprobado.md';
 const GITIGNORE_ADVISORS = [
   '# TYCON — los artefactos efimeros de advisors NO viajan, pero la evidencia de cierre SI:',
   '# es auditable y el medidor SDLC la lee desde el servidor (si no viaja, mide 0% y miente).',
@@ -45,6 +49,8 @@ const GITIGNORE_ADVISORS = [
   '!**/.advisors/pipeline-runs/*/review-roster.json',
   '!**/.advisors/pipeline-runs/*/findings.json',
   LINEA_APROBACIONES,
+  '# ...y el plan aprobado de la corrida, para quien revisa, retoma o audita la story en otra máquina.',
+  LINEA_PLAN,
 ];
 
 /** Las sondas: rutas que NO existen en el disco, sólo para preguntarle a git qué haría con ellas. */
@@ -59,6 +65,7 @@ const SONDA_DASHBOARD = '.dashboard/__sonda-pipe-c2__';
 // Lo que el portón de CI exige para `done`: el registro de revisores de la corrida.
 const SONDA_ROSTER = '.advisors/pipeline-runs/__sonda-pipe-c2__/review-roster.json';
 const SONDA_APROBACIONES = '.advisors/pipeline-runs/__sonda-pipe-c2__/approvals.jsonl';
+const SONDA_PLAN = '.advisors/pipeline-runs/__sonda-pipe-c2__/step-02-plan-aprobado.md';
 
 /**
  * PIPE-C2 · qué le falta al `.gitignore`, preguntándole a GIT y no al texto.
@@ -74,9 +81,12 @@ const SONDA_APROBACIONES = '.advisors/pipeline-runs/__sonda-pipe-c2__/approvals.
  * pudo preguntar). **`null` NO se trata como «falta»**: no tocamos un `.gitignore` sin saber qué
  * hay, y se deja constancia — «no pude mirar» y «miré y falta» no se escriben igual.
  *
+ * `opts.gitignore`: el texto del `.gitignore`, para la línea del plan aprobado (ver `bloqueCanonicoReconocible`). Sin él, esa
+ * línea no se agrega ni se avisa.
+ *
  * Devuelve `{ append: [líneas a agregar], notices: [avisos para la persona] }`.
  */
-function computeGitignoreNeeds(probe) {
+function computeGitignoreNeeds(probe, opts = {}) {
   const append = [];
   const notices = [];
 
@@ -99,6 +109,17 @@ function computeGitignoreNeeds(probe) {
     if (probe(SONDA_ROSTER) === false && probe(SONDA_APROBACIONES) === true) {
       append.push('# ...y el registro de aprobaciones de la corrida (manual o automática), que el portón de CI lee:', LINEA_APROBACIONES);
     }
+    // Lo mismo con el plan aprobado, pero sólo sobre el bloque canónico reconocible: la negación al final pisaría lo que
+    // un repo decidió a mano sobre la carpeta de la corrida. Si no se reconoce, se avisa y no se toca.
+    if (probe(SONDA_ROSTER) === false && probe(SONDA_PLAN) === true && typeof opts.gitignore === 'string') {
+      if (bloqueCanonicoReconocible(opts.gitignore)) {
+        append.push('# ...y el plan aprobado de la corrida, para quien revisa, retoma o audita la story en otra máquina:', LINEA_PLAN);
+      } else {
+        notices.push('PIPE-C2 AVISO: el plan aprobado de cada corrida no viaja: el .gitignore de este repo no trae el bloque '
+          + 'canónico tal cual (le falta una línea, o decide algo propio sobre el plan), y no lo cambio solo. Para que viaje, '
+          + `agregá a mano \`${LINEA_PLAN}\`.`);
+      }
+    }
     if (traga.length) {
       notices.push('PIPE-C2 AVISO: el .gitignore de este repo ignora TAMBIÉN '
         + traga.join(' y ') + '. El bloque correcto es el de GITIGNORE_ADVISORS '
@@ -115,6 +136,22 @@ function computeGitignoreNeeds(probe) {
   }
 
   return { append, notices };
+}
+
+/**
+ * ¿El `.gitignore` trae el bloque canónico de antes de la línea del plan, reconocible? Sus reglas (sin los comentarios ni
+ * las líneas que se sumaron después: aprobaciones y plan) aparecen en orden y seguidas, sin otra regla en el medio, y
+ * ninguna otra regla del archivo habla de la carpeta de las corridas. Un bloque editado a mano es una decisión del repo.
+ */
+function bloqueCanonicoReconocible(texto) {
+  const esRegla = (l) => l && !l.startsWith('#');
+  const esperado = GITIGNORE_ADVISORS.filter((l) => esRegla(l) && l !== LINEA_APROBACIONES && l !== LINEA_PLAN);
+  const reglas = String(texto).split(/\r?\n/).map((l) => l.trim()).filter(esRegla).filter((l) => l !== LINEA_APROBACIONES);
+  // otra regla sobre la carpeta de las corridas, fuera del bloque, es una decisión propia (sobre el plan o sobre otra cosa)
+  const delBloque = new Set(esperado);
+  if (reglas.some((l) => /pipeline-runs/.test(l) && !delBloque.has(l))) return false;
+  const i = reglas.indexOf(esperado[0]);
+  return i >= 0 && esperado.every((l, k) => reglas[i + k] === l);
 }
 
 /** El `probe` real: le pregunta a git. 0 = ignorada · 1 = no · cualquier otra cosa = no sé. */
