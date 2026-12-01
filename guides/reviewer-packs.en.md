@@ -151,7 +151,7 @@ place that survives updates.
 
 What is never done: writing the pack into the harness installation (`~/.tycon/harness/packs/`, or
 `~/.claude/agent-skills/packs/`, which is the same place). The harness denies it, and the next update would delete it.
-Nor is `packs.default` set in the machine configuration (`~/.claude/tycon.json`) for a profile pack: it goes in
+Nor is `packs.default` set in the machine configuration (`~/.tycon/config.json`) for a profile pack: it goes in
 `team-profile.json`.
 
 1. **The profile.** If `harness.js doctor` shows no team profile, create a local one:
