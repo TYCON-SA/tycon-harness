@@ -763,12 +763,17 @@ function deLaSalidaPerdida(palabras, cwd, estado, destino) {
 /**
  * El pedido de alguien de afuera: el autor, el número, el título y cuántos archivos toca, preguntados a GitHub
  * (external-pr.js). Lo que se preguntó entra en la fuente: un click dado a otro pedido, u otro título, no se toma.
+ * Con las palabras, el comando se rearma de ellas; sin ellas, se lee el comando tal como llegó, con el mismo lector que
+ * usa el freno (GIT-C7), que no deja pasar lo que no se lee entero. El comando es un `gh`, no un guion del arnés: la
+ * lectura de los guiones no lo toma, y sin esto el cuadro no se armaba nunca.
  */
-function delPedidoDeAfuera(palabras, cwd, casa) {
-  if (!palabras) return { error: 'el pedido de afuera no se lee entero: no hay cuadro' };
+function delPedidoDeAfuera(palabras, cwd, casa, crudo) {
+  if (!palabras && (crudo == null || !String(crudo).trim())) return { error: 'el pedido de afuera no se lee entero: no hay cuadro' };
   const E = require('./external-pr.js');
   // las palabras vuelven a un comando con comillas simples donde hacen falta (una consulta de GraphQL lleva espacios)
-  const comando = palabras.map((w) => (/^[\w@%+=:,./-]+$/.test(String(w)) ? String(w) : `'${String(w).replace(/'/g, "'\\''")}'`)).join(' ');
+  const comando = palabras
+    ? palabras.map((w) => (/^[\w@%+=:,./-]+$/.test(String(w)) ? String(w) : `'${String(w).replace(/'/g, "'\\''")}'`)).join(' ')
+    : String(crudo);
   const r = E.decidir(comando, { cwd, home: casa });
   if (!r || !r.firmas) return { error: (r && r.frena) || 'el comando no encola ni mergea un pedido de afuera' };
   return { que: 'encolar o mergear un pedido de alguien de afuera del equipo', queHace: r.firmas, fuente: r.firmas.join('\n') };
@@ -855,7 +860,7 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   if (firma === 'escape:cerrar-como-deuda' && palabras && palabras[1] === 'expect-red') return delRojoEsperado(palabras, marcador, { de: 'control' });
   // volver al modo autónomo: el cuadro sale de la detención que el control de cierre anotó en el marcador de la sesión
   if (firma === 'autonomy-resume') return require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'autonomy-decision.js')).partes(marcador, { casa, sesion: destino });
-  if (firma === 'escape:external-pr') return delPedidoDeAfuera(palabras, cwd, casa);
+  if (firma === 'escape:external-pr') return delPedidoDeAfuera(palabras, cwd, casa, comando);
   if (!palabras) return null;
   if (firma === 'plan-approval') return palabras[1] === 'approve-mockup' ? deLaMaqueta(palabras, marcador) : delPlan(palabras, marcador, { estado, destino });
   if (firma === 'control-change' || firma === 'refresh-after-main') return deControles(palabras, cwd, estado);

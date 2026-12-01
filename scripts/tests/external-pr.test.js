@@ -230,6 +230,43 @@ test('T7 Firma_NivelTresNuncaDelegada_YElCuadroDiceElPedido', (t) => {
   assert.ok(fuentes.partesDe({ firma: 'escape:external-pr', palabras: ['gh', 'pr', 'merge', '77', '-R', 'acme/arnes'], cwd: os.tmpdir(), casa: carpeta(t, 'external-pr-casa-') }).error);
 });
 
+// Los comandos del cuadro, en tabla: el freno de esta máquina frenaría su texto en un comando.
+const CUADRO = {
+  deAfuera: ['gh', 'pr', 'merge', '1304', '-R', 'acme/arnes', '--merge'],
+  deAfueraEnCola: ['gh', 'pr', 'merge', '1304', '-R', 'acme/arnes', '--auto', '--merge'],
+  delEquipo: ['gh', 'pr', 'merge', '77', '-R', 'acme/arnes', '--merge'],
+};
+
+test('T7b Cuadro_DesdeElComandoEntero: un merge de un pedido de afuera da cuadro, con el pedido adentro (A379)', (t) => {
+  // 🔴 rojo: el cuadro armaba las palabras con la lectura de los guiones del arnés, que no acepta `gh`; sin palabras, la
+  // fuente contestaba «el pedido de afuera no se lee entero: no hay cuadro», y ni el click ni el «aprobado» escrito tenían
+  // a qué atarse. T7 no lo veía: le pasa las palabras ya armadas.
+  const gh = ghFalso(t);
+  const tree = arbol(t);
+  const antes = process.env.PATH;
+  process.env.PATH = `${gh}${path.delimiter}${antes}`;
+  t.after(() => { process.env.PATH = antes; });
+  const ow = require(path.join(tree, 'scripts', 'lib', 'owner-window.js'));
+  const casa = carpeta(t, 'external-pr-casa-');
+  for (const nombre of ['deAfuera', 'deAfueraEnCola']) {
+    const comando = CUADRO[nombre].join(' ');
+    const c = ow.cuadroPara({ firma: 'escape:external-pr', comando, palabras: null, cwd: os.tmpdir(), casa });
+    assert.ok(!c.error, `${nombre}: ${c.error}`);
+    const texto = JSON.stringify(c);
+    assert.match(texto, /1304/, `${nombre}: el cuadro dice el número`);
+    assert.match(texto, /colaborador-externo/, `${nombre}: el cuadro dice el autor`);
+    assert.match(texto, /Agrega una prueba/, `${nombre}: el cuadro dice el título`);
+  }
+  // el mismo pedido da el mismo sello; otro pedido, otro
+  const uno = ow.cuadroPara({ firma: 'escape:external-pr', comando: CUADRO.deAfuera.join(' '), palabras: null, cwd: os.tmpdir(), casa });
+  const otra = ow.cuadroPara({ firma: 'escape:external-pr', comando: CUADRO.deAfuera.join(' '), palabras: null, cwd: os.tmpdir(), casa });
+  assert.strictEqual(JSON.stringify(uno.sello), JSON.stringify(otra.sello), 'el mismo pedido, el mismo sello');
+  // un pedido del equipo no tiene nada que firmar; lo que no se lee entero (el número en una variable) tampoco da cuadro
+  assert.ok(ow.cuadroPara({ firma: 'escape:external-pr', comando: CUADRO.delEquipo.join(' '), palabras: null, cwd: os.tmpdir(), casa }).error, 'del equipo: sin cuadro');
+  const armado = ['gh', 'pr', 'merge', '"$N"', '-R', 'acme/arnes', '--merge'].join(' ');
+  assert.ok(ow.cuadroPara({ firma: 'escape:external-pr', comando: armado, palabras: null, cwd: os.tmpdir(), casa }).error, 'el número armado por la terminal: sin cuadro');
+});
+
 test('T8 Configuracion_LasCuentasDelEquipo_SoloDesdeElPerfil', () => {
   const C = require(path.join(RAIZ, 'scripts', 'lib', 'tycon-config.js'));
   assert.ok(C.PROFILE_ONLY.includes('pull_requests.team_authors'), 'la máquina no se puede sumar a la lista');
