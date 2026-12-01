@@ -34,7 +34,7 @@ Pull requests are welcome. This repository is where the harness is written, not 
   CI script, a case of the controls bench). Loosening one, or touching `.github/workflows/ci.yml`, stays red until the
   maintainer signs it, and that can take a while.
 - **License**: Apache-2.0, the one in [`LICENSE`](/LICENSE).
-- **Security**: never in a public issue; [SECURITY.md](SECURITY.md) has the private channels.
+- **Security**: never in a public issue; [SECURITY.md](/.github/SECURITY.md) has the private channels.
 
 ## Los pull requests son bienvenidos
 
@@ -153,5 +153,5 @@ Los issues y los pull requests pueden ir en castellano o en inglés.
 
 ## Conducta y seguridad
 
-Participar en este repo es aceptar el [código de conducta](CODE_OF_CONDUCT.md). Una vulnerabilidad no se reporta en un
-issue público: [SECURITY.md](SECURITY.md) dice cómo reportarla en privado.
+Participar en este repo es aceptar el [código de conducta](/.github/CODE_OF_CONDUCT.md). Una vulnerabilidad no se reporta en un
+issue público: [SECURITY.md](/.github/SECURITY.md) dice cómo reportarla en privado.
