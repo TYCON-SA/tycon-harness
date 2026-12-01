@@ -202,7 +202,9 @@ function preCommit(r, modo) {
   const fijar = path.join(r.raiz, `modo-${modo}.js`);
   fs.writeFileSync(fijar, `require(${JSON.stringify(LIB)}).MODO = ${JSON.stringify(modo)};\n`);
   const env = { ...ENV(), TYCON_CHECKS_ONLY: 'scripts/ci/tycon-ci-gate.js', TYCON_CHECKS_CODE_ROOT: RAIZ, NODE_OPTIONS: `--require ${fijar}` };
-  const p = spawnSync('bash', [path.join(RAIZ, '.githooks', 'pre-commit-checks')], { cwd: r.dir, encoding: 'utf8', env });
+  // el gancho del arnés público, también en el árbol armado de la noche, donde .githooks/pre-commit-checks es la copia
+  // propia del privado (lib/pre-commit-hook.js publicHarnessHook)
+  const p = spawnSync('bash', [require('./lib/pre-commit-hook.js').publicHarnessHook(RAIZ)], { cwd: r.dir, encoding: 'utf8', env });
   return { code: p.status, salida: `${p.stdout}${p.stderr}` };
 }
 
