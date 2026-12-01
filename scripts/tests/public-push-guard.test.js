@@ -2507,4 +2507,26 @@ test('T92 LaVersionAnteriorSoloSiHaceFalta_ElRenglonNuevo_OtroTexto_YUnMerge', (
   git(fx.work, ['add', '-A']);
   git(fx.work, ['commit', '--quiet', '-m', 'merge que agrega una ruta']);
   assertBlocked(fx, guard(fx, branchLine(fx, 'lado-c')), { category: 'ruta-de-maquina', secret: [OTRA] });
+  // la ruta que trae sólo el segundo padre (ya publicado) no es del merge; la misma ruta una vez más, sí
+  commitOn(fx, 'segundo', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\nconst lado = '${OTRA}';\n` });
+  git(fx.work, ['push', '--quiet', 'origin', 'segundo']);
+  commitOn(fx, 'primero', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\nconst lado = 'p';\n` });
+  git(fx.work, ['merge', '--quiet', '--no-ff', '--no-commit', 'segundo'], { tolerate: true });
+  write(fx.work, 'scripts/tests/x.test.js', `const casa = '${RUTA}';\nconst a = 1;\nconst lado = '${OTRA}'; // p\n`);
+  git(fx.work, ['add', '-A']);
+  git(fx.work, ['commit', '--quiet', '-m', 'merge que conserva la ruta del segundo padre']);
+  assertPassed(guard(fx, branchLine(fx, 'primero')), 'la ruta que trae sólo el segundo padre');
+  commitOn(fx, 'repite', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\nconst lado = 'r';\n` });
+  git(fx.work, ['merge', '--quiet', '--no-ff', '--no-commit', 'segundo'], { tolerate: true });
+  write(fx.work, 'scripts/tests/x.test.js', `const casa = '${RUTA}';\nconst a = 1;\nconst lado = '${OTRA}';\nconst otra = '${OTRA}';\n`);
+  git(fx.work, ['add', '-A']);
+  git(fx.work, ['commit', '--quiet', '-m', 'merge que repite la ruta']);
+  assertBlocked(fx, guard(fx, branchLine(fx, 'repite')), { category: 'ruta-de-maquina', secret: [OTRA] });
+  // un secreto no se descuenta nunca, aunque el archivo traiga otro hallazgo que sí: otro token que empieza igual frena
+  const OTRO_TOKEN = `gh${'p'}_${'q7W6'.repeat(9)}`;
+  git(fx.work, ['checkout', '--quiet', 'main']);
+  commitHere(fx, { 'scripts/tests/mixto.test.js': `const casa = '${RUTA}';\nconst t = '${TOKEN}';\n` }, 'una ruta y un secreto en main');
+  git(fx.work, ['push', '--quiet', 'origin', 'main']);
+  commitOn(fx, 'cambia-token', { 'scripts/tests/mixto.test.js': `const casa = '${RUTA}';\nconst t = '${OTRO_TOKEN}';\n` });
+  assertBlocked(fx, guard(fx, branchLine(fx, 'cambia-token')), { category: 'secreto', secret: [OTRO_TOKEN] });
 });
