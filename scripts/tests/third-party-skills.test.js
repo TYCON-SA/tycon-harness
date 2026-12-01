@@ -403,3 +403,58 @@ test('T6 ManifiestoDeBmad_NoCambiaCommitsNiArboles @story-8.305 @ac-7', () => {
   const filas = deBmad.map((e) => [e.target, e.from, m.origins[e.from].commit, e.path, e.tree, e.publish]).sort((a, b) => (a[0] < b[0] ? -1 : 1));
   assert.strictEqual(crypto.createHash('sha256').update(JSON.stringify(filas)).digest('hex'), HUELLA_DE_BMAD);
 });
+
+// ── BMAD 7 para el piloto (F18, pedido 5a) ───────────────────────────────────────────────────────────────────
+// El bloque `bmad7`: la versión de la 7 que trae el arnés y sus carpetas, cada una con su árbol. Lo pone el paso de
+// terceros sólo en las máquinas del piloto (scripts/lib/bmad-switch.js); en las demás no se usa.
+const B7 = (patch = {}, entry = {}) => baseManifest({
+  retirement: 'done',
+  origins: { ...baseManifest().origins, 'bmad@cccccccc': { origin: 'https://example.com/bmad', commit: 'c'.repeat(40), license: 'MIT', license_source: 'LICENSE del repo', copyright: 'Copyright (c) 2025 BMad' } },
+  bmad7: { version: '7.1.0', from: 'bmad@cccccccc', entries: [{ target: 'skills/bmad', path: 'skills/core-tools/bmad', tree: TREE, omit: [], ...entry }] , ...patch },
+});
+// 🔴 Falla con: un bloque mal formado que el paso de terceros usaría igual (otra versión, sin árbol, un origen que no está).
+test('T27 Manifest_Bmad7Block_ShapeAndIgnoredTargets', () => {
+  const repo = toyRepo({ ...EMPTY_REPO_FILES, 'skills/acme-story/SKILL.md': 's\n' }, {}, 'skills/acme-helper/\nskills/bmad/\n');
+  const invalid = [
+    ['una versión que no es de la 7', B7({ version: '6.0.0' }), /bmad7.*version/],
+    ['un origen que no está', B7({ from: 'otro@dddddddd' }), /bmad7.*from/],
+    ['sin carpetas', B7({ entries: [] }), /bmad7.*entries/],
+    ['un destino fuera de skills', B7({}, { target: 'scripts/bmad' }), /bmad7.*scripts\/bmad.*target/],
+    ['un árbol que no es un hash', B7({}, { tree: 'main' }), /bmad7.*skills\/bmad.*tree/],
+    ['sin path', B7({}, { path: undefined }), /bmad7.*skills\/bmad.*path/],
+    ['un path que sube', B7({}, { path: '../x' }), /bmad7.*skills\/bmad.*path/],
+    ['dos veces la misma carpeta', B7({ entries: [{ target: 'skills/bmad', path: 'a', tree: TREE, omit: [] }, { target: 'skills/bmad', path: 'b', tree: TREE, omit: [] }] }), /bmad7.*skills\/bmad.*(dos veces|repet)/],
+  ];
+  for (const [name, m, re] of invalid) {
+    const r = runCoverage(repo, m, ['--skip-content']);
+    assert.strictEqual(r.status, 2, `${name}: esperaba 2, salió ${r.status}\n${r.out}`);
+    assert.match(r.out, re, `${name}\n${r.out}`);
+  }
+  assert.strictEqual(runCoverage(repo, B7(), ['--skip-content']).status, 0, 'el bloque bien formado pasa');
+  // con el retiro hecho, una carpeta de la 7 tiene que estar en el .gitignore: si no, al ponerla quedaría para commitear
+  const sinIgnorar = runCoverage(toyRepo({ ...EMPTY_REPO_FILES, 'skills/acme-story/SKILL.md': 's\n' }, {}, 'skills/acme-helper/\n'), B7(), ['--skip-content']);
+  assert.strictEqual(sinIgnorar.status, 1, sinIgnorar.out);
+  assert.match(sinIgnorar.out, /skills\/bmad: .*\.gitignore/);
+  // la lee el paso de terceros: con su origen resuelto
+  const dir = tmp('third-party-manifest-');
+  fs.writeFileSync(path.join(dir, 'm.json'), JSON.stringify(B7()));
+  const { loadManifest } = require(COVERAGE);
+  const b = loadManifest(path.join(dir, 'm.json')).bmad7;
+  assert.deepEqual([b.version, b.entries[0].target, b.entries[0].origin, b.entries[0].commit], ['7.1.0', 'skills/bmad', 'https://example.com/bmad', 'c'.repeat(40)]);
+  fs.writeFileSync(path.join(dir, 'm.json'), JSON.stringify(baseManifest()));
+  assert.strictEqual(loadManifest(path.join(dir, 'm.json')).bmad7, null, 'sin el bloque, ninguna versión de la 7');
+});
+
+// La 7 del piloto: la versión que eligió el dueño (30/11), sólo los módulos de planificación (D-b) y fijada por commit.
+// 🔴 Falla con: otra versión, una carpeta de construir código (bmad-build, Sofia, el dev de la 7) o un commit que no es el de la etiqueta.
+test('T28 RealManifest_Bmad7_PlanningOnly_Pinned', () => {
+  const m = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'publishing', 'third-party-skills.json'), 'utf8'));
+  assert.strictEqual(m.bmad7.version, '7.1.0');
+  assert.strictEqual(m.origins[m.bmad7.from].commit, 'd3861524fe06d70d3acfe28e993b6671f50ee022', 'el commit de la etiqueta v7.1.0');
+  const nombres = m.bmad7.entries.map((e) => e.target.replace(/^skills\//, '')).sort();
+  assert.deepEqual(nombres, ['bmad', 'bmad-advanced-elicitation', 'bmad-agent-analyst', 'bmad-agent-architect', 'bmad-agent-pm',
+    'bmad-agent-ux-designer', 'bmad-brainstorming', 'bmad-deep-recon', 'bmad-facilitate', 'bmad-party-mode', 'bmad-review',
+    'bmod-core-tools', 'bmod-method']);
+  const ignorado = fs.readFileSync(path.join(ROOT, '.gitignore'), 'utf8').split('\n').map((l) => l.trim().replace(/\/$/, ''));
+  for (const e of m.bmad7.entries) assert.ok(ignorado.includes(e.target), `${e.target} en el .gitignore`);
+});

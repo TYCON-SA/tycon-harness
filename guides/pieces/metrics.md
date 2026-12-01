@@ -326,6 +326,16 @@ _(scripts/metrics/upload-runs.js + scripts/metrics/download-runs.js)_
 
 **Dónde se prueba:** `scripts/tests/controls-table.test.js`
 
+## scripts/metrics/owner-cost.js
+
+**Qué es:** Lo que le costó al dueño cada pedido que entró a main: sus firmas, sus clicks, los minutos que se lo esperó y si después se revirtió. Con `--month` da la cuenta del mes para el informe mensual.
+
+**Por qué existe:** Antes de aflojar firmas en los cambios de riesgo bajo hace falta saber cuánto cuesta cada una y si lo que pasó con menos firmas se revierte más. Sale de lo que ya se registra (git, el registro de firmas, los clicks, las ventanas y gates.log) y sólo lee.
+
+**Quién la usa:** Quien mantiene el arnés, a mano, para el informe mensual.
+
+**Dónde se prueba:** `scripts/tests/owner-cost.test.js`
+
 ## scripts/nightly/dashboard/reducer.js
 
 **Qué es:** Cuenta los frenos y los escapes de todas las máquinas desde el buzón de corridas y publica sólo las cuentas. También junta qué máquina tiene una vuelta atrás vigente (no se actualiza sola), qué versión deshizo y desde cuándo.

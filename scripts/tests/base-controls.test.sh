@@ -69,8 +69,9 @@
 #   T120 BaseControls_ProfileOnlyFilter_RunsAsPassAndSignsOnChange — una pasada de la revisión prueba que la máquina no
 #       pisa esas claves, y su control pide la constancia en cada cambio (los casos del control: check-profile-only.test.js)
 #   T122 BaseControls_TestGateAdversarialPassAndSecretCovers_SignOnEveryChange — el inventario real marca el portón de
-#       pruebas, el pase adversarial, lo que tapa secretos y el control de planificación, que ninguna pasada corre, y
-#       cambiar cualquiera pide la firma
+#       pruebas, el pase adversarial, lo que tapa secretos, el control de planificación, la lista cerrada de la capa del
+#       equipo (team.js) y el instalador de la versión bajada (release.js), que ninguna pasada corre, y cambiar cualquiera
+#       pide la firma
 #   T9 (8.152) BaseControls_BenchAgainstBase_IsARule — el inventario real tiene el guion del banco de la base como regla
 #       con «sign_on_change», y un pedido que lo cambia sin la constancia es rojo
 #   Las constancias del dueño (por nombre): borrar o reescribir una del ancestro es rojo y pide la firma, con ella pasa;
@@ -1741,12 +1742,13 @@ has "WorkflowsAndDeletions_OtherChecksUnchanged: …y la marca del workflow" "${
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # 🔴 mutación: sin la marca, un pedido que saca una firma del catálogo (o cambia qué variable es una firma) entra sin
 # constancia si los controles de la base pasan; sin la línea de `pending`, su hash se lee como «hay que firmar» siempre
-CATALOGOS="scripts/hooks/prod-access-guard.js scripts/hooks/safety-guard-pre.sh skills/tycon-pipeline/scripts/on-bash-write-gate.js scripts/lib/signatures.js scripts/lib/env-switches.json scripts/lib/env-switches.js scripts/lib/automatic-signing.js scripts/lib/owner-away.js skills/tycon-pipeline/scripts/lib/control-change-prints.js skills/tycon-pipeline/scripts/lib/runtime-waiver.js skills/tycon-pipeline/scripts/lib/home-command.js scripts/production/install-guard.sh scripts/production/update-guard.sh scripts/production/node-shim.sh scripts/production/managed-settings.tycon-production.json.template scripts/production/sudoers.tycon-guard.template scripts/production/load-key.command.template scripts/production/origin-moves.json scripts/production/node-official.json"
+CATALOGOS="scripts/hooks/prod-access-guard.js scripts/hooks/safety-guard-pre.sh skills/tycon-pipeline/scripts/on-bash-write-gate.js scripts/lib/signatures.js scripts/lib/env-switches.js scripts/lib/automatic-signing.js scripts/lib/owner-away.js skills/tycon-pipeline/scripts/lib/control-change-prints.js skills/tycon-pipeline/scripts/lib/runtime-waiver.js skills/tycon-pipeline/scripts/lib/home-command.js scripts/production/install-guard.sh scripts/production/update-guard.sh scripts/production/node-shim.sh scripts/production/managed-settings.tycon-production.json.template scripts/production/sudoers.tycon-guard.template scripts/production/load-key.command.template scripts/production/origin-moves.json scripts/production/node-official.json"
 for p in ${CATALOGOS}; do
   MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");console.log((c.rules||[]).some(r=>r&&r.path===process.argv[2]&&r.sign_on_change===true)?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json" "${p}")"
   is "T115 el inventario real marca ${p} con «sign_on_change»" "si" "${MARKED}"
   [ -f "${ROOT}/${p}" ] && ok "T115 …y ${p} existe" || no "T115 ${p} no existe: la marca no protege nada"
 done
+# (la lista de variables firma sólo lo que apaga: «turns-off», T123)
 IN_CONTENT="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));console.log(j.content.includes("scripts/lib/env-switches.json")?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json")"
 is "T115 env-switches.json es regla, no contenido" "no" "${IN_CONTENT}"
 
@@ -2025,9 +2027,11 @@ lacks "T121 …sin pasadas de a un archivo" "${T}/t121f.out" "sólo en scripts/"
 # T122 · el portón de pruebas, el pase adversarial y lo que tapa secretos piden la constancia en cada cambio. Ninguna
 #        pasada de la revisión los corre: entran a la lista de rebote (un catálogo nombra su ruta), o no entran, y un
 #        cambio que los afloja pasaba las dos pasadas en verde, sin firma (fila A316, decisión del dueño del 30/11).
+#        También la capa del equipo (team.js: qué archivos del repo del equipo entran) y el instalador de la versión
+#        bajada (release.js: qué reemplaza o saca al instalar), por lo mismo (fila A322, decisión del dueño del 30/11).
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # 🔴 mutación: sin la marca en el inventario real, un pedido que cambia cualquiera de ellos sale «entra sin constancia»
-PORTON_Y_PASE="skills/tycon-pipeline/scripts/test-gate.sh skills/tycon-pipeline/scripts/lib/main-check.js skills/tycon-pipeline/scripts/lib/inherited-reds.js skills/tycon-pipeline/scripts/lib/test-gate-scope.js skills/tycon-pipeline/scripts/lib/suite-freshness.js skills/tycon-pipeline/scripts/adversarial-verify.workflow.js skills/tycon-pipeline/scripts/lib/frozen-tree.js skills/tycon-pipeline/scripts/lib/marker-adversarial.js integrations/instincts/scripts/instinct-observe.js scripts/hooks/cover-secrets.js skills/tycon-pipeline/scripts/lib/smoke-secrets.js skills/tycon-pipeline/scripts/on-planning-artifact.js"
+PORTON_Y_PASE="skills/tycon-pipeline/scripts/test-gate.sh skills/tycon-pipeline/scripts/lib/main-check.js skills/tycon-pipeline/scripts/lib/inherited-reds.js skills/tycon-pipeline/scripts/lib/test-gate-scope.js skills/tycon-pipeline/scripts/lib/suite-freshness.js skills/tycon-pipeline/scripts/adversarial-verify.workflow.js skills/tycon-pipeline/scripts/lib/frozen-tree.js skills/tycon-pipeline/scripts/lib/marker-adversarial.js integrations/instincts/scripts/instinct-observe.js scripts/hooks/cover-secrets.js skills/tycon-pipeline/scripts/lib/smoke-secrets.js skills/tycon-pipeline/scripts/on-planning-artifact.js scripts/setup/harness/team.js scripts/setup/harness/release.js"
 for p in ${PORTON_Y_PASE}; do
   MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");console.log((c.rules||[]).some(r=>r&&r.path===process.argv[2]&&r.sign_on_change===true)?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json" "${p}")"
   is "T122 el inventario real marca ${p} con «sign_on_change»" "si" "${MARKED}"
@@ -2048,6 +2052,78 @@ for p in ${PORTON_Y_PASE}; do
   grep -F "afloja un control sin la constancia del dueño:" "${T}/t122.out" | grep -F "${p}" > /dev/null \
     && ok "T122 …pide la firma del dueño por ${p}" || no "T122 ${p} cambió y la revisión no pidió la firma del dueño"
 done
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# T123 · una lista de interruptores con «sign_on_change: "turns-off"» pide la constancia sólo si cambia una entrada que
+#        apaga un control: sumarla, cambiarla, pasar una de configuración a «apaga» o sacar una que apagaba. Una variable
+#        de configuración entra sin firma (fila A363, decisión del dueño del 30/11: con la firma en cada cambio, cada
+#        pedido que traía main perdía la suya aunque sólo sumara configuración)
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# 🔴 mutación: con el modo leído como «firma siempre», el caso de configuración pide la constancia; leído como «nunca»,
+# los tres que apagan entran sin ella. Con un nombre repetido, el lector toma la primera entrada: comparar por nombre se quedaría con la
+# última y dejaría pasar sin firma una primera que apaga; un nombre repetido firma. Y el lector toma como apagado lo que
+# trae «en_configuracion», «noche» o «enforce_from» aunque su clase diga configuración: cambiar uno de esos firma
+t123_base() {
+  make_base "$1"
+  cat > "$1/docs/interruptores.json" <<'JSON'
+{ "entradas": [
+  {"nombre":"TOY_FRENO_OFF","apagan":["0"],"clase":"kill-switch","firma":false},
+  {"nombre":"TOY_CONFIG","apagan":[],"clase":"configuracion","firma":false},
+  {"nombre":"TOY_CUALQUIERA","apagan":[],"clase":"configuracion","firma":false,"en_configuracion":"cualquiera"}
+] }
+JSON
+  node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));const c=j.controls.find(x=>x.name==="base-controls");c.rules.push({path:"docs/interruptores.json",sign_on_change:"turns-off"});require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "$1/scripts/ci/controls-from-base.json"
+  commit "$1" "lista de interruptores"
+  pr "$1"
+}
+t123_set() {
+  node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));eval(process.argv[2]);require("fs").writeFileSync(f,JSON.stringify(j,null,1))' "$1/docs/interruptores.json" "$2"
+  commit "$1"
+}
+R="${T}/t123a"; t123_base "${R}"
+t123_set "${R}" 'j.entradas.push({nombre:"TOY_OTRA_CONFIG",apagan:[],clase:"configuracion",firma:false})'
+run "${R}" "${T}/t123a.out"
+is "T123 sumar una variable de configuración: verde, sin constancia" "0" "${RC}"
+lacks "T123 …y no pide la firma" "${T}/t123a.out" "afloja un control sin la constancia del dueño"
+R="${T}/t123b"; t123_base "${R}"
+t123_set "${R}" 'j.entradas.push({nombre:"TOY_OTRO_OFF",apagan:["0"],clase:"kill-switch",firma:false})'
+run "${R}" "${T}/t123b.out"
+is "T123 sumar una variable que apaga un control: rojo" "1" "${RC}"
+has "T123 …pide la firma del dueño" "${T}/t123b.out" "afloja un control sin la constancia del dueño: docs/interruptores.json"
+R="${T}/t123c"; t123_base "${R}"
+t123_set "${R}" 'j.entradas[1].apagan=["0"]'
+run "${R}" "${T}/t123c.out"
+is "T123 pasar una de configuración a «apaga»: rojo" "1" "${RC}"
+has "T123 …pide la firma del dueño" "${T}/t123c.out" "afloja un control sin la constancia del dueño: docs/interruptores.json"
+R="${T}/t123d"; t123_base "${R}"
+t123_set "${R}" 'j.entradas.splice(0,1)'
+run "${R}" "${T}/t123d.out"
+is "T123 sacar una variable que apagaba un control: rojo" "1" "${RC}"
+has "T123 …pide la firma del dueño" "${T}/t123d.out" "afloja un control sin la constancia del dueño: docs/interruptores.json"
+R="${T}/t123e"; t123_base "${R}"
+printf 'no es json\n' > "${R}/docs/interruptores.json"; commit "${R}"
+run "${R}" "${T}/t123e.out"
+is "T123 una lista que no se lee: rojo (no se da por configuración)" "1" "${RC}"
+R="${T}/t123f"; t123_base "${R}"
+t123_set "${R}" 'j.entradas.push({nombre:"TOY_CONFIG",apagan:["0"],clase:"configuracion",firma:false}); j.entradas.push({nombre:"TOY_CONFIG",apagan:[],clase:"configuracion",firma:false})'
+run "${R}" "${T}/t123f.out"
+is "T123 un nombre repetido en la lista (el lector toma la primera, que apaga): rojo" "1" "${RC}"
+has "T123 …pide la firma del dueño" "${T}/t123f.out" "afloja un control sin la constancia del dueño: docs/interruptores.json"
+R="${T}/t123g"; t123_base "${R}"
+t123_set "${R}" 'delete j.entradas[2].en_configuracion'
+run "${R}" "${T}/t123g.out"
+is "T123 sacarle «en_configuracion» a una que el lector toma como apagado con cualquier valor: rojo" "1" "${RC}"
+has "T123 …pide la firma del dueño" "${T}/t123g.out" "afloja un control sin la constancia del dueño: docs/interruptores.json"
+R="${T}/t123h"; t123_base "${R}"
+t123_set "${R}" 'j.entradas[1].noche=true'
+run "${R}" "${T}/t123h.out"
+is "T123 pasar una de configuración a «la cuenta la noche»: rojo" "1" "${RC}"
+R="${T}/t123i"; t123_base "${R}"
+t123_set "${R}" 'j.entradas[1].enforce_from="2030-01-01"'
+run "${R}" "${T}/t123i.out"
+is "T123 ponerle fecha de corte a una de configuración: rojo" "1" "${RC}"
+MODE="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");const r=(c.rules||[]).find(r=>r&&r.path==="scripts/lib/env-switches.json");console.log(r?String(r.sign_on_change):"falta")' "${ROOT}/scripts/ci/controls-from-base.json")"
+is "T123 el inventario real marca la lista de variables con «turns-off»" "turns-off" "${MODE}"
 
 echo
 if [ "${FAILS}" -eq 0 ]; then echo "✅ base-controls: ${TOTAL} verificaciones verdes"; exit 0; fi

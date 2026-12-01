@@ -138,8 +138,16 @@ if (method === 'GET' && (m = base.match(/^repos\/([^/]+\/[^/]+)\/actions\/workfl
   out({ total_count: l.length, workflow_runs: pag(l) });
 }
 if (method === 'GET' && (m = base.match(/^repos\/([^/]+\/[^/]+)\/actions\/runs$/))) {
-  const l = ((st.runs || {})[m[1]] || []).filter((r) => (!q.status || r.status === q.status) && (!q.event || r.event === q.event));
+  const l = ((st.runs || {})[m[1]] || []).filter((r) => (!q.status || r.status === q.status) && (!q.event || r.event === q.event) && (!q.head_sha || r.head_sha === q.head_sha));
   out({ total_count: l.length, workflow_runs: pag(l) });
+}
+// relanzar los trabajos en rojo de una corrida: la anota en "reruns" (una lista de ids) y la deja corriendo, como GitHub
+if (method === 'POST' && (m = base.match(/^repos\/([^/]+\/[^/]+)\/actions\/runs\/(\d+)\/rerun-failed-jobs$/))) {
+  const r = ((st.runs || {})[m[1]] || []).find((x) => String(x.id) === m[2]);
+  if (!r) err(404, 'Not Found');
+  st.reruns = [...(st.reruns || []), Number(m[2])];
+  Object.assign(r, { status: 'in_progress', conclusion: null });
+  save(); out({});
 }
 // Los trabajos de una corrida: "jobs": { "<id de la corrida>": [ { id, name, conclusion } ] }. El registro de un trabajo:
 // "job_logs": { "<id del trabajo>": "<texto>" }, en texto plano como lo da GitHub (no es JSON); sin registro, 404.
@@ -241,6 +249,24 @@ if ((m = base.match(/^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)(\/reviews|\/requested_
     }
     save(); out(pullApi(repo, p));
   }
+}
+// traer la destino a la rama del pedido: 422 si la punta no es la esperada o si choca (`mergeable: false`); si no, una
+// punta nueva (`updated_sha`, o «e» repetida) y la anota en "updated" (`<o>/<r>#<n>`)
+if (method === 'PUT' && (m = base.match(/^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/update-branch$/))) {
+  const repo = m[1], n = Number(m[2]);
+  const p = pullsOf(repo).find((x) => x.number === n);
+  if (!p) err(404, 'Not Found');
+  if (cuerpo && cuerpo.expected_head_sha && (!p.head || p.head.sha !== cuerpo.expected_head_sha)) err(422, 'expected head sha didn’t match current head ref.');
+  if (p.mergeable === false) err(422, 'merge conflict between base and head');
+  p.head = { ...(p.head || {}), sha: p.updated_sha || 'e'.repeat(40) };
+  st.updated = [...(st.updated || []), `${repo}#${n}`];
+  save(); out({ message: 'Updating pull request branch.', url: `https://github.com/${repo}/pull/${n}` });
+}
+// los archivos de un pedido: `files` del pull (una lista de rutas)
+if (method === 'GET' && (m = base.match(/^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/files$/))) {
+  const p = pullsOf(m[1]).find((x) => x.number === Number(m[2]));
+  if (!p) err(404, 'Not Found');
+  out(pag((p.files || []).map((filename) => ({ filename }))));
 }
 if (method === 'PUT' && (m = base.match(/^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/merge$/))) {
   const repo = m[1], n = Number(m[2]);

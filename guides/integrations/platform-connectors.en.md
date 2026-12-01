@@ -223,6 +223,8 @@ by the connector, which declares it in `capabilities.estimate`.
 | `change-request.vote` | the number and the vote | what the platform recorded |
 | `change-request.list` | optional `sourceBranch` (the ones from that branch, each one read in full), `queue: true` (with its place in the queue), `checks: false` | the list of open ones: number, author, branch, whether it is in the queue (`inQueue`), whether its CI is running (`ciRunning`: `null` if it was not known) |
 | `change-request.read` | `number` | `number`, `state` (`open`, `merged` or `closed`), `draft`, `autoComplete`, `inQueue`, `mergedAt`, `mergeCommit`, `title`; one that does not exist is `no_encontrado` |
+| `change-request.files` | `number` | the paths of the files the pull request changes; the pull request keeper reads it to know whether it carries a control change record |
+| `change-request.update` | `number`, `expectedHead` | `updated`: brought the target branch into the pull request branch on the platform, only if the head is still `expectedHead`; with another head or a conflict, `rechazado`. The pull request keeper asks for it |
 
 `change-request.open` has its own shape (the contract's `openProblem`): branches without disguised options or `..`, a
 text that does not start with `-` or `@`. The layer validates it before calling the connector. If the platform has no
@@ -235,6 +237,8 @@ merges it; checks that do not finish in time are `no_medido`, never «it went in
 |---|---|---|
 | `assigned.list` | nothing | one row per assigned person: `tipo`, `id`, `titulo`, `estado`, `asignado`, `enlace` |
 | `ci.read` | `branch` or `commit` | `state` (`succeeded`, `failed`, `running` or `none`) and `stages`: each check with its conclusion |
+| `ci.why` | `commit` | `kind` and `text`: why the CI of that head is red, from its jobs' logs (`constancia`, `controles`, `suites`, `paso`, `cancelado`, or `azar` if none says why), `jobs` and `runs` (the runs it classified: per workflow, the newest counts); with no red run, `no_encontrado` |
+| `ci.rerun` | `commit`, `runs` | `rerun`: of the runs asked for (the ones `ci.why` classified), those still the newest of their workflow and red; a cancelled one never. With none like that, `no_encontrado`. The pull request keeper asks for it on a flaky red |
 | `queue.read` | optional `repos` (if not, the team's in `team-repos.json`) | the list of runs waiting or in progress, with who triggered each one and since when |
 | `deployments.read` | `entrada` (the pipeline or repo, its stages, the environment) and `entorno` | the deployments of that environment |
 | `branch-rules.read` | optional `branch` (if not, the repo's main branch) | `branch` and `approval`: that branch's minimum approval rule (`enabled`, `blocking`, `minimum`, `creatorVoteCounts`, `resetOnSourcePush`), or `null` if it has none; with several, the one that is missing the least |

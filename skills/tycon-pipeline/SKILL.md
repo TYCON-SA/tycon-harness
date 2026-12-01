@@ -55,8 +55,8 @@ Matriz de triggers: `computeAdvisorSet()` de `pipeline.js` (única fuente). Deta
 ## 🔴 SPAWN-1 — agentes ad-hoc
 
 Un agente ad-hoc (no lo pide un paso, una skill, una guía ni la persona) lleva al empezar su texto
-uno de los tres motivos de `guides/workflow-orchestration.md` §2.2 (exploración que llena el hilo, escritores aparte, verificar un riesgo alto)
-(`Motivo: …`); sin motivo, va en el hilo (cada spawn: ~60-100K tokens).
+uno de los tres motivos de `guides/workflow-orchestration.md` §2.2, tal cual: `Motivo: exploración`,
+`Motivo: escritores` o `Motivo: verificación`; sin motivo, va en el hilo (cada spawn: ~60-100K tokens).
 1. **Índice primero**: con `.codegraph/`, se pregunta a `codegraph_*`.
 2. **Nunca en cero**: recibe el digest de la story, los archivos y las convenciones.
 3. **Modelo**: buscar → `models.helpers` de `start` (o `haiku`); juzgar → el de la sesión.
@@ -105,8 +105,8 @@ uno de los tres motivos de `guides/workflow-orchestration.md` §2.2 (exploració
     cada `Agent()`, salvo que el delta toque specs (`first_round`, anunciarlo) o `--cost-tier deep`.
   - **D.i.2 — cerrá la CLASE**: un finding de clase (mismo hazard, varios sitios) se cierra en TODOS los
     sitios en un batch antes del re-loop; si el reporte trae un solo sitio, pedir el barrido.
-  - **D.i.3 — gating**: re-loop por CRITICAL o WARNING dentro del diff de la story; un WARNING ínfimo FUERA
-    del diff es follow-up documentado (engram `type: project` + nota en la spec), no re-loop.
+  - **D.i.3 — gating**: re-loop por CRITICAL o WARNING dentro del diff; un WARNING ínfimo FUERA del diff
+    (nota en engram y en la spec) y lo que el revisor marca preexistente van a seguimiento, no a re-loop.
   - **D.i.4 — tercera vuelta**: sin su nota (`marker.js rethink --iter N`) no hay set.
 - **E.i — no-skip-by-inference (HARD)**: ningún paso se saltea por inferencia conversacional ("no lo
   mencionó", "arrancá rápido"). Sólo por la skip-condition documentada en el paso y
