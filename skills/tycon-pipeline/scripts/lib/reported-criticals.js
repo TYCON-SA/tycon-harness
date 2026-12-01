@@ -163,8 +163,16 @@ function extractCriticals(text) {
   for (const v of verdictLines(text)) {
     // un veredicto partido en varios renglones sigue hasta el paréntesis que lo cierra; lo que confirma resuelto no es
     // un hallazgo
-    // lo que marca preexistente ya está en «hallazgos (…)»: tampoco suma otra vez
-    for (const [rule, n] of codesIn(v.line.replace(RE_RESOLVED, '').replace(RE_PREEXISTING, ''))) counts.set(rule, Math.max(counts.get(rule) || 0, n));
+    // un crítico preexistente sigue siendo un crítico: cuenta lo que dice «hallazgos (…)» o lo que dice «preexistentes (…)»,
+    // lo que sea mayor, sin sumar las dos partes (el mismo hallazgo va en las dos). Si sólo lo nombra la parte de
+    // preexistentes («Veredicto: limpio · preexistentes (SEC-C1)»), igual queda anotado y pide su decisión
+    const pre = RE_PREEXISTING.exec(v.line);
+    const enPre = pre ? codesIn(pre[1]) : new Map();
+    const enHallazgos = codesIn(v.line.replace(RE_RESOLVED, '').replace(RE_PREEXISTING, ''));
+    for (const rule of new Set([...enHallazgos.keys(), ...enPre.keys()])) {
+      const n = Math.max(enHallazgos.get(rule) || 0, enPre.get(rule) || 0);
+      counts.set(rule, Math.max(counts.get(rule) || 0, n));
+    }
     for (let k = v.i; k <= v.j; k++) tapados.add(k);
   }
   for (let i = 0; i < lines.length; i++) {

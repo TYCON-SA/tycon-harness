@@ -1241,6 +1241,8 @@ test('ReviewerAgents_MapaDeLaCorrida @A64 — por revisor, cada salida con su vu
 // anotada, `deuda: preexistente`) y no abre otra vuelta. La etiqueta la pone el revisor, no quien arregla: write-findings
 // la acepta sólo si un revisor la marcó para esa regla, tantas veces como la marcó.
 const CON_PREEXISTENTES = (r, preexisting) => ({ ...r, preexisting });
+// la base de la corrida en el marcador (la anota el arranque): sin ella, la marca no se coteja contra el diff y no vale
+const conBase = (l) => { l.setMarker({ baseSha: execFileSync('git', ['-C', l.repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim() }); return l; };
 
 test('Preexistentes_RenglonConPreexistentes_SeLeeAparteYNoCuentaDoble — «preexistentes (…)» es parte del renglón, no otro hallazgo', () => {
   const rc = rcLib();
@@ -1254,7 +1256,8 @@ test('Preexistentes_RenglonConPreexistentes_SeLeeAparteYNoCuentaDoble — «pree
   assert.deepEqual(rc.extractPreexisting(ambos), [{ rule: 'SPEC-C3', count: 1 }]);
   // la lista partida en dos renglones sigue hasta su paréntesis
   assert.deepEqual(rc.extractPreexisting('Veredicto: hallazgos (SEC-C1, SEC-W2) · bloquea: no · preexistentes (SEC-C1,\n  SEC-W2)').map((r) => r.rule), ['SEC-C1', 'SEC-W2']);
-  assert.deepEqual(rc.extractCriticals('Veredicto: hallazgos (SEC-C1) · bloquea: no · preexistentes (SEC-C1,\n  SEC-C1)'), [{ rule: 'SEC-C1', count: 1 }]);
+  // la parte de preexistentes nombra dos: un crítico preexistente sigue siendo crítico, y cuenta la parte mayor
+  assert.deepEqual(rc.extractCriticals('Veredicto: hallazgos (SEC-C1) · bloquea: no · preexistentes (SEC-C1,\n  SEC-C1)'), [{ rule: 'SEC-C1', count: 2 }]);
   // sólo cuenta en el último renglón de veredicto; en la prosa no es nada
   assert.deepEqual(rc.extractPreexisting('preexistentes (SEC-C1) en la prosa\nVeredicto: hallazgos (SEC-C1) · bloquea: sí'), []);
   assert.deepEqual(rc.extractPreexisting('Veredicto: hallazgos (SEC-C1) · bloquea: sí · preexistentes (SEC-C1)\nVeredicto: hallazgos (SEC-C1) · bloquea: sí'), []);
@@ -1273,12 +1276,12 @@ test('Preexistentes_SeAnotanEnElRegistro — el renglón del reporte guarda lo q
 });
 
 test('Preexistentes_WriteFindings_MarcadoPorElRevisor_VaASeguimiento — con la marca del revisor queda diferido como preexistente', () => {
-  const l = lab();
+  const l = conBase(lab());
   l.anotar(LANZADO(at(-100)));
   l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), [{ rule: 'SEC-C1', count: 1 }]), [{ rule: 'SEC-C1', count: 1 }, { rule: 'SEC-W2', count: 1 }]));
   const lista = [
     { ...CRIT, rule_id: 'SEC-C1', advisor: SEC, disposition: 'deferred', deuda: 'preexistente', reason: 'ya estaba antes del cambio' },
-    { rule_id: 'SEC-W2', severity: 'WARNING', advisor: SEC, file: 'b.js', disposition: 'deferred', deuda: 'preexistente', reason: 'viejo' },
+    { rule_id: 'SEC-W2', severity: 'WARNING', advisor: SEC, file: 'a.js', disposition: 'deferred', deuda: 'preexistente', reason: 'viejo' },
   ];
   const w = l.writeFindings(lista);
   assert.equal(w.status, 0, out(w));
@@ -1294,7 +1297,7 @@ test('Preexistentes_WriteFindings_MarcadoPorElRevisor_VaASeguimiento — con la 
 });
 
 test('Preexistentes_WriteFindings_SinLaMarcaDelRevisor_QuedaAbierto — quien arregla no se etiqueta solo', () => {
-  const l = lab();
+  const l = conBase(lab());
   l.anotar(LANZADO(at(-100)));
   // el revisor marcó un SEC-C1 preexistente; el agente anota dos, y un aviso que nadie marcó
   l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), [{ rule: 'SEC-C1', count: 2 }]), [{ rule: 'SEC-C1', count: 1 }]));
@@ -1367,4 +1370,73 @@ test('Preexistentes_LosRevisoresDelNucleoLoEnsenian — cada definición enseña
     assert.match(def, /Veredicto: hallazgos \([^)\n]*\) · bloquea: no · preexistentes \(/, `${agent}: no enseña la parte «preexistentes (…)» del veredicto`);
     assert.match(def, /[Aa]nte la duda, no es preexistente/, `${agent}: no dice que ante la duda no es preexistente`);
   }
+});
+
+test('Preexistentes_CriticoSoloEnPreexistentes_SigueAnotado — «limpio · preexistentes (SEC-C1)» no borra el crítico del registro', () => {
+  const rc = rcLib();
+  assert.deepEqual(rc.extractCriticals('Veredicto: limpio · preexistentes (SEC-C1)'), [{ rule: 'SEC-C1', count: 1 }]);
+  assert.deepEqual(rc.extractCriticals('Veredicto: hallazgos (SEC-W2) · bloquea: no · preexistentes (SEC-C1, SEC-C1, SEC-W2)'), [{ rule: 'SEC-C1', count: 2 }]);
+  // en las dos partes no suma dos veces
+  assert.deepEqual(rc.extractCriticals('Veredicto: hallazgos (SEC-C1) · bloquea: no · preexistentes (SEC-C1)'), [{ rule: 'SEC-C1', count: 1 }]);
+  // y write-findings lo pide: un crítico preexistente que no está en findings.json frena
+  const l = lab();
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), rc.extractCriticals('Veredicto: limpio · preexistentes (SEC-C1)')), [{ rule: 'SEC-C1', count: 1 }]));
+  const w = l.writeFindings([]);
+  assert.notEqual(w.status, 0, 'escribió sin el crítico preexistente');
+  assert.match(out(w), /SEC-C1/);
+});
+
+test('Preexistentes_CriticoPideDecisionAlCerrar — diferido como preexistente, un crítico lo decide una persona', () => {
+  const rr = require(path.join(SCRIPTS, 'lib', 'review-rounds.js'));
+  const a = rr.abiertos([
+    { rule_id: 'SPEC-C3', severity: 'CRITICAL', disposition: 'deferred', deuda: 'preexistente', file: 'a.js' },
+    { rule_id: 'SPEC-W1', severity: 'WARNING', disposition: 'deferred', deuda: 'preexistente', file: 'a.js' },
+    { rule_id: 'SPEC-C3', severity: 'CRITICAL', disposition: 'deferred', deuda: 'tope', file: 'b.js' },
+  ], { review: null });
+  assert.deepEqual(a.map((x) => x.bloquea), [true, false, false], 'el crítico preexistente no pide la decisión; el aviso o el diferido por tope sí');
+});
+
+/** Un repo de juguete con base anotada en el marcador: viejo.js de 6 renglones en la base, y el cambio toca el 5. */
+function labConBase() {
+  const l = lab();
+  const git = (...a) => execFileSync('git', ['-C', l.repo, ...a], { stdio: 'ignore', env: GIT_ENV });
+  fs.writeFileSync(path.join(l.repo, 'viejo.js'), ['uno', 'dos', 'tres', 'cuatro', 'cinco', 'seis'].map((x) => `// ${x}`).join('\n') + '\n');
+  git('add', '.'); git('commit', '-qm', 'viejo');
+  const base = execFileSync('git', ['-C', l.repo, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
+  l.setMarker({ baseSha: base });
+  fs.writeFileSync(path.join(l.repo, 'viejo.js'), ['uno', 'dos', 'tres', 'cuatro', 'CINCO NUEVO', 'seis'].map((x) => `// ${x}`).join('\n') + '\n');
+  fs.writeFileSync(path.join(l.repo, 'nuevo.js'), '// nuevo\n');
+  return { ...l, base, git };
+}
+const PRE = (file, line, rule = 'SEC-W2', severity = 'WARNING') => ({ rule_id: rule, severity, advisor: SEC, file, ...(line ? { line } : {}), disposition: 'deferred', deuda: 'preexistente', reason: 'viejo' });
+
+test('Preexistentes_ContraElDiff — la marca vale sólo fuera de lo que cambió la historia', () => {
+  const l = labConBase();
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), []), [{ rule: 'SEC-W2', count: 5 }]));
+  const w = l.writeFindings([PRE('viejo.js', 2), PRE('viejo.js', 5), PRE('nuevo.js', 1), PRE('viejo.js', null), PRE('a.js', null)]);
+  assert.equal(w.status, 0, out(w));
+  const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
+  assert.deepEqual(escrito.map((f) => [f.file, f.line || null, f.disposition, f.deuda || null]), [
+    ['viejo.js', 2, 'deferred', 'preexistente'], // fuera del cambio
+    ['viejo.js', 5, 'open', null], // el renglón que cambió la historia
+    ['nuevo.js', 1, 'open', null], // un archivo que no estaba en la base
+    ['viejo.js', null, 'open', null], // sin renglón, en un archivo que cambió
+    ['a.js', null, 'deferred', 'preexistente'], // sin renglón, en un archivo que no cambió
+  ]);
+  assert.match(out(w), /lo cambió la historia|no estaba en la base/);
+});
+
+test('Preexistentes_SinBaseLegible_NoSeAcepta — sin una base que se pueda leer, todo cuenta como nuevo', () => {
+  const l = labConBase();
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), []), [{ rule: 'SEC-W2', count: 1 }]));
+  // una base que no existe en el repo: no hay contra qué comparar
+  l.setMarker({ baseSha: '0123456789abcdef0123456789abcdef01234567' });
+  const w = l.writeFindings([PRE('viejo.js', 2)]);
+  assert.equal(w.status, 0, out(w));
+  const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
+  assert.deepEqual(escrito.map((f) => [f.disposition, f.deuda || null]), [['open', null]]);
+  assert.match(out(w), /no pude (leer|comparar)[^\n]*base|base[^\n]*no/i);
 });
