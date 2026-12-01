@@ -1273,6 +1273,12 @@
       "requiere": []
     },
     {
+      "__nota": "Una carpeta de trabajo entera a la Papelera no escribe una constancia, aunque las traiga; escribir una constancia, o traer la copia a otro lado, sigue frenando.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-trash.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Nombrar un guion no es correrlo: la lista de archivos de un comando de sólo lectura de pipeline.js, o lo que lee un programa que sólo lee, no cuenta; el guion que corre sigue frenando, con cualquier envoltura, encadenado o en una variable.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-named-script.test.js",
@@ -1662,6 +1668,12 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/test-gate-scope.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "las lecturas de JSON de test-gate.sh juntadas en lib/gate-read.js: cada una da lo mismo que su node -e de antes.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/gate-read.test.js",
       "requiere": []
     },
     {
@@ -2825,6 +2837,12 @@
     {
       "raiz": "arnes",
       "ruta": "tests/test-run-isolation.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la copia del arnés para las pruebas (scripts/tests/lib/harness-copy.js): con molde y sin molde es la misma archivo por archivo, cada proceso recibe la suya, un cambio en el origen arma otra y un molde dañado no se entrega. Un arnés de juguete, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-copy.test.js",
       "requiere": []
     },
     {
@@ -5750,6 +5768,12 @@
       "__nota": "story 8.26, tanda F1 (T22, T56): el freno antes de publicar, en un empuje (scripts/hooks/public-push-guard.js). El freno corre COPIADO a un arnés de laboratorio —así la prueba decide si esa «máquina» tiene el perfil del equipo y dónde está la lista— contra repos de juguete con git; un repo desnudo local hace de público. Cada rojo (un término en el contenido, la ruta, el mensaje, la rama o una marca; un token; un correo que no es noreply; una ruta vedada; un objeto ilegible; el tope de tiempo) tiene su verde. La lista es inventada.",
       "raiz": "arnes",
       "ruta": "tests/public-push-guard.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el tope de cierres seguidos de los frenos del cierre del turno que no pueden leer su estado: retienen a lo sumo tres cierres y el siguiente deja cerrar, diciéndolo (8.159).",
+      "raiz": "arnes",
+      "ruta": "tests/stop-cap.test.js",
       "requiere": []
     },
     {

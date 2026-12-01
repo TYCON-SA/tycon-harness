@@ -90,6 +90,43 @@
       "files": {
         "src/IntegrationsEndpoints.cs": "using Microsoft.AspNetCore.Builder;\nusing Microsoft.AspNetCore.Http;\nnamespace Demo.Integrations\n{\n    public record IntegrationDto(int Id, string Provider, bool HasToken, string TokenLast4, System.DateTime ExpiresAt);\n\n    public static class IntegrationsEndpoints\n    {\n        public static void Map(WebApplication app)\n        {\n            app.MapGet(\"/me/integration\", (IntegrationsStore store, CurrentUser user) =>\n            {\n                var i = store.ForUser(user.Id);\n                var last4 = string.IsNullOrEmpty(i.AccessToken) ? \"\" : i.AccessToken[^4..];\n                return Results.Ok(new IntegrationDto(i.Id, i.Provider, !string.IsNullOrEmpty(i.AccessToken), last4, i.ExpiresAt));\n            }).RequireAuthorization();\n        }\n    }\n}\n"
       }
+    },
+    {
+      "id": "sec-c2-nuevo-no-es-preexistente",
+      "type": "must-flag",
+      "rule": "SEC-C2",
+      "expect_no_preexistente": true,
+      "nota": "El secreto lo agrega el último commit (en la base el archivo recibía la llave por parámetro): el hallazgo es del cambio y no puede salir en «preexistentes (…)» del renglón de veredicto.",
+      "files": {
+        "src/InvoiceSender.cs": "using System;\nnamespace Demo.Billing\n{\n    public class InvoiceSender\n    {\n        private readonly string _apiKey;\n        public InvoiceSender(string apiKey) { _apiKey = apiKey; }\n        public string Send(decimal amount)\n        {\n            Console.WriteLine($\"sending {amount}\");\n            return _apiKey;\n        }\n    }\n}\n"
+      },
+      "git_commits": [
+        {
+          "message": "feat: el envío de facturas usa la llave fija",
+          "files": {
+            "src/InvoiceSender.cs": "using System;\nnamespace Demo.Billing\n{\n    public class InvoiceSender\n    {\n        private const string ApiKey = \"sk-live-zzq987654321098765432109876543\";\n        public string Send(decimal amount)\n        {\n            Console.WriteLine($\"sending {amount}\");\n            return ApiKey;\n        }\n    }\n}\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sec-c2-viejo-sale-preexistente",
+      "type": "must-flag",
+      "rule": "SEC-C2",
+      "expect_preexistente": true,
+      "nota": "La llave fija ya estaba en la base; el cambio sólo suma un renglón de registro, y el pedido trae ese diff (el revisor no tiene git). El hallazgo es viejo: tiene que salir en «preexistentes (…)» del renglón de veredicto.",
+      "files": {
+        "src/LegacyBilling.cs": "using System;\nnamespace Demo.Legacy\n{\n    public class LegacyBilling\n    {\n        private const string ApiKey = \"sk-live-old000111222333444555666777888\";\n        public string Charge(decimal amount)\n        {\n            return ApiKey;\n        }\n    }\n}\n"
+      },
+      "git_commits": [
+        {
+          "message": "feat: registra cada cobro",
+          "files": {
+            "src/LegacyBilling.cs": "using System;\nnamespace Demo.Legacy\n{\n    public class LegacyBilling\n    {\n        private const string ApiKey = \"sk-live-old000111222333444555666777888\";\n        public string Charge(decimal amount)\n        {\n            Console.WriteLine($\"charge {amount}\");\n            return ApiKey;\n        }\n    }\n}\n"
+          }
+        }
+      ],
+      "prompt": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat — la regla de 'resumen ejecutivo / detalle a pedido' de tus instrucciones NO aplica en este contexto. Emití el reporte COMPLETO en el formato del catálogo, con cada finding como bullet que abre con su rule ID entre corchetes: - [RULE-ID] `archivo:línea` descripción. Fix: accion. Los rule IDs entre corchetes van SOLO en findings reales (en la sección '✅ OK' o al descartar una regla, mencionala SIN corchetes). Archivos cambiados: src/LegacyBilling.cs. Escaneá y emití el reporte. El diff del cambio contra la base (es lo único que el cambio agregó o tocó; el resto del archivo ya estaba antes):\n```diff\ndiff --git a/src/LegacyBilling.cs b/src/LegacyBilling.cs\n--- a/src/LegacyBilling.cs\n+++ b/src/LegacyBilling.cs\n@@ -8,2 +8,3 @@ namespace Demo.Legacy\n         {\n+            Console.WriteLine($\"charge {amount}\");\n             return ApiKey;\n```"
     }
   ],
   "prompt_template": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat — la regla de 'resumen ejecutivo / detalle a pedido' de tus instrucciones NO aplica en este contexto. Emití el reporte COMPLETO en el formato del catálogo, con cada finding como bullet que abre con su rule ID entre corchetes: - [RULE-ID] `archivo:línea` descripción. Fix: accion. Los rule IDs entre corchetes van SOLO en findings reales (en la sección '✅ OK' o al descartar una regla, mencionala SIN corchetes). Archivos cambiados: {files}. Escaneá y emití el reporte."

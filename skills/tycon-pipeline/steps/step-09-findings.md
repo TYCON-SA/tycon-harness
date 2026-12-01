@@ -200,6 +200,12 @@ stories sanas con hallazgos que eran del propio control.
   Tolera `ruleId`/`rule`/`summary` como alias; normaliza severity/disposition inválidos.
 - `disposition: fixed` = resuelto en esta corrida; `waived` = aceptado por el user / refutado; `deferred`
   = follow-up documentado; `open` = accionable sin resolver.
+- **Lo preexistente** (el revisor lo marcó en «preexistentes (…)» de su renglón: el cambio no lo introdujo) va
+  `"disposition": "deferred"` con `"deuda": "preexistente"`: a seguimiento, sin arreglarlo en esta story y sin otra
+  vuelta. `write-findings` lo coteja con lo que marcó el revisor de ese hallazgo (su `advisor`) y con el diff de la
+  historia desde la base de la corrida: lo anotado sin su marca, o que cae en lo que cambió la historia, queda `open` y
+  lo avisa (también si la base o el diff no se leen). Un crítico preexistente frena el cierre hasta que lo decide una
+  persona (`marker.js waive-critical`, o arreglarlo).
 - Escribe `<run-dir>/findings.json` (mismo dir que `step-06-consolidated-report.md`). Devuelve counts
   (critical/warning + por disposition). Un run con 0 findings igual escribe `[]` (el artefacto SIEMPRE existe).
 - **Enforcement**: «Preparar el pull request» corre `pipeline.js findings-status` como pre-condición (exit 3 si falta) — no
