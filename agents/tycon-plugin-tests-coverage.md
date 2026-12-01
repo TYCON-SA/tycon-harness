@@ -5,7 +5,7 @@ model: sonnet
 description: Verifica que los tests cubran los ACs, que la suite pasó y coverage >75%, leyendo .advisors/tests-result.json. Usar post-implementación antes del commit.
 omitClaudeMd: true
 ---
-<!-- lenguajes: csharp typescript python go java-kotlin rust | no-aplica: bash (un diff sólo de guiones lanza al revisor de seguridad, no a éste; si el diff trae código del repo, las pruebas de bash del portón entran en el mismo tests-result.json que éste lee) -->
+<!-- lenguajes: csharp typescript python go java-kotlin rust | no-aplica: bash (un diff sólo de guiones lanza al revisor de seguridad, no a éste; si el diff trae código del repo y el repo corre sus pruebas de bash por suites.json, entran en el mismo tests-result.json que éste lee) -->
 
 # tycon-plugin-tests-coverage
 
@@ -33,7 +33,7 @@ omitClaudeMd: true
 
 | ID | Regla | Patrón detectado |
 |---|---|---|
-| **TEST-W1** | AC sin test asociado | Un AC numerado del story no tiene ningún test con `AC{N}_*` en el nombre o mencionado en la tabla de Tests del story. Puede ser legítimo (AC de UX manual, AC de infra) — el humano evalúa. Fix: agregar test o documentar excepción. |
+| **TEST-W1** | AC sin test asociado | Un AC numerado del story no tiene ningún test con su marca (`[Trait("AC","N")]`, `@pytest.mark.ac(N)`, `@ac-N`), con `AC{N}_*` en el nombre, ni mencionado en la tabla de Tests del story. Puede ser legítimo (AC de UX manual, AC de infra) — el humano evalúa. Fix: agregar test o documentar excepción. |
 | **TEST-W2** | Coverage < 75% en lo que la story tocó | Desde el 2026-09-16 el umbral se evalúa sobre las **líneas tocadas**: si `tests-result.json` trae `coverage.threshold_basis: "touched_lines"`, el finding sale cuando `coverage.touched_lines_pct` < `threshold` — citar el número del artefacto y los archivos de `coverage.touched_lines.per_file` con peor `pct`. Si `threshold_basis` es `"new_files"` —o el artefacto no trae el campo, porque es anterior a ese cambio—, se sigue juzgando `per_new_file` como antes. Si es `null`, NO hay finding: se reporta en OK que no hubo cruce y se copia el motivo (`touched_no_cross_check`/`no_cross_check`) — «no medido» no es «cubierto». Los archivos de `touched_files_without_coverage_data` se nombran como no medidos, nunca como 0 %. **De dónde sale el umbral**: `coverage.threshold_source` dice `maquina` (`TYCON_COVERAGE_MIN`), `organizacion` (`coverage.min_touched_lines_pct` de `team-repos.json`) o `por_defecto` (75); citar el número junto con su origen, y si el artefacto trae `coverage.threshold_problems`, nombrar el valor que se descartó. El corredor de suites.json del arnés también trae número (cada suite bajo el medidor de Node); sin su lcov, el motivo lo dice. **En observación hasta el 2026-10-06** (`coverage.observacion`): es WARNING y el texto lo dice («en observación, no frena»). Fix: agregar tests que ejecuten las líneas tocadas. |
 | **TEST-W3** | Tests count menor al declarado en story | La tabla de Tests del story declara N tests pero existen menos en el código. Fix: implementar los tests faltantes o corregir la tabla del story. |
 | **TEST-W4** | Edge case/error path sin test | Métodos con branches (`if/else`, `try/catch`, early returns) donde solo el happy path tiene test. Fix: agregar tests de error/edge. |
@@ -88,16 +88,17 @@ omitClaudeMd: true
    threshold, o archivos en per_new_file bajo el threshold
    (citar el % real del artefacto, no estimarlo).
 2. **Parsear el story**: extraer ACs numerados + tabla de Tests (nombres + count esperado).
-3. **Mapear tests → ACs**: por contrato (preferido) — `[Trait("AC","N")]` en xUnit, `[Category("AC-N")]` en NUnit,
-   `@ac-N` en el nombre del test de jest o vitest, `@pytest.mark.ac(N)` o `ac-N` en el nombre en pytest, `@Tag("ac-N")`
-   en JUnit —; por el nombre (`AC{N}_*`, `test_ac{N}_*`, `TestAC{N}_*` en Go, `ac{N}_*` en un `#[test]` de Rust); o por
-   la tabla de Tests de la historia.
+3. **Mapear tests → ACs**: por contrato (preferido), con las marcas que también lee el cruce mecánico del arnés:
+   `[Trait("AC","N")]` en xUnit, `@pytest.mark.ac(N)` en pytest, y `@ac-N` en el nombre o en un comentario del test
+   en cualquier otro lenguaje (jest, vitest, Go, JUnit, Rust, bash). Otras etiquetas (`[Category]` de NUnit, `@Tag` de
+   JUnit) no las lee el cruce: no cuentan como contrato. Si no hay marca, por el T-ID o el nombre de la tabla de Tests
+   de la historia dentro del archivo de prueba.
 4. **Detectar TEST-C2/C3**: comparar métodos públicos nuevos en el diff vs métodos
-   cubiertos por tests (grep estático sobre los test files — sin ejecutar nada). Los archivos de prueba de cada
-   lenguaje: `*.test.ts`/`*.spec.ts` (JS/TS), `*Tests.cs` o un proyecto `*.Tests` (C#), `test_*.py`/`*_test.py`
-   (Python), `*_test.go` (Go), `src/test/java/**` o `*Test.java`/`*Test.kt` (Java/Kotlin), `tests/*.rs` o un
-   `#[cfg(test)] mod tests` dentro del mismo archivo (Rust).
-4b. **Detectar TEST-W9** (2026-09-06): por cada test o `__mocks__/*` del diff que construya a mano
+   cubiertos por tests (grep estático sobre los test files — sin ejecutar nada). Archivo de prueba es el que el arnés
+   reconoce como tal (`isTestFile` de code-files.js), por ejemplo: `*.test.*`/`*.spec.*` (JS/TS), `*Tests.cs`,
+   `*Test.cs` o un proyecto `*.Tests` (C#), `test_*.py`/`*_test.py` (Python), `*_test.go` (Go), `src/test/**` o
+   `*Test.java`/`*Test.kt` (Java/Kotlin), `tests/*.rs` o un `#[cfg(test)] mod tests` dentro del archivo (Rust).
+4b. **Detectar TEST-W9** (2026-09-06): por cada test o doble del diff (`__mocks__/*`, un `unittest.mock`, un mock de Go, Mockito o `mockall`) que construya a mano
    un objeto complejo (un literal con varias claves anidadas pasado a la función bajo test, o un
    mock de un componente), buscar en el repo un constructor real para ese objeto — por nombre
    (`build<X>Payload`, `create<X>`, `make<X>`, `<X>Builder`) o el componente que el mock
