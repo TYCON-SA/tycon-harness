@@ -789,7 +789,8 @@ open('$1', 'w', encoding='utf-8').write(json.dumps(d, indent=2))
 
 # ── T3 · CostoRevisores_DetalleYResumenPorFase ─────────────────────────────────────────────
 # Mutación que lo pone en rojo: fase por la vuelta sin mirar «otra story» (v3 cae en re-loop), el veredicto
-# del traspaso leído del aviso (v2 sale sin_veredicto), o los campos nuevos también en otros revisores.
+# del traspaso leído del aviso (v2 sale sin_veredicto), un revisor de código sin su veredicto (ART-VERIF-01), o el
+# campo del validador `sobre_otra_story` también en otro revisor.
 S=sesion-73-t3
 jsonl "${RUNS}/${S}.jsonl" <<PY
 ${LADRILLOS}
@@ -824,11 +825,11 @@ volcado73 "${H73}/t3.json" "${S}" '{"spawns": 5, "iteraciones": 2}'
 correr --run "${H73}/t3.json" "${COMUNES[@]}" --json
 det="$(leer "${H73}/t3.json" "[[x.get('vuelta'), x.get('veredicto'), x.get('veredicto_reglas'), x.get('veredicto_bloquea'), x.get('sobre_otra_story')] for x in r['detalle'] if x['tipo']=='tycon-story-validator']")"
 det_esp='[[0, "limpio", [], false, false], [1, "hallazgos", ["VAL-W15"], false, null], [2, "limpio", [], false, false], [2, "hallazgos", ["VAL-C8"], true, true]]'
-otro="$(leer "${H73}/t3.json" "sorted(k for x in r['detalle'] if x['tipo']!='tycon-story-validator' for k in x if k.startswith('veredicto') or k=='sobre_otra_story')")"
+otro="$(leer "${H73}/t3.json" "[[x.get('veredicto'), x.get('veredicto_reglas'), x.get('veredicto_hallazgos'), x.get('veredicto_bloquea'), x.get('veredicto_resueltos'), 'sobre_otra_story' in x] for x in r['detalle'] if x['tipo']!='tycon-story-validator']")"
 fases="$(leer "${H73}/t3.json" "[r.get('validador',{}).get('estado'), r.get('validador',{}).get('lanzamientos')] + [[f, r['validador']['por_fase'][f]] for f in ['antes-de-implementar','vuelta-1','re-loop','sin-vuelta','otra-story']]")"
 fases_esp='["medido", 4, ["antes-de-implementar", {"lanzamientos": 1, "limpio": 1, "hallazgos": 0, "inconsistente": 0, "sin_veredicto": 0, "no_medido": 0}], ["vuelta-1", {"lanzamientos": 1, "limpio": 0, "hallazgos": 1, "inconsistente": 0, "sin_veredicto": 0, "no_medido": 0}], ["re-loop", {"lanzamientos": 1, "limpio": 1, "hallazgos": 0, "inconsistente": 0, "sin_veredicto": 0, "no_medido": 0}], ["sin-vuelta", {"lanzamientos": 0, "limpio": 0, "hallazgos": 0, "inconsistente": 0, "sin_veredicto": 0, "no_medido": 0}], ["otra-story", {"lanzamientos": 1, "limpio": 0, "hallazgos": 1, "inconsistente": 0, "sin_veredicto": 0, "no_medido": 0}]]'
-if [ "${RC}" -eq 0 ] && [ "${det}" = "${det_esp}" ] && [ "${otro}" = "[]" ] && [ "${fases}" = "${fases_esp}" ]; then
-  ok "7.3-T3 · CostoRevisores_DetalleYResumenPorFase — veredicto por lanzamiento (traspaso y encolada incluidos), otra story aparte, y el resto de los revisores sin campos nuevos"
+if [ "${RC}" -eq 0 ] && [ "${det}" = "${det_esp}" ] && [ "${otro}" = '[["limpio", [], 0, false, [], false]]' ] && [ "${fases}" = "${fases_esp}" ]; then
+  ok "7.3-T3 · CostoRevisores_DetalleYResumenPorFase — veredicto por lanzamiento (traspaso y encolada incluidos), otra story aparte, y el de los revisores de código, sin el campo de otra story"
 else
   bad "7.3-T3 · detalle y resumen por fase" "rc=${RC} det=${det} otro=${otro} fases=${fases} · ${OUT}"
 fi

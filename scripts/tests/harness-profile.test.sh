@@ -381,13 +381,15 @@ if corre T40; then
     #   production-notice.js — el aviso del freno, que pasó a su nombre en inglés
     #   safety-guard-pre.sh mira también Monitor — el freno de comandos cubre los comandos que vigilan
     #   on-advisor-run.js también en PostToolUse — anota los críticos del revisor cuando termina
+    #   on-bash-write-gate.js mira también Monitor — el freno de escrituras por consola cubre el comando que vigila
     # «ruta-vieja>ruta-nueva»: el hook renombrado · «ruta@matcher»: el matcher de hoy de ese hook · «ruta+Evento@matcher»:
     # el hook se registra también en ese evento, y al settings viejo le suma esa entrada.
     # El nombre viejo se arma en dos partes: escrito entero, el control de nombres viejos lo cuenta como una mención.
     OLD_NOTICE="scripts/hooks/produc""cion-notice.js"
     T40_CHANGED=("${OLD_NOTICE}>scripts/hooks/production-notice.js"
       "scripts/hooks/safety-guard-pre.sh@Bash|PowerShell|Monitor"
-      "tycon-pipeline/scripts/on-advisor-run.js+PostToolUse@Task|Agent")
+      "tycon-pipeline/scripts/on-advisor-run.js+PostToolUse@Task|Agent"
+      "tycon-pipeline/scripts/on-bash-write-gate.js@Bash|PowerShell|Monitor")
     t40_changed() { # t40_changed <salida> <faltantes> <cambios...> → el settings de antes con los cambios declarados
       local out="$1" faltan="$2"; shift 2
       python3 - "$T/t40/old/.claude/settings.json" "$OLD" "$TREE" "$out" "$faltan" "$@" <<'PY'
@@ -502,20 +504,26 @@ PY
     #   scripts/hooks/session-collision-guard.js — el aviso de llegada de otra sesión viva, que ahora va siempre
     #   scripts/hooks/agile-pass-turn.js — un pase lanzado sin el pipeline se frena si no tiene el turno de tarea pesada
     #   scripts/hooks/provider-retry.js — la sesión se reanuda sola cuando el proveedor corta el turno
+    #   tycon-pipeline/scripts/on-advisor-cap.js — el tope de vueltas de revisores, antes de lanzar uno
+    #   scripts/hooks/coordination-tasks-watch.js — despierta a la coordinadora cuando cambia su archivo de tareas (al
+    #     arrancar y al cerrar el turno: dos veces)
+    #   tycon-pipeline/scripts/on-bash-write-after.js — mira después de un comando lo que escribió en lo protegido (8.320; antes,
+    #     después y tras una falla: tres veces)
     # «ruta=N»: registrado N veces (un hook en varios eventos); sin «=N», una.
     T40_ADDED=(scripts/hooks/public-push-guard.js scripts/hooks/owner-email-notice.js scripts/hooks/wait-notice.js=6
       scripts/hooks/session-collision-guard.js
       scripts/hooks/worktree-sweep.js scripts/hooks/unclosed-runs-notice.js scripts/hooks/deprecated-read-notice.js
       scripts/hooks/deprecated-session-notice.js scripts/hooks/extension-notices.js=3 scripts/hooks/guard-update-notice.js
       scripts/hooks/dev-behind-main-notice.js scripts/hooks/stuck-pr-notice.js scripts/hooks/coordination-notice.js=2
-      scripts/hooks/why-blocked-notice.js scripts/hooks/session-state.js=9 scripts/hooks/owner-approval-record.js=2
+      scripts/hooks/why-blocked-notice.js scripts/hooks/session-state.js=9 scripts/hooks/owner-approval-record.js=3
       scripts/hooks/context-size-notice.js=2 scripts/hooks/session-cap-guard.js scripts/hooks/coordination-fill-gate.js scripts/hooks/permission-relay.js scripts/hooks/office-link-start.js=2
       scripts/hooks/cover-secrets.js
       scripts/hooks/office-message-rule.js scripts/hooks/office-inbox-watch.js=2
       scripts/hooks/background-question-guard.js=3 scripts/hooks/finished-open-notice.js scripts/hooks/guard-auto-update.js
       scripts/hooks/hook-failures-notice.js tycon-pipeline/scripts/on-advisor-done.js
       scripts/hooks/temp-sweep.js scripts/hooks/agile-pass-turn.js scripts/hooks/provider-retry.js
-      scripts/hooks/disk-notice.js)
+      scripts/hooks/disk-notice.js tycon-pipeline/scripts/on-bash-write-after.js=3
+      tycon-pipeline/scripts/on-advisor-cap.js scripts/hooks/coordination-tasks-watch.js=2)
     t40_apart() { # t40_apart <settings> <salida> → aparta los declarados del settings (lo reescribe); en <salida>, los que no están UNA vez
       rm -f "$2"
       python3 - "$1" "$2" "${T40_ADDED[@]}" <<'PY'
