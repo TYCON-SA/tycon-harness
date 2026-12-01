@@ -843,7 +843,7 @@ letter, with «Sí, aprobar» and «No».
   `negado-de-fondo`. That happens with no answer within `coordination.permission_wait_minutes` (10 with no value, from 1
   to 30), if the coordinator dies or stops being the designated one while it waits, and when the request is not carried:
   another mode (auto, no permissions, accept edits, plan), no confirmed and alive coordinator, no `owner-wait`, the list
-  off, a PowerShell command on Windows, or a request that cannot be shown whole (over 1500 characters, characters that
+  off, a PowerShell command on Windows, or a request that cannot be shown whole (over 4000 characters, characters that
   are not seen or look blank, a line break in a path or an address, data the box does not show). A late click approves
   nothing.
 - **The usual window comes** only where someone can answer it or the hook does not act: an open tab, the coordinator
