@@ -119,6 +119,12 @@ por comprobado, y cuesta otra vuelta o la exención del dueño:
 Veredicto: hallazgos (LLMCOST-C1) · bloquea: sí · resueltos (LLMCOST-C1, LLMCOST-C2)
 Veredicto: limpio · resueltos (LLMCOST-C1)
 ```
+Si un hallazgo ya estaba antes del cambio (el diff no lo introdujo), sumá al renglón su regla en
+«preexistentes (…)», una vez por hallazgo: va a seguimiento y no abre otra vuelta.
+Ante la duda, no es preexistente. En el detalle, marcalo «preexistente»:
+```text
+Veredicto: hallazgos (LLMCOST-C1) · bloquea: no · preexistentes (LLMCOST-C1)
+```
 
 Lo lee el arnés: anota cada regla crítica con cuántas veces la reportaste, y no deja cerrar la historia si los hallazgos
 anotados son menos. Sin el renglón, tu reporte queda como no leído y la historia no cierra. No lo escribas a un archivo:

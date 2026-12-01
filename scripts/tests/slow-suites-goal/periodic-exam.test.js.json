@@ -1,0 +1,27 @@
+[
+  {
+    "archivo": "scripts/tests/periodic-exam.test.js",
+    "antes_s": 131,
+    "meta_s": 66,
+    "despues_s": 84,
+    "medida": "sola, con casa de prueba y el turno de tarea pesada, dos corridas: antes 127 y 131 s (carga 11,6 y 9,8), después 74 y 84 s (carga 4,1 y 9,9). Se compara la de carga parecida",
+    "cambio": "el repo de cada banco (88 bancos, ~8 procesos de git cada uno) se arma una vez y se copia; cada ejecutable falso se escribe una vez y cada caso recibe un enlace duro con su nombre: en macOS la primera ejecución de un archivo recién escrito cuesta ~250 ms. Los 107 casos y lo que afirman no cambiaron. Lo que queda es el examen de verdad (73 corridas, ~15 llamadas a git cada una) y la ventana del candado, que se mide con un corredor lento a propósito",
+    "rompi": "(1) tomarCandado siempre gana; (2) la copia del banco sigue empujando al remoto de la plantilla",
+    "caso_rojo": "(1) «T58 cinco ejecuciones a la vez, tres tandas: arranca UNA y sólo una», «T39 el candado se toma ANTES de la sonda: dos ejecuciones simultáneas, una sola arranca», T41, T44 y T57; (2) «T40 si el resultado no llegó a viajar, la propia máquina se entera», T10, T74, T75, T76, T79 y dos más (8 casos)",
+    "excepcion": "No llega a la meta (84 s contra 66): lo que queda es el examen de verdad (73 corridas, ~15 llamadas a git cada una) y la ventana del candado, que se mide con un corredor lento a propósito; bajarlo es cambiar qué prueba. Aceptada por el dueño el 30/11 (vía la coordinadora).",
+    "casos_renombrados": [
+      {
+        "antes": "T9 staging_selectivo: con el árbol sucio, sólo entra el reporte",
+        "ahora": "T9 staging_selectivo: con el árbol sucio, el clon no se toca y viaja sólo el reporte",
+        "historia": "8.312",
+        "motivo": "los resultados de la noche viajan por la rama night-results sin tocar el clon (3475d343b, 19/11): el caso afirma eso"
+      },
+      {
+        "antes": "T10b el push usa la rama actual, no la rama por defecto del remoto",
+        "ahora": "T10b con el clon en otra rama, viaja a la rama de resultados y la rama del clon no se empuja",
+        "historia": "8.312",
+        "motivo": "lo mismo (3475d343b, 19/11): el resultado ya no se empuja a la rama del clon"
+      }
+    ]
+  }
+]

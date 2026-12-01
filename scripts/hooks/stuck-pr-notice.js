@@ -66,6 +66,10 @@
 // repo sin análisis o una plataforma sin la operación se callan; una lectura que falló es «no medido», y sin foto de las
 // últimas 24 h también.
 //
+// EL CUIDADOR DE PEDIDOS (scripts/tools/pr-keeper.js): con uno vivo en la máquina, la lectura de fondo la hace él en cada
+// vuelta. El arranque y el turno de la coordinadora leen su foto de hoy sin salir a la red ni lanzar otra lectura, y el
+// arranque dice de hace cuánto es si pasó de 10 minutos. Sin cuidador vivo, todo sigue como arriba.
+//
 // Nunca rompe el arranque: sale 0 siempre.
 // Variables: TYCON_STUCK_PR_HOURS (1), TYCON_GREEN_IDLE_MIN (10). Off: TYCON_STUCK_PR_NOTICE=0.
 const fs = require('fs');
@@ -188,13 +192,15 @@ function guardarMotivos(dir, repos, leidas, motivos, ahora) {
  * lee con el tope; una lectura incompleta no se guarda como foto (la guarda la lectura de fondo) y devuelve la foto
  * anterior, si la hay, para lo que no llegó: `{ leidas, incompleta, anterior }`.
  */
-async function lecturas(repos, tree, dir, ahora, leerAhora = (rs) => leer(rs, tree, TOPE_MS)) {
+async function lecturas(repos, tree, dir, ahora, leerAhora = (rs) => leer(rs, tree, TOPE_MS), { cuidador = false } = {}) {
   const claves = repos.map(claveDe);
   const foto = leerJson(fotoDe(dir));
   const deEstos = Boolean(foto && foto.lecturas && JSON.stringify(foto.repos) === JSON.stringify(claves));
   if (deEstos) {
     const edad = ahora - Date.parse(foto.at);
     if (edad >= 0 && edad < FOTO_MS) return { leidas: foto.lecturas, incompleta: false, anterior: null };
+    // con el cuidador vivo, su foto de hoy sin salir a la red: la próxima vuelta la renueva
+    if (cuidador && edad >= 0 && edad < 24 * HORA_MS) return { leidas: foto.lecturas, incompleta: false, anterior: null, deHace: edad };
   }
   const leidas = await leerAhora(repos);
   const incompleta = Object.values(leidas).some(lecturaIncompleta);
@@ -223,8 +229,15 @@ function conLaFotoAnterior(repos, leidas, anterior, ahora) {
   return { leidas, fotoVieja, lecturaDeHace };
 }
 
-/** Lanza la lectura de fondo, salvo que ya haya una corriendo. Devuelve si quedó una corriendo. */
+// EL CUIDADOR DE PEDIDOS (scripts/tools/pr-keeper.js): con uno vivo en la máquina, él hace esta misma lectura cada
+// vuelta y deja la foto; ni el arranque ni la coordinadora salen a la red ni lanzan la suya.
+function cuidadorVivo(home) {
+  try { return require(path.join(ROOT, 'scripts', 'tools', 'pr-keeper.js')).alive({ home: home || os.homedir() }); } catch { return null; }
+}
+
+/** Lanza la lectura de fondo, salvo que ya haya una corriendo o la haga el cuidador. Devuelve si quedó una corriendo. */
 function lanzarRefresco(tree, dir, home) {
+  if (cuidadorVivo(home)) return true;
   const candado = leerJson(candadoDe(dir));
   if (candado && Date.now() - Date.parse(candado.at) < refrescoMs() + 30000) return true;
   try {
@@ -373,8 +386,8 @@ function leerPropios({ repos = [], ahora = Date.now(), env = process.env, plataf
 }
 
 /** La lectura de fondo: sin el apuro del arranque, deja la foto entera para el próximo. */
-async function refrescar(tree) {
-  const dir = stateDirOf(os.homedir());
+async function refrescar(tree, home = os.homedir()) {
+  const dir = stateDirOf(home);
   try {
     const declarados = reposDelArnes(tree);
     if (declarados.problema || !declarados.repos.length) return;
@@ -781,7 +794,7 @@ async function main() {
   const ahora = Date.now();
   const dir = stateDirOf(os.homedir());
   const motivos = leerMotivos(dir);
-  const { leidas, incompleta, anterior } = await lecturas(declarados.repos, tree, dir, ahora);
+  const { leidas, incompleta, anterior, deHace } = await lecturas(declarados.repos, tree, dir, ahora, undefined, { cuidador: Boolean(cuidadorVivo()) });
   // lo que no llegó a leerse sigue de fondo; mientras tanto vale la foto anterior, con su edad, si tiene esa lectura
   const deFondo = incompleta && lanzarRefresco(tree, dir);
   const { fotoVieja, lecturaDeHace } = conLaFotoAnterior(declarados.repos, leidas, anterior, ahora);
@@ -846,6 +859,7 @@ async function main() {
   try { escribirJson(estadoArchivo, estado); } catch { sinGuardar = true; }
 
   if (sinMedir.length) console.log(`pedidos trabados: no medido (${sinMedir.join(' · ')})`);
+  if (deHace) console.log(`pedidos trabados: con la lectura del cuidador de hace ${haceDe(deHace)}`);
   if (fotoVieja) console.log(`pedidos trabados: con la foto de hace ${haceDe(ahora - Date.parse(fotoVieja))} (la lectura de ahora no llegó a tiempo y sigue de fondo)`);
   // sin el estado guardado, el reloj vuelve a cero en cada arranque y nunca avisaría: se dice
   if (sinGuardar) console.log('pedidos trabados: no pude guardar desde cuándo está cada pedido (el reloj vuelve a cero)');
@@ -866,7 +880,7 @@ async function main() {
 
 // Si algo falla después de saber que el repo aplica, se dice; antes, se calla. El arranque nunca se rompe.
 let aplica = false;
-module.exports = { lecturaIncompleta, lecturas, conLaFotoAnterior, verdesSinEntrar, analisisNoVerde, reglaSinAnalisis, coordinatorLines, comandoParaEncolar, leerPropios, llamadaDe, salidaDe, paraReencolar, reencolar, reencolarLosListos };
+module.exports = { reposDelArnes, refrescar, lecturaIncompleta, lecturas, conLaFotoAnterior, verdesSinEntrar, analisisNoVerde, reglaSinAnalisis, coordinatorLines, comandoParaEncolar, leerPropios, llamadaDe, salidaDe, paraReencolar, reencolar, reencolarLosListos };
 if (require.main !== module) { /* lo usa la coordinadora: no corre el arranque */ } else if (process.argv[2] === '--refresh') {
   refrescar(path.resolve(process.argv[3] || ROOT)).catch(() => { /* la próxima lo intenta otra vez */ }).finally(() => process.exit(0));
 } else main().catch((e) => {

@@ -50,20 +50,30 @@ const hashOf = (text) => crypto.createHash('sha256').update(String(text || '')).
 
 // la parte del renglón de veredicto con lo que el revisor confirma resuelto de su vuelta anterior: «· resueltos (SPEC-C3)»
 const RE_RESOLVED = /·\s*resueltos\s*\(([^)]*)\)/i;
-const RE_RESOLVED_OPEN = /·\s*resueltos\s*\(/i;
-const RE_CODE_EXACT = new RegExp(`^${CODE}$`);
+// la parte con lo que el revisor marca preexistente, lo que el cambio no introdujo: «· preexistentes (SEC-C1, SEC-W2)».
+// Lleva críticos y avisos, la regla una vez por hallazgo, y cada uno también figura en «hallazgos (…)»
+const RE_PREEXISTING = /·\s*preexistentes\s*\(([^)]*)\)/i;
+// una lista del final del renglón que se abre: la última «resueltos (» o «preexistentes (»
+const RE_LIST_OPEN = /·\s*(?:resueltos|preexistentes)\s*\(/gi;
+// un código de regla, crítico o aviso
+const CODE_ANY = '[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*-[CW]\\d+(?:\\.\\d+)?[a-z]?';
+const RE_CODE_EXACT = new RegExp(`^${CODE_ANY}$`);
+const RE_LOOSE_ANY = new RegExp(`(?:^|[^\\w-])(${CODE_ANY})(?![\\w.-]*\\w)`, 'g');
 
-/** ¿El texto son sólo códigos críticos separados por comas o espacios? Palabra por palabra: sin vueltas atrás. */
+/** ¿El texto son sólo códigos de regla separados por comas o espacios? Palabra por palabra: sin vueltas atrás. */
 function onlyCodes(text, { empty }) {
   const words = String(text).split(/[\s,]+/).filter(Boolean);
   return words.length ? words.every((w) => RE_CODE_EXACT.test(w)) : empty;
 }
 
-/** ¿El renglón tiene una lista «resueltos (» abierta y sin nada más que códigos hasta acá? */
+/** ¿El renglón termina con una lista «resueltos (» o «preexistentes (» abierta y sin nada más que códigos hasta acá? */
 function resolvedListOpen(line) {
-  const m = RE_RESOLVED_OPEN.exec(line);
-  if (!m) return false;
-  const rest = line.slice(m.index + m[0].length);
+  let m;
+  let ultima = null;
+  RE_LIST_OPEN.lastIndex = 0;
+  while ((m = RE_LIST_OPEN.exec(line))) ultima = m;
+  if (!ultima) return false;
+  const rest = line.slice(ultima.index + ultima[0].length);
   return !rest.includes(')') && onlyCodes(rest, { empty: true });
 }
 
@@ -114,6 +124,22 @@ function verdictLines(text) {
 }
 
 /**
+ * Lo que el revisor marca preexistente: `[{ rule, count }]` (críticos y avisos), de la parte «preexistentes (…)» del último
+ * renglón de veredicto. Sólo cuenta ahí: en otro renglón es prosa.
+ */
+function extractPreexisting(text) {
+  const todos = verdictLines(text);
+  const ultimo = todos.length ? todos[todos.length - 1].line : '';
+  const m = RE_PREEXISTING.exec(ultimo);
+  if (!m) return [];
+  const here = new Map();
+  RE_LOOSE_ANY.lastIndex = 0;
+  let c;
+  while ((c = RE_LOOSE_ANY.exec(m[1]))) here.set(c[1], (here.get(c[1]) || 0) + 1);
+  return [...here].map(([rule, count]) => ({ rule, count }));
+}
+
+/**
  * Lo que el revisor confirma resuelto de su vuelta anterior: `[{ rule, count }]`, de la parte «resueltos (…)» del último renglón
  * de veredicto. Sólo cuenta ahí: en otro renglón es prosa.
  */
@@ -137,7 +163,16 @@ function extractCriticals(text) {
   for (const v of verdictLines(text)) {
     // un veredicto partido en varios renglones sigue hasta el paréntesis que lo cierra; lo que confirma resuelto no es
     // un hallazgo
-    for (const [rule, n] of codesIn(v.line.replace(RE_RESOLVED, ''))) counts.set(rule, Math.max(counts.get(rule) || 0, n));
+    // un crítico preexistente sigue siendo un crítico: cuenta lo que dice «hallazgos (…)» o lo que dice «preexistentes (…)»,
+    // lo que sea mayor, sin sumar las dos partes (el mismo hallazgo va en las dos). Si sólo lo nombra la parte de
+    // preexistentes («Veredicto: limpio · preexistentes (SEC-C1)»), igual queda anotado y pide su decisión
+    const pre = RE_PREEXISTING.exec(v.line);
+    const enPre = pre ? codesIn(pre[1]) : new Map();
+    const enHallazgos = codesIn(v.line.replace(RE_RESOLVED, '').replace(RE_PREEXISTING, ''));
+    for (const rule of new Set([...enHallazgos.keys(), ...enPre.keys()])) {
+      const n = Math.max(enHallazgos.get(rule) || 0, enPre.get(rule) || 0);
+      counts.set(rule, Math.max(counts.get(rule) || 0, n));
+    }
     for (let k = v.i; k <= v.j; k++) tapados.add(k);
   }
   for (let i = 0; i < lines.length; i++) {
@@ -239,6 +274,8 @@ function recordReport(o) {
     criticals: extractCriticals(o.text),
     // lo que confirma resuelto de su vuelta anterior (fila 55): sólo si lo dice
     ...(extractResolved(o.text).length ? { resolved: extractResolved(o.text) } : {}),
+    // lo que marca preexistente: va a seguimiento, sin otra vuelta (write-findings lo coteja)
+    ...(extractPreexisting(o.text).length ? { preexisting: extractPreexisting(o.text) } : {}),
   });
 }
 
@@ -586,7 +623,7 @@ function checkRun(o) {
   const all = readAll(o.stateDir);
   if (all.error) return { error: all.error, sinRegistro: false, problemas: [] };
   const lines = linesOfRun(all.lines, { story: o.story, since: o.since, run: o.run, sessionKeys: o.sessionKeys });
-  const r = { ...cross({ ...o, lines }), unreadable: all.unreadable };
+  const r = { ...cross({ ...o, lines }), unreadable: all.unreadable, lines };
   // un registro con renglones y ninguno legible de esta corrida no es una corrida de antes del control: no sé qué
   // reportaron los revisores
   if (!lines.length && all.unreadable) {
@@ -617,6 +654,44 @@ function checkRun(o) {
     }
   }
   return r;
+}
+
+/**
+ * Lo que findings.json anota como preexistente (`deuda: preexistente`, diferido) contra lo que marcaron los revisores. La
+ * etiqueta la pone el revisor, no quien arregla, y vale sólo para los hallazgos de ese revisor: por revisor y regla, valen
+ * tantos como marcó en su último reporte legible. El hallazgo dice de qué revisor es (`advisor`); la marca de otro revisor
+ * sobre la misma regla no lo cubre. Los de más, los que su revisor no marcó y los que no dicen de quién son quedan `open`
+ * y sin la etiqueta. Sin renglones de la corrida no hay con qué cotejar: ninguno vale. `{ records, preexistentes,
+ * sinRespaldo }`; no toca el arreglo que recibe.
+ */
+function aplicarPreexistentes(records, lines) {
+  const reports = (lines || []).filter((l) => l && l.kind === 'report');
+  // la clave es el revisor y la regla: la marca de un revisor no respalda el hallazgo de otro
+  const clave = (advisor, rule) => `${advisor}\u0000${rule}`;
+  const marcados = new Map();
+  for (const a of new Set(reports.map((r) => r.advisor))) {
+    const ordenados = porVuelta(reports.filter((r) => r.advisor === a));
+    const ultimo = ordenados[ordenados.length - 1];
+    for (const p of (ultimo && Array.isArray(ultimo.preexisting) ? ultimo.preexisting : [])) {
+      if (p && p.rule && Number.isInteger(p.count) && p.count > 0) marcados.set(clave(a, p.rule), p.count);
+    }
+  }
+  const usados = new Map();
+  const preexistentes = [];
+  const sinRespaldo = [];
+  const out = (records || []).map((f) => {
+    if (!f || f.deuda !== 'preexistente') return f;
+    const advisor = String(f.advisor || '').trim();
+    const k = clave(advisor, ruleOf(f));
+    const n = (usados.get(k) || 0) + 1;
+    if (advisor && n <= (marcados.get(k) || 0)) { usados.set(k, n); preexistentes.push(f); return f; }
+    const { deuda, ...resto } = f; // eslint-disable-line no-unused-vars
+    const abierto = { ...resto, disposition: 'open' };
+    sinRespaldo.push(abierto);
+    return abierto;
+  });
+  const critico = (f) => sevOf(f) === 'CRITICAL';
+  return { records: out, preexistentes: [...preexistentes.filter(critico), ...preexistentes.filter((f) => !critico(f))], sinRespaldo };
 }
 
 /** El nombre con que se exime un registro ilegible, en lugar del revisor. */
@@ -659,7 +734,7 @@ function spawnsOf(stateDir, { story, since, run, sessionKeys }) {
 }
 
 module.exports = {
-  DIR, NO_REPORT_RULE, NO_REGISTRY_NOTE, VERDICT_REQUEST, registryDir, registryFile, hashOf, extractCriticals, extractResolved, unreadableReason,
-  recordLaunched, recordLaunchAgent, recordReport, recordVerdictRetry, yaSePidio, readSession, readAll, linesOfRun, launchFor, cross, porConfirmar, checkRun, renglones, waiverFor,
+  DIR, NO_REPORT_RULE, NO_REGISTRY_NOTE, VERDICT_REQUEST, registryDir, registryFile, hashOf, extractCriticals, extractResolved, extractPreexisting, unreadableReason,
+  recordLaunched, recordLaunchAgent, recordReport, recordVerdictRetry, yaSePidio, readSession, readAll, linesOfRun, launchFor, cross, porConfirmar, checkRun, aplicarPreexistentes, renglones, waiverFor,
   spawnsOf, UNREADABLE_REGISTRY, readSessionStrict, esDeLaCorrida, corridaDelMarcador,
 };
