@@ -2,7 +2,7 @@
 'use strict';
 /*
  * site-guide-captures.js — saca las capturas de la guía del sitio (guides/organization-site.md) del sitio
- * corriendo. Vive fuera de scripts/site/ a propósito: esa carpeta es lo que viaja en la imagen del sitio, y no nombra
+ * corriendo. Vive fuera de la carpeta del sitio a propósito: esa carpeta es lo que viaja en la imagen del sitio, y no nombra
  * ninguna nube ni valores de una organización; este guion arma un laboratorio con todo eso.
  *
  * Levanta el sitio REAL en esta máquina, con todo lo que trae la imagen: el servidor (server.js), sus fuentes (sources.js,

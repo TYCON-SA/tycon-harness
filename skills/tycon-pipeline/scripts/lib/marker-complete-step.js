@@ -982,6 +982,12 @@ function cmdCompleteStep(nRaw, flags) {
         const pl = require('../pipeline.js');
         const runDir = storyAbs ? pl.resolveRunDir(codeRepo, String(marker.storyId), false, storyAbs, { marker }) : null;
         r = pl.aprobacionesEnElRepoDeLaStory({ runDir, storyPath: storyAbs, storyId: String(marker.storyId), codeRepo, maquetaAprobada: !!marker.mockupApproval });
+        // el plan que viaja es la copia aprobada: si el borrador cambió después, se dice en una línea y no frena
+        const planCambiado = runDir ? require('./approvals.js').avisoDelPlanCambiado(runDir) : null;
+        if (planCambiado) {
+          console.error(planCambiado);
+          appendLog('gates.log', { name: 'plan-changed-after-approval', status: 'warned', story: marker.storyId || null, step: 8 });
+        }
       } catch (e) { error = String(e.message || e).slice(0, 200); }
       if (error) {
         bloqueoAprobaciones = `no pude mirar las aprobaciones en el repo de la story (${error})`;

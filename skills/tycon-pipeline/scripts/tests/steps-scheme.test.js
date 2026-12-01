@@ -756,7 +756,7 @@ function mencionesViejas(archivos, cerrada) {
 
 // En el árbol armado de los nocturnos se mide sólo lo que viaja al público; sin superposición, el árbol entero.
 function arbolPublico(raiz = RAIZ) {
-  const lista = execFileSync('git', ['ls-files', '-z'], { cwd: raiz, encoding: 'utf8' }).split('\0').filter(Boolean)
+  const lista = execFileSync('git', ['ls-files', '-z'], { cwd: raiz, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean)
     .filter((r) => alcance(r) && /\.(?:md|js|mjs|cjs|sh|ps1|json)$/.test(r));
   const { travelling } = require(path.join(RAIZ, 'scripts', 'publishing', 'internal-history.js'));
   const out = {};

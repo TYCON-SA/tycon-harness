@@ -7,7 +7,7 @@
 - Your purpose is NOT to copy from epics - it's to create a comprehensive, optimized story file that gives the DEV agent EVERYTHING needed for flawless implementation
 - COMMON LLM MISTAKES TO PREVENT: reinventing wheels, wrong libraries, wrong file locations, breaking regressions, ignoring UX, vague implementations, lying about completion, not learning from past work
 - EXHAUSTIVE ANALYSIS REQUIRED: You must thoroughly analyze ALL artifacts to extract critical context - do NOT be lazy or skim! This is the most important function in the entire development process!
-- UTILIZE SUBPROCESSES AND SUBAGENTS: Use research subagents, subprocesses or parallel processing if available to thoroughly analyze different artifacts simultaneously and thoroughly
+- SUBAGENTS ONLY WITH A REASON: read the artifacts in the main thread. Open a research subagent only for one of the three reasons of `guides/workflow-orchestration.md` §2.2 (an exploration that would flood the thread, separate writers, verifying a high risk), with its `Motivo: …` as the first line of its prompt: each one costs tens of thousands of tokens before it reads anything. The subagents this workflow names (the story validator, the adversarial reviewer) are not optional
 - SAVE QUESTIONS: If you think of questions or clarifications during analysis, save them for the end after the complete story is written
 - ZERO USER INTERVENTION: Process should be fully automated except for initial epic/story selection or missing documents
 
