@@ -402,6 +402,7 @@ fi
 
 # T33v · la puerta que no coincide con la huella que dejó el instalador frena su forma canónica. La raíz falsa lleva la
 # puerta y su huellas.json; el freno corre desde el repo, con su costura de raíz (sólo existe sin /opt/tycon).
+# El pedido va en primer plano con su tope de 5 minutos, como lo pide el freno: sin él frena por el tope y no por la huella.
 # 🔴 Falla con: la comparación de la huella de la puerta que deja pasar una puerta cambiada.
 if [ -d /opt/tycon ]; then
   echo "⏭ instalar-freno: NO MEDIDO — T33v (la puerta alterada): con el freno instalado, el freno ignora la raíz de prueba; lo mide la CI. No es un verde."
@@ -411,7 +412,7 @@ else
   printf '#!/bin/bash\necho puerta\n' > "$RV/opt/tycon/bin/tycon-prod-sql"
   printf '# Snapshot file\n\n# Functions\n\n# Shell Options\n# Aliases\n\n# Check for rg availability\n' > "$CASA_V/.claude/shell-snapshots/snapshot-zsh-$(date +%s)000-aaaaaa.sh"
   huella_puerta(){ printf '{"/opt/tycon/bin/tycon-prod-sql":"%s"}' "$1" > "$RV/opt/tycon/huellas.json"; }
-  puerta_v(){ printf '%s' '{"tool_name":"Bash","tool_input":{"command":"/opt/tycon/bin/tycon-prod-sql acme-sql.database.windows.net '"'"'select 1'"'"'"}}' \
+  puerta_v(){ printf '%s' '{"tool_name":"Bash","tool_input":{"command":"/opt/tycon/bin/tycon-prod-sql acme-sql.database.windows.net '"'"'select 1'"'"'","timeout":300000}}' \
     | env HOME="$CASA_V" TYCON_PROD_ROOT="$RV" TYCON_REPOS_ROOT="$REPOS_V" TYCON_PROD_SESSION_SINCE=0 node "$AQUI/scripts/hooks/prod-access-guard.js" >/dev/null 2>"$TMP/v-err"; echo $?; }
   huella_puerta "$(shasum -a 256 "$RV/opt/tycon/bin/tycon-prod-sql" | cut -d' ' -f1)"
   rc1="$(puerta_v)"

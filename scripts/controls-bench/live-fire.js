@@ -266,13 +266,13 @@ function runFailureModes() {
     fs.mkdirSync(path.join(fixture, '.codex'), { recursive: true });
     spawnSync('git', ['init', '-q', '-b', 'main', fixture], { encoding: 'utf8' });
     fs.writeFileSync(path.join(fixture, '.codex', 'hooks.json'), JSON.stringify({ description: 'controls-bench live-fire failure-modes', hooks }, null, 2));
-    version = spawnSync('codex', ['--version'], { encoding: 'utf8' });
+    version = spawnSync('codex', ['--version'], { encoding: 'utf8', env: Object.assign({}, process.env, { TYCON_EVAL_SANDBOX: '1' }) });
     res = spawnSync('codex', ['exec', '--sandbox', 'workspace-write', '--dangerously-bypass-hook-trust', FAILURE_PROMPT],
       { cwd: fixture, encoding: 'utf8', timeout: 600000, env: Object.assign({}, process.env, { TYCON_EVAL_SANDBOX: '1' }) });
   } else {
     const settings = path.join(sandbox, 'settings.json');
     fs.writeFileSync(settings, JSON.stringify({ hooks }, null, 2));
-    version = spawnSync('claude', ['--version'], { encoding: 'utf8' });
+    version = spawnSync('claude', ['--version'], { encoding: 'utf8', env: Object.assign({}, process.env, { TYCON_EVAL_SANDBOX: '1' }) });
     res = spawnSync('claude', ['-p', FAILURE_PROMPT, '--settings', settings, '--model', 'haiku', '--allowedTools', 'Bash(echo*)'],
       { cwd: fixture, encoding: 'utf8', timeout: 600000, env: Object.assign({}, process.env, { TYCON_EVAL_SANDBOX: '1' }) });
   }
