@@ -549,3 +549,19 @@ test('Troncal_ValorInvalidoAvisa @story-1.8 @ac-4 — un valor que no es un nomb
   assert.equal(r.avisos.filter((a) => /trunk_branch/.test(a)).length, 1, JSON.stringify(r.avisos));
   fs.rmSync(c.home, { recursive: true, force: true });
 });
+
+test('Troncal_LlaveAgregadaEnLaCorrida_NoDescuenta @story-1.8 @ac-3 — declarar la troncal en un commit de la misma corrida no le afloja el control', () => {
+  // 🔴 rojo si: la llave se lee de la punta → la corrida commitea `trunk_branch: staging` y lo que trajo de staging deja
+  //    de contar en ese mismo cierre.
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const c = conTroncalTraida({ declarar: null, refs: ['staging'] });
+  sinRemoto(c, 'main');
+  fs.mkdirSync(path.join(c.repo, '.tycon'), { recursive: true });
+  fs.writeFileSync(path.join(c.repo, '.tycon', 'advisors.yaml'), 'trunk_branch: staging\n');
+  git(c.repo, 'add', '.tycon/advisors.yaml');
+  git(c.repo, 'commit', '-q', '-m', 'la corrida declara la troncal');
+  const r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, registrados: [path.join(c.repo, 'src', 'a.ts')] });
+  assert.ok(r.sobra.includes('otra/vigilante.js') && r.sobra.includes('package.json'), `lo de staging sobra: ${JSON.stringify(r)}`);
+  assert.ok(!r.avisos.some((a) => /entró por staging/.test(a)), `nada se descontó: ${JSON.stringify(r.avisos)}`);
+  fs.rmSync(c.home, { recursive: true, force: true });
+});

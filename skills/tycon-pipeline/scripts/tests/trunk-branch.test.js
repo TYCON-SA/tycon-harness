@@ -76,7 +76,7 @@ test('Troncal_AnidadaNoCuenta @story-1.8 @ac-3 — una llave con el mismo nombre
 
 test('Troncal_ValorInvalido_NoSeUsa @story-1.8 @ac-4 — un valor que no es un nombre de rama deja la troncal sin nombre, con el problema dicho', () => {
   const { trunkOf } = require(LIB);
-  for (const valor of ['', '~', 'null', 'dos palabras', '-rf', '--upload-pack=x', 'a..b', '../main', 'staging/', '/staging', 'rama.lock', 'a//b', 'x~1', 'x^', 'x:y', '[staging]', 'origin/', 'HEAD@{1}', 'a\\b']) {
+  for (const valor of ['', '~', 'null', 'dos palabras', '-rf', '--upload-pack=x', 'a..b', '../main', 'staging/', '/staging', 'rama.lock', 'a//b', 'x~1', 'x^', 'x:y', '[staging]', 'origin/', 'HEAD@{1}', 'a\\b', 'HEAD', 'head', 'origin/staging', 'refs/heads/staging']) {
     const repo = repoCon(`trunk_branch: ${valor}\n`);
     const t = trunkOf(repo);
     assert.equal(t.declared, true, valor);
@@ -113,5 +113,36 @@ test('Troncal_RepoSinHistoria_LeeLaCarpeta @story-1.8 @ac-1 — sin ningún comm
   fs.mkdirSync(path.join(repo, '.tycon'));
   fs.writeFileSync(path.join(repo, '.tycon', 'advisors.yaml'), 'trunk_branch: staging\n');
   assert.equal(trunkOf(repo).name, 'staging');
+  borrar(repo);
+});
+
+test('Troncal_LeidaDeLaBase_NoDeLaPunta @story-1.8 @ac-3 — con el commit de arranque, la declaración sale de ese commit: declararla durante la corrida no vale para esa corrida', () => {
+  // 🔴 rojo si: la llave se lee de la punta → un commit de la misma corrida que declara la troncal ya le afloja el control.
+  const { trunkOf } = require(LIB);
+  const repo = repoCon(undefined);
+  const base = git(repo, 'rev-parse', 'HEAD');
+  fs.mkdirSync(path.join(repo, '.tycon'));
+  fs.writeFileSync(path.join(repo, '.tycon', 'advisors.yaml'), 'trunk_branch: staging\n');
+  git(repo, 'add', '-A');
+  git(repo, 'commit', '-q', '-m', 'la corrida declara la troncal');
+  assert.equal(trunkOf(repo).name, 'staging', 'sin base, el último commit');
+  assert.deepEqual(trunkOf(repo, base), { name: 'main', declared: false, ref: 'refs/remotes/origin/main', short: 'origin/main', problem: null }, 'la base no la declara');
+  // la corrida siguiente arranca de un commit que ya la declara
+  const siguiente = git(repo, 'rev-parse', 'HEAD');
+  assert.equal(trunkOf(repo, siguiente).name, 'staging');
+  // y el .yml también se lee de la base
+  git(repo, 'mv', '.tycon/advisors.yaml', '.tycon/advisors.yml');
+  git(repo, 'commit', '-q', '-m', 'renombra');
+  assert.equal(trunkOf(repo, git(repo, 'rev-parse', 'HEAD')).name, 'staging');
+  borrar(repo);
+});
+
+test('Troncal_BaseIlegible_NoDescuenta @story-1.8 @ac-4 — un commit de arranque que git no lee deja la troncal sin nombre, con el problema dicho', () => {
+  const { trunkOf } = require(LIB);
+  const repo = repoCon('trunk_branch: staging\n');
+  const t = trunkOf(repo, '0123456789abcdef0123456789abcdef01234567');
+  assert.equal(t.name, null, JSON.stringify(t));
+  assert.equal(t.ref, null);
+  assert.match(String(t.problem), /commit de arranque/, JSON.stringify(t));
   borrar(repo);
 });

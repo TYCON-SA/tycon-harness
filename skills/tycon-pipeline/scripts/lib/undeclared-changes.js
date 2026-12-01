@@ -181,8 +181,9 @@ function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registr
   const previos = sinDeclarar.filter(previo).sort();
   if (previos.length) avisos.push(`ya estaba(n) cambiado(s) antes de arrancar (no cuenta(n) como de esta ejecución): ${previos.join(', ')}`);
   const tocadosPorConsola = new Set(consola.filter((l) => l && l.path).map((l) => relDe(l.path)).filter(Boolean));
-  // la troncal que declara el repo (main si no declara ninguna): una declarada que no se puede usar no cae a main, se dice
-  const troncal = trunkOf(repo);
+  // la troncal que declara el repo en el commit de arranque (main si no declara ninguna): declararla durante la corrida
+  // no le afloja el control a esta corrida. Una declarada que no se puede usar no cae a main, se dice
+  const troncal = trunkOf(repo, baseSha);
   if (troncal.problem) avisos.push(`no descuento lo que entró por la rama troncal: ${troncal.problem}`);
   else if (troncal.declared && git(repo, ['rev-parse', '--verify', '--quiet', troncal.ref]).error) {
     avisos.push(`no encontré la rama troncal declarada (${troncal.short}) en la copia del remoto: no descuento lo que entró por ella`);

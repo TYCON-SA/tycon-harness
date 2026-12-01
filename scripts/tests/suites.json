@@ -2242,7 +2242,7 @@
       "requiere": []
     },
     {
-      "__nota": "1.8: la rama troncal que declara cada repo (trunk_branch en .tycon/advisors.yaml, de lo commiteado); sin declararla es main, y un valor que no es un nombre de rama no se usa.",
+      "__nota": "1.8: la rama troncal que declara cada repo (trunk_branch en .tycon/advisors.yaml, leída del commit de arranque de la corrida); sin declararla es main, y un valor que no es un nombre de rama no se usa.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/trunk-branch.test.js",
       "requiere": []

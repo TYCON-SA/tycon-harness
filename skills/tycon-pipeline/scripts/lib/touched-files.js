@@ -70,8 +70,8 @@ function git(repo, args) {
  * Cuántos commits tiene HEAD que la rama principal no tiene; la principal es la primera que exista de la lista. La
  * troncal que declara el repo va primero: sin eso, un repo sin `origin/main` no tiene contra qué contar.
  */
-function branchCommits(repo) {
-  const troncal = trunkOf(repo);
+function branchCommits(repo, baseRef) {
+  const troncal = trunkOf(repo, baseRef);
   const declarada = troncal.declared && troncal.short ? [troncal.short] : [];
   for (const main of [...new Set([...declarada, 'origin/main', 'origin/master', 'main', 'master'])]) {
     if (git(repo, ['rev-parse', '--verify', '-q', `${main}^{commit}`]).error) continue;
@@ -108,7 +108,7 @@ const lines = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).filter(
  * declarada que no se puede usar o no está en la copia del remoto no saca nada.
  */
 function soloDeMain(repo, baseRef, files) {
-  const MAIN = trunkOf(repo).ref;
+  const MAIN = trunkOf(repo, baseRef).ref;
   if (!files.length || !MAIN || git(repo, ['rev-parse', '--verify', '-q', `${MAIN}^{commit}`]).error) return new Set();
   const deMain = git(repo, ['diff', '--name-only', '--no-renames', baseRef, MAIN, '--']);
   const distintos = git(repo, ['diff', '--name-only', '--no-renames', MAIN, '--']);
@@ -180,7 +180,7 @@ function touchedFiles({ repo, storyPath, baseRef, baseSource, onlyCommitsBeforeB
   let mustMeasure = false;
   if (sinCodigoALaVista || onlyCommitsBeforeBase) {
     const que = files.length ? 'lo tocado no trae código con seguimiento' : 'lo tocado sale vacío';
-    const propios = branchCommits(repo);
+    const propios = branchCommits(repo, baseRef);
     if (propios.error) {
       if (sinCodigoALaVista) return unknown(`${que} y ${propios.error}`);
       mustMeasure = true;
