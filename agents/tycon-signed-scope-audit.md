@@ -5,6 +5,7 @@ description: Cruza el plan de sprints actual con la propuesta firmada del client
 model: sonnet
 omitClaudeMd: true
 ---
+<!-- lenguajes: no mira código (cruza el plan de sprints con la propuesta firmada; lee texto, no código) -->
 
 # tycon-signed-scope-audit — Auditor periódico de signed scope
 

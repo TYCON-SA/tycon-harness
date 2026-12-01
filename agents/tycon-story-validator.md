@@ -5,6 +5,7 @@ model: sonnet
 description: Valida stories antes de implementar y re-valida post-build (deferrals abiertos). Usar antes de «Implementar» del pipeline, al validar con tycon-create-story, o si piden validar esta story
 omitClaudeMd: true
 ---
+<!-- lenguajes: no mira código (valida la historia; busca en el repo por nombre lo que la historia cita, en cualquier lenguaje) -->
 
 # tycon-story-validator
 

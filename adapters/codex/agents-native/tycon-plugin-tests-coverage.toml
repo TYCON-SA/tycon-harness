@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-plugin-tests-coverage.md
-# source_sha256: 0be56f6e5424797bd2d1cc35c8048291be6e472f6b806e4adcc28eaa97db4154
+# source_sha256: 7e95ecf865cd79d1472dfa9e7859dfc0da78269e584af160c26b3d79a897c402
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-plugin-tests-coverage.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-plugin-tests-coverage").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -17,6 +17,8 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 3. Antes de emitir el reporte, verificá: ¿ejecuté cada chequeo que el procedimiento manda para este caso? Los que no pudiste ejecutar se declaran como limitación del run (sin corchetes en el rule ID), nunca se omiten en silencio.
 
 ---
+
+<!-- lenguajes: no mira código (lee .advisors/tests-result.json, que arma el portón con la herramienta de pruebas de cada lenguaje) -->
 
 # tycon-plugin-tests-coverage
 

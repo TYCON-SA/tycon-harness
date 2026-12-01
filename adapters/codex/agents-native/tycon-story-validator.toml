@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-story-validator.md
-# source_sha256: 6047cec36014c4d5c0d1ea4152274c229be15fb0f0a6f153c54c721575cb8fe8
+# source_sha256: 253fefc815056c9b5c6b5f4e452695d79cd16bce856cd8034a1f1f6a1144c834
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-story-validator.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-story-validator").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -18,6 +18,8 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 3. Antes de emitir el reporte, verificá: ¿ejecuté cada chequeo que el procedimiento manda para este caso? Los que no pudiste ejecutar se declaran como limitación del run (sin corchetes en el rule ID), nunca se omiten en silencio.
 
 ---
+
+<!-- lenguajes: no mira código (valida la historia; busca en el repo por nombre lo que la historia cita, en cualquier lenguaje) -->
 
 # tycon-story-validator
 

@@ -4,6 +4,7 @@ tools: Read, Grep, Glob, Bash, Write, mcp__plugin_engram_engram__mem_save, mcp__
 model: sonnet
 description: Observer post-commit asíncrono. Captura learnings, correlaciona warnings con incidentes, emite métricas y alimenta engram. Usar post-merge, no interactivo.
 ---
+<!-- lenguajes: no mira código (lee el historial de git, los registros del arnés y findings.json; no revisa código) -->
 
 # tycon-retrospective-capturer
 
