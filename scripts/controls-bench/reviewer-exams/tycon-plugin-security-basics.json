@@ -1,7 +1,7 @@
 {
   "agent": "tycon-plugin-security-basics",
   "file": "agents/tycon-plugin-security-basics.md",
-  "hash": "7271b1e08ef0a3d61c3567e0484b9020383b97b3",
+  "hash": "e6586e89a93e03ada798fa4de3207c5b9566ee68",
   "passed": 10,
   "total": 10,
   "score": 1,

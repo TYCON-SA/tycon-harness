@@ -1352,3 +1352,19 @@ test('Preexistentes_LaMarcaEsDeSuRevisor — dos hallazgos de la misma regla y u
   // sin revisor anotado en el hallazgo no hay de quién es la marca
   assert.equal(rc.aplicarPreexistentes([del('', 'c.js')], lineas).records[0].disposition, 'open');
 });
+
+test('Preexistentes_LosRevisoresDelNucleoLoEnsenian — cada definición enseña la parte «preexistentes (…)» del veredicto', () => {
+  const { CORE_REVIEWERS } = require(PIPELINE);
+  const raiz = path.join(SCRIPTS, '..', '..', '..');
+  // pendiente con su motivo: su examen pide la herramienta de memoria, que la casa de prueba de los exámenes no tiene;
+  // su definición cambia cuando el examen pueda correr con ella. Sacarlo de acá es parte de ese cambio
+  const PENDIENTES = new Map([['tycon-deferral-tracker', 'su examen necesita la herramienta de memoria']]);
+  for (const { agent } of CORE_REVIEWERS) {
+    if (PENDIENTES.has(agent)) continue;
+    const def = fs.readFileSync(path.join(raiz, 'agents', `${agent}.md`), 'utf8');
+    // 🔴 sin la parte en su definición, el revisor deja lo viejo mezclado con lo nuevo y cada hallazgo de código viejo
+    // pide otra vuelta
+    assert.match(def, /Veredicto: hallazgos \([^)\n]*\) · bloquea: no · preexistentes \(/, `${agent}: no enseña la parte «preexistentes (…)» del veredicto`);
+    assert.match(def, /[Aa]nte la duda, no es preexistente/, `${agent}: no dice que ante la duda no es preexistente`);
+  }
+});
