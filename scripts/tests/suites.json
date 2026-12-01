@@ -848,6 +848,12 @@
       "requiere": []
     },
     {
+      "__nota": "el tope de los ganchos que save-brake.test.js corre de a varios: uno que no termina se mata con su grupo y el caso da rojo diciendo cuál; aparte de save-brake.test.js, que es de las suites bajadas.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-brake-hook-cap.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el cambio a mano del estado de una historia lo ve el freno en cada tanda del bloque pipelines (la forma de lista y la de mapa), no sólo en la última.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/story-transition.test.js",
