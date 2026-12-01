@@ -982,6 +982,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/monthly-prune.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/production-notice-cases.test.js",
       "requiere": []
     },
