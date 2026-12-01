@@ -2124,6 +2124,11 @@
     },
     {
       "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-spawn-motive.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/steps-names.test.js",
       "requiere": []
     },
@@ -3945,6 +3950,12 @@
       "__nota": "la tabla de controles de la máquina (scripts/metrics/controls-table.js): cuenta por freno y regla y las firmas por vía con los registros de una casa de prueba; un registro que no está sale «no medido», los renglones sin fecha se cuentan aparte y el guion no escribe en la carpeta de estado. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/controls-table.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "lo que le costó al dueño cada pedido (scripts/metrics/owner-cost.js): firmas del dueño separadas de las delegadas, de trámite y avisadas, clicks, minutos de espera desde el cuadro o la ventana, reversiones con git revert y el pedido de cada firma por la carpeta de su sesión; lo que falta sale «no medido», nunca 0, y no escribe en la carpeta de estado. Repos de git de prueba, segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-cost.test.js",
       "requiere": []
     },
     {
