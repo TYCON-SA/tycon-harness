@@ -58,13 +58,18 @@ process.env.GIT_CONFIG_NOSYSTEM = '1';
 // ─────────────────────────────────────────────────────────────────────────────────────────────
 
 let TMPS = [];
-function banco(opts = {}) {
-  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'examen-'));
+
+// La plantilla del banco: el repo con sus reportes y su primer commit, y su remoto con main empujado. Se arma UNA vez por
+// suite (cada armado son ~8 procesos de git, ~160 ms) y cada banco la copia (~30 ms). Lo que se copia es lo mismo que
+// armaba cada banco: los reportes llevan la hora de la plantilla, de minutos antes, que el aviso sigue leyendo como
+// «recién» (los da por viejos a los días).
+const PLANTILLAS = new Map();
+function plantilla(conRemoto) {
+  if (PLANTILLAS.has(conRemoto)) return PLANTILLAS.get(conRemoto);
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'examen-plantilla-'));
   TMPS.push(raiz);
-  const casa = path.join(raiz, 'casa');
   const repo = path.join(raiz, 'repo');
   const remoto = path.join(raiz, 'remoto.git');
-  fs.mkdirSync(path.join(casa, '.claude', '.tycon-pipeline'), { recursive: true });
   fs.mkdirSync(path.join(repo, 'scripts', 'controls-bench', '.bench'), { recursive: true });
   // 🔴 Los reportes nocturnos (banco y suites) que el aviso lee por default son los del REPO REAL:
   //    viajan por git y cambian cada noche. Sin aislarlos, un caso mide la máquina y no el aviso:
@@ -84,11 +89,61 @@ function banco(opts = {}) {
   fs.writeFileSync(path.join(repo, 'README.md'), 'repo de prueba\n');
   git('add', '-A');
   git('commit', '-q', '-m', 'base');
-  if (opts.remoto !== false) {
+  if (conRemoto) {
     execFileSync('git', ['init', '-q', '--bare', remoto], { stdio: 'pipe' });
     git('remote', 'add', 'origin', remoto);
     git('push', '-q', '-u', 'origin', 'main');
   }
+
+  const p = { repo, remoto: conRemoto ? remoto : null };
+  PLANTILLAS.set(conRemoto, p);
+  return p;
+}
+
+/** Copia la plantilla al banco: el repo (y su remoto, con la dirección del remoto apuntando a la copia). */
+function copiarPlantilla(conRemoto, repo, remoto) {
+  const p = plantilla(conRemoto);
+  fs.cpSync(p.repo, repo, { recursive: true });
+  if (!p.remoto) return;
+  fs.cpSync(p.remoto, remoto, { recursive: true });
+  const cfg = path.join(repo, '.git', 'config');
+  const texto = fs.readFileSync(cfg, 'utf8');
+  assert.ok(texto.includes(p.remoto), 'la plantilla nombra su remoto en .git/config');
+  fs.writeFileSync(cfg, texto.split(p.remoto).join(remoto));
+}
+
+// Los ejecutables falsos. En macOS la PRIMERA ejecución de un archivo recién escrito cuesta ~250 ms (el sistema lo
+// revisa; la segunda, 4 ms; una copia vuelve a pagar). Cada contenido se escribe una vez y cada caso recibe un enlace
+// duro con su nombre y en su carpeta: el mismo archivo, ya revisado. Ningún caso reescribe uno de estos ni le cambia los
+// permisos después de armarlo (lo haría para todos los que lo comparten): por eso nace de sólo lectura, y T99, al final
+// de la suite, comprueba que todos siguen como se escribieron. El binario de node NO va por acá (ver binDeNode).
+const EJECUTABLES = new Map();
+let COMPARTIDOS = null;
+function ejecutable(destino, contenido) {
+  if (!COMPARTIDOS) { COMPARTIDOS = fs.mkdtempSync(path.join(os.tmpdir(), 'examen-ejecutables-')); TMPS.push(COMPARTIDOS); }
+  let fuente = EJECUTABLES.get(contenido);
+  if (!fuente) {
+    fuente = path.join(COMPARTIDOS, `e${EJECUTABLES.size}`);
+    fs.writeFileSync(fuente, contenido);
+    // de sólo lectura: un caso que lo reescriba falla en el acto (lo cambiaría para todos); T99 mira el final
+    fs.chmodSync(fuente, 0o555);
+    EJECUTABLES.set(contenido, fuente);
+  }
+  fs.rmSync(destino, { force: true });
+  fs.linkSync(fuente, destino);
+  return destino;
+}
+function banco(opts = {}) {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'examen-'));
+  TMPS.push(raiz);
+  const casa = path.join(raiz, 'casa');
+  const repo = path.join(raiz, 'repo');
+  const remoto = path.join(raiz, 'remoto.git');
+  fs.mkdirSync(path.join(casa, '.claude', '.tycon-pipeline'), { recursive: true });
+  const reporteSuites = path.join(repo, 'scripts', 'controls-bench', 'ultimo-suites.json');
+  const reporteBanco = path.join(repo, 'scripts', 'controls-bench', 'ultimo-banco.json');
+  const git = (...a) => execFileSync('git', a, { cwd: repo, stdio: 'pipe' });
+  copiarPlantilla(opts.remoto !== false, repo, remoto);
 
   const cfg = Object.assign({
     designated_machine: 'Devas-Mac-mini',
@@ -146,10 +201,9 @@ function banco(opts = {}) {
 
   // Sonda FALSA de sesión: `ok` responde, `expired` sale con error de autenticación.
   const rutaSonda = path.join(raiz, 'sonda-falsa.sh');
-  fs.writeFileSync(rutaSonda, opts.sonda === 'expired'
+  ejecutable(rutaSonda, opts.sonda === 'expired'
     ? '#!/bin/sh\necho "Invalid API key · Please run /login" >&2\nexit 1\n'
     : '#!/bin/sh\necho ok\nexit 0\n');
-  fs.chmodSync(rutaSonda, 0o755);
 
   return { raiz, casa, repo, remoto, rutaCfg, rutaRunner, rutaSonda, bitacora, git, reporteSuites, reporteBanco,
     // el reporte se guarda en la carpeta de estado de la casa y viaja desde ahí: el clon no se toca
@@ -176,10 +230,9 @@ function correr(b, args = [], extraEnv = {}) {
 /** Sonda falsa por herramienta: `ok` responde, `no-session` sale con 401 como codex sin credenciales. */
 function sondaPara(b, nombre, modo) {
   const r = path.join(b.raiz, `sonda-${nombre}.sh`);
-  fs.writeFileSync(r, modo === 'no-session'
+  ejecutable(r, modo === 'no-session'
     ? '#!/bin/sh\necho "ERROR: unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses" >&2\nexit 1\n'
     : '#!/bin/sh\necho ok\nexit 0\n');
-  fs.chmodSync(r, 0o755);
   return r;
 }
 
@@ -793,8 +846,7 @@ test('T40 si el resultado no llegó a viajar, la propia máquina se entera', () 
   const b = banco();
   const hook = path.join(b.remoto, 'hooks', 'pre-receive');
   fs.mkdirSync(path.dirname(hook), { recursive: true });
-  fs.writeFileSync(hook, '#!/bin/sh\nexit 1\n');
-  fs.chmodSync(hook, 0o755);
+  ejecutable(hook, '#!/bin/sh\nexit 1\n');
 
   const r = correr(b);
   assert.strictEqual(r.status, 5, r.stdout + r.stderr);
@@ -921,8 +973,7 @@ test('T10 push_fallido_conserva_el_resultado: el reporte sobrevive en disco y el
   // El remoto rechaza todo: un hook de pre-receive que siempre falla.
   const hook = path.join(b.remoto, 'hooks', 'pre-receive');
   fs.mkdirSync(path.dirname(hook), { recursive: true });
-  fs.writeFileSync(hook, '#!/bin/sh\necho "rechazado a proposito" >&2\nexit 1\n');
-  fs.chmodSync(hook, 0o755);
+  ejecutable(hook, '#!/bin/sh\necho "rechazado a proposito" >&2\nexit 1\n');
 
   const r = correr(b);
   assert.notStrictEqual(r.status, 0, 'el resultado no llegó a nadie: eso necesita un humano');
@@ -1245,8 +1296,7 @@ test('T32 el_aviso_respeta_su_opt_out', () => {
 function instalarEn(b, maquina, extra = []) {
   const agentes = path.join(b.raiz, 'LaunchAgents');
   const launchctlFalso = path.join(b.raiz, 'launchctl-falso.sh');
-  fs.writeFileSync(launchctlFalso, '#!/bin/sh\necho "$@" >> "$LAUNCHCTL_LOG"\nexit 0\n');
-  fs.chmodSync(launchctlFalso, 0o755);
+  ejecutable(launchctlFalso, '#!/bin/sh\necho "$@" >> "$LAUNCHCTL_LOG"\nexit 0\n');
   // 🔴 Con las herramientas SIMULADAS al lado de un node falso. --install-task se NIEGA si no alcanza a `claude` y `codex`;
   // con el node REAL, el test pasaría en una máquina con las dos instaladas y fallaría —ENOENT del plist
   // en T25b/T33/T34— en cualquiera sin `codex`. Lo que se prueba acá es
@@ -1482,10 +1532,8 @@ function binDeNode(b, { conHerramientas = true, real: rutaReal = process.execPat
     // alcanza —; `codex` es un script `#!/usr/bin/env node`, y ésa es la trampa que el caso tiene
     // que ejercer: bajo el PATH mínimo `env` no encuentra `node` y sale 127 AUNQUE el spawn haya
     // sido por ruta absoluta. Sin la reparación del PATH, este fixture pone rojo a T46.
-    fs.writeFileSync(path.join(bin, 'claude'), '#!/bin/sh\necho ok\nexit 0\n');
-    fs.chmodSync(path.join(bin, 'claude'), 0o755);
-    fs.writeFileSync(path.join(bin, 'codex'), '#!/usr/bin/env node\nconsole.log("ok");\n');
-    fs.chmodSync(path.join(bin, 'codex'), 0o755);
+    ejecutable(path.join(bin, 'claude'), '#!/bin/sh\necho ok\nexit 0\n');
+    ejecutable(path.join(bin, 'codex'), '#!/usr/bin/env node\nconsole.log("ok");\n');
   }
   return nodeFalso;
 }
@@ -1585,8 +1633,7 @@ test('T49 la resolución cae al nombre pelado cuando la herramienta no está al 
   assert.strictEqual(R.rutaDeHerramienta('claude', { nodeBin, anotadas: {} }), 'claude',
     'sin la hermana al lado, se devuelve el nombre y lo resuelve el PATH como siempre');
 
-  fs.writeFileSync(path.join(dir, 'claude'), '#!/bin/sh\nexit 0\n');
-  fs.chmodSync(path.join(dir, 'claude'), 0o755);
+  ejecutable(path.join(dir, 'claude'), '#!/bin/sh\nexit 0\n');
   assert.strictEqual(R.rutaDeHerramienta('claude', { nodeBin, anotadas: {} }), path.join(dir, 'claude'));
 
   // Un DIRECTORIO llamado `codex` no es una herramienta.
@@ -1614,8 +1661,7 @@ test('T24 (8.4) ExamenPeriodico_HomeAjena_NoTocaLaunchd — desde una HOME que n
   const plist = path.join(agentes, 'ar.com.tycon.examen-periodico.plist');
   const bitacora = path.join(b.raiz, 'launchctl.log');
   const launchctlFalso = path.join(b.raiz, 'launchctl-falso.sh');
-  fs.writeFileSync(launchctlFalso, '#!/bin/sh\necho "$@" >> "$LAUNCHCTL_LOG"\nexit 0\n');
-  fs.chmodSync(launchctlFalso, 0o755);
+  ejecutable(launchctlFalso, '#!/bin/sh\necho "$@" >> "$LAUNCHCTL_LOG"\nexit 0\n');
   assert.notStrictEqual(fs.realpathSync(b.casa), fs.realpathSync(os.userInfo().homedir), 'la HOME del caso no es la del usuario');
 
   // La máquina DESIGNADA: sin la guarda, esta corrida escribiría el plist y haría bootstrap.
@@ -1669,8 +1715,7 @@ test('T32 (8.4) ExamenPeriodico_HomeConOtraCaja_EsLaMisma — la misma carpeta e
   const plist = path.join(agentes, 'ar.com.tycon.examen-periodico.plist');
   const bitacora = path.join(b.raiz, 'launchctl.log');
   const launchctlFalso = path.join(b.raiz, 'launchctl-falso.sh');
-  fs.writeFileSync(launchctlFalso, '#!/bin/sh\necho "$@" >> "$LAUNCHCTL_LOG"\nexit 0\n');
-  fs.chmodSync(launchctlFalso, 0o755);
+  ejecutable(launchctlFalso, '#!/bin/sh\necho "$@" >> "$LAUNCHCTL_LOG"\nexit 0\n');
   const r = spawnSync(nodeFalso, [EXAMEN, '--install-task'], {
     encoding: 'utf8',
     env: {
@@ -1824,8 +1869,7 @@ test('T74 exam_task_installed_from_maintainers_clone: en la versión bajada, --i
   const b = maquinaConClonDeMantenimiento();
   const agentes = path.join(b.raiz, 'LaunchAgents');
   const launchctlFalso = path.join(b.raiz, 'launchctl-falso.sh');
-  fs.writeFileSync(launchctlFalso, '#!/bin/sh\necho "$@" >> "$LAUNCHCTL_LOG"\nexit 0\n');
-  fs.chmodSync(launchctlFalso, 0o755);
+  ejecutable(launchctlFalso, '#!/bin/sh\necho "$@" >> "$LAUNCHCTL_LOG"\nexit 0\n');
   const nodeFalso = binDeNode(b);
   const r = spawnSync(nodeFalso, [path.join(b.arbol, 'scripts', 'controls-bench', 'periodic-exam.js'), '--install-task'], {
     encoding: 'utf8',
@@ -1929,8 +1973,8 @@ test('T24 Examen_NodeDelArnes_PlistConCurrentYHerramientas @story-8.39 @ac-9', (
   const delDev = path.join(b.raiz, 'npm-global', 'bin');
   fs.mkdirSync(delDev, { recursive: true });
   copiarNode(process.execPath, path.join(delDev, 'node'));
-  fs.writeFileSync(path.join(delDev, 'claude'), '#!/bin/sh\necho ok\nexit 0\n'); fs.chmodSync(path.join(delDev, 'claude'), 0o755);
-  fs.writeFileSync(path.join(delDev, 'codex'), '#!/usr/bin/env node\nconsole.log("ok");\n'); fs.chmodSync(path.join(delDev, 'codex'), 0o755);
+  ejecutable(path.join(delDev, 'claude'), '#!/bin/sh\necho ok\nexit 0\n');
+  ejecutable(path.join(delDev, 'codex'), '#!/usr/bin/env node\nconsole.log("ok");\n');
   // el Node del arnés: una COPIA del node real en versions/<v>/bin/node y el enlace current
   const nodo = (v) => {
     const d = path.join(b.casa, '.tycon', 'node', 'versions', v, 'bin');
@@ -1991,9 +2035,9 @@ test('T24 Examen_NodeDelArnes_PlistConCurrentYHerramientas @story-8.39 @ac-9', (
 function herramientasEn(dir, { engram = false } = {}) {
   fs.mkdirSync(dir, { recursive: true });
   if (!fs.existsSync(path.join(dir, 'node'))) copiarNode(process.execPath, path.join(dir, 'node'));
-  fs.writeFileSync(path.join(dir, 'claude'), '#!/bin/sh\necho ok\nexit 0\n'); fs.chmodSync(path.join(dir, 'claude'), 0o755);
-  fs.writeFileSync(path.join(dir, 'codex'), '#!/usr/bin/env node\nconsole.log("ok");\n'); fs.chmodSync(path.join(dir, 'codex'), 0o755);
-  if (engram) { fs.writeFileSync(path.join(dir, 'engram'), '#!/bin/sh\necho engram\nexit 0\n'); fs.chmodSync(path.join(dir, 'engram'), 0o755); }
+  ejecutable(path.join(dir, 'claude'), '#!/bin/sh\necho ok\nexit 0\n');
+  ejecutable(path.join(dir, 'codex'), '#!/usr/bin/env node\nconsole.log("ok");\n');
+  if (engram) { ejecutable(path.join(dir, 'engram'), '#!/bin/sh\necho engram\nexit 0\n'); }
   return dir;
 }
 
@@ -2004,8 +2048,7 @@ function herramientasEn(dir, { engram = false } = {}) {
 function shellDeInicio(b, pathDelUsuario) {
   const cuenta = path.join(b.raiz, 'shell-consultas.txt');
   const shell = path.join(b.raiz, 'shell-falso.sh');
-  fs.writeFileSync(shell, `#!/bin/sh\necho x >> ${JSON.stringify(cuenta)}\necho "bienvenido: ruido del rc"\nPATH=${JSON.stringify(pathDelUsuario)}; export PATH\nshift\nexec /bin/sh -c "$1"\n`);
-  fs.chmodSync(shell, 0o755);
+  ejecutable(shell, `#!/bin/sh\necho x >> ${JSON.stringify(cuenta)}\necho "bienvenido: ruido del rc"\nPATH=${JSON.stringify(pathDelUsuario)}; export PATH\nshift\nexec /bin/sh -c "$1"\n`);
   return { shell, consultas: () => (fs.existsSync(cuenta) ? fs.readFileSync(cuenta, 'utf8').split('\n').filter(Boolean).length : 0) };
 }
 
@@ -2087,7 +2130,7 @@ test('T4 EngramAnnotatedAndOnPath @ac-2: engram del PATH de quien instala, alcan
   const delDev = herramientasEn(path.join(b.raiz, 'npm-global', 'bin'));
   const suyo = path.join(b.raiz, 'otra-carpeta', 'bin');
   fs.mkdirSync(suyo, { recursive: true });
-  fs.writeFileSync(path.join(suyo, 'engram'), '#!/bin/sh\necho engram\nexit 0\n'); fs.chmodSync(path.join(suyo, 'engram'), 0o755);
+  ejecutable(path.join(suyo, 'engram'), '#!/bin/sh\necho engram\nexit 0\n');
   const nodeFalso = binDeNode(b, { conHerramientas: false });
   const r = instalarConPath(b, nodeFalso, `${delDev}:${suyo}:${PATH_DE_LAUNCHD}`);
   assert.strictEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
@@ -2410,4 +2453,14 @@ test('Repeticion_AvisoLeeLaRepeticion — sin repetición medida no hay «0 ines
   escribir(b.reporteQueViaja, { ...base, inestables: null, repeticion: { repetidos: 1, inestables: 1, siguen: 0, sin_repetir: 0 } });
   a = avisar(b);
   assert.match(a.stdout, /1 inestables de 1 que fallaron y se repitieron/, `el recuento no calla al inestable: «${a.stdout}»`);
+});
+
+// 🔴 Falla con: un caso que reescribe un ejecutable falso, o le cambia los permisos, después de armarlo. Con el enlace
+// duro de `ejecutable()` eso cambiaría el de TODOS los casos que lo comparten. Corre al final de la suite.
+test('T99 los ejecutables falsos compartidos siguen como se escribieron: ningún caso los cambió para los demás', () => {
+  assert.ok(EJECUTABLES.size > 0, 'la suite no armó ningún ejecutable compartido');
+  for (const [contenido, fuente] of EJECUTABLES) {
+    assert.strictEqual(fs.readFileSync(fuente, 'utf8'), contenido, `${fuente}: alguien lo reescribió`);
+    assert.strictEqual(fs.statSync(fuente).mode & 0o777, 0o555, `${fuente}: alguien le cambió los permisos`);
+  }
 });
