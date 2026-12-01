@@ -528,7 +528,7 @@ SH
   FUNC824="$(awk '/^nodo_de_pruebas\(\)\{/{print} /^lugar_instalado\(\)\{/{on=1} on{print} on&&/^\}$/{exit}' "$INSTALADOR")"
   R824="$TMP/sys-824f"; C824="$TMP/casa-824f"; rm -rf "$R824" "$C824"; mkdir -p "$R824/opt/tycon/setup/harness" "$C824"
   cp "$AQUI/scripts/production/guard-libs/setup/harness/tycon-home.js" "$R824/opt/tycon/setup/harness/"
-  lugar824(){ ( SIN_SUDO=1; TYCON_PROD_ROOT="$R824"; TYCON_PROD_NODE_LOCAL=1; eval "$FUNC824"; lugar_instalado "$C824" "$1" ) 2>"$TMP/824f-err"; }
+  lugar824(){ ( SIN_SUDO=1; TYCON_PROD_ROOT="$R824"; TYCON_PROD_NODE_LOCAL=1; eval "$FUNC824"; NODO_PRUEBAS="$(nodo_de_pruebas)"; lugar_instalado "$C824" "$1" ) 2>"$TMP/824f-err"; }
   e824="$(node -e 'console.log(require(process.argv[1]).legacyStateDir(process.argv[2]))' "$AQUI/scripts/setup/harness/tycon-home.js" "$C824")"
   [ "$(lugar824 legacy_state_dir)" = "$e824" ] && ok "T824f · un freno de antes de places.json: le pregunta a su tycon-home.js" \
     || no "T824f · el respaldo de node no dio «${e824}»: $(head -c 200 "$TMP/824f-err")"
@@ -1847,6 +1847,37 @@ else
   if printf '%s' "$out41" | grep -- "tycon-prod-sql --$OLD_VERIFY41" >/dev/null && ! printf '%s' "$out41" | grep -- "--verify\." >/dev/null; then
     ok "RetireD_NoticeAndGuardOptionsRenamed · con una puerta de antes, el aviso nombra la opción que esa puerta entiende @story-8.15 @ac-15"
   else no "RetireD_NoticeAndGuardOptionsRenamed · puerta de antes: $(printf '%s' "$out41" | grep -i memoria | head -3 | tr '\n' ' ') @story-8.15 @ac-15"; fi
+fi
+
+# ── InstallFewProcesses: cuántos procesos lanza una instalación nueva ───────────────────────────────────────────────
+# La prueba corre el instalador decenas de veces, y en una máquina cargada cada python cuesta de 100 a 300 ms. Una
+# instalación nueva en una raíz vacía se cuenta con la trampa DEBUG de bash (cargada por BASH_ENV, también dentro de
+# funciones y de $(...)): sólo builtins, así que contar no suma procesos. Una máquina sin freno anterior no tiene lugares
+# viejos ni candado del arnés que mirar, el node de pruebas se resuelve una vez y la copia del arnés no lanza un dirname
+# por archivo.
+if [ -z "${HARNESS_T19:-}" ]; then
+  no "InstallFewProcesses · falta el arnés de T19 para instalar"
+else
+  CONTEO_PROC="$TMP/conteo-procesos"; : > "$CONTEO_PROC"
+  cat > "$TMP/conteo-procesos.bash" <<'SH'
+set -o functrace
+trap 'case "${BASH_SOURCE[0]:-}" in *install-guard.sh) printf "%s\n" "${BASH_COMMAND%% *}" >> "$CONTEO_PROC" ;; esac' DEBUG
+SH
+  rm -rf "$TMP/sys-procesos"; mkdir -p "$TMP/sys-procesos/Library/Application Support/ClaudeCode" "$TMP/sys-procesos/opt"
+  CONTEO_PROC="$CONTEO_PROC" BASH_ENV="$TMP/conteo-procesos.bash" PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" \
+    TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 \
+    TYCON_PROD_ROOT="$TMP/sys-procesos" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 \
+    bash "$INSTALADOR" --no-sudo > "$TMP/inst-procesos" 2>&1
+  rc_proc=$?
+  py_proc="$(grep -c '^/usr/bin/python3$' "$CONTEO_PROC")"
+  dn_proc="$(grep -c '^dirname$' "$CONTEO_PROC")"
+  if [ "$rc_proc" -ne 0 ]; then
+    no "InstallFewProcesses · la instalación contada falló (rc=$rc_proc): $(tail -1 "$TMP/inst-procesos")"
+  elif [ "$py_proc" -le 5 ] && [ "$dn_proc" -le 1 ]; then
+    ok "InstallFewProcesses · una instalación nueva lanza $py_proc python y $dn_proc dirname"
+  else
+    no "InstallFewProcesses · una instalación nueva lanza $py_proc python (tope 5) y $dn_proc dirname (tope 1)"
+  fi
 fi
 
 echo "— instalar-freno: $pasaron ok, $fallos fallos —"
