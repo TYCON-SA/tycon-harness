@@ -359,15 +359,21 @@ if [ -x /bin/zsh ]; then
   mundo; printf 'echo "tycon-prod-sql: none"\n' > "$CASA/.zlogin"
   frena "T30j · sin snapshot, un shell de login que contesta dos veces por un nombre frena" "$PUERTA $PROD 'select 1'" $ZD SHELL=/bin/zsh
   # T30k · sin la marca de arranque de la sesión y sin `ps` para buscar el `claude` que lanzó al freno, no se sabe qué
-  # snapshot es de esta sesión: frena, aunque el shell de login esté limpio (T30a pasa con el mismo mundo). Se corre
-  # sin `corre` porque el PATH vacío no dejaría encontrar a node.
-  # 🔴 Falla con: no saber cuándo arrancó la sesión, tomado como «no hay secuestro».
-  mundo; mkdir -p "$TMP/sin-ps"
+  # snapshot es de esta sesión. El freno no cierra la puerta para siempre: revisa todos los snapshots y le pregunta al
+  # shell de login en vivo. Con todo limpio la puerta pasa; con un secuestro en el .zlogin, frena. El pedido lleva el tope
+  # de 5 minutos que la puerta exige en primer plano. Se corre sin `corre` porque el PATH vacío no dejaría encontrar a node.
+  # 🔴 Falla con: no saber cuándo arrancó la sesión, tomado como «no hay secuestro» (la mitad que frena) o como «nunca»
+  #    (la mitad que pasa).
   NODE_ABS="$(command -v node)"
-  CMD="$PUERTA $PROD 'select 1'" node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:"/tmp",tool_input:{command:process.env.CMD}}))' \
-    | env -u TYCON_PROD_SESSION_SINCE HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" ZDOTDIR="$CASA" SHELL=/bin/zsh PATH="$TMP/sin-ps" "$NODE_ABS" "$HOOK" >"$TMP/out" 2>"$TMP/err"; rc=$?
-  if [ "$rc" = 2 ] && grep -q "cuándo arrancó esta sesión" "$TMP/err"; then ok "T30k · sin marca de la sesión ni ps para buscarla, la puerta frena"
-  else no "T30k · sin marca de la sesión ni ps salió rc=$rc (esperaba 2 por no saber la sesión) — err: $(head -c 120 "$TMP/err")"; fi
+  sin_ps(){ mkdir -p "$TMP/sin-ps"
+    CMD="$PUERTA $PROD 'select 1'" node -e 'process.stdout.write(JSON.stringify({tool_name:"Bash",hook_event_name:"PreToolUse",cwd:"/tmp",tool_input:{command:process.env.CMD,timeout:300000}}))' \
+      | env -u TYCON_PROD_SESSION_SINCE HOME="$CASA" TYCON_REPOS_ROOT="$REPOS" ZDOTDIR="$CASA" SHELL=/bin/zsh PATH="$TMP/sin-ps" "$NODE_ABS" "$HOOK" >"$TMP/out" 2>"$TMP/err"; }
+  mundo; sin_ps; rc=$?
+  if [ "$rc" = 0 ]; then ok "T30k · sin marca de la sesión ni ps, con todo limpio, la puerta pasa"
+  else no "T30k · sin marca de la sesión ni ps, con todo limpio, salió rc=$rc (esperaba 0) — err: $(head -c 160 "$TMP/err")"; fi
+  mundo; printf 'tycon-prod-sql() { echo tomada; }\n' > "$CASA/.zlogin"; sin_ps; rc=$?
+  if [ "$rc" = 2 ]; then ok "T30k2 · sin marca de la sesión ni ps, un secuestro en el .zlogin frena"
+  else no "T30k2 · sin marca de la sesión ni ps, un secuestro en el .zlogin salió rc=$rc (esperaba 2) — err: $(head -c 160 "$TMP/err")"; fi
 else
   echo "⏭ prod-guard: sin /bin/zsh en esta máquina, T30a/c/d/e/f no se pueden medir (constancia, no verde)"
 fi
