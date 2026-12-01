@@ -345,7 +345,9 @@ sg_leer_campos() {
     # Con `$(…)` y no con `read` desde un proceso: si el reloj del freno vence mientras jq está trabado, el freno espera a
     # que el reloj corte a jq (y a lo que jq lanzó) antes de salir, y no queda nada colgado con la salida abierta
     local prog='if length == 1 then .[0] else error("la entrada no es UN documento JSON") end | [getpath(["tool_input","command"]), getpath(["cwd"]), getpath(["tool_name"])] | map(if . == null or . == false then "" elif type == "string" then (split("\u0000") | join("")) else error("no es texto") end) | (map(@sh) | join(" ")) + " ok"'
-    out="$(exec jq -b -r -s "$prog" 2>/dev/null <<< "$INPUT")" || out=""
+    # la entrada, por un proceso y no por un here-string: el here-string escribe un archivo temporal, que dentro del
+    # encierro del sistema puede no estar permitido (test-run-isolation F214)
+    out="$(exec jq -b -r -s "$prog" 2>/dev/null < <(printf '%s' "$INPUT"))" || out=""
   fi
   if [[ "$out" != *" ok" && "$HAS_NODE" == "1" ]]; then
     out="$(exec "$HNODE" -e '
@@ -364,7 +366,7 @@ sg_leer_campos() {
       };
       const sh = (s) => "'"'"'" + s.split("'"'"'").join("'"'"'\\'"'"''"'"'") + "'"'"'";
       process.stdout.write([campo(["tool_input", "command"]), campo(["cwd"]), campo(["tool_name"])].map(sh).join(" ") + " ok\n");
-    ' 2>/dev/null <<< "$INPUT")" || out=""
+    ' 2>/dev/null < <(printf '%s' "$INPUT"))" || out=""
   fi
   # lo que viene son textos entre comillas simples (`@sh`), con «ok» al final: sin eso, se lee como siempre
   [[ "$out" == *" ok" ]] || return 1
