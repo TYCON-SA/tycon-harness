@@ -197,6 +197,7 @@ En [pieces/metrics.md](pieces/metrics.md):
 - [scripts/lib/people.js](pieces/metrics.md#scriptslibpeoplejs)
 - [scripts/lib/guard-record.js](pieces/metrics.md#scriptslibguard-recordjs)
 - [scripts/metrics/controls-table.js](pieces/metrics.md#scriptsmetricscontrols-tablejs) _(scripts/metrics/controls-table.js + scripts/metrics/controls-classification.json + scripts/lib/session-model.js)_
+- [scripts/metrics/monthly-report.js](pieces/metrics.md#scriptsmetricsmonthly-reportjs)
 - [scripts/metrics/owner-cost.js](pieces/metrics.md#scriptsmetricsowner-costjs)
 - [scripts/nightly/dashboard/reducer.js](pieces/metrics.md#scriptsnightlydashboardreducerjs)
 - [lib/installed-tree.js](pieces/metrics.md#libinstalled-treejs)

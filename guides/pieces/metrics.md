@@ -326,6 +326,16 @@ _(scripts/metrics/upload-runs.js + scripts/metrics/download-runs.js)_
 
 **Dónde se prueba:** `scripts/tests/controls-table.test.js`
 
+## scripts/metrics/monthly-report.js
+
+**Qué es:** El informe de un mes de lo que atajó el arnés en esta máquina: bloqueos por freno, controles del pipeline en rojo, firmas, escapes, fallas del propio arnés y merges con su latido, arriba en seis números y abajo la tabla de controles del mes.
+
+**Por qué existe:** Para contar qué hizo el arnés en el mes sin juntar los registros a mano. Usa los conteos de `controls-table.js`, sólo lee, y un registro que falta sale «no medido».
+
+**Quién la usa:** Quien mantiene el arnés, a mano: `--month AAAA-MM`. Escribe `informe-AAAA-MM.md` en la carpeta del tablero.
+
+**Dónde se prueba:** `scripts/tests/monthly-report.test.js`
+
 ## scripts/metrics/owner-cost.js
 
 **Qué es:** Lo que le costó al dueño cada pedido que entró a main: sus firmas, sus clicks, los minutos que se lo esperó y si después se revirtió. Con `--month` da la cuenta del mes para el informe mensual.

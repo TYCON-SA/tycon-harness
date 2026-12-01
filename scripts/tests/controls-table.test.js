@@ -89,6 +89,41 @@ test('ControlsTable_Desde_FiltraPorFecha', (t) => {
   assert.match(r.md, /1 sin fecha \(fuera del período\)/);
 });
 
+// 🔴 Falla con: --until que no corta, que incluye su propio día, que no llega a alguno de los cuatro registros, o un
+//    renglón sin fecha que entra igual.
+test('ControlsTable_Hasta_CortaSinIncluirElDia', (t) => {
+  const f = (ts) => ({ ...(ts ? { ts } : {}), freno: 'safety-guard', regla: 'GIT-C1', veredicto: 'bloqueo' });
+  const { casa, estado } = casaNueva(t, {
+    'frenos.jsonl': [f('2026-10-01T10:00:00Z'), f('2026-10-14T23:59:59.999Z'), f('2026-10-15T00:00:00.000Z'), f('2026-10-30T10:00:00Z'), f()],
+    'signatures.jsonl': [
+      { ts: '2026-10-14T23:59:59.999Z', signature: 'pending-approval', via: 'window' },
+      { ts: '2026-10-15T00:00:00.000Z', signature: 'pending-approval', via: 'window' },
+    ],
+    'gates.log': [
+      { ts: '2026-10-14T23:59:59.999Z', name: 'story-gate', status: 'blocked' },
+      { ts: '2026-10-15T00:00:00.000Z', name: 'story-gate', status: 'blocked' },
+    ],
+  });
+  fs.writeFileSync(path.join(estado, 'hook-errors.log'), [
+    '[2026-10-14T23:59:59.999Z] safety-guard FAILED OPEN: algo',
+    '[2026-10-15T00:00:00.000Z] safety-guard FAILED OPEN: algo',
+  ].join('\n') + '\n');
+  const r = ct.tabla({ home: casa, hasta: '2026-10-15', ahora: '2026-10-31T00:00:00Z' });
+  assert.strictEqual(r.conteo.controles[0].bloqueo, 2, 'el último instante del 14 entra; el primero del 15, no');
+  assert.strictEqual(r.conteo.firmas[0].total, 1);
+  assert.strictEqual(r.porGate.get('story-gate').get('sin modelo').bloqueo, 1);
+  assert.strictEqual(r.fallas.porFreno.get('safety-guard').total, 1);
+  assert.strictEqual(r.frenos.sinFecha, 1, 'el renglón sin fecha se cuenta aparte');
+  assert.match(r.md, /hasta el 2026-10-15 \(sin incluirlo\)/);
+  assert.match(r.md, /1 sin fecha \(fuera del período\)/);
+  // con los dos cortes, el período es [desde, hasta)
+  assert.strictEqual(ct.tabla({ home: casa, desde: '2026-10-14', hasta: '2026-10-15' }).conteo.controles[0].bloqueo, 1);
+  // por el guion: corta igual, y una fecha rota sale 2
+  assert.strictEqual(JSON.parse(correr(casa, ['--until', '2026-10-15', '--json']).stdout).controles[0].bloqueo, 2);
+  assert.strictEqual(correr(casa, ['--until', 'mañana']).status, 2);
+  assert.strictEqual(correr(casa, ['--until']).status, 2);
+});
+
 // 🔴 Falla con: el guion que escribe en la carpeta de estado, o que no deja la tabla en --out.
 test('ControlsTable_Guion_EscribeSoloElArchivoPedido', (t) => {
   const { casa, estado } = casaNueva(t, { 'frenos.jsonl': [{ ts: '2026-10-30T10:00:00Z', freno: 'safety-guard', regla: 'FS-C1', veredicto: 'bloqueo' }] });
