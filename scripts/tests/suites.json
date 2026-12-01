@@ -5798,6 +5798,12 @@
       "requiere": []
     },
     {
+      "__nota": "el reloj del freno del commit y del de auto-completar (lib/gate-clock.js): trabados, frenan a su tope; caídos o sanos, deciden como siempre (8.308).",
+      "raiz": "arnes",
+      "ruta": "tests/pr-gates-clock.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/public-push-guard-commit.test.js",
       "requiere": []
