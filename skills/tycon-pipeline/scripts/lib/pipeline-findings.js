@@ -486,6 +486,9 @@ function normalizeFindingRecord(raw, warnings, ctx) {
     ...(disposition === 'deferred' && String(raw.deuda || '').trim() === 'tope' ? { deuda: 'tope' } : {}),
     // lo que una vuelta de arreglo encontró fuera de sus líneas (lib/fix-scope.js): seguimiento, no otra vuelta
     ...(disposition === 'deferred' && String(raw.deuda || '').trim() === 'fuera-del-arreglo' ? { deuda: 'fuera-del-arreglo' } : {}),
+    // lo que el revisor marcó preexistente (el cambio no lo introdujo): seguimiento, no otra vuelta. write-findings lo
+    // coteja contra lo que marcó el revisor (lib/reported-criticals.js → aplicarPreexistentes)
+    ...(disposition === 'deferred' && String(raw.deuda || '').trim() === 'preexistente' ? { deuda: 'preexistente' } : {}),
   };
 }
 
@@ -496,7 +499,10 @@ function normalizeFindingRecord(raw, warnings, ctx) {
 // —el del código—, y es pesado (reportes de cada advisor). Pero el portón de CI exige, para pasar
 // una story a `done`, que en el repo de la STORY exista ese run dir con `review-roster.json`
 // coherente con `findings.json`, y que el registro de aprobaciones traiga el plan. Cuando son dos repos distintos, se
-// proyectan SÓLO esos tres archivos al repo de la story, con el mismo nombre de corrida. El registro no se copia
+// proyectan SÓLO esos tres archivos al repo de la story, con el mismo nombre de corrida, más el plan aprobado
+// (`step-02-plan-aprobado.md`), que viaja para quien revisa, retoma o audita la story; el portón no lo exige.
+// 🔴 El plan, sólo APROBADO: esto corre también al escribir el registro de revisores, que puede ser antes de «Aprobar el
+// plan». Se copia la copia que deja la aprobación (lib/approvals.js → anotar), nunca el borrador. El registro no se copia
 // encima: se le suman las líneas que le faltan (lib/approvals.js → unir). Mismo repo → no hace nada.
 // Nunca rompe a quien lo llama: es evidencia, y una copia que falla se DICE (`warning`).
 function projectRunToStoryRepo(runDir, storyPath) {
@@ -511,7 +517,8 @@ function projectRunToStoryRepo(runDir, storyPath) {
   const copied = [];
   try {
     fs.mkdirSync(dest, { recursive: true });
-    for (const f of ['review-roster.json', 'findings.json']) {
+    const approvals = require('./approvals.js');
+    for (const f of ['review-roster.json', 'findings.json', approvals.PLAN_APROBADO]) {
       const src = path.join(runDir, f);
       if (!fs.existsSync(src)) continue;
       if (f === 'review-roster.json') {
@@ -527,7 +534,6 @@ function projectRunToStoryRepo(runDir, storyPath) {
       }
       copied.push(f);
     }
-    const approvals = require('./approvals.js');
     if (fs.existsSync(path.join(runDir, approvals.FILE))) {
       approvals.unir(runDir, dest);
       copied.push(approvals.FILE);
@@ -740,6 +746,7 @@ function writeFindings(args) {
   // constancia del verificador (normalizeFindingRecord los deja `open` sin ella). Una corrida sin registro lo dice en su
   // propio campo: no es un aviso sobre los hallazgos.
   let reportedNote = null;
+  let preexistentes = [];
   {
     const rcLib = require('./reported-criticals.js');
     const marcador = readSessionMarker();
@@ -757,6 +764,22 @@ function writeFindings(args) {
         note: 'No se escribió nada: el findings.json se escribe entero o no se escribe.' };
     }
     if (cruce.sinRegistro) reportedNote = rcLib.NO_REGISTRY_NOTE;
+    // lo preexistente lo marca el revisor, no quien arregla: lo anotado sin su marca queda abierto
+    const pre = rcLib.aplicarPreexistentes(records, cruce.lines || []);
+    // y lo que marcó el revisor tiene que caer fuera de lo que cambió la historia: ante la duda, es nuevo
+    const alcance = require('./preexisting-scope.js').comprobar(pre.preexistentes, { repo: args.repo, marker: deEsta });
+    const fuera = new Set(alcance.rechazados.map((x) => x.f));
+    const sinDeuda = (f) => { const { deuda, ...resto } = f; return { ...resto, disposition: 'open' }; }; // eslint-disable-line no-unused-vars
+    records.splice(0, records.length, ...pre.records.map((f) => (fuera.has(f) ? sinDeuda(f) : f)));
+    preexistentes = pre.preexistentes.filter((f) => !fuera.has(f));
+    if (alcance.rechazados.length) {
+      normWarnings.push(`${alcance.rechazados.length} hallazgo(s) marcado(s) preexistente(s) que no caen fuera de lo que cambió la historia: `
+        + `quedan abiertos — ${alcance.rechazados.map((x) => `${x.f.rule_id}: ${x.motivo}`).join('; ')}`);
+    }
+    if (pre.sinRespaldo.length) {
+      normWarnings.push(`${pre.sinRespaldo.length} hallazgo(s) anotado(s) como preexistente(s) sin que su revisor lo marcara en su renglón de veredicto `
+        + `(«· preexistentes (…)»): quedan abiertos — ${pre.sinRespaldo.map((f) => `${f.rule_id}${f.file ? ` en ${f.file}` : ''}`).join(', ')}`);
+    }
     if (cruce.unreadable) normWarnings.push(`el registro de críticos reportados tiene ${cruce.unreadable} renglón(es) ilegible(s): no cuentan`);
     if (cruce.unreadableSpawns) normWarnings.push(`el registro de lanzamientos de revisores tiene ${cruce.unreadableSpawns} renglón(es) ilegible(s): esas salidas no se cruzaron`);
   }
@@ -805,6 +828,7 @@ function writeFindings(args) {
   return {
     wrote: true, path: outPath, story_id: storyId, total: records.length, counts,
     // primero los críticos: no frenan el arreglo, pero se ven
+    ...(preexistentes.length ? { preexistentes: preexistentes.map((f) => ({ rule_id: f.rule_id, severity: f.severity, file: f.file, ...(Number.isInteger(f.line) ? { line: f.line } : {}) })) } : {}),
     ...(fueraDelArreglo.length ? { fuera_del_arreglo: fueraDelArreglo.map((f) => ({ rule_id: f.rule_id, severity: f.severity, file: f.file, ...(Number.isInteger(f.line) ? { line: f.line } : {}) })) } : {}),
     ...(rethink ? { rethink } : {}),
     ...(sinMedir.length ? { sin_medir: sinMedir } : {}),
@@ -813,6 +837,7 @@ function writeFindings(args) {
     ...(proyeccion.projected ? { projected_to_story_repo: proyeccion.dest } : {}),
     ...(proyeccion.reason && proyeccion.reason.startsWith('no se pudo') ? { warnings: [...normWarnings, `proyección al repo de la story: ${proyeccion.reason}`] } : (normWarnings.length ? { warnings: normWarnings } : {})),
     note: `findings.json escrito (${records.length} findings: ${counts.critical} CRITICAL / ${counts.warning} WARNING). `
+      + (preexistentes.length ? `${preexistentes.length} hallazgo(s) que el cambio no introdujo (los marcó el revisor como preexistentes) pasan a seguimiento, sin otra vuelta${preexistentes.some((f) => /critical/i.test(String(f.severity))) ? ' (hay críticos: cada uno lo decide una persona al cerrar)' : ''}. ` : '')
       + (fueraDelArreglo.length ? `${fueraDelArreglo.length} hallazgo(s) de la vuelta del arreglo caen fuera de sus líneas y pasan a seguimiento, sin otra vuelta${fueraDelArreglo.some((f) => /critical/i.test(String(f.severity))) ? ' (hay críticos: van primero en el seguimiento)' : ''}. ` : '')
       + (rethink ? `La corrida lleva ${rethink.rounds} vueltas de revisores y ${rethink.notes_count} nota${rethink.notes_count === 1 ? '' : 's'} de repensar el enfoque (vueltas ${rethink.notes.map((n) => n.iter).join(', ')}): van al informe de «Hallazgos». ` : '')
       + `Siguiente: pipeline.js write-followups --story ${args.story} --findings ${outPath} (persiste los no-resueltos EN la story).`,
@@ -845,6 +870,7 @@ function workflowRequest(finding, model, repo) {
   return fn({ modo: 'single-finding', soloPedido: true, hallazgo: finding, files: [finding.file], model, repo }, () => {}, noop, noop, noop);
 }
 
+const LO_PIDE_EL_VERIFICADOR = 'Lo pide: el pipeline (verificar un hallazgo discutido)';
 async function verifyFinding(args) {
   const f = readJsonArg(args.finding, '--finding');
   if (f.error) return { error: f.error };
@@ -858,7 +884,8 @@ async function verifyFinding(args) {
   const pedido = await workflowRequest(finding, model, path.resolve(args.repo || process.cwd()));
   const id = require('./refutation.js').idOf(finding);
   return {
-    id, subagent_type: 'general-purpose', model: pedido.model, prompt: pedido.prompt,
+    // el primer renglón dice quién lo pide: el registro de lanzamientos no lo cuenta como un agente propio (on-advisor-run.js)
+    id, subagent_type: 'general-purpose', model: pedido.model, prompt: `${LO_PIDE_EL_VERIFICADOR}\n${pedido.prompt}`,
     note: 'Lanzá UN agente general-purpose con este prompt y modelo (no lo hagas vos: el verificador tiene que ser otro agente que el que implementó). '
       + `Con lo que devuelva: pipeline.js record-refutation --finding ${args.finding} --result <json con refuted, command, output> `
       + '--verifier <agente@ts de su lanzamiento en el registro de spawns> --verifier-model <modelo> --run-dir <corrida>.',

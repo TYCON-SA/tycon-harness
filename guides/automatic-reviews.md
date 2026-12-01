@@ -149,6 +149,14 @@ mecánico o el cálculo por diferencias lo saquen del set, y aunque el agente to
 cuando un reporte suyo posterior ya no lo trae, o cuando el crítico tiene un destino que se sostiene: refutado con la
 constancia del verificador, diferido, o eximido por el dueño.
 
+Lo que ya estaba antes del cambio lo marca el revisor, no quien arregla. Si un hallazgo no lo introdujo el diff, el
+revisor suma su regla al renglón en `preexistentes (…)`: `Veredicto: hallazgos (SEC-C1, SEC-W2) · bloquea: no ·
+preexistentes (SEC-C1, SEC-W2)`. Ese hallazgo va a seguimiento (`deferred`, con `deuda: preexistente`) y no abre otra
+vuelta. Al escribir los hallazgos, el arnés acepta la etiqueta sólo en los hallazgos de ese revisor, hasta cuantos
+marcó para esa regla, y sólo si el hallazgo cae fuera de lo que cambió la historia desde la base de la corrida. Lo
+demás queda abierto, y lo avisa; también si la base o el diff no se pueden leer. Un crítico preexistente sigue anotado
+como crítico y lo decide una persona al cerrar.
+
 ## Las opciones
 
 | Opción | Qué hace | Clave | Valores | De fábrica | Cuándo cambiarla |

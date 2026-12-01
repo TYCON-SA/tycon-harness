@@ -728,6 +728,12 @@
       "requiere": []
     },
     {
+      "__nota": "El plan aprobado de cada corrida viaja por git: el bloque canónico, la línea que el arranque agrega a un repo con el bloque de antes, la copia al repo de la historia y la guía (issue público #2085).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/plan-travels.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.62: el plan que se aprueba solo (riesgo bajo) se muestra igual — sin plan escrito no cierra el paso 3, con plan lo imprime; los pasos 2, 3 y 8 y la nota de risk-class lo dicen.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-visible.test.js",
@@ -972,6 +978,11 @@
     {
       "raiz": "arnes",
       "ruta": "tests/production-notice-root.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/monthly-prune.test.js",
       "requiere": []
     },
     {
@@ -1259,6 +1270,12 @@
       "__nota": "Un texto con forma de comodín que no se puede convertir no abre el freno: es texto. Tampoco lo abre una carpeta que no se puede leer, ni lo cuelga una tira de estrellas, y el registro dice «FAILED OPEN» sólo si dejó pasar el comando sin mirarlo.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-bracket.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Una carpeta de trabajo entera a la Papelera no escribe una constancia, aunque las traiga; escribir una constancia, o traer la copia a otro lado, sigue frenando.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-trash.test.js",
       "requiere": []
     },
     {
@@ -1651,6 +1668,12 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/test-gate-scope.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "las lecturas de JSON de test-gate.sh juntadas en lib/gate-read.js: cada una da lo mismo que su node -e de antes.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/gate-read.test.js",
       "requiere": []
     },
     {
@@ -2114,6 +2137,11 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-spawn-notice.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-spawn-motive.test.js",
       "requiere": []
     },
     {
@@ -2812,6 +2840,12 @@
       "requiere": []
     },
     {
+      "__nota": "la copia del arnés para las pruebas (scripts/tests/lib/harness-copy.js): con molde y sin molde es la misma archivo por archivo, cada proceso recibe la suya, un cambio en el origen arma otra y un molde dañado no se entrega. Un arnés de juguete, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-copy.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.321: un guion de laboratorio que limpia las TYCON_* y arma su casa corre igual dentro de la ejecución aislada de smoke-run.sh que suelto, y la casa de la cuenta sigue protegida. Repos y casas de juguete, sin red.",
       "raiz": "arnes",
       "ruta": "tests/lab-inside-isolation.test.js",
@@ -3407,6 +3441,12 @@
       "requiere": []
     },
     {
+      "__nota": "S252 fase 1: el cuidador de pedidos (scripts/tools/pr-keeper.js): un estado por pedido, los avisos una vez por pedido, causa y punta, el cerrado que lee pr-wait, uno por máquina, y el arranque y la coordinadora que leen su foto sin salir a la red. Casas temporales y GitHub de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/pr-keeper.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.274: el aviso y el freno de choque entre sesiones cuentan una transcripción por el cwd de su arranque (la raíz o debajo), no por el prefijo de su carpeta: un puesto `…--wt-X` no frena al checkout; sin cwd legible cuenta por la carpeta; Codex, por el cwd de su payload.",
       "raiz": "arnes",
       "ruta": "tests/session-collision-guard.test.js",
@@ -3942,6 +3982,12 @@
       "requiere": []
     },
     {
+      "__nota": "lo que le costó al dueño cada pedido (scripts/metrics/owner-cost.js): firmas del dueño separadas de las delegadas, de trámite y avisadas, clicks, minutos de espera desde el cuadro o la ventana, reversiones con git revert y el pedido de cada firma por la carpeta de su sesión; lo que falta sale «no medido», nunca 0, y no escribe en la carpeta de estado. Repos de git de prueba, segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-cost.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la clasificación de cada control (scripts/metrics/controls-classification.json): cada freno de guard-record.js y cada gancho que frena tiene su entrada con exigencia o preferencia, motivo y fecha de revisión; una exigencia dice qué protege. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/controls-classification.test.js",
@@ -4011,6 +4057,24 @@
       "__nota": "story 8.116 (tanda A): la huella de la máquina (scripts/lib/machine-id.js, el id del sistema por ruta fija y con el ambiente vacío, guardado como resumen) y la casa de la cuenta (scripts/lib/real-home.js, de la base de usuarios y no de HOME).",
       "raiz": "arnes",
       "ruta": "tests/machine-id.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "F18, pedido 5a: si la máquina puede correr BMAD 7 (uv, un Python 3.11 o más, la caché de uv) y el aviso de una vez por día (scripts/lib/uv-check.js).",
+      "raiz": "arnes",
+      "ruta": "tests/uv-check.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "F18, pedido 5a: el interruptor del piloto de BMAD 7 (scripts/lib/bmad-switch.js): sólo bmad-pilot.json del arnés, la versión que trae el manifiesto y la huella de la máquina.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-switch.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "F18, pedido 5a: el interruptor de BMAD 7 sobre un árbol instalado (scripts/setup/harness/bmad-variant.js): pone la 7 o repone la 6, saca las carpetas que sólo tiene la 7 y no toca lo cambiado a mano.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-variant.test.js",
       "requiere": []
     },
     {
@@ -5707,6 +5771,12 @@
       "requiere": []
     },
     {
+      "__nota": "el tope de cierres seguidos de los frenos del cierre del turno que no pueden leer su estado: retienen a lo sumo tres cierres y el siguiente deja cerrar, diciéndolo (8.159).",
+      "raiz": "arnes",
+      "ruta": "tests/stop-cap.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/hook-failure-critical.test.js",
       "requiere": []
@@ -5785,6 +5855,12 @@
       "__nota": "story 8.123: las cuatro reglas que vigilan todo el repo del arnés corren antes de empujar, sobre el commit que viaja (en una copia temporal si el árbol no es ese commit): verdes dejan salir, una roja frena con sus líneas y el comando, sin node o sin copia frena, tope de 60 s. Repos de juguete con suites falsas, sin red; unos 6 segundos.",
       "raiz": "arnes",
       "ruta": "tests/pre-push-repo-rules.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Antes de empujar, el aviso de lo que la revisión del pedido va a pedir: el comando de la firma de un cambio de control y main al día. Avisa y nunca frena. Empujes de verdad a un remoto local con un run-base-controls.sh falso, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/pre-push-signature-notice.test.js",
       "requiere": []
     },
     {
