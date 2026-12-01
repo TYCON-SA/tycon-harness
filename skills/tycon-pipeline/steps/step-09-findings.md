@@ -190,7 +190,9 @@ Por qué: el nombre se escribía en dos lados con dos criterios (el roster, mec�
 de spawns; el `advisor`, tipeado) y el cruce del portón los comparaba letra por letra: frenaba
 stories sanas con hallazgos que eran del propio control.
 
-- Cada finding: `{rule_id, severity(CRITICAL|WARNING), advisor, file, disposition(fixed|waived|deferred|open|refuted), reason}`
+- Cada finding: `{rule_id, severity(CRITICAL|WARNING), advisor, file, line, disposition(fixed|waived|deferred|open|refuted), reason}`
+  — `line` es el renglón que dio el revisor (también vale pegado a la ruta, `a.js:42`). **Para lo preexistente es
+  obligatorio**: sin renglón, en un archivo que tocó la historia, el hallazgo queda `open` y pide otra vuelta.
   (+ `tramo`, y `iter`/`model`/`nota` cuando el nombre traía anotación — los pone el comando, no vos).
   🔴 **Un hallazgo de `mech-check` que el advisor especializado de esa misma regla confirma como FALSO**
   (limitación del matcher, no gap real — por ejemplo ACCOV-C1 sobre una suite bash) va con

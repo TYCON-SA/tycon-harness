@@ -1446,6 +1446,40 @@ test('Preexistentes_ContraElDiff — la marca vale sólo fuera de lo que cambió
   assert.match(out(w), /lo cambió la historia|no estaba en la base/);
 });
 
+// 🔴 Falla con: un renglón que llega pegado a la ruta («viejo.js:2», como lo escriben los revisores) o como texto
+// («2»): sin leerlo, el hallazgo queda sin renglón y, en un archivo que cambió la historia, abierto y con otra vuelta
+test('Preexistentes_RenglonEnLaRutaOComoTexto_SeLee — «viejo.js:2» y line «2» valen como el renglón 2', () => {
+  const l = labConBase();
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), []), [{ rule: 'SEC-W2', count: 3 }]));
+  const w = l.writeFindings([PRE('viejo.js:2', null), { ...PRE('viejo.js', null), line: '3' }, PRE('viejo.js:5:12', null)]);
+  assert.equal(w.status, 0, out(w));
+  const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
+  assert.deepEqual(escrito.map((f) => [f.file, f.line || null, f.disposition, f.deuda || null]), [
+    ['viejo.js', 2, 'deferred', 'preexistente'],
+    ['viejo.js', 3, 'deferred', 'preexistente'],
+    ['viejo.js', 5, 'open', null], // el renglón que cambió la historia, aunque traiga la columna
+  ]);
+});
+
+// 🔴 Falla con: un borrado puro que sólo cuenta el renglón de arriba. Si la historia borra una guarda, el hallazgo cae
+// en el renglón que quedó donde estaba la guarda (el de abajo): ése también lo cambió la historia
+test('Preexistentes_RenglonBorrado_CuentaElDeArribaYElDeAbajo — lo que quedó donde estaba la guarda no es preexistente', () => {
+  const l = labConBase();
+  // la historia además borra «dos» (el renglón 2 de la base): quedan uno, tres, cuatro, CINCO NUEVO, seis
+  fs.writeFileSync(path.join(l.repo, 'viejo.js'), ['uno', 'tres', 'cuatro', 'CINCO NUEVO', 'seis'].map((x) => `// ${x}`).join('\n') + '\n');
+  l.anotar(LANZADO(at(-100)));
+  l.anotar(CON_PREEXISTENTES(REPORTE(at(-90), []), [{ rule: 'SEC-W2', count: 3 }]));
+  const w = l.writeFindings([PRE('viejo.js', 1), PRE('viejo.js', 2), PRE('viejo.js', 3)]);
+  assert.equal(w.status, 0, out(w));
+  const escrito = JSON.parse(fs.readFileSync(path.join(l.runDir, 'findings.json'), 'utf8'));
+  assert.deepEqual(escrito.map((f) => [f.line, f.disposition]), [
+    [1, 'open'], // arriba del borrado
+    [2, 'open'], // abajo del borrado: donde estaba la guarda
+    [3, 'deferred'], // lejos del borrado y del cambio
+  ]);
+});
+
 test('Preexistentes_SinBaseLegible_NoSeAcepta — sin una base que se pueda leer, todo cuenta como nuevo', () => {
   const l = labConBase();
   l.anotar(LANZADO(at(-100)));

@@ -35,8 +35,9 @@ function rangosDe(repo, base, rel) {
   for (const m of d.out.matchAll(/^@@ -\d+(?:,\d+)? \+(\d+)(?:,(\d+))? @@/gm)) {
     const desde = Number(m[1]);
     const n = m[2] === undefined ? 1 : Number(m[2]);
-    // un borrado puro (n = 0) toca el renglón donde estaba
-    rangos.push([desde, desde + Math.max(n, 1) - 1]);
+    // un borrado puro (n = 0) toca los dos renglones que lo rodean: el de arriba (`desde`) y el de abajo, que quedó donde
+    // estaba lo borrado (si la historia borra una guarda, el hallazgo cae ahí)
+    rangos.push(n === 0 ? [desde, desde + 1] : [desde, desde + n - 1]);
   }
   return { rangos };
 }

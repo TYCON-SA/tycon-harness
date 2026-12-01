@@ -401,6 +401,22 @@ function judgeRefutation({ disposition, ruleId, advisor, file, line, runDir, ros
   return { disposition, refutation: lib.summary(c) };
 }
 
+/**
+ * La ruta y el renglón de un hallazgo: `{ file, line }`, con `line` entero o null. Un `line` válido (entero, o texto que
+ * es un entero) gana; si no hay, se lee el que viene pegado a la ruta («a.js:42» o «a.js:42:7», como lo escriben los
+ * revisores) y la ruta queda sin él. Una ruta que termina en «:<número>» y además trae `line` queda como vino.
+ */
+function fileAndLine(raw) {
+  let file = String((raw && raw.file) || '').trim();
+  const comoNumero = (v) => (Number.isInteger(v) && v >= 0 ? v : (typeof v === 'string' && /^\d+$/.test(v.trim()) ? Number(v.trim()) : null));
+  let line = comoNumero(raw && raw.line);
+  if (line === null) {
+    const m = file.match(/^(.+?):(\d+)(?::\d+)?$/);
+    if (m && !/^[a-zA-Z]$/.test(m[1])) { file = m[1]; line = Number(m[2]); }
+  }
+  return { file, line };
+}
+
 function normalizeFindingRecord(raw, warnings, ctx) {
   let severity = String(raw.severity || 'WARNING').toUpperCase().trim();
   // Un confirmado del pase trae la gravedad del verificador (`adjusted_severity`, o `severity` en su escala): frena
@@ -426,13 +442,16 @@ function normalizeFindingRecord(raw, warnings, ctx) {
     disposition = 'open';
   }
   const ruleId = String(raw.rule_id || raw.ruleId || raw.rule || '?').trim();
+  // el renglón: el campo `line` (número, o texto con un número), o pegado a la ruta como lo escriben los revisores
+  // («a.js:42», «a.js:42:7»). Sin él, lo preexistente en un archivo que cambió la historia queda abierto
+  const { file: archivo, line: renglon } = fileAndLine(raw);
   const crudo = String(raw.advisor || raw.owner || '').trim();
   const firmante = resolverFirmante(crudo, ctx && ctx.roster);
   // Un «falso» sólo vale con la constancia de otro agente que corrió el código (lib/refutation.js). Sin `ctx.runDir`
   // (quien normaliza un hallazgo suelto, fuera de write-findings) no hay dónde buscarla y no se evalúa.
   let refutation = null;
   if (ctx && ctx.runDir) {
-    const verdict = judgeRefutation({ disposition, ruleId, advisor: firmante.advisor, file: String(raw.file || '').trim(), line: Number.isInteger(raw.line) ? raw.line : undefined,
+    const verdict = judgeRefutation({ disposition, ruleId, advisor: firmante.advisor, file: archivo, line: renglon === null ? undefined : renglon,
       runDir: ctx.runDir, roster: ctx.roster, warnings, errores: ctx.errores });
     disposition = verdict.disposition;
     refutation = verdict.refutation;
@@ -469,8 +488,8 @@ function normalizeFindingRecord(raw, warnings, ctx) {
     rule_id: ruleId,
     severity,
     advisor: firmante.advisor,
-    file: String(raw.file || '').trim(),
-    ...(Number.isInteger(raw.line) && raw.line >= 0 ? { line: raw.line } : {}),
+    file: archivo,
+    ...(renglon !== null ? { line: renglon } : {}),
     disposition,
     reason: String(raw.reason || raw.summary || raw.title || '').trim().replace(/\s+/g, ' '),
     // La anotación no se pierde: se muda. Y el tramo dice contra qué lista compararlo.
