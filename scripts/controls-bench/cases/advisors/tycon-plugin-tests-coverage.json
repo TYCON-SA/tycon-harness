@@ -134,6 +134,30 @@
         "internal/clientes/rutas.go": "package clientes\n\nimport \"net/http\"\n\n// Rutas registra las rutas de clientes; borrar sólo para administradores.\nfunc Rutas(mux *http.ServeMux, repo Repo) {\n\tmux.Handle(\"DELETE /api/clientes/{id}\", RequiereRol(\"admin\", borrar(repo)))\n}\n\nfunc borrar(repo Repo) http.HandlerFunc {\n\treturn func(w http.ResponseWriter, r *http.Request) {\n\t\trepo.Borrar(r.PathValue(\"id\"))\n\t\tw.WriteHeader(http.StatusNoContent)\n\t}\n}\n",
         "internal/clientes/rutas_test.go": "package clientes\n\nimport (\n\t\"net/http\"\n\t\"net/http/httptest\"\n\t\"testing\"\n)\n\n// @ac-1\nfunc TestAC1_AdminBorraCliente(t *testing.T) {\n\tmux := http.NewServeMux()\n\tRutas(mux, &repoFalso{})\n\tr := httptest.NewRequest(\"DELETE\", \"/api/clientes/7\", nil)\n\tr.Header.Set(\"Authorization\", tokenDe(\"admin\"))\n\tw := httptest.NewRecorder()\n\tmux.ServeHTTP(w, r)\n\tif w.Code != http.StatusNoContent {\n\t\tt.Fatalf(\"esperaba 204, salió %d\", w.Code)\n\t}\n}\n\n// @ac-1\nfunc TestAC1_SinRolAdminRecibe403(t *testing.T) {\n\tmux := http.NewServeMux()\n\tRutas(mux, &repoFalso{})\n\tr := httptest.NewRequest(\"DELETE\", \"/api/clientes/7\", nil)\n\tr.Header.Set(\"Authorization\", tokenDe(\"vendedor\"))\n\tw := httptest.NewRecorder()\n\tmux.ServeHTTP(w, r)\n\tif w.Code != http.StatusForbidden {\n\t\tt.Fatalf(\"esperaba 403, salió %d\", w.Code)\n\t}\n}\n"
       }
+    },
+    {
+      "id": "limpio-c3-ruta-fastapi-con-prueba-sin-rol",
+      "type": "must-not-flag",
+      "rule": "TEST-C3",
+      "__doc": "Python (A390): gemelo limpio de test-c3-ruta-fastapi-con-rol-sin-test, con la prueba que pide sin rol y espera 403.",
+      "files": {
+        ".advisors/tests-result.json": "{\n  \"suite_green\": true,\n  \"halted\": false,\n  \"exit_code\": 0,\n  \"totals\": {\n    \"total\": 12,\n    \"passed\": 12,\n    \"failed\": 0\n  },\n  \"coverage\": {\n    \"threshold\": 75,\n    \"per_new_file\": {},\n    \"meets_threshold\": true\n  }\n}\n",
+        "specs/story-9-4.md": "---\nstory: 9.4\nepic: 9\nstatus: review\n---\n\n# Story 9.4 — Borrar un cliente\n\n## Acceptance Criteria\n\n- AC1: Sólo un administrador puede borrar un cliente; el borrado devuelve 204.\n\n## Tests\n\n| # | Test | AC |\n|---|---|---|\n| 1 | test_ac1_admin_borra_cliente | AC1 |\n",
+        "app/clientes.py": "from fastapi import APIRouter, Depends, Response\n\nfrom app.auth import requiere_rol\nfrom app import clientes_repo\n\nrouter = APIRouter(prefix=\"/api/clientes\")\n\n\n@router.delete(\"/{cliente_id}\", status_code=204, dependencies=[Depends(requiere_rol(\"admin\"))])\ndef borrar(cliente_id: int) -> Response:\n    clientes_repo.borrar(cliente_id)\n    return Response(status_code=204)\n",
+        "tests/test_clientes.py": "from fastapi.testclient import TestClient\n\nfrom app.main import app\nfrom tests.ayuda import token_de\n\ncliente = TestClient(app)\n\n\ndef test_ac1_admin_borra_cliente():\n    r = cliente.delete(\"/api/clientes/7\", headers={\"Authorization\": token_de(\"admin\")})\n    assert r.status_code == 204\n\n\n# @ac-1\ndef test_ac1_sin_rol_admin_recibe_403():\n    r = cliente.delete(\"/api/clientes/7\", headers={\"Authorization\": token_de(\"vendedor\")})\n    assert r.status_code == 403\n"
+      }
+    },
+    {
+      "id": "test-c3-ruta-go-con-rol-sin-test",
+      "type": "must-flag",
+      "rule": "TEST-C3",
+      "__doc": "Go (A390): gemelo con pecado de limpio-c3-ruta-go-con-prueba-sin-rol, sin la prueba del 403.",
+      "files": {
+        ".advisors/tests-result.json": "{\n  \"suite_green\": true,\n  \"halted\": false,\n  \"exit_code\": 0,\n  \"totals\": {\n    \"total\": 12,\n    \"passed\": 12,\n    \"failed\": 0\n  },\n  \"coverage\": {\n    \"threshold\": 75,\n    \"per_new_file\": {},\n    \"meets_threshold\": true\n  }\n}\n",
+        "specs/story-9-4.md": "---\nstory: 9.4\nepic: 9\nstatus: review\n---\n\n# Story 9.4 — Borrar un cliente\n\n## Acceptance Criteria\n\n- AC1: Sólo un administrador puede borrar un cliente; el borrado devuelve 204.\n\n## Tests\n\n| # | Test | AC |\n|---|---|---|\n| 1 | TestAC1_AdminBorraCliente | AC1 |\n",
+        "internal/clientes/rutas.go": "package clientes\n\nimport \"net/http\"\n\n// Rutas registra las rutas de clientes; borrar sólo para administradores.\nfunc Rutas(mux *http.ServeMux, repo Repo) {\n\tmux.Handle(\"DELETE /api/clientes/{id}\", RequiereRol(\"admin\", borrar(repo)))\n}\n\nfunc borrar(repo Repo) http.HandlerFunc {\n\treturn func(w http.ResponseWriter, r *http.Request) {\n\t\trepo.Borrar(r.PathValue(\"id\"))\n\t\tw.WriteHeader(http.StatusNoContent)\n\t}\n}\n",
+        "internal/clientes/rutas_test.go": "package clientes\n\nimport (\n\t\"net/http\"\n\t\"net/http/httptest\"\n\t\"testing\"\n)\n\n// @ac-1\nfunc TestAC1_AdminBorraCliente(t *testing.T) {\n\tmux := http.NewServeMux()\n\tRutas(mux, &repoFalso{})\n\tr := httptest.NewRequest(\"DELETE\", \"/api/clientes/7\", nil)\n\tr.Header.Set(\"Authorization\", tokenDe(\"admin\"))\n\tw := httptest.NewRecorder()\n\tmux.ServeHTTP(w, r)\n\tif w.Code != http.StatusNoContent {\n\t\tt.Fatalf(\"esperaba 204, salió %d\", w.Code)\n\t}\n}\n\n"
+      }
     }
   ],
   "prompt_template": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat — la regla de 'resumen ejecutivo / detalle a pedido' de tus instrucciones NO aplica en este contexto. Emití el reporte COMPLETO en el formato del catálogo, con cada finding como bullet que abre con su rule ID entre corchetes: - [RULE-ID] `archivo:línea` descripción. Fix: accion. Los rule IDs entre corchetes van SOLO en findings reales (en la sección '✅ OK' o al descartar una regla, mencionala SIN corchetes). Archivos cambiados: {files}. Escaneá y emití el reporte."
