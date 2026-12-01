@@ -43,13 +43,13 @@ const ARNES = path.resolve(__dirname, '..', '..');
 const OUTPUT_FOLDER = '{project-root}/specs/planning-artifacts';
 // una regla para los agentes y otra para la facilitación (por donde pasa cada documento de la 7), cada una con su
 // superficie y sólo donde su clave existe: si no, la 7 avisa en cada skill que la clave no casa
-const RULE_IDS = ['tycon-harness-next-steps-agents', 'tycon-harness-next-steps-workflows'];
+const RULE_IDS = ['harness-next-steps-agents', 'harness-next-steps-workflows'];
 const TOPIC_FILE = 'tycon-next-steps.md';
 // Las huellas (sha256) de los textos del tema que el arnés dejó antes: ésos se reemplazan por el de ahora; uno que no
 // está acá lo cambiaron a mano y no se pisa. Al cambiar el texto del tema, la huella del anterior se suma acá.
 const TOPIC_PREVIOUS = [];
-const BEGIN = '# >>> tycon-harness: lo escribe scripts/tools/bmad-repo-setup.js del arnés; no se edita a mano';
-const END = '# <<< tycon-harness';
+const BEGIN = '# >>> harness: lo escribe scripts/tools/bmad-repo-setup.js del arnés; no se edita a mano';
+const END = '# <<< harness';
 const TOPOLOGIES = ['monorepo', 'polyrepo'];
 const V6_CONFIG = '_bmad/bmm/config.yaml';
 // lo que se commitea: _bmad/ sin los .user.toml, que son de cada persona (el «*» de git cruza carpetas)
@@ -95,7 +95,7 @@ const TOPIC = [
 ].join('\n');
 
 function runReal(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, ...opts });
+  const r = spawnSync(cmd, args, { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, windowsHide: true, ...opts });
   return { status: r.status, stdout: r.stdout || '', stderr: r.stderr || (r.error ? String(r.error.message) : '') };
 }
 
@@ -119,7 +119,7 @@ function uvCheckReal(harnessRoot) {
 
 const realpath = (p) => (fs.realpathSync.native || fs.realpathSync)(p);
 function gitTop(dir) {
-  const r = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8' });
+  const r = spawnSync('git', ['-C', dir, 'rev-parse', '--show-toplevel'], { encoding: 'utf8', windowsHide: true });
   if (r.status !== 0) return null;
   try { return realpath(r.stdout.trim()); } catch (_) { return null; }
 }
@@ -136,7 +136,7 @@ function samePath(a, b, platform = process.platform) {
 // Las entradas de `repo_group` de `.tycon/advisors.yaml` (o `.yml`) commiteado en HEAD: la lista en línea o la de guiones.
 function declaredGroup(repo) {
   for (const f of ['.tycon/advisors.yaml', '.tycon/advisors.yml']) {
-    const r = spawnSync('git', ['-C', repo, 'show', `HEAD:${f}`], { encoding: 'utf8' });
+    const r = spawnSync('git', ['-C', repo, 'show', `HEAD:${f}`], { encoding: 'utf8', windowsHide: true });
     if (r.status !== 0) continue;
     const lineas = r.stdout.split(/\r?\n/);
     const i = lineas.findIndex((l) => /^repo_group\s*:/.test(l));
@@ -221,8 +221,8 @@ function rulesMarkersProblem(texto) {
   const i = texto.indexOf(BEGIN);
   const j = texto.indexOf(END);
   if (i < 0 && j < 0) return null;
-  if (i < 0) return `tiene la marca de fin del arnés («${END}») sin la de inicio («# >>> tycon-harness…»)`;
-  if (j < 0) return `tiene la marca de inicio del arnés («# >>> tycon-harness…») sin la de fin («${END}»)`;
+  if (i < 0) return `tiene la marca de fin del arnés («${END}») sin la de inicio («# >>> harness…»)`;
+  if (j < 0) return `tiene la marca de inicio del arnés («# >>> harness…») sin la de fin («${END}»)`;
   if (j < i) return 'tiene la marca de fin del arnés antes que la de inicio';
   if (texto.indexOf(BEGIN, i + 1) >= 0 || texto.indexOf(END, j + 1) >= 0) return 'tiene más de un bloque del arnés';
   return null;

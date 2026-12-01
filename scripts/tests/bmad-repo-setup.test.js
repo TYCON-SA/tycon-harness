@@ -76,6 +76,8 @@ function doble({ preguntas = PREGUNTAS, informe = {} } = {}) {
   };
   return { run, calls };
 }
+// el texto tal cual dentro de una expresión regular
+const escapar = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const leer = (d, rel) => fs.readFileSync(path.join(d, rel), 'utf8');
 
 test('T1 FueraDelPiloto_NoCorreNada: con la 6 en esta máquina, sale 1 sin llamar a la 7 ni escribir @story-F18-5b', (t) => {
@@ -112,11 +114,11 @@ test('T3 PuestaAPunto_ContestaFijoYNuncaLimpiaNiMigra: respuestas fijas, la carp
   assert.match(calls[1].respuestas, /\[modules\.core-tools\]\s*\ndesign_system = ""/);
   assert.match(calls[1].respuestas, /\[modules\.method\]\s*\nrepo_topology = "monorepo"/);
   // la carpeta de salida queda fijada aparte de lo que escribe la 7 (que dice _bmad-output)
-  assert.match(leer(d, '_bmad/custom/config.toml'), new RegExp(`output_folder = "${OUTPUT_FOLDER.replace(/[{}]/g, '\\$&')}"`));
+  assert.match(leer(d, '_bmad/custom/config.toml'), new RegExp(`output_folder = "${escapar(OUTPUT_FOLDER)}"`));
   // 🔴 rojo si: se fija DESPUÉS de la puesta a punto de la 7, que entonces crea _bmad-output/ vacía y deja la
   // configuración base apuntando ahí (cruce del pedido 5 con el laboratorio 6)
   assert.ok(!fs.existsSync(path.join(d, '_bmad-output')), 'no aparece _bmad-output/');
-  assert.match(leer(d, '_bmad/config.toml'), new RegExp(`output_folder = "${OUTPUT_FOLDER.replace(/[{}]/g, '\\$&')}"`), 'la configuración base apunta a la carpeta del arnés');
+  assert.match(leer(d, '_bmad/config.toml'), new RegExp(`output_folder = "${escapar(OUTPUT_FOLDER)}"`), 'la configuración base apunta a la carpeta del arnés');
   // el camino del arnés: una regla para los agentes y un tema para el orquestador
   // una regla para los agentes y otra para la facilitación, cada una con su superficie: sin ella la 7 avisa una clave que no casa
   const reglas = leer(d, '_bmad/custom/rules.toml');
@@ -311,7 +313,7 @@ test('T15 RutasDeWindows_SinDistinguirMayusculasNiBarras: la raíz que dice git 
 
 test('T16 MarcaSuelta_ParaSinEscribir: rules.toml con una sola de las marcas del arnés no se toca y se dice cuál falta @story-F18-5b', (t) => {
   const { BEGIN, END } = require('../tools/bmad-repo-setup.js');
-  for (const [texto, falta] of [[`${BEGIN}\n[[rules]]\nid = "x"\n`, /<<< tycon-harness/], [`[[rules]]\nid = "x"\n${END}\n`, />>> tycon-harness/]]) {
+  for (const [texto, falta] of [[`${BEGIN}\n[[rules]]\nid = "x"\n`, /<<< harness/], [`[[rules]]\nid = "x"\n${END}\n`, />>> harness/]]) {
     const d = repo(t, { '_bmad/custom/rules.toml': texto });
     const { run, calls } = doble();
     const r = prepare({ repo: d, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run });
