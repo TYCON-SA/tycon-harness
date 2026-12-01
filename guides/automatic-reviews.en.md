@@ -150,6 +150,14 @@ mechanical discount or the delta calculation leave it out of the set, and even i
 yet. It leaves when a later report of its own no longer has it, or when the critical has a destination that holds:
 refuted with the verifier's record, deferred, or waived by the owner.
 
+What was already there before the change is marked by the reviewer, not by whoever fixes. If the diff did not introduce
+a finding, the reviewer adds its rule to the line under `preexistentes (…)`: `Veredicto: hallazgos (SEC-C1, SEC-W2) ·
+bloquea: no · preexistentes (SEC-C1, SEC-W2)`. That finding goes to follow-up (`deferred`, with `deuda: preexistente`)
+and opens no new round. When the findings are written, the harness accepts the label only on that reviewer's findings,
+up to as many as it marked for that rule, and only if the finding falls outside what the story changed since the run's
+base. The rest stays open, and it says so; also when the base or the diff cannot be read. A pre-existing critical stays
+recorded as a critical and a person decides it at the close.
+
 ## The options
 
 | Option | What it does | Key | Values | Built-in | When to change it |
