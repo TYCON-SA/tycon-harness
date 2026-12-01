@@ -494,7 +494,9 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       // lo que trae un archivo comprimido no se ve antes de abrirlo: a la carpeta de una constancia, no pasa
       // `tar -xf`, `tar xzf` (el primer argumento sin guion) o `--extract`; `cpio -i` o `--extract`
       // listar (`unzip -l`, `unzip -Z1`, `unzip -t`, `cpio -it`) o mandar a la salida (`unzip -p`) no escribe
-      const extrae = c === 'unzip' ? !args.some((w) => /^-[A-Za-z]*[lZtpv]/.test(w))
+      // en un grupo de opciones de `unzip`, lo que sigue a `-d` es la carpeta (`-dout`): sus letras no son opciones, o la
+      // `t` de «out» se leería como «probar» y el comando, como que no extrae
+      const extrae = c === 'unzip' ? !args.some((w) => /^-[^-]/.test(w) && /[lZtpv]/.test(w.slice(1).split('d')[0]))
         : c === 'cpio' ? args.some((w) => /^-[A-Za-z]*i/.test(w) || w === '--extract') && !args.some((w) => /^-[A-Za-z]*t/.test(w) || w === '--list')
           : args.some((w, k) => /^-[A-Za-z]*x/.test(w) || (k === 0 && /^[A-Za-z]*x[A-Za-z]*$/.test(w)) || w === '--extract' || w === '--get');
       if (!extrae) continue;
