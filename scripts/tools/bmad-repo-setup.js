@@ -338,6 +338,8 @@ function prepare({ repo, harnessRoot = ARNES, topology = null, decide, uvCheck, 
   // termina bien (la 7 falla, dice problemas o algo tira en el medio), ese archivo vuelve a como estaba y las carpetas
   // que se crearon para él, si quedaron vacías, se borran. Lo que la 7 ya escribió en _bmad/ NO se deshace: se dice qué
   // quedó (comparando con la foto de antes) y que volver a correr esto lo rehace con la carpeta del arnés
+  // la carpeta que queda: la del arnés, o la de la 6 si se fijó a mano
+  const laQueQueda = of.estado === 'nuestra' && of.valor ? of.valor : OUTPUT_FOLDER;
   const bmadDir = path.join(root, '_bmad');
   const salida7 = path.join(root, '_bmad-output');
   const fotoAntes = fotoDe(bmadDir, root);
@@ -347,7 +349,7 @@ function prepare({ repo, harnessRoot = ARNES, topology = null, decide, uvCheck, 
     if (!habiaSalida7 && fs.existsSync(salida7)) quedo.push('_bmad-output/');
     if (!quedo.length) return [];
     const nombres = quedo.length > 8 ? `${quedo.slice(0, 8).join(', ')} y ${quedo.length - 8} más` : quedo.join(', ');
-    return [`La 7 ya había escrito antes de parar: ${nombres}. Puede quedar apuntando a su carpeta (_bmad-output) y no a la del arnés: no lo commitees. Cuando se arregle el problema, corré esto de nuevo: la 7 lo rehace con la carpeta del arnés.`];
+    return [`La 7 ya había escrito antes de parar: ${nombres}. Puede quedar apuntando a su carpeta (_bmad-output) y no a «${laQueQueda}»: no lo commitees. Cuando se arregle el problema, corré esto de nuevo: la 7 lo rehace con «${laQueQueda}».`];
   };
   let customAntes;
   try { customAntes = fs.readFileSync(customConfig); } catch (_) { customAntes = null; }

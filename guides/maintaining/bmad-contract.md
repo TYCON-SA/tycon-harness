@@ -276,7 +276,8 @@ arnés no las corre.
   fijó otra, para y lo dice: no la pisa. Si el repo planifica con la 6 en otra carpeta (`planning_artifacts` de
   `_bmad/bmm/config.yaml`, casi siempre `specs/`), también para sin escribir: con la 7 puesta, `tycon-create-epics` toma
   la carpeta de la 7 y dejaría de encontrar el PRD y el mapa de épicas. El aviso dice las dos salidas: fijar a mano la
-  carpeta de la 6 en `_bmad/custom/config.toml`, o mover los documentos a la del arnés;
+  carpeta de la 6 en `_bmad/custom/config.toml`, o mover los documentos a la del arnés. Con la de la 6, el control de
+  planificación mira toda esa carpeta (por ejemplo, todo `specs/` menos las historias), no sólo `planning-artifacts/`;
 - una regla para los agentes y la facilitación de la 7 (`rules.toml`, entre sus marcas: lo de afuera es del equipo y
   no se toca), y un tema para el orquestador (`knowledge/tycon-next-steps.md`). Los dos dicen que las épicas las corta
   `tycon-create-epics`, las historias las escribe `tycon-create-story` y las implementa `tycon-pipeline`, y que lo que

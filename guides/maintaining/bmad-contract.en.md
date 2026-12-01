@@ -278,7 +278,9 @@ does not run them.
   another one, it stops and says so: it does not overwrite it. If the repo plans with 6 in another folder
   (`planning_artifacts` of `_bmad/bmm/config.yaml`, almost always `specs/`), it also stops without writing: with 7 set
   up, `tycon-create-epics` takes 7's folder and would stop finding the PRD and the epic map. The notice gives both ways
-  out: set 6's folder by hand in `_bmad/custom/config.toml`, or move the documents to the harness's folder;
+  out: set 6's folder by hand in `_bmad/custom/config.toml`, or move the documents to the harness's folder. With 6's
+  folder, the planning control watches that whole folder (for example, all of `specs/` except the stories), not only
+  `planning-artifacts/`;
 - a rule for 7's agents and facilitation (`rules.toml`, between its markers: what is outside belongs to the team and is
   not touched), and a topic for the orchestrator (`knowledge/tycon-next-steps.md`). Both say that epics are cut by
   `tycon-create-epics`, stories are written by `tycon-create-story` and implemented by `tycon-pipeline`, and that what

@@ -397,6 +397,10 @@ test('T19 LaSieteFallaDespuesDeEscribir_DiceQueQuedoYQueVolverACorrerLoArregla @
     assert.match(msg, /no lo commitees/);
     assert.match(msg, /corré esto de nuevo/, 'dice que volver a correrlo lo arregla');
   }
+  // con la carpeta de la 6 fijada a mano, el aviso nombra ésa y no la del arnés
+  const d3 = repo(t, { '_bmad/bmm/config.yaml': 'planning_artifacts: "{project-root}/specs"\n', '_bmad/custom/config.toml': '[core]\noutput_folder = "{project-root}/specs"\n' });
+  const r3 = prepare({ repo: d3, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: escribeYFalla({ status: 3, stdout: '', stderr: 'x' }) });
+  assert.match(r3.lines.join('\n'), /lo rehace con «\{project-root\}\/specs»/, r3.lines.join('\n'));
   // lo que estaba antes y no cambió no se nombra
   const d2 = repo(t, { '_bmad/viejo.toml': 'v = 1\n' });
   const r2 = prepare({ repo: d2, harnessRoot: harness(t), decide: SIETE, uvCheck: UV_OK, run: escribeYFalla({ status: 3, stdout: '', stderr: 'x' }) });
