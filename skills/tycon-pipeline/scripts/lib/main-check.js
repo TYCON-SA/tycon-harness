@@ -22,6 +22,8 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  *     un juez anidado): salida 0 → verde en main; 1 con la suite en las fallas → roja en main, con sus casos; el tope o
  *     cualquier otra cosa → no medida. Topes: TYCON_MAIN_CHECK_MAX suites que se corren en la copia por corrida (3; lo
  *     guardado y el atajo no lo gastan; 0 apaga el juez) y TYCON_MAIN_CHECK_TIMEOUT_S segundos por suite (600).
+ *   · con el árbol en la punta de main y sin cambios (el atajo), el rojo del portón es el de main y no se corre nada; con
+ *     más rojos que el tope a la vez, valen para esa corrida pero no se guardan (pueden ser de la máquina, no de main).
  *   · guarda el RESULTADO de main, no el veredicto, en `<estado>/main-check/<clave del repo>.json`, sección `results`,
  *     por sha y suite, con quién lo midió y cuándo. Otra sesión con la misma suite y el mismo sha no corre nada: calcula
  *     su propio veredicto contra ese resultado. Lo guardado se vuelve a mirar con la copia tomada: lo que otra sesión midió
@@ -382,23 +384,29 @@ function judge({ tree, fallas = [], ausentes = [], assembled = false, max = DEFA
   }
 
   const measured = {};
+  // lo que el atajo toma como de main pero no se guarda para las otras sesiones (ver abajo)
+  const ownOnly = {};
   const errors = {};
   let toMeasure = [];
   if (pending.length) {
     const head = g(tree, 'rev-parse', 'HEAD').stdout.trim();
     const dirty = g(tree, 'status', '--porcelain');
     if (atajo && head === sha && dirty.status === 0 && !dirty.stdout.trim()) {
-      // el árbol ES la punta de main, sin cambios: el rojo del portón es el de main, y no se corre nada (tampoco gasta el tope)
+      // el árbol ES la punta de main, sin cambios: el rojo del portón es el de main, y no se corre nada (tampoco gasta el tope).
+      // Más rojos que el tope a la vez pueden ser de la máquina (memoria, un servicio caído) y no de main: valen para el
+      // veredicto de esta sesión, pero no se guardan, y otra sesión que llegue con esas suites las mide en la copia.
+      const destino = pending.length > max ? ownOnly : measured;
+      if (destino === ownOnly) lines.push(`main-check: ${pending.length} suites rojas a la vez sobre la punta de main pasan del tope de ${max}: valen para esta corrida, pero no se guardan como rojos de main (puede ser la máquina); otra sesión las mide`);
       for (const f of pending) {
         const casos = Array.isArray(f.casos) ? f.casos.map(String) : [];
-        measured[pathOf(f)] = { estado: 'roja', casos, casos_completos: casos.length > 0 && casos.length < CASE_CAP, how: 'el árbol medido es la punta de main' };
+        destino[pathOf(f)] = { estado: 'roja', casos, casos_completos: casos.length > 0 && casos.length < CASE_CAP, how: 'el árbol medido es la punta de main' };
       }
     } else {
       toMeasure = pending.slice(0, max);
       for (const f of pending.slice(max)) noSe(f, `pasó del tope de ${max} suites`);
     }
   }
-  const medibles = fallas.filter((f) => pathOf(f) && (results[pathOf(f)] || measured[pathOf(f)] || toMeasure.includes(f)));
+  const medibles = fallas.filter((f) => pathOf(f) && (results[pathOf(f)] || measured[pathOf(f)] || ownOnly[pathOf(f)] || toMeasure.includes(f)));
   if (!medibles.length) return done(sha);
 
   if (toMeasure.length) {
@@ -477,6 +485,7 @@ function judge({ tree, fallas = [], ausentes = [], assembled = false, max = DEFA
       for (const [ruta, r] of Object.entries(measured)) results[ruta] = { ...r, at: new Date().toISOString(), session: sid, cached: false };
     }
   }
+  for (const [ruta, r] of Object.entries(ownOnly)) results[ruta] = { ...r, at: new Date().toISOString(), session: sid, cached: false };
 
   for (const f of medibles) {
     const ruta = pathOf(f);

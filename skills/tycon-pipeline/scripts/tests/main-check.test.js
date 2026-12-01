@@ -856,6 +856,29 @@ test('MC14 Cache_ReadAgainAfterWaitingForTheCopy — la sesión que esperó la c
   assert.ok(!fs.existsSync(l.copia), 'armó la copia sin nada que medir');
 });
 
+test('MC15 Shortcut_ManyRedsAtOnce_NotSavedForOthers @A309 — con el árbol en la punta de main, más rojos que el tope a la vez no se guardan como de main: otra sesión los mide', () => {
+  // 🔴 Falla con: el atajo guarda todos los rojos de una corrida sobre un main limpio, sin tope. Si la máquina falló por
+  //    algo propio (memoria, un servicio caído), todas esas suites quedan como culpa de main y las otras sesiones las
+  //    reusan sin medirlas.
+  const p = lab({ conCambio: false });
+  const f1 = resumen(p, [[A, ['a-1']], [B, ['b-1']], [C, ['c-1']]]);
+  const r1 = aplicar(p, f1, { TYCON_MAIN_CHECK_MAX: '2' });
+  // para esta sesión el árbol es main: su veredicto sigue siendo el de main, sin correr nada
+  assert.equal(r1.status, 78, r1.stderr);
+  assert.equal(veredicto(leer(f1), A).verdict, 'main-falla', r1.stderr);
+  assert.deepEqual(corridas(p), [], `el atajo corrió una suite:\n${corridas(p).join('\n')}`);
+  assert.match(r1.stderr, /3 suites rojas a la vez .*no se guardan como rojos de main/, r1.stderr);
+  // sin nada guardado, la carpeta del estado puede no existir
+  const guardado = (((() => { try { return estadoDe(p); } catch (_) { return {}; } })().results || {})[leer(f1).main_check.sha]) || {};
+  assert.deepEqual(Object.keys(guardado).filter((k) => [A, B, C].includes(k)), [], 'guardó como de main más rojos que el tope');
+  // hasta el tope, el atajo guarda como siempre
+  const q = lab({ conCambio: false });
+  const f2 = resumen(q, [[A, ['a-1']], [B, ['b-1']]]);
+  assert.equal(aplicar(q, f2, { TYCON_MAIN_CHECK_MAX: '2' }).status, 78);
+  const guardado2 = ((estadoDe(q).results || {})[leer(f2).main_check.sha]) || {};
+  assert.deepEqual(Object.keys(guardado2).filter((k) => [A, B].includes(k)).sort(), [A, B]);
+});
+
 test('TG7 Gate_WaitNotRecorded_RedAsToday — si la espera no se puede anotar, el portón no sale 78: sigue rojo como si main no se hubiera medido, y lo dice', () => {
   // 🔴 Falla con: salir 78 aunque `waiting-on-main set` falle. La corrida queda «esperando» sin id que esperar ni registro
   //    que la cierre, con el check tests en rojo: en modo autónomo el cierre del turno la cobra como vuelta.
