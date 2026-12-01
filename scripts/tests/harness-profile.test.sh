@@ -65,7 +65,13 @@ lab_tree() { # lab_tree <dir> [<ref>] → una copia del árbol (el de trabajo, o
   gitlab "$1" "arbol de laboratorio"
 }
 new_home() { # new_home <dir> → agent-skills de juguete con un archivo por hook que vive ahí, con git propio
-  rm -rf "$1"; mkdir -p "$1/.claude/agent-skills/skills/tycon-pipeline"
+  # se arma una vez y cada HOME es una copia: el repo de git no guarda rutas, así que la copia es la misma HOME
+  rm -rf "$1"
+  [ -d "$T/home-molde" ] || home_mold "$T/home-molde" || return 1
+  mkdir -p "$(dirname "$1")" && cp -Rp "$T/home-molde" "$1"
+}
+home_mold() {
+  mkdir -p "$1/.claude/agent-skills/skills/tycon-pipeline"
   python3 - "$FIX" "$1/.claude/agent-skills/skills" <<'PY'
 import json, os, sys
 fix, skills = sys.argv[1], sys.argv[2]
@@ -101,8 +107,12 @@ ENV_UNSET=(-u TYCON_SETTINGS_PATH -u CLAUDE_MD_PATH -u CODEX_AGENTS_MD_PATH -u T
      -u TYCON_INSTALL_PROFILE -u TYCON_STAGE_METRICS -u TYCON_NO_THREAD_RESCUE -u TYCON_NO_COLLECT_FINDINGS -u TYCON_NO_NIGHTLY_EXAM)
 # base <home> [perfil del equipo: 0 | ruta] → el ambiente aislado, en RUN_ENV. Las tareas de fondo NO se apagan por
 # variable: es lo que se mide (las intercepta el node intermediario).
+# TYCON_HARNESS_NODE=0, como el laboratorio compartido (harness-lab.sh): `install` no baja el Node del arnés de
+# nodejs.org (~120 MB por cada HOME nueva). Con ese Node bajado, el aplicador corre con él y no con el `node` del PATH:
+# las tareas de fondo se lanzaban de verdad, sin pasar por el node intermediario.
 base() {
   RUN_ENV=(env "${ENV_UNSET[@]}" HOME="$1" USERPROFILE="$1" PATH="$NODEBIN:$PATH" TYCON_LAB_LAUNCHES="$LANZ" TYCON_PROFILE="${2:-0}"
+       TYCON_HARNESS_NODE=0
        TYCON_CODEX=0 CODEX_HOME="$1/.codex" TYCON_GIT_HOOKS_DIR="$1/.git-hooks" TYCON_EXAM_LAUNCHAGENTS="$1/LaunchAgents"
        TYCON_NO_GUI_ENV=1 LAUNCHCTL_BIN=/usr/bin/true TYCON_BENCH_DAILY=0 TYCON_MAILBOX_URL_BASE=http://127.0.0.1:9
        TYCON_MAILBOX_JSON="$T/no-hay-llave.json" TYCON_NO_AZ_PROJECTS_REFRESH=1 TYCON_NO_ENGRAM_VERSION_CHECK=1
@@ -144,9 +154,33 @@ for p in json.load(open(sys.argv[1], encoding='utf-8')): print(p['kind'], p['id'
 applier() { # applier <home> <árbol> <salida> [args…] → corre el aplicador del árbol; deja el exit code en RC
   local h="$1" tr="$2" out="$3"; shift 3
   "${RUN_ENV[@]}" bash "$tr/scripts/install-tycon-hooks.sh" "$@" > "$out" 2>&1; RC=$?
-  sleep 1   # las tareas de fondo anotan con su propio proceso
+}
+# las tareas de fondo anotan con su propio proceso, después de que el aplicador terminó: sólo T32 lee lo que anotaron
+launches_wait() { # launches_wait <tarea>… → espera a que estén todas anotadas, con tope de 15 s
+  local n=0 t falta
+  while [ "$n" -lt 150 ]; do
+    falta=""; for t in "$@"; do grep -q "$t" "$LANZ" 2>/dev/null || falta=1; done
+    [ -z "$falta" ] && return 0
+    sleep 0.1; n=$((n+1))
+  done
+}
+# applied_full <salida> → en $FULL_APPLIED, una HOME nueva con `install.profile: full` y el aplicador corrido. La primera
+# vez lo corre; las siguientes, la copia de esa primera en la MISMA ruta (los caminos que el aplicador escribe adentro
+# siguen valiendo). Deja RC y la salida de esa corrida, y el ambiente de esa HOME en RUN_ENV.
+FULL_APPLIED="$T/full-applied/home"
+applied_full() {
+  mkdir -p "$(dirname "$1")"   # la carpeta del caso, que antes creaba su HOME
+  if [ -d "$T/full-applied.molde" ]; then
+    rm -rf "$FULL_APPLIED"; cp -Rp "$T/full-applied.molde" "$FULL_APPLIED"; cp "$T/full-applied.out" "$1"; RC="$FULL_APPLIED_RC"
+    base "$FULL_APPLIED"; return
+  fi
+  new_home "$FULL_APPLIED"; machine "$FULL_APPLIED" '{ "install": { "profile": "full" } }'; base "$FULL_APPLIED"; : > "$LANZ"
+  applier "$FULL_APPLIED" "$TREE" "$1"; FULL_APPLIED_RC="$RC"
+  launches_wait $FULL_LAUNCHED   # lo que lanza esta corrida queda anotado antes de copiarla
+  cp "$1" "$T/full-applied.out"; cp -Rp "$FULL_APPLIED" "$T/full-applied.molde"
 }
 FULL_TASKS='harness-parity.js|sdlc-stage-metrics.js|tokens-digest.js|collect-findings.js|periodic-exam.js'
+FULL_LAUNCHED='harness-parity.js tokens-digest.js collect-findings.js periodic-exam.js'   # las que full lanza siempre (T32)
 
 TREE="$T/tree"; lab_tree "$TREE" || { echo "❌ no pude armar el árbol de laboratorio"; exit 1; }
 # El perfil del equipo con que corren los casos de «máquina del equipo»: el del repo si lo trae; si no (el perfil vive
@@ -171,6 +205,7 @@ if corre T32; then
     for k in setting git-hook; do grep -q "^${k} " "$T/t32/plan.txt" && mal "T32 el plan de minimal trae «${k}»: $(grep "^${k} " "$T/t32/plan.txt" | tr '\n' ';')" || ok "T32 el plan de minimal no trae «${k}»"; done
   else mal "T32 --check --plan-json en minimal salió ${RC}: $(tail -n 3 "$T/t32/plan.out" | tr '\n' ' ')"; fi
   applier "$H" "$TREE" "$T/t32/install.out"
+  sleep 1   # «cero lanzamientos» no tiene condición que esperar: el segundo que las de fondo tardan en anotar
   [ "$RC" = 0 ] || mal "T32 el aplicador en minimal salió ${RC}: $(tail -n 3 "$T/t32/install.out" | tr '\n' ' ')"
   harness_hooks "$H" "$TREE" > "$T/t32/hooks.txt"; minimal_hooks > "$T/t32/want.txt"
   # dieciocho: once que anotan (uno ata cada revisor a su agente después de lanzarlo, otro devuelve el click de un comando que no corrió), los tres registros del que dice
@@ -255,8 +290,7 @@ JS
   else ok "T32 CLAUDE.md sin los bloques de full"; fi
 
   # el control: con full, lo mismo sí escribe y sí lanza
-  H="$T/t32/home-full"; new_home "$H"; machine "$H" '{ "install": { "profile": "full" } }'; base "$H"; : > "$LANZ"
-  applier "$H" "$TREE" "$T/t32/full.out"
+  H="$FULL_APPLIED"; applied_full "$T/t32/full.out"
   [ "$RC" = 0 ] || mal "T32 control: el aplicador en full salió ${RC}: $(tail -n 3 "$T/t32/full.out" | tr '\n' ' ')"
   [ "$(harness_hooks "$H" "$TREE" | wc -l | tr -d ' ')" -gt 20 ] && ok "T32 control: full registra el set entero" || mal "T32 control: full registró $(harness_hooks "$H" "$TREE" | wc -l | tr -d ' ') hooks"
   [ "$(setting "$H" cleanupPeriodDays)" = 365 ] && ok "T32 control: full escribe cleanupPeriodDays" || mal "T32 control: full no escribió cleanupPeriodDays"
@@ -272,7 +306,7 @@ if corre T33; then
   echo "T33 · Applier_UnsetIsFull_BrokenLeavesAsIs_ExplicitSwitchWins"
   # sin valor vs full explícito: mismos hooks y mismo CLAUDE.md
   H1="$T/t33/unset"; new_home "$H1"; base "$H1"; applier "$H1" "$TREE" "$T/t33/unset.out"
-  H2="$T/t33/full"; new_home "$H2"; machine "$H2" '{ "install": { "profile": "full" } }'; base "$H2"; applier "$H2" "$TREE" "$T/t33/full.out"
+  H2="$FULL_APPLIED"; applied_full "$T/t33/full.out"
   # cada HOME tiene su ruta: se comparan con la HOME pasada a una marca
   sed "s#$H1#@HOME@#g" "$H1/.claude/settings.json" > "$T/t33/unset.json"; sed "s#$H2#@HOME@#g" "$H2/.claude/settings.json" > "$T/t33/full.json"
   node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$T/t33/unset.json" "$T/t33/full.json" > "$T/t33/eq.out" 2>&1
@@ -281,7 +315,7 @@ if corre T33; then
   cmp -s "$H1/.claude/CLAUDE.md" "$H2/.claude/CLAUDE.md" && ok "T33 sin valor: CLAUDE.md igual al de full" || mal "T33 sin valor: CLAUDE.md distinto del de full"
   grep -q 'perfil de instalación' "$T/t33/unset.out" && mal "T33 sin valor el aplicador habla del perfil (tiene que salir como hoy)" || ok "T33 sin valor: la salida no nombra el perfil (como hoy)"
   # rota: un full instalado con el valor roto → lo del perfil queda como está, y lo dice
-  H="$T/t33/rota"; new_home "$H"; machine "$H" '{ "install": { "profile": "full" } }'; base "$H"; applier "$H" "$TREE" "$T/t33/r1.out"
+  H="$FULL_APPLIED"; applied_full "$T/t33/r1.out"
   harness_hooks "$H" "$TREE" > "$T/t33/antes.txt"
   machine "$H" '{ "install": { "profile": "medio" } }'
   applier "$H" "$TREE" "$T/t33/r2.out"
@@ -306,7 +340,7 @@ if corre T33; then
   applier "$H" "$TREE" "$T/t33/full-sg.out"
   grep -q 'safety-guard-pre.sh' <(harness_hooks "$H" "$TREE") && mal "T33 full + TYCON_SAFETY_GUARD=0: el freno quedó" || ok "T33 full + TYCON_SAFETY_GUARD=0: el freno ausente"
   # de full a minimal, el aplicador saca lo de full con el motivo en el reporte
-  H="$T/t33/switch"; new_home "$H"; machine "$H" '{ "install": { "profile": "full" } }'; base "$H"; applier "$H" "$TREE" "$T/t33/s1.out"
+  H="$FULL_APPLIED"; applied_full "$T/t33/s1.out"
   machine "$H" '{ "install": { "profile": "minimal" } }'; applier "$H" "$TREE" "$T/t33/s2.out"
   cmp -s <(harness_hooks "$H" "$TREE") <(minimal_hooks) && ok "T33 de full a minimal: el aplicador saca los hooks de full" || mal "T33 de full a minimal quedaron: $(harness_hooks "$H" "$TREE" | wc -l | tr -d ' ') hooks"
   grep -q 'fuera del perfil minimal' "$T/t33/s2.out" && ok "T33 de full a minimal: el motivo en la línea del reporte" || mal "T33 de full a minimal: sin el motivo en el reporte: $(grep -m3 ' - ' "$T/t33/s2.out" | tr '\n' ' ')"
@@ -662,6 +696,19 @@ harness() { # harness <salida> <args…> → el programa del árbol de laborator
   local out="$1"; shift
   RC=0; "${RUN_ENV[@]}" TYCON_GUARD_LIB_FOR_TEST="$T/sin-freno.js" node "$TREE/scripts/setup/harness.js" "$@" > "$out" 2>&1 || RC=$?
 }
+# installed_full <salida> → en $FULL_INSTALLED, una HOME nueva con `harness.js install --profile full --yes`. Como
+# applied_full: la primera vez instala; las siguientes copian esa primera en la misma ruta. Deja RC y RUN_ENV.
+FULL_INSTALLED="$T/full-installed/home"
+installed_full() {
+  mkdir -p "$(dirname "$1")"   # la carpeta del caso, que antes creaba su HOME
+  if [ -d "$T/full-installed.molde" ]; then
+    rm -rf "$FULL_INSTALLED"; cp -Rp "$T/full-installed.molde" "$FULL_INSTALLED"; cp "$T/full-installed.out" "$1"; RC="$FULL_INSTALLED_RC"
+    base "$FULL_INSTALLED"; return
+  fi
+  new_home "$FULL_INSTALLED"; base "$FULL_INSTALLED"
+  harness "$1" install --profile full --yes; FULL_INSTALLED_RC="$RC"
+  cp "$1" "$T/full-installed.out"; cp -Rp "$FULL_INSTALLED" "$T/full-installed.molde"
+}
 state_profile() { python3 -c "
 import json,sys
 try: s=json.load(open(sys.argv[1], encoding='utf-8'))
@@ -731,8 +778,7 @@ fi
 # ══ T36 · el cambio de perfil: de full a minimal quita lo registrado; volver a full lo repone ═══════════════════════════
 if corre T36; then
   echo "T36 · Profile_Switch_FullToMinimalRemovesRegistered_BackAdds_IntegrationBringsItsOwn"
-  H="$T/t36/home"; new_home "$H"; base "$H"
-  harness "$T/t36/full.out" install --profile full --yes
+  H="$FULL_INSTALLED"; installed_full "$T/t36/full.out"
   [ "$RC" = 0 ] || mal "T36 install --profile full salió ${RC}: $(tail -n 3 "$T/t36/full.out" | tr '\n' ' ')"
   # lo ajeno: un hook propio en settings.json y un texto propio en CLAUDE.md
   python3 - "$H/.claude/settings.json" <<'PY'
@@ -778,8 +824,7 @@ print(' '.join(str(r) for r in rs))" "$H/.claude/.tycon-pipeline/harness/backups
   [ "$(wc -l < "$T/t36/startup.out" | tr -d ' ')" -le 1 ] && ok "T36 startup sigue en una línea como mucho" || mal "T36 startup imprimió $(wc -l < "$T/t36/startup.out" | tr -d ' ') líneas"
   # un paso apagado a mano no se lee como «no es del perfil nuevo»: con TYCON_NO_COMMANDS_SYNC=1 los comandos no se
   # reportan, y el cambio de full a minimal NO los borra (están en los dos perfiles)
-  H="$T/t36/optout"; new_home "$H"; base "$H"
-  harness "$T/t36/oo1.out" install --profile full --yes
+  H="$FULL_INSTALLED"; installed_full "$T/t36/oo1.out"
   N_CMD="$(ls "$H/.claude/commands/"*.md 2>/dev/null | wc -l | tr -d ' ')"
   RUN_ENV+=(TYCON_NO_COMMANDS_SYNC=1)
   harness "$T/t36/oo2.out" install --profile minimal --yes
@@ -811,7 +856,7 @@ if corre T37; then
   harness "$T/t37/env.out" install --yes
   { [ "$RC" = 2 ] && grep -q 'TYCON_INSTALL_PROFILE' "$T/t37/env.out" && [ "$(home_hash "$H")" = "$ANTES" ]; } && ok "T37 la variable inválida: 2 nombrándola, nada escrito" || mal "T37 variable inválida: rc ${RC} · $(head -c 200 "$T/t37/env.out")"
   # startup con la configuración rota: sale 0 con su aviso
-  H="$T/t37/startup"; new_home "$H"; base "$H"; harness "$T/t37/s1.out" install --profile full --yes
+  H="$FULL_INSTALLED"; installed_full "$T/t37/s1.out"
   machine "$H" '{ "install": { "profile": "medio" } }'
   harness "$T/t37/s2.out" startup
   NOTICE="$(python3 -c "import json,sys; print(json.load(open(sys.argv[1], encoding='utf-8')).get('notice') or '')" "$H/.claude/.tycon-pipeline/harness-state.json" 2>/dev/null)"

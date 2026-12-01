@@ -77,6 +77,19 @@ if (require.main === module) {
   });
 }
 // ── fin de la red de arranque
+
+// El reloj (skills/tycon-pipeline/scripts/lib/gate-clock.js): el análisis corre en un hilo y, si no alcanza a decidir en
+// su tope (20 s, TYCON_PR_AUTO_COMPLETE_TIMEOUT_S, de 1 a 50), el comando no corre. Sin el reloj, la herramienta lo
+// cortaría a los 600 s y el pedido se armaría. Si la biblioteca del reloj no carga, decide como antes, sin reloj.
+if (require.main === module && require('worker_threads').isMainThread) {
+  let reloj = null;
+  try { reloj = require('../../skills/tycon-pipeline/scripts/lib/gate-clock.js'); } catch { reloj = null; }
+  if (reloj) {
+    reloj.vigilar({ archivo: __filename, segundos: reloj.segundosDelReloj(process.env.TYCON_PR_AUTO_COMPLETE_TIMEOUT_S),
+      nombre: 'pr-auto-complete-guard', que: 'el freno de auto-completar', siCae: 'pasa' });
+    return;
+  }
+}
 const fs = require('fs');
 const os = require('os');
 const path = require('path');

@@ -1,7 +1,7 @@
 {
   "agent": "llm-cost-reviewer",
   "file": "agents/llm-cost-reviewer.md",
-  "hash": "3091c7e0e722f9d147430e16be08a48970e6571c",
+  "hash": "3a8340f9709dfff7fb28f23971ab256051ff872c",
   "passed": 8,
   "total": 8,
   "score": 1,
