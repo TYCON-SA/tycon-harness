@@ -1125,8 +1125,9 @@ function cuadroPara({ firma, comando, palabras, destino, cwd, casa, sesion, memo
   const fuentes = require('./signature-sources.js');
   // un escape no trae las palabras de un guion de firma; el rojo esperado las necesita para mostrar los criterios de la
   // matriz, o el control y sus pruebas (con la firma de cerrar como deuda), y las lee del comando sin envolturas
-  // (envuelto, la fuente no tiene qué mostrar y no hay cuadro)
-  const palabrasDeLaFuente = palabras || (['escape:rojo-esperado-de-la-matriz', 'escape:cerrar-como-deuda', PEDIDO_DE_AFUERA].includes(firma) ? canonica(comando) : null);
+  // (envuelto, la fuente no tiene qué mostrar y no hay cuadro). El pedido de afuera no es un guion del arnés: su fuente
+  // lee el comando entero con el lector del freno
+  const palabrasDeLaFuente = palabras || (['escape:rojo-esperado-de-la-matriz', 'escape:cerrar-como-deuda'].includes(firma) ? canonica(comando) : null);
   // el cuadro dice el tope con la misma lectura que usa el freno para decidir
   let partes = fuentes.partesDe({ firma, palabras: palabrasDeLaFuente, comando, cwd, marcador: m, estado: casa === undefined ? null : stateDir(casa), destino, topes: topesDelCaminoCorto(casa), casa });
   // una fuente que dice que no hay nada que firmar: sin cuadro, el pedido se niega
