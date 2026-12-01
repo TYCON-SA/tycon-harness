@@ -201,6 +201,98 @@ Cualquiera de estas señales = abrir este documento, revisar el contrato, update
 
 ---
 
+## BMAD 7: el piloto
+
+El arnés trae una versión de BMAD 7 sólo para planificar (la que fija el bloque `bmad7`): 13 carpetas, en el bloque de
+`scripts/publishing/third-party-skills.json`. Son Mary, John, Winston, Sally, `bmad`, `bmad-facilitate`,
+`bmad-party-mode`, `bmad-advanced-elicitation`, `bmad-brainstorming`, `bmad-review`, `bmad-deep-recon` y los dos registros
+de módulo. No trae `bmad-build`, Sofia ni el `bmad-agent-dev` de la 7. Mientras dura el piloto, las demás máquinas siguen
+con la 6.
+
+**Quién la usa.** Las máquinas que nombra `bmad-pilot.json`, en el repo del perfil del equipo, al lado de
+`team-profile.json`:
+
+```json
+{ "version": "7.1.0", "machines": [{ "id": "<huella de 16 hex>", "label": "Mac de ejemplo" }] }
+```
+
+La huella de una máquina la da `node scripts/lib/machine-id.js`. El archivo llega a cada máquina con la capa del equipo.
+El repo que lo suma sube en el mismo commit `requires.harness` de `team-layer.json` a esta versión del arnés; si no, una
+máquina con una versión anterior rechaza la capa entera.
+
+**La máquina no lo pisa.** Sólo cuenta el archivo de la capa del equipo: ni la configuración de la máquina, ni una
+variable, ni un archivo en la casa de la persona meten una máquina en el piloto. Si la máquina pudiera decirlo, el agente
+se metería solo. **Sin el archivo, el interruptor está apagado** y todas las máquinas quedan con la 6. Un archivo roto
+también deja la 6: la capa no se apila y el instalador lo dice.
+
+**Qué pide la máquina.** `uv` y un Python 3.11 o más que `uv` encuentre. Si falta algo, la máquina sigue con la 6 y lo
+avisa una vez por día, con el comando de su gestor (Homebrew, winget, dnf, pacman o pipx). **Antes de poner la 7**, el
+arnés la baja a su caché y corre una vez cada guion con `--help` para llenar la caché de `uv`, con un tope de tiempo. Si
+no puede (sin red, o un guion que no arranca), la máquina sigue con la 6, lo dice y lo reintenta al día siguiente: nunca
+queda una 7 sin sus dependencias.
+
+**Cuándo cambia.** Al instalar, al actualizar y en cada actualización «al día»: entrar o salir de la lista vale sin
+esperar una versión nueva. En un clon (no una instalación bajada) queda la 6, y si la lista nombra la máquina, lo dice.
+
+**Vuelta atrás.** Para una máquina, sacarla de la lista; para todas, borrar el archivo. El arnés repone la 6 desde la
+caché, sin red, y saca las carpetas que sólo tiene la 7. **Lo que una persona cambió a mano no se pisa ni se borra**: una
+carpeta se reemplaza o se saca sólo si trae archivos de la 6 o de la 7 que puso el arnés, sin otros ni cambiados (le
+pueden faltar: así se repara una copia que se cortó a mitad). Si no, queda como está y el instalador lo dice. Sin el
+piloto, las carpetas que la 6 y la 7 comparten se reparan como siempre.
+
+**A mano, sólo mirando:** `node scripts/lib/bmad-switch.js` (qué versión le toca a esta máquina y por qué) y
+`node scripts/lib/uv-check.js` (si puede correr la 7).
+
+
+### Un repo con la 7: la puesta a punto
+
+La 7 guarda su configuración en el repo, en `_bmad/`, y la arma con su propio guion, que pregunta. Si cada persona
+contesta distinto, cada copia queda distinta. Por eso la puesta a punto de un repo se hace una vez, con
+`node scripts/tools/bmad-repo-setup.js --repo <raíz del repo>`, y lo que deja en `_bmad/` se commitea en un pedido del
+repo: así llega igual a todas las copias. No commitea ni empuja.
+
+**Quién la corre.** Una persona del piloto, a mano, una vez por repo. Se corre desde el arnés instalado
+(`~/.tycon/harness/scripts/tools/bmad-repo-setup.js`): desde un clon del arnés sale siempre «esta máquina usa la 6»,
+porque el piloto se decide con el arnés instalado. Al terminar dice el comando para commitear `_bmad/` sin los
+`.user.toml`, que son de cada persona.
+
+**Si alguien del piloto usa la 7 en un repo sin preparar**, la 7 se pone a punto sola, con sus propias preguntas, y
+ofrece la limpieza de la 6 y la migración. No se aceptan: se corta y se corre esta puesta a punto.
+
+**Qué contesta.** Sólo las preguntas que conoce: el sistema de diseño, vacío, y la topología del repo. La topología es
+«varios repos» si el repo declara hermanos en `repo_group` de `.tycon/advisors.yaml` (lo commiteado), o «un repo» si
+no; `--topology monorepo|polyrepo` la dice a mano. Una topología ya guardada en `_bmad/config.toml` manda sobre
+`repo_group`, porque la 7 no vuelve a preguntarla, y se dice cuál quedó. Un `--topology` distinto del guardado para y
+lo dice: se cambia a mano en `_bmad/config.toml`. Una pregunta que no conoce para todo: se
+contesta en un pedido al arnés, nunca se adivina.
+
+**Qué no hace nunca.** La limpieza de la 6 ni la migración que mueve las historias: el flujo de la 7 las ofrece, y el
+arnés no las corre.
+
+**Qué deja en `_bmad/custom/`:**
+
+- la carpeta de salida (`core.output_folder` en `config.toml`), que es la de planificación del arnés. Se escribe antes
+  de la puesta a punto: la 7 la lee al ponerse a punto, y sin ella crea `_bmad-output/` en el repo. Si el equipo ya
+  fijó otra, para y lo dice: no la pisa. Si el repo planifica con la 6 en otra carpeta (`planning_artifacts` de
+  `_bmad/bmm/config.yaml`, casi siempre `specs/`), también para sin escribir: con la 7 puesta, `tycon-create-epics` toma
+  la carpeta de la 7 y dejaría de encontrar el PRD y el mapa de épicas. El aviso dice las dos salidas: fijar a mano la
+  carpeta de la 6 en `_bmad/custom/config.toml`, o mover los documentos a la del arnés. Con la de la 6, el control de
+  planificación mira toda esa carpeta (por ejemplo, todo `specs/` menos las historias), no sólo `planning-artifacts/`;
+- una regla para los agentes y la facilitación de la 7 (`rules.toml`, entre sus marcas: lo de afuera es del equipo y
+  no se toca), y un tema para el orquestador (`knowledge/tycon-next-steps.md`). Los dos dicen que las épicas las corta
+  `tycon-create-epics`, las historias las escribe `tycon-create-story` y las implementa `tycon-pipeline`, y que lo que
+  falta de BMAD no se instala con `npx`. Un tema cambiado a mano no se pisa.
+
+**Cuándo corre.** Sólo en una máquina del piloto, con `uv` y con la versión de la 7 que fija el arnés. Si no, sale sin
+llamar a la 7 ni escribir nada, y dice qué falta. Una segunda corrida no duplica nada: sin preguntas pendientes no
+manda respuestas.
+
+**Si la 7 falla a mitad de camino.** La carpeta de salida vuelve a como estaba, pero lo que la 7 ya escribió en
+`_bmad/` no se deshace: el aviso dice qué quedó, que no se commitea y que volver a correr la puesta a punto, cuando se
+arregle el problema, lo rehace.
+
+---
+
 ## Qué falta medir: los planes sin BMAD
 
 Dejar de pasar los planes por BMAD puede bajar su calidad, y la revisión automática sólo corre sobre el plan de una

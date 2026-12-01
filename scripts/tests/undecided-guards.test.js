@@ -41,10 +41,10 @@ test('T9 UndecidedGuards_GuideCoversEveryBlockingHook @story-8.308 @ac-9 — la 
   assert.deepStrictEqual(faltantes(conGancho, guia), ['freno-de-juguete.js']);
 });
 
-test('T9b UndecidedGuards_ClockColumnIsTrue @story-8.308 @ac-9 — dos frenos tienen reloj y ocho no, con lo que hace cada uno', () => {
+test('T9b UndecidedGuards_ClockColumnIsTrue @story-8.308 @ac-9 — los frenos con reloj propio frenan al vencer; los demás los corta la herramienta a los 600 s', () => {
   const filas = filasDeLaGuia(leer('guides/safety-guard.md'));
-  const conReloj = filas.filter((f) => /20 s/.test(f.reloj)).map((f) => f.guion).sort();
-  assert.deepStrictEqual(conReloj, ['on-bash-write-gate.js', 'safety-guard-pre.sh']);
+  const conReloj = filas.filter((f) => /^\d+ s\b/.test(f.reloj)).map((f) => f.guion).sort();
+  assert.deepStrictEqual(conReloj, ['on-bash-write-gate.js', 'on-pre-commit.js', 'pr-auto-complete-guard.js', 'public-push-guard.js', 'safety-guard-pre.sh']);
   for (const f of filas) {
     if (conReloj.includes(f.guion)) assert.match(f.siSeTraba, /frena/i, f.guion);
     else assert.match(f.siSeTraba, /600 s/, f.guion);

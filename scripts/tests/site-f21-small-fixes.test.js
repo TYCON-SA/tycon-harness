@@ -30,7 +30,7 @@ function conClon(fn) {
   const escribir = (rel, c) => { fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true }); fs.writeFileSync(path.join(clon, rel), typeof c === 'string' ? c : JSON.stringify(c)); };
   try {
     for (const [rel, c] of Object.entries(H.archivosDeOperaciones())) escribir(rel, c);
-    return fn(clon, escribir);
+    return fn(clon);
   } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
 }
 

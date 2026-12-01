@@ -594,6 +594,11 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   //    integrations/github/… (el control de verdad, check-core-neutrality.js, tampoco cuenta lo de integrations/)
   assert.deepStrictEqual(nombresNuevos(lab('scripts/ci/controls-from-base.json', '{ "rules": [{ "path": "integrations/github/scripts/command-reader.js" }, { "path": "scripts/lib/nuevo.js" }] }'), names, core), []);
   assert.deepStrictEqual(nombresNuevos(lab('scripts/ci/x.json', '{ "path": "integrations/gitlab/a.js", "host": "gitlab" }'), names, core).map((x) => x.archivo), ['scripts/ci/x.json'], 'fuera de la ruta, el nombre cuenta');
+  // 🔴 la guía para contribuir enlaza el código de conducta y la seguridad desde la raíz (/.github/…): esas dos rutas no
+  //    son un nombre; cualquier otra mención en el mismo archivo, o esas rutas en otro archivo, sí cuenta
+  assert.deepStrictEqual(nombresNuevos(lab('.github/CONTRIBUTING.md', 'el [código de conducta](/.github/CODE_OF_CONDUCT.md) y [SECURITY.md](/.github/SECURITY.md)'), names, core), [], 'los enlaces de la guía para contribuir a sus papeles');
+  assert.deepStrictEqual(nombresNuevos(lab('.github/CONTRIBUTING.md', '[SECURITY.md](/.github/SECURITY.md), o abrí un issue en GitHub'), names, core).map((x) => x.archivo), ['.github/CONTRIBUTING.md'], 'otra mención en la guía cuenta');
+  assert.deepStrictEqual(nombresNuevos(lab('guides/x.md', '[SECURITY.md](/.github/SECURITY.md)'), names, core).map((x) => x.archivo), ['guides/x.md'], 'la ruta en otro archivo cuenta');
   // 🔴 cambiar o mover una línea que ya nombraba una plataforma no suma ningún nombre: se cuenta por archivo, y frena
   //    sólo si sube (cambiar de lugar un comentario que ya nombraba a GitHub frenaba a cualquier pedido)
   const cambio = (archivo, menos, mas) => `diff --git a/${archivo} b/${archivo}\n--- a/${archivo}\n+++ b/${archivo}\n@@ -1,${menos.length} +1,${mas.length} @@\n${menos.map((x) => `-${x}`).join('\n')}\n${mas.map((x) => `+${x}`).join('\n')}\n`;
@@ -1248,7 +1253,7 @@ function diffReal() {
   const base = baseDelDiff();
   if (!base) return null;
   let d = spawnSync('git', ['diff', '-U0', base], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 }).stdout;
-  const nuevos = spawnSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
+  const nuevos = spawnSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout.split('\n').filter(Boolean);
   for (const f of nuevos) {
     let t = ''; try { t = fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch (_) { continue; }
     d += `diff --git a/${f} b/${f}\n+++ b/${f}\n${t.split('\n').map((l) => `+${l}`).join('\n')}\n`;
@@ -1297,7 +1302,11 @@ function nombresNuevos(diff, names, core) {
     // tiene que nombrar el repositorio de origen con su dirección (lo exige third-party-attribution.test.js)
     if (!core(archivo) || EXCLUIDOS.includes(archivo) || /^skills\/[^/]+\/NOTICE\.md$/.test(archivo) || /^(stories|\.advisors)\//.test(archivo)) continue;
     // una ruta a la carpeta de un conector (`integrations/<nombre>/…`) no es un nombre: tampoco la cuenta la regla
-    if (!re.test(l.replace(/\bintegrations\/[\w.-]+\//g, 'integrations/<conector>/'))) continue;
+    // la guía para contribuir enlaza los papeles del repo desde la raíz, para que anden también en la pestaña
+    // «Contributing», y esos papeles viven en la carpeta que impone la plataforma: la ruta no la nombra por elección
+    let sinRutas = l.replace(/\bintegrations\/[\w.-]+\//g, 'integrations/<conector>/');
+    if (archivo === '.github/CONTRIBUTING.md') sinRutas = sinRutas.replace(/\(\/\.github\/(CODE_OF_CONDUCT|SECURITY)\.md\)/g, '(/<papeles>/$1.md)');
+    if (!re.test(sinRutas)) continue;
     const c = porArchivo.get(archivo) || { entran: [], salen: 0 };
     if (l.startsWith('+')) c.entran.push(l.slice(1).trim()); else c.salen++;
     porArchivo.set(archivo, c);

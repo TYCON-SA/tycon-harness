@@ -37,3 +37,13 @@ test('GuardLibs_EveryCopy_IsASignedRule', () => {
   const faltan = esperadas.filter((p) => !firmadas.has(p));
   assert.deepStrictEqual(faltan, [], `la copia del freno de producción sin constancia del dueño al cambiar:\n${faltan.join('\n')}`);
 });
+
+// 🔴 Falla con: la nota del inventario (`_doc` y las de cada control) nombra una guía que no existe; quien la sigue para
+// entender una regla firmada no encuentra nada.
+test('Inventario_LasGuiasQueNombra_Existen', () => {
+  const texto = fs.readFileSync(INVENTARIO, 'utf8');
+  const guias = [...new Set([...texto.matchAll(/guides\/[\w./-]+\.md/g)].map((m) => m[0]))];
+  assert.ok(guias.length > 0, 'el inventario no nombra ninguna guía: la prueba no mide nada');
+  const faltan = guias.filter((g) => !fs.existsSync(path.join(ROOT, g)));
+  assert.deepStrictEqual(faltan, []);
+});

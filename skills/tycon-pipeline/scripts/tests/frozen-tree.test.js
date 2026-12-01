@@ -2281,6 +2281,25 @@ test('ListaDelPase_LoQuitado_BorradosYRenglones — los archivos de código borr
   assert.deepStrictEqual(JSON.parse(cli.stdout).repos, l.repos);
 });
 
+test('ListaDelPase_LoQuitado_RutaConCorchetes — lo quitado de una ruta con corchetes (app/[id]/page.js) es sólo suyo', () => {
+  // 🔴 rojo si: la ruta va a git como patrón y sus corchetes se leen como comodines (A342): «app/[id]/page.js» también
+  // nombra a «app/i/page.js», y lo quitado de ese otro archivo se mezcla con el de la ruta dinámica de Next.js
+  const r = repoDeJuguete('Corchetes', {
+    'app/[id]/page.js': 'function page(u) {\n  if (!u.admin) throw new Error("no");\n  return 1;\n}\nmodule.exports = page;\n',
+    'app/i/page.js': 'function otra() {\n  revisarFirma();\n  return 2;\n}\nmodule.exports = otra;\n',
+  });
+  const base = r.git('rev-parse', 'HEAD');
+  fs.writeFileSync(path.join(r.repo, 'app', '[id]', 'page.js'), 'function page(u) {\n  return 1;\n}\nmodule.exports = page;\n');
+  fs.writeFileSync(path.join(r.repo, 'app', 'i', 'page.js'), 'function otra() {\n  return 2;\n}\nmodule.exports = otra;\n');
+  const sello = ft().seal(r.repo).tree;
+  const x = ft().listaDelPase([{ repo: r.repo, sello, base }]).repos[0];
+  const de = (f) => (x.quitado || []).find((q) => q.file === f);
+  assert.match(de('app/[id]/page.js').texto, /u\.admin/);
+  assert.doesNotMatch(de('app/[id]/page.js').texto, /revisarFirma/, 'lo quitado de app/i/page.js no se cuela en el de app/[id]/page.js');
+  assert.strictEqual(de('app/[id]/page.js').renglones, 1);
+  assert.match(de('app/i/page.js').texto, /revisarFirma/);
+});
+
 test('ListaDelPase_SinQuitarNada_SinCamposDeMas — un cambio que sólo agrega deja la entrada sin campos de lo quitado', () => {
   // 🔴 rojo si: un cambio que no quita nada trae campos nuevos (todo pase cambiaría, aunque no haya nada que mirar).
   const r = repoDeJuguete('Agrega', { 'src/a.js': 'module.exports = 1;\n' });

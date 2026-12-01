@@ -98,9 +98,28 @@ test('CommandReaders_SinElLectorDeAz_LosFrenosDePedidosFrenan: el freno dice que
 
 // 🔴 Falla con: un archivo del arnés que todavía pide `scripts/lib/az-pr.js`, que ya no existe. Lo neutro está en
 // scripts/lib/command-tokens.js y lo de az en su conector; un require viejo se cae al correr y el gancho calla.
+// Los renglones de `root` que piden el lector viejo, sólo de lo que viaja al público (en el árbol armado de los
+// nocturnos, la evidencia y las notas del privado no se publican).
+function pidenElViejo(root) {
+  const r = require('child_process').spawnSync('git', ['-C', root, 'grep', '-n', '-E', "az-pr\\.js'\\)|lib/az-pr\\.js", '--', '*.js', '*.sh', ':!scripts/tests/command-readers.test.js'], { encoding: 'utf8', windowsHide: true });
+  // git grep sale 1 cuando no encuentra nada; 0 es que encontró, y otra cosa es que no pudo mirar
+  assert.ok(r.status === 0 || r.status === 1, `git grep no pudo mirar: ${r.stderr}`);
+  const viaja = require(path.join(ROOT, 'scripts', 'publishing', 'internal-history.js')).travels(root);
+  return r.stdout.split('\n').filter(Boolean).filter((l) => viaja(l.slice(0, l.indexOf(':'))));
+}
+
 test('CommandReaders_NadiePideElLectorViejo: ningún guion del arnés carga scripts/lib/az-pr.js', () => {
   if (!fs.existsSync(path.join(ROOT, '.git'))) return; // una copia sin git: no hay lista de archivos que mirar
-  const r = require('child_process').spawnSync('git', ['-C', ROOT, 'grep', '-n', '-E', "az-pr\\.js'\\)|lib/az-pr\\.js", '--', '*.js', '*.sh', ':!scripts/tests/command-readers.test.js'], { encoding: 'utf8' });
-  // git grep sale 1 cuando no encuentra nada; 0 es que encontró, y otra cosa es que no pudo mirar
-  assert.strictEqual(r.status, 1, r.stdout || r.stderr);
+  assert.deepStrictEqual(pidenElViejo(ROOT), []);
+});
+
+test('CommandReaders_SoloLoQueViaja: en el árbol armado, la evidencia del privado que nombra el lector viejo no cuenta', (t) => {
+  // 🔴 rojo: un guion de evidencia del privado (.advisors/) ponía roja la noche
+  const { overlayLab } = require('./lib/overlay-lab.js');
+  const lab = overlayLab({
+    privado: { '.advisors/dod-runtime/x.js': "const p = 'scripts/lib/az-pr.js';\n" },
+    publico: { 'scripts/y.js': "require('../lib/az-pr.js');\n", 'scripts/z.js': '// nada\n' },
+  });
+  t.after(lab.cleanup);
+  assert.deepStrictEqual(pidenElViejo(lab.root).map((l) => l.split(':')[0]), ['scripts/y.js']);
 });

@@ -680,15 +680,36 @@ cp "${ROOT}/scripts/tests/portable-suites.test.sh" "${PS}/scripts/tests/portable
 cp "${ROOT}/scripts/ci/suites-shard.js" "${PS}/scripts/ci/suites-shard.js"
 printf '%s\n' '{ "default": 1, "weights": {}, "github": { "default": 1, "weights": { "heavy.test.sh": 50, "mid.test.sh": 20 } } }' > "${PS}/scripts/ci/suites-weights.json"
 for s in a b c heavy d mid e other; do printf '%s\n' "echo ${s} >> \"\${PWD}/.ran\"" > "${PS}/scripts/tests/${s}.test.sh"; done
+# `a` es una portable que usa herramientas comunes del sistema: tiene que encontrarlas, y no ver ninguna del vocabulario
+# (el PATH de quien llama trae un engram de mentira). Anota lo que le falta y lo que le sobra en .tools
+printf '%s\n' 'faltan=""; for t in git sed awk; do command -v "$t" >/dev/null 2>&1 || faltan="${faltan} $t"; done' \
+  'sobran=""; for t in az engram codegraph codex claude; do command -v "$t" >/dev/null 2>&1 && sobran="${sobran} $t"; done' \
+  'echo "faltan=${faltan# } sobran=${sobran# }" > "${PWD}/.tools"' \
+  '[ -z "${faltan}${sobran}" ] || exit 1' 'echo a >> "${PWD}/.ran"' > "${PS}/scripts/tests/a.test.sh"
 node -e 'const names = ["a", "b", "c", "heavy", "d", "mid", "e"];
   const diarias = names.map((n) => ({ raiz: "arnes", ruta: `tests/${n}.test.sh`, requiere: [] }));
   diarias.push({ raiz: "arnes", ruta: "tests/other.test.sh", requiere: ["engram"] });
   require("fs").writeFileSync(process.argv[1], JSON.stringify({ diarias, semanales: [] }, null, 2));' "${PS}/scripts/tests/suites.json"
+# El PATH del corredor: los programas que usa, las herramientas comunes del sistema que usa una portable (git, sed, awk
+# y las de siempre) y la carpeta con el engram de mentira, que el corredor tiene que dejar afuera. Con el PATH entero de
+# quien llama (o con /usr/bin entero) cada llamada arma un enlace por programa, cientos o miles de `ln`, y las trece
+# llamadas de acá se vuelven casi todo el tiempo de la suite.
+PS_BIN="${T}/portables-bin"; mkdir -p "${PS_BIN}"
+for tool in bash node mktemp dirname uname rm mkdir ln find sed sort cmp diff grep head tr ps; do
+  tool_path="$(command -v "${tool}")"
+  case "${tool_path}" in /*) ln -s "${tool_path}" "${PS_BIN}/${tool}" ;; *) no "T24 (b) no encuentro ${tool} en el PATH para el corredor de las portables" ;; esac
+done
+# Las herramientas comunes, una lista fija. Si una suite portable de acá necesita otra herramienta, la prueba da rojo a
+# la vista (no la encuentra) y la herramienta se suma a esta lista.
+for tool in sh git awk cat cut wc ls cp mv touch date sleep env xargs tee printf test basename tail uniq kill chmod readlink realpath perl python3 tar gzip; do
+  tool_path="$(command -v "${tool}")"
+  case "${tool_path}" in /*) ln -s "${tool_path}" "${PS_BIN}/${tool}" ;; esac
+done
 # run_ps <parte> → corre la prueba real sobre el repo de mentira, de a una suite (el orden se puede medir); salida en
 # ${PS}.out, lo que corrió en ${PS}.ran (en el orden en que arrancó) y el exit en RC
 run_ps() {
   rm -f "${PS}/.ran"
-  ( cd "${PS}" && env TYCON_PORTABLE_SHARD="$1" TYCON_PORTABLE_SKIP="${PS_SKIP:-}" TYCON_PORTABLE_PARALLEL=1 bash scripts/tests/portable-suites.test.sh < /dev/null ) > "${PS}.out" 2>&1; RC=$?
+  ( cd "${PS}" && env PATH="${PS_BIN}:${T}/fakebin" TYCON_PORTABLE_SHARD="$1" TYCON_PORTABLE_SKIP="${PS_SKIP:-}" TYCON_PORTABLE_PARALLEL=1 bash scripts/tests/portable-suites.test.sh < /dev/null ) > "${PS}.out" 2>&1; RC=$?
   cp "${PS}/.ran" "${PS}.ran" 2>/dev/null || : > "${PS}.ran"
 }
 ALL_RAN=""; EMPTY_PART=""; PART_RC=""
@@ -704,8 +725,9 @@ is "T24 (b) ninguna parte queda sin suites" "" "${EMPTY_PART}"
 is "T24 (b) las tres partes juntas son las siete portables, cada una una sola vez, y nunca la que pide engram" \
   "a b c d e heavy mid" "$(printf '%s' "${ALL_RAN}" | grep -v '^$' | LC_ALL=C sort | tr '\n' ' ' | sed 's/ $//')"
 has "T24 (b) cada parte dice cuál es y cuántas le tocaron" "${PS}.out" "suites-portables: parte 3 de 3 (repartidas por peso con scripts/ci/suites-shard.js, juego github): "
-run_ps ""
+rm -f "${PS}/.tools"; run_ps ""
 is "T24 (b) sin parte corren las siete" "a b c d e heavy mid" "$(LC_ALL=C sort "${PS}.ran" | tr '\n' ' ' | sed 's/ $//')"
+is "T24 (b) una portable encuentra git, sed y awk, y ninguna herramienta del vocabulario" "faltan= sobran=" "$(cat "${PS}/.tools" 2>/dev/null)"
 for bad in 4/3 0/3 x 1/3x; do
   run_ps "${bad}"
   if [ "${RC}" -eq 1 ] && grep -qF "TYCON_PORTABLE_SHARD=${bad} no es una parte" "${PS}.out" && [ ! -s "${PS}.ran" ]; then ok "T24 (b) TYCON_PORTABLE_SHARD=${bad} es rojo sin correr ninguna"
@@ -888,11 +910,11 @@ else
   # en un pedido corren checks, el banco y las suites, como en la cola: falla si un ci.yml vuelve a dejar para la cola
   # las suites, y el error de un pedido se ve recién ahí
   altered "en un pedido vuelven a saltearse las suites" "=shape" 'return t.replace(/^( *)# en un pedido BASE_REF/m, (m, s) => `${s}if [ "\${GITHUB_EVENT_NAME}" = "pull_request" ] && [ "\${TYCON_PUBLIC_CI_PART}" != "checks" ]; then\n${s}  exit 0\n${s}fi\n${m}`);'
-  # 🔴 Falla con: correr en cada pedido el ensayo de Windows y el banco de la base, que no frenaron ningún pedido que no
-  # frenara otra parte y llenaban la cola de trabajos de GitHub; o saltearlos también en la cola, que es donde corren
-  altered "en un pedido corre entero el ensayo de Windows" "windows" 'return t.replace(/^ *if \(\$env:GITHUB_EVENT_NAME -eq \x27pull_request\x27\) \{ Write-Output .*; exit 0 \}\n/gm, "");'
-  altered "en un pedido corre un paso del ensayo de Windows" "windows" 'return t.replace(/^ *if \(\$env:GITHUB_EVENT_NAME -eq \x27pull_request\x27\) \{ Write-Output .*; exit 0 \}\n( *node scripts\/ci\/windows-rehearsal)/m, "$1");'
-  altered "el ensayo de Windows se saltea también en la cola" "windows" 'return t.replace(/-eq \x27pull_request\x27\) \{ Write-Output/g, "-ne \x27push\x27) { Write-Output");'
+  # 🔴 Falla con: pedirle máquina en cada pedido al ensayo de Windows (aunque termine al instante, espera de 15 a 20
+  # minutos una máquina de GitHub, con un tope de 20 trabajos a la vez); o saltearlo también en la cola, que es donde corre
+  altered "el ensayo de Windows pide máquina en un pedido" "after-queue windows" 'return t.replace(/^(  windows:\n    name: .*\n)    if: .*$/m, "$1    if: github.event.pull_request.draft != true && (github.event_name != \x27push\x27 || github.actor != \x27github-merge-queue[bot]\x27)");'
+  altered "el ensayo de Windows se saltea también en la cola" "after-queue windows" 'return t.replace(/^(  windows:\n    name: .*\n    if: )github\.event_name != \x27pull_request\x27/m, "$1github.event_name == \x27pull_request\x27");'
+  altered "un paso de Windows vuelve a mirar el evento" "windows" 'return t.replace(/^( *)(node scripts\/ci\/windows-rehearsal\.js )/m, "$1if ($env:GITHUB_EVENT_NAME -eq \x27merge_group\x27) { exit 0 }\n$1$2");'
   # fila 281: el banco de la base ya no se saltea en el pedido desde el ci.yml (lo decide el public-ci.sh de la base), y
   # el guion tiene que saber en qué evento corre
   altered "en un pedido se saltea entero el banco de la base" "=shape" 'return t.replace(/^( *)# en un pedido BASE_REF/m, (m, s) => `${s}if [ "\${GITHUB_EVENT_NAME}" = "pull_request" ] && [ "\${TYCON_PUBLIC_CI_PART}" = "controls-bench-base" ]; then\n${s}  exit 0\n${s}fi\n${m}`);'
@@ -900,7 +922,9 @@ else
   # una base que no conoce la parte del banco lo corre dentro de checks: la salida verde de esa parte vale sólo para ella
   altered "el banco sale verde aunque la base lo conozca" "=shape" 'return t.replace(" && ! grep -q -- \x27|controls-bench)\x27 \"${RUNNER_TEMP}/public-ci-base.sh\"", "");'
   altered "en main un push corta la corrida del anterior" "=shape" 'return t.replace("cancel-in-progress: ${{ github.ref != \x27refs/heads/main\x27 }}", "cancel-in-progress: true");'
-  altered "en un pedido corre también el piso del instalador" "=shape" 'return t.replace(/^ *if \[ "\$\{GITHUB_EVENT_NAME\}" = "pull_request" \]; then\n *echo "en un pedido no corre installer-floor.*\n *exit 0\n *fi\n/m, "");'
+  altered "el piso del instalador pide máquina en un pedido" "after-queue" 'return t.replace(/^(  installer-floor:\n    name: .*\n)    if: .*$/m, "$1    if: github.event.pull_request.draft != true && (github.event_name != \x27push\x27 || github.actor != \x27github-merge-queue[bot]\x27)");'
+  altered "un trabajo de la matriz deja de correr en un pedido" "after-queue" 'return t.replace(/^    if: github\.event\.pull_request\.draft != true && /m, "    if: github.event_name != \x27pull_request\x27 && ");'
+  altered "el veredicto acepta salteado fuera de un pedido" "=shape" 'return t.replace("if [ \"${GITHUB_EVENT_NAME}\" = \"pull_request\" ]; then", "if true; then");'
   # el push a main que hace la cola al entrar un pedido no corre nada (la cola ya probó ese commit), y sólo
   # ése: cualquier otro push a main —el merge directo de un administrador— corre entero, y un pedido o la cola, igual
   altered "sin la condición de la cola en el job de la matriz" "after-queue" 'return t.replace(/^    if: github\.event\.pull_request\.draft .*\n/m, "");'
@@ -1042,13 +1066,28 @@ awk '/^      - name: Todos los jobs terminaron bien$/ { s = 1; next }
   r && /^          / { sub(/^          /, ""); print; next }
   r { exit }' "${CI_YML}" > "${T}/verdict.sh"
 grep -q 'DRAFT' "${T}/verdict.sh" || no "T28 no encuentro el bloque run del veredicto en ${CI_YML#${ROOT}/}"
-verdict() { DRAFT="$1" RESULTS="$2" bash -e "${T}/verdict.sh" > "${T}/verdict.out" 2>&1; echo "$?"; }
-is "T28 en borrador, con todo salteado, el veredicto es rojo" 1 "$(verdict true 'skipped skipped skipped')"
+# verdict <draft> <evento> <checks> <installer-floor> <windows> [otro]: RESULTS es la junta, como `needs.*.result`
+verdict() {
+  DRAFT="$1" GITHUB_EVENT_NAME="$2" CHECKS="$3" RESULTS="$3 $4 $5${6:+ $6}" bash -e "${T}/verdict.sh" > "${T}/verdict.out" 2>&1; echo "$?"
+}
+is "T28 en borrador, con todo salteado, el veredicto es rojo" 1 "$(verdict true pull_request skipped skipped skipped)"
 grep -q 'borrador' "${T}/verdict.out" && ok "T28 el rojo del borrador dice que la CI corre al sacarlo del borrador" || no "T28 el rojo del borrador no lo explica: $(cat "${T}/verdict.out")"
-is "T28 en borrador es rojo aunque todo diga success" 1 "$(verdict true 'success success success')"
-is "T28 fuera del borrador, todo success es verde" 0 "$(verdict false 'success success success')"
-is "T28 fuera del borrador, todo salteado es rojo" 1 "$(verdict false 'skipped skipped skipped')"
-is "T28 en la cola y en main (sin pedido: DRAFT false) todo success es verde" 0 "$(verdict false 'success success success')"
+is "T28 en borrador es rojo aunque todo diga success" 1 "$(verdict true pull_request success success success)"
+is "T28 fuera del borrador, todo success es verde" 0 "$(verdict false pull_request success success success)"
+is "T28 fuera del borrador, todo salteado es rojo" 1 "$(verdict false pull_request skipped skipped skipped)"
+is "T28 en la cola y en main (sin pedido: DRAFT false) todo success es verde" 0 "$(verdict false merge_group success success success)"
+# ART-VERIF-06: en un pedido el piso del instalador y el ensayo de Windows no piden máquina (su `if:` los saltea), y el
+# veredicto acepta «salteado» SÓLO para esos dos y SÓLO en un pedido; checks manda siempre
+is "T28 en un pedido, checks verde y los dos de la cola salteados, es verde" 0 "$(verdict false pull_request success skipped skipped)"
+is "T28 en un pedido, checks salteado es rojo" 1 "$(verdict false pull_request skipped skipped skipped)"
+is "T28 en un pedido, checks rojo es rojo aunque los otros se salteen" 1 "$(verdict false pull_request failure skipped skipped)"
+is "T28 en un pedido, Windows rojo es rojo" 1 "$(verdict false pull_request success skipped failure)"
+is "T28 en un pedido, el piso cancelado es rojo" 1 "$(verdict false pull_request success cancelled skipped)"
+is "T28 en un pedido, un job que se sume después y falle es rojo" 1 "$(verdict false pull_request success skipped skipped failure)"
+is "T28 en un pedido, un job que se sume después y se cancele es rojo" 1 "$(verdict false pull_request success skipped skipped cancelled)"
+is "T28 en la cola, el piso salteado es rojo" 1 "$(verdict false merge_group success skipped success)"
+is "T28 en la cola, Windows salteado es rojo" 1 "$(verdict false merge_group success success skipped)"
+is "T28 en un push a main (el merge de un administrador), Windows salteado es rojo" 1 "$(verdict false push success success skipped)"
 
 echo ""
 if [ "${FAILS}" -eq 0 ] && [ "${TOTAL}" -gt 0 ]; then echo "✅ public-ci.test: ${TOTAL} verificaciones verdes"; exit 0; fi

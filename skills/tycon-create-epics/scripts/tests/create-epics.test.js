@@ -41,6 +41,11 @@ function bloque(rel, marca) {
   return m[1];
 }
 
+// Las variables que git les pasa a sus ganchos (GIT_DIR y compañía) no llegan a los repos de juguete de esta prueba: con
+// ellas heredadas, los git de abajo y el comando del paso 3 caían sobre otra copia (el ambiente de un gancho, o una
+// revisión que las exportó para imitarlo)
+for (const k of require(path.join(RAIZ, 'scripts', 'lib', 'clean-git-env.js')).DEL_PADRE) delete process.env[k];
+
 const GIT_ENV = { ...process.env, GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
 function git(cwd, ...args) {
   return execFileSync('git', ['-c', 'maintenance.auto=false', '-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'init.defaultBranch=main', ...args], { cwd, env: GIT_ENV, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
@@ -93,6 +98,36 @@ test('T3 el número, con el comando del paso 3, no repite una historia recién e
     const r = spawnSync(process.execPath, argv.slice(1), { cwd: repo, encoding: 'utf8' });
     assert.equal(r.status, 0, `${carpeta}: ${r.stdout}${r.stderr}`);
     assert.equal(JSON.parse(r.stdout).next, '1.3', `${carpeta}: el número repetiría una historia reservada en el estado del sprint`);
+    fs.rmSync(base, { recursive: true, force: true });
+  }
+});
+
+test('T3b con GIT_DIR heredado de un repo ajeno, T3 no lo toca', () => {
+  // 🔴 rojo: con el ambiente de un gancho de git (GIT_DIR apuntando a otra copia), los git de T3 caían sobre esa copia:
+  // un commit «base» que borra el árbol y un push a su main. Pasó en una revisión, el 1/12
+  const base = tmp('ajeno');
+  const ajeno = path.join(base, 'ajeno');
+  fs.mkdirSync(ajeno);
+  git(ajeno, 'init', '-q');
+  fs.writeFileSync(path.join(ajeno, 'propio.txt'), 'de la persona\n');
+  git(ajeno, 'add', '-A');
+  git(ajeno, 'commit', '-q', '-m', 'lo de la persona');
+  const antes = git(ajeno, 'rev-parse', 'HEAD').trim();
+  const lectura = { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: base } };
+  try {
+  // como en la revisión (sólo GIT_DIR) y como en un gancho desde una copia de trabajo (con GIT_WORK_TREE)
+  for (const extra of [{ GIT_DIR: path.join(ajeno, '.git') }, { GIT_DIR: path.join(ajeno, '.git'), GIT_WORK_TREE: ajeno }]) {
+    const env = { ...process.env, ...extra };
+    delete env.NODE_TEST_CONTEXT;
+    const r = spawnSync(process.execPath, ['--test', '--test-name-pattern', '^T3 el número', __filename], { env, encoding: 'utf8' });
+    const quien = Object.keys(extra).join(' y ');
+    // si T3 cambia de nombre, el hijo no corre ninguna prueba y sale 0: eso no es un verde
+    assert.match(r.stdout, /^ℹ tests 1$/m, `el hijo tiene que correr T3, y sólo T3:\n${r.stdout.slice(-400)}`);
+    assert.equal(execFileSync('git', ['-C', ajeno, 'rev-parse', 'HEAD'], lectura).trim(), antes, `con ${quien}, T3 commiteó sobre el repo ajeno:\n${r.stdout.slice(-800)}`);
+    assert.equal(execFileSync('git', ['-C', ajeno, 'ls-files'], lectura).trim(), 'propio.txt', `con ${quien}, el índice del repo ajeno cambió`);
+    assert.equal(r.status, 0, `con ${quien}, T3 tiene que pasar igual:\n${r.stdout.slice(-800)}${r.stderr.slice(-400)}`);
+  }
+  } finally {
     fs.rmSync(base, { recursive: true, force: true });
   }
 });
@@ -259,15 +294,16 @@ test('T7 no nombra skills que BMAD 7 borró, y los menús optativos tienen su co
   }
 });
 
-test('T8 los textos que se publican no mandan a la skill de épicas de BMAD', () => {
-  // se recorre el árbol con fs, no con git: el árbol que arma la validación es una carpeta suelta, sin `.git`, y un
-  // archivo nuevo todavía sin agregar también cuenta. El freno de historias la sigue nombrando a propósito: la de BMAD 6
-  // se reparte hasta que llegue la 7, y la nuestra no escribe archivos de historia.
+// Los textos de `raiz` que nombran la skill de épicas de BMAD.
+// Se recorre el árbol con fs, no con git: el árbol que arma la validación es una carpeta suelta, sin `.git`, y un
+// archivo nuevo todavía sin agregar también cuenta. El freno de historias la sigue nombrando a propósito: la de BMAD 6
+// se reparte hasta que llegue la 7, y la nuestra no escribe archivos de historia.
+function nombranLaDeBmad(raiz) {
   const fuera = new Set(['skills/tycon-create-epics', 'scripts/publishing/third-party-skills.json', 'skills/tycon-pipeline/scripts/lib/story-skill-gate.js']);
   const hallados = [];
   const recorrer = (rel) => {
     if (fuera.has(rel) || /(^|\/)(tests|node_modules|fixtures|\.git)(\/|$)/.test(rel) || /^skills\/bmad-[^/]*$/.test(rel)) return;
-    const abs = path.join(RAIZ, rel);
+    const abs = path.join(raiz, rel);
     let st;
     // sin seguir enlaces: la HOME de prueba de la CI vive en `.advisors/` del clon y enlaza a las skills, entre ellas las de BMAD
     try { st = fs.lstatSync(abs); } catch (_) { return; }
@@ -278,8 +314,26 @@ test('T8 los textos que se publican no mandan a la skill de épicas de BMAD', ()
     if (texto.includes('bmad-create-epics-and-stories')) hallados.push(rel);
   };
   // todo el árbol menos las carpetas de trabajo; las skills de BMAD 6 (skills/bmad-*) son de terceros y se reparten tal cual
-  const publicadas = fs.readdirSync(RAIZ).filter((n) => !['.git', 'node_modules', '.claude', '.tycon', '.advisors'].includes(n));
+  const publicadas = fs.readdirSync(raiz).filter((n) => !['.git', 'node_modules', '.claude', '.tycon', '.advisors'].includes(n));
   for (const p of publicadas) recorrer(p);
+  // en el árbol armado de los nocturnos, sólo lo que viaja al público: las historias y notas del privado no se publican
+  const viaja = require(path.join(RAIZ, 'scripts', 'publishing', 'internal-history.js')).travels(raiz);
+  return hallados.filter((rel) => viaja(rel));
+}
+
+test('T8 los textos que se publican no mandan a la skill de épicas de BMAD', () => {
+  const hallados = nombranLaDeBmad(RAIZ);
   assert.ok(fs.existsSync(path.join(RAIZ, 'skills', 'tycon-create-story')), 'el recorrido tiene que estar mirando el árbol del arnés');
   assert.deepEqual(hallados, [], `textos que todavía nombran la skill de BMAD:\n${hallados.join('\n')}`);
+});
+
+test('T8b en el árbol armado, un texto sólo del privado que nombra la skill de BMAD no cuenta; uno del público sí', (t) => {
+  // 🔴 rojo: las historias y notas del privado (specs/, tasks/), que no se publican, ponían roja la noche
+  const { overlayLab } = require(path.join(RAIZ, 'scripts', 'tests', 'lib', 'overlay-lab.js'));
+  const lab = overlayLab({
+    privado: { 'tasks/nota.md': 'bmad-create-epics-and-stories\n', 'specs/story-1.md': 'bmad-create-epics-and-stories\n' },
+    publico: { 'guides/g.md': 'bmad-create-epics-and-stories\n', 'guides/otra.md': 'nada\n' },
+  });
+  t.after(lab.cleanup);
+  assert.deepEqual(nombranLaDeBmad(lab.root), ['guides/g.md']);
 });

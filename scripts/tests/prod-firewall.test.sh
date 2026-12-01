@@ -317,13 +317,18 @@ if node -e '
    && ! grep -qE "TYCON_[A-Z_]*FIREWALL[A-Z_]*=0|process\.env\.TYCON_PROD_FIREWALL" "$HOOK"; then
   ok "T19 Startup_SweepInManagedSettings_NoSwitch · SessionEnd y SessionStart, en la configuración de root, sin variable de apagado"
 else no "T19 · la plantilla no trae el hook en los dos eventos, o hay un interruptor"; fi
+# T20: la regla de edición cubre también crear y escribir el archivo; Claude Code no aplica una regla `Write(…)` sobre una
+# ruta y avisa que debería ser de edición (A339). Por eso se piden las `Edit(…)` en las dos ubicaciones y ninguna `Write(…)`:
+# una `Write` daría por cuidada una capa que no existe
 if node -e '
   const j = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
   const ask = (j.permissions && j.permissions.ask) || [];
-  const ok = ["Edit", "Write"].every((t) => ["/.tycon-pipeline/", "/.tycon/state/"].every((d) => ask.some((r) => r.startsWith(t + "(") && r.includes(d) && r.includes("production-firewall.json"))));
+  const de = (t, d) => ask.some((r) => r.startsWith(t + "(") && r.includes(d) && r.includes("production-firewall.json"));
+  const dirs = ["/.tycon-pipeline/", "/.tycon/state/"];
+  const ok = dirs.every((d) => de("Edit", d)) && !dirs.some((d) => de("Write", d));
   process.exit(ok ? 0 : 1);' "$PLANT"; then
-  ok "T20 · la plantilla pregunta antes de editar o escribir el estado del firewall, en sus dos ubicaciones"
-else no "T20 · faltan las reglas ask de Edit/Write sobre production-firewall.json"; fi
+  ok "T20 · la plantilla pregunta antes de editar el estado del firewall, en sus dos ubicaciones, con reglas de edición (sin Write)"
+else no "T20 · faltan las reglas ask de Edit sobre production-firewall.json en sus dos ubicaciones, o hay una Write que Claude Code no aplica"; fi
 
 # ── T21 · el estado cae donde cae el registro ──────────────────────────────────────────────────────────────────
 mundo; mkdir -p "$CASA/.tycon/state"; SES=$SES_A; viva $SES_A; rc="$(puerta --open-firewall "$PROD")"
