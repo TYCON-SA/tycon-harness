@@ -188,7 +188,7 @@ function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registr
   else if (troncal.declared && git(repo, ['rev-parse', '--verify', '--quiet', troncal.ref]).error) {
     avisos.push(`no encontré la rama troncal declarada (${troncal.short}) en la copia del remoto: no descuento lo que entró por ella`);
   }
-  const deMain = troncal.ref ? entradosPorMain(repo, baseSha, sinDeclarar.filter((f) => !previos.includes(f) && !tocadosPorConsola.has(f)), troncal.ref) : [];
+  const deMain = troncal.ref ? entradosPorMain(repo, baseSha, sinDeclarar.filter((f) => !previos.includes(f) && !tocadosPorConsola.has(f)), troncal.ref, avisos) : [];
   if (deMain.length) avisos.push(`entró por ${troncal.name} después del arranque, igual que en ${troncal.short} y sin tocar por la ejecución (no cuenta): ${deMain.join(', ')}`);
   const sobra = sinDeclarar.filter((f) => !previos.includes(f) && !deMain.includes(f)).sort();
   return { medido: true, motivo: null, sobra, previos, borrados, avisos };
@@ -200,12 +200,26 @@ function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registr
  * que sale de la troncal después de que otra story entró, o que pone su rama al día con ella, ve en el diff contra su
  * arranque los archivos que trajo. Cuenta como de la troncal sólo si la troncal lo cambió después del arranque (el diff
  * entre el ancestro común y la troncal: incluye lo que entró como resolución de un merge, que el log no muestra) y quedó
- * igual que en la troncal: el mismo blob, o borrado en los dos. Sin esa referencia, o si git no contesta, no se
- * descuenta nada: se sigue contando.
+ * igual que en la troncal: el mismo blob, o borrado en los dos. Lo que tocó un commit creado por la ejecución no se
+ * descuenta aunque esté en la troncal. Sin esa referencia, o si git no contesta, no se descuenta nada: se sigue contando.
  */
-function entradosPorMain(repo, baseSha, candidatos, MAIN) {
+function entradosPorMain(repo, baseSha, candidatos, MAIN, avisos = []) {
   if (!candidatos.length) return [];
   if (git(repo, ['rev-parse', '--verify', '--quiet', MAIN]).error) return [];
+  // Lo que commiteó la propia ejecución no entró por la troncal aunque la troncal ya lo tenga: su rama ya mezclada, o la
+  // ejecución trabajando sobre la rama que se usa de troncal. Sin saber qué commiteó, no se descuenta nada.
+  const propios = require('./touched-files.js').ownCommitsSince(repo, baseSha);
+  if (propios.error) {
+    avisos.push(`no descuento nada de la troncal: ${propios.error}`);
+    return [];
+  }
+  if (propios.shas.length) {
+    const t = git(repo, ['log', '--no-walk=unsorted', '--no-renames', '--relative', '--name-only', '--format=', ...propios.shas, '--']);
+    if (t.error) return [];
+    const suyos = new Set(lineas(t.out).map(toPosix));
+    candidatos = candidatos.filter((f) => !suyos.has(f));
+    if (!candidatos.length) return [];
+  }
   const d = git(repo, ['diff', '--name-only', '--no-renames', '--relative', `${baseSha}...${MAIN}`, '--']);
   if (d.error) return [];
   const enMain = new Set(lineas(d.out).map(toPosix));

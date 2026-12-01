@@ -445,16 +445,33 @@ test('T18 Touched_WithoutOption_AsToday @story-8.279 @ac-30 — sin la opción, 
 // ── Lo que llegó sólo por main ───────────────────────────────────────────────────────────────────────────────────────
 /** Rama `story` con un commit propio después de la base; `main` avanza con `ajeno` (y `compartido`, que la rama también
  *  cambia) y `origin/main` apunta a esa punta. La rama todavía no trajo main. */
+// Main avanza en otra copia, como en la plataforma: lo que se commitea ahí no queda en el registro de ésta (lo que esta
+// copia commitea es de la corrida). `hacer(otra, escribir)` trabaja sobre `main` de la otra copia; al volver, `main` y
+// `origin/main` de ésta apuntan a esa punta.
+function enOtraCopia(L, hacer) {
+  const otra = fs.mkdtempSync(path.join(L.root, 'otra-'));
+  git(L.root, 'clone', '-q', L.repo, otra);
+  git(otra, 'checkout', '-q', 'main');
+  hacer(otra, (rel, cuerpo) => {
+    fs.mkdirSync(path.dirname(path.join(otra, rel)), { recursive: true });
+    fs.writeFileSync(path.join(otra, rel), cuerpo);
+  });
+  git(L.repo, 'fetch', '-q', otra, 'main');
+  git(L.repo, 'update-ref', 'refs/heads/main', 'FETCH_HEAD');
+  git(L.repo, 'update-ref', 'refs/remotes/origin/main', 'FETCH_HEAD');
+}
+
+/** Rama `story` con un commit propio después de la base; `main` avanza con `ajeno` (y `compartido`, que la rama también
+ *  cambia) y `origin/main` apunta a esa punta. La rama todavía no trajo main. */
 function labConMainTraido({ ajeno = 'scripts/hooks/de-main.js', compartido = null } = {}) {
   const L = labConRama();
   commitear(L, 'scripts/hooks/x.js', 'module.exports = 2;\n');
-  git(L.repo, 'checkout', '-q', 'main');
-  L.write(ajeno, 'module.exports = "main";\n');
-  if (compartido) L.write(compartido, 'module.exports = "main";\n');
-  git(L.repo, 'add', '-A');
-  git(L.repo, 'commit', '-q', '-m', 'main avanza');
-  git(L.repo, 'update-ref', 'refs/remotes/origin/main', 'main');
-  git(L.repo, 'checkout', '-q', 'story');
+  enOtraCopia(L, (otra, escribir) => {
+    escribir(ajeno, 'module.exports = "main";\n');
+    if (compartido) escribir(compartido, 'module.exports = "main";\n');
+    git(otra, 'add', '-A');
+    git(otra, 'commit', '-q', '-m', 'main avanza');
+  });
   if (compartido) commitear(L, compartido, 'module.exports = "historia";\n');
   return L;
 }
@@ -498,19 +515,32 @@ test('T24 Touched_TreeOption_MainAndStorySameFile_Counts @story-8.279 @ac-37 —
   assert.ok(!r.files.includes('scripts/hooks/de-main.js'), `el ajeno no: ${JSON.stringify(r)}`);
 });
 
+test('T24 Touched_TreeOption_RunCommittedOnTrunk_Counts @A381 — la corrida commitea sobre la rama que se usa de troncal y empuja: lo suyo sigue contando como tocado', () => {
+  // 🔴 rojo si: lo propio sale sólo de la topología (fuera de la línea de primeros padres de la troncal) → los commits de
+  //    una corrida que trabaja sobre la troncal quedan como «sólo de main» y no corre ninguna suite de lo que cambió.
+  const { touchedFiles } = require(LIB);
+  const L = lab();
+  git(L.repo, 'branch', '-M', 'main');
+  commitear(L, 'scripts/hooks/x.js', 'module.exports = 2;\n');
+  git(L.repo, 'update-ref', 'refs/remotes/origin/main', 'main');
+  const r = touchedFiles({ repo: L.repo, storyPath: '', baseRef: L.base, baseSource: 'marker', onlyCommitsBeforeBase: true });
+  assert.equal(r.known, true, JSON.stringify(r));
+  assert.deepEqual(r.files, ['scripts/hooks/x.js'], `lo commiteado por la corrida cuenta: ${JSON.stringify(r)}`);
+  assert.equal(r.must_measure, true, `con commits propios hay que medir: ${JSON.stringify(r)}`);
+});
+
 test('T24 Touched_TreeOption_StoryCommitMergedIntoMain_Counts @story-8.279 @ac-36 — un commit de la corrida que ya entró a main por un merge sigue contando como tocado', () => {
   // 🔴 rojo si: los commits propios salen sólo de `origin/main..HEAD` → el pedido de la tanda mezclado y main traído de
   //    vuelta dejan lo que editó la corrida como «sólo de main», y sus suites no corren (pase adversarial, 21/11).
   const { touchedFiles } = require(LIB);
   const L = labConRama();
   commitear(L, 'scripts/hooks/x.js', 'module.exports = 2;\n');
-  git(L.repo, 'checkout', '-q', 'main');
-  git(L.repo, 'merge', '-q', '--no-ff', '--no-edit', 'story');
-  L.write('scripts/hooks/de-main.js', 'module.exports = "main";\n');
-  git(L.repo, 'add', '-A');
-  git(L.repo, 'commit', '-q', '-m', 'main avanza');
-  git(L.repo, 'update-ref', 'refs/remotes/origin/main', 'main');
-  git(L.repo, 'checkout', '-q', 'story');
+  enOtraCopia(L, (otra, escribir) => {
+    git(otra, 'merge', '-q', '--no-ff', '--no-edit', 'origin/story');
+    escribir('scripts/hooks/de-main.js', 'module.exports = "main";\n');
+    git(otra, 'add', '-A');
+    git(otra, 'commit', '-q', '-m', 'main avanza');
+  });
   git(L.repo, 'merge', '-q', '--ff-only', 'main');
   const r = touchedFiles({ repo: L.repo, storyPath: '', baseRef: L.base, baseSource: 'marker', onlyCommitsBeforeBase: true });
   assert.equal(r.known, true, JSON.stringify(r));
@@ -531,12 +561,16 @@ function labConTroncal({ commitPropio = true, declarar = true } = {}) {
   L.base = git(L.repo, 'rev-parse', 'HEAD');
   git(L.repo, 'checkout', '-q', '-b', 'story');
   if (commitPropio) commitear(L, 'scripts/hooks/x.js', 'module.exports = 2;\n');
-  git(L.repo, 'checkout', '-q', 'troncal-local');
-  L.write('scripts/hooks/de-staging.js', 'module.exports = "staging";\n');
-  git(L.repo, 'add', '-A');
-  git(L.repo, 'commit', '-q', '-m', 'staging avanza');
-  git(L.repo, 'update-ref', 'refs/remotes/origin/staging', 'troncal-local');
-  git(L.repo, 'checkout', '-q', 'story');
+  // staging avanza en otra copia (lo que se commitea en la de la corrida es de la corrida)
+  const otra = fs.mkdtempSync(path.join(L.root, 'otra-'));
+  git(L.root, 'clone', '-q', L.repo, otra);
+  git(otra, 'checkout', '-q', 'troncal-local');
+  fs.mkdirSync(path.join(otra, 'scripts', 'hooks'), { recursive: true });
+  fs.writeFileSync(path.join(otra, 'scripts', 'hooks', 'de-staging.js'), 'module.exports = "staging";\n');
+  git(otra, 'add', '-A');
+  git(otra, 'commit', '-q', '-m', 'staging avanza');
+  git(L.repo, 'fetch', '-q', otra, 'troncal-local');
+  git(L.repo, 'update-ref', 'refs/remotes/origin/staging', 'FETCH_HEAD');
   git(L.repo, 'branch', '-D', '-q', 'troncal-local');
   return L;
 }
