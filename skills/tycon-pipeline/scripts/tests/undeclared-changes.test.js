@@ -465,7 +465,7 @@ test('T34 Cierre_SinRegistroDeLaCopia_NoDescuentaNada @A381', () => {
   git(c.repo, 'reflog', 'expire', '--expire=now', '--all');
   const r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, registrados: [path.join(c.repo, 'src', 'a.ts')] });
   assert.deepEqual(r.sobra, ['otra/vigilante.js', 'package.json'], JSON.stringify(r));
-  assert.match(r.avisos.join('\n'), /no descuento nada de main: .*registro/, 'lo dice');
+  assert.match(r.avisos.join('\n'), /no descuento nada de la troncal: .*registro/, 'lo dice');
   fs.rmSync(c.home, { recursive: true, force: true });
 });
 
@@ -545,4 +545,126 @@ test('Cierre_OtroArchivoDeEngram_Sobra @story-8.271 @ac-8 @ac-17', () => {
     assert.ok(r.stderr.includes(`· ${rel}`), `${rel}: ${r.stderr}`);
     fs.rmSync(c.home, { recursive: true, force: true });
   }
+});
+
+// ── La rama troncal del repo (historia 1.8) ──────────────────────────────────────────────────────────────────────────
+// Un repo cuya troncal no es main la declara en `.tycon/advisors.yaml` (`trunk_branch`), commiteada. La rama de la corrida
+// trae un merge de esa troncal después del arranque: un archivo nuevo y el package.json cambiado. `declarar: null` deja
+// el repo sin declaración; `refs` son las ramas del remoto que apuntan a la punta de la troncal.
+function conTroncalTraida({ declarar = 'staging', refs = ['staging'] } = {}) {
+  const c = corral({ modificar: ['src/a.ts'] });
+  if (declarar !== null) {
+    fs.mkdirSync(path.join(c.repo, '.tycon'), { recursive: true });
+    fs.writeFileSync(path.join(c.repo, '.tycon', 'advisors.yaml'), `trunk_branch: ${declarar}\n`);
+    git(c.repo, 'add', '-A');
+    git(c.repo, 'commit', '-q', '-m', 'declara la troncal');
+  }
+  // sin ramas locales con nombre de principal: la del arranque se llama `trabajo`
+  git(c.repo, 'branch', '-M', 'trabajo');
+  c.baseSha = git(c.repo, 'rev-parse', 'HEAD');
+  // otra historia entra a la troncal en otra copia (lo que se commitea en la de la corrida es de la corrida)
+  const otra = fs.mkdtempSync(path.join(c.home, 'otra-'));
+  git(c.home, 'clone', '-q', c.repo, otra);
+  fs.mkdirSync(path.join(otra, 'otra'), { recursive: true });
+  fs.writeFileSync(path.join(otra, 'otra', 'vigilante.js'), 'module.exports = 1;\n');
+  fs.writeFileSync(path.join(otra, 'package.json'), '{"name":"x","otra":true}\n');
+  git(otra, 'add', '-A');
+  git(otra, 'commit', '-q', '-m', 'otra historia entra a la troncal');
+  git(c.repo, 'fetch', '-q', otra, 'HEAD');
+  for (const r of refs) git(c.repo, 'update-ref', `refs/remotes/origin/${r}`, 'FETCH_HEAD');
+  // la corrida pone su rama al día con la troncal y trabaja encima
+  git(c.repo, 'merge', '-q', '--no-ff', '-m', 'trae la troncal', `refs/remotes/origin/${refs[0]}`);
+  fs.writeFileSync(path.join(c.repo, 'src', 'a.ts'), 'export const a = 2;\n');
+  return c;
+}
+const sinRemoto = (c, rama) => assert.throws(() => git(c.repo, 'rev-parse', '--verify', '-q', `refs/remotes/origin/${rama}`), `el corral no tiene origin/${rama}`);
+
+test('T1 Troncal_StagingDescuenta @story-1.8 @ac-1 — con staging declarada y sin origin/main, lo que trajo el merge de staging no cuenta y el aviso nombra la troncal', () => {
+  // 🔴 rojo si: el control busca origin/main fijo → no descuenta nada y el cierre frena con todo lo que trajo la troncal.
+  const c = conTroncalTraida();
+  sinRemoto(c, 'main');
+  marcador(c.home, 'tr-staging', { storyPath: c.storyPath, repoPath: c.repo, baseSha: c.baseSha, filesTouched: [path.join(c.repo, 'src', 'a.ts')] });
+  const r = cerrar(c.home, 'tr-staging');
+  // el cierre de juguete frena más adelante por otros controles (sin pase adversarial ni prueba en vivo): lo que se mide
+  // es que este control no frena y deja su renglón en verde
+  assert.doesNotMatch(r.stderr, /cambios sin declarar/, r.stderr);
+  const aviso = r.stderr.split('\n').find((l) => /no cuenta\): /.test(l) && /origin\/staging/.test(l)) || '';
+  assert.match(aviso, /entró por staging después del arranque, igual que en origin\/staging/, r.stderr);
+  assert.match(aviso, /otra\/vigilante\.js/, 'nombra lo descontado');
+  assert.match(aviso, /package\.json/, 'nombra lo descontado');
+  const l = lineasDelControl(c.home);
+  assert.equal(l.length, 1);
+  assert.equal(l[0].action, 'verde');
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
+test('T2 Troncal_TocadoAManoCuenta @story-1.8 @ac-2 — un archivo traído de staging y reescrito por la terminal sobra; los demás traídos, no', () => {
+  // 🔴 rojo si: todo lo que la troncal cambió se descuenta sin comparar el contenido → un archivo reescrito a mano pasa.
+  const c = conTroncalTraida();
+  fs.writeFileSync(path.join(c.repo, 'package.json'), '{"name":"x","otra":false}\n');
+  marcador(c.home, 'tr-mano', { storyPath: c.storyPath, repoPath: c.repo, baseSha: c.baseSha, filesTouched: [path.join(c.repo, 'src', 'a.ts')] });
+  const r = cerrar(c.home, 'tr-mano');
+  assert.notEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /BLOQUEADO — cambios sin declarar: 1 archivo/, r.stderr);
+  assert.ok(r.stderr.includes('· package.json'), r.stderr);
+  assert.ok(!r.stderr.includes('· otra/vigilante.js'), `lo traído sin tocar no sobra: ${r.stderr}`);
+  assert.match(r.stderr, /entró por staging.*otra\/vigilante\.js/, 'y se dice que se descontó');
+  const l = lineasDelControl(c.home);
+  assert.equal(l[0].action, 'bloqueo');
+  assert.deepEqual(l[0].files, ['package.json']);
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
+test('T3 Troncal_SinDeclararUsaMain @story-1.8 @ac-3 — sin declaración y con origin/main, descuenta lo traído de main con el aviso de siempre', () => {
+  // 🔴 rojo si: sin la llave el control deja de mirar origin/main, o cambia el texto que hoy leen las personas.
+  const c = conTroncalTraida({ declarar: null, refs: ['main'] });
+  marcador(c.home, 'tr-main', { storyPath: c.storyPath, repoPath: c.repo, baseSha: c.baseSha, filesTouched: [path.join(c.repo, 'src', 'a.ts')] });
+  const r = cerrar(c.home, 'tr-main');
+  assert.doesNotMatch(r.stderr, /cambios sin declarar/, r.stderr);
+  assert.ok(r.stderr.includes('entró por main después del arranque, igual que en origin/main y sin tocar por la ejecución (no cuenta): otra/vigilante.js, package.json'), r.stderr);
+  assert.doesNotMatch(r.stderr, /troncal/, 'sin declaración no se habla de la troncal');
+  assert.equal(lineasDelControl(c.home)[0].action, 'verde');
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
+test('T4 Troncal_InexistenteAvisa @story-1.8 @ac-4 — la troncal declarada no está en el remoto: no descuenta nada (tampoco contra origin/main) y lo dice con su nombre', () => {
+  // 🔴 rojo si: con la troncal declarada ausente el control cae a origin/main y descuenta contra una rama que el repo no
+  //    eligió; o si no descuenta y calla, y la persona no sabe por qué frena.
+  const c = conTroncalTraida({ declarar: 'nohay', refs: ['main'] });
+  sinRemoto(c, 'nohay');
+  marcador(c.home, 'tr-nohay', { storyPath: c.storyPath, repoPath: c.repo, baseSha: c.baseSha, filesTouched: [path.join(c.repo, 'src', 'a.ts')] });
+  const r = cerrar(c.home, 'tr-nohay');
+  assert.notEqual(r.status, 0, r.stderr);
+  assert.match(r.stderr, /BLOQUEADO — cambios sin declarar: 2 archivo/, r.stderr);
+  assert.ok(r.stderr.includes('· otra/vigilante.js') && r.stderr.includes('· package.json'), r.stderr);
+  const avisos = r.stderr.split('\n').filter((l) => /origin\/nohay/.test(l));
+  assert.equal(avisos.length, 1, `una línea: ${r.stderr}`);
+  assert.match(avisos[0], /no encontré la rama troncal declarada.*origin\/nohay/, avisos[0]);
+  assert.doesNotMatch(r.stderr, /después del arranque, igual que en/, 'nada se descontó');
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
+test('Troncal_ValorInvalidoAvisa @story-1.8 @ac-4 — un valor que no es un nombre de rama: no descuenta nada y dice el problema', () => {
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const c = conTroncalTraida({ declarar: 'dos palabras', refs: ['main'] });
+  const r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, registrados: [path.join(c.repo, 'src', 'a.ts')] });
+  assert.deepEqual(r.sobra, ['otra/vigilante.js', 'package.json'], JSON.stringify(r));
+  assert.equal(r.avisos.filter((a) => /trunk_branch/.test(a)).length, 1, JSON.stringify(r.avisos));
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
+test('Troncal_LlaveAgregadaEnLaCorrida_NoDescuenta @story-1.8 @ac-3 — declarar la troncal en un commit de la misma corrida no le afloja el control', () => {
+  // 🔴 rojo si: la llave se lee de la punta → la corrida commitea `trunk_branch: staging` y lo que trajo de staging deja
+  //    de contar en ese mismo cierre.
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const c = conTroncalTraida({ declarar: null, refs: ['staging'] });
+  sinRemoto(c, 'main');
+  fs.mkdirSync(path.join(c.repo, '.tycon'), { recursive: true });
+  fs.writeFileSync(path.join(c.repo, '.tycon', 'advisors.yaml'), 'trunk_branch: staging\n');
+  git(c.repo, 'add', '.tycon/advisors.yaml');
+  git(c.repo, 'commit', '-q', '-m', 'la corrida declara la troncal');
+  const r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, registrados: [path.join(c.repo, 'src', 'a.ts')] });
+  assert.ok(r.sobra.includes('otra/vigilante.js') && r.sobra.includes('package.json'), `lo de staging sobra: ${JSON.stringify(r)}`);
+  assert.ok(!r.avisos.some((a) => /entró por staging/.test(a)), `nada se descontó: ${JSON.stringify(r.avisos)}`);
+  fs.rmSync(c.home, { recursive: true, force: true });
 });
