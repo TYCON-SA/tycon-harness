@@ -113,8 +113,9 @@ const WORKER_POR_LENGUAJE = [
   { lenguaje: 'Go', ext: /\.go$/i,
     es: (x) => {
       const c = sinComentarios(x, '//');
-      // un ticker es un worker si se recorre sin fin (`for range t.C`); una espera que cuenta vueltas con `<-t.C` no
-      return /^\s*(import\s+)?(\w+\s+)?"github\.com\/(robfig\/cron|go-co-op\/gocron|hibiken\/asynq)[^"]*"/m.test(c)
+      // el módulo se reconoce por su dueño y su nombre, sea cual sea el servidor que lo aloja; un ticker es un worker si se
+      // recorre sin fin (`for range t.C`); una espera que cuenta vueltas con `<-t.C` no
+      return /^\s*(import\s+)?(\w+\s+)?"([\w.-]+\/)?(robfig\/cron|go-co-op\/gocron|hibiken\/asynq)\b[^"]*"/m.test(c)
         || (/\btime\.NewTicker\(/.test(c) && /\bfor\s+range\s+\w+\.C\b/.test(c));
     } },
   { lenguaje: 'Java/Kotlin', ext: /\.(java|kt|kts)$/i,
