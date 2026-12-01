@@ -363,6 +363,15 @@ test('CursorProbes_ConFake_EscribeEvidencia', async (t) => {
     assert.deepStrictEqual([start.status, start.answer], ['MEDIDO', true], JSON.stringify(start));
   });
 
+  await t.test('un hook lanzado sin esperar que sigue corriendo cuando Cursor sale se espera', () => {
+    // the CLI ends 200 ms after launching the hook and the hook writes 400 ms later: only the grace after the exit sees it
+    const root = tmpRoot();
+    const { r, out } = runProbes(root, { bin: fakePackage(root), state: { no_wait: true, no_wait_delay_ms: 400, events: ['sessionStart'] } });
+    assert.strictEqual(r.status, 0, r.stderr);
+    const start = out.probes.S1.items.find((i) => i.id === 'arranque_con_servicio_cerrado');
+    assert.deepStrictEqual([start.status, start.answer], ['MEDIDO', true], JSON.stringify(start));
+  });
+
   await t.test('una ejecución que llegó al servicio no pasa por servicio cerrado', () => {
     const root = tmpRoot();
     const { r, out } = runProbes(root, { bin: fakePackage(root), state: { exit_code: 0, events: ['sessionStart', 'afterAgentResponse', 'stop'] } });
