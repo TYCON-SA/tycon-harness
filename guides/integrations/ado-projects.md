@@ -118,7 +118,7 @@ Referencia para completar los `.tycon/ado-config.yaml` de cada repo. **La fila a
 es siempre la del archivo en el repo** — esta tabla es solo orientativa y se completa a
 medida que se cablea cada proyecto. **El pipeline no la lee** (desde 2026-09-26): sin
 `.tycon/ado-config.yaml`, la organización sale de `ado.org` de la configuración del arnés
-(`TYCON_ADO_ORG`, `~/.claude/tycon.json` o el perfil del equipo), y sin eso Azure DevOps está
+(`TYCON_ADO_ORG`, `~/.tycon/config.json` o el perfil del equipo), y sin eso Azure DevOps está
 apagada en esa máquina — el paso lo dice en una línea y se saltea. El «default por proyecto
 conocido» que antes citaban el Arranque y el cierre en ADO ya no existe.
 

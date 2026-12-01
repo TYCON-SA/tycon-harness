@@ -196,7 +196,7 @@ contraseña**. Lo que hace el freno con los nombres de antes:
   ahí, un servidor bajado con `--reclassify` no vuelve. Si la memoria de antes está tocada o no se lee, queda, y el
   freno no decide nada sobre bases hasta que la resolvés: `--verify` si sólo se tocó la de antes, `--reclassify <host>`
   si no. Al reinstalar, el instalador borra lo de antes que ya está en lo nuevo, y lo que no, lo deja y lo dice;
-- **la configuración de la máquina**: el freno lee sólo `paths` e `integrations` de `~/.claude/tycon.json`. Con sus
+- **la configuración de la máquina**: el freno lee sólo `paths` e `integrations` de `~/.tycon/config.json`. Con sus
   nombres en castellano, los ignora y lo dice: el índice se arma sin esa configuración, y lo que no encuentra lo frena;
 - las opciones de la puerta son `--load-key`, `--reclassify`, `--verify` y `--max-rows`. Hasta reinstalar, la puerta
   instalada entiende sólo las de antes; el aviso de arranque te nombra la que entiende tu puerta, y dice **«el freno

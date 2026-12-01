@@ -166,9 +166,9 @@ _`packs/<paquete>/pack.json` (en el perfil del equipo) · `skills/tycon-pipeline
 
 ## scripts/lib/tycon-config.js + team-profile.json — la configuración del arnés
 
-_`scripts/lib/tycon-config.js` · el perfil · `~/.claude/tycon.json` · el enlace `~/.claude/tycon-harness` · más, en el detalle_
+_`scripts/lib/tycon-config.js` · el perfil · `~/.tycon/config.json` · el enlace `~/.claude/tycon-harness` · más, en el detalle_
 
-**Qué es:** La configuración del arnés en una cadena: entorno, `~/.claude/tycon.json`, perfil del equipo, apagado.
+**Qué es:** La configuración del arnés en una cadena: entorno, `~/.tycon/config.json`, perfil del equipo, apagado.
 
 **Por qué existe:** Con valores fijos de máquina y organización, el arnés no se instalaba afuera. Un archivo ilegible frena con motivo y no se lee como «todo apagado».
 

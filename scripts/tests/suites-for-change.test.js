@@ -1365,3 +1365,15 @@ test('SuitesForChange_Direct_CorreTodo_ElGrupoDelInstaladorSoloSiLoToca', { skip
   }
   assert.ok(groupPlan(dir, null, { alone: false, direct: true }).run.includes('inst.test.sh'), 'sin lista de cambios, corre');
 });
+
+// 🔴 Falla con: un comentario que nombra la carpeta del sitio entera (`scripts/site`) en un archivo que el instalador
+// recorre hace depender a las suites del instalador (installer-ps1, ~250 s) de cualquier cambio del sitio, y la
+// validación las corre sin que el cambio las toque.
+test('A349 Installer_NoDependeDeLaCarpetaDelSitioEntera: installer-ps1 depende de los archivos del sitio que usa, no de la carpeta', () => {
+  const D = require(path.join(__dirname, '..', 'ci', 'suite-deps.js'));
+  const repo = path.resolve(__dirname, '..', '..');
+  const deps = D.suiteDeps(repo, 'scripts/tests/installer-ps1.test.sh');
+  const carpetas = [...(deps.dirs || [])].map(String).filter((d) => /^scripts\/site\/?$/.test(d));
+  assert.deepStrictEqual(carpetas, []);
+  assert.strictEqual(D.touchedBy({ ...deps, wholeRepo: false }, ['scripts/site/check-deploy.js']), false, 'un cambio sólo de check-deploy.js toca installer-ps1');
+});
