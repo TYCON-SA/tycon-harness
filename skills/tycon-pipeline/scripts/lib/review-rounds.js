@@ -147,7 +147,7 @@ function clase(regla, { prefijos: pre } = {}) {
 
 const ABIERTO = new Set(['open', 'deferred']);
 
-/** Los hallazgos abiertos o diferidos; `bloquea` en un crítico de seguridad o de datos (venga del revisor o del pase adversarial). */
+/** Los hallazgos abiertos o diferidos; `bloquea` en un crítico de seguridad o de datos (venga del revisor o del pase adversarial) y en un crítico preexistente. */
 function abiertos(hallazgos, opts = {}) {
   const pre = opts.prefijos || prefijos(opts);
   return (hallazgos || [])
@@ -156,7 +156,9 @@ function abiertos(hallazgos, opts = {}) {
       const regla = reglaDe(f);
       const cl = clase(regla, { prefijos: pre });
       const critico = String(f.severity || '').trim().toUpperCase() === 'CRITICAL';
-      return { regla: regla || '(sin regla)', file: f.file || '', severidad: critico ? 'CRITICAL' : 'WARNING', clase: cl, bloquea: critico && !!cl,
+      // un crítico que el revisor marcó preexistente va a seguimiento sin otra vuelta, pero lo decide una persona al cerrar
+      const preexistente = f.deuda === 'preexistente';
+      return { regla: regla || '(sin regla)', file: f.file || '', severidad: critico ? 'CRITICAL' : 'WARNING', clase: cl, bloquea: critico && (!!cl || preexistente),
         deuda: f.deuda || null, resumen: String(f.reason || f.summary || '').replace(/\s+/g, ' ').slice(0, 120) };
     });
 }
@@ -229,7 +231,7 @@ function juezDeLaVuelta() {
 }
 
 function resumen(lista) {
-  return lista.map((a) => `${a.regla}${a.file ? ` en ${a.file}` : ''}${a.resumen ? ` — ${a.resumen}` : ''}`);
+  return lista.map((a) => `${a.regla}${a.file ? ` en ${a.file}` : ''}${a.deuda === 'preexistente' ? ' (preexistente)' : ''}${a.resumen ? ` — ${a.resumen}` : ''}`);
 }
 
 /** La línea del cierre. Con `noMirado` (no se pudieron leer los hallazgos) no dice «nada»: dice que no se pudo mirar. */
@@ -239,7 +241,7 @@ function linea({ n, max, abiertos: ab, noMirado }) {
   const bloq = lista.filter((a) => a.bloquea);
   const deuda = lista.filter((a) => !a.bloquea);
   const partes = [];
-  if (bloq.length) partes.push(`${bloq.length} de seguridad o datos sin decidir (${bloq.map((a) => a.regla).join(', ')})`);
+  if (bloq.length) partes.push(`${bloq.length} crítico(s) de seguridad, de datos o preexistente(s) sin decidir (${bloq.map((a) => a.regla).join(', ')})`);
   if (deuda.length) partes.push(`${deuda.length} como deuda (${deuda.map((a) => a.regla).join(', ')})`);
   return `${n} ${n === 1 ? 'vuelta' : 'vueltas'} de revisores (tope ${max}); quedó abierto: ${partes.length ? partes.join('; ') : 'nada'}.`;
 }
