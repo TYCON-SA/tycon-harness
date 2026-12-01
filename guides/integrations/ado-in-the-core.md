@@ -260,11 +260,11 @@ Mismo orden de prioridad que `tycon-pipeline/steps/step-01-start.md` y
    cliente puede vivir en otra organización).
 2. **La configuración del arnés** — `ado.org`:
    `node ~/.claude/tycon-harness/scripts/lib/tycon-config.js get ado.org` (lee `TYCON_ADO_ORG`,
-   `~/.claude/tycon.json` y el perfil del equipo, en ese orden; exit 3 = sin organización; exit 2 =
+   `~/.tycon/config.json` y el perfil del equipo, en ese orden; exit 3 = sin organización; exit 2 =
    configuración rota, y se dice con archivo, clave y motivo). El project: `TYCON_ADO_PROJECT`, o
    preguntar al dev.
 3. **Sin organización = Azure DevOps apagada en esta máquina** — decirlo en UNA línea («Azure DevOps
-   apagado en esta máquina — el work item no se crea; prender: ado.org en ~/.claude/tycon.json o
+   apagado en esta máquina — el work item no se crea; prender: ado.org en ~/.tycon/config.json o
    TYCON_ADO_ORG»), no llamar a `az` y terminar bien. Ya no hay un nivel «tabla por proyecto».
 
 Schema completo de `.tycon/ado-config.yaml` (ver también `~/.claude/tycon-harness/guides/integrations/ado-projects.md`):
