@@ -139,9 +139,9 @@ function cabeceraDe(texto) {
  * normalizado a un Edit (scripts/lib/hook-io.js, `editEventsFrom`): cada tramo `@@` cambia su bloque viejo (renglones con
  * « » o «-») por el nuevo (« » o «+»). Null si la sección no está o un tramo no aplica.
  */
-function conParche(actual, parche, filePath) {
+function conParche(actual, parche, filePath, cwd) {
   const lineas = String(parche || '').split('\n');
-  let i = lineas.findIndex((l) => { const m = /^\*\*\* Update File: (.+)$/.exec(l); return m && (path.resolve(m[1].trim()) === path.resolve(filePath) || filePath.endsWith(`/${m[1].trim().replace(/^\.\//, '')}`)); });
+  let i = lineas.findIndex((l) => { const m = /^\*\*\* Update File: (.+)$/.exec(l); return m && (mismaRutaDelParche(m[1], filePath, cwd)); });
   if (i < 0) return null;
   const tramos = [];
   // `*** Move to:` y `*** End of File` son parte de la sección; la cierra el encabezado del archivo siguiente o el final
@@ -168,9 +168,16 @@ function conParche(actual, parche, filePath) {
 }
 
 /** Los renglones de la sección de un archivo en un parche de Codex (`*** <op> File: <ruta>`), o null si no está. */
-function seccionDe(parche, op, filePath) {
+// ¿Nombra el parche este archivo? Sus rutas se resuelven contra la carpeta del parche (`event.cwd`), como las resuelve
+// hook-io, no contra la del proceso del gancho
+function mismaRutaDelParche(r, filePath, cwd) {
+  const ruta = r.trim();
+  return path.resolve(cwd || process.cwd(), ruta) === path.resolve(filePath) || filePath.endsWith(`/${ruta.replace(/^\.\//, '')}`);
+}
+
+function seccionDe(parche, op, filePath, cwd) {
   const lineas = String(parche || '').split('\n');
-  const mismo = (r) => path.resolve(r.trim()) === path.resolve(filePath) || filePath.endsWith(`/${r.trim().replace(/^\.\//, '')}`);
+  const mismo = (r) => mismaRutaDelParche(r, filePath, cwd);
   const i = lineas.findIndex((l) => { const m = new RegExp(`^\\*\\*\\* ${op} File: (.+)$`).exec(l); return m && mismo(m[1]); });
   if (i < 0) return null;
   const out = [];
@@ -190,10 +197,10 @@ function textoNuevo(event, filePath) {
   const nuevo = String(ti.new_string || '');
   const parche = ti.command || ti.patch || ti.input;
   if (!viejo && !nuevo && typeof parche === 'string' && parche.includes('*** ')) {
-    if (seccionDe(parche, 'Delete', filePath)) return null;
-    const aplicado = conParche(actual, parche, filePath);
+    if (seccionDe(parche, 'Delete', filePath, event.cwd)) return null;
+    const aplicado = conParche(actual, parche, filePath, event.cwd);
     if (aplicado !== null) return aplicado;
-    const agregados = (seccionDe(parche, 'Update', filePath) || []).filter((l) => /^\+[A-Za-z_][\w-]*\s*:/.test(l)).map((l) => l.slice(1));
+    const agregados = (seccionDe(parche, 'Update', filePath, event.cwd) || []).filter((l) => /^\+[A-Za-z_][\w-]*\s*:/.test(l)).map((l) => l.slice(1));
     const fm = (actual.replace(/^﻿/, '').match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1] || '';
     return `---\n${agregados.join('\n')}\n${fm}\n---\n`;
   }
@@ -221,6 +228,38 @@ function raizDelRepo(p) {
     if (arriba === dir) return null;
     dir = arriba;
   }
+}
+
+/**
+ * ¿Trae la cabecera del informe la huella del flujo de validación de BMAD? Es la lista `validationStepsCompleted:` con
+ * algún paso del flujo (`step-v-NN…`) como ítem: en una línea (`[a, b]`), partida en varios renglones, o en bloque
+ * (`- a`, con sangría o sin ella, como la escribe un lector de YAML). Un texto suelto que nombra un paso no es la lista.
+ * La misma huella en otra clave (`stepsCompleted:`) no cuenta: ningún informe de validación real la usa.
+ */
+function huellaDeBmad(texto) {
+  const fm = (String(texto || '').replace(/^\uFEFF/, '').match(/^---\r?\n([\s\S]*?)\r?\n---/) || [])[1];
+  if (!fm) return false;
+  const lineas = fm.split(/\r?\n/);
+  const i = lineas.findIndex((l) => /^validationStepsCompleted\s*:/.test(l));
+  if (i < 0) return false;
+  const quitar = (v) => v.replace(/\s+#.*$/, '').trim().replace(/^(['"])(.*)\1$/, '$2').trim();
+  const paso = (v) => /^step-v-\d+(?:-[\w-]+)?$/.test(v);
+  let resto = lineas[i].replace(/^validationStepsCompleted\s*:\s*/, '').replace(/\s+#.*$/, '').trim();
+  let items = [];
+  if (resto.startsWith('[')) {
+    // la lista corta, aunque siga en los renglones de abajo hasta el «]»
+    for (let k = i + 1; !resto.includes(']') && k < lineas.length; k++) resto += ` ${lineas[k].trim()}`;
+    const m = /^\[(.*)\]$/.exec(resto);
+    if (!m) return false;
+    items = m[1].split(',').map(quitar).filter(Boolean);
+  } else if (!resto) {
+    for (let k = i + 1; k < lineas.length; k++) {
+      const it = /^\s*-\s+(.*)$/.exec(lineas[k]);
+      if (!it) break;
+      items.push(quitar(it[1]));
+    }
+  }
+  return items.some(paso);
 }
 
 /**
@@ -319,12 +358,12 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
   try { texto = fs.readFileSync(informe, 'utf8'); } catch (_e) {
     // en Codex el informe y la aprobación pueden llegar en el mismo parche: el informe nuevo se lee del parche
     const ti = event.tool_input || {};
-    const nuevo = seccionDe(ti.command || ti.patch || ti.input, 'Add', informe);
+    const nuevo = seccionDe(ti.command || ti.patch || ti.input, 'Add', informe, event.cwd);
     if (!nuevo) return `validacion: ${cab.validacion} no existe en el repo`;
     texto = nuevo.filter((l) => l.startsWith('+')).map((l) => l.slice(1)).join('\n');
   }
   const inf = cabeceraDe(texto);
-  if (!inf.tieneCabecera) return `no sé leer la cabecera del informe ${cab.validacion}: no tiene una cabecera entre «---» al comienzo. Escribila con \`validado_por: <otro agente>\`, o con \`validationTarget:\` si es un informe de BMAD`;
+  if (!inf.tieneCabecera) return `no sé leer la cabecera del informe ${cab.validacion}: no tiene una cabecera entre «---» al comienzo. Escribila con \`validado_por: <otro agente>\`, o validá el PRD con el flujo de BMAD, que la escribe con \`validationTarget:\` y su huella, \`validationStepsCompleted:\``;
   const rarasInforme = [...inf.ilegibles];
   if (rarasInforme.length) return `no sé leer la cabecera del informe ${cab.validacion}: ${nombresDe(rarasInforme)} no está escrito de una forma que sé leer, o se repite; ${COMO_SE_ESCRIBE}`;
   if (inf.validationTarget) {
@@ -358,10 +397,18 @@ function motivoDelPrd(filePath, cab, event = {}, zona = null) {
     }
     // un archivo que no existe se compara exacto, mayúsculas incluidas: no se sabe si el disco las distingue
     if (candidatos.some(pasaPorEnlace)) return `el documento que nombra el informe ${cab.validacion} pasa por un enlace: ${SIN_ENLACES}`;
-    const coincide = candidatos.some((c) => canonica(c) === prdCanon);
+    // en una mudanza, el informe puede nombrar todavía el lugar de origen: es el mismo documento
+    const origenCanon = event.tool_input && event.tool_input.moved_from ? canonica(event.tool_input.moved_from) : null;
+    const coincide = candidatos.some((c) => canonica(c) === prdCanon || (origenCanon && canonica(c) === origenCanon));
     if (!coincide) return `el informe ${cab.validacion} es de otro documento (validationTarget: ${inf.validationTarget})`;
-    // un informe de BMAD (sin `validado_por:`) vale tal cual; con `validado_por:`, sigue la comparación de autores
-    if (!inf.validado_por) return null;
+    // un informe de BMAD (sin `validado_por:`) no tiene autores que comparar: vale si trae la huella de su flujo de
+    // validación, `validationStepsCompleted:` con los pasos del flujo (`step-v-NN-…`), como la traen los informes reales.
+    // Escribirla a mano a propósito queda como límite: el control es contra errores, no contra quien quiere esquivarlo.
+    // Con `validado_por:`, sigue la comparación de autores
+    if (!inf.validado_por) {
+      if (huellaDeBmad(texto)) return null;
+      return `el informe ${cab.validacion} nombra el PRD pero no dice quién validó ni trae la huella del flujo de validación de BMAD (\`validationStepsCompleted:\` con sus pasos): escribí \`validado_por: <otro agente>\` en su cabecera, o validalo con el flujo de BMAD`;
+    }
   }
   if (!inf.validado_por) return `el informe ${cab.validacion} no dice quién validó: falta validado_por: en su cabecera`;
   if (!cab.escrito_por) return 'falta escrito_por: en la cabecera del PRD (quién lo escribió), para ver que lo validó otro';
@@ -458,8 +505,17 @@ function handle(event) {
   // 🔴 `Edit` TAMBIÉN: con `tool_name !== 'Write'` el hook sólo vería la CREACIÓN del artefacto y nunca su
   // edición — que es la forma normal de cambiar un mapa de navegación ya existente.
   if (!event || (event.tool_name !== 'Write' && event.tool_name !== 'Edit')) return null;
-  // el destino de un `*** Move to:` de Codex: su sección del parche es la del origen, que ya se mira
-  if (event.tool_input?.move_from) return null;
+  // el destino de un `*** Move to:` de Codex es un documento nuevo, con el texto del origen después de su sección del
+  // parche: se juzga como una escritura de ese texto en el destino. El evento del origen mira sólo el origen: si el
+  // origen está fuera de la planificación, o no es un PRD, nadie más miraría el destino
+  if (event.tool_input?.move_from) {
+    const ti = event.tool_input;
+    const origen = String(ti.move_from);
+    const texto = textoNuevo({ ...event, tool_input: { ...ti, file_path: origen, move_from: undefined } }, origen);
+    if (texto === null) return null;
+    // el parche sigue en el evento: el informe de validación puede llegar en el mismo parche
+    event = { ...event, tool_name: 'Write', tool_input: { file_path: ti.file_path, content: texto, command: ti.command, patch: ti.patch, input: ti.input, moved_from: origen } };
+  }
   const crudo = String(event.tool_input?.file_path || '').replace(/\\/g, '/');
   const roto = crudo && enlaceRoto(crudo);
   if (roto) return { block: `⛔ Regla 12.4 (workflow-orchestration.md §12): ${crudo.split('/').pop()} pasa por un enlace roto (${roto}): a través de uno, el disco crea el archivo donde apunta. Escribí el archivo real.` };

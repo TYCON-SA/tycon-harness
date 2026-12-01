@@ -850,6 +850,8 @@ mapa_lab() {
   # y su versión pública, con la mini-clase en onboarding/mini-class/
   mkdir -p "$T/repo/scripts/tools/harness-map" "$T/repo/artifacts" "$T/repo/onboarding/mini-class" "$T/repo/build"
   cp "$RAIZ/scripts/tools/harness-map/"* "$T/repo/scripts/tools/harness-map/"
+  # el censo lee las carpetas de la máquina de scripts/setup/harness/tycon-home.js: sin él no arranca y C-27 frenaría
+  mkdir -p "$T/repo/scripts/setup/harness" && cp "$RAIZ/scripts/setup/harness/tycon-home.js" "$T/repo/scripts/setup/harness/"
   cp "$RAIZ/artifacts/mapa-arnes.html" "$T/repo/artifacts/"
   cp "$RAIZ/onboarding/mini-class/mapa-del-arnes.html" "$T/repo/onboarding/mini-class/"
   # el selector de idioma que el generador incrusta (onboarding/mini-class/i18n/inject.js, con su diccionario): sin él la

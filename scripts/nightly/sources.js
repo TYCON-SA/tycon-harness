@@ -37,6 +37,7 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const OC = require(path.join(ROOT, 'scripts', 'lib', 'operations-config.js'));
 const TR = require(path.join(ROOT, 'scripts', 'lib', 'team-repos.js'));
 const P = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
+const { readEnv } = require(path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'));
 
 // la forma de cada fuente, para el lector de operations.json (que viaja solo y no la carga): la del repo de su
 // plataforma, con un nombre de repo de relleno, según el lector de team-repos.js
@@ -303,7 +304,7 @@ function skipped(ops, formato, out) {
 
 function opciones(argv, env = process.env) {
   // el día: --today, o TYCON_TODAY (las pruebas que corren la noche entera), o el de hoy
-  const o = { dest: null, operations: null, teamRepos: null, reposJson: null, dashboard: null, today: env.TYCON_TODAY || new Date().toISOString().slice(0, 10), format: 'actions' };
+  const o = { dest: null, operations: null, teamRepos: null, reposJson: null, dashboard: null, today: readEnv('TYCON_TODAY', { env, where: 'scripts/nightly/sources.js' }) || new Date().toISOString().slice(0, 10), format: 'actions' };
   const k = { '--dir': 'dest', '--operations': 'operations', '--team-repos': 'teamRepos', '--repos-json': 'reposJson', '--dashboard': 'dashboard', '--today': 'today', '--format': 'format' };
   for (let i = 0; i < argv.length; i++) {
     if (!k[argv[i]]) return { error: `opción desconocida: ${argv[i]}` };
