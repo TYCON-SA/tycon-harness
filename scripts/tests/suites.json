@@ -5822,6 +5822,12 @@
       "requiere": []
     },
     {
+      "__nota": "un freno roto no deja pasar callado: la red de arranque de los que caían con 1 (anota y avisa) y los caminos que dejan pasar avisando, con el aviso en JSON (8.159, tanda B).",
+      "raiz": "arnes",
+      "ruta": "tests/hook-boot-net.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el reloj del freno del commit y del de auto-completar (lib/gate-clock.js): trabados, frenan a su tope; caídos o sanos, deciden como siempre (8.308).",
       "raiz": "arnes",
       "ruta": "tests/pr-gates-clock.test.js",

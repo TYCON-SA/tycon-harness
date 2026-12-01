@@ -36,6 +36,43 @@
  *   }
  */
 
+// ── red de arranque (8.159): un error que se le escapa a este freno (una pieza que falta, un módulo roto) no deja pasar
+// callado. Queda en hook-errors.log, que el aviso de arranque de la sesión cuenta, y se le dice a la persona. Frenar o
+// pasar no cambia: la salida 1 de antes también dejaba pasar, y un 2 ya decidido se respeta. Usa sólo módulos de Node,
+// porque la pieza que falta puede ser cualquiera del arnés. El mismo texto en cada freno (hook-boot-net.test.js).
+if (require.main === module) {
+  process.on('uncaughtException', (e) => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const nombre = path.basename(__filename);
+    const frena = process.exitCode === 2;
+    const que = String((e && e.message) || e).split('\n')[0].replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').slice(0, 300);
+    try {
+      // la carpeta del estado la decide el arnés (tycon-home.js, buscado hacia arriba desde este guion); sin él no se anota
+      // y queda el aviso. Nunca se crea: que exista la casa propia cambia qué estado usa la máquina
+      let dir = null;
+      try {
+        for (let d = __dirname, i = 0; i < 6 && !dir; i++, d = path.dirname(d)) {
+          const lib = path.join(d, 'scripts', 'setup', 'harness', 'tycon-home.js');
+          if (fs.existsSync(lib)) dir = require(lib).stateDir(os.homedir());
+        }
+      } catch (_) { dir = null; }
+      if (dir && fs.existsSync(dir)) {
+        fs.appendFileSync(path.join(dir, 'hook-errors.log'),
+          `[${new Date().toISOString()}] ${nombre} ${frena ? 'FAILED CLOSED' : 'FAILED OPEN'}: se cayó sin revisar (${que})\n`);
+      }
+    } catch (_) { /* sin dónde anotarlo, queda el aviso */ }
+    const aviso = `⚠️ TYCON ${nombre} se cayó y ${frena ? 'frenó' : 'dejó pasar sin revisar'}: ${que}. `
+      + 'Reparalo: /tycon-harness dice si el arnés quedó bien instalado.';
+    const escribio = (process.stdout.bytesWritten || 0) + (process.stdout.writableLength || 0) > 0;
+    try { if (!frena && !escribio) fs.writeSync(1, `${JSON.stringify({ systemMessage: aviso })}\n`); } catch (_) { /* queda la salida de errores */ }
+    try { fs.writeSync(2, `${aviso}\n`); } catch (_) { /* no hay otro canal */ }
+    process.exit(frena ? 2 : 0);
+  });
+}
+// ── fin de la red de arranque
+
 // El reloj (lib/gate-clock.js): el análisis corre en un hilo y, si no alcanza a decidir en su tope (20 s,
 // TYCON_PRE_COMMIT_TIMEOUT_S, de 1 a 50), el commit no corre. Sin el reloj, la herramienta lo cortaría a los 600 s y el
 // commit correría. Si la biblioteca del reloj no carga, decide como antes, sin reloj.

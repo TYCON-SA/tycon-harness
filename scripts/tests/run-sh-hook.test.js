@@ -135,10 +135,16 @@ test('RunShHook_FrenoQueSaleUno_DejaPasarConSuAviso', () => {
   assert.strictEqual(r.negacion, null);
 });
 
-test('RunShHook_LosFrenosReales_UsanElUnoParaDejarPasarConAviso', () => {
+// el aviso de «dejo pasar» va en JSON con 0 (con 1 no le llega a nadie, medido en Claude Code y en Codex), y el lanzador
+// pasa la salida estándar de un 0 tal cual: el aviso llega también en Windows
+test('RunShHook_LosFrenosReales_DejanPasarConAvisoEnJsonYSalen0', () => {
+  const r = resultado(['--gate', 'x.sh'], { buscar: conGitBash, lanzar: conSalida({ status: 0, stdout: '{"systemMessage":"aviso"}\n' }) });
+  assert.strictEqual(r.codigo, 0);
+  assert.strictEqual(r.salida, '{"systemMessage":"aviso"}\n', 'el aviso pasa tal cual, sin negar');
   for (const f of ['safety-guard-pre.sh', 'test-scope-guard-pre.sh', 'engram-pre-commit.sh']) {
     const t = fs.readFileSync(path.join(RAIZ, 'scripts', 'hooks', f), 'utf8');
-    assert.match(t, /^\s*exit 1$/m, f);
+    assert.doesNotMatch(t, /^\s*exit 1$/m, `${f}: ya no sale 1 a propósito`);
+    assert.match(t, /"additionalContext":%s/, `${f}: arma el aviso en JSON`);
     assert.doesNotMatch(t, /^set -e/m, `${f}: con set -e, un fallo interno también saldría 1 y dejaría pasar`);
   }
 });
