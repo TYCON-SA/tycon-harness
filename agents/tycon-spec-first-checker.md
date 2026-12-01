@@ -128,9 +128,9 @@ Lo propio de un proyecto cuenta igual que lo del framework. `endpoints.MapGet(` 
 
 ### Guiones de bash
 
-- **Contrato de entrada (C8)**: un subcomando nuevo (`case "$1" in nuevo)`), una bandera nueva (`--algo` en el `case` o en `getopts`), o una variable de entorno nueva que el guion exige (`: "${NOMBRE:?…}"`).
-- **Error (C5)**: un código de salida nuevo (`exit 3`) que quien lo llama tiene que distinguir, o un mensaje de error que otro guion lee.
-- **Servicio (C7)**: una función nueva que otro guion carga con `source` o `.` y llama.
+- **Contrato de entrada (C8)**: lo que pasa a ser obligatorio para llamar a un guion ya documentado: un argumento nuevo sin el que sale con error, o una variable de entorno nueva que exige (`: "${NOMBRE:?…}"`). Una bandera opcional nueva no es C8.
+- **Error (C5)**: un código de salida nuevo con significado propio que otro guion o la CI distingue (`exit 3` para «entorno desconocido», y quien lo llama hace algo distinto con el 3), igual que una excepción nueva mapeada a un status. Un `exit 1` genérico no es C5.
+- **Servicio (C7)**: una función nueva de una biblioteca de guiones (un archivo que sólo define funciones y que otros cargan con `source` o `.`). Un ayudante interno del mismo guion no es C7.
 - **Pruebas excluidas**: `*.test.sh`, `*.bats`, `tests/`.
 
 ### Ruby (Rails)
