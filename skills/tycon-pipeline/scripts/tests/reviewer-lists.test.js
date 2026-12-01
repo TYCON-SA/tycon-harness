@@ -239,3 +239,48 @@ test('Guardiana_NingunRevisorDelNucleoSeQuedaAtras', () => {
   assert.deepStrictEqual(nuevos, [], `un revisor del núcleo se quedó atrás (no está en ${reg}): cubrí el lenguaje, o declaralo con su motivo`);
   assert.deepStrictEqual(resueltos, [], `ya no faltan: sacalos de ${reg} en este mismo commit (si quedaran, una regresión posterior no frenaría)`);
 });
+
+// 🔴 Falla con: clasificar el archivo de un hallazgo sin la lista del arnés (una prueba de Go, Python o Java contaba como
+//    producción), sin quitarle el renglón que trae pegado (`x.test.js:67`, `x.test.sh#T6`) o sin las carpetas de pruebas
+//    que el nombre no delata (`tests/helpers/db.ts`, `e2e/pages/Login.ts`) (A389)
+test('ClasificarHallazgo_PruebasDeCadaLenguajeYCarpetas', () => {
+  const { classifyFindingFile: k } = cf();
+  const casos = {
+    'pedido_test.go': 'tests', 'tests/test_pedido.py': 'tests', 'src/test/java/PedidoTest.java': 'tests',
+    'src/a.test.js:67': 'tests', 'scripts/tests/x.test.sh#T6': 'tests', 'tests/helpers/db.ts': 'tests',
+    'e2e/pages/Login.ts': 'tests', 'playwright/fixtures.ts': 'tests', 'Api.Tests/Helpers.cs': 'tests',
+    'src/__tests__/util.ts': 'tests', 'src/test/resources/datos.json': 'tests',
+    'src/main/java/Pedido.java': 'produccion', 'src/pedido.ts:12:3': 'produccion', 'lib/testing.js': 'produccion',
+    'specs/story-1-2.md': 'story_spec', 'spec/api.md': 'story_spec', 'spec/pedido_spec.rb': 'tests',
+    // el renglón pegado, sin una carpeta de pruebas que lo tape
+    'pedido_test.go:12': 'tests', 'src/pedido.test.ts:12:3': 'tests', 'x.test.sh#T6': 'tests',
+    // carpetas que no son de pruebas aunque se llamen parecido, y archivos que no son código
+    'src/latest/x.js': 'produccion', 'config/app.json': 'produccion', 'src/main/java/com/acme/test/Motor.java': 'produccion',
+    'src/pages/test/index.tsx': 'produccion', 'packages/playwright/src/server.ts': 'produccion',
+    'test/helpers.js': 'tests', './test/helpers.js': 'tests', 'playwright/fixtures.js': 'tests', 'src/contests/x.js': 'produccion',
+  };
+  const mal = Object.entries(casos).filter(([f, v]) => k(f, { story: 'specs/story-1-2.md' }) !== v).map(([f, v]) => `${f}: ${k(f, { story: 'specs/story-1-2.md' })}, no ${v}`);
+  assert.deepStrictEqual(mal, []);
+  assert.strictEqual(k('C:\\repo\\pedido_test.go'), 'tests', 'una ruta de Windows');
+  assert.strictEqual(k('specs/otra.md', { story: 'specs/story-1-2.md' }), 'produccion', 'el .md de otra historia, fuera de spec/, no es la de ésta');
+  assert.strictEqual(k('specs/story-1-2.md', { story: '/repo/specs/story-1-2.md' }), 'story_spec', 'la historia con su ruta absoluta');
+});
+
+// 🔴 Falla con: la retrospectiva que clasifica con una lista propia de patrones, o con un comando que, tal como está
+//    escrito en su texto, no corre o no da lo que la lista del arnés (A389). Se corre el comando de la fila tal cual
+test('Retrospectiva_ClasificaConElComandoDelArnes', () => {
+  const texto = revisor('tycon-retrospective-capturer');
+  const fila = texto.split('\n').find((l) => l.startsWith('| `advisor_findings_on_verification_artifacts`')) || '';
+  assert.ok(fila, 'la fila de la métrica está');
+  assert.doesNotMatch(fila, /Patrones de test por stack/, 'sin una lista propia de patrones, que se queda atrás');
+  const m = /`(node <arnés>\/skills\/tycon-pipeline\/scripts\/lib\/code-files\.js classify[^`]*)`/.exec(fila);
+  assert.ok(m, `la fila trae el comando: ${fila.slice(0, 300)}`);
+  // se parte el comando antes de poner las rutas: una raíz con espacios queda en una sola palabra
+  const partes = m[1].replace(/\s*<archivos>.*$/, '').replace('<ruta de la story>', '<historia>').split(/\s+/)
+    .map((w) => w.replace('<arnés>', RAIZ).replace('<historia>', 'specs/story-1-2.md'));
+  const archivos = ['pedido_test.go', 'src/a.test.js:67', 'tests/helpers/db.ts', 'src/pedido.ts', 'specs/story-1-2.md'];
+  const r = require('child_process').spawnSync(partes[0], [...partes.slice(1), ...archivos], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), ['tests\tpedido_test.go', 'tests\tsrc/a.test.js:67', 'tests\ttests/helpers/db.ts',
+    'produccion\tsrc/pedido.ts', 'story_spec\tspecs/story-1-2.md']);
+});
