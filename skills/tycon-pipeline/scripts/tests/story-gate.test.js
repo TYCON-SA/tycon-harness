@@ -2119,7 +2119,6 @@ test('EscrituraAlEstado_ConDestinoSinResolverYExtension_Frena', () => {
   const { stateDir, repo } = corridaAbierta();
   // las rutas del comando, como las escribe Git Bash en Windows (con barras invertidas y sin comillas, bash se las come)
   const E = conBarras(stateDir);
-  const R = conBarras(repo);
   fs.mkdirSync(path.join(E, 'plan-review', 's1'), { recursive: true });
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
   const arnes = path.join(SCRIPTS, '..', '..', '..');
@@ -2190,7 +2189,6 @@ test('EscrituraAlEstado_ConEscapesEnLaVariable_Frena', () => {
   const { stateDir, repo } = corridaAbierta();
   // las rutas del comando, como las escribe Git Bash en Windows (con barras invertidas y sin comillas, bash se las come)
   const E = conBarras(stateDir);
-  const R = conBarras(repo);
   fs.mkdirSync(path.join(E, 'plan-review', 's1'), { recursive: true });
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
   const arnes = path.join(SCRIPTS, '..', '..', '..');

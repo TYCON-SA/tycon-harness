@@ -40,7 +40,8 @@ function cleanEnv(extra) {
   return { ...e, ...extra };
 }
 const git = (dir, ...a) => {
-  const r = spawnSync('git', ['-C', dir, '-c', 'core.hooksPath=/dev/null', ...a], { encoding: 'utf8' });
+  // la lista del árbol armado pasa 1 MiB: con el tope de spawnSync, ENOBUFS y la prueba no mide nada
+  const r = spawnSync('git', ['-C', dir, '-c', 'core.hooksPath=/dev/null', ...a], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   if (r.status !== 0) throw new Error(`git ${a.join(' ')}: ${r.stderr}`);
   return r.stdout;
 };

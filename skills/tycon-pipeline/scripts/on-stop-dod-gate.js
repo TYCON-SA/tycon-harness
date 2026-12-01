@@ -25,6 +25,42 @@
  * (⚠️ Verificar este formato exacto contra el spec de Claude Code al wirear vivo.)
  */
 
+// ── red de arranque (8.159): un error que se le escapa a este freno (una pieza que falta, un módulo roto) no deja pasar
+// callado. Queda en hook-errors.log, que el aviso de arranque de la sesión cuenta, y se le dice a la persona. Frenar o
+// pasar no cambia: la salida 1 de antes también dejaba pasar, y un 2 ya decidido se respeta. Usa sólo módulos de Node,
+// porque la pieza que falta puede ser cualquiera del arnés. El mismo texto en cada freno (hook-boot-net.test.js).
+if (require.main === module) {
+  process.on('uncaughtException', (e) => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const nombre = path.basename(__filename);
+    const frena = process.exitCode === 2;
+    const que = String((e && e.message) || e).split('\n')[0].replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').slice(0, 300);
+    try {
+      // la carpeta del estado la decide el arnés (tycon-home.js, buscado hacia arriba desde este guion); sin él no se anota
+      // y queda el aviso. Nunca se crea: que exista la casa propia cambia qué estado usa la máquina
+      let dir = null;
+      try {
+        for (let d = __dirname, i = 0; i < 6 && !dir; i++, d = path.dirname(d)) {
+          const lib = path.join(d, 'scripts', 'setup', 'harness', 'tycon-home.js');
+          if (fs.existsSync(lib)) dir = require(lib).stateDir(os.homedir());
+        }
+      } catch (_) { dir = null; }
+      if (dir && fs.existsSync(dir)) {
+        fs.appendFileSync(path.join(dir, 'hook-errors.log'),
+          `[${new Date().toISOString()}] ${nombre} ${frena ? 'FAILED CLOSED' : 'FAILED OPEN'}: se cayó sin revisar (${que})\n`);
+      }
+    } catch (_) { /* sin dónde anotarlo, queda el aviso */ }
+    const aviso = `⚠️ TYCON ${nombre} se cayó y ${frena ? 'frenó' : 'dejó pasar sin revisar'}: ${que}. `
+      + 'Reparalo: /tycon-harness dice si el arnés quedó bien instalado.';
+    const escribio = (process.stdout.bytesWritten || 0) + (process.stdout.writableLength || 0) > 0;
+    try { if (!frena && !escribio) fs.writeSync(1, `${JSON.stringify({ systemMessage: aviso })}\n`); } catch (_) { /* queda la salida de errores */ }
+    try { fs.writeSync(2, `${aviso}\n`); } catch (_) { /* no hay otro canal */ }
+    process.exit(frena ? 2 : 0);
+  });
+}
+// ── fin de la red de arranque
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -120,18 +156,39 @@ function borrarContador(sid) {
     if (e && e.code !== 'ENOENT') process.stderr.write(`[tycon-pipeline] no pude borrar el contador de la ejecución perdida (${e.code || e.message})\n`);
   }
 }
+// El tope de cierres seguidos cuando el contador propio no se lee ni se anota (scripts/lib/stop-cap.js): sin él, el
+// cierre retendría siempre. Sin la biblioteca, retiene como siempre.
+function libTope() {
+  try { return require(path.join(__dirname, '..', '..', '..', 'scripts', 'lib', 'stop-cap.js')); } catch (_) { return null; }
+}
+function topeSinContador(sid, stopHookActive) {
+  const t = libTope();
+  return t ? t.otraVuelta({ freno: 'on-stop-dod-gate', sesion: sid, stopHookActive }) : { retener: true, vuelta: null };
+}
+// el contador volvió a andar: la cuenta del tope empieza de cero para la próxima vez que falle
+function soltarTope(sid) { const t = libTope(); if (t) t.soltar({ freno: 'on-stop-dod-gate', sesion: sid }); }
+/** Sin contador: `true` (deja cerrar) pasado el tope, `false` (frena) si no. Lo dice por la salida de errores. */
+function sinContador(sid, stopHookActive, que) {
+  const v = topeSinContador(sid, stopHookActive);
+  if (!v.retener) {
+    process.stderr.write(`[tycon-pipeline] ${que}, y ${v.motivo}: deja cerrar\n`);
+    return true;
+  }
+  process.stderr.write(`[tycon-pipeline] ${que}: frena${v.vuelta ? ` (cierre ${v.vuelta} seguido)` : ''}\n`);
+  return false;
+}
 /** ¿Este cierre ya frenó una vez por la misma apertura? Si sí, borra el contador; si no, lo anota en 1. */
-function yaFreno(sid, p) {
+function yaFreno(sid, p, stopHookActive = false) {
   const f = contadorPath(sid);
   let c = null;
   try { c = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) {
     if (e && e.code !== 'ENOENT' && !(e instanceof SyntaxError)) {
-      process.stderr.write(`[tycon-pipeline] no pude leer el contador de la ejecución perdida (${e.code || e.message}): frena\n`);
-      return false;
+      return sinContador(sid, stopHookActive, `no pude leer el contador de la ejecución perdida (${e.code || e.message})`);
     }
   }
   if (c && c.sesion === String(sid) && c.apertura === aperturaDe(p) && Number(c.frenos) >= 1) {
     borrarContador(sid);
+    soltarTope(sid);
     return true;
   }
   try {
@@ -140,8 +197,9 @@ function yaFreno(sid, p) {
     fs.writeFileSync(tmp, JSON.stringify({ sesion: String(sid), apertura: aperturaDe(p), frenos: 1, at: new Date().toISOString() }) + '\n', 'utf8');
     fs.renameSync(tmp, f);
   } catch (e) {
-    process.stderr.write(`[tycon-pipeline] no pude anotar el contador de la ejecución perdida (${e.code || e.message}): frena igual\n`);
+    return sinContador(sid, stopHookActive, `no pude anotar el contador de la ejecución perdida (${e.code || e.message})`);
   }
+  soltarTope(sid);
   return false;
 }
 
@@ -291,7 +349,7 @@ function main() {
     if (!p) { borrarContador(sessionId); }
     else {
       const texto = or.cartel(p);
-      if (yaFreno(sessionId, p)) {
+      if (yaFreno(sessionId, p, event.stop_hook_active === true)) {
         try {
           require('./lib/story-gate-io.js').appendLog(STATE_DIR, 'gates.log', sessionId, { repoPath: null, name: 'story-gate', status: 'allowed', kind: 'ejecucion-perdida-espera', story: p.story || null, reason: `el turno se cierra a la segunda con la ejecución perdida (${p.caso}): ${p.falta}` });
         } catch (e) { process.stderr.write(`[tycon-pipeline] no pude anotar la espera de la ejecución perdida (${e.message})\n`); }

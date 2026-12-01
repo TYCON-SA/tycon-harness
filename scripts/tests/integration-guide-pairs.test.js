@@ -121,7 +121,9 @@ test('P5 NoPudoMirar — fuera de un repo dice que no pudo mirar (2), nunca verd
 });
 
 test('P6 Enchufado — el pre-commit lo corre, y es un control de la base', () => {
-  assert.match(fs.readFileSync(path.join(ROOT, '.githooks', 'pre-commit-checks'), 'utf8'), /scripts\/ci\/integration-guide-pairs\.js/);
+  // el gancho del arnés público, también en el árbol armado de la noche, donde .githooks/pre-commit-checks es la copia
+  // propia del privado (lib/pre-commit-hook.js publicHarnessHook)
+  assert.match(fs.readFileSync(require('./lib/pre-commit-hook.js').publicHarnessHook(ROOT), 'utf8'), /scripts\/ci\/integration-guide-pairs\.js/);
   const inv = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'controls-from-base.json'), 'utf8'));
   assert.ok(inv.controls.some((c) => c.script === 'scripts/ci/integration-guide-pairs.js'));
   // y el repo, hoy, cumple: cada guía de integración tiene su par

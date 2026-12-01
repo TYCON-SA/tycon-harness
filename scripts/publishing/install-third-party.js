@@ -248,11 +248,37 @@ function checkReleaseTree(repo, manifest, { home = os.homedir(), env = process.e
   let cacheRoot = null;
   try { const lib = path.join(__dirname, '..', 'setup', 'harness', 'tycon-home.js'); if (fs.existsSync(lib)) cacheRoot = require(lib).ownPaths({ env }).thirdParty; } catch { cacheRoot = null; }
   const problems = [];
+  // las carpetas de BMAD 7 del piloto: en una máquina del piloto tienen la 7, en las demás la 6 (o no están, las que sólo
+  // tiene la 7). Las pone el interruptor al actualizar (scripts/setup/harness/bmad-variant.js); acá vale cualquiera de las dos
+  const seven = new Map(((manifest.bmad7 && manifest.bmad7.entries) || []).map((x) => [x.target, x]));
+  const matches = (e, onDisk) => {
+    let cached = null;
+    if (cacheRoot && e.commit) {
+      try { cached = JSON.parse(fs.readFileSync(path.join(cacheRoot, String(e.commit).slice(0, 12), String(e.target).replace(/[\\/]/g, '__'), RELEASE_MANIFEST), 'utf8')); } catch { cached = null; }
+    }
+    if (cached && Array.isArray(cached.files) && cached.tree === e.tree) {
+      return cached.files.map((f) => `${f.path}\t${f.blob}`).sort().join('\n') === onDisk.map((f) => `${f.path}\t${f.sha}`).sort().join('\n');
+    }
+    const fixes = new Map((e.mode_fixes || []).map((f) => [f.file, f.mode]));
+    const variants = [
+      onDisk,
+      onDisk.map((f) => (fixes.has(f.path) ? Object.assign({}, f, { mode: fixes.get(f.path) }) : f)),
+      onDisk.map((f) => Object.assign({}, f, { mode: fixes.get(f.path) || '100644' })),
+    ];
+    return variants.some((v) => treeSha(v) === e.tree);
+  };
+  for (const e of [...seven.values()].filter((x) => !manifest.thirdParty.some((y) => y.target === x.target))) {
+    const dest = path.join(repo, e.target);
+    if (!fs.existsSync(dest)) continue;
+    const onDisk = diskListing(dest);
+    if (!onDisk || !matches(e, onDisk)) problems.push(`${e.target} (su contenido no da el árbol declarado de BMAD ${manifest.bmad7.version})`);
+  }
   for (const e of manifest.thirdParty.filter((x) => x.install === 'download')) {
     const dest = path.join(repo, e.target);
     if (!fs.existsSync(dest)) { problems.push(`${e.target} (falta entera)`); continue; }
     const onDisk = diskListing(dest);
     if (!onDisk) { problems.push(`${e.target} (no se puede leer, o trae un enlace)`); continue; }
+    if (seven.has(e.target) && matches(seven.get(e.target), onDisk)) continue;
     let cached = null;
     if (cacheRoot && e.commit) {
       try { cached = JSON.parse(fs.readFileSync(path.join(cacheRoot, String(e.commit).slice(0, 12), String(e.target).replace(/[\\/]/g, '__'), RELEASE_MANIFEST), 'utf8')); } catch { cached = null; }
@@ -568,6 +594,14 @@ function run({ repo, manifestPath, statePath, check = false, env = process.env }
     }
     if (report.unverifiable.length) {
       daily('unverifiable', `⚠ ${TAG}: no puedo verificar ${report.unverifiable.slice(0, 3).join(', ')}${report.unverifiable.length > 3 ? ` y ${report.unverifiable.length - 3} más` : ''}: lo que hay en el disco no da el árbol del manifiesto y ese árbol no está en la historia local — actualizá agent-skills (git pull); no toco nada (una vez por día)`);
+    }
+    // el piloto de BMAD 7 se pone en las instalaciones bajadas (scripts/setup/harness/bmad-variant.js, al actualizar); en un
+    // clon quedan las carpetas de la 6. Si el interruptor nombra esta máquina, se dice: si no, la persona creería que la usa
+    if (manifest.bmad7) {
+      try {
+        const d = require(path.join(__dirname, '..', 'lib', 'bmad-switch.js')).decide({ harnessRoot: repo, available: manifest.bmad7.version });
+        if (d.version !== '6') daily('bmad7-clone', `ℹ ${TAG}: esta máquina está en el piloto de BMAD ${d.version}, pero el arnés es un clon: la 7 se pone sólo en una instalación bajada; acá sigue la 6 (una vez por día)`);
+      } catch { /* sin el interruptor: nada que decir */ }
     }
     proprietaryNotice(manifest, env, daily);
     if (!check && JSON.stringify(state) !== before) saveState(statePath, state);

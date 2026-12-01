@@ -43,7 +43,7 @@ the `instincts` integration turned on:
 
 - **For the team, the profile turns it on** (`integrations.instincts: true` in `team-profile.json`) and it reaches each
   machine with the update.
-- **On one machine**, `TYCON_INSTINCTS=0` (or `~/.claude/tycon.json`) turns it off, and `TYCON_INSTINCTS=1` turns it on
+- **On one machine**, `TYCON_INSTINCTS=0` (or `~/.tycon/config.json`) turns it off, and `TYCON_INSTINCTS=1` turns it on
   for testing.
 - **The old variables decide nothing.** `TYCON_INSTINCT_MINING` and `TYCON_INSTINCT_OBSERVER` no longer turn on or
   launch anything.

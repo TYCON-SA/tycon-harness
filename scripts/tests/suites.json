@@ -17,6 +17,18 @@
       "requiere": []
     },
     {
+      "__nota": "F18, pedido 5b: la puesta a punto de BMAD 7 en un repo (scripts/tools/bmad-repo-setup.js): respuestas fijas, nunca limpieza ni migración, y el camino del arnés en _bmad/custom/ sin pisar lo del equipo.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-repo-setup.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Toda prueba que lista el árbol entero con git ls-files pasa un tope de salida propio: en el árbol armado de la noche la lista pasa 1 MiB y daba ENOBUFS sin medir nada.",
+      "raiz": "arnes",
+      "ruta": "tests/tests-ls-files-buffer.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 1.3: el buzón de ejecuciones sobre Google Cloud Storage (integrations/gcs/), con un doble de Cloud Storage y de su servidor de metadatos en 127.0.0.1",
       "raiz": "arnes",
       "ruta": "tests/mailbox-gcs.test.js",
@@ -722,6 +734,12 @@
       "requiere": []
     },
     {
+      "__nota": "El plan aprobado de cada corrida viaja por git: el bloque canónico, la línea que el arranque agrega a un repo con el bloque de antes, la copia al repo de la historia y la guía (issue público #2085).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/plan-travels.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.62: el plan que se aprueba solo (riesgo bajo) se muestra igual — sin plan escrito no cierra el paso 3, con plan lo imprime; los pasos 2, 3 y 8 y la nota de risk-class lo dicen.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-visible.test.js",
@@ -833,6 +851,12 @@
       "__nota": "el pedido sin preparar que no es de la historia dice la salida (la coordinadora cierra la ejecución con el comando exacto); aparte de save-brake.test.js, que es de las suites bajadas.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/save-brake-way-out.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el tope de los ganchos que save-brake.test.js corre de a varios: uno que no termina se mata con su grupo y el caso da rojo diciendo cuál; aparte de save-brake.test.js, que es de las suites bajadas.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-brake-hook-cap.test.js",
       "requiere": []
     },
     {
@@ -972,6 +996,16 @@
     {
       "raiz": "arnes",
       "ruta": "tests/production-notice-root.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/monthly-prune.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/production-notice-history.test.js",
       "requiere": []
     },
     {
@@ -1214,6 +1248,12 @@
       "requiere": []
     },
     {
+      "__nota": "En un clon del arnés, el freno de escrituras mira un guion que carga cien archivos (marker.js) con unas pocas llamadas a git para el árbol entero, no dos por archivo, con o sin commits propios; un archivo cargado y cambiado sigue frenando. Un clon de juguete con su main y un git envuelto que cuenta.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-own-tree-git.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "una tirada larga de espacios no vuelve lento al freno de consola (on-bash-write-gate.js y shell-parse.js): el cierre, el comentario y el recorte de las líneas a mano, iguales a las expresiones de antes; el gancho entero con 40 KB de espacios, con casa de juguete.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-long-blanks.test.js",
@@ -1259,6 +1299,12 @@
       "__nota": "Un texto con forma de comodín que no se puede convertir no abre el freno: es texto. Tampoco lo abre una carpeta que no se puede leer, ni lo cuelga una tira de estrellas, y el registro dice «FAILED OPEN» sólo si dejó pasar el comando sin mirarlo.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-bracket.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Una carpeta de trabajo entera a la Papelera no escribe una constancia, aunque las traiga; escribir una constancia, o traer la copia a otro lado, sigue frenando.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-trash.test.js",
       "requiere": []
     },
     {
@@ -1654,6 +1700,12 @@
       "requiere": []
     },
     {
+      "__nota": "las lecturas de JSON de test-gate.sh juntadas en lib/gate-read.js: cada una da lo mismo que su node -e de antes.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/gate-read.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/test-gate-scoped-by-repo.test.js",
       "requiere": []
@@ -2014,6 +2066,12 @@
       "requiere": []
     },
     {
+      "__nota": "el revisor que lee el pedido de la entrada estándar lo recibe por ahí (`stdin_arg`): en Windows la línea de comando topa en unos 32.000 caracteres y la revisión del plan pesa más. Con un corredor de juguete en Mac, Linux y Windows; también la corre el ensayo portable de Windows.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/review-runner-stdin.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "las revisiones automáticas: un verificador por lente, las lentes pedidas del modo plan y el corte de gravedad del guion del pase.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adversarial-verifiers.test.js",
@@ -2108,6 +2166,11 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-spawn-notice.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-spawn-motive.test.js",
       "requiere": []
     },
     {
@@ -2806,6 +2869,12 @@
       "requiere": []
     },
     {
+      "__nota": "la copia del arnés para las pruebas (scripts/tests/lib/harness-copy.js): con molde y sin molde es la misma archivo por archivo, cada proceso recibe la suya, un cambio en el origen arma otra y un molde dañado no se entrega. Un arnés de juguete, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/harness-copy.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.321: un guion de laboratorio que limpia las TYCON_* y arma su casa corre igual dentro de la ejecución aislada de smoke-run.sh que suelto, y la casa de la cuenta sigue protegida. Repos y casas de juguete, sin red.",
       "raiz": "arnes",
       "ruta": "tests/lab-inside-isolation.test.js",
@@ -2839,6 +2908,12 @@
     {
       "raiz": "arnes",
       "ruta": "tests/office-project-stories.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la vista «Flujo» de la oficina: las seis cajas del recorrido de una historia y las tres firmas del dueño",
+      "raiz": "arnes",
+      "ruta": "tests/office-flow.test.js",
       "requiere": []
     },
     {
@@ -3395,6 +3470,12 @@
       "requiere": []
     },
     {
+      "__nota": "S252 fase 1: el cuidador de pedidos (scripts/tools/pr-keeper.js): un estado por pedido, los avisos una vez por pedido, causa y punta, el cerrado que lee pr-wait, uno por máquina, y el arranque y la coordinadora que leen su foto sin salir a la red. Casas temporales y GitHub de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/pr-keeper.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.274: el aviso y el freno de choque entre sesiones cuentan una transcripción por el cwd de su arranque (la raíz o debajo), no por el prefijo de su carpeta: un puesto `…--wt-X` no frena al checkout; sin cwd legible cuenta por la carpeta; Codex, por el cwd de su payload.",
       "raiz": "arnes",
       "ruta": "tests/session-collision-guard.test.js",
@@ -3930,6 +4011,18 @@
       "requiere": []
     },
     {
+      "__nota": "lo que le costó al dueño cada pedido (scripts/metrics/owner-cost.js): firmas del dueño separadas de las delegadas, de trámite y avisadas, clicks, minutos de espera desde el cuadro o la ventana, reversiones con git revert y el pedido de cada firma por la carpeta de su sesión; lo que falta sale «no medido», nunca 0, y no escribe en la carpeta de estado. Repos de git de prueba, segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-cost.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la ficha del tablero «Firmas del dueño en los pedidos que entraron a main» (dashboard.js fichaCostoDelDueno y costoDelDueno, sobre scripts/metrics/owner-cost.js): número con su denominador, detalle con clicks, espera y reversiones, y «no medido» sin pedidos trabajados en la máquina o sin registro de firmas. Repo de git de prueba, segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/dashboard-owner-cost.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la clasificación de cada control (scripts/metrics/controls-classification.json): cada freno de guard-record.js y cada gancho que frena tiene su entrada con exigencia o preferencia, motivo y fecha de revisión; una exigencia dice qué protege. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/controls-classification.test.js",
@@ -3999,6 +4092,24 @@
       "__nota": "story 8.116 (tanda A): la huella de la máquina (scripts/lib/machine-id.js, el id del sistema por ruta fija y con el ambiente vacío, guardado como resumen) y la casa de la cuenta (scripts/lib/real-home.js, de la base de usuarios y no de HOME).",
       "raiz": "arnes",
       "ruta": "tests/machine-id.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "F18, pedido 5a: si la máquina puede correr BMAD 7 (uv, un Python 3.11 o más, la caché de uv) y el aviso de una vez por día (scripts/lib/uv-check.js).",
+      "raiz": "arnes",
+      "ruta": "tests/uv-check.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "F18, pedido 5a: el interruptor del piloto de BMAD 7 (scripts/lib/bmad-switch.js): sólo bmad-pilot.json del arnés, la versión que trae el manifiesto y la huella de la máquina.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-switch.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "F18, pedido 5a: el interruptor de BMAD 7 sobre un árbol instalado (scripts/setup/harness/bmad-variant.js): pone la 7 o repone la 6, saca las carpetas que sólo tiene la 7 y no toca lo cambiado a mano.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-variant.test.js",
       "requiere": []
     },
     {
@@ -5580,6 +5691,12 @@
       "requiere": []
     },
     {
+      "__nota": "Los programas que lanza el freno de seguridad en una llamada común: un solo jq (o un solo node sin jq) para toda la entrada, y ni dirname, cat, rm, mkdir ni tr. Envoltorios en el PATH que anotan cada ejecución; lo que frena sigue frenado.",
+      "raiz": "arnes",
+      "ruta": "tests/safety-guard-processes.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el aviso de arranque de las fallas de los controles: cuenta por control las de las últimas 24 horas de hook-errors.log (todas las formas de línea), deja afuera lo viejo, lo del freno de producción y lo que no es una falla, calla sin fallas y dice cuando no puede leer el registro.",
       "raiz": "arnes",
       "ruta": "tests/hook-failures-notice.test.js",
@@ -5695,6 +5812,12 @@
       "requiere": []
     },
     {
+      "__nota": "el tope de cierres seguidos de los frenos del cierre del turno que no pueden leer su estado: retienen a lo sumo tres cierres y el siguiente deja cerrar, diciéndolo (8.159).",
+      "raiz": "arnes",
+      "ruta": "tests/stop-cap.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/hook-failure-critical.test.js",
       "requiere": []
@@ -5702,6 +5825,18 @@
     {
       "raiz": "arnes",
       "ruta": "tests/hook-failure-matrix.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "un freno roto no deja pasar callado: la red de arranque de los que caían con 1 (anota y avisa) y los caminos que dejan pasar avisando, con el aviso en JSON (8.159, tanda B).",
+      "raiz": "arnes",
+      "ruta": "tests/hook-boot-net.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el reloj del freno del commit y del de auto-completar (lib/gate-clock.js): trabados, frenan a su tope; caídos o sanos, deciden como siempre (8.308).",
+      "raiz": "arnes",
+      "ruta": "tests/pr-gates-clock.test.js",
       "requiere": []
     },
     {
@@ -5773,6 +5908,12 @@
       "__nota": "story 8.123: las cuatro reglas que vigilan todo el repo del arnés corren antes de empujar, sobre el commit que viaja (en una copia temporal si el árbol no es ese commit): verdes dejan salir, una roja frena con sus líneas y el comando, sin node o sin copia frena, tope de 60 s. Repos de juguete con suites falsas, sin red; unos 6 segundos.",
       "raiz": "arnes",
       "ruta": "tests/pre-push-repo-rules.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Antes de empujar, el aviso de lo que la revisión del pedido va a pedir: el comando de la firma de un cambio de control y main al día. Avisa y nunca frena. Empujes de verdad a un remoto local con un run-base-controls.sh falso, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/pre-push-signature-notice.test.js",
       "requiere": []
     },
     {
@@ -5848,9 +5989,33 @@
       "requiere": []
     },
     {
+      "__nota": "scripts/lib/sandbox-home.js: con una casa de prueba (una HOME que no es la de la cuenta) el barrido de temporales no mira las carpetas de la máquina ni las sesiones del agente si nadie le pidió carpetas, y el aviso de producción no abre el instalador del freno. El barrido corre con --dry-run y el instalador con un open de juguete: la prueba nunca toca la máquina.",
+      "raiz": "arnes",
+      "ruta": "tests/sandbox-home.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "scripts/hooks/disk-notice.js, el aviso de disco casi lleno (story 8.164). Con el disco, la lista y la medición de juguete: al 10 % avisa con las cinco cosas que más ocupan y sus comandos, al 40 % calla y no mide; lo que no existe no se nombra; la medición que no vuelve a tiempo sale «no medido» y va siempre; el mismo día repite la medición sin volver a medir y al otro día mide; la lista cambia por sistema (Windows sin Homebrew). El gancho como proceso, con un HOME de prueba, el disco fingido y programas de juguete con el nombre de cada comando de limpieza: muestra los comandos y no corre ninguno; con el disco alto o apagado, calla. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/disk-notice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "scripts/lib/bmad-guard.js y su llamada desde safety-guard-pre.sh (F18, pedido 4): BMAD-C1 la limpieza de BMAD 6 (migrate_v6.py --clean y sus abreviaturas) en un repo con historias nuestras o que no se pudo saber; BMAD-C2 el instalador de skills sobre BMAD (add, update de todo con BMAD en el registro, install del registro del proyecto); BMAD-C3 npx bmad-method salvo su ayuda. Repos y casas de juguete; el freno entero con una casa de prueba. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-guard.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "scripts/hooks/bmad-notice.js (F18, pedido 4): el arranque avisa el respaldo de la limpieza de BMAD 6 en el repo, una carpeta real bmad* en ~/.claude/skills y entradas de BMAD en ~/.agents/.skill-lock.json; calla con todo en orden o apagado; el gancho sale 0 con la entrada rota. Casas de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-notice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "on-bmad-migration-plan.js (F18, pedido 4): el portón de escrituras niega el plan de la migración de BMAD 6 a 7 (migration-v6-v7/migration-v6-v7.md) en un repo con historias nuestras, con Write y con Edit, con mayúsculas o barras invertidas; pasa en otro repo y con archivos parecidos; está en la cadena de antes de editar, cerrado. Repos de juguete.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bmad-migration-plan.test.js",
       "requiere": []
     },
     {

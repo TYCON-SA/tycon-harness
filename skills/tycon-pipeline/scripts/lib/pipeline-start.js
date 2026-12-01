@@ -552,7 +552,7 @@ function computeStart(args) {
     try {
       const giPath = path.join(r, '.gitignore');
       const gi = readText(giPath);
-      const { append, notices } = computeGitignoreNeeds(gitIgnoraProbe(r));
+      const { append, notices } = computeGitignoreNeeds(gitIgnoraProbe(r), { gitignore: gi });
       const donde = r === repo ? '' : ` (repo de la story: ${r})`;
       if (append.length) {
         fs.appendFileSync(giPath, gitignoreAppendText(gi, append), 'utf8');

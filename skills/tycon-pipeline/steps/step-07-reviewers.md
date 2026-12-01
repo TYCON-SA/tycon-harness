@@ -374,7 +374,18 @@ Si el prompt trae lo que reportaste en la vuelta anterior, sumá al renglón los
 arreglados, una vez por hallazgo, aunque hoy reportes otro con el mismo código:
 Veredicto: hallazgos (SEC-C1) · bloquea: sí · resueltos (SEC-C1, SEC-C3)
 Veredicto: limpio · resueltos (SEC-C1)
+Si un hallazgo ya estaba antes del cambio (el diff no lo introdujo), sumá al renglón su regla en
+«preexistentes (…)», una vez por hallazgo; va a seguimiento y no abre otra vuelta. Ante la duda, no es
+preexistente. En el detalle, marcalo «preexistente»:
+Veredicto: hallazgos (SEC-C1, SEC-W2) · bloquea: no · preexistentes (SEC-C1, SEC-W2)
 ```
+
+**Lo preexistente lo marca el revisor, no quien arregla.** El arnés lee la parte «preexistentes (…)» del renglón
+(`lib/reported-criticals.js`) y `write-findings` acepta `"deuda": "preexistente"` (con `"disposition": "deferred"`)
+sólo para los hallazgos de ese revisor, hasta cuantos marcó para esa regla, y sólo si el hallazgo cae fuera de lo que
+cambió la historia contra la base de la corrida (`lib/preexisting-scope.js`). Lo demás queda `open`, también cuando la
+base o el diff no se pueden leer. Un crítico preexistente sigue anotado como crítico, aunque el revisor lo nombre sólo
+en «preexistentes (…)», y lo decide una persona al cerrar.
 
 **En la vuelta 2 en adelante, el prompt de cada revisor que vuelve trae su veredicto de la vuelta anterior y el detalle
 de esos críticos** (archivo y qué era), del archivo donde el orquestador dejó lo que devolvió. Sin eso no puede

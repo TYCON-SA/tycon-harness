@@ -30,7 +30,7 @@
  * «│ », así un rótulo escrito adentro no se confunde con el del armado. El código del sello es la huella de los campos
  * del pedido (`huellaDe`), no la del texto mostrado.
  *
- * Un pedido que no se puede mostrar entero (más de 1500 caracteres; un carácter que no se ve o se ve en blanco, salvo
+ * Un pedido que no se puede mostrar entero (más de 4000 caracteres; un carácter que no se ve o se ve en blanco, salvo
  * el espacio común y el salto de línea; datos que el cuadro no sabe mostrar) no se lleva. Ni ése, ni el vencido, ni el de
  * una sesión de fondo que se queda sin cuadro (otro modo, la lista apagada, sin coordinadora o sin su owner-wait) le
  * hablan a la persona: el motivo queda en `<estado>/coordination/permission-relay/<sesión>.json` y la coordinadora lo ve en
@@ -47,7 +47,7 @@ const crypto = require('crypto');
 const ROOT = path.join(__dirname, '..', '..');
 const NOMBRE = 'permission-relay';
 const HERRAMIENTAS = new Set(['Bash', 'PowerShell', 'Edit', 'Write', 'NotebookEdit', 'WebFetch']);
-const PEDIDO_MAX = 1500;
+const PEDIDO_MAX = 4000;
 const POLL_MS = 2000;
 const ESPERA_MIN = 10;
 const SESION = /^[\w-]+$/;

@@ -151,6 +151,13 @@ function sinComillasPegadas(cmd) {
 // (o el `PATH`/`HOME` de dónde lo busca y qué lee al arrancar, también citados: `export "VIMINIT"=…`)
 const EDITOR_REDEFINIDO = /(?:^|[\s;&|(])(?:function[ \t]+(?:vi|vim|nvim|gvim|rvim|view|vimdiff)\b|(?:vi|vim|nvim|gvim|rvim|view|vimdiff)[ \t]*\([ \t]*\)|alias[ \t]+(?:vi|vim|nvim|gvim|rvim|view|vimdiff)=)|\b(?:VIMINIT|EXINIT|MYVIMRC|VIMRUNTIME|VIM|PATH|HOME|XDG_CONFIG_HOME)['"]?=/;
 
+/** ¿La ruta (absoluta) cae en la Papelera de la casa? La de macOS (`~/.Trash`) y la de Linux (`~/.local/share/Trash`). */
+function enLaPapelera(ruta) {
+  const casa = process.env.HOME || os.homedir();
+  const r = path.resolve(String(ruta));
+  return [path.join(casa, '.Trash'), path.join(casa, '.local', 'share', 'Trash')].some((p) => r === p || r.startsWith(p + path.sep));
+}
+
 /**
  * Las constancias de cambio de control que el comando pone por otro camino que el guion: lo que deja una copia, un
  * movimiento o un enlace (`cp`, `git mv`, `install`, `rsync`, `ditto`, `scp`, `ln`) en su destino (el último argumento o
@@ -494,7 +501,9 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       // lo que trae un archivo comprimido no se ve antes de abrirlo: a la carpeta de una constancia, no pasa
       // `tar -xf`, `tar xzf` (el primer argumento sin guion) o `--extract`; `cpio -i` o `--extract`
       // listar (`unzip -l`, `unzip -Z1`, `unzip -t`, `cpio -it`) o mandar a la salida (`unzip -p`) no escribe
-      const extrae = c === 'unzip' ? !args.some((w) => /^-[A-Za-z]*[lZtpv]/.test(w))
+      // en un grupo de opciones de `unzip`, lo que sigue a `-d` es la carpeta (`-dout`): sus letras no son opciones, o la
+      // `t` de «out» se leería como «probar» y el comando, como que no extrae
+      const extrae = c === 'unzip' ? !args.some((w) => /^-[^-]/.test(w) && /[lZtpv]/.test(w.slice(1).split('d')[0]))
         : c === 'cpio' ? args.some((w) => /^-[A-Za-z]*i/.test(w) || w === '--extract') && !args.some((w) => /^-[A-Za-z]*t/.test(w) || w === '--list')
           : args.some((w, k) => /^-[A-Za-z]*x/.test(w) || (k === 0 && /^[A-Za-z]*x[A-Za-z]*$/.test(w)) || w === '--extract' || w === '--get');
       if (!extrae) continue;
@@ -578,6 +587,9 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
           continue;
         }
         if (!st.isDirectory()) continue;
+        // una carpeta entera a la Papelera (una copia de trabajo vieja con sus constancias) no escribe una constancia: la
+        // copia queda fuera de todo repo. Lo que no es la Papelera misma (un `..` que sale de ella) se resuelve antes
+        if (enLaPapelera(lugar)) continue;
         const hallados = nombresDeConstancia(abs(o));
         if (hallados === null) {
           if (dentroDeUnRepo(destino)) { out.push(`${o} (no pude revisar todo lo que trae)`); break; }
