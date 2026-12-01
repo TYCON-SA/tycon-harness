@@ -1118,6 +1118,27 @@ function greenPrLines(opts, problems) {
   }
 }
 
+// EL CUIDADOR DE PEDIDOS (pr-keeper.js): sus avisos nuevos, una vez cada uno, y el comando para lanzarlo si no corre en
+// una máquina con repos del arnés declarados. Sin salir a la red.
+function keeperLines(opts, problems) {
+  try {
+    const home = opts.home || require('os').homedir();
+    const tree = opts.arnes || path.resolve((opts.env || process.env).TYCON_TREE || path.join(__dirname, '..', '..'));
+    const K = require('./pr-keeper.js');
+    const avisos = K.peekNotices({ home });
+    const lines = avisos.lines.map((l) => `Coordinación: ${l}`);
+    if (!K.alive({ home, ...(opts.now == null ? {} : { now: Number(opts.now) }) }) && fs.existsSync(path.join(tree, 'team-repos.json'))) {
+      lines.push(`Coordinación: el cuidador de pedidos no corre: lanzalo de fondo con node "${path.join(__dirname, 'pr-keeper.js')}" run`);
+    }
+    // se borran recién con los renglones ya armados para el turno
+    avisos.ack();
+    return lines;
+  } catch (e) {
+    problems.push(`el cuidador de pedidos (${e.message})`);
+    return [];
+  }
+}
+
 /**
  * El aviso para la sesión coordinadora: en el tope, quiénes trabajan; pasado el tope, por cuánto y cuál trabaja hace
  * menos. Después, las sesiones de fondo quietas, los pedidos verdes que nadie encoló y las firmas del dueño que esperan
@@ -2276,6 +2297,7 @@ function capNotice(opts = {}) {
   try { lines.push(...longQueueLines(opts, sid, s, queue, working, cap, getBoard, problems)); } catch (e) { problems.push(`la fila del portón larga (${e.code || e.message})`); }
   try { lines.push(...outsideWaitLines(opts, sid, s, working, cap, getBoard, problems)); } catch (e) { problems.push(`las que esperan algo de afuera (${e.code || e.message})`); }
   lines.push(...greenPrLines(opts, problems));
+  lines.push(...keeperLines(opts, problems));
   const signatures = oldSignatures(opts, opts.now == null ? Date.now() : Number(opts.now), problems);
   if (signatures) lines.push(signatures);
   lines.push(...waitLines(opts, sid, problems));
@@ -4058,10 +4080,12 @@ async function prWaitStory(f, { listar, opciones, repo, sinIdentidad, intervalo,
  * `{ code, text?, error? }`. Con `--number`: 0 con el estado nuevo (`merged` o `closed`). Con `--story`: 0 con
  * `open <número…>` y el título de cada uno cuando la historia abre su pedido (`prWaitStory`). 2 con el motivo
  * (argumentos con otra forma, o la lectura que falla tres veces seguidas). 3 con `relaunch` si el arnés cambió en el
- * disco mientras miraba (`codeChangedSince`): no lee más con el código viejo. `leer`, `listar`, `codeChanged` y `sleep`
+ * disco mientras miraba (`codeChangedSince`): no lee más con el código viejo. Con el cuidador de pedidos vivo y mirando
+ * el pedido (scripts/tools/pr-keeper.js `prState`), espera a que el cuidador lo vea cerrado, sin salir a la red; si no
+ * corre, no lo mira o lo vio hace demasiado, lo lee por su cuenta. `leer`, `listar`, `codeChanged`, `cuidador` y `sleep`
  * se pasan en las pruebas.
  */
-async function prWait(f, { leer, listar, tree, codeChanged, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)) } = {}) {
+async function prWait(f, { leer, listar, tree, codeChanged, cuidador, sleep = (ms) => new Promise((ok) => setTimeout(ok, ms)) } = {}) {
   const intervalo = f.interval === undefined ? String(PR_WAIT_INTERVAL_S) : f.interval;
   const sobra = Object.keys(f).filter((k) => !['rest', 'repo', 'number', 'story', 'interval'].includes(k));
   if (typeof f.repo !== 'string' || !(ORG_REPO.test(f.repo) || ORG_PROYECTO_REPO.test(f.repo))) return { code: 2, error: `pr-wait pide --repo ${FORMAS_DEL_REPO}` };
@@ -4089,9 +4113,15 @@ async function prWait(f, { leer, listar, tree, codeChanged, sleep = (ms) => new 
   if (f.story !== undefined) return prWaitStory(f, { listar, opciones, repo, sinIdentidad, intervalo, sleep, cambio });
   const lectura = leer || ((number, r) => platform.run('change-request.read', { number }, { ...opciones, repo: r }));
   const n = Number(f.number);
+  const claveRepo = repo && typeof repo === 'object' ? [repo.org, repo.project, repo.repo].filter(Boolean).join('/') : String(repo);
+  const delCuidador = cuidador || ((clave, numero) => require('./pr-keeper.js').prState({ repo: clave, number: numero }));
   let fallas = 0;
   for (;;) {
     if (cambio()) return PR_WAIT_UPDATED;
+    let visto = null;
+    try { visto = delCuidador(claveRepo, n); } catch { visto = null; }
+    if (visto && (visto.state === 'merged' || visto.state === 'closed')) return { code: 0, text: visto.state };
+    if (visto && visto.state === 'open') { fallas = 0; await sleep(Number(intervalo) * 1000); continue; }
     let r;
     try { r = await lectura(n, repo); } catch (e) { r = { ok: false, detail: (e && e.message) || String(e) }; }
     // los estados del contrato de change-request.read: open, merged y closed. Otro no termina la espera: cuenta como falla
@@ -4274,6 +4304,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };
