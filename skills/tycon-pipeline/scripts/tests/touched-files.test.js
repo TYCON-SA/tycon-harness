@@ -587,6 +587,24 @@ test('Tocados_SinDeclarar_SiguenContraMain @story-1.8 @ac-3 @ac-5 — sin declar
   assert.equal(r.sources.from_main, undefined, JSON.stringify(r));
 });
 
+test('Tocados_CommitsPropiosContraLaTroncalDeLaBase (A382) @story-1.8 @ac-3 — los commits propios de la rama se cuentan contra la troncal que declara la base, no la de la punta', () => {
+  // 🔴 rojo si: branchCommits lee la troncal de la punta → la corrida declara `trunk_branch: staging`, staging ya trae
+  //    ese commit y la rama no tiene commits propios contra ella: el control deja de medir. Las pruebas de trunk-branch.js
+  //    miran la lectura desde la base, pero no que quien la usa le pase la base.
+  const { touchedFiles } = require(LIB);
+  const L = lab();
+  git(L.repo, 'update-ref', 'refs/remotes/origin/main', L.base);
+  git(L.repo, 'checkout', '-q', '-b', 'story');
+  L.write('.tycon/advisors.yaml', 'trunk_branch: staging\n');
+  git(L.repo, 'add', '-A');
+  git(L.repo, 'commit', '-q', '-m', 'la corrida declara la troncal');
+  // staging ya tiene la punta de la rama: contra ella, la rama no trae nada propio
+  git(L.repo, 'update-ref', 'refs/remotes/origin/staging', 'HEAD');
+  const r = touchedFiles({ repo: L.repo, storyPath: '', baseRef: L.base, baseSource: 'marker', onlyCommitsBeforeBase: true });
+  assert.equal(r.known, true, JSON.stringify(r));
+  assert.equal(r.must_measure, true, `contra origin/main (la troncal de la base) la rama trae un commit propio: hay que medir. ${JSON.stringify(r)}`);
+});
+
 test('Tocados_LlaveAgregadaEnLaCorrida_NoDescuenta @story-1.8 @ac-3 @ac-5 — declarar la troncal en un commit de la misma corrida no le afloja el control: lo de staging sigue contando', () => {
   // 🔴 rojo si: la llave se lee de la punta → la corrida commitea `trunk_branch: staging` y lo traído de staging sale de
   //    la lista de tocados en esa misma corrida.
