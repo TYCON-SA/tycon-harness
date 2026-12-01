@@ -122,8 +122,9 @@ const DEL_PORTON = ['TYCON_EVIDENCE_KEY', 'TYCON_EVIDENCE_KEY_FAILED', 'TYCON_TE
   'TYCON_TEST_GATE_CROSS_REPO', 'TYCON_TEST_GATE', 'TYCON_TEST_GATE_TREE_TOUCHED', 'TYCON_SUITE_HOMES_ROOT', 'TYCON_GATE_PROCESS',
   'TYCON_GATE_ALL_SUITES', 'TYCON_TEST_GATE_RUN'];
 
-// Las variables que git les pasa a sus ganchos: el portón corre dentro de uno, y con ellas heredadas los git de una suite
-// sobre su repo de juguete caerían sobre el repo de verdad (commits y empujes incluidos). La lista es la del ayudante
+// Las variables que git les pasa a sus ganchos: le llegan al portón si lo lanza un gancho o si quien lo corre las exportó,
+// y con ellas heredadas los git de una suite sobre su repo de juguete caerían sobre el repo de verdad (commits y empujes
+// incluidos). La lista es la del ayudante
 // común; si no está al lado (una copia suelta de este archivo), las cuatro que mueven el repo.
 let GIT_DEL_PADRE;
 try { GIT_DEL_PADRE = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).DEL_PADRE; } catch (_) { GIT_DEL_PADRE = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']; }

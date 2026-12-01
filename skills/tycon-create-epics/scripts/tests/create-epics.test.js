@@ -114,17 +114,22 @@ test('T3b con GIT_DIR heredado de un repo ajeno, T3 no lo toca', () => {
   git(ajeno, 'commit', '-q', '-m', 'lo de la persona');
   const antes = git(ajeno, 'rev-parse', 'HEAD').trim();
   const lectura = { encoding: 'utf8', env: { PATH: process.env.PATH, HOME: base } };
+  try {
   // como en la revisión (sólo GIT_DIR) y como en un gancho desde una copia de trabajo (con GIT_WORK_TREE)
   for (const extra of [{ GIT_DIR: path.join(ajeno, '.git') }, { GIT_DIR: path.join(ajeno, '.git'), GIT_WORK_TREE: ajeno }]) {
     const env = { ...process.env, ...extra };
     delete env.NODE_TEST_CONTEXT;
     const r = spawnSync(process.execPath, ['--test', '--test-name-pattern', '^T3 el número', __filename], { env, encoding: 'utf8' });
     const quien = Object.keys(extra).join(' y ');
+    // si T3 cambia de nombre, el hijo no corre ninguna prueba y sale 0: eso no es un verde
+    assert.match(r.stdout, /^ℹ tests 1$/m, `el hijo tiene que correr T3, y sólo T3:\n${r.stdout.slice(-400)}`);
     assert.equal(execFileSync('git', ['-C', ajeno, 'rev-parse', 'HEAD'], lectura).trim(), antes, `con ${quien}, T3 commiteó sobre el repo ajeno:\n${r.stdout.slice(-800)}`);
     assert.equal(execFileSync('git', ['-C', ajeno, 'ls-files'], lectura).trim(), 'propio.txt', `con ${quien}, el índice del repo ajeno cambió`);
     assert.equal(r.status, 0, `con ${quien}, T3 tiene que pasar igual:\n${r.stdout.slice(-800)}${r.stderr.slice(-400)}`);
   }
-  fs.rmSync(base, { recursive: true, force: true });
+  } finally {
+    fs.rmSync(base, { recursive: true, force: true });
+  }
 });
 
 test('T4 lo que deja la skill (mapa, estado y registro) lo toma tycon-create-story en las formas de repo de los productos', () => {
