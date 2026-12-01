@@ -21,6 +21,8 @@
 #      salir sin mirar una rama del arnés empujada desde otra rama o desde un repo sin árbol.
 #   2b. Si el freno deja salir, corre las reglas que vigilan todo el repo del arnés (scripts/hooks/pre-push-repo-rules.js,
 #      del mismo arnés) sobre el commit que viaja; el guion decide si el empuje es del arnés. Si frena, no sale.
+#   2c. Si sale, avisa lo que la revisión del pedido va a pedir (scripts/hooks/pre-push-signature-notice.js, del mismo
+#      arnés): el comando de la firma de un cambio de control que no la trae, y main al día. Avisa, nunca frena.
 #   3. Si el freno no se puede correr (no está el guion, no hay `node`): el empuje sale si nada dice que sea del arnés
 #      (ni el árbol ni lo que se empuja traen scripts/install-tycon-hooks.sh). Si lo es, NO sale, tampoco a un remoto
 #      que no es público (Azure DevOps, o una carpeta local cuya cadena de `origin` termina en una carpeta): las reglas
@@ -140,6 +142,18 @@ _hn="$(harness_dir)/scripts/lib/harness-node.sh"
 { [ -f "$_hn" ] && . "$_hn" 2>/dev/null; } || harness_node_bin() { echo node; }
 HNODE="$(harness_node_bin)"
 if [ -z "$WHY" ] && ! command -v "$HNODE" >/dev/null 2>&1; then WHY="falta node en el PATH con que corre git"; fi
+# ── 2c. El aviso de la firma y de main (scripts/hooks/pre-push-signature-notice.js), con el empuje ya decidido ──────
+# Toda salida del gancho pasa por acá: si el empuje sale, avisa lo que la revisión del pedido va a pedir (la firma de un
+# cambio de control y main al día), venga de donde venga la decisión. Avisa y nunca frena: la salida del gancho es la
+# decidida, diga lo que diga el aviso. Sin `node`, sin el guion o sin la entrada de git, no corre.
+salir() {
+  local rc="$1" notice
+  notice="$(harness_dir)/scripts/hooks/pre-push-signature-notice.js"
+  if [ "$rc" -eq 0 ] && [ "$INPUT_OK" -eq 1 ] && [ -f "$notice" ] && command -v "$HNODE" >/dev/null 2>&1; then
+    feed | "$HNODE" "$notice" "$REMOTE_NAME" "$REMOTE_URL" || true
+  fi
+  exit "$rc"
+}
 if [ -z "$WHY" ]; then
   if [ "$INPUT_OK" -eq 1 ]; then
     feed | "$HNODE" "$GUARD" pre-push "$REMOTE_NAME" "$REMOTE_URL"
@@ -159,7 +173,7 @@ if [ -z "$WHY" ]; then
     else
       "$HNODE" "$RULES" "$REMOTE_NAME" "$REMOTE_URL" --input-unreadable </dev/null
     fi
-    exit $?
+    salir "$?"
   fi
   RULES_MISSING=1
 fi
@@ -201,7 +215,7 @@ is_harness_push() {
   done < <(printf '%s\n' "$INPUT")
   return 1
 }
-if ! is_harness_push; then exit 0; fi
+if ! is_harness_push; then salir 0; fi
 if [ -n "${RULES_MISSING:-}" ]; then
   echo "⛔ EMPUJE FRENADO — no encontré las reglas del repo (pre-push-repo-rules.js) junto al freno: actualizá el arnés." >&2
   exit 1
