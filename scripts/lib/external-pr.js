@@ -73,7 +73,7 @@ function repoDe(c, cmd) {
  * La carpeta desde donde corre el `gh` sin repo: los `cd` literales de la línea, cada uno relativo al anterior desde la
  * carpeta de la sesión, con `~` como la casa (como resuelve la terminal; el freno de publicación lee igual). `{ dir }`, o
  * `{ frena }` si no se sabe: un nombre suelto con CDPATH puesto lo busca la terminal en otras carpetas, y una carpeta que
- * no está deja al `gh` sin correr desde ahí. Preguntarle a GitHub desde otra carpeta dice de quién es el pedido de otro
+ * no está deja al `gh` sin correr desde ahí. Preguntarle a la plataforma desde otra carpeta dice de quién es el pedido de otro
  * repo: un pedido de afuera pasaría sin firma si el número es del equipo en el repo de la sesión.
  */
 function carpetaDe(cds, { cwd, home, env = process.env, comando = '' } = {}) {
