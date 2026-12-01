@@ -34,8 +34,15 @@ function lab(t, { conJq = true } = {}) {
     fs.writeFileSync(path.join(bin, p), `#!/bin/sh\necho ${p} >> "${registro}"\nexec "${real}" "$@"\n`);
     fs.chmodSync(path.join(bin, p), 0o755);
   }
-  // sin jq: el PATH sin la carpeta de jq, con node, sus envoltorios y lo básico
-  const sinJq = (process.env.PATH || '').split(path.delimiter).filter((d) => !fs.existsSync(path.join(d, 'jq')));
+  // sin jq: cada carpeta del PATH que trae jq se cambia por una copia de enlaces sin él. Sacar la carpeta entera no
+  // sirve: en Linux jq vive en /usr/bin, junto con bash y lo básico
+  const sinJq = (process.env.PATH || '').split(path.delimiter).filter(Boolean).map((d, i) => {
+    if (!fs.existsSync(path.join(d, 'jq'))) return d;
+    const espejo = path.join(raiz, `sin-jq-${i}`);
+    fs.mkdirSync(espejo);
+    for (const e of fs.readdirSync(d)) if (e !== 'jq') { try { fs.symlinkSync(path.join(d, e), path.join(espejo, e)); } catch { /* una entrada que no se enlaza no hace falta */ } }
+    return espejo;
+  });
   const PATH = [bin, ...(conJq ? (process.env.PATH || '').split(path.delimiter) : sinJq)].join(path.delimiter);
   return { casa, registro, PATH };
 }
