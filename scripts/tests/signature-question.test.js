@@ -725,6 +725,49 @@ test('SignatureQuestion_ControlChange_ExplainedFirst_RestInTheDetail', (t) => {
   assert.match(otra.pregunta, /Riesgo: ninguno\./);
 });
 
+// 🔴 Falla con: un renglón partido en el commit («Por-que: … Ahora» y la oración sigue abajo) que llega al cuadro cortado a
+//    mitad de oración. El cuadro lleva el renglón entero: lo que sigue hasta el renglón en blanco o la próxima clave
+test('SignatureQuestion_ControlChange_WrappedExplanation_Whole', (t) => {
+  const { c, git } = repoDeControles(t, ['a=1\n']);
+  const base = git('rev-parse', 'HEAD').stdout.trim();
+  fs.writeFileSync(path.join(c.repo, 'scripts', 'ci', 'ctl.sh'), 'a=1\nb=2\n');
+  git('add', 'scripts');
+  git('commit', '-qm', ['ctl: deja pasar b', '', 'Cambia-control: el control deja de frenar b=2',
+    'Por-que: cada corrida lanzaba muchos procesos. Ahora', 'se saltean los que no tenían nada que hacer.',
+    'Riesgo: bajo. Cada atajo pregunta lo mismo (que el archivo exista, también como', 'enlace) y sale igual.',
+    '', 'Co-Authored-By: alguien <a@example.com>'].join('\n'));
+  const q = pideControl(c, base);
+  assert.ok(!q.error, q.error);
+  assert.match(q.pregunta, /Por qué: cada corrida lanzaba muchos procesos\. Ahora se saltean los que no tenían nada que hacer\. Riesgo: bajo\. Cada atajo pregunta lo mismo \(que el archivo exista, también como enlace\) y sale igual\./);
+  assert.ok(!q.pregunta.includes('Co-Authored-By'), q.pregunta);
+});
+
+// 🔴 Falla con: el separador entre commits leído como comienzo del siguiente. Un mensaje sin salto final (los commits de
+//    la web o de la API) deja el separador pegado a su último renglón: el valor se cerraba antes de él y perdía ese
+//    renglón, o se le pegaba el asunto del commit siguiente. También: «Por-que:» solo con el texto abajo, y un renglón
+//    que sigue y empieza con «palabra:» (una dirección, «Nota:»), que cortaban el valor
+test('SignatureQuestion_ControlChange_WrappedExplanation_AcrossCommits', (t) => {
+  const { c, git } = repoDeControles(t, ['a=1\n']);
+  const base = git('rev-parse', 'HEAD').stdout.trim();
+  const commitSinSalto = (texto) => {
+    const arbol = git('write-tree').stdout.trim();
+    const sha = spawnSync('git', ['-C', c.repo, '-c', 'user.email=t@example.com', '-c', 'user.name=t', 'commit-tree', arbol, '-p', 'HEAD'],
+      { input: texto, encoding: 'utf8' }).stdout.trim();
+    git('update-ref', 'HEAD', sha);
+  };
+  fs.writeFileSync(path.join(c.repo, 'scripts', 'ci', 'ctl.sh'), 'a=1\nb=2\n');
+  git('add', 'scripts');
+  commitSinSalto(['ctl: deja pasar b', '', 'Cambia-control: el control deja de frenar b=2', 'Por-que:', 'lo pide el informe en',
+    'https://example.com/x y nada más', 'Riesgo: bajo, cada atajo pregunta lo mismo y', 'sale igual.'].join('\n'));
+  fs.writeFileSync(path.join(c.repo, 'scripts', 'ci', 'ctl.sh'), 'a=1\nb=3\n');
+  git('add', 'scripts');
+  commitSinSalto('Merge pull request 12 from x/y\n\nNota: nada que ver');
+  const q = pideControl(c, base);
+  assert.ok(!q.error, q.error);
+  assert.match(q.pregunta, /Por qué: lo pide el informe en https:\/\/example\.com\/x y nada más\. Riesgo: bajo, cada atajo pregunta lo mismo y sale igual\./);
+  assert.ok(!q.pregunta.includes('Merge pull request'), q.pregunta);
+});
+
 // 🔴 Falla con: un cuadro que rellena con texto genérico cuando el cambio no explica qué hace.
 test('SignatureQuestion_ControlChange_NotExplained_SaysSo', (t) => {
   const { c, git } = repoDeControles(t, ['a=1\n', 'a=1\nb=2\n']);

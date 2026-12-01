@@ -380,14 +380,35 @@ function explicacionDe(raiz, { rango = null, uno = null }) {
   const r = rango ? git(raiz, ['log', '--format=%B%x00', `${rango[0]}..${rango[1]}`]) : git(raiz, ['log', '-1', '--format=%B%x00', uno]);
   if (r.status !== 0) return undefined;
   const valores = { cambia: [], porque: [], riesgo: [] };
-  for (const linea of String(r.stdout).split(/\r?\n/)) {
-    const m = /^([\p{L}-]+):\s*(\S.*?)\s*$/u.exec(linea.replace(/\0/g, ''));
-    if (!m) continue;
-    const clave = EXPLICA.find(([, re]) => re.test(m[1]));
+  // un renglón partido en el commit sigue en los de abajo: el valor va hasta el renglón en blanco, la próxima de las tres
+  // claves, una nota al pie con guion («Co-Authored-By:», «Signed-off-by:») o el fin del commit. Si no, el cuadro cortaría
+  // la oración a la mitad. Un renglón que sigue y empieza con «palabra:» (una dirección, «Nota:») es parte del valor
+  let abierto = null; // { clave, partes }
+  const cerrar = () => {
+    if (!abierto) return;
+    const { clave, partes } = abierto;
+    const texto = partes.join(' ');
+    abierto = null;
     // sin una letra o un número no dice nada; con letras que no se ven (de control, de dirección, invisibles) el cuadro
     // mostraría otra cosa que lo escrito: no se muestra, y lo dice
-    const valor = !/[\p{L}\p{N}]/u.test(m[2]) ? null : NO_SE_VE.test(m[2]) ? '(lo escrito trae letras que no se ven: no se muestra)' : m[2];
-    if (clave && valor && !valores[clave[0]].includes(valor)) valores[clave[0]].push(valor);
+    const valor = !/[\p{L}\p{N}]/u.test(texto) ? null : NO_SE_VE.test(texto) ? '(lo escrito trae letras que no se ven: no se muestra)' : texto;
+    if (valor && !valores[clave].includes(valor)) valores[clave].push(valor);
+  };
+  // los commits van separados por NUL: un mensaje sin salto final (de la web o de la API) lo deja pegado a su último
+  // renglón, así que se parte por commit antes que por renglón
+  for (const mensaje of String(r.stdout).split('\0')) {
+    for (const linea of mensaje.split(/\r?\n/)) {
+      const m = /^([\p{L}][\p{L}-]*):\s*(.*?)\s*$/u.exec(linea);
+      const clave = m && EXPLICA.find(([, re]) => re.test(m[1]));
+      const alPie = m && !clave && m[1].includes('-');
+      if (clave || alPie || !linea.trim()) {
+        cerrar();
+        if (clave) abierto = { clave: clave[0], partes: m[2] ? [m[2]] : [] };
+        continue;
+      }
+      if (abierto) abierto.partes.push(linea.trim());
+    }
+    cerrar();
   }
   if (!valores.cambia.length && !valores.porque.length && !valores.riesgo.length) return null;
   const out = Object.fromEntries(Object.entries(valores).map(([k, v]) => [k, v.length ? v.join(' · ') : null]));
