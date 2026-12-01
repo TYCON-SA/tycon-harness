@@ -201,7 +201,7 @@ password**. What the brake does with the old names:
   it stays, and the brake decides nothing about databases until you resolve it: `--verify` if only the old one was
   touched, `--reclassify <host>` if not. On reinstall, the installer deletes the old files already present in the new
   ones, and leaves the rest and says so;
-- **the machine configuration**: the brake reads only `paths` and `integrations` from `~/.claude/tycon.json`. With their
+- **the machine configuration**: the brake reads only `paths` and `integrations` from `~/.tycon/config.json`. With their
   Spanish names, it ignores them and says so: the index is built without that configuration, and what it cannot find it stops;
 - the gate options are `--load-key`, `--reclassify`, `--verify` and `--max-rows`. Until you reinstall, the installed gate
   understands only the old ones; the startup notice names the one your gate understands, and says **«el freno

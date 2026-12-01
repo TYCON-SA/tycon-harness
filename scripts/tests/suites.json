@@ -17,6 +17,12 @@
       "requiere": []
     },
     {
+      "__nota": "Toda prueba que lista el árbol entero con git ls-files pasa un tope de salida propio: en el árbol armado de la noche la lista pasa 1 MiB y daba ENOBUFS sin medir nada.",
+      "raiz": "arnes",
+      "ruta": "tests/tests-ls-files-buffer.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 1.3: el buzón de ejecuciones sobre Google Cloud Storage (integrations/gcs/), con un doble de Cloud Storage y de su servidor de metadatos en 127.0.0.1",
       "raiz": "arnes",
       "ruta": "tests/mailbox-gcs.test.js",
@@ -719,6 +725,12 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/approvals.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "El plan aprobado de cada corrida viaja por git: el bloque canónico, la línea que el arranque agrega a un repo con el bloque de antes, la copia al repo de la historia y la guía (issue público #2085).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/plan-travels.test.js",
       "requiere": []
     },
     {
@@ -2008,6 +2020,12 @@
       "requiere": []
     },
     {
+      "__nota": "el revisor que lee el pedido de la entrada estándar lo recibe por ahí (`stdin_arg`): en Windows la línea de comando topa en unos 32.000 caracteres y la revisión del plan pesa más. Con un corredor de juguete en Mac, Linux y Windows; también la corre el ensayo portable de Windows.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/review-runner-stdin.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "las revisiones automáticas: un verificador por lente, las lentes pedidas del modo plan y el corte de gravedad del guion del pase.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adversarial-verifiers.test.js",
@@ -2833,6 +2851,12 @@
     {
       "raiz": "arnes",
       "ruta": "tests/office-project-stories.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la vista «Flujo» de la oficina: las seis cajas del recorrido de una historia y las tres firmas del dueño",
+      "raiz": "arnes",
+      "ruta": "tests/office-flow.test.js",
       "requiere": []
     },
     {
@@ -5857,6 +5881,12 @@
       "__nota": "scripts/hooks/temp-sweep.js, el barrido diario de las carpetas temporales viejas. Sobre una carpeta de prueba dentro de una carpeta temporal de verdad: borra la carpeta y el archivo viejos con sufijo al azar; deja el nombre que escribe una persona (palabra, fecha, versión) y los de otras aplicaciones; deja lo que cambió dentro del plazo (también por fecha de cambio), lo que tiene un socket, la carpeta de trabajo de un proceso vivo y la que tiene un archivo abierto (con un Node de verdad lanzado ahí), lo de otro usuario, los enlaces, la entrada que otro alcanza con una carpeta donde otro escribe y la que tiene una carpeta ilegible que se deja atravesar; no mira una raíz donde cualquiera escribe sin sticky ni una ruta fuera de las carpetas temporales; sin la lista de procesos vivos no borra; lo que no se deja borrar se nombra; el camino de Windows (cambio de nombre y vuelta) se ejercita en cualquier plataforma; con el tope agotado cuenta pendientes. El gancho como proceso, con un HOME de prueba por caso: dice su línea, sella el día y calla al segundo arranque, --force pasa de nuevo, un sello futuro cuenta como vencido, cortado por el tope vuelve en una hora, los dos interruptores no tocan nada, los valores que no valen se dicen, y suelto (sin la librería del sello) no barre y lo dice. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/temp-sweep.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "scripts/lib/sandbox-home.js: con una casa de prueba (una HOME que no es la de la cuenta) el barrido de temporales no mira las carpetas de la máquina ni las sesiones del agente si nadie le pidió carpetas, y el aviso de producción no abre el instalador del freno. El barrido corre con --dry-run y el instalador con un open de juguete: la prueba nunca toca la máquina.",
+      "raiz": "arnes",
+      "ruta": "tests/sandbox-home.test.js",
       "requiere": []
     },
     {

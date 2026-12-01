@@ -166,9 +166,9 @@ _`packs/<pack>/pack.json` (in the team profile) · `skills/tycon-pipeline/script
 
 ## scripts/lib/tycon-config.js + team-profile.json — the harness configuration
 
-_`scripts/lib/tycon-config.js` · the profile · `~/.claude/tycon.json` · the `~/.claude/tycon-harness` link · more, in the detail_
+_`scripts/lib/tycon-config.js` · the profile · `~/.tycon/config.json` · the `~/.claude/tycon-harness` link · more, in the detail_
 
-**What it is:** The harness configuration in a chain: environment, `~/.claude/tycon.json`, team profile, off.
+**What it is:** The harness configuration in a chain: environment, `~/.tycon/config.json`, team profile, off.
 
 **Why it exists:** With values fixed to a machine and an organization, the harness could not be installed outside. An unreadable file blocks with a reason and is not read as «everything off».
 

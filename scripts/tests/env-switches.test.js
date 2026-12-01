@@ -243,8 +243,16 @@ test('EnvSwitches_SkillsAparte_AtddAnotaElEscape', () => {
 });
 
 // 🔴 Falla con: la matriz por criterio con una escotilla puesta, en un clon aparte: el require de la ruta del árbol unido
-//    tira y la matriz no se calcula.
-test('EnvSwitches_SkillsAparte_MatrizAnotaLaEscotilla', () => {
+//    tira y la matriz no se calcula. La escotilla tiene fecha de corte en la lista: antes del corte la matriz anota el
+//    escape; desde el corte la ignora y dice desde cuándo, con la fecha que lee de la lista. Las dos prueban que la
+//    encontró; la prueba sigue la fecha de la lista y no vence con ella.
+test('EnvSwitches_SkillsAparte_MatrizLeeLaEscotilla', () => {
+  const ES = require(path.join(ROOT, 'scripts', 'lib', 'env-switches.js'));
+  const corte = ES.corteDe('TYCON_RUNTIME_MATRIX_LEGACY');
+  assert.ok(corte, 'la escotilla tiene su fecha de corte en la lista');
+  // la hora se toma antes de lanzar la matriz: su cálculo y la espera de la prueba miran el mismo lado del corte
+  // stable-data: la matriz decide con el reloj real (no acepta una fecha), y la prueba sigue ese mismo reloj contra el corte de la lista
+  const antes = ES.antesDelCorte('TYCON_RUNTIME_MATRIX_LEGACY', new Date());
   const { scripts, home, env } = skillsAparte();
   const repo = tmp('es-aparte-repo-');
   spawnSync('git', ['init', '-q', repo]);
@@ -253,8 +261,13 @@ test('EnvSwitches_SkillsAparte_MatrizAnotaLaEscotilla', () => {
   const r = spawnSync(process.execPath, [path.join(scripts, 'runtime-matrix.js'), '--story', story, '--no-write'], { encoding: 'utf8', cwd: repo, env: { ...env, TYCON_RUNTIME_MATRIX_LEGACY: '1', CLAUDE_CODE_SESSION_ID: 's-mx' } });
   assert.doesNotMatch(`${r.stdout}${r.stderr}`, /Cannot find module/, r.stderr);
   const log = [path.join(home, '.tycon', 'state'), path.join(home, '.claude', '.tycon-pipeline')].map((x) => path.join(x, 'bypass.log')).find((f) => fs.existsSync(f));
-  assert.ok(log, `no quedó bypass.log\n${r.stderr.slice(0, 600)}`);
-  assert.match(fs.readFileSync(log, 'utf8'), /RUNTIME_MATRIX_LEGACY/);
+  if (antes) {
+    assert.ok(log, `no quedó bypass.log\n${r.stderr.slice(0, 600)}`);
+    assert.match(fs.readFileSync(log, 'utf8'), /RUNTIME_MATRIX_LEGACY/);
+  } else {
+    assert.ok(`${r.stdout}${r.stderr}`.includes(`TYCON_RUNTIME_MATRIX_LEGACY=1 ya no vale (se retiró el ${corte})`), `la matriz no dijo que la escotilla ya no vale desde ${corte}\n${r.stdout.slice(0, 600)}`);
+    assert.ok(!log || !/RUNTIME_MATRIX_LEGACY/.test(fs.readFileSync(log, 'utf8')), 'una escotilla ignorada no es un escape: no se anota');
+  }
 });
 
 /** Una copia del árbol del arnés (sin pruebas) para romperle la lista sin tocar el clon. */
