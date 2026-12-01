@@ -28,7 +28,10 @@
  *
  * Append-only, per-session: ~/.tycon/state/advisor-runs/<sessionId>.jsonl
  * Cada línea: {"ts": <iso>, "advisor": <subagent_type>, "model": <model|null>,
- *              "repo": <raíz del repo|null>, "story": <id de story|null>}.
+ *              "repo": <raíz del repo|null>, "story": <id de story|null>}, y del primer renglón del pedido que no está
+ *              en blanco, si lo dice: "motivo" (`Motivo: …`, el de un agente propio) o "lo_pide" (`Lo pide: …`, quién
+ *              mandó abrirlo: un paso, una skill, una guía o la persona). Con esos dos se mide lo que la regla ahorra.
+ *              Lo que pide otro no cuenta para el aviso (b): la regla cuenta sólo los agentes propios.
  * El repo y la story los resuelve lib/repo-attrib.js (marker de la sesión → raíz de git del cwd).
  * Lo lee `pipeline.js advisor-runs`, que contesta "¿corrieron los revisores de la story X?".
  * Exit 0 siempre: nunca bloquea un spawn. Al tope de vueltas de revisores, un revisor del set fuera de la vuelta abierta
@@ -46,6 +49,16 @@ const path = require('path');
 const { stateDir: stateDirOf } = require('./lib/state-dir.js');   // la carpeta del estado, de una sola pieza
 const { sessionIdFileKey } = require('./lib/session-id.js');
 const { attribution } = require('./lib/repo-attrib.js');
+
+// El primer renglón del pedido que no está en blanco: `Motivo: …` (un agente propio) o `Lo pide: …` (lo mandó abrir un
+// paso, una skill, una guía o la persona). Cortado: es un dato del registro, no el pedido.
+const TOPE_DEL_DATO = 120;
+function primerRenglon(prompt) {
+  const l = String(prompt || '').split('\n').find((x) => x.trim()) || '';
+  const m = /^\s*(Motivo|Lo pide)\s*:\s*(.+?)\s*$/i.exec(l);
+  if (!m || !m[2]) return {};
+  return { [/^motivo$/i.test(m[1]) ? 'motivo' : 'lo_pide']: m[2].slice(0, TOPE_DEL_DATO) };
+}
 
 // Subagents de exploración libre: no tienen contexto curado ni superficie declarada.
 const ADHOC = new Set(['general-purpose', 'Explore', 'Plan', 'claude']);
@@ -549,7 +562,9 @@ function main() {
     if (!e || e.code !== 'ENOENT') logUnreadable = true;
   }
   const curated = ADHOC.has(advisor) ? curatedReading(ti.prompt, prevLines) : null;
-  const extra = curated ? { curated: true } : (logUnreadable && ADHOC.has(advisor) ? { curated_check: 'log-unreadable' } : undefined);
+  const dice = primerRenglon(ti.prompt);
+  const base = curated ? { curated: true } : (logUnreadable && ADHOC.has(advisor) ? { curated_check: 'log-unreadable' } : {});
+  const extra = Object.keys(base).length || Object.keys(dice).length ? { ...base, ...dice } : undefined;
 
   const { cwd, logPath } = recordLaunch({ sessionId: event.session_id, cwd: event.cwd, advisor, model, transcriptPath: event.transcript_path, prompt: ti.prompt, extra,
     toolUseId: typeof event.tool_use_id === 'string' ? event.tool_use_id : null,
@@ -578,7 +593,8 @@ function main() {
     } catch { org = null; }
   }
 
-  if (!ADHOC.has(advisor) || curated) {
+  // lo que mandó abrir otro (un paso, una skill, una guía, la persona) no es un agente propio: ni suma ni se avisa
+  if (!ADHOC.has(advisor) || curated || dice.lo_pide) {
     if (notaTecho) {
       try { process.stdout.write(JSON.stringify({ systemMessage: `[tycon-pipeline] lanzamiento \`${advisor}\`: ${notaTecho}` })); } catch { /* nunca romper el spawn */ }
     }
@@ -609,7 +625,7 @@ function main() {
       if (!lines[i].trim()) continue;
       try {
         const d = JSON.parse(lines[i]);
-        if (!d.advisor || !ADHOC.has(d.advisor) || d.curated) continue;
+        if (!d.advisor || !ADHOC.has(d.advisor) || d.curated || d.lo_pide) continue;
         const t = Date.parse(d.ts);
         if (Number.isNaN(t)) {
           if (phase.idx > 0) adhocEnFase++;
@@ -673,7 +689,7 @@ function advisorDelEvento(event) {
   return event.tool_name === 'collaborationspawn_agent' && !ti.agent_type ? rawName.replace(/_/g, '-') : rawName;
 }
 
-module.exports = { recordLaunch, curatedReading, phaseStart, frenoDelTope, advisorDelEvento, TOOLS };
+module.exports = { recordLaunch, curatedReading, primerRenglon, phaseStart, frenoDelTope, advisorDelEvento, TOOLS };
 
 if (require.main === module) {
   try { main(); } catch { /* fail-safe */ }

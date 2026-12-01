@@ -140,6 +140,16 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Where it is tested:** `scripts/tests/stuck-pr-notice.test.js`, `scripts/tests/outside-contributions.test.js`
 
+## scripts/tools/pr-keeper.js
+
+**What it is:** The machine's pull request keeper: one process that every 9 minutes reads the open requests of the harness repos, keeps one state per request, and tells the coordinator when one conflicts, is behind its target, or has red checks or a red security analysis. It fixes the mechanical part on its own, with caps: it brings the target into a request that is behind and has no control change record, and reruns once a red the CI does not explain.
+
+**Why it exists:** After a request is opened, nobody looks at it until someone remembers, and each notice read the network on its own. With the keeper there is one reading: the startup notice, the coordinator's turn and `pr-wait` read its state. Each notice is reported once per request, cause and head, and says what to do.
+
+**Who uses it:** The confirmed coordinator launches it in the background (`pr-keeper.js run`); it stops on its own without a coordinator. `scripts/hooks/stuck-pr-notice.js` and `scripts/tools/coordination.js` (its turn and `pr-wait`) read it. `guides/coordination.en.md` §«The pull request keeper».
+
+**Where it is tested:** `scripts/tests/pr-keeper.test.js`
+
 ## scripts/lib/outside-contributions.js
 
 **What it is:** It measures the open pull requests and issues from people outside the team on the public repo, and whether a pull request's CI is waiting for approval.

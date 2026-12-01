@@ -826,7 +826,7 @@ const isForbidden = (list, rel) => FORBIDDEN.some((p) => rel.startsWith(p)) || l
 function reviewPush({ top, url, lines, list, deadline, limitMs }) {
   const scan = historyScanner({ top, remote: url });
   const R = makeReview(list, scan);
-  const looked = { commits: 0, objects: 0, refs: 0, tags: 0 };
+  const looked = { commits: 0, objects: 0, previous: 0, refs: 0, tags: 0 };
   try {
     reviewPushInto(R, looked, { top, url, lines, list, deadline, limitMs });
   } catch (e) {
@@ -948,10 +948,8 @@ function reviewCommitsInto(R, looked, { top, tips, excludes, list, tick }) {
     tick();
     const chunk = readable.slice(i, i + CHUNK);
     const blobs = readObjects(top, chunk.map((p) => p.sha));
-    // la versión anterior de cada archivo, en cada padre de su commit (`<commit>^<n>:<ruta>`): lo que ya tenía no lo
-    // agrega este commit. Un archivo nuevo no tiene ninguna; una ruta con un salto de línea no se pide así y se mira entera
-    const previas = (p) => (/[\n\r]/.test(p.rel) ? [] : Array.from({ length: parentsOf.get(p.commit) || 0 }, (_, k) => `${p.commit}^${k + 1}:${p.rel}`));
-    const anteriores = readObjects(top, chunk.flatMap(previas));
+    // primero lo que trae cada archivo; la versión anterior se lee sólo para los que traen algo que se podría descontar
+    const nuevos = [];
     for (const p of chunk) {
       looked.objects += 1;
       const blob = blobs.get(p.sha);
@@ -961,21 +959,56 @@ function reviewCommitsInto(R, looked, { top, tips, excludes, list, tick }) {
         if (!allowed) R.add('sin-leer', null, `${shown(p)} ${at(p)}: un binario`);
         continue;
       }
-      // cuántas veces aparece cada hallazgo (regla y texto, no el renglón) en la versión anterior: de cada padre, el que
-      // más tiene. Ésos se descuentan; uno más del mismo texto, o uno nuevo, se cuenta. Un secreto no se descuenta nunca:
-      // el detector lo da enmascarado (sus primeras letras) y uno nuevo se confundiría con el que ya estaba
+      const texto = blob.data.toString('utf8');
+      const hallazgos = D.reviewText(list.cfg, texto, p.rel).hallazgos;
+      if (hallazgos.length) nuevos.push({ p, texto, hallazgos });
+    }
+    // la versión anterior de cada archivo, en cada padre de su commit (`<commit>^<n>:<ruta>`): lo que ya tenía no lo
+    // agrega este commit. Un archivo nuevo no tiene ninguna; una ruta con un salto de línea no se pide así y se mira entera.
+    // Lo que el detector da enmascarado (un secreto) no se descuenta nunca: uno nuevo se confundiría con el que ya estaba
+    const enmascaradas = D.CATEGORIAS_ENMASCARADAS;
+    const descontable = (h) => !enmascaradas.has(h.categoria);
+    const previas = (p) => (/[\n\r]/.test(p.rel) ? [] : Array.from({ length: parentsOf.get(p.commit) || 0 }, (_, k) => `${p.commit}^${k + 1}:${p.rel}`));
+    const conPrevia = nuevos.filter((n) => n.hallazgos.some(descontable));
+    const pedidas = conPrevia.flatMap((n) => previas(n.p));
+    const anteriores = readObjects(top, pedidas);
+    looked.previous += pedidas.length;
+    for (const { p, texto, hallazgos } of nuevos) {
+      // cuántas veces aparece cada hallazgo (regla y texto) en la versión anterior, y en qué renglones: de cada padre, el
+      // que más tiene. Ésos se descuentan; uno más del mismo texto, o uno nuevo, se cuenta. Se descuenta primero el que
+      // está en un renglón que ya estaba igual, para que el aviso señale el renglón que agrega el commit
       const clave = (h) => `${h.categoria}\0${h.regla}\0${h.texto}`;
-      const yaEstaban = new Map();
-      for (const spec of previas(p)) {
-        const prev = anteriores.get(spec);
-        if (!prev || prev.type !== 'blob' || D.esBinario(prev.data)) continue;
-        const enEste = new Map();
-        for (const h of D.reviewText(list.cfg, prev.data.toString('utf8'), p.rel).hallazgos) enEste.set(clave(h), (enEste.get(clave(h)) || 0) + 1);
-        for (const [k, n] of enEste) if (n > (yaEstaban.get(k) || 0)) yaEstaban.set(k, n);
+      const yaEstaban = new Map();   // clave → { n, renglones: Map(texto del renglón → veces) }
+      if (hallazgos.some(descontable)) {
+        for (const spec of previas(p)) {
+          const prev = anteriores.get(spec);
+          if (!prev || prev.type !== 'blob' || D.esBinario(prev.data)) continue;
+          const textoPrev = prev.data.toString('utf8');
+          const renglonesPrev = textoPrev.split(/\r?\n/);
+          const enEste = new Map();
+          for (const h of D.reviewText(list.cfg, textoPrev, p.rel).hallazgos) {
+            const e = enEste.get(clave(h)) || { n: 0, renglones: new Map() };
+            const r = renglonesPrev[h.linea - 1];
+            e.n += 1;
+            e.renglones.set(r, (e.renglones.get(r) || 0) + 1);
+            enEste.set(clave(h), e);
+          }
+          for (const [k, e] of enEste) if (e.n > ((yaEstaban.get(k) || {}).n || 0)) yaEstaban.set(k, e);
+        }
       }
-      for (const h of D.reviewText(list.cfg, blob.data.toString('utf8'), p.rel).hallazgos) {
-        const quedan = h.categoria === 'secreto' ? 0 : yaEstaban.get(clave(h)) || 0;
-        if (quedan > 0) { yaEstaban.set(clave(h), quedan - 1); continue; }
+      const renglones = texto.split(/\r?\n/);
+      const restan = [];
+      // primera pasada: el hallazgo en un renglón que ya estaba igual
+      for (const h of hallazgos) {
+        const e = descontable(h) && yaEstaban.get(clave(h));
+        const r = renglones[h.linea - 1];
+        if (e && e.n > 0 && (e.renglones.get(r) || 0) > 0) { e.n -= 1; e.renglones.set(r, e.renglones.get(r) - 1); continue; }
+        restan.push(h);
+      }
+      // segunda pasada: los que quedan por descontar (el renglón cambió, pero el texto ya estaba)
+      for (const h of restan) {
+        const e = descontable(h) && yaEstaban.get(clave(h));
+        if (e && e.n > 0) { e.n -= 1; continue; }
         R.add(h.categoria, h.regla, `${shown(p)}:${h.linea} ${at(p)}`);
       }
     }
@@ -1139,7 +1172,7 @@ function mainOfRemote(top, remoteName, url) {
 
 /** El modo `pre-push`. `input`: lo que git manda (null si no se pudo leer). Devuelve `{ code, result }`. */
 function prePush({ remoteName, url, input, cwd = process.cwd(), env = process.env }) {
-  const result = { verdict: 'skip', remote: null, reason: null, findings: [], looked: { commits: 0, objects: 0, refs: 0, tags: 0 }, list: null, generic_only: false };
+  const result = { verdict: 'skip', remote: null, reason: null, findings: [], looked: { commits: 0, objects: 0, previous: 0, refs: 0, tags: 0 }, list: null, generic_only: false };
   try {
     // git corre el hook parado en el repo: la raíz del árbol de trabajo, o el repo mismo si es desnudo
     const top = toplevel(cwd);
@@ -1254,7 +1287,7 @@ const COMMIT_MARK = / ?\(commit [0-9a-f]+\)/;
  * Devuelve `{ code, result }`: 0 limpio, o no es asunto de este freno · 1 hallazgos · 2 no pude mirar.
  */
 function preCommit({ cwd = process.cwd(), env = process.env } = {}) {
-  const result = { verdict: 'skip', reason: null, findings: [], looked: { commits: 0, objects: 0, refs: 0, tags: 0 }, list: null };
+  const result = { verdict: 'skip', reason: null, findings: [], looked: { commits: 0, objects: 0, previous: 0, refs: 0, tags: 0 }, list: null };
   try {
     const top = toplevel(cwd);
     if (!top) { result.reason = 'no es un árbol de trabajo'; return { code: 0, result }; }
@@ -1328,7 +1361,7 @@ function preCommitMessage(result) {
  * Devuelve `{ code, result }`: 0 limpio · 1 hallazgos · 2 no pude mirar.
  */
 function rangeMode({ base, head, branch = null, titleFile = null, bodyFile = null, cwd = process.cwd(), env = process.env }) {
-  const result = { verdict: 'pass', reason: null, findings: [], looked: { commits: 0, objects: 0, refs: 0, tags: 0 }, list: null, texts: { title: false, body: false } };
+  const result = { verdict: 'pass', reason: null, findings: [], looked: { commits: 0, objects: 0, previous: 0, refs: 0, tags: 0 }, list: null, texts: { title: false, body: false } };
   try {
     if (!base || !head) throw new Blind('faltan la base y la punta del rango (--base y --head): no sé qué commits son del pedido');
     const at = repoAt(cwd);
