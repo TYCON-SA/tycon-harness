@@ -178,7 +178,7 @@ function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registr
   const previos = sinDeclarar.filter(previo).sort();
   if (previos.length) avisos.push(`ya estaba(n) cambiado(s) antes de arrancar (no cuenta(n) como de esta ejecución): ${previos.join(', ')}`);
   const tocadosPorConsola = new Set(consola.filter((l) => l && l.path).map((l) => relDe(l.path)).filter(Boolean));
-  const deMain = entradosPorMain(repo, baseSha, sinDeclarar.filter((f) => !previos.includes(f) && !tocadosPorConsola.has(f)));
+  const deMain = entradosPorMain(repo, baseSha, sinDeclarar.filter((f) => !previos.includes(f) && !tocadosPorConsola.has(f)), avisos);
   if (deMain.length) avisos.push(`entró por main después del arranque, igual que en origin/main y sin tocar por la ejecución (no cuenta): ${deMain.join(', ')}`);
   const sobra = sinDeclarar.filter((f) => !previos.includes(f) && !deMain.includes(f)).sort();
   return { medido: true, motivo: null, sobra, previos, borrados, avisos };
@@ -189,13 +189,27 @@ function computeUndeclared({ repo, baseSha, storyPath, startedAt = null, registr
  * main: una tanda que sale de main después de que otra story entró, o que pone su rama al día con main, ve en el diff
  * contra su arranque los archivos que trajo main. Cuenta como de main sólo si main lo cambió después del arranque (el
  * diff entre el ancestro común y `origin/main`: incluye lo que entró como resolución de un merge, que el log no muestra)
- * y quedó igual que en `origin/main`: el mismo blob, o borrado en los dos. Sin `origin/main`, o si git no contesta, no
- * se descuenta nada: se sigue contando.
+ * y quedó igual que en `origin/main`: el mismo blob, o borrado en los dos. Lo que tocó un commit creado por la ejecución
+ * no se descuenta aunque esté en main. Sin `origin/main`, o si git no contesta, no se descuenta nada: se sigue contando.
  */
-function entradosPorMain(repo, baseSha, candidatos) {
+function entradosPorMain(repo, baseSha, candidatos, avisos = []) {
   if (!candidatos.length) return [];
   const MAIN = 'refs/remotes/origin/main';
   if (git(repo, ['rev-parse', '--verify', '--quiet', MAIN]).error) return [];
+  // Lo que commiteó la propia ejecución no entró por main aunque main ya lo tenga: su rama ya mezclada, o la ejecución
+  // trabajando sobre la rama que se usa de troncal. Sin saber qué commiteó, no se descuenta nada.
+  const propios = require('./touched-files.js').ownCommitsSince(repo, baseSha);
+  if (propios.error) {
+    avisos.push(`no descuento nada de main: ${propios.error}`);
+    return [];
+  }
+  if (propios.shas.length) {
+    const t = git(repo, ['log', '--no-walk=unsorted', '--no-renames', '--relative', '--name-only', '--format=', ...propios.shas, '--']);
+    if (t.error) return [];
+    const suyos = new Set(lineas(t.out).map(toPosix));
+    candidatos = candidatos.filter((f) => !suyos.has(f));
+    if (!candidatos.length) return [];
+  }
   const d = git(repo, ['diff', '--name-only', '--no-renames', '--relative', `${baseSha}...${MAIN}`, '--']);
   if (d.error) return [];
   const enMain = new Set(lineas(d.out).map(toPosix));

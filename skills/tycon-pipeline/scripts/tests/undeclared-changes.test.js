@@ -282,15 +282,28 @@ test('T35 Cierre_RepoEnUnaSubcarpeta_YFileListConSubtitulos', () => {
 // Una tanda que sale de main después de que otra story entró: el diff contra el arranque de la tanda anterior trae los
 // archivos de esa story. Se descuenta un archivo sólo si las tres cosas son ciertas: su contenido es el de origin/main,
 // entró a main después del arranque, y la ejecución no lo tocó nunca. Si falta cualquiera, sigue contando.
+// Main avanza en otra copia, como en la plataforma, y la ejecución lo trae con un fast-forward, como un pull. Lo que se
+// commitea en la copia de la ejecución es de la ejecución: main no se puede simular ahí. `cambiar(otra)` trabaja sobre
+// la otra copia.
+function mainAvanza(c, mensaje, cambiar) {
+  const otra = fs.mkdtempSync(path.join(c.home, 'otra-'));
+  git(c.home, 'clone', '-q', c.repo, otra);
+  cambiar(otra);
+  git(otra, 'add', '-A');
+  git(otra, 'commit', '-q', '-m', mensaje);
+  git(c.repo, 'fetch', '-q', otra, 'HEAD');
+  git(c.repo, 'update-ref', 'refs/remotes/origin/main', 'FETCH_HEAD');
+  git(c.repo, 'merge', '-q', '--ff-only', 'FETCH_HEAD');
+}
+
 function conMainAdelante() {
   const c = corral({ modificar: ['src/a.ts'] });
   // otra story entra a main después del arranque: un archivo nuevo y uno cambiado
-  fs.mkdirSync(path.join(c.repo, 'otra'), { recursive: true });
-  fs.writeFileSync(path.join(c.repo, 'otra', 'vigilante.js'), 'module.exports = 1;\n');
-  fs.writeFileSync(path.join(c.repo, 'package.json'), '{"name":"x","otra":true}\n');
-  git(c.repo, 'add', '-A');
-  git(c.repo, 'commit', '-q', '-m', 'merge de otra story');
-  git(c.repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  mainAvanza(c, 'merge de otra story', (otra) => {
+    fs.mkdirSync(path.join(otra, 'otra'), { recursive: true });
+    fs.writeFileSync(path.join(otra, 'otra', 'vigilante.js'), 'module.exports = 1;\n');
+    fs.writeFileSync(path.join(otra, 'package.json'), '{"name":"x","otra":true}\n');
+  });
   // y la tanda trabaja encima
   fs.writeFileSync(path.join(c.repo, 'src', 'a.ts'), 'export const a = 2;\n');
   return c;
@@ -345,22 +358,114 @@ test('T34 Cierre_IgualAMainPeroSinEntrarDespuesDelArranque_Sobra @story-8.115 @a
 test('T35 Cierre_LoQueEntroPorUnMergeDeMain_NoSobra', () => {
   const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
   const c = corral({ modificar: ['src/a.ts'] });
-  // main: otra rama entra con un merge, y la resolución agrega un archivo que no viene de ningún commit de las ramas
-  git(c.repo, 'checkout', '-q', '-b', 'lado');
-  fs.writeFileSync(path.join(c.repo, 'lado.js'), 'module.exports = 1;\n');
-  git(c.repo, 'add', '-A'); git(c.repo, 'commit', '-q', '-m', 'lado');
-  git(c.repo, 'checkout', '-q', '-b', 'principal', c.baseSha);
-  fs.writeFileSync(path.join(c.repo, 'principal.js'), 'module.exports = 2;\n');
-  git(c.repo, 'add', '-A'); git(c.repo, 'commit', '-q', '-m', 'principal');
-  git(c.repo, 'merge', '-q', '--no-ff', '--no-commit', 'lado');
-  fs.writeFileSync(path.join(c.repo, 'resolucion.js'), 'module.exports = 3;\n');
-  git(c.repo, 'add', '-A'); git(c.repo, 'commit', '-q', '-m', 'merge de lado');
-  git(c.repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  // main, en otra copia: otra rama entra con un merge, y la resolución agrega un archivo que no viene de ningún commit
+  // de las ramas
+  const otra = fs.mkdtempSync(path.join(c.home, 'otra-'));
+  git(c.home, 'clone', '-q', c.repo, otra);
+  git(otra, 'checkout', '-q', '-b', 'lado');
+  fs.writeFileSync(path.join(otra, 'lado.js'), 'module.exports = 1;\n');
+  git(otra, 'add', '-A'); git(otra, 'commit', '-q', '-m', 'lado');
+  git(otra, 'checkout', '-q', '-b', 'principal', c.baseSha);
+  fs.writeFileSync(path.join(otra, 'principal.js'), 'module.exports = 2;\n');
+  git(otra, 'add', '-A'); git(otra, 'commit', '-q', '-m', 'principal');
+  git(otra, 'merge', '-q', '--no-ff', '--no-commit', 'lado');
+  fs.writeFileSync(path.join(otra, 'resolucion.js'), 'module.exports = 3;\n');
+  git(otra, 'add', '-A'); git(otra, 'commit', '-q', '-m', 'merge de lado');
+  // la ejecución lo trae con un fast-forward, como un pull
+  git(c.repo, 'fetch', '-q', otra, 'principal');
+  git(c.repo, 'update-ref', 'refs/remotes/origin/main', 'FETCH_HEAD');
+  git(c.repo, 'merge', '-q', '--ff-only', 'FETCH_HEAD');
   fs.writeFileSync(path.join(c.repo, 'src', 'a.ts'), 'export const a = 2;\n');
   const r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, registrados: [path.join(c.repo, 'src', 'a.ts')] });
   assert.equal(r.medido, true);
   assert.deepEqual(r.sobra, [], JSON.stringify(r));
   assert.match(r.avisos.join('\n'), /entró por main.*resolucion\.js/s, 'lo descontado se dice');
+  fs.rmSync(c.home, { recursive: true, force: true });
+});
+
+// Lo que commiteó la propia ejecución no entró «por main» aunque main ya lo tenga (A381): la ejecución trabaja sobre la
+// misma rama que se usa de troncal y empuja, o su rama ya se mezcló en main. La topología no lo distingue de un pull: lo
+// distingue que el commit se hizo en esta copia.
+test('T34 Cierre_LoCommiteadoPorLaEjecucionYaEnLaTroncal_Sobra @A381', () => {
+  // 🔴 rojo si: se descuenta todo lo que la troncal cambió desde el arranque → lo que la ejecución commiteó y empujó a
+  //    la troncal sale «entró por main» y un archivo escrito por un comando, sin declarar, cierra en verde.
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const c = corral({ modificar: ['src/a.ts'] });
+  fs.writeFileSync(path.join(c.repo, 'src', 'a.ts'), 'export const a = 2;\n');
+  fs.writeFileSync(path.join(c.repo, 'generado.js'), 'module.exports = 3;\n');
+  git(c.repo, 'add', '-A'); git(c.repo, 'commit', '-q', '-m', 'la ejecución, sobre la troncal');
+  git(c.repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const registrados = [path.join(c.repo, 'src', 'a.ts')];
+  const r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, registrados });
+  assert.deepEqual(r.sobra, ['generado.js'], `sobre la troncal: ${JSON.stringify(r)}`);
+  // su rama, mezclada en main por un merge que se hizo en otro lado (la plataforma): tampoco entró por main
+  const d = corral({ modificar: ['src/a.ts'] });
+  git(d.repo, 'checkout', '-q', '-b', 'story/9.9');
+  fs.writeFileSync(path.join(d.repo, 'src', 'a.ts'), 'export const a = 2;\n');
+  fs.writeFileSync(path.join(d.repo, 'generado.js'), 'module.exports = 3;\n');
+  git(d.repo, 'add', '-A'); git(d.repo, 'commit', '-q', '-m', 'la ejecución, en su rama');
+  const fusion = git(d.repo, 'commit-tree', 'HEAD^{tree}', '-p', d.baseSha, '-p', 'HEAD', '-m', 'Merge pull request #1');
+  git(d.repo, 'update-ref', 'refs/remotes/origin/main', fusion);
+  const r2 = uc.computeUndeclared({ repo: d.repo, baseSha: d.baseSha, storyPath: d.storyPath, registrados: [path.join(d.repo, 'src', 'a.ts')] });
+  assert.deepEqual(r2.sobra, ['generado.js'], `rama mezclada: ${JSON.stringify(r2)}`);
+  fs.rmSync(c.home, { recursive: true, force: true });
+  fs.rmSync(d.home, { recursive: true, force: true });
+});
+
+// La ejecución commitea sobre la troncal, main avanzó en otra copia, y se pone al día reescribiendo sus commits encima
+// de main antes de empujar: git anota cada paso con el comando entero, y tras un choque con otro verbo.
+function sobreLaTroncalConMainAdelante() {
+  const c = corral({ modificar: ['src/a.ts', 'package.json'] });
+  const otra = fs.mkdtempSync(path.join(c.home, 'otra-'));
+  git(c.home, 'clone', '-q', c.repo, otra);
+  fs.writeFileSync(path.join(otra, 'principal.js'), 'module.exports = "main";\n');
+  fs.writeFileSync(path.join(otra, 'package.json'), '{"name":"x","main":true}\n');
+  git(otra, 'add', '-A'); git(otra, 'commit', '-q', '-m', 'main avanza');
+  fs.writeFileSync(path.join(c.repo, 'src', 'a.ts'), 'export const a = 2;\n');
+  fs.writeFileSync(path.join(c.repo, 'generado.js'), 'module.exports = 3;\n');
+  git(c.repo, 'add', '-A'); git(c.repo, 'commit', '-q', '-m', 'la ejecución, sobre la troncal');
+  return { ...c, otra, rama: git(otra, 'symbolic-ref', '--short', 'HEAD') };
+}
+
+test('T34 Cierre_LoDeLaEjecucionTrasPonerseAlDia_Sobra @A381', () => {
+  // 🔴 rojo si: se reconoce como creado sólo una lista de verbos → `pull -q --rebase <remoto> <rama> (pick)` o
+  //    `(continue)` no figuran, lo de la ejecución se toma como traído y el archivo sin declarar cierra en verde.
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  // sin choque: el pull con sus argumentos (el package.json de la ejecución no cambia, así que no choca)
+  const c = sobreLaTroncalConMainAdelante();
+  git(c.repo, 'checkout', '-q', c.baseSha, '--', 'package.json');
+  git(c.repo, 'commit', '-q', '--amend', '--no-edit', '-a');
+  git(c.repo, 'pull', '-q', '--rebase', c.otra, c.rama);
+  git(c.repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const registrados = (x) => [path.join(x.repo, 'src', 'a.ts')];
+  const r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, registrados: registrados(c) });
+  assert.deepEqual(r.sobra, ['generado.js'], `tras el pull: ${JSON.stringify(r)}`);
+  assert.match(r.avisos.join('\n'), /entró por main.*principal\.js/s, 'lo de main se sigue descontando');
+  // con choque: la ejecución lo resuelve y sigue
+  const d = sobreLaTroncalConMainAdelante();
+  fs.writeFileSync(path.join(d.repo, 'package.json'), '{"name":"x","ejecucion":true}\n');
+  git(d.repo, 'commit', '-q', '--amend', '--no-edit', '-a');
+  git(d.repo, 'fetch', '-q', d.otra, d.rama);
+  const choque = spawnSync('git', ['-C', d.repo, 'rebase', 'FETCH_HEAD'], { encoding: 'utf8', env: { ...process.env, ...GIT_ENV } });
+  assert.notEqual(choque.status, 0, 'el laboratorio tiene que chocar');
+  fs.writeFileSync(path.join(d.repo, 'package.json'), '{"name":"x","main":true,"ejecucion":true}\n');
+  git(d.repo, 'add', 'package.json');
+  git(d.repo, '-c', 'core.editor=true', 'rebase', '--continue');
+  git(d.repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  const r2 = uc.computeUndeclared({ repo: d.repo, baseSha: d.baseSha, storyPath: d.storyPath, registrados: registrados(d) });
+  assert.deepEqual(r2.sobra, ['generado.js'], `tras el choque: ${JSON.stringify(r2)}`);
+  fs.rmSync(c.home, { recursive: true, force: true });
+  fs.rmSync(d.home, { recursive: true, force: true });
+});
+
+test('T34 Cierre_SinRegistroDeLaCopia_NoDescuentaNada @A381', () => {
+  // 🔴 rojo si: un registro vencido o apagado se lee como «la ejecución no commiteó nada» → todo lo suyo se descuenta.
+  const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
+  const c = conMainAdelante();
+  git(c.repo, 'reflog', 'expire', '--expire=now', '--all');
+  const r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, registrados: [path.join(c.repo, 'src', 'a.ts')] });
+  assert.deepEqual(r.sobra, ['otra/vigilante.js', 'package.json'], JSON.stringify(r));
+  assert.match(r.avisos.join('\n'), /no descuento nada de main: .*registro/, 'lo dice');
   fs.rmSync(c.home, { recursive: true, force: true });
 });
 
@@ -375,8 +480,7 @@ function conUnArchivoMas() {
 test('T35 Cierre_BorradoQueMainTambienBorro_NoSobra', () => {
   const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
   const c = conUnArchivoMas();
-  git(c.repo, 'rm', '-q', 'viejo.js'); git(c.repo, 'commit', '-q', '-m', 'main borra viejo.js');
-  git(c.repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  mainAvanza(c, 'main borra viejo.js', (otra) => git(otra, 'rm', '-q', 'viejo.js'));
   fs.writeFileSync(path.join(c.repo, 'src', 'a.ts'), 'export const a = 2;\n');
   const r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath, registrados: [path.join(c.repo, 'src', 'a.ts')] });
   assert.deepEqual(r.sobra, [], JSON.stringify(r));
@@ -387,9 +491,7 @@ test('T34 Cierre_BorradoPorLaEjecucionQueMainConserva_Sobra', () => {
   const uc = require(path.join(SCRIPTS, 'lib', 'undeclared-changes.js'));
   const c = conUnArchivoMas();
   // main avanza con otra cosa y conserva viejo.js; la ejecución lo borra sin declararlo
-  fs.writeFileSync(path.join(c.repo, 'otro.js'), 'module.exports = 4;\n');
-  git(c.repo, 'add', '-A'); git(c.repo, 'commit', '-q', '-m', 'main sigue');
-  git(c.repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD');
+  mainAvanza(c, 'main sigue', (otra) => fs.writeFileSync(path.join(otra, 'otro.js'), 'module.exports = 4;\n'));
   fs.rmSync(path.join(c.repo, 'viejo.js'));
   const r = uc.computeUndeclared({ repo: c.repo, baseSha: c.baseSha, storyPath: c.storyPath });
   assert.deepEqual(r.sobra, ['viejo.js'], JSON.stringify(r));
