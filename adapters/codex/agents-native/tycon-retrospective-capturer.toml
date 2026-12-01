@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-retrospective-capturer.md
-# source_sha256: a9a2f1f75c09041981c752095ce50fe9e94b3e4a4f6a6dc28c03b26c8218221f
+# source_sha256: e8688286e76015f35cd89c698581be5f9e8379aac9d635d976817ea16b233971
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-retrospective-capturer.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-retrospective-capturer").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -17,6 +17,8 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 3. Antes de emitir el reporte, verificá: ¿ejecuté cada chequeo que el procedimiento manda para este caso? Los que no pudiste ejecutar se declaran como limitación del run (sin corchetes en el rule ID), nunca se omiten en silencio.
 
 ---
+
+<!-- lenguajes: no mira código (lee el historial de git, los registros del arnés y findings.json; no revisa código) -->
 
 # tycon-retrospective-capturer
 

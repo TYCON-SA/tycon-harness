@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-signed-scope-audit.md
-# source_sha256: 4e1908079c98e22177e6e536862c0cf7493cbe920950047aa6824df1b8ced46e
+# source_sha256: 7b03a2fe9577bcd5ec3c09b5682a61e29530531c4c575d88a8309dbf61b5276c
 # Se despliega como $CODEX_HOME/tycon-signed-scope-audit.config.toml y se invoca: codex exec -p tycon-signed-scope-audit
 # ⚠️ codex exec se cuelga para siempre si le queda stdin abierto: invocarlo SIEMPRE con < /dev/null
 
@@ -15,6 +15,8 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 3. Antes de emitir el reporte, verificá: ¿ejecuté cada chequeo que el procedimiento manda para este caso? Los que no pudiste ejecutar se declaran como limitación del run (sin corchetes en el rule ID), nunca se omiten en silencio.
 
 ---
+
+<!-- lenguajes: no mira código (cruza el plan de sprints con la propuesta firmada; lee texto, no código) -->
 
 # tycon-signed-scope-audit — Auditor periódico de signed scope
 

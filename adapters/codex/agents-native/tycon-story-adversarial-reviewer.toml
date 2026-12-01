@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-story-adversarial-reviewer.md
-# source_sha256: 18981fbece28890d65d965790274faa4129e976860c64cc7a540b002f7c760a6
+# source_sha256: a917d3bfef910d54ad148e6bc5efbfcae5543e043f4288d027f5d5624501cfef
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-story-adversarial-reviewer.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-story-adversarial-reviewer").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
@@ -18,6 +18,8 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 3. Antes de emitir el reporte, verificá: ¿ejecuté cada chequeo que el procedimiento manda para este caso? Los que no pudiste ejecutar se declaran como limitación del run (sin corchetes en el rule ID), nunca se omiten en silencio.
 
 ---
+
+<!-- lenguajes: no mira código (revisa la historia antes de programar; busca en el repo por nombre lo que la historia da por existente, en cualquier lenguaje) -->
 
 # tycon-story-adversarial-reviewer
 

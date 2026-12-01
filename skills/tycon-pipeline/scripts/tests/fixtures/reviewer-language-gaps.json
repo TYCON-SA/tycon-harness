@@ -13,19 +13,7 @@
     "tycon-plugin-tests-coverage": [
       "sin declarar"
     ],
-    "tycon-retrospective-capturer": [
-      "sin declarar"
-    ],
-    "tycon-signed-scope-audit": [
-      "sin declarar"
-    ],
     "tycon-spec-first-checker": [
-      "sin declarar"
-    ],
-    "tycon-story-adversarial-reviewer": [
-      "sin declarar"
-    ],
-    "tycon-story-validator": [
       "sin declarar"
     ]
   }

@@ -5,6 +5,7 @@ model: sonnet
 description: Revisa una story ya validada antes de programar, buscando lo que el validador no ve. Lo lanza tycon-create-story al cerrarla, o «Validar la historia» del pipeline si no tiene constancia vigente.
 omitClaudeMd: true
 ---
+<!-- lenguajes: no mira código (revisa la historia antes de programar; busca en el repo por nombre lo que la historia da por existente, en cualquier lenguaje) -->
 
 # tycon-story-adversarial-reviewer
 
