@@ -1,9 +1,9 @@
 {
   "agent": "tycon-dod-runtime-checker",
   "file": "agents/tycon-dod-runtime-checker.md",
-  "hash": "ca699f532428baba2c3534907fb879aa3c339a05",
-  "passed": 12,
-  "total": 12,
+  "hash": "52d3f907b931b2d61498b989457450ae515a7fc1",
+  "passed": 16,
+  "total": 16,
   "score": 1,
   "baseline": {
     "passed": 4,
@@ -23,6 +23,10 @@
     "tycon-dod-runtime-checker::dodrt-c10-sembrar-el-given-no-se-marca": true,
     "tycon-dod-runtime-checker::dodrt-w4-expectativa-vacia": true,
     "tycon-dod-runtime-checker::dodrt-c5-smoke-driven-parcial": true,
-    "tycon-dod-runtime-checker::dodrt-c8-accion-solo-mirada": true
+    "tycon-dod-runtime-checker::dodrt-c8-accion-solo-mirada": true,
+    "tycon-dod-runtime-checker::dodrt-c3-transaccion-python-sin-rollback-test": true,
+    "tycon-dod-runtime-checker::dodrt-c3-transaccion-go-sin-rollback-test": true,
+    "tycon-dod-runtime-checker::dodrt-c3-transaccion-bash-sin-prueba": true,
+    "tycon-dod-runtime-checker::dodrt-c1-worker-celery-sin-smoke": true
   }
 }

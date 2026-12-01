@@ -130,6 +130,55 @@ else
     no "T3b exits js-que-nombra/prosa-entre-citas/tilde/subcarpeta/archivo-grande=$y1/$y2/$y3/$y4/$y5 · motivo-falso-grande=$([ "$w5" = "0" ] && echo si || echo no) · repo-compañero=$y6"
   fi
 
+  # ── T3c — DodCheckerNeeded_WorkerEnCadaLenguaje (A238) ─────────────────────────────────────────
+  # 🔴 Si el disparo «toca un worker» sólo mira .NET, un proceso de fondo de Python, Node, Go, Java, Kotlin o Rust
+  #    sale «no invocar» y nadie verifica en vivo su ciclo de vida. Cada lenguaje busca SUS señales en SUS archivos:
+  #    una prueba con la señal no cuenta, y un .js que nombra la señal de Python tampoco.
+  t3c_mal=""
+  t3c(){ # $1 nombre · $2 ruta · $3 contenido · $4 exit esperado (0 invoca, 3 no)
+    local R="$TMP/t3c-$1" B s
+    B="$(repo "$R")"; mkdir -p "$(dirname "$R/$2")"; printf '%b' "$3" > "$R/$2"
+    s=$(helper dod-checker-needed --story "$R/specs/story-9.9.md" --repo "$R" --base "$B")
+    if [ "$s" != "$4" ]; then t3c_mal="$t3c_mal $1=$s"; return; fi
+    if [ "$4" = "0" ] && ! grep -q "$2" "$TMP/out"; then t3c_mal="$t3c_mal $1=sin-la-ruta"; fi
+  }
+  t3c celery      app/tareas.py          'from celery import shared_task\n\n@shared_task\ndef cobrar():\n    pass\n' 0
+  t3c apscheduler app/agenda.py          'from apscheduler.schedulers.background import BackgroundScheduler\nagenda = BackgroundScheduler()\n' 0
+  t3c bullmq      src/cola.ts            "import { Worker } from 'bullmq';\nnew Worker('cobros', async () => {});\n" 0
+  t3c nodecron    src/agenda.js          "const cron = require('node-cron');\ncron.schedule('* * * * *', () => {});\n" 0
+  t3c gocron      internal/agenda.go     'package agenda\n\nimport "github.com/robfig/cron/v3"\n\nfunc Arrancar() { c := cron.New(); c.Start() }\n' 0
+  t3c goticker    internal/latido.go     'package latido\n\nimport "time"\n\nfunc Latir() {\n\tt := time.NewTicker(time.Minute)\n\tfor range t.C {\n\t}\n}\n' 0
+  t3c spring      src/main/java/Cobros.java 'class Cobros {\n  @Scheduled(fixedRate = 60000)\n  void cobrar() {}\n}\n' 0
+  t3c kotlin      src/main/kotlin/Cola.kt 'class Cola {\n  @KafkaListener(topics = ["cobros"])\n  fun recibir(m: String) {}\n}\n' 0
+  t3c tokio       src/latido.rs          'pub async fn latir() {\n    let mut t = tokio::time::interval(std::time::Duration::from_secs(60));\n    loop { t.tick().await; }\n}\n' 0
+  # formas que también son un worker (lo que vio Fable): la forma corta de tokio, NestJS, asynq, dramatiq, .pyw
+  t3c tokio-corto src/pulso.rs           'use tokio::time;\n\npub async fn latir() {\n    let mut t = time::interval(std::time::Duration::from_secs(60));\n    loop { t.tick().await; }\n}\n' 0
+  t3c nest-cron   src/cobros.service.ts  "import { Cron } from '@nestjs/schedule';\n\nexport class Cobros {\n  @Cron('0 * * * *')\n  cobrar() {}\n}\n" 0
+  t3c asynq       internal/cola.go       'package cola\n\nimport "github.com/hibiken/asynq"\n\nfunc Servir() { srv := asynq.NewServer(asynq.RedisClientOpt{}, asynq.Config{}); _ = srv }\n' 0
+  t3c dramatiq    app/actores.py         'import dramatiq\n\n@dramatiq.actor\ndef cobrar():\n    pass\n' 0
+  t3c pyw         app/servicio.pyw       'from celery import shared_task\n\n@shared_task\ndef cobrar():\n    pass\n' 0
+  # no son un worker: la señal dentro de una prueba, y un .js que la NOMBRA (el propio arnés)
+  t3c prueba-py   tests/test_tareas.py   'from celery import shared_task\n\n@shared_task\ndef falsa():\n    pass\n' 3
+  t3c js-nombra   src/senales.js         "// busca @shared_task, @Scheduled y tokio::time::interval\nconst S = /shared_task/;\n" 3
+  # no son un worker (lo que vio Fable): una espera con tope, una anotación en un comentario, encolar sin consumir,
+  # un import sólo de tipos, una tarea de invoke, y un módulo propio que se llama agenda
+  t3c go-espera   internal/espera.go     'package espera\n\nimport "time"\n\nfunc Esperar(listo func() bool) bool {\n\tt := time.NewTicker(time.Second)\n\tdefer t.Stop()\n\tfor i := 0; i < 5; i++ {\n\t\tif listo() {\n\t\t\treturn true\n\t\t}\n\t\t<-t.C\n\t}\n\treturn false\n}\n' 3
+  t3c java-coment src/main/java/Notas.java 'class Notas {\n  // antes era @Scheduled(fixedRate = 60000): ahora lo llama la API\n  void cobrar() {}\n}\n' 3
+  t3c bull-encola src/encolar.ts         "import { Queue } from 'bullmq';\nexport const cola = new Queue('cobros');\n" 3
+  t3c bull-tipos  src/tipos.ts           "import type { Job } from 'bullmq';\nexport type Cobro = Job<{ id: number }>;\n" 3
+  t3c invoke      tasks.py               'from invoke import task\n\n@task\ndef compilar(c):\n    c.run("make")\n' 3
+  t3c agenda-prop src/agenda.js          "const { listar } = require('./agenda');\nmodule.exports = { listar };\n" 3
+  # un repo que vive dentro de una carpeta tests/: el worker se mira igual (antes reventaba y decía «no pude leer»)
+  R="$TMP/tests/t3c-bajo-tests"; mkdir -p "$TMP/tests"; B="$(repo "$R")"; mkdir -p "$R/app"
+  printf 'from celery import shared_task\n\n@shared_task\ndef cobrar():\n    pass\n' > "$R/app/tareas.py"
+  s=$(helper dod-checker-needed --story "$R/specs/story-9.9.md" --repo "$R" --base "$B")
+  if [ "$s" != "0" ] || grep -q 'no pude leer' "$TMP/out" || ! grep -q 'app/tareas.py' "$TMP/out"; then t3c_mal="$t3c_mal bajo-tests=$s"; fi
+  if [ -z "$t3c_mal" ]; then
+    ok "T3c worker de Python, Node, Go, Java, Kotlin y Rust→invoca con su ruta · la señal en una prueba o nombrada en un .js→no invoca"
+  else
+    no "T3c lo que no salió como debía:$t3c_mal"
+  fi
+
   # ── T4 — DeferralsOpen_TagsVivosYTandasAbiertas ─────────────────────────────────────────────────
   # 🔴 Si el subcomando no existe, el caso sale rojo.
   R="$TMP/t4a"; repo "$R" >/dev/null

@@ -190,6 +190,44 @@ const DISPAROS = {
   },
 };
 
+// Los revisores que no están en el set de revisores: los decide el pipeline aparte. Para un lenguaje, true si el
+// pipeline lo lanza con un cambio de ese lenguaje, como lo decide de verdad (null si no hay forma de armarlo). No tienen
+// «otra vuelta»: corren una vez, en su paso.
+const { execFileSync } = require('child_process');
+const WORKER_DE = {
+  csharp: 'public class Cobros : BackgroundService { }\n',
+  typescript: "import { Worker } from 'bullmq';\nnew Worker('cobros', async () => {});\n",
+  python: 'from celery import shared_task\n\n@shared_task\ndef cobrar():\n    pass\n',
+  go: 'package cobros\n\nimport "time"\n\nfunc Latir() {\n\tt := time.NewTicker(time.Minute)\n\tfor range t.C {\n\t}\n}\n',
+  'java-kotlin': 'class Cobros {\n  @Scheduled(fixedRate = 60000)\n  void cobrar() {}\n}\n',
+  rust: 'pub async fn latir() {\n    let mut t = tokio::time::interval(std::time::Duration::from_secs(60));\n    loop { t.tick().await; }\n}\n',
+};
+const LANZADORES = {
+  // el checker de la DoD: un worker del lenguaje en el diff lo lanza. En bash no hay forma de worker que no confunda
+  // un servicio con un bucle de reintentos: lo lanza una tanda en curso, que vale para cualquier lenguaje.
+  'tycon-dod-runtime-checker': (l) => {
+    const s = l.samples.find((x) => !cf().isTestFile(x) && !cf().isE2eSpec(x));
+    if (!s) return null;
+    const enBash = l.id === 'bash';
+    if (!enBash && !WORKER_DE[l.id]) return null;
+    const historia = ['---', 'story: "9.9"', 'status: in-progress', ...(enBash ? ['pipelines:', '  - name: A', '    status: in-progress'] : []),
+      '---', '# Story 9.9', '', '## Acceptance Criteria', '', '1. **Given** un pedido **Then** se guarda', ''].join('\n');
+    const repo = repoCon({ [HISTORIA_REL]: historia });
+    // fecha fija y sin mantenimiento automático: el commit de juguete no cambia entre corridas ni deja procesos
+    const env = { ...process.env, GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+    const g = (...a) => execFileSync('git', ['-C', repo, '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    g('init', '-q'); g('add', '-A'); g('-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', 'commit', '-q', '-m', 'base');
+    const base = g('rev-parse', 'HEAD');
+    fs.mkdirSync(path.dirname(path.join(repo, s)), { recursive: true });
+    fs.writeFileSync(path.join(repo, s), enBash ? 'echo x\n' : WORKER_DE[l.id]);
+    const { computeDodCheckerNeeded } = require(path.join(SCRIPTS, 'lib', 'pipeline-findings.js'));
+    const r = computeDodCheckerNeeded({ story: path.join(repo, HISTORIA_REL), repo, base }, { leerMarcador: () => ({ marker: null, error: null }) });
+    // en bash lo lanza la tanda y no mide el lenguaje (dicho arriba); en los demás, que haya visto el worker: invocar
+    // por duda (un archivo que no pudo leer) también daría `invoca`
+    return enBash ? r.invoca === true : (r.invoca === true && r.preguntas.worker && r.preguntas.worker.respuesta === true);
+  },
+};
+
 /** Los faltantes de cada revisor del núcleo: `{ revisor: ['rust', 'go (disparo)', 'sin declarar', …] }`. */
 function faltantes() {
   const { TESTED_LANGUAGES } = cf();
@@ -221,6 +259,10 @@ function faltantes() {
     for (const l of TESTED_LANGUAGES) {
       if (sinAplicar.includes(l.id)) continue;
       if (!cubiertos.includes(l.id)) { falta.push(l.id); continue; }
+      if (LANZADORES[nombre]) {
+        if (LANZADORES[nombre](l) !== true) falta.push(`${l.id} (disparo)`);
+        continue;
+      }
       const armar = DISPAROS[nombre];
       if (!armar) { falta.push(`${l.id} (disparo sin medir)`); continue; }
       const armado = armar(l);
