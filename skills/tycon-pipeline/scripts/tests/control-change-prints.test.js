@@ -355,6 +355,46 @@ test('T28 RemoteAddOrigin_FrenaSoloSiYaHayOrigin_YSacarOriginFrena', () => {
   }
 });
 
+// 🔴 Falla con: frenar el laboratorio que arma un repo de juguete en una carpeta que nombra una variable
+//    (`( cd "$LAB" && git init -q . && git remote add origin … )`, como install-guard.test.sh), porque sin poder
+//    resolver la carpeta se miraba el origin del repo de la sesión. Sigue frenando: sin el `git init` justo antes, con
+//    otro `cd` en el medio, con `-C`, y todo `set-url` (cambia un origin que existe, y la variable puede ser el repo real)
+test('T28c RemoteAddOrigin_RepoDeJugueteDelMismoTramo_Pasa', () => {
+  const c = corral();
+  const ORIGIN = /apunta origin/;
+  const URL = 'https://dev.azure.com/lab-org/repo/_git/repo';
+  const mal = [];
+  // un guion que arma el laboratorio, como install-guard.test.sh: el freno lo lee al correrlo con bash
+  fs.writeFileSync(path.join(c.repo, 'lab-juguete.sh'), ['#!/usr/bin/env bash',
+    `( cd "$FALSO" && git init -q . && git remote add origin "${URL}" ) >/dev/null 2>&1`,
+    ''].join('\n'));
+  fs.writeFileSync(path.join(c.repo, 'lab-set-url.sh'), ['#!/usr/bin/env bash',
+    `( cd "$FALSO" && git init -q . && git remote add origin "${URL}" ) >/dev/null 2>&1`,
+    `( cd "$FALSO" && git remote set-url origin "${URL}2" )`, ''].join('\n'));
+  for (const cmd of [`( cd "$LAB_T19" && git init -q . && git remote add origin "${URL}" )`,
+    `cd "$LAB" && git init -q && git remote add origin ${URL}`, `git init -q "$LAB" && git -C "$LAB" remote add origin ${URL}`,
+    `printf '%s\\n' 'git remote add origin ${URL}' >> lista.txt`,
+    // la forma que usa install-guard.test.sh para cambiar el origin de su repo de juguete: lo rehace
+    `( rm -rf "$FALSO/.git" && cd "$FALSO" && git init -q . && git remote add origin ${URL}2 ) >/dev/null 2>&1`,
+    'bash lab-juguete.sh']) {
+    const r = c.correr(cmd, c.repo);
+    if (r && r.block && ORIGIN.test(r.block)) mal.push(`repo de juguete, pasa: ${cmd}`);
+  }
+  for (const cmd of [`( cd "$LAB" && git remote add origin ${URL} )`, `git init -q "$LAB" && git remote add origin ${URL}`,
+    `cd "$LAB" && git init -q && cd - && git remote add origin ${URL}`, `git init -q && git remote add origin ${URL}`,
+    `( cd "$OTRO" && git remote set-url origin ${URL} )`, `git remote set-url origin ${URL}`,
+    // set-url cambia un origin que existe: frena aunque el mismo comando haya iniciado esa carpeta
+    `( cd "$FALSO" && git init -q . && git remote add origin ${URL} ); ( cd "$FALSO" && git remote set-url origin ${URL}2 )`,
+    `cd "$LAB" && git init -q && git remote set-url origin ${URL}`, `cd "$LAB"; git init -q; git remote set-url origin ${URL}`,
+    // una carpeta escrita, sin variable, se resuelve: la mira `yaHayOrigin`, no esta excepción
+    `cd . && git init -q && git remote add origin ${URL}`, `cd "$LAB" && git init -q && git -C . remote add origin ${URL}`,
+    'bash lab-set-url.sh']) {
+    const r = c.correr(cmd, c.repo);
+    if (!(r && r.block && ORIGIN.test(r.block))) mal.push(`sin un repo nuevo en esa carpeta, frena: ${cmd}`);
+  }
+  assert.deepStrictEqual(mal, []);
+});
+
 // 🔴 Falla con: mirar si el tramo nombra `remote.origin.url` (o fetch, o pushurl) antes de mirar si `git config` sólo
 //    lee. `git config --get remote.origin.url` no cambia a dónde apunta origin, y frenaba igual que el que lo cambia.
 test('T28b GitConfigQueSoloLeeOrigin_Pasa_YElQueLoCambiaFrena', () => {

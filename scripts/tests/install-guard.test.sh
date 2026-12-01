@@ -617,7 +617,7 @@ SH
     inst6 0 >"$TMP/o6" 2>&1; rc=$?   # sin persona: con el mismo origen no hay nada que confirmar (una actualización no pregunta)
     if [ "$rc" -eq 0 ] && [ "$(shasum "$FIJADO6" | cut -d' ' -f1)" = "$antes6" ]; then ok "T19l · la segunda instalación con el mismo origen no pregunta nada ni re-escribe lo fijado"
     else no "T19l · mismo origen: preguntó, falló o re-escribió lo fijado (rc=$rc): $(tail -1 "$TMP/o6")"; fi
-    ( cd "$FALSO" && git remote set-url origin "https://dos@dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" )
+    ( rm -rf "$FALSO/.git" && cd "$FALSO" && git init -q . && git remote add origin "https://dos@dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1
     inst6 1 >"$TMP/o6" 2>&1; rc=$?
     if [ "$rc" -ne 0 ] && grep -q "NO es el que se instaló" "$TMP/o6" && grep -q "uno@" "$TMP/o6" && grep -q "dos@" "$TMP/o6"; then ok "T19l · el remoto cambió (misma organización): se niega y nombra el fijado y el nuevo"
     else no "T19l · con el remoto cambiado instaló igual o no lo dijo (rc=$rc): $(tail -1 "$TMP/o6")"; fi
@@ -650,11 +650,11 @@ SH
 
     # T19o · el host del remoto se compara ENTERO: un remoto ajeno que sólo lleva «dev.azure.com/<org>» adentro de la ruta
     #        no es el del equipo (un glob `*dev.azure.com/` lo dejaría pasar)
-    ( cd "$FALSO" && git remote set-url origin "https://ajeno.example/dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" )
+    ( rm -rf "$FALSO/.git" && cd "$FALSO" && git init -q . && git remote add origin "https://ajeno.example/dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1
     inst6 1 --change-origin >"$TMP/o6" 2>&1; rc=$?
     if [ "$rc" -ne 0 ] && grep -q "no es el del equipo" "$TMP/o6"; then ok "T19o · un remoto ajeno con «dev.azure.com/<org>» adentro de la ruta se rechaza: el host se compara entero"
     else no "T19o · remoto ajeno con el host adentro de la ruta pasó (rc=$rc): $(tail -1 "$TMP/o6")"; fi
-    ( cd "$FALSO" && git remote set-url origin "http://dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" )
+    ( rm -rf "$FALSO/.git" && cd "$FALSO" && git init -q . && git remote add origin "http://dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1
     inst6 1 --change-origin >"$TMP/o6" 2>&1; rc=$?
     if [ "$rc" -ne 0 ] && grep -q "no es https" "$TMP/o6"; then ok "T19o · un remoto por http (sin s) se rechaza"
     else no "T19o · remoto por http pasó (rc=$rc): $(tail -1 "$TMP/o6")"; fi
@@ -663,7 +663,7 @@ SH
     #        (con perfil) lo EXIGE —sin él la copia de /opt leería sólo los nombres nuevos, callada—; la copia pública no
     #        lo lleva a propósito (nace con los nombres nuevos y legacy-names.js sin mapa es paso directo), así que sin
     #        perfil y sin mapa instala igual y no deja ningún mapa en /opt
-    ( cd "$FALSO" && git remote set-url origin "https://uno@dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" )
+    ( rm -rf "$FALSO/.git" && cd "$FALSO" && git init -q . && git remote add origin "https://uno@dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1
     MAPA_REL="scripts/lib/renames.json"
     rm -f "$FALSO/$MAPA_REL"
     rm -rf "$TMP/sys6/opt/tycon"; mkdir -p "$TMP/sys6/opt"

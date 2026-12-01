@@ -358,7 +358,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
     const antesDelCorte = !seguros || (seguros.has(t) && !despues.has(t));
     return soloEnElCd && antesDelCorte && deArriba.has(t) && !deAdentro.has(t) && /^git\s+[a-z]/.test(t) ? delCd : bases.carpetas;
   };
-  for (const tramo of todos) for (const raiz of carpetasDe(tramo)) {
+  for (const [iTramo, tramo] of todos.entries()) for (const raiz of carpetasDe(tramo)) {
     base = raiz;
     // sin las redirecciones de lectura con su archivo (`< lista`): no son argumentos de la copia. La carpeta de `env -C`
     // ya está entre las bases: se saca para que lo que corre `env` quede como el comando
@@ -635,7 +635,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       }
     } else if (['git merge', 'git reset', 'git cherry-pick', 'git revert', 'git read-tree', 'git rebase', 'git pull', 'git stash', 'git switch', 'git checkout', 'git branch', 'git update-ref', 'git symbolic-ref', 'git fetch', 'git push', 'git remote', 'git config'].includes(c)) {
       const desde = base;
-      out.push(...constanciasDeOtraRama(c, args, base, constanciaDeGit, { tramo, comando: cmd, anidado: (sub) => constanciasTocadas(sub, desde, stateDir) }).map((p) => `${tramo.trim()} (${p})`));
+      out.push(...constanciasDeOtraRama(c, args, base, constanciaDeGit, { tramo, comando: cmd, previos: todos.slice(0, iTramo), anidado: (sub) => constanciasTocadas(sub, desde, stateDir) }).map((p) => `${tramo.trim()} (${p})`));
     } else if (c === 'git apply' || c === 'git am' || c === 'patch') {
       const textos = [];
       const heredoc = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1/.exec(tramo);
