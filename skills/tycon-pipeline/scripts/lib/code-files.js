@@ -104,6 +104,27 @@ function isTestFile(f) {
   return false;
 }
 
+// las carpetas donde vive lo que prueba aunque el nombre del archivo no lo diga: `tests/`, `__tests__/` y `e2e/` donde
+// estén; `test/` y `playwright/` sólo en la raíz (más adentro son nombres de código: un paquete `test` de Java, una página
+// `test/`, la biblioteca playwright); `src/test/` de Java y los proyectos de prueba de .NET (`*.Tests/`)
+const TEST_DIR_RE = /(?:^|\/)(?:tests|__tests__|e2e)\/|^(?:test|playwright)\/|(?:^|\/)src\/test\/|(?:^|\/)[^/]+\.Tests?\//i;
+/**
+ * El archivo de un hallazgo de revisor, para la métrica de la retrospectiva: `'tests'` (el instrumento que verifica),
+ * `'story_spec'` (la historia o `spec/`) o `'produccion'`. El renglón que el revisor deja pegado (`a.js:67`, `a.js:67:3`,
+ * `x.test.sh#T6`) no cuenta. `story`: la ruta de la historia, si se sabe.
+ */
+function classifyFindingFile(f, { story = null } = {}) {
+  const s = String(f || '').replace(/\\/g, '/').replace(/^(?:\.\/)+/, '').replace(/(?::\d+(?::\d+)?|#[^/]*)$/, '');
+  const st = story ? String(story).replace(/\\/g, '/') : null;
+  // la historia, también con una de las dos rutas absoluta y la otra relativa a la raíz
+  if (st && (s === st || s.endsWith(`/${st}`) || st.endsWith(`/${s}`))) return 'story_spec';
+  // una prueba por el nombre gana a `spec/`: ahí viven las de RSpec (`spec/pedido_spec.rb`)
+  if (isTestFile(s)) return 'tests';
+  if (/(?:^|\/)spec\//.test(s)) return 'story_spec';
+  if (TEST_DIR_RE.test(s)) return 'tests';
+  return 'produccion';
+}
+
 /**
  * Las marcas de prueba salteada, por lenguaje: la única lista. El texto del revisor de lo diferido nombra cada marca
  * (lo compara reviewer-lists.test.js). `exts: null` vale en cualquier archivo de prueba; las demás, sólo en las
@@ -192,4 +213,20 @@ function parseExtensions(value, base = 'stack.code_extensions') {
   return problems.length ? { extra: [], problems } : { extra: value.slice(), problems: [] };
 }
 
-module.exports = { SOURCE_EXTS, CODE_ONLY_EXTS, LANGUAGES, TESTED_LANGUAGES, byLanguage, EXT_RE, isSource, isCode, isTestFile, SKIP_MARKS, SKIP_MARK_RE, GO_SKIP_MARK_RE, mayHaveSkips, hasSkipMark, E2E_SPEC_EXTS, E2E_DIRS, isE2eSpec, parseExtensions, extOf };
+module.exports = { SOURCE_EXTS, CODE_ONLY_EXTS, LANGUAGES, TESTED_LANGUAGES, byLanguage, EXT_RE, isSource, isCode, isTestFile, classifyFindingFile, SKIP_MARKS, SKIP_MARK_RE, GO_SKIP_MARK_RE, mayHaveSkips, hasSkipMark, E2E_SPEC_EXTS, E2E_DIRS, isE2eSpec, parseExtensions, extOf };
+
+// `node code-files.js classify [--story <ruta>] <archivo>…`: un renglón por archivo, `<clase>\t<archivo>`. Lo usa el
+// revisor de retrospectiva para su métrica, así no arma una lista de patrones propia
+if (require.main === module) {
+  const [cmd, ...resto] = process.argv.slice(2);
+  if (cmd !== 'classify') {
+    console.error('uso: node code-files.js classify [--story <ruta>] <archivo>…');
+    process.exit(2);
+  }
+  let story = null;
+  const archivos = [];
+  for (let i = 0; i < resto.length; i++) {
+    if (resto[i] === '--story') { story = resto[i + 1] || null; i++; } else archivos.push(resto[i]);
+  }
+  for (const f of archivos) console.log(`${classifyFindingFile(f, { story })}\t${f}`);
+}
