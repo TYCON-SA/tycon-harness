@@ -17,6 +17,12 @@
       "requiere": []
     },
     {
+      "__nota": "F18, pedido 5b: la puesta a punto de BMAD 7 en un repo (scripts/tools/bmad-repo-setup.js): respuestas fijas, nunca limpieza ni migración, y el camino del arnés en _bmad/custom/ sin pisar lo del equipo.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad-repo-setup.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Toda prueba que lista el árbol entero con git ls-files pasa un tope de salida propio: en el árbol armado de la noche la lista pasa 1 MiB y daba ENOBUFS sin medir nada.",
       "raiz": "arnes",
       "ruta": "tests/tests-ls-files-buffer.test.js",
