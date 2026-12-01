@@ -20,9 +20,10 @@ const SES = 'aaaaaaaa-1111-4111-8111-111111111111';
 const jsonl = (filas) => filas.map((f) => JSON.stringify(f)).join('\n') + '\n';
 
 /** Una medición con la forma de owner-cost.js `medir`. */
-function medicion({ pedidos, totales = {}, sinPedido = { firmas_del_dueno: 0, clicks_del_dueno: 0, mensajes_del_dueno: 0, motivos: {} } }) {
+function medicion({ pedidos, totales = {}, sinPedido = { firmas_del_dueno: 0, clicks_del_dueno: 0, mensajes_del_dueno: 0, motivos: {} }, sinMedir = [], registros = {} }) {
   return {
-    desde: '2026-11-01', hasta: '2026-11-30', pedidos, sin_pedido: sinPedido, repos_sin_medir: [],
+    desde: '2026-11-01', hasta: '2026-11-30', pedidos, sin_pedido: sinPedido, repos_sin_medir: sinMedir,
+    registros: { firmas: { estado: 'ok', malas: 0 }, clicks: { estado: 'ok', malas: 0 }, gates: { estado: 'ok', malas: 0 }, ...registros },
     totales: { pedidos: pedidos.length, pedidos_con_rastro: pedidos.filter((p) => p.con_rastro).length, firmas_del_dueno: 0, clicks_del_dueno: 0, minutos_de_espera: 0, esperas_medidas: 0, esperas_sin_medir: 0, revertidos: 0, ...totales },
   };
 }
@@ -46,7 +47,7 @@ test('CostoDelDueno_FichaConDenominadorYDetalle', () => {
   assert.match(f.detalle, /5 clicks/);
   assert.match(f.detalle, /12,5 minutos de espera \(4 medidas, 2 sin medir\)/);
   assert.match(f.detalle, /1 de 3 revertido/);
-  assert.match(f.detalle, /sin pedido: 3 firmas y 7 clicks/);
+  assert.match(f.detalle, /sin pedido: 3 firmas del dueño y 7 clicks/);
 });
 
 // 🔴 Falla con: una máquina que no trabajó ningún pedido, o sin registro de firmas, publicada como 0 firmas.
@@ -90,4 +91,58 @@ test('CostoDelDueno_MideLosUltimos30DiasDeLaMaquina', (t) => {
   assert.strictEqual(f.estado, 'medido');
   assert.strictEqual(f.valor, 1);
   assert.strictEqual(f.total, 1);
+});
+
+// 🔴 Falla con: repos que no se pudieron leer contados como «ningún pedido entró a main».
+test('CostoDelDueno_NingunRepoLeido_NoMedidoConElMotivo', () => {
+  const f = D.fichaCostoDelDueno(medicion({ pedidos: [], sinMedir: [{ repo: 'acme-app', motivo: 'no encontré origin/main ni main' }] }));
+  assert.strictEqual(f.estado, 'no_medido');
+  assert.match(f.motivo, /no se pudo leer ningún repo/);
+  assert.match(f.motivo, /acme-app \(no encontré origin\/main ni main\)/);
+  assert.doesNotMatch(f.motivo, /ningún pedido entró/);
+});
+
+// 🔴 Falla con: un repo de varios que no se leyó, y la ficha que sale «medido» entera con el denominador corto.
+test('CostoDelDueno_UnRepoSinLeer_MedidoEnParteYLoNombra', () => {
+  const f = D.fichaCostoDelDueno(medicion({ pedidos: [pedido({ firmas_del_dueno: 1 })], sinMedir: [{ repo: 'acme-web', motivo: 'git falló (sin permiso)' }] }));
+  assert.strictEqual(f.estado, 'medido');
+  assert.strictEqual(f.en_parte, true);
+  assert.match(f.detalle, /^medido en parte: falta acme-web \(git falló \(sin permiso\)\)/);
+});
+
+// 🔴 Falla con: sin el registro de clicks, «0 clicks» en lo que no tiene pedido.
+test('CostoDelDueno_SinRegistroDeClicks_NoDiceCeroClicks', () => {
+  const f = D.fichaCostoDelDueno(medicion({
+    pedidos: [pedido({ firmas_del_dueno: 2, clicks_del_dueno: null })],
+    totales: { clicks_del_dueno: null },
+    sinPedido: { firmas_del_dueno: 3, clicks_del_dueno: 0, mensajes_del_dueno: 0, motivos: {} },
+    registros: { clicks: { estado: 'ausente', malas: 0 } },
+  }));
+  assert.strictEqual(f.estado, 'medido');
+  assert.match(f.detalle, /sin pedido: 3 firmas del dueño y clicks sin medir/);
+  assert.doesNotMatch(f.detalle, /0 clicks/);
+});
+
+// 🔴 Falla con: sin gates.log, «ninguno se trabajó desde esta máquina» en vez de decir que no se sabe.
+test('CostoDelDueno_SinGatesLog_NoMedidoPorElRegistro', () => {
+  for (const estado of ['ausente', 'ilegible']) {
+    const f = D.fichaCostoDelDueno(medicion({ pedidos: [pedido({ con_rastro: false, firmas_del_dueno: null })], registros: { gates: { estado, malas: 0, motivo: 'EACCES' } } }));
+    assert.strictEqual(f.estado, 'no_medido');
+    assert.match(f.motivo, /gates\.log/);
+    assert.doesNotMatch(f.motivo, /se trabajó desde esta máquina/);
+  }
+});
+
+// 🔴 Falla con: la ficha que no llega a la página de la máquina, o que en el nocturno mide en vez de decir «no aplica».
+test('CostoDelDueno_Cableado_NocturnoNoAplicaYLaPaginaLaMuestra', (t) => {
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'dash-owner-cost-cable-'));
+  t.after(() => fs.rmSync(casa, { recursive: true, force: true }));
+  const dir = path.join(casa, 'tablero');
+  fs.mkdirSync(dir, { recursive: true });
+  const noche = D.colectar({ dir, nocturno: true, home: casa }).paneles.local.costo_dueno;
+  assert.strictEqual(noche.estado, 'no_medido');
+  assert.match(noche.motivo, /no aplica en el nocturno/);
+  const d = D.colectar({ dir, home: casa });
+  assert.ok(d.paneles.local.costo_dueno && d.paneles.local.costo_dueno.estado, 'la ficha está en el panel de la máquina');
+  assert.match(D.render(d), /Firmas del dueño en los pedidos que entraron a main/);
 });
