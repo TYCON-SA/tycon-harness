@@ -2215,7 +2215,11 @@ test('BashWrite_UnreadableFolder_MayHaveStories_Blocks', { skip: (process.platfo
   fs.mkdirSync(path.join(dir, 'docs', 'privada'), { recursive: true });
   const notas = path.join(dir, 'notas.md');
   fs.writeFileSync(notas, 'a\n');
-  const vars = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_NO_RUN_CHANGE: '1' };
+  // la carpeta que no se lee deja su renglón en el registro de fallas del freno, a propósito: va a una casa propia, no a la
+  // de quien corre la suite (dentro del laboratorio de otra prueba ensuciaba su hook-errors.log, y esa prueba lo mira)
+  const casa = path.join(raiz, 'casa');
+  fs.mkdirSync(casa, { recursive: true });
+  const vars = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_NO_RUN_CHANGE: '1', HOME: casa, USERPROFILE: casa, TYCON_HOME: undefined };
   const antes = {};
   for (const k of Object.keys(vars)) { antes[k] = process.env[k]; if (vars[k] === undefined) delete process.env[k]; else process.env[k] = vars[k]; }
   const correr = (command) => {
@@ -2235,6 +2239,12 @@ test('BashWrite_UnreadableFolder_MayHaveStories_Blocks', { skip: (process.platfo
     const b = correr(conCd);
     assert.match(b, /HISTORIA ESCRITA POR CONSOLA/, b);
     assert.match(b, /no pude leer [^\n]*privada[^\n]*puede tener historias/, b);
+    // 🔴 Falla con: el renglón de la falla en el hook-errors.log de quien corre la suite (pasó dentro de T27 de
+    // legacy-names-install, la noche del 2/12)
+    const registros = [];
+    const buscar = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) buscar(p); else if (/^hook-errors/.test(e.name)) registros.push(p); } };
+    buscar(casa);
+    assert.ok(registros.some((p) => /EACCES/.test(fs.readFileSync(p, 'utf8'))), `el renglón de la carpeta ilegible queda en la casa de la prueba (${registros.join(', ') || 'ningún registro'})`);
   } finally {
     try { fs.chmodSync(path.join(dir, 'out'), 0o755); fs.chmodSync(path.join(dir, 'docs', 'privada'), 0o755); } catch { /* ya borrada */ }
     for (const k of Object.keys(vars)) { if (antes[k] === undefined) delete process.env[k]; else process.env[k] = antes[k]; }
