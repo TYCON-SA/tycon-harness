@@ -101,7 +101,7 @@ const ETIQUETA = {
   aceptadas_sin_resolver: 'aceptadas sin resolver', rechazadas_sin_deuda: 'rechazadas sin deuda',
   deuda_con_pedido_abierto: 'deuda con pedido abierto', postergadas_por_presupuesto: 'postergadas por presupuesto',
   proyectos_sin_iteracion: 'proyectos sin iteración', proyectos_con_tipo_de_fabrica: 'proyectos sin el tipo configurado', pendientes: 'pendientes',
-  aceptadas_sin_story: 'aceptadas sin story', no_medido: 'no medido', ignoradas_hoy: 'ignoradas hoy',
+  aceptadas_sin_story: 'aceptadas sin story ni pedido', no_medido: 'no medido', ignoradas_hoy: 'ignoradas hoy',
   pedidos_cerrados_con_vivas: 'pedidos cerrados con la vulnerabilidad viva', resueltas_con_pedido_abierto: 'resueltas con pedido abierto',
   decisiones_no_aplicadas: 'decisiones del sitio que no se aplicaron',
 };
@@ -339,7 +339,8 @@ function rubrosVigilante({ snap, fichas, hoy }) {
       edad_mas_vieja: conFecha.length ? diasEntre(conFecha[0].f.escalares.fecha, hoy) : null,
       id_mas_viejo: conFecha.length ? conFecha[0].id : null };
     const utiles = fichas.promoted.filter((x) => x.f.escalares.veredicto === 'util');
-    // con su pedido de trabajo ya no está «sin story»; la marca de la noche mientras pide todavía no es un pedido
+    // con su pedido de trabajo (el Bug) ya no cuenta, aunque no tenga historia: el rótulo dice «sin story ni pedido». La
+    // marca de la noche mientras pide todavía no es un pedido
     const conPedido = (e) => tieneValor(e.pedido) && String(e.pedido).replace(/^"|"$/g, '') !== 'pidiendo';
     R.aceptadas_sin_story = { valor: utiles.filter((x) => !tieneValor(x.f.escalares.story_creada) && !conPedido(x.f.escalares)).map(item), de: utiles.length, motivo: null };
   }
@@ -569,24 +570,25 @@ function veredicto(fuente, rubros, cambios, fallos, cuando) {
   const cab = cambios === null ? 'Foto completa'
     : cambios.length ? `${cambios.length} cambio(s) desde ${cuando}` : `Sin cambios desde ${cuando}`;
   const partes = [];
+  // los fallos van primero, después del nombre: la cabecera se recorta a 120 y un fallo no puede ser lo que se pierde
+  const conFallos = (...xs) => [...xs.slice(0, 1), ...(fallos.length ? [`⚠️ ${fallos.length} fallo(s)`] : []), ...xs.slice(1)];
   if (fuente === 'dependencias') {
-    partes.push(cab,
+    partes.push(...conFallos(cab,
       `${cuenta(rubros.vivas_por_proyecto, (r) => r.de, '?')} vivas`,
       `${cuenta(rubros.aceptadas_sin_resolver, (r) => r.valor.length, '?')} aceptadas sin resolver`,
-      `${cuenta(rubros.postergadas_por_presupuesto, (r) => r.valor.hallazgos.length, '?')} postergadas`);
+      `${cuenta(rubros.postergadas_por_presupuesto, (r) => r.valor.hallazgos.length, '?')} postergadas`));
     // va en la cabecera mientras haya alguna: «sigue igual» la escondería, y es una decisión que hay que volver a tomar
     const sinAplicar = rubros.decisiones_no_aplicadas && Array.isArray(rubros.decisiones_no_aplicadas.valor)
       ? rubros.decisiones_no_aplicadas.valor.length : 0;
     if (sinAplicar) partes.push(`${sinAplicar} decisión(es) del sitio sin aplicar`);
   } else {
     const pend = rubros.pendientes;
-    partes.push(`🌙 vigilante`, cab,
+    partes.push(...conFallos(`🌙 vigilante`, cab,
       `${cuenta(pend, (r) => r.valor.length, '?')} pendientes${pend && pend.edad_mas_vieja != null ? ` (la más vieja ${numero(pend.edad_mas_vieja)} días)` : ''}`,
-      `${cuenta(rubros.aceptadas_sin_story, (r) => r.valor.length, '?')} aceptadas sin story`);
+      `${cuenta(rubros.aceptadas_sin_story, (r) => r.valor.length, '?')} aceptadas sin story ni pedido`));
     const n = rubros.nuevos && Array.isArray(rubros.nuevos.valor) ? rubros.nuevos.valor.length : 0;
     if (n) partes.push(`${n} nuevo(s)`);
   }
-  if (fallos.length) partes.push(`⚠️ ${fallos.length} fallo(s)`);
   return recortar(partes.join(' · '), 120);
 }
 
@@ -1772,4 +1774,4 @@ if (require.main === module) {
   process.exit(codigo);
 }
 module.exports = { armar, texto, identidad, entregado, comparar, rubrosDependencias, rubrosVigilante, parseArgs, seccionExtra, TOPE, TOPE_MENSAJE, NOMBRES_CAUSA,
-  lineaDe, lineaEjecuciones, lineaFichas, lineasFichasDelClon, lineasCerrados, fichasDeLaConstancia };
+  lineaDe, lineaEjecuciones, lineaFichas, lineasFichasDelClon, lineasCerrados, fichasDeLaConstancia, veredicto };
