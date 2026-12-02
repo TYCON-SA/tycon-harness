@@ -771,8 +771,9 @@ test('T10 AnotarEtapa_EnlaceDuroOTuberia_NoSeTocan', { skip: process.platform ==
   assert.strictEqual(fs.readFileSync(ajeno, 'utf8'), 'no tocar', 'un enlace duro no se pisa');
   const tuberia = path.join(casa, 'tycon-sg-etapa-8');
   require('child_process').execFileSync('mkfifo', [tuberia]);
-  // en otro proceso: si se queda esperando, se corta a los 5 s y la prueba lo dice
-  const r = require('child_process').spawnSync(process.execPath, ['-e', `require(${JSON.stringify(require.resolve('../lib/owner-approvals.js'))}).anotarEtapa('leyendo', { TYCON_SAFETY_STAGE_FILE: ${JSON.stringify(tuberia)} })`], { timeout: 5000 });
+  // en otro proceso: si se queda esperando, se corta a los 20 s y la prueba lo dice (un node que arranca en una CI
+  // cargada puede tardar más de 5 s; A424)
+  const r = require('child_process').spawnSync(process.execPath, ['-e', `require(${JSON.stringify(require.resolve('../lib/owner-approvals.js'))}).anotarEtapa('leyendo', { TYCON_SAFETY_STAGE_FILE: ${JSON.stringify(tuberia)} })`], { timeout: 20000 });
   assert.ok(!r.error && r.status === 0, `una tubería sin lector deja esperando: ${r.error ? r.error.code : r.status}`);
 });
 

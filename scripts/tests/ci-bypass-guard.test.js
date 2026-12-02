@@ -544,7 +544,8 @@ test('T18 CuadroDelConjunto_LeeElCuerpoSinColgarseNiMentir', (t) => {
     // en otro proceso y con tope: si la lectura se cuelga, la prueba falla en vez de colgarse
     const guion = `const f = require(${JSON.stringify(FUENTES)});
       process.stdout.write(f.partesDe({ firma: ${JSON.stringify(FIRMA)}, comando: ${JSON.stringify(`gh api -X PUT repos/o/r/rulesets/5 --input ${tubo}`)}, cwd: '/' }).queHace.join('|'));`;
-    const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', timeout: 5000 });
+    // tope de 20 s: un colgado sigue dando rojo, y un node lento en una CI cargada no (A424)
+    const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', timeout: 20000 });
     assert.strictEqual(r.status, 0, `se colgó o se cayó con una tubería: ${r.signal || r.stderr}`);
     assert.match(r.stdout, /no se ve qué manda \(tubo no es un archivo común\)/);
   }
