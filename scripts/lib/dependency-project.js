@@ -23,12 +23,22 @@ function entryFor(label, cfg) {
  * repo `<dueño>/<repo>`, donde se abre el issue. El producto no sirve: no es el proyecto, y un pedido a un proyecto
  * inexistente fallaría todas las noches.
  */
+/**
+ * `pedidos_en` de una entrada: el repo vive en la otra plataforma y sus pedidos van a ese proyecto del tablero de la
+ * organización. Sólo con forma de nombre de proyecto (sin espacios de más, sin empezar con «-» ni «@»: llega a un
+ * comando); si no, `null`, y la entrada sigue siendo una mezcla de plataformas.
+ */
+function ordersProject(e) {
+  const v = e && typeof e.pedidos_en === 'string' ? e.pedidos_en : '';
+  return /^[\p{L}\p{N}_][\p{L}\p{N} ._-]{0,62}[\p{L}\p{N}_]$|^[\p{L}\p{N}_]$/u.test(v) ? v : null;
+}
+
 function declaredProject(label, cfg) {
   const e = entryFor(label, cfg);
-  if (e && !e.ado && e.github) return String(e.github);
+  if (e && !e.ado && e.github) return String(ordersProject(e) || e.github);
   if (!e || !e.ado) return null;
   const crudo = String(e.ado).split('/')[0];
   try { return decodeURIComponent(crudo); } catch { return crudo; }
 }
 
-module.exports = { repoLabel, entryFor, declaredProject };
+module.exports = { repoLabel, entryFor, declaredProject, ordersProject };

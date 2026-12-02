@@ -62,6 +62,7 @@ const OPS = require('../lib/operations-config.js');
 // el sitio lee un buzón de un conector: el perfil se valida con los conectores de buzón de integrations/
 try { require('../lib/integrations.js').giveMailboxConnectors(OPS); } catch (_) { /* sin integraciones, el lector solo */ }
 const people = require('../lib/people.js');
+const DEP_PROJECT = require('../lib/dependency-project.js');
 const COPIA = require('./operations-copy.js');
 const { validAgeDays } = require('../nightly/projects/state-age.js');
 
@@ -650,8 +651,10 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
     if (!isObject(r) || r.activo === false || !texto(r.producto)) continue;
     let proyecto = null;
     let fuente = null;
+    // con `pedidos_en`, sus vulnerabilidades vivas la noche las agrupa por ese proyecto: el producto lo suma
+    let deSusPedidos = null;
     if (texto(r.ado) && texto(r.ado).includes('/')) proyecto = decodificar(texto(r.ado, 200).split('/')[0]);
-    else if (texto(r.github)) proyecto = texto(r.github, 200);
+    else if (texto(r.github)) { proyecto = texto(r.github, 200); deSusPedidos = DEP_PROJECT.ordersProject(r); }
     else if (isObject(r.source)) {
       fuente = idDeFuente(r.source);
       if (!fuente.id) { log(`repos.json: la entrada de fuente del producto ${texto(r.producto)} no se lee (${fuente.motivo}): no se muestra`); continue; }
@@ -660,6 +663,7 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
     if (!proyecto) continue;
     if (!porProducto.has(texto(r.producto))) porProducto.set(texto(r.producto), { proyectos: new Set(), rutas: new Set(), fuentes: [] });
     porProducto.get(texto(r.producto)).proyectos.add(proyecto);
+    if (deSusPedidos) porProducto.get(texto(r.producto)).proyectos.add(deSusPedidos);
     if (fuente) porProducto.get(texto(r.producto)).fuentes.push(fuente);
     if (texto(r.ruta)) porProducto.get(texto(r.producto)).rutas.add(texto(r.ruta, 200));
   }

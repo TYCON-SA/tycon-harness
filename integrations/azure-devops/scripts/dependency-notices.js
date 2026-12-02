@@ -92,6 +92,7 @@ const { parseArgs, recortar, paresPorPedir, ordenarYTopar, isNoWorkItemStep, yaM
   fallidasDeAnoche, adoptarHuerfanos } = wi;
 const operaciones = require(path.join(NUCLEO, 'lib', 'operations-config.js'));
 const fuentes = require(path.join(NUCLEO, 'nightly', 'findings', 'sources.js'));
+const DEP_PROJECT = require(path.join(NUCLEO, 'lib', 'dependency-project.js'));
 const { sitioDecide } = require(path.join(NUCLEO, 'nightly', 'findings', 'cycle.js'));
 const { ponerEscalar, quitarClave } = fuentes.FUENTES.dependencias.formato;
 
@@ -1322,11 +1323,14 @@ const AYUDA = `work-items.js — el pedido de trabajo del líder (un Bug por pro
 Habla con Azure sólo por TYCON_ADO_CMD (por defecto az) y necesita AZURE_DEVOPS_EXT_PAT.
 Exit: 0 habló con Azure (los fallos por par van al snapshot) · 2 no pudo intentar nada.`;
 
-/** Una entrada de GitHub en repos.json con la plataforma Azure es una mezcla: no se adivina. */
+/**
+ * Una entrada de GitHub en repos.json con la plataforma Azure es una mezcla: no se adivina. Salvo que declare
+ * `pedidos_en`, el proyecto de Azure donde van sus Bugs (el repo vive en GitHub y el tablero del equipo es éste).
+ */
 function mezclaEnAzure(configFile) {
   let cfg;
   try { cfg = JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { return null; }   // lo dice el camino de siempre
-  const gh = ((cfg && cfg.repos) || []).filter((r) => r && r.github && !r.ado).map((r) => r.ruta);
+  const gh = ((cfg && cfg.repos) || []).filter((r) => r && r.github && !r.ado && !DEP_PROJECT.ordersProject(r)).map((r) => r.ruta);
   return gh.length ? `repos.json trae entradas de GitHub (${gh.join(', ')}) y la plataforma de la organización es Azure: una organización, una plataforma` : null;
 }
 

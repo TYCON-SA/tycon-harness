@@ -208,6 +208,10 @@ function validarConfig(cfg) {
   const repos = Array.isArray(cfg.repos) ? cfg.repos : [];
   const azure = repos.filter((r) => r && r.ado).map((r) => r.ruta);
   if (azure.length) return `repos.json trae entradas de Azure (${azure.join(', ')}) y la plataforma de la organización es GitHub: una organización, una plataforma`;
+  // `pedidos_en` es el proyecto de Azure de los pedidos de un repo de GitHub: en una organización de GitHub, su issue va
+  // al propio repo, y el campo se dice en vez de ignorarlo
+  const conPedidosEn = repos.filter((r) => r && r.pedidos_en !== undefined).map((r) => r.ruta);
+  if (conPedidosEn.length) return `repos.json trae «pedidos_en» (${conPedidosEn.join(', ')}), que es para una organización en Azure; en GitHub el issue va al repo de la entrada: sacalo`;
   const malos = repos.filter((r) => r && r.activo !== false && r.github !== undefined && !REPO.test(String(r.github))).map((r) => r.ruta);
   if (malos.length) return `repos.json trae entradas con un «github» que no es <dueño>/<repo>: ${malos.join(', ')}`;
   return null;
