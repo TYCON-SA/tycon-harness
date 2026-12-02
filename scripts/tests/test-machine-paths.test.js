@@ -172,6 +172,18 @@ test('T5 ElPortonDeCI_LoCorre', () => {
   assert.strictEqual(h[0].archivo, 'tests/capa.spec.js');
   assert.match(h[0].mensaje, /vendor-layer-probe --to/);
   assert.deepStrictEqual((r.verificacion || []).filter((v) => v.chequeo === 'pruebas-sin-rutas-de-maquina').map((v) => v.nivel), ['verificado-por-el-servidor']);
+  // un texto del pedido con órdenes para el registro de la CI sale desarmado
+  const o = repo();
+  const baseO = git(o, ['rev-parse', 'HEAD']).trim();
+  poner(o, { 'tests/orden.spec.js': `const lp = require('${CASA}/x.js') // ##vso[task.setvariable variable=x]1\n` });
+  git(o, ['-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'orden']);
+  const ho = gate.revisar({ repo: o, base: baseO, hoy: '2026-12-02' }).hallazgos.filter((x) => x.regla === 'prueba-con-ruta-de-maquina');
+  assert.strictEqual(ho.length, 1);
+  assert.doesNotMatch(ho[0].mensaje, /##vso/);
+  // con una base que el clon no tiene: no medido, con el porqué, y un aviso propio (no el de las historias)
+  const nm = gate.revisar({ repo: o, base: '0123456789abcdef0123456789abcdef01234567', hoy: '2026-12-02' });
+  const v = (nm.verificacion || []).filter((x) => x.chequeo === 'pruebas-sin-rutas-de-maquina');
+  assert.ok(nm.error || (v.length === 1 && v[0].nivel === 'no-medido' && v[0].detalle), JSON.stringify(nm.verificacion));
   // por línea de comando sale distinto de 0
   const cli = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'ci', 'tycon-ci-gate.js'), '--repo', d, '--base', base], { encoding: 'utf8', env: ENV_GIT });
   assert.notStrictEqual(cli.status, 0, cli.stdout + cli.stderr);
