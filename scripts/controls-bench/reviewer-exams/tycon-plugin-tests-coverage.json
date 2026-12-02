@@ -2,8 +2,8 @@
   "agent": "tycon-plugin-tests-coverage",
   "file": "agents/tycon-plugin-tests-coverage.md",
   "hash": "b48145f1d37ed1ecd78e56caeeb51f7ae17dff96",
-  "passed": 13,
-  "total": 13,
+  "passed": 17,
+  "total": 17,
   "score": 1,
   "baseline": {
     "passed": 3,
@@ -24,6 +24,10 @@
     "tycon-plugin-tests-coverage::test-c3-ruta-fastapi-con-rol-sin-test": true,
     "tycon-plugin-tests-coverage::limpio-c3-ruta-go-con-prueba-sin-rol": true,
     "tycon-plugin-tests-coverage::limpio-c3-ruta-fastapi-con-prueba-sin-rol": true,
-    "tycon-plugin-tests-coverage::test-c3-ruta-go-con-rol-sin-test": true
+    "tycon-plugin-tests-coverage::test-c3-ruta-go-con-rol-sin-test": true,
+    "tycon-plugin-tests-coverage::test-c3-ruta-axum-con-rol-sin-test": true,
+    "tycon-plugin-tests-coverage::limpio-c3-ruta-axum-con-prueba-sin-rol": true,
+    "tycon-plugin-tests-coverage::test-c3-ruta-spring-con-rol-sin-test": true,
+    "tycon-plugin-tests-coverage::limpio-c3-ruta-spring-con-prueba-sin-rol": true
   }
 }
