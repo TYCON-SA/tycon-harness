@@ -58,8 +58,10 @@ CONFIG_FILES=(operations.json team-repos.json scripts/nightly/dependencies/repos
 ENTRIES=()
 for D in "${DATA_DIRS[@]}"; do
   [ -d "${O}/${D}" ] || continue
+  # la carpeta queda igual a la de operaciones (lo que ya no trae se va), con cp: rsync no viene en todos los Linux
+  rm -rf "${S:?}/${D}"
   mkdir -p "${S}/${D}"
-  rsync -a --delete "${O}/${D}/" "${S}/${D}/"
+  cp -a "${O}/${D}/." "${S}/${D}/"
   ENTRIES+=("${D}")
 done
 APPLIED=()

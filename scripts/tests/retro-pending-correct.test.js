@@ -315,7 +315,10 @@ test('un commit real que no trae al anotado no corrige', () => {
   assert.strictEqual(lab.renglones().length, 1);
 });
 
-test('si no puede escribir en el registro, lo dice y sale con error', () => {
+// Como administrador (root) el permiso de sólo lectura no frena la escritura, y no hay otra forma barata de que escribir
+// falle después de leer: el caso no se puede armar y se saltea diciéndolo (le pasa a quien corre las pruebas como root).
+const COMO_ROOT = process.platform !== 'win32' && process.getuid() === 0;
+test('si no puede escribir en el registro, lo dice y sale con error', { skip: COMO_ROOT && 'como root el permiso de sólo lectura no frena: el caso no se puede armar' }, () => {
   const { dir, viejo, real } = repoConMain();
   const lab = laboratorio();
   lab.sembrar({ repoPath: dir, sha: corto(viejo) });
