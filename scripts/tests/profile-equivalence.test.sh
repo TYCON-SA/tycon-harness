@@ -246,7 +246,8 @@ elif ! node -e '
   echo "  ⏭  T38 NO MEDIDO — la lista de hooks cambió desde la W3: el instalador de $W3_BASE ya no es la referencia"
 else
   EQ="$T/w3eq"; D="$EQ/repo"; mkdir -p "$D"
-  rsync -a --exclude .git --exclude .advisors --exclude node_modules "$RAIZ_REPO/" "$D/"
+  # con tar, no rsync: rsync no viene en todos los Linux (A399)
+  tar -C "$RAIZ_REPO" --exclude .git --exclude .advisors --exclude node_modules -cf - . | tar -C "$D" -xf -
   git -C "$RAIZ_REPO" show "$W3_BASE:scripts/install-tycon-hooks.sh" > "$EQ/old.sh"; cp "$D/scripts/install-tycon-hooks.sh" "$EQ/new.sh"
   # El instalador de referencia trae el texto de dos rótulos de la lista con el nombre del repo interno donde el actual dice «el arnés». T38 mide el
   # cambio de la lista única, no esos textos: la referencia los toma con el texto actual, y todo lo demás se compara igual.

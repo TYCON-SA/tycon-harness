@@ -1442,6 +1442,21 @@ s.resumen.ejecuciones = []; fs.writeFileSync(f, JSON.stringify(s));' "$D/out/dep
 reset_srv ok:777; RC=$(entregar "$D" vigilante "$HOY")
 [ "$RC" = 0 ] && [ "$(bloque)" = "ejecuciones: ? (la constancia de las 04:00 no se pudo leer)" ] \
   && ok "4.10-T32 una lista vacía en la constancia dice «?», no desaparece" || no "4.10-T32 lista vacía: $(bloque)"
+# A402: una causa del catálogo con coma («pase adversarial relanzado, sin esquivar nada») se vuelve a escribir tal cual;
+# con la forma de antes (sólo letras y espacios) toda la sección salía «?» cada noche que aparecía
+CONCOMA='["ejecuciones: 1 con fallas del arnés (de 3 miradas)","· pase adversarial relanzado, sin esquivar nada: 1","escapes autorizados: 0"]'
+node -e 'const fs = require("fs"); const f = process.argv[1]; const s = JSON.parse(fs.readFileSync(f, "utf8"));
+s.resumen.ejecuciones = JSON.parse(process.argv[2]); fs.writeFileSync(f, JSON.stringify(s));' "$D/out/dependencias-$HOY.json" "$CONCOMA"
+reset_srv ok:777; RC=$(entregar "$D" vigilante "$HOY")
+[ "$RC" = 0 ] && [ "$(bloque_entero)" = "$(node -e 'console.log(JSON.parse(process.argv[1]).join("\n"))' "$CONCOMA")" ] \
+  && ok "A402 una causa del catálogo con coma se vuelve a escribir desde la constancia, sin «?»" || no "A402 causa con coma: $(bloque)"
+# y ninguna del catálogo queda afuera de la forma con que se relee la constancia (la próxima causa con un signo nuevo
+# frena acá, no en el resumen de cada noche)
+FUERA=$(node -e 'const S = require(process.argv[1]); const { NOMBRES_VALIDOS } = require(process.argv[2]);
+  const fuera = [...NOMBRES_VALIDOS].filter((n) => !S.renglonEjValido(`· ${n}: 1`) || !S.renglonEjValido(`🆕 ${n}: 1`));
+  console.log(NOMBRES_VALIDOS.size > 10 ? fuera.join(" | ") : "catálogo vacío");' \
+  "$RAIZ/scripts/nightly/dependencies/daily-summary.js" "$RAIZ/scripts/nightly/findings/cause-names.js" 2>&1)
+[ -z "$FUERA" ] && ok "A402 cada causa del catálogo cabe en la forma de la constancia" || no "A402 causas que la constancia no relee: $FUERA"
 
 # T33 ResumenNoCorrioYParcial @story-4.10 @ac-16 @ac-17
 # 🔴 Falla con: decir «0 con fallas» sin la pasada de hoy, o callar que la pasada fue parcial.

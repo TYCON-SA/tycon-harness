@@ -287,7 +287,15 @@ test('T14 una raíz donde cualquiera escribe y que no protege lo de cada uno no 
     assert.ok(fs.existsSync(dir));
     assert.match(startupLine(res), /no miré .*: no es una carpeta que se pueda barrer/);
     fs.chmodSync(L.root, 0o1777);
-    assert.deepStrictEqual(barrer(L.root, { uid: process.getuid() + 1 }).skippedRoots, [L.root], 'con «sticky» pero de otro que no es el administrador, tampoco');
+    // como root la carpeta es del administrador, que sí vale: para el caso «de otro» se la da a un usuario cualquiera
+    // (un root sin permiso real de cambiar el dueño, como en un contenedor de un solo usuario, saltea sólo este tramo)
+    let deOtro = !ROOT_USER;
+    if (ROOT_USER) { try { fs.chownSync(L.root, 4242, 4242); deOtro = true; } catch (_) { deOtro = false; } }
+    if (deOtro) {
+      const otro = ROOT_USER ? 4243 : process.getuid() + 1;
+      assert.deepStrictEqual(barrer(L.root, { uid: otro }).skippedRoots, [L.root], 'con «sticky» pero de otro que no es el administrador, tampoco');
+    }
+    if (ROOT_USER && deOtro) fs.chownSync(L.root, 0, 0);
     assert.deepStrictEqual(barrer(L.root).removed, ['coord-aB3dEf'], 'con «sticky», como /tmp, sí');
   } finally { fs.chmodSync(L.root, 0o700); }
 });

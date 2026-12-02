@@ -10,7 +10,7 @@
 #   S1 SitioGh_AceptarMergea · S2 SitioGh_RechazarCierraConMotivo · S3 SitioGh_PedidoCambiadoNoSeAplica
 #   S4 SitioGh_SinGuardarNoDecide · S5 SitioAz_AceptarMergea · S6 SitioAz_RechazarCierraConMotivo
 #   S7 SitioAz_NoSePudoMergear · S8 SitioAz_NadaQuedaVarado · S9 SitioGh_VeredictoConNota
-#   S10 Az_FichaCerradaConPedidoQueYaNoExiste
+#   S10 Az_FichaCerradaConPedidoQueYaNoExiste · S11 Az_FichaVivaConPedidoQueYaNoExiste
 # Uso: bash dependency-site-decisions.test.sh [S1 S5 …]   (sin argumentos corre todos)
 
 set -uo pipefail
@@ -379,6 +379,28 @@ if quiero S10; then
   si "…se avisa que ya no existe" contiene "$(SALIDA)" 'type=warning\]hh88: su .* ya no existe'
   si "…y la ficha queda anotada para no volver a mirarla" contiene "$(enmain archived/hh88.yaml)" "^pr_cerrado: $HOY$"
   si "la otra no se anota" no_contiene "$(enmain archived/ii99.yaml)" '^pr_cerrado:'
+fi
+
+if quiero S11; then
+  caso "S11 Az_FichaVivaConPedidoQueYaNoExiste" "el pedido de una ficha viva que Azure ya no encuentra no pone roja la noche: se sigue como si no tuviera pr: (A414)"
+  # Una ficha viva nombra un pedido que ya no existe (TF401180: lo borraron). Tomado como fallo, el paso salía rojo
+  # todas las noches, en la pasada que registra y en la que abre. Y una decisión del sitio sobre ese pedido, también.
+  montar
+  ficha pending jj10 "pr: 3406"; ficha pending kk20 "pr: 3407"; ficha pending ll30 "pr: 3408" "rechazado: 2026-10-01"
+  ficha pending mm40 "pr: 3409"; sembrar "fichas vivas"
+  decision mm40 aceptar 3409 null
+  estado_az '[{"pullRequestId":3407,"status":"active","sourceRefName":"refs/heads/dependencias/kk20","creationDate":"2026-10-11T08:00:00Z","show_fails":"ERROR: connection timed out"}]'
+  publicar
+  correr_az --record-only
+  si "un pedido que no se pudo consultar por otra razón sigue poniendo roja la noche" [ "$RC" = 1 ]
+  si "…y se dice cuál" contiene "$(SALIDA)" 'kk20: no se pudo consultar el '
+  si "el que ya no existe no es un fallo" no_contiene "$(SALIDA)" 'type=error\].*jj10'
+  si "…se avisa que ya no existe y que se busca por su rama" contiene "$(SALIDA)" 'type=warning\]jj10: su .*3406 ya no existe .*rama'
+  si "…y se lo busca por la rama, como a una ficha sin pr:" [ "$(nllam_az 'a.join(" ").includes("repos pr list")&&a.join(" ").includes("dependencias/jj10")')" = 1 ]
+  si "una ficha ya rechazada con su pedido borrado respeta el rechazo y no avisa" bash -c '[[ "$1" == *"ll30: ya estaba anotado el rechazo"* ]] && [[ "$1" != *"warning]ll30"* ]] && [[ "$1" != *"error]ll30"* ]]' _ "$(SALIDA)"
+  si "la decisión del sitio sobre un pedido borrado no es un fallo" no_contiene "$(SALIDA)" 'type=error\].*mm40'
+  si "…vuelve a decidirse con el motivo" bash -c '[[ "$1" == *"decision_fallida: '"$HOY"'"* ]] && [[ "$1" == *"3409 ya no existe"* ]]' _ "$(enmain pending/mm40.yaml)"
+  si "…y su decisión se borró" no_hay_en_main decisions/mm40.json
 fi
 
 echo

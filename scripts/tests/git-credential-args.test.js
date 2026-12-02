@@ -118,9 +118,63 @@ const HABLAN_POR_DENTRO = {
   'scripts/instincts/instinct-nightly.js': 'trae y guarda los aprendizajes con push-nightly-data.js (sync y save)',
 };
 const POR_DENTRO = Object.keys(HABLAN_POR_DENTRO).map((r) => path.basename(r).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
-const HABLA_CON_ORIGIN = new RegExp(String.raw`\bnode\s+"?[^\s"]*push-nightly-data\.js"?\s+(save|sync)\b|\bgit\b(?:\s+-C\s+\S+)?\s+(fetch|push|pull|ls-remote)\b[^\n]*\borigin\b|\b(${POR_DENTRO})\b`);
+const HABLA_POR_GUION = new RegExp(String.raw`\bnode\s+"?[^\s"]*push-nightly-data\.js"?\s+(save|sync)\b|\b(${POR_DENTRO})\b`, 'g');
+// un git que habla con un remoto. Lo lee como git: sin las redirecciones (`2>/dev/null`, `> "$LOG"`) ni el comentario,
+// salteando el valor de las opciones que lo llevan aparte (`--filter blob:none`, `--depth "$N"`), la primera palabra que
+// queda es el remoto. Sin remoto escrito, el de por defecto: origin. La dirección de operaciones en su variable
+// (`$OPS_URL`, `$BUILD_REPOSITORY_URI`) también es origin. Cualquier otro nombre, dirección o variable es otro repo.
+// Contra errores, no contra quien lo esconde
+const GIT_REMOTO = /\bgit\b(?:\s+-C\s+\S+)?\s+(?:fetch|push|pull|ls-remote)\b([^\n;|)]*)/g;
+const OPCIONES_CON_VALOR = /^(?:--depth|--deepen|--shallow-since|--shallow-exclude|--filter|--refmap|-o|--push-option|--server-option|-X|-s|--strategy|--strategy-option|--sort|-j|--jobs|--upload-pack|--receive-pack|--exec|--negotiation-tip|--recurse-submodules-default|--repo)$/;
+// también la macro de Azure (`$(Build.Repository.Uri)`; la lectura del comando corta en su `)`)
+const OPERACIONES = /^\$\{?(?:OPS_URL|BUILD_REPOSITORY_URI)\}?$|^\$\(Build\.Repository\.Uri\)?$/;
+function hablaConOrigin(args) {
+  const crudas = args.replace(/(?:^|\s)#.*$/, '').replace(/\\\s*$/, '').replace(/&&.*$/, '').trim().split(/\s+/).filter(Boolean);
+  const w = [];
+  for (let i = 0; i < crudas.length; i += 1) {
+    const x = crudas[i];
+    if (/^(?:\d*>>?|&>>?|<|\d*>&)$/.test(x)) { i += 1; continue; } // el operador solo: su destino es la palabra siguiente
+    if (/^(?:\d*>>?|&>>?|<|\d*>&)/.test(x)) continue; // pegado a su destino (`>/dev/null`, `2>&1`)
+    w.push(x.replace(/^["']|["']$/g, ''));
+  }
+  if (w.some((x) => x === 'origin' || OPERACIONES.test(x))) return true;
+  for (let i = 0; i < w.length; i += 1) {
+    if (w[i] === '--') return i + 1 >= w.length;
+    if (OPCIONES_CON_VALOR.test(w[i])) { i += 1; continue; }
+    if (!w[i].startsWith('-')) return false;
+  }
+  return true;
+}
+/** Dónde empieza, en el texto del paso, cada comando que habla con origin. */
+function charlasConOrigin(paso) {
+  const lugares = [];
+  for (const m of paso.matchAll(HABLA_POR_GUION)) lugares.push(m.index);
+  for (const m of paso.matchAll(GIT_REMOTO)) if (hablaConOrigin(m[1])) lugares.push(m.index);
+  return lugares.sort((a, b) => a - b);
+}
 const TOKEN_EN_EL_ENV = /^\s*OPS_TOKEN\s*:\s*\$\(System\.AccessToken\)\s*$/m;
-const CABECERA_A_OPERACIONES = /GIT_CONFIG_KEY_(\d+)="?http\.\$BUILD_REPOSITORY_URI\.extraheader"?[\s\S]*?GIT_CONFIG_VALUE_\1="AUTHORIZATION: bearer \$OPS_TOKEN"/;
+// la cabecera, desde su clave hasta su valor (en un `export` puede seguir en el renglón de abajo, con `\`)
+const CABECERA = String.raw`GIT_CONFIG_KEY_(\d+)="?http\.\$BUILD_REPOSITORY_URI\.extraheader"?(?:[^\n\\]|\\\n|\\.)*?GIT_CONFIG_VALUE_\1="AUTHORIZATION: bearer \$OPS_TOKEN"`;
+const CABECERA_A_OPERACIONES = new RegExp(CABECERA);
+// exportada: vale para todo lo que sigue en el paso
+const CABECERA_EXPORTADA = new RegExp(String.raw`\bexport\s(?:[^\n\\]|\\\n|\\.)*?${CABECERA}`, 'g');
+const CUENTA = /\bGIT_CONFIG_COUNT=["']?(\d+)/g;
+/**
+ * ¿Le llega la cabecera hacia operaciones al comando que empieza en `donde`? Exportada antes en el paso, o escrita en el
+ * mismo renglón antes del comando; y con el último GIT_CONFIG_COUNT de antes llegando a su índice.
+ */
+function cabeceraAntes(paso, donde) {
+  const antes = paso.slice(0, donde);
+  // el renglón del comando, con los de arriba que siguen en él con `\`
+  let inicio = antes.lastIndexOf('\n');
+  while (inicio > 0 && /\\\s*$/.test(antes.slice(antes.lastIndexOf('\n', inicio - 1) + 1, inicio))) inicio = antes.lastIndexOf('\n', inicio - 1);
+  const renglon = antes.slice(inicio + 1);
+  const exportadas = [...antes.matchAll(CABECERA_EXPORTADA)];
+  const m = CABECERA_A_OPERACIONES.exec(renglon) || (exportadas.length ? exportadas[exportadas.length - 1] : null);
+  if (!m) return false;
+  const cuentas = [...antes.matchAll(CUENTA)];
+  return cuentas.length > 0 && Number(cuentas[cuentas.length - 1][1]) > Number(m[1]);
+}
 function pasosSinCredencial(rel, texto) {
   const lineas = texto.split('\n');
   const inicios = [];
@@ -129,8 +183,9 @@ function pasosSinCredencial(rel, texto) {
   const malos = [];
   for (let n = 0; n + 1 < inicios.length; n += 1) {
     const paso = lineas.slice(inicios[n], inicios[n + 1]).filter((l) => !/^\s*#/.test(l)).join('\n');
-    if (!HABLA_CON_ORIGIN.test(paso)) continue;
-    if (!TOKEN_EN_EL_ENV.test(paso) || !CABECERA_A_OPERACIONES.test(paso)) malos.push(`${rel}:${inicios[n] + 1}`);
+    const charlas = charlasConOrigin(paso);
+    if (!charlas.length) continue;
+    if (!TOKEN_EN_EL_ENV.test(paso) || !charlas.every((c) => cabeceraAntes(paso, c))) malos.push(`${rel}:${inicios[n] + 1}`);
   }
   return malos;
 }
@@ -187,6 +242,36 @@ test('GitCredencial_LaPruebaReconoceUnPasoSinCredencial', () => {
   assert.deepStrictEqual(pasosSinCredencial('x.yml', '  - task: AzureCLI@2\n    inputs:\n      inlineScript: |\n        node scripts/instincts/instinct-nightly.js --today x\n'), ['x.yml:1'], 'el que guarda por dentro, también en una tarea');
   assert.deepStrictEqual(pasosSinCredencial('x.yml', '  - script: |\n      node "$S/scripts/ci/push-nightly-data.js" save -- x\n'), ['x.yml:1'], 'con la ruta entre comillas');
   assert.deepStrictEqual(pasosSinCredencial('x.yml', '  - script: |\n      # node scripts/ci/push-nightly-data.js save\n      echo hola\n'), [], 'un comentario no habla con nadie');
+  // 🔴 A396: la cabecera después del comando no le llega
+  const despues = bien.replace(/( {6}export[^\n]*\n[^\n]*\n)( {6}node[^\n]*\n)/, '$2$1');
+  assert.notStrictEqual(despues, bien);
+  assert.deepStrictEqual(pasosSinCredencial('x.yml', despues), ['x.yml:1'], 'el export después del comando');
+  // 🔴 A396: un GIT_CONFIG_COUNT que no llega al índice de la cabecera la deja afuera
+  assert.deepStrictEqual(pasosSinCredencial('x.yml', bien.replace('GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=', 'GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_2=').replace('GIT_CONFIG_VALUE_0=', 'GIT_CONFIG_VALUE_2=')), ['x.yml:1'], 'la cabecera en un índice que la cuenta no alcanza');
+  assert.deepStrictEqual(pasosSinCredencial('x.yml', bien.replace('GIT_CONFIG_COUNT=2', 'GIT_CONFIG_COUNT=0')), ['x.yml:1'], 'con la cuenta en cero');
+  // 🔴 A396: sin remoto escrito, git habla con origin; tampoco lo sacan de origin el valor de una opción, una redirección
+  // ni un comentario (Fable)
+  for (const c of ['git fetch --quiet', 'git -C "$S" pull --ff-only', 'git push', 'git fetch --depth 1', 'git fetch --filter blob:none origin main',
+    'git push --push-option ci.skip origin HEAD', 'git fetch --filter blob:none', 'ERR=$(git -C "$S" pull --ff-only 2>&1)', 'git fetch --quiet 2>/dev/null',
+    'git push >/dev/null', 'git fetch --quiet # trae main', 'git fetch --quiet \\',
+    // una variable que no es el remoto (segunda vuelta de Fable)
+    'git fetch --quiet > "$LOG" 2>&1', 'git ls-remote --heads > "$(Agent.TempDirectory)/heads.txt"', 'git fetch --depth "$N"',
+    // la dirección de operaciones en su variable
+    'git -C "$S" push "$OPS_URL" HEAD:main', 'git fetch "$BUILD_REPOSITORY_URI" main', 'git push "$(Build.Repository.Uri)" HEAD:main']) {
+    assert.deepStrictEqual(pasosSinCredencial('x.yml', `  - script: |\n      ${c}\n`), ['x.yml:1'], c);
+  }
+  // otro remoto (otro repo, con su nombre, su dirección o en una variable) no es operaciones
+  for (const c of ['git -C "$d" fetch --depth 1 "$URL" main', 'git fetch https://example.invalid/x.git main', 'git push git@example.invalid:o/x.git HEAD',
+    'git fetch "$REMOTO" main', 'git fetch harness main', 'git fetch --quiet --no-tags "$URL" 2>/dev/null']) {
+    assert.deepStrictEqual(pasosSinCredencial('x.yml', `  - script: |\n      ${c}\n`), [], c);
+  }
+  // la cabecera en línea, partida con `\` antes del git, le llega (la forma de dependency-audit.yml)
+  assert.deepStrictEqual(pasosSinCredencial('x.yml', '  - script: |\n      GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" \\\n        GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \\\n        git fetch --quiet origin main\n    env:\n      OPS_TOKEN: $(System.AccessToken)\n'), [], 'en línea, partida con \\');
+  // la cabecera puesta en el mismo renglón del comando, antes de git, le llega
+  const enLinea = '  - script: |\n      GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" git fetch --quiet origin main\n    env:\n      OPS_TOKEN: $(System.AccessToken)\n';
+  assert.deepStrictEqual(pasosSinCredencial('x.yml', enLinea), [], 'en el mismo renglón');
+  // 🔴 A396: pero sólo a ése: un guardar de más abajo, sin la cabecera exportada, no la tiene (Fable)
+  assert.deepStrictEqual(pasosSinCredencial('x.yml', enLinea.replace('origin main\n', 'origin main\n      node scripts/ci/push-nightly-data.js save -- x\n')), ['x.yml:1'], 'el segundo comando del paso');
   // la excepción de ops-data.yml vale para su renglón con la variable, no con el token escrito
   const ex = GRABADA_A_PROPOSITO['pipelines/operations/templates/ops-data.yml'].renglon;
   assert.ok(ex.test('          git -C "$S" config --local "http.$BUILD_REPOSITORY_URI.extraheader" "AUTHORIZATION: bearer $OPS_TOKEN" || red "x"'));
