@@ -40,6 +40,7 @@ case "$1" in
   version) echo "engram ${version}"; echo "Update available: ${version} -> 3.7.2" >&2 ;;
   stats) if [ -n "$FAKE_STATS_FAIL" ]; then echo "migration failed: database locked" >&2; exit 1; fi
     if [ -n "$FAKE_SWAP" ]; then sqlite3 "$HOME/.engram/engram.db" "UPDATE observations SET deleted_at='x' WHERE sync_id='obs-b'; INSERT INTO observations (sync_id, project) VALUES ('obs-nueva','beta');"; fi
+    if [ -n "$FAKE_BREAK_SCHEMA" ]; then sqlite3 "$HOME/.engram/engram.db" "ALTER TABLE observations RENAME TO observations_v2;"; fi
     if [ -n "$FAKE_LOSE" ]; then sqlite3 "$HOME/.engram/engram.db" "DELETE FROM observations WHERE rowid=(SELECT max(rowid) FROM observations WHERE deleted_at IS NULL);"; fi; echo "Observations: x" ;;
   doctor) echo "doctor: sin problemas" ;;
 esac
@@ -48,7 +49,7 @@ exit 0
 }
 function escribirEjecutable(p, txt) { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, txt); fs.chmodSync(p, 0o755); }
 
-function lab({ procesos = '', casa = 'home' } = {}) {
+function lab({ procesos = '', casa = 'home', wal = false } = {}) {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'engup-'));
   const L = { raiz, home: path.join(raiz, casa), bin: path.join(raiz, 'bin'), repos: path.join(raiz, 'repos'), pub: path.join(raiz, 'publicado') };
   L.db = path.join(L.home, '.engram', 'engram.db');
@@ -61,7 +62,7 @@ function lab({ procesos = '', casa = 'home' } = {}) {
     "INSERT INTO observations (sync_id, project, deleted_at) VALUES ('obs-a','alfa',NULL),('obs-b','beta',NULL),('obs-c','beta',NULL),('obs-borrada','beta','2026-01-01');",
     'CREATE TABLE user_prompts (id INTEGER PRIMARY KEY, content TEXT);',
     "INSERT INTO user_prompts (content) VALUES ('uno');",
-  ].join('\n') });
+  ].concat(wal ? ['PRAGMA journal_mode=WAL;'] : []).join('\n') });
   escribirEjecutable(path.join(L.bin, 'engram'), engramFalso(VIEJA));
   escribirEjecutable(path.join(L.bin, 'ps'), `#!/bin/sh\nprintf "${procesos}"\n`);
   // un repo con memoria: el paquete trae obs-a, así que obs-a está a salvo y las dos de beta viven sólo acá
@@ -202,11 +203,12 @@ test('--restore vuelve el ejecutable y la base del respaldo, y deja aparte lo re
   assert.equal(correr(L, ['--to', NUEVA], { url: s.url }).status, 0); s.close();
   // lo que escribió la versión nueva después del respaldo
   execFileSync('sqlite3', [L.db, "INSERT INTO observations (sync_id, project) VALUES ('obs-nueva','alfa');"]);
-  const r = correr(L, ['--restore']);
+  const [dir] = respaldos(L);
+  // con memoria nueva en la base, la vuelta atrás va con la carpeta del respaldo, a conciencia
+  const r = correr(L, ['--restore', path.join(L.respaldos, dir)]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(version(path.join(L.bin, 'engram')), `engram ${VIEJA}`);
   assert.equal(cuenta(L.db), '3', 'la base vuelve a la del respaldo');
-  const [dir] = respaldos(L);
   const aparte = fs.readdirSync(path.join(L.respaldos, dir)).find((d) => d.startsWith('replaced-'));
   assert.ok(aparte, 'lo reemplazado queda aparte');
   assert.equal(cuenta(path.join(L.respaldos, dir, aparte, 'engram.db')), '4', 'la base migrada no se borra');
@@ -227,6 +229,7 @@ echo "$* nuevo=$([ -x "${nuevo}" ] && echo si || echo no)" >> "${log}"
 case "$1" in
   --prefix) echo "${path.join(L.raiz, 'brew')}" ;;
   update) exit 0 ;;
+  info) echo '{"formulae":[{"versions":{"stable":"${NUEVA}"}}]}' ;;
   upgrade) echo "Error: Refusing to load from untrusted tap. Run brew trust" >&2; exit 1 ;;
   uninstall) rm -f "${path.join(L.bin, 'engram')}" "${bodega}" ;;
 esac
@@ -269,7 +272,7 @@ test('la vuelta atrás dice cuántas memorias nuevas quedaron en la base apartad
   const L = lab(); publicar(L); const s = servidor(L);
   assert.equal(correr(L, ['--to', NUEVA], { url: s.url, env: { FAKE_LOSE: '1' } }).status, 3); s.close();
   execFileSync('sqlite3', [L.db, "INSERT INTO observations (sync_id, project) VALUES ('obs-nueva','alfa');"]);
-  const r = correr(L, ['--restore']);
+  const r = correr(L, ['--restore', path.join(L.respaldos, respaldos(L)[0])]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.match(r.stdout, /la base apartada tiene 1 memoria\(s\) que el respaldo no tiene/);
   assert.ok(!fs.existsSync(path.join(L.home, '.claude', '.tycon-pipeline', 'engram-upgrade-alarm.json')));
@@ -297,6 +300,153 @@ exit 0
   assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /uninstall/);
   assert.equal(version(path.join(L.bin, 'engram')), `engram ${VIEJA}`);
   assert.ok(!fs.existsSync(path.join(L.home, '.local', 'bin', 'engram')));
+  limpiar(L);
+});
+
+// ── los hallazgos de la revisión del 2/12 ──────────────────────────────────────────────────────────
+test('--restore sin carpeta no vuelve atrás si la base tiene memoria que el respaldo no tiene: pide la carpeta', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  assert.equal(correr(L, ['--to', NUEVA], { url: s.url }).status, 0); s.close();
+  execFileSync('sqlite3', [L.db, "INSERT INTO observations (sync_id, project) VALUES ('obs-nueva','alfa');"]);
+  const r = correr(L, ['--restore']);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /1 memoria\(s\) que el respaldo no tiene/);
+  assert.match(r.stderr, new RegExp(`--restore "${path.join(L.respaldos, respaldos(L)[0]).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`));
+  assert.equal(cuenta(L.db), '4', 'la base no se tocó');
+  assert.equal(version(path.join(L.bin, 'engram')), `engram ${NUEVA}`, 'el ejecutable no se tocó');
+  limpiar(L);
+});
+
+test('--restore sin carpeta no vuelve a un respaldo de otra actualización (la instalada no es la que dejó)', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  assert.equal(correr(L, ['--to', NUEVA], { url: s.url }).status, 0); s.close();
+  escribirEjecutable(path.join(L.bin, 'engram'), engramFalso('9.9.10'));
+  const r = correr(L, ['--restore']);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /no es de la versión instalada/);
+  assert.equal(version(path.join(L.bin, 'engram')), 'engram 9.9.10');
+  limpiar(L);
+});
+
+test('--restore no pone un respaldo de otra base (ENGRAM_DATA_DIR distinto)', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  assert.equal(correr(L, ['--to', NUEVA], { url: s.url }).status, 0); s.close();
+  const otra = path.join(L.raiz, 'otra-base');
+  fs.mkdirSync(otra);
+  const r = correr(L, ['--restore', path.join(L.respaldos, respaldos(L)[0])], { env: { ENGRAM_DATA_DIR: otra } });
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /es de otra base/);
+  assert.ok(!fs.existsSync(path.join(otra, 'engram.db')), 'la otra carpeta no recibe la base');
+  limpiar(L);
+});
+
+test('--restore con un respaldo sin base no aparta la base activa', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  assert.equal(correr(L, ['--to', NUEVA], { url: s.url }).status, 0); s.close();
+  const dir = path.join(L.respaldos, respaldos(L)[0]);
+  fs.rmSync(path.join(dir, 'engram.db'));
+  const r = correr(L, ['--restore', dir]);
+  assert.notEqual(r.status, 0, r.stdout + r.stderr);
+  assert.ok(fs.existsSync(L.db), 'la base activa sigue en su lugar');
+  assert.equal(cuenta(L.db), '3');
+  limpiar(L);
+});
+
+test('si después de migrar no se puede contar, deja la alarma y sale 3 (no 1)', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  const r = correr(L, ['--to', NUEVA], { url: s.url, env: { FAKE_BREAK_SCHEMA: '1' } }); s.close();
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.match(r.stdout, /no se pudo contar después de migrar/);
+  assert.ok(fs.existsSync(path.join(L.home, '.claude', '.tycon-pipeline', 'engram-upgrade-alarm.json')), 'queda la alarma');
+  limpiar(L);
+});
+
+test('Homebrew que trae otro número no se actualiza: sin ~/.local/bin primero en el PATH, no toca nada', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  const bodega = path.join(L.raiz, 'brew', 'Cellar', 'engram', VIEJA, 'bin', 'engram');
+  escribirEjecutable(bodega, engramFalso(VIEJA));
+  fs.rmSync(path.join(L.bin, 'engram'));
+  fs.symlinkSync(bodega, path.join(L.bin, 'engram'));
+  const log = path.join(L.raiz, 'brew.log');
+  escribirEjecutable(path.join(L.bin, 'brew'), `#!/bin/sh
+echo "$*" >> "${log}"
+case "$1" in
+  --prefix) echo "${path.join(L.raiz, 'brew')}" ;;
+  info) echo '{"formulae":[{"versions":{"stable":"9.9.10"}}]}' ;;
+  upgrade) printf '%s' '${engramFalso('9.9.10').replace(/'/g, `'"'"'`)}' > "${bodega}" ;;
+esac
+exit 0
+`);
+  const r = correr(L, ['--to', NUEVA], { url: s.url }); s.close();
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /Homebrew trae la 9\.9\.10/);
+  assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /^upgrade/m, 'no corre brew upgrade');
+  assert.equal(version(path.join(L.bin, 'engram')), `engram ${VIEJA}`, 'queda la versión de antes');
+  limpiar(L);
+});
+
+test('--restore de Homebrew no desinstala el de Homebrew si ~/.local/bin no gana en el PATH, y no dice ✓', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  const bodega = path.join(L.raiz, 'brew', 'Cellar', 'engram', VIEJA, 'bin', 'engram');
+  escribirEjecutable(bodega, engramFalso(VIEJA));
+  fs.rmSync(path.join(L.bin, 'engram'));
+  fs.symlinkSync(bodega, path.join(L.bin, 'engram'));
+  const log = path.join(L.raiz, 'brew.log');
+  const local = path.join(L.home, '.local', 'bin');
+  escribirEjecutable(path.join(L.bin, 'brew'), `#!/bin/sh
+echo "$*" >> "${log}"
+case "$1" in
+  --prefix) echo "${path.join(L.raiz, 'brew')}" ;;
+  info) echo '{"formulae":[{"versions":{"stable":"${NUEVA}"}}]}' ;;
+  upgrade) echo "Error: untrusted tap. Run brew trust" >&2; exit 1 ;;
+  uninstall) rm -f "${path.join(L.bin, 'engram')}" ;;
+esac
+exit 0
+`);
+  assert.equal(correr(L, ['--to', NUEVA], { url: s.url, path: `${local}:${L.bin}:/usr/bin:/bin` }).status, 0); s.close();
+  // Homebrew vuelve a estar, y ahora gana en el PATH
+  escribirEjecutable(bodega, engramFalso(NUEVA));
+  fs.symlinkSync(bodega, path.join(L.bin, 'engram'));
+  fs.writeFileSync(log, '');
+  const r = correr(L, ['--restore', path.join(L.respaldos, respaldos(L)[0])], { path: `${L.bin}:${local}:/usr/bin:/bin` });
+  assert.notEqual(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout + r.stderr, /No toqué nada/);
+  assert.ok(!fs.readdirSync(path.join(L.respaldos, respaldos(L)[0])).some((d) => d.startsWith('replaced-')), 'no apartó nada: la base no cambió');
+  assert.doesNotMatch(r.stdout, /✓ vuelto/);
+  assert.doesNotMatch(fs.readFileSync(log, 'utf8'), /uninstall/, 'no saca el de Homebrew');
+  assert.ok(fs.existsSync(path.join(L.bin, 'engram')), 'la máquina no queda sin engram');
+  limpiar(L);
+});
+
+test('con la base en modo WAL (como la deja engram), respalda, comprueba la copia y vuelve atrás', SKIP, () => {
+  const L = lab({ wal: true }); publicar(L); const s = servidor(L);
+  const r = correr(L, ['--to', NUEVA], { url: s.url }); s.close();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const dir = path.join(L.respaldos, respaldos(L)[0]);
+  const back = correr(L, ['--restore', dir]);
+  assert.equal(back.status, 0, back.stdout + back.stderr);
+  assert.equal(cuenta(L.db), '3');
+  limpiar(L);
+});
+
+test('Homebrew que sale con error pero deja el número pedido: se toma como instalado', SKIP, () => {
+  const L = lab(); publicar(L);
+  const bodega = path.join(L.raiz, 'brew', 'Cellar', 'engram', VIEJA, 'bin', 'engram');
+  escribirEjecutable(bodega, engramFalso(VIEJA));
+  fs.rmSync(path.join(L.bin, 'engram'));
+  fs.symlinkSync(bodega, path.join(L.bin, 'engram'));
+  const nueva = engramFalso(NUEVA).replace(/'/g, `'"'"'`);
+  escribirEjecutable(path.join(L.bin, 'brew'), `#!/bin/sh
+case "$1" in
+  --prefix) echo "${path.join(L.raiz, 'brew')}" ;;
+  info) echo '{"formulae":[{"versions":{"stable":"${NUEVA}"}}]}' ;;
+  upgrade) printf '%s' '${nueva}' > "${bodega}"; echo "Warning: some post-install step failed" >&2; exit 1 ;;
+esac
+exit 0
+`);
+  const r = correr(L, ['--to', NUEVA]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(version(path.join(L.bin, 'engram')), `engram ${NUEVA}`);
   limpiar(L);
 });
 

@@ -12,8 +12,8 @@
  *      el ejecutable, el plugin de Claude Code y la sección de Codex. Comprueba la copia: si no da los mismos números o
  *      no pasa el chequeo de integridad, no instala.
  *   5. Instala EL NÚMERO EXACTO, según cómo está instalado hoy: Homebrew, `go install` o el archivo publicado (con su
- *      huella de `checksums.txt`). Homebrew que pide `brew trust` o que trae otro número no se fuerza: se pasa al
- *      archivo publicado en `~/.local/bin`.
+ *      huella de `checksums.txt`). A Homebrew se le pregunta antes qué número trae su fórmula: si no es el pedido, o pide
+ *      `brew trust`, no se fuerza y se pasa al archivo publicado en `~/.local/bin` (que tiene que ganar en el PATH).
  *   6. Abre la base con la versión nueva (ahí se migra) y vuelve a contar. Si cualquiera de los tres números baja,
  *      lo dice en rojo, sale 3 y muestra cómo volver.
  *
@@ -26,7 +26,9 @@
  * Uso (corre igual en Mac, Linux y Windows):
  *   node scripts/setup/engram-upgrade.js --to 3.7.0            actualiza (sin --to: el número de `engram-version`)
  *   node scripts/setup/engram-upgrade.js --status              sólo mira: cuenta, qué está a salvo, qué haría
- *   node scripts/setup/engram-upgrade.js --restore [carpeta]   vuelve al respaldo (sin carpeta: el último)
+ *   node scripts/setup/engram-upgrade.js --restore [carpeta]   vuelve al respaldo. Sin carpeta, el último, y sólo si es el de la
+ *                                                              actualización que dejó la versión instalada y la base no
+ *                                                              tiene memoria que él no tenga (si no, se niega y da la carpeta)
  *   node scripts/setup/engram-upgrade.js --acknowledge                 da por revisada la alarma de una actualización que
  *                                                              perdió memoria (ver abajo)
  *   --stop-server   cierra los procesos de engram que encuentre (las sesiones que los usan pierden la memoria hasta
@@ -138,8 +140,18 @@ function pinVersion() {
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-').replace(/-\d{3}Z$/, 'Z');
 
 // ── la base ───────────────────────────────────────────────────────────────────────────────────
+// Leer sin escribir. engram deja su base en modo WAL (el diario aparte, `-wal` y `-shm`): una copia hecha con `.backup`
+// hereda el modo y nace sin esos archivos, y el sqlite3 de macOS no la abre con `-readonly`. Sin `-wal` al lado (una
+// copia, o la base con engram cerrado) se abre como inmutable, que no necesita el diario ni deja archivos; con `-wal`,
+// nunca: no leería lo que está en el diario.
+function readTarget(db) {
+  if (fs.existsSync(`${db}-wal`)) return db;
+  let p = path.resolve(db).split(path.sep).join('/');
+  if (/^[A-Za-z]:/.test(p)) p = `/${p}`;
+  return `file:${p.replace(/%/g, '%25').replace(/\?/g, '%3f').replace(/#/g, '%23')}?immutable=1`;
+}
 function sqlite(db, sql, { readonly = true } = {}) {
-  const r = run('sqlite3', readonly ? ['-readonly', db, sql] : [db, sql], { timeout: 300000 });
+  const r = run('sqlite3', readonly ? ['-readonly', readTarget(db), sql] : [db, sql], { timeout: 300000 });
   if (r.status !== 0) throw new Stop(`sqlite3 no pudo leer ${db}: ${(r.stderr || r.stdout).trim().split('\n')[0]}`);
   return r.stdout;
 }
@@ -318,25 +330,32 @@ async function install(version, how) {
     return how.real;
   }
   if (how.method === 'brew') {
-    say('   brew update && brew upgrade (tarda un par de minutos)…');
+    // Homebrew pone siempre la última de su fórmula, que casi nunca es la del equipo: se mira qué número trae ANTES de
+    // `brew upgrade`, y sólo se actualiza por Homebrew si es el pedido. Si no, ni se toca: va el archivo publicado.
+    say('   brew update (tarda un par de minutos)…');
     run(how.brew, ['update'], { timeout: 600000 });
-    const r = run(how.brew, ['upgrade', BREW_FORMULA], { timeout: 600000 });
-    const texto = `${r.stdout}\n${r.stderr}`;
-    const viaBrew = which('engram');
-    const quedo = viaBrew ? engramVersion(viaBrew) : null;
-    if (r.status === 0 && quedo && fmt(quedo) === version) return viaBrew;
-    const motivo = /untrusted|brew trust/i.test(texto) ? 'Homebrew pide `brew trust` (no se autoriza)'
-      : (quedo && fmt(quedo) !== version ? `Homebrew trae la ${fmt(quedo)}, no la ${version}` : `brew upgrade falló: ${texto.trim().split('\n').slice(-1)[0]}`);
+    const trae = brewStable(how.brew);
+    let motivo;
+    if (trae === version) {
+      say('   brew upgrade…');
+      const r = run(how.brew, ['upgrade', BREW_FORMULA], { timeout: 600000 });
+      const texto = `${r.stdout}\n${r.stderr}`;
+      const viaBrew = which('engram');
+      const quedo = viaBrew ? engramVersion(viaBrew) : null;
+      // vale el número que quedó, no el código de salida: brew puede fallar en un paso posterior a instalar
+      if (quedo && fmt(quedo) === version) return viaBrew;
+      if (quedo && fmt(quedo) !== how.from) {
+        throw new Stop(`brew upgrade dejó la ${fmt(quedo)} y no la ${version}: no sigo. La base no se abrió con otra versión.`);
+      }
+      motivo = /untrusted|brew trust/i.test(texto) ? 'Homebrew pide `brew trust` (no se autoriza)' : `brew upgrade falló: ${texto.trim().split('\n').slice(-1)[0]}`;
+    } else motivo = trae ? `Homebrew trae la ${trae}, no la ${version}` : 'Homebrew no dice qué versión trae su fórmula';
     const local = path.join(HOME, '.local', 'bin');
     // el plugin y las sesiones llaman a `engram` por el PATH: si ~/.local/bin no gana, sacar el de Homebrew las deja sin
     // engram, y dejarlo las deja con otra versión sobre la base migrada. Se frena antes de instalar nada.
-    const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean).map((d) => path.resolve(d));
-    const iLocal = dirs.indexOf(path.resolve(local));
-    const iBrew = viaBrew ? dirs.indexOf(path.resolve(path.dirname(viaBrew))) : -1;
-    if (iLocal < 0 || (iBrew >= 0 && iLocal > iBrew)) {
+    if (!localWins(local)) {
       throw new Stop(`${motivo}, y para usar el archivo publicado ${local} tiene que estar en el PATH antes que Homebrew. `
         + 'Agregá  export PATH="$HOME/.local/bin:$PATH"  al final de tu ~/.zshrc (o ~/.bashrc), abrí otra terminal y volvé a correrlo. '
-        + `La base no se abrió con otra versión${quedo && fmt(quedo) !== how.from ? `; Homebrew dejó la ${fmt(quedo)} instalada` : ''}.`);
+        + 'No se instaló nada y la base no se abrió con otra versión.');
     }
     say(`   ${motivo}: paso al archivo publicado en ${local}`);
     // primero el nuevo y comprobado; recién después se saca el de Homebrew: si algo falla en el medio, la máquina
@@ -348,6 +367,21 @@ async function install(version, how) {
     return dest;
   }
   return installFromArchive(version, path.dirname(how.real));
+}
+
+// La versión estable que trae la fórmula de Homebrew (sin instalar nada), o null si no se puede saber.
+function brewStable(brew) {
+  const r = run(brew, ['info', '--json=v2', BREW_FORMULA], { timeout: 120000 });
+  if (r.status !== 0) return null;
+  try { const v = JSON.parse(r.stdout).formulae[0].versions.stable; return /^\d+\.\d+\.\d+$/.test(v) ? v : null; } catch (_) { return null; }
+}
+// ¿`dir` gana en el PATH sobre el engram que se encuentra hoy (el de Homebrew)?
+function localWins(dir) {
+  const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean).map((d) => path.resolve(d));
+  const iLocal = dirs.indexOf(path.resolve(dir));
+  const otro = which('engram');
+  const iOtro = otro && path.resolve(path.dirname(otro)) !== path.resolve(dir) ? dirs.indexOf(path.resolve(path.dirname(otro))) : -1;
+  return iLocal >= 0 && (iOtro < 0 || iLocal < iOtro);
 }
 
 // Pone `src` en `dest` de un solo paso: se copia al lado y se renombra encima (en Windows, rename reemplaza si nadie lo
@@ -424,10 +458,10 @@ async function upgrade(opts) {
   say(`   respaldo: ${dir}`);
   let nuevo;
   try { nuevo = await install(fmt(target), how); } catch (e) {
-    throw new Stop(`${e.message}\n   La base no se abrió con otra versión. El respaldo está en ${dir}; si el ejecutable quedó cambiado: node ${path.relative(process.cwd(), __filename)} --restore "${dir}"`, e.code || 1);
+    throw new Stop(`${e.message}\n   La base no se abrió con otra versión. El respaldo está en ${dir}; si el ejecutable quedó cambiado: node "${__filename}" --restore "${dir}"`, e.code || 1);
   }
   const quedo = engramVersion(nuevo);
-  if (!quedo || cmpVer(quedo, target) !== 0) throw new Stop(`después de instalar, ${nuevo} dice ${quedo ? fmt(quedo) : 'nada'} y no la ${fmt(target)}. Para volver: node ${path.relative(process.cwd(), __filename)} --restore "${dir}"`);
+  if (!quedo || cmpVer(quedo, target) !== 0) throw new Stop(`después de instalar, ${nuevo} dice ${quedo ? fmt(quedo) : 'nada'} y no la ${fmt(target)}. Para volver: node "${__filename}" --restore "${dir}"`);
   const enPath = which('engram');
   if (!enPath || path.resolve(enPath) !== path.resolve(nuevo)) say(`   ⚠ el engram que encuentra el PATH (${enPath || 'ninguno'}) no es el instalado (${nuevo}): poné ${path.dirname(nuevo)} primero en el PATH`);
   meta.hasta = fmt(target); meta.instalado = nuevo;
@@ -439,9 +473,13 @@ async function upgrade(opts) {
       writeMeta(dir, meta);
       return alarm(dir, `la versión nueva no pudo abrir la base: ${meta.error_al_abrir}`);
     }
-    const after = counts(DB);
+    let after, faltan;
+    try { after = counts(DB); faltan = missingIds(path.join(dir, 'engram.db'), DB); } catch (e) {
+      meta.error_al_contar = e.message;
+      writeMeta(dir, meta);
+      return alarm(dir, `no se pudo contar después de migrar (${e.message.split('\n')[0]})`);
+    }
     meta.conteo_despues = after;
-    const faltan = missingIds(path.join(dir, 'engram.db'), DB);
     meta.huellas_que_faltan = faltan.length;
     writeMeta(dir, meta);
     say(`   después: ${showCounts(after)}`);
@@ -462,7 +500,7 @@ async function upgrade(opts) {
 
 // Deja la alarma que el arranque muestra en cada sesión, y el aviso de ahora.
 function alarm(dir, motivo) {
-  const volver = `node ${path.relative(process.cwd(), __filename) || __filename} --restore "${dir}"`;
+  const volver = `node "${__filename}" --restore "${dir}"`;
   try {
     fs.mkdirSync(STATE, { recursive: true });
     fs.writeFileSync(ALARM, JSON.stringify({ fecha: new Date().toISOString(), respaldo: dir, motivo, volver }, null, 2) + '\n');
@@ -505,19 +543,59 @@ function restore(opts) {
   const dir = opts.restoreDir ? path.resolve(opts.restoreDir) : latestBackup();
   if (!dir || !fs.existsSync(path.join(dir, 'backup.json'))) throw new Stop(`no encontré un respaldo${opts.restoreDir ? ` en ${opts.restoreDir}` : ` en ${BACKUPS}`}`);
   const meta = JSON.parse(fs.readFileSync(path.join(dir, 'backup.json'), 'utf8'));
-  say(`volviendo al respaldo ${dir} (engram ${meta.desde})`);
+  const conCarpeta = `node "${__filename}" --restore "${dir}"`;
+  // un respaldo de otra base (otro ENGRAM_DATA_DIR) no se pone en ésta: mezclaría la memoria de otra carpeta
+  if (meta.base && path.resolve(meta.base) !== path.resolve(DB)) throw new Stop(`el respaldo ${dir} es de otra base (${meta.base}), no de ${DB}: no lo pongo acá. No toqué nada.`, 2);
   if (!which('sqlite3')) throw new Stop('falta sqlite3: sin él no puedo comprobar que la base vuelta atrás tenga la memoria. No toqué nada.');
+  // sin carpeta, el último respaldo sólo si es el de la actualización que dejó la versión instalada y si la base no tiene
+  // memoria que el respaldo no tiene: si no, volver atrás perdería algo de vista, y eso se pide a conciencia
+  if (!opts.restoreDir) {
+    const bin = which('engram');
+    const instalada = bin ? engramVersion(bin) : null;
+    if (!meta.hasta || !instalada || fmt(instalada) !== meta.hasta) {
+      throw new Stop(`el último respaldo (${dir}) no es de la versión instalada (${instalada ? fmt(instalada) : 'ninguna'}; el respaldo llevó a la ${meta.hasta || 'ninguna'}). No toqué nada. Si es el que querés: ${conCarpeta}`, 2);
+    }
+    if (meta.conteo_antes && fs.existsSync(DB)) {
+      let nuevas = [];
+      try { nuevas = missingIds(DB, path.join(dir, 'engram.db')); } catch (_) { /* sin poder contar, se sigue con la regla de siempre */ }
+      if (nuevas.length) throw new Stop(`la base de ahora tiene ${nuevas.length} memoria(s) que el respaldo no tiene: volver atrás las dejaría aparte. No toqué nada. Si igual querés volver: ${conCarpeta}`, 2);
+    }
+  }
+  // de Homebrew, el viejo vuelve a ~/.local/bin: si ahí no gana en el PATH, la base no se toca (quedaría la versión de
+  // Homebrew sobre la base del respaldo, o la máquina sin engram)
+  if (meta.metodo === 'brew' && !localWins(path.join(HOME, '.local', 'bin'))) {
+    throw new Stop(`${path.join(HOME, '.local', 'bin')} no está en el PATH antes que Homebrew, y ahí vuelve el engram del respaldo. No toqué nada. `
+      + 'Agregá  export PATH="$HOME/.local/bin:$PATH"  al final de tu ~/.zshrc (o ~/.bashrc), abrí otra terminal y corré de nuevo: '
+      + conCarpeta);
+  }
+  say(`volviendo al respaldo ${dir} (engram ${meta.desde})`);
   ensureNoProcesses(opts);
   const aparte = path.join(dir, `replaced-${stamp()}`);
-  fs.mkdirSync(aparte, { recursive: true });
 
   // la base primero: si algo falla después, queda la versión nueva con la base vieja (que vuelve a migrar), nunca la
-  // vieja con la base migrada. La actual queda aparte y nunca se borra.
+  // vieja con la base migrada. La actual queda aparte y nunca se borra. La del respaldo se copia y se comprueba al lado
+  // ANTES de apartar la activa: si no sirve, la activa sigue en su lugar.
   let rc = 0;
   if (meta.conteo_antes) {
-    for (const suf of ['', '-wal', '-shm']) if (fs.existsSync(DB + suf)) moveAside(DB + suf, path.join(aparte, 'engram.db' + suf));
+    const guardada = path.join(dir, 'engram.db');
+    if (!fs.existsSync(guardada)) throw new Stop(`el respaldo ${dir} no trae la base (engram.db): no toqué nada.`);
     fs.mkdirSync(path.dirname(DB), { recursive: true });
-    fs.copyFileSync(path.join(dir, 'engram.db'), DB);
+    const lista = `${DB}.restore-${process.pid}`;
+    try {
+      fs.copyFileSync(guardada, lista);
+      const integ = sqlite(lista, 'PRAGMA integrity_check;').trim();
+      if (integ !== 'ok') throw new Error(`no pasa el chequeo de integridad (${integ.split('\n')[0]})`);
+    } catch (e) { fs.rmSync(lista, { force: true }); throw new Stop(`la base del respaldo no sirve: ${e.message}. No toqué nada.`); }
+    fs.mkdirSync(aparte, { recursive: true });
+    const apartados = [];
+    try {
+      for (const suf of ['', '-wal', '-shm']) if (fs.existsSync(DB + suf)) { moveAside(DB + suf, path.join(aparte, 'engram.db' + suf)); apartados.push(suf); }
+      fs.renameSync(lista, DB);
+    } catch (e) {
+      for (const suf of apartados) { try { moveAside(path.join(aparte, 'engram.db' + suf), DB + suf); } catch (_) { /* queda en ${aparte} */ } }
+      fs.rmSync(lista, { force: true });
+      throw new Stop(`no pude poner la base del respaldo (${e.code || e.message}): la de antes volvió a su lugar.`);
+    }
     const ahora = counts(DB);
     const dif = dropped(meta.conteo_antes, ahora).concat(dropped(ahora, meta.conteo_antes));
     say(`   base: ${showCounts(ahora)} (en el respaldo: ${showCounts(meta.conteo_antes)})`);
@@ -531,6 +609,7 @@ function restore(opts) {
     }
   }
 
+  fs.mkdirSync(aparte, { recursive: true });
   // el ejecutable: a su lugar, salvo que viviera en Homebrew (que ya lo borró): ahí, a ~/.local/bin
   let destino = meta.ejecutable;
   if (meta.metodo === 'brew') destino = path.join(HOME, '.local', 'bin', 'engram' + EXE);
@@ -541,11 +620,17 @@ function restore(opts) {
   if (!v || fmt(v) !== meta.desde) throw new Stop(`el ejecutable del respaldo, puesto en ${destino}, dice ${v ? fmt(v) : 'nada'} y no la ${meta.desde}. La base ya es la del respaldo.`);
   say(`   ejecutable: ${destino} (${fmt(v)})`);
   // el de Homebrew (la versión nueva) se saca recién con el viejo ya en su lugar y respondiendo
+  // y sólo si ~/.local/bin gana en el PATH: si no, sacarlo deja a las sesiones sin engram
   if (meta.metodo === 'brew') {
-    const brew = which('brew');
-    if (brew && run(brew, ['list', '--formula', 'engram']).status === 0) run(brew, ['uninstall', BREW_FORMULA], { timeout: 300000 });
-    const enPath = which('engram');
-    if (!enPath || path.resolve(enPath) !== path.resolve(destino)) say(`   ⚠ el engram del PATH (${enPath || 'ninguno'}) no es ${destino}: poné ${path.dirname(destino)} primero en el PATH`);
+    if (!localWins(path.dirname(destino))) {
+      say(`⛔ ${path.dirname(destino)} no está en el PATH antes que Homebrew: no saco el engram de Homebrew (las sesiones quedarían sin engram). `
+        + 'Agregá  export PATH="$HOME/.local/bin:$PATH"  al final de tu ~/.zshrc (o ~/.bashrc), abrí otra terminal y corré de nuevo: '
+        + `brew uninstall ${BREW_FORMULA}`);
+      rc = rc || 1;
+    } else {
+      const brew = which('brew');
+      if (brew && run(brew, ['list', '--formula', 'engram']).status === 0) run(brew, ['uninstall', BREW_FORMULA], { timeout: 300000 });
+    }
   }
 
   // el plugin de Claude Code, y el servidor MCP `engram` sólo si lo sumó la versión nueva
