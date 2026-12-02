@@ -336,6 +336,25 @@ test('T5 PrepareTree_CopiesAndRetargets: la lista encima en un commit local, los
   assert.notStrictEqual(sinToken.status, 0, 'sin OPS_TOKEN no sigue');
 });
 
+
+// rsync no viene en todos los Linux (una imagen mínima de Debian no lo trae): el armado no lo necesita, y lo que el árbol
+// tenía en esas carpetas y operaciones ya no trae se va igual, como con «rsync --delete».
+test('T5c PrepareTree_SinRsync: la lista encima sin rsync en la máquina, y lo que operaciones ya no trae se borra', () => {
+  const w = runner({
+    'team-repos.json': teamRepos(),
+    '.dashboard/sdlc-stage-2026-01-01.json': '{}\n',
+    'inbox/dependencies/pending/a1b2c3d4.yaml': 'id: a1b2c3d4\n',
+  });
+  write(w.h, { '.dashboard/viejo.json': '{}\n' });
+  git(w.h, ['add', '-A', '-f']); git(w.h, ['commit', '--quiet', '-m', 'un dato viejo del arnés']);
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'sin-rsync-')); dirs.push(bin);
+  fs.writeFileSync(path.join(bin, 'rsync'), '#!/bin/sh\necho "rsync: command not found" >&2\nexit 127\n', { mode: 0o755 });
+  const r = prepare(w, { PATH: `${bin}${path.delimiter}${process.env.PATH}` });
+  assert.strictEqual(r.code, 0, r.out);
+  assert.ok(fs.existsSync(path.join(w.h, '.dashboard', 'sdlc-stage-2026-01-01.json')), 'los datos de operaciones quedaron encima');
+  assert.ok(fs.existsSync(path.join(w.h, 'inbox', 'dependencies', 'pending', 'a1b2c3d4.yaml')), 'el buzón también');
+  assert.ok(!fs.existsSync(path.join(w.h, '.dashboard', 'viejo.json')), 'lo que operaciones no trae se va');
+});
 test('T6 PrepareTree_FreshOrg_NotRed: un repo de operaciones recién creado no sale rojo', () => {
   const w = runner({ 'team-repos.json': teamRepos(), 'operations.json': '{"version":1,"owners":{"default":"lider"}}\n' });
   const r = prepare(w);
