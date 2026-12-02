@@ -229,6 +229,12 @@ case "$DECIDE_RC" in
     fi
     echo "[smoke-run] ⚠️ no pude decidir si el humo es de laboratorio ($ISOLATED_JS no está o no contestó): corre con la casa de siempre." >&2 ;;
 esac
+# Una prueba del proyecto no es un guion de laboratorio: el guion ya corre en su casa aparte, y su segunda corrida volvería a
+# pasar por la ejecución aislada, que pone otra vez las variables del arnés. No se corre.
+if [ "$PROJECT_TEST" = 1 ] && [ "${AISLAR[0]:-}" = node ]; then
+  echo "smoke-run.sh: --project-test es para una prueba que queda en el repo del proyecto; este comando es un guion de laboratorio, que ya corre aislado — no se corre." >&2
+  exit 2
+fi
 # La llave de prueba de Anthropic viaja sólo en la ejecución aislada. Un humo común correría con la casa y la credencial
 # reales de quien lo lanza, y quien puso la llave creería que corre con ella: no se corre.
 if [ -n "${TYCON_TEST_ANTHROPIC_API_KEY:-}" ] && [ "${AISLAR[0]:-}" != node ]; then
@@ -372,9 +378,11 @@ fi
 
 # ── La prueba del proyecto, sin el arnés (#2156) ──
 # Con `--project-test` y la primera corrida en verde, el comando corre otra vez sin la HOME de quien lo lanza y sin las
-# variables del arnés (lib/without-harness.js; pasan el caché de npm y los navegadores de Playwright). Su salida va a la
-# terminal y no a la evidencia. Un rojo ahí deja el humo rojo: en la CI del proyecto la prueba va a fallar. El renglón dice
-# el resultado y el límite (una ruta absoluta a la carpeta del arnés sigue al alcance: la ataja el freno de commit).
+# variables del arnés (lib/without-harness.js; pasan los cachés de npm, Playwright y NuGet), con el mismo bash. Su salida
+# va a un temporal, no a la evidencia, y se muestra después: un proceso de fondo no deja colgada a quien llama. Un rojo ahí
+# deja el humo rojo: en la CI del proyecto la prueba va a fallar. Salir 0 diciendo NO MEDIDO en la última línea tampoco es
+# verde (77). El renglón dice el resultado y el límite (una ruta absoluta a la carpeta del arnés sigue al alcance: la ataja
+# el freno de commit).
 WH_FIELD=""
 if [ "$PROJECT_TEST" = 1 ]; then
   WH_JS="$(cd "$(dirname "$0")" && pwd)/lib/without-harness.js"
@@ -388,11 +396,25 @@ if [ "$PROJECT_TEST" = 1 ]; then
     EXIT=3
   else
     echo "[smoke-run] la prueba queda en el repo del proyecto: la corro otra vez sin la HOME ni las variables del arnés, como su CI…" >&2
-    node "$WH_JS" exec -- "${RUN_CMD[@]}" 1>&2
+    WH_TMP="$(mktemp "${TMPDIR:-/tmp}/smoke-run-sin-arnes.XXXXXX" 2>/dev/null)" || WH_TMP=/dev/null
+    node "$WH_JS" exec --shell "${BASH:-bash}" -- "${RUN_CMD[@]}" > "$WH_TMP" 2>&1 < /dev/null
     WH_EXIT=$?
+    if [ "$WH_TMP" != /dev/null ]; then
+      cat "$WH_TMP" >&2
+      if [ "$WH_EXIT" = 0 ]; then
+        case "$(tr -d '\r' < "$WH_TMP" | awk 'NF { l = $0 } END { print l }')" in
+          "⏭ "*": NO MEDIDO"*) WH_EXIT=77 ;;
+        esac
+      fi
+      rm -f "$WH_TMP"
+    fi
     WH_FIELD=",\"without_harness\":{\"exit\":$WH_EXIT,\"limit\":$WH_LIMIT}"
-    if [ "$WH_EXIT" != 0 ]; then
-      echo "[smoke-run] ⛔ pasa con el arnés y falla sin él (exit $WH_EXIT): la prueba depende de la HOME o de una variable del arnés, y en la CI del proyecto va a fallar. Que cargue lo suyo del repo (el ayudante de la capa: qa-guide.js vendor-layer-probe)." >&2
+    if [ "$WH_EXIT" = 77 ]; then
+      echo "[smoke-run] ⛔ sin el arnés la prueba dice NO MEDIDO: no mide lo suyo sin él, y en la CI del proyecto tampoco. El humo queda con exit 77." >&2
+      EXIT=77
+      NOMED_FIELD=",\"not_measured\":\"sin el arnés la prueba no midió lo suyo\""
+    elif [ "$WH_EXIT" != 0 ]; then
+      echo "[smoke-run] ⛔ pasa con el arnés y falla sin él (exit $WH_EXIT): la prueba depende de la HOME o de una variable del arnés, y en la CI del proyecto va a fallar. Que cargue lo suyo del repo (el ayudante de la capa: qa-guide.js vendor-layer-probe). Si la prueba no se puede correr dos veces seguidas (crea algo único, lee la entrada), ése es el motivo: que limpie lo suyo y no lea la entrada." >&2
       EXIT=$WH_EXIT
     fi
   fi

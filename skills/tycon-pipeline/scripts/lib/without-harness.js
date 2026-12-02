@@ -9,15 +9,18 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  * (#2156). `smoke-run.sh --project-test` la corre otra vez, después de un verde, con este ambiente:
  *   - `HOME` y `USERPROFILE` son una carpeta nueva y vacía;
  *   - no llega ninguna variable `TYCON_*` (salvo `TYCON_TEST_RUN`, la marca de prueba), `CLAUDE*` ni `CODEX_*`;
- *   - `NODE_OPTIONS` y `NODE_PATH` no llegan si nombran la carpeta del arnés o las suyas en la HOME (`.tycon`, `.claude`,
- *     `.codex`);
- *   - pasan el caché de npm (`npm_config_cache`) y los navegadores de Playwright (`PLAYWRIGHT_BROWSERS_PATH`), que viven
- *     en la HOME y que la CI también tiene: sin ellos, una HOME vacía daría rojos falsos.
+ *   - `NODE_OPTIONS` y `NODE_PATH` no llegan si nombran la carpeta del arnés o las suyas en la HOME (los nombres, de
+ *     scripts/setup/harness/tycon-home.js; también `TYCON_HOME` y la carpeta de Codex);
+ *   - pasan los cachés que viven en la HOME y que la CI también tiene: el de npm (`npm_config_cache`), los navegadores de
+ *     Playwright (`PLAYWRIGHT_BROWSERS_PATH`) y los paquetes de NuGet (`NUGET_PACKAGES`). Sin ellos, una HOME vacía daría
+ *     rojos falsos, y una restauración de .NET dejaría `obj/` apuntando a la HOME temporal, que se borra al terminar.
+ * El comando lo corre el mismo shell que corrió la primera vez (`--shell`, el bash de smoke-run.sh): así `npx` y los
+ * `.cmd` de Windows se resuelven igual en las dos corridas.
  * Lo que no ve: una ruta absoluta a la carpeta del arnés sigue al alcance. La ataja, en los tres sistemas, el freno de
  * commit (scripts/ci/check-test-machine-paths.js).
  *
  * CLI (lo llama smoke-run.sh):
- *   without-harness.js exec -- <comando…>   corre el comando y sale con su código (2 si no lo pudo lanzar)
+ *   without-harness.js exec [--shell <bash>] -- <comando…>   corre el comando y sale con su código (2 si no lo pudo lanzar)
  *   without-harness.js limit                imprime el límite, en una línea
  * Casos: scripts/tests/smoke-without-harness.test.sh
  */
@@ -30,9 +33,11 @@ const LIMITE = 'sin la HOME ni las variables del arnés; una ruta absoluta a la 
 const RAIZ_ARNES = path.join(__dirname, '..', '..', '..', '..');
 
 const fold = (s) => (process.platform === 'win32' || process.platform === 'darwin' ? s.toLowerCase() : s);
+// con barras de un solo tipo: Git Bash deja `/` en NODE_OPTIONS y path.join pone `\` en Windows
+const barras = (s) => fold(String(s)).replace(/\\/g, '/');
 function nombraAlguna(valor, carpetas) {
-  const v = fold(String(valor));
-  return carpetas.some((c) => c && v.includes(fold(c)));
+  const v = barras(valor);
+  return carpetas.some((c) => c && v.includes(barras(c)));
 }
 function realOIgual(p) { try { return fs.realpathSync(p); } catch { return p; } }
 
@@ -55,8 +60,10 @@ function ambiente(env, casaNueva) {
   const casa = env.HOME || env.USERPROFILE || os.homedir();
   // las carpetas del arnés, no la HOME entera: un NODE_OPTIONS que carga algo del repo del proyecto (que suele vivir bajo
   // la HOME) es del proyecto y llega
-  const carpetas = [RAIZ_ARNES, realOIgual(RAIZ_ARNES)];
-  for (const d of ['.tycon', '.claude', '.codex']) carpetas.push(path.join(casa, d), realOIgual(path.join(casa, d)));
+  const th = require(path.join(RAIZ_ARNES, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const propias = [RAIZ_ARNES, path.join(casa, th.OWN_DIR_NAME), th.claudeDir(casa), env.CODEX_HOME || path.join(casa, '.codex'), env.TYCON_HOME];
+  const carpetas = [];
+  for (const d of propias) if (d) carpetas.push(d, realOIgual(d));
   const out = {};
   for (const [k, v] of Object.entries(env)) {
     if (/^TYCON_/.test(k) && k !== 'TYCON_TEST_RUN') continue;
@@ -70,10 +77,11 @@ function ambiente(env, casaNueva) {
   if (npm) out.npm_config_cache = npm;
   const nav = env.PLAYWRIGHT_BROWSERS_PATH || navegadoresPorDefecto(env, casa);
   if (nav && (env.PLAYWRIGHT_BROWSERS_PATH || fs.existsSync(nav))) out.PLAYWRIGHT_BROWSERS_PATH = nav;
+  out.NUGET_PACKAGES = env.NUGET_PACKAGES || path.join(casa, '.nuget', 'packages');
   return out;
 }
 
-function exec(argv, { env = process.env } = {}) {
+function exec(argv, { env = process.env, shell = null } = {}) {
   if (!argv.length) { process.stderr.write('without-harness.js exec: falta el comando después de --\n'); return 2; }
   let casaNueva;
   try { casaNueva = fs.mkdtempSync(path.join(os.tmpdir(), 'sin-arnes-')); } catch (e) {
@@ -81,8 +89,9 @@ function exec(argv, { env = process.env } = {}) {
     return 2;
   }
   try {
-    const r = spawnSync(argv[0], argv.slice(1), { env: ambiente(env, casaNueva), stdio: 'inherit', windowsHide: true });
-    if (r.error) { process.stderr.write(`without-harness.js: no pude lanzar ${argv[0]} (${r.error.message})\n`); return 2; }
+    const [prog, args] = shell ? [shell, ['-c', '"$@"', 'sin-arnes', ...argv]] : [argv[0], argv.slice(1)];
+    const r = spawnSync(prog, args, { env: ambiente(env, casaNueva), stdio: 'inherit', windowsHide: true });
+    if (r.error) { process.stderr.write(`without-harness.js: no pude lanzar ${prog} (${r.error.message})\n`); return 2; }
     if (r.status === null) return 128 + (os.constants.signals[r.signal] || 0);
     return r.status;
   } finally {
@@ -93,7 +102,9 @@ function exec(argv, { env = process.env } = {}) {
 if (require.main === module) {
   const [sub, ...resto] = process.argv.slice(2);
   if (sub === 'limit') { process.stdout.write(`${LIMITE}\n`); process.exit(0); }
-  if (sub === 'exec' && resto[0] === '--') process.exit(exec(resto.slice(1)));
+  let shell = null;
+  if (sub === 'exec' && resto[0] === '--shell' && resto[1]) { shell = resto[1]; resto.splice(0, 2); }
+  if (sub === 'exec' && resto[0] === '--') process.exit(exec(resto.slice(1), { shell }));
   process.stderr.write('uso: without-harness.js exec -- <comando…> | without-harness.js limit\n');
   process.exit(2);
 }

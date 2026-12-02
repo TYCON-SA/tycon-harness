@@ -15,6 +15,10 @@
 #   T6  SmokeRun_WithoutFlag_RunsOnce                     sin la opción, una sola corrida y sin el campo
 #   T7  SmokeRun_ProjectTestWithCompare_Refused           con --compare no corre (exit 2)
 #   T8  SmokeRun_ProjectTest_HarnessNodeOptions_Dropped   NODE_OPTIONS que nombra el arnés no llega; uno ajeno sí
+#   T9  SmokeRun_ProjectTest_SecondSaysNotMeasured_77     sin el arnés sale 0 diciendo NO MEDIDO → 77, no verde
+#   T10 SmokeRun_ProjectTest_SameShell                    la segunda corre con el mismo bash (un builtin anda, como `npx` en Windows)
+#   T11 SmokeRun_ProjectTest_LabScript_Refused            un guion de laboratorio no es una prueba del proyecto: exit 2
+#   T12 SmokeRun_ProjectTest_NugetPackages_Pass           los paquetes de NuGet llegan
 #
 # 🔴 HOME falso siempre: el espejo de los humos (`gates.log`) vive bajo la HOME.
 # Correr: bash scripts/tests/smoke-without-harness.test.sh
@@ -29,12 +33,12 @@ no(){ echo "❌ smoke-without-harness: $1"; fallos=$((fallos+1)); }
 
 command -v node >/dev/null || { echo "❌ smoke-without-harness: sin node no se puede medir nada"; exit 1; }
 unset NODE_TEST_CONTEXT TYCON_EVIDENCE_KEY TYCON_SMOKE_REDACT TYCON_RUNTIME_MATRIX_LEGACY NODE_OPTIONS NODE_PATH \
-  npm_config_cache NPM_CONFIG_CACHE PLAYWRIGHT_BROWSERS_PATH
+  npm_config_cache NPM_CONFIG_CACHE PLAYWRIGHT_BROWSERS_PATH NUGET_PACKAGES XDG_CACHE_HOME
 
 export HOME="$TMP/casa"; mkdir -p "$HOME/.claude/.tycon-pipeline" "$HOME/.tycon/harness"
 GATES="$HOME/.claude/.tycon-pipeline/gates.log"
 export TMPDIR="$TMP/tmpdir"; mkdir -p "$TMPDIR"
-echo x > "$HOME/.tycon/harness/ayudante.js"
+echo '// ayudante' > "$HOME/.tycon/harness/ayudante.js"
 
 REPO="$TMP/repo"; mkdir -p "$REPO"; git init -q "$REPO"
 EV="$REPO/.advisors/dod-runtime"
@@ -76,15 +80,19 @@ else
 fi
 
 # ── T4 — el caché de npm y los navegadores de Playwright llegan; la HOME no ──────────────────────────────────────
+NPMC="$HOME/.npm"
 case "$(uname -s)" in
   Darwin) NAV="$HOME/Library/Caches/ms-playwright" ;;
+  MINGW*|MSYS*|CYGWIN*)
+    NAV="$(node -e 'process.stdout.write(require("path").join(process.argv[1], "ms-playwright"))' "${LOCALAPPDATA:-}")"
+    NPMC="$(node -e 'process.stdout.write(require("path").join(process.argv[1], "npm-cache"))' "${LOCALAPPDATA:-}")" ;;
   *) NAV="$HOME/.cache/ms-playwright" ;;
 esac
 mkdir -p "$NAV"
 humo 3.5 --acs 1 --pass-if 'x' --project-test -- node -e '
 const ok = process.env.HOME !== process.argv[1] && process.env.npm_config_cache === process.argv[2] && process.env.PLAYWRIGHT_BROWSERS_PATH === process.argv[3];
 if (process.env.HOME !== process.argv[1]) console.log("vista", process.env.HOME, process.env.npm_config_cache, process.env.PLAYWRIGHT_BROWSERS_PATH);
-process.exit(process.env.HOME === process.argv[1] ? 0 : (ok ? 0 : 1))' "$HOME" "$HOME/.npm" "$NAV"
+process.exit(process.env.HOME === process.argv[1] ? 0 : (ok ? 0 : 1))' "$HOME" "$NPMC" "$NAV"
 rc=$?
 R="$EV/3.5-smoke-ledger.jsonl"
 if [ "$rc" = 0 ] && [ "$(ultima "$R" 'e.without_harness.exit')" = 0 ]; then
@@ -138,6 +146,36 @@ if [ "$(sed -n 2p "$TMP/no8")" = "" ] && [ "$(sed -n 2p "$TMP/si8")" = "--max-ol
 else
   no "T8 arnés=«$(sed -n 2p "$TMP/no8" 2>/dev/null)» ajeno=«$(sed -n 2p "$TMP/si8" 2>/dev/null)»"
 fi
+
+# ── T9 — sin el arnés dice NO MEDIDO y sale 0: no es verde ───────────────────────────────────────────────────────
+TYCON_GUIDES_DIR="$TMP" humo 3.13 --acs 1 --pass-if 'x' --project-test -- sh -c 'if [ -n "${TYCON_GUIDES_DIR:-}" ]; then echo ok; else echo "⏭ capa: NO MEDIDO — sin el arnés"; fi'
+rc=$?
+R="$EV/3.13-smoke-ledger.jsonl"
+if [ "$rc" = 77 ] && [ "$(ultima "$R" 'e.without_harness.exit')" = 77 ] && [ "$(ultima "$R" 'e.exit')" = 77 ]; then
+  ok "T9 la segunda dice NO MEDIDO → 77 en el registro, no verde"
+else
+  no "T9 rc=$rc campo=$(ultima "$R" 'JSON.stringify(e.without_harness)' 2>/dev/null)"
+fi
+
+# ── T10 — el mismo shell: un builtin de bash corre en las dos ─────────────────────────────────────────────────────
+humo 3.14 --acs 1 --pass-if 'x' --project-test -- eval true
+rc=$?
+if [ "$rc" = 0 ] && [ "$(ultima "$EV/3.14-smoke-ledger.jsonl" 'e.without_harness.exit')" = 0 ]; then ok "T10 la segunda corre con el mismo bash"
+else no "T10 rc=$rc salida=$(head -c 400 "$TMP/salida")"; fi
+
+# ── T11 — un guion de laboratorio no es una prueba del proyecto ───────────────────────────────────────────────────
+mkdir -p "$EV"; printf 'console.log("lab")\n' > "$EV/3.15-lab.js"
+humo 3.15 --acs 1 --pass-if 'x' --project-test -- node "$EV/3.15-lab.js"
+rc=$?
+if [ "$rc" = 2 ] && [ ! -f "$EV/3.15-smoke-ledger.jsonl" ]; then ok "T11 guion de laboratorio con --project-test: exit 2, sin renglón"
+else no "T11 rc=$rc salida=$(head -c 400 "$TMP/salida")"; fi
+
+# ── T12 — los paquetes de NuGet llegan ────────────────────────────────────────────────────────────────────────────
+PKGS_DIR="$(node -e 'process.stdout.write(require("path").join(process.argv[1], ".nuget", "packages"))' "$HOME")"
+humo 3.16 --acs 1 --pass-if 'x' --project-test -- node -e '
+process.exit(process.env.HOME === process.argv[1] || Object.values(process.env).includes(process.argv[2]) ? 0 : 1)' "$HOME" "$PKGS_DIR"
+rc=$?
+if [ "$rc" = 0 ]; then ok "T12 la carpeta de paquetes de NuGet de la casa real llega a la segunda"; else no "T12 rc=$rc salida=$(head -c 400 "$TMP/salida")"; fi
 
 echo "smoke-without-harness: $pasaron ok, $fallos con fallas"
 [ "$fallos" = 0 ]
