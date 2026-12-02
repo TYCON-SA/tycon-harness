@@ -83,10 +83,18 @@ operation answers "no credential" with that command, without calling ClickUp.
 
 ## The token and the network
 
-The token only travels to `https://api.clickup.com`. `TYCON_CLICKUP_API_URL` changes the API root to another https
-address, or to `http://127.0.0.1` / `localhost` (the tests' fake server); the token is not sent to any other http
-address. A redirect is not followed. Each operation has a time limit (`TYCON_CLICKUP_DEADLINE_MS`, 2 minutes by
+The token only travels to `https://api.clickup.com` or to this machine. `TYCON_CLICKUP_API_URL` changes the API
+path, or points it to `127.0.0.1`, `localhost` or `[::1]` (the tests' fake server); the token is not sent to any other
+server. A redirect is not followed. Each operation has a time limit (`TYCON_CLICKUP_DEADLINE_MS`, 2 minutes by
 default): when reached, the answer is "not measured".
+
+Two ClickUp answers worth knowing how to read:
+
+- For a task that never existed, ClickUp answers 401 "Team not authorized", not 404 (a deleted one does get 404). On a
+  task route, the connector reports it as "not found", not as a rejected token.
+- If a request that writes (creating the card, changing its status) is cut, ClickUp may have done it anyway. The answer
+  is "not measured" and says it is unknown whether it happened: before retrying, look the card up by its tag, so as not
+  to duplicate it.
 
 ## How it is tested
 

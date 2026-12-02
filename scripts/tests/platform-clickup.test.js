@@ -59,7 +59,7 @@ async function mundo(t, { st = {}, yaml = YAML, token = true } = {}) {
   if (token) env.TYCON_CLICKUP_TOKEN = TOKEN;
   const pedir = (op, args = {}) => P().run(op, { repoDir: historias, ...args }, { env });
   const de = (method, re) => api.llamadas.filter((l) => l.method === method && re.test(l.ruta));
-  return { env, api, st: api.st, pedir, de };
+  return { env, api, st: api.st, pedir, de, historias };
 }
 
 test('T1 ClickUp_CreaHistoria_EnListaDeHistorias @story-1.9 @ac-1', async (t) => {
@@ -200,9 +200,19 @@ test('T9 ClickUp_Read_EstadoYCerrado @story-1.9 @ac-8', async (t) => {
   assert.deepStrictEqual([c.value.estado, c.value.cerrado], ['Closed', true]);
   const p = await m.pedir('work-item.read', { id: 'p1' });
   assert.deepStrictEqual([p.value.estado, p.value.cerrado], ['in progress', false]);
+  // como la API real: un id que nunca existió contesta 401 «Team not authorized», y no es un token rechazado
   const n = await m.pedir('work-item.read', { id: 'nope1' });
   assert.strictEqual(n.ok, false);
-  assert.strictEqual(n.reason, 'no_encontrado');
+  assert.strictEqual(n.reason, 'no_encontrado', JSON.stringify(n));
+  assert.doesNotMatch(n.detail, /token no tiene acceso|venció/, n.detail);
+  assert.strictEqual(m.de('GET', /^\/task\/nope1$/).length, 1, 'se pidió a la API');
+  // una que se borró contesta 404: también no_encontrado
+  m.st.borradas.push('gone1');
+  const b = await m.pedir('work-item.read', { id: 'gone1' });
+  assert.strictEqual(b.reason, 'no_encontrado', JSON.stringify(b));
+  // un token que no anda sigue siendo rechazado, también en una ruta de tarea
+  const malo = await P().run('work-item.read', { repoDir: m.historias, id: 'd1' }, { env: { ...m.env, TYCON_CLICKUP_TOKEN: 'pk_otro' } });
+  assert.strictEqual(malo.reason, 'rechazado', JSON.stringify(malo));
 });
 
 test('T10 ClickUp_SinToken_SinCredencial @story-1.9 @ac-9', async (t) => {
@@ -331,8 +341,8 @@ test('T21 ClickUp_Raiz_SoloHttpsOLocal_SinCredenciales @story-1.9 — el token s
   const base = (v) => raiz({ TYCON_CLICKUP_API_URL: v });
   assert.deepStrictEqual(raiz(undefined), { base: PUBLICA }, 'sin nada, la pública');
   assert.deepStrictEqual(base('  '), { base: PUBLICA }, 'en blanco, la pública');
-  assert.deepStrictEqual(base('https://clickup.example/api/v2//'), { base: 'https://clickup.example/api/v2' }, 'https remota, sin la barra final');
-  for (const local of ['http://127.0.0.1:9/api/v2', 'http://localhost/api/v2', 'http://[::1]:3/api/v2']) {
+  assert.deepStrictEqual(base('https://api.clickup.com/api/v2//'), { base: 'https://api.clickup.com/api/v2' }, 'la de ClickUp, sin la barra final');
+  for (const local of ['http://127.0.0.1:9/api/v2', 'http://localhost/api/v2', 'http://[::1]:3/api/v2', 'https://127.0.0.1:9/api/v2']) {
     assert.deepStrictEqual(base(local), { base: local }, `http a esta máquina vale: ${local}`);
   }
   const rechazo = (v, como) => {
@@ -342,6 +352,10 @@ test('T21 ClickUp_Raiz_SoloHttpsOLocal_SinCredenciales @story-1.9 — el token s
     assert.match(r.problem.detail, como, v);
   };
   rechazo('http://clickup.example/api/v2', /no es https/);
+  // otro servidor https: el token sólo va a ClickUp
+  rechazo('https://clickup.example/api/v2', /no es api\.clickup\.com/);
+  rechazo('https://api.clickup.com.example/api/v2', /no es api\.clickup\.com/);
+  rechazo('https://api.clickup.com:8443/api/v2', /no es api\.clickup\.com/);
   rechazo('ftp://localhost/api', /no es https/); // un nombre local con otro protocolo no es «local»
   rechazo('https://yo:clave@clickup.example/api/v2', /usuario ni clave/);
   rechazo('https://yo@clickup.example/api/v2', /usuario ni clave/);
@@ -410,4 +424,28 @@ test('T25 ClickUp_Config_IdsLargosComoTexto @story-1.9 — un id de lista largo 
   assert.strictEqual(c.config.lists.bug, '007123', 'con ceros adelante: como texto');
   assert.strictEqual(c.config.lists.epic, 900100000003, 'uno que entra entero sigue siendo número');
   assert.strictEqual(c.config.org, 1234567);
+});
+
+test('T26 ClickUp_RespuestaCortada_NoSeSabeSiSeHizo @story-1.9 @ac-1 — una creación cortada no se informa como «no es JSON», y dice que la tarea pudo crearse', async (t) => {
+  const m = await mundo(t, { st: { tareas: { r1: tarea('r1') } } });
+  m.st.cortar.push({ method: 'POST', ruta: /^\/list\/[^/]+\/task$/ });
+  const c = await m.pedir('work-item.create', { type: 'Historia', title: 'cortada', tags: ['story-1.9'] });
+  assert.strictEqual(c.ok, false, JSON.stringify(c));
+  assert.strictEqual(c.reason, 'no_medido');
+  assert.match(c.detail, /no sé si se creó/, c.detail);
+  assert.match(c.detail, /antes de reintentar/, c.detail);
+  assert.doesNotMatch(c.detail, /no es JSON/, c.detail);
+  assert.strictEqual(Object.values(m.st.tareas).filter((x) => x.name === 'cortada').length, 1, 'la tarea se creó en ClickUp aunque la respuesta se cortó');
+  // una lectura cortada: no_medido, sin decir que la respuesta no es JSON ni que algo pudo hacerse
+  m.st.cortar.push({ method: 'GET', ruta: '/task/r1' });
+  const r = await m.pedir('work-item.read', { id: 'r1' });
+  assert.strictEqual(r.reason, 'no_medido', JSON.stringify(r));
+  assert.match(r.detail, /se cortó/, r.detail);
+  assert.doesNotMatch(r.detail, /no es JSON|no sé si/, r.detail);
+  // un cambio de estado cortado también dice que no se sabe si se hizo
+  m.st.cortar.push({ method: 'PUT', ruta: '/task/r1' });
+  m.st.cortar.splice(m.st.cortar.findIndex((f) => f.method === 'GET'), 1);
+  const u = await m.pedir('work-item.update', { id: 'r1', state: 'in progress' });
+  assert.strictEqual(u.ok, false, JSON.stringify(u));
+  assert.match(u.detail, /no sé si ClickUp lo hizo/, u.detail);
 });

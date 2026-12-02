@@ -2,7 +2,7 @@
 epic: 1
 story: "1.9"
 title: "Conector de plataforma de ClickUp para las tarjetas"
-status: in-progress
+status: review
 created: 2026-12-02
 sprint: 1
 priority: "P2"
@@ -38,7 +38,7 @@ runtime_not_verifiable:
 
 # Story 1.9: Conector de plataforma de ClickUp para las tarjetas
 
-Status: in-progress
+Status: review
 
 ## Story
 
@@ -71,7 +71,7 @@ para la tarjeta y la historia no se desaten y nadie cargue a mano lo que el arn�
 16. **Given** una lectura de lo asignado cuya segunda página falla **When** el arnés pide assigned.list **Then** la respuesta es no_medido con el motivo, nunca las filas de la primera página
 17. **Given** un cierre donde la entrada de tiempo se registra y el comentario falla (o falla el cambio a state_closed) **When** el arnés pide work-item.close **Then** la respuesta es ok con lo que sí se hizo y un warning con lo que falló; si falla la entrada de tiempo, no se hace nada más y la respuesta es el «no» de esa falla (red, rechazado o no_medido)
 
-### Tests (25 verificaciones)
+### Tests (26 verificaciones)
 
 | # | Test | AC | Nivel | Escenario | Resultado esperado |
 |---|------|----|-------|-----------|--------------------|
@@ -83,7 +83,7 @@ para la tarjeta y la historia no se desaten y nadie cargue a mano lo que el arn�
 | T6 | `ClickUp_Close_ConStateClosed_CambiaEstado` | 5 | unit | close con state_closed declarado | entrada de tiempo y cambio al estado declarado |
 | T7 | `ClickUp_Find_TodasLasPaginas` | 6 | unit | tres páginas con tareas abiertas y cerradas | los ids de las tres páginas |
 | T8 | `ClickUp_Find_PaginaQueFalla_NoMedido` | 7 | unit | la segunda página devuelve 500 | ok false, reason no_medido |
-| T9 | `ClickUp_Read_EstadoYCerrado` | 8 | unit | tarea en done, tarea en in progress, id inexistente | cerrado true, cerrado false, no_encontrado |
+| T9 | `ClickUp_Read_EstadoYCerrado` | 8 | unit | tarea en done, tarea en in progress, id que nunca existió (la API contesta 401 «Team not authorized»), tarea borrada (404), token que no anda | cerrado true, cerrado false, no_encontrado sin decir «token rechazado», no_encontrado, rechazado |
 | T10 | `ClickUp_SinToken_SinCredencial` | 9 | unit | sin el secreto de ClickUp en la máquina | sin_credencial con el comando para cargarlo y ninguna llamada a la API |
 | T11 | `ClickUp_EstadoInexistente_Rechazado` | 10 | unit | update a un estado que la lista no tiene | rechazado con el estado pedido y los de la lista; ningún PUT |
 | T12 | `ClickUp_Asignadas_Filas` | 11 | unit | dos tareas asignadas | dos filas con tipo, id, titulo, estado, asignado y enlace |
@@ -95,16 +95,17 @@ para la tarjeta y la historia no se desaten y nadie cargue a mano lo que el arn�
 | T18 | `ClickUp_Asignadas_PaginaQueFalla_NoMedido` | 16 | unit | la segunda página de asignadas devuelve 500 | ok false, reason no_medido |
 | T19 | `ClickUp_Close_ResultadoParcial` | 17 | unit | comentario que falla tras registrar las horas; entrada de tiempo que falla | ok con warning; el «no» de la falla y ningún comentario ni cambio de estado |
 | T20 | `ClickUp_Asignadas_SinPersona_NoMedido` | 11 | unit | la lectura de la persona del token devuelve 500 | ok false, reason no_medido, ninguna lectura de tareas |
-| T21 | `ClickUp_Raiz_SoloHttpsOLocal_SinCredenciales` | — | unit | `TYCON_CLICKUP_API_URL` https remota, http local, http remota, `ftp://localhost`, con usuario o clave, ilegible | https y http local valen; lo demás es un «no» no_medido con su motivo |
+| T21 | `ClickUp_Raiz_SoloHttpsOLocal_SinCredenciales` | — | unit | `TYCON_CLICKUP_API_URL` a api.clickup.com, a esta máquina por http o https, a otro servidor https (también con otro puerto o un nombre que empieza igual), http remota, `ftp://localhost`, con usuario o clave, ilegible | la de ClickUp y la local valen; lo demás es un «no» no_medido con su motivo |
 | T22 | `ClickUp_TopeDeTiempo_DeLaVariableOElDeFabrica` | — | unit | `TYCON_CLICKUP_DEADLINE_MS` vencido o inválido; pedido con y sin cuerpo | vencido: ninguna llamada; inválido: vuelve al de fábrica; con cuerpo, tipo JSON |
 | T23 | `ClickUp_MarcarActiva_IdConLetras` | — | unit | el arranque marca activa una tarjeta con id `86abc12` y otras con id numérico | el id con letras llega tal cual; el de dígitos, como número |
 | T24 | `ClickUp_Find_EtiquetaConEspacios` | 6 | unit | buscar `story 1.9`; buscar etiquetas con salto de línea, coma, punto y coma, borde en blanco, vacía o larga | encuentra la tarea; lo demás, rechazado |
 | T25 | `ClickUp_Config_IdsLargosComoTexto` | — | unit | `lists:` con un id de 18 dígitos y uno con ceros adelante, sin comillas | quedan como texto, sin cambiar; uno que entra entero sigue siendo número |
+| T26 | `ClickUp_RespuestaCortada_NoSeSabeSiSeHizo` | 1 | unit | la respuesta de crear la tarea se corta a la mitad; la de leerla; la de cambiarle el estado | crear: no_medido que dice que no se sabe si se creó y que se busque antes de reintentar (la tarea quedó creada); leer: no_medido «se cortó»; cambiar: no_medido que no se sabe si se hizo; ninguno dice «no es JSON» |
 
 ## Tasks / Subtasks
 
 - [x] [SEQ] Task 1: Salvaguarda de estado — verificar que el repo está como dice la historia: existen `scripts/lib/platform/work-item-field.js`, `scripts/lib/platform/work-items-config.js`, `scripts/tests/platform-work-item.test.js`, `scripts/tests/platform-contract.test.js`, `guides/integrations/platform-connectors.md`, `INDEX.md`; todavía no existen `integrations/clickup/integration.json`, `integrations/clickup/scripts/connector.js`, `integrations/clickup/scripts/clickup-api.js`, `integrations/clickup/scripts/work-items.js`, `guides/integrations/clickup-platform.md`, `scripts/tests/platform-clickup.test.js`, `scripts/tests/lib/fake-clickup.js` (AC: todos)
-- [x] [SEQ] Task 2: las pruebas T1 a T14 y T16 a T20, en rojo por la causa correcta; T15 es regresión y sigue en verde (AC: todos). T21 a T25 se sumaron en la corrida, por el chequeo de mutantes y el pase adversarial
+- [x] [SEQ] Task 2: las pruebas T1 a T14 y T16 a T20, en rojo por la causa correcta; T15 es regresión y sigue en verde (AC: todos). T21 a T25 se sumaron en la corrida, por el chequeo de mutantes y el pase adversarial; T26, por la revisión de TYCON
 - [x] [SEQ] Task 3: el código que las pone en verde (AC: todos)
 
 ### Task Dependencies
@@ -158,7 +159,7 @@ No aplica: historia escrita en el modo primera vez, sin proyecto BMAD.
 12. Modificar `guides/integrations/platform-connectors.md`
 13. Modificar `INDEX.md`
 14. Modificar `skills/tycon-pipeline/steps/close-work-item.md`, `skills/tycon-pipeline/scripts/lib/external-flags.js` y `scripts/tests/harness-health.test.sh`; crear `guides/integrations/clickup-platform.en.md` y modificar `guides/integrations/platform-connectors.en.md`; registrar `scripts/tests/platform-clickup.test.js` en `scripts/tests/suites.json`
-15. Que se cumplan los criterios 1 a 17, con las pruebas T1 a T25 en verde
+15. Que se cumplan los criterios 1 a 17, con las pruebas T1 a T26 en verde
 
 ### La configuración
 
@@ -241,8 +242,11 @@ claude-opus-5-5 (Claude Code, pipeline TYCON)
 - skills/tycon-pipeline/scripts/lib/external-flags.js
 - scripts/tests/harness-health.test.sh
 - scripts/tests/suites.json
+- scripts/lib/spanish-words.json («clickup» entre las palabras permitidas: nombre propio de la plataforma; commit propio)
 
 ## Change Log
+
+- Revisión de TYCON en el pedido #2164: la constancia del cambio de control sale del pedido (la firma el dueño del repo de TYCON). A una tarea que nunca existió la API le contesta 401 «Team not authorized»: el ClickUp de mentira la imita y el conector la informa como no_encontrado (T9). Un pedido que escribe y se corta dice que no se sabe si se hizo, y la creación pide buscar la tarjeta antes de reintentar (T26). El token sólo va a api.clickup.com o a esta máquina (T21). T124 exige los comandos de pedido a todo conector que atienda alguna operación de pedido de cambio, y ninguno a los que no.
 
 - Revisión adversarial previa (SADV-C2): fijadas las claves de configuración (`org`, bloque genérico `lists:` con story/bug/epic) y el secreto `clickup.token`; nueva sección «La configuración».
 - Revisión adversarial previa (SADV-C3): criterio 14 (update sobre una tarea cerrada → pideReabrir), con T16.
@@ -257,7 +261,7 @@ claude-opus-5-5 (Claude Code, pipeline TYCON)
 - Revisión adversarial previa (SADV-W3): criterio 5 fija el orden; criterio 17 (resultado parcial del cierre), con T19.
 - Revisión adversarial previa (SADV-W1): criterio 6 fija el alcance (workspace) y los parámetros de cerradas y subtareas.
 - Revisión adversarial previa (SADV-W1): criterio 13 aclara que la conformidad sin token contesta sin red.
-- Pruebas: el chequeo de mutantes dejó sin probar la revisión de la dirección de la API y el tope de tiempo; nuevas T21 y T22. `harness-health.test.sh` T99 arma su lista con node (firmado por el dueño): en una máquina con pyenv, `python3` es un guion de bash y agarraba el bash de juguete del PATH.
+- Pruebas: el chequeo de mutantes dejó sin probar la revisión de la dirección de la API y el tope de tiempo; nuevas T21 y T22. `harness-health.test.sh` T99 arma su lista con node: en una máquina con pyenv, `python3` es un guion de bash y agarraba el bash de juguete del PATH.
 - Pase adversarial: el arranque mandaba el id a la plataforma como número (`external-flags.js`) y un id de ClickUp quedaba en null: va tal cual (T23). La búsqueda rechazaba etiquetas con espacios que la creación acepta (T24). El lector de `work-items.yaml` alteraba un id largo o con ceros adelante: queda como texto (T25).
 - Revisores, vuelta 2: la suite de ClickUp no estaba en `scripts/tests/suites.json` y ni el portón ni la CI la corrían; queda registrada.
 - Revisión adversarial previa (SADV-W2): T15 pasa a regresión (sigue verde) y la Task 2 lo dice.

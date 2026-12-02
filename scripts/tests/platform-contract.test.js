@@ -778,8 +778,13 @@ test('T124 ChangeRequestCommands_SaveBrakeAsks — cada comando de pedido que de
   const freno = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'save-brake.js'));
   const leidas = INT.listManifests();
   assert.deepStrictEqual(leidas.problems, []);
-  // los que abren pedidos de cambio: uno que sólo lleva las tarjetas no tiene comandos de pedido que frenar
-  const plataformas = leidas.manifests.filter((m) => m.kind === 'platform' && m.operations.includes('change-request.open'));
+  // los que atienden alguna operación de pedido de cambio (abrir, juntar, votar...) tienen que declarar sus comandos;
+  // uno que sólo lleva las tarjetas no atiende ninguna, y entonces no declara comandos de pedido
+  const deTodas = leidas.manifests.filter((m) => m.kind === 'platform');
+  const plataformas = deTodas.filter((m) => m.operations.some((o) => o.startsWith('change-request.')));
+  for (const m of deTodas.filter((x) => !plataformas.includes(x))) {
+    assert.deepStrictEqual(m.changeRequestCommands || [], [], `${m.name}: no atiende pedidos de cambio y declara comandos de pedido`);
+  }
   assert.ok(plataformas.length >= 2, 'hay conectores de plataforma que medir');
   for (const m of plataformas) {
     assert.ok(m.changeRequestCommands.length, `${m.name}: declara qué comandos crudos crean o juntan un pedido`);
