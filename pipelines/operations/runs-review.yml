@@ -53,9 +53,14 @@ jobs:
     steps:
       - template: pipelines/operations/templates/fetch-harness.yml@harness
       - template: pipelines/operations/templates/ops-data.yml@harness
+        parameters:
+          credentialInEnv: true   # sus pasos reciben la credencial por su env:
 
       - script: |
           set -u
+          # La credencial de operaciones, sólo para los git de este paso: no queda grabada en el árbol (templates/ops-data.yml).
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+                 GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
           # Las fichas más nuevas de main del repo de operaciones: una ejecución repetida otro día, o la segunda del mismo
           # día, arranca con una copia vieja y daría por nuevo lo que la anterior ya dejó.
           if [ "$(Build.SourceBranch)" = "refs/heads/main" ]; then
@@ -65,6 +70,8 @@ jobs:
             fi
           fi
         displayName: 'Traer de main del repo de operaciones las fichas más nuevas'
+        env:
+          OPS_TOKEN: $(System.AccessToken)
 
       - template: pipelines/operations/templates/check-tree.yml@harness
 
@@ -156,6 +163,9 @@ jobs:
       - script: |
           set -eu
           cd "$(Build.SourcesDirectory)"
+          # La credencial de operaciones, sólo para los git de este paso: no queda grabada en el árbol (templates/ops-data.yml).
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+                 GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
           # A main llega SÓLO la carpeta de la revisión, sobre la punta recién traída y con reintento.
           DAY=$(date -u +%Y-%m-%d)
           node scripts/ci/push-nightly-data.js save \
@@ -164,6 +174,8 @@ jobs:
             -- inbox/runs-review
         displayName: 'Guardar las fichas y el estado de la pasada en el repo de operaciones'
         condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq('${{ parameters.efectos }}', 'true'))
+        env:
+          OPS_TOKEN: $(System.AccessToken)
 
       # El ensayo (efectos: false): lo que este nocturno habría guardado, con las mismas rutas que su guardado, como
       # artefacto de la corrida (`ensayo-datos`). Ver «El ensayo» en pipelines/operations/README.md.
