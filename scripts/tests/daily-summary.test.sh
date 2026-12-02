@@ -392,6 +392,13 @@ armar "$D" dependencias "$HOY" > "$D/a.json" 2>/dev/null
   && ok "T6 fallos: el repo no medido con su motivo, la ejecución incompleta y el resumen de ayer que no se entregó" || no "T6 fallos: $(q "$D/a.json" 'j.fallos')"
 [ "$(q "$D/a.json" '(() => { const t = j.texto, a = t.indexOf("fallos: " + j.fallos.length), b = t.indexOf("Sigue igual ("); return j.fallos.length > 0 && a > 0 && (b === -1 || a < b) && !t.includes("el restore falló"); })()')" = true ] \
   && ok "T6 los fallos van en el texto antes de «Sigue igual», como cantidad («fallos: N»), sin el detalle" || no "T6 lugar de los fallos: $(q "$D/a.json" 'j.texto')"
+# 🔴 A405: la cabecera se recorta a 120; los fallos van después del nombre, así una cabecera larga no se los lleva
+CAB=$(node -e '
+const { veredicto } = require(process.argv[1]);
+const r = { pendientes: { valor: [1, 2, 3], edad_mas_vieja: 1234 }, aceptadas_sin_story: { valor: [1, 2] }, nuevos: { valor: [1, 2, 3, 4] } };
+process.stdout.write(veredicto("vigilante", r, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], ["a", "b"], "el 2026-09-19 a las 08:00"));
+' "$RES" 2>&1)
+case "$CAB" in *"⚠️ 2 fallo(s)"*) ok "T6 la cabecera larga del vigilante trae los fallos aunque la recorten" ;; *) no "T6 la cabecera perdió los fallos: $CAB" ;; esac
 [ "$(q "$D/a.json" 'j.fallos.some(f => /pull request/i.test(f))')" = false ] \
   && ok "T6 ninguna línea fija sobre los pull requests en fallos" || no "T6 apareció una línea fija de PR: $(q "$D/a.json" 'j.fallos')"
 snap "$D" "$HOY" '{"pedidos":{"simulado":false,"tope":2,"fichas_vivas":1,"fichas_sin_pedido":1,"creados":[],"adoptados":[],"existentes":0,"fallidos":[{"ficha":"a1","proyecto":"ProyA","paso":"crear","motivo":"TF401027 sin permiso"},{"ficha":"a1","proyecto":"ProyA","paso":"comentario","motivo":"otro"}],"postergados":[],"sin_iteracion":[],"sin_dueno_unico":[{"proyecto":"ProyA","motivo":"tres administradores"}],"pagados_avisados":[],"deuda_avisada":[],"sin_pedido":[]}}'
@@ -465,6 +472,8 @@ armar "$D" vigilante "$HOY" > "$D/a.json" 2> "$D/a.err"
   && ok "T8 nuevos (de la lista hallazgos), ignoradas hoy (ignorados_ids) y no medido (tal cual)" || no "T8 nuevos/ignoradas/no_medido: $(q "$D/a.json" '[j.rubros.nuevos, j.rubros.ignoradas_hoy, j.rubros.no_medido]')"
 T8TXT=$(q "$D/a.json" 'j.texto')
 case "$T8TXT" in "🌙 vigilante"*) ok "T8 el texto del vigilante empieza con su veredicto «🌙 vigilante · …»" ;; *) no "T8 el texto del vigilante no empieza con «🌙 vigilante»: $T8TXT" ;; esac
+# 🔴 A405: la cuenta deja afuera la aceptada con su pedido (el Bug) aunque no tenga historia; el rótulo lo dice
+case "$T8TXT" in *"1 aceptadas sin story ni pedido"*) ok "T8 el rótulo dice «sin story ni pedido»: la que tiene su Bug no cuenta" ;; *) no "T8 el rótulo no dice «sin story ni pedido»: $T8TXT" ;; esac
 case "$T8TXT" in "🌙 vigilante"*) if grep -q 'DATO-DE-CLIENTE-QUE-NO-DEBE-SALIR' <<<"$T8TXT"; then no "T8 🔴 el diagnóstico del borrador (dato de cliente) entró al texto"; else ok "T8 el diagnóstico del borrador NO entra al texto"; fi ;; *) no "T8 no hay texto del vigilante sobre el que mirar el diagnóstico" ;; esac
 vsnap "$D" "$HOY" '{"hallazgos":"__BORRAR__","ignorados_ids":"__BORRAR__"}'
 armar "$D" vigilante "$HOY" > "$D/b.json" 2>/dev/null
