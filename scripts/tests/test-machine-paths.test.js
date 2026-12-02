@@ -80,6 +80,8 @@ test('T2 Frena_RutasDeMaquinaYDelArnes', () => {
     'tests/d.spec.js': "const lp = await import('~/.claude/agent-skills/skills/x.js')\n",
     'cypress/e2e/capa.cy.tsx': `const lp = require('${CASA}/x/layer-probe.js')\n`,
     'src/capa_test.js': `import lp from '${MAC}/x/layer-probe.js'\n`,
+    // lo que arma createRequire, con el nombre que sea
+    'tests/requerir.spec.js': `const lp = requerir('${CASA}/x/layer-probe.js')\n`,
   };
   for (const [f, t] of Object.entries(frenan)) {
     const d = repo();
@@ -97,7 +99,9 @@ test('T2 Frena_RutasDeMaquinaYDelArnes', () => {
     // un comentario con el comando que imprime el propio control
     'tests/comentario.spec.js': `// node "${CASA}/.tycon/harness/skills/tycon-pipeline/scripts/qa-guide.js" vendor-layer-probe\n`,
     // un nombre o una URL como texto
-    'tests/texto.spec.js': "expect(url).toBe('https://github.com/TYCON-SA/tycon-harness')\n",
+    'tests/texto.spec.js': "expect(url).toBe('https://github.com/TYCON-SA/tycon-harness')\nexpect(msg).toContain('~/.tycon/harness')\n",
+    // una función que se llama parecido a require no carga nada
+    'tests/auth.spec.js': `requireAuth('${CASA}/x')\n`,
     'src/config.js': `const lp = require('${CASA}/.tycon/harness/x.js')\n`,
     'docs/guia.md': `require('${CASA}/.tycon/harness/x.js')\n`,
   });

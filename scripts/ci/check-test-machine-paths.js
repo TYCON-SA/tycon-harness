@@ -14,8 +14,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   · el argumento de un `require` (o del que arma `createRequire`), de un `import` o de un `from` que es una ruta de una
  *     máquina: `/home/…`, `/Users/…`, `/root/…`, `C:\Users\…`. `~/…` no: es el alias de la raíz en Nuxt, Vite o Remix, y
  *     Node no lo expande;
- *   · cualquier texto que nombre la carpeta del arnés instalado: `.tycon/harness`, `.claude/tycon-harness`,
- *     `.claude/agent-skills`, `tycon-pipeline/scripts`.
+ *   · un texto que nombre la carpeta del arnés instalado (`.tycon/harness`, `.claude/tycon-harness`, `.claude/agent-skills`,
+ *     `tycon-pipeline/scripts`) en un renglón que carga algo o arma una ruta (`require`, `import`, `from`, `path.join`,
+ *     `homedir`, `HOME`). Como dato de la prueba (un mensaje esperado), no frena.
  * Un `import` de `/src/…` (la raíz de Vite) no es de la máquina y no frena; un renglón de comentario no se mira. En el
  * repo del arnés (su clon trae
  * `scripts/install-tycon-hooks.sh`, o `skills/tycon-pipeline`) no aplica: sus pruebas prueban esas rutas.
@@ -37,9 +38,11 @@ const CODIGO = /\.(c|m)?(j|t)sx?$|\.vue$/i;
 const TEXTOS = /(['"`])((?:\\.|(?!\1)[^\\])*)\1/g;
 // lo que se carga: el argumento de un require (o del que arma createRequire, que se llama como sea: requerir, req…), de
 // un import() o de un from, y el de un import sin nombres
-const CARGADO = /(?:\b\w*[Rr]equi\w*(?:\.resolve)?\s*\(\s*|\bimport\s*\(\s*|\bfrom\s*|^\s*import\s*)(['"`])((?:\\.|(?!\1)[^\\])*)\1/g;
+const CARGADO = /(?:\b(?:\w*[Rr]equire|\w*[Rr]equerir|req)(?:\.resolve)?\s*\(\s*|\bimport\s*\(\s*|\bfrom\s*|^\s*import\s*)(['"`])((?:\\.|(?!\1)[^\\])*)\1/g;
 const DE_MAQUINA = /^(\/(home|Users|root)\/|[A-Za-z]:(\\\\|\\|\/)Users(\\\\|\\|\/))/;
 const COMENTARIO = /^\s*(\/\/|\/\*|\*|#)/;
+// un renglón que carga algo o arma una ruta: ahí la carpeta del arnés es lo que se carga, no un dato de la prueba
+const ARMA_RUTA = /\b(\w*[Rr]equire|\w*[Rr]equerir|req|import|from|createRequire|homedir|resolve|join)\b|\bHOME\b|\bprocess\.env\b/;
 const DEL_ARNES = /\.tycon[\\/]+harness|\.claude[\\/]+(tycon-harness|agent-skills)|tycon-pipeline[\\/]+scripts/i;
 
 /** Si `dir` es un clon del arnés: ahí las pruebas prueban sus propias rutas. */
@@ -51,7 +54,7 @@ function esElArnes(dir) {
 function motivoDe(linea) {
   if (COMENTARIO.test(linea)) return null;
   const textos = [...linea.matchAll(TEXTOS)].map((m) => m[2]);
-  if (textos.some((t) => DEL_ARNES.test(t))) return 'nombra la carpeta del arnés instalado';
+  if (ARMA_RUTA.test(linea) && textos.some((t) => DEL_ARNES.test(t))) return 'carga algo de la carpeta del arnés instalado';
   if ([...linea.matchAll(CARGADO)].some((m) => DE_MAQUINA.test(m[2]))) return 'carga código de una ruta de esta máquina';
   return null;
 }
