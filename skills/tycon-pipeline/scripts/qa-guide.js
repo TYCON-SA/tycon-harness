@@ -886,7 +886,7 @@ function mockupLayers({ qaDir, qk, mockupSha, screens }) {
 // ventana (una variante: un error, un vacío) sale de a uno, y alcanza con que alguna lectura lo muestre. Construida en
 // la página pasa la capa 10, porque los textos están, y se ve distinta de lo aprobado. La prueba es la línea
 // `layer-check` de lib/layer-probe.js en la salida de un humo de smoke-run.sh, la misma evidencia que cuenta en la matriz:
-// con su espejo, salida sin cambiar y exit 0. Sin maqueta aprobada e intacta no se mira acá: la capa 9 ya lo dice.
+// con su espejo, salida sin cambiar y exit 0, y corrida otra vez sin el arnés (`--project-test`) con exit 0. Sin maqueta aprobada e intacta no se mira acá: la capa 9 ya lo dice.
 function layerEvidence({ qaDir, qk, evidenceDirs, key }) {
   const mk = require(path.join(__dirname, 'mockup.js'));
   const lp = require(path.join(__dirname, 'lib', 'layer-probe.js'));
@@ -899,10 +899,16 @@ function layerEvidence({ qaDir, qk, evidenceDirs, key }) {
   const capas = mk.mockupLayers(html) || [];
   if (!capas.length) return { problems };
   const rm = require(path.join(__dirname, 'runtime-matrix.js'));
+  // La prueba queda en el repo del proyecto y la corre su CI, sin el arnés (#2156): cuenta sólo el humo que la corrió otra
+  // vez sin la HOME ni las variables del arnés (`smoke-run.sh --project-test`) y pasó. Las lecturas de un humo sin esa
+  // segunda corrida se guardan aparte, para decir qué falta.
   const lecturas = [];
+  const sinSegunda = [];
   for (const e of rm.readSmokeLedger(evidenceDirs, key, rm.defaultGatesLog())) {
     if (!e.mirrored || !e.v2 || e.salidaProblema || e.exit !== 0 || typeof e.output !== 'string') continue;
-    try { lecturas.push(...lp.leer(fs.readFileSync(path.join(path.dirname(e.path), e.output), 'utf8'))); } catch { /* salida que no se lee: no cuenta */ }
+    let leidas;
+    try { leidas = lp.leer(fs.readFileSync(path.join(path.dirname(e.path), e.output), 'utf8')); } catch { continue; /* salida que no se lee: no cuenta */ }
+    (e.sinArnes && e.sinArnes.exit === 0 ? lecturas : sinSegunda).push(...leidas);
   }
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
   // la prueba queda en el repo del proyecto: el ayudante se copia ahí (#2156: cargado desde la carpeta del arnés, pasa en
@@ -911,8 +917,10 @@ function layerEvidence({ qaDir, qk, evidenceDirs, key }) {
   for (const c of capas) {
     const mias = lecturas.filter((l) => norm(l.screen) === norm(c.name));
     const encima = mias.filter((l) => l.dialog);
-    if (!mias.length) {
-      problems.push(`(12) la maqueta marca «${c.name}» como capa sobre «${c.over}» y ninguna prueba en vivo muestra que se abra encima. Con navegador: un humo que toque «${c.trigger}» con probeLayer(page, { screen: '${c.name}', trigger: '${c.trigger}', texts }) y escriba su línea layer-check. Sin navegador (sin Playwright, o si el humo no puede tocar el botón): la prueba de componente (jsdom o testing-library) toca «${c.trigger}» y escribe la misma línea con probeDocument(document, …); un menú o una lista desplegable, con antes: antesDe(document) tomado antes del click. Las dos cargan el ayudante de una copia en el repo (${copiar}), con una ruta relativa: una prueba que queda en el repo nunca carga nada de la carpeta del arnés. Las dos van con smoke-run.sh <evidence-dir> <story> --acs <N> --pass-if 'la capa se abre encima' -- <comando>.`);
+    if (!mias.length && sinSegunda.some((l) => norm(l.screen) === norm(c.name))) {
+      problems.push(`(12) una prueba muestra la capa «${c.name}», pero no se corrió sin el arnés: la prueba queda en el repo del proyecto y su CI la corre sin la HOME ni las variables del arnés. Corré el mismo humo con smoke-run.sh <evidence-dir> <story> --acs <N> --pass-if 'la capa se abre encima' --project-test -- <comando>: la corre otra vez así, y si ahí falla, carga algo del arnés.`);
+    } else if (!mias.length) {
+      problems.push(`(12) la maqueta marca «${c.name}» como capa sobre «${c.over}» y ninguna prueba en vivo muestra que se abra encima. Con navegador: un humo que toque «${c.trigger}» con probeLayer(page, { screen: '${c.name}', trigger: '${c.trigger}', texts }) y escriba su línea layer-check. Sin navegador (sin Playwright, o si el humo no puede tocar el botón): la prueba de componente (jsdom o testing-library) toca «${c.trigger}» y escribe la misma línea con probeDocument(document, …); un menú o una lista desplegable, con antes: antesDe(document) tomado antes del click. Las dos cargan el ayudante de una copia en el repo (${copiar}), con una ruta relativa: una prueba que queda en el repo nunca carga nada de la carpeta del arnés. Las dos van con smoke-run.sh <evidence-dir> <story> --acs <N> --pass-if 'la capa se abre encima' --project-test -- <comando>, que la corre otra vez sin la HOME ni las variables del arnés, como su CI.`);
     } else if (!encima.length) {
       problems.push(`(12) «${c.name}» se abrió en la página, no encima de «${c.over}»: la maqueta aprobada la marca como capa (una ventana con role="dialog" o aria-modal="true", un menú, una lista desplegable o un popover). Construila como capa; sólo una story que diga «en la página» o «no modal» la contradice, y entonces se cambia la maqueta y se aprueba de nuevo.`);
     } else {

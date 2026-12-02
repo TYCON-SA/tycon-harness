@@ -1032,6 +1032,11 @@ si falla, sin bypass por env var — igual que la matriz):
    su versión, con `node <skill>/scripts/qa-guide.js vendor-layer-probe --to <carpeta de pruebas>/layer-probe.js`, y la
    prueba lo carga con una ruta relativa. El commit frena la prueba que carga algo de la máquina o del arnés
    (`scripts/ci/check-test-machine-paths.js`).
+   **El humo de la capa va con `--project-test`**: después de un verde, `smoke-run.sh` corre la prueba otra vez sin la
+   HOME ni las variables del arnés, como la correría la CI del proyecto. Pasan sólo el caché de npm y los navegadores de
+   Playwright. Si ahí falla, el humo queda rojo y dice «pasa con el arnés y falla sin él». La capa 12 cuenta sólo el
+   humo que pasó esa segunda corrida. Una ruta absoluta a la carpeta del arnés sigue al alcance en esa corrida; la ataja
+   el freno de commit de arriba. Toda otra prueba de evidencia que quede en el repo del proyecto conviene correrla igual.
 
 ## Output del step
 

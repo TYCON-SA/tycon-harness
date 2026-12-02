@@ -29,13 +29,16 @@
 # Uso:
 #   smoke-run.sh <evidence-dir> <ruta-de-la-story.md | story-id> --acs 8,9 \
 #     --pass-if '<qué tiene que pasar>' [--fail-if '<qué lo da por malo>'] [--capture <archivo.png|.webm>] \
-#     [--exercises <repo>[,<repo>…]] \
+#     [--exercises <repo>[,<repo>…]] [--project-test] \
 #     -- <comando...>
 #   (con la ruta, la clave del registro la calcula lib/evidence-key.js)
 # Ejemplo:
 #   smoke-run.sh .../.advisors/dod-runtime 10.4 --acs 9 \
 #     --pass-if 'responde 201 y el artículo aparece en el pedido 42' -- \
 #     curl -sf -X POST http://localhost:5001/api/pedidos/42/articulos ...
+#
+# Una prueba que queda en el repo del proyecto (`--project-test`): después de un verde se corre una vez más sin la HOME ni
+# las variables del arnés (lib/without-harness.js), como la correría la CI del proyecto. Si ahí falla, el humo queda rojo.
 #
 # Exit: el exit code REAL del comando (0 se registra como evidencia válida;
 # !=0 también se registra, pero la matriz no lo cuenta). Una excepción: si sale 0 y su última línea dice
@@ -82,6 +85,7 @@ EJERCITA=""
 # red, y el resultado queda en compare-previous.json de la corrida. --covers <archivo>[:<subcomando>],…: los
 # candidatos que cubre un humo que corre un laboratorio con {raiz}; va sólo con --compare.
 COMPARE=0
+PROJECT_TEST=0
 COVERS=""; COVERS_SET=0
 PASA_SI=""; PASA_SI_SET=0
 FALLA_SI=""; FALLA_SI_SET=0
@@ -122,6 +126,8 @@ while true; do
       fi
       EJERCITA="$2"; shift 2 ;;
     --compare) COMPARE=1; shift ;;
+    # La prueba queda en el repo del proyecto y la corre su CI, donde el arnés no está (#2156): se corre una vez más sin él.
+    --project-test) PROJECT_TEST=1; shift ;;
     --covers)
       if [ $# -lt 2 ] || [ "$2" = "--" ]; then
         echo "smoke-run.sh: --covers necesita los candidatos que cubre (ej: --covers skills/x/marker.js:adhoc)" >&2
@@ -153,6 +159,10 @@ if [ "${1:-}" != "--" ]; then
   exit 2
 fi
 shift
+if [ "$PROJECT_TEST" = 1 ] && [ "$COMPARE" = 1 ]; then
+  echo "smoke-run.sh: --project-test no va con --compare: el humo comparado ya corre aislado; la prueba del proyecto va en su propio humo — no se corre." >&2
+  exit 2
+fi
 if [ "$COVERS_SET" = 1 ] && [ "$COMPARE" != 1 ]; then
   echo "smoke-run.sh: --covers va con --compare: declara qué candidatos cubre un humo comparado — no se corre." >&2
   exit 2
@@ -360,6 +370,34 @@ if [ "$EXIT" = 0 ] && [ -n "$SALIDA_TMP" ] && [ -s "$SALIDA_TMP" ]; then
   esac
 fi
 
+# ── La prueba del proyecto, sin el arnés (#2156) ──
+# Con `--project-test` y la primera corrida en verde, el comando corre otra vez sin la HOME de quien lo lanza y sin las
+# variables del arnés (lib/without-harness.js; pasan el caché de npm y los navegadores de Playwright). Su salida va a la
+# terminal y no a la evidencia. Un rojo ahí deja el humo rojo: en la CI del proyecto la prueba va a fallar. El renglón dice
+# el resultado y el límite (una ruta absoluta a la carpeta del arnés sigue al alcance: la ataja el freno de commit).
+WH_FIELD=""
+if [ "$PROJECT_TEST" = 1 ]; then
+  WH_JS="$(cd "$(dirname "$0")" && pwd)/lib/without-harness.js"
+  WH_LIMIT="$(node -e 'process.stdout.write(JSON.stringify(require(process.argv[1]).LIMITE))' "$WH_JS" 2>/dev/null)"
+  [ -n "$WH_LIMIT" ] || WH_LIMIT=null
+  if [ "$EXIT" != 0 ]; then
+    WH_FIELD=",\"without_harness\":{\"exit\":null,\"reason\":\"la primera corrida no salió verde\",\"limit\":$WH_LIMIT}"
+  elif [ ! -f "$WH_JS" ]; then
+    WH_FIELD=",\"without_harness\":{\"exit\":null,\"reason\":\"falta lib/without-harness.js\",\"limit\":null}"
+    echo "[smoke-run] ⛔ no pude correr la prueba sin el arnés (falta $WH_JS): el humo queda con exit 3." >&2
+    EXIT=3
+  else
+    echo "[smoke-run] la prueba queda en el repo del proyecto: la corro otra vez sin la HOME ni las variables del arnés, como su CI…" >&2
+    node "$WH_JS" exec -- "${RUN_CMD[@]}" 1>&2
+    WH_EXIT=$?
+    WH_FIELD=",\"without_harness\":{\"exit\":$WH_EXIT,\"limit\":$WH_LIMIT}"
+    if [ "$WH_EXIT" != 0 ]; then
+      echo "[smoke-run] ⛔ pasa con el arnés y falla sin él (exit $WH_EXIT): la prueba depende de la HOME o de una variable del arnés, y en la CI del proyecto va a fallar. Que cargue lo suyo del repo (el ayudante de la capa: qa-guide.js vendor-layer-probe)." >&2
+      EXIT=$WH_EXIT
+    fi
+  fi
+fi
+
 # En la ejecución aislada, lo que el encierro niega sin matar (fuera de las carpetas vigiladas) no queda anotado: el comando
 # sólo dice que no pudo escribir, con el texto del sistema. Si eso está en su salida y falló, se dice qué hacer en una
 # línea, por la salida de error: no entra en la salida guardada ni repite el texto que se busca.
@@ -498,7 +536,7 @@ PROV_FIELD=""
 [ -n "$PROV" ] && PROV_FIELD=",$PROV"
 
 ENTRY=$(printf '{"ts":"%s","story":"%s","acs":%s,"cmd":%s,"exit":%d,"via":"smoke-run.sh"%s,"v":2%s%s%s,"target":%s}' \
-  "$TS" "$STORY_ID" "$ACS_JSON" "$CMD_JSON" "$EXIT" "$MUT_FIELD$NOMED_FIELD" "$MEAS_FIELD" "$LEDGER_EXTRA" "$PROV_FIELD" "$TARGET_JSON")
+  "$TS" "$STORY_ID" "$ACS_JSON" "$CMD_JSON" "$EXIT" "$MUT_FIELD$NOMED_FIELD$WH_FIELD" "$MEAS_FIELD" "$LEDGER_EXTRA" "$PROV_FIELD" "$TARGET_JSON")
 
 printf '%s\n' "$ENTRY" >> "$EVIDENCE_DIR/$STORY_ID-smoke-ledger.jsonl"
 
@@ -506,7 +544,7 @@ MIRROR_DIR="$(node "$(cd "$(dirname "$0")" && pwd)/lib/state-dir.js")"
 mkdir -p "$MIRROR_DIR"
 # la procedencia también va al espejo (fuera del repo): editarla en el registro del repo se nota al compararlos
 printf '{"type":"smoke-run","ts":"%s","repoPath":%s,"story":"%s","acs":%s,"exit":%d%s,"v":2%s%s%s,"target":%s}\n' \
-  "$TS" "$REPO_JSON" "$STORY_ID" "$ACS_JSON" "$EXIT" "$MUT_FIELD$NOMED_FIELD" "$MEAS_FIELD" "$MIRROR_EXTRA" "$PROV_FIELD" "$TARGET_JSON" >> "$MIRROR_DIR/gates.log"
+  "$TS" "$REPO_JSON" "$STORY_ID" "$ACS_JSON" "$EXIT" "$MUT_FIELD$NOMED_FIELD$WH_FIELD" "$MEAS_FIELD" "$MIRROR_EXTRA" "$PROV_FIELD" "$TARGET_JSON" >> "$MIRROR_DIR/gates.log"
 
 echo "[smoke-run] story=$STORY_ID acs=$ACS exit=$EXIT mutates=$MUTATES → ledger + gates.log" >&2
 
