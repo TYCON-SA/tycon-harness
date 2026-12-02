@@ -385,6 +385,10 @@ function entradasDeRepos(repos) {
     const ado = typeof r.ado === 'string' ? dec(r.ado) : '';
     const i = ado.indexOf('/');
     if (i > 0) return { producto: r.producto, ruta: typeof r.ruta === 'string' ? r.ruta : '', proyecto: ado.slice(0, i), repo: ado.slice(i + 1) };
+    // una entrada que vive en la otra plataforma y declara dónde van sus pedidos (`pedidos_en`): sus pedidos son de ese
+    // proyecto, sin un repo ahí
+    const deSusPedidos = !ado && !r.source && !r.fuente ? require('./dependency-project.js').ordersProject(r) : null;
+    if (deSusPedidos) return { producto: r.producto, ruta: typeof r.ruta === 'string' ? r.ruta : '', proyecto: deSusPedidos, repo: '' };
     // un repo de una fuente de la noche: su id (el grupo, con sus subgrupos, y el repo), ya calculado por el sitio
     // (`fuente`) o desde la entrada `source` de repos.json
     const id = idDeFuente(r);
@@ -416,7 +420,8 @@ function porRepoDeAzure(ent, proyecto, nombre) {
     const exacto = unicos(ent.filter((e) => low(e.proyecto) === low(proyecto) && low(e.repo) === low(nombre)).map((e) => e.producto));
     if (exacto.length === 1) return { producto: exacto[0] };
     if (exacto.length > 1) return { empate: exacto, paso: `el repo de Azure ${proyecto}/${nombre}` };
-    const delProyecto = unicos(ent.filter((e) => low(e.proyecto) === low(proyecto)).map((e) => e.producto));
+    // una entrada sin repo en ese proyecto (la de `pedidos_en`) no ubica un repo: sólo sus pedidos
+    const delProyecto = unicos(ent.filter((e) => e.repo && low(e.proyecto) === low(proyecto)).map((e) => e.producto));
     if (delProyecto.length === 1) return { producto: delProyecto[0] };
     return { empate: delProyecto, paso: `el repo de Azure ${proyecto}/${nombre} y su proyecto` };
   }
@@ -541,4 +546,5 @@ module.exports = {
   MACHINE_ID_SINCE,
   normalizarCorreo, huellaDeCorreo, leerCorreosInformados, contexto, listaDeAcceso, cambiosDeAcceso, textoDeCambios, correosDe, estadoDeMaquina, puedeVer, esPersona,
   estadoDeLaConfiguracion, maquinasPorConfirmar, maquinasSinActividad, maquinasOcultas, estaOculta, dondeTrabaja, vistaDePersona, PLAZO_MS,
+  entradasDeRepos, porRepoDeAzure,
 };

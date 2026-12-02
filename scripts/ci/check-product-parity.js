@@ -38,11 +38,11 @@
  *
  * 🔴 CORRE CADA NOCHE Y DEJA SU RESULTADO CON FECHA. Si sólo lo corrieran las pruebas, un producto podría dejar
  * de hacer lo mismo que los demás y nadie se enteraría hasta preguntar. Lo corre la revisión nocturna de dependencias
- * (que ya clona los repos de producto sobre `main`, con la misma `ruta`) y guarda `--out .dashboard/paridad/paridad-<día>.json`, que lee el sitio de la
+ * (que ya clona los repos de producto sobre su rama publicada, con la misma `ruta`) y guarda `--out .dashboard/paridad/paridad-<día>.json`, que lee el sitio de la
  * organización. Lo que imprime y el código de salida son los de siempre; el archivo dice además si algo quedó sin medir.
  *
  * El archivo (`--out`), con exactamente estas claves: `v` (1) · `fecha` (día UTC) · `generated_at` · `estado`
- * (`medido`: se comparó y todo se leyó de origin/main · `parcial`: se comparó y algún repo quedó sin medir o leído del
+ * (`medido`: se comparó y todo se leyó de lo publicado, origin/<rama> · `parcial`: se comparó y algún repo quedó sin medir o leído del
  * disco, o algún grupo sin comparar · `no_medido`: no se comparó nada o la configuración está rota, con `motivo` ·
  * `sin_productos`: la marca de la copia pública) · `motivo` · `comparaciones` · `divergencias` (`{grupo, rasgo, que,
  * tienen, no_tienen}`; un exigido que nadie cumple va con `tienen: []` y `ninguno: true`) · `declaradas` (las vigentes) ·
@@ -66,6 +66,8 @@
  * DÓNDE VIVE CADA REPO: una entrada puede decir `ado: "<proyecto>/<repo>"` (el proyecto codificado, como en
  * repos.json: `Acme%20Uno/Back`) o `github: "<dueño>/<repo>"`. Lo usa `clone-list`, para que la noche clone lo que
  * la revisión de dependencias no trae; el resto del control (y check-trigger-without-docs.js) ignora esas claves.
+ * Un repo cuya rama publicada no es `main` lleva además `rama` (por ejemplo "master"), igual que en repos.json: de
+ * ahí se lee lo publicado y, con `clone-list --with-branch`, de ahí se clona.
  *
  * 🔴 LA LISTA ES DE LA ORGANIZACIÓN Y VIVE EN SU REPO DE OPERACIONES: en `scripts/ci/product-parity.json`, donde está
  * el resto de su configuración (y donde el sitio de la organización la puede editar). La noche la lee de ahí con
@@ -104,6 +106,7 @@ function args(argv) {
     else if (argv[i] === '--config') { o.configDada = true; o.config = argv[++i]; }
     else if (argv[i] === '--out') o.out = argv[++i];
     else if (argv[i] === '--platform') o.platform = argv[++i];
+    else if (argv[i] === '--with-branch') o.conRama = true;
     else if (argv[i] === '--today') o.today = argv[++i];
   }
   return o;
@@ -231,7 +234,16 @@ function terminar(o, R, rc, estado, motivo) {
   return rc;
 }
 
-/** Lo que la noche tiene que clonar para comparar: `ruta<TAB>dirección`, cada ruta una vez. */
+/**
+ * La rama publicada de una entrada: la que declara `rama`, o `main`. Una fuera de forma da `null`: no se adivina otra
+ * (el repo sale «no medido» con el motivo).
+ */
+function ramaDe(r) {
+  if (!r || r.rama === undefined) return 'main';
+  return typeof r.rama === 'string' && /^[A-Za-z0-9_][A-Za-z0-9._/-]{0,99}$/.test(r.rama) && !r.rama.includes('..') ? r.rama : null;
+}
+
+/** Lo que la noche tiene que clonar para comparar: `ruta<TAB>dirección[<TAB>rama]`, cada ruta una vez. */
 function cloneList(o) {
   if (!resolverConfig(o)) { process.stderr.write(`🔴 sin la lista de productos: ${o.sinConfig} — no se clona nada\n`); return 2; }
   let cfg;
@@ -254,15 +266,31 @@ function cloneList(o) {
       if (!r || typeof r.ruta !== 'string' || !r.ruta) continue;
       // un repo de una fuente no se clona para la paridad: sale no medido (lo dice la comparación)
       if (r.source && typeof r.source === 'object') { process.stderr.write(`⚠️ ${r.ruta}: es de una fuente (${r.source.platform}): no se clona para la paridad (va a salir «no medido»)\n`); continue; }
-      if (!porRuta.has(r.ruta)) porRuta.set(r.ruta, { dir: '', otra: '' });
+      if (!porRuta.has(r.ruta)) porRuta.set(r.ruta, { dir: '', otra: '', rama: '' });
       const e = porRuta.get(r.ruta);
+      // la rama, de la entrada que la declara; dos entradas de la misma ruta con ramas distintas se avisan
+      if (r.rama === undefined) e.sinRama = true;
+      else {
+        const esta = ramaDe(r);
+        if (e.rama && esta !== e.rama) process.stderr.write(`⚠️ ${r.ruta}: dos entradas declaran ramas distintas: se clona la primera\n`);
+        else if (!e.rama) e.rama = esta;
+      }
       const dir = clave ? r[clave] : (r.ado || r.github);
       if (!e.dir && typeof dir === 'string' && dir) e.dir = dir;
       if (otra && !e.otra && typeof r[otra] === 'string' && r[otra]) e.otra = r[otra];
     }
   }
   for (const [ruta, e] of porRuta) {
-    if (fs.existsSync(path.join(raiz, ruta, '.git'))) continue;
+    // una entrada la declara y otra de la misma ruta no: la que no, busca origin/main y compara el disco
+    if (e.rama && e.sinRama) process.stderr.write(`⚠️ ${ruta}: una entrada declara \`rama: ${e.rama}\` y otra no: la que no, compara el disco (declarala en las dos)\n`);
+    if (fs.existsSync(path.join(raiz, ruta, '.git'))) {
+      // lo clonó antes otro paso (la revisión de dependencias, con la rama de su lista): si no trae la rama de acá, se avisa,
+      // porque la comparación va a leer el disco
+      const quiere = e.rama || 'main';
+      const tiene = cp.spawnSync('git', ['-C', path.join(raiz, ruta), 'rev-parse', '--verify', '--quiet', `refs/remotes/origin/${quiere}`], { stdio: 'ignore' }).status === 0;
+      if (e.rama !== null && !tiene) process.stderr.write(`⚠️ ${ruta}: ya estaba clonado sin origin/${quiere}: la paridad va a leer el disco (¿la lista de dependencias declara otra rama?)\n`);
+      continue;
+    }
     if (path.isAbsolute(ruta) || ruta.split(/[\\/]/).includes('..')) { process.stderr.write(`⚠️ la ruta «${ruta}» sale de la carpeta de los clones: no se clona\n`); continue; }
     if (!e.dir) {
       if (e.otra) process.stderr.write(`⚠️ ${ruta}: declara «${otra}: ${e.otra}» y esta organización es de ${o.platform === 'azure' ? 'Azure DevOps' : 'GitHub'}: no se clona (va a salir «no medido»)\n`);
@@ -272,7 +300,8 @@ function cloneList(o) {
       process.stderr.write(`⚠️ ${ruta}: «${e.dir}» no tiene la forma <proyecto>/<repo>: no se clona\n`);
       continue;
     }
-    console.log(`${ruta}\t${e.dir}`);
+    if (e.rama === null) { process.stderr.write(`⚠️ ${ruta}: \`rama\` fuera de forma: no se clona\n`); continue; }
+    console.log(o.conRama ? `${ruta}\t${e.dir}\t${e.rama}` : `${ruta}\t${e.dir}`);
   }
   return 0;
 }
@@ -531,18 +560,27 @@ function main(argv0) {
       // El disco sigue siendo el plan B —para un repo sin remoto, o sin ese ref— pero AVISANDO:
       // "no pude leer lo publicado" y "leí lo publicado" no son lo mismo y no se pueden confundir.
       let leido = null;
+      const rama = ramaDe(r);
+      if (rama === null) {
+        textos[nombre] = null; ausentes++;
+        if (juega) {
+          R.res.no_medidos.push({ grupo, producto: r.producto, ruta: r.ruta, motivo: '`rama` fuera de forma: no se adivina qué está publicado' });
+          R.marcar(r.ruta, 'no_medido', 'ilegible');
+        }
+        continue;
+      }
       try {
-        leido = cp.execFileSync('git', ['-C', path.join(raiz, r.ruta), 'show', `origin/main:${g.archivo}`],
+        leido = cp.execFileSync('git', ['-C', path.join(raiz, r.ruta), 'show', `origin/${rama}:${g.archivo}`],
           { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 32 * 1024 * 1024 });
       } catch (_) { leido = null; }
       if (leido === null) {
-        avisos.push(`  ⚠️ ${nombre} (${grupo}): no pude leer ${g.archivo} de origin/main — se compara el archivo del disco, que puede estar en otra rama`);
+        avisos.push(`  ⚠️ ${nombre} (${grupo}): no pude leer ${g.archivo} de origin/${rama} — se compara el archivo del disco, que puede estar en otra rama`);
         try { leido = fs.readFileSync(f, 'utf8'); }
         catch (_) {
           textos[nombre] = null; ausentes++;
           if (juega) {
             R.res.no_medidos.push({ grupo, producto: r.producto, ruta: r.ruta,
-              motivo: hayCarpeta ? `no se pudo leer ${g.archivo} ni de origin/main ni del disco` : 'no está en la carpeta de los clones' });
+              motivo: hayCarpeta ? `no se pudo leer ${g.archivo} ni de origin/${rama} ni del disco` : 'no está en la carpeta de los clones' });
             R.marcar(r.ruta, 'no_medido', hayCarpeta ? 'ilegible' : 'sin_clon');
           }
           continue;
@@ -589,7 +627,7 @@ function main(argv0) {
       const clave = `${grupo}/${rasgo.id}`;
       // los repos en camino salen de «no lo tienen» hasta su revisión; si ya lo tienen, la entrada sobra y se dice
       const viajan = enCamino.get(clave) || new Map();
-      for (const n of tiene) if (viajan.has(rutaDe[n])) lineas.push(`  ℹ️ ${grupo} · ${rasgo.que}: ${n} ya lo tiene en main — su entrada de en_camino sobra, borrala`);
+      for (const n of tiene) if (viajan.has(rutaDe[n])) lineas.push(`  ℹ️ ${grupo} · ${rasgo.que}: ${n} ya lo tiene en lo publicado — su entrada de en_camino sobra, borrala`);
       const enViaje = presentes.filter(([n, t]) => !rx.test(donde(t)) && viajan.has(rutaDe[n])).map(([n]) => n);
       const noTiene = presentes.filter(([n, t]) => !rx.test(donde(t)) && !viajan.has(rutaDe[n])).map(([n]) => n);
       if (enViaje.length) {

@@ -419,7 +419,10 @@ function leerRepos(clon) {
   return { repos: doc.repos.filter((r) => isObject(r) && r.activo !== false && texto(r.producto))
     .map((r) => {
       const f = !texto(r.ado) && isObject(r.source) ? idDeFuente(r.source) : {};
-      return { producto: texto(r.producto), ruta: texto(r.ruta, 200) || '', ado: texto(r.ado, 200) || '', ...(f.id ? { fuente: f.id } : {}) };
+      // una entrada sin `ado` que declara dónde van sus pedidos: su proyecto ubica sus pedidos en el producto
+      const deSusPedidos = !texto(r.ado) && !f.id ? require('../lib/dependency-project.js').ordersProject(r) : null;
+      return { producto: texto(r.producto), ruta: texto(r.ruta, 200) || '', ado: texto(r.ado, 200) || '', ...(f.id ? { fuente: f.id } : {}),
+        ...(deSusPedidos ? { pedidos_en: deSusPedidos } : {}) };
     }), motivo: null };
 }
 
