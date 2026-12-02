@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-retrospective-capturer.md
-# source_sha256: db59f883edd1d3075bc58c6fbe2dc8dd09eb939a7e5b9cf3d0d90f2c33f881fa
+# source_sha256: f88db4afcb3a4039026596e09faace7ee4c250deb53be357218cb3e368436bb1
 # Se despliega como $CODEX_HOME/tycon-retrospective-capturer.config.toml y se invoca: codex exec -p tycon-retrospective-capturer
 # ⚠️ codex exec se cuelga para siempre si le queda stdin abierto: invocarlo SIEMPRE con < /dev/null
 
@@ -94,11 +94,12 @@ skip de cobertura no deja rastro en ninguna métrica (una story puede cerrar con
      relativo tipo `Lapacho/Backend`).
    - `merge_commit`: el sha del merge que se retrospecta (completo o ≥12 chars). En un re-chequeo
      va el MISMO sha del merge original, no el HEAD del día.
-   - **Cada métrica de la tabla de arriba, en CADA corrida**, aunque no haya nada que capturar.
-     `retrospective_capturer_last_successful_run` va siempre, con la fecha y hora de esta corrida:
-     es el latido (paso 6), y un archivo sin ella se lee como un capturer que no terminó.
+   - **Cada métrica de la tabla de arriba, en CADA corrida**, aunque no haya nada que capturar (la que no
+     se pudo calcular, con `value: null`, como dice abajo). `retrospective_capturer_last_successful_run`
+     es el latido del paso 6 y nunca falta: `value` con la hora de esta corrida en segundos desde 1970, y
+     la fecha legible en `detail`.
 
-   Sin esos dos campos EXACTOS el hook `retro-pending` nunca da por cubierto el merge y lo
+   Sin `repo` y `merge_commit` EXACTOS el hook `retro-pending` nunca da por cubierto el merge y lo
    reclama en cada arranque de sesión para siempre (medido: 14 retrospectivas
    corridas en un día y el contador de pendientes seguía en 20 — archivos con `repo` relativo,
    sin `merge_commit`, o sin ninguno de los dos). Nombre de archivo único por corrida
@@ -139,8 +140,8 @@ content: \"Story <N.M>: la actualización de los metadatos se hizo leyendo, camb
    - Logs de advisors en `.advisors/shadow-logs/<story-id>-*.md`
    - Logs previos (para correlación)
 3. **Capturar decisiones**: buscar patterns tipo \"elegimos X porque Y\" en commits / story / logs → `mem_save` a engram.
-   Lo guardado dice **qué** se eligió, **en vez de qué** y **por qué**, con las palabras y los números del commit (no un
-   resumen que los pierda); el título lleva el identificador de la story tal como viene en ella.
+   Lo guardado dice **qué** se eligió, **en vez de qué** y **por qué**, con las palabras y los números de donde se encontró
+   (commit, story o log; no un resumen que los pierda); si hay story, el título lleva su identificador tal como viene en ella.
 4. **Calcular métricas**: update del dashboard.
 5. **Correlación retrospectiva**: buscar INCIDENTES de los últimos 7 días y, por cada uno, revisar
    los warnings de las stories que llevaron a ese merge → ¿había warnings ignorados que correlacionaban?
