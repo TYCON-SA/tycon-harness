@@ -410,4 +410,8 @@ test('A416 Asignados_ElProyectoDePedidosEnSeConsulta', () => {
   const RP = require(path.join(ROOT, 'scripts', 'lib', 'repo-proposal.js'));
   assert.deepStrictEqual(RP.dondeLeerPedidos({ azure: { org: 'https://dev.azure.com/acme' }, ...repos }), { org: 'acme', proyectos: ['Ventas', 'Mantenimiento'] });
   assert.deepStrictEqual(RP.dondeLeerPedidos({ azure: { org: 'https://dev.azure.com/acme' }, repos: [repos.repos[1]] }), { org: 'acme', proyectos: ['Mantenimiento'] });
+  // con la organización mal, la causa es la organización aunque el único proyecto venga de `pedidos_en`
+  assert.strictEqual(RP.porQueNoSeLeenPedidos({ azure: { org: 'no es/un nombre' }, repos: [repos.repos[1]] }), 'organizacion');
+  // un proyecto codificado en `ado` y el mismo en `pedidos_en` se consulta una vez
+  assert.deepStrictEqual(proyectosDe({ repos: [{ ado: 'Beta%20Dos/X', activo: true }, { github: 'acme/y', pedidos_en: 'Beta Dos', activo: true }] }), ['Beta Dos']);
 });

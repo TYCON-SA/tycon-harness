@@ -973,7 +973,10 @@ function dondeLeerPedidos(doc) {
  */
 function porQueNoSeLeenPedidos(doc) {
   const esObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
-  if (!esObj(doc) || !(Array.isArray(doc.repos) && doc.repos.some((x) => esObj(x) && x.activo !== false && typeof x.ado === 'string' && x.ado.includes('/')))) return 'proyectos';
+  const { ordersProject } = require('./dependency-project.js');
+  // un producto con su proyecto: el de `ado`, o el de `pedidos_en` en una entrada sin `ado`
+  const conProyecto = (x) => esObj(x) && x.activo !== false && ((typeof x.ado === 'string' && x.ado.includes('/')) || (!x.ado && ordersProject(x)));
+  if (!esObj(doc) || !(Array.isArray(doc.repos) && doc.repos.some(conProyecto))) return 'proyectos';
   return nombreDeOrganizacion(esObj(doc.azure) && typeof doc.azure.org === 'string' ? doc.azure.org.trim() : '') ? 'proyectos' : 'organizacion';
 }
 /** Los tipos de pedido de un proyecto que se pueden crear: `{ ok, tipos: [nombre] }`, en orden alfabético. */
