@@ -6,7 +6,7 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * El pipeline escribe pruebas que quedan en el repo del proyecto (la evidencia de una capa de la maqueta, por ejemplo).
  * Si una carga un ayudante desde la carpeta del arnés o desde una ruta de la máquina
- * (`require('/home/<persona>/.tycon/harness/…')`), pasa en esa máquina y en la CI del proyecto da `Cannot find module`:
+ * (un `require` de la ruta de la casa de la persona), pasa en esa máquina y en la CI del proyecto da `Cannot find module`:
  * la suite queda roja y el despliegue no sale. Este control mira los renglones que el commit AGREGA en los archivos de
  * prueba (`*.test.*`, `*.spec.*`, `*.cy.*`, `*.e2e.*`, `*_test.*`, y lo que está bajo `test/`, `tests/`, `__tests__/`, `spec/`,
  * `e2e/`, `playwright/`, `cypress/`)
@@ -14,8 +14,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   · el argumento de un `require` (o del que arma `createRequire`), de un `import` o de un `from` que es una ruta de una
  *     máquina: `/home/…`, `/Users/…`, `/root/…`, `C:\Users\…`. `~/…` no: es el alias de la raíz en Nuxt, Vite o Remix, y
  *     Node no lo expande;
- *   · un texto que nombre la carpeta del arnés instalado (`.tycon/harness`, `.claude/tycon-harness`, `.claude/agent-skills`,
- *     `tycon-pipeline/scripts`) en un renglón que carga algo o arma una ruta (`require`, `import`, `from`, `path.join`,
+ *   · un texto que nombre la carpeta del arnés instalado (la casa propia, el lugar en la carpeta de Claude Code o las
+ *     skills instaladas, con los nombres que da tycon-home.js; o `tycon-pipeline/scripts`) en un renglón que carga algo
+ *     o arma una ruta (`require`, `import`, `from`, `path.join`,
  *     `homedir`, `HOME`). Como dato de la prueba (un mensaje esperado), no frena.
  * Un `import` de `/src/…` (la raíz de Vite) no es de la máquina y no frena; un renglón de comentario no se mira. En el
  * repo del arnés (su clon trae
@@ -43,7 +44,18 @@ const DE_MAQUINA = /^(\/(home|Users|root)\/|[A-Za-z]:(\\\\|\\|\/)Users(\\\\|\\|\
 const COMENTARIO = /^\s*(\/\/|\/\*|\*|#)/;
 // un renglón que carga algo o arma una ruta: ahí la carpeta del arnés es lo que se carga, no un dato de la prueba
 const ARMA_RUTA = /\b(\w*[Rr]equire|\w*[Rr]equerir|req|import|from|createRequire|homedir|resolve|join)\b|\bHOME\b|\bprocess\.env\b/;
-const DEL_ARNES = /\.tycon[\\/]+harness|\.claude[\\/]+(tycon-harness|agent-skills)|tycon-pipeline[\\/]+scripts/i;
+// los nombres de la carpeta del arnés instalado salen de tycon-home.js (la casa propia, el lugar y las skills), no de
+// copias escritas acá
+const DEL_ARNES = (() => {
+  const esc = (s) => String(s).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const S = '[\\\\/]+';
+  try {
+    const th = require('../setup/harness/tycon-home.js');
+    const claude = esc(path.basename(th.claudeDir(path.sep)));
+    const skills = esc(path.basename(th.installedSkillsDir(path.sep)));
+    return new RegExp(`${esc(th.OWN_DIR_NAME)}${S}harness|${claude}${S}(${esc(th.PLACE_NAME)}|${esc(th.LEGACY_PLACE_NAME)}|${skills})|tycon-pipeline${S}scripts`, 'i');
+  } catch (_) { return /tycon-pipeline[\\/]+scripts/i; }   // una copia suelta sin el arnés al lado: sólo lo de las skills
+})();
 
 /** Si `dir` es un clon del arnés: ahí las pruebas prueban sus propias rutas. */
 function esElArnes(dir) {
