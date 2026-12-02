@@ -494,7 +494,7 @@ test('T10c DependencyAudit_ClonaDeGithubSinCredencial: lo de GitHub se clona de 
   const deGithub = pasoTexto.slice(pasoTexto.indexOf('if [ "$PLATAFORMA" = "github" ]'), pasoTexto.indexOf('PROJ="${ADO%%/*}"'));
   assert.match(deGithub, /https:\/\/github\.com\/\$\{ADO\}\.git/, 'clona de GitHub');
   assert.doesNotMatch(deGithub, /extraheader|SYSTEM_ACCESSTOKEN|AUTHORIZATION/, 'sin el token de Azure');
-  assert.match(pasoTexto, /clone-list --with-platform\)/, 'pide la lista con la plataforma');
+  assert.match(pasoTexto, /clone-list --with-platform --with-branch\)/, 'pide la lista con la plataforma y la rama de cada entrada (A401)');
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ops-clones-'));
   dirs.push(base);
   const s = path.join(base, 's');

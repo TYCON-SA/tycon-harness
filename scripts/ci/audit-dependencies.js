@@ -294,7 +294,9 @@ function proyectoNuget(repo, explicito) {
 
 // Las carpetas que no son código del repo: lo restaurado, lo compilado y la historia de git.
 // `packages` sólo es la carpeta de lo restaurado al lado de un .sln: más adentro puede ser un proyecto.
-const NO_SON_PROYECTO = new Set(['.git', 'node_modules', 'bin', 'obj']);
+// `.claude`, `.codex`, `.cursor`: las carpetas de las herramientas de los asistentes (skills, enlaces a la máquina de
+// alguien), nunca un proyecto
+const NO_SON_PROYECTO = new Set(['.git', 'node_modules', 'bin', 'obj', '.claude', '.codex', '.cursor']);
 
 /**
  * Los `packages.config` del repo (rutas relativas, ordenadas) y lo que no se pudo mirar: una carpeta ilegible o un
@@ -650,4 +652,4 @@ function main() {
 // el repo sale «no devolvió JSON legible (exit 0)», o sea NO MEDIDO, con un motivo que no
 // nombra la causa real. Con `exitCode` el proceso termina solo cuando terminó de escribir.
 if (require.main === module) process.exitCode = main();
-module.exports = { auditar, leerDeclaracion, parseArgs, SEVERIDADES_GRAVES, correr, npmDeWindows };
+module.exports = { auditar, leerDeclaracion, parseArgs, SEVERIDADES_GRAVES, correr, npmDeWindows, packagesConfigDe };

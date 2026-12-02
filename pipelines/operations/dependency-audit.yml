@@ -185,12 +185,14 @@ jobs:
           # Las rutas y los repos salen de repos.json: agregar un repo es una entrada en ese archivo, no una línea acá.
           # La tercera columna dice de dónde se clona: un repo de GitHub (el arnés, con su librería copiada) se clona
           # de GitHub, público y sin credenciales; el token de esta corrida es de Azure y no viaja a otro servidor.
-          while IFS=$'\t' read -r RUTA ADO PLATAFORMA; do
+          # La cuarta columna es la rama publicada que declara la entrada (`rama`, un repo cuya rama principal no es main);
+          # vacía, la del pipeline.
+          while IFS=$'\t' read -r RUTA ADO PLATAFORMA RAMA; do
             [ -z "$RUTA" ] && continue
             DEST="$CLONES/$RUTA"
             mkdir -p "$(dirname "$DEST")"
             if [ "$PLATAFORMA" = "github" ]; then
-              if ! ERR=$(GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone --quiet --depth=1 --branch main \
+              if ! ERR=$(GIT_TERMINAL_PROMPT=0 git -c credential.helper= clone --quiet --depth=1 --branch "${RAMA:-main}" \
                    "https://github.com/${ADO}.git" "$DEST" 2>&1); then
                 echo "##vso[task.logissue type=warning]No se pudo clonar $ADO de GitHub: $ERR"
                 FALLIDOS="$FALLIDOS $ADO"
@@ -201,13 +203,13 @@ jobs:
             # la credencial, en el entorno de este git (GIT_CONFIG_*, como operations-auth.sh) y sólo hacia la organización:
             # en los argumentos la vería cualquiera con la lista de procesos del agente
             if ! ERR=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${ORG}.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $SYSTEM_ACCESSTOKEN" \
-                 git clone --quiet --depth=1 --branch "$(RAMA_ANALIZADA)" \
+                 git clone --quiet --depth=1 --branch "${RAMA:-$(RAMA_ANALIZADA)}" \
                  "${ORG}${PROJ}/_git/${RNAME}" "$DEST" 2>&1); then
               # el error del clon SE CONSERVA: un permiso que falta no se ve igual que un repo que no existe
               echo "##vso[task.logissue type=warning]No se pudo clonar $PROJ/$RNAME: $ERR"
               FALLIDOS="$FALLIDOS $ADO"
             fi
-          done < <(node scripts/nightly/dependencies/nightly-dependencies.js clone-list --with-platform)
+          done < <(node scripts/nightly/dependencies/nightly-dependencies.js clone-list --with-platform --with-branch)
           echo "clonados: $(cd "$CLONES" && find . -maxdepth 3 -name .git | wc -l)"
           [ -z "$FALLIDOS" ] || echo "##vso[task.logissue type=warning]Repos NO clonados:$FALLIDOS — van a figurar como NO MEDIDO, que no es lo mismo que limpio"
         displayName: 'Clonar los repos declarados'

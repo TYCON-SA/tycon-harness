@@ -152,17 +152,17 @@ function declared(dest, header, env, entrada) {
   const fallidos = [];
   fs.mkdirSync(dest, { recursive: true });
   for (const linea of lineasDe(entrada)) {
-    const i = linea.indexOf('\t');
-    const ruta = i < 0 ? linea : linea.slice(0, i);
-    const id = i < 0 ? '' : linea.slice(i + 1);
+    // `ruta<TAB>dueño/repo[<TAB>rama]`: la tercera columna es la rama publicada que declara la entrada (vacía: main)
+    const [ruta = '', id = '', rama = ''] = linea.split('\t');
     if (!ruta) continue;
+    if (rama && !/^[A-Za-z0-9_][A-Za-z0-9._\/-]{0,99}$/.test(rama)) { console.log(`::warning::${ruta} declara una rama fuera de forma: no se clona`); fallidos.push(ruta); continue; }
     if (!NAME.test(id)) {
       console.log(`::warning::${ruta} no declara «github: <dueño>/<repo>» en repos.json: no se clona`);
       fallidos.push(ruta); continue;
     }
     if (ruta.startsWith('/') || ruta.includes('..')) { console.log(`::warning::la ruta «${ruta}» sale del destino: no se clona`); fallidos.push(ruta); continue; }
     fs.mkdirSync(path.dirname(path.join(dest, ruta)), { recursive: true });
-    const r = gitRun(['clone', '--quiet', '--depth=1', '--branch', 'main', `${server}/${id}.git`, path.join(dest, ruta)], { env: conCabecera(env, header) });
+    const r = gitRun(['clone', '--quiet', '--depth=1', '--branch', rama || 'main', `${server}/${id}.git`, path.join(dest, ruta)], { env: conCabecera(env, header) });
     if (r.status !== 0) {
       console.log(`::warning::No se pudo clonar ${id}: ${`${r.stdout || ''}${r.stderr || ''}`.split('\n').slice(0, 2).map((l) => `${l} `).join('')}`);
       fallidos.push(id);
