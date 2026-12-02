@@ -2,14 +2,21 @@
 // clickup-api.js — la API v2 de ClickUp por HTTP directo (el fetch de Node), con el token de la persona.
 //
 // Cuidados, porque el pedido lleva el token:
-//   · sólo https; TYCON_CLICKUP_API_URL cambia la raíz de la API a otra https, o a http sólo en esta máquina (127.0.0.1
-//     o localhost: el servidor de mentira de las pruebas). A otra dirección http el token no se manda;
+//   · el token sólo va al servidor de ClickUp (https://api.clickup.com) o a esta máquina (127.0.0.1, localhost o [::1]:
+//     el servidor de mentira de las pruebas). TYCON_CLICKUP_API_URL cambia la ruta, nunca a otro servidor;
 //   · `redirect: 'manual'`: una redirección no se sigue (llevaría el token a otro servidor) y queda no medida;
 //   · un tope de tiempo por pedido y uno total por operación (TYCON_CLICKUP_DEADLINE_MS, por defecto 2 minutos): un tope
 //     alcanzado es «no medido», nunca una lista más corta.
 // Los motivos son los del contrato: 401 o 403 → rechazado; 404 → no_encontrado; la red → red; lo demás → no_medido.
+// Dos casos de la API real:
+//   · a una tarea que nunca existió ClickUp le contesta 401 «Team not authorized» (a una borrada, 404). En una ruta de
+//     tarea ese 401 es no_encontrado: no se dice «token rechazado» de un token que anda;
+//   · si un pedido que escribe (POST o PUT) se corta por tiempo, o se corta la respuesta, ClickUp pudo haberlo hecho: el
+//     «no» lleva `incierto: true` y dice que no se sabe si se hizo, para que nadie lo reintente a ciegas.
 
 const PUBLICA = 'https://api.clickup.com/api/v2';
+const SERVIDOR = 'api.clickup.com';
+const LOCALES = ['127.0.0.1', 'localhost', '[::1]'];
 const POR_PEDIDO_MS = 30000;
 const TOTAL_MS = 2 * 60 * 1000;
 // la API devuelve 100 tareas por página: más de 100 páginas es una lectura que no se termina en una operación
@@ -23,9 +30,10 @@ function raiz(env) {
   if (!v) return { base: PUBLICA };
   let u;
   try { u = new URL(v); } catch (_) { return { problem: no('no_medido', `TYCON_CLICKUP_API_URL «${v}» no es una dirección`) }; }
-  const local = u.protocol === 'http:' && ['127.0.0.1', 'localhost', '[::1]'].includes(u.hostname);
+  const local = ['http:', 'https:'].includes(u.protocol) && LOCALES.includes(u.hostname);
   if (u.protocol !== 'https:' && !local) return { problem: no('no_medido', 'TYCON_CLICKUP_API_URL no es https: el token no se manda') };
   if (u.username || u.password) return { problem: no('no_medido', 'TYCON_CLICKUP_API_URL no puede traer usuario ni clave') };
+  if (!local && (u.hostname !== SERVIDOR || u.port)) return { problem: no('no_medido', `TYCON_CLICKUP_API_URL apunta a ${u.host}, que no es ${SERVIDOR}: el token no se manda`) };
   return { base: v };
 }
 
@@ -43,6 +51,9 @@ function cliente(token, env) {
   const r = raiz(env);
   const deadline = deadlineFrom(env);
   async function pedir(method, ruta, cuerpo, donde) {
+    const escribe = method !== 'GET';
+    // un pedido que escribe y no terminó: ClickUp pudo haberlo hecho
+    const incierto = (que) => ({ ...no('no_medido', `${que}: no sé si ClickUp lo hizo; mirá antes de reintentar`), incierto: true });
     if (r.problem) return r.problem;
     const queda = deadline - Date.now();
     if (queda <= 0) return no('no_medido', `se alcanzó el tope de tiempo antes de pedir ${donde}: no se mide a medias`);
@@ -52,14 +63,24 @@ function cliente(token, env) {
     try {
       res = await fetch(`${r.base}${ruta}`, { method, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo), redirect: 'manual', signal: AbortSignal.timeout(Math.min(POR_PEDIDO_MS, queda)) });
     } catch (e) {
-      if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) return no('no_medido', `${donde}: ClickUp no contestó a tiempo`);
+      if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) return escribe ? incierto(`${donde}: ClickUp no contestó a tiempo`) : no('no_medido', `${donde}: ClickUp no contestó a tiempo`);
       const causa = (e && e.cause && (e.cause.code || e.cause.message)) || (e && e.message) || 'sin detalle';
       return no('red', `no pude hablar con ClickUp pidiendo ${donde} (${String(causa).split('\n')[0]})`);
     }
     if (res.status >= 300 && res.status < 400) return no('no_medido', `ClickUp redirigió el pedido de ${donde} (${res.status}): no se sigue, para que el token no salga`);
+    // la respuesta se lee entera primero: un corte acá (por tiempo o de la conexión) no es «no es JSON»
+    let texto;
+    try { texto = await res.text(); } catch (_) {
+      const que = `${donde}: la respuesta de ClickUp (${res.status}) se cortó antes de terminar`;
+      return escribe && res.ok ? incierto(que) : no('no_medido', que);
+    }
     let body = null;
-    try { body = await res.json(); } catch (_) { body = null; }
+    try { body = texto ? JSON.parse(texto) : null; } catch (_) { body = null; }
     const err = body && typeof body.err === 'string' ? `: ${body.err.slice(0, 200)}` : '';
+    const ecode = body && typeof body.ECODE === 'string' ? body.ECODE : '';
+    if (res.status === 401 && /^\/task\//.test(ruta) && (ecode === 'OAUTH_027' || /team not authorized/i.test(err))) {
+      return no('no_encontrado', `${donde}: no existe, o es de un workspace que el token no ve (401${err})`);
+    }
     if (res.status === 401 || res.status === 403) return no('rechazado', `ClickUp rechazó el pedido de ${donde} (${res.status}${err}): el token no tiene acceso o venció`);
     if (res.status === 404) return no('no_encontrado', `${donde}: no existe o el token no la ve (404${err})`);
     if (!res.ok) return no('no_medido', `ClickUp contestó ${res.status} en ${donde}${err}`);
@@ -89,4 +110,4 @@ function cliente(token, env) {
   return { pedir, todas };
 }
 
-module.exports = { PUBLICA, raiz, cliente };
+module.exports = { PUBLICA, SERVIDOR, raiz, cliente };

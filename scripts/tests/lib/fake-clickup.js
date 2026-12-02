@@ -15,7 +15,9 @@
  * `st`: user ({ id, username }) · listas ({ <id>: { statuses: [{ status, type }] } }) · tareas ({ <id>: tarea }) ·
  * equipo (el id del workspace) · porPagina (de fábrica 100, como la API) · fallar ([{ method, ruta, page?, status }]: esa
  * llamada contesta ese código; `ruta` es el pathname sin /api/v2, un texto exacto o una RegExp) · enlaces, entradas y
- * comentarios (lo que quedó escrito).
+ * comentarios (lo que quedó escrito) · borradas (ids de tareas que existieron y se borraron) · cortar ([{ method, ruta }]:
+ * esa llamada hace lo suyo y corta la respuesta a la mitad, como una conexión que se cae mientras llega).
+ * Como la API real: una tarea que nunca existió contesta 401 «Team not authorized» (OAUTH_027); una borrada, 404.
  * Una tarea: { id, name, status: { status, type }, list: { id }, tags: [{ name }], assignees: [{ id, username }],
  * parent, url, time_estimate }.
  */
@@ -41,6 +43,8 @@ function arrancarClickupFalso({ token, st = {} } = {}) {
   st.enlaces = st.enlaces || [];
   st.entradas = st.entradas || [];
   st.comentarios = st.comentarios || [];
+  st.borradas = st.borradas || [];
+  st.cortar = st.cortar || [];
   let siguiente = 1;
   const llamadas = [];
 
@@ -51,7 +55,17 @@ function arrancarClickupFalso({ token, st = {} } = {}) {
     const query = {};
     for (const [k, v] of u.searchParams) (query[k] = query[k] || []).push(v);
     llamadas.push({ method: req.method, ruta, query, auth: req.headers.authorization || null, tipo: req.headers['content-type'] || null, cuerpo });
-    const json = (status, doc) => { res.writeHead(status, { 'Content-Type': 'application/json' }); res.end(JSON.stringify(doc)); };
+    const corta = st.cortar.some((f) => f.method === req.method && (f.ruta instanceof RegExp ? f.ruta.test(ruta) : f.ruta === ruta));
+    const json = (status, doc) => {
+      const texto = JSON.stringify(doc);
+      if (!corta) { res.writeHead(status, { 'Content-Type': 'application/json' }); return res.end(texto); }
+      // la cabecera dice el largo entero y llega la mitad: el cliente ve la respuesta cortada
+      res.writeHead(status, { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(texto) });
+      res.write(texto.slice(0, Math.floor(texto.length / 2)));
+      setTimeout(() => res.socket && res.socket.destroy(), 10);
+    };
+    // la API real: un id que nunca existió es 401; uno borrado, 404
+    const faltante = (id) => (st.borradas.includes(id) ? json(404, { err: 'Task not found, deleted', ECODE: 'ITEM_013' }) : json(401, { err: 'Team not authorized', ECODE: 'OAUTH_027' }));
     if (!u.pathname.startsWith('/api/v2/')) return json(404, { err: 'Route not found' });
     if (token && req.headers.authorization !== token) return json(401, { err: 'Token invalid', ECODE: 'OAUTH_025' });
     const pagina = Number(u.searchParams.get('page') || 0);
@@ -83,7 +97,7 @@ function arrancarClickupFalso({ token, st = {} } = {}) {
     m = /^\/task\/([^/]+)$/.exec(ruta);
     if (m) {
       const t = st.tareas[m[1]];
-      if (!t) return json(404, { err: 'Task not found, deleted', ECODE: 'ITEM_013' });
+      if (!t) return faltante(m[1]);
       if (req.method === 'GET') return json(200, t);
       if (req.method === 'PUT') {
         if (cuerpo.status !== undefined) {
@@ -98,13 +112,14 @@ function arrancarClickupFalso({ token, st = {} } = {}) {
     }
     m = /^\/task\/([^/]+)\/comment$/.exec(ruta);
     if (m && req.method === 'POST') {
-      if (!st.tareas[m[1]]) return json(404, { err: 'Task not found' });
+      if (!st.tareas[m[1]]) return faltante(m[1]);
       st.comentarios.push({ tarea: m[1], texto: cuerpo.comment_text });
       return json(200, { id: `c${siguiente++}` });
     }
     m = /^\/task\/([^/]+)\/link\/([^/]+)$/.exec(ruta);
     if (m && req.method === 'POST') {
-      if (!st.tareas[m[1]] || !st.tareas[m[2]]) return json(404, { err: 'Task not found' });
+      if (!st.tareas[m[1]]) return faltante(m[1]);
+      if (!st.tareas[m[2]]) return faltante(m[2]);
       st.enlaces.push({ de: m[1], a: m[2] });
       return json(200, { task: st.tareas[m[1]] });
     }

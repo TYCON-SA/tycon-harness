@@ -82,10 +82,18 @@ Se pega en la terminal, sin eco. También vale la variable `TYCON_CLICKUP_TOKEN`
 
 ## El token y la red
 
-El token sólo viaja a `https://api.clickup.com`. `TYCON_CLICKUP_API_URL` cambia la raíz de la API a otra dirección
-https, o a `http://127.0.0.1` / `localhost` (el servidor de mentira de las pruebas); a otra dirección http el token no se
-manda. Una redirección no se sigue. Cada operación tiene un tope de tiempo (`TYCON_CLICKUP_DEADLINE_MS`, de fábrica 2
-minutos): alcanzado, la respuesta es «no medido».
+El token sólo viaja a `https://api.clickup.com` o a esta máquina. `TYCON_CLICKUP_API_URL` cambia la ruta de la API,
+o la lleva a `127.0.0.1`, `localhost` o `[::1]` (el servidor de mentira de las pruebas); a cualquier otro servidor el
+token no se manda. Una redirección no se sigue. Cada operación tiene un tope de tiempo (`TYCON_CLICKUP_DEADLINE_MS`, de
+fábrica 2 minutos): alcanzado, la respuesta es «no medido».
+
+Dos respuestas de ClickUp que conviene saber leer:
+
+- A una tarea que nunca existió, ClickUp le contesta 401 «Team not authorized», no 404 (a una borrada, sí 404). En una
+  ruta de tarea, el conector la informa como «no encontrado», no como un token rechazado.
+- Si se corta un pedido que escribe (crear la tarjeta, cambiarle el estado), ClickUp pudo haberlo hecho igual. La
+  respuesta es «no medido» y dice que no se sabe si se hizo: antes de reintentar, buscá la tarjeta por su etiqueta, para
+  no duplicarla.
 
 ## Cómo se prueba
 

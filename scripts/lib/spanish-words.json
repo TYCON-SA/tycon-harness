@@ -1628,7 +1628,7 @@
     },
     {
       "words": ["clickup"],
-      "reason": "nombre propio de la plataforma, mismo grupo que github y gitlab: el conector integrations/clickup/, su guía, sus pruebas y sus variables (TYCON_CLICKUP_*). Decidido por el dueño el 2026-12-02 (historia 1.9); como cambio de control, lo firma el dueño del repo."
+      "reason": "nombre propio de la plataforma, mismo grupo que github y gitlab: el conector integrations/clickup/, su guía, sus pruebas y sus variables (TYCON_CLICKUP_*). Propuesto con la historia 1.9 (2026-12-02); como cambio de control, lo firma el dueño del repo."
     },
     {
       "words": ["typecheck"],
