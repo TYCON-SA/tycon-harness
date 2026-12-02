@@ -244,7 +244,16 @@ function abrirPedido(args, ctx) {
  */
 function leerPedido(args, ctx) {
   const repo = ctx.repo || {};
-  const o = orgDe(repo);
+  // `byOrganization`: el pedido se lee por la organización y el número, sin repo. En Azure DevOps el número es de toda la
+  // organización: nombra un solo pedido, el mismo que toca un comando que lo nombra por número con esa organización escrita.
+  // La organización llega como la escribió el comando: el nombre solo, o `https://dev.azure.com/<nombre>` (con o sin
+  // barra al final). Otra forma no se lee.
+  const porOrganizacion = Boolean(args && args.byOrganization);
+  const escrita = String(repo.org || '').trim().replace(/\/+$/, '');
+  const nombre = (/^https:\/\/dev\.azure\.com\/([A-Za-z0-9][A-Za-z0-9._-]*)$/i.exec(escrita) || /^([A-Za-z0-9][A-Za-z0-9._-]*)$/.exec(escrita) || [])[1];
+  const o = porOrganizacion
+    ? (nombre ? { value: `https://dev.azure.com/${nombre}` } : { problem: no('rechazado', `la organización del comando (${escrita}) no se lee como una de Azure DevOps`) })
+    : orgDe(repo);
   if (o.problem) return o.problem;
   const n = Number(args && args.number);
   if (!Number.isInteger(n) || n <= 0) return no('rechazado', `el número del pedido no se puede leer: ${JSON.stringify(args && args.number)}`);
@@ -254,10 +263,12 @@ function leerPedido(args, ctx) {
   if (r.problem) return /TF401180|was not found|could not be found/i.test(r.problem.detail) ? no('no_encontrado', `el pedido !${n} no existe`) : r.problem;
   const p = r.value;
   if (!p || typeof p !== 'object' || Number(p.pullRequestId) !== n) return no('no_medido', `az contestó el pedido !${n} sin forma`);
-  if (String((p.repository && p.repository.name) || '').toLowerCase() !== String(repo.repo).toLowerCase()) return no('no_encontrado', `el pedido !${n} no es de ${repo.repo}`);
-  // el número es de toda la organización: un repo con el mismo nombre en otro proyecto no es éste
-  const proyecto = p.repository && p.repository.project && p.repository.project.name;
-  if (repo.project && String(proyecto || '').toLowerCase() !== String(repo.project).toLowerCase()) return no('no_encontrado', `el pedido !${n} no es del proyecto ${repo.project}`);
+  if (!porOrganizacion) {
+    if (String((p.repository && p.repository.name) || '').toLowerCase() !== String(repo.repo).toLowerCase()) return no('no_encontrado', `el pedido !${n} no es de ${repo.repo}`);
+    // el número es de toda la organización: un repo con el mismo nombre en otro proyecto no es éste
+    const proyecto = p.repository && p.repository.project && p.repository.project.name;
+    if (repo.project && String(proyecto || '').toLowerCase() !== String(repo.project).toLowerCase()) return no('no_encontrado', `el pedido !${n} no es del proyecto ${repo.project}`);
+  }
   const entro = p.status === 'completed';
   // el commit que la fusión dejó en la rama destino; con el pedido abierto o abandonado, el de prueba no sirve
   const fusion = String((p.lastMergeCommit && p.lastMergeCommit.commitId) || '');
