@@ -8,8 +8,9 @@
 //     (`{ platform, org }`, de `nightly.sources` en operations.json);
 //   · clone-repos.sh, sin fuentes declaradas, corre los dos modos de siempre:
 //       node repos.js org <destino> [<team-repos.json>]   los repos de los dueños de OWNERS, livianos, en <dueño>__<repo>
-//       node repos.js declared <destino>                   los de la entrada (`<ruta>\t<dueño>/<repo>`), main con
-//                                                          profundidad 1 y sin el token en su config
+//       node repos.js declared <destino>                   los de la entrada (`<ruta>\t<dueño>/<repo>[\t<rama>]`), la
+//                                                          rama declarada (vacía: main), con profundidad 1 y sin el
+//                                                          token en su config
 //     La cabecera de la credencial llega por REPOS_AUTH_HEADER, ya enmascarada por clone-repos.sh en la salida del paso.
 //
 // Habla con GitHub por TYCON_GH_CMD (por defecto gh; un `.js` corre con node) y clona desde GITHUB_SERVER_URL (las
@@ -155,7 +156,7 @@ function declared(dest, header, env, entrada) {
     // `ruta<TAB>dueño/repo[<TAB>rama]`: la tercera columna es la rama publicada que declara la entrada (vacía: main)
     const [ruta = '', id = '', rama = ''] = linea.split('\t');
     if (!ruta) continue;
-    if (rama && !/^[A-Za-z0-9_][A-Za-z0-9._\/-]{0,99}$/.test(rama)) { console.log(`::warning::${ruta} declara una rama fuera de forma: no se clona`); fallidos.push(ruta); continue; }
+    if (rama && (!/^[A-Za-z0-9_][A-Za-z0-9._\/-]{0,99}$/.test(rama) || rama.includes('..'))) { console.log(`::warning::${ruta} declara una rama fuera de forma: no se clona`); fallidos.push(ruta); continue; }
     if (!NAME.test(id)) {
       console.log(`::warning::${ruta} no declara «github: <dueño>/<repo>» en repos.json: no se clona`);
       fallidos.push(ruta); continue;

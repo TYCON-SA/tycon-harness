@@ -394,7 +394,7 @@ test('T8 CloneRepos_DeclaredAndOrg: los declarados con el token sólo en la lín
   mkRepo('acme/api', { 'api.sln': '\n' });
   mkRepo('acme/harness-copy', { 'README.md': '# copia\n' });
   for (const i of [0, 1]) mkRepo(`acme/extra-${i}`, { 'README.md': `# ${i}\n` });
-  // A401: un repo publicado en master, sin main
+  // A422: un repo publicado en master, sin main
   mkRepo('acme/viejo', { 'README.md': '# viejo\n' });
   { const s = path.join(base, 'seed', 'acme/viejo'); git(s, ['branch', '-M', 'master']); git(s, ['push', '--quiet', 'origin', 'master']);
     git(path.join(server, 'acme/viejo.git'), ['symbolic-ref', 'HEAD', 'refs/heads/master']); git(path.join(server, 'acme/viejo.git'), ['branch', '-D', 'main']); }
@@ -409,7 +409,7 @@ test('T8 CloneRepos_DeclaredAndOrg: los declarados con el token sólo en la lín
   assert.match(r.stdout, /::warning::Repos NO clonados: sin\/github acme\/nope/);
   for (const d of ['web', 'api']) assert.doesNotMatch(fs.readFileSync(path.join(dest, 'acme', d, '.git', 'config'), 'utf8'), /extraheader/i, 'el token no queda en el clon');
   assert.doesNotMatch(r.stdout, /t0k3n/);
-  // A401: la tercera columna es la rama declarada; una fuera de forma no se clona
+  // A422: la tercera columna es la rama declarada; una fuera de forma no se clona
   const dest2 = path.join(base, 'declared-rama');
   r = spawnSync('bash', [sh, '--declared', dest2], { input: 'acme/viejo\tacme/viejo\tmaster\nacme/web\tacme/web\t\nacme/api\tacme/api\t-x\n', encoding: 'utf8', env });
   assert.ok(fs.existsSync(path.join(dest2, 'acme', 'viejo', 'README.md')), `clona la rama declarada: ${r.stdout}`);
