@@ -221,6 +221,33 @@ elif git -C "$REPO_ROOT" diff --cached --name-only 2>/dev/null | grep -E '\.tyco
   echo "⚠ el commit toca el catálogo de producción (.tycon/production.json) y no pude verificarlo (falta $LINT_PROD o node)" >&2
 fi
 
+# ── 1d. Las pruebas del repo no cargan nada de esta máquina ni del arnés: RECHAZA ─────────────
+# Una prueba que queda en el repo del proyecto (la evidencia de una capa, por ejemplo) y carga un ayudante desde la
+# carpeta del arnés pasa en esta máquina y en la CI del proyecto da «Cannot find module». El control mira lo que el
+# commit agrega en los archivos de prueba; en el repo del arnés no aplica. La salida es la misma emergencia del commit
+# que el catálogo de producción.
+RUTAS_PRUEBA="$_TCG_DIR/scripts/ci/check-test-machine-paths.js"
+if [ -f "$RUTAS_PRUEBA" ] && command -v "$HNODE" >/dev/null 2>&1; then
+  "$HNODE" "$RUTAS_PRUEBA" --staged --repo "$REPO_ROOT"; _rp=$?
+  if [ "$_rp" = 1 ]; then
+    if [ "$SOLO_LECTURA" = 1 ]; then
+      if [ -f "$SIGN_LIB" ] && "$HNODE" "$SIGN_LIB" has-commit --repo "$REPO_ROOT" 2>/dev/null; then
+        echo "⚠ una prueba carga algo de esta máquina o del arnés; hay una emergencia firmada, y se gasta al commitear" >&2
+      else
+        exit 1
+      fi
+    elif [ -f "$SIGN_LIB" ] && _emerg="$("$HNODE" "$SIGN_LIB" consume-commit --repo "$REPO_ROOT" 2>/dev/null)"; then
+      echo "⚠ una prueba carga algo de esta máquina o del arnés y el commit pasa por la emergencia firmada: ${_emerg}" >&2
+    else
+      echo "   Si hay que commitear igual, lo decide la persona: firma en su terminal, en este repo," >&2
+      echo "   node \"$_TCG_DIR/scripts/setup/harness.js\" sign emergency --reason \"<por qué>\" --commit" >&2
+      exit 1
+    fi
+  elif [ "$_rp" != 0 ]; then
+    echo "⚠ no pude mirar si las pruebas del commit cargan algo de esta máquina (código $_rp): el commit sigue" >&2
+  fi
+fi
+
 # ── 2. Sync de engram ──────────────────────────────────────────────────────────────────────────
 # Sólo en repos que lo pidieron: con .engram/ Y .engram-project. Rechaza el commit sólo si la memoria que el commit puede
 # llevar trae una clave: exportarla y prepararla la llevaría al repo y a su historia.

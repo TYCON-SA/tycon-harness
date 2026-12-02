@@ -9,8 +9,14 @@
  * de la capa están adentro. El campo `dialog` de la línea dice eso: si se abrió algo encima. La línea vale como
  * evidencia sólo en la salida de un humo corrido por smoke-run.sh: la capa 12 de `qa-guide.js --check` la lee de ahí.
  *
+ * 🔴 UNA PRUEBA QUE QUEDA EN EL REPO DEL PROYECTO NUNCA CARGA NADA DE LA CARPETA DEL ARNÉS: cargado desde acá, pasa en
+ * la máquina que lo tiene instalado y en la CI del proyecto da «Cannot find module». Se copia al repo, sin dependencias
+ * y con su versión, con `node <skill>/scripts/qa-guide.js vendor-layer-probe --to <carpeta de pruebas>/layer-probe.js`,
+ * y la prueba carga esa copia con una ruta relativa. El commit frena la que lo carga del arnés
+ * (scripts/ci/check-test-machine-paths.js).
+ *
  * Con Playwright:
- *   const lp = require('<skill>/scripts/lib/layer-probe.js');
+ *   const lp = require('./layer-probe.js');   // la copia del repo
  *   console.log(lp.linea(await lp.probeLayer(page, { screen: 'Probar', trigger: 'Probar', texts: ['Probar la plantilla'] })));
  *
  * Sin navegador (una prueba de componente con jsdom o testing-library), después de tocar el botón:

@@ -436,6 +436,12 @@
       "requiere": []
     },
     {
+      "__nota": "issue #2156: una prueba que queda en el repo del proyecto no carga nada de la máquina ni del arnés (check-test-machine-paths.js, en el freno del commit).",
+      "raiz": "arnes",
+      "ruta": "tests/test-machine-paths.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/sync-codex-detection.test.sh",
       "requiere": []

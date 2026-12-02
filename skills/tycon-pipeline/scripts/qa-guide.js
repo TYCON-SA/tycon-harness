@@ -19,6 +19,11 @@
  *
  * Uso:
  *   node qa-guide.js --story <abs .md> [--out <abs .html>] [--preamble <abs .md>]
+ *   node qa-guide.js vendor-layer-probe --to <archivo> [--format esm|cjs]
+ *     Copia el ayudante de la capa (lib/layer-probe.js) al repo del proyecto, sin dependencias y con su versión en la
+ *     cabecera. Una prueba que queda en el repo nunca carga nada de la carpeta del arnés: carga esa copia. El formato
+ *     sale de `--format`, o de la extensión (.mjs/.mts/.ts: esm; .cjs/.cts: cjs), o del `type` del package.json más
+ *     cercano.
  * Salida por defecto: <...>/specs/qa/<basename-sin-ext>-guia-qa.html (docs de trabajo de la story).
  * Exit: 0 ok · 2 error.
  */
@@ -900,12 +905,14 @@ function layerEvidence({ qaDir, qk, evidenceDirs, key }) {
     try { lecturas.push(...lp.leer(fs.readFileSync(path.join(path.dirname(e.path), e.output), 'utf8'))); } catch { /* salida que no se lee: no cuenta */ }
   }
   const norm = (s) => String(s || '').replace(/\s+/g, ' ').trim().toLowerCase();
-  const lpRel = path.join(__dirname, 'lib', 'layer-probe.js');
+  // la prueba queda en el repo del proyecto: el ayudante se copia ahí (#2156: cargado desde la carpeta del arnés, pasa en
+  // esta máquina y rompe la CI del proyecto)
+  const copiar = `node ${path.join(__dirname, 'qa-guide.js')} vendor-layer-probe --to <carpeta de pruebas>/layer-probe.js`;
   for (const c of capas) {
     const mias = lecturas.filter((l) => norm(l.screen) === norm(c.name));
     const encima = mias.filter((l) => l.dialog);
     if (!mias.length) {
-      problems.push(`(12) la maqueta marca «${c.name}» como capa sobre «${c.over}» y ninguna prueba en vivo muestra que se abra encima. Con navegador: un humo que toque «${c.trigger}» con probeLayer(page, { screen: '${c.name}', trigger: '${c.trigger}', texts }) de ${lpRel} y escriba su línea layer-check. Sin navegador (sin Playwright, o si el humo no puede tocar el botón): la prueba de componente (jsdom o testing-library) toca «${c.trigger}» y escribe la misma línea con probeDocument(document, …); un menú o una lista desplegable, con antes: antesDe(document) tomado antes del click. Las dos van con smoke-run.sh <evidence-dir> <story> --acs <N> --pass-if 'la capa se abre encima' -- <comando>.`);
+      problems.push(`(12) la maqueta marca «${c.name}» como capa sobre «${c.over}» y ninguna prueba en vivo muestra que se abra encima. Con navegador: un humo que toque «${c.trigger}» con probeLayer(page, { screen: '${c.name}', trigger: '${c.trigger}', texts }) y escriba su línea layer-check. Sin navegador (sin Playwright, o si el humo no puede tocar el botón): la prueba de componente (jsdom o testing-library) toca «${c.trigger}» y escribe la misma línea con probeDocument(document, …); un menú o una lista desplegable, con antes: antesDe(document) tomado antes del click. Las dos cargan el ayudante de una copia en el repo (${copiar}), con una ruta relativa: una prueba que queda en el repo nunca carga nada de la carpeta del arnés. Las dos van con smoke-run.sh <evidence-dir> <story> --acs <N> --pass-if 'la capa se abre encima' -- <comando>.`);
     } else if (!encima.length) {
       problems.push(`(12) «${c.name}» se abrió en la página, no encima de «${c.over}»: la maqueta aprobada la marca como capa (una ventana con role="dialog" o aria-modal="true", un menú, una lista desplegable o un popover). Construila como capa; sólo una story que diga «en la página» o «no modal» la contradice, y entonces se cambia la maqueta y se aprueba de nuevo.`);
     } else {
@@ -920,8 +927,56 @@ function layerEvidence({ qaDir, qk, evidenceDirs, key }) {
   return { problems };
 }
 
+/**
+ * La copia del ayudante de la capa para el repo del proyecto: `{ ok, archivo, version, formato }` o `{ ok: false, motivo }`.
+ * Sin dependencias (el ayudante no carga nada), con la versión (la huella de lib/layer-probe.js) en la cabecera para
+ * saber cuándo quedó vieja, en ESM o en CommonJS.
+ */
+function vendorLayerProbe(to, format) {
+  if (!to) return { ok: false, motivo: 'falta --to <archivo>' };
+  const destino = path.resolve(to);
+  let formato = format || null;
+  if (formato && !['esm', 'cjs'].includes(formato)) return { ok: false, motivo: `--format «${formato}» no es esm ni cjs` };
+  if (!formato) {
+    const ext = path.extname(destino).toLowerCase();
+    if (['.mjs', '.mts', '.ts'].includes(ext)) formato = 'esm';
+    else if (['.cjs', '.cts'].includes(ext)) formato = 'cjs';
+    else {
+      formato = 'cjs';
+      for (let d = path.dirname(destino); ; d = path.dirname(d)) {
+        const pj = path.join(d, 'package.json');
+        if (fs.existsSync(pj)) { try { if (JSON.parse(fs.readFileSync(pj, 'utf8')).type === 'module') formato = 'esm'; } catch { /* ilegible: cjs */ } break; }
+        if (path.dirname(d) === d) break;
+      }
+    }
+  }
+  const fuente = fs.readFileSync(path.join(__dirname, 'lib', 'layer-probe.js'), 'utf8');
+  const version = require('crypto').createHash('sha256').update(fuente).digest('hex').slice(0, 12);
+  const exp = /^module\.exports = \{([^}]*)\};\s*$/m.exec(fuente);
+  if (!exp) return { ok: false, motivo: 'lib/layer-probe.js no termina con su module.exports: no se puede copiar' };
+  const cuerpo = fuente.replace(/^'use strict';\n/, '').replace(/^\/\*\*[\s\S]*?\*\/\n/, '').replace(exp[0], '').trim();
+  const cabecera = [
+    `// layer-probe ${version} — la copia del ayudante de la capa del arnés (qa-guide.js vendor-layer-probe).`,
+    '// Una prueba que queda en el repo del proyecto nunca carga nada de la carpeta del arnés: carga esta copia, con una',
+    '// ruta relativa. No tiene dependencias. No la edites: se regenera con el mismo comando, y la versión dice de cuál es.',
+  ].join('\n');
+  const fin = formato === 'esm' ? `export {${exp[1]}};` : `module.exports = {${exp[1]}};`;
+  const texto = `${cabecera}\n${formato === 'cjs' ? "'use strict';\n" : ''}\n${cuerpo}\n\n${fin}\n`;
+  fs.mkdirSync(path.dirname(destino), { recursive: true });
+  fs.writeFileSync(destino, texto);
+  return { ok: true, archivo: destino, version, formato };
+}
+
 function main() {
   const argv = process.argv.slice(2);
+  if (argv[0] === 'vendor-layer-probe') {
+    const o = (n) => { const i = argv.indexOf(n); return i !== -1 ? argv[i + 1] : null; };
+    let r;
+    try { r = vendorLayerProbe(o('--to'), o('--format')); } catch (e) { r = { ok: false, motivo: e.message }; }
+    if (!r.ok) { console.error(`qa-guide.js vendor-layer-probe: ${r.motivo}`); process.exit(2); }
+    console.log(`✅ layer-probe ${r.version} (${r.formato}) copiado a ${r.archivo}: la prueba lo carga con una ruta relativa`);
+    process.exit(0);
+  }
   const opt = (n) => { const i = argv.indexOf(n); return i !== -1 ? argv[i + 1] : null; };
   const storyPath = opt('--story');
   if (!storyPath || !isFile(storyPath)) {
