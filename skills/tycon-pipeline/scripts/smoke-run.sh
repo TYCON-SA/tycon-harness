@@ -317,7 +317,8 @@ if [ "$COMPARE" = 1 ]; then
     echo "[smoke-run] ⚠️ la entrada viene de una tubería o un socket: la comparación corre sin ella. Para compararla, pasala desde un archivo (< evento.json)." >&2
   fi
 fi
-trap '[ -n "$SALIDA_TMP" ] && rm -f "$SALIDA_TMP" "$SALIDA_TMP.rc"; [ -n "$ENTRADA_TMP" ] && rm -f "$ENTRADA_TMP"' EXIT
+WH_TMP=""
+trap '[ -n "$SALIDA_TMP" ] && rm -f "$SALIDA_TMP" "$SALIDA_TMP.rc"; [ -n "$ENTRADA_TMP" ] && rm -f "$ENTRADA_TMP"; [ -n "$WH_TMP" ] && [ "$WH_TMP" != /dev/null ] && rm -f "$WH_TMP"' EXIT
 # Todo comando que lanza un humo lleva la marca de prueba: con ella el tablero y la designación de la coordinadora se
 # niegan a escribir el estado real (historia 8.314). La heredan también las corridas de la comparación.
 export TYCON_TEST_RUN=1

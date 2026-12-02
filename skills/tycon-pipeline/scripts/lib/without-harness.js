@@ -60,8 +60,12 @@ function ambiente(env, casaNueva) {
   const casa = env.HOME || env.USERPROFILE || os.homedir();
   // las carpetas del arnés, no la HOME entera: un NODE_OPTIONS que carga algo del repo del proyecto (que suele vivir bajo
   // la HOME) es del proyecto y llega
-  const th = require(path.join(RAIZ_ARNES, 'scripts', 'setup', 'harness', 'tycon-home.js'));
-  const propias = [RAIZ_ARNES, path.join(casa, th.OWN_DIR_NAME), th.claudeDir(casa), env.CODEX_HOME || path.join(casa, '.codex'), env.TYCON_HOME];
+  // los nombres, de tycon-home.js; en un clon de skills sin scripts/ al lado, la carpeta de Claude Code la da
+  // state-dir.js (que tiene su respaldo) y la propia, su nombre de siempre
+  let th = null;
+  try { th = require(path.join(RAIZ_ARNES, 'scripts', 'setup', 'harness', 'tycon-home.js')); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; }
+  const propia = th ? th.OWN_DIR_NAME : '.tycon';
+  const propias = [RAIZ_ARNES, path.join(casa, propia), require('./state-dir.js').claudeDir(casa), env.CODEX_HOME || path.join(casa, '.codex'), env.TYCON_HOME];
   const carpetas = [];
   for (const d of propias) if (d) carpetas.push(d, realOIgual(d));
   const out = {};
