@@ -8,13 +8,16 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * Si una carga un ayudante desde la carpeta del arnés o desde una ruta de la máquina
  * (`require('/home/<persona>/.tycon/harness/…')`), pasa en esa máquina y en la CI del proyecto da `Cannot find module`:
  * la suite queda roja y el despliegue no sale. Este control mira los renglones que el commit AGREGA en los archivos de
- * prueba (`*.test.*`, `*.spec.*`, y lo que está bajo `test/`, `tests/`, `__tests__/`, `e2e/`, `playwright/`, `cypress/`)
+ * prueba (`*.test.*`, `*.spec.*`, `*.cy.*`, `*.e2e.*`, `*_test.*`, y lo que está bajo `test/`, `tests/`, `__tests__/`, `spec/`,
+ * `e2e/`, `playwright/`, `cypress/`)
  * y frena:
- *   · un `require`, `import` o `createRequire` de una ruta de una máquina: `/home/…`, `/Users/…`, `/root/…`, `~/…`,
- *     `C:\Users\…`;
+ *   · el argumento de un `require` (o del que arma `createRequire`), de un `import` o de un `from` que es una ruta de una
+ *     máquina: `/home/…`, `/Users/…`, `/root/…`, `C:\Users\…`. `~/…` no: es el alias de la raíz en Nuxt, Vite o Remix, y
+ *     Node no lo expande;
  *   · cualquier texto que nombre la carpeta del arnés instalado: `.tycon/harness`, `.claude/tycon-harness`,
  *     `.claude/agent-skills`, `tycon-pipeline/scripts`.
- * Un `import` de `/src/…` (la raíz de Vite) no es de la máquina y no frena. En el repo del arnés (su clon trae
+ * Un `import` de `/src/…` (la raíz de Vite) no es de la máquina y no frena; un renglón de comentario no se mira. En el
+ * repo del arnés (su clon trae
  * `scripts/install-tycon-hooks.sh`, o `skills/tycon-pipeline`) no aplica: sus pruebas prueban esas rutas.
  *
  * El ayudante de la capa se copia al repo con `qa-guide.js vendor-layer-probe --to <ruta>`; la salida lo dice.
@@ -28,12 +31,15 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 
-const DE_PRUEBA = /(^|\/)(test|tests|__tests__|e2e|playwright|cypress)\/|\.(test|spec)\.[cm]?[jt]sx?$/i;
+const DE_PRUEBA = /(^|\/)(test|tests|__tests__|spec|e2e|playwright|cypress)\/|[._](test|spec|cy|e2e)\.[cm]?[jt]sx?$/i;
 const CODIGO = /\.(c|m)?(j|t)sx?$|\.vue$/i;
-// el texto entre comillas de un renglón
-const TEXTOS = /(['"`])((?:\\.|(?!\1).)*)\1/g;
-const CARGA = /\brequire\s*\(|\bimport\s*\(|\bimport\b[^'"`]*\bfrom\s*['"`]|^\s*import\s*['"`]|\bcreateRequire\b|\brequire\.resolve\s*\(/;
-const DE_MAQUINA = /^(\/(home|Users|root)\/|~[\\/]|[A-Za-z]:(\\\\|\\|\/)Users(\\\\|\\|\/))/;
+// el texto entre comillas de un renglón (sin volver a probar una barra: una comilla sin cerrar no cuelga el commit)
+const TEXTOS = /(['"`])((?:\\.|(?!\1)[^\\])*)\1/g;
+// lo que se carga: el argumento de un require (o del que arma createRequire, que se llama como sea: requerir, req…), de
+// un import() o de un from, y el de un import sin nombres
+const CARGADO = /(?:\b\w*[Rr]equi\w*(?:\.resolve)?\s*\(\s*|\bimport\s*\(\s*|\bfrom\s*|^\s*import\s*)(['"`])((?:\\.|(?!\1)[^\\])*)\1/g;
+const DE_MAQUINA = /^(\/(home|Users|root)\/|[A-Za-z]:(\\\\|\\|\/)Users(\\\\|\\|\/))/;
+const COMENTARIO = /^\s*(\/\/|\/\*|\*|#)/;
 const DEL_ARNES = /\.tycon[\\/]+harness|\.claude[\\/]+(tycon-harness|agent-skills)|tycon-pipeline[\\/]+scripts/i;
 
 /** Si `dir` es un clon del arnés: ahí las pruebas prueban sus propias rutas. */
@@ -43,9 +49,10 @@ function esElArnes(dir) {
 
 /** Los hallazgos de un renglón agregado: `null` o el motivo. */
 function motivoDe(linea) {
+  if (COMENTARIO.test(linea)) return null;
   const textos = [...linea.matchAll(TEXTOS)].map((m) => m[2]);
   if (textos.some((t) => DEL_ARNES.test(t))) return 'nombra la carpeta del arnés instalado';
-  if (CARGA.test(linea) && textos.some((t) => DE_MAQUINA.test(t))) return 'carga código de una ruta de esta máquina';
+  if ([...linea.matchAll(CARGADO)].some((m) => DE_MAQUINA.test(m[2]))) return 'carga código de una ruta de esta máquina';
   return null;
 }
 

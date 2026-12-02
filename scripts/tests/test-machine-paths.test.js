@@ -78,6 +78,8 @@ test('T2 Frena_RutasDeMaquinaYDelArnes', () => {
     'e2e/b.spec.mjs': `const lp = require('${WIN}\\\\x.js')\n`,
     'src/__tests__/c.test.js': "const p = path.join(os.homedir(), '.tycon/harness/skills/tycon-pipeline/scripts/lib/layer-probe.js')\n",
     'tests/d.spec.js': "const lp = await import('~/.claude/agent-skills/skills/x.js')\n",
+    'cypress/e2e/capa.cy.tsx': `const lp = require('${CASA}/x/layer-probe.js')\n`,
+    'src/capa_test.js': `import lp from '${MAC}/x/layer-probe.js'\n`,
   };
   for (const [f, t] of Object.entries(frenan)) {
     const d = repo();
@@ -88,6 +90,14 @@ test('T2 Frena_RutasDeMaquinaYDelArnes', () => {
   const d = repo();
   poner(d, {
     'tests/vite.spec.js': "import x from '/src/components/X.vue'\nimport lp from './utils/layer-probe.js'\n",
+    // el alias de la raíz de Nuxt, Vite o Remix no es la casa
+    'tests/nuxt.spec.ts': "import Foo from '~/components/Foo.vue'\n",
+    // una ruta de máquina como dato, no como lo que se carga
+    'tests/datos.test.js': `expect(require('path').basename('${CASA}/f.txt')).toBe('f.txt')\nrequest(require('../app')).get('/home/feed')\n`,
+    // un comentario con el comando que imprime el propio control
+    'tests/comentario.spec.js': `// node "${CASA}/.tycon/harness/skills/tycon-pipeline/scripts/qa-guide.js" vendor-layer-probe\n`,
+    // un nombre o una URL como texto
+    'tests/texto.spec.js': "expect(url).toBe('https://github.com/TYCON-SA/tycon-harness')\n",
     'src/config.js': `const lp = require('${CASA}/.tycon/harness/x.js')\n`,
     'docs/guia.md': `require('${CASA}/.tycon/harness/x.js')\n`,
   });
@@ -99,6 +109,14 @@ test('T2 Frena_RutasDeMaquinaYDelArnes', () => {
   git(v, ['-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'viejo']);
   poner(v, { 'tests/viejo.spec.js': `const lp = require('${CASA}/.tycon/harness/x.js')\n// otro renglón\n` });
   assert.strictEqual(correr(v).status, 0);
+});
+
+test('T2b UnaComillaSinCerrar_NoCuelgaElCommit', () => {
+  const d = repo();
+  poner(d, { 'tests/raro.spec.js': `const s = '${'\\\\'.repeat(60)}\n` });
+  // con el tope del proceso, no con el reloj: colgado, spawnSync lo corta y el estado sale null
+  const r = spawnSync(process.execPath, [CHK, '--staged', '--repo', d], { encoding: 'utf8', timeout: 5000 });
+  assert.strictEqual(r.status, 0, `se colgó o falló: ${r.signal || ''} ${r.stdout}${r.stderr}`);
 });
 
 test('T3 NoAplica_EnElRepoDelArnes', () => {

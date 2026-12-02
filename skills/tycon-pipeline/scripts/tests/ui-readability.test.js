@@ -459,6 +459,16 @@ test('Capa_CopiaDelAyudante_SinDependencias_EsmYCommonJS @capa-de-la-maqueta', (
     assert.strictEqual(r.status, 2, r.stdout + r.stderr);
     r = spawnSync(process.execPath, [qa, 'vendor-layer-probe'], { encoding: 'utf8' });
     assert.strictEqual(r.status, 2, 'sin --to');
+    r = spawnSync(process.execPath, [qa, 'vendor-layer-probe', '--to', '--format', 'esm'], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 2, '--to sin valor');
+    r = spawnSync(process.execPath, [qa, 'vendor-layer-probe', '--to', path.join(SK, 'lib', 'copia.js')], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 2, 'dentro del arnés no');
+    assert.ok(!fs.existsSync(path.join(SK, 'lib', 'copia.js')));
+    // un proyecto en TypeScript: la copia no la revisa su tsc
+    const ts = path.join(d, 'tests', 'utils', 'layer-probe.ts');
+    r = spawnSync(process.execPath, [qa, 'vendor-layer-probe', '--to', ts], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.match(fs.readFileSync(ts, 'utf8'), /^\/\/ @ts-nocheck$/m);
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
 

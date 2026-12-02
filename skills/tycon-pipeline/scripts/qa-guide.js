@@ -933,8 +933,11 @@ function layerEvidence({ qaDir, qk, evidenceDirs, key }) {
  * saber cuándo quedó vieja, en ESM o en CommonJS.
  */
 function vendorLayerProbe(to, format) {
-  if (!to) return { ok: false, motivo: 'falta --to <archivo>' };
+  if (!to || to.startsWith('-')) return { ok: false, motivo: 'falta --to <archivo>' };
   const destino = path.resolve(to);
+  // la copia es para el repo del proyecto: dentro de la carpeta del arnés no tiene sentido (y pisaría lo instalado)
+  const arnes = path.resolve(__dirname, '..', '..', '..');
+  if (destino === arnes || destino.startsWith(arnes + path.sep)) return { ok: false, motivo: `--to «${to}» está dentro del arnés: la copia va en el repo del proyecto` };
   let formato = format || null;
   if (formato && !['esm', 'cjs'].includes(formato)) return { ok: false, motivo: `--format «${formato}» no es esm ni cjs` };
   if (!formato) {
@@ -956,6 +959,8 @@ function vendorLayerProbe(to, format) {
   if (!exp) return { ok: false, motivo: 'lib/layer-probe.js no termina con su module.exports: no se puede copiar' };
   const cuerpo = fuente.replace(/^'use strict';\n/, '').replace(/^\/\*\*[\s\S]*?\*\/\n/, '').replace(exp[0], '').trim();
   const cabecera = [
+    // sin tipos: un `tsc` estricto del proyecto no la revisa
+    '// @ts-nocheck',
     `// layer-probe ${version} — la copia del ayudante de la capa del arnés (qa-guide.js vendor-layer-probe).`,
     '// Una prueba que queda en el repo del proyecto nunca carga nada de la carpeta del arnés: carga esta copia, con una',
     '// ruta relativa. No tiene dependencias. No la edites: se regenera con el mismo comando, y la versión dice de cuál es.',
