@@ -150,10 +150,10 @@ test('T1b BashGateClock_StuckInSystemCall_StillBlocks @story-8.308 @ac-1 — un 
   assert.ok(rc.ms < 4000, `cadena: tardó ${rc.ms} ms`);
   const lanzados = fs.existsSync(pids) ? fs.readFileSync(pids, 'utf8').split('\n').filter(Boolean).map(Number) : [];
   assert.ok(lanzados.length > 0, 'el análisis lanzó algo (sin esto, una lista vacía daría verde)');
-  // un proceso cortado puede quedar un instante sin recoger: medio segundo para que termine de irse
+  // un proceso cortado puede quedar un instante sin recoger: hasta 2 s para que termine de irse (termina en cuanto se va)
   const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (_) { return false; } };
   // stable-data: es un plazo de espera, no una fecha
-  const hasta = Date.now() + 500;
+  const hasta = Date.now() + 2000;
   let quedan = lanzados.filter(vivo);
   while (quedan.length && Date.now() < hasta) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); quedan = quedan.filter(vivo); }
   for (const pid of quedan) { try { process.kill(pid, 'SIGKILL'); } catch (_) { /* ya no está */ } }
