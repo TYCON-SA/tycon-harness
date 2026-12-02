@@ -300,7 +300,8 @@ function runDiscover(lab, vars = {}) {
   const body = discoverScript({ 'System.AccessToken': 'token-de-prueba', 'System.CollectionUri': 'https://dev.azure.com/acme/',
     'Agent.TempDirectory': path.join(lab.base, 'tmp'), 'Build.SourcesDirectory': lab.job });
   const r = spawnSync('bash', ['-c', body], { cwd: lab.job, encoding: 'utf8',
-    env: cleanEnv({ LAB_AZ: lab.az, PATH: `${lab.bin}${path.delimiter}${process.env.PATH}`, ...vars }) });
+    // el token llega como en Azure: por el env: del paso, no escrito en el guion
+    env: cleanEnv({ SYSTEM_ACCESSTOKEN: 'token-de-prueba', LAB_AZ: lab.az, PATH: `${lab.bin}${path.delimiter}${process.env.PATH}`, ...vars }) });
   const reposDir = path.join(lab.base, 'tmp', 'repos');
   return { code: r.status, out: `${r.stdout}${r.stderr}`, cloned: fs.existsSync(reposDir) ? fs.readdirSync(reposDir).sort() : [] };
 }

@@ -49,6 +49,68 @@ test('GitCredencial_NingunaLlamadaLaPasaEnLosArgumentos', () => {
   assert.deepStrictEqual(sobran, [], 'ya no pasan la credencial por argumento: sacalos de PENDIENTES');
 });
 
+// `git config [--local|--global|--add] http…extraheader <valor>`: la credencial en los argumentos y además grabada en el
+// .git/config. En shell o en una lista de argumentos.
+const AL_DISCO = /\bconfig\s+(?:--(?:local|global|add|replace-all)\s+)*["']?http\.[^\s"'=]*extraheader["']?\s+["'$A-Za-z]|['"]config['"]\s*,\s*(?:['"]--(?:local|global|add|replace-all)['"]\s*,\s*)*[`'"]http\.[^`'"]*extraheader[`'"]\s*,/i;
+// En un yml, `$(System.AccessToken)` fuera de una entrada `NOMBRE: $(System.AccessToken)` (el env: del paso): Azure expande
+// el macro en el guion que guarda en el disco del agente antes de correrlo. También en un comentario dentro del guion.
+const ENTRADA_ENV = /^\s*[A-Za-z_][A-Za-z0-9_]*\s*:\s*\$\(System\.AccessToken\)\s*(#.*)?$/;
+const EN_EL_TEXTO = (linea) => /\$\(System\.AccessToken\)/.test(linea) && !ENTRADA_ENV.test(linea);
+
+// Lo que todavía la graba a propósito: el archivo, el renglón exacto (con el token por la variable del env: del paso) y
+// el motivo. Vale para un solo renglón así; otro renglón que la grabe, o ése con el token escrito, frena. Una excepción
+// que ya no hace falta, también.
+const GRABADA_A_PROPOSITO = {
+  'pipelines/operations/templates/ops-data.yml': {
+    renglon: /^\s*git -C "\$S" config --local "http\.\$OPS_URL\.extraheader" "AUTHORIZATION: bearer \$SYSTEM_ACCESSTOKEN"\s*$/,
+    motivo: 'el árbol de la corrida apunta su origin a operaciones, y guardar el punto del día empuja desde ahí en otro paso (push-nightly-data.js) con esa credencial',
+  },
+};
+
+test('GitCredencial_NiGrabadaEnElCloneNiEnElTextoDelPaso', () => {
+  const hallados = new Map();
+  const lineas = [];
+  for (const c of CARPETAS) {
+    for (const abs of archivos(path.join(ROOT, c))) {
+      const rel = path.relative(ROOT, abs).split(path.sep).join('/');
+      const yml = /\.ya?ml$/.test(rel);
+      fs.readFileSync(abs, 'utf8').split('\n').forEach((l, i) => {
+        if (AL_DISCO.test(l)) {
+          const ex = GRABADA_A_PROPOSITO[rel];
+          if (ex && ex.renglon.test(l)) hallados.set(rel, (hallados.get(rel) || 0) + 1);
+          else lineas.push(`${rel}:${i + 1} (grabada en el .git/config)`);
+        }
+        if (yml && EN_EL_TEXTO(l)) lineas.push(`${rel}:${i + 1} (en el texto del guion del paso)`);
+      });
+    }
+  }
+  assert.deepStrictEqual(lineas, [], 'la credencial va en el entorno de ese git (GIT_CONFIG_*), y en Azure entra al paso por su env: (SYSTEM_ACCESSTOKEN)');
+  const mal = Object.keys(GRABADA_A_PROPOSITO).filter((f) => hallados.get(f) !== 1);
+  assert.deepStrictEqual(mal, [], 'cada excepción de GRABADA_A_PROPOSITO es un solo renglón que sigue estando: si ya no la graba, sacala');
+});
+
+test('GitCredencial_LaPruebaReconoceElDiscoYElTexto', () => {
+  for (const si of [
+    'git config http.extraHeader "AUTHORIZATION: bearer $(System.AccessToken)"',
+    'git -C "$d" config --local http.https://dev.azure.com/.extraheader "AUTHORIZATION: x"',
+    "spawnSync('git', ['config', '--local', 'http.extraheader', cab])",
+  ]) assert.ok(AL_DISCO.test(si), si);
+  for (const si of [
+    '          export AZURE_DEVOPS_EXT_PAT="$(System.AccessToken)"',
+    '          # el token es $(System.AccessToken)',
+  ]) assert.ok(EN_EL_TEXTO(si), si);
+  for (const no of [
+    "git -C dir config --local --get-regexp '^http\\\\..*\\\\.extraheader$'",
+    'git config --unset-all http.extraheader',
+    '          SYSTEM_ACCESSTOKEN: $(System.AccessToken)   # sólo para leer el estado',
+    '          CLONE_TOKEN: $(System.AccessToken)',
+  ]) assert.ok(!AL_DISCO.test(no) && !EN_EL_TEXTO(no), no);
+  // la excepción de ops-data.yml vale para su renglón con la variable, no con el token escrito
+  const ex = GRABADA_A_PROPOSITO['pipelines/operations/templates/ops-data.yml'].renglon;
+  assert.ok(ex.test('      git -C "$S" config --local "http.$OPS_URL.extraheader" "AUTHORIZATION: bearer $SYSTEM_ACCESSTOKEN"'));
+  assert.ok(!ex.test('      git -C "$S" config --local "http.$OPS_URL.extraheader" "AUTHORIZATION: bearer $(System.AccessToken)"'));
+});
+
 test('GitCredencial_LaPruebaReconoceLasDosFormas', () => {
   for (const si of [
     'git -c http.extraheader="AUTHORIZATION: bearer $T" clone x',

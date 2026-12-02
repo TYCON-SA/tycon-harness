@@ -65,7 +65,10 @@ jobs:
 
       - script: |
           set -u
-          export AZURE_DEVOPS_EXT_PAT="$(System.AccessToken)"
+          # 🔴 El token entra por el env: del paso, nunca escrito en este texto: el agente guarda el guion en su disco
+          # antes de correrlo, con lo que diga el texto. A git le llega por GIT_CONFIG_* (el entorno de ese proceso),
+          # nunca en sus argumentos ni grabado en el .git/config de un clon.
+          export AZURE_DEVOPS_EXT_PAT="$SYSTEM_ACCESSTOKEN"; CABECERA="AUTHORIZATION: bearer $SYSTEM_ACCESSTOKEN"
           ORG="$(System.CollectionUri)"
           CLONES="$(Agent.TempDirectory)/repos"
           mkdir -p "$CLONES"
@@ -135,7 +138,7 @@ jobs:
               # El error del clon SE CONSERVA: con 2>/dev/null, un permiso que falta se ve igual que un repo que no existe.
               # La credencial, en el entorno de este git (GIT_CONFIG_*, como operations-auth.sh): en los argumentos la
               # vería cualquiera con la lista de procesos del agente.
-              CLONE_ERR=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.extraHeader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $(System.AccessToken)" \
+              CLONE_ERR=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.extraHeader" GIT_CONFIG_VALUE_0="$CABECERA" \
                    git clone --quiet --filter=blob:none --no-checkout "$RURL" "$DEST" 2>&1)
               if [ $? -eq 0 ]; then
                 # Un repo VACÍO no tiene HEAD: no es un fallo, es un repo sin nada que medir.
@@ -144,9 +147,11 @@ jobs:
                 fi
                 (
                   cd "$DEST"
-                  # La credencial queda en la config del clon (agente efímero): el clon es blobless y git baja contenido
-                  # bajo demanda durante la medición (`git log --follow`). Sin ella, el tiempo de entrega sale «sin dato».
-                  git config http.extraHeader "AUTHORIZATION: bearer $(System.AccessToken)"
+                  # El clon es blobless: git baja contenido bajo demanda, acá en el checkout y después en la medición
+                  # (`git log --follow`). Sin la credencial, el tiempo de entrega sale «sin dato». Va en el entorno de
+                  # estos git y del paso de medición (GIT_CONFIG_*), no grabada en la config del clon.
+                  export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="$CABECERA" \
+                         GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
                   git sparse-checkout init --no-cone 2>/dev/null
                   printf '%s\n' '**/*.md' '.advisors/**' '.tycon/**' > .git/info/sparse-checkout
                   git checkout --quiet 2>/dev/null
@@ -163,6 +168,8 @@ jobs:
             echo "##vso[task.logissue type=warning]Repos NO medidos:$FALLIDOS — el barrido está incompleto (¿permiso de lectura? ¿«Limit job authorization scope»?)"
           fi
         displayName: 'Descubrir y clonar (liviano) los repos'
+        env:
+          SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
       - template: pipelines/operations/templates/check-tree.yml@harness
 
@@ -198,6 +205,10 @@ jobs:
 
       - script: |
           set -eu
+          # Las copias del paso de antes son blobless: la medición baja contenido a pedido y necesita la credencial.
+          # Va en el entorno de los git de este paso (GIT_CONFIG_*), desde el env: del paso; no está grabada en ellas.
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0=http.extraHeader GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $SYSTEM_ACCESSTOKEN" \
+                 GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
           # El buscador oficial de stories vive en las skills del propio arnés (scripts/lib/skills-dir.js). Sin esa carpeta,
           # la medición sigue con el buscador de respaldo y lo avisa.
           if SK="$(node scripts/lib/skills-dir.js --skills)"; then
@@ -249,6 +260,8 @@ jobs:
             || echo "##vso[task.logissue type=warning]La cuenta de cambios sin historia falló (exit $?) — el snapshot sigue; la ficha sale «no medido»"
           echo "⏱  cambios sin historia: $(expr "$(date +%s)" - "$INICIO") s"
         displayName: 'Medir y escribir el punto del día'
+        env:
+          SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 
       - script: |
           # Modo aviso: el código de salida del validador se lee y se convierte en aviso; no se tapa con `|| true`.
