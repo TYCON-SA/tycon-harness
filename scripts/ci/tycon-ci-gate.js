@@ -42,13 +42,18 @@
  *      (el catálogo de `lib/signed-record-approval.js`) trae el registro del cuadro con que el dueño la aprobó: su firma
  *      vale en ese archivo, su huella es la de esa línea y su aprobación no se usó antes en el historial de la base. El
  *      modo lo fija la biblioteca: en `aviso` la lista y pasa; en `freno` frena.
+ *   8. **Las pruebas del repo no cargan nada de la máquina ni del arnés** (`prueba-con-ruta-de-maquina`) — lo que el pedido
+ *      agrega en sus archivos de prueba, con `check-test-machine-paths.js`: una prueba que carga un ayudante desde la carpeta
+ *      del arnés pasa en la máquina del dev y en la CI del proyecto da «Cannot find module». Sólo en el servidor: en el
+ *      commit lo corre el freno de commit global. Sin el control junto a este guion, en el repo del arnés o si git no
+ *      contesta, no medido (con el porqué).
  *
  * Todos corren sin modelo, sin red y sin estado de sesión, pero no verifican lo mismo. Cada chequeo dice su nivel en la
  * salida y en `--json` (`verificacion`):
  *
  *   · LOS QUE VERIFICA EL SERVIDOR él mismo con el repo: el frontmatter legible (1), la evidencia atada al cambio y las
- *     huellas del registro de humos (2c), el índice de memoria (5) y el examen del revisor que cambia (6, recalcula el
- *     puntaje).
+ *     huellas del registro de humos (2c), el índice de memoria (5), el examen del revisor que cambia (6, recalcula el
+ *     puntaje) y las pruebas sin rutas de la máquina (8).
  *   · LOS QUE SÓLO MIRAN QUE EXISTA un archivo con el nombre esperado: la evidencia de cierre (2) y la constancia de
  *     revisores (3). Una evidencia que dice «hola» los pasa.
  *   · Los que leen un registro con forma válida de que algo corrió («ejecución registrada»): el registro de autoría (4),
@@ -1647,6 +1652,28 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit }) {
     for (const a of examen.avisos) avisos.push(a);
   }
 
+  // (8) las pruebas del repo no cargan nada de la máquina ni del arnés — a nivel REPO y sólo en el servidor: en el commit
+  // lo corre el freno de commit global, y acá saldría dos veces
+  if (!staged) {
+    const rutasPath = path.join(__dirname, 'check-test-machine-paths.js');
+    let rutas = null;
+    let rutasError = null;
+    if (fs.existsSync(rutasPath)) {
+      // lo que el pedido agrega desde donde se separó de la base (`...`); sin un merge-base en el clon, contra la base misma
+      const control = require(rutasPath);
+      try { rutas = control.revisar({ repo, staged: false, rango: `${base}...HEAD` }); } catch (_e) {
+        try { rutas = control.revisar({ repo, staged: false, rango: `${base}..HEAD` }); } catch (e) { rutasError = e.message; }
+      }
+    }
+    const porQueNo = !fs.existsSync(rutasPath) ? 'sin el control junto a este guion' : rutasError ? 'git no contestó' : rutas && !rutas.aplica ? 'repo del arnés' : null;
+    verificacion.push({ story: null, chequeo: 'pruebas-sin-rutas-de-maquina', nivel: porQueNo ? NIVELES.NO_MEDIDO : NIVELES.SERVIDOR, ...(porQueNo ? { detalle: porQueNo } : {}) });
+    if (rutasError) avisos.push({ archivo: '(repo)', regla: 'pruebas-sin-rutas-no-medido', mensaje: `no pude mirar si las pruebas del pedido cargan algo de la máquina: ${rutasError}` });
+    for (const h of (rutas && rutas.hallazgos) || []) {
+      hallazgos.push({ archivo: h.archivo, regla: 'prueba-con-ruta-de-maquina',
+        mensaje: `${h.archivo}:${h.renglon} ${h.motivo} (${textoDeAfuera(h.texto.trim().slice(0, 120))}). Una prueba que queda en el repo nunca carga nada de la máquina ni del arnés: en esta CI da «Cannot find module». El ayudante de la capa se copia al repo con \`qa-guide.js vendor-layer-probe --to <carpeta de pruebas>/layer-probe.js\` y se carga con una ruta relativa.` });
+    }
+  }
+
   // (7) las constancias nuevas con el cuadro del dueño — a nivel REPO, ya calculado arriba
   hallazgos.push(...cuadros.hallazgos);
   avisos.push(...cuadros.avisos);
@@ -2159,12 +2186,18 @@ function main() {
     if (!total) continue;
     console.log(`   aprobaciones de ${a.story}: ${a.manual} ${a.manual === 1 ? 'manual' : 'manuales'} · ${a.automatica} ${a.automatica === 1 ? 'automática' : 'automáticas'}${a.sinNombrar ? ` (${a.sinNombrar} sin nombrar)` : ''}`);
   }
-  const avisosDeStory = (r.avisos || []).filter((h) => !/^indice-de-memoria/.test(h.regla) && h.regla !== 'roster-incoherente' && h.regla !== 'storyid-sin-story' && !/^reviewer-/.test(h.regla) && h.regla !== 'sin-registro-de-aprobaciones' && h.regla !== 'exencion-sin-razon' && !h.porFecha && h.regla !== 'carpeta-fecha-contradictoria' && !h.porFechaAtada && h.regla !== 'evidencia-atada-otro-repo' && h.regla !== REGLA_DEL_CUADRO);
+  const avisosDeStory = (r.avisos || []).filter((h) => !/^indice-de-memoria/.test(h.regla) && h.regla !== 'roster-incoherente' && h.regla !== 'storyid-sin-story' && !/^reviewer-/.test(h.regla) && h.regla !== 'sin-registro-de-aprobaciones' && h.regla !== 'exencion-sin-razon' && !h.porFecha && h.regla !== 'carpeta-fecha-contradictoria' && !h.porFechaAtada && h.regla !== 'evidencia-atada-otro-repo' && h.regla !== REGLA_DEL_CUADRO && h.regla !== 'pruebas-sin-rutas-no-medido');
   // Las constancias sin su cuadro: su propio bloque, porque no dependen de una historia ni de su estado
   const avisosDeCuadro = (r.avisos || []).filter((h) => h.regla === REGLA_DEL_CUADRO);
   if (avisosDeCuadro.length) {
     console.error('\n⚠️  AVISO — constancias nuevas que no corresponden a un cuadro del dueño (la regla avisa; en freno, frena):');
     for (const h of avisosDeCuadro) console.error(`   · [${h.regla}] ${h.archivo}: ${h.mensaje}`);
+  }
+  // Las pruebas del pedido que no se pudieron mirar: su propio bloque, porque no dependen de una historia
+  const avisosDeRutas = (r.avisos || []).filter((h) => h.regla === 'pruebas-sin-rutas-no-medido');
+  if (avisosDeRutas.length) {
+    console.error('\n⚠️  AVISO — no se pudo mirar si las pruebas del pedido cargan algo de la máquina o del arnés (no medido):');
+    for (const h of avisosDeRutas) console.error(`   · [${h.regla}] ${h.mensaje}`);
   }
   // Lo que el portón empieza a frenar con la lectura por git y del veredicto: su propio bloque, por la fecha.
   const avisosPorFecha = (r.avisos || []).filter((h) => h.porFecha);
