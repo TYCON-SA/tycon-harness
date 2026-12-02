@@ -447,6 +447,15 @@ PY
     else mal "T40 el registro de más inventó un hook: $(tr '\n' ' ' < "$T/t40/plus-check.out")"; fi
     [ -s "$T/t40/changed.out" ] && mal "T40 cambios declarados que ya no están del lado de ${BASE_REF}: $(tr '\n' ' ' < "$T/t40/changed.out")"
     sed "s#$T/t40/new#@HOME@#g" "$T/t40/new/.claude/settings.json" > "$T/t40/new-floor.json"
+    # La instalación corre con TYCON_HARNESS_NODE=0 (no baja Node de la red: ver `base`), y con el interruptor apagado el
+    # aplicador escribe cada hook con `node` a secas, sin el piso. El piso se mide con el mismo aplicador sin el
+    # interruptor, sobre una copia de lo que dejó la instalación: no baja nada (mira el disco, y esta casa no tiene el
+    # Node del arnés), así que pasa cada hook `.js` al piso. La comparación con el perfil sigue sobre la instalación
+    cp "$T/t40/new/.claude/settings.json" "$T/t40/con-piso.json"
+    "${RUN_ENV[@]}" TYCON_HARNESS_NODE= node "$TREE/scripts/setup/apply-hooks.js" --skills "$T/t40/new/.claude/agent-skills/skills" \
+      --settings "$T/t40/con-piso.json" > "$T/t40/con-piso.out" 2>&1; PRC=$?
+    [ "$PRC" = 0 ] || mal "T40 el aplicador sin el interruptor salió ${PRC}: $(tail -n 3 "$T/t40/con-piso.out" | tr '\n' ' ')"
+    sed "s#$T/t40/new#@HOME@#g" "$T/t40/con-piso.json" > "$T/t40/piso-floor.json"
     # El aplicador de hoy registra cada hook `.js` por el piso de Node: `node "<árbol>/scripts/lib/node-floor.js"
     # [--gate] "<hook>"`; el de ${BASE_REF}, con `node "<hook>"`. Para comparar se saca el envoltorio y queda el hook; que
     # el piso esté en todos lo mide aparte «el piso en cada hook». La ruta del piso puede salir con /private/tmp y la del
@@ -593,12 +602,19 @@ PY
     else ok "T40 los hooks sumados después de ${BASE_REF} están, una vez cada uno, y se apartan de la comparación"; fi
     node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$T/t40/old-as-new.json" "$T/t40/new-norm.json" > "$T/t40/eq.out" 2>&1; EQ=$?
     [ "$EQ" = 0 ] && ok "T40 con el perfil del equipo: los mismos hooks que el aplicador de ${BASE_REF}" || mal "T40 hooks distintos (rc $EQ): $(head -c 500 "$T/t40/eq.out")"
+    # la copia con el piso tiene que tener los mismos hooks que la instalación, sacado el piso: si el segundo paso del
+    # aplicador cambiara otra cosa (un matcher, un repetido), los chequeos de abajo saldrían distintos por eso
+    t40_floor_norm "$T/t40/piso-floor.json" "$T/t40/piso-norm.json"
+    t40_apart "$T/t40/piso-norm.json" "$T/t40/piso-added.out"
+    node "$RAIZ/scripts/publishing/profile-equivalence.js" --settings "$T/t40/old-as-new.json" "$T/t40/piso-norm.json" > "$T/t40/piso-eq.out" 2>&1; PEQ=$?
+    [ "$PEQ" = 0 ] && ok "T40 la copia con el piso: los mismos hooks que la instalación, sacado el piso" \
+      || mal "T40 el aplicador sin el interruptor cambió algo más que el piso (rc $PEQ): $(head -c 500 "$T/t40/piso-eq.out")"
     # Team_FloorOnEveryHook_GateOnlyOnBlockers: el lado nuevo tal cual, y dos copias que tienen que salir rojas
-    t40_floor_check "$T/t40/new-floor.json" > "$T/t40/floor.out"; FRC=$?
+    t40_floor_check "$T/t40/piso-floor.json" > "$T/t40/floor.out"; FRC=$?
     if [ "$FRC" = 3 ]; then echo "  ⏭   — T40 el piso NO MEDIDO — $(cat "$T/t40/floor.out") (el aplicador corrió con el Node propio del arnés)"
     else
       [ "$FRC" = 0 ] && ok "T40 el piso de Node en cada hook, y --gate sólo en los frenos" || mal "T40 el piso de Node (rc $FRC): $(head -c 500 "$T/t40/floor.out")"
-      python3 - "$T/t40/new-floor.json" "$T/t40/floor-sin.json" "$T/t40/floor-gate.json" <<'PY'
+      python3 - "$T/t40/piso-floor.json" "$T/t40/floor-sin.json" "$T/t40/floor-gate.json" <<'PY'
 import json, re, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 floor = re.compile(r'^node "[^"]*/scripts/lib/node-floor\.js"(?: --gate)? (?=")')
@@ -623,7 +639,7 @@ PY
     # Team_UndeclaredHookStillRed: normalizar el piso y declarar los sumados no esconden un hook de más. Un hook del
     # arnés que nadie declaró, con el piso y sin él, pasa por la misma normalización y el mismo apartado que el caso real
     for v in con sin; do
-      python3 - "$T/t40/new-floor.json" "$T/t40/extra-$v.json" "$TREE/scripts/hooks/hook-sin-declarar-lab.js" "$v" <<'PY'
+      python3 - "$T/t40/piso-floor.json" "$T/t40/extra-$v.json" "$TREE/scripts/hooks/hook-sin-declarar-lab.js" "$v" <<'PY'
 import json, sys
 data = json.load(open(sys.argv[1], encoding="utf-8"))
 floor = next(q for groups in data["hooks"].values() for g in groups for h in g.get("hooks") or []
