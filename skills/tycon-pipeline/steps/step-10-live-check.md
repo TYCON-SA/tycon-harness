@@ -1027,6 +1027,11 @@ si falla, sin bypass por env var — igual que la matriz):
    `antes: antesDe(document)` tomado antes del click (uno que ya estaba en la página no cuenta). Cuenta como la evidencia de la matriz: con su
    espejo, la salida sin cambiar y exit 0. Construida en la página, sin evidencia, o con un texto afuera, frena y dice
    qué hacer. Lo arregla el asistente; no es una pregunta para el dev.
+   **Una prueba que queda en el repo del proyecto nunca carga nada de la carpeta del arnés**: cargada desde ahí, pasa en
+   esta máquina y en la CI del proyecto da «Cannot find module». El ayudante se copia al repo, sin dependencias y con
+   su versión, con `node <skill>/scripts/qa-guide.js vendor-layer-probe --to <carpeta de pruebas>/layer-probe.js`, y la
+   prueba lo carga con una ruta relativa. El commit frena la prueba que carga algo de la máquina o del arnés
+   (`scripts/ci/check-test-machine-paths.js`).
 
 ## Output del step
 

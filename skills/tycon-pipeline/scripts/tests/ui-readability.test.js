@@ -424,6 +424,52 @@ test('Capa_SinEvidencia_DiceQueFaltaYComoDarla_ConYSinNavegador @capa-de-la-maqu
   assert.match(r.out, /probeLayer\(page/, 'con Playwright: el ayudante que toca el botón');
   assert.match(r.out, /sin navegador/i);
   assert.match(r.out, /probeDocument\(document/, 'sin Playwright: la prueba de componente escribe la misma línea');
+  // la prueba queda en el repo del proyecto: el mensaje no le da la ruta del arnés para cargar, sino cómo copiar el
+  // ayudante al repo (#2156: con la ruta absoluta, la prueba pasa en la máquina y rompe la CI del proyecto)
+  assert.match(r.out, /vendor-layer-probe --to/);
+  assert.doesNotMatch(r.out, /scripts[\\/]lib[\\/]layer-probe\.js/, 'no nombra la copia del arnés como lo que se carga');
+  assert.match(r.out, /nunca carga nada de la carpeta del arnés/);
+});
+
+test('Capa_CopiaDelAyudante_SinDependencias_EsmYCommonJS @capa-de-la-maqueta', () => {
+  // #2156: el ayudante se copia al repo del proyecto, sin dependencias y con su versión, en el formato del proyecto
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'lp-copia-'));
+  try {
+    const qa = path.join(SK, 'qa-guide.js');
+    const cjs = path.join(d, 'tests', 'utils', 'layer-probe.cjs');
+    let r = spawnSync(process.execPath, [qa, 'vendor-layer-probe', '--to', cjs], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    const txt = fs.readFileSync(cjs, 'utf8');
+    const version = /layer-probe ([0-9a-f]{12})/.exec(txt);
+    assert.ok(version, 'la cabecera lleva la versión');
+    assert.doesNotMatch(txt.replace(/^\/\/.*$/gm, ''), /require\(/, 'sin dependencias');
+    const lp = require(cjs);
+    assert.match(lp.linea({ screen: 'Probar', trigger: 'Probar', dialog: true, texts: ['Generar'] }), /^layer-check \{/);
+    // ESM: por la extensión, o por el package.json del proyecto
+    const esm = path.join(d, 'tests', 'utils', 'layer-probe.js');
+    fs.writeFileSync(path.join(d, 'package.json'), '{"type":"module"}');
+    r = spawnSync(process.execPath, [qa, 'vendor-layer-probe', '--to', esm], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    const e = fs.readFileSync(esm, 'utf8');
+    assert.match(e, /^export \{ PREFIJO, SELECTOR, linea, leer, antesDe, probeDocument, probeLayer \};$/m);
+    assert.doesNotMatch(e, /module\.exports/);
+    assert.strictEqual(/layer-probe ([0-9a-f]{12})/.exec(e)[1], version[1], 'la misma versión en los dos formatos');
+    // un formato que no existe es un error de uso
+    r = spawnSync(process.execPath, [qa, 'vendor-layer-probe', '--to', esm, '--format', 'amd'], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 2, r.stdout + r.stderr);
+    r = spawnSync(process.execPath, [qa, 'vendor-layer-probe'], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 2, 'sin --to');
+    r = spawnSync(process.execPath, [qa, 'vendor-layer-probe', '--to', '--format', 'esm'], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 2, '--to sin valor');
+    r = spawnSync(process.execPath, [qa, 'vendor-layer-probe', '--to', path.join(SK, 'lib', 'copia.js')], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 2, 'dentro del arnés no');
+    assert.ok(!fs.existsSync(path.join(SK, 'lib', 'copia.js')));
+    // un proyecto en TypeScript: la copia no la revisa su tsc
+    const ts = path.join(d, 'tests', 'utils', 'layer-probe.ts');
+    r = spawnSync(process.execPath, [qa, 'vendor-layer-probe', '--to', ts], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.match(fs.readFileSync(ts, 'utf8'), /^\/\/ @ts-nocheck$/m);
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });
 
 test('Capa_AbiertaEncimaConSusTextos_Pasa @capa-de-la-maqueta', () => {
@@ -549,6 +595,12 @@ test('Pasos4y5_LaCapaDeLaMaquetaSeConstruyeCapa @capa-de-la-maqueta', () => {
   const p10 = fs.readFileSync(path.join(SK, '..', 'steps', 'step-10-live-check.md'), 'utf8');
   assert.match(p10, /layer-check/);
   assert.match(p10, /lib\/layer-probe\.js/);
+  // #2156: la regla y cómo llevar el ayudante al repo
+  assert.match(p10.replace(/\s+/g, ' '), /una prueba que queda en el repo del proyecto nunca carga nada de la carpeta del arnés/i);
+  assert.match(p10, /vendor-layer-probe --to/);
+  const cab = fs.readFileSync(LAYER_PROBE, 'utf8').slice(0, 2500).replace(/\s+/g, ' ');
+  assert.match(cab, /nunca carga nada de la carpeta del arnés/i, 'la cabecera del ayudante dice la regla');
+  assert.doesNotMatch(cab, /require\('<skill>\/scripts\/lib\/layer-probe\.js'\)/, 'ni muestra cargarlo desde el arnés');
 });
 const BASICOS_730 = [{ kind: 'heading', text: 'Facturas pendientes' }, { kind: 'button', text: 'Pagar seleccionadas' }];
 function mundoMaqueta(pantalla, elements, uiExtra) {
