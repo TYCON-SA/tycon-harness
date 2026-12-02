@@ -1286,3 +1286,67 @@ test('T97b Vigilante_PedidoCerrado_FallaBajoElUmbral @story-4.11 @ac-29', { skip
     for (const d of [tree, fixaz, _path.dirname(az)]) _fs.rmSync(d, { recursive: true, force: true });
   }
 });
+
+// ── el detalle de errores, de a páginas ─────────────────────────────────────────────────────────
+
+/**
+ * Un host de juguete con la forma del de verdad (`/api/admin/executions`): filas de la más nueva a la más vieja,
+ * `toDate` inclusivo, y un pedido de más de 100 filas que no contesta a tiempo (las filas traen los cuerpos del pedido y
+ * de la respuesta: con 500, el de un producto pasó los 20 s desde el 1/12). `falla` hace caer el pedido número N.
+ */
+function hostDeJuguete(n, { mismoInstante = false, falla = 0 } = {}) {
+  const base = Date.parse('2026-12-01T23:00:00Z');
+  const todas = Array.from({ length: n }, (_, i) => ({
+    id: i + 1, executedAt: new Date(base - (mismoInstante ? 0 : Math.floor(i / 3) * 1000)).toISOString(),
+    pluginName: 'P', endpoint: 'POST /x', statusCode: 502, errorMessage: `boom ${i}`,
+  }));
+  const pedidos = [];
+  const pedirFn = async (url) => {
+    pedidos.push(url);
+    if (falla && pedidos.length === falla) return { ok: false, motivo: 'timeout 20000ms' };
+    const q = new URL(url).searchParams;
+    const limite = Number(q.get('limit'));
+    if (limite > 100) return { ok: false, motivo: 'timeout 20000ms' };
+    const hasta = q.get('toDate') ? Date.parse(q.get('toDate')) : Infinity;
+    const filas = todas.filter((f) => Date.parse(f.executedAt) <= hasta).slice(0, limite);
+    return { ok: true, data: { data: filas, total: n, limit: limite, offset: 0 } };
+  };
+  return { pedirFn, pedidos };
+}
+
+// 🔴 Falla con: un solo pedido de 500 filas, que en el host de un producto no contesta a tiempo y deja al vigilante sin
+// detalle (A404, 2/12); con una página que repite las filas del borde (toDate es inclusivo); o con un bucle que no termina
+// cuando muchas filas caen en el mismo instante.
+test('T99 Vigilante_DetalleDeErrores_SeLeeDeAPaginasChicas', async () => {
+  const D = '2026-12-01T03:00:00Z';
+  const h = hostDeJuguete(350);
+  const r = await V.leerDetalle('https://host', 'tok', D, h.pedirFn);
+  assert.strictEqual(r.leida, true, `no leyó el detalle: ${r.motivo}`);
+  assert.strictEqual(r.filas.length, 350, 'todas las filas, una vez cada una');
+  assert.strictEqual(new Set(r.filas.map((f) => f.mensaje)).size, 350, 'sin repetir las del borde');
+  assert.strictEqual(r.cortado, null);
+  assert.ok(h.pedidos.every((u) => Number(new URL(u).searchParams.get('limit')) <= 100), 'páginas de 100 como mucho');
+
+  // más de lo que se lee: se corta en 500 y lo dice
+  const g = await V.leerDetalle('https://host', 'tok', D, hostDeJuguete(700).pedirFn);
+  assert.strictEqual(g.filas.length, 500);
+  assert.match(String(g.cortado), /500/);
+
+  // una página que no contesta después de la primera: queda lo leído, y dice que no es todo
+  const p = await V.leerDetalle('https://host', 'tok', D, hostDeJuguete(350, { falla: 2 }).pedirFn);
+  assert.strictEqual(p.leida, true);
+  assert.ok(p.filas.length > 0 && p.filas.length < 350, `leyó ${p.filas.length}`);
+  assert.match(String(p.cortado), /timeout/);
+
+  // la primera no contesta: no hay detalle, con su motivo (como antes)
+  const c = await V.leerDetalle('https://host', 'tok', D, hostDeJuguete(350, { falla: 1 }).pedirFn);
+  assert.strictEqual(c.leida, false);
+  assert.match(String(c.motivo), /timeout/);
+
+  // 150 filas en el mismo instante: la página no avanza y termina, diciendo que quedó algo sin leer
+  const m = hostDeJuguete(150, { mismoInstante: true });
+  const r2 = await V.leerDetalle('https://host', 'tok', D, m.pedirFn);
+  assert.strictEqual(r2.filas.length, 100);
+  assert.ok(m.pedidos.length <= 3, `pidió ${m.pedidos.length} veces`);
+  assert.ok(r2.cortado, 'dice que no leyó todo');
+});
