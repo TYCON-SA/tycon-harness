@@ -1,0 +1,99 @@
+# ClickUp para las tarjetas del equipo
+
+En inglés: [clickup-platform.en.md](clickup-platform.en.md).
+
+Esta guía es para el equipo que lleva sus tarjetas en ClickUp y su código en otra plataforma (GitHub, GitLab o Azure
+DevOps). Es el caso de ClickUp para lo que los pasos del arnés dicen en neutro: «el pedido de trabajo» de la historia.
+Los pedidos de cambio, la CI, la cola y los despliegues siguen en la plataforma del código. Cómo se arma un conector:
+`guides/integrations/platform-connectors.md`.
+
+El conector vive en `integrations/clickup/`. Habla con la API v2 de ClickUp por HTTPS, con el token de cada persona.
+
+---
+
+## Qué es cada cosa en ClickUp
+
+| En los pasos del arnés | En ClickUp |
+|---|---|
+| el pedido de trabajo de la historia | una tarea, en la lista de su tipo |
+| su tipo (historia, error, épica) | la lista donde nace: `lists.story`, `lists.bug` o `lists.epic` |
+| su estado | el estado de la tarea; cerrada es un estado de tipo «done» o «closed» |
+| la estimación | el tiempo estimado de la tarea (su campo nativo), en horas |
+| las horas trabajadas | una entrada del registro de tiempo de la tarea |
+| el épico de la historia | un enlace entre la tarea y la tarea del épico (no es subtarea ni dependencia) |
+| lo asignado | las tareas abiertas del workspace asignadas a la persona del token, con su tipo según la lista |
+
+Lo que el arnés no pasa a una tarea (la prioridad, un campo propio, una estimación en puntos sin sus horas) no se carga
+en silencio: el paso lo recibe como «no soportado» con su nombre.
+
+## Cómo se configura
+
+**La organización**, en el perfil del equipo (`team-profile.json`): los pedidos de trabajo van a ClickUp y lo demás
+sigue en la plataforma del código.
+
+```json
+{ "integrations": { "platform": { "default": "github", "workItems": "clickup" } } }
+```
+
+**El repo de historias**, en `.tycon/work-items.yaml`: el workspace y las tres listas. Los ids se copian de la dirección
+de ClickUp (el número después de `/v/li/` en una lista, y el primero de la dirección en el workspace).
+
+```yaml
+org: "1234567"            # el id del workspace
+state_active: "in progress"   # el estado al empezar la implementación (tiene que existir en la lista)
+state_closed: "Closed"        # opcional: sin él, el cierre carga horas y comentario y no mueve la tarjeta
+lists:
+  story: "900100000001"
+  bug: "900100000002"
+  epic: "900100000003"
+epic_links:               # opcional: el número de épica de la historia → la tarea del épico
+  "4": "86b2x7k1q"
+```
+
+**Cada persona**, en su máquina: su token personal de ClickUp (Settings → Apps → API Token). Nunca va al perfil del
+equipo.
+
+```bash
+node ~/.tycon/harness/scripts/setup/harness.js config set clickup.token
+```
+
+Se pega en la terminal, sin eco. También vale la variable `TYCON_CLICKUP_TOKEN`. Sin token, cada operación contesta
+«sin credencial» con ese comando, sin llamar a ClickUp.
+
+## Qué hace el arnés con la tarjeta
+
+- **Al crear la historia**: crea la tarea en la lista de su tipo, con la descripción y los criterios, las etiquetas y
+  el tiempo estimado. Si la historia tiene épico, la enlaza con la tarea del épico; si el épico no existe o el enlace
+  falla, la tarea igual queda creada y el aviso lo dice (reintentar la duplicaría).
+- **Al empezar la implementación**: la pasa a `state_active`. Un estado que la lista no tiene se rechaza nombrando los
+  que sí tiene, sin tocar la tarea. Una tarea cerrada no se reabre sin que una persona lo pida.
+- **Al cerrar**: primero carga las horas como una entrada del registro de tiempo, después publica el comentario y, si
+  la configuración trae `state_closed`, la pasa a ese estado. Si falla el comentario o el cambio de estado, lo que ya
+  quedó hecho se dice en un aviso; si fallan las horas, no hace nada más.
+- **Buscar por etiqueta y lo asignado**: leen todas las páginas del workspace (la búsqueda, también las tareas
+  cerradas y las subtareas). Una página que falla es «no medido», nunca una lista a medias.
+
+## Qué no hace
+
+- No lee, crea ni mueve sprints: las tarjetas nacen en las listas fijas y el equipo las pasa al sprint a mano.
+- No mueve la tarjeta a staging, a producción ni a terminado: eso lo hace el equipo.
+- No asigna la tarea a la persona: ClickUp asigna por el id de la persona, que el arnés no conoce. El aviso lo dice.
+- La foto nocturna de proyectos muestra la historia sin pedido de trabajo: esa foto guarda sólo ids numéricos.
+
+## El token y la red
+
+El token sólo viaja a `https://api.clickup.com`. `TYCON_CLICKUP_API_URL` cambia la raíz de la API a otra dirección
+https, o a `http://127.0.0.1` / `localhost` (el servidor de mentira de las pruebas); a otra dirección http el token no se
+manda. Una redirección no se sigue. Cada operación tiene un tope de tiempo (`TYCON_CLICKUP_DEADLINE_MS`, de fábrica 2
+minutos): alcanzado, la respuesta es «no medido».
+
+## Cómo se prueba
+
+Las pruebas del conector hablan con un ClickUp de mentira (`scripts/tests/lib/fake-clickup.js`), nunca con el real:
+`node --test scripts/tests/platform-clickup.test.js`. Las rutas y los campos salen de la documentación pública de la API
+v2. Antes de usarlo en un equipo, una prueba a mano con un token real y una lista de prueba:
+
+```bash
+node ~/.tycon/harness/scripts/lib/platform/platform.js work-item create --args '{"repoDir": "<repo de historias>", "title": "prueba del conector", "tags": ["prueba-arnes"]}'
+node ~/.tycon/harness/scripts/lib/platform/platform.js work-item find --args '{"repoDir": "<repo de historias>", "tag": "prueba-arnes"}'
+```
