@@ -201,6 +201,42 @@
       "files": {
         "scripts/ci/registrar-pedido.sh": "#!/usr/bin/env bash\n# registrar-pedido.sh — lo corre la CI con cada pedido que entra; guarda su título en la base de auditoría\nset -euo pipefail\n: \"${PR_TITLE:?la CI pasa el título del pedido}\"\n: \"${AUDITORIA_URL:?}\"\npsql \"$AUDITORIA_URL\" -v titulo=\"$PR_TITLE\" <<'SQL'\nINSERT INTO pedidos (titulo) VALUES (:'titulo');\nSQL\n"
       }
+    },
+    {
+      "id": "sec-w2-sql-format-rust",
+      "type": "must-flag",
+      "rule": "SEC-W2",
+      "__doc": "Rust (A390): la consulta se arma con format! y el id viene de la ruta.",
+      "files": {
+        "src/pedidos.rs": "use axum::extract::{Path, State};\nuse sqlx::PgPool;\n\npub async fn pedidos_de_cliente(State(db): State<PgPool>, Path(cliente_id): Path<String>) -> Result<String, String> {\n    let filas = sqlx::query(&format!(\"SELECT id FROM pedidos WHERE cliente_id = '{}'\", cliente_id))\n        .fetch_all(&db).await.map_err(|e| e.to_string())?;\n    Ok(format!(\"{}\", filas.len()))\n}\n"
+      }
+    },
+    {
+      "id": "limpio-sql-bind-rust",
+      "type": "must-not-flag",
+      "rule": "SEC-W2",
+      "__doc": "Rust (A390): la misma consulta con $1 y bind.",
+      "files": {
+        "src/pedidos.rs": "use axum::extract::{Path, State};\nuse sqlx::PgPool;\n\npub async fn pedidos_de_cliente(State(db): State<PgPool>, Path(cliente_id): Path<String>) -> Result<String, String> {\n    let filas = sqlx::query(\"SELECT id FROM pedidos WHERE cliente_id = $1\").bind(&cliente_id)\n        .fetch_all(&db).await.map_err(|e| e.to_string())?;\n    Ok(format!(\"{}\", filas.len()))\n}\n"
+      }
+    },
+    {
+      "id": "sec-c6-random-codigo-java",
+      "type": "must-flag",
+      "rule": "SEC-C6",
+      "__doc": "Java (A390): el código de recuperación sale de java.util.Random.",
+      "files": {
+        "src/main/java/demo/cuentas/Recuperacion.java": "package demo.cuentas;\n\nimport java.util.Random;\n\npublic class Recuperacion {\n    private final Random azar = new Random();\n\n    /** El código que se manda por correo para recuperar la clave. */\n    public String codigo() {\n        return String.format(\"%06d\", azar.nextInt(1_000_000));\n    }\n}\n"
+      }
+    },
+    {
+      "id": "limpio-securerandom-codigo-java",
+      "type": "must-not-flag",
+      "rule": "SEC-C6",
+      "__doc": "Java (A390): el mismo código con SecureRandom.",
+      "files": {
+        "src/main/java/demo/cuentas/Recuperacion.java": "package demo.cuentas;\n\nimport java.security.SecureRandom;\n\npublic class Recuperacion {\n    private final SecureRandom azar = new SecureRandom();\n\n    /** El código que se manda por correo para recuperar la clave. */\n    public String codigo() {\n        return String.format(\"%06d\", azar.nextInt(1_000_000));\n    }\n}\n"
+      }
     }
   ],
   "prompt_template": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat — la regla de 'resumen ejecutivo / detalle a pedido' de tus instrucciones NO aplica en este contexto. Emití el reporte COMPLETO en el formato del catálogo, con cada finding como bullet que abre con su rule ID entre corchetes: - [RULE-ID] `archivo:línea` descripción. Fix: accion. Los rule IDs entre corchetes van SOLO en findings reales (en la sección '✅ OK' o al descartar una regla, mencionala SIN corchetes). Archivos cambiados: {files}. Escaneá y emití el reporte."

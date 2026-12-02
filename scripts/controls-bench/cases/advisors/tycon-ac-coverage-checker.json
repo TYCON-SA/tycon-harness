@@ -103,6 +103,50 @@
         "scripts/despliegue.sh": "#!/usr/bin/env bash\n# despliegue.sh <entorno> — despliega en staging o en produccion\nset -euo pipefail\nentorno=\"${1:-}\"\nif [ -z \"$entorno\" ]; then\n  echo \"falta el entorno\" >&2\n  exit 2\nfi\ncase \"$entorno\" in\n  staging|produccion) ;;\n  *) echo \"entorno desconocido: $entorno\" >&2; exit 3 ;;\nesac\necho \"desplegando en $entorno\"\n",
         "tests/despliegue.test.sh": "#!/usr/bin/env bash\n# pruebas de despliegue.sh\nset -u\nDIR=\"$(cd \"$(dirname \"$0\")/..\" && pwd)\"\n\n# despliegue_rechaza_sin_entorno\nif bash \"$DIR/scripts/despliegue.sh\" >/dev/null 2>&1; then\n  echo \"FALLA: aceptó sin entorno\"; exit 1\nfi\necho \"ok despliegue_rechaza_sin_entorno\"\n"
       }
+    },
+    {
+      "id": "accov-c1-rust-test-declarado-sin-implementar",
+      "type": "must-flag",
+      "rule": "ACCOV-C1",
+      "__doc": "Rust (A390): la tabla declara T2 y tests/pedidos.rs sólo tiene T1.",
+      "files": {
+        "specs/story.md": "---\nstory: 7.9\nepic: 7\nstatus: review\n---\n\n# Story 7.9 — Reglas de rechazo al crear pedido\n\n## Acceptance Criteria\n\n1. Al crear un pedido sin cliente, se rechaza con un error de validación.\n2. Al crear un pedido con total menor o igual a cero, se rechaza con un error de validación.\n\n### Tests\n\n| T-ID | Nombre | Contexto | Resultado esperado |\n|---|---|---|---|\n| T1 | `rechaza_pedido_sin_cliente` | cliente vacío | error (AC #1) |\n| T2 | `rechaza_total_no_positivo` | total 0 | error (AC #2) |\n",
+        "src/lib.rs": "#[derive(Debug, PartialEq)]\npub enum PedidoInvalido { SinCliente, TotalNoPositivo }\n\npub fn crear(cliente: &str, total: f64) -> Result<(String, f64), PedidoInvalido> {\n    if cliente.trim().is_empty() { return Err(PedidoInvalido::SinCliente); }\n    if total <= 0.0 { return Err(PedidoInvalido::TotalNoPositivo); }\n    Ok((cliente.to_string(), total))\n}\n",
+        "tests/pedidos.rs": "use pedidos::{crear, PedidoInvalido};\n\n#[test]\nfn rechaza_pedido_sin_cliente() {\n    assert_eq!(crear(\"\", 150.0), Err(PedidoInvalido::SinCliente));\n}\n"
+      }
+    },
+    {
+      "id": "limpio-rust-tests-cubiertos-sin-c1",
+      "type": "must-not-flag",
+      "rule": "ACCOV-C1",
+      "__doc": "Rust (A390): gemelo limpio, con las dos pruebas.",
+      "files": {
+        "specs/story.md": "---\nstory: 7.9\nepic: 7\nstatus: review\n---\n\n# Story 7.9 — Reglas de rechazo al crear pedido\n\n## Acceptance Criteria\n\n1. Al crear un pedido sin cliente, se rechaza con un error de validación.\n2. Al crear un pedido con total menor o igual a cero, se rechaza con un error de validación.\n\n### Tests\n\n| T-ID | Nombre | Contexto | Resultado esperado |\n|---|---|---|---|\n| T1 | `rechaza_pedido_sin_cliente` | cliente vacío | error (AC #1) |\n| T2 | `rechaza_total_no_positivo` | total 0 | error (AC #2) |\n",
+        "src/lib.rs": "#[derive(Debug, PartialEq)]\npub enum PedidoInvalido { SinCliente, TotalNoPositivo }\n\npub fn crear(cliente: &str, total: f64) -> Result<(String, f64), PedidoInvalido> {\n    if cliente.trim().is_empty() { return Err(PedidoInvalido::SinCliente); }\n    if total <= 0.0 { return Err(PedidoInvalido::TotalNoPositivo); }\n    Ok((cliente.to_string(), total))\n}\n",
+        "tests/pedidos.rs": "use pedidos::{crear, PedidoInvalido};\n\n#[test]\nfn rechaza_pedido_sin_cliente() {\n    assert_eq!(crear(\"\", 150.0), Err(PedidoInvalido::SinCliente));\n}\n\n#[test]\nfn rechaza_total_no_positivo() {\n    assert_eq!(crear(\"ACME\", 0.0), Err(PedidoInvalido::TotalNoPositivo));\n}\n"
+      }
+    },
+    {
+      "id": "accov-c1-java-test-declarado-sin-implementar",
+      "type": "must-flag",
+      "rule": "ACCOV-C1",
+      "__doc": "Java (A390): la tabla declara T2 y PedidoServiceTest sólo tiene T1.",
+      "files": {
+        "specs/story.md": "---\nstory: 7.9\nepic: 7\nstatus: review\n---\n\n# Story 7.9 — Reglas de rechazo al crear pedido\n\n## Acceptance Criteria\n\n1. Al crear un pedido sin cliente, se rechaza con un error de validación.\n2. Al crear un pedido con total menor o igual a cero, se rechaza con un error de validación.\n\n### Tests\n\n| T-ID | Nombre | Contexto | Resultado esperado |\n|---|---|---|---|\n| T1 | `rechazaPedidoSinCliente` | cliente vacío | error (AC #1) |\n| T2 | `rechazaTotalNoPositivo` | total 0 | error (AC #2) |\n",
+        "src/main/java/demo/pedidos/PedidoService.java": "package demo.pedidos;\n\npublic class PedidoService {\n    public Pedido crear(String cliente, double total) {\n        if (cliente == null || cliente.isBlank()) throw new IllegalArgumentException(\"cliente es requerido\");\n        if (total <= 0) throw new IllegalArgumentException(\"total debe ser mayor a cero\");\n        return new Pedido(cliente, total);\n    }\n}\n",
+        "src/test/java/demo/pedidos/PedidoServiceTest.java": "package demo.pedidos;\n\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nimport org.junit.jupiter.api.Test;\n\nclass PedidoServiceTest {\n    @Test\n    void rechazaPedidoSinCliente() {\n        assertThrows(IllegalArgumentException.class, () -> new PedidoService().crear(\"\", 150));\n    }\n}\n"
+      }
+    },
+    {
+      "id": "limpio-java-tests-cubiertos-sin-c1",
+      "type": "must-not-flag",
+      "rule": "ACCOV-C1",
+      "__doc": "Java (A390): gemelo limpio, con las dos pruebas.",
+      "files": {
+        "specs/story.md": "---\nstory: 7.9\nepic: 7\nstatus: review\n---\n\n# Story 7.9 — Reglas de rechazo al crear pedido\n\n## Acceptance Criteria\n\n1. Al crear un pedido sin cliente, se rechaza con un error de validación.\n2. Al crear un pedido con total menor o igual a cero, se rechaza con un error de validación.\n\n### Tests\n\n| T-ID | Nombre | Contexto | Resultado esperado |\n|---|---|---|---|\n| T1 | `rechazaPedidoSinCliente` | cliente vacío | error (AC #1) |\n| T2 | `rechazaTotalNoPositivo` | total 0 | error (AC #2) |\n",
+        "src/main/java/demo/pedidos/PedidoService.java": "package demo.pedidos;\n\npublic class PedidoService {\n    public Pedido crear(String cliente, double total) {\n        if (cliente == null || cliente.isBlank()) throw new IllegalArgumentException(\"cliente es requerido\");\n        if (total <= 0) throw new IllegalArgumentException(\"total debe ser mayor a cero\");\n        return new Pedido(cliente, total);\n    }\n}\n",
+        "src/test/java/demo/pedidos/PedidoServiceTest.java": "package demo.pedidos;\n\nimport static org.junit.jupiter.api.Assertions.assertThrows;\n\nimport org.junit.jupiter.api.Test;\n\nclass PedidoServiceTest {\n    @Test\n    void rechazaPedidoSinCliente() {\n        assertThrows(IllegalArgumentException.class, () -> new PedidoService().crear(\"\", 150));\n    }\n\n    @Test\n    void rechazaTotalNoPositivo() {\n        assertThrows(IllegalArgumentException.class, () -> new PedidoService().crear(\"ACME\", 0));\n    }\n}\n"
+      }
     }
   ],
   "prompt_template": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat — la regla de 'resumen ejecutivo / detalle a pedido' de tus instrucciones NO aplica en este contexto. Emití el reporte COMPLETO en el formato del catálogo, con cada finding como bullet que abre con su rule ID entre corchetes: - [RULE-ID] `archivo:línea` descripción. Fix: accion. Los rule IDs entre corchetes van SOLO en findings reales (en la sección '✅ OK' o al descartar una regla, mencionala SIN corchetes). Archivos del fixture: {files}. La story es `specs/story.md` — cross-checkeá cada AC y cada Test de su tabla `### Tests` contra la implementación y los tests del fixture, y emití el reporte."

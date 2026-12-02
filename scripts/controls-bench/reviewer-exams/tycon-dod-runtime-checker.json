@@ -2,8 +2,8 @@
   "agent": "tycon-dod-runtime-checker",
   "file": "agents/tycon-dod-runtime-checker.md",
   "hash": "52d3f907b931b2d61498b989457450ae515a7fc1",
-  "passed": 16,
-  "total": 16,
+  "passed": 18,
+  "total": 18,
   "score": 1,
   "baseline": {
     "passed": 4,
@@ -27,6 +27,8 @@
     "tycon-dod-runtime-checker::dodrt-c3-transaccion-python-sin-rollback-test": true,
     "tycon-dod-runtime-checker::dodrt-c3-transaccion-go-sin-rollback-test": true,
     "tycon-dod-runtime-checker::dodrt-c3-transaccion-bash-sin-prueba": true,
-    "tycon-dod-runtime-checker::dodrt-c1-worker-celery-sin-smoke": true
+    "tycon-dod-runtime-checker::dodrt-c1-worker-celery-sin-smoke": true,
+    "tycon-dod-runtime-checker::dodrt-c3-transaccion-rust-sin-rollback-test": true,
+    "tycon-dod-runtime-checker::dodrt-c3-transaccion-java-sin-rollback-test": true
   }
 }

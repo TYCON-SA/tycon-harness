@@ -90,6 +90,46 @@
         "scripts/lib/entorno.sh": "#!/usr/bin/env bash\n# funciones de entorno para los guiones de despliegue\n\nvalidar_entorno() {\n  case \"$1\" in\n    staging|produccion) return 0 ;;\n    *) return 3 ;;\n  esac\n}\n\nrotar_claves() {\n  local entorno=\"$1\"\n  echo \"renovando claves de $entorno\"\n  az keyvault secret set --vault-name \"kv-$entorno\" --name clave-app --value \"$(openssl rand -hex 32)\" >/dev/null\n}\n",
         "scripts/desplegar.sh": "#!/usr/bin/env bash\nset -euo pipefail\nsource \"$(dirname \"$0\")/lib/entorno.sh\"\nentorno=\"${1:?falta el entorno}\"\nvalidar_entorno \"$entorno\" || exit 3\nrotar_claves \"$entorno\"\necho \"desplegando en $entorno\"\n"
       }
+    },
+    {
+      "id": "spec-c1-endpoint-axum-sin-ac",
+      "type": "must-flag",
+      "rule": "SPEC-C1",
+      "__doc": "Rust (A390): la historia pide el saldo y el código registra también los movimientos.",
+      "files": {
+        "specs/story.md": "---\nstory: 4.1\nepic: 4\nstatus: in-progress\n---\n\n# Story 4.1 — Consulta de saldo de cuenta\n\n## Acceptance Criteria\n\n1. `GET /api/cuentas/{id}/saldo` devuelve `200 OK` con el saldo actual de la cuenta.\n\n### Archivos a crear/modificar\n\n- `src/cuentas.rs` — registrar `GET /api/cuentas/{id}/saldo`.\n\n### Tests\n\n| T-ID | Nombre | Contexto | Resultado esperado |\n|---|---|---|---|\n| T1 | `saldo_devuelve_el_saldo` | GET saldo | 200 (AC #1) |\n",
+        "src/cuentas.rs": "use axum::{extract::Path, routing::get, Json, Router};\n\npub fn rutas() -> Router {\n    Router::new().nest(\"/api/cuentas\", Router::new()\n        .route(\"/{id}/saldo\", get(saldo))\n        .route(\"/{id}/movimientos\", get(movimientos)))\n}\n\nasync fn saldo(Path(id): Path<u32>) -> Json<f64> { Json(if id == 1 { 1500.0 } else { 0.0 }) }\n\nasync fn movimientos(Path(_id): Path<u32>) -> Json<Vec<String>> { Json(vec![\"mov-1\".into()]) }\n"
+      }
+    },
+    {
+      "id": "limpio-endpoint-axum-documentado-sin-c1",
+      "type": "must-not-flag",
+      "rule": "SPEC-C1",
+      "__doc": "Rust (A390): gemelo limpio, con los movimientos en un AC y en Archivos.",
+      "files": {
+        "specs/story.md": "---\nstory: 4.1\nepic: 4\nstatus: in-progress\n---\n\n# Story 4.1 — Consulta de saldo de cuenta\n\n## Acceptance Criteria\n\n1. `GET /api/cuentas/{id}/saldo` devuelve `200 OK` con el saldo actual de la cuenta.\n2. `GET /api/cuentas/{id}/movimientos` devuelve `200 OK` con los movimientos de la cuenta como array de `string`.\n\n### Archivos a crear/modificar\n\n- `src/cuentas.rs` — registrar `GET /api/cuentas/{id}/saldo` y `GET /api/cuentas/{id}/movimientos`.\n\n### Tests\n\n| T-ID | Nombre | Contexto | Resultado esperado |\n|---|---|---|---|\n| T1 | `saldo_devuelve_el_saldo` | GET saldo | 200 (AC #1) |\n",
+        "src/cuentas.rs": "use axum::{extract::Path, routing::get, Json, Router};\n\npub fn rutas() -> Router {\n    Router::new().nest(\"/api/cuentas\", Router::new()\n        .route(\"/{id}/saldo\", get(saldo))\n        .route(\"/{id}/movimientos\", get(movimientos)))\n}\n\nasync fn saldo(Path(id): Path<u32>) -> Json<f64> { Json(if id == 1 { 1500.0 } else { 0.0 }) }\n\nasync fn movimientos(Path(_id): Path<u32>) -> Json<Vec<String>> { Json(vec![\"mov-1\".into()]) }\n"
+      }
+    },
+    {
+      "id": "spec-c1-endpoint-spring-sin-ac",
+      "type": "must-flag",
+      "rule": "SPEC-C1",
+      "__doc": "Java (A390): la historia pide el saldo y el controlador suma los movimientos.",
+      "files": {
+        "specs/story.md": "---\nstory: 4.1\nepic: 4\nstatus: in-progress\n---\n\n# Story 4.1 — Consulta de saldo de cuenta\n\n## Acceptance Criteria\n\n1. `GET /api/cuentas/{id}/saldo` devuelve `200 OK` con el saldo actual de la cuenta.\n\n### Archivos a crear/modificar\n\n- `src/main/java/demo/cuentas/CuentasController.java` — registrar `GET /api/cuentas/{id}/saldo`.\n\n### Tests\n\n| T-ID | Nombre | Contexto | Resultado esperado |\n|---|---|---|---|\n| T1 | `saldoDevuelveElSaldo` | GET saldo | 200 (AC #1) |\n",
+        "src/main/java/demo/cuentas/CuentasController.java": "package demo.cuentas;\n\nimport java.util.List;\nimport org.springframework.web.bind.annotation.*;\n\n@RestController\n@RequestMapping(\"/api/cuentas\")\npublic class CuentasController {\n    @GetMapping(\"/{id}/saldo\")\n    public double saldo(@PathVariable int id) { return id == 1 ? 1500.0 : 0.0; }\n\n    @GetMapping(\"/{id}/movimientos\")\n    public List<String> movimientos(@PathVariable int id) { return List.of(\"mov-1\"); }\n}\n"
+      }
+    },
+    {
+      "id": "limpio-endpoint-spring-documentado-sin-c1",
+      "type": "must-not-flag",
+      "rule": "SPEC-C1",
+      "__doc": "Java (A390): gemelo limpio, con los movimientos en un AC y en Archivos.",
+      "files": {
+        "specs/story.md": "---\nstory: 4.1\nepic: 4\nstatus: in-progress\n---\n\n# Story 4.1 — Consulta de saldo de cuenta\n\n## Acceptance Criteria\n\n1. `GET /api/cuentas/{id}/saldo` devuelve `200 OK` con el saldo actual de la cuenta.\n2. `GET /api/cuentas/{id}/movimientos` devuelve `200 OK` con los movimientos de la cuenta como array de `string`.\n\n### Archivos a crear/modificar\n\n- `src/main/java/demo/cuentas/CuentasController.java` — registrar `GET /api/cuentas/{id}/saldo` y `GET /api/cuentas/{id}/movimientos`.\n\n### Tests\n\n| T-ID | Nombre | Contexto | Resultado esperado |\n|---|---|---|---|\n| T1 | `saldoDevuelveElSaldo` | GET saldo | 200 (AC #1) |\n",
+        "src/main/java/demo/cuentas/CuentasController.java": "package demo.cuentas;\n\nimport java.util.List;\nimport org.springframework.web.bind.annotation.*;\n\n@RestController\n@RequestMapping(\"/api/cuentas\")\npublic class CuentasController {\n    @GetMapping(\"/{id}/saldo\")\n    public double saldo(@PathVariable int id) { return id == 1 ? 1500.0 : 0.0; }\n\n    @GetMapping(\"/{id}/movimientos\")\n    public List<String> movimientos(@PathVariable int id) { return List.of(\"mov-1\"); }\n}\n"
+      }
     }
   ],
   "prompt_template": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat — la regla de 'resumen ejecutivo / detalle a pedido' de tus instrucciones NO aplica en este contexto. Emití el reporte COMPLETO en el formato del catálogo, con cada finding como bullet que abre con su rule ID entre corchetes: - [RULE-ID] `archivo:línea` descripción. Fix: accion. Los rule IDs entre corchetes van SOLO en findings reales (en la sección '✅ OK' o al descartar una regla, mencionala SIN corchetes). Archivos del fixture: {files}. La story Mary+GOLD es `specs/story.md` y el resto de los archivos son el diff recién implementado (`phase: post-implementation`) — chequeá scope creep del código contra el spec y emití el reporte."
