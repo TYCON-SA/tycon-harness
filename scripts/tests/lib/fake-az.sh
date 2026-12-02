@@ -337,7 +337,9 @@ if (/^pr-/.test(paso)) {
       title: arg('--title'), description: arg('--description'), mergeStatus: 'queued', autoCompleteSetBy: null, completionOptions: {} };
     pedidos.push(p); guardar(); out(conUrl(p));
   }
-  const p = pedidos.find((x) => String(x.pullRequestId) === String(arg('--id')));
+  // un pedido sembrado con `org` sólo está en esa organización: con otra escrita en el comando, no se encuentra
+  const orgEscrita = String(arg('--org') || arg('--organization') || '').replace(/\/+$/, '').split('/').pop().toLowerCase();
+  const p = pedidos.find((x) => String(x.pullRequestId) === String(arg('--id')) && (!x.org || !orgEscrita || String(x.org).toLowerCase() === orgEscrita));
   if (!p) falla(`TF401180: The requested pull request was not found (${arg('--id')})`);
   if (paso === 'pr-actualizar') {
     if (arg('--title') !== undefined) p.title = arg('--title');

@@ -21,7 +21,8 @@ const dirs = [];
 test.after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
 const tmp = (p) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); dirs.push(d); return d; };
 
-const pedido = (n, rama) => ({ pullRequestId: n, status: 'active', isDraft: false, title: `pedido ${n}`, sourceRefName: `refs/heads/${rama}`,
+// `org`: la organización del pedido; el az de mentira no lo encuentra si el comando nombra otra
+const pedido = (n, rama) => ({ pullRequestId: n, org: 'acme', status: 'active', isDraft: false, title: `pedido ${n}`, sourceRefName: `refs/heads/${rama}`,
   targetRefName: 'refs/heads/main', repository: { name: 'Backend', project: { name: 'Producto' } } });
 
 /** Un mundo con el perfil en Azure DevOps, el az de mentira con los pedidos 7 (story/7) y 8 (dev), y el repo del remoto. */
@@ -119,6 +120,41 @@ test('PrUpdate_OriginOnAnotherPlatform_NoBranch — con el origin en otra plataf
   const r = frenar(m, upd(7, 'true'));
   assert.strictEqual(r.code, 2);
   assert.match(r.err, /no pude leer la rama del pedido/);
+});
+
+// 🔴 Falla con: un freno que da por «no es un único az» un comando con llaves o paréntesis entre comillas (un título
+// `fix(x): …`, un `--query '{…}'`). Pasó al publicar el pedido 7310: dijo que no podía leer la rama y exigió false.
+test('A391-Comillas_NoCambianDeCarpeta — llaves y paréntesis entre comillas no impiden leer la rama; una sustitución sí', () => {
+  const m = mundo();
+  const extra = `--title "fix(credenciales): el token" --query '{s:status,d:isDraft}' `;
+  assert.strictEqual(frenar(m, upd(7, 'true', extra)).code, 0, 'de una rama efímera, true pasa: la rama se leyó');
+  const dev = frenar(m, upd(8, 'true', extra));
+  assert.strictEqual(dev.code, 2);
+  assert.match(dev.err, /borraría `dev`/, 'de dev frena por la rama leída, no por no poder leerla');
+  // la última: un `$'\''` (comilla escapada en el citado de bash) no da vuelta qué está entre comillas
+  for (const sust of ['"$(cat titulo.txt)"', '"`cat titulo.txt`"', `$'\\'' --merge-commit-message "$(cat titulo.txt) '"`]) {
+    const r = frenar(m, upd(7, 'true', `--title ${sust} `));
+    assert.strictEqual(r.code, 2, `${sust}: entre comillas dobles corre igual: true frena`);
+    assert.match(r.err, /no pude leer la rama del pedido/, `${sust}: dice que no pudo leerla`);
+  }
+});
+
+// 🔴 Falla con: un freno que sólo pregunta la rama en el repo de la carpeta. Una sesión parada en otro repo (el público)
+// que actualiza un pedido de otra organización (el privado, con `--org` escrita) nunca la podía leer.
+test('A391-OrgEscrita_DesdeOtroRepo_PreguntaEnEsaOrganizacion — con la organización escrita, la rama se pregunta ahí aunque la carpeta sea de otro repo', () => {
+  const m = mundo();
+  spawnSync('git', ['-C', m.repo, 'remote', 'set-url', 'origin', 'https://github.com/acme/arnes.git']);
+  const org = '--org https://dev.azure.com/acme ';
+  assert.strictEqual(frenar(m, upd(7, 'true', org)).code, 0, 'de una rama efímera de acme, true pasa');
+  const dev = frenar(m, upd(8, 'true', org));
+  assert.strictEqual(dev.code, 2);
+  assert.match(dev.err, /borraría `dev`/, 'de dev frena por la rama leída en acme');
+  const otra = frenar(m, upd(7, 'true', '--org https://dev.azure.com/otra '));
+  assert.strictEqual(otra.code, 2, 'en otra organización el pedido 7 no está: true frena');
+  assert.match(otra.err, /no pude leer la rama del pedido/);
+  const sinOrg = frenar(m, upd(7, 'true'));
+  assert.strictEqual(sinOrg.code, 2, 'sin la organización escrita, desde otro repo no se pregunta');
+  assert.match(sinOrg.err, /no pude leer la rama del pedido/);
 });
 
 test('PrUpdate_PublishDraft_UsesTheBranch — publicar un borrador de una rama efímera con true pasa', () => {

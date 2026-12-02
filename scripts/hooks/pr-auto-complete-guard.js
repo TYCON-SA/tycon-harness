@@ -235,8 +235,32 @@ function constancia(tipo, texto, comando) {
 // de carpeta, sin variables delante, sin otra línea ni agrupación), con a lo sumo una organización escrita y la detección
 // prendida. Cualquier otra forma puede llevar az a otro repo u otra organización: no se pregunta. Una organización
 // escrita se compara después con la del remoto (`orgDelComando`).
+// Lo que está entre comillas simples es texto, y entre dobles también, salvo una sustitución (`$(…)` o comillas
+// invertidas), que el shell corre igual. Un título `fix(x): …` o un `--query '{…}'` no llevan el comando a otro lado.
+function sinTextoEntreComillas(s) {
+  let out = '';
+  let q = null;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q === "'") { if (c === "'") q = null; continue; }
+    // `$'…'`: adentro, la barra escapa el carácter que sigue (también una comilla simple)
+    if (q === "$'") { if (c === '\\') { i++; continue; } if (c === "'") q = null; continue; }
+    if (q === '"') {
+      if (c === '\\') { i++; continue; }
+      if (c === '"') { q = null; continue; }
+      if (c === '`') out += '`';
+      else if (c === '$' && s[i + 1] === '(') { out += '$('; i++; }
+      continue;
+    }
+    if (c === '\\') { out += c + (s[i + 1] || ''); i++; continue; }
+    if (c === '$' && s[i + 1] === "'") { q = "$'"; i++; continue; }
+    if (c === "'" || c === '"') { q = c; continue; }
+    out += c;
+  }
+  return out;
+}
 function fueraDelRepo(seg) {
-  if (az.segmentos(cmd).length !== 1 || /[\n{}()`]|\$\(/.test(cmd) || !/^\s*az\s/.test(cmd)) {
+  if (az.segmentos(cmd).length !== 1 || /[\n{}()`]|\$\(/.test(sinTextoEntreComillas(cmd)) || !/^\s*az\s/.test(cmd)) {
     return 'el comando no es un único az: puede correr en otra carpeta o con otra organización';
   }
   const detect = az.valorDe(seg, 'detect');
