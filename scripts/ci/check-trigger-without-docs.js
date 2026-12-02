@@ -25,7 +25,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * Un pedido de producción que no trae código no es inofensivo: quema una aprobación humana, ocupa un
  * carril del grupo de agentes, y quien aprueba tiene que averiguar qué trae —o aprueba de más.
  *
- * 🔴 QUÉ HACE. Toma el `trigger:` de push de cada pipeline PUBLICADO (`origin/main`, como el control de
+ * 🔴 QUÉ HACE. Toma el `trigger:` de push de cada pipeline PUBLICADO (`origin/main`, u `origin/<rama>` si la entrada de
+ * product-parity.json declara `rama`, como el control de
  * paridad: lo que CORRE, no el disco) y le enfrenta el juego de archivos de un merge de sólo
  * documentación —la lista REAL de ese pull request, más lo que toca un commit de documentación en un sitio—
  * aplicando las reglas de Azure. Si algún archivo de ese juego queda incluido, ese pipeline construye
@@ -63,8 +64,9 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *
  * Uso:  node check-trigger-without-docs.js [--root <dir>] [--config <product-parity.json>] [--json]
  *       node check-trigger-without-docs.js --file <azure-pipelines.yml> [--file …]   (un YAML suelto)
- *       node check-trigger-without-docs.js --repo <dir> --changed <archivo> […]  (¿estos archivos disparan la CI de ese
- *         repo? Lee sus azure-pipelines*.yml de origin/main; 0 no dispara · 1 dispara · 2 no se pudo saber)
+ *       node check-trigger-without-docs.js --repo <dir> --changed <archivo> […] [--branch <rama>]  (¿estos archivos
+ *         disparan la CI de ese repo? Lee sus azure-pipelines*.yml de origin/<rama>: la de --branch; sin ella, main, o la
+ *         de origin/HEAD si no hay origin/main; 0 no dispara · 1 dispara · 2 no se pudo saber)
  * (--root y --file tienen un nombre viejo en castellano que sigue andando hasta el retiro)
  * Sale 0 ningún pipeline medido construye por documentación · 1 alguno construye (o no construye ni
  * con código) · 2 no pudo medir lo suficiente para opinar (o llegó una opción con su nombre viejo y el nuevo a la vez).
@@ -73,7 +75,7 @@ const fs = require('fs');
 const path = require('path');
 const cp = require('child_process');
 const os = require('os');
-const { bloqueRaiz, normalizarGrupo, configPorDefecto } = require('./check-product-parity.js');
+const { bloqueRaiz, normalizarGrupo, configPorDefecto, ramaDe } = require('./check-product-parity.js');
 // Las opciones renombradas a inglés: el nombre viejo sigue andando hasta el retiro. El traductor
 // vive al lado y viaja con este archivo en el artefacto arnes-ci.
 const { aliasLegacyOptions, LegacyOptionsError } = (() => {
@@ -140,6 +142,7 @@ function args(argv) {
     else if (argv[i] === '--file') o.archivos.push(argv[++i]);
     else if (argv[i] === '--json') o.json = true;
     else if (argv[i] === '--repo') o.repo = argv[++i];
+    else if (argv[i] === '--branch') o.branch = argv[++i];
     // --changed lleva uno o más archivos, hasta la próxima opción
     else if (argv[i] === '--changed') { while (i + 1 < argv.length && !argv[i + 1].startsWith('--')) o.changed.push(argv[++i]); }
   }
@@ -152,23 +155,25 @@ function args(argv) {
  * 0 ninguno dispara · 1 alguno dispara · 2 no se pudo saber (sin archivos, sin origin/main, sin pipelines). Un «no sé»
  * nunca se dice como «no dispara».
  */
-function triggerForFiles(repoDir, changed) {
+function triggerForFiles(repoDir, changed, branch) {
   const noSe = (motivo) => ({ rc: 2, lineas: [`🔴 no pude saber si dispara la CI: ${motivo}`] });
   if (!changed.length) return noSe('faltan los archivos (--changed <archivo>…)');
+  const rama = ramaPublicada(repoDir, branch);
+  if (!rama) return noSe(`--branch «${branch}» no tiene forma de nombre de rama`);
   let lista;
   try {
-    lista = cp.execFileSync('git', ['-C', repoDir, 'ls-tree', '-r', '--name-only', 'origin/main'],
+    lista = cp.execFileSync('git', ['-C', repoDir, 'ls-tree', '-r', '--name-only', `origin/${rama}`],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 32 * 1024 * 1024 });
-  } catch (_) { return noSe(`${repoDir} no tiene origin/main (sin remoto, o sin traer)`); }
+  } catch (_) { return noSe(`${repoDir} no tiene origin/${rama} (sin remoto, o sin traer)`); }
   const pipelines = lista.split('\n').filter((f) => /(^|\/)azure-pipelines[^/]*\.ya?ml$/.test(f));
-  if (!pipelines.length) return noSe(`${repoDir} no tiene ningún azure-pipelines*.yml en origin/main`);
+  if (!pipelines.length) return noSe(`${repoDir} no tiene ningún azure-pipelines*.yml en origin/${rama}`);
   const lineas = [];
   let dispara = 0;
   for (const f of pipelines) {
     let texto;
     try {
-      texto = cp.execFileSync('git', ['-C', repoDir, 'show', `origin/main:${f}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-    } catch (_) { return noSe(`no pude leer ${f} de origin/main`); }
+      texto = cp.execFileSync('git', ['-C', repoDir, 'show', `origin/${rama}:${f}`], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
+    } catch (_) { return noSe(`no pude leer ${f} de origin/${rama}`); }
     const trigger = leerTrigger(texto);
     if (trigger.tipo === 'none') { lineas.push(`  · ${f}: trigger: none — no se dispara por empuje`); continue; }
     const porQue = changed.map((a) => ({ a, p: incluido(trigger, a) })).filter((x) => x.p !== null);
@@ -179,7 +184,7 @@ function triggerForFiles(repoDir, changed) {
   }
   // lo que no ve se dice: un pipeline con otro nombre de archivo, o creado sólo en la web de Azure DevOps, no está acá
   lineas.push(dispara ? `🔴 dispara la CI: ${dispara} de ${pipelines.length} pipeline(s)` : `✅ no dispara la CI: ninguno de los ${pipelines.length} pipeline(s) que encontré`);
-  lineas.push('   (miré los azure-pipelines*.yml de origin/main; un pipeline con otro nombre o creado sólo en la web no lo veo)');
+  lineas.push(`   (miré los azure-pipelines*.yml de origin/${rama}; un pipeline con otro nombre o creado sólo en la web no lo veo)`);
   return { rc: dispara ? 1 : 0, lineas };
 }
 
@@ -339,15 +344,28 @@ function explicar(nombre, archivo, trigger, v) {
   return out;
 }
 
-/** Lee el archivo publicado (origin/main); si no puede, el del disco AVISANDO; si no, null. */
-function leerPublicado(repoDir, archivo, avisos, etiqueta) {
+/**
+ * La rama publicada de un repo para `--changed`: la de `--branch`; sin ella, `main` si el clon tiene origin/main, y si no
+ * la que apunta origin/HEAD (un repo publicado en master). `null` si `--branch` no tiene forma de rama.
+ */
+function ramaPublicada(repoDir, branch) {
+  if (branch !== undefined) return ramaDe({ rama: branch });
+  const tiene = (ref) => cp.spawnSync('git', ['-C', repoDir, 'rev-parse', '--verify', '--quiet', ref], { stdio: 'ignore' }).status === 0;
+  if (tiene('refs/remotes/origin/main')) return 'main';
+  const r = cp.spawnSync('git', ['-C', repoDir, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { encoding: 'utf8' });
+  const cabeza = r.status === 0 ? String(r.stdout).trim().replace(/^origin\//, '') : '';
+  return (cabeza && ramaDe({ rama: cabeza })) || 'main';
+}
+
+/** Lee el archivo publicado (origin/<rama>, `main` sin rama); si no puede, el del disco AVISANDO; si no, null. */
+function leerPublicado(repoDir, archivo, avisos, etiqueta, rama = 'main') {
   try {
-    return cp.execFileSync('git', ['-C', repoDir, 'show', `origin/main:${archivo}`],
+    return cp.execFileSync('git', ['-C', repoDir, 'show', `origin/${rama}:${archivo}`],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 32 * 1024 * 1024 });
   } catch (_) { /* sin remoto, sin ref, o sin el archivo en main */ }
   try {
     const t = fs.readFileSync(path.join(repoDir, archivo), 'utf8');
-    avisos.push(`  ⚠️ ${etiqueta}: no pude leer ${archivo} de origin/main — se mira el archivo del disco, que puede estar en otra rama`);
+    avisos.push(`  ⚠️ ${etiqueta}: no pude leer ${archivo} de origin/${rama} — se mira el archivo del disco, que puede estar en otra rama`);
     return t;
   } catch (_) { return null; }
 }
@@ -374,7 +392,7 @@ function main(argv0) {
   const o = args(argv);
   if (o.repo !== null || o.changed.length) {
     if (!o.repo) { console.log('🔴 no pude saber si dispara la CI: falta --repo <carpeta del repo>'); return 2; }
-    const r = triggerForFiles(path.resolve(expandir(o.repo)), o.changed);
+    const r = triggerForFiles(path.resolve(expandir(o.repo)), o.changed, o.branch);
     for (const l of r.lineas) console.log(l);
     return r.rc;
   }
@@ -439,7 +457,10 @@ function main(argv0) {
         if (vistos.has(clave)) continue;
         vistos.add(clave);
         const etiqueta = `${r.producto} (${grupo})`;
-        const texto = leerPublicado(path.join(raiz, r.ruta), g.archivo, avisos, etiqueta);
+        // la rama publicada de la entrada (`rama` de product-parity.json); una fuera de forma no se adivina
+        const rama = ramaDe(r);
+        if (!rama) { avisos.push(`  ⚠️ ${etiqueta}: \`rama\` fuera de forma: no se mide`); ausentes++; continue; }
+        const texto = leerPublicado(path.join(raiz, r.ruta), g.archivo, avisos, etiqueta, rama);
         if (texto === null) { ausentes++; continue; }
         juzgar(etiqueta, g.archivo, texto);
       }

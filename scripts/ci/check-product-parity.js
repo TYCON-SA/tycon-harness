@@ -699,4 +699,4 @@ function main(argv0) {
 }
 
 if (require.main === module) process.exit(main(process.argv.slice(2)));
-module.exports = { main, bloqueRaiz, normalizarGrupo, configPorDefecto, leerDeclaradas, leerEnCamino };
+module.exports = { main, bloqueRaiz, normalizarGrupo, configPorDefecto, leerDeclaradas, leerEnCamino, ramaDe };

@@ -317,6 +317,32 @@ CFG
 rc=$(cd "$TMP" && node "$CHK" --config "$TMP/t810c.json" >"$TMP/out.txt" 2>&1; echo $?)
 [ "$rc" -eq 2 ] && ok "8.10.3 · la marca con grupos es una contradicción: sale 2" || no "🔴 8.10.3 · marca con grupos salió $rc"
 
+# ---------------------------------------------------------------- 12. A426: un repo publicado en master, con su `rama`
+# Sin `rama`, no hay origin/main y se mira el disco avisando. Con `rama: "master"` se lee lo publicado de origin/master.
+mundo="$TMP/mundo426"; mkdir -p "$mundo/ProdA"
+git -c init.defaultBranch=master init -q "$mundo/ProdA/Back"
+grep -v '\.tycon/\*\*' "$TMP/real.yml" > "$mundo/ProdA/Back/azure-pipelines.yml"      # publicado: arreglado
+git -C "$mundo/ProdA/Back" -c user.email=t@t -c user.name=t add -A
+git -C "$mundo/ProdA/Back" -c user.email=t@t -c user.name=t commit -q -m 'pipeline arreglado'
+git clone -q --bare "$mundo/ProdA/Back" "$TMP/remoto426.git"
+git -C "$mundo/ProdA/Back" remote add origin "$TMP/remoto426.git"
+git -C "$mundo/ProdA/Back" fetch -q origin
+cp "$TMP/real.yml" "$mundo/ProdA/Back/azure-pipelines.yml"                          # disco: el malo, sin commitear
+cat > "$TMP/cfg426.json" <<CFG
+{ "raiz_por_defecto": "$mundo",
+  "grupos": { "backend": [ { "producto": "ProdA", "ruta": "ProdA/Back", "rama": "master" } ] },
+  "rasgos": [], "diferencias_declaradas": [] }
+CFG
+rc=$(corre --config "$TMP/cfg426.json")
+{ [ "$rc" -eq 0 ] && ! grep -q 'desde el DISCO\|del disco' "$TMP/out.txt"; } \
+  && ok "A426 con «rama: master», se juzga lo publicado en origin/master, no el disco" \
+  || no "A426 con rama: rc=$rc — $(tail -4 "$TMP/out.txt" | tr '\n' ' ')"
+sed 's/"rama": "master"/"rama": "-x"/' "$TMP/cfg426.json" > "$TMP/cfg426b.json"
+rc=$(corre --config "$TMP/cfg426b.json")
+{ [ "$rc" -eq 2 ] && grep -q 'rama. fuera de forma' "$TMP/out.txt"; } \
+  && ok "A426 una «rama» fuera de forma no se adivina: no se mide, con el motivo" \
+  || no "A426 rama mala: rc=$rc — $(tail -4 "$TMP/out.txt" | tr '\n' ' ')"
+
 echo
 if [ "$fallos" -eq 0 ]; then echo "✅ disparador-sin-docs: todos los casos pasan"; exit 0; fi
 echo "❌ disparador-sin-docs: $fallos caso(s) en rojo"; exit 1
