@@ -85,6 +85,37 @@ test('T5 Changed_NoSe_Sale2 @story-7.47 @ac-2: sin pipelines o sin origin/main s
   assert.strictEqual(c.status, 2, 'sin --changed no hay nada que medir');
 });
 
+test('T7 Changed_RepoPublicadoEnMaster (A426): sin origin/main lee la rama de origin/HEAD, o la de --branch', () => {
+  // un repo cuya rama publicada es master: el clon trae origin/HEAD apuntando a ella
+  const bare = path.join(tmp('tff-remote-'), 'r.git');
+  execFileSync('git', ['init', '-q', '--bare', '-b', 'master', bare]);
+  const seed = path.join(tmp('tff-seed-'), 's');
+  execFileSync('git', ['clone', '-q', bare, seed], { stdio: 'ignore' });
+  execFileSync('git', ['-C', seed, 'checkout', '-q', '-B', 'master']);
+  fs.writeFileSync(path.join(seed, 'azure-pipelines.yml'), 'steps:\n- script: echo hola\n');
+  execFileSync('git', ['-C', seed, ...ID, 'add', '-A']);
+  execFileSync('git', ['-C', seed, ...ID, 'commit', '-qm', 'x'], { env: FIXED });
+  execFileSync('git', ['-C', seed, 'push', '-q', 'origin', 'master'], { stdio: 'ignore' });
+  const dir = path.join(tmp('tff-clone-'), 'r');
+  execFileSync('git', ['clone', '-q', bare, dir], { stdio: 'ignore' });
+  let r = run(['--repo', dir, '--changed', 'src/Program.cs']);
+  assert.strictEqual(r.status, 1, `sin trigger dispara, leído de origin/master: ${r.stdout}${r.stderr}`);
+  assert.match(r.stdout, /origin\/master/, 'dice qué rama leyó');
+  // con --branch explícita, la que se diga; una que no existe es «no sé», nunca «no dispara»
+  r = run(['--repo', dir, '--changed', 'src/Program.cs', '--branch', 'master']);
+  assert.strictEqual(r.status, 1, r.stdout + r.stderr);
+  r = run(['--repo', dir, '--changed', 'src/Program.cs', '--branch', 'release']);
+  assert.strictEqual(r.status, 2, r.stdout + r.stderr);
+  r = run(['--repo', dir, '--changed', 'src/Program.cs', '--branch', '-x']);
+  assert.strictEqual(r.status, 2, 'una rama fuera de forma es un error');
+  r = run(['--repo', dir, '--changed', 'src/Program.cs', '--branch']);
+  assert.strictEqual(r.status, 2, '--branch sin valor es un error');
+  // un clon sin origin/HEAD (de una sola rama): prueba origin/master antes de decir «no sé»
+  execFileSync('git', ['-C', dir, 'remote', 'set-head', 'origin', '-d']);
+  r = run(['--repo', dir, '--changed', 'src/Program.cs']);
+  assert.strictEqual(r.status, 1, `sin origin/HEAD, lee origin/master: ${r.stdout}${r.stderr}`);
+});
+
 test('T6 Paso9_CommiteaYDiceSiDispara @story-7.47 @ac-3 @ac-4 @ac-5: el paso 9 commitea el done, lo lleva a main y dice si dispara', () => {
   const t = fs.readFileSync(STEP9, 'utf8');
   for (const words of ['docs(specs): <id> — status done', 'origin/main', '--auto-complete true --squash false', '--repo', '--changed',
