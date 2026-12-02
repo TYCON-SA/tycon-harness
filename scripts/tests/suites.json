@@ -2796,6 +2796,12 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/smoke-without-harness.test.sh",
+      "requiere": [],
+      "__nota": "#2156 (A428): la prueba de una capa cargó el ayudante desde la carpeta del arnés; pasó en la máquina y rompió la CI del proyecto. Mide que smoke-run.sh --project-test corre la prueba otra vez sin la HOME ni las variables del arnés (TYCON_*, CLAUDE_*, el NODE_OPTIONS que nombra el arnés), con el caché de npm y los navegadores de Playwright, que un rojo ahí deja el humo rojo con el motivo en el registro y el espejo, que el renglón dice el límite, y que sin la opción, con la primera en rojo o con --compare no hay segunda corrida."
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/parallel-runs.test.sh",
       "requiere": [],
       "__nota": "una corrida, una carpeta: start crea la suya y la anota en el marcador (runDir); lo que pide la carpeta de esa story recibe la del marcador; la constancia de otra corrida no se pisa; otra copia y otra rama de la misma story no es un choque."

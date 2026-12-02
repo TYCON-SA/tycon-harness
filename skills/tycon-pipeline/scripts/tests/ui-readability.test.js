@@ -399,9 +399,10 @@ function mundoConCapa(screens = [CAPA_EDITAR, CAPA_PROBAR], pantalla = PANTALLA_
   return { repo, s, qa, dod: path.join(repo, '.advisors', 'dod-runtime') };
 }
 // el humo de la prueba en vivo, corrido por smoke-run.sh (lo único que cuenta como evidencia): escribe la línea del probe
-function humoDeCapa(m, resultado, { sale = 0 } = {}) {
-  const js = `console.log(require(${JSON.stringify(LAYER_PROBE)}).linea(${JSON.stringify(resultado)})); process.exit(${sale})`;
-  const r = spawnSync('bash', [SMOKE_RUN, m.dod, '1.1', '--acs', '1', '--pass-if', 'layer-check', '--', 'node', '-e', js],
+// (con `--project-test`, como lo pide la capa 12: la segunda corrida, sin la HOME ni las variables del arnés)
+function humoDeCapa(m, resultado, { sale = 0, proyecto = true, js: propio = null } = {}) {
+  const js = propio || `console.log(require(${JSON.stringify(LAYER_PROBE)}).linea(${JSON.stringify(resultado)})); process.exit(${sale})`;
+  const r = spawnSync('bash', [SMOKE_RUN, m.dod, '1.1', '--acs', '1', '--pass-if', 'layer-check', ...(proyecto ? ['--project-test'] : []), '--', 'node', '-e', js],
     { env: { ...process.env, HOME }, cwd: m.repo, encoding: 'utf8' });
   if (sale === 0) assert.strictEqual(r.status, 0, `${r.stdout}\n${r.stderr}`);
 }
@@ -477,6 +478,30 @@ test('Capa_AbiertaEncimaConSusTextos_Pasa @capa-de-la-maqueta', () => {
   humoDeCapa(m, { screen: 'Probar', trigger: 'Probar', dialog: true, texts: ['Probar la plantilla', 'Generar'] });
   const r = checkCon(m.s);
   assert.strictEqual(r.rc, 0, r.out);
+});
+
+test('Capa_SinLaSegundaCorridaSinArnes_NoCuentaYDiceQueFalta @capa-de-la-maqueta', () => {
+  // #2156: la prueba queda en el repo del proyecto; un humo que no la corrió sin el arnés no muestra que ande en su CI
+  const m = mundoConCapa();
+  humoDeCapa(m, { screen: 'Probar', trigger: 'Probar', dialog: true, texts: ['Probar la plantilla', 'Generar'] }, { proyecto: false });
+  const r = checkCon(m.s);
+  assert.strictEqual(r.rc, 2, r.out);
+  assert.match(r.out, /\(12\) una prueba muestra la capa «Probar», pero no se corrió sin el arnés/);
+  assert.match(r.out, /--project-test/);
+});
+
+test('Capa_PruebaQueNecesitaLaHome_NoCuenta @capa-de-la-maqueta', () => {
+  // la prueba carga el ayudante desde la HOME de quien la corre: verde con el arnés, roja sin él
+  const m = mundoConCapa();
+  const linea = JSON.stringify({ screen: 'Probar', trigger: 'Probar', dialog: true, texts: ['Probar la plantilla', 'Generar'] });
+  const js = `const fs = require('fs'); const p = require('path').join(process.env.HOME, '.tycon', 'ayudante-de-capa.txt');`
+    + ` if (!fs.existsSync(p)) process.exit(1); console.log(require(${JSON.stringify(LAYER_PROBE)}).linea(${linea}))`;
+  fs.mkdirSync(path.join(HOME, '.tycon'), { recursive: true });
+  fs.writeFileSync(path.join(HOME, '.tycon', 'ayudante-de-capa.txt'), 'x');
+  humoDeCapa(m, null, { js, sale: 1 });
+  const r = checkCon(m.s);
+  assert.strictEqual(r.rc, 2, r.out);
+  assert.match(r.out, /ninguna prueba en vivo muestra que se abra encima/);
 });
 
 test('Capa_AbiertaSinUnTextoAdentro_Frena @capa-de-la-maqueta', () => {
