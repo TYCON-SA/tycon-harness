@@ -408,6 +408,13 @@ test('T23 ClickUp_MarcarActiva_IdConLetras @story-1.9 — el arranque manda el i
     assert.match(r.line, /no es un id/);
   }
   assert.strictEqual(fs.readFileSync(log, 'utf8').trim().split('\n').length, 3, 'ninguno de los malos se mandó');
+  // con una regla junto a la capa (como en la instalación: platform.js y work-item-field.js en la misma carpeta), manda
+  // la de ahí, no la copia de external-flags.js
+  fs.writeFileSync(path.join(lab, 'work-item-field.js'), 'module.exports = { ID: /^[0-9]{1,3}$/ };\n');
+  const r = FLAGS.adoMarkActive({ workItem: '86abc12', repoDir: lab, platformJs: capa });
+  assert.strictEqual(r.code, 1, 'la regla de al lado no acepta letras');
+  assert.match(r.line, /no es un id/);
+  assert.strictEqual(fs.readFileSync(log, 'utf8').trim().split('\n').length, 3, 'y no se mandó');
 });
 
 test('T25 ClickUp_SenalesDuras (A430) — la neutralidad del núcleo reconoce la API de ClickUp y el candado la lee desde la base', () => {
