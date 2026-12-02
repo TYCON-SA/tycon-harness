@@ -15,8 +15,8 @@ const { spawnSync } = require('child_process');
 const SCRIPTS = path.join(__dirname, '..');
 const GUARD = path.join(SCRIPTS, 'hooks', 'safety-guard-pre.sh');
 const STATE_DIR_LIB = path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js');
-// el renglón después del cual se agrega el que falla: la lectura del comando, antes de la primera regla
-const ANCLA = 'CMD="$(read_field tool_input.command)" || cannot_read';
+// el renglón después del cual se agrega el que falla: justo después de leer el comando, antes de la primera regla
+const ANCLA = 'CMD_SHOWN="$CMD"';
 const RENGLON_QUE_FALLA = 'grep -q zz-no-esta <<< "$CMD"';
 
 const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), `sg-err-trap-${p}`));
@@ -115,4 +115,20 @@ test('T15 NormalExit_NoErrLine @story-8.257 @ac-16', () => {
   const frena = correr(GUARD, 'rm -rf /', home);
   assert.equal(frena.status, 2, 'el freno dejó de frenar lo de siempre');
   assert.equal(leer(registroDe(home)), '', 'la salida normal escribió en hook-errors.log');
+});
+
+test('T16 GitC4_MasCarpetasQueElTope_Frena @story-8.159', () => {
+  // 🔴 mutación: dejar pasar el `git add -A` cuando las carpetas pasan del tope (no se pudo saber si cae en el árbol
+  // de las skills, y pasaba callado).
+  const raiz = tmp('c4-tope-');
+  const cds = [];
+  for (let i = 0; i < 70; i++) {
+    const d = path.join(raiz, `d${i}`);
+    fs.mkdirSync(d);
+    cds.push(`cd ${d}`);
+  }
+  const r = correr(GUARD, `${cds.join('; ')}; git add -A`, tmp('home-'));
+  assert.equal(r.status, 2, `salió ${r.status}\n${r.stderr}`);
+  assert.match(r.stderr, /GIT-C4/);
+  assert.match(r.stderr, /nombra más de \d+ carpetas distintas/);
 });

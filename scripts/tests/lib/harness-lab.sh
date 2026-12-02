@@ -1007,6 +1007,8 @@ harness_lab_codex_links() {
 #   harness_lab_git_witness                — un `git` en el PATH que anota cada invocación en LAB_GIT_WITNESS_LOG y
 #                                            después corre el de verdad: «git nunca invocado» se prueba leyendo ese archivo
 harness_lab_release_server() { # harness_lab_release_server [<org> <name>]
+  # Los servidores de juguete escriben a un archivo del laboratorio, nunca a la salida de la prueba: uno que tarda en
+  # morir la retenía, y el corredor esperaba con la prueba ya terminada (A279).
   local org="${1:-TYCON-LAB}" name="${2:-arnes-lab}" a="$LAB_AUTHOR_TREE" i
   export LAB_RELEASE_ORG="$org" LAB_RELEASE_NAME="$name" LAB_RELEASE_DIR="$LAB/release-server"
   mkdir -p "$LAB_RELEASE_DIR" || return 1
@@ -1027,7 +1029,7 @@ harness_lab_release_server() { # harness_lab_release_server [<org> <name>]
   harness_lab_git "$LAB_TREE" pull -q --ff-only origin main >/dev/null 2>&1 || true
   rm -f "$LAB_RELEASE_DIR/ports.env"
   node "$HARNESS_LAB_RAIZ/scripts/tests/fixtures/toy-release-server.js" --repo "$LAB_REMOTE_TREE" --org "$org" --name "$name" \
-    --git "${LAB_TOY_GIT:-$(command -v git)}" --control "$LAB_RELEASE_CONTROL" --log "$LAB_RELEASE_LOG" --port-file "$LAB_RELEASE_DIR/ports.env" &
+    --git "${LAB_TOY_GIT:-$(command -v git)}" --control "$LAB_RELEASE_CONTROL" --log "$LAB_RELEASE_LOG" --port-file "$LAB_RELEASE_DIR/ports.env" >>"$LAB_RELEASE_DIR/server.out" 2>&1 &
   export LAB_RELEASE_PROCESS=$!
   for i in $(seq 1 100); do [ -f "$LAB_RELEASE_DIR/ports.env" ] && break; sleep 0.1; done
   [ -f "$LAB_RELEASE_DIR/ports.env" ] || { LAB_NOT_MEASURED="el servidor de versiones de juguete no arrancó"; echo "harness-lab: $LAB_NOT_MEASURED" >&2; return 1; }
@@ -1093,7 +1095,7 @@ harness_lab_team_server() {
   node "$HARNESS_LAB_RAIZ/scripts/tests/fixtures/toy-release-server.js" \
     --repo "$LAB_REMOTE_TREE" --org "$LAB_RELEASE_ORG" --name "$LAB_RELEASE_NAME" \
     --repo "$LAB_REMOTE_TEAM" --org "$LAB_TEAM_ORG" --name "$LAB_TEAM_NAME" \
-    --git "$(command -v git)" --control "$LAB_RELEASE_CONTROL" --log "$LAB_RELEASE_LOG" --port-file "$LAB_RELEASE_DIR/ports.env" &
+    --git "$(command -v git)" --control "$LAB_RELEASE_CONTROL" --log "$LAB_RELEASE_LOG" --port-file "$LAB_RELEASE_DIR/ports.env" >>"$LAB_RELEASE_DIR/server.out" 2>&1 &
   export LAB_RELEASE_PROCESS=$!
   for i in $(seq 1 100); do [ -f "$LAB_RELEASE_DIR/ports.env" ] && break; sleep 0.1; done
   [ -f "$LAB_RELEASE_DIR/ports.env" ] || { echo "harness-lab: el servidor de versiones de juguete (dos repos) no arrancó" >&2; return 1; }
@@ -1118,7 +1120,7 @@ harness_lab_team_azure_server() { # harness_lab_team_azure_server [<org> <proyec
   [ -n "${LAB_AZURE_PROCESS:-}" ] && kill "$LAB_AZURE_PROCESS" 2>/dev/null
   rm -f "$LAB_AZURE_DIR/ports.env"
   node "$HARNESS_LAB_RAIZ/scripts/tests/fixtures/toy-azure-server.js" --repo "$LAB_REMOTE_TEAM" --org "$org" --project "$project" --name "$name" \
-    --git "$(command -v git)" --control "$LAB_AZURE_CONTROL" --log "$LAB_AZURE_LOG" --port-file "$LAB_AZURE_DIR/ports.env" &
+    --git "$(command -v git)" --control "$LAB_AZURE_CONTROL" --log "$LAB_AZURE_LOG" --port-file "$LAB_AZURE_DIR/ports.env" >>"$LAB_AZURE_DIR/server.out" 2>&1 &
   export LAB_AZURE_PROCESS=$!
   for i in $(seq 1 100); do [ -f "$LAB_AZURE_DIR/ports.env" ] && break; sleep 0.1; done
   [ -f "$LAB_AZURE_DIR/ports.env" ] || { echo "harness-lab: el Azure DevOps de juguete no arrancó" >&2; return 1; }

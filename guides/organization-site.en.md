@@ -26,8 +26,9 @@ things: their tasks, their change requests, their runs. Whoever maintains the ha
 the **Configuration** tab, where the organization is customized (who is responsible for what, the
 notice channel, the thresholds).
 
-The site reads and configures GitHub or Azure DevOps repos. It does not use GitLab repos yet: an organization that
-works on GitLab has the harness on each machine, but the site does not show those repos.
+The site reads and configures GitHub or Azure DevOps repos, and also shows the GitLab ones the team declares in
+`repos.json` of the operations repo, with one `source` entry per repo: their products, snapshots, open change requests,
+assigned work and runs. The **Configuration** tab does not offer them yet: those entries are written by hand.
 
 **The words the site uses**, for whoever does not program:
 
@@ -45,7 +46,9 @@ works on GitLab has the harness on each machine, but the site does not show thos
 - **The night snapshot:** what the night processes measured and saved. On the cards it shows as "source of"
   and a date.
 - **The refresh:** how often the site reads everything again (15 minutes, unless the organization picks another
-  interval).
+  interval). What you do from the site does not wait for it: when an action is applied, or when the request it opened
+  goes in, the page already shows it (decided cards leave and the menu numbers go down), even if the operations copy
+  does not bring the new commit yet.
 - **The median:** the middle value; half of the runs are below it and half above.
 
 Each team machine uploads its runs to a shared place, the **runs mailbox**: an Azure Blob Storage container or a Google
@@ -261,7 +264,8 @@ hyphen or underscore, no spaces, up to 40 characters); runs with a name without 
 apart ("2 runs without a name"). A run closed before the harness recorded the names does not have it. With an analysis, it says **why** it happens, what it **recommends** and what
 fixing it would do, and whether the night's model or a person wrote it (the analysis is in Spanish). Without one, it
 says why. If the night left a proposal, it says the AI model that reviews every night wrote it, and its button is
-highlighted. The buttons to decide are always in view, under the heading **Decide**.
+highlighted. With an analysis written by a person, the proposal repeats its recommendation if there were no new cases
+after the analysis date; if there were, the model is told, and the reason names them. The buttons to decide are always in view, under the heading **Decide**.
 
 **Archive** means "this is normal, nothing to touch". **Fix** means the night creates a work item to correct it. You
 mark an option on each card (or "Follow the recommendations" for all the analyzed ones) and then **Send for approval**:
@@ -698,7 +702,8 @@ The sections, in the order of the screen:
 - **How often the site rereads its data** (`site.refresh_minutes`, also in "Who gets into the site"): how many minutes
   pass before the site reads again the configuration (this operations repo), the runs mailbox and the team profile. It
   goes from 5 to 120 minutes; if you do not declare it, it is 15. It does not install versions: that is "How the site
-  updates", in Installation and updating.
+  updates", in Installation and updating. What the site itself changes does not wait for this interval: it shows as
+  soon as it goes into the main branch.
 - **"The changes of a site maintainer"**: whether a change proposed by a site maintainer goes in
   by itself, or stays as a request for another person to approve. It is off by default: undeclared, the request stays.
   The organization's rule turns it on ("The branch policy of the operations repo", below).
@@ -833,7 +838,7 @@ be, to copy it and open the request by hand.
 - **Which model each level is, by provider**: below the job tables, one
   table per provider (Anthropic, OpenAI, Ollama, Cursor) with one row per level (`models.providers.<provider>.<level>`).
   Jobs still choose a level; this table says which model that level is in each provider, and each machine uses its
-  provider's table (`models.provider` in `~/.claude/tycon.json`, or `TYCON_MODEL_PROVIDER`; undeclared, Codex is OpenAI
+  provider's table (`models.provider` in `~/.tycon/config.json`, or `TYCON_MODEL_PROVIDER`; undeclared, Codex is OpenAI
   and everything else Anthropic). Anthropic's is fixed: each level is its alias. OpenAI's comes with today's models.
   Ollama's and Cursor's start as «the dev's» (`inherit`): with no model loaded, each dev keeps their own. Cursor's is
   saved but not applied yet. Below each table, the provider's **allowed models list** (`models.allowed`,

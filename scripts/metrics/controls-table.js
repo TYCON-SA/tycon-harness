@@ -21,7 +21,8 @@
  *
  * Sólo lee: no escribe en la carpeta de estado ni en el tablero. La tabla va a un archivo `.md` (`--out`) o a la salida.
  *
- * Uso: node scripts/metrics/controls-table.js [--out <archivo.md>] [--since <AAAA-MM-DD>] [--home <dir>] [--json]
+ * Uso: node scripts/metrics/controls-table.js [--out <archivo.md>] [--since <AAAA-MM-DD>] [--until <AAAA-MM-DD>] [--home <dir>] [--json]
+ * `--since` incluye su día; `--until` no incluye el suyo: el período es [desde, hasta).
  * Sale 0 si armó la tabla; 2 si no pudo escribir `--out` o un argumento no se entiende.
  */
 const fs = require('fs');
@@ -49,8 +50,11 @@ function decisionDeGate(g) {
 const CLASIFICACION = path.join(__dirname, 'controls-classification.json');
 const SELLO = /^\[(\d{4}-\d{2}-\d{2}T[^\]\s]+)\] (.*)$/s;
 
-/** Los renglones de un registro: `{ estado: 'ok' | 'ausente' | 'ilegible', filas, malas, motivo? }`. */
-function leerRegistro(file, desde) {
+/**
+ * Los renglones de un registro: `{ estado: 'ok' | 'ausente' | 'ilegible', filas, malas, motivo? }`. Con `desde` o
+ * `hasta` entran sólo los del período [desde, hasta).
+ */
+function leerRegistro(file, desde, hasta) {
   let texto;
   try { texto = fs.readFileSync(file, 'utf8'); } catch (e) {
     return e.code === 'ENOENT' ? { estado: 'ausente', filas: [], malas: 0 } : { estado: 'ilegible', filas: [], malas: 0, motivo: e.code || e.message };
@@ -63,9 +67,10 @@ function leerRegistro(file, desde) {
     let r;
     try { r = JSON.parse(l); } catch (_) { malas++; continue; }
     if (!r || typeof r !== 'object' || Array.isArray(r)) { malas++; continue; }
-    // con --since, un renglón sin fecha no se sabe de cuándo es: no entra, y se cuenta aparte
-    if (desde && typeof r.ts !== 'string') { sinFecha++; continue; }
+    // con un período, un renglón sin fecha no se sabe de cuándo es: no entra, y se cuenta aparte
+    if ((desde || hasta) && typeof r.ts !== 'string') { sinFecha++; continue; }
     if (desde && r.ts < desde) continue;
+    if (hasta && r.ts >= hasta) continue;
     filas.push(r);
   }
   return { estado: 'ok', filas, malas, sinFecha };
@@ -189,9 +194,10 @@ function contarGates(gates, modelos) {
  * Las fallas de cada freno en `hook-errors.log`: `{ estado, porFreno: Map(freno → { total, abiertas, cerradas, primera,
  * ultima, recientes, ultimaAbierta, abiertasRecientes }) }`. `primera` y `ultima` son las fechas de la primera y la última
  * falla; `recientes`, las de los 7 días antes de `ahora`; `ultimaAbierta` y `abiertasRecientes`, lo mismo para las que
- * dejaron pasar. Un agujero ya cerrado tiene su última falla que dejó pasar vieja y ninguna reciente.
+ * dejaron pasar. Un agujero ya cerrado tiene su última falla que dejó pasar vieja y ninguna reciente. Con `desde` o
+ * `hasta` cuentan sólo las del período [desde, hasta).
  */
-function contarFallas(file, desde, ahora = new Date().toISOString()) {
+function contarFallas(file, desde, ahora = new Date().toISOString(), hasta = null) {
   const semana = new Date(Date.parse(ahora) - 7 * 24 * 3600 * 1000).toISOString();
   let texto;
   try { texto = fs.readFileSync(file, 'utf8'); } catch (e) {
@@ -202,7 +208,7 @@ function contarFallas(file, desde, ahora = new Date().toISOString()) {
   let renglones = 0;
   for (const r of texto.split(/\r?\n/)) {
     const m = SELLO.exec(r);
-    if (!m || (desde && m[1] < desde)) continue;
+    if (!m || (desde && m[1] < desde) || (hasta && m[1] >= hasta)) continue;
     // un freno que tardó pero decidió no falló: su renglón es para buscar lo lento
     if (/^\S+ LENTO:/.test(m[2])) continue;
     renglones++;
@@ -250,8 +256,8 @@ function tablaPorModelo(l, porNombre, clasif, hoy, marcas) {
   }
 }
 
-function markdown({ frenos, firmas, conteo, desde, ahora, extra }) {
-  const l = ['# Tabla de controles', '', `Armada el ${ahora} con los registros de esta máquina${desde ? `, desde el ${desde}` : ''}. Sólo lee.`, '',
+function markdown({ frenos, firmas, conteo, desde, hasta, ahora, extra }) {
+  const l = ['# Tabla de controles', '', `Armada el ${ahora} con los registros de esta máquina${desde ? `, desde el ${desde}` : ''}${hasta ? `, hasta el ${hasta} (sin incluirlo)` : ''}. Sólo lee.`, '',
     `- Frenos (frenos.jsonl): ${estadoDe(frenos, 'frenos.jsonl')}`, `- Firmas (signatures.jsonl): ${estadoDe(firmas, 'signatures.jsonl')}`, '',
     '## Frenos', ''];
   if (frenos.estado !== 'ok') l.push(`${NO_MEDIDO}: ${estadoDe(frenos, 'frenos.jsonl')}.`);
@@ -302,12 +308,12 @@ function markdownExtra(l, { frenos, gates, fallas, clasif, porModelo, porGate, a
   l.push('', '## Revisión vencida', '', vencidas.length ? vencidas.map((k) => `- ${k}`).join('\n') : 'Ninguna.');
 }
 
-function tabla({ home = os.homedir(), desde = null, ahora = new Date().toISOString(), modelOf, clasificacion = CLASIFICACION } = {}) {
+function tabla({ home = os.homedir(), desde = null, hasta = null, ahora = new Date().toISOString(), modelOf, clasificacion = CLASIFICACION } = {}) {
   const dir = stateDirOf(home);
-  const frenos = leerRegistro(path.join(dir, 'frenos.jsonl'), desde);
-  const firmas = leerRegistro(path.join(dir, 'signatures.jsonl'), desde);
-  const gates = leerRegistro(path.join(dir, 'gates.log'), desde);
-  const fallas = contarFallas(path.join(dir, 'hook-errors.log'), desde, ahora);
+  const frenos = leerRegistro(path.join(dir, 'frenos.jsonl'), desde, hasta);
+  const firmas = leerRegistro(path.join(dir, 'signatures.jsonl'), desde, hasta);
+  const gates = leerRegistro(path.join(dir, 'gates.log'), desde, hasta);
+  const fallas = contarFallas(path.join(dir, 'hook-errors.log'), desde, ahora, hasta);
   const clasif = leerClasificacion(clasificacion);
   const conteo = contar({ frenos, firmas });
   const sesiones = new Set([...frenos.filas.map((f) => f.sesion), ...gates.filas.filter((g) => g.name).map((g) => g.sessionId)].filter((s) => typeof s === 'string' && s));
@@ -315,19 +321,21 @@ function tabla({ home = os.homedir(), desde = null, ahora = new Date().toISOStri
   const porModelo = contarPorModelo(frenos.filas, modelos);
   const porGate = contarGates(gates, modelos);
   const extra = { gates, fallas, clasif, porModelo, porGate };
-  return { frenos, firmas, conteo, gates, fallas, clasif, porModelo, porGate, md: markdown({ frenos, firmas, conteo, desde, ahora, extra }) };
+  return { frenos, firmas, conteo, gates, fallas, clasif, porModelo, porGate, md: markdown({ frenos, firmas, conteo, desde, hasta, ahora, extra }) };
 }
 
-module.exports = { leerRegistro, contar, markdown, tabla, contarPorModelo, contarGates, decisionDeGate, contarFallas, leerClasificacion, SIN_MODELO };
+module.exports = { leerRegistro, contar, markdown, tabla, contarPorModelo, contarGates, decisionDeGate, contarFallas, leerClasificacion, stateDirOf, SIN_MODELO, NO_MEDIDO };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);
   const valor = (f) => { const i = argv.indexOf(f); return i >= 0 ? argv[i + 1] : undefined; };
   const no = (m) => { process.stderr.write(`controls-table: ${m}\n`); process.exit(2); };
-  for (const f of ['--out', '--since', '--home']) if (argv.includes(f) && !valor(f)) no(`${f} va con un valor`);
+  for (const f of ['--out', '--since', '--until', '--home']) if (argv.includes(f) && !valor(f)) no(`${f} va con un valor`);
   const desde = valor('--since') || null;
   if (desde && !/^\d{4}-\d\d-\d\d/.test(desde)) no('--since va con una fecha AAAA-MM-DD');
-  const t = tabla({ home: valor('--home') || os.homedir(), desde });
+  const hasta = valor('--until') || null;
+  if (hasta && !/^\d{4}-\d\d-\d\d/.test(hasta)) no('--until va con una fecha AAAA-MM-DD');
+  const t = tabla({ home: valor('--home') || os.homedir(), desde, hasta });
   if (argv.includes('--json')) {
     process.stdout.write(`${JSON.stringify({ frenos: { estado: t.frenos.estado, malas: t.frenos.malas }, firmas: { estado: t.firmas.estado, malas: t.firmas.malas }, ...t.conteo }, null, 2)}\n`);
   }

@@ -18,6 +18,11 @@
  * (`problemasDeAnalisis` de cycle.js), o si no cita ninguna cifra ni la pieza de la ficha: un análisis que no dice nada
  * de la ficha (ni una cifra, ni su plugin, ni su producto) no aporta. Sus fallas se cuentan aparte de las de la propuesta, y una propuesta que ya tenía no se pierde.
  *
+ * A una ficha de las ejecuciones que analizó una persona, sin casos nuevos desde la fecha del análisis, la noche le
+ * propone lo mismo que la persona, sin llamar al modelo; con casos nuevos, el modelo recibe esa recomendación y cuáles son
+ * los casos nuevos, y la razón los nombra. Una propuesta que se hizo sin mirar ese análisis se vuelve a pedir; si no se
+ * puede rehacer, la de antes sigue.
+ *
  * A una dependencia se le suma qué es la vulnerabilidad: el resumen del aviso de GitHub, su CVE y la versión que la
  * corrige (`lectorDeAvisos`), que quedan en la ficha (`aviso_resumen`, `aviso_parche`) y viajan al modelo; su sugerencia es
  * «aceptar», «rechazar» o «revisar». Sin un aviso leído, la ficha queda con `aviso_motivo: no-se-pudo-leer`, sin
@@ -92,11 +97,14 @@ function candidatas(base, hoy = null) {
           if (SOURCES.esVieja(txt)) continue;
           const f = CYCLE.parsear(txt);
           const fallas = f.propuesta_fallas || 0;
-          if (!['viva', 'reaparecio'].includes(f.estado) || f.veredicto !== 'pendiente' || f.propuesta !== null) continue;
+          const persona = analisisDePersona(f);
+          // una propuesta que se hizo sin mirar el análisis de la persona se vuelve a pedir, ya con él
+          const sinElAnalisis = persona && f.propuesta !== null && !miroElAnalisis(f.propuesta);
+          if (!['viva', 'reaparecio'].includes(f.estado) || f.veredicto !== 'pendiente' || (f.propuesta !== null && !sinElAnalisis)) continue;
           // la que ya falló tres noches no se pide más, pero sigue sin propuesta: se cuenta con su motivo
           const agotada = fallas >= CYCLE.FALLAS_MAX;
           const falloHoy = agotada || (hoy && f.propuesta_fallo_el === hoy) ? f.propuesta_motivo || 'modelo-caido' : null;
-          out.push({ fuente, ruta, comun: f, fallas, falloHoy, datos: soloConForma({ ...f, veredicto_anterior: f.veredicto_anterior }) });
+          out.push({ fuente, ruta, comun: f, fallas, falloHoy, persona, rehacer: Boolean(sinElAnalisis), datos: soloConForma({ ...f, veredicto_anterior: f.veredicto_anterior }) });
         } else {
           const e = reg.formato.leerFicha(txt).escalares;
           const v = SOURCES.comoFicha(fuente, txt);
@@ -253,12 +261,59 @@ function avisoParaLaFicha(avisos) {
   return { resumen, parche: parches.length ? parches.join(', ') : null };
 }
 
+// ── el análisis de una persona ───────────────────────────────────────────────────────────────
+//
+// Una ficha de las ejecuciones que analizó una persona (`analisis.autor: persona`) ya tiene su recomendación. Sin casos
+// nuevos después de la fecha del análisis, la noche propone lo mismo, sin llamar al modelo (y sin modelo configurado
+// también): «Seguir las recomendaciones» no deshace lo que la persona ya decidió. Con casos nuevos, el modelo recibe la
+// recomendación de la persona y cuáles son los casos nuevos, y la razón que se guarda los nombra.
+
+// la marca de una propuesta que repite el análisis de una persona (el sitio muestra sólo las que dicen de dónde salieron)
+const DE_PERSONA = SOURCES.PROPUESTA_DE_PERSONA;
+const FECHA_ISO = /^\d{4}-\d{2}-\d{2}$/;
+const STORY = /^[0-9A-Za-z.]{1,12}$/;
+const TOPE_RAZON = 200;
+
+/** El análisis de una persona: `{ recomendacion, el, nuevos }`, con los casos de después de su fecha por día; o null. */
+function analisisDePersona(f) {
+  const a = f.analisis;
+  if (!a || typeof a !== 'object' || a.autor !== 'persona' || !CYCLE.ACCIONES.includes(a.recomendacion) || !FECHA_ISO.test(String(a.el || ''))) return null;
+  const vistos = new Set();
+  const nuevos = [];
+  for (const c of Array.isArray(f.casos) ? f.casos : []) {
+    if (!c || !FECHA_ISO.test(String(c.dia || '')) || c.dia <= a.el) continue;
+    const story = typeof c.story === 'string' && STORY.test(c.story) ? c.story : null;
+    const k = `${c.dia}|${story}`;
+    if (vistos.has(k)) continue;
+    vistos.add(k);
+    nuevos.push({ dia: c.dia, story });
+  }
+  nuevos.sort((x, y) => (x.dia < y.dia ? -1 : x.dia > y.dia ? 1 : 0));
+  return { recomendacion: a.recomendacion, el: a.el, nuevos };
+}
+const diaCorto = (d) => `${d.slice(8, 10)}/${d.slice(5, 7)}`;
+const COLA_DE_NUEVOS = ' Casos nuevos desde el análisis del ';
+/** ¿La propuesta ya se hizo mirando el análisis de la persona? La repite, o su razón nombra los casos nuevos. */
+const miroElAnalisis = (pr) => pr.modelo === DE_PERSONA || (typeof pr.razon === 'string' && pr.razon.includes(COLA_DE_NUEVOS.trim()));
+/** Los casos nuevos en una línea: los tres primeros, con su story, y cuántos más. */
+function listaDeNuevos(nuevos) {
+  const ver = nuevos.slice(0, 3).map((n) => (n.story ? `${diaCorto(n.dia)} (${n.story})` : diaCorto(n.dia)));
+  return `${ver.join(', ')}${nuevos.length > 3 ? ` y ${nuevos.length - 3} más` : ''}`;
+}
+/** La razón del modelo con los casos nuevos al final, dentro del tope (lo que no entra de la razón se corta). */
+function conCasosNuevos(razon, persona) {
+  const cola = `${COLA_DE_NUEVOS}${diaCorto(persona.el)}: ${listaDeNuevos(persona.nuevos)}.`;
+  const lugar = TOPE_RAZON - cola.length;
+  return `${razon.length <= lugar ? razon : `${razon.slice(0, lugar - 1).trimEnd()}…`}${cola}`;
+}
+
 // ── el modelo ────────────────────────────────────────────────────────────────────────────────
 
-function textoDelPedido(datos) {
+function textoDelPedido(datos, persona = null) {
   return [
     'Sos el revisor de lo que encontró la noche en un arnés de desarrollo. Te paso una ficha (sólo sus datos).',
     'Decí si conviene «aceptar» (es esperable, no hace falta tocar nada) o «arreglar» (hay que corregir algo).',
+    ...(persona ? [`Una persona analizó esta ficha el ${diaCorto(persona.el)} y recomendó «${persona.recomendacion}». Desde entonces hubo ${persona.nuevos.length} caso(s) nuevo(s): ${listaDeNuevos(persona.nuevos)}. Recomendá lo mismo que la persona, salvo que esos casos nuevos muestren algo distinto.`] : []),
     'Contestá SÓLO con un JSON: {"accion":"aceptar"|"arreglar","razon":"<una frase en castellano, hasta 200 caracteres, sin rutas ni enlaces>"}.',
     `Ficha: ${JSON.stringify(datos)}`,
   ].join('\n');
@@ -391,7 +446,8 @@ function escribir(c, { propuesta = null, motivo = null, fallo = null, analisis =
     const antesEl = c.comun.propuesta_fallo_el || null;
     const fallas = propuesta ? 0 : c.fallas + (fallo && antesEl !== fallo ? 1 : 0);
     const falloEl = propuesta ? null : (fallo || antesEl);
-    const f = { ...c.comun, propuesta, propuesta_motivo: propuesta ? null : motivo };
+    // la que se volvía a pedir y no se pudo rehacer conserva la de antes: sin modelo no queda sin nada
+    const f = { ...c.comun, propuesta: propuesta || (c.rehacer ? c.comun.propuesta : null), propuesta_motivo: propuesta ? null : motivo };
     if (fallas) f.propuesta_fallas = fallas; else delete f.propuesta_fallas;
     if (falloEl) f.propuesta_fallo_el = falloEl; else delete f.propuesta_fallo_el;
     if (!propuesta && c.comun.propuesta_motivo === motivo && (c.comun.propuesta_fallas || 0) === fallas && antesEl === falloEl) return;
@@ -494,13 +550,21 @@ async function run({ base, teamRepos, env = process.env, hoy, llamar = null, fet
     }
   };
   const todas = candidatas(base, hoy);
-  // las que ya fallaron hoy no se vuelven a pedir: se cuentan con su motivo
-  for (const c of todas) if (c.falloHoy) sumarDe(c, c.falloHoy);
-  const pedibles = todas.filter((c) => !c.falloHoy);
-  const elegidas = pedibles.slice(0, TOPE);
-  for (const c of pedibles.slice(TOPE)) sumarDe(c, 'tope');
   let propuestas = 0;
   let analizadas = 0;
+  // lo que analizó una persona, sin casos nuevos desde entonces: la misma recomendación, sin el modelo ni el tope
+  const repetidas = todas.filter((c) => c.persona && !c.persona.nuevos.length);
+  for (const c of repetidas) {
+    const propuesta = { accion: c.persona.recomendacion, razon: `La misma del análisis de una persona del ${diaCorto(c.persona.el)}: no hubo casos nuevos desde entonces.`, modelo: DE_PERSONA };
+    if (escribirO(c, { propuesta })) propuestas += 1;
+    else sumar('sin-escribir');
+  }
+  const conModelo = todas.filter((c) => !repetidas.includes(c));
+  // las que ya fallaron hoy no se vuelven a pedir: se cuentan con su motivo
+  for (const c of conModelo) if (c.falloHoy) sumarDe(c, c.falloHoy);
+  const pedibles = conModelo.filter((c) => !c.falloHoy);
+  const elegidas = pedibles.slice(0, TOPE);
+  for (const c of pedibles.slice(TOPE)) sumarDe(c, 'tope');
   const nm = NM.resolveNightly({ orgConfig: teamRepos, env });
   if (!nm.ok) {
     // la configuración no es una falla de la ficha: no suma a sus fallas, y no se escribe de nuevo si ya lo dice
@@ -531,7 +595,7 @@ async function run({ base, teamRepos, env = process.env, hoy, llamar = null, fet
       }
       const pedido = c.analisis
         ? { texto: textoDelAnalisis(c.datos, c.hechos), maxTokens: TOKENS_ANALISIS }
-        : { texto: c.avisos ? textoDeDependencia(c.datos) : textoDelPedido(c.datos) };
+        : { texto: c.avisos ? textoDeDependencia(c.datos) : textoDelPedido(c.datos, c.persona) };
       let r;
       try { r = await cliente({ provider: nm.provider, model: nm.model, secretEnv: nm.secret.env, ...pedido, datos: c.datos }); } catch { r = { ok: false, caido: true }; }
       if (c.analisis) {
@@ -549,7 +613,8 @@ async function run({ base, teamRepos, env = process.env, hoy, llamar = null, fet
       }
       const p = r && r.ok ? interpretar(r.texto, c.avisos ? CYCLE.ACCIONES_DE_DEPENDENCIAS : CYCLE.ACCIONES) : null;
       if (p) {
-        if (escribirO(c, { propuesta: { ...p, ...(modeloOk ? { modelo: modeloOk } : {}) }, aviso })) propuestas += 1;
+        const razon = c.persona ? conCasosNuevos(p.razon, c.persona) : p.razon;
+        if (escribirO(c, { propuesta: { ...p, razon, ...(modeloOk ? { modelo: modeloOk } : {}) }, aviso })) propuestas += 1;
         else sumar('sin-escribir');
       } else {
         const motivo = r && r.ok ? 'respuesta-invalida' : 'modelo-caido';

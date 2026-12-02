@@ -41,6 +41,55 @@
  * Apagar del todo: TYCON_PR_AUTO_COMPLETE_GUARD=0 (la variable tuvo un nombre en castellano, que sigue
  * valiendo hasta el retiro del mapa de renombres).
  */
+// ── red de arranque (8.159): un error que se le escapa a este freno (una pieza que falta, un módulo roto) no deja pasar
+// callado. Queda en hook-errors.log, que el aviso de arranque de la sesión cuenta, y se le dice a la persona. Frenar o
+// pasar no cambia: la salida 1 de antes también dejaba pasar, y un 2 ya decidido se respeta. Usa sólo módulos de Node,
+// porque la pieza que falta puede ser cualquiera del arnés. El mismo texto en cada freno (hook-boot-net.test.js).
+if (require.main === module) {
+  process.on('uncaughtException', (e) => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const nombre = path.basename(__filename);
+    const frena = process.exitCode === 2;
+    const que = String((e && e.message) || e).split('\n')[0].replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').slice(0, 300);
+    try {
+      // la carpeta del estado la decide el arnés (tycon-home.js, buscado hacia arriba desde este guion); sin él no se anota
+      // y queda el aviso. Nunca se crea: que exista la casa propia cambia qué estado usa la máquina
+      let dir = null;
+      try {
+        for (let d = __dirname, i = 0; i < 6 && !dir; i++, d = path.dirname(d)) {
+          const lib = path.join(d, 'scripts', 'setup', 'harness', 'tycon-home.js');
+          if (fs.existsSync(lib)) dir = require(lib).stateDir(os.homedir());
+        }
+      } catch (_) { dir = null; }
+      if (dir && fs.existsSync(dir)) {
+        fs.appendFileSync(path.join(dir, 'hook-errors.log'),
+          `[${new Date().toISOString()}] ${nombre} ${frena ? 'FAILED CLOSED' : 'FAILED OPEN'}: se cayó sin revisar (${que})\n`);
+      }
+    } catch (_) { /* sin dónde anotarlo, queda el aviso */ }
+    const aviso = `⚠️ TYCON ${nombre} se cayó y ${frena ? 'frenó' : 'dejó pasar sin revisar'}: ${que}. `
+      + 'Reparalo: /tycon-harness dice si el arnés quedó bien instalado.';
+    const escribio = (process.stdout.bytesWritten || 0) + (process.stdout.writableLength || 0) > 0;
+    try { if (!frena && !escribio) fs.writeSync(1, `${JSON.stringify({ systemMessage: aviso })}\n`); } catch (_) { /* queda la salida de errores */ }
+    try { fs.writeSync(2, `${aviso}\n`); } catch (_) { /* no hay otro canal */ }
+    process.exit(frena ? 2 : 0);
+  });
+}
+// ── fin de la red de arranque
+
+// El reloj (skills/tycon-pipeline/scripts/lib/gate-clock.js): el análisis corre en un hilo y, si no alcanza a decidir en
+// su tope (20 s, TYCON_PR_AUTO_COMPLETE_TIMEOUT_S, de 1 a 50), el comando no corre. Sin el reloj, la herramienta lo
+// cortaría a los 600 s y el pedido se armaría. Si la biblioteca del reloj no carga, decide como antes, sin reloj.
+if (require.main === module && require('worker_threads').isMainThread) {
+  let reloj = null;
+  try { reloj = require('../../skills/tycon-pipeline/scripts/lib/gate-clock.js'); } catch { reloj = null; }
+  if (reloj) {
+    reloj.vigilar({ archivo: __filename, segundos: reloj.segundosDelReloj(process.env.TYCON_PR_AUTO_COMPLETE_TIMEOUT_S),
+      nombre: 'pr-auto-complete-guard', que: 'el freno de auto-completar', siCae: 'pasa' });
+    return;
+  }
+}
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -186,8 +235,32 @@ function constancia(tipo, texto, comando) {
 // de carpeta, sin variables delante, sin otra línea ni agrupación), con a lo sumo una organización escrita y la detección
 // prendida. Cualquier otra forma puede llevar az a otro repo u otra organización: no se pregunta. Una organización
 // escrita se compara después con la del remoto (`orgDelComando`).
+// Lo que está entre comillas simples es texto, y entre dobles también, salvo una sustitución (`$(…)` o comillas
+// invertidas), que el shell corre igual. Un título `fix(x): …` o un `--query '{…}'` no llevan el comando a otro lado.
+function sinTextoEntreComillas(s) {
+  let out = '';
+  let q = null;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if (q === "'") { if (c === "'") q = null; continue; }
+    // `$'…'`: adentro, la barra escapa el carácter que sigue (también una comilla simple)
+    if (q === "$'") { if (c === '\\') { i++; continue; } if (c === "'") q = null; continue; }
+    if (q === '"') {
+      if (c === '\\') { i++; continue; }
+      if (c === '"') { q = null; continue; }
+      if (c === '`') out += '`';
+      else if (c === '$' && s[i + 1] === '(') { out += '$('; i++; }
+      continue;
+    }
+    if (c === '\\') { out += c + (s[i + 1] || ''); i++; continue; }
+    if (c === '$' && s[i + 1] === "'") { q = "$'"; i++; continue; }
+    if (c === "'" || c === '"') { q = c; continue; }
+    out += c;
+  }
+  return out;
+}
 function fueraDelRepo(seg) {
-  if (az.segmentos(cmd).length !== 1 || /[\n{}()`]|\$\(/.test(cmd) || !/^\s*az\s/.test(cmd)) {
+  if (az.segmentos(cmd).length !== 1 || /[\n{}()`]|\$\(/.test(sinTextoEntreComillas(cmd)) || !/^\s*az\s/.test(cmd)) {
     return 'el comando no es un único az: puede correr en otra carpeta o con otra organización';
   }
   const detect = az.valorDe(seg, 'detect');

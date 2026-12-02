@@ -557,7 +557,14 @@ test('T15 Secreto_SoloEnElPasoQueClona @story-1.6 @ac-10', () => {
     assert.deepStrictEqual(fuera, [], `${n}: fuera del env del paso`);
     for (const s of pasos(t).filter((x) => /dotnet restore|nightly-dependencies\.js run/.test(x))) assert.doesNotMatch(s, SEC);
   }
-  assert.doesNotMatch(yml('team-dashboard.yml'), SEC, 'el tablero no lo recibe');
+  // el tablero lo recibe sólo en el paso que pide los pedidos abiertos y lo asignado (historia 1.7, criterio 5)
+  const tablero = yml('team-dashboard.yml');
+  const conSecreto = pasos(tablero).filter((s) => SEC.test(s));
+  assert.strictEqual(conSecreto.length, 1, 'team-dashboard.yml: el secreto en un solo paso');
+  assert.match(conSecreto[0], /open-prs\.js/, 'team-dashboard.yml: el de los pedidos abiertos');
+  assert.match(conSecreto[0], /assigned-items\.js/, 'team-dashboard.yml: y lo asignado');
+  assert.match(conSecreto[0], /^ {10}HARNESS_SOURCE_CREDENTIALS: \$\{\{ secrets\.HARNESS_SOURCE_CREDENTIALS \}\}$/m, 'team-dashboard.yml: en el env: del paso');
+  assert.deepStrictEqual(tablero.split('\n').filter((l) => SEC.test(l) && !/^ {10}HARNESS_SOURCE_CREDENTIALS:/.test(l) && !/^\s*#/.test(l)), [], 'team-dashboard.yml: fuera del env del paso');
 });
 
 test('T16 Secreto_MascaraYJsonMalEscrito @story-1.6 @ac-10', async () => {
@@ -587,11 +594,18 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   const lab = (archivo, linea) => `diff --git a/${archivo} b/${archivo}\n--- a/${archivo}\n+++ b/${archivo}\n@@ -1,0 +1,1 @@\n+${linea}\n`;
   assert.deepStrictEqual(nombresNuevos(lab('scripts/lib/x.js', "const p = 'gitlab';"), names, core).map((x) => x.archivo), ['scripts/lib/x.js']);
   assert.deepStrictEqual(nombresNuevos(lab('guides/integrations/x.md', 'GitLab y GitHub'), names, core), []);
+  assert.deepStrictEqual(nombresNuevos(lab('skills/x/NOTICE.md', '- **Origin**: https://github.com/acme/x'), names, core), [], 'el aviso de licencia de una skill nombra su origen');
+  assert.deepStrictEqual(nombresNuevos(lab('skills/x/SKILL.md', 'en GitHub'), names, core).map((x) => x.archivo), ['skills/x/SKILL.md'], 'el resto de la skill sí cuenta');
   // 🔴 una ruta a la carpeta de un conector (integrations/<nombre>/…) no es un nombre nuevo en el núcleo: el inventario
   //    de controles lleva todas las reglas de un control en un renglón, y sumarle una tocaba un renglón que ya traía
   //    integrations/github/… (el control de verdad, check-core-neutrality.js, tampoco cuenta lo de integrations/)
   assert.deepStrictEqual(nombresNuevos(lab('scripts/ci/controls-from-base.json', '{ "rules": [{ "path": "integrations/github/scripts/command-reader.js" }, { "path": "scripts/lib/nuevo.js" }] }'), names, core), []);
   assert.deepStrictEqual(nombresNuevos(lab('scripts/ci/x.json', '{ "path": "integrations/gitlab/a.js", "host": "gitlab" }'), names, core).map((x) => x.archivo), ['scripts/ci/x.json'], 'fuera de la ruta, el nombre cuenta');
+  // 🔴 la guía para contribuir enlaza el código de conducta y la seguridad desde la raíz (/.github/…): esas dos rutas no
+  //    son un nombre; cualquier otra mención en el mismo archivo, o esas rutas en otro archivo, sí cuenta
+  assert.deepStrictEqual(nombresNuevos(lab('.github/CONTRIBUTING.md', 'el [código de conducta](/.github/CODE_OF_CONDUCT.md) y [SECURITY.md](/.github/SECURITY.md)'), names, core), [], 'los enlaces de la guía para contribuir a sus papeles');
+  assert.deepStrictEqual(nombresNuevos(lab('.github/CONTRIBUTING.md', '[SECURITY.md](/.github/SECURITY.md), o abrí un issue en GitHub'), names, core).map((x) => x.archivo), ['.github/CONTRIBUTING.md'], 'otra mención en la guía cuenta');
+  assert.deepStrictEqual(nombresNuevos(lab('guides/x.md', '[SECURITY.md](/.github/SECURITY.md)'), names, core).map((x) => x.archivo), ['guides/x.md'], 'la ruta en otro archivo cuenta');
   // 🔴 cambiar o mover una línea que ya nombraba una plataforma no suma ningún nombre: se cuenta por archivo, y frena
   //    sólo si sube (cambiar de lugar un comentario que ya nombraba a GitHub frenaba a cualquier pedido)
   const cambio = (archivo, menos, mas) => `diff --git a/${archivo} b/${archivo}\n--- a/${archivo}\n+++ b/${archivo}\n@@ -1,${menos.length} +1,${mas.length} @@\n${menos.map((x) => `-${x}`).join('\n')}\n${mas.map((x) => `+${x}`).join('\n')}\n`;
@@ -1246,7 +1260,7 @@ function diffReal() {
   const base = baseDelDiff();
   if (!base) return null;
   let d = spawnSync('git', ['diff', '-U0', base], { cwd: ROOT, encoding: 'utf8', maxBuffer: 1 << 28 }).stdout;
-  const nuevos = spawnSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8' }).stdout.split('\n').filter(Boolean);
+  const nuevos = spawnSync('git', ['ls-files', '--others', '--exclude-standard'], { cwd: ROOT, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).stdout.split('\n').filter(Boolean);
   for (const f of nuevos) {
     let t = ''; try { t = fs.readFileSync(path.join(ROOT, f), 'utf8'); } catch (_) { continue; }
     d += `diff --git a/${f} b/${f}\n+++ b/${f}\n${t.split('\n').map((l) => `+${l}`).join('\n')}\n`;
@@ -1291,9 +1305,15 @@ function nombresNuevos(diff, names, core) {
     if (!archivo || !/^[+-]/.test(l) || l.startsWith('+++')) continue;
     // fuera del núcleo: la regla de check-core-neutrality.js, más lo que el AC16 pide nombrar (el README de la noche de
     // GitHub y el ejemplo) y los registros de la corrida, que no son código
-    if (!core(archivo) || EXCLUIDOS.includes(archivo) || /^(stories|\.advisors)\//.test(archivo)) continue;
+    // el aviso de licencia de una skill derivada (`skills/<skill>/NOTICE.md`) es atribución, como el NOTICE de la raíz:
+    // tiene que nombrar el repositorio de origen con su dirección (lo exige third-party-attribution.test.js)
+    if (!core(archivo) || EXCLUIDOS.includes(archivo) || /^skills\/[^/]+\/NOTICE\.md$/.test(archivo) || /^(stories|\.advisors)\//.test(archivo)) continue;
     // una ruta a la carpeta de un conector (`integrations/<nombre>/…`) no es un nombre: tampoco la cuenta la regla
-    if (!re.test(l.replace(/\bintegrations\/[\w.-]+\//g, 'integrations/<conector>/'))) continue;
+    // la guía para contribuir enlaza los papeles del repo desde la raíz, para que anden también en la pestaña
+    // «Contributing», y esos papeles viven en la carpeta que impone la plataforma: la ruta no la nombra por elección
+    let sinRutas = l.replace(/\bintegrations\/[\w.-]+\//g, 'integrations/<conector>/');
+    if (archivo === '.github/CONTRIBUTING.md') sinRutas = sinRutas.replace(/\(\/\.github\/(CODE_OF_CONDUCT|SECURITY)\.md\)/g, '(/<papeles>/$1.md)');
+    if (!re.test(sinRutas)) continue;
     const c = porArchivo.get(archivo) || { entran: [], salen: 0 };
     if (l.startsWith('+')) c.entran.push(l.slice(1).trim()); else c.salen++;
     porArchivo.set(archivo, c);

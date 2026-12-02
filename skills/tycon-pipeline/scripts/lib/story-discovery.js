@@ -624,12 +624,14 @@ if (require.main === module) {
   console.log(`presupuesto: ${budgetMs}ms   escaneo: ${r.stats.ms}ms (${r.stats.dirs} carpetas, ${r.stats.files} .md leídos)`);
   console.log(`criterio id: ${r.config.source ? `${r.config.source}  (.tycon/advisors.yaml)` : `${DEFAULT_ID_RE}  (default)`}`);
   console.log(`stories:     ${r.stories.length}${r.partial ? '   ⚠️ ESCANEO INCOMPLETO' : ''}`);
+  // las carpetas con barras normales, como se escriben en el repo y en las historias (en Windows `path.relative` da barras invertidas)
+  const rel = (p) => path.relative(repo, p).split(path.sep).join('/');
   const byDir = new Map();
-  for (const s of r.stories) byDir.set(path.relative(repo, s.dir) || '.', (byDir.get(path.relative(repo, s.dir) || '.') || 0) + 1);
+  for (const s of r.stories) byDir.set(rel(s.dir) || '.', (byDir.get(rel(s.dir) || '.') || 0) + 1);
   for (const [d, n] of [...byDir].sort((a, b) => b[1] - a[1])) console.log(`   ${String(n).padStart(4)}  ${d}`);
   if (r.excluded.length) {
     console.log(`excluidos:   ${r.excluded.length} (.md con frontmatter de story cuyo id no tiene forma de trabajo)`);
-    for (const e of r.excluded.slice(0, 5)) console.log(`   ${e.id.padEnd(12)} ${path.relative(repo, e.path)}`);
+    for (const e of r.excluded.slice(0, 5)) console.log(`   ${e.id.padEnd(12)} ${rel(e.path)}`);
     if (r.excluded.length > 5) console.log(`   … y ${r.excluded.length - 5} más`);
   }
   for (const w of r.warnings) console.log(`⚠️  ${w}`);

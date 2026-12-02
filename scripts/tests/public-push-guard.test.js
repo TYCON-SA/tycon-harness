@@ -2417,3 +2417,116 @@ test('T90 CorreoReal_EquipoDueno_SigueFrenando', (t) => {
   assert.strictEqual(r.status, 1, r.all);
   assert.ok(r.json.findings.some((f) => f.category === 'identidad'), r.all);
 });
+
+// T91 SoloLoQueAgregaElCommit_LoQueYaTeniaElArchivoNoFrena (#2101)
+// Un archivo que ya existía se mira contra su versión anterior (la del padre del commit): lo que ya estaba no es de este
+// commit. Se compara por regla y texto encontrado, no por renglón, y cuenta las veces: uno más del mismo texto frena.
+// 🔴 Falla con: mirar el archivo entero (frena en un fork rutas de ejemplo que main ya publicó), o descontar de más (una
+//    ruta nueva, un archivo nuevo, o una que entra y sale en commits distintos pasarían).
+test('T91 SoloLoQueAgregaElCommit_LoQueYaTeniaElArchivoNoFrena', (t) => {
+  const fx = lab(t);
+  const RUTA = `${MACHINE_PATH}guion.sh`;
+  // main ya publica un archivo de prueba con una ruta de ejemplo
+  git(fx.work, ['checkout', '--quiet', 'main']);
+  commitHere(fx, { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\n` }, 'ejemplo en main');
+  git(fx.work, ['push', '--quiet', 'origin', 'main']);
+  // el caso de #2101: cambiar otra línea del archivo pasa
+  commitOn(fx, 'otra-linea', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 2;\n` });
+  assertPassed(guard(fx, branchLine(fx, 'otra-linea')), 'cambiar otra línea de un archivo que ya tenía la ruta');
+  // una ruta nueva en ese archivo frena, también si es el mismo texto otra vez
+  commitOn(fx, 'otra-ruta', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst b = '${MACHINE_PATH}otro.sh';\n` });
+  assertBlocked(fx, guard(fx, branchLine(fx, 'otra-ruta')), { category: 'ruta-de-maquina', place: /x\.test\.js:2/, secret: [MACHINE_PATH] });
+  commitOn(fx, 'la-misma-dos-veces', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst b = '${RUTA}';\n` });
+  assertBlocked(fx, guard(fx, branchLine(fx, 'la-misma-dos-veces')), { category: 'ruta-de-maquina', secret: [MACHINE_PATH] });
+  // un archivo nuevo entero frena
+  commitOn(fx, 'archivo-nuevo', { 'scripts/tests/y.test.js': `const casa = '${RUTA}';\n` });
+  assertBlocked(fx, guard(fx, branchLine(fx, 'archivo-nuevo')), { category: 'ruta-de-maquina', place: /y\.test\.js:1/, secret: [MACHINE_PATH] });
+  // una que entra en un commit y sale en el siguiente: el primero se mira solo y frena
+  commitOn(fx, 'entra-y-sale', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst b = '${MACHINE_PATH}otro.sh';\n` });
+  commitHere(fx, { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 3;\n` }, 'la saca');
+  assertBlocked(fx, guard(fx, branchLine(fx, 'entra-y-sale')), { category: 'ruta-de-maquina', secret: [MACHINE_PATH] });
+  // con espacios en la ruta: el archivo nuevo frena y el cambio de otra línea pasa
+  commitOn(fx, 'con-espacio', { 'scripts/tests/con espacio.test.js': `const casa = '${RUTA}';\n`, 'scripts/tests/otro y.test.js': 'nada\n' });
+  assertBlocked(fx, guard(fx, branchLine(fx, 'con-espacio')), { category: 'ruta-de-maquina', secret: [MACHINE_PATH] });
+  git(fx.work, ['checkout', '--quiet', 'main']);
+  commitHere(fx, { 'scripts/tests/con espacio.test.js': `const casa = '${RUTA}';\nconst a = 1;\n` }, 'otro ejemplo en main');
+  git(fx.work, ['push', '--quiet', 'origin', 'main']);
+  commitOn(fx, 'con-espacio-otra-linea', { 'scripts/tests/con espacio.test.js': `const casa = '${RUTA}';\nconst a = 2;\n` });
+  assertPassed(guard(fx, branchLine(fx, 'con-espacio-otra-linea')), 'con espacios: cambiar otra línea');
+  // un secreto no se descuenta: llega enmascarado, y otro distinto con las mismas primeras letras pasaría
+  const OTRO = `gh${'p'}_${'z9Y8'.repeat(9)}`;
+  git(fx.work, ['checkout', '--quiet', 'main']);
+  commitHere(fx, { 'scripts/s.js': `const t = '${TOKEN}';\n` }, 'un secreto en main');
+  git(fx.work, ['push', '--quiet', 'origin', 'main']);
+  commitOn(fx, 'otro-secreto', { 'scripts/s.js': `const t = '${TOKEN}';\nconst u = '${OTRO}';\n` });
+  assertBlocked(fx, guard(fx, branchLine(fx, 'otro-secreto')), { category: 'secreto', secret: [OTRO] });
+});
+
+// T92 LaVersionAnteriorSoloSiHaceFalta_ElRenglonNuevo_OtroTexto_YUnMerge
+// La versión anterior de un archivo se lee sólo si el archivo trae hallazgos: cada lectura corre el detector otra vez,
+// contra el tope de tiempo. Se descuenta primero el hallazgo cuyo renglón ya estaba igual, para que el aviso señale el
+// renglón nuevo. Un texto distinto de la misma regla no se descuenta. En un merge cuenta lo que ya traía cualquiera de
+// los padres.
+// 🔴 Falla con: leer la versión anterior de todos los archivos, señalar el renglón viejo, sacar el texto de la clave, o
+//    no mirar los dos padres de un merge.
+test('T92 LaVersionAnteriorSoloSiHaceFalta_ElRenglonNuevo_OtroTexto_YUnMerge', (t) => {
+  const fx = lab(t);
+  const RUTA = `${MACHINE_PATH}guion.sh`;
+  const OTRA = ['', 'Users', 'otro', 'proyecto', 'x.sh'].join('/');
+  git(fx.work, ['checkout', '--quiet', 'main']);
+  commitHere(fx, { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\n`, 'scripts/limpio.js': 'const a = 1;\n' }, 'ejemplo en main');
+  git(fx.work, ['push', '--quiet', 'origin', 'main']);
+  // un archivo sin hallazgos no lee su versión anterior; uno con hallazgos, sí
+  commitOn(fx, 'limpio', { 'scripts/limpio.js': 'const a = 2;\n' });
+  const limpio = guard(fx, branchLine(fx, 'limpio'));
+  assertPassed(limpio, 'un archivo limpio');
+  assert.strictEqual(limpio.json.looked.previous, 0, `leyó versiones anteriores sin hallazgos: ${limpio.all}`);
+  commitOn(fx, 'con-ruta', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 2;\n` });
+  const conRuta = guard(fx, branchLine(fx, 'con-ruta'));
+  assertPassed(conRuta, 'el archivo que ya tenía la ruta');
+  assert.strictEqual(conRuta.json.looked.previous, 1, conRuta.all);
+  // la ruta nueva arriba de la vieja: el aviso señala el renglón nuevo
+  commitOn(fx, 'arriba', { 'scripts/tests/x.test.js': `const b = '${MACHINE_PATH}otro.sh';\nconst casa = '${RUTA}';\nconst a = 1;\n` });
+  const arriba = guard(fx, branchLine(fx, 'arriba'));
+  assertBlocked(fx, arriba, { category: 'ruta-de-maquina', place: /x\.test\.js:1 /, secret: [MACHINE_PATH] });
+  assert.ok(!arriba.json.findings.some((f) => /x\.test\.js:2 /.test(f.place)), `señaló el renglón viejo: ${arriba.all}`);
+  // otro texto de la misma regla en lugar del viejo: misma cantidad, pero no es lo que ya estaba
+  commitOn(fx, 'otro-texto', { 'scripts/tests/x.test.js': `const casa = '${OTRA}';\nconst a = 1;\n` });
+  assertBlocked(fx, guard(fx, branchLine(fx, 'otro-texto')), { category: 'ruta-de-maquina', secret: [OTRA] });
+  // un merge con dos padres: lo que traen los padres no es del merge; lo que agrega la resolución, sí
+  commitOn(fx, 'lado-a', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\nconst lado = 'a';\n` });
+  commitOn(fx, 'lado-b', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\nconst lado = 'b';\n` });
+  git(fx.work, ['merge', '--quiet', '--no-ff', '--no-commit', 'lado-a'], { tolerate: true });
+  write(fx.work, 'scripts/tests/x.test.js', `const casa = '${RUTA}';\nconst a = 1;\nconst lado = 'ab';\n`);
+  git(fx.work, ['add', '-A']);
+  git(fx.work, ['commit', '--quiet', '-m', 'merge que resuelve sin agregar']);
+  assertPassed(guard(fx, branchLine(fx, 'lado-b')), 'el merge que conserva la ruta de los dos padres');
+  commitOn(fx, 'lado-c', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\nconst lado = 'c';\n` });
+  git(fx.work, ['merge', '--quiet', '--no-ff', '--no-commit', 'lado-a'], { tolerate: true });
+  write(fx.work, 'scripts/tests/x.test.js', `const casa = '${RUTA}';\nconst a = 1;\nconst lado = '${OTRA}';\n`);
+  git(fx.work, ['add', '-A']);
+  git(fx.work, ['commit', '--quiet', '-m', 'merge que agrega una ruta']);
+  assertBlocked(fx, guard(fx, branchLine(fx, 'lado-c')), { category: 'ruta-de-maquina', secret: [OTRA] });
+  // la ruta que trae sólo el segundo padre (ya publicado) no es del merge; la misma ruta una vez más, sí
+  commitOn(fx, 'segundo', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\nconst lado = '${OTRA}';\n` });
+  git(fx.work, ['push', '--quiet', 'origin', 'segundo']);
+  commitOn(fx, 'primero', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\nconst lado = 'p';\n` });
+  git(fx.work, ['merge', '--quiet', '--no-ff', '--no-commit', 'segundo'], { tolerate: true });
+  write(fx.work, 'scripts/tests/x.test.js', `const casa = '${RUTA}';\nconst a = 1;\nconst lado = '${OTRA}'; // p\n`);
+  git(fx.work, ['add', '-A']);
+  git(fx.work, ['commit', '--quiet', '-m', 'merge que conserva la ruta del segundo padre']);
+  assertPassed(guard(fx, branchLine(fx, 'primero')), 'la ruta que trae sólo el segundo padre');
+  commitOn(fx, 'repite', { 'scripts/tests/x.test.js': `const casa = '${RUTA}';\nconst a = 1;\nconst lado = 'r';\n` });
+  git(fx.work, ['merge', '--quiet', '--no-ff', '--no-commit', 'segundo'], { tolerate: true });
+  write(fx.work, 'scripts/tests/x.test.js', `const casa = '${RUTA}';\nconst a = 1;\nconst lado = '${OTRA}';\nconst otra = '${OTRA}';\n`);
+  git(fx.work, ['add', '-A']);
+  git(fx.work, ['commit', '--quiet', '-m', 'merge que repite la ruta']);
+  assertBlocked(fx, guard(fx, branchLine(fx, 'repite')), { category: 'ruta-de-maquina', secret: [OTRA] });
+  // un secreto no se descuenta nunca, aunque el archivo traiga otro hallazgo que sí: otro token que empieza igual frena
+  const OTRO_TOKEN = `gh${'p'}_${'q7W6'.repeat(9)}`;
+  git(fx.work, ['checkout', '--quiet', 'main']);
+  commitHere(fx, { 'scripts/tests/mixto.test.js': `const casa = '${RUTA}';\nconst t = '${TOKEN}';\n` }, 'una ruta y un secreto en main');
+  git(fx.work, ['push', '--quiet', 'origin', 'main']);
+  commitOn(fx, 'cambia-token', { 'scripts/tests/mixto.test.js': `const casa = '${RUTA}';\nconst t = '${OTRO_TOKEN}';\n` });
+  assertBlocked(fx, guard(fx, branchLine(fx, 'cambia-token')), { category: 'secreto', secret: [OTRO_TOKEN] });
+});

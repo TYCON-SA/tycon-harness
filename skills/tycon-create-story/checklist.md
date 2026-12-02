@@ -21,9 +21,9 @@ You are an independent quality validator in a **FRESH CONTEXT**. Your mission is
 
 You must thoroughly analyze **ALL artifacts** to extract critical context - do NOT be lazy or skim! This is the most important quality control function in the entire development process!
 
-### **🔬 UTILIZE SUBPROCESSES AND SUBAGENTS:**
+### **🔬 SUBAGENTS ONLY WITH A REASON:**
 
-Use research subagents, subprocesses, or parallel processing if available to thoroughly analyze different artifacts **simultaneously and thoroughly**. Leave no stone unturned!
+Read the artifacts in the main thread. A research subagent goes only with one of the three reasons of `guides/workflow-orchestration.md` §2.2, and its prompt starts with `Motivo: …`: each one costs tens of thousands of tokens before it reads anything. Thorough still means **all** artifacts: leave no stone unturned.
 
 ### **🎯 COMPETITIVE EXCELLENCE:**
 

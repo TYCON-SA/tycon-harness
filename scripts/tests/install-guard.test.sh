@@ -14,6 +14,8 @@
 #   T32 — en una máquina con una versión BAJADA, el aviso de arranque juzga el freno contra esa versión y contra la
 #         constancia que deja el instalador, no contra el clon que la máquina mantiene: recién instalado es «al día»,
 #         tras una versión nueva «quedó viejo», y una biblioteca retocada en /opt sigue siendo «alguien lo cambió».
+#   Guard_NoLegacyConfig_WritesConfigFile — la organización no se busca en tycon.json de la carpeta de Claude Code, y
+#         places.json anota en config_file la configuración que lee el freno instalado.
 #   T34 — con el permiso guardado vencido y el repo público, el instalador sigue sin él y lo dice.
 #   T33 — el freno usa SÓLO el intérprete de root (/opt/tycon/bin/node): si falta, tiene otro dueño
 #         o su huella no coincide, un comando que nombra una base sale 2 (y uno que no, pasa). Si el freno no
@@ -146,8 +148,11 @@ else
   cp "$AQUI/scripts/hooks/prod-access-guard.js" "$RAIZ/opt/tycon/hooks/"
   cp "$(command -v node)" "$RAIZ/opt/tycon/bin/node"
   printf '{"/opt/tycon/bin/node":"0000000000000000000000000000000000000000000000000000000000000000"}' > "$RAIZ/opt/tycon/huellas.json"
-  printf '%s' "$payload_base" | HOME="$TMP/casa-33" TYCON_PROD_ROOT="$RAIZ" bash "$SHIM" >/dev/null 2>&1
-  [ $? -eq 2 ] && ok "T33c · con la huella del intérprete cambiada, sale 2" || no "T33c · huella distinta y el shim ejecutó igual"
+  # con el motivo de la huella: sin él, un lanzador que no compara la huella ejecuta este freno sin sus bibliotecas, que
+  # se cae, y sale 2 igual. Con el freno instalado (/opt/tycon) el lanzador ignora la raíz de prueba y frena el de verdad:
+  # ahí el motivo no se puede pedir y queda la salida 2 sola; lo mide entero la CI, sin el freno instalado
+  printf '%s' "$payload_base" | HOME="$TMP/casa-33" TYCON_PROD_ROOT="$RAIZ" bash "$SHIM" >/dev/null 2>"$TMP/err-33c"
+  [ $? -eq 2 ] && { [ -d /opt/tycon ] || grep -q "no coincide con su huella" "$TMP/err-33c"; } && ok "T33c · con la huella del intérprete cambiada, sale 2" || no "T33c · huella distinta y el shim ejecutó igual — err: $(head -c 160 "$TMP/err-33c")"
 fi
 
 # 🔴 CONTROL POSITIVO (su ausencia tapa un defecto real):
@@ -205,6 +210,16 @@ SALIDA_F="$(node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[
   "$AQUI/scripts/production/managed-settings.tycon-production.json.template" 2>/dev/null)"
 if [ "$SALIDA_F" = "block - -" ]; then ok "T6 ManagedTemplate_ConsoleHookBlocksOnFailure · sólo el gancho de consola lleva onFailure"
 else no "T6 ManagedTemplate_ConsoleHookBlocksOnFailure · onFailure quedó así (consola, arranque, cierre): «${SALIDA_F}»"; fi
+
+# T33r · las reglas de archivos de la plantilla son todas de edición (A339). Claude Code no aplica una regla `Write(…)`
+# sobre una ruta: la de edición ya cubre crear y escribir. Y los dos archivos del cortafuegos siguen cuidados.
+# 🔴 Falla con: `Write(//**/…/production-firewall.json)` en la lista, una regla que Claude Code ignora.
+REGLAS_R="$(node -e 'const t=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const a=(t.permissions||{}).ask||[];
+  const malas=a.filter((r)=>!/^(Edit|Bash)\(/.test(r)); const fw=a.filter((r)=>/^Edit\(.*production-firewall\.json\)$/.test(r)).length;
+  console.log(malas.length ? "malas:" + malas.join(",") : "fw:" + fw)' \
+  "$AQUI/scripts/production/managed-settings.tycon-production.json.template" 2>/dev/null)"
+if [ "$REGLAS_R" = "fw:2" ]; then ok "T33r ManagedTemplate_FileRulesAreEdit · las reglas de archivos son Edit(…) y el cortafuegos sigue cuidado en sus dos lugares"
+else no "T33r ManagedTemplate_FileRulesAreEdit · reglas de la plantilla: «${REGLAS_R}»"; fi
 
 # T33q · la guía dice qué pasa cuando el freno no contesta a tiempo, y hasta dónde llega el corte de Claude Code.
 GUIA_Q="$AQUI/guides/production-with-permission.md"
@@ -385,6 +400,28 @@ if [ -f "$SHIM" ]; then
   done
 fi
 
+# T33v · la puerta que no coincide con la huella que dejó el instalador frena su forma canónica. La raíz falsa lleva la
+# puerta y su huellas.json; el freno corre desde el repo, con su costura de raíz (sólo existe sin /opt/tycon).
+# El pedido va en primer plano con su tope de 5 minutos, como lo pide el freno: sin él frena por el tope y no por la huella.
+# 🔴 Falla con: la comparación de la huella de la puerta que deja pasar una puerta cambiada.
+if [ -d /opt/tycon ]; then
+  echo "⏭ instalar-freno: NO MEDIDO — T33v (la puerta alterada): con el freno instalado, el freno ignora la raíz de prueba; lo mide la CI. No es un verde."
+else
+  RV="$TMP/sys-puerta"; CASA_V="$TMP/casa-33v"; REPOS_V="$TMP/repos-33v"; rm -rf "$RV" "$CASA_V" "$REPOS_V"
+  mkdir -p "$RV/opt/tycon/bin" "$CASA_V/.claude/shell-snapshots" "$CASA_V/.claude/.tycon-pipeline" "$REPOS_V"
+  printf '#!/bin/bash\necho puerta\n' > "$RV/opt/tycon/bin/tycon-prod-sql"
+  printf '# Snapshot file\n\n# Functions\n\n# Shell Options\n# Aliases\n\n# Check for rg availability\n' > "$CASA_V/.claude/shell-snapshots/snapshot-zsh-$(date +%s)000-aaaaaa.sh"
+  huella_puerta(){ printf '{"/opt/tycon/bin/tycon-prod-sql":"%s"}' "$1" > "$RV/opt/tycon/huellas.json"; }
+  puerta_v(){ printf '%s' '{"tool_name":"Bash","tool_input":{"command":"/opt/tycon/bin/tycon-prod-sql acme-sql.database.windows.net '"'"'select 1'"'"'","timeout":300000}}' \
+    | env HOME="$CASA_V" TYCON_PROD_ROOT="$RV" TYCON_REPOS_ROOT="$REPOS_V" TYCON_PROD_SESSION_SINCE=0 node "$AQUI/scripts/hooks/prod-access-guard.js" >/dev/null 2>"$TMP/v-err"; echo $?; }
+  huella_puerta "$(shasum -a 256 "$RV/opt/tycon/bin/tycon-prod-sql" | cut -d' ' -f1)"
+  rc1="$(puerta_v)"
+  echo 'echo cambiada' >> "$RV/opt/tycon/bin/tycon-prod-sql"
+  rc2="$(puerta_v)"
+  if [ "$rc1" = 0 ] && [ "$rc2" = 2 ] && grep -q "huella" "$TMP/v-err"; then ok "T33v · la puerta con su huella pasa, y la puerta cambiada frena por la huella"
+  else no "T33v · la puerta con su huella salió $rc1 (esperaba 0) y la cambiada $rc2 (esperaba 2 por la huella) — err: $(head -c 160 "$TMP/v-err")"; fi
+fi
+
 # T33g · esta suite no escribe NADA en la casa real. Se mira el registro del freno de la
 # casa de verdad antes y después del bloque de arriba: si crece, algún caso perdió su `HOME=` y está
 # fabricando bloqueos que el tablero después cuenta como reales. Sin el `HOME=`, la suite suma ~10 líneas por corrida.
@@ -396,6 +433,12 @@ fi
 }
 
 # ── T19 · el instalador ───────────────────────────────────────────────────────────────────────
+# doble del intérprete que copian las instalaciones de prueba (TYCON_PROD_NODE_LOCAL=1, con $TMP/bin primero): dos
+# renglones que ejecutan el node de esta máquina. El instalador lo copia, le saca la huella y los datos, y el ensayo y la
+# puerta lo ejecutan, igual que al binario; pero no copia, compara ni lee entero un node de ~120 MB en cada una de las
+# ~50 instalaciones de la suite (el de la CI es así). Lo que pide el binario de verdad copiado (T31, T33) no pasa por acá.
+doble_node(){ [ -x "$TMP/bin/node" ] && return 0; mkdir -p "$TMP/bin"
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$(node -e 'process.stdout.write(process.execPath)')" > "$TMP/bin/node"; chmod +x "$TMP/bin/node"; }
 if [ ! -f "$INSTALADOR" ]; then
   no "T19 · el instalador no existe todavía ($INSTALADOR)"
 else
@@ -411,7 +454,8 @@ SH
 #!/usr/bin/env bash
 echo "doble de sqlcmd para T19"; exit 0
 SH
-          chmod +x "$TMP/bin/sqlcmd"; }
+          chmod +x "$TMP/bin/sqlcmd"
+          doble_node; }
   prep
   # ── de qué clon instala T19 ──────────────────────────────────────────────────────
   # El instalador exige que el `origin` del arnés sea el https de Azure DevOps del equipo y que haya una organización
@@ -484,7 +528,7 @@ SH
   FUNC824="$(awk '/^nodo_de_pruebas\(\)\{/{print} /^lugar_instalado\(\)\{/{on=1} on{print} on&&/^\}$/{exit}' "$INSTALADOR")"
   R824="$TMP/sys-824f"; C824="$TMP/casa-824f"; rm -rf "$R824" "$C824"; mkdir -p "$R824/opt/tycon/setup/harness" "$C824"
   cp "$AQUI/scripts/production/guard-libs/setup/harness/tycon-home.js" "$R824/opt/tycon/setup/harness/"
-  lugar824(){ ( SIN_SUDO=1; TYCON_PROD_ROOT="$R824"; TYCON_PROD_NODE_LOCAL=1; eval "$FUNC824"; lugar_instalado "$C824" "$1" ) 2>"$TMP/824f-err"; }
+  lugar824(){ ( SIN_SUDO=1; TYCON_PROD_ROOT="$R824"; TYCON_PROD_NODE_LOCAL=1; eval "$FUNC824"; NODO_PRUEBAS="$(nodo_de_pruebas)"; lugar_instalado "$C824" "$1" ) 2>"$TMP/824f-err"; }
   e824="$(node -e 'console.log(require(process.argv[1]).legacyStateDir(process.argv[2]))' "$AQUI/scripts/setup/harness/tycon-home.js" "$C824")"
   [ "$(lugar824 legacy_state_dir)" = "$e824" ] && ok "T824f · un freno de antes de places.json: le pregunta a su tycon-home.js" \
     || no "T824f · el respaldo de node no dio «${e824}»: $(head -c 200 "$TMP/824f-err")"
@@ -573,7 +617,7 @@ SH
     inst6 0 >"$TMP/o6" 2>&1; rc=$?   # sin persona: con el mismo origen no hay nada que confirmar (una actualización no pregunta)
     if [ "$rc" -eq 0 ] && [ "$(shasum "$FIJADO6" | cut -d' ' -f1)" = "$antes6" ]; then ok "T19l · la segunda instalación con el mismo origen no pregunta nada ni re-escribe lo fijado"
     else no "T19l · mismo origen: preguntó, falló o re-escribió lo fijado (rc=$rc): $(tail -1 "$TMP/o6")"; fi
-    ( cd "$FALSO" && git remote set-url origin "https://dos@dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" )
+    ( rm -rf "$FALSO/.git" && cd "$FALSO" && git init -q . && git remote add origin "https://dos@dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1
     inst6 1 >"$TMP/o6" 2>&1; rc=$?
     if [ "$rc" -ne 0 ] && grep -q "NO es el que se instaló" "$TMP/o6" && grep -q "uno@" "$TMP/o6" && grep -q "dos@" "$TMP/o6"; then ok "T19l · el remoto cambió (misma organización): se niega y nombra el fijado y el nuevo"
     else no "T19l · con el remoto cambiado instaló igual o no lo dijo (rc=$rc): $(tail -1 "$TMP/o6")"; fi
@@ -606,11 +650,11 @@ SH
 
     # T19o · el host del remoto se compara ENTERO: un remoto ajeno que sólo lleva «dev.azure.com/<org>» adentro de la ruta
     #        no es el del equipo (un glob `*dev.azure.com/` lo dejaría pasar)
-    ( cd "$FALSO" && git remote set-url origin "https://ajeno.example/dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" )
+    ( rm -rf "$FALSO/.git" && cd "$FALSO" && git init -q . && git remote add origin "https://ajeno.example/dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1
     inst6 1 --change-origin >"$TMP/o6" 2>&1; rc=$?
     if [ "$rc" -ne 0 ] && grep -q "no es el del equipo" "$TMP/o6"; then ok "T19o · un remoto ajeno con «dev.azure.com/<org>» adentro de la ruta se rechaza: el host se compara entero"
     else no "T19o · remoto ajeno con el host adentro de la ruta pasó (rc=$rc): $(tail -1 "$TMP/o6")"; fi
-    ( cd "$FALSO" && git remote set-url origin "http://dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" )
+    ( rm -rf "$FALSO/.git" && cd "$FALSO" && git init -q . && git remote add origin "http://dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1
     inst6 1 --change-origin >"$TMP/o6" 2>&1; rc=$?
     if [ "$rc" -ne 0 ] && grep -q "no es https" "$TMP/o6"; then ok "T19o · un remoto por http (sin s) se rechaza"
     else no "T19o · remoto por http pasó (rc=$rc): $(tail -1 "$TMP/o6")"; fi
@@ -619,7 +663,7 @@ SH
     #        (con perfil) lo EXIGE —sin él la copia de /opt leería sólo los nombres nuevos, callada—; la copia pública no
     #        lo lleva a propósito (nace con los nombres nuevos y legacy-names.js sin mapa es paso directo), así que sin
     #        perfil y sin mapa instala igual y no deja ningún mapa en /opt
-    ( cd "$FALSO" && git remote set-url origin "https://uno@dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" )
+    ( rm -rf "$FALSO/.git" && cd "$FALSO" && git init -q . && git remote add origin "https://uno@dev.azure.com/${ORG_REAL}/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1
     MAPA_REL="scripts/lib/renames.json"
     rm -f "$FALSO/$MAPA_REL"
     rm -rf "$TMP/sys6/opt/tycon"; mkdir -p "$TMP/sys6/opt"
@@ -657,6 +701,66 @@ if [ -f "$INSTALADOR" ] && [ -n "${HARNESS_T19:-}" ] && [ "$HARNESS_T19" = "$TMP
   done
   rm -f "$HARNESS_T19/team-profile.json" "$HARNESS_T19/perfil-equipo.json"
   [ "$MAPA_Q" = 1 ] && rm -f "$HARNESS_T19/scripts/lib/renames.json"
+fi
+
+# ── Guard_NoLegacyConfig_WritesConfigFile · la organización sin la configuración vieja, y config_file al lado del freno ──
+# La organización se busca en las variables, en ~/.tycon/config.json de la persona y en el perfil del equipo, nunca en
+# tycon.json de la carpeta de Claude Code. Y places.json anota la configuración que lee el freno instalado: el retiro
+# de tycon.json reconoce un freno nuevo por esa clave. Corre con su propio clon de laboratorio (sin perfil del equipo,
+# así ninguna organización llega por ahí) y una casa de laboratorio explícita: sin ella, en --no-sudo no se lee ninguna
+# casa, y «no la busca en el archivo viejo» no se distinguiría de «no leyó nada».
+if [ -f "$INSTALADOR" ] && [ -x "$TMP/bin/sudo" ]; then
+  ARNES9="$TMP/harness-9"; ORG9="https://dev.azure.com/lab-org"
+  rm -rf "$ARNES9"; mkdir -p "$ARNES9"
+  for f in $(sed -n '/^ARCHIVOS=(/,/^)/p' "$INSTALADOR" | grep '^  scripts/') scripts/lib/renames.json; do
+    [ -f "$AQUI/$f" ] || continue
+    mkdir -p "$ARNES9/$(dirname "$f")"; cp "$AQUI/$f" "$ARNES9/$f"
+  done
+  ( cd "$ARNES9" && git init -q . && git remote add origin "https://dev.azure.com/lab-org/tycon-claude-guides/_git/tycon-claude-guides" ) >/dev/null 2>&1
+  inst9(){ # $1 = la casa · $2 = la raíz · resto: variables extra · deja la salida en $TMP/inst-9
+    local casa="$1" raiz="$2"; shift 2
+    rm -rf "$raiz"; mkdir -p "$raiz/Library/Application Support/ClaudeCode" "$raiz/opt"
+    if [ -n "${PREVIO9:-}" ]; then mkdir -p "$raiz/opt/tycon"; printf '%s' "$PREVIO9" > "$raiz/opt/tycon/places.json"; fi
+    env -u TYCON_ADO_ORG -u ADO_ORG "$@" HOME="$casa" TYCON_PROD_TEST_HOME="$casa" PATH="$TMP/bin:$PATH" TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 TYCON_PROD_ROOT="$raiz" TYCON_PROD_HARNESS="$ARNES9" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo >"$TMP/inst-9" 2>&1
+  }
+  clave9(){ node -e 'try { const d=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); process.stdout.write(String(d[process.argv[2]])); } catch (_) {}' "$1" "$2"; }
+  # (a) casa mudada con la organización sólo en la configuración vieja; la raíz trae los lugares de un freno de antes
+  # (claude_dir en la casa), así un instalador que todavía la buscara la encontraría
+  CASA9="$TMP/casa-9a"; rm -rf "$CASA9"; mkdir -p "$CASA9/.tycon/state" "$CASA9/.claude"
+  printf '{ "ado": { "org": "%s" } }\n' "$ORG9" > "$CASA9/.claude/tycon.json"
+  PREVIO9="{\"home\":\"$CASA9\",\"claude_dir\":\"$CASA9/.claude\",\"legacy_state_dir\":\"$CASA9/.claude/.tycon-pipeline\"}"
+  inst9 "$CASA9" "$TMP/sys9a"; rc9=$?; PREVIO9=""
+  if [ "$rc9" = 1 ] && grep -q "sin organización de Azure DevOps configurada" "$TMP/inst-9" && ! grep -q "configuración vieja" "$TMP/inst-9" \
+     && [ ! -e "$TMP/sys9a/opt/tycon/production/trusted-origin.json" ]; then
+    ok "Guard_NoLegacyConfig_WritesConfigFile · con la organización sólo en tycon.json de la carpeta de Claude Code, no la toma, lo dice y no instala @story-8.24 @ac-9"
+  else no "Guard_NoLegacyConfig_WritesConfigFile · organización sólo en el archivo viejo: rc=$rc9 · $(tail -2 "$TMP/inst-9" | tr '\n' ' ') @story-8.24 @ac-9"; fi
+  # (b) la misma casa con la organización en ~/.tycon/config.json: instala y anota config_file junto con las de antes
+  printf '{ "ado": { "org": "%s" } }\n' "$ORG9" > "$CASA9/.tycon/config.json"
+  inst9 "$CASA9" "$TMP/sys9b"; rc9=$?
+  P9="$TMP/sys9b/opt/tycon/places.json"
+  if [ "$rc9" = 0 ] && [ "$(clave9 "$P9" config_file)" = "$CASA9/.tycon/config.json" ] \
+     && [ "$(clave9 "$P9" home)" = "$CASA9" ] && [ "$(clave9 "$P9" claude_dir)" = "$CASA9/.claude" ] \
+     && [ "$(clave9 "$P9" legacy_state_dir)" = "$CASA9/.claude/.tycon-pipeline" ] \
+     && [ -n "$(clave9 "$P9" place)" ] && [ "$(clave9 "$P9" place)" != undefined ] \
+     && [ -n "$(clave9 "$P9" legacy_place)" ] && [ "$(clave9 "$P9" legacy_place)" != undefined ]; then
+    ok "Guard_NoLegacyConfig_WritesConfigFile · casa mudada: la organización sale de ~/.tycon/config.json y places.json trae config_file con las cinco de antes @story-8.24 @ac-9"
+  else no "Guard_NoLegacyConfig_WritesConfigFile · casa mudada: rc=$rc9 · places.json «$(tr '\n' ' ' < "$P9" 2>/dev/null)» · $(tail -2 "$TMP/inst-9" | tr '\n' ' ') @story-8.24 @ac-9"; fi
+  # (c) casa sin mudar, la organización por la variable: anota la configuración de siempre, que su freno sigue leyendo
+  CASA9C="$TMP/casa-9c"; rm -rf "$CASA9C"; mkdir -p "$CASA9C/.claude"
+  inst9 "$CASA9C" "$TMP/sys9c" TYCON_ADO_ORG="$ORG9"; rc9=$?
+  if [ "$rc9" = 0 ] && [ "$(clave9 "$TMP/sys9c/opt/tycon/places.json" config_file)" = "$CASA9C/.claude/tycon.json" ]; then
+    ok "Guard_NoLegacyConfig_WritesConfigFile · casa sin mudar: places.json anota la configuración de siempre @story-8.24 @ac-9"
+  else no "Guard_NoLegacyConfig_WritesConfigFile · casa sin mudar: rc=$rc9 · config_file «$(clave9 "$TMP/sys9c/opt/tycon/places.json" config_file)» · $(tail -2 "$TMP/inst-9" | tr '\n' ' ') @story-8.24 @ac-9"; fi
+elif [ -f "$INSTALADOR" ]; then
+  # sin el doble de sudo que arma T19 no se puede instalar: no se saltea callado
+  no "Guard_NoLegacyConfig_WritesConfigFile · no corrió: falta el doble de sudo de T19 ($TMP/bin/sudo) @story-8.24 @ac-9"
+fi
+# (d) el renglón que arma los candidatos de la organización no nombra la configuración vieja
+if [ -f "$INSTALADOR" ]; then
+  ORG_LINEA9="$(grep -E '^ *ORG="\$\(/usr/bin/python3 -I -' "$INSTALADOR")"
+  if [ -n "$ORG_LINEA9" ] && ! printf '%s' "$ORG_LINEA9" | grep 'tycon\.json' >/dev/null; then
+    ok "Guard_NoLegacyConfig_WritesConfigFile · la búsqueda de la organización no recibe tycon.json como candidato @story-8.24 @ac-9"
+  else no "Guard_NoLegacyConfig_WritesConfigFile · la búsqueda de la organización: «${ORG_LINEA9:-no encontré el renglón}» @story-8.24 @ac-9"; fi
 fi
 
 # ── T19e-i · los demás casos del instalador ─────────────────────────────────────────────────
@@ -728,7 +832,29 @@ if [ -f "$INSTALADOR" ]; then
   # 🔴 «falla» sólo no alcanza. Con un clon cuyo remoto el instalador rechaza, esto daría verde por el motivo
   #    equivocado (moriría por el remoto, antes de buscar el cliente). Se instala desde el mismo clon que T19a —que sí
   #    llega a instalar— y se exige que el motivo sea el cliente de base.
+  # Sin TYCON_PROD_NODE_LOCAL el instalador baja el intérprete oficial antes de buscar el cliente. En el clon de
+  # laboratorio lo baja de un comprimido de juguete (file://) con su huella en node-official.json: el mismo camino
+  # (bajar, verificar la huella contra la lista, descomprimir, copiar) sin depender de nodejs.org ni bajar ~50 MB.
+  LISTA19I="$HARNESS_T19/scripts/production/node-official.json"; LISTA19I_BAK=""
+  if [ "$HARNESS_T19" = "$TMP/harness-t19" ] && [ -f "$LISTA19I" ]; then
+    LISTA19I_BAK="$TMP/node-official.19i"; cp "$LISTA19I" "$LISTA19I_BAK"
+    python3 - "$LISTA19I" "$TMP/dist-19i" <<'PY'
+import hashlib, io, json, os, sys, tarfile
+lista, dist = sys.argv[1], sys.argv[2]
+d = json.load(open(lista, encoding="utf-8"))
+os.makedirs(os.path.join(dist, d["version"]), exist_ok=True)
+for arch in ("darwin-arm64", "darwin-x64"):
+    tar = d["files"][arch]["tar"]; ruta = os.path.join(dist, d["version"], tar)
+    with tarfile.open(ruta, "w:gz") as t:
+        datos = b"#!/bin/sh\nexit 0\n"; i = tarfile.TarInfo(tar[: -len(".tar.gz")] + "/bin/node"); i.size = len(datos); i.mode = 0o755
+        t.addfile(i, io.BytesIO(datos))
+    d["files"][arch]["sha256"] = hashlib.sha256(open(ruta, "rb").read()).hexdigest()
+d["base_url"] = "file://" + dist + "/"
+json.dump(d, open(lista, "w", encoding="utf-8"), indent=2, ensure_ascii=False)
+PY
+  fi
   salida="$(TYCON_ADO_ORG="$ORG_T19" TYCON_PROD_TEST_PATH="$TMP/sinsql:/usr/bin:/bin" TYCON_PROD_ROOT="$TMP/sys4" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 bash "$INSTALADOR" --no-sudo 2>&1)"; rc=$?
+  [ -n "$LISTA19I_BAK" ] && mv -f "$LISTA19I_BAK" "$LISTA19I"
   if [ "$rc" != 0 ] && ! printf '%s' "$salida" | grep "✅" >/dev/null && printf '%s' "$salida" | grep -i "sqlcmd" >/dev/null; then ok "T19i · sin el cliente de base falla diciéndolo, y no termina en ✅"
   else no "T19i · sin sqlcmd terminó rc=$rc, dijo ✅ o no nombró al cliente: $(printf '%s' "$salida" | tail -1)"; fi
 fi
@@ -962,6 +1088,7 @@ if [ -f "$INSTALADOR" ]; then
   rm -rf "$CASA30" "$SYS30"; mkdir -p "$ARNES30" "$CASA30/.tycon/state" "$SYS30/Library/Application Support/ClaudeCode" "$SYS30/opt" "$TMP/bin"
   [ -x "$TMP/bin/sudo" ] || { printf '#!/usr/bin/env bash\nexec "$@"\n' > "$TMP/bin/sudo"; chmod +x "$TMP/bin/sudo"; }
   [ -x "$TMP/bin/sqlcmd" ] || { printf '#!/usr/bin/env bash\necho "doble de sqlcmd para T30"; exit 0\n' > "$TMP/bin/sqlcmd"; chmod +x "$TMP/bin/sqlcmd"; }
+  doble_node
   for f in $(sed -n '/^ARCHIVOS=(/,/^)/p' "$INSTALADOR" | grep '^  scripts/') scripts/lib/renames.json team-profile.json perfil-equipo.json scripts/lib/git-tree-hash.js; do
     [ -f "$AQUI/$f" ] || continue
     mkdir -p "$ARNES30/$(dirname "$f")"; cp "$AQUI/$f" "$ARNES30/$f"
@@ -1267,8 +1394,10 @@ json.dump(m, open(p, "w"), indent=1)' "$COMPARTIDA32/.tycon-release.json"
   if ! TYCON_GUARD_UPDATE_WAIT_S=2 instala30 && grep -q 'se está actualizando' "$TMP/inst-30"; then ok "T30n2 · con la actualización del arnés corriendo (su candado, de un proceso vivo): espera, y al vencer la espera frena y lo dice"
   else no "T30n2 · con el candado tomado: $(grep '⛔' "$TMP/inst-30" | head -1 | cut -c1-300)"; fi
   [ -d "$SYS30/opt/tycon" ] && no "T30n2 · …y además dejó algo en /opt/tycon" || ok "T30n2 · …sin dejar nada en /opt"
-  # (c4) el candado se suelta durante la espera: sigue e instala
-  ( sleep 3; rm -rf "$CANDADO30" ) &
+  # (c4) el candado se suelta durante la espera: sigue e instala. Se suelta cuando el instalador ya dijo que espera (con
+  # tope de 30 s), no a los 3 s fijos: así la suelta cae siempre dentro de la espera, sin esperar de más
+  : > "$TMP/inst-30"
+  ( for _ in $(seq 1 300); do grep -q 'espero a que termine' "$TMP/inst-30" 2>/dev/null && break; sleep 0.1; done; rm -rf "$CANDADO30" ) &
   if TYCON_GUARD_UPDATE_WAIT_S=30 instala30 && grep -q 'espero a que termine' "$TMP/inst-30"; then ok "T30o2 · la actualización del arnés termina durante la espera: el instalador esperó, siguió e instaló"
   else no "T30o2 · con el candado soltado durante la espera: $(grep -E '⛔|espero' "$TMP/inst-30" | head -2 | cut -c1-300)"; fi
   # (c4b) 🔴 el candado vive en el HOME y el instalador corre como root: un «pid» que es un enlace no se sigue (ni se
@@ -1466,8 +1595,8 @@ fs.writeFileSync(p, JSON.stringify(m, null, 1) + "\n");' "$ARNES30"
     cp "$MAPA_BAK30" "$SRC30/scripts/lib/renames.json"; G30 add -A >/dev/null; G30 commit -q -m "con el mapa y skills-dir" >/dev/null; G30 push -q -f "$BARE30" main >/dev/null 2>&1; ARBOL30="$(manifiesto30)"; estado30 "$ARBOL30"
   fi
   # (i) una máquina que no se mudó a ~/.tycon (el estado donde siempre) y nunca tuvo el freno: no hay un freno anterior
-  # que diga dónde queda ese estado, y el instalador no lo adivina. Frena diciendo qué hacer (decisión del dueño,
-  # 2026-11-26: las máquinas del equipo ya se mudaron)
+  # que diga dónde queda ese estado, y el instalador no lo adivina. Frena diciendo qué hacer: las máquinas del equipo ya
+  # se mudaron, y adivinar el estado podría instalar el freno mirando otra carpeta
   rm -rf "$SYS30/opt/tycon"; mkdir -p "$SYS30/opt" "$CASA30/.claude/.tycon-pipeline"; mv "$ESTADO30" "$CASA30/.claude/.tycon-pipeline/harness-state.json"
   # una máquina no mudada no tiene ~/.tycon/state: la carpeta se aparta entera (con lo que dejaron los casos de antes, que
   # rmdir no borraba y la hacían parecer mudada) y vuelve después
@@ -1718,6 +1847,37 @@ else
   if printf '%s' "$out41" | grep -- "tycon-prod-sql --$OLD_VERIFY41" >/dev/null && ! printf '%s' "$out41" | grep -- "--verify\." >/dev/null; then
     ok "RetireD_NoticeAndGuardOptionsRenamed · con una puerta de antes, el aviso nombra la opción que esa puerta entiende @story-8.15 @ac-15"
   else no "RetireD_NoticeAndGuardOptionsRenamed · puerta de antes: $(printf '%s' "$out41" | grep -i memoria | head -3 | tr '\n' ' ') @story-8.15 @ac-15"; fi
+fi
+
+# ── InstallFewProcesses: cuántos procesos lanza una instalación nueva ───────────────────────────────────────────────
+# La prueba corre el instalador decenas de veces, y en una máquina cargada cada python cuesta de 100 a 300 ms. Una
+# instalación nueva en una raíz vacía se cuenta con la trampa DEBUG de bash (cargada por BASH_ENV, también dentro de
+# funciones y de $(...)): sólo builtins, así que contar no suma procesos. Una máquina sin freno anterior no tiene lugares
+# viejos ni candado del arnés que mirar, el node de pruebas se resuelve una vez y la copia del arnés no lanza un dirname
+# por archivo.
+if [ -z "${HARNESS_T19:-}" ]; then
+  no "InstallFewProcesses · falta el arnés de T19 para instalar"
+else
+  CONTEO_PROC="$TMP/conteo-procesos"; : > "$CONTEO_PROC"
+  cat > "$TMP/conteo-procesos.bash" <<'SH'
+set -o functrace
+trap 'case "${BASH_SOURCE[0]:-}" in *install-guard.sh) printf "%s\n" "${BASH_COMMAND%% *}" >> "$CONTEO_PROC" ;; esac' DEBUG
+SH
+  rm -rf "$TMP/sys-procesos"; mkdir -p "$TMP/sys-procesos/Library/Application Support/ClaudeCode" "$TMP/sys-procesos/opt"
+  CONTEO_PROC="$CONTEO_PROC" BASH_ENV="$TMP/conteo-procesos.bash" PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" \
+    TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 \
+    TYCON_PROD_ROOT="$TMP/sys-procesos" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 \
+    bash "$INSTALADOR" --no-sudo > "$TMP/inst-procesos" 2>&1
+  rc_proc=$?
+  py_proc="$(grep -c '^/usr/bin/python3$' "$CONTEO_PROC")"
+  dn_proc="$(grep -c '^dirname$' "$CONTEO_PROC")"
+  if [ "$rc_proc" -ne 0 ]; then
+    no "InstallFewProcesses · la instalación contada falló (rc=$rc_proc): $(tail -1 "$TMP/inst-procesos")"
+  elif [ "$py_proc" -le 5 ] && [ "$dn_proc" -le 1 ]; then
+    ok "InstallFewProcesses · una instalación nueva lanza $py_proc python y $dn_proc dirname"
+  else
+    no "InstallFewProcesses · una instalación nueva lanza $py_proc python (tope 5) y $dn_proc dirname (tope 1)"
+  fi
 fi
 
 echo "— instalar-freno: $pasaron ok, $fallos fallos —"

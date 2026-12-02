@@ -120,7 +120,7 @@ function cambiarMain(r, archivos, { alClon = true } = {}) {
 const enRama = (r, rama, archivo) => g(r.bare, 'show', `${rama}:${archivo}`);
 
 async function conSitio(o = {}, fn) {
-  const { autoApply = false, ops: extraOps = {}, perfil: extraPerfil = {}, sinOps = false, sinPerfil = false, sinRepoPerfil = false, copia = false } = o;
+  const { autoApply = false, ops: extraOps = {}, perfil: extraPerfil = {}, sinOps = false, sinPerfil = false, sinRepoPerfil = false, copia = false, escrito = false } = o;
   let apiOps; let apiPerfil; let emisor; let h;
   try {
     apiOps = await arrancarGithubFalso({ owner: 'acme', repo: 'ops' });
@@ -131,7 +131,7 @@ async function conSitio(o = {}, fn) {
     const perfil = armarRepo('perfil', archivosPerfil(extraPerfil));
     apiOps.st.archivosDe = (p) => { try { return g(ops.bare, 'diff', '--name-only', `main...${p.head.ref}`).split('\n').filter(Boolean); } catch { return []; } };
     apiPerfil.st.archivosDe = (p) => { try { return g(perfil.bare, 'diff', '--name-only', `main...${p.head.ref}`).split('\n').filter(Boolean); } catch { return []; } };
-    const fuentes = H.fuentesFijas({ config: opsDoc });
+    const fuentes = H.fuentesFijas({ config: opsDoc, escrito });
     const escritura = { usado: 0 };
     // con la copia del contenedor, el sitio lee una foto sin git y escribe en un clon aparte
     const foto = copia ? (() => { const d = tmp('site-learn-foto-'); fs.cpSync(ops.clon, d, { recursive: true }); fs.rmSync(path.join(d, '.git'), { recursive: true, force: true }); return d; })() : null;
@@ -160,7 +160,7 @@ async function conSitio(o = {}, fn) {
     const enviar = async (cuerpo, { cookie = lead, token = tok, origin = 'http://127.0.0.1' } = {}) => h.pedir('/api/aprendizajes/enviar', { method: 'POST', cookie, body: JSON.stringify(cuerpo),
       headers: { ...(origin ? { origin } : {}), 'content-type': 'application/json', ...(token ? { 'x-site-token': token } : {}) } });
     const seccion = (texto) => (/<section id="aprendizajes"[\s\S]*<\/section>/.exec(texto) || [''])[0];
-    await fn({ h, apiOps, apiPerfil, ops, perfil, foto, lead, dev, tok, reloj, registro, rutas, pagina, modelo, enviar, seccion, escritura });
+    await fn({ h, apiOps, apiPerfil, ops, perfil, foto, lead, dev, tok, reloj, registro, rutas, pagina, modelo, enviar, seccion, escritura, fuentes });
   } finally {
     if (h) await h.cerrar();
     if (emisor) await emisor.cerrar();
@@ -211,6 +211,25 @@ test('T8 4.13-Tab_ListsPendingWithNumbersAndSuggestion @story-4.13 @ac-9 @ac-10 
     const s = seccion((await pagina()).texto);
     assert.ok(!s.includes(os.homedir()), 'la ruta de la casa no se muestra');
     assert.ok(!s.includes('abcdef123456'), 'la credencial no se muestra');
+  });
+});
+
+// A306: lo que se repitió en una sola persona va en su propio bloque, después de las del equipo, como «¿vale para todos?»
+// 🔴 Falla con: mezclarla con las del equipo, no preguntar si vale para todos, o contar máquinas donde la noche contó personas.
+test('A306d Tab_OnePersonListApart_AsksIfForEveryone', async () => {
+  const UNA = prop(H6, { veces: 4, maquinas: 2, personas: 1, alcance: 'persona', redaccion: REGLA('cuando se arma la imagen', 'usar la caché') });
+  await conSitio({ ops: { [`inbox/instincts/propuestas/${H6}.json`]: json(UNA) } }, async ({ pagina, modelo, seccion }) => {
+    const m = cuerpo(await modelo());
+    const p6 = m.pendientes.find((p) => p.huella === H6);
+    assert.deepStrictEqual([p6.alcance, p6.personas], ['persona', 1]);
+    assert.strictEqual(m.pendientes.find((p) => p.huella === H1).alcance, 'equipo', 'sin alcance (de antes) es del equipo');
+    assert.strictEqual(m.pendientes[m.pendientes.length - 1].huella, H6, 'las de una persona, al final');
+    const s = seccion((await pagina()).texto);
+    const bloque = s.indexOf('¿Vale para todos?');
+    assert.ok(bloque > 0, 'su bloque, con la pregunta');
+    assert.ok(s.indexOf('patron a000000003') < bloque && bloque < s.indexOf(`patron ${H6}`), 'después de las del equipo');
+    assert.match(s, /De 1 persona, 4 veces/, 'cuenta personas');
+    assert.match(s, /En 3 máquinas, 5 veces/, 'una de antes, sin personas, sigue contando máquinas');
   });
 });
 
@@ -555,6 +574,67 @@ test('T30 4.13-Send_AlreadyDecidedInMain_LeavesTheList @story-4.13 @ac-12 — un
 });
 
 // ── T18 el borrador para el arnés ─────────────────────────────────────────────────────────────────────────────────
+// ── A284 lo que el sitio escribe se ve en el momento ─────────────────────────────────────────────────────────────────
+const menuDe = async (h, cookie) => ((/<nav class="tabs"[\s\S]*?<\/nav>/.exec((await h.pedir('/', { cookie })).texto) || [''])[0]);
+
+test('T31 A284-Send_Applied_DecidedLeaveTheListAtOnce — aplicado, lo decidido sale de la lista y el número del menú baja sin esperar el refresco ni la copia', async () => {
+  for (const copia of [true, false]) {
+    await conSitio({ autoApply: true, copia, escrito: true }, async ({ h, lead, enviar, modelo, pagina, seccion, fuentes }) => {
+      const nombre = TX.t('es', 'pestana.aprendizajes');
+      assert.ok((await menuDe(h, lead)).includes(`${nombre} (3)`), 'arranca con tres');
+      const j = cuerpo(await enviar({ marca: MARCA(), decisiones: [{ huella: H1, accion: 'reject', motivo: 'No sirve para este repo' }, { huella: H3, accion: 'reject', motivo: 'Ya lo cubre el portón' }] }));
+      assert.strictEqual(j.codigo, 'aplicado', j.message);
+      // sin refresco: la carpeta que lee el sitio (la foto de la copia, o el clon) todavía es la de antes del envío
+      const m = cuerpo(await modelo());
+      assert.deepStrictEqual(m.pendientes.map((p) => p.huella), [H2], `copia ${copia}: sólo queda la que no se decidió`);
+      for (const hh of [H1, H3]) assert.ok(m.historial.some((x) => x.huella === hh), `copia ${copia}: ${hh} en el historial`);
+      assert.ok((await menuDe(h, lead)).includes(`${nombre} (1)`), `copia ${copia}: el menú baja a uno`);
+      const sec = seccion((await pagina()).texto);
+      for (const hh of [H1, H3]) { const carta = (new RegExp(`<article[^>]*data-huella="${hh}"[\\s\\S]*?</article>`).exec(sec) || [''])[0]; assert.ok(!carta.includes('data-accion='), `copia ${copia}: ${hh} ya no se decide`); }
+      assert.deepStrictEqual(fuentes.st.escritos.map((e) => e.repo), ['operaciones']);
+    });
+  }
+});
+
+test('T32 A284-Send_Opened_CardSaysWaitingForApprovalAtOnce — un pedido que espera aprobación lo dice la tarjeta en la lectura siguiente, sin esperar el minuto', async () => {
+  await conSitio({ escrito: true }, async ({ h, lead, enviar, modelo, fuentes }) => {
+    cuerpo(await modelo());
+    const j = cuerpo(await enviar({ marca: MARCA(), decisiones: [{ huella: H1, accion: 'reject', motivo: 'No sirve para este repo' }] }));
+    assert.strictEqual(j.ok, true, j.message);
+    assert.notStrictEqual(j.codigo, 'aplicado');
+    const m = cuerpo(await modelo());
+    const h1 = m.pendientes.find((p) => p.huella === H1);
+    assert.ok(h1 && h1.esperando && h1.esperando.enlace, 'H1 dice «Esperando aprobación» con su pedido');
+    assert.ok((await menuDe(h, lead)).includes(`${TX.t('es', 'pestana.aprendizajes')} (2)`), 'el menú ya no la cuenta');
+    assert.deepStrictEqual(fuentes.st.escritos, [], 'nada entró en main: no se pone nada');
+  });
+});
+
+test('T34 A284-Request_MergedLater_DecidedLeaveTheListAtOnce — el pedido que aprueba una persona: al verlo entrado, lo decidido sale de la lista sin esperar la copia', async () => {
+  await conSitio({ copia: true, escrito: true }, async ({ h, lead, enviar, modelo, apiOps, ops, reloj, fuentes }) => {
+    const j = cuerpo(await enviar({ marca: MARCA(), decisiones: [{ huella: H1, accion: 'reject', motivo: 'No sirve para este repo' }] }));
+    assert.strictEqual(j.ok, true, j.message);
+    assert.ok(cuerpo(await modelo()).pendientes.find((p) => p.huella === H1).esperando, 'espera aprobación');
+    // una persona lo aprueba en la plataforma: main pasa a la rama del pedido, y la copia de operaciones sigue en la de antes
+    const p = apiOps.st.pedidos[0];
+    g(ops.bare, 'update-ref', 'refs/heads/main', g(ops.bare, 'rev-parse', p.head.ref));
+    p.state = 'closed'; p.merged_at = '2026-11-16T12:30:00Z';
+    reloj.t += 61 * 1000;
+    const m = cuerpo(await modelo());
+    assert.deepStrictEqual(m.pendientes.map((x) => x.huella).sort(), [H2, H3], 'H1 ya no espera ni se decide');
+    assert.ok(m.historial.some((x) => x.huella === H1 && x.estado === 'rechazada'), 'H1 en el historial');
+    assert.ok((await menuDe(h, lead)).includes(`${TX.t('es', 'pestana.aprendizajes')} (2)`));
+    assert.deepStrictEqual(fuentes.st.escritos.map((e) => [e.repo, e.archivos.map((a) => a.archivo)]), [['operaciones', [`inbox/instincts/propuestas/${H1}.json`]]]);
+  });
+});
+
+test('T33 A284-Client_AfterSendReloadsAndKeepsTheMessage — el cliente vuelve a pedir la página tras un envío que salió y dice lo que contestó', () => {
+  const c = LEARN().CLIENTE;
+  assert.match(c, /location\.reload\(\)/, 'vuelve a pedir la página');
+  assert.match(c, /sessionStorage\.setItem\(GUARDA_AVISO/, 'guarda lo que dijo el envío');
+  assert.match(c, /sessionStorage\.getItem\(GUARDA_AVISO\)[\s\S]{0,120}sessionStorage\.removeItem\(GUARDA_AVISO\)/, 'y lo muestra una sola vez');
+});
+
 test('T18 4.13-Draft_ArtifactSuggestion_BuildsIssueDraft @story-4.13 @ac-17 — el borrador desde la forma de la propuesta, en una carpeta que se borra', () => {
   const L = LEARN();
   const base = tmp('site-learn-borrador-');

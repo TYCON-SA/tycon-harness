@@ -11,7 +11,8 @@ profile repo. A bad value falls back to the built-in only in its key, and it is 
 ## Delicate or routine
 
 A story is **delicate** if `pipeline.js risk-class` marks it so: it touches security, data, brakes, signatures, the
-installer, production, a migration, or declares `sensible:`. In doubt, delicate. The rest is **routine**.
+installer, production, a migration, code with threads, queues, locks or background services (or a path in
+`concurrency_paths:` of `.tycon/advisors.yaml`), or declares `sensible:`. In doubt, delicate. The rest is **routine**.
 
 ## When the owner counts as away
 
@@ -148,6 +149,14 @@ The reviewer that reported a critical comes back in the next round while that cr
 mechanical discount or the delta calculation leave it out of the set, and even if the agent hasn't written the findings
 yet. It leaves when a later report of its own no longer has it, or when the critical has a destination that holds:
 refuted with the verifier's record, deferred, or waived by the owner.
+
+What was already there before the change is marked by the reviewer, not by whoever fixes. If the diff did not introduce
+a finding, the reviewer adds its rule to the line under `preexistentes (…)`: `Veredicto: hallazgos (SEC-C1, SEC-W2) ·
+bloquea: no · preexistentes (SEC-C1, SEC-W2)`. That finding goes to follow-up (`deferred`, with `deuda: preexistente`)
+and opens no new round. When the findings are written, the harness accepts the label only on that reviewer's findings,
+up to as many as it marked for that rule, and only if the finding falls outside what the story changed since the run's
+base. The rest stays open, and it says so; also when the base or the diff cannot be read. A pre-existing critical stays
+recorded as a critical and a person decides it at the close.
 
 ## The options
 

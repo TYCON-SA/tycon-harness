@@ -36,8 +36,9 @@
 #   - exit 0: comando OK, dejar pasar.
 #   - exit 2: BLOCK + mensaje al stderr (Claude lo ve y reconsidera).
 #     También sale 2 cuando NO PUDO LEER la entrada: el comando no se revisó y no pasa (ver abajo).
-#   - exit 1: GIT-C4 no pudo mirar el árbol de las skills instaladas, con su línea: el
-#     comando pasa, porque sin árbol resuelto no se sabe si es el lugar, y se dice.
+#   - exit 0 con un aviso en JSON: GIT-C4 no pudo mirar el árbol de las skills instaladas: el comando
+#     pasa, porque sin árbol resuelto no se sabe si es el lugar, y se dice como mensaje a la persona y
+#     como contexto del modelo.
 #
 # 🔴 La entrada se lee SIN depender de `jq`: con `command -v jq || exit 0`, una máquina sin `jq` dejaría
 # pasar TODO —el `rm -rf /` incluido— sin una palabra, y `jq` no es un requisito declarado del arnés
@@ -153,12 +154,14 @@ sg_identity() {
   if [[ -z "$s" && -r "/proc/$1/cmdline" ]]; then s="$(tr '\0' ' ' < "/proc/$1/cmdline" 2>/dev/null)"; fi
   printf '%s' "$s"
 }
-_sg_id="$(sg_identity $$)"
+# cómo se ve este freno en la lista de procesos: la toma el reloj de fondo al arrancar, no el freno (un `ps` menos en el
+# camino de cada comando). Si el freno ya terminó cuando el reloj mira, no hay qué cortar.
 # Lo que el freno está haciendo, para que el corte lo diga: lo anotan sus partes lentas (la lista de procesos de Windows,
 # el chequeo de un guion, la conversación donde se confirma una aprobación) en este archivo. En Git Bash, node no
 # entiende las rutas /c/…: va con barras hacia adelante (cygpath -m)
 SG_ETAPA="${TMPDIR:-/tmp}/tycon-sg-etapa-$$"
-rm -f "$SG_ETAPA" 2>/dev/null || true
+# casi nunca está (lo dejó un freno anterior con el mismo número de proceso): se borra sólo si está
+if [[ -e "$SG_ETAPA" || -L "$SG_ETAPA" ]]; then rm -f "$SG_ETAPA" 2>/dev/null || true; fi
 TYCON_SAFETY_STAGE_FILE="$SG_ETAPA"
 if command -v cygpath >/dev/null 2>&1; then TYCON_SAFETY_STAGE_FILE="$(cygpath -m "$SG_ETAPA" 2>/dev/null || printf '%s' "$SG_ETAPA")"; fi
 export TYCON_SAFETY_STAGE_FILE
@@ -174,6 +177,8 @@ sg_clock_fired() {
 trap 'sg_clock_fired' TERM
 _sg_pid=$$
 ( (
+  _sg_id="$(sg_identity "$_sg_pid")"
+  [[ "$_sg_id" == *safety-guard-pre.sh* ]] || exit 0
   sleep "$SG_CLOCK_S"
   # el número del proceso pudo pasar a otro: sólo se corta si sigue siendo este freno
   _sg_now="$(sg_identity "$_sg_pid")"
@@ -198,8 +203,13 @@ salida_ok() {
 # lee. Escribir es ayuda: si no puede, sale 0 igual.
 # El renglón: el bash de la Mac (3.2) da en LINENO el del cierre de un if o el del for cuando la falla está adentro de
 # un bloque; si el texto del comando aparece una sola vez en el guion, vale ese renglón.
-_SG_STATE_SH="$(dirname "${BASH_SOURCE[0]}")/../lib/state-dir.sh"
+# La carpeta de este guion, sin abrir un proceso (este freno corre antes de cada comando): lo de antes de la última barra,
+# o «.» si se lo llamó sin carpeta
 _SG_SELF="${BASH_SOURCE[0]}"
+_SG_DIR="${_SG_SELF%/*}"
+[[ "$_SG_DIR" == "$_SG_SELF" ]] && _SG_DIR="."
+[[ -n "$_SG_DIR" ]] || _SG_DIR="/"
+_SG_STATE_SH="$_SG_DIR/../lib/state-dir.sh"
 salida_err() {
   trap - ERR
   local linea="${1:-?}" texto="${2:-}" dir="" hallados=""
@@ -241,13 +251,19 @@ fi
 # `cannot_read` como el resto (más abajo, cuando ya está definida). Salir 0 acá, mudo, sería la misma
 # familia que el `exit 0` sin `jq`: un fallo silencioso. Lo que sí
 # es «nada que frenar» es una entrada que se lee y no trae comando: ésa sigue saliendo 0 callada.
-INPUT="$(cat 2>/dev/null)" || INPUT=""
+# Con `read` y no con `$(cat)`: un proceso menos en cada comando. Queda lo mismo que dejaba `$(cat)`: los NUL se caen
+# (cada `read -d ''` corta en uno y los trozos se juntan) y se van los saltos de línea del final.
+# Una entrada que no se puede leer (una carpeta) deja INPUT vacío y calla el error, como `$(cat 2>/dev/null)`.
+INPUT=""; _sg_trozo=""
+while IFS= read -r -d '' _sg_trozo; do INPUT+="$_sg_trozo"; _sg_trozo=""; done 2>/dev/null
+INPUT+="${_sg_trozo:-}"; unset _sg_trozo
+while [[ "$INPUT" == *$'\n' ]]; do INPUT="${INPUT%$'\n'}"; done
 
 # Con qué se lee: `jq` si está (es más rápido y este hook corre en cada comando) y `node`, que es
 # requisito del arnés, si `jq` no está O no pudo. Ninguno de los dos → `cannot_read`.
 # El Node del arnés: el propio si está y es ejecutable; si no, el del PATH. No cambia el PATH.
 # con el bash de la Mac (3.2) y `set -e`, un `.` que no encuentra el archivo corta el guion aunque lleve `||`: se mira antes
-_hn="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/harness-node.sh"
+_hn="$_SG_DIR/../lib/harness-node.sh"
 { [ -f "$_hn" ] && . "$_hn" 2>/dev/null; } || harness_node_bin() { echo node; }
 HNODE="$(harness_node_bin)"
 # La medición por paso (TYCON_SAFETY_TRACE, arriba): cada node del freno carga safety-trace.js. En Git Bash node no
@@ -318,11 +334,61 @@ cannot_read() {
   exit 2
 }
 
+# sg_leer_campos — los tres campos que el freno lee en cada comando (el comando, la carpeta y la herramienta) con UN solo
+# proceso, en lugar de uno por campo: cada proceso cuesta, y con la máquina cargada mucho más. Deja lo mismo que
+# read_field: un campo que falta, null o false queda vacío; los NUL se caen y se van los saltos de línea del final. Sale
+# ≠ 0 si no pudo, o si algún campo no es texto: entonces se lee como siempre, de a uno con read_field (que muestra un
+# valor que no es texto como su JSON).
+sg_leer_campos() {
+  local v=() out=""
+  if [[ "$HAS_JQ" == "1" ]]; then
+    # el programa en un solo renglón: así lo anota entero quien mira los argumentos de jq (jq-carriage-return.test.js).
+    # Con `$(…)` y no con `read` desde un proceso: si el reloj del freno vence mientras jq está trabado, el freno espera a
+    # que el reloj corte a jq (y a lo que jq lanzó) antes de salir, y no queda nada colgado con la salida abierta
+    local prog='if length == 1 then .[0] else error("la entrada no es UN documento JSON") end | [getpath(["tool_input","command"]), getpath(["cwd"]), getpath(["tool_name"])] | map(if . == null or . == false then "" elif type == "string" then (split("\u0000") | join("")) else error("no es texto") end) | (map(@sh) | join(" ")) + " ok"'
+    # la entrada, por un proceso y no por un here-string: el here-string escribe un archivo temporal, que dentro del
+    # encierro del sistema puede no estar permitido (test-run-isolation F214)
+    out="$(exec jq -b -r -s "$prog" 2>/dev/null < <(printf '%s' "$INPUT"))" || out=""
+  fi
+  if [[ "$out" != *" ok" && "$HAS_NODE" == "1" ]]; then
+    out="$(exec "$HNODE" -e '
+      let raiz;
+      try { raiz = JSON.parse(require("fs").readFileSync(0, "utf8").replace(/^\uFEFF/, "")); } catch (e) { process.exit(1); }
+      const campo = (camino) => {
+        let v = raiz;
+        for (const k of camino) {
+          if (v === null) break;
+          if (typeof v !== "object" || Array.isArray(v)) process.exit(1);
+          v = Object.prototype.hasOwnProperty.call(v, k) ? v[k] : null;
+        }
+        if (v === null || v === false) return "";
+        if (typeof v !== "string") process.exit(1);
+        return v.split("\u0000").join("");
+      };
+      const sh = (s) => "'"'"'" + s.split("'"'"'").join("'"'"'\\'"'"''"'"'") + "'"'"'";
+      process.stdout.write([campo(["tool_input", "command"]), campo(["cwd"]), campo(["tool_name"])].map(sh).join(" ") + " ok\n");
+    ' 2>/dev/null < <(printf '%s' "$INPUT"))" || out=""
+  fi
+  # lo que viene son textos entre comillas simples (`@sh`), con «ok» al final: sin eso, se lee como siempre
+  [[ "$out" == *" ok" ]] || return 1
+  eval "v=($out)" 2>/dev/null || return 1
+  [[ "${#v[@]}" == "4" && "${v[3]}" == "ok" ]] || return 1
+  local x
+  for x in 0 1 2; do while [[ "${v[$x]}" == *$'\n' ]]; do v[$x]="${v[$x]%$'\n'}"; done; done
+  CMD="${v[0]}"; CWD="${v[1]}"; _SG_TOOL_NAME="${v[2]}"
+  return 0
+}
+
 if [[ -z "$INPUT" ]]; then cannot_read; fi
-CMD="$(read_field tool_input.command)" || cannot_read
+_SG_TOOL_NAME=""; _SG_TOOL_NAME_OK=0
+if sg_leer_campos; then
+  _SG_TOOL_NAME_OK=1
+else
+  CMD="$(read_field tool_input.command)" || cannot_read
+  CWD="$(read_field cwd)" || cannot_read
+fi
 # El comando tal como llegó: es el que se muestra, se anota y se registra aunque una regla lo mire normalizado (GIT-C4).
 CMD_SHOWN="$CMD"
-CWD="$(read_field cwd)" || cannot_read
 if [[ -z "$CMD" ]]; then exit 0; fi
 
 # `TYCON_SAFETY_OFF=1 <cmd>` pegado al principio del comando ya no es un escape: no pide la ventana ni apaga nada. Se
@@ -347,6 +413,8 @@ ps_match() {
 # necesita: leer otro campo cuesta un proceso (jq o node) y este freno corre en cada comando.
 TOOL_NAME_READ=0
 TOOL_NAME=""
+# ya leída junto con el comando (sg_leer_campos): no se vuelve a leer
+if [[ "$_SG_TOOL_NAME_OK" == "1" ]]; then TOOL_NAME="$_SG_TOOL_NAME"; TOOL_NAME_READ=1; fi
 tool_is_ps() {
   if [[ "$TOOL_NAME_READ" == "0" ]]; then TOOL_NAME="$(read_field tool_name 2>/dev/null)" || TOOL_NAME=""; TOOL_NAME_READ=1; fi
   [[ "$TOOL_NAME" == "PowerShell" ]]
@@ -513,11 +581,18 @@ _PS_END='["'"'"']?([[:space:]]|[;|)]|$)'
 # El registro va a la carpeta de los registros sueltos (scripts/lib/state-dir.sh): la del estado en una máquina que vive
 # en la casa propia del arnés, la de siempre en las demás. Sin el ayudante (una copia rota) no hay registro y el freno
 # decide igual: el registro es ayuda, no evidencia.
-LOGFILE=""
-_sd="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/state-dir.sh"
-if [ -f "$_sd" ] && . "$_sd" 2>/dev/null; then LOGFILE="$(tycon_logs_dir)/safety-guard.log"; fi
+# La ruta del registro se arma recién cuando se va a escribir (sg_logfile): un comando que pasa no la necesita, y armarla
+# abre varios procesos.
+LOGFILE=""; _SG_LOGS_OK=0
+_sd="$_SG_DIR/../lib/state-dir.sh"
+if [ -f "$_sd" ] && . "$_sd" 2>/dev/null; then _SG_LOGS_OK=1; fi
 unset _sd
-if [ -n "$LOGFILE" ]; then mkdir -p "$(dirname "$LOGFILE")" 2>/dev/null || true; fi
+sg_logfile() {
+  [[ "$_SG_LOGS_OK" == "1" && -z "$LOGFILE" ]] || return 0
+  LOGFILE="$(tycon_logs_dir 2>/dev/null)/safety-guard.log" || LOGFILE=""
+  if [ -n "$LOGFILE" ]; then [[ -d "${LOGFILE%/*}" ]] || mkdir -p "${LOGFILE%/*}" 2>/dev/null || true; fi
+  return 0
+}
 
 # Constancia de la decisión. Es AYUDA, NO EVIDENCIA: nunca cambia el código de
 # salida ni lo que este freno decide. El comando va por STDIN — por argv lo vería cualquier
@@ -556,6 +631,7 @@ block() {
   fi
   local ts
   ts="$(date '+%Y-%m-%d %H:%M:%S')"
+  sg_logfile
   if [ -n "$LOGFILE" ]; then
     {
       echo "[$ts] BLOCK rule=$rule cwd=$CWD"
@@ -659,7 +735,10 @@ ESC_VARIABLE=""; ESC_VALOR=""; ESC_CARTEL=""
 _esc_bsnl=$'\\\n'; _esc_bscrlf=$'\\\r\n'; _esc_fuente="$CMD"
 [[ "$_esc_fuente" == *"$_esc_bscrlf"* ]] && _esc_fuente="${_esc_fuente//$_esc_bscrlf/}"
 [[ "$_esc_fuente" == *"$_esc_bsnl"* ]] && _esc_fuente="${_esc_fuente//$_esc_bsnl/}"
-if command -v tr >/dev/null 2>&1; then
+# sin comillas ni barras ni comillas invertidas no hay nada que sacar: no se abre `tr` (la mayoría de los comandos)
+if [[ "$_esc_fuente" != *[\"\'\\\`]* ]]; then
+  _esc_cmd="$_esc_fuente"
+elif command -v tr >/dev/null 2>&1; then
   _esc_cmd="$(printf '%s' "$_esc_fuente" | tr -d "\"'\\\\\`")" || _esc_cmd="${_esc_fuente//[\"\'\\\`]/}"
 else
   _esc_cmd="${_esc_fuente//[\"\'\\\`]/}"
@@ -1415,6 +1494,8 @@ _GIT_OPTS="(-[-A-Za-z]+(=|[[:space:]]+)${_GIT_WORD}[[:space:]]+|-[-A-Za-z]+[[:sp
 # Residual sabido: una línea de heredoc que ARRANCA con el push frena igual (caso
 # pass-heredoc-cuya-linea-arranca…, declarado como must-block a propósito).
 _GIT_POS='(^|[;&|({`!=]|&&|\|\||-c[[:space:]]+["'"'"']|(then|do|else)[[:space:]])[[:space:]]*(([A-Za-z_][A-Za-z0-9_]*=[^[:space:]]*|sudo|env|time|nohup|exec|command|timeout|nice|-[A-Za-z]+|[0-9]+)[[:space:]]+)*([^[:space:]]*/)?git[[:space:]]+'"${_GIT_OPTS}"
+# sin la palabra «push» (en mayúsculas o minúsculas) el grep no encuentra nada: no se lo lanza
+if [[ "$CMD" == *[Pp][Uu][Ss][Hh]* ]]; then
 while IFS= read -r _push_seg; do
   [[ -z "$_push_seg" ]] && continue
   # Forzado = `--force`/`-f`… o el refspec `+rama` (que fuerza sin bandera). La rama protegida
@@ -1429,6 +1510,7 @@ while IFS= read -r _push_seg; do
       "Si necesitás reescribir historia en main, hablalo en el equipo. Para una feature branch propia: usá --force-with-lease."
   fi
 done < <(printf '%s\n' "$CMD" | grep -oiE "${_GIT_POS}push[^;&|]*" || true)
+fi
 
 # `--no-verify` en git commit / push / merge. Saltea hooks (pre-commit, etc).
 if [[ "$CMD" =~ git[[:space:]]+${_GIT_OPTS}(commit|push|merge|rebase)[[:space:]] ]] && \
@@ -1464,6 +1546,8 @@ fi
 #    Fuera de alcance, a propósito: `git config core.hooksPath …` persistente (husky lo usa de forma legítima).
 # Casos: `gitn-…` en scripts/controls-bench/cases/hooks/01-frenos-duros.json.
 _GIT_C2_ALT="Arreglá lo que el hook reporta. Si el hook está roto, fixeá el hook, no lo bypaseés."
+# sin la palabra «commit» el grep no encuentra nada: no se lo lanza
+if [[ "$CMD" == *commit* ]]; then
 while IFS= read -r _commit_seg; do
   [[ -z "$_commit_seg" ]] && continue
   # lo que va entre comillas es texto (un mensaje), no banderas. Con bash puro: el freno corre también con un PATH
@@ -1476,6 +1560,7 @@ while IFS= read -r _commit_seg; do
       "$_GIT_C2_ALT"
   fi
 done < <(printf '%s\n' "$CMD" | grep -oE "${_GIT_POS}commit([[:space:]][^;&|]*)?" || true)
+fi
 _GIT_HP="(${_GIT_DQ}core\\.hookspath=[^${_GIT_DQ}]*${_GIT_DQ}|${_GIT_SQ}core\\.hookspath=[^${_GIT_SQ}]*${_GIT_SQ}|core\\.hookspath=(${_GIT_WORD})?)"
 _GIT_HOOKS_SUB="git[[:space:]]+${_GIT_OPTS}(commit|push|merge|rebase)([[:space:]]|\$)"
 _GIT_HP_OPT="git[[:space:]]+${_GIT_OPTS}(-c[[:space:]]+|--config-env(=|[[:space:]]+))${_GIT_HP}[[:space:]]+${_GIT_OPTS}(commit|push|merge|rebase)([[:space:]]|\$)"
@@ -1576,15 +1661,14 @@ fi
 # 2. CALLAR CUANDO NO PUEDE MIRAR. Si ~/.claude/skills (o su entrada tycon-pipeline) EXISTE pero no
 #    se puede resolver —un enlace colgado, una carpeta sin permiso de entrada— la regla no sabe cuál
 #    es el árbol de las skills instaladas, y dejar pasar el `git add -A` sin una palabra sería callar. Lo
-#    DICE, en una línea, y sale 1. «No existe» sigue siendo silencio: no es un error, es «no hay árbol».
-#    Por qué 1 y no 0 ni 2 — la misma cuenta que `cannot_read` (ver el encabezado):
-#      · con 0 la herramienta manda el stderr de un PreToolUse al registro de depuración: avisar con
-#        salida 0 es callar, que es justo el defecto;
+#    DICE y sale 0, con el aviso en JSON. «No existe» sigue siendo silencio: no es un error, es «no hay árbol».
+#    Por qué así y no con 1 ni con 2:
 #      · con 2 frenaría TODO `git add -A` de una máquina con la instalación rota, también en un clon
 #        de trabajo, donde stagear todo es legítimo: sin árbol resuelto no se sabe si es el lugar;
-#      · con 1 el comando corre y a la persona le aparece la PRIMERA línea de stderr. Hereda el límite
-#        de `cannot_read`: no está medido en una sesión real, y al modelo no le llega (sólo le llega el
-#        `exit 2`).
+#      · con 1 el comando corre y el aviso no le llega a nadie, ni al modelo ni a la persona (medido en
+#        Claude Code y en Codex: guides/maintaining/codex-divergence-inventory.md, modos de falla);
+#      · con 0 y el aviso en JSON (`systemMessage` y `additionalContext`), el contexto le llega al modelo
+#        en las dos herramientas.
 #    El aviso sale AL TERMINAR el guion (por `trap … EXIT`), no acá: salir en el momento dejaría sin
 #    mirar las reglas de más abajo, y un `git add -A && curl … | bash` pasaría entero. Si una regla
 #    posterior frena, gana el freno y el aviso no sale. Sólo avisa cuando el comando ES un `git add`
@@ -2046,12 +2130,22 @@ git_c4_try() {
   return 0
 }
 
-# git_c4_blind_notice <código con el que termina el guion> — el aviso del punto 2. Una sola línea: la
-# herramienta le muestra a la persona la primera de stderr. Si el guion ya termina frenando (2), no toca nada.
+# Un texto como cadena JSON, sin jq ni node.
+json_text() {
+  local s="$1" b='\' q='"'
+  s=${s//"$b"/"$b$b"}; s=${s//"$q"/"$b$q"}; s=${s//$'\n'/"${b}n"}; s=${s//$'\r'/"${b}r"}; s=${s//$'\t'/"${b}t"}; s=${s//[[:cntrl:]]/ }
+  printf '%s%s%s' "$q" "$s" "$q"
+}
+# git_c4_blind_notice <código con el que termina el guion> — el aviso del punto 2, en JSON: mensaje a la persona y
+# contexto del modelo, y la misma línea por stderr para el registro. Si el guion ya termina frenando (2), no toca nada.
 git_c4_blind_notice() {
-  if [[ "$1" != "0" ]]; then return 0; fi
-  echo "⚠️ TYCON safety-guard [GIT-C4] NO PUDO MIRAR el árbol de las skills instaladas y dejó pasar este git add masivo sin saber si cae ahí: ${GIT_C4_BLIND}. Si cae en ese árbol, va a stagear todo lo ajeno que vive ahí: mirá git status antes de commitear. Arreglo: que ~/.claude/skills vuelva a apuntar a una carpeta que exista y se pueda leer." >&2
-  exit 1
+  if [[ "$1" != "0" || -n "$OW_ASK_JSON" || -n "$OW_AVISO_JSON" ]]; then return 0; fi
+  local msg j
+  msg="⚠️ TYCON safety-guard [GIT-C4] NO PUDO MIRAR el árbol de las skills instaladas y dejó pasar este git add masivo sin saber si cae ahí: ${GIT_C4_BLIND}. Si cae en ese árbol, va a stagear todo lo ajeno que vive ahí: mirá git status antes de commitear. Arreglo: que ~/.claude/skills vuelva a apuntar a una carpeta que exista y se pueda leer."
+  j=$(json_text "$msg")
+  printf '{"systemMessage":%s,"hookSpecificOutput":{"hookEventName":"PreToolUse","additionalContext":%s}}\n' "$j" "$j"
+  echo "$msg" >&2
+  exit 0
 }
 
 # ── PowerShell: las carpetas como las escribe Windows ─────────────────────────────────
@@ -2259,9 +2353,9 @@ if [[ "$CMD" =~ $GIT_C4_MASS_ADD ]]; then
     block "GIT-C4"     "Este comando trae un git add -A / git add . y nombra más de ${GIT_C4_MAX} carpetas distintas con cd, pushd o -C (o tantas, encadenadas, que dan más de ${GIT_C4_MAX_TRIES} combinaciones): el freno no las puede seguir a todas, y no pudo saber si el git add cae en el árbol del que salen las skills instaladas. Lo que no se pudo mirar no pasa callado."     "Partí el comando en dos, o stageá por nombre (git add <archivo>)."
   fi
   # No frenó, y no pudo mirar el árbol: se dice al terminar el guion (ver el punto 2 de arriba).
-  # Con una firma esperando la ventana de permiso no hay nada que avisar: el aviso sale con código 1, que haría correr
-  # el comando sin la ventana, y la persona ya mira el comando en ella.
-  if [[ -n "$GIT_C4_BLIND" && -z "$OW_ASK_JSON" ]]; then
+  # Con una firma esperando la ventana de permiso, o aprobada con su aviso, no hay nada que avisar: esa salida ya escribe
+  # su JSON, que un segundo documento rompería, y la persona ya mira el comando en ella.
+  if [[ -n "$GIT_C4_BLIND" && -z "$OW_ASK_JSON" && -z "$OW_AVISO_JSON" ]]; then
     # reemplaza la trampa de salida: la medición y lo lento se anotan antes del aviso
     trap '_sg_rc=$?; sg_fin "$_sg_rc"; git_c4_blind_notice "$_sg_rc"' EXIT
   fi
@@ -2304,6 +2398,29 @@ if ps_match "(^|[^a-z-])${_PS_IEX}([[:space:]]|\()[^;|]*(^|[^a-z.-])(invoke-webr
   block "SUP-C2" \
     "Invoke-Expression sobre una descarga. Ejecuta código no auditado en tu sesión actual." \
     "Mismo que SUP-C1: bajalo, inspeccionalo, después ejecutalo."
+fi
+
+# --- BMAD: lo que deshace la versión que reparte el arnés -------------------
+# BMAD-C1 la limpieza de BMAD 6 (migrate_v6.py --clean) en un repo con historias nuestras · BMAD-C2 el instalador de
+# skills (npx skills add|update) sobre BMAD · BMAD-C3 el instalador de BMAD (npx bmad-method). Lo decide
+# scripts/lib/bmad-guard.js, que lee el comando como el shell; acá sólo se lo llama cuando el texto nombra la limpieza,
+# BMAD o el instalador de skills. Sale 3 con la regla, el motivo y el arreglo; otra salida que no sea 0 es una falla
+# del ayudante: pasa, con su renglón en hook-errors.log, como cualquier falla de este freno.
+_bmad_lanzador='(npx|bunx|pnpx|dlx|npm[[:space:]]+(exec|x)|bun[[:space:]]+x)([[:space:]]|$)'
+if [[ "$HAS_NODE" == "1" ]] && { [[ "$CMD" =~ [Mm][Ii][Gg][Rr][Aa][Tt][Ee]_[Vv]6 || "$CMD" =~ [Bb][Mm][Aa][Dd] ]] \
+     || { [[ "$CMD" == *skills* ]] && [[ "$CMD" =~ $_bmad_lanzador ]]; }; }; then
+  _bmad_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/bmad-guard.js"
+  _bmad_rc=0
+  _bmad_out="$(printf '%s' "$CMD" | "$HNODE" "$_bmad_lib" --cwd "${CWD:-$PWD}" 2>/dev/null)" || _bmad_rc=$?
+  if [[ "$_bmad_rc" == "3" ]]; then
+    _bmad_regla="$(printf '%s\n' "$_bmad_out" | sed -n 1p)"
+    _bmad_motivo="$(printf '%s\n' "$_bmad_out" | sed -n 2p)"
+    _bmad_arreglo="$(printf '%s\n' "$_bmad_out" | sed -n 3p)"
+    [[ "$_bmad_regla" =~ ^BMAD-C[0-9]$ ]] || _bmad_regla="BMAD-C1"
+    block "$_bmad_regla" "$_bmad_motivo" "$_bmad_arreglo"
+  elif [[ "$_bmad_rc" != "0" ]]; then
+    sg_registro "bmad-guard" "el ayudante salió ${_bmad_rc} y no decidió: el comando pasa"
+  fi
 fi
 
 # --- Publicación accidental --------------------------------------------------

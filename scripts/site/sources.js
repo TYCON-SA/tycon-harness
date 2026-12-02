@@ -45,8 +45,13 @@
  * refresco pasa por ahí (salvo la bajada del buzón, que no toca los clones), y la propuesta de la pestaña también: así un refresco no hace `reset --hard` mientras se arma un
  * commit, y un commit no ve un clon a medio bajar.
  *
+ * LO QUE EL SITIO ESCRIBE: `escrito({ repo, archivos })` pone en lo que lee el sitio lo que una pestaña acaba de dejar en
+ * main, sin esperar el refresco ni a que la copia lo traiga (ver «Lo que el sitio acaba de escribir», `crearEscritos`).
+ * Lo llama `alEntrar` de cada propuesta (repo-proposal.js), y lo que entra con un pedido que aprobó una persona
+ * (`mostrarLoQueEntro` de tabs/config.js).
+ *
  * Contrato con server.js: crearFuentes(…) → { arrancar, refrescar, estado, config, modelo, personas, detener, clones,
- * exclusivo, dirBuzon }.
+ * exclusivo, dirBuzon, escrito }.
  */
 const fs = require('fs');
 const os = require('os');
@@ -57,6 +62,7 @@ const OPS = require('../lib/operations-config.js');
 // el sitio lee un buzón de un conector: el perfil se valida con los conectores de buzón de integrations/
 try { require('../lib/integrations.js').giveMailboxConnectors(OPS); } catch (_) { /* sin integraciones, el lector solo */ }
 const people = require('../lib/people.js');
+const DEP_PROJECT = require('../lib/dependency-project.js');
 const COPIA = require('./operations-copy.js');
 const { validAgeDays } = require('../nightly/projects/state-age.js');
 
@@ -245,6 +251,70 @@ function escribirAtomico(archivo, contenido) {
   fs.renameSync(tmp, archivo);
 }
 
+// ── Lo que el sitio acaba de escribir ────────────────────────────────────────────────────────────────────────────
+// Un cambio que el sitio dejó en `main` (una acción aplicada sola, o un pedido suyo que entró) se ve en la página en el
+// momento: cada archivo escrito se pone en la carpeta que lee el sitio, sin esperar el próximo refresco ni a que la copia
+// de operaciones traiga el commit nuevo (la copia la sube un trabajo aparte, minutos después). Después de cada bajada se
+// vuelve a poner mientras la fuente siga trayendo la versión de antes (`antes`: la versión que el cambio pisó; null si el
+// archivo no existía). Cuando la fuente trae otra cosa —lo escrito, o algo más nuevo— se suelta: manda la fuente. A las
+// 24 horas se suelta igual. Una carpeta de copia ya puesta no se vuelve a mirar hasta que se abre una foto nueva.
+const ESCRITO_VIGENCIA_MS = 24 * 3600000;
+const ESCRITO_TOPE_BYTES = 2 * 1024 * 1024;
+const ESCRITOS_TOPE = 500;
+const RUTA_DE_REPO = /^(?!.*(?:^|\/)\.{1,2}(?:\/|$))[A-Za-z0-9._@+-]+(?:\/[A-Za-z0-9._@+-]+)*$/;
+/** La versión de un texto como la calcula git (el hash de su blob). */
+const oidDeTexto = (t) => crypto.createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${Buffer.byteLength(t)}\0`), Buffer.from(t)])).digest('hex');
+
+/**
+ * La memoria de lo escrito: `{ anotar(repo, archivos), poner(repo, dir, { nueva }), cuantos() }`.
+ * `archivos`: `[{ archivo, contenido, antes }]`. `poner` devuelve `{ puestos, activos }`: `activos` son los que esa
+ * carpeta muestra desde la memoria (`[{ archivo, oid }]`), para la versión de cada archivo en el índice de la copia.
+ */
+function crearEscritos({ ahora = Date.now, log = () => {} } = {}) {
+  const lista = new Map();
+  const clave = (repo, archivo) => `${repo}\0${archivo}`;
+  const leerTexto = (f) => { try { return fs.readFileSync(f, 'utf8'); } catch (e) { return e && e.code === 'ENOENT' ? null : undefined; } };
+  // la ruta queda adentro de la carpeta: por su forma y por la carpeta más honda que ya existe (un enlace no la saca)
+  const adentro = (dir, rel) => {
+    if (!RUTA_DE_REPO.test(rel)) return null;
+    const abs = path.join(dir, rel);
+    let p = path.dirname(abs);
+    while (!fs.existsSync(p) && p !== path.dirname(p)) p = path.dirname(p);
+    return dentroDe(dir, p) ? abs : null;
+  };
+  function anotar(repo, archivos) {
+    for (const x of Array.isArray(archivos) ? archivos : []) {
+      const archivo = isObject(x) && typeof x.archivo === 'string' ? x.archivo : null;
+      const antes = isObject(x) && (x.antes === null || (typeof x.antes === 'string' && /^[0-9a-f]{40}$/.test(x.antes))) ? x.antes : undefined;
+      if (!archivo || !RUTA_DE_REPO.test(archivo) || typeof x.contenido !== 'string' || Buffer.byteLength(x.contenido) > ESCRITO_TOPE_BYTES || antes === undefined) { log(`lo escrito: un archivo sin forma no se anota (${archivo ? limpiarLinea(archivo).slice(0, 120) : 'sin ruta'})`); continue; }
+      lista.delete(clave(repo, archivo));
+      if (lista.size >= ESCRITOS_TOPE) lista.delete(lista.keys().next().value);
+      lista.set(clave(repo, archivo), { repo, archivo, contenido: x.contenido, antes, t: ahora(), puesto: false });
+    }
+  }
+  function poner(repo, dir, { nueva = true } = {}) {
+    let puestos = 0;
+    const activos = [];
+    for (const [k, e] of lista) {
+      if (e.repo !== repo) continue;
+      if (ahora() - e.t > ESCRITO_VIGENCIA_MS) { lista.delete(k); log(`lo escrito: ${e.archivo} se suelta a las 24 horas; manda la fuente`); continue; }
+      const abs = dir ? adentro(dir, e.archivo) : null;
+      if (!abs) { lista.delete(k); continue; }
+      // la misma carpeta de copia que ya tiene lo escrito: no cambió nada
+      if (!nueva && e.puesto) { activos.push({ archivo: e.archivo, oid: oidDeTexto(e.contenido) }); continue; }
+      const actual = leerTexto(abs);
+      if (actual === undefined) continue;
+      if ((actual === null ? null : oidDeTexto(actual)) !== e.antes) { lista.delete(k); continue; }
+      try { escribirAtomico(abs, e.contenido); } catch (err) { log(`lo escrito: ${e.archivo} no se pudo poner (${err.code || err.message}); se ve con la próxima bajada`); continue; }
+      e.puesto = true;
+      puestos += 1;
+      activos.push({ archivo: e.archivo, oid: oidDeTexto(e.contenido) });
+    }
+    return { puestos, activos };
+  }
+  return { anotar, poner, cuantos: () => lista.size };
+}
+
 /** La foto más nueva de una carpeta con un patrón: { fecha, doc, archivos } o { codigo }. `raiz`: lo leído queda adentro. */
 function ultimaFoto(dir, patron, raiz = dir) {
   let nombres;
@@ -347,8 +417,50 @@ function leerRepos(clon) {
   const doc = leerJson(ruta);
   if (!isObject(doc) || !Array.isArray(doc.repos)) return { repos: null, motivo: 'repos.json no se pudo leer o no es JSON' };
   return { repos: doc.repos.filter((r) => isObject(r) && r.activo !== false && texto(r.producto))
-    .map((r) => ({ producto: texto(r.producto), ruta: texto(r.ruta, 200) || '', ado: texto(r.ado, 200) || '' })), motivo: null };
+    .map((r) => {
+      const f = !texto(r.ado) && isObject(r.source) ? idDeFuente(r.source) : {};
+      return { producto: texto(r.producto), ruta: texto(r.ruta, 200) || '', ado: texto(r.ado, 200) || '', ...(f.id ? { fuente: f.id } : {}) };
+    }), motivo: null };
 }
+
+/**
+ * El id del repo de una entrada `source` de repos.json (un repo de una fuente de la noche), con la forma de repo que
+ * declara el conector de su plataforma (`namespace/repo` con sus subgrupos, o `dueño/repo`): `{ id, source }`, o
+ * `{ motivo }` si la entrada no tiene esa forma o su plataforma no tiene conector.
+ */
+function idDeFuente(source) {
+  const TR = require('../lib/team-repos.js');
+  const problemas = TR.repoProblems(source, 'source', { platforms: TR.PLATFORMS });
+  if (problemas.length) return { motivo: problemas.map((p) => `${p.path}: ${p.message}`).join('; ') };
+  const forma = TR.repoShape(source.platform);
+  if (!forma) return { motivo: `source.platform: la plataforma «${source.platform}» no tiene conector` };
+  return { id: forma.keys.map((k) => String(source[k])).join('/'), source, forma };
+}
+
+/**
+ * La fila de `nightly-sources-<día>.json` de la fuente que trajo un repo, o null. Las filas nombran su fuente por la
+ * etiqueta `<plataforma>:[<servidor>/]<grupo>` (scripts/nightly/sources.js `labelOf`), que es ambigua (el servidor y el
+ * grupo van separados por la misma `/`): se arman las etiquetas de cada tramo del grupo del repo, con su servidor (y,
+ * si es el de por defecto, también sin él). Devuelve todas las que lo cubren, de la del grupo más largo a la del más
+ * corto: dos fuentes pueden solaparse (un grupo y su subgrupo), y la noche trae el repo con la que pueda.
+ */
+function filasDeFuente(filas, { id, source, forma }) {
+  const partes = id.split('/').slice(0, -1);
+  const defecto = forma.defaults && forma.defaults.host ? String(forma.defaults.host).toLowerCase() : null;
+  const host = source.host ? String(source.host).toLowerCase() : null;
+  const servidores = [...new Set([host || defecto, ...(!host || host === defecto ? [null] : [])])];
+  const out = [];
+  for (let n = partes.length; n > 0; n--) {
+    const grupo = partes.slice(0, n).join('/').toLowerCase();
+    const etiquetas = servidores.map((s) => `${source.platform}:${s ? `${s}/` : ''}${grupo}`);
+    const f = filas.find((x) => isObject(x) && x.platform === source.platform && typeof x.fuente === 'string' && etiquetas.includes(x.fuente.toLowerCase()));
+    if (f) out.push(f);
+  }
+  return out;
+}
+
+/** El motivo de una fila de las fuentes, sólo si es un código de la lista del contrato (nunca el texto de la plataforma). */
+const codigoDeFuente = (m) => (typeof m === 'string' && /^[a-z_]{1,30}$/.test(m) ? m : 'no_medido');
 
 const FORMA_CARPETA = /^[a-z0-9][a-z0-9._-]{0,80}$/;
 const ESTADOS_CARPETA = new Set(['unida', 'compartida', 'siguio_recibiendo']);
@@ -531,20 +643,61 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
 
   // productos (repos.json). 🔴 El cruce es por el NOMBRE DEL PROYECTO, decodificado: repos.json lista los repos de código con
   // el proyecto codificado («Proyecto%20Uno/Front»), las fotos por proyecto son de los repos de stories, y las
-  // vulnerabilidades vienen por proyecto decodificado. Una entrada de GitHub (`github: <dueño>/<repo>`) es su propio proyecto.
+  // vulnerabilidades vienen por proyecto decodificado. Una entrada de GitHub (`github: <dueño>/<repo>`) es su propio proyecto,
+  // y una de una fuente de la noche (`source`), también: el id entero de su repo (idDeFuente).
   const repos = jsonDelClon('scripts', 'nightly', 'dependencies', 'repos.json');
   const porProducto = new Map();
   for (const r of (repos.doc && Array.isArray(repos.doc.repos) ? repos.doc.repos : [])) {
     if (!isObject(r) || r.activo === false || !texto(r.producto)) continue;
     let proyecto = null;
+    let fuente = null;
+    // con `pedidos_en`, sus vulnerabilidades vivas la noche las agrupa por ese proyecto: el producto lo suma
+    let deSusPedidos = null;
     if (texto(r.ado) && texto(r.ado).includes('/')) proyecto = decodificar(texto(r.ado, 200).split('/')[0]);
-    else if (texto(r.github)) proyecto = texto(r.github, 200);
+    else if (texto(r.github)) { proyecto = texto(r.github, 200); deSusPedidos = DEP_PROJECT.ordersProject(r); }
+    else if (isObject(r.source)) {
+      fuente = idDeFuente(r.source);
+      if (!fuente.id) { log(`repos.json: la entrada de fuente del producto ${texto(r.producto)} no se lee (${fuente.motivo}): no se muestra`); continue; }
+      proyecto = texto(fuente.id, 200);
+    }
     if (!proyecto) continue;
-    if (!porProducto.has(texto(r.producto))) porProducto.set(texto(r.producto), { proyectos: new Set(), rutas: new Set() });
+    if (!porProducto.has(texto(r.producto))) porProducto.set(texto(r.producto), { proyectos: new Set(), rutas: new Set(), fuentes: [] });
     porProducto.get(texto(r.producto)).proyectos.add(proyecto);
+    if (deSusPedidos) porProducto.get(texto(r.producto)).proyectos.add(deSusPedidos);
+    if (fuente) porProducto.get(texto(r.producto)).fuentes.push(fuente);
     if (texto(r.ruta)) porProducto.get(texto(r.producto)).rutas.add(texto(r.ruta, 200));
   }
-  m.productos = [...porProducto].map(([producto, s]) => ({ producto, proyectos: [...s.proyectos], rutas: [...s.rutas] }));
+  // lo que la noche no pudo medir de cada fuente (nightly-sources-<día>.json): una fuente no medida deja sin medir
+  // todos sus repos; una medida en parte, sólo los que no devolvió (`faltan`) o no clonó (`fallidos`). Sin fila no es
+  // «medido»: una fuente que la noche no nombra, o un archivo que no está o no se lee, deja sus repos sin medir
+  const ns = foto('.', 'nightly-sources-*.json');
+  const filasFuentes = ns.ok && Array.isArray(ns.doc.fuentes) ? ns.doc.fuentes : [];
+  let sinArchivoNombrado = false;
+  // lo que dice una fila del repo: null si lo trajo; si no, el motivo
+  const segunFila = (fila, f) => {
+    if (fila.estado === 'medida') return null;
+    if (fila.estado !== 'en_parte') return { proyecto: f.id, motivo: codigoDeFuente(fila.motivo) };
+    const igual = (x) => String(x).toLowerCase() === f.id.toLowerCase();
+    const fallido = (Array.isArray(fila.fallidos) ? fila.fallidos : []).find((x) => isObject(x) && igual(x.id));
+    if (fallido) return { proyecto: f.id, motivo: codigoDeFuente(fallido.motivo) };
+    return (Array.isArray(fila.faltan) ? fila.faltan : []).some(igual) ? { proyecto: f.id, motivo: 'no_encontrado' } : null;
+  };
+  const sinMedirDeFuente = (f) => {
+    const filas = filasDeFuente(filasFuentes, f);
+    if (!filas.length) {
+      if (!filasFuentes.length && !sinArchivoNombrado) { sinArchivoNombrado = true; log(`nightly-sources-*.json: ${ns.ok ? 'no trae fuentes' : (ns.fuente && ns.fuente.codigo) || 'no está'}; los repos de las fuentes quedan no medidos`); }
+      return { proyecto: f.id, motivo: 'no_medido' };
+    }
+    // dos fuentes que se solapan: si alguna lo trajo, está medido; si ninguna, el motivo de la del grupo más largo
+    const segun = filas.map((fila) => segunFila(fila, f));
+    return segun.some((x) => x === null) ? null : segun[0];
+  };
+  m.productos = [...porProducto].map(([producto, s]) => {
+    // el mismo repo declarado dos veces en un producto se nombra una vez
+    const vistos = new Set();
+    const sinMedir = s.fuentes.map(sinMedirDeFuente).filter(Boolean).filter((x) => { const k = x.proyecto.toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; });
+    return { producto, proyectos: [...s.proyectos], rutas: [...s.rutas], ...(sinMedir.length ? { fuente_no_medida: sinMedir } : {}) };
+  });
   if (repos.doc && Array.isArray(repos.doc.repos)) m.productosFuente = fuente('medido', null, hoy);
   else { m.productosFuente = noMedida(repos.doc ? 'ilegible' : repos.codigo); log(`repos.json del repo de operaciones: ${m.productosFuente.codigo}`); }
 
@@ -565,7 +718,8 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
       const momentoFoto = momentoDeLaFoto(d);
       if (fecha && !vieja && (!fechaProy || fecha > fechaProy)) fechaProy = fecha;
       if (momentoFoto && !vieja && (!momentoProy || momentoFoto > momentoProy)) momentoProy = momentoFoto;
-      proyectos.push({ proyecto: decodificar(texto(d.proyecto)), repo: texto(d.repo), fecha, momento: momentoFoto, vieja, stories: (Array.isArray(d.stories) ? d.stories : []).filter(isObject).map((s) => ({ grupo: texto(s.grupo, 30), canonico: texto(s.canonico, 30), dias_en_estado: num(s.dias_en_estado) })),
+      // el proyecto con el mismo largo que el del producto (200): el id de un repo de fuente con muchos subgrupos pasa de 120
+      proyectos.push({ proyecto: decodificar(texto(d.proyecto, 200)), repo: texto(d.repo), fecha, momento: momentoFoto, vieja, stories: (Array.isArray(d.stories) ? d.stories : []).filter(isObject).map((s) => ({ grupo: texto(s.grupo, 30), canonico: texto(s.canonico, 30), dias_en_estado: num(s.dias_en_estado) })),
         epicas: (Array.isArray(d.epicas) ? d.epicas : []).filter(isObject).map((e) => ({ id: texto(String(e.id == null ? '' : e.id), 40), titulo: sinDatos(texto(e.titulo, 120)), estimacion: estimacionDe(e.estimacion) })),
         estimaciones: isObject(d.cobertura) ? estimacionesDe(d.cobertura.estimaciones) : null });
     }
@@ -599,7 +753,10 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
   // lo que deja la noche para el sitio: pull requests y pedidos asignados
   const prs = foto('open-prs', 'open-prs-*.json');
   if (prs.ok && prs.doc.estado === 'medido' && Array.isArray(prs.doc.prs)) {
-    m.prs = fuenteDeFoto(prs, { lista: prs.doc.prs.filter(isObject).map((p) => ({ numero: num(p.numero), proyecto: texto(p.proyecto), repo: texto(p.repo), dias: num(p.dias), autor: texto(p.autor, 200), enlace: enlace(p.enlace) })) });
+    // de los repos que la noche no pudo medir, sólo el nombre (como en los asignados): el motivo trae texto de la plataforma
+    const sinMedirPrs = (Array.isArray(prs.doc.proyectos_no_medidos) ? prs.doc.proyectos_no_medidos : []).filter(isObject).map((x) => texto(x.proyecto)).filter(Boolean).map(decodificar);
+    m.prs = fuenteDeFoto(prs, { lista: prs.doc.prs.filter(isObject).map((p) => ({ numero: num(p.numero), proyecto: texto(p.proyecto), repo: texto(p.repo), dias: num(p.dias), autor: texto(p.autor, 200), enlace: enlace(p.enlace) })),
+      ...(sinMedirPrs.length ? { sin_medir: sinMedirPrs } : {}) });
   } else if (prs.ok && prs.doc.estado === 'medido') { m.prs = noMedida('ilegible', prs.fecha); log(`la foto de PR del ${prs.fecha} dice medido y no trae la lista`); }
   else m.prs = prs.ok ? noMedida('no_medido_noche', prs.fecha) : prs.fuente;
   const asig = foto('assigned', 'assigned-*.json');
@@ -678,7 +835,7 @@ function estadoDeGit(stderr) {
 /** Saca los caracteres de control de una línea que va al registro (saltos, escape de la consola). */
 function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}, ahora = Date.now, spawn = correr, urlBuzon, git = 'git', nubes: nubesDadas, presupuestoBuzonMs = 120000,
   topeConversacionesBytes = TOPE_CONVERSACIONES_BYTES, topeConversacionBytes = TOPE_CONVERSACION_BYTES, resumir = (o) => require('./summaries.js').resumirEnWorker({ ...o, skillsDir: process.env.TYCON_SKILLS_DIR || null }),
-  leerEspejo = (o) => require('./summaries.js').leerEspejoEnWorker(o), calcularFichasEn = (o) => require('./summaries.js').fichasEnWorker(o), almacenCopia = null, urlCopia = null, opcionesPodaCopia = {}, version = null, esperaArmadoMs = ESPERA_ARMADO_MS }) {
+  leerEspejo = (o) => require('./summaries.js').leerEspejoEnWorker(o), leerHuellasEspejo = (o) => require('./summaries.js').leerHuellasEnWorker(o), calcularFichasEn = (o) => require('./summaries.js').fichasEnWorker(o), almacenCopia = null, urlCopia = null, opcionesPodaCopia = {}, version = null, esperaArmadoMs = ESPERA_ARMADO_MS }) {
   // 🔴 todo lo que este módulo registra puede traer texto del repo de operaciones o del buzón (valores de operations.json,
   //    stderr de git, nombres de archivo): sale sin caracteres de control
   const log = (l) => logCrudo(limpiarLinea(l));
@@ -705,6 +862,11 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
   const st = { perfil: cfg.profileRepo ? { estado: 'pendiente', motivo: 'el perfil del equipo todavía se está bajando' } : { estado: 'sin_configurar', motivo: 'no configurado: faltan SITE_PROFILE_REPO y SITE_PROFILE_TOKEN' }, cargado: false, ultimoBueno: null, fallaDesde: null, fallaMotivo: null, fallaRutas: null, frenado: null, bandaConfig: null, modelo: null, personas: { informados: null, repos: null }, huellas: { medido: false, carpetas: {} }, fallas: { repo: null, buzon: null }, hilos: false, buzon: { completo: false, armable: false, generacion: 0, seguir: false, pendientes: 0, grandes: 0 }, copia: null, copiaHora: null };
   // quien quiere saber que el refresco terminó (la pestaña Corridas rearma su vista si el espejo cambió)
   const oyentes = [];
+  // lo que el sitio acaba de escribir en main, hasta que la fuente lo traiga (ver «Lo que el sitio acaba de escribir»)
+  const escritos = crearEscritos({ ahora, log });
+  let copiaNueva = true;
+  // la unión de carpetas de la última pasada, tal como se leyó: rearmar el modelo con lo escrito no relee el espejo
+  let ultimasCarpetas = null;
   let temporizador = null;
   let enCurso = null;
   const lasNubes = () => (Array.isArray(nubesDadas) ? nubesDadas : nubes(log));
@@ -794,14 +956,15 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
       if (r.status !== 0 || String(r.stdout || '').trim() !== url) { log(`el clon guardado es de otro ${nombre}: se vuelve a clonar`); hayClon = false; }
     }
     const pasos = hayClon
-      ? [['-C', dir, 'fetch', '--depth', '1', '--no-tags', 'origin', 'main'], ['-C', dir, 'reset', '--hard', '-q', 'FETCH_HEAD']]
+      // `clean`: un archivo que el sitio puso en el clon (lo que acaba de escribir) y main ya no trae no queda suelto
+      ? [['-C', dir, 'fetch', '--depth', '1', '--no-tags', 'origin', 'main'], ['-C', dir, 'reset', '--hard', '-q', 'FETCH_HEAD'], ['-C', dir, 'clean', '-fdq']]
       : [['clone', '-q', '--depth', '1', '--branch', 'main', '--single-branch', '--no-tags', url, dir]];
     if (!hayClon) fs.rmSync(dir, { recursive: true, force: true });
     for (const args of pasos) {
       const r = await correrGit(args, cab, undefined, url);
       if (r.error || r.status !== 0) {
         const err = String((r.stderr || '') + (r.error ? ` ${r.error.code || r.error.message}` : '')).split(cab).join('[credencial]').split('\n').map((l) => l.trim()).filter(Boolean).slice(-2).join(' · ');
-        return { estado: estadoDeGit(err), motivo: `git ${args.find((a) => a === 'fetch' || a === 'clone' || a === 'reset')} del ${nombre} falló: ${err.slice(0, 300)}` };
+        return { estado: estadoDeGit(err), motivo: `git ${args.find((a) => a === 'fetch' || a === 'clone' || a === 'reset' || a === 'clean')} del ${nombre} falló: ${err.slice(0, 300)}` };
       }
     }
     return { ok: true };
@@ -821,6 +984,7 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
     // vacía, la carpeta se borra: un refresco no vuelve a listar el disco compartido para nada
     if (fs.existsSync(dirCopiasViejas)) COPIA.programarPoda({ dir: dirCopiasViejas, actual: null, conservar: 0, log, ...opcionesPodaCopia }).then(() => fs.promises.rmdir(dirCopiasViejas)).catch(() => { /* con algo adentro todavía: la próxima */ });
     st.copia = { carpeta: r.carpeta, indice: r.indice };
+    copiaNueva = r.cambio !== false;
     const hora = Date.parse(r.indice.hora);
     if (Number.isFinite(hora) && hora !== st.copiaHora) { st.copiaHora = hora; guardarEstado(); }
     clon = r.carpeta;
@@ -842,7 +1006,7 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
     const cab = `Basic ${Buffer.from(`x-access-token:${cfg.profileCredencial.token}`).toString('base64')}`;
     const r = await actualizarClon({ url: cfg.profileRepo, dir: dirPerfil, cab, nombre: 'perfil del equipo' });
     // el registro dice cada cambio: bajado la primera vez y cuando vuelve, y cada falla con su motivo (sin la credencial)
-    if (r.ok) { if (st.perfil.estado !== 'medido') log('perfil del equipo: bajado'); st.perfil = { estado: 'medido', motivo: null }; }
+    if (r.ok) { if (st.perfil.estado !== 'medido') log('perfil del equipo: bajado'); st.perfil = { estado: 'medido', motivo: null }; ponerEscritos('perfil'); }
     else { log(r.motivo); st.perfil = { estado: r.estado, motivo: `el perfil del equipo no se pudo leer (${r.estado})` }; }
   }
 
@@ -974,6 +1138,17 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
     // una bajada que falló pudo escribir y podar antes de caerse sin contarlo: se da el espejo por cambiado y la
     // pasada siguiente verifica entera, sin confiar en el índice
     if (r.codigo !== 0) { espejoCambio(); memoria.verificado = null; }
+    // las huellas de las oficinas bajan primero (A299): una pasada a medias que las trajo enteras las relee ya. Sin eso,
+    // con el sitio poniéndose al día, una máquina esperaba su Aprobar hasta que el buzón bajara entero: la lectura de
+    // cada minuto no corre mientras hay una bajada en curso, y la vista parcial se rearma cada 5 minutos. Una pasada
+    // entera no hace falta: el armado de abajo las lee del mismo espejo. Se leen en un hilo aparte, como todo lo que
+    // recorre el espejo en el disco montado: el principal sigue contestando
+    if (res.huellas_enteras === true && !(r.codigo === 0 && res.completo === true)) {
+      try {
+        const h = await leerHuellasEspejo({ buzon: dirBuzon, log });
+        if (h && h.medido) st.huellas = h;
+      } catch (e) { log(`las huellas bajadas no se pudieron releer (${e.code || e.message}): quedan las de antes`); }
+    }
     // el resumen recorre el espejo entero: sólo si cambió desde el último resumen entero, o en la verificación
     if (conHilos && (verificar || memoria.resumido !== memoria.generacion)) {
       // pase lo que pase con la bajada: lo que llegó a bajar se resume y se borra (un disco lleno no se espera a la pasada entera)
@@ -1069,6 +1244,41 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
     return r.doc && isObject(r.doc) ? r.doc : null;
   }
 
+  /** Pone lo escrito en la carpeta de `repo`; con la copia, la versión de cada archivo puesto va también a su índice. */
+  function ponerEscritos(repo, { nueva = true } = {}) {
+    if (!escritos.cuantos()) return 0;
+    const dir = repo === 'operaciones' ? (hayLectura() ? clon : null) : (fs.existsSync(path.join(dirPerfil, '.git')) ? dirPerfil : null);
+    const r = escritos.poner(repo, dir, { nueva });
+    if (repo === 'operaciones' && conCopia && st.copia && st.copia.indice && r.activos.length) {
+      const i = st.copia.indice;
+      st.copia = { ...st.copia, indice: { ...i, archivos: { ...(isObject(i.archivos) ? i.archivos : {}), ...Object.fromEntries(r.activos.map((a) => [a.archivo, a.oid])) } } };
+    }
+    if (r.puestos) log(`lo escrito: ${r.puestos === 1 ? 'un archivo' : `${r.puestos} archivos`} del ${repo === 'operaciones' ? 'repo de operaciones' : 'perfil del equipo'} en lo que lee el sitio, hasta que la fuente lo traiga`);
+    return r.puestos;
+  }
+
+  /**
+   * Lo que el sitio acaba de dejar en main de `repo` ('operaciones' | 'perfil'), `[{ archivo, contenido, antes }]`: se ve
+   * ya. Con lo puesto relee la configuración y rearma el modelo (sin bajar nada), y avisa a quien espera un refresco.
+   */
+  async function escrito({ repo, archivos } = {}) {
+    if (!['operaciones', 'perfil'].includes(repo) || !Array.isArray(archivos) || !archivos.length) return { puestos: 0 };
+    const puestos = await exclusivo(async () => {
+      escritos.anotar(repo, archivos);
+      const n = ponerEscritos(repo);
+      if (!n) return 0;
+      const t = ahora();
+      const nombres = new Set(archivos.map((x) => (isObject(x) ? x.archivo : null)));
+      if (repo === 'operaciones' && nombres.has('operations.json')) aplicarConfig(leerOperaciones(), t);
+      if (repo === 'operaciones' && nombres.has('repos.json')) { const rp = leerRepos(clon); if (rp.repos) st.personas.repos = rp.repos; }
+      // un modelo nuevo: lo que se arma una vez por modelo (Configuración) se vuelve a armar
+      if (st.modelo && hayLectura()) st.modelo = construir({ corridas: st.modelo.corridas, carpetas: ultimasCarpetas, t });
+      return n;
+    });
+    if (puestos) for (const fn of oyentes) { try { fn(); } catch (e) { log(`un aviso de refresco falló: ${e && e.message ? e.message : e}`); } }
+    return { puestos };
+  }
+
   const construir = ({ corridas, carpetas, t }) => construirDesdeClon(clon, { ahora: t, corridas, carpetas, fichas: st.fichas || null, dataDir, log });
 
   /**
@@ -1118,7 +1328,8 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
     const corridas = await leerBuzon(st.ultimoBueno, st.modelo && st.modelo.corridas && st.modelo.corridas.codigo !== 'cargando' ? st.modelo.corridas : null, t);
     await exclusivo(async () => {
       st.fichas = await calcularFichas(corridas, t);
-      st.modelo = construir({ corridas, carpetas: await leerCarpetas(), t });
+      ultimasCarpetas = await leerCarpetas();
+      st.modelo = construir({ corridas, carpetas: ultimasCarpetas, t });
       st.cargado = true;
     });
     for (const fn of oyentes) { try { fn(); } catch (e) { log(`un aviso de refresco falló: ${e && e.message ? e.message : e}`); } }
@@ -1138,6 +1349,8 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
       return false;
     }
     st.fallas.repo = null;
+    // lo que el sitio acaba de escribir, antes de leer: una copia que todavía no lo trae lo muestra igual
+    ponerEscritos('operaciones', { nueva: conCopia ? copiaNueva : true });
     aplicarConfig(leerOperaciones(), t);
     // repos.json que no se lee deja la última lista buena (como el resto de las fuentes), y lo dice el registro
     const repos = leerRepos(clon);
@@ -1286,9 +1499,11 @@ function crearFuentes({ cfg, dataDir, dirClones = null, log: logCrudo = () => {}
     proximoRefrescoMs,
     /** A qué hora (ms) va la próxima lectura programada del buzón; null si todavía no hay una, o si está leyendo. */
     proximaLectura: () => proximaEn,
-    /** `fn` corre al terminar cada refresco (la pestaña Corridas mira si el espejo cambió). */
+    /** `fn` corre al terminar cada refresco (la pestaña Corridas mira si el espejo cambió) y después de `escrito`. */
     alRefrescar(fn) { oyentes.push(fn); },
+    /** Lo que el sitio acaba de dejar en main se ve ya, sin esperar el refresco ni la copia (ver «Lo que el sitio acaba de escribir»). */
+    escrito,
   };
 }
 
-module.exports = { escribirAtomico, crearFuentes, nubes, prepararClonDeEscritura, construirDesdeClon, estadoDeLaConfiguracion, estadoDelSitio, leerRepos, estadoDeGit, limpiarLinea, leerCorridas, leerHuellas, ultimaFoto, correr, dentroDe, PLAZO_CONFIG_MS };
+module.exports = { escribirAtomico, crearEscritos, oidDeTexto, crearFuentes, nubes, prepararClonDeEscritura, construirDesdeClon, estadoDeLaConfiguracion, estadoDelSitio, leerRepos, estadoDeGit, limpiarLinea, leerCorridas, leerHuellas, ultimaFoto, correr, dentroDe, PLAZO_CONFIG_MS };

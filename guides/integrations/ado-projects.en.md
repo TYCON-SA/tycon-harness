@@ -28,7 +28,7 @@ the id to the frontmatter).
 
 ## Automatic WI creation — how it works
 
-1. The dev creates a story with `tycon-create-story` / `bmad-create-epics-and-stories` / `gds-create-story`, or by
+1. The dev creates a story with `tycon-create-story` / `gds-create-story`, or by
    hand.
 2. The `PostToolUse` hook (matcher `Write`) `on-story-create.js` detects —**by content, not by path**— a newly created
    Mary+GOLD story without `ado_work_item:` and emits a `system-reminder`.
@@ -112,7 +112,7 @@ If the name matches none of them, set `ado_wi_type` + `ado_state_active` + `ado_
 Reference to fill in each repo's `.tycon/ado-config.yaml`. **The authoritative row is always the one in the file in
 the repo** — this table is only a guide and is filled in as each project is wired. **The pipeline does not read it**
 (since 2026-09-26): without `.tycon/ado-config.yaml`, the organization comes from `ado.org` in the harness
-configuration (`TYCON_ADO_ORG`, `~/.claude/tycon.json` or the team profile), and without that Azure DevOps is off on
+configuration (`TYCON_ADO_ORG`, `~/.tycon/config.json` or the team profile), and without that Azure DevOps is off on
 that machine — the step says so in one line and is skipped. The «default per known project» that the Start step and
 the ADO close used to cite no longer exists.
 

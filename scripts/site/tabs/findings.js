@@ -49,7 +49,7 @@ const { APARTE } = CN;
 const views = require('../views.js');
 const TX = require('../texts.js');
 const LANG = require('../language.js');
-const { defensaDeEscritura } = require('./config.js');
+const { defensaDeEscritura, alEntrarEn } = require('./config.js');
 
 const FUENTES = CYCLE.FUENTES;
 // las que se deciden acá, en el orden de la pantalla: producción primero, porque son clientes reales
@@ -879,8 +879,10 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       } else {
         // con la propuesta del modelo no dice además «Sin analizar»; el lugar de decidir se ve con su título
         const pr = f.propuesta;
-        // de dónde salió, sin nombres internos: el nombre del modelo queda en los datos, no en la pantalla
-        const propuesta = pr ? `<p class="m-propuesta">${esc(T(idioma, pr.modelo ? 'mant.propuestaDe' : 'mant.propuesta', { accion: accion(pr.accion) }))}${pr.razon ? ` ${es(pr.razon)}${idioma === 'es' ? '' : ` ${esc(T(idioma, 'mant.razonEnCastellano'))}`}` : ''}</p>` : '';
+        // de dónde salió, sin nombres internos: el nombre del modelo queda en los datos, no en la pantalla; la que repite el
+        // análisis de una persona (la noche no llamó al modelo) se dice de la persona
+        const deQuien = pr && pr.modelo === SOURCES.PROPUESTA_DE_PERSONA ? 'mant.propuestaDePersona' : pr && pr.modelo ? 'mant.propuestaDe' : 'mant.propuesta';
+        const propuesta = pr ? `<p class="m-propuesta">${esc(T(idioma, deQuien, { accion: accion(pr.accion) }))}${pr.razon ? ` ${es(pr.razon)}${idioma === 'es' ? '' : ` ${esc(T(idioma, 'mant.razonEnCastellano'))}`}` : ''}</p>` : '';
         // con propuesta, el título no la repite: está en el renglón de arriba y su botón va resaltado
         const titulo = T(idioma, pr ? 'mant.decidir.titulo' : 'mant.decidir.sinAnalisis');
         cuerpo = `${pr ? '' : `<p class="m-sin">${esc(f.sin_analizar)}</p>`}${propuesta}<div class="m-decidir"><p class="m-decidir-tit">${esc(titulo)}</p>${acciones}</div>`;
@@ -1074,7 +1076,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       r = await RP.proponer({
         clon, archivos, idCorto, secciones, titulo: `Decisiones sobre lo que encontró la noche (${van.length})`, quien,
         credencial: cfg.escritura && cfg.escritura.operaciones, remote: remote(), urlBase, exclusivo: fuentes.exclusivo || ((fn) => fn()),
-        now: new Date(ahora()), fetch, log, aplicarSolo: Boolean(c && isObject(c.site) && c.site.auto_apply === true),
+        now: new Date(ahora()), fetch, log, aplicarSolo: Boolean(c && isObject(c.site) && c.site.auto_apply === true), alEntrar: alEntrarEn(fuentes, 'operaciones'),
       });
       const hecha = r && r.codigo === 'cambio' ? decisionPropia(r.archivo || archivos[0].archivo, r.textoActual) : null;
       if (!hecha) break;

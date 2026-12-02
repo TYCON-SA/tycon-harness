@@ -349,7 +349,52 @@ function computeDelicate(args) {
   // con una parte, también cuentan los de las otras
   const dep = (parte ? comparables([...deLaHistoria, ...files.map((f) => f.rel)]) : files).find((f) => riskPaths.esManifiesto(f.rel));
   if (dep) return si('dependencias', `${dep.rel} (archivo de dependencias)`);
+  // concurrencia: un error de hilos, colas o candados no se ve en una prueba corrida una vez, así que el plan lo firma
+  // una persona. Cuenta la ruta que el repo declara en `concurrency_paths:` y el
+  // archivo de código del alcance que ya usa hilos, colas, candados o servicios de fondo
+  const conc = concurrenciaDelAlcance(files, { repo, raices });
+  if (conc.noPude) return noPude(conc.noPude);
+  if (conc.archivo) return si('concurrencia', `${conc.archivo} ${conc.por}`);
   return { value: false, rule: null, reason: 'ninguna' };
+}
+
+// lo que delata hilos, colas, candados o servicios de fondo en el código (la versión estricta de la medición de A300:
+// sin setInterval ni Promise.all, que están en casi todo y no son concurrencia de datos compartidos)
+const CONCURRENCIA = /\b(BackgroundService|IHostedService|worker_threads|SemaphoreSlim|BlockingCollection|Mutex|flock)\b|\bnew Worker\(|\bInterlocked\.|\bConcurrent(Dictionary|Queue|Bag|Stack)\b|\bChannel<|\bParallel\.(For|ForEach|Invoke)\b|\bAtomics\.|(^|[^\w.])lock\s*\(/m;
+const CONCURRENCIA_BYTES = 1024 * 1024;
+
+/**
+ * El primer archivo del alcance con concurrencia: `{ archivo, por }`, `{ noPude }` o `{}`. Mira la ruta declarada en
+ * `concurrency_paths:` y el contenido de los archivos de código que existen (una prueba no cuenta: usar hilos en una
+ * prueba no comparte datos de producción; un archivo que todavía no existe no se puede mirar). Un archivo que existe
+ * y no se lee, o una declaración ilegible, es «no pude saber».
+ */
+function concurrenciaDelAlcance(files, { repo, raices }) {
+  const scope = require('./batch-scope.js');
+  let declaradas = [];
+  if (repo) {
+    try { declaradas = scope.rutasDeConcurrencia(repo).map(scope.comoPatron); } catch (e) { return { noPude: `no pude leer .tycon/advisors.yaml (${e.code || e.message})` }; }
+  }
+  const codeFiles = require('./code-files.js');
+  for (const f of files) {
+    if (declaradas.some((re) => re.test(f.rel))) return { archivo: f.rel, por: 'está en concurrency_paths de .tycon/advisors.yaml' };
+    if (runSizeLib.classifyFile(f.rel).kind !== 'code' || codeFiles.isTestFile(f.rel)) continue;
+    const candidatos = f.abs ? [f.abs] : (raices.length ? raices : []).map((r) => path.join(r, f.rel));
+    for (const abs of candidatos) {
+      let texto;
+      try {
+        const fd = fs.openSync(abs, 'r');
+        try { const b = Buffer.alloc(CONCURRENCIA_BYTES); texto = b.subarray(0, fs.readSync(fd, b, 0, CONCURRENCIA_BYTES, 0)).toString('utf8'); } finally { fs.closeSync(fd); }
+      } catch (e) {
+        if (e.code === 'ENOENT' || e.code === 'ENOTDIR' || e.code === 'EISDIR') continue;
+        return { noPude: `no pude leer ${f.rel} para ver si usa hilos o colas (${e.code || e.message})` };
+      }
+      const m = CONCURRENCIA.exec(texto);
+      if (m) return { archivo: f.rel, por: `usa hilos, colas, candados o servicios de fondo (${m[0].replace(/^[^\w]/, '').trim()})` };
+      break;
+    }
+  }
+  return {};
 }
 
 // ── Superficie compartida declarada por repo ─────────────────────

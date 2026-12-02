@@ -23,7 +23,9 @@ steps:
     persistCredentials: false
   - checkout: self
     path: ops
-    persistCredentials: true
+    # sin la credencial grabada: de esta copia sólo se lee en el disco (ops-data.yml); lo que habla con operaciones
+    # la recibe en su paso, por su env:
+    persistCredentials: false
 
   - task: UseNode@1
     inputs:

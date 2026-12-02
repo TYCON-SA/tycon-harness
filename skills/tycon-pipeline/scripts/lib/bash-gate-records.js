@@ -34,30 +34,32 @@ const { cdSinResolver, conLosCdDeSiempre, destinosDeLaCoordinadora, destinosResu
 
 // sólo la usa este módulo: vive acá para que bash-gate-commands.js quede debajo del tope de tamaño
 /**
- * Si el comando empieza con un `cd` (o `pushd`, `chdir`) y todo lo demás va encadenado con `&&` o `|`: así nada corre en
- * la carpeta de partida, porque si el `cd` falla el `&&` corta. Un `;`, un salto de línea, `||`, un `&` suelto, un
- * paréntesis, llaves o una comilla invertida fuera de comillas pueden correr algo en la carpeta de partida (o no se sabe):
- * entonces no.
+ * Las dos partes de un comando que empieza con un `cd` (o `pushd`, `chdir`) encadenado con `&&`: `antes`, lo que va
+ * encadenado con `&&` o `|` desde el `cd`, y `despues`, desde el primer separador que puede correr algo en la carpeta de
+ * partida (un `;`, un salto de línea, `||`, un `&` suelto, un paréntesis, llaves o una comilla invertida fuera de
+ * comillas). Lo de `antes` corre sólo en la carpeta del `cd`, porque si el `cd` falla el `&&` corta; lo de `despues`
+ * puede correr en la de partida. `despues` vacío: todo corre después del `cd`. null si no empieza así.
  */
-function todoCorreDespuesDelCd(cmd) {
+function partesDelCd(cmd) {
   const s = quitarCuerposDeHeredoc(String(cmd));
-  if (!/^\s*(?:builtin\s+)?(?:cd|pushd|chdir)\s/.test(s)) return false;
+  if (!/^\s*(?:builtin\s+)?(?:cd|pushd|chdir)\s/.test(s)) return null;
   let q = null;
   let encadenado = false;
+  const corte = (i) => (encadenado ? { antes: s.slice(0, i), despues: s.slice(i) } : null);
   for (let i = 0; i < s.length; i++) {
     const c = s[i];
     if (c === '\\' && q !== "'") { i++; continue; }
     if (q) { if (c === q) q = null; continue; }
     if (c === "'" || c === '"') { q = c; continue; }
     if (c === '&' && s[i + 1] === '&') { encadenado = true; i++; continue; }
-    if (c === '|' && s[i + 1] === '|') return false;
+    if (c === '|' && s[i + 1] === '|') return corte(i);
     // el primer separador es el `&&` del cd: `cd d | x` corre el cd en otro proceso
-    if (c === '|') { if (!encadenado) return false; continue; }
-    if (c === ';' || c === '\n' || c === '\r' || c === '(' || c === ')' || c === '{' || c === '}' || c === '`') return false;
+    if (c === '|') { if (!encadenado) return null; continue; }
+    if (c === ';' || c === '\n' || c === '\r' || c === '(' || c === ')' || c === '{' || c === '}' || c === '`') return corte(i);
     // `2>&1`, `>&2`, `&>archivo` y `|&` son redirecciones, no un `&` que manda al fondo
-    if (c === '&' && !/[>&|]/.test(s[i - 1] || '') && s[i + 1] !== '>') return false;
+    if (c === '&' && !/[>&|]/.test(s[i - 1] || '') && s[i + 1] !== '>') return corte(i);
   }
-  return encadenado;
+  return encadenado ? { antes: s, despues: '' } : null;
 }
 
 // las cinco de abajo sólo las usa este módulo: viven acá para que bash-gate-expansions.js quede debajo del tope de tamaño
@@ -148,6 +150,13 @@ function sinComillasPegadas(cmd) {
 // la familia de vi redefinida por una función o un alias, o con las variables que le dan órdenes al arrancar
 // (o el `PATH`/`HOME` de dónde lo busca y qué lee al arrancar, también citados: `export "VIMINIT"=…`)
 const EDITOR_REDEFINIDO = /(?:^|[\s;&|(])(?:function[ \t]+(?:vi|vim|nvim|gvim|rvim|view|vimdiff)\b|(?:vi|vim|nvim|gvim|rvim|view|vimdiff)[ \t]*\([ \t]*\)|alias[ \t]+(?:vi|vim|nvim|gvim|rvim|view|vimdiff)=)|\b(?:VIMINIT|EXINIT|MYVIMRC|VIMRUNTIME|VIM|PATH|HOME|XDG_CONFIG_HOME)['"]?=/;
+
+/** ¿La ruta (absoluta) cae en la Papelera de la casa? La de macOS (`~/.Trash`) y la de Linux (`~/.local/share/Trash`). */
+function enLaPapelera(ruta) {
+  const casa = process.env.HOME || os.homedir();
+  const r = path.resolve(String(ruta));
+  return [path.join(casa, '.Trash'), path.join(casa, '.local', 'share', 'Trash')].some((p) => r === p || r.startsWith(p + path.sep));
+}
 
 /**
  * Las constancias de cambio de control que el comando pone por otro camino que el guion: lo que deja una copia, un
@@ -332,18 +341,24 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   // ahí). Vale sólo para un `git <subcomando>` escrito tal cual en el primer nivel: sin opciones antes del subcomando
   // (`-c core.worktree=…`), sin un programa delante que lo corra en otra carpeta (`sudo -D`) y sin que corra también
   // anidado en otro programa o en un texto. Tampoco si una variable de git apunta a otro repo (`GIT_DIR=…`). Todo lo
-  // demás se sigue mirando en todas las carpetas
+  // demás se sigue mirando en todas las carpetas. Con un `;` (o `||`, un salto de línea…) más adelante
+  // (`cd /otro && git merge --ff-only origin/<rama>; echo merge=$?`), el git de antes de ese separador sigue corriendo
+  // sólo en la carpeta del cd; lo que va después, y un tramo que se repite después, se mira en todas
   const partir = (t) => tramos(t).flatMap((x) => x.split(/(?<![&>|])&(?![&>])/)).map((x) => x.trim());
-  const soloEnElCd = bases.unico && !/\bGIT_[A-Z_]+\b/.test(String(cmd)) && todoCorreDespuesDelCd(cmd);
+  const partes = partesDelCd(cmd);
+  const soloEnElCd = bases.unico && !/\bGIT_[A-Z_]+\b/.test(String(cmd)) && Boolean(partes);
+  const seguros = soloEnElCd && partes.despues ? new Set(partir(partes.antes)) : null;
+  const despues = soloEnElCd && partes.despues ? new Set(partir(partes.despues)) : null;
   const deArriba = soloEnElCd ? new Set(lecturas.flatMap(partir)) : new Set();
   const deAdentro = soloEnElCd ? new Set([...lecturas.flatMap((t) => [...comandosAnidados(t).slice(1), ...comandosPorOtroPrograma(t, cwd)]),
     ...(ejecuta ? citados(cmd).flatMap((c) => comandosAnidados(c)) : [])].flatMap(partir)) : new Set();
   const delCd = bases.carpetas.filter((d) => d === bases.unico || ![cwd, sesion].includes(d));
   const carpetasDe = (tramo) => {
     const t = String(tramo).trim();
-    return soloEnElCd && deArriba.has(t) && !deAdentro.has(t) && /^git\s+[a-z]/.test(t) ? delCd : bases.carpetas;
+    const antesDelCorte = !seguros || (seguros.has(t) && !despues.has(t));
+    return soloEnElCd && antesDelCorte && deArriba.has(t) && !deAdentro.has(t) && /^git\s+[a-z]/.test(t) ? delCd : bases.carpetas;
   };
-  for (const tramo of todos) for (const raiz of carpetasDe(tramo)) {
+  for (const [iTramo, tramo] of todos.entries()) for (const raiz of carpetasDe(tramo)) {
     base = raiz;
     // sin las redirecciones de lectura con su archivo (`< lista`): no son argumentos de la copia. La carpeta de `env -C`
     // ya está entre las bases: se saca para que lo que corre `env` quede como el comando
@@ -486,7 +501,9 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       // lo que trae un archivo comprimido no se ve antes de abrirlo: a la carpeta de una constancia, no pasa
       // `tar -xf`, `tar xzf` (el primer argumento sin guion) o `--extract`; `cpio -i` o `--extract`
       // listar (`unzip -l`, `unzip -Z1`, `unzip -t`, `cpio -it`) o mandar a la salida (`unzip -p`) no escribe
-      const extrae = c === 'unzip' ? !args.some((w) => /^-[A-Za-z]*[lZtpv]/.test(w))
+      // en un grupo de opciones de `unzip`, lo que sigue a `-d` es la carpeta (`-dout`): sus letras no son opciones, o la
+      // `t` de «out» se leería como «probar» y el comando, como que no extrae
+      const extrae = c === 'unzip' ? !args.some((w) => /^-[^-]/.test(w) && /[lZtpv]/.test(w.slice(1).split('d')[0]))
         : c === 'cpio' ? args.some((w) => /^-[A-Za-z]*i/.test(w) || w === '--extract') && !args.some((w) => /^-[A-Za-z]*t/.test(w) || w === '--list')
           : args.some((w, k) => /^-[A-Za-z]*x/.test(w) || (k === 0 && /^[A-Za-z]*x[A-Za-z]*$/.test(w)) || w === '--extract' || w === '--get');
       if (!extrae) continue;
@@ -570,6 +587,9 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
           continue;
         }
         if (!st.isDirectory()) continue;
+        // una carpeta entera a la Papelera (una copia de trabajo vieja con sus constancias) no escribe una constancia: la
+        // copia queda fuera de todo repo. Lo que no es la Papelera misma (un `..` que sale de ella) se resuelve antes
+        if (enLaPapelera(lugar)) continue;
         const hallados = nombresDeConstancia(abs(o));
         if (hallados === null) {
           if (dentroDeUnRepo(destino)) { out.push(`${o} (no pude revisar todo lo que trae)`); break; }
@@ -615,7 +635,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       }
     } else if (['git merge', 'git reset', 'git cherry-pick', 'git revert', 'git read-tree', 'git rebase', 'git pull', 'git stash', 'git switch', 'git checkout', 'git branch', 'git update-ref', 'git symbolic-ref', 'git fetch', 'git push', 'git remote', 'git config'].includes(c)) {
       const desde = base;
-      out.push(...constanciasDeOtraRama(c, args, base, constanciaDeGit, { tramo, comando: cmd, anidado: (sub) => constanciasTocadas(sub, desde, stateDir) }).map((p) => `${tramo.trim()} (${p})`));
+      out.push(...constanciasDeOtraRama(c, args, base, constanciaDeGit, { tramo, comando: cmd, previos: todos.slice(0, iTramo), anidado: (sub) => constanciasTocadas(sub, desde, stateDir) }).map((p) => `${tramo.trim()} (${p})`));
     } else if (c === 'git apply' || c === 'git am' || c === 'patch') {
       const textos = [];
       const heredoc = /<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\1/.exec(tramo);

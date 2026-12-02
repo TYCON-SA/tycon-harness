@@ -53,7 +53,12 @@ const note = (t, sid, body) => { fs.mkdirSync(path.join(t.state, 'doing'), { rec
 function daemon(t, lines) { fs.writeFileSync(path.join(t.home, '.claude', 'daemon.log'), `${lines.join('\n')}\n`); }
 function job(t, short, name, sid) {
   fs.mkdirSync(path.join(t.home, '.claude', 'jobs', short), { recursive: true });
-  fs.writeFileSync(path.join(t.home, '.claude', 'jobs', short, 'state.json'), JSON.stringify({ state: 'working', name, sessionId: sid, daemonShort: short }));
+  fs.writeFileSync(path.join(t.home, '.claude', 'jobs', short, 'state.json'), JSON.stringify({ state: 'working', name, sessionId: sid, daemonShort: short, cwd: t.root }));
+}
+// owner-wait y el aviso del turno anuncian sólo las cerradas que abrió la coordinación: su renglón en launched.json
+function launchedBy(t, name) {
+  fs.mkdirSync(C.coordinationDir(t.home), { recursive: true });
+  fs.writeFileSync(path.join(C.coordinationDir(t.home), 'launched.json'), JSON.stringify([{ name, cwd: t.root, at: mins(60), por: COORD }]));
 }
 const retire = (ms, short, idle) => `[${iso(ms)}] [bg] bg retire ${short}: idle-prompt, idle ${idle}m [low memory]`;
 const settled = (ms, short) => `[${iso(ms)}] [bg] bg settled ${short} (done)`;
@@ -137,6 +142,7 @@ test('T33 OwnerWait_Retirada_TerminaUnaVez @story-8.202 @ac-29', () => {
   const t = toy();
   daemon(t, [retire(mins(1), 'aaaabbbb', 27)]);
   job(t, 'aaaabbbb', 'trabajo-norte', SID_NORTE);
+  launchedBy(t, 'trabajo-norte');
   const r = C.ownerWaitOnce(t.opts);
   assert.deepStrictEqual(r.lines.length, 1);
   assert.match(r.lines[0], /^trabajo-norte: la cerró Claude Code a las \d\d:\d\d por falta de memoria, quieta 27 min, sin anotar qué esperaba\. Para levantarla: coordination\.js relaunch --id aaaabbbb$/);
@@ -232,6 +238,7 @@ test('T36 CapNotice_RetiradaSinAnunciar_LaLinea @story-8.202 @ac-29', () => {
   fs.writeFileSync(path.join(t.state, 'coordination', 'owner-wait.pid'), String(process.pid));
   daemon(t, [retire(mins(10), 'aaaabbbb', 27)]);
   job(t, 'aaaabbbb', 'trabajo-norte', SID_NORTE);
+  launchedBy(t, 'trabajo-norte');
   assert.match(C.capNotice(t.opts) || '', /trabajo-norte: la cerró Claude Code .* coordination\.js relaunch --id aaaabbbb/);
   C.ownerWaitOnce(t.opts);
   assert.doesNotMatch(C.capNotice(t.opts) || '', /la cerró Claude Code/, 'ya anunciada');

@@ -50,6 +50,7 @@ const TEXTOS = {
   'rp.seCompletaSolo': { es: 'Aprobado por el sitio. La plataforma todavía está evaluando la revisión: el pull request se completa solo cuando termine de evaluar, sin saltear ninguna política. {enlace}', en: 'Approved by the site. The platform is still evaluating the review: the pull request completes on its own when it finishes, without bypassing any policy. {enlace}' },
   'rp.sinEvaluar': { es: 'No se pudo aplicar solo: la plataforma todavía no terminó de evaluar la revisión después del voto del sitio. El pull request queda para aprobar: {enlace}', en: "It could not be applied automatically: the platform has not finished evaluating the review after the site's vote. The request is waiting for approval: {enlace}" },
   'rp.pideMas': { es: 'No se pudo aplicar solo: además del voto del sitio, la rama principal pide {nombres}. El pull request queda para aprobar: {enlace}', en: "It could not be applied automatically: in addition to the site's vote, the main branch requires {nombres}. The request is waiting for approval: {enlace}" },
+  'rp.completaSolo': { es: 'Aprobado por el sitio. La plataforma todavía lo está completando: el pull request entra solo cuando termine, sin saltear ninguna política. {enlace}', en: 'Approved by the site. The platform is still completing it: the request goes in on its own when it finishes, without bypassing any policy. {enlace}' },
   'rp.aplicado': { es: 'Aplicado: el cambio entró en la rama principal. Pull request: {enlace}', en: 'Applied: the change went into the main branch. Request: {enlace}' },
   'rp.sinCredencial': { es: 'el sitio no tiene identidad de escritura: descargá el archivo y abrí el pull request a mano', en: 'the site has no write identity: download the file and open the request by hand' },
   'rp.sinVersion': { es: 'falta la versión del archivo que abriste: recargá', en: 'the version of the file you opened is missing: reload' },
@@ -572,6 +573,12 @@ async function aplicarPedido({ remote, cred, urlBase, fetch: f, secretos, pedido
   }
   // «no pude mirar» no es «no se completó»: si la última lectura falló, se dice eso
   if (estado !== 'completed' && ultimaLectura !== 'leida') return queda(`El pedido quedó aprobado por el sitio y se pidió completarlo, pero no pude confirmar si se completó (${ultimaLectura}): miralo en ${enlace}`);
+  // aprobado y todavía activo: la plataforma tarda (un pedido grande se mezcla de fondo). Queda con su completar automático
+  // prendido, que lo cierra cuando termine, sin saltear políticas; sólo si eso no se puede, se dice que quedó abierto
+  if (estado === 'active') {
+    const auto = await llamar({ method: 'PATCH', url: `${rutaPedido}?${API_AZURE}`, remote, cred, fetch: f, secretos, cuerpo: { autoCompleteSetBy: { id: pedido.creador }, completionOptions: { deleteSourceBranch: true, mergeCommitMessage: `${titulo} (aplicado por el sitio)` } } });
+    if (auto.status === 200) return { ok: true, codigo: 'no_aplica_solo', autoCompletar: true, rama, enlace, message: M('rp.completaSolo', { enlace }) };
+  }
   if (estado !== 'completed') return queda(`El pedido quedó abierto y aprobado por el sitio, pero todavía no se completó (${estado || 'sin estado'}): miralo en ${enlace}`);
   return { ok: true, codigo: 'aplicado', rama, enlace, message: M('rp.aplicado', { enlace }) };
 }
@@ -622,9 +629,12 @@ function enlaceManual(remote, rama) {
  * { ok: false, codigo, message, rama?, manual?, enlace? }. Códigos: plataforma_desconocida · sin_credencial · cambio ·
  * pedido_abierto · sin_politica · no_se_pudo_leer · sin_permiso · git · pedido_no_abierto. Con `aplicarSolo`, además
  * { ok: true, codigo: 'aplicado' | 'no_aplica_solo' } o { ok: false, codigo: 'quedo_abierto' } (ver `aplicarPedido`).
+ * `alEntrar(archivos)` corre cuando el cambio entró en main (`aplicado`), fuera del candado, con
+ * `[{ archivo, contenido, antes }]` (`antes`: la versión que se pisó): el sitio lo usa para mostrar lo escrito en el
+ * momento (`escrito` de scripts/site/sources.js). Si falla, se dice en el registro y la respuesta no cambia.
  * `esperar(ms)` se inyecta para las pruebas.
  */
-async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, archivos: varios = null, idCorto, secciones = [], quien, credencial, remote, urlBase, exclusivo = (fn) => fn(), now, git = 'git', fetch: f, log = () => {}, aplicarSolo = false, marca = null, titulo: tituloPropio = null, esperar = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
+async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, archivos: varios = null, idCorto, secciones = [], quien, credencial, remote, urlBase, exclusivo = (fn) => fn(), now, git = 'git', fetch: f, log = () => {}, aplicarSolo = false, marca = null, titulo: tituloPropio = null, alEntrar = null, esperar = (ms) => new Promise((r) => setTimeout(r, ms)) }) {
   if (!remote || (remote.platform !== 'azure' && remote.platform !== 'github')) return { ok: false, codigo: 'plataforma_desconocida', message: M('rp.sinPlataforma') };
   const cred = credenciales(credencial);
   if (!cred.git || !cred.api) return { ok: false, codigo: 'sin_credencial', message: M('rp.sinCredencial') };
@@ -639,7 +649,7 @@ async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, 
   const registrar = (l) => log(tapar(l, secretos));
   const correr = typeof git === 'function' ? git : (args, opts) => correrGit(args, { ...opts, git });
 
-  return exclusivo(async () => {
+  const r = await exclusivo(async () => {
     // el origen del clon, para la cabecera (nunca en la dirección ni en el disco)
     const origenR = await correr(['config', '--get', 'remote.origin.url'], { cwd: clon, env: envDeGit(null, null) });
     if (origenR.status !== 0) return { ok: false, codigo: 'git', message: M('rp.sinOrigin') };
@@ -741,6 +751,11 @@ async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, 
     registrar(aplicado.codigo === 'aplicado' ? `cambio aplicado: ${archivo}, pedido ${pedido.enlace}` : `propuesta de ${archivo}: no se aplicó sola (${aplicado.codigo}): ${aplicado.message}`);
     return aplicado;
   });
+  if (r && r.codigo === 'aplicado' && typeof alEntrar === 'function') {
+    try { await alEntrar(lista.map((x) => ({ archivo: x.archivo, contenido: x.contenido, antes: x.oidEsperado }))); }
+    catch (e) { registrar(`cambio aplicado: ${archivo}; no se pudo mostrar en el momento (${(e && (e.code || e.message)) || 'error'}): se ve con la próxima lectura`); }
+  }
+  return r;
 }
 
 /**
@@ -750,8 +765,22 @@ async function proponer({ clon, archivo: archivoSuelto, contenido, oidEsperado, 
  * `{ ok: false, codigo: 'sin_permiso' | 'git', message }`.
  */
 async function leerDeMain({ clon, archivo, credencial, git = 'git', exclusivo = (fn) => fn(), log = () => {} }) {
-  const cred = credenciales(credencial);
   if (!clon || !archivo) return { ok: false, codigo: 'git', message: M('rp.faltanDatos') };
+  const r = await leerArchivosDeMain({ clon, archivos: [archivo], credencial, git, exclusivo, log });
+  if (!r.ok) return r;
+  const x = r.textos[archivo];
+  return { ok: true, oid: x ? x.oid : null, texto: x ? x.texto : null, archivos: r.archivos };
+}
+
+/**
+ * Lo mismo que `leerDeMain` para varios archivos con una sola traída: `{ ok: true, textos: { archivo: { oid, texto } |
+ * null }, archivos }` (null: el archivo no existe en main) o `{ ok: false, codigo, message }`. El sitio lo usa para
+ * mostrar lo que un pedido suyo dejó en main cuando lo aprobó una persona.
+ */
+async function leerArchivosDeMain({ clon, archivos: pedidos, credencial, git = 'git', exclusivo = (fn) => fn(), log = () => {} }) {
+  const cred = credenciales(credencial);
+  const archivo = Array.isArray(pedidos) ? pedidos.join(', ') : '';
+  if (!clon || !Array.isArray(pedidos) || !pedidos.length || pedidos.some((x) => typeof x !== 'string' || !x)) return { ok: false, codigo: 'git', message: M('rp.faltanDatos') };
   const cabecera = cred.git ? `Basic ${Buffer.from(`x-access-token:${cred.git}`).toString('base64')}` : null;
   const secretos = secretosDe(cred);
   const correr = typeof git === 'function' ? git : (args, opts) => correrGit(args, { ...opts, git });
@@ -773,12 +802,17 @@ async function leerDeMain({ clon, archivo, credencial, git = 'git', exclusivo = 
     const lista = await correr(['ls-tree', '-r', '-z', '--name-only', sha], { cwd: clon, env });
     if (lista.status !== 0) return { ok: false, codigo: 'git', message: M('rp.noLeiLista') };
     const archivos = String(lista.stdout).split('\0').filter(Boolean);
-    if (!archivos.includes(archivo)) return { ok: true, oid: null, texto: null, archivos };
-    const oidR = await correr(['rev-parse', '--verify', '--quiet', `${sha}:${archivo}`], { cwd: clon, env });
-    const oid = oidR.status === 0 ? String(oidR.stdout).trim() : null;
-    const blob = oid ? await correr(['cat-file', 'blob', oid], { cwd: clon, env }) : null;
-    if (!blob || blob.status !== 0) return { ok: false, codigo: 'git', message: M('rp.noLeiArchivo', { archivo }) };
-    return { ok: true, oid, texto: String(blob.stdout), archivos };
+    const enMain = new Set(archivos);
+    const textos = {};
+    for (const uno of pedidos) {
+      if (!enMain.has(uno)) { textos[uno] = null; continue; }
+      const oidR = await correr(['rev-parse', '--verify', '--quiet', `${sha}:${uno}`], { cwd: clon, env });
+      const oid = oidR.status === 0 ? String(oidR.stdout).trim() : null;
+      const blob = oid ? await correr(['cat-file', 'blob', oid], { cwd: clon, env }) : null;
+      if (!blob || blob.status !== 0) return { ok: false, codigo: 'git', message: M('rp.noLeiArchivo', { archivo: uno }) };
+      textos[uno] = { oid, texto: String(blob.stdout) };
+    }
+    return { ok: true, textos, archivos };
   });
 }
 
@@ -967,4 +1001,4 @@ async function camposDelTipo({ tipo, ...opts }) {
 }
 
 module.exports = {
-  TEXTOS, remoteOf, stagesPropuestos, pipelinesDelProyecto, tiposDePedido, camposDelTipo, dondeLeerPedidos, porQueNoSeLeenPedidos, nombreDeOrganizacion, enlaceArchivo, politicaDeRevision, pedidoAbierto, pedidosAbiertos, archivosDelPedido, estadoDelPedido, destinoDeTareas, enlaceDeTarea, esRamaDe, pedidoDeMarca, cuerpoDelPedido, FORMA_DE_MARCA, proponer, leerDeMain, correrGit, enlaceManual, stamp, NO_PERMISSION, TIPO_REVISORES_AZURE };
+  TEXTOS, remoteOf, stagesPropuestos, pipelinesDelProyecto, tiposDePedido, camposDelTipo, dondeLeerPedidos, porQueNoSeLeenPedidos, nombreDeOrganizacion, enlaceArchivo, politicaDeRevision, pedidoAbierto, pedidosAbiertos, archivosDelPedido, estadoDelPedido, destinoDeTareas, enlaceDeTarea, esRamaDe, pedidoDeMarca, cuerpoDelPedido, FORMA_DE_MARCA, proponer, leerDeMain, leerArchivosDeMain, correrGit, enlaceManual, stamp, NO_PERMISSION, TIPO_REVISORES_AZURE };

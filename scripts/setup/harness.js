@@ -1055,7 +1055,7 @@ function installPlan(ctx, { pinned = null } = {}) {
   const plan = mod('plan').build({
     applier: ap, own, effects: eff.effects, home: ctx.home, env: ctx.env,
     platform: ctx.platform, integrations: integrationsOf(ctx, tree), first: !existing,
-    backupRoot: mod('snapshot').backupsRoot(ctx.home), profile: profile.value,
+    backupRoot: mod('snapshot').backupsRoot(ctx.home), stateRoot: mod('tycon-home').stateDir(ctx.home), profile: profile.value,
   });
   return { ok: true, plan, existing, fingerprint, notes, profile, switching };
 }
@@ -3493,7 +3493,12 @@ function cmdUpdate(ctx) {
       const r = loadState(ctx);
       if (r.status !== 'ok') { const f = S.fail(r, { home: ctx.home }); return { code: f.code, lines: [f.line] }; }
       return mod('release').cmdUpdate(ctx, r.state, releaseHelpers(ctx), { log });
-    }, { env: ctx.env, onBusy: busy });
+    }, { env: ctx.env, onBusy: (lock) => {
+      // `--check` sólo mira: con el candado de otro mira igual, sin grabar (un arranque colgado no le tapa la versión nueva)
+      if (!ctx.opts.check) return busy(lock);
+      const r = loadState(ctx);
+      return (r.status === 'ok' && mod('release').checkWhileBusy(ctx, r.state, releaseHelpers(ctx), { log, lock })) || busy(lock);
+    } });
   }
   if (ctx.opts.check) {
     // sólo mira (nada se graba): con el canal de la política vigente, que decide la ref de lo que se reescribe
@@ -3639,7 +3644,7 @@ function cmdApply(ctx) {
       for (const p of mod('profile').toRemove(need.state.managed, staying, (x) => isOwnPiece(ctx, x), { effects: eff.ok ? eff.effects : [], profile: prof.value })) own.push({ kind: p.kind, where: p.where, id: p.id, action: 'remove' });
     }
     const plan = PL.build({ applier: ap, own, effects: eff.ok ? eff.effects : [], home: ctx.home, env: ctx.env, platform: ctx.platform,
-      integrations: integrationsOf(ctx, tree), first: false, backupRoot: mod('snapshot').backupsRoot(ctx.home), profile: prof.ok ? prof.value : null });
+      integrations: integrationsOf(ctx, tree), first: false, backupRoot: mod('snapshot').backupsRoot(ctx.home), stateRoot: mod('tycon-home').stateDir(ctx.home), profile: prof.ok ? prof.value : null });
     // una lista de efectos rota no se lee como «nada cambia en el asistente»: se dice
     const effNote = [...profNote, ...(eff.ok ? [] : [`ojo: no pude leer la lista de lo que la instalación cambia (${eff.reason}): el plan no dice qué cambia en cómo trabaja tu asistente`])];
     if (PL.nothingToWrite(plan)) return { code: 0, lines: [`apply --dry-run: el aplicador de ${tree} no cambiaría nada`, ...effNote] };

@@ -122,16 +122,20 @@ cd / || muere "no pude pararme en /"
 # no es de root, el node que no contesta): «no sé» nunca se calla como «no hay».
 # En --no-sudo (las pruebas, nunca como root) los archivos no son de root: no se pide el dueño, y el respaldo de node
 # corre sólo con TYCON_PROD_NODE_LOCAL=1, con el node de quien corre (la copia no corre suelta), como el ensayo.
+# Ese node se resuelve una sola vez, al saber el modo (NODO_PRUEBAS): cada resolución es un python.
 nodo_de_pruebas(){ /usr/bin/python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$(PATH="${TYCON_PROD_TEST_PATH:-/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin}" command -v node || true)"; }
-lugar_instalado(){ # $1 = la casa · $2 = la clave (claude_dir, legacy_state_dir, place, legacy_place)
+NODO_PRUEBAS=""
+lugar_instalado(){ # $1 = la casa · $2 = la clave (claude_dir, legacy_state_dir, place, legacy_place; places.json trae también home y config_file)
   local opt="/opt/tycon" nodo th respaldo=1
   [ -n "$1" ] || return 0
   nodo="$opt/bin/node"
   if [ "$SIN_SUDO" = 1 ]; then
     opt="${TYCON_PROD_ROOT:-}/opt/tycon"; nodo="$opt/bin/node"; respaldo=0
-    if [ "${TYCON_PROD_NODE_LOCAL:-}" = "1" ]; then respaldo=1; nodo="$(nodo_de_pruebas)"; fi
+    if [ "${TYCON_PROD_NODE_LOCAL:-}" = "1" ]; then respaldo=1; nodo="$NODO_PRUEBAS"; fi
   fi
   th="$opt/setup/harness/tycon-home.js"
+  # sin ninguno de los dos (ni como enlace), python sale sin nada: una máquina sin freno anterior no lo lanza
+  { [ -e "$opt/places.json" ] || [ -L "$opt/places.json" ] || [ -e "$th" ] || [ -L "$th" ]; } || return 0
   /usr/bin/python3 -I - "$1" "$2" "$opt" "$SIN_SUDO" "$nodo" "$th" "$respaldo" <<'PY' || true
 import json, os, stat, subprocess, sys
 casa, clave, opt, sin_sudo, nodo, th, respaldo = os.path.normpath(sys.argv[1]), sys.argv[2], sys.argv[3], sys.argv[4], sys.argv[5], sys.argv[6], sys.argv[7]
@@ -196,6 +200,7 @@ if [ "$SIN_SUDO" = 1 ]; then
   ARNES="${ARNES:-${TYCON_PROD_HARNESS:-}}"
   [ -n "$ARNES" ] || muere "--no-sudo necesita --from o TYCON_PROD_HARNESS"
   USUARIO=""; HOME_USUARIO=""
+  if [ "${TYCON_PROD_NODE_LOCAL:-}" = "1" ]; then NODO_PRUEBAS="$(nodo_de_pruebas)"; fi
 else
   [ "$(id -u)" = "0" ] || muere "esto va con sudo: sudo bash $0"
   RAIZ=""
@@ -217,12 +222,10 @@ else
   fi
   { [ -d "$ARNES/.git" ] || [ -f "$ARNES/.tycon-release.json" ]; } || muere "no encuentro el arnés en $ARNES: ni un clon (.git) ni una versión bajada (.tycon-release.json) — pasalo con --from <ruta>"
 fi
-# la HOME que se lee (con sudo, la del usuario que lanzó; sin sudo —las pruebas— la de quien corre), su carpeta de
-# Claude Code (la configuración vieja de la máquina) y el estado de siempre, como los sabe el freno instalado
-# (lugar_instalado). Vacías en una máquina sin freno anterior: ahí no hay lugares viejos que mirar, y
-# lo de hoy vive en ~/.tycon.
+# la HOME que se lee (con sudo, la del usuario que lanzó; sin sudo —las pruebas— la de quien corre) y el estado de
+# siempre, como lo sabe el freno instalado (lugar_instalado). Vacío en una máquina sin freno anterior: ahí no hay
+# lugares viejos que mirar, y lo de hoy vive en ~/.tycon.
 HOME_LEIDA="${HOME_USUARIO:-${HOME:-}}"
-CLAUDE_LEIDA="$(lugar_instalado "$HOME_LEIDA" claude_dir)"
 ESTADO_VIEJO_LEIDO="$(lugar_instalado "$HOME_LEIDA" legacy_state_dir)"
 
 # ── la actualización sin contraseña: lo que se decide ANTES de verificar o tocar nada ───────────────────────
@@ -364,6 +367,8 @@ esperar_al_arnes(){ # $1 = el estado del arnés (harness-state.json)
   local candado tope=180 esperado=0 dueno pid
   candado="$(dirname "$1")/harness/harness.lock"
   [ "$SIN_SUDO" = 1 ] && [[ "${TYCON_GUARD_UPDATE_WAIT_S:-}" =~ ^[0-9]+$ ]] && tope="$TYCON_GUARD_UPDATE_WAIT_S"
+  # sin el candado (ni como enlace) el arnés no se está actualizando: python diría «libre» sin mirar más
+  { [ -e "$candado" ] || [ -L "$candado" ]; } || return 0
   while :; do
     dueno="$(dueno_del_candado "$candado")"
     case "$dueno" in "vivo "[0-9]*|"vivo ?") pid="${dueno#vivo }" ;; *) return 0 ;; esac
@@ -767,8 +772,10 @@ fi
 if [ "$DESDE_RELEASE" = 0 ]; then
   URL="$(git_arnes remote get-url origin)" || muere "no pude leer el remoto del clon"
   # La organización del equipo sale de la configuración del arnés (story 8.3): TYCON_ADO_ORG/ADO_ORG del que
-  # invoca, la configuración del usuario (~/.tycon/config.json, y la vieja, tycon.json en su carpeta de Claude Code), o el
-  # perfil del equipo. Acá se lee con python3 (está en /usr/bin;
+  # invoca, la configuración del usuario (~/.tycon/config.json), o el perfil del equipo. La configuración vieja (tycon.json
+  # en la carpeta de Claude Code) ya no se lee: se retira, y el freno de una casa mudada lee la nueva. La casa es la del
+  # usuario que lanzó; en las pruebas (--no-sudo), sólo una casa de laboratorio explícita (TYCON_PROD_TEST_HOME): sin
+  # ella no se lee ninguna. Acá se lee con python3 (está en /usr/bin;
   # node no entra en el PATH de root) y sin la precedencia completa del lector: sólo `ado.org`. Sin organización
   # no se puede verificar que el clon sea el del equipo, y sin eso no se instala.
   # 🔴 Un archivo de configuración ILEGIBLE frena con el motivo (AC 2 de la story 8.3): no se lee como «sin
@@ -777,7 +784,8 @@ if [ "$DESDE_RELEASE" = 0 ]; then
   RC_ORG=0
   # el perfil del equipo con su nombre de hoy; si no está, el de antes, que sigue valiendo (con los dos, gana el nuevo)
   PERFIL_ARNES="$ARNES/team-profile.json"; [ -f "$PERFIL_ARNES" ] || PERFIL_ARNES="$ARNES/perfil-equipo.json"
-  ORG="$(/usr/bin/python3 -I - "${TYCON_ADO_ORG:-}" "${ADO_ORG:-}" "${HOME_USUARIO:+$HOME_LEIDA/.tycon/config.json}" "${HOME_USUARIO:+${CLAUDE_LEIDA:+$CLAUDE_LEIDA/tycon.json}}" "$PERFIL_ARNES" 2>"$CFG_ERR" <<'PY'
+  CASA_CONFIG="${HOME_USUARIO:-}"; [ "$SIN_SUDO" = 1 ] && CASA_CONFIG="${TYCON_PROD_TEST_HOME:-}"
+  ORG="$(/usr/bin/python3 -I - "${TYCON_ADO_ORG:-}" "${ADO_ORG:-}" "${CASA_CONFIG:+$CASA_CONFIG/.tycon/config.json}" "$PERFIL_ARNES" 2>"$CFG_ERR" <<'PY'
 import json, re, sys
 # la misma forma canónica que tycon-config.js (normalizarOrg): https://dev.azure.com/<org>; acepta <org>.visualstudio.com,
 # usuario, barra final y espacios — sin esto, `${ORG##*/}` daba vacío y el clon del equipo se rechazaba
@@ -823,7 +831,9 @@ PY
     muere "la configuración del arnés está ROTA — ${CFG_MOTIVO}— arreglá ese archivo: un archivo roto no se lee como «sin organización» (AC 2 de la story 8.3)."
   fi
   rm -f "$CFG_ERR"
-  [ -n "$ORG" ] || muere "sin organización de Azure DevOps configurada (ado.org en el perfil del equipo, en ~/.tycon/config.json o en la configuración vieja de la carpeta de Claude Code, o TYCON_ADO_ORG): no puedo verificar que el clon sea el del equipo."
+  # sin casa no se miró ~/.tycon/config.json: el aviso lo dice, para que no se lea como «la organización falta ahí»
+  SIN_CASA=""; [ -n "$CASA_CONFIG" ] || SIN_CASA=" No miré ~/.tycon/config.json: no sé de qué casa (sin el usuario que lanzó, o en --no-sudo sin TYCON_PROD_TEST_HOME)."
+  [ -n "$ORG" ] || muere "sin organización de Azure DevOps configurada (ado.org en el perfil del equipo o en ~/.tycon/config.json, o TYCON_ADO_ORG): no puedo verificar que el clon sea el del equipo.$SIN_CASA"
   ORG_NOMBRE="${ORG##*/}"
   # El host se compara ENTERO (sin el usuario de la URL) y sólo por https: con el glob `*dev.azure.com/` de antes,
   # `https://ajeno/dev.azure.com/<org>/…` también pasaba (revisor de seguridad, vuelta 3).
@@ -934,7 +944,13 @@ if [ "$SIN_SUDO" = 1 ] || [ "$DESDE_RELEASE" = 1 ]; then
     rm -f "$LISTA_VERIFICADA"
   fi
   for f in "${ARCHIVOS[@]}" $(extras_del_equipo) $(extras_de_setup); do
-    mkdir -p "$ORIGEN/$(dirname "$f")" && cp -f "$ARNES/$f" "$ORIGEN/$f" || muere "falta un archivo del arnés: $f"
+    # la carpeta del archivo sin lanzar dirname, y cada carpeta se crea una vez (las rutas del arnés no llevan espacios)
+    carpeta_f="${f%/*}"; [ "$carpeta_f" != "$f" ] || carpeta_f=.
+    case " ${carpetas_hechas:-} " in
+      *" $carpeta_f "*) : ;;
+      *) mkdir -p "$ORIGEN/$carpeta_f" || muere "falta un archivo del arnés: $f"; carpetas_hechas="${carpetas_hechas:-} $carpeta_f" ;;
+    esac
+    cp -f "$ARNES/$f" "$ORIGEN/$f" || muere "falta un archivo del arnés: $f"
   done
   if [ "$DESDE_RELEASE" = 1 ]; then ok "arnés: copia de la versión bajada verificada ($ARNES)"; else ok "pruebas: copia del disco ($ARNES)"; fi
 else
@@ -963,7 +979,7 @@ ensayar_freno_nuevo(){
   # sólo en pruebas (--no-sudo, que nunca corre como root): la copia de un node con bibliotecas propias no corre suelta,
   # así que el ensayo usa el original del que se copió
   if [ "$SIN_SUDO" = 1 ] && [ "${TYCON_PROD_NODE_LOCAL:-}" = "1" ]; then
-    nodo="$(/usr/bin/python3 -I -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$(PATH="${TYCON_PROD_TEST_PATH:-/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin}" command -v node || true)")"
+    nodo="$NODO_PRUEBAS"
   fi
   [ "$SIN_SUDO" = 1 ] && [[ "${TYCON_PROD_REHEARSAL_TIMEOUT:-}" =~ ^[0-9]+$ ]] && tope="$TYCON_PROD_REHEARSAL_TIMEOUT"
   ENSAYO="$(/usr/bin/mktemp -d /tmp/tycon-ensayo.XXXXXX)" || muere "no pude crear la carpeta del ensayo del freno nuevo"
@@ -1133,6 +1149,13 @@ retirar_estados_viejos(){
   local viejo; viejo="$(lugar_instalado "$casa" legacy_state_dir)"
   for d in "$casa/.tycon/state" ${viejo:+"$viejo"}; do
     [ -d "$d" ] || continue
+    # sin ninguno de los tres nombres de antes (ni como enlace), no hay nada que pasar ni borrar: no se lanza python, y
+    # tampoco se avisa de una carpeta rara (un enlace, de otro dueño) en la que no había nada que tocar
+    local viejos=0 n
+    for n in produccion-memoria.json produccion-indice.json produccion.log; do
+      if [ -e "$d/$n" ] || [ -L "$d/$n" ]; then viejos=1; fi
+    done
+    [ "$viejos" = 1 ] || continue
     if ! salida="$(${como[@]+"${como[@]}"} /usr/bin/python3 -I -c 'import json,sys,os,stat
 d, casa = sys.argv[1], sys.argv[2]
 if os.geteuid() == 0:
@@ -1353,23 +1376,27 @@ sin_dependencias_del_usuario "$DESTINO/bin/sqlcmd"
 # El lanzador y la puerta corren en bash (el lanzador, a veces justo sin node) y no pueden preguntarle a tycon-home.js
 # dónde está el estado de siempre. Se lo pregunta acá el node de root a la copia de root de tycon-home.js, los dos recién
 # instalados: nada de lo que la persona escribe se ejecuta. Quedan dos archivos de root: places.json (lo lee este mismo
-# guion la próxima vez, en lugar_instalado) y claude-dir-name, un renglón con el NOMBRE de la carpeta de Claude Code, que
+# guion la próxima vez, en lugar_instalado; su config_file es la configuración que lee el freno instalado para esa casa,
+# la que da configFile de tycon-home.js sin TYCON_HOME, porque este node corre con un ambiente vacío. El freno corre con
+# el ambiente de la persona: con TYCON_HOME puesto puede leer otra, así que quien use esta clave la compara con la que
+# ve la persona, y si no coinciden la toma por «no sé». Un places.json sin esa clave es de un freno de antes) y
+# claude-dir-name, un renglón con el NOMBRE de la carpeta de Claude Code, que
 # el lanzador y la puerta leen sin ejecutar nada y pegan a su propia casa. Corre ANTES de instalar la puerta y el
 # lanzador nuevos: nunca quedan sin su archivo. Si falla, la instalación frena con el error.
 escribir_lugares(){
   local nodo="$DESTINO/bin/node" json err f
   # sólo en pruebas (--no-sudo): la copia de un node con bibliotecas propias no corre suelta (como en el ensayo)
-  if [ "$SIN_SUDO" = 1 ] && [ "${TYCON_PROD_NODE_LOCAL:-}" = "1" ]; then nodo="$(nodo_de_pruebas)"; fi
+  if [ "$SIN_SUDO" = 1 ] && [ "${TYCON_PROD_NODE_LOCAL:-}" = "1" ]; then nodo="$NODO_PRUEBAS"; fi
   err="$(/usr/bin/mktemp)" || muere "no pude crear un archivo temporal"
   json="$(cd / && /usr/bin/env -i PATH=/usr/bin:/bin "$nodo" -e 'const T = require(process.argv[1]); const h = process.argv[2];
-process.stdout.write(JSON.stringify({ home: h, claude_dir: T.claudeDir(h), legacy_state_dir: T.legacyStateDir(h), place: T.placePath(h), legacy_place: T.legacyPlacePath(h) }));' \
+process.stdout.write(JSON.stringify({ home: h, claude_dir: T.claudeDir(h), legacy_state_dir: T.legacyStateDir(h), place: T.placePath(h), legacy_place: T.legacyPlacePath(h), config_file: T.configFile(h) }));' \
     "$DESTINO/setup/harness/tycon-home.js" "$HOME_LEIDA" 2>"$err")" \
     || { local motivo; motivo="$(head -c 300 "$err" | tr '\n' ' ')"; rm -f "$err"; muere "no pude preguntarle los lugares de la persona a $DESTINO/setup/harness/tycon-home.js con el node de root: ${motivo:-sin salida}"; }
   rm -f "$err"
   /usr/bin/python3 -I - "$json" "$DESTINO/places.json.nuevo" "$DESTINO/claude-dir-name.nuevo" <<'PY' || muere "no pude escribir los lugares de la persona en $DESTINO/places.json y claude-dir-name"
 import json, os, re, sys
 d = json.loads(sys.argv[1])
-claves = ("home", "claude_dir", "legacy_state_dir", "place", "legacy_place")
+claves = ("home", "claude_dir", "legacy_state_dir", "place", "legacy_place", "config_file")
 for k in claves:
     v = d.get(k)
     if not isinstance(v, str) or not os.path.isabs(v) or any(c in v for c in "\n\r\0"):
@@ -1397,7 +1424,7 @@ instalar scripts/production/node-shim.sh          "$DESTINO/node-shim.sh" 755
 ok "freno y puerta instalados en $DESTINO"
 
 # ── 3. las huellas (lo que el freno y la puerta reverifican antes de ejecutar) ────────────────
-huella(){ local h; h="$(shasum -a 256 "$1" 2>/dev/null | cut -d' ' -f1)"; [[ "$h" =~ ^[a-f0-9]{64}$ ]] || muere "no pude calcular la huella de $1"; printf '%s' "$h"; }
+huella(){ local h; h="$(shasum -a 256 "$1" 2>/dev/null)"; h="${h%% *}"; [[ "$h" =~ ^[a-f0-9]{64}$ ]] || muere "no pude calcular la huella de $1"; printf '%s' "$h"; }
 H_PUERTA="$(huella "$DESTINO/bin/tycon-prod-sql")" || exit 1
 H_NODE="$(huella "$DESTINO/bin/node")" || exit 1
 H_SQLCMD="$(huella "$DESTINO/bin/sqlcmd")" || exit 1

@@ -104,6 +104,9 @@ const ESQUEMA = {
                           // de revisores activos en el repo. Sin la llave, están activos todos los
                           // instalados. Un nombre que no está instalado FRENA `pipeline.js advisors`;
                           // acá se avisa antes (lintPaquetes).
+  trunk_branch: null,     // lib/trunk-branch.js → trunkOf: la rama troncal del repo (el nombre solo, sin el
+                          // remoto). Sin la llave es main. La leen, de lo commiteado, los controles que
+                          // descuentan lo que entró por la troncal (lib/undeclared-changes.js, lib/touched-files.js).
   deprecated: {           // lib/deprecated.js → leerLista: el código deprecado del repo (edit: warn|block; paths:
     hijas: ['edit', 'paths'],  // lista de entradas path/level/reason/review_by, que valida el lector, no este lint)
     libres: ['paths'],
@@ -293,7 +296,8 @@ function specsE2e(repoRoot, tope = 400) {
       if (e.name === 'node_modules' || e.name.startsWith('.')) continue;
       const full = path.join(dir, e.name);
       if (e.isFile()) {
-        if (/\.spec\.[cm]?[jt]sx?$/.test(e.name) && /(^|\/)(tests\/)?e2e\//.test(full)) out.push(full);
+        // la carpeta se mira con barras normales: en Windows `full` trae barras invertidas y ningún spec contaba (la regla muerta no se decía)
+        if (/\.spec\.[cm]?[jt]sx?$/.test(e.name) && /(^|\/)(tests\/)?e2e\//.test(full.split(path.sep).join('/'))) out.push(full);
       } else if (e.isDirectory()) walk(full, depth + 1);
     }
   };

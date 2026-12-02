@@ -11,7 +11,8 @@ repo del perfil. Un valor malo cae al de fábrica sólo en su clave, y se dice.
 ## Delicada o de rutina
 
 Una historia es **delicada** si `pipeline.js risk-class` la marca así: toca seguridad, datos, frenos, firmas, el
-instalador, producción, una migración, o declara `sensible:`. En duda, delicada. Lo demás es **de rutina**.
+instalador, producción, una migración, código con hilos, colas, candados o servicios de fondo (o una ruta de
+`concurrency_paths:` en `.tycon/advisors.yaml`), o declara `sensible:`. En duda, delicada. Lo demás es **de rutina**.
 
 ## Cuándo el dueño cuenta como ausente
 
@@ -147,6 +148,14 @@ El revisor que reportó un crítico vuelve a la vuelta siguiente mientras ese cr
 mecánico o el cálculo por diferencias lo saquen del set, y aunque el agente todavía no haya escrito los hallazgos. Sale
 cuando un reporte suyo posterior ya no lo trae, o cuando el crítico tiene un destino que se sostiene: refutado con la
 constancia del verificador, diferido, o eximido por el dueño.
+
+Lo que ya estaba antes del cambio lo marca el revisor, no quien arregla. Si un hallazgo no lo introdujo el diff, el
+revisor suma su regla al renglón en `preexistentes (…)`: `Veredicto: hallazgos (SEC-C1, SEC-W2) · bloquea: no ·
+preexistentes (SEC-C1, SEC-W2)`. Ese hallazgo va a seguimiento (`deferred`, con `deuda: preexistente`) y no abre otra
+vuelta. Al escribir los hallazgos, el arnés acepta la etiqueta sólo en los hallazgos de ese revisor, hasta cuantos
+marcó para esa regla, y sólo si el hallazgo cae fuera de lo que cambió la historia desde la base de la corrida. Lo
+demás queda abierto, y lo avisa; también si la base o el diff no se pueden leer. Un crítico preexistente sigue anotado
+como crítico y lo decide una persona al cerrar.
 
 ## Las opciones
 

@@ -120,6 +120,7 @@ function parseArgs(argv) {
     else if (v === '--pr-closed') a.prCerrado = argv[++i];
     else if (v === '--clear-rejection') a.quitarRechazo = true;
     else if (v === '--with-platform') a.conPlataforma = true;
+    else if (v === '--with-branch') a.conRama = true;
     else if (v === '--sources') a.fuentes = true;
     else if (v === '--decision-failed') a.decisionFallida = argv[++i];
     else if (v === '--json') a.json = true;
@@ -245,6 +246,15 @@ function auditarRepo(entrada, raiz, guion, hoy) {
   }
 }
 
+/**
+ * La rama publicada de una entrada: la que declara `rama` (un repo cuya rama principal no es `main`) o `main`. Una
+ * `rama` fuera de forma da `null`: llega a git, y no se adivina otra (la entrada queda NO MEDIDO con el motivo).
+ */
+function ramaDe(entrada) {
+  if (entrada.rama === undefined) return 'main';
+  return typeof entrada.rama === 'string' && /^[A-Za-z0-9_][A-Za-z0-9._\/-]{0,99}$/.test(entrada.rama) && !entrada.rama.includes('..') ? entrada.rama : null;
+}
+
 /** La parte común de una entrada medida: producto, ruta, tipo y su subruta si la tiene. */
 function baseDe(entrada) {
   const base = { producto: entrada.producto, ruta: entrada.ruta, tipo: entrada.tipo };
@@ -278,14 +288,16 @@ function prepararPublicado(entrada, raiz) {
   // 🔴 SI NO SE PUDO PREPARAR ESE ÁRBOL, ES "NO MEDIDO" — nunca "limpio". Un repo sin remoto, sin
   // `origin/main`, o que no es un repo git, no se audita desde el disco "por las dudas": eso sería
   // auditar la rama equivocada, y en silencio.
-  const pub = arbolPublicado(dir);
-  if (!pub.ok) return { base, motivo: `no se pudo preparar lo publicado (origin/main): ${pub.motivo}` };
+  const rama = ramaDe(entrada);
+  if (!rama) return { base, motivo: '`rama` fuera de forma en repos.json: no se adivina qué está publicado' };
+  const pub = arbolPublicado(dir, rama);
+  if (!pub.ok) return { base, motivo: `no se pudo preparar lo publicado (origin/${rama}): ${pub.motivo}` };
   return { base: { ...base, ...datosDeLoPublicado(pub) }, pub };
 }
 
 function datosDeLoPublicado(pub) {
   // trajo_lo_ultimo: false = se auditó el origin/main que había en el disco
-  return { rama_auditada: 'origin/main', commit_auditado: pub.commit, es_lo_publicado: true, trajo_lo_ultimo: pub.fetch };
+  return { rama_auditada: `origin/${pub.rama}`, commit_auditado: pub.commit, es_lo_publicado: true, trajo_lo_ultimo: pub.fetch };
 }
 
 /** Audita una entrada adentro de un árbol publicado ya preparado (la raíz o su `subruta`). */
@@ -303,7 +315,7 @@ function auditarEn(base, pub, entrada, guion, hoy) {
     let esCarpeta = false;
     try { esCarpeta = fs.statSync(sub).isDirectory(); } catch (_) { esCarpeta = false; }
     if (!esCarpeta) {
-      return { ...base, medido: false, motivo_no_medido: `la subruta "${entrada.subruta}" no existe en origin/main (${pub.commit.slice(0, 8)}) — no se audita la raíz en su lugar` };
+      return { ...base, medido: false, motivo_no_medido: `la subruta "${entrada.subruta}" no existe en origin/${pub.rama} (${pub.commit.slice(0, 8)}) — no se audita la raíz en su lugar` };
     }
     dirAuditado = sub;
   }
@@ -420,8 +432,9 @@ function auditarRepoConFormularios(entrada, declaradas, apagadas, raiz, guion, h
       if (declaradasPorCarpeta.has(c)) { miradas.push(declaradasPorCarpeta.get(c)); continue; }
       if (fuera.has(c) || apagadasSet.has(c)) continue;
       // La carpeta nace de la entrada de la raíz: mismo producto y proyecto (ado/github). `proyecto` es la opción de
-      // nuget y pip, y `exclude` es de la raíz: no se heredan.
-      const { proyecto, exclude, ...resto } = entrada;
+      // nuget y pip, y `exclude` es de la raíz: no se heredan. Tampoco `tope_npm_s`: con el registro caído, N formularios
+      // por un tope largo pasarían el techo de la noche; el de la raíz es para la raíz.
+      const { proyecto, exclude, tope_npm_s: _tope, ...resto } = entrada;
       const r = en({ ...resto, subruta: c, heredaDeuda: true });
       r.descubierta = true;
       resultados.push(r);
@@ -463,7 +476,7 @@ function auditarTodo(todas, raiz, guion, hoy) {
  * El `fetch` es de mejor esfuerzo: si no hay red se audita el `origin/main` que haya en el disco,
  * y eso queda DICHO en el informe — "no pude traer lo último" y "lo traje" no son lo mismo.
  */
-function arbolPublicado(dir) {
+function arbolPublicado(dir, rama = 'main') {
   const git = (args, opts = {}) => spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8', timeout: 120000, ...opts });
   if (git(['rev-parse', '--is-inside-work-tree']).status !== 0) return { ok: false, motivo: 'no es un repo git' };
   // 🔴 `git -C <subcarpeta>` resuelve la raíz del repo desde cualquier subcarpeta, y el árbol
@@ -476,9 +489,9 @@ function arbolPublicado(dir) {
   if (!esRaiz) {
     return { ok: false, motivo: `"${dir}" es una SUBCARPETA del repo cuya raíz es ${raizReal || '?'}: se auditaría la raíz con esta etiqueta. Declarala con "ruta" en la raíz y "subruta" con la subcarpeta` };
   }
-  const fetch = git(['fetch', '--quiet', 'origin', 'main']).status === 0;
-  const commit = (git(['rev-parse', 'origin/main']).stdout || '').trim();
-  if (!commit) return { ok: false, motivo: 'no tiene origin/main' };
+  const fetch = git(['fetch', '--quiet', 'origin', rama]).status === 0;
+  const commit = (git(['rev-parse', '--verify', '--quiet', `refs/remotes/origin/${rama}^{commit}`]).stdout || '').trim();
+  if (!commit) return { ok: false, motivo: `no tiene origin/${rama}` };
   const destino = path.join(os.tmpdir(), `nocturno-deps-${path.basename(dir)}-${process.pid}-${Date.now()}`);
   const add = git(['worktree', 'add', '--detach', '--quiet', destino, commit]);
   if (add.status !== 0) return { ok: false, motivo: `git worktree add falló: ${(add.stderr || '').trim().slice(0, 200)}` };
@@ -487,8 +500,11 @@ function arbolPublicado(dir) {
     try { fs.rmSync(destino, { recursive: true, force: true }); } catch (_) { /* ya no está */ }
     try { git(['worktree', 'prune']); } catch (_) { /* nada que podar */ }
   };
-  return { ok: true, dir: destino, commit, fetch, limpiar };
+  return { ok: true, dir: destino, commit, fetch, limpiar, rama };
 }
+
+/** `tope_npm_s` de una entrada, de 10 a 600 segundos; fuera de eso, ninguno (queda el de todos). */
+const topeNpm = (entrada) => (Number.isInteger(entrada.tope_npm_s) && entrada.tope_npm_s >= 10 && entrada.tope_npm_s <= 600 ? entrada.tope_npm_s : null);
 
 function auditarArbol(base, entrada, guion, hoy) {
   const dir = base.dirAuditado;
@@ -498,7 +514,8 @@ function auditarArbol(base, entrada, guion, hoy) {
   delete base.declaradaEn;
   const r = spawnSync(process.execPath, args, {
     encoding: 'utf8', maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, TYCON_DEP_TODAY: hoy },
+    // `tope_npm_s` de la entrada: un repo grande que npm no contesta en el tope de todos sube el suyo, y sólo el suyo
+    env: { ...process.env, TYCON_DEP_TODAY: hoy, ...(topeNpm(entrada) ? { TYCON_DEP_TIMEOUT_MS: String(topeNpm(entrada) * 1000) } : {}) },
   });
   if (r.error) { delete base.dirAuditado; return { ...base, medido: false, motivo_no_medido: `no se pudo ejecutar el guión: ${r.error.message}` }; }
   let inf;
@@ -579,8 +596,9 @@ const entradaDe = DEP_PROJECT.entryFor;
 function proyectoDe(etiquetaRepo, cfg) {
   const e = entradaDe(etiquetaRepo, cfg);
   // En GitHub el «proyecto» es el repo (`github: <dueño>/<repo>`): un issue vive en un repo, como un Bug en
-  // su proyecto. Una ficha de GitHub es (paquete, repo).
-  if (e && !e.ado && e.github) return String(e.github);
+  // su proyecto. Una ficha de GitHub es (paquete, repo). Con `pedidos_en`, el repo vive en la otra plataforma y sus
+  // pedidos van a ese proyecto del tablero de la organización.
+  if (e && !e.ado && e.github) return String(DEP_PROJECT.ordersProject(e) || e.github);
   const crudo = e && e.ado ? String(e.ado).split('/')[0]
     : e && e.producto ? String(e.producto)
     : String(etiquetaRepo).split('/')[0];
@@ -1618,8 +1636,8 @@ function imprimirCorrida(s, aAnunciar, postergados) {
   // había en el disco" no son lo mismo, y un informe que no los distingue deja creer lo primero.
   const sinTraer = (s.repos || []).filter((r) => r.medido && r.trajo_lo_ultimo === false).map(rutaCompleta);
   if ((s.repos || []).some((r) => r.medido)) {
-    console.log(`Se auditó lo PUBLICADO (origin/main) de cada repo, en un árbol temporal.`);
-    if (sinTraer.length) console.log(`   ⚠️ sin poder traer lo último de: ${sinTraer.join(', ')} — se auditó el origin/main que había en el disco.`);
+    console.log(`Se auditó lo PUBLICADO (origin/main, u origin/<rama> si la entrada la declara) de cada repo, en un árbol temporal.`);
+    if (sinTraer.length) console.log(`   ⚠️ sin poder traer lo último de: ${sinTraer.join(', ')} — se auditó lo publicado que había en el disco.`);
   }
   if (!s.corrida_completa && !s.linea_base) console.log('⚠️ Ejecución INCOMPLETA: no sirve de línea base para mañana.');
 
@@ -1977,8 +1995,15 @@ function clones(a) {
   const cfg = leerJson(a.config, null);
   if (!cfg) { console.error(`error: no se pudo leer la configuración ${a.config}`); return 2; }
   const vistas = new Set();
+  const ramaPorRuta = new Map();
   for (const [i, r] of (cfg.repos || []).entries()) {
+    // la rama sale de la primera entrada de cada ruta: otra entrada de la misma ruta con otra rama quedaría NO MEDIDO
+    if (a.conRama && r.activo !== false && r.ruta && ramaPorRuta.has(r.ruta) && ramaPorRuta.get(r.ruta) !== ramaDe(r)) {
+      // el aviso nombra las entradas por su número: el texto de repos.json no se repite en el registro
+      console.error(`⚠️ repos[${i}]: su ruta ya se clona en otra rama (la de repos[${ramaPorRuta.get(`#${r.ruta}`)}]): esta entrada va a salir NO MEDIDO`);
+    }
     if (r.activo === false || !r.ruta || vistas.has(r.ruta)) continue;
+    if (a.conRama && ramaDe(r)) { ramaPorRuta.set(r.ruta, ramaDe(r)); ramaPorRuta.set(`#${r.ruta}`, i); }
     // `--sources`: sólo las entradas con `source`, como `<ruta>\t<JSON de la fuente>` (las clona sources.js por la
     // capa); sin la opción, esas entradas no van (las claves de siempre quedan como estaban)
     if (!!a.fuentes !== !!r.source) continue;
@@ -1995,7 +2020,10 @@ function clones(a) {
     // Una entrada de GitHub da `<dueño>/<repo>`, igual que una de Azure. Dos columnas, como las lee el clonador de GitHub;
     // con --with-platform, una tercera (`ado` o `github`): el pipeline de Azure clona de GitHub lo que es de GitHub
     const plataforma = a.conPlataforma ? `\t${r.ado ? 'ado' : r.github ? 'github' : ''}` : '';
-    console.log(`${r.ruta}\t${r.ado || r.github || ''}${plataforma}`);
+    // con --with-branch, la rama declarada (vacía: la del pipeline); una fuera de forma no se clona
+    if (a.conRama && r.rama !== undefined && !ramaDe(r)) { console.error(`⚠️ repos[${i}]: \`rama\` fuera de forma, no se clona`); vistas.delete(r.ruta); continue; }
+    const rama = a.conRama ? `\t${r.rama !== undefined ? ramaDe(r) : ''}` : '';
+    console.log(`${r.ruta}\t${r.ado || r.github || ''}${plataforma}${rama}`);
   }
   return 0;
 }
@@ -2095,6 +2123,14 @@ Una entrada de repos.json puede llevar "subruta" (2026-09-05): "ruta" sigue sien
 —de ahí se prepara el árbol de origin/main— y se audita la subcarpeta adentro de ese árbol, con su
 propio lockfile y su propio pending-vulnerabilities.json (caso: el gateway de mensajería de
 Acme, tools/chat-gateway). Si la subcarpeta no está en lo publicado: NO MEDIDO, nunca la raíz.
+
+Una entrada que vive en otra plataforma que la de la organización lleva "pedidos_en": el proyecto
+del tablero de la organización donde van sus pedidos (el tablero del equipo es uno solo). Sin él, la
+entrada es una mezcla de plataformas y los pedidos de la noche no se intentan.
+
+Una entrada cuya rama publicada no es main lleva "rama" (por ejemplo "master"): de ahí se clona y
+se prepara lo publicado, y el informe lo dice (rama_auditada). Una entrada con un repo grande que npm
+no contesta a tiempo lleva "tope_npm_s" (de 10 a 600): su tope, y sólo el suyo.
 
 En un repo cuya raíz es una entrada npm, la noche audita además cada carpeta con package-lock.json
 de origin/main, fuera de node_modules (cada formulario, con la etiqueta producto/repo/carpeta). Para

@@ -21,7 +21,7 @@ const SCRIPTS = path.resolve(__dirname, '..');
 const RAIZ = path.resolve(SCRIPTS, '..', '..', '..');
 const cf = () => require(path.join(SCRIPTS, 'lib', 'code-files.js'));
 const revisor = (nombre) => fs.readFileSync(path.join(RAIZ, 'agents', `${nombre}.md`), 'utf8');
-const setDe = (repo, files) => require(path.join(SCRIPTS, 'pipeline.js')).computeAdvisorSet({ repo, story: null, files }).all;
+const setDe = (repo, files, story = null) => require(path.join(SCRIPTS, 'pipeline.js')).computeAdvisorSet({ repo, story, files }).all;
 const repoCon = (archivos) => {
   const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'revisor-listas-'));
   for (const [rel, txt] of Object.entries(archivos)) {
@@ -117,6 +117,14 @@ const REGISTRO = path.join(__dirname, 'fixtures', 'reviewer-language-gaps.json')
  * lenguaje que lo tiene que lanzar, o null si no hay forma de armarlo. Un revisor que declara lenguajes sin su
  * medición acá tiene el faltante «disparo sin medir».
  */
+// La clave con que un disparo trae la historia de la corrida: va al repo de juguete como `HISTORIA_REL` y el cálculo
+// de revisores la recibe como la historia, igual que en el pipeline. No es un archivo tocado.
+const HISTORIA = '::historia';
+const HISTORIA_REL = 'specs/story-9-9.md';
+// Una historia GOLD mínima: criterios y tabla de pruebas.
+const HISTORIA_GOLD = ['---', 'story: "9.9"', 'status: in-progress', '---', '', '# Story 9.9', '',
+  '## Acceptance Criteria', '', '1. **Given** un pedido **Then** se guarda', '', '### Tests', '',
+  '| ID | Nombre | AC |', '|---|---|---|', '| T1 | Pedido_SeGuarda | 1 |', ''].join('\n');
 const DISPAROS = {
   // una prueba salteada con la marca de su lenguaje
   'tycon-deferral-tracker': (l) => {
@@ -161,7 +169,90 @@ const DISPAROS = {
     const s = l.samples.find((x) => cf().isE2eSpec(x));
     return s ? { [s]: 'test("x", async () => {})\n' } : null;
   },
+  // la historia GOLD con un archivo de código del lenguaje: a los dos los lanza la historia, y leen el código del diff
+  'tycon-ac-coverage-checker': (l) => {
+    const s = l.samples.find((x) => !cf().isTestFile(x) && !cf().isE2eSpec(x));
+    return s ? { [HISTORIA]: HISTORIA_GOLD, [s]: 'x\n' } : null;
+  },
+  'tycon-spec-first-checker': (l) => {
+    const s = l.samples.find((x) => !cf().isTestFile(x) && !cf().isE2eSpec(x));
+    return s ? { [HISTORIA]: HISTORIA_GOLD, [s]: 'x\n' } : null;
+  },
+  // un archivo de código que no es prueba: seguridad mira todo código ejecutable, también un guion
+  'tycon-plugin-security-basics': (l) => {
+    const s = l.samples.find((x) => !cf().isTestFile(x) && !cf().isE2eSpec(x));
+    return s ? { [s]: 'x\n' } : null;
+  },
+  // un archivo de código que no es prueba: el revisor de pruebas va con todo diff de código fuente
+  'tycon-plugin-tests-coverage': (l) => {
+    const s = l.samples.find((x) => !cf().isTestFile(x) && !cf().isE2eSpec(x));
+    return s ? { [s]: 'x\n' } : null;
+  },
 };
+
+// Los revisores que no están en el set de revisores: los decide el pipeline aparte. Para un lenguaje, true si el
+// pipeline lo lanza con un cambio de ese lenguaje, como lo decide de verdad (null si no hay forma de armarlo). No tienen
+// «otra vuelta»: corren una vez, en su paso.
+const { execFileSync } = require('child_process');
+const WORKER_DE = {
+  csharp: 'public class Cobros : BackgroundService { }\n',
+  typescript: "import { Worker } from 'bullmq';\nnew Worker('cobros', async () => {});\n",
+  python: 'from celery import shared_task\n\n@shared_task\ndef cobrar():\n    pass\n',
+  go: 'package cobros\n\nimport "time"\n\nfunc Latir() {\n\tt := time.NewTicker(time.Minute)\n\tfor range t.C {\n\t}\n}\n',
+  'java-kotlin': 'class Cobros {\n  @Scheduled(fixedRate = 60000)\n  void cobrar() {}\n}\n',
+  rust: 'pub async fn latir() {\n    let mut t = tokio::time::interval(std::time::Duration::from_secs(60));\n    loop { t.tick().await; }\n}\n',
+};
+const LANZADORES = {
+  // el checker de la DoD: un worker del lenguaje en el diff lo lanza. En bash no hay forma de worker que no confunda
+  // un servicio con un bucle de reintentos: lo lanza una tanda en curso, que vale para cualquier lenguaje.
+  'tycon-dod-runtime-checker': (l) => {
+    const s = l.samples.find((x) => !cf().isTestFile(x) && !cf().isE2eSpec(x));
+    if (!s) return null;
+    const enBash = l.id === 'bash';
+    if (!enBash && !WORKER_DE[l.id]) return null;
+    const historia = ['---', 'story: "9.9"', 'status: in-progress', ...(enBash ? ['pipelines:', '  - name: A', '    status: in-progress'] : []),
+      '---', '# Story 9.9', '', '## Acceptance Criteria', '', '1. **Given** un pedido **Then** se guarda', ''].join('\n');
+    const repo = repoCon({ [HISTORIA_REL]: historia });
+    // fecha fija y sin mantenimiento automático: el commit de juguete no cambia entre corridas ni deja procesos
+    const env = { ...process.env, GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+    const g = (...a) => execFileSync('git', ['-C', repo, '-c', 'maintenance.auto=false', ...a], { encoding: 'utf8', env, stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    g('init', '-q'); g('add', '-A'); g('-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', 'commit', '-q', '-m', 'base');
+    const base = g('rev-parse', 'HEAD');
+    fs.mkdirSync(path.dirname(path.join(repo, s)), { recursive: true });
+    fs.writeFileSync(path.join(repo, s), enBash ? 'echo x\n' : WORKER_DE[l.id]);
+    const { computeDodCheckerNeeded } = require(path.join(SCRIPTS, 'lib', 'pipeline-findings.js'));
+    const r = computeDodCheckerNeeded({ story: path.join(repo, HISTORIA_REL), repo, base }, { leerMarcador: () => ({ marker: null, error: null }) });
+    // en bash lo lanza la tanda y no mide el lenguaje (dicho arriba); en los demás, que haya visto el worker: invocar
+    // por duda (un archivo que no pudo leer) también daría `invoca`
+    return enBash ? r.invoca === true : (r.invoca === true && r.preguntas.worker && r.preguntas.worker.respuesta === true);
+  },
+};
+
+// «No mira código» se mide también por el texto: con superficie `always` o sin superficie el disparo no lo distingue
+// (lo lanza todo, o lo lanza el pipeline aparte). Un revisor que busca formas de código las escribe entre comillas
+// invertidas: una llamada (`Map()`, `.RequireAuthorization(`), un atributo o anotación (`[Trait(`, `@Scheduled(`), una
+// palabra del lenguaje (`catch`, `def`, `func`, `class`, `import`). Uno que lee la historia o los registros puede citar
+// un método que la historia nombra o una ruta, pero no las busca: hasta TOPE_FORMAS_NO_MIRA_CODIGO formas pasan.
+// Medido sobre los textos de main: los cuatro que dicen no mirar código tienen 0 o 1; los que miran código, de 10 a 99;
+// el de cobertura de pruebas, el día que se declaró «no mira código» (#2128), 8. El tope queda en el medio del hueco.
+// Límite: mide lo que el texto escribe entre comillas invertidas; una forma de código escrita sin ellas, o en un
+// bloque de tres comillas, no cuenta.
+const TOPE_FORMAS_NO_MIRA_CODIGO = 4;
+const CITA = /`([^`\n]+)`/g;
+const ES_CODIGO = /\w+\(\)|\[\w+\(|@\w+\(|=>|\bcatch\b|\bdef\b|\bfunc\b|\bclass\b|\bimport\b|\brequire\(|\.\w+\(/;
+/** Las formas de código que busca un texto (cada cita entre comillas invertidas que es código), sin repetir. Las citas
+ *  se leen de a pares, de izquierda a derecha: la prosa que queda entre dos citas de un mismo renglón no es una cita. */
+function formasDeCodigo(texto) {
+  return [...new Set([...String(texto).matchAll(CITA)].filter((m) => ES_CODIGO.test(m[1])).map((m) => m[0]))];
+}
+/** Lo que le falta a una declaración «no mira código» por su texto: [] si el texto no busca formas de código. */
+function noMiraCodigoFaltas(decl, texto) {
+  if (!/^no mira código/.test(decl)) return [];
+  const formas = formasDeCodigo(texto);
+  return formas.length > TOPE_FORMAS_NO_MIRA_CODIGO
+    ? [`dice que no mira código y su texto busca formas de código (${formas.length}: ${formas.slice(0, 3).join(', ')})`]
+    : [];
+}
 
 /** Los faltantes de cada revisor del núcleo: `{ revisor: ['rust', 'go (disparo)', 'sin declarar', …] }`. */
 function faltantes() {
@@ -171,7 +262,8 @@ function faltantes() {
   const out = {};
   for (const f of fs.readdirSync(path.join(RAIZ, 'agents')).filter((x) => x.endsWith('.md')).sort()) {
     const nombre = f.replace(/\.md$/, '');
-    const m = fs.readFileSync(path.join(RAIZ, 'agents', f), 'utf8').match(/<!--\s*lenguajes:([\s\S]*?)-->/);
+    const texto = fs.readFileSync(path.join(RAIZ, 'agents', f), 'utf8');
+    const m = texto.match(/<!--\s*lenguajes:([\s\S]*?)-->/);
     const falta = [];
     if (!m) { out[nombre] = ['sin declarar']; continue; }
     const decl = m[1].trim();
@@ -181,6 +273,7 @@ function faltantes() {
       // uno que dice no mirar código no puede lanzarse por un archivo de código
       const deCodigo = surface && !surface.always && TESTED_LANGUAGES.some((l) => l.samples.some((s) => set.advisorAffectedByDelta(nombre, [s]).affected));
       if (deCodigo) falta.push('dice que no mira código y su disparo es de código');
+      falta.push(...noMiraCodigoFaltas(decl, texto));
       if (falta.length) out[nombre] = falta;
       continue;
     }
@@ -194,10 +287,18 @@ function faltantes() {
     for (const l of TESTED_LANGUAGES) {
       if (sinAplicar.includes(l.id)) continue;
       if (!cubiertos.includes(l.id)) { falta.push(l.id); continue; }
+      if (LANZADORES[nombre]) {
+        if (LANZADORES[nombre](l) !== true) falta.push(`${l.id} (disparo)`);
+        continue;
+      }
       const armar = DISPAROS[nombre];
       if (!armar) { falta.push(`${l.id} (disparo sin medir)`); continue; }
-      const archivos = armar(l);
-      if (!archivos || !setDe(repoCon(archivos), Object.keys(archivos).filter((x) => !x.startsWith('.tycon/'))).includes(nombre)) {
+      const armado = armar(l);
+      const historia = armado ? armado[HISTORIA] : undefined;
+      const archivos = armado ? Object.fromEntries(Object.entries(armado).filter(([k]) => k !== HISTORIA)) : null;
+      const repo = archivos && repoCon(historia === undefined ? archivos : { ...archivos, [HISTORIA_REL]: historia });
+      const story = historia === undefined ? null : path.join(repo, HISTORIA_REL);
+      if (!archivos || !setDe(repo, Object.keys(archivos).filter((x) => !x.startsWith('.tycon/')), story).includes(nombre)) {
         falta.push(`${l.id} (disparo)`);
         continue;
       }
@@ -209,6 +310,36 @@ function faltantes() {
   }
   return out;
 }
+
+// A388 · 🔴 Falla con: un revisor con superficie `always` (o sin superficie) declara «no mira código» y su texto busca
+//    formas de código (rutas con su autorización, aserciones, dobles): la guardiana lo aceptaba sólo por traer un motivo
+//    entre paréntesis, y en Go o Rust el revisor devolvía «limpio» sin saber qué buscar. Lo vio Fable en el #2128 con el
+//    revisor de cobertura de pruebas.
+test('Guardiana_NoMiraCodigo_ElTextoQueBuscaFormasDeCodigoNoPasa (A388)', () => {
+  // el texto del revisor de cobertura de pruebas como estaba cuando se declaró «no mira código» (lo frenó Fable)
+  const buscaCodigo = [
+    '| **TEST-C3** | `Map()` / endpoint registration sin test | Endpoint registrado con `.RequireAuthorization(roles)` sin un test |',
+    'Fix: test de reflection sobre `Map()` que asserta metadata de autorización en cada ruta.',
+    '3. **Mapear tests → ACs**: por contrato `[Trait("AC","N")]` / tag `@ac-N` (preferido).',
+    'Métodos con branches (`if/else`, `try/catch`, early returns) donde solo el happy path tiene test.',
+    'Ejemplo: `VoiceEndpoints.Map()` con `.RequireAuthorization(RoleConstants.Agent)` y un total con `.Values.Sum()`.',
+  ].join('\n');
+  // el texto de un revisor de la historia: cita archivos y un método por su nombre, no busca formas de código
+  const leeLaHistoria = [
+    'Para cada método/línea referenciada (`foo() linea NN`): Grep del método en el archivo correspondiente.',
+    '`src/x.ts` existe» NO es un finding VAL-C1, es un OK.',
+    'Mirar los bloques de código del plan, en cualquier lenguaje, dentro de `### Que hay que hacer`.',
+  ].join('\n');
+  assert.ok(formasDeCodigo(buscaCodigo).length > TOPE_FORMAS_NO_MIRA_CODIGO, JSON.stringify(formasDeCodigo(buscaCodigo)));
+  assert.ok(formasDeCodigo(leeLaHistoria).length <= TOPE_FORMAS_NO_MIRA_CODIGO, JSON.stringify(formasDeCodigo(leeLaHistoria)));
+  // la prosa entre dos citas de un renglón no es una cita; y citar tres métodos que nombra la historia no es buscar código
+  assert.deepStrictEqual(formasDeCodigo('`a.ts` trae una class nueva y `b.md` la documenta'), []);
+  assert.ok(formasDeCodigo('Grep de `guardar()`, `validar()` y `enviar()` en su archivo.').length <= TOPE_FORMAS_NO_MIRA_CODIGO);
+  // y la guardiana lo usa: un revisor con «no mira código» y ese texto queda como faltante
+  assert.deepStrictEqual(noMiraCodigoFaltas('no mira código (lee la historia)', buscaCodigo).map((x) => x.replace(/\s*\(\d+.*$/, '')),
+    ['dice que no mira código y su texto busca formas de código']);
+  assert.deepStrictEqual(noMiraCodigoFaltas('no mira código (lee la historia)', leeLaHistoria), []);
+});
 
 test('Guardiana_LaListaDeLenguajesSaleDeLoQueElNucleoSabeProbar', () => {
   const { TESTED_LANGUAGES } = cf();
@@ -238,4 +369,49 @@ test('Guardiana_NingunRevisorDelNucleoSeQuedaAtras', () => {
   const reg = path.relative(RAIZ, REGISTRO);
   assert.deepStrictEqual(nuevos, [], `un revisor del núcleo se quedó atrás (no está en ${reg}): cubrí el lenguaje, o declaralo con su motivo`);
   assert.deepStrictEqual(resueltos, [], `ya no faltan: sacalos de ${reg} en este mismo commit (si quedaran, una regresión posterior no frenaría)`);
+});
+
+// 🔴 Falla con: clasificar el archivo de un hallazgo sin la lista del arnés (una prueba de Go, Python o Java contaba como
+//    producción), sin quitarle el renglón que trae pegado (`x.test.js:67`, `x.test.sh#T6`) o sin las carpetas de pruebas
+//    que el nombre no delata (`tests/helpers/db.ts`, `e2e/pages/Login.ts`) (A389)
+test('ClasificarHallazgo_PruebasDeCadaLenguajeYCarpetas', () => {
+  const { classifyFindingFile: k } = cf();
+  const casos = {
+    'pedido_test.go': 'tests', 'tests/test_pedido.py': 'tests', 'src/test/java/PedidoTest.java': 'tests',
+    'src/a.test.js:67': 'tests', 'scripts/tests/x.test.sh#T6': 'tests', 'tests/helpers/db.ts': 'tests',
+    'e2e/pages/Login.ts': 'tests', 'playwright/fixtures.ts': 'tests', 'Api.Tests/Helpers.cs': 'tests',
+    'src/__tests__/util.ts': 'tests', 'src/test/resources/datos.json': 'tests',
+    'src/main/java/Pedido.java': 'produccion', 'src/pedido.ts:12:3': 'produccion', 'lib/testing.js': 'produccion',
+    'specs/story-1-2.md': 'story_spec', 'spec/api.md': 'story_spec', 'spec/pedido_spec.rb': 'tests',
+    // el renglón pegado, sin una carpeta de pruebas que lo tape
+    'pedido_test.go:12': 'tests', 'src/pedido.test.ts:12:3': 'tests', 'x.test.sh#T6': 'tests',
+    // carpetas que no son de pruebas aunque se llamen parecido, y archivos que no son código
+    'src/latest/x.js': 'produccion', 'config/app.json': 'produccion', 'src/main/java/com/acme/test/Motor.java': 'produccion',
+    'src/pages/test/index.tsx': 'produccion', 'packages/playwright/src/server.ts': 'produccion',
+    'test/helpers.js': 'tests', './test/helpers.js': 'tests', 'playwright/fixtures.js': 'tests', 'src/contests/x.js': 'produccion',
+  };
+  const mal = Object.entries(casos).filter(([f, v]) => k(f, { story: 'specs/story-1-2.md' }) !== v).map(([f, v]) => `${f}: ${k(f, { story: 'specs/story-1-2.md' })}, no ${v}`);
+  assert.deepStrictEqual(mal, []);
+  assert.strictEqual(k('C:\\repo\\pedido_test.go'), 'tests', 'una ruta de Windows');
+  assert.strictEqual(k('specs/otra.md', { story: 'specs/story-1-2.md' }), 'produccion', 'el .md de otra historia, fuera de spec/, no es la de ésta');
+  assert.strictEqual(k('specs/story-1-2.md', { story: '/repo/specs/story-1-2.md' }), 'story_spec', 'la historia con su ruta absoluta');
+});
+
+// 🔴 Falla con: la retrospectiva que clasifica con una lista propia de patrones, o con un comando que, tal como está
+//    escrito en su texto, no corre o no da lo que la lista del arnés (A389). Se corre el comando de la fila tal cual
+test('Retrospectiva_ClasificaConElComandoDelArnes', () => {
+  const texto = revisor('tycon-retrospective-capturer');
+  const fila = texto.split('\n').find((l) => l.startsWith('| `advisor_findings_on_verification_artifacts`')) || '';
+  assert.ok(fila, 'la fila de la métrica está');
+  assert.doesNotMatch(fila, /Patrones de test por stack/, 'sin una lista propia de patrones, que se queda atrás');
+  const m = /`(node <arnés>\/skills\/tycon-pipeline\/scripts\/lib\/code-files\.js classify[^`]*)`/.exec(fila);
+  assert.ok(m, `la fila trae el comando: ${fila.slice(0, 300)}`);
+  // se parte el comando antes de poner las rutas: una raíz con espacios queda en una sola palabra
+  const partes = m[1].replace(/\s*<archivos>.*$/, '').replace('<ruta de la story>', '<historia>').split(/\s+/)
+    .map((w) => w.replace('<arnés>', RAIZ).replace('<historia>', 'specs/story-1-2.md'));
+  const archivos = ['pedido_test.go', 'src/a.test.js:67', 'tests/helpers/db.ts', 'src/pedido.ts', 'specs/story-1-2.md'];
+  const r = require('child_process').spawnSync(partes[0], [...partes.slice(1), ...archivos], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.deepStrictEqual(r.stdout.trim().split('\n'), ['tests\tpedido_test.go', 'tests\tsrc/a.test.js:67', 'tests\ttests/helpers/db.ts',
+    'produccion\tsrc/pedido.ts', 'story_spec\tspecs/story-1-2.md']);
 });

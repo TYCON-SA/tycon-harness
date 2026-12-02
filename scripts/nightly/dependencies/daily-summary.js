@@ -101,7 +101,7 @@ const ETIQUETA = {
   aceptadas_sin_resolver: 'aceptadas sin resolver', rechazadas_sin_deuda: 'rechazadas sin deuda',
   deuda_con_pedido_abierto: 'deuda con pedido abierto', postergadas_por_presupuesto: 'postergadas por presupuesto',
   proyectos_sin_iteracion: 'proyectos sin iteración', proyectos_con_tipo_de_fabrica: 'proyectos sin el tipo configurado', pendientes: 'pendientes',
-  aceptadas_sin_story: 'aceptadas sin story', no_medido: 'no medido', ignoradas_hoy: 'ignoradas hoy',
+  aceptadas_sin_story: 'aceptadas sin story ni pedido', no_medido: 'no medido', ignoradas_hoy: 'ignoradas hoy',
   pedidos_cerrados_con_vivas: 'pedidos cerrados con la vulnerabilidad viva', resueltas_con_pedido_abierto: 'resueltas con pedido abierto',
   decisiones_no_aplicadas: 'decisiones del sitio que no se aplicaron',
 };
@@ -339,7 +339,8 @@ function rubrosVigilante({ snap, fichas, hoy }) {
       edad_mas_vieja: conFecha.length ? diasEntre(conFecha[0].f.escalares.fecha, hoy) : null,
       id_mas_viejo: conFecha.length ? conFecha[0].id : null };
     const utiles = fichas.promoted.filter((x) => x.f.escalares.veredicto === 'util');
-    // con su pedido de trabajo ya no está «sin story»; la marca de la noche mientras pide todavía no es un pedido
+    // con su pedido de trabajo (el Bug) ya no cuenta, aunque no tenga historia: el rótulo dice «sin story ni pedido». La
+    // marca de la noche mientras pide todavía no es un pedido
     const conPedido = (e) => tieneValor(e.pedido) && String(e.pedido).replace(/^"|"$/g, '') !== 'pidiendo';
     R.aceptadas_sin_story = { valor: utiles.filter((x) => !tieneValor(x.f.escalares.story_creada) && !conPedido(x.f.escalares)).map(item), de: utiles.length, motivo: null };
   }
@@ -569,24 +570,25 @@ function veredicto(fuente, rubros, cambios, fallos, cuando) {
   const cab = cambios === null ? 'Foto completa'
     : cambios.length ? `${cambios.length} cambio(s) desde ${cuando}` : `Sin cambios desde ${cuando}`;
   const partes = [];
+  // los fallos van primero, después del nombre: la cabecera se recorta a 120 y un fallo no puede ser lo que se pierde
+  const conFallos = (...xs) => [...xs.slice(0, 1), ...(fallos.length ? [`⚠️ ${fallos.length} fallo(s)`] : []), ...xs.slice(1)];
   if (fuente === 'dependencias') {
-    partes.push(cab,
+    partes.push(...conFallos(cab,
       `${cuenta(rubros.vivas_por_proyecto, (r) => r.de, '?')} vivas`,
       `${cuenta(rubros.aceptadas_sin_resolver, (r) => r.valor.length, '?')} aceptadas sin resolver`,
-      `${cuenta(rubros.postergadas_por_presupuesto, (r) => r.valor.hallazgos.length, '?')} postergadas`);
+      `${cuenta(rubros.postergadas_por_presupuesto, (r) => r.valor.hallazgos.length, '?')} postergadas`));
     // va en la cabecera mientras haya alguna: «sigue igual» la escondería, y es una decisión que hay que volver a tomar
     const sinAplicar = rubros.decisiones_no_aplicadas && Array.isArray(rubros.decisiones_no_aplicadas.valor)
       ? rubros.decisiones_no_aplicadas.valor.length : 0;
     if (sinAplicar) partes.push(`${sinAplicar} decisión(es) del sitio sin aplicar`);
   } else {
     const pend = rubros.pendientes;
-    partes.push(`🌙 vigilante`, cab,
+    partes.push(...conFallos(`🌙 vigilante`, cab,
       `${cuenta(pend, (r) => r.valor.length, '?')} pendientes${pend && pend.edad_mas_vieja != null ? ` (la más vieja ${numero(pend.edad_mas_vieja)} días)` : ''}`,
-      `${cuenta(rubros.aceptadas_sin_story, (r) => r.valor.length, '?')} aceptadas sin story`);
+      `${cuenta(rubros.aceptadas_sin_story, (r) => r.valor.length, '?')} aceptadas sin story ni pedido`));
     const n = rubros.nuevos && Array.isArray(rubros.nuevos.valor) ? rubros.nuevos.valor.length : 0;
     if (n) partes.push(`${n} nuevo(s)`);
   }
-  if (fallos.length) partes.push(`⚠️ ${fallos.length} fallo(s)`);
   return recortar(partes.join(' · '), 120);
 }
 
@@ -875,7 +877,7 @@ function escribirConstancia(archivo, resumen) {
 const DE_AFUERA = '(?:pedido|issue) #\\d+ de (?:\\?|(?:app\\/)?[A-Za-z0-9][A-Za-z0-9-]{0,38}) (?:hace \\d+ (?:min|h|días)|sin fecha)(?: \\(borrador\\))?(?: \\(CI espera aprobación\\))?';
 const FORMAS_EXTRA = [
   { inicio: /^PR abiertos\b/, sin: () => 'PR abiertos: ? (no se pudo consultar)',
-    forma: /^PR abiertos hace más de \d+ días: (\d+( \(\+\d+ sin fecha legible\))?|\? \((no se pudo consultar|Azure DevOps apagado|GitHub todavía no se lee)\))$/ },
+    forma: /^PR abiertos hace más de \d+ días: (\d+( \(\+\d+ sin fecha legible\))?( \(\+\d+ repo\(s\) sin medir\))?|\? \((no se pudo consultar|Azure DevOps apagado|GitHub todavía no se lee)\))$/ },
   { inicio: /^Main sin su CI\b/, sin: (l) => `${(/^Main sin su CI \(\d+ h\)/.exec(l) || ['Main sin su CI'])[0]}: ? (no se pudo consultar)`,
     forma: /^Main sin su CI \(\d+ h\): GitHub (\d+|\?) · Azure (\d+|\?) · reglas (al día|cambiaron|\?)$/ },
   // los pedidos y los issues de afuera del repo público (open-prs.js --outside-out): número, cuenta de GitHub y edad
@@ -967,7 +969,9 @@ const MOTIVO_EJ = '[\\p{L}\\p{N} ().,:_-]{1,160}';
 // los nombres en llano de cada causa viven en cause-names.js, con los de las otras fuentes
 const { NOMBRES_CAUSA, nombreCausa, NOMBRES_VALIDOS, hasOwnCausa } = require('../findings/cause-names.js');
 const PROPOSE = require('../findings/propose.js');
-const CAUSA_EJ = '([\\p{L} ]{3,60}): \\d+';
+// el nombre de una causa: letras, espacios y comas (alguno del catálogo lleva coma, y sin ella toda la sección de la
+// constancia salía «?»); además tiene que ser uno de NOMBRES_VALIDOS
+const CAUSA_EJ = '([\\p{L} ,]{3,60}): \\d+';
 const ENLACE_EJ = '(https?://[A-Za-z0-9.-]+(:\\d{1,5})?)?/corridas\\?abrir=[A-Za-z0-9_-]{1,64}';
 const EJ_NO_CORRIO = 'ejecuciones: la revisión NO CORRIÓ hoy';
 const EJ_ILEGIBLE = 'ejecuciones: ? (el estado de la revisión no se pudo leer)';
@@ -977,8 +981,9 @@ const EJ_CONSTANCIA = 'ejecuciones: ? (la constancia de las 04:00 no se pudo lee
 const FUENTES_FICHAS = ['dependencias', 'vigilante', 'ejecuciones'];
 // cada motivo de un pedido sin crear, en llano y en el orden del renglón. La constancia de una noche de antes trae el
 // número solo, sin el paréntesis: también vale
-const MOTIVOS_SIN_CREAR = { 'plataforma-caida': 'rechazado por la plataforma', 'sin-confirmar': 'sin confirmar', 'sin-configurar': 'sin configurar' };
-const RENGLON_FICHAS = /^fichas de (dependencias|vigilante|ejecuciones): (\? \(no se pudieron leer\)|vivas \d+ · nuevas \d+ · reaparecidas (\d+|\? \(no medido\)) · resueltas (\d+|\? \(no medido\))( · ilegibles \d+)?( · sin asignado \d+)?( · pedido sin crear \d+( \((rechazado por la plataforma|sin confirmar|sin configurar) \d+(, (rechazado por la plataforma|sin confirmar|sin configurar) \d+){0,2}\))?)?)$/;
+const FRENO = require('../findings/cycle.js').FRENO_PEDIDOS_POR_NOCHE;
+const MOTIVOS_SIN_CREAR = { 'plataforma-caida': 'rechazado por la plataforma', 'sin-permiso': 'sin permiso', 'sin-confirmar': 'sin confirmar', 'sin-configurar': 'sin configurar', freno: 'frenado' };
+const RENGLON_FICHAS = /^fichas de (dependencias|vigilante|ejecuciones): (\? \(no se pudieron leer\)|vivas \d+ · nuevas \d+ · reaparecidas (\d+|\? \(no medido\)) · resueltas (\d+|\? \(no medido\))( · ilegibles \d+)?( · sin asignado \d+)?( · pedido sin crear \d+( \((rechazado por la plataforma|sin permiso|sin confirmar|sin configurar|frenado) \d+(, (rechazado por la plataforma|sin permiso|sin confirmar|sin configurar|frenado) \d+){0,4}\))?)?( · se frenó: \d+ tareas en una noche, posible falla)?)$/;
 // el renglón de cada ficha que volvió con pedido (hasta tres por fuente) y el que dice cuántas más
 const TOPE_VOLVIO = 3;
 const RENGLON_VOLVIO = /^↩️ volvió en (vigilante|ejecuciones): ([\p{L}\p{N} ()._-]{1,60}) — (avisado en el pedido [A-Za-z0-9._-]{1,20}|el aviso al pedido [A-Za-z0-9._-]{1,20} queda para mañana)$/u;
@@ -1076,14 +1081,16 @@ function lineaFichas(fuente, dirFuente, hoy) {
   // de otra forma después, guarda su motivo viejo y ya no cuenta
   const arreglos = vistas.filter((v) => v.veredicto === 'arreglo' && v.estado !== 'resuelta');
   const sinAsignado = arreglos.filter((v) => ['sin-responsable', 'plataforma-sin-asignado'].includes(v.pedido_motivo)).length;
-  // el pedido sin crear dice por qué: la plataforma lo rechazó, no se sabe si se creó, o falta dónde crearlo
+  // el pedido sin crear dice por qué: la plataforma lo rechazó, la noche no tiene permiso, no se sabe si se creó, falta
+  // dónde crearlo, o la noche se frenó por seguridad (y eso se dice aparte, como problema)
   const porMotivo = Object.entries(MOTIVOS_SIN_CREAR)
     .map(([motivo, llano]) => [llano, arreglos.filter((v) => v.pedido_motivo === motivo).length])
     .filter(([, n]) => n > 0);
   const sinCrear = porMotivo.reduce((t, [, n]) => t + n, 0);
   const detalle = porMotivo.map(([llano, n]) => `${llano} ${n}`).join(', ');
   return `fichas de ${fuente}: vivas ${vivas.length} · nuevas ${nuevas} · reaparecidas ${reaparecidas} · resueltas ${resueltas}`
-    + `${ilegibles ? ` · ilegibles ${ilegibles}` : ''}${sinAsignado ? ` · sin asignado ${sinAsignado}` : ''}${sinCrear ? ` · pedido sin crear ${sinCrear} (${detalle})` : ''}`;
+    + `${ilegibles ? ` · ilegibles ${ilegibles}` : ''}${sinAsignado ? ` · sin asignado ${sinAsignado}` : ''}${sinCrear ? ` · pedido sin crear ${sinCrear} (${detalle})` : ''}`
+    + `${arreglos.some((v) => v.pedido_motivo === 'freno') ? ` · se frenó: ${FRENO} tareas en una noche, posible falla` : ''}`;
 }
 
 /**
@@ -1769,4 +1776,4 @@ if (require.main === module) {
   process.exit(codigo);
 }
 module.exports = { armar, texto, identidad, entregado, comparar, rubrosDependencias, rubrosVigilante, parseArgs, seccionExtra, TOPE, TOPE_MENSAJE, NOMBRES_CAUSA,
-  lineaDe, lineaEjecuciones, lineaFichas, lineasFichasDelClon, lineasCerrados, fichasDeLaConstancia };
+  lineaDe, lineaEjecuciones, lineaFichas, lineasFichasDelClon, lineasCerrados, fichasDeLaConstancia, renglonEjValido, veredicto };

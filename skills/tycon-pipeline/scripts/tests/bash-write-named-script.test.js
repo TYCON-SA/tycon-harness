@@ -260,3 +260,27 @@ test('T7 RealWritesToTheRunState_StillBlock', () => {
     assert.strictEqual(freno(raro), esperado, raro);
   }
 });
+
+// T9 DiskFailureReadingAScript_CountsAsUnreadable
+// 🔴 Falla con: un ejecutable con `#!` o un guion nombrado con su intérprete que el disco no deja leer (`EIO`, `EMFILE`)
+//    queda sin juzgar, y pasa.
+test('T9 DiskFailureReadingAScript_CountsAsUnreadable', () => {
+  const c = corral();
+  const freno = juzgador(c);
+  const roto = path.join(c.repo, 'scripts', 'roto.js');
+  fs.writeFileSync(roto, '#!/usr/bin/env node\nprocess.exit(0);\n', { mode: 0o755 });
+  for (const cmd of ['./scripts/roto.js', 'node scripts/roto.js']) assert.strictEqual(freno(cmd), '', `${cmd} sin falla`);
+  const falla = (orig) => function (p, ...resto) {
+    if (String(p) === roto) throw Object.assign(new Error(`EIO: i/o error, open '${p}'`), { code: 'EIO' });
+    return orig.call(this, p, ...resto);
+  };
+  const { openSync, readFileSync } = fs;
+  fs.openSync = falla(openSync);
+  fs.readFileSync = falla(readFileSync);
+  try {
+    for (const cmd of ['./scripts/roto.js', 'node scripts/roto.js']) assert.strictEqual(freno(cmd), GRANDE, `${cmd} con falla`);
+  } finally {
+    fs.openSync = openSync;
+    fs.readFileSync = readFileSync;
+  }
+});

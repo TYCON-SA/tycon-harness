@@ -445,16 +445,33 @@ test('T18 Touched_WithoutOption_AsToday @story-8.279 @ac-30 — sin la opción, 
 // ── Lo que llegó sólo por main ───────────────────────────────────────────────────────────────────────────────────────
 /** Rama `story` con un commit propio después de la base; `main` avanza con `ajeno` (y `compartido`, que la rama también
  *  cambia) y `origin/main` apunta a esa punta. La rama todavía no trajo main. */
+// Main avanza en otra copia, como en la plataforma: lo que se commitea ahí no queda en el registro de ésta (lo que esta
+// copia commitea es de la corrida). `hacer(otra, escribir)` trabaja sobre `main` de la otra copia; al volver, `main` y
+// `origin/main` de ésta apuntan a esa punta.
+function enOtraCopia(L, hacer) {
+  const otra = fs.mkdtempSync(path.join(L.root, 'otra-'));
+  git(L.root, 'clone', '-q', L.repo, otra);
+  git(otra, 'checkout', '-q', 'main');
+  hacer(otra, (rel, cuerpo) => {
+    fs.mkdirSync(path.dirname(path.join(otra, rel)), { recursive: true });
+    fs.writeFileSync(path.join(otra, rel), cuerpo);
+  });
+  git(L.repo, 'fetch', '-q', otra, 'main');
+  git(L.repo, 'update-ref', 'refs/heads/main', 'FETCH_HEAD');
+  git(L.repo, 'update-ref', 'refs/remotes/origin/main', 'FETCH_HEAD');
+}
+
+/** Rama `story` con un commit propio después de la base; `main` avanza con `ajeno` (y `compartido`, que la rama también
+ *  cambia) y `origin/main` apunta a esa punta. La rama todavía no trajo main. */
 function labConMainTraido({ ajeno = 'scripts/hooks/de-main.js', compartido = null } = {}) {
   const L = labConRama();
   commitear(L, 'scripts/hooks/x.js', 'module.exports = 2;\n');
-  git(L.repo, 'checkout', '-q', 'main');
-  L.write(ajeno, 'module.exports = "main";\n');
-  if (compartido) L.write(compartido, 'module.exports = "main";\n');
-  git(L.repo, 'add', '-A');
-  git(L.repo, 'commit', '-q', '-m', 'main avanza');
-  git(L.repo, 'update-ref', 'refs/remotes/origin/main', 'main');
-  git(L.repo, 'checkout', '-q', 'story');
+  enOtraCopia(L, (otra, escribir) => {
+    escribir(ajeno, 'module.exports = "main";\n');
+    if (compartido) escribir(compartido, 'module.exports = "main";\n');
+    git(otra, 'add', '-A');
+    git(otra, 'commit', '-q', '-m', 'main avanza');
+  });
   if (compartido) commitear(L, compartido, 'module.exports = "historia";\n');
   return L;
 }
@@ -498,21 +515,140 @@ test('T24 Touched_TreeOption_MainAndStorySameFile_Counts @story-8.279 @ac-37 —
   assert.ok(!r.files.includes('scripts/hooks/de-main.js'), `el ajeno no: ${JSON.stringify(r)}`);
 });
 
+test('T24 Touched_TreeOption_RunCommittedOnTrunk_Counts @A381 — la corrida commitea sobre la rama que se usa de troncal y empuja: lo suyo sigue contando como tocado', () => {
+  // 🔴 rojo si: lo propio sale sólo de la topología (fuera de la línea de primeros padres de la troncal) → los commits de
+  //    una corrida que trabaja sobre la troncal quedan como «sólo de main» y no corre ninguna suite de lo que cambió.
+  const { touchedFiles } = require(LIB);
+  const L = lab();
+  git(L.repo, 'branch', '-M', 'main');
+  commitear(L, 'scripts/hooks/x.js', 'module.exports = 2;\n');
+  git(L.repo, 'update-ref', 'refs/remotes/origin/main', 'main');
+  const r = touchedFiles({ repo: L.repo, storyPath: '', baseRef: L.base, baseSource: 'marker', onlyCommitsBeforeBase: true });
+  assert.equal(r.known, true, JSON.stringify(r));
+  assert.deepEqual(r.files, ['scripts/hooks/x.js'], `lo commiteado por la corrida cuenta: ${JSON.stringify(r)}`);
+  assert.equal(r.must_measure, true, `con commits propios hay que medir: ${JSON.stringify(r)}`);
+});
+
 test('T24 Touched_TreeOption_StoryCommitMergedIntoMain_Counts @story-8.279 @ac-36 — un commit de la corrida que ya entró a main por un merge sigue contando como tocado', () => {
   // 🔴 rojo si: los commits propios salen sólo de `origin/main..HEAD` → el pedido de la tanda mezclado y main traído de
   //    vuelta dejan lo que editó la corrida como «sólo de main», y sus suites no corren (pase adversarial, 21/11).
   const { touchedFiles } = require(LIB);
   const L = labConRama();
   commitear(L, 'scripts/hooks/x.js', 'module.exports = 2;\n');
-  git(L.repo, 'checkout', '-q', 'main');
-  git(L.repo, 'merge', '-q', '--no-ff', '--no-edit', 'story');
-  L.write('scripts/hooks/de-main.js', 'module.exports = "main";\n');
-  git(L.repo, 'add', '-A');
-  git(L.repo, 'commit', '-q', '-m', 'main avanza');
-  git(L.repo, 'update-ref', 'refs/remotes/origin/main', 'main');
-  git(L.repo, 'checkout', '-q', 'story');
+  enOtraCopia(L, (otra, escribir) => {
+    git(otra, 'merge', '-q', '--no-ff', '--no-edit', 'origin/story');
+    escribir('scripts/hooks/de-main.js', 'module.exports = "main";\n');
+    git(otra, 'add', '-A');
+    git(otra, 'commit', '-q', '-m', 'main avanza');
+  });
   git(L.repo, 'merge', '-q', '--ff-only', 'main');
   const r = touchedFiles({ repo: L.repo, storyPath: '', baseRef: L.base, baseSource: 'marker', onlyCommitsBeforeBase: true });
   assert.equal(r.known, true, JSON.stringify(r));
   assert.deepEqual(r.files, ['scripts/hooks/x.js'], `lo de la corrida cuenta y lo de main no: ${JSON.stringify(r)}`);
+});
+
+// ── La rama troncal del repo (historia 1.8) ──────────────────────────────────────────────────────────────────────────
+/** Repo que declara `staging` como troncal (commiteado), sin `origin/main` ni rama local con nombre de principal. La
+ *  rama `story` sale de la base; `origin/staging` avanza con `de-staging.js`. La rama todavía no trajo la troncal. */
+function labConTroncal({ commitPropio = true, declarar = true } = {}) {
+  const L = lab();
+  git(L.repo, 'branch', '-M', 'troncal-local');
+  if (declarar) {
+    L.write('.tycon/advisors.yaml', 'trunk_branch: staging\n');
+    git(L.repo, 'add', '-A');
+    git(L.repo, 'commit', '-q', '-m', 'declara la troncal');
+  }
+  L.base = git(L.repo, 'rev-parse', 'HEAD');
+  git(L.repo, 'checkout', '-q', '-b', 'story');
+  if (commitPropio) commitear(L, 'scripts/hooks/x.js', 'module.exports = 2;\n');
+  // staging avanza en otra copia (lo que se commitea en la de la corrida es de la corrida)
+  const otra = fs.mkdtempSync(path.join(L.root, 'otra-'));
+  git(L.root, 'clone', '-q', L.repo, otra);
+  git(otra, 'checkout', '-q', 'troncal-local');
+  fs.mkdirSync(path.join(otra, 'scripts', 'hooks'), { recursive: true });
+  fs.writeFileSync(path.join(otra, 'scripts', 'hooks', 'de-staging.js'), 'module.exports = "staging";\n');
+  git(otra, 'add', '-A');
+  git(otra, 'commit', '-q', '-m', 'staging avanza');
+  git(L.repo, 'fetch', '-q', otra, 'troncal-local');
+  git(L.repo, 'update-ref', 'refs/remotes/origin/staging', 'FETCH_HEAD');
+  git(L.repo, 'branch', '-D', '-q', 'troncal-local');
+  return L;
+}
+
+test('1.8-T5 Tocados_LeenLaTroncal @story-1.8 @ac-5 — con staging declarada y sin origin/main, lo que llegó sólo por staging queda en from_main y fuera de la lista', () => {
+  // 🔴 rojo si: lo que llegó sólo por la troncal se busca contra origin/main fijo → en un repo sin esa rama cuenta como
+  //    tocado todo lo que trajo staging, y corren (y se revisan) los archivos de otros.
+  const { touchedFiles } = require(LIB);
+  const L = labConTroncal();
+  git(L.repo, 'merge', '-q', '--no-edit', 'refs/remotes/origin/staging');
+  const opts = { repo: L.repo, storyPath: '', baseRef: L.base, baseSource: 'marker', onlyCommitsBeforeBase: true };
+  let r = touchedFiles(opts);
+  assert.equal(r.known, true, JSON.stringify(r));
+  assert.deepEqual(r.files, ['scripts/hooks/x.js'], `lo de staging no cuenta: ${JSON.stringify(r)}`);
+  assert.deepEqual(r.sources.from_main, ['scripts/hooks/de-staging.js'], JSON.stringify(r));
+  assert.equal(r.must_measure, true, JSON.stringify(r));
+  // lo traído y después cambiado en el disco es de la historia
+  L.write('scripts/hooks/de-staging.js', 'module.exports = "editado";\n');
+  r = touchedFiles(opts);
+  assert.deepEqual([...r.files].sort(), ['scripts/hooks/de-staging.js', 'scripts/hooks/x.js'], `editado después: ${JSON.stringify(r)}`);
+  // sin la troncal en el remoto no se puede saber qué llegó por ella: cuenta todo
+  L.write('scripts/hooks/de-staging.js', 'module.exports = "staging";\n');
+  git(L.repo, 'update-ref', '-d', 'refs/remotes/origin/staging');
+  r = touchedFiles(opts);
+  assert.deepEqual([...r.files].sort(), ['scripts/hooks/de-staging.js', 'scripts/hooks/x.js'], `sin origin/staging: ${JSON.stringify(r)}`);
+});
+
+test('Tocados_TodoLlegoPorLaTroncal_SeSabe @story-1.8 @ac-5 — la rama sólo trajo staging: los commits propios se cuentan contra la troncal declarada y la lista sale vacía, no «no sé»', () => {
+  // 🔴 rojo si: los commits propios se cuentan sólo contra origin/main, origin/master, main o master → en un repo sin
+  //    ninguna de esas no hay rama principal y, con todo el diff llegado por la troncal, la respuesta es «no sé».
+  const { touchedFiles } = require(LIB);
+  const L = labConTroncal({ commitPropio: false });
+  git(L.repo, 'merge', '-q', '--ff-only', 'refs/remotes/origin/staging');
+  const r = touchedFiles({ repo: L.repo, storyPath: '', baseRef: L.base, baseSource: 'marker', onlyCommitsBeforeBase: true });
+  assert.equal(r.known, true, JSON.stringify(r));
+  assert.deepEqual(r.files, [], JSON.stringify(r));
+  assert.deepEqual(r.sources.from_main, ['scripts/hooks/de-staging.js'], JSON.stringify(r));
+  assert.equal(r.must_measure, undefined, `sin commits propios no hay nada que medir: ${JSON.stringify(r)}`);
+});
+
+test('Tocados_SinDeclarar_SiguenContraMain @story-1.8 @ac-3 @ac-5 — sin declaración, una rama origin/staging no se toma como troncal', () => {
+  // 🔴 rojo si: el control adivina la troncal por las ramas que existen en vez de leer la declarada.
+  const { touchedFiles } = require(LIB);
+  const L = labConTroncal({ declarar: false });
+  git(L.repo, 'merge', '-q', '--no-edit', 'refs/remotes/origin/staging');
+  const r = touchedFiles({ repo: L.repo, storyPath: '', baseRef: L.base, baseSource: 'marker', onlyCommitsBeforeBase: true });
+  assert.ok(r.files.includes('scripts/hooks/de-staging.js'), `sin declarar, lo de staging cuenta: ${JSON.stringify(r)}`);
+  assert.equal(r.sources.from_main, undefined, JSON.stringify(r));
+});
+
+test('Tocados_CommitsPropiosContraLaTroncalDeLaBase (A382) @story-1.8 @ac-3 — los commits propios de la rama se cuentan contra la troncal que declara la base, no la de la punta', () => {
+  // 🔴 rojo si: branchCommits lee la troncal de la punta → la corrida declara `trunk_branch: staging`, staging ya trae
+  //    ese commit y la rama no tiene commits propios contra ella: el control deja de medir. Las pruebas de trunk-branch.js
+  //    miran la lectura desde la base, pero no que quien la usa le pase la base.
+  const { touchedFiles } = require(LIB);
+  const L = lab();
+  git(L.repo, 'update-ref', 'refs/remotes/origin/main', L.base);
+  git(L.repo, 'checkout', '-q', '-b', 'story');
+  L.write('.tycon/advisors.yaml', 'trunk_branch: staging\n');
+  git(L.repo, 'add', '-A');
+  git(L.repo, 'commit', '-q', '-m', 'la corrida declara la troncal');
+  // staging ya tiene la punta de la rama: contra ella, la rama no trae nada propio
+  git(L.repo, 'update-ref', 'refs/remotes/origin/staging', 'HEAD');
+  const r = touchedFiles({ repo: L.repo, storyPath: '', baseRef: L.base, baseSource: 'marker', onlyCommitsBeforeBase: true });
+  assert.equal(r.known, true, JSON.stringify(r));
+  assert.equal(r.must_measure, true, `contra origin/main (la troncal de la base) la rama trae un commit propio: hay que medir. ${JSON.stringify(r)}`);
+});
+
+test('Tocados_LlaveAgregadaEnLaCorrida_NoDescuenta @story-1.8 @ac-3 @ac-5 — declarar la troncal en un commit de la misma corrida no le afloja el control: lo de staging sigue contando', () => {
+  // 🔴 rojo si: la llave se lee de la punta → la corrida commitea `trunk_branch: staging` y lo traído de staging sale de
+  //    la lista de tocados en esa misma corrida.
+  const { touchedFiles } = require(LIB);
+  const L = labConTroncal({ declarar: false });
+  git(L.repo, 'merge', '-q', '--no-edit', 'refs/remotes/origin/staging');
+  L.write('.tycon/advisors.yaml', 'trunk_branch: staging\n');
+  git(L.repo, 'add', '-A');
+  git(L.repo, 'commit', '-q', '-m', 'la corrida declara la troncal');
+  const r = touchedFiles({ repo: L.repo, storyPath: '', baseRef: L.base, baseSource: 'marker', onlyCommitsBeforeBase: true });
+  assert.ok(r.files.includes('scripts/hooks/de-staging.js'), `declarada en la corrida, lo de staging cuenta: ${JSON.stringify(r)}`);
+  assert.equal(r.sources.from_main, undefined, JSON.stringify(r));
 });

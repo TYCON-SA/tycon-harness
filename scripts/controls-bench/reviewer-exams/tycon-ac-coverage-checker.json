@@ -1,9 +1,9 @@
 {
   "agent": "tycon-ac-coverage-checker",
   "file": "agents/tycon-ac-coverage-checker.md",
-  "hash": "b91f92623c2ec34ff03c6f7da69d8b4503b2cb52",
-  "passed": 6,
-  "total": 6,
+  "hash": "767bd593345433fd07c72837b1a2063999b53104",
+  "passed": 13,
+  "total": 13,
   "score": 1,
   "baseline": {
     "passed": 6,
@@ -17,6 +17,13 @@
     "tycon-ac-coverage-checker::limpio-tests-cubiertos-sin-c1": true,
     "tycon-ac-coverage-checker::accov-c5-ac-sin-test-dedicado": true,
     "tycon-ac-coverage-checker::accov-c4-diferidos-abiertos-al-pasar-a-done": true,
-    "tycon-ac-coverage-checker::accov-c7-checklist-manual-al-cerrar": true
+    "tycon-ac-coverage-checker::accov-c7-checklist-manual-al-cerrar": true,
+    "tycon-ac-coverage-checker::accov-c1-pytest-test-declarado-sin-implementar": true,
+    "tycon-ac-coverage-checker::limpio-go-tests-cubiertos-sin-c1": true,
+    "tycon-ac-coverage-checker::accov-c1-bash-test-declarado-sin-implementar": true,
+    "tycon-ac-coverage-checker::accov-c1-rust-test-declarado-sin-implementar": true,
+    "tycon-ac-coverage-checker::limpio-rust-tests-cubiertos-sin-c1": true,
+    "tycon-ac-coverage-checker::accov-c1-java-test-declarado-sin-implementar": true,
+    "tycon-ac-coverage-checker::limpio-java-tests-cubiertos-sin-c1": true
   }
 }

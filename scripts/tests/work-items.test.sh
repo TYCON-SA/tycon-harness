@@ -31,7 +31,7 @@ nombres(){ # <kind> <nuevo> <where>... → «nuevo|viejo…» (sólo «nuevo» s
 }
 HOY_OPC="--($(nombres option today scripts/nightly/dependencies/work-items.js scripts/nightly/dependencies/nightly-dependencies.js scripts/nightly/dependencies/daily-summary.js))"
 DOBLE="$AQUI/scripts/tests/lib/fake-az.sh"
-TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
+TMP="$(mktemp -d)"; RES_PID=""; trap '[ -n "$RES_PID" ] && kill "$RES_PID" 2>/dev/null; rm -rf "$TMP"' EXIT
 fallos=0; pasaron=0
 # La foto de llamadas a az (scripts/tests/lib/record-platform-golden.js): esta suite la saca mientras corre y la compara
 # al final, así la prueba de la foto no la vuelve a correr. Si quien la llama ya trae su propia foto (grabarla), se
@@ -41,7 +41,54 @@ if [ -z "${TYCON_AZ_SNAPSHOT:-}" ]; then FOTO_PROPIA="$TMP/foto-az"; : > "$FOTO_
 ok(){ echo "✅ pedidos: $1"; pasaron=$((pasaron+1)); }
 no(){ echo "❌ pedidos: $1"; fallos=$((fallos+1)); }
 
-if [ -f "$DOBLE" ]; then cp "$DOBLE" "$TMP/az"; chmod +x "$TMP/az"; fi
+# El `az` de mentira y los ayudantes `nodo` los atiende un node que queda vivo toda la suite
+# (scripts/tests/lib/fake-az-resident.js), con el mismo JavaScript de fake-az.sh: arrancar un node por cada llamada y por
+# cada ayudante era casi todo el tiempo de la suite. El T0 lo compara contra el `az` de mentira de siempre y contra node.
+# Los ayudantes que cargan un módulo del arnés siguen siendo `node -e`: un proceso nuevo, sin caché de una vez a otra.
+RES="$TMP/residente"
+if [ -f "$DOBLE" ]; then
+  mkdir -p "$RES"
+  node "$AQUI/scripts/tests/lib/fake-az-resident.js" "$RES" "$DOBLE" & RES_PID=$!
+  disown "$RES_PID" 2>/dev/null   # al cerrar lo mata la trampa; sin esto bash anuncia «Terminated» en la salida
+  until [ -f "$RES/listo" ] || [ -f "$RES/error" ] || ! kill -0 "$RES_PID" 2>/dev/null; do sleep 0.05; done
+  [ -f "$RES/listo" ] || { echo "❌ pedidos: el node residente no arrancó — $(cat "$RES/error" 2>/dev/null)"; exit 1; }
+  . "$RES/cliente.sh"
+  cp "$RES/az" "$TMP/az"
+fi
+nodo(){ residente e "$@"; } # como `node -e '<código>' <args…>`, sin arrancar un node
+
+# ── T0. el node residente contesta lo mismo que el `az` de mentira de siempre y que `node -e` ──────────
+# Las mismas llamadas por los dos caminos: la misma salida, los mismos errores, el mismo código y el mismo registro de
+# llamadas. Sin la foto de llamadas (TYCON_AZ_SNAPSHOT): estas llamadas no son de la suite.
+t0=$(
+  unset TYCON_AZ_SNAPSHOT
+  D="$TMP/t0"; mkdir -p "$D/fix-res" "$D/fix-siempre"; cp "$DOBLE" "$D/az-de-siempre"; chmod +x "$D/az-de-siempre"
+  printf '<p>cuerpo</p>\n' > "$D/cuerpo.html"; distintas=""
+  comparar(){ # <etiqueta> <args…>
+    local et=$1 c1 c2; shift
+    FIXAZ="$D/fix-res" "$TMP/az" "$@" >"$D/o1" 2>"$D/e1"; c1=$?
+    FIXAZ="$D/fix-siempre" "$D/az-de-siempre" "$@" >"$D/o2" 2>"$D/e2"; c2=$?
+    { [ "$c1" = "$c2" ] && cmp -s "$D/o1" "$D/o2" && cmp -s "$D/e1" "$D/e2"; } || distintas="$distintas $et($c1/$c2)"
+  }
+  comparar version --version
+  comparar sin-org boards work-item show --id 3 -o json
+  comparar crear boards work-item create --type Bug --title t --project "Proy A" --org https://dev.azure.com/prueba -o json \
+    --fields "System.Tags=arnes:t0" "Microsoft.VSTS.TCM.ReproSteps=@$D/cuerpo.html"
+  comparar recuerda boards work-item show --id 101 --org https://dev.azure.com/prueba -o json
+  TYCON_AZ_FAIL=crear comparar falla boards work-item create --type Bug --title t --project P --org https://dev.azure.com/prueba -o json
+  TYCON_AZ_GARBAGE=wiql comparar basura devops invoke --area wit --resource wiql --org https://dev.azure.com/prueba -o json
+  comparar sin-respuesta repos foo --org https://dev.azure.com/prueba -o json
+  cmp -s "$D/fix-res/llamadas.log" "$D/fix-siempre/llamadas.log" || distintas="$distintas registro"
+  h='console.log(JSON.stringify(process.argv.slice(1))); process.stderr.write(process.env.T0_X + "\n"); process.exit(Number(process.argv[1]))'
+  T0_X=hola nodo "$h" 3 "b c" "" >"$D/o1" 2>"$D/e1"; c1=$?
+  T0_X=hola node -e "$h" 3 "b c" "" >"$D/o2" 2>"$D/e2"; c2=$?
+  { [ "$c1" = "$c2" ] && cmp -s "$D/o1" "$D/o2" && cmp -s "$D/e1" "$D/e2"; } || distintas="$distintas ayudante($c1/$c2)"
+  nodo 'throw new Error("t0")' 2>"$D/e1"; c1=$?
+  { [ "$c1" = 1 ] && grep -q 'Error: t0' "$D/e1"; } || distintas="$distintas excepción($c1)"
+  echo "${distintas:-igual}"
+)
+[ "$t0" = igual ] && ok "T0: el node residente contesta lo mismo que el az de mentira de siempre y que node -e (salida, errores, código y registro)" \
+  || no "T0: distinto en:$t0"
 HOY=2026-09-10
 export BACKUP_OWNER_ID=7bb1c00b-0000-0000-0000-00000000a41e
 BACKUP_OWNER_MAIL=respaldo@prueba   # el fixture de la API de identidades se llama por el mail
@@ -65,7 +112,7 @@ J
 }
 
 config(){ # [pedidos_activos=true] [respaldo=respaldo@prueba] [org=https://dev.azure.com/prueba] [tope=2]
-  node -e '
+  nodo '
 const [act, ari, org, tope, f] = process.argv.slice(1);
 const azure = { fallback_owner: ari, pedidos_activos: act === "true" };
 if (org) azure.org = org;
@@ -97,14 +144,14 @@ ficha(){ # <carpeta> <id> <paquete> <severidad> <noches> <repos,separados,por,co
 }
 
 p1(){ # <id> <paquete> <repo[@vence]>... → UNA presencia (con @vence = declarada)
-  node -e '
+  nodo '
 const [id, paquete, ...rs] = process.argv.slice(1);
 console.log(JSON.stringify({ id, paquete, severidad: "high", advisories: [], repos: rs.map((x) => {
   const [repo, vence] = x.split("@"); return { repo, declarada: !!vence, vence: vence || null }; }) }));' "$@"
 }
 
 snapshot(){ # <fecha> <presencias JSON> [repos sin medir, "A/A2,B/B"]
-  node -e '
+  nodo '
 const [fecha, pres, sinMedir, f] = process.argv.slice(1);
 const nm = new Set(sinMedir ? sinMedir.split(",") : []);
 const repos = [["A","A"],["A","A2"],["B","B"],["C","C"]].map(([p, r]) => ({ producto: p, ruta: r, medido: !nm.has(`${p}/${r}`) }));
@@ -127,7 +174,7 @@ cuenta(){ # <paso> → cuántas llamadas de ese paso recibió el `az` de mentira
 
 llamada(){ # <paso> <n desde 0> <expresión JS sobre a (args), arg(k), b (texto de los archivos)>
   [ -f "$TMP/fixaz/llamadas.log" ] || return 1
-  node -e '
+  nodo '
 const [log, paso, n, expr] = process.argv.slice(1);
 const ls = require("fs").readFileSync(log, "utf8").split("\n").filter(Boolean)
   .map((l) => { const i = l.indexOf("\t"); return { paso: l.slice(0, i), ...JSON.parse(l.slice(i + 1)) }; })
@@ -141,7 +188,7 @@ process.exit(eval(expr) ? 0 : 1);' "$TMP/fixaz/llamadas.log" "$1" "$2" "$3"
 }
 
 ped(){ # <expresión JS sobre p = snapshot.pedidos, s = snapshot> [fecha]
-  node -e '
+  nodo '
 const [f, expr] = process.argv.slice(1);
 let s; try { s = JSON.parse(require("fs").readFileSync(f, "utf8")); } catch { process.exit(1); }
 const p = s.pedidos;
@@ -700,7 +747,7 @@ ficha pending ccc33333 raro rarisima 1 "C/C"
 snapshot $HOY "[$(p1 aaa11111 vitest A/A),$(p1 bbb22222 sharp B/B),$(p1 ccc33333 raro C/C)]"
 rc=$(correr)
 sev(){ # <título que contiene> <valor esperado | NINGUNO>
-  node -e '
+  nodo '
 const [log, contiene, esperado] = process.argv.slice(1);
 const x = require("fs").readFileSync(log, "utf8").split("\n").filter((l) => l.startsWith("crear\t"))
   .map((l) => JSON.parse(l.slice(l.indexOf("\t") + 1))).find((c) => { const i = c.args.lastIndexOf("--title"); return i >= 0 && c.args[i + 1].includes(contiene); });
@@ -779,7 +826,7 @@ rc=$(correr)
 { [ "$rc" -eq 2 ] && [ ! -f "$TMP/out/dependencias-$HOY.json" ]; } \
   && ok "T16a: sin el snapshot de hoy sale 2 (no hay qué pedir ≠ no se sabe)" || no "T16a: rc=$rc · $(pie)"
 
-sin_clave(){ node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit("pedidos" in s?1:0)' "$TMP/out/dependencias-$HOY.json"; }
+sin_clave(){ nodo 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));process.exit("pedidos" in s?1:0)' "$TMP/out/dependencias-$HOY.json"; }
 mundo; ficha pending abc12345 browserslist high 1 "A/A"; snapshot $HOY "[$(p1 abc12345 browserslist A/A)]"
 rc=$(AZ_CMD="$TMP/no-existe-az" correr)
 { [ "$rc" -eq 2 ] && sin_clave; } && ok "T16b: sin \`az\` ejecutable sale 2 y no escribe «pedidos»" || no "T16b: rc=$rc · $(pie)"
@@ -804,7 +851,7 @@ DETECTADO=2026-09-01 ficha pending ccc33333 lodash high 4 "A/A"
 ficha pending ddd44444 minimist high 2 "A/A"
 PRES="[$(p1 aaa11111 browserslist A/A B/B),$(p1 bbb22222 handlebars A/A),$(p1 ccc33333 lodash A/A),$(p1 ddd44444 minimist A/A)]"
 snapshot 2026-09-09 "$PRES"
-node -e 'const f=process.argv[1];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.pedidos={fallidos:[{ficha:"bbb22222",proyecto:"Proy A",paso:"crear",motivo:"fabricado"}]};require("fs").writeFileSync(f,JSON.stringify(s))' "$TMP/out/dependencias-2026-09-09.json"
+nodo 'const f=process.argv[1];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.pedidos={fallidos:[{ficha:"bbb22222",proyecto:"Proy A",paso:"crear",motivo:"fabricado"}]};require("fs").writeFileSync(f,JSON.stringify(s))' "$TMP/out/dependencias-2026-09-09.json"
 snapshot $HOY "$PRES"
 rc=$(correr)
 hoy_ok=0
@@ -826,7 +873,7 @@ ficha pending aaa11111 browserslist high 5 "A/A"
 ficha pending bbb22222 handlebars high 1 "A/A"
 PRES="[$(p1 aaa11111 browserslist A/A),$(p1 bbb22222 handlebars A/A)]"
 snapshot 2026-09-08 "$PRES"
-node -e 'const f=process.argv[1];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.pedidos={fallidos:[{ficha:"bbb22222",proyecto:"Proy A",paso:"crear",motivo:"de hace dos noches"}]};require("fs").writeFileSync(f,JSON.stringify(s))' "$TMP/out/dependencias-2026-09-08.json"
+nodo 'const f=process.argv[1];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.pedidos={fallidos:[{ficha:"bbb22222",proyecto:"Proy A",paso:"crear",motivo:"de hace dos noches"}]};require("fs").writeFileSync(f,JSON.stringify(s))' "$TMP/out/dependencias-2026-09-08.json"
 echo '{ roto' > "$TMP/out/dependencias-2026-09-09.json"
 snapshot $HOY "$PRES"
 rc=$(correr)
@@ -842,7 +889,7 @@ ficha pending aaa11111 browserslist high 5 "A/A"
 ficha pending bbb22222 handlebars high 1 "A/A"
 PRES="[$(p1 aaa11111 browserslist A/A),$(p1 bbb22222 handlebars A/A)]"
 snapshot 2026-09-09 "$PRES"
-node -e 'const f=process.argv[1];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.pedidos={fallidos:[{ficha:"bbb22222",proyecto:"Proy A",paso:"administradores",motivo:"no pude leer"},{ficha:"bbb22222",proyecto:"Proy A",paso:"comentario",motivo:"no pude comentar"}]};require("fs").writeFileSync(f,JSON.stringify(s))' "$TMP/out/dependencias-2026-09-09.json"
+nodo 'const f=process.argv[1];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.pedidos={fallidos:[{ficha:"bbb22222",proyecto:"Proy A",paso:"administradores",motivo:"no pude leer"},{ficha:"bbb22222",proyecto:"Proy A",paso:"comentario",motivo:"no pude comentar"}]};require("fs").writeFileSync(f,JSON.stringify(s))' "$TMP/out/dependencias-2026-09-09.json"
 snapshot $HOY "$PRES"
 rc=$(correr)
 { [ "$rc" -eq 0 ] && ped 'p.creados.length === 1 && p.creados[0].ficha === "aaa11111"'; } \
@@ -857,7 +904,7 @@ ficha pending aaa11111 browserslist high 5 "A/A"
 ficha pending bbb22222 handlebars high 1 "A/A"
 PRES="[$(p1 aaa11111 browserslist A/A),$(p1 bbb22222 handlebars A/A)]"
 snapshot 2026-09-09 "$PRES"
-node -e 'const f=process.argv[1];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.pedidos={fallidos:[{ficha:"bbb22222",proyecto:"Proy A",paso:"identidad-zorblax",motivo:"fabricado con la forma vieja"}]};require("fs").writeFileSync(f,JSON.stringify(s))' "$TMP/out/dependencias-2026-09-09.json"
+nodo 'const f=process.argv[1];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.pedidos={fallidos:[{ficha:"bbb22222",proyecto:"Proy A",paso:"identidad-zorblax",motivo:"fabricado con la forma vieja"}]};require("fs").writeFileSync(f,JSON.stringify(s))' "$TMP/out/dependencias-2026-09-09.json"
 snapshot $HOY "$PRES"
 rc=$(correr)
 { [ "$rc" -eq 0 ] && ped 'p.creados.length === 1 && p.creados[0].ficha === "bbb22222"'; } \
@@ -875,7 +922,7 @@ ficha pending ccc33333 lodash high 5 "C/C"
 PRES="[$(p1 bbb22222 handlebars B/B),$(p1 ccc33333 lodash C/C)]"
 for noche in 2026-09-08 2026-09-09; do
   snapshot $noche "$PRES"
-  node -e 'const f=process.argv[1];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.pedidos={fallidos:[{ficha:"bbb22222",proyecto:"ProyB",paso:"crear",motivo:"sin permiso"}]};require("fs").writeFileSync(f,JSON.stringify(s))' "$TMP/out/dependencias-$noche.json"
+  nodo 'const f=process.argv[1];const s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.pedidos={fallidos:[{ficha:"bbb22222",proyecto:"ProyB",paso:"crear",motivo:"sin permiso"}]};require("fs").writeFileSync(f,JSON.stringify(s))' "$TMP/out/dependencias-$noche.json"
 done
 snapshot $HOY "$PRES"
 rc=$(correr)
@@ -906,7 +953,7 @@ for forma in '{}' '[null, "x", 3]'; do
   mundo; config true respaldo@prueba https://dev.azure.com/prueba 1
   ficha pending aaa11111 browserslist high 5 "A/A"
   snapshot 2026-09-09 "[$(p1 aaa11111 browserslist A/A)]"
-  node -e 'const [f,forma]=process.argv.slice(1);const s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.pedidos={fallidos:JSON.parse(forma)};require("fs").writeFileSync(f,JSON.stringify(s))' "$TMP/out/dependencias-2026-09-09.json" "$forma"
+  nodo 'const [f,forma]=process.argv.slice(1);const s=JSON.parse(require("fs").readFileSync(f,"utf8"));s.pedidos={fallidos:JSON.parse(forma)};require("fs").writeFileSync(f,JSON.stringify(s))' "$TMP/out/dependencias-2026-09-09.json" "$forma"
   snapshot $HOY "[$(p1 aaa11111 browserslist A/A)]"
   rc=$(correr)
   { [ "$rc" -eq 0 ] && [ "$(cuenta crear)" -eq 1 ] && ped 'Array.isArray(p.creados)'; } \
@@ -920,7 +967,7 @@ done
 # Closed, Scrum es Done), sin mandar motivo — medido con validateOnly: Azure pone «Fixed and
 # verified»/«Verified» (Agile) y «Work finished» (Scrum), los tres en `motivos_arreglado`.
 estados(){ # <proyecto> <estado de cierre> → fixture de categorías del Bug de ese proyecto
-  node -e '
+  nodo '
 const [p, cierre, dir] = process.argv.slice(1);
 const v = cierre === "Done"
   ? [["New","Proposed"],["Approved","Proposed"],["Committed","InProgress"],["Done","Completed"],["Removed","Removed"]]
@@ -928,7 +975,7 @@ const v = cierre === "Done"
 require("fs").writeFileSync(`${dir}/estados-${p}.json`, JSON.stringify({ count: v.length, value: v.map(([name, category]) => ({ name, category })) }));' "$1" "$2" "$TMP/fixaz"
 }
 wi(){ # <id> <estado> <proyecto> [tipo=Bug] [creador=svc.build] [etiquetas="arnes-hallazgo; arnes:abc12345"] [cambio de estado=2026-09-01T04:00:00Z] → fixture del work item
-  node -e '
+  nodo '
 const [id, estado, proyecto, tipo, creador, tags, cambio, dir] = process.argv.slice(1);
 require("fs").writeFileSync(`${dir}/wi-${id}.json`, JSON.stringify({ id: Number(id), fields: { "System.State": estado,
   "System.TeamProject": proyecto, "System.WorkItemType": tipo, "System.Tags": tags, "Microsoft.VSTS.Common.StateChangeDate": cambio,
@@ -1052,7 +1099,7 @@ mundo
 ficha pending abc12345 browserslist high 3 "B/B" "pedidos:" "  - Proy A: 301" "  - ProyB: 302"
 estados "Proy A" Closed; wi 301 New "Proy A"; estados ProyB Closed; wi 302 New ProyB
 snapshot $HOY "[$(p1 abc12345 browserslist B/B)]"
-node -e 'const f = process.argv[1]; const s = JSON.parse(require("fs").readFileSync(f, "utf8")); delete s.presencias; require("fs").writeFileSync(f, JSON.stringify(s));' "$TMP/out/dependencias-$HOY.json"
+nodo 'const f = process.argv[1]; const s = JSON.parse(require("fs").readFileSync(f, "utf8")); delete s.presencias; require("fs").writeFileSync(f, JSON.stringify(s));' "$TMP/out/dependencias-$HOY.json"
 rc=$(correr)
 { [ "$(cuenta actualizar)" -eq 0 ] && [ "$(cuenta comentario)" -eq 0 ]; } \
   && ok "T18j: 🔴 sin presencias en el snapshot no se cierra ni se avisa ningún Bug" \
@@ -1119,7 +1166,7 @@ rc=$(correr)
 mundo
 ficha pending abc12345 browserslist high 3 "B/B" "pedidos:" "  - Proy A: 301" "  - ProyB: 302"
 estados "Proy A" Closed; wi 301 New "Proy A"
-node -e 'const f = process.argv[1]; const w = JSON.parse(require("fs").readFileSync(f, "utf8")); w.fields["System.AssignedTo"] = { id: process.env.BACKUP_OWNER_ID, displayName: "Respaldo Prueba", uniqueName: "respaldo@prueba" }; require("fs").writeFileSync(f, JSON.stringify(w));' "$TMP/fixaz/wi-301.json"
+nodo 'const f = process.argv[1]; const w = JSON.parse(require("fs").readFileSync(f, "utf8")); w.fields["System.AssignedTo"] = { id: process.env.BACKUP_OWNER_ID, displayName: "Respaldo Prueba", uniqueName: "respaldo@prueba" }; require("fs").writeFileSync(f, JSON.stringify(w));' "$TMP/fixaz/wi-301.json"
 snapshot $HOY "[$(p1 abc12345 browserslist B/B)]"
 rc=$(correr)
 { [ "$rc" -eq 0 ] && llamada comentario 0 'b.split("data-vss-mention").length === 2'; } \
@@ -1221,7 +1268,7 @@ aviso(){ # <json de pedidos, o "" para que no esté la clave>
   # 🔴 y también el `cruce` — sin la clave el aviso dice, con razón, que la noche NO cruzó.
   # `TYCON_DEPS_REPO` fija el árbol de la noche: sin él, en una máquina con la versión bajada y los nocturnos
   # apagados, el aviso no lee ningún árbol y calla, y estos casos salen rojos por la máquina, no por el aviso.
-  node -e '
+  nodo '
 const [f, ped] = process.argv.slice(1);
 const s = { fecha: "2026-09-10", corrida_completa: true, linea_base: false, no_medidos: [], hallazgos: [], resumen: { message_id: 1, motivo: null },
   cruce: { consultado: true, motivo: null, cerrados_vivos: [], no_leidos: [], huerfanos: [] } };

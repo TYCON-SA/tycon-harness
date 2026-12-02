@@ -198,6 +198,7 @@ In [pieces/metrics.en.md](pieces/metrics.en.md):
 - [scripts/lib/people.js](pieces/metrics.en.md#scriptslibpeoplejs)
 - [scripts/lib/guard-record.js](pieces/metrics.en.md#scriptslibguard-recordjs)
 - [scripts/metrics/controls-table.js](pieces/metrics.en.md#scriptsmetricscontrols-tablejs) _(scripts/metrics/controls-table.js + scripts/metrics/controls-classification.json + scripts/lib/session-model.js)_
+- [scripts/metrics/monthly-report.js](pieces/metrics.en.md#scriptsmetricsmonthly-reportjs)
 - [scripts/nightly/dashboard/reducer.js](pieces/metrics.en.md#scriptsnightlydashboardreducerjs)
 - [lib/installed-tree.js](pieces/metrics.en.md#libinstalled-treejs)
 - [test-gate.sh](pieces/metrics.en.md#test-gatesh) _(test-gate.sh (AgentSkills) + the «evaluated the threshold» card)_
@@ -220,6 +221,7 @@ In [pieces/machine.en.md](pieces/machine.en.md):
 - [scripts/hooks/worktree-sweep.js](pieces/machine.en.md#scriptshooksworktree-sweepjs)
 - [scripts/hooks/dev-behind-main-notice.js](pieces/machine.en.md#scriptshooksdev-behind-main-noticejs)
 - [scripts/hooks/stuck-pr-notice.js](pieces/machine.en.md#scriptshooksstuck-pr-noticejs)
+- [scripts/tools/pr-keeper.js](pieces/machine.en.md#scriptstoolspr-keeperjs)
 - [scripts/lib/outside-contributions.js](pieces/machine.en.md#scriptsliboutside-contributionsjs)
 - [scripts/hooks/extension-notices.js](pieces/machine.en.md#scriptshooksextension-noticesjs)
 - [scripts/hooks/missing-path-notice.js](pieces/machine.en.md#scriptshooksmissing-path-noticejs)

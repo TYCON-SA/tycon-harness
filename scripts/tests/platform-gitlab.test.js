@@ -574,6 +574,61 @@ test('T22 Gitlab_AssignedList_IssuesAndMergeRequests @ac-14', async () => {
   assert.match(r.value[2].enlace, /merge_requests\/10$/);
 });
 
+// ── Historia 1.7: los pedidos abiertos y lo asignado con la credencial de la fuente, por HTTP directo ────────────────
+// La noche del tablero no tiene glab: con `args.credential`, change-request.list y assigned.list leen la API v4 por HTTP
+// (gitlab-http.js), con el token en la cabecera, contra el servidor del repo. El laboratorio es un servidor https propio
+// (certificado de una corrida); el conector corre en un proceso aparte, con NODE_EXTRA_CA_CERTS y un glab que no está.
+test('T14 Conector_PedidosConCredencial @story-1.7 @ac-5 @ac-6 — con la credencial, por HTTP y sin glab', async (t) => {
+  const https = require('https');
+  const { spawn } = require('child_process');
+  const d = tmp('gl-17-t14-');
+  const key = path.join(d, 'key.pem'); const crt = path.join(d, 'cert.pem');
+  const o = spawnSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', crt, '-days', '1',
+    '-subj', '/CN=localhost', '-addext', 'subjectAltName=DNS:localhost,IP:127.0.0.1'], { encoding: 'utf8' });
+  if (o.status !== 0) { if (process.env.CI) assert.fail(`sin openssl no hay laboratorio https: ${o.stderr}`); t.skip('no medido: sin openssl no hay laboratorio https'); return; }
+  const TOKEN = `tok-${require('crypto').randomBytes(6).toString('hex')}`;
+  const P17 = 'grupo%2Fsub%2Fweb';
+  const pedidos = [];
+  const server = https.createServer({ key: fs.readFileSync(key), cert: fs.readFileSync(crt) }, (req, res) => {
+    const u = new URL(req.url, 'https://localhost');
+    pedidos.push({ path: req.url.split('?')[0], token: req.headers['private-token'] });
+    if (req.headers['private-token'] !== TOKEN) { res.writeHead(401, { 'content-type': 'application/json' }); res.end('{"message":"401 Unauthorized"}'); return; }
+    const pagina = Number(u.searchParams.get('page') || '1');
+    const json = (lista, siguiente = '') => { res.writeHead(200, { 'content-type': 'application/json', 'x-next-page': siguiente }); res.end(JSON.stringify(lista)); };
+    if (req.url.startsWith(`/api/v4/projects/${P17}/merge_requests?`)) {
+      // dos páginas: la lectura sigue la cabecera de la siguiente
+      if (pagina === 1) return json([{ iid: 7, state: 'opened', draft: false, merge_when_pipeline_succeeds: false, has_conflicts: false, detailed_merge_status: 'mergeable', source_branch: 'rama-7', sha: 'a'.repeat(40), created_at: '2026-09-10T10:00:00Z', title: 'pedido 7', author: { username: 'Ana' }, assignees: [{ username: 'Beto' }], web_url: 'https://gitlab.example/grupo/sub/web/-/merge_requests/7' }], '2');
+      return json([{ iid: 8, state: 'opened', draft: true, source_branch: 'rama-8', sha: 'b'.repeat(40), created_at: '2026-09-11T10:00:00Z', title: 'pedido 8', author: { username: 'carla' }, assignees: [], web_url: 'https://gitlab.example/grupo/sub/web/-/merge_requests/8' }]);
+    }
+    if (req.url.startsWith(`/api/v4/projects/${P17}/issues?`)) return json([{ iid: 3, state: 'opened', title: 'issue 3', assignees: [{ username: 'Ana' }], web_url: 'https://gitlab.example/grupo/sub/web/-/issues/3' }]);
+    res.writeHead(404); res.end('{}');
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  try {
+    const m = mundo();
+    const env = { ...m.env, NODE_EXTRA_CA_CERTS: crt, TYCON_GITLAB_PORT: String(server.address().port), TYCON_GLAB_CMD: path.join(d, 'no-esta', 'glab') };
+    const repo = JSON.stringify({ platform: 'gitlab', host: 'localhost', namespace: 'grupo/sub', repo: 'web' });
+    const correr = (op, args) => new Promise((resolve) => {
+      const c = spawn(process.execPath, [path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'), op, '--repo', repo, '--args', JSON.stringify(args)], { env });
+      let out = ''; let err = '';
+      c.stdout.on('data', (b) => { out += b; }); c.stderr.on('data', (b) => { err += b; });
+      c.on('close', (code) => { const i = out.lastIndexOf('\n{'); resolve({ code, out, err, r: JSON.parse(i >= 0 ? out.slice(i + 1) : out.slice(out.indexOf('{'))) }); });
+    });
+    const lista = await correr('change-request.list', { checks: false, credential: TOKEN });
+    assert.strictEqual(lista.r.ok, true, `${lista.out} ${lista.err}`);
+    assert.deepStrictEqual(lista.r.value.map((p) => [p.number, p.draft, p.author, p.sourceBranch, p.createdAt, p.ciRunning]), [[7, false, 'ana', 'rama-7', '2026-09-10T10:00:00Z', null], [8, true, 'carla', 'rama-8', '2026-09-11T10:00:00Z', null]], 'las dos páginas');
+    assert.strictEqual(lista.r.value[0].url, 'https://gitlab.example/grupo/sub/web/-/merge_requests/7', 'el enlace del pedido');
+    const asig = await correr('assigned.list', { credential: TOKEN });
+    assert.strictEqual(asig.r.ok, true, `${asig.out} ${asig.err}`);
+    assert.deepStrictEqual(asig.r.value.map((f) => [f.tipo, f.id, f.asignado]), [['issue', 3, 'ana'], ['merge request', 7, 'beto']]);
+    assert.ok(pedidos.length >= 4 && pedidos.every((p) => p.token === TOKEN && p.path.startsWith(`/api/v4/projects/${P17}/`)), `por HTTP, con el token en la cabecera: ${JSON.stringify(pedidos.map((p) => p.path))}`);
+    for (const x of [lista, asig]) assert.ok(!x.out.split('\n').filter((l) => !l.startsWith('::add-mask::')).join('\n').includes(TOKEN) && !x.err.includes(TOKEN), 'el token no sale');
+    // una credencial que el servidor rechaza es un «no» del contrato, nunca una lista vacía
+    const mala = await correr('change-request.list', { checks: false, credential: 'otro' });
+    assert.deepStrictEqual([mala.r.ok, mala.r.reason], [false, 'rechazado'], JSON.stringify(mala.r));
+  } finally { await new Promise((r) => server.close(r)); }
+});
+
 test('T23 Gitlab_NoBinaryOrNoNetwork_NotEmpty @ac-15', async () => {
   const m = mundo();
   m.env.TYCON_GLAB_CMD = path.join(m.tree, 'no-esta', 'glab');

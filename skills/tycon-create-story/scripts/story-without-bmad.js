@@ -3,11 +3,13 @@
 /**
  * story-without-bmad.js — la historia de un repo sin proyecto BMAD (el modo primera vez de tycon-create-story).
  *
- *   node story-without-bmad.js mode  --repo <dir>
+ *   node story-without-bmad.js mode  --repo <dir> [--epic-map <ruta del mapa>]
  *   node story-without-bmad.js write --repo <dir> --answers <archivo.json>
  *
  * `mode` decide el modo por lo que hay en el repo, no por lo que infiera el modelo: con `_bmad/bmm/config.yaml` es el
- * flujo de BMAD (`{"mode":"bmad"}`). Sin él, primero mira si el producto ya tiene historias: las del propio repo con
+ * flujo de BMAD (`{"mode":"bmad"}`). Sin él, primero mira si `tycon-create-epics` dejó historias que sólo existen en un
+ * mapa de épicas (`{"mode":"epics"}`, por `.tycon/epic-maps.jsonl` o buscando; `--epic-map` es el mapa que nombró la
+ * persona), y frena si hay historias `backlog` reservadas sin su mapa. Si no, mira si el producto ya tiene historias: las del propio repo con
  * otra numeración (A-1, AP-2), el repo de historias que declara `.tycon/advisors.yaml → stories.repo` (relativo al
  * repo; `stories.remote` dice qué clonar; es opcional) y, si no declara ninguno, los otros repos del mismo producto
  * (lib/product-siblings.js: compañeros declarados, o al lado y en el mismo proyecto de su remoto). Con alguno,
@@ -56,6 +58,127 @@ function arg(argv, flag) {
 
 function isBmad(repo) {
   return fs.existsSync(path.join(repo, BMAD_CONFIG));
+}
+
+// ── Después de la limpieza de BMAD 6 que hace la 7 ───────────────────────────────────────────────────────────────────
+// La limpieza de la 7 (`migrate_v6.py --clean`) copia `_bmad/` a `.v6-v7-migration-backup-<fecha>/` y borra
+// `_bmad/bmm/config.yaml`. El repo sigue siendo un proyecto BMAD con sus historias: sin esto, el modo caía a «primera
+// vez» y, con las historias en la carpeta de salida de BMAD, proponía una 1.1 en `stories/`.
+// el nombre que pone la 7: la fecha (`AAAAMMDD-HHMM`), y segundos o un número si se repite. Otro nombre no es un respaldo
+const BACKUP_NAME = /^\.v6-v7-migration-backup-\d{8}-\d{4}(?:\d{2})?(?:-\d+)?$/;
+// Sin respaldo, las carpetas de historias de la 6 por su nombre. `specs/` cuenta sólo si tiene una historia en el formato
+// propio de la 6 (sin cabecera, con `Status:`): también es la carpeta de las historias de primera vez y de las que deja
+// `tycon-create-epics` con su `sprint-status.yaml` en un repo con la 7. Unas historias con cabecera, numeradas por épica,
+// en `specs/` igual se ven: el modo `existing` las nombra y no propone una 1.1
+const V6_STORY_DIRS = ['_bmad-output/implementation-artifacts', 'specs/implementation-artifacts'];
+
+/**
+ * La configuración de BMAD 6: `_bmad/bmm/config.yaml` o la del respaldo más nuevo de la limpieza. Un respaldo es una
+ * carpeta con el nombre de la 7 y una configuración que se puede leer: otra cosa con un nombre parecido no tapa al bueno.
+ */
+function v6Config(repo) {
+  const own = path.join(repo, BMAD_CONFIG);
+  if (fs.existsSync(own)) return { file: own, from: BMAD_CONFIG };
+  let names = [];
+  try { names = fs.readdirSync(repo).filter((n) => BACKUP_NAME.test(n)); } catch { return null; }
+  // con el mismo formato de fecha, el orden de los números es el de la fecha (también `-1200-10` después de `-1200-2`)
+  for (const n of names.sort((a, b) => a.localeCompare(b, 'en', { numeric: true })).reverse()) {
+    try {
+      if (!fs.lstatSync(path.join(repo, n)).isDirectory()) continue;
+      const file = path.join(repo, n, BMAD_CONFIG);
+      fs.readFileSync(file, 'utf8');
+      return { file, from: path.join(n, BMAD_CONFIG).split(path.sep).join('/') };
+    } catch { /* no es un respaldo que se pueda leer: el anterior */ }
+  }
+  return null;
+}
+
+/** Un valor de la configuración de la 6 (una clave de primer nivel), sin comillas, con `{project-root}` por el repo. */
+function v6Value(txt, key, repo) {
+  const m = new RegExp(`^${key}\\s*:\\s*(.+?)\\s*(?:#.*)?$`, 'm').exec(txt || '');
+  if (!m) return null;
+  const v = m[1].trim().replace(/^(['"])(.*)\1$/, '$2').replace(/\{project-root\}/g, repo);
+  return v || null;
+}
+
+/**
+ * ¿Tiene la carpeta, o una de sus subcarpetas, una historia en el formato propio de la 6 (`<e>-<n>-*.md`, sin cabecera
+ * y con `Status:`)? El número de épica y el de historia son cortos: una nota con nombre de fecha (`AAAA-MM-DD-…`) no es una historia.
+ */
+function hasV6FormatStory(dir, without = []) {
+  let files = [];
+  try { files = markdownFiles(dir).filter((f) => /^\d{1,3}-\d{1,3}-.*\.md$/.test(path.basename(f)) && !underAny(f, without)); } catch { return false; }
+  return files.some((f) => {
+    const head = (readOrNull(f) || '').slice(0, 2000);
+    return !head.startsWith('---') && /^Status\s*:\s*\S/m.test(head);
+  });
+}
+
+/** ¿Está el archivo dentro de alguna de esas carpetas? */
+const underAny = (f, dirs) => dirs.some((d) => f.startsWith(d + path.sep));
+
+/** ¿Tiene la carpeta historias, con la cabecera del arnés o en el formato de la 6, fuera de las carpetas `without`? */
+function hasStories(dir, without = []) {
+  if (hasV6FormatStory(dir, without)) return true;
+  try { return markdownFiles(dir).some((f) => !underAny(f, without) && probeStoryFile(f)); } catch { return false; }
+}
+
+/**
+ * Los caminos de un repo que la limpieza dejó sin `_bmad/bmm/config.yaml`, o null. Del respaldo, si dice dónde están las
+ * historias; si no, de la carpeta de historias de la 6, en un repo con `_bmad/` (la 7, o lo que dejó la 6): la que tiene
+ * historias, y con historias en dos, ninguna (`implementation_artifacts: null` y las dos en
+ * `implementation_artifacts_candidates`, para que la persona elija). Un repo sin `_bmad/` no es un proyecto BMAD si su
+ * respaldo apunta a una carpeta que ya no existe: dejó BMAD.
+ */
+function cleanedPaths(repo) {
+  if (isBmad(repo)) return null;
+  const cfg = v6Config(repo);
+  const conBmad = fs.existsSync(path.join(repo, '_bmad'));
+  if (!cfg && !conBmad) return null;
+  let txt = '';
+  if (cfg) { try { txt = fs.readFileSync(cfg.file, 'utf8'); } catch { txt = ''; } }
+  const abs = (v) => (v ? path.resolve(repo, v) : null);
+  let impl = abs(v6Value(txt, 'implementation_artifacts', repo));
+  if (impl && !conBmad && !fs.existsSync(impl)) return null;
+  let from = impl ? cfg.from : 'carpetas';
+  let candidates = null;
+  if (!impl) {
+    if (!conBmad) return null;
+    const dirs = V6_STORY_DIRS.map((d) => path.join(repo, d));
+    if (hasV6FormatStory(path.join(repo, 'specs'))) dirs.push(path.join(repo, 'specs'));
+    const existing = dirs.filter((d) => fs.existsSync(d));
+    // una carpeta contenida en otra es la misma fuente si la de afuera no tiene historias propias fuera de la de adentro:
+    // entonces vale la más profunda. Con historias propias en las dos, son dos fuentes y la persona elige
+    const conHistorias = existing.filter((c) => hasStories(c));
+    const withStories = conHistorias.filter((c) => {
+      const hijas = conHistorias.filter((o) => o !== c && o.startsWith(c + path.sep));
+      return !hijas.length || hasStories(c, hijas);
+    });
+    // una carpeta de la 6 vacía vale sólo si las historias no están en otro lado: si `specs/` o `stories/` tienen, el
+    // modo sigue como sin BMAD (las nombra `existing`, o las toma `epics`)
+    const elsewhere = () => ['specs', 'stories'].some((d) => hasStories(path.join(repo, d)));
+    if (withStories.length > 1) candidates = withStories;
+    else impl = withStories[0] || (existing.length && !elsewhere() ? existing[0] : null);
+    if (!impl && !candidates) return null;
+  }
+  const planning = abs(v6Value(txt, 'planning_artifacts', repo))
+    || ['_bmad-output/planning-artifacts', 'specs/planning-artifacts'].map((d) => path.join(repo, d)).find((d) => fs.existsSync(d))
+    || path.join(repo, '_bmad-output', 'planning-artifacts');
+  const out = { implementation_artifacts: impl, planning_artifacts: planning, project_name: v6Value(txt, 'project_name', repo) || path.basename(repo) };
+  if (candidates) out.implementation_artifacts_candidates = candidates;
+  for (const k of ['user_name', 'communication_language', 'document_output_language', 'user_skill_level']) {
+    const v = v6Value(txt, k, repo);
+    if (v) out[k] = v;
+  }
+  // de dónde salió la carpeta de historias, y de dónde los nombres si salieron de otro lado
+  out.from = from;
+  if (cfg && from !== cfg.from) out.config_from = cfg.from;
+  return out;
+}
+
+/** ¿Es un proyecto BMAD 6, con su configuración o con lo que dejó la limpieza de la 7? */
+function bmadProject(repo) {
+  return isBmad(repo) || cleanedPaths(repo) !== null;
 }
 
 const MAX_DEPTH = 4;
@@ -166,7 +289,7 @@ function numbering(ids) {
 
 /** Un lugar con historias: el repo, la carpeta, cuántas, cómo numera, si es BMAD y, si sigue la primera vez, el número. */
 function placeOf(repo, own = null) {
-  const bmad = isBmad(repo);
+  const bmad = bmadProject(repo);
   let s;
   try { s = own || storiesOf(repo); } catch (e) {
     if (!(e instanceof Refusal)) throw e;
@@ -273,12 +396,273 @@ function storyPlaces(repo, { thisRepo = false } = {}) {
  * `{project-root}` por la raíz), o null: sin la clave, o con un archivo que no se puede leer, es «no declarado».
  */
 function implementationArtifactsDir(repo) {
+  const cfg = v6Config(repo);
+  if (!cfg) return null;
   let txt;
-  try { txt = fs.readFileSync(path.join(repo, BMAD_CONFIG), 'utf8'); } catch { return null; }
-  const m = /^implementation_artifacts\s*:\s*(.+?)\s*(?:#.*)?$/m.exec(txt);
-  if (!m) return null;
-  const v = m[1].trim().replace(/^(['"])(.*)\1$/, '$2').replace(/\{project-root\}/g, repo);
-  return v ? path.resolve(repo, v) : null;
+  try { txt = fs.readFileSync(cfg.file, 'utf8'); } catch { return null; }
+  const v = v6Value(txt, 'implementation_artifacts', repo);
+  const dir = v ? path.resolve(repo, v) : null;
+  // un repo que dejó BMAD (sólo el respaldo, sin `_bmad/` y sin la carpeta) no tiene carpeta de historias de la 6
+  if (dir && cfg.from !== BMAD_CONFIG && !fs.existsSync(path.join(repo, '_bmad')) && !fs.existsSync(dir)) return null;
+  return dir;
+}
+
+// Lo que deja tycon-create-epics: el mapa de épicas (con cada historia) y, salvo con índice generado, el estado del
+// sprint con cada historia `backlog`. Anota las dos rutas en `.tycon/epic-maps.jsonl` del repo de historias, un renglón
+// por mapa, relativas a ese repo (pueden salir de él: BMAD 7 guarda la salida en `../_bmad-output` cuando el producto
+// tiene varios repos). Un renglón por mapa y `merge=union`, como `.tycon/estimates.jsonl`: dos ramas que suman un mapa
+// no chocan. Sin registro, se buscan en las carpetas de siempre, para los mapas escritos a mano o antes del registro.
+const EPIC_MAPS = path.join('.tycon', 'epic-maps.jsonl');
+const MAP_DIRS = ['specs/planning-artifacts', 'specs', '_bmad-output/planning-artifacts', '_bmad-output', 'stories', 'docs'];
+const SPRINT_DEPTH = 3;
+const SKIP_DIRS = new Set(['node_modules', '.git', 'bin', 'obj', 'dist', 'build', 'fixtures', 'templates', 'test', 'tests', '__tests__']);
+const FIX = 'Si sabés dónde quedó el mapa, decímelo y sigo con `mode --epic-map <ruta del mapa>`';
+
+/** Las claves `<épica>-<n>-<título>: backlog` del estado del sprint, en su orden. */
+function backlogKeys(text) {
+  const out = [];
+  const re = /^\s+(\d+)-(\d+)-([a-z0-9-]+)\s*:\s*backlog\s*(?:#.*)?$/gm;
+  for (const m of String(text).replace(/\r/g, '').matchAll(re)) out.push({ key: `${m[1]}-${m[2]}-${m[3]}`, epic: m[1], n: m[2] });
+  return out;
+}
+
+/** Las historias del mapa (`### Story <e>.<n>: <título>`, también `####` y `Historia`), en su orden. */
+function mapStories(text) {
+  const out = [];
+  const re = /^#{3,4}\s+(?:Story|Historia)\s+(\d+)\.(\d+)\s*[:.—-]?\s*(.*?)\s*$/gm;
+  for (const m of String(text).replace(/\r/g, '').matchAll(re)) out.push({ key: `${m[1]}-${m[2]}-${slug(m[3] || 'historia')}`, epic: m[1], n: m[2] });
+  return out;
+}
+
+/** ¿Hay en la carpeta un archivo de esa historia (`story-<e>.<n>-*.md` o `<e>-<n>-*.md`)? */
+function hasStoryFile(dir, epic, n) {
+  let files = [];
+  try { files = fs.readdirSync(dir); } catch { return false; }
+  const re = new RegExp(`^(?:story-${epic}\\.${n}|${epic}-${n})-.*\\.md$`);
+  return files.some((f) => re.test(f));
+}
+
+const readOrNull = (f) => { try { return fs.readFileSync(f, 'utf8').replace(/^﻿/, ''); } catch { return null; } };
+
+/**
+ * Las historias que el repo ya tiene, en cualquier carpeta: sus números (`story:` de la cabecera), los nombres de sus
+ * archivos sin `.md` y las carpetas donde están. Una historia del mapa que ya tiene archivo no está pendiente, aunque el
+ * archivo viva lejos del estado del sprint. Lo que no se puede recorrer no cuenta (la carpeta del estado se mira igual).
+ */
+function existingStories(repo) {
+  const ids = new Set();
+  const names = new Set();
+  const dirs = new Map();
+  const walk = (dir, depth) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (depth < 5 && !SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) walk(p, depth + 1); continue; }
+      if (!e.isFile() || !e.name.endsWith('.md')) continue;
+      names.add(e.name.slice(0, -3));
+      let s = null;
+      try { s = probeStoryFile(p); } catch { s = null; }
+      if (s && s.id) {
+        ids.add(String(s.id).replace(/\s+#.*$/, '').replace(/^"|"$/g, ''));
+        dirs.set(dir, (dirs.get(dir) || 0) + 1);
+      }
+    }
+  };
+  walk(repo, 0);
+  return { ids, names, dirs };
+}
+
+const pendingIn = (keys, dir, existing) => keys.filter((k) => !hasStoryFile(dir, k.epic, k.n) && !existing.names.has(k.key) && !existing.ids.has(`${k.epic}.${k.n}`));
+
+/** El plan de un mapa y su estado, o null si no queda ninguna historia sin archivo. */
+function planOf(storiesRepo, mapFile, sprintFile, storiesDir, existing) {
+  const map = readOrNull(mapFile);
+  if (map === null) return null;
+  const inMap = mapStories(map);
+  const sprint = sprintFile ? readOrNull(sprintFile) : null;
+  // con estado del sprint, las `backlog` que el mapa trae; con índice generado (sin estado), las del mapa
+  const candidates = sprint === null ? inMap : backlogKeys(sprint).filter((k) => inMap.some((s) => s.epic === k.epic && s.n === k.n));
+  const pending = pendingIn(candidates, storiesDir || path.dirname(mapFile), existing);
+  if (!pending.length) return null;
+  return {
+    stories_repo: storiesRepo, sprint_status: sprint === null ? null : sprintFile, epic_map: mapFile,
+    stories_dir: storiesDir, planning_artifacts: path.dirname(mapFile), backlog: pending.map((k) => k.key),
+  };
+}
+
+/**
+ * La forma de una ruta para comparar: la del disco si existe (en un disco que no distingue mayúsculas, como el de Mac o
+ * el de Windows, `Specs/Mapa.md` y `specs/mapa.md` son el mismo archivo); si no existe, la ruta tal cual.
+ */
+function sameKey(p) {
+  if (!p) return p;
+  try { return fs.realpathSync.native(p); } catch { return p; }
+}
+
+/** Una ruta del registro, escrita en cualquier sistema: con `\` o `/`, relativa al repo de historias. */
+const recordPath = (storiesRepo, v) => path.resolve(storiesRepo, String(v).replace(/\\/g, '/'));
+
+/** ¿La ruta queda dentro del repo? */
+const inside = (repo, p) => { const rel = path.relative(repo, p); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+
+/**
+ * Los renglones del registro, uno por mapa. Un mapa anotado más de una vez con las mismas rutas vale como uno; con rutas
+ * distintas es un conflicto (dos ramas que anotaron el mismo mapa y se juntaron con `merge=union`): frena nombrando los
+ * renglones y pregunta cuál vale. No se elige por fecha ni por orden: `written_at` es informativo, porque los relojes de
+ * dos máquinas no se pueden comparar y el orden después de juntar ramas no dice nada. Un renglón que no se lee, o con la
+ * carpeta de historias o el estado del sprint fuera del repo de historias, frena nombrándolo (el mapa sí puede quedar
+ * afuera: un registro de antes pudo anotarlo al lado).
+ */
+function recordLines(storiesRepo) {
+  const file = path.join(storiesRepo, EPIC_MAPS);
+  const text = readOrNull(file);
+  if (text === null) return [];
+  const byMap = new Map();
+  const lines = text.replace(/\r/g, '').split('\n');
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (!line) continue;
+    let m;
+    try { m = JSON.parse(line); } catch (e) { throw new Refusal(`${shown(file)}, renglón ${i + 1}, no se puede leer (${e.message}): es el registro que deja tycon-create-epics, un mapa por renglón. Si es un choque de ramas, dejá los renglones de las dos.`); }
+    if (!m || typeof m.epic_map !== 'string') continue;
+    const mapFile = recordPath(storiesRepo, m.epic_map);
+    const sprintFile = typeof m.sprint_status === 'string' ? recordPath(storiesRepo, m.sprint_status) : null;
+    const storiesDir = recordPath(storiesRepo, typeof m.stories_dir === 'string' ? m.stories_dir : (sprintFile ? path.dirname(sprintFile) : 'specs'));
+    for (const [campo, p] of [['stories_dir', storiesDir], ['sprint_status', sprintFile]]) {
+      if (p && !inside(storiesRepo, p)) throw new Refusal(`${shown(file)}, renglón ${i + 1}: \`${campo}\` queda fuera del repo de historias (${shown(m[campo])}). La historia se escribe dentro del repo: cambiá ese renglón por la ruta buena.`);
+    }
+    const entry = { line: i + 1, raw: m, mapFile, sprintFile, storiesDir, file };
+    const key = sameKey(mapFile);
+    const prev = byMap.get(key);
+    if (!prev) { byMap.set(key, entry); continue; }
+    if (sameKey(prev.sprintFile) === sameKey(sprintFile) && sameKey(prev.storiesDir) === sameKey(storiesDir)) continue;
+    const there = (p) => (fs.existsSync(p) ? 'está' : 'no está');
+    const show = (e) => `renglón ${e.line}: carpeta ${e.raw.stories_dir == null ? '(sin dato)' : shown(e.raw.stories_dir)} (${there(e.storiesDir)}), estado ${e.sprintFile ? `${shown(e.raw.sprint_status)} (${there(e.sprintFile)})` : 'ninguno (índice generado)'}`;
+    throw new Refusal(`${shown(file)} anota el mapa ${shown(m.epic_map)} con rutas distintas en los renglones ${prev.line} y ${i + 1}: ${show(prev)} · ${show(entry)}. Pasa al juntar dos ramas: una de las dos puede ser el renglón viejo, que volvió cuando la otra rama sumó un mapa al lado. La que vale suele ser la que está en disco con las historias de ese mapa. Decime cuál vale y saco el otro renglón; no elijo uno por fecha ni por orden.`);
+  }
+  return [...byMap.values()];
+}
+
+/**
+ * Los mapas que anotó tycon-create-epics en el repo de historias, con sus pendientes. Un mapa anotado que ya no está
+ * frena sólo si su estado del sprint tiene historias `backlog` sin archivo (hay números reservados); si no, se saltea.
+ */
+function fromRecord(storiesRepo, existing) {
+  const plans = [];
+  for (const { line, raw: m, mapFile, sprintFile, storiesDir, file } of recordLines(storiesRepo)) {
+    const i = line - 1;
+    if (!fs.existsSync(mapFile)) {
+      const sprint = sprintFile ? readOrNull(sprintFile) : null;
+      const reserved = sprint === null ? [] : pendingIn(backlogKeys(sprint), storiesDir, existing);
+      if (!reserved.length) continue;
+      throw new Refusal(`${shown(file)}, renglón ${i + 1}, dice que el mapa de épicas está en ${shown(m.epic_map)} y ahí no hay nada, con historias \`backlog\` sin archivo (${reserved.slice(0, 3).map((k) => k.key).join(', ')}${reserved.length > 3 ? '…' : ''}). ${FIX}, y cambiá ese renglón por la ruta buena. Si esas historias ya no van, sacá sus líneas \`backlog\` del estado del sprint. No creo una historia nueva en su lugar: su número está reservado.`);
+    }
+    const plan = planOf(storiesRepo, mapFile, sprintFile && fs.existsSync(sprintFile) ? sprintFile : null, storiesDir, existing);
+    if (plan) plans.push(plan);
+  }
+  return plans;
+}
+
+/**
+ * En un repo con BMAD 6, los mapas aparte que anotó tycon-create-epics (`epic-map-*.md`, además de `epics.md`): el flujo
+ * de BMAD toma de ahí la historia que no está en `epics.md`. Un registro roto ahí no frena el flujo de BMAD: se dice.
+ */
+function bmadEpicMaps(repo) {
+  try {
+    const declared = declaredStoriesPlace(repo);
+    const repos = declared && declared.abs !== repo ? [repo, declared.abs] : [repo];
+    const maps = [];
+    for (const r of repos) {
+      // sin registro no se recorre nada: el modo bmad contesta como siempre, sin leer el repo
+      if (!fs.existsSync(path.join(r, EPIC_MAPS))) continue;
+      for (const p of fromRecord(r, existingStories(r))) maps.push({ epic_map: p.epic_map, sprint_status: p.sprint_status, stories_dir: p.stories_dir, backlog: p.backlog });
+    }
+    return { epic_maps: maps };
+  } catch (e) {
+    if (e instanceof Refusal) return { epic_maps: [], epic_maps_problem: e.message };
+    throw e;
+  }
+}
+
+/** Los `sprint-status.yaml` del repo, hasta tres carpetas de profundidad, sin los de pruebas ni plantillas. */
+function sprintFiles(repo) {
+  const out = [];
+  const walk = (dir, depth) => {
+    let entries = [];
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const e of entries) {
+      if (e.isFile() && e.name === 'sprint-status.yaml') out.push(path.join(dir, e.name));
+      else if (e.isDirectory() && depth < SPRINT_DEPTH && !SKIP_DIRS.has(e.name) && !e.name.startsWith('.')) walk(path.join(dir, e.name), depth + 1);
+    }
+  };
+  walk(repo, 0);
+  return out.sort();
+}
+
+/**
+ * La carpeta de historias de un estado del sprint encontrado sin registro: la suya, si tiene historias o el repo no
+ * tiene ninguna; si no, null y las carpetas donde el repo sí las tiene, para preguntar.
+ */
+function storiesDirFor(dir, existing) {
+  if (existing.dirs.has(dir) || !existing.dirs.size) return { stories_dir: dir };
+  const candidates = [...existing.dirs.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).slice(0, 5).map(([d]) => d);
+  return { stories_dir: null, stories_dir_candidates: [dir, ...candidates] };
+}
+
+/** Sin registro: el estado del sprint en cualquier carpeta del repo, y el mapa en las carpetas de planificación de siempre. */
+function bySearch(repo, existing, givenMap) {
+  const orphan = [];
+  for (const sprintFile of sprintFiles(repo)) {
+    const dir = path.dirname(sprintFile);
+    const pending = pendingIn(backlogKeys(readOrNull(sprintFile) || ''), dir, existing);
+    if (!pending.length) continue;
+    const mapFiles = [];
+    if (givenMap) mapFiles.push(givenMap);
+    for (const mrel of MAP_DIRS.concat([path.relative(repo, dir)])) {
+      const mdir = path.join(repo, mrel);
+      let names = [];
+      try { names = fs.readdirSync(mdir).filter((f) => f === 'epics.md' || /^epic-map.*\.md$/.test(f) || /^epics-.*\.md$/.test(f)).sort(); } catch { continue; }
+      for (const name of names) mapFiles.push(path.join(mdir, name));
+    }
+    for (const mapFile of mapFiles) {
+      const where = storiesDirFor(dir, existing);
+      const plan = planOf(repo, mapFile, sprintFile, where.stories_dir || dir, existing);
+      if (plan) return [{ ...plan, ...where }];
+    }
+    orphan.push({ sprintFile, keys: pending.map((k) => k.key) });
+  }
+  if (orphan.length) {
+    const o = orphan[0];
+    throw new Refusal(`${shown(o.sprintFile)} tiene historias \`backlog\` sin archivo (${o.keys.slice(0, 3).join(', ')}${o.keys.length > 3 ? '…' : ''}) y no encuentro el mapa de épicas que las trae. ${FIX}. Si querés una historia que no está en ese mapa, decime su número y su título. No propongo una historia nueva con un número que ya está reservado.`);
+  }
+  return [];
+}
+
+/**
+ * Las historias que sólo existen en un mapa de épicas, en el repo de historias (este, o el que declara
+ * `.tycon/advisors.yaml`, salvo que ése tenga BMAD 6: lo maneja su propio flujo). null si no hay ninguna; frena si
+ * hay historias `backlog` reservadas y no aparece su mapa. `givenMap`: el mapa que nombró la persona.
+ */
+function epicsPlan(repo, givenMap = null) {
+  const declared = declaredStoriesPlace(repo);
+  const repos = (declared && declared.abs !== repo ? [declared.abs, repo] : [repo]).filter((r) => r === repo || !bmadProject(r));
+  for (const r of repos) {
+    const existing = existingStories(r);
+    let plans = [];
+    if (givenMap) {
+      const sprints = sprintFiles(r);
+      for (const s of sprints.length ? sprints : [null]) {
+        const dir = s ? path.dirname(s) : path.dirname(givenMap);
+        const plan = planOf(r, givenMap, s, storiesDirFor(dir, existing).stories_dir || dir, existing);
+        if (plan) { plans = [{ ...plan, ...storiesDirFor(dir, existing) }]; break; }
+      }
+    }
+    if (!plans.length) plans = fromRecord(r, existing);
+    if (!plans.length) plans = bySearch(r, existing, givenMap);
+    if (plans.length) return { mode: 'epics', ...plans[0], maps: plans };
+  }
+  return null;
 }
 
 /**
@@ -573,7 +957,7 @@ function writeNew(target, contenido) {
 }
 
 function write(repo, answersPath, home, { thisRepo = false } = {}) {
-  if (isBmad(repo)) throw new Refusal(`este repo es un proyecto BMAD (${BMAD_CONFIG}): la historia se crea con el flujo de BMAD, no con el modo primera vez`);
+  if (bmadProject(repo)) throw new Refusal(`este repo es un proyecto BMAD (${isBmad(repo) ? BMAD_CONFIG : 'lo que dejó la limpieza de la 6'}): la historia se crea con el flujo de BMAD, no con el modo primera vez`);
   // un repo que ya tiene historias propias, o cuyo producto las tiene en otro lado, no escribe una de primera vez
   const where = storyPlaces(repo, { thisRepo });
   if (where.places.length) throw new Refusal(`no escribí la historia: este repo ya tiene historias, o su producto las tiene en otro lado. ${placesMessage(where.places, where.siblingsOnly)}`);
@@ -625,7 +1009,7 @@ function main(argv) {
   const cmd = argv[0];
   const repoArg = arg(argv, '--repo');
   if (!['mode', 'write'].includes(cmd) || !repoArg) {
-    process.stderr.write('uso: story-without-bmad.js mode --repo <dir> [--this-repo] | write --repo <dir> --answers <archivo.json> [--this-repo]\n');
+    process.stderr.write('uso: story-without-bmad.js mode --repo <dir> [--this-repo] [--epic-map <ruta>] | write --repo <dir> --answers <archivo.json> [--this-repo]\n');
     return 2;
   }
   const repo = path.resolve(repoArg);
@@ -637,7 +1021,14 @@ function main(argv) {
     const thisRepo = argv.includes('--this-repo');
     if (cmd === 'mode') {
       let out;
-      if (isBmad(repo)) out = { mode: 'bmad' };
+      const paths = cleanedPaths(repo);
+      if (isBmad(repo) || paths) {
+        const extra = bmadEpicMaps(repo);
+        out = extra.epic_maps.length || extra.epic_maps_problem ? { mode: 'bmad', ...extra } : { mode: 'bmad' };
+        // sin `_bmad/bmm/config.yaml` (la limpieza de la 6 lo borra): los caminos, del respaldo o de las carpetas
+        if (paths) out.paths = paths;
+      }
+      else if ((out = epicsPlan(repo, arg(argv, '--epic-map') ? path.resolve(arg(argv, '--epic-map')) : null))) { /* historias del mapa de épicas, sin archivo todavía */ }
       else {
         const where = storyPlaces(repo, { thisRepo });
         out = where.places.length

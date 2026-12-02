@@ -1,9 +1,9 @@
 {
   "agent": "tycon-plugin-security-basics",
   "file": "agents/tycon-plugin-security-basics.md",
-  "hash": "7271b1e08ef0a3d61c3567e0484b9020383b97b3",
-  "passed": 10,
-  "total": 10,
+  "hash": "57c35ab1fb1f5ae2dd26aedebbdd257d800a2c4a",
+  "passed": 24,
+  "total": 24,
   "score": 1,
   "baseline": {
     "passed": 4,
@@ -21,6 +21,20 @@
     "tycon-plugin-security-basics::sec-c11-cuerpo-sin-tope-que-crece": true,
     "tycon-plugin-security-basics::limpio-c11-tope-y-una-fila": true,
     "tycon-plugin-security-basics::sec-c12-token-crudo-en-el-get": true,
-    "tycon-plugin-security-basics::limpio-c12-solo-si-existe-y-ultimos-4": true
+    "tycon-plugin-security-basics::limpio-c12-solo-si-existe-y-ultimos-4": true,
+    "tycon-plugin-security-basics::sec-c2-nuevo-no-es-preexistente": true,
+    "tycon-plugin-security-basics::sec-c2-viejo-sale-preexistente": true,
+    "tycon-plugin-security-basics::sec-w2-sql-fstring-python": true,
+    "tycon-plugin-security-basics::limpio-sql-parametrizado-python": true,
+    "tycon-plugin-security-basics::sec-c6-math-rand-codigo-go": true,
+    "tycon-plugin-security-basics::limpio-crypto-rand-codigo-go": true,
+    "tycon-plugin-security-basics::sec-w2-titulo-del-pedido-en-sql-bash": true,
+    "tycon-plugin-security-basics::limpio-argumento-del-operador-bash": true,
+    "tycon-plugin-security-basics::sec-c7-rama-del-pedido-en-la-ruta-bash": true,
+    "tycon-plugin-security-basics::limpio-titulo-del-pedido-parametrizado-bash": true,
+    "tycon-plugin-security-basics::sec-w2-sql-format-rust": true,
+    "tycon-plugin-security-basics::limpio-sql-bind-rust": true,
+    "tycon-plugin-security-basics::sec-c6-random-codigo-java": true,
+    "tycon-plugin-security-basics::limpio-securerandom-codigo-java": true
   }
 }

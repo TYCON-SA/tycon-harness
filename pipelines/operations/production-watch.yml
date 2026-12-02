@@ -111,6 +111,8 @@ jobs:
     steps:
       - template: pipelines/operations/templates/fetch-harness.yml@harness
       - template: pipelines/operations/templates/ops-data.yml@harness
+        parameters:
+          credentialInEnv: true   # sus pasos reciben la credencial por su env:
 
       - script: |
           set -euo pipefail
@@ -135,6 +137,9 @@ jobs:
         displayName: 'Leer la configuración de la organización (operations.json y hosts.json)'
 
       - script: |
+          # La credencial de operaciones, sólo para los git de este paso: no queda grabada en el árbol (templates/ops-data.yml).
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+                 GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
           # Lo que una persona decidió AYER en un pull request se registra ANTES de mirar la noche: un borrador rechazado
           # no puede contarse como pendiente un día tarde. Si Azure no contesta, la noche se mira igual y queda naranja.
           set -uo pipefail
@@ -151,6 +156,7 @@ jobs:
         # empuja a main por dentro (abandona pedidos, borra ramas, guarda): sólo desde main y con efectos
         condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq('${{ parameters.efectos }}', 'true'))
         env:
+          OPS_TOKEN: $(System.AccessToken)
           AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)
 
       - template: pipelines/operations/templates/check-tree.yml@harness
@@ -197,6 +203,11 @@ jobs:
           TYCON_WATCHER_SECRET_NAMES: ${{ join(',', parameters.hostsSecrets) }}
           ${{ each name in parameters.hostsSecrets }}:
             ${{ name }}: $(${{ name }})
+          # el vigilante pide la tarea de cada borrador decidido «Arreglar» y le avisa a su tarea cuando vuelve: la
+          # identidad de compilación necesita poder crear y comentar elementos de trabajo. Sólo con efectos: el ensayo
+          # no pide ni comenta nada.
+          ${{ if eq(parameters.efectos, true) }}:
+            AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)
 
       - ${{ if or(ne(parameters.mainEntriesGithubRepo, ''), ne(parameters.mainEntriesAzureRepo, '')) }}:
         - script: |
@@ -371,6 +382,9 @@ jobs:
       - script: |
           set -eu
           cd "$(Build.SourcesDirectory)"
+          # La credencial de operaciones, sólo para los git de este paso: no queda grabada en el árbol (templates/ops-data.yml).
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+                 GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
           # A main del repo de operaciones llega SÓLO lo que la noche escribió en estas dos carpetas, sobre la punta recién
           # traída y con reintento. El checkout no se mueve. La foto de hoy tiene que estar: es la línea base de mañana.
           DAY=$(date -u +%Y-%m-%d)
@@ -380,10 +394,15 @@ jobs:
             -- .dashboard/vigilante inbox/watcher
         displayName: 'Guardar la foto y los borradores en el repo de operaciones'
         condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq('${{ parameters.efectos }}', 'true'))
+        env:
+          OPS_TOKEN: $(System.AccessToken)
 
       - script: |
           set -uo pipefail
           cd "$(Build.SourcesDirectory)"
+          # La credencial de operaciones, sólo para los git de este paso: no queda grabada en el árbol (templates/ops-data.yml).
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+                 GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
           # Abre un pull request SÓLO por un borrador que nunca tuvo uno; el que una persona rechazó se convierte en la
           # decisión que esta cola prevé. Si no se pudo preguntar a Azure, no se abre nada y la noche termina en rojo.
           bash scripts/ci/open-pr-per-finding.sh \
@@ -397,6 +416,7 @@ jobs:
         displayName: 'Abrir un pull request por hallazgo (ahí se decide)'
         condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq('${{ parameters.efectos }}', 'true'))
         env:
+          OPS_TOKEN: $(System.AccessToken)
           AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)
 
       - script: |

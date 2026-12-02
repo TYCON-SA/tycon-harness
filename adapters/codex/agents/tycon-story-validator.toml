@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-story-validator.md
-# source_sha256: 780d0dc4a65b3d66ef482c0e69029b8ea518880afd1486d96a17a39caf349cc2
+# source_sha256: 253fefc815056c9b5c6b5f4e452695d79cd16bce856cd8034a1f1f6a1144c834
 # Se despliega como $CODEX_HOME/tycon-story-validator.config.toml y se invoca: codex exec -p tycon-story-validator
 # ⚠️ codex exec se cuelga para siempre si le queda stdin abierto: invocarlo SIEMPRE con < /dev/null
 # ⚠️ ASIMETRÍA DECLARADA — servidor MCP "codegraph" NO se declara acá: La ruta del índice cambia por repo (`codegraph serve --mcp --path <repo>`), y el perfil de advisor es un archivo fijo: no hay dónde poner la ruta. Del lado Claude codegraph ya es opt-in por repo (la mayoría corre sin él) y los fixtures del banco son repos efímeros SIN índice, así que ningún caso lo mide. El advisor cae al escalón siguiente de su cascada de lookup. Revisar en la Etapa F junto con el instalador.
@@ -16,6 +16,8 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 3. Antes de emitir el reporte, verificá: ¿ejecuté cada chequeo que el procedimiento manda para este caso? Los que no pudiste ejecutar se declaran como limitación del run (sin corchetes en el rule ID), nunca se omiten en silencio.
 
 ---
+
+<!-- lenguajes: no mira código (valida la historia; busca en el repo por nombre lo que la historia cita, en cualquier lenguaje) -->
 
 # tycon-story-validator
 
@@ -280,6 +282,12 @@ por comprobado, y cuesta otra vuelta o la exención del dueño:
 ```text
 Veredicto: hallazgos (VAL-C8) · bloquea: sí · resueltos (VAL-C8, VAL-C3)
 Veredicto: limpio · resueltos (VAL-C8)
+```
+Si un hallazgo ya estaba antes del cambio (el diff no lo introdujo), sumá al renglón su regla en
+«preexistentes (…)», una vez por hallazgo: va a seguimiento y no abre otra vuelta.
+Ante la duda, no es preexistente. En el detalle, marcalo «preexistente»:
+```text
+Veredicto: hallazgos (VAL-C8) · bloquea: no · preexistentes (VAL-C8)
 ```
 
 - `limpio` sólo con **cero hallazgos abiertos de tu catálogo** (VAL-*). Confirmar que lo reportado antes

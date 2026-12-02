@@ -33,6 +33,25 @@ test('T2b MarkerCommand_SignLibrary_OnlyWhenRun @story-8.278 @story-8.308 @ac-1 
   for (const cmd of [`cat "${FIRMA}.js`, `cat '${FIRMA}.js`, `cat ${FIRMA}.js\r`]) assert.strictEqual(mc.leerFirma(cmd), 'ilegible', cmd);
 });
 
+// T2e MarkerCommand_SignLibrary_CompareWaiverNamesItAsData
+// La exención de la comparación con main de la biblioteca de firma nombra su ruta como candidato: `compare-waiver` la
+// anota en la constancia y no la corre. Sin esto, el freno frenaba la única firma que la exime, también por click.
+// 🔴 Falla con: sacar el caso de `compare-waiver`, aceptar otro marcador que el instalado, otro subcomando u otra opción.
+const MARKER = path.join(__dirname, '..', 'marker.js');
+test('T2e MarkerCommand_SignLibrary_CompareWaiverNamesItAsData — la exención la nombra como dato; correrla sigue frenando', () => {
+  for (const cmd of [
+    `node ${MARKER} compare-waiver --story 8.1 --command scripts/lib/${FIRMA}.js --reason "no comparable"`,
+    `node ${MARKER} compare-waiver --command scripts/lib/${FIRMA}.js --story 8.1 --reason x --terminal`,
+  ]) assert.strictEqual(mc.leerFirma(cmd), 'lee', cmd);
+  for (const cmd of [
+    `node otro/marker.js compare-waiver --command scripts/lib/${FIRMA}.js --reason x`,
+    `node ${MARKER} clear --command scripts/lib/${FIRMA}.js`,
+    `node ${MARKER} compare-waiver --reason scripts/lib/${FIRMA}.js --command a.js`,
+    `node ${MARKER} compare-waiver --command a.js --reason x; node scripts/lib/${FIRMA}.js`,
+    `node ${MARKER} compare-waiver --command scripts/lib/${FIRMA}.js --reason x > y`,
+  ]) assert.strictEqual(mc.leerFirma(cmd), 'corre', cmd);
+});
+
 // T2d MarkerCommand_SignLibrary_ReadsWithSeparatorsAndSed
 // 🔴 Falla con: el lector de antes, que frenaba como si corriera la biblioteca un `sed -n` que muestra renglones, un `grep`
 // con `2>/dev/null` y dos lecturas encadenadas con `;` o `&&` (falsos positivos medidos en la revisión de precisión).

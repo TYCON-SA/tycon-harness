@@ -121,14 +121,31 @@ function knowsConcurrency() {
 }
 
 let child = null;
+// la casa propia de la corrida en curso: la borra el final de la corrida, y también el corte (`cut` de main)
+let casa = null;
+function borrarCasa() {
+  if (!casa) return;
+  try { fs.rmSync(casa, { recursive: true, force: true }); } catch { /* la limpia el sistema */ }
+  casa = null;
+}
 function run(args) {
   return new Promise((resolve) => {
     // corrido desde dentro de otro `node --test`, la variable le diría a este que reporte al de afuera en vez de correr
     const env = { ...process.env };
     delete env.NODE_TEST_CONTEXT;
+    // Las suites corren con una casa propia, vacía, que se borra al terminar: lo que escriben en la carpeta del estado
+    // (los renglones de las fallas que provocan a propósito en hook-errors.log, file-events/, el caché de carpetas de
+    // historias) no cae en la de la persona que arranca la sesión. TYCON_HOME se saca: con ella puesta, la carpeta del
+    // estado sale de ahí y no de la casa (scripts/setup/harness/tycon-home.js).
+    try { casa = fs.mkdtempSync(path.join(os.tmpdir(), 'quick-suite-casa-')); } catch { casa = null; }
+    if (!casa) { resolve(1); return; }
+    env.HOME = casa;
+    env.USERPROFILE = casa;
+    delete env.TYCON_HOME;
+    const fin = (rc) => { borrarCasa(); resolve(rc); };
     child = spawn(process.execPath, args, { windowsHide: true, stdio: 'ignore', env });
-    child.on('error', () => resolve(1));
-    child.on('exit', (code) => resolve(code === 0 ? 0 : 1));
+    child.on('error', () => fin(1));
+    child.on('exit', (code) => fin(code === 0 ? 0 : 1));
   });
 }
 
@@ -181,7 +198,7 @@ async function main() {
     releaseLock(o.stateDir);
     return 0;
   }
-  const cut = (sig) => { if (child) child.kill(sig); soltarTurno(turno); releaseLock(o.stateDir); process.exit(1); };
+  const cut = (sig) => { if (child) child.kill(sig); borrarCasa(); soltarTurno(turno); releaseLock(o.stateDir); process.exit(1); };
   process.on('SIGTERM', () => cut('SIGTERM'));
   process.on('SIGINT', () => cut('SIGINT'));
   process.on('SIGHUP', () => cut('SIGHUP'));

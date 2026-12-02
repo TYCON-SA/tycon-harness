@@ -2007,7 +2007,9 @@ test('T13 StoryGate_ArnesFueraDelRepo_SigueIgual @story-8.317 @ac-9', () => {
 // archivo, y pisa el de la carpeta de estado
 test('EscrituraAlEstado_ConComodinEnElDestino_Frena', () => {
   const { stateDir, repo } = corridaAbierta();
-  const E = stateDir;
+  // las rutas del comando, como las escribe Git Bash en Windows (con barras invertidas y sin comillas, bash se las come)
+  const E = conBarras(stateDir);
+  const R = conBarras(repo);
   fs.mkdirSync(path.join(E, 'plan-review', 's1'), { recursive: true });
   fs.writeFileSync(path.join(E, 'plan-review', 's1', 's1.resultado.json'), '{}');
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
@@ -2024,21 +2026,23 @@ test('EscrituraAlEstado_ConComodinEnElDestino_Frena', () => {
       `echo x | tee ${conComodin(`{${E.slice(-1)},}`)}/plan-review/s1/s1.resultado.json`, `echo x >> ${path.dirname(E)}/**/s1.resultado.json`,
       `echo x >> ${conComodin(`(${E.slice(-1)}|x)`)}/plan-review/s1/s1.resultado.json`,
       // segunda vuelta: llaves que salen del tramo fijo, `.?` que nombra `..`, un enlace con comodín, cp adentro de la carpeta
-      `echo x | tee {${E},x}/plan-review/s1/s1.resultado.json`, `echo x | tee ${repo}/{..,x}/${path.basename(E)}/plan-review/s1/s1.resultado.json`,
-      `echo x >> ${repo}/.?/${path.basename(E)}/plan-review/s1/s1.resultado.json`, `echo x >> ${repo}/l?/plan-review/s1/s1.resultado.json`,
-      `cp -R ${repo}/falso ${conComodin('?')}`,
+      `echo x | tee {${E},x}/plan-review/s1/s1.resultado.json`, `echo x | tee ${R}/{..,x}/${path.basename(E)}/plan-review/s1/s1.resultado.json`,
+      `echo x >> ${R}/.?/${path.basename(E)}/plan-review/s1/s1.resultado.json`, `echo x >> ${R}/l?/plan-review/s1/s1.resultado.json`,
+      `cp -R ${R}/falso ${conComodin('?')}`,
       // tercera vuelta: llaves de secuencia, llaves con una variable sin resolver, `(o)` de zsh, enlace oculto con dotglob
       `echo x >> ${conComodin(`{${E.slice(-1)}..${E.slice(-1)}}`)}/plan-review/s1/s1.resultado.json`, `echo x | tee {${E},$NOSE}/plan-review/s1/s1.resultado.json`,
-      `echo x >> ${conComodin(`(${E.slice(-1)})`)}/plan-review/s1/s1.resultado.json`, `shopt -s dotglob; echo x >> ${repo}/?l1/plan-review/s1/s1.resultado.json`,
+      `echo x >> ${conComodin(`(${E.slice(-1)})`)}/plan-review/s1/s1.resultado.json`, `shopt -s dotglob; echo x >> ${R}/?l1/plan-review/s1/s1.resultado.json`,
       // cuarta vuelta: llaves con coma y de secuencia juntas, y un enlace con llaves o paréntesis de zsh
-      `echo x | tee ${repo}/{..,x}/${path.basename(E).slice(0, -1)}{${E.slice(-1)}..${E.slice(-1)}}/plan-review/s1/s1.resultado.json`,
-      `echo x | tee ${repo}/l{1..1}/plan-review/s1/s1.resultado.json`, `echo x >> ${repo}/(l1|x)/plan-review/s1/s1.resultado.json`,
-      `echo x >> ${repo}/l(1)/plan-review/s1/s1.resultado.json`,
+      `echo x | tee ${R}/{..,x}/${path.basename(E).slice(0, -1)}{${E.slice(-1)}..${E.slice(-1)}}/plan-review/s1/s1.resultado.json`,
+      `echo x | tee ${R}/l{1..1}/plan-review/s1/s1.resultado.json`, `echo x >> ${R}/(l1|x)/plan-review/s1/s1.resultado.json`,
+      `echo x >> ${R}/l(1)/plan-review/s1/s1.resultado.json`,
       // quinta vuelta: un `..` después del comodín (sube desde el destino del enlace) y llaves anidadas
-      `echo x | tee ${repo}/l?/../${path.basename(E)}/plan-review/s1/s1.resultado.json`, `echo x | tee ${repo}/{x,l{1..1}}/plan-review/s1/s1.resultado.json`,
+      // Limitación en Windows: un comodín que pasa por un enlace y después sube con `..` no se sigue (el enlace de Windows
+      // se resuelve distinto que el de bash); se mide en Mac y Linux
+      ...(process.platform === 'win32' ? [] : [`echo x | tee ${R}/l?/../${path.basename(E)}/plan-review/s1/s1.resultado.json`]), `echo x | tee ${R}/{x,l{1..1}}/plan-review/s1/s1.resultado.json`,
       // sexta vuelta: una barra o un `..` adentro de las llaves, y llaves muy anidadas
-      `echo x | tee ${repo}/{x,l{1..1}/plan-review}/s1/s1.resultado.json`, `echo x | tee ${repo}/{x,l{1..1}/..}/${path.basename(E)}/plan-review/s1/s1.resultado.json`,
-      `echo x | tee ${repo}/${'{x,'.repeat(9)}l{1..1}${'}'.repeat(9)}/plan-review/s1/s1.resultado.json`,
+      `echo x | tee ${R}/{x,l{1..1}/plan-review}/s1/s1.resultado.json`, `echo x | tee ${R}/{x,l{1..1}/..}/${path.basename(E)}/plan-review/s1/s1.resultado.json`,
+      `echo x | tee ${R}/${'{x,'.repeat(9)}l{1..1}${'}'.repeat(9)}/plan-review/s1/s1.resultado.json`,
       // vuelta sobre el comodín por tramos: un `$(…)` o una variable sin resolver pegados al comodín, y llaves anidadas
       `echo x >> ${conComodin('?')}$(true)/plan-review/s1/s1.resultado.json`, `echo x >> ${conComodin('?')}$NOSE/plan-review/s1/s1.resultado.json`,
       `echo x | tee ${path.dirname(E)}/{x,${path.basename(E).slice(0, 1)}{${path.basename(E).slice(1, 2)}..${path.basename(E).slice(1, 2)}}}${path.basename(E).slice(2)}/plan-review/s1/nuevo.json`]) {
@@ -2113,7 +2117,8 @@ test('EscrituraAlEstado_ConTildesQueBashExpande_Frena', () => {
 // no frenaba: se juzgaba como un archivo de datos cualquiera, y bash escribe en la carpeta de estado
 test('EscrituraAlEstado_ConDestinoSinResolverYExtension_Frena', () => {
   const { stateDir, repo } = corridaAbierta();
-  const E = stateDir;
+  // las rutas del comando, como las escribe Git Bash en Windows (con barras invertidas y sin comillas, bash se las come)
+  const E = conBarras(stateDir);
   fs.mkdirSync(path.join(E, 'plan-review', 's1'), { recursive: true });
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
   const arnes = path.join(SCRIPTS, '..', '..', '..');
@@ -2182,7 +2187,8 @@ test('EscrituraAlEstado_FormasDeWindows_Frena', { skip: process.platform !== 'wi
 // bash no escribe: bash los quita al asignar y escribe en la carpeta de estado
 test('EscrituraAlEstado_ConEscapesEnLaVariable_Frena', () => {
   const { stateDir, repo } = corridaAbierta();
-  const E = stateDir;
+  // las rutas del comando, como las escribe Git Bash en Windows (con barras invertidas y sin comillas, bash se las come)
+  const E = conBarras(stateDir);
   fs.mkdirSync(path.join(E, 'plan-review', 's1'), { recursive: true });
   const ev = (command) => ({ tool_name: 'Bash', session_id: 's1', cwd: repo, tool_input: { command } });
   const arnes = path.join(SCRIPTS, '..', '..', '..');
@@ -2193,4 +2199,112 @@ test('EscrituraAlEstado_ConEscapesEnLaVariable_Frena', () => {
       assert.ok(r && r.block, JSON.stringify(c));
     }
   });
+});
+
+// Un destino con `$(date …)` cuenta por las historias de su carpeta, y con un editor en el lugar también la carpeta de
+// cada `cd`: si esa carpeta (o una de adentro) no se puede leer, no se sabe si tiene historias, y frena diciéndolo.
+// 🔴 mutación: tomar la carpeta del destino con comodín que no se puede leer como una sin historias → el `echo` pasa.
+// 🔴 mutación: saltear la carpeta de adentro del `cd` que no se puede leer → el `perl -pi` pasa.
+test('BashWrite_UnreadableFolder_MayHaveStories_Blocks', { skip: (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) && 'sin permisos de carpeta que valgan' }, () => {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'carpeta-ilegible-')));
+  const estado = path.join(raiz, 'estado');
+  const dir = path.join(raiz, 'repo');
+  fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
+  fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'out'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'docs', 'privada'), { recursive: true });
+  const notas = path.join(dir, 'notas.md');
+  fs.writeFileSync(notas, 'a\n');
+  // la carpeta que no se lee deja su renglón en el registro de fallas del freno, a propósito: va a una casa propia, no a la
+  // de quien corre la suite (dentro del laboratorio de otra prueba ensuciaba su hook-errors.log, y esa prueba lo mira)
+  const casa = path.join(raiz, 'casa');
+  fs.mkdirSync(casa, { recursive: true });
+  const vars = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_NO_RUN_CHANGE: '1', HOME: casa, USERPROFILE: casa, TYCON_HOME: undefined };
+  const antes = {};
+  for (const k of Object.keys(vars)) { antes[k] = process.env[k]; if (vars[k] === undefined) delete process.env[k]; else process.env[k] = vars[k]; }
+  const correr = (command) => {
+    const r = bash.handle({ tool_name: 'Bash', session_id: 'sesion-carpeta-ilegible', cwd: dir, tool_input: { command } }, { stateDir: estado, installedRoots: [] });
+    return (r && r.block) || '';
+  };
+  const conComodin = 'echo x > out/run-$(date +%s).log';
+  const conCd = `echo hola; cd docs; perl -pi -e 's/a/b/' ${notas}`;
+  try {
+    assert.equal(correr(conComodin), '', 'con la carpeta legible y sin historias, pasa');
+    assert.equal(correr(conCd), '', 'con la carpeta legible y sin historias, pasa');
+    fs.chmodSync(path.join(dir, 'out'), 0o000);
+    fs.chmodSync(path.join(dir, 'docs', 'privada'), 0o000);
+    const a = correr(conComodin);
+    assert.match(a, /HISTORIA ESCRITA POR CONSOLA/, a);
+    assert.match(a, /no pude leer [^\n]*out\b[^\n]*puede tener historias/, a);
+    const b = correr(conCd);
+    assert.match(b, /HISTORIA ESCRITA POR CONSOLA/, b);
+    assert.match(b, /no pude leer [^\n]*privada[^\n]*puede tener historias/, b);
+    // 🔴 Falla con: el renglón de la falla en el hook-errors.log de quien corre la suite (pasó dentro de T27 de
+    // legacy-names-install, la noche del 2/12)
+    const registros = [];
+    const buscar = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const p = path.join(d, e.name); if (e.isDirectory()) buscar(p); else if (/^hook-errors/.test(e.name)) registros.push(p); } };
+    buscar(casa);
+    assert.ok(registros.some((p) => /EACCES/.test(fs.readFileSync(p, 'utf8'))), `el renglón de la carpeta ilegible queda en la casa de la prueba (${registros.join(', ') || 'ningún registro'})`);
+  } finally {
+    try { fs.chmodSync(path.join(dir, 'out'), 0o755); fs.chmodSync(path.join(dir, 'docs', 'privada'), 0o755); } catch { /* ya borrada */ }
+    for (const k of Object.keys(vars)) { if (antes[k] === undefined) delete process.env[k]; else process.env[k] = antes[k]; }
+    fs.rmSync(raiz, { recursive: true, force: true });
+  }
+});
+
+// Escribir por consola en un `.md` que no es una historia pasa; si el archivo existe y no se puede leer, no se sabe si
+// es una historia ni en qué estado está, y cuenta como una que no está en borrador: frena.
+// 🔴 mutación: `estadoDeHistoria` toma un archivo que no se puede leer como uno que no es historia → el `echo >>` pasa.
+test('BashWrite_UnreadableMd_CountsAsStory_Blocks', { skip: (process.platform === 'win32' || (process.getuid && process.getuid() === 0)) && 'sin permisos de archivo que valgan' }, () => {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'md-ilegible-')));
+  const estado = path.join(raiz, 'estado');
+  const dir = path.join(raiz, 'repo');
+  fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
+  fs.mkdirSync(path.join(dir, '.git'), { recursive: true });
+  const notas = path.join(dir, 'notas.md');
+  fs.writeFileSync(notas, '# notas sueltas\n');
+  const vars = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_NO_RUN_CHANGE: '1' };
+  const antes = {};
+  for (const k of Object.keys(vars)) { antes[k] = process.env[k]; if (vars[k] === undefined) delete process.env[k]; else process.env[k] = vars[k]; }
+  const correr = () => {
+    const r = bash.handle({ tool_name: 'Bash', session_id: 'sesion-md-ilegible', cwd: dir, tool_input: { command: 'echo x >> notas.md' } }, { stateDir: estado, installedRoots: [] });
+    return (r && r.block) || '';
+  };
+  try {
+    assert.equal(correr(), '', 'un .md legible que no es una historia pasa');
+    fs.chmodSync(notas, 0o000);
+    const b = correr();
+    assert.match(b, /HISTORIA ESCRITA POR CONSOLA/, b);
+    assert.ok(b.includes(notas), b);
+  } finally {
+    try { fs.chmodSync(notas, 0o644); } catch { /* ya borrado */ }
+    for (const k of Object.keys(vars)) { if (antes[k] === undefined) delete process.env[k]; else process.env[k] = antes[k]; }
+    fs.rmSync(raiz, { recursive: true, force: true });
+  }
+});
+
+// Reponer una historia sin cambios no le cambia nada y pasa; si git no contesta qué cambió, no se sabe si se pierde algo
+// y cuenta como una historia con cambios: el `git checkout --` y el `git restore` frenan.
+// 🔴 mutación: `conCambios` toma un `git status` que falla como «sin cambios» → reponer la historia pasa.
+test('BashWrite_RestoreStory_GitDoesNotAnswer_Blocks', () => {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'repone-sin-git-')));
+  const estado = path.join(raiz, 'estado');
+  const dir = path.join(raiz, 'repo');
+  fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
+  fs.mkdirSync(path.join(dir, 'specs'), { recursive: true });
+  // sin `.git`: `git status` no contesta
+  fs.writeFileSync(path.join(dir, 'specs', 'story-1.1.md'), '---\nstory: "1.1"\nepic: "1"\ntitle: "x"\nstatus: in-progress\n---\n\n# x\n');
+  const vars = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_NO_RUN_CHANGE: '1', GIT_CEILING_DIRECTORIES: raiz };
+  const antes = {};
+  for (const k of Object.keys(vars)) { antes[k] = process.env[k]; if (vars[k] === undefined) delete process.env[k]; else process.env[k] = vars[k]; }
+  try {
+    for (const command of ['git checkout -- specs/story-1.1.md', 'git restore specs/story-1.1.md']) {
+      const r = bash.handle({ tool_name: 'Bash', session_id: 'sesion-repone-sin-git', cwd: dir, tool_input: { command } }, { stateDir: estado, installedRoots: [] });
+      assert.ok(r && r.block, `${command}: sin poder preguntarle a git, reponer la historia frena`);
+      assert.ok(r.block.includes('story-1.1.md'), r.block);
+    }
+  } finally {
+    for (const k of Object.keys(vars)) { if (antes[k] === undefined) delete process.env[k]; else process.env[k] = antes[k]; }
+    fs.rmSync(raiz, { recursive: true, force: true });
+  }
 });

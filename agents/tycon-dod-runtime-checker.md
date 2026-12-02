@@ -4,6 +4,7 @@ tools: Read, Grep, Glob, Bash, mcp__plugin_engram_engram__mem_save, mcp__engram_
 model: sonnet
 description: Verifica gates de DoD no code-level (smoke con curl real, CI verde, E2E real, URL por entorno). Invocar antes de pasar review a done, antes del commit-prep de UI nueva, o si piden validá DoD
 ---
+<!-- lenguajes: csharp typescript python go java-kotlin rust bash -->
 
 # tycon-dod-runtime-checker
 
@@ -55,7 +56,9 @@ Ningún otro advisor tiene en su scope verificar estos gates. Resultado: una sto
      `@\w+\.(get|post|put|delete|patch|route)\(`; Django `\b(re_)?path\(\s*['"]` en un `urls.py`; Go `HandleFunc\(`,
      `\.(GET|POST|PUT|PATCH|DELETE)\(` (gin, echo) o `\b\w+\.(Get|Post|Put|Patch|Delete)\(` (chi); Spring
      `@(Get|Post|Put|Delete|Patch|Request)Mapping`; Rails `(get|post|put|patch|delete|resources) ['":]` en `routes.rb`;
-     Laravel `Route::(get|post|put|patch|delete)`. Una llamada a un cliente HTTP (`axios.get(`, `fetch(`) o a un mapa
+     Laravel `Route::(get|post|put|patch|delete)`. Un worker nuevo o cambiado (el proceso de fondo por el que el pipeline
+     lo lanzó, ver «Cuándo invocar») también es una feature nueva: su smoke es correrlo una vez —o esperar un ciclo— y
+     mostrar su efecto (la fila escrita, el mensaje consumido, el archivo generado); sin esa evidencia es DODRT-C1. Rust `\.route\(\s*"/` con `get(`/`post(` (axum) o `#\[(get|post|put|delete|patch)\("/` (actix-web). Una llamada a un cliente HTTP (`axios.get(`, `fetch(`) o a un mapa
      (`map.get(`) no es una ruta nueva.
    - Frontend: los componentes nuevos exportados desde los archivos de UI modificados (`.tsx`, `.jsx`, `.vue`, `.svelte`, `.razor` o una plantilla de servidor).
 2. Para cada endpoint/feature, buscar evidencia de smoke check:
@@ -119,7 +122,7 @@ Ningún otro advisor tiene en su scope verificar estos gates. Resultado: una sto
 
 1. Grep en files modificados:
    - .NET: `new TransactionScope\(`, `BeginTransaction\(\)`, `IDbContextTransaction`, `\.BeginTransactionAsync\(`.
-   - Otros: `transaction.atomic` / `session.begin()` (Python), `db.BeginTx(` / `tx.Commit()` (Go), `@Transactional` (Java/Kotlin), `ActiveRecord::Base.transaction` (Ruby), `DB::transaction(` (PHP), `prisma.$transaction(` / `knex.transaction(` (JS/TS).
+   - Otros: `transaction.atomic` / `session.begin()` (Python), `db.BeginTx(` / `tx.Commit()` (Go), `@Transactional` (Java/Kotlin), `ActiveRecord::Base.transaction` (Ruby), `DB::transaction(` (PHP), `prisma.$transaction(` / `knex.transaction(` (JS/TS), `pool.begin()` / `tx.commit()` (sqlx, Rust), un `BEGIN;` … `COMMIT;` mandado a `psql` o `sqlcmd` desde un guion (bash).
    - Si match → tx-path identificado.
 2. Para cada tx-path, buscar test correspondiente: uno que fuerce una excepción en medio de la transacción y verifique
    que el estado inicial NO cambió (rollback verified). Según el lenguaje, por ejemplo:
@@ -128,7 +131,9 @@ Ningún otro advisor tiene en su scope verificar estos gates. Resultado: una sto
    - Python: `pytest.raises(...)` (o `assertRaises`) alrededor de la operación + la cuenta o el registro sin cambio después.
    - Java/Kotlin: `assertThrows(...)` + el repositorio sin el cambio; Go: un error inyectado + la fila sin cambio;
      Ruby: `expect { ... }.to raise_error` + `not_to change`; PHP: `expectException` + `assertDatabaseMissing`;
-     JS/TS: `rejects.toThrow` + el estado sin cambio.
+     JS/TS: `rejects.toThrow` + el estado sin cambio; Rust: un `Err` forzado a mitad de la transacción + la fila sin cambio
+     (`assert_eq!` sobre lo que había); bash: el guion cortado a mitad (`set -e` con un paso que falla) + una consulta
+     que muestra la base como estaba.
 3. Si NO encuentra test que ejercite el rollback → emit CRITICAL.
 
 **Output ejemplo**:
@@ -440,6 +445,15 @@ block-transition-to-done | proceed-to-done
 - **Antes de transicionar `status: review → done`** en el frontmatter (typically post-push, post-CI-run).
 - **Antes de «Preparar el pull request» de una ejecución que cablea UI nueva** — aunque la story quede `in-progress` y los E2E estén diferidos (DODRT-C5).
 - Cuando el user pide explícito *"validá DoD"* / *"está realmente done?"* / *"podemos marcar done?"* / *"lo probaste?"*.
+
+- **Cuando el diff toca un proceso de fondo (un worker)**: el pipeline lo lanza solo. Lo reconoce por las señales de
+  cada lenguaje: `BackgroundService`/`IHostedService` (.NET), Celery `@shared_task`/`@app.task` o APScheduler
+  (Python), BullMQ, `node-cron` o Agenda (JS/TS), `robfig/cron` o `time.NewTicker` (Go), `@Scheduled` o un
+  `@…Listener` de colas (Java/Kotlin), `tokio::time::interval` o `tokio-cron-scheduler` (Rust). Lo que se verifica
+  en vivo es que arranca, hace su trabajo y para sin dejarlo a medias (DODRT-C1 sobre su efecto, no sobre una ruta).
+  **Límite**: en bash no hay una forma de worker que no confunda un servicio con un bucle de reintentos, así que un
+  guion de servicio no lo lanza por esa pregunta; sí por las otras dos (una transacción en los criterios, una tanda
+  en curso), o porque la persona lo pide.
 
 ## Cuándo NO invocar
 

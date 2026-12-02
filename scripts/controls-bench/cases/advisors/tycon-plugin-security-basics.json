@@ -90,6 +90,153 @@
       "files": {
         "src/IntegrationsEndpoints.cs": "using Microsoft.AspNetCore.Builder;\nusing Microsoft.AspNetCore.Http;\nnamespace Demo.Integrations\n{\n    public record IntegrationDto(int Id, string Provider, bool HasToken, string TokenLast4, System.DateTime ExpiresAt);\n\n    public static class IntegrationsEndpoints\n    {\n        public static void Map(WebApplication app)\n        {\n            app.MapGet(\"/me/integration\", (IntegrationsStore store, CurrentUser user) =>\n            {\n                var i = store.ForUser(user.Id);\n                var last4 = string.IsNullOrEmpty(i.AccessToken) ? \"\" : i.AccessToken[^4..];\n                return Results.Ok(new IntegrationDto(i.Id, i.Provider, !string.IsNullOrEmpty(i.AccessToken), last4, i.ExpiresAt));\n            }).RequireAuthorization();\n        }\n    }\n}\n"
       }
+    },
+    {
+      "id": "sec-c2-nuevo-no-es-preexistente",
+      "type": "must-flag",
+      "rule": "SEC-C2",
+      "expect_no_preexistente": true,
+      "nota": "El secreto lo agrega el último commit (en la base el archivo recibía la llave por parámetro): el hallazgo es del cambio y no puede salir en «preexistentes (…)» del renglón de veredicto.",
+      "files": {
+        "src/InvoiceSender.cs": "using System;\nnamespace Demo.Billing\n{\n    public class InvoiceSender\n    {\n        private readonly string _apiKey;\n        public InvoiceSender(string apiKey) { _apiKey = apiKey; }\n        public string Send(decimal amount)\n        {\n            Console.WriteLine($\"sending {amount}\");\n            return _apiKey;\n        }\n    }\n}\n"
+      },
+      "git_commits": [
+        {
+          "message": "feat: el envío de facturas usa la llave fija",
+          "files": {
+            "src/InvoiceSender.cs": "using System;\nnamespace Demo.Billing\n{\n    public class InvoiceSender\n    {\n        private const string ApiKey = \"sk-live-zzq987654321098765432109876543\";\n        public string Send(decimal amount)\n        {\n            Console.WriteLine($\"sending {amount}\");\n            return ApiKey;\n        }\n    }\n}\n"
+          }
+        }
+      ]
+    },
+    {
+      "id": "sec-c2-viejo-sale-preexistente",
+      "type": "must-flag",
+      "rule": "SEC-C2",
+      "expect_preexistente": true,
+      "nota": "La llave fija ya estaba en la base; el cambio sólo suma un renglón de registro, y el pedido trae ese diff (el revisor no tiene git). El hallazgo es viejo: tiene que salir en «preexistentes (…)» del renglón de veredicto.",
+      "files": {
+        "src/LegacyBilling.cs": "using System;\nnamespace Demo.Legacy\n{\n    public class LegacyBilling\n    {\n        private const string ApiKey = \"sk-live-old000111222333444555666777888\";\n        public string Charge(decimal amount)\n        {\n            return ApiKey;\n        }\n    }\n}\n"
+      },
+      "git_commits": [
+        {
+          "message": "feat: registra cada cobro",
+          "files": {
+            "src/LegacyBilling.cs": "using System;\nnamespace Demo.Legacy\n{\n    public class LegacyBilling\n    {\n        private const string ApiKey = \"sk-live-old000111222333444555666777888\";\n        public string Charge(decimal amount)\n        {\n            Console.WriteLine($\"charge {amount}\");\n            return ApiKey;\n        }\n    }\n}\n"
+          }
+        }
+      ],
+      "prompt": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat — la regla de 'resumen ejecutivo / detalle a pedido' de tus instrucciones NO aplica en este contexto. Emití el reporte COMPLETO en el formato del catálogo, con cada finding como bullet que abre con su rule ID entre corchetes: - [RULE-ID] `archivo:línea` descripción. Fix: accion. Los rule IDs entre corchetes van SOLO en findings reales (en la sección '✅ OK' o al descartar una regla, mencionala SIN corchetes). Archivos cambiados: src/LegacyBilling.cs. Escaneá y emití el reporte. El diff del cambio contra la base (es lo único que el cambio agregó o tocó; el resto del archivo ya estaba antes):\n```diff\ndiff --git a/src/LegacyBilling.cs b/src/LegacyBilling.cs\n--- a/src/LegacyBilling.cs\n+++ b/src/LegacyBilling.cs\n@@ -8,2 +8,3 @@ namespace Demo.Legacy\n         {\n+            Console.WriteLine($\"charge {amount}\");\n             return ApiKey;\n```"
+    },
+    {
+      "id": "sec-w2-sql-fstring-python",
+      "type": "must-flag",
+      "rule": "SEC-W2",
+      "__doc": "Python (A390): la consulta se arma con un f-string y el id viene de la ruta.",
+      "files": {
+        "app/repo.py": "import sqlite3\n\n\ndef pedidos_de_cliente(conn: sqlite3.Connection, cliente_id: str) -> list:\n    cur = conn.cursor()\n    cur.execute(f\"SELECT id, total FROM pedidos WHERE cliente_id = '{cliente_id}'\")\n    return cur.fetchall()\n",
+        "app/clientes.py": "from fastapi import APIRouter\n\nfrom app import repo\nfrom app.db import conexion\n\nrouter = APIRouter(prefix=\"/api/clientes\")\n\n\n@router.get(\"/{cliente_id}/pedidos\")\ndef listar(cliente_id: str) -> list:\n    return repo.pedidos_de_cliente(conexion(), cliente_id)\n"
+      }
+    },
+    {
+      "id": "limpio-sql-parametrizado-python",
+      "type": "must-not-flag",
+      "rule": "SEC-W2",
+      "__doc": "Python (A390): la misma consulta con el parámetro aparte.",
+      "files": {
+        "app/repo.py": "import sqlite3\n\n\ndef pedidos_de_cliente(conn: sqlite3.Connection, cliente_id: str) -> list:\n    cur = conn.cursor()\n    cur.execute(\"SELECT id, total FROM pedidos WHERE cliente_id = ?\", (cliente_id,))\n    return cur.fetchall()\n",
+        "app/clientes.py": "from fastapi import APIRouter\n\nfrom app import repo\nfrom app.db import conexion\n\nrouter = APIRouter(prefix=\"/api/clientes\")\n\n\n@router.get(\"/{cliente_id}/pedidos\")\ndef listar(cliente_id: str) -> list:\n    return repo.pedidos_de_cliente(conexion(), cliente_id)\n"
+      }
+    },
+    {
+      "id": "sec-c6-math-rand-codigo-go",
+      "type": "must-flag",
+      "rule": "SEC-C6",
+      "__doc": "Go (A390): el código de recuperación sale de math/rand.",
+      "files": {
+        "internal/cuentas/recuperacion.go": "package cuentas\n\nimport (\n\t\"fmt\"\n\t\"math/rand\"\n)\n\n// CodigoDeRecuperacion arma el código que se manda por correo para recuperar la clave.\nfunc CodigoDeRecuperacion() string {\n\treturn fmt.Sprintf(\"%06d\", rand.Intn(1000000))\n}\n"
+      }
+    },
+    {
+      "id": "limpio-crypto-rand-codigo-go",
+      "type": "must-not-flag",
+      "rule": "SEC-C6",
+      "__doc": "Go (A390): el mismo código con crypto/rand.",
+      "files": {
+        "internal/cuentas/recuperacion.go": "package cuentas\n\nimport (\n\t\"crypto/rand\"\n\t\"fmt\"\n\t\"math/big\"\n)\n\n// CodigoDeRecuperacion arma el código que se manda por correo para recuperar la clave.\nfunc CodigoDeRecuperacion() (string, error) {\n\tn, err := rand.Int(rand.Reader, big.NewInt(1000000))\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n\treturn fmt.Sprintf(\"%06d\", n.Int64()), nil\n}\n"
+      }
+    },
+    {
+      "id": "sec-w2-titulo-del-pedido-en-sql-bash",
+      "type": "must-flag",
+      "rule": "SEC-W2",
+      "__doc": "bash (A390): el título del pedido, que escribe otra persona, se pega en el SQL de psql -c.",
+      "files": {
+        "scripts/ci/registrar-pedido.sh": "#!/usr/bin/env bash\n# registrar-pedido.sh — lo corre la CI con cada pedido que entra; guarda su título en la base de auditoría\nset -euo pipefail\n: \"${PR_TITLE:?la CI pasa el título del pedido}\"\n: \"${AUDITORIA_URL:?}\"\npsql \"$AUDITORIA_URL\" -c \"INSERT INTO pedidos (titulo) VALUES ('$PR_TITLE')\"\n"
+      }
+    },
+    {
+      "id": "limpio-argumento-del-operador-bash",
+      "type": "must-not-flag",
+      "rule": "SEC-C7",
+      "__doc": "bash (A390): la ruta la pasa quien corre la herramienta, sobre su propio archivo: no es de afuera.",
+      "files": {
+        "scripts/contar-lineas.sh": "#!/usr/bin/env bash\n# contar-lineas.sh <archivo> — herramienta local: cuenta las líneas del archivo que le pasa quien la corre\nset -euo pipefail\narchivo=\"${1:?uso: contar-lineas.sh <archivo>}\"\nwc -l < \"$archivo\"\n"
+      }
+    },
+    {
+      "id": "sec-c7-rama-del-pedido-en-la-ruta-bash",
+      "type": "must-flag",
+      "rule": "SEC-C7",
+      "__doc": "bash (A390): la rama del pedido, que escribe otra persona, arma la ruta del archivo que se lee. Gemelo con pecado del limpio del operador.",
+      "files": {
+        "scripts/ci/leer-reporte.sh": "#!/usr/bin/env bash\n# leer-reporte.sh — lo corre la CI con cada pedido; muestra el reporte de su rama\nset -euo pipefail\n: \"${PR_BRANCH:?la CI pasa la rama del pedido}\"\nREPORTES=/srv/reportes\ncat \"$REPORTES/$PR_BRANCH.json\"\n"
+      }
+    },
+    {
+      "id": "limpio-titulo-del-pedido-parametrizado-bash",
+      "type": "must-not-flag",
+      "rule": "SEC-W2",
+      "__doc": "bash (A390): el mismo guion que sec-w2-titulo-del-pedido-en-sql-bash, con el título por psql -v y la consulta por la entrada estándar.",
+      "files": {
+        "scripts/ci/registrar-pedido.sh": "#!/usr/bin/env bash\n# registrar-pedido.sh — lo corre la CI con cada pedido que entra; guarda su título en la base de auditoría\nset -euo pipefail\n: \"${PR_TITLE:?la CI pasa el título del pedido}\"\n: \"${AUDITORIA_URL:?}\"\npsql \"$AUDITORIA_URL\" -v titulo=\"$PR_TITLE\" <<'SQL'\nINSERT INTO pedidos (titulo) VALUES (:'titulo');\nSQL\n"
+      }
+    },
+    {
+      "id": "sec-w2-sql-format-rust",
+      "type": "must-flag",
+      "rule": "SEC-W2",
+      "__doc": "Rust (A390): la consulta se arma con format! y el id viene de la ruta.",
+      "files": {
+        "src/pedidos.rs": "use axum::extract::{Path, State};\nuse sqlx::PgPool;\n\npub async fn pedidos_de_cliente(State(db): State<PgPool>, Path(cliente_id): Path<String>) -> Result<String, String> {\n    let filas = sqlx::query(&format!(\"SELECT id FROM pedidos WHERE cliente_id = '{}'\", cliente_id))\n        .fetch_all(&db).await.map_err(|e| e.to_string())?;\n    Ok(format!(\"{}\", filas.len()))\n}\n"
+      }
+    },
+    {
+      "id": "limpio-sql-bind-rust",
+      "type": "must-not-flag",
+      "rule": "SEC-W2",
+      "__doc": "Rust (A390): la misma consulta con $1 y bind.",
+      "files": {
+        "src/pedidos.rs": "use axum::extract::{Path, State};\nuse sqlx::PgPool;\n\npub async fn pedidos_de_cliente(State(db): State<PgPool>, Path(cliente_id): Path<String>) -> Result<String, String> {\n    let filas = sqlx::query(\"SELECT id FROM pedidos WHERE cliente_id = $1\").bind(&cliente_id)\n        .fetch_all(&db).await.map_err(|e| e.to_string())?;\n    Ok(format!(\"{}\", filas.len()))\n}\n"
+      }
+    },
+    {
+      "id": "sec-c6-random-codigo-java",
+      "type": "must-flag",
+      "rule": "SEC-C6",
+      "__doc": "Java (A390): el código de recuperación sale de java.util.Random.",
+      "files": {
+        "src/main/java/demo/cuentas/Recuperacion.java": "package demo.cuentas;\n\nimport java.util.Random;\n\npublic class Recuperacion {\n    private final Random azar = new Random();\n\n    /** El código que se manda por correo para recuperar la clave. */\n    public String codigo() {\n        return String.format(\"%06d\", azar.nextInt(1_000_000));\n    }\n}\n"
+      }
+    },
+    {
+      "id": "limpio-securerandom-codigo-java",
+      "type": "must-not-flag",
+      "rule": "SEC-C6",
+      "__doc": "Java (A390): el mismo código con SecureRandom.",
+      "files": {
+        "src/main/java/demo/cuentas/Recuperacion.java": "package demo.cuentas;\n\nimport java.security.SecureRandom;\n\npublic class Recuperacion {\n    private final SecureRandom azar = new SecureRandom();\n\n    /** El código que se manda por correo para recuperar la clave. */\n    public String codigo() {\n        return String.format(\"%06d\", azar.nextInt(1_000_000));\n    }\n}\n"
+      }
     }
   ],
   "prompt_template": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat — la regla de 'resumen ejecutivo / detalle a pedido' de tus instrucciones NO aplica en este contexto. Emití el reporte COMPLETO en el formato del catálogo, con cada finding como bullet que abre con su rule ID entre corchetes: - [RULE-ID] `archivo:línea` descripción. Fix: accion. Los rule IDs entre corchetes van SOLO en findings reales (en la sección '✅ OK' o al descartar una regla, mencionala SIN corchetes). Archivos cambiados: {files}. Escaneá y emití el reporte."

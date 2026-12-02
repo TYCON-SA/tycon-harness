@@ -122,6 +122,49 @@ function startupHealth(ctx, state, H, applied, { log = () => {}, force = false }
   log(`startup: ${h.failures.join(' · ')}`);
   return { ran: true, ok: false, line: `la comprobación de salud no pasó (${h.failures[0]}): harness.js doctor lo detalla; para volver a la versión anterior, harness.js rollback` };
 }
+
+/** Cuánto vale un aplicador sano para que un arranque sin nada nuevo no lo repita: pasado esto corre igual. */
+const APPLIER_SKIP_MAX_MS = 24 * 60 * 60 * 1000;
+/**
+ * Lo que decide lo que deja el aplicador, en una línea: la versión y el árbol, la capa del equipo, el perfil, las
+ * herramientas enchufadas y la configuración de la máquina (su tamaño y su hora, sin leerla: guarda un permiso).
+ */
+function applierKey(ctx, state, tree, sw) {
+  const m = readManifest(tree) || {};
+  let config = null;
+  try { const st = fs.statSync(TH.configFile(ctx.home)); config = `${st.size}:${Math.round(st.mtimeMs)}`; } catch (_) { config = null; }
+  return JSON.stringify({
+    commit: m.commit || null, tree: m.tree || null, version: (state.version && state.version.number) || null, dir: tree,
+    team: isObject(state.team) ? state.team.commit || null : null,
+    profile: sw && sw.profile && sw.profile.ok ? sw.profile.value : null,
+    tools: Array.isArray(state.tools) ? [...state.tools].sort() : state.tools || null,
+    config,
+  });
+}
+/**
+ * En Windows cada vuelta del aplicador y del enchufe de Codex cuesta entre 20 y 45 s, y el arranque la corría en CADA sesión
+ * aunque no hubiera nada nuevo. Se saltea si todo esto se cumple: la misma `applierKey` que el último aplicador sano, de
+ * hace menos de un día; ninguna pieza registrada falta en la máquina (si el dev sacó un hook, corre y lo repone); la salud
+ * de esta versión ya pasó; sin cambio de perfil, sin `--force`, sin una copia abierta de un corte ni una versión caída.
+ * Devuelve el resultado que hace de aplicador (`{ ok: true, skipped: true }`), o null: corre.
+ * Fuera de Windows el aplicador tarda segundos y corre siempre (`TYCON_HARNESS_APPLIER_PLATFORM` deja probarlo sin Windows).
+ */
+function applierUnchanged(ctx, state, { key, sw = null, cutNotice = null, force = false, bmadChanged = false } = {}) {
+  const platform = (ctx.env && ctx.env.TYCON_HARNESS_APPLIER_PLATFORM) || ctx.platform || process.platform;
+  // el interruptor de BMAD puso o sacó carpetas: la clave no lo ve (no mira las carpetas de terceros) y hay que enlazarlas
+  if (platform !== 'win32' || force || cutNotice || bmadChanged || (sw && sw.switching) || state.failed) return null;
+  if (!state.last_apply_key || state.last_apply_key !== key) return null;
+  const at = Date.parse(state.last_apply || '');
+  if (!at || Date.now() - at >= APPLIER_SKIP_MAX_MS || Date.now() < at) return null;
+  if (healthDueAtStartup(state)) return null;
+  if (!Array.isArray(state.managed) || !state.managed.length) return null;
+  try {
+    const SL = require('./startup-line.js');
+    const gone = require('./managed.js').missing(state.managed, { home: ctx.home, env: ctx.env, isStartupLine: (c) => SL.isNew(c, ctx.home) });
+    if (gone.length) return null;
+  } catch (_) { return null; }
+  return { ok: true, skipped: true, status: 0, out: '', report: null, shared: [], warnings: [], reason: null };
+}
 const sha7 = (s) => (s ? String(s).slice(0, 7) : '—');
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const exists = (p) => { try { fs.lstatSync(p); return true; } catch (_) { return false; } };
@@ -357,7 +400,8 @@ function tagsByApi(c, repo) {
 function withTag(target, tags) {
   const tagged = tagNumberOf(tags, target.commit);
   if (tagged) return Object.assign(target, { version: tagged, tagged: true, pending: false });
-  return Object.assign(target, { tagged: false, pending: Boolean(target.byTag) });
+  // las etiquetas leídas viajan con la punta que espera: dicen si la que esperaba antes ya recibió la suya (pendingTag)
+  return Object.assign(target, { tagged: false, pending: Boolean(target.byTag), tags });
 }
 
 /**
@@ -418,7 +462,7 @@ function resolvePublic(c, repo, channel, { tips = null } = {}) {
   if (!mainSha) return { status: 'blocked', reason: GA.explain404({ token: null, userStatus: null, repo: c.repos ? repo : null, repos: c.repos || null }) };
   const mainV = numberAt(c, repo, mainSha, tips, refs.tags);
   if (!mainV.ok) return mainV;
-  const atMain = { status: 'ok', ref: MAIN_REF, commit: mainSha, etag: null, version: mainV.version, tagged: Boolean(mainV.tagged), pending: Boolean(mainV.pending), note: null };
+  const atMain = { status: 'ok', ref: MAIN_REF, commit: mainSha, etag: null, version: mainV.version, tagged: Boolean(mainV.tagged), pending: Boolean(mainV.pending), tags: mainV.pending ? refs.tags : undefined, note: null };
   if (channel !== 'latest') return atMain;
   const syncSha = refs.heads[SYNC_REF];
   if (!syncSha) return Object.assign(atMain, { note: `latest lee ${MAIN_REF}: el remoto no tiene ${SYNC_REF}` });
@@ -551,8 +595,14 @@ const PENDING_TAG_SAY_MS = 6 * 60 * 60 * 1000;
 function pendingTag(src, t, notes) {
   const etags = isObject(src.etags) ? src.etags : (src.etags = {});
   // la espera se cuenta desde la PRIMERA punta sin etiqueta de una racha: si el proceso que etiqueta dejó de correr y
-  // los merges siguen entrando, cada punta nueva no reinicia la cuenta (el aviso saldría nunca)
-  const was = isObject(etags.pending) && etags.pending.since ? { sha: t.commit, since: etags.pending.since } : { sha: t.commit, since: nowIso() };
+  // los merges siguen entrando, cada punta nueva no reinicia la cuenta (el aviso saldría nunca). La racha sigue sólo si la
+  // punta que esperaba antes TODAVÍA no tiene su número: si ya lo recibió (una etiqueta la nombra, o está entre las puntas
+  // vistas con número), la racha se cortó y esta espera arranca ahora. Así una máquina que miró justo después de un merge
+  // y quedó apagada no arrastra esa hora a la punta de otro merge
+  const prev = isObject(etags.pending) ? etags.pending : null;
+  const tagged = new Set(isObject(t.tags) ? Object.values(t.tags) : []);
+  const prevGotIt = Boolean(prev && prev.sha && prev.sha !== t.commit && (tagged.has(prev.sha) || (isObject(etags.tips) && etags.tips[prev.sha])));
+  const was = prev && prev.since && !prevGotIt ? { sha: t.commit, since: prev.since } : { sha: t.commit, since: nowIso() };
   etags.pending = was;
   const waited = Date.now() - (Date.parse(was.since) || Date.now());
   if (waited >= PENDING_TAG_SAY_MS) {
@@ -687,6 +737,42 @@ function readManifest(dir) {
   try { const j = JSON.parse(fs.readFileSync(path.join(dir, MANIFEST_NAME), 'utf8')); return isObject(j) && Array.isArray(j.files) ? j : null; } catch (_) { return null; }
 }
 
+/**
+ * El interruptor del piloto de BMAD 7 sobre `tree` (bmad-variant.js): la 7 o la 6 en las carpetas de BMAD, con lo que
+ * falta puesto desde la caché de terceros o su origen (restoreThirdParty con la lista dada). `live`: el árbol en uso (lo
+ * tocado a mano no se pisa ni se borra). Devuelve las líneas para el aviso. Nunca tira.
+ */
+function bmadVariant(ctx, c, tree, { log = null, live = false } = {}) {
+  try {
+    const own = TH.ownPathsOf(ctx);
+    const r = require('./bmad-variant.js').apply({
+      tree, live, env: ctx.env, log, thirdPartyCache: own.thirdParty, stateDir: TH.ownStateDir(ctx.home),
+      // al árbol, o a una carpeta aparte para que la 7 quede en la caché antes de ponerla
+      restore: (entries, dir) => restoreThirdParty(ctx, c, dir || tree, { log, entriesOverride: entries }),
+    });
+    if (log && r.version) log(`bmad: ${r.version} (${r.motivo})`);
+    return { notes: r.notes, changed: Boolean(r.changed) };
+  } catch (e) { return { notes: [`BMAD 7: el interruptor no pudo correr (${e.message}); las carpetas de BMAD quedan como están`], changed: false }; }
+}
+
+/**
+ * Lo que `update` hace con la versión al día, en este orden: la capa del equipo primero (puede traer o sacar la máquina
+ * del piloto, `bmad-pilot.json`) y después el interruptor de BMAD, que decide con la capa ya puesta. Al revés, la vuelta
+ * que trae el piloto decidía sin él y la 7 entraba una vuelta tarde. `refreshTeam` null: la capa no se pidió.
+ */
+function upToDateUpkeep({ refreshTeam: refresh, variant }) {
+  const team = refresh ? refresh() : undefined;
+  // con la capa que no se pudo refrescar (vieja o a medias) no se decide: lo instalado queda tal cual hasta la próxima
+  if (team && team.status === 'failed') {
+    return { team, notes: ['BMAD: la capa del equipo no se pudo refrescar; el piloto no se decide con una capa a medias y las carpetas de BMAD quedan como están'], changed: false };
+  }
+  const v = variant();
+  return { team, notes: v.notes, changed: v.changed };
+}
+
+/** ¿El `update` a mano corre el aplicador? Si la capa del equipo cambió, o si el interruptor de BMAD puso o sacó carpetas. */
+function needsApplier(u) { return Boolean(u && ((u.team && u.team.status === 'refreshed') || u.bmadChanged)); }
+
 // ── las skills de terceros, desde la caché ───────────────────────────────────────────────────────────────
 /**
  * Los destinos `download` del manifiesto de terceros del árbol que hay que reponer: los que NO están en el disco y, cuando
@@ -697,7 +783,10 @@ function missingThirdParty(tree, own = null) {
   let raw;
   try { raw = JSON.parse(fs.readFileSync(path.join(tree, 'scripts', 'publishing', 'third-party-skills.json'), 'utf8')); } catch (_) { return []; }
   const origins = isObject(raw.origins) ? raw.origins : {};
-  const entries = (raw.thirdParty || raw.third_party || []).filter((e) => isObject(e) && e.install === 'download' && typeof e.target === 'string')
+  // las carpetas de BMAD 7 del piloto que se parecen a la 7: las juzga y las pone el interruptor (bmadVariant); las que
+  // tienen la 6 (o una 6 cambiada) siguen con esta reposición, como antes del piloto
+  const seven = require('./bmad-variant.js').sharedLeftToSwitch(tree, raw, own && own.thirdParty, lib('git-tree-hash.js'));
+  const entries = (raw.thirdParty || raw.third_party || []).filter((e) => isObject(e) && e.install === 'download' && typeof e.target === 'string' && !seven.has(e.target))
     .map((e) => Object.assign({}, e, { commit: e.commit !== undefined ? e.commit : (e.from && isObject(origins[e.from]) ? origins[e.from].commit : undefined) }));
   const GH = lib('git-tree-hash.js');
   const out = [];
@@ -731,7 +820,7 @@ function missingThirdParty(tree, own = null) {
  * del origen en su commit por la API, verificando el árbol y guardándolo en la caché. Lo que no se pudo queda dicho y
  * la versión se instala igual (el aplicador lo cuenta como pendiente). Nunca tira.
  */
-function restoreThirdParty(ctx, c, incomingDir, { log = null, only = null } = {}) {
+function restoreThirdParty(ctx, c, incomingDir, { log = null, only = null, entriesOverride = null } = {}) {
   const notes = [];
   let manifest;
   const manifestFile = path.join(incomingDir, 'scripts', 'publishing', 'third-party-skills.json');
@@ -749,7 +838,8 @@ function restoreThirdParty(ctx, c, incomingDir, { log = null, only = null } = {}
   // su lector (loadManifest) ya lo resuelve y lo renombra a `thirdParty`: se aceptan los dos, resolviendo lo crudo igual
   const origins = isObject(manifest.origins) ? manifest.origins : {};
   const resolved = (e) => { const base = e.from && isObject(origins[e.from]) ? origins[e.from] : {}; return Object.assign({}, e, { origin: e.origin !== undefined ? e.origin : base.origin, commit: e.commit !== undefined ? e.commit : base.commit }); };
-  const rawEntries = Array.isArray(manifest.thirdParty) ? manifest.thirdParty : Array.isArray(manifest.third_party) ? manifest.third_party.map((e) => (isObject(e) ? resolved(e) : e)) : [];
+  // `entriesOverride`: la lista que pide el interruptor de BMAD 7 (ya resuelta por el lector del manifiesto)
+  const rawEntries = Array.isArray(entriesOverride) ? entriesOverride : Array.isArray(manifest.thirdParty) ? manifest.thirdParty : Array.isArray(manifest.third_party) ? manifest.third_party.map((e) => (isObject(e) ? resolved(e) : e)) : [];
   // la forma de cada entrada ANTES de usarla para borrar o escribir: un destino
   // relativo, sin `..` ni segmentos vacíos, que quede dentro del árbol; un commit de 40 hexadecimales. Lo que no cumple se
   // dice y no se toca (el manifiesto publicado está verificado, pero este código escribe también en el árbol en uso).
@@ -1078,7 +1168,7 @@ const CONVERT_SAY_ATTEMPTS = 10;
  * uso—; lo apartado se borra. Lo tomado queda en `state.link_pending` con la fecha en que quedó pendiente; lo nombrado no
  * se toca. Devuelve lo de `cleanupDeferred` más `held` y `oldHeld` (las tomadas de 7 días o más).
  */
-function cleanupVersions(ctx, state, out, { log = null } = {}) {
+function cleanupVersions(ctx, state, out, { log = null, tasks = {} } = {}) {
   const own = TH.ownPathsOf(ctx);
   out.held = [];
   out.oldHeld = [];
@@ -1093,7 +1183,7 @@ function cleanupVersions(ctx, state, out, { log = null } = {}) {
   for (const n of names) {
     const dir = path.join(own.versions, n);
     if (linked.some((t) => sameDir(t, dir))) continue;
-    const named = isNamed(ctx, dir, { state });
+    const named = isNamed(ctx, dir, { state, tasks });
     // (lo nombrado también va a doctor, por el nombre de la versión, como lo pendiente)
     if (named) { namedBy[n] = named; out.kept.push(dir); out.lines.push(`${dir} no se borra: lo nombra ${named}`); continue; }
     try { fs.mkdirSync(own.trash, { recursive: true }); } catch (e) { out.kept.push(dir); out.lines.push(`${dir} queda: no pude crear ${own.trash} (${e.code || e.message})`); continue; }
@@ -1303,7 +1393,7 @@ function namesDir(text, forms) {
   }
   return false;
 }
-function isNamed(ctx, dir, { state = null } = {}) {
+function isNamed(ctx, dir, { state = null, tasks = null } = {}) {
   const H = ctx.home || os.homedir();
   // la carpeta como se la pidió y por su ruta real: una pieza pudo escribirla con la casa escrita de otra forma (la
   // ruta real, /var y /private/var en Mac) y tiene que contar igual
@@ -1333,13 +1423,30 @@ function isNamed(ctx, dir, { state = null } = {}) {
     try { const text = fs.readFileSync(f, 'utf8'); if (namesDir(text, forms)) return f; } catch (_) { /* no está */ }
   }
   // en Windows la tarea del examen es una tarea programada, no un archivo: se le pregunta al sistema (si no contesta, no
-  // se sabe → la carpeta no se borra en este arranque)
-  if (process.platform === 'win32') {
-    const r = require('child_process').spawnSync('schtasks', ['/Query', '/FO', 'LIST', '/V'], { encoding: 'utf8', timeout: 20000, windowsHide: true });
-    if (r.status !== 0) return 'la tarea programada del examen (schtasks no contestó)';
-    if (namesDir(String(r.stdout || ''), allForms)) return 'la tarea programada del examen';
+  // se sabe → la carpeta no se borra en este arranque). Una limpieza pregunta UNA vez para todas sus carpetas (`tasks`)
+  if ((ctx.platform || process.platform) === 'win32') {
+    const t = scheduledTasksText(tasks || {});
+    if (t === null) return 'la tarea programada del examen (schtasks no contestó)';
+    if (namesDir(t, allForms)) return 'la tarea programada del examen';
   }
   return null;
+}
+
+/**
+ * Cuánto se espera a `schtasks`: una máquina donde no contesta no frena el arranque más que esto. En una máquina
+ * virtual de Windows contestó entre 5 y 10 s; con menos, la limpieza no borraría nunca.
+ */
+const TASKS_TIMEOUT_MS = 10000;
+/**
+ * El texto de las tareas programadas de Windows, o null si `schtasks` no contestó. Se pregunta una vez por `cache`: la
+ * limpieza revisa varias carpetas y cada consulta lista todas las tareas.
+ */
+function scheduledTasksText(cache) {
+  if (!Object.prototype.hasOwnProperty.call(cache, 'text')) {
+    const r = require('child_process').spawnSync('schtasks', ['/Query', '/FO', 'LIST', '/V'], { encoding: 'utf8', timeout: TASKS_TIMEOUT_MS, windowsHide: true });
+    cache.text = r.status === 0 ? String(r.stdout || '') : null;
+  }
+  return cache.text;
 }
 
 /**
@@ -1355,8 +1462,9 @@ function cleanupDeferred(ctx, state, { log = null } = {}) {
   const candidates = [];
   try { for (const n of fs.readdirSync(own.trash)) candidates.push(path.join(own.trash, n)); } catch (_) { /* sin trash */ }
   try { for (const n of fs.readdirSync(own.incoming)) candidates.push(path.join(own.incoming, n)); } catch (_) { /* sin incoming */ }
+  const tasks = {};   // las tareas programadas de Windows, preguntadas una sola vez en esta limpieza
   for (const dir of candidates) {
-    const named = isNamed(ctx, dir);
+    const named = isNamed(ctx, dir, { tasks });
     if (named) { out.kept.push(dir); out.lines.push(`${dir} no se borra: lo nombra ${named}`); continue; }
     try { fs.rmSync(dir, { recursive: true, force: true }); out.removed.push(dir); if (log) log(`release: limpieza: ${dir} borrada`); } catch (e) {
       out.kept.push(dir);
@@ -1364,7 +1472,7 @@ function cleanupDeferred(ctx, state, { log = null } = {}) {
     }
   }
   // la forma con enlaces: las versiones que ningún enlace usa
-  if (linksOn(ctx)) cleanupVersions(ctx, state, out, { log });
+  if (linksOn(ctx)) cleanupVersions(ctx, state, out, { log, tasks });
   return out;
 }
 
@@ -1546,6 +1654,9 @@ function cmdInstall(ctx, H) {
       return { code: 1, lines: [`harness.js install: ${teamStack.reason}${left}`] };
     }
   }
+
+  // 3 ter. el interruptor del piloto de BMAD 7, con la capa ya apilada (trae bmad-pilot.json)
+  tp.notes.push(...bmadVariant(ctx, cDown, d.dir, { log }).notes);
 
   // 4. las preguntas y la conformidad de install, sobre la versión bajada (con terminal)
   const asked = H.installQuestions(ctx, d.dir, read.status === 'ok' ? read.state : null);
@@ -1895,7 +2006,9 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
   // la capa del equipo en el lugar: cuando en ESTA corrida no se instala una versión pública, y sólo si
   // quien llama lo pide (el arranque; `update` salvo --check/--dry-run). También sin poder mirar la copia: la capa no depende
   // de GitHub. El resultado va aparte (`res.team`): el estado de la copia no cambia por la capa
-  const withTeam = (res) => { if (teamRefresh && mode !== 'dry-run' && state.mode !== 'developer') res.team = refreshTeam(ctx, state, { log, publicRepo: repo(src) }); return res; };
+  const teamWanted = teamRefresh && mode !== 'dry-run' && state.mode !== 'developer';
+  // (con la versión al día la capa ya se refrescó antes del interruptor de BMAD: no se refresca dos veces)
+  const withTeam = (res) => { if (teamWanted && res.team === undefined) res.team = refreshTeam(ctx, state, { log, publicRepo: repo(src) }); return res; };
   if (c0.status === 'unknown') {
     state.last_fetch_failed = nowIso();
     if (c0.limitedUntil) { state.api_limited_until = new Date(c0.limitedUntil).toISOString(); return withTeam(Object.assign(c0, { status: 'limited' })); }
@@ -1920,6 +2033,15 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
       c0.lines = [...(c0.lines || []), `skills de terceros que faltaban (${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ', …' : ''}): ${still.length ? `${missing.length - still.length} repuesta(s), ${still.length} siguen faltando` : 'repuestas'}`, ...tp.notes];
       if (log) { log(`update: al día; terceros que faltaban: ${missing.length}, siguen faltando: ${still.length}`); for (const n of tp.notes) log(`update: ${n}`); }   // el porqué, también en el registro (el arranque descarta las líneas)
     }
+    // el interruptor del piloto de BMAD 7 sobre el árbol en uso: entrar o salir de la lista vale sin esperar una versión nueva
+    const cb = client(ctx, { deadlineAt: Date.now() + Math.max(budgetS(ctx.env), TARBALL_BUDGET_S_DEFAULT) * 1000, waitUntil });
+    const up = upToDateUpkeep({
+      refreshTeam: teamWanted ? () => refreshTeam(ctx, state, { log, publicRepo: repo(src) }) : null,
+      variant: () => bmadVariant(ctx, cb, own.harness, { log, live: true }),
+    });
+    if (up.team !== undefined) c0.team = up.team;
+    if (up.notes.length) c0.lines = [...(c0.lines || []), ...up.notes];
+    if (up.changed) c0.bmadChanged = true;
   }
   if (c0.status !== 'new') return failedNotUpToDate(withTeam(c0), state, src);
   const t = c0.target;
@@ -2019,6 +2141,8 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
     teamManifest = st.manifest;
     for (const l of teamLines) if (log) log(`update: ${l}`);
   }
+  // el interruptor del piloto de BMAD 7 sobre la versión que va a quedar, con su capa del equipo ya apilada
+  tp.notes.push(...bmadVariant(ctx, c, d.dir, { log }).notes);
   const before = src.version;
   const snap = snapshot && snapshot.created ? snapshot : H.takeSnapshot(ctx, own.harness, { reason: 'update', from: before, to: `harness@${sha7(t.commit)}`, log, force: true, state });
   const sw = swap(ctx, { incomingDir: d.dir, version: t.version, log });
@@ -2093,7 +2217,7 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
   if (packLine && log) log(`update: ${packLine}`);
   const dataNotice = [...(sw.kept || []), ...moved.lines, ...packLines].join(' · ') || null;
   // las reglas de lectura que esta actualización sumó o sacó (si no cambió ninguna, nada)
-  return { status: 'applied', code: 0, lines: [`arnés ${before} → ${t.version}`, ...holdLines, ...(a.readNotes || []), ...tp.notes, ...teamLines, ...(sw.kept || []), ...moved.lines, ...packLines], from: before, to: t.version, backup: snap && snap.dir ? snap.dir : null, dataNotice };
+  return { status: 'applied', code: 0, lines: [`arnés ${before} → ${t.version}`, ...holdLines, ...(a.readNotes || []), ...tp.notes, ...teamLines, ...(sw.kept || []), ...moved.lines, ...packLines], from: before, to: t.version, backup: snap && snap.dir ? snap.dir : null, dataNotice, applier: a };
 }
 
 /** `rollback` en release: el cambio al revés, los enchufes, la salud; sin previous/, dice `install --version`. */
@@ -2154,7 +2278,7 @@ function auditTree(ctx, tree) {
   // lo de más: lo que está en el disco y el manifiesto no nombra, salvo el manifiesto mismo, lo de terceros y lo ignorado
   // por el repo (.dashboard/, .advisors/: lo escriben los nocturnos y las corridas)
   let thirdTargets = [];
-  try { const raw = JSON.parse(fs.readFileSync(path.join(tree, 'scripts', 'publishing', 'third-party-skills.json'), 'utf8')); thirdTargets = (raw.thirdParty || raw.third_party || []).map((e) => String(e.target)); } catch (_) { thirdTargets = []; }
+  try { const raw = JSON.parse(fs.readFileSync(path.join(tree, 'scripts', 'publishing', 'third-party-skills.json'), 'utf8')); thirdTargets = [...(raw.thirdParty || raw.third_party || []).map((e) => String(e.target)), ...require('./bmad-variant.js').sevenTargets(raw)]; } catch (_) { thirdTargets = []; }
   // …y la capa del equipo: sus archivos y su manifiesto son del árbol, no «de más»
   // (y los temporales de un refresco de la capa cortado a mitad —sólo ARCHIVOS al lado de un destino de la capa: el refresco
   // siguiente los borra—; nada más se esconde)
@@ -2267,6 +2391,8 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   // mirar y actualizar según la política y sus ventanas
   let fetched = false;
   let teamNotice = null;
+  let justApplied = null;   // el aplicador de la versión nueva que aplicó este arranque (lo reusa el paso del aplicador)
+  let bmadChanged = false;   // el interruptor de BMAD puso o sacó carpetas en este arranque: el aplicador corre
   if (state.mode === 'developer') log(`startup: modo desarrollador (${state.tree}): no se actualiza`);
   else if (!policy.enabled) log('startup: TYCON_UPDATE=0: sin actualización');
   else if (!policy.errors.length) {
@@ -2282,6 +2408,7 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
     else {
       fetched = true;
       const u = update(ctx, state, H, { mode: policy.apply === 'auto' ? 'apply' : 'check', log, snapshot: snap, policy, teamRefresh: true, respectLimit: true });
+      if (u.bmadChanged) bmadChanged = true;
       // la capa del equipo refrescada en el lugar: su línea si no hay otra, su aviso se SUMA, y con el perfil
       // cambiado la política se relee antes de grabar el estado (si no, el arranque siguiente diría «el canal cambió»)
       if (u.team && u.team.status !== 'none' && u.team.status !== 'same') {
@@ -2306,7 +2433,7 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
         log(`startup: ${u.lines.join(' · ')}`);
         if (state.api_limited_notice !== state.api_limited_until) { state.api_limited_notice = state.api_limited_until; notice = notice || u.lines[0].replace(/^harness\.js update: /, ''); line = u.lines[0]; }
       } else if (u.status === 'new') { const text = H.availableText(state, policy, u); notice = notice || text; log(`startup: ${text}`); line = text; }
-      else if (u.status === 'applied') { line = u.lines[0]; log(`startup: ${u.lines.join(' · ')}`); if (u.dataNotice) notice = notice ? `${notice} · ${u.dataNotice}` : u.dataNotice; }
+      else if (u.status === 'applied') { justApplied = u.applier || null; line = u.lines[0]; log(`startup: ${u.lines.join(' · ')}`); if (u.dataNotice) notice = notice ? `${notice} · ${u.dataNotice}` : u.dataNotice; }
       else if (u.status === 'up_to_date' || u.status === 'older') { if (u.status === 'older') log(`startup: ${u.lines.join(' · ')}`); }
       else if (u.status === 'failed') { notice = notice || state.notice; line = u.lines[0]; log(`startup: ${u.lines.join(' · ')}`); }
       else if (u.status === 'held' || u.status === 'skipped' || convertWait) log(`startup: ${u.lines.join(' · ')}`);
@@ -2322,19 +2449,29 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
   }
   // sin permiso guardado, no hay nada que avisar: la marca se borra
   if (state.token_expired_notice && !GA.readToken({ env: ctx.env }).token) state.token_expired_notice = null;
-  // el cambio de perfil, como en un clon; y el aplicador, SIEMPRE, con el registro de lo que dejó
+  // el cambio de perfil, como en un clon; y el aplicador, con el registro de lo que dejó. Si este arranque ya aplicó una
+  // versión nueva, el aplicador de esa actualización corrió recién sobre el mismo árbol y dejó su registro: no se repite
+  // (en Windows cada vuelta cuesta minutos). Con un cambio de perfil pendiente, sí: ése tiene que correr con el perfil nuevo
   const applierTree = state.mode === 'developer' ? state.tree : own.harness;
   const sw = H.profileSwitch(ctx, state, applierTree, log);
   if (sw.notice) notice = notice || sw.notice;
-  const a = H.runApplier(ctx, applierTree, { log, snapshotDir: ((sw.snap || snap) && (sw.snap || snap).dir) || null });
-  state.last_apply = nowIso();
+  const reused = Boolean(justApplied && justApplied.ok && !sw.switching);
+  if (reused) log('startup: el aplicador ya corrió en la actualización de este arranque: no se repite');
+  // en Windows, un arranque sin nada nuevo desde el último aplicador sano tampoco lo repite (applierUnchanged)
+  const key = applierKey(ctx, state, applierTree, sw);
+  const same = reused ? null : applierUnchanged(ctx, state, { key, sw, cutNotice, force: Boolean(ctx.opts && ctx.opts.force), bmadChanged });
+  if (same) log(`startup: nada cambió desde el aplicador sano de ${state.last_apply}: el aplicador no se repite`);
+  const a = reused ? justApplied : same || H.runApplier(ctx, applierTree, { log, snapshotDir: ((sw.snap || snap) && (sw.snap || snap).dir) || null });
+  if (!reused && !same) state.last_apply = nowIso();
   let healthRed = false;
   if (!a.ok) { const text = `el aplicador falló (${a.reason}): detalle en ${S.paths(ctx.home).log}`; notice = notice || text; log(`startup: ${text}`); line = line || text; }
   else {
     const dropped = sw.switching ? H.dropForProfile(ctx, state, applierTree, a, (l) => log(`startup: ${l}`), sw.profile.value) : true;
     if (sw.switching) H.profileSwitchNotes(dropped).forEach((n) => log(`startup: ${n}`));
-    H.recordPieces(ctx, state, a.report, a.shared);
-    { const pl = typeof H.packRetiredLine === 'function' ? H.packRetiredLine(a) : null; if (pl) { log(`startup: ${pl}`); notice = notice ? `${notice} · ${pl}` : pl; } }
+    // lo que dejó el aplicador reusado ya lo anotó la actualización, y su aviso de paquetes ya viaja en `dataNotice`; el
+    // que no corrió (`same`) no dejó nada nuevo que anotar
+    if (!reused && !same) H.recordPieces(ctx, state, a.report, a.shared);
+    if (!reused && !same) { const pl = typeof H.packRetiredLine === 'function' ? H.packRetiredLine(a) : null; if (pl) { log(`startup: ${pl}`); notice = notice ? `${notice} · ${pl}` : pl; } }
     if (sw.profile && sw.profile.ok && dropped !== null) state.profile = { value: sw.profile.value, origin: sw.profile.origin };
     // la salud entera con `--force`, o si la última sana no la corrió esta versión (la juzgó el programa viejo que
     // lanzó la actualización, con su salud, que no entiende todo lo que trae ésta)
@@ -2343,9 +2480,16 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
     if (sh.line) { notice = notice ? `${notice} · ${sh.line}` : sh.line; line = line ? `${line} · ${sh.line}` : sh.line; }
     healthRed = sh.ran && !sh.ok;
   }
+  // lo que el arranque siguiente compara para saber si nada cambió: sólo tras un aplicador sano, con la salud en verde y
+  // el Node del arnés en su lugar (si no, el siguiente lo vuelve a intentar)
+  if (!same) {
+    if (a.ok && !healthRed && !(a.harnessNode && a.harnessNode.notice) && !healthDueAtStartup(state)) state.last_apply_key = key;
+    else delete state.last_apply_key;
+  }
   // el arranque corre el aplicador completo: sano, reescribió todo y cierra las copias de un corte anterior; con el
-  // aplicador en error o la salud en rojo, sus copias quedan «failed» y el aviso del corte sigue
-  const closing = !a.ok || healthRed ? { outcome: 'failed' } : { rewroteAll: true };
+  // aplicador en error o la salud en rojo, sus copias quedan «failed» y el aviso del corte sigue. El que no corrió no
+  // reescribió nada: cierra la suya sin cerrar las de un corte (con un corte abierto no se saltea)
+  const closing = !a.ok || healthRed ? { outcome: 'failed' } : same ? {} : { rewroteAll: true };
   H.finishSnapshot(ctx, sw.snap, log, closing);
   H.finishSnapshot(ctx, snap, log, closing);
   // la limpieza diferida: sólo con la salud en verde después del último cambio
@@ -2422,8 +2566,9 @@ function cmdUpdate(ctx, state, H, { log, asked = null }) {
     else { state.policy = { channel: p2.channel, apply: p2.apply, enabled: p2.enabled }; H.applyPolicy(ctx, state, p2); }
   }
   // la capa refrescada en el lugar pasa por el aplicador, como en el arranque: sin él, un revisor que la capa cambió de
-  // carpeta queda con su enlace viejo colgado hasta la sesión siguiente
-  if (u.team && u.team.status === 'refreshed') {
+  // carpeta queda con su enlace viejo colgado hasta la sesión siguiente. Lo mismo si el interruptor de BMAD puso o sacó
+  // carpetas: las nuevas de la 7 quedaban sin su enlace
+  if (needsApplier(u)) {
     const a = H.runApplier(ctx, own.harness, { log });
     state.last_apply = nowIso();
     if (!a.ok) u.lines = [...(u.lines || []), `el aplicador falló (${a.reason}): detalle en ${S.paths(ctx.home).log}`];
@@ -2445,6 +2590,24 @@ function cmdUpdate(ctx, state, H, { log, asked = null }) {
   // arnés (`tycon.site=local`), se pone al día con `stable`. Nunca cambia el código de salida de `update`
   if (u.status === 'applied' || (mode === 'dry-run' && u.status === 'new')) u.lines = [...(u.lines || []), ...sitioDePruebaLineas(own.harness, mode === 'dry-run', ctx.home)];
   return { code: u.code, lines: u.lines };
+}
+
+/**
+ * `update --check` con el candado de otro (un arranque o una puesta al día de la capa del equipo que tarda, o uno que
+ * quedó colgado): sólo mira, y el candado es para escribir. Mira la versión sobre una copia del estado y no graba nada —
+ * ni el aviso ni la falla de los arranques: eso es de quien tiene el candado—. Con un cambio de versión a medias (el
+ * diario), la política mal escrita o la actualización apagada devuelve null: lo de siempre, «otra sesión está
+ * actualizando».
+ */
+function checkWhileBusy(ctx, state, H, { log, lock }) {
+  const own = TH.ownPathsOf(ctx);
+  if (exists(own.journal) || exists(own.linkJournal)) return null;
+  const policy = H.policyOf(ctx, own.harness);
+  if (policy.errors.length || !policy.enabled) return null;
+  const look = JSON.parse(JSON.stringify(state));
+  H.applyPolicy(ctx, look, policy);
+  const u = update(ctx, look, H, { mode: 'check', log, policy, startedAt: Date.now() });
+  return { code: u.code, lines: [`harness.js: ${lock.reason || 'otra sesión está actualizando'} — miré la versión sin grabar nada`, ...(u.lines || [])] };
 }
 
 /**
@@ -2649,11 +2812,12 @@ function versionJson(state, { channel = null } = {}) {
 }
 
 module.exports = {
-  startup, cmdUpdate, cmdTeamRefresh, doctorItems, markHealth, healthDueAtStartup, startupHealth, versionLine, versionJson, FETCH_WINDOW_MS,
+  upToDateUpkeep, needsApplier, applierUnchanged,
+  startup, cmdUpdate, checkWhileBusy, cmdTeamRefresh, doctorItems, markHealth, healthDueAtStartup, startupHealth, versionLine, versionJson, FETCH_WINDOW_MS,
   MANIFEST_NAME, MAIN_REF, SYNC_REF, API_DEFAULT,
   githubRepoOf, repoOf, apiBase, client, downloadBudgetS, explainFailure, tokenExpired, EXPIRED_TOKEN_TEXT, refCommit, versionAt, resolveChannel, check, locateVersion,
   resolvePublic, numberAt, tagNumberOf, tagsByApi, tagsFor, tagCommit, pendingTag, PENDING_TAG_SAY_MS, trustedCache, fromCache, adoptTag, treeNumberOk, stampVersion,
-  download, readManifest, restoreThirdParty, swap, swapBack, repair, cleanupDeferred, isNamed, makeSource, shortPlanOf,
+  download, readManifest, restoreThirdParty, missingThirdParty, swap, swapBack, repair, cleanupDeferred, isNamed, makeSource, shortPlanOf,
   convertLayout, swapLinks, swapBackLinks, repairLinks,
   cmdInstall, update, failedNotUpToDate, rollback, auditTree, refreshTeam, refreshTeamWithNewCode,
 };

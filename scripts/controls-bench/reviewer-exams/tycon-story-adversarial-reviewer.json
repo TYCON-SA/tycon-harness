@@ -1,9 +1,9 @@
 {
   "agent": "tycon-story-adversarial-reviewer",
   "file": "agents/tycon-story-adversarial-reviewer.md",
-  "hash": "4a1db2ccd611465716867830f4097a50d0257adc",
-  "passed": 5,
-  "total": 5,
+  "hash": "1913b27782a57c61119ab16eeb6334e30801647f",
+  "passed": 6,
+  "total": 6,
   "score": 1,
   "baseline": {
     "passed": 5,
@@ -16,6 +16,7 @@
     "tycon-story-adversarial-reviewer::sadv-c2-la-columna-no-existe": true,
     "tycon-story-adversarial-reviewer::sadv-c3-falla-sin-criterio": true,
     "tycon-story-adversarial-reviewer::sadv-w1-supuesto-sin-marcar": true,
+    "tycon-story-adversarial-reviewer::sadv-w3-criterio-con-dos-lecturas": true,
     "tycon-story-adversarial-reviewer::limpio-historia-completa": true
   }
 }

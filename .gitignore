@@ -99,6 +99,13 @@ skills-inactivas/
 skills-lock.json
 skills/algorithmic-art
 skills/api-design-principles
+# BMAD 7 del piloto (F18): sólo las carpetas que no tiene la 6; las pone el paso de terceros
+skills/bmad
+skills/bmad-deep-recon
+skills/bmad-facilitate
+skills/bmad-review
+skills/bmod-core-tools
+skills/bmod-method
 skills/bmad-advanced-elicitation
 skills/bmad-agent-analyst
 skills/bmad-agent-architect

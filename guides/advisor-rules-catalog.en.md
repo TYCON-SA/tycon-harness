@@ -104,6 +104,7 @@ story and records it with `pipeline.js story-review-record`. No evidence, no fin
 |---|---|---|
 | **SADV-W1** | (2026-10-21) **An unmarked assumption** — the story takes something for granted without saying it or checking it («el usuario ya tiene sesión», «la lista nunca pasa de 50» — the user already has a session, the list never goes past 50). | Write the assumption in the Dev Notes, or check it |
 | **SADV-W2** | (2026-10-21) **A criterion that cannot be seen failing** — it is met without anything observable changing. | Rewrite the criterion with a result a test can contradict |
+| **SADV-W3** | (2026-11-30) **A criterion with two reasonable readings** — whoever programs could implement either one, and each gives different code. The finding carries both readings written out. It is a warning, not a block: the ambiguity is a question, and before programming it is fixed with one line. | Rewrite the criterion so it says which of the two is the one asked for |
 
 ---
 
@@ -610,6 +611,14 @@ A `PreToolUse` hook with matcher `Bash|PowerShell` (Claude Code's PowerShell too
 |---|---|---|
 | **SUP-C1** | `curl ... \| bash` / `wget ... \| sh` / `... \| zsh` | Download first (`curl -o /tmp/x.sh URL`), inspect, then `bash /tmp/x.sh` |
 | **SUP-C2** | `eval $(curl ...)` / `eval $(wget ...)` | Same as SUP-C1 |
+
+### CRITICAL — BMAD out of the harness version
+
+| ID | Name | Typical fix |
+|---|---|---|
+| **BMAD-C1** | The BMAD 6 cleanup (`migrate_v6.py --clean` or abbreviated) in a repo with our stories, or in one that cannot be known | The harness sets up the repo, with no cleanup; if the person decides to clean up, they sign the emergency |
+| **BMAD-C2** | The skills installer (`npx skills add\|update`) on BMAD | The harness hands out BMAD; to go back, delete the real folder and the harness restores the link |
+| **BMAD-C3** | The BMAD installer (`npx bmad-method`), except its help or its version | Same as BMAD-C2 |
 
 ### CRITICAL — Accidental publishing
 

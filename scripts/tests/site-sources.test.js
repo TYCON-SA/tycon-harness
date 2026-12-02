@@ -839,13 +839,14 @@ test('UltimaFoto_PatronConCaracteresDeExpresion_SeLeeTalCual', () => {
  * lectura del espejo y las fichas son de mentira y cuentan sus llamadas. La bajada guarda las opciones que recibió; una
  * pasada `'falla'` se cae a mitad, sin contar lo que escribió.
  */
-function fuentesConMemoria({ raiz, dataDir, pasadas, ahora, version = 'v1' }) {
+function fuentesConMemoria({ raiz, dataDir, pasadas, ahora, version = 'v1', esperaArmadoMs }) {
   const cuenta = { bajadas: [], resumir: 0, leerEspejo: 0, fichas: 0 };
   let i = 0;
   const nube = { PROVEEDORES_DE_BUZON: ['azure-blob'], bajarBuzon: async (o) => { cuenta.bajadas.push(o); const p = pasadas[Math.min(i, pasadas.length - 1)]; i += 1; if (p === 'falla') throw new Error('el hilo se quedó sin memoria'); return { codigo: 0, res: { estado: 'bajado', completo: true, sin_tiempo: 0, ...p } }; } };
   const v = validarConfiguracion(H.envBase({ SITE_MAILBOX_SAS: H.sas() }));
   const f = crearFuentes({
     cfg: { ...v.cfg, operationsRepo: path.join(raiz, 'ops.git'), dataDir }, dataDir, log: () => {}, nubes: [nube], ahora, version,
+    ...(Number.isFinite(esperaArmadoMs) ? { esperaArmadoMs } : {}),
     resumir: async () => { cuenta.resumir += 1; return { resumidas: 0, fallidas: 0 }; },
     leerEspejo: async () => { cuenta.leerEspejo += 1; return { corridas: { estado: 'medido', codigo: null, fecha: null, lista: [{ maquina: 'maq-a', carpeta: 'maq-a', inicio: '2026-10-15T10:00:00Z', producto: 'p' }] }, informados: { maquinas: {}, uniones: { schema: 1, carpetas: {}, regeneradas: {} } } }; },
     calcularFichasEn: async () => { cuenta.fichas += 1; return { lista: [], ocultas: 0 }; },
@@ -1198,4 +1199,328 @@ test('A270 Corridas_GuardanCuandoSeLeyo_YLaPasadaFallidaNoLoCambia — el moment
     assert.strictEqual(m.corridas.leido, T0, 'con el momento de esa lectura, no el de ahora');
     assert.ok(m.generado > T0, 'el modelo sí se armó de nuevo');
   } finally { fs.rmSync(dataDir, { recursive: true, force: true }); fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+// La pasada salteada: con el armado de Ejecuciones en curso, la bajada no corre y se sirve la lectura anterior.
+// 🔴 Falla con: esa lectura con el momento de ahora (o sin el suyo), y la ficha de máquinas diciendo «leído <ahora>».
+test('Corridas_PasadaSalteadaPorElArmado_ConservaCuandoSeLeyo — la lectura anterior, con su momento', async () => {
+  const raiz = tmp('site-a270b-repo-');
+  const dataDir = tmp('site-a270b-');
+  try {
+    repoConHilos(raiz);
+    let t = T0;
+    let arma = false;
+    const { f, cuenta } = fuentesConMemoria({ raiz, dataDir, pasadas: [{ bajados: 3 }], ahora: () => t, esperaArmadoMs: 30 });
+    f.alArmar(() => arma);
+    await f.refrescar();
+    assert.strictEqual(f.modelo().corridas.leido, T0, 'la lectura buena guarda su momento');
+    arma = true;
+    t = T0 + 30 * HORA;
+    await f.refrescar();
+    assert.strictEqual(cuenta.bajadas.length, 1, 'con el armado en curso, la pasada no baja');
+    const m = f.modelo();
+    assert.strictEqual(m.corridas.estado, 'medido', 'se sirve la lectura anterior');
+    assert.strictEqual(m.corridas.leido, T0, 'con el momento de esa lectura, no el de ahora');
+    assert.ok(m.generado > T0, 'el modelo sí se armó de nuevo');
+  } finally { fs.rmSync(dataDir, { recursive: true, force: true }); fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+// ── A299: la huella de una oficina nueva no espera a que el sitio se ponga al día con el buzón ───────────────────────
+// Una máquina que pide el alta sube su huella al buzón, y el botón Aprobar aparece cuando el sitio la lee. La lectura de
+// cada minuto (T9 a T14) no corre mientras hay una bajada entera en curso, porque las dos escriben el mismo espejo. Con el
+// sitio poniéndose al día (después de un reinicio, o con mucho por bajar), hay una bajada en curso casi siempre: la huella
+// iba en la última fase, detrás de todas las corridas, y la pasada a medias no relee las huellas. Esperaba a que el buzón
+// terminara de bajar entero. Ahora las huellas bajan primero, y una pasada que las bajó enteras las relee al terminar.
+const B = require(path.join(H.SITE, '..', 'metrics', 'download-runs.js'));
+const SL = require(path.join(H.SITE, '..', 'tools', 'office', 'site-link.js'));
+const crypto = require('crypto');
+const A299_MAQ_VIEJA = 'maq-a-0a1b2c3d';
+const A299_MAQ_NUEVA = 'maq-z-0a1b2c3d';
+
+function a299Carpeta(t, p = 'huella-espera-') {
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), p));
+  t.after(() => fs.rmSync(d, { recursive: true, force: true }));
+  return d;
+}
+
+/** Una huella de oficina como la sube una máquina: el nombre, el campo y la clave coinciden. */
+function a299Huella(t) {
+  const k = SL.ensureKey(a299Carpeta(t, 'clave-'));
+  return { fingerprint: k.fingerprint, cuerpo: Buffer.from(JSON.stringify({ fingerprint: k.fingerprint, publicKey: k.publicKey })) };
+}
+
+/** Un almacén falso cuyas lecturas tardan `demoraMs`; `fallan` contesta 500. Anota lo que se pide, en orden. */
+function a299Almacen(archivos, { demoraMs = 0, fallan = new Set() } = {}) {
+  const pedidos = [];
+  const md5 = (c) => crypto.createHash('md5').update(c).digest('base64');
+  const lista = Object.entries(archivos).map(([nombre, c]) => ({ nombre, largo: c.length, md5: md5(c), etag: 'x', creado: T0, modificado: T0 }));
+  return {
+    pedidos,
+    destino: 'falso/buzon',
+    listar: async () => ({ blobs: lista }),
+    leer: async (nombre) => {
+      pedidos.push(nombre);
+      if (demoraMs) await new Promise((r) => setTimeout(r, demoraMs));
+      if (fallan.has(nombre)) return { status: 500, cuerpo: Buffer.alloc(0), cabeceras: {} };
+      return { status: 200, cuerpo: archivos[nombre], cabeceras: {} };
+    },
+  };
+}
+
+/** Un buzón de un sitio que se pone al día: muchas corridas de una máquina vieja y la huella de una nueva. */
+function a299Buzon(h, corridas = 40) {
+  const archivos = {};
+  for (let i = 0; i < corridas; i += 1) archivos[`${A299_MAQ_VIEJA}/1.${i}-2026-10-15T1010.json`] = Buffer.from(JSON.stringify({ story: `1.${i}` }));
+  archivos[`${A299_MAQ_NUEVA}/office-keys/${h.fingerprint}.json`] = h.cuerpo;
+  return archivos;
+}
+
+// 🔴 Falla con: la huella en la última fase, ordenada detrás de las corridas: una pasada que corta por tiempo no la baja,
+//    y la máquina espera a que el sitio termine de bajar el buzón entero.
+test('A299a Bajada_LasHuellasVanPrimero_UnaPasadaQueCortaPorTiempoLaTrae', async (t) => {
+  const h = a299Huella(t);
+  const a = a299Almacen(a299Buzon(h), { demoraMs: 40 });
+  const dir = path.join(a299Carpeta(t), 'buzon');
+  const { res } = await B.bajar({ almacen: a, dir, budgetMs: 150, concurrencia: 2, log: () => {} });
+  assert.ok(res.sin_tiempo > 0, `la pasada tiene que cortar por tiempo para medir el caso (sin_tiempo ${res.sin_tiempo})`);
+  assert.ok(fs.existsSync(path.join(dir, A299_MAQ_NUEVA, 'office-keys', `${h.fingerprint}.json`)), `la huella no bajó; se pidió: ${a.pedidos.slice(0, 5).join(', ')}…`);
+  assert.strictEqual(a.pedidos[0], `${A299_MAQ_NUEVA}/office-keys/${h.fingerprint}.json`, 'la huella es lo primero que se pide');
+  assert.strictEqual(res.huellas_enteras, true, 'las huellas bajaron enteras aunque la pasada cortó');
+});
+
+// 🔴 Falla con: una pasada que no pudo bajar una huella dice que las bajó enteras, y el sitio soltaría una clave cuya
+//    huella sigue en el buzón.
+test('A299b Bajada_UnaHuellaQueNoBaja_LasHuellasNoEstanEnteras', async (t) => {
+  const h = a299Huella(t);
+  const nombre = `${A299_MAQ_NUEVA}/office-keys/${h.fingerprint}.json`;
+  const dir = path.join(a299Carpeta(t), 'buzon');
+  const mal = await B.bajar({ almacen: a299Almacen(a299Buzon(h, 3), { fallan: new Set([nombre]) }), dir, budgetMs: 20000, log: () => {} });
+  assert.strictEqual(mal.res.huellas_enteras, false, JSON.stringify(mal.res.no_bajados));
+  // y una que corta por tiempo antes de terminar las huellas, tampoco
+  const otra = a299Huella(t);
+  const archivos = a299Buzon(h, 0);
+  archivos[`${A299_MAQ_VIEJA}/office-keys/${otra.fingerprint}.json`] = otra.cuerpo;
+  const corta = await B.bajar({ almacen: a299Almacen(archivos, { demoraMs: 60 }), dir: path.join(a299Carpeta(t), 'buzon'), budgetMs: 30, concurrencia: 1, log: () => {} });
+  assert.ok(corta.res.sin_tiempo > 0, `tiene que cortar en las huellas (sin_tiempo ${corta.res.sin_tiempo})`);
+  assert.strictEqual(corta.res.huellas_enteras, false);
+  // la pasada entera sí las da enteras
+  const bien = await B.bajar({ almacen: a299Almacen(a299Buzon(h, 3)), dir: path.join(a299Carpeta(t), 'buzon'), budgetMs: 20000, log: () => {} });
+  assert.strictEqual(bien.res.huellas_enteras, true);
+});
+
+// 🔴 Falla con: con el sitio poniéndose al día, la huella ya bajada al espejo no se ve hasta el próximo rearmado (cada
+//    5 minutos) o hasta la pasada entera; la lectura de cada minuto tampoco corre, porque siempre hay una bajada en curso.
+test('A299c Sitio_PoniendoseAlDia_LaHuellaBajadaSeVeAlTerminarLaPasada', async (t) => {
+  const h = a299Huella(t);
+  let pasada = 0;
+  // la nube falsa: cada pasada corta por tiempo y avanza; la segunda trae la huella al espejo
+  const nube = {
+    PROVEEDORES_DE_BUZON: ['azure-blob'],
+    bajarBuzon: async (o) => {
+      pasada += 1;
+      if (pasada === 2) {
+        fs.mkdirSync(path.join(o.dir, A299_MAQ_NUEVA, 'office-keys'), { recursive: true });
+        fs.writeFileSync(path.join(o.dir, A299_MAQ_NUEVA, 'office-keys', `${h.fingerprint}.json`), h.cuerpo);
+      }
+      return { codigo: 0, res: { estado: 'bajado', completo: false, sin_tiempo: 40, bajados: 5, registros_enteros: true, volcados_enteros: true, huellas_enteras: pasada >= 2 } };
+    },
+  };
+  const leerEspejo = async () => ({ corridas: { estado: 'medido', corridas: [] }, informados: { maquinas: {}, uniones: { schema: 1, carpetas: {}, regeneradas: {} } }, huellas: { medido: true, carpetas: {} } });
+  let ahora = T0;
+  const raiz = a299Carpeta(t, 'site-a299-repo-');
+  const v = validarConfiguracion(H.envBase({ SITE_MAILBOX_SAS: H.sas() }));
+  repoConArchivos(raiz, 'ops.git', H.archivosDeOperaciones({ config: { version: 1, owners: { default: 'lead@acme.example' }, site: { maintainers: ['lead@acme.example'], mailbox: { provider: 'azure-blob', account: 'acmeruns', container: 'runs' } } } }), path.join(raiz, 'trabajo'));
+  const f = crearFuentes({ cfg: { ...v.cfg, operationsRepo: path.join(raiz, 'ops.git') }, dataDir: a299Carpeta(t, 'site-a299-'), log: () => {}, nubes: [nube], leerEspejo, ahora: () => ahora });
+  await f.refrescar();
+  assert.ok(!f.huellas().carpetas[A299_MAQ_NUEVA], 'antes de bajar no está');
+  ahora += 10000;
+  await f.refrescar();
+  assert.strictEqual(f.buzonEstado().siguiendo, true, 'el sitio sigue poniéndose al día');
+  const vista = f.huellas().carpetas[A299_MAQ_NUEVA];
+  assert.ok(vista && vista.huellas.includes(h.fingerprint), 'la huella bajada se ve al terminar la pasada, sin esperar el rearmado de 5 minutos');
+});
+
+// ── los productos de las fuentes de la noche (`source` en repos.json) ───────────────────────────────────────────────
+// Historia 1.7: una entrada de repos.json con `source` (la plataforma y la dirección del repo según su conector) es un
+// producto como uno de `ado` o `github`; su proyecto es el id entero del repo. Las plataformas se nombran por lo que
+// declara el conector: estas pruebas usan la de las fuentes de GitLab.
+const FUENTE = 'gitlab';
+/** Un clon de operaciones en disco, con las entradas de repos.json que se pasan y los archivos extra. */
+function clonConFuentes(raiz, repos, extra = {}) {
+  const clon = path.join(raiz, 'operaciones');
+  const escribir = (rel, c) => { fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true }); fs.writeFileSync(path.join(clon, rel), typeof c === 'string' ? c : JSON.stringify(c)); };
+  for (const [rel, c] of Object.entries(H.archivosDeOperaciones())) escribir(rel, c);
+  escribir('scripts/nightly/dependencies/repos.json', { repos });
+  for (const [rel, c] of Object.entries(extra)) escribir(rel, c);
+  return clon;
+}
+const FUENTE_WEB = { producto: 'Tienda', ruta: 'Equipo/Web', source: { platform: FUENTE, namespace: 'grupo/sub', repo: 'web' }, activo: true };
+const views = require(path.join(H.SITE, 'views.js'));
+
+test('T1 Productos_EntradaSourceGitlab @story-1.7 @ac-1 — una entrada `source` es un producto con el id entero de su repo', () => {
+  const raiz = tmp('site-17-t1-');
+  try {
+    const clon = clonConFuentes(raiz, [{ producto: 'Producto X', ruta: 'X/repo', ado: 'Proyecto X/Repo X', activo: true }, FUENTE_WEB]);
+    const registro = [];
+    const m = sources.construirDesdeClon(clon, { ahora: T0, log: (l) => registro.push(l) });
+    const p = m.productos.find((x) => x.producto === 'Tienda');
+    assert.ok(p, `el producto de la fuente está: ${JSON.stringify(m.productos)}`);
+    assert.deepStrictEqual(p.proyectos, ['grupo/sub/web'], 'el proyecto es la ruta entera, con sus subgrupos');
+    assert.deepStrictEqual(p.rutas, ['Equipo/Web']);
+    assert.deepStrictEqual(m.productos.find((x) => x.producto === 'Producto X').proyectos, ['Proyecto X'], 'la de Azure, igual que hoy');
+    assert.ok(!registro.some((l) => /Tienda/.test(l)), `el registro no dice nada de ese producto: ${registro.join(' | ')}`);
+    // leerRepos (dónde trabaja cada persona) también la trae
+    assert.ok(sources.leerRepos(clon).repos.some((r) => r.producto === 'Tienda' && r.ruta === 'Equipo/Web'));
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+test('T3 Foto_GitlabLegibleEnSitio @story-1.7 @ac-2 — la foto de un repo de fuente se lee y queda bajo su producto', () => {
+  const raiz = tmp('site-17-t3-');
+  try {
+    const clon = clonConFuentes(raiz, [FUENTE_WEB], {
+      [`.dashboard/proyectos/${FUENTE}--grupo-sub-web--1a2b3c4d.json`]: { v: 1, generated_at: `${HOY}T05:00:00Z`, proyecto: 'grupo/sub/web', repo: 'web', stories: [{ grupo: 'en_curso', canonico: 'in-progress', dias_en_estado: 1 }], epicas: [], cobertura: {} },
+      // la noche midió la fuente (sin su fila, el repo queda no medido: T8)
+      [`.dashboard/nightly-sources-${HOY}.json`]: { fecha: HOY, fuentes: [{ fuente: `${FUENTE}:grupo`, platform: FUENTE, estado: 'medida', repos: 1, faltan: [], fallidos: [] }] },
+    });
+    const m = sources.construirDesdeClon(clon, { ahora: T0, log: () => {} });
+    assert.strictEqual(m.proyectos.ilegibles, 0, 'no cuenta como ilegible');
+    assert.ok(m.proyectos.lista.some((f) => f.proyecto === 'grupo/sub/web' && f.repo === 'web'));
+    const fila = views.filasProyectos(m).filas.find((f) => f.producto === 'Tienda');
+    assert.strictEqual(fila.medido, true, `la fila del producto está medida: ${JSON.stringify(fila)}`);
+    assert.strictEqual(fila.en_curso, 1);
+    // pase adversarial: la foto lleva el id con las mayúsculas que devuelve la plataforma, y repos.json puede escribirlo
+    // en minúsculas (la noche ya los compara sin distinguirlas): cruzan igual
+    fs.rmSync(path.join(raiz, 'operaciones'), { recursive: true, force: true });
+    const mayus = clonConFuentes(raiz, [FUENTE_WEB], {
+      [`.dashboard/proyectos/${FUENTE}--grupo-sub-web--1a2b3c4d.json`]: { v: 1, generated_at: `${HOY}T05:00:00Z`, proyecto: 'Grupo/Sub/web', repo: 'web', stories: [{ grupo: 'en_curso', canonico: 'in-progress', dias_en_estado: 1 }], epicas: [], cobertura: {} },
+      [`.dashboard/nightly-sources-${HOY}.json`]: { fecha: HOY, fuentes: [{ fuente: `${FUENTE}:grupo`, platform: FUENTE, estado: 'medida', repos: 1, faltan: [], fallidos: [] }] },
+    });
+    const filaMayus = views.filasProyectos(sources.construirDesdeClon(mayus, { ahora: T0, log: () => {} })).filas.find((f) => f.producto === 'Tienda');
+    assert.strictEqual(filaMayus.medido, true, `con otras mayúsculas, la foto cruza: ${JSON.stringify(filaMayus)}`);
+    assert.strictEqual(filaMayus.en_curso, 1);
+    // pase adversarial: un id con muchos subgrupos pasa de 120 caracteres; el producto y la foto lo guardan igual de largo
+    fs.rmSync(path.join(raiz, 'operaciones'), { recursive: true, force: true });
+    const ns = Array.from({ length: 9 }, (_, i) => `subgrupo-numero-${i}`).join('/');
+    const largo = `${ns}/web`;
+    assert.ok(largo.length > 120, `el id de la prueba pasa de 120 (${largo.length})`);
+    const clonLargo = clonConFuentes(raiz, [{ producto: 'Larga', ruta: 'Equipo/Larga', source: { platform: FUENTE, namespace: ns, repo: 'web' }, activo: true }], {
+      [`.dashboard/proyectos/${FUENTE}--largo--1a2b3c4d.json`]: { v: 1, generated_at: `${HOY}T05:00:00Z`, proyecto: largo, repo: 'web', stories: [{ grupo: 'en_curso', canonico: 'in-progress', dias_en_estado: 1 }], epicas: [], cobertura: {} },
+      [`.dashboard/nightly-sources-${HOY}.json`]: { fecha: HOY, fuentes: [{ fuente: `${FUENTE}:subgrupo-numero-0`, platform: FUENTE, estado: 'medida', repos: 1, faltan: [], fallidos: [] }] },
+    });
+    const filaLarga = views.filasProyectos(sources.construirDesdeClon(clonLargo, { ahora: T0, log: () => {} })).filas.find((f) => f.producto === 'Larga');
+    assert.strictEqual(filaLarga.medido, true, `un id largo cruza con su foto: ${JSON.stringify(filaLarga)}`);
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+test('T8 Productos_FuenteNoMedida @story-1.7 @ac-7 — una fuente no medida deja sus productos en «no medido», con el motivo', () => {
+  const raiz = tmp('site-17-t8-');
+  const foto = (proyecto, repo) => ({ v: 1, generated_at: `${HOY}T05:00:00Z`, proyecto, repo, stories: [], epicas: [], cobertura: {} });
+  const API = { producto: 'Api', ruta: 'Equipo/Api', source: { platform: FUENTE, namespace: 'grupo/sub', repo: 'api' }, activo: true };
+  try {
+    // no_medida: todos los productos de la fuente, aunque haya una foto
+    const nm = clonConFuentes(raiz, [FUENTE_WEB, API], {
+      [`.dashboard/proyectos/${FUENTE}--grupo-sub-web--1a2b3c4d.json`]: foto('grupo/sub/web', 'web'),
+      [`.dashboard/nightly-sources-${HOY}.json`]: { fecha: HOY, generado: `${HOY}T04:00:00Z`, fuentes: [{ fuente: `${FUENTE}:grupo`, platform: FUENTE, estado: 'no_medida', motivo: 'rechazado', detalle: 'el servidor rechazó la credencial (401)', repos: 0, faltan: [], fallidos: [] }] },
+    });
+    let m = sources.construirDesdeClon(nm, { ahora: T0, log: () => {} });
+    for (const n of ['Tienda', 'Api']) {
+      const p = m.productos.find((x) => x.producto === n);
+      assert.deepStrictEqual(p.fuente_no_medida, [{ proyecto: p.proyectos[0], motivo: 'rechazado' }], `${n}: marcado con el código del motivo, sin el texto de la plataforma`);
+      const fila = views.filasProyectos(m).filas.find((f) => f.producto === n);
+      assert.strictEqual(fila.medido, false, `${n}: no medido`);
+      assert.match(fila.motivo, /no medido/i);
+      assert.match(fila.motivo, /credencial/i, `${n}: con el motivo: ${fila.motivo}`);
+    }
+    // en_parte: sólo el repo que figura en faltan o fallidos
+    fs.rmSync(path.join(raiz, 'operaciones'), { recursive: true, force: true });
+    const ep = clonConFuentes(raiz, [FUENTE_WEB, API], {
+      [`.dashboard/proyectos/${FUENTE}--grupo-sub-web--1a2b3c4d.json`]: foto('grupo/sub/web', 'web'),
+      [`.dashboard/nightly-sources-${HOY}.json`]: { fecha: HOY, generado: `${HOY}T04:00:00Z`, fuentes: [{ fuente: `${FUENTE}:grupo`, platform: FUENTE, estado: 'en_parte', motivo: 'no_encontrado', detalle: '1 repo(s) sin clonar', repos: 1, faltan: [], fallidos: [{ id: 'grupo/sub/api', motivo: 'no_encontrado', detalle: 'x' }] }] },
+    });
+    m = sources.construirDesdeClon(ep, { ahora: T0, log: () => {} });
+    assert.strictEqual(m.productos.find((x) => x.producto === 'Tienda').fuente_no_medida, undefined, 'el medido no se marca');
+    assert.deepStrictEqual(m.productos.find((x) => x.producto === 'Api').fuente_no_medida, [{ proyecto: 'grupo/sub/api', motivo: 'no_encontrado' }]);
+    const filas = views.filasProyectos(m).filas;
+    assert.strictEqual(filas.find((f) => f.producto === 'Tienda').medido, true);
+    const api = filas.find((f) => f.producto === 'Api');
+    assert.strictEqual(api.medido, false);
+    assert.match(api.motivo, /no medido/i);
+    // la fila de una fuente medida no marca a sus productos
+    fs.rmSync(path.join(raiz, 'operaciones'), { recursive: true, force: true });
+    const medida = clonConFuentes(raiz, [FUENTE_WEB], {
+      [`.dashboard/nightly-sources-${HOY}.json`]: { fecha: HOY, fuentes: [{ fuente: `${FUENTE}:grupo`, platform: FUENTE, estado: 'medida', repos: 1, faltan: [], fallidos: [] }] },
+    });
+    assert.strictEqual(sources.construirDesdeClon(medida, { ahora: T0, log: () => {} }).productos[0].fuente_no_medida, undefined);
+    // pase adversarial: dos fuentes que se solapan (el grupo y su subgrupo). La del subgrupo no pudo clonar el repo y la
+    // del grupo lo trajo esa misma noche: medido. Si ninguna lo trajo, manda la del grupo más largo
+    fs.rmSync(path.join(raiz, 'operaciones'), { recursive: true, force: true });
+    const solapadas = (padre) => clonConFuentes(raiz, [FUENTE_WEB], {
+      [`.dashboard/nightly-sources-${HOY}.json`]: { fecha: HOY, fuentes: [
+        { fuente: `${FUENTE}:grupo/sub`, platform: FUENTE, estado: 'en_parte', motivo: 'red', repos: 0, faltan: [], fallidos: [{ id: 'grupo/sub/web', motivo: 'red' }] },
+        padre,
+      ] },
+    });
+    assert.strictEqual(sources.construirDesdeClon(solapadas({ fuente: `${FUENTE}:grupo`, platform: FUENTE, estado: 'medida', repos: 3, faltan: [], fallidos: [] }), { ahora: T0, log: () => {} }).productos[0].fuente_no_medida, undefined, 'la del grupo lo trajo: medido');
+    fs.rmSync(path.join(raiz, 'operaciones'), { recursive: true, force: true });
+    assert.deepStrictEqual(sources.construirDesdeClon(solapadas({ fuente: `${FUENTE}:grupo`, platform: FUENTE, estado: 'no_medida', motivo: 'rechazado', repos: 0, faltan: [], fallidos: [] }), { ahora: T0, log: () => {} }).productos[0].fuente_no_medida, [{ proyecto: 'grupo/sub/web', motivo: 'red' }], 'ninguna lo trajo: el motivo de la del subgrupo');
+    // pase adversarial: el mismo repo declarado dos veces en un producto se nombra una vez
+    fs.rmSync(path.join(raiz, 'operaciones'), { recursive: true, force: true });
+    const doble = clonConFuentes(raiz, [FUENTE_WEB, { ...FUENTE_WEB, ruta: 'Equipo/Web2' }], {
+      [`.dashboard/nightly-sources-${HOY}.json`]: { fecha: HOY, fuentes: [{ fuente: `${FUENTE}:grupo`, platform: FUENTE, estado: 'no_medida', motivo: 'red', repos: 0, faltan: [], fallidos: [] }] },
+    });
+    assert.deepStrictEqual(sources.construirDesdeClon(doble, { ahora: T0, log: () => {} }).productos[0].fuente_no_medida, [{ proyecto: 'grupo/sub/web', motivo: 'red' }], 'declarado dos veces: una sola marca');
+    // 🔴 sin fila no es «medido»: una fuente que la noche no nombra (otro grupo en el archivo), o un archivo que no está,
+    //    deja al producto no medido; la ausencia del archivo se nombra en el registro
+    fs.rmSync(path.join(raiz, 'operaciones'), { recursive: true, force: true });
+    const otro = clonConFuentes(raiz, [FUENTE_WEB], {
+      [`.dashboard/nightly-sources-${HOY}.json`]: { fecha: HOY, fuentes: [{ fuente: `${FUENTE}:otro`, platform: FUENTE, estado: 'no_medida', motivo: 'red', repos: 0, faltan: [], fallidos: [] }] },
+    });
+    assert.deepStrictEqual(sources.construirDesdeClon(otro, { ahora: T0, log: () => {} }).productos[0].fuente_no_medida, [{ proyecto: 'grupo/sub/web', motivo: 'no_medido' }], 'sin fila de su fuente: no medido');
+    fs.rmSync(path.join(raiz, 'operaciones'), { recursive: true, force: true });
+    const sinArchivo = clonConFuentes(raiz, [FUENTE_WEB], {
+      [`.dashboard/proyectos/${FUENTE}--grupo-sub-web--1a2b3c4d.json`]: foto('grupo/sub/web', 'web'),
+    });
+    const lineas = [];
+    m = sources.construirDesdeClon(sinArchivo, { ahora: T0, log: (l) => lineas.push(l) });
+    assert.deepStrictEqual(m.productos[0].fuente_no_medida, [{ proyecto: 'grupo/sub/web', motivo: 'no_medido' }], 'sin el archivo de las fuentes: no medido, aunque haya una foto');
+    const fila = views.filasProyectos(m).filas.find((f) => f.producto === 'Tienda');
+    assert.strictEqual(fila.medido, false, `sin el archivo de las fuentes la fila no está medida: ${JSON.stringify(fila)}`);
+    assert.ok(lineas.some((l) => /nightly-sources/.test(l)), `la ausencia del archivo se nombra en el registro: ${JSON.stringify(lineas)}`);
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+test('T9 Source_MalFormada @story-1.7 @ac-8 — una entrada `source` sin repo o sin conector se descarta con su motivo', () => {
+  const raiz = tmp('site-17-t9-');
+  try {
+    const clon = clonConFuentes(raiz, [
+      FUENTE_WEB,
+      { producto: 'SinNamespace', ruta: 'Equipo/A', source: { platform: FUENTE, repo: 'a' }, activo: true },
+      { producto: 'SinConector', ruta: 'Equipo/B', source: { platform: 'plataforma-que-no-existe', namespace: 'g', repo: 'b' }, activo: true },
+    ]);
+    const registro = [];
+    const m = sources.construirDesdeClon(clon, { ahora: T0, log: (l) => registro.push(l) });
+    assert.deepStrictEqual(m.productos.map((p) => p.producto), ['Tienda'], 'el resto se muestra igual');
+    assert.ok(registro.some((l) => /SinNamespace/.test(l) && /namespace/.test(l)), `el motivo de la que no tiene namespace: ${registro.join(' | ')}`);
+    assert.ok(registro.some((l) => /SinConector/.test(l) && /plataforma-que-no-existe/.test(l)), `el motivo de la que no tiene conector: ${registro.join(' | ')}`);
+    assert.strictEqual(m.productosFuente.estado, 'medido', 'repos.json se leyó');
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+test('T16 Sitio_PedidosMedidaEnParte @story-1.7 @ac-9 — la foto de pedidos abiertos con repos sin medir muestra los medidos y nombra los otros', () => {
+  const raiz = tmp('site-17-t16-');
+  try {
+    const clon = clonConFuentes(raiz, [FUENTE_WEB], {
+      [`.dashboard/open-prs/open-prs-${HOY}.json`]: { v: 1, fecha: HOY, estado: 'medido', motivo: null,
+        prs: [{ numero: 7, proyecto: 'grupo/sub', repo: 'web', dias: 3, autor: 'ana', enlace: 'https://example.test/grupo/sub/web/-/merge_requests/7' }],
+        proyectos_no_medidos: [{ proyecto: 'grupo/sub/api', motivo: 'grupo/sub/api: rechazado — el servidor rechazó la credencial' }] },
+    });
+    const m = sources.construirDesdeClon(clon, { ahora: T0, log: () => {} });
+    assert.strictEqual(m.prs.estado, 'medido');
+    assert.deepStrictEqual(m.prs.lista.map((p) => p.numero), [7], 'los pedidos del repo medido');
+    assert.deepStrictEqual(m.prs.sin_medir, ['grupo/sub/api'], 'el no medido, sólo por su nombre');
+    const d = views.inicioDev(m, { ahora: T0 });
+    assert.deepStrictEqual(d.prs.sin_medir, ['grupo/sub/api']);
+    const filas = views.filasInicioMantenedor(m, { ahora: T0 });
+    assert.ok(filas.some((f) => f.clave === 'prs_sin_medir' && f.estado === 'no_medido' && /grupo\/sub\/api/.test(f.motivo)), `Inicio lo dice: ${JSON.stringify(filas.filter((f) => /prs/.test(f.clave)))}`);
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
 });

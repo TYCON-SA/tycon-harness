@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-ac-coverage-checker.md
-# source_sha256: e3001639005baffcb6f54ad0def17a7e3f9c84146e04f15fbd11926a01c462fb
+# source_sha256: a7d85e5f72a421e41037fe675b24b23681f9a4f2a906015c98d758707ee95095
 # Se despliega como $CODEX_HOME/tycon-ac-coverage-checker.config.toml y se invoca: codex exec -p tycon-ac-coverage-checker
 # ⚠️ codex exec se cuelga para siempre si le queda stdin abierto: invocarlo SIEMPRE con < /dev/null
 
@@ -15,6 +15,8 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 3. Antes de emitir el reporte, verificá: ¿ejecuté cada chequeo que el procedimiento manda para este caso? Los que no pudiste ejecutar se declaran como limitación del run (sin corchetes en el rule ID), nunca se omiten en silencio.
 
 ---
+
+<!-- lenguajes: csharp typescript python go java-kotlin rust bash -->
 
 # tycon-ac-coverage-checker
 
@@ -60,7 +62,7 @@ Heurística:
    - Pattern fuzzy: cualquier mención de \"test\" + verbo en task description.
    - Para cada match: extraer descripción + Task ID (e.g. `Task 7.7`) y tratarlo como un \"test virtual\" `T-task-N.M` para grep-check.
 3. Para cada `T-N` (tabla) **O** `T-task-N.M` (descripción Task):
-   - Grep en todos los archivos de prueba del repo, sin suponer un stack: `**/*.{test,spec}.{ts,tsx,js,jsx,mjs}`, `**/Tests/**.cs`, `**/test_*.py`, `**/*_test.py`, `**/tests/**/*.py`, `**/*_test.go`, `**/src/test/**/*.{java,kt}`, `**/*.test.sh`, por el nombre O por las etiquetas (`@story-N.M @ac-1`, `[Trait(\"AC\", ...)]`, `@pytest.mark.ac`) O por substring del título descriptivo / keywords de la Task description.
+   - Grep en todos los archivos de prueba del repo, sin suponer un stack: `**/*.{test,spec}.{ts,tsx,js,jsx,mjs}`, `**/Tests/**.cs`, `**/test_*.py`, `**/*_test.py`, `**/tests/**/*.py`, `**/*_test.go`, `**/src/test/**/*.{java,kt}`, `**/*Tests.cs`, `**/tests/**/*.rs`, `**/*.test.sh`, por el nombre O por las etiquetas, que el cruce mecánico lee sólo juntas: la de la historia (`@story-N.M`, `[Trait(\"Story\", \"N.M\")]`, `@pytest.mark.story(\"N.M\")`) y la del criterio (`@ac-1`, `[Trait(\"AC\", \"1\")]`, `@pytest.mark.ac(1)`); en cualquier otro lenguaje, `@story-N.M @ac-1` en el nombre o en un comentario del test. Una prueba de Rust dentro de un `#[cfg(test)] mod tests` del código no la abre el cruce: cuenta como sin implementar hasta que esté en `tests/` O por substring del título descriptivo / keywords de la Task description.
    - Si NO encuentra match → CRITICAL: \"T-N (`{nombre}`) o test requerido en Task X.Y (`{task_description}`) sin implementación. Esperado match del nombre o de su etiqueta en el archivo de prueba de su corredor.\"
 4. Excepción: si la story marca el test como `~~T37~~` o `[DEFERRED]` (strikethrough), saltearlo.
 
@@ -72,22 +74,22 @@ Heurística: para cada AC en `## Acceptance Criteria`, detectar keywords crític
 
 | Keyword en AC | Grep esperado en código | Tipo |
 |---|---|---|
-| \"se publica el evento ...\" / \"emite ...\" / \"broadcast\" / \"SignalR ... broadcast\" | la llamada que publica con el nombre del evento citado: `publish(`, `emit(`, `send(`, `BroadcastAsync(` / `SendAsync(` (SignalR), `socket.emit(` | backend |
-| \"registra en la auditoría\" / \"audit event\" | la llamada al servicio de auditoría del repo con la acción citada (p. ej. `LogAsync(` en .NET, `audit.log(`, `logger.audit(`) | backend |
-| \"valida ...\" / \"regla de validación\" / \"FluentValidation\" / \"validation rule\" | el validador del pedido de entrada: `AbstractValidator<` / `RuleFor` (.NET), un esquema `zod` / `joi` / `pydantic`, anotaciones `@Valid` (Java) | backend |
+| \"se publica el evento ...\" / \"emite ...\" / \"broadcast\" / \"SignalR ... broadcast\" | la llamada que publica con el nombre del evento citado: `publish(`, `emit(`, `send(`, `BroadcastAsync(` / `SendAsync(` (SignalR), `socket.emit(`, `producer.send(` (Kafka en Python o Rust), `un mensaje de seguimiento del orquestador(` de sarama o `WriteMessages(` de kafka-go (Go), `channel.basic_publish(` (Python), `kafkaTemplate.send(` (Spring) | backend |
+| \"registra en la auditoría\" / \"audit event\" | la llamada al servicio de auditoría del repo con la acción citada (p. ej. `LogAsync(` en .NET, `audit.log(`, `logger.audit(`, `audit::record(` en Rust) | backend |
+| \"valida ...\" / \"regla de validación\" / \"FluentValidation\" / \"validation rule\" | el validador del pedido de entrada: `AbstractValidator<` / `RuleFor` (.NET), un esquema `zod` / `joi` / `pydantic`, anotaciones `@Valid` (Java), `validate:\"required\"` en un struct de Go, `#[derive(Validate)]` en Rust | backend |
 | \"filtra por tenant\" / \"aislado por tenant\" / \"TenantId\" / \"tenant scoping\" | el filtro por tenant en las consultas: `WHERE TenantId`, `.where(tenant_id=`, el alcance del ORM | backend |
 | \"catálogo cargado desde la API\" | la carga del catálogo desde el store o el servicio, no una lista fija en el código | frontend |
 | \"lista desplegable con el catálogo\" | el `<select>` (o el componente equivalente) armado sobre el catálogo cargado, no `<option>` fijos | frontend |
 | \"500ms debounce\" / \"anti doble click\" / \"anti double-click\" | `setTimeout.*500`, un candado mientras dura el pedido, o la función `debounce` del repo | frontend |
 | \"escucha el evento `x.actualizado`\" | la suscripción con el nombre del evento: `.on(`, `addEventListener(`, `subscribe(` | frontend |
 | \"la auditoría registra `{ACTION}` con el valor anterior y el nuevo\" / \"`oldValue` y `newValue`\" | la llamada de auditoría con `{ACTION}` y los dos valores (p. ej. `LogAsync(\"{ACTION}\"` con oldValue/newValue) | backend |
-| \"transición de estado\" / \"rechaza con 409\" | el cambio de estado y la respuesta 409: `409`, `Conflict`, `HttpStatus.CONFLICT`, o la excepción de conflicto del repo | backend |
+| \"transición de estado\" / \"rechaza con 409\" | el cambio de estado y la respuesta 409: `409`, `Conflict`, `HttpStatus.CONFLICT`, `status.HTTP_409_CONFLICT` (Python), `http.StatusConflict` (Go), `StatusCode::CONFLICT` (Rust), o la excepción de conflicto del repo | backend |
 
 Si el AC tiene keyword pero el grep no matchea → CRITICAL: \"AC #N declara `{keyword}` pero NO hay implementación grep-able. Esperado: `{grep_pattern}` en `{file_glob}`. Verificar manualmente o agregar la implementación.\"
 
-**[ACCOV-C3]** Test marcado como `[Fact]` o `it()` con nombre matching un AC, pero el body del test SOLO contiene `Assert.NotNull` / `expect(x).toBeDefined()` sin verificación semántica de comportamiento.
+**[ACCOV-C3]** Test marcado como `[Fact]` o `it()` con nombre matching un AC, pero el body del test SOLO contiene `Assert.NotNull` / `expect(x).toBeDefined()` sin verificación semántica de comportamiento; en los otros lenguajes, lo mismo con su forma: `assert x is not None` (pytest), en Go, `if x == nil { t.Fatal(…) }` sobre el resultado como única comprobación (no el `if err == nil { t.Fatal(…) }`, que prueba un rechazo), `assertNotNull(x)` (JUnit), `assert!(x.is_some())` (Rust), `[ -n \"$out\" ]` (bash).
 
-Heurística: para cada test que matchea un AC, leer el body. Si no contiene al menos UNA assertion sobre estado específico (e.g. `Equal(`, `Contains(`, `Verify(` con `Times.Once`, `toEqual(`, `toHaveBeenCalledWith(`), → WARNING: \"Test `{T-N}` existe pero parece tautológico (solo NotNull/toBeDefined). Validar manualmente que verifica el comportamiento esperado por el AC.\"
+Heurística: para cada test que matchea un AC, leer el body. Si no contiene al menos UNA assertion sobre estado específico (e.g. `Equal(`, `Contains(`, `Verify(` con `Times.Once`, `toEqual(`, `toHaveBeenCalledWith(`, `assert x == …`, `assert_eq!(`, `assertEquals(`, una comparación de Go con `t.Errorf`), → WARNING: \"Test `{T-N}` existe pero parece tautológico (solo NotNull/toBeDefined). Validar manualmente que verifica el comportamiento esperado por el AC.\"
 
 ### CRITICAL
 
@@ -285,6 +287,12 @@ Tu reporte final se estructura SIEMPRE así:
    ```text
    Veredicto: hallazgos (SEC-C1) · bloquea: sí · resueltos (SEC-C1, SEC-C3)
    Veredicto: limpio · resueltos (SEC-C1)
+   ```
+   Si un hallazgo ya estaba antes del cambio (el diff no lo introdujo), sumá al renglón su regla en
+   «preexistentes (…)», una vez por hallazgo: va a seguimiento y no abre otra vuelta.
+   Ante la duda, no es preexistente. En el detalle, marcalo «preexistente»:
+   ```text
+   Veredicto: hallazgos (SEC-C1, SEC-W2) · bloquea: no · preexistentes (SEC-C1, SEC-W2)
    ```
 
 **Tope duro: 1000 caracteres de prosa** (600 si el prompt no pide lo contrario). Sin hallazgos:

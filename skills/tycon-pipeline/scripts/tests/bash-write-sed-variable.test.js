@@ -118,3 +118,20 @@ test('SedN_WALaVistaHaciaHistoria_Frena — también con la última línea entre
     `cd ${c.lab} && sed -n '$W s9001.md' scripts/tests/guia.test.js`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `un w a la vista hacia una historia frena: ${cmd}`);
 });
+
+// A314 · 🔴 Falla con: las direcciones de GNU sed `addr,+N` y `addr,~N` no se reconocen, el guion se toma como uno con
+//    efectos, y un `sed -n` que sólo lee unas líneas frena como historia escrita, con la lista de los `.md` de la carpeta
+//    del `cd`. Lo vio un agente que miraba el resultado de una edición con `sed -n '/patrón/,+3p'`.
+test('A314 SedN_DireccionRelativaDeGnuSed_NoEsHistoria — `,+N`, `,~N` y `first~step` sólo leen', () => {
+  const c = carpeta();
+  for (const guion of ['2,+3p', '/x/,+3p', '2,~4p', '/x/,~4p', '0~3p', '1~2p', '/a/,+2{p}', '$!N;2,+1p']) {
+    for (const sep of ['&&', ';']) {
+      const cmd = `cd ${c.lab} ${sep} sed -n '${guion}' scripts/tests/guia.test.js`;
+      const r = juzgar(c, cmd);
+      assert.ok(!frenaComoHistoria(r), `${guion} (${sep}) sólo lee: ${r && r.block}`);
+    }
+  }
+  // y el `w` sigue frenando, también detrás de una dirección relativa
+  const w = juzgar(c, `cd ${c.lab} && sed -n '2,+3w s9001.md' scripts/tests/guia.test.js`);
+  assert.ok(frenaComoHistoria(w), `un w hacia una historia frena: ${w && w.block}`);
+});

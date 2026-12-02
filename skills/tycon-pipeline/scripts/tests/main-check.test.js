@@ -796,3 +796,120 @@ test('MC10 State_Unreadable_NotOverwritten_SaysIt @story-8.309 @ac-8 — un arch
   assert.match(st.stdout, /no se deja leer/);
   assert.doesNotMatch(st.stdout, /sin mediciones de main guardadas/);
 });
+
+// ── Lo guardado de main no se vuelve a correr, y una espera que no se pudo anotar no traba la corrida ─────────────────
+
+/** Las rutas del archivo de estado y de los candados del repo del laboratorio, como las arma la biblioteca. */
+const rutasDeEstado = (l) => JSON.parse(conLib(l, `process.stdout.write(JSON.stringify(mc.statePaths(mc.mainRepoOf(${JSON.stringify(l.repo)}))))`).stdout);
+
+test('MC13 Cap_SavedResultsDoNotSpendIt — con main roto en más suites que el tope, la corrida siguiente mide las que faltan y espera a main', () => {
+  // 🔴 Falla con: el tope aplicado antes de mirar lo guardado y el atajo. Las primeras suites se vuelven a juzgar en cada
+  //    corrida y las demás quedan «no sé» siempre: la completa nunca espera a main y la sesión persigue rojos de main.
+  const l = lab();
+  const f1 = resumen(l, [[A, ['a-1']], [C, ['c-1']]]);
+  const r1 = aplicar(l, f1, { TYCON_MAIN_CHECK_MAX: '1' });
+  assert.equal(r1.status, 1, r1.stderr);
+  assert.equal(veredicto(leer(f1), A).verdict, 'main-falla', r1.stderr);
+  assert.match(veredicto(leer(f1), C).motivo, /pasó del tope de 1 suites/);
+  // otra sesión llega con el mismo rojo: a sale de lo guardado sin gastar el tope, y c se mide
+  limpiarCorridas(l);
+  const f2 = resumen(l, [[A, ['a-1']], [C, ['c-1']]]);
+  const r2 = aplicar(l, f2, { TYCON_MAIN_CHECK_MAX: '1', CLAUDE_CODE_SESSION_ID: 'otra-sesion' });
+  assert.equal(r2.status, 78, r2.stderr);
+  assert.equal(veredicto(leer(f2), A).cached, true, 'a no salió de lo guardado');
+  assert.equal(veredicto(leer(f2), C).verdict, 'main-falla', r2.stderr);
+  assert.deepEqual(corridas(l).map((c) => c.split(' ')[0]), ['c'], `corrió en main algo más que c:\n${corridas(l).join('\n')}`);
+  // con el árbol en la punta de main y sin cambios, el rojo del portón ya es el de main: el atajo no corre nada y no
+  // gasta el tope
+  const p = lab({ conCambio: false });
+  const f3 = resumen(p, [[A, ['a-1']], [C, ['c-1']]]);
+  const r3 = aplicar(p, f3, { TYCON_MAIN_CHECK_MAX: '1' });
+  assert.equal(r3.status, 78, r3.stderr);
+  assert.deepEqual(corridas(p), [], `el atajo corrió una suite:\n${corridas(p).join('\n')}`);
+});
+
+test('MC14 Cache_ReadAgainAfterWaitingForTheCopy — la sesión que esperó la copia usa lo que midió la otra: no corre dos veces la misma suite sobre el mismo main', async () => {
+  // 🔴 Falla con: lo guardado leído una sola vez, antes de esperar el candado de la copia. La sesión que esperaba vuelve
+  //    a correr en main la suite que la otra acaba de medir, y eso pasa en cada sesión que llega con el mismo rojo.
+  const l = lab();
+  const p = rutasDeEstado(l);
+  // otra sesión tiene la copia: el candado lleva el pid de este proceso, que vive, y la hora de ahora
+  fs.mkdirSync(path.dirname(p.copyLock), { recursive: true });
+  const ahora = new Date().toISOString();
+  fs.writeFileSync(p.copyLock, JSON.stringify({ pid: process.pid, session: 'otra-sesion', since: ahora, touched: ahora }));
+  const f = resumen(l, [[A, ['a-1']]]);
+  const hijo = spawn(process.execPath, [INHERITED, 'apply', l.repo, f], { env: entorno(l, { TYCON_MAIN_CHECK: '1', TYCON_MAIN_CHECK_LOCK_WAIT_S: '60' }) });
+  let err = '';
+  hijo.stderr.on('data', (d) => { err += d; });
+  const fin = new Promise((res) => hijo.on('close', res));
+  // mientras ésta espera la copia, la otra termina de medir a en main, guarda el resultado y suelta la copia
+  await new Promise((res) => setTimeout(res, 3000));
+  const g = conLib(l, `mc.saveResult({ tree: ${JSON.stringify(l.repo)}, sha: ${JSON.stringify(l.base)}, ruta: ${JSON.stringify(A)}, result: { estado: 'roja', casos: ['✖ a-1'], casos_completos: true }, session: 'otra-sesion' });`);
+  assert.equal(g.status, 0, g.stderr);
+  fs.rmSync(p.copyLock, { force: true });
+  assert.equal(await fin, 78, err);
+  const v = veredicto(leer(f), A);
+  assert.equal(v.verdict, 'main-falla', err);
+  assert.equal(v.cached, true, `volvió a medir lo que la otra sesión ya había guardado:\n${err}`);
+  assert.match(v.motivo, /main medido por otra-ses/);
+  assert.deepEqual(corridas(l), [], `corrió la suite en main otra vez:\n${corridas(l).join('\n')}`);
+  assert.ok(!fs.existsSync(l.copia), 'armó la copia sin nada que medir');
+});
+
+test('MC15 Shortcut_MoreRedsThanTheCap_NotBlamedOnMain @A309 — con el árbol en la punta de main, más de 3 rojos en la corrida no se dan por main ni se guardan', () => {
+  // 🔴 Falla con: el atajo da por main y guarda todos los rojos de una corrida sobre un main limpio, sin tope. Si la
+  //    máquina falló por algo propio (memoria, un servicio caído), todas esas suites quedan como culpa de main, la sesión
+  //    espera a main (78) y las otras sesiones reusan esos rojos sin medirlos.
+  const p = lab({ conCambio: false });
+  const f1 = resumen(p, [[A, ['a-1']], [B, ['b-1']], [C, ['c-1']], [D, ['d-1']]]);
+  const r1 = aplicar(p, f1);
+  assert.equal(r1.status, 1, `no tenía que esperar a main:\n${r1.stderr}`);
+  for (const ruta of [A, B, C, D]) {
+    assert.equal(veredicto(leer(f1), ruta).verdict, 'no-se', `${ruta}:\n${r1.stderr}`);
+    assert.match(veredicto(leer(f1), ruta).motivo, /4 suites rojas a la vez sobre la punta de main, más de 3: puede ser la máquina/);
+  }
+  assert.deepEqual(corridas(p), [], `el atajo corrió una suite:\n${corridas(p).join('\n')}`);
+  // sin nada guardado, la carpeta del estado puede no existir
+  const guardadoDe = (l, f) => (((() => { try { return estadoDe(l); } catch (_) { return {}; } })().results || {})[leer(f).main_check.sha]) || {};
+  assert.deepEqual(Object.keys(guardadoDe(p, f1)).filter((k) => [A, B, C, D].includes(k)), [], 'guardó como de main más de 3 rojos');
+  // cuenta los rojos de la corrida, también los ya guardados: con a guardada por otra sesión, b, c y d tampoco se dan por
+  // main (contando sólo los pendientes eran 3, dentro del tope, y se guardaban)
+  const g = conLib(p, `mc.saveResult({ tree: ${JSON.stringify(p.repo)}, sha: ${JSON.stringify(leer(f1).main_check.sha)}, ruta: ${JSON.stringify(A)}, result: { estado: 'roja', casos: ['✖ a-1'], casos_completos: true }, session: 'otra-sesion' });`);
+  assert.equal(g.status, 0, g.stderr);
+  const f2 = resumen(p, [[A, ['a-1']], [B, ['b-1']], [C, ['c-1']], [D, ['d-1']]]);
+  const r2 = aplicar(p, f2);
+  assert.equal(r2.status, 1, r2.stderr);
+  assert.equal(veredicto(leer(f2), B).verdict, 'no-se', r2.stderr);
+  assert.deepEqual(Object.keys(guardadoDe(p, f2)).filter((k) => [B, C, D].includes(k)), [], 'con uno ya guardado, guardó los otros tres');
+  // hasta 3, el atajo da por main y guarda como siempre, con cualquier tope de la copia
+  const q = lab({ conCambio: false });
+  const f3 = resumen(q, [[A, ['a-1']], [B, ['b-1']], [C, ['c-1']]]);
+  assert.equal(aplicar(q, f3, { TYCON_MAIN_CHECK_MAX: '1' }).status, 78);
+  assert.deepEqual(Object.keys(guardadoDe(q, f3)).filter((k) => [A, B, C].includes(k)).sort(), [A, B, C]);
+});
+
+test('TG7 Gate_WaitNotRecorded_RedAsToday — si la espera no se puede anotar, el portón no sale 78: sigue rojo como si main no se hubiera medido, y lo dice', () => {
+  // 🔴 Falla con: salir 78 aunque `waiting-on-main set` falle. La corrida queda «esperando» sin id que esperar ni registro
+  //    que la cierre, con el check tests en rojo: en modo autónomo el cierre del turno la cobra como vuelta.
+  const l = labPorton();
+  // el archivo de estado de main no se deja leer: el juez mide main igual, pero la espera no se puede anotar (no lo pisa)
+  const p = rutasDeEstado(l);
+  fs.mkdirSync(path.dirname(p.file), { recursive: true });
+  fs.writeFileSync(p.file, '{ roto');
+  const r = puerta(l);
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /no pude anotar la espera a main.*como si main no se hubiera medido/);
+  const m = marcador(l);
+  assert.match(String(m.checks.tests), /^red/, JSON.stringify(m.checks));
+  assert.equal(m.waitingOnMain, undefined, 'anotó una espera sin registro');
+  // las de main quedan en la lista marcadas como de main: no hay que repetirlas solas
+  const fallas = m.testsFailed || [];
+  assert.deepEqual(fallas.map((x) => x.ruta).sort(), [A, C]);
+  assert.ok(fallas.every((x) => x.main && x.main.sha), JSON.stringify(fallas));
+  assert.ok(fs.existsSync(path.join(l.repo, '.advisors', 'tests-result.json')), 'no dejó el resultado rojo de la corrida');
+  assert.equal(fs.readFileSync(p.file, 'utf8'), '{ roto', 'pisó el archivo de estado');
+  // la repetición sola de una suite de main, igual
+  const r2 = puerta(l, ['--suite', A]);
+  assert.equal(r2.status, 1, r2.out);
+  assert.match(r2.out, /no pude anotar la espera a main.*como si main no se hubiera medido/);
+});

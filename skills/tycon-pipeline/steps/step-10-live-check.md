@@ -275,9 +275,12 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js dod-checke
 Hace tres preguntas sobre lo que **sólo este advisor** cubre —donde los scripts y los hooks no
 llegan—, las imprime y deja la decisión en `gates.log` (`name: dod-checker-decision`, con `invoca` y
 los motivos):
-1. ¿El diff de la corrida (contra la base del marcador) toca un **worker**? (`BackgroundService` /
-   `IHostedService` en un archivo **.NET** —`.cs`, `.vb`, `.fs`— del repo, o en uno que la corrida tocó
-   en un repo compañero según el marcador: ciclos que hay que disparar a mano).
+1. ¿El diff de la corrida (contra la base del marcador) toca un **worker**? (un proceso de fondo: `BackgroundService` /
+   `IHostedService` en .NET, Celery o APScheduler en Python, BullMQ, `node-cron` o las tareas de NestJS en JS/TS,
+   `robfig/cron` o asynq en Go, `@Scheduled` o un `@…Listener` de colas en Java/Kotlin, `tokio` o
+   `tokio-cron-scheduler` en Rust; en el repo o en uno que la corrida tocó en un repo compañero según el marcador:
+   ciclos que hay que disparar a mano). Bash queda fuera: no tiene una forma de worker que no confunda un servicio
+   con un bucle de reintentos).
 2. ¿Los ACs declaran una **transacción compleja**? (`TransactionScope`, o transacción con rollback o
    compensación: verificación runtime del rollback).
 3. ¿Hay una **tanda** del bloque `pipelines:` en `in-progress` o `blocked`? (multi-pipeline).

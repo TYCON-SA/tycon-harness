@@ -218,6 +218,113 @@ D="$TMP/uso"; mundo "$D"
 FIXAZ="$D/fixaz" TYCON_ADO_CMD="$DOBLE" node "$GUION" --org https://x > "$D/out.txt" 2>&1; RC=$?
 [ "$RC" = 2 ] && [ ! -s "$D/fixaz/llamadas.log" ] && ok "uso: sin --today sale 2 sin llamar a Azure" || no "uso: rc=$RC · $(head -c 200 "$D/out.txt")"
 
+# ── Historia 1.7: los repos de las fuentes de la noche (`source` en repos.json) ─────────────────────────────────────
+# La corrida del tablero (`--provider github`) suma las entradas con `source`, cada una por la plataforma de su
+# `source.platform`, por la capa (`change-request.list`), con la credencial de HARNESS_SOURCE_CREDENTIALS en
+# `args.credential`. La plataforma es una falsa de pruebas: un conector en TYCON_INTEGRATIONS_DIR con el manifiesto del
+# de verdad, que contesta lo que dice $FAKE_PLATFORM_FIXTURE y anota cada llamada en $FAKE_PLATFORM_LOG (sin la credencial).
+PLAT=gitlab
+TOKEN17="tok17-$(od -An -N6 -tx1 /dev/urandom | tr -d ' \n')"
+# plataforma_falsa <dir> <fix.json> — arma la integración falsa y las respuestas
+plataforma_falsa() {
+  local D="$1"; mkdir -p "$D/int/$PLAT/scripts"
+  cp "$RAIZ/integrations/$PLAT/integration.json" "$D/int/$PLAT/integration.json"
+  cat > "$D/int/$PLAT/scripts/connector.js" <<'JS'
+'use strict';
+const fs = require('fs');
+module.exports = { run(op, args, ctx) {
+  const id = `${ctx.repo.namespace}/${ctx.repo.repo}`;
+  fs.appendFileSync(process.env.FAKE_PLATFORM_LOG, `${JSON.stringify({ op, id, credencial: Boolean(args && args.credential), igual: args && args.credential === process.env.FAKE_PLATFORM_TOKEN, secretoEnElEntorno: Object.prototype.hasOwnProperty.call(ctx.env, 'HARNESS_SOURCE_CREDENTIALS') })}\n`);
+  const r = JSON.parse(fs.readFileSync(process.env.FAKE_PLATFORM_FIXTURE, 'utf8'))[id];
+  if (!r || r.falla) return { ok: false, reason: r ? r.falla : 'no_encontrado', detail: `falla de prueba de ${id}` };
+  return { ok: true, value: op === 'change-request.list' ? r.prs : r.asignados };
+} };
+JS
+  printf '%s\n' "$2" > "$D/fix.json"; : > "$D/llamadas.log"
+}
+pedido() { printf '{"number":%s,"draft":false,"autoComplete":false,"mergeState":"clean","sourceBranch":"feature/%s","sourceCommit":"abc","createdAt":"%s","title":"titulo %s","author":"%s","ciRunning":null,"url":"https://example.test/%s/-/merge_requests/%s"}' "$1" "$1" "$2" "$1" "$3" "$4" "$1"; }
+REPOS17='{"repos":[{"producto":"Tienda","ruta":"Equipo/Web","source":{"platform":"gitlab","namespace":"grupo/sub","repo":"web"},"activo":true},{"producto":"Api","ruta":"Equipo/Api","source":{"platform":"gitlab","namespace":"grupo/sub","repo":"api"},"activo":true}]}'
+correr17() {
+  local D="$1"; shift
+  FAKE_PLATFORM_FIXTURE="$D/fix.json" FAKE_PLATFORM_LOG="$D/llamadas.log" FAKE_PLATFORM_TOKEN="$TOKEN17" TYCON_INTEGRATIONS_DIR="$D/int" \
+    node "$GUION" --today "$HOY" --provider github --repos "$D/repos.json" --json "$D/prs.json" --out "$D/seccion.txt" "$@" > "$D/out.txt" 2>&1
+}
+
+# T6 PedidosAbiertos_Gitlab @story-1.7 @ac-5
+# 🔴 Mutación que lo pone en rojo: leer sólo `github:` de repos.json → la entrada `source` no se pide y no hay pedidos.
+D="$TMP/t17-6"; mkdir -p "$D"; printf '%s' "$REPOS17" > "$D/repos.json"
+plataforma_falsa "$D" "{\"grupo/sub/web\":{\"prs\":[$(pedido 7 2026-09-10T10:00:00Z ana grupo/sub/web)]},\"grupo/sub/api\":{\"prs\":[]}}"
+RC=$(HARNESS_SOURCE_CREDENTIALS="{\"gitlab\":\"$TOKEN17\"}" correr17 "$D"; echo $?)
+if [ "$RC" = 0 ] && node -e '
+const fs = require("fs"); const d = JSON.parse(fs.readFileSync(process.argv[1], "utf8"));
+const l = fs.readFileSync(process.argv[2], "utf8").trim().split("\n").map((x) => JSON.parse(x));
+const p = (d.prs || [])[0] || {};
+const bien = d.estado === "medido" && d.prs.length === 1 && p.numero === 7 && p.proyecto === "grupo/sub" && p.repo === "web" && p.autor === "ana"
+  && p.enlace === "https://example.test/grupo/sub/web/-/merge_requests/7" && p.dias === 10
+  && l.length === 2 && l.every((x) => x.op === "change-request.list" && x.igual && !x.secretoEnElEntorno);
+process.exit(bien ? 0 : 1);' "$D/prs.json" "$D/llamadas.log"; then
+  ok "T6 (1.7) los pedidos de un repo de fuente, por la capa, con la credencial en args y sin el secreto en el entorno del conector"
+else no "T6 (1.7) rc=$RC · $(head -c 400 "$D/prs.json" 2>/dev/null) · $(head -c 300 "$D/llamadas.log") · $(head -c 300 "$D/out.txt")"; fi
+! grep -rq "$TOKEN17" "$D/prs.json" "$D/seccion.txt" "$D/llamadas.log" && ! grep -v '^::add-mask::' "$D/out.txt" | grep "$TOKEN17" >/dev/null \
+  && ok "T6 (1.7) el token no aparece en la salida ni en los archivos" || no "T6 (1.7) el token aparece"
+
+# T10 Credencial_Falta @story-1.7 @ac-9 (pedidos abiertos)
+# 🔴 Mutación que lo pone en rojo: llamar al conector sin credencial, o dar «ninguno» con el repo sin medir.
+D="$TMP/t17-10"; mkdir -p "$D"; printf '%s' "$REPOS17" > "$D/repos.json"
+plataforma_falsa "$D" '{"grupo/sub/web":{"prs":[]},"grupo/sub/api":{"prs":[]}}'
+RC=$(HARNESS_SOURCE_CREDENTIALS='{"github":"otro"}' correr17 "$D"; echo $?)
+if [ "$RC" = 1 ] && [ ! -s "$D/llamadas.log" ] && node -e '
+const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+const nm = d.proyectos_no_medidos || [];
+process.exit(d.estado === "no_medido" && d.motivo && nm.length === 2 && nm.every((x) => /credencial/i.test(x.motivo))
+  && nm.map((x) => x.proyecto).sort().join(",") === "grupo/sub/api,grupo/sub/web" ? 0 : 1);' "$D/prs.json"; then
+  ok "T10 (1.7) sin la credencial de la fuente: no medido con su motivo, sin llamar, sale 1"
+else no "T10 (1.7) sin credencial: rc=$RC · $(head -c 400 "$D/prs.json" 2>/dev/null) · $(head -c 200 "$D/llamadas.log")"; fi
+D="$TMP/t17-10b"; mkdir -p "$D"; printf '%s' "$REPOS17" > "$D/repos.json"
+plataforma_falsa "$D" '{"grupo/sub/web":{"falla":"rechazado"},"grupo/sub/api":{"falla":"rechazado"}}'
+RC=$(HARNESS_SOURCE_CREDENTIALS="{\"gitlab\":\"$TOKEN17\"}" correr17 "$D"; echo $?)
+if [ "$RC" = 1 ] && node -e '
+const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+process.exit(d.estado === "no_medido" && (d.proyectos_no_medidos || []).length === 2 && d.proyectos_no_medidos.every((x) => /rechazado/.test(x.motivo)) ? 0 : 1);' "$D/prs.json" \
+  && ! grep -rq "$TOKEN17" "$D/prs.json" "$D/seccion.txt" && ! grep -v '^::add-mask::' "$D/out.txt" | grep "$TOKEN17" >/dev/null; then
+  ok "T10 (1.7) con la credencial rechazada: no medido con su motivo, sale 1, el token no aparece"
+else no "T10 (1.7) rechazada: rc=$RC · $(head -c 400 "$D/prs.json" 2>/dev/null)"; fi
+
+# T15 PedidosAsignados_MedidaEnParte @story-1.7 @ac-9 (pedidos abiertos)
+# 🔴 Mutación que lo pone en rojo: cortar en el primer repo que falla (lo de antes) → todo no_medido, sin los pedidos del otro.
+D="$TMP/t17-15"; mkdir -p "$D"; printf '%s' "$REPOS17" > "$D/repos.json"
+plataforma_falsa "$D" "{\"grupo/sub/web\":{\"prs\":[$(pedido 7 2026-09-10T10:00:00Z ana grupo/sub/web)]},\"grupo/sub/api\":{\"falla\":\"red\"}}"
+RC=$(HARNESS_SOURCE_CREDENTIALS="{\"gitlab\":\"$TOKEN17\"}" correr17 "$D"; echo $?)
+if [ "$RC" = 1 ] && node -e '
+const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+const nm = d.proyectos_no_medidos || [];
+process.exit(d.estado === "medido" && d.prs.length === 1 && d.prs[0].numero === 7 && nm.length === 1 && nm[0].proyecto === "grupo/sub/api" && /red/.test(nm[0].motivo) ? 0 : 1);' "$D/prs.json"; then
+  ok "T15 (1.7) un repo que se lee y otro que falla: el medido con sus pedidos, el otro en proyectos_no_medidos, sale 1"
+else no "T15 (1.7) rc=$RC · $(head -c 400 "$D/prs.json" 2>/dev/null) · $(head -c 300 "$D/out.txt")"; fi
+
+# T15b PedidosAbiertos_DosGithubUnoCaido @story-1.7 @ac-9 — revisión del pedido: con dos repos `github:` (sin `source`)
+# y uno que falla, el medido queda con sus pedidos, el caído en proyectos_no_medidos, sale 1, y la línea del aviso dice
+# «(+1 repo(s) sin medir)» con la forma que acepta el resumen diario (daily-summary.js).
+# 🔴 Mutación que lo pone en rojo: cortar en el primer repo que falla (lo de antes) → todo no_medido; o un sufijo que el
+# resumen no reconoce → «?».
+D="$TMP/t17-15b"; mkdir -p "$D"
+printf '%s' '{"repos":[{"producto":"A","ruta":"A/web","github":"acme/web","activo":true},{"producto":"B","ruta":"B/api","github":"acme/api","activo":true}]}' > "$D/repos.json"
+cat > "$D/gh.js" <<'JS'
+const ruta = process.argv.find((x) => x.startsWith('repos/')) || '';
+if (ruta.startsWith('repos/acme/api')) { process.stderr.write('error connecting to api.github.com'); process.exit(1); }
+const pedido = { number: 4, state: 'open', draft: false, head: { ref: 'feature/x', sha: 'abc' }, created_at: '2026-09-10T10:00:00Z', title: 't', user: { login: 'ana' } };
+process.stdout.write(JSON.stringify(/^repos\/acme\/web\/pulls\?state=open&per_page=100&page=1$/.test(ruta) ? [pedido] : []));
+JS
+RC=$(TYCON_GH_CMD="$D/gh.js" node "$GUION" --today "$HOY" --provider github --repos "$D/repos.json" --json "$D/prs.json" --out "$D/seccion.txt" > "$D/out.txt" 2>&1; echo $?)
+if [ "$RC" = 1 ] && node -e '
+const d = JSON.parse(require("fs").readFileSync(process.argv[1], "utf8"));
+const nm = d.proyectos_no_medidos || [];
+process.exit(d.estado === "medido" && d.prs.length === 1 && d.prs[0].numero === 4 && d.prs[0].repo === "web" && nm.length === 1 && nm[0].proyecto === "acme/api" && /red/.test(nm[0].motivo) ? 0 : 1);' "$D/prs.json" \
+  && grep -qx 'PR abiertos hace más de 2 días: 1 (+1 repo(s) sin medir)' "$D/seccion.txt" \
+  && [ "$(node -e 'const S = require(process.argv[1]); process.stdout.write(S.seccionExtra(process.argv[2], 0))' "$RAIZ/scripts/nightly/dependencies/daily-summary.js" "$D/seccion.txt" 2>/dev/null)" = "$(cat "$D/seccion.txt")" ]; then
+  ok "T15b (1.7) dos repos github: y uno caído: medido en parte, sale 1, y el resumen diario toma la línea tal cual"
+else no "T15b (1.7) rc=$RC · $(head -c 400 "$D/prs.json" 2>/dev/null) · $(cat "$D/seccion.txt" 2>/dev/null) · $(head -c 300 "$D/out.txt")"; fi
+
 echo
 if [ "$FALLOS" -eq 0 ]; then echo "✅ prs-abiertos: $TOTAL/$TOTAL"; exit 0; fi
 echo "❌ prs-abiertos: $FALLOS de $TOTAL en rojo"; exit 1

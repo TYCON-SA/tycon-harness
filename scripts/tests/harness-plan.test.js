@@ -188,3 +188,20 @@ test('T23 (módulo) · effectsDiff: lo que entra, lo que sale y lo que cambia si
   assert.ok(!/\.(js|sh)\b|@tcg:/.test(lines), 'sin nombres de implementación');
   assert.deepStrictEqual(PLAN.describeEffectsDiff(PLAN.effectsDiff(before, before)), ['qué cambia en el comportamiento: nada (la lista de efectos es la misma)']);
 });
+
+// El efecto que guarda en la carpeta del estado se declara con la forma canónica (`~/.tycon/state/`, la que nombra la
+// portada), pero el plan que ve quien instala dice la carpeta de ESA casa: una instalación desde un clon sin mudar
+// guarda en la de Claude Code, y el plan no puede nombrarle una carpeta que no usa.
+test('T824d (story 8.24) · Plan_StoresInStateDir_ShowsThisHomesStateDir @story-8.24 @ac-4', () => {
+  const effects = EFFECTS.concat([{ id: 'UserPromptSubmit:@tcg:prompt-d.js', kind: 'hook', does: 'Guarda los últimos pedidos.', blocks: 'no', when: 'always', switch: null, network: null, stores: '~/.tycon/state/', windows: true, front_page: true }]);
+  const applier = freshApplier();
+  applier.pieces.push(piece('hook', SETTINGS, 'UserPromptSubmit:@tcg:prompt-d.js', 'add'));
+  const disk = (over) => sectionLines(PLAN.describe(build(Object.assign({ applier, effects }, over))), 'guarda en disco:').join('\n');
+  assert.match(disk({ stateRoot: `${HOME}/.tycon/state` }), /^ {2}- ~\/\.tycon\/state\/$/m, 'con la casa propia, su carpeta del estado');
+  const legacy = disk({ stateRoot: `${HOME}/.claude/.tycon-pipeline` });
+  assert.match(legacy, /^ {2}- ~\/\.claude\/\.tycon-pipeline\/$/m, 'sin mudar, la carpeta de siempre');
+  assert.ok(!legacy.includes('~/.tycon/state/'), 'sin mudar no nombra una carpeta que no usa');
+  assert.match(disk({}), /^ {2}- ~\/\.tycon\/state\/$/m, 'sin carpeta pasada, el texto tal cual');
+  // lo que no empieza con la carpeta del estado no cambia
+  assert.ok(legacy.includes('~/.claude/guard-a.log'), 'otro stores no cambia');
+});

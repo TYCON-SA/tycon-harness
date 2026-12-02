@@ -121,11 +121,17 @@ test('P5 NoPudoMirar — fuera de un repo dice que no pudo mirar (2), nunca verd
 });
 
 test('P6 Enchufado — el pre-commit lo corre, y es un control de la base', () => {
-  assert.match(fs.readFileSync(path.join(ROOT, '.githooks', 'pre-commit-checks'), 'utf8'), /scripts\/ci\/integration-guide-pairs\.js/);
+  // el gancho del arnés público, también en el árbol armado de la noche, donde .githooks/pre-commit-checks es la copia
+  // propia del privado (lib/pre-commit-hook.js publicHarnessHook)
+  assert.match(fs.readFileSync(require('./lib/pre-commit-hook.js').publicHarnessHook(ROOT), 'utf8'), /scripts\/ci\/integration-guide-pairs\.js/);
   const inv = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'controls-from-base.json'), 'utf8'));
   assert.ok(inv.controls.some((c) => c.script === 'scripts/ci/integration-guide-pairs.js'));
-  // y el repo, hoy, cumple: cada guía de integración tiene su par
+  // y el repo, hoy, cumple: cada guía de integración tiene su par. El aviso que queda en la ruta vieja de una guía
+  // mudada no es una guía: apunta a la nueva y no lleva par. Cuenta como aviso sólo el generado tal cual
+  // (lib/legacy-names.js `isGeneratedShim`): la marca escrita a mano en una guía de verdad no la saltea
+  const { isGeneratedShim } = require(path.join(ROOT, 'scripts', 'lib', 'legacy-names.js'));
   const dir = path.join(ROOT, 'guides', 'integrations');
-  const sinPar = fs.readdirSync(dir).filter((n) => n.endsWith('.md') && !n.endsWith('.en.md') && !fs.existsSync(path.join(dir, n.replace(/\.md$/, '.en.md'))));
+  const sinPar = fs.readdirSync(dir).filter((n) => n.endsWith('.md') && !n.endsWith('.en.md') && !fs.existsSync(path.join(dir, n.replace(/\.md$/, '.en.md')))
+    && !isGeneratedShim(`guides/integrations/${n}`, fs.readFileSync(path.join(dir, n), 'utf8')));
   assert.deepStrictEqual(sinPar, [], `guías de integraciones sin su .en.md: ${sinPar.join(', ')}`);
 });

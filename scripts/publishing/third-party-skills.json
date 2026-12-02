@@ -21,6 +21,7 @@
   ],
   "derived": [
     {"target": "skills/tycon-create-story", "repo": "agent-skills", "based_on": {"origin": "https://github.com/bmad-code-org/BMAD-METHOD", "commit": "1cc433e543cf2bd725cf0128a005d7aa852df76f", "path": "src/bmm-skills/4-implementation/bmad-create-story"}, "license": "MIT", "license_source": "LICENSE del repo de BMAD", "copyright": "Copyright (c) 2025 BMad Code, LLC", "used_by": ["tycon-pipeline"], "why": "publicada como `tycon-create-story`: la política de marca de BMad pide otro nombre para una versión propia"},
+    {"target": "skills/tycon-create-epics", "repo": "agent-skills", "based_on": {"origin": "https://github.com/bmad-code-org/BMAD-METHOD", "commit": "31ae226bb43f8435352562edf6d94839dd3119dd", "path": "src/bmm-skills/3-solutioning/bmad-create-epics-and-stories"}, "license": "MIT", "license_source": "LICENSE del repo de BMAD", "copyright": "Copyright (c) 2025 BMad Code, LLC", "used_by": ["tycon-create-story"], "why": "publicada como `tycon-create-epics`: BMAD 7 sacó la skill de épicas y la reemplazó por un árbol de tickets que no encaja con el formato de historias del equipo; la política de marca de BMad pide otro nombre para una versión propia"},
     {"target": "guides/advisor-rules-catalog.md", "repo": "tycon-claude-guides", "based_on": {"origin": "https://github.com/affaan-m/ECC"}, "license": "MIT", "license_source": "LICENSE del repo affaan-m/ECC", "copyright": "Copyright (c) 2026 Affaan Mustafa", "used_by": [], "why": "Acredita a ECC como inspiración o fuente (git grep -l -e affaan-m/ECC -e \"Inspirado en ECC\" -- guides scripts)."},
     {"target": "guides/maintaining/context-budget.md", "repo": "tycon-claude-guides", "based_on": {"origin": "https://github.com/affaan-m/ECC"}, "license": "MIT", "license_source": "LICENSE del repo affaan-m/ECC", "copyright": "Copyright (c) 2026 Affaan Mustafa", "used_by": [], "why": "Acredita a ECC como inspiración o fuente (git grep -l -e affaan-m/ECC -e \"Inspirado en ECC\" -- guides scripts)."},
     {"target": "guides/maintaining/context-budget.en.md", "repo": "tycon-claude-guides", "based_on": {"origin": "https://github.com/affaan-m/ECC"}, "license": "MIT", "license_source": "LICENSE del repo affaan-m/ECC", "copyright": "Copyright (c) 2026 Affaan Mustafa", "used_by": [], "why": "Acredita a ECC como inspiración o fuente (git grep -l -e affaan-m/ECC -e \"Inspirado en ECC\" -- guides scripts)."},
@@ -53,6 +54,7 @@
     "bmad-code-org-bmad-method@0380656d": {"origin": "https://github.com/bmad-code-org/BMAD-METHOD", "commit": "0380656de67e645fb7a176ce109cf465d1b9a7a3", "license": "MIT", "license_source": "LICENSE del repo («BMad» es marca registrada: ver TRADEMARK del repo)", "copyright": "Copyright (c) 2025 BMad Code, LLC"},
     "bmad-code-org-bmad-method@10282a4a": {"origin": "https://github.com/bmad-code-org/BMAD-METHOD", "commit": "10282a4a14b51276d97fbd926c63f3a77bf7dba5", "license": "MIT", "license_source": "LICENSE del repo («BMad» es marca registrada: ver TRADEMARK del repo)", "copyright": "Copyright (c) 2025 BMad Code, LLC"},
     "bmad-code-org-bmad-method@31ae226b": {"origin": "https://github.com/bmad-code-org/BMAD-METHOD", "commit": "31ae226bb43f8435352562edf6d94839dd3119dd", "license": "MIT", "license_source": "LICENSE del repo («BMad» es marca registrada: ver TRADEMARK del repo)", "copyright": "Copyright (c) 2025 BMad Code, LLC"},
+    "bmad-code-org-bmad-method@d3861524": {"origin": "https://github.com/bmad-code-org/BMAD-METHOD", "commit": "d3861524fe06d70d3acfe28e993b6671f50ee022", "license": "MIT", "license_source": "LICENSE del repo («BMad» es marca registrada: ver TRADEMARK del repo)", "copyright": "Copyright (c) 2025 BMad Code, LLC"},
     "obra-superpowers@030a222a": {"origin": "https://github.com/obra/superpowers", "commit": "030a222af19c1f3a93c6eb876a7422d8e4fc0162", "license": "MIT", "license_source": "LICENSE del repo", "copyright": "Copyright (c) 2025 Jesse Vincent"},
     "pbakaus-impeccable@a312da5e": {"origin": "https://github.com/pbakaus/impeccable", "commit": "a312da5ec73b83b42b3a1f9e90fcdbccd4a6b539", "license": "Apache-2.0", "license_source": "LICENSE del repo y NOTICE.md", "copyright": "Copyright 2025-2026 Paul Bakaus"},
     "sickn33-antigravity-awesome-skills@0fb8b52b": {"origin": "https://github.com/sickn33/antigravity-awesome-skills", "commit": "0fb8b52bcb2bea1292a3de78080f08513c13424a", "license": "MIT", "license_source": "LICENSE del repo (la skill es de affaan-m/ECC, que también es MIT)", "copyright": "Copyright (c) 2026 Antigravity User"},
@@ -82,7 +84,7 @@
     {"target": "skills/bmad-code-review", "from": "bmad-code-org-bmad-method@31ae226b", "path": "src/bmm-skills/4-implementation/bmad-code-review", "tree": "d287fb6ab3740b47453245789b5628d383b4dd4f", "omit": [], "install": "download", "used_by": ["tycon-pipeline"], "publish": true, "why": "Idéntica a su origen. El Step 5 la ofrece a pedido del dev."},
     {"target": "skills/bmad-correct-course", "from": "bmad-code-org-bmad-method@31ae226b", "path": "src/bmm-skills/4-implementation/bmad-correct-course", "tree": "fb60df04f5c27769795cf27e7f2964f3f78e5549", "omit": [], "install": "download", "used_by": [], "publish": true, "why": "Idéntica a su origen en el commit fijado."},
     {"target": "skills/bmad-create-architecture", "from": "bmad-code-org-bmad-method@31ae226b", "path": "src/bmm-skills/3-solutioning/bmad-create-architecture", "tree": "8a722a03a62d5c27ef56cc5b7c4acb916247b03e", "omit": [], "install": "download", "used_by": [], "publish": true, "why": "Idéntica a su origen en el commit fijado."},
-    {"target": "skills/bmad-create-epics-and-stories", "from": "bmad-code-org-bmad-method@31ae226b", "path": "src/bmm-skills/3-solutioning/bmad-create-epics-and-stories", "tree": "b25730fb31cb7705c083a777694506c6188ea971", "omit": [], "install": "download", "used_by": ["tycon-story-work-item"], "publish": true, "why": "Idéntica a su origen. tycon-story-work-item la nombra como disparador del alta de work items."},
+    {"target": "skills/bmad-create-epics-and-stories", "from": "bmad-code-org-bmad-method@31ae226b", "path": "src/bmm-skills/3-solutioning/bmad-create-epics-and-stories", "tree": "b25730fb31cb7705c083a777694506c6188ea971", "omit": [], "install": "download", "used_by": [], "publish": true, "why": "Idéntica a su origen. La reemplaza `tycon-create-epics`, derivada de ella; sigue repartiéndose hasta que el arnés deje de repartir las skills de BMAD 6."},
     {"target": "skills/bmad-create-prd", "from": "bmad-code-org-bmad-method@31ae226b", "path": "src/bmm-skills/2-plan-workflows/bmad-create-prd", "tree": "1e0a9b585e69324a24f987a07f3b353cb11a0923", "omit": [], "install": "download", "used_by": [], "publish": true, "why": "Idéntica a su origen en el commit fijado."},
     {"target": "skills/bmad-create-ux-design", "from": "bmad-code-org-bmad-method@31ae226b", "path": "src/bmm-skills/2-plan-workflows/bmad-create-ux-design", "tree": "1fe54d6c83c9642c30a613c45c2bb15c2ed630b8", "omit": [], "install": "download", "used_by": [], "publish": true, "why": "Idéntica a su origen en el commit fijado."},
     {"target": "skills/bmad-dev-story", "from": "bmad-code-org-bmad-method@31ae226b", "path": "src/bmm-skills/4-implementation/bmad-dev-story", "tree": "de2475b529df44f0b5a9bda42c892b8ec1b5017a", "omit": [], "install": "download", "used_by": [], "publish": true, "why": "Idéntica a su origen. El pipeline ya no la invoca: queda para usarla a mano."},
@@ -120,5 +122,90 @@
     {"target": "skills/test-driven-development", "from": "obra-superpowers@030a222a", "path": "skills/test-driven-development", "tree": "98904a7d8e0e04b9bd46220b9b17298f45fe0b72", "omit": [], "install": "download", "used_by": ["tycon-pipeline"], "why": "Idéntica a su origen. El Step 4 manda a leer su testing-anti-patterns.md antes de escribir mocks."},
     {"target": "skills/typescript-advanced-types", "from": "wshobson-agents@56848874", "path": "plugins/javascript-typescript/skills/typescript-advanced-types", "tree": "782e78a277e639718b0f9fec905ca51bb16a5a95", "omit": [], "install": "download", "used_by": [], "publish": true, "why": "Idéntica a su origen en el commit fijado."},
     {"target": "skills/webapp-testing", "from": "anthropics-skills@ef740771", "path": "skills/webapp-testing", "tree": "74cb751576f9e9af2aedff47e67861ef26db2dc4", "omit": [], "install": "download", "used_by": [], "publish": true, "why": "Idéntica a su origen en el commit fijado."}
-  ]
+  ],
+  "bmad7": {
+    "__doc": "BMAD 7 para el piloto (F18, pedido 5a; versión elegida por el dueño el 30/11). Sólo los módulos de planificación (decisión D-b): sin bmad-build, bmad-build-auto, Sofia (bmad-agent-po) ni el bmad-agent-dev de la 7. El paso de terceros (install-third-party.js) las pone SÓLO en las máquinas que nombra bmad-pilot.json de la capa del equipo (scripts/lib/bmad-switch.js); en las demás sigue la 6. Las siete que se llaman como una de la 6 la reemplazan en esas máquinas; sacar la máquina de la lista repone la 6. Cambiar la versión es un cambio revisado de este bloque.",
+    "version": "7.1.0",
+    "from": "bmad-code-org-bmad-method@d3861524",
+    "entries": [
+      {
+        "target": "skills/bmad",
+        "path": "skills/core-tools/bmad",
+        "tree": "f7d127aa4e8f2fbabd99de982845686ab2b09121",
+        "omit": []
+      },
+      {
+        "target": "skills/bmad-advanced-elicitation",
+        "path": "skills/core-tools/bmad-advanced-elicitation",
+        "tree": "4d69d2f44a6ab13052b109d2858162ccfee602c1",
+        "omit": []
+      },
+      {
+        "target": "skills/bmad-agent-analyst",
+        "path": "skills/method/bmad-agent-analyst",
+        "tree": "4ae28c11733035546a14f199d23abc7cbe100d4e",
+        "omit": []
+      },
+      {
+        "target": "skills/bmad-agent-architect",
+        "path": "skills/method/bmad-agent-architect",
+        "tree": "5bf5ae9053c9d27030bddfbb67aafbc9b5148072",
+        "omit": []
+      },
+      {
+        "target": "skills/bmad-agent-pm",
+        "path": "skills/method/bmad-agent-pm",
+        "tree": "8f512dee3a11ffbad9abc63cef7e93e4f1169f84",
+        "omit": []
+      },
+      {
+        "target": "skills/bmad-agent-ux-designer",
+        "path": "skills/method/bmad-agent-ux-designer",
+        "tree": "cdb3b35e1e9a43d9b3e0aef4f69fa136f62d86be",
+        "omit": []
+      },
+      {
+        "target": "skills/bmad-brainstorming",
+        "path": "skills/core-tools/bmad-brainstorming",
+        "tree": "697d4a7e7f393f1ee54794c6b36bd77cf9615221",
+        "omit": []
+      },
+      {
+        "target": "skills/bmad-deep-recon",
+        "path": "skills/core-tools/bmad-deep-recon",
+        "tree": "4fef704565ac87889f366522580d9047e1f8200d",
+        "omit": []
+      },
+      {
+        "target": "skills/bmad-facilitate",
+        "path": "skills/core-tools/bmad-facilitate",
+        "tree": "749505b56489689748540e870ac899b34ef13f55",
+        "omit": []
+      },
+      {
+        "target": "skills/bmad-party-mode",
+        "path": "skills/core-tools/bmad-party-mode",
+        "tree": "b1f6918520811a5f7956907afa4af2e28e34c5c5",
+        "omit": []
+      },
+      {
+        "target": "skills/bmad-review",
+        "path": "skills/core-tools/bmad-review",
+        "tree": "fdfd795c9d311c031059eb2145d630119fb792cf",
+        "omit": []
+      },
+      {
+        "target": "skills/bmod-core-tools",
+        "path": "skills/core-tools/bmod-core-tools",
+        "tree": "c87d6580bd8e28bd935243082b9def4ea67f3570",
+        "omit": []
+      },
+      {
+        "target": "skills/bmod-method",
+        "path": "skills/method/bmod-method",
+        "tree": "5ee8842ac42ee1ff3dd40d62ae7c6de0b0894686",
+        "omit": []
+      }
+    ]
+  }
 }

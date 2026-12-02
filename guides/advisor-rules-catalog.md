@@ -102,6 +102,7 @@ historia y lo registra con `pipeline.js story-review-record`. Sin evidencia no h
 |---|---|---|
 | **SADV-W1** | (2026-10-21) **Un supuesto sin marcar** — la historia da algo por cierto sin decirlo ni verificarlo («el usuario ya tiene sesión», «la lista nunca pasa de 50»). | Escribir el supuesto en las Dev Notes, o verificarlo |
 | **SADV-W2** | (2026-10-21) **Un criterio que no se puede ver fallar** — se cumple sin que cambie nada observable. | Reescribir el criterio con un resultado que una prueba pueda contradecir |
+| **SADV-W3** | (2026-11-30) **Un criterio con dos lecturas razonables** — quien programa podría implementar cualquiera de las dos, y cada una da código distinto. El hallazgo trae las dos lecturas escritas. Es aviso, no bloqueo: la ambigüedad es una pregunta, y antes de programar se arregla con una línea. | Reescribir el criterio para que diga cuál de las dos es la pedida |
 
 ---
 
@@ -608,6 +609,14 @@ Hook `PreToolUse` matcher `Bash|PowerShell` (la herramienta PowerShell de Claude
 |---|---|---|
 | **SUP-C1** | `curl ... \| bash` / `wget ... \| sh` / `... \| zsh` | Bajar primero (`curl -o /tmp/x.sh URL`), inspeccionar, luego `bash /tmp/x.sh` |
 | **SUP-C2** | `eval $(curl ...)` / `eval $(wget ...)` | Idem SUP-C1 |
+
+### CRITICAL — BMAD fuera de la versión del arnés
+
+| ID | Nombre | Fix típico |
+|---|---|---|
+| **BMAD-C1** | La limpieza de BMAD 6 (`migrate_v6.py --clean` o abreviada) en un repo con historias nuestras, o en uno que no se puede saber | La puesta a punto del repo la hace el arnés, sin limpieza; si la persona decide limpiar, firma la emergencia |
+| **BMAD-C2** | El instalador de skills (`npx skills add\|update`) sobre BMAD | BMAD lo reparte el arnés; para volver, se borra la carpeta real y el arnés repone el enlace |
+| **BMAD-C3** | El instalador de BMAD (`npx bmad-method`), salvo su ayuda o su versión | Idem BMAD-C2 |
 
 ### CRITICAL — Publicación accidental
 

@@ -94,6 +94,10 @@ test('T3 Models_EffectsGateEveryWrite: todo paso con efectos depende de efectos;
 });
 
 // ── la plantilla ops-data.yml, corrida de verdad ──────────────────────────────────────────────────────────────
+// Como administrador (root) una carpeta de sólo lectura no frena la escritura: los casos «no pudo dejar el perfil» no se
+// pueden armar y se saltean diciéndolo (le pasa a quien corre las pruebas como root, p. ej. en un contenedor).
+const COMO_ROOT = process.platform !== 'win32' && process.getuid() === 0;
+const SIN_PERMISO_COMO_ROOT = 'como root una carpeta de sólo lectura no frena: el caso «no pudo dejar el perfil» no se puede armar';
 function cleanEnv(extra = {}) {
   const e = {};
   for (const [k, v] of Object.entries(process.env)) if (!/^(GIT_|HARNESS_|BUILD_|SYSTEM_|AGENT_)/.test(k)) e[k] = v;
@@ -154,9 +158,12 @@ function agent(opsFiles, { remote = null } = {}) {
   git(base, ['clone', '--quiet', opsRemote, path.join(build, 'ops')]);
   return { base, build, s, opsRemote };
 }
-function runOpsData(w) {
+function runOpsData(w, { copiaVieja = false, ...extra } = {}) {
   const body = opsDataScript({ 'Build.SourcesDirectory': w.s, 'Agent.BuildDirectory': w.build, 'Build.Repository.Uri': w.opsRemote, 'Agent.TempDirectory': path.join(w.build, 'tmp') });
-  const r = spawnSync('bash', ['-c', body], { env: cleanEnv({ SYSTEM_ACCESSTOKEN: 'token-de-prueba' }), encoding: 'utf8' });
+  // como en Azure: el token llega por el env: del paso y la dirección del repo, en el entorno de cada paso. Un modelo al
+  // día le pasa credentialInEnv: true (Azure lo deja como «True»); una copia vieja no le pasa nada. `extra`: más variables
+  // del entorno del paso (p. ej. un PATH sin rsync)
+  const r = spawnSync('bash', ['-c', body], { env: cleanEnv({ OPS_TOKEN: 'token-de-prueba', BUILD_REPOSITORY_URI: w.opsRemote, ...(copiaVieja ? {} : { OPS_CREDENTIAL_IN_ENV: 'True' }), ...extra }), encoding: 'utf8' });
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 }
 
@@ -186,11 +193,29 @@ test('T4 OpsData_CopiesAndRetargets: trae los datos y la configuración de la li
   assert.strictEqual(git(w.s, ['status', '--porcelain']), '', 'el disco es el del commit');
   assert.strictEqual(git(w.s, ['remote', 'get-url', 'origin']), w.opsRemote, 'origin → operaciones');
   assert.strictEqual(git(w.s, ['remote', 'get-url', 'harness']), 'https://example.com/acme/harness.git', 'el del arnés queda como harness');
+  // A394: la credencial no queda grabada en el árbol; cada paso que habla con origin la recibe por su env:
+  assert.doesNotMatch(fs.readFileSync(path.join(w.s, '.git', 'config'), 'utf8'), /extraheader|token-de-prueba/i, 'la credencial no queda en el .git/config del árbol');
   const mark = (r.out.match(/##vso\[task\.setvariable variable=HARNESS_TREE\](\S+)/) || [])[1];
   assert.match(mark || '', /^[0-9a-f]{64}@[0-9a-f]{40}$/, 'deja HARNESS_TREE con forma de huella');
   // la huella es la del árbol armado: la guarda la acepta
   const guard = spawnSync(process.execPath, [path.join(w.s, 'scripts', 'ci', 'harness-tree.js'), '--check-tree', '--worktree', '--repo', w.s], { env: cleanEnv({ HARNESS_TREE: mark }), encoding: 'utf8' });
   assert.strictEqual(guard.status, 0, guard.stderr);
+});
+
+test('OpsData_CopiaViejaDelModelo_SigueGuardandoYAvisa: sin credentialInEnv, la credencial queda en el árbol como antes y se avisa', () => {
+  const w = agent({ 'operations.json': '{"version":1,"owners":{"default":"lider@acme.example"}}\n' });
+  const r = runOpsData(w, { copiaVieja: true });
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /##vso\[task\.logissue type=warning\]Esta copia del modelo es vieja[^\n]*credentialInEnv: true/, 'avisa que hay que actualizar la copia');
+  const conf = fs.readFileSync(path.join(w.s, '.git', 'config'), 'utf8');
+  assert.match(conf, /extraheader = AUTHORIZATION: bearer token-de-prueba/, 'sus pasos encuentran la credencial donde la esperan');
+  assert.ok(conf.includes(`[http "${w.opsRemote}"]`), 'sólo hacia el repo de operaciones');
+  // y un modelo al día no la graba ni avisa
+  const w2 = agent({ 'operations.json': '{"version":1,"owners":{"default":"lider@acme.example"}}\n' });
+  const r2 = runOpsData(w2);
+  assert.strictEqual(r2.code, 0, r2.out);
+  assert.doesNotMatch(r2.out, /copia del modelo es vieja/);
+  assert.doesNotMatch(fs.readFileSync(path.join(w2.s, '.git', 'config'), 'utf8'), /extraheader|token-de-prueba/i);
 });
 
 // el sitio de la organización sabe qué configuración aplicó la noche por la marca
@@ -206,6 +231,27 @@ function appliedMark(w) {
   assert.match(mark.generated_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/, 'la marca trae la hora en UTC');
   return mark;
 }
+
+// rsync no viene en todos los Linux (una imagen mínima de Debian no lo trae): copiar los datos no lo necesita, y lo que el
+// arnés tenía en esas carpetas y operaciones ya no trae se va igual, como con «rsync --delete».
+function pathSinRsync() {
+  const bin = fs.mkdtempSync(path.join(os.tmpdir(), 'sin-rsync-')); dirs.push(bin);
+  fs.writeFileSync(path.join(bin, 'rsync'), '#!/bin/sh\necho "rsync: command not found" >&2\nexit 127\n', { mode: 0o755 });
+  return `${bin}${path.delimiter}${process.env.PATH}`;
+}
+test('T4c OpsData_SinRsync: trae los datos sin rsync en la máquina, y lo que operaciones ya no trae se borra', () => {
+  const w = agent({
+    '.dashboard/sdlc-stage-2026-01-01.json': '{}\n',
+    'inbox/dependencies/pending/a1b2c3d4.yaml': 'id: a1b2c3d4\n',
+  });
+  write(w.s, { '.dashboard/viejo.json': '{}\n' });
+  git(w.s, ['add', '-A', '-f']); git(w.s, ['commit', '--quiet', '-m', 'un dato viejo del arnés']);
+  const r = runOpsData(w, { PATH: pathSinRsync() });
+  assert.strictEqual(r.code, 0, r.out);
+  assert.ok(fs.existsSync(path.join(w.s, '.dashboard', 'sdlc-stage-2026-01-01.json')), 'los datos de operaciones quedaron encima');
+  assert.ok(fs.existsSync(path.join(w.s, 'inbox', 'dependencies', 'pending', 'a1b2c3d4.yaml')), 'el buzón también');
+  assert.ok(!fs.existsSync(path.join(w.s, '.dashboard', 'viejo.json')), 'lo que operaciones no trae se va');
+});
 
 test('T4b OpsData_DejaLaMarcaDeLoAplicado @story-2.29 @ac-24: la marca nombra cada archivo de configuración copiado con su identificador de objeto, y va en el commit local', () => {
   const w = agent({
@@ -300,7 +346,8 @@ function runDiscover(lab, vars = {}) {
   const body = discoverScript({ 'System.AccessToken': 'token-de-prueba', 'System.CollectionUri': 'https://dev.azure.com/acme/',
     'Agent.TempDirectory': path.join(lab.base, 'tmp'), 'Build.SourcesDirectory': lab.job });
   const r = spawnSync('bash', ['-c', body], { cwd: lab.job, encoding: 'utf8',
-    env: cleanEnv({ LAB_AZ: lab.az, PATH: `${lab.bin}${path.delimiter}${process.env.PATH}`, ...vars }) });
+    // el token llega como en Azure: por el env: del paso, no escrito en el guion
+    env: cleanEnv({ SYSTEM_ACCESSTOKEN: 'token-de-prueba', LAB_AZ: lab.az, PATH: `${lab.bin}${path.delimiter}${process.env.PATH}`, ...vars }) });
   const reposDir = path.join(lab.base, 'tmp', 'repos');
   return { code: r.status, out: `${r.stdout}${r.stderr}`, cloned: fs.existsSync(reposDir) ? fs.readdirSync(reposDir).sort() : [] };
 }
@@ -473,7 +520,7 @@ test('T10c DependencyAudit_ClonaDeGithubSinCredencial: lo de GitHub se clona de 
   const deGithub = pasoTexto.slice(pasoTexto.indexOf('if [ "$PLATAFORMA" = "github" ]'), pasoTexto.indexOf('PROJ="${ADO%%/*}"'));
   assert.match(deGithub, /https:\/\/github\.com\/\$\{ADO\}\.git/, 'clona de GitHub');
   assert.doesNotMatch(deGithub, /extraheader|SYSTEM_ACCESSTOKEN|AUTHORIZATION/, 'sin el token de Azure');
-  assert.match(pasoTexto, /clone-list --with-platform\)/, 'pide la lista con la plataforma');
+  assert.match(pasoTexto, /clone-list --with-platform --with-branch\)/, 'pide la lista con la plataforma y la rama de cada entrada (A401)');
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'ops-clones-'));
   dirs.push(base);
   const s = path.join(base, 's');
@@ -1105,7 +1152,7 @@ function profileLab({ profileFiles, opsTeamRepos }) {
 const runDiff = (lab, extra = []) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'ci', 'team-repos-diff.js'), '--team-repos', path.join(lab.job, 'team-repos.json'),
   '--clone-dir', path.join(lab.tmp, 'clones'), '--profile-out', path.join(lab.tmp, 'perfil'), ...extra], { cwd: lab.job, env: cleanEnv(lab.env), encoding: 'utf8' });
 
-test('TeamRepos_DistintoDelPerfil_Avisa: iguales, nada; distintos, las claves sin valores; perfil ilegible, lo dice; nunca rojo', () => {
+test('TeamRepos_DistintoDelPerfil_Avisa: iguales, nada; distintos, las claves sin valores; perfil ilegible, lo dice; nunca rojo', (t) => {
   const tr = teamRepos({ maintainers: azRepo('Harness', 'maintainers') });
   // iguales (el orden de las claves no cuenta)
   let lab = profileLab({ opsTeamRepos: tr, profileFiles: { 'team-repos.json': JSON.stringify(Object.fromEntries(Object.entries(tr).reverse())), 'team-profile.json': '{"integrations":{}}\n' } });
@@ -1136,7 +1183,8 @@ test('TeamRepos_DistintoDelPerfil_Avisa: iguales, nada; distintos, las claves si
     assert.doesNotMatch(s.stdout, /variable=TEAM_PROFILE/, `${model}: sin perfil no lo anuncia`);
   }
   // no pudo dejar el perfil (sale 4): no anuncia el que haya quedado, que puede estar a medias o ser de antes
-  for (const model of ['dependency-audit.yml', PW]) {
+  if (COMO_ROOT) t.diagnostic(`NO MEDIDO: ${SIN_PERMISO_COMO_ROOT}`);
+  for (const model of COMO_ROOT ? [] : ['dependency-audit.yml', PW]) {
     lab = profileLab({ opsTeamRepos: tr, profileFiles: { 'team-repos.json': JSON.stringify(tr), 'team-profile.json': '{}\n' } });
     const viejo = path.join(lab.tmp, 'perfil', 'team-profile.json');
     fs.mkdirSync(path.dirname(viejo), { recursive: true });
@@ -1245,7 +1293,8 @@ test('T9 NocheAzure_Gcs_NoSoportado @story-1.5 @ac-6: con site.mailbox de otro p
   const fake = 'require("fs").writeFileSync(process.env.LAB_OUT, process.env.TYCON_MAILBOX_JSON && require("fs").existsSync(process.env.TYCON_MAILBOX_JSON) ? require("fs").readFileSync(process.env.TYCON_MAILBOX_JSON, "utf8") : "SIN"); process.stdout.write(JSON.stringify({ completo: true }));\n';
   const conGcs = '{"version":1,"owners":{"default":"lider@acme.example"},"site":{"mailbox":{"provider":"gcs","bucket":"acme-buzon"}}}\n';
   const vars = (j) => ({ 'Agent.TempDirectory': j.tmp, 'Build.SourcesDirectory': j.job, 'System.CollectionUri': 'https://dev.azure.com/acme/', SIN_GUARDAR: '' });
-  const correrPaso = (j, body) => spawnSync('bash', ['-c', body], { cwd: j.job, env: cleanEnv({ LAB_OUT: path.join(j.tmp, 'visto.json'), PATH: `${j.bin}${path.delimiter}${process.env.PATH}` }), encoding: 'utf8' });
+  // como en Azure: la dirección del repo y el token de operaciones llegan en el entorno del paso
+  const correrPaso = (j, body) => spawnSync('bash', ['-c', body], { cwd: j.job, env: cleanEnv({ BUILD_REPOSITORY_URI: 'https://example.com/acme/operaciones', OPS_TOKEN: 'token-de-prueba', LAB_OUT: path.join(j.tmp, 'visto.json'), PATH: `${j.bin}${path.delimiter}${process.env.PATH}` }), encoding: 'utf8' });
   const lab = () => {
     const j = jobDir({ 'operations.json': conGcs, 'scripts/metrics/download-runs.js': fake, 'scripts/nightly/runs-review/runs-review.js': fake, 'scripts/instincts/instinct-nightly.js': fake });
     fs.writeFileSync(path.join(j.bin, 'az'), '#!/usr/bin/env bash\n[ "$1 $2" = "account show" ] && { echo "00000000-1111-2222-3333-444444444444"; exit 0; }\nexit 1\n', { mode: 0o755 });
@@ -1488,7 +1537,7 @@ test('RunsReview_BuzonSinDeclarar_Rojo: el control del buzón va en un paso prop
 });
 
 // ── la unidad de las estimaciones, del perfil; y el ensayo de la revisión de ejecuciones, sin pedidos (T15, T16) ───────
-test('StageMetrics_FotoPorProyecto_UnidadDelPerfil: baja el perfil como dependencias; la foto por proyecto lleva --org-config sólo si el perfil trajo su team-repos.json', () => {
+test('StageMetrics_FotoPorProyecto_UnidadDelPerfil: baja el perfil como dependencias; la foto por proyecto lleva --org-config sólo si el perfil trajo su team-repos.json', (t) => {
   const M = 'stage-metrics.yml';
   const PASO = 'El perfil de la organización y su team-repos.json';
   const MEDIR = 'Medir y escribir el punto del día';
@@ -1527,14 +1576,17 @@ test('StageMetrics_FotoPorProyecto_UnidadDelPerfil: baja el perfil como dependen
   const viejo = path.join(lab.tmp, 'perfil', 'team-repos.json');
   fs.mkdirSync(path.dirname(viejo), { recursive: true });
   fs.writeFileSync(viejo, '{ a medias');
-  // la carpeta de sólo lectura: el viejo no se puede sacar ni pisar
-  fs.chmodSync(path.dirname(viejo), 0o555);
-  const body = stepScript(M, PASO, { 'Build.SourcesDirectory': lab.job, 'Agent.TempDirectory': lab.tmp });
-  const s = spawnSync('bash', ['-c', body], { cwd: lab.job, env: cleanEnv(lab.env), encoding: 'utf8' });
-  fs.chmodSync(path.dirname(viejo), 0o755);
-  assert.strictEqual(s.status, 0, `${s.stdout}${s.stderr}`);
-  assert.doesNotMatch(s.stdout, /variable=TEAM_REPOS_PROFILE/, 'no anuncia el que no pudo escribir');
-  assert.match(s.stdout, /task\.logissue type=warning\]no pude dejar el perfil en /, 'y lo dice');
+  if (COMO_ROOT) t.diagnostic(`NO MEDIDO: ${SIN_PERMISO_COMO_ROOT}`);
+  else {
+    // la carpeta de sólo lectura: el viejo no se puede sacar ni pisar
+    fs.chmodSync(path.dirname(viejo), 0o555);
+    const body = stepScript(M, PASO, { 'Build.SourcesDirectory': lab.job, 'Agent.TempDirectory': lab.tmp });
+    const s = spawnSync('bash', ['-c', body], { cwd: lab.job, env: cleanEnv(lab.env), encoding: 'utf8' });
+    fs.chmodSync(path.dirname(viejo), 0o755);
+    assert.strictEqual(s.status, 0, `${s.stdout}${s.stderr}`);
+    assert.doesNotMatch(s.stdout, /variable=TEAM_REPOS_PROFILE/, 'no anuncia el que no pudo escribir');
+    assert.match(s.stdout, /task\.logissue type=warning\]no pude dejar el perfil en /, 'y lo dice');
+  }
   // la línea de la unidad corre: con el del perfil, la foto recibe --org-config; sin él, o con uno que no existe, nada
   const oc = block.split('\n').find((l) => l.trim().startsWith('OC=();')).trim();
   for (const [perfilVar, args] of [[viejo, `--org-config|${viejo}|`], [undefined, ''], [path.join(lab.tmp, 'no-esta.json'), '']]) {
@@ -1598,6 +1650,27 @@ test('RunsReview_SinEfectos_SinToken: el token llega a la revisión sólo con ef
   // la revisión conoce la opción: `run --no-work-items` no es «uso»
   const RR = fs.readFileSync(path.join(ROOT, 'scripts', 'nightly', 'runs-review', 'runs-review.js'), 'utf8');
   assert.match(RR, /noWorkItems: argv\.includes\('--no-work-items'\)/);
+});
+
+// A307: el vigilante pide la tarea de cada «Arreglar» en su propio paso; sin el token, Azure lo rechaza cada noche.
+// 🔴 Falla con: el paso del vigilante sin el token de la corrida, o con el token también en el ensayo.
+test('ProductionWatch_Vigilante_TokenSoloConEfectos (A307)', () => {
+  const lines = read('production-watch.yml').split('\n');
+  const at = lines.findIndex((l) => l.includes("displayName: 'Correr el vigilante'"));
+  assert.ok(at > 0, 'falta el paso «Correr el vigilante»');
+  let start = at;
+  while (start > 0 && !/^\s*- script: \|/.test(lines[start])) start -= 1;
+  const indent = lines[start].match(/^ */)[0].length;
+  let end = start + 1;
+  while (end < lines.length && (!lines[end].trim() || lines[end].match(/^ */)[0].length > indent)) end += 1;
+  const block = lines.slice(start, end);
+  assert.match(block.join('\n'), /vigilante\.js run/, 'es el paso que corre el vigilante (y pide las tareas)');
+  const tok = block.findIndex((l) => /^\s*AZURE_DEVOPS_EXT_PAT: \$\(System\.AccessToken\)\s*$/.test(l));
+  assert.ok(tok > 0, 'el paso recibe el token de la corrida');
+  const ind = block[tok].match(/^ */)[0].length;
+  let padre = tok - 1;
+  while (padre > 0 && (!block[padre].trim() || block[padre].match(/^ */)[0].length >= ind)) padre -= 1;
+  assert.match(block[padre], /^\s*\$\{\{ if eq\(parameters\.efectos, true\) \}\}:\s*$/, 'sólo con efectos: el ensayo no crea tareas');
 });
 
 test('ProductionWatch_EntradasAMain_PasoYLinea: sin parámetros no corre; con ellos, la línea va al resumen aunque el paso no la escriba @story-8.241 @ac-14', () => {

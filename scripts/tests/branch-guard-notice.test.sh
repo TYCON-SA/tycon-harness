@@ -501,7 +501,14 @@ out="$(TYCON_SETTINGS_PATH="$S" TYCON_NO_AUTOINSTALL=1 bash "$HR/scripts/hooks/h
 # Codex para una línea que vive hasta el retiro de los nombres viejos. El mapa es de laboratorio (TYCON_LEGACY_NAMES_MAP), con
 # nombres inventados; el hook corre suelto y con un HOME de juguete sin repos (nada más que decir).
 RH="$BASE/retiro"; mkdir -p "$RH/.claude/.tycon-pipeline"; RMAP="$BASE/retiro-map.json"
-printf '{ "__about": "laboratorio", "retire_after": "2026-11-20", "entries": [] }\n' > "$RMAP"
+# el mapa de laboratorio declara los nombres inventados de estos casos: el aviso sólo cuenta lo que el mapa declara
+RENTRIES='{ "kind": "env", "old": "TYCON_NO_LAB_OLD", "new": "TYCON_NO_LAB_NEW" }, { "kind": "option", "old": "--lab-old", "new": "lab-new" },
+  { "kind": "file", "old": "scripts/lab/old.js", "new": "scripts/lab/new.js" },
+  { "kind": "env", "old": "TYCON_LAB_GONE", "new": "TYCON_LAB_FAR" }, { "kind": "env", "old": "TYCON_LAB_A", "new": "TYCON_LAB_AA" },
+  { "kind": "env", "old": "TYCON_LAB_B", "new": "TYCON_LAB_BB" }, { "kind": "env", "old": "TYCON_LAB_C", "new": "TYCON_LAB_CC" },
+  { "kind": "state-file", "old": "~/.claude/.tycon-pipeline/lab-before.json", "new": "~/.claude/.tycon-pipeline/lab-new.json" }'
+rmapa() { printf '{ "__about": "laboratorio", "retire_after": %s, "entries": [ %s ] }\n' "$1" "$RENTRIES" > "$RMAP"; }
+rmapa '"2026-11-20"'
 usos() { printf '%s\n' "$@" > "$RH/.claude/.tycon-pipeline/legacy-names.jsonl"; }
 retiro() { TYCON_LEGACY_NAMES_MAP="$RMAP" TYCON_TODAY="$1" notice "$RH"; }
 U_ENV='{"day":"2026-11-21","kind":"env","old":"TYCON_NO_LAB_OLD","new":"TYCON_NO_LAB_NEW","script":"scripts/lab/tool.sh"}'
@@ -528,10 +535,10 @@ out="$(retiro 2026-11-21)"
 rm -f "$RH/.claude/.tycon-pipeline/legacy-names.jsonl"
 out="$(retiro 2026-11-21)"
 [ -z "$out" ] && ok "T57 pasada la fecha, sin registro de usos: nada" || bad "T57 sin registro: $out"
-printf '{ "__about": "laboratorio", "retire_after": null, "entries": [] }\n' > "$RMAP"; usos "$U_ENV"
+rmapa null; usos "$U_ENV"
 out="$(retiro 2026-11-21)"
 [ -z "$out" ] && ok "T57 sin fecha de retiro en el mapa: nada" || bad "T57 sin fecha: $out"
-printf '{ "__about": "laboratorio", "retire_after": "2026-11-20", "entries": [] }\n' > "$RMAP"
+rmapa '"2026-11-20"'
 usos "$U_ENV" "$U_OPT" "$U_FILE" \
   '{"day":"2026-11-21","kind":"env","old":"TYCON_LAB_A","new":"TYCON_LAB_AA","script":"scripts/lab/a.sh"}' \
   '{"day":"2026-11-21","kind":"env","old":"TYCON_LAB_B","new":"TYCON_LAB_BB","script":"scripts/lab/b.sh"}' \
@@ -564,7 +571,7 @@ printf 'esto no es json\n' > "$RMAP"; usos "$U_ENV"
 out="$(retiro 2026-11-21)"; rc=$?
 [ "$rc" -eq 0 ] && [ "$(grep -c . <<<"$out")" = 1 ] && grep -q 'no pude leer el mapa de renombres' <<<"$out" \
   && ok "T57 un mapa que no parsea: lo dice en una línea y no rompe el arranque" || bad "T57 mapa roto (rc=$rc): $out"
-printf '{ "__about": "laboratorio", "retire_after": "2026-11-20", "entries": [] }\n' > "$RMAP"
+rmapa '"2026-11-20"'
 rm -f "$RH/.claude/.tycon-pipeline/legacy-names.jsonl"; mkdir "$RH/.claude/.tycon-pipeline/legacy-names.jsonl"
 out="$(retiro 2026-11-21)"; rc=$?
 [ "$rc" -eq 0 ] && [ "$(grep -c . <<<"$out")" = 1 ] && grep -q 'no pude leer el registro de usos' <<<"$out" && grep -q 'EISDIR' <<<"$out" \
@@ -591,6 +598,17 @@ usos '{"day":"2026-11-21","kind":"option","old":"lab-old","new":"lab-new","scrip
 out="$(retiro 2026-11-21)"
 grep -q 'scripts/lab/s1.js, scripts/lab/s2.js, scripts/lab/s3.js y 2 más' <<<"$out" && ! grep -q 's4.js\|s5.js' <<<"$out" \
   && ok "T57 un nombre usado contra muchos guiones: los tres más recientes y «y N más»" || bad "T57 tope de guiones: $out"
+# un nombre que el mapa no declara no es un uso: lo anotó una prueba con nombres inventados en el registro de la máquina
+# (visto con un atajo de laboratorio y con un archivo de ejemplo). No entra al aviso ni a la cuenta
+usos "$U_ENV" '{"day":"2026-11-21","kind":"file","old":"scripts/old-place/old-tool.js","new":"scripts/tools/new-tool.js","script":"scripts/old-place/old-tool.js"}' \
+  '{"day":"2026-11-20","kind":"file","old":"scripts/old.js","new":"scripts/new.js","script":"scripts/old.js"}' \
+  '{"day":"2026-11-20","kind":"option","old":"lab-not-in-map","new":"lab-new","script":"scripts/lab/x.js"}'
+out="$(retiro 2026-11-21)"
+grep -q 'TYCON_NO_LAB_OLD' <<<"$out" && grep -q 'usó 1 ' <<<"$out" && ! grep -q 'old-tool\|scripts/old.js\|lab-not-in-map' <<<"$out" \
+  && ok "T57 un nombre que el mapa no declara (el de una prueba) no entra al aviso ni a la cuenta" || bad "T57 nombre fuera del mapa: $out"
+usos '{"day":"2026-11-21","kind":"file","old":"scripts/old.js","new":"scripts/new.js","script":"scripts/old.js"}'
+out="$(retiro 2026-11-21)"
+[ -z "$out" ] && ok "T57 sólo nombres que el mapa no declara: nada" || bad "T57 sólo nombres fuera del mapa: $out"
 usos "$U_STATE" "$U_ENV"
 out="$(TYCON_BRANCH_GUARD=0 retiro 2026-11-21)"
 [ -z "$out" ] && ok "T57 apagado con el interruptor del aviso (TYCON_BRANCH_GUARD=0)" || bad "T57 apagado: $out"
@@ -599,7 +617,7 @@ out="$(TYCON_BRANCH_GUARD=0 retiro 2026-11-21)"
 HOY_VIEJA="TYCON_$(printf 'H')OY"
 RDIR="$BASE/sin-repo-lib/scripts"; mkdir -p "$RDIR/hooks" "$RDIR/lib"
 cp "$TCG/scripts/hooks/branch-guard-notice.js" "$RDIR/hooks/"; cp "$TCG/scripts/lib/legacy-names.js" "$TCG/scripts/lib/clean-git-env.js" "$RDIR/lib/"
-printf '{ "__about": "laboratorio", "retire_after": "2026-11-20", "entries": [ { "kind": "env", "old": "%s", "new": "TYCON_TODAY", "batch": "lab" } ] }\n' "$HOY_VIEJA" > "$RMAP"
+printf '{ "__about": "laboratorio", "retire_after": "2026-11-20", "entries": [ { "kind": "env", "old": "%s", "new": "TYCON_TODAY", "batch": "lab" }, %s ] }\n' "$HOY_VIEJA" "$RENTRIES" > "$RMAP"
 usos "$U_ENV"
 out="$(env -u TYCON_TODAY "$HOY_VIEJA=2026-11-21" TYCON_LEGACY_NAMES_MAP="$RMAP" HOME="$RH" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null node "$RDIR/hooks/branch-guard-notice.js")"
 grep -q 'TYCON_NO_LAB_OLD' <<<"$out" && ok "T57 el día con el nombre viejo de la variable sigue valiendo (por la biblioteca de nombres viejos)" || bad "T57 día con el nombre viejo: «${out}»"

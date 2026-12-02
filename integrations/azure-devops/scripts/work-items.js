@@ -83,7 +83,7 @@ function az(ctx, args) {
     // el texto de az, recortado: el detalle llega a la salida (la capa lo limpia de credenciales y direcciones)
     const t = `${r.stderr || ''} ${r.stdout || ''}`.trim().replace(/\s+/g, ' ').slice(0, 500);
     // por los mensajes de az y de Azure DevOps, no por un número suelto en el texto (un id o un campo pueden tenerlo)
-    if (/please run 'az login'|TF400813|\b(401|403) (Client Error|Unauthorized|Forbidden)\b|\bUnauthorized\b|not authorized/i.test(t)) return { problem: no('sin_credencial', `Azure DevOps no aceptó la sesión de az de esta máquina (az login, o AZURE_DEVOPS_EXT_PAT): ${t}`) };
+    if (/please run 'az login'|need to run the login command|TF400813|\b(401|403) (Client Error|Unauthorized|Forbidden)\b|\bUnauthorized\b|not authorized/i.test(t)) return { problem: no('sin_credencial', `Azure DevOps no aceptó la sesión de az de esta máquina (az login, o AZURE_DEVOPS_EXT_PAT): ${t}`) };
     if (/TF401232|work item \d+ does not exist|\b404 (Client Error|Not Found)\b/i.test(t)) return { problem: no('no_encontrado', t) };
     if (/ENOTFOUND|ETIMEDOUT|ECONNREFUSED|ECONNRESET|getaddrinfo|Failed to establish a new connection|Max retries exceeded|timed out/i.test(t)) return { problem: no('red', t) };
     return { problem: no('rechazado', t || `az salió ${r.status}`) };

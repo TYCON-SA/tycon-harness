@@ -5,6 +5,7 @@ model: sonnet
 description: Valida stories antes de implementar y re-valida post-build (deferrals abiertos). Usar antes de «Implementar» del pipeline, al validar con tycon-create-story, o si piden validar esta story
 omitClaudeMd: true
 ---
+<!-- lenguajes: no mira código (valida la historia; busca en el repo por nombre lo que la historia cita, en cualquier lenguaje) -->
 
 # tycon-story-validator
 
@@ -269,6 +270,12 @@ por comprobado, y cuesta otra vuelta o la exención del dueño:
 ```text
 Veredicto: hallazgos (VAL-C8) · bloquea: sí · resueltos (VAL-C8, VAL-C3)
 Veredicto: limpio · resueltos (VAL-C8)
+```
+Si un hallazgo ya estaba antes del cambio (el diff no lo introdujo), sumá al renglón su regla en
+«preexistentes (…)», una vez por hallazgo: va a seguimiento y no abre otra vuelta.
+Ante la duda, no es preexistente. En el detalle, marcalo «preexistente»:
+```text
+Veredicto: hallazgos (VAL-C8) · bloquea: no · preexistentes (VAL-C8)
 ```
 
 - `limpio` sólo con **cero hallazgos abiertos de tu catálogo** (VAL-*). Confirmar que lo reportado antes

@@ -7,6 +7,8 @@
 #         (0 al día, con la nota); `stable` lee `main`; el segundo pedido lleva el ETag y no baja nada; pasa por el proxy
 #         de HTTP_PROXY; un proxy mudo es «proxy sin respuesta»; una IP no ruteable es «sin red» dentro del tope; 401,
 #         404 y el límite de la API son 2, cada uno con su motivo.
+#         Con el candado tomado por otro proceso vivo, `--check` mira igual: dice la versión nueva y quién tiene el
+#         candado, y no graba el estado ni toca el candado.
 #   T11 · la credencial es SIEMPRE el permiso pegado una vez (`config set github.token`, por stdin): con una guardada
 #         en git y un permiso, usa el permiso y nunca la guardada; sin permiso y el repo privado, `install` sale 1 y
 #         `update` 2 con UNA acción (crear el permiso, el enlace, pegarlo); un 404 nombra las tres causas y, con
@@ -24,7 +26,7 @@
 #   Sin laboratorio (el servidor de juguete no arranca o su git no contesta, como en Windows): el último renglón dice
 #   «⏭ harness-release.test.sh: NO MEDIDO — <motivo>» y sale 77, sin contar ningún caso como rojo.
 #
-# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|HP|VC]
+# Uso: bash scripts/tests/harness-release.test.sh [--only T9|T11|HP|VC|AP|SK]
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 source "$RAIZ/scripts/tests/lib/harness-lab.sh"
@@ -103,6 +105,20 @@ if corre T9; then
   [ "$rc" = 3 ] && ok "versión nueva en main: --check sale 3" || mal "versión nueva: --check salió $rc: $out"
   case "$out" in *2026.10.07.2*) ok "dice el número nuevo" ;; *) mal "no dice 2026.10.07.2: $out" ;; esac
   case "$out" in *undefined*|*"[object"*) mal "la línea de lo disponible trae un hueco: $out" ;; *) ok "la línea de lo disponible está entera (sin undefined)" ;; esac
+
+  # con el candado tomado por otro proceso vivo (un arranque o un team-refresh que tarda), --check mira igual: sólo mira,
+  # y el candado es para escribir. Dice quién lo tiene, dice la versión nueva y no graba el estado
+  lock="$(node -e "console.log(require(process.argv[1]).paths(process.argv[2]).lockDir)" "$LAB_HOME/.tycon/harness/scripts/setup/harness/state.js" "$LAB_HOME")"
+  sleep 300 & vivo=$!
+  mkdir -p "$lock"; printf '%s\n%s\n' "$vivo" "$(node -e 'process.stdout.write(require("os").hostname())')" > "$lock/pid"
+  antes="$(cksum < "$(ESTADO)")"
+  out="$(harness_release update --check 2>&1)"; rc=$?
+  [ "$rc" = 3 ] && ok "candado tomado: --check sale 3 por la versión nueva" || mal "candado tomado: --check salió $rc: $out"
+  case "$out" in *2026.10.07.2*) ok "candado tomado: dice el número nuevo" ;; *) mal "candado tomado: no miró la versión (no dice 2026.10.07.2): $out" ;; esac
+  case "$out" in *"otra sesión"*) ok "candado tomado: dice que otra sesión tiene el candado" ;; *) mal "candado tomado: no dice que otra sesión lo tiene: $out" ;; esac
+  [ "$(cksum < "$(ESTADO)")" = "$antes" ] && ok "candado tomado: el estado no se grabó" || mal "candado tomado: --check grabó el estado sin el candado"
+  [ -d "$lock" ] && [ "$(head -1 "$lock/pid")" = "$vivo" ] && ok "candado tomado: el candado del otro sigue intacto" || mal "candado tomado: --check tocó el candado del otro"
+  kill "$vivo" 2>/dev/null; wait "$vivo" 2>/dev/null; rm -rf "$lock"
 
   # latest: mirror/sync MAYOR que main → 3 por la ref con barra; MENOR → lee main (nota); AUSENTE → lee main
   # (T44: con un público que no tiene esa rama, o que la dejó
@@ -655,6 +671,79 @@ PY
   harness_release startup >/dev/null 2>&1
   [ -d "$apartada" ] && ok "nombrada por settings.json: no se borra" || mal "se borró una carpeta que un enchufe nombra"
   grep -q "no se borra: lo nombra" "$(LOG)" && ok "y el registro dice quién la nombra" || mal "el registro no lo dice"
+  kill "$LAB_RELEASE_PROCESS" 2>/dev/null
+fi
+
+# ───────────────────────────────────────────── AP ─────────────────────────────────────────────
+if corre AP; then
+  echo "AP · el arranque que aplica una versión nueva corre el aplicador UNA vez (en Windows cada vuelta cuesta minutos)"
+  harness_lab_create "$BASE/labap" || no_medido
+  harness_lab_release_server || no_medido
+  harness_lab_publish_stable 2026.10.07.1
+  instala latest
+  harness_lab_publish_stable 2026.10.07.2
+  reg="$(find "$LAB_HOME" -name lab-applier.log -print 2>/dev/null | head -1)"
+  antes_ap="$(grep -c '^run check=0' "$reg" 2>/dev/null)"; antes_ap="${antes_ap:-0}"
+  harness_release startup >/dev/null 2>&1
+  despues_ap="$(grep -c '^run check=0' "$reg" 2>/dev/null)"; despues_ap="${despues_ap:-0}"
+  [ "$(estado "d['version']['number']")" = 2026.10.07.2 ] && ok "el arranque aplicó la 2026.10.07.2" || mal "el arranque no aplicó la .2: $(estado "d['version']['number']")"
+  [ "$((despues_ap - antes_ap))" = 1 ] && ok "el aplicador corrió una vez en ese arranque" || mal "el aplicador corrió $((despues_ap - antes_ap)) veces en el arranque que aplicó la versión nueva"
+  [ -n "$(estado "d.get('last_apply')")" ] && ok "el estado anota la hora del aplicador" || mal "el estado no anota last_apply"
+  [ "$(estado "d.get('last_health_version')")" = 2026.10.07.2 ] && ok "la salud de la versión nueva quedó anotada" || mal "la salud no quedó anotada: $(estado "d.get('last_health_version')")"
+  # sin versión nueva, el arranque sigue corriendo el aplicador (lo que hacía siempre)
+  antes_ap="$despues_ap"
+  harness_release startup --force >/dev/null 2>&1
+  despues_ap="$(grep -c '^run check=0' "$reg" 2>/dev/null)"; despues_ap="${despues_ap:-0}"
+  [ "$((despues_ap - antes_ap))" = 1 ] && ok "sin versión nueva, el arranque corre el aplicador una vez" || mal "sin versión nueva corrió $((despues_ap - antes_ap)) veces"
+  kill "$LAB_RELEASE_PROCESS" 2>/dev/null
+fi
+
+# ───────────────────────────────────────────── SK ─────────────────────────────────────────────
+if corre SK; then
+  echo "SK · en Windows, un arranque sin nada nuevo no vuelve a correr el aplicador (A313); falta algo, pasó un día o --force: sí"
+  harness_lab_create "$BASE/labsk" || no_medido
+  harness_lab_release_server || no_medido
+  harness_lab_publish_stable 2026.10.07.1
+  instala latest
+  reg="$(find "$LAB_HOME" -name lab-applier.log -print 2>/dev/null | head -1)"
+  corridas() { local n; n="$(grep -c '^run check=0' "$reg" 2>/dev/null)"; printf '%s' "${n:-0}"; }
+  # el arranque de Windows, en esta máquina: la variable de prueba hace de Windows sólo para esta decisión
+  win() { TYCON_HARNESS_APPLIER_PLATFORM=win32 harness_release startup "$@" >/dev/null 2>&1; }
+  win; n0="$(corridas)"
+  win; n1="$(corridas)"
+  [ "$n1" = "$n0" ] && ok "sin nada nuevo, el segundo arranque no corre el aplicador" || mal "sin nada nuevo el arranque corrió el aplicador $((n1 - n0)) vez/veces"
+  grep -q 'el aplicador no se repite' "$(LOG)" && ok "el registro dice por qué no corrió" || mal "el registro no dice que el aplicador se salteó: $(tail -5 "$(LOG)")"
+  [ "$(estado "d.get('last_health_version')")" = 2026.10.07.1 ] && ok "la salud sigue anotada" || mal "la salud se perdió: $(estado "d.get('last_health_version')")"
+  # falta una pieza del arnés (el dev sacó el hook del aplicador de settings.json): el arranque la repone
+  python3 - "$LAB_HOME/.claude/settings.json" <<'PY2'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p, encoding='utf-8'))
+for ev in list(d.get('hooks') or {}):
+    d['hooks'][ev] = [g for g in d['hooks'][ev] if not any('lab-hook.js' in (c.get('command') or '') for c in g.get('hooks', []))]
+json.dump(d, open(p, 'w', encoding='utf-8'), indent=2)
+PY2
+  win; n2="$(corridas)"
+  [ "$n2" = "$((n1 + 1))" ] && ok "falta una pieza: el arranque corre el aplicador" || mal "falta una pieza y el aplicador corrió $((n2 - n1)) vez/veces"
+  win; n3="$(corridas)"
+  [ "$n3" = "$n2" ] && ok "repuesta la pieza, el arranque siguiente vuelve a saltearlo" || mal "repuesta la pieza, el aplicador corrió $((n3 - n2)) vez/veces"
+  # el último aplicado tiene más de un día: corre igual (la red de seguridad)
+  python3 - "$(ESTADO)" <<'PY2'
+import json, sys
+p = sys.argv[1]; d = json.load(open(p, encoding='utf-8'))
+d['last_apply'] = '2026-01-01T00:00:00.000Z'
+json.dump(d, open(p, 'w', encoding='utf-8'), indent=2)
+PY2
+  win; n4="$(corridas)"
+  [ "$n4" = "$((n3 + 1))" ] && ok "pasado un día, el arranque corre el aplicador" || mal "pasado un día el aplicador corrió $((n4 - n3)) vez/veces"
+  # la configuración de la máquina cambió: corre
+  node -e "const f=require(process.argv[1]).configFile(process.argv[2]); const fs=require('fs'); let j={}; try{j=JSON.parse(fs.readFileSync(f,'utf8'))}catch(_){} j.__prueba_sk=Date.now(); fs.mkdirSync(require('path').dirname(f),{recursive:true}); fs.writeFileSync(f, JSON.stringify(j,null,2))" "$LAB_HOME/.tycon/harness/scripts/setup/harness/tycon-home.js" "$LAB_HOME"
+  win; n5="$(corridas)"
+  [ "$n5" = "$((n4 + 1))" ] && ok "cambió la configuración de la máquina: el arranque corre el aplicador" || mal "cambió la configuración y el aplicador corrió $((n5 - n4)) vez/veces"
+  win --force; n6="$(corridas)"
+  [ "$n6" = "$((n5 + 1))" ] && ok "con --force corre el aplicador" || mal "con --force el aplicador corrió $((n6 - n5)) vez/veces"
+  # fuera de Windows el arranque corre el aplicador siempre, como antes
+  harness_release startup >/dev/null 2>&1; n7="$(corridas)"
+  [ "$n7" = "$((n6 + 1))" ] && ok "fuera de Windows el arranque corre el aplicador como siempre" || mal "fuera de Windows el aplicador corrió $((n7 - n6)) vez/veces"
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 

@@ -18,6 +18,7 @@
  * tocado se sabe, pero sin correr alguna suite no vale como medido. Con esa misma opción, lo que llegó sólo por main
  * (main traído durante la corrida) sale del diff y queda en `sources.from_main`: igual a `origin/main` en el disco y sin
  * commits propios de la rama que lo toquen; sin `origin/main` cuenta todo. Las demás llamadas siguen sin la opción.
+ * En un repo que declara otra rama troncal (`trunk_branch`, lib/trunk-branch.js), «main» es esa rama.
  * Límites conocidos:
  *   · en un repo sin remoto, con los commits de la story sobre la propia `main` local, `main..HEAD` da 0 y no se ven
  *     como propios. Pedir el remoto haría correr todo en cualquier repo sin él; un clon real tiene `origin/main`;
@@ -36,6 +37,7 @@ const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { parseDeclaredFiles } = require('./test-scope');
+const { trunkOf } = require('./trunk-branch.js');
 
 // «<carpeta>/**»: ruta relativa, sin comodines antes del /** final. Otra forma no se interpreta.
 // Cada segmento excluye «/» (una barra doble no calza) y no puede ser «.» ni «..»: «scripts//<carpeta>/**»
@@ -64,15 +66,21 @@ function git(repo, args) {
   return { out: r.stdout };
 }
 
-/** Cuántos commits tiene HEAD que la rama principal no tiene; la principal es la primera que exista de la lista. */
-function branchCommits(repo) {
-  for (const main of ['origin/main', 'origin/master', 'main', 'master']) {
+/**
+ * Cuántos commits tiene HEAD que la rama principal no tiene; la principal es la primera que exista de la lista. La
+ * troncal que declara el repo va primero: sin eso, un repo sin `origin/main` no tiene contra qué contar.
+ */
+function branchCommits(repo, baseRef) {
+  const troncal = trunkOf(repo, baseRef);
+  const declarada = troncal.declared && troncal.short ? [troncal.short] : [];
+  for (const main of [...new Set([...declarada, 'origin/main', 'origin/master', 'main', 'master'])]) {
     if (git(repo, ['rev-parse', '--verify', '-q', `${main}^{commit}`]).error) continue;
     const c = git(repo, ['rev-list', '--count', `${main}..HEAD`]);
     if (c.error) return { error: `no pude contar los commits propios de la rama (${c.error})` };
     return { main, count: Number(c.out.trim()) || 0 };
   }
-  return { error: 'no hay rama principal (origin/main, origin/master, main ni master) contra la que contar los commits propios de la rama' };
+  const buscadas = `${declarada.map((d) => `${d}, `).join('')}origin/main, origin/master, main ni master`;
+  return { error: `no hay rama principal (${buscadas}) contra la que contar los commits propios de la rama` };
 }
 
 /**
@@ -90,22 +98,70 @@ function commitsBeforeBase(repo, baseRef, main) {
 
 const lines = (s) => String(s || '').split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
 
+// Lo que en el registro de HEAD no crea un commit sino que lo trae: un checkout, un clon, un reset (también el de un
+// worktree nuevo), una rama nueva o renombrada, un fetch, el arranque, el cierre o el abandono de un rebase, y un merge o
+// un pull que avanzan sin commit. Todo lo demás cuenta como creado en la copia: un verbo que esta lista no conoce (el de
+// otra versión de git, el `GIT_REFLOG_ACTION` de una herramienta) frena de más en vez de descontar de más.
+const TRAE_RE = /^(?:checkout|clone|reset|branch|fetch)\b|^(?:rebase|pull)\b.* \((?:start|finish|abort)\): |^(?:merge|pull)\b.*: fast-forward$/i;
+
+/**
+ * Los commits de `baseRef..HEAD` (sin los de fusión) que se crearon en esta copia: `{ shas }`, o `{ error }` si no se
+ * puede saber. Sale del registro de HEAD (`git reflog`): cuenta todo renglón que no sea de los que traen (`TRAE_RE`), así
+ * que un commit, un amend, un cherry-pick, un revert, un am y cada paso de un rebase o de un `pull --rebase` (con los
+ * argumentos que sea, también tras un choque) son de la copia. Distingue lo que la topología no puede: una corrida que
+ * trabaja sobre la misma rama que se usa de troncal y empuja, o cuya rama ya se mezcló, deja sus commits dentro de la
+ * troncal, igual que los que trajo un pull. No mira la troncal, así que vale para cualquiera.
+ * Un registro vacío es «no sé»: un clon de verdad empieza con su renglón `clone:`; vacío, se venció o está apagado.
+ * Límites conocidos:
+ *   · no sigue ramas: lo que la copia commiteó en otra rama y después trajo cuenta como suyo (frena de más). Un commit de
+ *     la copia que arrastra lo de main (aplastar contra la base vieja con main adentro, `merge --squash`, un
+ *     cherry-pick de main) también: lo de main sale como tocado;
+ *   · lo commiteado en OTRA copia (el worktree de un subagente) no está en este registro: no se ve como propio;
+ *   · lo que la corrida cambió sólo dentro de un commit de fusión (la resolución de un choque) no se ve como propio;
+ *   · un clon recién hecho no tiene registro de lo creado antes: nada se ve como propio, como hasta ahora.
+ */
+function ownCommitsSince(repo, baseRef) {
+  // con tope propio: el registro de un clon de años puede pasar el megabyte que spawnSync da por defecto
+  const r = spawnSync('git', ['-C', repo, 'reflog', 'show', '--format=%H%x09%gs', 'HEAD', '--'],
+    { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 30000, maxBuffer: 256 * 1024 * 1024 });
+  if (r.error || r.status !== 0) {
+    return { error: `no pude leer qué commits se crearon en la copia (${r.error ? r.error.code || r.error.message : `git reflog salió ${r.status}`})` };
+  }
+  const renglones = lines(r.stdout);
+  if (!renglones.length) return { error: 'el registro de la copia (git reflog) está vacío: no sé qué commits se crearon acá' };
+  const creados = new Set();
+  for (const l of renglones) {
+    const tab = l.indexOf('\t');
+    if (tab > 0 && !TRAE_RE.test(l.slice(tab + 1))) creados.add(l.slice(0, tab));
+  }
+  const d = git(repo, ['rev-list', '--no-merges', `${baseRef}..HEAD`]);
+  if (d.error) return { error: `no pude listar los commits desde la base (${d.error})` };
+  return { shas: lines(d.out).filter((c) => creados.has(c)) };
+}
+
 /**
  * Lo que llegó sólo por main: de `files`, los que main cambió desde la base, que en el disco son iguales a `origin/main`
  * y que ningún commit propio de la rama tocó. Ante cualquier duda (sin `origin/main`, git que falla) no saca nada.
  * Propios son los commits que descienden de la base y llegan a HEAD sin estar en la línea principal de `origin/main`
- * (sus primeros padres): así un commit de la corrida que ya entró a main por un merge sigue siendo propio. Un pedido que
- * entró a main sin commit de fusión (squash o rebase) queda en esa línea y se toma como de main.
+ * (sus primeros padres): así un commit de la corrida que ya entró a main por un merge sigue siendo propio. También lo
+ * son los que se crearon en esta copia (`ownCommitsSince`): los de una corrida que commitea sobre la troncal y empuja
+ * quedan en esa línea. Un pedido que entró a main sin commit de fusión (squash o rebase) y no se creó en esta copia
+ * queda en esa línea y se toma como de main.
+ * «main» es la troncal del repo: la que declara (`lib/trunk-branch.js`) o, sin declarar, `origin/main`. Con una
+ * declarada que no se puede usar o no está en la copia del remoto no saca nada.
  */
 function soloDeMain(repo, baseRef, files) {
-  if (!files.length || git(repo, ['rev-parse', '--verify', '-q', 'origin/main^{commit}']).error) return new Set();
-  const deMain = git(repo, ['diff', '--name-only', '--no-renames', baseRef, 'origin/main', '--']);
-  const distintos = git(repo, ['diff', '--name-only', '--no-renames', 'origin/main', '--']);
+  const MAIN = trunkOf(repo, baseRef).ref;
+  if (!files.length || !MAIN || git(repo, ['rev-parse', '--verify', '-q', `${MAIN}^{commit}`]).error) return new Set();
+  const deMain = git(repo, ['diff', '--name-only', '--no-renames', baseRef, MAIN, '--']);
+  const distintos = git(repo, ['diff', '--name-only', '--no-renames', MAIN, '--']);
   const desdeLaBase = git(repo, ['rev-list', '--ancestry-path', '--no-merges', `${baseRef}..HEAD`]);
-  const lineaDeMain = git(repo, ['rev-list', '--first-parent', `${baseRef}..origin/main`]);
+  const lineaDeMain = git(repo, ['rev-list', '--first-parent', `${baseRef}..${MAIN}`]);
   if (deMain.error || distintos.error || desdeLaBase.error || lineaDeMain.error) return new Set();
   const deLaLinea = new Set(lines(lineaDeMain.out));
-  const propios = lines(desdeLaBase.out).filter((c) => !deLaLinea.has(c));
+  const creados = ownCommitsSince(repo, baseRef);
+  if (creados.error) return new Set();
+  const propios = [...new Set([...lines(desdeLaBase.out).filter((c) => !deLaLinea.has(c)), ...creados.shas])];
   let tocadosPorLaRama = [];
   if (propios.length) {
     const t = git(repo, ['log', '--no-walk=unsorted', '--no-renames', '--name-only', '--format=', ...propios, '--']);
@@ -169,7 +225,7 @@ function touchedFiles({ repo, storyPath, baseRef, baseSource, onlyCommitsBeforeB
   let mustMeasure = false;
   if (sinCodigoALaVista || onlyCommitsBeforeBase) {
     const que = files.length ? 'lo tocado no trae código con seguimiento' : 'lo tocado sale vacío';
-    const propios = branchCommits(repo);
+    const propios = branchCommits(repo, baseRef);
     if (propios.error) {
       if (sinCodigoALaVista) return unknown(`${que} y ${propios.error}`);
       mustMeasure = true;
@@ -183,6 +239,10 @@ function touchedFiles({ repo, storyPath, baseRef, baseSource, onlyCommitsBeforeB
         return unknown(`${que} pero la base trae ${antes.count} commit(s) de la rama que ${propios.main} no tiene: pueden ser de la story`);
       }
       mustMeasure = true;
+    } else if (onlyCommitsBeforeBase) {
+      // ningún commit fuera de la troncal, pero la corrida pudo commitear sobre la troncal misma
+      const o = ownCommitsSince(repo, baseRef);
+      if (o.error || o.shas.length) mustMeasure = true;
     }
   }
   // Una story ilegible con git sano: lo tocado de verdad sí se vio; se deja dicho igual.
@@ -202,4 +262,4 @@ if (require.main === module) {
   process.stdout.write(`${JSON.stringify(out)}\n`);
 }
 
-module.exports = { touchedFiles, touches, isValidPattern };
+module.exports = { touchedFiles, touches, isValidPattern, ownCommitsSince };

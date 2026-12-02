@@ -24,6 +24,13 @@ const EN={
   "Lo que te necesita":"What needs you",
   "Las firmas y los cuadros se contestan donde dice cada uno. Desde acá sólo se contesta una espera en texto, y nada de lo que escribas acá firma, aprueba ni contesta un cuadro.":"Signatures and dialogs are answered where each one says. From here you can only answer a text wait, and nothing you write here signs, approves or answers a dialog.",
   "«Prometido» es la hora que dio la ejecución al arrancar; «Termina» es la de ahora, que se recalcula al entrar a cada paso y queda fija hasta el próximo. La diferencia sale en rojo si va más de 15 minutos tarde y en verde si va más de 15 minutos antes.":"«Promised» is the time the run gave when it started; «Ends» is the current one, recalculated when each step starts and fixed until the next. The difference shows in red if it is more than 15 minutes late and in green if it is more than 15 minutes early.",
+  "Flujo":"Flow","Por empezar":"To start","Validar":"Validate","Planear":"Plan","Programar":"Build","Revisar":"Review",
+  "Nada espera tu firma":"Nothing waits for your signature","Sin firmas en este paso":"No signatures in this step","Ninguna historia espera tu firma":"No story waits for your signature",
+  "1 historia espera tu firma":"1 story waits for your signature","1 historia":"1 story","historia":"story","historias":"stories",
+  "Ninguna historia en este paso ahora.":"No story in this step now.","Se ve en la oficina local":"Shown in the local office","Historias listas sin ninguna sesión":"Ready stories without any session",
+  "Sólo para leer: las firmas se dan en la sesión, como siempre.":"Read only: signatures are given in the session, as always.","Dónde está cada historia":"Where each story is",
+  "El recorrido de una historia, de punta a punta. Cada caja dice cuántas historias están en ese paso ahora. Tocá una caja para ver cuáles son.":"The path of a story, end to end. Each box says how many stories are in that step now. Tap a box to see which ones.",
+  "Cuentan las historias de las sesiones de la máquina de esta oficina. Cada una está en la caja del paso en que va su ejecución; cuando avanza, cambia de caja con la foto siguiente.":"They count the stories of the sessions of this office's machine. Each one is in the box of the step its run is on; when it moves on, it changes box with the next photo.",
   "El trabajo":"The work","Tablas":"Tables","Kanban":"Kanban","Buscar":"Search","Ir":"Go","Ver como tabla":"See as a table","Trabajo":"Work","Estado":"State",
   "Fin estimado":"Estimated end","Sesión":"Session","Carpeta":"Folder","Las sesiones trabajando en la oficina":"The sessions working in the office","Acercar":"Zoom in","Alejar":"Zoom out","Conversación":"Conversation",
   "Trabajando":"Working","Corriendo pruebas":"Running tests","Parada":"Stopped","Esperando entrar":"Waiting to merge","Esperando":"Waiting","Tu firma":"Your signature","Te pregunta":"Asks you",
@@ -114,6 +121,7 @@ const PATRONES_EN=[
   [/^(.+): no llegan fotos nuevas$/,(m,x)=>traducir(x)+": no new photos arrive"],[/^foto de las (.+)$/,"photo at $1"],
   [/^Libres: (.+)$/,"Free: $1"],[/^Inactiva: (.+)$/,"Inactive: $1"],[/^Memoria en uso: (.+)$/,"Memory in use: $1"],[/^Procesador: (.+)$/,"Processor: $1"],[/^No se pudo leer: (.+)$/,"Could not read: $1"],
   [/^No se pudo quitar: (.+)$/,"Could not remove: $1"],[/^última actividad (.+)$/,"last activity $1"],[/^última novedad (.+)$/,"last news $1"],
+  [/^(\d+) historias esperan tu firma$/,"$1 stories wait for your signature"],[/^(\d+) historias$/,"$1 stories"],[/^ahora: (.+)$/,(m,x)=>"now: "+traducir(x)],[/^Espera tu firma: (.+)$/,"Waits for your signature: $1"],
   [/^Vos → (.+)$/,"You → $1"],[/^respondió (.+)$/,"answered $1"],[/^Ver los (\d+)$/,"See all $1"],[/^Las otras (\d+)$/,"The other $1"],[/^Incluye sus (\d+) agentes$/,"Includes its $1 agents"],
   [/^El mensaje pasa de (\d+) caracteres\.$/,"The message is over $1 characters."],[/^y (\d+) mensajes? más$/,"and $1 more message(s)"],[/^Historias de tus proyectos$/,"Stories of your projects"],
   [/^La (T-\d+|\d+) no está en el tablero\.$/,"$1 is not on the board."],[/^(⌘|Ctrl) \+ rueda para acercar$/,"$1 + wheel to zoom"],
@@ -221,6 +229,45 @@ function renderBoard(){const body=document.getElementById("boardBody"),k=DATA.ka
     cols.appendChild(col)});
   body.appendChild(cols);
 }
+// el flujo: desde
+// La vista «Flujo»: seis cajas en fila (Por empezar y las cinco del recorrido), cada una con cuántas historias hay ahí y
+// cuántas esperan una de tus tres firmas; abajo, las historias de la caja elegida. Sólo muestra: las firmas se dan en la
+// sesión, y los únicos botones son las cajas. En el sitio no llega «Por empezar»: son historias de la máquina que las lee.
+// Todo va como texto, nunca como HTML
+const CAJA_COLOR={porEmpezar:"#9aa3a0",validar:"#8a7ff0",planear:"#3b82f6",programar:"#2f9e6a",revisar:"#a371f7",cerrar:"#3ddc84"};
+// la caja elegida sigue elegida con cada foto nueva; sin elegir, la primera que espera tu firma o la primera con historias
+let cajaElegida=null;
+const historiasTxt=n=>n===1?"1 historia":n+" historias";
+const esperanTxt=n=>n===1?"1 espera tu firma":n+" esperan tu firma";
+function cajasDelFlujo(f){const pe=f.porEmpezar;
+  return [{id:"porEmpezar",nombre:"Por empezar",pasos:["Historias listas sin ninguna sesión"],cantidad:pe?pe.cantidad:null,firmas:null,historias:pe?pe.historias||[]:null,nota:pe?pe.nota||"":""},...(f.cajas||[])]}
+function renderFlujo(){const sec=document.getElementById("flujo"),f=DATA.flujo;if(!sec)return;sec.replaceChildren();if(!f)return;
+  const cajas=cajasDelFlujo(f),n=f.firmas||0;
+  sec.appendChild(el("p","intro","El recorrido de una historia, de punta a punta. Cada caja dice cuántas historias están en ese paso ahora. Tocá una caja para ver cuáles son."));
+  const total=el("p","total"+(n?" pide":""));total.appendChild(el("b",null,n?(n===1?"1 historia espera tu firma":n+" historias esperan tu firma"):"Ninguna historia espera tu firma"));if(f.firmasLinea)total.appendChild(el("span",null,f.firmasLinea));sec.appendChild(total);
+  sec.appendChild(el("h3","titulo-cajas","Dónde está cada historia"));
+  const elegida=cajaElegida||(cajas.find(c=>c.firmas>0)||cajas.find(c=>c.id!=="porEmpezar"&&c.cantidad>0)||{}).id||null;
+  const fila=el("div","cajas");
+  cajas.forEach((c,i)=>{const b=el("button","caja");b.type="button";b.style.setProperty("--k",CAJA_COLOR[c.id]||"var(--line)");b.setAttribute("data-caja",c.id);b.setAttribute("aria-pressed",String(c.id===elegida));
+    b.appendChild(el("h3",null,c.nombre));
+    const cifra=el("span","cifra");cifra.appendChild(el("span","cuenta",c.cantidad==null?"—":String(c.cantidad)));cifra.appendChild(el("span",null,c.cantidad==null?"Se ve en la oficina local":c.cantidad===1?"historia":"historias"));b.appendChild(cifra);
+    b.appendChild(el("span","pasos",(c.pasos||[]).join(" · ")));
+    b.appendChild(c.firmas==null?el("span","marca","Sin firmas en este paso"):c.firmas?el("span","marca pide","✋ "+esperanTxt(c.firmas)):el("span","marca","Nada espera tu firma"));
+    if(i<cajas.length-1){const fl=el("span","flecha","→");fl.setAttribute("aria-hidden","true");b.appendChild(fl)}
+    b.onclick=()=>{cajaElegida=c.id;renderFlujo()};fila.appendChild(b)});
+  sec.appendChild(fila);
+  const c=cajas.find(x=>x.id===elegida);
+  if(c){const lista=el("div","lista-flujo");lista.style.setProperty("--k",CAJA_COLOR[c.id]||"var(--line)");
+    const h=el("h3",null,c.nombre+" · "+(c.cantidad==null?"Se ve en la oficina local":historiasTxt(c.cantidad)));if(c.firmas)h.appendChild(el("small",null,esperanTxt(c.firmas)));lista.appendChild(h);
+    if(c.historias==null)lista.appendChild(el("p","none","Se ve en la oficina local"));
+    else if(!c.historias.length)lista.appendChild(el("p","none",c.nota||"Ninguna historia en este paso ahora."));
+    (c.historias||[]).forEach(x=>{const it=el("div","historia"+(x.firma?" pide":""));it.appendChild(Object.assign(el("b",null,x.titulo||""),{translate:false}));
+      const m=[x.quien,x.paso?"ahora: "+x.paso:"",x.nota].filter(Boolean).join(" · ");if(m)it.appendChild(el("span","m",m));
+      if(x.firma)it.appendChild(el("span","firma","✋ Espera tu firma: "+x.firma));lista.appendChild(it)});
+    if(c.id==="porEmpezar"&&c.nota&&c.historias&&c.historias.length)lista.appendChild(el("p","none",c.nota));
+    lista.appendChild(el("p","none","Sólo para leer: las firmas se dan en la sesión, como siempre."));sec.appendChild(lista);}
+  sec.appendChild(el("p","none","Cuentan las historias de las sesiones de la máquina de esta oficina. Cada una está en la caja del paso en que va su ejecución; cuando avanza, cambia de caja con la foto siguiente."));}
+// el flujo: hasta
 // lo que de verdad quedó sin terminar, en las dos vistas, con qué hacer con cada cosa. Sin nada que decir, no aparece
 function renderHalfway(){const sec=document.getElementById("halfway"),k=DATA.kanban||{},half=k.medioCamino||[];sec.replaceChildren();sec.hidden=!half.length&&!k.medioCaminoNoSe;if(sec.hidden)return;
   sec.appendChild(el("h2",null,"A medio camino"));
@@ -278,7 +325,7 @@ function renderTop(){
   if(!(DATA.rows||[]).length){const tr=el("tr");const td=el("td",null,"Nadie trabaja en esta máquina.");td.colSpan=5;tr.appendChild(td);tb.appendChild(tr)}
   const fl=document.getElementById("freeLine"),free=(DATA.free||[]).length?"Libres: "+DATA.free.join(", "):"";fl.textContent=free;fl.hidden=!free;
   const nr=document.getElementById("noRead"),bad=(DATA.unreadable||[]).join(" · ");nr.textContent=bad?"No se pudo leer: "+bad:"";nr.hidden=!bad;
-  renderBoard();renderTablas();renderHalfway();pintarVista()}
+  renderBoard();renderTablas();renderFlujo();renderHalfway();pintarVista()}
 // el trabajo se ve de a una vista, y la página recuerda la última: sólo esta persona y este navegador
 // las etiquetas de la oficina: siempre, o sólo al pasar el mouse. Lo que pide atención se ve igual: la mano y el aro son del dibujo
 const ETIQUETAS_KEY="office.etiquetas";
@@ -296,12 +343,13 @@ function lineaResumen(toca,trabados){const vacio=!toca&&!trabados;return{texto:v
 function pintarResumen(toca,trabados){const r=lineaResumen(toca,trabados),b=document.getElementById("resumenLinea"),abierto=resumenAbierto&&!r.vacio;
   document.getElementById("resumen").classList.toggle("pide",r.pide);b.disabled=r.vacio;b.setAttribute("aria-expanded",String(abierto));b.replaceChildren(...(r.vacio?[]:[el("span",null,abierto?"▾":"▸")]),document.createTextNode(r.texto));document.getElementById("resumenListas").hidden=!abierto;
   b.onclick=()=>{resumenAbierto=!resumenAbierto;guardarResumen(resumenAbierto);pintarResumen(toca,trabados)}}
-function vistaGuardada(){try{const v=localStorage.getItem(VISTA_KEY);return v==="kanban"||v==="tablas"?v:null}catch(e){return null}}
+function vistaGuardada(){try{const v=localStorage.getItem(VISTA_KEY);return v==="kanban"||v==="tablas"||v==="flujo"?v:null}catch(e){return null}}
 function guardarVista(v){try{localStorage.setItem(VISTA_KEY,v)}catch(e){/* sin dónde guardarla, vale hasta recargar */}}
 let vista=vistaGuardada()||"tablas";
-function pintarVista(){const hay=Boolean(DATA.tablas),k=Boolean(DATA.kanban),v=vista==="kanban"&&k||!hay?"kanban":"tablas";
+function pintarVista(){const hay=Boolean(DATA.tablas),k=Boolean(DATA.kanban),f=Boolean(DATA.flujo),v=vista==="flujo"&&f?"flujo":vista==="kanban"&&k||!hay?"kanban":"tablas";
   document.getElementById("tablas").hidden=v!=="tablas"||!hay;document.getElementById("board").hidden=v!=="kanban"||!k;
-  document.getElementById("trabajo").hidden=!hay&&!k;
+  const fl=document.getElementById("flujo");if(fl)fl.hidden=v!=="flujo";
+  document.getElementById("trabajo").hidden=!hay&&!k&&!f;
   document.querySelectorAll('input[name="vista"]').forEach(i=>{i.checked=i.value===v})}
 document.querySelectorAll('input[name="vista"]').forEach(i=>i.addEventListener("change",()=>{if(!i.checked)return;vista=i.value;guardarVista(vista);pintarVista()}));
 // «¿cómo va la T-41?»: «T-41» o «41» pasa al kanban, marca la tarjeta y la abre; si no está, lo dice debajo del campo
@@ -367,6 +415,8 @@ function ficha(a,abiertos){const r=[],add=(k,v,x)=>{if(v!=null&&v!=="")r.push({k
   add("Trabajo",a.titulo);if(!hist)add("De la historia",a.historia);else if(abiertos)add("Historia",hist);if(abiertos&&!hist&&!a.historia)add("Historia","sin dato");add("Encargo",a.encargo);
   if(a.haciendoAhora)add("Haciendo ahora",a.haciendoAhora);else if(a.haciendo!==a.titulo&&!SOLO_COORDINA.test(a.haciendo||""))add("Haciendo",a.haciendo);
   if(a.agentesAhora)r.push({k:"",v:a.agentesAhora});
+  // el renglón del paso de la ejecución, el mismo de /wip: la marca, el paso y su motivo
+  add("Cómo va",a.renglon);
   add("Última acción",a.ultimaAccion);add("Espera",a.espera);add("Parada",a.parada);add("Novedades",a.callada);
   if(a.mano)add("Mano levantada",[a.manoEtiqueta,a.manoPor].filter(Boolean).join(" · "));
   // por qué espera al dueño: propone, nunca firma

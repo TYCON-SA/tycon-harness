@@ -251,6 +251,29 @@ function cortar(motivo, codigo) {
   process.exit(codigo);
 }
 for (const [senal, codigo] of [['SIGTERM', 143], ['SIGINT', 130], ['SIGHUP', 129]]) process.on(senal, () => cortar(`me cortaron (${senal})`, codigo));
+// Un corte por memoria mata con SIGKILL, que no llega a ningún `process.on`: sin más, las suites, cada una en su grupo,
+// quedan vivas reteniendo memoria. El guardián corre en su propio grupo, recibe
+// por su entrada el grupo de cada suite que arranca («+pid») y termina («-pid»), y cuando esa entrada se cierra (este
+// proceso murió, de cualquier forma) mata los que quedan y sale. Sin grupos (Windows) no hay qué matar por grupo.
+let guardian = null;
+if (process.platform !== 'win32') {
+  const GUARDIAN = [
+    "const g = new Set(); let b = ''; process.stdin.setEncoding('utf8');",
+    "process.stdin.on('data', (d) => { b += d; let i; while ((i = b.indexOf('\\n')) >= 0) { const l = b.slice(0, i); b = b.slice(i + 1); const n = Number(l.slice(1)); if (n > 0) { if (l[0] === '+') g.add(n); else g.delete(n); } } });",
+    "const fin = () => { for (const n of g) { try { process.kill(-n, 'SIGKILL'); } catch (_) { /* ya no está */ } } process.exit(0); };",
+    "process.stdin.on('end', fin); process.stdin.on('error', fin);",
+  ].join('\n');
+  try {
+    guardian = spawn(process.execPath, ['-e', GUARDIAN], { detached: true, stdio: ['pipe', 'ignore', 'ignore'] });
+    guardian.on('error', () => { guardian = null; });
+    guardian.stdin.on('error', () => { guardian = null; });
+    guardian.unref();
+  } catch (e) {
+    guardian = null;
+    console.log(`⚠️  suites-portables: no pude lanzar el guardián (${e.code || e.message}): un corte con SIGKILL dejaría vivas las suites en curso`);
+  }
+}
+const avisarGuardian = (signo, pid) => { if (guardian && pid) try { guardian.stdin.write(`${signo}${pid}\n`); } catch (_) { /* sin guardián */ } };
 // En Git Bash el padre que ve node no es el bash de la corrida: ahí sólo valen las señales.
 if (process.platform !== 'win32') {
   const PADRE = process.ppid;
@@ -286,6 +309,7 @@ function siguiente() {
     // suite colgada en la máquina vacía dejó la corrida entera esperando, con el tope «vencido» y sin veredicto).
     const p = spawn(ej, [abs], { cwd: RAIZ, env: casa.env, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     enCurso.add(p);
+    avisarGuardian('+', p.pid);
     const matar = () => { try { process.kill(-p.pid, 'SIGKILL'); } catch (_) { try { p.kill('SIGKILL'); } catch (__) { /* ya murió */ } } };
     let retenida = null, salioCon = null, gracia = null;
     const timer = setTimeout(() => { agotado = true; retenida = retenida || vivosDelGrupo(p.pid); matar(); }, TOPE_MS);
@@ -300,6 +324,7 @@ function siguiente() {
       clearTimeout(gracia);
       if (retenida !== null && !agotado) code = null;
       enCurso.delete(p);
+      avisarGuardian('-', p.pid);
       vivos--;
       try { fs.rmSync(casa.home, { recursive: true, force: true }); } catch (_) { /* se borra entera al final igual */ }
       const b = path.basename(e.ruta);

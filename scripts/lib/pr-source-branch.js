@@ -13,8 +13,9 @@
  * `platform`: la plataforma a la que va el comando. Si el `origin` es de otra, no se pregunta: el pedido con ese número
  * sería de otro lado.
  *
- * `org`: la organización que nombra el comando, si nombra una. Si no se ve que es la del remoto, no se pregunta: el
- * mismo número puede ser otro pedido en otra organización.
+ * `org`: la organización que nombra el comando, si nombra una. Si es la del remoto, se pregunta en el repo de la carpeta.
+ * Si no lo es, o la carpeta no es de un repo de esa plataforma, se le pregunta al conector de la plataforma del comando
+ * en ESA organización, por el número (`byOrganization`); un conector que no sabe leerlo así contesta que no.
  */
 const path = require('path');
 const { spawnSync } = require('child_process');
@@ -33,23 +34,38 @@ function mismaOrg(texto, org) {
 function ramaDeOrigen({ number, cwd, org = null, platform = null, timeoutMs = TOPE_MS, env = process.env } = {}) {
   const n = Number(number);
   if (!Number.isInteger(n) || n <= 0) return { rama: null, motivo: 'el número del pedido no se puede leer' };
-  let repo;
+  let repo = null;
+  let motivo = null;
   try {
     const { hostOf } = require(path.join(__dirname, '..', 'tools', 'merge-pr.js'));
     const { identityFromRemote } = require(PLATFORM);
     const donde = hostOf(cwd || process.cwd());
-    if (donde.problem) return { rama: null, motivo: donde.problem };
-    repo = identityFromRemote(donde);
+    if (donde.problem) motivo = donde.problem;
+    else {
+      repo = identityFromRemote(donde);
+      if (!repo) motivo = 'el repo de esta carpeta no es de una plataforma conocida';
+    }
   } catch (e) {
-    return { rama: null, motivo: `no pude leer el remoto: ${(e && e.message) || e}` };
+    motivo = `no pude leer el remoto: ${(e && e.message) || e}`;
   }
-  if (!repo) return { rama: null, motivo: 'el repo de esta carpeta no es de una plataforma conocida' };
-  if (platform && repo.platform !== platform) return { rama: null, motivo: `el origin de esta carpeta es de ${repo.platform}, no de la plataforma del comando` };
-  if (org !== null && !mismaOrg(org, repo.org)) {
-    return { rama: null, motivo: `no veo que la organización del comando (${org}) sea la del repo de esta carpeta (${repo.org})` };
+  if (repo && platform && repo.platform !== platform) {
+    motivo = `el origin de esta carpeta es de ${repo.platform}, no de la plataforma del comando`; repo = null;
   }
+  if (repo && org !== null && !mismaOrg(org, repo.org)) {
+    motivo = `no veo que la organización del comando (${org}) sea la del repo de esta carpeta (${repo.org})`; repo = null;
+  }
+  // Sin el repo de la carpeta, un comando con su organización escrita va a ESA organización: se le pregunta al conector
+  // de la plataforma del comando por la organización, tal como está escrita, y el número. El conector decide si la sabe
+  // leer y si ahí el número nombra un solo pedido; si no, contesta que no y la rama queda sin leer. Sin organización
+  // escrita no se pregunta: el comando tomaría la de la carpeta o la de su configuración.
+  let porOrganizacion = false;
+  if (!repo && org !== null && platform) {
+    repo = { platform, org: String(org) };
+    porOrganizacion = true;
+  }
+  if (!repo) return { rama: null, motivo };
   // stable-data: el tope de la lectura cuenta desde ahora; no se compara con nada guardado
-  const args = JSON.stringify({ number: n, deadlineMs: Date.now() + timeoutMs - 500 });
+  const args = JSON.stringify({ number: n, deadlineMs: Date.now() + timeoutMs - 500, ...(porOrganizacion ? { byOrganization: true } : {}) });
   const r = spawnSync(process.execPath, [PLATFORM, 'change-request.read', '--repo', JSON.stringify(repo), '--args', args],
     { cwd: cwd || process.cwd(), env, encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   if (r.error) return { rama: null, motivo: r.error.code === 'ETIMEDOUT' ? 'se acabó el tiempo' : r.error.message };

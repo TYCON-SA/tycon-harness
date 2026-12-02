@@ -49,6 +49,25 @@ const DOCTOR_TIMEOUT_MS = 60 * 1000;
 const SESSION_ID = 'tycon-harness-health';
 const BOOTSTRAP_MARK = '.tycon-pipeline/harness/bootstrap.js';   // la línea de arranque: nunca se lanza desde acá
 
+/**
+ * Compila en UN solo proceso de Node los `.js` y `.cjs` como los compila Node a un módulo CommonJS, e imprime cada uno que
+ * compiló. En Windows lanzar Node cuesta casi medio segundo: con unos 30 hooks, `node --check` de a uno eran ~14 s de
+ * salud sin ningún renglón en el registro. Lo que no compila acá (un módulo ES, un error de verdad) no se da por malo: se
+ * mira de a uno con `node --check`, como antes, que da el veredicto y el mensaje.
+ */
+const ONE_GO_CHECKER = "const fs=require('fs'),vm=require('vm'),M=require('module');"
+  + "for(const f of process.argv.slice(1)){try{let s=fs.readFileSync(f,'utf8');if(s.charCodeAt(0)===0xFEFF)s=s.slice(1);"
+  + "if(s.startsWith('#!'))s='//'+s.slice(2);new vm.Script(M.wrap(s),{filename:f});process.stdout.write(f+'\\n')}catch(_){}}";
+/** Los archivos de `files` que compilaron de una vez (un Set; vacío si no se pudo: entonces se miran todos de a uno). */
+function compiledInOneGo(files, env) {
+  const js = [...new Set(files)].filter((f) => ['.js', '.cjs'].includes(path.extname(f).toLowerCase()) && fs.existsSync(f));
+  if (js.length < 2) return new Set();
+  const r = spawnSync(process.execPath, ['-e', ONE_GO_CHECKER, ...js], { windowsHide: true, encoding: 'utf8', env, timeout: CHECK_TIMEOUT_MS });
+  if (r.error || r.status !== 0) return new Set();
+  const ok = new Set(String(r.stdout || '').split(/\r?\n/).filter(Boolean));
+  return new Set(js.filter((f) => ok.has(f)));
+}
+
 const isObject = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const slash = (s) => String(s).replace(/\\/g, '/');
 const firstLines = (s, n = 2) => String(s || '').trim().split('\n').filter(Boolean).slice(0, n).join(' | ').slice(0, 300);
@@ -203,12 +222,14 @@ function check(ctx = {}, opts = {}) {
     const checked = new Set();
     let foundBash = null;   // el bash de Git: sólo se busca en Windows, y una vez
     const gitBash = () => (foundBash = foundBash || findGitBash({ tree, platform, env }));
+    const compiled = compiledInOneGo(hooks.map((h) => hookFile(h.relpath, { tree, skillsDir })).filter(Boolean), env);
     for (const h of hooks) {
       const file = hookFile(h.relpath, { tree, skillsDir });
       if (file === null) { fail(`hook ${h.id}: su ruta sale de la carpeta de la integración o tiene caracteres que no van`); continue; }
       if (checked.has(file)) continue;
       checked.add(file);
       if (!fs.existsSync(file)) { fail(`hook ${h.id}: registrado y su archivo no está (${file})`); continue; }
+      if (compiled.has(file)) continue;
       const ext = path.extname(file).toLowerCase();
       let bin = null; let args = null;
       if (['.js', '.mjs', '.cjs'].includes(ext)) { bin = process.execPath; args = ['--check', file]; }
@@ -315,11 +336,13 @@ function check(ctx = {}, opts = {}) {
         // ningún comando del arnés reconocido con hooks que parecen suyos: se dice, nunca «todo bien» por no haber mirado
         if (!mine.length && cc.some((c) => /scripts\/hooks\/|skills\/tycon-pipeline\//.test(c.norm))) warn(`hooks de Codex: ${opts.codexHooks} registra comandos del arnés que no reconocí como del árbol ${tree} (¿otra ruta?): no los comprobé`);
         const seen = new Set();
+        const compiledCodex = compiledInOneGo(mine.map((c) => c.file), env);
         for (const c of mine) {
           if (seen.has(c.file)) continue;
           seen.add(c.file);
           const id = `de Codex ${c.event}:${c.file.slice(root.length + 1)}`;
           if (!fs.existsSync(c.file)) { fail(`hook ${id}: registrado y su archivo no está (${c.file})`); continue; }
+          if (compiledCodex.has(c.file)) continue;
           const ext = path.extname(c.file).toLowerCase();
           let bin = null; let args = null;
           if (['.js', '.mjs', '.cjs'].includes(ext)) { bin = process.execPath; args = ['--check', c.file]; }
@@ -397,4 +420,4 @@ function check(ctx = {}, opts = {}) {
   return { ok: failures.length === 0, failures, warnings };
 }
 
-module.exports = { HEALTH_EVENTS, HOOK_TIMEOUT_MS, SESSION_ID, HOOK_PREFIXES, hookFile, payloadFor, launchError, check };
+module.exports = { HEALTH_EVENTS, HOOK_TIMEOUT_MS, SESSION_ID, HOOK_PREFIXES, hookFile, payloadFor, launchError, compiledInOneGo, check };

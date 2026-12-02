@@ -53,6 +53,7 @@ const { OVERDUE_HOUR: OVERDUE, wipNow, sessionsBySid, codexNames, realState, rep
 const topics = require(path.join(__dirname, 'office', 'topics.js'));
 const boardTool = require(path.join(__dirname, 'office', 'board.js'));
 const PS = require(path.join(__dirname, 'office', 'project-stories.js'));
+const FLOW = require(path.join(__dirname, 'office', 'flow.js'));
 // el estado de una historia de los proyectos, en palabras
 const STORY_STATE_WORD = { 'ready-for-dev': 'lista', 'in-progress': 'en curso', review: 'en revisión' };
 // la fila escrita a mano sin numerar
@@ -553,6 +554,9 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
     const current = !Number.isFinite(x.meanwhileAt) || (nowMs - x.meanwhileAt <= LOOSE_STALE_MS && !(Number.isFinite(x.runStartedAt) && x.meanwhileAt < x.runStartedAt));
     if (meanwhile && current) { a.mientras = meanwhile; a.mientrasEstado = 'trabajando'; }
     if (x.steps) { a.pasos = x.steps; a.avance = x.progress; }
+    // el renglón del paso, el mismo que /wip muestra en Estado (run-lines.js): sólo de la ejecución que la tarjeta dibuja, y
+    // no con una marca, que ya dice lo suyo
+    if (!replaced && !x.mark && typeof x.stepLine === 'string' && x.stepLine) a.renglon = x.stepLine;
     a.fin = a.termina ? { hora: a.termina, dif: '', cls: '' } : null;
     if (waitingFor && !x.mark && Number.isFinite(x0.waitingSince)) a.fin.dif = `desde las ${hhmm(x0.waitingSince)}`;
     // la sesión que tomó el arreglo de main lo dice, como en /wip: es uno solo para todas las que esperan
@@ -859,9 +863,11 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
   if (kanban.medioCamino.length || kanban.medioCaminoNoSe) kanban.medioCaminoLeido = `Leído a las ${hhmm(wip.halfwayReadAt || nowMs)}`;
   // las historias de los proyectos de la persona, de la lectura de fondo (`{ snap, nota, runs }`): van al final de «Sin
   // sesión», después de las filas del tablero, y sus filas de «Pendientes» se guardan para las tablas
+  let storyCards = null;
   if (projectStories) {
     const names = new Map((wip.details || []).map((d, i) => [d && d.sid, wip.rows && wip.rows[i] ? wip.rows[i].session : null]));
     const v = PS.view({ ...projectStories, filas: (board && board.filas) || [], nameOf: (sid) => names.get(sid) || null, wordOf: (e) => STORY_STATE_WORD[e] || e, now: nowMs });
+    storyCards = { cards: v.cards, nota: projectStories.nota || null };
     kanban.columnas.find((c) => c.id === 'sinEmpezar').tarjetas.push(...v.cards);
     kanban.historias = { filas: v.rows, pie: v.pie, ...(projectStories.nota ? { nota: projectStories.nota } : {}) };
     // las historias abiertas en main: una sesión con tarjeta (la misma regla que la columna del kanban) que nombra su
@@ -873,10 +879,12 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
       .map((a) => ({ id: storyOfAgent.get(a), remote: a.carpeta ? remoteOf(a.carpeta) : null }));
     kanban.abiertas = openStories({ ...projectStories, coordinator: projectStories.coordinator || (coordinatorSid ? { sid: coordinatorSid, cwd: null, remote: null } : null), sessionStories, nowMs });
   }
+  const flujo = FLOW.buildFlow({ runs: flowRuns({ agents, stepOf, halfwayCards, closedRuns }), porEmpezar: storyCards });
   const meta = {
     actualizado: hhmm(nowMs),
     teToca,
-    ...(board && board.tocaAviso ? { tocaAviso: board.tocaAviso } : {}),
+    // las filas quietas del tablero van con el aviso de «Te toca»: los dos dicen lo que el tablero tiene y no se muestra
+    ...((board && board.tocaAviso) || kanban.quietas ? { tocaAviso: [board && board.tocaAviso, kanban.quietas ? `el tablero: ${kanban.quietas === 1 ? '1 fila' : `${kanban.quietas} filas`} sin movimiento hace más de ${BOARD_QUIET_DAYS} días no se cuentan en «Sin sesión»: la coordinadora las vuelve a guardar o las cierra con board.js` : null].filter(Boolean).join(' · ') } : {}),
     trabado: stuckGroups(agents, coordinatorName),
     extra: Math.max(0, agents.length - MAX_DESKS),
     puestos: deskSlots(agents.length),
@@ -890,7 +898,43 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
   // la tabla dice lo mismo que las tarjetas, en llano
   const rows = agents.filter((a) => a.tipo).map((a) => ({ work: a.titulo || '', state: a.mientras ? `${a.haciendo} Mientras tanto: ${a.mientras}.` : a.haciendo, end: a.fin ? a.fin.hora + (a.fin.dif ? ` · ${a.fin.dif}` : '') : '', session: a.nombre, folder: a.carpeta || '' }));
   cerradas.sort((a, b) => (b.ultimaNovedad || 0) - (a.ultimaNovedad || 0));
-  return { data: { agents, items, kanban, meta, rows, free: (wip.free || []).filter((name) => !notFree.has(name)), unreadable: wip.unreadable || [], cerradas }, promises: kept, facts: facts.list, factsComplete: facts.complete && !halfwayUnknown };
+  return { data: { agents, items, kanban, flujo, meta, rows, free: (wip.free || []).filter((name) => !notFree.has(name)), unreadable: wip.unreadable || [], cerradas }, promises: kept, facts: facts.list, factsComplete: facts.complete && !halfwayUnknown };
+}
+
+// Las ejecuciones de historia de esta máquina para la vista «Flujo» (office/flow.js): el paso en que va cada una y si espera
+// una de las tres firmas del dueño. Un arreglo suelto, una nota o una sesión de prueba no son una historia en curso; la
+// ejecución tapada por un trabajo más nuevo tampoco se ve en su tarjeta, y acá tampoco.
+const RUN_ENDED = new Set(['finished', 'entering', 'stalled']);
+function flowRuns({ agents, stepOf, halfwayCards = [], closedRuns = [] }) {
+  const runs = [];
+  const titleOf = (titulo, otro) => (otro ? 'Otro proyecto' : titulo);
+  for (const a of agents) {
+    if (a.comoTrabaja === 'Sesión de prueba') continue;
+    let paso = null;
+    let ahora = null;
+    if (a.tipo === 'pipeline') { paso = stepOf.get(a) || null; if (!paso) ahora = 'Terminó la ejecución'; }
+    else if (RUN_ENDED.has(a.tipo)) ahora = a.tipo === 'finished' ? 'Terminó la ejecución' : 'Espera entrar a main';
+    else if (a.tipo === 'archivo') {
+      paso = a.espera === 'que apruebes el plan' ? 'approve-plan' : FLOW.stepIdOfName(a.paso);
+      if (!paso && a.espera !== SAVE_WAIT) continue;
+      if (!paso) ahora = 'Terminó la ejecución';
+    } else continue;
+    // las tres firmas: el plan, los hallazgos (un cuadro en su paso) y el pull request (el sí para abrirlo, o el permiso
+    // de su paso). Un permiso o una pregunta en otro paso no es una de ellas
+    const firma = a.estado === 'firma' && a.espera === 'que apruebes el plan' ? 'plan'
+      : paso === 'findings' && ASKS_OWNER.has(a.estado) ? 'hallazgos'
+        : a.estado === 'firma' && (a.espera === SAVE_WAIT || paso === 'prepare-commit') ? 'pedido' : null;
+    runs.push({ titulo: titleOf(a.titulo || a.historiaTitulo || a.haciendo, a.otroProyecto), quien: a.nombre, paso, ahora, firma });
+  }
+  // la de una sesión cerrada que espera el plan o el sí para el pull request
+  for (const h of halfwayCards) {
+    if (h.columna !== 'firma' || !h.card) continue;
+    const plan = h.card.espera === 'que apruebes el plan';
+    runs.push({ titulo: titleOf(h.card.titulo, h.proyecto === 'otro'), quien: h.card.quien, paso: plan ? 'approve-plan' : null, ahora: plan ? null : 'Terminó la ejecución', firma: plan ? 'plan' : 'pedido' });
+  }
+  // la que terminó y espera entrar, de una sesión que siguió con otra cosa
+  for (const r of closedRuns) runs.push({ titulo: titleOf(r.titulo, r.proyecto === 'otro'), quien: r.quien, paso: null, ahora: 'Espera entrar a main', firma: null });
+  return runs;
 }
 
 /** Los pedidos que chocan con main según la fila de /wip («x #236 (choca con main)»), con la clave de su tarjeta. */
@@ -1202,6 +1246,8 @@ function buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, si
     if (h.storyId) addStory(h.storyId, h.card);
   }
   const boardCards = [];
+  // las filas del tablero que irían a «Sin sesión» sin movimiento de días: no cuentan, y el aviso dice cuántas
+  let quietas = 0;
   for (const f of (board && board.filas) || []) {
     // la fila que hace una sesión, por su historia o por su número, va en la tarjeta de esa sesión: no suma otra
     const joined = (f.historia && byStory.get(f.historia)) || (f.numero && byTask.get(f.numero));
@@ -1249,6 +1295,7 @@ function buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, si
       card.motivo = 'la sesión que la esperaba ya no está';
     }
     // sin una sesión que la haga no hay nadie atrasado: se dice para cuándo estaba. Lo que espera la cola tampoco está atrasado
+    if (id === 'sinEmpezar' && f.quieta) { quietas += 1; continue; }
     if (late && id === 'sinEmpezar') { card.hora = `estaba para ${f.fin}`; delete card.cls; }
     if (late && id === 'entrando') { card.hora = 'esperando entrar'; delete card.cls; }
     inProgress.set(card, Number.isFinite(f.finAt) ? { tier: 0, at: f.finAt } : { tier: 1 });
@@ -1360,7 +1407,7 @@ function buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, si
   col('hechos').tarjetas = done.filter(isToday).sort((p, q) => q.terminadoMs - p.terminadoMs);
   for (const c of done) delete c.terminadoMs;
   // las tarjetas que no salen, con su motivo: no viajan a la página ni al sitio (no se enumeran)
-  return Object.defineProperty({ anteriores, columnas: cols, medioCamino: items.filter((i) => i.estado === 'riesgo' && i.accion).map((i) => Object.defineProperties({ titulo: i.titulo, quien: i.quien, accion: i.accion }, { trabajo: { value: i.trabajo }, historia: { value: i.historia }, proyecto: { value: i.proyecto } })) }, 'ocultas', { value: ocultas });
+  return Object.defineProperties({ anteriores, columnas: cols, medioCamino: items.filter((i) => i.estado === 'riesgo' && i.accion).map((i) => Object.defineProperties({ titulo: i.titulo, quien: i.quien, accion: i.accion }, { trabajo: { value: i.trabajo }, historia: { value: i.historia }, proyecto: { value: i.proyecto } })) }, { ocultas: { value: ocultas }, quietas: { value: quietas } });
 }
 
 /**
@@ -1797,6 +1844,9 @@ function boardPr(v) {
  * Las filas del tablero para el kanban, sin leer nada; `raw` es el archivo ya leído. Tira si no tiene la forma. `now` y
  * `writtenAt` (la hora del archivo) deciden qué líneas de «Te toca» vencieron: ésas no salen y se avisa cuántas son.
  */
+// una fila sin movimiento —ni el guardado del tablero, ni su alta, ni un hecho que la movió— en estos días no cuenta en
+// «Sin sesión»: un tablero que nadie toca (el de otra máquina, uno que se dejó) no suma para siempre
+const BOARD_QUIET_DAYS = 3;
 function buildBoard(raw, { now = Date.now(), writtenAt = null } = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('no es un objeto');
   if (raw.pendientes != null && !Array.isArray(raw.pendientes)) throw new Error('«pendientes» no es una lista');
@@ -1810,6 +1860,16 @@ function buildBoard(raw, { now = Date.now(), writtenAt = null } = {}) {
   rows.sort((a, b) => place(a) - place(b) || ord(a) - ord(b));
   const avisos = [];
   const filas = rows.map((p) => {
+    // si está quieta (ver BOARD_QUIET_DAYS): aparte, sin cambiar la forma de la fila que lee la página
+    const quieta = (() => {
+      const altaMs = typeof p.alta === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(p.alta) ? boardMs(`${p.alta}T00:00`) : null;
+      const hechoMs = p.ultimoHecho && typeof p.ultimoHecho === 'object' ? boardMs(p.ultimoHecho.at) : null;
+      const ultima = Math.max(...[altaMs, hechoMs, writtenAt].filter((x) => Number.isFinite(x)));
+      return Number.isFinite(ultima) && now - ultima > BOARD_QUIET_DAYS * 24 * 3600000;
+    })();
+    return Object.defineProperty(fila(p), 'quieta', { value: quieta });
+  });
+  function fila(p) {
     const estado = text(p.estado);
     const historia = typeof p.historia === 'string' && STORY_ID.test(p.historia.trim()) ? p.historia.trim() : null;
     if (p.historia != null && p.historia !== '' && !historia) avisos.push(`el tablero: la fila «${text(p.titulo)}» nombra una historia que no reconozco: no se cruzó con su ejecución`);
@@ -1823,7 +1883,7 @@ function buildBoard(raw, { now = Date.now(), writtenAt = null } = {}) {
       estado, grupo: text(p.grupo), ...(text(p.tema) ? { tema: text(p.tema) } : {}), columna: Object.prototype.hasOwnProperty.call(BOARD_COLUMN, estado) ? BOARD_COLUMN[estado] : 'sinEmpezar', marca: estado === 'riesgo' ? 'riesgo' : null, historia, pedido,
       numero: typeof p.id === 'string' && boardTool.ID.test(p.id) ? p.id : null,
     };
-  });
+  }
   // lo escribió alguien a mano sin numerar: la oficina no escribe el tablero, lo dice una vez con el comando
   const sinNumero = filas.filter((f) => !f.numero).length;
   if (sinNumero) avisos.push(`el tablero tiene ${sinNumero === 1 ? '1 fila' : `${sinNumero} filas`} sin número: guardalo una vez con board.js save --from <tu archivo aparte>`);

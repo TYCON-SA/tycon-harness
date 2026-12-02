@@ -343,7 +343,7 @@ function loQueYaExiste() {
 // ============================================================
 // LLM prompt
 // ============================================================
-function buildPrompt(candidates, totalObs, { proyectosConReglas } = {}) {
+function buildPrompt(candidates, totalObs, { proyectosConReglas, idioma } = {}) {
   const top = candidates.slice(0, 15); // cap para no inflar el prompt
   // sólo la noche del equipo lo pasa: busca reglas para todos, salvo los proyectos que pidieron las suyas
   const alcance = !Array.isArray(proyectosConReglas) ? ''
@@ -383,7 +383,7 @@ Rules:
 - tycon_artifact_suggestion: only if the pattern is strong enough to justify a new automation. Most patterns are just instincts (artifact_suggestion=null).
 - candidate_index is REQUIRED and must be the number of the Candidate block this instinct came from.
   It is used to attach the REAL occurrence count; do not invent an evidence count.
-${alcance}- Output ONLY a single YAML array. If no instincts qualify, output an empty array: \`[]\`.`;
+${alcance}${idioma ? `- Write trigger, action and reasoning in ${idioma}. Keep the YAML keys and the values of domain, scope and tycon_artifact_suggestion as they are.\n` : ''}- Output ONLY a single YAML array. If no instincts qualify, output an empty array: \`[]\`.`;
 }
 
 // ============================================================

@@ -2019,6 +2019,67 @@ echo "$LIMPIO" > "$TMP/fix/A.json"; rc=$(noche "$TMP/c-mal.json" 2026-09-03 "$MA
   && ok "4.11: con operations.json inválido no se resuelve ni se cuenta, y la salida lo dice" \
   || no "4.11: operations.json inválido — rc=$rc · $(ls "$TMP/pend"/* 2>/dev/null | tr '\n' ' ') · $(grep -i 'operations' "$TMP/o.txt" | head -2)"
 
+# ── A401. Repos que la noche no medía ────────────────────────────────────────────────────────
+# (1) cuatro repos cuya rama principal no es `main`: la entrada declara su `rama`, y el clon y lo publicado salen de ahí;
+# sin declararla, NO MEDIDO con el motivo, como siempre. (2) un repo que npm no contesta a tiempo: la entrada sube su
+# propio tope (`tope_npm_s`), sin subirlo para todos. (3) una carpeta de herramientas (`.claude/`) con un enlace roto no
+# es un proyecto .NET: no se recorre buscando packages.config.
+repomaster(){ # <ruta> — publicado en master, sin main
+  rm -rf "$1"; mkdir -p "$1"; ( cd "$1"
+    git init -q -b master . && git config user.email t@t && git config user.name t
+    : > package-lock.json; echo main > QUE-SOY
+    git add -A && git commit -qm publicado
+    git remote add origin . && git update-ref refs/remotes/origin/master HEAD ) >/dev/null 2>&1
+}
+rm -rf "$TMP/mundo" "$TMP/fix" "$TMP/out" "$TMP/pend"; mkdir -p "$TMP/fix"
+echo "$UNA" > "$TMP/fix/main.json"
+repomaster "$TMP/mundo/M"
+configsub "$TMP/c401a.json" '{"producto":"M","ruta":"M","tipo":"npm","activo":true}'
+rc=$(noche2 "$TMP/c401a.json")
+grep -q 'origin/main' "$TMP/o.txt" && ! grep -qi 'browserslist' "$TMP/o.txt" \
+  && ok "A401 sin «rama», un repo publicado en master sigue NO MEDIDO y dice que le falta origin/main" \
+  || no "A401 sin rama: rc=$rc · $(head -4 "$TMP/o.txt" | tr '\n' ' ')"
+rm -rf "$TMP/out" "$TMP/pend"
+configsub "$TMP/c401b.json" '{"producto":"M","ruta":"M","tipo":"npm","activo":true,"rama":"master"}'
+rc=$(noche2 "$TMP/c401b.json")
+SNAP=$(ls "$TMP/out"/*.json 2>/dev/null | head -1)
+grep -qi 'browserslist' "$TMP/o.txt" && [ -n "$SNAP" ] \
+  && [ "$(node -e 'const s=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const r=(s.repos||[]).find((x)=>x.ruta==="M"); console.log(r&&r.medido&&r.rama_auditada)' "$SNAP")" = "origin/master" ] \
+  && ok "A401 con «rama»: master, lo publicado sale de origin/master, se mide y el informe lo dice" \
+  || no "A401 con rama: rc=$rc · $(head -4 "$TMP/o.txt" | tr '\n' ' ')"
+configsub "$TMP/c401c.json" "$RAIZ_A, {\"producto\":\"B\",\"ruta\":\"B\",\"ado\":\"ado/B\",\"tipo\":\"npm\",\"rama\":\"master\"}, {\"producto\":\"C\",\"ruta\":\"C\",\"ado\":\"ado/C\",\"tipo\":\"npm\",\"rama\":\"-x\"}"
+node "$NOC" clone-list --config "$TMP/c401c.json" --with-platform --with-branch > "$TMP/clb.txt" 2> "$TMP/clb.err"; RC=$?
+node "$NOC" clone-list --config "$TMP/c401c.json" --with-platform > "$TMP/clp.txt" 2>&1
+{ [ "$RC" -eq 0 ] && grep -q "^A	ado/A	ado	$" "$TMP/clb.txt" && grep -q "^B	ado/B	ado	master$" "$TMP/clb.txt" \
+  && ! grep -q "^C	" "$TMP/clb.txt" && grep -q "repos\[2\]" "$TMP/clb.err" && grep -q "^B	ado/B	ado$" "$TMP/clp.txt"; } \
+  && ok "A401 \`clone-list --with-branch\` suma la rama declarada (vacía si no hay); una rama fuera de forma no se clona; sin la opción, como antes" \
+  || no "A401 clone-list con rama: rc=$RC · $(tr '\n' '|' < "$TMP/clb.txt") · $(head -c 300 "$TMP/clb.err")"
+# (2) el tope de npm de la entrada llega a la auditoría
+cat > "$TMP/doble401.sh" <<'DOBLE401'
+#!/usr/bin/env bash
+echo "${TYCON_DEP_TIMEOUT_MS:-sin}" >> "$FIX/topes.txt"
+case "${TYCON_DEP_REAL}:$1" in npm:audit) cat "$FIX/main.json"; exit 0 ;; esac
+exit 0
+DOBLE401
+chmod +x "$TMP/doble401.sh"
+rm -rf "$TMP/out" "$TMP/pend" "$TMP/fix/topes.txt"; repogit "$TMP/mundo/T"; repogit "$TMP/mundo/U"
+configsub "$TMP/c401d.json" '{"producto":"T","ruta":"T","tipo":"npm","activo":true,"tope_npm_s":90}, {"producto":"U","ruta":"U","tipo":"npm","activo":true}'
+FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble401.sh" node "$NOC" run --config "$TMP/c401d.json" --out "$TMP/out" --pending "$TMP/pend" \
+  --today 2026-09-10 --operations "$OPS_N1" > "$TMP/o.txt" 2>&1
+{ grep -qx 90000 "$TMP/fix/topes.txt" && grep -qx sin "$TMP/fix/topes.txt"; } \
+  && ok "A401 «tope_npm_s» de la entrada llega como su tope de npm, y sólo para ella" \
+  || no "A401 tope de npm: $(tr '\n' ' ' < "$TMP/fix/topes.txt" 2>/dev/null) · $(head -3 "$TMP/o.txt" | tr '\n' ' ')"
+# (3) la carpeta de herramientas no se recorre buscando packages.config
+rm -rf "$TMP/r401"; mkdir -p "$TMP/r401/.claude/skills" "$TMP/r401/src"; : > "$TMP/r401/src/a.csproj"
+ln -s "/no/existe/$$" "$TMP/r401/.claude/skills/roto"
+SIN=$(node -e 'const A=require(process.argv[1]); const r=A.packagesConfigDe(process.argv[2]); console.log(JSON.stringify(r.sinMirar))' "$AQUI/scripts/ci/audit-dependencies.js" "$TMP/r401" 2>&1)
+[ "$SIN" = "[]" ] && ok "A401 un enlace roto dentro de .claude/ no deja el repo sin mirar" || no "A401 .claude: $SIN"
+# dos entradas de la misma ruta con ramas distintas: la lista lo avisa (la segunda saldría NO MEDIDO)
+configsub "$TMP/c401e.json" '{"producto":"B","ruta":"B","ado":"ado/B","tipo":"npm","rama":"master"}, {"producto":"B","ruta":"B","subruta":"x","ado":"ado/B","tipo":"npm"}'
+node "$NOC" clone-list --config "$TMP/c401e.json" --with-platform --with-branch > "$TMP/cle.txt" 2> "$TMP/cle.err"
+grep -q 'repos\[1\]: su ruta ya se clona en otra rama (la de repos\[0\])' "$TMP/cle.err" && [ "$(grep -c . "$TMP/cle.txt")" = 1 ] \
+  && ok "A401 dos entradas de una misma ruta con ramas distintas se avisan" || no "A401 ramas distintas: $(cat "$TMP/cle.err") · $(tr '\n' '|' < "$TMP/cle.txt")"
+
 echo
 total=$((pasaron + fallos))
 [ "$fallos" -eq 0 ] && { echo "✅ nocturno-dependencias: $pasaron/$total"; exit 0; } || { echo "❌ nocturno-dependencias: $fallos fallo(s) de $total"; exit 1; }

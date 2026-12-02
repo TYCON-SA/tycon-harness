@@ -392,6 +392,13 @@ armar "$D" dependencias "$HOY" > "$D/a.json" 2>/dev/null
   && ok "T6 fallos: el repo no medido con su motivo, la ejecución incompleta y el resumen de ayer que no se entregó" || no "T6 fallos: $(q "$D/a.json" 'j.fallos')"
 [ "$(q "$D/a.json" '(() => { const t = j.texto, a = t.indexOf("fallos: " + j.fallos.length), b = t.indexOf("Sigue igual ("); return j.fallos.length > 0 && a > 0 && (b === -1 || a < b) && !t.includes("el restore falló"); })()')" = true ] \
   && ok "T6 los fallos van en el texto antes de «Sigue igual», como cantidad («fallos: N»), sin el detalle" || no "T6 lugar de los fallos: $(q "$D/a.json" 'j.texto')"
+# 🔴 A405: la cabecera se recorta a 120; los fallos van después del nombre, así una cabecera larga no se los lleva
+CAB=$(node -e '
+const { veredicto } = require(process.argv[1]);
+const r = { pendientes: { valor: [1, 2, 3], edad_mas_vieja: 1234 }, aceptadas_sin_story: { valor: [1, 2] }, nuevos: { valor: [1, 2, 3, 4] } };
+process.stdout.write(veredicto("vigilante", r, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], ["a", "b"], "el 2026-09-19 a las 08:00"));
+' "$RES" 2>&1)
+case "$CAB" in *"⚠️ 2 fallo(s)"*) ok "T6 la cabecera larga del vigilante trae los fallos aunque la recorten" ;; *) no "T6 la cabecera perdió los fallos: $CAB" ;; esac
 [ "$(q "$D/a.json" 'j.fallos.some(f => /pull request/i.test(f))')" = false ] \
   && ok "T6 ninguna línea fija sobre los pull requests en fallos" || no "T6 apareció una línea fija de PR: $(q "$D/a.json" 'j.fallos')"
 snap "$D" "$HOY" '{"pedidos":{"simulado":false,"tope":2,"fichas_vivas":1,"fichas_sin_pedido":1,"creados":[],"adoptados":[],"existentes":0,"fallidos":[{"ficha":"a1","proyecto":"ProyA","paso":"crear","motivo":"TF401027 sin permiso"},{"ficha":"a1","proyecto":"ProyA","paso":"comentario","motivo":"otro"}],"postergados":[],"sin_iteracion":[],"sin_dueno_unico":[{"proyecto":"ProyA","motivo":"tres administradores"}],"pagados_avisados":[],"deuda_avisada":[],"sin_pedido":[]}}'
@@ -465,6 +472,8 @@ armar "$D" vigilante "$HOY" > "$D/a.json" 2> "$D/a.err"
   && ok "T8 nuevos (de la lista hallazgos), ignoradas hoy (ignorados_ids) y no medido (tal cual)" || no "T8 nuevos/ignoradas/no_medido: $(q "$D/a.json" '[j.rubros.nuevos, j.rubros.ignoradas_hoy, j.rubros.no_medido]')"
 T8TXT=$(q "$D/a.json" 'j.texto')
 case "$T8TXT" in "🌙 vigilante"*) ok "T8 el texto del vigilante empieza con su veredicto «🌙 vigilante · …»" ;; *) no "T8 el texto del vigilante no empieza con «🌙 vigilante»: $T8TXT" ;; esac
+# 🔴 A405: la cuenta deja afuera la aceptada con su pedido (el Bug) aunque no tenga historia; el rótulo lo dice
+case "$T8TXT" in *"1 aceptadas sin story ni pedido"*) ok "T8 el rótulo dice «sin story ni pedido»: la que tiene su Bug no cuenta" ;; *) no "T8 el rótulo no dice «sin story ni pedido»: $T8TXT" ;; esac
 case "$T8TXT" in "🌙 vigilante"*) if grep -q 'DATO-DE-CLIENTE-QUE-NO-DEBE-SALIR' <<<"$T8TXT"; then no "T8 🔴 el diagnóstico del borrador (dato de cliente) entró al texto"; else ok "T8 el diagnóstico del borrador NO entra al texto"; fi ;; *) no "T8 no hay texto del vigilante sobre el que mirar el diagnóstico" ;; esac
 vsnap "$D" "$HOY" '{"hallazgos":"__BORRAR__","ignorados_ids":"__BORRAR__"}'
 armar "$D" vigilante "$HOY" > "$D/b.json" 2>/dev/null
@@ -794,7 +803,10 @@ igual_a_main() { # <yaml> <display> → true si el paso entero es idéntico al d
   # la condición de `efectos` (una corrida de prueba no abre pedidos ni avisa) no es un cambio del paso:
   # se saca de los dos lados, y sólo esa línea (la fija pipelines-moved.test.js, T7)
   local sin_efectos="condition: and(succeeded(), eq('\${{ parameters.efectos }}', 'true'))"
-  [ "$(region "$RAIZ/$1" "$2" | opciones_nuevas | grep -vF "$sin_efectos")" = "$(region "$TMP/main.yml" "$2" | opciones_nuevas | grep -vF "$sin_efectos")" ] && echo true || echo false
+  # tampoco la credencial de operaciones que el paso recibe por su env: (A394: su comentario, el export de GIT_CONFIG_*
+  # hacia el repo de operaciones y la entrada OPS_TOKEN), y sólo esas líneas (las fija git-credential-args.test.js)
+  local sin_credencial='^[[:space:]]*(# La credencial de operaciones, sólo para los git de este paso|export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http\.\$BUILD_REPOSITORY_URI\.extraheader"|GIT_CONFIG_KEY_1=http\.followRedirects GIT_CONFIG_VALUE_1=false$|OPS_TOKEN: \$\(System\.AccessToken\)$)'
+  [ "$(region "$RAIZ/$1" "$2" | opciones_nuevas | grep -vF "$sin_efectos" | grep -vE "$sin_credencial")" = "$(region "$TMP/main.yml" "$2" | opciones_nuevas | grep -vF "$sin_efectos" | grep -vE "$sin_credencial")" ] && echo true || echo false
 }
 
 # En el público el paso real es el del MODELO de la revisión nocturna (pipelines/operations/dependency-audit.yml),
@@ -1075,8 +1087,10 @@ OPS_FILE="$D/ops-roto.json" entregar "$D" dependencias "$HOY" --site-check "$D/c
 grep -qx 'sitio: no se pudo probar desde el nocturno' "$D/entregar.txt" && ! grep -q 'sitio: sin configurar' "$D/entregar.txt" \
   && ok "2.30-T22 operations.json ilegible: «no se pudo probar», nunca «sin configurar»" || no "2.30-T22 ops roto: $(head -c 400 "$D/entregar.txt")"
 # la cantidad de PR con otro plazo (--days 5) y con PR sin fecha legible sí entra, con su forma
+# y con repos que no se pudieron medir (open-prs.js, un repo caído de varios)
 printf 'PR abiertos hace más de 5 días: 4\n' > "$D/prs5.txt"; printf 'PR abiertos hace más de 2 días: 1 (+2 sin fecha legible)\n' > "$D/prs-sf.txt"
-for P in prs5 prs-sf; do
+printf 'PR abiertos hace más de 2 días: 1 (+1 repo(s) sin medir)\n' > "$D/prs-sm.txt"; printf 'PR abiertos hace más de 2 días: 0 (+2 sin fecha legible) (+1 repo(s) sin medir)\n' > "$D/prs-sfsm.txt"
+for P in prs5 prs-sf prs-sm prs-sfsm; do
   snap "$D" "$HOY" '{}'; reset_srv ok:1; entregar "$D" dependencias "$HOY" --extra "$D/$P.txt" >/dev/null
   [ "$(ultimo 'j.text.split("\n").slice(-2)[0]')" = "$(cat "$D/$P.txt")" ] && ok "2.30-T22 la línea de PR «$(cat "$D/$P.txt")» entra tal cual" || no "2.30-T22 línea de PR $P: $(ultimo 'j.text')"
 done
@@ -1428,6 +1442,21 @@ s.resumen.ejecuciones = []; fs.writeFileSync(f, JSON.stringify(s));' "$D/out/dep
 reset_srv ok:777; RC=$(entregar "$D" vigilante "$HOY")
 [ "$RC" = 0 ] && [ "$(bloque)" = "ejecuciones: ? (la constancia de las 04:00 no se pudo leer)" ] \
   && ok "4.10-T32 una lista vacía en la constancia dice «?», no desaparece" || no "4.10-T32 lista vacía: $(bloque)"
+# A402: una causa del catálogo con coma («pase adversarial relanzado, sin esquivar nada») se vuelve a escribir tal cual;
+# con la forma de antes (sólo letras y espacios) toda la sección salía «?» cada noche que aparecía
+CONCOMA='["ejecuciones: 1 con fallas del arnés (de 3 miradas)","· pase adversarial relanzado, sin esquivar nada: 1","escapes autorizados: 0"]'
+node -e 'const fs = require("fs"); const f = process.argv[1]; const s = JSON.parse(fs.readFileSync(f, "utf8"));
+s.resumen.ejecuciones = JSON.parse(process.argv[2]); fs.writeFileSync(f, JSON.stringify(s));' "$D/out/dependencias-$HOY.json" "$CONCOMA"
+reset_srv ok:777; RC=$(entregar "$D" vigilante "$HOY")
+[ "$RC" = 0 ] && [ "$(bloque_entero)" = "$(node -e 'console.log(JSON.parse(process.argv[1]).join("\n"))' "$CONCOMA")" ] \
+  && ok "A402 una causa del catálogo con coma se vuelve a escribir desde la constancia, sin «?»" || no "A402 causa con coma: $(bloque)"
+# y ninguna del catálogo queda afuera de la forma con que se relee la constancia (la próxima causa con un signo nuevo
+# frena acá, no en el resumen de cada noche)
+FUERA=$(node -e 'const S = require(process.argv[1]); const { NOMBRES_VALIDOS } = require(process.argv[2]);
+  const fuera = [...NOMBRES_VALIDOS].filter((n) => !S.renglonEjValido(`· ${n}: 1`) || !S.renglonEjValido(`🆕 ${n}: 1`));
+  console.log(NOMBRES_VALIDOS.size > 10 ? fuera.join(" | ") : "catálogo vacío");' \
+  "$RAIZ/scripts/nightly/dependencies/daily-summary.js" "$RAIZ/scripts/nightly/findings/cause-names.js" 2>&1)
+[ -z "$FUERA" ] && ok "A402 cada causa del catálogo cabe en la forma de la constancia" || no "A402 causas que la constancia no relee: $FUERA"
 
 # T33 ResumenNoCorrioYParcial @story-4.10 @ac-16 @ac-17
 # 🔴 Falla con: decir «0 con fallas» sin la pasada de hoy, o callar que la pasada fue parcial.

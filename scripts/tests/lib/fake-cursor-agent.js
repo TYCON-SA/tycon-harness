@@ -20,6 +20,7 @@
 //     "raw_payload": "no es json",        what the hooks get on stdin instead of the JSON payload
 //     "event_raw_payload": { "stop": "…" },   the same, for one event only
 //     "no_wait": true,                    a run launches the hooks without waiting for them and ends 200 ms later
+//     "no_wait_delay_ms": 400,            with no_wait, each hook starts that much later: it is still running when the run ends
 //     "exit_code": 0,                     a run ends with this code and without the error below: it reached the service
 //     "run_error": "Error: otra cosa",    what a run says at the end, instead of the refused connection
 //     "run_error_before": "aviso…",       printed before the refused connection
@@ -119,7 +120,9 @@ function runSession() {
         const input = eventRaw != null ? eventRaw : (state.raw_payload != null ? state.raw_payload : JSON.stringify(payload));
         const env = Object.assign({}, process.env, state.env || {}, (state.event_env || {})[event] || {});
         if (state.no_wait) {
-          const child = spawn(h.command, { shell: true, cwd, env, stdio: ['pipe', 'ignore', 'ignore'] });
+          const delay = Number(state.no_wait_delay_ms) || 0;
+          const command = delay > 0 ? `"${process.execPath}" -e "setTimeout(function(){},${delay})" && ${h.command}` : h.command;
+          const child = spawn(command, { shell: true, cwd, env, stdio: ['pipe', 'ignore', 'ignore'] });
           child.stdin.end(input);
         } else {
           spawnSync(h.command, { shell: true, cwd, input, env, encoding: 'utf8', timeout: 15000 });

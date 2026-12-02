@@ -380,14 +380,35 @@ function explicacionDe(raiz, { rango = null, uno = null }) {
   const r = rango ? git(raiz, ['log', '--format=%B%x00', `${rango[0]}..${rango[1]}`]) : git(raiz, ['log', '-1', '--format=%B%x00', uno]);
   if (r.status !== 0) return undefined;
   const valores = { cambia: [], porque: [], riesgo: [] };
-  for (const linea of String(r.stdout).split(/\r?\n/)) {
-    const m = /^([\p{L}-]+):\s*(\S.*?)\s*$/u.exec(linea.replace(/\0/g, ''));
-    if (!m) continue;
-    const clave = EXPLICA.find(([, re]) => re.test(m[1]));
+  // un renglón partido en el commit sigue en los de abajo: el valor va hasta el renglón en blanco, la próxima de las tres
+  // claves, una nota al pie con guion («Co-Authored-By:», «Signed-off-by:») o el fin del commit. Si no, el cuadro cortaría
+  // la oración a la mitad. Un renglón que sigue y empieza con «palabra:» (una dirección, «Nota:») es parte del valor
+  let abierto = null; // { clave, partes }
+  const cerrar = () => {
+    if (!abierto) return;
+    const { clave, partes } = abierto;
+    const texto = partes.join(' ');
+    abierto = null;
     // sin una letra o un número no dice nada; con letras que no se ven (de control, de dirección, invisibles) el cuadro
     // mostraría otra cosa que lo escrito: no se muestra, y lo dice
-    const valor = !/[\p{L}\p{N}]/u.test(m[2]) ? null : NO_SE_VE.test(m[2]) ? '(lo escrito trae letras que no se ven: no se muestra)' : m[2];
-    if (clave && valor && !valores[clave[0]].includes(valor)) valores[clave[0]].push(valor);
+    const valor = !/[\p{L}\p{N}]/u.test(texto) ? null : NO_SE_VE.test(texto) ? '(lo escrito trae letras que no se ven: no se muestra)' : texto;
+    if (valor && !valores[clave].includes(valor)) valores[clave].push(valor);
+  };
+  // los commits van separados por NUL: un mensaje sin salto final (de la web o de la API) lo deja pegado a su último
+  // renglón, así que se parte por commit antes que por renglón
+  for (const mensaje of String(r.stdout).split('\0')) {
+    for (const linea of mensaje.split(/\r?\n/)) {
+      const m = /^([\p{L}][\p{L}-]*):\s*(.*?)\s*$/u.exec(linea);
+      const clave = m && EXPLICA.find(([, re]) => re.test(m[1]));
+      const alPie = m && !clave && m[1].includes('-');
+      if (clave || alPie || !linea.trim()) {
+        cerrar();
+        if (clave) abierto = { clave: clave[0], partes: m[2] ? [m[2]] : [] };
+        continue;
+      }
+      if (abierto) abierto.partes.push(linea.trim());
+    }
+    cerrar();
   }
   if (!valores.cambia.length && !valores.porque.length && !valores.riesgo.length) return null;
   const out = Object.fromEntries(Object.entries(valores).map(([k, v]) => [k, v.length ? v.join(' · ') : null]));
@@ -660,6 +681,13 @@ function delGuardadoAjeno(estado, destino) {
 // lo que se firma al retirar a OTRA sesión (`withdraw-relay --session <id>`, historia 8.314): el título de la lista y del cuadro
 const RETIRAR_OTRA = 'retirar a otra sesión de coordinadora de la máquina';
 
+// nombrar a la coordinadora cuando el perfil no trae `approvals.relay_session` (o no hay perfil): ordena la máquina y
+// no firma por nadie
+const DESIGNACION_SIN_ROL = Object.freeze({
+  siSaleMal: 'una sesión que no querías ordena esta máquina, hasta que la retires o nombres otra; no firma por nadie, y las firmas siguen yendo a la persona',
+  descripciones: Object.freeze(['Esa sesión ordena la máquina hasta que se nombre otra o la retires; no firma por nadie, y las firmas siguen yendo a la persona.', 'No cambia nada.']),
+});
+
 function deLaDesignacion(firma, destino, cwd, palabras) {
   if (!destino) return null;
   let rol = null;
@@ -682,7 +710,10 @@ function deLaDesignacion(firma, destino, cwd, palabras) {
   const lineas = [`La sesión ${destino} ${verbo} la «${rol || 'coordinadora'}» de esta máquina${modo}`, `Su carpeta: ${cwd || process.cwd()}`];
   // con el rol, la fuente queda como estaba (la huella no cambia); lo que se ve dice la sesión por sus 8 letras y la carpeta por su nombre
   const aLaVista = [`La sesión ${String(destino).slice(0, 8)} ${verbo} la «${rol || 'coordinadora'}» de esta máquina${modo}`, `Su carpeta: ${path.basename(cwd || process.cwd())}`];
-  return { queHace: lineas, queHaceALaVista: aLaVista, fuente: lineas.join('\n') };
+  // sin el rol, «si sale mal» y lo que hace «Sí» dicen lo mismo que «Qué hace»: ordena y no firma. Con el rol, los del
+  // catálogo de firmas
+  const sinRol = modo ? { siSaleMal: DESIGNACION_SIN_ROL.siSaleMal, descripciones: DESIGNACION_SIN_ROL.descripciones } : {};
+  return { queHace: lineas, queHaceALaVista: aLaVista, fuente: lineas.join('\n'), ...sinRol };
 }
 
 /**
@@ -753,12 +784,17 @@ function deLaSalidaPerdida(palabras, cwd, estado, destino) {
 /**
  * El pedido de alguien de afuera: el autor, el número, el título y cuántos archivos toca, preguntados a GitHub
  * (external-pr.js). Lo que se preguntó entra en la fuente: un click dado a otro pedido, u otro título, no se toma.
+ * Con las palabras, el comando se rearma de ellas; sin ellas, se lee el comando tal como llegó, con el mismo lector que
+ * usa el freno (GIT-C7), que no deja pasar lo que no se lee entero. El comando es un `gh`, no un guion del arnés: la
+ * lectura de los guiones no lo toma, y sin esto el cuadro no se armaba nunca.
  */
-function delPedidoDeAfuera(palabras, cwd, casa) {
-  if (!palabras) return { error: 'el pedido de afuera no se lee entero: no hay cuadro' };
+function delPedidoDeAfuera(palabras, cwd, casa, crudo) {
+  if (!palabras && (crudo == null || !String(crudo).trim())) return { error: 'el pedido de afuera no se lee entero: no hay cuadro' };
   const E = require('./external-pr.js');
   // las palabras vuelven a un comando con comillas simples donde hacen falta (una consulta de GraphQL lleva espacios)
-  const comando = palabras.map((w) => (/^[\w@%+=:,./-]+$/.test(String(w)) ? String(w) : `'${String(w).replace(/'/g, "'\\''")}'`)).join(' ');
+  const comando = palabras
+    ? palabras.map((w) => (/^[\w@%+=:,./-]+$/.test(String(w)) ? String(w) : `'${String(w).replace(/'/g, "'\\''")}'`)).join(' ')
+    : String(crudo);
   const r = E.decidir(comando, { cwd, home: casa });
   if (!r || !r.firmas) return { error: (r && r.frena) || 'el comando no encola ni mergea un pedido de afuera' };
   return { que: 'encolar o mergear un pedido de alguien de afuera del equipo', queHace: r.firmas, fuente: r.firmas.join('\n') };
@@ -845,7 +881,7 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   if (firma === 'escape:cerrar-como-deuda' && palabras && palabras[1] === 'expect-red') return delRojoEsperado(palabras, marcador, { de: 'control' });
   // volver al modo autónomo: el cuadro sale de la detención que el control de cierre anotó en el marcador de la sesión
   if (firma === 'autonomy-resume') return require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'autonomy-decision.js')).partes(marcador, { casa, sesion: destino });
-  if (firma === 'escape:external-pr') return delPedidoDeAfuera(palabras, cwd, casa);
+  if (firma === 'escape:external-pr') return delPedidoDeAfuera(palabras, cwd, casa, comando);
   if (!palabras) return null;
   if (firma === 'plan-approval') return palabras[1] === 'approve-mockup' ? deLaMaqueta(palabras, marcador) : delPlan(palabras, marcador, { estado, destino });
   if (firma === 'control-change' || firma === 'refresh-after-main') return deControles(palabras, cwd, estado);

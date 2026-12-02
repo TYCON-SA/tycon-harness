@@ -82,12 +82,52 @@ function computeFollowupsStatus(args) {
 // ── Los helpers mecánicos del cierre de una story ────
 // El cierre de una story no relee la evidencia con un modelo. Lo que queda para decidir es mecánico y deja rastro: no lo infiere el orquestador (E.i).
 
-// Candidatos a worker: sólo fuentes .NET. `BackgroundService`/`IHostedService` son tipos de .NET: un `.md`, una guía
-// o un `.js` que los NOMBRA —este mismo archivo, que es el más tocado del arnés— no es un worker (con la
-// lista amplia, todo cambio a pipeline.js invocaría el checker caro).
-const CODIGO_PARA_WORKER = /\.(cs|vb|fs)$/i;
+// Qué delata un proceso de fondo (un worker) en cada lenguaje. Cada lenguaje busca SUS señales sólo en SUS archivos, y
+// nunca en una prueba: un `.md`, una guía o un `.js` que NOMBRA la señal de otro lenguaje —este mismo archivo, que es
+// el más tocado del arnés— no es un worker (con una sola lista para todos, todo cambio a pipeline.js invocaría el
+// checker caro). La señal es la biblioteca de colas o de tareas programadas JUNTO con su uso como consumidor, y en un
+// renglón de código: importar `Queue` para encolar, un import sólo de tipos, una anotación en un comentario, una
+// espera que cuenta vueltas con `time.NewTicker` o un módulo propio que se llama `agenda` no son un worker. Bash no tiene una forma que no
+// confunda un servicio con un bucle de reintentos: queda fuera del disparo, y el checker igual se lanza por las otras
+// dos preguntas.
+const sinComentarios = (txt, marca) => txt.split('\n').filter((l) => !l.trimStart().startsWith(marca)).join('\n');
+const importaDe = (txt, paquetes) => new RegExp(`^\\s*(import\\s+(?!type\\b)[^;\\n]*?\\bfrom\\s+|(const|let|var)\\s+[^=\\n]+=\\s*require\\(\\s*|import\\s+)['"](${paquetes})['"]`, 'm').test(txt);
+const WORKER_POR_LENGUAJE = [
+  { lenguaje: '.NET', ext: /\.(cs|vb|fs)$/i, es: (x) => /\b(BackgroundService|IHostedService)\b/.test(sinComentarios(x, '//')) },
+  { lenguaje: 'Python', ext: /\.pyw?$/i,
+    es: (x) => {
+      const c = sinComentarios(x, '#');
+      return (/^\s*(from\s+celery\b|import\s+celery\b)/m.test(c) && /^\s*@(\w+\.)?(shared_task|task)\b/m.test(c))
+        || (/^\s*import\s+dramatiq\b/m.test(c) && /^\s*@dramatiq\.actor\b/m.test(c))
+        || /\b(BackgroundScheduler|AsyncIOScheduler|BlockingScheduler)\(/.test(c)
+        || /^\s*from\s+rq\s+import\s+.*\bWorker\b/m.test(c);
+    } },
+  { lenguaje: 'JS/TS', ext: /\.(m|c)?(js|ts)x?$/i,
+    es: (x) => {
+      const c = sinComentarios(x, '//');
+      return (importaDe(c, 'bullmq|bull|bee-queue') && /\bnew\s+Worker\(|\.process\(/.test(c))
+        || (importaDe(c, 'node-cron|node-schedule') && /\.(schedule|scheduleJob)\(/.test(c))
+        || (importaDe(c, 'agenda') && /\.define\(/.test(c))
+        || (importaDe(c, '@nestjs/schedule|@nestjs/bull|@nestjs/bullmq') && /^\s*@(Cron|Interval|Processor)\(/m.test(c));
+    } },
+  { lenguaje: 'Go', ext: /\.go$/i,
+    es: (x) => {
+      const c = sinComentarios(x, '//');
+      // el módulo se reconoce por su dueño y su nombre, sea cual sea el servidor que lo aloja; un ticker es un worker si se
+      // recorre sin fin (`for range t.C`); una espera que cuenta vueltas con `<-t.C` no
+      return /^\s*(import\s+)?(\w+\s+)?"([\w.-]+\/)?(robfig\/cron|go-co-op\/gocron|hibiken\/asynq)\b[^"]*"/m.test(c)
+        || (/\btime\.NewTicker\(/.test(c) && /\bfor\s+range\s+\w+\.C\b/.test(c));
+    } },
+  { lenguaje: 'Java/Kotlin', ext: /\.(java|kt|kts)$/i,
+    es: (x) => /^\s*@(Scheduled|KafkaListener|RabbitListener|SqsListener|JmsListener)\b/m.test(sinComentarios(x, '//')) },
+  { lenguaje: 'Rust', ext: /\.rs$/i,
+    es: (x) => /\b(tokio::)?time::interval\(|\btokio_cron_scheduler\b|\bJobScheduler::new\(/.test(sinComentarios(x, '//')) },
+];
+// el grupo de un archivo por su ruta RELATIVA al repo: con la absoluta, un repo que vive bajo una carpeta `tests/`
+// haría pasar todo por prueba
+const { isTestFile } = require('./code-files.js');
+const grupoDeWorker = (rel) => (isTestFile(rel) ? null : WORKER_POR_LENGUAJE.find((g) => g.ext.test(rel)) || null);
 const TOPE_WORKER_BYTES = 20 * 1024 * 1024;
-const WORKER_RE = /\b(BackgroundService|IHostedService)\b/;
 const TX_RE = /TransactionScope|transacci[oó]n.*(rollback|compensa)/i;
 
 // Una cita en backticks con metacaracteres de regex es un PATRÓN nombrado, no una declaración: una story que
@@ -150,7 +190,7 @@ function computeDodCheckerNeeded(args, deps = {}) {
   // marcador de la misma story: un worker creado en el backend saldría «no invocar».
   const deLaCorrida = marcador && Array.isArray(marcador.filesTouched)
     && (!marcador.storyId || String(marcador.storyId) === String(storyId))
-    ? marcador.filesTouched.filter((f) => typeof f === 'string' && path.isAbsolute(f) && CODIGO_PARA_WORKER.test(f))
+    ? marcador.filesTouched.filter((f) => typeof f === 'string' && path.isAbsolute(f) && WORKER_POR_LENGUAJE.some((g) => g.ext.test(f)))
     : [];
   if (!base.ref || (base.source !== 'env' && base.source !== 'marcador')) {
     const por = (base.descartadas || []).map((d) => d.motivo).join('; ') || 'sin --base ni marcador de la corrida en este repo';
@@ -171,7 +211,7 @@ function computeDodCheckerNeeded(args, deps = {}) {
       preguntas.worker = { respuesta: null, detalle: 'git diff falló' };
     } else {
       const delDiff = [...d.stdout.split('\0'), ...u.stdout.split('\0')].filter(Boolean)
-        .filter((f) => CODIGO_PARA_WORKER.test(f)).map((f) => path.join(top, f));
+        .filter((f) => grupoDeWorker(f)).map((f) => path.join(top, f));
       const tocados = [...new Set([...delDiff, ...deLaCorrida])];
       const workers = [];
       const ilegibles = [];
@@ -180,12 +220,13 @@ function computeDodCheckerNeeded(args, deps = {}) {
         const rel = abs.startsWith(top + path.sep) ? abs.slice(top.length + 1) : abs;
         try {
           if (fs.statSync(abs).size > TOPE_WORKER_BYTES) { ilegibles.push(rel); continue; }
-          if (WORKER_RE.test(fs.readFileSync(abs, 'utf8'))) workers.push(rel);
+          const grupo = grupoDeWorker(rel === abs ? path.basename(abs) : rel);
+          if (grupo && grupo.es(fs.readFileSync(abs, 'utf8'))) workers.push(rel);
         } catch { ilegibles.push(rel); }
       }
-      if (ilegibles.length) motivos.push(`no pude leer ${ilegibles.length} archivo(s) .NET del diff (ilegibles o de más de 20 MB): se invoca`);
-      preguntas.worker = { respuesta: workers.length > 0, detalle: workers.length ? workers.slice(0, 5).join(', ') : `ningún archivo .NET del diff ni de la corrida (${tocados.length}) es un worker` };
-      if (workers.length) motivos.push(`el diff toca un worker (BackgroundService/IHostedService): ${workers.slice(0, 3).join(', ')}`);
+      if (ilegibles.length) motivos.push(`no pude leer ${ilegibles.length} archivo(s) de código del diff (ilegibles o de más de 20 MB): se invoca`);
+      preguntas.worker = { respuesta: workers.length > 0, detalle: workers.length ? workers.slice(0, 5).join(', ') : `ningún archivo de código del diff ni de la corrida (${tocados.length}) es un worker` };
+      if (workers.length) motivos.push(`el diff toca un worker (un proceso de fondo: servicio, cola o tarea programada): ${workers.slice(0, 3).join(', ')}`);
     }
   }
 
@@ -465,7 +506,7 @@ function normalizeFindingRecord(raw, warnings, ctx) {
       + 'el firmante se elige de los que corrieron, no se escribe libre.',
     );
   }
-  return {
+  const record = {
     rule_id: ruleId,
     severity,
     advisor: firmante.advisor,
@@ -486,7 +527,14 @@ function normalizeFindingRecord(raw, warnings, ctx) {
     ...(disposition === 'deferred' && String(raw.deuda || '').trim() === 'tope' ? { deuda: 'tope' } : {}),
     // lo que una vuelta de arreglo encontró fuera de sus líneas (lib/fix-scope.js): seguimiento, no otra vuelta
     ...(disposition === 'deferred' && String(raw.deuda || '').trim() === 'fuera-del-arreglo' ? { deuda: 'fuera-del-arreglo' } : {}),
+    // lo que el revisor marcó preexistente (el cambio no lo introdujo): seguimiento, no otra vuelta. write-findings lo
+    // coteja contra lo que marcó el revisor (lib/reported-criticals.js → aplicarPreexistentes)
+    ...(disposition === 'deferred' && String(raw.deuda || '').trim() === 'preexistente' ? { deuda: 'preexistente' } : {}),
   };
+  // si el revisor dio un `line` que no se pudo usar (texto, negativo), el cotejo de lo preexistente no le cree al renglón
+  // pegado a la ruta (lib/preexisting-scope.js). No se escribe en findings.json: sólo viaja con el hallazgo en memoria
+  if (raw.line !== undefined && raw.line !== null && record.line === undefined) Object.defineProperty(record, 'lineaDescartada', { value: true });
+  return record;
 }
 
 // write-findings: escribe (validado) el findings.json del paso de hallazgos en el run dir. Input via --findings
@@ -496,7 +544,10 @@ function normalizeFindingRecord(raw, warnings, ctx) {
 // —el del código—, y es pesado (reportes de cada advisor). Pero el portón de CI exige, para pasar
 // una story a `done`, que en el repo de la STORY exista ese run dir con `review-roster.json`
 // coherente con `findings.json`, y que el registro de aprobaciones traiga el plan. Cuando son dos repos distintos, se
-// proyectan SÓLO esos tres archivos al repo de la story, con el mismo nombre de corrida. El registro no se copia
+// proyectan SÓLO esos tres archivos al repo de la story, con el mismo nombre de corrida, más el plan aprobado
+// (`step-02-plan-aprobado.md`), que viaja para quien revisa, retoma o audita la story; el portón no lo exige.
+// 🔴 El plan, sólo APROBADO: esto corre también al escribir el registro de revisores, que puede ser antes de «Aprobar el
+// plan». Se copia la copia que deja la aprobación (lib/approvals.js → anotar), nunca el borrador. El registro no se copia
 // encima: se le suman las líneas que le faltan (lib/approvals.js → unir). Mismo repo → no hace nada.
 // Nunca rompe a quien lo llama: es evidencia, y una copia que falla se DICE (`warning`).
 function projectRunToStoryRepo(runDir, storyPath) {
@@ -511,7 +562,8 @@ function projectRunToStoryRepo(runDir, storyPath) {
   const copied = [];
   try {
     fs.mkdirSync(dest, { recursive: true });
-    for (const f of ['review-roster.json', 'findings.json']) {
+    const approvals = require('./approvals.js');
+    for (const f of ['review-roster.json', 'findings.json', approvals.PLAN_APROBADO]) {
       const src = path.join(runDir, f);
       if (!fs.existsSync(src)) continue;
       if (f === 'review-roster.json') {
@@ -527,7 +579,6 @@ function projectRunToStoryRepo(runDir, storyPath) {
       }
       copied.push(f);
     }
-    const approvals = require('./approvals.js');
     if (fs.existsSync(path.join(runDir, approvals.FILE))) {
       approvals.unir(runDir, dest);
       copied.push(approvals.FILE);
@@ -740,6 +791,7 @@ function writeFindings(args) {
   // constancia del verificador (normalizeFindingRecord los deja `open` sin ella). Una corrida sin registro lo dice en su
   // propio campo: no es un aviso sobre los hallazgos.
   let reportedNote = null;
+  let preexistentes = [];
   {
     const rcLib = require('./reported-criticals.js');
     const marcador = readSessionMarker();
@@ -757,6 +809,22 @@ function writeFindings(args) {
         note: 'No se escribió nada: el findings.json se escribe entero o no se escribe.' };
     }
     if (cruce.sinRegistro) reportedNote = rcLib.NO_REGISTRY_NOTE;
+    // lo preexistente lo marca el revisor, no quien arregla: lo anotado sin su marca queda abierto
+    const pre = rcLib.aplicarPreexistentes(records, cruce.lines || []);
+    // y lo que marcó el revisor tiene que caer fuera de lo que cambió la historia: ante la duda, es nuevo
+    const alcance = require('./preexisting-scope.js').comprobar(pre.preexistentes, { repo: args.repo, marker: deEsta });
+    const fuera = new Set(alcance.rechazados.map((x) => x.f));
+    const sinDeuda = (f) => { const { deuda, ...resto } = f; return { ...resto, disposition: 'open' }; }; // eslint-disable-line no-unused-vars
+    records.splice(0, records.length, ...pre.records.map((f) => (fuera.has(f) ? sinDeuda(f) : f)));
+    preexistentes = pre.preexistentes.filter((f) => !fuera.has(f));
+    if (alcance.rechazados.length) {
+      normWarnings.push(`${alcance.rechazados.length} hallazgo(s) marcado(s) preexistente(s) que no caen fuera de lo que cambió la historia: `
+        + `quedan abiertos — ${alcance.rechazados.map((x) => `${x.f.rule_id}: ${x.motivo}`).join('; ')}`);
+    }
+    if (pre.sinRespaldo.length) {
+      normWarnings.push(`${pre.sinRespaldo.length} hallazgo(s) anotado(s) como preexistente(s) sin que su revisor lo marcara en su renglón de veredicto `
+        + `(«· preexistentes (…)»): quedan abiertos — ${pre.sinRespaldo.map((f) => `${f.rule_id}${f.file ? ` en ${f.file}` : ''}`).join(', ')}`);
+    }
     if (cruce.unreadable) normWarnings.push(`el registro de críticos reportados tiene ${cruce.unreadable} renglón(es) ilegible(s): no cuentan`);
     if (cruce.unreadableSpawns) normWarnings.push(`el registro de lanzamientos de revisores tiene ${cruce.unreadableSpawns} renglón(es) ilegible(s): esas salidas no se cruzaron`);
   }
@@ -805,6 +873,7 @@ function writeFindings(args) {
   return {
     wrote: true, path: outPath, story_id: storyId, total: records.length, counts,
     // primero los críticos: no frenan el arreglo, pero se ven
+    ...(preexistentes.length ? { preexistentes: preexistentes.map((f) => ({ rule_id: f.rule_id, severity: f.severity, file: f.file, ...(Number.isInteger(f.line) ? { line: f.line } : {}) })) } : {}),
     ...(fueraDelArreglo.length ? { fuera_del_arreglo: fueraDelArreglo.map((f) => ({ rule_id: f.rule_id, severity: f.severity, file: f.file, ...(Number.isInteger(f.line) ? { line: f.line } : {}) })) } : {}),
     ...(rethink ? { rethink } : {}),
     ...(sinMedir.length ? { sin_medir: sinMedir } : {}),
@@ -813,6 +882,7 @@ function writeFindings(args) {
     ...(proyeccion.projected ? { projected_to_story_repo: proyeccion.dest } : {}),
     ...(proyeccion.reason && proyeccion.reason.startsWith('no se pudo') ? { warnings: [...normWarnings, `proyección al repo de la story: ${proyeccion.reason}`] } : (normWarnings.length ? { warnings: normWarnings } : {})),
     note: `findings.json escrito (${records.length} findings: ${counts.critical} CRITICAL / ${counts.warning} WARNING). `
+      + (preexistentes.length ? `${preexistentes.length} hallazgo(s) que el cambio no introdujo (los marcó el revisor como preexistentes) pasan a seguimiento, sin otra vuelta${preexistentes.some((f) => /critical/i.test(String(f.severity))) ? ' (hay críticos: cada uno lo decide una persona al cerrar)' : ''}. ` : '')
       + (fueraDelArreglo.length ? `${fueraDelArreglo.length} hallazgo(s) de la vuelta del arreglo caen fuera de sus líneas y pasan a seguimiento, sin otra vuelta${fueraDelArreglo.some((f) => /critical/i.test(String(f.severity))) ? ' (hay críticos: van primero en el seguimiento)' : ''}. ` : '')
       + (rethink ? `La corrida lleva ${rethink.rounds} vueltas de revisores y ${rethink.notes_count} nota${rethink.notes_count === 1 ? '' : 's'} de repensar el enfoque (vueltas ${rethink.notes.map((n) => n.iter).join(', ')}): van al informe de «Hallazgos». ` : '')
       + `Siguiente: pipeline.js write-followups --story ${args.story} --findings ${outPath} (persiste los no-resueltos EN la story).`,
@@ -845,6 +915,7 @@ function workflowRequest(finding, model, repo) {
   return fn({ modo: 'single-finding', soloPedido: true, hallazgo: finding, files: [finding.file], model, repo }, () => {}, noop, noop, noop);
 }
 
+const LO_PIDE_EL_VERIFICADOR = 'Lo pide: el pipeline (verificar un hallazgo discutido)';
 async function verifyFinding(args) {
   const f = readJsonArg(args.finding, '--finding');
   if (f.error) return { error: f.error };
@@ -858,7 +929,8 @@ async function verifyFinding(args) {
   const pedido = await workflowRequest(finding, model, path.resolve(args.repo || process.cwd()));
   const id = require('./refutation.js').idOf(finding);
   return {
-    id, subagent_type: 'general-purpose', model: pedido.model, prompt: pedido.prompt,
+    // el primer renglón dice quién lo pide: el registro de lanzamientos no lo cuenta como un agente propio (on-advisor-run.js)
+    id, subagent_type: 'general-purpose', model: pedido.model, prompt: `${LO_PIDE_EL_VERIFICADOR}\n${pedido.prompt}`,
     note: 'Lanzá UN agente general-purpose con este prompt y modelo (no lo hagas vos: el verificador tiene que ser otro agente que el que implementó). '
       + `Con lo que devuelva: pipeline.js record-refutation --finding ${args.finding} --result <json con refuted, command, output> `
       + '--verifier <agente@ts de su lanzamiento en el registro de spawns> --verifier-model <modelo> --run-dir <corrida>.',

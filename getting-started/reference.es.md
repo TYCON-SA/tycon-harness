@@ -163,7 +163,7 @@ tu agente, qué corre solo, a qué sale a la red y qué guarda en disco. Leelo y
 
 `install` pregunta lo que no puede decidir solo: el perfil, qué integraciones prender y si usás el paquete del stack en
 todos tus repos. Pregunta una sola vez, en la primera instalación con terminal: con el perfil ya fijado (por su variable
-o en `~/.claude/tycon.json`), con `--yes` o sobre una instalación que ya existe no pregunta nada, y al final dice cómo
+o en `~/.tycon/config.json`), con `--yes` o sobre una instalación que ya existe no pregunta nada, y al final dice cómo
 cambiar el perfil o las integraciones. Las tres preguntas se contestan también con opciones: `--profile minimal|full`,
 `--integrations <lista|none>` y `--packs all|none`.
 
@@ -274,12 +274,12 @@ siempre en archivos de repos, y hay dos caminos para cambiarla:
 
 | Dónde | Qué guarda | Cómo se cambia |
 |---|---|---|
-| Tu máquina: `~/.claude/tycon.json`, las variables `TYCON_…` y `~/.tycon/config.json` | lo personal (rutas, el chat de Telegram, los permisos de lectura) y tus preferencias (conexiones opcionales, canal y política de actualización, instalación mínima o completa, cómo contesta el agente) | lo cambiás vos, sin pedido; nunca se versiona |
+| Tu máquina: `~/.tycon/config.json` (en una máquina sin mudar, `~/.claude/tycon.json`) y las variables `TYCON_…` | lo personal (rutas, el chat de Telegram, los permisos de lectura) y tus preferencias (conexiones opcionales, canal y política de actualización, instalación mínima o completa, cómo contesta el agente) | lo cambiás vos, sin pedido; nunca se versiona |
 | El repo del equipo: `team-profile.json`, `team-repos.json`, `skills/` y `packs/` | lo que vale para todas las máquinas: conexiones opcionales, actualización, instalación mínima o completa, revisores para la tecnología del equipo, cómo contesta el agente, dónde vive cada repo, qué modelo usa cada trabajo | un pedido de cambio, a mano o desde el sitio; llega a cada máquina con su próxima actualización |
 | El repo de operaciones: `operations.json` | a quién se asignan los avisos de la noche, quién revisa, el canal del aviso de la mañana, quién entra al sitio | un pedido de cambio, a mano o desde el sitio; lo leen la noche y el sitio, nunca las máquinas |
 | El sitio | ninguna configuración propia: lee los dos repos y propone los cambios | — |
 
-**Qué puede pisar tu máquina.** Para casi todo, el orden es variable `TYCON_…` › `~/.claude/tycon.json` › repo del
+**Qué puede pisar tu máquina.** Para casi todo, el orden es variable `TYCON_…` › `~/.tycon/config.json` › repo del
 equipo (`team-profile.json`). Así, tu máquina puede apagar para ella sola una conexión que el equipo prende, o quedarse
 en `ask` aunque el equipo diga `auto`. Una clave es del equipo cuando su `team-profile.json` la declara: en
 `packs.default` el equipo le gana a tu archivo y sólo `TYCON_PACKS_DEFAULT` lo pisa. Lo personal no puede ir en el repo del equipo: el lector lo rechaza. Lo de `team-repos.json` y `operations.json` no se pisa desde una máquina,
@@ -288,7 +288,7 @@ cada valor, y qué quedó escrito en tu archivo sin usarse.
 
 ### Configurar tu máquina sin sitio ni equipo
 
-Un dev solo no necesita repos ni sitio: su configuración vive en `~/.claude/tycon.json`, y `tycon-config.js` la lee y la
+Un dev solo no necesita repos ni sitio: su configuración vive en `~/.tycon/config.json`, y `tycon-config.js` la lee y la
 escribe.
 
 ```bash
@@ -352,7 +352,7 @@ Hay dos, `minimal` y `full`, y no hay una por defecto: `install` te pregunta si 
   terminal, y el de commitear una historia sin la evidencia que pide), los tres bloques que cambian cómo contesta el asistente en todos tus proyectos (en castellano, con la
   conclusión primero y un tope de largo), los dos ajustes de `settings.json`, los hooks de git y las tareas de fondo.
 
-Se elige con `--profile minimal` o `--profile full`, con `install.profile` en `~/.claude/tycon.json` o con la variable
+Se elige con `--profile minimal` o `--profile full`, con `install.profile` en `~/.tycon/config.json` o con la variable
 `TYCON_INSTALL_PROFILE`. Pasar de una a otra quita o repone lo que corresponde, con una copia de respaldo antes. En
 `minimal`, los otros frenos se prenden con su variable en `1` (`TYCON_TEST_SCOPE_GUARD=1`), y el de comandos
 destructivos se apaga sólo con `TYCON_SAFETY_GUARD=0`.
@@ -385,7 +385,7 @@ actualización, sin hacer nada.
 
 **Los activa tu organización**: `packs.default` en el repo del equipo (o en la pestaña Configuración del sitio,
 sección Paquetes). Vale `all`, `none` o una lista de nombres. Tu máquina puede fijar otro valor (`TYCON_PACKS_DEFAULT`,
-o `packs.default` en `~/.claude/tycon.json`) si el equipo no lo fija. Un repo de producto puede achicar esa lista con
+o `packs.default` en `~/.tycon/config.json`) si el equipo no lo fija. Un repo de producto puede achicar esa lista con
 `packs:` en su `.tycon/advisors.yaml`, no sumar.
 
 Un repo que pide un paquete que tu máquina no tiene frena el recorrido (exit 2) con este mensaje (la ruta del final es
@@ -401,12 +401,12 @@ Si lo ves, el paquete no llegó con lo de tu equipo: actualizá con
 ## Qué es opcional
 
 Las conexiones opcionales (en la configuración, `integrations`), todas **apagadas** por defecto. Cada una se prende
-con una clave en `~/.claude/tycon.json` o con su variable; `node ~/.claude/tycon-harness/scripts/lib/tycon-config.js
+con una clave en `~/.tycon/config.json` o con su variable; `node ~/.claude/tycon-harness/scripts/lib/tycon-config.js
 explain` muestra cada valor y de dónde salió.
 
 | Conexión | Qué hace | Cómo se prende |
 |---|---|---|
-| `ado` | Azure DevOps: work items de las historias, controles de pedidos de cambio y de procesos (pipelines) | `ado.org` en `~/.claude/tycon.json`, o `TYCON_ADO_ORG` |
+| `ado` | Azure DevOps: work items de las historias, controles de pedidos de cambio y de procesos (pipelines) | `ado.org` en `~/.tycon/config.json`, o `TYCON_ADO_ORG` |
 | `integrations.<herramienta>` (la de antes) | la llave vieja de la herramienta de horas: la herramienta se elige con `integrations.timeTracking` (ver [guides/integrations/](../guides/integrations/)) | `integrations.timeTracking`: `none` o el nombre de una integración de horas, o `TYCON_TIME_TRACKING` |
 | `engram` | la memoria persistente de engram: sincroniza en cada commit y la revisa una vez por día | `integrations.engram: true`, o `TYCON_ENGRAM=1` |
 | `codegraph` | el índice de código de CodeGraph para los agentes (informativa: CodeGraph lo instalás vos) | `integrations.codegraph: true`, o `TYCON_CODEGRAPH=1` |
@@ -415,7 +415,7 @@ explain` muestra cada valor y de dónde salió.
 | `claude` | enchufa Claude Code (hooks, ajustes, el import del índice) | `integrations.claude: true` o `"detect"`, o `TYCON_CLAUDE=1` |
 | `nightly` | los avisos de los procesos de la noche de tu organización (tablero, dependencias, retrospectivas), que corren desde su repo de operaciones: ver [Para equipos](../README.es.md#para-equipos) | `integrations.nightly: true`, o `TYCON_NIGHTLY=1` |
 | `instincts` | la grabadora de instintos: una línea saneada por cada herramienta usada, para encontrar lo que el equipo repite; la prende el perfil del equipo | `integrations.instincts: true` en el perfil del equipo, o `TYCON_INSTINCTS=1` para probarla en una máquina (`TYCON_INSTINCTS=0` la apaga) |
-| `telegram` | avisos de progreso a un chat de Telegram | `telegram.chat_id` en `~/.claude/tycon.json`, o `TYCON_TELEGRAM_CHAT_ID` |
+| `telegram` | avisos de progreso a un chat de Telegram | `telegram.chat_id` en `~/.tycon/config.json`, o `TYCON_TELEGRAM_CHAT_ID` |
 
 **El lado Codex**: el mismo arnés bajo Codex, traducido y desplegado solo. Pide `codex` en el PATH y logueado, y
 `TYCON_CODEX=1`. El detalle, en [INSTALL.md](../INSTALL.md).
@@ -463,7 +463,7 @@ tres bloques de reglas en `~/.claude/CLAUDE.md`, entre sus propios marcadores, y
 - `background-execution`: los pasos de más de dos minutos corren en segundo plano y se anuncian antes. Otro hook mide
   lo que dejó bloqueada la conversación (`TYCON_BLOCKING_METER=0`).
 - `tool-names`: la tabla con el nombre exacto de cada herramienta que nombran esas reglas.
-- La línea de import carga en cada sesión el `INDEX.md` del arnés: unos 17 KB, en castellano, con el índice de las
+- La línea de import carga en cada sesión el `INDEX.md` del arnés: unos 19 KB, en castellano, con el índice de las
   guías y las reglas siempre activas.
 - Los enlaces de `~/.claude/skills` y `~/.claude/agents` dejan disponibles en todas tus sesiones las skills y los
   revisores del arnés: el nombre y la descripción de cada uno se cargan en cada sesión.
@@ -516,17 +516,18 @@ vez cada 6 horas. Si la hay, avisa y espera: no la aplica sin que se lo pidas de
 - **Skills de terceros** bajadas de su origen a la carpeta `skills/` del clon: las que lista
   `scripts/publishing/third-party-skills.json`, cada una fijada a un commit (`TYCON_THIRD_PARTY=0` saltea el paso).
 - **Los archivos del propio mecanismo de instalación**: su estado y su copia fija de arranque en
-  `~/.claude/.tycon-pipeline/`, la línea de arranque en `~/.claude/settings.json`, y una copia de respaldo antes de cada
-  cambio en `~/.claude/.tycon-pipeline/harness/backups/`: quedan las cinco más nuevas, la de antes de instalar —que no
-  rota— y la anterior a la versión actual. `harness.js rollback --list` las muestra.
+  `~/.tycon/state/`, la línea de arranque en `~/.claude/settings.json`, y una copia de respaldo antes de cada
+  cambio en `~/.tycon/backups/`: quedan las cinco más nuevas, la de antes de instalar —que no
+  rota— y la anterior a la versión actual. `harness.js rollback --list` las muestra. Una máquina que todavía no se mudó
+  a `~/.tycon` tiene su estado en `~/.claude/.tycon-pipeline/`, con los respaldos adentro.
 - **El Node 24 propio del arnés** en `~/.tycon/node/` (unos 50 MB, bajado de nodejs.org y verificado contra las
   huellas que viajan en el arnés): sus hooks corren con él, tus proyectos siguen con tu Node y el PATH no se toca.
   `TYCON_HARNESS_NODE=0` lo apaga; `uninstall` deja la carpeta y dice cómo borrarla.
 - **Lo que guardan los hooks**, todo en tu máquina: los últimos 8 pedidos de cada sesión y el estado del recorrido en
-  `~/.claude/.tycon-pipeline/`, las respuestas que pasaron el tope de largo en `~/.claude/response-style/`, lo que
+  `~/.tycon/state/`, las respuestas que pasaron el tope de largo en `~/.claude/response-style/`, lo que
   anotan los otros dos medidores en `~/.claude/blocking-meter/` y `~/.claude/lectura-grande/` (la carpeta de trabajo de
   cada turno y los archivos leídos enteros), los comandos bloqueados en `~/.claude/safety-guard.log` y, de cada corrida, sus tiempos y una copia
-  comprimida de la conversación —pedidos, rutas y código incluidos— en `~/.claude/.tycon-pipeline/timing-history/`,
+  comprimida de la conversación —pedidos, rutas y código incluidos— en `~/.tycon/state/timing-history/`,
   que no se borra sola.
 
 **Con el lado Codex prendido** (viene apagado: `integrations.codex: true` o `"detect"`, o `TYCON_CODEX=1`), el
@@ -559,11 +560,11 @@ terceros (GitHub); y los paquetes del plugin (NuGet).
 **Dónde se pone un interruptor**: una variable `TYCON_…` se exporta en el shell desde el que abrís Claude Code y,
 además, se escribe en `env` de `~/.claude/settings.json`. Conviene en los dos lugares: la extensión de VS Code puede no
 ver lo que exportás en el archivo de arranque de tu shell, y `harness.js` corrido desde una terminal no lee `env`. Los
-interruptores que apagan algo que el instalador registra valen desde la sesión siguiente. En `~/.claude/tycon.json`
-van las conexiones opcionales, la política de actualización y los paquetes, no esas variables.
+interruptores que apagan algo que el instalador registra valen desde la sesión siguiente. En `~/.tycon/config.json` (en
+una máquina sin mudar, `~/.claude/tycon.json`) van las conexiones opcionales, la política de actualización y los paquetes, no esas variables.
 
-**Quitarlo**: `harness.js uninstall` quita sólo lo que el mecanismo registró. Deja el clon, `~/.claude/tycon.json`, las
-copias de respaldo y la carpeta de estado `~/.claude/.tycon-pipeline/`, las skills de terceros ya bajadas y lo que
+**Quitarlo**: `harness.js uninstall` quita sólo lo que el mecanismo registró. Deja el clon, `~/.tycon/config.json`, las
+copias de respaldo en `~/.tycon/backups/` y la carpeta de estado `~/.tycon/state/`, las skills de terceros ya bajadas y lo que
 guardaron los hooks (`~/.claude/response-style/`, `~/.claude/blocking-meter/`, `~/.claude/lectura-grande/` y
 `~/.claude/safety-guard.log`); lo lista al correr. Quita también
 `cleanupPeriodDays: 365` si sigue con ese valor: Claude Code vuelve a su retención de fábrica y borra las
@@ -628,7 +629,7 @@ node ~/.claude/tycon-harness/scripts/setup/harness.js uninstall --yes
 ```
 
 La primera muestra qué quitaría, sin cambiar nada. La segunda quita sólo lo que registró el instalador (hooks, enlaces,
-bloques, tareas de fondo) y dice lo que deja: tu `~/.claude/tycon.json`, tus repos y todo lo tuyo quedan como estaban.
+bloques, tareas de fondo) y dice lo que deja: tu `~/.tycon/config.json`, tus repos y todo lo tuyo quedan como estaban.
 `--tool claude` o `--tool codex` desenchufa sólo esa herramienta y deja el arnés.
 
 ## Cómo se actualiza
@@ -639,7 +640,7 @@ bloques, tareas de fondo) y dice lo que deja: tu `~/.claude/tycon.json`, tus rep
 - **Canal**: `stable` por defecto. Se ve o se fija con
   `node ~/.claude/tycon-harness/scripts/setup/harness.js channel [latest|stable]`, o con `TYCON_UPDATE_CHANNEL`.
 - **Política**: `ask` por defecto (avisa y espera); `auto` aplica sola. Se fija con `TYCON_UPDATE_APPLY` o con
-  `update.apply` en `~/.claude/tycon.json`. Elegir `latest` junto con `auto` te pide que lo confirmes: recibís cada
+  `update.apply` en `~/.tycon/config.json`. Elegir `latest` junto con `auto` te pide que lo confirmes: recibís cada
   cambio que entra a `main`, en minutos, sin revisión tuya. Si el perfil de tu equipo fija `auto`, manda el perfil: ni
   la máquina, ni la variable, ni `TYCON_UPDATE=0` lo cambian, y `doctor` dice qué valor no se usó.
 - **A mano**: `harness.js update --check` dice si hay versión nueva; `npx @tyconsa/harness@latest` la aplica (pregunta antes);
@@ -650,7 +651,7 @@ bloques, tareas de fondo) y dice lo que deja: tu `~/.claude/tycon.json`, tus rep
   sale una versión posterior a la que deshiciste.
 - **Quitar todo**: `harness.js uninstall --dry-run` muestra qué quitaría; `harness.js uninstall --yes` quita sólo lo que
   registró el mecanismo, y deja intacto lo tuyo.
-- **El arranque**: la línea de arranque corre desde una copia fija en `~/.claude/.tycon-pipeline/harness/`, no desde
+- **El arranque**: la línea de arranque corre desde una copia fija en `~/.tycon/state/harness/`, no desde
   la carpeta que se actualiza, así una actualización a medias no la rompe. `TYCON_UPDATE=0` apaga la actualización; `TYCON_UPDATE_CHANNEL` y
   `TYCON_UPDATE_APPLY` fijan el canal y la política.
 

@@ -248,8 +248,9 @@ const isObj = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 // El costo estimado de un grupo de celdas: `usd` (null si ninguna tuvo costo), cuántos días de una persona con tokens no
 // traen el reparto o traen tokens sin modelo (`sinModelo`; el de un equipo suma los de sus personas), y los modelos sin
 // precio (`sinPrecio`). Un precio vale si trae sus tres
-// números de cero en adelante; lo valida también el lector de operations.json.
-const costoVacio = () => ({ usd: 0, conCosto: false, sinModelo: 0, sinPrecio: new Set(), sinPrecioCache: new Set() });
+// números de cero en adelante; lo valida también el lector de operations.json. `conPrecio`: algún modelo con precio sumó.
+// Sin ninguno, días medidos sin tokens junto a modelos sin precio (o sin modelo) no dan un cero: no hay costo.
+const costoVacio = () => ({ usd: 0, conCosto: false, conPrecio: false, sinModelo: 0, sinPrecio: new Set(), sinPrecioCache: new Set() });
 const numeroValido = (n) => typeof n === 'number' && Number.isFinite(n) && n >= 0;
 const precioValido = (p) => isObj(p) && PARTES.every((k) => typeof p[k] === 'number' && Number.isFinite(p[k]) && p[k] >= 0);
 function costeador(precios) {
@@ -274,6 +275,7 @@ function costeador(precios) {
       }
       c.usd += usd / 1e6;
       c.conCosto = true;
+      c.conPrecio = true;
     }
     if (sinModelo) c.sinModelo = 1;
     return c;
@@ -281,11 +283,14 @@ function costeador(precios) {
 }
 function sumarCosto(a, b) {
   if (b.conCosto) { a.usd += b.usd || 0; a.conCosto = true; }
+  if (b.conPrecio) a.conPrecio = true;
   a.sinModelo += b.sinModelo;
   for (const m of b.sinPrecio) a.sinPrecio.add(m);
   for (const m of b.sinPrecioCache) a.sinPrecioCache.add(m);
 }
-const cerrarCosto = (c) => ({ usd: c.conCosto ? c.usd : null, conCosto: c.conCosto, sinModelo: c.sinModelo, sinPrecio: [...c.sinPrecio].sort(), sinPrecioCache: [...c.sinPrecioCache].sort() });
+// el costo se sabe si algo con precio sumó, o si todo lo medido fue cero sin nada sin precio ni sin modelo
+const costoSabido = (c) => c.conCosto && (c.conPrecio || (![...c.sinPrecio].length && !c.sinModelo));
+const cerrarCosto = (c) => ({ usd: costoSabido(c) ? c.usd : null, conCosto: c.conCosto, conPrecio: c.conPrecio, sinModelo: c.sinModelo, sinPrecio: [...c.sinPrecio].sort(), sinPrecioCache: [...c.sinPrecioCache].sort() });
 
 /** El costo en texto: «US$ 12.00 estimado» y lo que no se contó, o por qué no hay costo; nunca cero sin medir. */
 function textoCosto(c, t) {

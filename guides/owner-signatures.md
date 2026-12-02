@@ -645,6 +645,11 @@ ventana.
 - **Lo que el freno deja pasar a propósito, para no frenar de más**: un destino sin ningún nombre legible (`> $D/$F`),
   una copia de carpeta con un origen armado hacia la raíz (`cp -R "$SRC/." .`), y desempaquetar o clonar hacia el repo
   (`unzip`, `git clone`). Con la regla en `freno`, la CI no deja entrar esas líneas sin cuadro.
+- **Un guion escrito afuera del repo y corrido en el mismo comando**: un heredoc a `/tmp` que después se ejecuta en esa
+  misma línea puede escribir una constancia sin que el freno lo vea. Es un límite aceptado: el freno está contra errores,
+  no contra atacantes. En 30 días, de unos 320.000 comandos, 332 escribieron y corrieron un guion así, y ninguno tocó una
+  constancia. Si aparece un caso real, se cierra como ya se hace con las historias: la lectura de constancias mira
+  también el cuerpo de los guiones escritos y corridos en el mismo comando.
 - **Un `approvals.jsonl` que llega por git** (otra rama, un `stash`, un `cherry-pick`): el freno no lo mira; la CI sí.
 - **Una línea automática inventada en `approvals.jsonl`**: la CI no la mira, porque las automáticas no llevan cuadro. No
   reemplaza a una manual, que es la que pide la firma de una persona.

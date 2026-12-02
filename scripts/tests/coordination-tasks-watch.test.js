@@ -45,10 +45,15 @@ function maquina(t, { designada = COORD } = {}) {
   return { root, home, state, shared, pattern: path.join(shared, 'tandas-otra-*.md') };
 }
 
+// el archivo aparece de una vez, con su texto y su fecha: escrito aparte, con un nombre que no coincide, y renombrado. Si
+// el vigilante lo veía entre la escritura y la fecha, anotaba la fecha de la escritura y la comparación del final no
+// coincidía (A278)
 function escribir(f, text, segundos) {
-  fs.writeFileSync(f, text);
+  const tmp = path.join(path.dirname(f), `.${path.basename(f)}.${process.pid}.tmp`);
+  fs.writeFileSync(tmp, text);
   const d = new Date(Date.UTC(2026, 10, 29, 0, 0, 0) + segundos * 1000);
-  fs.utimesSync(f, d, d);
+  fs.utimesSync(tmp, d, d);
+  fs.renameSync(tmp, f);
 }
 
 const env = (m, sid) => ({ HOME: m.home, USERPROFILE: m.home, CLAUDE_CODE_SESSION_ID: sid });

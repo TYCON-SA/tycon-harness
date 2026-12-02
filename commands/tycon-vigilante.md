@@ -87,7 +87,7 @@ mail; este borrador es el diagnóstico que lo acompaña"*.
    ésa y no `story:` a propósito: `story:` es la marca de una story y dispara `story-skill-gate`, el
    freno de crear stories a mano — por eso ningún borrador la lleva. Y es una clave FIJA porque la lee
    el resumen diario (`scripts/nightly/dependencies/daily-summary.js`): una ficha aceptada **sin**
-   `story_creada:` sale todas las mañanas en «aceptadas sin story», con su edad, hasta que la tenga.
+   `story_creada:` sale todas las mañanas en «aceptadas sin story ni pedido», con su edad, hasta que la tenga (o su pedido de trabajo).
 4. Confirmá en una línea qué story quedó creada y dónde.
 
 ## reject &lt;id&gt; --reason "…"

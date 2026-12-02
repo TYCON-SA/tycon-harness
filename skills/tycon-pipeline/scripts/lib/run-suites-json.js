@@ -122,10 +122,18 @@ const DEL_PORTON = ['TYCON_EVIDENCE_KEY', 'TYCON_EVIDENCE_KEY_FAILED', 'TYCON_TE
   'TYCON_TEST_GATE_CROSS_REPO', 'TYCON_TEST_GATE', 'TYCON_TEST_GATE_TREE_TOUCHED', 'TYCON_SUITE_HOMES_ROOT', 'TYCON_GATE_PROCESS',
   'TYCON_GATE_ALL_SUITES', 'TYCON_TEST_GATE_RUN'];
 
+// Las variables que git les pasa a sus ganchos: le llegan al portón si lo lanza un gancho o si quien lo corre las exportó,
+// y con ellas heredadas los git de una suite sobre su repo de juguete caerían sobre el repo de verdad (commits y empujes
+// incluidos). La lista es la del ayudante
+// común; si no está al lado (una copia suelta de este archivo), las cuatro que mueven el repo.
+let GIT_DEL_PADRE;
+try { GIT_DEL_PADRE = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'clean-git-env.js')).DEL_PADRE; } catch (_) { GIT_DEL_PADRE = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']; }
+
 function launch(p, covDir, env0) {
   const ej = p.ruta.endsWith('.js') ? process.execPath : 'bash';
   const env = { ...env0 };
   for (const k of DEL_PORTON) delete env[k];
+  for (const k of GIT_DEL_PADRE) delete env[k];
   // un corredor que una suite lance sobre su repo de juguete no anota en el registro de tiempos de la máquina
   env.TYCON_SUITE_TIMES = 'off';
   if (!covDir) return [ej, [p.ruta], env];
@@ -885,12 +893,29 @@ function main(argv, env = process.env) {
       }
     }
   }
+  // Una corrida liviana (sin turno ni portón) se anota mientras corre, si la máquina tiene coordinadora: la espera de
+  // suite que anotó su sesión («que termine mi suite») no la deja en la fila de la coordinadora. No poder anotarla no
+  // frena nada: la fila la vería esperando, como antes.
+  let lightTurn = null;
+  if (!turn && !gateTurn && !env.TYCON_GATE_PROCESS) {
+    for (const m of [path.join(__dirname, '..', '..', '..', '..', 'scripts', 'tools', 'heavy-turn.js'), path.join(repo, 'scripts', 'tools', 'heavy-turn.js')]) {
+      if (!fs.existsSync(m)) continue;
+      try {
+        const x = require(m);
+        if (typeof x.lightStarted !== 'function') continue;
+        const l = x.lightStarted({ env, what: `${count} suites de ${path.basename(process.cwd())}` });
+        if (l && l.file) lightTurn = x;
+      } catch (_) { /* sin anotarla, la fila la ve esperando: no frena */ }
+      break;
+    }
+  }
   // con el turno ya tomado: un portón que no arranca no deja aviso ni dice su hora de fin
   const slowGate = avisarSiLento({ env, repo, decision, maquina, items: [...parallel, ...exclusives], callado: anunciado });
   console.log(`[suites.json] ${suiteTimes.describeWorkers(decision, maquina)} · en paralelo: ${parallel.length} · solas al final: ${exclusives.length} · diferidas: ${resumen.deferred_suites.length}${portables ? ` · ${portables} portables con su HOME vacía, como en la CI` : ''}`);
   const releaseTurn = () => {
     if (turn) { try { turn.release({}); } catch (_) { /* vence con el proceso */ } turn = null; }
     if (gateTurn) { try { gateTurn.gateEnded({}); } catch (_) { /* se descarta con el proceso */ } gateTurn = null; }
+    if (lightTurn) { try { lightTurn.lightEnded({}); } catch (_) { /* se descarta con el proceso */ } lightTurn = null; }
     // el aviso de portón lento se va con la corrida; si queda, la coordinadora lo descarta por el proceso muerto
     if (slowGate) { try { fs.rmSync(slowGate, { force: true }); } catch (_) { /* nada */ } }
   };
@@ -1287,4 +1312,4 @@ if (require.main === module) {
     process.exit(3);
   });
 }
-module.exports = { main, resolveWorkers, launchGate, pool, failedCases, capOutput, saveFullOutput, FULL_OUTPUT_MAX, RUN_OUTPUT_MAX, resolveSkillsRoot, topeDeSuite, historialDeTiempos, TOPE_PISO_MS, TOPE_TECHO_MS };
+module.exports = { main, resolveWorkers, launch, launchGate, pool, failedCases, capOutput, saveFullOutput, FULL_OUTPUT_MAX, RUN_OUTPUT_MAX, resolveSkillsRoot, topeDeSuite, historialDeTiempos, TOPE_PISO_MS, TOPE_TECHO_MS };

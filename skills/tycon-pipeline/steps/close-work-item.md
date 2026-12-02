@@ -362,7 +362,8 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js pr <n> --mer
 ```
 
 Imprime el renglón final de la corrida («entró el pedido #<n> — 52 min de trabajo, 14 min de espera, 2 vueltas, 1 firma
-del dueño»). Repetí ese renglón final tal cual como última línea de tu mensaje al dev.
+de una persona, 1,2 M tokens»; lo que no se midió lo dice como no medido). Repetí ese renglón final tal cual como última
+línea de tu mensaje al dev.
 
 ## Output
 

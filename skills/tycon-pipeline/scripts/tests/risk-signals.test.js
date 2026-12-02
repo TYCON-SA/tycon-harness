@@ -6,7 +6,8 @@
  *   T24 «ninguna prueba lo ataja»: un archivo de código a modificar que ningún archivo de prueba nombra avisa; uno
  *       nombrado en el repo o en un compañero declarado, no; `specs/qa/` y `.advisors/` no se miran
  *   T25 concurrencia: avisa con la ruta declarada en `concurrency_paths:`; sin declarar, nada, aunque el archivo use colas
- *   T26 las señales no cambian el riesgo, la delicada ni el pase
+ *   T26 las señales no cambian el riesgo ni el pase; «ninguna prueba» tampoco la delicada, y la concurrencia sí (A300)
+ *   A300 la concurrencia hace delicada la historia: por el contenido del archivo o por la ruta declarada
  *
  * stable-data: arma repos de git en carpetas temporales; nunca toca el repo real.
  * Correr: node --test skills/tycon-pipeline/scripts/tests/risk-signals.test.js
@@ -79,11 +80,17 @@ test('T26 Senales_NoCambianElRiesgo — @story-8.168 @ac-15', () => {
   const quieta = repo({ modificar: ['src/cola.js'], archivos: { 'tests/cola.test.js': 'cola\n' } });
   const avisa = repo({ modificar: ['src/cola.js'], advisors: 'concurrency_paths:\n  - src/cola.js\n' });
   assert.ok(senales(avisa).length >= 2, 'la segunda historia tiene las dos señales');
+  // «ninguna prueba lo ataja» sigue siendo sólo aviso: no cambia el riesgo ni la delicada
+  const sinPrueba = repo({ modificar: ['src/cola.js'] });
+  assert.ok(senales(sinPrueba).some((w) => /ninguna prueba/.test(w)), 'la tercera historia tiene la señal de sin prueba');
   for (const f of ['computeRiskClass', 'computeDelicate']) {
     const a = pipeline[f]({ story: quieta.story, repo: quieta.dir });
-    const b = pipeline[f]({ story: avisa.story, repo: avisa.dir });
-    assert.deepStrictEqual(JSON.parse(JSON.stringify(b).split(avisa.dir).join('R')), JSON.parse(JSON.stringify(a).split(quieta.dir).join('R')), f);
+    const b = pipeline[f]({ story: sinPrueba.story, repo: sinPrueba.dir });
+    assert.deepStrictEqual(JSON.parse(JSON.stringify(b).split(sinPrueba.dir).join('R')), JSON.parse(JSON.stringify(a).split(quieta.dir).join('R')), f);
   }
+  // la concurrencia hace delicada la historia (A300); el riesgo de la corrida no cambia
+  assert.strictEqual(pipeline.computeRiskClass({ story: avisa.story, repo: avisa.dir }).risk, pipeline.computeRiskClass({ story: quieta.story, repo: quieta.dir }).risk);
+  assert.deepStrictEqual([pipeline.computeDelicate({ story: avisa.story, repo: avisa.dir }).value, pipeline.computeDelicate({ story: avisa.story, repo: avisa.dir }).rule], [true, 'concurrencia']);
   // las señales salen como aviso en risk-class y en el portón del pase, sin cambiar su resultado
   const env = { ...process.env, CLAUDE_CODE_SESSION_ID: 'sig-sin-corrida', TYCON_HOME: '' };
   const cli = (cmd, ...extra) => {
@@ -139,4 +146,33 @@ test('R2 Senales_LoQueNoSeLee_DiceNoMedido — @story-8.168 @ac-13 @ac-14', () =
   // una historia que no se lee tampoco es «sin señales»
   const c = scope.senales({ story: path.join(r.dir, 'specs', 'no-existe.md'), repo: r.dir, raices: [r.dir] });
   assert.ok(c.some((w) => /^ninguna prueba lo ataja: no medido, no pude leer la historia/.test(w)), JSON.stringify(c));
+});
+
+// A300 · 🔴 Falla con: una historia que toca código con hilos, colas, candados o servicios de
+//    fondo sale «común» y no pide la firma del plan, aunque un error de concurrencia no se ve en una prueba corrida una vez.
+test('A300 Delicada_PorConcurrencia — el contenido del archivo o la ruta declarada la hacen delicada; lo demás no', () => {
+  const delicada = (r) => pipeline.computeDelicate({ story: r.story, repo: r.dir });
+  // un archivo del alcance que ya usa hilos o servicios de fondo, sin declarar nada
+  for (const [nombre, txt] of [['worker_threads', "const { Worker } = require('worker_threads');\nnew Worker('./w.js');\n"],
+    ['BackgroundService', 'public class Cola : BackgroundService { }\n'],
+    ['SemaphoreSlim', 'private readonly SemaphoreSlim _s = new(1);\n'],
+    ['lock', 'lock (_candado) { n++; }\n']]) {
+    const r = repo({ modificar: ['src/cola.js'], archivos: { 'src/cola.js': txt, 'tests/cola.test.js': 'cola\n' } });
+    const d = delicada(r);
+    assert.strictEqual(d.value, true, `${nombre}: ${JSON.stringify(d)}`);
+    assert.strictEqual(d.rule, 'concurrencia', nombre);
+    assert.match(d.reason, /src\/cola\.js/, nombre);
+  }
+  // la ruta declarada en concurrency_paths, aunque el archivo no muestre nada
+  const decl = repo({ modificar: ['src/cola.js'], archivos: { 'tests/cola.test.js': 'cola\n' }, advisors: 'concurrency_paths:\n  - src/cola.js\n' });
+  assert.deepStrictEqual([delicada(decl).value, delicada(decl).rule], [true, 'concurrencia']);
+  // código sin nada de eso: común. Una prueba que usa hilos no cuenta, ni un archivo que no existe todavía
+  const quieta = repo({ modificar: ['src/cola.js', 'tests/cola.test.js'], archivos: { 'tests/cola.test.js': "require('worker_threads');\n" } });
+  assert.strictEqual(delicada(quieta).value, false, JSON.stringify(delicada(quieta)));
+  const nueva = repo({ modificar: ['src/cola.js'] });
+  fs.rmSync(path.join(nueva.dir, 'src', 'cola.js'));
+  assert.strictEqual(delicada(nueva).value, false, JSON.stringify(delicada(nueva)));
+  // el texto de un documento que nombra hilos tampoco
+  const doc = repo({ modificar: ['guides/colas.md'], archivos: { 'guides/colas.md': 'usar BackgroundService y SemaphoreSlim\n' } });
+  assert.strictEqual(delicada(doc).value, false, JSON.stringify(delicada(doc)));
 });

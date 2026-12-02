@@ -20,6 +20,13 @@ TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
 fallos=0
 ok(){ echo "✅ manifest-engram: $1"; }
 no(){ echo "❌ manifest-engram: $1"; fallos=$((fallos+1)); }
+# Un caso que la máquina no deja armar (le falta una herramienta que el arnés no pide) se nombra NO MEDIDO: no es una
+# falla del arnés ni cuenta como verde, y la última línea lo dice.
+nomedidos=0
+# En la CI (CI o TF_BUILD puestos) la máquina es la nuestra y tiene que poder armarlo: ahí un NO MEDIDO es falla, para
+# que un cambio de imagen no deje un caso sin medir sin que nadie lo vea.
+nomedido(){ if [ -n "${CI:-}${TF_BUILD:-}" ]; then no "$1 (en la CI tiene que medirse)"; return; fi
+  echo "⏭ manifest-engram: $1"; nomedidos=$((nomedidos+1)); }
 
 # ── Entorno de mentira ──────────────────────────────────────────────────────────────────────────
 # HOME falso: ni el gitconfig del dev ni su ~/.claude entran a la prueba.
@@ -565,15 +572,15 @@ unset TYCON_REPOS_ROOT
 # El camino de respaldo de `json_valido`: sin node, python3 valida
 # el índice —el staging de lo del sync sigue— y el cruce, que sí exige node, dice «no pude medir».
 # El PATH de este caso lleva jq y python3 pero NO node. Si en la máquina node vive en /usr/bin (un
-# Linux con node del sistema) el caso no puede esconderlo: se declara NO MEDIDO, nunca verde.
+# Linux con node del sistema) el caso no puede esconderlo: se declara NO MEDIDO (ni verde ni falla; ver `nomedido`).
 HOOK="$AQUI/scripts/hooks/engram-pre-commit.sh"
 mkdir -p "$TMP/bin-sin-node"; ln -s "$(command -v jq)" "$TMP/bin-sin-node/jq" 2>/dev/null
 # `env -i … sh -c` para que el lookup no salga de la tabla hash de ESTA shell, que ya tiene a node.
 hay(){ env -i PATH="$TMP/bin-sin-node:/usr/bin:/bin" /bin/sh -c "command -v $1" >/dev/null 2>&1; }
 if hay node; then
-  no "T35b NO MEDIDO: node vive en /usr/bin o /bin en esta máquina y el caso no puede esconderlo"
+  nomedido "T35b NO MEDIDO: node vive en /usr/bin o /bin en esta máquina y el caso no puede esconderlo"
 elif ! hay python3 || ! hay jq; then
-  no "T35b NO MEDIDO: sin python3 o jq alcanzables en /usr/bin:/bin no se puede armar el PATH del caso"
+  nomedido "T35b NO MEDIDO: sin python3 o jq alcanzables en /usr/bin:/bin no se puede armar el PATH del caso"
 else
   nuevo_repo; chunk aaaa1111; indice 'aaaa1111|t|2026-01-01T00:00:00Z'; printf 'p' > "$R/.engram-project"; commitear "base"
   printf '#!/bin/sh\nexit 0\n' > "$TMP/bin-sin-node/engram"; chmod +x "$TMP/bin-sin-node/engram"
@@ -1098,4 +1105,5 @@ BYTES_FILE="$(wc -c < "$TMP/big-file.json" | tr -d ' ')"; BYTES_PIPE="$(wc -c < 
   || no "por el caño llegaron $BYTES_PIPE bytes de $BYTES_FILE (rc archivo=$RCF · rc caño=$RCP): la salida se cortó al salir"
 
 echo "─────────────"
-[ $fallos -eq 0 ] && { echo "✅ manifest-engram: todo verde"; exit 0; } || { echo "❌ manifest-engram: $fallos falla(s)"; exit 1; }
+NM=""; [ $nomedidos -gt 0 ] && NM=" · $nomedidos caso(s) NO MEDIDO(s): no cuentan como verdes"
+[ $fallos -eq 0 ] && { echo "✅ manifest-engram: sin fallas$NM"; exit 0; } || { echo "❌ manifest-engram: $fallos falla(s)"; exit 1; }

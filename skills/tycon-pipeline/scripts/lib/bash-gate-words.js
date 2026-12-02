@@ -24,6 +24,7 @@ const { isCodeFile, isManifestFile, NEVER_CODE_SEGMENTS } = require('./story-gat
 // da rutas falsas — la cabecera de command-vars.js dice por qué.)
 const { expandirRuta } = require('./command-vars.js');
 const { logHookError } = require('./bash-gate-net.js');
+const { versionadoEnElArbolPropio, versionadoSinMemo } = require('./bash-gate-git-batch.js');
 
 const RAIZ_DEL_ARNES = path.resolve(__dirname, '..', '..', '..', '..');
 const dentroDelArnes = (abs) => {
@@ -683,71 +684,6 @@ function importsLocales(familia, texto, dir) {
   return [...new Set(out)].filter((r) => { try { return fs.statSync(path.join(dir, r)).isFile(); } catch { return false; } });
 }
 
-/**
- * ¿`real` es un guion del árbol de este freno, y ese árbol es el arnés y no un repo donde se trabaja? Sin git (una
- * versión bajada) es el arnés. En un clon de trabajo, el de quien lo mantiene, cuenta sólo lo versionado, sin cambios
- * y como está en main del servidor: un guion nuevo, cambiado ahí o que sólo trae otra rama no es del arnés. Si git no
- * responde, tampoco.
- *
- * `memo` (de una sola llamada del freno) guarda la respuesta por ruta, la rama principal y si HEAD tiene commits que
- * ella no tiene: sin ninguno, ningún archivo tiene uno propio y no se pregunta archivo por archivo.
- */
-function versionadoEnElArbolPropio(real, memo = { porRuta: new Map() }) {
-  if (memo.porRuta.has(real)) return memo.porRuta.get(real);
-  const r = versionadoSinMemo(real, memo);
-  memo.porRuta.set(real, r);
-  return r;
-}
-
-function versionadoSinMemo(real, memo) {
-  const arbol = (() => { try { return fs.realpathSync.native(path.resolve(__dirname, '..', '..', '..', '..')); } catch { return null; } })();
-  if (!arbol || !isInsideReal(arbol, real)) return false;
-  const conGit = (() => {
-    for (let d = arbol; ; d = path.dirname(d)) {
-      if (fs.existsSync(path.join(d, '.git'))) return true;
-      if (path.dirname(d) === d) return false;
-    }
-  })();
-  if (!conGit) return true;
-  const rel = path.relative(arbol, real);
-  const { spawnSync } = require('child_process');
-  // sin el repo de quien llama: un GIT_DIR heredado haría contestar a otro repo; la ruta, literal: `orq-[x].js` no
-  // es un patrón que encuentre a `orq-x.js`. Sin los reemplazos de objetos: `refs/replace/<punta de main>` haría pasar
-  // otro commit por main
-  const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0', GIT_LITERAL_PATHSPECS: '1', GIT_NO_REPLACE_OBJECTS: '1' };
-  for (const k of ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_COMMON_DIR']) delete env[k];
-  // sin el programa que el clon configure para vigilar archivos: lo correría el freno, y puede mostrar limpio un guion
-  // editado. Sin el índice de archivos tocados por commit: si lo reescriben, esconde el commit local que tocó el guion
-  const git = (args) => spawnSync('git', ['-C', arbol, '-c', 'core.fsmonitor=false', '-c', 'commitGraph.readChangedPaths=false', ...args], { windowsHide: true, encoding: 'utf8', timeout: 3000, env });
-  // `-v` marca con minúscula o con `S` lo que git dejó de mirar (`--assume-unchanged`, `--skip-worktree`)
-  const versionado = git(['ls-files', '-v', '--error-unmatch', '--', rel]);
-  if (versionado.status !== 0) return false;
-  const lineas = versionado.stdout.split('\n').filter(Boolean);
-  if (lineas.length !== 1 || lineas[0] !== `H ${rel.split(path.sep).join('/')}`) return false;
-  const cambios = git(['status', '--porcelain', '--', rel]);
-  if (cambios.status !== 0 || cambios.stdout.trim() !== '') return false;
-  // un commit que no está en main del servidor y toca el guion no cuenta: lo pudo escribir quien llama, y empujarlo a
-  // otra rama del servidor no lo hace revisado. Los que tocan otros archivos no cambian este guion. Sin main, no cuenta
-  if (!memo.arbol || memo.arbol.raiz !== arbol) {
-    const principal = ['refs/remotes/origin/main', 'refs/remotes/origin/master']
-      .find((ref) => git(['rev-parse', '--verify', '-q', `${ref}^{commit}`]).status === 0);
-    // sin commits propios en todo HEAD, tampoco los hay para un archivo; si git no contesta, se pregunta por archivo
-    const propios = principal ? git(['rev-list', '-n1', 'HEAD', '--not', principal]) : null;
-    memo.arbol = { raiz: arbol, main: principal, sinPropios: !!propios && propios.status === 0 && propios.stdout.trim() === '' };
-  }
-  const main = memo.arbol.main;
-  if (!main) return false;
-  if (memo.arbol.sinPropios) return true;
-  const locales = git(['rev-list', '-n1', '--full-history', 'HEAD', '--not', main, '--', rel]);
-  if (locales.status !== 0) return false;
-  if (locales.stdout.trim() === '') return true;
-  // salvo que lo deje igual a la punta de main. Igual a una versión vieja o a otra rama no cuenta
-  const relGit = rel.split(path.sep).join('/');
-  if (/[\n\r]/.test(relGit)) return false;
-  const propio = git(['rev-parse', '--verify', '-q', `HEAD:${relGit}`]);
-  const enMain = git(['rev-parse', '--verify', '-q', `${main}:${relGit}`]);
-  return propio.status === 0 && enMain.status === 0 && propio.stdout.trim() === enMain.stdout.trim();
-}
 
 /**
  * ¿`real` (ya resuelta, fuera del árbol del freno) tiene los mismos bytes que main del árbol del freno en la misma ruta?
@@ -1520,6 +1456,8 @@ function guionDeSedSinEfectos(guion) {
   const hasta = (d, j) => { for (; j < s.length; j++) { if (s[j] === '\\') { j++; continue; } if (s[j] === d) return j; } return -1; };
   const direccion = () => {
     if (/\d/.test(s[i] || '')) { while (/[\d~]/.test(s[i] || '')) i++; return true; }
+    // las de GNU sed después de la coma: `addr,+N` (N líneas más) y `addr,~N` (hasta un múltiplo de N)
+    if (/[+~]/.test(s[i] || '') && /\d/.test(s[i + 1] || '')) { i++; while (/\d/.test(s[i] || '')) i++; return true; }
     if (s[i] === '$') { i++; return true; }
     if (s[i] === '/' || s[i] === '\\') {
       const d = s[i] === '\\' ? s[++i] : '/';

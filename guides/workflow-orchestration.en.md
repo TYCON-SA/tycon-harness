@@ -42,9 +42,25 @@ If something goes wrong during execution or the plan's assumptions do not hold �
 
 ### 2.2 Subagents for wide research or independent work
 
-Delegate to subagents when the work is wide and independent —searching for a pattern across the whole codebase or several repos, parallel audits— or when reading it in the main thread would fill it with material that is not used afterwards (the subagent returns the summary, not the 500 lines it read). A few reads or searches are done directly, in parallel, without a subagent. Concurrency cap, because of machine load: `test-execution-discipline.md`, rule 4.
+Delegate to subagents when the work is wide and independent —searching for a pattern across the whole codebase or several repos, parallel audits— or when reading it in the main thread would fill it with material that is not used afterwards (the subagent returns the summary, not the 500 lines it read). These are reasons 1 and 2 below: there are no others. A few reads or searches are done directly, in parallel, without a subagent. Concurrency cap, because of machine load: `test-execution-discipline.md`, rule 4.
 
-**Rule:** one task per subagent, with the why and the return format in the request. Do not delegate "fix the bug" — delegate "find every place where X is called and give me the list".
+A subagent the agent opens on its own (ad hoc) is justified by one of these three reasons:
+
+1. **Exploration, reading or an audit whose material would fill the main thread** and is not used afterwards: the
+   subagent returns the summary. A few small searches or reads are done directly (with a code index, the index first).
+2. **Writers on separate parts**: two or more large tasks that touch different files and do not depend on each other.
+   If they write at the same time, each one with `isolation: worktree` (`git-worktrees.md`).
+3. **Verifier of a high-risk change**: within a run, what `pipeline.js risk-class` marks delicate; outside a run, what
+   `automatic-reviews.en.md` §«Delicate or routine» lists. Also something that is not easy to undo.
+
+Without a reason, the work stays in the main thread: every subagent loads tens of thousands of tokens before reading
+anything. What a pipeline step, a skill, another guide or the person asks to open does not count here. A long session
+is not handed off to a subagent: the hand-off is written down (what was done, what is left and where the files are)
+and work goes on in a new session.
+
+**Rule:** one task per subagent. The text an ad hoc subagent receives starts with its reason, as written:
+`Reason: exploration`, `Reason: writers` or `Reason: verification`. It goes on with the task and the return format.
+Do not delegate "fix the bug" — delegate "find every place where X is called and give me the list".
 
 ### 2.3 Continuous Self-Improvement
 
@@ -610,10 +626,48 @@ method; none of them requires BMAD.
    `status: approved`) in its header. At that moment the `on-planning-artifact` control blocks if the header does not carry
    `validacion: <path of the report, from the repo root>` and `escrito_por: <who wrote it>`, or if the report does not say
    `validado_por: <another agent>` in its header, different from whoever wrote it. BMAD's validation report
-   (`validationTarget:` on that PRD) counts as is. (The keys are read in Spanish: `estado` state, `validacion` validation, `escrito_por` written by, `validado_por` validated by.)
+   (`validationTarget:` on that PRD) counts if it carries the trace of its validation flow: `validationStepsCompleted:`
+   with its steps (`step-v-01-discovery`…) as items of the list; loose text naming a step, or the same list under
+   another key (`stepsCompleted:`), does not count. Without `validado_por:` there are no authors to compare, and the trace says
+   BMAD's flow did it, not the same agent that wrote the PRD; writing it by hand on purpose is a noted limit: the
+   control is against mistakes, not against someone trying to get around it. (The keys are read in Spanish: `estado` state, `validacion` validation, `escrito_por` written by, `validado_por` validated by.)
+   If the report carries `validationTarget:`, with or without `validado_por:`, it has to be the exact path of the PRD
+   from the repo root (also from `specs/`, with BMAD 6's output folder, `_bmad-output/planning-artifacts/`, or absolute
+   if it lands exactly on the PRD), never by the name alone. It is compared as the disk sees it (on Mac and Windows, with
+   the letter case it has there); a file that does not exist yet, exactly, letter case included. If a file exists at
+   that path, that is the one: the other two forms count only when nothing is there. A path with «..» blocks. Planning
+   does not admit links: if the document's path, the report's or the one the report names goes through a link inside
+   the repo (sound, broken or pointing outside), it blocks; write the real file. Writing through a broken link blocks
+   anywhere in the repo: the disk creates the file where it points.
+   With BMAD 7: the control also looks at every subfolder of `specs/planning-artifacts/` and, in a repo with BMAD 7
+   (`_bmad/config.toml`), at its output folder: `_bmad-output`, or the one `core.output_folder` sets in the last layer
+   that sets it (`_bmad/config.toml`, `_bmad/custom/config.toml`, `_bmad/custom/config.user.toml`). If it cannot read
+   it, it warns and also looks at `_bmad-output`. Version 7 writes each document in its own folder (`prd-x/prd-x.md`;
+   an epic's PRD, inside its initiative's `tickets/`). Its tickets (stories, bugs, plans, retrospectives) are not
+   planning and stay out. A PRD is recognized by its name, by its `prd-…/` folder or by `template: prd` (also
+   `prd-epic` and `prd-program`). Its `status: final` means "document finished", not approved: approving is still
+   `estado: aprobado`. The report that version 7 leaves has no header and is written by the same agent, so it is not
+   enough: it takes one from another agent, with `validado_por:`.
+   The header fails closed, and looks only at the deciding keys: `estado`, `status`, `validacion`, `escrito_por`,
+   `validado_por`, `validationTarget` and `template`. Each goes once, on an unindented line, as `key: value`, with the
+   value on the same line, unquoted or quoted without a backslash. Any other appearance of those names as a key is a
+   form the control cannot read, and it blocks even in a draft: repeated, quoted, capitalized,
+   inside braces, with an escape (`estado: "\x61probado"`) or with no value on its line. `escrito_por:` and
+   `validado_por:` have to be a name: they start with a letter and go on with letters, digits, `-`, `_`, `.` or spaces,
+   and are not a word YAML reads as something else (`true`, `no`, `off`, `null`…). It also blocks if one of those keys
+   is followed by an indented line, because YAML glues it to its value, and if the header builds a key the text does
+   not show: an alias used as a key (`*k : aprobado`), the merge key (`<<:`) or an explicit key (`? `). An anchor, an
+   alias as a value or a tag alone do not block (`R&D`, `**Redis**`, `docs/*.md`); what is inside quotes and comments
+   do not count. If the header starts with a key in column 0, an indented key is nested (a `status:` inside
+   `classification:`) and does not block; if it starts indented or with `{`, it does. And a control character or an odd line break blocks (NEL, Unicode separators, a lone carriage return, a form
+   feed, a BOM in the middle, a zero-width character); a tab and the Windows line ending do not. A `template:` it cannot
+   read, an alias or a quoted key with escapes make the document be reviewed as a PRD. The other lines are not judged:
+   `title: "PRD #2"` or a nested map read fine. Limit, on the safe side: a deciding key's name followed by `:` inside a
+   block of text (for example, in the description) also blocks. A report with no header between `---` also blocks.
+   A document Codex moves with its patch (`*** Move to:`) is judged at its destination, with the text that lands there.
 2. **Each planning document says how it was made.** Its header carries `metodo:` (`bmad`, `sin-bmad` or `otro`) and
    `proceso:` (which steps were followed). If it is missing, a notice asks for it; it does not block. BMAD's header (`stepsCompleted:`)
-   counts as the method. (`metodo` is method, with the values bmad, without BMAD or other; `proceso` is process.)
+   counts as the method, and so does BMAD 7's (`template:`). (`metodo` is method, with the values bmad, without BMAD or other; `proceso` is process.)
 3. **It is measured whether the person chose the agent's suggestion.** `node scripts/metrics/suggestion-choices.js --transcript
    <conversation> --json` counts the option boxes with a recommended option and whether the answer was that one. Each
    pipeline run saves it in its dump (`consumo.decisiones`). What is answered outside a box is not counted.

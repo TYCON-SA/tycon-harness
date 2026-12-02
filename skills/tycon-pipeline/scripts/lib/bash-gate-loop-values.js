@@ -36,7 +36,6 @@ const FOR_DE_ZSH = /(?:^|[\s;&|(])(?:for|foreach)[ \t]+([A-Za-z_][A-Za-z0-9_]*)[
 const FOR_SIN_LISTA = /(?:^|[\s;&|(])for[ \t]+([A-Za-z_][A-Za-z0-9_]*)[ \t]*(?:;|\n|[ \t]do(?=[\s;]))/g;
 const ASIGNA_POR_DEFECTO = /\$\{([A-Za-z_][A-Za-z0-9_]*):{0,2}=/g;
 const CORRE_TEXTO = /(?:^|[\n;&|(`{!)]|\b(?:do|then|else|elif|while|until|if|time)\b)[ \t]*(?:eval|source|trap|\.)(?=[ \t]+[^\s;&|)])/;
-const IDENTIFICADOR = /(?<![$\w])[A-Za-z_][A-Za-z0-9_]*/g;
 const PALABRAS_DE_CONTROL = new Set(['do', 'then', 'else', 'elif', 'while', 'until', 'if', 'time', '!', 'builtin', 'command', 'exec', 'nohup']);
 // `unset f` la deja vacía, no la apunta a otro lado; `${f:=…}` después ya se ve aparte
 const CARGAN_POR_OPERANDO = new Set(['read', 'mapfile', 'readarray', 'getopts', 'select']);

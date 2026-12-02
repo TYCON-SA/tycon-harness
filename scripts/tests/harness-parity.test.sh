@@ -226,7 +226,8 @@ rm -rf "$LAB"
 # 🔴 Sin el arreglo, con `models` declarado la paridad compara contra adapters/ y da 🔴 advisors.
 LAB=$(mktemp -d); LAB="$(cd "$LAB" && pwd -P)"
 mkdir -p "$LAB/.codex" "$LAB/.tycon/state" "$LAB/tree"
-rsync -a --exclude .git --exclude node_modules --exclude '.advisors' "$TCG/" "$LAB/tree/"
+# con tar, no rsync: rsync no viene en todos los Linux (A399)
+tar -C "$TCG" --exclude .git --exclude node_modules --exclude .advisors -cf - . | tar -C "$LAB/tree" -xf -
 equipo() { printf '{"version":1,"public":{"platform":"github","org":"acme","repo":"h"},"profile":{"platform":"github","org":"acme","repo":"p"},"operations":{"platform":"github","org":"acme","repo":"o"}%s}\n' "$1" > "$LAB/tree/team-repos.json"; }
 lab7() { HOME="$LAB" USERPROFILE="$LAB" CODEX_HOME="$LAB/.codex" TYCON_PROFILE=0 TYCON_SKILLS_DIR="$LAB/tree" "$@"; }
 printf '{ "tools": ["codex"], "tree": "%s" }\n' "$LAB/tree" > "$LAB/.tycon/state/harness-state.json"
