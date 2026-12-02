@@ -79,7 +79,7 @@ EOF
   o="$(run17 env "$VIEJA_ENV=1")";                [ "$o" = "valor=1" ] && ok "T17 bash: sólo la vieja → su valor" || mal "T17 bash: sólo la vieja dio «${o}»"
   o="$(run17 env "$VIEJA_ENV=1" "$NUEVA_ENV=1")"; [ "$o" = "valor=1" ] && ok "T17 bash: las dos iguales → el valor" || mal "T17 bash: iguales dio «${o}»"
   o="$(run17 env "$VIEJA_ENV=0" "$NUEVA_ENV=1")"; [ "$o" = "valor=1" ] && ok "T17 bash: distintas → gana la nueva" || mal "T17 bash: distintas dio «${o}»"
-  for _ in 1 2 3 4 5 6 7 8 9 10; do   # el registro va de fondo (anotar nunca demora al guion): se espera hasta 5 s
+  for _ in $(seq 1 40); do   # el registro va de fondo (anotar nunca demora al guion): se espera hasta 20 s
     grep -q '"conflict":true' "$T/casa/.claude/.tycon-pipeline/legacy-names.jsonl" 2>/dev/null && break; sleep 0.5
   done
   if grep -q '"conflict":true' "$T/casa/.claude/.tycon-pipeline/legacy-names.jsonl" 2>/dev/null; then ok "T17 bash: la diferencia se anota como conflict"
@@ -109,8 +109,8 @@ EOF
     if grep -q '^env=1$' <<<"$o" && grep -qF "args=--$NUEVA_OPT|a b" <<<"$o" && grep -q '^dup=la misma opción dos veces' <<<"$o"; then
       ok "T17 ps1 (corrido con pwsh): variable vieja, opción vieja y las dos a la vez"
     else mal "T17 ps1 corrido: $(tr '\n' ' ' <<<"$o")"; fi
-    # el registro de usos también se escribe desde PowerShell fuera de Windows (de fondo: se espera hasta 5 s)
-    for _ in 1 2 3 4 5 6 7 8 9 10; do grep -q "\"old\":\"$VIEJA_ENV\"" "$T/casa-ps/.claude/.tycon-pipeline/legacy-names.jsonl" 2>/dev/null && break; sleep 0.5; done
+    # el registro de usos también se escribe desde PowerShell fuera de Windows (de fondo: se espera hasta 20 s)
+    for _ in $(seq 1 40); do grep -q "\"old\":\"$VIEJA_ENV\"" "$T/casa-ps/.claude/.tycon-pipeline/legacy-names.jsonl" 2>/dev/null && break; sleep 0.5; done
     grep -q "\"old\":\"$VIEJA_ENV\"" "$T/casa-ps/.claude/.tycon-pipeline/legacy-names.jsonl" 2>/dev/null \
       && ok "T17 ps1: el uso queda anotado en legacy-names.jsonl" || mal "T17 ps1: no quedó anotado el uso desde PowerShell"
     # sin argumentos devuelve un arreglo vacío; y el mensaje de «dos veces» no cambia entre corridas

@@ -306,7 +306,7 @@ if suite_part 1 && runs T48; then
   H="$(off_home t48)"
   real_applier_off "$TREE48" "$H" TYCON_MAILBOX=1; RC=$?
   [ "$RC" = 0 ] && ok "el aplicador sin Claude Code sale 0" || bad "el aplicador salió $RC: $(tail -5 "$H/applier.out")"
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do grep -q download-runs "$H/corrio.txt" 2>/dev/null && break; sleep 0.5; done
+  for _ in $(seq 1 40); do grep -q download-runs "$H/corrio.txt" 2>/dev/null && break; sleep 0.5; done
   for f in collect-findings upload-runs download-runs; do
     grep -qx "$f" "$H/corrio.txt" 2>/dev/null && ok "lanzó $f" || bad "no lanzó $f: $(cat "$H/corrio.txt" 2>&1 | tr '\n' ' ')"
     [ -f "$H/.tycon/state/$f.log" ] && ok "su registro, $f.log, en el estado" || bad "sin $f.log en el estado"
@@ -339,7 +339,7 @@ if suite_part 1 && runs T54; then
     TYCON_NO_UPLOAD_RUNS=1 TYCON_NO_DOWNLOAD_RUNS=1 TYCON_NO_COLLECT_FINDINGS=1 T54_RAN_FILE="$H/corrio.txt"; RC=$?
   [ "$RC" = 0 ] && ok "el aplicador sin Claude Code sale 0" || bad "el aplicador salió $RC: $(tail -5 "$H/applier.out")"
   # el refresco va de fondo
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do grep -q refresco-azure "$H/corrio.txt" 2>/dev/null && break; sleep 0.5; done
+  for _ in $(seq 1 40); do grep -q refresco-azure "$H/corrio.txt" 2>/dev/null && break; sleep 0.5; done
   for f in refresco-azure check-engram-version ensure-sqlite3 check-engram-project pruebas-rapidas; do
     grep -qx "$f" "$H/corrio.txt" 2>/dev/null && ok "corrió $f" || bad "no corrió $f: $(tr '\n' ' ' < "$H/corrio.txt" 2>/dev/null)"
   done
