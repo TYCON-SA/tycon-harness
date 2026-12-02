@@ -339,6 +339,42 @@ test('T13 WorkItems_PlatformDispatch: sin team-repos o con azure, Azure; con git
   assert.strictEqual(r.code, 2); assert.match(r.out, /una organización, una plataforma/);
 });
 
+test('T13b WorkItems_RepoDeGithubConPedidosEnAzure: con `pedidos_en`, un repo que vive en GitHub pide sus Bugs a ese proyecto de Azure y la noche no se corta', () => {
+  const DP = require(path.join(ROOT, 'scripts', 'lib', 'dependency-project.js'));
+  const NOC = require(path.join(ROOT, 'scripts', 'nightly', 'dependencies', 'nightly-dependencies.js'));
+  const repos = [{ producto: 'Arnes', ruta: 'tycon-harness', github: 'acme/tycon-harness', pedidos_en: 'Mantenimiento', tipo: 'vendored', activo: true },
+    { producto: 'A', ruta: 'A', ado: 'P/A', tipo: 'npm', activo: true }];
+  // el proyecto de sus pedidos es el declarado, no el repo de GitHub
+  assert.strictEqual(DP.declaredProject('Arnes/tycon-harness', { repos }), 'Mantenimiento');
+  assert.strictEqual(NOC.proyectoDe('Arnes/tycon-harness', { repos }), 'Mantenimiento');
+  // sin el campo, igual que antes: el repo de GitHub
+  assert.strictEqual(DP.declaredProject('Arnes/tycon-harness', { repos: [{ ...repos[0], pedidos_en: undefined }] }), 'acme/tycon-harness');
+  // la organización en Azure no lo toma por una mezcla: sigue (y frena después, por la credencial de mentira)
+  let d = mundo({ team: 'azure', cfgExtra: { azure: { org: 'https://dev.azure.com/acme' }, repos } });
+  snapshot(d);
+  let r = correr(d, 'run', { env: { AZURE_DEVOPS_EXT_PAT: '' } });
+  assert.doesNotMatch(r.out, /una organización, una plataforma/, r.out);
+  assert.strictEqual(r.code, 2, r.out); assert.match(r.out, /AZURE_DEVOPS_EXT_PAT/, 'sigue hasta pedir la credencial, como cualquier entrada de Azure');
+  // un `pedidos_en` sin forma de nombre de proyecto (llega a un comando) no cuenta: sigue siendo una mezcla
+  for (const malo of ['-x', '@x', ' Mantenimiento', '']) {
+    assert.strictEqual(DP.ordersProject({ pedidos_en: malo }), null, JSON.stringify(malo));
+    d = mundo({ team: 'azure', cfgExtra: { azure: { org: 'https://dev.azure.com/acme' }, repos: [{ ...repos[0], pedidos_en: malo }] } });
+    snapshot(d);
+    r = correr(d, 'run', { env: { AZURE_DEVOPS_EXT_PAT: 'x' } });
+    assert.match(r.out, /una organización, una plataforma/, JSON.stringify(malo));
+  }
+  // la que sigue siendo mezcla: un repo de GitHub sin `pedidos_en` al lado
+  d = mundo({ team: 'azure', cfgExtra: { azure: { org: 'https://dev.azure.com/acme' }, repos: [...repos, { producto: 'B', ruta: 'b', github: 'acme/b', tipo: 'npm', activo: true }] } });
+  snapshot(d);
+  r = correr(d, 'run', { env: { AZURE_DEVOPS_EXT_PAT: 'x' } });
+  assert.strictEqual(r.code, 2); assert.match(r.out, /entradas de GitHub \(b\)[^\n]*una organización, una plataforma/);
+  // en una organización de GitHub, `pedidos_en` no tiene sentido: se dice, no se adivina
+  d = mundo({ cfgExtra: { repos: [repos[0]] } });
+  snapshot(d);
+  r = correr(d);
+  assert.strictEqual(r.code, 2, r.out); assert.match(r.out, /pedidos_en/);
+});
+
 test('T14 Nightly_GithubEntries: clone-list, la identidad de la ficha y el cruce con números repetidos entre repos', () => {
   const noc = require(NOC);
   const d = mundo({});
