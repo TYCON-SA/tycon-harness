@@ -218,3 +218,27 @@ test('QuickSuite_Installer_UsesRunner — el aplicador corre la suite rápida po
   assert.match(sh, /node "\$QUICK_SUITE_JS" --state-dir /, 'el aplicador no llama a quick-suite-run.js');
   assert.doesNotMatch(sh, /node --test "\$\{UT_PRESENT\[@\]\}"/, 'el aplicador sigue corriendo la suite entera, sin tope ni candado');
 });
+
+// 🔴 Falla con: las suites con la casa de quien arranca la sesión. Lo que escriben en la carpeta del estado (los
+// renglones de las fallas que provocan a propósito en hook-errors.log) caía en la de la persona; dentro del laboratorio de
+// T27 de legacy-names-install le ensuciaba el registro que mira (la noche del 2/12).
+test('QuickSuite_OwnHome_RemovedAfter — las suites corren con una casa propia, que se borra al terminar', () => {
+  const c = armar();
+  const visto = path.join(c.base, 'casa-vista.txt');
+  const f = path.join(c.watch, 'tests', 'casa.test.js');
+  fs.writeFileSync(f, `'use strict';
+const fs = require('fs');
+const os = require('os');
+const { test } = require('node:test');
+test('casa', () => { fs.writeFileSync(${JSON.stringify(visto)}, os.homedir() + '\\n' + (process.env.USERPROFILE || '') + '\\n' + (process.env.TYCON_HOME || '')); });
+`);
+  // con TYCON_HOME puesta, la carpeta del estado saldría de ahí y no de la casa propia
+  const r = correr(c, [f], { TYCON_HOME: path.join(c.base, 'tycon-real') });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const [home, perfil, tyconHome] = fs.readFileSync(visto, 'utf8').split('\n');
+  assert.strictEqual(tyconHome, '', 'la suite recibió el TYCON_HOME de quien la lanza');
+  assert.notStrictEqual(home, path.join(c.base, 'home'), 'la suite vio la casa de quien la lanza');
+  assert.match(path.basename(home), /^quick-suite-casa-/);
+  assert.strictEqual(perfil, home, 'USERPROFILE es la misma casa propia');
+  assert.ok(!fs.existsSync(home), 'la casa propia quedó sin borrar');
+});
