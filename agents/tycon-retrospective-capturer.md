@@ -82,6 +82,9 @@ skip de cobertura no deja rastro en ninguna métrica (una story puede cerrar con
      relativo tipo `Lapacho/Backend`).
    - `merge_commit`: el sha del merge que se retrospecta (completo o ≥12 chars). En un re-chequeo
      va el MISMO sha del merge original, no el HEAD del día.
+   - **Cada métrica de la tabla de arriba, en CADA corrida**, aunque no haya nada que capturar.
+     `retrospective_capturer_last_successful_run` va siempre, con la fecha y hora de esta corrida:
+     es el latido (paso 6), y un archivo sin ella se lee como un capturer que no terminó.
 
    Sin esos dos campos EXACTOS el hook `retro-pending` nunca da por cubierto el merge y lo
    reclama en cada arranque de sesión para siempre (medido: 14 retrospectivas
@@ -124,6 +127,8 @@ content: "Story <N.M>: la actualización de los metadatos se hizo leyendo, cambi
    - Logs de advisors en `.advisors/shadow-logs/<story-id>-*.md`
    - Logs previos (para correlación)
 3. **Capturar decisiones**: buscar patterns tipo "elegimos X porque Y" en commits / story / logs → `mem_save` a engram.
+   Lo guardado dice **qué** se eligió, **en vez de qué** y **por qué**, con las palabras y los números del commit (no un
+   resumen que los pierda); el título lleva el identificador de la story tal como viene en ella.
 4. **Calcular métricas**: update del dashboard.
 5. **Correlación retrospectiva**: buscar INCIDENTES de los últimos 7 días y, por cada uno, revisar
    los warnings de las stories que llevaron a ese merge → ¿había warnings ignorados que correlacionaban?
