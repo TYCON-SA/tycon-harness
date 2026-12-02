@@ -10,6 +10,8 @@
 //   campo numérico del proyecto de GitHub que recibe la estimación) y lists (un bloque con `story`, `bug` y `epic`: la
 //   lista donde nace el pedido de cada tipo, en una plataforma que los ordena en listas)
 //
+// Un id (el de una lista, el de un proyecto) va entre comillas: sin ellas, `1e5` se lee como número y `null` como vacío.
+//
 // Lee el YAML que escriben estos archivos: `clave: valor` con comentarios, textos con o sin comillas, `true`/`false`,
 // números, `{}` y un bloque de un nivel (`epic_links:` con sus `clave: valor` sangrados; un valor del bloque puede ser
 // un `{}` en una línea). Lo que no entiende lo dice con el número de línea; nunca lo saltea.

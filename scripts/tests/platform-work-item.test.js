@@ -308,6 +308,9 @@ test('WorkItem_FieldName_NeutralWithAlias @story-8.85 @ac-8', () => {
   assert.strictEqual(F.idOf('story: "1"\nwork_item: 77   # el issue\n'), '77');
   assert.strictEqual(F.idOf('work_item: 77\nado_work_item: 5284\n'), '77', 'con los dos gana el neutro');
   assert.strictEqual(F.idOf('ado_work_item: 5284\nwork_item: "88"\n'), '88');
+  // A430: entre comillas es el id tal cual, aunque sea una palabra que sin comillas vale «vacío»
+  assert.strictEqual(F.idOf('work_item: "null"\n'), 'null');
+  assert.strictEqual(F.idOf('work_item: null\n'), null, 'sin comillas, null sigue siendo vacío');
   assert.strictEqual(F.idOf('story: "1"\n'), null);
   assert.strictEqual(F.idOf('work_item: TBD\n'), null, 'TBD no es un id');
   assert.strictEqual(F.idOf({ ado_work_item: 5284 }), '5284', 'también un frontmatter ya leído');
@@ -1043,7 +1046,8 @@ test('T13 WorkItemField_IdAlfanumerico @story-1.9 @ac-12 — un id con letras se
   // write (la función) y get (la línea de comandos)
   nueva();
   F.write(f, '86b2x7k1q');
-  assert.match(fs.readFileSync(f, 'utf8'), /^work_item: 86b2x7k1q$/m);
+  // con letras va entre comillas (A430): sin ellas, `null`, `tbd` o `1e5` se leerían como otra cosa
+  assert.match(fs.readFileSync(f, 'utf8'), /^work_item: "86b2x7k1q"$/m);
   assert.strictEqual(F.idOf(fs.readFileSync(f, 'utf8')), '86b2x7k1q');
   let g = correr('get', f);
   assert.strictEqual(g.status, 0, g.stderr);
@@ -1076,4 +1080,19 @@ test('T13 WorkItemField_IdAlfanumerico @story-1.9 @ac-12 — un id con letras se
   const cierre = fs.readFileSync(path.join(STEPS, 'close-work-item.md'), 'utf8');
   assert.match(cierre, /"id": "<id>"/);
   assert.doesNotMatch(cierre, /"id": <id>/);
+});
+
+test('A430 WorkItemField_IdConLetrasVaEntreComillas — un id que no es sólo dígitos se escribe entre comillas', () => {
+  const F = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'work-item-field.js'));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'wi-comillas-'));
+  try {
+    const story = path.join(d, 'story.md');
+    for (const [id, linea] of [['86abc12', 'work_item: "86abc12"'], ['1e5', 'work_item: "1e5"'], ['tbd', 'work_item: "tbd"'], ['5284', 'work_item: 5284']]) {
+      fs.writeFileSync(story, '---\nstory: "1"\nstatus: draft\n---\n# x\n');
+      F.write(story, id);
+      const txt = fs.readFileSync(story, 'utf8');
+      assert.match(txt, new RegExp(`^${linea.replace(/"/g, '\\"')}$`, 'm'), id);
+      assert.strictEqual(F.idOf(txt), id, `se relee igual: ${id}`);
+    }
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });

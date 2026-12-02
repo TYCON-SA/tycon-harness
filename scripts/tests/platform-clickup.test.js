@@ -400,6 +400,27 @@ test('T23 ClickUp_MarcarActiva_IdConLetras @story-1.9 — el arranque manda el i
   for (const workItem of ['86abc12', 5284, ' 5285 ']) FLAGS.adoMarkActive({ workItem, repoDir: lab, platformJs: capa });
   const ids = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l).id);
   assert.deepStrictEqual(ids, ['86abc12', 5284, 5285], 'con letras, tal cual; sólo dígitos, como número');
+  // A430: un id fuera de la regla de work-item-field.js no llega al conector
+  for (const workItem of ['a b', '-x', '86abc\nwork_item: 1', 'x'.repeat(65)]) {
+    const r = FLAGS.adoMarkActive({ workItem, repoDir: lab, platformJs: capa });
+    assert.strictEqual(r.code, 1, JSON.stringify(workItem));
+    assert.strictEqual(r.marked, false);
+    assert.match(r.line, /no es un id/);
+  }
+  assert.strictEqual(fs.readFileSync(log, 'utf8').trim().split('\n').length, 3, 'ninguno de los malos se mandó');
+});
+
+test('T25 ClickUp_SenalesDuras (A430) — la neutralidad del núcleo reconoce la API de ClickUp y el candado la lee desde la base', () => {
+  const manifiesto = JSON.parse(fs.readFileSync(path.join(ROOT, 'integrations', 'clickup', 'integration.json'), 'utf8'));
+  assert.ok(Array.isArray(manifiesto.hardSignals) && manifiesto.hardSignals.length, 'declara sus señales duras');
+  for (const t of ['https://api.clickup.com/api/v2/task/86abc', 'https://app.clickup.com/t/86abc']) {
+    assert.ok(manifiesto.hardSignals.some((s) => new RegExp(s).test(t)), `ninguna señal reconoce «${t}»`);
+  }
+  const base = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'controls-from-base.json'), 'utf8'));
+  const entrada = (base.controls || base.entries || Object.values(base).find(Array.isArray)).find((c) => c.name === 'core-neutrality');
+  assert.ok(entrada.rules.includes('integrations/clickup/integration.json'));
+  const r = require('child_process').spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'ci', 'check-core-neutrality.js'), '--repo', ROOT], { encoding: 'utf8' });
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
 });
 
 test('T24 ClickUp_Find_EtiquetaConEspacios @story-1.9 @ac-6 — lo que la creación etiqueta, la búsqueda lo encuentra', async (t) => {

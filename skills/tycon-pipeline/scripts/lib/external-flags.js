@@ -49,8 +49,12 @@ function adoMarkActive({ workItem, repoDir, reopen = false, assignTo = null, pla
   const salida = 'si no se puede, marker.js start-warning ado "<motivo>"';
   if (!workItem) return { code: 1, marked: false, line: `ado-mark-active: la historia no tiene pedido de trabajo (work_item:); ${salida}` };
   if (!platformJs || !fs.existsSync(platformJs)) return { code: 1, marked: false, line: `ado-mark-active: el arnés que corre no trae la capa de plataforma (${platformJs}); ${salida}` };
-  // sólo dígitos va como número (como siempre); un id con letras va tal cual: como número sería NaN
+  // sólo dígitos va como número (como siempre); un id con letras va tal cual: como número sería NaN. Lo que no cumple la
+  // regla del id de work-item-field.js no llega al conector
   const idTexto = String(workItem).trim();
+  let reglaDelId = /^[A-Za-z0-9]{1,64}$/;
+  try { reglaDelId = require(path.join(path.dirname(platformJs), 'work-item-field.js')).ID || reglaDelId; } catch (_) { /* la regla de siempre */ }
+  if (!reglaDelId.test(idTexto)) return { code: 1, marked: false, line: `ado-mark-active: el pedido de trabajo de la historia no es un id (letras sin tilde y números, de 1 a 64): ${JSON.stringify(idTexto).slice(0, 80)}; ${salida}` };
   const args = { repoDir, id: /^\d+$/.test(idTexto) ? Number(idTexto) : idTexto, ...(reopen ? { reopen: true } : {}), ...(assignTo ? { assignTo } : {}) };
   const est = storyId
     ? estimacionVigente({ repoDir, storyId, estimatesJs: estimatesJs || path.join(path.dirname(platformJs), '..', 'estimates.js'), orgConfig, env })
