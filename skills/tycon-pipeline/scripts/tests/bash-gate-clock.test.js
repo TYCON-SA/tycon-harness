@@ -137,17 +137,17 @@ test('T1b BashGateClock_StuckInSystemCall_StillBlocks @story-8.308 @ac-1 — un 
   const r = corral(t).correr('hung');
   noDecidio(r, 'hilo colgado');
   assert.ok(r.ms < 4000, `tardó ${r.ms} ms`);
-});
 
-// 🔴 Falla con: el corte que no para al análisis antes de cortar lo que lanzó. Cortar el programa trabado destraba al
-// hilo, que lanza el siguiente justo después de la última pasada, y ése queda vivo cuando el freno sale (pr-gates-clock
-// T1, en la CI del #2150, 2/12). Y con: un corte que se alarga y demora la salida del freno.
-test('T1c BashGateClock_HungChain_NothingLeftAlive @story-8.308 @ac-1 — el análisis que lanza otro programa cuando le cortan uno no deja nada vivo', { skip: process.platform === 'win32' || typeof process.execve !== 'function' }, (t) => {
+  // La segunda parte, con la misma condición (sin execve no hay corte): el análisis que lanza otro programa colgado cada
+  // vez que le cortan uno no deja nada vivo.
+  // 🔴 Falla con: el corte que no para al análisis antes de cortar lo que lanzó. Cortar el programa trabado destraba al
+  // hilo, que lanza el siguiente justo después de la última pasada, y ése queda vivo cuando el freno sale (pr-gates-clock
+  // T1, en la CI del #2150, 2/12). Y con: un corte que se alarga y demora la salida del freno.
   const c = corral(t);
   const pids = path.join(c.dir, 'pids');
-  const r = c.correr('hung-chain', 'ls', { TOY_PIDS: pids });
-  noDecidio(r, 'cadena de programas colgados');
-  assert.ok(r.ms < 4000, `tardó ${r.ms} ms`);
+  const rc = c.correr('hung-chain', 'ls', { TOY_PIDS: pids });
+  noDecidio(rc, 'cadena de programas colgados');
+  assert.ok(rc.ms < 4000, `cadena: tardó ${rc.ms} ms`);
   const lanzados = fs.existsSync(pids) ? fs.readFileSync(pids, 'utf8').split('\n').filter(Boolean).map(Number) : [];
   assert.ok(lanzados.length > 0, 'el análisis lanzó algo (sin esto, una lista vacía daría verde)');
   // un proceso cortado puede quedar un instante sin recoger: medio segundo para que termine de irse
