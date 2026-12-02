@@ -38,7 +38,7 @@
 #     curl -sf -X POST http://localhost:5001/api/pedidos/42/articulos ...
 #
 # Una prueba que queda en el repo del proyecto (`--project-test`): después de un verde se corre una vez más sin la HOME ni
-# las variables del arnés (lib/without-harness.js), como la correría la CI del proyecto. Si ahí falla, el humo queda rojo.
+# las variables del arnés (lib/project-test-run.js), como la correría la CI del proyecto. Si ahí falla, el humo queda rojo.
 #
 # Exit: el exit code REAL del comando (0 se registra como evidencia válida;
 # !=0 también se registra, pero la matriz no lo cuenta). Una excepción: si sale 0 y su última línea dice
@@ -379,20 +379,20 @@ fi
 
 # ── La prueba del proyecto, sin el arnés (#2156) ──
 # Con `--project-test` y la primera corrida en verde, el comando corre otra vez sin la HOME de quien lo lanza y sin las
-# variables del arnés (lib/without-harness.js; pasan los cachés de npm, Playwright y NuGet), con el mismo bash. Su salida
+# variables del arnés (lib/project-test-run.js; pasan los cachés de npm, Playwright y NuGet), con el mismo bash. Su salida
 # va a un temporal, no a la evidencia, y se muestra después: un proceso de fondo no deja colgada a quien llama. Un rojo ahí
 # deja el humo rojo: en la CI del proyecto la prueba va a fallar. Salir 0 diciendo NO MEDIDO en la última línea tampoco es
 # verde (77). El renglón dice el resultado y el límite (una ruta absoluta a la carpeta del arnés sigue al alcance: la ataja
 # el freno de commit).
 WH_FIELD=""
 if [ "$PROJECT_TEST" = 1 ]; then
-  WH_JS="$(cd "$(dirname "$0")" && pwd)/lib/without-harness.js"
+  WH_JS="$(cd "$(dirname "$0")" && pwd)/lib/project-test-run.js"
   WH_LIMIT="$(node -e 'process.stdout.write(JSON.stringify(require(process.argv[1]).LIMITE))' "$WH_JS" 2>/dev/null)"
   [ -n "$WH_LIMIT" ] || WH_LIMIT=null
   if [ "$EXIT" != 0 ]; then
     WH_FIELD=",\"without_harness\":{\"exit\":null,\"reason\":\"la primera corrida no salió verde\",\"limit\":$WH_LIMIT}"
   elif [ ! -f "$WH_JS" ]; then
-    WH_FIELD=",\"without_harness\":{\"exit\":null,\"reason\":\"falta lib/without-harness.js\",\"limit\":null}"
+    WH_FIELD=",\"without_harness\":{\"exit\":null,\"reason\":\"falta lib/project-test-run.js\",\"limit\":null}"
     echo "[smoke-run] ⛔ no pude correr la prueba sin el arnés (falta $WH_JS): el humo queda con exit 3." >&2
     EXIT=3
   else
