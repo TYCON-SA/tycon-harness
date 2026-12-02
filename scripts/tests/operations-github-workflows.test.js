@@ -394,10 +394,6 @@ test('T8 CloneRepos_DeclaredAndOrg: los declarados con el token sólo en la lín
   mkRepo('acme/api', { 'api.sln': '\n' });
   mkRepo('acme/harness-copy', { 'README.md': '# copia\n' });
   for (const i of [0, 1]) mkRepo(`acme/extra-${i}`, { 'README.md': `# ${i}\n` });
-  // A401: un repo publicado en master, sin main
-  mkRepo('acme/viejo', { 'README.md': '# viejo\n' });
-  { const s = path.join(base, 'seed', 'acme/viejo'); git(s, ['branch', '-M', 'master']); git(s, ['push', '--quiet', 'origin', 'master']);
-    git(path.join(server, 'acme/viejo.git'), ['symbolic-ref', 'HEAD', 'refs/heads/master']); git(path.join(server, 'acme/viejo.git'), ['branch', '-D', 'main']); }
   const sh = path.join(DIR, 'clone-repos.sh');
   const env = cleanEnv({ ORG_TOKEN: 't0k3n', GITHUB_SERVER_URL: `file://${server}` });
   // --declared
@@ -409,13 +405,6 @@ test('T8 CloneRepos_DeclaredAndOrg: los declarados con el token sólo en la lín
   assert.match(r.stdout, /::warning::Repos NO clonados: sin\/github acme\/nope/);
   for (const d of ['web', 'api']) assert.doesNotMatch(fs.readFileSync(path.join(dest, 'acme', d, '.git', 'config'), 'utf8'), /extraheader/i, 'el token no queda en el clon');
   assert.doesNotMatch(r.stdout, /t0k3n/);
-  // A401: la tercera columna es la rama declarada; una fuera de forma no se clona
-  const dest2 = path.join(base, 'declared-rama');
-  r = spawnSync('bash', [sh, '--declared', dest2], { input: 'acme/viejo\tacme/viejo\tmaster\nacme/web\tacme/web\t\nacme/api\tacme/api\t-x\n', encoding: 'utf8', env });
-  assert.ok(fs.existsSync(path.join(dest2, 'acme', 'viejo', 'README.md')), `clona la rama declarada: ${r.stdout}`);
-  assert.ok(fs.existsSync(path.join(dest2, 'acme', 'web', 'package.json')), 'sin rama, main');
-  assert.ok(!fs.existsSync(path.join(dest2, 'acme', 'api')), 'una rama fuera de forma no se clona');
-  assert.match(r.stdout, /acme\/api declara una rama fuera de forma/);
   r = spawnSync('bash', [sh, '--declared', dest], { input: '', encoding: 'utf8', env: cleanEnv({ GITHUB_SERVER_URL: `file://${server}` }) });
   assert.strictEqual(r.status, 1); assert.match(r.stdout, /Falta la credencial de la organización[^\n]*GitHub App[^\n]*HARNESS_ORG_TOKEN/);
   // --org: 101 repos en el listado (dos páginas), prefijo, una copia del arnés declarada en team-repos.json
@@ -683,7 +672,7 @@ test('T13 GitHub_ClonaAntesDeRevocarYComparaAntesDeCorrer @story-2.25 @ac-8: lo 
   const jb = jobsOf(read('dependency-audit.yml'));
   assert.ok(steps(jb.fetch).some((s) => /name: Clonar los repos declarados/.test(s)) && steps(jb.review).some((s) => /name: Comparar los pipelines de los productos/.test(s)));
   const lines = runLines(all[clone]).map((l) => l.trim()).filter(Boolean);
-  const deps = lines.findIndex((l) => /^node scripts\/nightly\/dependencies\/nightly-dependencies\.js clone-list --with-branch \|/.test(l));
+  const deps = lines.findIndex((l) => /^node scripts\/nightly\/dependencies\/nightly-dependencies\.js clone-list \|/.test(l));
   const par = lines.findIndex((l) => /^LISTA="\$\(node scripts\/ci\/check-product-parity\.js clone-list --root "\$\{RUNNER_TEMP\}\/repos" --platform github\)" \\$/.test(l));
   assert.ok(deps >= 0 && par > deps, `dos invocaciones, la de la paridad después (${deps}, ${par}): ${lines.join(' ⏎ ')}`);
   assert.ok(!lines.some((l) => /nightly-dependencies\.js clone-list.*check-product-parity|check-product-parity.*nightly-dependencies/.test(l)), 'las dos listas no van en la misma tubería');

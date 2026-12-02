@@ -204,7 +204,7 @@ jobs:
           HARNESS_SOURCE_CREDENTIALS: ${{ secrets.HARNESS_SOURCE_CREDENTIALS }}
         run: |
           set -uo pipefail
-          node scripts/nightly/dependencies/nightly-dependencies.js clone-list --with-branch | bash pipelines/operations/github/clone-repos.sh --declared "${RUNNER_TEMP}/repos"
+          node scripts/nightly/dependencies/nightly-dependencies.js clone-list | bash pipelines/operations/github/clone-repos.sh --declared "${RUNNER_TEMP}/repos"
           # las entradas de repos.json con `source` (un repo de otra plataforma): el clon se le pide a la capa
           node scripts/nightly/dependencies/nightly-dependencies.js clone-list --sources | node scripts/nightly/sources.js clone-declared "${RUNNER_TEMP}/repos" \
             || echo "::warning::El clon de los repos de las fuentes terminó con código $? — esos repos van a salir «no medido»"
