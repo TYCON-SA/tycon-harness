@@ -16,6 +16,8 @@
  *   T3 · NoAplica_EnElRepoDelArnes: el repo del arnés prueba sus propias rutas: ahí no frena.
  *   T4 · ElFrenoDelCommit_LoCorre: el freno de commit global corre el control y rechaza el commit; con la emergencia
  *        firmada, pasa y la gasta.
+ *   T5 · ElPortonDeCI_LoCorre (A428): el portón de CI del proyecto (tycon-ci-gate.js) corre el control sobre lo que el
+ *        pedido agrega y frena; en el pre-commit no (ahí lo corre el freno de commit global, y saldría dos veces).
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -156,4 +158,33 @@ test('T4 ElFrenoDelCommit_LoCorre', () => {
   r = commit('1');
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(fs.readFileSync(log, 'utf8'), /consume-commit/, 'con la emergencia firmada pasa, y la gasta');
+});
+
+test('T5 ElPortonDeCI_LoCorre', () => {
+  const gate = require(path.join(RAIZ, 'scripts', 'ci', 'tycon-ci-gate.js'));
+  const d = repo();
+  const base = git(d, ['rev-parse', 'HEAD']).trim();
+  poner(d, { 'tests/capa.spec.js': `const lp = require('${CASA}/.tycon/harness/skills/tycon-pipeline/scripts/lib/layer-probe.js')\n` });
+  git(d, ['-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'capa']);
+  const r = gate.revisar({ repo: d, base, hoy: '2026-12-02' });
+  const h = (r.hallazgos || []).filter((x) => x.regla === 'prueba-con-ruta-de-maquina');
+  assert.strictEqual(h.length, 1, JSON.stringify(r.hallazgos));
+  assert.strictEqual(h[0].archivo, 'tests/capa.spec.js');
+  assert.match(h[0].mensaje, /vendor-layer-probe --to/);
+  assert.deepStrictEqual((r.verificacion || []).filter((v) => v.chequeo === 'pruebas-sin-rutas-de-maquina').map((v) => v.nivel), ['verificado-por-el-servidor']);
+  // por línea de comando sale distinto de 0
+  const cli = spawnSync(process.execPath, [path.join(RAIZ, 'scripts', 'ci', 'tycon-ci-gate.js'), '--repo', d, '--base', base], { encoding: 'utf8', env: ENV_GIT });
+  assert.notStrictEqual(cli.status, 0, cli.stdout + cli.stderr);
+  assert.match(cli.stdout + cli.stderr, /tests\/capa\.spec\.js/);
+  // en el pre-commit no corre: lo corre el freno de commit global
+  const p = repo();
+  poner(p, { 'tests/capa.spec.js': `const lp = require('${CASA}/.tycon/harness/x.js')\n` });
+  const s = gate.revisar({ repo: p, staged: true, hoy: '2026-12-02' });
+  assert.deepStrictEqual((s.hallazgos || []).filter((x) => x.regla === 'prueba-con-ruta-de-maquina'), []);
+  // un pedido limpio no frena
+  const l = repo();
+  const baseL = git(l, ['rev-parse', 'HEAD']).trim();
+  poner(l, { 'tests/capa.spec.js': "const lp = require('./utils/layer-probe.js')\n" });
+  git(l, ['-c', 'core.hooksPath=/dev/null', 'commit', '-q', '-m', 'capa']);
+  assert.deepStrictEqual((gate.revisar({ repo: l, base: baseL, hoy: '2026-12-02' }).hallazgos || []).filter((x) => x.regla === 'prueba-con-ruta-de-maquina'), []);
 });

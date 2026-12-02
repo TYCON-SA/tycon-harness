@@ -38,6 +38,10 @@
  *
  *   6. **Examen del revisor que cambia** — un cambio a `agents/<revisor>.md` trae el resultado del examen de ese revisor
  *      sobre ese archivo exacto, con puntaje igual o mayor que la línea de base (`controls-bench/reviewer-change-check.js`).
+ *   8. **Las pruebas del repo no cargan nada de la máquina ni del arnés** (`prueba-con-ruta-de-maquina`) — lo que el pedido
+ *      agrega en sus archivos de prueba, con `check-test-machine-paths.js`: una prueba que carga un ayudante desde la carpeta
+ *      del arnés pasa en la máquina del dev y en la CI del proyecto da «Cannot find module». Sólo en el servidor: en el
+ *      commit lo corre el freno de commit global. Sin el control junto a este guion, no medido.
  *   7. **Constancias con su cuadro** (`constancia-sin-cuadro`) — cada línea nueva de una constancia que firma una persona
  *      (el catálogo de `lib/signed-record-approval.js`) trae el registro del cuadro con que el dueño la aprobó: su firma
  *      vale en ese archivo, su huella es la de esa línea y su aprobación no se usó antes en el historial de la base. El
@@ -1645,6 +1649,23 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit }) {
     if (examen.error) hallazgos.push({ archivo: 'agents/', regla: 'reviewer-exam-not-comparable', mensaje: `no pude comparar los cambios de revisores: ${examen.error}. Comando: \`node scripts/controls-bench/reviewer-change-check.js check\`` });
     for (const h of examen.hallazgos) hallazgos.push({ archivo: h.archivo, regla: h.regla, mensaje: `${h.mensaje} Comando: \`${h.comando}\`` });
     for (const a of examen.avisos) avisos.push(a);
+  }
+
+  // (8) las pruebas del repo no cargan nada de la máquina ni del arnés — a nivel REPO y sólo en el servidor: en el commit
+  // lo corre el freno de commit global, y acá saldría dos veces
+  if (!staged) {
+    const rutasPath = path.join(__dirname, 'check-test-machine-paths.js');
+    let rutas = null;
+    let rutasError = null;
+    if (fs.existsSync(rutasPath)) {
+      try { rutas = require(rutasPath).revisar({ repo, staged: false, rango: `${base}..HEAD` }); } catch (e) { rutasError = e.message; }
+    }
+    verificacion.push({ story: null, chequeo: 'pruebas-sin-rutas-de-maquina', nivel: rutas && rutas.aplica && !rutasError ? NIVELES.SERVIDOR : NIVELES.NO_MEDIDO });
+    if (rutasError) avisos.push({ archivo: '(repo)', regla: 'pruebas-sin-rutas-no-medido', mensaje: `no pude mirar si las pruebas del pedido cargan algo de la máquina: ${rutasError}` });
+    for (const h of (rutas && rutas.hallazgos) || []) {
+      hallazgos.push({ archivo: h.archivo, regla: 'prueba-con-ruta-de-maquina',
+        mensaje: `${h.archivo}:${h.renglon} ${h.motivo} (${h.texto.trim().slice(0, 120)}). Una prueba que queda en el repo nunca carga nada de la máquina ni del arnés: en esta CI da «Cannot find module». El ayudante de la capa se copia al repo con \`qa-guide.js vendor-layer-probe --to <carpeta de pruebas>/layer-probe.js\` y se carga con una ruta relativa.` });
+    }
   }
 
   // (7) las constancias nuevas con el cuadro del dueño — a nivel REPO, ya calculado arriba
