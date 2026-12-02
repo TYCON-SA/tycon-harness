@@ -1295,7 +1295,8 @@ test('T14 Mensaje_SinTomar10s_NoEntregado @story-8.183 @ac-23: sin nadie que lo 
   try {
     const sent = await r.send({ s: 'Alfa', texto: 'nadie me lee' });
     assert.strictEqual(sent.status, 200);
-    const end = Date.now() + 4000;
+    // hasta 15 s: termina en cuanto lo dice (A424)
+    const end = Date.now() + 15000;
     while (Date.now() < end && !r.said.some((x) => x.estado === 'no-entregado')) await sleep(50);
     assert.deepStrictEqual(r.said.map((x) => [x.id, x.estado]), [[sent.json.id, 'no-entregado']]);
     assert.strictEqual(r.said[0].motivo, 'No le llegó.');
@@ -1388,7 +1389,8 @@ test('T39 Mensaje_TomadoSinAparecer_LoDice @story-8.183 @ac-24: sólo con la ses
       assert.strictEqual(om.take(m.sdir, 's1').estado, 'recibido');
       // con la sesión quieta el aviso llega pasado el plazo (300 ms) y se espera a que llegue; sin él, la ventana entera
       // de 1200 ms, que es lo que prueba que no avisa
-      const end = Date.now() + 1200;
+      // el que avisa espera hasta 15 s y termina en cuanto avisa; el que no, 1,2 s, que es lo que prueba que no avisa (A424)
+      const end = Date.now() + (shouldSay ? 15000 : 1200);
       while (Date.now() < end && !(shouldSay && r.said.some((x) => x.estado === 'recibido') && r.said.some((x) => x.estado === 'no-aparece'))) await sleep(50);
       assert.ok(r.said.some((x) => x.estado === 'recibido'), `${estado}: dijo que lo recibió`);
       assert.strictEqual(r.said.some((x) => x.estado === 'no-aparece'), shouldSay, estado);
@@ -1435,7 +1437,8 @@ test('T40 Mensaje_EntreEntregaYCierre_Espera @story-8.183 @ac-38: tras una entre
     assert.strictEqual(sent.json.motivo, 'Lo va a recibir cuando termine lo que está haciendo.');
     await sleep(300);
     assert.deepStrictEqual(inboxOf(m), [`${sent.json.id}.json`], 'pasado el plazo corto sigue esperando');
-    const end = Date.now() + 4000;
+    // hasta 15 s: termina en cuanto lo dice (A424)
+    const end = Date.now() + 15000;
     while (Date.now() < end && !r.said.some((x) => x.estado === 'no-entregado')) await sleep(50);
     assert.ok(r.said.some((x) => x.id === sent.json.id && x.estado === 'no-entregado'));
     assert.deepStrictEqual(inboxOf(m), []);

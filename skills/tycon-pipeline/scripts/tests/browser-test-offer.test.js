@@ -367,7 +367,9 @@ test('Rutas_SiempreDentroDelRepo @story-8.67 @ac-4', async () => {
     const pedir = (ruta) => new Promise((ok) => {
       const intento = (n) => http.get({ host: '127.0.0.1', port: puerto, path: ruta }, (res) => { let b = ''; res.on('data', (c) => { b += c; }); res.on('end', () => ok({ code: res.statusCode, body: b })); })
         .on('error', () => (n > 0 ? setTimeout(() => intento(n - 1), 100) : ok({ code: 0, body: '' })));
-      intento(30);
+      // hasta 15 s a que el servidor atienda (150 intentos de 100 ms): termina en cuanto atiende. Con 3 s, en una CI
+      // cargada no llegaba (A424, 2/12)
+      intento(150);
     });
     assert.equal((await pedir('/')).body, 'hola');
     assert.notEqual((await pedir('/..%2ffrontend-secreto/x.txt')).body, 'secreto');

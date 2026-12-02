@@ -125,8 +125,8 @@ const srv=http.createServer((req,res)=>{
 srv.listen(0,'127.0.0.1',()=>fs.writeFileSync(${JSON.stringify(puerto)}, String(srv.address().port)));
 `);
   const proc = spawn(process.execPath, [js], { stdio: 'ignore', detached: false });
-  // Espera activa corta: el puerto se conoce recién cuando el server escucha.
-  const hasta = Date.now() + 5000;
+  // Espera activa: el puerto se conoce recién cuando el server escucha. Hasta 20 s, y termina en cuanto escucha (A424).
+  const hasta = Date.now() + 20000;
   let port = null;
   while (Date.now() < hasta) {
     try { const t = fs.readFileSync(puerto, 'utf8').trim(); if (t) { port = Number(t); break; } } catch (_e) { /* todavía no */ }
