@@ -257,15 +257,16 @@ jobs:
           ORG="$(System.CollectionUri)"
           # Lo que la lista de productos declara y la revisión de dependencias no trajo (con `ado` en la entrada).
           # El código de la lista se lee: si no se pudo armar, se dice (el resultado dice por qué).
-          LISTA=$(node scripts/ci/check-product-parity.js clone-list --root "$CLONES" --platform azure) \
+          LISTA=$(node scripts/ci/check-product-parity.js clone-list --root "$CLONES" --platform azure --with-branch) \
             || echo "##vso[task.logissue type=warning]Paridad: no se pudo armar la lista de lo que falta clonar (código $?) — el resultado dice por qué"
-          while IFS=$'\t' read -r RUTA ADO; do
+          # la tercera columna es la rama publicada que declara la entrada (`rama`); vacía, la del pipeline
+          while IFS=$'\t' read -r RUTA ADO RAMA; do
             [ -z "$RUTA" ] && continue
             PROJ="${ADO%%/*}"; RNAME="${ADO##*/}"
             mkdir -p "$(dirname "$CLONES/$RUTA")"
             # la credencial, en el entorno de este git, como en «Clonar los repos declarados»
             if ! ERR=$(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0="http.${ORG}.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $SYSTEM_ACCESSTOKEN" \
-                 git clone --quiet --depth=1 --branch "$(RAMA_ANALIZADA)" \
+                 git clone --quiet --depth=1 --branch "${RAMA:-$(RAMA_ANALIZADA)}" \
                  "${ORG}${PROJ}/_git/${RNAME}" "$CLONES/$RUTA" 2>&1); then
               echo "##vso[task.logissue type=warning]Paridad: no se pudo clonar $PROJ/$RNAME: $(printf '%s' "$ERR" | tr '\r\n' '  ' | sed 's/##vso/## vso/g')"
             fi

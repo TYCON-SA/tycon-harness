@@ -428,7 +428,7 @@ test('T10 DependencyAudit_PasoParidad_OrdenYSalida @story-2.25 @ac-7 @ac-11 @ac-
   assert.match(s, /^ {8}env:\n {10}SYSTEM_ACCESSTOKEN: \$\(System\.AccessToken\)$/m, 'la credencial va en su env');
   assert.match(s, /HOY="\$\{HOY_NOCTURNO:-\$\(date -u \+%Y-%m-%d\)\}"/, 'el día, como la revisión');
   assert.match(s, /##vso\[task\.setvariable variable=HOY_NOCTURNO\]\$HOY/, 'y lo publica');
-  assert.match(s, /LISTA=\$\(node scripts\/ci\/check-product-parity\.js clone-list --root "\$CLONES" --platform azure\) \\\n\s+\|\| echo "##vso\[task\.logissue type=warning\]/, 'pide lo que falta clonar, de su plataforma, y si no puede lo dice');
+  assert.match(s, /LISTA=\$\(node scripts\/ci\/check-product-parity\.js clone-list --root "\$CLONES" --platform azure --with-branch\) \\\n\s+\|\| echo "##vso\[task\.logissue type=warning\]/, 'pide lo que falta clonar, de su plataforma y con su rama (A421), y si no puede lo dice');
   assert.match(s, /done <<< "\$LISTA"/, 'clona desde la lista ya leída');
   assert.match(s, /\$\(printf '%s' "\$ERR" \| tr '\\r\\n' '  ' \| sed 's\/##vso\/## vso\/g'\)/, 'el error del clon no puede dar órdenes al agente (ni con \\r)');
   assert.match(s, /\$\(printf '%s' "\$AVISO" \| tr '\\r\\n' '  ' \| sed 's\/##vso\/## vso\/g'\)/, 'el aviso tampoco');

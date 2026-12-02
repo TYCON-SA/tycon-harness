@@ -1079,5 +1079,58 @@ for L in '' '"en_camino": [],'; do
 done
 [ -z "$t8" ] && ok "T8 Paridad_EnCaminoVenceYAvisaSiLlego" || no "🔴 T8 Paridad_EnCaminoVenceYAvisaSiLlego:$t8"
 
+# ---------------------------------------------------------------- A421. UN REPO PUBLICADO EN master, CON SU `rama`
+# Sin `rama`, un repo publicado en master no tiene origin/main: se compara el disco, con aviso. Con `rama: "master"` se lee
+# lo publicado de origin/master; una rama fuera de forma sale «no medido»; y `clone-list --with-branch` la da en la tercera
+# columna para clonarla.
+rm -rf "$TMP/mundo"; mundo "$TMP/mundo" 'grep Too Many Requests' 'grep Too Many Requests'
+for r in ProdA ProdB; do
+  ( cd "$TMP/mundo/$r/Back" && git init -q -b master . && git config user.email t@t && git config user.name t \
+    && git add azure-pipelines.yml && git commit -qm publicado \
+    && git remote add origin . && git update-ref refs/remotes/origin/master HEAD ) >/dev/null 2>&1
+done
+( cd "$TMP/mundo/ProdB/Back" && git checkout -q -b dev && printf 'sin reintento\n' > azure-pipelines.yml \
+  && git commit -qam "trabajo en curso" ) >/dev/null 2>&1
+cat > "$TMP/c421.json" <<CFG
+{ "raiz_por_defecto": "$TMP/mundo",
+  "grupos": { "backend": [
+    { "producto": "ProdA", "ruta": "ProdA/Back", "ado": "Acme/A", "rama": "master" },
+    { "producto": "ProdB", "ruta": "ProdB/Back", "ado": "Acme/B", "rama": "master" } ] },
+  "rasgos": [ { "id": "reintento", "que": "reintento del ingreso", "patron": "Too Many Requests" } ], "diferencias_declaradas": [] }
+CFG
+rc=$(corre "$TMP/c421.json")
+{ [ "$rc" -eq 0 ] && ! grep -q "se compararon desde el DISCO" "$TMP/out.txt"; } \
+  && ok "A421 con «rama: master», se compara lo publicado en origin/master (el disco en otra rama no da divergencia)" \
+  || no "A421 con rama: rc=$rc · $(tail -3 "$TMP/out.txt" | tr '\n' ' ')"
+sed 's/"rama": "master" },$/"rama": "-x" },/' "$TMP/c421.json" > "$TMP/c421b.json"
+node "$CHK" --config "$TMP/c421b.json" --out "$TMP/r421b.json" >"$TMP/out.txt" 2>&1; rc=$?
+grep -q 'rama. fuera de forma' "$TMP/r421b.json" && [ "$rc" -eq 2 ] \
+  && ok "A421 una «rama» fuera de forma sale «no medido» con el motivo" \
+  || no "A421 rama mala: rc=$rc · $(tail -3 "$TMP/out.txt" | tr '\n' ' ')"
+W421="$TMP/clones421"; rm -rf "$W421"; mkdir -p "$W421"
+out421=$(node "$CHK" clone-list --root "$W421" --config "$TMP/c421.json" --platform azure --with-branch 2>/dev/null)
+out421s=$(node "$CHK" clone-list --root "$W421" --config "$TMP/c421.json" --platform azure 2>/dev/null)
+{ [ "$out421" = "$(printf 'ProdA/Back\tAcme/A\tmaster\nProdB/Back\tAcme/B\tmaster')" ] && [ "$out421s" = "$(printf 'ProdA/Back\tAcme/A\nProdB/Back\tAcme/B')" ]; } \
+  && ok "A421 \`clone-list --with-branch\` da la rama en la tercera columna; sin la opción, las dos de siempre" \
+  || no "A421 clone-list: [$(printf '%s' "$out421" | tr '\t\n' '→|')] sin opción [$(printf '%s' "$out421s" | tr '\t\n' '→|')]"
+# dos entradas de la misma ruta: la rama sale de la que la declara; si las dos declaran ramas distintas, se avisa
+cat > "$TMP/c421c.json" <<CFG
+{ "raiz_por_defecto": "$TMP/mundo",
+  "grupos": { "backend": [ { "producto": "ProdA", "ruta": "ProdA/Back", "ado": "Acme/A" }, { "producto": "ProdB", "ruta": "ProdB/Back", "ado": "Acme/B", "rama": "master" } ],
+              "prod": { "archivo": "azure-pipelines.yml", "repos": [ { "producto": "ProdA", "ruta": "ProdA/Back", "ado": "Acme/A", "rama": "master" }, { "producto": "ProdB", "ruta": "ProdB/Back", "ado": "Acme/B", "rama": "release" } ] } },
+  "rasgos": [ { "id": "reintento", "que": "reintento del ingreso", "patron": "Too Many Requests" } ], "diferencias_declaradas": [] }
+CFG
+out421c=$(node "$CHK" clone-list --root "$W421" --config "$TMP/c421c.json" --platform azure --with-branch 2>"$TMP/err421c")
+{ [ "$out421c" = "$(printf 'ProdA/Back\tAcme/A\tmaster\nProdB/Back\tAcme/B\tmaster')" ] && grep -q 'ProdB/Back: dos entradas declaran ramas distintas' "$TMP/err421c" \
+  && ! grep -q 'ProdA/Back: dos entradas' "$TMP/err421c" && grep -q 'ProdA/Back: una entrada declara .rama: master. y otra no' "$TMP/err421c"; } \
+  && ok "A421 la rama sale de la entrada que la declara, y dos ramas distintas para una ruta se avisan" \
+  || no "A421 ramas por ruta: [$(printf '%s' "$out421c" | tr '\t\n' '→|')] · $(cat "$TMP/err421c")"
+# lo que otro paso ya clonó sin la rama de acá: se avisa, porque la paridad va a leer el disco
+mkdir -p "$W421/ProdA/Back"; ( cd "$W421/ProdA/Back" && git init -q -b main . && git config user.email t@t && git config user.name t \
+  && : > x && git add x && git commit -qm x && git remote add origin . && git update-ref refs/remotes/origin/main HEAD ) >/dev/null 2>&1
+node "$CHK" clone-list --root "$W421" --config "$TMP/c421.json" --platform azure --with-branch > /dev/null 2>"$TMP/err421d"
+grep -q 'ProdA/Back: ya estaba clonado sin origin/master' "$TMP/err421d" \
+  && ok "A421 un repo ya clonado sin la rama declarada se avisa" || no "A421 ya clonado: $(cat "$TMP/err421d")"
+
 echo "─────────────"
 if [ "$fallos" -eq 0 ]; then echo "✅ paridad-entre-productos: todo verde"; exit 0; else echo "❌ paridad-entre-productos: $fallos falla(s)"; exit 1; fi
