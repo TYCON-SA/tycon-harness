@@ -542,6 +542,16 @@ test('2.28-R5 Repos_Y_Reloj_FallanHaciaDecirlo', () => {
     assert.deepStrictEqual(sources.leerRepos(clon), { repos: null, motivo: 'repos.json no se pudo leer o no es JSON' });
     fs.writeFileSync(ruta, JSON.stringify({ repos: [{ producto: 'Alfa', ruta: 'Alfa/Web', ado: 'Alfa/Web' }, { producto: 'Viejo', ruta: 'V/x', activo: false }, { producto: '', ruta: 'S/x' }, 'no-es-objeto'] }));
     assert.deepStrictEqual(sources.leerRepos(clon), { repos: [{ producto: 'Alfa', ruta: 'Alfa/Web', ado: 'Alfa/Web' }], motivo: null }, 'sólo las entradas activas con producto');
+    // A425: una entrada sin `ado` que declara dónde van sus pedidos lleva `pedidos_en`, y people.js la ubica por ese proyecto
+    fs.writeFileSync(ruta, JSON.stringify({ repos: [{ producto: 'Arnés', ruta: 'arnes', github: 'acme/arnes', pedidos_en: 'Mantenimiento' }, { producto: 'Malo', ruta: 'm', github: 'acme/m', pedidos_en: '-x' }] }));
+    const leidos = sources.leerRepos(clon);
+    assert.deepStrictEqual(leidos.repos, [{ producto: 'Arnés', ruta: 'arnes', ado: '', pedidos_en: 'Mantenimiento' }, { producto: 'Malo', ruta: 'm', ado: '' }]);
+    assert.deepStrictEqual(typeof people.entradasDeRepos === 'function' && people.entradasDeRepos(leidos.repos)[0], { producto: 'Arnés', ruta: 'arnes', proyecto: 'Mantenimiento', repo: '' });
+    // …y no ubica las ejecuciones ni los pull requests de otro repo de ese proyecto: sólo sus pedidos
+    const ent = people.entradasDeRepos([{ producto: 'Alfa', ruta: 'a', ado: 'Mantenimiento/Web' }, ...leidos.repos]);
+    assert.deepStrictEqual(people.porRepoDeAzure(ent, 'Mantenimiento', 'Otro'), { producto: 'Alfa' });
+    // una entrada de una fuente con `pedidos_en` sigue ubicándose por su repo de la fuente
+    assert.strictEqual(people.entradasDeRepos([{ producto: 'F', ruta: 'f', fuente: 'grupo/repo', pedidos_en: 'Mantenimiento' }])[0].proyecto, 'grupo');
     fs.rmSync(ruta);
     const afuera = path.join(tmp('site-r5-afuera-'), 'repos.json');
     fs.writeFileSync(afuera, JSON.stringify({ repos: [{ producto: 'Ajeno' }] }));
