@@ -81,6 +81,8 @@ jobs:
     steps:
       - template: pipelines/operations/templates/fetch-harness.yml@harness
       - template: pipelines/operations/templates/ops-data.yml@harness
+        parameters:
+          credentialInEnv: true   # sus pasos reciben la credencial por su env:
 
       - script: |
           # Si la llave del modelo llegó del grupo harness-nightly-model, sin mostrarla ni decir su largo. Corre con y sin
@@ -151,6 +153,9 @@ jobs:
         condition: and(succeeded(), eq(variables.HAS_PIP, '1'))
 
       - script: |
+          # La credencial de operaciones, sólo para los git de este paso: no queda grabada en el árbol (templates/ops-data.yml).
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+                 GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
           # Lo que una persona decidió AYER en un pull request se registra ANTES de la revisión: una ficha rechazada no
           # puede salir como «sin decidir» un día tarde. Si Azure no contesta, la noche se mira igual y queda naranja.
           set -uo pipefail
@@ -167,6 +172,7 @@ jobs:
         # empuja a main por dentro (abandona pedidos, borra ramas, guarda): sólo desde main y con efectos
         condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq('${{ parameters.efectos }}', 'true'))
         env:
+          OPS_TOKEN: $(System.AccessToken)
           AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)
 
       - script: |
@@ -553,6 +559,9 @@ jobs:
       - script: |
           set -eu
           cd "$(Build.SourcesDirectory)"
+          # La credencial de operaciones, sólo para los git de este paso: no queda grabada en el árbol (templates/ops-data.yml).
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+                 GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
           # A main del repo de operaciones llega SÓLO lo que la noche escribió en estas carpetas (la paridad),
           # sobre la punta recién traída y con reintento. El checkout no se mueve. La foto de hoy tiene que estar.
           node scripts/ci/push-nightly-data.js save \
@@ -561,6 +570,8 @@ jobs:
             -- .dashboard/dependencias inbox/dependencies .dashboard/paridad .dashboard/pruebas-sin-ci .dashboard/retros inbox/runs-review/pending inbox/watcher/pending inbox/model-proposals.json
         displayName: 'Guardar el snapshot y las fichas en el repo de operaciones'
         condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq('${{ parameters.efectos }}', 'true'))
+        env:
+          OPS_TOKEN: $(System.AccessToken)
 
       # El ensayo (efectos: false): lo que este nocturno habría guardado, con las mismas rutas que su guardado, como
       # artefacto de la corrida (`ensayo-datos`). Ver «El ensayo» en pipelines/operations/README.md.
@@ -580,6 +591,9 @@ jobs:
       - script: |
           set -uo pipefail
           cd "$(Build.SourcesDirectory)"
+          # La credencial de operaciones, sólo para los git de este paso: no queda grabada en el árbol (templates/ops-data.yml).
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+                 GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
           # Abre un pull request SÓLO por una ficha que nunca tuvo uno; el que una persona rechazó se convierte en la
           # decisión que esta cola prevé. Si no se pudo preguntar a Azure, no se abre nada y la noche termina en rojo.
           bash scripts/ci/open-pr-per-finding.sh \
@@ -594,6 +608,7 @@ jobs:
         # empuja ramas y guarda en main por dentro: sólo desde main y con efectos
         condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq('${{ parameters.efectos }}', 'true'))
         env:
+          OPS_TOKEN: $(System.AccessToken)
           AZURE_DEVOPS_EXT_PAT: $(System.AccessToken)
 
       # El rojo de «los pedidos no se intentaron» va ACÁ, después de guardar y de abrir los pull requests: la noche no se

@@ -32,9 +32,21 @@
 #      chocaría con lo que ya tiene el repo de operaciones.
 #   2. El `origin` del árbol pasa a ser el repo de operaciones (`Build.Repository.Uri`), y el del arnés queda como
 #      `harness`. Desde ahí, guardar y abrir un pedido por hallazgo escriben en operaciones. El repo de operaciones tiene
-#      que tener una rama `main` con al menos un commit.
+#      que tener una rama `main` con al menos un commit. La credencial NO queda grabada en el árbol: cada paso que habla
+#      con origin la recibe por su `env:` (OPS_TOKEN, el mismo nombre que en GitHub) y la exporta en GIT_CONFIG_*,
+#      sólo para sus git.
 #   3. Deja `HARNESS_TREE`: la huella del código que se mide, YA con la configuración traída (scripts/ci/harness-tree.js).
 #      check-tree.yml la compara antes de medir, y push-nightly-data.js antes de guardar.
+#
+# `credentialInEnv`: los modelos de pipelines/operations/ lo pasan en `true`, y sus pasos reciben la credencial por su
+# `env:`. Una copia vieja de un modelo no lo pasa: sus pasos esperan la credencial grabada en el árbol, así que la
+# plantilla la sigue grabando como antes y avisa que hay que actualizar la copia. Así una organización con copias
+# viejas no deja de guardar cuando la plantilla nueva le llega sola.
+
+parameters:
+  - name: credentialInEnv
+    type: boolean
+    default: false
 
 steps:
   - script: |
@@ -94,8 +106,20 @@ steps:
       if git -C "$S" remote get-url harness > /dev/null 2>&1; then git -C "$S" remote set-url harness "$OLD"; else git -C "$S" remote add harness "$OLD"; fi
       OPS_URL="$(Build.Repository.Uri)"
       git -C "$S" remote set-url origin "$OPS_URL"
-      # la credencial de la corrida también para operaciones desde el árbol
-      git -C "$S" config --local "http.$OPS_URL.extraheader" "AUTHORIZATION: bearer $SYSTEM_ACCESSTOKEN"
+      # la credencial de operaciones, sólo para los git de este paso: no queda grabada en el árbol. Cada paso que después
+      # habla con origin la recibe igual, por su env: (lo cuida git-credential-args.test.js)
+      case "${OPS_CREDENTIAL_IN_ENV:-}" in
+        [Tt]rue)
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+                 GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
+          ;;
+        *)
+          # una copia vieja del modelo: sus pasos esperan la credencial grabada en el árbol. Se graba como antes y se avisa.
+          # Sólo grabada: con la del entorno además, git la mandaría dos veces
+          echo "##vso[task.logissue type=warning]Esta copia del modelo es vieja (no le pasa credentialInEnv: true a ops-data.yml): la credencial queda grabada en el árbol de la corrida. Actualizá la copia desde pipelines/operations/ del arnés."
+          git -C "$S" config --local "http.$BUILD_REPOSITORY_URI.extraheader" "AUTHORIZATION: bearer $OPS_TOKEN" || red "no pude dejar la credencial para los pasos de una copia vieja del modelo"
+          ;;
+      esac
       git -C "$S" fetch --quiet origin main || red "no pude traer main del repo de operaciones ($OPS_URL) desde el árbol: ¿tiene una rama main? ¿la identidad de compilación puede leerlo?"
       # la huella del código que se mide, con la configuración ya encima
       HT=$(node "$S/scripts/ci/harness-tree.js" --tree --repo "$S") || red "no pude dejar dicha la huella del árbol que se mide"
@@ -104,7 +128,8 @@ steps:
       echo "datos y configuración de $(git -C "$O" rev-parse --short HEAD) (operaciones); origin del árbol → $OPS_URL; harness → $OLD; huella $HT"
     displayName: 'Los datos y la configuración de la organización: traerlos de operaciones y guardar ahí'
     env:
-      SYSTEM_ACCESSTOKEN: $(System.AccessToken)
+      OPS_TOKEN: $(System.AccessToken)
+      OPS_CREDENTIAL_IN_ENV: ${{ parameters.credentialInEnv }}
 
   # Las fuentes de `nightly.sources` en operations.json las mide la noche que las lee; ésta todavía no: lo avisa nombrando
   # cada fuente, para que nadie crea que se midieron. Nunca frena.

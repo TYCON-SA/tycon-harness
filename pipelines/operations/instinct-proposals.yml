@@ -86,6 +86,8 @@ jobs:
     steps:
       - template: pipelines/operations/templates/fetch-harness.yml@harness
       - template: pipelines/operations/templates/ops-data.yml@harness
+        parameters:
+          credentialInEnv: true   # sus pasos reciben la credencial por su env:
 
       - script: |
           # Si la llave del modelo llegó del grupo harness-nightly-model, sin mostrarla ni decir su largo. Corre con y sin
@@ -137,6 +139,10 @@ jobs:
               scriptLocation: inlineScript
               inlineScript: |
                 set -u
+                # La credencial de operaciones, sólo para los git de este paso (guardar trae y empuja en origin): no queda
+                # grabada en el árbol (templates/ops-data.yml).
+                export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+                       GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
                 MBX="$(Agent.TempDirectory)/mailbox-location.json"
                 TENANT="$(az account show --query tenantId -o tsv 2>/dev/null || true)"
                 # Un buzón de otro proveedor (site.mailbox.provider) lo lee su conector, no esta noche: sale 5 y la noche
@@ -162,9 +168,13 @@ jobs:
             env:
               OLLAMA_API_KEY: $(OLLAMA_API_KEY)
               ANTHROPIC_API_KEY: $(ANTHROPIC_API_KEY)
+              OPS_TOKEN: $(System.AccessToken)
       - ${{ else }}:
           - script: |
               set -u
+              # La credencial de operaciones, sólo para los git de este paso: no queda grabada en el árbol (templates/ops-data.yml).
+              export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+                     GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
               echo "##vso[task.logissue type=warning]Sin la conexión del buzón (parámetro mailboxConnection): la noche sale «no medido»"
               [ -n "${TEAM_PROFILE:-}" ] && export TYCON_PROFILE="$TEAM_PROFILE"
               node scripts/instincts/instinct-nightly.js --profile "${TEAM_PROFILE:-$(Agent.TempDirectory)/sin-perfil.json}" \
@@ -176,6 +186,7 @@ jobs:
             env:
               OLLAMA_API_KEY: $(OLLAMA_API_KEY)
               ANTHROPIC_API_KEY: $(ANTHROPIC_API_KEY)
+              OPS_TOKEN: $(System.AccessToken)
 
       - script: rm -rf "$(Agent.TempDirectory)/buzon" "$(Agent.TempDirectory)/mailbox-location.json"
         displayName: 'Borrar la copia del buzón'

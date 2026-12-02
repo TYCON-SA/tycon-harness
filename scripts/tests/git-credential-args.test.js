@@ -62,8 +62,8 @@ const EN_EL_TEXTO = (linea) => /\$\(System\.AccessToken\)/.test(linea) && !ENTRA
 // que ya no hace falta, también.
 const GRABADA_A_PROPOSITO = {
   'pipelines/operations/templates/ops-data.yml': {
-    renglon: /^\s*git -C "\$S" config --local "http\.\$OPS_URL\.extraheader" "AUTHORIZATION: bearer \$SYSTEM_ACCESSTOKEN"\s*$/,
-    motivo: 'el árbol de la corrida apunta su origin a operaciones, y guardar el punto del día empuja desde ahí en otro paso (push-nightly-data.js) con esa credencial',
+    renglon: /^\s*git -C "\$S" config --local "http\.\$BUILD_REPOSITORY_URI\.extraheader" "AUTHORIZATION: bearer \$OPS_TOKEN" \|\| red "[^"]*"\s*$/,
+    motivo: 'sólo para una copia vieja de un modelo, que no le pasa credentialInEnv: true y cuyos pasos esperan la credencial en el árbol; avisa que hay que actualizarla. Se saca cuando las copias de operaciones estén al día (A395)',
   },
 };
 
@@ -105,10 +105,92 @@ test('GitCredencial_LaPruebaReconoceElDiscoYElTexto', () => {
     '          SYSTEM_ACCESSTOKEN: $(System.AccessToken)   # sólo para leer el estado',
     '          CLONE_TOKEN: $(System.AccessToken)',
   ]) assert.ok(!AL_DISCO.test(no) && !EN_EL_TEXTO(no), no);
+});
+
+// Los nocturnos de Azure que traen los datos de operaciones (templates/ops-data.yml) guardan y traen desde el árbol de la
+// corrida, cuyo origin es el repo de operaciones. La credencial no queda grabada en ese árbol: cada paso que habla con
+// origin la recibe por su env: (OPS_TOKEN, el mismo nombre que en GitHub) y se la da a ese git por GIT_CONFIG_*, sólo hacia la dirección de
+// operaciones ($BUILD_REPOSITORY_URI, que Azure deja en el entorno de cada paso). Sin esto, sacar la credencial del árbol dejaría a la noche sin guardar.
+// Los guiones que hablan con origin POR DENTRO (el paso no lo dice en su texto): un paso que llama a uno de éstos
+// también recibe la credencial. Un guion nuevo que llama a guardar (push-nightly-data.js) por dentro tiene que estar acá.
+const HABLAN_POR_DENTRO = {
+  'scripts/ci/open-pr-per-finding.sh': 'empuja la rama de cada hallazgo y trae main de origin para mergear lo aceptado',
+  'scripts/instincts/instinct-nightly.js': 'trae y guarda los aprendizajes con push-nightly-data.js (sync y save)',
+};
+const POR_DENTRO = Object.keys(HABLAN_POR_DENTRO).map((r) => path.basename(r).replace(/\./g, '\\.')).join('|');
+const HABLA_CON_ORIGIN = new RegExp(String.raw`\bnode\s+"?[^\s"]*push-nightly-data\.js"?\s+(save|sync)\b|\bgit\b(?:\s+-C\s+\S+)?\s+(fetch|push|pull|ls-remote)\b[^\n]*\borigin\b|\b(${POR_DENTRO})\b`);
+const TOKEN_EN_EL_ENV = /^\s*OPS_TOKEN\s*:\s*\$\(System\.AccessToken\)\s*$/m;
+const CABECERA_A_OPERACIONES = /GIT_CONFIG_KEY_(\d+)="?http\.\$BUILD_REPOSITORY_URI\.extraheader"?[\s\S]*?GIT_CONFIG_VALUE_\1="AUTHORIZATION: bearer \$OPS_TOKEN"/;
+function pasosSinCredencial(rel, texto) {
+  const lineas = texto.split('\n');
+  const inicios = [];
+  lineas.forEach((l, i) => { if (/^\s*- (script|bash|task|template|checkout|powershell|pwsh)\b/.test(l)) inicios.push(i); });
+  inicios.push(lineas.length);
+  const malos = [];
+  for (let n = 0; n + 1 < inicios.length; n += 1) {
+    const paso = lineas.slice(inicios[n], inicios[n + 1]).filter((l) => !/^\s*#/.test(l)).join('\n');
+    if (!HABLA_CON_ORIGIN.test(paso)) continue;
+    if (!TOKEN_EN_EL_ENV.test(paso) || !CABECERA_A_OPERACIONES.test(paso)) malos.push(`${rel}:${inicios[n] + 1}`);
+  }
+  return malos;
+}
+const NOCTURNOS_DE_AZURE = () => fs.readdirSync(path.join(ROOT, 'pipelines', 'operations'))
+  .filter((n) => /\.ya?ml$/.test(n))
+  .map((n) => `pipelines/operations/${n}`)
+  .filter((rel) => /^\s*- template:\s*(?:pipelines\/operations\/)?templates\/ops-data\.yml(?:@\w+)?\s*$/m.test(fs.readFileSync(path.join(ROOT, rel), 'utf8')))
+  .concat('pipelines/operations/templates/ops-data.yml');
+
+test('GitCredencial_CadaPasoQueHablaConOperacionesLaRecibePorSuEntorno', () => {
+  const lista = NOCTURNOS_DE_AZURE();
+  // los que guardan en operaciones están en lo que se mira (sin esto, una lista vacía daría verde)
+  for (const r of ['pipelines/operations/team-dashboard.yml', 'pipelines/operations/stage-metrics.yml', 'pipelines/operations/dependency-audit.yml']) assert.ok(lista.includes(r), `se mira ${r}`);
+  const malos = lista.flatMap((rel) => pasosSinCredencial(rel, fs.readFileSync(path.join(ROOT, rel), 'utf8')));
+  assert.deepStrictEqual(malos, [], 'el paso recibe OPS_TOKEN por su env: y la exporta en GIT_CONFIG_* hacia $BUILD_REPOSITORY_URI');
+  // los modelos le piden a ops-data.yml que no grabe la credencial (sin esto, la plantilla seguiría grabándola para ellos)
+  const sinParametro = lista.filter((rel) => rel !== 'pipelines/operations/templates/ops-data.yml')
+    .filter((rel) => !/^\s*- template:\s*(?:pipelines\/operations\/)?templates\/ops-data\.yml(?:@\w+)?\s*\n\s+parameters:\s*\n\s+credentialInEnv:\s*true\b/m.test(fs.readFileSync(path.join(ROOT, rel), 'utf8')));
+  assert.deepStrictEqual(sinParametro, [], 'el modelo le pasa credentialInEnv: true a ops-data.yml');
+});
+
+test('GitCredencial_QuienGuardaPorDentroEstaDeclarado', () => {
+  // quien lanza push-nightly-data.js desde su código habla con origin sin que el paso lo diga: va en HABLAN_POR_DENTRO
+  const LANZA = /path\.join\([^)]*['"]push-nightly-data\.js['"]|push-nightly-data\.js"?\s+(save|sync)\b/;
+  const lanzan = [];
+  for (const c of ['scripts', 'skills', 'integrations']) {
+    for (const abs of archivos(path.join(ROOT, c))) {
+      const rel = path.relative(ROOT, abs).split(path.sep).join('/');
+      if (rel === 'scripts/ci/push-nightly-data.js') continue;
+      const texto = fs.readFileSync(abs, 'utf8').split('\n').filter((l) => !/^\s*(\/\/|#|\*)/.test(l)).join('\n');
+      if (LANZA.test(texto)) lanzan.push(rel);
+    }
+  }
+  assert.ok(lanzan.includes('scripts/instincts/instinct-nightly.js'), 'se ve a quien guarda por dentro (sin esto, una búsqueda que no encuentra nada daría verde)');
+  assert.deepStrictEqual(lanzan.filter((r) => !HABLAN_POR_DENTRO[r]), [], 'guarda por dentro: sumalo a HABLAN_POR_DENTRO con su motivo');
+  const faltan = Object.keys(HABLAN_POR_DENTRO).filter((r) => !fs.existsSync(path.join(ROOT, r)));
+  assert.deepStrictEqual(faltan, [], 'una entrada de HABLAN_POR_DENTRO que ya no existe sobra');
+});
+
+test('GitCredencial_LaPruebaReconoceUnPasoSinCredencial', () => {
+  const bien = [
+    '  - script: |',
+    '      export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \\',
+    '             GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false',
+    '      node scripts/ci/push-nightly-data.js save --message x -- .dashboard',
+    '    env:',
+    '      OPS_TOKEN: $(System.AccessToken)',
+  ].join('\n');
+  assert.deepStrictEqual(pasosSinCredencial('x.yml', bien), []);
+  assert.deepStrictEqual(pasosSinCredencial('x.yml', bien.replace(/\n {4}env:\n.*$/, '')), ['x.yml:1'], 'sin el env: del paso');
+  assert.deepStrictEqual(pasosSinCredencial('x.yml', bien.replace(/ {6}export[^\n]*\n[^\n]*\n/, '')), ['x.yml:1'], 'sin la cabecera');
+  assert.deepStrictEqual(pasosSinCredencial('x.yml', '  - script: |\n      git fetch --quiet origin main\n'), ['x.yml:1'], 'un git fetch suelto');
+  assert.deepStrictEqual(pasosSinCredencial('x.yml', '  - script: |\n      bash scripts/ci/open-pr-per-finding.sh --queue q\n'), ['x.yml:1'], 'el que abre pedidos empuja ramas por dentro');
+  assert.deepStrictEqual(pasosSinCredencial('x.yml', '  - task: AzureCLI@2\n    inputs:\n      inlineScript: |\n        node scripts/instincts/instinct-nightly.js --today x\n'), ['x.yml:1'], 'el que guarda por dentro, también en una tarea');
+  assert.deepStrictEqual(pasosSinCredencial('x.yml', '  - script: |\n      node "$S/scripts/ci/push-nightly-data.js" save -- x\n'), ['x.yml:1'], 'con la ruta entre comillas');
+  assert.deepStrictEqual(pasosSinCredencial('x.yml', '  - script: |\n      # node scripts/ci/push-nightly-data.js save\n      echo hola\n'), [], 'un comentario no habla con nadie');
   // la excepción de ops-data.yml vale para su renglón con la variable, no con el token escrito
   const ex = GRABADA_A_PROPOSITO['pipelines/operations/templates/ops-data.yml'].renglon;
-  assert.ok(ex.test('      git -C "$S" config --local "http.$OPS_URL.extraheader" "AUTHORIZATION: bearer $SYSTEM_ACCESSTOKEN"'));
-  assert.ok(!ex.test('      git -C "$S" config --local "http.$OPS_URL.extraheader" "AUTHORIZATION: bearer $(System.AccessToken)"'));
+  assert.ok(ex.test('          git -C "$S" config --local "http.$BUILD_REPOSITORY_URI.extraheader" "AUTHORIZATION: bearer $OPS_TOKEN" || red "x"'));
+  assert.ok(!ex.test('          git -C "$S" config --local "http.$BUILD_REPOSITORY_URI.extraheader" "AUTHORIZATION: bearer $(System.AccessToken)" || red "x"'));
 });
 
 test('GitCredencial_LaPruebaReconoceLasDosFormas', () => {

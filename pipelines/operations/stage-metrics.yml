@@ -62,6 +62,8 @@ jobs:
     steps:
       - template: pipelines/operations/templates/fetch-harness.yml@harness
       - template: pipelines/operations/templates/ops-data.yml@harness
+        parameters:
+          credentialInEnv: true   # sus pasos reciben la credencial por su env:
 
       - script: |
           set -u
@@ -277,6 +279,9 @@ jobs:
       - script: |
           set -eu
           cd "$(Build.SourcesDirectory)"
+          # La credencial de operaciones, sólo para los git de este paso: no queda grabada en el árbol (templates/ops-data.yml).
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+                 GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
           # Guarda por el único camino de los nocturnos: a main del repo de operaciones llega SÓLO lo que escribió este
           # paso, sobre la punta recién traída y con reintento. El checkout no se mueve. El snapshot de hoy tiene que estar.
           DAY=$(date -u +%Y-%m-%d)
@@ -287,6 +292,8 @@ jobs:
         displayName: 'Guardar el punto del día en el repo de operaciones'
         # Sólo desde main (encolado sobre otra rama, guardar la subiría entera) y sólo con efectos.
         condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq('${{ parameters.efectos }}', 'true'))
+        env:
+          OPS_TOKEN: $(System.AccessToken)
 
       # El ensayo (efectos: false): lo que este nocturno habría guardado, con las mismas rutas que su guardado, como
       # artefacto de la corrida (`ensayo-datos`). Ver «El ensayo» en pipelines/operations/README.md.
