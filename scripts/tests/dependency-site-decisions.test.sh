@@ -401,6 +401,12 @@ if quiero S11; then
   si "la decisión del sitio sobre un pedido borrado no es un fallo" no_contiene "$(SALIDA)" 'type=error\].*mm40'
   si "…vuelve a decidirse con el motivo" bash -c '[[ "$1" == *"decision_fallida: '"$HOY"'"* ]] && [[ "$1" == *"3409 ya no existe"* ]]' _ "$(enmain pending/mm40.yaml)"
   si "…y su decisión se borró" no_hay_en_main decisions/mm40.json
+  # A419: con el sitio prendido no se abre otro pedido que reemplace el número: el `pr:` muerto se borra, y la ficha
+  # se decide en el sitio como una sin pedido (si no, cada decisión volvía a caer en decision_fallida)
+  si "A419 la ficha viva ya no nombra el pedido borrado" no_contiene "$(enmain pending/jj10.yaml)" '^pr: 3406$'
+  si "A419 …ni la de la decisión del sitio" no_contiene "$(enmain pending/mm40.yaml)" '^pr: 3409$'
+  si "A419 la rechazada conserva su pedido" contiene "$(enmain pending/ll30.yaml)" '^pr: 3408$'
+  si "A419 la que no se pudo consultar conserva el suyo" contiene "$(enmain pending/kk20.yaml)" '^pr: 3407$'
 fi
 
 echo

@@ -1043,6 +1043,13 @@ rcmal=$(note --card "$F1" --pr abc)                            # un id no entero
   && ok "U1: la ficha recuerda su pull request (idempotente, entero obligatorio, sin tocar comentarios)" \
   || no "U1: rc=$rc rc2=$rc2 rcmal=$rcmal · $(grep -E '^(noches|pr)' "$F1" | tr '\n' ' ')"
 
+# ── U1c. `note --clear-pr`: un pedido que la plataforma ya no encuentra deja de estar en la ficha (A419) ─────
+F1b="$TMP/u1b.yaml"; fichafalsa "$F1b"; note --card "$F1b" --pr 12 --pr-repo duenio/repo >/dev/null
+rc=$(note --card "$F1b" --clear-pr); rcsin=$(note --card "$F1b")
+{ [ "$rc" -eq 0 ] && [ "$rcsin" -eq 2 ] && ! grep -qE '^pr(_repo)?:' "$F1b" && grep -q '^# la nota de una persona' "$F1b"; } \
+  && ok "U1c: note --clear-pr borra el pr: y su repo, sin tocar lo demás" \
+  || no "U1c: rc=$rc rcsin=$rcsin · $(grep -E '^pr' "$F1b" | tr '\n' ' ')"
+
 # ── U2. el motivo del rechazo entra ENTERO y en UNA línea ──────────────────────────────
 # 🔴 El comentario de una persona trae saltos de línea, comillas y `#`. En varias líneas rompe a
 # los CUATRO lectores por expresión regular de la ficha; con `#` sin comillas, `leerFicha` lo

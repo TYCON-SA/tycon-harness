@@ -799,6 +799,8 @@ if [ -z "$SIN_GUARDAR" ] && [ -n "$S_COLA" ] && [ -d "$COLA/decisions" ]; then
       # un pedido que Azure ya no encuentra (TF401180) no tiene dónde aplicar la decisión: vuelve a decidirse, con el
       # motivo, en vez de reintentar —y poner roja la noche— para siempre
       if [ "$PLATAFORMA" = azure ] && grep -q 'TF401180' "$ERR"; then
+        # y la ficha deja de nombrarlo: si no, cada decisión del sitio sobre ese número vuelve a fallar
+        encolar "$F" quitar-pr
         decision_no_aplicada "$DA" "$F" "$D_ID" "el ${NR}$PR ya no existe (Azure: TF401180)"; continue
       fi
       fallo "$D_ID: no se pudo consultar el ${NR}$PR para aplicar la decisión del sitio — se reintenta mañana — $(cat "$ERR")"; continue
@@ -887,6 +889,8 @@ for F in "$COLA"/pending/*.yaml; do
           echo "$ID: ya estaba anotado el rechazo (su ${NR}$PR ya no existe: no hay estado que mirar)"; continue
         fi
         aviso "$ID: su ${NR}$PR ya no existe (Azure: TF401180): se sigue como si no tuviera pr: y se busca su pull request por la rama $PREFIJO/$ID"
+        # la ficha deja de nombrarlo: con el sitio prendido no se abre otro que reemplace el número (A419)
+        encolar "$F" quitar-pr
         PR=""
       else
         fallo "$ID: no se pudo consultar el ${NR}$PR — $(cat "$ERR")"; continue
@@ -1188,6 +1192,7 @@ if [ -s "$ACCIONES" ] || [ -n "$S_TOCO" ]; then
       alineado)       node "$GUION" note --card "$ARCHIVO" --aligned "$A1" || fallo "$(basename "$ARCHIVO"): note --aligned falló" ;;
       pr-cerrado)     node "$GUION" note --card "$ARCHIVO" --pr-closed "$A1" || fallo "$(basename "$ARCHIVO"): note --pr-closed falló" ;;
       quitar-rechazo) node "$GUION" note --card "$ARCHIVO" --clear-rejection || fallo "$(basename "$ARCHIVO"): note --clear-rejection falló" ;;
+      quitar-pr)      node "$GUION" note --card "$ARCHIVO" --clear-pr || fallo "$(basename "$ARCHIVO"): note --clear-pr falló" ;;
       decision-fallida) node "$GUION" note --card "$ARCHIVO" --decision-failed "$A1" --reason "$A2" || fallo "$(basename "$ARCHIVO"): note --decision-failed falló" ;;
       rechazado)      node "$GUION" note --card "$ARCHIVO" --rejected "${A1%%|*}" --pr "${A1##*|}" ${PR_REPO_ARG[@]+"${PR_REPO_ARG[@]}"} --reason "$A2" \
                         || fallo "$(basename "$ARCHIVO"): note --rejected falló" ;;
