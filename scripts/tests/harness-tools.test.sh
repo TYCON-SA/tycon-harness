@@ -329,12 +329,14 @@ if suite_part 1 && runs T54; then
     printf '#!/usr/bin/env bash\necho %s >> "$HOME/corrio.txt"\n' "$f" > "$TREE54/scripts/setup/$f.sh"
   done
   mkdir -p "$TREE54/skills/tycon-pipeline/scripts/tests" "$TREE54/agents"
-  anota54 pruebas-rapidas > "$TREE54/skills/tycon-pipeline/scripts/tests/story-discovery.test.js"
+  # la suite rápida corre con una casa propia que se borra al terminar (scripts/lib/quick-suite-run.js): su marca va a
+  # la ruta que le llega por el entorno (T54_RAN_FILE), no a la HOME
+  printf 'require("fs").appendFileSync(process.env.T54_RAN_FILE, "%s\\n");\n' pruebas-rapidas > "$TREE54/skills/tycon-pipeline/scripts/tests/story-discovery.test.js"
   H="$(off_home t54)"
   mkdir -p "$H/bin" && printf '#!/bin/sh\nexit 0\n' > "$H/bin/az" && chmod +x "$H/bin/az"
   P54="$H/repos/proyecto"; mkdir -p "$P54" && git -C "$P54" init -q && git -C "$P54" remote add origin "https://dev.azure.com/acme/proyecto/_git/proyecto" && printf '# reglas del proyecto\n' > "$P54/CLAUDE.md"
   PATH="$H/bin:$PATH" real_applier_off "$TREE54" "$H" TYCON_ENGRAM=1 TYCON_ADO_ORG=https://dev.azure.com/acme \
-    TYCON_NO_UPLOAD_RUNS=1 TYCON_NO_DOWNLOAD_RUNS=1 TYCON_NO_COLLECT_FINDINGS=1; RC=$?
+    TYCON_NO_UPLOAD_RUNS=1 TYCON_NO_DOWNLOAD_RUNS=1 TYCON_NO_COLLECT_FINDINGS=1 T54_RAN_FILE="$H/corrio.txt"; RC=$?
   [ "$RC" = 0 ] && ok "el aplicador sin Claude Code sale 0" || bad "el aplicador salió $RC: $(tail -5 "$H/applier.out")"
   # el refresco va de fondo
   for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do grep -q refresco-azure "$H/corrio.txt" 2>/dev/null && break; sleep 0.5; done
@@ -346,7 +348,7 @@ if suite_part 1 && runs T54; then
   # un árbol sin scripts/lib/skills-dir.js (una copia parcial): las pruebas rápidas no frenan lo que sigue
   TREE54P="$BASE/tree54p"; cp -R "$TREE54" "$TREE54P" && rm -f "$TREE54P/scripts/lib/skills-dir.js"
   HP="$(off_home t54p)"
-  real_applier_off "$TREE54P" "$HP" TYCON_NO_UPLOAD_RUNS=1 TYCON_NO_DOWNLOAD_RUNS=1 TYCON_NO_COLLECT_FINDINGS=1; RC=$?
+  real_applier_off "$TREE54P" "$HP" TYCON_NO_UPLOAD_RUNS=1 TYCON_NO_DOWNLOAD_RUNS=1 TYCON_NO_COLLECT_FINDINGS=1 T54_RAN_FILE="$HP/corrio.txt"; RC=$?
   ! grep -q 'unbound variable' "$HP/applier.out" && [ -x "$HP/.git-hooks/pre-push" ] && ok "sin skills-dir.js, el aplicador sigue hasta los hooks de git" || bad "sin skills-dir.js: rc $RC · $(grep -m1 'unbound' "$HP/applier.out") · hooks: $(ls -A "$HP/.git-hooks" 2>&1 | tr '\n' ' ')"
   # los sellos de engram y de sqlite3 van al estado de la casa propia, no a ~/.claude
   H2="$(off_home t54b)"; mkdir -p "$H2/bin"

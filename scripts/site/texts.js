@@ -232,7 +232,7 @@ const TEXTOS = {
   'inicio.dependencias_aceptadas_sin_resolver': { es: 'Dependencias aceptadas sin resolver', en: 'Accepted, unresolved dependencies' },
   'inicio.dependencias_rechazadas_sin_deuda': { es: 'Dependencias rechazadas sin deuda', en: 'Rejected dependencies without debt' },
   'inicio.vigilante_pendientes': { es: 'Vigilante: pendientes', en: 'Watcher: pending' },
-  'inicio.vigilante_aceptadas_sin_story': { es: 'Vigilante: aceptadas sin historia', en: 'Watcher: accepted without a story' },
+  'inicio.vigilante_aceptadas_sin_story': { es: 'Vigilante: aceptadas sin historia ni tarea', en: 'Watcher: accepted without a story or a work item' },
   'inicio.prs_trabados': { es: 'Pull requests abiertos hace más de 2 días', en: 'Pull requests open for more than 2 days' },
   'inicio.prsSinFecha': { es: '{n} sin fecha: no se pudo medir su antigüedad', en: '{n} with no date: their age could not be measured' },
   'inicio.pedidos_cerrados_con_vivas': { es: 'Tareas cerradas con la vulnerabilidad viva', en: 'Work items closed with the vulnerability still live' },
