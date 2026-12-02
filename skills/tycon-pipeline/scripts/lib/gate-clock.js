@@ -61,8 +61,9 @@ function anotarPaso(texto) {
   try { parentPort.postMessage({ paso: String(texto).slice(0, 200) }); } catch { /* sin a quién decírselo, sigue */ }
 }
 
-// el tope total del corte en Unix: las pasadas se repiten hasta no encontrar nada lanzado, o hasta esto
-const CORTE_TOPE_MS = 6000;
+// el tope total del corte en Unix: las pasadas se repiten hasta no encontrar nada lanzado, o hasta esto. Con el análisis
+// parado (salirConDos) bastan una o dos pasadas; el tope sólo acota lo raro, y entra en el reloj del freno
+const CORTE_TOPE_MS = 2000;
 
 /**
  * Lo lanzado por este proceso que sigue corriendo, con su profundidad, en una foto de `ps` (un solo proceso por pasada).
@@ -131,7 +132,12 @@ function cortarLoLanzado() {
 // termina todos sus hilos. En Windows no existe: ahí un hilo trabado en JavaScript se corta igual, uno que espera a un
 // programa lanzado se destraba al cortarlo (arriba), y uno trabado en otra llamada del sistema deja al freno esperando,
 // como antes de tener reloj.
-function salirConDos() {
+function salirConDos(hilos = []) {
+  // Primero se para el análisis: cortar el programa que lo tenía trabado lo destraba, y sin esto lanza el siguiente justo
+  // después de la última pasada del corte, que queda vivo; o el corte lo persigue hasta su tope y demora la salida
+  // (bash-gate-clock T1c; pr-gates-clock T1 en la CI del #2150, 2/12). Un hilo trabado en una llamada del sistema para
+  // cuando ésta vuelve, sin ejecutar nada más.
+  for (const h of hilos) { try { h.terminate(); } catch { /* ya terminó */ } }
   cortarLoLanzado();
   if (process.platform !== 'win32' && typeof process.execve === 'function') {
     try { process.execve('/bin/sh', ['sh', '-c', 'exit 2'], {}); } catch { /* sigue con la salida común */ }
@@ -157,6 +163,8 @@ function vigilar({
   nombre = 'on-bash-write-gate', que = 'el freno de escrituras', siCae = 'red',
 }) {
   let cerrado = false;
+  // los hilos del análisis y de la red: al vencer el reloj se paran antes de cortar lo que lanzaron (salirConDos)
+  const hilos = new Set();
   let entrada = null;
   // los pasos que anota el análisis, con cuánto duró cada uno: lo cortado dice en cuál estaba, y lo lento, en cuál se
   // le fue el tiempo. Antes del primero, el arranque: cargar el freno en el hilo y leer la entrada
@@ -177,7 +185,7 @@ function vigilar({
       fs.writeSync(2, `⛔ tycon-pipeline — ${que} no alcanzó a decidir (${motivo}): el comando no corrió. Reintentalo; si se repite, decíselo a la persona.\n`);
     } catch { /* sin dónde decirlo, frena igual */ }
     anotar(`${motivo}${enQuePaso()}; ${cargaDeLaMaquina()}`, 'FRENÓ POR FALLA', nombre);
-    salirConDos();
+    salirConDos(hilos);
   };
   const reloj = setTimeout(() => noDecidio(`no contestó en ${segundos} s`), segundos * 1000);
   const lanzar = (destino, modo, alCaer, extra = {}) => {
@@ -188,6 +196,7 @@ function vigilar({
     try {
       hilo = new Worker(destino, { workerData: { modo, recibido, ...(entrada === null ? {} : { entrada }), ...extra } });
     } catch (e) { caer(e); return; }
+    hilos.add(hilo);
     hilo.on('message', (m) => {
       if (m && typeof m.paso === 'string') { cerrarPaso(); paso = m.paso; return; }
       if (m && typeof m.entrada === 'string') entrada = m.entrada;
