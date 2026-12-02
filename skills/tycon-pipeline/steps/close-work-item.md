@@ -224,7 +224,8 @@ Cerrar el pedido con el comment y las horas, en un solo pedido a la capa:
 ```bash
 node ~/.claude/tycon-harness/scripts/lib/platform/platform.js work-item close \
   --args @<run dir>/cierre-pedido.json
-# cierre-pedido.json: {"repoDir": "<repo>", "id": <id>, "comment": "<comment-text>", "hours": <horas>}
+# cierre-pedido.json: {"repoDir": "<repo>", "id": "<id>", "comment": "<comment-text>", "hours": <horas>}
+# (el id va entre comillas: en una plataforma el id lleva letras, y un número entre comillas sigue valiendo)
 # → {"ok": true, "value": {"id", "hours", "hoursAs", "unsupported", "warnings"}, "summary": "…"}
 ```
 

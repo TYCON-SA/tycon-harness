@@ -4321,6 +4321,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 1.9: el conector de ClickUp (integrations/clickup/): la tarjeta de cada historia como una tarea de ClickUp por la capa de plataforma — crear, mover, cerrar con horas, buscar por etiqueta, leer y listar lo asignado; la dirección de la API sólo https o local, el tope de tiempo, y el arranque con un id con letras. Sin red: un servidor de ClickUp de juguete en 127.0.0.1 (scripts/tests/lib/fake-clickup.js).",
+      "raiz": "arnes",
+      "ruta": "tests/platform-clickup.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "El conector de pedidos de trabajo de Azure DevOps en Windows: az es az.cmd y va por la consola, entre comillas, y lo que la consola interpretaría (un título con comillas o «&», la consulta con comillas del estado) va por archivo. La parte pura corre en cualquier máquina; la de la consola de verdad, sólo en Windows (la corre el escenario portable de la prueba de Windows). Sin red: un az.cmd de mentira.",
       "raiz": "arnes",
       "ruta": "tests/work-items-az-windows.test.js",

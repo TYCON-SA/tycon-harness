@@ -778,7 +778,8 @@ test('T124 ChangeRequestCommands_SaveBrakeAsks — cada comando de pedido que de
   const freno = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'save-brake.js'));
   const leidas = INT.listManifests();
   assert.deepStrictEqual(leidas.problems, []);
-  const plataformas = leidas.manifests.filter((m) => m.kind === 'platform');
+  // los que abren pedidos de cambio: uno que sólo lleva las tarjetas no tiene comandos de pedido que frenar
+  const plataformas = leidas.manifests.filter((m) => m.kind === 'platform' && m.operations.includes('change-request.open'));
   assert.ok(plataformas.length >= 2, 'hay conectores de plataforma que medir');
   for (const m of plataformas) {
     assert.ok(m.changeRequestCommands.length, `${m.name}: declara qué comandos crudos crean o juntan un pedido`);
@@ -874,4 +875,24 @@ test('PlatformContract_DraftFields (T8) @story-8.332 @ac-8', () => {
   const freno = fs.readFileSync(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'save-brake.js'), 'utf8');
   assert.deepStrictEqual(freno.split('\n').map((l, i) => [i + 1, l]).filter(([, l]) => /\b(gh|az|glab)\b/i.test(l)).map(([i, l]) => `${i}: ${l.trim()}`), [],
     'save-brake.js no nombra gh, az ni glab');
+});
+
+test('T14 Conformance_ClickUp_DeclaredOps @story-1.9 @ac-13 — sin token, cada operación contesta dentro del contrato y sin red', async (t) => {
+  const { arrancarClickupFalso } = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-clickup.js'));
+  const api = await arrancarClickupFalso({ token: 'no-se-usa' });
+  t.after(() => api.cerrar());
+  const m = mundo({ platform: { workItems: 'clickup' } });
+  copiar(path.join(ROOT, 'integrations', 'clickup'), path.join(m.env.TYCON_INTEGRATIONS_DIR, 'clickup'));
+  delete m.env.TYCON_CLICKUP_TOKEN;
+  m.env.TYCON_CLICKUP_API_URL = api.base;
+  const man = JSON.parse(fs.readFileSync(path.join(ROOT, 'integrations', 'clickup', 'integration.json'), 'utf8'));
+  assert.ok(man.operations.length > 0, 'declara operaciones');
+  const r = await P().conformance('clickup', { env: m.env });
+  assert.deepStrictEqual(r.problems, [], JSON.stringify(r));
+  // sin token, ninguna llama a la API: cada una contesta sin_credencial
+  for (const op of man.operations) {
+    const x = await P().run(op, { id: 'abc123', tag: 'story-1.9', title: 'x' }, { env: m.env });
+    assert.strictEqual(x.reason, 'sin_credencial', `${op}: ${JSON.stringify(x)}`);
+  }
+  assert.deepStrictEqual(api.llamadas, [], 'ninguna llamada a la API');
 });
