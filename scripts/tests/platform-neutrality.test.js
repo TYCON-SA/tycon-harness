@@ -469,8 +469,10 @@ test('T12 Neutralidad_SinGitlab @story-1.7 @ac-11 — el núcleo no nombra una p
   recorrer(path.join(ROOT, 'skills'));
   const rel = (f) => path.relative(ROOT, f).split(path.sep).join('/');
   // los registros que escribe la noche (`scripts/controls-bench/ultimo-*.json`, sólo en el árbol armado del privado) no
-  // son núcleo: anotan el nombre de cada suite que corrió, también el de la prueba de un conector
-  const REGISTRO_DE_LA_NOCHE = /^scripts\/controls-bench\/ultimo-[^/]+\.json$/;
+  // son núcleo: anotan el nombre de cada suite que corrió, también el de la prueba de un conector. Su forma es la de
+  // harness-tree.js (DATA_FILE), la misma que deja afuera del árbol publicado: si cambia ahí, cambia acá
+  const REGISTRO_DE_LA_NOCHE = require(path.join(ROOT, 'scripts', 'ci', 'harness-tree.js')).DATA_FILE;
+  assert.ok(REGISTRO_DE_LA_NOCHE.test('scripts/controls-bench/ultimo-suites.json'), 'la forma de los registros de la noche');
   for (let i = archivos.length - 1; i >= 0; i -= 1) if (REGISTRO_DE_LA_NOCHE.test(rel(archivos[i]))) archivos.splice(i, 1);
   // las del sitio y las de la noche que leen los repos de las fuentes están en lo que se recorre (sin esto, un
   // recorrido que no llega a ellas daría verde)
