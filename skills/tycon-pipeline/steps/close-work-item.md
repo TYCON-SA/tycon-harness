@@ -290,7 +290,8 @@ muestra al dev la lista de commits para el comentario, ese mismo mensaje dice qu
 llevarlo a main, y lo que contestó el guion sobre la CI. Su ok cubre el comentario, el cierre del work item y este commit:
 no se pregunta de nuevo. Sin ese ok, el pipeline no commitea ni empuja nada (regla de `guides/git-commit-conventions.md`).
 
-1. **¿Dispara la CI?** Antes de commitear, con `origin` recién traído (el guion lee `origin/main`) y el archivo de la
+1. **¿Dispara la CI?** Antes de commitear, con `origin` recién traído (el guion lee `origin/main`, o la rama publicada
+   del repo si no tiene main; `--branch <rama>` la fija) y el archivo de la
    story relativo a la raíz del repo, se lo pregunta al guion, no a la memoria:
 
    ```bash

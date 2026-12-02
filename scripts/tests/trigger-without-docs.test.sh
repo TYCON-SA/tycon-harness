@@ -339,7 +339,7 @@ rc=$(corre --config "$TMP/cfg426.json")
   || no "A426 con rama: rc=$rc — $(tail -4 "$TMP/out.txt" | tr '\n' ' ')"
 sed 's/"rama": "master"/"rama": "-x"/' "$TMP/cfg426.json" > "$TMP/cfg426b.json"
 rc=$(corre --config "$TMP/cfg426b.json")
-{ [ "$rc" -eq 2 ] && grep -q 'rama. fuera de forma' "$TMP/out.txt"; } \
+{ [ "$rc" -eq 2 ] && grep -q 'rama. fuera de forma' "$TMP/out.txt" && ! grep -q 'no están en esta máquina\|desde el DISCO' "$TMP/out.txt"; } \
   && ok "A426 una «rama» fuera de forma no se adivina: no se mide, con el motivo" \
   || no "A426 rama mala: rc=$rc — $(tail -4 "$TMP/out.txt" | tr '\n' ' ')"
 

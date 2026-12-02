@@ -142,7 +142,7 @@ function args(argv) {
     else if (argv[i] === '--file') o.archivos.push(argv[++i]);
     else if (argv[i] === '--json') o.json = true;
     else if (argv[i] === '--repo') o.repo = argv[++i];
-    else if (argv[i] === '--branch') o.branch = argv[++i];
+    else if (argv[i] === '--branch') o.branch = argv[++i] === undefined ? '' : argv[i];
     // --changed lleva uno o más archivos, hasta la próxima opción
     else if (argv[i] === '--changed') { while (i + 1 < argv.length && !argv[i + 1].startsWith('--')) o.changed.push(argv[++i]); }
   }
@@ -164,7 +164,7 @@ function triggerForFiles(repoDir, changed, branch) {
   try {
     lista = cp.execFileSync('git', ['-C', repoDir, 'ls-tree', '-r', '--name-only', `origin/${rama}`],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 32 * 1024 * 1024 });
-  } catch (_) { return noSe(`${repoDir} no tiene origin/${rama} (sin remoto, o sin traer)`); }
+  } catch (_) { return noSe(`${repoDir} no tiene origin/${rama} (sin remoto, o sin traer; si publica en otra rama, pasala con --branch <rama>)`); }
   const pipelines = lista.split('\n').filter((f) => /(^|\/)azure-pipelines[^/]*\.ya?ml$/.test(f));
   if (!pipelines.length) return noSe(`${repoDir} no tiene ningún azure-pipelines*.yml en origin/${rama}`);
   const lineas = [];
@@ -352,6 +352,8 @@ function ramaPublicada(repoDir, branch) {
   if (branch !== undefined) return ramaDe({ rama: branch });
   const tiene = (ref) => cp.spawnSync('git', ['-C', repoDir, 'rev-parse', '--verify', '--quiet', ref], { stdio: 'ignore' }).status === 0;
   if (tiene('refs/remotes/origin/main')) return 'main';
+  // sin origin/HEAD (un clon de una sola rama, o un fetch viejo), la otra rama principal de siempre
+  if (tiene('refs/remotes/origin/master') && cp.spawnSync('git', ['-C', repoDir, 'symbolic-ref', '-q', 'refs/remotes/origin/HEAD'], { stdio: 'ignore' }).status !== 0) return 'master';
   const r = cp.spawnSync('git', ['-C', repoDir, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], { encoding: 'utf8' });
   const cabeza = r.status === 0 ? String(r.stdout).trim().replace(/^origin\//, '') : '';
   return (cabeza && ramaDe({ rama: cabeza })) || 'main';
@@ -399,6 +401,8 @@ function main(argv0) {
   const resultados = [];      // { nombre, archivo, tipo, veredicto: 'docs' | 'sin-codigo' | 'ok' | 'no-aplica', detalle }
   const lineas = [], avisos = [];
   let ausentes = 0;
+  // las entradas con una `rama` fuera de forma: no se midieron, pero no porque falten en la máquina
+  const ramasMalas = [];
 
   const juzgar = (nombre, archivo, texto) => {
     const trigger = leerTrigger(texto);
@@ -459,7 +463,7 @@ function main(argv0) {
         const etiqueta = `${r.producto} (${grupo})`;
         // la rama publicada de la entrada (`rama` de product-parity.json); una fuera de forma no se adivina
         const rama = ramaDe(r);
-        if (!rama) { avisos.push(`  ⚠️ ${etiqueta}: \`rama\` fuera de forma: no se mide`); ausentes++; continue; }
+        if (!rama) { ramasMalas.push(etiqueta); continue; }
         const texto = leerPublicado(path.join(raiz, r.ruta), g.archivo, avisos, etiqueta, rama);
         if (texto === null) { ausentes++; continue; }
         juzgar(etiqueta, g.archivo, texto);
@@ -472,7 +476,7 @@ function main(argv0) {
   const malos = medidos.filter((r) => r.veredicto !== 'ok');
 
   if (o.json) {
-    console.log(JSON.stringify({ medidos: medidos.length, no_aplican: noAplican, ausentes, resultados }, null, 2));
+    console.log(JSON.stringify({ medidos: medidos.length, no_aplican: noAplican, ausentes, rama_fuera_de_forma: ramasMalas, resultados }, null, 2));
   } else {
     for (const l of lineas) console.log(l);
     if (avisos.length) {
@@ -481,6 +485,7 @@ function main(argv0) {
     }
     if (noAplican) console.log(`ℹ️ ${noAplican} pipeline(s) con \`trigger: none\` no se disparan por push: heredan el veredicto del CI que los encola.`);
     if (ausentes) console.log(`\n⚠️ ${ausentes} repo(s) no están en esta máquina: NO se midieron. "No medido" no es "no construye".`);
+    if (ramasMalas.length) console.log(`\n⚠️ ${ramasMalas.length} con una \`rama\` fuera de forma en product-parity.json: NO se midieron (${ramasMalas.join(', ')}).`);
   }
   if (malos.length) {
     if (!o.json) {

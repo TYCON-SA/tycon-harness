@@ -108,6 +108,12 @@ test('T7 Changed_RepoPublicadoEnMaster (A426): sin origin/main lee la rama de or
   assert.strictEqual(r.status, 2, r.stdout + r.stderr);
   r = run(['--repo', dir, '--changed', 'src/Program.cs', '--branch', '-x']);
   assert.strictEqual(r.status, 2, 'una rama fuera de forma es un error');
+  r = run(['--repo', dir, '--changed', 'src/Program.cs', '--branch']);
+  assert.strictEqual(r.status, 2, '--branch sin valor es un error');
+  // un clon sin origin/HEAD (de una sola rama): prueba origin/master antes de decir «no sé»
+  execFileSync('git', ['-C', dir, 'remote', 'set-head', 'origin', '-d']);
+  r = run(['--repo', dir, '--changed', 'src/Program.cs']);
+  assert.strictEqual(r.status, 1, `sin origin/HEAD, lee origin/master: ${r.stdout}${r.stderr}`);
 });
 
 test('T6 Paso9_CommiteaYDiceSiDispara @story-7.47 @ac-3 @ac-4 @ac-5: el paso 9 commitea el done, lo lleva a main y dice si dispara', () => {
