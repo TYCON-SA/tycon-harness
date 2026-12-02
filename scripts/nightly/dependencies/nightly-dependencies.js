@@ -579,8 +579,9 @@ const entradaDe = DEP_PROJECT.entryFor;
 function proyectoDe(etiquetaRepo, cfg) {
   const e = entradaDe(etiquetaRepo, cfg);
   // En GitHub el «proyecto» es el repo (`github: <dueño>/<repo>`): un issue vive en un repo, como un Bug en
-  // su proyecto. Una ficha de GitHub es (paquete, repo).
-  if (e && !e.ado && e.github) return String(e.github);
+  // su proyecto. Una ficha de GitHub es (paquete, repo). Con `pedidos_en`, el repo vive en la otra plataforma y sus
+  // pedidos van a ese proyecto del tablero de la organización.
+  if (e && !e.ado && e.github) return String(DEP_PROJECT.ordersProject(e) || e.github);
   const crudo = e && e.ado ? String(e.ado).split('/')[0]
     : e && e.producto ? String(e.producto)
     : String(etiquetaRepo).split('/')[0];
@@ -2095,6 +2096,10 @@ Una entrada de repos.json puede llevar "subruta" (2026-09-05): "ruta" sigue sien
 —de ahí se prepara el árbol de origin/main— y se audita la subcarpeta adentro de ese árbol, con su
 propio lockfile y su propio pending-vulnerabilities.json (caso: el gateway de mensajería de
 Acme, tools/chat-gateway). Si la subcarpeta no está en lo publicado: NO MEDIDO, nunca la raíz.
+
+Una entrada que vive en otra plataforma que la de la organización lleva "pedidos_en": el proyecto
+del tablero de la organización donde van sus pedidos (el tablero del equipo es uno solo). Sin él, la
+entrada es una mezcla de plataformas y los pedidos de la noche no se intentan.
 
 En un repo cuya raíz es una entrada npm, la noche audita además cada carpeta con package-lock.json
 de origin/main, fuera de node_modules (cada formulario, con la etiqueta producto/repo/carpeta). Para

@@ -967,7 +967,9 @@ const MOTIVO_EJ = '[\\p{L}\\p{N} ().,:_-]{1,160}';
 // los nombres en llano de cada causa viven en cause-names.js, con los de las otras fuentes
 const { NOMBRES_CAUSA, nombreCausa, NOMBRES_VALIDOS, hasOwnCausa } = require('../findings/cause-names.js');
 const PROPOSE = require('../findings/propose.js');
-const CAUSA_EJ = '([\\p{L} ]{3,60}): \\d+';
+// el nombre de una causa: letras, espacios y comas (alguno del catálogo lleva coma, y sin ella toda la sección de la
+// constancia salía «?»); además tiene que ser uno de NOMBRES_VALIDOS
+const CAUSA_EJ = '([\\p{L} ,]{3,60}): \\d+';
 const ENLACE_EJ = '(https?://[A-Za-z0-9.-]+(:\\d{1,5})?)?/corridas\\?abrir=[A-Za-z0-9_-]{1,64}';
 const EJ_NO_CORRIO = 'ejecuciones: la revisión NO CORRIÓ hoy';
 const EJ_ILEGIBLE = 'ejecuciones: ? (el estado de la revisión no se pudo leer)';
@@ -1772,4 +1774,4 @@ if (require.main === module) {
   process.exit(codigo);
 }
 module.exports = { armar, texto, identidad, entregado, comparar, rubrosDependencias, rubrosVigilante, parseArgs, seccionExtra, TOPE, TOPE_MENSAJE, NOMBRES_CAUSA,
-  lineaDe, lineaEjecuciones, lineaFichas, lineasFichasDelClon, lineasCerrados, fichasDeLaConstancia };
+  lineaDe, lineaEjecuciones, lineaFichas, lineasFichasDelClon, lineasCerrados, fichasDeLaConstancia, renglonEjValido };

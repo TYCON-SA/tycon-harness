@@ -339,6 +339,14 @@ test('2.23-R6 Proyectos_CruceConDatosReales', () => {
   const uno = filas.find((f) => f.producto === 'Producto Uno');
   assert.deepStrictEqual([uno.medido, uno.en_curso, uno.paradas, uno.vivas], [true, 2, 1, 3], 'el proyecto decodificado cruza fotos y vulnerabilidades');
   assert.ok(filas.some((f) => f.producto === 'Producto Web'), 'una entrada de GitHub también es un producto');
+  // A400: un producto que vive en la otra plataforma y declara `pedidos_en` ve sus vulnerabilidades vivas, que la noche
+  // agrupa por ese proyecto
+  const conPedidos = modeloDesde({
+    'scripts/nightly/dependencies/repos.json': { repos: [{ producto: 'Producto Web', ruta: 'web', github: 'acme/web', pedidos_en: 'Mantenimiento', activo: true }] },
+    [`.dashboard/dependencias/dependencias-${HOY}.json`]: { fecha: HOY, resumen: { rubros: { nuevos: { valor: [] }, vivas_por_proyecto: { valor: [{ proyecto: 'Mantenimiento', ids: ['a', 'b'] }] } } } },
+  });
+  const web = views.filasProyectos(access.filtrar(conPedidos, { rol: 'maintainer' }, access.crearReglas({}))).filas.find((f) => f.producto === 'Producto Web');
+  assert.strictEqual(web && web.vivas, 2, 'las vivas del proyecto de sus pedidos son del producto');
   const viejo = filas.find((f) => f.producto === 'Producto Viejo');
   assert.strictEqual(viejo.medido, false, 'una foto por proyecto de hace dos semanas no cuenta como al día');
   assert.match(viejo.motivo, /vieja|2026-10-01/);
