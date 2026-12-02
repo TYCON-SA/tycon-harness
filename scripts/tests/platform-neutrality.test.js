@@ -468,6 +468,10 @@ test('T12 Neutralidad_SinGitlab @story-1.7 @ac-11 — el núcleo no nombra una p
   recorrer(path.join(ROOT, 'scripts'));
   recorrer(path.join(ROOT, 'skills'));
   const rel = (f) => path.relative(ROOT, f).split(path.sep).join('/');
+  // los registros que escribe la noche (`scripts/controls-bench/ultimo-*.json`, sólo en el árbol armado del privado) no
+  // son núcleo: anotan el nombre de cada suite que corrió, también el de la prueba de un conector
+  const REGISTRO_DE_LA_NOCHE = /^scripts\/controls-bench\/ultimo-[^/]+\.json$/;
+  for (let i = archivos.length - 1; i >= 0; i -= 1) if (REGISTRO_DE_LA_NOCHE.test(rel(archivos[i]))) archivos.splice(i, 1);
   // las del sitio y las de la noche que leen los repos de las fuentes están en lo que se recorre (sin esto, un
   // recorrido que no llega a ellas daría verde)
   for (const r of ['scripts/site/views.js', 'scripts/nightly/open-prs/open-prs.js', 'scripts/nightly/projects/snapshot.js']) assert.ok(archivos.map(rel).includes(r), `se mira ${r}`);
