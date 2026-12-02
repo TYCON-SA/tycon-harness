@@ -400,3 +400,14 @@ process.stdout.write('[]');
     assert.ok(l.every((x) => !x.secreto), 'gh nunca ve HARNESS_SOURCE_CREDENTIALS');
   } finally { fs.rmSync(m.d, { recursive: true, force: true }); }
 });
+
+test('A416 Asignados_ElProyectoDePedidosEnSeConsulta', () => {
+  // una entrada que vive en la otra plataforma y declara dónde van sus pedidos: ese proyecto también se consulta
+  const { proyectosDe } = require(GUION);
+  const repos = { repos: [{ ruta: 'a', ado: 'Ventas/A', activo: true }, { ruta: 'arnes', github: 'acme/arnes', pedidos_en: 'Mantenimiento', activo: true },
+    { ruta: 'otro', github: 'acme/otro', pedidos_en: '-x', activo: true }, { ruta: 'apagado', github: 'acme/z', pedidos_en: 'Apagado', activo: false }] };
+  assert.deepStrictEqual(proyectosDe(repos), ['Mantenimiento', 'Ventas']);
+  const RP = require(path.join(ROOT, 'scripts', 'lib', 'repo-proposal.js'));
+  assert.deepStrictEqual(RP.dondeLeerPedidos({ azure: { org: 'https://dev.azure.com/acme' }, ...repos }), { org: 'acme', proyectos: ['Ventas', 'Mantenimiento'] });
+  assert.deepStrictEqual(RP.dondeLeerPedidos({ azure: { org: 'https://dev.azure.com/acme' }, repos: [repos.repos[1]] }), { org: 'acme', proyectos: ['Mantenimiento'] });
+});

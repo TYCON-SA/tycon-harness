@@ -986,7 +986,7 @@ const MOTIVOS_SIN_CREAR = { 'plataforma-caida': 'rechazado por la plataforma', '
 const RENGLON_FICHAS = /^fichas de (dependencias|vigilante|ejecuciones): (\? \(no se pudieron leer\)|vivas \d+ · nuevas \d+ · reaparecidas (\d+|\? \(no medido\)) · resueltas (\d+|\? \(no medido\))( · ilegibles \d+)?( · sin asignado \d+)?( · pedido sin crear \d+( \((rechazado por la plataforma|sin permiso|sin confirmar|sin configurar|frenado) \d+(, (rechazado por la plataforma|sin permiso|sin confirmar|sin configurar|frenado) \d+){0,4}\))?)?( · se frenó: \d+ tareas en una noche, posible falla)?)$/;
 // el renglón de cada ficha que volvió con pedido (hasta tres por fuente) y el que dice cuántas más
 const TOPE_VOLVIO = 3;
-const RENGLON_VOLVIO = /^↩️ volvió en (vigilante|ejecuciones): ([\p{L}\p{N} ()._-]{1,60}) — (avisado en el pedido [A-Za-z0-9._-]{1,20}|el aviso al pedido [A-Za-z0-9._-]{1,20} queda para mañana)$/u;
+const RENGLON_VOLVIO = /^↩️ volvió en (vigilante|ejecuciones): ([\p{L}\p{N} (),._-]{1,60}) — (avisado en el pedido [A-Za-z0-9._-]{1,20}|el aviso al pedido [A-Za-z0-9._-]{1,20} queda para mañana)$/u;
 const RENGLON_VOLVIO_MAS = /^↩️ y \d+ más volvieron en (vigilante|ejecuciones)$/u;
 const renglonVolvioValido = (l) => {
   if (RENGLON_VOLVIO_MAS.test(l)) return true;
@@ -996,7 +996,7 @@ const renglonVolvioValido = (l) => {
 };
 // los renglones del pedido cerrado con la falla viva: los avisados (hasta tres y cuántos más), los pedidos que ya no
 // existen (hasta tres y cuántos más) y lo que el cruce no pudo hacer, cada cosa en su renglón
-const RENGLON_CERRADO = /^🔒 pedido cerrado con la falla viva en (vigilante|ejecuciones): ([\p{L}\p{N} ()._-]{1,60}) — avisado en el pedido \d{1,12}$/u;
+const RENGLON_CERRADO = /^🔒 pedido cerrado con la falla viva en (vigilante|ejecuciones): ([\p{L}\p{N} (),._-]{1,60}) — avisado en el pedido \d{1,12}$/u;
 const RENGLONES_CERRADO_FIJOS = [
   /^🔒 y \d+ pedidos cerrados más con la falla viva en (vigilante|ejecuciones)$/u,
   /^🔒 (vigilante|ejecuciones): el pedido \d{1,12} ya no existe en la plataforma$/u,
@@ -1776,4 +1776,5 @@ if (require.main === module) {
   process.exit(codigo);
 }
 module.exports = { armar, texto, identidad, entregado, comparar, rubrosDependencias, rubrosVigilante, parseArgs, seccionExtra, TOPE, TOPE_MENSAJE, NOMBRES_CAUSA,
-  lineaDe, lineaEjecuciones, lineaFichas, lineasFichasDelClon, lineasCerrados, fichasDeLaConstancia, renglonEjValido, veredicto };
+  lineaDe, lineaEjecuciones, lineaFichas, lineasFichasDelClon, lineasCerrados, fichasDeLaConstancia, renglonEjValido, renglonVolvioValido,
+  renglonCerradoValido, veredicto };

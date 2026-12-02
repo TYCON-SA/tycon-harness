@@ -1453,7 +1453,11 @@ reset_srv ok:777; RC=$(entregar "$D" vigilante "$HOY")
 # y ninguna del catálogo queda afuera de la forma con que se relee la constancia (la próxima causa con un signo nuevo
 # frena acá, no en el resumen de cada noche)
 FUERA=$(node -e 'const S = require(process.argv[1]); const { NOMBRES_VALIDOS } = require(process.argv[2]);
-  const fuera = [...NOMBRES_VALIDOS].filter((n) => !S.renglonEjValido(`· ${n}: 1`) || !S.renglonEjValido(`🆕 ${n}: 1`));
+  // A415: también las dos formas que nombran la causa en «volvió» y en «pedido cerrado» (sin esas funciones, todas fuera)
+  const vale = (f, l) => typeof S[f] === "function" && S[f](l);
+  const fuera = [...NOMBRES_VALIDOS].filter((n) => !S.renglonEjValido(`· ${n}: 1`) || !S.renglonEjValido(`🆕 ${n}: 1`)
+    || !vale("renglonVolvioValido", `↩️ volvió en ejecuciones: ${n} — avisado en el pedido 12`)
+    || !vale("renglonCerradoValido", `🔒 pedido cerrado con la falla viva en ejecuciones: ${n} — avisado en el pedido 12`));
   console.log(NOMBRES_VALIDOS.size > 10 ? fuera.join(" | ") : "catálogo vacío");' \
   "$RAIZ/scripts/nightly/dependencies/daily-summary.js" "$RAIZ/scripts/nightly/findings/cause-names.js" 2>&1)
 [ -z "$FUERA" ] && ok "A402 cada causa del catálogo cabe en la forma de la constancia" || no "A402 causas que la constancia no relee: $FUERA"

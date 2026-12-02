@@ -1330,8 +1330,12 @@ Exit: 0 habló con Azure (los fallos por par van al snapshot) · 2 no pudo inten
 function mezclaEnAzure(configFile) {
   let cfg;
   try { cfg = JSON.parse(fs.readFileSync(configFile, 'utf8')); } catch { return null; }   // lo dice el camino de siempre
-  const gh = ((cfg && cfg.repos) || []).filter((r) => r && r.github && !r.ado && !DEP_PROJECT.ordersProject(r)).map((r) => r.ruta);
-  return gh.length ? `repos.json trae entradas de GitHub (${gh.join(', ')}) y la plataforma de la organización es Azure: una organización, una plataforma` : null;
+  const gh = ((cfg && cfg.repos) || []).filter((r) => r && r.github && !r.ado && !DEP_PROJECT.ordersProject(r));
+  if (!gh.length) return null;
+  // la que declara `pedidos_en` con otra forma no es una mezcla por descuido: se dice qué campo está mal
+  const malDeclarado = gh.filter((r) => r.pedidos_en !== undefined).map((r) => r.ruta);
+  const porCampo = malDeclarado.length ? ` (${malDeclarado.join(', ')}: \`pedidos_en\` sin forma de nombre de proyecto)` : '';
+  return `repos.json trae entradas de GitHub (${gh.map((r) => r.ruta).join(', ')})${porCampo} y la plataforma de la organización es Azure: una organización, una plataforma`;
 }
 
 /** Lo llama la entrada (work-items.js) con sus argumentos, sin `--team-repos`. */

@@ -958,9 +958,13 @@ function dondeLeerPedidos(doc) {
   const esObj = (x) => x && typeof x === 'object' && !Array.isArray(x);
   const org = nombreDeOrganizacion(esObj(doc) && esObj(doc.azure) && typeof doc.azure.org === 'string' ? doc.azure.org.trim() : '');
   const decodificar = (x) => { try { return decodeURIComponent(x); } catch { return x; } };
-  const proyectos = [...new Set((esObj(doc) && Array.isArray(doc.repos) ? doc.repos : [])
-    .filter((x) => esObj(x) && x.activo !== false && typeof x.ado === 'string' && x.ado.includes('/'))
-    .map((x) => decodificar(x.ado.split('/')[0]).trim()).filter(Boolean))];
+  const activos = (esObj(doc) && Array.isArray(doc.repos) ? doc.repos : []).filter((x) => esObj(x) && x.activo !== false);
+  const { ordersProject } = require('./dependency-project.js');
+  const proyectos = [...new Set([
+    ...activos.filter((x) => typeof x.ado === 'string' && x.ado.includes('/')).map((x) => decodificar(x.ado.split('/')[0]).trim()),
+    // una entrada de la otra plataforma con `pedidos_en`: sus pedidos viven en ese proyecto
+    ...activos.filter((x) => !x.ado).map(ordersProject),
+  ].filter(Boolean))];
   return org && proyectos.length ? { org, proyectos } : null;
 }
 /**
