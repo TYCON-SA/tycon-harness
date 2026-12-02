@@ -794,7 +794,10 @@ igual_a_main() { # <yaml> <display> → true si el paso entero es idéntico al d
   # la condición de `efectos` (una corrida de prueba no abre pedidos ni avisa) no es un cambio del paso:
   # se saca de los dos lados, y sólo esa línea (la fija pipelines-moved.test.js, T7)
   local sin_efectos="condition: and(succeeded(), eq('\${{ parameters.efectos }}', 'true'))"
-  [ "$(region "$RAIZ/$1" "$2" | opciones_nuevas | grep -vF "$sin_efectos")" = "$(region "$TMP/main.yml" "$2" | opciones_nuevas | grep -vF "$sin_efectos")" ] && echo true || echo false
+  # tampoco la credencial de operaciones que el paso recibe por su env: (A394: su comentario, el export de GIT_CONFIG_*
+  # hacia el repo de operaciones y la entrada OPS_TOKEN), y sólo esas líneas (las fija git-credential-args.test.js)
+  local sin_credencial='^[[:space:]]*(# La credencial de operaciones, sólo para los git de este paso|export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http\.\$BUILD_REPOSITORY_URI\.extraheader"|GIT_CONFIG_KEY_1=http\.followRedirects GIT_CONFIG_VALUE_1=false$|OPS_TOKEN: \$\(System\.AccessToken\)$)'
+  [ "$(region "$RAIZ/$1" "$2" | opciones_nuevas | grep -vF "$sin_efectos" | grep -vE "$sin_credencial")" = "$(region "$TMP/main.yml" "$2" | opciones_nuevas | grep -vF "$sin_efectos" | grep -vE "$sin_credencial")" ] && echo true || echo false
 }
 
 # En el público el paso real es el del MODELO de la revisión nocturna (pipelines/operations/dependency-audit.yml),

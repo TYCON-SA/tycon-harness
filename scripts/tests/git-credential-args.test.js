@@ -117,7 +117,7 @@ const HABLAN_POR_DENTRO = {
   'scripts/ci/open-pr-per-finding.sh': 'empuja la rama de cada hallazgo y trae main de origin para mergear lo aceptado',
   'scripts/instincts/instinct-nightly.js': 'trae y guarda los aprendizajes con push-nightly-data.js (sync y save)',
 };
-const POR_DENTRO = Object.keys(HABLAN_POR_DENTRO).map((r) => path.basename(r).replace(/\./g, '\\.')).join('|');
+const POR_DENTRO = Object.keys(HABLAN_POR_DENTRO).map((r) => path.basename(r).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|');
 const HABLA_CON_ORIGIN = new RegExp(String.raw`\bnode\s+"?[^\s"]*push-nightly-data\.js"?\s+(save|sync)\b|\bgit\b(?:\s+-C\s+\S+)?\s+(fetch|push|pull|ls-remote)\b[^\n]*\borigin\b|\b(${POR_DENTRO})\b`);
 const TOKEN_EN_EL_ENV = /^\s*OPS_TOKEN\s*:\s*\$\(System\.AccessToken\)\s*$/m;
 const CABECERA_A_OPERACIONES = /GIT_CONFIG_KEY_(\d+)="?http\.\$BUILD_REPOSITORY_URI\.extraheader"?[\s\S]*?GIT_CONFIG_VALUE_\1="AUTHORIZATION: bearer \$OPS_TOKEN"/;

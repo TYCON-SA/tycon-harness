@@ -33,8 +33,8 @@
 #   2. El `origin` del árbol pasa a ser el repo de operaciones (`Build.Repository.Uri`), y el del arnés queda como
 #      `harness`. Desde ahí, guardar y abrir un pedido por hallazgo escriben en operaciones. El repo de operaciones tiene
 #      que tener una rama `main` con al menos un commit. La credencial NO queda grabada en el árbol: cada paso que habla
-#      con origin la recibe por su `env:` (OPS_TOKEN, el mismo nombre que en GitHub) y la exporta en GIT_CONFIG_*,
-#      sólo para sus git.
+#      con origin la recibe por su `env:` (OPS_TOKEN, el mismo nombre que en los nocturnos de pipelines/operations/github/)
+#      y la exporta en GIT_CONFIG_*, sólo para sus git.
 #   3. Deja `HARNESS_TREE`: la huella del código que se mide, YA con la configuración traída (scripts/ci/harness-tree.js).
 #      check-tree.yml la compara antes de medir, y push-nightly-data.js antes de guardar.
 #
