@@ -2076,6 +2076,24 @@ FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble401.sh" node "$NOC" run --config "$TMP/c
 { grep -qx 90000 "$TMP/fix/topes.txt" && grep -qx sin "$TMP/fix/topes.txt"; } \
   && ok "A401 «tope_npm_s» de la entrada llega como su tope de npm, y sólo para ella" \
   || no "A401 tope de npm: $(tr '\n' ' ' < "$TMP/fix/topes.txt" 2>/dev/null) · $(head -3 "$TMP/o.txt" | tr '\n' ' ')"
+# (2b) A421: un formulario descubierto dentro de esa entrada NO hereda su tope (con el registro caído, N formularios por un
+# tope largo pasarían el techo de la noche)
+cat > "$TMP/doble421.sh" <<'DOBLE421'
+#!/usr/bin/env bash
+echo "${PWD##*/}:${TYCON_DEP_TIMEOUT_MS:-sin}" >> "$FIX/topes421.txt"
+case "${TYCON_DEP_REAL}:$1" in npm:audit) cat "$FIX/main.json"; exit 0 ;; esac
+exit 0
+DOBLE421
+chmod +x "$TMP/doble421.sh"
+rm -rf "$TMP/out" "$TMP/pend" "$TMP/fix/topes421.txt"; repogit "$TMP/mundo/T"
+( cd "$TMP/mundo/T" && git checkout -q main && mkdir -p form421 && : > form421/package-lock.json && git add -A && git commit -qm "un formulario" \
+  && git update-ref refs/remotes/origin/main HEAD ) >/dev/null 2>&1
+configsub "$TMP/c421.json" '{"producto":"T","ruta":"T","tipo":"npm","activo":true,"tope_npm_s":90}'
+FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble421.sh" node "$NOC" run --config "$TMP/c421.json" --out "$TMP/out" --pending "$TMP/pend" \
+  --today 2026-09-10 --operations "$OPS_N1" > "$TMP/o.txt" 2>&1
+{ grep -q ':90000$' "$TMP/fix/topes421.txt" && grep -q '^form421:sin$' "$TMP/fix/topes421.txt" && ! grep -q '^form421:90000$' "$TMP/fix/topes421.txt"; } \
+  && ok "A421 un formulario descubierto no hereda el «tope_npm_s» de su entrada" \
+  || no "A421 tope heredado: $(tr '\n' ' ' < "$TMP/fix/topes421.txt" 2>/dev/null) · $(head -3 "$TMP/o.txt" | tr '\n' ' ')"
 # (3) la carpeta de herramientas no se recorre buscando packages.config
 rm -rf "$TMP/r401"; mkdir -p "$TMP/r401/.claude/skills" "$TMP/r401/src"; : > "$TMP/r401/src/a.csproj"
 ln -s "/no/existe/$$" "$TMP/r401/.claude/skills/roto"
