@@ -1623,12 +1623,8 @@
       "reason": "nombre propio del producto de horas, como clockify: la integración integrations/solidtime/ y sus variables (TYCON_SOLIDTIME_TOKEN). Aprobada por la coordinadora, por delegación del dueño, el 2026-10-21 (story 7.40, tanda A)."
     },
     {
-      "words": ["gitlab", "glab"],
-      "reason": "nombre propio de la plataforma y de su CLI, mismo grupo que github: el conector integrations/gitlab/, su guía y sus pruebas, y las variables del glab de la máquina y del de mentira (TYCON_GLAB_CMD, FAKE_GLAB_STATE, FAKE_GLAB_LOG). Decidido por quien propone el conector el 2026-11-20; como cambio de control, lo firma el dueño del repo."
-    },
-    {
-      "words": ["clickup"],
-      "reason": "nombre propio de la plataforma, mismo grupo que github y gitlab: el conector integrations/clickup/, su guía, sus pruebas y sus variables (TYCON_CLICKUP_*). Propuesto con la historia 1.9 (2026-12-02); como cambio de control, lo firma el dueño del repo."
+      "words": ["gitlab", "glab", "clickup"],
+      "reason": "nombre propio de la plataforma y de su CLI, mismo grupo que github: el conector integrations/gitlab/, su guía y sus pruebas, y las variables del glab de la máquina y del de mentira (TYCON_GLAB_CMD, FAKE_GLAB_STATE, FAKE_GLAB_LOG). Decidido por quien propone el conector el 2026-11-20; como cambio de control, lo firma el dueño del repo. La tercera es el nombre propio de la plataforma de las tarjetas (historia 1.9): su conector, su guía, sus pruebas y sus variables."
     },
     {
       "words": ["typecheck"],

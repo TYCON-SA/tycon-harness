@@ -246,7 +246,7 @@ claude-opus-5-5 (Claude Code, pipeline TYCON)
 
 ## Change Log
 
-- Revisión de TYCON en el pedido #2164: la constancia del cambio de control sale del pedido (la firma el dueño del repo de TYCON). A una tarea que nunca existió la API le contesta 401 «Team not authorized»: el ClickUp de mentira la imita y el conector la informa como no_encontrado (T9). Un pedido que escribe y se corta dice que no se sabe si se hizo, y la creación pide buscar la tarjeta antes de reintentar (T26). El token sólo va a api.clickup.com o a esta máquina (T21). T124 exige los comandos de pedido a todo conector que atienda alguna operación de pedido de cambio, y ninguno a los que no.
+- Revisión de TYCON en el pedido #2164: la constancia del cambio de control sale del pedido (la firma el dueño del repo de TYCON). A una tarea que nunca existió la API le contesta 401 «Team not authorized»: el ClickUp de mentira la imita y el conector la informa como no_encontrado (T9). Un pedido que escribe y se corta dice que no se sabe si se hizo, y la creación pide buscar la tarjeta antes de reintentar (T26). El token sólo va a api.clickup.com o a esta máquina (T21). T124 exige los comandos de pedido a todo conector que atienda alguna operación de pedido de cambio, y ninguno a los que no. Después, por T17 de nightly-sources (el núcleo no suma nombres nuevos): «clickup» entra en el renglón de gitlab y glab, que ya nombra plataformas, y el motivo no repite el nombre.
 
 - Revisión adversarial previa (SADV-C2): fijadas las claves de configuración (`org`, bloque genérico `lists:` con story/bug/epic) y el secreto `clickup.token`; nueva sección «La configuración».
 - Revisión adversarial previa (SADV-C3): criterio 14 (update sobre una tarea cerrada → pideReabrir), con T16.
