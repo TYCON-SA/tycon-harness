@@ -228,6 +228,32 @@ const LANZADORES = {
   },
 };
 
+// «No mira código» se mide también por el texto: con superficie `always` o sin superficie el disparo no lo distingue
+// (lo lanza todo, o lo lanza el pipeline aparte). Un revisor que busca formas de código las escribe entre comillas
+// invertidas: una llamada (`Map()`, `.RequireAuthorization(`), un atributo o anotación (`[Trait(`, `@Scheduled(`), una
+// palabra del lenguaje (`catch`, `def`, `func`, `class`, `import`). Uno que lee la historia o los registros puede citar
+// un método que la historia nombra o una ruta, pero no las busca: hasta TOPE_FORMAS_NO_MIRA_CODIGO formas pasan.
+// Medido sobre los textos de main: los cuatro que dicen no mirar código tienen 0 o 1; los que miran código, de 10 a 99;
+// el de cobertura de pruebas, el día que se declaró «no mira código» (#2128), 8. El tope queda en el medio del hueco.
+// Límite: mide lo que el texto escribe entre comillas invertidas; una forma de código escrita sin ellas, o en un
+// bloque de tres comillas, no cuenta.
+const TOPE_FORMAS_NO_MIRA_CODIGO = 4;
+const CITA = /`([^`\n]+)`/g;
+const ES_CODIGO = /\w+\(\)|\[\w+\(|@\w+\(|=>|\bcatch\b|\bdef\b|\bfunc\b|\bclass\b|\bimport\b|\brequire\(|\.\w+\(/;
+/** Las formas de código que busca un texto (cada cita entre comillas invertidas que es código), sin repetir. Las citas
+ *  se leen de a pares, de izquierda a derecha: la prosa que queda entre dos citas de un mismo renglón no es una cita. */
+function formasDeCodigo(texto) {
+  return [...new Set([...String(texto).matchAll(CITA)].filter((m) => ES_CODIGO.test(m[1])).map((m) => m[0]))];
+}
+/** Lo que le falta a una declaración «no mira código» por su texto: [] si el texto no busca formas de código. */
+function noMiraCodigoFaltas(decl, texto) {
+  if (!/^no mira código/.test(decl)) return [];
+  const formas = formasDeCodigo(texto);
+  return formas.length > TOPE_FORMAS_NO_MIRA_CODIGO
+    ? [`dice que no mira código y su texto busca formas de código (${formas.length}: ${formas.slice(0, 3).join(', ')})`]
+    : [];
+}
+
 /** Los faltantes de cada revisor del núcleo: `{ revisor: ['rust', 'go (disparo)', 'sin declarar', …] }`. */
 function faltantes() {
   const { TESTED_LANGUAGES } = cf();
@@ -236,7 +262,8 @@ function faltantes() {
   const out = {};
   for (const f of fs.readdirSync(path.join(RAIZ, 'agents')).filter((x) => x.endsWith('.md')).sort()) {
     const nombre = f.replace(/\.md$/, '');
-    const m = fs.readFileSync(path.join(RAIZ, 'agents', f), 'utf8').match(/<!--\s*lenguajes:([\s\S]*?)-->/);
+    const texto = fs.readFileSync(path.join(RAIZ, 'agents', f), 'utf8');
+    const m = texto.match(/<!--\s*lenguajes:([\s\S]*?)-->/);
     const falta = [];
     if (!m) { out[nombre] = ['sin declarar']; continue; }
     const decl = m[1].trim();
@@ -246,6 +273,7 @@ function faltantes() {
       // uno que dice no mirar código no puede lanzarse por un archivo de código
       const deCodigo = surface && !surface.always && TESTED_LANGUAGES.some((l) => l.samples.some((s) => set.advisorAffectedByDelta(nombre, [s]).affected));
       if (deCodigo) falta.push('dice que no mira código y su disparo es de código');
+      falta.push(...noMiraCodigoFaltas(decl, texto));
       if (falta.length) out[nombre] = falta;
       continue;
     }
@@ -282,6 +310,36 @@ function faltantes() {
   }
   return out;
 }
+
+// A388 · 🔴 Falla con: un revisor con superficie `always` (o sin superficie) declara «no mira código» y su texto busca
+//    formas de código (rutas con su autorización, aserciones, dobles): la guardiana lo aceptaba sólo por traer un motivo
+//    entre paréntesis, y en Go o Rust el revisor devolvía «limpio» sin saber qué buscar. Lo vio Fable en el #2128 con el
+//    revisor de cobertura de pruebas.
+test('Guardiana_NoMiraCodigo_ElTextoQueBuscaFormasDeCodigoNoPasa (A388)', () => {
+  // el texto del revisor de cobertura de pruebas como estaba cuando se declaró «no mira código» (lo frenó Fable)
+  const buscaCodigo = [
+    '| **TEST-C3** | `Map()` / endpoint registration sin test | Endpoint registrado con `.RequireAuthorization(roles)` sin un test |',
+    'Fix: test de reflection sobre `Map()` que asserta metadata de autorización en cada ruta.',
+    '3. **Mapear tests → ACs**: por contrato `[Trait("AC","N")]` / tag `@ac-N` (preferido).',
+    'Métodos con branches (`if/else`, `try/catch`, early returns) donde solo el happy path tiene test.',
+    'Ejemplo: `VoiceEndpoints.Map()` con `.RequireAuthorization(RoleConstants.Agent)` y un total con `.Values.Sum()`.',
+  ].join('\n');
+  // el texto de un revisor de la historia: cita archivos y un método por su nombre, no busca formas de código
+  const leeLaHistoria = [
+    'Para cada método/línea referenciada (`foo() linea NN`): Grep del método en el archivo correspondiente.',
+    '`src/x.ts` existe» NO es un finding VAL-C1, es un OK.',
+    'Mirar los bloques de código del plan, en cualquier lenguaje, dentro de `### Que hay que hacer`.',
+  ].join('\n');
+  assert.ok(formasDeCodigo(buscaCodigo).length > TOPE_FORMAS_NO_MIRA_CODIGO, JSON.stringify(formasDeCodigo(buscaCodigo)));
+  assert.ok(formasDeCodigo(leeLaHistoria).length <= TOPE_FORMAS_NO_MIRA_CODIGO, JSON.stringify(formasDeCodigo(leeLaHistoria)));
+  // la prosa entre dos citas de un renglón no es una cita; y citar tres métodos que nombra la historia no es buscar código
+  assert.deepStrictEqual(formasDeCodigo('`a.ts` trae una class nueva y `b.md` la documenta'), []);
+  assert.ok(formasDeCodigo('Grep de `guardar()`, `validar()` y `enviar()` en su archivo.').length <= TOPE_FORMAS_NO_MIRA_CODIGO);
+  // y la guardiana lo usa: un revisor con «no mira código» y ese texto queda como faltante
+  assert.deepStrictEqual(noMiraCodigoFaltas('no mira código (lee la historia)', buscaCodigo).map((x) => x.replace(/\s*\(\d+.*$/, '')),
+    ['dice que no mira código y su texto busca formas de código']);
+  assert.deepStrictEqual(noMiraCodigoFaltas('no mira código (lee la historia)', leeLaHistoria), []);
+});
 
 test('Guardiana_LaListaDeLenguajesSaleDeLoQueElNucleoSabeProbar', () => {
   const { TESTED_LANGUAGES } = cf();
