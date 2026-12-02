@@ -796,6 +796,11 @@ if [ -z "$SIN_GUARDAR" ] && [ -n "$S_COLA" ] && [ -d "$COLA/decisions" ]; then
       decision_no_aplicada "$DA" "$F" "$D_ID" "el ${NR}$PR es de ${PR_REPO_F:-otra plataforma}, no de $DONDE: desde acá no se puede aplicar"; continue
     fi
     if ! OUT=$(pr_por_id "$PR"); then
+      # un pedido que Azure ya no encuentra (TF401180) no tiene dónde aplicar la decisión: vuelve a decidirse, con el
+      # motivo, en vez de reintentar —y poner roja la noche— para siempre
+      if [ "$PLATAFORMA" = azure ] && grep -q 'TF401180' "$ERR"; then
+        decision_no_aplicada "$DA" "$F" "$D_ID" "el ${NR}$PR ya no existe (Azure: TF401180)"; continue
+      fi
       fallo "$D_ID: no se pudo consultar el ${NR}$PR para aplicar la decisión del sitio — se reintenta mañana — $(cat "$ERR")"; continue
     fi
     if ! LEIDO=$(printf '%s' "$OUT" | campo_pr 2>"$ERR") || ! OWNER=$(printf '%s' "$OUT" | pr_owner 2>"$ERR"); then
@@ -873,8 +878,22 @@ for F in "$COLA"/pending/*.yaml; do
 
   if [ -n "$PR" ]; then
     if ! OUT=$(pr_por_id "$PR"); then
-      fallo "$ID: no se pudo consultar el ${NR}$PR — $(cat "$ERR")"; continue
+      # Un pull request que Azure dice que no está (TF401180: lo borraron) es una respuesta, no un «no pude preguntar»
+      # (como con una ficha cerrada, más abajo). Nadie decidió la ficha en él: un rechazo ya anotado se respeta, y si no,
+      # se sigue como si no tuviera `pr:` (se busca por su rama y, si no hay, el último paso abre uno que reemplaza el
+      # número). Tomado como fallo, la noche salía roja todas las noches. Cualquier otro error sigue siendo un fallo.
+      if [ "$PLATAFORMA" = azure ] && grep -q 'TF401180' "$ERR"; then
+        if grep -q '^rechazado:' "$F"; then
+          echo "$ID: ya estaba anotado el rechazo (su ${NR}$PR ya no existe: no hay estado que mirar)"; continue
+        fi
+        aviso "$ID: su ${NR}$PR ya no existe (Azure: TF401180): se sigue como si no tuviera pr: y se busca su pull request por la rama $PREFIJO/$ID"
+        PR=""
+      else
+        fallo "$ID: no se pudo consultar el ${NR}$PR — $(cat "$ERR")"; continue
+      fi
     fi
+  fi
+  if [ -n "$PR" ]; then
     if ! LEIDO=$(printf '%s' "$OUT" | campo_pr 2>"$ERR"); then
       fallo "$ID: no pude leer la respuesta de Azure sobre el ${NR}$PR — $(cat "$ERR")"; continue
     fi
