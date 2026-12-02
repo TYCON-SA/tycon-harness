@@ -30,7 +30,7 @@
  *   node vigilante.js run    [--config <hosts.json>] [--fixture <dir>] [--out <dir>] [--pending <dir>] [--json] [--dry-run]
  *   node vigilante.js report [--pending <dir>] [--json]
  *   node vigilante.js note   --card <borrador> [--pr <n>] [--pr-closed <fecha>]
- *                            [--rejected <fecha> --reason <texto> --pr <n>] [--clear-rejection]
+ *                            [--rejected <fecha> --reason <texto> --pr <n>] [--clear-rejection] [--clear-pr]
  * Exit: 0 siempre en `run` salvo error de uso — un problema de producción NO es un pipeline rojo;
  *       lo que no se pudo consultar se REPORTA (nunca se calla: una noche sin datos no puede
  *       parecerse a una noche tranquila).
@@ -87,6 +87,7 @@ function parseArgs(argv) {
     else if (v === '--reason') a.motivo = argv[++i];
     else if (v === '--pr-closed') a.prCerrado = argv[++i];
     else if (v === '--clear-rejection') a.quitarRechazo = true;
+    else if (v === '--clear-pr') a.quitarPr = true;
     else if (v === '--json') a.json = true;
     else if (v === '--dry-run') a.dryRun = true;
     else if (v === '--help' || v === '-h') a.cmd = 'help';
@@ -1120,7 +1121,7 @@ function cmdAnotar(a) {
     console.log('no aplica en el vigilante: la ficha ya está archivada — se retoma con /tycon-vigilante');
     return 0;
   }
-  if (a.pr === null && a.rechazado === null && a.prCerrado === null) { console.error('error: note sin acción'); return 2; }
+  if (a.pr === null && a.rechazado === null && a.prCerrado === null && !a.quitarPr) { console.error('error: note sin acción'); return 2; }
   if (a.pr !== null && !/^\d+$/.test(String(a.pr))) {
     console.error(`error: --pr tiene que ser el número del pull request, no «${a.pr}»`); return 2;
   }
@@ -1145,6 +1146,8 @@ function cmdAnotar(a) {
     return `${txt.replace(/\n*$/, '')}\n${k}: ${v}\n`;
   };
 
+  // un pedido que la plataforma ya no encuentra: el borrador deja de nombrarlo (lo reemplaza el que se abra después)
+  if (a.quitarPr) t = t.replace(/^pr:.*(\n|$)/m, '');
   if (a.pr !== null) t = poner(t, 'pr', String(Number(a.pr)));
   if (a.prCerrado !== null) t = poner(t, 'pr_cerrado', a.prCerrado);
   if (a.rechazado !== null) {

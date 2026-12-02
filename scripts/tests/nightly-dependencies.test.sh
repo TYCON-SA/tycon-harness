@@ -1043,6 +1043,13 @@ rcmal=$(note --card "$F1" --pr abc)                            # un id no entero
   && ok "U1: la ficha recuerda su pull request (idempotente, entero obligatorio, sin tocar comentarios)" \
   || no "U1: rc=$rc rc2=$rc2 rcmal=$rcmal · $(grep -E '^(noches|pr)' "$F1" | tr '\n' ' ')"
 
+# ── U1c. `note --clear-pr`: un pedido que la plataforma ya no encuentra deja de estar en la ficha (A419) ─────
+F1b="$TMP/u1b.yaml"; fichafalsa "$F1b"; note --card "$F1b" --pr 12 --pr-repo duenio/repo >/dev/null
+rc=$(note --card "$F1b" --clear-pr); rcsin=$(note --card "$F1b")
+{ [ "$rc" -eq 0 ] && [ "$rcsin" -eq 2 ] && ! grep -qE '^pr(_repo)?:' "$F1b" && grep -q '^# la nota de una persona' "$F1b"; } \
+  && ok "U1c: note --clear-pr borra el pr: y su repo, sin tocar lo demás" \
+  || no "U1c: rc=$rc rcsin=$rcsin · $(grep -E '^pr' "$F1b" | tr '\n' ' ')"
+
 # ── U2. el motivo del rechazo entra ENTERO y en UNA línea ──────────────────────────────
 # 🔴 El comentario de una persona trae saltos de línea, comillas y `#`. En varias líneas rompe a
 # los CUATRO lectores por expresión regular de la ficha; con `#` sin comillas, `leerFicha` lo
@@ -2069,6 +2076,24 @@ FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble401.sh" node "$NOC" run --config "$TMP/c
 { grep -qx 90000 "$TMP/fix/topes.txt" && grep -qx sin "$TMP/fix/topes.txt"; } \
   && ok "A401 «tope_npm_s» de la entrada llega como su tope de npm, y sólo para ella" \
   || no "A401 tope de npm: $(tr '\n' ' ' < "$TMP/fix/topes.txt" 2>/dev/null) · $(head -3 "$TMP/o.txt" | tr '\n' ' ')"
+# (2b) A421: un formulario descubierto dentro de esa entrada NO hereda su tope (con el registro caído, N formularios por un
+# tope largo pasarían el techo de la noche)
+cat > "$TMP/doble421.sh" <<'DOBLE421'
+#!/usr/bin/env bash
+echo "${PWD##*/}:${TYCON_DEP_TIMEOUT_MS:-sin}" >> "$FIX/topes421.txt"
+case "${TYCON_DEP_REAL}:$1" in npm:audit) cat "$FIX/main.json"; exit 0 ;; esac
+exit 0
+DOBLE421
+chmod +x "$TMP/doble421.sh"
+rm -rf "$TMP/out" "$TMP/pend" "$TMP/fix/topes421.txt"; repogit "$TMP/mundo/T"
+( cd "$TMP/mundo/T" && git checkout -q main && mkdir -p form421 && : > form421/package-lock.json && git add -A && git commit -qm "un formulario" \
+  && git update-ref refs/remotes/origin/main HEAD ) >/dev/null 2>&1
+configsub "$TMP/c421.json" '{"producto":"T","ruta":"T","tipo":"npm","activo":true,"tope_npm_s":90}'
+FIX="$TMP/fix" TYCON_DEP_CMD="$TMP/doble421.sh" node "$NOC" run --config "$TMP/c421.json" --out "$TMP/out" --pending "$TMP/pend" \
+  --today 2026-09-10 --operations "$OPS_N1" > "$TMP/o.txt" 2>&1
+{ grep -q ':90000$' "$TMP/fix/topes421.txt" && grep -q '^form421:sin$' "$TMP/fix/topes421.txt" && ! grep -q '^form421:90000$' "$TMP/fix/topes421.txt"; } \
+  && ok "A421 un formulario descubierto no hereda el «tope_npm_s» de su entrada" \
+  || no "A421 tope heredado: $(tr '\n' ' ' < "$TMP/fix/topes421.txt" 2>/dev/null) · $(head -3 "$TMP/o.txt" | tr '\n' ' ')"
 # (3) la carpeta de herramientas no se recorre buscando packages.config
 rm -rf "$TMP/r401"; mkdir -p "$TMP/r401/.claude/skills" "$TMP/r401/src"; : > "$TMP/r401/src/a.csproj"
 ln -s "/no/existe/$$" "$TMP/r401/.claude/skills/roto"

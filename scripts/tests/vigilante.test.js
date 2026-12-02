@@ -428,6 +428,18 @@ function borradorReal(dir, extra = {}) {
   return V.escribirBorrador(_path.join(dir, 'pending'), h, '2026-09-06');
 }
 
+test('W1b: note --clear-pr: un pedido que la plataforma ya no encuentra deja de estar en el borrador (A419)', () => {
+  const dir = _fs.mkdtempSync(_path.join(_os.tmpdir(), 'vig-w1b-'));
+  const f = borradorReal(dir);
+  assert.equal(anotar(['--card', f, '--pr', '3044']).status, 0);
+  const antes = V.camposDe(_fs.readFileSync(f, 'utf8'));
+  assert.equal(anotar(['--card', f, '--clear-pr']).status, 0);
+  const txt = _fs.readFileSync(f, 'utf8');
+  assert.doesNotMatch(txt, /^pr:/m);
+  const despues = V.camposDe(txt);
+  for (const k of Object.keys(antes)) if (k !== 'pr') assert.deepEqual(despues[k], antes[k], `no toca ${k}`);
+});
+
 test('W1: el borrador recuerda su pull request, y eso no rompe ningún campo que ya se leía', () => {
   // Sin `pr:` la relación ficha↔PR vive sólo en el nombre de la rama, y "no hay PR activo" —que es
   // también lo que devuelve una consulta que falló— se lee como "nunca tuvo uno": un PR por noche.
