@@ -55,6 +55,8 @@ jobs:
     steps:
       - template: pipelines/operations/templates/fetch-harness.yml@harness
       - template: pipelines/operations/templates/ops-data.yml@harness
+        parameters:
+          credentialInEnv: true   # sus pasos reciben la credencial por su env:
 
       # Tolerante a propósito: si el buzón no se puede leer, la página se genera igual con el buzón «no leído» y la corrida
       # queda naranja. Sin buzón declarado, el paso no existe.
@@ -107,6 +109,9 @@ jobs:
 
       - script: |
           set -u
+          # La credencial de operaciones, sólo para los git de este paso: no queda grabada en el árbol (templates/ops-data.yml).
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+                 GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
           # Los datos más nuevos de main del repo de operaciones: una corrida re-ejecutada otro día arranca con una copia
           # vieja, y su página se rechazaría recién publicada. Se traen los datos y NO el código; lo que main borró, se borra.
           if [ "$(Build.SourceBranch)" = "refs/heads/main" ]; then
@@ -116,6 +121,8 @@ jobs:
             fi
           fi
         displayName: 'Traer de main del repo de operaciones los datos más nuevos'
+        env:
+          OPS_TOKEN: $(System.AccessToken)
 
       - template: pipelines/operations/templates/check-tree.yml@harness
 
@@ -226,6 +233,9 @@ jobs:
       - script: |
           set -eu
           cd "$(Build.SourcesDirectory)"
+          # La credencial de operaciones, sólo para los git de este paso: no queda grabada en el árbol (templates/ops-data.yml).
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+                 GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
           # A main llegan SÓLO la página y los dos archivos del sitio, sobre la punta recién traída y con reintento. El sello se verifica ANTES de cada
           # empuje sobre lo que se va a publicar (la página y el .dashboard de la punta, extraídos a $PUSH_DIR).
           DAY=$(date -u +%Y-%m-%d)
@@ -240,11 +250,16 @@ jobs:
             -- artifacts/tablero-del-arnes.html .dashboard/open-prs .dashboard/assigned .dashboard/deployments .dashboard/applied-config.json .dashboard/merges .dashboard/controls-bench
         displayName: 'Guardar la página del día y lo del sitio en el repo de operaciones'
         condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq('${{ parameters.efectos }}', 'true'))
+        env:
+          OPS_TOKEN: $(System.AccessToken)
 
       # Lo publicado, no el disco: la página que abre la organización es la de main del repo de operaciones.
       - script: |
           set -u
           cd "$(Build.SourcesDirectory)"
+          # La credencial de operaciones, sólo para los git de este paso: no queda grabada en el árbol (templates/ops-data.yml).
+          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+                 GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
           PUB="$(Agent.TempDirectory)/publicada.html"
           if ! git fetch --quiet origin main; then
             echo "##vso[task.logissue type=error]No se pudo traer main del repo de operaciones para verificar lo publicado"
@@ -261,6 +276,8 @@ jobs:
           echo "La página publicada pasa la verificación."
         displayName: 'Verificar la página publicada'
         condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'), eq('${{ parameters.efectos }}', 'true'))
+        env:
+          OPS_TOKEN: $(System.AccessToken)
 
       # El ensayo (efectos: false): lo que este nocturno habría guardado, con las mismas rutas que su guardado, como
       # artefacto de la corrida (`ensayo-datos`). Ver «El ensayo» en pipelines/operations/README.md. Como el guardado,

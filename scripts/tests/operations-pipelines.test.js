@@ -158,9 +158,12 @@ function agent(opsFiles, { remote = null } = {}) {
   git(base, ['clone', '--quiet', opsRemote, path.join(build, 'ops')]);
   return { base, build, s, opsRemote };
 }
-function runOpsData(w, extra = {}) {
+function runOpsData(w, { copiaVieja = false, ...extra } = {}) {
   const body = opsDataScript({ 'Build.SourcesDirectory': w.s, 'Agent.BuildDirectory': w.build, 'Build.Repository.Uri': w.opsRemote, 'Agent.TempDirectory': path.join(w.build, 'tmp') });
-  const r = spawnSync('bash', ['-c', body], { env: cleanEnv({ SYSTEM_ACCESSTOKEN: 'token-de-prueba', ...extra }), encoding: 'utf8' });
+  // como en Azure: el token llega por el env: del paso y la dirección del repo, en el entorno de cada paso. Un modelo al
+  // día le pasa credentialInEnv: true (Azure lo deja como «True»); una copia vieja no le pasa nada. `extra`: más variables
+  // del entorno del paso (p. ej. un PATH sin rsync)
+  const r = spawnSync('bash', ['-c', body], { env: cleanEnv({ OPS_TOKEN: 'token-de-prueba', BUILD_REPOSITORY_URI: w.opsRemote, ...(copiaVieja ? {} : { OPS_CREDENTIAL_IN_ENV: 'True' }), ...extra }), encoding: 'utf8' });
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 }
 
@@ -190,11 +193,29 @@ test('T4 OpsData_CopiesAndRetargets: trae los datos y la configuración de la li
   assert.strictEqual(git(w.s, ['status', '--porcelain']), '', 'el disco es el del commit');
   assert.strictEqual(git(w.s, ['remote', 'get-url', 'origin']), w.opsRemote, 'origin → operaciones');
   assert.strictEqual(git(w.s, ['remote', 'get-url', 'harness']), 'https://example.com/acme/harness.git', 'el del arnés queda como harness');
+  // A394: la credencial no queda grabada en el árbol; cada paso que habla con origin la recibe por su env:
+  assert.doesNotMatch(fs.readFileSync(path.join(w.s, '.git', 'config'), 'utf8'), /extraheader|token-de-prueba/i, 'la credencial no queda en el .git/config del árbol');
   const mark = (r.out.match(/##vso\[task\.setvariable variable=HARNESS_TREE\](\S+)/) || [])[1];
   assert.match(mark || '', /^[0-9a-f]{64}@[0-9a-f]{40}$/, 'deja HARNESS_TREE con forma de huella');
   // la huella es la del árbol armado: la guarda la acepta
   const guard = spawnSync(process.execPath, [path.join(w.s, 'scripts', 'ci', 'harness-tree.js'), '--check-tree', '--worktree', '--repo', w.s], { env: cleanEnv({ HARNESS_TREE: mark }), encoding: 'utf8' });
   assert.strictEqual(guard.status, 0, guard.stderr);
+});
+
+test('OpsData_CopiaViejaDelModelo_SigueGuardandoYAvisa: sin credentialInEnv, la credencial queda en el árbol como antes y se avisa', () => {
+  const w = agent({ 'operations.json': '{"version":1,"owners":{"default":"lider@acme.example"}}\n' });
+  const r = runOpsData(w, { copiaVieja: true });
+  assert.strictEqual(r.code, 0, r.out);
+  assert.match(r.out, /##vso\[task\.logissue type=warning\]Esta copia del modelo es vieja[^\n]*credentialInEnv: true/, 'avisa que hay que actualizar la copia');
+  const conf = fs.readFileSync(path.join(w.s, '.git', 'config'), 'utf8');
+  assert.match(conf, /extraheader = AUTHORIZATION: bearer token-de-prueba/, 'sus pasos encuentran la credencial donde la esperan');
+  assert.ok(conf.includes(`[http "${w.opsRemote}"]`), 'sólo hacia el repo de operaciones');
+  // y un modelo al día no la graba ni avisa
+  const w2 = agent({ 'operations.json': '{"version":1,"owners":{"default":"lider@acme.example"}}\n' });
+  const r2 = runOpsData(w2);
+  assert.strictEqual(r2.code, 0, r2.out);
+  assert.doesNotMatch(r2.out, /copia del modelo es vieja/);
+  assert.doesNotMatch(fs.readFileSync(path.join(w2.s, '.git', 'config'), 'utf8'), /extraheader|token-de-prueba/i);
 });
 
 // el sitio de la organización sabe qué configuración aplicó la noche por la marca
@@ -1272,7 +1293,8 @@ test('T9 NocheAzure_Gcs_NoSoportado @story-1.5 @ac-6: con site.mailbox de otro p
   const fake = 'require("fs").writeFileSync(process.env.LAB_OUT, process.env.TYCON_MAILBOX_JSON && require("fs").existsSync(process.env.TYCON_MAILBOX_JSON) ? require("fs").readFileSync(process.env.TYCON_MAILBOX_JSON, "utf8") : "SIN"); process.stdout.write(JSON.stringify({ completo: true }));\n';
   const conGcs = '{"version":1,"owners":{"default":"lider@acme.example"},"site":{"mailbox":{"provider":"gcs","bucket":"acme-buzon"}}}\n';
   const vars = (j) => ({ 'Agent.TempDirectory': j.tmp, 'Build.SourcesDirectory': j.job, 'System.CollectionUri': 'https://dev.azure.com/acme/', SIN_GUARDAR: '' });
-  const correrPaso = (j, body) => spawnSync('bash', ['-c', body], { cwd: j.job, env: cleanEnv({ LAB_OUT: path.join(j.tmp, 'visto.json'), PATH: `${j.bin}${path.delimiter}${process.env.PATH}` }), encoding: 'utf8' });
+  // como en Azure: la dirección del repo y el token de operaciones llegan en el entorno del paso
+  const correrPaso = (j, body) => spawnSync('bash', ['-c', body], { cwd: j.job, env: cleanEnv({ BUILD_REPOSITORY_URI: 'https://example.com/acme/operaciones', OPS_TOKEN: 'token-de-prueba', LAB_OUT: path.join(j.tmp, 'visto.json'), PATH: `${j.bin}${path.delimiter}${process.env.PATH}` }), encoding: 'utf8' });
   const lab = () => {
     const j = jobDir({ 'operations.json': conGcs, 'scripts/metrics/download-runs.js': fake, 'scripts/nightly/runs-review/runs-review.js': fake, 'scripts/instincts/instinct-nightly.js': fake });
     fs.writeFileSync(path.join(j.bin, 'az'), '#!/usr/bin/env bash\n[ "$1 $2" = "account show" ] && { echo "00000000-1111-2222-3333-444444444444"; exit 0; }\nexit 1\n', { mode: 0o755 });
