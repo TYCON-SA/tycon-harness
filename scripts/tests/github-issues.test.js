@@ -362,6 +362,8 @@ test('T13b WorkItems_RepoDeGithubConPedidosEnAzure: con `pedidos_en`, un repo qu
     snapshot(d);
     r = correr(d, 'run', { env: { AZURE_DEVOPS_EXT_PAT: 'x' } });
     assert.match(r.out, /una organización, una plataforma/, JSON.stringify(malo));
+    // A416: el mensaje nombra el campo que está mal, no sólo la mezcla
+    assert.match(r.out, /pedidos_en[^\n]*sin forma de nombre de proyecto/, JSON.stringify(malo));
   }
   // la que sigue siendo mezcla: un repo de GitHub sin `pedidos_en` al lado
   d = mundo({ team: 'azure', cfgExtra: { azure: { org: 'https://dev.azure.com/acme' }, repos: [...repos, { producto: 'B', ruta: 'b', github: 'acme/b', tipo: 'npm', activo: true }] } });
