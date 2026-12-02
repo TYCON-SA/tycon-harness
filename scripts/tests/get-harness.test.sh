@@ -263,7 +263,7 @@ else no "T56 permiso con CRLF (rc $RC): $(brief "$BASE/t56h.out" 300)"; fi
 # (i) una redirección a un esquema que no es http(s) —un servidor hostil que manda a file://— no se sigue: sale 1 diciéndolo
 # y sin bajar nada; una TYCON_RELEASE_API que no es http(s) sale 2 antes de tocar la red
 node -e 'const s=require("http").createServer((q,r)=>{r.writeHead(302,{Location:"file:///etc/passwd"});r.end()});s.listen(0,"127.0.0.1",()=>require("fs").writeFileSync(process.argv[1],String(s.address().port)))' "$BASE/redir.port" & REDIR_PID=$!
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -s "$BASE/redir.port" ] && break; sleep 0.2; done
+for _ in $(seq 1 100); do [ -s "$BASE/redir.port" ] && break; sleep 0.2; done
 harness_lab_release_fresh_home
 env -u TYCON_GITHUB_TOKEN -u TYCON_RELEASE_GIT TYCON_RELEASE_API="http://127.0.0.1:$(cat "$BASE/redir.port")" TYCON_THIRD_PARTY=0 bash "$GH" -- --yes < /dev/null > "$BASE/t56i.out" 2>&1; RC=$?
 kill "$REDIR_PID" 2>/dev/null; wait "$REDIR_PID" 2>/dev/null
@@ -272,7 +272,7 @@ else no "T56 redirección a file:// (rc $RC, estado $(estado_kind)): $(brief "$B
 # (i2) la misma redirección hostil pero en la BAJADA del comprimido (la rama main se resolvió bien): el motivo se dice una vez
 # y el genérico «no pude bajar el comprimido (GitHub contestó …)» se calla
 node -e 'const s=require("http").createServer((q,r)=>{if(/\/git\/ref\//.test(q.url)){r.writeHead(200,{"Content-Type":"application/json"});r.end(JSON.stringify({object:{sha:"0123456789abcdef0123456789abcdef01234567"}}));return}r.writeHead(302,{Location:"file:///etc/passwd"});r.end()});s.listen(0,"127.0.0.1",()=>require("fs").writeFileSync(process.argv[1],String(s.address().port)))' "$BASE/redir2.port" & REDIR_PID=$!
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -s "$BASE/redir2.port" ] && break; sleep 0.2; done
+for _ in $(seq 1 100); do [ -s "$BASE/redir2.port" ] && break; sleep 0.2; done
 harness_lab_release_fresh_home
 env -u TYCON_GITHUB_TOKEN -u TYCON_RELEASE_GIT TYCON_RELEASE_API="http://127.0.0.1:$(cat "$BASE/redir2.port")" TYCON_THIRD_PARTY=0 bash "$GH" -- --yes < /dev/null > "$BASE/t56i2.out" 2>&1; RC=$?
 kill "$REDIR_PID" 2>/dev/null; wait "$REDIR_PID" 2>/dev/null

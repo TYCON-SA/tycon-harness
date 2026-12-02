@@ -1883,7 +1883,7 @@ PS
   # una redirección a un esquema que no es http(s) (un servidor hostil que manda a file://) no se sigue: sale 1 diciéndolo y
   # sin llamar a install; una TYCON_RELEASE_API que no es http(s) sale 2 antes de tocar la red
   local redir_pid; node -e 'const s=require("http").createServer((q,r)=>{r.writeHead(302,{Location:"file:///etc/passwd"});r.end()});s.listen(0,"127.0.0.1",()=>require("fs").writeFileSync(process.argv[1],String(s.address().port)))' "$gl/redir.port" & redir_pid=$!
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -s "$gl/redir.port" ] && break; sleep 0.2; done
+  for _ in $(seq 1 100); do [ -s "$gl/redir.port" ] && break; sleep 0.2; done
   h="$(new_home gh-redir)"; n_calls="$(wc -l < "$calls" | tr -d ' ')"
   ps_gh "$h" "$gl/bin-full" TYCON_RELEASE_API="http://127.0.0.1:$(cat "$gl/redir.port")" -- -- --yes > "$gl/redir.out" 2>&1; rc=$?
   kill "$redir_pid" 2>/dev/null; wait "$redir_pid" 2>/dev/null
@@ -1892,7 +1892,7 @@ PS
   # la misma redirección hostil pero en la BAJADA del comprimido (main ya resuelta): el motivo una sola vez, sin el genérico
   # «no pude bajar el comprimido (GitHub contestó …)»
   node -e 'const s=require("http").createServer((q,r)=>{if(/\/git\/ref\//.test(q.url)){r.writeHead(200,{"Content-Type":"application/json"});r.end(JSON.stringify({object:{sha:"0123456789abcdef0123456789abcdef01234567"}}));return}r.writeHead(302,{Location:"file:///etc/passwd"});r.end()});s.listen(0,"127.0.0.1",()=>require("fs").writeFileSync(process.argv[1],String(s.address().port)))' "$gl/redir2.port" & redir_pid=$!
-  for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do [ -s "$gl/redir2.port" ] && break; sleep 0.2; done
+  for _ in $(seq 1 100); do [ -s "$gl/redir2.port" ] && break; sleep 0.2; done
   h="$(new_home gh-redir2)"; n_calls="$(wc -l < "$calls" | tr -d ' ')"
   ps_gh "$h" "$gl/bin-full" TYCON_RELEASE_API="http://127.0.0.1:$(cat "$gl/redir2.port")" -- -- --yes > "$gl/redir2.out" 2>&1; rc=$?
   kill "$redir_pid" 2>/dev/null; wait "$redir_pid" 2>/dev/null
@@ -2301,7 +2301,7 @@ HUP="$(new_home ab-upload)"; ab_installed "$HUP" "$CLONE_UP"
 ab_run "$CLONE_UP" "$HUP" upload TYCON_MAILBOX=1 TYCON_NO_UPLOAD_RUNS=0
 # la subida se lanza: hasta 5 s para que el proceso de fondo llegue a escribir que arrancó (va detrás del lanzador en
 # orden: son dos arranques de Node, y con la máquina cargada no está contada apenas vuelve el instalador)
-for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$T/upload-started" ] && break; sleep 0.5; done
+for _ in $(seq 1 40); do [ -f "$T/upload-started" ] && break; sleep 0.5; done
 N_UP="$(count_of upload-runs.js)"
 # lo de fondo es la tanda: el lanzador en orden (run-in-order.js) y la subida que lanza; no cuentan para el tope
 N_REST="$(grep -c -v -x -F -e 'upload-runs.js' -e 'run-in-order.js' "$T/ab-upload.counted" 2>/dev/null || true)"
