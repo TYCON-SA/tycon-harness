@@ -61,19 +61,68 @@ function anotarPaso(texto) {
   try { parentPort.postMessage({ paso: String(texto).slice(0, 200) }); } catch { /* sin a quién decírselo, sigue */ }
 }
 
+// el tope total del corte en Unix: las pasadas se repiten hasta no encontrar nada lanzado, o hasta esto
+const CORTE_TOPE_MS = 6000;
+
+/**
+ * Lo lanzado por este proceso que sigue corriendo, con su profundidad, en una foto de `ps` (un solo proceso por pasada).
+ * null si `ps` no contesta.
+ */
+function lanzadosVivos(spawnSync) {
+  const r = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,stat='], { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  if (r.error || r.status !== 0 || !r.stdout) return null;
+  const hijos = new Map();
+  for (const l of r.stdout.split('\n')) {
+    const m = /^\s*(\d+)\s+(\d+)\s+(\S+)/.exec(l);
+    // uno ya cortado que su padre todavía no recogió (zombi) no corre: no se cuenta, o las pasadas no terminarían
+    if (!m || m[3].startsWith('Z')) continue;
+    if (!hijos.has(m[2])) hijos.set(m[2], []);
+    hijos.get(m[2]).push(m[1]);
+  }
+  const out = [];
+  const visto = new Set();
+  const bajar = (pid, hondo) => {
+    for (const h of hijos.get(pid) || []) {
+      // el `ps` de la foto también es hijo de este proceso, y sale en su propia lista
+      if (visto.has(h) || Number(h) === process.pid || Number(h) === r.pid) continue;
+      visto.add(h);
+      out.push({ pid: Number(h), hondo });
+      bajar(h, hondo + 1);
+    }
+  };
+  bajar(String(process.pid), 0);
+  return out;
+}
+
 // Lo que lanzó el análisis (un git, un gh) y sus hijos, cortado al vencer el reloj: si no, siguen vivos después de
 // frenar. Y un hilo que espera a uno de ellos se destraba: en Windows es lo único que deja terminar a `process.exit`. Lanza
-// un proceso, sólo al vencer. Uno que el análisis dejó suelto (otro grupo, `&` dentro de un guion) no siempre se alcanza.
+// procesos sólo al vencer. Uno que el análisis dejó suelto (otro grupo, `&` dentro de un guion) no siempre se alcanza.
+// En Unix, por pasadas: una foto con `ps`, y se cortan de abajo hacia arriba (un padre cortado antes deja a su hijo
+// colgado de otro y fuera de la foto siguiente); se repite hasta que no quede nada, o hasta CORTE_TOPE_MS. Una sola
+// pasada con un shell y `pgrep` por nivel no alcanzaba con la máquina cargada: dejaba vivos al git trabado o a su hijo
+// (pr-gates-clock T1, en la CI del #2144 y del #2145 y aquí con carga, 2/12). Por grupo de procesos no se puede: el
+// freno comparte el suyo con quien lo lanzó.
 function cortarLoLanzado() {
   const { spawnSync } = require('child_process');
   try {
     if (process.platform === 'win32') {
       const ps = `Get-CimInstance Win32_Process -Filter "ParentProcessId=${process.pid}" | Where-Object { $_.ProcessId -ne $PID } | ForEach-Object { taskkill /T /F /PID $_.ProcessId | Out-Null }`;
       spawnSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { timeout: 5000, windowsHide: true, stdio: 'ignore' });
-    } else {
-      // de abajo hacia arriba, salteando este mismo shell, que también es hijo del freno
-      const sh = 'k() { for c in $(pgrep -P "$1"); do [ "$c" = "$$" ] && continue; k "$c"; kill -KILL "$c" 2>/dev/null; done; }; k "$1"';
-      spawnSync('/bin/sh', ['-c', sh, 'sh', String(process.pid)], { timeout: 3000, stdio: 'ignore', windowsHide: true });
+      return;
+    }
+    const hasta = Date.now() + CORTE_TOPE_MS;
+    for (;;) {
+      const vivos = lanzadosVivos(spawnSync);
+      if (vivos === null) {
+        // sin `ps`, la pasada de siempre: de abajo hacia arriba, salteando este mismo shell, que también es hijo del freno
+        const sh = 'k() { for c in $(pgrep -P "$1"); do [ "$c" = "$$" ] && continue; k "$c"; kill -KILL "$c" 2>/dev/null; done; }; k "$1"';
+        spawnSync('/bin/sh', ['-c', sh, 'sh', String(process.pid)], { timeout: 3000, stdio: 'ignore', windowsHide: true });
+        return;
+      }
+      if (!vivos.length) return;
+      for (const v of vivos.sort((a, b) => b.hondo - a.hondo)) { try { process.kill(v.pid, 'SIGKILL'); } catch { /* ya no está */ } }
+      if (Date.now() >= hasta) return;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 20);
     }
   } catch { /* sin poder cortarlo, frena igual */ }
 }
