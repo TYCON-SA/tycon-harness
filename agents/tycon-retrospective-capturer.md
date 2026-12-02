@@ -84,7 +84,7 @@ skip de cobertura no deja rastro en ninguna métrica (una story puede cerrar con
      va el MISMO sha del merge original, no el HEAD del día.
    - **Cada métrica de la tabla de arriba, en CADA corrida**, aunque no haya nada que capturar (la que no
      se pudo calcular, con `value: null`, como dice abajo). `retrospective_capturer_last_successful_run`
-     es el latido del paso 6 y nunca falta: `value` con la hora de esta corrida en segundos desde 1970, y
+     es el latido (el «Health self-check» de abajo) y nunca falta: `value` con la hora de esta corrida en segundos desde 1970, y
      la fecha legible en `detail`.
 
    Sin `repo` y `merge_commit` EXACTOS el hook `retro-pending` nunca da por cubierto el merge y lo
