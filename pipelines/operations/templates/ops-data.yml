@@ -38,9 +38,9 @@
 #      check-tree.yml la compara antes de medir, y push-nightly-data.js antes de guardar.
 #
 # `credentialInEnv`: los modelos de pipelines/operations/ lo pasan en `true`, y sus pasos reciben la credencial por su
-# `env:`. Una copia vieja de un modelo no lo pasa: sus pasos esperan la credencial grabada en el árbol, así que la
-# plantilla la sigue grabando como antes y avisa que hay que actualizar la copia. Así una organización con copias
-# viejas no deja de guardar cuando la plantilla nueva le llega sola.
+# `env:`. Una copia vieja de un modelo no lo pasa: sus pasos esperan la credencial grabada en el árbol, y la plantilla
+# ya no la graba. Por eso frena antes de tocar nada, nombra el pipeline y pide reemplazar el archivo entero, en vez de
+# medir toda la noche y fallar al guardar.
 
 parameters:
   - name: credentialInEnv
@@ -53,6 +53,12 @@ steps:
       S="$(Build.SourcesDirectory)"
       O="$(Agent.BuildDirectory)/ops"
       red() { echo "##vso[task.logissue type=error]$1 — no se mide nada"; exit 1; }
+      # Una copia vieja de un modelo no pasa credentialInEnv: true, y sus pasos esperan la credencial grabada en el árbol,
+      # que ya no se graba (A395). Frena antes de tocar nada; sumar sólo el parámetro no la arregla.
+      case "${OPS_CREDENTIAL_IN_ENV:-}" in
+        [Tt]rue) ;;
+        *) red "Esta copia del modelo es vieja (el pipeline «${BUILD_DEFINITIONNAME:-?}» no le pasa credentialInEnv: true a ops-data.yml): sus pasos esperan la credencial grabada en el árbol, y ya no se graba. No alcanza con sumar el parámetro: reemplazá el archivo entero por el de pipelines/operations/ del arnés, conservando lo propio de la organización" ;;
+      esac
       [ -d "$O/.git" ] || red "no está el checkout del repo de operaciones en $O (falta fetch-harness.yml antes)"
       [ -d "$S/.git" ] || red "no está el árbol del arnés en $S (falta fetch-harness.yml antes)"
       DATA_DIRS=(.dashboard inbox artifacts)
@@ -109,18 +115,8 @@ steps:
       git -C "$S" remote set-url origin "$OPS_URL"
       # la credencial de operaciones, sólo para los git de este paso: no queda grabada en el árbol. Cada paso que después
       # habla con origin la recibe igual, por su env: (lo cuida git-credential-args.test.js)
-      case "${OPS_CREDENTIAL_IN_ENV:-}" in
-        [Tt]rue)
-          export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
-                 GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
-          ;;
-        *)
-          # una copia vieja del modelo: sus pasos esperan la credencial grabada en el árbol. Se graba como antes y se avisa.
-          # Sólo grabada: con la del entorno además, git la mandaría dos veces
-          echo "##vso[task.logissue type=warning]Esta copia del modelo es vieja (no le pasa credentialInEnv: true a ops-data.yml): la credencial queda grabada en el árbol de la corrida. Actualizá la copia desde pipelines/operations/ del arnés."
-          git -C "$S" config --local "http.$BUILD_REPOSITORY_URI.extraheader" "AUTHORIZATION: bearer $OPS_TOKEN" || red "no pude dejar la credencial para los pasos de una copia vieja del modelo"
-          ;;
-      esac
+      export GIT_CONFIG_COUNT=2 GIT_CONFIG_KEY_0="http.$BUILD_REPOSITORY_URI.extraheader" GIT_CONFIG_VALUE_0="AUTHORIZATION: bearer $OPS_TOKEN" \
+             GIT_CONFIG_KEY_1=http.followRedirects GIT_CONFIG_VALUE_1=false
       git -C "$S" fetch --quiet origin main || red "no pude traer main del repo de operaciones ($OPS_URL) desde el árbol: ¿tiene una rama main? ¿la identidad de compilación puede leerlo?"
       # la huella del código que se mide, con la configuración ya encima
       HT=$(node "$S/scripts/ci/harness-tree.js" --tree --repo "$S") || red "no pude dejar dicha la huella del árbol que se mide"
