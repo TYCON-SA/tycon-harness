@@ -355,3 +355,33 @@ test('T-F19f DeFondo_ConCandadoDeOtroVivo_NoCorre — una vuelta de fondo a la v
   assert.match((leerFoto(C) || {}).salida || '', /story 9\.11/);
   assert.equal(fs.existsSync(path.join(C.sdir, 'finished-open-notice.lock')), false, 'suelta el candado');
 });
+
+test('T-F19i Intento_MasNuevoQueLaFoto_NoSePisa — con arranques seguidos, una vuelta que nunca entrega igual se nota a los 2 minutos', () => {
+  const C = conUnaTerminada();
+  ponerFoto(C, 10 * 60 * 1000, '🔔 VIEJA\n');
+  const intento = Date.now() - 90 * 1000;
+  fs.writeFileSync(path.join(C.sdir, INTENTO), JSON.stringify({ ts: intento }));
+  const r = C.correr(deFondo());
+  assert.match(r.stdout, /VIEJA/, 'a los 90 s la vuelta todavía puede estar mirando');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(C.sdir, INTENTO), 'utf8')).ts, intento, 'el intento pendiente no se pisa');
+});
+
+test('T-F19j Candado_SeSueltaSoloElPropio — al terminar, un candado que pasó a ser de otro queda', () => {
+  const { soltarCandado } = require(HOOK);
+  const C = casa();
+  const lock = path.join(C.sdir, CANDADO);
+  fs.writeFileSync(lock, '2147483646');
+  soltarCandado(C.sdir);
+  assert.equal(fs.existsSync(lock), true, 'el de otro queda');
+  fs.writeFileSync(lock, String(process.pid));
+  soltarCandado(C.sdir);
+  assert.equal(fs.existsSync(lock), false, 'el propio se suelta');
+});
+
+test('T-F19k NotaDeLaEdad_VaPrimero — quien lee el aviso sabe de cuándo es antes de leer un comando', () => {
+  const C = casa();
+  ponerFoto(C, 30 * 1000, '🔔 FOTO-DE-PRUEBA\n');
+  const r = C.correr(deFondo());
+  assert.match(r.stdout.split('\n')[0], /es lo que se vio hace 1 min/, r.stdout);
+  assert.match(r.stdout, /FOTO-DE-PRUEBA/);
+});

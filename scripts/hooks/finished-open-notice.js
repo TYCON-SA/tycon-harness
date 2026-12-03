@@ -107,8 +107,9 @@ function fotoVigente(stateDir, ahora) {
   if (edad < 0 || edad > FOTO_VIGENTE_MS) return null;
   let intento = null;
   try { intento = JSON.parse(fs.readFileSync(path.join(stateDir, INTENTO), 'utf8')).ts; } catch { intento = null; }
-  if (Number.isFinite(intento) && intento > f.ts && ahora - intento > SIN_ENTREGAR_MS) return null;
-  return f;
+  const pendiente = Number.isFinite(intento) && intento > f.ts;
+  if (pendiente && ahora - intento > SIN_ENTREGAR_MS) return null;
+  return { ...f, pendiente };
 }
 
 /** Deja la foto de una vez (un archivo aparte y un cambio de nombre): quien la lee nunca ve una a medias. */
@@ -136,8 +137,10 @@ async function arranque({ env = process.env, home = os.homedir(), write = (t) =>
     guardarFoto(stateDir, salida);
   } else {
     try { fs.readFileSync(0, 'utf8'); } catch { /* el evento no hace falta */ }
-    if (foto.salida) write(`${foto.salida}ℹ️ terminado sin cerrar: es lo que se vio hace ${edadDicha(ahora - foto.ts)}; lo de ahora se mira de fondo y sale en el próximo arranque.\n`);
-    if (ahora - foto.ts > FOTO_RECIENTE_MS) lanzar(stateDir);
+    // la edad primero: quien lee sabe de cuándo es antes de leer un comando
+    if (foto.salida) write(`ℹ️ terminado sin cerrar: lo de abajo es lo que se vio hace ${edadDicha(ahora - foto.ts)}; lo de ahora se mira de fondo y sale en el próximo arranque.\n${foto.salida}`);
+    // con una vuelta en camino no se lanza otra: su intento no se pisa, y si no entrega a los 2 minutos se nota
+    if (ahora - foto.ts > FOTO_RECIENTE_MS && !foto.pendiente) lanzar(stateDir);
   }
   // la deuda vencida se dice una vez por día con su sello: va en línea, nunca en una foto que se puede pisar
   avisarDeuda({ env, home, write });
@@ -187,13 +190,15 @@ async function deFondo({ env = process.env, home = os.homedir() } = {}) {
   if (env.TYCON_EVAL_SANDBOX === '1' || env.TYCON_FINISHED_OPEN_NOTICE === '0') return;
   const stateDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
   if (!tomarCandado(stateDir)) return;
-  try { guardarFoto(stateDir, await mirar({ env, home, topeMs: TOPE_DE_FONDO_MS })); } finally {
-    // sólo el propio: si venció y lo tomó otro, es de ese otro
-    try {
-      const ruta = path.join(stateDir, CANDADO);
-      if (fs.readFileSync(ruta, 'utf8').trim() === String(process.pid)) fs.rmSync(ruta, { force: true });
-    } catch { /* vence a los 5 minutos */ }
-  }
+  try { guardarFoto(stateDir, await mirar({ env, home, topeMs: TOPE_DE_FONDO_MS })); } finally { soltarCandado(stateDir); }
+}
+
+/** Suelta el candado sólo si es el propio: si venció y lo tomó otro, es de ese otro. */
+function soltarCandado(stateDir) {
+  try {
+    const ruta = path.join(stateDir, CANDADO);
+    if (fs.readFileSync(ruta, 'utf8').trim() === String(process.pid)) fs.rmSync(ruta, { force: true });
+  } catch { /* vence a los 5 minutos */ }
 }
 
 if (require.main === module) {
@@ -205,4 +210,4 @@ if (require.main === module) {
   }).finally(() => process.exit(0));
 }
 
-module.exports = { main, arranque, deFondo };
+module.exports = { main, arranque, deFondo, soltarCandado };
