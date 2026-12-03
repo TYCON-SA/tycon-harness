@@ -144,4 +144,12 @@ test('T6 una corrida nueva lo vuelve a decir', () => {
   // 🔴 la marca de «ya avisado» de la corrida anterior no queda: una sola por sesión
   const marcas = fs.readdirSync(path.dirname(l.log)).filter((f) => f.includes('.fuera-de-ronda.'));
   assert.equal(marcas.length, 1, marcas.join(', '));
+  // 🔴 la de otra sesión, de hace más de una semana, también se va
+  const vieja = path.join(path.dirname(l.log), 'otra-sesion.jsonl.fuera-de-ronda.abc123');
+  fs.writeFileSync(vieja, 'x');
+  const hace8dias = new Date(Date.now() - 8 * 24 * 3600 * 1000);
+  fs.utimesSync(vieja, hace8dias, hace8dias);
+  l.registro([{ ts: new Date().toISOString(), event: 'run-start' }]);
+  l.lanzar();
+  assert.ok(!fs.existsSync(vieja), 'la marca vieja de otra sesión quedó');
 });

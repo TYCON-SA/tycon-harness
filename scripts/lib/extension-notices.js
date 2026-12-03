@@ -250,7 +250,9 @@ function matchesCommand(command, declared, { powershell = false } = {}) {
     const libres = [];
     toks.forEach((x, k) => { if (!x.startsWith('-')) libres.push({ x, trasOpcion: k > 0 && toks[k - 1].startsWith('-') && !toks[k - 1].includes('=') }); });
     // una palabra: entre las dos primeras (el valor de una opción delante ocupa un lugar). Varias: en orden, y lo único que
-    // puede quedar entre ellas, o delante de la primera, es el valor de una opción
+    // puede quedar entre ellas, o delante de la primera, es el valor de una opción. Límite anotado: sin saber qué opción
+    // lleva valor, una palabra después de una opción sin valor se toma por su valor (el aviso de crear un pedido dispara
+    // con el de listarlos si entre ellos va una opción sin valor): un aviso de más, nunca un freno
     if (words.length === 1) {
       if (libres.slice(0, 2).some((l) => l.x === words[0])) return true;
     } else {

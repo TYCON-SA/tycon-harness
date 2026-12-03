@@ -4458,12 +4458,20 @@ test('T98c Status_OcupadaCallada_LoQueLlegaNoEsSuPaso: un mensaje que le llega, 
 test('T98f BusySilence_SinLeerLosPasos_RetomadaNoMuestraLaHerramientaVieja', () => {
   // 🔴 sin leer los pasos, la hora del archivo cambia con un mensaje que llega después de retomar: la herramienta es vieja
   const AS = require(path.join(ROOT, 'scripts', 'lib', 'agent-silence.js'));
+  const callada = (t, startedAt) => AS.busySilence({ projectsDir: path.join(t.home, '.claude', 'projects'), cwd: t.root, sid: 's-r', now: NOW,
+    silentMs: 60 * 60000, agentMs: 10 * 60000, readSteps: false, startedAt });
+  // retomada hace 65 min sobre un paso de hace 70, y un mensaje que llegó hace 62 movió la hora del archivo
   const t = toy();
   conversacionQuieta(t, 's-r', { minutos: 70 });
-  const b = AS.busySilence({ projectsDir: path.join(t.home, '.claude', 'projects'), cwd: t.root, sid: 's-r', now: NOW, silentMs: 60 * 60000, agentMs: 10 * 60000,
-    readSteps: false, startedAt: mins(80) });
+  const archivo = path.join(t.home, '.claude', 'projects', t.root.replace(/[^A-Za-z0-9-]/g, '-'), 's-r.jsonl');
+  fs.utimesSync(archivo, new Date(mins(62)), new Date(mins(62)));
+  const b = callada(t, mins(65));
   assert.ok(b, 'callada');
   assert.strictEqual(b.herramienta, null);
+  // 🔴 una que no se retomó (arrancó antes de su último paso) sí la muestra
+  const t2 = toy();
+  conversacionQuieta(t2, 's-r', { minutos: 70 });
+  assert.strictEqual(callada(t2, mins(120)).herramienta, 'Bash');
 });
 
 test('T98d Status_OcupadaCallada_CarpetaLarga: con un cwd largo, Claude Code corta el nombre de su carpeta y la conversación igual se encuentra', () => {

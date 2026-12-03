@@ -477,10 +477,17 @@ function avisoFueraDeRonda({ logPath, repo, story, advisor, sessionId }) {
     // atómico; leer el registro y después escribirlo no lo es)
     const marca = `${logPath}.fuera-de-ronda.${require('crypto').createHash('sha1').update(corte).digest('hex').slice(0, 12)}`;
     try { fs.writeFileSync(marca, `${new Date().toISOString()}\n`, { flag: 'wx' }); } catch (e) { if (e && e.code === 'EEXIST') return null; throw e; }
-    // las marcas de corridas anteriores de la sesión ya no sirven: queda una por sesión
+    // las marcas de corridas anteriores de la sesión ya no sirven, y las de cualquier sesión de hace más de una semana
+    // tampoco (su corrida ya cerró): no se acumulan
+    const semana = Date.now() - 7 * 24 * 3600 * 1000;
     for (const f of fs.readdirSync(path.dirname(logPath))) {
-      if (f.startsWith(`${path.basename(logPath)}.fuera-de-ronda.`) && path.join(path.dirname(logPath), f) !== marca) {
-        try { fs.unlinkSync(path.join(path.dirname(logPath), f)); } catch { /* otra la borró */ }
+      if (!f.includes('.fuera-de-ronda.')) continue;
+      const abs = path.join(path.dirname(logPath), f);
+      if (abs === marca) continue;
+      let vieja = false;
+      try { vieja = fs.statSync(abs).mtimeMs < semana; } catch { continue; }
+      if (f.startsWith(`${path.basename(logPath)}.fuera-de-ronda.`) || vieja) {
+        try { fs.unlinkSync(abs); } catch { /* otra la borró */ }
       }
     }
     fs.appendFileSync(logPath, JSON.stringify({ ts: new Date().toISOString(), event: 'outside-round-notice', revisor: advisor, story }) + '\n', 'utf8');

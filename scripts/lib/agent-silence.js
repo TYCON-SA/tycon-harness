@@ -156,10 +156,15 @@ function busySilence({ projectsDir, cwd, sid, now = Date.now(), silentMs, agentM
   const last = Number.isFinite(startedAt) ? Math.max(paso, startedAt) : paso;
   if (now - last < silentMs) return null;
   if (agentWroteSince(path.join(path.dirname(conversacion), String(sid), 'subagents'), now, agentMs)) return null;
-  // retomada: su último paso es de antes de retomarla, y no dice lo que hace ahora
-  // sin leer los pasos, la hora es la del archivo (también la mueve un mensaje que llega): con la sesión retomada no se
-  // sabe si su último paso es de antes, y no se muestra
-  const herramienta = last === paso && (readSteps || !Number.isFinite(startedAt)) ? lastToolOf(conversacion) : null;
+  // la herramienta de su último paso propio, si ese paso es de después de que arrancó: en una retomada es de antes y no
+  // dice lo que hace ahora. Sin leer los pasos, la hora del archivo también la mueve un mensaje que llega: para saberlo se
+  // lee su último paso propio (lastToolOf lee el archivo igual)
+  let herramienta = null;
+  if (!Number.isFinite(startedAt)) herramienta = lastToolOf(conversacion);
+  else {
+    const propio = readSteps ? paso : lastOwnAt(conversacion, st);
+    if (propio != null && propio >= startedAt) herramienta = lastToolOf(conversacion);
+  }
   return { minutos: Math.floor((now - last) / 60000), herramienta };
 }
 
