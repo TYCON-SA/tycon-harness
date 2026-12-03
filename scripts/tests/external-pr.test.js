@@ -22,6 +22,10 @@ const RAIZ = path.join(__dirname, '..', '..');
 const LECTOR = path.join(RAIZ, 'scripts', 'lib', 'external-pr.js');
 const SID = 's-external-pr';
 const PERFIL = { pull_requests: { team_authors: ['equipo-uno', 'app/robot-del-equipo'] } };
+// la carpeta de los workflows y la de las constancias, como las declara el inventario de los controles
+const INVENTARIO = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'ci', 'controls-from-base.json'), 'utf8'));
+const WF_DIR = `${path.posix.dirname(INVENTARIO.workflows[0].path)}/`;
+const CC_DIR = INVENTARIO.approvals.find((a) => a.endsWith('/'));
 
 // El `gh` falso: el pedido 1304 es de afuera, el 77 del equipo, el 55 de un bot de afuera y el 56 de un bot del equipo.
 // Con GH_FALSO_FALLA=1 sale 1, como sin red. Por GraphQL, el id PR_afuera es el 1304 y PR_equipo el 77.
@@ -29,10 +33,13 @@ const GH_FALSO = `#!/bin/bash
 if [ "\${GH_FALSO_FALLA:-}" = "1" ]; then echo "error connecting to api.github.com" >&2; exit 1; fi
 dato() {
   case "$1" in
-    1304|PR_afuera) printf '%s' '{"number":1304,"title":"Agrega una prueba","changedFiles":3,"author":{"login":"colaborador-externo","__typename":"User"},"repository":{"nameWithOwner":"acme/arnes"}}' ;;
-    77|PR_equipo) printf '%s' '{"number":77,"title":"Arreglo del equipo","changedFiles":1,"author":{"login":"equipo-uno","__typename":"User"},"repository":{"nameWithOwner":"acme/arnes"}}' ;;
-    55) printf '%s' '{"number":55,"title":"Sube una dependencia","changedFiles":1,"author":{"login":"app/robot-de-afuera"}}' ;;
-    56) printf '%s' '{"number":56,"title":"Sube otra dependencia","changedFiles":1,"author":{"login":"app/robot-del-equipo"}}' ;;
+    1304|PR_afuera) printf '%s' '{"number":1304,"title":"Agrega una prueba","changedFiles":3,"files":[{"path":"scripts/tests/a.test.js"},{"path":"docs/a.md"},{"path":"scripts/lib/a.js"}],"author":{"login":"colaborador-externo","__typename":"User"},"repository":{"nameWithOwner":"acme/arnes"}}' ;;
+    1305) printf '%s' '{"number":1305,"title":"Cambia la CI","changedFiles":2,"files":[{"path":"docs/b.md"},{"path":"'"\${WF_DIR}"'ci.yml"}],"author":{"login":"colaborador-externo","__typename":"User"},"repository":{"nameWithOwner":"acme/arnes"}}' ;;
+    1306) printf '%s' '{"number":1306,"title":"Trae su firma","changedFiles":2,"files":[{"path":"scripts/lib/c.js"},{"path":"'"\${CC_DIR}"'abc.json"}],"author":{"login":"colaborador-externo","__typename":"User"},"repository":{"nameWithOwner":"acme/arnes"}}' ;;
+    1307) printf '%s' '{"number":1307,"title":"Muchos archivos","changedFiles":150,"files":[{"path":"docs/d.md"}],"author":{"login":"colaborador-externo","__typename":"User"},"repository":{"nameWithOwner":"acme/arnes"}}' ;;
+    77|PR_equipo) printf '%s' '{"number":77,"title":"Arreglo del equipo","changedFiles":1,"files":[{"path":"docs/e.md"}],"author":{"login":"equipo-uno","__typename":"User"},"repository":{"nameWithOwner":"acme/arnes"}}' ;;
+    55) printf '%s' '{"number":55,"title":"Sube una dependencia","changedFiles":1,"files":[{"path":"package.json"}],"author":{"login":"app/robot-de-afuera"}}' ;;
+    56) printf '%s' '{"number":56,"title":"Sube otra dependencia","changedFiles":1,"files":[{"path":"package.json"}],"author":{"login":"app/robot-del-equipo"}}' ;;
     *) echo "no pull requests found" >&2; exit 1 ;;
   esac
 }
@@ -65,6 +72,8 @@ function ghFalso(t) {
 function arbol(t, perfil = PERFIL) {
   const a = carpeta(t, 'external-pr-arbol-');
   for (const d of ['scripts/hooks', 'scripts/lib', 'scripts/setup', 'skills/tycon-pipeline/scripts/lib', 'integrations']) fs.cpSync(path.join(RAIZ, d), path.join(a, d), { recursive: true });
+  fs.mkdirSync(path.join(a, 'scripts', 'ci'), { recursive: true });
+  fs.copyFileSync(path.join(RAIZ, 'scripts', 'ci', 'controls-from-base.json'), path.join(a, 'scripts', 'ci', 'controls-from-base.json'));
   if (perfil !== null) fs.writeFileSync(path.join(a, 'team-profile.json'), JSON.stringify(perfil));
   return a;
 }
@@ -84,7 +93,7 @@ const pideVentana = (r) => /"permissionDecision"\s*:\s*"ask"/.test(r.stdout);
 /** El lector, con el `gh` falso y el perfil de juguete. */
 function decidir(t, comando, { gh, tree, env = {} } = {}) {
   const E = require(path.join(tree, 'scripts', 'lib', 'external-pr.js'));
-  return E.decidir(comando, { cwd: os.tmpdir(), home: carpeta(t, 'external-pr-casa-'), arnes: tree, env: { ...process.env, PATH: `${gh}${path.delimiter}${process.env.PATH}`, ...env } });
+  return E.decidir(comando, { cwd: os.tmpdir(), home: carpeta(t, 'external-pr-casa-'), arnes: tree, env: { ...process.env, PATH: `${gh}${path.delimiter}${process.env.PATH}`, WF_DIR, CC_DIR, ...env } });
 }
 
 // --- el lector -------------------------------------------------------------------------------------------------------
@@ -434,4 +443,27 @@ test('T15 Carpeta_CdRelativo_PreguntaDesdeLaCarpetaDelMerge — y lo que no se s
   }
   // sin `..` detrás del enlace, las dos lecturas coinciden y pregunta desde donde corre
   assert.ok((decidirDesde(sesion, 'cd enlace && gh pr merge 77 --merge') || {}).firmas, 'cd a un enlace al otro repo pregunta desde el otro repo');
+});
+
+// A439 — un pedido de afuera que toca un workflow o una constancia no se encola ni con firma: en su CI corre su propio
+// workflow, que puede sacar la marca de copia ajena. Se reabre en una rama del repo.
+// 🔴 Falla con: un pedido de afuera con un workflow o una constancia que pide firma (o pasa), o uno cuyos archivos no se
+//    ven todos que se trata como si no tocara nada.
+test('A439 Decidir_DeAfueraConWorkflowOConstancia_FrenaSinVentana', (t) => {
+  const gh = ghFalso(t);
+  const tree = arbol(t);
+  const wf = decidir(t, 'gh pr merge 1305 -R acme/arnes --merge', { gh, tree });
+  assert.ok(wf && wf.frena, JSON.stringify(wf));
+  assert.match(wf.frena, /1305/);
+  assert.match(wf.frena, /ci\.yml/);
+  assert.match(wf.frena, /rama del repo/);
+  const cc = decidir(t, 'gh pr merge 1306 -R acme/arnes --merge', { gh, tree });
+  assert.ok(cc && cc.frena, JSON.stringify(cc));
+  assert.match(cc.frena, /abc\.json/);
+  const muchos = decidir(t, 'gh pr merge 1307 -R acme/arnes --merge', { gh, tree });
+  assert.ok(muchos && muchos.frena, JSON.stringify(muchos));
+  assert.match(muchos.frena, /no pude ver todos sus archivos/);
+  // el de afuera sin workflows ni constancias sigue pidiendo la firma; el del equipo, nada
+  assert.ok(decidir(t, 'gh pr merge 1304 -R acme/arnes --merge', { gh, tree }).firmas);
+  assert.strictEqual(decidir(t, 'gh pr merge 77 -R acme/arnes --merge', { gh, tree }), null);
 });

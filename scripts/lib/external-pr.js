@@ -17,6 +17,12 @@
  * sólo la cuenta con la que el CLI está autenticado en la máquina (la que abre los pedidos del equipo); si no se puede
  * leer, frena.
  *
+ * UN PEDIDO DE AFUERA QUE TOCA UN WORKFLOW O UNA CONSTANCIA frena sin ventana: en su CI corre su propio workflow, que
+ * puede sacar la marca de copia ajena de la revisión de la base, y su constancia se escribió en la máquina de otra
+ * persona. Se reabre en una rama del repo, con sus commits, y la firma del dueño va ahí. Las carpetas salen del
+ * inventario de los controles (scripts/ci/controls-from-base.json: la carpeta de cada workflow y los archivos y carpetas
+ * de constancias). Un pedido cuyos archivos no se ven todos, o un inventario que no se lee, también frena.
+ *
  * LO QUE FRENA SIN VENTANA («no sé de quién es» nunca deja pasar): una forma que no se lee entera (el número o el repo
  * los arma la terminal, corre adentro de otro programa), un `gh pr merge` sin número, un pedido sin repo después de un
  * `cd`, la configuración rota, y un `gh` que no contesta (sin red, sin sesión) o que contesta algo que no se lee.
@@ -261,9 +267,9 @@ function datosDelPedido(p, { cwd, env = process.env, run = spawnSync } = {}) {
   const opciones = { cwd, encoding: 'utf8', timeout: TIEMPO_GH_MS, windowsHide: true, env: { ...env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } };
   let args;
   if (p.id) {
-    args = ['api', 'graphql', '-f', 'query=query($id:ID!){node(id:$id){... on PullRequest{number title changedFiles author{__typename login} repository{nameWithOwner}}}}', '-f', `id=${p.id}`];
+    args = ['api', 'graphql', '-f', 'query=query($id:ID!){node(id:$id){... on PullRequest{number title changedFiles files(first:100){nodes{path}} author{__typename login} repository{nameWithOwner}}}}', '-f', `id=${p.id}`];
   } else {
-    args = ['pr', 'view', String(p.numero), '--json', 'number,title,changedFiles,author', ...(p.repo ? ['-R', p.repo] : [])];
+    args = ['pr', 'view', String(p.numero), '--json', 'number,title,changedFiles,files,author', ...(p.repo ? ['-R', p.repo] : [])];
   }
   const r = run('gh', args, { ...opciones, windowsHide: true });
   if (r.error || r.status !== 0) {
@@ -276,7 +282,42 @@ function datosDelPedido(p, { cwd, env = process.env, run = spawnSync } = {}) {
   if (!d || !Number.isInteger(d.number) || !d.author || typeof d.author.login !== 'string') return { error: 'GitHub no dijo de quién es el pedido' };
   // `gh pr view` nombra a un bot `app/<nombre>`; GraphQL lo dice por su tipo
   const autor = d.author.__typename === 'Bot' && !d.author.login.startsWith('app/') ? `app/${d.author.login}` : d.author.login;
-  return { autor, numero: d.number, titulo: String(d.title || ''), archivos: Number.isInteger(d.changedFiles) ? d.changedFiles : null, repo: p.repo || (d.repository && d.repository.nameWithOwner) || null };
+  // los archivos: la vista del pedido los da en una lista; GraphQL, en `nodes`. Sin la lista, null (no se sabe qué toca)
+  const lista = Array.isArray(d.files) ? d.files : d.files && Array.isArray(d.files.nodes) ? d.files.nodes : null;
+  const rutas = lista ? lista.map((f) => (f && typeof f.path === 'string' ? f.path : null)).filter((x) => x !== null) : null;
+  return { autor, numero: d.number, titulo: String(d.title || ''), archivos: Number.isInteger(d.changedFiles) ? d.changedFiles : null, rutas, repo: p.repo || (d.repository && d.repository.nameWithOwner) || null };
+}
+
+/**
+ * Lo que cuidan los controles, del inventario: `{ prefijos, exactos }` (la carpeta de cada workflow y los archivos y
+ * carpetas de constancias) o `{ error }`.
+ */
+function lugaresCuidados(arnes) {
+  let inv;
+  try { inv = JSON.parse(fs.readFileSync(path.join(arnes || path.join(__dirname, '..', '..'), 'scripts', 'ci', 'controls-from-base.json'), 'utf8')); }
+  catch (e) { return { error: `no pude leer el inventario de los controles (${(e && e.code) || 'ilegible'})` }; }
+  const prefijos = new Set();
+  const exactos = new Set();
+  for (const w of Array.isArray(inv.workflows) ? inv.workflows : []) {
+    if (w && typeof w.path === 'string' && w.path.includes('/')) prefijos.add(`${path.posix.dirname(w.path)}/`);
+  }
+  for (const a of Array.isArray(inv.approvals) ? inv.approvals : []) {
+    if (typeof a !== 'string' || !a) continue;
+    if (a.endsWith('/')) prefijos.add(a); else exactos.add(a);
+  }
+  if (!prefijos.size && !exactos.size) return { error: 'el inventario de los controles no declara workflows ni constancias' };
+  return { prefijos: [...prefijos], exactos: [...exactos] };
+}
+
+/** El motivo para frenar un pedido de afuera por lo que toca, o null. */
+function tocaLoCuidado(d, lugares) {
+  if (!d.rutas || d.archivos === null || d.rutas.length < d.archivos) {
+    return `${detalleDe(d)}: no pude ver todos sus archivos, y un pedido de afuera que toca un workflow o una constancia no se encola`;
+  }
+  const tocadas = d.rutas.filter((r) => lugares.exactos.includes(r) || lugares.prefijos.some((p) => r.startsWith(p)));
+  if (!tocadas.length) return null;
+  const lista = tocadas.slice(0, 5).map((r) => r.replace(/[^\w./@-]/g, '?')).join(', ');
+  return `${detalleDe(d)}, toca ${lista}${tocadas.length > 5 ? ` y ${tocadas.length - 5} más` : ''}: un pedido de afuera que cambia un workflow o una constancia no se encola ni se mergea, ni con firma (en su CI corre su propio workflow). Se reabre en una rama del repo, con sus commits, y la firma del dueño va ahí`;
 }
 
 /** El renglón que ve el dueño: el autor, el número, el título y cuántos archivos toca. */
@@ -310,7 +351,12 @@ function decidir(comando, { cwd, home, env = process.env, arnes, run } = {}) {
     }
     const d = datosDelPedido(p, { cwd: desde, env, run });
     if (d.error) return { frena: d.error };
-    if (!eq.cuentas.includes(cuentaComparable(d.autor))) firmas.push(detalleDe(d));
+    if (eq.cuentas.includes(cuentaComparable(d.autor))) continue;
+    const lugares = lugaresCuidados(arnes);
+    if (lugares.error) return { frena: `${lugares.error}: no sé si el pedido de afuera toca un workflow o una constancia` };
+    const toca = tocaLoCuidado(d, lugares);
+    if (toca) return { frena: toca };
+    firmas.push(detalleDe(d));
   }
   return firmas.length ? { firmas } : null;
 }
