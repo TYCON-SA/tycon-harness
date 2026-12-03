@@ -64,7 +64,8 @@ Se pega en la terminal, sin eco. También vale la variable `TYCON_CLICKUP_TOKEN`
 
 - **Al crear la historia**: crea la tarea en la lista de su tipo, con la descripción y los criterios, las etiquetas y
   el tiempo estimado. La descripción y los criterios que llegan en HTML se pasan a markdown, porque ClickUp no dibuja
-  HTML; lo que ya viene en markdown llega igual. Si la historia tiene épico, la enlaza con la tarea del épico; si el
+  HTML; lo que ya viene en markdown llega igual, salvo que traiga alguna de las etiquetas que se convierten (un `<br>`
+  en una tabla, un `<p>` en un bloque de código): entonces se convierte entero. Si la historia tiene épico, la enlaza con la tarea del épico; si el
   épico no existe o el enlace falla, la tarea igual queda creada y el aviso lo dice (reintentar la duplicaría). Un
   número de épica que `epic_links` no traduce no se busca en ClickUp: la tarea queda suelta y el aviso dice que hay que
   sumarla a `epic_links` de `.tycon/work-items.yaml`.

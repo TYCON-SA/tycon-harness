@@ -64,7 +64,8 @@ operation answers "no credential" with that command, without calling ClickUp.
 
 - **When the story is created**: it creates the task in the list of its type, with the description and the criteria,
   the tags and the time estimate. A description and criteria that arrive in HTML are turned into markdown, because
-  ClickUp does not render HTML; text already in markdown arrives unchanged. If the story has an epic, it links it to the
+  ClickUp does not render HTML; text already in markdown arrives unchanged, unless it carries one of the converted tags
+  (a `<br>` in a table, a `<p>` in a code block): then all of it is converted. If the story has an epic, it links it to the
   epic's task; if the epic does not exist or the link fails, the task is still created and the warning says so
   (retrying would duplicate it). An epic number that `epic_links` does not translate is not looked up in ClickUp: the
   task stays unlinked and the warning says to add it to `epic_links` in `.tycon/work-items.yaml`.

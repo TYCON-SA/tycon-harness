@@ -498,7 +498,7 @@ test('T26 ClickUp_RespuestaCortada_NoSeSabeSiSeHizo @story-1.9 @ac-1 — una cre
   assert.doesNotMatch(sinServidor.detail, /a medias|no sé si/, sinServidor.detail);
 });
 
-// ── historia 1.10: la descripción en markdown y la épica sin mapeo ──
+// ── la descripción en markdown y la épica sin mapeo (historia 1.11, criterio 6) ──
 const DESC_HTML = '<h2>Contexto</h2><p>Hola <strong>mundo</strong> y <b>negrita</b>, <em>énfasis</em> e <i>itálica</i>.</p>'
   + '<p>línea uno<br>línea dos<br/>línea tres</p><ul>\n  <li>uno</li>\n  <li>dos</li>\n</ul>'
   + '<p>Ver <a href="https://ejemplo.com/a?b=1&amp;c=2">el enlace</a> y <code>npm test</code>.</p>'
@@ -582,7 +582,7 @@ test('T32 ClickUp_Markdown_ListaAnidadaSinEtiquetas @story-1.11 @ac-1 — una li
   const md = htmlAMarkdown('<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>');
   assert.doesNotMatch(md, LISTADAS, md);
   assert.strictEqual(md, '- a\n  - b\n- c');
-  // dos niveles, con el texto del ítem después de la sublista
+  // dos niveles: la sublista de la sublista va sangrada con el ancho de su marcador
   assert.strictEqual(htmlAMarkdown('<ul><li>a<ul><li>b<ul><li>c</li></ul></li></ul></li><li>d</li></ul>'), '- a\n  - b\n    - c\n- d');
 });
 
