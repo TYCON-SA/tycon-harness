@@ -1183,6 +1183,17 @@ R="${T}/ta429b"; make_base "${R}"; pr "${R}"; printf 'nada\n' > "${R}/docs/permi
 TYCON_FROM_FORK=true run "${R}" "${T}/ta429-limpio.out"
 is "A429 una copia ajena sin constancias ni controles: verde" "0" "${RC}"
 lacks "A429 …sin el motivo de la copia ajena" "${T}/ta429-limpio.out" "${AJENA}"
+# una copia ajena que afloja un control ya firmado en la base (devolverlo a un contenido que el dueño firmó una vez) tampoco
+# entra: en un pedido así ninguna constancia lo cubre. Desde una rama del repo, la de la base sigue valiendo
+R="${T}/ta429c"; carpeta_base "${R}"; H="$(hash_de "${ENTRIES}")"
+lab_git -C "${R}" checkout -q main; mkdir -p "${R}/${CARPETA}"; firma "${ENTRIES}" > "${R}/${CARPETA}${H}.json"; commit "${R}" "la firma ya está en main"
+lab_git -C "${R}" checkout -q pedido; lab_git -C "${R}" merge -q --no-edit main > /dev/null 2>&1
+TYCON_FROM_FORK=true run "${R}" "${T}/ta429-yafirmada.out"
+is "A429 una copia ajena que afloja un control ya firmado en la base: rojo" "1" "${RC}"
+has "A429 …y dice que va por una rama del repo" "${T}/ta429-yafirmada.out" "viene de una copia ajena del repo y afloja un control"
+lacks "A429 …sin el motivo de la delegación" "${T}/ta429-yafirmada.out" "por delegación nueva"
+run "${R}" "${T}/ta429-yafirmada-propia.out"
+is "A429 lo mismo desde una rama del repo: verde con la firma de la base" "0" "${RC}"
 
 # T53 BaseControls_Run_AceptaLaLineaDelegada @story-8.116 @ac-55 · T36 (8.139): la línea delegada vale sólo si ya está en
 # la base; una nueva es rojo, salvo la refirma que el clasificador de la base comprueba
