@@ -302,20 +302,55 @@ test('T7 Noche_SinFuentes_IgualQueHoy @story-1.6 @ac-5', async () => {
   }
 });
 
+/**
+ * Si un cambio a las pruebas de GitHub las DEBILITA: saca más pruebas o más comprobaciones de las que agrega. La
+ * historia 1.6 prometió que las pruebas de GitHub de antes siguen pasando; comparar contra main renglón por renglón
+ * valía mientras se escribía esa historia, y después frenaba cualquier cambio a los nocturnos de GitHub. Cambiar
+ * una comprobación (sacar un renglón y poner otro) no la debilita; sacarla sin poner otra, sí. Tampoco cuenta como
+ * agregada una comprobación comentada ni una que no puede fallar (`assert.ok(true)`), y saltear una prueba
+ * (`skip`, `todo`) la debilita. Límite: juntar dos comprobaciones en un bucle baja la cuenta y frena; ese cambio
+ * se hace aparte de esta guarda.
+ */
+function debilitaLasPruebas(diff) {
+  const renglones = diff.split('\n').filter((l) => /^[+-](?![+-])/.test(l));
+  const vacia = (l) => /^[+-]\s*\/\//.test(l) || /\bassert(\.ok)?\(\s*(true|1|!0)\s*[,)]/.test(l);
+  const cuenta = (signo, re) => renglones.filter((l) => l.startsWith(signo) && re.test(l) && !(signo === '+' && vacia(l))).length;
+  const motivos = [];
+  for (const [que, re] of [['pruebas', /\btest\(/], ['comprobaciones', /\bassert(\.|\()/]]) {
+    const fuera = cuenta('-', re); const dentro = cuenta('+', re);
+    if (fuera > dentro) motivos.push(`saca ${fuera} renglón(es) con ${que} y agrega ${dentro}`);
+  }
+  const salteadas = renglones.filter((l) => l.startsWith('+') && !/^\+\s*\/\//.test(l) && /\b(test|it|describe)\.(skip|todo)\(|[{,]\s*(skip|todo)\s*:\s*(true|['"`])/.test(l));
+  if (salteadas.length) motivos.push(`saltea ${salteadas.length} prueba(s)`);
+  return motivos;
+}
+
+test('T8b Github_LaGuardaFrenaSoloLoQueDebilita (A422)', () => {
+  assert.deepStrictEqual(debilitaLasPruebas(''), [], 'sin cambios');
+  assert.deepStrictEqual(debilitaLasPruebas("-  assert.match(a, /x/);\n+  assert.match(a, /x --y/);"), [], 'cambiar una comprobación');
+  assert.deepStrictEqual(debilitaLasPruebas("+test('T99 nueva', () => {\n+  assert.ok(1);"), [], 'agregar');
+  assert.strictEqual(debilitaLasPruebas("-  assert.ok(x, 'algo');").length, 1, 'sacar una comprobación');
+  assert.strictEqual(debilitaLasPruebas("-test('T3 vieja', () => {\n-  assert.ok(1);").length, 2, 'sacar una prueba');
+  assert.deepStrictEqual(debilitaLasPruebas('--- a/x\n+++ b/x'), [], 'los encabezados del diff no cuentan');
+  assert.strictEqual(debilitaLasPruebas("-  assert.match(a, /x/);\n+  // assert.match(a, /x/);").length, 1, 'comentar una comprobación');
+  assert.strictEqual(debilitaLasPruebas("-  assert.match(a, /x/);\n+  assert.ok(true);").length, 1, 'cambiarla por una que no puede fallar');
+  assert.ok(debilitaLasPruebas("-test('T3 x', () => {\n+test.skip('T3 x', () => {").some((m) => /saltea/.test(m)), 'saltear una prueba');
+  assert.strictEqual(debilitaLasPruebas("+test('T3 x', { skip: true }, () => {").length, 1, 'saltearla con la opción');
+});
+
 test('T8 Github_PruebasDeHoyPasan @story-1.6 @ac-5', (t) => {
   const a = spawnSync(process.execPath, ['--test', path.join(ROOT, 'scripts', 'tests', 'operations-github-workflows.test.js')], { encoding: 'utf8', cwd: ROOT });
   assert.strictEqual(a.status, 0, a.stdout.slice(-3000));
   const b = spawnSync('bash', [path.join(ROOT, 'scripts', 'tests', 'open-pr-per-finding-github.test.sh')], { encoding: 'utf8', cwd: ROOT });
   assert.strictEqual(b.status, 0, (b.stdout + b.stderr).slice(-3000));
-  // sin cambiar una línea respecto de main, salvo la lista de secretos permitidos, que suma HARNESS_SOURCE_CREDENTIALS
-  // (un secreto nuevo se autoriza a la vista, en la lista, nunca en silencio)
+  // sin debilitarlas respecto de main (debilitaLasPruebas), y la prueba de bash sin cambios
   const base = baseDelDiff();
   // sin base, la comparación con main no se hizo: no medido, nunca verde
   if (!base) t.skip('no medido: no hay base para comparar con main (ni TYCON_DIFF_BASE, ni rama de arriba, ni origin/main, ni main)');
   else {
     const d = spawnSync('git', ['diff', '-U0', base, '--', 'scripts/tests/operations-github-workflows.test.js', 'scripts/tests/open-pr-per-finding-github.test.sh'], { cwd: ROOT, encoding: 'utf8' });
-    const cambiadas = d.stdout.split('\n').filter((l) => /^[+-](?![+-])/.test(l));
-    assert.ok(cambiadas.length <= 4 && cambiadas.filter((l) => l.startsWith('+')).every((l) => l.includes('HARNESS_SOURCE_CREDENTIALS')), `sólo la lista de secretos:\n${cambiadas.join('\n')}`);
+    assert.strictEqual(d.status, 0, d.stderr);
+    assert.deepStrictEqual(debilitaLasPruebas(d.stdout), [], `las pruebas de GitHub quedan más débiles que en main:\n${d.stdout.slice(0, 3000)}`);
     assert.ok(!d.stdout.includes('open-pr-per-finding-github.test.sh'), 'la prueba de bash no cambia');
   }
 });
