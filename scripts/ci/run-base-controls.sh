@@ -41,6 +41,9 @@
 #   · borrar o cambiar una constancia del dueño que el ancestro tiene (un archivo de una carpeta de constancias, o un
 #     renglón de un registro .jsonl) pide la constancia del dueño, como una regla con «sign_on_change»: se compara lo que
 #     guarda git, así que mudarla tal cual no cuenta y sumar renglones al final tampoco;
+#   · un pedido de una copia ajena del repo (un fork; la CI lo marca con TYCON_FROM_FORK=true) que trae constancias
+#     nuevas → rojo: se escribieron en la máquina de otra persona y no hay llave que diga quién las aprobó. Sólo valen las
+#     que ya están en la base; la firma del dueño va por una rama del repo, con los commits del pedido;
 #   · el pedido frena → rojo, como siempre.
 # Cada cambio queda listado archivo por archivo: lo que se suma (+), lo que se saca (-) y lo que cambia (~).
 #
@@ -150,6 +153,8 @@ const trimNl = (s) => s.replace(/\n+$/, '');
 // pregunta cada vez. Un error de git no se recuerda. TYCON_GIT_MEMO=0 lo apaga.
 const RECUERDO = new Map();
 const EXISTEN = new Set();
+// la CI marca un pedido que viene de una copia ajena del repo (un fork): `true` o `1`
+const deCopiaAjena = /^(true|1)$/.test(String(process.env.TYCON_FROM_FORK || ''));
 const fija = (rev) => process.env.TYCON_GIT_MEMO !== '0' && /^[0-9a-f]{40}$/.test(String(rev));
 function recordado(root, rev, args, leer) {
   if (!fija(rev)) return leer(git(root, args, { allowFail: true }));
@@ -1156,12 +1161,25 @@ function cmdRun() {
       return !!c && c.clase === REFRESH && c.refirma_de === x.refirma_de;
     };
     const unproven = approvals.filter((x) => x.via === 'delegacion' && !(inBase && inBase.has(x.hash)) && !refreshHolds(x));
+    // un pedido de una copia ajena del repo (un fork; lo marca la CI con TYCON_FROM_FORK): su constancia se escribió en
+    // la máquina de otra persona, con su freno o sin ninguno, y no hay llave que diga quién la aprobó. Sólo valen las que ya
+    // están en la base; una nueva no firma nada y es rojo: la firma del dueño va por una rama del repo
+    if (deCopiaAjena) {
+      // todas las que no están en la base, también las por delegación (su motivo de siempre no sale en un pedido así)
+      const ajenas = approvals.filter((x) => !(inBase && inBase.has(x.hash)));
+      unproven.push(...ajenas.filter((x) => !unproven.includes(x)));
+      if (ajenas.length) reasons.push(`el pedido viene de una copia ajena del repo y trae constancias nuevas: no cuentan, porque se escribieron en la máquina de otra persona (${ajenas.map((x) => short(x.hash)).join(', ')}). La firma del dueño va por una rama del repo: se reabre el pedido con sus commits y la constancia se firma ahí`);
+    }
     if (unproven.length && !inBase) reasons.push(`no pude leer las constancias de la base ${short(a.base)}: una aprobación por delegación no se da por buena sin compararla (${unproven.map((x) => short(x.hash)).join(', ')})`);
-    else if (unproven.length) reasons.push(`una aprobación por delegación nueva ya no vale: el dueño la firma en la ventana o en su terminal (${unproven.map((x) => short(x.hash)).join(', ')})`);
+    else if (unproven.length && !deCopiaAjena) reasons.push(`una aprobación por delegación nueva ya no vale: el dueño la firma en la ventana o en su terminal (${unproven.map((x) => short(x.hash)).join(', ')})`);
     let approved = false;
     let refreshedOf = null;
     const mustSign = a.changed.filter((p) => a.signOnChange.has(p));
-    if ((baseRed || mustSign.length) && !prRed && a.desparejos.length) {
+    if ((baseRed || mustSign.length) && !prRed && deCopiaAjena && a.changed.length) {
+      // una copia ajena que afloja un control no entra con ninguna constancia, tampoco con una que ya está en la base (un
+      // control devuelto a un contenido que el dueño firmó una vez saldría aprobado): se mezcla por una rama del repo
+      reasons.push(`el pedido viene de una copia ajena del repo y afloja un control (${a.changed.join(', ')}): ninguna constancia lo cubre en un pedido así. Se reabre en una rama del repo, con sus commits, y la firma del dueño va ahí`);
+    } else if ((baseRed || mustSign.length) && !prRed && a.desparejos.length) {
       reasons.push(DESPAREJOS(a.desparejos));
     } else if ((baseRed || mustSign.length) && !prRed) {
       if (a.changed.length) {

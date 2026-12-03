@@ -76,7 +76,7 @@ function proyectosDe(repos) {
     if (typeof r.ado !== 'string' || !r.ado.includes('/')) continue;
     // el proyecto va codificado en la lista («Beta%20Dos/Back»): se decodifica, así no se consulta dos veces el mismo
     const crudo = r.ado.split('/')[0];
-    let nombre = crudo; try { nombre = decodeURIComponent(crudo); } catch (_) { nombre = crudo; }
+    let nombre; try { nombre = decodeURIComponent(crudo); } catch (_) { nombre = crudo; }
     s.add(nombre.trim());
   }
   return [...s].filter(Boolean).sort();
