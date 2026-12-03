@@ -269,7 +269,7 @@ function datosDelPedido(p, { cwd, env = process.env, run = spawnSync } = {}) {
   if (p.id) {
     args = ['api', 'graphql', '-f', 'query=query($id:ID!){node(id:$id){... on PullRequest{number title changedFiles author{__typename login} repository{nameWithOwner}}}}', '-f', `id=${p.id}`];
   } else {
-    args = ['pr', 'view', String(p.numero), '--json', 'number,title,changedFiles,author', ...(p.repo ? ['-R', p.repo] : [])];
+    args = ['pr', 'view', String(p.numero), '--json', 'number,title,changedFiles,author,url', ...(p.repo ? ['-R', p.repo] : [])];
   }
   const r = run('gh', args, { ...opciones, windowsHide: true });
   if (r.error || r.status !== 0) {
@@ -282,7 +282,9 @@ function datosDelPedido(p, { cwd, env = process.env, run = spawnSync } = {}) {
   if (!d || !Number.isInteger(d.number) || !d.author || typeof d.author.login !== 'string') return { error: 'GitHub no dijo de quién es el pedido' };
   // `gh pr view` nombra a un bot `app/<nombre>`; GraphQL lo dice por su tipo
   const autor = d.author.__typename === 'Bot' && !d.author.login.startsWith('app/') ? `app/${d.author.login}` : d.author.login;
-  return { autor, numero: d.number, titulo: String(d.title || ''), archivos: Number.isInteger(d.changedFiles) ? d.changedFiles : null, repo: p.repo || (d.repository && d.repository.nameWithOwner) || null };
+  // sin repo nombrado, el de la dirección del pedido: el mismo que mira la lista de archivos
+  const deLaDireccion = typeof d.url === 'string' ? (/^https?:\/\/[^/]+\/([^/\s]+\/[^/\s]+)\/pull\/\d+\/?$/.exec(d.url) || [])[1] || null : null;
+  return { autor, numero: d.number, titulo: String(d.title || ''), archivos: Number.isInteger(d.changedFiles) ? d.changedFiles : null, repo: p.repo || (d.repository && d.repository.nameWithOwner) || deLaDireccion };
 }
 
 /**
@@ -292,7 +294,7 @@ function datosDelPedido(p, { cwd, env = process.env, run = spawnSync } = {}) {
  */
 function archivosDelPedido(d, { cwd, env = process.env, run = spawnSync } = {}) {
   if (d.repo && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(d.repo)) return { error: 'el repo del pedido no tiene forma de repo' };
-  const destino = `repos/${d.repo || '{owner}/{repo}'}/pulls/${d.numero}/files`;
+  const destino = `repos/${d.repo || '{owner}/{repo}'}/pulls/${d.numero}/files?per_page=100`;
   const opciones = { cwd, encoding: 'utf8', timeout: TIEMPO_GH_MS, windowsHide: true, maxBuffer: 16 * 1024 * 1024, env: { ...env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } };
   const r = run('gh', ['api', '--paginate', destino, '--jq', '.[] | [.filename, (.previous_filename // "")] | @tsv'], opciones);
   if (r.error || r.status !== 0) return { error: 'no pude leer la lista de archivos del pedido' };

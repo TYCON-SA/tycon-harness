@@ -48,13 +48,13 @@ if [ "$1" = "pr" ] && [ "$2" = "view" ]; then dato "$3"; exit $?; fi
 # la lista de archivos de la API, con el nombre de antes (un renglón por archivo: ruta y, si se movió, la de antes)
 if [ "$1" = "api" ] && [ "$2" = "--paginate" ]; then
   case "$3" in
-    */pulls/1304/files) printf 'scripts/tests/a.test.js\t\ndocs/a.md\t\nscripts/lib/a.js\t\n' ;;
-    */pulls/1305/files) printf 'docs/b.md\t\n%sci.yml\t\n' "\${WF_DIR}" ;;
-    */pulls/1306/files) printf 'scripts/lib/c.js\t\n%sabc.json\t\n' "\${CC_DIR}" ;;
-    */pulls/1307/files) printf 'docs/d.md\t\n' ;;
-    */pulls/1308/files) printf 'docs/x.yml\t%sx.yml\n' "\${WF_DIR}" ;;
-    */pulls/77/files) printf 'docs/e.md\t\n' ;;
-    */pulls/55/files|*/pulls/56/files) printf 'package.json\t\n' ;;
+    */pulls/1304/files?per_page=100) printf 'scripts/tests/a.test.js\t\ndocs/a.md\t\nscripts/lib/a.js\t\n' ;;
+    */pulls/1305/files?per_page=100) printf 'docs/b.md\t\n%sci.yml\t\n' "\${WF_DIR}" ;;
+    */pulls/1306/files?per_page=100) printf 'scripts/lib/c.js\t\n%sabc.json\t\n' "\${CC_DIR}" ;;
+    */pulls/1307/files?per_page=100) printf 'docs/d.md\t\n' ;;
+    */pulls/1308/files?per_page=100) printf 'docs/x.yml\t%sx.yml\n' "\${WF_DIR}" ;;
+    */pulls/77/files?per_page=100) printf 'docs/e.md\t\n' ;;
+    */pulls/55/files?per_page=100|*/pulls/56/files?per_page=100) printf 'package.json\t\n' ;;
     *) echo "no encontré el pedido" >&2; exit 1 ;;
   esac
   exit 0
