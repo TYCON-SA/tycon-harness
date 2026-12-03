@@ -37,6 +37,7 @@ dato() {
     1305) printf '%s' '{"number":1305,"title":"Cambia la CI","changedFiles":2,"files":[{"path":"docs/b.md"},{"path":"'"\${WF_DIR}"'ci.yml"}],"author":{"login":"colaborador-externo","__typename":"User"},"repository":{"nameWithOwner":"acme/arnes"}}' ;;
     1306) printf '%s' '{"number":1306,"title":"Trae su firma","changedFiles":2,"files":[{"path":"scripts/lib/c.js"},{"path":"'"\${CC_DIR}"'abc.json"}],"author":{"login":"colaborador-externo","__typename":"User"},"repository":{"nameWithOwner":"acme/arnes"}}' ;;
     1307) printf '%s' '{"number":1307,"title":"Muchos archivos","changedFiles":150,"files":[{"path":"docs/d.md"}],"author":{"login":"colaborador-externo","__typename":"User"},"repository":{"nameWithOwner":"acme/arnes"}}' ;;
+    1308) printf '%s' '{"number":1308,"title":"Ordena\\u001b[2Jcarpetas","changedFiles":1,"author":{"login":"colaborador-externo","__typename":"User"},"repository":{"nameWithOwner":"acme/arnes"}}' ;;
     77|PR_equipo) printf '%s' '{"number":77,"title":"Arreglo del equipo","changedFiles":1,"files":[{"path":"docs/e.md"}],"author":{"login":"equipo-uno","__typename":"User"},"repository":{"nameWithOwner":"acme/arnes"}}' ;;
     55) printf '%s' '{"number":55,"title":"Sube una dependencia","changedFiles":1,"files":[{"path":"package.json"}],"author":{"login":"app/robot-de-afuera"}}' ;;
     56) printf '%s' '{"number":56,"title":"Sube otra dependencia","changedFiles":1,"files":[{"path":"package.json"}],"author":{"login":"app/robot-del-equipo"}}' ;;
@@ -44,6 +45,20 @@ dato() {
   esac
 }
 if [ "$1" = "pr" ] && [ "$2" = "view" ]; then dato "$3"; exit $?; fi
+# la lista de archivos de la API, con el nombre de antes (un renglón por archivo: ruta y, si se movió, la de antes)
+if [ "$1" = "api" ] && [ "$2" = "--paginate" ]; then
+  case "$3" in
+    */pulls/1304/files) printf 'scripts/tests/a.test.js\t\ndocs/a.md\t\nscripts/lib/a.js\t\n' ;;
+    */pulls/1305/files) printf 'docs/b.md\t\n%sci.yml\t\n' "\${WF_DIR}" ;;
+    */pulls/1306/files) printf 'scripts/lib/c.js\t\n%sabc.json\t\n' "\${CC_DIR}" ;;
+    */pulls/1307/files) printf 'docs/d.md\t\n' ;;
+    */pulls/1308/files) printf 'docs/x.yml\t%sx.yml\n' "\${WF_DIR}" ;;
+    */pulls/77/files) printf 'docs/e.md\t\n' ;;
+    */pulls/55/files|*/pulls/56/files) printf 'package.json\t\n' ;;
+    *) echo "no encontré el pedido" >&2; exit 1 ;;
+  esac
+  exit 0
+fi
 # la cuenta con que está autenticado: GH_FALSO_YO (sin valor, equipo-uno); con GH_FALSO_SIN_YO=1 no se puede leer
 if [ "$1" = "api" ] && [ "$2" = "user" ]; then
   if [ "\${GH_FALSO_SIN_YO:-}" = "1" ]; then echo "HTTP 401: Bad credentials" >&2; exit 1; fi
@@ -463,6 +478,12 @@ test('A439 Decidir_DeAfueraConWorkflowOConstancia_FrenaSinVentana', (t) => {
   const muchos = decidir(t, 'gh pr merge 1307 -R acme/arnes --merge', { gh, tree });
   assert.ok(muchos && muchos.frena, JSON.stringify(muchos));
   assert.match(muchos.frena, /no pude ver todos sus archivos/);
+  assert.match(muchos.frena, /rama del repo/, 'y dice el camino');
+  // un workflow que sale de su carpeta: la API da el nombre de antes, y cuenta
+  const movido = decidir(t, 'gh pr merge 1308 -R acme/arnes --merge', { gh, tree });
+  assert.ok(movido && movido.frena, JSON.stringify(movido));
+  assert.match(movido.frena, /x\.yml/);
+  assert.ok(!/\u001b/.test(movido.frena), 'el título sale sin caracteres de control');
   // el de afuera sin workflows ni constancias sigue pidiendo la firma; el del equipo, nada
   assert.ok(decidir(t, 'gh pr merge 1304 -R acme/arnes --merge', { gh, tree }).firmas);
   assert.strictEqual(decidir(t, 'gh pr merge 77 -R acme/arnes --merge', { gh, tree }), null);

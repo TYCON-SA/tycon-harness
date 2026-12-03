@@ -267,9 +267,9 @@ function datosDelPedido(p, { cwd, env = process.env, run = spawnSync } = {}) {
   const opciones = { cwd, encoding: 'utf8', timeout: TIEMPO_GH_MS, windowsHide: true, env: { ...env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } };
   let args;
   if (p.id) {
-    args = ['api', 'graphql', '-f', 'query=query($id:ID!){node(id:$id){... on PullRequest{number title changedFiles files(first:100){nodes{path}} author{__typename login} repository{nameWithOwner}}}}', '-f', `id=${p.id}`];
+    args = ['api', 'graphql', '-f', 'query=query($id:ID!){node(id:$id){... on PullRequest{number title changedFiles author{__typename login} repository{nameWithOwner}}}}', '-f', `id=${p.id}`];
   } else {
-    args = ['pr', 'view', String(p.numero), '--json', 'number,title,changedFiles,files,author', ...(p.repo ? ['-R', p.repo] : [])];
+    args = ['pr', 'view', String(p.numero), '--json', 'number,title,changedFiles,author', ...(p.repo ? ['-R', p.repo] : [])];
   }
   const r = run('gh', args, { ...opciones, windowsHide: true });
   if (r.error || r.status !== 0) {
@@ -282,10 +282,28 @@ function datosDelPedido(p, { cwd, env = process.env, run = spawnSync } = {}) {
   if (!d || !Number.isInteger(d.number) || !d.author || typeof d.author.login !== 'string') return { error: 'GitHub no dijo de quién es el pedido' };
   // `gh pr view` nombra a un bot `app/<nombre>`; GraphQL lo dice por su tipo
   const autor = d.author.__typename === 'Bot' && !d.author.login.startsWith('app/') ? `app/${d.author.login}` : d.author.login;
-  // los archivos: la vista del pedido los da en una lista; GraphQL, en `nodes`. Sin la lista, null (no se sabe qué toca)
-  const lista = Array.isArray(d.files) ? d.files : d.files && Array.isArray(d.files.nodes) ? d.files.nodes : null;
-  const rutas = lista ? lista.map((f) => (f && typeof f.path === 'string' ? f.path : null)).filter((x) => x !== null) : null;
-  return { autor, numero: d.number, titulo: String(d.title || ''), archivos: Number.isInteger(d.changedFiles) ? d.changedFiles : null, rutas, repo: p.repo || (d.repository && d.repository.nameWithOwner) || null };
+  return { autor, numero: d.number, titulo: String(d.title || ''), archivos: Number.isInteger(d.changedFiles) ? d.changedFiles : null, repo: p.repo || (d.repository && d.repository.nameWithOwner) || null };
+}
+
+/**
+ * Los archivos del pedido, de todas las páginas de la lista de la API, con el nombre de antes de un archivo movido (así
+ * se ve un workflow o una constancia que sale de su carpeta): `{ rutas, cuenta }` o `{ error }`. Sin repo nombrado, la API
+ * lo toma de la carpeta donde corre el merge.
+ */
+function archivosDelPedido(d, { cwd, env = process.env, run = spawnSync } = {}) {
+  if (d.repo && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(d.repo)) return { error: 'el repo del pedido no tiene forma de repo' };
+  const destino = `repos/${d.repo || '{owner}/{repo}'}/pulls/${d.numero}/files`;
+  const opciones = { cwd, encoding: 'utf8', timeout: TIEMPO_GH_MS, windowsHide: true, maxBuffer: 16 * 1024 * 1024, env: { ...env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } };
+  const r = run('gh', ['api', '--paginate', destino, '--jq', '.[] | [.filename, (.previous_filename // "")] | @tsv'], opciones);
+  if (r.error || r.status !== 0) return { error: 'no pude leer la lista de archivos del pedido' };
+  const rutas = [];
+  let cuenta = 0;
+  for (const linea of String(r.stdout || '').split('\n')) {
+    if (!linea.trim()) continue;
+    cuenta += 1;
+    for (const x of linea.split('\t')) if (x) rutas.push(x);
+  }
+  return { rutas, cuenta };
 }
 
 /**
@@ -309,20 +327,25 @@ function lugaresCuidados(arnes) {
   return { prefijos: [...prefijos], exactos: [...exactos] };
 }
 
-/** El motivo para frenar un pedido de afuera por lo que toca, o null. */
-function tocaLoCuidado(d, lugares) {
-  if (!d.rutas || d.archivos === null || d.rutas.length < d.archivos) {
-    return `${detalleDe(d)}: no pude ver todos sus archivos, y un pedido de afuera que toca un workflow o una constancia no se encola`;
+const CAMINO = 'Se reabre en una rama del repo, con sus commits, y la firma del dueño va ahí';
+
+/** El motivo para frenar un pedido de afuera por lo que toca (`a`: lo que devolvió archivosDelPedido), o null. */
+function tocaLoCuidado(d, a, lugares) {
+  if (a.error) return `${detalleDe(d)}: ${a.error}, y un pedido de afuera que toca un workflow o una constancia no se encola. ${CAMINO}, o volvé a probar`;
+  if (d.archivos === null || a.cuenta < d.archivos) {
+    return `${detalleDe(d)}: no pude ver todos sus archivos, y un pedido de afuera que toca un workflow o una constancia no se encola. ${CAMINO}`;
   }
-  const tocadas = d.rutas.filter((r) => lugares.exactos.includes(r) || lugares.prefijos.some((p) => r.startsWith(p)));
+  // la carpeta misma, sin la barra (un archivo o un enlace en su lugar), también cuenta
+  const tocadas = a.rutas.filter((r) => lugares.exactos.includes(r) || lugares.prefijos.some((p) => r.startsWith(p) || r === p.slice(0, -1)));
   if (!tocadas.length) return null;
-  const lista = tocadas.slice(0, 5).map((r) => r.replace(/[^\w./@-]/g, '?')).join(', ');
-  return `${detalleDe(d)}, toca ${lista}${tocadas.length > 5 ? ` y ${tocadas.length - 5} más` : ''}: un pedido de afuera que cambia un workflow o una constancia no se encola ni se mergea, ni con firma (en su CI corre su propio workflow). Se reabre en una rama del repo, con sus commits, y la firma del dueño va ahí`;
+  const lista = tocadas.slice(0, 5).map((r) => r.replace(/[^\w./@-]/g, '?').slice(0, 120)).join(', ');
+  return `${detalleDe(d)}, toca ${lista}${tocadas.length > 5 ? ` y ${tocadas.length - 5} más` : ''}: un pedido de afuera que cambia un workflow o una constancia no se encola ni se mergea, ni con firma (en su CI corre su propio workflow). ${CAMINO}`;
 }
 
 /** El renglón que ve el dueño: el autor, el número, el título y cuántos archivos toca. */
 function detalleDe(d) {
-  const titulo = d.titulo.replace(/\s+/g, ' ').trim().slice(0, 120);
+  // el título lo escribe quien abrió el pedido: sin caracteres de control (un ESC movería la terminal)
+  const titulo = d.titulo.replace(/[\u0000-\u001f\u007f-\u009f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120);
   return `el pedido ${d.repo ? `${d.repo}#` : '#'}${d.numero} de ${d.autor}, que no es del equipo: «${titulo}», ${d.archivos === null ? 'archivos sin contar' : `${d.archivos} archivo${d.archivos === 1 ? '' : 's'}`}`;
 }
 
@@ -354,14 +377,14 @@ function decidir(comando, { cwd, home, env = process.env, arnes, run } = {}) {
     if (eq.cuentas.includes(cuentaComparable(d.autor))) continue;
     const lugares = lugaresCuidados(arnes);
     if (lugares.error) return { frena: `${lugares.error}: no sé si el pedido de afuera toca un workflow o una constancia` };
-    const toca = tocaLoCuidado(d, lugares);
+    const toca = tocaLoCuidado(d, archivosDelPedido(d, { cwd: desde, env, run }), lugares);
     if (toca) return { frena: toca };
     firmas.push(detalleDe(d));
   }
   return firmas.length ? { firmas } : null;
 }
 
-module.exports = { FIRMA, leer, aLaVista, cuentaComparable, cuentasDelEquipo, datosDelPedido, detalleDe, decidir };
+module.exports = { FIRMA, leer, aLaVista, cuentaComparable, cuentasDelEquipo, datosDelPedido, archivosDelPedido, detalleDe, decidir };
 
 if (require.main === module) {
   const fs = require('fs');
