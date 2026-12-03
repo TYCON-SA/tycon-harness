@@ -1162,11 +1162,51 @@ is "T24 el inventario real: las carpetas primero, los jsonl viejos después" '["
   "$(node -e 'console.log(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).approvals))' "${ROOT}/scripts/ci/controls-from-base.json")"
 grep -qF '".github/control-changes/**"' "${ROOT}/scripts/publishing/allowlist.json" && ok "T24 la carpeta de firmas del público se publica" || no "T24 allowlist.json no publica .github/control-changes/**"
 
+# A429 BaseControls_CopiaAjena_LaConstanciaDelPedidoNoCuenta: en un pedido que viene de una copia ajena del repo (un fork),
+# la constancia que trae el propio pedido se escribió en la máquina de otra persona, con su freno o sin ninguno: no firma
+# nada, aunque su hash y sus blobs cuadren. La firma del dueño va por una rama del repo. Lo que ya estaba en la base sí vale.
+# 🔴 Falla con: una revisión que acepta la constancia que trae un pedido de una copia ajena, que no lo dice, o que pone rojo
+#    un pedido de una copia ajena que no trae constancias ni afloja nada.
+AJENA='el pedido viene de una copia ajena del repo y trae constancias nuevas'
+R="${T}/ta429"; carpeta_base "${R}"; H="$(hash_de "${ENTRIES}")"
+mkdir -p "${R}/${CARPETA}"; firma "${ENTRIES}" > "${R}/${CARPETA}${H}.json"; commit "${R}" "constancia escrita en otra máquina"
+TYCON_FROM_FORK=true run "${R}" "${T}/ta429-ajena.out"
+is "A429 una copia ajena con su propia constancia: rojo" "1" "${RC}"
+has "A429 …y dice por qué no cuenta" "${T}/ta429-ajena.out" "${AJENA}"
+lacks "A429 …sin darla por aprobada" "${T}/ta429-ajena.out" "cambio de control aprobado"
+run "${R}" "${T}/ta429-propia.out"
+is "A429 la misma constancia en una rama del repo: verde (como siempre)" "0" "${RC}"
+TYCON_FROM_FORK=false run "${R}" "${T}/ta429-false.out"
+is "A429 con la marca en false, como una rama del repo" "0" "${RC}"
+# una copia ajena sin constancias y sin aflojar nada pasa como cualquiera
+R="${T}/ta429b"; make_base "${R}"; pr "${R}"; printf 'nada\n' > "${R}/docs/permitido.txt"; commit "${R}" "un cambio que no toca controles"
+TYCON_FROM_FORK=true run "${R}" "${T}/ta429-limpio.out"
+is "A429 una copia ajena sin constancias ni controles: verde" "0" "${RC}"
+lacks "A429 …sin el motivo de la copia ajena" "${T}/ta429-limpio.out" "${AJENA}"
+# una copia ajena que afloja un control ya firmado en la base (devolverlo a un contenido que el dueño firmó una vez) tampoco
+# entra: en un pedido así ninguna constancia lo cubre. Desde una rama del repo, la de la base sigue valiendo
+R="${T}/ta429c"; carpeta_base "${R}"; H="$(hash_de "${ENTRIES}")"
+lab_git -C "${R}" checkout -q main; mkdir -p "${R}/${CARPETA}"; firma "${ENTRIES}" > "${R}/${CARPETA}${H}.json"; commit "${R}" "la firma ya está en main"
+lab_git -C "${R}" checkout -q pedido; lab_git -C "${R}" merge -q --no-edit main > /dev/null 2>&1
+TYCON_FROM_FORK=true run "${R}" "${T}/ta429-yafirmada.out"
+is "A429 una copia ajena que afloja un control ya firmado en la base: rojo" "1" "${RC}"
+has "A429 …y dice que va por una rama del repo" "${T}/ta429-yafirmada.out" "viene de una copia ajena del repo y afloja un control"
+lacks "A429 …sin el motivo de la delegación" "${T}/ta429-yafirmada.out" "por delegación nueva"
+run "${R}" "${T}/ta429-yafirmada-propia.out"
+is "A429 lo mismo desde una rama del repo: verde con la firma de la base" "0" "${RC}"
+
 # T53 BaseControls_Run_AceptaLaLineaDelegada @story-8.116 @ac-55 · T36 (8.139): la línea delegada vale sólo si ya está en
 # la base; una nueva es rojo, salvo la refirma que el clasificador de la base comprueba
 # 🔴 Falla con: una revisión que acepta una línea delegada nueva, o que no acepta la que ya estaba en la base.
 # firma_delegada '<entradas json>' '<campos que se sacan, separados por coma>'
 firma_delegada() { node -e 'const l=JSON.parse(process.argv[1]);Object.assign(l,{via:"delegacion",delegated_by:"dueño",signed_by_session:"sesion-designada",quote:"Firmá el cambio, lo leí",quote_at:"2026-10-25T12:00:10.000Z",maquina:"a1b2c3d4e5f60718"});for(const k of process.argv[2].split(",").filter(Boolean))delete l[k];console.log(JSON.stringify(l))' "$(firma "$1")" "$2"; }
+# una constancia por delegación nueva en una copia ajena que no afloja nada: rojo igual (si no, entraría a main y pasaría a
+# valer como «de la base»)
+R="${T}/ta429d"; make_base "${R}"; pr "${R}"; printf 'nada\n' > "${R}/docs/permitido.txt"; mkdir -p "${R}/.tycon"
+firma_delegada '[{"path":"scripts/ci/toy-rules.json","blob":"0000000000000000000000000000000000000000"}]' "" > "${R}/.tycon/control-changes.jsonl"; commit "${R}" "una delegada colada"
+TYCON_FROM_FORK=true run "${R}" "${T}/ta429-delegada.out"
+is "A429 una delegada nueva en una copia ajena que no afloja nada: rojo" "1" "${RC}"
+has "A429 …con el motivo de la copia ajena" "${T}/ta429-delegada.out" "${AJENA}"
 NUEVA='una aprobación por delegación nueva ya no vale: el dueño la firma en la ventana o en su terminal'
 # T36 BaseControls_DelegacionNueva_Rojo @story-8.139 @ac-36
 R="${T}/t53"; carpeta_base "${R}"; H="$(hash_de "${ENTRIES}")"

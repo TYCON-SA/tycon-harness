@@ -981,14 +981,16 @@ else
     r { exit }' "${CI_YML}" > "${T}/wf-step.sh"
   grep -q 'public-ci' "${T}/wf-step.sh" || no "T1 no encuentro el bloque run del paso en ${CI_YML#${ROOT}/}"
   # wf_case <nombre> <con-guion 0|1> [<evento: pull_request|merge_group>] [<public-ci.sh en la base 1|0>] [<parte>]
+  #   [<repo de la punta del pedido>]: el archivo del evento que deja el corredor; por defecto, el mismo repo (vacío: la copia
+  #   ya no existe). El public-ci.sh de la base anota en marks/fork la marca de copia ajena que le llegó
   #   → arma origin (la base) y un pedido encima; corre el bloque como la parte dada (checks si no se dice); deja .out,
   #   .rc y .ran. En la cola la base llega por BASE_SHA.
   wf_case() {
-    local name="$1" with_script="$2" event="${3:-pull_request}" with_ci="${4:-1}" part="${5:-checks}" d="${T}/wf-$1" sha=""
+    local name="$1" with_script="$2" event="${3:-pull_request}" with_ci="${4:-1}" part="${5:-checks}" head="${6-acme/harness}" d="${T}/wf-$1" sha=""
     mkdir -p "${d}/origin/scripts/ci" "${d}/rt" "${d}/marks"
     printf '#!/usr/bin/env bash\necho "pedido $*" >> "${WF_MARKS}/ran"\n' > "${d}/origin/scripts/ci/public-ci.sh"
     ( cd "${d}/origin" && lab_git init -q -b main . && lab_git add -A && lab_git commit -qm inicio ) > /dev/null 2>&1
-    if [ "${with_ci}" = 1 ]; then printf '#!/usr/bin/env bash\necho "base $*" >> "${WF_MARKS}/ran"\n' > "${d}/origin/scripts/ci/public-ci.sh"
+    if [ "${with_ci}" = 1 ]; then printf '#!/usr/bin/env bash\necho "base $*" >> "${WF_MARKS}/ran"\necho "${TYCON_FROM_FORK:-}" > "${WF_MARKS}/fork"\n' > "${d}/origin/scripts/ci/public-ci.sh"
     else rm -f "${d}/origin/scripts/ci/public-ci.sh"; fi
     [ "${with_script}" = 1 ] && printf '#!/usr/bin/env bash\nexit 0\n' > "${d}/origin/scripts/ci/run-base-controls.sh"
     ( cd "${d}/origin" && lab_git add -A && lab_git commit -qm base ) > /dev/null 2>&1
@@ -996,8 +998,12 @@ else
     printf '#!/usr/bin/env bash\necho "pedido $*" >> "${WF_MARKS}/ran"\n' > "${d}/pr/scripts/ci/public-ci.sh"
     ( cd "${d}/pr" && lab_git checkout -q -b pedido && lab_git add -A && lab_git commit -qm "el pedido" ) > /dev/null 2>&1
     [ "${event}" = merge_group ] && sha="$(lab_git -C "${d}/pr" rev-parse origin/main)"
+    if [ "${event}" = merge_group ]; then printf '{"merge_group":{}}' > "${d}/evento.json"
+    elif [ -n "${head}" ]; then printf '{"pull_request":{"head":{"repo":{"full_name":"%s"}}}}' "${head}" > "${d}/evento.json"
+    else printf '{"pull_request":{"head":{"repo":null}}}' > "${d}/evento.json"; fi
     ( cd "${d}/pr" && env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR \
         GITHUB_EVENT_NAME="${event}" TYCON_PUBLIC_CI_PART="${part}" BASE_REF=main BASE_SHA="${sha}" RUNNER_TEMP="${d}/rt" WF_MARKS="${d}/marks" \
+        GITHUB_EVENT_PATH="${d}/evento.json" GITHUB_REPOSITORY=acme/harness \
         bash -e "${T}/wf-step.sh" ) > "${d}.out" 2>&1
     echo "$?" > "${d}.rc"; touch "${d}/marks/ran"
   }
@@ -1031,6 +1037,15 @@ else
   if [ "$(cat "${T}/wf-queue-suites.rc")" = 0 ] && grep -q '^base .*--base ' "${T}/wf-queue-suites/marks/ran"; then
     ok "T1 en la cola la parte suites-2-of-5 corre el public-ci.sh de la base"
   else no "T1 en la cola la parte suites-2-of-5 no corrió la base: $(tr '\n' ' ' < "${T}/wf-queue-suites/marks/ran")"; fi
+  # A429 la marca de copia ajena llega al public-ci.sh de la base: true en un pedido de otro repo o sin repo de punta,
+  # false en uno propio y en la cola
+  # 🔴 Falla con: un paso que no exporta la marca, o que cuenta como propio un pedido de otra copia
+  wf_case fork-ajena 1 pull_request 1 checks otra/harness
+  is "A429 un pedido de una copia ajena: la base recibe la marca en true" "true" "$(cat "${T}/wf-fork-ajena/marks/fork" 2>/dev/null)"
+  wf_case fork-borrada 1 pull_request 1 checks ""
+  is "A429 un pedido cuya copia ya no existe cuenta como ajeno" "true" "$(cat "${T}/wf-fork-borrada/marks/fork" 2>/dev/null)"
+  is "A429 un pedido propio: false" "false" "$(cat "${T}/wf-with-script/marks/fork" 2>/dev/null)"
+  is "A429 la cola: false" "false" "$(cat "${T}/wf-queue-suites/marks/fork" 2>/dev/null)"
   # ── T3 · PublicCi_Workflow_RamaDeArranqueDeVuelta_Rojo — la rama que corría los controles del pedido
   #    cuando la base no traía el guion, de vuelta, o el freno quitado: rojo en base-controls ──
   altered "con la rama de arranque de vuelta" "base-controls" 'return t.replace(/^( *)git cat-file -e "\$\{BASE\}:scripts\/ci\/run-base-controls\.sh" \|\| .*\n((?:.*\n){2})/m,
