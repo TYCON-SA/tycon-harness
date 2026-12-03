@@ -148,16 +148,44 @@ const VENTANA_SIN_LANZAMIENTO_MS = 12 * 60 * 60 * 1000;
 
 const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
 
+// Las miradas del pase, por nombre exacto: el cierre exige que el resultado traiga cada una. 🔴 Es una copia de la lista
+// `LENSES` de adversarial-verify.workflow.js, que corre en una caja sin `require` y no se puede importar:
+// tests/adversarial-write-check.test.js T10 compara las dos.
+const LENTES_DEL_PASE = Object.freeze(['traversal-completeness', 'determinism-ordering', 'false-negative-classification',
+  'false-positive-edge', 'algorithmic-correctness', 'integration-contracts']);
+
+// Lo mínimo que ocupa una constancia con su comando y lo que mostró, contada sin blancos (16 saltos de línea no son una
+// constancia): debajo, falta una de las dos cosas. Medido sobre 414 constancias reales de cazadores: la más chica tiene
+// 86, y el 1 % más chico, 113.
+const CONSTANCIA_MINIMA_BYTES = 64;
+// Lo que se lee de una constancia para contarla: alcanza con saber si pasa el piso.
+const CONSTANCIA_LECTURA_BYTES = 64 * 1024;
+/** Los bytes de la constancia sin contar blancos, o null si no se pudo leer. */
+function bytesSinBlancos(archivo) {
+  let fd = null;
+  try {
+    fd = fs.openSync(archivo, 'r');
+    const buf = Buffer.alloc(CONSTANCIA_LECTURA_BYTES);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    return Buffer.byteLength(buf.subarray(0, n).toString('utf8').replace(/\s+/g, ''), 'utf8');
+  } catch (_) {
+    return null;
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch (_) { /* ya se leyó lo que se pudo */ } }
+  }
+}
+
 /**
- * Por qué una lente que el guion dio por medida no cuenta, o null si cuenta. Una lente con hallazgos tiene que traer
- * en `detalle` exactamente esos hallazgos; una limpia, su prueba en `<carpeta del resultado>/step-05b-probes/caza-<lente>`
- * con un `COMO-SE-CORRIO.txt` no vacío y no anterior a `desde`. Se garantiza que la prueba exista, sea de este pase y se
- * pueda abrir; su contenido no se juzga.
+ * Por qué una lente que el guion dio por medida no cuenta, o null si cuenta. Toda lente medida, con hallazgos o sin
+ * ellos, tiene su prueba en `<carpeta del resultado>/step-05b-probes/caza-<lente>`, con un `COMO-SE-CORRIO.txt` de al
+ * menos CONSTANCIA_MINIMA_BYTES y no anterior a `desde`: un hallazgo, refutado o confirmado, no reemplaza la búsqueda.
+ * Una con hallazgos además trae en `detalle` exactamente esos hallazgos. Se garantiza que la prueba exista, sea de este
+ * pase, tenga algo escrito y se pueda abrir; qué dice no se juzga.
  */
 function motivoDeLente(l, { detalle, resultado, repo, desde }) {
   const n = l.count;
   if (!Number.isInteger(n) || n < 0) return 'conteo ilegible';
-  if (n > 0) return detalle.filter((d) => d && d.lens === l.lens).length === n ? null : 'el conteo no coincide con el detalle';
+  if (n > 0 && detalle.filter((d) => d && d.lens === l.lens).length !== n) return 'el conteo no coincide con el detalle';
   if (!resultado) return 'sin la ruta del resultado no se puede mirar la prueba guardada';
   // el nombre de la lente es un nombre, no una ruta: con «/» o «..» dos lentes podrían caer en la misma carpeta
   if (typeof l.lens !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(l.lens) || l.lens.includes('..')) return 'nombre de lente ilegible';
@@ -174,6 +202,11 @@ function motivoDeLente(l, { detalle, resultado, repo, desde }) {
   try { st = fs.lstatSync(path.join(esperada, 'COMO-SE-CORRIO.txt')); } catch (_) { return 'sin prueba guardada en disco'; }
   if (st.isSymbolicLink() || (st.isFile() && st.nlink > 1)) return 'la prueba es un enlace a otro archivo, no una propia';
   if (!st.isFile() || st.size === 0) return 'sin prueba guardada en disco';
+  const escritos = bytesSinBlancos(path.join(esperada, 'COMO-SE-CORRIO.txt'));
+  if (escritos === null) return 'sin prueba guardada en disco';
+  if (escritos < CONSTANCIA_MINIMA_BYTES) {
+    return `constancia sin el comando o sin lo que mostró (${escritos} bytes sin contar blancos; escribí el comando, desde qué carpeta y lo que mostró)`;
+  }
   let piso = Number.isFinite(desde) ? desde : NaN;
   if (!Number.isFinite(piso)) {
     try { piso = fs.statSync(resultado).mtimeMs - VENTANA_SIN_LANZAMIENTO_MS; } catch (_) { piso = NaN; }
@@ -183,10 +216,11 @@ function motivoDeLente(l, { detalle, resultado, repo, desde }) {
 }
 
 /**
- * Las lentes limpias del resultado, comprobadas en disco al ESCRIBIRLO, no recién al cerrar: una lente `medida` sin
- * hallazgos vale sólo con su carpeta `caza-<lente>` y su `COMO-SE-CORRIO.txt` (la misma regla de `motivoDeLente`, que
+ * Las lentes del resultado, comprobadas en disco al ESCRIBIRLO, no recién al cerrar: una lente `medida`, con hallazgos
+ * o sin ellos, vale sólo con su carpeta `caza-<lente>` y su `COMO-SE-CORRIO.txt` (la misma regla de `motivoDeLente`, que
  * usa el cierre). La que no los tiene pasa a `sin-medir`, con el motivo «dijo que corrió y no dejó constancia», y el
- * pase queda no medido. Una lente con hallazgos no se toca: sus hallazgos los mira el verificador.
+ * pase queda no medido. Cada lente del pase (LENTES_DEL_PASE) que el resultado no trae entra como `sin-medir`, con el
+ * motivo «el resultado no la trae».
  * Devuelve `{ obj, cambiadas: [{ lens, motivo }] }` (el objeto nuevo; el de entrada no se modifica). Un resultado sin
  * `lentes` (otro guion, o la revisión del plan) vuelve igual. Lo usan workflow-lite.js antes de escribir `--out` y el
  * control de antes de editar (`on-adversarial-result-write.js`).
@@ -196,14 +230,21 @@ function comprobarLentes(obj, { resultado, repo, desde } = {}) {
   if (!obj || typeof obj !== 'object' || Array.isArray(obj) || !Array.isArray(obj.lentes) || obj.modo === 'plan') return { obj, cambiadas: [] };
   const cambiadas = [];
   const lentes = obj.lentes.map((l) => {
-    // una lente con hallazgos (conteo entero mayor que 0) la mira el verificador; sin conteo legible, se mira acá
-    if (!l || typeof l !== 'object' || l.estado !== 'medida' || (Number.isInteger(l.count) && l.count > 0)) return l;
+    if (!l || typeof l !== 'object' || l.estado !== 'medida') return l;
     const m = motivoDeLente(l, { detalle: Array.isArray(obj.detalle) ? obj.detalle : [], resultado, repo, desde });
     if (!m) return l;
     const motivo = `dijo que corrió y no dejó constancia (${m})`;
     cambiadas.push({ lens: l.lens, motivo });
     return { ...l, estado: 'sin-medir', motivo };
   });
+  // sin lentes (un pase sin archivos de código o sin base) no hay nada que completar: el guion ya lo dejó no medido, con
+  // su motivo, y el cierre lo dice así
+  for (const k of obj.lentes.length ? LENTES_DEL_PASE : []) {
+    if (obj.lentes.some((l) => l && l.lens === k)) continue;
+    const motivo = 'el resultado no la trae';
+    cambiadas.push({ lens: k, motivo });
+    lentes.push({ lens: k, estado: 'sin-medir', count: 0, motivo });
+  }
   if (!cambiadas.length) return { obj, cambiadas };
   const sinMedir = [...new Set([...(Array.isArray(obj.lentes_sin_medir) ? obj.lentes_sin_medir : []), ...cambiadas.map((c) => c.lens)])];
   const aviso = `pase NO MEDIDO: ${cambiadas.length} lente(s) sin constancia en disco — ${cambiadas.map((c) => `${c.lens}: ${c.motivo}`).join('; ')}`;
@@ -329,6 +370,8 @@ function medicionDelResultado(obj, opts = {}) {
     const m = motivoDeLente(l, { detalle, resultado: opts.resultado, repo: opts.repo, desde: opts.desde });
     if (m) motivos[l.lens || '?'] = m;
   }
+  // cada mirada del pase, por nombre exacto: un resultado con menos no revisó todo, aunque las que trae estén en regla
+  for (const k of LENTES_DEL_PASE) if (!obj.lentes.some((l) => l && l.lens === k)) motivos[k] = 'el resultado no la trae';
   const sinMedir = Object.keys(motivos);
   const sinVeredicto = detalle.filter((d) => d && d.estado === 'sin-veredicto').length;
   const partes = [];
@@ -338,7 +381,7 @@ function medicionDelResultado(obj, opts = {}) {
 }
 
 module.exports = {
-  SALIDA_APROBADA, medicionDelResultado, comprobarLentes, comandosDeRelanzar,
+  SALIDA_APROBADA, LENTES_DEL_PASE, medicionDelResultado, comprobarLentes, comandosDeRelanzar,
   veredictoPaseAdversarial, paseAtendido, reglaPaseAjeno, minutosDesdeElHilo, horaCorta,
   ESPERA_MAX_MIN, HILO_VIVO_MIN, REGLA_PASE_AJENO,
 };

@@ -1,5 +1,5 @@
 {
- "__doc": "A462 (3/12): el resultado del pase adversarial no declara limpia una lente sin su constancia en disco, y se mira al escribirlo, no recién al cerrar. Un pase declaró seis miradas limpias con dos carpetas de prueba. Casos: skills/tycon-pipeline/scripts/tests/adversarial-write-check.test.js.",
+ "__doc": "A462 y A470 (3/12): el resultado del pase adversarial no declara medida una lente sin su constancia en disco, trae las seis lentes del pase, y se mira al escribirlo, no recién al cerrar. Casos: skills/tycon-pipeline/scripts/tests/adversarial-write-check.test.js.",
  "hooks": [
   {
    "hook": "hook-pre-edit.js → on-adversarial-result-write (el resultado del pase adversarial, al escribirlo)",
@@ -10,32 +10,91 @@
     {
      "id": "resultado-adversarial-limpia-sin-carpeta-frena",
      "type": "must-block",
-     "__nota": "Tres lentes limpias y una sola carpeta: las dos sin carpeta no se escriben como limpias.",
+     "__nota": "Seis lentes medidas y cuatro carpetas: las dos sin carpeta no se escriben como medidas.",
      "files": {
-      "run/step-05b-probes/caza-determinismo/COMO-SE-CORRIO.txt": "node --test probe.test.js -> 3 pasan\n"
+      "run/step-05b-probes/caza-determinism-ordering/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-false-positive-edge/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-algorithmic-correctness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-integration-contracts/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n"
      },
      "stdin": {
       "tool_name": "Write",
       "cwd": "${FIXTURE}",
       "tool_input": {
        "file_path": "${FIXTURE}/run/step-05b-adversarial.json",
-       "content": "{\"confirmed\": [], \"detalle\": [], \"medido\": true, \"lentes_sin_medir\": [], \"lentes\": [{\"lens\": \"determinismo\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-determinismo\"}, {\"lens\": \"falso-negativo\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-falso-negativo\"}, {\"lens\": \"traversal-completitud\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-traversal-completitud\"}]}"
+       "content": "{\"confirmed\": [], \"detalle\": [], \"medido\": true, \"lentes_sin_medir\": [], \"lentes\": [{\"lens\": \"traversal-completeness\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-traversal-completeness\"}, {\"lens\": \"determinism-ordering\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-determinism-ordering\"}, {\"lens\": \"false-negative-classification\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-false-negative-classification\"}, {\"lens\": \"false-positive-edge\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-false-positive-edge\"}, {\"lens\": \"algorithmic-correctness\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-algorithmic-correctness\"}, {\"lens\": \"integration-contracts\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-integration-contracts\"}]}"
       }
      },
      "expect": {
       "stderr_re": [
        "FRENADO",
-       "falso-negativo: dijo que corrió y no dejó constancia",
-       "traversal-completitud: dijo que corrió y no dejó constancia"
+       "false-negative-classification: dijo que corrió y no dejó constancia",
+       "traversal-completeness: dijo que corrió y no dejó constancia"
+      ]
+     }
+    },
+    {
+     "id": "resultado-adversarial-con-hallazgo-sin-carpeta-frena",
+     "type": "must-block",
+     "__nota": "Una lente con un hallazgo refutado también pide su carpeta: el hallazgo no reemplaza la búsqueda (A470).",
+     "files": {
+      "run/step-05b-probes/caza-traversal-completeness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-determinism-ordering/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-false-negative-classification/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-algorithmic-correctness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-integration-contracts/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n"
+     },
+     "stdin": {
+      "tool_name": "Write",
+      "cwd": "${FIXTURE}",
+      "tool_input": {
+       "file_path": "${FIXTURE}/run/step-05b-adversarial.json",
+       "content": "{\"confirmed\": [], \"detalle\": [{\"lens\": \"false-positive-edge\", \"estado\": \"refutado\", \"summary\": \"x\"}], \"medido\": true, \"lentes_sin_medir\": [], \"lentes\": [{\"lens\": \"traversal-completeness\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-traversal-completeness\"}, {\"lens\": \"determinism-ordering\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-determinism-ordering\"}, {\"lens\": \"false-negative-classification\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-false-negative-classification\"}, {\"lens\": \"false-positive-edge\", \"estado\": \"medida\", \"count\": 1, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-false-positive-edge\"}, {\"lens\": \"algorithmic-correctness\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-algorithmic-correctness\"}, {\"lens\": \"integration-contracts\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-integration-contracts\"}]}"
+      }
+     },
+     "expect": {
+      "stderr_re": [
+       "false-positive-edge: dijo que corrió y no dejó constancia"
+      ]
+     }
+    },
+    {
+     "id": "resultado-adversarial-falta-una-lente-frena",
+     "type": "must-block",
+     "__nota": "Un resultado con cinco de las seis lentes no revisó todo (A470).",
+     "files": {
+      "run/step-05b-probes/caza-traversal-completeness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-determinism-ordering/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-false-negative-classification/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-false-positive-edge/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-algorithmic-correctness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-integration-contracts/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n"
+     },
+     "stdin": {
+      "tool_name": "Write",
+      "cwd": "${FIXTURE}",
+      "tool_input": {
+       "file_path": "${FIXTURE}/run/step-05b-adversarial.json",
+       "content": "{\"confirmed\": [], \"detalle\": [], \"medido\": true, \"lentes_sin_medir\": [], \"lentes\": [{\"lens\": \"traversal-completeness\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-traversal-completeness\"}, {\"lens\": \"determinism-ordering\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-determinism-ordering\"}, {\"lens\": \"false-negative-classification\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-false-negative-classification\"}, {\"lens\": \"false-positive-edge\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-false-positive-edge\"}, {\"lens\": \"integration-contracts\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-integration-contracts\"}]}"
+      }
+     },
+     "expect": {
+      "stderr_re": [
+       "algorithmic-correctness: el resultado no la trae"
       ]
      }
     },
     {
      "id": "resultado-adversarial-no-json-frena",
      "type": "must-block",
-     "__nota": "Un resultado que no es JSON no dice qué lentes declara: frena.",
+     "__nota": "Un resultado que no es JSON no dice qué lentes declara: frena, y dice la salida (A471).",
      "files": {
-      "run/step-05b-probes/caza-determinismo/COMO-SE-CORRIO.txt": "node --test probe.test.js -> 3 pasan\n"
+      "run/step-05b-probes/caza-traversal-completeness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-determinism-ordering/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-false-negative-classification/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-false-positive-edge/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-algorithmic-correctness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-integration-contracts/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n"
      },
      "stdin": {
       "tool_name": "Write",
@@ -47,23 +106,29 @@
      },
      "expect": {
       "stderr_re": [
-       "no queda como un JSON legible"
+       "no queda como un JSON legible",
+       "guardá lo que devolvió el pase en otro archivo"
       ]
      }
     },
     {
-     "id": "resultado-adversarial-limpia-con-carpeta-pasa",
+     "id": "resultado-adversarial-seis-con-carpeta-pasa",
      "type": "must-not-block",
-     "__nota": "La lente limpia con su carpeta y su COMO-SE-CORRIO.txt se escribe.",
+     "__nota": "Las seis lentes con su carpeta y su COMO-SE-CORRIO.txt se escriben.",
      "files": {
-      "run/step-05b-probes/caza-determinismo/COMO-SE-CORRIO.txt": "node --test probe.test.js -> 3 pasan\n"
+      "run/step-05b-probes/caza-traversal-completeness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-determinism-ordering/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-false-negative-classification/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-false-positive-edge/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-algorithmic-correctness/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n",
+      "run/step-05b-probes/caza-integration-contracts/COMO-SE-CORRIO.txt": "cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n"
      },
      "stdin": {
       "tool_name": "Write",
       "cwd": "${FIXTURE}",
       "tool_input": {
        "file_path": "${FIXTURE}/run/step-05b-adversarial.json",
-       "content": "{\"confirmed\": [], \"detalle\": [], \"medido\": true, \"lentes_sin_medir\": [], \"lentes\": [{\"lens\": \"determinismo\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-determinismo\"}]}"
+       "content": "{\"confirmed\": [], \"detalle\": [], \"medido\": true, \"lentes_sin_medir\": [], \"lentes\": [{\"lens\": \"traversal-completeness\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-traversal-completeness\"}, {\"lens\": \"determinism-ordering\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-determinism-ordering\"}, {\"lens\": \"false-negative-classification\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-false-negative-classification\"}, {\"lens\": \"false-positive-edge\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-false-positive-edge\"}, {\"lens\": \"algorithmic-correctness\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-algorithmic-correctness\"}, {\"lens\": \"integration-contracts\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-integration-contracts\"}]}"
       }
      }
     },
@@ -71,15 +136,13 @@
      "id": "resultado-adversarial-otro-archivo-pasa",
      "type": "must-not-block",
      "__nota": "Otro archivo con la misma forma ni se mira: el control es del resultado del pase.",
-     "files": {
-      "run/step-05b-probes/caza-determinismo/COMO-SE-CORRIO.txt": "node --test probe.test.js -> 3 pasan\n"
-     },
+     "files": {},
      "stdin": {
       "tool_name": "Write",
       "cwd": "${FIXTURE}",
       "tool_input": {
        "file_path": "${FIXTURE}/run/otro.json",
-       "content": "{\"confirmed\": [], \"detalle\": [], \"medido\": true, \"lentes_sin_medir\": [], \"lentes\": [{\"lens\": \"falso-negativo\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-falso-negativo\"}]}"
+       "content": "{\"confirmed\": [], \"detalle\": [], \"medido\": true, \"lentes_sin_medir\": [], \"lentes\": [{\"lens\": \"traversal-completeness\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-traversal-completeness\"}, {\"lens\": \"determinism-ordering\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-determinism-ordering\"}, {\"lens\": \"false-negative-classification\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-false-negative-classification\"}, {\"lens\": \"false-positive-edge\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-false-positive-edge\"}, {\"lens\": \"algorithmic-correctness\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-algorithmic-correctness\"}, {\"lens\": \"integration-contracts\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-integration-contracts\"}]}"
       }
      }
     },
@@ -87,15 +150,13 @@
      "id": "resultado-adversarial-revision-del-plan-pasa",
      "type": "must-not-block",
      "__nota": "La revisión del plan lee y no corre nada: sus lentes no dejan carpeta y no se tocan.",
-     "files": {
-      "run/step-05b-probes/caza-determinismo/COMO-SE-CORRIO.txt": "node --test probe.test.js -> 3 pasan\n"
-     },
+     "files": {},
      "stdin": {
       "tool_name": "Write",
       "cwd": "${FIXTURE}",
       "tool_input": {
        "file_path": "${FIXTURE}/run/step-05b-adversarial.json",
-       "content": "{\"confirmed\": [], \"detalle\": [], \"medido\": true, \"lentes_sin_medir\": [], \"lentes\": [{\"lens\": \"falso-negativo\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-falso-negativo\"}], \"modo\": \"plan\", \"veredicto\": \"aprobado\"}"
+       "content": "{\"confirmed\": [], \"detalle\": [], \"medido\": true, \"lentes_sin_medir\": [], \"lentes\": [{\"lens\": \"suposicion-falsa\", \"estado\": \"medida\", \"count\": 0}], \"modo\": \"plan\", \"veredicto\": \"aprobado\"}"
       }
      }
     }
