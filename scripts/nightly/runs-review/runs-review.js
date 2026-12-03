@@ -34,8 +34,9 @@
  *
  * Y LAS DUDAS DE LOS REVISORES: de la serie de hallazgos que cada máquina sube a sus registros
  * (collect-findings.js), las mismas (revisor, regla) refutadas o reproducidas dos o más veces en la ventana, en
- * `dudas_revisores` de last-run.json: `{ valor, motivo, maquinas, sin_medir }`. Sólo nombres con forma de nombre y
- * cuentas; una corrida que subieron dos máquinas cuenta una vez; sin ninguna serie medida es `null` con su motivo.
+ * `dudas_revisores` de last-run.json: `{ valor, motivo, maquinas, sin_medir, nombres_descartados }`. Sólo nombres con
+ * forma de nombre (los otros se cuentan y no suman) y cuentas; una corrida que subieron dos máquinas cuenta una vez; sin
+ * ninguna serie medida, o sin un solo veredicto en la ventana, es `null` con su motivo, nunca «cero dudas».
  *
  * Uso: node scripts/nightly/runs-review/runs-review.js run --mailbox <dir> --operations <clon de operaciones> --today <AAAA-MM-DD>
  *        [--days 7] [--no-download]
@@ -78,6 +79,7 @@ const MOTIVOS_DUDAS = Object.freeze([
   /^no se pudo leer la configuración de los hallazgos \(sources\.json\)$/,
   /^la carpeta del buzón no se pudo leer$/,
   /^ninguna máquina subió su serie de hallazgos medida$/,
+  /^ningún hallazgo de la ventana trae el veredicto de un verificador: no hay con qué contar$/,
   /^la pasada no llegó a leer el buzón$/,
   /^las dudas de los revisores no se pudieron contar \([A-Za-z_]{1,30}\)$/,
 ]);
@@ -103,10 +105,14 @@ function dudasDelBuzon(mailbox, today, days) {
       fuera: { hallazgos: 0, corridas: 0 }, hoy: today, fuentes: null, maxDias: conf.max_dias_hallazgos, viejas });
     if (acc.buzonIlegible) return sinMedir('la carpeta del buzón no se pudo leer');
     if (!acc.medidas.size) return { ...sinMedir('ninguna máquina subió su serie de hallazgos medida'), sin_medir: acc.sinMedir.length };
-    const items = acc.lista.filter((h) => esNombre(h.dueno) && esNombre(h.regla))
-      .map((h) => ({ fecha: h.fecha, revisor: h.dueno, regla: h.regla, disposicion: h.disposicion, veredicto: h.veredicto }));
+    const sanos = acc.lista.filter((h) => esNombre(h.dueno) && esNombre(h.regla));
+    const descartados = acc.lista.length - sanos.length;
+    const base = { maquinas: acc.medidas.size, sin_medir: acc.sinMedir.length, nombres_descartados: descartados };
+    // sin un solo veredicto en la ventana no hay con qué contar: eso no es «cero dudas»
+    if (!sanos.some((h) => h.veredicto)) return { valor: null, motivo: 'ningún hallazgo de la ventana trae el veredicto de un verificador: no hay con qué contar', ...base };
+    const items = sanos.map((h) => ({ fecha: h.fecha, revisor: h.dueno, regla: h.regla, disposicion: h.disposicion, veredicto: h.veredicto }));
     const REF = require('../../../skills/tycon-pipeline/scripts/lib/refutation.js');
-    return { valor: REF.doubtsFromList(items, today, days), motivo: null, maquinas: acc.medidas.size, sin_medir: acc.sinMedir.length };
+    return { valor: REF.doubtsFromList(items, today, days), motivo: null, ...base };
   } catch (e) {
     return sinMedir(`las dudas de los revisores no se pudieron contar (${e && /^[A-Za-z_]{1,30}$/.test(String(e.constructor && e.constructor.name)) ? e.constructor.name : 'error'})`);
   }

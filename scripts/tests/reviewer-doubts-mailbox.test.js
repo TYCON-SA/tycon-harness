@@ -124,6 +124,7 @@ test('T4 RevisionDeEjecuciones_DudasDelBuzon (A403) — runs-review junta las du
   assert.strictEqual(d.maquinas, 2, 'las dos que subieron su serie medida');
   assert.strictEqual(d.sin_medir, 1, 'y la que no, contada');
   assert.ok(!JSON.stringify(d).includes('raro'), 'un nombre roto no llega ni suma');
+  assert.strictEqual(d.nombres_descartados, 2, 'pero se cuenta');
 });
 
 // T5 RevisionDeEjecuciones_SinSeriesNoEsCero
@@ -134,6 +135,14 @@ test('T5 RevisionDeEjecuciones_SinSeriesNoEsCero (A403) — sin ninguna serie me
   const d = lastRun(op).dudas_revisores;
   assert.strictEqual(d.valor, null);
   assert.match(d.motivo, /ninguna máquina/);
+  // series medidas, pero ningún hallazgo con veredicto (las máquinas todavía no lo escriben): no hay con qué contar
+  const op2 = ops();
+  await RR.run({ mailbox: buzon({ 'acme-0000aaaa': [linea({ corrida: 'c-aaaaaaaaaaaa', regla: 'R-1', dueno: 'rev-a' })] }), ops: op2, today: HOY, noDownload: true });
+  const d2 = lastRun(op2).dudas_revisores;
+  assert.strictEqual(d2.valor, null, 'sin veredictos no es cero dudas');
+  assert.match(d2.motivo, /ningún hallazgo de la ventana trae el veredicto/);
+  assert.strictEqual(d2.maquinas, 1);
+  assert.match(RES.dudasDeRevisores({ runs: null, runsReview: op2, hoy: HOY }).motivo, /ningún hallazgo de la ventana/, 'y el resumen lo dice así');
 });
 
 // T6 Resumen_LeeLasDudasDeLaRevision
