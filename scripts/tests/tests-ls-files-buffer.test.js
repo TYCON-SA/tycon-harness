@@ -57,27 +57,41 @@ const literal = (t) => { const m = /^'([^']*)'$/.exec(t); return m ? m[1] : null
 
 // ¿Estos argumentos de git listan el árbol entero? Después de `ls-files`: sólo banderas, o un `--` con «.» o «:/» entre
 // las rutas (lo demás de esa lista no achica nada). ¿Y miran la raíz del repo? Por `-C` o por la carpeta de la llamada.
-function listsWholeTree(args, rest) {
-  const i = args.findIndex((a) => literal(a) === 'ls-files');
-  if (i < 0) return false;
+// `ls-tree -r` también lista el árbol entero (A448): sin rutas, las banderas y a lo sumo el árbol que mira (`HEAD`).
+// `helperAtRoot`: el ayudante `git` que hace la llamada ya pone `-C` con la raíz, así que la llamada no lo dice.
+function listsWholeTree(args, rest, helperAtRoot = false) {
+  let i = args.findIndex((a) => literal(a) === 'ls-files');
+  const tree = i < 0 ? args.findIndex((a) => literal(a) === 'ls-tree') : -1;
+  if (i < 0 && tree < 0) return false;
+  if (i < 0) i = tree;
   const before = args.slice(0, i);
   const c = before.findIndex((a) => literal(a) === '-C');
-  const atRoot = (c >= 0 && ROOT_NAMES.test(before[c + 1] || '')) || before.some((a) => ROOT_NAMES.test(a)) || /\bcwd:\s*(RAIZ|ROOT|root|raiz)\b/.test(rest);
+  const atRoot = helperAtRoot || (c >= 0 && ROOT_NAMES.test(before[c + 1] || '')) || before.some((a) => ROOT_NAMES.test(a)) || /\bcwd:\s*(RAIZ|ROOT|root|raiz)\b/.test(rest);
   if (!atRoot) return false;
   const after = args.slice(i + 1);
+  if (tree >= 0) {
+    if (!after.some((a) => literal(a) === '-r')) return false;
+    const values = after.map(literal);
+    if (values.some((v) => v === null)) return false;
+    return values.filter((v) => !v.startsWith('-')).length <= 1;
+  }
   const dash = after.findIndex((a) => literal(a) === '--');
   if (dash >= 0) return after.slice(dash + 1).some((a) => literal(a) === '.' || literal(a) === ':/');
   return after.every((a) => { const v = literal(a); return v !== null && v.startsWith('-'); });
 }
 
-// el ayudante `git` del archivo, hasta la próxima declaración de nivel superior
-function helperHasBuffer(text) {
-  const i = text.search(/^(?:const git = |function git\()/m);
-  if (i < 0) return false;
-  const resto = text.slice(i + 1);
-  const fin = resto.search(/\n(?:const |let |function |test\(|\/\/ )/);
-  return /maxBuffer/.test(fin < 0 ? resto : resto.slice(0, fin));
+// El ayudante `git` que alcanza a una llamada: el último definido antes de ella, con sangría o sin ella (A448: uno
+// local, dentro de una prueba, tapa al del archivo), hasta la próxima declaración de su mismo nivel.
+function helperAt(text, at) {
+  let found = null;
+  for (const m of text.matchAll(/^([ \t]*)(?:const git = |function git\()/gm)) if (m.index < at) found = m;
+  if (!found) return '';
+  const resto = text.slice(found.index + 1);
+  const fin = resto.search(new RegExp(`\\n${found[1]}(?:const |let |function |test\\(|\\/\\/ |\\})`));
+  return fin < 0 ? resto : resto.slice(0, fin);
 }
+const helperHasBuffer = (helper) => /maxBuffer/.test(helper);
+const helperSetsRoot = (helper) => /'-C',\s*(RAIZ|ROOT|root|raiz)\b/.test(helper);
 
 // Las llamadas que listan el árbol entero sin tope de salida, como «archivo:línea».
 function withoutBuffer(rel, text) {
@@ -96,7 +110,9 @@ function withoutBuffer(rel, text) {
     if (!call) continue;
     let args = topLevel(call.slice(1, -1));
     if (/^\[/.test(args[0] || '')) args = topLevel(args[0].slice(1, -1));
-    if (listsWholeTree(args, '') && !helperHasBuffer(text)) found.push(`${rel}:${line(m.index)}`);
+    else if (args.length > 1 && /^\[/.test(args[1] || '')) args = [args[0], ...topLevel(args[1].slice(1, -1))];
+    const helper = helperAt(text, m.index);
+    if (listsWholeTree(args, '', helperSetsRoot(helper)) && !helperHasBuffer(helper)) found.push(`${rel}:${line(m.index)}`);
   }
   return found;
 }
@@ -114,12 +130,19 @@ test('LsFilesDelArbol_LeeLasFormas: una llamada repartida en varias líneas y un
     varias: "const r = spawnSync('git', [\n  '-C', ROOT,\n  'ls-files', '-z',\n], { encoding: 'utf8' });\n",
     punto: "const r = spawnSync('git', ['-C', root, 'ls-files', '-z', '--', '.', ...OTRAS], { encoding: 'utf8' });\n",
     ayudante: "const git = (d, ...a) => spawnSync('git', ['-C', d, ...a], { encoding: 'utf8' });\nconst l = git(RAIZ, 'ls-files');\n",
+    // A448: `ls-tree -r` también es el árbol entero, y el ayudante puede recibir la lista entre corchetes
+    lsTree: "function git(dir, args) {\n  return spawnSync('git', ['-C', dir, ...args], { encoding: 'utf8' });\n}\nconst t = git(ROOT, ['ls-tree', '-r', '--name-only', '--full-tree', 'HEAD']);\n",
+    // A448: un ayudante local, adentro de una prueba, que ya pone `-C ROOT`
+    ayudanteLocal: "function git(dir, ...a) { return spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8', maxBuffer: 1 << 26 }); }\ntest('x', () => {\n  const git = (...a) => spawnSync('git', ['-C', ROOT, ...a], { encoding: 'utf8' });\n  const v = git('ls-files', '-z');\n});\n",
   };
   for (const [name, text] of Object.entries(casos)) assert.strictEqual(withoutBuffer(name, text).length, 1, `${name}: no lo vio`);
   const sanos = {
     conTope: "const r = spawnSync('git', [\n  '-C', ROOT, 'ls-files',\n], { encoding: 'utf8', maxBuffer: 1 << 26 });\n",
     acotada: "const r = spawnSync('git', ['-C', ROOT, 'ls-files', '-z', '--', 'scripts'], { encoding: 'utf8' });\n",
     otraCarpeta: "const r = spawnSync('git', ['-C', dir, 'ls-files'], { encoding: 'utf8' });\n",
+    lsTreeSinR: "const r = spawnSync('git', ['-C', ROOT, 'ls-tree', '--name-only', 'HEAD'], { encoding: 'utf8' });\n",
+    lsTreeAcotado: "const r = spawnSync('git', ['-C', ROOT, 'ls-tree', '-r', 'HEAD', 'scripts'], { encoding: 'utf8' });\n",
+    ayudanteLocalConTope: "test('x', () => {\n  const git = (...a) => spawnSync('git', ['-C', ROOT, ...a], { encoding: 'utf8', maxBuffer: 1 << 26 });\n  const v = git('ls-files', '-z');\n});\n",
   };
   for (const [name, text] of Object.entries(sanos)) assert.deepStrictEqual(withoutBuffer(name, text), [], `${name}: lo vio de más`);
 });
