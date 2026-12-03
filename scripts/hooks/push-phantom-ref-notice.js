@@ -136,7 +136,8 @@ const cmd = (ev.tool_input && ev.tool_input.command) || '';
 if (!esPush(cmd)) process.exit(0);
 
 try {
-  const git = (...a) => execFileSync('git', a, { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  // con tope propio: la lista del árbol entero (`ls-files`) pasa 1 MiB en un repo grande, y sin él Node la corta (ENOBUFS)
+  const git = (...a) => execFileSync('git', a, { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 64 * 1024 * 1024 }).trim();
   const rama = git('rev-parse', '--abbrev-ref', 'HEAD');
   // Lo que se va a subir: contra el remoto de esta rama, y si no tiene, contra el de main.
   let rango;

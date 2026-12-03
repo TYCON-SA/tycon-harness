@@ -116,7 +116,8 @@ function cmdAdhocAllowDataChange(io) {
       }
     }
     const spawn = require('child_process').spawnSync;
-    const gitEn = (args) => spawn('git', args, { windowsHide: true, encoding: 'utf8', timeout: 10000 });
+    // con tope propio: la lista del árbol entero (`ls-tree -r`) pasa 1 MiB en un repo grande, y sin él Node la corta
+    const gitEn = (args) => spawn('git', args, { windowsHide: true, encoding: 'utf8', timeout: 10000, maxBuffer: 64 * 1024 * 1024 });
     const gitDe = (repo, args) => gitEn(['-C', repo, ...args]);
     const okDe = (r) => !r.error && r.status === 0;
     // las reglas de ignorar de la base, no las de hoy: el carril pudo cambiar un .gitignore. Sus .gitignore se copian a
