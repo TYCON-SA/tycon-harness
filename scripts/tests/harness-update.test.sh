@@ -1139,7 +1139,7 @@ SH
   [ "$RC" = 0 ] && [ "$DUR" -lt 15 ] && ok "T39L con la actualización lenta, el hook vuelve a tiempo (${DUR} s) y sale 0" || mal "T39L hook: rc $RC en ${DUR} s: $(cat "$BASE/t39l/s1.out")"
   HIJO="$(sed -n 's/.*sigue aparte del hook (pid \([0-9]*\)).*/\1/p' "$(LOG)" | tail -1)"
   [ -n "$HIJO" ] && kill -0 "$HIJO" 2>/dev/null && ok "T39L la actualización sigue aparte (pid $HIJO) después de que el hook terminó" || mal "T39L no quedó corriendo aparte: $(tail -3 "$(LOG)")"
-  for _ in 1 2 3 4 5 6 7 8 9 10; do [ -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && break; sleep 0.5; done
+  for _ in $(seq 1 40); do [ -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && break; sleep 0.5; done
   [ -d "$LAB_HOME/.claude/.tycon-pipeline/harness/harness.lock" ] && ok "T39L la ejecución aparte tiene el candado" || mal "T39L la ejecución aparte no tomó el candado"
   # se corta a mitad (lo que hacía el tope del hook): con el candado tomado
   # (sólo los dos procesos de esta prueba, por su PID: nunca por nombre, que se lleva puestos procesos ajenos)

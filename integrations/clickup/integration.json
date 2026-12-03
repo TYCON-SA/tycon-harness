@@ -1,0 +1,13 @@
+{
+  "__doc": "El conector de ClickUp de la capa de plataforma (scripts/lib/platform/platform.js), sólo para las tarjetas: el pedido de trabajo de cada historia es una tarea de ClickUp, en la lista que corresponde a su tipo (lists: en .tycon/work-items.yaml). Los pedidos de cambio, la CI, la cola y los despliegues siguen en la plataforma del código. Habla con la API v2 por HTTPS con el token de cada persona (harness.js config set clickup.token). Las operaciones que no declara contestan no_soportado. Guía: guides/integrations/clickup-platform.md.",
+  "name": "clickup",
+  "label": "ClickUp",
+  "kind": "platform",
+  "connector": "scripts/connector.js",
+  "operations": ["work-item.create", "work-item.update", "work-item.close", "work-item.find", "work-item.read", "assigned.list"],
+  "hardSignals": ["api\\.clickup\\.com", "app\\.clickup\\.com"],
+  "capabilities": { "completedHours": "field", "estimate": "field", "workItemType": "native" },
+  "settings": [
+    { "key": "clickup.token", "type": "secreto", "env": "TYCON_CLICKUP_TOKEN" }
+  ]
+}

@@ -242,6 +242,7 @@ function parseNotVerifiable(fm) {
   let i = lines.findIndex((l) => /^runtime_not_verifiable:\s*$/.test(l));
   if (i === -1) return out;
   const strip = (s) => s.replace(/^["']|["']$/g, '').trim();
+  const sangria = (l) => l.length - l.trimStart().length;
   let cur = null;
   for (i++; i < lines.length; i++) {
     const line = lines[i];
@@ -249,14 +250,35 @@ function parseNotVerifiable(fm) {
     const acM = line.match(/^\s*-\s*ac:\s*(\d+)/);
     if (acM) { if (cur) out.push(cur); cur = { ac: parseInt(acM[1], 10), reason: null, coveredBy: null }; continue; }
     if (!cur) continue;
-    const rM = line.match(/^\s*reason:\s*(.+?)\s*$/);
-    if (rM) { cur.reason = strip(rM[1]); continue; }
+    const rM = line.match(/^(\s*)reason:\s*(.*?)\s*$/);
+    if (rM) {
+      // un bloque de YAML (`>`, `>-`, `|`, `|-`): la razón son los renglones de abajo con más sangría que la clave.
+      // `>` los une con espacios; `|` conserva los saltos. Leído renglón por renglón quedaba la razón «>-».
+      // con su indicador de sangría o de final (`>2-`, `|+`) y un comentario detrás (`>- # …`)
+      const bloque = /^([>|])(?:[1-9][+-]?|[+-][1-9]?)?(?:\s+#.*)?$/.exec(rM[2]);
+      if (!bloque) {
+        // un escalar plano o entre comillas puede seguir en los renglones de abajo con más sangría que la clave: YAML los
+        // une con un espacio. Sin esto, `reason:` con el texto abajo se leía vacía, y uno partido, cortado
+        const partes = [rM[2]];
+        while (i + 1 < lines.length && lines[i + 1].trim() !== '' && sangria(lines[i + 1]) > rM[1].length) partes.push(lines[++i].trim());
+        cur.reason = strip(partes.filter(Boolean).join(' '));
+        continue;
+      }
+      const partes = [];
+      while (i + 1 < lines.length && (lines[i + 1].trim() === '' || sangria(lines[i + 1]) > rM[1].length)) partes.push(lines[++i].trim());
+      while (partes.length && partes[partes.length - 1] === '') partes.pop();
+      cur.reason = bloque[1] === '>' ? partes.filter(Boolean).join(' ') : partes.join('\n');
+      continue;
+    }
     const cM = line.match(/^\s*covered_by:\s*(.+?)\s*$/);
     if (cM) { cur.coveredBy = strip(cM[1]); continue; }
   }
   if (cur) out.push(cur);
   return out;
 }
+
+/** Una declaración sin razón no es una declaración: no se ofrece la firma sobre una razón vacía. */
+const conRazon = (d) => !!d && typeof d.reason === 'string' && d.reason.trim() !== '';
 
 // El `runtime_verification_ack` en frontmatter no se acepta: lo podría escribir el agente
 // (calcular el hash y auto-aprobarse). La única forma de perdonar un AC es el waiver
@@ -1023,6 +1045,13 @@ function readSmokeLedger(evidenceDirs, sid, gatesLogPath) {
       // `--exercises` (qué repos ejercita el humo): cuenta sólo si una línea confirmada del espejo trae la misma lista
       const ejercita = Array.isArray(e.exercises) && e.exercises.length && e.exercises.every((r) => typeof r === 'string' && /^[A-Za-z0-9._-]+$/.test(r))
         && confirmadas.some((l) => l.includes(`"exercises":${JSON.stringify(e.exercises)}`)) ? e.exercises : null;
+      // `--project-test` (#2156): la prueba del proyecto se corrió otra vez sin la HOME ni las variables del arnés. Cuenta
+      // sólo si un renglón confirmado del espejo trae el mismo resultado, leído entero.
+      const sinArnes = e.without_harness && typeof e.without_harness === 'object' && confirmadas.some((l) => {
+        let m;
+        try { m = JSON.parse(l); } catch (_e) { return false; }
+        return JSON.stringify(m.without_harness) === JSON.stringify(e.without_harness);
+      }) ? e.without_harness : null;
       // Lo que midió el humo (`duration_ms`, `measures`) decide el veredicto de un criterio con cota: se confirma contra
       // el espejo leyendo cada renglón, por igualdad exacta y `measures` entero. Nunca por «el texto contiene»:
       // `"duration_ms":100` está contenido en `"duration_ms":1005`.
@@ -1040,7 +1069,7 @@ function readSmokeLedger(evidenceDirs, sid, gatesLogPath) {
       // La imagen que el humo guardó con `--capture`, verificada contra el espejo como la salida.
       const imagen = mirrored ? imagenDelHumo(e, dir, confirmadas) : { ruta: null, problema: null };
       // `linea`: la línea entera, para encontrar en git el commit de ESTA corrida; un checkout puede dejarle el `\r`.
-      entries.push({ ...e, path: f, linea: line.replace(/\r$/, ''), tsMs: Date.parse(e.ts), mirrored, ancla, sello, mutatesOk, entorno, ejercita, medidaConfirmada, evidenceKind: classifyCmd(e.cmd),
+      entries.push({ ...e, path: f, linea: line.replace(/\r$/, ''), tsMs: Date.parse(e.ts), mirrored, ancla, sello, mutatesOk, entorno, ejercita, sinArnes, medidaConfirmada, evidenceKind: classifyCmd(e.cmd),
         v2, salidaProblema, visual: imagen.ruta, visualProblema: imagen.problema });
     }
   }
@@ -2080,7 +2109,9 @@ function compute(opts) {
   const simuladoAntesDelCorte = () => { const ar = arranque(); return ar.ms !== null && Number.isFinite(simFrom) && ar.ms < simFrom; };
   const corteSim = Number.isFinite(simFrom) ? new Date(simFrom).toISOString().slice(0, 10) : '?';
   const relSim = (p) => { const r = repoRoot ? path.relative(repoRoot, p) : p; return r && !r.startsWith('..') && !path.isAbsolute(r) ? r : p; };
-  const listaSim = (hs) => hs.slice(0, 3).map((h) => `${relSim(h.archivo)}:${h.linea} (${h.via})`).join(', ') + (hs.length > 3 ? ` y ${hs.length - 3} más` : '');
+  const listaSim = (hs) => hs.slice(0, 3).map((h) => (h.importadoPor
+    ? `${relSim(h.importadoPor)} (importa ${relSim(h.archivo)}, que intercepta ${h.via} en la línea ${h.linea})`
+    : `${relSim(h.archivo)}:${h.linea} (${h.via})`)).join(', ') + (hs.length > 3 ? ` y ${hs.length - 3} más` : '');
   for (const g of freshPassGates) {
     const hallazgos = [];
     // lo que simuló cada spec del portón (con lo que importa): una fila se juzga por su spec, no por el portón entero
@@ -2309,10 +2340,17 @@ function compute(opts) {
       // Sólo portones que corrieron con el servidor simulado: la fila es evidencia de código, con lo que simuló.
       const simulados = gate ? [] : deLaFila.filter((g) => simuladoParaLaFila(g, specsDeLaFila));
       if (simulados.length) {
+        // sin el nombre de su spec, la fila se juzga por el portón entero: un spec vecino que simula le quita la
+        // evidencia, y eso se dice con la salida
+        if (!specsDeLaFila.length) {
+          warnings.push(`Fila ${r.tid || r.name}: no nombra su archivo de prueba, así que se juzgó el portón entero (${path.basename(simulados[0].path)}), ` +
+            'y otro spec suyo simula el servidor. Nombrá su `.spec` en la fila de la tabla, o corré las pruebas reales en un portón aparte.');
+        }
         return { row: r, tier: 'code', ref: `${path.basename(simulados[0].path)}, servidor simulado`, simulado: simulados.flatMap((g) => simuladoParaLaFila(g, specsDeLaFila)) };
       }
-      // `gates`: los que valen en vivo para la fila; cada criterio toma el primero que vale para él
-      return { row: r, tier: gate ? 'runtime' : 'none', ref: gate ? path.basename(gate.path) : null, gates: enVivo };
+      // `gates`: los que valen en vivo para la fila; cada criterio toma el primero que vale para él. `specs`: los que
+      // nombra la fila, para mirar si su prueba abre una página (un criterio sin imagen)
+      return { row: r, tier: gate ? 'runtime' : 'none', ref: gate ? path.basename(gate.path) : null, gates: enVivo, specs: specsDeLaFila };
     }
     const kind = kindOf(r.name, fePaths);
     const tr = greenByKind[kind] || (kindsPresent.has(kind) ? null : soloTr);
@@ -2332,6 +2370,10 @@ function compute(opts) {
       return c.todos ? acs : [...new Set([...c.acs, ...r.acRefs])];
     }));
   const humoDeStaging = new Map();
+  // Por criterio, las pruebas del portón que le dieron evidencia en vivo (el portón y los specs que nombra su fila) y si
+  // la dio un humo: para saber si una prueba sin imagen abre una página. No entra al hash.
+  const pruebasDelAc = new Map();
+  const anotarPrueba = (n, p) => { if (!pruebasDelAc.has(n)) pruebasDelAc.set(n, []); pruebasDelAc.get(n).push(p); };
   for (const n of acs) {
     const runtime = [];
     const code = [];
@@ -2376,8 +2418,10 @@ function compute(opts) {
             `${AC_EXACTO_DESDE}). Ninguna prueba que pasó lleva @ac-${n}: ${sinAc.map((t) => `«${t}»`).join(', ') || '(el portón no anotó cuáles)'}. ` +
             `Poné @ac-${n} en el título (o en su describe) de la que cubre el criterio: en una historia nueva, sin eso no cuenta.`);
           runtime.push(`${re.row.tid} (${path.basename(gate.path)})`); fuentes.e2e.push(path.basename(gate.path)); usadas.push(gate);
+          anotarPrueba(n, { gate, specs: re.specs || [] });
         } else if (gate) {
           runtime.push(`${re.row.tid} (${path.basename(gate.path)})`); fuentes.e2e.push(path.basename(gate.path)); usadas.push(gate);
+          anotarPrueba(n, { gate, specs: re.specs || [] });
           if (!conTitulos(gate)) {
             warnings.push(`AC ${n}: ${re.row.tid} cuenta por el portón ${path.basename(gate.path)}, que no anotó la sección «## Tests corridos»: ` +
               `no se puede saber si corrió una prueba con @ac-${n}. Con el guion del arnés (scripts/e2e-gate.sh) queda atado al criterio.`);
@@ -2397,7 +2441,7 @@ function compute(opts) {
       // `node --test` o un gate de build, es evidencia de CÓDIGO — legítima, pero de otra clase:
       // el AC cae a NOT-VERIFIABLE/NOT-RUN y pasa por el camino explícito (declaración +
       // waiver del usuario) en vez de colarse como 🟢 RUNTIME.
-      if (e.evidenceKind === 'app-run' || LEGACY_SMOKE_KINDS) { runtime.push(`smoke ${e.ts}`); usadas.push(e); }
+      if (e.evidenceKind === 'app-run' || LEGACY_SMOKE_KINDS) { runtime.push(`smoke ${e.ts}`); usadas.push(e); anotarPrueba(n, { humo: e.ts }); }
       else code.push(`smoke ${e.ts} (${e.evidenceKind})`);
     }
     let verdict = runtime.length ? 'RUNTIME' : code.length ? 'CODE-ONLY' : 'SIN-EVIDENCIA';
@@ -2557,7 +2601,7 @@ function compute(opts) {
       `no tiene superficie HTTP (la garantía es el exit code). Si es materialmente imposible, declaralo en ` +
       `runtime_not_verifiable con su test y que lo apruebe el usuario.`,
     );
-    if (declMap.has(n) && perAc[n].code.length > 0) {
+    if (declMap.has(n) && conRazon(declMap.get(n)) && perAc[n].code.length > 0) {
       perAc[n].verdict = 'NOT-VERIFIABLE';
       const d = declMap.get(n);
       perAc[n].declReason = d.reason || '(sin razón declarada)';
@@ -2567,7 +2611,13 @@ function compute(opts) {
 
   for (const n of acs) {
     if (perAc[n].verdict === 'RUNTIME' || perAc[n].verdict === 'RUNTIME-PARCIAL') continue;
-    const decl = declMap.get(n);
+    const declarado = declMap.get(n);
+    // una declaración sin razón no cuenta: el criterio sigue como sin declarar, y se dice
+    if (declarado && !conRazon(declarado)) {
+      warnings.push(`AC#${n} está declarado 'runtime_not_verifiable' sin razón: declaración inválida, no se puede firmar. ` +
+        'Escribí en `reason:` por qué no se puede verificar corriendo.');
+    }
+    const decl = conRazon(declarado) ? declarado : null;
     // Un criterio que corrió y quedó fuera de su cota (o sin su medida) se declara imposible y lo firma el dueño como
     // cualquiera; sin declaración válida conserva su veredicto: no cae a NOT-RUN, que diría «sin correr».
     const medido = perAc[n].verdict === 'FUERA-DE-COTA' || perAc[n].verdict === 'SIN-MEDICION';
@@ -2656,9 +2706,41 @@ function compute(opts) {
   // verificar corriendo no pide imagen. Las stories que arrancaron antes del corte reciben un aviso y no bloquean.
   const visualFrom = Date.parse(opts.visualFrom || VISUAL_EVIDENCE_FROM);
   const sinImagen = [];
+  // Un criterio de pantalla sólo porque la historia toca la interfaz, probado por un portón cuyas pruebas no abren
+  // ninguna página, no tiene pantalla que capturar: sale «corrido sin imagen». Lo comprueba el arnés leyendo TODAS las
+  // pruebas que corrió el portón (no sólo la que nombra la fila: el título @ac puede vivir en otra), no la palabra del
+  // autor, y con lista cerrada: cada import es de `@playwright/test` o de Node (un fixture propio, un alias o un paquete
+  // podría abrir una página), y ninguna nombra una página, un navegador o una ventana. Si no se puede saber (un humo, un
+  // spec que no se lee) o el autor lo marcó @pantalla, sin imagen sigue sin evidencia.
+  const NAVEGA = /\bpage\b|\bpages\s*\(|\bnewPage\b|\bnewContext\b|\bbrowser\b|\blaunch\w*\s*\(|\bfirstWindow\b|\b_electron\b|\bcy\s*\.|\.goto\s*\(/;
+  const IMPORTS = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"]([^'"]+)['"]/g;
+  const IMPORT_PERMITIDO = (m) => m === '@playwright/test' || /^node:/.test(m) || ['assert', 'crypto', 'fs', 'path', 'url', 'util'].includes(m);
+  const pruebaSinPagina = (n) => {
+    const texto = acTextsEnteros[n] != null ? acTextsEnteros[n] : acTexts[n];
+    if (/@pantalla\b/i.test(String(texto || ''))) return null;
+    const ps = pruebasDelAc.get(n) || [];
+    if (!ps.length || ps.some((p) => !p.gate)) return null;
+    const nombres = [];
+    for (const p of ps) {
+      for (const filtro of (p.gate.specFilters.length ? p.gate.specFilters : [''])) {
+        const { archivos, problemas } = specsDelFiltro(p.gate.frontendDir, filtro, [repoRoot, wsRoot]);
+        if (!archivos.length || (problemas && problemas.length)) return null;
+        for (const x of archivos) {
+          let t;
+          try { t = fs.readFileSync(x, 'utf8'); } catch (_) { return null; }
+          if ([...t.matchAll(IMPORTS)].some((m) => !IMPORT_PERMITIDO(m[1]))) return null;
+          if (NAVEGA.test(simulatedServer.tapar(t)) || /\$\{/.test(t)) return null;
+          nombres.push(relSim(x));
+        }
+      }
+    }
+    return nombres.length ? [...new Set(nombres)].join(', ') : null;
+  };
   for (const n of acs) {
     const a = perAc[n];
     if (!a.pantalla || a.visual.length || (a.verdict !== 'RUNTIME' && a.verdict !== 'RUNTIME-PARCIAL')) continue;
+    const sinPagina = pruebaSinPagina(n);
+    if (sinPagina) { a.sinImagen = `corrido sin imagen: ${sinPagina} no abre ninguna página`; continue; }
     const ar = arranque();
     const yaEnCurso = ar.ms !== null && Number.isFinite(visualFrom) && ar.ms < visualFrom;
     if (yaEnCurso) {
@@ -2778,7 +2860,8 @@ function renderMd(r) {
     const esperado = (a.expectativas || []).map((x) =>
       `🎯 smoke ${x.ts} pasa si: «${celda(x.pasaSi || '—')}»${x.fallaSi ? ` · falla si: «${celda(x.fallaSi)}»` : ''} · salida: \`${celda(x.output)}\``);
     const imagen = a.visual && a.visual.length ? `🖼️ ${a.visual.length} imagen(es): ${a.visual.map((v) => `\`${v}\``).join(', ')}`
-      : a.motivo ? '🖼️ falta la captura o la grabación del navegador' : null;
+      : a.sinImagen ? `🖥️ ${celda(a.sinImagen)}`
+        : a.motivo ? '🖼️ falta la captura o la grabación del navegador' : null;
     const ev = [a.runtime.join('; ') || '—', ...esperado, imagen, ...(a.vencioPor || []).map((v) => `⌛ ${celda(v)}`), a.mutacion ? `✋ ${a.mutacion}` : null,
       a.exentoC8 ? `⚖️ verbo exento: ${a.exentoC8}` : null, a.nightly ? `🌙 ${celda(a.nightly.suite)} en verde la noche del ${a.nightly.noche}` : null,
       ...celdaDeMedida(a).map(celda)].filter(Boolean).join(' · ');
@@ -2815,7 +2898,12 @@ function renderMd(r) {
     L.push('');
     L.push(`## 🧪 Probados con servidor simulado — no cuentan como prueba en vivo (${new Set(simulados.map((s) => s.ac)).size})`);
     L.push('');
-    for (const s of simulados) L.push(`- AC#${s.ac}: \`${rel(s.archivo)}:${s.linea}\` (${s.via}; ${s.fuente})`);
+    // un ayudante importado: el spec cuenta como simulado por lo que hace lo que importa, y se dice la cadena
+    for (const s of simulados) {
+      L.push(s.importadoPor
+        ? `- AC#${s.ac}: \`${rel(s.importadoPor)}\` cuenta como simulado por importar \`${rel(s.archivo)}\`, que intercepta ${s.via} en la línea ${s.linea} (${s.fuente})`
+        : `- AC#${s.ac}: \`${rel(s.archivo)}:${s.linea}\` (${s.via}; ${s.fuente})`);
+    }
     L.push('');
     L.push('Una prueba con el servidor simulado no cierra «Probar en vivo». Probalo contra el servidor real, o declaralo en');
     L.push('`runtime_not_verifiable:` (con `reason:` y `covered_by:`) y que la persona lo firme con `marker.js runtime-waiver`.');
@@ -3107,7 +3195,7 @@ function sinLoQueTrajoMain(repo, changed) {
 // `acEsDeAccion` se exporta para poder testear la heurística de DODRT-C8 como función PURA
 // (mismo criterio que lib/atdd-order.js): sus falsos positivos se miden con texto de ACs
 // reales, no armando un workspace entero.
-module.exports = { isCodeFile, compute, debtCoverage, acsDeLaCelda, renderMd, opcionesDeTandaDelMarcador, storyIdFrom, discoverRepoRoot, acEsDeAccion, parseExencionC8, avisoFirmasDescartadas, esDePantalla, VISUAL_EVIDENCE_FROM, SIMULATED_SERVER_FROM, readSmokeLedger, defaultGatesLog, textoDeMedida, lineasDeMedida };
+module.exports = { isCodeFile, compute, parseNotVerifiable, debtCoverage, acsDeLaCelda, renderMd, opcionesDeTandaDelMarcador, storyIdFrom, discoverRepoRoot, acEsDeAccion, parseExencionC8, avisoFirmasDescartadas, esDePantalla, VISUAL_EVIDENCE_FROM, SIMULATED_SERVER_FROM, readSmokeLedger, defaultGatesLog, textoDeMedida, lineasDeMedida };
 
 if (require.main === module) {
   main();

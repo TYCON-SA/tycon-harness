@@ -30,24 +30,9 @@ function walk(dir, out, d = 0) {
   return out;
 }
 const fmOf = (t) => (t.startsWith('---') && t.indexOf('\n---', 3) !== -1 ? t.slice(4, t.indexOf('\n---', 3)) : null);
-function parseNV(fm) {
-  const out = []; const lines = fm.split('\n');
-  let i = lines.findIndex((l) => /^runtime_not_verifiable:\s*$/.test(l));
-  if (i === -1) return out;
-  const strip = (s) => s.replace(/^["']|["']$/g, '').trim();
-  let cur = null;
-  for (i++; i < lines.length; i++) {
-    const l = lines[i];
-    if (/^\S/.test(l)) break;
-    const a = l.match(/^\s*-\s*ac:\s*(\d+)/);
-    if (a) { if (cur) out.push(cur); cur = { ac: +a[1], reason: '', coveredBy: '' }; continue; }
-    if (!cur) continue;
-    const r = l.match(/^\s*reason:\s*(.+?)\s*$/); if (r) { cur.reason = strip(r[1]); continue; }
-    const c = l.match(/^\s*covered_by:\s*(.+?)\s*$/); if (c) { cur.coveredBy = strip(c[1]); continue; }
-  }
-  if (cur) out.push(cur);
-  return out;
-}
+// el mismo lector que la matriz (con los bloques de YAML de la razón), así lo auditado es lo que se firmó
+const { parseNotVerifiable } = require(path.join(__dirname, 'runtime-matrix.js'));
+const parseNV = (fm) => parseNotVerifiable(fm).map((d) => ({ ac: d.ac, reason: d.reason || '', coveredBy: d.coveredBy || '' }));
 
 const idx = new Map();
 for (const repo of repos) for (const f of walk(repo, [])) {

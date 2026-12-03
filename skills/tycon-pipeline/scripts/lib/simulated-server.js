@@ -210,7 +210,7 @@ function resolverRelativo(desde, de) {
 
 /**
  * Aplica `simulaServidor` a un archivo y a los que importa por ruta relativa (un nivel, como el control de realismo
- * con sus ayudantes). → { leido: true, hallazgos: [{ archivo, linea, via }], omitidos: [{ de, motivo }] } o
+ * con sus ayudantes). → { leido: true, hallazgos: [{ archivo, linea, via, importadoPor? }], omitidos: [{ de, motivo }] } o
  * { leido: false, motivo }. Un ayudante importado que no se encuentra o no se puede leer no frena (el spec se leyó),
  * pero queda en `omitidos`: quien llama avisa que no sabe si simuló.
  */
@@ -228,7 +228,8 @@ function deArchivo(ruta) {
     vistos.add(destino);
     let t2;
     try { t2 = fs.readFileSync(destino, 'utf8'); } catch (e) { omitidos.push({ de: imp.de, motivo: e.code || e.message }); continue; }
-    for (const h of simulaServidor(t2)) hallazgos.push({ archivo: destino, ...h });
+    // `importadoPor`: el spec que lo importa, para decir por qué ese spec cuenta como simulado
+    for (const h of simulaServidor(t2)) hallazgos.push({ archivo: destino, importadoPor: ruta, ...h });
   }
   return { leido: true, hallazgos, omitidos };
 }

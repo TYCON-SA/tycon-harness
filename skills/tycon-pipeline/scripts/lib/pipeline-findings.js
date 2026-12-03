@@ -6,7 +6,7 @@
  * Lo que cambia mientras corre (los avisos del portón, la sesión para la que se trabaja) y las rutas del despachador
  * se leen de `estadoPipeline`, en el módulo compartido, en el momento de usarlos.
  */
-const { estadoPipeline, MODELOS, deriveStoryId, exists, fs, leerMarcadorDeLaCorrida, logGate, os, path, readSessionMarker, readText, resolveRunDir, runDirKey, stateDirOf } = require('./pipeline-shared.js');
+const { estadoPipeline, MODELOS, deriveStoryId, exists, fs, leerMarcadorDeLaCorrida, logGate, os, path, readSessionMarker, readText, resolveRunDir, runDirKey, sessionIdFileKey, stateDirOf } = require('./pipeline-shared.js');
 
 // ── Review Follow-ups persistidos EN la story ────────
 // La mejor idea de bmad-dev-story: el ciclo dev↔review vive DENTRO del artefacto
@@ -498,10 +498,11 @@ function normalizeFindingRecord(raw, warnings, ctx) {
     const v = require('./review-roster.js').firmantesValidos(ctx.roster);
     ctx.errores.push(
       `firmante desconocido '${crudo}' en ${ruleId}: esta corrida no lo tuvo. `
+      + 'Va un solo nombre, exacto; si lo vieron varios, una entrada por cada uno. '
       + `Revisores de la ronda: ${v.revision.join(', ') || '(ninguno)'}. `
       + `Agentes de los pasos previos: ${v.previo.join(', ') || '(ninguno)'}. `
       + 'Fuentes propias del pipeline (no son spawns y no están en el roster): '
-      + `${v.pipeline.join(' ')}. `
+      + `${v.pipeline.join(', ')}. `
       + 'Si lo firmó el propio pipeline, usá una de las fuentes propias (p. ej. `orquestador`); '
       + 'el firmante se elige de los que corrieron, no se escribe libre.',
     );
@@ -699,6 +700,15 @@ function sinMedirDeLaCorrida(runDir, repo) {
   return out;
 }
 
+// La sesión de la corrida para la forma de terminal de los carteles de firma: la propia, si su marcador es de esta
+// historia. Sin eso, null: el cartel dice que falta en vez de dar una sesión sin corrida.
+function sesionDeLaCorrida(storyId) {
+  try {
+    const m = readSessionMarker();
+    return m && String(m.storyId) === String(storyId) ? sessionIdFileKey() : null;
+  } catch { return null; }
+}
+
 function writeFindings(args) {
   const storyId = deriveStoryId(args.story);
   if (!storyId) return { error: `--story inválido o sin frontmatter: ${args.story}` };
@@ -728,6 +738,22 @@ function writeFindings(args) {
   const runDir = args.runDir || resolveRunDir(args.repo, storyId, true, args.story);
   if (!runDir) return { error: 'no se pudo resolver/crear el run dir bajo .advisors/pipeline-runs/ (si el número de la story se repite en su repo, la carpeta lleva la clave: `pipeline.js evidence-key --story <ruta>` dice por qué no se pudo calcular)' };
   fs.mkdirSync(runDir, { recursive: true });
+  // `--merge`: lo que ya está más lo nuevo, y lo nuevo gana por regla, archivo y revisor. Lo que resulta pasa por las
+  // mismas validaciones que una escritura entera. Sobre un archivo ilegible no se suma: se dice y no se escribe nada.
+  if (args.merge) {
+    const previo = path.join(runDir, 'findings.json');
+    if (exists(previo)) {
+      let viejos;
+      try { viejos = JSON.parse(readText(previo)); } catch (e) { return { error: `--merge: no pude leer ${previo} (${String(e.message).slice(0, 120)}): no sumo sobre un archivo ilegible` }; }
+      if (!Array.isArray(viejos)) return { error: `--merge: ${previo} no es una lista de hallazgos: no sumo sobre él` };
+      // la llave lleva el renglón (dos hallazgos de la misma regla en el mismo archivo son dos) y el revisor sin la
+      // anotación del final (`a (iter 3)` es `a`), con el id como lo escriba quien llama
+      const llave = (r) => JSON.stringify([(r && (r.rule_id || r.ruleId)) || null, (r && r.file) || null, Number.isInteger(r && r.line) ? r.line : null,
+        String((r && r.advisor) || '').replace(/\s*\([^()]*\)\s*$/, '').trim()]);
+      const nuevos = new Set(arr.map(llave));
+      arr = [...viejos.filter((r) => !nuevos.has(llave(r))), ...arr];
+    }
+  }
   // Los tres modos de «no puedo validar» (AC 7/8). Ninguno frena —el roster se escribe cuando el
   // hook cierra la ronda de revisores, o sea DESPUÉS de que el dev quiera anotar lo que encontró—
   // pero los tres lo DICEN, y dicen cuál de los tres es. Un control que no puede correr no aprueba.
@@ -781,7 +807,9 @@ function writeFindings(args) {
       const lineas = [`Un crítico lo decide una persona: ${faltan.length} CRITICAL marcado(s) como waived sin el ok de una persona:`];
       lineas.push(...cw.renglonesDeFaltantes(rev));
       lineas.push('Arreglalo, o que el dev lo exima antes de escribir los hallazgos. Los caminos:');
-      for (const f of cw.agrupar(faltan)) lineas.push(...cw.caminos({ marker, ruleId: f.rule_id, file: f.file || '<archivo>' }));
+      for (const f of cw.agrupar(faltan)) lineas.push(...cw.caminos({ marker, ruleId: f.rule_id, file: f.file || '<archivo>', sesion: sesionDeLaCorrida(storyId) }));
+      // lo demás que frena el cierre y la firma no destraba (lib/closure-blocks.js): lo que está en disco, no lo que se escribe
+      { const cb = require('./closure-blocks.js'); lineas.push(...cb.antesDeFirmar(cb.otrosFrenos({ marker: readSessionMarker(), rd: runDir, omitir: ['eximidos', 'abiertos'] }))); }
       return { error: lineas.join('\n'), criticos_sin_ok: faltan, run_dir: runDir,
         note: 'No se escribió nada: el findings.json se escribe entero o no se escribe.' };
     }
@@ -804,7 +832,8 @@ function writeFindings(args) {
         run_dir: runDir, note: 'No se escribió nada: el findings.json se escribe entero o no se escribe.' };
     }
     if (cruce.problemas.length) {
-      const lineas = ['findings.json no trae lo que reportaron los revisores:', ...rcLib.renglones(cruce, { marker: path.join(estadoPipeline.SCRIPTS_DIR, 'marker.js') })];
+      const lineas = ['findings.json no trae lo que reportaron los revisores:', ...rcLib.renglones(cruce, { marker: path.join(estadoPipeline.SCRIPTS_DIR, 'marker.js'), sesion: sesionDeLaCorrida(storyId) })];
+      { const cb = require('./closure-blocks.js'); lineas.push(...cb.antesDeFirmar(cb.otrosFrenos({ marker: readSessionMarker(), rd: runDir, omitir: ['eximidos', 'abiertos'] }))); }
       return { error: lineas.join('\n'), criticos_reportados: cruce.problemas, run_dir: runDir,
         note: 'No se escribió nada: el findings.json se escribe entero o no se escribe.' };
     }
@@ -826,6 +855,8 @@ function writeFindings(args) {
         + `(«· preexistentes (…)»): quedan abiertos — ${pre.sinRespaldo.map((f) => `${f.rule_id}${f.file ? ` en ${f.file}` : ''}`).join(', ')}`);
     }
     if (cruce.unreadable) normWarnings.push(`el registro de críticos reportados tiene ${cruce.unreadable} renglón(es) ilegible(s): no cuentan`);
+    // el revisor que cambió su veredicto sin cambios de código (on-advisor-done.js): también al escribir los hallazgos
+    for (const a of rcLib.avisosDeVeredicto(cruce.lines || [])) normWarnings.push(a);
     if (cruce.unreadableSpawns) normWarnings.push(`el registro de lanzamientos de revisores tiene ${cruce.unreadableSpawns} renglón(es) ilegible(s): esas salidas no se cruzaron`);
   }
   const outPath = path.join(runDir, 'findings.json');

@@ -183,6 +183,8 @@ const SHAPE = [
   '              echo "la base todavía no conoce la parte del banco de la base: esta parte no tiene nada que correr"',
   '              exit 0',
   '            fi',
+  "            TYCON_FROM_FORK=\"$(BASE=\"${BASE}\" node -e 'const e = require(process.env.GITHUB_EVENT_PATH); let ajeno = true; if (e.pull_request) { const p = e.pull_request; ajeno = !(p.head && p.head.repo && p.head.repo.full_name === process.env.GITHUB_REPOSITORY); } else { try { const g = (...a) => require(\"child_process\").execFileSync(\"git\", a, { encoding: \"utf8\" }); const propias = new Set(g(\"for-each-ref\", \"--format=%(objectname) %(refname)\", \"refs/remotes/origin/\").split(\"\\n\").filter((l) => l && !/ refs\\/remotes\\/origin\\/(gh-readonly-queue\\/|HEAD$)/.test(l)).map((l) => l.split(\" \")[0])); const mezclas = g(\"rev-list\", \"--first-parent\", \"--parents\", process.env.BASE + \"..HEAD\").split(\"\\n\").filter(Boolean).map((l) => l.split(\" \")); ajeno = !mezclas.length || mezclas.some((p) => p.length !== 3 || !propias.has(p[2])); } catch (_e) { ajeno = true; } } process.stdout.write(String(ajeno))')\" || exit 1",
+  "            export TYCON_FROM_FORK",
   '            bash "${RUNNER_TEMP}/public-ci-base.sh" --root . --clean-machine --range "${BASE}...HEAD" --base "${BASE}"',
   '          else',
   '            bash scripts/ci/public-ci.sh --clean-machine',

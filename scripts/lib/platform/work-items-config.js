@@ -6,8 +6,11 @@
 // Las claves (en el archivo viejo, con `ado_` adelante; `type` era `ado_wi_type`):
 //   org, project (o `repo: dueño/nombre` en GitHub), type, area_path, iteration_path, iteration_root,
 //   iteration_auto_from_frontmatter, state_active, state_closed, auto_assign, default_tags, epic_links,
-//   fields (`estimate`: el campo de Azure DevOps de la estimación) y github (`project: { owner, number, field }`: el
-//   campo numérico del proyecto de GitHub que recibe la estimación)
+//   fields (`estimate`: el campo de Azure DevOps de la estimación), github (`project: { owner, number, field }`: el
+//   campo numérico del proyecto de GitHub que recibe la estimación) y lists (un bloque con `story`, `bug` y `epic`: la
+//   lista donde nace el pedido de cada tipo, en una plataforma que los ordena en listas)
+//
+// Un id (el de una lista, el de un proyecto) va entre comillas: sin ellas, `1e5` se lee como número y `null` como vacío.
 //
 // Lee el YAML que escriben estos archivos: `clave: valor` con comentarios, textos con o sin comillas, `true`/`false`,
 // números, `{}` y un bloque de un nivel (`epic_links:` con sus `clave: valor` sangrados; un valor del bloque puede ser
@@ -21,7 +24,7 @@ const path = require('path');
 const FILES = Object.freeze(['work-items.yaml', 'ado-config.yaml']);
 // las claves que se conocen (con su nombre de hoy); las demás vuelven en `unknown` para que el conector las diga
 const KEYS = Object.freeze(['org', 'project', 'repo', 'type', 'area_path', 'iteration_path', 'iteration_root',
-  'iteration_auto_from_frontmatter', 'state_active', 'state_closed', 'auto_assign', 'default_tags', 'epic_links', 'fields', 'github']);
+  'iteration_auto_from_frontmatter', 'state_active', 'state_closed', 'auto_assign', 'default_tags', 'epic_links', 'fields', 'github', 'lists']);
 // el nombre de referencia de un campo de Azure DevOps (`Custom.Estimacion`, o el que Azure arma con un GUID): nunca algo
 // que az lea como opción
 const NOMBRE_DE_REFERENCIA = /^[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z0-9_-]+)*$/;
@@ -51,7 +54,12 @@ function escalar(texto, linea) {
   // no se nota hasta que falta)
   if (/^(true|yes)$/i.test(t)) return true;
   if (/^(false|no)$/i.test(t)) return false;
-  if (/^-?\d+(\.\d+)?$/.test(t)) return Number(t);
+  if (/^-?\d+(\.\d+)?$/.test(t)) {
+    // un id largo o con ceros adelante (el de una lista de tareas, por ejemplo) como número cambiaría sin aviso: queda como texto
+    const n = Number(t);
+    if (/^-?0\d/.test(t) || (Number.isInteger(n) && !Number.isSafeInteger(n))) return t;
+    return n;
+  }
   return t;
 }
 

@@ -30,7 +30,7 @@
  *   node vigilante.js run    [--config <hosts.json>] [--fixture <dir>] [--out <dir>] [--pending <dir>] [--json] [--dry-run]
  *   node vigilante.js report [--pending <dir>] [--json]
  *   node vigilante.js note   --card <borrador> [--pr <n>] [--pr-closed <fecha>]
- *                            [--rejected <fecha> --reason <texto> --pr <n>] [--clear-rejection]
+ *                            [--rejected <fecha> --reason <texto> --pr <n>] [--clear-rejection] [--clear-pr]
  * Exit: 0 siempre en `run` salvo error de uso — un problema de producción NO es un pipeline rojo;
  *       lo que no se pudo consultar se REPORTA (nunca se calla: una noche sin datos no puede
  *       parecerse a una noche tranquila).
@@ -87,6 +87,7 @@ function parseArgs(argv) {
     else if (v === '--reason') a.motivo = argv[++i];
     else if (v === '--pr-closed') a.prCerrado = argv[++i];
     else if (v === '--clear-rejection') a.quitarRechazo = true;
+    else if (v === '--clear-pr') a.quitarPr = true;
     else if (v === '--json') a.json = true;
     else if (v === '--dry-run') a.dryRun = true;
     else if (v === '--help' || v === '-h') a.cmd = 'help';
@@ -213,6 +214,59 @@ function pedir(url, token, timeoutMs = 20000) {
   });
 }
 
+const DETALLE_TOPE = 500;
+const DETALLE_PAGINA = 100;
+
+/**
+ * El detalle de errores del host: una fila por pedido con error, con mensaje y usuario. Devuelve
+ * `{ leida, filas, total, motivo, cortado }`; `cortado` es el texto de lo que no se llegó a leer, o null.
+ * Se pide de a DETALLE_PAGINA filas: las filas traen los cuerpos del pedido y de la respuesta, y un solo pedido de 500
+ * no contestaba en 20 s en el host de un producto (A404, desde el 1/12). La página siguiente se pide hacia atrás en el
+ * tiempo, con `toDate` en la fila más vieja de la anterior: el `offset` del host no sirve (arma `TOP` con `OFFSET`).
+ * `toDate` es inclusivo, así que las filas del borde vuelven y se descartan por su id.
+ * `pedirFn` es `pedir`; una prueba pasa un host de juguete.
+ */
+async function leerDetalle(base, T, desdeIso, pedirFn = pedir) {
+  const filas = []; const vistas = new Set();
+  let total = null; let hasta = null; let paginas = 0; let cortado = null;
+  for (;;) {
+    const url = `${base}/api/admin/executions?onlyErrors=true&fromDate=${encodeURIComponent(desdeIso)}&limit=${DETALLE_PAGINA}`
+      + (hasta ? `&toDate=${encodeURIComponent(hasta)}` : '');
+    const ej = await pedirFn(url, T);
+    if (!ej.ok) {
+      if (!paginas) return { leida: false, filas: [], total: null, motivo: ej.motivo, cortado: null };
+      cortado = `se leyeron ${filas.length} errores y la página siguiente no contestó (${ej.motivo}): los 5xx de más se cuentan por las estadísticas de cada plugin, sin mensaje ni usuario`;
+      break;
+    }
+    paginas++;
+    const crudas = Array.isArray(ej.data) ? ej.data : (ej.data.data || ej.data.items || ej.data.value || []);
+    if (total === null) total = nn(ej.data && nn(ej.data.total, ej.data.Total), null);
+    let nuevas = 0;
+    for (const row of crudas) {
+      const id = campo(row, 'id', 'Id');
+      const clave = id == null ? JSON.stringify(row) : `id:${id}`;
+      if (vistas.has(clave)) continue;
+      vistas.add(clave);
+      filas.push(normalizarEjecucion(row));
+      nuevas++;
+      if (filas.length >= DETALLE_TOPE) break;
+    }
+    if (filas.length >= DETALLE_TOPE) {
+      cortado = `sólo se leyeron los primeros ${DETALLE_TOPE} errores: los 5xx de más se cuentan por las estadísticas de cada plugin, sin mensaje ni usuario`;
+      break;
+    }
+    if (crudas.length < DETALLE_PAGINA) break;
+    const masVieja = crudas.length ? campo(crudas[crudas.length - 1], 'executedAt', 'ExecutedAt', 'ts') : null;
+    // sin filas nuevas (más de una página en el mismo instante) o sin fecha, la página no avanza: se corta y se dice
+    if (!nuevas || !masVieja) {
+      cortado = `se leyeron ${filas.length} errores y la página siguiente no avanza (más de ${DETALLE_PAGINA} en el mismo instante): los 5xx de más se cuentan por las estadísticas de cada plugin, sin mensaje ni usuario`;
+      break;
+    }
+    hasta = String(masVieja);
+  }
+  return { leida: true, filas, total, motivo: null, cortado };
+}
+
 function postLogin(baseUrl, user, pass, timeoutMs = 20000) {
   return new Promise((resolve) => {
     // El contrato del host: AdminLoginRequest(Username, Password, TenantId='default').
@@ -314,15 +368,13 @@ async function traerProducto(prod, cfg, fixtureDir, desdeIso) {
   //    filas se guardan con el inquilino que manda una cabecera del llamador — así que ningún
   //    inquilino matchea. Está reportado. Acá NO se asume: se detecta cada noche y se declara.
   //    El día que lo arreglen, el vigilante lo nota solo y recupera deriva y desagregación.
-  const TOPE = 500;
-  const ej = await pedir(`${prod.url}/api/admin/executions?onlyErrors=true&fromDate=${encodeURIComponent(desdeIso)}&limit=${TOPE}`, T);
+  const det = await leerDetalle(prod.url, T, desdeIso);
   let filas = []; let fuente = 'stats'; let degradada = null;
-  if (!ej.ok) {
-    degradada = `no se pudo leer el detalle de errores (${ej.motivo}) — quedan sólo estadísticas y salud`;
+  if (!det.leida) {
+    degradada = `no se pudo leer el detalle de errores (${det.motivo}) — quedan sólo estadísticas y salud`;
   } else {
-    const crudas = Array.isArray(ej.data) ? ej.data : (ej.data.data || ej.data.items || ej.data.value || []);
-    const total = nn(ej.data && nn(ej.data.total, ej.data.Total), null);
-    if (crudas.length) { filas = crudas.map(normalizarEjecucion); fuente = 'ejecuciones'; }
+    const total = det.total;
+    if (det.filas.length) { filas = det.filas; fuente = 'ejecuciones'; }
     else if (total) {
       // El total del host cuenta desde 400 (su `onlyErrors` es >= 400), así que NO es comparable
       // con el conteo de 5xx de las estadísticas. Decirlo evita que dos números distintos para
@@ -332,13 +384,11 @@ async function traerProducto(prod, cfg, fixtureDir, desdeIso) {
   }
   // Lo que quedó después del corte se cuenta con las estadísticas por plugin, pero sin mensaje ni usuario: por eso
   // sigue declarado como no medido.
-  const truncado = filas.length >= TOPE
-    ? `sólo se leyeron los primeros ${TOPE} errores: los 5xx de más se cuentan por las estadísticas de cada plugin, sin mensaje ni usuario`
-    : null;
+  const truncado = det.cortado;
 
   const hl = await pedir(`${prod.url}/api/admin/host-logs/stats?lastDays=1`, T);
   return {
-    ok: true, ejecuciones: filas, salud, stats, fuente, degradada, truncado, tablaLeida: ej.ok,
+    ok: true, ejecuciones: filas, salud, stats, fuente, degradada, truncado, tablaLeida: det.leida,
     hostLogs: hl.ok ? hl.data : null, hostLogsMotivo: hl.ok ? null : hl.motivo,
   };
 }
@@ -1120,7 +1170,7 @@ function cmdAnotar(a) {
     console.log('no aplica en el vigilante: la ficha ya está archivada — se retoma con /tycon-vigilante');
     return 0;
   }
-  if (a.pr === null && a.rechazado === null && a.prCerrado === null) { console.error('error: note sin acción'); return 2; }
+  if (a.pr === null && a.rechazado === null && a.prCerrado === null && !a.quitarPr) { console.error('error: note sin acción'); return 2; }
   if (a.pr !== null && !/^\d+$/.test(String(a.pr))) {
     console.error(`error: --pr tiene que ser el número del pull request, no «${a.pr}»`); return 2;
   }
@@ -1145,6 +1195,8 @@ function cmdAnotar(a) {
     return `${txt.replace(/\n*$/, '')}\n${k}: ${v}\n`;
   };
 
+  // un pedido que la plataforma ya no encuentra: el borrador deja de nombrarlo (lo reemplaza el que se abra después)
+  if (a.quitarPr) t = t.replace(/^pr:.*(\n|$)/m, '');
   if (a.pr !== null) t = poner(t, 'pr', String(Number(a.pr)));
   if (a.prCerrado !== null) t = poner(t, 'pr_cerrado', a.prCerrado);
   if (a.rechazado !== null) {
@@ -1283,7 +1335,7 @@ if (require.main === module) {
   });
 }
 module.exports = {
-  normalizarMensaje, huella, mediana, evaluar, yaAlertadoPorAzure, camposDe, construirAviso, listarBorradores, escribirBorrador, marcarIgnorados, medidaDelProducto, medidaPara, controlarNoches, pendientesQueEnvejecen, marcarRecordados, textoPr, cmdAnotar, cmdReport, leerTexto,
+  normalizarMensaje, huella, mediana, evaluar, leerDetalle, yaAlertadoPorAzure, camposDe, construirAviso, listarBorradores, escribirBorrador, marcarIgnorados, medidaDelProducto, medidaPara, controlarNoches, pendientesQueEnvejecen, marcarRecordados, textoPr, cmdAnotar, cmdReport, leerTexto,
   // las rutas por omisión, para que una prueba vea adónde escribe la noche sin correrla (T30)
   defaults: { root: RAIZ, config: CONFIG_DEF, out: OUT_DEF, pending: PENDING_DEF },
 };

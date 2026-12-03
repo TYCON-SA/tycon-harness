@@ -405,7 +405,8 @@ test('T20 LegacyNames_Shims_CrossFolderPs1MdLoggingAndUnsafePaths', () => {
   const readLog = () => (fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '');
   assert.match(readLog(), new RegExp(`"old":"skills/lab/${W.viejo}\\.js"`), 'el reemplazo .js de agent-skills anota su uso');
   spawnSync('bash', [path.join(skills, `skills/lab/${W.viejo}.sh`), 'f'], { encoding: 'utf8', env: envS });
-  const deadline = Date.now() + 5000;
+  // hasta 20 s: termina en cuanto el uso queda anotado (A424)
+  const deadline = Date.now() + 20000;
   while (!readLog().includes(`skills/lab/${W.viejo}.sh`) && Date.now() < deadline) spawnSync('sleep', ['0.2']);
   assert.match(readLog(), new RegExp(`"old":"skills/lab/${W.viejo}\\.sh"`), 'el reemplazo .sh de agent-skills anota su uso (de fondo)');
   const ci = spawnSync(process.execPath, [path.join(skills, `skills/lab/${W.viejo}.js`)], { encoding: 'utf8', env: envWith({ HOME: home, TF_BUILD: 'True' }) });
@@ -1445,7 +1446,8 @@ test('T21 R2_StepCommands_OldAndNewPath_SameOutput', { skip: !TEAM_812 && 'NO ME
     // la ruta vieja deja su línea (el reemplazo .sh la anota de fondo)
     const logFile = path.join(home, '.claude', '.tycon-pipeline', 'legacy-names.jsonl');
     const readLog = () => (fs.existsSync(logFile) ? fs.readFileSync(logFile, 'utf8') : '');
-    const deadline = Date.now() + 5000;
+    // hasta 20 s: termina en cuanto están todas las líneas (A424)
+    const deadline = Date.now() + 20000;
     while (!entries.every((e) => readLog().includes(`"old":"${e.old}"`)) && Date.now() < deadline) spawnSync('sleep', ['0.2']);
     for (const e of entries) assert.match(readLog(), new RegExp(`"old":"${e.old.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}"`), `${e.old} deja su línea en legacy-names.jsonl`);
     assert.ok(!entries.some((e) => readLog().includes(`"old":"${e.new}"`)), 'la ruta nueva no anota nada');

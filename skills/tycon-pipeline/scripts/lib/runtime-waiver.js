@@ -298,8 +298,19 @@ function abrirVentana({ script, args = [], titulo = 'Firma del waiver', programa
     return { estado: 'vencida', tope, pid };
   }
   if (!r || r.error) return { estado: 'no-abrio', motivo: r && r.error ? r.error.message : 'sin respuesta de la consola' };
-  if (!pid) return { estado: 'no-abrio', motivo: 'la ventana no llegó a arrancar el comando', codigo: r.status };
+  // la ventana se abrió y se cerró, pero el comando de adentro nunca se anotó: sigue sin firmar, como una que no se abrió
+  if (!pid) return { estado: 'no-abrio', abrio: true, motivo: 'la ventana no llegó a arrancar el comando', codigo: r.status };
   return { estado: 'cerrada', codigo: r.status };
+}
+
+/**
+ * Por qué la ventana no firmó, en una frase que no contradice a su detalle: la que venció, la que se abrió y se cerró sin
+ * que el comando de adentro se anotara (con el código con que salió) y la que no se pudo abrir.
+ */
+function porQueNoFirmoLaVentana(v) {
+  if (v && v.estado === 'vencida') return `la ventana venció a los ${v.tope} s sin firmar${v.pid ? ` (la ventana arrancó: pid ${v.pid})` : ' (la ventana no llegó a arrancar el comando)'}`;
+  if (v && v.abrio) return `la ventana se abrió y se cerró sin que el comando de adentro llegara a anotarse (no arrancó, o salió antes)${v.codigo === undefined || v.codigo === null ? '' : ` (salió con código ${v.codigo})`}`;
+  return `no pude abrir la ventana (${(v && v.motivo) || 'sin motivo'})`;
 }
 
 /**
@@ -564,6 +575,6 @@ function discardedFor(story, arg2) {
 
 module.exports = {
   hasTty, promptTty, appendWaiver, waivedAcs, verifyChain, waiverLogPath, repoWaiverLogPath, declHashFor, discardedFor,
-  esWindows, enVentana, enLaCI, consolaNueva, abrirVentana, anotarVentana, dentroDeLaVentana, confirmarFrase, fraseAlAzar, pausaFinal, topeVentanaS,
+  esWindows, enVentana, enLaCI, consolaNueva, abrirVentana, porQueNoFirmoLaVentana, anotarVentana, dentroDeLaVentana, confirmarFrase, fraseAlAzar, pausaFinal, topeVentanaS,
   MARCA_VENTANA, VENTANA_TOPE_S, PALABRAS,
 };

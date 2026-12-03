@@ -7,6 +7,10 @@ Este archivo se carga en cada sesión. Dice qué guía leer según la tarea: las
 cuando la tarea lo pide. Vale igual con Claude Code y con Codex. Si algo del arnés no anda, el comando
 `/tycon-harness` dice la versión, si está bien instalado y si hay una nueva.
 
+Las rutas de este índice son desde la raíz del arnés, la carpeta de este archivo, no desde la carpeta de una skill. Su
+nombre estable es el enlace `~/.claude/tycon-harness`: `scripts/lib/repos-root.js` es
+`~/.claude/tycon-harness/scripts/lib/repos-root.js`.
+
 
 ---
 
@@ -74,7 +78,7 @@ la fila aplica.
 | Usar el arnés con modelos de Ollama (Claude Code o Codex): variables, perfiles, qué anda y qué no | `guides/integrations/ollama.md` (en inglés, `guides/integrations/ollama.en.md`) |
 | Usar el arnés con Cursor: qué anda tal cual, qué falta y las advertencias | `guides/integrations/cursor.md` (en inglés, `guides/integrations/cursor.en.md`) |
 | Instalar/configurar CodeGraph (índice de código MCP, opcional) | `guides/integrations/codegraph-mcp.md` |
-| Crear stories que generen su pedido de trabajo en la plataforma del equipo; configurar `.tycon/work-items.yaml` · sumar un conector de plataforma | `guides/integrations/ado-projects.md` (Azure DevOps), `guides/integrations/github-platform.md` (GitHub), `guides/integrations/platform-connectors.md` (uno nuevo) |
+| Crear stories que generen su pedido de trabajo en la plataforma del equipo; configurar `.tycon/work-items.yaml` · sumar un conector de plataforma | `guides/integrations/ado-projects.md` (Azure DevOps), `guides/integrations/github-platform.md` (GitHub), `guides/integrations/clickup-platform.md` (las tarjetas en ClickUp, el código en otra plataforma), `guides/integrations/platform-connectors.md` (uno nuevo) |
 | Consultar una base de PRODUCCIÓN · te frenó el freno de producción y querés saber por qué · declarar un servidor en `.tycon/production.json` · instalar o actualizar el freno (pide `sudo`) | `guides/production-with-permission.md` |
 | Activar/desactivar el freno de mano del harness (bloqueo de `rm -rf /`, `--no-verify`, `curl\|bash`, `DROP DATABASE`, etc.) | `guides/safety-guard.md` |
 | Qué firmas le pide el arnés al dueño, cuáles se pueden delegar a la coordinadora y cuáles son sólo del dueño (`approvals.delegated_signing`, `approvals.owner_only`) | `guides/owner-signatures.md` |
@@ -89,9 +93,9 @@ la fila aplica.
 | Apareció «retro-pending: merge(s) a main sin su archivo de retrospectiva» al cerrar el turno o al arrancar · un merge necesita su retro · se quiere la retro con modelo | `scripts/metrics/retro-heartbeat.js` (cabecera; a mano: `--repo <repo> --merge <sha> [--story <id>]`) · antes: `node scripts/hooks/retro-pending.js --judge <repo>` · con modelo: pedir «retro con modelo» |
 | Escribir una story que **corrige, recalibra o extiende** otra (`followup_of:`) — qué causa declarar en `followup_reason:` · por qué el lint frena a una story nueva y a una vieja no · agregar una causa al vocabulario | `scripts/metrics/rework-causes.json` (las cuatro causas, con el motivo de cada una) + `story-format.md` §1.2 |
 | Apareció "ya hay otra(s) sesión(es) viva(s) sobre este mismo checkout" al arrancar, o el freno de git te paró por otra sesión · dos chats sobre el mismo repo | `scripts/hooks/session-collision-guard.js` + `guides/git-worktrees.md` |
-| Apareció «el arnés corre desde X, no desde la ruta canónica» al arrancar · un dev tiene el arnés o los proyectos en otra carpeta y pregunta si eso rompe algo | `scripts/lib/canonical-path.js` + `INSTALL.md` (el arnés y los proyectos pueden vivir en cualquier carpeta) |
+| Apareció «el arnés corre desde X, no desde la ruta canónica» al arrancar · un dev tiene el arnés o los proyectos en otra carpeta y pregunta si eso rompe algo | `node ~/.claude/tycon-harness/scripts/lib/canonical-path.js` (callado si el arnés está donde debe; si no, dice dónde corre) + `INSTALL.md` (el arnés y los proyectos pueden vivir en cualquier carpeta) |
 | La matriz da un criterio por corrido con evidencia de otra story · evidencia huérfana | `skills/tycon-pipeline/scripts/pipeline.js evidence-key --story <ruta>` |
-| Una auditoría del arnés dice «0 repos» · un revisor dice «no encontré hermanos» · querés saber dónde cree el arnés que están tus repos, o decírselo | `node scripts/lib/repos-root.js` (imprime la raíz y de dónde salió) · `TYCON_REPOS_ROOT` es la única variable, para auditorías y revisores |
+| Una auditoría del arnés dice «0 repos» · un revisor dice «no encontré hermanos» · querés saber dónde cree el arnés que están tus repos, o decírselo | `node ~/.claude/tycon-harness/scripts/lib/repos-root.js` (imprime la raíz y de dónde salió) · `TYCON_REPOS_ROOT` es la única variable, para auditorías y revisores |
 | Apareció "ARNÉS ATRASADO" al arrancar, o "tu copia del arnés estaba N commits atrás" al primer prompt · un dev choca contra un freno cuyo habilitador "no está registrado" · un control nuevo no llega a una máquina aunque el clon "se actualiza solo" | `skills/tycon-pipeline/scripts/lib/guides-heal.js` |
 | Backend .NET de plugins Bizuit (paquete bizuit) | packs/bizuit/guides/bizuit-plugin-dotnet.md |
 | Frontend React/TS de plugins Bizuit (paquete bizuit) | packs/bizuit/guides/bizuit-plugin-react.md |

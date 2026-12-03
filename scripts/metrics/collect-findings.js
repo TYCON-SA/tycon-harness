@@ -16,7 +16,11 @@
  * que una lectura rota, vacía, vieja o duplicada termina contada como hallazgo o como cero. Cada
  * decisión de abajo cierra uno de ellos, y cada una tiene su caso en `collect-findings.test.sh`.
  *
- * 1. 🔴 **Lista blanca de SEIS claves** — `{ts, corrida, regla, dueno, severidad, disposicion}`.
+ * 1. 🔴 **Lista blanca de SEIS claves** — `{ts, corrida, regla, dueno, severidad, disposicion}`, y una séptima sólo
+ *    cuando un verificador juzgó el hallazgo: `veredicto`, la palabra (`refutado` o `reproducido`), nunca su salida ni
+ *    su comando. Con ella la revisión de las ejecuciones cuenta las dudas repetidas de los revisores desde el buzón
+ *    (sólo revisor, regla y fecha de cada duda, sin texto ni código). Por ahora se lee y
+ *    no se escribe: la escritura llega en otra entrega, cuando todos los lectores la acepten (ver lineaDeHallazgo).
  *    `reason` y `file` son prosa y rutas (medido: rutas del home, nombres de persona, un host de
  *    cliente, decisiones citadas del dev) y el segundo esquema trae prosa en `resumen`,
  *    `los_que_mas_pesan` y `verificacion`. Lo que aparezca mañana tampoco sale.
@@ -170,6 +174,9 @@ function tsDeRunDir(nombre) {
 const FORMA_CORRIDA = /^c-[0-9a-f]{12}$/;
 const FORMA_VOLCADO = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}\.json$/;
 const CLAVES_HALLAZGO = ['corrida', 'disposicion', 'dueno', 'regla', 'severidad', 'ts'];
+// la séptima, sólo con un veredicto que cuenta para las dudas: las máquinas sin actualizar siguen subiendo seis
+const VEREDICTOS = Object.freeze(['refutado', 'reproducido']);
+const CLAVES_HALLAZGO_VEREDICTO = [...CLAVES_HALLAZGO, 'veredicto'].sort();
 const CLAVES_VOLCADO = ['medida', 'volcado'];
 const MEDIDAS = ['con_hallazgos', 'revisado_sin_hallazgos'];
 
@@ -177,7 +184,9 @@ const MEDIDAS = ['con_hallazgos', 'revisado_sin_hallazgos'];
 function formaDeLinea(o) {
   if (!o || typeof o !== 'object' || Array.isArray(o)) return null;
   const claves = Object.keys(o).sort().join(',');
-  if (claves === CLAVES_HALLAZGO.join(',')) {
+  const conVeredicto = claves === CLAVES_HALLAZGO_VEREDICTO.join(',');
+  if (conVeredicto && !VEREDICTOS.includes(o.veredicto)) return null;
+  if (claves === CLAVES_HALLAZGO.join(',') || conVeredicto) {
     const f = typeof o.ts === 'string' ? o.ts.slice(0, 10) : '';
     const textos = ['regla', 'dueno', 'severidad', 'disposicion'].every((k) => typeof o[k] === 'string' && o[k]);
     return fechaValida(f) && typeof o.corrida === 'string' && FORMA_CORRIDA.test(o.corrida) && textos ? 'hallazgo' : null;
@@ -264,6 +273,23 @@ function instanteDeRunDir(nombre) {
 
 function enLista(valor, lista) {
   return typeof valor === 'string' && lista.includes(valor) ? valor : 'otro';
+}
+
+/**
+ * La línea de un hallazgo en la serie: las seis claves. El veredicto todavía NO se escribe: los lectores que lo aceptan
+ * (formaDeLinea, de esta misma entrega) tienen que llegar antes a todos lados —el sitio y las máquinas que leen el
+ * buzón—, porque uno viejo descarta la serie entera de una máquina por una línea de siete claves. La escritura va en
+ * una entrega aparte.
+ */
+function lineaDeHallazgo({ ts, corrida, dueno, h, vocab }) {
+  return {
+    ts,
+    corrida,
+    regla: h.rule_id,
+    dueno,
+    severidad: enLista(h.severity, vocab.severidad),
+    disposicion: enLista(h.disposition, vocab.disposicion),
+  };
 }
 
 /**
@@ -595,14 +621,7 @@ function recolectar({ raiz, salida, catalogo, revisores, hoy, dryRun, fuentes, b
               if (!decl || !duenos.includes(decl)) { items.ambiguos += 1; continue; }
               dueno = decl;
             }
-            lineas.push(JSON.stringify({
-              ts,
-              corrida,
-              regla: h.rule_id,
-              dueno,
-              severidad: enLista(h.severity, vocab.severidad),
-              disposicion: enLista(h.disposition, vocab.disposicion),
-            }));
+            lineas.push(JSON.stringify(lineaDeHallazgo({ ts, corrida, dueno, h, vocab })));
           }
         }
       }
@@ -732,6 +751,6 @@ if (require.main === module) {
 }
 module.exports = {
   recolectar, estadoDeLaSerie, leerVocabularios, esCorridaDe, tsDeRunDir, huellaCorrida, archivoCanonico, NoMedido,
-  formaDeLinea, leerSerie, serieCoincide, conteosDelSello, instanteDeRunDir, FORMA_CORRIDA, FORMA_VOLCADO,
+  formaDeLinea, lineaDeHallazgo, VEREDICTOS, leerSerie, serieCoincide, conteosDelSello, instanteDeRunDir, FORMA_CORRIDA, FORMA_VOLCADO,
   selloDe,
 };

@@ -4455,6 +4455,25 @@ test('T98c Status_OcupadaCallada_LoQueLlegaNoEsSuPaso: un mensaje que le llega, 
   assert.deepStrictEqual([s3.busySilent, s3.problems.filter((p) => /s-rota/.test(p))], [[], []]);
 });
 
+test('T98f BusySilence_SinLeerLosPasos_RetomadaNoMuestraLaHerramientaVieja', () => {
+  // 🔴 sin leer los pasos, la hora del archivo cambia con un mensaje que llega después de retomar: la herramienta es vieja
+  const AS = require(path.join(ROOT, 'scripts', 'lib', 'agent-silence.js'));
+  const callada = (t, startedAt) => AS.busySilence({ projectsDir: path.join(t.home, '.claude', 'projects'), cwd: t.root, sid: 's-r', now: NOW,
+    silentMs: 60 * 60000, agentMs: 10 * 60000, readSteps: false, startedAt });
+  // retomada hace 65 min sobre un paso de hace 70, y un mensaje que llegó hace 62 movió la hora del archivo
+  const t = toy();
+  conversacionQuieta(t, 's-r', { minutos: 70 });
+  const archivo = path.join(t.home, '.claude', 'projects', t.root.replace(/[^A-Za-z0-9-]/g, '-'), 's-r.jsonl');
+  fs.utimesSync(archivo, new Date(mins(62)), new Date(mins(62)));
+  const b = callada(t, mins(65));
+  assert.ok(b, 'callada');
+  assert.strictEqual(b.herramienta, null);
+  // 🔴 una que no se retomó (arrancó antes de su último paso) sí la muestra
+  const t2 = toy();
+  conversacionQuieta(t2, 's-r', { minutos: 70 });
+  assert.strictEqual(callada(t2, mins(120)).herramienta, 'Bash');
+});
+
 test('T98d Status_OcupadaCallada_CarpetaLarga: con un cwd largo, Claude Code corta el nombre de su carpeta y la conversación igual se encuentra', () => {
   const t = toy();
   const largo = path.join(t.root, ...Array.from({ length: 20 }, (_, i) => `carpeta-xxxxxxxx-${i}`));
@@ -4465,6 +4484,20 @@ test('T98d Status_OcupadaCallada_CarpetaLarga: con un cwd largo, Claude Code cor
   // la carpeta como la arma Claude Code para un nombre de más de 200 caracteres: su principio y una marca
   conversacionQuieta(t, 's-larga', { minutos: 70, dir: path.join(t.home, '.claude', 'projects', `${codificado.slice(0, 200)}-1a2b3c`) });
   assert.deepStrictEqual(C.status(t.opts).busySilent.map((b) => b.session), ['Larga']);
+});
+
+test('T98e Status_OcupadaCallada_RecienRetomada: una sesión retomada hace poco no sale trabada por la hora de su último paso viejo', () => {
+  // 🔴 mutación: contar sólo el último paso (una sesión retomada hace 5 min sobre una conversación de hace 70 sale «¿trabada?»)
+  const t = toy();
+  session(t, 's-retomada', 'Retomada', { status: 'busy', statusUpdatedAt: mins(3), startedAt: mins(5) });
+  conversacionQuieta(t, 's-retomada', { minutos: 70 });
+  assert.deepStrictEqual(C.status(t.opts).busySilent, []);
+  // retomada hace más de una hora y callada desde entonces: sí sale, con los minutos desde que arrancó
+  const t2 = toy();
+  session(t2, 's-vieja', 'Vieja', { status: 'busy', statusUpdatedAt: mins(90), startedAt: mins(65) });
+  conversacionQuieta(t2, 's-vieja', { minutos: 70 });
+  // 🔴 (A456) la herramienta de su último paso es de antes de retomarla: no se muestra como si fuera lo que hace ahora
+  assert.deepStrictEqual(C.status(t2.opts).busySilent.map((b) => [b.session, b.minutos, b.herramienta]), [['Vieja', 65, null]]);
 });
 
 // Con el dueño ausente, qué le llega por los canales de aviso lo elige la organización:

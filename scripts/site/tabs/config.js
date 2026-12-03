@@ -32,6 +32,9 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const ORG = require('../../lib/org-config.js');
 const RP = require('../../lib/repo-proposal.js');
+const MKC = require('../../metrics/mailbox-key-check.js');
+/** La llave de subida del depósito de las ejecuciones (el buzón de las máquinas), en el perfil del equipo. */
+const ARCHIVO_DEL_BUZON = 'scripts/metrics/corridas-buzon.json';
 const people = require('../../lib/people.js');
 const access = require('../access.js');
 const { esc } = require('../../nightly/dashboard/common.js');
@@ -112,11 +115,21 @@ function herramientasDeHoras() {
   });
   return { horas, problemas: l.problems.map((b) => M('config.horasManifiestoRoto', { nombre: b.name, motivo: b.reasons.join('; ') })) };
 }
-/** Los conectores de plataforma que trae el árbol del sitio (`kind: platform`): `[{ name, label }]`; ninguno si no se leen. */
+// Qué operación tiene que declarar un conector para atender cada área de integrations.platform: la del equipo abre los
+// pedidos de cambio, la de los pedidos de trabajo los crea y la de la cola la lee. Así un conector que sólo hace tarjetas
+// se ofrece sólo para los pedidos de trabajo, y uno cuya cola el arnés no lee no se ofrece para la cola (A432).
+const AREA_PIDE = [['default', 'change-request.open'], ['workItems', 'work-item.create'], ['queue', 'queue.read']];
+/**
+ * Los conectores de plataforma que trae el árbol del sitio (`kind: platform`): `[{ name, label, areas }]`, con las
+ * áreas que cada uno puede atender por las operaciones de su manifiesto; ninguno si no se leen.
+ */
 function conectoresDePlataforma() {
   try {
     const INT = require(path.join(TREE, 'scripts', 'lib', 'integrations.js'));
-    return INT.listManifests({ dir: path.join(TREE, 'integrations') }).manifests.filter((m) => m.kind === 'platform').map((m) => ({ name: m.name, label: m.label }));
+    return INT.listManifests({ dir: path.join(TREE, 'integrations') }).manifests.filter((m) => m.kind === 'platform').map((m) => {
+      const ops = Array.isArray(m.operations) ? m.operations : [];
+      return { name: m.name, label: m.label, areas: AREA_PIDE.filter(([, op]) => ops.includes(op)).map(([area]) => area) };
+    });
   } catch (_) { return []; }
 }
 /** Los paquetes legibles de las carpetas `packs/` del árbol y del clon del perfil (la capa del equipo trae los suyos). */
@@ -877,6 +890,84 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     return r;
   }
 
+  // ── el buzón de las máquinas: la llave de SUBIDA, la única llave que el sitio pide ──
+  // La llave vive en el perfil del equipo (scripts/metrics/corridas-buzon.json). El sitio la recibe del formulario, la
+  // prueba contra la nube con la misma prueba de sólo-crear que la subida (mailbox-key-check.js) y, sólo si pasa, la
+  // propone al perfil con la fecha del cambio. El secreto va en el archivo del pedido, como siempre; en todo lo demás
+  // (respuestas, vista previa, cuerpo del pedido, registros) sale tapado.
+  const llaveActual = () => {
+    const p = clones().perfil;
+    if (!p || !p.dir) return { estado: 'sin_perfil' };
+    const l = leerDe(p.dir, ARCHIVO_DEL_BUZON);
+    if (l.estado !== 'leido') return { estado: l.estado, motivo: l.motivo, dir: p.dir };
+    return { estado: 'leido', dir: p.dir, oid: l.oid, doc: docDe(l.texto) };
+  };
+  /** Lo que se puede mostrar de la llave de hoy: nunca el secreto ni el id de la clave. */
+  function vistaDelBuzon() {
+    const a = llaveActual();
+    if (a.estado === 'sin_perfil') return { ok: false, message: M('config.buzonSinPerfil') };
+    if (a.estado === 'ilegible') return { ok: false, message: a.motivo };
+    return { ok: true, archivo: ARCHIVO_DEL_BUZON, oid: a.oid || null, hayLlave: a.estado === 'leido', ...MKC.vistaDeLlave(a.estado === 'leido' ? a.doc : null) };
+  }
+  // la llave del formulario sobre la de hoy (lo que el formulario no trae, queda), con la fecha del cambio
+  const llaveDelFormulario = (body, actual) => MKC.formarLlave(body, actual, dia());
+  /** El texto del archivo con el secreto tapado: lo que ve la persona antes de proponer. */
+  const vistaPrevia = (llave) => ORG.formatJson(MKC.llaveTapada(llave));
+  // valor por valor (no sobre el JSON entero: un secreto que coincidiera con un trozo del JSON lo rompería)
+  const sinSecretos = (v, secretos) => {
+    if (typeof v === 'string') return MKC.tapar(v, secretos);
+    if (Array.isArray(v)) return v.map((x) => sinSecretos(x, secretos));
+    if (isObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, sinSecretos(x, secretos)]));
+    return v;
+  };
+  /** La carpeta de una máquina que ya subió (del espejo del depósito), para probar la lectura por prefijo, o null. */
+  const unaMaquinaDelDeposito = () => {
+    try { return fs.readdirSync(fuentes.dirBuzon, { withFileTypes: true }).filter((e) => e.isDirectory() && /^[A-Za-z0-9._-]+$/.test(e.name) && !e.name.startsWith('.')).map((e) => e.name).sort()[0] || null; } catch { return null; }
+  };
+  /** Revisar: la forma de la llave, sin salir a la red, y la vista previa tapada. */
+  function revisarBuzon(bodyIn) {
+    const body = isObject(bodyIn) ? bodyIn : {};
+    const a = llaveActual();
+    if (a.estado === 'sin_perfil') return { ok: false, message: M('config.buzonSinPerfil') };
+    const llave = llaveDelFormulario(body, a.doc);
+    const secretos = MKC.secretosDe(llave);
+    const v = MKC.validarForma(llave);
+    if (!v.ok) return sinSecretos({ ok: false, message: v.motivo }, secretos);
+    return { ok: true, archivo: ARCHIVO_DEL_BUZON, vistaPrevia: vistaPrevia(llave) };
+  }
+  /** Proponer: prueba la llave contra la nube y, sólo si sólo crea, abre el pedido al perfil. Nunca propone sin probar. */
+  async function proponerBuzon(bodyIn, ctx) {
+    const body = isObject(bodyIn) ? bodyIn : {};
+    const a = llaveActual();
+    if (a.estado === 'sin_perfil') return { ok: false, message: M('config.buzonSinPerfil') };
+    if (a.estado === 'ilegible') return { ok: false, message: a.motivo };
+    if (body.oid === undefined) return { ok: false, message: M('config.faltaOid') };
+    if ((body.oid || null) !== (a.oid || null)) return { ok: false, codigo: 'cambio', message: M('rp.cambio') };
+    const llave = llaveDelFormulario(body, a.doc);
+    const secretos = MKC.secretosDe(llave);
+    const registrar = (l) => log(MKC.tapar(l, secretos));
+    const v = MKC.validarForma(llave);
+    if (!v.ok) return sinSecretos({ ok: false, message: v.motivo }, secretos);
+    if (demo) return { ok: true, codigo: 'demo', demo: true, message: M('config.demoPropuesta', { seccion: M('config.buzonTitulo'), archivo: ARCHIVO_DEL_BUZON, repo: 'perfil' }), loQuePasaria: { repo: 'perfil', archivo: ARCHIVO_DEL_BUZON, vistaPrevia: vistaPrevia(llave) } };
+    const cred = cfg.escritura && cfg.escritura.perfil;
+    if (!cred) return { ok: false, message: M('config.sinIdentidad2') };
+    const remote = remoteDe('perfil');
+    if (!remote.platform) return { ok: false, message: M('config.sinPlataforma') };
+    const prueba = await MKC.probarLlave(llave, { urlBase: urlBase.buzon || null, maquina: unaMaquinaDelDeposito() });
+    if (!prueba.ok) {
+      registrar(`depósito de las ejecuciones: la llave no se propuso (${prueba.estado})`);
+      const noSePudo = ['sin_red', 'servicio_fallo'].includes(prueba.estado);
+      return sinSecretos({ ok: false, codigo: noSePudo ? 'sin_probar' : 'rechazada', message: M(noSePudo ? 'config.buzonNoSePudoProbar' : 'config.buzonRechazada', { motivo: prueba.motivo }) }, secretos);
+    }
+    const r = await RP.proponer({
+      clon: a.dir, archivo: ARCHIVO_DEL_BUZON, contenido: ORG.formatJson(llave), oidEsperado: a.oid || null, idCorto: 'mailbox-key',
+      secciones: [M('config.buzonTitulo')], quien: norm(ctx.sesion.email), credencial: cred, remote, urlBase,
+      exclusivo: fuentes.exclusivo || ((fn) => fn()), now: new Date(ahora()), fetch, log: registrar, aplicarSolo: false, marca: body.marca || null, alEntrar: null,
+    });
+    const { textoActual: _t, oidActual: _o, ...respuesta } = r || { ok: false, message: M('config.buzonRechazada', { motivo: 'sin respuesta' }) };
+    return sinSecretos(respuesta, secretos);
+  }
+
   async function leerTodo() {
     const secciones = ORG.SECCIONES.map(vista);
     const cl = clones();
@@ -1582,6 +1673,25 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
         if (marca !== undefined && !(typeof marca === 'string' && FORMA_DE_MARCA.test(marca))) return rechazo(400, M('config.marcaInvalida'));
         const trabajo = () => proponerRepo(e, w.body, ctx);
         return json(200, marca === undefined ? await trabajo() : await unaVezPorMarca(`repo-${e.id}`, marca, trabajo));
+      }),
+    },
+    {
+      // el buzón de las máquinas: lo que se puede mostrar de la llave de hoy (nunca el secreto)
+      method: 'GET', path: '/api/config/buzon', needs: solo, handler: enIdioma(async () => json(200, vistaDelBuzon())),
+    },
+    {
+      method: 'POST', path: '/api/config/buzon/revisar', needs: solo, handler: enIdioma(async (ctx) => {
+        const w = await escritura(ctx); if (w.error) return w.error;
+        return json(200, revisarBuzon(w.body || {}));
+      }),
+    },
+    {
+      method: 'POST', path: '/api/config/buzon/proponer', needs: solo, handler: enIdioma(async (ctx) => {
+        const w = await escritura(ctx); if (w.error) return w.error;
+        const marca = isObject(w.body) ? w.body.marca : undefined;
+        if (marca !== undefined && !(typeof marca === 'string' && FORMA_DE_MARCA.test(marca))) return rechazo(400, M('config.marcaInvalida'));
+        const trabajo = () => proponerBuzon(w.body, ctx);
+        return json(200, marca === undefined ? await trabajo() : await unaVezPorMarca('buzon', marca, trabajo));
       }),
     },
     {

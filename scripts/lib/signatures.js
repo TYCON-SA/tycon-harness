@@ -497,6 +497,8 @@ const SENSITIVE = Object.freeze([
   // el registro de los frenos: el marcador lo carga al cerrar la ejecución de otra sesión, y en él queda el escape
   'skills/tycon-pipeline/scripts/lib/closing-record.js',
   'skills/tycon-pipeline/scripts/lib/adversarial-verdict.js', 'skills/tycon-pipeline/scripts/lib/critical-waivers.js',
+  // lo que el cierre y write-findings cargan para decir, junto con la firma que ofrecen, qué más frena
+  'skills/tycon-pipeline/scripts/lib/closure-blocks.js',
   'skills/tycon-pipeline/scripts/lib/runtime-waiver.js', 'skills/tycon-pipeline/scripts/test-gate.sh',
   'skills/tycon-pipeline/scripts/lib/test-gate-*.js', 'skills/tycon-pipeline/scripts/lib/test-scope.js',
   'scripts/lib/test-scope.js', 'scripts/lib/test-scope-options.json', '.test-gate.yaml',

@@ -275,3 +275,39 @@ test('CapHoles_SameRoundNothingInBetween_StillSame (T11)', () => {
   const r = lab.pipeline(['smart-reloop', '--iter', '3', '--repo', lab.repo, '--story', lab.story, '--files', 'src/a.js']);
   assert.equal(r.status, 0, r.stderr);
 });
+
+test('CapHoles_CheckCountAlTope_DiceLasSalidasReales (2.2): sin la ronda en el registro y al tope, no manda a pedir el set', () => {
+  // 🔴 mutación: decir «Corré pipeline.js advisors» también al tope (el set no se sirve ahí: es lo único que no se puede)
+  const l = laboratorio();
+  const r = l.pipeline(['check-count', '--repo', l.repo, '--story', l.story, '--ran', 'tycon-plugin-security-basics']);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /FALLÓ CERRADO/);
+  assert.match(r.stderr, /tope de 3 vueltas/);
+  assert.doesNotMatch(r.stderr, /Corré `pipeline\.js advisors /);
+  // las dos salidas reales: la vuelta extra con su nota, o la firma de confianza
+  assert.match(r.stderr, /--extra-round/);
+  assert.match(r.stderr, /marker\.js"? rethink --iter/);
+  assert.match(r.stderr, /--trust-ran/);
+  // 🔴 (A472) con una vuelta extra ya autorizada por una persona, el set se sirve: no está «al tope»
+  const l3 = laboratorio();
+  fs.appendFileSync(path.join(l3.state, 'gates.log'), `${JSON.stringify({ ts: HACE(60), name: 'extra-round', status: 'ok', story: '9.8', iter: 4 })}\n`);
+  const r3 = l3.pipeline(['check-count', '--repo', l3.repo, '--story', l3.story, '--ran', 'tycon-plugin-security-basics']);
+  assert.doesNotMatch(r3.stderr, /tope de 3 vueltas/, r3.stderr);
+  // 🔴 (A472) la última vuelta servida sin lanzar se vuelve a pedir: tampoco está «al tope»
+  const l4 = laboratorio({ fotos: [1, 2], servidas: [1, 2, 3] });
+  const r4 = l4.pipeline(['check-count', '--repo', l4.repo, '--story', l4.story, '--ran', 'tycon-plugin-security-basics']);
+  assert.doesNotMatch(r4.stderr, /tope de 3 vueltas/, r4.stderr);
+  // 🔴 la última servida sin foto, pero con un archivo cambiado después: el pedido real la cuenta como vuelta nueva y frena
+  const l5 = laboratorio({ fotos: [1, 2], servidas: [1, 2, 3] });
+  l5.marcador((m) => { m.filesTouchedAt = { 'src/a.js': { ts: Date.now() } }; });
+  const r5 = l5.pipeline(['check-count', '--repo', l5.repo, '--story', l5.story, '--ran', 'tycon-plugin-security-basics']);
+  assert.match(r5.stderr, /tope de 3 vueltas/, r5.stderr);
+  // al tope, dice que la vuelta chica y la vuelta sin código pasan solas
+  assert.match(r.stderr, /vuelta chica/);
+  // debajo del tope, lo de siempre
+  const l2 = laboratorio({ fotos: [1], servidas: [1] });
+  const r2 = l2.pipeline(['check-count', '--repo', l2.repo, '--story', l2.story, '--ran', 'tycon-plugin-security-basics']);
+  assert.equal(r2.status, 2, r2.stdout + r2.stderr);
+  assert.match(r2.stderr, /Corré `pipeline\.js advisors /);
+  assert.doesNotMatch(r2.stderr, /tope de 3 vueltas/);
+});

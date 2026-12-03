@@ -436,6 +436,12 @@
       "requiere": []
     },
     {
+      "__nota": "issue #2156: una prueba que queda en el repo del proyecto no carga nada de la máquina ni del arnés (check-test-machine-paths.js, en el freno del commit).",
+      "raiz": "arnes",
+      "ruta": "tests/test-machine-paths.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/sync-codex-detection.test.sh",
       "requiere": []
@@ -472,6 +478,14 @@
       "__nota": "story 8.2 (2026-09-26): el lector liviano de los paquetes de revisores del lado del arnés (harness-audit e instinct-draft leen los manifiestos, no una lista escrita a mano).",
       "raiz": "arnes",
       "ruta": "tests/installed-packs.test.js",
+      "requiere": [
+        "agent-skills"
+      ]
+    },
+    {
+      "__nota": "A478: el paquete de Go (packs/go/) es válido, corre con un .go o go.mod y apagado no corre; cada regla con sus dos casos de examen y su fila en el catálogo del paquete.",
+      "raiz": "arnes",
+      "ruta": "tests/go-pack.test.js",
       "requiere": [
         "agent-skills"
       ]
@@ -1816,6 +1830,12 @@
       "requiere": []
     },
     {
+      "__nota": "A475: mark-dod-runtime-checked con una ruta de Windows con barras invertidas dice que se usen barras normales.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/dod-windows-path.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "una vuelta de revisores no se lanza sobre una carpeta sin ningún cambio contra la rama principal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/empty-work-gate.test.js",
@@ -1938,6 +1958,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/reviewer-doubts-mailbox.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/adversarial-skip-one-signature.test.js",
       "requiere": []
     },
@@ -2025,6 +2050,12 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adversarial-skip-signed.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "A462 (3/12): el resultado del pase no declara limpia una lente sin su constancia, al escribirlo.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adversarial-write-check.test.js",
       "requiere": []
     },
     {
@@ -2184,6 +2215,21 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/adhoc-spawn-notice.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/signature-session.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/closure-blocks.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/outside-round-notice.test.js",
       "requiere": []
     },
     {
@@ -2802,6 +2848,12 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/smoke-without-harness.test.sh",
+      "requiere": [],
+      "__nota": "#2156 (A428): la prueba de una capa cargó el ayudante desde la carpeta del arnés; pasó en la máquina y rompió la CI del proyecto. Mide que smoke-run.sh --project-test corre la prueba otra vez sin la HOME ni las variables del arnés (TYCON_*, CLAUDE_*, el NODE_OPTIONS que nombra el arnés), con el caché de npm y los navegadores de Playwright, que un rojo ahí deja el humo rojo con el motivo en el registro y el espejo, que el renglón dice el límite, y que sin la opción, con la primera en rojo o con --compare no hay segunda corrida."
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/parallel-runs.test.sh",
       "requiere": [],
       "__nota": "una corrida, una carpeta: start crea la suya y la anota en el marcador (runDir); lo que pide la carpeta de esa story recibe la del marcador; la constancia de otra corrida no se pisa; otra copia y otra rama de la misma story no es un choque."
@@ -3129,6 +3181,11 @@
       "requiere": [
         "agent-skills"
       ]
+    },
+    {
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/story-checks-real-service.test.js",
+      "requiere": []
     },
     {
       "raiz": "agent-skills",
@@ -3909,6 +3966,12 @@
       "requiere": []
     },
     {
+      "__nota": "la consola Bash de la herramienta en Windows con `\\builtin shopt` se reconoce, un rechazo dice cuál de los seis requisitos de la cadena falló, y la ventana que se abrió y se cerró sin arrancar su comando no dice «no pude abrir la ventana». En proceso; milisegundos.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-window-windows-console.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "los carteles que piden una firma sobre un archivo: las dos formas (ventana y terminal) de una sola fuente, ningún comando de firma escrito a mano, cada forma destraba su freno en el laboratorio, los subcomandos nombrados existen, y el banco clasifica cómo frena cada cartel. Corre los guiones con la HOME aislada; unos segundos.",
       "raiz": "arnes",
       "ruta": "tests/notice-commands.test.js",
@@ -3960,6 +4023,12 @@
       "__nota": "el inventario de adopción del portón de CI (scripts/nightly/gate-adoption/gate-adoption.js): Azure DevOps y GitHub son servidores locales en su modo de varios repos. Los seis estados por repo, la línea sólo con números, las páginas de la lista y el «?» cuando no se lee entera; un repo que no se pudo medir nunca es «sin portón». Lee también el paso de production-watch.yml. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/gate-adoption.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "A437 (2/12): los plazos de gracia del núcleo y qué rompe cuando vencen (scripts/tools/grace-deadlines.js)",
+      "raiz": "arnes",
+      "ruta": "tests/grace-deadlines.test.js",
       "requiere": []
     },
     {
@@ -4330,6 +4399,12 @@
       "__nota": "El pedido de trabajo de la historia por la capa de plataforma: crear, activar y cerrar con Azure DevOps (las mismas llamadas a az de los pasos) y con GitHub (issue, etiquetas, horas en un comentario), el campo work_item con su alias, la configuración con su nombre viejo y lo que GitHub no tiene. Sin red: el az y el gh de mentira.",
       "raiz": "arnes",
       "ruta": "tests/platform-work-item.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 1.9: el conector de ClickUp (integrations/clickup/): la tarjeta de cada historia como una tarea de ClickUp por la capa de plataforma — crear, mover, cerrar con horas, buscar por etiqueta, leer y listar lo asignado; la dirección de la API sólo https o local, el tope de tiempo, y el arranque con un id con letras. Sin red: un servidor de ClickUp de juguete en 127.0.0.1 (scripts/tests/lib/fake-clickup.js).",
+      "raiz": "arnes",
+      "ruta": "tests/platform-clickup.test.js",
       "requiere": []
     },
     {
@@ -4984,6 +5059,12 @@
       "__nota": "story 8.149: el asistente contesta en el idioma de la persona — la copia del lector del freno acepta `auto`; con `auto`, los tres sincronizadores (bash, PowerShell si hay pwsh y el de Codex) escriben el bloque en castellano con la regla de idioma, y cada `<estilo>.auto.md` sigue a su `.es.md` byte a byte; con `es` o `en` declarados, y con el perfil de TYCON, el bloque de antes byte a byte; `AUTO` o `auto ` son configuración rota. Sobre una HOME de juguete; sin red.",
       "raiz": "arnes",
       "ruta": "tests/response-language.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "A474: el medidor de estilo avisa cuando el mensaje final sale en otro idioma que `response.language`, o que el de la persona con `auto` (sus últimos cinco mensajes juntos); castellano lleno de comandos, tablas, citas y nombres en inglés no avisa; otras sesiones y lo que agrega la herramienta no cuentan como la persona. Corre el medidor y el aviso como hooks sobre una HOME de juguete; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/response-message-language.test.js",
       "requiere": []
     },
     {

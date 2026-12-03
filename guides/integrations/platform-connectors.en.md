@@ -11,6 +11,11 @@ The three connectors the harness ships serve as live examples: `integrations/azu
 `integrations/gitlab/`. Each one's case, for whoever uses it, is in `guides/integrations/ado-projects.md`, in
 `guides/integrations/github-platform.en.md` and in `guides/integrations/gitlab-platform.en.md`.
 
+A connector can serve just one part. The ClickUp one (`integrations/clickup/`) carries only the cards: the five work
+item operations and assigned work. The profile picks it for that area (`integrations.platform.workItems: clickup`), and
+change requests and CI stay on the code platform. It declares no raw commands, because it opens no change requests. Its
+case is in `guides/integrations/clickup-platform.en.md`.
+
 ---
 
 ## What a connector is
@@ -292,7 +297,7 @@ shows up the first time the agent uses that platform's CLI in the session.
 ```
 
 - `when: "after-command"` shows it after the first command that starts with any of `commands` (the CLI and one of its
-  first words), once per session; it shows up again if the conversation is compacted or cleared.
+  first words, or the CLI and several words together, like `forge pr create`), once per session; it shows up again if the conversation is compacted or cleared.
 - It only shows up if the organization chose that platform for something (`platform.js chosen`): the rule of a platform
   the team does not use is never shown.
 - `text` is the file, inside the connector's folder. The rules are written like the ones in `CLAUDE.md`: what to do,

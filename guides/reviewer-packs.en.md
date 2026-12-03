@@ -5,7 +5,8 @@ one per framework. The mistakes specific to your stack (an unsanitized `{@html}`
 are caught by a reviewer your organization writes and brings in a **pack**.
 
 There is an example pack to copy in `examples/packs/svelte-fastapi/`, with two small reviewers and their exam cases. It
-is not installed or active.
+is not installed or active. For Go there is nothing to copy: the harness brings `packs/go/`, turned off; it is turned on
+with `packs.default` ([packs/go/README.en.md](../packs/go/README.en.md)).
 
 En castellano: [reviewer-packs.md](reviewer-packs.md).
 

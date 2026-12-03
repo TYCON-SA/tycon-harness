@@ -52,7 +52,7 @@ else no "T28 pipeline.js mech-check salió ${RC} con ${V:-?} CRITICAL: $(json "$
 
 ( cd "${R}" && node "${PIPE_DIR}/pipeline.js" advisors --repo "${R}" --story "${STORY}" \
     --files src/MyPlugin/Features/Items/ItemsService.cs tests/MyPlugin.Tests/Features/ItemsServiceTests.cs ) > "${OUT_DIR}/advisors.json" 2> "${OUT_DIR}/advisors.err"; RC=$?
-# `packs` es una lista de objetos: la copia no trae paquetes, y el set conserva pruebas y seguridad
+# `packs` es una lista de objetos: la copia trae sólo los del núcleo, apagados, y el set conserva pruebas y seguridad
 V="$(json "${OUT_DIR}/advisors.json" '(d.packs || []).length + "|" + ["tycon-plugin-tests-coverage", "tycon-plugin-security-basics"].every((a) => (d.all || []).includes(a))')"
 if [ "${RC}" -eq 0 ] && [ "${V}" = "0|true" ]; then ok "T28 pipeline.js advisors sale 0 sin paquetes, con los revisores de pruebas y de seguridad en el set"
 else no "T28 pipeline.js advisors salió ${RC}; paquetes activos y núcleo en el set: «${V:-ilegible}» (esperado 0|true) $(head -c 300 "${OUT_DIR}/advisors.err" | tr '\n' ' ')"; fi

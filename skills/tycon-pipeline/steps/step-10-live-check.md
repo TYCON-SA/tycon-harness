@@ -87,6 +87,11 @@ una grabación** (`.png` o `.webm`) del navegador real, atada a ese AC. Si corri
 - **Qué es un AC de pantalla**: en una story que cablea interfaz, todo AC, salvo el que lleva `@sin-pantalla` en su texto.
   En una story sin interfaz, sólo el que lleva `@pantalla`. En duda, es de pantalla. Un AC de backend no pide imagen: sigue
   con el humo y la medición.
+- **Corrido sin imagen**: un AC de pantalla sólo porque la historia cablea interfaz, probado por un portón E2E cuyas
+  pruebas no abren ninguna página (sólo importan `@playwright/test`, un módulo `node:` o `assert`, `crypto`, `fs`, `path`,
+  `url`, `util`, y no nombran una página, un navegador ni una ventana), queda `RUNTIME` con la nota «corrido sin imagen». Lo comprueba el arnés leyendo todas las pruebas que corrió el
+  portón. Si no se puede saber, o el AC lleva `@pantalla`, sigue pidiendo la imagen. Si el AC no es de pantalla, marcalo
+  `@sin-pantalla`: no agregues una navegación para sacar una captura.
 - **Del gate E2E**: poné `@ac-N` en el título del test que abre la pantalla. El gate, corrido con el filtro de los specs de
   la story, guarda la captura (y el video, si el repo los graba) en `<id>-captures-<ts>/` con un `captures.json` que dice de
   qué AC es cada una. Las capturas nunca cambian el veredicto del gate; lo que cambia es la matriz.
@@ -1027,6 +1032,16 @@ si falla, sin bypass por env var — igual que la matriz):
    `antes: antesDe(document)` tomado antes del click (uno que ya estaba en la página no cuenta). Cuenta como la evidencia de la matriz: con su
    espejo, la salida sin cambiar y exit 0. Construida en la página, sin evidencia, o con un texto afuera, frena y dice
    qué hacer. Lo arregla el asistente; no es una pregunta para el dev.
+   **Una prueba que queda en el repo del proyecto nunca carga nada de la carpeta del arnés**: cargada desde ahí, pasa en
+   esta máquina y en la CI del proyecto da «Cannot find module». El ayudante se copia al repo, sin dependencias y con
+   su versión, con `node <skill>/scripts/qa-guide.js vendor-layer-probe --to <carpeta de pruebas>/layer-probe.js`, y la
+   prueba lo carga con una ruta relativa. El commit frena la prueba que carga algo de la máquina o del arnés
+   (`scripts/ci/check-test-machine-paths.js`).
+   **El humo de la capa va con `--project-test`**: después de un verde, `smoke-run.sh` corre la prueba otra vez sin la
+   HOME ni las variables del arnés, como la correría la CI del proyecto. Pasan sólo el caché de npm y los navegadores de
+   Playwright. Si ahí falla, el humo queda rojo y dice «pasa con el arnés y falla sin él». La capa 12 cuenta sólo el
+   humo que pasó esa segunda corrida. Una ruta absoluta a la carpeta del arnés sigue al alcance en esa corrida; la ataja
+   el freno de commit de arriba. Toda otra prueba de evidencia que quede en el repo del proyecto conviene correrla igual.
 
 ## Output del step
 

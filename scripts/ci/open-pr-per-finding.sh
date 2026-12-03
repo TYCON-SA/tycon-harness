@@ -863,6 +863,10 @@ for F in "$COLA"/pending/*.yaml; do
   case "$S_RECHAZADAS" in *" $ID "*) continue ;; esac
   ficha_valida "$F" || continue
   PR=$(escalar "$F" pr)
+  # el `pr:` de la ficha no cuenta (es de otro repo o de otra plataforma, o lo borraron): cuando la búsqueda por la rama
+  # contesta, la ficha deja de nombrarlo. Con el sitio prendido no se abre otro que reemplace el número, y cada
+  # decisión del sitio sobre el que no cuenta fallaba para siempre (A419)
+  SOLTAR_PR=""
 
   # 🔴 EN GITHUB EL NÚMERO ES DE CADA REPO: `pr: 12` sin decir de qué repo no es un pull request, y preguntar por el 12
   # de este repo contestaría OTRO (o un issue). Se decide por `pr_repo:` antes de consultar nada. En Azure, una ficha
@@ -873,7 +877,7 @@ for F in "$COLA"/pending/*.yaml; do
       echo "$ID: ya estaba anotado el rechazo (su pr: $PR es de ${PR_REPO_F:-un repo sin nombrar}, no de $DONDE: no se mira su estado)"; continue
     fi
     aviso "$ID: su pr: $PR es de ${PR_REPO_F:-un repo sin nombrar (falta pr_repo:)}, no de $DONDE: acá no cuenta. Se busca su pull request en este repo"
-    PR=""
+    PR=""; SOLTAR_PR=1
   fi
 
   if [ -n "$PR" ]; then
@@ -887,7 +891,7 @@ for F in "$COLA"/pending/*.yaml; do
           echo "$ID: ya estaba anotado el rechazo (su ${NR}$PR ya no existe: no hay estado que mirar)"; continue
         fi
         aviso "$ID: su ${NR}$PR ya no existe (Azure: TF401180): se sigue como si no tuviera pr: y se busca su pull request por la rama $PREFIJO/$ID"
-        PR=""
+        PR=""; SOLTAR_PR=1
       else
         fallo "$ID: no se pudo consultar el ${NR}$PR — $(cat "$ERR")"; continue
       fi
@@ -911,7 +915,7 @@ for F in "$COLA"/pending/*.yaml; do
       # ni «abandonado» es un rechazo (es lo que queda al ordenar una mudanza). Se sigue como si no tuviera `pr:`:
       # se busca por la rama EN ESTE repo y, si no hay, se abre uno acá, que reemplaza el número en la ficha.
       aviso "$ID: su pr: ${NR#PR }$PR es de otro repo (${OWNER#foreign }, $ESTADO), no de $DONDE: acá no cuenta. Se busca su pull request en este repo; el de allá queda como está (si sigue abierto, hay que cerrarlo a mano)"
-      PR=""
+      PR=""; SOLTAR_PR=1
     fi
   fi
   if [ -z "$PR" ]; then
@@ -923,6 +927,8 @@ for F in "$COLA"/pending/*.yaml; do
     fi
     # `SIN_PR` es «pregunté y no hay ninguno», que NO es lo mismo que «no pude preguntar»: eso ya
     # salió por el `if` de arriba.
+    # la búsqueda contestó: el `pr:` que no cuenta se borra (lo que se anote después, en el mismo orden, va encima)
+    [ -z "$SOLTAR_PR" ] || encolar "$F" quitar-pr
     if [ "$LEIDO" = SIN_PR ]; then
       por_abrir "$ID" "sin pull request"; continue
     fi
@@ -953,7 +959,7 @@ for F in "$COLA"/pending/*.yaml; do
   case "$ESTADO" in
     active)
       # sin `pr:`, con el de otro repo, o (en GitHub) sin decir de qué repo es: no cuenta, se adopta
-      if [ "$(escalar "$F" pr)" != "$PR" ] || { [ "$PLATAFORMA" = github ] && [ "$PR_REPO_F" != "$REPO" ]; }; then
+      if [ -n "$SOLTAR_PR" ] || [ "$(escalar "$F" pr)" != "$PR" ] || { [ "$PLATAFORMA" = github ] && [ "$PR_REPO_F" != "$REPO" ]; }; then
         echo "$ID: adoptado el ${NR}$PR que ya existía"
         encolar "$F" pr "$PR"
         # Alguien pudo REACTIVAR en Azure un pull request que se había rechazado: la ficha lo tiene
@@ -1188,6 +1194,7 @@ if [ -s "$ACCIONES" ] || [ -n "$S_TOCO" ]; then
       alineado)       node "$GUION" note --card "$ARCHIVO" --aligned "$A1" || fallo "$(basename "$ARCHIVO"): note --aligned falló" ;;
       pr-cerrado)     node "$GUION" note --card "$ARCHIVO" --pr-closed "$A1" || fallo "$(basename "$ARCHIVO"): note --pr-closed falló" ;;
       quitar-rechazo) node "$GUION" note --card "$ARCHIVO" --clear-rejection || fallo "$(basename "$ARCHIVO"): note --clear-rejection falló" ;;
+      quitar-pr)      node "$GUION" note --card "$ARCHIVO" --clear-pr || fallo "$(basename "$ARCHIVO"): note --clear-pr falló" ;;
       decision-fallida) node "$GUION" note --card "$ARCHIVO" --decision-failed "$A1" --reason "$A2" || fallo "$(basename "$ARCHIVO"): note --decision-failed falló" ;;
       rechazado)      node "$GUION" note --card "$ARCHIVO" --rejected "${A1%%|*}" --pr "${A1##*|}" ${PR_REPO_ARG[@]+"${PR_REPO_ARG[@]}"} --reason "$A2" \
                         || fallo "$(basename "$ARCHIVO"): note --rejected falló" ;;

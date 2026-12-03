@@ -54,7 +54,7 @@ const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const BASE = '0123456789abcdef0123456789abcdef01234567';
 const carpetaDeLaLente = (runDir, key) => path.join(runDir, 'step-05b-probes', `caza-${key}`);
 /** Guarda la prueba de una lente limpia como la guardaría su cazador. */
-function guardarPruebaDeLente(runDir, key, texto = 'node probe.js\n→ salió lo esperado\n') {
+function guardarPruebaDeLente(runDir, key, texto = 'cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n') {
   const d = carpetaDeLaLente(runDir, key);
   fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(d, 'COMO-SE-CORRIO.txt'), texto);
@@ -111,8 +111,7 @@ const suya = path.join(cfg.runDir, 'step-05b-probes', 'caza-' + lente.key);
 if (o.probe === 'vacia') resp.probe_dir = '';
 else if (o.probe === 'ajena') resp.probe_dir = path.join(cfg.runDir, 'step-05b-probes', 'caza-otra');
 else if (o.probe !== 'ausente') {
-  if (findings.length) resp.probe_dir = '';
-  else { fs.mkdirSync(suya, { recursive: true }); fs.writeFileSync(path.join(suya, 'COMO-SE-CORRIO.txt'), 'node probe.js\\n→ ok\\n'); resp.probe_dir = suya; }
+  fs.mkdirSync(suya, { recursive: true }); fs.writeFileSync(path.join(suya, 'COMO-SE-CORRIO.txt'), 'cd /tmp/lab && node --test probe.test.js\\n✔ recorre las ramas anidadas (2 ms)\\n✔ ningún caso queda afuera (1 ms)\\n'); resp.probe_dir = suya;
 }
 console.log(JSON.stringify(resp));
 `);
@@ -253,32 +252,35 @@ test('BaseSinMedir_LaCompruebaGit: al anotar, git en el repo del pase dice si la
   assert.doesNotMatch(sinDatos.motivo, /git (sí|tampoco)/);
   // la base del pase entero: si git no la encuentra en el repo, ninguna lente cuenta, aunque todas digan que midieron
   // (un cazador al que se le insistió puede darla por buena sin verla)
-  const medidas = { confirmed: [], lentes: [{ lens: 'x', estado: 'medida', count: 1 }], detalle: [{ lens: 'x' }] };
-  assert.equal(medicionDelResultado({ ...medidas, base_del_pase: { repo, base: esta } }).medido, true, 'con la base en el repo, cuenta');
-  const sinLaBase = medicionDelResultado({ ...medidas, base_del_pase: { repo, base: BASE } });
+  // las seis lentes medidas, cada una con su prueba al lado del resultado: el cierre las exige todas (A470)
+  const run = tmp('adv-git-run-');
+  const enRun = { resultado: path.join(run, 'step-05b-adversarial.json') };
+  const medidas = { confirmed: [], lentes: LENTES.map((l) => ({ lens: l.key, estado: 'medida', count: 0, probe_dir: guardarPruebaDeLente(run, l.key) })), detalle: [] };
+  assert.equal(medicionDelResultado({ ...medidas, base_del_pase: { repo, base: esta } }, enRun).medido, true, 'con la base en el repo, cuenta');
+  const sinLaBase = medicionDelResultado({ ...medidas, base_del_pase: { repo, base: BASE } }, enRun);
   assert.equal(sinLaBase.medido, false);
-  assert.deepEqual(sinLaBase.lentes_sin_medir, ['x']);
+  assert.deepEqual(sinLaBase.lentes_sin_medir, LENTES.map((l) => l.key));
   assert.match(sinLaBase.motivo, /no está en .* \(lo dice git\): ninguna lente pudo comparar/);
   // en una carpeta que no es un repo de git no se puede saber: no se juzga por eso
   const sinGit = tmp('adv-sin-git-');
-  assert.equal(medicionDelResultado({ ...medidas, base_del_pase: { repo: sinGit, base: BASE } }).medido, true);
+  assert.equal(medicionDelResultado({ ...medidas, base_del_pase: { repo: sinGit, base: BASE } }, enRun).medido, true);
   // …salvo la lente relanzada: cuenta sólo si git confirma la base (la segunda vuelta no vuelve verde una base que falta)
-  const relanzada = { confirmed: [], lentes: [{ lens: 'x', estado: 'medida', count: 1, otra_vez: true }], detalle: [{ lens: 'x' }] };
-  assert.equal(medicionDelResultado({ ...relanzada, base_del_pase: { repo, base: esta } }).medido, true, 'con git que la confirma, cuenta');
+  const relanzada = { ...medidas, lentes: medidas.lentes.map((l, i) => (i === 0 ? { ...l, otra_vez: true } : l)) };
+  assert.equal(medicionDelResultado({ ...relanzada, base_del_pase: { repo, base: esta } }, enRun).medido, true, 'con git que la confirma, cuenta');
   for (const [caso, obj] of [['carpeta sin git', { ...relanzada, base_del_pase: { repo: sinGit, base: BASE } }], ['sin la base del pase', relanzada]]) {
-    const m = medicionDelResultado(obj);
+    const m = medicionDelResultado(obj, enRun);
     assert.equal(m.medido, false, caso);
     assert.match(m.motivo, /dijo primero que la base no estaba y git no pudo confirmar/, caso);
   }
   // un repo relativo (el guion usa «.» sin repo) se resuelve contra el del registro
-  const relativo = medicionDelResultado({ ...medidas, base_del_pase: { repo: '.', base: BASE } }, { repo });
+  const relativo = medicionDelResultado({ ...medidas, base_del_pase: { repo: '.', base: BASE } }, { ...enRun, repo });
   assert.equal(relativo.medido, false);
   assert.match(relativo.motivo, /\(lo dice git\)/);
   // GIT_DIR en el entorno no lleva la comprobación a otro repo
   const antes = process.env.GIT_DIR;
   process.env.GIT_DIR = path.join(sinGit, 'otro.git');
   try {
-    assert.equal(medicionDelResultado({ ...relanzada, base_del_pase: { repo, base: esta } }).medido, true, 'con GIT_DIR ajeno');
+    assert.equal(medicionDelResultado({ ...relanzada, base_del_pase: { repo, base: esta } }, enRun).medido, true, 'con GIT_DIR ajeno');
   } finally { if (antes === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = antes; }
 });
 
@@ -348,7 +350,7 @@ test('T6 8.56-RutaWorkflow_MismoGuion @story-8.56 @ac-5', async () => {
     const lente = LENTES.find((l) => prompt.includes(l.marca));
     if (lente.key === LENTES[0].key) return null;
     const conH = lente.key === LENTES[3].key;
-    return { lens: lente.key, base: BASE, probe_dir: conH ? '' : `/tmp/r/run/step-05b-probes/caza-${lente.key}`, findings: conH ? [h] : [] };
+    return { lens: lente.key, base: BASE, probe_dir: `/tmp/r/run/step-05b-probes/caza-${lente.key}`, findings: conH ? [h] : [] };
   };
   const parallel = (thunks) => Promise.all(thunks.map((t) => t().catch(() => null)));
   const r = await fn({ repo: '/tmp/r', files: ['scripts/x.js'], runDir: '/tmp/r/run', base: BASE }, (m) => logs.push(m), agent, parallel, null);
@@ -548,6 +550,14 @@ test('T12 8.56-Paso8_NoMedido_Frena @story-8.56 @ac-10 @ac-11', () => {
   assert.equal(re.status, 0, re.stderr);
   // el resultado trae los sellos de lo que se congeló al lanzar (historia 8.161)
   const { sellos } = JSON.parse(re.stdout);
+  // 🔴 Falla con (A462, 2.10.2 y 10.5): un resultado sin los sellos (un pase lanzado a mano) o un cierre sin --result que
+  // dicen «relanzalo» sin decir cómo. Los dos dan los comandos: congelar, lanzar de nuevo y pasarle los sellos al pase
+  const sinSellos = correr(home, SID, ['mark-adversarial-result', '0', '--type', '5b', '--result', resultado(home, MEDIDO(home), 'sin-sellos.json')]);
+  assert.notEqual(sinSellos.status, 0);
+  assert.match(sinSellos.stderr, /freeze-adversarial[\s\S]*mark-adversarial-launched <runId nuevo> 5b --relaunch[\s\S]*sellos[\s\S]*mark-adversarial-result/, sinSellos.stderr);
+  const sinResultado = correr(home, SID, ['mark-adversarial-result', '0', '--type', '5b']);
+  assert.notEqual(sinResultado.status, 0);
+  assert.match(sinResultado.stderr, /relanzalo:[\s\S]*freeze-adversarial[\s\S]*--relaunch/, sinResultado.stderr);
   assert.equal(correr(home, SID, ['mark-adversarial-result', '0', '--type', '5b', '--result', resultado(home, { ...MEDIDO(home), sellos }, 'otro.json')]).status, 0);
   correr(home, SID, ['complete-step', '8']);
   assert.equal(lineaDelFreno(home).at(-1).status, 'ok');
@@ -605,7 +615,7 @@ test('T15 8.56-SalidaAprobada_PuntaAPunta @story-8.56 @ac-14', () => {
     assert.equal(p.model, 'sonnet');
     const lente = LENTES.find((l) => fs.readFileSync(p.prompt_file, 'utf8').includes(l.marca));
     const conH = lente.key === LENTES[5].key;
-    fs.writeFileSync(p.answer_file, JSON.stringify({ lens: lente.key, base: BASE, probe_dir: conH ? '' : guardarPruebaDeLente(dir, lente.key), findings: conH ? [h] : [] }));
+    fs.writeFileSync(p.answer_file, JSON.stringify({ lens: lente.key, base: BASE, probe_dir: guardarPruebaDeLente(dir, lente.key), findings: conH ? [h] : [] }));
   }
   const v2 = vuelta();
   assert.equal(v2.status, 3);
@@ -844,7 +854,8 @@ test('T5 8.215-ConHallazgos_MedidaComoHoy @story-8.215 @ac-5', () => {
     assert.equal(l.base, BASE, l.lens);
     assert.equal(typeof l.probe_dir, 'string', l.lens);
   }
-  assert.equal(lentesPorNombre(r)[LENTES[2].key].probe_dir, '');
+  // la lente con hallazgos también guarda su prueba: un hallazgo no reemplaza la de que buscó (A470)
+  assert.match(lentesPorNombre(r)[LENTES[2].key].probe_dir, new RegExp(`caza-${LENTES[2].key}$`));
 });
 
 /** Un resultado medido y limpio escrito en `dir`; `cambiar(lentes)` lo toca antes de escribirlo. */
@@ -1046,4 +1057,24 @@ test('T24 8.215-Revision_ConResultado_MiraLasPruebas @story-8.215 @ac-6', () => 
   const r = correr(home2, 't24b', ['mark-adversarial-result', '0', '--type', 'revision', '--result', resultadoLimpio(home2)]);
   assert.equal(r.status, 0, r.stderr);
   assert.notEqual(lineas(home2, 'gates.log').filter((x) => x.name === 'adversarial-pass').at(-1).veredicto, 'no-medido');
+});
+
+// 🔴 Falla con (A470): un cazador con hallazgos que no guardó su prueba (`probe_dir` vacío) dejaba su lente medida: un
+// hallazgo, refutado o confirmado, reemplazaba la prueba de que buscó.
+test('A470 CazadorConHallazgosSinCarpeta_LenteSinMedir', async () => {
+  const source = fs.readFileSync(GUION, 'utf8').replace(/^export const meta =/m, 'const meta =');
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const fn = new AsyncFunction('args', 'log', 'agent', 'parallel', 'pipeline', source);
+  const h = hallazgo('scripts/x.js', 'falla con unicode');
+  const agent = async (prompt) => {
+    if (/REFUTARLO/.test(prompt)) return { verdict: 'REFUTED', reasoning: 'no se reproduce', adjusted_severity: 'not-a-bug', probe_dir: '', todos_el_mismo_defecto: true };
+    const lente = LENTES.find((l) => prompt.includes(l.marca));
+    const conH = lente.key === LENTES[3].key;
+    return { lens: lente.key, base: BASE, probe_dir: conH ? '' : `/tmp/r/run/step-05b-probes/caza-${lente.key}`, findings: conH ? [h] : [] };
+  };
+  const parallel = (thunks) => Promise.all(thunks.map((t) => t().catch(() => null)));
+  const r = await fn({ repo: '/tmp/r', files: ['scripts/x.js'], runDir: '/tmp/r/run', base: BASE }, () => {}, agent, parallel, null);
+  assert.deepEqual(r.lentes_sin_medir, [LENTES[3].key]);
+  assert.equal(r.medido, false);
+  assert.match(r.lentes.find((l) => l.lens === LENTES[3].key).motivo, /no guardó la prueba que corrió/);
 });

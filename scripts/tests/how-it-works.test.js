@@ -728,7 +728,8 @@ test('T12 Proponer_UnArchivoComoAntes @story-2.61 @ac-14 — proponer con un arc
 
 test('T21 ComoTrabaja_CadaArchivoQueLeeEntraALaImagen @story-2.61.1 @ac-3 — sin Docker: lo que lee la pestaña entra a la imagen, y sólo lo publicado', () => {
   const { imageFiles } = require('./lib/image-files.js');
-  const git = (...a) => spawnSync('git', ['-C', ROOT, ...a], { encoding: 'utf8' });
+  // con tope propio: la lista del árbol armado de la noche pasa de 1 MiB, y en Linux git muere con ENOBUFS (A448)
+  const git = (...a) => spawnSync('git', ['-C', ROOT, ...a], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
   const versionados = git('ls-files', '-z');
   assert.strictEqual(versionados.status, 0, `git ls-files: ${versionados.stderr}`);
   const { entran } = imageFiles(ROOT, versionados.stdout.split('\0').filter(Boolean));

@@ -1298,6 +1298,20 @@ grep -qE 'MARCADOR_REVISOR|MARCADOR_REGLA' "$D/marca.json" && no "1.21-W8 🔴 u
   || ok "1.21-W8 revisor y regla con caracteres raros salen como «?»"
 [ "$(q "$D/marca.json" 'j.dudas_revisores.valor.length')" = "2" ] && ok "1.21-W8 las dudas siguen contadas" || no "1.21-W8 dudas: $(q "$D/marca.json" 'JSON.stringify(j.dudas_revisores)')"
 
+# A403 — sin --runs, las dudas salen de la revisión de las ejecuciones de hoy (inbox/runs-review/last-run.json del clon
+# de --runs-review), que las junta del buzón de todas las máquinas.
+# 🔴 Sale rojo si el resumen sigue buscando las carpetas de corrida del árbol (el rubro vacío de todas las noches).
+mkdir -p "$D/rr/inbox/runs-review"
+printf '{"fecha":"%s","dudas_revisores":{"valor":[{"revisor":"rev-a","regla":"R-1","falsos":2,"desacuerdos":0}],"motivo":null,"maquinas":2,"sin_medir":0}}\n' "$HOY" > "$D/rr/inbox/runs-review/last-run.json"
+armar "$D" dependencias "$HOY" --runs-review "$D/rr" > "$D/rr.json" 2>/dev/null
+[ "$(q "$D/rr.json" 'j.dudas_revisores.valor.map((x) => x.revisor + "/" + x.regla).join(",")')" = "rev-a/R-1" ] \
+  && [ "$(q "$D/rr.json" 'j.texto.split("\n").filter((l) => l.startsWith("dudas de revisores:")).join("|")')" = "dudas de revisores: 1" ] \
+  && ok "A403 sin --runs, las dudas salen de la revisión de las ejecuciones" || no "A403 dudas: $(q "$D/rr.json" 'JSON.stringify(j.dudas_revisores)')"
+vsnap "$D" "$HOY" '{}'
+armar "$D" vigilante "$HOY" --runs-review "$D/rr" > "$D/rr-vig.json" 2>/dev/null
+[ "$(q "$D/rr-vig.json" 'JSON.stringify(j.dudas_revisores.valor)')" != "null" ] \
+  && ok "A403 el vigilante también las lee" || no "A403 vigilante: $(q "$D/rr-vig.json" 'JSON.stringify(j.dudas_revisores)')"
+
 # Un findings.json roto no es una corrida sin dudas. Se cuenta como «no leída»; si ninguna se pudo leer,
 # es null con su motivo.
 mkdir -p "$D/runs-mixto" "$D/runs-rotas"
@@ -1453,7 +1467,11 @@ reset_srv ok:777; RC=$(entregar "$D" vigilante "$HOY")
 # y ninguna del catálogo queda afuera de la forma con que se relee la constancia (la próxima causa con un signo nuevo
 # frena acá, no en el resumen de cada noche)
 FUERA=$(node -e 'const S = require(process.argv[1]); const { NOMBRES_VALIDOS } = require(process.argv[2]);
-  const fuera = [...NOMBRES_VALIDOS].filter((n) => !S.renglonEjValido(`· ${n}: 1`) || !S.renglonEjValido(`🆕 ${n}: 1`));
+  // A415: también las dos formas que nombran la causa en «volvió» y en «pedido cerrado» (sin esas funciones, todas fuera)
+  const vale = (f, l) => typeof S[f] === "function" && S[f](l);
+  const fuera = [...NOMBRES_VALIDOS].filter((n) => !S.renglonEjValido(`· ${n}: 1`) || !S.renglonEjValido(`🆕 ${n}: 1`)
+    || !vale("renglonVolvioValido", `↩️ volvió en ejecuciones: ${n} — avisado en el pedido 12`)
+    || !vale("renglonCerradoValido", `🔒 pedido cerrado con la falla viva en ejecuciones: ${n} — avisado en el pedido 12`));
   console.log(NOMBRES_VALIDOS.size > 10 ? fuera.join(" | ") : "catálogo vacío");' \
   "$RAIZ/scripts/nightly/dependencies/daily-summary.js" "$RAIZ/scripts/nightly/findings/cause-names.js" 2>&1)
 [ -z "$FUERA" ] && ok "A402 cada causa del catálogo cabe en la forma de la constancia" || no "A402 causas que la constancia no relee: $FUERA"

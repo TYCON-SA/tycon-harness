@@ -24,9 +24,9 @@ const { resolveSessionId } = require('./session-id.js');
 // (Un lector compartido, `scripts/lib/shell-parse.js`, no sirve acá:
 // da rutas falsas — la cabecera de command-vars.js dice por qué.)
 const { expandirRuta } = require('./command-vars.js');
-const { GUION_ESCRIBE, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
-const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
-const { CD_DEL_TRAMO, conCarpetasNombradas, conCarpetasPorTramo } = require('./bash-gate-folders.js');
+const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
+const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, posicionesDeComando, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
+const { CD_DEL_TRAMO, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
 const { ESCRIBE, HEREDOC_ENTERO, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
 const { FOR_IN, anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, cwdDelComando, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
@@ -107,18 +107,30 @@ function parchesDePatch(args) {
   return out;
 }
 
-/** ¿El texto de un parche nombra una constancia? Con las rutas que git escribe entre comillas y con escapes octales. */
-function parcheNombraConstancia(texto, isControlApproval) {
+/**
+ * ¿El parche escribe una constancia? Con las rutas que git escribe entre comillas y con escapes octales. Con
+ * `soloCabeceras` (`git apply`, `git am`, que escriben sólo las rutas de sus cabeceras) cuentan esas rutas, con el
+ * `directorio` de `--directory` delante (el último: es el que usa git; cada uno se mira igual): un parche de código que
+ * nombra la carpeta de las constancias en su texto no escribe ninguna. Una cabecera que no se parte en dos rutas
+ * (`diff --git` con otro prefijo que `a/ b/`, `Index:`, `Binary files … differ`) cuenta entera. Sin cabeceras que leer,
+ * o con `patch` (que también toma el destino de otras partes), cuenta que el texto la nombre.
+ */
+function parcheNombraConstancia(texto, isControlApproval, { directorios = [], soloCabeceras = false } = {}) {
   const t = String(texto).replace(/\\([0-7]{3})/g, (_, o) => String.fromCharCode(parseInt(o, 8)));
-  if (/control-changes|exemptions\.jsonl/i.test(t)) return true;
+  const NOMBRA = /control-changes|exemptions\.jsonl/i;
+  if (directorios.some((d) => NOMBRA.test(d))) return true;
+  const directorio = directorios.length ? directorios[directorios.length - 1] : null;
   const rutas = [];
   for (const linea of t.split(/\r?\n/)) {
     let m = /^diff --git "?a\/(.+?)"? "?b\/(.+?)"?$/.exec(linea);
     if (m) { rutas.push(m[1], m[2]); continue; }
-    m = /^(?:\+\+\+|---)\s+"?(?:[ab]\/)?([^"\t]+)"?/.exec(linea) || /^(?:rename|copy) (?:from|to) (.+)$/.exec(linea);
+    m = /^(?:\+\+\+|---)\s+"?(?:[ab]\/)?([^"\t]+)"?/.exec(linea) || /^(?:rename|copy) (?:from|to) (.+)$/.exec(linea)
+      || /^(?:diff (?:--git|--cc|--combined) |Index: |Binary files )(.+)$/.exec(linea);
     if (m) rutas.push(m[1].trim());
   }
-  return rutas.some((r) => isControlApproval(r));
+  const destinos = directorio ? rutas.map((r) => `${String(directorio).replace(/[\\/]+$/, '')}/${r}`) : rutas;
+  if (destinos.some((r) => NOMBRA.test(r) || isControlApproval(r))) return true;
+  return !soloCabeceras || !rutas.length ? NOMBRA.test(t) : false;
 }
 
 /**
@@ -552,10 +564,20 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       if (o) { out.push(`${o} (enlace duro)`); continue; }
     }
     if (['cp', 'mv', 'git mv', 'install', 'rsync', 'ditto', 'scp', 'ln'].includes(c)) {
+      // un `$(…)` con un blanco adentro llega partido y sin su `)` (`~/.Trash/x-$(date` y `+%H%M%S`): si la última
+      // palabra, leída entera, es una carpeta dentro de la Papelera, sus piezas se cambian por ella. Nada más se toca
+      let juntas = args;
+      const papelera = destinoEnLaPapeleraConSubcomando(ultimaPalabraDelShell(limpio));
+      if (papelera) {
+        const sinCierres = (x) => String(x).replace(/[)"'\s]/g, '');
+        for (let k = 1; k <= args.length; k++) {
+          if (sinCierres(args.slice(-k).join(' ')) === sinCierres(papelera)) { juntas = [...args.slice(0, -k), papelera]; break; }
+        }
+      }
       // el valor de una opción de `rsync`, `scp`, `install` o `ditto` (`--exclude x`) no es el destino
-      let deLaCopia = args;
+      let deLaCopia = juntas;
       if (OPCIONES_CON_VALOR[c]) {
-        const { sueltos, carpeta } = argumentosDeCopia(c, args);
+        const { sueltos, carpeta } = argumentosDeCopia(c, juntas);
         deLaCopia = carpeta ? ['--target-directory', carpeta, ...sueltos] : sueltos;
       }
       const copia = destinoDeLaCopia(deLaCopia, ['cp', 'mv', 'install', 'ln'].includes(c));
@@ -646,7 +668,22 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       }
       const entrada = /(?<!<)<(?!<)\s*([^\s<>;&|]+)/.exec(tramo);
       // la marca del texto en línea (`<<'EOF'`) no es un archivo
-      const sinMarca = heredoc ? args.filter((w) => w !== heredoc[2] && !/^<</.test(w)) : args;
+      let sinMarca = heredoc ? args.filter((w) => w !== heredoc[2] && !/^<</.test(w)) : args;
+      // `git apply|am --directory <raíz>` pone esa carpeta delante de cada ruta del parche: es parte del destino. Git
+      // acepta cualquier abreviatura única (en apply y am, la única opción larga con «d» es ésta: `--d`, `--dir`) y,
+      // repetida, usa la última; cada valor sale de la lista de parches
+      const directorios = [];
+      if (c !== 'patch') {
+        const OPCION = /^--d(?:i(?:r(?:e(?:c(?:t(?:o(?:r(?:y)?)?)?)?)?)?)?)?(?:=|$)/;
+        const quedan = [];
+        for (let k = 0; k < sinMarca.length; k++) {
+          const w = sinMarca[k];
+          if (!OPCION.test(w)) { quedan.push(w); continue; }
+          if (w.includes('=')) directorios.push(w.slice(w.indexOf('=') + 1));
+          else { directorios.push(sinMarca[k + 1] || ''); k++; }
+        }
+        sinMarca = quedan;
+      }
       const parches = c === 'patch' ? parchesDePatch(sinMarca) : sinMarca.filter((w) => !w.startsWith('-') && !w.startsWith('<'));
       if (entrada) parches.push(entrada[1]);
       for (const p of parches) {
@@ -656,7 +693,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       if (porEntrada) out.push(`${tramo.trim()} (un parche por la entrada estándar no se puede mirar antes)`);
       for (const t of textos) {
         if (t === null) out.push(`${tramo.trim()} (no encontré el final del texto del parche)`);
-        else if (parcheNombraConstancia(t, isControlApproval)) out.push(tramo.trim());
+        else if (parcheNombraConstancia(t, isControlApproval, { directorios, soloCabeceras: c !== 'patch' })) out.push(tramo.trim());
       }
     }
   }
@@ -675,6 +712,51 @@ function raizDelRepo(carpeta) {
     if (arriba === d) return null;
     d = arriba;
   }
+}
+
+// Un `for … in` del shell. Lo único que se deja de mirar es el programa que se le pasa a un intérprete que no es un
+// shell (`python -c '…'`, `node -e "…"`, `ruby`/`perl`/`php`, o el heredoc de `python3 - <<'PY'`): su `for p in (…):`
+// no es un bucle del shell. Se saca sólo cuando no hay duda; si no, el comando se lee entero, como siempre:
+//   · el nombre del intérprete está en posición de comando (no dentro de un texto: `echo "usar node -e"; for …`);
+//   · el programa es un texto cerrado; entre comillas dobles, sin `$(…)` ni comillas invertidas, que el shell sí corre;
+//   · el heredoc es exactamente `<intérprete> [-] <<MARCA`, y se cierra con un renglón que es la marca (con la marca sin
+//     comillas, sin `$(…)` ni comillas invertidas adentro);
+//   · el intérprete arranca un comando (al principio, o después de `|`, `;`, `&&` o un salto de renglón): no es el
+//     argumento de otro programa (`eval node -e …`);
+//   · el heredoc es el único del renglón que lo abre, y ese renglón no sigue al anterior con `\`;
+//   · fuera de las comillas no hay un comentario (`# …`), ni un `$'…'`, ni un heredoc cuya marca no sea una palabra
+//     simple (`<<\MARCA`, `<<D-C`, `<<'D OC'`), ni un renglón que sigue al anterior con `\`: la lectura de las comillas
+//     no conoce esas formas.
+const INTERPRETE_NO_SHELL = String.raw`(?:[^\s;&|()'"]*\/)?(?:python[\d.]*|node|nodejs|ruby|perl|php)`;
+const CUERPO_POR_OPCION = new RegExp(String.raw`(^|[;&|(\n][ \t]*)(${INTERPRETE_NO_SHELL}(?:\s+-[A-Za-z]+)*\s+-[ceE]\s+)("(?:\\[\s\S]|[^"\\])*"|'[^']*')`, 'g');
+const CUERPO_POR_HEREDOC = new RegExp(String.raw`(^|[;&|(\n][ \t]*)(${INTERPRETE_NO_SHELL}(?:[ \t]+-)?[ \t]*<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\3[ \t]*\n)((?:[^\n]*\n)*?)([ \t]*\4[ \t]*)(?=\n|$)`, 'g');
+const CORRE_EL_SHELL = /\$\(|`/;
+function forDelShell(cmd) {
+  const s = String(cmd || '');
+  if (!FOR_IN.test(s)) return false;
+  const es = posicionesDeComando(s);
+  let fuera = '';
+  for (let i = 0; i < s.length; i++) fuera += es[i] ? s[i] : ' ';
+  if (/(?:^|[\s;&|()])#/.test(fuera) || /\$'|\\\r?\n/.test(s)) return true;
+  for (const m of s.matchAll(/(?<!<)<<(?!<)-?[ \t]*(\S*)/g)) if (!/^(['"]?)[A-Za-z_]\w*\1(?:$|[;&|)])/.test(m[1])) return true;
+  const enComando = (i) => es[i] === true;
+  const t = s
+    .replace(CUERPO_POR_OPCION, (todo, antes, interprete, cuerpo, en) => {
+      const ini = en + antes.length;
+      if (!enComando(ini) || !enComando(ini + interprete.length - 1)) return todo;
+      if (cuerpo[0] === '"' && CORRE_EL_SHELL.test(cuerpo)) return todo;
+      return `${antes}${interprete}''`;
+    })
+    .replace(CUERPO_POR_HEREDOC, (todo, antes, apertura, comilla, _marca, cuerpo, cierre, en) => {
+      if (!enComando(en + antes.length)) return todo;
+      // el renglón que lo abre: el único heredoc, y no la continuación del anterior
+      const desde = s.lastIndexOf('\n', en + antes.length - 1) + 1;
+      const renglon = s.slice(desde, s.indexOf('\n', en + antes.length));
+      if ((renglon.match(/<</g) || []).length !== 1 || /\\[ \t]*$/.test(s.slice(0, desde).replace(/\n$/, ''))) return todo;
+      if (!comilla && CORRE_EL_SHELL.test(cuerpo)) return todo;
+      return `${antes}${apertura}${cierre}`;
+    });
+  return FOR_IN.test(t);
 }
 
 function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin = [], hondo = 0, instalados = []) {
@@ -772,7 +854,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
   }
   // un guion que escribe, copia, mueve o borra: cuenta cada texto que nombra (`glob.glob('specs/*.md')`, `'h.md'`)
   // las comillas escapadas del shell (`open(\"specs/h.md\", \"w\")`) cuentan como comillas
-  const textosDeGuion = scriptsInline(cmd).filter(({ script }) => GUION_ESCRIBE.test(script) || algunOpenEscribe(script))
+  const textosDeGuion = scriptsInline(cmd).filter(({ script }) => guionEscribe(script) || algunOpenEscribe(script))
     .flatMap(({ script }) => [script, sinEscapesDeComillas(script)])
     .flatMap((script) => [...script.matchAll(/(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((m) => m[2]).filter((t) => !/\s/.test(t)));
   const borrados = destinosB.map((d) => d.raw);
@@ -791,7 +873,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
     ...textosDeGuion,
     ...destinosDeGuionDeSed(cmd, bases),
     // con un `for`, cuentan todas las palabras salvo que lo de afuera del bucle sólo lea
-    ...(enSitio ? nombradas : (FOR_IN.test(cmd) ? (palabrasDelBucleSiFueraSoloSeLee(cmd, [...new Set([cwd, sesion])], instalados) || nombradas) : [])),
+    ...(enSitio ? nombradas : (forDelShell(cmd) ? (palabrasDelBucleSiFueraSoloSeLee(cmd, [...new Set([cwd, sesion])], instalados) || nombradas) : [])),
   ];
   // una carpeta cuenta por las historias que tiene adentro cuando el comando la borra, la repone o la edita en el lugar
   // (`git checkout <rama> -- specs/`, `git restore .`, `grep -rl x specs | xargs sed -i`)

@@ -1,5 +1,6 @@
 {
   "notices": [
-    { "id": "reglas-de-la-plataforma", "text": "rules.md", "when": "after-command", "commands": ["az pipelines", "az repos", "az devops", "az boards"] }
+    { "id": "reglas-de-la-plataforma", "text": "rules.md", "when": "after-command", "commands": ["az pipelines", "az repos", "az devops", "az boards"] },
+    { "id": "pedido-en-borrador", "text": "pedido-en-borrador.md", "when": "after-command", "commands": ["az repos pr create"] }
   ]
 }

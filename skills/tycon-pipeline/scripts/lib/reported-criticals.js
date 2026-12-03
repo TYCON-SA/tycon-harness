@@ -187,6 +187,33 @@ function extractCriticals(text) {
   return [...counts].map(([rule, count]) => ({ rule, count }));
 }
 
+/**
+ * Los críticos del ÚLTIMO renglón de veredicto del texto, `[{ rule, count }]`, o null sin ninguno. extractCriticals toma el
+ * mayor de todos: la transcripción de un agente acumula sus respuestas, y para saber si su veredicto cambió hace falta el
+ * de la respuesta nueva sola (5.8 del reporte de fricción).
+ */
+function lastVerdict(text) {
+  const vs = verdictLines(text);
+  if (!vs.length) return null;
+  const v = vs[vs.length - 1];
+  const pre = RE_PREEXISTING.exec(v.line);
+  const enPre = pre ? codesIn(pre[1]) : new Map();
+  const enHallazgos = codesIn(v.line.replace(RE_RESOLVED, '').replace(RE_PREEXISTING, ''));
+  // si va como preexistente (sólo en esa parte) se dice: pasarlo ahí con un mensaje también es cambiar el veredicto
+  return [...new Set([...enHallazgos.keys(), ...enPre.keys()])].map((rule) => ({ rule, count: Math.max(enHallazgos.get(rule) || 0, enPre.get(rule) || 0),
+    ...(enPre.has(rule) && !enHallazgos.has(rule) ? { preexistente: true } : {}) }));
+}
+
+/** Los avisos de los revisores que cambiaron su veredicto sin ediciones de código en el medio, para el cierre. */
+function avisosDeVeredicto(lines) {
+  const decir = (l) => (Array.isArray(l) && l.length ? l.join(', ') : 'limpio');
+  // una vuelta posterior del mismo revisor ya lo dejó atrás: no se repite en cada cierre
+  const posterior = (l) => (lines || []).some((r) => r && r.kind === 'report' && r.advisor === l.advisor && r.iter != null && l.iter != null && r.iter > l.iter);
+  return (lines || []).filter((l) => l && l.kind === 'verdict-changed' && !posterior(l))
+    .map((l) => `${l.advisor} cambió su veredicto sin ediciones de código anotadas desde su respuesta anterior (antes: ${decir(l.antes)}; ahora: ${decir(l.ahora)}): `
+      + 'eso no comprueba nada; lo que cuenta es una vuelta pedida con pipeline.js smart-reloop');
+}
+
 /** Por qué no se puede leer un reporte, o null si se lee: sin texto, o sin el renglón de veredicto. */
 function unreadableReason(text) {
   const t = String(text || '');
@@ -272,6 +299,8 @@ function recordReport(o) {
     hash: o.text ? hashOf(o.text) : null,
     // un reporte que no se lee entero igual deja sus críticos: del lado seguro
     criticals: extractCriticals(o.text),
+    // el veredicto de su última respuesta sola: la transcripción acumula las anteriores (on-advisor-done.js lo compara)
+    ...(lastVerdict(o.text) ? { ultimo: lastVerdict(o.text) } : {}),
     // lo que confirma resuelto de su vuelta anterior (fila 55): sólo si lo dice
     ...(extractResolved(o.text).length ? { resolved: extractResolved(o.text) } : {}),
     // lo que marca preexistente: va a seguimiento, sin otra vuelta (write-findings lo coteja)
@@ -282,6 +311,17 @@ function recordReport(o) {
 // lo que se le pide a un revisor que cerró sin su renglón de veredicto: sólo el renglón, sin tocar su revisión
 const VERDICT_REQUEST = 'Tu reporte no trae el renglón de veredicto. Sin cambiar tu revisión, cerrá con un solo renglón: '
   + '«Veredicto: limpio» o «Veredicto: hallazgos (REGLA, REGLA) · bloquea: sí|no».';
+
+/**
+ * El mismo agente cambió su veredicto sin que cambiara el código (on-advisor-done.js). Sólo deja constancia: ningún cruce
+ * lo cuenta. `o`: { stateDir, sessionKey, advisor, agentId, iter, story, run, antes, ahora, direccion }.
+ */
+function recordVerdictChanged(o) {
+  return append(o.stateDir, o.sessionKey, {
+    kind: 'verdict-changed', advisor: o.advisor, agent_id: o.agentId, iter: o.iter ?? null, story: o.story ?? null, run: o.run ?? null,
+    antes: o.antes, ahora: o.ahora, direccion: o.direccion,
+  });
+}
 
 /** Se le pidió el renglón de veredicto. `o`: { stateDir, sessionKey, advisor, agentId, iter, story, run }. */
 function recordVerdictRetry(o) {
@@ -566,7 +606,9 @@ function cross(o) {
     if (waiverFor({ runDir: o.runDir, rule: c.rule, ownerOnly: true, home: o.home, story: o.story })) continue;
     problemas.push({ tipo: 'arreglado-sin-comprobar', rule: c.rule, advisor: c.rep.advisor, iter: c.rep.iter,
       texto: `${c.rule}: ${arreglados} figura(n) como arreglado(s) y una vuelta posterior del mismo revisor comprueba ${bajada} (lo reportó ${de}): `
-        + 'vale con otra vuelta legible del mismo revisor que ya no lo reporte, o con la exención que firma una persona (la de la coordinadora por delegación no alcanza)' });
+        + 'vale con otra vuelta legible del mismo revisor que ya no lo reporte, o con la exención que firma una persona (la de la coordinadora por delegación no alcanza). '
+        // la respuesta nueva del mismo agente se anota en su misma salida: «resueltos» cuenta recién en una vuelta posterior
+        + 'La comprobación cuenta sólo en una vuelta pedida con `pipeline.js smart-reloop`; un mensaje de seguimiento al mismo revisor no la da' });
   }
 
   // 4. cada revisor que salió: un reporte legible de su última salida. Se empareja por la vuelta, no por la hora: la
@@ -589,8 +631,11 @@ function cross(o) {
   return { sinRegistro: false, problemas };
 }
 
-/** Los renglones del mensaje de un freno, con los caminos de salida. `marker`: la ruta de marker.js. */
-function renglones(r, { marker }) {
+/**
+ * Los renglones del mensaje de un freno, con los caminos de salida. `marker`: la ruta de marker.js; `sesion`: la de la
+ * corrida, para la forma de la terminal de la persona (sin ella, se dice que falta).
+ */
+function renglones(r, { marker, sesion = null }) {
   const out = r.problemas.map((p) => `   · ${p.texto}`);
   const sinReporte = r.problemas.filter((p) => p.tipo === 'sin-reporte' || p.tipo === 'registro-ilegible');
   if (sinReporte.length) {
@@ -601,7 +646,13 @@ function renglones(r, { marker }) {
         + ' («Veredicto: limpio» o «Veredicto: hallazgos (REGLA, REGLA) · bloquea: sí|no»), sin cambiar su revisión.');
     }
     out.push(`   ${sinPedir.length ? 'Si no lo da, lo exime una' : 'Lo exime una'} persona: corré esto solo, y ella lo aprueba en la ventana o en el cuadro que da el freno:`);
-    for (const p of sinReporte) out.push(`     node ${marker} waive-critical --rule ${NO_REPORT_RULE} --file ${p.advisor} --reason '<por qué>'`);
+    const { enLaTerminal, SIN_SESION_TERMINAL } = require('./home-command.js');
+    for (const p of sinReporte) {
+      const cmd = `node ${marker} waive-critical --rule ${NO_REPORT_RULE} --file ${p.advisor} --reason '<por qué>'`;
+      out.push(`     ${cmd}`);
+      const terminal = enLaTerminal(cmd, sesion);
+      out.push(terminal ? `       o en su terminal: ${terminal}` : `       (en su terminal: ${SIN_SESION_TERMINAL}; va con --terminal --for-session <sesión de la corrida>)`);
+    }
   }
   if (r.problemas.length > sinReporte.length) {
     out.push('   Cada crítico que reportó un revisor va en findings.json como CRITICAL con su regla, tantas veces como lo reportó (pipeline.js write-findings).');
@@ -733,7 +784,7 @@ function spawnsOf(stateDir, { story, since, run, sessionKeys }) {
   return { spawns, unreadable };
 }
 
-module.exports = {
+module.exports = { recordVerdictChanged, lastVerdict, avisosDeVeredicto,
   DIR, NO_REPORT_RULE, NO_REGISTRY_NOTE, VERDICT_REQUEST, registryDir, registryFile, hashOf, extractCriticals, extractResolved, extractPreexisting, unreadableReason,
   recordLaunched, recordLaunchAgent, recordReport, recordVerdictRetry, yaSePidio, readSession, readAll, linesOfRun, launchFor, cross, porConfirmar, checkRun, aplicarPreexistentes, renglones, waiverFor,
   spawnsOf, UNREADABLE_REGISTRY, readSessionStrict, esDeLaCorrida, corridaDelMarcador,

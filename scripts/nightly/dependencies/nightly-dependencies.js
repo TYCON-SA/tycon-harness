@@ -119,6 +119,7 @@ function parseArgs(argv) {
     else if (v === '--reason') a.motivo = argv[++i];
     else if (v === '--pr-closed') a.prCerrado = argv[++i];
     else if (v === '--clear-rejection') a.quitarRechazo = true;
+    else if (v === '--clear-pr') a.quitarPr = true;
     else if (v === '--with-platform') a.conPlataforma = true;
     else if (v === '--with-branch') a.conRama = true;
     else if (v === '--sources') a.fuentes = true;
@@ -1699,7 +1700,7 @@ function anotar(a) {
   if (!a.ficha || !fs.existsSync(a.ficha)) {
     console.error(`error: falta --card <archivo existente>\n\n${AYUDA}`); return 2;
   }
-  const acciones = [a.pr !== null, a.rechazado !== null, a.prCerrado !== null, a.quitarRechazo, !!a.alineado, a.decisionFallida !== undefined];
+  const acciones = [a.pr !== null, a.rechazado !== null, a.prCerrado !== null, a.quitarRechazo, !!a.alineado, a.decisionFallida !== undefined, !!a.quitarPr];
   if (!acciones.some(Boolean)) { console.error(`error: note sin acción\n\n${AYUDA}`); return 2; }
   if (a.pr !== null && !/^\d+$/.test(String(a.pr))) {
     console.error(`error: --pr tiene que ser el número del pull request, no «${a.pr}»`); return 2;
@@ -1718,6 +1719,9 @@ function anotar(a) {
   }
 
   let txt = fs.readFileSync(a.ficha, 'utf8');
+  // Un pedido que la plataforma ya no encuentra (lo borraron): la ficha deja de nombrarlo, y se decide como una sin
+  // pedido. Con el sitio prendido no se abre otro que reemplace el número, y cada decisión sobre el muerto fallaba.
+  if (a.quitarPr) { txt = quitarClave(txt, 'pr'); txt = quitarClave(txt, 'pr_repo'); }
   if (a.pr !== null) txt = ponerEscalar(txt, 'pr', String(Number(a.pr)));
   // El repo del pull request (GitHub): sin él, el `pr:` es de Azure o de otro repo y no se consulta.
   if (a.prRepo !== undefined) txt = ponerEscalar(txt, 'pr_repo', a.prRepo);

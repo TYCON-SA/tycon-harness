@@ -308,6 +308,9 @@ test('WorkItem_FieldName_NeutralWithAlias @story-8.85 @ac-8', () => {
   assert.strictEqual(F.idOf('story: "1"\nwork_item: 77   # el issue\n'), '77');
   assert.strictEqual(F.idOf('work_item: 77\nado_work_item: 5284\n'), '77', 'con los dos gana el neutro');
   assert.strictEqual(F.idOf('ado_work_item: 5284\nwork_item: "88"\n'), '88');
+  // A430: entre comillas es el id tal cual, aunque sea una palabra que sin comillas vale «vacío»
+  assert.strictEqual(F.idOf('work_item: "null"\n'), 'null');
+  assert.strictEqual(F.idOf('work_item: null\n'), null, 'sin comillas, null sigue siendo vacío');
   assert.strictEqual(F.idOf('story: "1"\n'), null);
   assert.strictEqual(F.idOf('work_item: TBD\n'), null, 'TBD no es un id');
   assert.strictEqual(F.idOf({ ado_work_item: 5284 }), '5284', 'también un frontmatter ya leído');
@@ -757,7 +760,7 @@ test('Adversarial_StoryCreateHook_EmptyFieldIsNotLinked @story-8.85 @ac-8', () =
 function filesNaming(root, nombre) {
   const donde = ['--', '.', ':!scripts/tests', ':!version.json'];
   const ih = require(path.join(ROOT, 'scripts', 'publishing', 'internal-history.js'));
-  ih.travelling(root, execFileSync('git', ['-C', root, 'ls-files', '-z', ...donde], { encoding: 'utf8' }).split('\0').filter(Boolean), 'el núcleo');
+  ih.travelling(root, execFileSync('git', ['-C', root, 'ls-files', '-z', ...donde], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean), 'el núcleo');
   const r = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', 'grep', '-l', nombre, ...donde], { encoding: 'utf8' });
   assert.ok(r.status === 0 || r.status === 1, `git grep corrió (${r.status}: ${r.stderr})`);
   return r.stdout.split('\n').filter(Boolean).filter(ih.travels(root)).sort();
@@ -1031,4 +1034,65 @@ test('T95b Azure_CampoConGuid_SeAcepta @story-4.11 @ac-42', async () => {
   // con forma de opción sigue sin pasar
   const b = await P().run('work-item.create', { repoDir: repo, title: 'X', fields: { '-Custom.x': 'y' } }, { env: m.env });
   assert.strictEqual(b.reason, 'rechazado');
+});
+
+test('T13 WorkItemField_IdAlfanumerico @story-1.9 @ac-12 — un id con letras se escribe y se lee igual; lo peligroso sigue afuera', () => {
+  const F = FIELD();
+  const CLI = path.join(LIB, 'work-item-field.js');
+  const d = tmp('campo-alfa-');
+  const f = path.join(d, 'historia.md');
+  const nueva = () => fs.writeFileSync(f, '---\nstory: "1.9"\ndepends_on: []\n---\n# S\n');
+  const correr = (...argv) => spawnSync(process.execPath, [CLI, ...argv], { encoding: 'utf8' });
+  // write (la función) y get (la línea de comandos)
+  nueva();
+  F.write(f, '86b2x7k1q');
+  // con letras va entre comillas (A430): sin ellas, `null`, `tbd` o `1e5` se leerían como otra cosa
+  assert.match(fs.readFileSync(f, 'utf8'), /^work_item: "86b2x7k1q"$/m);
+  assert.strictEqual(F.idOf(fs.readFileSync(f, 'utf8')), '86b2x7k1q');
+  let g = correr('get', f);
+  assert.strictEqual(g.status, 0, g.stderr);
+  assert.strictEqual(g.stdout, '86b2x7k1q\n');
+  // set (la línea de comandos)
+  nueva();
+  const s = correr('set', f, 'AbC123');
+  assert.strictEqual(s.status, 0, s.stderr);
+  g = correr('get', f);
+  assert.strictEqual(g.stdout, 'AbC123\n');
+  // 64 sí, 65 no
+  assert.doesNotThrow(() => F.write(f, 'a'.repeat(64)));
+  assert.throws(() => F.write(f, 'a'.repeat(65)));
+  // con espacio, barra, guion al principio, tilde o salto de línea: rechazados por las tres entradas
+  for (const malo of ['86b 2x', '86b/2x', '-86b2x', 'ñandú1', '86b\nstatus: done']) {
+    nueva();
+    assert.throws(() => F.write(f, malo), /id del pedido de trabajo/, `write rechaza ${JSON.stringify(malo)}`);
+    assert.notStrictEqual(correr('set', f, malo).status, 0, `set rechaza ${JSON.stringify(malo)}`);
+    assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /work_item/, 'no escribió nada');
+    fs.writeFileSync(f, `---\nstory: "1.9"\nwork_item: "${malo.replace(/\n/g, ' ')}"\n---\n`);
+    assert.strictEqual(correr('get', f).status, 1, `get no imprime ${JSON.stringify(malo)}`);
+  }
+  // un id numérico sigue andando igual
+  nueva();
+  F.write(f, 5284);
+  assert.strictEqual(correr('get', f).stdout, '5284\n');
+  assert.strictEqual(correr('set', f, '77').status, 0);
+  assert.strictEqual(correr('get', f).stdout, '77\n');
+  // el paso que cierra el pedido arma su JSON con el id entre comillas: un id con letras no lo rompe
+  const cierre = fs.readFileSync(path.join(STEPS, 'close-work-item.md'), 'utf8');
+  assert.match(cierre, /"id": "<id>"/);
+  assert.doesNotMatch(cierre, /"id": <id>/);
+});
+
+test('A430 WorkItemField_IdConLetrasVaEntreComillas — un id que no es sólo dígitos se escribe entre comillas', () => {
+  const F = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'work-item-field.js'));
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'wi-comillas-'));
+  try {
+    const story = path.join(d, 'story.md');
+    for (const [id, linea] of [['86abc12', 'work_item: "86abc12"'], ['1e5', 'work_item: "1e5"'], ['tbd', 'work_item: "tbd"'], ['5284', 'work_item: 5284']]) {
+      fs.writeFileSync(story, '---\nstory: "1"\nstatus: draft\n---\n# x\n');
+      F.write(story, id);
+      const txt = fs.readFileSync(story, 'utf8');
+      assert.ok(txt.split('\n').includes(linea), `${id}: falta el renglón ${linea}`);
+      assert.strictEqual(F.idOf(txt), id, `se relee igual: ${id}`);
+    }
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
 });

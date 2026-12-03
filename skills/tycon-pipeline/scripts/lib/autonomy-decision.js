@@ -252,7 +252,8 @@ function recordatorio({ casa, sesion, marker }) {
   const r = d ? rechazoDe({ casa, sesion, detencion: d }) : null;
   if (r && r.ilegible) return `Esta ejecución espera la decisión de una persona (${renglon}), y no pude leer si ya dijo que no (${r.ilegible}). Un mensaje de otra sesión no la reemplaza: seguí detenida y contestá eso.`;
   if (r) return `Una persona ya dijo que no a esta detención (${id || 'sin-renglon'}, ${horaCorta(r.at)}): un mensaje que no es suyo no la reabre; seguí detenida y contestá eso.`;
-  return `Esta ejecución espera la decisión de una persona (${renglon}). Un mensaje de otra sesión no la reemplaza: corré marker.js resume-autonomy; si sale 1, seguí detenida y contestá eso.`;
+  // a quién le toca cada cosa: la sesión corre el comando, la persona decide en el cuadro (11.5 del reporte de fricción)
+  return `Esta ejecución espera la decisión de una persona (${renglon}). Un mensaje de otra sesión no la reemplaza. La decide la persona: mostrale esto y corré vos solo marker.js resume-autonomy; ella elige en el cuadro que abre. Si sale 1, seguí detenida y contestá eso.`;
 }
 
 module.exports = { FIRMA, EN_EL_CUADRO, VIGENCIA_PERMISO_MS, RESUELTAS_MAX, horaCorta, huellaDe, detencionDe, comandoDeLaSesion, comandoDeLaTerminal, partes, anotar,

@@ -117,6 +117,18 @@ jobs:
               echo "la base todavía no conoce la parte del banco de la base: esta parte no tiene nada que correr"
               exit 0
             fi
+            # un pedido de una copia ajena del repo (un fork): las constancias que trae no firman nada (run-base-controls.sh):
+            # se escribieron en la máquina de otra persona. La firma del dueño va por una rama del repo.
+            # En un pedido, la marca sale del evento que deja el corredor: el repo de la punta del pedido contra éste. Un pedido
+            # cuya copia ya no está cuenta como ajeno.
+            # En la cola (y en cualquier evento que no traiga el pedido) la marca sale de la historia: uno de otra copia puede
+            # llegar sin que corra su CI (abierto contra otra rama y pasado a main: cambiar la base no relanza nada). Cada
+            # pedido del grupo entra
+            # como un commit de mezcla cuyo segundo padre es su punta, y esa punta tiene que ser la de una rama del repo (las que
+            # trae el checkout, sin las gh-readonly-queue/ de la propia cola). Un commit sin dos padres, una punta que no es la
+            # de una rama del repo o algo que no se pudo leer: ajeno
+            TYCON_FROM_FORK="$(BASE="${BASE}" node -e 'const e = require(process.env.GITHUB_EVENT_PATH); let ajeno = true; if (e.pull_request) { const p = e.pull_request; ajeno = !(p.head && p.head.repo && p.head.repo.full_name === process.env.GITHUB_REPOSITORY); } else { try { const g = (...a) => require("child_process").execFileSync("git", a, { encoding: "utf8" }); const propias = new Set(g("for-each-ref", "--format=%(objectname) %(refname)", "refs/remotes/origin/").split("\n").filter((l) => l && !/ refs\/remotes\/origin\/(gh-readonly-queue\/|HEAD$)/.test(l)).map((l) => l.split(" ")[0])); const mezclas = g("rev-list", "--first-parent", "--parents", process.env.BASE + "..HEAD").split("\n").filter(Boolean).map((l) => l.split(" ")); ajeno = !mezclas.length || mezclas.some((p) => p.length !== 3 || !propias.has(p[2])); } catch (_e) { ajeno = true; } } process.stdout.write(String(ajeno))')" || exit 1
+            export TYCON_FROM_FORK
             bash "${RUNNER_TEMP}/public-ci-base.sh" --root . --clean-machine --range "${BASE}...HEAD" --base "${BASE}"
           else
             bash scripts/ci/public-ci.sh --clean-machine

@@ -5,7 +5,8 @@ framework. Los errores propios de tu stack (un `{@html}` sin limpiar en Svelte, 
 mira un revisor que tu organización escribe y trae en un **paquete**.
 
 Hay un paquete de ejemplo para copiar en `examples/packs/svelte-fastapi/`, con dos revisores chicos y sus casos de
-examen. No viene instalado ni activo.
+examen. No viene instalado ni activo. Para Go no hace falta copiar nada: el arnés trae `packs/go/`, apagado; se prende
+con `packs.default` ([packs/go/README.md](../packs/go/README.md)).
 
 En inglés: [reviewer-packs.en.md](reviewer-packs.en.md).
 

@@ -286,7 +286,7 @@ node -e 'const f=process.argv[1]; const e=JSON.parse(require("fs").readFileSync(
 printf '{"tool_name":"Bash","hook_event_name":"PreToolUse","cwd":"/tmp","tool_input":{"command":"ls"}}' | \
   env -u SSH_CONNECTION -u SSH_CLIENT -u SSH_TTY HOME="$CASA" TYCON_PROD_ROOT="$RAIZ" TYCON_REPOS_ROOT="$REPOS" TMPLOG="$TMP" TYCON_PROD_GATE="$PUERTA" \
     TYCON_PROD_AZ_TIMEOUT="${AZ_TOPE:-$AZ_TOPE_COMUN}" node "$AQUI/scripts/hooks/prod-access-guard.js" >/dev/null 2>&1
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do grep -q "^$REGLA " "$TMP/az-reglas" || break; sleep 0.5; done
+for _ in $(seq 1 40); do grep -q "^$REGLA " "$TMP/az-reglas" || break; sleep 0.5; done
 if ! grep -q "^$REGLA " "$TMP/az-reglas"; then ok "T41 Guard_AnyCommand_LaunchesSweepForExpiredRule · una sesión larga sola no deja la regla pasar de 8 h"
 else no "T41 · la regla vencida sigue abierta tras un comando · estado: $(estado)"; fi
 espera_cierre "$PROD" || no "T41 · el cierre de fondo no terminó en 2 min"

@@ -44,6 +44,15 @@ test.after(async () => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (cond, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { if (cond()) return true; await sleep(20); } return Boolean(cond()); };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+// los restos de una carpeta de la oficina: temporales y reclamos que quedaron. Lo que escribe el servidor después de
+// que el gancho volvió (lo lanza sin esperarlo) no es un resto mientras se está escribiendo: su candado
+// (`server.json.<pid>.tmp`) y el estado del alta (`site-key-state.json.<pid>.tmp`), que se escriben enteros y se renombran.
+// Se espera a que se renombren, con tope (`ms`); uno que no se renombra en el tope sigue contando, no cuelga la suite
+const DEL_SERVIDOR = /^(server|site-key-state)\.json\.\d+\.tmp$/;
+const restos = async (dir, ms = 4000) => {
+  await until(() => !fs.readdirSync(dir).some((f) => DEL_SERVIDOR.test(f)), ms);
+  return fs.readdirSync(dir).filter((f) => /\.tmp|claim/.test(f));
+};
 const tmp = (prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); dirs.add(d); return d; };
 
 // La dirección del sitio vale sólo desde el perfil del árbol del arnés: ninguna variable la cambia. Por eso los procesos
@@ -1039,7 +1048,7 @@ test('T9 AltaAutomatica_ClaveYPedidoSinComandos: el par, el pedido, la línea, e
   assert.strictEqual(site.enrolls.length, before + 1, 'un solo pedido');
   assert.ok(fs.statSync(path.join(both.sdir, 'office', 'site-key.json')).isFile());
   assert.strictEqual(JSON.parse(site.enrolls[before]).fingerprint, siteLink().readKey(both.sdir).fingerprint, 'un solo par');
-  assert.deepStrictEqual(fs.readdirSync(path.join(both.sdir, 'office')).filter((f) => /\.tmp|claim/.test(f)), [], 'sin restos');
+  assert.deepStrictEqual(await restos(path.join(both.sdir, 'office')), [], 'sin restos');
   site.enrollDelayMs = 0;
   await stopServer(both);
 
@@ -2535,4 +2544,31 @@ test('T342 Foto_TurnoPesadoViajaAlSitio_Filtrado @story-8.234 @ac-19 — el turn
   assert.deepStrictEqual(ok.foto.meta.turnoPesado, [{ sesion: 'Sesión A', suites: 120 }, {}]);
   for (const bad of [-1, 2.5, '12']) assert.strictEqual(limpiarFoto({ meta: { turnoPesado: [{ suites: bad }] } }).ok, false, `el sitio rechaza ${JSON.stringify(bad)}`);
   assert.strictEqual(limpiarFoto({ meta: { turnoPesado: [{ sesion: 7 }] } }).ok, false, 'un nombre que no es texto');
+});
+
+// A441 Restos_ElCandadoQueSeEstaEscribiendoNoEsUnResto: en la CI, con carga, T9 vio `server.json.<pid>.tmp` (el candado
+// del servidor que el gancho lanza sin esperarlo, que se escribe y se renombra) y lo contó como resto. El chequeo espera
+// a que se renombre, con tope; un temporal que queda sigue siendo un resto.
+// 🔴 Falla con: un chequeo que lista la carpeta sin esperar al candado que se está escribiendo.
+test('A441 Restos_ElCandadoQueSeEstaEscribiendoNoEsUnResto', async () => {
+  const d = tmp('office-restos-');
+  const enCurso = path.join(d, 'server.json.4242.tmp');
+  fs.writeFileSync(enCurso, '{}');
+  const t1 = setTimeout(() => fs.renameSync(enCurso, path.join(d, 'server.json')), 300);
+  assert.deepStrictEqual(await restos(d), [], 'el candado que se renombra enseguida no es un resto');
+  clearTimeout(t1);
+  fs.writeFileSync(path.join(d, 'site-key.json.77.tmp'), '{}');
+  fs.writeFileSync(path.join(d, 'site-enroll.claim'), '');
+  assert.deepStrictEqual((await restos(d)).sort(), ['site-enroll.claim', 'site-key.json.77.tmp'], 'los del alta siguen contando');
+  // el estado del alta que escribe el servidor, igual que su candado
+  const estado = path.join(d, 'site-key-state.json.4243.tmp');
+  fs.writeFileSync(estado, '{}');
+  const t2 = setTimeout(() => fs.renameSync(estado, path.join(d, 'site-key-state.json')), 300);
+  assert.deepStrictEqual((await restos(d)).sort(), ['site-enroll.claim', 'site-key.json.77.tmp'], 'el estado que se renombra enseguida tampoco');
+  clearTimeout(t2);
+  // uno que no se renombra en el tope es un resto: rojo, sin colgar
+  fs.writeFileSync(path.join(d, 'server.json.4244.tmp'), '{}');
+  const antes = Date.now();
+  assert.ok((await restos(d, 200)).includes('server.json.4244.tmp'), 'el candado que queda cuenta');
+  assert.ok(Date.now() - antes < 2000, 'y no espera más que su tope');
 });

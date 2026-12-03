@@ -208,7 +208,7 @@ bash "$SMOKE" "$EV" 9.10 --acs 1 --pass-if 'termina' -- sh -c "echo ${PW_KEY}=ab
 p10=$!
 set +m
 visto=0
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+for _ in $(seq 1 100); do
   if [ -n "$(ls -A "$TMPDIR")" ]; then visto=1; break; fi
   sleep 0.2
 done

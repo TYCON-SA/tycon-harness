@@ -1021,6 +1021,9 @@ function storyByConsoleMessage(rutas, via) {
     '  qué queda escrito. Para cambiar su estado usá el comando del orquestador:',
     `  · node ${MARKER_JS} update-story-status <ruta de la historia> <estado>`,
     `  · node ${MARKER_JS} update-pipeline-status <ruta de la historia> <tanda|--all> <estado>`,
+    '  Si el comando es un guion que escribe OTRO archivo y sólo nombra la historia en un texto, el freno no sabe a cuál',
+    '  escribe. Pasale la ruta como argumento (`python - "<ruta>" <<\'PY\'` y `sys.argv[1]`) o poné ese texto en un',
+    '  archivo aparte que el guion lea.',
   ].join('\n');
 }
 

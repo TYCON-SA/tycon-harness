@@ -157,7 +157,11 @@ test('el hook estampa repo y story en cada spawn', () => {
     env: { PATH: process.env.PATH, HOME: l.home, TYCON_AUTO_SNAPSHOT: '0' },
   });
   assert.equal(r.status, 0);
-  const linea = JSON.parse(fs.readFileSync(path.join(l.state, 'advisor-runs', 'sid1.jsonl'), 'utf8').trim());
+  // el renglón del lanzamiento (el que tiene `advisor`): el registro lleva otros, como el aviso de un revisor lanzado
+  // por fuera de la ronda
+  const lineas = fs.readFileSync(path.join(l.state, 'advisor-runs', 'sid1.jsonl'), 'utf8').trim().split('\n').map((x) => JSON.parse(x));
+  const linea = lineas.find((x) => x.advisor);
+  assert.equal(lineas.filter((x) => x.advisor).length, 1, 'un renglón por lanzamiento');
   assert.equal(linea.story, '9.4', 'sin story el registro no puede contestar por story');
   assert.equal(fs.realpathSync(linea.repo), fs.realpathSync(l.fixture));
 });

@@ -119,9 +119,15 @@ function mensaje(files, storyId, opts = {}) {
     '   registro los ve. (El resto —`.md`, configuración, scripts del scratchpad— sigue pasando por',
     '   Bash sin fricción: esto es sólo código, y sólo mientras hay una corrida abierta.)',
   ];
+  // con un destino armado o sin resolver, la salida va primero: si es un archivo de trabajo, con la ruta literal pasa
+  const salidaArriba = sinResolver.length || opts.armado
+    ? ['   SALIDA: si el destino es un archivo de trabajo (el scratchpad, no código del repo), escribí su ruta LITERAL en el comando y pasa.']
+    : [];
+  const replaceSection = require('./home-command.js').homeCommand(require('./home-command.js').pipelineRel('scripts/replace-section.js'));
   return [
     '🔴 EDICIÓN INVISIBLE — escritura de código por Bash con el pipeline ABIERTO' +
       (storyId ? ` (story ${storyId})` : '') + ':',
+    ...salidaArriba,
     lista,
     ...avisoVariables,
     ...avisoBorrar,
@@ -139,7 +145,7 @@ function mensaje(files, storyId, opts = {}) {
     '',
     `   Para reemplazar un tramo GRANDE (${codex ? 'un parche' : 'un Edit'} tendría que copiar el bloque viejo entero), la receta`,
     `   registrada pasa por los mismos frenos y el mismo registro que ${codex ? 'un parche' : 'un Edit'}:`,
-    '     node <skill>/scripts/replace-section.js --file <ruta> --from <n> --to <m> --with <archivo>',
+    `     ${replaceSection} --file <ruta> --from <n> --to <m> --with <archivo>`,
     '',
     '   Escape del dev (no del agente): TYCON_LEDGER_VISIBLE=off en el ambiente de la sesión. Ponerlo',
     '   adelante del comando no sirve — el freno corre en otro proceso. Cada paso queda en gates.log.',

@@ -730,6 +730,20 @@ Las secciones, en el orden de la pantalla:
   Queda en `operations.json`, en el repo de operaciones. Lo revisa quien mantiene.
 - **A quién le llegan los avisos y las tareas**: a quién se asigna lo que la noche encuentra (una dependencia vieja,
   un hallazgo del vigilante). Queda en `operations.json`, en el repo de operaciones. Lo revisa quien mantiene.
+- **El depósito de las ejecuciones**: la llave con que las máquinas suben sus ejecuciones al depósito (el buzón de las
+  máquinas). **Es la única llave que el
+  sitio pide**; las demás credenciales nunca pasan por Configuración. Con **Cargar una llave nueva** elegís dónde está el
+  depósito y pegás la llave: en Cloud Storage, el bucket y el id y el secreto de la clave HMAC; en Azure, la cuenta, el
+  contenedor y la SAS de sólo crear. Cada una lleva su fecha de rotación. **Revisar** mira la forma y muestra cómo queda
+  el archivo, con el secreto tapado. **Probar la llave y proponerla** la prueba contra la nube, con la misma prueba de la
+  subida: listar, leer y borrar tienen que dar «sin permiso». Si la llave puede leer, listar o borrar, la rechaza y dice
+  por qué. Si la nube no contesta, dice «no se pudo probar la llave» y no propone nada. Sólo una llave que únicamente crea
+  abre el pull request al perfil del equipo, en `scripts/metrics/corridas-buzon.json`, con la fecha del cambio. El
+  secreto va en ese archivo y en ningún otro lado: la pantalla, las respuestas, el cuerpo del pull request y los
+  registros del sitio lo muestran tapado, y no se vuelve a ver. Crear la llave en la nube sigue fuera del sitio
+  (`guides/integrations/gcs-mailbox.md`). La prueba no ve si la llave puede crear (lo confirma la primera subida de una
+  máquina) ni, en Azure, si la política guardada deja pisar un archivo que ya está (lo mira
+  `node scripts/metrics/upload-runs.js --check-create-only` desde una máquina). Lo revisa quien mantiene el arnés.
 
 ![Personas y máquinas: una máquina por confirmar y las confirmadas](sitio-de-la-organizacion/capturas/configuracion-confirmar-maquina.png)
 
@@ -989,6 +1003,12 @@ lo declarado y el archivo como quedaría, para copiarlo y abrir el pedido a mano
   los de la noche, las variables secretas del servidor (`pipelines/operations/README.md`). Guardar los canales sube
   también `requires.harness` del perfil a la primera versión que los lee, con la regla de «Cuando un dato nuevo necesita
   una versión más nueva del arnés», arriba.
+  Los renglones de la **plataforma** eligen dónde va cada cosa (`integrations.platform`): la del equipo, la de los
+  pedidos de trabajo y la de la cola. Cada uno ofrece sólo las plataformas que lo pueden atender, por las operaciones
+  que declara su conector: la del equipo abre pedidos de cambio, la de los pedidos de trabajo los crea y la de la cola
+  la lee. Una plataforma que sólo lleva las tarjetas se ofrece **sólo en los pedidos de trabajo**, mientras el código
+  sigue en otra; elegirla ahí escribe `integrations.platform.workItems` con su nombre, y su token es de cada persona,
+  en su máquina. Qué conectores hay y qué hace cada uno: `guides/integrations/platform-connectors.md`.
 - **Conversaciones de las ejecuciones**: si el sitio baja también lo que se habló en cada ejecución; con eso, el detalle de
   Ejecuciones muestra los archivos que tocó. Queda en `operations.json`, en el repo de operaciones. Lo revisa quien
   mantiene.

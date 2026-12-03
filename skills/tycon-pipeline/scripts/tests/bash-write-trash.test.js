@@ -61,3 +61,50 @@ test('T2 Trash_LooseRecordOrIntoARepo_StillBlocks @fila-A358 — una constancia 
     assert.match(r.stderr, CONSTANCIA, cmd);
   }
 });
+
+// 🔴 Falla con (A477): un `$(…)` con un blanco adentro en el destino (`~/.Trash/x-$(date +%H%M%S)`) llegaba partido en dos
+// palabras y sin su `)` final; el freno tomaba `+%H%M%S` como el destino, dentro de la carpeta del comando, y frenaba el
+// mover a la Papelera de una copia vieja.
+test('T3 Trash_DestinationWithCommandSubstitution_Passes @fila-A477 — un $(…) con blancos en el destino a la Papelera pasa', (t) => {
+  const c = corral(t);
+  for (const cmd of [
+    `mv ${c.copia} ~/.Trash/copia-$(date +%H%M%S)`,
+    `mv ${c.copia} "$HOME/.Trash/copia-$(date +%Y%m%d-%H%M%S)"`,
+    `mv ${c.copia} ${c.papelera}/copia-$(date +%s)`,
+  ]) {
+    const r = correr(c, cmd);
+    assert.strictEqual(r.salida, 0, `${cmd}: pasa (${r.stderr.slice(0, 200)})`);
+  }
+});
+
+// …y un destino con `$(…)` dentro de un repo sigue frenando, con comillas o sin ellas; el que no se cerraba también
+test('T4 Trash_SubstitutionIntoARepo_StillBlocks @fila-A477 — cp o mv a un $(…) dentro de un repo sigue frenando', (t) => {
+  const c = corral(t);
+  const suelta = path.join(c.raiz, 'suelta.json');
+  const destino = '.github/control-changes/nueva.json';
+  for (const cmd of [
+    `cp ${suelta} "$(git -C ${c.copia} rev-parse --show-toplevel)/${destino}"`,
+    `mv ${suelta} "$(git -C ${c.copia} rev-parse --show-toplevel)/${destino}"`,
+    `cd ${c.copia} && mv ${suelta} $(pwd)/${destino}`,
+    `mv ${c.copia} "${c.copia}/../copia/sub-$(date +%H%M%S)"`,
+    // sólo el destino que es una carpeta dentro de la Papelera se lee entero (revisión): un `$(…)` en un origen, un
+    // destino real después de la palabra de la Papelera, un `..` dentro del `$(…)` o un `$(` entre comillas simples se
+    // leen como siempre
+    `mv $(echo ${c.copia}) ${path.join(c.raiz, 'otro-repo')}/sub`,
+    `cp -r $(echo ${c.copia}) ${path.join(c.raiz, 'otro-repo')}/sub`,
+    `mv ${c.copia} ~/.Trash/x-$(date +%H%M%S) ${path.join(c.raiz, 'otro-repo')}/`,
+    `mv ${c.copia} ~/.Trash/$(echo ../repo-en-casa/sub)`,
+    `cp -r '$(' ${c.copia} ${path.join(c.raiz, 'otro-repo')}/`,
+    // lo que imprime un `$(…)` sin comillas el shell lo parte en palabras, y la última es el destino: `$(echo viejo .)`
+    // mueve a `.`, y una fecha con blancos deja el último pedazo como destino (segunda vuelta de la revisión)
+    `cd ${c.raiz} && mv ${c.copia} ~/.Trash/$(echo viejo .)`,
+    `cd ${c.raiz} && mv ${c.copia} ~/.Trash/copia-$(date "+%Y %m %d")`,
+    // una fecha que imprime un punto arma un `..` que el texto no muestra (tercera vuelta)
+    `mv ${c.copia} ~/.Trash/$(date +.).`,
+    `mv ${c.copia} ~/.Trash/$(date +.)$(date +.)`,
+  ]) {
+    const r = correr(c, cmd);
+    assert.strictEqual(r.salida, 2, `${cmd}: frena`);
+    assert.match(r.stderr, CONSTANCIA, cmd);
+  }
+});

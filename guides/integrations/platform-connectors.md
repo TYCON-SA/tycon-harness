@@ -11,6 +11,11 @@ Los tres conectores que trae el arnés sirven de ejemplo vivo: `integrations/azu
 `integrations/gitlab/`. El caso de cada uno, para quien lo usa, está en `guides/integrations/ado-projects.md`, en
 `guides/integrations/github-platform.md` y en `guides/integrations/gitlab-platform.md`.
 
+Un conector puede atender sólo una parte. El de ClickUp (`integrations/clickup/`) lleva únicamente las tarjetas: las
+cinco operaciones del pedido de trabajo y lo asignado. El perfil lo elige para esa área (`integrations.platform.workItems:
+clickup`), y los pedidos de cambio y la CI siguen en la plataforma del código. No declara comandos crudos porque no
+abre pedidos de cambio. Su caso está en `guides/integrations/clickup-platform.md`.
+
 ---
 
 ## Qué es un conector
@@ -312,7 +317,8 @@ que el agente usa la CLI de esa plataforma en la sesión.
 ```
 
 - `when: "after-command"` lo muestra después del primer comando que empieza con alguno de `commands` (la CLI y una de
-  sus primeras palabras), una vez por sesión; vuelve a aparecer si la conversación se compacta o se limpia.
+  sus primeras palabras, o la CLI y varias palabras juntas, como `forge pr create`), una vez por sesión; vuelve a
+  aparecer si la conversación se compacta o se limpia.
 - Sólo aparece si la organización eligió esa plataforma para algo (`platform.js chosen`): la regla de una plataforma que
   el equipo no usa no se muestra nunca.
 - `text` es el archivo, dentro de la carpeta del conector. Las reglas se escriben como las del `CLAUDE.md`: qué hacer,

@@ -57,36 +57,20 @@ const AL_DISCO = /\bconfig\s+(?:--(?:local|global|add|replace-all)\s+)*["']?http
 const ENTRADA_ENV = /^\s*[A-Za-z_][A-Za-z0-9_]*\s*:\s*\$\(System\.AccessToken\)\s*(#.*)?$/;
 const EN_EL_TEXTO = (linea) => /\$\(System\.AccessToken\)/.test(linea) && !ENTRADA_ENV.test(linea);
 
-// Lo que todavía la graba a propósito: el archivo, el renglón exacto (con el token por la variable del env: del paso) y
-// el motivo. Vale para un solo renglón así; otro renglón que la grabe, o ése con el token escrito, frena. Una excepción
-// que ya no hace falta, también.
-const GRABADA_A_PROPOSITO = {
-  'pipelines/operations/templates/ops-data.yml': {
-    renglon: /^\s*git -C "\$S" config --local "http\.\$BUILD_REPOSITORY_URI\.extraheader" "AUTHORIZATION: bearer \$OPS_TOKEN" \|\| red "[^"]*"\s*$/,
-    motivo: 'sólo para una copia vieja de un modelo, que no le pasa credentialInEnv: true y cuyos pasos esperan la credencial en el árbol; avisa que hay que actualizarla. Se saca cuando las copias de operaciones estén al día (A395)',
-  },
-};
-
 test('GitCredencial_NiGrabadaEnElCloneNiEnElTextoDelPaso', () => {
-  const hallados = new Map();
   const lineas = [];
   for (const c of CARPETAS) {
     for (const abs of archivos(path.join(ROOT, c))) {
       const rel = path.relative(ROOT, abs).split(path.sep).join('/');
       const yml = /\.ya?ml$/.test(rel);
       fs.readFileSync(abs, 'utf8').split('\n').forEach((l, i) => {
-        if (AL_DISCO.test(l)) {
-          const ex = GRABADA_A_PROPOSITO[rel];
-          if (ex && ex.renglon.test(l)) hallados.set(rel, (hallados.get(rel) || 0) + 1);
-          else lineas.push(`${rel}:${i + 1} (grabada en el .git/config)`);
-        }
+        if (AL_DISCO.test(l)) lineas.push(`${rel}:${i + 1} (grabada en el .git/config)`);
         if (yml && EN_EL_TEXTO(l)) lineas.push(`${rel}:${i + 1} (en el texto del guion del paso)`);
       });
     }
   }
+  // sin excepciones: ni una copia vieja de un modelo la encuentra grabada en el árbol (A395)
   assert.deepStrictEqual(lineas, [], 'la credencial va en el entorno de ese git (GIT_CONFIG_*), y en Azure entra al paso por su env: (SYSTEM_ACCESSTOKEN)');
-  const mal = Object.keys(GRABADA_A_PROPOSITO).filter((f) => hallados.get(f) !== 1);
-  assert.deepStrictEqual(mal, [], 'cada excepción de GRABADA_A_PROPOSITO es un solo renglón que sigue estando: si ya no la graba, sacala');
 });
 
 test('GitCredencial_LaPruebaReconoceElDiscoYElTexto', () => {
@@ -272,10 +256,6 @@ test('GitCredencial_LaPruebaReconoceUnPasoSinCredencial', () => {
   assert.deepStrictEqual(pasosSinCredencial('x.yml', enLinea), [], 'en el mismo renglón');
   // 🔴 A396: pero sólo a ése: un guardar de más abajo, sin la cabecera exportada, no la tiene (Fable)
   assert.deepStrictEqual(pasosSinCredencial('x.yml', enLinea.replace('origin main\n', 'origin main\n      node scripts/ci/push-nightly-data.js save -- x\n')), ['x.yml:1'], 'el segundo comando del paso');
-  // la excepción de ops-data.yml vale para su renglón con la variable, no con el token escrito
-  const ex = GRABADA_A_PROPOSITO['pipelines/operations/templates/ops-data.yml'].renglon;
-  assert.ok(ex.test('          git -C "$S" config --local "http.$BUILD_REPOSITORY_URI.extraheader" "AUTHORIZATION: bearer $OPS_TOKEN" || red "x"'));
-  assert.ok(!ex.test('          git -C "$S" config --local "http.$BUILD_REPOSITORY_URI.extraheader" "AUTHORIZATION: bearer $(System.AccessToken)" || red "x"'));
 });
 
 test('GitCredencial_LaPruebaReconoceLasDosFormas', () => {

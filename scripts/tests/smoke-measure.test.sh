@@ -126,7 +126,7 @@ set -m
 bash "$SMOKE" "$EV" 9.25 --acs 1 --pass-if 'termina' -- sh -c 'echo "TYCON_MEASURE p95=1ms"; sleep 30' >/dev/null 2>&1 &
 p25=$!
 set +m
-for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20; do
+for _ in $(seq 1 100); do
   if [ -n "$(ls -A "$TMPDIR")" ]; then break; fi
   sleep 0.2
 done

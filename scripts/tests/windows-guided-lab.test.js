@@ -389,7 +389,7 @@ test('GuidedUpdate_LabRun_Auto_ReachesTheNewVersionByItself', { skip: SKIP }, ()
   assert.ok(!s.findings.some((f) => /^update:auto:before:/.test(f.id) && f.severity === 'breaks'), s.findings.filter((f) => /before:/.test(f.id)).map((f) => f.id).join(', '));
   // dos versiones de juguete, las dos mayores que la que se ensaya; la máquina se instaló en la primera
   const [before, published] = [TL.nextVersion(TOY.version, 1), TL.nextVersion(TOY.version, 2)];
-  assert.deepStrictEqual([v.version_before, v.version_published], [before, published], `versiones de antes y publicada: ${JSON.stringify([v.version_before, v.version_published])}, se esperaba ${JSON.stringify([before, published])}`);
+  assert.deepStrictEqual([v.version_before, v.version_published], [before, published], `versiones de antes y publicada: ${JSON.stringify([v.version_before, v.version_published])}, se esperaba ${JSON.stringify([before, published])}${v.version_unread ? ` (sin versión de antes: ${v.version_unread})` : ''}`);
   const instalacion = v.install.commands.filter((c) => c.step === 'install');
   assert.deepStrictEqual(instalacion.map((c) => c.exit), [0], `salida de la instalación: ${JSON.stringify(instalacion.map((c) => [c.exit, String(c.err || c.stderr || c.out || '').slice(-300)]))}`);
   // con la capa del equipo (que manda aplicar sola), fuera de su ventana, abriendo sesiones: llega sola
@@ -423,7 +423,7 @@ test('GuidedUpdate_LabRun_Auto_ReachesTheNewVersionByItself', { skip: SKIP }, ()
   const a = s.facts.variants.ask;
   assert.ok(a && !a.not_run && !a.threw, `la variante ask corrió (${a && (a.not_run || a.threw)})`);
   const [askBefore, askPublished] = [TL.nextVersion(TOY.version, 3), TL.nextVersion(TOY.version, 4)];
-  igual([a.version_before, a.version_published, a.version_after, a.changed_by_itself, a.team], [askBefore, askPublished, askBefore, false, undefined], 'la máquina que pregunta: versiones, si cambió sola y su capa');
+  igual([a.version_before, a.version_published, a.version_after, a.changed_by_itself, a.team], [askBefore, askPublished, askBefore, false, undefined], `la máquina que pregunta: versiones, si cambió sola y su capa${a.version_unread ? ` (sin versión de antes: ${a.version_unread})` : ''}`);
   assert.ok(a.what_the_dev_is_told.state_notice.includes(askPublished), `el aviso del estado nombra la versión publicada: ${a.what_the_dev_is_told.state_notice}`);
   assert.ok(a.what_the_dev_is_told.hook_said && a.what_the_dev_is_told.hook_said.includes(askPublished), `y un hook de la sesión siguiente se lo dice a la persona: ${a.what_the_dev_is_told.hook_said}`);
   assert.deepStrictEqual([a.by_hand.without_a_terminal, a.by_hand.refused_cleanly, a.by_hand.version], [true, true, askBefore], `sin una terminal se niega y lo dice: ${a.by_hand.said}`);

@@ -41,6 +41,8 @@ if (modo === 'slow-hung') for (;;);
 if (modo === 'loop') for (;;);
 if (modo === 'regex') /(a+)+$/.test('a'.repeat(60) + 'b');
 if (modo === 'hung') spawnSync('sleep', ['30']);
+// uno colgado tras otro: cada vez que le cortan uno, lanza el siguiente (como un freno que le pregunta varias cosas a git)
+if (modo === 'hung-chain') for (let i = 0; i < 200; i++) spawnSync('/bin/sh', ['-c', 'echo $$ >> "$TOY_PIDS"; exec sleep 30']);
 if (modo === 'exit-1' || modo === 'net-loop' || modo === 'net-crashes' || modo === 'net-missing') process.exit(1);
 if (modo === 'fatal') throw new Error('fatal de juguete');
 if (modo === 'verdict-2') { process.stdout.write('salida'); process.stderr.write('motivo\\n'); process.exit(2); }
@@ -135,6 +137,27 @@ test('T1b BashGateClock_StuckInSystemCall_StillBlocks @story-8.308 @ac-1 — un 
   const r = corral(t).correr('hung');
   noDecidio(r, 'hilo colgado');
   assert.ok(r.ms < 4000, `tardó ${r.ms} ms`);
+
+  // La segunda parte, con la misma condición (sin execve no hay corte): el análisis que lanza otro programa colgado cada
+  // vez que le cortan uno no deja nada vivo.
+  // 🔴 Falla con: el corte que no para al análisis antes de cortar lo que lanzó. Cortar el programa trabado destraba al
+  // hilo, que lanza el siguiente justo después de la última pasada, y ése queda vivo cuando el freno sale (pr-gates-clock
+  // T1, en la CI del #2150, 2/12). Y con: un corte que se alarga y demora la salida del freno.
+  const c = corral(t);
+  const pids = path.join(c.dir, 'pids');
+  const rc = c.correr('hung-chain', 'ls', { TOY_PIDS: pids });
+  noDecidio(rc, 'cadena de programas colgados');
+  assert.ok(rc.ms < 4000, `cadena: tardó ${rc.ms} ms`);
+  const lanzados = fs.existsSync(pids) ? fs.readFileSync(pids, 'utf8').split('\n').filter(Boolean).map(Number) : [];
+  assert.ok(lanzados.length > 0, 'el análisis lanzó algo (sin esto, una lista vacía daría verde)');
+  // un proceso cortado puede quedar un instante sin recoger: hasta 2 s para que termine de irse (termina en cuanto se va)
+  const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch (_) { return false; } };
+  // stable-data: es un plazo de espera, no una fecha
+  const hasta = Date.now() + 2000;
+  let quedan = lanzados.filter(vivo);
+  while (quedan.length && Date.now() < hasta) { Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 25); quedan = quedan.filter(vivo); }
+  for (const pid of quedan) { try { process.kill(pid, 'SIGKILL'); } catch (_) { /* ya no está */ } }
+  assert.deepStrictEqual(quedan, [], `quedó vivo lo que lanzó el análisis (lanzó ${lanzados.length})`);
 });
 
 test('T2 BashGateClock_Verdict_PassesThrough @story-8.308 @ac-2 — el veredicto del análisis pasa tal cual', (t) => {

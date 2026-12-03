@@ -411,7 +411,7 @@ test('T19 LastRunCompletoYParcial @story-4.10 @ac-13', async () => {
   assert.strictEqual(ambienteDurante, ambienteAntes, 'la pasada no cambia el ambiente para la bajada');
   assert.strictEqual(desde, '2026-10-15', 'conversaciones desde hoy menos la ventana');
   const a = lastRun(op);
-  assert.deepStrictEqual(Object.keys(a).sort(), ['causas', 'completo', 'con_fallas', 'escapes_autorizados', 'fecha', 'hilos_sin_hooks', 'ilegibles', 'maquinas_sin_frenos', 'miradas', 'motivo', 'nuevas', 'sin_hilo']);
+  assert.deepStrictEqual(Object.keys(a).sort(), ['causas', 'completo', 'con_fallas', 'dudas_revisores', 'escapes_autorizados', 'fecha', 'hilos_sin_hooks', 'ilegibles', 'maquinas_sin_frenos', 'miradas', 'motivo', 'nuevas', 'sin_hilo']);
   assert.strictEqual(a.completo, true);
   assert.deepStrictEqual([a.miradas, a.con_fallas, a.nuevas], [2, 1, 1]);
   // la parcial, sin una pasada entera de hoy delante (con una, no se pisa: AC 13, T47)

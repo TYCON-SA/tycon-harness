@@ -103,7 +103,7 @@ else
 fi
 
 # ── T29 · el núcleo solo frente a un repo que pide el paquete ────────────────────────────────────────────────
-# (la copia no trae paquetes —llegan con el perfil de cada equipo—, así que se mide en los dos modos)
+# (la copia trae sólo los del núcleo, apagados —los del equipo llegan con su perfil—, así que se mide en los dos modos)
 A="${WORK_DIR}/asks-pack"
 FIXED='el repo declara el paquete «bizuit» en `packs:` y no está instalado en '
 DOC='el repo declara el paquete «<nombre>» en `packs:` y no está instalado en '

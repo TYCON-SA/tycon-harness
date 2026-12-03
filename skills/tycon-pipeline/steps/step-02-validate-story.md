@@ -100,6 +100,12 @@ fan-out no ocurrió (partes del Arranque salteadas, orden secuencial), lanzar lo
      `no_medido` («no medido: <archivo>, <motivo>») se muestra igual: es «no pude mirar», nunca «está todo». Lista
      vacía = no falta nada.
 
+   - **`servicio_real`** (sólo si avisa): las pruebas de la story simulan un servicio de afuera y ninguna va contra el
+     real. Lo calcula un programa, no el validador, y llega aunque `validadores` venga vacío. Se suma al reporte del paso como **`VAL-W21`** con su texto tal cual
+     (WARNING: pausa como cualquier WARNING fuera de la whitelist, no bloquea). Es una pregunta para la persona: no la
+     contestes vos. Se apaga con una prueba contra el servicio real o su sandbox, o con una línea
+     `sin-servicio-real: <por qué>` en la story.
+
    - **`archivos_deprecados`**: los archivos de `files_to_modify`/`files_to_create` que el repo declara deprecados
      (`archivo`, `lista`, `nivel`, `motivo`, `frena`). Lo calcula un programa: se le pasa al validador en el pedido, tal
      cual («Archivos deprecados de la historia: {lista JSON}»), y él reporta **`VAL-C9`** (CRITICAL) por cada uno con

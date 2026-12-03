@@ -173,7 +173,8 @@ severity), not a future one — even if the fix that originated it was ad hoc an
 ## Reviewer packs (2026-09-26)
 
 A **product's** or a **client's** reviewers do not live in the pipeline's code: they live in **packs**, a folder with a
-`pack.json` the pipeline loads and announces. The core brings none: an organization's live in its profile repo and
+`pack.json` the pipeline loads and announces. The core brings only one, turned off, the Go pack (`packs/go/`); an
+organization's live in its profile repo and
 arrive with the team layer. How to build your own, turn it on and examine its reviewers:
 [reviewer-packs.en.md](reviewer-packs.en.md), with an example in `examples/packs/svelte-fastapi/`. The team's:
 

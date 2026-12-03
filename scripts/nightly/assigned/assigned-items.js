@@ -69,8 +69,15 @@ function az(cmd, org, args) {
 function proyectosDe(repos) {
   const s = new Set();
   for (const r of (repos && Array.isArray(repos.repos) ? repos.repos : [])) {
-    if (!r || r.activo === false || typeof r.ado !== 'string' || !r.ado.includes('/')) continue;
-    s.add(r.ado.split('/')[0].trim());
+    if (!r || r.activo === false) continue;
+    // una entrada de la otra plataforma con `pedidos_en`: sus pedidos viven en ese proyecto
+    const deSusPedidos = !r.ado ? require('../../lib/dependency-project.js').ordersProject(r) : null;
+    if (deSusPedidos) { s.add(deSusPedidos); continue; }
+    if (typeof r.ado !== 'string' || !r.ado.includes('/')) continue;
+    // el proyecto va codificado en la lista («Beta%20Dos/Back»): se decodifica, así no se consulta dos veces el mismo
+    const crudo = r.ado.split('/')[0];
+    let nombre; try { nombre = decodeURIComponent(crudo); } catch (_) { nombre = crudo; }
+    s.add(nombre.trim());
   }
   return [...s].filter(Boolean).sort();
 }

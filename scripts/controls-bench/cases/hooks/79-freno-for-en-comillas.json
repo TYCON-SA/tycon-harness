@@ -1,0 +1,76 @@
+{
+  "hooks": [
+    {
+      "hook": "on-bash-write-gate.js",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/on-bash-write-gate.js",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "cases": [
+        {
+          "id": "tuberia-a-un-guion-con-for-no-es-un-bucle-del-shell-no-frena",
+          "type": "must-not-block",
+          "_por_que": "El `for p in (…):` de un `python -c` entre comillas no es un `for` del shell: no convierte cada palabra del comando en un destino, y la ruta de `--story` que lee el orquestador no se escribe.",
+          "setup": [
+            "git init -q -b main . && mkdir -p specs .tycon",
+            "printf -- '---\\nstory: \"1.1\"\\nepic: \"1\"\\ntitle: \"x\"\\nstatus: in-progress\\n---\\n\\n# x\\n' > specs/story-1.1.md"
+          ],
+          "stdin": {
+            "session_id": "bench-for-comillas",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "node ~/x/pipeline.js write-findings --story specs/story-1.1.md --repo . 2>&1 | python -c \"\nimport json,sys\nd=json.loads(sys.stdin.read())\nfor k,v in d.items():\n    print(k, '=>', len(v) if isinstance(v,list) else v)\n    for p in (v if isinstance(v,list) else []):\n        print('  -', p.get('rule'))\n\""
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "for-del-shell-en-bash-c-que-escribe-la-historia-frena",
+          "type": "must-block",
+          "_por_que": "Lo que corre otro shell sí es shell: el `for` de un `bash -c` que escribe en la historia sigue frenando.",
+          "setup": [
+            "git init -q -b main . && mkdir -p specs .tycon",
+            "printf -- '---\\nstory: \"1.1\"\\nepic: \"1\"\\ntitle: \"x\"\\nstatus: in-progress\\n---\\n\\n# x\\n' > specs/story-1.1.md"
+          ],
+          "stdin": {
+            "session_id": "bench-for-comillas",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "bash -c \"for f in specs/story-1.1.md; do echo x > \\$f; done\""
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "HISTORIA ESCRITA POR CONSOLA"
+            ]
+          }
+        },
+        {
+          "id": "guion-que-escribe-otro-archivo-y-nombra-la-historia-frena-con-la-salida",
+          "type": "must-block",
+          "_por_que": "Un guion que escribe y nombra una historia en un texto frena por diseño (no se sabe a qué escribe); el cartel da la salida.",
+          "setup": [
+            "git init -q -b main . && mkdir -p specs .tycon",
+            "printf -- '---\\nstory: \"1.1\"\\nepic: \"1\"\\ntitle: \"x\"\\nstatus: in-progress\\n---\\n\\n# x\\n' > specs/story-1.1.md"
+          ],
+          "stdin": {
+            "session_id": "bench-for-comillas",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "python - <<'PY'\nimport io\nio.open(\"findings.json\", \"w\").write(\"specs/story-1.1.md\")\nPY"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "HISTORIA ESCRITA POR CONSOLA",
+              "como argumento"
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

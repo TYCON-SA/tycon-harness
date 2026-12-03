@@ -1162,11 +1162,51 @@ is "T24 el inventario real: las carpetas primero, los jsonl viejos después" '["
   "$(node -e 'console.log(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).approvals))' "${ROOT}/scripts/ci/controls-from-base.json")"
 grep -qF '".github/control-changes/**"' "${ROOT}/scripts/publishing/allowlist.json" && ok "T24 la carpeta de firmas del público se publica" || no "T24 allowlist.json no publica .github/control-changes/**"
 
+# A429 BaseControls_CopiaAjena_LaConstanciaDelPedidoNoCuenta: en un pedido que viene de una copia ajena del repo (un fork),
+# la constancia que trae el propio pedido se escribió en la máquina de otra persona, con su freno o sin ninguno: no firma
+# nada, aunque su hash y sus blobs cuadren. La firma del dueño va por una rama del repo. Lo que ya estaba en la base sí vale.
+# 🔴 Falla con: una revisión que acepta la constancia que trae un pedido de una copia ajena, que no lo dice, o que pone rojo
+#    un pedido de una copia ajena que no trae constancias ni afloja nada.
+AJENA='el pedido viene de una copia ajena del repo y trae constancias nuevas'
+R="${T}/ta429"; carpeta_base "${R}"; H="$(hash_de "${ENTRIES}")"
+mkdir -p "${R}/${CARPETA}"; firma "${ENTRIES}" > "${R}/${CARPETA}${H}.json"; commit "${R}" "constancia escrita en otra máquina"
+TYCON_FROM_FORK=true run "${R}" "${T}/ta429-ajena.out"
+is "A429 una copia ajena con su propia constancia: rojo" "1" "${RC}"
+has "A429 …y dice por qué no cuenta" "${T}/ta429-ajena.out" "${AJENA}"
+lacks "A429 …sin darla por aprobada" "${T}/ta429-ajena.out" "cambio de control aprobado"
+run "${R}" "${T}/ta429-propia.out"
+is "A429 la misma constancia en una rama del repo: verde (como siempre)" "0" "${RC}"
+TYCON_FROM_FORK=false run "${R}" "${T}/ta429-false.out"
+is "A429 con la marca en false, como una rama del repo" "0" "${RC}"
+# una copia ajena sin constancias y sin aflojar nada pasa como cualquiera
+R="${T}/ta429b"; make_base "${R}"; pr "${R}"; printf 'nada\n' > "${R}/docs/permitido.txt"; commit "${R}" "un cambio que no toca controles"
+TYCON_FROM_FORK=true run "${R}" "${T}/ta429-limpio.out"
+is "A429 una copia ajena sin constancias ni controles: verde" "0" "${RC}"
+lacks "A429 …sin el motivo de la copia ajena" "${T}/ta429-limpio.out" "${AJENA}"
+# una copia ajena que afloja un control ya firmado en la base (devolverlo a un contenido que el dueño firmó una vez) tampoco
+# entra: en un pedido así ninguna constancia lo cubre. Desde una rama del repo, la de la base sigue valiendo
+R="${T}/ta429c"; carpeta_base "${R}"; H="$(hash_de "${ENTRIES}")"
+lab_git -C "${R}" checkout -q main; mkdir -p "${R}/${CARPETA}"; firma "${ENTRIES}" > "${R}/${CARPETA}${H}.json"; commit "${R}" "la firma ya está en main"
+lab_git -C "${R}" checkout -q pedido; lab_git -C "${R}" merge -q --no-edit main > /dev/null 2>&1
+TYCON_FROM_FORK=true run "${R}" "${T}/ta429-yafirmada.out"
+is "A429 una copia ajena que afloja un control ya firmado en la base: rojo" "1" "${RC}"
+has "A429 …y dice que va por una rama del repo" "${T}/ta429-yafirmada.out" "viene de una copia ajena del repo y afloja un control"
+lacks "A429 …sin el motivo de la delegación" "${T}/ta429-yafirmada.out" "por delegación nueva"
+run "${R}" "${T}/ta429-yafirmada-propia.out"
+is "A429 lo mismo desde una rama del repo: verde con la firma de la base" "0" "${RC}"
+
 # T53 BaseControls_Run_AceptaLaLineaDelegada @story-8.116 @ac-55 · T36 (8.139): la línea delegada vale sólo si ya está en
 # la base; una nueva es rojo, salvo la refirma que el clasificador de la base comprueba
 # 🔴 Falla con: una revisión que acepta una línea delegada nueva, o que no acepta la que ya estaba en la base.
 # firma_delegada '<entradas json>' '<campos que se sacan, separados por coma>'
 firma_delegada() { node -e 'const l=JSON.parse(process.argv[1]);Object.assign(l,{via:"delegacion",delegated_by:"dueño",signed_by_session:"sesion-designada",quote:"Firmá el cambio, lo leí",quote_at:"2026-10-25T12:00:10.000Z",maquina:"a1b2c3d4e5f60718"});for(const k of process.argv[2].split(",").filter(Boolean))delete l[k];console.log(JSON.stringify(l))' "$(firma "$1")" "$2"; }
+# una constancia por delegación nueva en una copia ajena que no afloja nada: rojo igual (si no, entraría a main y pasaría a
+# valer como «de la base»)
+R="${T}/ta429d"; make_base "${R}"; pr "${R}"; printf 'nada\n' > "${R}/docs/permitido.txt"; mkdir -p "${R}/.tycon"
+firma_delegada '[{"path":"scripts/ci/toy-rules.json","blob":"0000000000000000000000000000000000000000"}]' "" > "${R}/.tycon/control-changes.jsonl"; commit "${R}" "una delegada colada"
+TYCON_FROM_FORK=true run "${R}" "${T}/ta429-delegada.out"
+is "A429 una delegada nueva en una copia ajena que no afloja nada: rojo" "1" "${RC}"
+has "A429 …con el motivo de la copia ajena" "${T}/ta429-delegada.out" "${AJENA}"
 NUEVA='una aprobación por delegación nueva ya no vale: el dueño la firma en la ventana o en su terminal'
 # T36 BaseControls_DelegacionNueva_Rojo @story-8.139 @ac-36
 R="${T}/t53"; carpeta_base "${R}"; H="$(hash_de "${ENTRIES}")"
@@ -2124,6 +2164,58 @@ run "${R}" "${T}/t123i.out"
 is "T123 ponerle fecha de corte a una de configuración: rojo" "1" "${RC}"
 MODE="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");const r=(c.rules||[]).find(r=>r&&r.path==="scripts/lib/env-switches.json");console.log(r?String(r.sign_on_change):"falta")' "${ROOT}/scripts/ci/controls-from-base.json")"
 is "T123 el inventario real marca la lista de variables con «turns-off»" "turns-off" "${MODE}"
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# T124 · los frenos piden la constancia en cada cambio, aunque la base dé verde: todo gancho que el registro de los
+#        ganchos marca como freno, el despachador de las ediciones con cada control suyo que frena, el reloj que
+#        comparten, la segunda mirada del freno de escrituras por consola y las bibliotecas con que los frenos leen el
+#        comando. Ninguna pasada de la revisión corre un freno, y un cambio que lo afloja pasaba las dos en verde, sin
+#        firma (fila A386, decisión del dueño del 2/12: los frenos sí, el sitio y el código de apoyo que cargan, no).
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# 🔴 mutación: sin la marca en el inventario real, un pedido que cambia cualquiera de ellos sale «entra sin constancia»
+FRENOS="skills/tycon-pipeline/scripts/lib/gate-clock.js skills/tycon-pipeline/scripts/on-pre-commit.js scripts/hooks/pr-auto-complete-guard.js skills/tycon-pipeline/scripts/on-bash-write-after.js skills/tycon-pipeline/scripts/lib/protected-photo.js skills/tycon-pipeline/scripts/lib/command-vars.js skills/tycon-pipeline/scripts/lib/chained-add.js scripts/lib/shell-parse.js skills/tycon-pipeline/scripts/lib/discard-check.js skills/tycon-pipeline/scripts/lib/controls-off.js scripts/lib/bmad-guard.js"
+# las partes del freno de escrituras por consola se cuentan del disco: una parte nueva entra con su marca o la prueba frena
+for p in "${ROOT}"/skills/tycon-pipeline/scripts/lib/bash-gate-*.js; do FRENOS="${FRENOS} skills/tycon-pipeline/scripts/lib/$(basename "${p}")"; done
+case "${FRENOS}" in *bash-gate-words.js*) ok "T124 las partes del freno de escrituras por consola se encuentran en el disco" ;; *) no "T124 no se encontró ninguna parte del freno de escrituras por consola: la prueba no mide nada" ;; esac
+# los ganchos que frenan salen de sus registros: un freno nuevo entra con su marca o la prueba frena. Del de los ganchos,
+# cada entrada con «"effect": "blocks"»; del despachador de las ediciones, él mismo y cada control de sus cadenas que frena
+REGISTRADOS="$(cd "${ROOT}" && node -e '
+const path=require("path");
+const j=require("./scripts/setup/hooks-list.json");
+const arr=Array.isArray(j)?j:(j.hooks||Object.values(j).find(Array.isArray));
+const out=new Set();
+for(const h of arr){ if(![].concat(h.effect||[]).includes("blocks"))continue;
+  out.add(h.spec.startsWith("@tcg:")?"scripts/hooks/"+h.spec.slice(5):"skills/"+h.spec); }
+const d=require("./skills/tycon-pipeline/scripts/dispatch.js");
+for(const es of Object.values(d.CHAINS)) for(const e of es) if(e.effect==="blocks") out.add(path.relative(process.cwd(),e.path).split(path.sep).join("/"));
+out.add("skills/tycon-pipeline/scripts/dispatch.js");
+console.log([...out].sort().join(" "));' 2>&1)"
+case " ${REGISTRADOS} " in
+  *" scripts/hooks/test-scope-guard-pre.sh "*" skills/tycon-pipeline/scripts/on-story-gate.js "*) ok "T124 los ganchos que frenan salen de sus registros" ;;
+  *) no "T124 no se pudieron leer los ganchos que frenan de sus registros: ${REGISTRADOS}" ;;
+esac
+for p in ${REGISTRADOS}; do case " ${FRENOS} " in *" ${p} "*) ;; *) FRENOS="${FRENOS} ${p}" ;; esac; done
+for p in ${FRENOS}; do
+  MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");console.log((c.rules||[]).some(r=>r&&r.path===process.argv[2]&&r.sign_on_change===true)?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json" "${p}")"
+  is "T124 el inventario real marca el freno ${p} con «sign_on_change»" "si" "${MARKED}"
+  [ -f "${ROOT}/${p}" ] && ok "T124 …y ${p} existe" || no "T124 ${p} no existe: la marca no protege nada"
+done
+R="${T}/t124"; make_base "${R}"
+for p in ${FRENOS}; do mkdir -p "${R}/$(dirname "${p}")"; printf '// %s\n' "${p}" > "${R}/${p}"; done
+# el juguete lleva de la regla real sólo las entradas de estos archivos, tal como están: el rojo que se mide es el de la
+# constancia, con la base en verde
+node -e 'const fs=require("fs");const real=JSON.parse(fs.readFileSync(process.argv[1],"utf8")).controls.find(x=>x.name==="base-controls");const f=process.argv[2];const mios=process.argv[3].split(" ");const j=JSON.parse(fs.readFileSync(f,"utf8"));const c=j.controls.find(x=>x.name==="base-controls");c.rules=c.rules.concat(real.rules.filter(r=>r&&typeof r==="object"&&mios.includes(r.path)));fs.writeFileSync(f,JSON.stringify(j,null,2))' "${ROOT}/scripts/ci/controls-from-base.json" "${R}/scripts/ci/controls-from-base.json" "${FRENOS}"
+commit "${R}" "los frenos con las marcas del inventario real"
+pr "${R}"
+for p in ${FRENOS}; do printf '// un cambio que ninguna pasada pone a prueba\n' >> "${R}/${p}"; done
+commit "${R}"
+run "${R}" "${T}/t124.out"
+is "T124 cambiar un freno sin constancia, con la base en verde: rojo" "1" "${RC}"
+lacks "T124 …y no es una pasada la que frena" "${T}/t124.out" "la pasada del pedido frena"
+for p in ${FRENOS}; do
+  grep -F "afloja un control sin la constancia del dueño:" "${T}/t124.out" | grep -F "${p}" > /dev/null \
+    && ok "T124 …pide la firma del dueño por ${p}" || no "T124 ${p} cambió y la revisión no pidió la firma del dueño"
+done
 
 echo
 if [ "${FAILS}" -eq 0 ]; then echo "✅ base-controls: ${TOTAL} verificaciones verdes"; exit 0; fi

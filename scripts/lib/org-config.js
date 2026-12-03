@@ -2667,7 +2667,9 @@ ${trabajandoJs}
       render();
     };
     [['default', T('pantalla.plataformaDelEquipo'), T('pantalla.plataformaSinElegir')], ['workItems', T('pantalla.plataformaPedidosDeTrabajo'), T('pantalla.plataformaIgualQueLaDelEquipo')], ['queue', T('pantalla.plataformaLaCola'), T('pantalla.plataformaIgualQueLaDelEquipo')]].forEach(function (a) {
-      var ops = [['', a[2]]].concat(plataformas.map(function (x) { return [x.name, x.label]; }));
+      // sólo los conectores que pueden atender esta área (el servidor lo dice por las operaciones de cada manifiesto)
+      var aptas = plataformas.filter(function (x) { return !Array.isArray(x.areas) || x.areas.indexOf(a[0]) >= 0; });
+      var ops = [['', a[2]]].concat(aptas.map(function (x) { return [x.name, x.label]; }));
       if (pl[a[0]] && !ops.some(function (o) { return o[0] === pl[a[0]]; })) ops.push([pl[a[0]], T('pantalla.herramientaQueNoOfrece', { herramienta: pl[a[0]] })]);
       var c = corto(a[1], pl[a[0]], ops, function (v) { ponerArea(a[0], v); }, 'integrations.platform.' + a[0], pr);
       t.appendChild(renglon([queDe(a[1]), el('div', { class: 'sel', role: 'cell' }, c.sel)], c.mios));
@@ -4705,6 +4707,72 @@ ${trabajandoJs}
     }
     return caja;
   }
+  // el buzón de las máquinas: la llave de subida. El secreto queda en este formulario hasta proponer; el servidor nunca lo
+  // devuelve (la vista previa llega tapada) y, al proponer, el campo se vacía
+  var B = { abierto: false, datos: null, provider: 'gcs', campos: {}, revision: null, nota: null, proponiendo: false };
+  var CAMPOS_BUZON = { gcs: [['bucket', 'text'], ['accessId', 'text'], ['secret', 'password'], ['vence', 'date']], 'azure-blob': [['cuenta', 'text'], ['contenedor', 'text'], ['politica', 'text'], ['sas', 'password'], ['vence', 'date']] };
+  function abrirBuzon() {
+    if (B.abierto) { B.abierto = false; render(); return Promise.resolve(); }
+    B.abierto = true; B.datos = null; B.revision = null; B.nota = null; render();
+    return api('/buzon').then(function (j) {
+      B.datos = j;
+      if (j && j.ok && j.provider) {
+        B.provider = j.provider;
+        B.campos = { bucket: j.bucket || '', cuenta: j.cuenta || '', contenedor: j.contenedor || '', politica: j.politica || '', vence: '' };
+      }
+      render();
+    });
+  }
+  function cuerpoBuzon() {
+    var c = { provider: B.provider };
+    CAMPOS_BUZON[B.provider].forEach(function (f) { c[f[0]] = B.campos[f[0]] || ''; });
+    return c;
+  }
+  function revisarBuzon() {
+    B.nota = null;
+    return api('/buzon/revisar', cuerpoBuzon()).then(function (j) { B.revision = j; render(); });
+  }
+  function proponerBuzon() {
+    B.proponiendo = true; B.nota = { ok: true, text: T('pantalla.buzonProbando') }; render();
+    var c = cuerpoBuzon(); c.oid = B.datos ? B.datos.oid : null; c.marca = nuevaMarca();
+    return api('/buzon/proponer', c).then(function (j) {
+      B.proponiendo = false;
+      B.nota = { ok: !!j.ok, text: j.message || '', enlace: j.enlace || null };
+      if (j.ok) { B.campos.secret = ''; B.campos.sas = ''; B.revision = null; }
+      render();
+    });
+  }
+  function bloqueBuzon() {
+    var sec = el('section', { class: 'card form-block', id: 'buzon-de-las-maquinas' }, el('div', { class: 'fb-head' }, el('div', {}, el('h4', { text: T('pantalla.buzonTitulo') }), el('p', { class: 'reach', text: T('pantalla.buzonAyuda') })),
+      el('button', { class: 'sec', type: 'button', text: B.abierto ? T('pantalla.repoCerrar') : T('pantalla.buzonCargar'), onclick: abrirBuzon })));
+    if (!B.abierto) return sec;
+    if (!B.datos) { sec.appendChild(el('p', { class: 'muted', text: T('pantalla.buzonLeyendo') })); return sec; }
+    if (!B.datos.ok) { sec.appendChild(aviso('bad', T('pantalla.buzonNoSeLee'), B.datos.message || '')); return sec; }
+    var d = B.datos;
+    sec.appendChild(el('p', { class: 'muted', text: d.hayLlave
+      ? T('pantalla.buzonHoy') + (d.provider === 'gcs' ? 'Cloud Storage · ' + (d.bucket || '?') : 'Azure · ' + (d.cuenta || '?') + '/' + (d.contenedor || '?')) + (d.vence ? T('pantalla.buzonVence') + d.vence : '') + (d.cambiada ? T('pantalla.buzonCambiada') + d.cambiada : '')
+      : T('pantalla.buzonSinLlave') }));
+    var prov = el('select', { 'aria-label': T('pantalla.buzonProveedor'), onchange: function (ev) { B.provider = ev.target.value; B.revision = null; render(); } });
+    [['gcs', 'Cloud Storage (HMAC)'], ['azure-blob', 'Azure (SAS)']].forEach(function (o) { prov.appendChild(el('option', { value: o[0], text: o[1], selected: o[0] === B.provider ? 'selected' : undefined })); });
+    var form = el('div', { class: 'buzon-campos' }, el('label', {}, el('span', { text: T('pantalla.buzonProveedor') }), prov));
+    CAMPOS_BUZON[B.provider].forEach(function (f) {
+      var etiqueta = T('pantalla.buzonCampo_' + f[0]);
+      form.appendChild(el('label', {}, el('span', { text: etiqueta }), el('input', { type: f[1], value: B.campos[f[0]] || '', 'aria-label': etiqueta, 'data-campo': f[0], autocomplete: f[1] === 'password' ? 'new-password' : 'off', spellcheck: 'false',
+        oninput: function (ev) { B.campos[f[0]] = ev.target.value; B.revision = null; } })));
+    });
+    sec.appendChild(form);
+    var barra = el('div', { class: 'bar' }, el('button', { class: 'sec', type: 'button', text: T('pantalla.buzonRevisar'), onclick: revisarBuzon }));
+    if (B.revision && B.revision.ok) barra.appendChild(el('button', { class: 'prim', type: 'button', disabled: B.proponiendo ? 'disabled' : undefined, text: T('pantalla.buzonProbarYProponer'), onclick: proponerBuzon }));
+    sec.appendChild(barra);
+    if (B.revision && !B.revision.ok) sec.appendChild(aviso('bad', T('pantalla.buzonNoValida'), B.revision.message || ''));
+    if (B.revision && B.revision.ok) sec.appendChild(el('div', {}, el('p', { class: 'muted', text: T('pantalla.buzonVistaPrevia') + (B.revision.archivo || '') }), el('pre', { class: 'diff', text: B.revision.vistaPrevia || '' })));
+    if (B.nota) {
+      var n = el('p', { class: B.nota.ok ? 'ok' : 'bad', role: 'status', text: B.nota.text });
+      if (B.nota.enlace) n.appendChild(el('a', { class: 'enlace-fuerte', href: B.nota.enlace, text: ' ' + T('pantalla.buzonVerPedido') }));
+      sec.appendChild(n);
+    }
+    return sec;
+  }
   function bloqueRepos(info) {
     var sec = el('section', { class: 'card form-block', id: 'repos-de-producto' }, el('div', { class: 'fb-head' }, el('div', {}, el('h4', { text: T('pantalla.repoTitulo') }), el('p', { class: 'reach', text: T('pantalla.repoAyuda') }))));
     if (info.motivo) sec.appendChild(aviso('warn', T('pantalla.repoListaIncompleta'), info.motivo));
@@ -4778,6 +4846,7 @@ ${trabajandoJs}
       secs.forEach(function (s) { pila.appendChild(seccion(s)); });
       panel.appendChild(pila);
       if (p[0] === 'repos' && ex.reposDeProducto) panel.appendChild(bloqueRepos(ex.reposDeProducto));
+      if (p[0] === 'personas') panel.appendChild(bloqueBuzon());
       var mirar = p[3].filter(function (t) { return tablas[t]; });
       if (mirar.length) {
         panel.appendChild(el('h3', { class: 'block' }, el('span', { text: T('pantalla.paraMirar2') }), el('span', { class: 'aside', text: T('pantalla.noSeCambiaDesdeAca') })));

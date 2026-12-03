@@ -136,15 +136,20 @@ function verificarExenciones(runDir, opts = {}) {
 
 /**
  * Los caminos para eximir un crítico, un renglón cada uno, en el orden en que se ofrecen: la ventana de permiso (el
- * agente corre el comando y el dev lo aprueba ahí); la terminal.
+ * agente corre el comando y el dev lo aprueba ahí); la terminal. La terminal no tiene la sesión de la corrida en el
+ * ambiente: su forma va con `--terminal --for-session <sesión>` (home-command.js enLaTerminal); sin una sesión conocida,
+ * se dice en vez de dar un comando que en la terminal sale «no hay marker activo».
  */
-function caminos({ marker, ruleId, file }) {
+function caminos({ marker, ruleId, file, sesion = null }) {
   // la regla y el archivo vienen de findings.json (los escribe el agente): van entre comillas simples, para que el
   // comando que copia el dev no ejecute nada que traigan adentro
   const base = `node ${sh(marker)} waive-critical --rule ${sh(ruleId)} --file ${sh(file)} --reason '<por qué>'`;
+  const { enLaTerminal, SIN_SESION_TERMINAL } = require('./home-command.js');
+  const terminal = enLaTerminal(base, sesion);
   return [
     `  · en la ventana de permiso: corré ${base} y el dev lo aprueba ahí`,
-    `  · por la terminal (lo corre el dev): ${base} --terminal`,
+    terminal ? `  · por la terminal (lo corre el dev): ${terminal}`
+      : `  · por la terminal: ${SIN_SESION_TERMINAL}; va con --terminal --for-session <sesión de la corrida>`,
   ];
 }
 
