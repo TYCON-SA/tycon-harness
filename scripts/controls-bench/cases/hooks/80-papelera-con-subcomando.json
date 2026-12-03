@@ -46,6 +46,28 @@
               "una constancia de cambio de control no se escribe a mano"
             ]
           }
+        },
+        {
+          "id": "cp-a-un-subcomando-sin-comillas-que-nombra-las-constancias-frena",
+          "type": "must-block",
+          "_por_que": "Un destino armado con un `$(…)` sin comillas que nombra la carpeta de las constancias pasaba: partido en palabras ya no la nombraba. Ahora frena, como la redirección a un destino así (A479).",
+          "setup": [
+            "git init -q -b main . && mkdir -p .github/control-changes",
+            "printf '{}\\n' > suelta.json"
+          ],
+          "stdin": {
+            "session_id": "bench-a479",
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cp suelta.json $(git rev-parse --show-toplevel)/.github/control-changes/nueva.json"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "una constancia de cambio de control no se escribe a mano"
+            ]
+          }
         }
       ]
     }

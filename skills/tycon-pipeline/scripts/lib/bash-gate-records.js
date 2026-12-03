@@ -567,7 +567,11 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       // un `$(…)` con un blanco adentro llega partido y sin su `)` (`~/.Trash/x-$(date` y `+%H%M%S`): si la última
       // palabra, leída entera, es una carpeta dentro de la Papelera, sus piezas se cambian por ella. Nada más se toca
       let juntas = args;
-      const papelera = destinoEnLaPapeleraConSubcomando(ultimaPalabraDelShell(limpio));
+      const ultima = ultimaPalabraDelShell(limpio);
+      // un destino armado con un `$(…)` o comillas invertidas que nombra una constancia no se puede resolver antes, y
+      // partido en palabras ya no la nombra: frena, como la redirección a un destino así (A479)
+      if (ultima && /\$\(|`/.test(ultima) && /control-changes|gates\.log|exemptions\.jsonl/i.test(ultima)) { out.push(ultima); continue; }
+      const papelera = destinoEnLaPapeleraConSubcomando(ultima);
       if (papelera) {
         const sinCierres = (x) => String(x).replace(/[)"'\s]/g, '');
         for (let k = 1; k <= args.length; k++) {

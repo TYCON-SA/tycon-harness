@@ -108,3 +108,31 @@ test('T4 Trash_SubstitutionIntoARepo_StillBlocks @fila-A477 — cp o mv a un $(�
     assert.match(r.stderr, CONSTANCIA, cmd);
   }
 });
+
+// 🔴 Falla con (A479): un destino armado con un `$(…)` o comillas invertidas SIN comillas, que nombra la carpeta de las
+// constancias, pasaba: la lectura de las palabras partía el `$(…)` en sus blancos y el destino que quedaba no la nombraba.
+// Con comillas ya frenaba.
+test('T5 Records_UnquotedSubstitutionDestination_Blocks @fila-A479 — cp, mv o install a un $(…) sin comillas que nombra las constancias frena', (t) => {
+  const c = corral(t);
+  const suelta = path.join(c.raiz, 'suelta.json');
+  const tope = `git -C ${c.copia} rev-parse --show-toplevel`;
+  for (const cmd of [
+    `cp ${suelta} $(${tope})/.github/control-changes/nueva.json`,
+    `mv ${suelta} $(${tope})/.github/control-changes/nueva.json`,
+    `install -m 644 ${suelta} $(${tope})/.github/control-changes/nueva.json`,
+    `cp ${suelta} \`${tope}\`/.github/control-changes/nueva.json`,
+  ]) {
+    const r = correr(c, cmd);
+    assert.strictEqual(r.salida, 2, `${cmd}: frena`);
+    assert.match(r.stderr, CONSTANCIA, cmd);
+  }
+  // la de las exenciones ya frenaba, con su propio cartel, y sigue frenando
+  const ex = correr(c, `cp ${suelta} $(${tope})/.tycon/exemptions.jsonl`);
+  assert.strictEqual(ex.salida, 2);
+  assert.match(ex.stderr, /la constancia de una exención no se escribe a mano/);
+  // un destino armado igual que no nombra las constancias sigue pasando
+  for (const cmd of [`cp ${suelta} $(${tope})/docs/x.json`, `cp ${suelta} $(${tope})/docs/viejo-$(date +%s).json`]) {
+    const r = correr(c, cmd);
+    assert.strictEqual(r.salida, 0, `${cmd}: pasa (${r.stderr.slice(0, 200)})`);
+  }
+});
