@@ -7,6 +7,9 @@
  * él, `next` pediría relanzar siempre un pase de otra sesión —también uno ya cerrado, y relanzar un pase cerrado bloquea «Preparar el pull request».
  */
 
+// las instrucciones lo mandan correr (`comprobar`): con un Node viejo, el piso lo dice antes de que el resto no se pueda leer
+if (require.main === module) { try { require('./node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
+
 const { spawnSync } = require('child_process');
 const fs = require('fs');
 const os = require('os');
@@ -30,7 +33,7 @@ function veredictoPaseAdversarial(marker) {
   const m = marker || {};
   const adv = m.adversarial || null;
   const runId = adv && typeof adv === 'object' ? (adv.runId || null) : null;
-  const launchedAt = adv && typeof adv === 'object' ? (adv.launchedAt ?? null) : null;
+  const launchedAt = adv && typeof adv === 'object' && adv.launchedAt !== undefined && adv.launchedAt !== null ? adv.launchedAt : null;
   const res = (veredicto, motivo, extra) => ({ veredicto, motivo, runId, launchedAt, ...(extra || {}) });
   if (m.adversarialPasses !== undefined && m.adversarialPasses !== null && !Array.isArray(m.adversarialPasses)) {
     return res('bloqueo', 'registro-ilegible', { campo: 'adversarialPasses' });
