@@ -4467,6 +4467,19 @@ test('T98d Status_OcupadaCallada_CarpetaLarga: con un cwd largo, Claude Code cor
   assert.deepStrictEqual(C.status(t.opts).busySilent.map((b) => b.session), ['Larga']);
 });
 
+test('T98e Status_OcupadaCallada_RecienRetomada: una sesión retomada hace poco no sale trabada por la hora de su último paso viejo', () => {
+  // 🔴 mutación: contar sólo el último paso (una sesión retomada hace 5 min sobre una conversación de hace 70 sale «¿trabada?»)
+  const t = toy();
+  session(t, 's-retomada', 'Retomada', { status: 'busy', statusUpdatedAt: mins(3), startedAt: mins(5) });
+  conversacionQuieta(t, 's-retomada', { minutos: 70 });
+  assert.deepStrictEqual(C.status(t.opts).busySilent, []);
+  // retomada hace más de una hora y callada desde entonces: sí sale, con los minutos desde que arrancó
+  const t2 = toy();
+  session(t2, 's-vieja', 'Vieja', { status: 'busy', statusUpdatedAt: mins(90), startedAt: mins(65) });
+  conversacionQuieta(t2, 's-vieja', { minutos: 70 });
+  assert.deepStrictEqual(C.status(t2.opts).busySilent.map((b) => [b.session, b.minutos]), [['Vieja', 65]]);
+});
+
 // Con el dueño ausente, qué le llega por los canales de aviso lo elige la organización:
 // `coordination.away_notify` = signatures (de fábrica, lo de antes) | broken-only | never.
 test('T-Oauto1 Coordinacion_ClaveAwayNotify_DeFabricaSignatures_YValoresCerrados', () => {

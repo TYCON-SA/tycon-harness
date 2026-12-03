@@ -141,16 +141,20 @@ function lastOwnAt(file, st) {
  * cambió en `agentMs` (un comando no pasa de su tope de 10 min, así que una hora callada sin agentes no es un comando
  * largo). `{ minutos, herramienta }` con su último paso; null si trabaja, si corre un agente, si no tiene conversación o si
  * no se pudo leer: no saber no es un problema que frene los avisos de las demás. Con `readSteps: false` no abre la
- * conversación y cuenta la hora del archivo, que también cambia con un mensaje que le llega.
+ * conversación y cuenta la hora del archivo, que también cambia con un mensaje que le llega. Con `startedAt` (cuándo
+ * arrancó el proceso de la sesión) cuenta desde lo más nuevo de los dos: una sesión retomada sobre una conversación vieja
+ * no está callada desde su último paso, sino desde que volvió.
  */
-function busySilence({ projectsDir, cwd, sid, now = Date.now(), silentMs, agentMs, readSteps = true }) {
+function busySilence({ projectsDir, cwd, sid, now = Date.now(), silentMs, agentMs, readSteps = true, startedAt = null }) {
   if (!projectsDir || typeof cwd !== 'string' || !cwd || !SAFE.test(String(sid))) return null;
   const conversacion = conversationFile(projectsDir, cwd, sid);
   if (!conversacion) return null;
   let st;
   try { st = fs.statSync(conversacion); } catch { return null; }
-  const last = readSteps ? lastOwnAt(conversacion, st) : st.mtimeMs;
-  if (last == null || now - last < silentMs) return null;
+  const paso = readSteps ? lastOwnAt(conversacion, st) : st.mtimeMs;
+  if (paso == null) return null;
+  const last = Number.isFinite(startedAt) ? Math.max(paso, startedAt) : paso;
+  if (now - last < silentMs) return null;
   if (agentWroteSince(path.join(path.dirname(conversacion), String(sid), 'subagents'), now, agentMs)) return null;
   return { minutos: Math.floor((now - last) / 60000), herramienta: lastToolOf(conversacion) };
 }

@@ -192,6 +192,36 @@ test('Rules_OnDemand_FirstCliUse_OncePerSession @story-8.85 @ac-35', () => {
   assert.ok(!/integración github/.test(gancho(om, bash('ses-m2', 'gh pr view 3')).ctx));
 });
 
+test('Rules_ComandoDeVariasPalabras_EnOrden: un aviso puede pedir el comando entero (`az repos pr create`), no sólo su primera palabra', () => {
+  const N = require(path.join(ROOT, 'scripts', 'lib', 'extension-notices.js'));
+  // 🔴 mutación: mirar sólo la primera palabra (el aviso del borrador saldría con el primer `az repos pr list` de la sesión)
+  assert.ok(N.matchesCommand('az repos pr create --draft true --title "x"', 'az repos pr create'));
+  assert.ok(N.matchesCommand('az --only-show-errors repos pr create --org o', 'az repos pr create'));
+  assert.ok(N.matchesCommand('cd x && az repos pr create --source-branch b', 'az repos pr create'));
+  assert.ok(!N.matchesCommand('az repos pr list --status active', 'az repos pr create'));
+  assert.ok(!N.matchesCommand('az repos pr policy queue --id 7 --evaluation-id e', 'az repos pr create'));
+  assert.ok(!N.matchesCommand('az repos create pr', 'az repos pr create'), 'en orden');
+  assert.ok(!N.matchesCommand('az repos list', 'az repos pr create'));
+  // una palabra sola sigue igual: entre las dos primeras
+  assert.ok(N.matchesCommand('gh -R o/r pr checks 7', 'gh pr'));
+  assert.ok(!N.matchesCommand('gh repo view pr', 'gh pr'));
+});
+
+test('Aviso_PedidoEnBorrador_ValidacionesAMano: el conector de Azure DevOps dice, al abrir un pedido, que en borrador sus validaciones no arrancan solas', () => {
+  const N = require(path.join(ROOT, 'scripts', 'lib', 'extension-notices.js'));
+  // 🔴 mutación: sin el aviso, el pedido en borrador queda con sus validaciones «en cola» sin corrida, y nadie se entera
+  const { notices, errors } = N.readNotices(ADO);
+  assert.deepStrictEqual(errors, []);
+  const aviso = notices.find((n) => n.id === 'pedido-en-borrador');
+  assert.ok(aviso, `sin el aviso pedido-en-borrador: ${notices.map((n) => n.id).join(', ')}`);
+  assert.strictEqual(aviso.when, 'after-command');
+  assert.deepStrictEqual(aviso.commands, ['az repos pr create']);
+  const texto = fs.readFileSync(aviso.file, 'utf8');
+  assert.match(texto, /borrador/);
+  assert.match(texto, /az repos pr policy queue/);
+  assert.match(texto, /una (sola )?vez/, 'encolar una vez, no en un lazo');
+});
+
 test('Rules_TimeoutConOpciones_YSubagenteAparte', () => {
   const N = require(path.join(ROOT, 'scripts', 'lib', 'extension-notices.js'));
   // `-k 5` y `-s KILL` llevan su valor aparte: la duración es la palabra que sigue

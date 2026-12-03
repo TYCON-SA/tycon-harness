@@ -11,9 +11,11 @@
 // que no conoce: un arnés anterior que recibiera la clave nueva dejaría de cargar el paquete entero.
 //
 // `after-command` sale junto con el resultado del comando (el evento después de la herramienta): es el canal que llega
-// al modelo en las dos herramientas. Un comando declarado (`<cli> <palabra>`) es el CLI y su primera palabra; el comando
+// al modelo en las dos herramientas. Un comando declarado (`<cli> <palabra> …`) es el CLI y una o más palabras; el comando
 // de la sesión dispara si alguno de sus tramos (`&&`, `||`, `;`, `|`, salto de línea), salteadas las asignaciones
-// `VAR=valor` del principio, empieza con ese CLI y trae esa palabra entre las dos primeras que no son opciones.
+// `VAR=valor` del principio, empieza con ese CLI y trae esas palabras, en orden, entre las primeras que no son opciones
+// (una más que las declaradas: con una palabra, entre las dos primeras; el aviso de crear un pedido no dispara con el de
+// listarlos).
 //
 // Cuándo aplica lo decide el núcleo según el tipo de extensión, no la extensión: un paquete, si está activo para el repo
 // (lo de la organización, achicado por el `packs:` del repo); un conector de plataforma, si la organización eligió esa
@@ -206,15 +208,15 @@ const PS_ASIGNACION = /^\$[A-Za-z_][\w:]*$/;
 const PS_ASIGNACION_PEGADA = /^\$[A-Za-z_][\w:]*=(.+)$/;
 
 /**
- * Si el comando de la sesión dispara el comando declarado (`<cli> [palabra]`): algún tramo (los parte el segmentador de
+ * Si el comando de la sesión dispara el comando declarado (`<cli> [palabras…]`): algún tramo (los parte el segmentador de
  * la capa, scripts/lib/command-tokens.js: lo que está entre comillas o en un heredoc es texto, y `$(…)` es su propio tramo),
  * salteadas las asignaciones y las palabras de la terminal del principio (`timeout`, `sudo` y `xargs` con sus opciones;
- * en PowerShell, `$x =`), empieza fuera de comillas con ese CLI (o una ruta que termina en él) y trae la palabra entre
- * las dos primeras que no son opciones.
+ * en PowerShell, `$x =`), empieza fuera de comillas con ese CLI (o una ruta que termina en él) y trae las palabras, en
+ * orden, entre las primeras que no son opciones (una más que las declaradas).
  * `gh -R o/r pr checks` dispara `gh pr`; `gh repo view pr` no, ni el CLI escrito en el mensaje de un commit.
  */
 function matchesCommand(command, declared, { powershell = false } = {}) {
-  const [cli, word] = String(declared || '').trim().split(/\s+/);
+  const [cli, ...words] = String(declared || '').trim().split(/\s+/);
   if (!cli) return false;
   for (const seg of require(path.join(__dirname, 'command-tokens.js')).segmentos(String(command || ''), { powershell })) {
     let i = 0;
@@ -242,7 +244,11 @@ function matchesCommand(command, declared, { powershell = false } = {}) {
     const f = seg[i];
     const texto = pegado !== null ? pegado : (f && f.esBandera ? f.texto : null);
     if (!texto || path.basename(texto.replace(/\\/g, '/')).replace(/\.(exe|cmd)$/i, '') !== cli) continue;
-    if (!word || seg.slice(i + 1).map((x) => x.texto).filter((x) => !x.startsWith('-')).slice(0, 2).includes(word)) return true;
+    if (!words.length) return true;
+    const libres = seg.slice(i + 1).map((x) => x.texto).filter((x) => !x.startsWith('-')).slice(0, words.length + 1);
+    let k = 0;
+    for (const w of libres) if (k < words.length && w === words[k]) k++;
+    if (k === words.length) return true;
   }
   return false;
 }
