@@ -757,7 +757,7 @@ test('Adversarial_StoryCreateHook_EmptyFieldIsNotLinked @story-8.85 @ac-8', () =
 function filesNaming(root, nombre) {
   const donde = ['--', '.', ':!scripts/tests', ':!version.json'];
   const ih = require(path.join(ROOT, 'scripts', 'publishing', 'internal-history.js'));
-  ih.travelling(root, execFileSync('git', ['-C', root, 'ls-files', '-z', ...donde], { encoding: 'utf8' }).split('\0').filter(Boolean), 'el núcleo');
+  ih.travelling(root, execFileSync('git', ['-C', root, 'ls-files', '-z', ...donde], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 }).split('\0').filter(Boolean), 'el núcleo');
   const r = spawnSync('git', ['-C', root, '-c', 'core.quotePath=false', 'grep', '-l', nombre, ...donde], { encoding: 'utf8' });
   assert.ok(r.status === 0 || r.status === 1, `git grep corrió (${r.status}: ${r.stderr})`);
   return r.stdout.split('\n').filter(Boolean).filter(ih.travels(root)).sort();
