@@ -2741,6 +2741,7 @@ const TEXTOS = {
   'control.on-controls-off': { es: 'Frena una edición que saca un control del arnés de la configuración de la herramienta.', en: 'Blocks an edit that removes a harness control from the tool settings.' },
   'control.on-coordination-write': { es: 'Frena que la coordinadora cambie archivos de los repos: le dice que se lo encargue a una sesión.', en: 'Blocks the coordinator from changing files in the repos: it tells it to hand the change to a session.' },
   'control.on-deprecated-edit': { es: 'Avisa o frena si se edita código que el repo marca como obsoleto sin una historia que lo pida.', en: 'Warns or blocks when deprecated code in the repo is edited without a story that asks for it.' },
+  'control.on-adversarial-result-write': { es: 'Frena que el resultado del pase adversarial declare revisada una mirada sin su prueba guardada.', en: 'Blocks the adversarial pass result from declaring a lens checked without its saved proof.' },
   'control.on-dod-evidence-guard': { es: 'Frena que el agente escriba a mano las pruebas de que algo funciona.', en: 'Blocks the agent from hand-writing the evidence that something works.' },
   'control.on-edit': { es: 'Anota qué archivos toca cada historia y avisa si editás los de una sin su proceso.', en: 'Records which files each story touches and warns when you edit a story\'s files outside its process.' },
   'control.on-frontmatter-write': { es: 'Frena marcar una historia como terminada sin la evidencia de que funciona.', en: 'Blocks marking a story as done without evidence that it works.' },

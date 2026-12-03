@@ -253,6 +253,13 @@
       "linea": 5300,
       "viejo": "node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/lib/story-discovery.js --doctor --repo <dir>",
       "forma": "home"
+    },
+    {
+      "archivo": "skills/tycon-pipeline/scripts/marker.js",
+      "linea": 0,
+      "__nota": "A462: el rechazo de un pase no medido del camino rápido dice con qué comando se anota el resultado nuevo.",
+      "viejo": "node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js mark-adversarial-result <N> --adhoc --result <archivo>",
+      "forma": "home"
     }
   ]
 }
