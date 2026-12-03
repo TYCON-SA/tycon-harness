@@ -199,13 +199,17 @@ function lastVerdict(text) {
   const pre = RE_PREEXISTING.exec(v.line);
   const enPre = pre ? codesIn(pre[1]) : new Map();
   const enHallazgos = codesIn(v.line.replace(RE_RESOLVED, '').replace(RE_PREEXISTING, ''));
-  return [...new Set([...enHallazgos.keys(), ...enPre.keys()])].map((rule) => ({ rule, count: Math.max(enHallazgos.get(rule) || 0, enPre.get(rule) || 0) }));
+  // si va como preexistente (sólo en esa parte) se dice: pasarlo ahí con un mensaje también es cambiar el veredicto
+  return [...new Set([...enHallazgos.keys(), ...enPre.keys()])].map((rule) => ({ rule, count: Math.max(enHallazgos.get(rule) || 0, enPre.get(rule) || 0),
+    ...(enPre.has(rule) && !enHallazgos.has(rule) ? { preexistente: true } : {}) }));
 }
 
 /** Los avisos de los revisores que cambiaron su veredicto sin ediciones de código en el medio, para el cierre. */
 function avisosDeVeredicto(lines) {
   const decir = (l) => (Array.isArray(l) && l.length ? l.join(', ') : 'limpio');
-  return (lines || []).filter((l) => l && l.kind === 'verdict-changed')
+  // una vuelta posterior del mismo revisor ya lo dejó atrás: no se repite en cada cierre
+  const posterior = (l) => (lines || []).some((r) => r && r.kind === 'report' && r.advisor === l.advisor && r.iter != null && l.iter != null && r.iter > l.iter);
+  return (lines || []).filter((l) => l && l.kind === 'verdict-changed' && !posterior(l))
     .map((l) => `${l.advisor} cambió su veredicto sin ediciones de código anotadas desde su respuesta anterior (antes: ${decir(l.antes)}; ahora: ${decir(l.ahora)}): `
       + 'eso no comprueba nada; lo que cuenta es una vuelta pedida con pipeline.js smart-reloop');
 }

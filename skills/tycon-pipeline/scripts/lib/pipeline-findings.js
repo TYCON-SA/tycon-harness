@@ -838,6 +838,8 @@ function writeFindings(args) {
         + `(«· preexistentes (…)»): quedan abiertos — ${pre.sinRespaldo.map((f) => `${f.rule_id}${f.file ? ` en ${f.file}` : ''}`).join(', ')}`);
     }
     if (cruce.unreadable) normWarnings.push(`el registro de críticos reportados tiene ${cruce.unreadable} renglón(es) ilegible(s): no cuentan`);
+    // el revisor que cambió su veredicto sin cambios de código (on-advisor-done.js): también al escribir los hallazgos
+    for (const a of rcLib.avisosDeVeredicto(cruce.lines || [])) normWarnings.push(a);
     if (cruce.unreadableSpawns) normWarnings.push(`el registro de lanzamientos de revisores tiene ${cruce.unreadableSpawns} renglón(es) ilegible(s): esas salidas no se cruzaron`);
   }
   const outPath = path.join(runDir, 'findings.json');

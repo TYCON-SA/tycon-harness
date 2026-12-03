@@ -107,7 +107,7 @@ function veredictoSinCambios({ rc, lines, rep, advisor, agentId, dir, sessionKey
     if (!prev) return null;
     // el veredicto de cada respuesta sola (`ultimo`): `criticals` es el mayor de toda la transcripción, que acumula
     if (!Array.isArray(prev.ultimo) || !Array.isArray(rep.ultimo)) return null;
-    const cuenta = (lista) => lista.map((c) => `${c.rule}×${c.count}`).sort();
+    const cuenta = (lista) => lista.map((c) => `${c.rule}×${c.count}${c.preexistente ? ' (preexistente)' : ''}`).sort();
     const antes = cuenta(prev.ultimo);
     const ahora = cuenta(rep.ultimo);
     if (antes.join(',') === ahora.join(',')) return null;
@@ -119,7 +119,7 @@ function veredictoSinCambios({ rc, lines, rep, advisor, agentId, dir, sessionKey
     // archivos (`code: false`) no cuentan
     const editado = (m.fileEvents || []).some((e) => e && e.code !== false && Number.isFinite(Date.parse(e.ts)) && Date.parse(e.ts) > desde);
     if (editado) return null;
-    const total = (lista) => lista.reduce((n, x) => n + Number(x.split('×')[1] || 0), 0);
+    const total = (lista) => lista.reduce((n, x) => n + (/preexistente/.test(x) ? 0 : Number(String(x.split('×')[1]).split(' ')[0] || 0)), 0);
     const direccion = total(ahora) < total(antes) ? 'baja' : (total(ahora) > total(antes) ? 'sube' : 'cambia');
     const decir = (lista) => (lista.length ? lista.join(', ') : 'limpio');
     rc.recordVerdictChanged({ stateDir: dir, sessionKey, advisor, agentId, iter: launch.iter, story: launch.story, run: launch.run, antes, ahora, direccion });

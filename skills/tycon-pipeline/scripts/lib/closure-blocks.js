@@ -30,6 +30,13 @@ function otrosFrenos({ marker, rd, omitir = [] }) {
     } else if (st === 'green' && prov !== undefined && prov !== 'run-check' && prov !== 'manual-forced') {
       // en verde por una lista dada por el agente: el cierre de los revisores no lo acepta
       out.push(`el conteo de revisores está en verde por una lista dada a mano (provenance=${prov}), no por el registro: se registra con run-check advisors -- pipeline.js check-count`);
+    } else if (st === 'green') {
+      // el verde es de una vuelta anterior: la última vuelta tomó su foto después del conteo
+      const at = Date.parse(marker.checksAt && marker.checksAt.advisors);
+      const fotos = Object.values(marker.iterations || {}).map((x) => Date.parse(x && x.ts)).filter(Number.isFinite);
+      if (Number.isFinite(at) && fotos.length && Math.max(...fotos) > at) {
+        out.push('el conteo de revisores en verde es de una vuelta anterior: se vuelve a registrar con run-check advisors -- pipeline.js check-count');
+      }
     }
   } catch (_e) { /* no se pudo leer: no se dice como freno */ }
   if (rd && !omitir.includes('eximidos')) {

@@ -545,6 +545,12 @@ test('VeredictoSinCambiosDeCodigo (5.8 del reporte de fricción): el mismo revis
   assert.equal(aviso(terminar(l, 'ag-A', `${R3}\nIgual.\nVeredicto: hallazgos (SEC-C1) · bloquea: sí`)), '');
   // el orquestador lo ve en el cierre
   assert.match(rcLib().avisosDeVeredicto(jsonl(l.registro)).join('\n'), /cambió su veredicto sin ediciones de código anotadas/);
+  // 🔴 pasar el crítico a «preexistentes» con un mensaje también es cambiar el veredicto (la cuenta queda igual)
+  const R4 = `${R3}\nIgual.\nVeredicto: hallazgos (SEC-C1) · bloquea: sí\nEs de antes.\nVeredicto: limpio · preexistentes (SEC-C1)`;
+  assert.match(aviso(terminar(l, 'ag-A', R4)), /cambió su veredicto/);
+  // 🔴 una vuelta posterior del mismo revisor lo deja atrás: el cierre ya no lo repite
+  const conVuelta = [...jsonl(l.registro), { kind: 'report', advisor: SEC, iter: 2, readable: true, criticals: [] }];
+  assert.deepEqual(rcLib().avisosDeVeredicto(conVuelta), []);
   // con una edición en el medio, no avisa: el código cambió
   const l2 = lab();
   lanzar(l2, 'toolu_a', 'ag-A');
