@@ -401,7 +401,7 @@ function sinRedireccionesEnteras(palabras) {
 }
 
 // La carpeta de las constancias, el registro del arnés y las exenciones, como partes de una ruta (no dentro de otro nombre)
-// (`control-changes.jsonl`, y un nombre que cierra un `$(…)`: `$(echo .github/control-changes)/n.json`)
+// (`control-changes.jsonl`, y un nombre que cierra un `$(…)`: `$(echo <repo>/control-changes)/n.json`)
 const NOMBRA_UNA_CONSTANCIA = /(?:^|[/"'`(\s])(?:control-changes(?:\.jsonl)?|gates\.log|exemptions\.jsonl)(?:[/"'`)\s]|$)/i;
 
 module.exports = { conCarpetasNombradas, conCarpetasPorTramo, CD_DEL_TRAMO, ordenesDeBucles, ultimaPalabraDelShell, destinoEnLaPapeleraConSubcomando, palabrasEnterasDelShell, destinoEnteroDeCopia, NOMBRA_UNA_CONSTANCIA, comandoSimpleDesde, comandosSimplesDelTramo, sinRedireccionesEnteras };
