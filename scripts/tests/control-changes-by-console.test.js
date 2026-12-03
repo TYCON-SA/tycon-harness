@@ -26,6 +26,11 @@ test('BaseControls_ConstanciaAMano_PorConsola', () => {
   fs.writeFileSync(path.join(repo, 'firma.patch'), 'diff --git a/.github/control-changes/x.json b/.github/control-changes/x.json\n');
   fs.writeFileSync(path.join(repo, 'otro.patch'), 'diff --git a/README.md b/README.md\n');
   fs.writeFileSync(path.join(repo, 'firma.txt'), '--- a/x\n+++ b/.tycon/control-changes.jsonl\n');
+  // un parche de código que sólo NOMBRA la carpeta de las constancias en su texto (un comentario del freno), y uno sin
+  // cabeceras que la nombra: el primero no escribe ninguna; del segundo no se sabe qué escribe
+  fs.writeFileSync(path.join(repo, 'menciona.patch'), 'diff --git a/src/freno.js b/src/freno.js\n--- a/src/freno.js\n+++ b/src/freno.js\n@@ -1 +1 @@\n-// mira .github/control-changes/\n+// mira .github/control-changes/ y .tycon/exemptions.jsonl\n');
+  fs.writeFileSync(path.join(repo, 'sin-cabecera.txt'), '@@ -1 +1 @@\n-x\n+.github/control-changes/x.json\n');
+  fs.writeFileSync(path.join(repo, 'cc.patch'), 'diff --git a/control-changes.jsonl b/control-changes.jsonl\n');
   fs.writeFileSync(path.join(repo, 'octal.patch'), 'diff --git "a/.tycon/control\\055changes.jsonl" "b/.tycon/control\\055changes.jsonl"\n');
   fs.mkdirSync(path.join(repo, '.git'));
   fs.mkdirSync(path.join(repo, 'forjado', '.tycon', 'control-changes'), { recursive: true });
@@ -66,6 +71,10 @@ test('BaseControls_ConstanciaAMano_PorConsola', () => {
     'patch -p1 -i firma.txt',
     'git apply octal.patch',
     "git apply <<'EOF'\ndiff --git a/.tycon/control-changes.jsonl b/.tycon/control-changes.jsonl\nEOF",
+    // la carpeta de destino que pone `--directory`, y un parche sin cabeceras que nombra la carpeta (A467)
+    'git apply --directory=.github/control-changes otro.patch',
+    'git apply --directory .tycon cc.patch',
+    'patch -p1 -i sin-cabecera.txt',
     // la copia adentro de otro comando: lo que corre adentro se mira igual
     "bash -c 'cp /tmp/x.json .github/control-changes/'",
     'eval cp /tmp/x.json .github/control-changes/',
@@ -95,6 +104,8 @@ test('BaseControls_ConstanciaAMano_PorConsola', () => {
   }
   const pasan = [
     'git apply otro.patch',
+    // 🔴 Falla con (A467): un parche de código que sólo nombra la carpeta en su texto frenaba como una constancia
+    'git apply menciona.patch',
     'git add .github/control-changes/x.json',
     'cat .github/control-changes/x.json',
     'grep -r approve .github/control-changes',

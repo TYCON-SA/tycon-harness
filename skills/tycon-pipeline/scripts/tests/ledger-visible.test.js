@@ -170,3 +170,17 @@ test('EdicionInvisible_BajoClaude_SinCambios @story-8.108 @ac-4', () => {
     lv.mensaje(['/repo/src/A.js'], '9.9', { borrarODeshacer: true, armado: true, codex: false }),
     'sin la marca de Codex, el texto de siempre');
 });
+
+// 🔴 Falla con (A467, 2.7 y 10.6b): la salida de un destino armado («escribí la ruta literal») abajo de todo, donde no
+// se lee; y la receta de reemplazo por tramos con un `<skill>` literal, que la consola lee como una redirección.
+test('EdicionInvisible_RutaLiteralArriba_YReplaceSectionConRutaReal (A467 2.7 10.6b)', () => {
+  for (const opts of [{ sinResolver: [{ file: '/repo/src/B.js', vars: ['SP'] }] }, { armado: true }, { armado: true, codex: true }]) {
+    const m = lv.mensaje(['/repo/src/A.js'], '9.9', opts);
+    assert.match(m.split('\n')[1], /ruta LITERAL/, `la salida va en el renglón de abajo del título: ${JSON.stringify(opts)}`);
+    if (opts.codex) assert.deepEqual(nombraEditOWrite(m), [], 'bajo Codex ninguna línea nombra Edit ni Write');
+  }
+  assert.doesNotMatch(lv.mensaje(['/repo/src/A.js'], '9.9').split('\n')[1], /LITERAL/, 'sin destino armado, nada arriba');
+  const m = lv.mensaje(['/repo/src/A.js'], '9.9');
+  assert.doesNotMatch(m, /<skill>/);
+  assert.match(m, /node "?\S*skills\/tycon-pipeline\/scripts\/replace-section\.js"? --file /);
+});

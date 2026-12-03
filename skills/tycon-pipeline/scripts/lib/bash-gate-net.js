@@ -15,6 +15,20 @@
 const NOMBRA_RUTA_DE_HISTORIA = /control-changes|exemptions\.jsonl|(?:^|[\\/'"`\s])(?:\.?specs?|stories)[\\/][^\s'"`]*\.md\b|\bstory-[\w.-]*\.md\b|['"`](?:\.\/)?(?:\.?specs?|stories)\/?['"`]/i;
 // las llamadas de un guion que escriben, copian, mueven o borran un archivo
 const GUION_ESCRIBE = /\b(?:writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|copyFileSync|copyFile|cpSync|renameSync|rename|replace|unlinkSync|rmSync|truncateSync|write_text|write_bytes|copy|copyfile|copy2|copytree|move|remove|unlink|truncate)\s*\(|\bopen\s*\([^)]*,\s*["'][^"']*[wax+]|\bFile\.(?:write|delete|rename)\b|\bFileUtils\.\w+/;
+// ¿El texto de un guion escribe, copia, mueve o borra un archivo? `replace`, `copy` y `remove` son también de textos,
+// listas y diccionarios (`t.replace('a','b')`, `d.copy()`, `l.remove(x)`): cuentan sólo como llamada suelta
+// (`from shutil import copy`), del módulo de archivos (`os.`, `shutil.`, `fs.`) o en un guion que usa `pathlib`, donde
+// `p.replace(q)` mueve un archivo. Lo demás de GUION_ESCRIBE cuenta igual. La red de abajo sigue con la lista entera:
+// cuando el freno falló, ante la duda frena.
+const ESCRIBE_SIN_DUDA = /\b(?:writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|copyFileSync|copyFile|cpSync|renameSync|rename|unlinkSync|rmSync|truncateSync|write_text|write_bytes|copyfile|copy2|copytree|move|unlink|truncate)\s*\(|\bopen\s*\([^)]*,\s*["'][^"']*[wax+]|\bFile\.(?:write|delete|rename)\b|\bFileUtils\.\w+/;
+const AMBIGUA_DE_ARCHIVOS = /(?:(?<![\w.$])|\b(?:shutil|os|fs|fsp|fse|promises)\s*\.\s*)(?:replace|copy|remove)\s*\(/;
+const AMBIGUA_COMO_METODO = /\.\s*(?:replace|copy|remove)\s*\(/;
+const USA_PATHLIB = /\bpathlib\b|\bPath\s*\(/;
+function guionEscribe(texto) {
+  const t = String(texto || '');
+  return ESCRIBE_SIN_DUDA.test(t) || AMBIGUA_DE_ARCHIVOS.test(t) || (USA_PATHLIB.test(t) && AMBIGUA_COMO_METODO.test(t));
+}
+
 // las formas de escribir, borrar, mover o reponer un archivo desde un comando, sin contar un `open(` que puede ser de lectura
 const FORMAS_DE_ESCRIBIR = [
   String.raw`(?:^|[\s;&|(])(?:[^\s;&|()'"]*[\\/])?\\?(?:rm|del|erase|unlink|remove-item|ri|mv|move|mi|move-item|rename-item|ren|cp|copy|copy-item|install|rsync|ditto|scp|dd|truncate|ln)(?:\.exe)?(?=\s)`,
@@ -59,4 +73,4 @@ let registro = null;
 function usarRegistro(f) { registro = f; }
 function logHookError(...a) { if (registro) registro(...a); }
 
-module.exports = { NOMBRA_RUTA_DE_HISTORIA, GUION_ESCRIBE, FORMAS_DE_ESCRIBIR, LA_RED_ESCRIBE, LA_RED_NOMBRA, frenaLaRed, textoDeUnaEntradaRota, usarRegistro, logHookError };
+module.exports = { NOMBRA_RUTA_DE_HISTORIA, GUION_ESCRIBE, guionEscribe,FORMAS_DE_ESCRIBIR, LA_RED_ESCRIBE, LA_RED_NOMBRA, frenaLaRed, textoDeUnaEntradaRota, usarRegistro, logHookError };

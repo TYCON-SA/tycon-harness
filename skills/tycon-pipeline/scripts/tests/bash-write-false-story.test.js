@@ -332,3 +332,30 @@ test('PerlEnLugar_NombraHistoria_FrenaSinCorrerSuPrograma', () => {
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `frena: ${cmd}`);
   assert.ok(!fs.existsSync(marca), 'el freno corrió el programa de perl');
 });
+
+// ── leer no es escribir (A467, 10.6a) ────────────────────────────────────────────────────────────────────────────────
+// 🔴 Falla con: `replace`, `copy` y `remove` contados como escritura de archivo también sobre un texto, una lista o un
+// diccionario: un guion que sólo lee una historia y cambia su texto en memoria salía «historia escrita por consola».
+
+test('GuionQueSoloLee_ReplaceCopyRemoveDeTextos_NoEsHistoria (A467 10.6a)', () => {
+  const c = carpeta();
+  for (const cmd of [
+    `cd ${c.lab} && node -e "const t=require('fs').readFileSync('s9001.md','utf8'); console.log(t.replace('a','b'))"`,
+    `cd ${c.lab} && python3 -c "t=open('s9001.md').read(); print(t.replace('a','b'))"`,
+    `cd ${c.lab} && python3 -c "import copy; d={'f':'s9001.md'}; e=d.copy(); print(open(e['f']).read())"`,
+    `cd ${c.lab} && python3 -c "l=open('s9001.md').read().split(); l.remove('Cuerpo.'); print(l)"`,
+  ]) assert.ok(!frenaComoHistoria(juzgar(c, cmd)), `sólo lee la historia: ${cmd}`);
+});
+
+test('GuionQueEscribe_ReplaceCopyRemoveDeArchivos_Frena (A467 10.6a)', () => {
+  const c = carpeta();
+  for (const cmd of [
+    `cd ${c.lab} && python3 -c "import os; os.replace('medir.sh','s9001.md')"`,
+    `cd ${c.lab} && python3 -c "import os; os.remove('s9001.md')"`,
+    `cd ${c.lab} && python3 -c "from shutil import copy; copy('medir.sh','s9001.md')"`,
+    `cd ${c.lab} && python3 -c "import shutil; shutil.copy('medir.sh','s9001.md')"`,
+    `cd ${c.lab} && python3 -c "from pathlib import Path; Path('medir.sh').replace('s9001.md')"`,
+    `cd ${c.lab} && python3 -c "import pathlib; p=pathlib.Path('medir.sh'); p.replace('s9001.md')"`,
+    `cd ${c.lab} && node -e "require('fs').writeFileSync('s9001.md','x')"`,
+  ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `escribe la historia: ${cmd}`);
+});

@@ -101,7 +101,7 @@ const parte = (cargar) => {
     process.exit(2);
   }
 };
-const { GUION_ESCRIBE, NOMBRA_RUTA_DE_HISTORIA, frenaLaRed, textoDeUnaEntradaRota, usarRegistro } = parte(() => require('./lib/bash-gate-net.js'));
+const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, frenaLaRed, textoDeUnaEntradaRota, usarRegistro } = parte(() => require('./lib/bash-gate-net.js'));
 // las partes registran sus fallas con el registro de este archivo (logHookError, más abajo)
 usarRegistro(logHookError);
 // sin el lector de rutas no se sabe dónde vive el estado: el registro va a la carpeta temporal, y el mensaje lo dice
@@ -666,7 +666,7 @@ function handleCarrilEHistoria(event, opts = {}) {
       // vive sin historias, la palabra suelta no cuenta: sí la ruta de una historia y la constancia
       if (g.grande) {
         const nombra = () => (repoConHistorias(aqui) || repoConHistorias(path.dirname(g.archivo)) ? MENCIONA_HISTORIA : NOMBRA_RUTA_DE_HISTORIA).test(g.texto);
-        if (!g.texto || ((GUION_ESCRIBE.test(g.texto) || algunOpenEscribe(g.texto)) && nombra())) {
+        if (!g.texto || ((guionEscribe(g.texto) || algunOpenEscribe(g.texto)) && nombra())) {
           return { block: `⛔ tycon-pipeline — GUION QUE NO SE PUEDE LEER ENTERO\n\n  ${g.archivo}\n  (detectado en ${via})\n  Es demasiado grande para ver qué escribe, y nombra una historia o una constancia. Una historia se edita con\n  la herramienta de edición (Edit/Write); una constancia la firma una persona.\n${alDia(g.archivo)}` };
         }
         continue;

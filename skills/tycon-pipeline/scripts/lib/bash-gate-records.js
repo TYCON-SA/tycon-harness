@@ -24,7 +24,7 @@ const { resolveSessionId } = require('./session-id.js');
 // (Un lector compartido, `scripts/lib/shell-parse.js`, no sirve acá:
 // da rutas falsas — la cabecera de command-vars.js dice por qué.)
 const { expandirRuta } = require('./command-vars.js');
-const { GUION_ESCRIBE, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
+const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
 const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
 const { CD_DEL_TRAMO, conCarpetasNombradas, conCarpetasPorTramo } = require('./bash-gate-folders.js');
 const { ESCRIBE, HEREDOC_ENTERO, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
@@ -107,10 +107,17 @@ function parchesDePatch(args) {
   return out;
 }
 
-/** ¿El texto de un parche nombra una constancia? Con las rutas que git escribe entre comillas y con escapes octales. */
-function parcheNombraConstancia(texto, isControlApproval) {
+/**
+ * ¿El parche escribe una constancia? Con las rutas que git escribe entre comillas y con escapes octales. Con
+ * `soloCabeceras` (`git apply`, `git am`, que escriben sólo las rutas de sus cabeceras) cuentan esas rutas, con el
+ * `directorio` de `--directory` delante: un parche de código que nombra la carpeta de las constancias en su texto no
+ * escribe ninguna. Sin cabeceras que leer, o con `patch` (que también toma el destino de otras partes), cuenta que el
+ * texto la nombre.
+ */
+function parcheNombraConstancia(texto, isControlApproval, { directorio = null, soloCabeceras = false } = {}) {
   const t = String(texto).replace(/\\([0-7]{3})/g, (_, o) => String.fromCharCode(parseInt(o, 8)));
-  if (/control-changes|exemptions\.jsonl/i.test(t)) return true;
+  const NOMBRA = /control-changes|exemptions\.jsonl/i;
+  if (directorio !== null && NOMBRA.test(directorio)) return true;
   const rutas = [];
   for (const linea of t.split(/\r?\n/)) {
     let m = /^diff --git "?a\/(.+?)"? "?b\/(.+?)"?$/.exec(linea);
@@ -118,7 +125,9 @@ function parcheNombraConstancia(texto, isControlApproval) {
     m = /^(?:\+\+\+|---)\s+"?(?:[ab]\/)?([^"\t]+)"?/.exec(linea) || /^(?:rename|copy) (?:from|to) (.+)$/.exec(linea);
     if (m) rutas.push(m[1].trim());
   }
-  return rutas.some((r) => isControlApproval(r));
+  const destinos = directorio ? rutas.map((r) => `${String(directorio).replace(/[\\/]+$/, '')}/${r}`) : rutas;
+  if (destinos.some((r) => NOMBRA.test(r) || isControlApproval(r))) return true;
+  return !soloCabeceras || !rutas.length ? NOMBRA.test(t) : false;
 }
 
 /**
@@ -646,7 +655,17 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       }
       const entrada = /(?<!<)<(?!<)\s*([^\s<>;&|]+)/.exec(tramo);
       // la marca del texto en línea (`<<'EOF'`) no es un archivo
-      const sinMarca = heredoc ? args.filter((w) => w !== heredoc[2] && !/^<</.test(w)) : args;
+      let sinMarca = heredoc ? args.filter((w) => w !== heredoc[2] && !/^<</.test(w)) : args;
+      // `git apply|am --directory <raíz>` pone esa carpeta delante de cada ruta del parche: es parte del destino
+      let directorio = null;
+      if (c !== 'patch') {
+        const iDir = sinMarca.findIndex((w) => w === '--directory' || w.startsWith('--directory='));
+        if (iDir >= 0) {
+          const w = sinMarca[iDir];
+          directorio = w === '--directory' ? (sinMarca[iDir + 1] || '') : w.slice('--directory='.length);
+          sinMarca = sinMarca.filter((_, k) => k !== iDir && !(w === '--directory' && k === iDir + 1));
+        }
+      }
       const parches = c === 'patch' ? parchesDePatch(sinMarca) : sinMarca.filter((w) => !w.startsWith('-') && !w.startsWith('<'));
       if (entrada) parches.push(entrada[1]);
       for (const p of parches) {
@@ -656,7 +675,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       if (porEntrada) out.push(`${tramo.trim()} (un parche por la entrada estándar no se puede mirar antes)`);
       for (const t of textos) {
         if (t === null) out.push(`${tramo.trim()} (no encontré el final del texto del parche)`);
-        else if (parcheNombraConstancia(t, isControlApproval)) out.push(tramo.trim());
+        else if (parcheNombraConstancia(t, isControlApproval, { directorio, soloCabeceras: c !== 'patch' })) out.push(tramo.trim());
       }
     }
   }
@@ -772,7 +791,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
   }
   // un guion que escribe, copia, mueve o borra: cuenta cada texto que nombra (`glob.glob('specs/*.md')`, `'h.md'`)
   // las comillas escapadas del shell (`open(\"specs/h.md\", \"w\")`) cuentan como comillas
-  const textosDeGuion = scriptsInline(cmd).filter(({ script }) => GUION_ESCRIBE.test(script) || algunOpenEscribe(script))
+  const textosDeGuion = scriptsInline(cmd).filter(({ script }) => guionEscribe(script) || algunOpenEscribe(script))
     .flatMap(({ script }) => [script, sinEscapesDeComillas(script)])
     .flatMap((script) => [...script.matchAll(/(['"`])((?:\\.|(?!\1)[^\\])*)\1/g)].map((m) => m[2]).filter((t) => !/\s/.test(t)));
   const borrados = destinosB.map((d) => d.raw);
