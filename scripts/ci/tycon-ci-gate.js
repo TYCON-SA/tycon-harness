@@ -743,6 +743,7 @@ const FUENTES_SINTETICAS = [
   /^runtime-matrix(\s|\(|$)/,
   /^e2e-runtime(\s|:|\(|-|$)/,          // el gate de E2E del step 7c: tampoco es un spawn
   /^ensayo runtime(\s|\(|$)/,
+  /^test-gate(\s|\(|$)/,             // el portón de pruebas anota hallazgos y tampoco es un spawn
 ];
 
 // 🔴 El nombre del revisor se escribe en DOS lados con dos criterios: el roster lo proyecta una máquina desde el
