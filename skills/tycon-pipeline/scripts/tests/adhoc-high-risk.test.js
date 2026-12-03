@@ -491,15 +491,18 @@ test('T8 Advisors_y_DeepReviewGate_ConAdhoc — @story-8.174 @ac-7', () => {
   // mark-adversarial-result --adhoc: la constancia del pase en el registro del carril
   // (8.215, T16) una lente limpia sin su prueba guardada en disco: el carril no anota el pase
   const res = path.join(raiz, 'step-05b-adversarial.json');
-  const cazaA = (dir) => path.join(dir, 'step-05b-probes', 'caza-a');
-  fs.writeFileSync(res, JSON.stringify({ confirmed: [], lentes: [{ lens: 'a', estado: 'medida', count: 0, probe_dir: cazaA(raiz) }], detalle: [] }));
+  // las seis lentes del pase, por nombre: el cierre exige cada una, cada una con su prueba (A470)
+  const SEIS = require(path.join(SCRIPTS, 'lib', 'adversarial-verdict.js')).LENTES_DEL_PASE;
+  const caza = (dir, l) => path.join(dir, 'step-05b-probes', `caza-${l}`);
+  const lentesDe = (dir) => SEIS.map((l) => ({ lens: l, estado: 'medida', count: 0, probe_dir: caza(dir, l) }));
+  const guardarPruebas = (dir) => { for (const l of SEIS) { fs.mkdirSync(caza(dir, l), { recursive: true }); fs.writeFileSync(path.join(caza(dir, l), 'COMO-SE-CORRIO.txt'), 'node probe.js\n→ ok\n'); } };
+  fs.writeFileSync(res, JSON.stringify({ confirmed: [], lentes: lentesDe(raiz), detalle: [] }));
   const sinPrueba = cli(MARKER, ['mark-adversarial-result', '0', '--adhoc', '--result', res, '--model', 'sonnet'], ctx);
   assert.equal(sinPrueba.status, 2, sinPrueba.stdout);
   assert.match(sinPrueba.stderr, /sin medir/);
   assert.equal(leerCarril(state, 's8').pase, undefined, 'no anotó nada');
   // (8.215, T20) con su prueba al lado del resultado, anota
-  fs.mkdirSync(cazaA(raiz), { recursive: true });
-  fs.writeFileSync(path.join(cazaA(raiz), 'COMO-SE-CORRIO.txt'), 'node probe.js\n→ ok\n');
+  guardarPruebas(raiz);
   const m = cli(MARKER, ['mark-adversarial-result', '0', '--adhoc', '--result', res, '--model', 'sonnet'], ctx);
   assert.equal(m.status, 0, m.stderr);
   const a3 = leerCarril(state, 's8');
@@ -507,10 +510,9 @@ test('T8 Advisors_y_DeepReviewGate_ConAdhoc — @story-8.174 @ac-7', () => {
   assert.equal(a3.pase.confirmados, 0);
   // (8.215, T20) y sin runDir: el resultado y la prueba en la carpeta por defecto del guion
   const sinCorrida = path.join(raiz, '.advisors', 'pipeline-runs', 'adversarial-sin-corrida');
-  fs.mkdirSync(cazaA(sinCorrida), { recursive: true });
-  fs.writeFileSync(path.join(cazaA(sinCorrida), 'COMO-SE-CORRIO.txt'), 'node probe.js\n→ ok\n');
+  guardarPruebas(sinCorrida);
   const res2 = path.join(sinCorrida, 'step-05b-adversarial.json');
-  fs.writeFileSync(res2, JSON.stringify({ confirmed: [], lentes: [{ lens: 'a', estado: 'medida', count: 0, probe_dir: cazaA(sinCorrida) }], detalle: [] }));
+  fs.writeFileSync(res2, JSON.stringify({ confirmed: [], lentes: lentesDe(sinCorrida), detalle: [] }));
   const m2 = cli(MARKER, ['mark-adversarial-result', '0', '--adhoc', '--result', res2, '--model', 'sonnet'], ctx);
   assert.equal(m2.status, 0, m2.stderr);
   // cambiar un archivo entre pedir los revisores y contarlos: la cuenta no escribe la constancia

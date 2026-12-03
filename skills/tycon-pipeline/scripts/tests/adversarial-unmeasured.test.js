@@ -111,8 +111,7 @@ const suya = path.join(cfg.runDir, 'step-05b-probes', 'caza-' + lente.key);
 if (o.probe === 'vacia') resp.probe_dir = '';
 else if (o.probe === 'ajena') resp.probe_dir = path.join(cfg.runDir, 'step-05b-probes', 'caza-otra');
 else if (o.probe !== 'ausente') {
-  if (findings.length) resp.probe_dir = '';
-  else { fs.mkdirSync(suya, { recursive: true }); fs.writeFileSync(path.join(suya, 'COMO-SE-CORRIO.txt'), 'node probe.js\\n→ ok\\n'); resp.probe_dir = suya; }
+  fs.mkdirSync(suya, { recursive: true }); fs.writeFileSync(path.join(suya, 'COMO-SE-CORRIO.txt'), 'node probe.js\\n→ ok\\n'); resp.probe_dir = suya;
 }
 console.log(JSON.stringify(resp));
 `);
@@ -253,32 +252,35 @@ test('BaseSinMedir_LaCompruebaGit: al anotar, git en el repo del pase dice si la
   assert.doesNotMatch(sinDatos.motivo, /git (sí|tampoco)/);
   // la base del pase entero: si git no la encuentra en el repo, ninguna lente cuenta, aunque todas digan que midieron
   // (un cazador al que se le insistió puede darla por buena sin verla)
-  const medidas = { confirmed: [], lentes: [{ lens: 'x', estado: 'medida', count: 1 }], detalle: [{ lens: 'x' }] };
-  assert.equal(medicionDelResultado({ ...medidas, base_del_pase: { repo, base: esta } }).medido, true, 'con la base en el repo, cuenta');
-  const sinLaBase = medicionDelResultado({ ...medidas, base_del_pase: { repo, base: BASE } });
+  // las seis lentes medidas, cada una con su prueba al lado del resultado: el cierre las exige todas (A470)
+  const run = tmp('adv-git-run-');
+  const enRun = { resultado: path.join(run, 'step-05b-adversarial.json') };
+  const medidas = { confirmed: [], lentes: LENTES.map((l) => ({ lens: l.key, estado: 'medida', count: 0, probe_dir: guardarPruebaDeLente(run, l.key) })), detalle: [] };
+  assert.equal(medicionDelResultado({ ...medidas, base_del_pase: { repo, base: esta } }, enRun).medido, true, 'con la base en el repo, cuenta');
+  const sinLaBase = medicionDelResultado({ ...medidas, base_del_pase: { repo, base: BASE } }, enRun);
   assert.equal(sinLaBase.medido, false);
-  assert.deepEqual(sinLaBase.lentes_sin_medir, ['x']);
+  assert.deepEqual(sinLaBase.lentes_sin_medir, LENTES.map((l) => l.key));
   assert.match(sinLaBase.motivo, /no está en .* \(lo dice git\): ninguna lente pudo comparar/);
   // en una carpeta que no es un repo de git no se puede saber: no se juzga por eso
   const sinGit = tmp('adv-sin-git-');
-  assert.equal(medicionDelResultado({ ...medidas, base_del_pase: { repo: sinGit, base: BASE } }).medido, true);
+  assert.equal(medicionDelResultado({ ...medidas, base_del_pase: { repo: sinGit, base: BASE } }, enRun).medido, true);
   // …salvo la lente relanzada: cuenta sólo si git confirma la base (la segunda vuelta no vuelve verde una base que falta)
-  const relanzada = { confirmed: [], lentes: [{ lens: 'x', estado: 'medida', count: 1, otra_vez: true }], detalle: [{ lens: 'x' }] };
-  assert.equal(medicionDelResultado({ ...relanzada, base_del_pase: { repo, base: esta } }).medido, true, 'con git que la confirma, cuenta');
+  const relanzada = { ...medidas, lentes: medidas.lentes.map((l, i) => (i === 0 ? { ...l, otra_vez: true } : l)) };
+  assert.equal(medicionDelResultado({ ...relanzada, base_del_pase: { repo, base: esta } }, enRun).medido, true, 'con git que la confirma, cuenta');
   for (const [caso, obj] of [['carpeta sin git', { ...relanzada, base_del_pase: { repo: sinGit, base: BASE } }], ['sin la base del pase', relanzada]]) {
-    const m = medicionDelResultado(obj);
+    const m = medicionDelResultado(obj, enRun);
     assert.equal(m.medido, false, caso);
     assert.match(m.motivo, /dijo primero que la base no estaba y git no pudo confirmar/, caso);
   }
   // un repo relativo (el guion usa «.» sin repo) se resuelve contra el del registro
-  const relativo = medicionDelResultado({ ...medidas, base_del_pase: { repo: '.', base: BASE } }, { repo });
+  const relativo = medicionDelResultado({ ...medidas, base_del_pase: { repo: '.', base: BASE } }, { ...enRun, repo });
   assert.equal(relativo.medido, false);
   assert.match(relativo.motivo, /\(lo dice git\)/);
   // GIT_DIR en el entorno no lleva la comprobación a otro repo
   const antes = process.env.GIT_DIR;
   process.env.GIT_DIR = path.join(sinGit, 'otro.git');
   try {
-    assert.equal(medicionDelResultado({ ...relanzada, base_del_pase: { repo, base: esta } }).medido, true, 'con GIT_DIR ajeno');
+    assert.equal(medicionDelResultado({ ...relanzada, base_del_pase: { repo, base: esta } }, enRun).medido, true, 'con GIT_DIR ajeno');
   } finally { if (antes === undefined) delete process.env.GIT_DIR; else process.env.GIT_DIR = antes; }
 });
 
@@ -348,7 +350,7 @@ test('T6 8.56-RutaWorkflow_MismoGuion @story-8.56 @ac-5', async () => {
     const lente = LENTES.find((l) => prompt.includes(l.marca));
     if (lente.key === LENTES[0].key) return null;
     const conH = lente.key === LENTES[3].key;
-    return { lens: lente.key, base: BASE, probe_dir: conH ? '' : `/tmp/r/run/step-05b-probes/caza-${lente.key}`, findings: conH ? [h] : [] };
+    return { lens: lente.key, base: BASE, probe_dir: `/tmp/r/run/step-05b-probes/caza-${lente.key}`, findings: conH ? [h] : [] };
   };
   const parallel = (thunks) => Promise.all(thunks.map((t) => t().catch(() => null)));
   const r = await fn({ repo: '/tmp/r', files: ['scripts/x.js'], runDir: '/tmp/r/run', base: BASE }, (m) => logs.push(m), agent, parallel, null);
@@ -613,7 +615,7 @@ test('T15 8.56-SalidaAprobada_PuntaAPunta @story-8.56 @ac-14', () => {
     assert.equal(p.model, 'sonnet');
     const lente = LENTES.find((l) => fs.readFileSync(p.prompt_file, 'utf8').includes(l.marca));
     const conH = lente.key === LENTES[5].key;
-    fs.writeFileSync(p.answer_file, JSON.stringify({ lens: lente.key, base: BASE, probe_dir: conH ? '' : guardarPruebaDeLente(dir, lente.key), findings: conH ? [h] : [] }));
+    fs.writeFileSync(p.answer_file, JSON.stringify({ lens: lente.key, base: BASE, probe_dir: guardarPruebaDeLente(dir, lente.key), findings: conH ? [h] : [] }));
   }
   const v2 = vuelta();
   assert.equal(v2.status, 3);
@@ -852,7 +854,8 @@ test('T5 8.215-ConHallazgos_MedidaComoHoy @story-8.215 @ac-5', () => {
     assert.equal(l.base, BASE, l.lens);
     assert.equal(typeof l.probe_dir, 'string', l.lens);
   }
-  assert.equal(lentesPorNombre(r)[LENTES[2].key].probe_dir, '');
+  // la lente con hallazgos también guarda su prueba: un hallazgo no reemplaza la de que buscó (A470)
+  assert.match(lentesPorNombre(r)[LENTES[2].key].probe_dir, new RegExp(`caza-${LENTES[2].key}$`));
 });
 
 /** Un resultado medido y limpio escrito en `dir`; `cambiar(lentes)` lo toca antes de escribirlo. */

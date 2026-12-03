@@ -412,13 +412,13 @@ ${pruebaDeLaCaza(dir)}`
 
 // La prueba de la caza se guarda siempre, con o sin hallazgos.
 function pruebaDeLaCaza(dir) {
-  return `LA PRUEBA QUE CORRISTE SE GUARDA, AUNQUE NO ENCUENTRES NADA (obligatorio — sin ella tu lente no cuenta como revisada):
+  return `LA PRUEBA QUE CORRISTE SE GUARDA SIEMPRE, CON HALLAZGOS O SIN ELLOS (obligatorio — sin ella tu lente no cuenta como revisada):
 1. Creá la carpeta ${dir}
 2. Copiá ahí cada archivo que escribiste para probar (el guion, los datos de entrada), con ".txt" agregado al nombre
    (probe.js → probe.js.txt), para que ningún compilador ni corredor de pruebas lo levante.
 3. Escribí ${dir}/COMO-SE-CORRIO.txt con cada comando que corriste, desde qué carpeta${VARIOS ? ' y sobre qué repo' : ''}, y lo que mostró (unas líneas).
 4. Tapá credenciales en lo que guardás: cadenas de conexión, contraseñas, tokens, claves → <REDACTED>.
-5. Devolvé probe_dir = "${dir}". Si encontraste hallazgos, probe_dir puede ser "": los reproduce un verificador.
+5. Devolvé probe_dir = "${dir}", también si encontraste hallazgos: un hallazgo no reemplaza la prueba de que buscaste.
 
 SI NO PUDISTE BUSCAR DE VERDAD (no corriste nada, no alcanzó el tiempo, faltó una herramienta), devolvé
 sin_medir = el motivo, en una línea, y findings = []. «Sin medir, con su motivo» es un resultado válido y útil.
@@ -1086,7 +1086,8 @@ function juzgarLente(key, r) {
       return { motivo: `su cazador ${veces} que la base ${BASE} no existe en el repo: no hubo contra qué comparar`, sinBase: { repo: REPO, base: BASE } }
     }
   }
-  if (!h.findings.length && String(h.probe_dir).replace(/\/+$/, '') !== carpetaDeCaza(key)) return { motivo: 'no guardó la prueba que corrió' }
+  // con hallazgos o sin ellos: un hallazgo, refutado o confirmado, no reemplaza la prueba de que buscó
+  if (String(h.probe_dir).replace(/\/+$/, '') !== carpetaDeCaza(key)) return { motivo: 'no guardó la prueba que corrió' }
   return { ok: true }
 }
 const lentes = LENSES.map((lens, i) => {

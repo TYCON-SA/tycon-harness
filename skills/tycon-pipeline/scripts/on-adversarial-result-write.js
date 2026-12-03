@@ -67,7 +67,14 @@ function handle(event, opts = {}) {
   try { obj = texto === null ? null : JSON.parse(texto); } catch (_) { obj = null; }
   if (!obj) {
     anotar(stateDir, sessionId, { status: 'blocked', file: abs, reason: 'no-json' });
-    return { block: `🔴 FRENADO: ${abs} no queda como un JSON legible: no se puede decir qué lentes declara medidas. El resultado del pase se escribe tal cual lo devolvió el pase.\n` };
+    return {
+      block: [
+        `🔴 FRENADO: ${abs} no queda como un JSON legible: no se puede decir qué lentes declara medidas.`,
+        '   Salida: guardá lo que devolvió el pase en otro archivo, tal cual, y escribilo con las lentes comprobadas:',
+        `     node ${VERDICT} comprobar <ese archivo> --out ${abs}`,
+        '   Si lo que devolvió el pase tampoco es JSON (cortado, mezclado con otro texto), el pase no terminó: relanzalo.',
+      ].join('\n') + '\n',
+    };
   }
   const r = comprobarLentes(obj, { resultado: abs, repo: cwd, desde: lanzamiento(stateDir, sessionId) });
   if (!r.cambiadas.length) return null;

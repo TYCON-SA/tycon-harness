@@ -44,7 +44,7 @@ if (/Un hunter \\(lente/.test(prompt)) {
   const base = (prompt.match(/Devolvé base = "([^"]+)"/) || [])[1] || '';
   const carpeta = (prompt.match(/Creá la carpeta (\\S+)/) || [])[1] || '';
   if (/LENTE: determinismo/.test(prompt)) {
-    console.log(JSON.stringify({ lens: 'determinism-ordering', base, probe_dir: '', findings: [{ severity: 'bug', file: 'src/a.js', line: 3, summary: 'orden no estable', repro: 'x', confidence: 'high' }] }));
+    console.log(JSON.stringify({ lens: 'determinism-ordering', base, probe_dir: carpeta, findings: [{ severity: 'bug', file: 'src/a.js', line: 3, summary: 'orden no estable', repro: 'x', confidence: 'high' }] }));
   } else {
     console.log(JSON.stringify({ lens: 'otra', base, probe_dir: carpeta, findings: [] }));
   }

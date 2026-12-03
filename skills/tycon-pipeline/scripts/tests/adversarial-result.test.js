@@ -76,7 +76,8 @@ function conResultado(home, args) {
   fs.mkdirSync(home, { recursive: true });
   fs.writeFileSync(archivo, JSON.stringify({
     confirmed: Array.from({ length: n }, (_v, k) => ({ lens: 'l', summary: `h${k}` })),
-    lentes: ['a', 'b', 'c', 'd', 'e', 'f'].map((l) => ({ lens: l, estado: 'medida', count: 0, probe_dir: pruebaDeLente(home, l) })), lentes_sin_medir: [], detalle: [], medido: true,
+    // las seis del pase, por nombre: el cierre exige cada una (A470)
+    lentes: require(path.join(__dirname, '..', 'lib', 'adversarial-verdict.js')).LENTES_DEL_PASE.map((l) => ({ lens: l, estado: 'medida', count: 0, probe_dir: pruebaDeLente(home, l) })), lentes_sin_medir: [], detalle: [], medido: true,
   }));
   return [...args, '--result', archivo];
 }
