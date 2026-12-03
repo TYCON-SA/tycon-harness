@@ -498,10 +498,11 @@ function normalizeFindingRecord(raw, warnings, ctx) {
     const v = require('./review-roster.js').firmantesValidos(ctx.roster);
     ctx.errores.push(
       `firmante desconocido '${crudo}' en ${ruleId}: esta corrida no lo tuvo. `
+      + 'Va un solo nombre, exacto; si lo vieron varios, una entrada por cada uno. '
       + `Revisores de la ronda: ${v.revision.join(', ') || '(ninguno)'}. `
       + `Agentes de los pasos previos: ${v.previo.join(', ') || '(ninguno)'}. `
       + 'Fuentes propias del pipeline (no son spawns y no están en el roster): '
-      + `${v.pipeline.join(' ')}. `
+      + `${v.pipeline.join(', ')}. `
       + 'Si lo firmó el propio pipeline, usá una de las fuentes propias (p. ej. `orquestador`); '
       + 'el firmante se elige de los que corrieron, no se escribe libre.',
     );
@@ -737,6 +738,22 @@ function writeFindings(args) {
   const runDir = args.runDir || resolveRunDir(args.repo, storyId, true, args.story);
   if (!runDir) return { error: 'no se pudo resolver/crear el run dir bajo .advisors/pipeline-runs/ (si el número de la story se repite en su repo, la carpeta lleva la clave: `pipeline.js evidence-key --story <ruta>` dice por qué no se pudo calcular)' };
   fs.mkdirSync(runDir, { recursive: true });
+  // `--merge`: lo que ya está más lo nuevo, y lo nuevo gana por regla, archivo y revisor. Lo que resulta pasa por las
+  // mismas validaciones que una escritura entera. Sobre un archivo ilegible no se suma: se dice y no se escribe nada.
+  if (args.merge) {
+    const previo = path.join(runDir, 'findings.json');
+    if (exists(previo)) {
+      let viejos;
+      try { viejos = JSON.parse(readText(previo)); } catch (e) { return { error: `--merge: no pude leer ${previo} (${String(e.message).slice(0, 120)}): no sumo sobre un archivo ilegible` }; }
+      if (!Array.isArray(viejos)) return { error: `--merge: ${previo} no es una lista de hallazgos: no sumo sobre él` };
+      // la llave lleva el renglón (dos hallazgos de la misma regla en el mismo archivo son dos) y el revisor sin la
+      // anotación del final (`a (iter 3)` es `a`), con el id como lo escriba quien llama
+      const llave = (r) => JSON.stringify([(r && (r.rule_id || r.ruleId)) || null, (r && r.file) || null, Number.isInteger(r && r.line) ? r.line : null,
+        String((r && r.advisor) || '').replace(/\s*\([^()]*\)\s*$/, '').trim()]);
+      const nuevos = new Set(arr.map(llave));
+      arr = [...viejos.filter((r) => !nuevos.has(llave(r))), ...arr];
+    }
+  }
   // Los tres modos de «no puedo validar» (AC 7/8). Ninguno frena —el roster se escribe cuando el
   // hook cierra la ronda de revisores, o sea DESPUÉS de que el dev quiera anotar lo que encontró—
   // pero los tres lo DICEN, y dicen cuál de los tres es. Un control que no puede correr no aprueba.
