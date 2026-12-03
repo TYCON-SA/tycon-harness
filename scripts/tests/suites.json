@@ -3963,6 +3963,12 @@
       "requiere": []
     },
     {
+      "__nota": "A437 (2/12): los plazos de gracia del núcleo y qué rompe cuando vencen (scripts/tools/grace-deadlines.js)",
+      "raiz": "arnes",
+      "ruta": "tests/grace-deadlines.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "qué dice el portón de CI que verificó (scripts/ci/tycon-ci-gate.js): el nivel de cada chequeo en la salida y en --json, la línea verde que dice que el servidor no re-ejecutó nada, las exenciones con su razón (también en bloque) y la exención sin razón que avisa hasta EXEMPT_REASON_FROM y frena desde ese día. Repos de juguete, HOME vacía, sin red.",
       "raiz": "arnes",
       "ruta": "tests/ci-gate-what-it-verified.test.js",
