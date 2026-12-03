@@ -22,8 +22,10 @@ const ESTADOS = ['viva', 'resuelta', 'reaparecio'];
 const CARPETAS = ['pending', 'promoted', 'archived', 'decisions'];
 const CARPETAS_DE_FICHAS = ['pending', 'promoted', 'archived'];
 const ACCIONES = ['aceptar', 'arreglar'];
-// Lo que el modelo sugiere sobre una dependencia: aceptar su pedido, rechazarlo, o mirar algo antes de decidir.
+// Lo que el modelo sugiere sobre una dependencia: aceptar su pedido, rechazarlo, o mirar algo antes de decidir. La
+// última no es una decisión: sin un pull request que mirar no dice nada, y el sitio no la muestra.
 const ACCIONES_DE_DEPENDENCIAS = ['aceptar', 'rechazar', 'revisar'];
+const [, , SUGERENCIA_SIN_DECISION] = ACCIONES_DE_DEPENDENCIAS;
 const TOPE_CASOS = 50;
 // Las huellas de los casos ya vistos: así un caso que salió de la ventana de 50 y vuelve no se cuenta dos veces.
 const TOPE_HUELLAS = 1000;
@@ -1194,7 +1196,7 @@ async function cruzarCerrados({ base, fuente, operations, hoy, run, repoDir, car
 module.exports = {
   MOTIVOS_SIN_PEDIDO, FRENO_PEDIDOS_POR_NOCHE, PIDIENDO, IDENTIDAD, conValor, queHaraLaNoche, pedidoDeLaNoche, pedirTrabajo, avisarQueVolvio, avisarCerradoConFallaViva, leerAvisoCerrado, AVISO_CERRADO, noche,
   FUENTES, VEREDICTOS, ESTADOS, CARPETAS, CLAVES, TOPE_CASOS, TOPE_HUELLAS, NOCHES_POR_DEFECTO,
-  ACCIONES, ACCIONES_DE_DEPENDENCIAS, MOTIVOS_SIN_PROPUESTA, MOTIVOS_SIN_ANALISIS, FALLAS_MAX, razonSegura, textoDeAnalisis, problemasDeAnalisis, problemasDeForma, nuevaFicha, conCasos, registrarAparicion, fichaDeCausa, contarNoche, carpetaDe, carpetasDe,
+  ACCIONES, ACCIONES_DE_DEPENDENCIAS, SUGERENCIA_SIN_DECISION, MOTIVOS_SIN_PROPUESTA, MOTIVOS_SIN_ANALISIS, FALLAS_MAX, razonSegura, textoDeAnalisis, problemasDeAnalisis, problemasDeForma, nuevaFicha, conCasos, registrarAparicion, fichaDeCausa, contarNoche, carpetaDe, carpetasDe,
   asegurarCarpetas, leerCarpetas, serializar, parsear, nochesParaResolver, formatoPorSecciones,
   CLAVES_DE_DECISION, VEREDICTO_DE_DECISION, MOTIVO_MAX, motivoConForma, clavesDeDecision, decisionConForma, mismoPedido, aplicarDecisiones, sitioDecide, CLASES_DE_ERROR, hechosConForma,
 };

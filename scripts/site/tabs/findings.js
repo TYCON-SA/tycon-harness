@@ -885,9 +885,9 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
           : av.sin_leer ? `<p class="m-aviso">${esc(T(idioma, 'mant.dep.avisoSinLeer'))}</p>`
             : `<p class="m-aviso"><b>${esc(T(idioma, 'mant.dep.queEs'))}</b> <span lang="en">${esc(av.resumen)}</span>${av.parche ? ` ${esc(T(idioma, 'mant.dep.parche', { version: av.parche }))}` : ''}</p>`;
         const pr = f.propuesta;
-        // sin pull request, una sugerencia que no es uno de los botones («mirá algo antes de decidir») no dice nada: la carta
-        // ya dice que no tiene, y la razón del modelo lo repite
-        const sugerencia = pr && (f.pedido || ACCIONES_DE[f.fuente].includes(pr.accion)) ? `<p class="m-propuesta">${esc(T(idioma, 'mant.dep.sugerencia', { accion: T(idioma, `mant.dep.sugerencia.${pr.accion}`) }))}${pr.razon ? ` ${es(pr.razon)}${idioma === 'es' ? '' : ` ${esc(T(idioma, 'mant.razonEnCastellano'))}`}` : ''}</p>` : '';
+        // sin pull request, «mirá algo antes de decidir» no dice nada: la carta ya dice que no tiene, y la razón del modelo
+        // lo repite. Aceptar y rechazar se muestran igual
+        const sugerencia = pr && (f.pedido || pr.accion !== CYCLE.SUGERENCIA_SIN_DECISION) ? `<p class="m-propuesta">${esc(T(idioma, 'mant.dep.sugerencia', { accion: T(idioma, `mant.dep.sugerencia.${pr.accion}`) }))}${pr.razon ? ` ${es(pr.razon)}${idioma === 'es' ? '' : ` ${esc(T(idioma, 'mant.razonEnCastellano'))}`}` : ''}</p>` : '';
         cuerpo = `${f.fallo ? `<p class="m-fallo">${esc(f.fallo)}</p>` : ''}${aviso}${sugerencia}<p>${esc(f.que_paso)}${pedido}</p><div class="m-pie">${acciones}</div>`;
       } else if (a) {
         // en otro idioma, el aviso de que el análisis está en castellano va antes del análisis, no debajo

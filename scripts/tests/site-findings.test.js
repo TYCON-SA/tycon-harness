@@ -1933,6 +1933,7 @@ test('A457 Mantenimiento_TareasDeUnPaquete_ElNumeroSeVeSinDesplegar — el resum
 test('A458 Mantenimiento_PaqueteQueLaNocheNoVioMas_SusTareasEsperanSuCierre — sus tareas van a «esperan su cierre» y no se cuenta', { timeout: 60000 }, async () => {
   const extra = {
     'inbox/dependencies/pending/dep-fuera.yaml': 'id: dep-fuera\ndetectado: 2026-10-03\nveredicto: pendiente\npaquete: pkg-fuera\nseveridad: high\nnoches: 1\nnoches_sin_aparecer: 1\nnoche_contada: 2026-12-03\npedidos:\n  - Producto Y: 5267\n  - Producto Z: 5268\n',
+    'inbox/dependencies/pending/dep-apagada.yaml': 'id: dep-apagada\ndetectado: 2026-10-05\nveredicto: pendiente\npaquete: pkg-apagada\nseveridad: high\nnoches: 2\nnoches_sin_aparecer: 1\nbloqueada_por: "repo apagado: A/x"\npedidos:\n  - Producto V: 5400\n',
     'inbox/dependencies/pending/dep-vieja-sin-repos.yaml': 'id: dep-vieja-sin-repos\ndetectado: 2026-10-04\nveredicto: pendiente\npaquete: pkg-vieja\nseveridad: high\nnoches: 4\npedidos:\n  - Producto W: 5300\n',
   };
   await conSitio({ extra }, async ({ h, lead, lista }) => {
@@ -1940,9 +1941,10 @@ test('A458 Mantenimiento_PaqueteQueLaNocheNoVioMas_SusTareasEsperanSuCierre — 
     const fuera = v.find((x) => x.id === 'dep-fuera');
     assert.deepStrictEqual(fuera.tareas.map((t) => [t.numero, t.vigente]), [['5267', false], ['5268', false]], 'la noche ya no la vio: sus tareas esperan su cierre');
     assert.deepStrictEqual(v.find((x) => x.id === 'dep-vieja-sin-repos').tareas.map((t) => t.vigente), [true], 'sin la cuenta de la noche, como antes: vigente');
+    assert.deepStrictEqual(v.find((x) => x.id === 'dep-apagada').tareas.map((t) => t.vigente), [true], 'con un repo apagado la cuenta no se midió: vigente');
     const p = (await h.pedir('/mantenimiento', { cookie: lead })).texto;
-    // dep-uno (de FICHAS) y dep-vieja-sin-repos; dep-fuera ya no es una vulnerabilidad abierta
-    assert.match(p, /Vulnerabilidades de paquetes, al momento: 2 \(0 críticas, 2 altas\)\. Cada equipo ya tiene su tarea\./);
+    // dep-uno (de FICHAS), dep-vieja-sin-repos y dep-apagada; dep-fuera ya no es una vulnerabilidad abierta
+    assert.match(p, /Vulnerabilidades de paquetes, al momento: 3 \(0 críticas, 3 altas\)\. Cada equipo ya tiene su tarea\./);
     const fila = (/<li class="m-vuln">(?:(?!<li class="m-vuln">)[\s\S])*?pkg-fuera[\s\S]*?<\/details><\/span><\/li>/.exec(p) || [''])[0];
     assert.match(fila, /en 0 repos/);
     assert.match(fila, /Estas esperan su cierre: el paquete ya no está en sus proyectos\.[\s\S]*Tarea 5267 \(Producto Y\)[\s\S]*Tarea 5268 \(Producto Z\)/);
@@ -1976,7 +1978,8 @@ test('A460 Mantenimiento_TextosQueNoDicenNada_NoSeMuestran — sin «unos 0 s» 
   const rapido = VIG_SENAL.replace('id: vig-tres', 'id: vig-rapido').replace('{"duracion_ms":31000}', '{"duracion_ms":200}').replace('{"duracion_ms":33000}', '{"duracion_ms":300}');
   const sinPr = DEP_AVISO.replace('id: dep-aviso', 'id: dep-sinpr').replace('pr: 7\npr_repo: acme/ops\n', '')
     .replace('propuesta_razon: "Antes de aceptar, mirá si el sitio usa la representación del lado del servidor"', 'propuesta_razon: "no hay un pedido abierto para actualizar el paquete"');
-  const extra = { 'inbox/watcher/pending/vig-rapido.yaml': rapido, 'inbox/watcher/pending/vig-tres.yaml': VIG_SENAL, 'inbox/dependencies/pending/dep-sinpr.yaml': sinPr, ...EXTRA_AVISO };
+  const rechazo = sinPr.replace('id: dep-sinpr', 'id: dep-rechazo').replace('propuesta_accion: revisar', 'propuesta_accion: rechazar').replace('propuesta_razon: "no hay un pedido abierto para actualizar el paquete"', 'propuesta_razon: "Sólo la usan las pruebas"');
+  const extra = { 'inbox/watcher/pending/vig-rapido.yaml': rapido, 'inbox/watcher/pending/vig-tres.yaml': VIG_SENAL, 'inbox/dependencies/pending/dep-sinpr.yaml': sinPr, 'inbox/dependencies/pending/dep-rechazo.yaml': rechazo, ...EXTRA_AVISO };
   await conSitio({ extra }, async ({ h, lead }) => {
     const p = (await h.pedir('/mantenimiento', { cookie: lead })).texto;
     assert.doesNotMatch(cartaDe(p, 'vigilante/vig-rapido'), /antes de fallar/, 'menos de un segundo: no se dice');
@@ -1985,5 +1988,6 @@ test('A460 Mantenimiento_TextosQueNoDicenNada_NoSeMuestran — sin «unos 0 s» 
     assert.ok(sin, 'la carta del paquete sin pull request');
     assert.doesNotMatch(sin, /m-propuesta|no hay un pedido abierto/, 'sin pull request, «mirá algo» no dice nada');
     assert.match(cartaDe(p, 'dependencias/dep-aviso'), /Sugerencia del modelo: mirá algo antes de decidir\./, 'con pull request, la sugerencia sigue');
+    assert.match(cartaDe(p, 'dependencias/dep-rechazo'), /Sugerencia del modelo: rechazalo\. <span lang="es">Sólo la usan las pruebas<\/span>/, 'sin pull request, rechazar es una decisión: se muestra');
   });
 });

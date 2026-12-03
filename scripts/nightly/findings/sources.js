@@ -300,7 +300,8 @@ function comoFicha(fuente, txt) {
       repos: fi.listas.repos.length,
       // las noches seguidas que la noche ya no vio el paquete en ningún repo: con esa cuenta y sin `repos:`, sus
       // tareas esperan su cierre
-      sin_aparecer: entero(e.noches_sin_aparecer),
+      // con un repo apagado (`bloqueada_por`) la cuenta queda puesta sin medir: ahí no se sabe si el paquete sigue
+      sin_aparecer: e.bloqueada_por ? null : entero(e.noches_sin_aparecer),
       // los repos donde vive hoy el paquete, con su etiqueta «producto/repo»: el proyecto de Azure de cada uno lo
       // declara repos.json, y lo resuelve quien lo lee (el producto no es el proyecto)
       repos_etiquetas: fi.listas.repos.map((r) => String(r).trim()).filter(Boolean),
