@@ -113,8 +113,8 @@ function herramientasDeHoras() {
   return { horas, problemas: l.problems.map((b) => M('config.horasManifiestoRoto', { nombre: b.name, motivo: b.reasons.join('; ') })) };
 }
 // Qué operación tiene que declarar un conector para atender cada área de integrations.platform: la del equipo abre los
-// pedidos de cambio, la de los pedidos de trabajo los crea y la de la cola la lee. Así ClickUp, que sólo hace tarjetas,
-// se ofrece sólo para los pedidos de trabajo, y GitLab, cuya cola el arnés no lee, no se ofrece para la cola (A432).
+// pedidos de cambio, la de los pedidos de trabajo los crea y la de la cola la lee. Así un conector que sólo hace tarjetas
+// se ofrece sólo para los pedidos de trabajo, y uno cuya cola el arnés no lee no se ofrece para la cola (A432).
 const AREA_PIDE = [['default', 'change-request.open'], ['workItems', 'work-item.create'], ['queue', 'queue.read']];
 /**
  * Los conectores de plataforma que trae el árbol del sitio (`kind: platform`): `[{ name, label, areas }]`, con las

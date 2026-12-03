@@ -990,11 +990,11 @@ lo declarado y el archivo como quedaría, para copiarlo y abrir el pedido a mano
   también `requires.harness` del perfil a la primera versión que los lee, con la regla de «Cuando un dato nuevo necesita
   una versión más nueva del arnés», arriba.
   Los renglones de la **plataforma** eligen dónde va cada cosa (`integrations.platform`): la del equipo, la de los
-  pedidos de trabajo y la de la cola. Cada uno ofrece sólo las plataformas que lo pueden atender, por lo que declara su
-  conector: GitHub y Azure DevOps, los tres; GitLab, el equipo y los pedidos de trabajo (el arnés no lee su cola); y
-  **ClickUp, sólo los pedidos de trabajo**, porque lleva las tarjetas y el código sigue en otra plataforma. Elegir
-  ClickUp ahí escribe `integrations.platform.workItems: "clickup"`; el token es de cada persona, en su máquina. La
-  guía: `guides/integrations/clickup-platform.md`.
+  pedidos de trabajo y la de la cola. Cada uno ofrece sólo las plataformas que lo pueden atender, por las operaciones
+  que declara su conector: la del equipo abre pedidos de cambio, la de los pedidos de trabajo los crea y la de la cola
+  la lee. Una plataforma que sólo lleva las tarjetas se ofrece **sólo en los pedidos de trabajo**, mientras el código
+  sigue en otra; elegirla ahí escribe `integrations.platform.workItems` con su nombre, y su token es de cada persona,
+  en su máquina. Qué conectores hay y qué hace cada uno: `guides/integrations/platform-connectors.md`.
 - **Conversaciones de las ejecuciones**: si el sitio baja también lo que se habló en cada ejecución; con eso, el detalle de
   Ejecuciones muestra los archivos que tocó. Queda en `operations.json`, en el repo de operaciones. Lo revisa quien
   mantiene.
