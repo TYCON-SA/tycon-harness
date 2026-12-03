@@ -1298,6 +1298,20 @@ grep -qE 'MARCADOR_REVISOR|MARCADOR_REGLA' "$D/marca.json" && no "1.21-W8 🔴 u
   || ok "1.21-W8 revisor y regla con caracteres raros salen como «?»"
 [ "$(q "$D/marca.json" 'j.dudas_revisores.valor.length')" = "2" ] && ok "1.21-W8 las dudas siguen contadas" || no "1.21-W8 dudas: $(q "$D/marca.json" 'JSON.stringify(j.dudas_revisores)')"
 
+# A403 — sin --runs, las dudas salen de la revisión de las ejecuciones de hoy (inbox/runs-review/last-run.json del clon
+# de --runs-review), que las junta del buzón de todas las máquinas.
+# 🔴 Sale rojo si el resumen sigue buscando las carpetas de corrida del árbol (el rubro vacío de todas las noches).
+mkdir -p "$D/rr/inbox/runs-review"
+printf '{"fecha":"%s","dudas_revisores":{"valor":[{"revisor":"rev-a","regla":"R-1","falsos":2,"desacuerdos":0}],"motivo":null,"maquinas":2,"sin_medir":0}}\n' "$HOY" > "$D/rr/inbox/runs-review/last-run.json"
+armar "$D" dependencias "$HOY" --runs-review "$D/rr" > "$D/rr.json" 2>/dev/null
+[ "$(q "$D/rr.json" 'j.dudas_revisores.valor.map((x) => x.revisor + "/" + x.regla).join(",")')" = "rev-a/R-1" ] \
+  && [ "$(q "$D/rr.json" 'j.texto.split("\n").filter((l) => l.startsWith("dudas de revisores:")).join("|")')" = "dudas de revisores: 1" ] \
+  && ok "A403 sin --runs, las dudas salen de la revisión de las ejecuciones" || no "A403 dudas: $(q "$D/rr.json" 'JSON.stringify(j.dudas_revisores)')"
+vsnap "$D" "$HOY" '{}'
+armar "$D" vigilante "$HOY" --runs-review "$D/rr" > "$D/rr-vig.json" 2>/dev/null
+[ "$(q "$D/rr-vig.json" 'JSON.stringify(j.dudas_revisores.valor)')" != "null" ] \
+  && ok "A403 el vigilante también las lee" || no "A403 vigilante: $(q "$D/rr-vig.json" 'JSON.stringify(j.dudas_revisores)')"
+
 # Un findings.json roto no es una corrida sin dudas. Se cuenta como «no leída»; si ninguna se pudo leer,
 # es null con su motivo.
 mkdir -p "$D/runs-mixto" "$D/runs-rotas"

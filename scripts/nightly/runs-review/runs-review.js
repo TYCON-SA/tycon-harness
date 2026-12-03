@@ -32,6 +32,11 @@
  * empezar la pasada: se agrupan por causa, se escribe la ficha por causa y recién después cada vieja pasa a `archived/`
  * con `veredicto: "migrada"`. Las ya decididas (`promoted/`, `archived/`) no se tocan.
  *
+ * Y LAS DUDAS DE LOS REVISORES (A403): de la serie de hallazgos que cada máquina sube a sus registros
+ * (collect-findings.js), las mismas (revisor, regla) refutadas o reproducidas dos o más veces en la ventana, en
+ * `dudas_revisores` de last-run.json: `{ valor, motivo, maquinas, sin_medir }`. Sólo nombres con forma de nombre y
+ * cuentas; una corrida que subieron dos máquinas cuenta una vez; sin ninguna serie medida es `null` con su motivo.
+ *
  * Uso: node scripts/nightly/runs-review/runs-review.js run --mailbox <dir> --operations <clon de operaciones> --today <AAAA-MM-DD>
  *        [--days 7] [--no-download]
  *      node scripts/nightly/runs-review/runs-review.js migrate --operations <clon de operaciones> --today <AAAA-MM-DD> [--dry-run]
@@ -63,6 +68,39 @@ function diaDelNombre(base) {
   return b ? `${b[1]}-${b[2]}-${b[3]}` : null;
 }
 const menosDias = (dia, n) => new Date(Date.parse(`${dia}T00:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
+
+// el revisor y la regla que vienen del buzón de otra máquina: sólo con forma de nombre; si no, «?»
+const FORMA_NOMBRE = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,79}$/;
+const comoNombre = (v) => (typeof v === 'string' && FORMA_NOMBRE.test(v) ? v : '?');
+
+/**
+ * Las dudas repetidas de los revisores, de las series de hallazgos del buzón (las lee prune.js, la misma lectura
+ * del tablero: sólo series medidas, una corrida contada una vez). Nunca tira: lo que no se pudo medir vuelve con
+ * `valor: null` y un motivo fijo.
+ */
+function dudasDelBuzon(mailbox, today, days) {
+  const sinMedir = (motivo) => ({ valor: null, motivo, maquinas: 0, sin_medir: null });
+  try {
+    const PRUNE = require('../dashboard/prune.js');
+    const { leerUnionesDeCarpetas } = require('../dashboard/reducer.js');
+    let conf;
+    try { conf = PRUNE.leerConfig(path.join(__dirname, '..', 'dashboard', 'sources.json')); } catch { return sinMedir('no se pudo leer la configuración de los hallazgos (sources.json)'); }
+    let viejas = new Set();
+    try {
+      const u = leerUnionesDeCarpetas(mailbox);
+      if (u && u.estado === 'medidas') viejas = new Set([...u.carpetas].filter(([, x]) => x.estado === 'unida' || x.estado === 'compartida').map(([n]) => n));
+    } catch { /* sin uniones, cada carpeta cuenta como una máquina */ }
+    const acc = PRUNE.leerHallazgos({ local: null, claveLocal: null, buzon: mailbox, ventana: { desde: menosDias(today, days), hasta: today },
+      fuera: { hallazgos: 0, corridas: 0 }, hoy: today, fuentes: null, maxDias: conf.max_dias_hallazgos, viejas });
+    if (acc.buzonIlegible) return sinMedir('la carpeta del buzón no se pudo leer');
+    if (!acc.medidas.size) return { ...sinMedir('ninguna máquina subió su serie de hallazgos medida'), sin_medir: acc.sinMedir.length };
+    const items = acc.lista.map((h) => ({ fecha: h.fecha, revisor: comoNombre(h.dueno), regla: comoNombre(h.regla), disposicion: h.disposicion, veredicto: h.veredicto }));
+    const REF = require('../../../skills/tycon-pipeline/scripts/lib/refutation.js');
+    return { valor: REF.doubtsFromList(items, today, days), motivo: null, maquinas: acc.medidas.size, sin_medir: acc.sinMedir.length };
+  } catch (e) {
+    return sinMedir(`las dudas de los revisores no se pudieron contar (${e && /^[A-Za-z_]{1,30}$/.test(String(e.constructor && e.constructor.name)) ? e.constructor.name : 'error'})`);
+  }
+}
 
 /** Escribe entero o no escribe: a un temporal al lado y después el renombre (si el renombre falla, el temporal se borra). */
 function escribirEntero(p, contenido) {
@@ -376,7 +414,8 @@ async function run(opts) {
   } catch (e) { process.stderr.write(`pedidos de ejecuciones: el paso falló (${(e && e.constructor && /^[A-Za-z_]{1,30}$/.test(e.constructor.name) ? e.constructor.name : 'error')}); esta noche no se pidió ninguno\n`); }
   const desde = menosDias(today, days);
   const estado = { fecha: today, completo: true, motivo: null, miradas: 0, con_fallas: 0, nuevas: 0, sin_hilo: 0, hilos_sin_hooks: 0, ilegibles: 0, causas: [],
-    escapes_autorizados: 0, maquinas_sin_frenos: 0 };
+    escapes_autorizados: 0, maquinas_sin_frenos: 0,
+    dudas_revisores: { valor: null, motivo: 'la pasada no llegó a leer el buzón', maquinas: 0, sin_medir: null } };
   const previa = pasadaDeHoy(path.join(raiz, 'last-run.json'), today);
   if (previa.ilegible) estado.ilegibles += 1;
   const vistas = leerVistas(path.join(raiz, 'causas-vistas.json'));
@@ -483,6 +522,7 @@ async function run(opts) {
 
     const espejo = volcadosDelEspejo(mailbox);
     if (espejo === null) { estado.completo = false; estado.motivo = 'la carpeta del buzón no se pudo leer'; return cortadaAntes(); }
+    estado.dudas_revisores = dudasDelBuzon(mailbox, today, days);
     // las fichas por ejecución de antes que quedan en pending/ pasan a su causa antes de revisar
     migrar({ ops: opsDir, today });
     const lista = espejo.lista;
@@ -623,7 +663,7 @@ function main(argv) {
     .then((r) => { process.stdout.write(`${JSON.stringify(r.estado || { motivo: r.motivo }, null, 2)}\n`); return r.codigo; });
 }
 
-module.exports = { run, main, migrar, leerFicha, diaDelNombre, causaDe, enlaceDeCaso, MOTIVOS };
+module.exports = { run, main, migrar, leerFicha, diaDelNombre, causaDe, enlaceDeCaso, dudasDelBuzon, MOTIVOS };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((c) => { process.exitCode = c; }, (e) => { process.stderr.write(`runs-review: ${e && e.stack ? e.stack : e}\n`); process.exitCode = 1; });
