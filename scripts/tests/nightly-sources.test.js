@@ -390,6 +390,11 @@ test('T8c BaseEnLaPunta_NoMedido_DiceQuienLoMide (A469)', () => {
   // 🔴 y a medio empujar también: su propia rama remota no es la base (medía sólo lo no empujado)
   fs.writeFileSync(path.join(repo, 'a.txt'), '4'); git(repo, ['commit', '-qam', 'tres']);
   assert.equal(baseDelDiff({ cwd: repo, env: {} }), primero, 'a medio empujar');
+  // una rama que salió de otra y la sigue compara contra esa otra, no contra main
+  const madre = git(repo, ['rev-parse', 'HEAD']).trim();
+  git(repo, ['checkout', '-q', '-b', 'hija', '--track', 'mi-rama']);
+  fs.writeFileSync(path.join(repo, 'a.txt'), '5'); git(repo, ['commit', '-qam', 'cuatro']);
+  assert.equal(baseDelDiff({ cwd: repo, env: {} }), madre, 'la rama madre');
   // y T17 la usa: con la base en la punta sale saltada con ese motivo, no verde (en este clon sin cambios; con cambios
   // sin commitear, como el de quien escribe esta prueba, mide)
   const limpio = spawnSync('git', ['diff', '--quiet', 'HEAD'], { cwd: ROOT, encoding: 'utf8', env: sinGitDelPadre() }).status === 0;
@@ -1332,7 +1337,8 @@ function baseDelDiff({ cwd = ROOT, env = process.env } = {}) {
   const cand = [];
   if (env.TYCON_DIFF_BASE) cand.push({ ref: env.TYCON_DIFF_BASE, pedida: true });
   // la rama de arriba, salvo que sea la misma rama empujada (origin/<esta rama>): ésa no es de dónde salió, y con ella se
-  // mediría sólo lo no empujado
+  // mediría sólo lo no empujado. Límite anotado: así se compara con el origin/main de esta copia; si está atrasado, el
+  // diff trae de más (TYCON_DIFF_BASE fija otra base)
   const u = g(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']);
   const rama = g(['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim();
   const arriba = u.status === 0 ? u.stdout.trim() : '';
