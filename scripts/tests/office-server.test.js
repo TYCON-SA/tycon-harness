@@ -831,13 +831,14 @@ test('T54 BackChannel_Closed_1008: la página no puede mandarle nada al proceso'
   other.close();
 });
 
-test('T55 VendoredWs_PinnedAndOffline: ws 8.22.0 copiada tal cual, cargada sin red ni node_modules', () => {
+test('T55 VendoredWs_PinnedAndOffline: ws copiada tal cual, en la versión fijada, cargada sin red ni node_modules', () => {
   const pkg = JSON.parse(fs.readFileSync(path.join(VENDOR_WS, 'package.json'), 'utf8'));
-  assert.strictEqual(pkg.version, '8.22.0');
+  // la versión fijada: 8.23.0 corrige CVE-2026-140009 (A406, 2/12)
+  assert.strictEqual(pkg.version, '8.23.0');
   assert.strictEqual(pkg.license, 'MIT');
   assert.match(fs.readFileSync(path.join(VENDOR_WS, 'LICENSE'), 'utf8'), /Permission is hereby granted, free of charge/);
   const stamp = JSON.parse(fs.readFileSync(path.join(VENDOR_WS, 'VERSION.json'), 'utf8'));
-  assert.strictEqual(stamp.version, '8.22.0');
+  assert.strictEqual(stamp.version, '8.23.0');
   assert.match(stamp.integrity, /^sha512-/);
   for (const [rel, sha] of Object.entries(stamp.files)) {
     const got = crypto.createHash('sha256').update(fs.readFileSync(path.join(VENDOR_WS, rel))).digest('hex');
