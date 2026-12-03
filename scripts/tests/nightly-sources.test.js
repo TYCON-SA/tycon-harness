@@ -359,22 +359,37 @@ test('T8 Github_PruebasDeHoyPasan @story-1.6 @ac-5', (t) => {
 test('T8c BaseEnLaPunta_NoMedido_DiceQuienLoMide (A469)', () => {
   // 🔴 mutación: con la base en la punta (la noche y la validación del privado ponen TYCON_DIFF_BASE=HEAD) el diff queda
   // vacío y T8 y T17 daban verde sin mirar nada. «No medido» nunca es verde, y dice quién lo mide de verdad
-  const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'base-punta-'));
-  const g = (...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@t', ...a], { cwd: repo, encoding: 'utf8' });
-  g('init', '-q'); fs.writeFileSync(path.join(repo, 'a.txt'), '1'); g('add', '.'); g('commit', '-qm', 'uno');
-  const primero = g('rev-parse', 'HEAD').stdout.trim();
-  fs.writeFileSync(path.join(repo, 'a.txt'), '2'); g('commit', '-qam', 'dos');
+  // el repo de juguete, con el git() de arriba: sin las variables que git le pasa a sus ganchos, que lo harían escribir
+  // en la rama de verdad
+  const repo = tmp('base-punta-');
+  git(repo, ['init', '-q', '-b', 'main']); fs.writeFileSync(path.join(repo, 'a.txt'), '1'); git(repo, ['add', '.']); git(repo, ['commit', '-qm', 'uno']);
+  const primero = git(repo, ['rev-parse', 'HEAD']).trim();
+  fs.writeFileSync(path.join(repo, 'a.txt'), '2'); git(repo, ['commit', '-qam', 'dos']);
   const enLaPunta = motivoSinMedir({ cwd: repo, env: { TYCON_DIFF_BASE: 'HEAD' } });
   assert.match(enLaPunta || '', /^no medido: la base del diff es la punta/);
   assert.match(enLaPunta, /lo mide la CI del público en cada pedido/);
   // con una base de verdad se mide, aunque no cambie nada en los archivos que miran las pruebas
   assert.equal(motivoSinMedir({ cwd: repo, env: { TYCON_DIFF_BASE: primero } }), null);
-  // y con cambios sin commitear también: quien trabaja antes de su primer commit tiene la base en la punta
-  fs.writeFileSync(path.join(repo, 'b.txt'), 'nuevo');
+  // un archivo suelto (sin seguimiento) no es un cambio que comparar: sigue sin medir
+  fs.writeFileSync(path.join(repo, 'suelto.txt'), 'x');
+  assert.match(motivoSinMedir({ cwd: repo, env: { TYCON_DIFF_BASE: 'HEAD' } }) || '', /^no medido/);
+  // con cambios sin commitear en lo seguido sí hay qué comparar: quien trabaja antes de su primer commit
+  fs.writeFileSync(path.join(repo, 'a.txt'), '3');
   assert.equal(motivoSinMedir({ cwd: repo, env: { TYCON_DIFF_BASE: 'HEAD' } }), null);
+  git(repo, ['checkout', '-q', '--', 'a.txt']);
+  // 🔴 una rama ya empujada tiene la base en su propia rama de arriba, igual a la punta: se compara con main, no se salta
+  const remoto = tmp('base-punta-remoto-');
+  git(remoto, ['init', '-q', '--bare']);
+  git(repo, ['remote', 'add', 'origin', remoto]);
+  git(repo, ['push', '-q', 'origin', `${primero}:refs/heads/main`]);
+  git(repo, ['fetch', '-q', 'origin']);
+  git(repo, ['checkout', '-q', '-b', 'mi-rama']);
+  git(repo, ['push', '-q', '-u', 'origin', 'mi-rama']);
+  assert.equal(motivoSinMedir({ cwd: repo, env: {} }), null, 'compara con origin/main');
+  assert.equal(baseDelDiff({ cwd: repo, env: {} }), primero);
   // y T17 la usa: con la base en la punta sale saltada con ese motivo, no verde (en este clon sin cambios; con cambios
   // sin commitear, como el de quien escribe esta prueba, mide)
-  const limpio = spawnSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: ROOT, encoding: 'utf8' }).stdout.trim() === '';
+  const limpio = spawnSync('git', ['diff', '--quiet', 'HEAD'], { cwd: ROOT, encoding: 'utf8', env: sinGitDelPadre() }).status === 0;
   if (!limpio) return;
   // el proceso de adentro corre como uno nuevo: sin el contexto del corredor de pruebas que lo lanzó
   const env = { ...process.env, TYCON_DIFF_BASE: 'HEAD' };
@@ -1308,14 +1323,21 @@ test('T39 Dependencias_RepoDeFuenteNoSeDiceFueraDeLaLista @story-1.6 @ac-8', () 
  * (en la CI el checkout es el commit de la mezcla: no hay rama de arriba ni main local) y main. null si no hay ninguna.
  */
 function baseDelDiff({ cwd = ROOT, env = process.env } = {}) {
+  // sin las variables que git le pasa a sus ganchos: con GIT_DIR heredado, git leería otro repo que el de cwd
+  const g = (args) => spawnSync('git', args, { cwd, encoding: 'utf8', env: sinGitDelPadre() });
+  const punta = g(['rev-parse', 'HEAD']).stdout.trim();
   const cand = [];
-  if (env.TYCON_DIFF_BASE) cand.push(env.TYCON_DIFF_BASE);
-  const u = spawnSync('git', ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], { cwd, encoding: 'utf8' });
-  if (u.status === 0 && u.stdout.trim()) cand.push(u.stdout.trim());
-  cand.push('origin/main', 'main');
-  for (const ref of cand) {
-    const b = spawnSync('git', ['merge-base', 'HEAD', ref], { cwd, encoding: 'utf8' });
-    if (b.status === 0 && b.stdout.trim()) return b.stdout.trim();
+  if (env.TYCON_DIFF_BASE) cand.push({ ref: env.TYCON_DIFF_BASE, pedida: true });
+  const u = g(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']);
+  if (u.status === 0 && u.stdout.trim()) cand.push({ ref: u.stdout.trim() });
+  cand.push({ ref: 'origin/main' }, { ref: 'main' });
+  for (const { ref, pedida } of cand) {
+    const b = g(['merge-base', 'HEAD', ref]);
+    if (b.status !== 0 || !b.stdout.trim()) continue;
+    // una rama ya empujada tiene la base en su propia rama de arriba, igual a la punta: se sigue con main. La que se pide
+    // con TYCON_DIFF_BASE se respeta, y la de main también (en main mismo no hay otra)
+    if (b.stdout.trim() === punta && !pedida && ref !== 'origin/main' && ref !== 'main') continue;
+    return b.stdout.trim();
   }
   return null;
 }
@@ -1323,16 +1345,21 @@ function baseDelDiff({ cwd = ROOT, env = process.env } = {}) {
 /**
  * Por qué las pruebas que comparan con main no pueden medir, o null si pueden. Sin base no hay con qué comparar. Con la
  * base en la punta (la noche y la validación del privado ponen TYCON_DIFF_BASE=HEAD: miden un árbol armado, sin
- * historia) y el árbol limpio el diff sale vacío y pasarían sin mirar nada: lo que esas pruebas miran lo mide la CI del público en cada
+ * historia) y sin cambios en lo seguido, el diff sale vacío y pasarían sin mirar nada: lo que esas pruebas miran lo mide la CI del público en cada
  * pedido.
  */
 function motivoSinMedir({ cwd = ROOT, env = process.env } = {}) {
   const base = baseDelDiff({ cwd, env });
   if (!base) return 'no medido: no hay base para comparar con main (ni TYCON_DIFF_BASE, ni rama de arriba, ni origin/main, ni main)';
-  const punta = spawnSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).stdout.trim();
-  // con cambios sin commitear (quien trabaja antes de su primer commit) sí hay qué comparar
-  const limpio = spawnSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd, encoding: 'utf8' }).stdout.trim() === '';
-  if (base === punta && limpio) return 'no medido: la base del diff es la punta (TYCON_DIFF_BASE=HEAD), no hay cambio que comparar; lo mide la CI del público en cada pedido';
+  const g = (args) => spawnSync('git', args, { cwd, encoding: 'utf8', env: sinGitDelPadre() });
+  const punta = g(['rev-parse', 'HEAD']).stdout.trim();
+  // con cambios sin commitear en lo seguido (quien trabaja antes de su primer commit) sí hay qué comparar; un archivo
+  // suelto sin seguimiento no es un cambio de la historia
+  const sinCambios = g(['diff', '--quiet', 'HEAD']).status === 0;
+  if (base === punta && sinCambios) {
+    const como = env.TYCON_DIFF_BASE ? ` (TYCON_DIFF_BASE=${env.TYCON_DIFF_BASE})` : '';
+    return `no medido: la base del diff es la punta${como}, no hay cambio que comparar; lo mide la CI del público en cada pedido`;
+  }
   return null;
 }
 
