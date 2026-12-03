@@ -599,7 +599,17 @@ async function main() {
   if (ri >= 0 && !(runners && runners.length)) { console.error('workflow-lite: --runners sin lista'); return 1; }
   const cwd = (argsValue && argsValue.repo) || process.cwd();
   const usoFile = oi >= 0 && argv[oi + 1] ? usoDe(argv[oi + 1]) : null;
-  const result = await runWorkflow(scriptPath, argsValue, { cwd, timeoutMs: 20 * 60 * 1000, agentsDir, runners, usoFile });
+  const crudo = await runWorkflow(scriptPath, argsValue, { cwd, timeoutMs: 20 * 60 * 1000, agentsDir, runners, usoFile });
+  // Una lente limpia vale sólo con su prueba en disco, junto al resultado del pase (`step-05b-adversarial.json`, el
+  // archivo del contrato, el mismo que mira el control de antes de editar): la caja del guion no lee archivos, así que se
+  // comprueba acá, ANTES de escribir. La que no la tiene queda sin-medir y el pase, no medido (sale 3). Que la prueba sea
+  // de este lanzamiento lo mira el cierre, que tiene su hora
+  const destino = oi >= 0 && argv[oi + 1] ? path.resolve(argv[oi + 1]) : null;
+  const comprobado = destino && path.basename(destino).toLowerCase() === 'step-05b-adversarial.json'
+    ? require('./lib/adversarial-verdict.js').comprobarLentes(crudo, { resultado: destino, repo: cwd })
+    : { obj: crudo, cambiadas: [] };
+  for (const c of comprobado.cambiadas) process.stderr.write(`wflite: ${c.lens} → sin-medir: ${c.motivo}\n`);
+  const result = comprobado.obj;
   const json = JSON.stringify(result, null, 1);
   if (oi >= 0) { fs.writeFileSync(argv[oi + 1], json + '\n'); console.log(`wflite: resultado → ${argv[oi + 1]}`); }
   else console.log(json);

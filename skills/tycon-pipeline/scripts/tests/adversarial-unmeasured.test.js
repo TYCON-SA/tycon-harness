@@ -548,6 +548,14 @@ test('T12 8.56-Paso8_NoMedido_Frena @story-8.56 @ac-10 @ac-11', () => {
   assert.equal(re.status, 0, re.stderr);
   // el resultado trae los sellos de lo que se congeló al lanzar (historia 8.161)
   const { sellos } = JSON.parse(re.stdout);
+  // 🔴 Falla con (A462, 2.10.2 y 10.5): un resultado sin los sellos (un pase lanzado a mano) o un cierre sin --result que
+  // dicen «relanzalo» sin decir cómo. Los dos dan los comandos: congelar, lanzar de nuevo y pasarle los sellos al pase
+  const sinSellos = correr(home, SID, ['mark-adversarial-result', '0', '--type', '5b', '--result', resultado(home, MEDIDO(home), 'sin-sellos.json')]);
+  assert.notEqual(sinSellos.status, 0);
+  assert.match(sinSellos.stderr, /freeze-adversarial[\s\S]*mark-adversarial-launched <runId nuevo> 5b --relaunch[\s\S]*sellos[\s\S]*mark-adversarial-result/, sinSellos.stderr);
+  const sinResultado = correr(home, SID, ['mark-adversarial-result', '0', '--type', '5b']);
+  assert.notEqual(sinResultado.status, 0);
+  assert.match(sinResultado.stderr, /relanzalo:[\s\S]*freeze-adversarial[\s\S]*--relaunch/, sinResultado.stderr);
   assert.equal(correr(home, SID, ['mark-adversarial-result', '0', '--type', '5b', '--result', resultado(home, { ...MEDIDO(home), sellos }, 'otro.json')]).status, 0);
   correr(home, SID, ['complete-step', '8']);
   assert.equal(lineaDelFreno(home).at(-1).status, 'ok');

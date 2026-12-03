@@ -234,6 +234,9 @@ const CHAINS = {
     // Código deprecado del repo (lib/deprecated.js): con `deprecated.edit: block`, editarlo sin una historia que lo pida
     // frena acá; con `warn`, el aviso sale después de editar (en post-edit), que es el que le llega al modelo.
     { name: 'on-deprecated-edit', path: path.join(PIPELINE_SCRIPTS, 'on-deprecated-edit.js'), steps: ['all'], effect: 'blocks', failMode: 'open' },
+    // El resultado del pase adversarial no declara limpia una lente sin su constancia en disco: se mira al escribirlo,
+    // no recién al cerrar. Cerrado: si no corre, el resultado no se escribe.
+    { name: 'on-adversarial-result-write', path: path.join(PIPELINE_SCRIPTS, 'on-adversarial-result-write.js'), steps: ['all'], effect: 'blocks', failMode: 'closed' },
   ],
   'post-edit': [
     // antes de esta tabla van las entradas de la integración de horas elegida (integrationEntries)

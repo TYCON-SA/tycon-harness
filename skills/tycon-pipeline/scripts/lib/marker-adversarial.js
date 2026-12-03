@@ -13,6 +13,7 @@ const {
   quitarSalteoDelRegistro, readMarker, resolveStoryPath, sellosDe,
   veredictoPaseAdversarial, writeMarker,
 } = require('./marker-shared.js');
+const { homeCommand, pipelineRel } = require('./home-command.js');
 
 // Estado estructurado del pase adversarial
 // cuando se lanza TEMPRANO (al cierre de «Correr las pruebas», en paralelo con los revisores).
@@ -325,7 +326,11 @@ function anotarPaseDelCarril({ confirmados, marker, flag }) {
     salir(`--result ${ruta}: no lo pude leer (${String(e.message).split('\n')[0]}) — no se anotó nada.`);
   }
   if (medicion.confirmados !== confirmados) salir(`<N> = ${confirmados} pero el resultado trae ${medicion.confirmados} confirmado(s) — no se anotó nada.`);
-  if (!medicion.medido) salir(`el pase quedó sin medir (${medicion.motivo}): relanzalo; un pase que no revisó todo no deja constancia.`);
+  if (!medicion.medido) {
+    salir(`el pase quedó sin medir (${medicion.motivo}): un pase que no revisó todo no deja constancia. Relanzalo con el mismo `
+      + `comando con que lo corriste (step-08-adversarial-pass.md §Acción: la herramienta Workflow, o workflow-lite.js con --out) `
+      + `y anotá el resultado nuevo con ${homeCommand(pipelineRel('scripts/marker.js'))} mark-adversarial-result <N> --adhoc --result <archivo>.`);
+  }
   const num = (k) => { const v = flag(k); if (v === undefined) return 0; if (!/^\d+$/.test(String(v))) salir(`${k} '${v}' tiene que ser un entero ≥ 0`); return parseInt(v, 10); };
   const pruebas = num('--tests'), propias = num('--own'), diferidos = num('--deferred');
   if (confirmados > 0 && pruebas + propias + diferidos !== confirmados) salir(`--tests ${pruebas} + --own ${propias} + --deferred ${diferidos} ≠ ${confirmados} confirmados: cada hallazgo va a la suite o se difiere con motivo.`);
@@ -374,10 +379,12 @@ function cmdMarkAdversarialResult(countRaw) {
   // los hermanos que cambiaron después del lanzamiento y quedan para la próxima vuelta de revisores
   let alReloop = null;
   if (tipo === '5b' || resultadoRuta !== undefined) {
-    const { medicionDelResultado, SALIDA_APROBADA } = require('./adversarial-verdict.js');
+    const { medicionDelResultado, SALIDA_APROBADA, comandosDeRelanzar } = require('./adversarial-verdict.js');
     if (!resultadoRuta) {
       console.error('marker.js mark-adversarial-result: el pase adversarial se anota con --result <archivo>: el JSON que devolvió el pase (<RUN_DIR>/step-05b-adversarial.json). El número sale de ahí, no del que anota.');
-      console.error(`  Si el pase no corrió entero: relanzalo, o ${SALIDA_APROBADA}.`);
+      console.error('  Si el pase no corrió entero, relanzalo:');
+      for (const l of comandosDeRelanzar(homeCommand(pipelineRel('scripts/marker.js')))) console.error(`    ${l}`);
+      console.error(`  O ${SALIDA_APROBADA}.`);
       process.exit(2);
     }
     const abs = path.resolve(resultadoRuta);
@@ -403,6 +410,9 @@ function cmdMarkAdversarialResult(countRaw) {
         })();
       if (motivoSellos) {
         console.error(`marker.js mark-adversarial-result: --result ${abs} ${motivoSellos}: no es el resultado de lo que se congeló al lanzar el pase — no se anotó nada.`);
+        // un pase lanzado a mano no trae los sellos: se lanza de nuevo sobre lo congelado y el pase recibe esos sellos
+        console.error('  Para que el pase deje su constancia, lanzalo sobre lo congelado y pasale los sellos:');
+        for (const l of comandosDeRelanzar(homeCommand(pipelineRel('scripts/marker.js')))) console.error(`    ${l}`);
         process.exit(2);
       }
       const ft = require('./frozen-tree.js');
@@ -435,7 +445,8 @@ function cmdMarkAdversarialResult(countRaw) {
         appendLog('gates.log', { name: 'frozen-sibling', status: 'blocked', quien: 'mark-adversarial-result', repos: cambiados.map((x) => x.repo) });
         console.error('marker.js mark-adversarial-result BLOQUEADO — el código de un repo hermano cambió después de lanzar el pase: el pase no miró esto.');
         for (const x of cambiados) console.error(`   · ${path.basename(x.repo)}: ${x.error || x.files.join(', ')}`);
-        console.error('  Relanzá el pase sobre lo de ahora (freeze-adversarial y mark-adversarial-launched --relaunch). No se anotó nada.');
+        console.error('  Relanzá el pase sobre lo de ahora. No se anotó nada:');
+        for (const l of require('./adversarial-verdict.js').comandosDeRelanzar(homeCommand(pipelineRel('scripts/marker.js')))) console.error(`    ${l}`);
         process.exit(2);
       }
     }
