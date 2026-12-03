@@ -101,7 +101,7 @@ fan-out no ocurrió (partes del Arranque salteadas, orden secuencial), lanzar lo
      vacía = no falta nada.
 
    - **`servicio_real`** (sólo si avisa): las pruebas de la story simulan un servicio de afuera y ninguna va contra el
-     real. Lo calcula un programa, no el validador. Se suma al reporte del paso como **`VAL-W21`** con su texto tal cual
+     real. Lo calcula un programa, no el validador, y llega aunque `validadores` venga vacío. Se suma al reporte del paso como **`VAL-W21`** con su texto tal cual
      (WARNING: pausa como cualquier WARNING fuera de la whitelist, no bloquea). Es una pregunta para la persona: no la
      contestes vos. Se apaga con una prueba contra el servicio real o su sandbox, o con una línea
      `sin-servicio-real: <por qué>` en la story.

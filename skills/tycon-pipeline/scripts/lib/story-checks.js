@@ -434,14 +434,21 @@ function limpiarProsa(s, maxChars) {
 // en las palabras de cada renglón de la sección de pruebas, con los nombres de prueba partidos (`Cobro_ConMockDelProveedor`
 // → «cobro con mock del proveedor»).
 const SIMULA_RE = /\b(mock\w*|stub\w*|fake\w*|simulad[oa]s?|simula[nr]?|de mentira|doble de prueba|test doubles?|msw|nock|wiremock)\b/;
-const AFUERA_RE = /\b(proveedor\w*|tercero\w*|third party|extern[oa]s?|external\w*|vendor\w*|pasarela\w*|gateway\w*|webhook\w*|servicio de afuera)\b/;
-const REAL_RE = /\b(real(es)?|sandbox\w*|claves? de prueba|test keys?|en vivo|live|staging|homologaci[oó]n|contra el servicio)\b/;
-const SIN_SERVICIO_REAL_RE = /^\s*[-*]?\s*`?sin-servicio-real\s*:/im;
+const AFUERA_RE = /\b(proveedor\w*|terceros|third party|extern[oa]s?|external(?! id)\w*|vendor\w*|pasarela\w*|(?<!bad )gateway\w*|webhook\w*|servicio de afuera)\b/;
+// contra el real: el sandbox o sus claves de prueba lo dicen solos; «real», «live», «staging» y «en vivo», sólo junto al
+// servicio de afuera (si no, «tiempo real» o «datos reales» apagaban el aviso)
+const REAL_SOLO_RE = /\b(sandbox\w*|claves? de prueba|test keys?)\b/;
+const REAL_CON_AFUERA_RE = /\b(real(es)?|en vivo|live|staging|homologaci[oó]n)\b/;
+const SIN_SERVICIO_REAL_RE = /^\s*[-*]?\s*`?sin-servicio-real\s*:\s*\S/im;
 
 /** Las palabras de un renglón, con los nombres de prueba partidos y en minúsculas. */
 function palabrasDe(linea) {
   return String(linea)
+    // las rutas de archivos no son palabras de la prueba (`src/webhooks/x.js`)
+    .replace(/\S*\/\S*/g, ' ')
     .replace(/([a-záéíóúñ0-9])([A-ZÁÉÍÓÚÑ])/g, '$1 $2')
+    // una sigla pegada a la palabra que sigue (`APIMock` → «api mock»)
+    .replace(/([A-ZÁÉÍÓÚÑ]+)([A-ZÁÉÍÓÚÑ][a-záéíóúñ])/g, '$1 $2')
     .replace(/[_|`*]/g, ' ')
     .replace(/-/g, ' ')
     .toLowerCase();
@@ -459,7 +466,8 @@ function pruebasSinServicioReal(story) {
   const lineas = sec.text.split('\n').map(palabrasDe);
   const simuladas = lineas.filter((l) => SIMULA_RE.test(l) && AFUERA_RE.test(l));
   if (!simuladas.length) return null;
-  if (lineas.some((l) => REAL_RE.test(l) && !SIMULA_RE.test(l))) return null;
+  const contraElReal = (l) => !SIMULA_RE.test(l) && (REAL_SOLO_RE.test(l) || (REAL_CON_AFUERA_RE.test(l) && AFUERA_RE.test(l)));
+  if (lineas.some(contraElReal)) return null;
   return `Las pruebas simulan un servicio de afuera (${simuladas.length} renglón/es de la sección de pruebas) y ninguna va contra el servicio real. `
     + '¿Hace falta una prueba contra el servicio real o su sandbox (con sus claves de prueba)? Si no, una línea en la historia lo dice: '
     + '`sin-servicio-real: <por qué>`. Lo decide la persona: es un aviso, no frena.';

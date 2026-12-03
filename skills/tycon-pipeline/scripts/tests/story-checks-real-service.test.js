@@ -59,6 +59,28 @@ test('T2 no avisa con una prueba contra el real, con la nota, con un simulado in
   assert.ok(aviso(['Cobro_MockDelProveedorReal_Aprobado']));
 });
 
+test('T4 «real» cuenta sólo si nombra el servicio de afuera, y lo de negocio no salta (revisión)', () => {
+  // 🔴 «tiempo real», «datos reales» o «backend real» apagaban el aviso: no son una prueba contra el servicio de afuera
+  assert.ok(aviso(['Cobro_ConMockDelProveedor_Aprobado', 'Tablero_SeActualizaEnTiempoReal']), 'tiempo real');
+  assert.ok(aviso(['Cobro_ConMockDelProveedor_Aprobado', 'Importa_ConDatosReales_Guarda']), 'datos reales');
+  assert.ok(aviso(['Cobro_ConMockDelProveedor_Aprobado', 'Charge_AgainstLiveBackend_Ok']), 'live sin el servicio de afuera');
+  assert.equal(aviso(['Cobro_ConMockDelProveedor_Aprobado', 'Cobro_ContraElProveedorReal_Aprobado']), null, 'el proveedor real');
+  assert.equal(aviso(['Charge_WithFakeVendor_Ok', 'Charge_AgainstVendorStaging_Ok']), null, 'staging del vendor');
+  // 🔴 un error de red o un identificador no son un servicio de afuera
+  assert.equal(aviso(['PostCalls_MockApiFails_Returns502BadGateway']), null, '502 Bad Gateway');
+  assert.equal(aviso(['Cliente_StubConExternalId_Guarda']), null, 'ExternalId');
+  // la ruta de un archivo no cuenta: sólo las palabras de la prueba
+  assert.equal(aviso(['Cobro_ConMockDelRepositorio_Guarda `src/webhooks/cobros.js`']), null, 'ruta con webhooks');
+  // «provider» suelto es casi siempre plomería propia (FakeTimeProvider, IServiceProvider): no cuenta; y «tercero» es
+  // también un ordinal: sólo «terceros»
+  assert.equal(aviso(['Reglas_ConFakeTimeProvider_Vencen', 'Host_ServiceProviderMock_Arranca']), null, 'provider');
+  assert.equal(aviso(['Paso_ElTerceroConMock_Avanza']), null, 'el tercero');
+  // una sigla pegada a la palabra se parte
+  assert.ok(aviso(['Charge_APIMockOfThirdParty_Ok']), 'APIMock');
+  // la nota sin motivo no apaga el aviso
+  assert.ok(aviso(['Cobro_ConMockDelProveedor_Aprobado'], { extra: 'sin-servicio-real:' }), 'nota vacía');
+});
+
 test('T3 el aviso sale al validar (pipeline.js validators) y no en mech-check', () => {
   const puestas = { TYCON_STORY_REVIEW: '0', TYCON_PACKS_DEFAULT: 'none' };
   const prev = Object.fromEntries(Object.keys(puestas).map((k) => [k, process.env[k]]));
