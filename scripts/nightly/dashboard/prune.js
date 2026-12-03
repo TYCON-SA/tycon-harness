@@ -200,7 +200,7 @@ function leerHallazgos({ local, claveLocal, buzon, ventana, fuera, hoy, fuentes,
       duenaDe.set(h.corrida, clave);
       const fecha = h.ts.slice(0, 10);
       if (fecha < ventana.desde || fecha > ventana.hasta) { fuera.hallazgos += 1; continue; }
-      acc.lista.push({ fecha, corrida: h.corrida, regla: h.regla, dueno: h.dueno, disposicion: h.disposicion });
+      acc.lista.push({ fecha, corrida: h.corrida, regla: h.regla, dueno: h.dueno, disposicion: h.disposicion, ...(h.veredicto ? { veredicto: h.veredicto } : {}) });
     }
     acc.medidas.set(clave, new Set(serie.volcados.map((v) => v.volcado)));
   };
@@ -643,4 +643,4 @@ if (require.main === module) {
   require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/dashboard/prune.js', { exitCode: 2, prefix: 'poda: ' });
   main();
 }
-module.exports = { podar, leerConfig, ESTADOS, NoMedido };
+module.exports = { podar, leerConfig, leerHallazgos, ESTADOS, NoMedido };

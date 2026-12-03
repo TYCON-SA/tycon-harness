@@ -55,10 +55,13 @@
  *     --weekly: el informe de la revisión de la semana (`.dashboard/weekly-review/latest.json` del clon de
  *       mantenimiento): las dos mañanas siguientes a su semana, cuántas propuestas por forma, dónde se deciden y la línea en
  *       llano del patrón más repetido (filtrada de nombres); fuera de esa ventana, nada
- *     --runs: las carpetas de corrida del repo (`.advisors/pipeline-runs`, por defecto las de la raíz del árbol): de sus
- *       `findings.json` de la última semana salen las dudas repetidas de los revisores. El mensaje lleva sólo la cantidad
- *       («dudas de revisores: N», y nada si no hay); el revisor, la regla y cuántas veces quedan en `dudas_revisores` del
- *       `--json` y de la constancia. Sin carpeta que leer es `null` con su motivo, nunca un 0
+ *     Las dudas repetidas de los revisores salen de la revisión de las ejecuciones de esa noche:
+ *       `inbox/runs-review/last-run.json` (`dudas_revisores`, que junta el buzón de todas las máquinas) del clon de
+ *       --runs-review o, sin él, de la raíz del árbol. El mensaje lleva sólo la cantidad («dudas de revisores: N», y
+ *       nada si no hay); el revisor, la regla y cuántas veces quedan en `dudas_revisores` del `--json` y de la
+ *       constancia. Sin la revisión de hoy, o sin series medidas, es `null` con su motivo, nunca un 0
+ *     --runs: en vez de eso, las carpetas de corrida de un repo (`.advisors/pipeline-runs`): de sus `findings.json` de
+ *       la última semana (una máquina, un repo; sirve para probarlo a mano)
  *     --operations: el operations.json de donde salen el canal y `site.url` (por defecto, el de la raíz del árbol)
  *     --profile: el perfil del equipo que la noche ya bajó; o --team-repos y --clone-dir, para que lo baje del repo que
  *       declara `profile` (con la credencial de CLONE_TOKEN). Los canales salen de su `integrations.notify.channels`; sin
@@ -675,14 +678,15 @@ function leerConfig(archivo, nombre, fallos) {
 }
 
 /**
- * Las dudas repetidas de los revisores, de las carpetas de corrida commiteadas del repo (`.advisors/pipeline-runs/*`,
- * su `findings.json`) de la última semana: la misma (revisor, regla) con dos o más «falsos» confirmados por un
- * verificador, o con dos o más desacuerdos (el verificador reprodujo lo que el autor quería descartar).
- * `{ valor: [{ revisor, regla, falsos, desacuerdos }], motivo }`; sin carpeta que leer, `valor: null` con el motivo.
- * El texto del mensaje lleva sólo la cantidad: el revisor y la regla quedan en el `--json` y en la constancia.
+ * Las dudas repetidas de los revisores de la última semana: la misma (revisor, regla) con dos o más «falsos»
+ * confirmados por un verificador, o con dos o más desacuerdos (el verificador reprodujo lo que el autor quería
+ * descartar). `{ valor: [{ revisor, regla, falsos, desacuerdos }], motivo }`; lo que no se pudo medir, `valor: null`
+ * con el motivo. Sin `runs`, de la revisión de las ejecuciones de hoy (`runsReview`, o la raíz del árbol): ahí están
+ * las de todas las máquinas, del buzón. Con `runs`, de esas carpetas de corrida. El texto del mensaje lleva sólo la
+ * cantidad: el revisor y la regla quedan en el `--json` y en la constancia.
  */
-function dudasDeRevisores(runs, hoy) {
-  if (!runs) return { valor: null, motivo: 'no se indicó la carpeta de ejecuciones del repo', no_leidas: 0 };
+function dudasDeRevisores({ runs, runsReview, hoy }) {
+  if (!runs) return dudasDeLaRevision(runsReview || RAIZ, hoy);
   // La librería vive con el pipeline: una copia del resumen sin ella al lado (un laboratorio, una instalación parcial)
   // no tiene con qué leer las constancias, y eso es «no medido», no «sin dudas» ni una caída del resumen entero.
   const lib = path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'refutation.js');
@@ -691,6 +695,26 @@ function dudasDeRevisores(runs, hoy) {
   // El revisor y la regla salen de un `findings.json` del repo: pasan por el mismo filtro de nombres que lineaRetros.
   if (r.valor) r.valor = r.valor.map((d) => ({ ...d, revisor: nombreSeguro(d.revisor), regla: nombreSeguro(d.regla) }));
   return r;
+}
+
+/** `dudas_revisores` de la revisión de las ejecuciones de hoy, con sus nombres filtrados; lo que falta, null con motivo. */
+function dudasDeLaRevision(dir, hoy) {
+  const no = (motivo) => ({ valor: null, motivo, no_leidas: 0 });
+  let l;
+  try { l = JSON.parse(fs.readFileSync(path.join(dir, 'inbox', 'runs-review', 'last-run.json'), 'utf8')); }
+  catch (e) { return no(e && e.code === 'ENOENT' ? 'la revisión de las ejecuciones no corrió (no hay last-run.json)' : 'la pasada de la revisión de las ejecuciones no se pudo leer'); }
+  if (!l || typeof l !== 'object' || l.fecha !== hoy) return no('la revisión de las ejecuciones de hoy no corrió');
+  const d = l.dudas_revisores;
+  if (!d || typeof d !== 'object' || Array.isArray(d)) return no('la revisión de las ejecuciones no trae las dudas (un arnés anterior)');
+  if (d.valor === null) {
+    const fijo = typeof d.motivo === 'string' && require('../runs-review/runs-review.js').MOTIVOS_DUDAS.some((re) => re.test(d.motivo));
+    return no(fijo ? `revisión de las ejecuciones: ${d.motivo}` : 'la revisión de las ejecuciones no las midió');
+  }
+  const entero = (n) => Number.isInteger(n) && n >= 0;
+  if (!Array.isArray(d.valor) || !d.valor.every((x) => x && typeof x === 'object' && entero(x.falsos) && entero(x.desacuerdos))) {
+    return no('las dudas de la revisión de las ejecuciones no se pudieron leer');
+  }
+  return { valor: d.valor.map((x) => ({ revisor: nombreSeguro(x.revisor), regla: nombreSeguro(x.regla), falsos: x.falsos, desacuerdos: x.desacuerdos })), motivo: null, no_leidas: 0 };
 }
 
 function armar(a) {
@@ -721,7 +745,7 @@ function armar(a) {
   if (!fichas) fallos.push(`no se pudieron leer las fichas en ${a.pending}`);
   else fallos.push(...fichas.ilegibles);
   const comp = comparar(a.fuente, a.out, a.hoy, rubros);
-  const dudas = dudasDeRevisores(a.runs, a.hoy);
+  const dudas = dudasDeRevisores({ runs: a.runs, runsReview: a.runsReview, hoy: a.hoy });
   // lo que va debajo de la sección: las dudas de revisores (sin dudas, o sin fuente, nada: la fuente que falta se dice
   // en `dudas_revisores.motivo`, no con un 0) y, en el vigilante, su renglón de fichas y lo que volvió. El de
   // dependencias va con las ejecuciones (lineaEjecuciones), que la edición de las 08:00 vuelve a poner tal cual. La
@@ -1742,7 +1766,6 @@ function main(argv) {
   a.fuente = FUENTE_DE_LA_OPCION[a.fuente];
   // el canal y la dirección del sitio, del operations.json de la raíz del árbol (como work-items.js)
   a.operations = a.operations || path.join(RAIZ, 'operations.json');
-  a.runs = a.runs || path.join(RAIZ, '.advisors', 'pipeline-runs');
   if (a.fuente === 'dependencias') {
     a.out = a.out || path.join(RAIZ, '.dashboard', 'dependencias');
     a.pending = a.pending || path.join(RAIZ, 'inbox', 'dependencies');
@@ -1777,4 +1800,4 @@ if (require.main === module) {
 }
 module.exports = { armar, texto, identidad, entregado, comparar, rubrosDependencias, rubrosVigilante, parseArgs, seccionExtra, TOPE, TOPE_MENSAJE, NOMBRES_CAUSA,
   lineaDe, lineaEjecuciones, lineaFichas, lineasFichasDelClon, lineasCerrados, fichasDeLaConstancia, renglonEjValido, renglonVolvioValido,
-  renglonCerradoValido, veredicto };
+  renglonCerradoValido, veredicto, dudasDeRevisores };

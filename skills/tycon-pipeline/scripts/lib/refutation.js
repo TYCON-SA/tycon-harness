@@ -342,25 +342,49 @@ function repeatedDoubts(runsDir, today, days) {
   const hasta = Date.parse(`${today}T23:59:59Z`);
   if (!Number.isFinite(hasta)) return { valor: null, motivo: 'la fecha de hoy no es una fecha', no_leidas: noLeidas };
   const desde = hasta - (days || 7) * 86400000;
-  const por = new Map();
+  const items = [];
   for (const run of runs) {
     if (run.t < desde || run.t > hasta) continue;
     for (const f of run.findings) {
-      const v = f.refutation && f.refutation.verdict;
-      if (v !== 'refutado' && v !== 'reproducido') continue;
-      if (v === 'refutado' && f.disposition !== 'refuted') continue;
-      const k = `${text(f.advisor)}\u0000${text(f.rule_id)}`;
-      const r = por.get(k) || { revisor: text(f.advisor), regla: text(f.rule_id), falsos: 0, desacuerdos: 0 };
-      if (v === 'refutado') r.falsos++; else r.desacuerdos++;
-      por.set(k, r);
+      items.push({ revisor: text(f.advisor), regla: text(f.rule_id), disposicion: f.disposition, veredicto: f.refutation && f.refutation.verdict });
     }
   }
-  const valor = [...por.values()].filter((r) => r.falsos >= 2 || r.desacuerdos >= 2)
+  return { valor: contarDudas(items), motivo: null, no_leidas: noLeidas };
+}
+
+/**
+ * LA regla de una duda repetida, sobre hallazgos ya aplanados (`{ revisor, regla, disposicion, veredicto }`): la misma
+ * (revisor, regla) con dos o más «falsos» (refutado por el verificador y descartado por el autor) o dos o más
+ * desacuerdos (el verificador reprodujo lo que el autor quería descartar). La usan las carpetas de corrida
+ * (repeatedDoubts) y el buzón (doubtsFromList, desde runs-review.js).
+ */
+function contarDudas(items) {
+  const por = new Map();
+  for (const f of items) {
+    const v = f.veredicto;
+    if (v !== 'refutado' && v !== 'reproducido') continue;
+    if (v === 'refutado' && f.disposicion !== 'refuted') continue;
+    const k = `${f.revisor}\u0000${f.regla}`;
+    const r = por.get(k) || { revisor: f.revisor, regla: f.regla, falsos: 0, desacuerdos: 0 };
+    if (v === 'refutado') r.falsos++; else r.desacuerdos++;
+    por.set(k, r);
+  }
+  return [...por.values()].filter((r) => r.falsos >= 2 || r.desacuerdos >= 2)
     .sort((a, b) => (a.revisor < b.revisor ? -1 : a.revisor > b.revisor ? 1 : a.regla < b.regla ? -1 : a.regla > b.regla ? 1 : 0));
-  return { valor, motivo: null, no_leidas: noLeidas };
+}
+
+/**
+ * Las dudas repetidas de una lista de hallazgos con su día (`fecha`, AAAA-MM-DD): los de los últimos `days` días
+ * hasta `today` incluido. Es la fuente del buzón, donde cada hallazgo trae su día y no su carpeta de corrida.
+ */
+function doubtsFromList(items, today, days) {
+  const hasta = Date.parse(`${today}T00:00:00Z`);
+  if (!Number.isFinite(hasta)) return [];
+  const desde = new Date(hasta - (days || 7) * 86400000).toISOString().slice(0, 10);
+  return contarDudas((items || []).filter((f) => f && typeof f.fecha === 'string' && f.fecha > desde && f.fecha <= today));
 }
 
 module.exports = {
   VERSION, OUTPUT_MAX_BYTES, VERDICTS, RUNS_WINDOW, RATE_THRESHOLD, RATE_MIN_SAMPLE,
-  build, validate, sameFinding, decide, summary, commandForSummary, COMMAND_SUMMARY_MAX, idOf, constanciaPath, load, readConstancia, blocksDismissal, identity, trimOutput, reviewerRates, repeatedDoubts, confirmedFalse,
+  build, validate, sameFinding, decide, summary, commandForSummary, COMMAND_SUMMARY_MAX, idOf, constanciaPath, load, readConstancia, blocksDismissal, identity, trimOutput, reviewerRates, doubtsFromList, repeatedDoubts, confirmedFalse,
 };
