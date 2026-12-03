@@ -63,8 +63,11 @@ operation answers "no credential" with that command, without calling ClickUp.
 ## What the harness does with the card
 
 - **When the story is created**: it creates the task in the list of its type, with the description and the criteria,
-  the tags and the time estimate. If the story has an epic, it links it to the epic's task; if the epic does not exist
-  or the link fails, the task is still created and the warning says so (retrying would duplicate it).
+  the tags and the time estimate. A description and criteria that arrive in HTML are turned into markdown, because
+  ClickUp does not render HTML; text already in markdown arrives unchanged. If the story has an epic, it links it to the
+  epic's task; if the epic does not exist or the link fails, the task is still created and the warning says so
+  (retrying would duplicate it). An epic number that `epic_links` does not translate is not looked up in ClickUp: the
+  task stays unlinked and the warning says to add it to `epic_links` in `.tycon/work-items.yaml`.
 - **When implementation starts**: it moves it to `state_active`. A status the list does not have is rejected, naming
   the ones it does have, without touching the task. A closed task is not reopened unless a person asks for it.
 - **When closing**: first it logs the hours as a time entry, then it posts the comment and, if the configuration has
