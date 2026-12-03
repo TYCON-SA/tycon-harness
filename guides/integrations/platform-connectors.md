@@ -317,7 +317,8 @@ que el agente usa la CLI de esa plataforma en la sesión.
 ```
 
 - `when: "after-command"` lo muestra después del primer comando que empieza con alguno de `commands` (la CLI y una de
-  sus primeras palabras), una vez por sesión; vuelve a aparecer si la conversación se compacta o se limpia.
+  sus primeras palabras, o la CLI y varias palabras juntas, como `forge pr create`), una vez por sesión; vuelve a
+  aparecer si la conversación se compacta o se limpia.
 - Sólo aparece si la organización eligió esa plataforma para algo (`platform.js chosen`): la regla de una plataforma que
   el equipo no usa no se muestra nunca.
 - `text` es el archivo, dentro de la carpeta del conector. Las reglas se escriben como las del `CLAUDE.md`: qué hacer,

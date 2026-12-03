@@ -7,4 +7,5 @@ del pedido:
     az repos pr policy queue --id <N> --evaluation-id <evaluationId>
 
 Nunca en un lazo: cada encolada es una corrida que ocupa un carril. Si un empuje nuevo cambia la punta, se vuelven a
-encolar las de esa punta, también una vez.
+encolar las de esa punta, también una vez. Después de un empuje, `context.buildId` puede seguir mostrando la corrida de
+la punta vieja: si `context.isExpired` o `context.buildIsNotCurrent` dicen `true`, esa corrida no es de la punta actual.

@@ -995,4 +995,4 @@ function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = 
   return null;
 }
 
-module.exports = { pasosDeLaVueltaExtra, fotoAlLanzar, topeDeVueltas, revisoresDelCatalogo, aplicarModelosDeRevisores, tierDe, buildStoryDigest, buildAdvisorContext, validateFilesExist, reloopHintsFor, emptyWorkGate, salidaDelFreno, rethinkGate, PRECHEQUEO, congelarVuelta, contextoConLaCopia, resumenReglas, reglasRevisores, conLanzadorCodex, logStep5Start };
+module.exports = { pasosDeLaVueltaExtra, horaDe, movidaDesde, fotoAlLanzar, topeDeVueltas, revisoresDelCatalogo, aplicarModelosDeRevisores, tierDe, buildStoryDigest, buildAdvisorContext, validateFilesExist, reloopHintsFor, emptyWorkGate, salidaDelFreno, rethinkGate, PRECHEQUEO, congelarVuelta, contextoConLaCopia, resumenReglas, reglasRevisores, conLanzadorCodex, logStep5Start };

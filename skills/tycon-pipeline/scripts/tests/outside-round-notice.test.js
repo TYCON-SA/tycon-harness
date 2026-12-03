@@ -35,7 +35,7 @@ const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const hace = (seg) => new Date(Date.now() - seg * 1000).toISOString();
 
 /** Un repo con una story; con `corrida`, el marcador de la sesión la tiene abierta. */
-function laboratorio({ corrida = true } = {}) {
+function laboratorio({ corrida = true, vueltas = {} } = {}) {
   const repo = tmp('orn-repo-');
   const home = tmp('orn-home-');
   execFileSync('git', ['-C', repo, 'init', '-q'], { stdio: 'ignore' });
@@ -46,7 +46,7 @@ function laboratorio({ corrida = true } = {}) {
   fs.mkdirSync(path.join(state, 'advisor-runs'), { recursive: true });
   if (corrida) {
     fs.writeFileSync(path.join(state, 'active', `${SID}.json`), JSON.stringify({ storyId: '9.9', storyPath: story, repoPath: repo,
-      sessionId: SID, startedAt: hace(600), stepsCompleted: [0, 1, 2, 3, 4], stepsPending: [5], iterations: {}, fileEvents: [], checks: {} }));
+      sessionId: SID, startedAt: hace(600), stepsCompleted: [0, 1, 2, 3, 4], stepsPending: [5], iterations: vueltas, fileEvents: [], checks: {} }));
   }
   const env = { ...process.env, HOME: home, USERPROFILE: home, CLAUDE_CODE_SESSION_ID: SID, TYCON_AUTO_SNAPSHOT: '0', TYCON_REVIEW_ROSTER: '0' };
   for (const k of ['TYCON_SPAWN_GOVERNANCE', 'TYCON_GUIDES_DIR', 'NODE_TEST_CONTEXT', 'TYCON_REVIEW_MAX_ROUNDS']) delete env[k];
@@ -54,6 +54,14 @@ function laboratorio({ corrida = true } = {}) {
   return {
     repo, home, log,
     registro: (lineas) => fs.appendFileSync(log, lineas.map((l) => JSON.stringify(l)).join('\n') + '\n'),
+    // lanza el gancho sin esperar a los otros: devuelve lo que ve la persona
+    lanzarALaVez: (agente) => new Promise((resolve) => {
+      const p = require('child_process').spawn(process.execPath, [HOOK], { cwd: repo, env });
+      let salida = '';
+      p.stdout.on('data', (d) => { salida += d; });
+      p.on('close', () => { try { resolve(salida.trim() ? (JSON.parse(salida).systemMessage || '') : ''); } catch { resolve(''); } });
+      p.stdin.end(JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Agent', session_id: SID, cwd: repo, tool_input: { subagent_type: agente, prompt: 'revisá' } }));
+    }),
     // lanza el gancho y devuelve { persona, agente }: lo que ve cada uno ('' si no hubo aviso)
     lanzar: (agente = REVISOR) => {
       const r = spawnSync(process.execPath, [HOOK], { encoding: 'utf8', cwd: repo, env,
@@ -107,9 +115,41 @@ test('T5 un agente que no revisa código no recibe el aviso', () => {
   assert.match(l.lanzar().persona, /no va a contar/);
 });
 
+test('T7 (A472) el aviso da la ruta de la historia, que es lo que pide pipeline.js advisors', () => {
+  const l = laboratorio();
+  const r = l.lanzar();
+  assert.ok(r.persona.includes(`--story ${path.join(l.repo, 'story.md')}`), r.persona);
+});
+
+test('T8 una sesión que retoma una corrida con vueltas también recibe el aviso: check-count lee sólo su registro', () => {
+  // 🔴 mutación: callarlo porque el marcador tiene vueltas (ese lanzamiento tampoco cuenta: check-count lee el registro de
+  // la sesión que cuenta, y la que retoma no tiene ahí la ronda de la anterior)
+  const l = laboratorio({ vueltas: { 1: { ts: hace(300), files: {} } } });
+  assert.match(l.lanzar().persona, /no va a contar/);
+});
+
+test('T9 (A472) revisores lanzados a la vez: el aviso sale una sola vez', async () => {
+  // 🔴 mutación: marcar «ya avisado» con un renglón que se lee y después se escribe (dos a la vez avisan los dos)
+  const l = laboratorio();
+  const veces = await Promise.all(['tycon-plugin-security-basics', 'tycon-silent-failure-hunter', 'tycon-plugin-security-basics', 'tycon-silent-failure-hunter']
+    .map((a) => l.lanzarALaVez(a)));
+  assert.equal(veces.filter((x) => /no va a contar/.test(x)).length, 1, JSON.stringify(veces));
+});
+
 test('T6 una corrida nueva lo vuelve a decir', () => {
   const l = laboratorio();
   assert.match(l.lanzar().persona, /no va a contar/);
   l.registro([{ ts: new Date().toISOString(), event: 'run-start' }]);
   assert.match(l.lanzar().persona, /no va a contar/);
+  // 🔴 la marca de «ya avisado» de la corrida anterior no queda: una sola por sesión
+  const marcas = fs.readdirSync(path.dirname(l.log)).filter((f) => f.includes('.fuera-de-ronda.'));
+  assert.equal(marcas.length, 1, marcas.join(', '));
+  // 🔴 la de otra sesión, de hace más de una semana, también se va
+  const vieja = path.join(path.dirname(l.log), 'otra-sesion.jsonl.fuera-de-ronda.abc123');
+  fs.writeFileSync(vieja, 'x');
+  const hace8dias = new Date(Date.now() - 8 * 24 * 3600 * 1000);
+  fs.utimesSync(vieja, hace8dias, hace8dias);
+  l.registro([{ ts: new Date().toISOString(), event: 'run-start' }]);
+  l.lanzar();
+  assert.ok(!fs.existsSync(vieja), 'la marca vieja de otra sesión quedó');
 });
