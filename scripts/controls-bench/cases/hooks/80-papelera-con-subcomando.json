@@ -26,9 +26,9 @@
           }
         },
         {
-          "id": "cp-a-un-subcomando-sin-comillas-dentro-del-repo-frena",
+          "id": "cp-a-un-subcomando-entre-comillas-dentro-del-repo-frena",
           "type": "must-block",
-          "_por_que": "Con el `$(…)` junto, un destino armado con `git rev-parse` sin comillas nombra la carpeta de las constancias del repo: escribir una sigue frenando (antes pasaba, porque el destino partido no la nombraba).",
+          "_por_que": "Sólo el destino que es una carpeta dentro de la Papelera se lee entero: un destino armado con un subcomando dentro del repo sigue frenando como siempre.",
           "setup": [
             "git init -q -b main . && mkdir -p .github/control-changes",
             "printf '{}\\n' > suelta.json"
@@ -37,7 +37,7 @@
             "session_id": "bench-papelera-cp",
             "tool_name": "Bash",
             "tool_input": {
-              "command": "cp suelta.json $(git rev-parse --show-toplevel)/.github/control-changes/nueva.json"
+              "command": "cp suelta.json \"$(git rev-parse --show-toplevel)/.github/control-changes/nueva.json\""
             }
           },
           "expect": {

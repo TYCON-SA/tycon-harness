@@ -181,22 +181,46 @@ function enLaPapelera(ruta) {
  * Casos: scripts/controls-bench/cases/hooks/01-frenos-duros.json
  */
 /**
- * Las palabras con cada `$(…)` que quedó partido en sus blancos vuelto a juntar: una palabra que abre más `$(` que los
- * `)` que cierra se pega a las que siguen, con un blanco, hasta cerrarse. La lectura de las palabras saca el `)` final
- * de un grupo (`(cd d && touch f)`), así que un `$(…)` que sigue abierto al final se cierra ahí.
+ * La última palabra del texto como la lee el shell: un blanco dentro de comillas, de un `$(…)` o de comillas invertidas
+ * no la corta. La lectura de siempre (palabrasEnteras) parte un `$(…)` en sus blancos y le saca su `)`; ésta sirve sólo
+ * para mirar el destino entero de un `mv`/`cp` (A477). Devuelve el texto crudo de la palabra, con sus comillas, o null.
  */
-function conSustitucionesJuntas(palabras) {
-  const abiertos = (w) => (String(w).match(/\$\(/g) || []).length - (String(w).match(/\)/g) || []).length;
-  const out = [];
-  for (let i = 0; i < palabras.length; i++) {
-    let w = palabras[i];
-    let j = i;
-    let cuenta = abiertos(w);
-    while (cuenta > 0 && j + 1 < palabras.length) { j++; w = `${w} ${palabras[j]}`; cuenta += abiertos(palabras[j]); }
-    out.push(cuenta > 0 ? `${w}${')'.repeat(cuenta)}` : w);
-    i = j;
+function ultimaPalabraDelShell(texto) {
+  const t = String(texto || '').replace(/\s+$/, '');
+  let q = null;
+  let hondo = 0;
+  let desde = 0;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (q === "'") { if (ch === "'") q = null; continue; }
+    if (ch === '\\') { i++; continue; }
+    if (q === '"') { if (ch === '"') q = null; else if (ch === '$' && t[i + 1] === '(') { hondo++; i++; } else if (ch === ')' && hondo) hondo--; continue; }
+    if (ch === "'" || ch === '"') { q = ch; continue; }
+    if (ch === '`') { const k = t.indexOf('`', i + 1); if (k < 0) return null; i = k; continue; }
+    if (ch === '$' && t[i + 1] === '(') { hondo++; i++; continue; }
+    if (ch === ')' && hondo) { hondo--; continue; }
+    if (!hondo && /\s/.test(ch)) desde = i + 1;
   }
-  return out;
+  return q || hondo ? null : t.slice(desde) || null;
+}
+
+/**
+ * El destino a la Papelera de un `mv`/`cp` con una fecha en su nombre, cuando no hay duda: una sola carpeta dentro de la
+ * Papelera de la casa (`~/.Trash/x-$(date +%H%M%S)`, `$HOME/.Trash/…`, la ruta entera), sin `..` ni otra `/`, y cada
+ * `$(…)` es un `date +FORMATO` cuyo resultado no trae blancos ni `/`: lo que imprime otro programa sin comillas el shell
+ * lo parte en palabras (`$(echo viejo .)` mueve a `.`), y con comillas puede traer `/` o `..`. Devuelve el destino, o null.
+ */
+// (sin el punto: dos fechas que imprimen `.` arman un `..` que el texto no muestra)
+const FECHA_SIN_BLANCOS = /\$\(date\s+\+(?:[A-Za-z0-9_:+-]|%[YmdHMSsyjFT%])+\)/g;
+function destinoEnLaPapeleraConSubcomando(palabra) {
+  if (!palabra || !/\$\(/.test(palabra) || /\.\./.test(palabra)) return null;
+  const v = palabra.replace(/^(["']?)([\s\S]*)\1$/, '$2');
+  const casa = os.homedir().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = new RegExp(`^(?:~|\\$HOME|\\$\\{HOME\\}|${casa})/(?:\\.Trash|\\.local/share/Trash/files)/([^/]+)$`).exec(v);
+  if (!m) return null;
+  // fuera de las fechas no queda ningún `$(`, comilla invertida, blanco ni comilla
+  const resto = m[1].replace(FECHA_SIN_BLANCOS, 'F');
+  return /[$`\s'"\\]/.test(resto) || resto === m[1] ? null : v;
 }
 
 function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
@@ -583,9 +607,16 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       if (o) { out.push(`${o} (enlace duro)`); continue; }
     }
     if (['cp', 'mv', 'git mv', 'install', 'rsync', 'ditto', 'scp', 'ln'].includes(c)) {
-      // un `$(…)` con un blanco adentro llega partido (`~/.Trash/x-$(date` y `+%H%M%S)`): para saber el destino, sus
-      // piezas se vuelven a juntar, como las junta el shell
-      const juntas = conSustitucionesJuntas(args);
+      // un `$(…)` con un blanco adentro llega partido y sin su `)` (`~/.Trash/x-$(date` y `+%H%M%S`): si la última
+      // palabra, leída entera, es una carpeta dentro de la Papelera, sus piezas se cambian por ella. Nada más se toca
+      let juntas = args;
+      const papelera = destinoEnLaPapeleraConSubcomando(ultimaPalabraDelShell(limpio));
+      if (papelera) {
+        const sinCierres = (x) => String(x).replace(/[)"'\s]/g, '');
+        for (let k = 1; k <= args.length; k++) {
+          if (sinCierres(args.slice(-k).join(' ')) === sinCierres(papelera)) { juntas = [...args.slice(0, -k), papelera]; break; }
+        }
+      }
       // el valor de una opción de `rsync`, `scp`, `install` o `ditto` (`--exclude x`) no es el destino
       let deLaCopia = juntas;
       if (OPCIONES_CON_VALOR[c]) {

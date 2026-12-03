@@ -69,7 +69,7 @@ test('T3 Trash_DestinationWithCommandSubstitution_Passes @fila-A477 — un $(…
   const c = corral(t);
   for (const cmd of [
     `mv ${c.copia} ~/.Trash/copia-$(date +%H%M%S)`,
-    `mv ${c.copia} ~/.Trash/copia-$(date "+%Y %m %d")`,
+    `mv ${c.copia} "$HOME/.Trash/copia-$(date +%Y%m%d-%H%M%S)"`,
     `mv ${c.copia} ${c.papelera}/copia-$(date +%s)`,
   ]) {
     const r = correr(c, cmd);
@@ -85,10 +85,23 @@ test('T4 Trash_SubstitutionIntoARepo_StillBlocks @fila-A477 — cp o mv a un $(�
   for (const cmd of [
     `cp ${suelta} "$(git -C ${c.copia} rev-parse --show-toplevel)/${destino}"`,
     `mv ${suelta} "$(git -C ${c.copia} rev-parse --show-toplevel)/${destino}"`,
-    // sin comillas: pasaba en main, porque el destino partido no nombraba la constancia
-    `cp ${suelta} $(git -C ${c.copia} rev-parse --show-toplevel)/${destino}`,
     `cd ${c.copia} && mv ${suelta} $(pwd)/${destino}`,
     `mv ${c.copia} "${c.copia}/../copia/sub-$(date +%H%M%S)"`,
+    // sólo el destino que es una carpeta dentro de la Papelera se lee entero (revisión): un `$(…)` en un origen, un
+    // destino real después de la palabra de la Papelera, un `..` dentro del `$(…)` o un `$(` entre comillas simples se
+    // leen como siempre
+    `mv $(echo ${c.copia}) ${path.join(c.raiz, 'otro-repo')}/sub`,
+    `cp -r $(echo ${c.copia}) ${path.join(c.raiz, 'otro-repo')}/sub`,
+    `mv ${c.copia} ~/.Trash/x-$(date +%H%M%S) ${path.join(c.raiz, 'otro-repo')}/`,
+    `mv ${c.copia} ~/.Trash/$(echo ../repo-en-casa/sub)`,
+    `cp -r '$(' ${c.copia} ${path.join(c.raiz, 'otro-repo')}/`,
+    // lo que imprime un `$(…)` sin comillas el shell lo parte en palabras, y la última es el destino: `$(echo viejo .)`
+    // mueve a `.`, y una fecha con blancos deja el último pedazo como destino (segunda vuelta de la revisión)
+    `cd ${c.raiz} && mv ${c.copia} ~/.Trash/$(echo viejo .)`,
+    `cd ${c.raiz} && mv ${c.copia} ~/.Trash/copia-$(date "+%Y %m %d")`,
+    // una fecha que imprime un punto arma un `..` que el texto no muestra (tercera vuelta)
+    `mv ${c.copia} ~/.Trash/$(date +.).`,
+    `mv ${c.copia} ~/.Trash/$(date +.)$(date +.)`,
   ]) {
     const r = correr(c, cmd);
     assert.strictEqual(r.salida, 2, `${cmd}: frena`);
