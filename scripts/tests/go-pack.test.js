@@ -76,12 +76,19 @@ test('GoPack_Valido: un revisor condicional, con prefijo GO', () => {
   assert.strictEqual(r.group, 'condicional');
   assert.deepStrictEqual(r.prefixes, ['GO']);
   for (const k of ['when', 'surface', 'depth']) assert.ok(r[k], `declara ${k}`);
+  // la descripción del revisor entra en el tope de los agentes (agent-descriptions.test.js)
+  const desc = (fs.readFileSync(path.join(PACK, 'agents', `${AGENT}.md`), 'utf8').match(/^description: (.*)$/m) || [])[1] || '';
+  assert.ok([...desc].length <= 200, `descripción de ${[...desc].length} caracteres`);
 });
 
-test('GoPack_CuandoCorre: con .go o go.mod; no con .ts, ni apagado', () => {
+test('GoPack_CuandoCorre: con un .go; no con go.mod solo, ni con .ts, ni apagado', () => {
   assert.ok(advisorsFor('internal/orders/service.go').includes(AGENT), 'un .go');
-  assert.ok(advisorsFor('go.mod').includes(AGENT), 'go.mod');
-  assert.ok(advisorsFor('services/api/go.sum').includes(AGENT), 'un go.sum en una subcarpeta');
+  assert.ok(advisorsFor('cmd/api/main_test.go').includes(AGENT), 'una prueba de Go');
+  // un cambio sólo de go.mod o go.sum: ninguna regla mira ahí
+  assert.ok(!advisorsFor('go.mod').includes(AGENT), 'go.mod solo no');
+  assert.ok(!advisorsFor('services/api/go.sum').includes(AGENT), 'go.sum solo no');
+  // `all` lo incluye: es lo que la organización elige al prender todos los instalados
+  assert.ok(advisorsFor('internal/orders/service.go', 'all').includes(AGENT), 'con all');
   assert.ok(!advisorsFor('src/main.ts').includes(AGENT), 'un .ts no');
   assert.ok(!advisorsFor('internal/orders/service.go', 'none').includes(AGENT), 'apagado no corre');
 });

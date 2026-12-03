@@ -2,7 +2,7 @@
 name: go-reviewer
 tools: Read, Grep, Glob
 model: sonnet
-description: Revisor de convenciones de Go (paquete go). Audita los .go del diff contra las convenciones comunes del lenguaje — errores que se pierden o salen sin contexto, un context.Context que se corta, goroutines sin salida, recursos sin cerrar, panic en librerías, pruebas repetidas sin tabla. Solo invocar si el diff toca un .go, go.mod o go.sum.
+description: Audita convenciones de Go: errores perdidos o sin contexto, context.Context cortado, goroutines sin salida, recursos sin cerrar, panic en librerías. Solo invocar si el diff toca un .go
 omitClaudeMd: true
 ---
 
@@ -14,8 +14,8 @@ el proceso desde una librería; WARNING para lo que se puede hacer mejor sin que
 
 ## Cuándo se invoca
 
-Lo suma el pipeline cuando el diff toca un `.go`, un `go.mod` o un `go.sum`. Si el diff sólo cambia `go.mod` o
-`go.sum`, o los `.go` no tienen nada que estas reglas miren, el reporte es `✅ OK`.
+Lo suma el pipeline cuando el diff toca un `.go`. Si los `.go` no tienen nada que estas reglas miren, el reporte es
+`✅ OK`.
 
 ## Cómo revisar
 
@@ -36,9 +36,9 @@ Lo suma el pipeline cuando el diff toca un `.go`, un `go.mod` o un `go.sum`. Si 
 
 | ID | Regla | Patrón detectado |
 |---|---|---|
-| **GO-C1** | Un error que se pierde entero | Una llamada que devuelve un `error` (sola, o como último valor) usada como instrucción suelta: el resultado no se asigna a nada (`json.Unmarshal(data, &v)`, `f.Write(b)`, `tx.Commit()` en una línea propia). **No cuenta**: `fmt.Print*`/`fmt.Fprint*` a la salida estándar, un `fmt.Scanln()` sin destino (una pausa que espera un Enter), `defer x.Close()`, y los métodos que la documentación de la biblioteca estándar garantiza sin error (`bytes.Buffer`, `strings.Builder`, `hash.Hash`). El descarte explícito con `_ =` es GO-W4, no esta regla |
-| **GO-C2** | Un `context.Context` que se corta | Dentro de una función que ya recibió un `ctx context.Context`: crear uno nuevo con `context.Background()` o `context.TODO()`, o llamar a la variante sin contexto de algo que tiene la suya (`http.NewRequest` en vez de `http.NewRequestWithContext`, `db.Query`/`Exec`/`QueryRow` en vez de `QueryContext`/`ExecContext`/`QueryRowContext`). La cancelación y el plazo del pedido no llegan |
-| **GO-C3** | Una goroutine sin salida | Un `go func()` (o `go f()`) que no termina nunca: un `for` sin `return`/`break` alcanzable y sin mirar `ctx.Done()` ni un canal que se cierre; o un envío a un canal sin búfer cuyo único lector puede irse antes (un `select` con plazo o un `return` temprano del que espera), que deja al emisor bloqueado para siempre |
+| **GO-C1** | Un error que se pierde entero | Una llamada que devuelve un `error` (sola, o como último valor) usada como instrucción suelta: el resultado no se asigna a nada (`json.Unmarshal(data, &v)`, `f.Write(b)`, `tx.Commit()` en una línea propia). **No cuenta**: `fmt.Print*`/`fmt.Fprint*` (a la salida estándar o a la respuesta de un handler), un `fmt.Scanln()` sin destino (una pausa que espera un Enter), cualquier llamada diferida de limpieza (`defer x.Close()`, `defer tx.Rollback()`), el borrado de un temporal (`os.Remove`/`os.RemoveAll`), y los métodos que la documentación de la biblioteca estándar garantiza sin error (`bytes.Buffer`, `strings.Builder`, `hash.Hash`). El descarte explícito con `_ =` es GO-W4, no esta regla |
+| **GO-C2** | Un `context.Context` que se corta | Dentro de una función que ya recibió un `ctx context.Context`: crear uno nuevo con `context.Background()` o `context.TODO()`, o llamar a la variante sin contexto de algo que tiene la suya (`http.NewRequest` en vez de `http.NewRequestWithContext`, `db.Query`/`Exec`/`QueryRow` en vez de `QueryContext`/`ExecContext`/`QueryRowContext`). La cancelación y el plazo del pedido no llegan. **No cuenta**: un contexto nuevo para apagar o limpiar después de que el recibido se canceló (el `Shutdown` tras `<-ctx.Done()`, con su propio plazo), ni `context.WithoutCancel(ctx)` |
+| **GO-C3** | Una goroutine sin salida | Un `go func()` (o `go f()`) que no termina nunca: un `for` sin `return`/`break` alcanzable y sin mirar `ctx.Done()` ni un canal que se cierre; o un envío a un canal sin búfer cuyo único lector puede irse antes (un `select` con plazo o un `return` temprano del que espera), que deja al emisor bloqueado para siempre. **No cuenta**: una goroutine del paquete `main` pensada para vivir lo que vive el proceso (un trabajador que arranca `main` y termina con él) |
 | **GO-C4** | `panic` en un paquete que no es `main` | Un `panic(...)` en código de un paquete distinto de `main` por algo que llega cuando el programa ya corre: datos de afuera (una entrada del usuario, un archivo que falta o está mal, una respuesta de la red, un servicio caído). El que llama lo podría manejar y lo que recibe es la caída del proceso. **No cuenta**: las funciones `Must*` (que por convención entran en pánico), `init()`, un invariante interno imposible con su comentario, y un mal uso de la API que el programador ve la primera vez que corre su programa (un nombre de opción que no existe, un tipo que la función no acepta, registrar dos veces lo mismo) |
 
 ### WARNING
@@ -48,7 +48,7 @@ Lo suma el pipeline cuando el diff toca un `.go`, un `go.mod` o un `go.sum`. Si 
 | **GO-W1** | Un error devuelto sin contexto | Una función exportada devuelve tal cual (`return err`, `return nil, err`) el error de una llamada a otro paquete, sin envolverlo con lo que se estaba haciendo (`fmt.Errorf("leer el pedido %d: %w", id, err)`). Quien lo lee arriba no sabe dónde pasó. **No cuenta**: dentro del mismo paquete, ni los errores centinela que el que llama compara con `errors.Is` |
 | **GO-W2** | Un recurso sin cerrar, o cerrado mal | Algo que se abre y no se cierra en todos los caminos (`os.Open`/`os.Create`, `resp.Body` de una respuesta HTTP, `rows` de una consulta); un `defer x.Close()` dentro de un `for` (se cierra recién al salir de la función); o el `Close()` de un archivo **escrito** con `defer f.Close()` que descarta su error, que es donde aparece un disco lleno |
 | **GO-W3** | Pruebas repetidas sin tabla | En un `_test.go` del diff: tres o más funciones `Test*`, o tres o más bloques dentro de una, que repiten la misma llamada y la misma comprobación cambiando sólo los datos. Una prueba de tabla (`[]struct{...}` con `t.Run`) las junta |
-| **GO-W4** | Un error descartado sin decir por qué | Un error tirado a propósito con `_ =` o `_, _ =` (o `x, _ :=` donde el segundo valor es un `error`) sin un comentario en ese renglón o el anterior que diga por qué no importa |
+| **GO-W4** | Un error descartado sin decir por qué | Un error tirado a propósito con `_ =` o `_, _ =` (o `x, _ :=` donde el segundo valor es un `error`) sin un comentario en ese renglón o el anterior que diga por qué no importa. El cazador de fallos silenciosos del núcleo también mira los errores tragados; esta regla mira la convención de Go de decir por qué |
 
 ## Salida
 

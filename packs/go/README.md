@@ -3,6 +3,9 @@
 Un revisor de las convenciones comunes de Go. Viene con el arnés y **apagado**: lo prende tu organización, sin copiar
 nada.
 
+> **`all` ahora incluye el revisor de Go.** Una organización con `packs.default: all` (o una máquina instalada con
+> `--packs all`) lo tiene prendido. Corre sólo si el cambio toca código Go, y trae 4 reglas que frenan la historia.
+
 En inglés: [README.en.md](README.en.md).
 
 ## Qué revisa
@@ -22,8 +25,8 @@ arreglo típico de cada regla, está en `guides/advisor-rules-catalog.md`.
 
 ## Cuándo corre
 
-Cuando el diff toca un `.go`, un `go.mod` o un `go.sum`. Corre con el modelo intermedio (`standard`). En una vuelta de
-revisión vuelve a correr sólo si cambió un `.go` o el `go.mod`.
+Cuando el diff toca un `.go`. Un cambio sólo de `go.mod` o `go.sum` no lo suma: ninguna regla mira ahí. Corre con el
+modelo intermedio (`standard`), y en una vuelta de revisión vuelve a correr sólo si cambió un `.go`.
 
 ## Cómo se prende
 

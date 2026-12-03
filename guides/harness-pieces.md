@@ -34,7 +34,7 @@ claude-md-blocks/ · commands/ · adapters/ · build/
 mods/harness-mods/          los mods de Claude Code del arnés (el cartel de la corrida, /pipeline, /mods)
 pipelines/                  los seis azure-pipelines-*.yml
   pipelines/templates/      sus pedazos compartidos
-packs/                      sólo su README: los paquetes de un equipo (revisores, skills, guías, plantillas) llegan con su perfil
+packs/                      su README y go/ (el paquete de Go, apagado); los de un equipo (revisores, skills, guías, plantillas) llegan con su perfil
 examples/packs/             paquetes de ejemplo para copiar: no se instalan ni se activan
 inbox/                      lo que espera que alguien decida
   inbox/instincts/          los instintos minados

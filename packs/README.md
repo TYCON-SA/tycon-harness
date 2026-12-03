@@ -4,6 +4,9 @@ Un paquete es lo que una organización suma al núcleo para su stack: revisores,
 carpeta `packs/<nombre>/` con su `pack.json`. El núcleo trae uno solo, `go/` (las convenciones comunes de Go), y viene
 apagado: lo prende la organización como a cualquier otro.
 
+**`all` ahora incluye el revisor de Go**: corre sólo si el cambio toca código Go, y trae 4 reglas que frenan la historia
+([go/README.md](go/README.md)).
+
 Los paquetes de una organización viven en el repo de su perfil y llegan a cada máquina con la capa del equipo. Se
 activan con `packs.default` (`all`, `none` o una lista de nombres), desde la sección Paquetes de la pestaña
 Configuración del sitio o en el perfil del equipo; un repo puede achicar la lista con `packs:` en su

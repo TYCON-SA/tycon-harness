@@ -3,6 +3,9 @@
 A reviewer for the common Go conventions. It comes with the harness, **turned off**: your organization turns it on,
 without copying anything.
 
+> **`all` now includes the Go reviewer.** An organization with `packs.default: all` (or a machine installed with
+> `--packs all`) has it on. It runs only if the change touches Go code, and brings 4 rules that block the story.
+
 En castellano: [README.md](README.md).
 
 ## What it reviews
@@ -22,8 +25,8 @@ fix, is in `guides/advisor-rules-catalog.md`.
 
 ## When it runs
 
-When the diff touches a `.go`, a `go.mod` or a `go.sum`. It runs on the middle model (`standard`). In a review round it
-runs again only if a `.go` or the `go.mod` changed.
+When the diff touches a `.go`. A change to `go.mod` or `go.sum` alone does not add it: no rule looks there. It runs on
+the middle model (`standard`), and in a review round it runs again only if a `.go` changed.
 
 ## How to turn it on
 
