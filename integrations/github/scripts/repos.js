@@ -8,8 +8,9 @@
 //     (`{ platform, org }`, de `nightly.sources` en operations.json);
 //   · clone-repos.sh, sin fuentes declaradas, corre los dos modos de siempre:
 //       node repos.js org <destino> [<team-repos.json>]   los repos de los dueños de OWNERS, livianos, en <dueño>__<repo>
-//       node repos.js declared <destino>                   los de la entrada (`<ruta>\t<dueño>/<repo>`), main con
-//                                                          profundidad 1 y sin el token en su config
+//       node repos.js declared <destino>                   los de la entrada (`<ruta>\t<dueño>/<repo>[\t<rama>]`), la
+//                                                          rama declarada (vacía: main), con profundidad 1 y sin el
+//                                                          token en su config
 //     La cabecera de la credencial llega por REPOS_AUTH_HEADER, ya enmascarada por clone-repos.sh en la salida del paso.
 //
 // Habla con GitHub por TYCON_GH_CMD (por defecto gh; un `.js` corre con node) y clona desde GITHUB_SERVER_URL (las
@@ -152,17 +153,17 @@ function declared(dest, header, env, entrada) {
   const fallidos = [];
   fs.mkdirSync(dest, { recursive: true });
   for (const linea of lineasDe(entrada)) {
-    const i = linea.indexOf('\t');
-    const ruta = i < 0 ? linea : linea.slice(0, i);
-    const id = i < 0 ? '' : linea.slice(i + 1);
+    // `ruta<TAB>dueño/repo[<TAB>rama]`: la tercera columna es la rama publicada que declara la entrada (vacía: main)
+    const [ruta = '', id = '', rama = ''] = linea.split('\t');
     if (!ruta) continue;
+    if (rama && (!/^[A-Za-z0-9_][A-Za-z0-9._\/-]{0,99}$/.test(rama) || rama.includes('..'))) { console.log(`::warning::${ruta} declara una rama fuera de forma: no se clona`); fallidos.push(ruta); continue; }
     if (!NAME.test(id)) {
       console.log(`::warning::${ruta} no declara «github: <dueño>/<repo>» en repos.json: no se clona`);
       fallidos.push(ruta); continue;
     }
     if (ruta.startsWith('/') || ruta.includes('..')) { console.log(`::warning::la ruta «${ruta}» sale del destino: no se clona`); fallidos.push(ruta); continue; }
     fs.mkdirSync(path.dirname(path.join(dest, ruta)), { recursive: true });
-    const r = gitRun(['clone', '--quiet', '--depth=1', '--branch', 'main', `${server}/${id}.git`, path.join(dest, ruta)], { env: conCabecera(env, header) });
+    const r = gitRun(['clone', '--quiet', '--depth=1', '--branch', rama || 'main', `${server}/${id}.git`, path.join(dest, ruta)], { env: conCabecera(env, header) });
     if (r.status !== 0) {
       console.log(`::warning::No se pudo clonar ${id}: ${`${r.stdout || ''}${r.stderr || ''}`.split('\n').slice(0, 2).map((l) => `${l} `).join('')}`);
       fallidos.push(id);
