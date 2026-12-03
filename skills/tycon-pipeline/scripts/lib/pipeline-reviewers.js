@@ -535,6 +535,10 @@ function corridaAlTope() {
     const n = Math.max(rr.vueltas(m), servida.ok ? servida.last : 0, espejo.ok ? espejo.last : 0);
     const tope = rr.tope({ repo });
     if (n < tope.value) return null;
+    // el set se sirve igual: la última vuelta servida no llegó a lanzar revisores (se pide de nuevo la misma), o una
+    // persona ya autorizó la vuelta siguiente
+    if (n > 0 && !rr.lanzada(m, n)) return null;
+    if (rr.extras({ stateDir: stateDirOf(os.homedir()), story: String(m.storyId) }).some((x) => x.iter === n + 1)) return null;
     const de = { maquina: 'de esta máquina', repo: 'del repo', organizacion: 'de la organización', fabrica: 'de fábrica' }[tope.source] || '';
     return { n, tope: tope.value, de };
   } catch { return null; }

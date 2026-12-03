@@ -202,6 +202,10 @@ test('Rules_ComandoDeVariasPalabras_EnOrden: un aviso puede pedir el comando ent
   assert.ok(!N.matchesCommand('az repos pr policy queue --id 7 --evaluation-id e', 'az repos pr create'));
   assert.ok(!N.matchesCommand('az repos create pr', 'az repos pr create'), 'en orden');
   assert.ok(!N.matchesCommand('az repos list', 'az repos pr create'));
+  // 🔴 (A456) el valor de una opción delante no deja afuera el comando: las palabras van juntas, en cualquier lugar
+  assert.ok(N.matchesCommand('az --org o repos pr create', 'az repos pr create'));
+  assert.ok(N.matchesCommand('az --org o --project p repos pr create', 'az repos pr create'));
+  assert.ok(!N.matchesCommand('az repos pr list --title create', 'az repos pr create'), 'juntas, no sueltas');
   // una palabra sola sigue igual: entre las dos primeras
   assert.ok(N.matchesCommand('gh -R o/r pr checks 7', 'gh pr'));
   assert.ok(!N.matchesCommand('gh repo view pr', 'gh pr'));
@@ -220,6 +224,9 @@ test('Aviso_PedidoEnBorrador_ValidacionesAMano: el conector de Azure DevOps dice
   assert.match(texto, /borrador/);
   assert.match(texto, /az repos pr policy queue/);
   assert.match(texto, /una (sola )?vez/, 'encolar una vez, no en un lazo');
+  // 🔴 (A456) tras un empuje, la corrida que muestra puede ser de la punta vieja: dice cómo saberlo
+  assert.match(texto, /isExpired/);
+  assert.match(texto, /buildIsNotCurrent/);
 });
 
 test('Rules_TimeoutConOpciones_YSubagenteAparte', () => {

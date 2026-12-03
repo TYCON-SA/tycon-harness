@@ -156,7 +156,8 @@ function busySilence({ projectsDir, cwd, sid, now = Date.now(), silentMs, agentM
   const last = Number.isFinite(startedAt) ? Math.max(paso, startedAt) : paso;
   if (now - last < silentMs) return null;
   if (agentWroteSince(path.join(path.dirname(conversacion), String(sid), 'subagents'), now, agentMs)) return null;
-  return { minutos: Math.floor((now - last) / 60000), herramienta: lastToolOf(conversacion) };
+  // retomada: su último paso es de antes de retomarla, y no dice lo que hace ahora
+  return { minutos: Math.floor((now - last) / 60000), herramienta: last === paso ? lastToolOf(conversacion) : null };
 }
 
 module.exports = { silentAgents, busySilence, projectDirOf };

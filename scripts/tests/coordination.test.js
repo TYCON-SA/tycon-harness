@@ -4477,7 +4477,8 @@ test('T98e Status_OcupadaCallada_RecienRetomada: una sesión retomada hace poco 
   const t2 = toy();
   session(t2, 's-vieja', 'Vieja', { status: 'busy', statusUpdatedAt: mins(90), startedAt: mins(65) });
   conversacionQuieta(t2, 's-vieja', { minutos: 70 });
-  assert.deepStrictEqual(C.status(t2.opts).busySilent.map((b) => [b.session, b.minutos]), [['Vieja', 65]]);
+  // 🔴 (A456) la herramienta de su último paso es de antes de retomarla: no se muestra como si fuera lo que hace ahora
+  assert.deepStrictEqual(C.status(t2.opts).busySilent.map((b) => [b.session, b.minutos, b.herramienta]), [['Vieja', 65, null]]);
 });
 
 // Con el dueño ausente, qué le llega por los canales de aviso lo elige la organización:

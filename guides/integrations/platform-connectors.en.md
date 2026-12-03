@@ -297,7 +297,7 @@ shows up the first time the agent uses that platform's CLI in the session.
 ```
 
 - `when: "after-command"` shows it after the first command that starts with any of `commands` (the CLI and one of its
-  first words), once per session; it shows up again if the conversation is compacted or cleared.
+  first words, or the CLI and several words together, like `forge pr create`), once per session; it shows up again if the conversation is compacted or cleared.
 - It only shows up if the organization chose that platform for something (`platform.js chosen`): the rule of a platform
   the team does not use is never shown.
 - `text` is the file, inside the connector's folder. The rules are written like the ones in `CLAUDE.md`: what to do,

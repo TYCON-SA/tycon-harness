@@ -459,7 +459,7 @@ function recordLaunch(o) {
  * es un lanzamiento). Avisa y no frena; al tope de vueltas, lo niega on-advisor-cap.js. Null si no aplica o si no se pudo
  * mirar: un fallo propio no rompe el lanzamiento.
  */
-function avisoFueraDeRonda({ logPath, repo, story, advisor }) {
+function avisoFueraDeRonda({ logPath, repo, story, advisor, sessionId }) {
   try {
     if (!repo || !story) return null;
     const ronda = require('./lib/advisor-round.js');
@@ -467,12 +467,23 @@ function avisoFueraDeRonda({ logPath, repo, story, advisor }) {
     if (!require('./pipeline.js').codeReviewerNames(repo).includes(advisor)) return null;
     const lineas = fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } });
     let desde = 0;
-    lineas.forEach((d, i) => { if (d && d.event === 'run-start') desde = i + 1; });
+    let corte = 'inicio';
+    lineas.forEach((d, i) => { if (d && d.event === 'run-start') { desde = i + 1; corte = String(d.ts || i); } });
     if (lineas.slice(desde).some((d) => d && (d.event === 'step5-start' || d.event === 'outside-round-notice'))) return null;
+    // una sesión que retoma la corrida no tiene en su registro la ronda que pidió la anterior: con vueltas en el marcador,
+    // la ronda existe y no se avisa
+    const m = require('./lib/repo-attrib.js').readMarkerFile(sessionIdFileKey(sessionId));
+    if (m && require('./lib/review-rounds.js').vueltas(m) > 0) return null;
+    // una vez por corrida, también con revisores lanzados a la vez: el primero que crea la marca avisa (crear con `wx` es
+    // atómico; leer el registro y después escribirlo no lo es)
+    const marca = `${logPath}.fuera-de-ronda.${require('crypto').createHash('sha1').update(corte).digest('hex').slice(0, 12)}`;
+    try { fs.writeFileSync(marca, `${new Date().toISOString()}\n`, { flag: 'wx' }); } catch (e) { if (e && e.code === 'EEXIST') return null; throw e; }
     fs.appendFileSync(logPath, JSON.stringify({ ts: new Date().toISOString(), event: 'outside-round-notice', revisor: advisor, story }) + '\n', 'utf8');
+    // `advisors` pide la ruta de la historia, no su número
+    const ruta = m && typeof m.storyPath === 'string' && m.storyPath ? (path.isAbsolute(m.storyPath) ? m.storyPath : path.join(repo, m.storyPath)) : '<ruta de la historia>';
     return `⚠️ \`${advisor}\` se lanzó por fuera de \`pipeline.js advisors\`: la corrida de la historia ${story} no tiene la ronda ` +
       'pedida, así que este lanzamiento no va a contar para el conteo de revisores. Pedí el set con ' +
-      `\`pipeline.js advisors --repo ${repo} --story ${story} --files <los archivos del cambio>\` y lanzá los que devuelve. ` +
+      `\`pipeline.js advisors --repo ${repo} --story ${ruta} --files <los archivos del cambio>\` y lanzá los que devuelve. ` +
       '(Este aviso sale una vez por corrida.)';
   } catch { return null; }
 }
@@ -598,7 +609,7 @@ function main() {
   const { cwd, logPath } = launched;
   // el revisor lanzado por fuera de la ronda: se le dice a la persona y al agente (que es quien lo lanzó). Una sola
   // salida por lanzamiento, con lo que haya para decir: dos objetos en la salida no se leen
-  const fuera = avisoFueraDeRonda({ logPath, repo: launched.repo, story: launched.story, advisor });
+  const fuera = avisoFueraDeRonda({ logPath, repo: launched.repo, story: launched.story, advisor, sessionId: event.session_id });
   const emitir = (persona) => {
     const partes = [fuera, persona].filter(Boolean);
     if (!partes.length) return;
