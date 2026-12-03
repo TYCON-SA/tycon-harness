@@ -203,7 +203,9 @@ test('Substitute_EnWindows_UnaRutaConCaracteresDeCmd_VaEntreComillas', () => {
 });
 
 test('Substitute_EnWindows_UnFrenoJsTambienVaPorElLanzador', () => {
-  const [[, c]] = comandos(enWindows({ PreToolUse: [{ hooks: [{ command: 'node ${SKILLS}/tycon-pipeline/scripts/on-pre-commit.js' }] }] }));
+  // el marcador ${SKILLS} lo reemplaza el código probado; se arma en dos partes porque en este archivo también hay una
+  // variable SKILLS, y un análisis de código lo tomaría por una plantilla mal escrita
+  const [[, c]] = comandos(enWindows({ PreToolUse: [{ hooks: [{ command: 'node $' + '{SKILLS}/tycon-pipeline/scripts/on-pre-commit.js' }] }] }));
   assert.strictEqual(c, 'node C:/Users/dev/.tycon/harness/scripts/lib/run-sh-hook.js --gate C:/Users/dev/.claude/agent-skills/skills/tycon-pipeline/scripts/on-pre-commit.js');
 });
 

@@ -9,6 +9,14 @@
     "cambio": "las esperas fijas que no prueban un plazo pasan a esperar su condición: T7 ya no espera hasta 15 s a que pase el cambio de minuto: no cuenta la foto cuyo único cambio, carga aparte, es una hora HH:MM, y cualquier otra foto de más cuenta, también en el cruce; la primera foto lenta de T60 la suelta la prueba apenas --open contestó, en vez de esperar sus 12 s; T39 deja de esperar la ventana entera cuando el aviso que espera ya llegó. Cada caso apaga al terminar los procesos que arrancó. Las esperas que prueban que algo NO pasa en un plazo quedan como estaban. Los casos no cambiaron.",
     "rompi": "cuatro, cada una en una copia: el servidor manda la foto aunque sea igual a la anterior (T7); /health contesta recién con la primera foto armada, así --open la espera (T60); el aviso «no aparece» sale aunque la sesión esté ocupada o con un cuadro, y no sale nunca (T39, las dos ramas de la espera nueva); y la foto del cambio de minuto mandada dos veces, con el reloj de la foto corrido para cruzar el minuto en medio de T7 (sólo se ve en el cruce)",
     "caso_rojo": "T60 FirstPhoto_Slow_OpenStillAnswers: una primera foto lenta no hace fallar --open ni mata al proceso («el proceso contesta antes de tener la foto»); también T7 Events_BurstOfChanges_OneSnapshot (3 fotos, no 2) y T39 Mensaje_TomadoSinAparecer_LoDice (las dos roturas)",
-    "excepcion": "aceptada por el dueño (30/11, por la coordinadora): 71 casos de servidor real; bajar más es probar menos (decisión del dueño 30/11)"
+    "excepcion": "aceptada por el dueño (30/11, por la coordinadora): 71 casos de servidor real; bajar más es probar menos (decisión del dueño 30/11)",
+    "casos_renombrados": [
+      {
+        "antes": "T55 VendoredWs_PinnedAndOffline: ws 8.22.0 copiada tal cual, cargada sin red ni node_modules",
+        "ahora": "T55 VendoredWs_PinnedAndOffline: ws copiada tal cual, en la versión fijada, cargada sin red ni node_modules",
+        "historia": "A406",
+        "motivo": "ws pasa de 8.22.0 a 8.23.0 (CVE-2026-140009): el nombre ya no lleva el número, que vive en las aserciones y en VERSION.json"
+      }
+    ]
   }
 ]
