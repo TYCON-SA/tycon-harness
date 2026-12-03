@@ -544,6 +544,25 @@ const PRECHEQUEO = 'TYCON_SIGN_PRECHECK';
 // por qué no. Al tope con algo abierto, un crítico de seguridad o de datos lo decide el dueño (una vuelta extra con su
 // firma, que se anota en gates.log, o eximirlo); lo demás queda como deuda visible y el recorrido sigue sin otra vuelta.
 // La vuelta extra no es firma de trámite ni la firma la coordinadora por delegación.
+// La vuelta extra, paso por paso y con los comandos armados. Decir sólo «el mismo comando con --extra-round» dejaba
+// afuera la nota de repensar, que desde la tercera vuelta frena el pedido recién después de la aprobación. El pedido es el
+// mismo que dio este cartel (sus argumentos), con --extra-round; la nota, si todavía no está escrita.
+function pasosDeLaVueltaExtra({ iter, runDir }) {
+  const { homeCommand, pipelineRel } = require('./home-command.js');
+  const rt = require('./rethink.js');
+  const q = (s) => (/^[\w@%+=:,./-]+$/.test(String(s)) ? String(s) : `'${String(s).replace(/'/g, "'\\''")}'`);
+  const pedido = [homeCommand(pipelineRel('scripts/pipeline.js')), ...process.argv.slice(2).map(q)].join(' ');
+  const pasos = [];
+  let falta = iter >= rt.FIRST_ITER;
+  if (falta) { try { falta = !rt.readNote(runDir, iter).ok; } catch { falta = true; } }
+  if (falta) {
+    pasos.push(`la nota de repensar de la vuelta ${iter}: ${homeCommand(pipelineRel('scripts/marker.js'))} rethink --iter ${iter} --repeated "<qué se repitió>" ` +
+      '(--change "<qué cambia del enfoque>" | --keep "<por qué sigue igual>")');
+  }
+  pasos.push(`${pedido} --extra-round, y una persona lo aprueba en la ventana de permiso (o lo corre en su terminal con --terminal)`);
+  return pasos.map((p, i) => `${i + 1}) ${p}`);
+}
+
 function topeDeVueltas({ args, iter, rr, runDir, repoAbs, storyId, vueltaChica = false, sinCodigo = false, baseIter = null }) {
   const tope = rr.tope({ repo: repoAbs });
   const stateDir = stateDirOf(os.homedir());
@@ -654,23 +673,26 @@ function topeDeVueltas({ args, iter, rr, runDir, repoAbs, storyId, vueltaChica =
     renglones.push('   No quedó nada abierto en findings.json, pero un crítico arreglado espera que su revisor lo confirme:');
     for (const r of porConfirmar.agregar) renglones.push(`     · ${r.name}: ${r.reason}`);
     for (const l of porConfirmar.fuera) renglones.push(`     · ${l}`);
-    renglones.push('   Una vuelta más con --extra-round lo confirma; si no, el cierre pide eximirlo.');
+    renglones.push('   Una vuelta más lo confirma; si no, el cierre pide eximirlo. La vuelta, en este orden:');
+    for (const p of pasosDeLaVueltaExtra({ iter, runDir })) renglones.push(`     ${p}`);
   } else if (conCambios) {
     renglones.push(`   No quedó nada abierto, pero ${cambiosSinRevisar.motivo}. «Preparar el pull request» lo frena: volvé a lo revisado (te da los`);
-    renglones.push('   comandos), llevalo a una historia de arreglo, o pedí la vuelta extra con --extra-round, que aprueba una persona en la ventana de permiso.');
+    renglones.push('   comandos), llevalo a una historia de arreglo, o pedí la vuelta extra, en este orden:');
+    for (const p of pasosDeLaVueltaExtra({ iter, runDir })) renglones.push(`     ${p}`);
   } else if (!ab.length) renglones.push('   No quedó nada abierto: seguí con «Probar en vivo» y «Preparar el pull request».');
   if (bloquean.length) {
     renglones.push(`   Quedó abierto algo de seguridad o de datos (${bloquean.length}): lo decide una persona. Mostrale esto y preguntale qué hace:`);
     for (const l of rr.resumen(bloquean)) renglones.push(`     · ${l}`);
-    renglones.push('   (a) Una vuelta más para arreglarlo: el mismo comando con --extra-round, y una persona lo aprueba en la ventana de permiso');
-    renglones.push('       (o lo corre en su terminal con --terminal). No es trámite ni la firma la coordinadora por delegación.');
+    renglones.push('   (a) Una vuelta más para arreglarlo, en este orden (no es trámite ni la firma la coordinadora por delegación):');
+    for (const p of pasosDeLaVueltaExtra({ iter, runDir })) renglones.push(`       ${p}`);
     renglones.push('   (b) Eximirlo: marker.js waive-critical --rule <regla> --file <archivo> --reason "<por qué>" (la persona lo aprueba en la ventana de permiso).');
   }
   if (deuda.length) {
     renglones.push(`   ${bloquean.length ? 'El resto' : 'Lo abierto'} queda como deuda visible (${deuda.length}) y el recorrido sigue sin otra vuelta:`);
     for (const l of rr.resumen(deuda)) renglones.push(`     · ${l}`);
-    renglones.push('   Anotalo: en findings.json cada uno con "disposition": "deferred" y "deuda": "tope" (pipeline.js write-findings), después');
-    renglones.push('   pipeline.js write-followups; el cierre lo dice con pipeline.js review-rounds.');
+    renglones.push('   Anotalo con pipeline.js write-findings, cada uno con "disposition": "deferred" y "deuda": "tope"');
+    renglones.push('   (findings.json no se edita a mano: la próxima escritura lo pisa). Después, pipeline.js write-followups; el cierre');
+    renglones.push('   lo dice con pipeline.js review-rounds.');
   }
   // el aviso queda anotado: el ok de una vuelta extra tiene que ser posterior
   anotar({ name: 'review-cap-shown', status: 'blocked', tope: tope.value, abiertos: ab.map((a) => a.regla) });

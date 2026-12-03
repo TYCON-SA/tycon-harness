@@ -350,6 +350,37 @@ test('Cap_VueltaExtra_LaFirmaElDueno: con el perfil que la lista, ni trámite ni
   } finally { fs.rmSync(perfil, { force: true }); }
 });
 
+test('Cap_ExtraRound_TheWholeProcedure (2.3): al tope con algo de seguridad, la vuelta extra sale con sus pasos en orden y los comandos armados', () => {
+  // 🔴 mutación: decir sólo «el mismo comando con --extra-round» (sin la nota de repensar, la firma frena después)
+  const lab = laboratorio({ fotos: [1, 2], servidas: [1, 2], findings: [hallazgo('SEC-C1', 'CRITICAL', 'open')] });
+  const r = lab.reloop(3);
+  assert.equal(r.status, 3);
+  const nota = r.stderr.search(/marker\.js"? rethink --iter 3 /);
+  const extra = r.stderr.search(/pipeline\.js"? smart-reloop [^\n]*--extra-round/);
+  assert.ok(nota >= 0, `trae la nota de repensar armada: ${r.stderr}`);
+  assert.ok(extra >= 0, `trae el pedido con --extra-round armado: ${r.stderr}`);
+  assert.ok(nota < extra, 'la nota va antes de la aprobación');
+  assert.match(r.stderr, /--terminal/);
+  // con la nota escrita, ese paso ya no se pide
+  const n = lab.cmd(MARKER, ['rethink', '--iter', '3', '--repeated', 'El mismo hallazgo de seguridad en las dos vueltas sobre el mismo archivo',
+    '--change', 'Cambia el enfoque: la validación pasa a la entrada del endpoint, antes de tocar la base', '--repo', lab.repo, '--story', lab.story]);
+  assert.equal(n.status, 0, n.stderr);
+  const r2 = lab.reloop(3);
+  assert.doesNotMatch(r2.stderr, /rethink --iter 3 /);
+  assert.match(r2.stderr, /smart-reloop [^\n]*--extra-round/);
+});
+
+test('Cap_OtherOpen_DebtCommandFirst (5.4): la deuda se anota con el comando primero, y el archivo no se edita a mano', () => {
+  // 🔴 mutación: describir el cambio de campo en findings.json (invita a editarlo a mano, y la próxima escritura lo pisa)
+  const lab = laboratorio({ fotos: [1, 2], servidas: [1, 2], findings: [hallazgo('TEST-C1', 'CRITICAL', 'open')] });
+  const r = lab.reloop(3);
+  assert.equal(r.status, 3);
+  const comando = r.stderr.indexOf('pipeline.js write-findings');
+  const campo = r.stderr.indexOf('"disposition": "deferred"');
+  assert.ok(comando >= 0 && campo >= 0 && comando < campo, `el comando antes que el campo: ${r.stderr}`);
+  assert.match(r.stderr, /no se edita a mano/);
+});
+
 test('Cap_OtherOpen_BecomesDebt @story-7.37 @ac-6', () => {
   const lab = laboratorio({ fotos: [1, 2], servidas: [1, 2], findings: [hallazgo('TEST-C1', 'CRITICAL', 'open'), hallazgo('REACT-W3', 'WARNING', 'deferred')] });
   const r = lab.reloop(3);

@@ -518,6 +518,45 @@ function cmdReviewersRun(cmd, args) {
   return;
 }
 
+// ¿La corrida de la sesión está al tope de vueltas de revisores? `{ n, tope, de }` si las vueltas que lleva (las fotos del
+// marcador o las servidas de la corrida, la mayor: las mismas cuentas que el freno del lanzamiento, on-advisor-run.js
+// frenoDelTope) llegan al tope; null si no, o si no se pudo mirar (no saber deja el mensaje de siempre).
+function corridaAlTope() {
+  try {
+    const m = readSessionMarker();
+    if (!m || !m.repoPath || !m.storyId) return null;
+    const repo = path.resolve(m.repoPath);
+    const storyAbs = typeof m.storyPath === 'string' && m.storyPath ? (path.isAbsolute(m.storyPath) ? m.storyPath : path.join(repo, m.storyPath)) : undefined;
+    const runDir = require('./run-dir.js').resolveRunDir(repo, String(m.storyId), false, storyAbs, { marker: m });
+    const rr = require('./review-rounds.js');
+    const rt = require('./rethink.js');
+    const servida = rt.readServed(runDir);
+    const espejo = rt.readServedMirror({ stateDir: stateDirOf(os.homedir()), runDir });
+    const n = Math.max(rr.vueltas(m), servida.ok ? servida.last : 0, espejo.ok ? espejo.last : 0);
+    const tope = rr.tope({ repo });
+    if (n < tope.value) return null;
+    const de = { maquina: 'de esta máquina', repo: 'del repo', organizacion: 'de la organización', fabrica: 'de fábrica' }[tope.source] || '';
+    return { n, tope: tope.value, de };
+  } catch { return null; }
+}
+
+// Lo que dice check-count cuando la corrida no tiene la ronda pedida: debajo del tope, pedir el set; al tope, el set no se
+// sirve, y mandar a pedirlo era lo único que no se podía hacer. Ahí van las dos salidas reales, las dos con una persona.
+function sinRondaQueHacer() {
+  const t = corridaAlTope();
+  if (!t) return 'Corré `pipeline.js advisors --repo <r> --story <s> --files <…>`, lanzá los revisores y volvé a contar.\n';
+  const { homeCommand, pipelineRel } = require('./home-command.js');
+  const marker = homeCommand(pipelineRel('scripts/marker.js'));
+  return `La corrida ya hizo ${t.n} vueltas de revisores: llegó al tope de ${t.tope} vueltas${t.de ? ` (${t.de})` : ''}, y ahí el set de otra vuelta no se sirve\n` +
+    'sin una persona. Pedir `pipeline.js advisors` no lo destraba. Las dos salidas:\n' +
+    '  (a) Una vuelta extra: 1) pedí el set con `pipeline.js smart-reloop` sin --extra-round: el arnés avisa el tope y dice qué quedó\n' +
+    `      abierto; 2) desde la vuelta ${require('./rethink.js').FIRST_ITER}, escribí la nota de repensar: ${marker} rethink --iter <vuelta> --repeated "<qué se repitió>"\n` +
+    '      (--change "<qué cambia>" | --keep "<por qué sigue igual>"); 3) la persona aprueba el mismo pedido con --extra-round en la\n' +
+    '      ventana de permiso, o lo corre en su terminal con --terminal.\n' +
+    '  (b) Contar los que corrieron sin la constancia: este mismo comando con --trust-ran --ran <los revisores>, que firma la persona\n' +
+    '      en la ventana de permiso o en su terminal.\n';
+}
+
 function cmdCheckCount(cmd, args) {
   // contar sin la constancia de que corrieron lo firma el dueño, siempre y antes de contar: con la firma, el registro
   // de revisores que se lee es el de la sesión destino (sessionLogPath lee la variable que fija fijarDestino)
@@ -548,7 +587,7 @@ function cmdCheckCount(cmd, args) {
   // revisores no vieron este código) ni se acepta el `--ran` declarado: se frena, como sin ningún spawn.
   if (state.nuevaCorrida) {
     process.stderr.write('check-count: esta ejecución todavía no lanzó revisores (la última ronda del registro es de la ejecución anterior de la sesión).\n' +
-      '   Corré `pipeline.js advisors` y lanzá los revisores que devuelve.\n');
+      sinRondaQueHacer().replace(/^/gm, '   ').replace(/   $/, ''));
     process.exit(2);
   }
   // Expected: el set persistido en el step5-start de ESTA
@@ -599,7 +638,7 @@ function cmdCheckCount(cmd, args) {
       process.stderr.write(
         '🛑 check-count FALLÓ CERRADO — no hay step5-start en el registro: `pipeline.js advisors` no corrió en esta corrida.\n' +
         'Sin ese registro no hay set esperado ni spawns contra qué contar, y un OK sería un verde sobre nada.\n' +
-        'Corré `pipeline.js advisors --repo <r> --story <s> --files <…>`, lanzá los revisores y volvé a contar.\n' +
+        sinRondaQueHacer() +
         'Confiar en una lista de revisores dada por vos lo decide la persona, no el agente: si quiere, lo firma en la ventana de permiso o en su terminal.\n',
       );
       process.exit(2);

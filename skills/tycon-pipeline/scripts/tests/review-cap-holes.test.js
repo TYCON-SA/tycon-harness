@@ -275,3 +275,23 @@ test('CapHoles_SameRoundNothingInBetween_StillSame (T11)', () => {
   const r = lab.pipeline(['smart-reloop', '--iter', '3', '--repo', lab.repo, '--story', lab.story, '--files', 'src/a.js']);
   assert.equal(r.status, 0, r.stderr);
 });
+
+test('CapHoles_CheckCountAlTope_DiceLasSalidasReales (2.2): sin la ronda en el registro y al tope, no manda a pedir el set', () => {
+  // 🔴 mutación: decir «Corré pipeline.js advisors» también al tope (el set no se sirve ahí: es lo único que no se puede)
+  const l = laboratorio();
+  const r = l.pipeline(['check-count', '--repo', l.repo, '--story', l.story, '--ran', 'tycon-plugin-security-basics']);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /FALLÓ CERRADO/);
+  assert.match(r.stderr, /tope de 3 vueltas/);
+  assert.doesNotMatch(r.stderr, /Corré `pipeline\.js advisors /);
+  // las dos salidas reales: la vuelta extra con su nota, o la firma de confianza
+  assert.match(r.stderr, /--extra-round/);
+  assert.match(r.stderr, /marker\.js"? rethink --iter/);
+  assert.match(r.stderr, /--trust-ran/);
+  // debajo del tope, lo de siempre
+  const l2 = laboratorio({ fotos: [1], servidas: [1] });
+  const r2 = l2.pipeline(['check-count', '--repo', l2.repo, '--story', l2.story, '--ran', 'tycon-plugin-security-basics']);
+  assert.equal(r2.status, 2, r2.stdout + r2.stderr);
+  assert.match(r2.stderr, /Corré `pipeline\.js advisors /);
+  assert.doesNotMatch(r2.stderr, /tope de 3 vueltas/);
+});
