@@ -307,7 +307,7 @@ test('T7c Server_MachineOnly_NeverCloserThanTheInterval @story-8.301 @ac-7: sin 
 test('A336 Server_LecturasDesparejas_LosEnviosRespetanElIntervalo: con una lectura lenta y otra rápida, dos fotos de la carga nunca salen a menos del intervalo', async () => {
   const m = toy();
   // la carga cambia en cada lectura, y una de cada dos lecturas tarda un tercio del intervalo más. Un intervalo de un
-  // segundo da unas ocho fotos de la carga en la ventana (con dos segundos eran tres o cuatro, A461)
+  // segundo da seis pares de fotos de la carga en la ventana (con dos segundos eran de dos a cuatro, A461)
   openSync(m, { TYCON_OFFICE_MACHINE_PHOTO_MS: '1000', TYCON_OFFICE_TEST_LOAD: 'changes', TYCON_OFFICE_TEST_SLOW_READ_MS: '350' });
   const lock = readLock(m);
   const pg = page(lock);
