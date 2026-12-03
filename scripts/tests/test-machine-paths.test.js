@@ -101,7 +101,7 @@ test('T2 Frena_RutasDeMaquinaYDelArnes', () => {
     // un comentario con el comando que imprime el propio control
     'tests/comentario.spec.js': `// node "${CASA}/.tycon/harness/skills/tycon-pipeline/scripts/qa-guide.js" vendor-layer-probe\n`,
     // un nombre o una URL como texto
-    'tests/texto.spec.js': "expect(url).toBe('https://github.com/TYCON-SA/tycon-harness')\nexpect(msg).toContain('~/.tycon/harness')\n",
+    'tests/texto.spec.js': "expect(url).toBe('https://github.com/acme/tycon-harness')\nexpect(msg).toContain('~/.tycon/harness')\n",
     // una función que se llama parecido a require no carga nada
     'tests/auth.spec.js': `requireAuth('${CASA}/x')\n`,
     'src/config.js': `const lp = require('${CASA}/.tycon/harness/x.js')\n`,

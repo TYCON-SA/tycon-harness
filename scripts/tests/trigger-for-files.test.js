@@ -92,7 +92,7 @@ test('T7 Changed_RepoPublicadoEnMaster (A426): sin origin/main lee la rama de or
   const seed = path.join(tmp('tff-seed-'), 's');
   execFileSync('git', ['clone', '-q', bare, seed], { stdio: 'ignore' });
   execFileSync('git', ['-C', seed, 'checkout', '-q', '-B', 'master']);
-  fs.writeFileSync(path.join(seed, 'azure-pipelines.yml'), 'steps:\n- script: echo hola\n');
+  fs.writeFileSync(path.join(seed, 'azure-pipelines-ci.yml'), 'steps:\n- script: echo hola\n');
   execFileSync('git', ['-C', seed, ...ID, 'add', '-A']);
   execFileSync('git', ['-C', seed, ...ID, 'commit', '-qm', 'x'], { env: FIXED });
   execFileSync('git', ['-C', seed, 'push', '-q', 'origin', 'master'], { stdio: 'ignore' });
