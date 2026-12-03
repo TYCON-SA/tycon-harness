@@ -34,7 +34,8 @@
  * de una story es su `ruta`.
  *   id · titulo · ruta (relativa al repo) · estado (crudo) · canonico (o null) ·
  *   grupo (backlog | en_curso | bloqueado | cerrado | sin_entrega | desconocido) · epica · sprint
- *   (entero o null) · prioridad · ado_work_item (entero o null: `TBD` y vacío son null) · depends_on ·
+ *   (entero o null) · prioridad · ado_work_item (entero, texto o null: un id con letras, de una plataforma que los
+ *   usa, va como texto; `TBD`, vacío y lo que no es un id son null) · depends_on ·
  *   followup_of (listas de ids) · followup_reason · evidencia_de_cierre (true | false | null: null si
  *   el escaneo fue parcial o la clave no se pudo decidir) · dias_en_estado (entero o null: null si las
  *   transiciones no se midieron — nunca 0) · tandas_pendientes (`name` de las tandas del bloque
@@ -226,6 +227,10 @@ function tandasPendientes(fm) {
 }
 
 const entero = (v) => (v != null && /^\d+$/.test(String(v).trim()) ? Number(String(v).trim()) : null);
+// El id del pedido de trabajo: un número sigue siendo un número; uno con letras (de una plataforma que los usa) que cumple la regla
+// común del id (work-item-field.js) va como texto; lo demás es null. Leído como entero, el de letras salía «sin pedido»
+// y avisaba sin_work_item (A431).
+const idDelPedido = (v) => (entero(v) !== null ? entero(v) : (v != null && WORK_ITEM.ID.test(String(v).trim()) ? String(v).trim() : null));
 const valorEpica = (v) => (v == null ? null : (/^\d+$/.test(v) ? Number(v) : v));
 
 // ── archivos del repo ────────────────────────────────────────────────────────────────────────
@@ -452,7 +457,7 @@ function fotoDeRepo(repo, opts) {
       sprint: entero(escalar(fm, 'sprint')),
       prioridad: sanear(escalar(fm, 'priority')),
       // el pedido de trabajo: `work_item`, o su nombre viejo (la clave del contrato no cambia)
-      ado_work_item: entero(WORK_ITEM.idOf(fm)),
+      ado_work_item: idDelPedido(WORK_ITEM.idOf(fm)),
       depends_on: listaDeIds(fm, 'depends_on').map(sanear),
       followup_of: listaDeIds(fm, 'followup_of').map(sanear),
       followup_reason: sanear(s.followupReason),
