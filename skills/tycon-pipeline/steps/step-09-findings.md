@@ -174,7 +174,8 @@ No hay que hacer nada nuevo: se escribe el nombre del advisor y el comando resue
 
 - **Vale**: un revisor de la ronda de Revisores, un agente de los pasos previos («Validar la historia», validación de
   la story), o una fuente propia del pipeline (`mech-check`, `pase adversarial`, `orquestador`,
-  `runtime-matrix`, `e2e-runtime`, `ensayo runtime`, `adversarial-verify`, `pipeline`).
+  `runtime-matrix`, `e2e-runtime`, `ensayo runtime`, `adversarial-verify`, `pipeline`, y `test-gate` para lo que anota
+  el portón de pruebas: así, sin el `.sh`).
 - **No vale**: cualquier otro texto. El comando FALLA, nombra el valor que recibió, lista los
   firmantes válidos de la corrida y **no escribe nada**. Si el hallazgo lo firmó el propio pipeline
   (no un subagente), la firma es una fuente propia — típicamente `orquestador`.
