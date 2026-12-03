@@ -96,9 +96,6 @@ jobs:
           # en un pedido, el banco de la base corre sólo si el pedido cambia un gancho, su biblioteca o un caso del
           # banco: lo decide el public-ci.sh de la base, que necesita saber el evento (fila 281)
           TYCON_PUBLIC_CI_EVENT: ${{ github.event_name }}
-          # un pedido de una copia ajena del repo (un fork): las constancias que trae no firman nada (run-base-controls.sh):
-          # se escribieron en la máquina de otra persona. La firma del dueño va por una rama del repo
-          TYCON_FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           # en un pedido BASE_REF es «main»; en la cola es «refs/heads/main»: se le saca el prefijo
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then
@@ -120,6 +117,12 @@ jobs:
               echo "la base todavía no conoce la parte del banco de la base: esta parte no tiene nada que correr"
               exit 0
             fi
+            # un pedido de una copia ajena del repo (un fork): las constancias que trae no firman nada (run-base-controls.sh):
+            # se escribieron en la máquina de otra persona. La firma del dueño va por una rama del repo. Sale del evento que
+            # deja el corredor: el repo de la punta del pedido contra éste. Un pedido cuya copia ya no está cuenta como ajeno;
+            # en la cola no hay pedido: false
+            TYCON_FROM_FORK="$(node -e 'const e = require(process.env.GITHUB_EVENT_PATH); const p = e.pull_request; process.stdout.write(String(!!p && !(p.head && p.head.repo && p.head.repo.full_name === process.env.GITHUB_REPOSITORY)))')" || exit 1
+            export TYCON_FROM_FORK
             bash "${RUNNER_TEMP}/public-ci-base.sh" --root . --clean-machine --range "${BASE}...HEAD" --base "${BASE}"
           else
             bash scripts/ci/public-ci.sh --clean-machine
