@@ -306,8 +306,9 @@ test('T7c Server_MachineOnly_NeverCloserThanTheInterval @story-8.301 @ac-7: sin 
 // lenta seguida de una rápida manda dos fotos de la carga más juntas que el intervalo.
 test('A336 Server_LecturasDesparejas_LosEnviosRespetanElIntervalo: con una lectura lenta y otra rápida, dos fotos de la carga nunca salen a menos del intervalo', async () => {
   const m = toy();
-  // la carga cambia en cada lectura, y una de cada dos lecturas tarda 700 ms más
-  openSync(m, { TYCON_OFFICE_MACHINE_PHOTO_MS: '2000', TYCON_OFFICE_TEST_LOAD: 'changes', TYCON_OFFICE_TEST_SLOW_READ_MS: '700' });
+  // la carga cambia en cada lectura, y una de cada dos lecturas tarda un tercio del intervalo más. Un intervalo de un
+  // segundo da unas ocho fotos de la carga en la ventana (con dos segundos eran tres o cuatro, A461)
+  openSync(m, { TYCON_OFFICE_MACHINE_PHOTO_MS: '1000', TYCON_OFFICE_TEST_LOAD: 'changes', TYCON_OFFICE_TEST_SLOW_READ_MS: '350' });
   const lock = readLock(m);
   const pg = page(lock);
   await pg.next();
@@ -323,9 +324,13 @@ test('A336 Server_LecturasDesparejas_LosEnviosRespetanElIntervalo: con una lectu
   const sinCarga = (f) => JSON.stringify({ ...f.data, meta: { ...f.data.meta, maquina: null } });
   const vistas = pg.fotos.slice(desde);
   const carga = vistas.slice(1).map((f, k) => ({ f, previa: vistas[k] })).filter(({ f, previa }) => sinCarga(f) === sinCarga(previa));
-  assert.ok(carga.length >= 2, `hubo fotos de la carga para medir: ${carga.length}`);
+  // con margen: el cambio de minuto le cuesta un par (esa foto sale por el cambio, no por la carga), y un turno que cae
+  // justo debajo del intervalo saltea un período. Con el intervalo de dos segundos, cruzar el minuto dejaba dos pares, y
+  // en una máquina lenta uno (A461); con el de un segundo quedan de cinco a siete
+  assert.ok(carga.length >= 3, `hubo fotos de la carga para medir: ${carga.length}`);
   assert.ok(carga.every(({ f, previa }) => Number.isFinite(f.enviadaEn) && Number.isFinite(previa.enviadaEn)), 'el servidor de prueba dice cuándo mandó cada foto');
-  for (const { f, previa } of carga) assert.ok(f.enviadaEn - previa.enviadaEn >= 1800, `dos fotos de la carga mandadas a ${f.enviadaEn - previa.enviadaEn} ms`);
+  // el intervalo menos el décimo de margen de photoDue
+  for (const { f, previa } of carga) assert.ok(f.enviadaEn - previa.enviadaEn >= 900, `dos fotos de la carga mandadas a ${f.enviadaEn - previa.enviadaEn} ms`);
 });
 
 test('T7 Events_BurstOfChanges_OneSnapshot @story-8.301 @ac-7: cinco cambios juntos dan una foto; una igual, o que sólo cambia la carga antes de 30 s, no manda nada', async () => {
