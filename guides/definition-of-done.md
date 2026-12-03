@@ -231,6 +231,12 @@ grabación** del navegador real, atada a ese AC. Sin ella la matriz de verificac
   Si la pantalla es sólo de una tanda `blocked` (y ningún criterio activo es de pantalla), el cierre no pide su prueba
   de navegador ni su revisión hasta que la tanda deje de estar bloqueada; la guía de los criterios de backend, sí.
   Si el commit (o la corrida) cambia un archivo de pantalla, la baja no se da y el cierre lo dice en una línea.
+- **Corrido sin imagen**: si el AC es de pantalla sólo porque la historia cablea interfaz, y TODAS las pruebas que corrió
+  el portón E2E no abren ninguna página (sólo importan `@playwright/test`, un módulo `node:` o `assert`, `crypto`, `fs`,
+  `path`, `url`, `util`, y no nombran una página, un navegador ni una ventana), la matriz lo deja `RUNTIME` con la nota
+  «corrido sin imagen»: no hay pantalla que capturar. Lo decide el arnés leyendo las pruebas, no la palabra del autor. Si
+  no se puede saber, o el AC lleva `@pantalla`, sigue pidiendo la imagen. Para un AC que no es de pantalla, lo claro es
+  marcarlo `@sin-pantalla`, no agregar una navegación.
 - **Con el E2E**: poné `@ac-N` en el título del test que abre la pantalla (`'la lista muestra el total @ac-2'`). El gate
   E2E con el filtro de los specs de la story guarda la captura, y el `captures.json` de su carpeta la ata al AC. Una
   grabación `.webm` de Playwright cuenta igual que una captura.

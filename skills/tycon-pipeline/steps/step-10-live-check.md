@@ -87,6 +87,11 @@ una grabación** (`.png` o `.webm`) del navegador real, atada a ese AC. Si corri
 - **Qué es un AC de pantalla**: en una story que cablea interfaz, todo AC, salvo el que lleva `@sin-pantalla` en su texto.
   En una story sin interfaz, sólo el que lleva `@pantalla`. En duda, es de pantalla. Un AC de backend no pide imagen: sigue
   con el humo y la medición.
+- **Corrido sin imagen**: un AC de pantalla sólo porque la historia cablea interfaz, probado por un portón E2E cuyas
+  pruebas no abren ninguna página (sólo importan `@playwright/test`, un módulo `node:` o `assert`, `crypto`, `fs`, `path`,
+  `url`, `util`, y no nombran una página, un navegador ni una ventana), queda `RUNTIME` con la nota «corrido sin imagen». Lo comprueba el arnés leyendo todas las pruebas que corrió el
+  portón. Si no se puede saber, o el AC lleva `@pantalla`, sigue pidiendo la imagen. Si el AC no es de pantalla, marcalo
+  `@sin-pantalla`: no agregues una navegación para sacar una captura.
 - **Del gate E2E**: poné `@ac-N` en el título del test que abre la pantalla. El gate, corrido con el filtro de los specs de
   la story, guarda la captura (y el video, si el repo los graba) en `<id>-captures-<ts>/` con un `captures.json` que dice de
   qué AC es cada una. Las capturas nunca cambian el veredicto del gate; lo que cambia es la matriz.

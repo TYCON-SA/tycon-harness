@@ -25,7 +25,7 @@ const { resolveSessionId } = require('./session-id.js');
 // da rutas falsas — la cabecera de command-vars.js dice por qué.)
 const { expandirRuta } = require('./command-vars.js');
 const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
-const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
+const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, posicionesDeComando, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
 const { CD_DEL_TRAMO, conCarpetasNombradas, conCarpetasPorTramo } = require('./bash-gate-folders.js');
 const { ESCRIBE, HEREDOC_ENTERO, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
@@ -757,6 +757,51 @@ function raizDelRepo(carpeta) {
   }
 }
 
+// Un `for … in` del shell. Lo único que se deja de mirar es el programa que se le pasa a un intérprete que no es un
+// shell (`python -c '…'`, `node -e "…"`, `ruby`/`perl`/`php`, o el heredoc de `python3 - <<'PY'`): su `for p in (…):`
+// no es un bucle del shell. Se saca sólo cuando no hay duda; si no, el comando se lee entero, como siempre:
+//   · el nombre del intérprete está en posición de comando (no dentro de un texto: `echo "usar node -e"; for …`);
+//   · el programa es un texto cerrado; entre comillas dobles, sin `$(…)` ni comillas invertidas, que el shell sí corre;
+//   · el heredoc es exactamente `<intérprete> [-] <<MARCA`, y se cierra con un renglón que es la marca (con la marca sin
+//     comillas, sin `$(…)` ni comillas invertidas adentro);
+//   · el intérprete arranca un comando (al principio, o después de `|`, `;`, `&&` o un salto de renglón): no es el
+//     argumento de otro programa (`eval node -e …`);
+//   · el heredoc es el único del renglón que lo abre, y ese renglón no sigue al anterior con `\`;
+//   · fuera de las comillas no hay un comentario (`# …`), ni un `$'…'`, ni un heredoc cuya marca no sea una palabra
+//     simple (`<<\MARCA`, `<<D-C`, `<<'D OC'`), ni un renglón que sigue al anterior con `\`: la lectura de las comillas
+//     no conoce esas formas.
+const INTERPRETE_NO_SHELL = String.raw`(?:[^\s;&|()'"]*\/)?(?:python[\d.]*|node|nodejs|ruby|perl|php)`;
+const CUERPO_POR_OPCION = new RegExp(String.raw`(^|[;&|(\n][ \t]*)(${INTERPRETE_NO_SHELL}(?:\s+-[A-Za-z]+)*\s+-[ceE]\s+)("(?:\\[\s\S]|[^"\\])*"|'[^']*')`, 'g');
+const CUERPO_POR_HEREDOC = new RegExp(String.raw`(^|[;&|(\n][ \t]*)(${INTERPRETE_NO_SHELL}(?:[ \t]+-)?[ \t]*<<-?[ \t]*(['"]?)([A-Za-z_]\w*)\3[ \t]*\n)((?:[^\n]*\n)*?)([ \t]*\4[ \t]*)(?=\n|$)`, 'g');
+const CORRE_EL_SHELL = /\$\(|`/;
+function forDelShell(cmd) {
+  const s = String(cmd || '');
+  if (!FOR_IN.test(s)) return false;
+  const es = posicionesDeComando(s);
+  let fuera = '';
+  for (let i = 0; i < s.length; i++) fuera += es[i] ? s[i] : ' ';
+  if (/(?:^|[\s;&|()])#/.test(fuera) || /\$'|\\\r?\n/.test(s)) return true;
+  for (const m of s.matchAll(/(?<!<)<<(?!<)-?[ \t]*(\S*)/g)) if (!/^(['"]?)[A-Za-z_]\w*\1(?:$|[;&|)])/.test(m[1])) return true;
+  const enComando = (i) => es[i] === true;
+  const t = s
+    .replace(CUERPO_POR_OPCION, (todo, antes, interprete, cuerpo, en) => {
+      const ini = en + antes.length;
+      if (!enComando(ini) || !enComando(ini + interprete.length - 1)) return todo;
+      if (cuerpo[0] === '"' && CORRE_EL_SHELL.test(cuerpo)) return todo;
+      return `${antes}${interprete}''`;
+    })
+    .replace(CUERPO_POR_HEREDOC, (todo, antes, apertura, comilla, _marca, cuerpo, cierre, en) => {
+      if (!enComando(en + antes.length)) return todo;
+      // el renglón que lo abre: el único heredoc, y no la continuación del anterior
+      const desde = s.lastIndexOf('\n', en + antes.length - 1) + 1;
+      const renglon = s.slice(desde, s.indexOf('\n', en + antes.length));
+      if ((renglon.match(/<</g) || []).length !== 1 || /\\[ \t]*$/.test(s.slice(0, desde).replace(/\n$/, ''))) return todo;
+      if (!comilla && CORRE_EL_SHELL.test(cuerpo)) return todo;
+      return `${antes}${apertura}${cierre}`;
+    });
+  return FOR_IN.test(t);
+}
+
 function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin = [], hondo = 0, instalados = []) {
   // con las comillas pegadas en medio de una palabra (`rm sp""ecs/h.md`) se lee también como lo deja el shell
   const pegadas = sinComillasPegadas(cmd);
@@ -871,7 +916,7 @@ function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin
     ...textosDeGuion,
     ...destinosDeGuionDeSed(cmd, bases),
     // con un `for`, cuentan todas las palabras salvo que lo de afuera del bucle sólo lea
-    ...(enSitio ? nombradas : (FOR_IN.test(cmd) ? (palabrasDelBucleSiFueraSoloSeLee(cmd, [...new Set([cwd, sesion])], instalados) || nombradas) : [])),
+    ...(enSitio ? nombradas : (forDelShell(cmd) ? (palabrasDelBucleSiFueraSoloSeLee(cmd, [...new Set([cwd, sesion])], instalados) || nombradas) : [])),
   ];
   // una carpeta cuenta por las historias que tiene adentro cuando el comando la borra, la repone o la edita en el lugar
   // (`git checkout <rama> -- specs/`, `git restore .`, `grep -rl x specs | xargs sed -i`)

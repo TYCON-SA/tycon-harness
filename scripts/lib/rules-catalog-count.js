@@ -27,9 +27,9 @@ const CLIENT_PACK = path.join('packs', 'clients', 'pack.json');
 // Son los del catálogo del NÚCLEO: las reglas de los revisores de un paquete viven en el catálogo de su paquete y no
 // cuentan acá.
 const EXPECTED = {
-  filas: 215,
-  reglas: 214,
-  identificadores: 212,
+  filas: 216,
+  reglas: 215,
+  identificadores: 213,
   i18n: 7,
   sinVerificacion: 8,
   retiradas: ['ACCOV-C9', 'REAL-C5', 'REAL-W5', 'SPEC-W8'],

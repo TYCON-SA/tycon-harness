@@ -168,6 +168,22 @@ function judgeInstalled({ wanted, read }) {
 }
 
 /**
+ * Por qué una variante no leyó la versión de antes, en una línea: lo que dijo version.json y cómo terminó cada comando
+ * de la instalación (con el último renglón de lo que dijo). Con número, null. El registro de la noche guarda los valores:
+ * sin esto, cinco `null` no dicen si faltó el archivo, si no se leyó o si la instalación falló.
+ */
+function whyNoVersion({ read, commands = [] }) {
+  if (read && read.number) return null;
+  const archivo = read && read.problem ? read.problem : 'no hay version.json';
+  const ultimo = (c) => String(c.err || c.out || '').trim().split(/\r?\n/).filter(Boolean).pop() || '';
+  const como = (c) => (c.skipped || c.not_comparable ? `no corrió (${c.skipped || c.not_comparable})`
+    : c.timed_out ? 'no terminó a tiempo'
+      : `salió ${c.exit === undefined || c.exit === null ? 'sin código' : c.exit}${c.error ? ` (${c.error})` : ''}${ultimo(c) ? `: ${ultimo(c).slice(0, 200)}` : ''}`);
+  const instal = commands.filter((c) => c && c.step === 'install');
+  return `${archivo}; ${instal.length ? `la instalación: ${instal.map((c) => `«${String(c.text || '').slice(0, 60)}» ${como(c)}`).join(' · ')}` : 'ningún comando de instalación corrió'}`;
+}
+
+/**
  * Lo que se lee del número de versión DESPUÉS de abrir sesiones (`read` es lo de `toy-lab.versionFacts`; `when`, en qué
  * momento). Sin número —el archivo ya no está, o no se deja leer— es `version:unreadable`, que rompe: no es «no cambió»
  * ni «no se actualizó».
@@ -348,6 +364,8 @@ function runVariant({ ctx, v, facts, save, lab, out, platform, allowTemp, baseEn
   const tree = path.join(home, '.tycon', 'harness');
   const read = TL.versionFacts(tree);
   facts.version_before = read.number;
+  const sinVersion = whyNoVersion({ read, commands: facts.install.commands });
+  if (sinVersion) facts.version_unread = sinVersion;
   save();
   const notInstalled = judgeInstalled({ wanted: first, read });
   if (notInstalled.length) {
@@ -610,4 +628,4 @@ function measure({ lab, out, state, platform = process.platform, baseEnv = proce
   });
 }
 
-module.exports = { NAME, VARIANTS, SESSIONS, INSTALL_STEPS, SAME_MACHINE_NOTE, MOVED, PACK_LINE, SETTINGS_TEMP, moveChanges, judgePieces, judgeAsk, judgeByHand, judgePwshMissing, judgeInstalled, judgeVersionRead, judgeReached, judgeTwoSessions, measure };
+module.exports = { NAME, VARIANTS, SESSIONS, INSTALL_STEPS, SAME_MACHINE_NOTE, MOVED, PACK_LINE, SETTINGS_TEMP, moveChanges, judgePieces, judgeAsk, judgeByHand, judgePwshMissing, judgeInstalled, judgeVersionRead, whyNoVersion, judgeReached, judgeTwoSessions, measure };

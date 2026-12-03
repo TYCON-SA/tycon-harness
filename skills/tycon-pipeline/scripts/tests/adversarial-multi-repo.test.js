@@ -229,7 +229,7 @@ if (/VERIFICADOR DE LA LENTE/.test(prompt)) {
   const bases = [...prompt.matchAll(/git -C (\\S+) cat-file -e ([0-9a-f]+)\\^\\{commit\\}/g)].map((m) => ({ repo: m[1], base: m[2], base_existe: true }));
   const carpeta = (prompt.match(/Creá la carpeta (\\S+)/) || [])[1] || '';
   const findings = /LENTE: completitud/.test(prompt) && hallazgo ? [hallazgo] : [];
-  console.log(JSON.stringify({ lens: 'x', findings, base, bases, probe_dir: findings.length ? '' : carpeta }));
+  console.log(JSON.stringify({ lens: 'x', findings, base, bases, probe_dir: carpeta }));
 } else console.log('{}');
 `);
   const out = path.join(dir, 'out.json');
@@ -307,25 +307,37 @@ function dosRepos() {
   const front = repoDeJuguete('Front', { 'x.txt': 'x\n' });
   return { back, front, baseBack: back.git('rev-parse', 'HEAD'), baseFront: front.git('rev-parse', 'HEAD') };
 }
-const MEDIDAS = { confirmed: [], lentes: [{ lens: 'x', estado: 'medida', count: 1 }], detalle: [{ lens: 'x' }] };
+// Las seis lentes del pase medidas, cada una con su prueba al lado del resultado: el cierre las exige todas (A470).
+// Devuelve el resultado y las opciones con la ruta donde se miran las pruebas.
+function medidasEnDisco() {
+  const run = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'adv-multi-run-')));
+  const lentes = require(VERDICT).LENTES_DEL_PASE.map((l) => {
+    const d = path.join(run, 'step-05b-probes', `caza-${l}`);
+    fs.mkdirSync(d, { recursive: true });
+    fs.writeFileSync(path.join(d, 'COMO-SE-CORRIO.txt'), 'cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n');
+    return { lens: l, estado: 'medida', count: 0, probe_dir: d };
+  });
+  return { MEDIDAS: { confirmed: [], lentes, detalle: [] }, enRun: { resultado: path.join(run, 'step-05b-adversarial.json') } };
+}
 
 // 🔴 mutación: comprobar sólo la primera base de la lista, o dejar de leer el objeto de un resultado viejo.
 test('T5 AdversarialVerdict_BaseDeUnRepoNoEsta_NoMedido: la base inventada del hermano deja el pase no medido y lo nombra; el resultado viejo se lee como hoy', () => {
   const { medicionDelResultado } = require(VERDICT);
   const { back, front, baseBack, baseFront } = dosRepos();
-  const bien = medicionDelResultado({ ...MEDIDAS, base_del_pase: [{ repo: back.repo, base: baseBack }, { repo: front.repo, base: baseFront }] });
+  const { MEDIDAS, enRun } = medidasEnDisco();
+  const bien = medicionDelResultado({ ...MEDIDAS, base_del_pase: [{ repo: back.repo, base: baseBack }, { repo: front.repo, base: baseFront }] }, enRun);
   assert.strictEqual(bien.medido, true, bien.motivo);
-  const mal = medicionDelResultado({ ...MEDIDAS, base_del_pase: [{ repo: back.repo, base: baseBack }, { repo: front.repo, base: INVENTADA }] });
+  const mal = medicionDelResultado({ ...MEDIDAS, base_del_pase: [{ repo: back.repo, base: baseBack }, { repo: front.repo, base: INVENTADA }] }, enRun);
   assert.strictEqual(mal.medido, false);
-  assert.deepStrictEqual(mal.lentes_sin_medir, ['x']);
+  assert.deepStrictEqual(mal.lentes_sin_medir, MEDIDAS.lentes.map((l) => l.lens));
   assert.ok(mal.motivo.includes(`la base ${INVENTADA} no está en ${front.repo}`), mal.motivo);
   assert.match(mal.motivo, /rama principal/, 'pide la base de la rama principal de ese repo, no la de origin/main');
   // una segunda vuelta cuenta sólo si git confirma todas las bases
-  const otraVez = { ...MEDIDAS, lentes: [{ ...MEDIDAS.lentes[0], otra_vez: true }] };
-  assert.strictEqual(medicionDelResultado({ ...otraVez, base_del_pase: [{ repo: back.repo, base: baseBack }, { repo: front.repo, base: baseFront }] }).medido, true);
+  const otraVez = { ...MEDIDAS, lentes: MEDIDAS.lentes.map((l, i) => (i === 0 ? { ...l, otra_vez: true } : l)) };
+  assert.strictEqual(medicionDelResultado({ ...otraVez, base_del_pase: [{ repo: back.repo, base: baseBack }, { repo: front.repo, base: baseFront }] }, enRun).medido, true);
   // el resultado viejo: un objeto, como hoy
-  assert.strictEqual(medicionDelResultado({ ...MEDIDAS, base_del_pase: { repo: back.repo, base: baseBack } }).medido, true);
-  const viejoMal = medicionDelResultado({ ...MEDIDAS, base_del_pase: { repo: back.repo, base: INVENTADA } });
+  assert.strictEqual(medicionDelResultado({ ...MEDIDAS, base_del_pase: { repo: back.repo, base: baseBack } }, enRun).medido, true);
+  const viejoMal = medicionDelResultado({ ...MEDIDAS, base_del_pase: { repo: back.repo, base: INVENTADA } }, enRun);
   assert.strictEqual(viejoMal.medido, false);
   assert.match(viejoMal.motivo, /no está en .* \(lo dice git\): ninguna lente pudo comparar.*relanzá con la base de git merge-base HEAD origin\/main/);
 });

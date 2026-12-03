@@ -597,6 +597,11 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     return cerradas;
   }
 
+  // la noche ya no lo vio en ningún repo: con su cuenta de noches sin aparecer, no vive en ningún proyecto. La cuenta
+  // manda sobre `repos:`, que la noche no vacía cuando el paquete desaparece (una ficha vieja sin esa cuenta sigue igual)
+  const paqueteAusente = (f) => Number.isInteger(f.sin_aparecer) && f.sin_aparecer >= 1;
+  const reposDelPaquete = (f) => (!paqueteAusente(f) && Number.isInteger(f.repos) ? f.repos : 0);
+
   const avisadosSinProyectos = new Set();
   function vulnerabilidadDe(f, destino, reposCfg, cerradas = new Set()) {
     const severidad = String(f.severidad || '').toLowerCase() || null;
@@ -604,9 +609,8 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     // si un repo no dice su proyecto, no se sabe dónde vive el paquete y todas son vigentes
     // una ficha sin `repos:` (la lista vacía) tampoco dice dónde vive: no da sus tareas por cerradas
     const etiquetas = Array.isArray(f.repos_etiquetas) && f.repos_etiquetas.length ? f.repos_etiquetas : null;
-    // la noche ya no lo vio en ningún repo: sin `repos:` y con su cuenta de noches sin aparecer, no vive en ningún
-    // proyecto y todas sus tareas esperan su cierre (una ficha vieja sin `repos:` y sin esa cuenta sigue como antes)
-    const ausente = !etiquetas && Number.isInteger(f.sin_aparecer) && f.sin_aparecer >= 1;
+    // ausente, todas sus tareas esperan su cierre
+    const ausente = paqueteAusente(f);
     const proyectos = etiquetas && reposCfg ? etiquetas.map((r) => DEP_PROJECT.declaredProject(r, reposCfg)) : null;
     const donde = ausente ? new Set() : proyectos && proyectos.every(Boolean) ? new Set(proyectos.map((p) => String(p).toLowerCase())) : null;
     if (!donde && (f.pedidos || []).length) {
@@ -614,7 +618,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       if (!avisadosSinProyectos.has(motivo)) { avisadosSinProyectos.add(motivo); log(`mantenimiento: ${motivo}: las tareas de esas vulnerabilidades se muestran vigentes`); }
     }
     return {
-      id: f.id, paquete: f.contexto.paquete || f.nombre, severidad, repos: Number.isInteger(f.repos) ? f.repos : 0, desde: f.primera_vez, volvio: f.reaparecido,
+      id: f.id, paquete: f.contexto.paquete || f.nombre, severidad, repos: reposDelPaquete(f), desde: f.primera_vez, volvio: f.reaparecido,
       tareas: (f.pedidos || []).map((t) => ({ proyecto: t.proyecto, numero: t.id, enlace: enlaceDeTarea(destino, t.proyecto, t.id), asignado: nombreDePersona(t.asignado), sinAsignar: t.sin_asignar === true, sinNombre: t.asignada_sin_nombre === true,
         vigente: !donde || donde.has(String(t.proyecto).toLowerCase()), cerrada: cerradas.has(`${f.id}|${String(t.proyecto).toLowerCase()}|${t.id}`) })),
       motivo: f.pedido_motivo || null,
@@ -691,7 +695,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
   function filaDeDependencia(f, idioma) {
     const c = f.contexto || {};
     const sev = NOMBRE_SEVERIDAD[f.severidad] || null;
-    const repos = Number.isInteger(f.repos) ? f.repos : 0;
+    const repos = reposDelPaquete(f);
     const meta = [sev ? T(idioma, `mant.vuln.${sev}`) : null, T(idioma, repos === 1 ? 'mant.vuln.filaUno' : 'mant.vuln.fila', { n: repos, dia: dia(f.primera_vez) })].filter(Boolean).join(' · ');
     const pedido = c.pr ? { numero: Number(c.pr), enlace: enlaceDePedido(c.pr, c.pr_repo) } : null;
     const fallo = !c.fallida ? null : c.motivo_fallida ? T(idioma, 'mant.dep.fallo', { dia: dia(c.fallida), motivo: c.motivo_fallida }) : T(idioma, 'mant.dep.falloSinMotivo', { dia: dia(c.fallida) });
@@ -764,7 +768,8 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     const cerradas = dir ? tareasCerradasConVivas(dir) : new Set();
     // La tarea que ya tiene otra ficha de producción del mismo producto, plugin (o endpoint) y regla. La huella no
     // se toca (un 500 y un 502 siguen siendo dos fichas): la que espera una decisión sólo la nombra, con su enlace
-    const llaveProd = (f) => { const x = f.hechos || {}; return f.fuente === 'vigilante' && x.producto && (x.plugin || x.endpoint) && x.regla ? JSON.stringify([x.producto, x.plugin || null, x.endpoint || null, x.regla]) : null; };
+    // con plugin, la llave es el plugin aunque cambie el endpoint; el endpoint cuenta sólo si no hay plugin
+    const llaveProd = (f) => { const x = f.hechos || {}; return f.fuente === 'vigilante' && x.producto && (x.plugin || x.endpoint) && x.regla ? JSON.stringify([x.producto, x.plugin ? 'plugin' : 'endpoint', x.plugin || x.endpoint, x.regla]) : null; };
     const tareasProd = new Map();
     for (const f of l.fichas) {
       const k = llaveProd(f);

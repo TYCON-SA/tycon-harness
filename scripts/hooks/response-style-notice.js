@@ -41,6 +41,20 @@ function orgSwitchOn(name) {
   } catch { return true; }
 }
 
+// El aviso del idioma, en el idioma que se espera: el mensaje final salió en otro (`idioma` lo deja el medidor).
+function avisoDeIdioma(idioma) {
+  if (!idioma || !idioma.esperado || !idioma.salio) return null;
+  const NOMBRES = { es: { es: 'castellano', en: 'inglés' }, en: { es: 'Spanish', en: 'English' } };
+  const n = NOMBRES[idioma.esperado];
+  if (!n || !n[idioma.salio]) return null;
+  if (idioma.esperado === 'en') {
+    const por = idioma.origen === 'persona' ? 'the person writes in English' : 'the configuration asks for English (response.language: en)';
+    return `response language — your final message of the previous turn came out in ${n[idioma.salio]}, but ${por}. Answer in English from this turn on; commands, code and names stay as they are.`;
+  }
+  const por = idioma.origen === 'persona' ? 'la persona escribe en castellano' : 'la configuración pide castellano (response.language: es)';
+  return `idioma de la respuesta — tu mensaje final del turno anterior salió en ${n[idioma.salio]}, y ${por}. Desde este turno contestá en castellano; los comandos, el código y los nombres quedan como son.`;
+}
+
 function main() {
   if (process.env.TYCON_RESPONSE_METER === '0') return;
   if (!orgSwitchOn('response_meter')) return;
@@ -62,7 +76,11 @@ function main() {
   try { fs.unlinkSync(file); } catch { /* fail-open */ }
   if (!p) return;
 
-  emitReminder(`estilo de respuesta — tu mensaje final del turno anterior se pasó de largo: ${p.reasons.join(' · ')}.
+  const aviso = avisoDeIdioma(p.idioma);
+  const largo = Array.isArray(p.reasons) && p.reasons.length > 0;
+  if (!largo) { if (aviso) emitReminder(aviso); return; }
+
+  emitReminder(`${aviso ? `${aviso}\n\n` : ''}estilo de respuesta — tu mensaje final del turno anterior se pasó de largo: ${p.reasons.join(' · ')}.
 
 La regla es el bloque «REGLA ESTILO DE RESPUESTA» de tus instrucciones, con el estilo que eligió tu organización. El tope medido es ${p.maxProseChars || 1300} caracteres de prosa (≈ ${Math.ceil((p.maxProseChars || 1300) / 100)} renglones en pantalla) y ${p.maxHeaders} título(s) de sección — las tablas y los bloques de código NO cuentan (un artefacto que el user pidió no es verbosidad). 🔴 Ojo: se mide por CARACTERES, no por líneas — un párrafo largo sin cortes es 1 línea pero muchos renglones para el lector, así que "pocos párrafos" no equivale a "corto". Cada oración: ~20 palabras y una sola idea; el medidor cobra la que pasa de ${p.maxSentenceWords || 35}.
 ${p.savedTo ? `\nEl texto completo quedó guardado en ${p.savedTo} — si algo de eso hace falta, citá la ruta en vez de volver a pegarlo.\n` : ''}

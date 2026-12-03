@@ -184,6 +184,12 @@ function notasDeValidadores(activos, revisores) {
 }
 
 /** Con todos = true: la lista de lo que PUEDE correr en «Validar la historia» (la página del arnés), sin mirar la máquina ni la constancia. */
+/** El aviso VAL-W21 de la historia como `{ servicio_real }`, o nada. */
+function servicioReal(content) {
+  const aviso = require('./story-checks.js').pruebasSinServicioReal(content || '');
+  return aviso ? { servicio_real: aviso } : {};
+}
+
 function computeValidadores({ story, repo, todos = false, deprecados = true }) {
   if (!story) throw new Error('validators: falta --story <spec.md>');
   // Una ruta mal tipeada no puede dar un set «válido» a medias:
@@ -255,6 +261,9 @@ function computeValidadores({ story, repo, todos = false, deprecados = true }) {
     // los archivos declarados que están deprecados en el repo: el validador los reporta como VAL-C9. `deprecados: false`
     // lo pide quien sólo muestra qué validadores hay (la vista del sitio): consultar la lista lanza git y anota en gates.log
     archivos_deprecados: deprecados ? require('./deprecated.js').archivosDeHistoria({ repo, storyText: content }) : [],
+    // VAL-W21: las pruebas simulan un servicio de afuera y ninguna va contra el real. Sólo si avisa: la salida de siempre
+    // no cambia
+    ...servicioReal(content),
   };
 }
 
