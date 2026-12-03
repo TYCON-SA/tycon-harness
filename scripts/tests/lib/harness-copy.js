@@ -202,7 +202,7 @@ function tomarCandado(candado) {
 // un candado cuyo proceso ya no vive, o más viejo que el plazo (el pid se pudo haber reusado)
 function candadoHuerfano(candado) {
   if (edad(candado) >= CANDADO_VIEJO_MS) return true;
-  let pid = NaN;
+  let pid;
   try { pid = Number(fs.readFileSync(path.join(candado, 'pid'), 'utf8')); } catch (_e) { return false; }
   if (!Number.isInteger(pid) || pid <= 0) return false;
   try { process.kill(pid, 0); return false; } catch (e) { return e.code === 'ESRCH'; }

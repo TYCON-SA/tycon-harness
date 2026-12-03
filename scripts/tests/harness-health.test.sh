@@ -484,7 +484,9 @@ const ctx = { home: process.env.HOME, env: process.env, platform, tree };
 const r = health.check(ctx, { tree, skillsDir, report: JSON.parse(reportJson), applierOut: '', harnessJs, hookTimeoutMs: 5000 });
 process.stdout.write(JSON.stringify(r));
 JS
-  piezas99() { python3 -c 'import json,sys; print(json.dumps([{"kind":"hook","where":sys.argv[1],"id":i} for i in sys.argv[2:]]))' "$TYCON_SETTINGS_PATH" "$@"; }
+  # con node y no con python3: piezas99 corre con el `bash` de juguete primero en el PATH, y un python3 que es un guion
+  # de bash (el intermediario de pyenv) lo agarraría y saldría 1
+  piezas99() { node -e 'const [where, ...ids] = process.argv.slice(1); console.log(JSON.stringify(ids.map((id) => ({ kind: "hook", where, id }))))' "$TYCON_SETTINGS_PATH" "$@"; }
   salud99() { # salud99 <salida> <plataforma> <id>…  — con lo que haya en PATH y en CLAUDE_CODE_GIT_BASH_PATH
     local out="$1" plat="$2"; shift 2
     rm -f "$U/bare-bash.log" "$U/git-bash.log"
