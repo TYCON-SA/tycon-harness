@@ -5025,6 +5025,12 @@
       "requiere": []
     },
     {
+      "__nota": "A474: el medidor de estilo avisa cuando el mensaje final sale en otro idioma que `response.language`, o que el de la persona con `auto` (sus últimos cinco mensajes juntos); castellano lleno de comandos, tablas, citas y nombres en inglés no avisa; otras sesiones y lo que agrega la herramienta no cuentan como la persona. Corre el medidor y el aviso como hooks sobre una HOME de juguete; sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/response-message-language.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 1.28: el pedido de una decisión importante — en cada variante del bloque de estilo la forma arranca por la recomendación; la portada del pipeline (COMM.i) y los pasos que piden decisión (validar la historia, aprobar el plan, los hallazgos) piden el contexto y lo que gana y lo que cuesta cada opción; los sincronizadores de Claude y de Codex dejan el mismo párrafo. Sobre una HOME de juguete; sin red.",
       "raiz": "arnes",
       "ruta": "tests/decision-shape.test.js",
