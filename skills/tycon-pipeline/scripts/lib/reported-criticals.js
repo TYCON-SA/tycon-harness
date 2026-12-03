@@ -187,6 +187,29 @@ function extractCriticals(text) {
   return [...counts].map(([rule, count]) => ({ rule, count }));
 }
 
+/**
+ * Los críticos del ÚLTIMO renglón de veredicto del texto, `[{ rule, count }]`, o null sin ninguno. extractCriticals toma el
+ * mayor de todos: la transcripción de un agente acumula sus respuestas, y para saber si su veredicto cambió hace falta el
+ * de la respuesta nueva sola (5.8 del reporte de fricción).
+ */
+function lastVerdict(text) {
+  const vs = verdictLines(text);
+  if (!vs.length) return null;
+  const v = vs[vs.length - 1];
+  const pre = RE_PREEXISTING.exec(v.line);
+  const enPre = pre ? codesIn(pre[1]) : new Map();
+  const enHallazgos = codesIn(v.line.replace(RE_RESOLVED, '').replace(RE_PREEXISTING, ''));
+  return [...new Set([...enHallazgos.keys(), ...enPre.keys()])].map((rule) => ({ rule, count: Math.max(enHallazgos.get(rule) || 0, enPre.get(rule) || 0) }));
+}
+
+/** Los avisos de los revisores que cambiaron su veredicto sin ediciones de código en el medio, para el cierre. */
+function avisosDeVeredicto(lines) {
+  const decir = (l) => (Array.isArray(l) && l.length ? l.join(', ') : 'limpio');
+  return (lines || []).filter((l) => l && l.kind === 'verdict-changed')
+    .map((l) => `${l.advisor} cambió su veredicto sin ediciones de código anotadas desde su respuesta anterior (antes: ${decir(l.antes)}; ahora: ${decir(l.ahora)}): `
+      + 'eso no comprueba nada; lo que cuenta es una vuelta pedida con pipeline.js smart-reloop');
+}
+
 /** Por qué no se puede leer un reporte, o null si se lee: sin texto, o sin el renglón de veredicto. */
 function unreadableReason(text) {
   const t = String(text || '');
@@ -272,6 +295,8 @@ function recordReport(o) {
     hash: o.text ? hashOf(o.text) : null,
     // un reporte que no se lee entero igual deja sus críticos: del lado seguro
     criticals: extractCriticals(o.text),
+    // el veredicto de su última respuesta sola: la transcripción acumula las anteriores (on-advisor-done.js lo compara)
+    ...(lastVerdict(o.text) ? { ultimo: lastVerdict(o.text) } : {}),
     // lo que confirma resuelto de su vuelta anterior (fila 55): sólo si lo dice
     ...(extractResolved(o.text).length ? { resolved: extractResolved(o.text) } : {}),
     // lo que marca preexistente: va a seguimiento, sin otra vuelta (write-findings lo coteja)
@@ -755,7 +780,7 @@ function spawnsOf(stateDir, { story, since, run, sessionKeys }) {
   return { spawns, unreadable };
 }
 
-module.exports = { recordVerdictChanged,
+module.exports = { recordVerdictChanged, lastVerdict, avisosDeVeredicto,
   DIR, NO_REPORT_RULE, NO_REGISTRY_NOTE, VERDICT_REQUEST, registryDir, registryFile, hashOf, extractCriticals, extractResolved, extractPreexisting, unreadableReason,
   recordLaunched, recordLaunchAgent, recordReport, recordVerdictRetry, yaSePidio, readSession, readAll, linesOfRun, launchFor, cross, porConfirmar, checkRun, aplicarPreexistentes, renglones, waiverFor,
   spawnsOf, UNREADABLE_REGISTRY, readSessionStrict, esDeLaCorrida, corridaDelMarcador,

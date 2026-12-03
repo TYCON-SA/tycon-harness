@@ -527,25 +527,37 @@ test('VeredictoSinCambiosDeCodigo (5.8 del reporte de fricción): el mismo revis
   const aviso = (r) => { try { return JSON.parse(r.stdout || '{}').systemMessage || ''; } catch { return ''; } };
   const l = lab();
   lanzar(l, 'toolu_a', 'ag-A');
-  assert.equal(aviso(terminar(l, 'ag-A', 'SEC-C1 en a.js.\nVeredicto: hallazgos (SEC-C1) · bloquea: sí')), '');
-  // baja sin cambios
-  const baja = terminar(l, 'ag-A', 'Lo miré de nuevo.\nVeredicto: limpio');
+  // la transcripción de un agente acumula sus respuestas: cada «terminar» trae las anteriores (como en uso real)
+  const R1 = 'SEC-C1 en a.js.\nVeredicto: hallazgos (SEC-C1) · bloquea: sí';
+  assert.equal(aviso(terminar(l, 'ag-A', R1)), '');
+  // baja sin cambios (🔴 con el mayor de toda la transcripción, la baja no se veía)
+  const R2 = `${R1}\nLo miré de nuevo.\nVeredicto: limpio`;
+  const baja = terminar(l, 'ag-A', R2);
   assert.equal(baja.status, 0, out(baja));
   assert.match(aviso(baja), /cambió su veredicto sin que cambiara el código/);
   assert.ok(jsonl(l.registro).some((x) => x.kind === 'verdict-changed' && x.agent_id === 'ag-A' && x.direccion === 'baja'), JSON.stringify(jsonl(l.registro)));
   // sube sin cambios, también
-  const sube = terminar(l, 'ag-A', 'Otra vez.\nVeredicto: hallazgos (SEC-C1) · bloquea: sí');
+  const R3 = `${R2}\nOtra vez.\nVeredicto: hallazgos (SEC-C1) · bloquea: sí`;
+  const sube = terminar(l, 'ag-A', R3);
   assert.match(aviso(sube), /cambió su veredicto sin que cambiara el código/);
   assert.ok(jsonl(l.registro).some((x) => x.kind === 'verdict-changed' && x.direccion === 'sube'));
   // el mismo veredicto, no
-  assert.equal(aviso(terminar(l, 'ag-A', 'Igual.\nVeredicto: hallazgos (SEC-C1) · bloquea: sí')), '');
+  assert.equal(aviso(terminar(l, 'ag-A', `${R3}\nIgual.\nVeredicto: hallazgos (SEC-C1) · bloquea: sí`)), '');
+  // el orquestador lo ve en el cierre
+  assert.match(rcLib().avisosDeVeredicto(jsonl(l.registro)).join('\n'), /cambió su veredicto sin ediciones de código anotadas/);
   // con una edición en el medio, no avisa: el código cambió
   const l2 = lab();
   lanzar(l2, 'toolu_a', 'ag-A');
-  terminar(l2, 'ag-A', 'SEC-C1 en a.js.\nVeredicto: hallazgos (SEC-C1) · bloquea: sí');
-  l2.setMarker({ fileEvents: [{ path: 'a.js', ts: new Date().toISOString() }] });
-  assert.equal(aviso(terminar(l2, 'ag-A', 'Arreglado.\nVeredicto: limpio')), '');
-  assert.ok(!jsonl(l2.registro).some((x) => x.kind === 'verdict-changed'));
+  terminar(l2, 'ag-A', R1);
+  // una edición de otro archivo (no código) no cuenta como cambio
+  l2.setMarker({ fileEvents: [{ path: 'notas.md', ts: new Date().toISOString(), code: false }] });
+  assert.match(aviso(terminar(l2, 'ag-A', `${R1}\nArreglado.\nVeredicto: limpio`)), /cambió su veredicto/);
+  const l3 = lab();
+  lanzar(l3, 'toolu_a', 'ag-A');
+  terminar(l3, 'ag-A', R1);
+  l3.setMarker({ fileEvents: [{ path: 'a.js', ts: new Date().toISOString() }] });
+  assert.equal(aviso(terminar(l3, 'ag-A', `${R1}\nArreglado.\nVeredicto: limpio`)), '');
+  assert.ok(!jsonl(l3.registro).some((x) => x.kind === 'verdict-changed'));
 });
 
 test('Launch_DeadThenRelaunched_ReportPairsByAgentId — el reporte del relanzado va a su salida, no a la caída @story-8.270 @ac-8 @ac-9', () => {
@@ -964,7 +976,7 @@ test('AntesDeFirmar_NombraLosOtrosFrenos (2.1 del reporte de fricción): el cart
   const cierre = l.closeFindings([]);
   assert.notEqual(cierre.status, 0);
   assert.match(out(cierre), /waive-critical --rule SIN-REPORTE/);
-  assert.match(out(cierre), /Antes de firmar: el cierre también frena por esto, y una firma no lo destraba/);
+  assert.match(out(cierre), /Antes de firmar: el cierre también frena por esto, y la firma que se ofrece acá no lo destraba/);
   assert.match(out(cierre), /el conteo de revisores no está en verde \(checks\.advisors=red\)/);
   // en write-findings, igual
   const escrito = l.writeFindings([]);

@@ -23,8 +23,13 @@ function otrosFrenos({ marker, rd, omitir = [] }) {
   const out = [];
   try {
     const st = marker && marker.checks ? marker.checks.advisors : undefined;
-    if (st !== undefined && st !== 'green') {
+    const prov = marker && marker.checksProvenance ? marker.checksProvenance.advisors : undefined;
+    // un rojo esperado de la matriz no frena el cierre: no se nombra
+    if (st !== undefined && st !== 'green' && !String(st).startsWith('rojo-esperado')) {
       out.push(`el conteo de revisores no está en verde (checks.advisors=${st || 'vacío'}): se registra con run-check advisors -- pipeline.js check-count`);
+    } else if (st === 'green' && prov !== undefined && prov !== 'run-check' && prov !== 'manual-forced') {
+      // en verde por una lista dada por el agente: el cierre de los revisores no lo acepta
+      out.push(`el conteo de revisores está en verde por una lista dada a mano (provenance=${prov}), no por el registro: se registra con run-check advisors -- pipeline.js check-count`);
     }
   } catch (_e) { /* no se pudo leer: no se dice como freno */ }
   if (rd && !omitir.includes('eximidos')) {
@@ -46,7 +51,7 @@ function otrosFrenos({ marker, rd, omitir = [] }) {
 /** Los renglones que van debajo de la firma ofrecida; vacío si no hay nada más que frene. */
 function antesDeFirmar(lista) {
   if (!lista.length) return [];
-  return ['   Antes de firmar: el cierre también frena por esto, y una firma no lo destraba:', ...lista.map((x) => `     · ${x}`)];
+  return ['   Antes de firmar: el cierre también frena por esto, y la firma que se ofrece acá no lo destraba:', ...lista.map((x) => `     · ${x}`)];
 }
 
 module.exports = { otrosFrenos, antesDeFirmar };

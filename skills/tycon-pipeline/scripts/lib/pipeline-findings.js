@@ -699,6 +699,15 @@ function sinMedirDeLaCorrida(runDir, repo) {
   return out;
 }
 
+// La sesión de la corrida para la forma de terminal de los carteles de firma: la propia, si su marcador es de esta
+// historia. Sin eso, null: el cartel dice que falta en vez de dar una sesión sin corrida.
+function sesionDeLaCorrida(storyId) {
+  try {
+    const m = readSessionMarker();
+    return m && String(m.storyId) === String(storyId) ? sessionIdFileKey() : null;
+  } catch { return null; }
+}
+
 function writeFindings(args) {
   const storyId = deriveStoryId(args.story);
   if (!storyId) return { error: `--story inválido o sin frontmatter: ${args.story}` };
@@ -781,7 +790,7 @@ function writeFindings(args) {
       const lineas = [`Un crítico lo decide una persona: ${faltan.length} CRITICAL marcado(s) como waived sin el ok de una persona:`];
       lineas.push(...cw.renglonesDeFaltantes(rev));
       lineas.push('Arreglalo, o que el dev lo exima antes de escribir los hallazgos. Los caminos:');
-      for (const f of cw.agrupar(faltan)) lineas.push(...cw.caminos({ marker, ruleId: f.rule_id, file: f.file || '<archivo>', sesion: (estadoPipeline.paraOtra && estadoPipeline.paraOtra.pedida) || sessionIdFileKey() }));
+      for (const f of cw.agrupar(faltan)) lineas.push(...cw.caminos({ marker, ruleId: f.rule_id, file: f.file || '<archivo>', sesion: sesionDeLaCorrida(storyId) }));
       // lo demás que frena el cierre y la firma no destraba (lib/closure-blocks.js): lo que está en disco, no lo que se escribe
       { const cb = require('./closure-blocks.js'); lineas.push(...cb.antesDeFirmar(cb.otrosFrenos({ marker: readSessionMarker(), rd: runDir, omitir: ['eximidos', 'abiertos'] }))); }
       return { error: lineas.join('\n'), criticos_sin_ok: faltan, run_dir: runDir,
@@ -806,7 +815,7 @@ function writeFindings(args) {
         run_dir: runDir, note: 'No se escribió nada: el findings.json se escribe entero o no se escribe.' };
     }
     if (cruce.problemas.length) {
-      const lineas = ['findings.json no trae lo que reportaron los revisores:', ...rcLib.renglones(cruce, { marker: path.join(estadoPipeline.SCRIPTS_DIR, 'marker.js'), sesion: (estadoPipeline.paraOtra && estadoPipeline.paraOtra.pedida) || sessionIdFileKey() })];
+      const lineas = ['findings.json no trae lo que reportaron los revisores:', ...rcLib.renglones(cruce, { marker: path.join(estadoPipeline.SCRIPTS_DIR, 'marker.js'), sesion: sesionDeLaCorrida(storyId) })];
       { const cb = require('./closure-blocks.js'); lineas.push(...cb.antesDeFirmar(cb.otrosFrenos({ marker: readSessionMarker(), rd: runDir, omitir: ['eximidos', 'abiertos'] }))); }
       return { error: lineas.join('\n'), criticos_reportados: cruce.problemas, run_dir: runDir,
         note: 'No se escribió nada: el findings.json se escribe entero o no se escribe.' };

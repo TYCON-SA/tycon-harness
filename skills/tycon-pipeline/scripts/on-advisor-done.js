@@ -105,21 +105,26 @@ function veredictoSinCambios({ rc, lines, rep, advisor, agentId, dir, sessionKey
     const previos = (lines || []).filter((l) => l && l.kind === 'report' && l.advisor === advisor && l.agent_id === agentId && l.readable);
     const prev = previos[previos.length - 1];
     if (!prev) return null;
-    const cuenta = (r) => (Array.isArray(r.criticals) ? r.criticals : []).map((c) => `${c.rule}×${c.count}`).sort();
-    const antes = cuenta(prev);
-    const ahora = cuenta(rep);
+    // el veredicto de cada respuesta sola (`ultimo`): `criticals` es el mayor de toda la transcripción, que acumula
+    if (!Array.isArray(prev.ultimo) || !Array.isArray(rep.ultimo)) return null;
+    const cuenta = (lista) => lista.map((c) => `${c.rule}×${c.count}`).sort();
+    const antes = cuenta(prev.ultimo);
+    const ahora = cuenta(rep.ultimo);
     if (antes.join(',') === ahora.join(',')) return null;
     const m = require('./lib/repo-attrib.js').readMarkerFile(sessionKey);
     if (!m) return null;
     const desde = Date.parse(prev.ts);
     if (!Number.isFinite(desde)) return null;
-    const editado = (m.fileEvents || []).some((e) => e && Number.isFinite(Date.parse(e.ts)) && Date.parse(e.ts) > desde);
+    // una edición de código anotada después de la respuesta anterior: el veredicto pudo cambiar con razón. Las de otros
+    // archivos (`code: false`) no cuentan
+    const editado = (m.fileEvents || []).some((e) => e && e.code !== false && Number.isFinite(Date.parse(e.ts)) && Date.parse(e.ts) > desde);
     if (editado) return null;
     const total = (lista) => lista.reduce((n, x) => n + Number(x.split('×')[1] || 0), 0);
     const direccion = total(ahora) < total(antes) ? 'baja' : (total(ahora) > total(antes) ? 'sube' : 'cambia');
     const decir = (lista) => (lista.length ? lista.join(', ') : 'limpio');
     rc.recordVerdictChanged({ stateDir: dir, sessionKey, advisor, agentId, iter: launch.iter, story: launch.story, run: launch.run, antes, ahora, direccion });
-    return `⚠️ ${advisor} cambió su veredicto sin que cambiara el código desde su respuesta anterior (antes: ${decir(antes)}; ahora: ${decir(ahora)}). `
+    // la persona lo ve ahora; el orquestador, en el cierre de Hallazgos (reported-criticals.avisosDeVeredicto)
+    return `⚠️ ${advisor} cambió su veredicto sin que cambiara el código (sin ediciones de código anotadas desde su respuesta anterior; antes: ${decir(antes)}; ahora: ${decir(ahora)}). `
       + 'Un veredicto que se mueve sin cambios no comprueba nada: quedó anotado en el registro de críticos, y lo que cuenta es una vuelta pedida con pipeline.js smart-reloop.';
   } catch (e) {
     try { process.stderr.write(`on-advisor-done: no pude comparar el veredicto de ${advisor} con el anterior (${(e && e.message) || e})\n`); } catch { /* nada */ }
