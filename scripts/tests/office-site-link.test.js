@@ -44,6 +44,14 @@ test.after(async () => {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const until = async (cond, ms = 4000) => { const end = Date.now() + ms; while (Date.now() < end) { if (cond()) return true; await sleep(20); } return Boolean(cond()); };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
+// los restos de una carpeta de la oficina: temporales y reclamos que quedaron. El candado de un servidor que está
+// arrancando (`server.json.<pid>.tmp`, se escribe entero y se renombra) no es un resto: con dos sesiones a la vez, el
+// segundo servidor lo escribe un momento después y se va al ver que perdió. Se espera a que se renombre; uno que no
+// se renombra en el tope sigue contando
+const restos = async (dir) => {
+  await until(() => !fs.readdirSync(dir).some((f) => /^server\.json\.\d+\.tmp$/.test(f)));
+  return fs.readdirSync(dir).filter((f) => /\.tmp|claim/.test(f));
+};
 const tmp = (prefix) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), prefix)); dirs.add(d); return d; };
 
 // La dirección del sitio vale sólo desde el perfil del árbol del arnés: ninguna variable la cambia. Por eso los procesos
@@ -1039,7 +1047,7 @@ test('T9 AltaAutomatica_ClaveYPedidoSinComandos: el par, el pedido, la línea, e
   assert.strictEqual(site.enrolls.length, before + 1, 'un solo pedido');
   assert.ok(fs.statSync(path.join(both.sdir, 'office', 'site-key.json')).isFile());
   assert.strictEqual(JSON.parse(site.enrolls[before]).fingerprint, siteLink().readKey(both.sdir).fingerprint, 'un solo par');
-  assert.deepStrictEqual(fs.readdirSync(path.join(both.sdir, 'office')).filter((f) => /\.tmp|claim/.test(f)), [], 'sin restos');
+  assert.deepStrictEqual(await restos(path.join(both.sdir, 'office')), [], 'sin restos');
   site.enrollDelayMs = 0;
   await stopServer(both);
 
@@ -2535,4 +2543,20 @@ test('T342 Foto_TurnoPesadoViajaAlSitio_Filtrado @story-8.234 @ac-19 — el turn
   assert.deepStrictEqual(ok.foto.meta.turnoPesado, [{ sesion: 'Sesión A', suites: 120 }, {}]);
   for (const bad of [-1, 2.5, '12']) assert.strictEqual(limpiarFoto({ meta: { turnoPesado: [{ suites: bad }] } }).ok, false, `el sitio rechaza ${JSON.stringify(bad)}`);
   assert.strictEqual(limpiarFoto({ meta: { turnoPesado: [{ sesion: 7 }] } }).ok, false, 'un nombre que no es texto');
+});
+
+// A441 Restos_ElCandadoQueSeEstaEscribiendoNoEsUnResto: en la CI, con carga, T9 vio `server.json.<pid>.tmp` (el candado
+// del segundo servidor, que se escribe y se renombra) y lo contó como resto. El chequeo espera a que se renombre; un
+// temporal que queda sigue siendo un resto.
+// 🔴 Falla con: un chequeo que lista la carpeta sin esperar al candado que se está escribiendo.
+test('A441 Restos_ElCandadoQueSeEstaEscribiendoNoEsUnResto', async () => {
+  const d = tmp('office-restos-');
+  const enCurso = path.join(d, 'server.json.4242.tmp');
+  fs.writeFileSync(enCurso, '{}');
+  const t1 = setTimeout(() => fs.renameSync(enCurso, path.join(d, 'server.json')), 300);
+  assert.deepStrictEqual(await restos(d), [], 'el candado que se renombra enseguida no es un resto');
+  clearTimeout(t1);
+  fs.writeFileSync(path.join(d, 'site-key.json.77.tmp'), '{}');
+  fs.writeFileSync(path.join(d, 'site-enroll.claim'), '');
+  assert.deepStrictEqual((await restos(d)).sort(), ['site-enroll.claim', 'site-key.json.77.tmp'], 'los del alta siguen contando');
 });
