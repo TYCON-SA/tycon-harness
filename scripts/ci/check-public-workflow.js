@@ -183,6 +183,8 @@ const SHAPE = [
   '              echo "la base todavía no conoce la parte del banco de la base: esta parte no tiene nada que correr"',
   '              exit 0',
   '            fi',
+  "            TYCON_FROM_FORK=\"$(node -e 'const e = require(process.env.GITHUB_EVENT_PATH); const p = e.pull_request; process.stdout.write(String(!!p && !(p.head && p.head.repo && p.head.repo.full_name === process.env.GITHUB_REPOSITORY)))')\" || exit 1",
+  "            export TYCON_FROM_FORK",
   '            bash "${RUNNER_TEMP}/public-ci-base.sh" --root . --clean-machine --range "${BASE}...HEAD" --base "${BASE}"',
   '          else',
   '            bash scripts/ci/public-ci.sh --clean-machine',
