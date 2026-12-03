@@ -61,3 +61,37 @@ test('T2 Trash_LooseRecordOrIntoARepo_StillBlocks @fila-A358 — una constancia 
     assert.match(r.stderr, CONSTANCIA, cmd);
   }
 });
+
+// 🔴 Falla con (A477): un `$(…)` con un blanco adentro en el destino (`~/.Trash/x-$(date +%H%M%S)`) llegaba partido en dos
+// palabras y sin su `)` final; el freno tomaba `+%H%M%S` como el destino, dentro de la carpeta del comando, y frenaba el
+// mover a la Papelera de una copia vieja.
+test('T3 Trash_DestinationWithCommandSubstitution_Passes @fila-A477 — un $(…) con blancos en el destino a la Papelera pasa', (t) => {
+  const c = corral(t);
+  for (const cmd of [
+    `mv ${c.copia} ~/.Trash/copia-$(date +%H%M%S)`,
+    `mv ${c.copia} ~/.Trash/copia-$(date "+%Y %m %d")`,
+    `mv ${c.copia} ${c.papelera}/copia-$(date +%s)`,
+  ]) {
+    const r = correr(c, cmd);
+    assert.strictEqual(r.salida, 0, `${cmd}: pasa (${r.stderr.slice(0, 200)})`);
+  }
+});
+
+// …y un destino con `$(…)` dentro de un repo sigue frenando, con comillas o sin ellas; el que no se cerraba también
+test('T4 Trash_SubstitutionIntoARepo_StillBlocks @fila-A477 — cp o mv a un $(…) dentro de un repo sigue frenando', (t) => {
+  const c = corral(t);
+  const suelta = path.join(c.raiz, 'suelta.json');
+  const destino = '.github/control-changes/nueva.json';
+  for (const cmd of [
+    `cp ${suelta} "$(git -C ${c.copia} rev-parse --show-toplevel)/${destino}"`,
+    `mv ${suelta} "$(git -C ${c.copia} rev-parse --show-toplevel)/${destino}"`,
+    // sin comillas: pasaba en main, porque el destino partido no nombraba la constancia
+    `cp ${suelta} $(git -C ${c.copia} rev-parse --show-toplevel)/${destino}`,
+    `cd ${c.copia} && mv ${suelta} $(pwd)/${destino}`,
+    `mv ${c.copia} "${c.copia}/../copia/sub-$(date +%H%M%S)"`,
+  ]) {
+    const r = correr(c, cmd);
+    assert.strictEqual(r.salida, 2, `${cmd}: frena`);
+    assert.match(r.stderr, CONSTANCIA, cmd);
+  }
+});

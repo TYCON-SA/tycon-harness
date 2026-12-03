@@ -180,6 +180,25 @@ function enLaPapelera(ruta) {
  * cuentan: lo que no se ve no pasa. Las escrituras comunes (`>`, `tee`, `node -e`) las ve `extractWriteTargets`.
  * Casos: scripts/controls-bench/cases/hooks/01-frenos-duros.json
  */
+/**
+ * Las palabras con cada `$(…)` que quedó partido en sus blancos vuelto a juntar: una palabra que abre más `$(` que los
+ * `)` que cierra se pega a las que siguen, con un blanco, hasta cerrarse. La lectura de las palabras saca el `)` final
+ * de un grupo (`(cd d && touch f)`), así que un `$(…)` que sigue abierto al final se cierra ahí.
+ */
+function conSustitucionesJuntas(palabras) {
+  const abiertos = (w) => (String(w).match(/\$\(/g) || []).length - (String(w).match(/\)/g) || []).length;
+  const out = [];
+  for (let i = 0; i < palabras.length; i++) {
+    let w = palabras[i];
+    let j = i;
+    let cuenta = abiertos(w);
+    while (cuenta > 0 && j + 1 < palabras.length) { j++; w = `${w} ${palabras[j]}`; cuenta += abiertos(palabras[j]); }
+    out.push(cuenta > 0 ? `${w}${')'.repeat(cuenta)}` : w);
+    i = j;
+  }
+  return out;
+}
+
 function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   // las constancias firmadas: las de cambio de control, la del salteo del pase adversarial y el registro del arnés
   // (`gates.log`), que lleva el renglón de la firma del salteo
@@ -564,10 +583,13 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       if (o) { out.push(`${o} (enlace duro)`); continue; }
     }
     if (['cp', 'mv', 'git mv', 'install', 'rsync', 'ditto', 'scp', 'ln'].includes(c)) {
+      // un `$(…)` con un blanco adentro llega partido (`~/.Trash/x-$(date` y `+%H%M%S)`): para saber el destino, sus
+      // piezas se vuelven a juntar, como las junta el shell
+      const juntas = conSustitucionesJuntas(args);
       // el valor de una opción de `rsync`, `scp`, `install` o `ditto` (`--exclude x`) no es el destino
-      let deLaCopia = args;
+      let deLaCopia = juntas;
       if (OPCIONES_CON_VALOR[c]) {
-        const { sueltos, carpeta } = argumentosDeCopia(c, args);
+        const { sueltos, carpeta } = argumentosDeCopia(c, juntas);
         deLaCopia = carpeta ? ['--target-directory', carpeta, ...sueltos] : sueltos;
       }
       const copia = destinoDeLaCopia(deLaCopia, ['cp', 'mv', 'install', 'ln'].includes(c));
