@@ -26,7 +26,7 @@ const { resolveSessionId } = require('./session-id.js');
 const { expandirRuta } = require('./command-vars.js');
 const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
 const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, posicionesDeComando, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
-const { CD_DEL_TRAMO, conCarpetasNombradas, conCarpetasPorTramo } = require('./bash-gate-folders.js');
+const { CD_DEL_TRAMO, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
 const { ESCRIBE, HEREDOC_ENTERO, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
 const { FOR_IN, anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, cwdDelComando, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
@@ -564,10 +564,20 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       if (o) { out.push(`${o} (enlace duro)`); continue; }
     }
     if (['cp', 'mv', 'git mv', 'install', 'rsync', 'ditto', 'scp', 'ln'].includes(c)) {
+      // un `$(…)` con un blanco adentro llega partido y sin su `)` (`~/.Trash/x-$(date` y `+%H%M%S`): si la última
+      // palabra, leída entera, es una carpeta dentro de la Papelera, sus piezas se cambian por ella. Nada más se toca
+      let juntas = args;
+      const papelera = destinoEnLaPapeleraConSubcomando(ultimaPalabraDelShell(limpio));
+      if (papelera) {
+        const sinCierres = (x) => String(x).replace(/[)"'\s]/g, '');
+        for (let k = 1; k <= args.length; k++) {
+          if (sinCierres(args.slice(-k).join(' ')) === sinCierres(papelera)) { juntas = [...args.slice(0, -k), papelera]; break; }
+        }
+      }
       // el valor de una opción de `rsync`, `scp`, `install` o `ditto` (`--exclude x`) no es el destino
-      let deLaCopia = args;
+      let deLaCopia = juntas;
       if (OPCIONES_CON_VALOR[c]) {
-        const { sueltos, carpeta } = argumentosDeCopia(c, args);
+        const { sueltos, carpeta } = argumentosDeCopia(c, juntas);
         deLaCopia = carpeta ? ['--target-directory', carpeta, ...sueltos] : sueltos;
       }
       const copia = destinoDeLaCopia(deLaCopia, ['cp', 'mv', 'install', 'ln'].includes(c));
