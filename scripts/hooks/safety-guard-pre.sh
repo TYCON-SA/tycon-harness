@@ -1125,8 +1125,8 @@ if [[ "$_c7_mira" == "1" ]]; then
   done < <(printf '%s\n' "$_c7_out")
   if [[ -n "$_c7_frena" ]]; then
     block "GIT-C7" \
-      "Encolar o mergear un pedido sin saber de quién es no pasa: ${_c7_frena%.}." \
-      "Corré el comando en su forma exacta, solo, con el número del pedido y su repo (-R <organización>/<repo>). Si GitHub no contesta, esperá y volvé a probar: un pedido de afuera lo aprueba la persona."
+      "Encolar o mergear este pedido no pasa: ${_c7_frena%.}." \
+      "Si no se supo de quién es: corré el comando en su forma exacta, solo, con el número del pedido y su repo (-R <organización>/<repo>); si GitHub no contesta, esperá y volvé a probar (un pedido de afuera lo aprueba la persona). Si toca un workflow o una constancia: se reabre en una rama del repo, con sus commits."
   fi
   if [[ -n "$_c7_firma" ]]; then OW_ESCAPES+=("escape:external-pr"); fi
 fi
