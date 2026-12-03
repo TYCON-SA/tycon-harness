@@ -87,7 +87,44 @@ function main() {
     stateDir: dir, sessionKey, advisor, agentId, iter: launch.iter, story: launch.story, run: launch.run, source: 'subagent-stop',
     text, error: text ? null : (fromTranscript.error || 'el revisor terminó sin texto'),
   });
-  return pedirElRenglon({ rc, event, rep, lines, launch, advisor, agentId, dir, sessionKey, transcriptError: fromTranscript.error });
+  const aviso = veredictoSinCambios({ rc, lines, rep, advisor, agentId, dir, sessionKey, launch });
+  const pedido = pedirElRenglon({ rc, event, rep, lines, launch, advisor, agentId, dir, sessionKey, transcriptError: fromTranscript.error });
+  return aviso ? { ...(pedido || {}), systemMessage: aviso } : pedido;
+}
+
+/**
+ * El mismo agente que contesta otra vez con otro veredicto sin que haya cambiado el código desde su respuesta anterior
+ * (5.8 del reporte de fricción de un dev): un veredicto que se mueve sin cambios no es una comprobación. Se compara la
+ * cuenta de críticos por regla de su último reporte legible con la del nuevo; si cambió, suba o baje, y el marcador no
+ * anota ninguna edición después del reporte anterior, queda un renglón `verdict-changed` en el registro y el aviso.
+ * Null si no aplica, o si no se pudo mirar (sin marcador no se sabe si cambió el código: no se avisa).
+ */
+function veredictoSinCambios({ rc, lines, rep, advisor, agentId, dir, sessionKey, launch }) {
+  try {
+    if (!rep || !rep.readable || !agentId) return null;
+    const previos = (lines || []).filter((l) => l && l.kind === 'report' && l.advisor === advisor && l.agent_id === agentId && l.readable);
+    const prev = previos[previos.length - 1];
+    if (!prev) return null;
+    const cuenta = (r) => (Array.isArray(r.criticals) ? r.criticals : []).map((c) => `${c.rule}×${c.count}`).sort();
+    const antes = cuenta(prev);
+    const ahora = cuenta(rep);
+    if (antes.join(',') === ahora.join(',')) return null;
+    const m = require('./lib/repo-attrib.js').readMarkerFile(sessionKey);
+    if (!m) return null;
+    const desde = Date.parse(prev.ts);
+    if (!Number.isFinite(desde)) return null;
+    const editado = (m.fileEvents || []).some((e) => e && Number.isFinite(Date.parse(e.ts)) && Date.parse(e.ts) > desde);
+    if (editado) return null;
+    const total = (lista) => lista.reduce((n, x) => n + Number(x.split('×')[1] || 0), 0);
+    const direccion = total(ahora) < total(antes) ? 'baja' : (total(ahora) > total(antes) ? 'sube' : 'cambia');
+    const decir = (lista) => (lista.length ? lista.join(', ') : 'limpio');
+    rc.recordVerdictChanged({ stateDir: dir, sessionKey, advisor, agentId, iter: launch.iter, story: launch.story, run: launch.run, antes, ahora, direccion });
+    return `⚠️ ${advisor} cambió su veredicto sin que cambiara el código desde su respuesta anterior (antes: ${decir(antes)}; ahora: ${decir(ahora)}). `
+      + 'Un veredicto que se mueve sin cambios no comprueba nada: quedó anotado en el registro de críticos, y lo que cuenta es una vuelta pedida con pipeline.js smart-reloop.';
+  } catch (e) {
+    try { process.stderr.write(`on-advisor-done: no pude comparar el veredicto de ${advisor} con el anterior (${(e && e.message) || e})\n`); } catch { /* nada */ }
+    return null;
+  }
 }
 
 /**

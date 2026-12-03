@@ -6,7 +6,7 @@
  * Lo que cambia mientras corre (los avisos del portón, la sesión para la que se trabaja) y las rutas del despachador
  * se leen de `estadoPipeline`, en el módulo compartido, en el momento de usarlos.
  */
-const { estadoPipeline, MODELOS, deriveStoryId, exists, fs, leerMarcadorDeLaCorrida, logGate, os, path, readSessionMarker, readText, resolveRunDir, runDirKey, stateDirOf } = require('./pipeline-shared.js');
+const { estadoPipeline, MODELOS, deriveStoryId, exists, fs, leerMarcadorDeLaCorrida, logGate, os, path, readSessionMarker, readText, resolveRunDir, runDirKey, sessionIdFileKey, stateDirOf } = require('./pipeline-shared.js');
 
 // ── Review Follow-ups persistidos EN la story ────────
 // La mejor idea de bmad-dev-story: el ciclo dev↔review vive DENTRO del artefacto
@@ -781,7 +781,9 @@ function writeFindings(args) {
       const lineas = [`Un crítico lo decide una persona: ${faltan.length} CRITICAL marcado(s) como waived sin el ok de una persona:`];
       lineas.push(...cw.renglonesDeFaltantes(rev));
       lineas.push('Arreglalo, o que el dev lo exima antes de escribir los hallazgos. Los caminos:');
-      for (const f of cw.agrupar(faltan)) lineas.push(...cw.caminos({ marker, ruleId: f.rule_id, file: f.file || '<archivo>' }));
+      for (const f of cw.agrupar(faltan)) lineas.push(...cw.caminos({ marker, ruleId: f.rule_id, file: f.file || '<archivo>', sesion: (estadoPipeline.paraOtra && estadoPipeline.paraOtra.pedida) || sessionIdFileKey() }));
+      // lo demás que frena el cierre y la firma no destraba (lib/closure-blocks.js): lo que está en disco, no lo que se escribe
+      { const cb = require('./closure-blocks.js'); lineas.push(...cb.antesDeFirmar(cb.otrosFrenos({ marker: readSessionMarker(), rd: runDir, omitir: ['eximidos', 'abiertos'] }))); }
       return { error: lineas.join('\n'), criticos_sin_ok: faltan, run_dir: runDir,
         note: 'No se escribió nada: el findings.json se escribe entero o no se escribe.' };
     }
@@ -804,7 +806,8 @@ function writeFindings(args) {
         run_dir: runDir, note: 'No se escribió nada: el findings.json se escribe entero o no se escribe.' };
     }
     if (cruce.problemas.length) {
-      const lineas = ['findings.json no trae lo que reportaron los revisores:', ...rcLib.renglones(cruce, { marker: path.join(estadoPipeline.SCRIPTS_DIR, 'marker.js') })];
+      const lineas = ['findings.json no trae lo que reportaron los revisores:', ...rcLib.renglones(cruce, { marker: path.join(estadoPipeline.SCRIPTS_DIR, 'marker.js'), sesion: (estadoPipeline.paraOtra && estadoPipeline.paraOtra.pedida) || sessionIdFileKey() })];
+      { const cb = require('./closure-blocks.js'); lineas.push(...cb.antesDeFirmar(cb.otrosFrenos({ marker: readSessionMarker(), rd: runDir, omitir: ['eximidos', 'abiertos'] }))); }
       return { error: lineas.join('\n'), criticos_reportados: cruce.problemas, run_dir: runDir,
         note: 'No se escribió nada: el findings.json se escribe entero o no se escribe.' };
     }

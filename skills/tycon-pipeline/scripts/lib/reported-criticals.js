@@ -283,6 +283,17 @@ function recordReport(o) {
 const VERDICT_REQUEST = 'Tu reporte no trae el renglón de veredicto. Sin cambiar tu revisión, cerrá con un solo renglón: '
   + '«Veredicto: limpio» o «Veredicto: hallazgos (REGLA, REGLA) · bloquea: sí|no».';
 
+/**
+ * El mismo agente cambió su veredicto sin que cambiara el código (on-advisor-done.js). Sólo deja constancia: ningún cruce
+ * lo cuenta. `o`: { stateDir, sessionKey, advisor, agentId, iter, story, run, antes, ahora, direccion }.
+ */
+function recordVerdictChanged(o) {
+  return append(o.stateDir, o.sessionKey, {
+    kind: 'verdict-changed', advisor: o.advisor, agent_id: o.agentId, iter: o.iter ?? null, story: o.story ?? null, run: o.run ?? null,
+    antes: o.antes, ahora: o.ahora, direccion: o.direccion,
+  });
+}
+
 /** Se le pidió el renglón de veredicto. `o`: { stateDir, sessionKey, advisor, agentId, iter, story, run }. */
 function recordVerdictRetry(o) {
   return append(o.stateDir, o.sessionKey, {
@@ -566,7 +577,9 @@ function cross(o) {
     if (waiverFor({ runDir: o.runDir, rule: c.rule, ownerOnly: true, home: o.home, story: o.story })) continue;
     problemas.push({ tipo: 'arreglado-sin-comprobar', rule: c.rule, advisor: c.rep.advisor, iter: c.rep.iter,
       texto: `${c.rule}: ${arreglados} figura(n) como arreglado(s) y una vuelta posterior del mismo revisor comprueba ${bajada} (lo reportó ${de}): `
-        + 'vale con otra vuelta legible del mismo revisor que ya no lo reporte, o con la exención que firma una persona (la de la coordinadora por delegación no alcanza)' });
+        + 'vale con otra vuelta legible del mismo revisor que ya no lo reporte, o con la exención que firma una persona (la de la coordinadora por delegación no alcanza). '
+        // la respuesta nueva del mismo agente se anota en su misma salida: «resueltos» cuenta recién en una vuelta posterior
+        + 'La comprobación cuenta sólo en una vuelta pedida con `pipeline.js smart-reloop`; un mensaje de seguimiento al mismo revisor no la da' });
   }
 
   // 4. cada revisor que salió: un reporte legible de su última salida. Se empareja por la vuelta, no por la hora: la
@@ -589,8 +602,11 @@ function cross(o) {
   return { sinRegistro: false, problemas };
 }
 
-/** Los renglones del mensaje de un freno, con los caminos de salida. `marker`: la ruta de marker.js. */
-function renglones(r, { marker }) {
+/**
+ * Los renglones del mensaje de un freno, con los caminos de salida. `marker`: la ruta de marker.js; `sesion`: la de la
+ * corrida, para la forma de la terminal de la persona (sin ella, se dice que falta).
+ */
+function renglones(r, { marker, sesion = null }) {
   const out = r.problemas.map((p) => `   · ${p.texto}`);
   const sinReporte = r.problemas.filter((p) => p.tipo === 'sin-reporte' || p.tipo === 'registro-ilegible');
   if (sinReporte.length) {
@@ -601,7 +617,13 @@ function renglones(r, { marker }) {
         + ' («Veredicto: limpio» o «Veredicto: hallazgos (REGLA, REGLA) · bloquea: sí|no»), sin cambiar su revisión.');
     }
     out.push(`   ${sinPedir.length ? 'Si no lo da, lo exime una' : 'Lo exime una'} persona: corré esto solo, y ella lo aprueba en la ventana o en el cuadro que da el freno:`);
-    for (const p of sinReporte) out.push(`     node ${marker} waive-critical --rule ${NO_REPORT_RULE} --file ${p.advisor} --reason '<por qué>'`);
+    const { enLaTerminal, SIN_SESION_TERMINAL } = require('./home-command.js');
+    for (const p of sinReporte) {
+      const cmd = `node ${marker} waive-critical --rule ${NO_REPORT_RULE} --file ${p.advisor} --reason '<por qué>'`;
+      out.push(`     ${cmd}`);
+      const terminal = enLaTerminal(cmd, sesion);
+      out.push(terminal ? `       o en su terminal: ${terminal}` : `       (en su terminal: ${SIN_SESION_TERMINAL}; va con --terminal --for-session <sesión de la corrida>)`);
+    }
   }
   if (r.problemas.length > sinReporte.length) {
     out.push('   Cada crítico que reportó un revisor va en findings.json como CRITICAL con su regla, tantas veces como lo reportó (pipeline.js write-findings).');
@@ -733,7 +755,7 @@ function spawnsOf(stateDir, { story, since, run, sessionKeys }) {
   return { spawns, unreadable };
 }
 
-module.exports = {
+module.exports = { recordVerdictChanged,
   DIR, NO_REPORT_RULE, NO_REGISTRY_NOTE, VERDICT_REQUEST, registryDir, registryFile, hashOf, extractCriticals, extractResolved, extractPreexisting, unreadableReason,
   recordLaunched, recordLaunchAgent, recordReport, recordVerdictRetry, yaSePidio, readSession, readAll, linesOfRun, launchFor, cross, porConfirmar, checkRun, aplicarPreexistentes, renglones, waiverFor,
   spawnsOf, UNREADABLE_REGISTRY, readSessionStrict, esDeLaCorrida, corridaDelMarcador,

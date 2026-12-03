@@ -341,7 +341,12 @@ function cmdWaiveCritical(argv) {
     process.exit(2);
   }
   const m = readMarker();
-  if (!m) { console.error('marker.js waive-critical: no hay marker activo para esta sesión'); process.exit(1); }
+  if (!m) {
+    // en la terminal de la persona no hay sesión en el ambiente: se apunta a la de la corrida
+    console.error('marker.js waive-critical: no hay marker activo para esta sesión. Desde tu terminal va con la sesión de la corrida: '
+      + 'el mismo comando con --terminal --for-session <sesión> (la sesión la da el cartel que te pasó el comando).');
+    process.exit(1);
+  }
   let runDir = null;
   try {
     const storyAbs = resolveStoryPath(m.storyPath, m) || undefined;
