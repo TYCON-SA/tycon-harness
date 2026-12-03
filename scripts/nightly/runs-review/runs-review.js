@@ -32,7 +32,7 @@
  * empezar la pasada: se agrupan por causa, se escribe la ficha por causa y recién después cada vieja pasa a `archived/`
  * con `veredicto: "migrada"`. Las ya decididas (`promoted/`, `archived/`) no se tocan.
  *
- * Y LAS DUDAS DE LOS REVISORES (A403): de la serie de hallazgos que cada máquina sube a sus registros
+ * Y LAS DUDAS DE LOS REVISORES: de la serie de hallazgos que cada máquina sube a sus registros
  * (collect-findings.js), las mismas (revisor, regla) refutadas o reproducidas dos o más veces en la ventana, en
  * `dudas_revisores` de last-run.json: `{ valor, motivo, maquinas, sin_medir }`. Sólo nombres con forma de nombre y
  * cuentas; una corrida que subieron dos máquinas cuenta una vez; sin ninguna serie medida es `null` con su motivo.
@@ -69,9 +69,18 @@ function diaDelNombre(base) {
 }
 const menosDias = (dia, n) => new Date(Date.parse(`${dia}T00:00:00Z`) - n * 86400000).toISOString().slice(0, 10);
 
-// el revisor y la regla que vienen del buzón de otra máquina: sólo con forma de nombre; si no, «?»
-const FORMA_NOMBRE = /^[A-Za-z0-9][A-Za-z0-9._:@/-]{0,79}$/;
-const comoNombre = (v) => (typeof v === 'string' && FORMA_NOMBRE.test(v) ? v : '?');
+// el revisor y la regla que vienen del buzón de otra máquina: sólo con forma de nombre (sin `@`, `/` ni `:`, para que
+// no entre un correo ni una ruta); uno roto no cuenta, para que dos nombres rotos distintos no sumen una duda que no existe
+const FORMA_NOMBRE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,79}$/;
+const esNombre = (v) => typeof v === 'string' && FORMA_NOMBRE.test(v);
+// los motivos con que vuelven unas dudas que no se midieron: el resumen sólo deja pasar éstos
+const MOTIVOS_DUDAS = Object.freeze([
+  /^no se pudo leer la configuración de los hallazgos \(sources\.json\)$/,
+  /^la carpeta del buzón no se pudo leer$/,
+  /^ninguna máquina subió su serie de hallazgos medida$/,
+  /^la pasada no llegó a leer el buzón$/,
+  /^las dudas de los revisores no se pudieron contar \([A-Za-z_]{1,30}\)$/,
+]);
 
 /**
  * Las dudas repetidas de los revisores, de las series de hallazgos del buzón (las lee prune.js, la misma lectura
@@ -94,7 +103,8 @@ function dudasDelBuzon(mailbox, today, days) {
       fuera: { hallazgos: 0, corridas: 0 }, hoy: today, fuentes: null, maxDias: conf.max_dias_hallazgos, viejas });
     if (acc.buzonIlegible) return sinMedir('la carpeta del buzón no se pudo leer');
     if (!acc.medidas.size) return { ...sinMedir('ninguna máquina subió su serie de hallazgos medida'), sin_medir: acc.sinMedir.length };
-    const items = acc.lista.map((h) => ({ fecha: h.fecha, revisor: comoNombre(h.dueno), regla: comoNombre(h.regla), disposicion: h.disposicion, veredicto: h.veredicto }));
+    const items = acc.lista.filter((h) => esNombre(h.dueno) && esNombre(h.regla))
+      .map((h) => ({ fecha: h.fecha, revisor: h.dueno, regla: h.regla, disposicion: h.disposicion, veredicto: h.veredicto }));
     const REF = require('../../../skills/tycon-pipeline/scripts/lib/refutation.js');
     return { valor: REF.doubtsFromList(items, today, days), motivo: null, maquinas: acc.medidas.size, sin_medir: acc.sinMedir.length };
   } catch (e) {
@@ -663,7 +673,7 @@ function main(argv) {
     .then((r) => { process.stdout.write(`${JSON.stringify(r.estado || { motivo: r.motivo }, null, 2)}\n`); return r.codigo; });
 }
 
-module.exports = { run, main, migrar, leerFicha, diaDelNombre, causaDe, enlaceDeCaso, dudasDelBuzon, MOTIVOS };
+module.exports = { run, main, migrar, leerFicha, diaDelNombre, causaDe, enlaceDeCaso, dudasDelBuzon, MOTIVOS, MOTIVOS_DUDAS };
 
 if (require.main === module) {
   main(process.argv.slice(2)).then((c) => { process.exitCode = c; }, (e) => { process.stderr.write(`runs-review: ${e && e.stack ? e.stack : e}\n`); process.exitCode = 1; });

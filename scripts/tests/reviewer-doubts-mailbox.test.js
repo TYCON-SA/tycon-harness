@@ -41,18 +41,14 @@ test('T1 Serie_LineaConVeredicto (A403) — la serie acepta el veredicto del ver
   assert.strictEqual(CF.formaDeLinea({ ...base, veredicto: 'no_concluyente' }), null, 'sólo los dos que cuentan');
 });
 
-// T2 Serie_ProyeccionLlevaSoloElVeredicto
-// 🔴 Falla con: no llevar el veredicto (el buzón no tiene con qué contar dudas), o llevar algo más del hallazgo (el
-//    motivo del autor, el archivo, la salida del verificador).
-test('T2 Serie_ProyeccionLlevaSoloElVeredicto (A403) — de cada hallazgo sale la palabra del veredicto y nada más', () => {
+// T2 Serie_TodaviaNoEscribeElVeredicto
+// 🔴 Falla con: escribir el veredicto antes de que los lectores lo acepten en todos lados (un sitio o una máquina con
+//    el arnés anterior descartaría la serie entera de esa máquina). La escritura llega con la A433.
+test('T2 Serie_TodaviaNoEscribeElVeredicto (A403) — por ahora la línea sale con sus seis claves', () => {
   const h = { rule_id: 'R-1', advisor: 'rev-a', severity: 'WARNING', disposition: 'refuted', reason: 'el autor dice X', file: '/home/x/a.js',
     refutation: { verdict: 'refutado', command: 'node p.js', output: 'salida' } };
   const l = CF.lineaDeHallazgo({ ts: `${HOY}T10:00:00.000Z`, corrida: 'c-aaaaaaaaaaaa', dueno: 'rev-a', h, vocab: VOCAB });
-  assert.deepStrictEqual(Object.keys(l).sort(), ['corrida', 'disposicion', 'dueno', 'regla', 'severidad', 'ts', 'veredicto']);
-  assert.strictEqual(l.veredicto, 'refutado');
-  const sin = CF.lineaDeHallazgo({ ts: `${HOY}T10:00:00.000Z`, corrida: 'c-aaaaaaaaaaaa', dueno: 'rev-a', h: { ...h, refutation: { verdict: 'no_concluyente' } }, vocab: VOCAB });
-  assert.strictEqual('veredicto' in sin, false, 'un veredicto que no cuenta no viaja');
-  assert.strictEqual(CF.formaDeLinea(l), 'hallazgo', 'lo que escribe, lo lee');
+  assert.deepStrictEqual(Object.keys(l).sort(), ['corrida', 'disposicion', 'dueno', 'regla', 'severidad', 'ts']);
 });
 
 // T3 Dudas_DeUnaLista
@@ -122,12 +118,12 @@ test('T4 RevisionDeEjecuciones_DudasDelBuzon (A403) — runs-review junta las du
   assert.ok(d, 'last-run.json trae las dudas');
   assert.strictEqual(d.motivo, null);
   assert.deepStrictEqual(d.valor, [
-    { revisor: '?', regla: 'R-9', falsos: 2, desacuerdos: 0 },
     { revisor: 'rev-a', regla: 'R-1', falsos: 2, desacuerdos: 0 },
     { revisor: 'rev-c', regla: 'R-3', falsos: 0, desacuerdos: 2 },
   ]);
   assert.strictEqual(d.maquinas, 2, 'las dos que subieron su serie medida');
   assert.strictEqual(d.sin_medir, 1, 'y la que no, contada');
+  assert.ok(!JSON.stringify(d).includes('raro'), 'un nombre roto no llega ni suma');
 });
 
 // T5 RevisionDeEjecuciones_SinSeriesNoEsCero
@@ -161,6 +157,8 @@ test('T6 Resumen_LeeLasDudasDeLaRevision (A403) — sin --runs, el resumen lee l
   assert.match(sin.motivo, /no trae las dudas/);
   escribir({ fecha: HOY, dudas_revisores: { valor: null, motivo: 'ninguna máquina subió su serie de hallazgos medida' } });
   assert.match(RES.dudasDeRevisores({ runs: null, runsReview: op, hoy: HOY }).motivo, /ninguna máquina/, 'el motivo de la revisión llega');
+  escribir({ fecha: HOY, dudas_revisores: { valor: null, motivo: 'escribime a alguien@ejemplo.test' } });
+  assert.strictEqual(RES.dudasDeRevisores({ runs: null, runsReview: op, hoy: HOY }).motivo, 'la revisión de las ejecuciones no las midió', 'un motivo que no es de la lista no pasa');
   fs.rmSync(raiz, { recursive: true, force: true });
   assert.match(RES.dudasDeRevisores({ runs: null, runsReview: op, hoy: HOY }).motivo, /no corrió/);
 });

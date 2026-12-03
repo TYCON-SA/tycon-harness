@@ -57,7 +57,7 @@
  *       llano del patrón más repetido (filtrada de nombres); fuera de esa ventana, nada
  *     Las dudas repetidas de los revisores salen de la revisión de las ejecuciones de esa noche:
  *       `inbox/runs-review/last-run.json` (`dudas_revisores`, que junta el buzón de todas las máquinas) del clon de
- *       --runs-review o, sin él, de la raíz del árbol (A403). El mensaje lleva sólo la cantidad («dudas de revisores: N», y
+ *       --runs-review o, sin él, de la raíz del árbol. El mensaje lleva sólo la cantidad («dudas de revisores: N», y
  *       nada si no hay); el revisor, la regla y cuántas veces quedan en `dudas_revisores` del `--json` y de la
  *       constancia. Sin la revisión de hoy, o sin series medidas, es `null` con su motivo, nunca un 0
  *     --runs: en vez de eso, las carpetas de corrida de un repo (`.advisors/pipeline-runs`): de sus `findings.json` de
@@ -706,7 +706,10 @@ function dudasDeLaRevision(dir, hoy) {
   if (!l || typeof l !== 'object' || l.fecha !== hoy) return no('la revisión de las ejecuciones de hoy no corrió');
   const d = l.dudas_revisores;
   if (!d || typeof d !== 'object' || Array.isArray(d)) return no('la revisión de las ejecuciones no trae las dudas (un arnés anterior)');
-  if (d.valor === null) return no(typeof d.motivo === 'string' && /^[\p{L}\p{N} ().,:_-]{1,160}$/u.test(d.motivo) ? `revisión de las ejecuciones: ${d.motivo}` : 'la revisión de las ejecuciones no las midió');
+  if (d.valor === null) {
+    const fijo = typeof d.motivo === 'string' && require('../runs-review/runs-review.js').MOTIVOS_DUDAS.some((re) => re.test(d.motivo));
+    return no(fijo ? `revisión de las ejecuciones: ${d.motivo}` : 'la revisión de las ejecuciones no las midió');
+  }
   const entero = (n) => Number.isInteger(n) && n >= 0;
   if (!Array.isArray(d.valor) || !d.valor.every((x) => x && typeof x === 'object' && entero(x.falsos) && entero(x.desacuerdos))) {
     return no('las dudas de la revisión de las ejecuciones no se pudieron leer');

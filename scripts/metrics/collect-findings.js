@@ -19,7 +19,8 @@
  * 1. 🔴 **Lista blanca de SEIS claves** — `{ts, corrida, regla, dueno, severidad, disposicion}`, y una séptima sólo
  *    cuando un verificador juzgó el hallazgo: `veredicto`, la palabra (`refutado` o `reproducido`), nunca su salida ni
  *    su comando. Con ella la revisión de las ejecuciones cuenta las dudas repetidas de los revisores desde el buzón
- *    (A403, decisión del dueño del 2/12: revisor, regla y fecha de cada duda, sin texto ni código).
+ *    (sólo revisor, regla y fecha de cada duda, sin texto ni código). Por ahora se lee y
+ *    no se escribe: la escritura llega en otra entrega, cuando todos los lectores la acepten (ver lineaDeHallazgo).
  *    `reason` y `file` son prosa y rutas (medido: rutas del home, nombres de persona, un host de
  *    cliente, decisiones citadas del dev) y el segundo esquema trae prosa en `resumen`,
  *    `los_que_mas_pesan` y `verificacion`. Lo que aparezca mañana tampoco sale.
@@ -274,9 +275,13 @@ function enLista(valor, lista) {
   return typeof valor === 'string' && lista.includes(valor) ? valor : 'otro';
 }
 
-/** La línea de un hallazgo en la serie: las seis claves y, si un verificador lo juzgó, la palabra de su veredicto. */
+/**
+ * La línea de un hallazgo en la serie: las seis claves. El veredicto todavía NO se escribe: los lectores que lo aceptan
+ * (formaDeLinea, de esta misma entrega) tienen que llegar antes a todos lados —el sitio y las máquinas que leen el
+ * buzón—, porque uno viejo descarta la serie entera de una máquina por una línea de siete claves. La escritura va en
+ * una entrega aparte.
+ */
 function lineaDeHallazgo({ ts, corrida, dueno, h, vocab }) {
-  const v = h && h.refutation && h.refutation.verdict;
   return {
     ts,
     corrida,
@@ -284,7 +289,6 @@ function lineaDeHallazgo({ ts, corrida, dueno, h, vocab }) {
     dueno,
     severidad: enLista(h.severity, vocab.severidad),
     disposicion: enLista(h.disposition, vocab.disposicion),
-    ...(VEREDICTOS.includes(v) ? { veredicto: v } : {}),
   };
 }
 
