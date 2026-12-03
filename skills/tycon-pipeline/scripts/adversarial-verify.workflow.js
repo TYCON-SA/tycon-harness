@@ -313,7 +313,7 @@ const FINDINGS_SCHEMA = {
 // «la base no existe». El modo plan sigue con FINDINGS_SCHEMA: sus cazadores leen y no corren nada.
 const HUNT_SCHEMA = {
   ...FINDINGS_SCHEMA,
-  properties: { ...FINDINGS_SCHEMA.properties, base: { type: 'string' }, base_existe: { type: 'boolean' }, git_rechazado: { type: 'string' }, probe_dir: { type: 'string' } },
+  properties: { ...FINDINGS_SCHEMA.properties, base: { type: 'string' }, base_existe: { type: 'boolean' }, git_rechazado: { type: 'string' }, probe_dir: { type: 'string' }, sin_medir: { type: 'string' } },
   required: ['lens', 'base', 'probe_dir', 'findings'],
 }
 // Con varios repos, cada hallazgo dice en qué repo está (`repo`, la ruta tal cual figura en el pedido), y el cazador
@@ -330,6 +330,7 @@ const HUNT_SCHEMA_VARIOS = {
     },
     git_rechazado: { type: 'string' },
     probe_dir: { type: 'string' },
+    sin_medir: { type: 'string' },
   },
   required: ['lens', 'bases', 'probe_dir', 'findings'],
 }
@@ -417,7 +418,12 @@ function pruebaDeLaCaza(dir) {
    (probe.js → probe.js.txt), para que ningún compilador ni corredor de pruebas lo levante.
 3. Escribí ${dir}/COMO-SE-CORRIO.txt con cada comando que corriste, desde qué carpeta${VARIOS ? ' y sobre qué repo' : ''}, y lo que mostró (unas líneas).
 4. Tapá credenciales en lo que guardás: cadenas de conexión, contraseñas, tokens, claves → <REDACTED>.
-5. Devolvé probe_dir = "${dir}". Si encontraste hallazgos, probe_dir puede ser "": los reproduce un verificador.`
+5. Devolvé probe_dir = "${dir}". Si encontraste hallazgos, probe_dir puede ser "": los reproduce un verificador.
+
+SI NO PUDISTE BUSCAR DE VERDAD (no corriste nada, no alcanzó el tiempo, faltó una herramienta), devolvé
+sin_medir = el motivo, en una línea, y findings = []. «Sin medir, con su motivo» es un resultado válido y útil.
+Nunca devuelvas findings = [] para una lente que no buscaste: una lente limpia sin su carpeta ${dir} con
+COMO-SE-CORRIO.txt no se acepta, y el pase queda no medido igual.`
 }
 
 // ─── Lo que el cambio quitó ───────────────────────────────────────────────────────────────────────────────────────────
@@ -1056,6 +1062,8 @@ const hunts = await parallel(
 function juzgarLente(key, r) {
   const h = r && r.hunt
   if (!h || !Array.isArray(h.findings) || typeof h.probe_dir !== 'string') return { motivo: 'su cazador no contestó' }
+  // «no medí, por esto» es un resultado válido: queda sin medir con su motivo, nunca limpia
+  if (typeof h.sin_medir === 'string' && h.sin_medir.trim()) return { motivo: `su cazador dijo que no midió: ${h.sin_medir.replace(/\s+/g, ' ').trim().slice(0, 200)}` }
   // la herramienta no dejó correr git: no se sabe si la base existe, y el motivo es ése
   if (gitRechazado(h)) {
     return { motivo: `git no pudo correr en esta sesión (${h.git_rechazado.replace(/\s+/g, ' ').trim().slice(0, 160)}): no hubo contra qué comparar` }
@@ -1090,9 +1098,12 @@ const lentes = LENSES.map((lens, i) => {
   const bases = VARIOS && h && Array.isArray(h.bases) ? { bases: h.bases } : {}
   const probeDir = h && typeof h.probe_dir === 'string' ? h.probe_dir : null
   const otraVez = r && r.otraVez ? { otra_vez: true } : {}
-  return j.ok
-    ? { lens: lens.key, estado: 'medida', count: h.findings.length, base, ...bases, probe_dir: probeDir, ...otraVez }
-    : { lens: lens.key, estado: 'sin-medir', count: 0, base, ...bases, probe_dir: probeDir, motivo: j.motivo, ...otraVez, ...(j.sinBase ? { sin_base: j.sinBase } : {}) }
+  // por defecto, sin medir: sube a medida sólo con el juicio aprobado. Una limpia pasa después por la prueba en disco
+  // (lib/adversarial-verdict.js comprobarLentes: workflow-lite antes de escribir, el control de antes de editar y el cierre)
+  const lente = { lens: lens.key, estado: 'sin-medir', count: 0, base, ...bases, probe_dir: probeDir, motivo: j.motivo, ...otraVez, ...(j.sinBase ? { sin_base: j.sinBase } : {}) }
+  if (!j.ok) return lente
+  const { motivo: _m, ...medida } = lente
+  return { ...medida, estado: 'medida', count: h.findings.length }
 })
 const lentesSinMedir = lentes.filter((l) => l.estado === 'sin-medir').map((l) => l.lens)
 const motivosDeLentes = Object.fromEntries(lentes.filter((l) => l.motivo).map((l) => [l.lens, l.motivo]))

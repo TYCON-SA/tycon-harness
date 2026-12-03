@@ -182,6 +182,18 @@ escribe `workflow-lite.js --out`; con la herramienta Workflow, el orquestador es
 la herramienta, ANTES de procesarlo. Es el archivo que se anota con `mark-adversarial-result --result`: trae el texto de
 cada hallazgo (`detalle`), el estado de cada lente (`lentes`) y si el pase revisó todo (`medido`).
 
+🔴 **Una lente limpia vale sólo con su constancia en disco** (`<RUN_DIR>/step-05b-probes/caza-<lente>/COMO-SE-CORRIO.txt`).
+Se mira al ESCRIBIR el resultado, no recién al cerrar: `workflow-lite.js --out` pasa a `sin-medir` la lente limpia sin
+su carpeta, con el motivo «dijo que corrió y no dejó constancia», y el control de antes de editar
+(`on-adversarial-result-write.js`) frena escribir con Write o Edit un resultado que declara limpia una lente sin ella. Si
+frena, el resultado se escribe con las lentes comprobadas:
+`node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/lib/adversarial-verdict.js comprobar <el JSON del pase> --out <RUN_DIR>/step-05b-adversarial.json`.
+**«Sin medir», con su motivo, es un resultado válido**: un cazador que no pudo buscar lo dice (`sin_medir`) y su lente
+queda así. Nunca se declara limpia una lente que no se buscó, ni se reparte una carpeta entre varias lentes.
+
+🔴 **Quien lanzó el pase lee `medido` y `lentes_sin_medir` del archivo, no el resumen ni el aviso.** Con `medido: false`
+el pase falta, aunque el texto diga «limpio»: se relanza (§Pase no medido) o se anota como no medido.
+
 ⚠️ `scriptPath` es un path LITERAL (la tool Workflow no expande `~`): pasá el ABSOLUTO
 (`$HOME/.claude/agent-skills/skills/tycon-pipeline/scripts/adversarial-verify.workflow.js` con `$HOME` resuelto).
 

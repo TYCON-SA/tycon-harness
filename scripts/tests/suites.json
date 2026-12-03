@@ -2027,6 +2027,12 @@
       "requiere": []
     },
     {
+      "__nota": "A462 (3/12): el resultado del pase no declara limpia una lente sin su constancia, al escribirlo.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adversarial-write-check.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/delegated-pass.test.js",
       "requiere": []

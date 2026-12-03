@@ -290,6 +290,15 @@
     "ganchos": [],
     "dentro_de": "skills/tycon-pipeline/scripts/hook-pre-edit.js"
   },
+  "on-adversarial-result-write": {
+    "tipo": "exigencia",
+    "motivo": "Protege la constancia del pase adversarial: un resultado que declara limpia una lente sin su carpeta de prueba (caza-<lente>/COMO-SE-CORRIO.txt) no se escribe. Se mira al escribirlo, con la misma regla del cierre.",
+    "review_before": "2027-12-03",
+    "estado": "propuesta",
+    "ganchos": [],
+    "dentro_de": "skills/tycon-pipeline/scripts/hook-pre-edit.js",
+    "anota": "adversarial-result-write"
+  },
   "on-deprecated-edit": {
     "tipo": "preferencia",
     "motivo": "Un estilo del repo: no editar código deprecado, sólo si el repo lo configuró para frenar.",

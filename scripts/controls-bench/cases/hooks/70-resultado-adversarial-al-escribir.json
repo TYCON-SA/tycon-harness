@@ -1,0 +1,105 @@
+{
+ "__doc": "A462 (3/12): el resultado del pase adversarial no declara limpia una lente sin su constancia en disco, y se mira al escribirlo, no recién al cerrar. Un pase declaró seis miradas limpias con dos carpetas de prueba. Casos: skills/tycon-pipeline/scripts/tests/adversarial-write-check.test.js.",
+ "hooks": [
+  {
+   "hook": "hook-pre-edit.js → on-adversarial-result-write (el resultado del pase adversarial, al escribirlo)",
+   "script": "${SKILLS}/skills/tycon-pipeline/scripts/hook-pre-edit.js",
+   "event": "PreToolUse",
+   "matcher": "Edit|Write",
+   "cases": [
+    {
+     "id": "resultado-adversarial-limpia-sin-carpeta-frena",
+     "type": "must-block",
+     "__nota": "Tres lentes limpias y una sola carpeta: las dos sin carpeta no se escriben como limpias.",
+     "files": {
+      "run/step-05b-probes/caza-determinismo/COMO-SE-CORRIO.txt": "node --test probe.test.js -> 3 pasan\n"
+     },
+     "stdin": {
+      "tool_name": "Write",
+      "cwd": "${FIXTURE}",
+      "tool_input": {
+       "file_path": "${FIXTURE}/run/step-05b-adversarial.json",
+       "content": "{\"confirmed\": [], \"detalle\": [], \"medido\": true, \"lentes_sin_medir\": [], \"lentes\": [{\"lens\": \"determinismo\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-determinismo\"}, {\"lens\": \"falso-negativo\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-falso-negativo\"}, {\"lens\": \"traversal-completitud\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-traversal-completitud\"}]}"
+      }
+     },
+     "expect": {
+      "stderr_re": [
+       "FRENADO",
+       "falso-negativo: dijo que corrió y no dejó constancia",
+       "traversal-completitud: dijo que corrió y no dejó constancia"
+      ]
+     }
+    },
+    {
+     "id": "resultado-adversarial-no-json-frena",
+     "type": "must-block",
+     "__nota": "Un resultado que no es JSON no dice qué lentes declara: frena.",
+     "files": {
+      "run/step-05b-probes/caza-determinismo/COMO-SE-CORRIO.txt": "node --test probe.test.js -> 3 pasan\n"
+     },
+     "stdin": {
+      "tool_name": "Write",
+      "cwd": "${FIXTURE}",
+      "tool_input": {
+       "file_path": "${FIXTURE}/run/step-05b-adversarial.json",
+       "content": "{ no es json"
+      }
+     },
+     "expect": {
+      "stderr_re": [
+       "no queda como un JSON legible"
+      ]
+     }
+    },
+    {
+     "id": "resultado-adversarial-limpia-con-carpeta-pasa",
+     "type": "must-not-block",
+     "__nota": "La lente limpia con su carpeta y su COMO-SE-CORRIO.txt se escribe.",
+     "files": {
+      "run/step-05b-probes/caza-determinismo/COMO-SE-CORRIO.txt": "node --test probe.test.js -> 3 pasan\n"
+     },
+     "stdin": {
+      "tool_name": "Write",
+      "cwd": "${FIXTURE}",
+      "tool_input": {
+       "file_path": "${FIXTURE}/run/step-05b-adversarial.json",
+       "content": "{\"confirmed\": [], \"detalle\": [], \"medido\": true, \"lentes_sin_medir\": [], \"lentes\": [{\"lens\": \"determinismo\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-determinismo\"}]}"
+      }
+     }
+    },
+    {
+     "id": "resultado-adversarial-otro-archivo-pasa",
+     "type": "must-not-block",
+     "__nota": "Otro archivo con la misma forma ni se mira: el control es del resultado del pase.",
+     "files": {
+      "run/step-05b-probes/caza-determinismo/COMO-SE-CORRIO.txt": "node --test probe.test.js -> 3 pasan\n"
+     },
+     "stdin": {
+      "tool_name": "Write",
+      "cwd": "${FIXTURE}",
+      "tool_input": {
+       "file_path": "${FIXTURE}/run/otro.json",
+       "content": "{\"confirmed\": [], \"detalle\": [], \"medido\": true, \"lentes_sin_medir\": [], \"lentes\": [{\"lens\": \"falso-negativo\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-falso-negativo\"}]}"
+      }
+     }
+    },
+    {
+     "id": "resultado-adversarial-revision-del-plan-pasa",
+     "type": "must-not-block",
+     "__nota": "La revisión del plan lee y no corre nada: sus lentes no dejan carpeta y no se tocan.",
+     "files": {
+      "run/step-05b-probes/caza-determinismo/COMO-SE-CORRIO.txt": "node --test probe.test.js -> 3 pasan\n"
+     },
+     "stdin": {
+      "tool_name": "Write",
+      "cwd": "${FIXTURE}",
+      "tool_input": {
+       "file_path": "${FIXTURE}/run/step-05b-adversarial.json",
+       "content": "{\"confirmed\": [], \"detalle\": [], \"medido\": true, \"lentes_sin_medir\": [], \"lentes\": [{\"lens\": \"falso-negativo\", \"estado\": \"medida\", \"count\": 0, \"base\": \"abc1234\", \"probe_dir\": \"run/step-05b-probes/caza-falso-negativo\"}], \"modo\": \"plan\", \"veredicto\": \"aprobado\"}"
+      }
+     }
+    }
+   ]
+  }
+ ]
+}
