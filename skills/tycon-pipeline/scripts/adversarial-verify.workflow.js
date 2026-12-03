@@ -306,8 +306,8 @@ const FINDINGS_SCHEMA = {
   required: ['lens', 'findings'],
 }
 
-// El cazador de código devuelve además la base contra la que miró y la carpeta donde guardó su prueba ('' sólo con
-// hallazgos); las dos son requeridas: sin ellas, el corredor lo da por muerto. Y `base_existe`, lo que dijo
+// El cazador de código devuelve además la base contra la que miró y la carpeta donde guardó su prueba (siempre,
+// con hallazgos o sin ellos); las dos son requeridas: sin ellas, el corredor lo da por muerto. Y `base_existe`, lo que dijo
 // `git cat-file -e` de esa base: en `false`, la lente no cuenta. `git_rechazado`, el rechazo de la herramienta cuando no
 // dejó correr git (una sesión aislada en otra carpeta, un freno): la lente tampoco cuenta, pero con ese motivo y no con
 // «la base no existe». El modo plan sigue con FINDINGS_SCHEMA: sus cazadores leen y no corren nada.

@@ -54,7 +54,7 @@ const tmp = (p) => fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), p)));
 const BASE = '0123456789abcdef0123456789abcdef01234567';
 const carpetaDeLaLente = (runDir, key) => path.join(runDir, 'step-05b-probes', `caza-${key}`);
 /** Guarda la prueba de una lente limpia como la guardaría su cazador. */
-function guardarPruebaDeLente(runDir, key, texto = 'node probe.js\n→ salió lo esperado\n') {
+function guardarPruebaDeLente(runDir, key, texto = 'cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n') {
   const d = carpetaDeLaLente(runDir, key);
   fs.mkdirSync(d, { recursive: true });
   fs.writeFileSync(path.join(d, 'COMO-SE-CORRIO.txt'), texto);
@@ -111,7 +111,7 @@ const suya = path.join(cfg.runDir, 'step-05b-probes', 'caza-' + lente.key);
 if (o.probe === 'vacia') resp.probe_dir = '';
 else if (o.probe === 'ajena') resp.probe_dir = path.join(cfg.runDir, 'step-05b-probes', 'caza-otra');
 else if (o.probe !== 'ausente') {
-  fs.mkdirSync(suya, { recursive: true }); fs.writeFileSync(path.join(suya, 'COMO-SE-CORRIO.txt'), 'node probe.js\\n→ ok\\n'); resp.probe_dir = suya;
+  fs.mkdirSync(suya, { recursive: true }); fs.writeFileSync(path.join(suya, 'COMO-SE-CORRIO.txt'), 'cd /tmp/lab && node --test probe.test.js\\n✔ recorre las ramas anidadas (2 ms)\\n✔ ningún caso queda afuera (1 ms)\\n'); resp.probe_dir = suya;
 }
 console.log(JSON.stringify(resp));
 `);
@@ -1057,4 +1057,24 @@ test('T24 8.215-Revision_ConResultado_MiraLasPruebas @story-8.215 @ac-6', () => 
   const r = correr(home2, 't24b', ['mark-adversarial-result', '0', '--type', 'revision', '--result', resultadoLimpio(home2)]);
   assert.equal(r.status, 0, r.stderr);
   assert.notEqual(lineas(home2, 'gates.log').filter((x) => x.name === 'adversarial-pass').at(-1).veredicto, 'no-medido');
+});
+
+// 🔴 Falla con (A470): un cazador con hallazgos que no guardó su prueba (`probe_dir` vacío) dejaba su lente medida: un
+// hallazgo, refutado o confirmado, reemplazaba la prueba de que buscó.
+test('A470 CazadorConHallazgosSinCarpeta_LenteSinMedir', async () => {
+  const source = fs.readFileSync(GUION, 'utf8').replace(/^export const meta =/m, 'const meta =');
+  const AsyncFunction = Object.getPrototypeOf(async function () {}).constructor;
+  const fn = new AsyncFunction('args', 'log', 'agent', 'parallel', 'pipeline', source);
+  const h = hallazgo('scripts/x.js', 'falla con unicode');
+  const agent = async (prompt) => {
+    if (/REFUTARLO/.test(prompt)) return { verdict: 'REFUTED', reasoning: 'no se reproduce', adjusted_severity: 'not-a-bug', probe_dir: '', todos_el_mismo_defecto: true };
+    const lente = LENTES.find((l) => prompt.includes(l.marca));
+    const conH = lente.key === LENTES[3].key;
+    return { lens: lente.key, base: BASE, probe_dir: conH ? '' : `/tmp/r/run/step-05b-probes/caza-${lente.key}`, findings: conH ? [h] : [] };
+  };
+  const parallel = (thunks) => Promise.all(thunks.map((t) => t().catch(() => null)));
+  const r = await fn({ repo: '/tmp/r', files: ['scripts/x.js'], runDir: '/tmp/r/run', base: BASE }, () => {}, agent, parallel, null);
+  assert.deepEqual(r.lentes_sin_medir, [LENTES[3].key]);
+  assert.equal(r.medido, false);
+  assert.match(r.lentes.find((l) => l.lens === LENTES[3].key).motivo, /no guardó la prueba que corrió/);
 });

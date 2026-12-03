@@ -41,7 +41,7 @@ function corrida(t, conCarpeta = CON_CARPETA) {
   for (const l of conCarpeta) {
     const d = path.join(run, 'step-05b-probes', `caza-${l}`);
     fs.mkdirSync(d, { recursive: true });
-    fs.writeFileSync(path.join(d, 'COMO-SE-CORRIO.txt'), 'node --test probe.test.js → 3 pasan\n');
+    fs.writeFileSync(path.join(d, 'COMO-SE-CORRIO.txt'), 'cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n');
   }
   const resultado = path.join(run, 'step-05b-adversarial.json');
   const obj = {
@@ -172,7 +172,7 @@ test('T6 AdversarialWrite_CarpetaCompartida_NoCuenta — enlaces, nombres con «
 /** Las seis miradas medidas, cada una con su carpeta y su constancia. */
 function completa(t) {
   const c = corrida(t, LENTES);
-  for (const l of LENTES) fs.writeFileSync(path.join(c.run, 'step-05b-probes', `caza-${l}`, 'COMO-SE-CORRIO.txt'), 'node --test probe.test.js\n→ 3 pasan, ninguna falla\n');
+  for (const l of LENTES) fs.writeFileSync(path.join(c.run, 'step-05b-probes', `caza-${l}`, 'COMO-SE-CORRIO.txt'), 'cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n');
   return c;
 }
 
@@ -210,10 +210,29 @@ test('T8 AdversarialClose_MiradaConHallazgosSinCarpeta_SinMedir (A470 2)', (t) =
 
 test('T9 AdversarialClose_ConstanciaDeUnByte_SinMedir (A470 3)', (t) => {
   const { run, resultado, obj } = completa(t);
-  fs.writeFileSync(path.join(run, 'step-05b-probes', 'caza-determinism-ordering', 'COMO-SE-CORRIO.txt'), 'x');
-  const m = V.medicionDelResultado(obj, { resultado, repo: run });
-  assert.deepStrictEqual(m.lentes_sin_medir, ['determinism-ordering']);
-  assert.match(m.motivo, /constancia sin el comando o sin lo que mostró/);
+  const constancia = path.join(run, 'step-05b-probes', 'caza-determinism-ordering', 'COMO-SE-CORRIO.txt');
+  // un byte, dieciséis saltos de línea, una frase vaga: ninguna dice el comando y lo que mostró
+  for (const texto of ['x', '\n'.repeat(16), 'No encontré nada\n', `${' '.repeat(200)}ls\nok\n`]) {
+    fs.writeFileSync(constancia, texto);
+    const m = V.medicionDelResultado(obj, { resultado, repo: run });
+    assert.deepStrictEqual(m.lentes_sin_medir, ['determinism-ordering'], JSON.stringify(texto.slice(0, 20)));
+    assert.match(m.motivo, /constancia sin el comando o sin lo que mostró/);
+  }
+  // la más chica de las reales (86 bytes) pasa
+  fs.writeFileSync(constancia, 'cd /repo && node --test x.test.js\nℹ tests 3\nℹ pass 3\nℹ fail 0\nℹ duration_ms 41.2\n');
+  assert.strictEqual(V.medicionDelResultado(obj, { resultado, repo: run }).medido, true);
+});
+
+test('T12 AdversarialWrite_PaseSinLentes_NoInventaFaltantes (A470, revisión)', (t) => {
+  // 🔴 Falla con: un pase sin archivos de código o sin base (`lentes: []`) recibía seis «el resultado no la trae» y el
+  // control frenaba diciendo que declaraba limpias seis lentes
+  const { run, resultado } = corrida(t);
+  const vacio = { confirmed: [], lentes: [], lentes_sin_medir: [], detalle: [], medido: false, aviso: 'sin archivos de código' };
+  assert.deepStrictEqual(V.comprobarLentes(vacio, { resultado, repo: run }).cambiadas, []);
+  assert.match(V.medicionDelResultado(vacio, { resultado, repo: run }).motivo, /no revisó ninguna lente/);
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'a470-state-'));
+  t.after(() => fs.rmSync(state, { recursive: true, force: true }));
+  assert.strictEqual(CONTROL.handle({ tool_name: 'Write', cwd: run, session_id: 's-a470', tool_input: { file_path: resultado, content: JSON.stringify(vacio) } }, { stateDir: state }), null);
 });
 
 test('T10 AdversarialClose_LaListaEsLaDelGuion (A470 1)', () => {

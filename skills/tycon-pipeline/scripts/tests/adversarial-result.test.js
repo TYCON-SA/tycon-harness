@@ -60,7 +60,7 @@ function entorno(home, sid, extra) {
 function pruebaDeLente(dir, l) {
   const d = path.join(dir, 'step-05b-probes', `caza-${l}`);
   fs.mkdirSync(d, { recursive: true });
-  fs.writeFileSync(path.join(d, 'COMO-SE-CORRIO.txt'), 'node probe.js\n→ ok\n');
+  fs.writeFileSync(path.join(d, 'COMO-SE-CORRIO.txt'), 'cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n');
   return d;
 }
 

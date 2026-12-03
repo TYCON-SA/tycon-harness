@@ -154,8 +154,26 @@ const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path
 const LENTES_DEL_PASE = Object.freeze(['traversal-completeness', 'determinism-ordering', 'false-negative-classification',
   'false-positive-edge', 'algorithmic-correctness', 'integration-contracts']);
 
-// Lo mínimo que ocupa una constancia con su comando y lo que mostró: debajo, falta una de las dos cosas.
-const CONSTANCIA_MINIMA_BYTES = 16;
+// Lo mínimo que ocupa una constancia con su comando y lo que mostró, contada sin blancos (16 saltos de línea no son una
+// constancia): debajo, falta una de las dos cosas. Medido sobre 414 constancias reales de cazadores: la más chica tiene
+// 86, y el 1 % más chico, 113.
+const CONSTANCIA_MINIMA_BYTES = 64;
+// Lo que se lee de una constancia para contarla: alcanza con saber si pasa el piso.
+const CONSTANCIA_LECTURA_BYTES = 64 * 1024;
+/** Los bytes de la constancia sin contar blancos, o null si no se pudo leer. */
+function bytesSinBlancos(archivo) {
+  let fd = null;
+  try {
+    fd = fs.openSync(archivo, 'r');
+    const buf = Buffer.alloc(CONSTANCIA_LECTURA_BYTES);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    return Buffer.byteLength(buf.subarray(0, n).toString('utf8').replace(/\s+/g, ''), 'utf8');
+  } catch (_) {
+    return null;
+  } finally {
+    if (fd !== null) { try { fs.closeSync(fd); } catch (_) { /* ya se leyó lo que se pudo */ } }
+  }
+}
 
 /**
  * Por qué una lente que el guion dio por medida no cuenta, o null si cuenta. Toda lente medida, con hallazgos o sin
@@ -184,7 +202,11 @@ function motivoDeLente(l, { detalle, resultado, repo, desde }) {
   try { st = fs.lstatSync(path.join(esperada, 'COMO-SE-CORRIO.txt')); } catch (_) { return 'sin prueba guardada en disco'; }
   if (st.isSymbolicLink() || (st.isFile() && st.nlink > 1)) return 'la prueba es un enlace a otro archivo, no una propia';
   if (!st.isFile() || st.size === 0) return 'sin prueba guardada en disco';
-  if (st.size < CONSTANCIA_MINIMA_BYTES) return `constancia sin el comando o sin lo que mostró (${st.size} bytes; escribí el comando, desde qué carpeta y lo que mostró)`;
+  const escritos = bytesSinBlancos(path.join(esperada, 'COMO-SE-CORRIO.txt'));
+  if (escritos === null) return 'sin prueba guardada en disco';
+  if (escritos < CONSTANCIA_MINIMA_BYTES) {
+    return `constancia sin el comando o sin lo que mostró (${escritos} bytes sin contar blancos; escribí el comando, desde qué carpeta y lo que mostró)`;
+  }
   let piso = Number.isFinite(desde) ? desde : NaN;
   if (!Number.isFinite(piso)) {
     try { piso = fs.statSync(resultado).mtimeMs - VENTANA_SIN_LANZAMIENTO_MS; } catch (_) { piso = NaN; }
@@ -215,7 +237,9 @@ function comprobarLentes(obj, { resultado, repo, desde } = {}) {
     cambiadas.push({ lens: l.lens, motivo });
     return { ...l, estado: 'sin-medir', motivo };
   });
-  for (const k of LENTES_DEL_PASE) {
+  // sin lentes (un pase sin archivos de código o sin base) no hay nada que completar: el guion ya lo dejó no medido, con
+  // su motivo, y el cierre lo dice así
+  for (const k of obj.lentes.length ? LENTES_DEL_PASE : []) {
     if (obj.lentes.some((l) => l && l.lens === k)) continue;
     const motivo = 'el resultado no la trae';
     cambiadas.push({ lens: k, motivo });

@@ -184,7 +184,7 @@ cada hallazgo (`detalle`), el estado de cada lente (`lentes`) y si el pase revis
 
 🔴 **Toda lente medida vale sólo con su constancia en disco** (`<RUN_DIR>/step-05b-probes/caza-<lente>/COMO-SE-CORRIO.txt`),
 con hallazgos o sin ellos: un hallazgo, refutado o confirmado, no reemplaza la prueba de que se buscó. La constancia dice
-el comando, desde qué carpeta y lo que mostró; una de menos de 16 bytes no cuenta («constancia sin el comando o sin lo
+el comando, desde qué carpeta y lo que mostró; una de menos de 64 bytes, sin contar blancos, no cuenta («constancia sin el comando o sin lo
 que mostró»). Y el resultado trae **las seis lentes del pase**, por nombre exacto: la que falta queda «sin medir» con el
 motivo «el resultado no la trae». Lo que no se juzga es qué dice la constancia: un relleno o la misma constancia copiada
 en dos carpetas pasan, y eso lo ve quien lee el resultado.

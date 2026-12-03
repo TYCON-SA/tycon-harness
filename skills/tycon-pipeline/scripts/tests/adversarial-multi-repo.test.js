@@ -314,7 +314,7 @@ function medidasEnDisco() {
   const lentes = require(VERDICT).LENTES_DEL_PASE.map((l) => {
     const d = path.join(run, 'step-05b-probes', `caza-${l}`);
     fs.mkdirSync(d, { recursive: true });
-    fs.writeFileSync(path.join(d, 'COMO-SE-CORRIO.txt'), 'node probe.js\n→ ok\n');
+    fs.writeFileSync(path.join(d, 'COMO-SE-CORRIO.txt'), 'cd /tmp/lab && node --test probe.test.js\n✔ recorre las ramas anidadas (2 ms)\n✔ ningún caso queda afuera (1 ms)\n');
     return { lens: l, estado: 'medida', count: 0, probe_dir: d };
   });
   return { MEDIDAS: { confirmed: [], lentes, detalle: [] }, enRun: { resultado: path.join(run, 'step-05b-adversarial.json') } };
