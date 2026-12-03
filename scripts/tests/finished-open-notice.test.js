@@ -225,13 +225,15 @@ lib.unsavedFolderItems = async () => ({ carpetas: [suelta], problemas: [], rengl
 });
 
 // ── F19: el arranque no espera la mirada. Dice la foto del arranque anterior y la actualiza de fondo; sin foto vigente
-// (la primera vez, más de 12 h, ilegible) mira en línea como siempre y la deja. TYCON_FINISHED_OPEN_BACKGROUND=0: siempre
-// en línea.
+// (la primera vez, más de 3 h, ilegible, o la vuelta de fondo no entregó) mira en línea como siempre y la deja.
+// TYCON_FINISHED_OPEN_BACKGROUND=0: siempre en línea. La deuda vencida nunca va en la foto: se dice en línea.
 const FOTO = 'finished-open-notice.json';
 const fotoDe = (C) => path.join(C.sdir, FOTO);
 const ponerFoto = (C, haceMs, salida) => fs.writeFileSync(fotoDe(C), JSON.stringify({ version: 1, ts: Date.now() - haceMs, salida }));
 const leerFoto = (C) => { try { return JSON.parse(fs.readFileSync(fotoDe(C), 'utf8')); } catch (_) { return null; } };
 const deFondo = (env = {}) => ({ TYCON_FINISHED_OPEN_BACKGROUND: '', ...env });
+const INTENTO = 'finished-open-notice.attempt';
+const CANDADO = 'finished-open-notice.lock';
 function conUnaTerminada() {
   const C = casa();
   C.sesion('hhhhhhhh-muerta', false);
@@ -269,9 +271,9 @@ test('T-F19b SinFoto_MiraEnLinea_YLaDeja — la primera vez dice lo de ahora y g
   assert.equal(f.salida, r.stdout, 'la foto es lo que dijo');
 });
 
-test('T-F19c FotoVieja_O_Ilegible_O_DelFuturo_MiraEnLinea — más de 12 h, ilegible o con hora adelantada: como siempre', () => {
+test('T-F19c FotoVieja_O_Ilegible_O_DelFuturo_MiraEnLinea — más de 3 h, ilegible o con hora adelantada: como siempre', () => {
   for (const poner of [
-    (C) => ponerFoto(C, 13 * 3600 * 1000, '🔔 VIEJA\n'),
+    (C) => ponerFoto(C, 4 * 3600 * 1000, '🔔 VIEJA\n'),
     (C) => fs.writeFileSync(fotoDe(C), '{no es json'),
     (C) => ponerFoto(C, -3600 * 1000, '🔔 FUTURA\n'),
   ]) {
@@ -284,12 +286,45 @@ test('T-F19c FotoVieja_O_Ilegible_O_DelFuturo_MiraEnLinea — más de 12 h, ileg
   }
 });
 
-test('T-F19d FotoVaciaVigente_Calla — sin nada que decir en la foto, el arranque no dice nada', () => {
+test('T-F19d FotoVaciaReciente_Calla_YNoLanzaOtra — foto de hace 30 s sin nada: calla y no lanza otra vuelta (a lo sumo una por minuto)', () => {
   const C = casa();
-  ponerFoto(C, 5 * 60 * 1000, '');
+  ponerFoto(C, 30 * 1000, '');
   const r = C.correr(deFondo());
   assert.equal(r.status, 0, r.stderr);
   assert.equal(r.stdout, '');
+  assert.equal(fs.existsSync(path.join(C.sdir, INTENTO)), false, 'no lanzó una vuelta de fondo');
+});
+
+test('T-F19g VueltaQueNoEntrego_MiraEnLinea — se lanzó una vuelta hace 3 min y la foto sigue siendo la de antes: el arranque mira en línea', () => {
+  const C = conUnaTerminada();
+  ponerFoto(C, 10 * 60 * 1000, '🔔 VIEJA\n');
+  fs.writeFileSync(path.join(C.sdir, INTENTO), JSON.stringify({ ts: Date.now() - 3 * 60 * 1000 }));
+  const r = C.correr(deFondo());
+  assert.equal(r.status, 0, r.stderr);
+  assert.match(r.stdout, /story 9\.11/, r.stdout);
+  assert.doesNotMatch(r.stdout, /VIEJA/, r.stdout);
+  // una vuelta lanzada hace 20 s todavía puede estar mirando: se dice la foto
+  const D = conUnaTerminada();
+  ponerFoto(D, 10 * 60 * 1000, '🔔 VIEJA\n');
+  fs.writeFileSync(path.join(D.sdir, INTENTO), JSON.stringify({ ts: Date.now() - 20 * 1000 }));
+  assert.match(D.correr(deFondo()).stdout, /VIEJA/);
+});
+
+test('T-F19h Candado_RecienCreadoVacio_NoSeToma_ElDeOtroNoSeSuelta — un candado sin pid recién creado es de otro que está empezando; uno vacío viejo se toma', () => {
+  const C = conUnaTerminada();
+  const lock = path.join(C.sdir, CANDADO);
+  const correrFondo = () => spawnSync(process.execPath, [HOOK, '--background'], {
+    encoding: 'utf8', input: '',
+    env: { ...process.env, HOME: C.home, USERPROFILE: C.home, TYCON_HOME: '', TYCON_EVAL_SANDBOX: '', TYCON_FINISHED_OPEN_NOW: '2026-10-15T12:00:00Z', TYCON_UNSAVED_FOLDERS: '0' },
+  });
+  fs.writeFileSync(lock, '');
+  assert.equal(correrFondo().status, 0);
+  assert.equal(leerFoto(C), null, 'el candado vacío y reciente es de otro: no miró');
+  assert.equal(fs.existsSync(lock), true, 'y no lo soltó');
+  const viejo = (Date.now() - 10 * 60 * 1000) / 1000;
+  fs.utimesSync(lock, viejo, viejo);
+  assert.equal(correrFondo().status, 0);
+  assert.match((leerFoto(C) || {}).salida || '', /story 9\.11/, 'el vacío y viejo se toma');
 });
 
 test('T-F19e Apagado_SiempreEnLinea — TYCON_FINISHED_OPEN_BACKGROUND=0 mira en línea aunque haya foto vigente', () => {

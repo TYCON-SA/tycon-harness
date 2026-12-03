@@ -240,7 +240,8 @@ pedido, y un cierre de más pierde la ejecución.
   con cambios sin commitear y ninguna sesión viva adentro, con su rama, cuántos archivos y desde cuándo nadie los toca.
   No toca nada. `TYCON_UNSAVED_FOLDERS=0` lo apaga.
 - **El arranque no espera esa mirada**: dice lo que se vio en el arranque anterior, con su edad, y mira lo de ahora de
-  fondo para el siguiente. Sin una foto de menos de 12 horas mira en el momento, como antes.
+  fondo para el siguiente. Sin una foto de menos de 3 horas, o si la vuelta de fondo no la renovó, mira en el momento,
+  como antes. La deuda vencida se dice siempre en el momento.
   `TYCON_FINISHED_OPEN_BACKGROUND=0` mira siempre en el momento.
 - **En la oficina y en `/wip`** la sesión sale «Terminado, falta cerrar», con la historia y desde cuándo, también pasado
   un día. No cuenta como trabajando; si la sesión está ocupada en otra cosa, sale trabajando.

@@ -18,10 +18,11 @@
 // `review-load.json` de la carpeta de estado), que leen los avisos de la coordinadora y /wip: nadie decide con ella.
 //
 // El arranque no espera la mirada (F19: era el gancho más lento del arranque, 5 s en cada sesión). Dice la foto que dejó
-// la mirada anterior, con su edad, y lanza de fondo la de ahora (`--background`, una a la vez por máquina, con un tope de
-// 60 s en vez de 5: mira más), que deja la foto para el arranque siguiente. Sin una foto vigente (la primera vez, de más
-// de 12 h, ilegible o con hora adelantada) mira en línea como antes y la deja. Lo que se avisaba se sigue avisando: a lo
-// sumo con la demora de un arranque, y dicha.
+// la mirada anterior, con su edad, y lanza de fondo la de ahora (`--background`, una a la vez por máquina y a lo sumo
+// una por minuto, con un tope de 30 s en vez de 5: mira más), que deja la foto para el arranque siguiente. Sin una foto
+// vigente (la primera vez, de más de 3 h, ilegible, con hora adelantada, o una vuelta lanzada hace más de 2 minutos que
+// no la renovó) mira en línea como antes y la deja. Lo que se avisaba se sigue avisando: a lo sumo con la demora de un
+// arranque, y dicha. La deuda vencida nunca va en la foto: se dice en línea, porque su sello es de una vez por día.
 // Nunca rompe el arranque: sale 0 siempre. Off: TYCON_FINISHED_OPEN_NOTICE=0 (todo) o TYCON_UNSAVED_FOLDERS=0 (las carpetas).
 // Siempre en línea, sin foto: TYCON_FINISHED_OPEN_BACKGROUND=0. TYCON_FINISHED_OPEN_NOW fija la hora (pruebas).
 const fs = require('fs');
@@ -33,14 +34,17 @@ const LIB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'finis
 const MARKER_JS = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
 // la foto de la mirada anterior: cuánto vale, desde cuándo no hace falta otra, y el tope de la mirada de fondo
 const FOTO = 'finished-open-notice.json';
-const FOTO_VIGENTE_MS = 12 * 3600 * 1000;
+const FOTO_VIGENTE_MS = 3 * 3600 * 1000;
 const FOTO_RECIENTE_MS = 60 * 1000;
-const TOPE_DE_FONDO_MS = 60 * 1000;
+const TOPE_DE_FONDO_MS = 30 * 1000;
+// cuándo se lanzó la última vuelta de fondo: si pasaron 2 minutos y la foto no es más nueva, la vuelta no entregó
+const INTENTO = 'finished-open-notice.attempt';
+const SIN_ENTREGAR_MS = 2 * 60 * 1000;
 // una vuelta de fondo a la vez: el candado de un proceso que ya no vive, o de más de 5 minutos, se toma
 const CANDADO = 'finished-open-notice.lock';
 const CANDADO_VENCE_MS = 5 * 60 * 1000;
 
-async function main({ env = process.env, home = os.homedir(), write = (t) => process.stdout.write(t), topeMs } = {}) {
+async function main({ env = process.env, home = os.homedir(), write = (t) => process.stdout.write(t), topeMs, deuda = true } = {}) {
   // las corridas del banco lanzan `claude -p`: un aviso acá se leería como parte del caso
   if (env.TYCON_EVAL_SANDBOX === '1' || env.TYCON_FINISHED_OPEN_NOTICE === '0') return;
   try { fs.readFileSync(0, 'utf8'); } catch { /* el evento no hace falta: el aviso es de toda la máquina */ }
@@ -56,7 +60,7 @@ async function main({ env = process.env, home = os.homedir(), write = (t) => pro
   }
   if (lines.length) write(`🔔 terminado sin cerrar en esta máquina (nada se cierra solo; cerralo después del último push y del último pedido):\n${lines.map((l) => `  · ${l}`).join('\n')}\n`);
   // la deuda de evidencia en vivo vencida: este gancho se instala siempre, el de las corridas sin cerrar sólo con el buzón
-  require(path.join(__dirname, 'unclosed-runs-notice.js')).debtNotice({ env, home, write: (t) => write(`${t}\n`) });
+  if (deuda) avisarDeuda({ env, home, write });
   let carpetas = null;
   if (env.TYCON_UNSAVED_FOLDERS !== '0') {
     carpetas = await require(LIB).unsavedFolderItems({ home, now, env, ...tope });
@@ -78,22 +82,33 @@ async function dejarFoto({ env, home, stateDir, now, terminados, carpetas }) {
   } catch (_) { /* la foto es para avisar: sin ella, los avisos dicen que no la hay */ }
 }
 
-/** Todo lo que diría `main`, en un texto; un error queda dicho como «no pude mirar», no como «nada abierto». */
+function avisarDeuda({ env, home, write }) {
+  require(path.join(__dirname, 'unclosed-runs-notice.js')).debtNotice({ env, home, write: (t) => write(`${t}\n`) });
+}
+
+/** Lo que va en la foto (todo menos la deuda), en un texto; un error queda dicho como «no pude mirar», no como «nada abierto». */
 async function mirar(opciones) {
   let salida = '';
-  try { await main({ ...opciones, write: (t) => { salida += t; } }); } catch (e) {
+  try { await main({ ...opciones, deuda: false, write: (t) => { salida += t; } }); } catch (e) {
     salida += `🔔 terminado sin cerrar: no pude mirar (${String((e && e.message) || e).split('\n')[0]})\n`;
   }
   return salida;
 }
 
-/** La foto vigente `{ ts, salida }`, o null: no está, no se lee, es de más de 12 h o tiene la hora adelantada. */
+/**
+ * La foto vigente `{ ts, salida }`, o null: no está, no se lee, es de más de 3 h, tiene la hora adelantada, o la vuelta
+ * de fondo que se lanzó después de ella pasó los 2 minutos sin renovarla (una vuelta que falla no deja la foto vieja).
+ */
 function fotoVigente(stateDir, ahora) {
   let f;
   try { f = JSON.parse(fs.readFileSync(path.join(stateDir, FOTO), 'utf8')); } catch { return null; }
   if (!f || typeof f.salida !== 'string' || !Number.isFinite(f.ts)) return null;
   const edad = ahora - f.ts;
-  return edad >= 0 && edad <= FOTO_VIGENTE_MS ? f : null;
+  if (edad < 0 || edad > FOTO_VIGENTE_MS) return null;
+  let intento = null;
+  try { intento = JSON.parse(fs.readFileSync(path.join(stateDir, INTENTO), 'utf8')).ts; } catch { intento = null; }
+  if (Number.isFinite(intento) && intento > f.ts && ahora - intento > SIN_ENTREGAR_MS) return null;
+  return f;
 }
 
 /** Deja la foto de una vez (un archivo aparte y un cambio de nombre): quien la lee nunca ve una a medias. */
@@ -111,7 +126,7 @@ const edadDicha = (ms) => (ms < 90 * 60 * 1000 ? `${Math.max(1, Math.round(ms / 
 /** El gancho de arranque: la foto vigente y la vuelta de fondo, o la mirada en línea si no hay foto. */
 async function arranque({ env = process.env, home = os.homedir(), write = (t) => process.stdout.write(t), lanzar = lanzarDeFondo } = {}) {
   if (env.TYCON_EVAL_SANDBOX === '1' || env.TYCON_FINISHED_OPEN_NOTICE === '0') return;
-  if (env.TYCON_FINISHED_OPEN_BACKGROUND === '0') { write(await mirar({ env, home })); return; }
+  if (env.TYCON_FINISHED_OPEN_BACKGROUND === '0') { write(await mirar({ env, home })); avisarDeuda({ env, home, write }); return; }
   const stateDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
   const ahora = Date.now();
   const foto = fotoVigente(stateDir, ahora);
@@ -119,23 +134,30 @@ async function arranque({ env = process.env, home = os.homedir(), write = (t) =>
     const salida = await mirar({ env, home });
     write(salida);
     guardarFoto(stateDir, salida);
-    return;
+  } else {
+    try { fs.readFileSync(0, 'utf8'); } catch { /* el evento no hace falta */ }
+    if (foto.salida) write(`${foto.salida}ℹ️ terminado sin cerrar: es lo que se vio hace ${edadDicha(ahora - foto.ts)}; lo de ahora se mira de fondo y sale en el próximo arranque.\n`);
+    if (ahora - foto.ts > FOTO_RECIENTE_MS) lanzar(stateDir);
   }
-  try { fs.readFileSync(0, 'utf8'); } catch { /* el evento no hace falta */ }
-  if (foto.salida) write(`${foto.salida}ℹ️ terminado sin cerrar: es lo que se vio hace ${edadDicha(ahora - foto.ts)}; lo de ahora se mira de fondo y sale en el próximo arranque.\n`);
-  if (ahora - foto.ts > FOTO_RECIENTE_MS) lanzar();
+  // la deuda vencida se dice una vez por día con su sello: va en línea, nunca en una foto que se puede pisar
+  avisarDeuda({ env, home, write });
 }
 
-function lanzarDeFondo() {
+function lanzarDeFondo(stateDir) {
   try {
+    fs.writeFileSync(path.join(stateDir, INTENTO), JSON.stringify({ ts: Date.now() }));
     const { spawn } = require('child_process');
-    const hijo = spawn(process.execPath, [__filename, '--background'], { detached: true, stdio: 'ignore', windowsHide: true });
+    // desde la carpeta del estado: en Windows, una carpeta de trabajo tomada no se deja borrar mientras dura la vuelta
+    const hijo = spawn(process.execPath, [__filename, '--background'], { cwd: stateDir, detached: true, stdio: 'ignore', windowsHide: true });
     hijo.on('error', () => { /* sin la vuelta de fondo, la foto envejece y un arranque mira en línea */ });
     hijo.unref();
   } catch { /* idem */ }
 }
 
-/** El candado de la vuelta de fondo: true si lo tomó. El de un proceso muerto o vencido se toma. */
+/**
+ * El candado de la vuelta de fondo: true si lo tomó. Se toma el de un proceso muerto o uno de más de 5 minutos; uno sin
+ * pid y reciente es de otro que lo está creando, y no se toca.
+ */
 function tomarCandado(stateDir) {
   const ruta = path.join(stateDir, CANDADO);
   for (let intento = 0; intento < 2; intento++) {
@@ -147,9 +169,11 @@ function tomarCandado(stateDir) {
       if (e.code !== 'EEXIST') return false;
       let vivo = false;
       try {
-        const pid = Number(fs.readFileSync(ruta, 'utf8').trim());
+        const texto = fs.readFileSync(ruta, 'utf8').trim();
+        const pid = Number(texto);
         const reciente = Date.now() - fs.statSync(ruta).mtimeMs < CANDADO_VENCE_MS;
-        if (reciente && Number.isInteger(pid) && pid > 0) { try { process.kill(pid, 0); vivo = true; } catch (k) { vivo = k.code === 'EPERM'; } }
+        if (reciente && !/^[0-9]+$/.test(texto)) vivo = true;
+        else if (reciente && Number.isInteger(pid) && pid > 0) { try { process.kill(pid, 0); vivo = true; } catch (k) { vivo = k.code === 'EPERM'; } }
       } catch { vivo = false; }
       if (vivo) return false;
       try { fs.rmSync(ruta, { force: true }); } catch { return false; }
@@ -164,7 +188,11 @@ async function deFondo({ env = process.env, home = os.homedir() } = {}) {
   const stateDir = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(home);
   if (!tomarCandado(stateDir)) return;
   try { guardarFoto(stateDir, await mirar({ env, home, topeMs: TOPE_DE_FONDO_MS })); } finally {
-    try { fs.rmSync(path.join(stateDir, CANDADO), { force: true }); } catch { /* vence a los 5 minutos */ }
+    // sólo el propio: si venció y lo tomó otro, es de ese otro
+    try {
+      const ruta = path.join(stateDir, CANDADO);
+      if (fs.readFileSync(ruta, 'utf8').trim() === String(process.pid)) fs.rmSync(ruta, { force: true });
+    } catch { /* vence a los 5 minutos */ }
   }
 }
 
