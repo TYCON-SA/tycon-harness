@@ -136,7 +136,7 @@ THE SOFTWARE.
 
 ws (https://github.com/websockets/ws):
 
-* scripts/tools/office/vendor/ws — ws 8.22.0 from https://github.com/websockets/ws (https://registry.npmjs.org/ws/-/ws-8.22.0.tgz, integrity in VERSION.json), copied unchanged: the published package as it is · MIT · Copyright (c) 2011 Einar Otto Stangvik, (c) 2013 Arnout Kazemier and contributors, (c) 2016 Luigi Pinca and contributors · copiada sin cambios para que la oficina de /office reciba sus cambios por WebSocket sin instalar nada
+* scripts/tools/office/vendor/ws — ws 8.23.0 from https://github.com/websockets/ws (https://registry.npmjs.org/ws/-/ws-8.23.0.tgz, integrity in VERSION.json), copied unchanged: the published package as it is · MIT · Copyright (c) 2011 Einar Otto Stangvik, (c) 2013 Arnout Kazemier and contributors, (c) 2016 Luigi Pinca and contributors · copiada sin cambios para que la oficina de /office reciba sus cambios por WebSocket sin instalar nada
 
 The original license text is in scripts/tools/office/vendor/ws/LICENSE, unchanged. Its permission notice:
 

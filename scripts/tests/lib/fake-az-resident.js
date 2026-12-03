@@ -132,7 +132,7 @@ const respuestaFd = fs.openSync(path.join(dir, 'respuesta'), 'r+');
 // suelta el node al recibir el «fin», así ni tomarlo ni soltarlo arranca un `mkdir`. La salida y los errores llegan con
 // un punto al final, para que `$(<archivo)` no se coma los saltos de línea del final.
 const comillas = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
-const funcion = `# Lo escribe scripts/tests/lib/fake-az-resident.js: le pasa el pedido al node residente y devuelve la salida, los
+const scriptCliente = `# Lo escribe scripts/tests/lib/fake-az-resident.js: le pasa el pedido al node residente y devuelve la salida, los
 # errores y el código que dio, como si fuera el proceso.
 residente(){ # <az|e> <args…>
   local _t=$1 _D=${comillas(dir)} _P=${process.pid} _n=0 _id _k _rc= _r _c _s _C= _e
@@ -162,7 +162,7 @@ residente(){ # <az|e> <args…>
   return "$_rc"
 }
 `;
-fs.writeFileSync(path.join(dir, 'cliente.sh'), funcion);
+fs.writeFileSync(path.join(dir, 'cliente.sh'), scriptCliente);
 for (const [nombre, tipo] of [['az', 'az'], ['nodo', 'e']]) {
   fs.writeFileSync(path.join(dir, nombre), `#!/bin/bash\n. ${comillas(path.join(dir, 'cliente.sh'))}\nresidente ${tipo} "$@"\n`, { mode: 0o755 });
 }
