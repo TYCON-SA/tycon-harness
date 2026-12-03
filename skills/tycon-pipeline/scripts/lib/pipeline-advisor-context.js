@@ -569,7 +569,7 @@ function pasosDeLaVueltaExtra({ iter, runDir, repoAbs = null, storyPath = null, 
   return pasos.map((p, i) => `${i + 1}) ${p}`);
 }
 
-function topeDeVueltas({ args, iter, rr, runDir, repoAbs, storyId, storyPath = null, vueltaChica = false, sinCodigo = false, baseIter = null }) {
+function topeDeVueltas({ args, iter, rr, runDir, repoAbs, storyId, storyPath = null, sesion = null, vueltaChica = false, sinCodigo = false, baseIter = null }) {
   const tope = rr.tope({ repo: repoAbs });
   const stateDir = stateDirOf(os.homedir());
   const anotar = (g) => { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), story: storyId, iter, ...g })}\n`); };
@@ -691,7 +691,14 @@ function topeDeVueltas({ args, iter, rr, runDir, repoAbs, storyId, storyPath = n
     for (const l of rr.resumen(bloquean)) renglones.push(`     · ${l}`);
     renglones.push('   (a) Una vuelta más para arreglarlo, en este orden (no es trámite ni la firma la coordinadora por delegación):');
     for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs, storyPath })) renglones.push(`       ${p}`);
-    renglones.push('   (b) Eximirlo: marker.js waive-critical --rule <regla> --file <archivo> --reason "<por qué>" (la persona lo aprueba en la ventana de permiso).');
+    // la forma de la terminal de la persona trae la sesión de la corrida (2.8 del reporte de fricción): sin ella, en su
+    // terminal sale «no hay marker activo». La sesión: la que dio el gancho, la pedida con --for-session o la propia
+    const { enLaTerminal, SIN_SESION_TERMINAL } = require('./home-command.js');
+    // marker.js en forma de firma, del ayudante de siempre (lib/open-runs.js): la ventana de permiso no aprueba `$HOME`
+    const eximir = `${require('./open-runs.js').markerEstable(os.homedir())} waive-critical --rule <regla> --file <archivo> --reason "<por qué>"`;
+    const terminal = enLaTerminal(eximir, sesion || (estadoPipeline.paraOtra && estadoPipeline.paraOtra.pedida) || PROPIA);
+    renglones.push(`   (b) Eximirlo: ${eximir} (la persona lo aprueba en la ventana de permiso)`);
+    renglones.push(terminal ? `       o en su terminal: ${terminal}` : `       (en su terminal: ${SIN_SESION_TERMINAL}; va con --terminal --for-session <sesión de la corrida>)`);
   }
   if (deuda.length) {
     renglones.push(`   ${bloquean.length ? 'El resto' : 'Lo abierto'} queda como deuda visible (${deuda.length}) y el recorrido sigue sin otra vuelta:`);
