@@ -10,8 +10,10 @@
 #
 # Tres comportamientos:
 #
-#   A · ATRASADO (tu versión < la del equipo) — **la actualiza sola** (ver precondiciones
-#       más abajo). Ojo con la diferencia: NO actualiza "a la última", actualiza a la que
+#   A · ATRASADO (tu versión < la del equipo) — con engram-upgrade.js al lado (lo normal), **da su
+#       comando** para correrlo con las sesiones cerradas: respalda, cuenta y vuelve atrás. Sólo sin
+#       Node o sin ese guion la actualiza sola, como antes (ver precondiciones más abajo).
+#       Ojo con la diferencia: NO actualiza "a la última", actualiza a la que
 #       el equipo eligió. Saltar a la última cuando a cada uno se le ocurre es lo que
 #       genera versiones distintas conviviendo; converger a un número que decidió una
 #       persona es lo contrario. El juicio ("¿la versión nueva sirve?") queda en el commit del
@@ -28,7 +30,7 @@
 # 🔴 En Homebrew, engram se actualiza por la FÓRMULA del tap del autor
 # (`brew upgrade gentleman-programming/tap/engram`). El cask quedó abandonado en la v1.0.0:
 # `brew upgrade --cask engram` no falla y nunca sube de versión. Si lo que hay es el cask,
-# este script lo migra a la fórmula (ver el método más abajo).
+# este script da el comando para pasarlo (nunca lo migra solo: ver más abajo).
 #
 # Fail-open total: cualquier problema → exit 0 en silencio. Nunca rompe una sesión.
 # Opt-outs: `TYCON_NO_ENGRAM_VERSION_CHECK=1` (apaga todo) ·
@@ -138,7 +140,7 @@ try:
                   "memorias que guardes pueden no verse en las máquinas del resto."
                   % (fmt(local), fmt(pin)))
             print("   Si la %s anda bien, poné ese número en el archivo `engram-version` "
-                  "del arnés y commiteá: el resto se actualiza solo."
+                  "del arnés y commiteá: el resto recibe el aviso con el comando."
                   % fmt(local))
 
     # --- B · UPSTREAM: hay release más nuevo que el pin (throttled) ---
@@ -159,7 +161,7 @@ try:
     print("ℹ tycon: salió engram %s. El equipo sigue en la %s, nadie la probó todavía."
           % (fmt(upstream), fmt(pin)))
     print("   Si la probás unos días y la memoria sigue andando, poné ese número en el "
-          "archivo `engram-version` del arnés: el resto se actualiza solo.")
+          "archivo `engram-version` del arnés: el resto recibe el aviso con el comando.")
 
     if not force:
         try:
@@ -177,6 +179,9 @@ PYEOF
 # ============================================================
 # Auto-alineación a la versión del equipo.
 #
+# Con engram-upgrade.js al lado (lo normal) no corre nada: se da su comando, para correrlo con las sesiones cerradas.
+# Lo que sigue es el camino de antes, sin Node o sin ese guion.
+#
 # SOLO corre si tu versión es MENOR que la del equipo. Nunca "actualiza a la última":
 # actualiza a la que el equipo eligió. Esa diferencia es todo el punto — saltar a la
 # última cuando a cada uno se le ocurre genera versiones distintas conviviendo, que es
@@ -189,7 +194,7 @@ PYEOF
 # Precondiciones — si falla cualquiera, cae al aviso manual (no rompe nada):
 #   - `TYCON_ENGRAM_AUTO_UPGRADE` != 0 (default: ON)
 #   - Go con engram en su carpeta de binarios, o Homebrew con engram instalado por la fórmula
-#     (si es el cask viejo, se migra a la fórmula). Si el dev lo instaló de otra forma
+#     (si es el cask viejo, nunca: se da el comando). Si el dev lo instaló de otra forma
 #     (binario suelto, scoop, otro gestor), `brew upgrade` haría algo distinto de lo
 #     esperado o nada — mejor decirle y que decida.
 #
@@ -232,8 +237,8 @@ elif command -v brew >/dev/null 2>&1 && brew list --formula engram >/dev/null 2>
 elif command -v brew >/dev/null 2>&1 && brew list --cask engram >/dev/null 2>&1; then
   # CASK LEGACY — instalaciones viejas.
   # `brew upgrade --cask` NUNCA va a pasar de 1.0.0 porque el cask está abandonado: no
-  # es que falle, es que no tiene a dónde ir. Hay que MIGRAR a la fórmula, y eso implica
-  # desinstalar — no lo hace un script solo al arrancar la sesión, se le pide al dev.
+  # es que falle, es que no tiene a dónde ir. Hay que sacarlo y poner otro engram, y eso
+  # no lo hace un script solo al arrancar la sesión: se le da el comando a la persona.
   METHOD="cask-legacy"
   CMD="brew uninstall --cask engram && brew install gentleman-programming/tap/engram"
 else
@@ -241,8 +246,8 @@ else
   CMD="go install $GOPKG@v$TARGET"
 fi
 
-# con el guion, el comando que se le muestra a la persona es el suyo (salvo el cask viejo, que primero se migra)
-if [[ "$HAS_UPGRADER" == "1" && "$METHOD" != "cask-legacy" ]]; then
+# con el guion, el comando que se le muestra a la persona es el suyo (también para el cask viejo: el guion lo sabe pasar)
+if [[ "$HAS_UPGRADER" == "1" ]]; then
   CMD="node \"$UPGRADER\" --to $TARGET   (con las sesiones de Claude Code y de Codex cerradas)"
 fi
 fallback_manual() {
@@ -256,59 +261,19 @@ fallback_manual() {
 [[ "$METHOD" == "unknown" && "$HAS_UPGRADER" != "1" ]] && fallback_manual
 
 # ------------------------------------------------------------
-# Migración automática cask (abandonado) → fórmula (viva).
-#
-# Es la única rama que DESINSTALA algo. El riesgo real no es que falle el `brew install`:
-# es quedar con el desinstalar hecho y el instalar no, o sea el dev SIN engram — y sin
-# engram la memoria deja de guardarse sin avisar, que es la clase de falla silenciosa que
-# todo esto existe para evitar.
-#
-# Por eso el orden importa: primero se verifica que la fórmula esté disponible (con la red
-# y el tap que hay AHORA), y recién después se desinstala. Si el pre-chequeo falla, no se
-# toca nada. Si aun así queda a medias, el mensaje es RUIDOSO y con el comando exacto de
-# recuperación — nunca se sale en silencio de un estado roto.
+# El paquete viejo de Homebrew (cask): no se migra solo al arrancar. Migrarlo instala la última versión de la fórmula, y
+# la próxima sesión abre la base con ella: migra la memoria sin respaldo y sin contar. Se da el comando y lo corre la
+# persona con las sesiones cerradas: con el guion al lado, el suyo (respalda, instala el número exacto en ~/.local/bin y
+# saca el cask después); sin él, la migración a mano.
 # ------------------------------------------------------------
 if [[ "$METHOD" == "cask-legacy" ]]; then
-  if [[ "$(failed_mark)" == "migracion" ]]; then
-    echo "   La migración automática ya falló una vez. Hacela a mano:"
-    echo "       $CMD"
-    exit 0
+  echo "   Tu engram viene del paquete viejo de Homebrew, abandonado en la 1.0.0: no se actualiza nunca."
+  if [[ "$HAS_UPGRADER" == "1" ]]; then
+    echo "   Para pasar a la $TARGET sin perder memoria, cerrá las sesiones de Claude Code y de Codex y corré en una terminal:"
+    echo "       node \"$UPGRADER\" --to $TARGET"
+  else
+    echo "   Con las sesiones cerradas y la base respaldada (~/.engram/engram.db), migralo a mano: $CMD"
   fi
-
-  echo "   Tu engram viene del paquete viejo de Homebrew, abandonado en la 1.0.0: no puede"
-  echo "   actualizarse nunca. Migrando al que sí se mantiene…"
-
-  brew update >/dev/null 2>&1
-
-  # PRE-CHEQUEO antes de tocar nada: ¿la fórmula existe y es instalable ahora mismo?
-  if ! brew info --formula gentleman-programming/tap/engram >/dev/null 2>&1; then
-    echo "   ⚠ No pude verificar el paquete nuevo (¿sin red?). NO toqué nada — seguís como estabas."
-    echo "   Probá a mano más tarde: $CMD"
-    exit 0
-  fi
-
-  brew uninstall --cask engram >/dev/null 2>&1
-  INSTALL_OUT="$(brew install gentleman-programming/tap/engram 2>&1)"
-  NEW="$(engram version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
-
-  if [[ -n "$NEW" ]]; then
-    rm -f "$FAILED_STAMP" "$LEGACY_MARK"
-    if [[ "$NEW" == "$TARGET" ]]; then
-      echo "   ✓ Listo: engram $NEW (migrado al paquete nuevo)"
-    else
-      echo "   ✓ Migrado, pero quedó en la $NEW y el equipo usa la $TARGET."
-      echo "   Corré: brew upgrade gentleman-programming/tap/engram"
-    fi
-    exit 0
-  fi
-
-  # Estado roto: el desinstalar salió y el instalar no. Ruidoso, con recuperación exacta.
-  mkdir -p "$(dirname "$FAILED_STAMP")" 2>/dev/null
-  echo "migracion" > "$FAILED_STAMP" 2>/dev/null
-  echo "   🛑 QUEDASTE SIN ENGRAM — el paquete viejo se desinstaló y el nuevo no instaló."
-  echo "   Tu memoria NO se está guardando hasta que corras esto:"
-  echo "       brew install gentleman-programming/tap/engram"
-  echo "   Error de Homebrew: $(echo "$INSTALL_OUT" | grep -iE 'error|fatal' | head -1)"
   exit 0
 fi
 

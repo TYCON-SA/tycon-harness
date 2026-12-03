@@ -100,5 +100,21 @@ else
   echo "– check-engram-version-command: T5 sin pwsh en esta máquina: NO MEDIDO"
 fi
 
+# ── T6: el paquete viejo de Homebrew (cask) no se migra solo al arrancar: ni con el guion ni sin él ──
+mkdir -p "$T/brewbin"
+printf '#!/bin/sh\necho "$*" >> "%s"\ncase "$1 $2" in "list --formula") exit 1 ;; "list --cask") exit 0 ;; esac\nexit 0\n' "$T/brew.log" > "$T/brewbin/brew"
+chmod +x "$T/brewbin/brew"
+correr_cask() { SAL="$(env -i HOME="$1" PATH="$T/brewbin:$T/bin:/usr/bin:/bin" bash "$ARBOL/scripts/setup/check-engram-version.sh" 2>&1)"; }
+: > "$T/brew.log"; : > "$T/upgrader.log"; correr_cask "$T/h6"; CON="$SAL"
+mv "$ARBOL/scripts/setup/engram-upgrade.js" "$T/upgrader.js.aparte"; correr_cask "$T/h6b"; SIN="$SAL"
+mv "$T/upgrader.js.aparte" "$ARBOL/scripts/setup/engram-upgrade.js"
+if ! grep -E '(^| )(uninstall|install|upgrade)( |$)' "$T/brew.log" >/dev/null && [ ! -s "$T/upgrader.log" ] \
+   && printf '%s\n' "$CON" | grep 'engram-upgrade.js" --to 9.9.9' >/dev/null \
+   && printf '%s\n' "$SIN" | grep 'brew uninstall --cask engram' >/dev/null; then
+  ok "T6 el cask viejo no se migra solo: da el comando del guion (o el manual, sin él)"
+else
+  no "T6 esperaba ninguna instalación y el comando — brew: $(tr '\n' ';' < "$T/brew.log") — con guion: $CON — sin guion: $SIN"
+fi
+
 echo "check-engram-version-command: $((TOTAL-FALLOS))/$TOTAL"
 [ "$FALLOS" = 0 ]

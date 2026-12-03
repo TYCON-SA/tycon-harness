@@ -5,7 +5,8 @@
 # rojo, NO bumpees: propagarías una versión que parte la memoria del equipo en dos, y la
 # falla es silenciosa (nadie ve un error, simplemente dejan de aparecer memorias).
 #
-# Uso: TARGET=3.7.0 OLD_ENGRAM=~/.tycon/state/engram-backups/<carpeta>/engram bash scripts/setup/validate-engram-upgrade.sh
+# Uso: TARGET=3.7.0 OLD_ENGRAM=<respaldo>/engram bash scripts/setup/validate-engram-upgrade.sh
+#   (<respaldo>: la carpeta que engram-upgrade dice al respaldar, dentro de engram-backups/ en la carpeta del estado)
 #   OLD_ENGRAM: el ejecutable de la versión ANTERIOR (lo guarda engram-upgrade en su respaldo). Con él, el paso 5 mide que
 #   la versión anterior lee lo que escribió ésta, con una carpeta de datos propia: la base real no se toca. Hace falta
 #   cuando el índice pasó a la versión 2, que la versión anterior no escribe.

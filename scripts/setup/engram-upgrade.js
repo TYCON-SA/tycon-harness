@@ -33,11 +33,14 @@
  *                                                              perdió memoria (ver abajo)
  *   --stop-server   cierra los procesos de engram que encuentre (las sesiones que los usan pierden la memoria hasta
  *                   reiniciarlas)
- * La alarma. Si la memoria contada baja, o la versión nueva no puede abrir la base, queda `engram-upgrade-alarm.json`
+ * La alarma. Si la memoria contada baja, la versión nueva no puede abrir la base o después de migrar no se puede contar,
+ * queda `engram-upgrade-alarm.json`
  * en la carpeta del estado: el chequeo del arranque (check-engram-version) la muestra en CADA sesión hasta que se vuelve
  * con --restore o una persona la da por revisada con --acknowledge.
- * Salida: 0 bien · 1 no se pudo (no se perdió nada; dice dónde quedó) · 2 opción mal escrita o configuración rota ·
- *         3 la memoria contada después es MENOS que antes (o la vuelta atrás no da los números del respaldo).
+ * Salida: 0 bien · 1 no se pudo (no se perdió nada; dice dónde quedó) · 2 opción mal escrita, configuración rota, o
+ *         --restore que se niega porque perdería algo de vista (da el comando con la carpeta, para pedirlo a conciencia) ·
+ *         3 la memoria contada después es MENOS que antes, o después de migrar no se pudo contar (queda la alarma).
+ * Windows: los casos de la prueba corren en Mac y Linux; en Windows se mide en el laboratorio (no en cada cambio).
  *
  * Variables: ENGRAM_DATA_DIR (la carpeta de la base, como la lee engram) · TYCON_ENGRAM_RELEASES_URL (de dónde se bajan
  * los archivos publicados; para un espejo o para las pruebas: la huella se lee del mismo lugar, así que sólo se acepta
@@ -106,7 +109,12 @@ function parseArgs(argv) {
 
 // ── utilidades ────────────────────────────────────────────────────────────────────────────────
 function run(cmd, args, opts = {}) {
-  const r = spawnSync(cmd, args, { encoding: 'utf8', windowsHide: true, timeout: opts.timeout || 120000, env: opts.env || process.env, cwd: opts.cwd });
+  // en Windows un .cmd (claude.cmd) no se lanza sin shell; los argumentos que se le pasan son palabras fijas, sin
+  // espacios ni datos de afuera, y van en la misma línea (pasarlos aparte con shell es una forma que Node desaconseja)
+  const opciones = { encoding: 'utf8', windowsHide: true, timeout: opts.timeout || 120000, env: opts.env || process.env, cwd: opts.cwd };
+  const r = IS_WIN && /\.(cmd|bat)$/i.test(cmd)
+    ? spawnSync(`"${cmd}" ${args.join(' ')}`, { ...opciones, shell: true })
+    : spawnSync(cmd, args, opciones);
   return { status: r.error ? -1 : r.status, stdout: r.stdout || '', stderr: r.stderr || '', error: r.error };
 }
 function which(name) {
@@ -137,6 +145,16 @@ function pinVersion() {
   } catch (_) { /* sin archivo */ }
   return null;
 }
+// una ruta con sus enlaces resueltos (si no existe, tal cual): /tmp y /private/tmp, o un prefijo de Homebrew enlazado,
+// son el mismo lugar
+const realPath = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
+// ¿son el mismo archivo? Resuelve los enlaces de la carpeta (el archivo puede no existir) y en Windows no mira mayúsculas
+function samePath(a, b) {
+  const norm = (p) => { const x = path.join(realPath(path.dirname(path.resolve(p))), path.basename(p)); return IS_WIN ? x.toLowerCase() : x; };
+  return norm(a) === norm(b);
+}
+// el tar de Windows (bsdtar) abre el .zip; el de Git Bash, que puede ganar en el PATH, no
+const TAR = IS_WIN ? path.join(process.env.SystemRoot || 'C:\\Windows', 'System32', 'tar.exe') : 'tar';
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-').replace(/-\d{3}Z$/, 'Z');
 
 // ── la base ───────────────────────────────────────────────────────────────────────────────────
@@ -263,18 +281,23 @@ function ensureNoProcesses(opts) {
 }
 
 // ── cómo está instalado ───────────────────────────────────────────────────────────────────────
+// Homebrew de la fórmula (Cellar), el paquete viejo de Homebrew (cask, abandonado y sin versiones nuevas), Go o el archivo publicado.
+// El ejecutable y los prefijos se comparan con los enlaces resueltos: un prefijo enlazado no esconde a Homebrew.
 function detectMethod(bin) {
-  let real = bin; try { real = fs.realpathSync(bin); } catch (_) { /* queda la ruta */ }
+  const real = realPath(bin);
   const brew = which('brew');
   if (brew) {
     const pre = run(brew, ['--prefix'], { timeout: 30000 }).stdout.trim();
-    if (pre && real.startsWith(path.join(pre, 'Cellar') + path.sep)) return { method: 'brew', real, brew };
+    if (pre) {
+      const raiz = realPath(pre);
+      if (real.startsWith(path.join(raiz, 'Cellar') + path.sep)) return { method: 'brew', real, brew };
+      if (real.startsWith(path.join(raiz, 'Caskroom') + path.sep)) return { method: 'cask', real, brew };
+    }
   }
   const go = which('go');
   if (go) {
     const gp = run(go, ['env', 'GOPATH'], { timeout: 30000 }).stdout.trim();
-    const igual = (a, b) => (IS_WIN ? path.resolve(a).toLowerCase() === path.resolve(b).toLowerCase() : path.resolve(a) === path.resolve(b));
-    if (gp && igual(real, path.join(gp, 'bin', 'engram' + EXE))) return { method: 'go', real, go };
+    if (gp && samePath(real, path.join(gp, 'bin', 'engram' + EXE))) return { method: 'go', real, go };
   }
   return { method: 'archivo', real };
 }
@@ -309,7 +332,7 @@ async function installFromArchive(version, destDir) {
   try {
     const arch = path.join(tmp, name);
     fs.writeFileSync(arch, buf);
-    const x = run('tar', [IS_WIN ? '-xf' : '-xzf', arch, '-C', tmp]);
+    const x = run(TAR, [IS_WIN ? '-xf' : '-xzf', arch, '-C', tmp]);
     if (x.status !== 0) throw new Stop(`no pude abrir ${name}: ${(x.stderr || '').trim()}`);
     const nuevo = path.join(tmp, 'engram' + EXE);
     if (!fs.existsSync(nuevo)) throw new Stop(`${name} no trae el ejecutable engram${EXE}`);
@@ -329,33 +352,37 @@ async function install(version, how) {
     if (r.status !== 0) throw new Stop(`go install falló: ${(r.stderr || r.stdout).trim().split('\n').slice(-2).join(' ')}`);
     return how.real;
   }
-  if (how.method === 'brew') {
+  if (how.method === 'brew' || how.method === 'cask') {
     // Homebrew pone siempre la última de su fórmula, que casi nunca es la del equipo: se mira qué número trae ANTES de
-    // `brew upgrade`, y sólo se actualiza por Homebrew si es el pedido. Si no, ni se toca: va el archivo publicado.
-    say('   brew update (tarda un par de minutos)…');
-    run(how.brew, ['update'], { timeout: 600000 });
-    const trae = brewStable(how.brew);
+    // `brew upgrade`, y sólo se actualiza por Homebrew si es el pedido. Si no, ni se toca: va el archivo publicado. El
+    // paquete viejo (cask) no sube nunca de versión: va directo al archivo publicado, sin instalar la última.
     let motivo;
-    if (trae === version) {
-      say('   brew upgrade…');
-      const r = run(how.brew, ['upgrade', BREW_FORMULA], { timeout: 600000 });
-      const texto = `${r.stdout}\n${r.stderr}`;
-      const viaBrew = which('engram');
-      const quedo = viaBrew ? engramVersion(viaBrew) : null;
-      // vale el número que quedó, no el código de salida: brew puede fallar en un paso posterior a instalar
-      if (quedo && fmt(quedo) === version) return viaBrew;
-      if (quedo && fmt(quedo) !== how.from) {
-        throw new Stop(`brew upgrade dejó la ${fmt(quedo)} y no la ${version}: no sigo. La base no se abrió con otra versión.`);
-      }
-      motivo = /untrusted|brew trust/i.test(texto) ? 'Homebrew pide `brew trust` (no se autoriza)' : `brew upgrade falló: ${texto.trim().split('\n').slice(-1)[0]}`;
-    } else motivo = trae ? `Homebrew trae la ${trae}, no la ${version}` : 'Homebrew no dice qué versión trae su fórmula';
+    if (how.method === 'cask') motivo = 'engram viene del paquete viejo de Homebrew (cask), que no se actualiza';
+    else {
+      say('   brew update (tarda un par de minutos)…');
+      run(how.brew, ['update'], { timeout: 600000 });
+      const trae = brewStable(how.brew);
+      if (trae === version) {
+        say('   brew upgrade…');
+        const r = run(how.brew, ['upgrade', BREW_FORMULA], { timeout: 600000 });
+        const texto = `${r.stdout}\n${r.stderr}`;
+        const viaBrew = which('engram');
+        const quedo = viaBrew ? engramVersion(viaBrew) : null;
+        // vale el número que quedó, no el código de salida: brew puede fallar en un paso posterior a instalar
+        if (quedo && fmt(quedo) === version) return viaBrew;
+        if (quedo && fmt(quedo) !== how.from) {
+          throw new Stop(`brew upgrade dejó la ${fmt(quedo)} y no la ${version}: no sigo.`);
+        }
+        motivo = /untrusted|brew trust/i.test(texto) ? 'Homebrew pide `brew trust` (no se autoriza)' : `brew upgrade falló: ${texto.trim().split('\n').slice(-1)[0]}`;
+      } else motivo = trae ? `Homebrew trae la ${trae}, no la ${version}` : 'Homebrew no dice qué versión trae su fórmula';
+    }
     const local = path.join(HOME, '.local', 'bin');
     // el plugin y las sesiones llaman a `engram` por el PATH: si ~/.local/bin no gana, sacar el de Homebrew las deja sin
     // engram, y dejarlo las deja con otra versión sobre la base migrada. Se frena antes de instalar nada.
     if (!localWins(local)) {
       throw new Stop(`${motivo}, y para usar el archivo publicado ${local} tiene que estar en el PATH antes que Homebrew. `
         + 'Agregá  export PATH="$HOME/.local/bin:$PATH"  al final de tu ~/.zshrc (o ~/.bashrc), abrí otra terminal y volvé a correrlo. '
-        + 'No se instaló nada y la base no se abrió con otra versión.');
+        + 'No se instaló nada.');
     }
     say(`   ${motivo}: paso al archivo publicado en ${local}`);
     // primero el nuevo y comprobado; recién después se saca el de Homebrew: si algo falla en el medio, la máquina
@@ -363,7 +390,7 @@ async function install(version, how) {
     const dest = await installFromArchive(version, local);
     const v2 = engramVersion(dest);
     if (!v2 || fmt(v2) !== version) throw new Stop(`el archivo publicado quedó en ${dest} pero dice ${v2 ? fmt(v2) : 'nada'}: no saco el de Homebrew`);
-    run(how.brew, ['uninstall', BREW_FORMULA], { timeout: 300000 });
+    run(how.brew, how.method === 'cask' ? ['uninstall', '--cask', 'engram'] : ['uninstall', BREW_FORMULA], { timeout: 300000 });
     return dest;
   }
   return installFromArchive(version, path.dirname(how.real));
@@ -418,12 +445,29 @@ function backup(from, how, before) {
   if (fs.existsSync(instalados)) { fs.mkdirSync(path.join(dir, 'claude-plugin'), { recursive: true }); fs.copyFileSync(instalados, path.join(dir, 'claude-plugin', 'installed_plugins.json')); meta.plugin = true; }
   // el registro de los servidores MCP de Claude Code: `engram setup claude-code` le suma uno, y la vuelta atrás tiene que
   // saber si estaba antes
+  // saber si estaba: sólo eso. El archivo entero trae los demás servidores, con sus credenciales, y no va al respaldo.
   const claudeJson = path.join(HOME, '.claude.json');
-  if (fs.existsSync(claudeJson)) { fs.copyFileSync(claudeJson, path.join(dir, 'claude.json')); fs.chmodSync(path.join(dir, 'claude.json'), 0o600); }
+  if (fs.existsSync(claudeJson)) {
+    try { meta.mcp_engram_estaba = Boolean((JSON.parse(fs.readFileSync(claudeJson, 'utf8')).mcpServers || {}).engram); } catch (_) { meta.mcp_engram_estaba = null; }
+  } else meta.mcp_engram_estaba = false;
+  // de Codex, sólo la sección de engram (el resto del archivo puede traer credenciales de otros servidores)
   const codex = path.join(process.env.CODEX_HOME || path.join(HOME, '.codex'), 'config.toml');
-  if (fs.existsSync(codex)) { fs.copyFileSync(codex, path.join(dir, 'codex-config.toml')); fs.chmodSync(path.join(dir, 'codex-config.toml'), 0o600); meta.codex = true; }
+  if (fs.existsSync(codex)) {
+    const seccion = codexEngramSection(fs.readFileSync(codex, 'utf8'));
+    if (seccion) { fs.writeFileSync(path.join(dir, 'codex-engram.toml'), seccion, { mode: 0o600 }); meta.codex = true; }
+  }
   writeMeta(dir, meta);
   return { dir, meta };
+}
+// Las tablas `[mcp_servers.engram]` y `[mcp_servers.engram.<algo>]` de un config.toml de Codex, tal cual.
+function codexEngramSection(txt) {
+  const out = []; let dentro = false;
+  for (const linea of txt.split('\n')) {
+    const h = /^\s*\[\[?\s*([^\]]+?)\s*\]/.exec(linea);
+    if (h) dentro = /^mcp_servers\.("engram"|engram)(\.|$)/.test(h[1]);
+    if (dentro) out.push(linea);
+  }
+  return out.length ? out.join('\n').trimEnd() + '\n' : '';
 }
 function writeMeta(dir, meta) { fs.writeFileSync(path.join(dir, 'backup.json'), JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 }); }
 
@@ -458,12 +502,17 @@ async function upgrade(opts) {
   say(`   respaldo: ${dir}`);
   let nuevo;
   try { nuevo = await install(fmt(target), how); } catch (e) {
-    throw new Stop(`${e.message}\n   La base no se abrió con otra versión. El respaldo está en ${dir}; si el ejecutable quedó cambiado: node "${__filename}" --restore "${dir}"`, e.code || 1);
+    // la vuelta atrás sólo si el ejecutable cambió: si no, no hay nada que volver y --restore no hace falta
+    const ahora = which('engram');
+    const vAhora = ahora ? engramVersion(ahora) : null;
+    const cambio = !vAhora || cmpVer(vAhora, from) !== 0 || !fs.existsSync(how.real);
+    throw new Stop(`${e.message}\n   La base no se abrió con otra versión. `
+      + (cambio ? `El ejecutable cambió: para volver, node "${__filename}" --restore "${dir}"` : `No cambió nada (sigue la ${fmt(from)}). El respaldo quedó en ${dir}`), e.code || 1);
   }
   const quedo = engramVersion(nuevo);
   if (!quedo || cmpVer(quedo, target) !== 0) throw new Stop(`después de instalar, ${nuevo} dice ${quedo ? fmt(quedo) : 'nada'} y no la ${fmt(target)}. Para volver: node "${__filename}" --restore "${dir}"`);
   const enPath = which('engram');
-  if (!enPath || path.resolve(enPath) !== path.resolve(nuevo)) say(`   ⚠ el engram que encuentra el PATH (${enPath || 'ninguno'}) no es el instalado (${nuevo}): poné ${path.dirname(nuevo)} primero en el PATH`);
+  if (!enPath || realPath(enPath) !== realPath(nuevo)) say(`   ⚠ el engram que encuentra el PATH (${enPath || 'ninguno'}) no es el instalado (${nuevo}): poné ${path.dirname(nuevo)} primero en el PATH`);
   meta.hasta = fmt(target); meta.instalado = nuevo;
   if (before) {
     // la versión nueva abre la base (ahí la migra) y se cuenta con la misma consulta de antes
@@ -544,11 +593,13 @@ function restore(opts) {
   if (!dir || !fs.existsSync(path.join(dir, 'backup.json'))) throw new Stop(`no encontré un respaldo${opts.restoreDir ? ` en ${opts.restoreDir}` : ` en ${BACKUPS}`}`);
   const meta = JSON.parse(fs.readFileSync(path.join(dir, 'backup.json'), 'utf8'));
   const conCarpeta = `node "${__filename}" --restore "${dir}"`;
+  const guardada = path.join(dir, 'engram.db');
+  const homebrew = meta.metodo === 'brew' || meta.metodo === 'cask';
   // un respaldo de otra base (otro ENGRAM_DATA_DIR) no se pone en ésta: mezclaría la memoria de otra carpeta
-  if (meta.base && path.resolve(meta.base) !== path.resolve(DB)) throw new Stop(`el respaldo ${dir} es de otra base (${meta.base}), no de ${DB}: no lo pongo acá. No toqué nada.`, 2);
+  if (meta.base && !samePath(meta.base, DB)) throw new Stop(`el respaldo ${dir} es de otra base (${meta.base}), no de ${DB}: no lo pongo acá. No toqué nada.`, 2);
   if (!which('sqlite3')) throw new Stop('falta sqlite3: sin él no puedo comprobar que la base vuelta atrás tenga la memoria. No toqué nada.');
   // sin carpeta, el último respaldo sólo si es el de la actualización que dejó la versión instalada y si la base no tiene
-  // memoria que el respaldo no tiene: si no, volver atrás perdería algo de vista, y eso se pide a conciencia
+  // nada que el respaldo no tenga: si no, volver atrás perdería algo de vista, y eso se pide a conciencia
   if (!opts.restoreDir) {
     const bin = which('engram');
     const instalada = bin ? engramVersion(bin) : null;
@@ -556,14 +607,20 @@ function restore(opts) {
       throw new Stop(`el último respaldo (${dir}) no es de la versión instalada (${instalada ? fmt(instalada) : 'ninguna'}; el respaldo llevó a la ${meta.hasta || 'ninguna'}). No toqué nada. Si es el que querés: ${conCarpeta}`, 2);
     }
     if (meta.conteo_antes && fs.existsSync(DB)) {
-      let nuevas = [];
-      try { nuevas = missingIds(DB, path.join(dir, 'engram.db')); } catch (_) { /* sin poder contar, se sigue con la regla de siempre */ }
+      let nuevas, ahora;
+      try { nuevas = missingIds(DB, guardada); ahora = counts(DB); } catch (e) {
+        throw new Stop(`no pude contar la base de ahora (${e.message.split('\n')[0]}): sin eso no sé si volver atrás perdería algo. No toqué nada. Si igual querés volver: ${conCarpeta}`, 2);
+      }
       if (nuevas.length) throw new Stop(`la base de ahora tiene ${nuevas.length} memoria(s) que el respaldo no tiene: volver atrás las dejaría aparte. No toqué nada. Si igual querés volver: ${conCarpeta}`, 2);
+      // también lo que no tiene huella: sesiones, pedidos guardados, memorias sin sync_id, contra lo contado al actualizar
+      const ref = meta.conteo_despues || meta.conteo_antes;
+      const mas = Object.keys(ref).filter((k) => ahora[k] > ref[k]).map((k) => `${k}: ${ref[k]} → ${ahora[k]}`);
+      if (mas.length) throw new Stop(`la base de ahora tiene más que cuando se actualizó (${mas.join(' · ')}): volver atrás lo dejaría aparte. No toqué nada. Si igual querés volver: ${conCarpeta}`, 2);
     }
   }
   // de Homebrew, el viejo vuelve a ~/.local/bin: si ahí no gana en el PATH, la base no se toca (quedaría la versión de
   // Homebrew sobre la base del respaldo, o la máquina sin engram)
-  if (meta.metodo === 'brew' && !localWins(path.join(HOME, '.local', 'bin'))) {
+  if (homebrew && !localWins(path.join(HOME, '.local', 'bin'))) {
     throw new Stop(`${path.join(HOME, '.local', 'bin')} no está en el PATH antes que Homebrew, y ahí vuelve el engram del respaldo. No toqué nada. `
       + 'Agregá  export PATH="$HOME/.local/bin:$PATH"  al final de tu ~/.zshrc (o ~/.bashrc), abrí otra terminal y corré de nuevo: '
       + conCarpeta);
@@ -573,33 +630,44 @@ function restore(opts) {
   const aparte = path.join(dir, `replaced-${stamp()}`);
 
   // la base primero: si algo falla después, queda la versión nueva con la base vieja (que vuelve a migrar), nunca la
-  // vieja con la base migrada. La actual queda aparte y nunca se borra. La del respaldo se copia y se comprueba al lado
-  // ANTES de apartar la activa: si no sirve, la activa sigue en su lugar.
-  let rc = 0;
+  // vieja con la base migrada. La actual queda aparte y nunca se borra. La del respaldo se copia al lado y se comprueba
+  // (integridad y los números que anotó el respaldo) ANTES de apartar la activa: si no sirve, la activa sigue en su lugar.
   if (meta.conteo_antes) {
-    const guardada = path.join(dir, 'engram.db');
     if (!fs.existsSync(guardada)) throw new Stop(`el respaldo ${dir} no trae la base (engram.db): no toqué nada.`);
     fs.mkdirSync(path.dirname(DB), { recursive: true });
     const lista = `${DB}.restore-${process.pid}`;
+    const descartar = () => fs.rmSync(lista, { force: true });
+    try { fs.copyFileSync(guardada, lista); } catch (e) {
+      descartar();
+      throw new Stop(`no pude copiar la base del respaldo al lado de la activa (${e.code || e.message}; ¿falta lugar en el disco?). No toqué nada.`);
+    }
+    let enLista;
     try {
-      fs.copyFileSync(guardada, lista);
       const integ = sqlite(lista, 'PRAGMA integrity_check;').trim();
       if (integ !== 'ok') throw new Error(`no pasa el chequeo de integridad (${integ.split('\n')[0]})`);
-    } catch (e) { fs.rmSync(lista, { force: true }); throw new Stop(`la base del respaldo no sirve: ${e.message}. No toqué nada.`); }
+      enLista = counts(lista);
+    } catch (e) { descartar(); throw new Stop(`la base del respaldo no sirve: ${e.message}. No toqué nada.`); }
+    if (dropped(meta.conteo_antes, enLista).length || dropped(enLista, meta.conteo_antes).length) {
+      descartar();
+      throw new Stop(`la base del respaldo no da los números que anotó al respaldar (${showCounts(enLista)} contra ${showCounts(meta.conteo_antes)}). No toqué nada.`);
+    }
     fs.mkdirSync(aparte, { recursive: true });
     const apartados = [];
     try {
       for (const suf of ['', '-wal', '-shm']) if (fs.existsSync(DB + suf)) { moveAside(DB + suf, path.join(aparte, 'engram.db' + suf)); apartados.push(suf); }
       fs.renameSync(lista, DB);
     } catch (e) {
-      for (const suf of apartados) { try { moveAside(path.join(aparte, 'engram.db' + suf), DB + suf); } catch (_) { /* queda en ${aparte} */ } }
-      fs.rmSync(lista, { force: true });
-      throw new Stop(`no pude poner la base del respaldo (${e.code || e.message}): la de antes volvió a su lugar.`);
+      const sinVolver = [];
+      for (const suf of apartados) { try { moveAside(path.join(aparte, 'engram.db' + suf), DB + suf); } catch (_) { sinVolver.push('engram.db' + suf); } }
+      descartar();
+      if (!sinVolver.length) {
+        try { fs.rmdirSync(aparte); } catch (_) { /* no estaba vacía: queda */ }
+        throw new Stop(`no pude poner la base del respaldo (${e.code || e.message}): la de antes volvió a su lugar. No cambió nada.`);
+      }
+      throw new Stop(`no pude poner la base del respaldo (${e.code || e.message}), y tampoco devolver la de antes: quedó en ${aparte} (${sinVolver.join(', ')}). `
+        + `${path.dirname(DB)} quedó sin base: antes de abrir engram, copiá ${path.join(aparte, 'engram.db')} a ${DB}. El ejecutable no cambió.`);
     }
-    const ahora = counts(DB);
-    const dif = dropped(meta.conteo_antes, ahora).concat(dropped(ahora, meta.conteo_antes));
-    say(`   base: ${showCounts(ahora)} (en el respaldo: ${showCounts(meta.conteo_antes)})`);
-    if (dif.length) { say('🛑 la base vuelta atrás no da los números del respaldo'); rc = 3; }
+    say(`   base: ${showCounts(enLista)} (los del respaldo)`);
     const apartada = path.join(aparte, 'engram.db');
     if (fs.existsSync(apartada)) {
       try {
@@ -610,9 +678,9 @@ function restore(opts) {
   }
 
   fs.mkdirSync(aparte, { recursive: true });
-  // el ejecutable: a su lugar, salvo que viviera en Homebrew (que ya lo borró): ahí, a ~/.local/bin
-  let destino = meta.ejecutable;
-  if (meta.metodo === 'brew') destino = path.join(HOME, '.local', 'bin', 'engram' + EXE);
+  // el ejecutable: a su lugar, salvo que viviera en Homebrew (que ya lo borró): ahí, a ~/.local/bin, que gana en el PATH
+  // (se miró arriba, antes de tocar la base)
+  const destino = homebrew ? path.join(HOME, '.local', 'bin', 'engram' + EXE) : meta.ejecutable;
   fs.mkdirSync(path.dirname(destino), { recursive: true });
   if (fs.existsSync(destino)) fs.copyFileSync(destino, path.join(aparte, 'engram' + EXE));
   replaceFile(path.join(dir, 'engram' + EXE), destino);
@@ -620,25 +688,19 @@ function restore(opts) {
   if (!v || fmt(v) !== meta.desde) throw new Stop(`el ejecutable del respaldo, puesto en ${destino}, dice ${v ? fmt(v) : 'nada'} y no la ${meta.desde}. La base ya es la del respaldo.`);
   say(`   ejecutable: ${destino} (${fmt(v)})`);
   // el de Homebrew (la versión nueva) se saca recién con el viejo ya en su lugar y respondiendo
-  // y sólo si ~/.local/bin gana en el PATH: si no, sacarlo deja a las sesiones sin engram
   if (meta.metodo === 'brew') {
-    if (!localWins(path.dirname(destino))) {
-      say(`⛔ ${path.dirname(destino)} no está en el PATH antes que Homebrew: no saco el engram de Homebrew (las sesiones quedarían sin engram). `
-        + 'Agregá  export PATH="$HOME/.local/bin:$PATH"  al final de tu ~/.zshrc (o ~/.bashrc), abrí otra terminal y corré de nuevo: '
-        + `brew uninstall ${BREW_FORMULA}`);
-      rc = rc || 1;
-    } else {
-      const brew = which('brew');
-      if (brew && run(brew, ['list', '--formula', 'engram']).status === 0) run(brew, ['uninstall', BREW_FORMULA], { timeout: 300000 });
-    }
+    const brew = which('brew');
+    if (brew && run(brew, ['list', '--formula', 'engram']).status === 0) run(brew, ['uninstall', BREW_FORMULA], { timeout: 300000 });
   }
 
   // el plugin de Claude Code, y el servidor MCP `engram` sólo si lo sumó la versión nueva
   if (meta.plugin) {
     const claude = which('claude');
-    let estaba = false;
-    try { estaba = Boolean((JSON.parse(fs.readFileSync(path.join(dir, 'claude.json'), 'utf8')).mcpServers || {}).engram); } catch (_) { /* sin copia: no estaba registrado por nadie que sepamos */ }
-    if (claude && !estaba) run(claude, ['mcp', 'remove', 'engram', '-s', 'user'], { timeout: 60000 });
+    let estaba = meta.mcp_engram_estaba;
+    // respaldos de antes guardaban el registro entero
+    if (estaba === undefined) { try { estaba = Boolean((JSON.parse(fs.readFileSync(path.join(dir, 'claude.json'), 'utf8')).mcpServers || {}).engram); } catch (_) { estaba = false; } }
+    // null: no se supo si estaba; entonces no se saca
+    if (claude && estaba === false) run(claude, ['mcp', 'remove', 'engram', '-s', 'user'], { timeout: 60000 });
     const cache = path.join(HOME, '.claude', 'plugins', 'cache', 'engram');
     const guardado = path.join(dir, 'claude-plugin', 'cache-engram');
     if (fs.existsSync(guardado)) {
@@ -647,16 +709,30 @@ function restore(opts) {
     }
     const inst = path.join(dir, 'claude-plugin', 'installed_plugins.json');
     const dest = path.join(HOME, '.claude', 'plugins', 'installed_plugins.json');
-    if (fs.existsSync(inst)) { if (fs.existsSync(dest)) fs.copyFileSync(dest, path.join(aparte, 'installed_plugins.json')); fs.copyFileSync(inst, dest); }
+    if (fs.existsSync(inst)) {
+      if (fs.existsSync(dest)) fs.copyFileSync(dest, path.join(aparte, 'installed_plugins.json'));
+      fs.writeFileSync(dest, restoreEngramPlugins(inst, dest));
+    }
     say('   plugin de Claude Code: vuelto al del respaldo');
   }
-  if (meta.codex) say(`   Codex: esta actualización no cambia su configuración; la copia de antes está en ${path.join(dir, 'codex-config.toml')}`);
+  if (meta.codex) say(`   Codex: esta actualización no cambia su configuración; la sección de engram de antes está en ${path.join(dir, 'codex-engram.toml')}`);
   say(`   lo reemplazado quedó en ${aparte} (no se borró nada)`);
-  if (rc === 0) {
-    fs.rmSync(ALARM, { force: true });
-    say(`✓ vuelto a engram ${meta.desde}. Reiniciá las sesiones.`);
-  }
-  return rc;
+  fs.rmSync(ALARM, { force: true });
+  say(`✓ vuelto a engram ${meta.desde}. Reiniciá las sesiones.`);
+  return 0;
+}
+
+// installed_plugins.json con las entradas de engram del respaldo y las demás como están hoy: volver atrás engram no
+// vuelve atrás los otros plugins. Si alguno de los dos no se entiende, el del respaldo entero, como antes.
+function restoreEngramPlugins(respaldado, actual) {
+  const texto = fs.readFileSync(respaldado, 'utf8');
+  let viejo, hoy;
+  try { viejo = JSON.parse(texto); hoy = JSON.parse(fs.readFileSync(actual, 'utf8')); } catch (_) { return texto; }
+  if (!viejo || !hoy || typeof viejo.plugins !== 'object' || typeof hoy.plugins !== 'object' || !hoy.plugins) return texto;
+  const esEngram = (k) => /^engram@/.test(k);
+  for (const k of Object.keys(hoy.plugins)) if (esEngram(k)) delete hoy.plugins[k];
+  for (const [k, val] of Object.entries(viejo.plugins || {})) if (esEngram(k)) hoy.plugins[k] = val;
+  return JSON.stringify(hoy, null, 2) + '\n';
 }
 
 function integrationOff() {

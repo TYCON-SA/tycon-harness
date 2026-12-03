@@ -18,6 +18,7 @@
  */
 
 const test = require('node:test');
+const { afterEach } = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
 const os = require('os');
@@ -49,8 +50,13 @@ exit 0
 }
 function escribirEjecutable(p, txt) { fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, txt); fs.chmodSync(p, 0o755); }
 
+// lo que abre cada caso se cierra al terminar el caso, aunque un assert falle antes de su s.close() o su limpiar()
+const abiertos = new Set();
+afterEach(() => { for (const cerrar of abiertos) cerrar(); abiertos.clear(); });
+
 function lab({ procesos = '', casa = 'home', wal = false } = {}) {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'engup-'));
+  abiertos.add(() => fs.rmSync(raiz, { recursive: true, force: true }));
   const L = { raiz, home: path.join(raiz, casa), bin: path.join(raiz, 'bin'), repos: path.join(raiz, 'repos'), pub: path.join(raiz, 'publicado') };
   L.db = path.join(L.home, '.engram', 'engram.db');
   L.respaldos = path.join(L.home, '.claude', '.tycon-pipeline', 'engram-backups');
@@ -99,6 +105,7 @@ http.createServer((q,r)=>{const f=path.join(raiz,decodeURIComponent(q.url));
   r.writeHead(200);r.end(fs.readFileSync(f));}).listen(0,'127.0.0.1',function(){fs.writeFileSync(${JSON.stringify(puerto)},String(this.address().port));});
 `);
   const proc = spawn(process.execPath, [js], { stdio: 'ignore' });
+  abiertos.add(() => { try { proc.kill(); } catch (_e) { /* ya murió */ } });
   // stable-data: el reloj sólo pone un tope a la espera de que el servidor de descargas levante; no se compara ninguna fecha
   const hasta = Date.now() + 5000; let port = null;
   while (Date.now() < hasta && !port) {
@@ -447,6 +454,279 @@ exit 0
   const r = correr(L, ['--to', NUEVA]);
   assert.equal(r.status, 0, r.stdout + r.stderr);
   assert.equal(version(path.join(L.bin, 'engram')), `engram ${NUEVA}`);
+  limpiar(L);
+});
+
+// ── la tercera vuelta (3/12): lo que la prueba dejaba pasar y los bajos de las dos revisiones ──────────
+const REAL_SQLITE = (() => { try { return execFileSync('sh', ['-c', 'command -v sqlite3'], { encoding: 'utf8' }).trim(); } catch (_e) { return ''; } })();
+/** Un sqlite3 doble delante del real: con FAKE_INTEG_BAD=<pedazo>, el chequeo de integridad de una ruta que trae ese
+ * pedazo da un error; con FAKE_BACKUP_DROP, la copia que hace `.backup` pierde una memoria. */
+function sqliteDoble(L) {
+  escribirEjecutable(path.join(L.bin, 'sqlite3'), `#!/bin/sh
+if [ -n "$FAKE_INTEG_BAD" ]; then
+  integ=no; ruta=no
+  for a in "$@"; do case "$a" in *integrity_check*) integ=si ;; *"$FAKE_INTEG_BAD"*) ruta=si ;; esac; done
+  if [ "$integ" = si ] && [ "$ruta" = si ]; then echo "*** in database main ***"; echo "Page 2: btree mal armado"; exit 0; fi
+fi
+"${REAL_SQLITE}" "$@"; rc=$?
+if [ -n "$FAKE_BACKUP_DROP" ]; then
+  for a in "$@"; do case "$a" in ".backup '"*) p="\${a#.backup \\'}"; p="\${p%\\'}"; "${REAL_SQLITE}" "$p" "DELETE FROM observations WHERE sync_id='obs-c';" ;; esac; done
+fi
+exit $rc
+`);
+}
+/** Un módulo que se carga antes del guion (NODE_OPTIONS) y hace fallar algunas operaciones del disco. */
+function precarga(L, cuerpo) {
+  const f = path.join(L.raiz, 'precarga.js');
+  fs.writeFileSync(f, `const fs = require('fs'); const DB = ${JSON.stringify(L.db)};\n${cuerpo}\n`);
+  return { NODE_OPTIONS: `--require ${f}` };
+}
+const apartes = (dir) => fs.readdirSync(dir).filter((d) => d.startsWith('replaced-'));
+/** Actualiza en el laboratorio y deja una memoria nueva en la base (4): para ver si la vuelta atrás la toca. */
+function actualizado(L) {
+  publicar(L); const s = servidor(L);
+  const r = correr(L, ['--to', NUEVA], { url: s.url }); s.close();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  execFileSync('sqlite3', [L.db, "INSERT INTO observations (sync_id, project) VALUES ('obs-nueva','alfa');"]);
+  return path.join(L.respaldos, respaldos(L)[0]);
+}
+
+test('la copia del respaldo que no pasa el chequeo de integridad: no instala', SKIP, () => {
+  const L = lab(); publicar(L); sqliteDoble(L); const s = servidor(L);
+  const r = correr(L, ['--to', NUEVA], { url: s.url, env: { FAKE_INTEG_BAD: 'engram-backups' } }); s.close();
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /chequeo de integridad/);
+  assert.equal(version(path.join(L.bin, 'engram')), `engram ${VIEJA}`, 'no se instaló nada');
+  limpiar(L);
+});
+
+test('la copia del respaldo con una memoria menos que la base: no instala', SKIP, () => {
+  const L = lab(); publicar(L); sqliteDoble(L); const s = servidor(L);
+  const r = correr(L, ['--to', NUEVA], { url: s.url, env: { FAKE_BACKUP_DROP: '1' } }); s.close();
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /no da los mismos números/);
+  assert.equal(version(path.join(L.bin, 'engram')), `engram ${VIEJA}`, 'no se instaló nada');
+  limpiar(L);
+});
+
+test('el respaldo lee también lo que está en el diario (-wal) con otra conexión abierta: se hace con .backup, no copiando el archivo', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  const { DatabaseSync } = require('node:sqlite');
+  const abierta = new DatabaseSync(L.db);
+  try {
+    abierta.exec('PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;');
+    abierta.exec("INSERT INTO observations (sync_id, project) VALUES ('obs-en-el-diario','alfa');");
+    assert.ok(fs.existsSync(`${L.db}-wal`), 'la memoria nueva está en el diario');
+    const r = correr(L, ['--to', NUEVA], { url: s.url });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+  } finally { abierta.close(); s.close(); }
+  assert.equal(cuenta(path.join(L.respaldos, respaldos(L)[0], 'engram.db')), '4', 'la copia trae la memoria del diario');
+  limpiar(L);
+});
+
+test('con otra corrida del guion andando (el candado tomado por un proceso vivo) no toca nada', SKIP, () => {
+  const L = lab();
+  fs.mkdirSync(L.respaldos, { recursive: true });
+  fs.writeFileSync(path.join(L.respaldos, '.lock'), String(process.pid));
+  const r = correr(L, ['--to', NUEVA]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /ya se está ejecutando/);
+  assert.deepEqual(respaldos(L).filter((d) => d !== '.lock'), [], 'no respaldó');
+  limpiar(L);
+});
+
+test('--restore con un proceso de engram andando no toca nada', SKIP, () => {
+  const L = lab(); const dir = actualizado(L);
+  escribirEjecutable(path.join(L.bin, 'ps'), '#!/bin/sh\nprintf "  4242 /opt/algo/bin/engram\\n"\n');
+  const r = correr(L, ['--restore', dir]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /proceso\(s\) de engram andando/);
+  assert.equal(cuenta(L.db), '4', 'la base no se tocó');
+  assert.equal(version(path.join(L.bin, 'engram')), `engram ${NUEVA}`, 'el ejecutable no se tocó');
+  limpiar(L);
+});
+
+test('--restore aparta también el diario (-wal y -shm) de la base activa', SKIP, () => {
+  const L = lab(); const dir = actualizado(L);
+  fs.writeFileSync(`${L.db}-wal`, 'diario-viejo'); fs.writeFileSync(`${L.db}-shm`, '');
+  const r = correr(L, ['--restore', dir]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const [aparte] = apartes(dir);
+  assert.equal(fs.readFileSync(path.join(dir, aparte, 'engram.db-wal'), 'utf8'), 'diario-viejo', 'el diario viejo queda aparte');
+  assert.ok(!fs.existsSync(`${L.db}-wal`), 'no queda al lado de la base vuelta atrás');
+  limpiar(L);
+});
+
+test('--restore con un respaldo que no da sus propios números: no toca la base (se cuenta antes del cambio)', SKIP, () => {
+  const L = lab(); const dir = actualizado(L);
+  const meta = JSON.parse(fs.readFileSync(path.join(dir, 'backup.json'), 'utf8'));
+  meta.conteo_antes.observaciones = 99;
+  fs.writeFileSync(path.join(dir, 'backup.json'), JSON.stringify(meta));
+  const r = correr(L, ['--restore', dir]);
+  assert.notEqual(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stderr, /no da los números que anotó/);
+  assert.equal(cuenta(L.db), '4', 'la base activa no se tocó');
+  assert.deepEqual(apartes(dir), [], 'no apartó nada');
+  assert.equal(version(path.join(L.bin, 'engram')), `engram ${NUEVA}`);
+  limpiar(L);
+});
+
+test('--restore con la base del respaldo que no pasa la integridad: no toca nada', SKIP, () => {
+  const L = lab(); const dir = actualizado(L); sqliteDoble(L);
+  const r = correr(L, ['--restore', dir], { env: { FAKE_INTEG_BAD: '.restore-' } });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /integridad/);
+  assert.equal(cuenta(L.db), '4');
+  assert.deepEqual(apartes(dir), []);
+  assert.deepEqual(fs.readdirSync(path.dirname(L.db)).filter((f) => f.includes('.restore-')), [], 'no deja la copia a medias');
+  limpiar(L);
+});
+
+test('--restore sin lugar en el disco para copiar la base del respaldo: lo dice como copia, no como «no sirve»', SKIP, () => {
+  const L = lab(); const dir = actualizado(L);
+  const env = precarga(L, `const orig = fs.copyFileSync; fs.copyFileSync = (a, b, ...r) => { if (String(b).includes('.restore-')) { const e = new Error('no space left on device'); e.code = 'ENOSPC'; throw e; } return orig(a, b, ...r); };`);
+  const r = correr(L, ['--restore', dir], { env });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /no pude copiar la base del respaldo .*ENOSPC/);
+  assert.doesNotMatch(r.stderr, /no sirve/);
+  assert.equal(cuenta(L.db), '4');
+  limpiar(L);
+});
+
+test('--restore que no puede poner la base del respaldo: la activa vuelve a su lugar y no queda una carpeta vacía', SKIP, () => {
+  const L = lab(); const dir = actualizado(L);
+  const env = precarga(L, `const orig = fs.renameSync; fs.renameSync = (a, b) => { if (b === DB && String(a).includes('.restore-')) { const e = new Error('operation not permitted'); e.code = 'EPERM'; throw e; } return orig(a, b); };`);
+  const r = correr(L, ['--restore', dir], { env });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /la de antes volvió a su lugar/);
+  assert.equal(cuenta(L.db), '4', 'la base activa volvió');
+  assert.deepEqual(apartes(dir), [], 'no queda un replaced- vacío');
+  assert.equal(version(path.join(L.bin, 'engram')), `engram ${NUEVA}`, 'el ejecutable no se tocó');
+  limpiar(L);
+});
+
+test('--restore que tampoco puede devolver la activa: dice dónde quedó, no que volvió', SKIP, () => {
+  const L = lab(); const dir = actualizado(L);
+  const env = precarga(L, `const orig = fs.renameSync; fs.renameSync = (a, b) => { if (b === DB) { const e = new Error('operation not permitted'); e.code = 'EPERM'; throw e; } return orig(a, b); };`);
+  const r = correr(L, ['--restore', dir], { env });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stderr, /volvió a su lugar/);
+  const [aparte] = apartes(dir);
+  assert.ok(aparte, 'la activa quedó en el apartado');
+  assert.match(r.stderr, new RegExp(`quedó en ${path.join(dir, aparte).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  assert.equal(cuenta(path.join(dir, aparte, 'engram.db')), '4', 'con su memoria');
+  limpiar(L);
+});
+
+test('--restore con la misma carpeta de datos dicha por un enlace: es la misma base, vuelve', SKIP, () => {
+  const L = lab(); const dir = actualizado(L);
+  const enlace = path.join(L.raiz, 'datos-por-enlace');
+  fs.symlinkSync(path.dirname(L.db), enlace);
+  const r = correr(L, ['--restore', dir], { env: { ENGRAM_DATA_DIR: enlace } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(cuenta(L.db), '3');
+  limpiar(L);
+});
+
+test('--restore sin carpeta se niega (2) si no puede contar la base de ahora', SKIP, () => {
+  const L = lab(); actualizado(L);
+  execFileSync('sqlite3', [L.db, 'ALTER TABLE observations RENAME TO observations_v2;']);
+  const r = correr(L, ['--restore']);
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /no pude contar la base de ahora/);
+  assert.match(r.stderr, /--restore "/, 'da la carpeta');
+  assert.equal(version(path.join(L.bin, 'engram')), `engram ${NUEVA}`);
+  limpiar(L);
+});
+
+test('--restore sin carpeta se niega (2) con sesiones, pedidos o memorias sin huella nuevos', SKIP, () => {
+  for (const sql of [
+    "INSERT INTO sessions VALUES ('s3','alfa','/z');",
+    "INSERT INTO user_prompts (content) VALUES ('dos');",
+    "INSERT INTO observations (sync_id, project) VALUES (NULL,'alfa');",
+  ]) {
+    const L = lab(); publicar(L); const s = servidor(L);
+    assert.equal(correr(L, ['--to', NUEVA], { url: s.url }).status, 0); s.close();
+    execFileSync('sqlite3', [L.db, sql]);
+    const r = correr(L, ['--restore']);
+    assert.equal(r.status, 2, `${sql}\n${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, /la base de ahora tiene más/);
+    limpiar(L);
+  }
+});
+
+test('una instalación que falla antes de cambiar el ejecutable no manda a --restore', SKIP, () => {
+  const L = lab(); publicar(L, { huellaMala: true }); const s = servidor(L);
+  const r = correr(L, ['--to', NUEVA], { url: s.url }); s.close();
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stderr, /--restore/);
+  assert.match(r.stderr, /No cambió nada/);
+  limpiar(L);
+});
+
+test('Homebrew que trae el número pedido pero brew upgrade deja otro: frena con ese número y no abre la base', SKIP, () => {
+  const L = lab(); publicar(L);
+  const bodega = path.join(L.raiz, 'brew', 'Cellar', 'engram', VIEJA, 'bin', 'engram');
+  escribirEjecutable(bodega, engramFalso(VIEJA));
+  fs.rmSync(path.join(L.bin, 'engram'));
+  fs.symlinkSync(bodega, path.join(L.bin, 'engram'));
+  const otra = engramFalso('9.9.10').replace(/'/g, `'"'"'`);
+  escribirEjecutable(path.join(L.bin, 'brew'), `#!/bin/sh
+case "$1" in
+  --prefix) echo "${path.join(L.raiz, 'brew')}" ;;
+  info) echo '{"formulae":[{"versions":{"stable":"${NUEVA}"}}]}' ;;
+  upgrade) printf '%s' '${otra}' > "${bodega}" ;;
+esac
+exit 0
+`);
+  const r = correr(L, ['--to', NUEVA], { path: `${path.join(L.home, '.local', 'bin')}:${L.bin}:/usr/bin:/bin` });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /brew upgrade dejó la 9\.9\.10 y no la 9\.9\.9/);
+  assert.match(r.stderr, /--restore/, 'el ejecutable cambió: da la vuelta atrás');
+  limpiar(L);
+});
+
+test('el paquete viejo de Homebrew (cask): va el archivo publicado en ~/.local/bin y el cask se saca después', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  const cask = path.join(L.raiz, 'brew', 'Caskroom', 'engram', '1.0.0', 'engram');
+  escribirEjecutable(cask, engramFalso(VIEJA));
+  fs.rmSync(path.join(L.bin, 'engram'));
+  fs.symlinkSync(cask, path.join(L.bin, 'engram'));
+  const log = path.join(L.raiz, 'brew.log');
+  const nuevo = path.join(L.home, '.local', 'bin', 'engram');
+  escribirEjecutable(path.join(L.bin, 'brew'), `#!/bin/sh
+echo "$* nuevo=$([ -x "${nuevo}" ] && echo si || echo no)" >> "${log}"
+case "$1" in
+  --prefix) echo "${path.join(L.raiz, 'brew')}" ;;
+  uninstall) rm -f "${path.join(L.bin, 'engram')}" ;;
+esac
+exit 0
+`);
+  const r = correr(L, ['--to', NUEVA], { url: s.url, path: `${path.dirname(nuevo)}:${L.bin}:/usr/bin:/bin` }); s.close();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.equal(version(nuevo), `engram ${NUEVA}`);
+  const llamadas = fs.readFileSync(log, 'utf8');
+  assert.match(llamadas, /uninstall --cask engram nuevo=si/);
+  assert.doesNotMatch(llamadas, /^(upgrade|install)/m, 'no instala la última de Homebrew');
+  limpiar(L);
+});
+
+test('el respaldo guarda sólo la entrada de engram de ~/.claude.json, y la vuelta atrás sólo toca la entrada de engram del plugin', SKIP, () => {
+  const L = lab();
+  fs.writeFileSync(path.join(L.home, '.claude.json'), JSON.stringify({ mcpServers: { otro: { env: { TOKEN: 'secreto-de-otro' } } } }));
+  const inst = path.join(L.home, '.claude', 'plugins', 'installed_plugins.json');
+  fs.mkdirSync(path.dirname(inst), { recursive: true });
+  fs.writeFileSync(inst, JSON.stringify({ version: 2, plugins: { 'engram@engram': [{ version: '0.1.1' }], 'otro@x': [{ version: '1.0.0' }] } }));
+  const dir = actualizado(L);
+  const enRespaldo = spawnSync('grep', ['-rl', 'secreto-de-otro', dir], { encoding: 'utf8' }).stdout.trim();
+  assert.equal(enRespaldo, '', 'ninguna credencial de otro servidor en el respaldo');
+  // después de actualizar: engram setup cambia el plugin de engram, y la persona actualiza otro plugin
+  fs.writeFileSync(inst, JSON.stringify({ version: 2, plugins: { 'engram@engram': [{ version: '0.1.22' }], 'otro@x': [{ version: '2.0.0' }] } }));
+  const r = correr(L, ['--restore', dir]);
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  const quedo = JSON.parse(fs.readFileSync(inst, 'utf8')).plugins;
+  assert.equal(quedo['engram@engram'][0].version, '0.1.1', 'engram vuelve al del respaldo');
+  assert.equal(quedo['otro@x'][0].version, '2.0.0', 'el otro plugin no vuelve atrás');
   limpiar(L);
 });
 

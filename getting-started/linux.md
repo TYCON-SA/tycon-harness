@@ -138,8 +138,9 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa l
    Antes del setup, el plugin nuevo de Claude Code necesita jq y curl en el PATH: sudo apt install -y jq curl.
    Después corre engram setup claude-code (contesta que sí) y abre las sesiones de nuevo. Si en cualquier momento
    dice ⛔, PARÁ y que mande la salida completa en el pedido o issue del arnés: ⛔ es «no se pudo», y en general no se
-   instaló nada ni se tocó la memoria. Que corra --restore SÓLO si el mismo mensaje lo muestra con la carpeta del
-   respaldo. Si dice 🛑, que no siga usando engram, que corra EXACTAMENTE el comando «Para volver» que muestra (lleva
+   instaló nada ni se tocó la memoria. Si el ⛔ dice «El ejecutable cambió: para volver, …», que corra ese comando. Si
+   el que se niega es --restore (dice «No toqué nada» y da el comando con la carpeta), no se corre: decide la persona.
+   Si dice 🛑, que no siga usando engram, que corra EXACTAMENTE el comando «Para volver» que muestra (lleva
    la carpeta; deja el ejecutable, la base y el plugin como estaban, sin borrar nada) y que mande la salida completa.
    Nunca --restore sin carpeta «por las dudas»: si la base tiene memoria nueva, el guion se niega, lo explica y da el
    comando con la carpeta; volver igual lo decide la persona, no yo.

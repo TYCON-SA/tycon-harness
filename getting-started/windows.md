@@ -127,12 +127,16 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa l
            engram setup claude-code
        y que a la pregunta de los permisos conteste que sí. Esperado: «engram 1.20.0» y el setup sin error.
    A6. PRENDER engram. Puede intentar instalar sqlite3 con winget: si Windows pide administrador, lo cancelo. Sin
-       sqlite3 engram anda igual; sólo no corren dos de los chequeos de salud de la memoria.
+       sqlite3 engram anda igual; sólo no corren dos de los chequeos de salud de la memoria (pero para cambiar de
+       versión hace falta: sin sqlite3 el guion de abajo no actualiza).
    Nota: la memoria viaja en los commits sólo en los repos que tienen un archivo .engram-project
    (~/.claude/tycon-harness/guides/integrations/engram-workflow.md).
    CUANDO EL EQUIPO CAMBIE DE VERSIÓN (el arranque lo avisa): no se repite este paso. Lo hace un guion que respalda
    la memoria y la cuenta antes y después; si algo baja, avisa y da el comando para volver. PARÁ y decime que cierre TODAS las sesiones de
    Claude Code y de Codex y que en una terminal corra:
+       sqlite3 --version
+   (si no lo encuentra, antes: pwsh -File "$env:USERPROFILE\.claude\tycon-harness\scripts\setup\ensure-sqlite3.ps1"; si
+   Windows pide administrador, lo cancelo y te aviso) y
        node "$env:USERPROFILE\.claude\tycon-harness\scripts\setup\engram-upgrade.js" --status
    (mira y no cambia nada: dice cuánta memoria hay, cuánta ya está en los repos y cuánta vive sólo en esta máquina) y
    después:
@@ -142,8 +146,9 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa l
    winget install jqlang.jq (si Windows pide administrador, lo cancelo y te aviso).
    Después corre engram setup claude-code (contesta que sí) y abre las sesiones de nuevo. Si en cualquier momento
    dice ⛔, PARÁ y que mande la salida completa en el pedido o issue del arnés: ⛔ es «no se pudo», y en general no se
-   instaló nada ni se tocó la memoria. Que corra --restore SÓLO si el mismo mensaje lo muestra con la carpeta del
-   respaldo. Si dice 🛑, que no siga usando engram, que corra EXACTAMENTE el comando «Para volver» que muestra (lleva
+   instaló nada ni se tocó la memoria. Si el ⛔ dice «El ejecutable cambió: para volver, …», que corra ese comando. Si
+   el que se niega es --restore (dice «No toqué nada» y da el comando con la carpeta), no se corre: decide la persona.
+   Si dice 🛑, que no siga usando engram, que corra EXACTAMENTE el comando «Para volver» que muestra (lleva
    la carpeta; deja el ejecutable, la base y el plugin como estaban, sin borrar nada) y que mande la salida completa.
    Nunca --restore sin carpeta «por las dudas»: si la base tiene memoria nueva, el guion se niega, lo explica y da el
    comando con la carpeta; volver igual lo decide la persona, no yo.

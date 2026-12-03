@@ -4,9 +4,9 @@
 # Ver el header de la versión .sh para el porqué (las memorias se comparten por git; si
 # una máquina escribe otro formato, el resto no las lee y NO da error).
 #
-# Actualiza sola a la versión del equipo con engram-upgrade.js (al lado de este guion): respalda la base y el
-# ejecutable, cuenta la memoria antes y después e instala el número exacto con su huella; con una sesión abierta no
-# toca nada y da el comando. Sin Node o sin ese guion queda el camino de antes, `go install ...@vX.Y.Z`, el método
+# Atrasado: con engram-upgrade.js al lado (lo normal) NO actualiza nada: da su comando, para correrlo con las sesiones
+# cerradas (respalda la base y el ejecutable, cuenta la memoria antes y después e instala el número exacto con su
+# huella). Sólo sin Node o sin ese guion queda el camino de antes, que sí actualiza solo: `go install ...@vX.Y.Z`, el método
 # que usa el equipo en Windows (onboarding/new-dev-harness-setup.md paso 5a) y el que
 # recomienda el README oficial de engram: los binarios prebuilt no están firmados y
 # Windows Defender los marca como falso positivo, así que se compila local.
@@ -90,7 +90,9 @@ try {
     $tyconHomeLib = Join-Path (Join-Path $scriptDir 'harness') 'tycon-home.js'
     if (Test-Path $tyconHomeLib) {
         try {
-            $alarmFile = (& node -e 'process.stdout.write(require("path").join(require(process.argv[1]).stateDir(), "engram-upgrade-alarm.json"))' $tyconHomeLib 2>$null | Out-String).Trim()
+            # sin comillas dobles dentro del node -e: pwsh 7.0 a 7.2 las pasan rotas y la alarma no saldría nunca
+            $alarmDir = (& node -e 'process.stdout.write(require(process.argv[1]).stateDir())' $tyconHomeLib 2>$null | Out-String).Trim()
+            $alarmFile = if ($alarmDir) { Join-Path $alarmDir 'engram-upgrade-alarm.json' } else { $null }
             if ($alarmFile -and (Test-Path $alarmFile)) {
                 $alarm = Get-Content $alarmFile -Raw | ConvertFrom-Json
                 Write-Host "🛑 tycon: la última actualización de engram en esta máquina PERDIÓ memoria o no pudo abrir la base:"
@@ -133,7 +135,7 @@ try {
             Write-Host "⚠ tycon: engram $local — el equipo usa la $pin (con una versión distinta podés no ver memorias que escribió el resto)."
         } else {
             Write-Host "⚠ tycon: tenés engram $local, más nueva que la del equipo ($pin). Las memorias que guardes pueden no verse en las máquinas del resto."
-            Write-Host "   Si la $local anda bien, poné ese número en el archivo ``engram-version`` del arnés y commiteá: el resto se actualiza solo."
+            Write-Host "   Si la $local anda bien, poné ese número en el archivo ``engram-version`` del arnés y commiteá: el resto recibe el aviso con el comando."
         }
     }
 
@@ -209,7 +211,7 @@ try {
     }
 
     Write-Host "ℹ tycon: salió engram $upstream. El equipo sigue en la $pin, nadie la probó todavía."
-    Write-Host "   Si la probás unos días y la memoria sigue andando, poné ese número en el archivo ``engram-version`` del arnés: el resto se actualiza solo."
+    Write-Host "   Si la probás unos días y la memoria sigue andando, poné ese número en el archivo ``engram-version`` del arnés: el resto recibe el aviso con el comando."
 
     if (-not $Check) {
         try {
