@@ -85,6 +85,9 @@ function listsWholeTree(args, rest, helperAtRoot = false) {
   return after.every((a) => { const v = literal(a); return v !== null && v.startsWith('-'); });
 }
 
+// Un nombre dentro de una expresión regular, con todo carácter especial escapado (también la barra invertida)
+const escRe = (n) => String(n).replace(/[\\^$.*+?()[\]{}|]/g, '\\$&');
+
 // Los bloques `{…}` del texto, como [apertura, cierre], salteando cadenas y comentarios: el alcance de una declaración es
 // el bloque más chico que la contiene (el archivo entero si no hay ninguno).
 function blocks(text) {
@@ -116,8 +119,7 @@ function helpers(text) {
   for (const m of text.matchAll(/\{([^{}]*)\}\s*=\s*require\(\s*['"](?:node:)?child_process['"]\s*\)/g)) {
     for (const par of m[1].matchAll(/\b(spawnSync|execFileSync|execSync)\s*:\s*([A-Za-z_$][\w$]*)/g)) runners.add(par[2]);
   }
-  const esc = (n) => n.replace(/\$/g, '\\$');
-  const gitCall = new RegExp(`(?<![\\w$])(?:${[...runners].map(esc).join('|')})\\(\\s*['"]git['"]`);
+  const gitCall = new RegExp(`(?<![\\w$])(?:${[...runners].map(escRe).join('|')})\\(\\s*['"]git['"]`);
   const defs = [];
   for (const m of text.matchAll(/(?:\bfunction\s+([A-Za-z_$][\w$]*)\s*\(|\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*(?:\(|[A-Za-z_$][\w$]*\s*=>))/g)) {
     const name = m[1] || m[2];
@@ -145,7 +147,7 @@ function helpers(text) {
     nuevo = false;
     for (const d of defs) {
       if (out.includes(d)) continue;
-      const via = out.find((h) => h !== d && new RegExp(`(?<![.\\w$])${esc(h.name)}\\(`).test(d.body));
+      const via = out.find((h) => h !== d && new RegExp(`(?<![.\\w$])${escRe(h.name)}\\(`).test(d.body));
       if (via) { out.push({ ...d, via: via.name }); defs[defs.indexOf(d)] = out[out.length - 1]; nuevo = true; }
     }
   }
@@ -186,7 +188,7 @@ function withoutBuffer(rel, text, { anyDir = false } = {}) {
   const list = helpers(text);
   const names = [...new Set(list.map((h) => h.name))];
   if (!names.length) return found;
-  for (const m of text.matchAll(new RegExp(`(?<![.\\w$])(${names.map((n) => n.replace(/\$/g, '\\$')).join('|')})\\(`, 'g'))) {
+  for (const m of text.matchAll(new RegExp(`(?<![.\\w$])(${names.map(escRe).join('|')})\\(`, 'g'))) {
     const helper = helperAt(list, m[1], m.index);
     if (!helper) continue;
     const call = callText(text, m.index + m[0].length - 1);
