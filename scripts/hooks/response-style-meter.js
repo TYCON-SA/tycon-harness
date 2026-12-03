@@ -8,6 +8,11 @@
  * de contexto se ignora. Se reescribió 2 veces con más texto y falló las 2. Esto la convierte en
  * un número medido, igual que los tests o los advisors.
  *
+ * También mira el idioma: si el mensaje final salió en otro que el configurado (`response.language`: es o en), o que
+ * el de la persona con `auto` (sus últimos cinco mensajes juntos), lo anota y el aviso del turno siguiente lo dice.
+ * Ante la duda no avisa: un mensaje en castellano lleno de comandos, tablas y nombres en inglés sigue siendo castellano
+ * (scripts/lib/message-language.js).
+ *
  * Qué NO hace, a propósito: NO bloquea el fin de turno. Bloquear haría que el modelo escriba un
  * SEGUNDO mensaje después del muro que el user ya leyó → más ruido, no menos. El feedback viaja
  * al turno siguiente vía `response-style-notice.js` (hook UserPromptSubmit).
@@ -43,12 +48,18 @@ const MAX_LINES = Number(process.env.TYCON_RESPONSE_MAX_LINES || 15);
 const MAX_HEADERS = Number(process.env.TYCON_RESPONSE_MAX_HEADERS || 1);
 // El tope de prosa: la variable › `response.max_chars` de la configuración (el perfil del equipo, o el
 // tope del estilo elegido si no lo fija) › 1300, el de siempre, si la configuración no se pudo leer.
+// El idioma configurado (`response.language`: es, en o auto) se lee en la misma pasada; sin configuración, `auto`.
+let IDIOMA_CONFIGURADO = 'auto';
 function topeDeLaConfiguracion() {
   try {
     const C = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
     if (typeof C.respuesta !== 'function') return null;
     const r = C.sinAnotar(() => C.leerParaHook());
-    if (r.ok) return C.respuesta(r.config).max_chars;
+    if (r.ok) {
+      const resp = C.respuesta(r.config);
+      if (resp.language) IDIOMA_CONFIGURADO = resp.language;
+      return resp.max_chars;
+    }
     // rota: se mide con el de siempre, y se dice (no saber el tope no es «el tope es 1300»); el medidor sí hace su parte
     process.stderr.write('⚠️ tycon: la configuración del arnés está rota (node scripts/lib/tycon-config.js validate dice qué): el medidor de estilo usa el tope de siempre, 1300, hasta que se arregle\n');
     return null;
@@ -59,7 +70,10 @@ function topeDeLaConfiguracion() {
 }
 // se resuelve al medir, después de mirar el apagado (TYCON_RESPONSE_METER=0 no lee la configuración ni avisa nada)
 let MAX_PROSE_CHARS = Number(process.env.TYCON_RESPONSE_MAX_PROSE_CHARS || 1300);
-function resolverTope() { if (!process.env.TYCON_RESPONSE_MAX_PROSE_CHARS) MAX_PROSE_CHARS = Number(topeDeLaConfiguracion() || 1300); }
+function resolverTope() {
+  const tope = topeDeLaConfiguracion();
+  if (!process.env.TYCON_RESPONSE_MAX_PROSE_CHARS) MAX_PROSE_CHARS = Number(tope || 1300);
+}
 const MAX_SENTENCE_WORDS = Number(process.env.TYCON_RESPONSE_MAX_SENTENCE_WORDS || 35);
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -311,6 +325,11 @@ function main() {
 
   const m = measure(text);
   const v = verdict(m);
+  // el idioma: si el mensaje salió en otro que el configurado (o que el de la persona, con `auto`). Ante la duda, nada.
+  let idioma = null;
+  try {
+    idioma = require('../lib/message-language.js').idiomaCambiado(text, IDIOMA_CONFIGURADO, event.transcript_path || event.transcriptPath);
+  } catch { idioma = null; }
   const sessionId = event.session_id || event.sessionId || '_nosession';
   const at = new Date().toISOString();
 
@@ -322,13 +341,14 @@ function main() {
       savedTo = path.join(LONG_DIR, `${at.replace(/[:.]/g, '-')}.md`);
       fs.writeFileSync(savedTo, text);
     } catch { savedTo = null; }
-
+  }
+  if (v.over || idioma) {
     try {
       fs.writeFileSync(path.join(PENDING_DIR, `${sessionId}.json`), JSON.stringify({
         at, sessionId, prose: m.prose, proseChars: m.proseChars, wrapped: m.wrapped,
         headers: m.headers, longestSentence: m.longestSentence, reasons: v.reasons,
         maxLines: MAX_LINES, maxHeaders: MAX_HEADERS, maxProseChars: MAX_PROSE_CHARS,
-        maxSentenceWords: MAX_SENTENCE_WORDS, savedTo,
+        maxSentenceWords: MAX_SENTENCE_WORDS, savedTo, idioma,
       }, null, 2) + '\n');
     } catch { /* fail-open */ }
   }
@@ -337,7 +357,7 @@ function main() {
     at, sessionId, cwd: event.cwd || process.cwd(), source,
     prose: m.prose, proseChars: m.proseChars, wrapped: m.wrapped,
     headers: m.headers, fenced: m.fenced, table: m.table, chars: m.chars,
-    longestSentence: m.longestSentence, over: v.over, reasons: v.reasons, savedTo,
+    longestSentence: m.longestSentence, over: v.over, reasons: v.reasons, savedTo, idioma,
   });
 }
 
