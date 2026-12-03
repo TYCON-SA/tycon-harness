@@ -7521,3 +7521,144 @@ test('A184b Firmas_RetiradasJuntasEnUnRenglon — un solo renglón al final; la 
   const g = await pantallaFalsa([seccionPerfil('aprobaciones', { approvals: { owner_only: [retiradas[0].id] } })]);
   assert.ok(g.todo(g.sec('aprobaciones')).some((n) => n.attrs['data-firma-grupo'] === retiradas[0].covers.join(',')), 'la guardada tiene su fila');
 });
+
+// ── A452: la llave de SUBIDA del buzón de las máquinas, cargada desde el sitio ──
+// 🔴 Falla con: un sitio que propone una llave sin probarla, que acepta una que lee, lista o borra, o que devuelve el
+// secreto en una respuesta, en la vista previa, en el cuerpo del pedido o en el registro.
+const SECRETO_HMAC = `Sx${crypto.randomBytes(24).toString('base64').replace(/[^A-Za-z0-9]/g, 'q')}`;
+const LLAVE_GCS = { provider: 'gcs', bucket: 'buzon-acme', accessId: 'GOOG1EACMEACCESSID0001', secret: SECRETO_HMAC, vence: '2027-01-31' };
+const FIRMA_SAS = `firma${crypto.randomBytes(12).toString('hex')}`;
+const LLAVE_AZURE = { provider: 'azure-blob', cuenta: 'acmebuzon', contenedor: 'corridas', sas: `sv=2021-08-06&sr=c&si=solo-crear&sig=${FIRMA_SAS}`, vence: '2027-01-31' };
+
+/** La nube de mentira: contesta a cada pedido según `como(metodo, ruta)` → [status, código]. Anota lo que le piden. */
+async function nubeFalsa(como) {
+  const http = require('http');
+  const pedidos = [];
+  const srv = http.createServer((req, res) => {
+    const u = new URL(req.url, 'http://x');
+    pedidos.push({ metodo: req.method, ruta: u.pathname });
+    const [status, codigo] = como(req.method, u.pathname);
+    res.writeHead(status, codigo ? { 'content-type': 'application/xml', 'x-ms-error-code': codigo } : {});
+    res.end(codigo ? `<?xml version="1.0"?><Error><Code>${codigo}</Code></Error>` : '');
+  });
+  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
+  return { url: `http://127.0.0.1:${srv.address().port}`, pedidos, cerrar: () => new Promise((r) => srv.close(r)) };
+}
+const SOLO_CREA_GCS = () => [403, 'AccessDenied'];
+const SOLO_CREA_AZURE = () => [403, 'AuthorizationPermissionMismatch'];
+
+/** El sitio con el perfil por HTTP (y la llave que ya tenga), el Azure de mentira del perfil y la nube del buzón. */
+async function conBuzon({ nube, llaveDeHoy = null, espejo = null }, fn) {
+  const { arrancarAdoFalso } = require('./lib/fake-ado-api.js');
+  let ado; let r; let dir;
+  const registro = [];
+  try {
+    ado = await arrancarAdoFalso({ org: 'acme', project: 'Proy', repo: 'perfil' });
+    // main pide un revisor que no sea quien propone: el pedido queda abierto para una persona
+    ado.st.politicas = [{ isEnabled: true, isBlocking: true, type: { displayName: 'Minimum number of reviewers' }, settings: { minimumApproverCount: 1, creatorVoteCounts: false, scope: [{ refName: 'refs/heads/main', matchKind: 'Exact', repositoryId: ado.st.repoId }] } }];
+    ({ r, dir } = await opsPorHttp({ 'team-repos.json': TR_BASE, ...(llaveDeHoy ? { 'scripts/metrics/corridas-buzon.json': llaveDeHoy } : {}) }));
+    const remotos = { perfil: { platform: 'azure', org: 'acme', project: 'Proy', repo: 'perfil', web: 'https://dev.azure.com/acme/Proy/_git/perfil' } };
+    const config = opsBase();
+    await conPestana({ fuentes: fuentesCon({ ops: clon({ 'operations.json': config }), perfil: dir, config, espejo }), env: { ...PERFIL_ENV, SITE_PROFILE_WRITE_TOKEN: ESCRITURA },
+      opciones: { remotos, urlBase: { azure: ado.base, buzon: nube ? nube.url : 'http://127.0.0.1:9' }, log: (l) => registro.push(String(l)) } }, async (ctx) => {
+      const lead = await ctx.entrar(LEAD); const tok = await ctx.token(lead);
+      const textos = [];
+      const vista = async () => { const x = await ctx.h.pedir('/api/config/buzon', { cookie: lead }); textos.push(x.texto); return x.json; };
+      const revisar = async (llave) => { const x = await ctx.escribir('/api/config/buzon/revisar', lead, tok, llave); textos.push(x.texto); return x.json; };
+      const proponer = async (llave) => { const v = await vista(); const x = await ctx.escribir('/api/config/buzon/proponer', lead, tok, { ...llave, oid: v.oid }); textos.push(x.texto); return x.json; };
+      await fn({ ...ctx, ado, r, vista, revisar, proponer, textos, registro });
+    });
+  } finally { await cerrarTodos(ado, r, nube); }
+}
+const sinSecreto = (textos, ...secretos) => { for (const t of textos) for (const s of secretos) assert.ok(!String(t).includes(s), `apareció el secreto en: ${String(t).slice(0, 200)}`); };
+
+test('A452 Buzon_LlaveConPermisosDeMas_SeRechazaYNoAbreNada — la llave que puede más que crear no se propone', { skip: SIN_BACKEND, timeout: 120000 }, async () => {
+  const casos = [
+    ['GCS que lista', LLAVE_GCS, (m, ruta) => (m === 'GET' && ruta === '/buzon-acme' ? [200, null] : [403, 'AccessDenied']), /puede listar/],
+    ['GCS que borra', LLAVE_GCS, (m) => (m === 'DELETE' ? [404, 'NoSuchKey'] : [403, 'AccessDenied']), /puede borrar/],
+    ['Azure que lee', LLAVE_AZURE, (m, ruta) => (m === 'GET' && ruta !== '/corridas' ? [404, 'BlobNotFound'] : [403, 'AuthorizationPermissionMismatch']), /puede leer/],
+  ];
+  for (const [nombre, llave, como, motivo] of casos) {
+    const nube = await nubeFalsa(como);
+    await conBuzon({ nube }, async ({ ado, proponer, textos, registro }) => {
+      const no = await proponer(llave);
+      assert.strictEqual(no.ok, false, `${nombre}: ${JSON.stringify(no)}`);
+      assert.strictEqual(no.codigo, 'rechazada', nombre);
+      assert.match(no.message, motivo, nombre);
+      assert.strictEqual(ado.st.pedidos.length, 0, `${nombre}: no se abrió ningún pedido`);
+      assert.ok(nube.pedidos.length > 0, `${nombre}: la llave se probó contra la nube`);
+      sinSecreto([...textos, ...registro], SECRETO_HMAC, FIRMA_SAS);
+    });
+  }
+  // una SAS con permisos propios de lectura se rechaza sin salir a la red
+  const nube = await nubeFalsa(SOLO_CREA_AZURE);
+  await conBuzon({ nube }, async ({ ado, proponer, textos }) => {
+    const no = await proponer({ ...LLAVE_AZURE, sas: `sv=2021-08-06&sr=c&sp=rl&sig=${FIRMA_SAS}` });
+    assert.strictEqual(no.ok, false, JSON.stringify(no));
+    assert.match(no.message, /permiten más que escribir/);
+    assert.strictEqual(nube.pedidos.length, 0, 'sin red');
+    assert.strictEqual(ado.st.pedidos.length, 0);
+    sinSecreto(textos, FIRMA_SAS);
+  });
+});
+
+test('A452 Buzon_SoloCrea_AbreElPedidoConLaFecha_SinMostrarElSecreto — la que sólo crea va al perfil, tapada en todo lo demás', { skip: SIN_BACKEND, timeout: 120000 }, async () => {
+  for (const [llave, como, secreto, campo] of [[LLAVE_GCS, SOLO_CREA_GCS, SECRETO_HMAC, 'secret'], [LLAVE_AZURE, SOLO_CREA_AZURE, FIRMA_SAS, 'sas']]) {
+    const nube = await nubeFalsa(como);
+    // la de hoy trae datos que el formulario no tiene (tenant): quedan
+    await conBuzon({ nube, llaveDeHoy: { cuenta: 'vieja', contenedor: 'corridas', sas: 'sig=vieja', vence: '2026-11-01', tenant: 'tenant-acme', rotar: 'pasos' } }, async ({ ado, r, vista, revisar, proponer, textos, registro }) => {
+      const antes = await vista();
+      assert.strictEqual(antes.hayLlave, true);
+      assert.ok(!JSON.stringify(antes).includes('sig=vieja'), 'la vista de hoy no trae el secreto de hoy');
+      const rev = await revisar(llave);
+      assert.strictEqual(rev.ok, true, JSON.stringify(rev));
+      assert.match(rev.vistaPrevia, /••••/, 'la vista previa lleva el secreto tapado');
+      const si = await proponer(llave);
+      assert.strictEqual(si.ok, true, JSON.stringify(si));
+      assert.strictEqual(ado.st.pedidos.length, 1, 'un pedido');
+      const p = ado.st.pedidos[0];
+      const archivo = JSON.parse(r.archivoEn(p.sourceRefName, 'scripts/metrics/corridas-buzon.json'));
+      assert.ok(String(archivo[campo]).includes(secreto), 'el secreto va en el archivo del pedido');
+      assert.strictEqual(archivo.cambiada, HOY, 'con la fecha del cambio');
+      assert.strictEqual(archivo.vence, '2027-01-31');
+      if (campo === 'sas') assert.strictEqual(archivo.tenant, 'tenant-acme', 'lo que el formulario no trae queda');
+      sinSecreto([...textos, ...registro, p.title, p.description], secreto);
+    });
+  }
+});
+
+test('A452 Buzon_SinRespuestaDeLaNube_NoPropone — sin poder probar la llave, no se propone', { skip: SIN_BACKEND, timeout: 120000 }, async () => {
+  await conBuzon({ nube: null }, async ({ ado, proponer, textos, registro }) => {
+    const no = await proponer(LLAVE_GCS);
+    assert.strictEqual(no.ok, false, JSON.stringify(no));
+    assert.strictEqual(no.codigo, 'sin_probar');
+    assert.match(no.message, /no se pudo probar la llave/);
+    assert.strictEqual(ado.st.pedidos.length, 0);
+    sinSecreto([...textos, ...registro], SECRETO_HMAC);
+  });
+});
+
+// 🔴 Falla con (revisión de Fable): la lectura dada por prefijo, que sólo se ve bajo la carpeta de una máquina; un secreto
+// puesto por error en otro campo de la llave de hoy, que llegaba a la pantalla; y un cuerpo vacío, que daba 500.
+test('A452 Buzon_LecturaPorPrefijo_CampoMalPuesto_CuerpoVacio — los bordes que marcó la revisión', { skip: SIN_BACKEND, timeout: 120000 }, async () => {
+  const espejo = tmp('a452-espejo-');
+  fs.mkdirSync(path.join(espejo, 'maq-a-11111111'));
+  const nube = await nubeFalsa((m, ruta) => (m === 'GET' && ruta.startsWith('/buzon-acme/maq-a-11111111/') ? [404, 'NoSuchKey'] : [403, 'AccessDenied']));
+  const malPuesto = `sig=${FIRMA_SAS}`;
+  await conBuzon({ nube, espejo, llaveDeHoy: { cuenta: malPuesto, contenedor: 'corridas', sas: 'sig=vieja', vence: '2026-11-01' } }, async ({ ado, entrar, token, escribir, vista, proponer, textos }) => {
+    const v = await vista();
+    assert.strictEqual(v.cuenta, null, 'un valor sin la forma de su campo no se muestra');
+    const no = await proponer(LLAVE_GCS);
+    assert.strictEqual(no.ok, false, JSON.stringify(no));
+    assert.match(no.message, /puede leer objetos/, 'la lectura bajo la carpeta de una máquina');
+    assert.ok(nube.pedidos.some((x) => x.ruta.startsWith('/buzon-acme/maq-a-11111111/')), 'se probó bajo la carpeta de la máquina');
+    assert.strictEqual(ado.st.pedidos.length, 0);
+    const lead = await entrar(LEAD); const tok = await token(lead);
+    for (const ruta of ['/api/config/buzon/revisar', '/api/config/buzon/proponer']) {
+      const r = await escribir(ruta, lead, tok, 'null');
+      assert.strictEqual(r.status, 200, `${ruta} con un cuerpo vacío: ${r.texto}`);
+      assert.strictEqual(r.json.ok, false);
+    }
+    sinSecreto(textos, FIRMA_SAS);
+  });
+});

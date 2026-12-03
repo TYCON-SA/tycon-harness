@@ -463,7 +463,16 @@ function leerConfig(requiere = ['cuenta', 'contenedor', 'sas', 'vence'], ruta = 
   }
   let cfg;
   try { cfg = JSON.parse(texto); } catch (_) { return { estado: 'config_ilegible', motivo: `${ruta} no es JSON válido` }; }
-  if (!cfg || typeof cfg !== 'object') return { estado: 'config_ilegible', motivo: `${ruta} no es un objeto` };
+  return validarLlaveLeida(cfg, requiere, ruta);
+}
+
+/**
+ * La validación de una llave ya leída (el objeto de corridas-buzon.json): `{ cfg, ruta }` o `{ estado, motivo }`, con los
+ * mismos motivos que `leerConfig`. `ruta` sólo nombra de dónde viene en los motivos. La usa también el sitio, que recibe
+ * la llave de un formulario y no de un archivo.
+ */
+function validarLlaveLeida(cfg, requiere = ['cuenta', 'contenedor', 'sas', 'vence'], ruta = 'corridas-buzon.json') {
+  if (!cfg || typeof cfg !== 'object' || Array.isArray(cfg)) return { estado: 'config_ilegible', motivo: `${ruta} no es un objeto` };
   // una llave de otro proveedor la valida su conector (integrations/<n>/, kind mailbox): `requiere` son campos de Azure.
   // Ningún motivo repite el valor de `provider`: el secreto podría estar mal puesto ahí
   if (cfg.provider !== undefined && cfg.provider !== 'azure-blob') {
@@ -1763,7 +1772,7 @@ async function chequearSoloCrear(opts = {}) {
   return fin(1, 'no_medido', `no medido: ningún blob confirmado de esta máquina tiene todavía su archivo local con el mismo sha256 (${candidatos.length} anotado(s)): no se manda nada distinto de lo confirmado`);
 }
 
-module.exports = { sinCredencialesEnDirecciones, placeFactsForMailbox, startupLineFact, holdForMailbox, FORMA_DESHECHA, FORMA_MOMENTO, subir, prepararSinCerrar, chequearSoloCrear, motivoDeLaboratorio, MARCAS_DE_CI, respuestaDelBuzon, versionDe, msDeVersion, FORMA_VERSION, nombreDeMaquina, nombreBaseDeMaquina, carpetaDeMaquina, leerCodigoDeMaquina, rutaCodigoDeMaquina, correoDeGitGlobal, huellaDeCorridas, FORMA_CODIGO, normalizarNombreDeMaquina, leerConfig, integracionBuzon, negativaDeLaLlave, negativaDeLaLlaveDe, proveedorDeLaLlave, almacenDeBajadaDeLaLlave, rutaConfig, urlBase, FORMA_MAQUINA, FORMA_ARCHIVO, FORMA_REGISTRO, formaRegistro, FORMA_INSTINTO, FORMA_JORNADA, REGISTROS, prepararRegistros, usosParaElBuzon, X_MS_VERSION };
+module.exports = { validarLlaveLeida, sinCredencialesEnDirecciones, placeFactsForMailbox, startupLineFact, holdForMailbox, FORMA_DESHECHA, FORMA_MOMENTO, subir, prepararSinCerrar, chequearSoloCrear, motivoDeLaboratorio, MARCAS_DE_CI, respuestaDelBuzon, versionDe, msDeVersion, FORMA_VERSION, nombreDeMaquina, nombreBaseDeMaquina, carpetaDeMaquina, leerCodigoDeMaquina, rutaCodigoDeMaquina, correoDeGitGlobal, huellaDeCorridas, FORMA_CODIGO, normalizarNombreDeMaquina, leerConfig, integracionBuzon, negativaDeLaLlave, negativaDeLaLlaveDe, proveedorDeLaLlave, almacenDeBajadaDeLaLlave, rutaConfig, urlBase, FORMA_MAQUINA, FORMA_ARCHIVO, FORMA_REGISTRO, formaRegistro, FORMA_INSTINTO, FORMA_JORNADA, REGISTROS, prepararRegistros, usosParaElBuzon, X_MS_VERSION };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

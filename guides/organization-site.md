@@ -730,6 +730,20 @@ Las secciones, en el orden de la pantalla:
   Queda en `operations.json`, en el repo de operaciones. Lo revisa quien mantiene.
 - **A quién le llegan los avisos y las tareas**: a quién se asigna lo que la noche encuentra (una dependencia vieja,
   un hallazgo del vigilante). Queda en `operations.json`, en el repo de operaciones. Lo revisa quien mantiene.
+- **El depósito de las ejecuciones**: la llave con que las máquinas suben sus ejecuciones al depósito (el buzón de las
+  máquinas). **Es la única llave que el
+  sitio pide**; las demás credenciales nunca pasan por Configuración. Con **Cargar una llave nueva** elegís dónde está el
+  depósito y pegás la llave: en Cloud Storage, el bucket y el id y el secreto de la clave HMAC; en Azure, la cuenta, el
+  contenedor y la SAS de sólo crear. Cada una lleva su fecha de rotación. **Revisar** mira la forma y muestra cómo queda
+  el archivo, con el secreto tapado. **Probar la llave y proponerla** la prueba contra la nube, con la misma prueba de la
+  subida: listar, leer y borrar tienen que dar «sin permiso». Si la llave puede leer, listar o borrar, la rechaza y dice
+  por qué. Si la nube no contesta, dice «no se pudo probar la llave» y no propone nada. Sólo una llave que únicamente crea
+  abre el pull request al perfil del equipo, en `scripts/metrics/corridas-buzon.json`, con la fecha del cambio. El
+  secreto va en ese archivo y en ningún otro lado: la pantalla, las respuestas, el cuerpo del pull request y los
+  registros del sitio lo muestran tapado, y no se vuelve a ver. Crear la llave en la nube sigue fuera del sitio
+  (`guides/integrations/gcs-mailbox.md`). La prueba no ve si la llave puede crear (lo confirma la primera subida de una
+  máquina) ni, en Azure, si la política guardada deja pisar un archivo que ya está (lo mira
+  `node scripts/metrics/upload-runs.js --check-create-only` desde una máquina). Lo revisa quien mantiene el arnés.
 
 ![Personas y máquinas: una máquina por confirmar y las confirmadas](sitio-de-la-organizacion/capturas/configuracion-confirmar-maquina.png)
 
