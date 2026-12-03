@@ -202,15 +202,16 @@ test('T4 OpsData_CopiesAndRetargets: trae los datos y la configuración de la li
   assert.strictEqual(guard.status, 0, guard.stderr);
 });
 
-test('OpsData_CopiaViejaDelModelo_SigueGuardandoYAvisa: sin credentialInEnv, la credencial queda en el árbol como antes y se avisa', () => {
+test('OpsData_CopiaViejaDelModelo_FrenaYDiceQueActualizar: sin credentialInEnv, rojo antes de tocar nada, que nombra el pipeline y no graba la credencial (A395)', () => {
   const w = agent({ 'operations.json': '{"version":1,"owners":{"default":"lider@acme.example"}}\n' });
-  const r = runOpsData(w, { copiaVieja: true });
-  assert.strictEqual(r.code, 0, r.out);
-  assert.match(r.out, /##vso\[task\.logissue type=warning\]Esta copia del modelo es vieja[^\n]*credentialInEnv: true/, 'avisa que hay que actualizar la copia');
-  const conf = fs.readFileSync(path.join(w.s, '.git', 'config'), 'utf8');
-  assert.match(conf, /extraheader = AUTHORIZATION: bearer token-de-prueba/, 'sus pasos encuentran la credencial donde la esperan');
-  assert.ok(conf.includes(`[http "${w.opsRemote}"]`), 'sólo hacia el repo de operaciones');
-  // y un modelo al día no la graba ni avisa
+  const head = git(w.s, ['rev-parse', 'HEAD']);
+  const r = runOpsData(w, { copiaVieja: true, BUILD_DEFINITIONNAME: 'stage-metrics' });
+  assert.strictEqual(r.code, 1, 'una copia vieja frena: sus pasos esperan la credencial grabada y ya no la tienen');
+  assert.match(r.out, /##vso\[task\.logissue type=error\]Esta copia del modelo es vieja \(el pipeline «stage-metrics»[^\n]*credentialInEnv: true[^\n]*reemplazá el archivo entero[^\n]*pipelines\/operations\//, 'nombra el pipeline y pide reemplazar el archivo entero');
+  assert.strictEqual(git(w.s, ['rev-parse', 'HEAD']), head, 'frena antes de tocar nada: sin commit de los datos');
+  assert.strictEqual(git(w.s, ['remote', 'get-url', 'origin']), 'https://example.com/acme/harness.git', 'ni apuntar origin a operaciones');
+  assert.doesNotMatch(fs.readFileSync(path.join(w.s, '.git', 'config'), 'utf8'), /extraheader|token-de-prueba/i, 'no la graba en el árbol');
+  // y un modelo al día no frena ni avisa
   const w2 = agent({ 'operations.json': '{"version":1,"owners":{"default":"lider@acme.example"}}\n' });
   const r2 = runOpsData(w2);
   assert.strictEqual(r2.code, 0, r2.out);
