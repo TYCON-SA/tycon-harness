@@ -3164,6 +3164,11 @@
     },
     {
       "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/story-checks-real-service.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/story-checks-companions.test.js",
       "requiere": [
         "agent-skills"
