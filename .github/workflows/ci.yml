@@ -96,6 +96,9 @@ jobs:
           # en un pedido, el banco de la base corre sólo si el pedido cambia un gancho, su biblioteca o un caso del
           # banco: lo decide el public-ci.sh de la base, que necesita saber el evento (fila 281)
           TYCON_PUBLIC_CI_EVENT: ${{ github.event_name }}
+          # un pedido de una copia ajena del repo (un fork): las constancias que trae no firman nada (run-base-controls.sh):
+          # se escribieron en la máquina de otra persona. La firma del dueño va por una rama del repo
+          TYCON_FROM_FORK: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository }}
         run: |
           # en un pedido BASE_REF es «main»; en la cola es «refs/heads/main»: se le saca el prefijo
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then

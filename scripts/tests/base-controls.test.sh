@@ -1162,6 +1162,28 @@ is "T24 el inventario real: las carpetas primero, los jsonl viejos después" '["
   "$(node -e 'console.log(JSON.stringify(JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")).approvals))' "${ROOT}/scripts/ci/controls-from-base.json")"
 grep -qF '".github/control-changes/**"' "${ROOT}/scripts/publishing/allowlist.json" && ok "T24 la carpeta de firmas del público se publica" || no "T24 allowlist.json no publica .github/control-changes/**"
 
+# A429 BaseControls_CopiaAjena_LaConstanciaDelPedidoNoCuenta: en un pedido que viene de una copia ajena del repo (un fork),
+# la constancia que trae el propio pedido se escribió en la máquina de otra persona, con su freno o sin ninguno: no firma
+# nada, aunque su hash y sus blobs cuadren. La firma del dueño va por una rama del repo. Lo que ya estaba en la base sí vale.
+# 🔴 Falla con: una revisión que acepta la constancia que trae un pedido de una copia ajena, que no lo dice, o que pone rojo
+#    un pedido de una copia ajena que no trae constancias ni afloja nada.
+AJENA='el pedido viene de una copia ajena del repo y trae constancias nuevas'
+R="${T}/ta429"; carpeta_base "${R}"; H="$(hash_de "${ENTRIES}")"
+mkdir -p "${R}/${CARPETA}"; firma "${ENTRIES}" > "${R}/${CARPETA}${H}.json"; commit "${R}" "constancia escrita en otra máquina"
+TYCON_FROM_FORK=true run "${R}" "${T}/ta429-ajena.out"
+is "A429 una copia ajena con su propia constancia: rojo" "1" "${RC}"
+has "A429 …y dice por qué no cuenta" "${T}/ta429-ajena.out" "${AJENA}"
+lacks "A429 …sin darla por aprobada" "${T}/ta429-ajena.out" "cambio de control aprobado"
+run "${R}" "${T}/ta429-propia.out"
+is "A429 la misma constancia en una rama del repo: verde (como siempre)" "0" "${RC}"
+TYCON_FROM_FORK=false run "${R}" "${T}/ta429-false.out"
+is "A429 con la marca en false, como una rama del repo" "0" "${RC}"
+# una copia ajena sin constancias y sin aflojar nada pasa como cualquiera
+R="${T}/ta429b"; make_base "${R}"; pr "${R}"; printf 'nada\n' > "${R}/docs/permitido.txt"; commit "${R}" "un cambio que no toca controles"
+TYCON_FROM_FORK=true run "${R}" "${T}/ta429-limpio.out"
+is "A429 una copia ajena sin constancias ni controles: verde" "0" "${RC}"
+lacks "A429 …sin el motivo de la copia ajena" "${T}/ta429-limpio.out" "${AJENA}"
+
 # T53 BaseControls_Run_AceptaLaLineaDelegada @story-8.116 @ac-55 · T36 (8.139): la línea delegada vale sólo si ya está en
 # la base; una nueva es rojo, salvo la refirma que el clasificador de la base comprueba
 # 🔴 Falla con: una revisión que acepta una línea delegada nueva, o que no acepta la que ya estaba en la base.
