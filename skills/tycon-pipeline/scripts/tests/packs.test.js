@@ -456,14 +456,15 @@ test('Pack_Descubrimiento_VariableYDefault', (t) => {
   assert.equal(conVariable.status, 0, conVariable.stderr);
   assert.deepEqual(conVariable.json.packs.map((p) => p.nombre), ['prueba']);
   assert.equal(conVariable.json.packs_dir, packsDir);
-  // sin la variable: packs/ del árbol, donde viven los del equipo (la copia pública no trae ninguno: llegan con el perfil)
+  // sin la variable: packs/ del árbol, donde viven los del equipo (la copia pública trae sólo los del núcleo: los del
+  // equipo llegan con el perfil)
   const sinVariable = advisors(d, ['src/A.cs']);
   assert.equal(sinVariable.status, 0, sinVariable.stderr);
   assert.equal(sinVariable.json.packs_dir, PACKS_REALES);
   const delArbol = fs.existsSync(PACKS_REALES) ? fs.readdirSync(PACKS_REALES).filter((p) => fs.existsSync(path.join(PACKS_REALES, p, 'pack.json'))).sort() : [];
   assert.deepEqual(ordenado(sinVariable.json.packs.map((p) => p.nombre)), delArbol);
-  if (SKIP_PUBLIC) assert.deepEqual(delArbol, [], 'el núcleo no trae paquetes');
-  else assert.ok(['bizuit', 'clients', 'nextjs-postgres'].every((p) => delArbol.includes(p)), `los del equipo: ${delArbol.join(', ')}`);
+  if (SKIP_PUBLIC) assert.deepEqual(delArbol, DEL_NUCLEO, 'el núcleo trae sólo los suyos');
+  else assert.ok([...DEL_NUCLEO, 'bizuit', 'clients', 'nextjs-postgres'].every((p) => delArbol.includes(p)), `los del núcleo y los del equipo: ${delArbol.join(', ')}`);
   if (SKIP_PUBLIC) t.diagnostic(`NO MEDIDO: que los paquetes del equipo se descubren por defecto (${SKIP_PUBLIC}); se mide en el repo del equipo`);
 });
 
@@ -626,6 +627,10 @@ test('Advisors_SalidaIncluyePaquetesCargados', () => {
 // pública no trae ningún paquete (llegan con el perfil del equipo); el repo del equipo los suma leyéndolos de
 // sus manifiestos — sacar o sumar uno allá no toca esta suite)
 const LOS_DE_PAQUETE = packReviewers(PACKS_REALES);
+// los paquetes que trae el núcleo, apagados hasta que la organización los prende (A478: el de Go); los del equipo llegan
+// con su perfil
+const DEL_NUCLEO = ['go'];
+const REVISORES_DEL_NUCLEO = ['go-reviewer'];
 function archivosDelNucleo() {
   const skill = path.resolve(SCRIPTS, '..');
   const out = [PIPELINE, path.join(skill, 'SKILL.md')];
@@ -653,7 +658,7 @@ test('Nucleo_SinNombresDePaquetes', (t) => {
   // lo que sí se mide: cada revisor que un manifiesto declara tiene su definición —en la carpeta de agentes de su paquete
   // (clave `agents`) o en la de la raíz—, y ninguno vive a la vez en agents/ del núcleo
   if (SKIP_PUBLIC) {
-    assert.deepEqual(LOS_DE_PAQUETE, [], 'el núcleo no trae paquetes');
+    assert.deepEqual(LOS_DE_PAQUETE, REVISORES_DEL_NUCLEO, 'el núcleo trae sólo los revisores de sus paquetes');
     t.diagnostic(`NO MEDIDO: que el núcleo no nombre a los revisores de los paquetes del equipo ni que sus manifiestos los declaren (${SKIP_PUBLIC}); se mide en el repo del equipo`);
     return;
   }

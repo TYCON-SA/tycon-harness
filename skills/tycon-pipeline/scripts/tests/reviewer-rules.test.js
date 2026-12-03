@@ -324,6 +324,10 @@ test('T8 Agentes_OmitClaudeMd_Decidido — 25 del núcleo con el campo (más los
   // del equipo es un rojo. (Sin sus nombres escritos: al que no viaja se lo reconoce porque le falta su
   // definición.)
   const deClientes = clientPackReviewers();
+  // los revisores de los paquetes que trae el núcleo (A478: el de Go), leídos de su manifiesto: viajan en las dos copias
+  const delNucleoEnPaquetes = ['go'].flatMap((p) => {
+    try { return (JSON.parse(fs.readFileSync(path.join(PACKS, p, 'pack.json'), 'utf8')).reviewers || []).map((r) => r.agent); } catch (_) { return []; }
+  });
   const CON_BASH = [
     'tycon-feature-wiring-checker', 'tycon-plugin-dotnet-conventions', 'tycon-sibling-pattern-reviewer',
     'tycon-signed-scope-audit', 'tycon-silent-failure-hunter',
@@ -332,12 +336,12 @@ test('T8 Agentes_OmitClaudeMd_Decidido — 25 del núcleo con el campo (más los
   if (SKIP_PUBLIC) {
     t.diagnostic(`NO MEDIDO: los revisores del paquete de clientes (${SKIP_PUBLIC}) — no están entre las definiciones ni entre los que tienen Bash${noViajan.length ? ` (${noViajan.join(' y ')})` : ''}; se miden en el repo del equipo`);
   }
-  assert.equal(defs.length, DEL_NUCLEO + deClientes.length, `hay ${DEL_NUCLEO + deClientes.length} definiciones (${DEL_NUCLEO} del núcleo y del paquete del stack + ${deClientes.length} del paquete de clientes)`);
+  assert.equal(defs.length, DEL_NUCLEO + delNucleoEnPaquetes.length + deClientes.length, `hay ${DEL_NUCLEO + delNucleoEnPaquetes.length + deClientes.length} definiciones (${DEL_NUCLEO} del núcleo y del paquete del stack + ${delNucleoEnPaquetes.length} de los paquetes del núcleo + ${deClientes.length} del paquete de clientes)`);
   const con = defs.filter((d) => d.fm.omitClaudeMd === 'true').map((d) => d.fm.name);
   const sin = defs.filter((d) => d.fm.omitClaudeMd !== 'true').map((d) => d.fm.name).sort();
   assert.deepEqual(sin, EXCEPTUADOS,
     `sólo los exceptuados van sin omitClaudeMd; sin decidir: ${sin.filter((n) => !EXCEPTUADOS.includes(n)).join(', ')}`);
-  assert.equal(con.length, DEL_NUCLEO - EXCEPTUADOS.length + deClientes.length);
+  assert.equal(con.length, DEL_NUCLEO - EXCEPTUADOS.length + delNucleoEnPaquetes.length + deClientes.length);
   const conBash = defs.filter((d) => d.fm.omitClaudeMd === 'true' && /\bBash\b/.test(d.fm.tools || ''));
   assert.deepEqual(conBash.map((d) => d.fm.name).sort(), CON_BASH.filter((n) => !noViajan.includes(n)));
   for (const d of conBash) {

@@ -110,7 +110,7 @@ corren con él.
 El arnés anda sin Azure DevOps, sin herramienta de horas y sin engram: todo eso nace apagado y nada lo pide. Tres pasos te dejan
 como a un dev del equipo:
 
-**1. Los paquetes vienen con el perfil de tu equipo.** El núcleo no trae paquetes: los revisores, skills, guías y
+**1. Los paquetes vienen con el perfil de tu equipo.** El núcleo trae uno solo, apagado, el de Go (`packs/go/`); los revisores, skills, guías y
 plantillas de un stack (por ejemplo, el de .NET + React/Next.js sobre BIZUIT) viven en el repo del perfil de cada
 equipo y llegan con su capa (`guides/maintaining/installation-mechanism.md`, «La capa del equipo sobre la versión bajada»). Los
 activa la organización con `packs.default` en ese perfil (o en la pestaña Configuración del sitio, sección Paquetes);

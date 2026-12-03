@@ -70,7 +70,7 @@ COPY scripts/hooks/ scripts/hooks/
 COPY scripts/setup/hooks-list.json scripts/setup/
 COPY guide[s]/ guides/
 # los revisores del núcleo y los paquetes de revisores del árbol: la pestaña Configuración dice cuáles conoce esta
-# versión y qué paquetes hay instalados. El público no trae paquetes (llegan con la capa del equipo); con el comodín la
+# versión y qué paquetes hay instalados. El público trae sólo los del núcleo (los del equipo llegan con su capa); con el comodín la
 # imagen se arma igual sin la carpeta
 COPY agents* agents/
 COPY packs* packs/
