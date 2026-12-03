@@ -1929,8 +1929,9 @@ test('A457 Mantenimiento_TareasDeUnPaquete_ElNumeroSeVeSinDesplegar — el resum
 
 // A458 Mantenimiento_PaqueteQueLaNocheNoVioMas_SusTareasEsperanSuCierre
 // 🔴 Falla con: un paquete que la noche ya no vio en ningún repo (sin `repos:` y con `noches_sin_aparecer`) con sus
-//    tareas vigentes y contado como vulnerabilidad abierta. Una ficha vieja sin `repos:` y sin esa cuenta no cambia.
-test('A458 Mantenimiento_PaqueteQueLaNocheNoVioMas_SusTareasEsperanSuCierre — sus tareas van a «esperan su cierre» y no se cuenta', { timeout: 60000 }, async () => {
+//    tareas vigentes; o que sale de la cuenta abierta antes de que la noche la dé por resuelta (una noche medida mal no
+//    la cierra); o que se cuenta como «sin tarea». Una ficha vieja sin `repos:` y sin esa cuenta no cambia.
+test('A458 Mantenimiento_PaqueteQueLaNocheNoVioMas_SusTareasEsperanSuCierre — sus tareas van a «esperan su cierre» y sigue en la cuenta', { timeout: 60000 }, async () => {
   const extra = {
     'inbox/dependencies/pending/dep-fuera.yaml': 'id: dep-fuera\ndetectado: 2026-10-03\nveredicto: pendiente\npaquete: pkg-fuera\nseveridad: high\nnoches: 1\nnoches_sin_aparecer: 1\nnoche_contada: 2026-12-03\npedidos:\n  - Producto Y: 5267\n  - Producto Z: 5268\n',
     'inbox/dependencies/pending/dep-apagada.yaml': 'id: dep-apagada\ndetectado: 2026-10-05\nveredicto: pendiente\npaquete: pkg-apagada\nseveridad: high\nnoches: 2\nnoches_sin_aparecer: 1\nbloqueada_por: "repo apagado: A/x"\npedidos:\n  - Producto V: 5400\n',
@@ -1943,8 +1944,8 @@ test('A458 Mantenimiento_PaqueteQueLaNocheNoVioMas_SusTareasEsperanSuCierre — 
     assert.deepStrictEqual(v.find((x) => x.id === 'dep-vieja-sin-repos').tareas.map((t) => t.vigente), [true], 'sin la cuenta de la noche, como antes: vigente');
     assert.deepStrictEqual(v.find((x) => x.id === 'dep-apagada').tareas.map((t) => t.vigente), [true], 'con un repo apagado la cuenta no se midió: vigente');
     const p = (await h.pedir('/mantenimiento', { cookie: lead })).texto;
-    // dep-uno (de FICHAS), dep-vieja-sin-repos y dep-apagada; dep-fuera ya no es una vulnerabilidad abierta
-    assert.match(p, /Vulnerabilidades de paquetes, al momento: 3 \(0 críticas, 3 altas\)\. Cada equipo ya tiene su tarea\./);
+    // las cuatro siguen en la cuenta hasta que la noche las resuelva, y dep-fuera no cuenta como «sin tarea»
+    assert.match(p, /Vulnerabilidades de paquetes, al momento: 4 \(0 críticas, 4 altas\)\. Cada equipo ya tiene su tarea\./);
     const fila = (/<li class="m-vuln">(?:(?!<li class="m-vuln">)[\s\S])*?pkg-fuera[\s\S]*?<\/details><\/span><\/li>/.exec(p) || [''])[0];
     assert.match(fila, /en 0 repos/);
     assert.match(fila, /Estas esperan su cierre: el paquete ya no está en sus proyectos\.[\s\S]*Tarea 5267 \(Producto Y\)[\s\S]*Tarea 5268 \(Producto Z\)/);

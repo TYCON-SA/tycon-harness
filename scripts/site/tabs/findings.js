@@ -982,13 +982,15 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       return `<li class="m-vuln">${sev ? `<span class="m-sev sev-${sev}">${esc(T(idioma, `mant.vuln.${sev}`))}</span> ` : ''}<b>${esc(v.paquete)}</b> <span class="m-meta">${esc(meta.join(' · '))}</span> <span class="m-tarea">${tareas}</span></li>`;
     };
     const vs = m.marcha.vulnerabilidades;
-    // La que la noche ya no ve en ningún repo (todas sus tareas esperan su cierre) sigue en la lista, pero no se
-    // cuenta como vulnerabilidad abierta
-    const abiertas = vs.filter((v) => !(v.repos === 0 && v.tareas.length && v.tareas.every((t) => t.vigente === false)));
+    // La que la noche ya no ve en ningún repo (todas sus tareas esperan su cierre) sigue contada como abierta hasta
+    // que la noche la da por resuelta, a las N noches seguidas: una noche medida mal no la cierra antes de tiempo. No
+    // cuenta como «sin tarea»: sus tareas están, esperando su cierre
+    const porCerrar = (v) => v.repos === 0 && v.tareas.length > 0 && v.tareas.every((t) => t.vigente === false);
+    const abiertas = vs;
     const masVieja = abiertas.map((v) => v.desde).filter(Boolean).sort()[0];
     // el encabezado no dice que todas tienen tarea si alguna no la tiene: cuenta las que faltan, también las que sólo
-    // tienen tareas que esperan su cierre (ninguna en los proyectos donde vive hoy)
-    const sinTarea = abiertas.filter((v) => !v.tareas.some((t) => t.vigente !== false)).length;
+    // tienen tareas que esperan su cierre en proyectos donde ya no está (y sigue en otros)
+    const sinTarea = abiertas.filter((v) => !porCerrar(v) && !v.tareas.some((t) => t.vigente !== false)).length;
     const vulns = vs.length
       ? `<details class="m-vulns"><summary>${esc(T(idioma, 'mant.vuln.resumen', { n: abiertas.length, c: abiertas.filter((v) => v.severidad === 'critical').length, a: abiertas.filter((v) => v.severidad === 'high').length, dia: dia(masVieja),
         tareas: sinTarea ? T(idioma, 'mant.vuln.sinTareaCuenta', { k: sinTarea }) : T(idioma, 'mant.vuln.todasConTarea') }))}</summary><ul class="m-lista">${vs.map(vuln).join('')}</ul></details>`
