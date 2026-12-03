@@ -3954,6 +3954,12 @@
       "requiere": []
     },
     {
+      "__nota": "la consola Bash de la herramienta en Windows con `\\builtin shopt` se reconoce, un rechazo dice cuál de los seis requisitos de la cadena falló, y la ventana que se abrió y se cerró sin arrancar su comando no dice «no pude abrir la ventana». En proceso; milisegundos.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-window-windows-console.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "los carteles que piden una firma sobre un archivo: las dos formas (ventana y terminal) de una sola fuente, ningún comando de firma escrito a mano, cada forma destraba su freno en el laboratorio, los subcomandos nombrados existen, y el banco clasifica cómo frena cada cartel. Corre los guiones con la HOME aislada; unos segundos.",
       "raiz": "arnes",
       "ruta": "tests/notice-commands.test.js",

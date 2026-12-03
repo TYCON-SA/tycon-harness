@@ -421,7 +421,7 @@ function cli(argv) {
       if (process.env[rw.MARCA_VENTANA] !== '1') {
         console.error('🪟 Abro una ventana nueva para la firma: seguí ahí.');
         const v = rw.abrirVentana({ script: __filename, args: argv, titulo: 'Firma del dueño' });
-        if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 confirm-designation: ${v.estado === 'vencida' ? 'la ventana venció sin firmar' : `no pude abrir la ventana (${v.motivo})`}: no se confirmó nada.`); return 1; }
+        if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 confirm-designation: ${v.estado === 'vencida' ? 'la ventana venció sin firmar' : rw.porQueNoFirmoLaVentana(v)}: no se confirmó nada.`); return 1; }
         return v.codigo === 0 ? 0 : (v.codigo || 1);
       }
       rw.dentroDeLaVentana();
