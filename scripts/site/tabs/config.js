@@ -112,11 +112,21 @@ function herramientasDeHoras() {
   });
   return { horas, problemas: l.problems.map((b) => M('config.horasManifiestoRoto', { nombre: b.name, motivo: b.reasons.join('; ') })) };
 }
-/** Los conectores de plataforma que trae el árbol del sitio (`kind: platform`): `[{ name, label }]`; ninguno si no se leen. */
+// Qué operación tiene que declarar un conector para atender cada área de integrations.platform: la del equipo abre los
+// pedidos de cambio, la de los pedidos de trabajo los crea y la de la cola la lee. Así ClickUp, que sólo hace tarjetas,
+// se ofrece sólo para los pedidos de trabajo, y GitLab, cuya cola el arnés no lee, no se ofrece para la cola (A432).
+const AREA_PIDE = [['default', 'change-request.open'], ['workItems', 'work-item.create'], ['queue', 'queue.read']];
+/**
+ * Los conectores de plataforma que trae el árbol del sitio (`kind: platform`): `[{ name, label, areas }]`, con las
+ * áreas que cada uno puede atender por las operaciones de su manifiesto; ninguno si no se leen.
+ */
 function conectoresDePlataforma() {
   try {
     const INT = require(path.join(TREE, 'scripts', 'lib', 'integrations.js'));
-    return INT.listManifests({ dir: path.join(TREE, 'integrations') }).manifests.filter((m) => m.kind === 'platform').map((m) => ({ name: m.name, label: m.label }));
+    return INT.listManifests({ dir: path.join(TREE, 'integrations') }).manifests.filter((m) => m.kind === 'platform').map((m) => {
+      const ops = Array.isArray(m.operations) ? m.operations : [];
+      return { name: m.name, label: m.label, areas: AREA_PIDE.filter(([, op]) => ops.includes(op)).map(([area]) => area) };
+    });
   } catch (_) { return []; }
 }
 /** Los paquetes legibles de las carpetas `packs/` del árbol y del clon del perfil (la capa del equipo trae los suyos). */

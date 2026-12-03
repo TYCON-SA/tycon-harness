@@ -2667,7 +2667,9 @@ ${trabajandoJs}
       render();
     };
     [['default', T('pantalla.plataformaDelEquipo'), T('pantalla.plataformaSinElegir')], ['workItems', T('pantalla.plataformaPedidosDeTrabajo'), T('pantalla.plataformaIgualQueLaDelEquipo')], ['queue', T('pantalla.plataformaLaCola'), T('pantalla.plataformaIgualQueLaDelEquipo')]].forEach(function (a) {
-      var ops = [['', a[2]]].concat(plataformas.map(function (x) { return [x.name, x.label]; }));
+      // sólo los conectores que pueden atender esta área (el servidor lo dice por las operaciones de cada manifiesto)
+      var aptas = plataformas.filter(function (x) { return !Array.isArray(x.areas) || x.areas.indexOf(a[0]) >= 0; });
+      var ops = [['', a[2]]].concat(aptas.map(function (x) { return [x.name, x.label]; }));
       if (pl[a[0]] && !ops.some(function (o) { return o[0] === pl[a[0]]; })) ops.push([pl[a[0]], T('pantalla.herramientaQueNoOfrece', { herramienta: pl[a[0]] })]);
       var c = corto(a[1], pl[a[0]], ops, function (v) { ponerArea(a[0], v); }, 'integrations.platform.' + a[0], pr);
       t.appendChild(renglon([queDe(a[1]), el('div', { class: 'sel', role: 'cell' }, c.sel)], c.mios));

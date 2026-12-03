@@ -5244,6 +5244,44 @@ test('Config_TimeTrackingSelector_SavesKey @story-7.40 @ac-10', async () => {
   assert.match(p.textoDe('integraciones'), /acme tiene el manifiesto roto/);
 });
 
+// ── la plataforma de cada área se elige entre los conectores que la pueden atender ──────────────────────────────────
+// El servidor manda cada conector de plataforma con las áreas que su manifiesto le permite, por sus operaciones: la del
+// equipo pide abrir pedidos de cambio, la de los pedidos de trabajo pide crearlos y la de la cola pide leerla. ClickUp
+// sólo hace tarjetas (A432): no se ofrece como plataforma del equipo ni de la cola. Y GitLab, cuya cola el arnés no lee,
+// tampoco se ofrece para la cola.
+// 🔴 Falla con: cada conector ofrecido en las tres áreas, sin mirar lo que declara.
+const PLATAFORMAS = [
+  { name: 'github', label: 'GitHub', areas: ['default', 'workItems', 'queue'] },
+  { name: 'clickup', label: 'ClickUp', areas: ['workItems'] },
+  { name: 'gitlab', label: 'GitLab', areas: ['default', 'workItems'] },
+];
+test('Config_PlatformAreas_OfferOnlyWhatTheConnectorDoes @A432', async () => {
+  // el servidor: las áreas salen de las operaciones de cada manifiesto del árbol
+  await conEquipo({}, async ({ seccion }) => {
+    const pl = (await seccion('integraciones')).extras.plataformas;
+    const areas = Object.fromEntries(pl.map((x) => [x.name, x.areas]));
+    assert.deepStrictEqual(areas.github, ['default', 'workItems', 'queue']);
+    assert.deepStrictEqual(areas['azure-devops'], ['default', 'workItems', 'queue']);
+    assert.deepStrictEqual(areas.gitlab, ['default', 'workItems'], 'el arnés no lee la cola de GitLab');
+    assert.deepStrictEqual(areas.clickup, ['workItems'], 'ClickUp sólo para las tarjetas');
+  });
+  // la pantalla: cada área ofrece sólo los que la pueden atender
+  const p = await compacta({ ...secInteg(INTEG), extras: { horas: HORAS, plataformas: PLATAFORMAS } });
+  const selDe = (area) => p.todo(p.sec('integraciones')).find((n) => n.tag === 'select' && n.attrs['data-path'] === `integrations.platform.${area}`);
+  const ofrece = (area) => selDe(area).hijos.map((o) => o.attrs.value).filter(Boolean);
+  assert.deepStrictEqual(ofrece('default'), ['github', 'gitlab']);
+  assert.deepStrictEqual(ofrece('workItems'), ['github', 'clickup', 'gitlab']);
+  assert.deepStrictEqual(ofrece('queue'), ['github']);
+  // elegir ClickUp para los pedidos de trabajo escribe integrations.platform.workItems
+  selDe('workItems').on.change({ target: { value: 'clickup' } });
+  assert.deepStrictEqual((await p.revisado()).integrations.platform, { workItems: 'clickup' });
+  // un perfil que ya tiene ClickUp en un área que no lo admite lo muestra dicho, sin borrarlo
+  const q = await compacta({ ...secInteg({ ...INTEG, platform: { queue: 'clickup' } }), extras: { horas: HORAS, plataformas: PLATAFORMAS } });
+  const cola = q.todo(q.sec('integraciones')).find((n) => n.tag === 'select' && n.attrs['data-path'] === 'integrations.platform.queue');
+  assert.strictEqual(cola.value, 'clickup');
+  assert.match(q.texto(cola), /clickup \(este sitio no la ofrece\)/);
+});
+
 test('Config_TimeTracking_RaisesRequiresAndDropsOldKey @story-7.40 @ac-10', { skip: SIN_BACKEND }, async () => {
   // la función: la capa sube a la versión que lee la clave nueva sólo cuando el pedido la cambia y la capa pide menos
   const antes = { integrations: { clockify: true } };

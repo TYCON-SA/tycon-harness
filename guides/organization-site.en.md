@@ -1014,6 +1014,12 @@ be, to copy it and open the request by hand.
   the server's secret variables (`pipelines/operations/README.md`). Saving the channels also raises the profile's
   `requires.harness` to the first version that reads them, with the rule in "When new data needs a newer harness",
   above.
+  The **platform** rows choose where each thing goes (`integrations.platform`): the team's, the work items' and the
+  queue's. Each one offers only the platforms that can serve it, by what their connector declares: GitHub and Azure
+  DevOps, all three; GitLab, the team and the work items (the harness does not read its queue); and **ClickUp, only
+  the work items**, because it holds the cards while the code stays on another platform. Choosing ClickUp there
+  writes `integrations.platform.workItems: "clickup"`; the token belongs to each person, on their machine. The guide:
+  `guides/integrations/clickup-platform.en.md`.
 - **Run conversations**: whether the site also downloads what was said in each run;
   with that, the Runs detail shows the files it touched. It lives in `operations.json`, in the operations repo. A
   maintainer reviews it.
