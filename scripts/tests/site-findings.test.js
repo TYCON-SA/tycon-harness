@@ -494,7 +494,7 @@ test('T66 Mantenimiento_Vulnerabilidades_Seguimiento — paquetes: severidad, re
     assert.match(p.texto, /Vulnerabilidades de paquetes, al momento: 2 \(0 críticas, 2 altas\)\. 1 todavía sin tarea\. La más vieja, desde el 09\/09\./);
     assert.match(bloque, /en 2 repos · desde 09\/09/);
     assert.match(bloque, /en 1 repo · desde 19\/10 · volvió el 22\/10/);
-    assert.match(bloque, /<summary>5 tareas<\/summary>/);
+    assert.match(bloque, /<summary>5 tareas · 5002, 5003, 5004, 5005, 5006<\/summary>/);
     assert.match(bloque, /Tarea 5002 \(Producto X\)<\/a> · asignada a Ana Pérez/);
     // la tarea que la noche leyó sin nadie dice «sin asignar»; la que no se midió (o con un correo), que no se sabe
     assert.match(bloque, /Tarea 5003 \(Producto Y\)<\/a> · sin asignar/);
@@ -1892,7 +1892,7 @@ test('A116-A119 Mantenimiento_NoRemiteALoQueNoEstaYConcuerda', { timeout: 60000 
   await conSitio({ extra: { 'inbox/dependencies/pending/dep-uno.yaml': ficha, 'scripts/nightly/dependencies/repos.json': repos } }, async ({ h, lead }) => {
     const texto = (await h.pedir('/mantenimiento', { cookie: lead })).texto;
     assert.doesNotMatch(texto, /1 tareas/);
-    assert.match(texto, /<summary>1 tarea<\/summary>/);
+    assert.match(texto, /<summary>1 tarea · 5003<\/summary>/);
     if (!/Historial de decisiones/.test(texto)) assert.doesNotMatch(texto, /historial de decisiones/i, 'no remite a un bloque que no está');
   });
 });
@@ -1908,5 +1908,87 @@ test('A289 Mantenimiento_PropuestaDeUnaPersona_DiceQueEsDeLaPersona — la que r
     assert.doesNotMatch(es, /analisis-de-una-persona/, 'la marca interna no se muestra');
     const en = cartaDe((await h.pedir('/mantenimiento', { cookie: `${lead}; sitio-idioma=en` })).texto, `ejecuciones/${EJ1.id}`);
     assert.match(en, /Recommended by a person&#39;s analysis: Archive\./);
+  });
+});
+
+// ── las cuatro fallas que vio el dueño en Mantenimiento (3/12, A457 a A460) ──────────────────────────────────────────
+
+// A457 Mantenimiento_TareasDeUnPaquete_ElNumeroSeVeSinDesplegar
+// 🔴 Falla con: un paquete de varias tareas cuya lista cerrada no deja ver ningún número: copiada como texto, la página
+//    trae renglones vacíos (el dueño la copió así el 3/12).
+test('A457 Mantenimiento_TareasDeUnPaquete_ElNumeroSeVeSinDesplegar — el resumen de la lista cerrada trae los números', { timeout: 60000 }, async () => {
+  const extra = { 'inbox/dependencies/pending/dep-uno.yaml': `${FICHAS['inbox/dependencies/pending/dep-uno.yaml']}  - Producto Y: 5003\n  - Producto Z: 5004\n` };
+  await conSitio({ extra }, async ({ h, lead }) => {
+    const p = (await h.pedir('/mantenimiento', { cookie: lead })).texto;
+    assert.match(p, /<details class="m-tareas"><summary>3 tareas · 5002, 5003, 5004<\/summary>/);
+    // con tareas que esperan su cierre, el resumen trae sólo las vigentes: las otras van aparte
+    const en = (await h.pedir('/mantenimiento', { cookie: `${lead}; sitio-idioma=en` })).texto;
+    assert.match(en, /<details class="m-tareas"><summary>3 work items · 5002, 5003, 5004<\/summary>/);
+  });
+});
+
+// A458 Mantenimiento_PaqueteQueLaNocheNoVioMas_SusTareasEsperanSuCierre
+// 🔴 Falla con: un paquete que la noche ya no vio en ningún repo (sin `repos:` y con `noches_sin_aparecer`) con sus
+//    tareas vigentes; o que sale de la cuenta abierta antes de que la noche la dé por resuelta (una noche medida mal no
+//    la cierra); o que se cuenta como «sin tarea». Una ficha vieja sin `repos:` y sin esa cuenta no cambia.
+test('A458 Mantenimiento_PaqueteQueLaNocheNoVioMas_SusTareasEsperanSuCierre — sus tareas van a «esperan su cierre» y sigue en la cuenta', { timeout: 60000 }, async () => {
+  const extra = {
+    'inbox/dependencies/pending/dep-fuera.yaml': 'id: dep-fuera\ndetectado: 2026-10-03\nveredicto: pendiente\npaquete: pkg-fuera\nseveridad: high\nnoches: 1\nnoches_sin_aparecer: 1\nnoche_contada: 2026-12-03\npedidos:\n  - Producto Y: 5267\n  - Producto Z: 5268\n',
+    'inbox/dependencies/pending/dep-apagada.yaml': 'id: dep-apagada\ndetectado: 2026-10-05\nveredicto: pendiente\npaquete: pkg-apagada\nseveridad: high\nnoches: 2\nnoches_sin_aparecer: 1\nbloqueada_por: "repo apagado: A/x"\npedidos:\n  - Producto V: 5400\n',
+    'inbox/dependencies/pending/dep-vieja-sin-repos.yaml': 'id: dep-vieja-sin-repos\ndetectado: 2026-10-04\nveredicto: pendiente\npaquete: pkg-vieja\nseveridad: high\nnoches: 4\npedidos:\n  - Producto W: 5300\n',
+  };
+  await conSitio({ extra }, async ({ h, lead, lista }) => {
+    const v = (await lista()).json.marcha.vulnerabilidades;
+    const fuera = v.find((x) => x.id === 'dep-fuera');
+    assert.deepStrictEqual(fuera.tareas.map((t) => [t.numero, t.vigente]), [['5267', false], ['5268', false]], 'la noche ya no la vio: sus tareas esperan su cierre');
+    assert.deepStrictEqual(v.find((x) => x.id === 'dep-vieja-sin-repos').tareas.map((t) => t.vigente), [true], 'sin la cuenta de la noche, como antes: vigente');
+    assert.deepStrictEqual(v.find((x) => x.id === 'dep-apagada').tareas.map((t) => t.vigente), [true], 'con un repo apagado la cuenta no se midió: vigente');
+    const p = (await h.pedir('/mantenimiento', { cookie: lead })).texto;
+    // las cuatro siguen en la cuenta hasta que la noche las resuelva, y dep-fuera no cuenta como «sin tarea»
+    assert.match(p, /Vulnerabilidades de paquetes, al momento: 4 \(0 críticas, 4 altas\)\. Cada equipo ya tiene su tarea\./);
+    const fila = (/<li class="m-vuln">(?:(?!<li class="m-vuln">)[\s\S])*?pkg-fuera[\s\S]*?<\/details><\/span><\/li>/.exec(p) || [''])[0];
+    assert.match(fila, /en 0 repos/);
+    assert.match(fila, /Estas esperan su cierre: el paquete ya no está en sus proyectos\.[\s\S]*Tarea 5267 \(Producto Y\)[\s\S]*Tarea 5268 \(Producto Z\)/);
+  });
+});
+
+// A459 Mantenimiento_ProduccionConTareaDelMismoPluginYRegla_LaNombra
+// 🔴 Falla con: una ficha de producción para decidir que no dice que ya hay una tarea por el mismo plugin y la misma
+//    regla del mismo producto; o que lo dice para otro plugin, otra regla u otro producto. La huella no se toca: siguen
+//    siendo dos fichas.
+test('A459 Mantenimiento_ProduccionConTareaDelMismoPluginYRegla_LaNombra — «mismo plugin y regla que la Tarea N», con su enlace', { timeout: 60000 }, async () => {
+  const vig = (id, extra) => `id: ${id}\nfuente: vigilante\ncausa: ${id}\nfecha: 2026-11-21\nproducto: acme\nregla: deriva\nplugin: mensajeria\nseveridad: alta\n${extra}`;
+  const extra = {
+    'inbox/watcher/promoted/vig-con-tarea.yaml': vig('vig-con-tarea', 'veredicto: util\nsenal:\n  errores: 8\n  estado_http: 500\npedido: 5792\n'),
+    'inbox/watcher/pending/vig-nueva.yaml': vig('vig-nueva', 'veredicto: pendiente\nsenal:\n  errores: 20\n  estado_http: 502\n'),
+    'inbox/watcher/pending/vig-otro-plugin.yaml': vig('vig-otro-plugin', 'veredicto: pendiente\nsenal:\n  errores: 3\n  estado_http: 502\n').replace('plugin: mensajeria', 'plugin: otro'),
+  };
+  await conSitio({ extra }, async ({ h, lead }) => {
+    const p = (await h.pedir('/mantenimiento', { cookie: lead })).texto;
+    assert.match(cartaDe(p, 'vigilante/vig-nueva'), /<p class="m-misma">Mismo plugin y regla que la <a href="https:\/\/dev\.azure\.com\/acme\/Ops%20Team\/_workitems\/edit\/5792"[^>]*>Tarea 5792<\/a>\.<\/p>/);
+    assert.doesNotMatch(cartaDe(p, 'vigilante/vig-otro-plugin'), /m-misma/, 'otro plugin: no es la misma');
+    const en = (await h.pedir('/mantenimiento', { cookie: `${lead}; sitio-idioma=en` })).texto;
+    assert.match(cartaDe(en, 'vigilante/vig-nueva'), /<p class="m-misma">Same plugin and rule as <a [^>]*>Work item 5792<\/a>\.<\/p>/);
+  });
+});
+
+// A460 Mantenimiento_TextosQueNoDicenNada_NoSeMuestran
+// 🔴 Falla con: «Cada uno tardó unos 0 s antes de fallar», o la sugerencia «mirá algo antes de decidir» en un paquete
+//    sin pull request (la carta ya dice que no tiene, y la razón del modelo lo repite).
+test('A460 Mantenimiento_TextosQueNoDicenNada_NoSeMuestran — sin «unos 0 s» y sin la sugerencia vacía de un paquete sin pull request', { timeout: 60000 }, async () => {
+  const rapido = VIG_SENAL.replace('id: vig-tres', 'id: vig-rapido').replace('{"duracion_ms":31000}', '{"duracion_ms":200}').replace('{"duracion_ms":33000}', '{"duracion_ms":300}');
+  const sinPr = DEP_AVISO.replace('id: dep-aviso', 'id: dep-sinpr').replace('pr: 7\npr_repo: acme/ops\n', '')
+    .replace('propuesta_razon: "Antes de aceptar, mirá si el sitio usa la representación del lado del servidor"', 'propuesta_razon: "no hay un pedido abierto para actualizar el paquete"');
+  const rechazo = sinPr.replace('id: dep-sinpr', 'id: dep-rechazo').replace('propuesta_accion: revisar', 'propuesta_accion: rechazar').replace('propuesta_razon: "no hay un pedido abierto para actualizar el paquete"', 'propuesta_razon: "Sólo la usan las pruebas"');
+  const extra = { 'inbox/watcher/pending/vig-rapido.yaml': rapido, 'inbox/watcher/pending/vig-tres.yaml': VIG_SENAL, 'inbox/dependencies/pending/dep-sinpr.yaml': sinPr, 'inbox/dependencies/pending/dep-rechazo.yaml': rechazo, ...EXTRA_AVISO };
+  await conSitio({ extra }, async ({ h, lead }) => {
+    const p = (await h.pedir('/mantenimiento', { cookie: lead })).texto;
+    assert.doesNotMatch(cartaDe(p, 'vigilante/vig-rapido'), /antes de fallar/, 'menos de un segundo: no se dice');
+    assert.match(cartaDe(p, 'vigilante/vig-tres'), /Cada uno tardó unos 32 s antes de fallar\./, 'con segundos, como siempre');
+    const sin = cartaDe(p, 'dependencias/dep-sinpr');
+    assert.ok(sin, 'la carta del paquete sin pull request');
+    assert.doesNotMatch(sin, /m-propuesta|no hay un pedido abierto/, 'sin pull request, «mirá algo» no dice nada');
+    assert.match(cartaDe(p, 'dependencias/dep-aviso'), /Sugerencia del modelo: mirá algo antes de decidir\./, 'con pull request, la sugerencia sigue');
+    assert.match(cartaDe(p, 'dependencias/dep-rechazo'), /Sugerencia del modelo: rechazalo\. <span lang="es">Sólo la usan las pruebas<\/span>/, 'sin pull request, rechazar es una decisión: se muestra');
   });
 });
