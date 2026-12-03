@@ -510,11 +510,14 @@ repo_nuevo "$R/C__K"
 story "$R/C__K" 3.1 backlog 'ado_work_item="86b0abc12"'
 story "$R/C__K" 3.2 backlog ado_work_item=4321
 story "$R/C__K" 3.3 backlog 'ado_work_item="no es un id"'
+# una palabra que alguien dejó en el campo no es un id: sigue «sin pedido» (revisión de Fable)
+story "$R/C__K" 3.4 backlog ado_work_item=pendiente
+story "$R/C__K" 3.5 backlog 'ado_work_item="TBD"'
 commit_en "$R/C__K" 2026-09-01T10:00:00Z inicial
 foto --scan "$R" --only-harness --out "$TMP/t20-out" >/dev/null 2>&1; RC=$?
-P="$(j "$TMP/t20-out/C__K.json" '["3.1","3.2","3.3"].map(i=>JSON.stringify(j.stories.find(s=>s.id===i).ado_work_item)).join("|")+"|"+j.alertas.filter(a=>a.tipo==="sin_work_item").map(a=>a.story).join()' 2>/dev/null)"
-[ "$RC" = 0 ] && [ "$P" = '"86b0abc12"|4321|null|3.3' ] && ok "T20 (A431) el id con letras es un pedido; el numérico sigue número; el que no es un id avisa" \
-  || mal "T20 (A431) esperado «\"86b0abc12\"|4321|null|3.3», hay «${P}» (exit $RC)"
+P="$(j "$TMP/t20-out/C__K.json" '["3.1","3.2","3.3","3.4","3.5"].map(i=>JSON.stringify(j.stories.find(s=>s.id===i).ado_work_item)).join("|")+"|"+j.alertas.filter(a=>a.tipo==="sin_work_item").map(a=>a.story).join()' 2>/dev/null)"
+[ "$RC" = 0 ] && [ "$P" = '"86b0abc12"|4321|null|null|null|3.3,3.4,3.5' ] && ok "T20 (A431) el id con letras es un pedido; el numérico sigue número; el que no es un id, una palabra o TBD avisan" \
+  || mal "T20 (A431) esperado «\"86b0abc12\"|4321|null|null|null|3.3,3.4,3.5», hay «${P}» (exit $RC)"
 
 echo
 if [ "$FALLOS" -gt 0 ]; then echo "FALLARON $FALLOS chequeo(s)"; exit 1; fi

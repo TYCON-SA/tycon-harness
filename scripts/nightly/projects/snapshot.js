@@ -34,8 +34,9 @@
  * de una story es su `ruta`.
  *   id · titulo · ruta (relativa al repo) · estado (crudo) · canonico (o null) ·
  *   grupo (backlog | en_curso | bloqueado | cerrado | sin_entrega | desconocido) · epica · sprint
- *   (entero o null) · prioridad · ado_work_item (entero, texto o null: un id con letras, de una plataforma que los
- *   usa, va como texto; `TBD`, vacío y lo que no es un id son null) · depends_on ·
+ *   (entero o null) · prioridad · ado_work_item (entero, texto o null: un id con letras y algún dígito, de una
+ *   plataforma que los usa, va como texto desde la A431; vacío, `TBD` con o sin comillas, una palabra sin dígitos y lo
+ *   que no es un id son null) · depends_on ·
  *   followup_of (listas de ids) · followup_reason · evidencia_de_cierre (true | false | null: null si
  *   el escaneo fue parcial o la clave no se pudo decidir) · dias_en_estado (entero o null: null si las
  *   transiciones no se midieron — nunca 0) · tandas_pendientes (`name` de las tandas del bloque
@@ -228,9 +229,14 @@ function tandasPendientes(fm) {
 
 const entero = (v) => (v != null && /^\d+$/.test(String(v).trim()) ? Number(String(v).trim()) : null);
 // El id del pedido de trabajo: un número sigue siendo un número; uno con letras (de una plataforma que los usa) que cumple la regla
-// común del id (work-item-field.js) va como texto; lo demás es null. Leído como entero, el de letras salía «sin pedido»
-// y avisaba sin_work_item (A431).
-const idDelPedido = (v) => (entero(v) !== null ? entero(v) : (v != null && WORK_ITEM.ID.test(String(v).trim()) ? String(v).trim() : null));
+// común del id (work-item-field.js) y tiene al menos un dígito va como texto; lo demás es null. El dígito separa un id
+// de una palabra que alguien dejó en el campo (`pendiente`, `TODO`, `none`, `"TBD"`): ésas siguen siendo «sin pedido»
+// y avisan. Leído como entero, el id con letras salía «sin pedido» y avisaba sin_work_item (A431).
+const idDelPedido = (v) => {
+  if (entero(v) !== null) return entero(v);
+  const t = v == null ? '' : String(v).trim();
+  return WORK_ITEM.ID.test(t) && /\d/.test(t) ? t : null;
+};
 const valorEpica = (v) => (v == null ? null : (/^\d+$/.test(v) ? Number(v) : v));
 
 // ── archivos del repo ────────────────────────────────────────────────────────────────────────
