@@ -298,6 +298,9 @@ function comoFicha(fuente, txt) {
       pedido: ultimo ? { id: ultimo.id, enlace: null } : null, pedido_de_la_noche: null, noches: entero(e.noches),
       pedidos, pedido_motivo: MOTIVOS_SIN_TAREA.includes(e.pedido_motivo) ? e.pedido_motivo : null,
       repos: fi.listas.repos.length,
+      // las noches seguidas que la noche ya no vio el paquete en ningún repo: con esa cuenta y sin `repos:`, sus
+      // tareas esperan su cierre
+      sin_aparecer: entero(e.noches_sin_aparecer),
       // los repos donde vive hoy el paquete, con su etiqueta «producto/repo»: el proyecto de Azure de cada uno lo
       // declara repos.json, y lo resuelve quien lo lee (el producto no es el proyecto)
       repos_etiquetas: fi.listas.repos.map((r) => String(r).trim()).filter(Boolean),

@@ -604,8 +604,11 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     // si un repo no dice su proyecto, no se sabe dónde vive el paquete y todas son vigentes
     // una ficha sin `repos:` (la lista vacía) tampoco dice dónde vive: no da sus tareas por cerradas
     const etiquetas = Array.isArray(f.repos_etiquetas) && f.repos_etiquetas.length ? f.repos_etiquetas : null;
+    // la noche ya no lo vio en ningún repo: sin `repos:` y con su cuenta de noches sin aparecer, no vive en ningún
+    // proyecto y todas sus tareas esperan su cierre (una ficha vieja sin `repos:` y sin esa cuenta sigue como antes)
+    const ausente = !etiquetas && Number.isInteger(f.sin_aparecer) && f.sin_aparecer >= 1;
     const proyectos = etiquetas && reposCfg ? etiquetas.map((r) => DEP_PROJECT.declaredProject(r, reposCfg)) : null;
-    const donde = proyectos && proyectos.every(Boolean) ? new Set(proyectos.map((p) => String(p).toLowerCase())) : null;
+    const donde = ausente ? new Set() : proyectos && proyectos.every(Boolean) ? new Set(proyectos.map((p) => String(p).toLowerCase())) : null;
     if (!donde && (f.pedidos || []).length) {
       const motivo = !etiquetas ? 'la ficha no trae en qué repos sigue el paquete' : !reposCfg ? 'no se pudo leer la lista de repos de dependencias' : 'un repo de la ficha no declara su proyecto';
       if (!avisadosSinProyectos.has(motivo)) { avisadosSinProyectos.add(motivo); log(`mantenimiento: ${motivo}: las tareas de esas vulnerabilidades se muestran vigentes`); }
@@ -656,7 +659,8 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     } else frase = T(idioma, 'mant.paso.produccionSinCifras', { regla });
     const partes = [frase];
     if (h.reincidente_desde) partes.push(T(idioma, 'mant.paso.reincidente', { dia: dia(h.reincidente_desde) }));
-    if (Number.isInteger(h.duracion_ms)) partes.push(T(idioma, 'mant.paso.duracion', { s: Math.round(h.duracion_ms / 1000) }));
+    // menos de medio segundo redondea a «unos 0 s», que no dice nada
+    if (Number.isInteger(h.duracion_ms) && Math.round(h.duracion_ms / 1000) >= 1) partes.push(T(idioma, 'mant.paso.duracion', { s: Math.round(h.duracion_ms / 1000) }));
     return partes.join(' ');
   }
 
@@ -713,7 +717,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     }
     return null;
   }
-  function filaParaDecidir(f, idioma) {
+  function filaParaDecidir(f, idioma, misma = null) {
     if (f.fuente === 'dependencias') return filaDeDependencia(f, idioma);
     const a = f.analisis;
     const analisis = a ? { recomendacion: a.recomendacion, por_que_pasa: a.por_que_pasa, por_que_recomienda: a.por_que_recomienda, arreglo: a.arreglo || null, si_vuelve: a.si_vuelve || null, autor: a.autor } : null;
@@ -726,6 +730,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       sin_analizar: analisis ? null : T(idioma, 'mant.sinAnalizar', { motivo: T(idioma, `mant.sinAnalizar.${motivoSinAnalisis(f)}`) }),
       recomendada: analisis ? analisis.recomendacion : null, veces: c.veces || f.apariciones || 1,
       detalle: { maquinas: c.maquinas || [], stories: c.stories || [] },
+      ...(misma ? { misma_tarea: misma } : {}),
     };
   }
 
@@ -757,6 +762,18 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     const vulnerabilidades = [];
     const reposCfg = dir ? reposDeDependencias(dir) : null;
     const cerradas = dir ? tareasCerradasConVivas(dir) : new Set();
+    // La tarea que ya tiene otra ficha de producción del mismo producto, plugin (o endpoint) y regla. La huella no
+    // se toca (un 500 y un 502 siguen siendo dos fichas): la que espera una decisión sólo la nombra, con su enlace
+    const llaveProd = (f) => { const x = f.hechos || {}; return f.fuente === 'vigilante' && x.producto && (x.plugin || x.endpoint) && x.regla ? JSON.stringify([x.producto, x.plugin || null, x.endpoint || null, x.regla]) : null; };
+    const tareasProd = new Map();
+    for (const f of l.fichas) {
+      const k = llaveProd(f);
+      if (!k || !f.pedido || tareasProd.has(k)) continue;
+      const numero = f.pedido.enlace ? (/(\d{1,12})\/?$/.exec(f.pedido.enlace) || [])[1] || null : f.pedido.id;
+      const url = f.pedido.enlace || (numero ? enlaceDeTarea(destino, destino.proyecto, numero) : null);
+      if (numero) tareasProd.set(k, { id: f.id, numero: String(numero), enlace: url || null });
+    }
+    const mismaDe = (f) => { const t = tareasProd.get(llaveProd(f)); return t && t.id !== f.id ? { numero: t.numero, enlace: t.enlace } : null; };
     for (const f of l.fichas) {
       // una vulnerabilidad se sigue en su tarea y, mientras está pendiente, además se decide su pull request
       if (f.fuente === 'dependencias') { if (['pendiente', 'arreglo'].includes(f.veredicto)) vulnerabilidades.push(vulnerabilidadDe(f, destino, reposCfg, cerradas)); }
@@ -774,7 +791,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
         pedidos.get(p.numero).filas.push({ fuente: f.fuente, id: f.id, nombre: tituloDe(f, idioma), accion: p.accion });
         continue;
       }
-      toca.push(filaParaDecidir(f, idioma));
+      toca.push(filaParaDecidir(f, idioma, f.pedido ? null : mismaDe(f)));
     }
     toca.sort(ordenParaDecidir);
     const espera = [...pedidos.values()].sort((a, b) => a.numero - b.numero);
@@ -868,7 +885,9 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
           : av.sin_leer ? `<p class="m-aviso">${esc(T(idioma, 'mant.dep.avisoSinLeer'))}</p>`
             : `<p class="m-aviso"><b>${esc(T(idioma, 'mant.dep.queEs'))}</b> <span lang="en">${esc(av.resumen)}</span>${av.parche ? ` ${esc(T(idioma, 'mant.dep.parche', { version: av.parche }))}` : ''}</p>`;
         const pr = f.propuesta;
-        const sugerencia = pr ? `<p class="m-propuesta">${esc(T(idioma, 'mant.dep.sugerencia', { accion: T(idioma, `mant.dep.sugerencia.${pr.accion}`) }))}${pr.razon ? ` ${es(pr.razon)}${idioma === 'es' ? '' : ` ${esc(T(idioma, 'mant.razonEnCastellano'))}`}` : ''}</p>` : '';
+        // sin pull request, una sugerencia que no es uno de los botones («mirá algo antes de decidir») no dice nada: la carta
+        // ya dice que no tiene, y la razón del modelo lo repite
+        const sugerencia = pr && (f.pedido || ACCIONES_DE[f.fuente].includes(pr.accion)) ? `<p class="m-propuesta">${esc(T(idioma, 'mant.dep.sugerencia', { accion: T(idioma, `mant.dep.sugerencia.${pr.accion}`) }))}${pr.razon ? ` ${es(pr.razon)}${idioma === 'es' ? '' : ` ${esc(T(idioma, 'mant.razonEnCastellano'))}`}` : ''}</p>` : '';
         cuerpo = `${f.fallo ? `<p class="m-fallo">${esc(f.fallo)}</p>` : ''}${aviso}${sugerencia}<p>${esc(f.que_paso)}${pedido}</p><div class="m-pie">${acciones}</div>`;
       } else if (a) {
         // en otro idioma, el aviso de que el análisis está en castellano va antes del análisis, no debajo
@@ -890,7 +909,8 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       // las historias y las máquinas van en «Qué pasó», a la vista: no hay desplegable aparte
       return `<article class="m-carta${a || deDependencias ? '' : ' sin-analizar'}" data-ficha="${esc(clave(f))}"${f.recomendada ? ` data-recomendada="${esc(f.recomendada)}"` : ''}>`
         + `<header class="m-cab"><b class="m-nombre">${esc(tituloVisible(f))}</b>${ayudaRegla(f.regla)}<span class="m-meta">${esc(f.meta)}</span></header>`
-        + `${deDependencias ? '' : `<p><b>${esc(T(idioma, 'mant.quePaso'))}</b> ${esc(f.que_paso)}</p>`}${cuerpo}</article>`;
+        + `${deDependencias ? '' : `<p><b>${esc(T(idioma, 'mant.quePaso'))}</b> ${esc(f.que_paso)}</p>`}`
+        + `${f.misma_tarea ? `<p class="m-misma">${esc(T(idioma, 'mant.misma'))} ${enlace(T(idioma, 'mant.marcha.tarea', { numero: f.misma_tarea.numero }), f.misma_tarea.enlace)}.</p>` : ''}${cuerpo}</article>`;
     }
 
     // te toca decidir
@@ -950,22 +970,27 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       const sev = NOMBRE_SEVERIDAD[v.severidad] || null;
       const meta = [T(idioma, v.repos === 1 ? 'mant.vuln.filaUno' : 'mant.vuln.fila', { n: v.repos, dia: dia(v.desde) })];
       if (v.volvio) meta.push(T(idioma, 'mant.vuln.volvio', { dia: dia(v.volvio) }));
-      // las tareas de proyectos donde el paquete ya no está esperan su cierre: van aparte, después de las vigentes
+      // las tareas de proyectos donde el paquete ya no está esperan su cierre: van aparte, después de las vigentes. El
+      // resumen de la lista cerrada lleva los números (copiada como texto, una lista cerrada trae renglones vacíos):
+      // los de las vigentes, y sólo si no hay ninguna, los de las que esperan su cierre
       const vigentes = v.tareas.filter((t) => t.vigente !== false);
       const enCierre = v.tareas.filter((t) => t.vigente === false);
       const cierre = enCierre.length ? `<div class="m-cierre">${esc(T(idioma, 'mant.vuln.esperanCierre'))}<ul>${enCierre.map((t) => `<li>${tareaDeVuln(t)}</li>`).join('')}</ul></div>` : '';
       const tareas = v.tareas.length === 1 && !cierre ? tareaDeVuln(v.tareas[0])
-        : v.tareas.length ? `<details class="m-tareas"><summary>${esc(v.tareas.length === 1 ? T(idioma, 'mant.marcha.tareaUna') : T(idioma, 'mant.marcha.tareas', { n: v.tareas.length }))}</summary><ul>${vigentes.map((t) => `<li>${tareaDeVuln(t)}</li>`).join('')}</ul>${cierre}</details>`
+        : v.tareas.length ? `<details class="m-tareas"><summary>${esc(v.tareas.length === 1 ? T(idioma, 'mant.marcha.tareaUna') : T(idioma, 'mant.marcha.tareas', { n: v.tareas.length }))} · ${esc((vigentes.length ? vigentes : enCierre).map((t) => t.numero).join(', '))}</summary><ul>${vigentes.map((t) => `<li>${tareaDeVuln(t)}</li>`).join('')}</ul>${cierre}</details>`
           : esc(v.motivo ? T(idioma, 'mant.vuln.sinTarea', { motivo: T(idioma, `mant.sinTarea.${v.motivo}`) }) : T(idioma, 'mant.vuln.sinTareaSinMotivo'));
       return `<li class="m-vuln">${sev ? `<span class="m-sev sev-${sev}">${esc(T(idioma, `mant.vuln.${sev}`))}</span> ` : ''}<b>${esc(v.paquete)}</b> <span class="m-meta">${esc(meta.join(' · '))}</span> <span class="m-tarea">${tareas}</span></li>`;
     };
     const vs = m.marcha.vulnerabilidades;
-    const masVieja = vs.map((v) => v.desde).filter(Boolean).sort()[0];
+    // La que la noche ya no ve en ningún repo (todas sus tareas esperan su cierre) sigue en la lista, pero no se
+    // cuenta como vulnerabilidad abierta
+    const abiertas = vs.filter((v) => !(v.repos === 0 && v.tareas.length && v.tareas.every((t) => t.vigente === false)));
+    const masVieja = abiertas.map((v) => v.desde).filter(Boolean).sort()[0];
     // el encabezado no dice que todas tienen tarea si alguna no la tiene: cuenta las que faltan, también las que sólo
     // tienen tareas que esperan su cierre (ninguna en los proyectos donde vive hoy)
-    const sinTarea = vs.filter((v) => !v.tareas.some((t) => t.vigente !== false)).length;
+    const sinTarea = abiertas.filter((v) => !v.tareas.some((t) => t.vigente !== false)).length;
     const vulns = vs.length
-      ? `<details class="m-vulns"><summary>${esc(T(idioma, 'mant.vuln.resumen', { n: vs.length, c: vs.filter((v) => v.severidad === 'critical').length, a: vs.filter((v) => v.severidad === 'high').length, dia: dia(masVieja),
+      ? `<details class="m-vulns"><summary>${esc(T(idioma, 'mant.vuln.resumen', { n: abiertas.length, c: abiertas.filter((v) => v.severidad === 'critical').length, a: abiertas.filter((v) => v.severidad === 'high').length, dia: dia(masVieja),
         tareas: sinTarea ? T(idioma, 'mant.vuln.sinTareaCuenta', { k: sinTarea }) : T(idioma, 'mant.vuln.todasConTarea') }))}</summary><ul class="m-lista">${vs.map(vuln).join('')}</ul></details>`
         + `<p class="m-deuda q-note">${esc(T(idioma, 'mant.vuln.deuda'))} ${ayuda('deuda')}</p>`
       : '';

@@ -626,6 +626,7 @@ const TEXTOS = {
   'mant.marcha.tarea': { es: 'Tarea {numero}', en: 'Work item {numero}' },
   'mant.marcha.tareaProyecto': { es: 'Tarea {numero} ({proyecto})', en: 'Work item {numero} ({proyecto})' },
   'mant.marcha.tareaUna': { es: '1 tarea', en: '1 work item' },
+  'mant.misma': { es: 'Mismo plugin y regla que la', en: 'Same plugin and rule as' },
   'mant.marcha.introSinHistorial': { es: 'Ya decidido: cada una tiene su tarea, o se la crea la misma revisión de la noche que aplica la decisión. No tenés que hacer nada.', en: 'Already decided: each one has its work item, or the same night review that applies the decision creates it. Nothing for you to do.' },
   'mant.marcha.tareas': { es: '{n} tareas', en: '{n} work items' },
   'mant.marcha.asignada': { es: 'asignada a {quien}', en: 'assigned to {quien}' },
