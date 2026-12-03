@@ -1,8 +1,8 @@
 'use strict';
 /**
  * save-brake-unmeasured.test.js — la familia «sin medir no guarda» del freno de guardar, en su propia suite:
- * save-brake.test.js es una suite bajada y su lista de casos queda fija (slow-suites-goal.test.js). Mismo laboratorio y
- * mismos ayudantes que ella.
+ * save-brake.test.js es una suite bajada y su lista de casos queda fija (slow-suites-goal.test.js). Mismo laboratorio
+ * que ella, con los ayudantes que usan estos casos.
  *
  * De save-brake.test.js: el freno de guardar: dentro de una corrida, antes de un commit, un push o un pedido, la sesión le
  * pregunta a la persona en la ventana de permiso; con el sí, guarda. En una pestaña que no pide permisos guarda sin
@@ -10,8 +10,7 @@
  *
  * Laboratorio por prueba: una HOME vacía, un repo con su `origin` (un repo desnudo local) y la rama de la story
  * empujada con seguimiento, y el marcador de la corrida en el estado de esa HOME. El gancho (`on-pre-commit.js`) corre
- * como lo corre Claude Code, con el evento por la entrada; `marker.js` con la sesión por el ambiente. Que la ventana se
- * abre lo dice la salida del gancho (`permissionDecision: ask`).
+ * como lo corre Claude Code, con el evento por la entrada.
  *
  * stable-data: las horas de la corrida son fijas; ninguna se compara con el reloj.
  */
@@ -28,18 +27,11 @@ const SCRIPTS = path.join(__dirname, '..');
 // este proceso y en todo lo que lanza (antes de SIN_SESION, que copia el entorno al cargar).
 process.env.TYCON_PACKS_DEFAULT = 'all';
 const HOOK = path.join(SCRIPTS, 'on-pre-commit.js');
-const MARKER = path.join(SCRIPTS, 'marker.js');
 const BRAKE_LIB = path.join(SCRIPTS, 'lib', 'save-brake.js');
 
 const ANTES = '2026-10-29T10:00:00.000Z';
 const RAMA = 'story/la-prueba';
 const SID = 'ses-freno';
-// el texto del freno: lo distingue de los otros controles del gancho
-const FRENO = /OK DE GUARDAR|¿GUARDO\?/;
-// el texto del comando que el freno no puede leer con certeza
-const NO_LEO = /no pude leer este comando/;
-// la salida que abre la ventana de permiso
-const VENTANA = /"permissionDecision":"ask"/;
 
 const GIT_ENV = { GIT_AUTHOR_NAME: 'p', GIT_AUTHOR_EMAIL: 'p@example.com', GIT_COMMITTER_NAME: 'p', GIT_COMMITTER_EMAIL: 'p@example.com' };
 function sh(dir, ...args) {
@@ -85,7 +77,6 @@ function home(t) {
 }
 const estado = (h) => path.join(h, '.claude', '.tycon-pipeline');
 const marcadorPath = (h, sid = SID) => path.join(estado(h), 'active', `${sid}.json`);
-const registroPath = (h, sid = SID) => path.join(estado(h), 'save-closed', `${sid}.json`);
 
 /** El marcador de una corrida de prueba sobre `repo`. */
 function corrida(repo, extra = {}) {
@@ -106,118 +97,7 @@ function gancho(h, command, { cwd, sid = SID, env = {}, transcript, preload, mod
   });
   return { status: r.status, stderr: String(r.stderr || ''), stdout: String(r.stdout || '') };
 }
-function guion(script, h, args, { cwd, sid = SID, env = {} } = {}) {
-  const r = spawnSync(process.execPath, [script, ...args], {
-    cwd, encoding: 'utf8', input: '', env: { ...SIN_SESION, ...GIT_ENV, HOME: h, USERPROFILE: h, CLAUDE_CODE_SESSION_ID: sid, ...env }, timeout: 120000,
-  });
-  return { status: r.status, stderr: String(r.stderr || ''), stdout: String(r.stdout || '') };
-}
-const marker = (h, args, o) => guion(MARKER, h, args, o);
-/** Un gancho que no puede cargar el freno: el `require` de lib/save-brake.js tira. */
-function frenoRoto(t) {
-  const p = path.join(tmp(t, 'freno-roto-'), 'freno-roto.js');
-  fs.writeFileSync(p, "const Module = require('module');\nconst orig = Module._load;\n"
-    + "Module._load = function (req, ...resto) { if (/save-brake\\.js$/.test(req)) throw new Error('freno roto de prueba'); return orig.call(this, req, ...resto); };\n");
-  return p;
-}
 const brake = () => require(BRAKE_LIB);
-/** La copia del shell que deja Claude Code en la HOME: los alias y las funciones que la sesión trae. */
-function copiaDelShell(h) {
-  const d = path.join(h, '.claude', 'shell-snapshots');
-  fs.mkdirSync(d, { recursive: true });
-  fs.writeFileSync(path.join(d, 'snapshot-zsh-1-prueba.sh'), ["alias -- ll='ls -lh'", "alias -- gst='git status'", "alias -- gp='git push'",
-    "alias -- gcam='git commit --all --message'", "alias -- gpo='git push origin'", 'mirar () {', '\tgit log --oneline -1 "$@"', '}',
-    'subir () {', '\tgit push origin "$@"', '}', ''].join('\n'));
-}
-
-// las formas de commit del AC 1; `{a}` es el repo de la corrida
-const COMMITS = [
-  'git commit -m x',
-  'git -C {a} commit -m x',
-  'git --git-dir={a}/.git commit -m x',
-  'git --git-dir {a}/.git commit -m x',
-  'git --work-tree {a} commit -m x',
-  'git -c user.name=x commit -m x',
-  'VAR=x git commit -m x',
-  '/usr/bin/git commit -m x',
-  "bash -c 'git commit -m x'",
-  'sh -c "git commit -m x"',
-  'true && git commit -m x',
-  'true; git commit -m x',
-  'echo x | git commit -F -',
-  '(git commit -m x)',
-  // los prefijos que corren el comando que sigue
-  'env git commit -m x',
-  'env -u HOME FOO=1 git commit -m x',
-  'command git commit -m x',
-  'exec git commit -m x',
-  'time git commit -m x',
-  'nohup git commit -m x',
-  'sudo -u root git commit -m x',
-  'nice -n 5 git commit -m x',
-  'timeout 30 git commit -m x',
-  'echo . | xargs -n 1 git commit -m x',
-  '! git commit -m x',
-  'if true; then git commit -m x; fi',
-  'for i in 1; do git commit -m x; done',
-  // el comando dentro de otro
-  'out=$(git commit -m x 2>&1)',
-  'echo "$(git commit -m x)"',
-  'echo `git commit -m x`',
-  'cat <(git commit -m x)',
-  "bash -lc 'git commit -m x'",
-  'bash -e -c "git commit -m x"',
-  `bash -c "bash -c 'git commit -m x'"`,
-  "eval 'git commit -m x'",
-  "ksh -c 'git commit -m x'",
-  "bash --rcfile /dev/null -c 'git commit -m x'",
-  "bash --init-file /dev/null -c 'git commit -m x'",
-  'git \\\ncommit -m x',
-  // los comentarios y los heredocs no esconden lo que sigue, y el mensaje de un heredoc es texto
-  "echo # it's\ngit commit -m x",
-  "cat <<'EOF'\nit's\nEOF\ngit commit -m x",
-  'cat <<-FIN\n\tit\'s\n\tFIN\ngit commit -m x',
-  `git commit -m "$(cat <<'EOF'\nun "mensaje" que dice it's\nEOF\n)"`,
-  "$'\\x67it' commit -m x",
-  // el nombre del programa, como lo escribe Windows
-  'GIT commit -m x',
-  'git.exe commit -m x',
-  'C:/Git/bin/git.exe commit -m x',
-  '"C:\\Git\\cmd\\git.exe" commit -m x',
-  // las opciones de git que cambian qué corre o dónde
-  'git -c alias.ci=commit ci -m x',
-  'git -c alias.a=commit -c alias.b=a b -m x',
-  'git --namespace x commit -m x',
-  'git --attr-source HEAD commit -m x',
-  // el repo elegido por otro camino
-  'cd {a} && git commit -m x',
-  'cd {a}; (git commit -m x)',
-  'GIT_DIR={a}/.git git commit -m x',
-  'export GIT_DIR={a}/.git; git commit -m x',
-  '(cd /tmp); git commit -m x',
-  // la sustitución corre con lo que el shell ya hizo antes en el mismo comando
-  'cd {a} && out=$(git commit -m x)',
-  'export GIT_DIR={a}/.git; x=$(git commit -m x)',
-  // un comentario dentro de las comillas invertidas termina en la comilla
-  'echo `echo hi # x`; git commit -m x',
-  // zsh expande `=git` a la ruta de git
-  '=git commit -m x',
-];
-// las mismas formas con push, más las del destino escrito
-const aPush = (f) => f.replace(/\bcommit\b( -m x| -F -)?/g, 'push');
-const PUSHES = [...COMMITS.map(aPush), `git push origin ${RAMA}`, 'git push -u origin HEAD', `git push origin ${RAMA} main`, 'git push --all origin'];
-const PEDIDOS = ['gh pr create --fill', 'gh -R acme/x pr merge 3', 'az repos pr create --title x', 'gh.exe pr create --fill', 'env gh pr merge 3',
-  "bash -c 'az repos pr create --title x'", 'AZ.cmd repos pr create --title x', 'out=$(gh pr create --fill)',
-  'gh pr -R acme/x create --fill', 'gh pr --repo acme/x merge 5', 'gh pr --repo=acme/x merge 5'];
-const con = (cmd, a) => cmd.replace(/\{a\}/g, a);
-// la forma que se corre desde otra carpeta: el repo lo nombra el comando
-const desdeOtra = (forma) => /-C |--git-dir|--work-tree|cd \{a\}|GIT_DIR=/.test(forma);
-
-// T1 Commit_CadaForma_SeLee
-// Desde la 8.242 el commit no pregunta: lo que cuida esta prueba es que el lector siga viendo cada forma de commit (y
-// la anota en el registro del freno), y que el gancho no commitee nada.
-// 🔴 Falla con: una forma de commit que el freno deja de leer (otro directorio, la variable delante, un shell envuelto,
-// un encadenado, un alias).
 
 /** El carril de un camino rápido, firmado como lo deja `marker.js adhoc set`: la declaración con la hora de su firma y
  *  el renglón `adhoc-lane-signed` de esa hora en gates.log. Sin `firmado`, la declaración sola (no abre nada). */
@@ -232,8 +112,6 @@ function carril(h, { files = [], firmado = true, lastTouch, sid = SID, maxFiles 
 }
 
 const guardar = (d, h) => brake().decidir({ command: 'git commit -m x', cwd: d, sid: SID, home: h });
-
-const cuenta = (h, opciones) => require(path.join(SCRIPTS, 'lib', 'adhoc-base.js')).cuentaDelCarril(JSON.parse(fs.readFileSync(path.join(estado(h), 'adhoc', `${SID}.json`), 'utf8')), opciones);
 
 const SO_LIB = path.join(SCRIPTS, 'lib', 'save-ok.js');
 
@@ -250,8 +128,6 @@ function preparada(a, extra = {}) {
   return 'prepareCommitHuellas' in extra ? m : { ...m, prepareCommitHuellas: so.huellas(so.reposDeLaCorrida({ marker: m })) };
 }
 
-// 🔴 Falla con: un comando que cambia el código y en la misma línea abre el pull request o empuja, juzgado con el árbol
-// de antes de correr.
 /**
  * Un git que falla con 128 («no pude», no «no está») cuando sus argumentos contienen `patron`; para el resto, el de
  * verdad. Vale hasta el final de la prueba; uno nuevo reemplaza al anterior.
@@ -376,7 +252,6 @@ test('SaveBrake_RiesgoQueTiraError_NoGuarda', (t) => {
   const r = brake().frenoDelRiesgo(a, SID, h, [], { medida });
   assert.match((r || {}).texto || '', /toca una ruta de riesgo alto \(rutas rotas de prueba\)/, JSON.stringify(r));
 });
-
 
 // 🔴 mutación: el gancho traga el error de medir el diff entero del cierre (`cierre = null`) y el commit pasa.
 test('Cierre_SinPoderMedirElDiffEntero_NoGuarda', (t) => {
