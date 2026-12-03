@@ -401,6 +401,7 @@ const d = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 for (const k in d) console.log(k, '=>', d[k]);
 // for x in [1]: un texto, no un bucle
 "`,
+    `cd ${c.lab} && node ~/x/pipeline.js write-findings --story s9001.md > out.json; python3 - <<'PY'\nimport json\nd = json.load(open("out.json"))\nfor k, v in d.items():\n    print(k, '=>', v)\nPY`,
   ]) {
     const r = juzgar(c, cmd);
     assert.ok(!frenaComoHistoria(r), `el guion sólo lee lo que llega por la tubería: ${cmd.slice(0, 90)}\n${r && r.block}`);
@@ -418,6 +419,34 @@ test('A467_ForDelShell_ConOSinOtroShell_Frena', () => {
     `cd ${c.lab} && eval "${bucle}"`,
     `cd ${c.lab} && bash -c 'for f in s9001.md; do echo x > $f; done'`,
     `cd ${c.lab} && echo "$(for f in s9001.md; do echo x > $f; done)"`,
+    // lo que no es el programa de otro intérprete se lee como siempre (revisión): un comentario con apóstrofo, un
+    // `$'…'`, un guion de shell por heredoc con la historia como argumento, un `$(…)` con paréntesis adentro, una tubería
+    // a un `bash -c`
+    `cd ${c.lab}\n# don't touch\nfor f in s9001.md; do echo x > $f; done`,
+    `cd ${c.lab} && echo $'it\\'s'; for f in s9001.md; do echo x > $f; done`,
+    `cd ${c.lab} && cat > x.sh <<'EOF'\nfor f in "$@"; do echo x > "$f"; done\nEOF\nbash x.sh s9001.md`,
+    `cd ${c.lab} && bash -s s9001.md <<'EOF'\nfor f in "$@"; do echo x > "$f"; done\nEOF`,
+    `cd ${c.lab} && x="$(for f in s9001.md; do (cd . && (echo x > $f)); done)"`,
+    `cd ${c.lab} && echo s9001.md | bash -c 'read l; for f in $l; do echo x > $f; done'`,
+    // y lo que parece el programa de un intérprete sin serlo (segunda vuelta de la revisión): un texto que termina en
+    // «node -e», un comentario que lo nombra, un heredoc de python seguido de un bucle, un heredoc de shell después de
+    // un python en el mismo renglón, un `$(…)` que el shell corre dentro de las comillas dobles del programa
+    `cd ${c.lab} && echo "probando node -e"; for f in s9001.md; do echo "x" > $f; done`,
+    `cd ${c.lab} && printf '%s\\n' "docs: usar python -c" && for f in s9001.md; do echo "x" > $f; done`,
+    `cd ${c.lab}\n# antes: node -e "\nfor f in s9001.md; do echo "x" > $f; done`,
+    `cd ${c.lab} && python3 - <<'__PY__'\nprint(1)\n__PY__\nfor f in s9001.md; do echo x > $f; done\necho fin`,
+    `cd ${c.lab} && python3 gen.py && bash -s s9001.md <<'EOF'\nfor f in "$@"; do echo x > "$f"; done\nEOF`,
+    `cd ${c.lab} && python3 -c "print('$(for f in s9001.md; do (cd . && (echo x > $f)); done)')"`,
+    // tercera vuelta: dos heredocs en un renglón, un comentario pegado a un `)`, un `$'…'` con comilla escapada, el
+    // intérprete como argumento de `eval`, y un renglón que sigue al anterior con `\`
+    `cd ${c.lab} && bash -s s9001.md <<'SH' | python3 - <<'PY'\nfor f in "$@"; do echo x > "$f"; done\nSH\nprint(1)\nPY`,
+    `cd ${c.lab}\n(true)# usar node -e "\nfor f in s9001.md; do echo "x" > $f; done`,
+    `cd ${c.lab} && echo $'don\\'t'; echo 'usar node -e '; for f in s9001.md; do echo 'x' > $f; done`,
+    `cd ${c.lab} && set -- s9001.md; eval node -e '1; for f in "$@"; do echo x > "$f"; done'`,
+    `cd ${c.lab} && bash -s s9001.md \\\npython3 - <<'PY'\nfor f in "$@"; do echo x > "$f"; done\nPY`,
+    // cuarta vuelta: una marca de heredoc que no es una palabra simple, y la continuación antes de un `-e`
+    `cd ${c.lab} && cat <<D-C\nnode -e '\nD-C\nfor f in s9001.md; do echo 'x' > $f; done`,
+    `cd ${c.lab} && set -- s9001.md; eval \\\nnode -e '1; for f in "$@"; do echo x > "$f"; done'`,
     // un guion que escribe y nombra una historia en un texto sigue frenando: no se sabe a qué escribe (por diseño)
     `cd ${c.lab} && python - <<'PY'\nimport json, io\np = "findings.json"\nd = {"file": "s9001.md"}\njson.dump(d, io.open(p, "w", encoding="utf-8"))\nPY`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `escribe en la historia o no se sabe: ${cmd.slice(0, 90)}`);
