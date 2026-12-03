@@ -3374,6 +3374,105 @@ withWaiverLog(() => {
     JSON.stringify(sinTitulos.warnings));
 }
 
+// ---------------------------------------------------------------- el reporte de fricción del 3/12 (grupo G)
+{
+  const vacio = () => fs.mkdtempSync(path.join(os.tmpdir(), 'g-active-'));
+  const calc = (f, extra = {}) => rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog, activeDir: vacio(), ...extra });
+  const frente = (f, specs) => {
+    const fe = path.join(f.repo, 'web');
+    for (const [rel, texto] of Object.entries(specs)) {
+      fs.mkdirSync(path.dirname(path.join(fe, rel)), { recursive: true });
+      fs.writeFileSync(path.join(fe, rel), texto);
+    }
+    return fe;
+  };
+  const cambiarHistoria = (f, de, a) => fs.writeFileSync(f.storyPath, fs.readFileSync(f.storyPath, 'utf8').replace(de, a));
+  const SIMULA = "export function simular(page) {\n  return page.route('**/api/pedidos', (r) => r.fulfill({ json: [] }));\n}\n";
+  const SPEC_IMPORTA = "import { test } from '@playwright/test';\nimport { simular } from './ayuda';\ntest('flujo @ac-1 @ac-3', async ({ page }) => { await simular(page); await page.goto('/'); });\n";
+  const SPEC_REAL = "import { test } from '@playwright/test';\ntest('mira @ac-3', async ({ page }) => { await page.goto('/'); });\n";
+  const SPEC_API = "import { test, expect } from '@playwright/test';\ntest('consulta @ac-3', async ({ request }) => { const r = await request.get('/api/pedidos'); expect(r.ok()).toBeTruthy(); });\n";
+
+  // 10.1 — una razón en bloque de YAML (`>-`) se lee entera; una razón vacía no es una declaración: no se ofrece la firma
+  // 🔴 Falla con: la razón leída como «>-», o una razón vacía firmable como «(sin razón declarada)».
+  {
+    const conRazon = (lineas) => {
+      const f = makeWorkspace({ ack: ['runtime_not_verifiable:', '  - ac: 2', ...lineas, '    covered_by: T2'] });
+      writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog);
+      writeTestsResult(f.advDir, '9.9', true, new Date().toISOString());
+      return rm.compute({ storyPath: f.storyPath, gatesLogPath: f.gatesLog });
+    };
+    const bloque = conRazon(['    reason: >-', '      El laboratorio tiene un solo tenant:', '      no hay un segundo para el cruce.']);
+    check('10.1 RuntimeMatrix_RazonEnBloque_SeLeeEntera',
+      bloque.perAc[2].verdict === 'NOT-VERIFIABLE' && bloque.perAc[2].declReason === 'El laboratorio tiene un solo tenant: no hay un segundo para el cruce.',
+      JSON.stringify(bloque.perAc[2]));
+    const literal = conRazon(['    reason: |', '      primera línea', '      segunda línea']);
+    check('10.1 una razón `|` conserva los saltos', literal.perAc[2].declReason === 'primera línea\nsegunda línea', JSON.stringify(literal.perAc[2]));
+    for (const [nombre, lineas] of [['vacía', ['    reason: ""']], ['bloque sin texto', ['    reason: >-']], ['sin reason', []]]) {
+      const r = conRazon(lineas);
+      check(`10.1 RuntimeMatrix_RazonVacia_NoSeOfreceLaFirma (${nombre})`,
+        r.perAc[2].verdict === 'NOT-RUN' && !r.notVerifiable.includes(2) && r.warnings.some((w) => /AC#2/.test(w) && /sin razón/.test(w)),
+        JSON.stringify({ v: r.perAc[2].verdict, w: r.warnings }));
+    }
+  }
+
+  // 10.2 — el hallazgo del servidor simulado dice qué spec importa al ayudante que intercepta
+  // 🔴 Falla con: la salida que nombra sólo el ayudante, sin el spec que lo importa.
+  {
+    const f = makeWorkspace();
+    const fe = frente(f, { 'tests/story-9-9.spec.ts': SPEC_IMPORTA, 'tests/ayuda.ts': SIMULA });
+    writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9.spec.ts', f.gatesLog, true, null, 0, fe);
+    const r = calc(f);
+    const s = (r.simulados || []).find((x) => x.ac === 1);
+    check('10.2 RuntimeMatrix_SimuladoPorImportacion_NombraElSpec', s && /story-9-9\.spec\.ts$/.test(s.importadoPor || ''), JSON.stringify(r.simulados));
+    const md = rm.renderMd(r);
+    check('10.2 la salida dice «<spec> cuenta como simulado por importar <ayudante>, que intercepta … en la línea N»',
+      /web\/tests\/story-9-9\.spec\.ts` cuenta como simulado por importar `web\/tests\/ayuda\.ts`, que intercepta .+ en la línea 2/.test(md), md.slice(-1800));
+  }
+
+  // 10.3 — la fila que no nombra su archivo de prueba se juzga por el portón entero: se dice
+  // 🔴 Falla con: el criterio que cae a no corrido por otro spec del portón, sin decir por qué.
+  {
+    const h = makeWorkspace();
+    cambiarHistoria(h, '`story-9-9.spec.ts::flujo`', '`story-9-9 flujo`');
+    const fe = frente(h, { 'tests/story-9-9.spec.ts': SPEC_REAL, 'tests/story-9-9-diseno.spec.ts': SPEC_IMPORTA, 'tests/ayuda.ts': SIMULA });
+    writeGate(h.dodDir, '9.9', recentCompact(), 'PASS', 'story-9-9', h.gatesLog, true, null, 0, fe);
+    const r = calc(h);
+    check('10.3 RuntimeMatrix_FilaSinSuSpec_LoAvisa',
+      r.perAc[3].verdict === 'NOT-RUN' && r.warnings.some((w) => /E1/.test(w) && /no nombra su archivo de prueba/.test(w) && /portón entero/.test(w)),
+      JSON.stringify(r.warnings));
+  }
+
+  // 10.4 — en una historia de pantalla, un criterio sin marca probado por una prueba que no abre ninguna página sale
+  // «corrido sin imagen» y no bloquea; si la prueba abre una página (o no se puede leer), sin imagen sigue SIN-EVIDENCIA.
+  // La marca @pantalla del autor la exige igual. 🔴 Falla con: SIN-EVIDENCIA para la prueba de la API, o «corrido sin
+  // imagen» para una que navega.
+  {
+    const ui = (spec, texto, ac3) => {
+      const f = makeWorkspace({ listaArchivos: ['files_to_modify:', '  - src/Feature.cs', '  - web/src/Lista.tsx'] });
+      const tsx = path.join(f.repo, 'web', 'src', 'Lista.tsx');
+      fs.mkdirSync(path.dirname(tsx), { recursive: true });
+      fs.writeFileSync(tsx, 'export const Lista = () => null;\n');
+      const antes = new Date(Date.now() - 60 * 60 * 1000);
+      fs.utimesSync(tsx, antes, antes);
+      if (ac3) cambiarHistoria(f, '3. **Given** otra cosa, **Then** otro resultado.', ac3);
+      cambiarHistoria(f, '`story-9-9.spec.ts::flujo`', `\`${spec}::consulta\``);
+      const fe = frente(f, { [`tests/${spec}`]: texto });
+      writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', spec, f.gatesLog, true, ['consulta @ac-1 @ac-3', 'mira @ac-3'], 0, fe);
+      return calc(f);
+    };
+    const api = ui('api.spec.ts', SPEC_API);
+    check('10.4 RuntimeMatrix_PruebaSinNavegacion_CorridoSinImagen',
+      api.perAc[3].pantalla === true && api.perAc[3].verdict === 'RUNTIME' && !api.sinImagen.includes(3) && /corrido sin imagen/.test(api.perAc[3].sinImagen || ''),
+      JSON.stringify(api.perAc[3]));
+    check('10.4 la tabla dice «corrido sin imagen»', /corrido sin imagen/.test(rm.renderMd(api)), rm.renderMd(api).slice(0, 1500));
+    const nav = ui('nav.spec.ts', SPEC_REAL);
+    check('10.4 RuntimeMatrix_PruebaQueNavega_SinImagenSigueSinEvidencia',
+      nav.perAc[3].verdict === 'SIN-EVIDENCIA' && nav.sinImagen.includes(3), JSON.stringify(nav.perAc[3]));
+    const marcada = ui('api.spec.ts', SPEC_API, '3. El usuario ve la lista de pedidos. @pantalla');
+    check('10.4 con @pantalla del autor, la prueba de la API no alcanza', marcada.perAc[3].verdict === 'SIN-EVIDENCIA', JSON.stringify(marcada.perAc[3]));
+  }
+}
+
 console.log('');
 if (failures > 0) {
   console.error(`✗ ${failures} caso(s) fallando`);
