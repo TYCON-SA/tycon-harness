@@ -1,0 +1,263 @@
+'use strict';
+/**
+ * grace-deadlines.js — los plazos de gracia del núcleo y qué rompe cuando vencen (A437).
+ *
+ *   T1 GraceDeadlines_List_FindsTheCoreDeadlines   — encuentra los plazos de verdad del núcleo, con su archivo y su regla
+ *   T2 GraceDeadlines_Check_NamesWhatBreaks        — en un repo de juguete, nombra las suites que usan la fecha del día
+ *                                                     (en Node y con el `date` del shell), no la que fija su fecha
+ *                                                     ni la que está rota con cualquier reloj, ni la que rompe sólo
+ *                                                     porque el reloj se corrió (mira la fecha de un archivo)
+ *   T3 GraceDeadlines_Check_OutsideTheWindow       — un plazo fuera de la ventana no corre nada
+ *   T4 GraceDeadlines_Into_TheNightlyReport        — lo anota en el reporte de las suites nocturnas, sin pisar lo demás
+ *   T5 GraceDeadlines_TwoDeadlines_EachItsOwn      — con dos plazos, cada rota va al suyo, aunque la alcance a dos niveles;
+ *                                                     y una que ya daba rojo de noche no se mira
+ *   T6 GraceDeadlines_MovedCutoffs_AlwaysRestored  — los cortes corridos vuelven: si la prueba falla, si matan al proceso
+ *                                                     con una señal, y en la corrida siguiente si murió sin poder; sin
+ *                                                     diario, no mide en vez de tomar el corte corrido por el de verdad
+ *   T7 GraceDeadlines_Cli_ExitCodes                — sale 1 si algo rompe y 2 si no pudo medir, y lo anota así
+ *   T8 GraceDeadlines_Clock_BehavesLikeDate        — el reloj corrido: Date() sin new da texto y las fechas de Node
+ *                                                     siguen siendo Date
+ *   T9 GraceDeadlines_Cli_CutByATimeout_NotMeasured — cortada por un tope de la noche, la anota como no medida y deja
+ *                                                     el árbol como estaba
+ *
+ * 🔴 Falla con: una prueba de una regla con fecha de arranque que lee la fecha del día (main rojo el 3/12, por
+ *    EXEMPT_REASON_FROM): la herramienta tiene que nombrarla una semana antes. Y con el `date` del shell sin adelantar.
+ * stable-data: las fechas de juguete van en 2030 y `hoy` se pasa a mano; el reloj real sólo se usa para adelantarlo.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync, spawnSync } = require('child_process');
+
+const G = require(path.join(__dirname, '..', 'tools', 'grace-deadlines.js'));
+const ROOT = path.join(__dirname, '..', '..');
+
+function repoDeJuguete(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grace-toy-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const escribir = (rel, texto) => { fs.mkdirSync(path.dirname(path.join(dir, rel)), { recursive: true }); fs.writeFileSync(path.join(dir, rel), texto); };
+  escribir('scripts/lib/toy-rule.js', [
+    "'use strict';",
+    '// la regla de juguete: avisa hasta esta fecha y frena desde ella',
+    "const TOY_FROM = '2030-01-10';",
+    "const API_VERSION = '2030-01-08';",
+    'const frena = (hoy) => hoy >= TOY_FROM;',
+    'module.exports = { TOY_FROM, frena };',
+    '',
+  ].join('\n'));
+  // usa la fecha del día: la bomba
+  escribir('scripts/tests/toy-rule-today.test.js', [
+    "const test = require('node:test'); const assert = require('node:assert');",
+    "const R = require('../lib/toy-rule.js');",
+    "test('avisa y no frena', () => assert.strictEqual(R.frena(new Date().toISOString().slice(0, 10)), false));",
+    '',
+  ].join('\n'));
+  // fija la fecha: un caso antes y otro después del corte
+  escribir('scripts/tests/toy-rule-fixed.test.js', [
+    "const test = require('node:test'); const assert = require('node:assert');",
+    "const R = require('../lib/toy-rule.js');",
+    "test('antes avisa, desde el corte frena', () => { assert.strictEqual(R.frena('2030-01-09'), false); assert.strictEqual(R.frena('2030-01-10'), true); });",
+    '',
+  ].join('\n'));
+  // la bomba en el shell: compara el `date` del día con el corte que lee de toy-rule.js
+  escribir('scripts/tests/toy-rule-shell.test.sh', [
+    '#!/bin/bash',
+    "CORTE=$(node -p \"require('../lib/toy-rule.js').TOY_FROM\")",
+    'HOY=$(date -u +%Y-%m-%d)',
+    'if [[ "$HOY" < "$CORTE" ]]; then echo ok; exit 0; else echo "frena el $HOY"; exit 1; fi',
+    '',
+  ].join('\n'));
+  // rota con cualquier reloj (a esta máquina le falta algo): no es del plazo
+  escribir('scripts/tests/toy-rule-broken.test.js', [
+    "const test = require('node:test'); const assert = require('node:assert');",
+    "const R = require('../lib/toy-rule.js');",
+    "test('rota siempre', () => assert.ok(R.TOY_FROM && false));",
+    '',
+  ].join('\n'));
+  // rompe por cuánto se corrió el reloj, no por el corte: mira la fecha de su propio archivo (el reloj no la adelanta)
+  escribir('scripts/tests/toy-rule-age.test.js', [
+    "const test = require('node:test'); const assert = require('node:assert'); const fs = require('fs');",
+    "const R = require('../lib/toy-rule.js');",
+    "test('archivo reciente', () => assert.ok(R.TOY_FROM && Date.now() - fs.statSync(__filename).mtimeMs < 86400000));",
+    '',
+  ].join('\n'));
+  // no la alcanza: no nombra la regla
+  escribir('scripts/tests/other.test.js', "require('node:test')('otra', () => {});\n");
+  escribir('scripts/tests/suites.json', JSON.stringify({ diarias: [
+    { raiz: 'arnes', ruta: 'tests/toy-rule-today.test.js', requiere: [] },
+    { raiz: 'arnes', ruta: 'tests/toy-rule-fixed.test.js', requiere: [] },
+    { raiz: 'arnes', ruta: 'tests/toy-rule-shell.test.sh', requiere: [] },
+    { raiz: 'arnes', ruta: 'tests/toy-rule-broken.test.js', requiere: [] },
+    { raiz: 'arnes', ruta: 'tests/toy-rule-age.test.js', requiere: [] },
+    { raiz: 'arnes', ruta: 'tests/other.test.js', requiere: [] },
+  ], semanales: [] }));
+  execFileSync('git', ['init', '-q'], { cwd: dir });
+  execFileSync('git', ['add', '-A'], { cwd: dir });
+  return dir;
+}
+
+test('T1 GraceDeadlines_List_FindsTheCoreDeadlines — encuentra los plazos de verdad del núcleo', () => {
+  const p = G.plazos(ROOT);
+  const nombres = p.map((x) => x.nombre);
+  for (const n of ['EXEMPT_REASON_FROM', 'STRICT_EVIDENCE_FROM', 'EVIDENCE_BOUND_FROM', 'INTENT_NOTICE_UNTIL']) assert.ok(nombres.includes(n), `falta ${n}`);
+  const e = p.find((x) => x.nombre === 'EXEMPT_REASON_FROM');
+  assert.strictEqual(e.archivo, 'scripts/ci/tycon-ci-gate.js');
+  assert.match(e.regla, /exención sin su razón/);
+  assert.ok(!nombres.some((n) => /VERSION/.test(n)), 'una versión de API no es un plazo');
+  assert.ok(p.every((x) => !/(^|\/)tests?\//.test(x.archivo)), 'las pruebas no tienen plazos');
+});
+
+test('T2 GraceDeadlines_Check_NamesWhatBreaks — nombra las suites que usan la fecha del día, en Node y en el shell', async (t) => {
+  const dir = repoDeJuguete(t);
+  assert.deepStrictEqual(G.plazos(dir).map((x) => [x.nombre, x.fecha]), [['TOY_FROM', '2030-01-10']]);
+  const r = await G.revisar({ root: dir, hoy: '2030-01-05', dias: 7, jobs: 2 });
+  assert.strictEqual(r.reloj, '2030-01-11', 'el día siguiente al corte');
+  assert.strictEqual(r.plazos.length, 1);
+  assert.strictEqual(r.plazos[0].suites, 5, 'las cinco que nombran la regla; la otra no');
+  assert.deepStrictEqual(r.plazos[0].rompen.sort(), ['tests/toy-rule-shell.test.sh', 'tests/toy-rule-today.test.js'], 'ni la rota con cualquier reloj ni la que rompe por cuánto se corrió el reloj son del plazo');
+  assert.deepStrictEqual(r.sinMedir.sort(), ['tests/toy-rule-age.test.js', 'tests/toy-rule-broken.test.js'], 'las que rompen igual quedan no medidas, no verdes');
+  assert.deepStrictEqual(r.combinadas, []);
+});
+
+test('T3 GraceDeadlines_Check_OutsideTheWindow — un plazo fuera de la ventana no corre nada', async (t) => {
+  const dir = repoDeJuguete(t);
+  const r = await G.revisar({ root: dir, hoy: '2030-01-01', dias: 7 });
+  assert.deepStrictEqual(r, { hoy: '2030-01-01', hasta: '2030-01-08', reloj: null, plazos: [], combinadas: [], sinMedir: [] });
+  const vencido = await G.revisar({ root: dir, hoy: '2030-01-11', dias: 7 });
+  assert.deepStrictEqual(vencido.plazos, [], 'uno ya vencido tampoco');
+  const deHoy = await G.revisar({ root: dir, hoy: '2030-01-10', dias: 7 });
+  assert.deepStrictEqual(deHoy.plazos, [], 'el de hoy ya rige: lo miden las suites de la noche con el reloj de verdad');
+});
+
+test('T4 GraceDeadlines_Into_TheNightlyReport — lo anota en el reporte de las suites nocturnas sin pisar lo demás', (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'grace-rep-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const rep = path.join(dir, 'ultimo-suites.json');
+  fs.writeFileSync(rep, JSON.stringify({ kind: 'bash-tests', failures: ['a.test.js', 'plazo:VIEJO'], motivos: { 'a.test.js': 'x', 'plazo:VIEJO': 'y' }, ran: ['a.test.js'] }));
+  const r = { reloj: '2030-01-11', plazos: [
+    { nombre: 'TOY_FROM', fecha: '2030-01-10', archivo: 'scripts/lib/toy-rule.js', linea: 3, rompen: ['tests/toy-rule-today.test.js'] },
+    { nombre: 'OTRO_FROM', fecha: '2030-01-09', archivo: 'scripts/lib/otro.js', linea: 1, rompen: [] },
+  ] };
+  G.anotar(rep, r, null);
+  const d = JSON.parse(fs.readFileSync(rep, 'utf8'));
+  assert.deepStrictEqual(d.failures, ['a.test.js', 'plazo:TOY_FROM'], 'el plazo que rompe, sin el de ayer ni el que no rompe');
+  assert.match(d.motivos['plazo:TOY_FROM'], /vence el 2030-01-10 .*toy-rule\.js:3.*2030-01-11.*toy-rule-today\.test\.js/);
+  assert.strictEqual(d.motivos['a.test.js'], 'x');
+  assert.deepStrictEqual(d.ran, ['a.test.js']);
+  // no pudo medir: no medido, nunca verde
+  G.anotar(rep, null, 'sin suites.json');
+  const n = JSON.parse(fs.readFileSync(rep, 'utf8'));
+  assert.ok(n.failures.includes('plazo:no-medido') && n.unmeasured.includes('plazo:no-medido'));
+  assert.match(n.motivos['plazo:no-medido'], /^no medida: /);
+});
+
+// una regla más, que la suite alcanza a dos niveles (suite → toy-top → toy-mid → toy-deep): el alcance de un nivel no la ve
+function conSegundoPlazo(dir) {
+  const escribir = (rel, texto) => fs.writeFileSync(path.join(dir, rel), texto);
+  escribir('scripts/lib/toy-deep.js', "'use strict';\n// avisa hasta esta fecha\nconst DEEP_UNTIL = '2030-01-12';\nmodule.exports = { avisa: (hoy) => hoy < DEEP_UNTIL };\n");
+  escribir('scripts/lib/toy-mid.js', "module.exports = require('./toy-deep.js');\n");
+  escribir('scripts/lib/toy-top.js', "module.exports = require('./toy-mid.js');\n");
+  escribir('scripts/tests/toy-two.test.js', [
+    "const test = require('node:test'); const assert = require('node:assert');",
+    "const R = require('../lib/toy-rule.js'); const T = require('../lib/toy-top.js');",
+    "test('fija la regla de juguete y lee el día para la otra', () => { assert.strictEqual(R.frena('2030-01-09'), false); assert.ok(T.avisa(new Date().toISOString().slice(0, 10))); });",
+    '',
+  ].join('\n'));
+  const s = JSON.parse(fs.readFileSync(path.join(dir, 'scripts/tests/suites.json'), 'utf8'));
+  s.diarias.push({ raiz: 'arnes', ruta: 'tests/toy-two.test.js', requiere: [] });
+  escribir('scripts/tests/suites.json', JSON.stringify(s));
+  execFileSync('git', ['add', '-A'], { cwd: dir });
+}
+
+test('T5 GraceDeadlines_TwoDeadlines_EachItsOwn — con dos plazos, cada rota va al suyo', async (t) => {
+  const dir = repoDeJuguete(t);
+  conSegundoPlazo(dir);
+  const r = await G.revisar({ root: dir, hoy: '2030-01-05', dias: 7, jobs: 3, yaRojas: ['toy-rule-shell.test.sh'] });
+  assert.strictEqual(r.reloj, '2030-01-13');
+  const de = (n) => r.plazos.find((p) => p.nombre === n);
+  assert.deepStrictEqual(de('DEEP_UNTIL').rompen, ['tests/toy-two.test.js'], 'la suite llega a la regla por dos niveles: igual es suya');
+  assert.deepStrictEqual(de('TOY_FROM').rompen, ['tests/toy-rule-today.test.js'], 'la otra no es de este plazo, y la que ya daba rojo de noche no se mira');
+  assert.deepStrictEqual(r.combinadas, []);
+});
+
+test('T6 GraceDeadlines_MovedCutoffs_AlwaysRestored — los cortes corridos siempre vuelven', async (t) => {
+  const dir = repoDeJuguete(t);
+  const regla = path.join(dir, 'scripts/lib/toy-rule.js');
+  const original = fs.readFileSync(regla, 'utf8');
+  const [plazo] = G.plazos(dir);
+  // la prueba falla adentro: vuelve igual
+  await assert.rejects(G.conCortesCorridos(dir, [plazo], async () => { assert.match(fs.readFileSync(regla, 'utf8'), /'9999-12-31'/); throw new Error('adentro'); }), /adentro/);
+  assert.strictEqual(fs.readFileSync(regla, 'utf8'), original, 'con un error adentro');
+  const diario = path.join(fs.realpathSync(dir), '.git', 'grace-deadlines-restore.json');
+  assert.ok(!fs.existsSync(diario), 'sin diario después');
+  // un proceso que corre los cortes y se mata: con una señal que se atiende vuelve antes de salir; con SIGKILL queda el diario
+  const hijo = (senal) => spawnSync(process.execPath, ['-e', `
+    const G = require(${JSON.stringify(path.join(__dirname, '..', 'tools', 'grace-deadlines.js'))});
+    const [p] = G.plazos(${JSON.stringify(dir)});
+    // como una suite que corre: algo mantiene vivo al proceso cuando llega la señal
+    G.conCortesCorridos(${JSON.stringify(dir)}, [p], () => { setInterval(() => {}, 1000); process.kill(process.pid, '${senal}'); return new Promise(() => {}); });
+  `], { encoding: 'utf8', timeout: 30000 });
+  const term = hijo('SIGTERM');
+  assert.strictEqual(term.status, 143, term.stderr);
+  assert.strictEqual(fs.readFileSync(regla, 'utf8'), original, 'con SIGTERM vuelve antes de salir');
+  hijo('SIGKILL');
+  assert.match(fs.readFileSync(regla, 'utf8'), /'9999-12-31'/, 'SIGKILL no se atiende: el corte queda corrido');
+  assert.ok(fs.existsSync(diario), 'y queda el diario');
+  assert.strictEqual(G.reponerPendiente(dir).length, 1, 'la corrida siguiente lo repone');
+  assert.strictEqual(fs.readFileSync(regla, 'utf8'), original);
+  // sin diario no adivina: no mide
+  fs.writeFileSync(regla, original.replace("'2030-01-10'", "'9999-12-31'"));
+  await assert.rejects(G.revisar({ root: dir, hoy: '2030-01-05', dias: 7 }), /sin reponer y sin diario: scripts\/lib\/toy-rule\.js:3 \(TOY_FROM\)/);
+});
+
+test('T7 GraceDeadlines_Cli_ExitCodes — sale 1 si algo rompe y 2 si no pudo medir', (t) => {
+  const dir = repoDeJuguete(t);
+  const rep = path.join(dir, 'rep.json');
+  fs.writeFileSync(rep, JSON.stringify({ failures: [], ran: [] }));
+  const cli = (args) => spawnSync(process.execPath, [path.join(__dirname, '..', 'tools', 'grace-deadlines.js'), ...args], { encoding: 'utf8', timeout: 300000 });
+  const uno = cli(['check', '--root', dir, '--today', '2030-01-05', '--days', '7', '--into', rep, '--jobs', '3']);
+  assert.strictEqual(uno.status, 1, uno.stderr);
+  const d = JSON.parse(fs.readFileSync(rep, 'utf8'));
+  assert.deepStrictEqual(d.failures.sort(), ['plazo:TOY_FROM', 'plazo:sin-medir']);
+  assert.deepStrictEqual(d.unmeasured, ['plazo:sin-medir']);
+  assert.match(d.motivos['plazo:sin-medir'], /^no medida: .*toy-rule-broken/);
+  fs.rmSync(path.join(dir, 'scripts/tests/suites.json'));
+  const dos = cli(['check', '--root', dir, '--today', '2030-01-05', '--days', '7', '--into', rep]);
+  assert.strictEqual(dos.status, 2, dos.stdout);
+  const n = JSON.parse(fs.readFileSync(rep, 'utf8'));
+  assert.ok(n.failures.includes('plazo:no-medido') && n.unmeasured.includes('plazo:no-medido'), 'no pudo medir: no medido, nunca verde');
+});
+
+test('T9 GraceDeadlines_Cli_CutByATimeout_NotMeasured — cortada por un tope, queda no medida y el árbol como estaba', async (t) => {
+  const dir = repoDeJuguete(t);
+  // una suite lenta de la regla: el tope llega mientras corre
+  fs.writeFileSync(path.join(dir, 'scripts/tests/toy-slow.test.js'), "require('../lib/toy-rule.js'); require('node:test')('lenta', () => new Promise((r) => setTimeout(r, 20000)));\n");
+  const s = JSON.parse(fs.readFileSync(path.join(dir, 'scripts/tests/suites.json'), 'utf8'));
+  s.diarias.push({ raiz: 'arnes', ruta: 'tests/toy-slow.test.js', requiere: [] });
+  fs.writeFileSync(path.join(dir, 'scripts/tests/suites.json'), JSON.stringify(s));
+  execFileSync('git', ['add', '-A'], { cwd: dir });
+  const rep = path.join(dir, 'rep.json');
+  fs.writeFileSync(rep, JSON.stringify({ failures: [], ran: [] }));
+  const regla = path.join(dir, 'scripts/lib/toy-rule.js');
+  const original = fs.readFileSync(regla, 'utf8');
+  const hijo = require('child_process').spawn(process.execPath, [path.join(__dirname, '..', 'tools', 'grace-deadlines.js'), 'check', '--root', dir,
+    '--today', '2030-01-05', '--days', '7', '--into', rep, '--jobs', '7'], { stdio: 'ignore' });
+  const fin = new Promise((res) => hijo.on('close', (code) => res(code)));
+  await new Promise((res) => setTimeout(res, 3000));
+  hijo.kill('SIGTERM');
+  assert.strictEqual(await fin, 143);
+  const d = JSON.parse(fs.readFileSync(rep, 'utf8'));
+  assert.ok(d.failures.includes('plazo:no-medido') && d.unmeasured.includes('plazo:no-medido'), 'cortada: no medida, nunca verde');
+  assert.match(d.motivos['plazo:no-medido'], /cortada por SIGTERM/);
+  assert.strictEqual(fs.readFileSync(regla, 'utf8'), original, 'el árbol como estaba');
+});
+
+test('T8 GraceDeadlines_Clock_BehavesLikeDate — el reloj corrido se porta como Date', (t) => {
+  const r = G.relojAdelantado(Date.parse('2031-06-15T12:00:00Z'));
+  t.after(() => fs.rmSync(r.dir, { recursive: true, force: true }));
+  const out = execFileSync(process.execPath, ['--require', r.require, '-e',
+    "const fs = require('fs'); console.log(JSON.stringify([typeof Date(), new Date().getUTCFullYear(), fs.statSync('.').mtime instanceof Date, new Date(0).toISOString(), Date.UTC(2000, 0, 1)]))"], { encoding: 'utf8' });
+  assert.deepStrictEqual(JSON.parse(out), ['string', 2031, true, '1970-01-01T00:00:00.000Z', 946684800000]);
+});
