@@ -63,8 +63,12 @@ Se pega en la terminal, sin eco. También vale la variable `TYCON_CLICKUP_TOKEN`
 ## Qué hace el arnés con la tarjeta
 
 - **Al crear la historia**: crea la tarea en la lista de su tipo, con la descripción y los criterios, las etiquetas y
-  el tiempo estimado. Si la historia tiene épico, la enlaza con la tarea del épico; si el épico no existe o el enlace
-  falla, la tarea igual queda creada y el aviso lo dice (reintentar la duplicaría).
+  el tiempo estimado. La descripción y los criterios que llegan en HTML se pasan a markdown, porque ClickUp no dibuja
+  HTML; lo que ya viene en markdown llega igual, salvo que traiga alguna de las etiquetas que se convierten (un `<br>`
+  en una tabla, un `<p>` en un bloque de código): entonces se convierte entero. Si la historia tiene épico, la enlaza con la tarea del épico; si el
+  épico no existe o el enlace falla, la tarea igual queda creada y el aviso lo dice (reintentar la duplicaría). Un
+  número de épica que `epic_links` no traduce no se busca en ClickUp: la tarea queda suelta y el aviso dice que hay que
+  sumarla a `epic_links` de `.tycon/work-items.yaml`.
 - **Al empezar la implementación**: la pasa a `state_active`. Un estado que la lista no tiene se rechaza nombrando los
   que sí tiene, sin tocar la tarea. Una tarea cerrada no se reabre sin que una persona lo pida.
 - **Al cerrar**: primero carga las horas como una entrada del registro de tiempo, después publica el comentario y, si

@@ -497,3 +497,128 @@ test('T26 ClickUp_RespuestaCortada_NoSeSabeSiSeHizo @story-1.9 @ac-1 — una cre
   assert.strictEqual(sinServidor.reason, 'red', JSON.stringify(sinServidor));
   assert.doesNotMatch(sinServidor.detail, /a medias|no sé si/, sinServidor.detail);
 });
+
+// ── la descripción en markdown y la épica sin mapeo (historia 1.11, criterio 6) ──
+const DESC_HTML = '<h2>Contexto</h2><p>Hola <strong>mundo</strong> y <b>negrita</b>, <em>énfasis</em> e <i>itálica</i>.</p>'
+  + '<p>línea uno<br>línea dos<br/>línea tres</p><ul>\n  <li>uno</li>\n  <li>dos</li>\n</ul>'
+  + '<p>Ver <a href="https://ejemplo.com/a?b=1&amp;c=2">el enlace</a> y <code>npm test</code>.</p>'
+  + '<h1>T1</h1><h3>T3</h3><h4>T4</h4><p>&lt;tag&gt; &quot;citado&quot; &#39;simple&#39; a&nbsp;b &amp; c</p>';
+const DESC_MD = [
+  '## Contexto', '', 'Hola **mundo** y **negrita**, *énfasis* e *itálica*.', '', 'línea uno\nlínea dos\nlínea tres', '',
+  '- uno\n- dos', '', 'Ver [el enlace](https://ejemplo.com/a?b=1&c=2) y `npm test`.', '', '# T1', '', '### T3', '', '#### T4', '',
+  '<tag> "citado" \'simple\' a b & c',
+].join('\n');
+const LISTADAS = /<\/?(?:p|br|ol|ul|li|strong|b|em|i|code|a|h[1-4])(?=[\s>/])/i;
+const creadas = (m) => m.de('POST', /^\/list\/[^/]+\/task$/);
+
+test('T27 ClickUp_Descripcion_HtmlAMarkdown @story-1.11 @ac-6 — el HTML que arma la skill llega a ClickUp en markdown', async (t) => {
+  const m = await mundo(t);
+  const enlaces = '<p><a>sin dirección</a> y <a href=\'https://x.test/s\'>con comillas simples</a></p>';
+  const r = await m.pedir('work-item.create', { type: 'Historia', title: 'con html', description: DESC_HTML + enlaces, acceptance: '<ol><li>Uno</li><li>Dos</li></ol>' });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  const md = creadas(m)[0].cuerpo.markdown_description;
+  assert.doesNotMatch(md, LISTADAS, md);
+  // un enlace sin dirección deja su texto; con comillas simples, la dirección igual
+  assert.strictEqual(md, `${DESC_MD}\n\nsin dirección y [con comillas simples](https://x.test/s)\n\n## Criterios de aceptación\n\n1. Uno\n2. Dos`);
+});
+
+test('T28 ClickUp_Descripcion_MarkdownSinTocar @story-1.11 @ac-6 — un texto que ya es markdown llega igual', async (t) => {
+  const m = await mundo(t);
+  const d = 'Texto con **negrita**, a < b y c > d, y &amp; literal.\n\n- uno\n- dos\n\n<u>no es de la lista</u>';
+  const a = '1. Uno\n2. Dos';
+  const r = await m.pedir('work-item.create', { type: 'Historia', title: 'en markdown', description: d, acceptance: a });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.strictEqual(creadas(m)[0].cuerpo.markdown_description, `${d}\n\n## Criterios de aceptación\n\n${a}`);
+});
+
+test('T29 ClickUp_Descripcion_EtiquetaDesconocidaQuedaComoTexto @story-1.11 @ac-6 — una etiqueta fuera de la lista no se pierde', async (t) => {
+  const m = await mundo(t);
+  const d = '<p>antes <u>subrayado</u> después</p><table><tr><td>celda</td></tr></table><p><strong>fin</strong></p>';
+  const r = await m.pedir('work-item.create', { type: 'Historia', title: 'etiqueta rara', description: d });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.strictEqual(creadas(m)[0].cuerpo.markdown_description, 'antes <u>subrayado</u> después\n\n<table><tr><td>celda</td></tr></table>\n\n**fin**');
+});
+
+test('T30 ClickUp_EpicaSinMapeo_NoLlamaYAvisaLaRuta @story-1.11 @ac-6 — una épica numérica sin epic_links no se busca como tarea', async (t) => {
+  for (const yaml of [YAML, `${YAML}epic_links:\n  "4": "ep001"\n`]) {
+    for (const epic of [1, '1']) {
+      const m = await mundo(t, { st: { tareas: { ep001: tarea('ep001', { lista: L.epic }) } }, yaml });
+      const r = await m.pedir('work-item.create', { title: 'épica sin mapeo', epic });
+      assert.strictEqual(r.ok, true, JSON.stringify(r));
+      assert.ok(m.st.tareas[r.value.id], 'la tarea se creó');
+      assert.deepStrictEqual(m.de('GET', /^\/task\//), [], 'no busca la épica en ClickUp');
+      assert.deepStrictEqual(m.de('POST', /\/link\//), [], 'no la enlaza');
+      const w = r.value.warnings.find((x) => /épica 1\b/.test(x));
+      assert.ok(w, JSON.stringify(r.value.warnings));
+      assert.match(w, /epic_links/);
+      assert.match(w, /\.tycon\/work-items\.yaml/);
+      assert.match(w, new RegExp(`#${r.value.id} quedó suelta`));
+      assert.doesNotMatch(r.value.warnings.join(' '), /permiso/i);
+    }
+  }
+  // un id de sólo dígitos pasado directo, sin epic_links, también queda suelto (la nota «Qué cuenta como épica numérica»)
+  const m = await mundo(t, { st: { tareas: { 987654321: tarea('987654321', { lista: L.epic }) } } });
+  const d = await m.pedir('work-item.create', { title: 'id de dígitos directo', epic: '987654321' });
+  assert.strictEqual(d.ok, true, JSON.stringify(d));
+  assert.deepStrictEqual(m.de('GET', /^\/task\//), []);
+  assert.ok(d.value.warnings.some((w) => /la épica 987654321 no está en epic_links/.test(w)), JSON.stringify(d.value.warnings));
+});
+
+test('T31 ClickUp_Epico_MapeadoODirecto_SigueEnlazando @story-1.11 @ac-6 — un número de epic_links o un id directo se enlazan como antes', async (t) => {
+  const tareas = { ep001: tarea('ep001', { lista: L.epic }), 987654321: tarea('987654321', { lista: L.epic }) };
+  const m = await mundo(t, { st: { tareas }, yaml: `${YAML}epic_links:\n  "4": "ep001"\n  "7": "987654321"\n` });
+  const a = await m.pedir('work-item.create', { title: 'por epic_links', epic: 4 });
+  const b = await m.pedir('work-item.create', { title: 'directo', epic: 'ep001' });
+  const c = await m.pedir('work-item.create', { title: 'a un id de dígitos', epic: '7' });
+  for (const x of [a, b, c]) assert.strictEqual(x.ok, true, JSON.stringify(x));
+  assert.deepStrictEqual(m.st.enlaces, [{ de: a.value.id, a: 'ep001' }, { de: b.value.id, a: 'ep001' }, { de: c.value.id, a: '987654321' }]);
+  assert.ok([a, b, c].every((x) => !x.value.warnings.some((w) => /epic_links/.test(w))), 'sin el aviso de la épica sin mapeo');
+});
+
+// ── historia 1.11: listas anidadas, ítems con párrafo, enlaces y apóstrofes (pedido #2203) ──
+const { htmlAMarkdown } = require(path.join(CLICKUP, 'scripts', 'html-to-markdown.js'));
+
+test('T32 ClickUp_Markdown_ListaAnidadaSinEtiquetas @story-1.11 @ac-1 — una lista dentro de un ítem va sangrada, sin etiquetas', () => {
+  const md = htmlAMarkdown('<ul><li>a<ul><li>b</li></ul></li><li>c</li></ul>');
+  assert.doesNotMatch(md, LISTADAS, md);
+  assert.strictEqual(md, '- a\n  - b\n- c');
+  // dos niveles: la sublista de la sublista va sangrada con el ancho de su marcador
+  assert.strictEqual(htmlAMarkdown('<ul><li>a<ul><li>b<ul><li>c</li></ul></li></ul></li><li>d</li></ul>'), '- a\n  - b\n    - c\n- d');
+});
+
+test('T33 ClickUp_Markdown_OlDentroDeUlYUlDentroDeOl @story-1.11 @ac-1 — cada lista numera la suya', () => {
+  assert.strictEqual(htmlAMarkdown('<ul><li>a<ol><li>x</li><li>y</li></ol></li><li>c</li></ul>'), '- a\n  1. x\n  2. y\n- c');
+  assert.strictEqual(htmlAMarkdown('<ol><li>a<ul><li>b</li></ul></li><li>c</li></ol>'), '1. a\n   - b\n2. c');
+  // con diez ítems, la sublista del décimo se sangra con el ancho de «10. »
+  const diez = Array.from({ length: 9 }, (_, i) => `<li>${i + 1}</li>`).join('');
+  assert.strictEqual(htmlAMarkdown(`<ol>${diez}<li>diez<ul><li>z</li></ul></li></ol>`).split('\n').slice(-2).join('\n'), '10. diez\n    - z');
+});
+
+test('T34 ClickUp_Markdown_ItemConParrafoEnUnRenglon @story-1.11 @ac-2 — <li><p>x</p></li> sale como «- x»', () => {
+  assert.strictEqual(htmlAMarkdown('<ul><li><p>x</p></li><li><p>y</p></li></ul>'), '- x\n- y');
+  assert.strictEqual(htmlAMarkdown('<ol>\n  <li>\n    <p>uno</p>\n  </li>\n</ol>'), '1. uno');
+});
+
+test('T35 ClickUp_Markdown_HrefSinComillasYCaracteresQueCortan @story-1.11 @ac-3 — la dirección llega entera', () => {
+  assert.strictEqual(htmlAMarkdown('<p><a href=https://x.com/a>t</a></p>'), '[t](https://x.com/a)');
+  assert.strictEqual(htmlAMarkdown('<p><a href=https://x.com/a target=_blank>t</a></p>'), '[t](https://x.com/a)');
+  assert.strictEqual(htmlAMarkdown('<p><a href="https://x.com/(a)">t</a></p>'), '[t](https://x.com/%28a%29)');
+  assert.strictEqual(htmlAMarkdown('<p><a href="https://x.com/a b">t</a></p>'), '[t](https://x.com/a%20b)');
+});
+
+test('T36 ClickUp_Markdown_ApostrofesConvertidos @story-1.11 @ac-4 — &apos; y &#x27; son un apóstrofe', () => {
+  assert.strictEqual(htmlAMarkdown('<p>&apos;a&#x27;b&#X27;</p>'), "'a'b'");
+});
+
+test('T37 ClickUp_Markdown_EtiquetaEnMarkdownConvierteEntero @story-1.11 @ac-5 — un markdown con una etiqueta de la lista se convierte entero', () => {
+  // comportamiento conocido y aceptado: una etiqueta de la lista basta para tratar el texto como HTML
+  assert.strictEqual(htmlAMarkdown('| a | b |\n|---|---|\n| x<br>y | z |'), '| a | b |\n|---|---|\n| x\ny | z |');
+  assert.strictEqual(htmlAMarkdown('```\n<p>hola</p>\n```'), '```\n\nhola\n\n```');
+});
+
+test('T38 ClickUp_Pruebas_EtiquetaDeHistoriaPropia @story-1.11 @ac-6 — las pruebas de ClickUp no usan la etiqueta de otra historia', () => {
+  const fuente = fs.readFileSync(__filename, 'utf8');
+  // la etiqueta vieja se arma partida, para que esta línea no se cuente a sí misma
+  assert.doesNotMatch(fuente, new RegExp(['@story-1', '\\.10\\b'].join('')));
+  for (const n of [27, 28, 29, 30, 31]) assert.match(fuente, new RegExp(`test\\('T${n} \\S+ @story-1\\.11 @ac-6 `));
+});

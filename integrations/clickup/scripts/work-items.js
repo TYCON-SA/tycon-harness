@@ -9,6 +9,7 @@
 
 const path = require('path');
 const { cliente } = require('./clickup-api.js');
+const { htmlAMarkdown } = require('./html-to-markdown.js');
 
 const no = (reason, detail) => ({ ok: false, reason, detail });
 // un id de tarea de ClickUp: letras sin tilde y números (llega a la dirección de la API)
@@ -98,12 +99,16 @@ function estimacion(e, value) {
   return { time_estimate: Math.round(h * 3600 * 1000) };
 }
 
-/** El épico de un pedido: el id que traduce `epic_links`, o el que vino. null si no vino ninguno. */
+/**
+ * El épico de un pedido: `{ id, mapeado }`, con el id que traduce `epic_links` (mapeado true) o el que vino (false).
+ * null si no vino ninguno.
+ */
 function epicoDe(args, c) {
   if (!presente(args.epic)) return null;
   const mapa = c.epic_links && typeof c.epic_links === 'object' ? c.epic_links : {};
-  const traducido = mapa[String(args.epic)];
-  return String(presente(traducido) ? traducido : args.epic).trim();
+  const traducido = mapa[String(args.epic).trim()];
+  if (presente(traducido)) return { id: String(traducido).trim(), mapeado: true };
+  return { id: String(args.epic).trim(), mapeado: false };
 }
 
 async function create(args, ctx) {
@@ -116,7 +121,8 @@ async function create(args, ctx) {
   const lista = d.lists[clave];
   if (!lista) return no('sin_plataforma', `el repo no dice en qué lista de ClickUp van los pedidos de tipo ${clave}: lists: con ${clave}: <id de lista> en .tycon/work-items.yaml`);
   const tags = [...new Set([...String(c.default_tags || '').split(/[;,]/), ...(Array.isArray(args.tags) ? args.tags : [])].map((t) => String(t).trim()).filter(Boolean))];
-  const descripcion = [args.description, args.acceptance ? `## Criterios de aceptación\n\n${args.acceptance}` : null].filter((x) => x && String(x).trim()).join('\n\n');
+  // ClickUp no dibuja HTML en markdown_description: lo que llega en HTML se pasa a markdown
+  const descripcion = [htmlAMarkdown(args.description), args.acceptance ? `## Criterios de aceptación\n\n${htmlAMarkdown(args.acceptance)}` : null].filter((x) => x && String(x).trim()).join('\n\n');
   const warnings = [...d.warnings];
   const value = { warnings, unsupported: [] };
   if (presente(args.priority)) value.unsupported.push(noSoportado('Prioridad', 'la prioridad de la historia no pasa a la tarea de ClickUp'));
@@ -137,8 +143,11 @@ async function create(args, ctx) {
   const quedaron = ((r.body && r.body.tags) || []).map((t) => String((t && t.name) || t).toLowerCase());
   value.missingTags = tags.filter((t) => !quedaron.includes(t.toLowerCase()));
   // el épico: un enlace entre tareas. Si falla, la tarea ya existe y su id vuelve igual (reintentar la duplicaría)
-  const epico = epicoDe(args, c);
-  if (epico !== null) {
+  const e = epicoDe(args, c);
+  const epico = e && e.id;
+  // un número de épica que epic_links no traduce no es un id de tarea: buscarlo daría un aviso de permisos engañoso
+  if (e && !e.mapeado && /^\d+$/.test(epico)) warnings.push(`la épica ${epico} no está en epic_links de .tycon/work-items.yaml: la tarea #${id} quedó suelta`);
+  else if (e) {
     if (!idValido(epico)) warnings.push(`el épico «${epico}» no es un id de tarea de ClickUp: la tarea #${id} quedó sin enlazar`);
     else {
       const g = await api.pedir('GET', `/task/${epico}`, undefined, `la tarea del épico ${epico}`);
