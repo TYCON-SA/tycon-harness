@@ -224,6 +224,9 @@ test('Findings_ArregladoSinComprobar_Frena — «arreglado» vale con otra vuelt
   let r = l.closeFindings(FIXED);
   assert.notEqual(r.status, 0, 'pasó sin nada que lo compruebe');
   assert.match(out(r), /arreglado/);
+  // 🔴 (2.5 del reporte de fricción) dice dónde cuenta la comprobación: una vuelta pedida, no un mensaje al mismo agente
+  assert.match(out(r), /pipeline\.js smart-reloop/);
+  assert.match(out(r), /un mensaje de seguimiento al mismo revisor no la da/);
   // con una prueba nueva sola: el agente la escribe, no cuenta
   l = base();
   fs.writeFileSync(path.join(l.repo, 'a.test.js'), 'require("node:test")("SEC-C1", () => {});\n');
@@ -517,6 +520,50 @@ function lanzar(l, toolUseId, agentId, advisor = SEC) {
 const terminar = (l, agentId, texto, advisor = SEC) => spawnSync(process.execPath, [HOOK], {
   input: JSON.stringify({ hook_event_name: 'SubagentStop', session_id: SID, agent_id: agentId, agent_type: advisor, agent_transcript_path: transcriptCon(l.base, `${agentId}-${Math.random()}.jsonl`, texto) }),
   env: l.env, encoding: 'utf8',
+});
+
+test('VeredictoSinCambiosDeCodigo (5.8 del reporte de fricción): el mismo revisor que cambia su veredicto sin ediciones en el medio queda anotado y se avisa, suba o baje', () => {
+  // 🔴 mutación: anotar la respuesta nueva sin compararla (un «limpio» que llega sin que cambie nada pasaba callado)
+  const aviso = (r) => { try { return JSON.parse(r.stdout || '{}').systemMessage || ''; } catch { return ''; } };
+  const l = lab();
+  lanzar(l, 'toolu_a', 'ag-A');
+  // la transcripción de un agente acumula sus respuestas: cada «terminar» trae las anteriores (como en uso real)
+  const R1 = 'SEC-C1 en a.js.\nVeredicto: hallazgos (SEC-C1) · bloquea: sí';
+  assert.equal(aviso(terminar(l, 'ag-A', R1)), '');
+  // baja sin cambios (🔴 con el mayor de toda la transcripción, la baja no se veía)
+  const R2 = `${R1}\nLo miré de nuevo.\nVeredicto: limpio`;
+  const baja = terminar(l, 'ag-A', R2);
+  assert.equal(baja.status, 0, out(baja));
+  assert.match(aviso(baja), /cambió su veredicto sin que cambiara el código/);
+  assert.ok(jsonl(l.registro).some((x) => x.kind === 'verdict-changed' && x.agent_id === 'ag-A' && x.direccion === 'baja'), JSON.stringify(jsonl(l.registro)));
+  // sube sin cambios, también
+  const R3 = `${R2}\nOtra vez.\nVeredicto: hallazgos (SEC-C1) · bloquea: sí`;
+  const sube = terminar(l, 'ag-A', R3);
+  assert.match(aviso(sube), /cambió su veredicto sin que cambiara el código/);
+  assert.ok(jsonl(l.registro).some((x) => x.kind === 'verdict-changed' && x.direccion === 'sube'));
+  // el mismo veredicto, no
+  assert.equal(aviso(terminar(l, 'ag-A', `${R3}\nIgual.\nVeredicto: hallazgos (SEC-C1) · bloquea: sí`)), '');
+  // el orquestador lo ve en el cierre
+  assert.match(rcLib().avisosDeVeredicto(jsonl(l.registro)).join('\n'), /cambió su veredicto sin ediciones de código anotadas/);
+  // 🔴 pasar el crítico a «preexistentes» con un mensaje también es cambiar el veredicto (la cuenta queda igual)
+  const R4 = `${R3}\nIgual.\nVeredicto: hallazgos (SEC-C1) · bloquea: sí\nEs de antes.\nVeredicto: limpio · preexistentes (SEC-C1)`;
+  assert.match(aviso(terminar(l, 'ag-A', R4)), /cambió su veredicto/);
+  // 🔴 una vuelta posterior del mismo revisor lo deja atrás: el cierre ya no lo repite
+  const conVuelta = [...jsonl(l.registro), { kind: 'report', advisor: SEC, iter: 2, readable: true, criticals: [] }];
+  assert.deepEqual(rcLib().avisosDeVeredicto(conVuelta), []);
+  // con una edición en el medio, no avisa: el código cambió
+  const l2 = lab();
+  lanzar(l2, 'toolu_a', 'ag-A');
+  terminar(l2, 'ag-A', R1);
+  // una edición de otro archivo (no código) no cuenta como cambio
+  l2.setMarker({ fileEvents: [{ path: 'notas.md', ts: new Date().toISOString(), code: false }] });
+  assert.match(aviso(terminar(l2, 'ag-A', `${R1}\nArreglado.\nVeredicto: limpio`)), /cambió su veredicto/);
+  const l3 = lab();
+  lanzar(l3, 'toolu_a', 'ag-A');
+  terminar(l3, 'ag-A', R1);
+  l3.setMarker({ fileEvents: [{ path: 'a.js', ts: new Date().toISOString() }] });
+  assert.equal(aviso(terminar(l3, 'ag-A', `${R1}\nArreglado.\nVeredicto: limpio`)), '');
+  assert.ok(!jsonl(l3.registro).some((x) => x.kind === 'verdict-changed'));
 });
 
 test('Launch_DeadThenRelaunched_ReportPairsByAgentId — el reporte del relanzado va a su salida, no a la caída @story-8.270 @ac-8 @ac-9', () => {
@@ -924,6 +971,36 @@ test('Seguridad_SigueReportadoOSinReporte_NoSeCierra @story-8.296 @ac-15', () =>
     REPORTE(at(-80), [], { advisor: AC, iter: 2, readable: false, reason: 'sin renglón' })], findings: fixed });
   assert.ok(ilegible.problemas.some((p) => p.tipo === 'sin-reporte'), JSON.stringify(ilegible.problemas));
   assert.ok(ilegible.problemas.some((p) => p.tipo === 'arreglado-sin-comprobar'), JSON.stringify(ilegible.problemas));
+});
+
+test('AntesDeFirmar_NombraLosOtrosFrenos (2.1 del reporte de fricción): el cartel que ofrece una exención dice también lo que la firma no destraba', () => {
+  // 🔴 mutación: ofrecer la exención del revisor sin reporte sin mirar el conteo de revisores (se firma al vacío: el cierre
+  // sigue frenado por el conteo)
+  const l = lab();
+  l.anotar(LANZADO(at(-300)));
+  l.setMarker({ checks: { advisors: 'red' } });
+  const cierre = l.closeFindings([]);
+  assert.notEqual(cierre.status, 0);
+  assert.match(out(cierre), /waive-critical --rule SIN-REPORTE/);
+  assert.match(out(cierre), /Antes de firmar: el cierre también frena por esto, y la firma que se ofrece acá no lo destraba/);
+  assert.match(out(cierre), /el conteo de revisores no está en verde \(checks\.advisors=red\)/);
+  // en write-findings, igual
+  const escrito = l.writeFindings([]);
+  assert.match(out(escrito), /waive-critical --rule SIN-REPORTE/);
+  assert.match(out(escrito), /el conteo de revisores no está en verde/);
+  // un crítico eximido sin el ok de una persona: la exención que se ofrece también nombra el conteo
+  const l2 = lab();
+  l2.setMarker({ checks: { advisors: 'red' } });
+  const eximido = l2.closeFindings([{ ...CRIT, disposition: 'waived', reason: 'lo eximo' }]);
+  assert.match(out(eximido), /waive-critical --rule 'SEC-C1'/);
+  assert.match(out(eximido), /el conteo de revisores no está en verde/);
+  // con el conteo en verde, no lo nombra
+  const l3 = lab();
+  l3.anotar(LANZADO(at(-300)));
+  l3.setMarker({ checks: { advisors: 'green' } });
+  const verde = l3.closeFindings([]);
+  assert.match(out(verde), /waive-critical --rule SIN-REPORTE/);
+  assert.doesNotMatch(out(verde), /Antes de firmar/);
 });
 
 test('Renglones_SinReporte_DiceSiYaSeLePidio @story-8.296 @ac-8', () => {

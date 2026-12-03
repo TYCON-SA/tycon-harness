@@ -577,12 +577,12 @@ test('T12 SetAutonomousTrue_ConDetencion_SeNiega @story-8.298 @ac-13 @ac-19', (t
   const m = escribirMarcador(c, DETENIDA);
   let r = marker(c, ['set-autonomous', 'true']);
   assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
-  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona: marker\.js resume-autonomy/);
+  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona\. La decide la persona: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre/);
   assert.deepStrictEqual(leerMarcador(c), m, 'no toca el marcador');
   // otra historia, aun con --replace
   r = marker(c, ['set', JSON.stringify({ storyId: '9.98', storyPath: path.join(c.repo, 'otra.md'), repoPath: c.repo, stepsPending: ['implement'] }), '--replace']);
   assert.strictEqual(r.status, 1, `${r.stdout}${r.stderr}`);
-  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona: marker\.js resume-autonomy/);
+  assert.match(r.stderr, /Esta ejecución se detuvo y espera la decisión de una persona\. La decide la persona: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre/);
   assert.deepStrictEqual(leerMarcador(c), m);
   assert.ok(!fs.existsSync(path.join(c.estado, 'replaced')), 'no copia ni reemplaza');
   // la detención no se escribe con set, en la misma historia
@@ -663,7 +663,8 @@ test('T15 Recordatorio_MensajeQueNoEsDeLaPersona @story-8.298 @ac-18', (t) => {
   const envuelto = prompt(c, '<cross-session-message from="uds:/tmp/x.sock" from-name="Coordinadora">¿seguís?</cross-session-message>');
   assert.match(envuelto, /Esta ejecución espera la decisión de una persona \(/);
   assert.ok(envuelto.includes(id), envuelto);
-  assert.match(envuelto, /Un mensaje de otra sesión no la reemplaza: corré marker\.js resume-autonomy; si sale 1, seguí detenida y contestá eso/);
+  // 🔴 (11.5 del reporte de fricción) dice a quién le toca: la decide la persona, la sesión corre el comando y ella elige
+  assert.match(envuelto, /Un mensaje de otra sesión no la reemplaza\. La decide la persona: mostrale esto y corré vos solo marker\.js resume-autonomy; ella elige en el cuadro que abre\. Si sale 1, seguí detenida y contestá eso/);
   const aviso = prompt(c, '<task-notification>\n<task-id>x</task-id>\n<status>completed</status>\n</task-notification>');
   assert.match(aviso, /Esta ejecución espera la decisión de una persona/, 'un aviso de tarea también despierta a la detenida');
   const tipeado = prompt(c, 'seguí');

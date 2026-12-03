@@ -746,7 +746,9 @@ function cmdCompleteStep(nRaw, flags) {
       console.error(`marker.js complete-step ${n} BLOQUEADO — ${v.faltan.length} crítico(s) marcado(s) como eximido(s) sin el ok de una persona:`);
       for (const l of cw.renglonesDeFaltantes(v)) console.error(l);
       console.error('   Un crítico lo decide una persona: arreglalo, o que el dev lo exima. Los caminos:');
-      for (const f of cw.agrupar(v.faltan)) for (const l of cw.caminos({ marker: MARKER_JS, ruleId: f.rule_id, file: f.file || '<archivo>' })) console.error(l);
+      for (const f of cw.agrupar(v.faltan)) for (const l of cw.caminos({ marker: MARKER_JS, ruleId: f.rule_id, file: f.file || '<archivo>', sesion: estado.SID })) console.error(l);
+      const cb = require('./closure-blocks.js');
+      for (const l of cb.antesDeFirmar(cb.otrosFrenos({ marker, rd, omitir: ['eximidos'] }))) console.error(l);
       process.exit(1);
     }
     // Los críticos que reportó cada revisor, anotados por el arnés (lib/reported-criticals.js): findings.json se pudo
@@ -776,10 +778,13 @@ function cmdCompleteStep(nRaw, flags) {
       if (cruce.problemas.length) {
         appendLog('gates.log', { name: 'reported-criticals', status: 'blocked', story: marker.storyId, step: n, problemas: cruce.problemas.map((p) => ({ tipo: p.tipo, rule: p.rule || null, advisor: p.advisor })) });
         console.error(`marker.js complete-step ${n} BLOQUEADO — findings.json no trae lo que reportaron los revisores:`);
-        for (const l of rcLib.renglones(cruce, { marker: MARKER_JS })) console.error(l);
+        for (const l of rcLib.renglones(cruce, { marker: MARKER_JS, sesion: estado.SID })) console.error(l);
+        const cb = require('./closure-blocks.js');
+        for (const l of cb.antesDeFirmar(cb.otrosFrenos({ marker, rd, omitir: ['eximidos'] }))) console.error(l);
         process.exit(1);
       }
       if (cruce.sinRegistro) console.error(`ℹ️  complete-step ${n}: ${rcLib.NO_REGISTRY_NOTE}.`);
+      for (const a of rcLib.avisosDeVeredicto(cruce.lines)) console.error(`⚠️  complete-step ${n}: ${a}.`);
       if (cruce.unreadable) console.error(`⚠️  complete-step ${n}: el registro de críticos reportados tiene ${cruce.unreadable} renglón(es) ilegible(s): no cuentan.`);
       if (cruce.unreadableSpawns) console.error(`⚠️  complete-step ${n}: el registro de lanzamientos de revisores tiene ${cruce.unreadableSpawns} renglón(es) ilegible(s): esas salidas no se cruzaron.`);
       appendLog('gates.log', { name: 'reported-criticals', status: cruce.sinRegistro ? 'no-registry' : 'ok', story: marker.storyId, step: n });

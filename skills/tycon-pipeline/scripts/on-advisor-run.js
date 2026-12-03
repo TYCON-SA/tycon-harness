@@ -539,7 +539,7 @@ function frenoDelTope({ sessionId, advisor, anotar = true }) {
     const idx = require('./lib/advisor-round.js').inicioDeLaRonda(parsed);
     if (idx >= 0 && Array.isArray(parsed[idx].expected) && parsed[idx].expected.includes(advisor)
       && !parsed.slice(idx + 1).some((d) => d && d.advisor === advisor)) return null;
-    const r = ctx.topeDeVueltas({ args: {}, iter: n + 1, rr, runDir, repoAbs: repo, storyId, storyPath: storyAbs });
+    const r = ctx.topeDeVueltas({ args: {}, iter: n + 1, rr, runDir, repoAbs: repo, storyId, storyPath: storyAbs, sesion: key });
     // al tope sin nada abierto tampoco hay otra vuelta: lanzarlo a mano sería una
     const cartel = r && typeof r === 'object' ? r.sinAbiertos : r;
     if (!cartel) return null;

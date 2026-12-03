@@ -383,6 +383,15 @@ test('Cap_ExtraRound_PedidoLiteralYConSubcomando (2.3): el pedido de la vuelta e
   assert.doesNotMatch(desdeElGancho, /\$HOME/);
 });
 
+test('Cap_Eximirlo_ConLaSesion (2.8): la exención del tope trae la forma de la terminal con la sesión de la corrida', () => {
+  // 🔴 mutación: «marker.js waive-critical …» sin la ruta ni la sesión (en la terminal de la persona da «no hay marker activo»)
+  const lab = laboratorio({ fotos: [1, 2], servidas: [1, 2], findings: [hallazgo('SEC-C1', 'CRITICAL', 'open')] });
+  const r = lab.reloop(3);
+  assert.equal(r.status, 3);
+  assert.match(r.stderr, /\(b\) Eximirlo: [^\n]*marker\.js"? waive-critical --rule <regla> --file <archivo> --reason "<por qué>"/);
+  assert.match(r.stderr, /marker\.js"? waive-critical --rule <regla> --file <archivo> --reason "<por qué>" --terminal --for-session \S+/);
+});
+
 test('Cap_OtherOpen_DebtCommandFirst (5.4): la deuda se anota con el comando primero, y el archivo no se edita a mano', () => {
   // 🔴 mutación: describir el cambio de campo en findings.json (invita a editarlo a mano, y la próxima escritura lo pisa)
   const lab = laboratorio({ fotos: [1, 2], servidas: [1, 2], findings: [hallazgo('TEST-C1', 'CRITICAL', 'open')] });
