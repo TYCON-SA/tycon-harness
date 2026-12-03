@@ -247,6 +247,9 @@ request, and closing too early loses the run.
 - **At startup, also the work folders with uncommitted changes**: each worktree of the harness repos and of the repos
   root with uncommitted changes and no live session inside, with its branch, how many files and how long nobody has
   touched them. It changes nothing. `TYCON_UNSAVED_FOLDERS=0` turns it off.
+- **Startup does not wait for that look**: it shows what the previous startup saw, with its age, and looks at the
+  present in the background for the next one. Without a snapshot younger than 12 hours it looks right away, as before.
+  `TYCON_FINISHED_OPEN_BACKGROUND=0` always looks right away.
 - **In the office and in `/wip`** the session shows «Terminado, falta cerrar» (finished, still to close), with the story
   and since when, also after a day. It does not count as working; if the session is busy with something else, it shows as working.
 
