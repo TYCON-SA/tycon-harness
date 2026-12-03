@@ -2125,6 +2125,39 @@ is "T123 ponerle fecha de corte a una de configuración: rojo" "1" "${RC}"
 MODE="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");const r=(c.rules||[]).find(r=>r&&r.path==="scripts/lib/env-switches.json");console.log(r?String(r.sign_on_change):"falta")' "${ROOT}/scripts/ci/controls-from-base.json")"
 is "T123 el inventario real marca la lista de variables con «turns-off»" "turns-off" "${MODE}"
 
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# T124 · los frenos piden la constancia en cada cambio, aunque la base dé verde: el del commit y el de auto-completar, el
+#        reloj que comparten con el de escrituras por consola, la segunda mirada de ése, y las bibliotecas con que los
+#        frenos leen el comando. Ninguna pasada de la revisión corre un freno, y un cambio que lo afloja pasaba las dos
+#        en verde, sin firma (fila A386, decisión del dueño del 2/12: sólo los frenos, no el sitio).
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# 🔴 mutación: sin la marca en el inventario real, un pedido que cambia cualquiera de ellos sale «entra sin constancia»
+FRENOS="skills/tycon-pipeline/scripts/lib/gate-clock.js skills/tycon-pipeline/scripts/on-pre-commit.js scripts/hooks/pr-auto-complete-guard.js skills/tycon-pipeline/scripts/on-bash-write-after.js skills/tycon-pipeline/scripts/lib/protected-photo.js skills/tycon-pipeline/scripts/lib/command-vars.js skills/tycon-pipeline/scripts/lib/chained-add.js scripts/lib/shell-parse.js skills/tycon-pipeline/scripts/lib/discard-check.js skills/tycon-pipeline/scripts/lib/controls-off.js scripts/lib/bmad-guard.js"
+# las partes del freno de escrituras por consola se cuentan del disco: una parte nueva entra con su marca o la prueba frena
+for p in "${ROOT}"/skills/tycon-pipeline/scripts/lib/bash-gate-*.js; do FRENOS="${FRENOS} skills/tycon-pipeline/scripts/lib/$(basename "${p}")"; done
+case "${FRENOS}" in *bash-gate-words.js*) ok "T124 las partes del freno de escrituras por consola se encuentran en el disco" ;; *) no "T124 no se encontró ninguna parte del freno de escrituras por consola: la prueba no mide nada" ;; esac
+for p in ${FRENOS}; do
+  MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");console.log((c.rules||[]).some(r=>r&&r.path===process.argv[2]&&r.sign_on_change===true)?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json" "${p}")"
+  is "T124 el inventario real marca el freno ${p} con «sign_on_change»" "si" "${MARKED}"
+  [ -f "${ROOT}/${p}" ] && ok "T124 …y ${p} existe" || no "T124 ${p} no existe: la marca no protege nada"
+done
+R="${T}/t124"; make_base "${R}"
+for p in ${FRENOS}; do mkdir -p "${R}/$(dirname "${p}")"; printf '// %s\n' "${p}" > "${R}/${p}"; done
+# el juguete lleva de la regla real sólo las entradas de estos archivos, tal como están: el rojo que se mide es el de la
+# constancia, con la base en verde
+node -e 'const fs=require("fs");const real=JSON.parse(fs.readFileSync(process.argv[1],"utf8")).controls.find(x=>x.name==="base-controls");const f=process.argv[2];const mios=process.argv[3].split(" ");const j=JSON.parse(fs.readFileSync(f,"utf8"));const c=j.controls.find(x=>x.name==="base-controls");c.rules=c.rules.concat(real.rules.filter(r=>r&&typeof r==="object"&&mios.includes(r.path)));fs.writeFileSync(f,JSON.stringify(j,null,2))' "${ROOT}/scripts/ci/controls-from-base.json" "${R}/scripts/ci/controls-from-base.json" "${FRENOS}"
+commit "${R}" "los frenos con las marcas del inventario real"
+pr "${R}"
+for p in ${FRENOS}; do printf '// un cambio que ninguna pasada pone a prueba\n' >> "${R}/${p}"; done
+commit "${R}"
+run "${R}" "${T}/t124.out"
+is "T124 cambiar un freno sin constancia, con la base en verde: rojo" "1" "${RC}"
+lacks "T124 …y no es una pasada la que frena" "${T}/t124.out" "la pasada del pedido frena"
+for p in ${FRENOS}; do
+  grep -F "afloja un control sin la constancia del dueño:" "${T}/t124.out" | grep -F "${p}" > /dev/null \
+    && ok "T124 …pide la firma del dueño por ${p}" || no "T124 ${p} cambió y la revisión no pidió la firma del dueño"
+done
+
 echo
 if [ "${FAILS}" -eq 0 ]; then echo "✅ base-controls: ${TOTAL} verificaciones verdes"; exit 0; fi
 echo "❌ base-controls: ${FAILS} de ${TOTAL} en rojo"
