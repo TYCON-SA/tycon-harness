@@ -550,13 +550,14 @@ const PRECHEQUEO = 'TYCON_SIGN_PRECHECK';
 // ruta literal (signatureCommand): la ventana de permiso no aprueba uno con `$HOME`. Cuando el cartel lo arma otro
 // (el gancho del lanzamiento, que corre sin los argumentos del pedido), va el pedido de la vuelta con sus datos.
 const PEDIDOS_DEL_SET = new Set(['smart-reloop', 'advisors']);
-function pasosDeLaVueltaExtra({ iter, runDir, repoAbs = null, argv = process.argv }) {
+function pasosDeLaVueltaExtra({ iter, runDir, repoAbs = null, storyPath = null, argv = process.argv }) {
   const { homeCommand, signatureCommand, pipelineRel } = require('./home-command.js');
   const rt = require('./rethink.js');
   const q = (s) => (/^[\w@%+=:,./-]+$/.test(String(s)) ? String(s) : `'${String(s).replace(/'/g, "'\\''")}'`);
   const propios = argv.slice(2);
   const args = PEDIDOS_DEL_SET.has(propios[0]) ? propios.map(q)
-    : ['smart-reloop', ...(repoAbs ? ['--repo', q(repoAbs)] : []), '--story', '<ruta de la historia>', '--iter', String(iter)];
+    : ['smart-reloop', ...(repoAbs ? ['--repo', q(repoAbs)] : []), '--story', storyPath ? q(storyPath) : '<ruta de la historia>', '--iter', String(iter),
+      '--files', '<los archivos del cambio>'];
   const pedido = [signatureCommand(pipelineRel('scripts/pipeline.js')), ...args].join(' ');
   const pasos = [];
   let falta = iter >= rt.FIRST_ITER;
@@ -569,7 +570,7 @@ function pasosDeLaVueltaExtra({ iter, runDir, repoAbs = null, argv = process.arg
   return pasos.map((p, i) => `${i + 1}) ${p}`);
 }
 
-function topeDeVueltas({ args, iter, rr, runDir, repoAbs, storyId, vueltaChica = false, sinCodigo = false, baseIter = null }) {
+function topeDeVueltas({ args, iter, rr, runDir, repoAbs, storyId, storyPath = null, vueltaChica = false, sinCodigo = false, baseIter = null }) {
   const tope = rr.tope({ repo: repoAbs });
   const stateDir = stateDirOf(os.homedir());
   const anotar = (g) => { fs.mkdirSync(stateDir, { recursive: true }); fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), story: storyId, iter, ...g })}\n`); };
@@ -680,17 +681,17 @@ function topeDeVueltas({ args, iter, rr, runDir, repoAbs, storyId, vueltaChica =
     for (const r of porConfirmar.agregar) renglones.push(`     · ${r.name}: ${r.reason}`);
     for (const l of porConfirmar.fuera) renglones.push(`     · ${l}`);
     renglones.push('   Una vuelta más lo confirma; si no, el cierre pide eximirlo. La vuelta, en este orden:');
-    for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs })) renglones.push(`     ${p}`);
+    for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs, storyPath })) renglones.push(`     ${p}`);
   } else if (conCambios) {
     renglones.push(`   No quedó nada abierto, pero ${cambiosSinRevisar.motivo}. «Preparar el pull request» lo frena: volvé a lo revisado (te da los`);
     renglones.push('   comandos), llevalo a una historia de arreglo, o pedí la vuelta extra, en este orden:');
-    for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs })) renglones.push(`     ${p}`);
+    for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs, storyPath })) renglones.push(`     ${p}`);
   } else if (!ab.length) renglones.push('   No quedó nada abierto: seguí con «Probar en vivo» y «Preparar el pull request».');
   if (bloquean.length) {
     renglones.push(`   Quedó abierto algo de seguridad o de datos (${bloquean.length}): lo decide una persona. Mostrale esto y preguntale qué hace:`);
     for (const l of rr.resumen(bloquean)) renglones.push(`     · ${l}`);
     renglones.push('   (a) Una vuelta más para arreglarlo, en este orden (no es trámite ni la firma la coordinadora por delegación):');
-    for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs })) renglones.push(`       ${p}`);
+    for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs, storyPath })) renglones.push(`       ${p}`);
     renglones.push('   (b) Eximirlo: marker.js waive-critical --rule <regla> --file <archivo> --reason "<por qué>" (la persona lo aprueba en la ventana de permiso).');
   }
   if (deuda.length) {

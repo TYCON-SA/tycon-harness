@@ -377,8 +377,9 @@ test('Cap_ExtraRound_PedidoLiteralYConSubcomando (2.3): el pedido de la vuelta e
   assert.doesNotMatch(desdeElPedido, /\$HOME/);
   assert.match(desdeElPedido, /pipeline\.js"? smart-reloop --iter 2 --story '\/a b\/s\.md' --extra-round/);
   // 🔴 mutación: tomar los argumentos del proceso que corre (el gancho del lanzamiento no trae ninguno: salía sin subcomando)
-  const desdeElGancho = ctx.pasosDeLaVueltaExtra({ iter: 2, runDir: null, repoAbs: '/repo', argv: ['node', '/x/on-advisor-run.js'] }).join('\n');
-  assert.match(desdeElGancho, /pipeline\.js"? smart-reloop --repo \/repo --story <ruta de la historia> --iter 2 --extra-round/);
+  // y con sus datos: la ruta de la historia y --files (smart-reloop sin archivos sale 2)
+  const desdeElGancho = ctx.pasosDeLaVueltaExtra({ iter: 2, runDir: null, repoAbs: '/repo', storyPath: '/repo/s.md', argv: ['node', '/x/on-advisor-run.js'] }).join('\n');
+  assert.match(desdeElGancho, /pipeline\.js"? smart-reloop --repo \/repo --story \/repo\/s\.md --iter 2 --files <los archivos del cambio> --extra-round/);
   assert.doesNotMatch(desdeElGancho, /\$HOME/);
 });
 
