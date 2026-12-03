@@ -43,7 +43,7 @@ const esPrueba = (f) => /(^|\/)tests?\//.test(f) || /\.test\.(js|sh)$/.test(f) |
 const esCodigo = (f) => (/\.(js|mjs|cjs|sh)$/.test(f) || /(^|\/)\.githooks\//.test(f)) && !/(^|\/)vendor\//.test(f) && !esPrueba(f);
 
 function archivosDelNucleo(root) {
-  return execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20 }).split('\n').filter(Boolean).filter(esCodigo);
+  return execFileSync('git', ['ls-files'], { cwd: root, encoding: 'utf8', maxBuffer: 64 << 20, windowsHide: true }).split('\n').filter(Boolean).filter(esCodigo);
 }
 
 /** La regla: el comentario que está justo arriba de la constante, en una línea. */
@@ -107,7 +107,7 @@ global.Date = Adelantado;
   const bin = path.join(dir, 'bin');
   fs.mkdirSync(bin);
   let real = '/bin/date';
-  try { real = execFileSync('sh', ['-c', 'command -v date'], { encoding: 'utf8' }).trim() || real; } catch (_) { /* el de siempre */ }
+  try { real = execFileSync('sh', ['-c', 'command -v date'], { encoding: 'utf8', windowsHide: true }).trim() || real; } catch (_) { /* el de siempre */ }
   const seg = Math.round(corrimiento / 1000);
   // con -d, -r o --date propios, el date de verdad; si no, el instante corrido (GNU con -d @N, BSD con -r N)
   fs.writeFileSync(path.join(bin, 'date'), `#!/bin/sh
@@ -132,7 +132,7 @@ function correrSuite(root, suite, reloj) {
     delete env.NODE_TEST_CONTEXT;
     const abs = path.join(root, suite.archivo);
     const [cmd, args] = /\.js$/.test(abs) ? [process.execPath, ['--test', abs]] : ['bash', [abs]];
-    const hijo = spawn(cmd, args, { cwd: path.dirname(abs), env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32' });
+    const hijo = spawn(cmd, args, { cwd: path.dirname(abs), env, stdio: ['ignore', 'pipe', 'pipe'], detached: process.platform !== 'win32', windowsHide: true });
     let salida = '';
     const juntar = (c) => { salida += c; if (salida.length > 1 << 20) salida = salida.slice(-(1 << 19)); };
     hijo.stdout.on('data', juntar);
@@ -195,7 +195,7 @@ async function conCortesCorridos(root, lista, f) {
 /** El diario de los originales: en la carpeta de git del árbol (no se commitea), o en la temporal si no es un repo. */
 function diarioDe(root) {
   try {
-    const g = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    const g = execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true }).trim();
     if (g) return path.join(g, 'grace-deadlines-restore.json');
   } catch (_) { /* no es un repo */ }
   return path.join(os.tmpdir(), `grace-deadlines-restore-${crypto.createHash('sha1').update(path.resolve(root)).digest('hex').slice(0, 12)}.json`);
