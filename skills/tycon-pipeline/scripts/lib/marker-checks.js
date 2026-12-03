@@ -42,6 +42,18 @@ function cmdMarkDodRuntimeChecked(payloadJson) {
   let payload;
   try { payload = JSON.parse(payloadJson); } catch (e) {
     console.error('marker.js mark-dod-runtime-checked: payload JSON invalido:', e.message);
+    // una ruta de Windows con una sola barra invertida («D:\Repos») no es JSON. No se corrige sola: «D:\new» sí es JSON
+    // válido y se leería con un salto de línea en la ruta, sin aviso. Se dice qué escribir
+    if (payloadJson.includes('\\')) {
+      console.error('  En Windows, usá barras normales en las rutas: "evidencePath":"D:/Repos/..." (no "D:\\Repos\\...").');
+    }
+    process.exit(2);
+  }
+  // «D:\tmp\build» sí es JSON válido y se lee con una tabulación y un retroceso: una ruta con un carácter de control no
+  // es una ruta, y guardarla así la pierde sin aviso
+  if (typeof payload.evidencePath === 'string' && /[\u0000-\u001f]/.test(payload.evidencePath)) {
+    console.error('marker.js mark-dod-runtime-checked: evidencePath trae un carácter de control (una barra invertida se leyó como \\t, \\n o \\b).');
+    console.error('  En Windows, usá barras normales en las rutas: "evidencePath":"D:/Repos/..." (no "D:\\Repos\\...").');
     process.exit(2);
   }
   const marker = readMarker();

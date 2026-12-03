@@ -1810,6 +1810,12 @@
       "requiere": []
     },
     {
+      "__nota": "A475: mark-dod-runtime-checked con una ruta de Windows con barras invertidas dice que se usen barras normales.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/dod-windows-path.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "una vuelta de revisores no se lanza sobre una carpeta sin ningún cambio contra la rama principal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/empty-work-gate.test.js",
