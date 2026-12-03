@@ -1664,7 +1664,7 @@
     },
     {
       "words": ["websocket", "subprotocol", "permessage", "util", "utf"],
-      "reason": "nombres propios de la librería ws 8.22.0 copiada sin cambios en scripts/tools/office/vendor/ws/ (story 2.81, tanda B): sus archivos (websocket.js, websocket-server.js, subprotocol.js, permessage-deflate.js, buffer-util.js) y sus variables de entorno (WS_NO_BUFFER_UTIL, WS_NO_UTF_8_VALIDATE). Son términos del protocolo y de la librería en inglés técnico; renombrarlos rompería la copia tal cual y su huella. Decidido por el dueño el 2026-11-01."
+      "reason": "nombres propios de la librería ws 8.23.0 copiada sin cambios en scripts/tools/office/vendor/ws/ (story 2.81, tanda B): sus archivos (websocket.js, websocket-server.js, subprotocol.js, permessage-deflate.js, buffer-util.js) y sus variables de entorno (WS_NO_BUFFER_UTIL, WS_NO_UTF_8_VALIDATE). Son términos del protocolo y de la librería en inglés técnico; renombrarlos rompería la copia tal cual y su huella. Decidido por el dueño el 2026-11-01."
     },
     {
       "words": ["gcs", "gce"],
