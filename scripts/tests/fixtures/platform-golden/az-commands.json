@@ -166,6 +166,10 @@
     "`az pipelines runs list` responde por PROYECTO y con atraso; no es la cola. La cola se le pregunta",
     "az devops invoke --area build --resource timeline \\"
   ],
+  "integrations/azure-devops/pedido-en-borrador.md": [
+    "az repos pr policy queue --id <N> --evaluation-id <evaluationId>",
+    "prueba que haya una corrida. Para saberlo, `az repos pr policy list --id <N>` muestra cada una con su `evaluationId`"
+  ],
   "integrations/azure-devops/rules.md": [
     "az devops invoke --area build --resource timeline \\",
     "encolar nada; (b) `az pipelines runs show --id <N>` con los ids siguientes al último conocido —"
