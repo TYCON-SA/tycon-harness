@@ -545,13 +545,12 @@ function corridaAlTope() {
 function sinRondaQueHacer() {
   const t = corridaAlTope();
   if (!t) return 'Corré `pipeline.js advisors --repo <r> --story <s> --files <…>`, lanzá los revisores y volvé a contar.\n';
-  const { homeCommand, pipelineRel } = require('./home-command.js');
-  const marker = homeCommand(pipelineRel('scripts/marker.js'));
+  const rt = require('./rethink.js');
   return `La corrida ya hizo ${t.n} vueltas de revisores: llegó al tope de ${t.tope} vueltas${t.de ? ` (${t.de})` : ''}, y ahí el set de otra vuelta no se sirve\n` +
     'sin una persona. Pedir `pipeline.js advisors` no lo destraba. Las dos salidas:\n' +
     '  (a) Una vuelta extra: 1) pedí el set con `pipeline.js smart-reloop` sin --extra-round: el arnés avisa el tope y dice qué quedó\n' +
-    `      abierto; 2) desde la vuelta ${require('./rethink.js').FIRST_ITER}, escribí la nota de repensar: ${marker} rethink --iter <vuelta> --repeated "<qué se repitió>"\n` +
-    '      (--change "<qué cambia>" | --keep "<por qué sigue igual>"); 3) la persona aprueba el mismo pedido con --extra-round en la\n' +
+    `      abierto; 2) desde la vuelta ${rt.FIRST_ITER}, escribí la nota de repensar:\n        ${rt.noteCommand('<vuelta>')};\n` +
+    '      3) la persona aprueba el mismo pedido con --extra-round en la\n' +
     '      ventana de permiso, o lo corre en su terminal con --terminal.\n' +
     '  (b) Contar los que corrieron sin la constancia: este mismo comando con --trust-ran --ran <los revisores>, que firma la persona\n' +
     '      en la ventana de permiso o en su terminal.\n';

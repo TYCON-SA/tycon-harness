@@ -231,6 +231,12 @@ function repeatedFindings(runDir) {
 }
 
 /** El mensaje llano con que `smart-reloop` frena: qué volvió y qué tiene que decir la nota. */
+// El comando que escribe la nota de la vuelta `iter`, con sus huecos: lo imprime este cartel y el del tope de vueltas
+// (lib/pipeline-advisor-context.js) y check-count al tope (lib/pipeline-reviewers.js). Uno solo, para que no se separen.
+function noteCommand(iter) {
+  return `${homeCommand(pipelineRel('scripts/marker.js'))} rethink --iter ${iter} --repeated "<qué se repitió>" (--change "<qué cambia del enfoque>" | --keep "<por qué sigue igual>")`;
+}
+
 function blockMessage({ iter, runDir, repeated, why }) {
   const lines = [`🛑 Vuelta ${iter} de revisores sin nota de «repensar el enfoque»: smart-reloop no devuelve el set hasta que la corrida la tenga.`];
   if (iter > FIRST_ITER) lines.push(`Cada vuelta desde la ${FIRST_ITER} pide su propia nota; la de las vueltas anteriores no vale para esta.`);
@@ -249,9 +255,9 @@ function blockMessage({ iter, runDir, repeated, why }) {
     'La nota dice (cada campo, al menos ' + MIN_CHARS + ' caracteres): qué se repitió en las vueltas, y o bien qué cambia del enfoque, o bien por qué sigue igual. '
     + 'Si hace falta cambiar la story, primero se cambia la story (con su registro de cambios) y se pasa --story-change.',
   );
-  lines.push(`Comando: ${homeCommand(pipelineRel('scripts/marker.js'))} rethink --iter ${iter} --repeated "<qué se repitió>" (--change "<qué cambia del enfoque>" | --keep "<por qué sigue igual>") [--story-change "<qué cambia de la story>"]`);
+  lines.push(`Comando: ${noteCommand(iter)} [--story-change "<qué cambia de la story>"]`);
   if (runDir) lines.push(`La nota se guarda en ${notePath(runDir, iter)}.`);
   return lines.join('\n') + '\n';
 }
 
-module.exports = { FIRST_ITER, MIN_CHARS, notePath, notesDir, servedPath, readServed, recordServed, recordServedMirror, readServedMirror, clean, validateNote, readNote, readAll, listNotes, brokenWarning, sanearNota, sanearTexto, repeatedFindings, blockMessage };
+module.exports = { noteCommand, FIRST_ITER, MIN_CHARS, notePath, notesDir, servedPath, readServed, recordServed, recordServedMirror, readServedMirror, clean, validateNote, readNote, readAll, listNotes, brokenWarning, sanearNota, sanearTexto, repeatedFindings, blockMessage };

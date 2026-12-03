@@ -551,7 +551,7 @@ const PRECHEQUEO = 'TYCON_SIGN_PRECHECK';
 // (el gancho del lanzamiento, que corre sin los argumentos del pedido), va el pedido de la vuelta con sus datos.
 const PEDIDOS_DEL_SET = new Set(['smart-reloop', 'advisors']);
 function pasosDeLaVueltaExtra({ iter, runDir, repoAbs = null, storyPath = null, argv = process.argv }) {
-  const { homeCommand, signatureCommand, pipelineRel } = require('./home-command.js');
+  const { signatureCommand, pipelineRel } = require('./home-command.js');
   const rt = require('./rethink.js');
   const q = (s) => (/^[\w@%+=:,./-]+$/.test(String(s)) ? String(s) : `'${String(s).replace(/'/g, "'\\''")}'`);
   const propios = argv.slice(2);
@@ -563,8 +563,7 @@ function pasosDeLaVueltaExtra({ iter, runDir, repoAbs = null, storyPath = null, 
   let falta = iter >= rt.FIRST_ITER;
   if (falta) { try { falta = !rt.readNote(runDir, iter).ok; } catch { falta = true; } }
   if (falta) {
-    pasos.push(`la nota de repensar de la vuelta ${iter}: ${homeCommand(pipelineRel('scripts/marker.js'))} rethink --iter ${iter} --repeated "<qué se repitió>" ` +
-      '(--change "<qué cambia del enfoque>" | --keep "<por qué sigue igual>")');
+    pasos.push(`la nota de repensar de la vuelta ${iter}: ${rt.noteCommand(iter)}`);
   }
   pasos.push(`${pedido} --extra-round, y una persona lo aprueba en la ventana de permiso (o lo corre en su terminal con --terminal)`);
   return pasos.map((p, i) => `${i + 1}) ${p}`);
