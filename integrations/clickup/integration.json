@@ -5,6 +5,7 @@
   "kind": "platform",
   "connector": "scripts/connector.js",
   "operations": ["work-item.create", "work-item.update", "work-item.close", "work-item.find", "work-item.read", "assigned.list"],
+  "hardSignals": ["api\\.clickup\\.com", "app\\.clickup\\.com"],
   "capabilities": { "completedHours": "field", "estimate": "field", "workItemType": "native" },
   "settings": [
     { "key": "clickup.token", "type": "secreto", "env": "TYCON_CLICKUP_TOKEN" }

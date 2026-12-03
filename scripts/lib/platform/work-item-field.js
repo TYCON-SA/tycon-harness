@@ -31,8 +31,11 @@ function frontmatter(texto) {
 function valor(fm, clave) {
   const m = fm.match(new RegExp(`^${clave}:[ \\t]*(.*)$`, 'm'));
   if (!m) return null;
-  const v = m[1].replace(/\s+#.*$/, '').trim().replace(/^(["'])(.*)\1$/, '$2').trim();
-  return v && !/^(tbd|null|~)$/i.test(v) ? v : null;
+  const crudo = m[1].replace(/\s+#.*$/, '').trim();
+  // entre comillas es el id tal cual (así se escribe uno con letras); sin comillas, `tbd`, `null` y `~` son «vacío»
+  const entre = /^(["'])(.*)\1$/.exec(crudo);
+  if (entre) return entre[2].trim() || null;
+  return crudo && !/^(tbd|null|~)$/i.test(crudo) ? crudo : null;
 }
 
 /** El id del pedido de trabajo de una historia: de su texto (o su frontmatter) o de un frontmatter ya leído. */
@@ -61,7 +64,10 @@ function write(file, id) {
   if (fin < 0) throw new Error(`${file}: el frontmatter no cierra`);
   const lineas = texto.slice(0, fin).split('\n');
   // con finales CRLF, cada línea guarda su «\r»: la escrita también, para no dejar una con LF suelto
-  const linea = `${NAME}: ${id}${texto.includes('\r\n') ? '\r' : ''}`;
+  // sólo dígitos va como siempre; con letras, entre comillas: sin ellas, `null` o `tbd` se leen como vacío y `1e5` como
+  // un número
+  const escrito = /^\d+$/.test(String(id)) ? String(id) : `"${id}"`;
+  const linea = `${NAME}: ${escrito}${texto.includes('\r\n') ? '\r' : ''}`;
   const en = (rx) => lineas.findIndex((l, i) => i > 0 && rx.test(l));
   const actual = [en(new RegExp(`^${NAME}:`)), en(new RegExp(`^${LEGACY}:`))].find((i) => i > 0);
   if (actual) lineas[actual] = linea;
@@ -99,4 +105,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { NAME, LEGACY, idOf, write, frontmatter };
+module.exports = { NAME, LEGACY, idOf, write, frontmatter, ID };
