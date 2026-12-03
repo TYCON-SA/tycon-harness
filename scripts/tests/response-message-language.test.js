@@ -128,14 +128,46 @@ test('T5 A474 Auto_SinSaberLaPersona_NoAvisa', () => {
   assert.equal(medir(l, 's5', INGLES), null, 'sin transcripción no se sabe en qué escribe la persona');
   assert.equal(medir(l, 's5b', INGLES, transcripcion(l, ['si', 'ok'])), null, 'con «si» y «ok» solos no alcanza');
   // lo que agrega el sistema o devuelve una herramienta no es la persona
+  // (el mensaje en castellano: si el recordatorio contara, la persona sería inglesa y avisaría)
   const conRecordatorio = transcripcion(l, ['<system-reminder>The tool output and the reminders of the system are written in English here.</system-reminder> y?']);
-  assert.equal(medir(l, 's5c', INGLES, conRecordatorio), null);
+  assert.equal(medir(l, 's5c', CASTELLANO, conRecordatorio), null);
+  // un mensaje de otra sesión, una tarea de fondo o una cadena lateral tampoco es la persona
+  const f = path.join(l.home, 'otros.jsonl');
+  const ingles = 'check whether the new branch is in the queue, and if not, why it is not there yet';
+  fs.writeFileSync(f, [
+    JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: 'y?' } }),
+    JSON.stringify({ type: 'user', origin: { kind: 'peer', name: 'otra' }, message: { role: 'user', content: ingles } }),
+    JSON.stringify({ type: 'user', isSidechain: true, message: { role: 'user', content: ingles } }),
+    JSON.stringify({ type: 'user', origin: { kind: 'human' }, message: { role: 'user', content: '[Request interrupted by user for tool use]' } }),
+  ].join('\n') + '\n');
+  assert.equal(medir(l, 's5d', CASTELLANO, f), null);
 });
 
 test('T6 A474 MensajeCortoODudoso_NoAvisa', () => {
   const l = lab('es');
   assert.equal(medir(l, 's6', 'Done: the PR is #2192.'), null, 'corto: no alcanza para decidir');
   assert.equal(medir(l, 's6b', 'The build está verde y the tests pasan, pero the queue sigue con the other one para la tarde.'), null, 'mezclado: no avisa');
+});
+
+test('T8 A474 Castellano_ConCitasEnIngles_NoAvisa (revisión)', () => {
+  const l = lab('es');
+  const citas = [
+    'El revisor dejó dos comentarios, y los dos son de forma. El primero, sobre el nombre de la función:',
+    '> The name of the function should say what it returns, and it is not clear from the code that is there now.',
+    'El segundo, sobre la prueba: “The test only checks the happy path and it does not cover the error that the user sees when the file is not there.”',
+    'Y el de la cola: \'The branch is behind main and it has to be updated before it can go into the queue of the repo.\'',
+    'Los arreglo los dos en la rama y le pido otra vuelta.',
+  ].join('\n');
+  assert.equal(medir(l, 's8', citas), null);
+  assert.equal(medir(l, 's8b', `Lo que mostró la consola:\n\`\`\`\nThe operation was rejected by your operating system because it is not allowed in this folder at all\nThere is nothing else that can be done from here and the process stops now\n`), null, 'una cerca sin cerrar');
+});
+
+test('T9 A474 PersonaConTextoPegadoEnorme_NoTarda (revisión)', () => {
+  const l = lab('auto');
+  const pegado = `fijate si esto anda, y si no, por qué ${'<li>item<br>'.repeat(250000)}`;
+  const t0 = process.hrtime.bigint();
+  medir(l, 's9', INGLES, transcripcion(l, [pegado]));
+  assert.ok(Number(process.hrtime.bigint() - t0) / 1e9 < 5, 'el cierre del turno no espera segundos por un texto pegado');
 });
 
 test('T7 A474 LargoYEnOtroIdioma_LosDosMotivos', () => {

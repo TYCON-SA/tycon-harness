@@ -134,7 +134,7 @@ por `install-tycon-hooks.sh` en cada máquina; casos en `scripts/controls-bench/
   `auto`, el de la persona según sus últimos cinco mensajes juntos (quien contesta «si» o «?» no dice nada solo).
   Cuenta palabras de función (de, que, los · the, of, and) fuera del código, las tablas, las rutas y lo citado, y
   decide sólo con un 70 % de un lado: un mensaje en castellano lleno de comandos y nombres en inglés no avisa. Sobre
-  50.375 mensajes reales de más de 200 caracteres: 3.405 en inglés, y con `auto`, 117 avisos dudosos (0,2 %), casi
+  50.413 mensajes reales de más de 200 caracteres: 3.423 en inglés, y con `auto`, 117 avisos dudosos (0,2 %), casi
   todos por texto pegado (`scripts/lib/message-language.js`).
 - **Opt-out**: `TYCON_RESPONSE_METER=0`. Se calla en el sandbox de evals (`TYCON_EVAL_SANDBOX=1`) para
   no sesgar las mediciones del banco.

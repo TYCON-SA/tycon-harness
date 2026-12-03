@@ -125,7 +125,7 @@ on each machine; cases in `scripts/controls-bench/cases/hooks/02-meters.json`.
   `en`); with `auto`, the person's, from their last five messages together (someone who answers "yes" or "?" says
   nothing alone). It counts function words (de, que, los · the, of, and) outside code, tables, paths and quotes, and
   decides only with 70 % on one side: a Spanish message full of English commands and names does not warn. Over
-  50,375 real messages longer than 200 characters: 3,405 in English, and with `auto`, 117 doubtful warnings (0.2 %),
+  50,413 real messages longer than 200 characters: 3,423 in English, and with `auto`, 117 doubtful warnings (0.2 %),
   almost all from pasted text (`scripts/lib/message-language.js`).
 - **Opt-out**: `TYCON_RESPONSE_METER=0`. It stays quiet in the evals sandbox (`TYCON_EVAL_SANDBOX=1`) so as not to bias
   the bench's measurements.

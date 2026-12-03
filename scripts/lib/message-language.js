@@ -11,8 +11,8 @@
  * y con el 70 % de un lado; si no, «no sé». Ante la duda no avisa: un mensaje en castellano lleno de comandos, tablas y
  * nombres en inglés sigue siendo castellano.
  *
- * Medido sobre 50.356 mensajes reales del asistente de más de 200 caracteres: 46.719 en castellano, 3.398 en inglés,
- * 235 sin decidir y 4 mezclados; las muestras en inglés lo eran de verdad.
+ * Medido sobre 50.413 mensajes reales del asistente de más de 200 caracteres: 46.657 en castellano, 3.423 en inglés,
+ * 333 sin decidir; las muestras en inglés lo eran de verdad. Con `auto`, 117 avisos dudosos (0,2 %), casi todos por texto pegado.
  */
 
 const fs = require('fs');
@@ -36,15 +36,21 @@ const MAYORIA = 0.7;
 /** El texto sin lo que no es prosa: lo que queda es lo que se lee como frase. */
 function soloProsa(texto) {
   return String(texto)
-    .replace(/```[\s\S]*?```/g, ' ')
-    .replace(/~~~[\s\S]*?~~~/g, ' ')
+    // una cerca sin cerrar llega hasta el final, como la muestra la pantalla
+    .replace(/```[\s\S]*?(?:```|$)/g, ' ')
+    .replace(/~~~[\s\S]*?(?:~~~|$)/g, ' ')
+    // una cita con `>` al principio del renglón: es texto de otro
+    .replace(/^[ \t]*>.*$/gm, ' ')
     .replace(/`[^`\n]*`/g, ' ')
     .replace(/^\s*\|.*\|\s*$/gm, ' ')
     .replace(/https?:\/\/\S+/g, ' ')
     .replace(/(?:~|\.{0,2})?\/[\w.\-/]+/g, ' ')
     .replace(/\b[\w.-]+\.(?:js|cjs|mjs|json|md|sh|ps1|ts|tsx|py|cs|txt|yml|yaml)\b/g, ' ')
     .replace(/«[^»]*»/g, ' ')
-    .replace(/"[^"\n]*"/g, ' ');
+    .replace(/“[^”\n]*”/g, ' ')
+    .replace(/"[^"\n]*"/g, ' ')
+    // entre comillas simples sólo lo que abre y cierra como cita (no el apóstrofo de «don't»)
+    .replace(/(^|[\s(\[:])'[^'\n]*'(?=[\s.,;:!?)\]]|$)/gm, '$1 ');
 }
 
 /**
@@ -72,8 +78,14 @@ function idiomaDe(texto, minimo) {
  * resultado de una herramienta, un texto que agrega el sistema). Sin recordatorios del sistema ni envoltorios de
  * comandos; de un mensaje de otra sesión, sólo su contenido.
  */
+// Lo que se lee de un mensaje de la persona: alcanza para decidir el idioma, y un texto pegado enorme con etiquetas
+// sin cerrar no hace lento el cierre del turno.
+const TOPE_PERSONA = 20000;
 function textoDePersona(rec) {
-  if (!rec || rec.type !== 'user' || rec.isMeta === true || rec.isCompactSummary === true) return null;
+  if (!rec || rec.type !== 'user' || rec.isMeta === true || rec.isCompactSummary === true || rec.isSidechain === true) return null;
+  // con `origin` (las transcripciones de ahora), sólo lo que escribió una persona; sin él, el mensaje del usuario
+  if (rec.origin && rec.origin.kind !== 'human') return null;
+  if (rec.toolUseResult) return null;
   const c = rec.message && rec.message.content;
   let t = null;
   if (typeof c === 'string') t = c;
@@ -82,11 +94,14 @@ function textoDePersona(rec) {
     t = c.filter((x) => x && x.type === 'text' && typeof x.text === 'string').map((x) => x.text).join('\n');
   }
   if (!t) return null;
+  t = t.slice(0, TOPE_PERSONA);
   const otra = t.match(/<cross-session-message[^>]*>([\s\S]*?)<\/cross-session-message>/);
   if (otra) t = otra[1];
   // todo bloque entre etiquetas (<system-reminder>, <browser_instruction>, <command-name>…) lo agrega la herramienta,
   // no la persona; y una etiqueta suelta (<artifact-content-authored-by-others/>) tampoco es texto suyo
   t = t.replace(/<([a-z][a-z0-9_-]*)(?:\s[^>]*)?>[\s\S]*?<\/\1>/g, ' ').replace(/<[a-z][a-z0-9_-]*(?:\s[^>]*)?\/>/g, ' ');
+  // lo que escribe el programa cuando la persona corta una herramienta no es texto suyo
+  t = t.replace(/\[Request interrupted by user[^\]]*\]/g, ' ');
   return t.trim() ? t : null;
 }
 

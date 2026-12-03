@@ -48,6 +48,10 @@ const MAX_LINES = Number(process.env.TYCON_RESPONSE_MAX_LINES || 15);
 const MAX_HEADERS = Number(process.env.TYCON_RESPONSE_MAX_HEADERS || 1);
 // El tope de prosa: la variable › `response.max_chars` de la configuración (el perfil del equipo, o el
 // tope del estilo elegido si no lo fija) › 1300, el de siempre, si la configuración no se pudo leer.
+// El tope que se usa cuando la configuración no se lee: el de la variable, si está; si no, el de siempre.
+function topeQueSeUsa() {
+  return process.env.TYCON_RESPONSE_MAX_PROSE_CHARS ? `el tope de TYCON_RESPONSE_MAX_PROSE_CHARS, ${process.env.TYCON_RESPONSE_MAX_PROSE_CHARS}` : 'el tope de siempre, 1300';
+}
 // El idioma configurado (`response.language`: es, en o auto) se lee en la misma pasada; sin configuración, `auto`.
 let IDIOMA_CONFIGURADO = 'auto';
 function topeDeLaConfiguracion() {
@@ -61,10 +65,10 @@ function topeDeLaConfiguracion() {
       return resp.max_chars;
     }
     // rota: se mide con el de siempre, y se dice (no saber el tope no es «el tope es 1300»); el medidor sí hace su parte
-    process.stderr.write('⚠️ tycon: la configuración del arnés está rota (node scripts/lib/tycon-config.js validate dice qué): el medidor de estilo usa el tope de siempre, 1300, hasta que se arregle\n');
+    process.stderr.write(`⚠️ tycon: la configuración del arnés está rota (node scripts/lib/tycon-config.js validate dice qué): el medidor de estilo usa ${topeQueSeUsa()}, hasta que se arregle\n`);
     return null;
   } catch (e) {
-    process.stderr.write(`⚠️ tycon: el medidor de estilo no pudo leer la configuración (${(e && e.message) || e}): usa el tope de siempre, 1300\n`);
+    process.stderr.write(`⚠️ tycon: el medidor de estilo no pudo leer la configuración (${(e && e.message) || e}): usa ${topeQueSeUsa()}\n`);
     return null;
   }
 }
