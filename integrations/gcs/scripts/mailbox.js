@@ -66,7 +66,8 @@ function problemasDelBuzon(mb) {
 
 // ── la llave ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-const CAMPOS_DE_LA_LLAVE = ['provider', 'bucket', 'accessId', 'secret', 'vence', 'rotar'];
+// `cambiada`: el día en que se cargó la llave (lo escribe el sitio al proponerla); no se usa para subir
+const CAMPOS_DE_LA_LLAVE = ['provider', 'bucket', 'accessId', 'secret', 'vence', 'rotar', 'cambiada'];
 
 /** `{ cfg }` con la llave limpia y `destino` (`gcs/<bucket>`), o `{ estado: 'config_ilegible', motivo }` sin valores. */
 function validarLlave(cfg, ruta) {
@@ -161,7 +162,8 @@ const esDelServicio = (status) => status >= 500 || status === 429 || status === 
  *     precondición de no pisar;
  *   · clasificar(r) → `{ tipo, motivo? }`, con el vocabulario de la subida (creado, ya_existe, sin_permiso, llave,
  *     servicio, otro);
- *   · pisada(r) → 'no_pisa' (403 AccessDenied: la cuenta no puede borrar) · 'piso' (200) · null.
+ *   · pisada(r) → 'no_pisa' (403 AccessDenied: la cuenta no puede borrar) · 'piso' (200) · null;
+ *   · probarBorrado() → `{ ok: true }` (403 AccessDenied al borrar un nombre que no existe) o `{ codigo, estado, motivo }`.
  */
 function almacenDeSubida(cfg, { urlBase = null } = {}) {
   const base = String(urlBase || HOST_DE_STORAGE).replace(/\/+$/, '');
@@ -242,7 +244,21 @@ function almacenDeSubida(cfg, { urlBase = null } = {}) {
     return null;
   }
 
-  return { destino: cfg.destino, probarListado, poner, clasificar, pisada };
+  // Una cuenta que puede borrar tampoco es la del buzón. Se pide borrar un nombre que no existe: la que sólo crea contesta
+  // 403 AccessDenied; la que borra, 404 NoSuchKey (o 204). No toca nada que exista
+  async function probarBorrado() {
+    const ruta = rutaDe(`tycon-sonda-de-borrado-${crypto.randomBytes(8).toString('hex')}`);
+    const r = await pedir(url(ruta), { metodo: 'DELETE', cabeceras: firmado('DELETE', ruta, [], {}), timeoutMs: 30000, topeBytes: 64 * 1024 });
+    if (r.error) return { codigo: 1, estado: 'sin_red', motivo: `sin red o sin respuesta del buzón al probar la llave (${r.error.code || r.error.message})` };
+    const codigo = codigoXml(r.cuerpo);
+    const visto = `${r.status}${codigo ? ` ${codigo}` : ''}`;
+    if (r.status === 403 && codigo === 'AccessDenied') return { ok: true };
+    if (r.status === 404 || r.status === 204 || r.status === 200) return { codigo: 2, estado: 'llave_con_borrado', motivo: `la llave del buzón puede borrar objetos del bucket ${cfg.bucket} (${visto}): sólo se acepta una cuenta con storage.objects.create` };
+    if (esDelServicio(r.status)) return { codigo: 1, estado: 'servicio_fallo', motivo: `el servicio del buzón falló al probar la llave (${visto})` };
+    return { codigo: 1, estado: 'otro', motivo: `el buzón contestó ${visto} al probar si la llave borra` };
+  }
+
+  return { destino: cfg.destino, probarListado, probarBorrado, poner, clasificar, pisada };
 }
 
 // ── el sitio ──────────────────────────────────────────────────────────────────────────────────────────────────────

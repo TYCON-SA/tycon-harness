@@ -735,6 +735,20 @@ The sections, in the order of the screen:
 - **Who gets the notices and the requests**: who gets assigned what the
   night finds (an old dependency, a watcher finding). It lives in `operations.json`, in the operations repo. A
   maintainer reviews it.
+- **The run storage**: the key the machines upload their runs to the run storage (the machines' mailbox) with. **It is the only key the site
+  asks for**; every other credential stays out of Configuration. With **Load a new key** you choose where the run storage is
+  and paste the key: in Cloud Storage, the bucket and the HMAC key's id and secret; in Azure, the account, the container
+  and the create-only SAS. Each one carries its rotation date. **Review** checks the shape and shows the file with the
+  secret covered. **Test the key and propose it** tests it against the cloud with the same test the upload runs: listing,
+  reading and deleting must come back «no permission». If the key can read, list or delete, the site rejects it and says
+  why. If the cloud does not answer, it says «the key could not be tested» and proposes nothing. Only a key that can
+  only create opens the pull request to the team profile, in `scripts/metrics/corridas-buzon.json`, with the date of the
+  change. The secret goes in that file and nowhere else: the screen, the responses, the pull request's body and the
+  site's logs show it covered, and it is never shown again. Creating the key in the cloud is still done outside the site
+  (`guides/integrations/gcs-mailbox.en.md`). The test does not see whether the key can create (the first upload from a
+  machine confirms it), nor, in Azure, whether the stored policy lets it overwrite a file that is already there
+  (`node scripts/metrics/upload-runs.js --check-create-only` checks it from a machine). Whoever maintains the harness
+  reviews it.
 
 ![People and machines: one machine to confirm and the confirmed ones](sitio-de-la-organizacion/capturas/configuracion-confirmar-maquina.png)
 
