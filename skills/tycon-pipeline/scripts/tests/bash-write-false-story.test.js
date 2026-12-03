@@ -376,3 +376,59 @@ sh.copy('medir.sh','s9001.md')"`,
     `cd ${c.lab} && python3 -c "o = __import__('os'); o.remove('s9001.md')"`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `escribe la historia: ${cmd}`);
 });
+
+// ── el `for` de un guion entre comillas no es un bucle del shell (A467 2.6) ───────────────────────────────────────────
+// 🔴 Falla con: el `for p in (…):` del cuerpo de un `python -c` se leía como un `for` del shell, y con eso todas las
+// palabras del comando contaban como destinos, también la ruta de `--story` (un `'=>'` del cuerpo hacía pasar el primer
+// filtro de «escribe»). Con una redirección a un archivo en lugar de la tubería, el mismo comando pasaba.
+
+const CUERPO_PY = `"
+import json,sys
+d=json.loads(sys.stdin.read())
+for k,v in d.items():
+    print(k, '=>', len(v) if isinstance(v,list) else v)
+    for p in (v if isinstance(v,list) else []):
+        print('  -', p.get('rule'))
+"`;
+
+test('A467_TuberiaAGuionConFor_NoEsHistoria', () => {
+  const c = carpeta();
+  for (const cmd of [
+    `cd ${c.lab} && node ~/x/pipeline.js write-findings --story s9001.md --repo . 2>&1 | python -c ${CUERPO_PY}`,
+    `cd ${c.lab} && node ~/x/pipeline.js write-findings --story ${c.lab}/s9001.md --repo ${c.lab} 2>&1 | python3 -c ${CUERPO_PY}`,
+    `cd ${c.lab} && node ~/x/pipeline.js write-findings --story s9001.md 2>&1 | node -e "
+const d = JSON.parse(require('fs').readFileSync(0, 'utf8'));
+for (const k in d) console.log(k, '=>', d[k]);
+// for x in [1]: un texto, no un bucle
+"`,
+  ]) {
+    const r = juzgar(c, cmd);
+    assert.ok(!frenaComoHistoria(r), `el guion sólo lee lo que llega por la tubería: ${cmd.slice(0, 90)}\n${r && r.block}`);
+  }
+});
+
+test('A467_ForDelShell_ConOSinOtroShell_Frena', () => {
+  const c = carpeta();
+  const bucle = 'for f in s9001.md; do echo x > \\$f; done';
+  for (const cmd of [
+    `cd ${c.lab} && echo "x" > "s9001.md"`,
+    `cd ${c.lab} && for f in s9001.md; do echo x > $f; done`,
+    `cd ${c.lab} && bash -c "${bucle}"`,
+    `cd ${c.lab} && sh -c "${bucle}"`,
+    `cd ${c.lab} && eval "${bucle}"`,
+    `cd ${c.lab} && bash -c 'for f in s9001.md; do echo x > $f; done'`,
+    `cd ${c.lab} && echo "$(for f in s9001.md; do echo x > $f; done)"`,
+    // un guion que escribe y nombra una historia en un texto sigue frenando: no se sabe a qué escribe (por diseño)
+    `cd ${c.lab} && python - <<'PY'\nimport json, io\np = "findings.json"\nd = {"file": "s9001.md"}\njson.dump(d, io.open(p, "w", encoding="utf-8"))\nPY`,
+  ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `escribe en la historia o no se sabe: ${cmd.slice(0, 90)}`);
+  // el cartel da la salida de un guion que escribe otro archivo, y las dos salidas pasan
+  const r = juzgar(c, `cd ${c.lab} && python - <<'PY'\nimport io\nio.open("findings.json", "w").write("s9001.md")\nPY`);
+  assert.match(r.block, /como argumento/);
+  assert.match(r.block, /archivo aparte/);
+  for (const salida of [
+    `cd ${c.lab} && python - "s9001.md" <<'PY'\nimport io, sys\nio.open("findings.json", "w").write(sys.argv[1])\nPY`,
+    `cd ${c.lab} && python - <<'PY'\nimport io\nio.open("findings.json", "w").write(io.open("nuevos.json").read())\nPY`,
+  ]) assert.ok(!frenaComoHistoria(juzgar(c, salida)), `la salida del cartel pasa: ${salida.slice(0, 60)}`);
+  // …y escribir en la ruta que llega como argumento sigue frenando
+  assert.ok(frenaComoHistoria(juzgar(c, `cd ${c.lab} && python - "s9001.md" <<'PY'\nimport sys\nopen(sys.argv[1], "w").write("x")\nPY`)));
+});
