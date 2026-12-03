@@ -430,6 +430,41 @@ function limpiarProsa(s, maxChars) {
 // distinguirse de una story sin tests. Con las dos dando `rows: []` el consumidor no
 // podría separarlas — que es la forma exacta del falso verde que este archivo existe
 // para cerrar. Campo aditivo: los consumidores que solo leen rows/found no se enteran.
+// Las palabras de VAL-W21, en castellano y en inglés, sin nombrar ningún proveedor ni plataforma (es núcleo). Se buscan
+// en las palabras de cada renglón de la sección de pruebas, con los nombres de prueba partidos (`Cobro_ConMockDelProveedor`
+// → «cobro con mock del proveedor»).
+const SIMULA_RE = /\b(mock\w*|stub\w*|fake\w*|simulad[oa]s?|simula[nr]?|de mentira|doble de prueba|test doubles?|msw|nock|wiremock)\b/;
+const AFUERA_RE = /\b(proveedor\w*|tercero\w*|third party|extern[oa]s?|external\w*|vendor\w*|pasarela\w*|gateway\w*|webhook\w*|servicio de afuera)\b/;
+const REAL_RE = /\b(real(es)?|sandbox\w*|claves? de prueba|test keys?|en vivo|live|staging|homologaci[oó]n|contra el servicio)\b/;
+const SIN_SERVICIO_REAL_RE = /^\s*[-*]?\s*`?sin-servicio-real\s*:/im;
+
+/** Las palabras de un renglón, con los nombres de prueba partidos y en minúsculas. */
+function palabrasDe(linea) {
+  return String(linea)
+    .replace(/([a-záéíóúñ0-9])([A-ZÁÉÍÓÚÑ])/g, '$1 $2')
+    .replace(/[_|`*]/g, ' ')
+    .replace(/-/g, ' ')
+    .toLowerCase();
+}
+
+/**
+ * VAL-W21: el aviso, o null. Lo devuelve `pipeline.js validators` (campo `servicio_real`) para que la pregunta llegue al
+ * validar la historia, antes de programar; mech-check no lo repite.
+ * Avisa si algún renglón de la sección de pruebas simula un servicio de afuera y ninguno (fuera
+ * de los que simulan) va contra el real; no, si la historia dice `sin-servicio-real: <por qué>`.
+ */
+function pruebasSinServicioReal(story) {
+  const sec = storySection(story, 'tests');
+  if (!sec || SIN_SERVICIO_REAL_RE.test(stripFrontmatter(story))) return null;
+  const lineas = sec.text.split('\n').map(palabrasDe);
+  const simuladas = lineas.filter((l) => SIMULA_RE.test(l) && AFUERA_RE.test(l));
+  if (!simuladas.length) return null;
+  if (lineas.some((l) => REAL_RE.test(l) && !SIMULA_RE.test(l))) return null;
+  return `Las pruebas simulan un servicio de afuera (${simuladas.length} renglón/es de la sección de pruebas) y ninguna va contra el servicio real. `
+    + '¿Hace falta una prueba contra el servicio real o su sandbox (con sus claves de prueba)? Si no, una línea en la historia lo dice: '
+    + '`sin-servicio-real: <por qué>`. Lo decide la persona: es un aviso, no frena.';
+}
+
 function parseTestsTable(specContent) {
   const empty = (extra) => ({ rows: [], hasAcColumn: false, found: false, headingLevel: 0, warnings: [], ...extra });
   if (!specContent) return empty();
@@ -928,7 +963,8 @@ function runStoryChecks({ repo, storyPath, files = [] }) {
 
   // ── VAL-W20: la columna Archivos nombra sólo código que la historia declara ──
   // La matriz vence por esos nombres, contra el código declarado (sin las pruebas): uno mal escrito, o que no es código,
-  // deja su criterio venciendo como siempre (el arreglo se pierde) y se ve recién al cerrar. Se dice antes de programar.
+  // deja su criterio venciendo como siempre (el arreglo se pierde) y se ve recién al cerrar. Se dice con los revisores, antes de
+  // cerrar (mech-check no corre al validar la historia).
   const declaradosDeLaTabla = new Set(require('./test-scope.js').parseDeclaredFiles(story, { allForms: true }).map((d) => String(d).replace(/^\.\//, '')));
   const nombrados = [...new Set(table.rows.flatMap((r) => (r.archivos || []).map((a) => a.replace(/^\.\//, ''))))];
   // el código de la matriz: el de code-files.js con lo que sume la organización, más `.sql`
@@ -1179,7 +1215,7 @@ function runValidatorChecks({ repo, storyPath, files = [] }) {
   return { findings, ok, ambiguous };
 }
 
-module.exports = {
+module.exports = { pruebasSinServicioReal,
   runValidatorChecks,
   parseAcsFromSpec,
   acTextsFromSpec,
