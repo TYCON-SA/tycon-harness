@@ -26,7 +26,7 @@ const { resolveSessionId } = require('./session-id.js');
 const { expandirRuta } = require('./command-vars.js');
 const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
 const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, posicionesDeComando, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
-const { CD_DEL_TRAMO, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
+const { CD_DEL_TRAMO, NOMBRA_UNA_CONSTANCIA, comandosSimplesDelTramo, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, destinoEnteroDeCopia, palabrasEnterasDelShell, sinRedireccionesEnteras, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
 const { ESCRIBE, HEREDOC_ENTERO, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
 const { FOR_IN, anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, cwdDelComando, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
@@ -568,6 +568,19 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       // palabra, leída entera, es una carpeta dentro de la Papelera, sus piezas se cambian por ella. Nada más se toca
       let juntas = args;
       const papelera = destinoEnLaPapeleraConSubcomando(ultimaPalabraDelShell(limpio));
+      // un destino armado con un `$(…)` o comillas invertidas que nombra una constancia no se puede resolver antes, y
+      // partido en palabras ya no la nombra: frena, como la redirección a un destino así (A479). Se lee entero, sin las
+      // redirecciones, las opciones ni un comentario, y con `-t`
+      const enteras = palabrasEnterasDelShell(sinRedireccionesDeSalida(limpio).replace(/(?<![<\d])<(?!<)\s*[^\s<>;&|]+/g, ' ').trim().replace(PREFIJO, ''));
+      const armado = enteras && destinoEnteroDeCopia(enteras.slice(c.split(' ').length), OPCIONES_CON_VALOR[c] ? (a) => argumentosDeCopia(c, a) : null, !['rsync', 'scp', 'ditto'].includes(c));
+      if (!papelera && armado && /\$\(|`/.test(armado) && NOMBRA_UNA_CONSTANCIA.test(armado)) { out.push(armado); continue; }
+      // un `$(…)` con un operador adentro (`$(cd r && git rev-parse …)`) llega cortado: el comando se lee entero desde el
+      // texto original, y cuenta sólo su destino
+      const cortados = enteras ? [] : comandosSimplesDelTramo([cmd, ...comandosAnidados(String(cmd))], tramo).map((s) => {
+        const p = palabrasEnterasDelShell(s.trim().replace(PREFIJO, ''));
+        return p && destinoEnteroDeCopia(sinRedireccionesEnteras(p).slice(c.split(' ').length), OPCIONES_CON_VALOR[c] ? (a) => argumentosDeCopia(c, a) : null, !['rsync', 'scp', 'ditto'].includes(c));
+      }).filter((d) => d && /\$\(|`/.test(d) && NOMBRA_UNA_CONSTANCIA.test(d));
+      if (!papelera && cortados.length) { out.push(cortados[0]); continue; }
       if (papelera) {
         const sinCierres = (x) => String(x).replace(/[)"'\s]/g, '');
         for (let k = 1; k <= args.length; k++) {
