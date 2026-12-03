@@ -124,7 +124,7 @@ async function create(args, ctx) {
   const cuerpo = { name: args.title, markdown_description: descripcion, tags, ...estimacion(args.estimate, value) };
   const r = await api.pedir('POST', `/list/${lista}/task`, cuerpo, `la lista ${lista}`);
   // cortado después de mandarlo: la tarea pudo haberse creado, y reintentar la duplicaría
-  if (!r.ok && r.incierto) return no('no_medido', `no sé si se creó la tarea en la lista ${lista} (${r.detail}): buscala por su etiqueta antes de reintentar, para no duplicarla`);
+  if (!r.ok && r.incierto) return no(r.reason, `a medias: no sé si se creó la tarea en la lista ${lista} (${r.detail.replace(/^a medias: /, '')}): buscala por su etiqueta antes de reintentar, para no duplicarla`);
   if (!r.ok) return r;
   const id = r.body && typeof r.body.id === 'string' && idValido(r.body.id) ? r.body.id : null;
   if (!id) return no('no_medido', 'ClickUp creó algo, pero la respuesta no trae el id de la tarea');

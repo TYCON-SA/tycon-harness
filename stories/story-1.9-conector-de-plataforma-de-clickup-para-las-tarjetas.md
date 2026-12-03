@@ -26,6 +26,7 @@ files_to_modify:
   - guides/integrations/platform-connectors.md
   - guides/integrations/platform-connectors.en.md
   - INDEX.md
+  - scripts/lib/spanish-words.json
   - skills/tycon-pipeline/steps/close-work-item.md
   - skills/tycon-pipeline/scripts/lib/external-flags.js
   - scripts/tests/harness-health.test.sh
@@ -100,7 +101,7 @@ para la tarjeta y la historia no se desaten y nadie cargue a mano lo que el arn�
 | T23 | `ClickUp_MarcarActiva_IdConLetras` | — | unit | el arranque marca activa una tarjeta con id `86abc12` y otras con id numérico | el id con letras llega tal cual; el de dígitos, como número |
 | T24 | `ClickUp_Find_EtiquetaConEspacios` | 6 | unit | buscar `story 1.9`; buscar etiquetas con salto de línea, coma, punto y coma, borde en blanco, vacía o larga | encuentra la tarea; lo demás, rechazado |
 | T25 | `ClickUp_Config_IdsLargosComoTexto` | — | unit | `lists:` con un id de 18 dígitos y uno con ceros adelante, sin comillas | quedan como texto, sin cambiar; uno que entra entero sigue siendo número |
-| T26 | `ClickUp_RespuestaCortada_NoSeSabeSiSeHizo` | 1 | unit | la respuesta de crear la tarea se corta a la mitad; la de leerla; la de cambiarle el estado | crear: no_medido que dice que no se sabe si se creó y que se busque antes de reintentar (la tarea quedó creada); leer: no_medido «se cortó»; cambiar: no_medido que no se sabe si se hizo; ninguno dice «no es JSON» |
+| T26 | `ClickUp_RespuestaCortada_NoSeSabeSiSeHizo` | 1 | unit | la respuesta de crear la tarea se corta a la mitad; la de leerla; la de cambiarle el estado; la conexión se cae antes de contestar la creación; la creación contesta 200 sin JSON; sin servidor | crear: «a medias: no sé si se creó», que se busque antes de reintentar (la tarea quedó creada) y el resumen dice «quedó a medias»; leer: no_medido «se cortó»; cambiar: «a medias», no se sabe si se hizo; conexión caída: red, «a medias»; 200 sin JSON: «a medias»; sin servidor: red, sin «a medias»; ninguno dice «no es JSON» |
 
 ## Tasks / Subtasks
 
@@ -246,7 +247,7 @@ claude-opus-5-5 (Claude Code, pipeline TYCON)
 
 ## Change Log
 
-- Revisión de TYCON en el pedido #2164: la constancia del cambio de control sale del pedido (la firma el dueño del repo de TYCON). A una tarea que nunca existió la API le contesta 401 «Team not authorized»: el ClickUp de mentira la imita y el conector la informa como no_encontrado (T9). Un pedido que escribe y se corta dice que no se sabe si se hizo, y la creación pide buscar la tarjeta antes de reintentar (T26). El token sólo va a api.clickup.com o a esta máquina (T21). T124 exige los comandos de pedido a todo conector que atienda alguna operación de pedido de cambio, y ninguno a los que no. Después, por T17 de nightly-sources (el núcleo no suma nombres nuevos): «clickup» entra en el renglón de gitlab y glab, que ya nombra plataformas, y el motivo no repite el nombre.
+- Revisión de TYCON en el pedido #2164: la constancia del cambio de control sale del pedido (la firma el dueño del repo de TYCON). A una tarea que nunca existió la API le contesta 401 «Team not authorized»: el ClickUp de mentira la imita y el conector la informa como no_encontrado (T9). Un pedido que escribe y se corta dice que no se sabe si se hizo, y la creación pide buscar la tarjeta antes de reintentar (T26). El token sólo va a api.clickup.com o a esta máquina (T21). T124 exige los comandos de pedido a todo conector que atienda alguna operación de pedido de cambio, y ninguno a los que no. Después, por T17 de nightly-sources (el núcleo no suma nombres nuevos): «clickup» entra en el renglón de gitlab y glab, que ya nombra plataformas, y el motivo no repite el nombre. Segunda vuelta de TYCON: una escritura cuya conexión se cae antes de la respuesta, o que recibe un 2xx sin JSON, también dice que no se sabe si se hizo (una conexión que no llegó a abrirse sigue siendo red); ese «no» empieza con «a medias: », para que el resumen de la capa no diga «no se tocó» (T26). La lista de archivos suma spanish-words.json.
 
 - Revisión adversarial previa (SADV-C2): fijadas las claves de configuración (`org`, bloque genérico `lists:` con story/bug/epic) y el secreto `clickup.token`; nueva sección «La configuración».
 - Revisión adversarial previa (SADV-C3): criterio 14 (update sobre una tarea cerrada → pideReabrir), con T16.

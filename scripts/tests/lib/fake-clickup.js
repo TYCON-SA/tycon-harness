@@ -16,7 +16,9 @@
  * equipo (el id del workspace) · porPagina (de fábrica 100, como la API) · fallar ([{ method, ruta, page?, status }]: esa
  * llamada contesta ese código; `ruta` es el pathname sin /api/v2, un texto exacto o una RegExp) · enlaces, entradas y
  * comentarios (lo que quedó escrito) · borradas (ids de tareas que existieron y se borraron) · cortar ([{ method, ruta }]:
- * esa llamada hace lo suyo y corta la respuesta a la mitad, como una conexión que se cae mientras llega).
+ * esa llamada hace lo suyo y corta la respuesta a la mitad, como una conexión que se cae mientras llega) · colgar
+ * ([{ method, ruta }]: esa llamada hace lo suyo y cierra la conexión sin contestar nada) · sinJson ([{ method, ruta }]:
+ * esa llamada hace lo suyo y contesta 200 con un cuerpo vacío).
  * Como la API real: una tarea que nunca existió contesta 401 «Team not authorized» (OAUTH_027); una borrada, 404.
  * Una tarea: { id, name, status: { status, type }, list: { id }, tags: [{ name }], assignees: [{ id, username }],
  * parent, url, time_estimate }.
@@ -45,6 +47,8 @@ function arrancarClickupFalso({ token, st = {} } = {}) {
   st.comentarios = st.comentarios || [];
   st.borradas = st.borradas || [];
   st.cortar = st.cortar || [];
+  st.colgar = st.colgar || [];
+  st.sinJson = st.sinJson || [];
   let siguiente = 1;
   const llamadas = [];
 
@@ -55,8 +59,11 @@ function arrancarClickupFalso({ token, st = {} } = {}) {
     const query = {};
     for (const [k, v] of u.searchParams) (query[k] = query[k] || []).push(v);
     llamadas.push({ method: req.method, ruta, query, auth: req.headers.authorization || null, tipo: req.headers['content-type'] || null, cuerpo });
-    const corta = st.cortar.some((f) => f.method === req.method && (f.ruta instanceof RegExp ? f.ruta.test(ruta) : f.ruta === ruta));
+    const pide = (lista) => lista.some((f) => f.method === req.method && (f.ruta instanceof RegExp ? f.ruta.test(ruta) : f.ruta === ruta));
+    const corta = pide(st.cortar);
     const json = (status, doc) => {
+      if (pide(st.colgar)) return res.socket.destroy();
+      if (pide(st.sinJson)) { res.writeHead(200); return res.end(); }
       const texto = JSON.stringify(doc);
       if (!corta) { res.writeHead(status, { 'Content-Type': 'application/json' }); return res.end(texto); }
       // la cabecera dice el largo entero y llega la mitad: el cliente ve la respuesta cortada

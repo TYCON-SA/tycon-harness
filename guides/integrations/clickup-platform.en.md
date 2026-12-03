@@ -92,9 +92,11 @@ Two ClickUp answers worth knowing how to read:
 
 - For a task that never existed, ClickUp answers 401 "Team not authorized", not 404 (a deleted one does get 404). On a
   task route, the connector reports it as "not found", not as a rejected token.
-- If a request that writes (creating the card, changing its status) is cut, ClickUp may have done it anyway. The answer
-  is "not measured" and says it is unknown whether it happened: before retrying, look the card up by its tag, so as not
-  to duplicate it.
+- If a request that writes (creating the card, changing its status) goes out but does not finish well (the time limit
+  runs out, the connection drops, the answer is cut or a 200 arrives without JSON), ClickUp may have done it anyway.
+  The answer starts with "a medias" ("half done") and says it is unknown whether it happened: before retrying, look the
+  card up by its tag, so as not to duplicate it. If the connection never opened, it is "network" and the request did
+  not go out.
 
 ## How it is tested
 

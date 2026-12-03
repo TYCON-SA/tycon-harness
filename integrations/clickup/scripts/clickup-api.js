@@ -11,8 +11,10 @@
 // Dos casos de la API real:
 //   · a una tarea que nunca existió ClickUp le contesta 401 «Team not authorized» (a una borrada, 404). En una ruta de
 //     tarea ese 401 es no_encontrado: no se dice «token rechazado» de un token que anda;
-//   · si un pedido que escribe (POST o PUT) se corta por tiempo, o se corta la respuesta, ClickUp pudo haberlo hecho: el
-//     «no» lleva `incierto: true` y dice que no se sabe si se hizo, para que nadie lo reintente a ciegas.
+//   · si un pedido que escribe (POST o PUT) no termina bien después de salir (vence el tope, se cae la conexión, se
+//     corta la respuesta o llega un 2xx sin JSON), ClickUp pudo haberlo hecho: el «no» empieza con «a medias: », lleva
+//     `incierto: true` y dice que no se sabe si se hizo, para que nadie lo reintente a ciegas. Una conexión que no llegó
+//     a abrirse (sin servidor, sin nombre, certificado rechazado) es «red»: ahí el pedido no salió.
 
 const PUBLICA = 'https://api.clickup.com/api/v2';
 const SERVIDOR = 'api.clickup.com';
@@ -23,6 +25,8 @@ const TOTAL_MS = 2 * 60 * 1000;
 const MAX_PAGINAS = 100;
 
 const no = (reason, detail) => ({ ok: false, reason, detail });
+// las fallas en las que el pedido no llegó a salir de la máquina: reintentar no duplica nada
+const SIN_SALIR = /^(ECONNREFUSED|ENOTFOUND|EAI_AGAIN|ENETUNREACH|EHOSTUNREACH|CERT_|ERR_TLS_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_)/;
 
 /** La raíz de la API: la pública, o la de TYCON_CLICKUP_API_URL si es segura. `{ base }` o `{ problem }`. */
 function raiz(env) {
@@ -53,7 +57,7 @@ function cliente(token, env) {
   async function pedir(method, ruta, cuerpo, donde) {
     const escribe = method !== 'GET';
     // un pedido que escribe y no terminó: ClickUp pudo haberlo hecho
-    const incierto = (que) => ({ ...no('no_medido', `${que}: no sé si ClickUp lo hizo; mirá antes de reintentar`), incierto: true });
+    const incierto = (reason, que) => ({ ...no(reason, `a medias: ${que}: no sé si ClickUp lo hizo; mirá antes de reintentar`), incierto: true });
     if (r.problem) return r.problem;
     const queda = deadline - Date.now();
     if (queda <= 0) return no('no_medido', `se alcanzó el tope de tiempo antes de pedir ${donde}: no se mide a medias`);
@@ -63,16 +67,19 @@ function cliente(token, env) {
     try {
       res = await fetch(`${r.base}${ruta}`, { method, headers, body: cuerpo === undefined ? undefined : JSON.stringify(cuerpo), redirect: 'manual', signal: AbortSignal.timeout(Math.min(POR_PEDIDO_MS, queda)) });
     } catch (e) {
-      if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) return escribe ? incierto(`${donde}: ClickUp no contestó a tiempo`) : no('no_medido', `${donde}: ClickUp no contestó a tiempo`);
-      const causa = (e && e.cause && (e.cause.code || e.cause.message)) || (e && e.message) || 'sin detalle';
-      return no('red', `no pude hablar con ClickUp pidiendo ${donde} (${String(causa).split('\n')[0]})`);
+      if (e && (e.name === 'TimeoutError' || e.name === 'AbortError')) return escribe ? incierto('no_medido', `${donde}: ClickUp no contestó a tiempo`) : no('no_medido', `${donde}: ClickUp no contestó a tiempo`);
+      const codigo = String((e && e.cause && e.cause.code) || '');
+      const causa = String(codigo || (e && e.cause && e.cause.message) || (e && e.message) || 'sin detalle').split('\n')[0];
+      // la conexión se cayó con el pedido ya mandado: ClickUp pudo haberlo hecho
+      if (escribe && !SIN_SALIR.test(codigo)) return incierto('red', `se cortó la conexión con ClickUp pidiendo ${donde} (${causa})`);
+      return no('red', `no pude hablar con ClickUp pidiendo ${donde} (${causa})`);
     }
     if (res.status >= 300 && res.status < 400) return no('no_medido', `ClickUp redirigió el pedido de ${donde} (${res.status}): no se sigue, para que el token no salga`);
     // la respuesta se lee entera primero: un corte acá (por tiempo o de la conexión) no es «no es JSON»
     let texto;
     try { texto = await res.text(); } catch (_) {
       const que = `${donde}: la respuesta de ClickUp (${res.status}) se cortó antes de terminar`;
-      return escribe && res.ok ? incierto(que) : no('no_medido', que);
+      return escribe && res.ok ? incierto('no_medido', que) : no('no_medido', que);
     }
     let body = null;
     try { body = texto ? JSON.parse(texto) : null; } catch (_) { body = null; }
@@ -84,7 +91,8 @@ function cliente(token, env) {
     if (res.status === 401 || res.status === 403) return no('rechazado', `ClickUp rechazó el pedido de ${donde} (${res.status}${err}): el token no tiene acceso o venció`);
     if (res.status === 404) return no('no_encontrado', `${donde}: no existe o el token no la ve (404${err})`);
     if (!res.ok) return no('no_medido', `ClickUp contestó ${res.status} en ${donde}${err}`);
-    if (body === null) return no('no_medido', `${donde}: la respuesta no es JSON`);
+    // un 2xx sin JSON en una escritura: ClickUp la aceptó, pero no dice qué hizo
+    if (body === null) return escribe ? incierto('no_medido', `${donde}: ClickUp contestó ${res.status} sin JSON`) : no('no_medido', `${donde}: la respuesta no es JSON`);
     return { ok: true, body };
   }
 
