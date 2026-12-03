@@ -1091,7 +1091,7 @@ test('A430 WorkItemField_IdConLetrasVaEntreComillas — un id que no es sólo d�
       fs.writeFileSync(story, '---\nstory: "1"\nstatus: draft\n---\n# x\n');
       F.write(story, id);
       const txt = fs.readFileSync(story, 'utf8');
-      assert.match(txt, new RegExp(`^${linea.replace(/"/g, '\\"')}$`, 'm'), id);
+      assert.ok(txt.split('\n').includes(linea), `${id}: falta el renglón ${linea}`);
       assert.strictEqual(F.idOf(txt), id, `se relee igual: ${id}`);
     }
   } finally { fs.rmSync(d, { recursive: true, force: true }); }
