@@ -14,7 +14,7 @@ El revisor `go-reviewer` lee los `.go` que cambió la historia y marca lo que el
 | Un error que se pierde entero: una llamada que devuelve un error y nadie mira el resultado | Un error que sale de una función exportada sin decir qué se estaba haciendo |
 | Un `context.Context` que se corta: la cancelación o el plazo del pedido no llegan a lo que se llama | Un archivo, una respuesta HTTP o unas filas que no se cierran, o se cierran mal |
 | Una goroutine que no termina nunca | Tres o más pruebas iguales que cambian sólo los datos, sin tabla |
-| Un `panic` en un paquete que no es `main`, para algo que el que llama podría manejar | Un error descartado a propósito sin un comentario que diga por qué |
+| Un `panic` en un paquete que no es `main` por datos que llegan con el programa corriendo | Un error descartado a propósito sin un comentario que diga por qué |
 
 Lo que cada regla deja afuera (por ejemplo, `fmt.Println`, un `defer f.Close()` de un archivo que sólo se lee, las
 funciones `Must*` o `init()`) está en las instrucciones del revisor, `agents/go-reviewer.md`. El catálogo, con el

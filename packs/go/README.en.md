@@ -14,7 +14,7 @@ The `go-reviewer` reviewer reads the `.go` files the story changed and flags wha
 | An error lost entirely: a call that returns an error and nobody looks at the result | An error that leaves an exported function without saying what was being done |
 | A `context.Context` that gets cut: the request's cancellation or deadline does not reach what is called | A file, an HTTP response or query rows that are not closed, or are closed wrong |
 | A goroutine that never ends | Three or more identical tests that change only the data, without a table |
-| A `panic` in a package that is not `main`, for something the caller could handle | An error discarded on purpose without a comment saying why |
+| A `panic` in a package that is not `main` over data that arrives while the program runs | An error discarded on purpose without a comment saying why |
 
 What each rule leaves out (for example `fmt.Println`, a `defer f.Close()` on a file that is only read, `Must*`
 functions or `init()`) is in the reviewer's instructions, `agents/go-reviewer.md`. The catalog, with each rule's usual
