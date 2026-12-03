@@ -26,7 +26,7 @@ const { resolveSessionId } = require('./session-id.js');
 const { expandirRuta } = require('./command-vars.js');
 const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
 const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, posicionesDeComando, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
-const { CD_DEL_TRAMO, conCarpetasNombradas, conCarpetasPorTramo } = require('./bash-gate-folders.js');
+const { CD_DEL_TRAMO, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
 const { ESCRIBE, HEREDOC_ENTERO, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
 const { FOR_IN, anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, cwdDelComando, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
@@ -180,49 +180,6 @@ function enLaPapelera(ruta) {
  * cuentan: lo que no se ve no pasa. Las escrituras comunes (`>`, `tee`, `node -e`) las ve `extractWriteTargets`.
  * Casos: scripts/controls-bench/cases/hooks/01-frenos-duros.json
  */
-/**
- * La última palabra del texto como la lee el shell: un blanco dentro de comillas, de un `$(…)` o de comillas invertidas
- * no la corta. La lectura de siempre (palabrasEnteras) parte un `$(…)` en sus blancos y le saca su `)`; ésta sirve sólo
- * para mirar el destino entero de un `mv`/`cp` (A477). Devuelve el texto crudo de la palabra, con sus comillas, o null.
- */
-function ultimaPalabraDelShell(texto) {
-  const t = String(texto || '').replace(/\s+$/, '');
-  let q = null;
-  let hondo = 0;
-  let desde = 0;
-  for (let i = 0; i < t.length; i++) {
-    const ch = t[i];
-    if (q === "'") { if (ch === "'") q = null; continue; }
-    if (ch === '\\') { i++; continue; }
-    if (q === '"') { if (ch === '"') q = null; else if (ch === '$' && t[i + 1] === '(') { hondo++; i++; } else if (ch === ')' && hondo) hondo--; continue; }
-    if (ch === "'" || ch === '"') { q = ch; continue; }
-    if (ch === '`') { const k = t.indexOf('`', i + 1); if (k < 0) return null; i = k; continue; }
-    if (ch === '$' && t[i + 1] === '(') { hondo++; i++; continue; }
-    if (ch === ')' && hondo) { hondo--; continue; }
-    if (!hondo && /\s/.test(ch)) desde = i + 1;
-  }
-  return q || hondo ? null : t.slice(desde) || null;
-}
-
-/**
- * El destino a la Papelera de un `mv`/`cp` con una fecha en su nombre, cuando no hay duda: una sola carpeta dentro de la
- * Papelera de la casa (`~/.Trash/x-$(date +%H%M%S)`, `$HOME/.Trash/…`, la ruta entera), sin `..` ni otra `/`, y cada
- * `$(…)` es un `date +FORMATO` cuyo resultado no trae blancos ni `/`: lo que imprime otro programa sin comillas el shell
- * lo parte en palabras (`$(echo viejo .)` mueve a `.`), y con comillas puede traer `/` o `..`. Devuelve el destino, o null.
- */
-// (sin el punto: dos fechas que imprimen `.` arman un `..` que el texto no muestra)
-const FECHA_SIN_BLANCOS = /\$\(date\s+\+(?:[A-Za-z0-9_:+-]|%[YmdHMSsyjFT%])+\)/g;
-function destinoEnLaPapeleraConSubcomando(palabra) {
-  if (!palabra || !/\$\(/.test(palabra) || /\.\./.test(palabra)) return null;
-  const v = palabra.replace(/^(["']?)([\s\S]*)\1$/, '$2');
-  const casa = os.homedir().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const m = new RegExp(`^(?:~|\\$HOME|\\$\\{HOME\\}|${casa})/(?:\\.Trash|\\.local/share/Trash/files)/([^/]+)$`).exec(v);
-  if (!m) return null;
-  // fuera de las fechas no queda ningún `$(`, comilla invertida, blanco ni comilla
-  const resto = m[1].replace(FECHA_SIN_BLANCOS, 'F');
-  return /[$`\s'"\\]/.test(resto) || resto === m[1] ? null : v;
-}
-
 function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
   // las constancias firmadas: las de cambio de control, la del salteo del pase adversarial y el registro del arnés
   // (`gates.log`), que lleva el renglón de la firma del salteo

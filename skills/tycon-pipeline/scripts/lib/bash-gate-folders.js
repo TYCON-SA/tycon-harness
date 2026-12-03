@@ -6,7 +6,8 @@
  * `conCarpetasNombradas` y `conCarpetasPorTramo` escriben `$PWD`, `$(pwd)`, `~+`, `$OLDPWD` y la raíz de git como la
  * carpeta que nombran, para que el freno de historias lea el comando una vez más (`rm $PWD/specs/h.md` borra la historia
  * igual que `rm specs/h.md`). `ordenesDeBucles` arma lo que corre el cuerpo de un `for … in $(find …)` o de un
- * `find … | while read`, con la variable reemplazada por cada historia que alcanza el `find`.
+ * `find … | while read`, con la variable reemplazada por cada historia que alcanza el `find`. `ultimaPalabraDelShell` y
+ * `destinoEnLaPapeleraConSubcomando` leen entero el destino de un `mv`/`cp` a la Papelera con una fecha (A477).
  */
 const os = require('os');
 const path = require('path');
@@ -255,4 +256,47 @@ function ordenesDeBucles(cmd, { palabras, alcanzadas, citar, ruta = (x) => x }) 
   return out;
 }
 
-module.exports = { conCarpetasNombradas, conCarpetasPorTramo, CD_DEL_TRAMO, ordenesDeBucles };
+/**
+ * La última palabra del texto como la lee el shell: un blanco dentro de comillas, de un `$(…)` o de comillas invertidas
+ * no la corta. La lectura de siempre (palabrasEnteras) parte un `$(…)` en sus blancos y le saca su `)`; ésta sirve sólo
+ * para mirar el destino entero de un `mv`/`cp` (A477). Devuelve el texto crudo de la palabra, con sus comillas, o null.
+ */
+function ultimaPalabraDelShell(texto) {
+  const t = String(texto || '').replace(/\s+$/, '');
+  let q = null;
+  let hondo = 0;
+  let desde = 0;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (q === "'") { if (ch === "'") q = null; continue; }
+    if (ch === '\\') { i++; continue; }
+    if (q === '"') { if (ch === '"') q = null; else if (ch === '$' && t[i + 1] === '(') { hondo++; i++; } else if (ch === ')' && hondo) hondo--; continue; }
+    if (ch === "'" || ch === '"') { q = ch; continue; }
+    if (ch === '`') { const k = t.indexOf('`', i + 1); if (k < 0) return null; i = k; continue; }
+    if (ch === '$' && t[i + 1] === '(') { hondo++; i++; continue; }
+    if (ch === ')' && hondo) { hondo--; continue; }
+    if (!hondo && /\s/.test(ch)) desde = i + 1;
+  }
+  return q || hondo ? null : t.slice(desde) || null;
+}
+
+/**
+ * El destino a la Papelera de un `mv`/`cp` con una fecha en su nombre, cuando no hay duda: una sola carpeta dentro de la
+ * Papelera de la casa (`~/.Trash/x-$(date +%H%M%S)`, `$HOME/.Trash/…`, la ruta entera), sin `..` ni otra `/`, y cada
+ * `$(…)` es un `date +FORMATO` cuyo resultado no trae blancos ni `/`: lo que imprime otro programa sin comillas el shell
+ * lo parte en palabras (`$(echo viejo .)` mueve a `.`), y con comillas puede traer `/` o `..`. Devuelve el destino, o null.
+ */
+// (sin el punto: dos fechas que imprimen `.` arman un `..` que el texto no muestra)
+const FECHA_SIN_BLANCOS = /\$\(date\s+\+(?:[A-Za-z0-9_:+-]|%[YmdHMSsyjFT%])+\)/g;
+function destinoEnLaPapeleraConSubcomando(palabra) {
+  if (!palabra || !/\$\(/.test(palabra) || /\.\./.test(palabra)) return null;
+  const v = palabra.replace(/^(["']?)([\s\S]*)\1$/, '$2');
+  const casa = os.homedir().replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const m = new RegExp(`^(?:~|\\$HOME|\\$\\{HOME\\}|${casa})/(?:\\.Trash|\\.local/share/Trash/files)/([^/]+)$`).exec(v);
+  if (!m) return null;
+  // fuera de las fechas no queda ningún `$(`, comilla invertida, blanco ni comilla
+  const resto = m[1].replace(FECHA_SIN_BLANCOS, 'F');
+  return /[$`\s'"\\]/.test(resto) || resto === m[1] ? null : v;
+}
+
+module.exports = { conCarpetasNombradas, conCarpetasPorTramo, CD_DEL_TRAMO, ordenesDeBucles, ultimaPalabraDelShell, destinoEnLaPapeleraConSubcomando };
