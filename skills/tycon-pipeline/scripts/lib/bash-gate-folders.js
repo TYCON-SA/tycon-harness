@@ -299,4 +299,109 @@ function destinoEnLaPapeleraConSubcomando(palabra) {
   return /[$`\s'"\\]/.test(resto) || resto === m[1] ? null : v;
 }
 
-module.exports = { conCarpetasNombradas, conCarpetasPorTramo, CD_DEL_TRAMO, ordenesDeBucles, ultimaPalabraDelShell, destinoEnLaPapeleraConSubcomando };
+/**
+ * Las palabras del texto como las lee el shell, crudas (con sus comillas): un blanco dentro de comillas, de un `$(…)` o
+ * de comillas invertidas no corta, y un `#` al principio de una palabra corta el resto (un comentario). null si queda
+ * una comilla o un `$(…)` abierto.
+ */
+function palabrasEnterasDelShell(texto) {
+  const t = String(texto || '');
+  const out = [];
+  let q = null;
+  let hondo = 0;
+  let w = '';
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (q === "'") { w += ch; if (ch === "'") q = null; continue; }
+    if (ch === '\\') { w += ch + (t[i + 1] || ''); i++; continue; }
+    if (q === '"') { w += ch; if (ch === '"') q = null; else if (ch === '$' && t[i + 1] === '(') { hondo++; w += '('; i++; } else if (ch === ')' && hondo) hondo--; continue; }
+    if (!hondo && !w && ch === '#') break;
+    if (ch === "'" || ch === '"') { q = ch; w += ch; continue; }
+    if (ch === '`') { const k = t.indexOf('`', i + 1); if (k < 0) return null; w += t.slice(i, k + 1); i = k; continue; }
+    if (ch === '$' && t[i + 1] === '(') { hondo++; w += '$('; i++; continue; }
+    if (ch === ')' && hondo) { hondo--; w += ch; continue; }
+    if (!hondo && /\s/.test(ch)) { if (w) out.push(w); w = ''; continue; }
+    w += ch;
+  }
+  if (q || hondo) return null;
+  if (w) out.push(w);
+  return out;
+}
+
+/**
+ * El destino de una copia (`cp`, `mv`, `install`, `rsync`…) leído con sus palabras enteras: con `conT` (cp, mv, install,
+ * ln: en rsync y scp `-t` es otra cosa), el de `-t`/`--target-directory`, también pegado (`-tDIR`, `-vtDIR`); si no, la
+ * última palabra que no es una opción. `argumentos` es la palabra ya sin el nombre del programa; `sueltosDe(args)`,
+ * cuando el programa tiene opciones con valor, devuelve `{ sueltos, carpeta }` sin esos valores.
+ */
+function destinoEnteroDeCopia(argumentos, sueltosDe, conT) {
+  if (!argumentos) return null;
+  let carpeta = null;
+  for (let i = 0; conT && i < argumentos.length; i++) {
+    const largo = /^--target-directory=(.+)$/.exec(argumentos[i]);
+    const pegado = /^-[A-Za-z]*t(.+)$/.exec(argumentos[i]);
+    if (largo) carpeta = largo[1];
+    else if (pegado && !argumentos[i].startsWith('--')) carpeta = pegado[1];
+    else if ((/^-[A-Za-z]*t$/.test(argumentos[i]) || argumentos[i] === '--target-directory') && argumentos[i + 1]) carpeta = argumentos[i + 1];
+  }
+  if (carpeta) return carpeta;
+  if (sueltosDe) { const { sueltos, carpeta: c } = sueltosDe(argumentos); return c || sueltos[sueltos.length - 1] || null; }
+  const sueltos = argumentos.filter((w) => !w.startsWith('-'));
+  return sueltos[sueltos.length - 1] || null;
+}
+
+/**
+ * El comando simple que empieza en el texto, entero: hasta el primer `;`, `&`, `|` o salto de renglón que está fuera de
+ * comillas, de un `$(…)` y de comillas invertidas. Así un `$(cd r && git rev-parse …)` queda adentro, aunque la lectura
+ * de los tramos lo haya cortado.
+ */
+function comandoSimpleDesde(texto) {
+  const t = String(texto || '');
+  let q = null;
+  let hondo = 0;
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (q === "'") { if (ch === "'") q = null; continue; }
+    if (ch === '\\') { i++; continue; }
+    if (q === '"') { if (ch === '"') q = null; else if (ch === '$' && t[i + 1] === '(') { hondo++; i++; } else if (ch === ')' && hondo) hondo--; continue; }
+    if (ch === "'" || ch === '"') { q = ch; continue; }
+    if (ch === '`') { const k = t.indexOf('`', i + 1); if (k < 0) return t; i = k; continue; }
+    if (ch === '$' && t[i + 1] === '(') { hondo++; i++; continue; }
+    if (ch === ')' && hondo) { hondo--; continue; }
+    if (!hondo && /[;&|\n]/.test(ch) && !(ch === '&' && /[<>]/.test(t[i - 1] || ''))) return t.slice(0, i);
+  }
+  return t;
+}
+
+/**
+ * Cada comando simple entero que empieza con el tramo, en cada uno de los textos (el comando y lo que corre otro shell):
+ * todas las veces que aparece, no sólo la primera (`cp x a && cp x b` empiezan igual).
+ */
+function comandosSimplesDelTramo(textos, tramo) {
+  const t = String(tramo || '').trim();
+  const out = [];
+  if (!t) return out;
+  for (const x of textos) {
+    const s = String(x);
+    for (let i = s.indexOf(t); i >= 0 && out.length < 50; i = s.indexOf(t, i + 1)) out.push(comandoSimpleDesde(s.slice(i)));
+  }
+  return out;
+}
+
+/** Las palabras sin las redirecciones (`2>/dev/null`, `> x`, `<x`, `2>&1`), que no son argumentos. */
+function sinRedireccionesEnteras(palabras) {
+  const out = [];
+  for (let i = 0; i < (palabras || []).length; i++) {
+    const w = palabras[i];
+    if (/^\d*(?:[<>]{1,2}|&>>?|>&)(?:&?\d+)?$/.test(w)) { i++; continue; }
+    if (/^\d*(?:[<>]{1,2}|&>>?|>&)/.test(w)) continue;
+    out.push(w);
+  }
+  return out;
+}
+
+// La carpeta de las constancias, el registro del arnés y las exenciones, como partes de una ruta (no dentro de otro nombre)
+// (`control-changes.jsonl`, y un nombre que cierra un `$(…)`: `$(echo .github/control-changes)/n.json`)
+const NOMBRA_UNA_CONSTANCIA = /(?:^|[/"'`(\s])(?:control-changes(?:\.jsonl)?|gates\.log|exemptions\.jsonl)(?:[/"'`)\s]|$)/i;
+
+module.exports = { conCarpetasNombradas, conCarpetasPorTramo, CD_DEL_TRAMO, ordenesDeBucles, ultimaPalabraDelShell, destinoEnLaPapeleraConSubcomando, palabrasEnterasDelShell, destinoEnteroDeCopia, NOMBRA_UNA_CONSTANCIA, comandoSimpleDesde, comandosSimplesDelTramo, sinRedireccionesEnteras };
