@@ -17,6 +17,8 @@
  *   T7 GraceDeadlines_Cli_ExitCodes                — sale 1 si algo rompe y 2 si no pudo medir, y lo anota así
  *   T8 GraceDeadlines_Clock_BehavesLikeDate        — el reloj corrido: Date() sin new da texto y las fechas de Node
  *                                                     siguen siendo Date
+ *   T9 GraceDeadlines_Cli_CutByATimeout_NotMeasured — cortada por un tope de la noche, la anota como no medida y deja
+ *                                                     el árbol como estaba
  *
  * 🔴 Falla con: una prueba de una regla con fecha de arranque que lee la fecha del día (main rojo el 3/12, por
  *    EXEMPT_REASON_FROM): la herramienta tiene que nombrarla una semana antes. Y con el `date` del shell sin adelantar.
@@ -226,6 +228,30 @@ test('T7 GraceDeadlines_Cli_ExitCodes — sale 1 si algo rompe y 2 si no pudo me
   assert.strictEqual(dos.status, 2, dos.stdout);
   const n = JSON.parse(fs.readFileSync(rep, 'utf8'));
   assert.ok(n.failures.includes('plazo:no-medido') && n.unmeasured.includes('plazo:no-medido'), 'no pudo medir: no medido, nunca verde');
+});
+
+test('T9 GraceDeadlines_Cli_CutByATimeout_NotMeasured — cortada por un tope, queda no medida y el árbol como estaba', async (t) => {
+  const dir = repoDeJuguete(t);
+  // una suite lenta de la regla: el tope llega mientras corre
+  fs.writeFileSync(path.join(dir, 'scripts/tests/toy-slow.test.js'), "require('../lib/toy-rule.js'); require('node:test')('lenta', () => new Promise((r) => setTimeout(r, 20000)));\n");
+  const s = JSON.parse(fs.readFileSync(path.join(dir, 'scripts/tests/suites.json'), 'utf8'));
+  s.diarias.push({ raiz: 'arnes', ruta: 'tests/toy-slow.test.js', requiere: [] });
+  fs.writeFileSync(path.join(dir, 'scripts/tests/suites.json'), JSON.stringify(s));
+  execFileSync('git', ['add', '-A'], { cwd: dir });
+  const rep = path.join(dir, 'rep.json');
+  fs.writeFileSync(rep, JSON.stringify({ failures: [], ran: [] }));
+  const regla = path.join(dir, 'scripts/lib/toy-rule.js');
+  const original = fs.readFileSync(regla, 'utf8');
+  const hijo = require('child_process').spawn(process.execPath, [path.join(__dirname, '..', 'tools', 'grace-deadlines.js'), 'check', '--root', dir,
+    '--today', '2030-01-05', '--days', '7', '--into', rep, '--jobs', '7'], { stdio: 'ignore' });
+  const fin = new Promise((res) => hijo.on('close', (code) => res(code)));
+  await new Promise((res) => setTimeout(res, 3000));
+  hijo.kill('SIGTERM');
+  assert.strictEqual(await fin, 143);
+  const d = JSON.parse(fs.readFileSync(rep, 'utf8'));
+  assert.ok(d.failures.includes('plazo:no-medido') && d.unmeasured.includes('plazo:no-medido'), 'cortada: no medida, nunca verde');
+  assert.match(d.motivos['plazo:no-medido'], /cortada por SIGTERM/);
+  assert.strictEqual(fs.readFileSync(regla, 'utf8'), original, 'el árbol como estaba');
 });
 
 test('T8 GraceDeadlines_Clock_BehavesLikeDate — el reloj corrido se porta como Date', (t) => {

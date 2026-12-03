@@ -349,6 +349,14 @@ async function main() {
   if (a.into) {
     try { yaRojas = (JSON.parse(fs.readFileSync(a.into, 'utf8')).failures || []).map(String); } catch (e) { console.error(`grace-deadlines: no pude leer ${a.into}: ${e.message}`); return 2; }
   }
+  // Cortada por un tope (el `timeout` de la noche, el del trabajo): lo anota como no medido antes de salir, para que la
+  // foto no quede verde. Si en ese momento hay cortes corridos, su propio manejador los repone y sale después.
+  const alCorte = (senal) => {
+    if (a.into) { try { anotar(a.into, null, `cortada por ${senal} antes de terminar`); } catch (_) { /* no hay más que hacer */ } }
+    console.error(`grace-deadlines: cortada por ${senal}: no medido`);
+    if (process.listenerCount(senal) <= 1) process.exit(senal === 'SIGINT' ? 130 : 143);
+  };
+  for (const sg of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(sg, alCorte);
   let r;
   try { r = await revisar({ root: a.root, hoy, dias: a.days, jobs: a.jobs, yaRojas }); } catch (e) {
     console.error(`grace-deadlines: no pude medir: ${e.message}`);
