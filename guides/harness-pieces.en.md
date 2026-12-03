@@ -35,7 +35,7 @@ claude-md-blocks/ · commands/ · adapters/ · build/
 mods/harness-mods/          the harness's Claude Code mods (the run banner, /pipeline, /mods)
 pipelines/                  the six azure-pipelines-*.yml
   pipelines/templates/      their shared pieces
-packs/                      only its README: a team's packs (reviewers, skills, guides, templates) arrive with its profile
+packs/                      its README and go/ (the Go pack, turned off); a team's (reviewers, skills, guides, templates) arrive with its profile
 examples/packs/             example packs to copy: they are neither installed nor activated
 inbox/                      what is waiting for someone to decide
   inbox/instincts/          the mined instincts
