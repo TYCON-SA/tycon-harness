@@ -574,7 +574,11 @@ function cmdRunCheck(argv) {
   // la marca no se escribiría y quedaría en pie un verde viejo.
   const lockLib = path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'setup', 'harness', 'lock.js');
   const marcaDeLaPuerta = process.env.TYCON_TEST_GATE_MARK === '1';
-  const lock = !marcaDeLaPuerta && fs.existsSync(lockLib) ? require(lockLib) : null;
+  // Envolver al portón (`run-check tests -- test-gate.sh`) no toma el candado: el portón vuelve a llamar a `run-check
+  // tests` adentro, y con el candado tomado afuera se negaba a sí mismo. El portón corre y el check se anota acá, con su
+  // resultado; el candado lo toma la corrida de adentro.
+  const envuelvePorton = name === 'tests' && cmdArgv.some((a) => path.basename(String(a)) === 'test-gate.sh');
+  const lock = !marcaDeLaPuerta && !envuelvePorton && fs.existsSync(lockLib) ? require(lockLib) : null;
   const { raiz, dir: lockDir } = runCheckLock(name);
   const duenio = { check: name, repo: raiz, startedAt: new Date().toISOString(), session: marker ? estado.SID : 'sin sesión' };
   let tomado = false;

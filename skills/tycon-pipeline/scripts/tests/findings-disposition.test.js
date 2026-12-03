@@ -149,3 +149,58 @@ test('Disposiciones_LoDeAntesSigueIgual', () => {
   assert.deepStrictEqual(written.map((f) => f.disposition), ['fixed', 'waived', 'deferred', 'open']);
   assert.ok(written.every((f) => !('refutation' in f)), 'ninguno trae constancia');
 });
+
+// ── el reporte de fricción del 3/12 (grupo E) ────────────────────────────────────────────────────────────────────
+
+const wfCrudo = (labDir, extra) => {
+  const { spawnSync } = require('child_process');
+  return spawnSync('node', [PIPELINE, 'write-findings', ...extra], { encoding: 'utf8', env: { ...process.env, HOME: path.join(labDir, 'home'), USERPROFILE: path.join(labDir, 'home') } });
+};
+
+// 5.5 WriteFindings_Merge_SumaYActualiza — `--merge` lee lo que hay y suma o actualiza por regla, archivo y revisor;
+// sin `--merge`, como siempre, reemplaza. 🔴 Falla con: `--merge` desconocido, o el archivo reemplazado entero.
+test('5.5 WriteFindings_Merge_SumaYActualiza — --merge suma lo nuevo y actualiza lo repetido', () => {
+  const { d, spec, runDir } = lab();
+  writeFindings(d, spec, [
+    { rule_id: 'A-1', severity: 'WARNING', advisor: 'a', file: 'x.cs', disposition: 'open', reason: 'primero' },
+    { rule_id: 'B-1', severity: 'WARNING', advisor: 'a', file: 'y.cs', disposition: 'open', reason: 'queda' },
+  ]);
+  const fj = path.join(d, 'mas.json');
+  fs.writeFileSync(fj, JSON.stringify([
+    { rule_id: 'A-1', severity: 'WARNING', advisor: 'a', file: 'x.cs', disposition: 'fixed', reason: 'arreglado' },
+    { rule_id: 'C-1', severity: 'WARNING', advisor: 'a', file: 'z.cs', disposition: 'open', reason: 'nuevo' },
+  ]));
+  const r = wfCrudo(d, ['--repo', d, '--story', spec, '--findings', fj, '--run-dir', runDir, '--merge']);
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  const escrito = JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8'));
+  assert.deepStrictEqual(escrito.map((f) => [f.rule_id, f.disposition]).sort(), [['A-1', 'fixed'], ['B-1', 'open'], ['C-1', 'open']]);
+});
+
+// 2.9 Pipeline_Help_YStoryFaltante — `--help` muestra el uso del comando y sale 0; sin `--story`, un solo mensaje que
+// nombra el comando y su forma. 🔴 Falla con: `--help` tomado como un argumento, o tres mensajes distintos.
+test('2.9 Pipeline_Help_YStoryFaltante — --help dice el uso y la story faltante dice la forma', () => {
+  const { d } = lab();
+  const ayuda = wfCrudo(d, ['--help']);
+  assert.strictEqual(ayuda.status, 0, ayuda.stderr);
+  assert.match(ayuda.stdout, /node pipeline\.js write-findings\s+--story <spec\.md>/);
+  assert.doesNotMatch(ayuda.stdout, /node pipeline\.js start /, 'sólo el uso del comando pedido');
+  for (const cmd of ['write-findings', 'findings-status']) {
+    const { spawnSync } = require('child_process');
+    const r = spawnSync('node', [PIPELINE, cmd, '--repo', d], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 2, `${cmd}: ${r.stdout}${r.stderr}`);
+    assert.match(r.stderr, new RegExp(`pipeline\\.js ${cmd}: falta --story <ruta de la historia>\\. Uso:\\n  node pipeline\\.js ${cmd}`));
+  }
+});
+
+// 2.4 WriteFindings_FirmanteDesconocido_DiceUnSoloNombre — el error dice que va un solo nombre y nombra las fuentes
+// propias como se escriben. 🔴 Falla con: las fuentes como expresiones regulares (`^mech-check$`).
+test('2.4 WriteFindings_FirmanteDesconocido_DiceUnSoloNombre — un solo nombre, y las fuentes por su nombre', () => {
+  const { d, spec } = lab();
+  const fj = path.join(d, 'f.json');
+  fs.writeFileSync(fj, JSON.stringify([{ rule_id: 'A-1', severity: 'WARNING', advisor: 'a, b', file: 'x.cs', disposition: 'open', reason: 'r' }]));
+  const r = wfCrudo(d, ['--repo', d, '--story', spec, '--findings', fj]);
+  const todo = r.stdout + r.stderr;
+  assert.match(todo, /Va un solo nombre, exacto; si lo vieron varios, una entrada por cada uno/);
+  assert.match(todo, /mech-check, pipeline, adversarial-verify, pase adversarial, orquestador/);
+  assert.doesNotMatch(todo, /\^mech-check\$/);
+});
