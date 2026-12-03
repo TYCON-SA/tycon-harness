@@ -297,6 +297,13 @@ test('CapHoles_CheckCountAlTope_DiceLasSalidasReales (2.2): sin la ronda en el r
   const l4 = laboratorio({ fotos: [1, 2], servidas: [1, 2, 3] });
   const r4 = l4.pipeline(['check-count', '--repo', l4.repo, '--story', l4.story, '--ran', 'tycon-plugin-security-basics']);
   assert.doesNotMatch(r4.stderr, /tope de 3 vueltas/, r4.stderr);
+  // 🔴 la última servida sin foto, pero con un archivo cambiado después: el pedido real la cuenta como vuelta nueva y frena
+  const l5 = laboratorio({ fotos: [1, 2], servidas: [1, 2, 3] });
+  l5.marcador((m) => { m.filesTouchedAt = { 'src/a.js': { ts: Date.now() } }; });
+  const r5 = l5.pipeline(['check-count', '--repo', l5.repo, '--story', l5.story, '--ran', 'tycon-plugin-security-basics']);
+  assert.match(r5.stderr, /tope de 3 vueltas/, r5.stderr);
+  // al tope, dice que la vuelta chica y la vuelta sin código pasan solas
+  assert.match(r.stderr, /vuelta chica/);
   // debajo del tope, lo de siempre
   const l2 = laboratorio({ fotos: [1], servidas: [1] });
   const r2 = l2.pipeline(['check-count', '--repo', l2.repo, '--story', l2.story, '--ran', 'tycon-plugin-security-basics']);

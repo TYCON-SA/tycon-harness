@@ -470,14 +470,19 @@ function avisoFueraDeRonda({ logPath, repo, story, advisor, sessionId }) {
     let corte = 'inicio';
     lineas.forEach((d, i) => { if (d && d.event === 'run-start') { desde = i + 1; corte = String(d.ts || i); } });
     if (lineas.slice(desde).some((d) => d && (d.event === 'step5-start' || d.event === 'outside-round-notice'))) return null;
-    // una sesión que retoma la corrida no tiene en su registro la ronda que pidió la anterior: con vueltas en el marcador,
-    // la ronda existe y no se avisa
+    // una sesión que retoma la corrida también recibe el aviso: check-count lee el registro de la sesión que cuenta, y la
+    // ronda que pidió la anterior no está en el suyo
     const m = require('./lib/repo-attrib.js').readMarkerFile(sessionIdFileKey(sessionId));
-    if (m && require('./lib/review-rounds.js').vueltas(m) > 0) return null;
     // una vez por corrida, también con revisores lanzados a la vez: el primero que crea la marca avisa (crear con `wx` es
     // atómico; leer el registro y después escribirlo no lo es)
     const marca = `${logPath}.fuera-de-ronda.${require('crypto').createHash('sha1').update(corte).digest('hex').slice(0, 12)}`;
     try { fs.writeFileSync(marca, `${new Date().toISOString()}\n`, { flag: 'wx' }); } catch (e) { if (e && e.code === 'EEXIST') return null; throw e; }
+    // las marcas de corridas anteriores de la sesión ya no sirven: queda una por sesión
+    for (const f of fs.readdirSync(path.dirname(logPath))) {
+      if (f.startsWith(`${path.basename(logPath)}.fuera-de-ronda.`) && path.join(path.dirname(logPath), f) !== marca) {
+        try { fs.unlinkSync(path.join(path.dirname(logPath), f)); } catch { /* otra la borró */ }
+      }
+    }
     fs.appendFileSync(logPath, JSON.stringify({ ts: new Date().toISOString(), event: 'outside-round-notice', revisor: advisor, story }) + '\n', 'utf8');
     // `advisors` pide la ruta de la historia, no su número
     const ruta = m && typeof m.storyPath === 'string' && m.storyPath ? (path.isAbsolute(m.storyPath) ? m.storyPath : path.join(repo, m.storyPath)) : '<ruta de la historia>';

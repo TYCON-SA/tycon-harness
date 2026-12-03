@@ -206,6 +206,8 @@ test('Rules_ComandoDeVariasPalabras_EnOrden: un aviso puede pedir el comando ent
   assert.ok(N.matchesCommand('az --org o repos pr create', 'az repos pr create'));
   assert.ok(N.matchesCommand('az --org o --project p repos pr create', 'az repos pr create'));
   assert.ok(!N.matchesCommand('az repos pr list --title create', 'az repos pr create'), 'juntas, no sueltas');
+  // 🔴 el valor de una opción en el medio tampoco
+  assert.ok(N.matchesCommand('az repos pr --org o create', 'az repos pr create'));
   // una palabra sola sigue igual: entre las dos primeras
   assert.ok(N.matchesCommand('gh -R o/r pr checks 7', 'gh pr'));
   assert.ok(!N.matchesCommand('gh repo view pr', 'gh pr'));

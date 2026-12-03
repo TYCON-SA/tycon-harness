@@ -535,10 +535,16 @@ function corridaAlTope() {
     const n = Math.max(rr.vueltas(m), servida.ok ? servida.last : 0, espejo.ok ? espejo.last : 0);
     const tope = rr.tope({ repo });
     if (n < tope.value) return null;
-    // el set se sirve igual: la última vuelta servida no llegó a lanzar revisores (se pide de nuevo la misma), o una
-    // persona ya autorizó la vuelta siguiente
-    if (n > 0 && !rr.lanzada(m, n)) return null;
-    if (rr.extras({ stateDir: stateDirOf(os.homedir()), story: String(m.storyId) }).some((x) => x.iter === n + 1)) return null;
+    // la vuelta que pediría el set, con la misma cuenta que el pedido real (pipeline-advisor-context.js): pedir de nuevo la
+    // última servida es la misma vuelta si no lanzó revisores ni cambió nada desde que se sirvió; si no, es una nueva
+    const ultima = Math.max(servida.ok ? servida.last : 0, espejo.ok ? espejo.last : 0);
+    const ctx = require('./pipeline-advisor-context.js');
+    const servidaEn = espejo.ok && espejo.last === ultima && espejo.ts ? espejo.ts : (runDir ? ctx.horaDe(rt.servedPath(runDir)) : null);
+    const lanzada = ultima > 0 && (rr.lanzada(m, ultima) || ctx.movidaDesde(servidaEn, m, String(m.storyId), repo));
+    const siguiente = ultima > 0 && !lanzada ? ultima : n + 1;
+    if (siguiente <= tope.value) return null;
+    // una persona ya autorizó esa vuelta
+    if (rr.extras({ stateDir: stateDirOf(os.homedir()), story: String(m.storyId) }).some((x) => x.iter === siguiente)) return null;
     const de = { maquina: 'de esta máquina', repo: 'del repo', organizacion: 'de la organización', fabrica: 'de fábrica' }[tope.source] || '';
     return { n, tope: tope.value, de };
   } catch { return null; }
@@ -551,7 +557,8 @@ function sinRondaQueHacer() {
   if (!t) return 'Corré `pipeline.js advisors --repo <r> --story <s> --files <…>`, lanzá los revisores y volvé a contar.\n';
   const rt = require('./rethink.js');
   return `La corrida ya hizo ${t.n} vueltas de revisores: llegó al tope de ${t.tope} vueltas${t.de ? ` (${t.de})` : ''}, y ahí el set de otra vuelta no se sirve\n` +
-    'sin una persona. Pedir `pipeline.js advisors` no lo destraba. Las dos salidas:\n' +
+    'sin una persona (salvo una vuelta chica, de sólo textos, o una sin código, que pasan solas). Pedir `pipeline.js advisors`\n' +
+    'no lo destraba. Las dos salidas:\n' +
     '  (a) Una vuelta extra: 1) pedí el set con `pipeline.js smart-reloop` sin --extra-round: el arnés avisa el tope y dice qué quedó\n' +
     `      abierto; 2) desde la vuelta ${rt.FIRST_ITER}, escribí la nota de repensar:\n        ${rt.noteCommand('<vuelta>')};\n` +
     '      3) la persona aprueba el mismo pedido con --extra-round en la\n' +

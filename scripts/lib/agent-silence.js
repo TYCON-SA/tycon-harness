@@ -157,7 +157,10 @@ function busySilence({ projectsDir, cwd, sid, now = Date.now(), silentMs, agentM
   if (now - last < silentMs) return null;
   if (agentWroteSince(path.join(path.dirname(conversacion), String(sid), 'subagents'), now, agentMs)) return null;
   // retomada: su último paso es de antes de retomarla, y no dice lo que hace ahora
-  return { minutos: Math.floor((now - last) / 60000), herramienta: last === paso ? lastToolOf(conversacion) : null };
+  // sin leer los pasos, la hora es la del archivo (también la mueve un mensaje que llega): con la sesión retomada no se
+  // sabe si su último paso es de antes, y no se muestra
+  const herramienta = last === paso && (readSteps || !Number.isFinite(startedAt)) ? lastToolOf(conversacion) : null;
+  return { minutos: Math.floor((now - last) / 60000), herramienta };
 }
 
 module.exports = { silentAgents, busySilence, projectDirOf };

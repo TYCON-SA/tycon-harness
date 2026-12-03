@@ -14,8 +14,8 @@
 // al modelo en las dos herramientas. Un comando declarado (`<cli> <palabra> …`) es el CLI y una o más palabras; el comando
 // de la sesión dispara si alguno de sus tramos (`&&`, `||`, `;`, `|`, salto de línea), salteadas las asignaciones
 // `VAR=valor` del principio, empieza con ese CLI y trae esas palabras entre las que no son opciones: una sola, entre las
-// dos primeras; varias, juntas y en orden en cualquier lugar (el aviso de crear un pedido no dispara con el de
-// listarlos, y el valor de una opción delante no lo deja afuera).
+// dos primeras; varias, en orden, con sólo valores de opciones delante o entre ellas (el aviso de crear un pedido no
+// dispara con el de listarlos, y `--org o` delante o en el medio no lo deja afuera).
 //
 // Cuándo aplica lo decide el núcleo según el tipo de extensión, no la extensión: un paquete, si está activo para el repo
 // (lo de la organización, achicado por el `packs:` del repo); un conector de plataforma, si la organización eligió esa
@@ -212,7 +212,7 @@ const PS_ASIGNACION_PEGADA = /^\$[A-Za-z_][\w:]*=(.+)$/;
  * la capa, scripts/lib/command-tokens.js: lo que está entre comillas o en un heredoc es texto, y `$(…)` es su propio tramo),
  * salteadas las asignaciones y las palabras de la terminal del principio (`timeout`, `sudo` y `xargs` con sus opciones;
  * en PowerShell, `$x =`), empieza fuera de comillas con ese CLI (o una ruta que termina en él) y trae las palabras entre
- * las que no son opciones: una sola, entre las dos primeras; varias, juntas y en orden.
+ * las que no son opciones: una sola, entre las dos primeras; varias, en orden, con sólo valores de opciones entre ellas.
  * `gh -R o/r pr checks` dispara `gh pr`; `gh repo view pr` no, ni el CLI escrito en el mensaje de un commit.
  */
 function matchesCommand(command, declared, { powershell = false } = {}) {
@@ -245,11 +245,23 @@ function matchesCommand(command, declared, { powershell = false } = {}) {
     const texto = pegado !== null ? pegado : (f && f.esBandera ? f.texto : null);
     if (!texto || path.basename(texto.replace(/\\/g, '/')).replace(/\.(exe|cmd)$/i, '') !== cli) continue;
     if (!words.length) return true;
-    const libres = seg.slice(i + 1).map((x) => x.texto).filter((x) => !x.startsWith('-'));
-    // una palabra: entre las dos primeras (el valor de una opción delante ocupa un lugar). Varias: juntas y en orden, en
-    // cualquier lugar, así el valor de una opción delante no las deja afuera
-    if (words.length === 1 ? libres.slice(0, 2).includes(words[0])
-      : libres.some((_, k) => words.every((w, j) => libres[k + j] === w))) return true;
+    const toks = seg.slice(i + 1).map((x) => x.texto);
+    // las que no son opciones, con una marca si vienen justo después de una opción (pueden ser su valor: `--org o`)
+    const libres = [];
+    toks.forEach((x, k) => { if (!x.startsWith('-')) libres.push({ x, trasOpcion: k > 0 && toks[k - 1].startsWith('-') && !toks[k - 1].includes('=') }); });
+    // una palabra: entre las dos primeras (el valor de una opción delante ocupa un lugar). Varias: en orden, y lo único que
+    // puede quedar entre ellas, o delante de la primera, es el valor de una opción
+    if (words.length === 1) {
+      if (libres.slice(0, 2).some((l) => l.x === words[0])) return true;
+    } else {
+      let j = 0;
+      for (const l of libres) {
+        if (j === words.length) break;
+        if (l.x === words[j]) j++;
+        else if (!l.trasOpcion) break;
+      }
+      if (j === words.length) return true;
+    }
   }
   return false;
 }

@@ -121,10 +121,11 @@ test('T7 (A472) el aviso da la ruta de la historia, que es lo que pide pipeline.
   assert.ok(r.persona.includes(`--story ${path.join(l.repo, 'story.md')}`), r.persona);
 });
 
-test('T8 (A472) una sesión que retoma una corrida con vueltas no avisa: la ronda la pidió la sesión anterior', () => {
-  // 🔴 mutación: mirar sólo el registro de esta sesión (la que retoma no tiene el step5-start de la anterior)
+test('T8 una sesión que retoma una corrida con vueltas también recibe el aviso: check-count lee sólo su registro', () => {
+  // 🔴 mutación: callarlo porque el marcador tiene vueltas (ese lanzamiento tampoco cuenta: check-count lee el registro de
+  // la sesión que cuenta, y la que retoma no tiene ahí la ronda de la anterior)
   const l = laboratorio({ vueltas: { 1: { ts: hace(300), files: {} } } });
-  assert.doesNotMatch(l.lanzar().persona, /no va a contar/);
+  assert.match(l.lanzar().persona, /no va a contar/);
 });
 
 test('T9 (A472) revisores lanzados a la vez: el aviso sale una sola vez', async () => {
@@ -140,4 +141,7 @@ test('T6 una corrida nueva lo vuelve a decir', () => {
   assert.match(l.lanzar().persona, /no va a contar/);
   l.registro([{ ts: new Date().toISOString(), event: 'run-start' }]);
   assert.match(l.lanzar().persona, /no va a contar/);
+  // 🔴 la marca de «ya avisado» de la corrida anterior no queda: una sola por sesión
+  const marcas = fs.readdirSync(path.dirname(l.log)).filter((f) => f.includes('.fuera-de-ronda.'));
+  assert.equal(marcas.length, 1, marcas.join(', '));
 });
