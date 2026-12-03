@@ -2126,16 +2126,35 @@ MODE="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"
 is "T123 el inventario real marca la lista de variables con «turns-off»" "turns-off" "${MODE}"
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
-# T124 · los frenos piden la constancia en cada cambio, aunque la base dé verde: el del commit y el de auto-completar, el
-#        reloj que comparten con el de escrituras por consola, la segunda mirada de ése, y las bibliotecas con que los
-#        frenos leen el comando. Ninguna pasada de la revisión corre un freno, y un cambio que lo afloja pasaba las dos
-#        en verde, sin firma (fila A386, decisión del dueño del 2/12: sólo los frenos, no el sitio).
+# T124 · los frenos piden la constancia en cada cambio, aunque la base dé verde: todo gancho que el registro de los
+#        ganchos marca como freno, el despachador de las ediciones con cada control suyo que frena, el reloj que
+#        comparten, la segunda mirada del freno de escrituras por consola y las bibliotecas con que los frenos leen el
+#        comando. Ninguna pasada de la revisión corre un freno, y un cambio que lo afloja pasaba las dos en verde, sin
+#        firma (fila A386, decisión del dueño del 2/12: los frenos sí, el sitio y el código de apoyo que cargan, no).
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # 🔴 mutación: sin la marca en el inventario real, un pedido que cambia cualquiera de ellos sale «entra sin constancia»
 FRENOS="skills/tycon-pipeline/scripts/lib/gate-clock.js skills/tycon-pipeline/scripts/on-pre-commit.js scripts/hooks/pr-auto-complete-guard.js skills/tycon-pipeline/scripts/on-bash-write-after.js skills/tycon-pipeline/scripts/lib/protected-photo.js skills/tycon-pipeline/scripts/lib/command-vars.js skills/tycon-pipeline/scripts/lib/chained-add.js scripts/lib/shell-parse.js skills/tycon-pipeline/scripts/lib/discard-check.js skills/tycon-pipeline/scripts/lib/controls-off.js scripts/lib/bmad-guard.js"
 # las partes del freno de escrituras por consola se cuentan del disco: una parte nueva entra con su marca o la prueba frena
 for p in "${ROOT}"/skills/tycon-pipeline/scripts/lib/bash-gate-*.js; do FRENOS="${FRENOS} skills/tycon-pipeline/scripts/lib/$(basename "${p}")"; done
 case "${FRENOS}" in *bash-gate-words.js*) ok "T124 las partes del freno de escrituras por consola se encuentran en el disco" ;; *) no "T124 no se encontró ninguna parte del freno de escrituras por consola: la prueba no mide nada" ;; esac
+# los ganchos que frenan salen de sus registros: un freno nuevo entra con su marca o la prueba frena. Del de los ganchos,
+# cada entrada con «"effect": "blocks"»; del despachador de las ediciones, él mismo y cada control de sus cadenas que frena
+REGISTRADOS="$(cd "${ROOT}" && node -e '
+const path=require("path");
+const j=require("./scripts/setup/hooks-list.json");
+const arr=Array.isArray(j)?j:(j.hooks||Object.values(j).find(Array.isArray));
+const out=new Set();
+for(const h of arr){ if(![].concat(h.effect||[]).includes("blocks"))continue;
+  out.add(h.spec.startsWith("@tcg:")?"scripts/hooks/"+h.spec.slice(5):"skills/"+h.spec); }
+const d=require("./skills/tycon-pipeline/scripts/dispatch.js");
+for(const es of Object.values(d.CHAINS)) for(const e of es) if(e.effect==="blocks") out.add(path.relative(process.cwd(),e.path).split(path.sep).join("/"));
+out.add("skills/tycon-pipeline/scripts/dispatch.js");
+console.log([...out].sort().join(" "));' 2>&1)"
+case " ${REGISTRADOS} " in
+  *" scripts/hooks/test-scope-guard-pre.sh "*" skills/tycon-pipeline/scripts/on-story-gate.js "*) ok "T124 los ganchos que frenan salen de sus registros" ;;
+  *) no "T124 no se pudieron leer los ganchos que frenan de sus registros: ${REGISTRADOS}" ;;
+esac
+for p in ${REGISTRADOS}; do case " ${FRENOS} " in *" ${p} "*) ;; *) FRENOS="${FRENOS} ${p}" ;; esac; done
 for p in ${FRENOS}; do
   MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const c=j.controls.find(x=>x.name==="base-controls");console.log((c.rules||[]).some(r=>r&&r.path===process.argv[2]&&r.sign_on_change===true)?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json" "${p}")"
   is "T124 el inventario real marca el freno ${p} con «sign_on_change»" "si" "${MARKED}"
