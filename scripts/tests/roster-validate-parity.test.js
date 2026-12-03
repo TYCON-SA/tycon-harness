@@ -266,3 +266,18 @@ test('el portón avisa cuando no puede leer los hallazgos, en los TRES caminos',
   assert.deepEqual(capturar(() => gate.advisoresEnFindings(dir)).r, ['c'], '`{findings: […]}` sigue valiendo');
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+// 5.6 RosterValidate_TestGate_EsFuentePropia — el portón de pruebas (`test-gate`) anota hallazgos y no es un spawn: es
+// una fuente propia del pipeline, en las dos copias (la del portón de CI y la del skill de este mismo árbol, no la
+// instalada). 🔴 Falla con: `test-gate` como firmante que da `roster-incoherente`.
+test('5.6 RosterValidate_TestGate_EsFuentePropia — test-gate firma sin dar roster-incoherente, en las dos copias', () => {
+  const roster = { version: 1, implementer: { kind: 'sesion-principal' }, reviewers: [rev('a')] };
+  const propia = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'review-roster.js'));
+  for (const firmante of ['test-gate', 'test-gate (suite completa)']) {
+    const enCi = gate.validarRoster(roster, [firmante]);
+    assert.deepEqual(enCi.problemas.map((p) => p.regla), [], `portón de CI: ${firmante}`);
+    const enSkill = propia.validate(roster, { advisoresEnFindings: [firmante] });
+    assert.deepEqual(enSkill.problemas.map((p) => p.regla), [], `skill: ${firmante}`);
+  }
+  assert.deepEqual(gate.validarRoster(roster, ['test-gatex']).problemas.map((p) => p.regla), ['roster-incoherente'], 'un nombre que se parece no pasa');
+});

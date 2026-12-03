@@ -121,6 +121,12 @@ on each machine; cases in `scripts/controls-bench/cases/hooks/02-meters.json`.
   words, but 56% of the messages had one of more than 25 and 23%, one of more than 35. The block asks for ~20 (what the
   model aims at); the meter charges from 35. Its controlled vocabulary was ruled out: mixing two words for the same
   thing in one message happened between 1% and 7% of the time, too little to pay for a rule loaded in every session.
+- **Language**: it also warns when the final message comes out in a language other than `response.language` (`es` or
+  `en`); with `auto`, the person's, from their last five messages together (someone who answers "yes" or "?" says
+  nothing alone). It counts function words (de, que, los · the, of, and) outside code, tables, paths and quotes, and
+  decides only with 70 % on one side: a Spanish message full of English commands and names does not warn. Over
+  50,413 real messages longer than 200 characters: 3,423 in English, and with `auto`, 117 doubtful warnings (0.2 %),
+  almost all from pasted text (`scripts/lib/message-language.js`).
 - **Opt-out**: `TYCON_RESPONSE_METER=0`. It stays quiet in the evals sandbox (`TYCON_EVAL_SANDBOX=1`) so as not to bias
   the bench's measurements.
 - **Compliance statistics**: `node scripts/hooks/response-style-meter.js --report [--all]`.

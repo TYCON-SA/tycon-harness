@@ -113,6 +113,7 @@ const FUENTES_SINTETICAS = [
   /^runtime-matrix(\s|\(|$)/,
   /^e2e-runtime(\s|:|\(|-|$)/,          // el gate de E2E del paso «Probar en vivo»: tampoco es un spawn
   /^ensayo runtime(\s|\(|$)/,
+  /^test-gate(\s|\(|$)/,             // el portón de pruebas anota hallazgos y tampoco es un spawn
 ];
 
 // 🔴 Ver el comentario gemelo en `scripts/ci/tycon-ci-gate.js`:
@@ -201,7 +202,8 @@ function firmantesValidos(roster) {
   return {
     revision: [...new Set((roster && roster.reviewers || []).map((r) => r && r.agent).filter(Boolean))],
     previo: [...new Set((roster && roster.agentes_previos || []).map((r) => r && r.agent).filter(Boolean))],
-    pipeline: FUENTES_SINTETICAS.map((re) => re.source),
+    // por su nombre, como se escriben (`pase adversarial`), no como la expresión que las reconoce
+    pipeline: FUENTES_SINTETICAS.map((re) => re.source.replace(/^\^/, '').replace(/\(\\s[^)]*\)$|\$$/, '').replace(/\\/g, '')),
   };
 }
 

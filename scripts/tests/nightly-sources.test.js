@@ -345,14 +345,66 @@ test('T8 Github_PruebasDeHoyPasan @story-1.6 @ac-5', (t) => {
   assert.strictEqual(b.status, 0, (b.stdout + b.stderr).slice(-3000));
   // sin debilitarlas respecto de main (debilitaLasPruebas), y la prueba de bash sin cambios
   const base = baseDelDiff();
-  // sin base, la comparación con main no se hizo: no medido, nunca verde
-  if (!base) t.skip('no medido: no hay base para comparar con main (ni TYCON_DIFF_BASE, ni rama de arriba, ni origin/main, ni main)');
+  // sin base, o con la base en la punta, la comparación con main no se hizo: no medido, nunca verde
+  const sinMedir = motivoSinMedir();
+  if (sinMedir) t.skip(sinMedir);
   else {
     const d = spawnSync('git', ['diff', '-U0', base, '--', 'scripts/tests/operations-github-workflows.test.js', 'scripts/tests/open-pr-per-finding-github.test.sh'], { cwd: ROOT, encoding: 'utf8' });
     assert.strictEqual(d.status, 0, d.stderr);
     assert.deepStrictEqual(debilitaLasPruebas(d.stdout), [], `las pruebas de GitHub quedan más débiles que en main:\n${d.stdout.slice(0, 3000)}`);
     assert.ok(!d.stdout.includes('open-pr-per-finding-github.test.sh'), 'la prueba de bash no cambia');
   }
+});
+
+test('T8c BaseEnLaPunta_NoMedido_DiceQuienLoMide (A469)', () => {
+  // 🔴 mutación: con la base en la punta (la noche y la validación del privado ponen TYCON_DIFF_BASE=HEAD) el diff queda
+  // vacío y T8 y T17 daban verde sin mirar nada. «No medido» nunca es verde, y dice quién lo mide de verdad
+  // el repo de juguete, con el git() de arriba: sin las variables que git le pasa a sus ganchos, que lo harían escribir
+  // en la rama de verdad
+  const repo = tmp('base-punta-');
+  git(repo, ['init', '-q', '-b', 'main']); fs.writeFileSync(path.join(repo, 'a.txt'), '1'); git(repo, ['add', '.']); git(repo, ['commit', '-qm', 'uno']);
+  const primero = git(repo, ['rev-parse', 'HEAD']).trim();
+  fs.writeFileSync(path.join(repo, 'a.txt'), '2'); git(repo, ['commit', '-qam', 'dos']);
+  const enLaPunta = motivoSinMedir({ cwd: repo, env: { TYCON_DIFF_BASE: 'HEAD' } });
+  assert.match(enLaPunta || '', /^no medido: la base del diff es la punta/);
+  assert.match(enLaPunta, /lo mide la CI del público en cada pedido/);
+  // con una base de verdad se mide, aunque no cambie nada en los archivos que miran las pruebas
+  assert.equal(motivoSinMedir({ cwd: repo, env: { TYCON_DIFF_BASE: primero } }), null);
+  // un archivo suelto (sin seguimiento) no es un cambio que comparar: sigue sin medir
+  fs.writeFileSync(path.join(repo, 'suelto.txt'), 'x');
+  assert.match(motivoSinMedir({ cwd: repo, env: { TYCON_DIFF_BASE: 'HEAD' } }) || '', /^no medido/);
+  // con cambios sin commitear en lo seguido sí hay qué comparar: quien trabaja antes de su primer commit
+  fs.writeFileSync(path.join(repo, 'a.txt'), '3');
+  assert.equal(motivoSinMedir({ cwd: repo, env: { TYCON_DIFF_BASE: 'HEAD' } }), null);
+  git(repo, ['checkout', '-q', '--', 'a.txt']);
+  // 🔴 una rama ya empujada tiene la base en su propia rama de arriba, igual a la punta: se compara con main, no se salta
+  const remoto = tmp('base-punta-remoto-');
+  git(remoto, ['init', '-q', '--bare']);
+  git(repo, ['remote', 'add', 'origin', remoto]);
+  git(repo, ['push', '-q', 'origin', `${primero}:refs/heads/main`]);
+  git(repo, ['fetch', '-q', 'origin']);
+  git(repo, ['checkout', '-q', '-b', 'mi-rama']);
+  git(repo, ['push', '-q', '-u', 'origin', 'mi-rama']);
+  assert.equal(motivoSinMedir({ cwd: repo, env: {} }), null, 'compara con origin/main');
+  assert.equal(baseDelDiff({ cwd: repo, env: {} }), primero);
+  // 🔴 y a medio empujar también: su propia rama remota no es la base (medía sólo lo no empujado)
+  fs.writeFileSync(path.join(repo, 'a.txt'), '4'); git(repo, ['commit', '-qam', 'tres']);
+  assert.equal(baseDelDiff({ cwd: repo, env: {} }), primero, 'a medio empujar');
+  // una rama que salió de otra y la sigue compara contra esa otra, no contra main
+  const madre = git(repo, ['rev-parse', 'HEAD']).trim();
+  git(repo, ['checkout', '-q', '-b', 'hija', '--track', 'mi-rama']);
+  fs.writeFileSync(path.join(repo, 'a.txt'), '5'); git(repo, ['commit', '-qam', 'cuatro']);
+  assert.equal(baseDelDiff({ cwd: repo, env: {} }), madre, 'la rama madre');
+  // y T17 la usa: con la base en la punta sale saltada con ese motivo, no verde (en este clon sin cambios; con cambios
+  // sin commitear, como el de quien escribe esta prueba, mide)
+  const limpio = spawnSync('git', ['diff', '--quiet', 'HEAD'], { cwd: ROOT, encoding: 'utf8', env: sinGitDelPadre() }).status === 0;
+  if (!limpio) return;
+  // el proceso de adentro corre como uno nuevo: sin el contexto del corredor de pruebas que lo lanzó
+  const env = { ...process.env, TYCON_DIFF_BASE: 'HEAD' };
+  delete env.NODE_TEST_CONTEXT;
+  const r = spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-name-pattern', '^T17 ', __filename], { cwd: ROOT, encoding: 'utf8', env });
+  assert.equal(r.status, 0, r.stdout.slice(-2000));
+  assert.match(r.stdout, /# SKIP no medido: la base del diff es la punta/, JSON.stringify({ out: r.stdout.slice(-1500), err: r.stderr.slice(-800) }));
 });
 
 // ── el conector de GitLab ────────────────────────────────────────────────────────────────────────────────────────────
@@ -658,9 +710,10 @@ test('T17 Nucleo_SinNombresNuevos @story-1.6 @ac-11', (t) => {
   assert.strictEqual(traduccionesDentroDeSuOriginal(traduccion(enOriginal + 1), names).length, enOriginal + 1, 'más que el original: frena');
   assert.strictEqual(traduccionesDentroDeSuOriginal([{ archivo: 'guides/nueva.en.md', linea: 'GitHub' }], names).length, 1, 'sin original: frena');
   // el diff real de la historia
+  // sin base, o con la base en la punta, no hay diff que mirar: no medido, nunca verde
+  const sinMedir = motivoSinMedir();
+  if (sinMedir) { t.skip(sinMedir); return; }
   const real = diffReal();
-  // sin base no hay diff que mirar: no medido, nunca verde
-  if (real === null) { t.skip('no medido: no hay base para el diff (ni TYCON_DIFF_BASE, ni rama de arriba, ni origin/main, ni main)'); return; }
   const malos = traduccionesDentroDeSuOriginal(nombresNuevos(real, names, core), names);
   assert.deepStrictEqual(malos, [], malos.map((x) => `${x.archivo}: ${x.linea}`).join('\n'));
   const neutral = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'ci', 'check-core-neutrality.js'), '--repo', ROOT], { cwd: ROOT, encoding: 'utf8' });
@@ -1277,15 +1330,48 @@ test('T39 Dependencias_RepoDeFuenteNoSeDiceFueraDeLaLista @story-1.6 @ac-8', () 
  * La base del diff: TYCON_DIFF_BASE, o la primera que dé un merge-base entre la rama que sigue la actual, origin/main
  * (en la CI el checkout es el commit de la mezcla: no hay rama de arriba ni main local) y main. null si no hay ninguna.
  */
-function baseDelDiff() {
+function baseDelDiff({ cwd = ROOT, env = process.env } = {}) {
+  // sin las variables que git le pasa a sus ganchos: con GIT_DIR heredado, git leería otro repo que el de cwd
+  const g = (args) => spawnSync('git', args, { cwd, encoding: 'utf8', env: sinGitDelPadre() });
+  const punta = g(['rev-parse', 'HEAD']).stdout.trim();
   const cand = [];
-  if (process.env.TYCON_DIFF_BASE) cand.push(process.env.TYCON_DIFF_BASE);
-  const u = spawnSync('git', ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}'], { cwd: ROOT, encoding: 'utf8' });
-  if (u.status === 0 && u.stdout.trim()) cand.push(u.stdout.trim());
-  cand.push('origin/main', 'main');
-  for (const ref of cand) {
-    const b = spawnSync('git', ['merge-base', 'HEAD', ref], { cwd: ROOT, encoding: 'utf8' });
-    if (b.status === 0 && b.stdout.trim()) return b.stdout.trim();
+  if (env.TYCON_DIFF_BASE) cand.push({ ref: env.TYCON_DIFF_BASE, pedida: true });
+  // la rama de arriba, salvo que sea la misma rama empujada (origin/<esta rama>): ésa no es de dónde salió, y con ella se
+  // mediría sólo lo no empujado. Límite anotado: así se compara con el origin/main de esta copia; si está atrasado, el
+  // diff trae de más (TYCON_DIFF_BASE fija otra base)
+  const u = g(['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{upstream}']);
+  const rama = g(['rev-parse', '--abbrev-ref', 'HEAD']).stdout.trim();
+  const arriba = u.status === 0 ? u.stdout.trim() : '';
+  if (arriba && !(rama && rama !== 'HEAD' && arriba.endsWith(`/${rama}`))) cand.push({ ref: arriba });
+  cand.push({ ref: 'origin/main' }, { ref: 'main' });
+  for (const { ref, pedida } of cand) {
+    const b = g(['merge-base', 'HEAD', ref]);
+    if (b.status !== 0 || !b.stdout.trim()) continue;
+    // una rama ya empujada tiene la base en su propia rama de arriba, igual a la punta: se sigue con main. La que se pide
+    // con TYCON_DIFF_BASE se respeta, y la de main también (en main mismo no hay otra)
+    if (b.stdout.trim() === punta && !pedida && ref !== 'origin/main' && ref !== 'main') continue;
+    return b.stdout.trim();
+  }
+  return null;
+}
+
+/**
+ * Por qué las pruebas que comparan con main no pueden medir, o null si pueden. Sin base no hay con qué comparar. Con la
+ * base en la punta (la noche y la validación del privado ponen TYCON_DIFF_BASE=HEAD: miden un árbol armado, sin
+ * historia) y sin cambios en lo seguido, el diff sale vacío y pasarían sin mirar nada: lo que esas pruebas miran lo mide la CI del público en cada
+ * pedido.
+ */
+function motivoSinMedir({ cwd = ROOT, env = process.env } = {}) {
+  const base = baseDelDiff({ cwd, env });
+  if (!base) return 'no medido: no hay base para comparar con main (ni TYCON_DIFF_BASE, ni rama de arriba, ni origin/main, ni main)';
+  const g = (args) => spawnSync('git', args, { cwd, encoding: 'utf8', env: sinGitDelPadre() });
+  const punta = g(['rev-parse', 'HEAD']).stdout.trim();
+  // con cambios sin commitear en lo seguido (quien trabaja antes de su primer commit) sí hay qué comparar; un archivo
+  // suelto sin seguimiento no es un cambio de la historia
+  const sinCambios = g(['diff', '--quiet', 'HEAD']).status === 0;
+  if (base === punta && sinCambios) {
+    const como = env.TYCON_DIFF_BASE ? ` (TYCON_DIFF_BASE=${env.TYCON_DIFF_BASE})` : '';
+    return `no medido: la base del diff es la punta${como}, no hay cambio que comparar; lo mide la CI del público en cada pedido`;
   }
   return null;
 }

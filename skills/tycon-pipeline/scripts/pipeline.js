@@ -81,9 +81,35 @@ shared.estadoPipeline.SCRIPTS_DIR = __dirname;
 shared.estadoPipeline.PIPELINE_JS = __filename;
 const { packsLib, paraOtraSesion, parseArgs } = shared;
 
+/** El trozo del texto de uso de un comando: su renglón y los que lo explican, hasta el próximo comando. Vacío si no está. */
+function usoDe(cmd) {
+  const renglones = textoDeUso().split('\n');
+  const desde = renglones.findIndex((l) => new RegExp(`^\\s*node pipeline\\.js ${cmd.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(\\s|$)`).test(l));
+  if (desde < 0) return '';
+  let hasta = desde + 1;
+  while (hasta < renglones.length && !/^\s*node pipeline\.js /.test(renglones[hasta]) && renglones[hasta].trim()) hasta++;
+  return `${renglones.slice(desde, hasta).join('\n')}\n`;
+}
+
 function main() {
   const cmd = process.argv[2];
-  const args = parseArgs(process.argv.slice(3));
+  const crudos = process.argv.slice(3);
+  // `--help` (o `-h`) se atiende antes de despachar: muestra el uso del comando, o el entero, y sale 0
+  // sólo si va solo: un `--help` metido entre otros argumentos no convierte a un comando en un verde que no midió nada
+  if (['--help', '-h', 'help'].includes(cmd) || (crudos.length === 1 && ['--help', '-h'].includes(crudos[0]))) {
+    const propio = cmd && !cmd.startsWith('-') && cmd !== 'help' ? usoDe(cmd) : '';
+    process.stdout.write(propio || textoDeUso());
+    process.exit(0);
+  }
+  // Los comandos de los hallazgos no hacen nada sin `--story`: sin él, el mismo mensaje en todos, con su forma. Sólo
+  // éstos: otros sacan la historia del marcador o tienen un modo sin ella (--adhoc), aunque su uso la nombre.
+  const PIDEN_STORY = ['write-findings', 'findings-status', 'write-followups', 'followups-status'];
+  const propio = PIDEN_STORY.includes(cmd) ? usoDe(cmd) : '';
+  if (propio && !crudos.includes('--story')) {
+    process.stderr.write(`pipeline.js ${cmd}: falta --story <ruta de la historia>. Uso:\n${propio}`);
+    process.exit(2);
+  }
+  const args = parseArgs(crudos);
   const otra = paraOtraSesion(cmd, args, process.argv.slice(3));
   if (otra) { process.stderr.write(otra); process.exit(2); }
   if (cmd === 'review-rounds') return cargar('pipeline-rounds.js').cmdReviewRounds(cmd, args);
@@ -139,7 +165,13 @@ function main() {
   if (cmd === 'followups-status') return cargar('pipeline-findings.js').cmdFollowupsStatus(cmd, args);
   if (cmd === 'mech-check') return cargar('pipeline-reviewers.js').cmdMechCheck(cmd, args);
 
-  process.stderr.write(
+  process.stderr.write(textoDeUso());
+  process.exit(cmd ? 1 : 0);
+}
+
+/** El texto de uso entero: lo imprime un comando desconocido, y `--help` lo recorta al comando pedido. */
+function textoDeUso() {
+  return (
     'pipeline.js (H17 §4 + §5 incremental) — uso:\n' +
     '  node pipeline.js start          --story <spec.md> --repo <dir> [--autonomous] [--brief]\n' +
     '       (preflight mecánico en 1 comando: cross-session + branch guard + gitignore +\n' +
@@ -197,7 +229,8 @@ function main() {
     '  node pipeline.js next-story     [--specs-dir <dir>] [--repo <dir>]\n' +
     '       (adopción BMAD — próxima story ready-for-dev en specs/stories/ (orden numérico) +\n' +
     '       menú de recuperación si no hay. NO arranca el pipeline: devuelve el path para `start`.)\n' +
-    '  node pipeline.js write-findings    --story <spec.md> --repo <dir> --findings <array.json|->\n' +
+    '  node pipeline.js write-findings    --story <spec.md> --repo <dir> --findings <array.json|-> [--merge]\n' +
+    '       (--merge: suma a lo que ya está —lo nuevo gana por regla, archivo y revisor— en vez de reemplazarlo)\n' +
     '       (paso de hallazgos — escribe el findings.json machine-parseable en el run dir (auto-resuelto):\n' +
     '       array de {rule_id,severity,advisor,file,disposition,reason}. Valida schema. Es el\n' +
     '       insumo del retrospective-capturer — reemplaza el WRITE MANUAL olvidable (BUG-PIPELINE-006).)\n' +
@@ -220,9 +253,8 @@ function main() {
     '  node pipeline.js validators        --story <spec.md> --repo <dir>\n' +
     '       (story 8.2 — «Validar la historia»: el validador de stories + los revisores del grupo `validacion`\n' +
     '       de los paquetes activos (packs/), con su prompt rendido y su modelo. Un paquete roto\n' +
-    '       o uno que el repo nombra y no está instalado → exit 2 con archivo, revisor y motivo.)\n',
+    '       o uno que el repo nombra y no está instalado → exit 2 con archivo, revisor y motivo.)\n'
   );
-  process.exit(cmd ? 1 : 0);
 }
 
 
