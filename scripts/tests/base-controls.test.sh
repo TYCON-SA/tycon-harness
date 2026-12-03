@@ -1200,6 +1200,13 @@ is "A429 lo mismo desde una rama del repo: verde con la firma de la base" "0" "$
 # 🔴 Falla con: una revisión que acepta una línea delegada nueva, o que no acepta la que ya estaba en la base.
 # firma_delegada '<entradas json>' '<campos que se sacan, separados por coma>'
 firma_delegada() { node -e 'const l=JSON.parse(process.argv[1]);Object.assign(l,{via:"delegacion",delegated_by:"dueño",signed_by_session:"sesion-designada",quote:"Firmá el cambio, lo leí",quote_at:"2026-10-25T12:00:10.000Z",maquina:"a1b2c3d4e5f60718"});for(const k of process.argv[2].split(",").filter(Boolean))delete l[k];console.log(JSON.stringify(l))' "$(firma "$1")" "$2"; }
+# una constancia por delegación nueva en una copia ajena que no afloja nada: rojo igual (si no, entraría a main y pasaría a
+# valer como «de la base»)
+R="${T}/ta429d"; make_base "${R}"; pr "${R}"; printf 'nada\n' > "${R}/docs/permitido.txt"; mkdir -p "${R}/.tycon"
+firma_delegada '[{"path":"scripts/ci/toy-rules.json","blob":"0000000000000000000000000000000000000000"}]' "" > "${R}/.tycon/control-changes.jsonl"; commit "${R}" "una delegada colada"
+TYCON_FROM_FORK=true run "${R}" "${T}/ta429-delegada.out"
+is "A429 una delegada nueva en una copia ajena que no afloja nada: rojo" "1" "${RC}"
+has "A429 …con el motivo de la copia ajena" "${T}/ta429-delegada.out" "${AJENA}"
 NUEVA='una aprobación por delegación nueva ya no vale: el dueño la firma en la ventana o en su terminal'
 # T36 BaseControls_DelegacionNueva_Rojo @story-8.139 @ac-36
 R="${T}/t53"; carpeta_base "${R}"; H="$(hash_de "${ENTRIES}")"

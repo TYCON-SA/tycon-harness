@@ -1165,8 +1165,9 @@ function cmdRun() {
     // la máquina de otra persona, con su freno o sin ninguno, y no hay llave que diga quién la aprobó. Sólo valen las que ya
     // están en la base; una nueva no firma nada y es rojo: la firma del dueño va por una rama del repo
     if (deCopiaAjena) {
-      const ajenas = approvals.filter((x) => !(inBase && inBase.has(x.hash)) && !unproven.includes(x));
-      unproven.push(...ajenas);
+      // todas las que no están en la base, también las por delegación (su motivo de siempre no sale en un pedido así)
+      const ajenas = approvals.filter((x) => !(inBase && inBase.has(x.hash)));
+      unproven.push(...ajenas.filter((x) => !unproven.includes(x)));
       if (ajenas.length) reasons.push(`el pedido viene de una copia ajena del repo y trae constancias nuevas: no cuentan, porque se escribieron en la máquina de otra persona (${ajenas.map((x) => short(x.hash)).join(', ')}). La firma del dueño va por una rama del repo: se reabre el pedido con sus commits y la constancia se firma ahí`);
     }
     if (unproven.length && !inBase) reasons.push(`no pude leer las constancias de la base ${short(a.base)}: una aprobación por delegación no se da por buena sin compararla (${unproven.map((x) => short(x.hash)).join(', ')})`);
@@ -1174,10 +1175,10 @@ function cmdRun() {
     let approved = false;
     let refreshedOf = null;
     const mustSign = a.changed.filter((p) => a.signOnChange.has(p));
-    if ((baseRed || mustSign.length) && !prRed && deCopiaAjena) {
+    if ((baseRed || mustSign.length) && !prRed && deCopiaAjena && a.changed.length) {
       // una copia ajena que afloja un control no entra con ninguna constancia, tampoco con una que ya está en la base (un
       // control devuelto a un contenido que el dueño firmó una vez saldría aprobado): se mezcla por una rama del repo
-      reasons.push(`el pedido viene de una copia ajena del repo y afloja un control (${a.changed.join(', ') || 'lo que la base frena'}): ninguna constancia lo cubre en un pedido así. Se reabre en una rama del repo, con sus commits, y la firma del dueño va ahí`);
+      reasons.push(`el pedido viene de una copia ajena del repo y afloja un control (${a.changed.join(', ')}): ninguna constancia lo cubre en un pedido así. Se reabre en una rama del repo, con sus commits, y la firma del dueño va ahí`);
     } else if ((baseRed || mustSign.length) && !prRed && a.desparejos.length) {
       reasons.push(DESPAREJOS(a.desparejos));
     } else if ((baseRed || mustSign.length) && !prRed) {
