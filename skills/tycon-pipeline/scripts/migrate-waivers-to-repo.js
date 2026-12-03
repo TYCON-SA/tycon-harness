@@ -68,29 +68,8 @@ function storyIdOf(fm) {
   const m = fm.match(/^story:\s*["']?([\d.]+)["']?\s*$/m);
   return m ? m[1] : null;
 }
-// Mismo parser que runtime-matrix.js (una sola verdad sería mejor, pero ese módulo no lo exporta;
-// si divergen, el que manda es el de la matriz — este script sólo migra).
-function parseNotVerifiable(fm) {
-  const out = [];
-  const lines = fm.split('\n');
-  let i = lines.findIndex((l) => /^runtime_not_verifiable:\s*$/.test(l));
-  if (i === -1) return out;
-  const strip = (s) => s.replace(/^["']|["']$/g, '').trim();
-  let cur = null;
-  for (i++; i < lines.length; i++) {
-    const line = lines[i];
-    if (/^\S/.test(line)) break;
-    const acM = line.match(/^\s*-\s*ac:\s*(\d+)/);
-    if (acM) { if (cur) out.push(cur); cur = { ac: parseInt(acM[1], 10), reason: null, coveredBy: null }; continue; }
-    if (!cur) continue;
-    const rM = line.match(/^\s*reason:\s*(.+?)\s*$/);
-    if (rM) { cur.reason = strip(rM[1]); continue; }
-    const cM = line.match(/^\s*covered_by:\s*(.+?)\s*$/);
-    if (cM) { cur.coveredBy = strip(cM[1]); continue; }
-  }
-  if (cur) out.push(cur);
-  return out;
-}
+// El de la matriz (con los bloques de YAML de la razón): así lo migrado se calcula sobre la misma razón que firma.
+const { parseNotVerifiable } = require(path.join(__dirname, 'runtime-matrix.js'));
 
 /** Arma el plan de migración (sin escribir nada): qué aprobaciones van a qué repo, y qué no se puede migrar. */
 function armarPlan(repos) {

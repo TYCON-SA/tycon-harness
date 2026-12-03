@@ -254,7 +254,8 @@ function parseNotVerifiable(fm) {
     if (rM) {
       // un bloque de YAML (`>`, `>-`, `|`, `|-`): la razón son los renglones de abajo con más sangría que la clave.
       // `>` los une con espacios; `|` conserva los saltos. Leído renglón por renglón quedaba la razón «>-».
-      const bloque = /^([>|])[+-]?$/.exec(rM[2]);
+      // con su indicador de sangría o de final (`>2-`, `|+`) y un comentario detrás (`>- # …`)
+      const bloque = /^([>|])(?:[1-9][+-]?|[+-][1-9]?)?(?:\s+#.*)?$/.exec(rM[2]);
       if (!bloque) { cur.reason = strip(rM[2]); continue; }
       const partes = [];
       while (i + 1 < lines.length && (lines[i + 1].trim() === '' || sangria(lines[i + 1]) > rM[1].length)) partes.push(lines[++i].trim());
@@ -2698,26 +2699,30 @@ function compute(opts) {
   // verificar corriendo no pide imagen. Las stories que arrancaron antes del corte reciben un aviso y no bloquean.
   const visualFrom = Date.parse(opts.visualFrom || VISUAL_EVIDENCE_FROM);
   const sinImagen = [];
-  // Un criterio de pantalla sólo porque la historia toca la interfaz, probado por una prueba que no abre ninguna página,
-  // no tiene pantalla que capturar: sale «corrido sin imagen». Lo comprueba el arnés leyendo la prueba, no la palabra
-  // del autor: sin una página ni un navegador ni un ayudante propio (que podría abrirla). Si no se puede saber (un humo,
-  // una fila sin su spec, un spec que no se lee) o el autor lo marcó @pantalla, sin imagen sigue sin evidencia.
-  const NAVEGA = /\bpage\b|\bnewPage\b|\bnewContext\b|\bbrowser\b|\bcy\s*\.\s*visit\b|\.goto\s*\(/;
-  const AYUDANTE_PROPIO = /\bfrom\s+['"]\.\.?\/|\brequire\s*\(\s*['"]\.\.?\/|\bimport\s*\(\s*['"]\.\.?\//;
+  // Un criterio de pantalla sólo porque la historia toca la interfaz, probado por un portón cuyas pruebas no abren
+  // ninguna página, no tiene pantalla que capturar: sale «corrido sin imagen». Lo comprueba el arnés leyendo TODAS las
+  // pruebas que corrió el portón (no sólo la que nombra la fila: el título @ac puede vivir en otra), no la palabra del
+  // autor, y con lista cerrada: cada import es de `@playwright/test` o de Node (un fixture propio, un alias o un paquete
+  // podría abrir una página), y ninguna nombra una página, un navegador o una ventana. Si no se puede saber (un humo, un
+  // spec que no se lee) o el autor lo marcó @pantalla, sin imagen sigue sin evidencia.
+  const NAVEGA = /\bpage\b|\bpages\s*\(|\bnewPage\b|\bnewContext\b|\bbrowser\b|\blaunch\w*\s*\(|\bfirstWindow\b|\b_electron\b|\bcy\s*\.|\.goto\s*\(/;
+  const IMPORTS = /(?:\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)['"]([^'"]+)['"]/g;
+  const IMPORT_PERMITIDO = (m) => m === '@playwright/test' || /^node:/.test(m) || ['assert', 'crypto', 'fs', 'path', 'url', 'util'].includes(m);
   const pruebaSinPagina = (n) => {
     const texto = acTextsEnteros[n] != null ? acTextsEnteros[n] : acTexts[n];
     if (/@pantalla\b/i.test(String(texto || ''))) return null;
     const ps = pruebasDelAc.get(n) || [];
-    if (!ps.length || ps.some((p) => !p.gate || !p.specs.length)) return null;
+    if (!ps.length || ps.some((p) => !p.gate)) return null;
     const nombres = [];
     for (const p of ps) {
-      for (const spec of p.specs) {
-        const propios = specsDelFiltro(p.gate.frontendDir, spec, [repoRoot, wsRoot]).archivos.filter((x) => path.basename(x) === spec);
-        if (!propios.length) return null;
-        for (const x of propios) {
+      for (const filtro of (p.gate.specFilters.length ? p.gate.specFilters : [''])) {
+        const { archivos, problemas } = specsDelFiltro(p.gate.frontendDir, filtro, [repoRoot, wsRoot]);
+        if (!archivos.length || (problemas && problemas.length)) return null;
+        for (const x of archivos) {
           let t;
           try { t = fs.readFileSync(x, 'utf8'); } catch (_) { return null; }
-          if (NAVEGA.test(simulatedServer.tapar(t)) || AYUDANTE_PROPIO.test(t)) return null;
+          if ([...t.matchAll(IMPORTS)].some((m) => !IMPORT_PERMITIDO(m[1]))) return null;
+          if (NAVEGA.test(simulatedServer.tapar(t)) || /\$\{/.test(t)) return null;
           nombres.push(relSim(x));
         }
       }

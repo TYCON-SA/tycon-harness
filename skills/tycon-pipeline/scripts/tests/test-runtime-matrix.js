@@ -3407,6 +3407,8 @@ withWaiverLog(() => {
       JSON.stringify(bloque.perAc[2]));
     const literal = conRazon(['    reason: |', '      primera línea', '      segunda línea']);
     check('10.1 una razón `|` conserva los saltos', literal.perAc[2].declReason === 'primera línea\nsegunda línea', JSON.stringify(literal.perAc[2]));
+    const conIndicador = conRazon(['    reason: >2- # el motivo', '      Un solo tenant.']);
+    check('10.1 un bloque con su indicador y un comentario también se lee', conIndicador.perAc[2].declReason === 'Un solo tenant.', JSON.stringify(conIndicador.perAc[2]));
     for (const [nombre, lineas] of [['vacía', ['    reason: ""']], ['bloque sin texto', ['    reason: >-']], ['sin reason', []]]) {
       const r = conRazon(lineas);
       check(`10.1 RuntimeMatrix_RazonVacia_NoSeOfreceLaFirma (${nombre})`,
@@ -3470,6 +3472,25 @@ withWaiverLog(() => {
       nav.perAc[3].verdict === 'SIN-EVIDENCIA' && nav.sinImagen.includes(3), JSON.stringify(nav.perAc[3]));
     const marcada = ui('api.spec.ts', SPEC_API, '3. El usuario ve la lista de pedidos. @pantalla');
     check('10.4 con @pantalla del autor, la prueba de la API no alcanza', marcada.perAc[3].verdict === 'SIN-EVIDENCIA', JSON.stringify(marcada.perAc[3]));
+    // un fixture propio (alias, paquete, archivo vecino) puede abrir una página sin nombrarla: lista cerrada de imports
+    for (const [nombre, imp] of [['alias', '@/fixtures'], ['paquete', '@acme/e2e'], ['vecino', './fixtures']]) {
+      const propio = ui('api.spec.ts', `import { test } from '${imp}';\ntest('consulta @ac-3', async ({ panel }) => { await panel.abrir(); });\n`);
+      check(`10.4 un fixture importado de ${nombre} no se puede leer: sigue SIN-EVIDENCIA`, propio.perAc[3].verdict === 'SIN-EVIDENCIA', JSON.stringify(propio.perAc[3]));
+    }
+    // el portón corrió dos specs: el que nombra la fila no navega, el otro sí; los dos cuentan
+    const dos = (() => {
+      const f = makeWorkspace({ listaArchivos: ['files_to_modify:', '  - src/Feature.cs', '  - web/src/Lista.tsx'] });
+      const tsx = path.join(f.repo, 'web', 'src', 'Lista.tsx');
+      fs.mkdirSync(path.dirname(tsx), { recursive: true });
+      fs.writeFileSync(tsx, 'export const Lista = () => null;\n');
+      const antes = new Date(Date.now() - 60 * 60 * 1000);
+      fs.utimesSync(tsx, antes, antes);
+      cambiarHistoria(f, '`story-9-9.spec.ts::flujo`', '`api.spec.ts::consulta`');
+      const fe = frente(f, { 'tests/api.spec.ts': SPEC_API, 'tests/api-ui.spec.ts': SPEC_REAL });
+      writeGate(f.dodDir, '9.9', recentCompact(), 'PASS', 'api', f.gatesLog, true, ['consulta @ac-1 @ac-3', 'mira @ac-3'], 0, fe);
+      return calc(f);
+    })();
+    check('10.4 el portón corrió otro spec que navega: sigue SIN-EVIDENCIA', dos.perAc[3].verdict === 'SIN-EVIDENCIA', JSON.stringify(dos.perAc[3]));
   }
 }
 
