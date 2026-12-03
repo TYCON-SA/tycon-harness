@@ -2188,6 +2188,7 @@
     {
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/signature-session.test.js",
+      "ruta": "tycon-pipeline/scripts/tests/outside-round-notice.test.js",
       "requiere": []
     },
     {

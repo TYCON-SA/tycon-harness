@@ -452,6 +452,32 @@ function recordLaunch(o) {
 }
 
 /**
+ * El aviso de un revisor del catálogo lanzado por fuera de `pipeline.js advisors`: con la corrida abierta y sin la ronda
+ * pedida en ella (ningún `step5-start` desde el último `run-start`), el lanzamiento no entra al conteo de revisores, y
+ * hasta ahora se anotaba callado (lo decía `check-count`, con el lanzamiento ya gastado). Sale una vez por corrida: el
+ * renglón `outside-round-notice` del registro la marca, sin el campo `advisor` (en el registro, un renglón con `advisor`
+ * es un lanzamiento). Avisa y no frena; al tope de vueltas, lo niega on-advisor-cap.js. Null si no aplica o si no se pudo
+ * mirar: un fallo propio no rompe el lanzamiento.
+ */
+function avisoFueraDeRonda({ logPath, repo, story, advisor }) {
+  try {
+    if (!repo || !story) return null;
+    const ronda = require('./lib/advisor-round.js');
+    if (ronda.ADHOC.has(advisor) || ronda.NO_REVISORES.has(advisor)) return null;
+    if (!require('./pipeline.js').codeReviewerNames(repo).includes(advisor)) return null;
+    const lineas = fs.readFileSync(logPath, 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch { return null; } });
+    let desde = 0;
+    lineas.forEach((d, i) => { if (d && d.event === 'run-start') desde = i + 1; });
+    if (lineas.slice(desde).some((d) => d && (d.event === 'step5-start' || d.event === 'outside-round-notice'))) return null;
+    fs.appendFileSync(logPath, JSON.stringify({ ts: new Date().toISOString(), event: 'outside-round-notice', revisor: advisor, story }) + '\n', 'utf8');
+    return `⚠️ \`${advisor}\` se lanzó por fuera de \`pipeline.js advisors\`: la corrida de la historia ${story} no tiene la ronda ` +
+      'pedida, así que este lanzamiento no va a contar para el conteo de revisores. Pedí el set con ' +
+      `\`pipeline.js advisors --repo ${repo} --story ${story} --files <los archivos del cambio>\` y lanzá los que devuelve. ` +
+      '(Este aviso sale una vez por corrida.)';
+  } catch { return null; }
+}
+
+/**
  * ¿Se niega este lanzamiento por el tope de vueltas? El mensaje (el cartel del tope) o null. Se niega un revisor del set
  * (el núcleo y los paquetes; no el validador, ni los chequeadores de otras etapas, ni la exploración libre) cuando la
  * corrida de la sesión ya llegó al tope y el revisor no es de la vuelta abierta, o ya se lanzó en ella. Una vuelta extra
@@ -490,7 +516,7 @@ function frenoDelTope({ sessionId, advisor, anotar = true }) {
     const idx = require('./lib/advisor-round.js').inicioDeLaRonda(parsed);
     if (idx >= 0 && Array.isArray(parsed[idx].expected) && parsed[idx].expected.includes(advisor)
       && !parsed.slice(idx + 1).some((d) => d && d.advisor === advisor)) return null;
-    const r = ctx.topeDeVueltas({ args: {}, iter: n + 1, rr, runDir, repoAbs: repo, storyId });
+    const r = ctx.topeDeVueltas({ args: {}, iter: n + 1, rr, runDir, repoAbs: repo, storyId, storyPath: storyAbs });
     // al tope sin nada abierto tampoco hay otra vuelta: lanzarlo a mano sería una
     const cartel = r && typeof r === 'object' ? r.sinAbiertos : r;
     if (!cartel) return null;
@@ -566,10 +592,21 @@ function main() {
   const base = curated ? { curated: true } : (logUnreadable && ADHOC.has(advisor) ? { curated_check: 'log-unreadable' } : {});
   const extra = Object.keys(base).length || Object.keys(dice).length ? { ...base, ...dice } : undefined;
 
-  const { cwd, logPath } = recordLaunch({ sessionId: event.session_id, cwd: event.cwd, advisor, model, transcriptPath: event.transcript_path, prompt: ti.prompt, extra,
+  const launched = recordLaunch({ sessionId: event.session_id, cwd: event.cwd, advisor, model, transcriptPath: event.transcript_path, prompt: ti.prompt, extra,
     toolUseId: typeof event.tool_use_id === 'string' ? event.tool_use_id : null,
     launcher: event.tool_name === 'collaborationspawn_agent' ? 'codex-agent' : 'claude' });
-  if (process.env.TYCON_SPAWN_GOVERNANCE === '0') return;
+  const { cwd, logPath } = launched;
+  // el revisor lanzado por fuera de la ronda: se le dice a la persona y al agente (que es quien lo lanzó). Una sola
+  // salida por lanzamiento, con lo que haya para decir: dos objetos en la salida no se leen
+  const fuera = avisoFueraDeRonda({ logPath, repo: launched.repo, story: launched.story, advisor });
+  const emitir = (persona) => {
+    const partes = [fuera, persona].filter(Boolean);
+    if (!partes.length) return;
+    const salida = { systemMessage: partes.join('\n') };
+    if (fuera) salida.hookSpecificOutput = { hookEventName: 'PreToolUse', additionalContext: fuera };
+    try { process.stdout.write(JSON.stringify(salida)); } catch { /* nunca romper el spawn */ }
+  };
+  if (process.env.TYCON_SPAWN_GOVERNANCE === '0') { emitir(null); return; }
 
   // ── El techo de la organización ───────────────────────────────────────────
   // En Claude el techo lo cumple el modelo que da el pipeline; si un lanzamiento lo pasa (con `model:` o, sin él, el
@@ -595,9 +632,7 @@ function main() {
 
   // lo que mandó abrir otro (un paso, una skill, una guía, la persona) no es un agente propio: ni suma ni se avisa
   if (!ADHOC.has(advisor) || curated || dice.lo_pide) {
-    if (notaTecho) {
-      try { process.stdout.write(JSON.stringify({ systemMessage: `[tycon-pipeline] lanzamiento \`${advisor}\`: ${notaTecho}` })); } catch { /* nunca romper el spawn */ }
-    }
+    emitir(notaTecho ? `[tycon-pipeline] lanzamiento \`${advisor}\`: ${notaTecho}` : null);
     return;
   }
 
@@ -669,12 +704,7 @@ function main() {
     notes.push(`este spawn no declara \`model:\` — para buscar/explorar alcanza ${barato}`);
   }
 
-  if (!notes.length) return;
-  try {
-    process.stdout.write(JSON.stringify({
-      systemMessage: `[tycon-pipeline] spawn ad-hoc \`${advisor}\`: ` + notes.join(' · '),
-    }));
-  } catch { /* nunca romper el spawn */ }
+  emitir(notes.length ? `[tycon-pipeline] spawn ad-hoc \`${advisor}\`: ${notes.join(' · ')}` : null);
 }
 
 // Las herramientas que lanzan un subagente, y el nombre del agente que lanza: en Claude Code `subagent_type`; en Codex
