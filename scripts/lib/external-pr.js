@@ -296,7 +296,7 @@ function archivosDelPedido(d, { cwd, env = process.env, run = spawnSync } = {}) 
   if (d.repo && !/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/.test(d.repo)) return { error: 'el repo del pedido no tiene forma de repo' };
   const destino = `repos/${d.repo || '{owner}/{repo}'}/pulls/${d.numero}/files?per_page=100`;
   const opciones = { cwd, encoding: 'utf8', timeout: TIEMPO_GH_MS, windowsHide: true, maxBuffer: 16 * 1024 * 1024, env: { ...env, GH_PROMPT_DISABLED: '1', GH_NO_UPDATE_NOTIFIER: '1' } };
-  const r = run('gh', ['api', '--paginate', destino, '--jq', '.[] | [.filename, (.previous_filename // "")] | @tsv'], opciones);
+  const r = run('gh', ['api', '--paginate', destino, '--jq', '.[] | [.filename, (.previous_filename // "")] | @tsv'], { ...opciones, windowsHide: true });
   if (r.error || r.status !== 0) return { error: 'no pude leer la lista de archivos del pedido' };
   const rutas = [];
   let cuenta = 0;
