@@ -737,7 +737,10 @@ function writeFindings(args) {
       let viejos;
       try { viejos = JSON.parse(readText(previo)); } catch (e) { return { error: `--merge: no pude leer ${previo} (${String(e.message).slice(0, 120)}): no sumo sobre un archivo ilegible` }; }
       if (!Array.isArray(viejos)) return { error: `--merge: ${previo} no es una lista de hallazgos: no sumo sobre él` };
-      const llave = (r) => JSON.stringify([r && r.rule_id, (r && r.file) || null, String((r && r.advisor) || '').trim()]);
+      // la llave lleva el renglón (dos hallazgos de la misma regla en el mismo archivo son dos) y el revisor sin la
+      // anotación del final (`a (iter 3)` es `a`), con el id como lo escriba quien llama
+      const llave = (r) => JSON.stringify([(r && (r.rule_id || r.ruleId)) || null, (r && r.file) || null, Number.isInteger(r && r.line) ? r.line : null,
+        String((r && r.advisor) || '').replace(/\s*\([^()]*\)\s*$/, '').trim()]);
       const nuevos = new Set(arr.map(llave));
       arr = [...viejos.filter((r) => !nuevos.has(llave(r))), ...arr];
     }

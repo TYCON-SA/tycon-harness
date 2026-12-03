@@ -176,6 +176,22 @@ test('5.5 WriteFindings_Merge_SumaYActualiza — --merge suma lo nuevo y actuali
   assert.deepStrictEqual(escrito.map((f) => [f.rule_id, f.disposition]).sort(), [['A-1', 'fixed'], ['B-1', 'open'], ['C-1', 'open']]);
 });
 
+// 5.5 — la llave lleva el renglón y el revisor sin su anotación: arreglar uno de dos hallazgos de la misma regla en el
+// mismo archivo no borra el otro, y `a (iter 3)` actualiza al de `a`. 🔴 Falla con: el del renglón 50 borrado.
+test('5.5 WriteFindings_Merge_NoBorraElOtroRenglon — dos de la misma regla y archivo siguen siendo dos', () => {
+  const { d, spec, runDir } = lab();
+  writeFindings(d, spec, [
+    { rule_id: 'A-1', severity: 'WARNING', advisor: 'a', file: 'x.cs', line: 10, disposition: 'open', reason: 'diez' },
+    { rule_id: 'A-1', severity: 'WARNING', advisor: 'a', file: 'x.cs', line: 50, disposition: 'open', reason: 'cincuenta' },
+  ]);
+  const fj = path.join(d, 'mas.json');
+  fs.writeFileSync(fj, JSON.stringify([{ rule_id: 'A-1', severity: 'WARNING', advisor: 'a (iter 2)', file: 'x.cs', line: 10, disposition: 'fixed', reason: 'arreglado' }]));
+  const r = wfCrudo(d, ['--repo', d, '--story', spec, '--findings', fj, '--run-dir', runDir, '--merge']);
+  assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  const escrito = JSON.parse(fs.readFileSync(path.join(runDir, 'findings.json'), 'utf8'));
+  assert.deepStrictEqual(escrito.map((f) => [f.line, f.disposition]).sort((x, y) => x[0] - y[0]), [[10, 'fixed'], [50, 'open']]);
+});
+
 // 2.9 Pipeline_Help_YStoryFaltante — `--help` muestra el uso del comando y sale 0; sin `--story`, un solo mensaje que
 // nombra el comando y su forma. 🔴 Falla con: `--help` tomado como un argumento, o tres mensajes distintos.
 test('2.9 Pipeline_Help_YStoryFaltante — --help dice el uso y la story faltante dice la forma', () => {

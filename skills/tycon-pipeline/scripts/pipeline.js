@@ -95,7 +95,8 @@ function main() {
   const cmd = process.argv[2];
   const crudos = process.argv.slice(3);
   // `--help` (o `-h`) se atiende antes de despachar: muestra el uso del comando, o el entero, y sale 0
-  if (['--help', '-h', 'help'].includes(cmd) || crudos.includes('--help') || crudos.includes('-h')) {
+  // sólo si va solo: un `--help` metido entre otros argumentos no convierte a un comando en un verde que no midió nada
+  if (['--help', '-h', 'help'].includes(cmd) || (crudos.length === 1 && ['--help', '-h'].includes(crudos[0]))) {
     const propio = cmd && !cmd.startsWith('-') && cmd !== 'help' ? usoDe(cmd) : '';
     process.stdout.write(propio || textoDeUso());
     process.exit(0);

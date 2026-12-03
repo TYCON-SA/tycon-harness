@@ -574,10 +574,14 @@ function cmdRunCheck(argv) {
   // la marca no se escribiría y quedaría en pie un verde viejo.
   const lockLib = path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'setup', 'harness', 'lock.js');
   const marcaDeLaPuerta = process.env.TYCON_TEST_GATE_MARK === '1';
-  // Envolver al portón (`run-check tests -- test-gate.sh`) no toma el candado: el portón vuelve a llamar a `run-check
-  // tests` adentro, y con el candado tomado afuera se negaba a sí mismo. El portón corre y el check se anota acá, con su
-  // resultado; el candado lo toma la corrida de adentro.
-  const envuelvePorton = name === 'tests' && cmdArgv.some((a) => path.basename(String(a)) === 'test-gate.sh');
+  // Envolver al portón (`run-check tests -- [bash] <este test-gate.sh>`) no toma el candado ni anota nada: el portón
+  // vuelve a llamar a `run-check tests` adentro (con el candado tomado afuera se negaba a sí mismo) y anota él mismo su
+  // resultado, con su procedencia y sus estados (sin medir, sin turno, ocupado); una anotación de afuera la pisaría. Se
+  // reconoce por su ruta real, la de este árbol, y sólo como el comando entero: no por un argumento suelto.
+  const portonReal = (() => { try { return fs.realpathSync(path.join(SCRIPTS_DIR, 'test-gate.sh')); } catch (_) { return null; } })();
+  const esElPorton = (a) => { try { return !!portonReal && fs.realpathSync(String(a)) === portonReal; } catch (_) { return false; } };
+  const envuelvePorton = name === 'tests' && !!portonReal
+    && (esElPorton(cmdArgv[0]) || (/(^|[\\/])bash(\.exe)?$/.test(String(cmdArgv[0])) && esElPorton(cmdArgv[1])));
   const lock = !marcaDeLaPuerta && !envuelvePorton && fs.existsSync(lockLib) ? require(lockLib) : null;
   const { raiz, dir: lockDir } = runCheckLock(name);
   const duenio = { check: name, repo: raiz, startedAt: new Date().toISOString(), session: marker ? estado.SID : 'sin sesión' };
@@ -624,7 +628,9 @@ function cmdRunCheck(argv) {
     terminado = true;
     try {
       // el 77 del turno se anota aparte: `registrarRunCheck` sólo sabe de verde y rojo, y está congelada
-      if (esSinTurno(name, cmdArgv, exitCode)) registrarSinTurno(name, cmdArgv, marker, exitCode, Date.now() - t0);
+      // envolviendo al portón no se anota nada: lo anotó el portón (ver `envuelvePorton`)
+      if (envuelvePorton) process.exitCode = exitCode;
+      else if (esSinTurno(name, cmdArgv, exitCode)) registrarSinTurno(name, cmdArgv, marker, exitCode, Date.now() - t0);
       else if (marcaQueNoPisaSinTurno(name, exitCode)) process.exitCode = exitCode;
       else {
         registrarRunCheck(name, cmdArgv, marker, exitCode, Date.now() - t0, Buffer.concat(trozos).toString('utf8'));

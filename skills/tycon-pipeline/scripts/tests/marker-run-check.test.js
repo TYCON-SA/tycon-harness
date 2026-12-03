@@ -492,4 +492,17 @@ test('5.3 RunCheck_WrapsTheTestGate_RunsAndRecords — envolver al portón no se
   const tests = String(JSON.parse(fs.readFileSync(mk, 'utf8')).checks.tests);
   assert.doesNotMatch(tests, /^(undefined|red)/, `el check quedó ${tests}`);
   assert.deepStrictEqual(candados(home), [], 'no quedó ningún candado tomado');
+  // lo que anota el portón no lo pisa quien lo envuelve: la procedencia es la del portón
+  const gl = fs.readFileSync(path.join(home, '.claude', '.tycon-pipeline', 'gates.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l)).filter((x) => x.name === 'run-check' || x.check === 'tests');
+  assert.ok(!gl.some((x) => /test-gate\.sh/.test(String(x.cmd || ''))), `quien envuelve no anotó su propio renglón: ${JSON.stringify(gl)}`);
+});
+
+// 5.3 — un argumento suelto con el nombre del portón no saltea el candado: sólo el portón de este árbol, como comando.
+// 🔴 Falla con: `run-check tests -- node -e … test-gate.sh` corriendo a la par de otra corrida.
+test('5.3 RunCheck_ArgumentoConElNombreDelPorton_NoSalteaElCandado — sólo el portón real, como comando entero', async () => {
+  const home = casa(); const d = repo();
+  const bg = deFondo(home, d, 'tests', DUERME, { sid: 'otra' });
+  const r = correr(home, d, 'tests', ['node', '-e', 'process.exit(0)', 'test-gate.sh']);
+  await cortar(bg);
+  assert.equal(r.status, 75, `con otra corrida en marcha tenía que negarse: ${r.out}`);
 });
