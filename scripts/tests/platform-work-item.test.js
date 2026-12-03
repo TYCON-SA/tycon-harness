@@ -1032,3 +1032,48 @@ test('T95b Azure_CampoConGuid_SeAcepta @story-4.11 @ac-42', async () => {
   const b = await P().run('work-item.create', { repoDir: repo, title: 'X', fields: { '-Custom.x': 'y' } }, { env: m.env });
   assert.strictEqual(b.reason, 'rechazado');
 });
+
+test('T13 WorkItemField_IdAlfanumerico @story-1.9 @ac-12 — un id con letras se escribe y se lee igual; lo peligroso sigue afuera', () => {
+  const F = FIELD();
+  const CLI = path.join(LIB, 'work-item-field.js');
+  const d = tmp('campo-alfa-');
+  const f = path.join(d, 'historia.md');
+  const nueva = () => fs.writeFileSync(f, '---\nstory: "1.9"\ndepends_on: []\n---\n# S\n');
+  const correr = (...argv) => spawnSync(process.execPath, [CLI, ...argv], { encoding: 'utf8' });
+  // write (la función) y get (la línea de comandos)
+  nueva();
+  F.write(f, '86b2x7k1q');
+  assert.match(fs.readFileSync(f, 'utf8'), /^work_item: 86b2x7k1q$/m);
+  assert.strictEqual(F.idOf(fs.readFileSync(f, 'utf8')), '86b2x7k1q');
+  let g = correr('get', f);
+  assert.strictEqual(g.status, 0, g.stderr);
+  assert.strictEqual(g.stdout, '86b2x7k1q\n');
+  // set (la línea de comandos)
+  nueva();
+  const s = correr('set', f, 'AbC123');
+  assert.strictEqual(s.status, 0, s.stderr);
+  g = correr('get', f);
+  assert.strictEqual(g.stdout, 'AbC123\n');
+  // 64 sí, 65 no
+  assert.doesNotThrow(() => F.write(f, 'a'.repeat(64)));
+  assert.throws(() => F.write(f, 'a'.repeat(65)));
+  // con espacio, barra, guion al principio, tilde o salto de línea: rechazados por las tres entradas
+  for (const malo of ['86b 2x', '86b/2x', '-86b2x', 'ñandú1', '86b\nstatus: done']) {
+    nueva();
+    assert.throws(() => F.write(f, malo), /id del pedido de trabajo/, `write rechaza ${JSON.stringify(malo)}`);
+    assert.notStrictEqual(correr('set', f, malo).status, 0, `set rechaza ${JSON.stringify(malo)}`);
+    assert.doesNotMatch(fs.readFileSync(f, 'utf8'), /work_item/, 'no escribió nada');
+    fs.writeFileSync(f, `---\nstory: "1.9"\nwork_item: "${malo.replace(/\n/g, ' ')}"\n---\n`);
+    assert.strictEqual(correr('get', f).status, 1, `get no imprime ${JSON.stringify(malo)}`);
+  }
+  // un id numérico sigue andando igual
+  nueva();
+  F.write(f, 5284);
+  assert.strictEqual(correr('get', f).stdout, '5284\n');
+  assert.strictEqual(correr('set', f, '77').status, 0);
+  assert.strictEqual(correr('get', f).stdout, '77\n');
+  // el paso que cierra el pedido arma su JSON con el id entre comillas: un id con letras no lo rompe
+  const cierre = fs.readFileSync(path.join(STEPS, 'close-work-item.md'), 'utf8');
+  assert.match(cierre, /"id": "<id>"/);
+  assert.doesNotMatch(cierre, /"id": <id>/);
+});

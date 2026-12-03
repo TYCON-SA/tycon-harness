@@ -11,6 +11,11 @@ Los tres conectores que trae el arnés sirven de ejemplo vivo: `integrations/azu
 `integrations/gitlab/`. El caso de cada uno, para quien lo usa, está en `guides/integrations/ado-projects.md`, en
 `guides/integrations/github-platform.md` y en `guides/integrations/gitlab-platform.md`.
 
+Un conector puede atender sólo una parte. El de ClickUp (`integrations/clickup/`) lleva únicamente las tarjetas: las
+cinco operaciones del pedido de trabajo y lo asignado. El perfil lo elige para esa área (`integrations.platform.workItems:
+clickup`), y los pedidos de cambio y la CI siguen en la plataforma del código. No declara comandos crudos porque no
+abre pedidos de cambio. Su caso está en `guides/integrations/clickup-platform.md`.
+
 ---
 
 ## Qué es un conector

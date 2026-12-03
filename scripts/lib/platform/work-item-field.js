@@ -15,6 +15,9 @@ const fs = require('fs');
 
 const NAME = 'work_item';
 const LEGACY = 'ado_work_item';
+// un id de pedido: letras sin tilde y números, de 1 a 64 (un número, o el id con letras de una plataforma que los usa).
+// Nada más: lo que se escribe va al frontmatter y lo que se imprime puede ir a un comando
+const ID = /^[A-Za-z0-9]{1,64}$/;
 
 /** El frontmatter de un texto de historia (sin los `---`), o el texto entero si no lo tiene. */
 function frontmatter(texto) {
@@ -50,8 +53,8 @@ function idOf(fuente) {
  * después de `depends_on:`, antes de `pipelines:`, o al final del frontmatter.
  */
 function write(file, id) {
-  // sólo un número: otra cosa (un salto de línea, por ejemplo) escribiría claves de más en el frontmatter
-  if (!/^\d+$/.test(String(id))) throw new Error(`el id del pedido de trabajo no es un número: ${JSON.stringify(id)}`);
+  // sólo letras y números: otra cosa (un salto de línea, por ejemplo) escribiría claves de más en el frontmatter
+  if (!ID.test(String(id))) throw new Error(`el id del pedido de trabajo no es un número ni un id de letras sin tilde y números (de 1 a 64): ${JSON.stringify(id)}`);
   const texto = fs.readFileSync(file, 'utf8');
   if (!texto.startsWith('---')) throw new Error(`${file} no tiene frontmatter`);
   const fin = texto.indexOf('\n---', 3);
@@ -84,12 +87,12 @@ function main(argv) {
     try { texto = fs.readFileSync(file, 'utf8'); } catch (e) { process.stderr.write(`no pude leer ${file} (${(e && e.code) || 'error'})\n`); return 1; }
     const v = idOf(texto);
     if (!v) return 3;
-    // lo que se imprime puede ir a un comando: sólo un número
-    if (!/^\d+$/.test(v)) { process.stderr.write(`el pedido de trabajo de ${file} no es un número: ${JSON.stringify(v)}\n`); return 1; }
+    // lo que se imprime puede ir a un comando: sólo letras y números
+    if (!ID.test(v)) { process.stderr.write(`el pedido de trabajo de ${file} no es un id válido: ${JSON.stringify(v)}\n`); return 1; }
     process.stdout.write(`${v}\n`);
     return 0;
   }
-  if (cmd === 'set' && file && id && /^\d+$/.test(id)) { write(file, id); return 0; }
+  if (cmd === 'set' && file && id && ID.test(id)) { write(file, id); return 0; }
   process.stderr.write('uso: work-item-field.js get <historia.md> | set <historia.md> <id>\n');
   return 2;
 }

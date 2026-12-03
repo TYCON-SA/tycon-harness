@@ -1,0 +1,471 @@
+'use strict';
+// platform-clickup.test.js — el conector de ClickUp (integrations/clickup/): la tarjeta de cada historia como una tarea de
+// ClickUp, por la misma capa de plataforma que usan los demás conectores (scripts/lib/platform/platform.js).
+//
+// Lo que no se puede perder:
+//   · sin token no se llama a la API: la respuesta dice cómo cargarlo;
+//   · una lectura de varias páginas que se corta es «no medido», nunca la lista de las primeras;
+//   · un cierre que falla a mitad de camino dice qué quedó hecho; uno cuya entrada de tiempo falla no hace nada más;
+//   · un estado que la lista no tiene no llega a la API, y una tarea cerrada no se reabre sin pedirlo.
+//
+// stable-data: no toca la red; habla con scripts/tests/lib/fake-clickup.js, un servidor local.
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const P = () => require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js'));
+const { arrancarClickupFalso } = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-clickup.js'));
+const CLICKUP = path.join(ROOT, 'integrations', 'clickup');
+
+const dirs = [];
+test.after(() => { for (const d of dirs) fs.rmSync(d, { recursive: true, force: true }); });
+const tmp = (p) => { const d = fs.mkdtempSync(path.join(os.tmpdir(), p)); dirs.push(d); return d; };
+
+const TOKEN = ['pk', '7001', 'prueba'].join('_');
+const EQUIPO = '1234567';
+const L = { story: '900100000001', bug: '900100000002', epic: '900100000003', otra: '900100000009' };
+const ESTADOS = [{ status: 'Open', type: 'open' }, { status: 'in progress', type: 'custom' }, { status: 'done', type: 'done' }, { status: 'Closed', type: 'closed' }];
+const YAML = `org: "${EQUIPO}"\nstate_active: "in progress"\nlists:\n  story: "${L.story}"\n  bug: "${L.bug}"\n  epic: "${L.epic}"\n`;
+
+/** Una tarea de juguete. */
+const tarea = (id, { lista = L.story, estado = 'Open', tags = [], asignados = [], parent = null } = {}) => ({
+  id, name: `tarea ${id}`, status: { ...ESTADOS.find((s) => s.status === estado) }, list: { id: lista },
+  tags: tags.map((name) => ({ name })), assignees: asignados, parent, url: `https://app.clickup.com/t/${id}`, time_estimate: null,
+});
+
+/**
+ * Un árbol cuyo perfil manda los pedidos de trabajo a ClickUp, una casa vacía, la carpeta de integraciones con el
+ * conector, el servidor de ClickUp de mentira y una carpeta de historias con su configuración.
+ */
+async function mundo(t, { st = {}, yaml = YAML, token = true } = {}) {
+  const tree = tmp('arbol-');
+  const home = tmp('casa-');
+  const ints = tmp('plataformas-');
+  if (fs.existsSync(CLICKUP)) fs.cpSync(CLICKUP, path.join(ints, 'clickup'), { recursive: true });
+  fs.writeFileSync(path.join(tree, 'team-profile.json'), JSON.stringify({ integrations: { platform: { workItems: 'clickup' } } }));
+  fs.writeFileSync(path.join(tree, 'team-repos.json'), JSON.stringify({ version: 1 }));
+  const historias = tmp('historias-');
+  fs.mkdirSync(path.join(historias, '.tycon'));
+  fs.writeFileSync(path.join(historias, '.tycon', 'work-items.yaml'), yaml);
+  st.listas = st.listas || { [L.story]: { statuses: ESTADOS }, [L.bug]: { statuses: ESTADOS }, [L.epic]: { statuses: ESTADOS }, [L.otra]: { statuses: ESTADOS } };
+  st.equipo = EQUIPO;
+  const api = await arrancarClickupFalso({ token: TOKEN, st });
+  t.after(() => api.cerrar());
+  const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_HOME: path.join(home, '.tycon'), TYCON_INTEGRATIONS_DIR: ints, TYCON_TREE: tree, TYCON_CLICKUP_API_URL: api.base };
+  for (const k of Object.keys(env)) if (/^TYCON_(ADO_ORG|PLATFORM|PROFILE|CLICKUP_TOKEN)$/.test(k)) delete env[k];
+  if (token) env.TYCON_CLICKUP_TOKEN = TOKEN;
+  const pedir = (op, args = {}) => P().run(op, { repoDir: historias, ...args }, { env });
+  const de = (method, re) => api.llamadas.filter((l) => l.method === method && re.test(l.ruta));
+  return { env, api, st: api.st, pedir, de, historias };
+}
+
+test('T1 ClickUp_CreaHistoria_EnListaDeHistorias @story-1.9 @ac-1', async (t) => {
+  const m = await mundo(t);
+  const r = await m.pedir('work-item.create', { type: 'Historia', title: 'Conector nuevo', description: 'qué hace', acceptance: '1. algo', tags: ['story-1.9', 'arnes'], estimate: { value: 16, unit: 'hours' } });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  const posts = m.de('POST', /^\/list\/[^/]+\/task$/);
+  assert.strictEqual(posts.length, 1);
+  assert.strictEqual(posts[0].ruta, `/list/${L.story}/task`, 'a la lista de historias');
+  assert.strictEqual(posts[0].auth, TOKEN, 'con el token en la cabecera');
+  assert.strictEqual(posts[0].cuerpo.time_estimate, 16 * 3600 * 1000, 'la estimación en milisegundos');
+  assert.deepStrictEqual([...posts[0].cuerpo.tags].sort(), ['arnes', 'story-1.9']);
+  assert.match(posts[0].cuerpo.markdown_description, /qué hace[\s\S]*1\. algo/, 'la descripción lleva los criterios');
+  assert.strictEqual(posts[0].cuerpo.status, undefined, 'el estado inicial lo pone la lista');
+  assert.strictEqual(typeof r.value.id, 'string');
+  assert.ok(m.st.tareas[r.value.id], 'la respuesta trae el id de la tarea creada');
+  assert.strictEqual(r.value.estimateAs, 'field');
+  assert.match(r.summary, new RegExp(`#${r.value.id} creado en ClickUp`));
+});
+
+test('T2 ClickUp_CreaError_EnListaDeErrores @story-1.9 @ac-2', async (t) => {
+  const m = await mundo(t);
+  const r = await m.pedir('work-item.create', { type: 'Error', title: 'Algo roto' });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.deepStrictEqual(m.de('POST', /^\/list\/[^/]+\/task$/).map((l) => l.ruta), [`/list/${L.bug}/task`]);
+  const e = await m.pedir('work-item.create', { type: 'Bug', title: 'Otro roto' });
+  assert.strictEqual(e.ok, true);
+  assert.strictEqual(m.de('POST', /^\/list\/[^/]+\/task$/)[1].ruta, `/list/${L.bug}/task`, 'Bug también va a la de errores');
+});
+
+test('T3 ClickUp_Epico_EnlazaTarea @story-1.9 @ac-3', async (t) => {
+  const m = await mundo(t, { st: { tareas: { ep001: tarea('ep001', { lista: L.epic }) } }, yaml: `${YAML}epic_links:\n  "4": "ep001"\n` });
+  // por su id
+  const a = await m.pedir('work-item.create', { title: 'con épico', epic: 'ep001' });
+  assert.strictEqual(a.ok, true, JSON.stringify(a));
+  assert.deepStrictEqual(m.st.enlaces, [{ de: a.value.id, a: 'ep001' }], 'un enlace entre tareas');
+  assert.strictEqual(m.st.tareas[a.value.id].parent, null, 'no es subtarea');
+  // por el número de la épica, que epic_links traduce
+  const b = await m.pedir('work-item.create', { title: 'con épica 4', epic: 4 });
+  assert.strictEqual(b.ok, true);
+  assert.deepStrictEqual(m.st.enlaces[1], { de: b.value.id, a: 'ep001' });
+  // un épico que no existe: la tarea igual se crea, y el aviso lo dice
+  const c = await m.pedir('work-item.create', { title: 'épico perdido', epic: 'zz999' });
+  assert.strictEqual(c.ok, true);
+  assert.ok(m.st.tareas[c.value.id], 'la tarea existe');
+  assert.ok(c.value.warnings.some((w) => /zz999/.test(w)), JSON.stringify(c.value.warnings));
+  assert.strictEqual(m.st.enlaces.length, 2);
+  // un enlace que la API rechaza: aviso, y la tarea queda con su id
+  m.st.fallar.push({ method: 'POST', ruta: /^\/task\/[^/]+\/link\/ep001$/, status: 500 });
+  const d = await m.pedir('work-item.create', { title: 'enlace roto', epic: 'ep001' });
+  assert.strictEqual(d.ok, true, JSON.stringify(d));
+  assert.ok(m.st.tareas[d.value.id]);
+  assert.ok(d.value.warnings.some((w) => /ep001/.test(w) && new RegExp(d.value.id).test(w)), JSON.stringify(d.value.warnings));
+});
+
+test('T4 ClickUp_Update_PasaAEstadoActivo @story-1.9 @ac-4', async (t) => {
+  const m = await mundo(t, { st: { tareas: { a1: tarea('a1') } } });
+  const r = await m.pedir('work-item.update', { id: 'a1', state: 'in progress' });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  const puts = m.de('PUT', /^\/task\/a1$/);
+  assert.strictEqual(puts.length, 1);
+  assert.strictEqual(puts[0].cuerpo.status, 'in progress');
+  assert.strictEqual(r.value.previo, 'Open');
+  assert.strictEqual(r.value.estado, 'in progress');
+  assert.strictEqual(r.value.changed, true);
+  // sin estado en el pedido, el de la configuración (state_active)
+  m.st.tareas.a2 = tarea('a2');
+  const s = await m.pedir('work-item.update', { id: 'a2' });
+  assert.strictEqual(s.ok, true);
+  assert.strictEqual(m.st.tareas.a2.status.status, 'in progress');
+});
+
+test('T5 ClickUp_Close_RegistraHorasSinCambiarEstado @story-1.9 @ac-5', async (t) => {
+  const m = await mundo(t, { st: { tareas: { a1: tarea('a1', { estado: 'in progress' }) } } });
+  const r = await m.pedir('work-item.close', { id: 'a1', hours: 3.5, comment: 'Historia cerrada' });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.strictEqual(m.st.entradas.length, 1);
+  assert.strictEqual(m.st.entradas[0].tid, 'a1');
+  assert.strictEqual(m.st.entradas[0].duration, 3.5 * 3600 * 1000, 'la duración en milisegundos');
+  assert.strictEqual(m.st.entradas[0].equipo, EQUIPO, 'en el workspace de la configuración');
+  assert.deepStrictEqual(m.st.comentarios, [{ tarea: 'a1', texto: 'Historia cerrada' }]);
+  // en este orden: las horas, después el comentario
+  const orden = m.api.llamadas.map((l) => l.ruta).filter((x) => /time_entries|comment/.test(x));
+  assert.deepStrictEqual(orden, [`/team/${EQUIPO}/time_entries`, '/task/a1/comment']);
+  assert.strictEqual(m.de('PUT', /^\/task\//).length, 0, 'sin state_closed, el estado no cambia');
+  assert.strictEqual(r.value.hoursAs, 'field');
+  assert.strictEqual(r.value.hours, 3.5);
+});
+
+test('T6 ClickUp_Close_ConStateClosed_CambiaEstado @story-1.9 @ac-5', async (t) => {
+  const m = await mundo(t, { st: { tareas: { a1: tarea('a1', { estado: 'in progress' }) } }, yaml: `${YAML}state_closed: "Closed"\n` });
+  const r = await m.pedir('work-item.close', { id: 'a1', hours: 2, comment: 'cerrada' });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.strictEqual(m.st.entradas.length, 1);
+  const puts = m.de('PUT', /^\/task\/a1$/);
+  assert.strictEqual(puts.length, 1);
+  assert.strictEqual(puts[0].cuerpo.status, 'Closed');
+  assert.strictEqual(m.st.tareas.a1.status.status, 'Closed');
+  // el cambio de estado es el último paso
+  const ultimo = m.api.llamadas.filter((l) => l.method !== 'GET').pop();
+  assert.strictEqual(ultimo.method, 'PUT');
+});
+
+test('T7 ClickUp_Find_TodasLasPaginas @story-1.9 @ac-6', async (t) => {
+  const tareas = {
+    f1: tarea('f1', { tags: ['story-1.9'] }), f2: tarea('f2', { tags: ['story-1.9'], estado: 'done' }),
+    f3: tarea('f3', { tags: ['story-1.9'], estado: 'Closed' }), f4: tarea('f4', { tags: ['story-1.9'], parent: 'f1' }),
+    f5: tarea('f5', { tags: ['story-1.9'], lista: L.bug }), x1: tarea('x1', { tags: ['otra'] }),
+  };
+  const m = await mundo(t, { st: { tareas, porPagina: 2 } });
+  const r = await m.pedir('work-item.find', { tag: 'story-1.9' });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.deepStrictEqual([...r.value.ids].sort(), ['f1', 'f2', 'f3', 'f4', 'f5']);
+  const lecturas = m.de('GET', new RegExp(`^/team/${EQUIPO}/task$`));
+  assert.deepStrictEqual(lecturas.map((l) => l.query.page[0]), ['0', '1', '2'], 'las tres páginas');
+  for (const l of lecturas) {
+    assert.deepStrictEqual(l.query.include_closed, ['true'], 'pide las cerradas');
+    assert.deepStrictEqual(l.query.subtasks, ['true'], 'pide las subtareas');
+    assert.deepStrictEqual(l.query['tags[]'], ['story-1.9']);
+  }
+});
+
+test('T8 ClickUp_Find_PaginaQueFalla_NoMedido @story-1.9 @ac-7', async (t) => {
+  const tareas = { f1: tarea('f1', { tags: ['story-1.9'] }), f2: tarea('f2', { tags: ['story-1.9'] }), f3: tarea('f3', { tags: ['story-1.9'] }) };
+  const m = await mundo(t, { st: { tareas, porPagina: 2, fallar: [{ method: 'GET', ruta: `/team/${EQUIPO}/task`, page: 1, status: 500 }] } });
+  const r = await m.pedir('work-item.find', { tag: 'story-1.9' });
+  assert.strictEqual(r.ok, false, JSON.stringify(r));
+  assert.strictEqual(r.reason, 'no_medido');
+  assert.match(r.detail, /página/);
+});
+
+test('T9 ClickUp_Read_EstadoYCerrado @story-1.9 @ac-8', async (t) => {
+  const m = await mundo(t, { st: { tareas: { d1: tarea('d1', { estado: 'done' }), c1: tarea('c1', { estado: 'Closed' }), p1: tarea('p1', { estado: 'in progress' }) } } });
+  const d = await m.pedir('work-item.read', { id: 'd1' });
+  assert.strictEqual(d.ok, true, JSON.stringify(d));
+  assert.deepStrictEqual([d.value.estado, d.value.cerrado], ['done', true]);
+  const c = await m.pedir('work-item.read', { id: 'c1' });
+  assert.deepStrictEqual([c.value.estado, c.value.cerrado], ['Closed', true]);
+  const p = await m.pedir('work-item.read', { id: 'p1' });
+  assert.deepStrictEqual([p.value.estado, p.value.cerrado], ['in progress', false]);
+  // como la API real: un id que nunca existió contesta 401 «Team not authorized», y no es un token rechazado
+  const n = await m.pedir('work-item.read', { id: 'nope1' });
+  assert.strictEqual(n.ok, false);
+  assert.strictEqual(n.reason, 'no_encontrado', JSON.stringify(n));
+  assert.doesNotMatch(n.detail, /token no tiene acceso|venció/, n.detail);
+  assert.strictEqual(m.de('GET', /^\/task\/nope1$/).length, 1, 'se pidió a la API');
+  // una que se borró contesta 404: también no_encontrado
+  m.st.borradas.push('gone1');
+  const b = await m.pedir('work-item.read', { id: 'gone1' });
+  assert.strictEqual(b.reason, 'no_encontrado', JSON.stringify(b));
+  // un token que no anda sigue siendo rechazado, también en una ruta de tarea
+  const malo = await P().run('work-item.read', { repoDir: m.historias, id: 'd1' }, { env: { ...m.env, TYCON_CLICKUP_TOKEN: 'pk_otro' } });
+  assert.strictEqual(malo.reason, 'rechazado', JSON.stringify(malo));
+});
+
+test('T10 ClickUp_SinToken_SinCredencial @story-1.9 @ac-9', async (t) => {
+  const m = await mundo(t, { token: false, st: { tareas: { a1: tarea('a1') } } });
+  const pedidos = [
+    ['work-item.create', { title: 'x' }], ['work-item.update', { id: 'a1', state: 'in progress' }], ['work-item.close', { id: 'a1', hours: 1 }],
+    ['work-item.find', { tag: 'story-1.9' }], ['work-item.read', { id: 'a1' }], ['assigned.list', {}],
+  ];
+  for (const [op, args] of pedidos) {
+    const r = await m.pedir(op, args);
+    assert.strictEqual(r.ok, false, `${op}: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.reason, 'sin_credencial', op);
+    assert.match(r.detail, /harness\.js config set clickup\.token/, `${op} dice cómo cargarlo`);
+  }
+  assert.deepStrictEqual(m.api.llamadas, [], 'ninguna llamada a la API');
+});
+
+test('T11 ClickUp_EstadoInexistente_Rechazado @story-1.9 @ac-10', async (t) => {
+  const m = await mundo(t, { st: { tareas: { a1: tarea('a1') } } });
+  const r = await m.pedir('work-item.update', { id: 'a1', state: 'en QA' });
+  assert.strictEqual(r.ok, false, JSON.stringify(r));
+  assert.strictEqual(r.reason, 'rechazado');
+  assert.match(r.detail, /en QA/);
+  for (const s of ESTADOS) assert.ok(r.detail.includes(s.status), `nombra «${s.status}»: ${r.detail}`);
+  assert.strictEqual(m.de('PUT', /^\/task\//).length, 0, 'la tarea no cambia');
+  assert.strictEqual(m.st.tareas.a1.status.status, 'Open');
+});
+
+test('T12 ClickUp_Asignadas_Filas @story-1.9 @ac-11', async (t) => {
+  const ana = { id: 7001, username: 'Ana' };
+  const otro = { id: 7002, username: 'beto' };
+  const tareas = {
+    h1: tarea('h1', { asignados: [ana] }), e1: tarea('e1', { lista: L.bug, asignados: [ana], estado: 'in progress' }),
+    p1: tarea('p1', { lista: L.epic, asignados: [ana] }), o1: tarea('o1', { lista: L.otra, asignados: [ana] }),
+    b1: tarea('b1', { asignados: [otro] }), c1: tarea('c1', { asignados: [ana], estado: 'done' }),
+  };
+  const m = await mundo(t, { st: { tareas, porPagina: 2, user: ana } });
+  const r = await m.pedir('assigned.list', {});
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  const filas = [...r.value].sort((a, b) => a.id.localeCompare(b.id));
+  assert.deepStrictEqual(filas, [
+    { tipo: 'error', id: 'e1', titulo: 'tarea e1', estado: 'in progress', asignado: 'ana', enlace: 'https://app.clickup.com/t/e1' },
+    { tipo: 'historia', id: 'h1', titulo: 'tarea h1', estado: 'Open', asignado: 'ana', enlace: 'https://app.clickup.com/t/h1' },
+    { tipo: 'tarea', id: 'o1', titulo: 'tarea o1', estado: 'Open', asignado: 'ana', enlace: 'https://app.clickup.com/t/o1' },
+    { tipo: 'épica', id: 'p1', titulo: 'tarea p1', estado: 'Open', asignado: 'ana', enlace: 'https://app.clickup.com/t/p1' },
+  ]);
+  const lecturas = m.de('GET', new RegExp(`^/team/${EQUIPO}/task$`));
+  assert.ok(lecturas.length >= 2, 'lee todas las páginas');
+  for (const l of lecturas) assert.deepStrictEqual(l.query['assignees[]'], ['7001'], 'las de la persona del token');
+});
+
+test('T16 ClickUp_Update_TareaCerrada_PideReabrir @story-1.9 @ac-14', async (t) => {
+  const m = await mundo(t, { st: { tareas: { d1: tarea('d1', { estado: 'done' }) } } });
+  const r = await m.pedir('work-item.update', { id: 'd1', state: 'in progress' });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.strictEqual(r.value.pideReabrir, true);
+  assert.strictEqual(r.value.changed, false);
+  assert.strictEqual(r.value.estado, 'done');
+  assert.strictEqual(m.de('PUT', /^\/task\//).length, 0, 'sin reopen no la toca');
+  const s = await m.pedir('work-item.update', { id: 'd1', state: 'in progress', reopen: true });
+  assert.strictEqual(s.ok, true, JSON.stringify(s));
+  assert.strictEqual(m.de('PUT', /^\/task\/d1$/).length, 1);
+  assert.strictEqual(m.st.tareas.d1.status.status, 'in progress');
+  assert.strictEqual(s.value.changed, true);
+});
+
+test('T17 ClickUp_Estimacion_DiasOPuntos @story-1.9 @ac-15', async (t) => {
+  const m = await mundo(t, { st: { tareas: { a1: tarea('a1') } } });
+  const d = await m.pedir('work-item.create', { title: 'en días', estimate: { value: 2, unit: 'days', hours: 16 } });
+  assert.strictEqual(d.ok, true, JSON.stringify(d));
+  assert.strictEqual(m.de('POST', /^\/list\/[^/]+\/task$/)[0].cuerpo.time_estimate, 16 * 3600 * 1000, 'las horas de la estimación');
+  const p = await m.pedir('work-item.create', { title: 'en puntos', estimate: { value: 5, unit: 'points' } });
+  assert.strictEqual(p.ok, true, JSON.stringify(p));
+  assert.ok(m.st.tareas[p.value.id], 'la tarea se crea igual');
+  assert.strictEqual(m.de('POST', /^\/list\/[^/]+\/task$/)[1].cuerpo.time_estimate, undefined);
+  const u = (p.value.unsupported || []).find((x) => x.field === 'estimate');
+  assert.ok(u && u.reason === 'no_soportado' && /puntos/.test(u.detail), JSON.stringify(p.value.unsupported));
+  // en un update también
+  const up = await m.pedir('work-item.update', { id: 'a1', state: 'in progress', estimate: { value: 3, unit: 'points' } });
+  assert.strictEqual(up.ok, true);
+  assert.ok((up.value.unsupported || []).some((x) => x.field === 'estimate'));
+  assert.strictEqual(m.de('PUT', /^\/task\/a1$/)[0].cuerpo.time_estimate, undefined);
+});
+
+test('T18 ClickUp_Asignadas_PaginaQueFalla_NoMedido @story-1.9 @ac-16', async (t) => {
+  const ana = { id: 7001, username: 'ana' };
+  const tareas = { h1: tarea('h1', { asignados: [ana] }), h2: tarea('h2', { asignados: [ana] }), h3: tarea('h3', { asignados: [ana] }) };
+  const m = await mundo(t, { st: { tareas, porPagina: 2, user: ana, fallar: [{ method: 'GET', ruta: `/team/${EQUIPO}/task`, page: 1, status: 500 }] } });
+  const r = await m.pedir('assigned.list', {});
+  assert.strictEqual(r.ok, false, JSON.stringify(r));
+  assert.strictEqual(r.reason, 'no_medido');
+});
+
+test('T19 ClickUp_Close_ResultadoParcial @story-1.9 @ac-17', async (t) => {
+  // el comentario falla después de registrar las horas: ok, con el aviso
+  const m = await mundo(t, { st: { tareas: { a1: tarea('a1'), a2: tarea('a2') }, fallar: [{ method: 'POST', ruta: '/task/a1/comment', status: 500 }] }, yaml: `${YAML}state_closed: "Closed"\n` });
+  const r = await m.pedir('work-item.close', { id: 'a1', hours: 1.5, comment: 'cerrada' });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.strictEqual(m.st.entradas.length, 1, 'las horas quedaron');
+  assert.ok(r.value.warnings.some((w) => /comentario/.test(w)), JSON.stringify(r.value.warnings));
+  assert.strictEqual(m.st.tareas.a1.status.status, 'Closed', 'el cambio de estado sigue');
+  // el cambio de estado falla: ok, con el aviso
+  m.st.fallar.push({ method: 'PUT', ruta: '/task/a2', status: 500 });
+  const s = await m.pedir('work-item.close', { id: 'a2', hours: 1, comment: 'cerrada' });
+  assert.strictEqual(s.ok, true, JSON.stringify(s));
+  assert.ok(s.value.warnings.some((w) => /Closed/.test(w)), JSON.stringify(s.value.warnings));
+  // la entrada de tiempo falla: nada más, y el «no» de esa falla
+  const n = await mundo(t, { st: { tareas: { a1: tarea('a1') }, fallar: [{ method: 'POST', ruta: `/team/${EQUIPO}/time_entries`, status: 500 }] }, yaml: `${YAML}state_closed: "Closed"\n` });
+  const x = await n.pedir('work-item.close', { id: 'a1', hours: 2, comment: 'cerrada' });
+  assert.strictEqual(x.ok, false, JSON.stringify(x));
+  assert.strictEqual(x.reason, 'no_medido');
+  assert.deepStrictEqual(n.st.comentarios, [], 'ningún comentario');
+  assert.strictEqual(n.de('PUT', /^\/task\//).length, 0, 'ningún cambio de estado');
+});
+
+test('T20 ClickUp_Asignadas_SinPersona_NoMedido @story-1.9 @ac-11', async (t) => {
+  const m = await mundo(t, { st: { tareas: { h1: tarea('h1') }, fallar: [{ method: 'GET', ruta: '/user', status: 500 }] } });
+  const r = await m.pedir('assigned.list', {});
+  assert.strictEqual(r.ok, false, JSON.stringify(r));
+  assert.strictEqual(r.reason, 'no_medido');
+  assert.strictEqual(m.de('GET', /^\/team\//).length, 0, 'ninguna lectura de tareas');
+});
+
+test('T21 ClickUp_Raiz_SoloHttpsOLocal_SinCredenciales @story-1.9 — el token sólo viaja cifrado o a esta máquina, y nunca en la dirección', () => {
+  const { raiz, PUBLICA } = require(path.join(CLICKUP, 'scripts', 'clickup-api.js'));
+  const base = (v) => raiz({ TYCON_CLICKUP_API_URL: v });
+  assert.deepStrictEqual(raiz(undefined), { base: PUBLICA }, 'sin nada, la pública');
+  assert.deepStrictEqual(base('  '), { base: PUBLICA }, 'en blanco, la pública');
+  assert.deepStrictEqual(base('https://api.clickup.com/api/v2//'), { base: 'https://api.clickup.com/api/v2' }, 'la de ClickUp, sin la barra final');
+  for (const local of ['http://127.0.0.1:9/api/v2', 'http://localhost/api/v2', 'http://[::1]:3/api/v2', 'https://127.0.0.1:9/api/v2']) {
+    assert.deepStrictEqual(base(local), { base: local }, `http a esta máquina vale: ${local}`);
+  }
+  const rechazo = (v, como) => {
+    const r = base(v);
+    assert.ok(r.problem && !r.base, `${v} no vale: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.problem.reason, 'no_medido', v);
+    assert.match(r.problem.detail, como, v);
+  };
+  rechazo('http://clickup.example/api/v2', /no es https/);
+  // otro servidor https: el token sólo va a ClickUp
+  rechazo('https://clickup.example/api/v2', /no es api\.clickup\.com/);
+  rechazo('https://api.clickup.com.example/api/v2', /no es api\.clickup\.com/);
+  rechazo('https://api.clickup.com:8443/api/v2', /no es api\.clickup\.com/);
+  rechazo('ftp://localhost/api', /no es https/); // un nombre local con otro protocolo no es «local»
+  rechazo('https://yo:clave@clickup.example/api/v2', /usuario ni clave/);
+  rechazo('https://yo@clickup.example/api/v2', /usuario ni clave/);
+  rechazo('https://:clave@clickup.example/api/v2', /usuario ni clave/);
+  rechazo('no es una dirección', /no es una dirección/);
+});
+
+test('T22 ClickUp_TopeDeTiempo_DeLaVariableOElDeFabrica @story-1.9 — vencido el tope no se pide nada; un tope inválido vuelve al de fábrica', async (t) => {
+  const { cliente } = require(path.join(CLICKUP, 'scripts', 'clickup-api.js'));
+  const api = await arrancarClickupFalso({ token: TOKEN });
+  t.after(() => api.cerrar());
+  const espera = () => new Promise((r) => setTimeout(r, 20));
+  const vencido = cliente(TOKEN, { TYCON_CLICKUP_API_URL: api.base, TYCON_CLICKUP_DEADLINE_MS: '1' });
+  await espera();
+  const r = await vencido.pedir('GET', '/user', undefined, 'la persona');
+  assert.strictEqual(r.ok, false, JSON.stringify(r));
+  assert.match(r.detail, /tope de tiempo/);
+  assert.strictEqual(api.llamadas.length, 0, 'con el tope vencido no se llamó a la API');
+  for (const malo of ['-5', '0', 'mucho']) {
+    const c = cliente(TOKEN, { TYCON_CLICKUP_API_URL: api.base, TYCON_CLICKUP_DEADLINE_MS: malo });
+    await espera();
+    const ok = await c.pedir('GET', '/user', undefined, 'la persona');
+    assert.strictEqual(ok.ok, true, `tope «${malo}»: vuelve al de fábrica y pide (${JSON.stringify(ok)})`);
+  }
+  assert.strictEqual(api.llamadas.length, 3, 'una llamada por cada tope inválido');
+  assert.ok(api.llamadas.every((l) => l.tipo === null), 'un pedido sin cuerpo no declara tipo');
+  // y uno con cuerpo lo declara como JSON (lo que conteste el servidor de juguete no importa acá)
+  await cliente(TOKEN, { TYCON_CLICKUP_API_URL: api.base }).pedir('PUT', '/task/h1', { name: 'x' }, 'la tarea h1');
+  assert.strictEqual(api.llamadas[3].tipo, 'application/json', 'con cuerpo, el tipo es JSON');
+});
+
+test('T23 ClickUp_MarcarActiva_IdConLetras @story-1.9 — el arranque manda el id de ClickUp tal cual; uno de sólo dígitos sigue yendo como número', () => {
+  const FLAGS = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'external-flags.js'));
+  const lab = tmp('cu-flags-');
+  const capa = path.join(lab, 'platform.js');
+  const log = path.join(lab, 'args.log');
+  fs.writeFileSync(capa, [
+    "const fs = require('fs');",
+    `fs.appendFileSync(${JSON.stringify(log)}, process.argv[process.argv.indexOf('--args') + 1] + '\\n');`,
+    "process.stdout.write(JSON.stringify({ ok: true, value: { changed: true }, summary: 'activa' }) + '\\n');",
+  ].join('\n'));
+  for (const workItem of ['86abc12', 5284, ' 5285 ']) FLAGS.adoMarkActive({ workItem, repoDir: lab, platformJs: capa });
+  const ids = fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l).id);
+  assert.deepStrictEqual(ids, ['86abc12', 5284, 5285], 'con letras, tal cual; sólo dígitos, como número');
+});
+
+test('T24 ClickUp_Find_EtiquetaConEspacios @story-1.9 @ac-6 — lo que la creación etiqueta, la búsqueda lo encuentra', async (t) => {
+  const m = await mundo(t, { st: { tareas: { e1: tarea('e1', { tags: ['story 1.9'] }), e2: tarea('e2', { tags: ['otra'] }) } } });
+  const r = await m.pedir('work-item.find', { tag: 'story 1.9' });
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.deepStrictEqual(r.value.ids, ['e1']);
+  for (const mala of ['a\nb', 'a,b', 'a;b', ' borde', '', 'x'.repeat(101)]) {
+    const no = await m.pedir('work-item.find', { tag: mala });
+    assert.strictEqual(no.ok, false, `${JSON.stringify(mala)} no se busca`);
+    assert.strictEqual(no.reason, 'rechazado', JSON.stringify(mala));
+  }
+});
+
+test('T25 ClickUp_Config_IdsLargosComoTexto @story-1.9 — un id de lista largo o con ceros adelante no cambia al leerse', () => {
+  const C = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'work-items-config.js'));
+  const repo = tmp('cu-cfg-');
+  fs.mkdirSync(path.join(repo, '.tycon'));
+  fs.writeFileSync(path.join(repo, '.tycon', 'work-items.yaml'), `org: 1234567\nlists:\n  story: 901100123456789012\n  bug: 007123\n  epic: 900100000003\n`);
+  const c = C.read(repo);
+  assert.strictEqual(c.config.lists.story, '901100123456789012', 'largo: como texto, entero');
+  assert.strictEqual(c.config.lists.bug, '007123', 'con ceros adelante: como texto');
+  assert.strictEqual(c.config.lists.epic, 900100000003, 'uno que entra entero sigue siendo número');
+  assert.strictEqual(c.config.org, 1234567);
+});
+
+test('T26 ClickUp_RespuestaCortada_NoSeSabeSiSeHizo @story-1.9 @ac-1 — una creación cortada no se informa como «no es JSON», y dice que la tarea pudo crearse', async (t) => {
+  const m = await mundo(t, { st: { tareas: { r1: tarea('r1') } } });
+  m.st.cortar.push({ method: 'POST', ruta: /^\/list\/[^/]+\/task$/ });
+  const c = await m.pedir('work-item.create', { type: 'Historia', title: 'cortada', tags: ['story-1.9'] });
+  assert.strictEqual(c.ok, false, JSON.stringify(c));
+  assert.strictEqual(c.reason, 'no_medido');
+  assert.match(c.detail, /^a medias: no sé si se creó/, c.detail);
+  assert.match(P().summary('work-item.create', c), /quedó a medias/, 'el resumen no dice «no se tocó»');
+  assert.match(c.detail, /antes de reintentar/, c.detail);
+  assert.doesNotMatch(c.detail, /no es JSON/, c.detail);
+  assert.strictEqual(Object.values(m.st.tareas).filter((x) => x.name === 'cortada').length, 1, 'la tarea se creó en ClickUp aunque la respuesta se cortó');
+  // una lectura cortada: no_medido, sin decir que la respuesta no es JSON ni que algo pudo hacerse
+  m.st.cortar.push({ method: 'GET', ruta: '/task/r1' });
+  const r = await m.pedir('work-item.read', { id: 'r1' });
+  assert.strictEqual(r.reason, 'no_medido', JSON.stringify(r));
+  assert.match(r.detail, /se cortó/, r.detail);
+  assert.doesNotMatch(r.detail, /no es JSON|no sé si/, r.detail);
+  // un cambio de estado cortado también dice que no se sabe si se hizo
+  m.st.cortar.push({ method: 'PUT', ruta: '/task/r1' });
+  m.st.cortar.splice(m.st.cortar.findIndex((f) => f.method === 'GET'), 1);
+  const u = await m.pedir('work-item.update', { id: 'r1', state: 'in progress' });
+  assert.strictEqual(u.ok, false, JSON.stringify(u));
+  assert.match(u.detail, /^a medias: .*no sé si ClickUp lo hizo/, u.detail);
+  m.st.cortar.length = 0;
+  // la conexión se cae antes de que llegue la respuesta, sin vencer el tope: también puede haberla creado
+  m.st.colgar.push({ method: 'POST', ruta: /^\/list\/[^/]+\/task$/ });
+  const h = await m.pedir('work-item.create', { type: 'Historia', title: 'colgada', tags: ['story-1.9'] });
+  assert.strictEqual(h.ok, false, JSON.stringify(h));
+  assert.strictEqual(h.reason, 'red');
+  assert.match(h.detail, /^a medias: no sé si se creó/, h.detail);
+  assert.strictEqual(Object.values(m.st.tareas).filter((x) => x.name === 'colgada').length, 1, 'la tarea se creó aunque la conexión se cayó');
+  m.st.colgar.length = 0;
+  // un 200 sin JSON al crear: ClickUp la aceptó, pero no dijo cuál es
+  m.st.sinJson.push({ method: 'POST', ruta: /^\/list\/[^/]+\/task$/ });
+  const j = await m.pedir('work-item.create', { type: 'Historia', title: 'sin json', tags: ['story-1.9'] });
+  assert.match(j.detail, /^a medias: no sé si se creó/, j.detail);
+  m.st.sinJson.length = 0;
+  // sin servidor el pedido no sale: es red, sin «a medias»
+  const libre = await new Promise((r) => { const srv = require('net').createServer().listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => r(port)); }); });
+  const sinServidor = await P().run('work-item.create', { repoDir: m.historias, type: 'Historia', title: 'x' }, { env: { ...m.env, TYCON_CLICKUP_API_URL: `http://127.0.0.1:${libre}/api/v2` } });
+  assert.strictEqual(sinServidor.reason, 'red', JSON.stringify(sinServidor));
+  assert.doesNotMatch(sinServidor.detail, /a medias|no sé si/, sinServidor.detail);
+});
