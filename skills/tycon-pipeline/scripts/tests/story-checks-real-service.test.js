@@ -81,6 +81,21 @@ test('T4 «real» cuenta sólo si nombra el servicio de afuera, y lo de negocio 
   assert.ok(aviso(['Cobro_ConMockDelProveedor_Aprobado'], { extra: 'sin-servicio-real:' }), 'nota vacía');
 });
 
+test('T5 la frase del aviso apaga el aviso, y las barras no borran palabras (segunda revisión)', () => {
+  // 🔴 «contra el servicio real», la frase que pide el aviso, y «homologación» son una prueba contra el real
+  assert.equal(aviso(['Cobro_ConMockDelProveedor_Aprobado', 'Cobro contra el servicio real, en la salida']), null, 'servicio real');
+  assert.equal(aviso(['Cobro_ConMockDelProveedor_Aprobado', 'Cobro_EnHomologacion_Aprobado']), null, 'homologación');
+  // 🔴 «mock/stub» o «sandbox/staging» no son rutas: no se borran
+  assert.ok(aviso(['Cobro con mock/stub del proveedor']), 'mock/stub');
+  assert.equal(aviso(['Cobro_ConMockDelProveedor_Aprobado', 'Cobro contra sandbox/staging del proveedor']), null, 'sandbox/staging');
+  assert.ok(aviso(['Cobro_ConMockDelProveedor_Aprobado `src/cobros/real.js`']), 'una ruta sí se borra');
+  // «provider» con lo que provee adelante es de afuera; «external identity provider» también
+  assert.ok(aviso(['Charge_WithMockPaymentProvider_Ok']), 'payment provider');
+  assert.ok(aviso(['Login_StubExternalIdentityProvider_Ok']), 'external identity');
+  // la nota vacía no toma el renglón de abajo
+  assert.ok(aviso(['Cobro_ConMockDelProveedor_Aprobado'], { extra: 'sin-servicio-real:\nOtra cosa' }), 'nota vacía con renglón abajo');
+});
+
 test('T3 el aviso sale al validar (pipeline.js validators) y no en mech-check', () => {
   const puestas = { TYCON_STORY_REVIEW: '0', TYCON_PACKS_DEFAULT: 'none' };
   const prev = Object.fromEntries(Object.keys(puestas).map((k) => [k, process.env[k]]));
