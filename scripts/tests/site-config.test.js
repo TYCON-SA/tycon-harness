@@ -7548,7 +7548,7 @@ const SOLO_CREA_GCS = () => [403, 'AccessDenied'];
 const SOLO_CREA_AZURE = () => [403, 'AuthorizationPermissionMismatch'];
 
 /** El sitio con el perfil por HTTP (y la llave que ya tenga), el Azure de mentira del perfil y la nube del buzón. */
-async function conBuzon({ nube, llaveDeHoy = null }, fn) {
+async function conBuzon({ nube, llaveDeHoy = null, espejo = null }, fn) {
   const { arrancarAdoFalso } = require('./lib/fake-ado-api.js');
   let ado; let r; let dir;
   const registro = [];
@@ -7559,7 +7559,7 @@ async function conBuzon({ nube, llaveDeHoy = null }, fn) {
     ({ r, dir } = await opsPorHttp({ 'team-repos.json': TR_BASE, ...(llaveDeHoy ? { 'scripts/metrics/corridas-buzon.json': llaveDeHoy } : {}) }));
     const remotos = { perfil: { platform: 'azure', org: 'acme', project: 'Proy', repo: 'perfil', web: 'https://dev.azure.com/acme/Proy/_git/perfil' } };
     const config = opsBase();
-    await conPestana({ fuentes: fuentesCon({ ops: clon({ 'operations.json': config }), perfil: dir, config }), env: { ...PERFIL_ENV, SITE_PROFILE_WRITE_TOKEN: ESCRITURA },
+    await conPestana({ fuentes: fuentesCon({ ops: clon({ 'operations.json': config }), perfil: dir, config, espejo }), env: { ...PERFIL_ENV, SITE_PROFILE_WRITE_TOKEN: ESCRITURA },
       opciones: { remotos, urlBase: { azure: ado.base, buzon: nube ? nube.url : 'http://127.0.0.1:9' }, log: (l) => registro.push(String(l)) } }, async (ctx) => {
       const lead = await ctx.entrar(LEAD); const tok = await ctx.token(lead);
       const textos = [];
@@ -7635,5 +7635,30 @@ test('A452 Buzon_SinRespuestaDeLaNube_NoPropone — sin poder probar la llave, n
     assert.match(no.message, /no se pudo probar la llave/);
     assert.strictEqual(ado.st.pedidos.length, 0);
     sinSecreto([...textos, ...registro], SECRETO_HMAC);
+  });
+});
+
+// 🔴 Falla con (revisión de Fable): la lectura dada por prefijo, que sólo se ve bajo la carpeta de una máquina; un secreto
+// puesto por error en otro campo de la llave de hoy, que llegaba a la pantalla; y un cuerpo vacío, que daba 500.
+test('A452 Buzon_LecturaPorPrefijo_CampoMalPuesto_CuerpoVacio — los bordes que marcó la revisión', { skip: SIN_BACKEND, timeout: 120000 }, async () => {
+  const espejo = tmp('a452-espejo-');
+  fs.mkdirSync(path.join(espejo, 'maq-a-11111111'));
+  const nube = await nubeFalsa((m, ruta) => (m === 'GET' && ruta.startsWith('/buzon-acme/maq-a-11111111/') ? [404, 'NoSuchKey'] : [403, 'AccessDenied']));
+  const malPuesto = `sig=${FIRMA_SAS}`;
+  await conBuzon({ nube, espejo, llaveDeHoy: { cuenta: malPuesto, contenedor: 'corridas', sas: 'sig=vieja', vence: '2026-11-01' } }, async ({ ado, entrar, token, escribir, vista, proponer, textos }) => {
+    const v = await vista();
+    assert.strictEqual(v.cuenta, null, 'un valor sin la forma de su campo no se muestra');
+    const no = await proponer(LLAVE_GCS);
+    assert.strictEqual(no.ok, false, JSON.stringify(no));
+    assert.match(no.message, /puede leer objetos/, 'la lectura bajo la carpeta de una máquina');
+    assert.ok(nube.pedidos.some((x) => x.ruta.startsWith('/buzon-acme/maq-a-11111111/')), 'se probó bajo la carpeta de la máquina');
+    assert.strictEqual(ado.st.pedidos.length, 0);
+    const lead = await entrar(LEAD); const tok = await token(lead);
+    for (const ruta of ['/api/config/buzon/revisar', '/api/config/buzon/proponer']) {
+      const r = await escribir(ruta, lead, tok, 'null');
+      assert.strictEqual(r.status, 200, `${ruta} con un cuerpo vacío: ${r.texto}`);
+      assert.strictEqual(r.json.ok, false);
+    }
+    sinSecreto(textos, FIRMA_SAS);
   });
 });

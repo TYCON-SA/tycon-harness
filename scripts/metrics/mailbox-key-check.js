@@ -11,7 +11,11 @@
  * existe tienen que dar 403) y el borrado de prueba en GCS. Nada de esto sube, lee ni borra algo que exista.
  *
  *   validarForma(llave) → { ok: true, cfg } · { ok: false, estado, motivo } (sin red)
- *   probarLlave(llave, { urlBase, timeoutMs }) → { ok: true, cfg } · { ok: false, estado, motivo }
+ *   probarLlave(llave, { urlBase, timeoutMs, maquina }) → { ok: true, cfg } · { ok: false, estado, motivo }
+ *
+ * Lo que la prueba NO ve: que la llave pueda crear (se probaría escribiendo en el depósito; lo confirma la primera
+ * subida de una máquina), y en Azure los permisos de la política guardada para pisar un blob que ya está (la subida
+ * lo mira con `--check-create-only`). `maquina`: la carpeta de una máquina, para probar la lectura por prefijo.
  *
  * `estado`: config_ilegible · llave_con_lectura · llave_con_escritura · llave_con_borrado · llave_invalida · sin_red ·
  * servicio_fallo · otro. Ningún motivo trae el secreto: los que vienen de otras piezas se tapan igual, por las dudas.
@@ -100,9 +104,10 @@ async function probarAzure(cfg, { urlBase = null, timeoutMs = 30000 } = {}) {
 }
 
 /** La misma prueba para una llave gcs ya validada: el listado y la lectura de la subida, y el borrado de prueba. */
-async function probarGcs(conector, cfg, { urlBase = null } = {}) {
+async function probarGcs(conector, cfg, { urlBase = null, maquina = null } = {}) {
   const almacen = conector.almacenDeSubida(cfg, { urlBase });
-  for (const prueba of [() => almacen.probarListado({}), () => almacen.probarBorrado()]) {
+  // con la carpeta de una máquina, la lectura de prueba va también bajo ella: así se ve una lectura dada por prefijo
+  for (const prueba of [() => almacen.probarListado({ maquina }), () => almacen.probarBorrado()]) {
     const r = await prueba();
     if (!r || !r.ok) return { estado: (r && r.estado) || 'otro', motivo: (r && r.motivo) || 'la prueba de la llave no contestó' };
   }
@@ -134,13 +139,13 @@ function validarForma(llave) {
 }
 
 /** ¿La llave sólo crea? Valida la forma y la prueba contra la nube. Nunca rechaza. */
-async function probarLlave(llave, { urlBase = null, timeoutMs = 30000 } = {}) {
+async function probarLlave(llave, { urlBase = null, timeoutMs = 30000, maquina = null } = {}) {
   const secretos = secretosDe(llave);
   const no = (r) => ({ ok: false, estado: r.estado || 'otro', motivo: tapar(r.motivo || 'la llave no se aceptó', secretos) });
   try {
     const f = validarForma(llave);
     if (!f.ok) return f;
-    const r = f.conector ? await probarGcs(f.conector, f.cfg, { urlBase }) : await probarAzure(f.cfg, { urlBase, timeoutMs });
+    const r = f.conector ? await probarGcs(f.conector, f.cfg, { urlBase, maquina }) : await probarAzure(f.cfg, { urlBase, timeoutMs });
     return r ? no(r) : { ok: true, cfg: f.cfg };
   } catch (e) {
     return no({ estado: 'otro', motivo: `la prueba de la llave falló (${(e && (e.code || e.name)) || 'error'})` });
@@ -176,10 +181,13 @@ function formarLlave(body, actual, hoy) {
 function vistaDeLlave(doc) {
   if (!doc || typeof doc !== 'object') return { provider: null, bucket: null, cuenta: null, contenedor: null, politica: null, vence: null, cambiada: null };
   const gcs = doc.provider === 'gcs';
-  const texto = (v) => (typeof v === 'string' && v.length <= 120 ? v : null);
+  // sólo un valor con la forma de su campo: un secreto puesto por error en otro campo no llega a la pantalla
+  const conForma = (v, re) => (typeof v === 'string' && re.test(v.trim()) ? v.trim() : null);
+  const FECHA = /^\d{4}-\d{2}-\d{2}$/;
   return {
-    provider: gcs ? 'gcs' : 'azure-blob', bucket: gcs ? texto(doc.bucket) : null, cuenta: gcs ? null : texto(doc.cuenta), contenedor: gcs ? null : texto(doc.contenedor),
-    politica: gcs ? null : texto(doc.politica), vence: texto(doc.vence), cambiada: texto(doc.cambiada),
+    provider: gcs ? 'gcs' : 'azure-blob', bucket: gcs ? conForma(doc.bucket, /^[a-z0-9][a-z0-9._-]{1,61}[a-z0-9]$/) : null,
+    cuenta: gcs ? null : conForma(doc.cuenta, /^[a-z0-9]{3,24}$/), contenedor: gcs ? null : conForma(doc.contenedor, /^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/),
+    politica: gcs ? null : conForma(doc.politica, /^[A-Za-z0-9._-]{1,64}$/), vence: conForma(doc.vence, FECHA), cambiada: conForma(doc.cambiada, FECHA),
   };
 }
 

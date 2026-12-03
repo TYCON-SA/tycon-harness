@@ -741,7 +741,9 @@ Las secciones, en el orden de la pantalla:
   abre el pull request al perfil del equipo, en `scripts/metrics/corridas-buzon.json`, con la fecha del cambio. El
   secreto va en ese archivo y en ningún otro lado: la pantalla, las respuestas, el cuerpo del pull request y los
   registros del sitio lo muestran tapado, y no se vuelve a ver. Crear la llave en la nube sigue fuera del sitio
-  (`guides/integrations/gcs-mailbox.md`). Lo revisa quien mantiene el arnés.
+  (`guides/integrations/gcs-mailbox.md`). La prueba no ve si la llave puede crear (lo confirma la primera subida de una
+  máquina) ni, en Azure, si la política guardada deja pisar un archivo que ya está (lo mira
+  `node scripts/metrics/upload-runs.js --check-create-only` desde una máquina). Lo revisa quien mantiene el arnés.
 
 ![Personas y máquinas: una máquina por confirmar y las confirmadas](sitio-de-la-organizacion/capturas/configuracion-confirmar-maquina.png)
 

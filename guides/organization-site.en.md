@@ -745,7 +745,10 @@ The sections, in the order of the screen:
   only create opens the pull request to the team profile, in `scripts/metrics/corridas-buzon.json`, with the date of the
   change. The secret goes in that file and nowhere else: the screen, the responses, the pull request's body and the
   site's logs show it covered, and it is never shown again. Creating the key in the cloud is still done outside the site
-  (`guides/integrations/gcs-mailbox.en.md`). Whoever maintains the harness reviews it.
+  (`guides/integrations/gcs-mailbox.en.md`). The test does not see whether the key can create (the first upload from a
+  machine confirms it), nor, in Azure, whether the stored policy lets it overwrite a file that is already there
+  (`node scripts/metrics/upload-runs.js --check-create-only` checks it from a machine). Whoever maintains the harness
+  reviews it.
 
 ![People and machines: one machine to confirm and the confirmed ones](sitio-de-la-organizacion/capturas/configuracion-confirmar-maquina.png)
 

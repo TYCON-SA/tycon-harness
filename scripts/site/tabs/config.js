@@ -913,9 +913,20 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
   const llaveDelFormulario = (body, actual) => MKC.formarLlave(body, actual, dia());
   /** El texto del archivo con el secreto tapado: lo que ve la persona antes de proponer. */
   const vistaPrevia = (llave) => ORG.formatJson(MKC.llaveTapada(llave));
-  const sinSecretos = (obj, secretos) => JSON.parse(MKC.tapar(JSON.stringify(obj), secretos));
+  // valor por valor (no sobre el JSON entero: un secreto que coincidiera con un trozo del JSON lo rompería)
+  const sinSecretos = (v, secretos) => {
+    if (typeof v === 'string') return MKC.tapar(v, secretos);
+    if (Array.isArray(v)) return v.map((x) => sinSecretos(x, secretos));
+    if (isObject(v)) return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, sinSecretos(x, secretos)]));
+    return v;
+  };
+  /** La carpeta de una máquina que ya subió (del espejo del depósito), para probar la lectura por prefijo, o null. */
+  const unaMaquinaDelDeposito = () => {
+    try { return fs.readdirSync(fuentes.dirBuzon, { withFileTypes: true }).filter((e) => e.isDirectory() && /^[A-Za-z0-9._-]+$/.test(e.name) && !e.name.startsWith('.')).map((e) => e.name).sort()[0] || null; } catch { return null; }
+  };
   /** Revisar: la forma de la llave, sin salir a la red, y la vista previa tapada. */
-  function revisarBuzon(body) {
+  function revisarBuzon(bodyIn) {
+    const body = isObject(bodyIn) ? bodyIn : {};
     const a = llaveActual();
     if (a.estado === 'sin_perfil') return { ok: false, message: M('config.buzonSinPerfil') };
     const llave = llaveDelFormulario(body, a.doc);
@@ -925,7 +936,8 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     return { ok: true, archivo: ARCHIVO_DEL_BUZON, vistaPrevia: vistaPrevia(llave) };
   }
   /** Proponer: prueba la llave contra la nube y, sólo si sólo crea, abre el pedido al perfil. Nunca propone sin probar. */
-  async function proponerBuzon(body, ctx) {
+  async function proponerBuzon(bodyIn, ctx) {
+    const body = isObject(bodyIn) ? bodyIn : {};
     const a = llaveActual();
     if (a.estado === 'sin_perfil') return { ok: false, message: M('config.buzonSinPerfil') };
     if (a.estado === 'ilegible') return { ok: false, message: a.motivo };
@@ -941,7 +953,7 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     if (!cred) return { ok: false, message: M('config.sinIdentidad2') };
     const remote = remoteDe('perfil');
     if (!remote.platform) return { ok: false, message: M('config.sinPlataforma') };
-    const prueba = await MKC.probarLlave(llave, { urlBase: urlBase.buzon || null });
+    const prueba = await MKC.probarLlave(llave, { urlBase: urlBase.buzon || null, maquina: unaMaquinaDelDeposito() });
     if (!prueba.ok) {
       registrar(`depósito de las ejecuciones: la llave no se propuso (${prueba.estado})`);
       const noSePudo = ['sin_red', 'servicio_fallo'].includes(prueba.estado);
@@ -1676,7 +1688,7 @@ function crearRutas({ cfg, fuentes, versionImagen = null, ahora = Date.now, hoy 
     {
       method: 'POST', path: '/api/config/buzon/proponer', needs: solo, handler: enIdioma(async (ctx) => {
         const w = await escritura(ctx); if (w.error) return w.error;
-        const marca = w.body.marca;
+        const marca = isObject(w.body) ? w.body.marca : undefined;
         if (marca !== undefined && !(typeof marca === 'string' && FORMA_DE_MARCA.test(marca))) return rechazo(400, M('config.marcaInvalida'));
         const trabajo = () => proponerBuzon(w.body, ctx);
         return json(200, marca === undefined ? await trabajo() : await unaVezPorMarca('buzon', marca, trabajo));
