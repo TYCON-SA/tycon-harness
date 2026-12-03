@@ -1972,6 +1972,45 @@ test('A459 Mantenimiento_ProduccionConTareaDelMismoPluginYRegla_LaNombra — «m
   });
 });
 
+// A476 Mantenimiento_PaqueteQueLaNocheNoVioMas_ConReposViejos_SusTareasEsperanSuCierre
+// 🔴 Falla con: la noche cuenta las noches sin ver el paquete pero no vacía `repos:`; si el sitio pide además que la
+//    ficha no traiga `repos:`, el paquete desaparecido sigue con sus tareas vigentes y «en 1 repos».
+test('A476 Mantenimiento_PaqueteQueLaNocheNoVioMas_ConReposViejos_SusTareasEsperanSuCierre — la cuenta de la noche manda sobre la lista vieja', { timeout: 60000 }, async () => {
+  const extra = {
+    'inbox/dependencies/pending/dep-con-repos.yaml': 'id: dep-con-repos\ndetectado: 2026-10-03\nveredicto: pendiente\npaquete: pkg-con-repos\nseveridad: high\nnoches: 3\nnoches_sin_aparecer: 2\nnoche_contada: 2026-12-03\nrepos:\n  - Producto Y/web\npedidos:\n  - Producto Y: 5267\n',
+  };
+  await conSitio({ extra }, async ({ h, lead, lista }) => {
+    const v = (await lista()).json.marcha.vulnerabilidades.find((x) => x.id === 'dep-con-repos');
+    assert.deepStrictEqual(v.tareas.map((t) => [t.numero, t.vigente]), [['5267', false]], 'la noche ya no la vio: su tarea espera su cierre aunque la ficha traiga repos');
+    assert.strictEqual(v.repos, 0, 'en ningún repo: la lista vieja no cuenta');
+    const p = (await h.pedir('/mantenimiento', { cookie: lead })).texto;
+    const fila = (/<li class="m-vuln">(?:(?!<li class="m-vuln">)[\s\S])*?pkg-con-repos[\s\S]*?<\/li>/.exec(p) || [''])[0];
+    assert.match(fila, /en 0 repos/);
+    // la carta para decidir dice lo mismo que la lista: no «en 1 repo» por la lista vieja
+    const carta = cartaDe(p, 'dependencias/dep-con-repos');
+    assert.ok(carta, 'la ficha pendiente tiene su carta para decidir');
+    assert.match(carta, /en 0 repos/);
+  });
+});
+
+// A476 Mantenimiento_MismoPluginYReglaConOtroEndpoint_LaNombra
+// 🔴 Falla con: la llave del aviso incluye el endpoint aunque haya plugin, y el mismo plugin con la misma regla en otro
+//    endpoint no nombra la tarea que ya existe. Sin plugin, el endpoint sigue siendo la llave. La huella no se toca.
+test('A476 Mantenimiento_MismoPluginYReglaConOtroEndpoint_LaNombra — el plugin manda; sin plugin, el endpoint', { timeout: 60000 }, async () => {
+  const vig = (id, extra) => `id: ${id}\nfuente: vigilante\ncausa: ${id}\nfecha: 2026-11-21\nproducto: acme\nregla: deriva\nseveridad: alta\n${extra}`;
+  const extra = {
+    'inbox/watcher/promoted/vig-con-tarea.yaml': vig('vig-con-tarea', 'plugin: mensajeria\nendpoint: /api/a\nveredicto: util\nsenal:\n  errores: 8\n  estado_http: 500\npedido: 5792\n'),
+    'inbox/watcher/pending/vig-otro-endpoint.yaml': vig('vig-otro-endpoint', 'plugin: mensajeria\nendpoint: /api/b\nveredicto: pendiente\nsenal:\n  errores: 20\n  estado_http: 502\n'),
+    'inbox/watcher/promoted/vig-ep-con-tarea.yaml': vig('vig-ep-con-tarea', 'endpoint: /api/c\nveredicto: util\nsenal:\n  errores: 8\n  estado_http: 500\npedido: 5800\n'),
+    'inbox/watcher/pending/vig-ep-otro.yaml': vig('vig-ep-otro', 'endpoint: /api/d\nveredicto: pendiente\nsenal:\n  errores: 3\n  estado_http: 502\n'),
+  };
+  await conSitio({ extra }, async ({ h, lead }) => {
+    const p = (await h.pedir('/mantenimiento', { cookie: lead })).texto;
+    assert.match(cartaDe(p, 'vigilante/vig-otro-endpoint'), /<p class="m-misma">Mismo plugin y regla que la <a [^>]*>Tarea 5792<\/a>\.<\/p>/);
+    assert.doesNotMatch(cartaDe(p, 'vigilante/vig-ep-otro'), /m-misma/, 'sin plugin, otro endpoint no es el mismo');
+  });
+});
+
 // A460 Mantenimiento_TextosQueNoDicenNada_NoSeMuestran
 // 🔴 Falla con: «Cada uno tardó unos 0 s antes de fallar», o la sugerencia «mirá algo antes de decidir» en un paquete
 //    sin pull request (la carta ya dice que no tiene, y la razón del modelo lo repite).

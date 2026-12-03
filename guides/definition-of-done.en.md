@@ -231,6 +231,11 @@ recording** from the real browser, tied to that AC. Without it, the runtime veri
   If the screen belongs only to a `blocked` batch (and no active criterion is a screen one), the close does not ask for its browser
   proof or its review until the batch stops being blocked; the guide for the backend criteria, it does.
   If the commit (or the run) changes a screen file, the exemption is not granted and the close says so in one line.
+- **Run without an image** («corrido sin imagen»): if the AC is a screen AC only because the story wires UI, and ALL the
+  tests the E2E gate ran open no page (they only import `@playwright/test`, a `node:` module or `assert`, `crypto`, `fs`,
+  `path`, `url`, `util`, and name no page, browser or window), the matrix leaves it `RUNTIME` with the note «corrido sin imagen»: there is no screen to capture. The harness
+  decides it by reading the tests, not by the author's word. If it cannot tell, or the AC carries `@pantalla`, it still
+  asks for the image. For an AC that is not a screen AC, the clear way is to mark it `@sin-pantalla`, not to add a navigation.
 - **With the E2E**: put `@ac-N` in the title of the test that opens the screen (`'la lista muestra el total @ac-2'`). The E2E
   gate with the filter of the story's specs saves the screenshot, and the `captures.json` in its folder ties it to the AC. A
   Playwright `.webm` recording counts the same as a screenshot.

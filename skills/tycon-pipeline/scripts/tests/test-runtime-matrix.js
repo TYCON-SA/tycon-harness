@@ -3409,6 +3409,12 @@ withWaiverLog(() => {
     check('10.1 una razón `|` conserva los saltos', literal.perAc[2].declReason === 'primera línea\nsegunda línea', JSON.stringify(literal.perAc[2]));
     const conIndicador = conRazon(['    reason: >2- # el motivo', '      Un solo tenant.']);
     check('10.1 un bloque con su indicador y un comentario también se lee', conIndicador.perAc[2].declReason === 'Un solo tenant.', JSON.stringify(conIndicador.perAc[2]));
+    // un escalar plano de varios renglones (sin `>` ni `|`): YAML une los renglones con más sangría con un espacio
+    // 🔴 Falla con: la razón leída vacía (texto sólo abajo) o cortada en el primer renglón.
+    const plano = conRazon(['    reason:', '      El laboratorio tiene un solo tenant:', '      no hay un segundo.']);
+    check('A476 RuntimeMatrix_RazonPlanaDeVariosRenglones_SeLeeEntera (abajo)', plano.perAc[2].verdict === 'NOT-VERIFIABLE' && plano.perAc[2].declReason === 'El laboratorio tiene un solo tenant: no hay un segundo.', JSON.stringify(plano.perAc[2]));
+    const sigue = conRazon(['    reason: El laboratorio tiene', '      un solo tenant.']);
+    check('A476 RuntimeMatrix_RazonPlanaDeVariosRenglones_SeLeeEntera (sigue)', sigue.perAc[2].declReason === 'El laboratorio tiene un solo tenant.', JSON.stringify(sigue.perAc[2]));
     for (const [nombre, lineas] of [['vacía', ['    reason: ""']], ['bloque sin texto', ['    reason: >-']], ['sin reason', []]]) {
       const r = conRazon(lineas);
       check(`10.1 RuntimeMatrix_RazonVacia_NoSeOfreceLaFirma (${nombre})`,

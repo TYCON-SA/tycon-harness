@@ -256,7 +256,14 @@ function parseNotVerifiable(fm) {
       // `>` los une con espacios; `|` conserva los saltos. Leído renglón por renglón quedaba la razón «>-».
       // con su indicador de sangría o de final (`>2-`, `|+`) y un comentario detrás (`>- # …`)
       const bloque = /^([>|])(?:[1-9][+-]?|[+-][1-9]?)?(?:\s+#.*)?$/.exec(rM[2]);
-      if (!bloque) { cur.reason = strip(rM[2]); continue; }
+      if (!bloque) {
+        // un escalar plano o entre comillas puede seguir en los renglones de abajo con más sangría que la clave: YAML los
+        // une con un espacio. Sin esto, `reason:` con el texto abajo se leía vacía, y uno partido, cortado
+        const partes = [rM[2]];
+        while (i + 1 < lines.length && lines[i + 1].trim() !== '' && sangria(lines[i + 1]) > rM[1].length) partes.push(lines[++i].trim());
+        cur.reason = strip(partes.filter(Boolean).join(' '));
+        continue;
+      }
       const partes = [];
       while (i + 1 < lines.length && (lines[i + 1].trim() === '' || sangria(lines[i + 1]) > rM[1].length)) partes.push(lines[++i].trim());
       while (partes.length && partes[partes.length - 1] === '') partes.pop();

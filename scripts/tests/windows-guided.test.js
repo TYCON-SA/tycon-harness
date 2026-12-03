@@ -1080,6 +1080,26 @@ test('GuidedUpdate_Ask_TellsInTheSecondSession', () => {
   }
 });
 
+// ═══ Sin versión de antes, la variante dice por qué ═════════════════════════════════════════════════════════════
+// 🔴 Falla con: una variante que no leyó la versión de antes y sólo deja `null`: el registro de la noche guarda los
+//    valores vacíos y no se sabe si faltó version.json, si no se leyó o si la instalación falló.
+test('GuidedUpdate_SinVersionDeAntes_DicePorQue', () => {
+  assert.strictEqual(GU.whyNoVersion({ read: { number: '2030.01.01.1', problem: null }, commands: [] }), null, 'con número no hay nada que explicar');
+  const cmds = [
+    { step: 'install', text: 'irm … | iex', exit: 1, timed_out: false, err: 'línea uno\nInvoke-WebRequest: 404 Not Found', out: '' },
+    { step: 'install', text: 'otro', skipped: 'no corre en esta máquina' },
+    { step: 'otro-paso', text: 'x', exit: 0 },
+  ];
+  const sinArchivo = GU.whyNoVersion({ read: { number: null, problem: null }, commands: cmds });
+  assert.match(sinArchivo, /no hay version\.json/);
+  assert.match(sinArchivo, /salió 1/);
+  assert.match(sinArchivo, /404 Not Found/, 'con el último renglón de lo que dijo');
+  assert.match(sinArchivo, /no corre en esta máquina/, 'y el comando que no corrió, con su motivo');
+  assert.doesNotMatch(sinArchivo, /otro-paso/, 'sólo los comandos de la instalación');
+  assert.match(GU.whyNoVersion({ read: { number: null, problem: 'version.json no es JSON' }, commands: [] }), /no es JSON.*ningún comando de instalación/);
+  assert.match(GU.whyNoVersion({ read: { number: null, problem: null }, commands: [{ step: 'install', text: 'x', exit: null, timed_out: true }] }), /no terminó a tiempo/);
+});
+
 // ═══ T18 · sin pwsh: si no se actualizó, se dice; y si nadie lo avisa, también ═════════════════════════════════
 
 test('GuidedUpdate_PwshMissing_ReportsNotUpdatedAndSilence', () => {
