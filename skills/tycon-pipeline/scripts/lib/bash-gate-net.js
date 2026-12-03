@@ -17,16 +17,41 @@ const NOMBRA_RUTA_DE_HISTORIA = /control-changes|exemptions\.jsonl|(?:^|[\\/'"`\
 const GUION_ESCRIBE = /\b(?:writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|copyFileSync|copyFile|cpSync|renameSync|rename|replace|unlinkSync|rmSync|truncateSync|write_text|write_bytes|copy|copyfile|copy2|copytree|move|remove|unlink|truncate)\s*\(|\bopen\s*\([^)]*,\s*["'][^"']*[wax+]|\bFile\.(?:write|delete|rename)\b|\bFileUtils\.\w+/;
 // ¿El texto de un guion escribe, copia, mueve o borra un archivo? `replace`, `copy` y `remove` son también de textos,
 // listas y diccionarios (`t.replace('a','b')`, `d.copy()`, `l.remove(x)`): cuentan sólo como llamada suelta
-// (`from shutil import copy`), del módulo de archivos (`os.`, `shutil.`, `fs.`) o en un guion que usa `pathlib`, donde
-// `p.replace(q)` mueve un archivo. Lo demás de GUION_ESCRIBE cuenta igual. La red de abajo sigue con la lista entera:
-// cuando el freno falló, ante la duda frena.
+// (`from shutil import copy`), del módulo de archivos con su nombre o con el que le dio el guion (`os.`, `shutil.`,
+// `fs.`, `import shutil as sh`, `const fx = require('fs-extra')`, `__import__('os')`, `require('fs-extra').copy`) o en un
+// guion que usa `pathlib`, donde `p.replace(q)` mueve un archivo. Lo demás de GUION_ESCRIBE cuenta igual. La red de
+// abajo sigue con la lista entera: cuando el freno falló, ante la duda frena.
 const ESCRIBE_SIN_DUDA = /\b(?:writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|copyFileSync|copyFile|cpSync|renameSync|rename|unlinkSync|rmSync|truncateSync|write_text|write_bytes|copyfile|copy2|copytree|move|unlink|truncate)\s*\(|\bopen\s*\([^)]*,\s*["'][^"']*[wax+]|\bFile\.(?:write|delete|rename)\b|\bFileUtils\.\w+/;
-const AMBIGUA_DE_ARCHIVOS = /(?:(?<![\w.$])|\b(?:shutil|os|fs|fsp|fse|promises)\s*\.\s*)(?:replace|copy|remove)\s*\(/;
+const AMBIGUA_SUELTA = /(?<![\w.$])(?:replace|copy|remove)\s*\(/;
 const AMBIGUA_COMO_METODO = /\.\s*(?:replace|copy|remove)\s*\(/;
-const USA_PATHLIB = /\bpathlib\b|\bPath\s*\(/;
+// el módulo cargado en el mismo lugar de la llamada: `__import__('os').remove(`, `require('fs-extra').copy(`,
+// `import('fs-extra').then((m) => m.remove(` (este último cuenta como del módulo: el nombre lo pone el guion)
+const MODULO_EN_LINEA = /\b(?:__import__|require|import)\s*\(\s*["'](?:node:)?(?:os|shutil|pathlib|fs|fs-extra|fs\/promises|graceful-fs)["']\s*\)\s*\.\s*(?:(?:replace|copy|remove)\s*\(|then\s*\()/;
+const USA_PATHLIB = /\bpathlib\b|\bPath\s*\(|\bfrom\s+pathlib\s+import\b/;
+const MODULOS_DE_ARCHIVOS = ['shutil', 'os', 'fs', 'fsp', 'fse', 'promises'];
+/** Los nombres que el guion le da a un módulo de archivos, además de los de siempre. */
+function nombresDeModulos(t) {
+  const nombres = new Set(MODULOS_DE_ARCHIVOS);
+  // Python: `import os as o`, `import sys, shutil as sh`
+  for (const m of t.matchAll(/\bimport\s+([\w\s,.]+?)(?=[;\n"']|$)/g)) {
+    for (const parte of m[1].split(',')) {
+      const a = /^\s*(os|shutil)\s+as\s+(\w+)\s*$/.exec(parte);
+      if (a) nombres.add(a[2]);
+    }
+  }
+  // JavaScript: `const fx = require('fs-extra')`, `import fx from 'fs-extra'`, `import * as fx from 'fs'`
+  for (const m of t.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*["'](?:node:)?(?:fs|fs-extra|fs\/promises|graceful-fs)["']\s*\)(?!\s*[.[(])/g)) nombres.add(m[1]);
+  for (const m of t.matchAll(/\bimport\s+(?:\*\s+as\s+)?(\w+)\s+from\s+["'](?:node:)?(?:fs|fs-extra|fs\/promises|graceful-fs)["']/g)) nombres.add(m[1]);
+  return nombres;
+}
 function guionEscribe(texto) {
   const t = String(texto || '');
-  return ESCRIBE_SIN_DUDA.test(t) || AMBIGUA_DE_ARCHIVOS.test(t) || (USA_PATHLIB.test(t) && AMBIGUA_COMO_METODO.test(t));
+  if (ESCRIBE_SIN_DUDA.test(t) || AMBIGUA_SUELTA.test(t) || MODULO_EN_LINEA.test(t)) return true;
+  if (!AMBIGUA_COMO_METODO.test(t)) return false;
+  if (USA_PATHLIB.test(t)) return true;
+  const nombres = nombresDeModulos(t);
+  for (const m of t.matchAll(/\b([A-Za-z_$][\w$]*)\s*\.\s*(?:replace|copy|remove)\s*\(/g)) if (nombres.has(m[1])) return true;
+  return false;
 }
 
 // las formas de escribir, borrar, mover o reponer un archivo desde un comando, sin contar un `open(` que puede ser de lectura

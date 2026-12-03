@@ -30,7 +30,8 @@ test('BaseControls_ConstanciaAMano_PorConsola', () => {
   // cabeceras que la nombra: el primero no escribe ninguna; del segundo no se sabe qué escribe
   fs.writeFileSync(path.join(repo, 'menciona.patch'), 'diff --git a/src/freno.js b/src/freno.js\n--- a/src/freno.js\n+++ b/src/freno.js\n@@ -1 +1 @@\n-// mira .github/control-changes/\n+// mira .github/control-changes/ y .tycon/exemptions.jsonl\n');
   fs.writeFileSync(path.join(repo, 'sin-cabecera.txt'), '@@ -1 +1 @@\n-x\n+.github/control-changes/x.json\n');
-  fs.writeFileSync(path.join(repo, 'cc.patch'), 'diff --git a/control-changes.jsonl b/control-changes.jsonl\n');
+  // cabeceras sin `a/ b/` (otro prefijo, o `-p0`), y una constancia vacía que sólo aparece en su cabecera
+  fs.writeFileSync(path.join(repo, 'prefijo.patch'), 'diff --git i/src/a.js w/src/a.js\n--- i/src/a.js\n+++ w/src/a.js\n@@ -1 +1 @@\n-x\n+y\ndiff --git i/.tycon/control-changes.jsonl w/.tycon/control-changes.jsonl\nnew file mode 100644\n');
   fs.writeFileSync(path.join(repo, 'octal.patch'), 'diff --git "a/.tycon/control\\055changes.jsonl" "b/.tycon/control\\055changes.jsonl"\n');
   fs.mkdirSync(path.join(repo, '.git'));
   fs.mkdirSync(path.join(repo, 'forjado', '.tycon', 'control-changes'), { recursive: true });
@@ -71,10 +72,16 @@ test('BaseControls_ConstanciaAMano_PorConsola', () => {
     'patch -p1 -i firma.txt',
     'git apply octal.patch',
     "git apply <<'EOF'\ndiff --git a/.tycon/control-changes.jsonl b/.tycon/control-changes.jsonl\nEOF",
-    // la carpeta de destino que pone `--directory`, y un parche sin cabeceras que nombra la carpeta (A467)
+    // la carpeta de destino que pone `--directory` (git usa la última, y acepta la opción abreviada), un parche sin
+    // cabeceras que nombra la carpeta, y cabeceras con otro prefijo que `a/ b/` (A467)
     'git apply --directory=.github/control-changes otro.patch',
-    'git apply --directory .tycon cc.patch',
+    'git apply --directory .github/control-changes otro.patch',
+    'git apply --directory=src --directory=.github/control-changes otro.patch',
+    'git apply --dir=.github/control-changes otro.patch',
+    'git am --directory=.github/control-changes otro.patch',
+    'git apply sin-cabecera.txt',
     'patch -p1 -i sin-cabecera.txt',
+    'git apply prefijo.patch',
     // la copia adentro de otro comando: lo que corre adentro se mira igual
     "bash -c 'cp /tmp/x.json .github/control-changes/'",
     'eval cp /tmp/x.json .github/control-changes/',

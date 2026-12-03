@@ -357,5 +357,14 @@ test('GuionQueEscribe_ReplaceCopyRemoveDeArchivos_Frena (A467 10.6a)', () => {
     `cd ${c.lab} && python3 -c "from pathlib import Path; Path('medir.sh').replace('s9001.md')"`,
     `cd ${c.lab} && python3 -c "import pathlib; p=pathlib.Path('medir.sh'); p.replace('s9001.md')"`,
     `cd ${c.lab} && node -e "require('fs').writeFileSync('s9001.md','x')"`,
+    // el módulo de archivos con otro nombre también cuenta (revisión de la A467)
+    `cd ${c.lab} && python3 -c "import shutil as sh; sh.copy('medir.sh','s9001.md')"`,
+    `cd ${c.lab} && python3 -c "import os as o; o.remove('s9001.md')"`,
+    `cd ${c.lab} && python3 -c "import sys, os as o2; o2.replace('medir.sh','s9001.md')"`,
+    `cd ${c.lab} && python3 -c "__import__('os').remove('s9001.md')"`,
+    `cd ${c.lab} && python3 -c "from pathlib import Path as P; P('medir.sh').replace('s9001.md')"`,
+    `cd ${c.lab} && node -e "const fsExtra=require('fs-extra'); fsExtra.remove('s9001.md')"`,
+    `cd ${c.lab} && node -e "require('fs-extra').copy('medir.sh','s9001.md')"`,
+    `cd ${c.lab} && node -e "import('fs-extra').then((m) => m.remove('s9001.md'))"`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `escribe la historia: ${cmd}`);
 });

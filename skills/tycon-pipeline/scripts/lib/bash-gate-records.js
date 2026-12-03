@@ -110,19 +110,22 @@ function parchesDePatch(args) {
 /**
  * ¿El parche escribe una constancia? Con las rutas que git escribe entre comillas y con escapes octales. Con
  * `soloCabeceras` (`git apply`, `git am`, que escriben sólo las rutas de sus cabeceras) cuentan esas rutas, con el
- * `directorio` de `--directory` delante: un parche de código que nombra la carpeta de las constancias en su texto no
- * escribe ninguna. Sin cabeceras que leer, o con `patch` (que también toma el destino de otras partes), cuenta que el
- * texto la nombre.
+ * `directorio` de `--directory` delante (el último: es el que usa git; cada uno se mira igual): un parche de código que
+ * nombra la carpeta de las constancias en su texto no escribe ninguna. Una cabecera que no se parte en dos rutas
+ * (`diff --git` con otro prefijo que `a/ b/`, `Index:`, `Binary files … differ`) cuenta entera. Sin cabeceras que leer,
+ * o con `patch` (que también toma el destino de otras partes), cuenta que el texto la nombre.
  */
-function parcheNombraConstancia(texto, isControlApproval, { directorio = null, soloCabeceras = false } = {}) {
+function parcheNombraConstancia(texto, isControlApproval, { directorios = [], soloCabeceras = false } = {}) {
   const t = String(texto).replace(/\\([0-7]{3})/g, (_, o) => String.fromCharCode(parseInt(o, 8)));
   const NOMBRA = /control-changes|exemptions\.jsonl/i;
-  if (directorio !== null && NOMBRA.test(directorio)) return true;
+  if (directorios.some((d) => NOMBRA.test(d))) return true;
+  const directorio = directorios.length ? directorios[directorios.length - 1] : null;
   const rutas = [];
   for (const linea of t.split(/\r?\n/)) {
     let m = /^diff --git "?a\/(.+?)"? "?b\/(.+?)"?$/.exec(linea);
     if (m) { rutas.push(m[1], m[2]); continue; }
-    m = /^(?:\+\+\+|---)\s+"?(?:[ab]\/)?([^"\t]+)"?/.exec(linea) || /^(?:rename|copy) (?:from|to) (.+)$/.exec(linea);
+    m = /^(?:\+\+\+|---)\s+"?(?:[ab]\/)?([^"\t]+)"?/.exec(linea) || /^(?:rename|copy) (?:from|to) (.+)$/.exec(linea)
+      || /^(?:diff (?:--git|--cc|--combined) |Index: |Binary files )(.+)$/.exec(linea);
     if (m) rutas.push(m[1].trim());
   }
   const destinos = directorio ? rutas.map((r) => `${String(directorio).replace(/[\\/]+$/, '')}/${r}`) : rutas;
@@ -656,15 +659,19 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       const entrada = /(?<!<)<(?!<)\s*([^\s<>;&|]+)/.exec(tramo);
       // la marca del texto en línea (`<<'EOF'`) no es un archivo
       let sinMarca = heredoc ? args.filter((w) => w !== heredoc[2] && !/^<</.test(w)) : args;
-      // `git apply|am --directory <raíz>` pone esa carpeta delante de cada ruta del parche: es parte del destino
-      let directorio = null;
+      // `git apply|am --directory <raíz>` pone esa carpeta delante de cada ruta del parche: es parte del destino. Git
+      // acepta la opción abreviada (`--dir`) y, repetida, usa la última; cada valor sale de la lista de parches
+      const directorios = [];
       if (c !== 'patch') {
-        const iDir = sinMarca.findIndex((w) => w === '--directory' || w.startsWith('--directory='));
-        if (iDir >= 0) {
-          const w = sinMarca[iDir];
-          directorio = w === '--directory' ? (sinMarca[iDir + 1] || '') : w.slice('--directory='.length);
-          sinMarca = sinMarca.filter((_, k) => k !== iDir && !(w === '--directory' && k === iDir + 1));
+        const OPCION = /^--di(?:r(?:e(?:c(?:t(?:o(?:r(?:y)?)?)?)?)?)?)?(?:=|$)/;
+        const quedan = [];
+        for (let k = 0; k < sinMarca.length; k++) {
+          const w = sinMarca[k];
+          if (!OPCION.test(w)) { quedan.push(w); continue; }
+          if (w.includes('=')) directorios.push(w.slice(w.indexOf('=') + 1));
+          else { directorios.push(sinMarca[k + 1] || ''); k++; }
         }
+        sinMarca = quedan;
       }
       const parches = c === 'patch' ? parchesDePatch(sinMarca) : sinMarca.filter((w) => !w.startsWith('-') && !w.startsWith('<'));
       if (entrada) parches.push(entrada[1]);
@@ -675,7 +682,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       if (porEntrada) out.push(`${tramo.trim()} (un parche por la entrada estándar no se puede mirar antes)`);
       for (const t of textos) {
         if (t === null) out.push(`${tramo.trim()} (no encontré el final del texto del parche)`);
-        else if (parcheNombraConstancia(t, isControlApproval, { directorio, soloCabeceras: c !== 'patch' })) out.push(tramo.trim());
+        else if (parcheNombraConstancia(t, isControlApproval, { directorios, soloCabeceras: c !== 'patch' })) out.push(tramo.trim());
       }
     }
   }
