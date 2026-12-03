@@ -202,7 +202,7 @@ function main(argv) {
     console.error(`\n🪟 Abro una ventana nueva, «Firma de la migración»: seguí ahí. Tenés ${waiver.topeVentanaS() >= 60 ? `${Math.round(waiver.topeVentanaS() / 60)} minutos` : `${waiver.topeVentanaS()} segundos`}.`);
     const v = waiver.abrirVentana({ script: __filename, args: argv, titulo: 'Firma de la migración' });
     if (v.estado === 'vencida') { console.error(`🔒 la ventana venció a los ${v.tope} s sin firmar — no se escribió nada.`); process.exit(3); }
-    if (v.estado === 'no-abrio') { console.error(`🔒 no pude abrir la ventana de la firma (${v.motivo}) — no se escribió nada.`); process.exit(3); }
+    if (v.estado === 'no-abrio') { console.error(`🔒 ${v.abrio ? waiver.porQueNoFirmoLaVentana(v) : `no pude abrir la ventana de la firma (${v.motivo})`} — no se escribió nada.`); process.exit(3); }
     process.exit(v.codigo === 0 ? 0 : (v.codigo || 1));
   }
   if (waiver.esWindows()) waiver.dentroDeLaVentana();

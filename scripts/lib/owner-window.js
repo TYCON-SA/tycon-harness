@@ -384,7 +384,8 @@ function consolaBashDeWindows(linea, casa) {
   const temp = escRe(`${casa}\\AppData\\Local\\Temp`);
   const re = new RegExp(`^source ${escRe(msys)}/\\.claude/shell-snapshots/snapshot-bash-[\\w.-]+\\.sh 2>/dev/null \\|\\| true && `
     + `export TEMP='${temp}' TMP='${temp}' && `
-    + '(?:shopt -u extglob 2>/dev/null \\|\\| true && )?'
+    // la herramienta manda `\builtin shopt …` (como los bloques de abajo); una versión anterior, sin el prefijo
+    + '(?:(?:\\\\builtin )?shopt -u extglob 2>/dev/null \\|\\| true && )?'
     + "(?:\\{(?: \\\\builtin (?:unalias|unset -f) -- '[\\w-]+';)+ \\} >/dev/null 2>&1 \\|\\| true && )*"
     + `eval '([\\s\\S]*)'(?: < /dev/null)? && pwd -P >\\| ${escRe(msys)}/AppData/Local/Temp/claude-[0-9a-f]+-cwd$`);
   const m = re.exec(w[2]);
@@ -429,14 +430,20 @@ function consolaDeWindows(m, yo, casa) {
   const niveles = [];
   let p = yo && m.get(yo.ppid);
   while (p && niveles.length < NIVELES_DE_LA_CONSOLA) { niveles.push(p); p = m.get(p.ppid); }
-  const no = { motivo: 'el guion no lo lanzó la consola Bash de la herramienta, en la forma medida en Windows' };
-  if (niveles.length !== NIVELES_DE_LA_CONSOLA) return no;
+  // cada requisito dice el suyo: con un motivo común, saber cuál falló pedía leer el código y medir a mano
+  const no = (cual) => ({ motivo: `el guion no lo lanzó la consola Bash de la herramienta, en la forma medida en Windows: ${cual}` });
+  if (niveles.length !== NIVELES_DE_LA_CONSOLA) return no(`la cadena tiene ${niveles.length} niveles de consola y la medida tiene ${NIVELES_DE_LA_CONSOLA}`);
   const formas = niveles.map((n) => consolaBashDeWindows(n.comando, casa));
-  if (formas.some((f) => !f)) return no;
+  // los niveles se cuentan de arriba hacia abajo, como se leen en la cadena: el 1 es el que lanzó la herramienta
+  const nivel = (k) => NIVELES_DE_LA_CONSOLA - k;
+  const sinForma = formas.findIndex((f) => !f);
+  if (sinForma >= 0) return no(`el nivel ${nivel(sinForma)} (${base(niveles[sinForma].ejecutable) || '?'}) no tiene la forma de la línea de la consola`);
   if (formas.some((f) => f.texto !== formas[0].texto)) return { motivo: 'los niveles de la consola no dicen el mismo comando' };
   const gits = formas.map((f) => gitBashDe(f.programa));
   const orden = gits.every((g, k) => g.arriba === (k === NIVELES_DE_LA_CONSOLA - 1) && g.git === gits[0].git);
-  if (!orden || niveles.some((n, k) => n.ejecutable !== formas[k].programa)) return no;
+  if (!orden) return no('los niveles no son dos de usr\\bin y, arriba, el de bin, de la misma carpeta de Git');
+  const otro = niveles.findIndex((n, k) => n.ejecutable !== formas[k].programa);
+  if (otro >= 0) return no(`el ejecutable del nivel ${nivel(otro)} no es el que nombra su línea`);
   if (!p || !esHerramienta(p)) return { motivo: 'la consola no es de la herramienta' };
   return { comando: formas[0].comando, tool: p };
 }
@@ -2632,8 +2639,7 @@ function ttyDeVerdad() {
 function porLaVentana({ argv, t, salir = process.exit, aprobador = approverOf }) {
   console.error('🪟 Abro una ventana nueva para la firma: seguí ahí.');
   const v = t.abrir({ programa: process.execPath, script: argv[0], args: argv.slice(1), titulo: aprobador(process.cwd()).label });
-  if (v.estado === 'vencida') return { codigo: 1, motivo: `la ventana venció a los ${v.tope} s sin firmar${v.pid ? ` (la ventana arrancó: pid ${v.pid})` : ' (la ventana no llegó a arrancar el comando)'}` };
-  if (v.estado !== 'cerrada') return { codigo: 1, motivo: `no pude abrir la ventana (${v.motivo})` };
+  if (v.estado !== 'cerrada') return { codigo: 1, motivo: require(path.join(LIB, 'runtime-waiver.js')).porQueNoFirmoLaVentana(v) };
   salir(v.codigo === 0 ? 0 : (v.codigo || 1));
   return { codigo: v.codigo === 0 ? 0 : (v.codigo || 1), via: 'ventana-nueva' };
 }
@@ -2826,7 +2832,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
+module.exports = { pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 

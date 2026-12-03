@@ -360,7 +360,7 @@ function cmdWaiveCritical(argv) {
     if (waiver.esWindows() && process.env[waiver.MARCA_VENTANA] !== '1') {
       console.error('🪟 Abro una ventana nueva para la firma: seguí ahí.');
       const v = waiver.abrirVentana({ script: MARKER_JS, args: ['waive-critical', ...argv] });
-      if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 marker.js waive-critical: ${v.estado === 'vencida' ? 'la ventana venció sin firmar' : `no pude abrir la ventana (${v.motivo})`} — no se eximió nada.`); process.exit(1); }
+      if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 marker.js waive-critical: ${v.estado === 'vencida' ? 'la ventana venció sin firmar' : waiver.porQueNoFirmoLaVentana(v)} — no se eximió nada.`); process.exit(1); }
       process.exit(v.codigo === 0 ? 0 : (v.codigo || 1));
     }
     if (waiver.esWindows()) waiver.dentroDeLaVentana();
@@ -492,7 +492,7 @@ function cmdCompareWaiver(argv) {
     if (waiver.esWindows() && process.env[waiver.MARCA_VENTANA] !== '1') {
       console.error('🪟 Abro una ventana nueva para la firma: seguí ahí.');
       const v = waiver.abrirVentana({ script: MARKER_JS, args: ['compare-waiver', ...argv] });
-      if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 marker.js compare-waiver: ${v.estado === 'vencida' ? 'la ventana venció sin firmar' : `no pude abrir la ventana (${v.motivo})`} — no se eximió nada.`); process.exit(1); }
+      if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 marker.js compare-waiver: ${v.estado === 'vencida' ? 'la ventana venció sin firmar' : waiver.porQueNoFirmoLaVentana(v)} — no se eximió nada.`); process.exit(1); }
       process.exit(v.codigo === 0 ? 0 : (v.codigo || 1));
     }
     if (waiver.esWindows()) waiver.dentroDeLaVentana();
@@ -544,7 +544,7 @@ function cmdSignAtddSkip(argv) {
     if (waiver.esWindows() && process.env[waiver.MARCA_VENTANA] !== '1') {
       console.error('🪟 Abro una ventana nueva para la firma: seguí ahí.');
       const v = waiver.abrirVentana({ script: MARKER_JS, args: ['sign-atdd-skip', ...argv] });
-      if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 marker.js sign-atdd-skip: ${v.estado === 'vencida' ? 'la ventana venció sin firmar' : `no pude abrir la ventana (${v.motivo})`} — no se firmó nada.`); process.exit(1); }
+      if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 marker.js sign-atdd-skip: ${v.estado === 'vencida' ? 'la ventana venció sin firmar' : waiver.porQueNoFirmoLaVentana(v)} — no se firmó nada.`); process.exit(1); }
       process.exit(v.codigo === 0 ? 0 : (v.codigo || 1));
     }
     if (waiver.esWindows()) waiver.dentroDeLaVentana();
@@ -601,7 +601,7 @@ function cmdReleaseWriteAfter(argv) {
     if (waiver.esWindows() && process.env[waiver.MARCA_VENTANA] !== '1') {
       console.error('🪟 Abro una ventana nueva para la firma: seguí ahí.');
       const v = waiver.abrirVentana({ script: MARKER_JS, args: ['release-write-after', ...argv] });
-      if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 marker.js release-write-after: ${v.estado === 'vencida' ? 'la ventana venció sin firmar' : `no pude abrir la ventana (${v.motivo})`} — no se liberó nada.`); process.exit(1); }
+      if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 marker.js release-write-after: ${v.estado === 'vencida' ? 'la ventana venció sin firmar' : waiver.porQueNoFirmoLaVentana(v)} — no se liberó nada.`); process.exit(1); }
       process.exit(v.codigo === 0 ? 0 : (v.codigo || 1));
     }
     if (waiver.esWindows()) waiver.dentroDeLaVentana();
@@ -659,7 +659,7 @@ function cmdSignAdversarialSkip(argv) {
     if (waiver.esWindows() && process.env[waiver.MARCA_VENTANA] !== '1') {
       console.error('🪟 Abro una ventana nueva para la firma: seguí ahí.');
       const v = waiver.abrirVentana({ script: MARKER_JS, args: ['sign-adversarial-skip', ...argv] });
-      if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 marker.js sign-adversarial-skip: ${v.estado === 'vencida' ? 'la ventana venció sin firmar' : `no pude abrir la ventana (${v.motivo})`} — no se firmó nada.`); process.exit(1); }
+      if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 marker.js sign-adversarial-skip: ${v.estado === 'vencida' ? 'la ventana venció sin firmar' : waiver.porQueNoFirmoLaVentana(v)} — no se firmó nada.`); process.exit(1); }
       process.exit(v.codigo === 0 ? 0 : (v.codigo || 1));
     }
     if (waiver.esWindows()) waiver.dentroDeLaVentana();
@@ -1125,7 +1125,7 @@ function cmdMarkTested(argv) {
     if (waiver.esWindows() && process.env[waiver.MARCA_VENTANA] !== '1') {
       console.error('🪟 Abro una ventana nueva para la marca: seguí ahí.');
       const v = waiver.abrirVentana({ script: MARKER_JS, args: ['mark-tested', ...argv] });
-      if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 marker.js mark-tested: ${v.estado === 'vencida' ? 'la ventana venció sin marcar' : `no pude abrir la ventana (${v.motivo})`} — no se marcó nada.`); process.exit(1); }
+      if (v.estado === 'vencida' || v.estado === 'no-abrio') { console.error(`🔒 marker.js mark-tested: ${v.estado === 'vencida' ? 'la ventana venció sin marcar' : waiver.porQueNoFirmoLaVentana(v)} — no se marcó nada.`); process.exit(1); }
       process.exit(v.codigo === 0 ? 0 : (v.codigo || 1));
     }
     if (waiver.esWindows()) waiver.dentroDeLaVentana();
@@ -1233,7 +1233,7 @@ function cmdRuntimeWaiver(storyArg, argv = []) {
       process.exit(1);
     }
     if (v.estado === 'no-abrio') {
-      console.error(`🔒 marker.js runtime-waiver: no pude abrir la ventana de la firma (${v.motivo}) — no se firmó nada.`);
+      console.error(`🔒 marker.js runtime-waiver: ${v.abrio ? waiver.porQueNoFirmoLaVentana(v) : `no pude abrir la ventana de la firma (${v.motivo})`} — no se firmó nada.`);
       process.exit(2);
     }
     process.exit(v.codigo === 0 ? 0 : (v.codigo || 1));
