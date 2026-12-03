@@ -78,6 +78,7 @@ test('BaseControls_ConstanciaAMano_PorConsola', () => {
     'git apply --directory .github/control-changes otro.patch',
     'git apply --directory=src --directory=.github/control-changes otro.patch',
     'git apply --dir=.github/control-changes otro.patch',
+    'git apply --d=.github/control-changes otro.patch',
     'git am --directory=.github/control-changes otro.patch',
     'git apply sin-cabecera.txt',
     'patch -p1 -i sin-cabecera.txt',

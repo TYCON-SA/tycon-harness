@@ -24,24 +24,25 @@ const GUION_ESCRIBE = /\b(?:writeFileSync|writeFile|appendFileSync|appendFile|cr
 const ESCRIBE_SIN_DUDA = /\b(?:writeFileSync|writeFile|appendFileSync|appendFile|createWriteStream|copyFileSync|copyFile|cpSync|renameSync|rename|unlinkSync|rmSync|truncateSync|write_text|write_bytes|copyfile|copy2|copytree|move|unlink|truncate)\s*\(|\bopen\s*\([^)]*,\s*["'][^"']*[wax+]|\bFile\.(?:write|delete|rename)\b|\bFileUtils\.\w+/;
 const AMBIGUA_SUELTA = /(?<![\w.$])(?:replace|copy|remove)\s*\(/;
 const AMBIGUA_COMO_METODO = /\.\s*(?:replace|copy|remove)\s*\(/;
-// el módulo cargado en el mismo lugar de la llamada: `__import__('os').remove(`, `require('fs-extra').copy(`,
-// `import('fs-extra').then((m) => m.remove(` (este último cuenta como del módulo: el nombre lo pone el guion)
-const MODULO_EN_LINEA = /\b(?:__import__|require|import)\s*\(\s*["'](?:node:)?(?:os|shutil|pathlib|fs|fs-extra|fs\/promises|graceful-fs)["']\s*\)\s*\.\s*(?:(?:replace|copy|remove)\s*\(|then\s*\()/;
+// el módulo cargado en el mismo lugar de la llamada: `__import__('os').remove(`, `require('fs-extra').copy(`
+const MODULO_JS = String.raw`["'](?:node:)?(?:fs|fs-extra|fs\/promises|graceful-fs)["']`;
+const MODULO_EN_LINEA = new RegExp(String.raw`\b(?:__import__\s*\(\s*["'](?:os|shutil)["']|(?:require|import)\s*\(\s*${MODULO_JS})\s*\)\s*\.\s*(?:replace|copy|remove)\s*\(`);
 const USA_PATHLIB = /\bpathlib\b|\bPath\s*\(|\bfrom\s+pathlib\s+import\b/;
 const MODULOS_DE_ARCHIVOS = ['shutil', 'os', 'fs', 'fsp', 'fse', 'promises'];
-/** Los nombres que el guion le da a un módulo de archivos, además de los de siempre. */
+/**
+ * Los nombres que el guion le da a un módulo de archivos, además de los de siempre: se busca la asignación en todo el
+ * texto, no la línea entera del `import` (un comentario detrás, una declaración con coma o sin `const` no la esconden).
+ */
 function nombresDeModulos(t) {
   const nombres = new Set(MODULOS_DE_ARCHIVOS);
-  // Python: `import os as o`, `import sys, shutil as sh`
-  for (const m of t.matchAll(/\bimport\s+([\w\s,.]+?)(?=[;\n"']|$)/g)) {
-    for (const parte of m[1].split(',')) {
-      const a = /^\s*(os|shutil)\s+as\s+(\w+)\s*$/.exec(parte);
-      if (a) nombres.add(a[2]);
-    }
-  }
-  // JavaScript: `const fx = require('fs-extra')`, `import fx from 'fs-extra'`, `import * as fx from 'fs'`
-  for (const m of t.matchAll(/\b(?:const|let|var)\s+(\w+)\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*["'](?:node:)?(?:fs|fs-extra|fs\/promises|graceful-fs)["']\s*\)(?!\s*[.[(])/g)) nombres.add(m[1]);
-  for (const m of t.matchAll(/\bimport\s+(?:\*\s+as\s+)?(\w+)\s+from\s+["'](?:node:)?(?:fs|fs-extra|fs\/promises|graceful-fs)["']/g)) nombres.add(m[1]);
+  // Python: `import os as o`, `import sys, shutil as sh  # …`, `o = __import__('os')`
+  for (const m of t.matchAll(/\b(?:os|shutil)\s+as\s+([A-Za-z_]\w*)/g)) nombres.add(m[1]);
+  for (const m of t.matchAll(/(?:^|[^\w.])([A-Za-z_]\w*)\s*=\s*__import__\s*\(\s*["'](?:os|shutil)["']\s*\)(?!\s*[.[(])/g)) nombres.add(m[1]);
+  // JavaScript: `const fx = require('fs-extra')`, `fx=require(…)`, `const p=require('path'), fx=require(…)`,
+  // `import fx from 'fs-extra'`, `import * as fx from 'fs'`, y el parámetro de `import('fs-extra').then((m) => …)`
+  for (const m of t.matchAll(new RegExp(String.raw`(?:^|[^\w$.])([A-Za-z_$][\w$]*)\s*=\s*(?:await\s+)?(?:require|import)\s*\(\s*${MODULO_JS}\s*\)(?!\s*[.[(])`, 'g'))) nombres.add(m[1]);
+  for (const m of t.matchAll(new RegExp(String.raw`\bimport\s+(?:\*\s+as\s+)?([A-Za-z_$][\w$]*)\s+from\s+${MODULO_JS}`, 'g'))) nombres.add(m[1]);
+  for (const m of t.matchAll(new RegExp(String.raw`\b(?:require|import)\s*\(\s*${MODULO_JS}\s*\)\s*\.\s*then\s*\(\s*(?:async\s+)?(?:function\s*[\w$]*\s*)?\(?\s*([A-Za-z_$][\w$]*)`, 'g'))) nombres.add(m[1]);
   return nombres;
 }
 function guionEscribe(texto) {

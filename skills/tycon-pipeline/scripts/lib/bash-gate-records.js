@@ -660,10 +660,11 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       // la marca del texto en línea (`<<'EOF'`) no es un archivo
       let sinMarca = heredoc ? args.filter((w) => w !== heredoc[2] && !/^<</.test(w)) : args;
       // `git apply|am --directory <raíz>` pone esa carpeta delante de cada ruta del parche: es parte del destino. Git
-      // acepta la opción abreviada (`--dir`) y, repetida, usa la última; cada valor sale de la lista de parches
+      // acepta cualquier abreviatura única (en apply y am, la única opción larga con «d» es ésta: `--d`, `--dir`) y,
+      // repetida, usa la última; cada valor sale de la lista de parches
       const directorios = [];
       if (c !== 'patch') {
-        const OPCION = /^--di(?:r(?:e(?:c(?:t(?:o(?:r(?:y)?)?)?)?)?)?)?(?:=|$)/;
+        const OPCION = /^--d(?:i(?:r(?:e(?:c(?:t(?:o(?:r(?:y)?)?)?)?)?)?)?)?(?:=|$)/;
         const quedan = [];
         for (let k = 0; k < sinMarca.length; k++) {
           const w = sinMarca[k];

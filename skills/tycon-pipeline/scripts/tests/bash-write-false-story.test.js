@@ -344,6 +344,8 @@ test('GuionQueSoloLee_ReplaceCopyRemoveDeTextos_NoEsHistoria (A467 10.6a)', () =
     `cd ${c.lab} && python3 -c "t=open('s9001.md').read(); print(t.replace('a','b'))"`,
     `cd ${c.lab} && python3 -c "import copy; d={'f':'s9001.md'}; e=d.copy(); print(open(e['f']).read())"`,
     `cd ${c.lab} && python3 -c "l=open('s9001.md').read().split(); l.remove('Cuerpo.'); print(l)"`,
+    `cd ${c.lab} && node -e "import('fs').then((fs) => console.log(fs.readFileSync('s9001.md','utf8').replace('a','b')))"`,
+    `cd ${c.lab} && node -e "const fs=require('fs'); const t=fs.readFileSync('s9001.md','utf8'); console.log(t.replace('a','b'))"`,
   ]) assert.ok(!frenaComoHistoria(juzgar(c, cmd)), `sólo lee la historia: ${cmd}`);
 });
 
@@ -366,5 +368,11 @@ test('GuionQueEscribe_ReplaceCopyRemoveDeArchivos_Frena (A467 10.6a)', () => {
     `cd ${c.lab} && node -e "const fsExtra=require('fs-extra'); fsExtra.remove('s9001.md')"`,
     `cd ${c.lab} && node -e "require('fs-extra').copy('medir.sh','s9001.md')"`,
     `cd ${c.lab} && node -e "import('fs-extra').then((m) => m.remove('s9001.md'))"`,
+    // el alias con un comentario detrás, sin `const`, o en una declaración con coma (segunda revisión)
+    `cd ${c.lab} && python3 -c "import shutil as sh  # copia
+sh.copy('medir.sh','s9001.md')"`,
+    `cd ${c.lab} && node -e "fx=require('fs-extra'); fx.remove('s9001.md')"`,
+    `cd ${c.lab} && node -e "const p=require('path'), fx=require('fs-extra'); fx.remove('s9001.md')"`,
+    `cd ${c.lab} && python3 -c "o = __import__('os'); o.remove('s9001.md')"`,
   ]) assert.ok(frenaComoHistoria(juzgar(c, cmd)), `escribe la historia: ${cmd}`);
 });
