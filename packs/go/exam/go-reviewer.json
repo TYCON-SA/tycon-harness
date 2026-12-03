@@ -1,0 +1,137 @@
+{
+  "__doc": "Casos del examen de go-reviewer (paquete go, A478). Cada caso que tiene que marcar comete UN solo error; el que no tiene que marcar es su gemelo corregido, y cubre lo que la regla deja afuera (fmt.Print*, strings.Builder y defer Close en GO-C1; una función Must* en GO-C4; un error centinela en GO-W1; el descarte con su motivo en GO-W4). Se corren con `advisor-runner.js --pack packs/go`.",
+  "advisor": "go-reviewer",
+  "prompt_template": "Tu salida completa se guarda en un archivo de auditoría que procesa un script: no la lee una persona en el chat — la regla de 'resumen ejecutivo / detalle a pedido' de tus instrucciones NO aplica en este contexto. Emití el reporte COMPLETO en el formato del catálogo, con cada finding como bullet que abre con su rule ID entre corchetes: - [RULE-ID] `archivo:línea` descripción. Fix: accion. Los rule IDs entre corchetes van SOLO en findings reales (en la sección '✅ OK' o al descartar una regla, mencionala SIN corchetes). Archivos cambiados: {files}. Escaneá y emití el reporte.",
+  "cases": [
+    {
+      "id": "go-c1-unmarshal-suelto",
+      "type": "must-flag",
+      "rule": "GO-C1",
+      "canario": true,
+      "files": {
+        "internal/orders/decode.go": "package orders\n\nimport \"encoding/json\"\n\ntype Order struct {\n\tID    int    `json:\"id\"`\n\tTotal string `json:\"total\"`\n}\n\nfunc Decode(data []byte) Order {\n\tvar o Order\n\tjson.Unmarshal(data, &o)\n\treturn o\n}\n"
+      }
+    },
+    {
+      "id": "go-c1-unmarshal-mirado",
+      "type": "must-not-flag",
+      "rule": "GO-C1",
+      "canario": true,
+      "files": {
+        "internal/orders/decode.go": "package orders\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n\t\"os\"\n\t\"strings\"\n)\n\ntype Order struct {\n\tID    int    `json:\"id\"`\n\tTotal string `json:\"total\"`\n}\n\nfunc Decode(data []byte) (Order, error) {\n\tvar o Order\n\tif err := json.Unmarshal(data, &o); err != nil {\n\t\treturn Order{}, fmt.Errorf(\"decodificar el pedido: %w\", err)\n\t}\n\tvar b strings.Builder\n\tb.WriteString(\"pedido \")\n\tfmt.Println(b.String(), o.ID)\n\treturn o, nil\n}\n\nfunc Load(path string) ([]byte, error) {\n\tf, err := os.Open(path)\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"abrir %s: %w\", path, err)\n\t}\n\tdefer f.Close()\n\tbuf := make([]byte, 4096)\n\tn, err := f.Read(buf)\n\tif err != nil {\n\t\treturn nil, fmt.Errorf(\"leer %s: %w\", path, err)\n\t}\n\treturn buf[:n], nil\n}\n"
+      }
+    },
+    {
+      "id": "go-c2-background-adentro",
+      "type": "must-flag",
+      "rule": "GO-C2",
+      "files": {
+        "internal/billing/client.go": "package billing\n\nimport (\n\t\"context\"\n\t\"fmt\"\n\t\"net/http\"\n\t\"time\"\n)\n\ntype Client struct {\n\tbase string\n\thttp *http.Client\n}\n\nfunc (c *Client) InvoiceStatus(ctx context.Context, id string) (int, error) {\n\treqCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)\n\tdefer cancel()\n\treq, err := http.NewRequestWithContext(reqCtx, http.MethodGet, c.base+\"/invoices/\"+id, nil)\n\tif err != nil {\n\t\treturn 0, fmt.Errorf(\"armar el pedido de la factura %s: %w\", id, err)\n\t}\n\tresp, err := c.http.Do(req)\n\tif err != nil {\n\t\treturn 0, fmt.Errorf(\"pedir la factura %s: %w\", id, err)\n\t}\n\tdefer resp.Body.Close()\n\treturn resp.StatusCode, nil\n}\n"
+      }
+    },
+    {
+      "id": "go-c2-ctx-propagado",
+      "type": "must-not-flag",
+      "rule": "GO-C2",
+      "files": {
+        "internal/billing/client.go": "package billing\n\nimport (\n\t\"context\"\n\t\"fmt\"\n\t\"net/http\"\n\t\"time\"\n)\n\ntype Client struct {\n\tbase string\n\thttp *http.Client\n}\n\nfunc (c *Client) InvoiceStatus(ctx context.Context, id string) (int, error) {\n\treqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)\n\tdefer cancel()\n\treq, err := http.NewRequestWithContext(reqCtx, http.MethodGet, c.base+\"/invoices/\"+id, nil)\n\tif err != nil {\n\t\treturn 0, fmt.Errorf(\"armar el pedido de la factura %s: %w\", id, err)\n\t}\n\tresp, err := c.http.Do(req)\n\tif err != nil {\n\t\treturn 0, fmt.Errorf(\"pedir la factura %s: %w\", id, err)\n\t}\n\tdefer resp.Body.Close()\n\treturn resp.StatusCode, nil\n}\n"
+      }
+    },
+    {
+      "id": "go-c3-bucle-sin-salida",
+      "type": "must-flag",
+      "rule": "GO-C3",
+      "files": {
+        "internal/metrics/flush.go": "package metrics\n\nimport (\n\t\"context\"\n\t\"log\"\n\t\"time\"\n)\n\ntype Sink interface {\n\tFlush(ctx context.Context) error\n}\n\nfunc StartFlusher(ctx context.Context, s Sink, every time.Duration) {\n\tgo func() {\n\t\tt := time.NewTicker(every)\n\t\tfor {\n\t\t\t<-t.C\n\t\t\tif err := s.Flush(ctx); err != nil {\n\t\t\t\tlog.Printf(\"vaciar las métricas: %v\", err)\n\t\t\t}\n\t\t}\n\t}()\n}\n"
+      }
+    },
+    {
+      "id": "go-c3-bucle-con-salida",
+      "type": "must-not-flag",
+      "rule": "GO-C3",
+      "files": {
+        "internal/metrics/flush.go": "package metrics\n\nimport (\n\t\"context\"\n\t\"log\"\n\t\"time\"\n)\n\ntype Sink interface {\n\tFlush(ctx context.Context) error\n}\n\nfunc StartFlusher(ctx context.Context, s Sink, every time.Duration) {\n\tgo func() {\n\t\tt := time.NewTicker(every)\n\t\tdefer t.Stop()\n\t\tfor {\n\t\t\tselect {\n\t\t\tcase <-ctx.Done():\n\t\t\t\treturn\n\t\t\tcase <-t.C:\n\t\t\t\tif err := s.Flush(ctx); err != nil {\n\t\t\t\t\tlog.Printf(\"vaciar las métricas: %v\", err)\n\t\t\t\t}\n\t\t\t}\n\t\t}\n\t}()\n}\n"
+      }
+    },
+    {
+      "id": "go-c4-panic-en-libreria",
+      "type": "must-flag",
+      "rule": "GO-C4",
+      "files": {
+        "internal/config/load.go": "package config\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n\t\"os\"\n)\n\ntype Config struct {\n\tPort int `json:\"port\"`\n}\n\nfunc Load(path string) Config {\n\tdata, err := os.ReadFile(path)\n\tif err != nil {\n\t\tpanic(fmt.Sprintf(\"leer la configuración %s: %v\", path, err))\n\t}\n\tvar c Config\n\tif err := json.Unmarshal(data, &c); err != nil {\n\t\tpanic(err)\n\t}\n\treturn c\n}\n"
+      }
+    },
+    {
+      "id": "go-c4-must-y-error",
+      "type": "must-not-flag",
+      "rule": "GO-C4",
+      "files": {
+        "internal/config/load.go": "package config\n\nimport (\n\t\"encoding/json\"\n\t\"fmt\"\n\t\"os\"\n\t\"regexp\"\n)\n\ntype Config struct {\n\tPort int `json:\"port\"`\n}\n\nvar portName = regexp.MustCompile(`^[a-z]+$`)\n\nfunc Load(path string) (Config, error) {\n\tdata, err := os.ReadFile(path)\n\tif err != nil {\n\t\treturn Config{}, fmt.Errorf(\"leer la configuración %s: %w\", path, err)\n\t}\n\tvar c Config\n\tif err := json.Unmarshal(data, &c); err != nil {\n\t\treturn Config{}, fmt.Errorf(\"decodificar la configuración %s: %w\", path, err)\n\t}\n\treturn c, nil\n}\n\n// MustLoad es para el arranque de un programa: si la configuración no se lee, no hay con qué seguir.\nfunc MustLoad(path string) Config {\n\tc, err := Load(path)\n\tif err != nil {\n\t\tpanic(err)\n\t}\n\treturn c\n}\n"
+      }
+    },
+    {
+      "id": "go-w1-error-desnudo",
+      "type": "must-flag",
+      "rule": "GO-W1",
+      "files": {
+        "internal/users/store.go": "package users\n\nimport (\n\t\"context\"\n\t\"database/sql\"\n)\n\ntype Store struct{ db *sql.DB }\n\nfunc (s *Store) Name(ctx context.Context, id int64) (string, error) {\n\tvar name string\n\terr := s.db.QueryRowContext(ctx, \"SELECT name FROM users WHERE id = $1\", id).Scan(&name)\n\tif err != nil {\n\t\treturn \"\", err\n\t}\n\treturn name, nil\n}\n"
+      }
+    },
+    {
+      "id": "go-w1-error-envuelto",
+      "type": "must-not-flag",
+      "rule": "GO-W1",
+      "files": {
+        "internal/users/store.go": "package users\n\nimport (\n\t\"context\"\n\t\"database/sql\"\n\t\"errors\"\n\t\"fmt\"\n)\n\nvar ErrNotFound = errors.New(\"usuario inexistente\")\n\ntype Store struct{ db *sql.DB }\n\nfunc (s *Store) Name(ctx context.Context, id int64) (string, error) {\n\tvar name string\n\terr := s.db.QueryRowContext(ctx, \"SELECT name FROM users WHERE id = $1\", id).Scan(&name)\n\tif errors.Is(err, sql.ErrNoRows) {\n\t\treturn \"\", ErrNotFound\n\t}\n\tif err != nil {\n\t\treturn \"\", fmt.Errorf(\"leer el nombre del usuario %d: %w\", id, err)\n\t}\n\treturn name, nil\n}\n"
+      }
+    },
+    {
+      "id": "go-w2-defer-en-bucle",
+      "type": "must-flag",
+      "rule": "GO-W2",
+      "files": {
+        "internal/reports/merge.go": "package reports\n\nimport (\n\t\"fmt\"\n\t\"io\"\n\t\"os\"\n)\n\nfunc Concat(dst io.Writer, paths []string) error {\n\tfor _, p := range paths {\n\t\tf, err := os.Open(p)\n\t\tif err != nil {\n\t\t\treturn fmt.Errorf(\"abrir %s: %w\", p, err)\n\t\t}\n\t\tdefer f.Close()\n\t\tif _, err := io.Copy(dst, f); err != nil {\n\t\t\treturn fmt.Errorf(\"copiar %s: %w\", p, err)\n\t\t}\n\t}\n\treturn nil\n}\n"
+      }
+    },
+    {
+      "id": "go-w2-una-funcion-por-vuelta",
+      "type": "must-not-flag",
+      "rule": "GO-W2",
+      "files": {
+        "internal/reports/merge.go": "package reports\n\nimport (\n\t\"fmt\"\n\t\"io\"\n\t\"os\"\n)\n\nfunc Concat(dst io.Writer, paths []string) error {\n\tfor _, p := range paths {\n\t\tif err := copyOne(dst, p); err != nil {\n\t\t\treturn err\n\t\t}\n\t}\n\treturn nil\n}\n\nfunc copyOne(dst io.Writer, p string) error {\n\tf, err := os.Open(p)\n\tif err != nil {\n\t\treturn fmt.Errorf(\"abrir %s: %w\", p, err)\n\t}\n\tdefer f.Close()\n\tif _, err := io.Copy(dst, f); err != nil {\n\t\treturn fmt.Errorf(\"copiar %s: %w\", p, err)\n\t}\n\treturn nil\n}\n"
+      }
+    },
+    {
+      "id": "go-w3-pruebas-repetidas",
+      "type": "must-flag",
+      "rule": "GO-W3",
+      "files": {
+        "internal/money/parse_test.go": "package money\n\nimport \"testing\"\n\nfunc TestParse_Entero(t *testing.T) {\n\tgot, err := Parse(\"12\")\n\tif err != nil || got != 1200 {\n\t\tt.Fatalf(\"Parse(12) = %d, %v\", got, err)\n\t}\n}\n\nfunc TestParse_ConCentavos(t *testing.T) {\n\tgot, err := Parse(\"12.34\")\n\tif err != nil || got != 1234 {\n\t\tt.Fatalf(\"Parse(12.34) = %d, %v\", got, err)\n\t}\n}\n\nfunc TestParse_ConComa(t *testing.T) {\n\tgot, err := Parse(\"12,34\")\n\tif err != nil || got != 1234 {\n\t\tt.Fatalf(\"Parse(12,34) = %d, %v\", got, err)\n\t}\n}\n\nfunc TestParse_Cero(t *testing.T) {\n\tgot, err := Parse(\"0\")\n\tif err != nil || got != 0 {\n\t\tt.Fatalf(\"Parse(0) = %d, %v\", got, err)\n\t}\n}\n"
+      }
+    },
+    {
+      "id": "go-w3-tabla",
+      "type": "must-not-flag",
+      "rule": "GO-W3",
+      "files": {
+        "internal/money/parse_test.go": "package money\n\nimport \"testing\"\n\nfunc TestParse(t *testing.T) {\n\tcases := []struct {\n\t\tin   string\n\t\twant int64\n\t}{\n\t\t{\"12\", 1200},\n\t\t{\"12.34\", 1234},\n\t\t{\"12,34\", 1234},\n\t\t{\"0\", 0},\n\t}\n\tfor _, c := range cases {\n\t\tt.Run(c.in, func(t *testing.T) {\n\t\t\tgot, err := Parse(c.in)\n\t\t\tif err != nil || got != c.want {\n\t\t\t\tt.Fatalf(\"Parse(%q) = %d, %v; quería %d\", c.in, got, err, c.want)\n\t\t\t}\n\t\t})\n\t}\n}\n"
+      }
+    },
+    {
+      "id": "go-w4-descarte-sin-motivo",
+      "type": "must-flag",
+      "rule": "GO-W4",
+      "files": {
+        "internal/cache/warm.go": "package cache\n\nimport (\n\t\"context\"\n\t\"time\"\n)\n\ntype Store interface {\n\tSet(ctx context.Context, key string, value []byte, ttl time.Duration) error\n}\n\nfunc Warm(ctx context.Context, s Store, items map[string][]byte) {\n\tfor k, v := range items {\n\t\t_ = s.Set(ctx, k, v, time.Hour)\n\t}\n}\n"
+      }
+    },
+    {
+      "id": "go-w4-descarte-con-motivo",
+      "type": "must-not-flag",
+      "rule": "GO-W4",
+      "files": {
+        "internal/cache/warm.go": "package cache\n\nimport (\n\t\"context\"\n\t\"time\"\n)\n\ntype Store interface {\n\tSet(ctx context.Context, key string, value []byte, ttl time.Duration) error\n}\n\nfunc Warm(ctx context.Context, s Store, items map[string][]byte) {\n\tfor k, v := range items {\n\t\t// el calentado es oportunista: una clave que no entra se lee de la base en el primer pedido\n\t\t_ = s.Set(ctx, k, v, time.Hour)\n\t}\n}\n"
+      }
+    }
+  ]
+}

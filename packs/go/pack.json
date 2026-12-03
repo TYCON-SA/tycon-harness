@@ -1,0 +1,16 @@
+{
+  "name": "go",
+  "description": "Convenciones comunes de Go: errores que no se pierden y llevan contexto, context.Context que no se corta, goroutines con salida, recursos que se cierran, sin panic en librerías y pruebas de tabla. Viene con el arnés y apagado: lo activa la organización con packs.default, y un repo puede restringirse con `packs:` en su `.tycon/advisors.yaml`.",
+  "agents": "agents",
+  "guides": [],
+  "reviewers": [
+    {
+      "agent": "go-reviewer",
+      "group": "condicional",
+      "when": { "files": "\\.go$|(^|/)go\\.(mod|sum)$" },
+      "surface": { "paths": ["**/*.go", "**/go.mod"] },
+      "depth": "standard",
+      "prefixes": ["GO"]
+    }
+  ]
+}
