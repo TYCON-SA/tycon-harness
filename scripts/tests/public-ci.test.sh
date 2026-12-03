@@ -984,9 +984,13 @@ else
   #   [<repo de la punta del pedido>]: el archivo del evento que deja el corredor; por defecto, el mismo repo (vacío: la copia
   #   ya no existe). El public-ci.sh de la base anota en marks/fork la marca de copia ajena que le llegó
   #   → arma origin (la base) y un pedido encima; corre el bloque como la parte dada (checks si no se dice); deja .out,
-  #   .rc y .ran. En la cola la base llega por BASE_SHA.
+  #   .rc y .ran. En la cola la base llega por BASE_SHA, y el pedido entra como en GitHub: un commit de mezcla en una rama
+  #   gh-readonly-queue/… cuyo segundo padre es la punta del pedido. En la cola, <repo de la punta> dice si esa punta es la
+  #   de una rama del repo (el mismo repo: se empuja a origin) o no (otro: queda sólo en la copia), y [<forma de la cola>]
+  #   arma los casos de borde: `rama-de-cola` (la punta ajena es además la de una rama gh-readonly-queue/… del repo),
+  #   `sin-mezcla` (el pedido entra aplastado, sin segundo padre) y `grupo` (detrás entra otro pedido, de otra copia)
   wf_case() {
-    local name="$1" with_script="$2" event="${3:-pull_request}" with_ci="${4:-1}" part="${5:-checks}" head="${6-acme/harness}" d="${T}/wf-$1" sha=""
+    local name="$1" with_script="$2" event="${3:-pull_request}" with_ci="${4:-1}" part="${5:-checks}" head="${6-acme/harness}" queue="${7:-}" d="${T}/wf-$1" sha=""
     mkdir -p "${d}/origin/scripts/ci" "${d}/rt" "${d}/marks"
     printf '#!/usr/bin/env bash\necho "pedido $*" >> "${WF_MARKS}/ran"\n' > "${d}/origin/scripts/ci/public-ci.sh"
     ( cd "${d}/origin" && lab_git init -q -b main . && lab_git add -A && lab_git commit -qm inicio ) > /dev/null 2>&1
@@ -997,8 +1001,24 @@ else
     lab_git clone -q "${d}/origin" "${d}/pr" > /dev/null 2>&1
     printf '#!/usr/bin/env bash\necho "pedido $*" >> "${WF_MARKS}/ran"\n' > "${d}/pr/scripts/ci/public-ci.sh"
     ( cd "${d}/pr" && lab_git checkout -q -b pedido && lab_git add -A && lab_git commit -qm "el pedido" ) > /dev/null 2>&1
-    [ "${event}" = merge_group ] && sha="$(lab_git -C "${d}/pr" rev-parse origin/main)"
-    if [ "${event}" = merge_group ]; then printf '{"merge_group":{}}' > "${d}/evento.json"
+    if [ "${event}" = merge_group ]; then
+      sha="$(lab_git -C "${d}/pr" rev-parse origin/main)"
+      ( cd "${d}/pr" || exit 1
+        [ "${head}" = acme/harness ] && lab_git push -q origin pedido
+        [ "${queue}" = rama-de-cola ] && lab_git push -q origin "pedido:refs/heads/gh-readonly-queue/main/pr-9-${sha}"
+        # en un grupo, el otro pedido entra ADELANTE: la marca tiene que mirar cada mezcla, no sólo la de la punta. En
+        # `grupo` el otro viene de otra copia; en `grupo-propio`, de una rama del repo
+        if [ "${queue}" = grupo ] || [ "${queue}" = grupo-propio ]; then
+          lab_git checkout -q -b otro "${sha}" && printf 'otro\n' > otro.txt && lab_git add otro.txt && lab_git commit -qm "el otro pedido"
+          [ "${queue}" = grupo-propio ] && lab_git push -q origin otro
+        fi
+        lab_git checkout -q -b "gh-readonly-queue/main/pr-1-${sha}" origin/main
+        if [ "${queue}" = grupo ] || [ "${queue}" = grupo-propio ]; then lab_git merge -q --no-ff -m "Merge pull request #2" otro; fi
+        if [ "${queue}" = sin-mezcla ]; then lab_git merge -q --squash pedido && lab_git commit -qm "el pedido, aplastado"
+        else lab_git merge -q --no-ff -m "Merge pull request #1" pedido; fi
+        lab_git fetch -q origin ) > /dev/null 2>&1
+      # `sin-evento`: un evento que no trae ni el pedido ni la cola se juzga por la historia, como la cola
+      if [ "${queue}" = sin-evento ]; then printf '{}' > "${d}/evento.json"; else printf '{"merge_group":{}}' > "${d}/evento.json"; fi
     elif [ -n "${head}" ]; then printf '{"pull_request":{"head":{"repo":{"full_name":"%s"}}}}' "${head}" > "${d}/evento.json"
     else printf '{"pull_request":{"head":{"repo":null}}}' > "${d}/evento.json"; fi
     ( cd "${d}/pr" && env -u GIT_DIR -u GIT_INDEX_FILE -u GIT_WORK_TREE -u GIT_COMMON_DIR \
@@ -1045,7 +1065,25 @@ else
   wf_case fork-borrada 1 pull_request 1 checks ""
   is "A429 un pedido cuya copia ya no existe cuenta como ajeno" "true" "$(cat "${T}/wf-fork-borrada/marks/fork" 2>/dev/null)"
   is "A429 un pedido propio: false" "false" "$(cat "${T}/wf-with-script/marks/fork" 2>/dev/null)"
-  is "A429 la cola: false" "false" "$(cat "${T}/wf-queue-suites/marks/fork" 2>/dev/null)"
+  is "A429 la cola con un pedido de una rama del repo: false" "false" "$(cat "${T}/wf-queue-suites/marks/fork" 2>/dev/null)"
+  # A438 en la cola el evento no trae el pedido: la marca sale de la historia. Cada pedido del grupo entra como un commit
+  # de mezcla cuyo segundo padre es su punta, y esa punta tiene que ser la de una rama del repo, sin las de la propia cola.
+  # Un pedido de otra copia (que llegó a la cola con un cambio de base, sin que corriera su CI) sale true
+  # 🔴 Falla con: una cola que no mira la historia, que cuenta la rama temporal de la cola como del repo, o que no cierra
+  #    cuando no hay segundo padre
+  wf_case queue-ajena 1 merge_group 1 checks otra/harness
+  is "A438 la cola con un pedido de otra copia: true" "true" "$(cat "${T}/wf-queue-ajena/marks/fork" 2>/dev/null)"
+  is "A438 …y la cola sigue corriendo la base" 0 "$(cat "${T}/wf-queue-ajena.rc")"
+  wf_case queue-rama-de-cola 1 merge_group 1 checks otra/harness rama-de-cola
+  is "A438 una punta ajena que coincide con una rama de la propia cola no cuenta como del repo: true" "true" "$(cat "${T}/wf-queue-rama-de-cola/marks/fork" 2>/dev/null)"
+  wf_case queue-sin-mezcla 1 merge_group 1 checks acme/harness sin-mezcla
+  is "A438 un pedido que entra sin commit de mezcla (sin segundo padre): true, aunque sea del repo" "true" "$(cat "${T}/wf-queue-sin-mezcla/marks/fork" 2>/dev/null)"
+  wf_case queue-grupo 1 merge_group 1 checks acme/harness grupo
+  is "A438 un grupo con un pedido de otra copia adelante y uno del repo en la punta: true" "true" "$(cat "${T}/wf-queue-grupo/marks/fork" 2>/dev/null)"
+  wf_case queue-grupo-propio 1 merge_group 1 checks acme/harness grupo-propio
+  is "A438 un grupo de dos pedidos del repo: false (no frena a los nuestros)" "false" "$(cat "${T}/wf-queue-grupo-propio/marks/fork" 2>/dev/null)"
+  wf_case queue-sin-evento-ajena 1 merge_group 1 checks otra/harness sin-evento
+  is "A438 un evento sin pedido ni cola, con una punta de otra copia: true" "true" "$(cat "${T}/wf-queue-sin-evento-ajena/marks/fork" 2>/dev/null)"
   # ── T3 · PublicCi_Workflow_RamaDeArranqueDeVuelta_Rojo — la rama que corría los controles del pedido
   #    cuando la base no traía el guion, de vuelta, o el freno quitado: rojo en base-controls ──
   altered "con la rama de arranque de vuelta" "base-controls" 'return t.replace(/^( *)git cat-file -e "\$\{BASE\}:scripts\/ci\/run-base-controls\.sh" \|\| .*\n((?:.*\n){2})/m,
