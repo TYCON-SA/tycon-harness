@@ -432,7 +432,8 @@ test('T26 ClickUp_RespuestaCortada_NoSeSabeSiSeHizo @story-1.9 @ac-1 — una cre
   const c = await m.pedir('work-item.create', { type: 'Historia', title: 'cortada', tags: ['story-1.9'] });
   assert.strictEqual(c.ok, false, JSON.stringify(c));
   assert.strictEqual(c.reason, 'no_medido');
-  assert.match(c.detail, /no sé si se creó/, c.detail);
+  assert.match(c.detail, /^a medias: no sé si se creó/, c.detail);
+  assert.match(P().summary('work-item.create', c), /quedó a medias/, 'el resumen no dice «no se tocó»');
   assert.match(c.detail, /antes de reintentar/, c.detail);
   assert.doesNotMatch(c.detail, /no es JSON/, c.detail);
   assert.strictEqual(Object.values(m.st.tareas).filter((x) => x.name === 'cortada').length, 1, 'la tarea se creó en ClickUp aunque la respuesta se cortó');
@@ -447,5 +448,24 @@ test('T26 ClickUp_RespuestaCortada_NoSeSabeSiSeHizo @story-1.9 @ac-1 — una cre
   m.st.cortar.splice(m.st.cortar.findIndex((f) => f.method === 'GET'), 1);
   const u = await m.pedir('work-item.update', { id: 'r1', state: 'in progress' });
   assert.strictEqual(u.ok, false, JSON.stringify(u));
-  assert.match(u.detail, /no sé si ClickUp lo hizo/, u.detail);
+  assert.match(u.detail, /^a medias: .*no sé si ClickUp lo hizo/, u.detail);
+  m.st.cortar.length = 0;
+  // la conexión se cae antes de que llegue la respuesta, sin vencer el tope: también puede haberla creado
+  m.st.colgar.push({ method: 'POST', ruta: /^\/list\/[^/]+\/task$/ });
+  const h = await m.pedir('work-item.create', { type: 'Historia', title: 'colgada', tags: ['story-1.9'] });
+  assert.strictEqual(h.ok, false, JSON.stringify(h));
+  assert.strictEqual(h.reason, 'red');
+  assert.match(h.detail, /^a medias: no sé si se creó/, h.detail);
+  assert.strictEqual(Object.values(m.st.tareas).filter((x) => x.name === 'colgada').length, 1, 'la tarea se creó aunque la conexión se cayó');
+  m.st.colgar.length = 0;
+  // un 200 sin JSON al crear: ClickUp la aceptó, pero no dijo cuál es
+  m.st.sinJson.push({ method: 'POST', ruta: /^\/list\/[^/]+\/task$/ });
+  const j = await m.pedir('work-item.create', { type: 'Historia', title: 'sin json', tags: ['story-1.9'] });
+  assert.match(j.detail, /^a medias: no sé si se creó/, j.detail);
+  m.st.sinJson.length = 0;
+  // sin servidor el pedido no sale: es red, sin «a medias»
+  const libre = await new Promise((r) => { const srv = require('net').createServer().listen(0, '127.0.0.1', () => { const { port } = srv.address(); srv.close(() => r(port)); }); });
+  const sinServidor = await P().run('work-item.create', { repoDir: m.historias, type: 'Historia', title: 'x' }, { env: { ...m.env, TYCON_CLICKUP_API_URL: `http://127.0.0.1:${libre}/api/v2` } });
+  assert.strictEqual(sinServidor.reason, 'red', JSON.stringify(sinServidor));
+  assert.doesNotMatch(sinServidor.detail, /a medias|no sé si/, sinServidor.detail);
 });

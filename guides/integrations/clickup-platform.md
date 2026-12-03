@@ -91,9 +91,10 @@ Dos respuestas de ClickUp que conviene saber leer:
 
 - A una tarea que nunca existió, ClickUp le contesta 401 «Team not authorized», no 404 (a una borrada, sí 404). En una
   ruta de tarea, el conector la informa como «no encontrado», no como un token rechazado.
-- Si se corta un pedido que escribe (crear la tarjeta, cambiarle el estado), ClickUp pudo haberlo hecho igual. La
-  respuesta es «no medido» y dice que no se sabe si se hizo: antes de reintentar, buscá la tarjeta por su etiqueta, para
-  no duplicarla.
+- Si un pedido que escribe (crear la tarjeta, cambiarle el estado) sale pero no termina bien (vence el tope, se cae la
+  conexión, se corta la respuesta o llega un 200 sin JSON), ClickUp pudo haberlo hecho igual. La respuesta empieza con
+  «a medias» y dice que no se sabe si se hizo: antes de reintentar, buscá la tarjeta por su etiqueta, para no
+  duplicarla. Si la conexión ni siquiera se abrió, es «red» y el pedido no salió.
 
 ## Cómo se prueba
 
