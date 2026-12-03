@@ -546,12 +546,18 @@ const PRECHEQUEO = 'TYCON_SIGN_PRECHECK';
 // La vuelta extra no es firma de trámite ni la firma la coordinadora por delegación.
 // La vuelta extra, paso por paso y con los comandos armados. Decir sólo «el mismo comando con --extra-round» dejaba
 // afuera la nota de repensar, que desde la tercera vuelta frena el pedido recién después de la aprobación. El pedido es el
-// mismo que dio este cartel (sus argumentos), con --extra-round; la nota, si todavía no está escrita.
-function pasosDeLaVueltaExtra({ iter, runDir }) {
-  const { homeCommand, pipelineRel } = require('./home-command.js');
+// mismo que dio este cartel (sus argumentos), con --extra-round; la nota, si todavía no está escrita. El pedido va con la
+// ruta literal (signatureCommand): la ventana de permiso no aprueba uno con `$HOME`. Cuando el cartel lo arma otro
+// (el gancho del lanzamiento, que corre sin los argumentos del pedido), va el pedido de la vuelta con sus datos.
+const PEDIDOS_DEL_SET = new Set(['smart-reloop', 'advisors']);
+function pasosDeLaVueltaExtra({ iter, runDir, repoAbs = null, argv = process.argv }) {
+  const { homeCommand, signatureCommand, pipelineRel } = require('./home-command.js');
   const rt = require('./rethink.js');
   const q = (s) => (/^[\w@%+=:,./-]+$/.test(String(s)) ? String(s) : `'${String(s).replace(/'/g, "'\\''")}'`);
-  const pedido = [homeCommand(pipelineRel('scripts/pipeline.js')), ...process.argv.slice(2).map(q)].join(' ');
+  const propios = argv.slice(2);
+  const args = PEDIDOS_DEL_SET.has(propios[0]) ? propios.map(q)
+    : ['smart-reloop', ...(repoAbs ? ['--repo', q(repoAbs)] : []), '--story', '<ruta de la historia>', '--iter', String(iter)];
+  const pedido = [signatureCommand(pipelineRel('scripts/pipeline.js')), ...args].join(' ');
   const pasos = [];
   let falta = iter >= rt.FIRST_ITER;
   if (falta) { try { falta = !rt.readNote(runDir, iter).ok; } catch { falta = true; } }
@@ -674,17 +680,17 @@ function topeDeVueltas({ args, iter, rr, runDir, repoAbs, storyId, vueltaChica =
     for (const r of porConfirmar.agregar) renglones.push(`     · ${r.name}: ${r.reason}`);
     for (const l of porConfirmar.fuera) renglones.push(`     · ${l}`);
     renglones.push('   Una vuelta más lo confirma; si no, el cierre pide eximirlo. La vuelta, en este orden:');
-    for (const p of pasosDeLaVueltaExtra({ iter, runDir })) renglones.push(`     ${p}`);
+    for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs })) renglones.push(`     ${p}`);
   } else if (conCambios) {
     renglones.push(`   No quedó nada abierto, pero ${cambiosSinRevisar.motivo}. «Preparar el pull request» lo frena: volvé a lo revisado (te da los`);
     renglones.push('   comandos), llevalo a una historia de arreglo, o pedí la vuelta extra, en este orden:');
-    for (const p of pasosDeLaVueltaExtra({ iter, runDir })) renglones.push(`     ${p}`);
+    for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs })) renglones.push(`     ${p}`);
   } else if (!ab.length) renglones.push('   No quedó nada abierto: seguí con «Probar en vivo» y «Preparar el pull request».');
   if (bloquean.length) {
     renglones.push(`   Quedó abierto algo de seguridad o de datos (${bloquean.length}): lo decide una persona. Mostrale esto y preguntale qué hace:`);
     for (const l of rr.resumen(bloquean)) renglones.push(`     · ${l}`);
     renglones.push('   (a) Una vuelta más para arreglarlo, en este orden (no es trámite ni la firma la coordinadora por delegación):');
-    for (const p of pasosDeLaVueltaExtra({ iter, runDir })) renglones.push(`       ${p}`);
+    for (const p of pasosDeLaVueltaExtra({ iter, runDir, repoAbs })) renglones.push(`       ${p}`);
     renglones.push('   (b) Eximirlo: marker.js waive-critical --rule <regla> --file <archivo> --reason "<por qué>" (la persona lo aprueba en la ventana de permiso).');
   }
   if (deuda.length) {
@@ -989,4 +995,4 @@ function rethinkGate(args, { vueltaChica = false, sinCodigo = false, baseIter = 
   return null;
 }
 
-module.exports = { fotoAlLanzar, topeDeVueltas, revisoresDelCatalogo, aplicarModelosDeRevisores, tierDe, buildStoryDigest, buildAdvisorContext, validateFilesExist, reloopHintsFor, emptyWorkGate, salidaDelFreno, rethinkGate, PRECHEQUEO, congelarVuelta, contextoConLaCopia, resumenReglas, reglasRevisores, conLanzadorCodex, logStep5Start };
+module.exports = { pasosDeLaVueltaExtra, fotoAlLanzar, topeDeVueltas, revisoresDelCatalogo, aplicarModelosDeRevisores, tierDe, buildStoryDigest, buildAdvisorContext, validateFilesExist, reloopHintsFor, emptyWorkGate, salidaDelFreno, rethinkGate, PRECHEQUEO, congelarVuelta, contextoConLaCopia, resumenReglas, reglasRevisores, conLanzadorCodex, logStep5Start };

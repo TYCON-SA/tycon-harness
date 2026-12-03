@@ -370,6 +370,18 @@ test('Cap_ExtraRound_TheWholeProcedure (2.3): al tope con algo de seguridad, la 
   assert.match(r2.stderr, /smart-reloop [^\n]*--extra-round/);
 });
 
+test('Cap_ExtraRound_PedidoLiteralYConSubcomando (2.3): el pedido de la vuelta extra lo aprueba la ventana, también armado desde el gancho', () => {
+  const ctx = require(path.join(SCRIPTS, 'lib', 'pipeline-advisor-context.js'));
+  // 🔴 mutación: armarlo con `$HOME` (la ventana de permiso no aprueba una ruta que no es literal)
+  const desdeElPedido = ctx.pasosDeLaVueltaExtra({ iter: 2, runDir: null, argv: ['node', PIPELINE, 'smart-reloop', '--iter', '2', '--story', '/a b/s.md'] }).join('\n');
+  assert.doesNotMatch(desdeElPedido, /\$HOME/);
+  assert.match(desdeElPedido, /pipeline\.js"? smart-reloop --iter 2 --story '\/a b\/s\.md' --extra-round/);
+  // 🔴 mutación: tomar los argumentos del proceso que corre (el gancho del lanzamiento no trae ninguno: salía sin subcomando)
+  const desdeElGancho = ctx.pasosDeLaVueltaExtra({ iter: 2, runDir: null, repoAbs: '/repo', argv: ['node', '/x/on-advisor-run.js'] }).join('\n');
+  assert.match(desdeElGancho, /pipeline\.js"? smart-reloop --repo \/repo --story <ruta de la historia> --iter 2 --extra-round/);
+  assert.doesNotMatch(desdeElGancho, /\$HOME/);
+});
+
 test('Cap_OtherOpen_DebtCommandFirst (5.4): la deuda se anota con el comando primero, y el archivo no se edita a mano', () => {
   // 🔴 mutación: describir el cambio de campo en findings.json (invita a editarlo a mano, y la próxima escritura lo pisa)
   const lab = laboratorio({ fotos: [1, 2], servidas: [1, 2], findings: [hallazgo('TEST-C1', 'CRITICAL', 'open')] });
