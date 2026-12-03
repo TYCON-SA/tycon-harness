@@ -434,16 +434,20 @@ function limpiarProsa(s, maxChars) {
 // en las palabras de cada renglón de la sección de pruebas, con los nombres de prueba partidos (`Cobro_ConMockDelProveedor`
 // → «cobro con mock del proveedor»).
 const SIMULA_RE = /\b(mock\w*|stub\w*|fake\w*|simulad[oa]s?|simula[nr]?|de mentira|doble de prueba|test doubles?|msw|nock|wiremock)\b/;
-const AFUERA_RE = /\b(proveedor\w*|terceros|third party|extern[oa]s?|external(?! id\b)\w*|(?:payment|sms|email|mail|identity|auth|oauth|oidc|sso|messaging|shipping|pago|pagos) provider\w*|vendor\w*|pasarela\w*|(?<!bad )gateway\w*|webhook\w*|servicio de afuera)\b/;
+const AFUERA_RE = /\b(proveedor\w*|terceros|third party|extern[oa]s?|external(?! id\b)\w*|(?:payment|sms|email|mail|identity|oauth|oidc|sso|messaging|shipping|pago|pagos) provider\w*|vendor\w*|pasarela\w*|(?<!bad )gateway\w*|webhook\w*|servicio de afuera)\b/;
 // contra el real: el sandbox o sus claves de prueba lo dicen solos; «real», «live», «staging» y «en vivo», sólo junto al
 // servicio de afuera (si no, «tiempo real» o «datos reales» apagaban el aviso)
 const REAL_SOLO_RE = /\b(sandbox\w*|claves? de prueba|test keys?|(?<!sin )servicio real|real service|homologaci[oó]n)\b/;
 const REAL_CON_AFUERA_RE = /\b(real(es)?|en vivo|live|staging)\b/;
-const SIN_SERVICIO_REAL_RE = /^[ \t]*[-*]?[ \t]*`?sin-servicio-real[ \t]*:[ \t]*`?[ \t]*[^\s`]/im;
+const SIN_SERVICIO_REAL_RE = /^[ \t]*[-*]?[ \t]*[*`]*sin-servicio-real[*`]*[ \t]*:[*`]*[ \t]*[^\s`*]/im;
+// decir que no se prueba contra el real no es probarlo
+const NO_SE_PRUEBA_RE = /\b(no se prueba|no hay prueba|no va contra|not tested|no test)\b/;
 
 /** Las palabras de un renglón, con los nombres de prueba partidos y en minúsculas. */
 function palabrasDe(linea) {
   return String(linea)
+    // una dirección web queda en su dominio (`https://sandbox.x.com/v1` → «sandbox.x.com»)
+    .replace(/https?:\/\/([^\s/|`]+)[^\s|`]*/g, ' $1 ')
     // las rutas de archivos, con su extensión, no son palabras de la prueba (`src/webhooks/x.js`); «mock/stub», sí
     .replace(/[\w.-]*\/[\w./-]*\.\w+/g, ' ')
     .replace(/([a-záéíóúñ0-9])([A-ZÁÉÍÓÚÑ])/g, '$1 $2')
@@ -466,7 +470,7 @@ function pruebasSinServicioReal(story) {
   const lineas = sec.text.split('\n').map(palabrasDe);
   const simuladas = lineas.filter((l) => SIMULA_RE.test(l) && AFUERA_RE.test(l));
   if (!simuladas.length) return null;
-  const contraElReal = (l) => !SIMULA_RE.test(l) && (REAL_SOLO_RE.test(l) || (REAL_CON_AFUERA_RE.test(l) && AFUERA_RE.test(l)));
+  const contraElReal = (l) => !SIMULA_RE.test(l) && !NO_SE_PRUEBA_RE.test(l) && (REAL_SOLO_RE.test(l) || (REAL_CON_AFUERA_RE.test(l) && AFUERA_RE.test(l)));
   if (lineas.some(contraElReal)) return null;
   return `Las pruebas simulan un servicio de afuera (${simuladas.length} renglón/es de la sección de pruebas) y ninguna va contra el servicio real. `
     + '¿Hace falta una prueba contra el servicio real o su sandbox (con sus claves de prueba)? Si no, una línea en la historia lo dice: '

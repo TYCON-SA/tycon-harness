@@ -96,6 +96,18 @@ test('T5 la frase del aviso apaga el aviso, y las barras no borran palabras (seg
   assert.ok(aviso(['Cobro_ConMockDelProveedor_Aprobado'], { extra: 'sin-servicio-real:\nOtra cosa' }), 'nota vacía con renglón abajo');
 });
 
+test('T6 las bajas de la tercera revisión', () => {
+  // el AuthProvider de una interfaz es propio, no un servicio de afuera
+  assert.equal(aviso(['Login_ConMockAuthProvider_Muestra']), null, 'auth provider');
+  // una dirección web conserva su dominio: el sandbox de la dirección cuenta como real
+  assert.equal(aviso(['Cobro_ConMockDelProveedor_Aprobado', 'Cobro contra https://sandbox.example.com/v1 del proveedor']), null, 'dirección del sandbox');
+  // la nota en negrita o entre comillas invertidas también se lee
+  assert.equal(aviso(['Cobro_ConMockDelProveedor_Aprobado'], { extra: '**sin-servicio-real:** no tiene sandbox' }), null, 'en negrita');
+  assert.equal(aviso(['Cobro_ConMockDelProveedor_Aprobado'], { extra: '`sin-servicio-real`: no tiene sandbox' }), null, 'entre comillas invertidas');
+  // decir que no se prueba contra el real no es probar contra el real
+  assert.ok(aviso(['Cobro_ConMockDelProveedor_Aprobado', 'No se prueba contra el servicio real']), 'la negación');
+});
+
 test('T3 el aviso sale al validar (pipeline.js validators) y no en mech-check', () => {
   const puestas = { TYCON_STORY_REVIEW: '0', TYCON_PACKS_DEFAULT: 'none' };
   const prev = Object.fromEntries(Object.keys(puestas).map((k) => [k, process.env[k]]));
