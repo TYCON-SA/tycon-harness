@@ -2,8 +2,9 @@
 # pipelines/operations/github/clone-repos.sh — los clones de los repos de la organización en GitHub.
 #
 #   clone-repos.sh --declared <destino>
-#       Para la revisión de dependencias. Lee de la entrada las líneas `<ruta>\t<dueño>/<repo>` (lo que imprime
-#       `nightly-dependencies.js clone-list`) y clona cada repo, rama main, en `<destino>/<ruta>`. El token de la
+#       Para la revisión de dependencias. Lee de la entrada las líneas `<ruta>\t<dueño>/<repo>[\t<rama>]` (lo que
+#       imprime `nightly-dependencies.js clone-list --with-branch`) y clona cada repo, en la rama declarada (vacía:
+#       main), en `<destino>/<ruta>`. El token de la
 #       organización va SÓLO en la línea de comando del clon (decisión 14): ningún clon lo guarda en su config, porque
 #       el paso siguiente corre código de los productos (`dotnet restore`).
 #   clone-repos.sh --org <destino> [--team-repos <archivo>]

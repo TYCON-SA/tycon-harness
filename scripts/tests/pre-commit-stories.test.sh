@@ -186,10 +186,11 @@ fi
 rm -rf "$T"
 
 # ── C-07 · …y con su evidencia y su exención declarada, pasa (el espejo) ────────────────────
+# Cada exención lleva su razón escrita (`<campo>_reason`): sin ella el portón frena desde EXEMPT_REASON_FROM.
 T=$(mktemp -d); montar "$T"
 printf '%s' "$STORY_SANA" | sed 's/^status: draft/status: in-progress/' > "$T/repo/specs/story-9.9-sana.md"
 ( cd "$T/repo" && git add specs/story-9.9-sana.md && git -c user.email=b@b -c user.name=b commit -q -m "nace" )
-printf '%s' "$STORY_SANA" | sed 's/^status: draft/status: done\ndod_runtime_exempt: true\nadvisors_exempt: true/' > "$T/repo/specs/story-9.9-sana.md"
+printf '%s' "$STORY_SANA" | sed 's/^status: draft/status: done\ndod_runtime_exempt: true\ndod_runtime_exempt_reason: prueba\nadvisors_exempt: true\nadvisors_exempt_reason: prueba/' > "$T/repo/specs/story-9.9-sana.md"
 # sin la constancia del dueño en el repo (.tycon/exemptions.jsonl), las exenciones agregadas frenan
 ( cd "$T/repo" && git add specs/story-9.9-sana.md )
 RC=$(correr_hook "$T")
