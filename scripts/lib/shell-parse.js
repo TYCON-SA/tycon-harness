@@ -1797,8 +1797,10 @@ function programasPorEntrada(cmd) {
 // `ssh`, un intérprete que no estaba en la lista), así que lo que falta acá frena de más, nunca de menos. Sólo programas sin
 // ninguna opción que corra un texto: `git` (`rebase -x`, `submodule foreach`, un alias con `!`), `gh` (`alias set`), `az` y
 // `sort` (`--compress-program`) quedan afuera a propósito.
+// `rm` borra, pero no corre texto: lo que lo frena es otra regla. Sin él, `rm -f viejo; cat >> informe.md <<'EOF'` con un
+// texto que sólo nombra un comando frenaba como si lo corriera (A488, 3/12)
 const NO_CORREN_TEXTO = new Set(['echo', 'printf', 'cat', 'tee', 'cd', 'pwd', 'ls', 'mkdir', 'touch', 'head', 'tail', 'wc', 'grep',
-  'true', 'false', 'test', '[', 'uniq', 'cut', 'tr', 'date', 'sleep', 'jq', 'diff']);
+  'true', 'false', 'test', '[', 'uniq', 'cut', 'tr', 'date', 'sleep', 'jq', 'diff', 'rm']);
 // lo que separa un comando del siguiente, y lo que abre uno adentro de otro (`$(…)`, comillas invertidas, `<(…)`, `>(…)`)
 const ENTRE_COMANDOS = /\$\(|<\(|>\(|[;&|\n(){}`]/;
 
@@ -1822,6 +1824,9 @@ function ejecutaTexto(cmd, hondo = 0) {
   // lo citado o escapado queda como `"`: una palabra con eso adentro no es un programa escrito tal cual
   let afuera = '';
   for (let i = 0; i < s.length; i++) afuera += f(i) ? s[i] : f.esComentario(i) ? ' ' : '"';
+  // una redirección a un descriptor (`2>&1`, `>&2`, `<&0`, `&>` y `&>>`) no es el `&` que separa comandos: partido ahí,
+  // el `1` de `2>&1` se leía como un programa y todo el comando como que corre texto
+  afuera = afuera.replace(/\d*[<>]&(?:\d+|-)?|&>>?/g, (m) => ' '.repeat(m.length));
   for (const tramo of afuera.split(ENTRE_COMANDOS)) {
     const palabras = tramo.trim().split(/\s+/).filter(Boolean);
     let k = 0;

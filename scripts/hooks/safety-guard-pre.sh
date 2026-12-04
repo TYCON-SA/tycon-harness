@@ -961,7 +961,7 @@ if [[ "$_arm_hit" == "1" ]]; then
   ESC_CARTEL=""
   block "ESC-C1" \
     "El comando asigna una variable con el nombre armado (en otra variable) y corre los guiones del pipeline: el nombre de la variable no se ve, así que el freno no puede saber si es un escape." \
-    "Escribí el nombre de la variable entero: si es un escape, su regla decide y la persona lo aprueba en la ventana de permiso."
+    "Escribí el nombre de la variable entero: si es un escape, su regla decide y la persona lo aprueba en la ventana de permiso. ¿Sólo estaba en un texto que escribís a un archivo (un heredoc a python que edita un .ps1, un -m)? Este freno mira el comando entero: hacé ese cambio con la herramienta de edición, o poné el texto en un archivo aparte."
 fi
 
 # ESC-C3: apagar el lazo de las pruebas o cerrar una ejecución que no terminó lo decide la persona. Con un control en
