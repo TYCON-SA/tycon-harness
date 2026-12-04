@@ -913,6 +913,7 @@ const TEXTOS = {
   'den.chequeosConPuntaje': { es: 'controles con puntaje', en: 'scored controls' },
   'den.cierresConGuia': { es: 'cierres que necesitaban guía', en: 'closes that needed a guide' },
   'den.maquinasQueDeclararon': { es: 'máquinas que lo declararon', en: 'machines that declared it' },
+  'den.maquinasConElFrenoQueDeclararon': { es: 'máquinas con el freno que lo declararon', en: 'machines with the guard that declared it' },
   'den.ejecuciones': { es: 'ejecuciones', en: 'runs' },
   'den.reglasDelCatalogo': { es: 'reglas del catálogo', en: 'catalog rules' },
   'den.reglasConRevisor': { es: 'reglas con revisor', en: 'rules with a reviewer' },
