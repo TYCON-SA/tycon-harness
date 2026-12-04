@@ -214,7 +214,8 @@ function coordinadoraDeLaSesion({ home = os.homedir(), sid, env, arnes }) {
   try {
     const sl = require('../lib/signature-list.js');
     const s = sl.sesiones(home);
-    const confirmada = require('../lib/owner-approvals.js').coordinadoraConfirmada(home, { env, arnes });
+    // sin claves vacías: una `arnes` indefinida pisaría el perfil que el que llama da por omisión
+    const confirmada = require('../lib/owner-approvals.js').coordinadoraConfirmada(home, { ...(env ? { env } : {}), ...(arnes ? { arnes } : {}) });
     const coord = confirmada && sl.vive(s, confirmada) === true ? confirmada : null;
     if (!coord || coord === sid) return null;
     const c = s.mapa.get(coord);
