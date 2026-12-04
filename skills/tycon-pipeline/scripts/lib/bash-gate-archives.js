@@ -8,6 +8,7 @@
  * que la puede llevar adentro sin que se vea.
  */
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
 const NOMBRA_CONSTANCIA = /control-changes|exemptions\.jsonl/i;
@@ -42,4 +43,25 @@ function estaEnOtraCarpeta(nombrado, carpetas, aca) {
   return carpetas.some((b) => b !== aca && fs.existsSync(path.resolve(b, nombrado)));
 }
 
-module.exports = { dejaConstancia, estaEnOtraCarpeta };
+/**
+ * La carpeta que nombra `palabra` cuando es una variable que el comando llena una sola vez con `$(mktemp -d …)`: una
+ * carpeta nueva y vacía, en la carpeta temporal del sistema o en la de la plantilla absoluta (`mktemp -d
+ * /tmp/x.XXXXXX`). null si no es esa forma: otra asignación de la misma variable, una plantilla relativa, `-p` u otra
+ * opción, o algo más dentro del `$(…)`. Lo que se extrae ahí cae en esa carpeta, que no es un repo.
+ */
+function carpetaDeMktemp(cmd, palabra) {
+  const v = /^(["']?)\$\{?([A-Za-z_]\w*)\}?\1$/.exec(String(palabra || ''));
+  if (!v) return null;
+  const nombre = v[2];
+  const texto = String(cmd || '');
+  const asignaciones = [...texto.matchAll(new RegExp(`(?:^|[\\s;&|(])(?:export\\s+|local\\s+)?${nombre}=`, 'g'))];
+  if (asignaciones.length !== 1) return null;
+  if (new RegExp(`\\bread\\b[^\\n;&|]*\\b${nombre}\\b|\\bfor\\s+${nombre}\\b`).test(texto)) return null;
+  const m = new RegExp(`(?:^|[\\s;&|(])(?:export\\s+|local\\s+)?${nombre}=(["']?)\\$\\(\\s*mktemp\\s+-d(?:\\s+(/[\\w./-]*X{3,}))?\\s*\\)\\1(?=$|[\\s;&|)])`).exec(texto);
+  if (!m) return null;
+  const plantilla = m[2];
+  const carpeta = plantilla ? path.dirname(plantilla) : os.tmpdir();
+  return path.join(carpeta, `${plantilla ? path.basename(plantilla).replace(/X+$/, '') : 'tmp.'}mktemp`);
+}
+
+module.exports = { dejaConstancia, estaEnOtraCarpeta, carpetaDeMktemp };

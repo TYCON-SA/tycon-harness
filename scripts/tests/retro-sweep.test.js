@@ -188,7 +188,7 @@ test('T21 Barrido_FotoDeLasPendientes: deja retros-<hoy>.json con lo que falta, 
   assert.deepStrictEqual(p.pendientes, [{ repo: 'juguete', merge: shas[0], dias: 8 }, { repo: 'juguete', merge: shas[1], dias: 7 }],
     'cada merge sin retro: su repo, su merge y los días desde que entró');
   // la foto nombra el sha completo y no cubre nada: la noche siguiente lo vuelve a intentar
-  r = sweep(['--repo', `juguete=${dir}`, '--out', out, '--since', '2026-10-05', '--report', rep], { TYCON_RETRO_SWEEP_HEARTBEAT: broken });
+  sweep(['--repo', `juguete=${dir}`, '--out', out, '--since', '2026-10-05', '--report', rep], { TYCON_RETRO_SWEEP_HEARTBEAT: broken });
   assert.strictEqual(report(rep).repos[0].faltan.length, 2, 'la foto no cuenta como la retro de un merge');
   // con todo cubierto, la lista queda vacía y medida
   r = sweep(['--repo', `juguete=${dir}`, '--out', out, '--since', '2026-10-05', '--report', rep]);

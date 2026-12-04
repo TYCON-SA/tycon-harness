@@ -1405,6 +1405,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-412, T-416, T-417: un texto que sólo nombra `sed -i` o `perl -pi` (un mensaje, un patrón de grep con `\\|`), la plantilla y los ejemplos de prueba, un `tar` a una carpeta de `mktemp -d` y un guion grande que nombra una historia sólo en un comentario no frenan; lo que escribe una historia o una constancia sigue frenando.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/bash-write-misread-text.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "fila A244: un `sed -n \"${n}p\"` con el número de línea en una variable sólo lee, y un `sed -i` con una variable en el reemplazo escribe sólo lo que nombra; sobre una historia sigue frenando.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/bash-write-sed-variable.test.js",
@@ -2170,6 +2176,12 @@
       "__nota": "las revisiones automáticas: la marca del dueño ausente, quién la pone, qué la borra (también con el aviso apagado) y su registro.",
       "raiz": "arnes",
       "ruta": "tests/owner-away.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la ausencia del dueño entre máquinas: owner-next avisa con una línea sin comando ni pregunta, y un encargo no declara la ausencia (T-445 C, T-453 paso 3).",
+      "raiz": "arnes",
+      "ruta": "tests/owner-away-between-machines.test.js",
       "requiere": []
     },
     {
@@ -3113,6 +3125,16 @@
     {
       "raiz": "arnes",
       "ruta": "tests/background-question-guard.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/no-terminal-offer.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/requests-go-to-relay.test.js",
       "requiere": []
     },
     {
@@ -4107,7 +4129,7 @@
       "requiere": []
     },
     {
-      "__nota": "la regla constancia-sin-cuadro del portón de CI (scripts/ci/tycon-ci-gate.js con scripts/lib/signed-record-approval.js): cada constancia nueva que firma una persona trae el cuadro del dueño, con su firma, su vía, su huella y una aprobación que no está en el historial de la base; el modo aviso o freno fijo en el código; la base ilegible y el clon superficial; las guías. Repos de juguete, casa temporal, sin red.",
+      "__nota": "la regla constancia-sin-cuadro del portón de CI (scripts/ci/tycon-ci-gate.js con scripts/lib/signed-record-approval.js): cada constancia nueva que firma una persona trae el cuadro del dueño, con su firma, su vía, su huella y una aprobación que no está en el historial de la base; el modo aviso o freno fijo en el código; la base ilegible y el clon superficial; las guías; el merge cerrado a mano (lo que trae MERGE_HEAD no es nuevo), la firma de nuevo que reescribe una constancia sin cuadro (run-base-controls.sh approve con una ventana de prueba) y la pasada de la revisión que ninguna constancia tapa (--only-signed-records). Repos de juguete, casa temporal, sin red.",
       "raiz": "arnes",
       "ruta": "tests/signed-record-approval-ci.test.js",
       "requiere": []

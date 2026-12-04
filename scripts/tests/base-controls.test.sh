@@ -1207,7 +1207,7 @@ firma_delegada '[{"path":"scripts/ci/toy-rules.json","blob":"0000000000000000000
 TYCON_FROM_FORK=true run "${R}" "${T}/ta429-delegada.out"
 is "A429 una delegada nueva en una copia ajena que no afloja nada: rojo" "1" "${RC}"
 has "A429 …con el motivo de la copia ajena" "${T}/ta429-delegada.out" "${AJENA}"
-NUEVA='una aprobación por delegación nueva ya no vale: el dueño la firma en la ventana o en su terminal'
+NUEVA='una aprobación por delegación nueva ya no vale: el dueño la firma con su click en la ventana o en el cuadro'
 # T36 BaseControls_DelegacionNueva_Rojo @story-8.139 @ac-36
 R="${T}/t53"; carpeta_base "${R}"; H="$(hash_de "${ENTRIES}")"
 lab_git -C "${R}" checkout -q -b t53-completa; mkdir -p "${R}/${CARPETA}"; firma_delegada "${ENTRIES}" "" > "${R}/${CARPETA}${H}.json"; commit "${R}" "firma delegada"
@@ -1577,10 +1577,22 @@ is "CatchingUpMainWithoutSignedChange: la revisión da verde" "0" "${RC}"
 # sin la huella de esta máquina (firmada en otra, fila 64) el chequeo deja firmar de nuevo, para anotarla
 ( cd "${R}" && TYCON_SIGN_PRECHECK=1 bash "${SCRIPT}" approve --root "${R}" --base main --out "${CARPETA}" --entries "${E1}" < /dev/null ) > "${T}/ya-approve-sin-huella.out" 2>&1; RC=$?
 is "ApproveStillSkipsWindowForSigned: sin la huella de esta máquina, el chequeo previo deja firmar" "0" "${RC}"
-# con la huella anotada, como siempre
+# con la huella anotada: la firma del pedido sin el cuadro del dueño se deja firmar de nuevo, para reescribirla con él
 SD="$(node -e 'process.stdout.write(require(process.argv[1]).stateDir(process.argv[2]))' "${ROOT}/scripts/setup/harness/tycon-home.js" "${HOME}")"
-node -e 'const [lib, sd, repo, rel, f] = process.argv.slice(1); require(lib).anotar({ stateDir: sd, repo, archivo: rel, texto: require("fs").readFileSync(f, "utf8") })' \
-  "${ROOT}/skills/tycon-pipeline/scripts/lib/control-change-prints.js" "${SD}" "${R}" "${CARPETA}${H1}.json" "${R}/${CARPETA}${H1}.json"
+anotar_huella() {
+  node -e 'const [lib, sd, repo, rel, f] = process.argv.slice(1); require(lib).anotar({ stateDir: sd, repo, archivo: rel, texto: require("fs").readFileSync(f, "utf8") })' \
+    "${ROOT}/skills/tycon-pipeline/scripts/lib/control-change-prints.js" "${SD}" "${R}" "${CARPETA}${H1}.json" "${R}/${CARPETA}${H1}.json"
+}
+anotar_huella
+( cd "${R}" && TYCON_SIGN_PRECHECK=1 bash "${SCRIPT}" approve --root "${R}" --base main --out "${CARPETA}" --entries "${E1}" < /dev/null ) > "${T}/ya-approve-sin-cuadro.out" 2>&1; RC=$?
+is "ApproveStillSkipsWindowForSigned: sin el cuadro del dueño, el chequeo previo deja firmar para reescribirla" "0" "${RC}"
+has "ApproveStillSkipsWindowForSigned: …y lo dice el chequeo" "${T}/ya-approve-sin-cuadro.out" "tycon-sign-precheck: ok"
+# con el cuadro del dueño y la huella anotada, como siempre: se niega
+node -e 'const [lib, f] = process.argv.slice(1); const s = require(lib); const fs = require("fs"); const l = JSON.parse(fs.readFileSync(f, "utf8"));
+  const a = s.aprobacionDe({ codigo: 0, via: "click", registro: { aprobacion: require("crypto").createHash("sha256").update("click-de-prueba").digest("hex"), aprobada_en: "s", ts: "2026-10-17T00:00:00.000Z" } }, "control-change");
+  fs.writeFileSync(f, JSON.stringify(s.conCuadro(l, a)) + "\n");' "${ROOT}/scripts/lib/signed-record-approval.js" "${R}/${CARPETA}${H1}.json"
+commit "${R}" "la firma del dueño con su cuadro"
+anotar_huella
 ( cd "${R}" && TYCON_SIGN_PRECHECK=1 bash "${SCRIPT}" approve --root "${R}" --base main --out "${CARPETA}" --entries "${E1}" < /dev/null ) > "${T}/ya-approve.out" 2>&1; RC=$?
 is "ApproveStillSkipsWindowForSigned: el chequeo previo se niega" "1" "${RC}"
 has "ApproveStillSkipsWindowForSigned: …porque ya trae esta firma" "${T}/ya-approve.out" "ya trae esta misma firma: no hace falta firmar de nuevo"
@@ -1611,7 +1623,7 @@ SELF_Q="'${SCRIPT//\'/\'\\\'\'}'"
 # T1 BaseControls_Pending_PrintsAbsoluteScriptPath @story-8.237 @ac-1
 ( cd "${T}" && bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido ) > "${T}/ruta-pending.out" 2>&1
 has "T1 Pending_PrintsAbsoluteScriptPath: el comando de la sesión lleva la ruta completa" "${T}/ruta-pending.out" "la firma, desde la sesión (el dueño la aprueba en la ventana de permiso, o, donde la ventana no llega, con su click en el cuadro de opciones o su «aprobado»): bash ${SELF_Q} approve --root"
-has "T1 …y el de la terminal también" "${T}/ruta-pending.out" "o, si prefiere, en su terminal: bash ${SELF_Q} approve --root"
+lacks "T1 …y no le da la terminal a la sesión (T-453)" "${T}/ruta-pending.out" "en su terminal"
 lacks "T1 …ninguno con la ruta relativa" "${T}/ruta-pending.out" "bash scripts/ci/run-base-controls.sh approve"
 
 # T2 BaseControls_PrintedCommand_RunsFromAnotherFolder @story-8.237 @ac-2: el guion en una carpeta con espacio y apóstrofo,
@@ -1633,6 +1645,7 @@ lacks "T2 …nunca «no such file»" "${T}/obrien-classify.out" "No such file"
 ENTRIES="$(sed -n "s/^la firma, desde la sesión.* --entries '\(.*\)'\$/\1/p" "${T}/ruta-pending.out" | head -n 1)"
 ( cd "${T}" && bash "${SCRIPT}" approve --root "${R}" --base main --out .tycon/control-changes.jsonl --entries "${ENTRIES}" < /dev/null ) > "${T}/ruta-approve.out" 2>&1; RC=$?
 is "T3 ApproveWithoutApproval_TerminalCommandIsAbsolute: sin el «Sí» no firma (exit)" "1" "${RC}"
+# fuera de la herramienta (la CI, una terminal) la terminal es la vía: el motivo la trae entera (T-453)
 has "T3 …y el motivo trae el comando de la terminal entero" "${T}/ruta-approve.out" "bash ${SELF_Q} approve --root '${R}' --base 'main' --out '.tycon/control-changes.jsonl' --entries '${ENTRIES}' --terminal"
 lacks "T3 …no el texto fijo del catálogo" "${T}/ruta-approve.out" "O en tu terminal: run-base-controls.sh approve --terminal"
 

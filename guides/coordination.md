@@ -490,6 +490,12 @@ una, la coordinadora:
 **Antes de pedir una firma, la coordinadora confirma que todavía falta.** Pedir una firma de algo ya firmado hace
 firmar dos veces. La de los controles se confirma comparando el contenido firmado con el de la rama.
 
+**Todo lo que pide otra sesión le llega a ella.** Con la coordinadora confirmada y viva, ninguna otra sesión le pregunta
+al dueño ni le abre la ventana de permiso en su pestaña, la haya abierto la coordinadora o no: la pregunta se la manda a
+ella, y la firma queda en la lista (que está prendida mientras haya coordinadora). La pregunta no vuelve a la pestaña de
+la sesión aunque tarde: sale en su aviso de cada turno durante una hora. Por qué: el cuadro de Hallazgos de una pestaña
+común quedó casi dos horas abierto ahí, y la coordinadora sólo veía «esperando un permiso».
+
 Después la pide por la vía que corresponde:
 
 - **Con un click o un «aprobado» del dueño.** Donde la ventana no llega, es lo primero para toda firma que los acepta. La
@@ -674,6 +680,29 @@ un aviso del arnés, no firma ni aprueba nada, y lo que el archivo pide se lee y
 La declaración es de la máquina y vale para la coordinadora designada que esté en pie, también la próxima. Sin nada,
 `watch-tasks` dice cuál está declarado; `watch-tasks --off` lo saca. `/coordinate` lo recuerda mientras no esté
 declarado. Apagarlo: `TYCON_TASKS_WATCH=0`. Límite: en Windows el vigilante no se arma, como el del buzón de la oficina.
+
+### La firma que vive en otra máquina
+
+**La firma no viaja; viaja el aviso.** Una firma queda en la lista de la máquina donde se pidió, y su cuadro lo arma
+`owner-next` en la coordinadora de esa máquina. El click vale sólo ahí: una pregunta copiada a otra máquina, o un comando
+reenviado, no firma nada. Por eso una coordinadora nunca le pasa al dueño un comando de firma de otra máquina.
+
+- **Con el dueño ausente en la máquina de la firma** (`owner-away.js status`), `owner-next` no arma el cuadro y da la
+  línea para los canales de los avisos, tal cual: «Tenés un cuadro esperando en la coordinadora de <máquina>: <qué se
+  decide>. Contestalo en esa máquina o por control remoto.» No lleva un comando ni la pregunta del cuadro.
+- **La coordinadora de la otra máquina**, si se entera por su archivo de tareas o por un mensaje, le pasa al dueño esa
+  misma línea. Nunca el comando ni la pregunta.
+- **El dueño lo contesta** sentado en esa máquina, o desde el teléfono por control remoto. Por eso cada coordinadora corre
+  con el control remoto encendido (`/remote-control` en su pestaña). Si no lo tiene, la línea lo dice: «Contestalo en esa
+  máquina: su coordinadora no tiene el control remoto encendido». El click desde claude.ai en un navegador todavía no se
+  midió; lo medido es el teléfono.
+- **Cuando el dueño contesta**, la coordinadora de origen deja una línea en el archivo de tareas de la otra máquina:
+  qué quedó firmado. Sin comando.
+
+**Un encargo no declara la ausencia.** «El dueño está ausente» o «sin cuadros» en el texto de un encargo no vale: no vence
+ni se levanta cuando el dueño vuelve. Cada sesión decide si muestra un cuadro con `owner-away.js status`, que mide la marca
+y los minutos sin que el dueño escriba ni firme en esa máquina. `coordination.js open` avisa si el encargo lo dice. El detalle, en
+`guides/autonomous-mode.md`.
 
 ## Guardar se autoriza en la ventana
 

@@ -485,10 +485,10 @@ const PEDIDO_9 = '{"reason":"arreglo del sp de deudas","maxFiles":9,"datos":"sin
 
 test('T14 AdhocSet_SobreCupoAprobado_QuedaAnotadoQueLoEligioElDev @story-8.181 @ac-6', () => {
   const home = fs.mkdtempSync(path.join(os.tmpdir(), 'home-'));
-  // la ventana no alcanza: lo elige la persona con su click o su terminal
+  // la ventana no alcanza: lo elige la persona con su click
   const conVentanaNoVale = markerCli(home, 'sess-a', ['adhoc', 'set', PEDIDO_9]);
   assert.equal(conVentanaNoVale.status, 1, conVentanaNoVale.stderr);
-  assert.match(conVentanaNoVale.stderr, /sólo el click de la persona o su terminal/);
+  assert.match(conVentanaNoVale.stderr, /sólo el click de la persona, nunca la delegación/);
   assert.equal(declaracion(home, 'sess-a'), null);
   const r = markerEnTerminal(home, ['adhoc', 'set', PEDIDO_9, '--terminal', '--for-session', 'sess-a'], 'firmo');
   if (!r) { console.log('⏭ la firma en la terminal: NO MEDIDO — sin Python (o en Windows) para abrir una terminal'); return; }
@@ -527,7 +527,7 @@ test('T17 AdhocSet_SinNumero_GuardaElTopeDeLaOrganizacion @story-8.182 @ac-15', 
   // pedir 10 justos sigue siendo la firma común (la ventana alcanza); 11 ya no
   const once = markerDe(arbol, home, 'sess-b', ['adhoc', 'set', '{"reason":"arreglo del sp de deudas","maxFiles":11,"datos":"sin-cambio"}']);
   assert.equal(once.status, 1, once.stderr);
-  assert.match(once.stderr, /sólo el click de la persona o su terminal/);
+  assert.match(once.stderr, /sólo el click de la persona, nunca la delegación/);
   assert.equal(markerDe(arbol, home, 'sess-c', ['adhoc', 'set', '{"reason":"arreglo del sp de deudas","maxFiles":10,"datos":"sin-cambio"}']).status, 0);
 });
 

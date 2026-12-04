@@ -599,3 +599,38 @@ test('59 Detector_SkippingRuns_SameMatchesAsExecLoop — saltar tiradas da lo mi
   }
   assert.deepStrictEqual(saltando(reglas[1], 'ab'), [[0, 'ab'], [2, '']], 'la vacía del final del texto también sale');
 });
+
+// 🔴 Falla con: una sigla de la lista aparece por azar adentro de una imagen o una fuente incrustada (`data:…;base64,`)
+// y el freno frena una página que no nombra a nadie (T-410: la charla y el mapa del arnés, con sus fotos y su fuente).
+test('61 Detector_InsideAnEmbeddedFile_IsNotAName — una sigla corta adentro de un archivo en base64 no es un hallazgo; lo demás sí', () => {
+  const det = require(DETECTOR);
+  const cfg = det.cargarConfig('lista.json', JSON.stringify({
+    terminos: [
+      { patron: 'SOL', categoria: 'cliente', palabra: true, mayusculas: true },
+      { patron: 'ZORB', categoria: 'cliente', palabra: true, mayusculas: true },
+      { patron: 'Globexcorp', categoria: 'cliente' },
+      { patron: 'Acme', categoria: 'cliente', palabra: true },
+    ],
+    patrones: [{ nombre: 'prefijo-de-ejemplo', categoria: 'cliente', mayusculas: true, regex: '(?<![A-Z0-9])QXZ(?=[A-Z][a-z])' }],
+  }));
+  const hits = (line) => det.reviewText(cfg, line, 'a.html').hallazgos.length;
+  const tira = 'h77ulI+RfQJSYvUuAEKCgdiDWs5SCHolB4HWdohuzKXErnM3lByQ9Dq'.repeat(5);   // 275 caracteres
+  const corta = 'h77ulI+RfQJSYvUuAEKCgdiDWs5SCHolB4HWdohuzKXErnM3lByQ9Dq';           // 55 caracteres
+  // adentro de una imagen o una fuente: la sigla corta aparece por azar
+  assert.strictEqual(hits(`<img src="data:image/jpeg;base64,${tira}QXZDqEoqUSeX6T9AMg6VIUbq2Sxc07N5bgI${tira}">`), 0, 'el patrón adentro de una imagen');
+  assert.strictEqual(hits(`src:url(data:font/woff2;base64,${tira}+SOL/${tira})`), 0, 'el término adentro de una fuente');
+  // afuera del archivo incrustado, lo de siempre
+  assert.strictEqual(hits('la tabla QXZAcciones del cliente'), 1, 'el patrón en el texto');
+  assert.strictEqual(hits('el cliente SOL pidió el informe'), 1, 'el término en el texto');
+  // una tira de menos de 200 caracteres no es un archivo incrustado, aunque venga detrás de base64,
+  assert.strictEqual(hits(`data:image/png;base64,${corta}+SOL/${corta}`), 1, 'el umbral de 200');
+  // sin `base64,` justo antes no es un archivo incrustado: una variable, una ruta, un token largo
+  assert.strictEqual(hits(`ZORB=${tira}`), 1, 'una variable con un valor largo');
+  assert.strictEqual(hits(`https://cdn.example.org/Acme/${tira}`), 1, 'el nombre en una ruta antes de un token');
+  assert.strictEqual(hits(`x: ${tira}/ZORB`), 1, 'el nombre al final de una tira');
+  assert.strictEqual(hits(`token = ${tira}+SOL/${tira}`), 1, 'una tira larga que no es un archivo');
+  // el `=` es sólo el relleno del final: lo que sigue ya está afuera
+  assert.strictEqual(hits(`data:image/png;base64,${tira}==ZORB`), 1, 'después del relleno');
+  // un nombre largo no aparece por azar: adentro de la tira también es un hallazgo
+  assert.strictEqual(hits(`data:image/png;base64,${tira}Globexcorp${tira}`), 1, 'un nombre de 10 letras entero adentro');
+});

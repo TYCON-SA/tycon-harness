@@ -39,6 +39,7 @@
           "integrations/**",
           "mods/**",
           "examples/**",
+          "docs/**",
           "pipelines/operations/**",
           "guides/**",
           "scripts/**"

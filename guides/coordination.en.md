@@ -495,6 +495,12 @@ the coordinator:
 already signed makes the owner sign twice. The control signature is confirmed by comparing the signed content with the
 branch's.
 
+**Everything another session asks reaches her.** With the coordinator confirmed and alive, no other session asks the
+owner or opens the permission window in its own tab, whether she opened it or not: the question is sent to her, and the
+signature goes to the list (which is on while there is a coordinator). The question does not go back to the session's
+tab however long it takes: it shows in her notice on each turn for an hour. Why: a common tab's Findings box sat open
+there for almost two hours, and the coordinator only saw «waiting for a permission».
+
 Then she asks for it through the path that applies:
 
 - **With the owner's click or «aprobado».** Where the window does not reach, this comes first for every signature that
@@ -687,6 +693,29 @@ The declaration belongs to the machine and holds for whichever coordinator is de
 argument, `watch-tasks` says which one is declared; `watch-tasks --off` removes it. `/coordinate` reminds her while it is
 not declared. To turn it off: `TYCON_TASKS_WATCH=0`. Limit: on Windows the watcher is not armed, like the office mailbox
 one.
+
+### A signature that lives on another machine
+
+**The signature does not travel; the notice does.** A signature stays in the list of the machine where it was asked for,
+and its box is built by `owner-next` in that machine's coordinator. The click counts only there: a question copied to
+another machine, or a forwarded command, signs nothing. So a coordinator never hands the owner a signing command from
+another machine.
+
+- **With the owner away on the signature's machine** (`owner-away.js status`), `owner-next` does not build the box and
+  gives the line for the notice channels, as is: "Tenés un cuadro esperando en la coordinadora de <machine>: <what is
+  decided>. Contestalo en esa máquina o por control remoto." It carries no command and not the box's question.
+- **The coordinator on the other machine**, if it learns of it through its task file or a message, hands the owner that
+  same line. Never the command or the question.
+- **The owner answers it** sitting at that machine, or from the phone by remote control. That is why each coordinator runs
+  with remote control on (`/remote-control` in its tab). If it is off, the line says so. The click from claude.ai in a
+  browser has not been measured yet; what was measured is the phone.
+- **When the owner answers**, the origin coordinator leaves a line in the other machine's task file: what was signed.
+  No command.
+
+**A task does not declare absence.** "The owner is away" or "no boxes" in a task's text does not count: it does not
+expire and is not lifted when the owner comes back. Each session decides whether to show a box with `owner-away.js
+status`, which measures the mark and the minutes since the owner last typed or signed on that machine. `coordination.js open` warns
+when the task says so. The detail is in `guides/autonomous-mode.en.md`.
 
 ## Saving is authorized in the permission window
 

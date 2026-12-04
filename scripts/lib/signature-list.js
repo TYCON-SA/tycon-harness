@@ -113,17 +113,25 @@ function sacarSiVencio(lock) {
 
 /**
  * La llave `approvals.signature_list`: `{ encendida, problema }`. Lo que no se puede leer cuenta como apagada, y `problema`
- * lo dice: apagada porque sí no es lo mismo que renglones anotados que nadie cuenta porque no se pudo leer.
+ * lo dice: apagada porque sí no es lo mismo que renglones anotados que nadie cuenta porque no se pudo leer. Con una
+ * coordinadora confirmada y viva en la máquina, la lista está prendida aunque el perfil diga otra cosa (T-453): es el
+ * camino por el que lo que pide una sesión le llega a la coordinadora como cuadro, en lugar de quedar en su pestaña.
  */
 function llave({ casa, arnes, env = process.env } = {}) {
+  let apagada;
   try {
     const cfg = require('./tycon-config.js').cargar({ home: casa, env, ...(arnes ? { arnes } : {}) });
     // prendida desde una capa, lo que se rompió en otra no cambia nada. Apagada, puede ser el valor por defecto de una
     // capa que no se pudo leer: eso se dice
     if (cfg.valores.approvals.signature_list === 'on') return { encendida: true, problema: null };
     const e = (cfg.errores || []).find((x) => !x.clave || /^approvals(\.signature_list)?$/.test(String(x.clave)));
-    return { encendida: false, problema: e ? `${e.clave || e.archivo}: ${e.motivo}` : null };
-  } catch (e) { return { encendida: false, problema: e.message }; }
+    apagada = { encendida: false, problema: e ? `${e.clave || e.archivo}: ${e.motivo}` : null };
+  } catch (e) { apagada = { encendida: false, problema: e.message }; }
+  try {
+    const c = oa().coordinadoraConfirmada(casa, { env, ...(arnes ? { arnes } : {}) });
+    if (c && vive(sesiones(casa), c) === true) return { encendida: true, problema: null, porCoordinadora: true };
+  } catch (_) { /* sin poder saberlo, lo que dijo el perfil */ }
+  return apagada;
 }
 const encendida = (o) => llave(o).encendida;
 
@@ -334,11 +342,12 @@ function anotarPermiso({ casa, herramienta, pedido, carpeta, sesion, pid, ahora 
  * renglón anotado o abierto, en una sesión de fondo que no es la coordinadora y con coordinadora confirmada y viva. Con la
  * llave apagada, nada. Si tira, el freno sigue con su texto de hoy.
  */
-function alNegar({ casa, deFondo, sesion, arnes, env, ...pedido }) {
+// con la coordinadora viva, el pedido de cualquier otra sesión se lo pasa ella, sea de fondo o no (T-463): la sesión no
+// muestra el cuadro en su pestaña. `deFondo` queda en la firma para los que lo pasan
+function alNegar({ casa, deFondo: _deFondo, sesion, arnes, env, ...pedido }) {
   if (!encendida({ casa, arnes, env })) return false;
   const s = sesiones(casa);
   anotarFirma({ casa, sesion, s, ...pedido });
-  if (!deFondo) return false;
   const c = coordinadoraViva(casa, s);
   return Boolean(c) && c !== sesion;
 }
@@ -576,7 +585,7 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
     }
     if (delDesvio) nota = nota ? `${delDesvio} ${nota}` : delDesvio;
     // el detalle y el aviso del tope van aparte de la pregunta: quien muestra el cuadro los da si la persona los pide
-    return sale({ tipo, id: f.id, destino: f.destino, nombre: nombreDe(f.destino), rotulo: rotulo('Firma', firmas.indexOf(f) + 1, firmas.length), pregunta: cuadro.pregunta, sello: cuadro.sello, opciones: cuadro.opciones, aviso, nota,
+    return sale({ tipo, id: f.id, firma: f.firma, destino: f.destino, nombre: nombreDe(f.destino), rotulo: rotulo('Firma', firmas.indexOf(f) + 1, firmas.length), pregunta: cuadro.pregunta, sello: cuadro.sello, opciones: cuadro.opciones, aviso, nota,
       detalle: cuadro.detalle || [], pasaElTope: !!cuadro.pasaElTope, largo: cuadro.largo, tope: cuadro.tope });
   }
   if (saltados.length) return sale({ tipo: 'nada', texto: textoDeSaltados(saltados) });
