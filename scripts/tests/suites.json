@@ -4215,6 +4215,12 @@
       "requiere": []
     },
     {
+      "__nota": "Idea 2.4 de la revisión F22: dos trabajos vivos de esta máquina que declaran el mismo archivo (los de su historia o la lista de su arreglo rápido) dan un renglón de aviso en /wip, en el aviso de cada turno de la coordinadora (una vez por cambio) y en coordination.js status. No frena ni ordena. Máquinas de juguete; Windows sin mayúsculas ni barras.",
+      "raiz": "arnes",
+      "ruta": "tests/shared-files.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "A489: con la 7 puesta, el arnés aparta lo del instalador viejo de BMAD 6 en la casa (scripts/setup/harness/bmad6-set-aside.js): ~/_bmad y las carpetas bmad* reales de ~/.claude/skills, contra su manifiesto de hashes; copia completa verificada, vuelta atrás escrita, original movido. Lo cambiado no se aparta y se avisa una vez por día. Casas de juguete.",
       "raiz": "arnes",
       "ruta": "tests/bmad6-set-aside.test.js",
