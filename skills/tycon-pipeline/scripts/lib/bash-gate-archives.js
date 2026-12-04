@@ -16,7 +16,7 @@ const NOMBRA_CONSTANCIA = /control-changes|exemptions\.jsonl/i;
 const COPIA_DESPUES = /(?:^|[;&|({]|\b(?:then|do|else|sudo|command|exec|xargs|env|nohup|time))\s*(?:\S*\/)?(?:cp|mv|rsync|ditto|install|ln|tar|bsdtar|cpio|pax|unzip)\s/;
 
 /**
- * ¿Lo listado deja una constancia donde la lee un repo? Cada archivo cae donde dice su ruta (`repoX/.github/…`
+ * ¿Lo listado deja una constancia donde la lee un repo? Cada archivo cae donde dice su ruta (`repoX/<carpeta de constancias>/…`
  * descomprimido en la carpeta de arriba del repo cae en el repo): se mira ESE lugar, no sólo la carpeta de destino.
  * @param {string[]} lista lo que trae el archivo
  * @param {string[]} destinos las carpetas donde se descomprime, absolutas
