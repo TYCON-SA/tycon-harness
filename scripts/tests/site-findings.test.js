@@ -1789,14 +1789,18 @@ test('F21-4 Historial_ArregloResuelto_DiceSuTareaYQueSeResolvio', { timeout: 600
   const RESUELTA = { ...CYCLE.nuevaFicha({ fuente: 'ejecuciones', causa: 'RR-ESCAPE:GIT_NO_VERIFY', nombre: 'commit sin controles', hoy: '2026-10-20' }),
     veredicto: 'arreglo', pedido: 5596, estado: 'resuelta', resuelta_el: '2026-10-25' };
   const VIG_RES = 'id: vig-res\nfuente: vigilante\ncausa: acme:500\nfecha: 2026-10-18\nproducto: acme\nregla: deriva\nveredicto: util\nresuelta_el: 2026-10-21\npedido: null\npedido_motivo: "plataforma-caida"\n';
+  // una tarea cuyo enlace no termina en un número (otra plataforma) sigue siendo una tarea
+  const VIG_ENL = VIG_RES.replace('id: vig-res', 'id: vig-enl').replace('pedido: null\npedido_motivo: "plataforma-caida"\n', 'pedido: https://tablero.example.com/tarjeta/abc\n');
   fs.writeFileSync(path.join(datos, 'mantenimiento-decididas.json'), JSON.stringify({
-    [`ejecuciones/${RESUELTA.id}`]: anotada('2026-10-17'), 'vigilante/vig-res': anotada('2026-10-18') }));
-  const extra = { [`inbox/runs-review/archived/${RESUELTA.id}.yaml`]: CYCLE.serializar(RESUELTA), 'inbox/watcher/archived/vig-res.yaml': VIG_RES };
+    [`ejecuciones/${RESUELTA.id}`]: anotada('2026-10-17'), 'vigilante/vig-res': anotada('2026-10-18'), 'vigilante/vig-enl': anotada('2026-10-18') }));
+  const extra = { [`inbox/runs-review/archived/${RESUELTA.id}.yaml`]: CYCLE.serializar(RESUELTA), 'inbox/watcher/archived/vig-res.yaml': VIG_RES,
+    'inbox/watcher/archived/vig-enl.yaml': VIG_ENL };
   const filaDe = (p, k) => (new RegExp(`<li data-ficha="${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}">[^\\n]*?</li>`).exec(p) || [''])[0];
   await conSitio({ dataDir: datos, extra }, async ({ h, lead, lista }) => {
     const est = Object.fromEntries((await lista()).json.decididas.map((x) => [x.id, x]));
     assert.deepStrictEqual([est[RESUELTA.id].tarea, est[RESUELTA.id].resuelta_el], ['5596', '2026-10-25'], JSON.stringify(est[RESUELTA.id]));
     assert.deepStrictEqual([est['vig-res'].tarea, est['vig-res'].resuelta_el, est['vig-res'].sin_tarea], [null, '2026-10-21', true]);
+    assert.deepStrictEqual([est['vig-enl'].resuelta_el, est['vig-enl'].sin_tarea], ['2026-10-21', false], JSON.stringify(est['vig-enl']));
     const p = (await h.pedir('/mantenimiento', { cookie: lead })).texto;
     assert.match(filaDe(p, `ejecuciones/${RESUELTA.id}`), /decidida el 17\/10 · tarea 5596 · resuelta el 25\/10<\/span>/);
     assert.match(filaDe(p, 'vigilante/vig-res'), /decidida el 18\/10 · nunca tuvo tarea · resuelta el 21\/10<\/span>/);

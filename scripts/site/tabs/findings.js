@@ -376,7 +376,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       try { v = SOURCES.comoFicha(fuente, fs.readFileSync(r, 'utf8')); } catch { continue; }
       if (!v || v.id !== id || !(v.estado === 'resuelta' || v.resuelto)) continue;
       const numero = v.pedido ? (v.pedido.enlace ? (/(\d{1,12})\/?$/.exec(v.pedido.enlace) || [])[1] || null : v.pedido.id) : null;
-      return { tarea: numero ? String(numero) : null, resuelta_el: DIA.test(String(v.resuelto || '')) ? v.resuelto : null, nombre: tituloDe(v, LANG.POR_DEFECTO) };
+      return { tarea: numero ? String(numero) : null, conPedido: !!v.pedido, resuelta_el: DIA.test(String(v.resuelto || '')) ? v.resuelto : null, nombre: tituloDe(v, LANG.POR_DEFECTO) };
     }
     return null;
   }
@@ -884,7 +884,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       const res = estado === 'aplicada' && !tarea && x.accion === 'arreglar' && typeof foto.resuelta === 'function' ? foto.resuelta(fuente, x.clave.slice(i + 1)) : null;
       const fila = { fuente, id: x.clave.slice(i + 1), nombre: pendientes.get(x.clave) || guardado || (res && res.nombre) || x.clave.slice(i + 1), accion: x.accion,
         quien: alias(x.quien), el: x.el || null, donde: x.donde || null, estado, vista_el: vista, tarea: res ? res.tarea : tarea };
-      return res ? { ...fila, resuelta_el: res.resuelta_el, sin_tarea: !res.tarea } : fila;
+      return res ? { ...fila, resuelta_el: res.resuelta_el, sin_tarea: !res.tarea && !res.conPedido } : fila;
     });
   }
 
