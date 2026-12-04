@@ -106,6 +106,28 @@ test('T3 HistoriaPorConsola_LecturasYEdicionesQueNombranSuArchivo_Pasan', () => 
   } finally { fs.rmSync(l.base, { recursive: true, force: true }); }
 });
 
+// ── T-416: una constancia no se escribe a mano ──────────────────────────────────────────────────────────────────────
+
+// 🔴 Falla con el freno de antes: copiar un repo entero a un laboratorio en la carpeta temporal (`cp -R repo mut` en
+// /private/tmp, la revisión de Fable de la A9) frenaba porque la copia trae sus constancias. El dueño decidió el 4/12
+// eximir las carpetas temporales fuera de todo repo (cambia la A358, que eximía sólo la Papelera). Adentro de un repo,
+// o con un destino armado que no se puede leer tal cual, sigue frenando.
+test('T5 Constancias_CopiaDeUnRepoAUnLaboratorio_PasaYAdentroFrena', () => {
+  const l = lugar();
+  try {
+    const fuente = path.join(l.lab, 'repo');
+    fs.mkdirSync(path.join(fuente, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(fuente, '.github', 'control-changes'), { recursive: true });
+    fs.writeFileSync(path.join(fuente, '.github', 'control-changes', 'abc.json'), '{}');
+    assert.strictEqual(frena(l, `cd ${l.lab} && cp -R repo mut`, l.repo), false, 'copia a un laboratorio');
+    assert.strictEqual(frena(l, `rsync -a ${fuente}/ ${l.lab}/otra/`, l.repo), false, 'rsync a un laboratorio');
+    assert.strictEqual(frena(l, `cp -R ${fuente}/. .`, l.repo), true, 'lo de adentro de la copia, a la raíz de un repo');
+    assert.strictEqual(frena(l, `cp -R ${fuente}/.github .`, l.repo), true, 'su carpeta .github, a un repo');
+    assert.strictEqual(frena(l, `cp -R ${fuente} ${l.repo}/sub`, l.repo), true, 'la copia entera, adentro de un repo');
+    assert.strictEqual(frena(l, `cp -R ${fuente} ${l.repo}/$(echo sub)`, l.repo), true, 'a un destino armado');
+  } finally { fs.rmSync(l.base, { recursive: true, force: true }); }
+});
+
 test('T4 HistoriaPorConsola_LoQueEscribeUnaHistoria_SigueFrenando', () => {
   const l = lugar();
   try {

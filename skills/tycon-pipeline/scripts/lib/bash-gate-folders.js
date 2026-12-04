@@ -404,4 +404,25 @@ function sinRedireccionesEnteras(palabras) {
 // (`control-changes.jsonl`, y un nombre que cierra un `$(…)`: `$(echo <repo>/control-changes)/n.json`)
 const NOMBRA_UNA_CONSTANCIA = /(?:^|[/"'`(\s])(?:control-changes(?:\.jsonl)?|gates\.log|exemptions\.jsonl)(?:[/"'`)\s]|$)/i;
 
-module.exports = { conCarpetasNombradas, conCarpetasPorTramo, CD_DEL_TRAMO, ordenesDeBucles, ultimaPalabraDelShell, destinoEnLaPapeleraConSubcomando, palabrasEnterasDelShell, destinoEnteroDeCopia, NOMBRA_UNA_CONSTANCIA, comandoSimpleDesde, comandosSimplesDelTramo, sinRedireccionesEnteras };
+/**
+ * ¿Una copia que trae constancias, puesta en `ruta` (absoluta), queda donde ningún repo las lee? En la Papelera de la casa
+ * (`~/.Trash`, `~/.local/share/Trash`), o en una carpeta temporal (`/tmp`, el TMPDIR, la de un trabajo,
+ * `~/.claude/jobs/<id>/tmp`) fuera de todo repo. La carpeta temporal la decidió el dueño el 4/12 (T-416: los
+ * laboratorios copian el repo entero a /tmp); hasta entonces, sólo la Papelera (A358). Cualquier otro destino frena.
+ * `armado`: el destino escrito con un `$(…)`, comillas invertidas o una variable. Su lectura puede caer en otra carpeta
+ * que la del shell, así que la carpeta temporal se exime sólo con el destino escrito tal cual.
+ */
+function copiaFueraDeLosRepos(ruta, dentroDeUnRepo, armado = false) {
+  const casa = process.env.HOME || os.homedir();
+  const r = path.resolve(String(ruta));
+  const bajo = (p) => r === p || r.startsWith(p + path.sep);
+  if ([path.join(casa, '.Trash'), path.join(casa, '.local', 'share', 'Trash')].some(bajo)) return true;
+  if (armado) return false;
+  const tmp = os.tmpdir();
+  let real = tmp;
+  try { real = require('fs').realpathSync(tmp); } catch (_) { /* sin ella, la de la variable */ }
+  const temporal = ['/tmp', '/private/tmp', tmp, real].some(bajo) || /[\\/]\.claude[\\/]jobs[\\/][^\\/]+[\\/]tmp(?:[\\/]|$)/.test(r);
+  return temporal && !dentroDeUnRepo(r);
+}
+
+module.exports = { copiaFueraDeLosRepos, conCarpetasNombradas, conCarpetasPorTramo, CD_DEL_TRAMO, ordenesDeBucles, ultimaPalabraDelShell, destinoEnLaPapeleraConSubcomando, palabrasEnterasDelShell, destinoEnteroDeCopia, NOMBRA_UNA_CONSTANCIA, comandoSimpleDesde, comandosSimplesDelTramo, sinRedireccionesEnteras };
