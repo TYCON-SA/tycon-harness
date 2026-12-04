@@ -35,6 +35,11 @@ Cómo se lee:
   sobre la evidencia y la instalación. El mismo cambio en curso los saca: la organización elige desde el sitio uno o
   más canales, todo aviso pasa por un solo camino, y las credenciales quedan en la máquina de cada dev (o, para los
   avisos de la noche, en los secretos del servidor).
+- **Los paquetes y los productos de los ejemplos.** El núcleo nombra todavía la ruta de paquetes que no viajan con él
+  (`packs/<paquete>/`) y productos inventados en sus ejemplos. Las limpiezas los van sacando, y un techo por archivo
+  (`scripts/ci/core-pack-names.js`, con sus reglas en `core-pack-names.json`) frena el commit que los suma a un archivo
+  nuevo o que pasa el techo de uno. Lo que baja sólo avisa, con el número nuevo. Las pruebas, los casos del banco, los
+  conectores y lo que vive en `packs/` no cuentan.
 
 ## Cómo se aplica en una historia
 
