@@ -507,7 +507,7 @@ test('Permiso_FueraDeAlcance_SaleSinDemora (T17) @story-8.180 @ac-17', (t) => {
     ['sin owner-wait vivo, leído de verdad', () => lab(t), { ownerWaitVivo: undefined }],
     ['la misma sesión', () => { const L = lab(t); sesion(L.casa, COORD, { archivo: String(process.pid), kind: 'bg' }); return L; }, { ev: { session_id: COORD } }],
     ['una pestaña abierta', () => lab(t, { bg: { kind: 'interactive' } }), {}],
-    ['la lista apagada', () => lab(t, { llave: 'off' }), {}],
+    // «la lista apagada» con la coordinadora viva ya no se da: ella la prende (T-453)
     ['Codex', () => lab(t), { ev: { turn_id: 't-1' } }],
     ['Windows, por PowerShell', () => lab(t), { ev: { tool_name: 'PowerShell', tool_input: { command: 'New-Item x' } }, plataforma: 'win32' }],
     ['apagado con TYCON_PERMISSION_RELAY=0', () => lab(t), { env: { TYCON_PERMISSION_RELAY: '0' } }],
@@ -578,7 +578,7 @@ test('Fondo_PermisoQueNadieContesta_SeNiegaConMotivo (fila 91)', (t) => {
     ['sin permisos', () => lab(t), { ev: { permission_mode: 'bypassPermissions' } }, /modo bypassPermissions/],
     ['sin coordinadora', () => lab(t, { designada: false }), {}, /sin coordinadora/],
     ['sin owner-wait', () => lab(t), { ownerWaitVivo: () => false }, /owner-wait/],
-    ['la lista apagada', () => lab(t, { llave: 'off' }), {}, /la lista está apagada/],
+    // «la lista apagada» con la coordinadora viva ya no se da: ella la prende (T-453)
     ['Windows, por PowerShell', () => lab(t), { ev: { tool_name: 'PowerShell', tool_input: { command: 'New-Item x' } }, plataforma: 'win32' }, /PowerShell/],
     ['un pedido que no entra entero', () => lab(t), { ev: { tool_input: { command: 'x'.repeat(PR.PEDIDO_MAX + 1) } } }, /caracteres/],
     ['nadie contesta el cuadro', () => lab(t), {}, /nadie contestó el cuadro/],

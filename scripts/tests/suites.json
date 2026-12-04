@@ -3134,6 +3134,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/requests-go-to-relay.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/coordination-writes.test.js",
       "requiere": []
     },

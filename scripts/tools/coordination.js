@@ -3247,12 +3247,11 @@ function questionRelay({ home, sesion, a, pregunta, ahora = Date.now(), minutos 
 }
 
 /**
- * Las líneas del aviso de cada turno de la coordinadora `sid`: las preguntas que le mandó el freno y siguen esperándola,
- * y las que se le pasaron a la persona porque no las resolvió a tiempo (durante una hora).
+ * Las líneas del aviso de cada turno de la coordinadora `sid`: las preguntas que le mandó el freno, durante una hora.
+ * Ninguna se le pasa a la persona en la pestaña de la sesión (T-463).
  */
 function questionRelayLines(opts, sid, now = Date.now()) {
   const home = opts.home || require('os').homedir();
-  const minutos = opts.relayMinutes || relayMinutes();
   const porPregunta = new Map();
   for (const r of questionRelays(home)) {
     if (r.a !== sid) continue;
@@ -3265,15 +3264,11 @@ function questionRelayLines(opts, sid, now = Date.now()) {
   const nombres = signatureList.sesiones(home).mapa;
   const quienEs = (s) => (nombres.get(s) && nombres.get(s).name ? `${nombres.get(s).name} (${s})` : s);
   const out = [];
+  // la pregunta no vuelve a la pestaña de la sesión (T-463): sale en el aviso durante una hora, la resuelva o no ella
   for (const x of porPregunta.values()) {
-    if (!Number.isFinite(x.desde)) continue;
-    if (Number.isFinite(x.paso)) {
-      if (now - x.paso < RELAY_SEEN_MS) out.push(`Coordinación: ${quienEs(x.sesion)} te mandó una pregunta a las ${hhmm(x.desde)}, no la resolviste en ${minutos} min, y a las ${hhmm(x.paso)} se la hizo directo a la persona.`);
-      continue;
-    }
-    if (now - x.desde >= minutos * 60000) continue;
-    const quedan = Math.max(1, Math.ceil(minutos - (now - x.desde) / 60000));
-    out.push(`Coordinación: ${quienEs(x.sesion)} quiso preguntarle algo a la persona a las ${hhmm(x.desde)} y el freno se lo mandó a vos: buscalo en tus mensajes (SendMessage) y contestale o mostráselo a la persona. Si no, en ${quedan} min la pregunta le llega a la persona sin vos.`);
+    if (!Number.isFinite(x.desde) || now - x.desde >= RELAY_SEEN_MS) continue;
+    const hace = Math.max(0, Math.floor((now - x.desde) / 60000));
+    out.push(`Coordinación: ${quienEs(x.sesion)} quiso preguntarle algo a la persona a las ${hhmm(x.desde)} y el freno te la mandó a vos; si sigue sin resolver (hace ${hace} min), buscala en tus mensajes (SendMessage) y contestale o mostrásela a la persona en tu pestaña. En la pestaña de la sesión no se le muestra.`);
   }
   return out;
 }

@@ -495,6 +495,12 @@ the coordinator:
 already signed makes the owner sign twice. The control signature is confirmed by comparing the signed content with the
 branch's.
 
+**Everything another session asks reaches her.** With the coordinator confirmed and alive, no other session asks the
+owner or opens the permission window in its own tab, whether she opened it or not: the question is sent to her, and the
+signature goes to the list (which is on while there is a coordinator). The question does not go back to the session's
+tab however long it takes: it shows in her notice on each turn for an hour. Why: a common tab's Findings box sat open
+there for almost two hours, and the coordinator only saw «waiting for a permission».
+
 Then she asks for it through the path that applies:
 
 - **With the owner's click or «aprobado».** Where the window does not reach, this comes first for every signature that
