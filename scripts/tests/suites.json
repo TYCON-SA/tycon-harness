@@ -3795,6 +3795,12 @@
       "requiere": []
     },
     {
+      "__nota": "F21: un nombre en una sola forma entre pantallas: el producto declarado en Ejecuciones e Inicio, el apodo corto del modelo con el completo al pasar el mouse, y la línea que explica los pasos de Ejecuciones.",
+      "raiz": "arnes",
+      "ruta": "tests/site-names-one-form.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "«dónde se decide»: cada tarjeta de «Qué decidir hoy» lleva a la lista de sus fichas, cada una con el enlace a su pedido (Azure DevOps o GitHub) o el motivo; nunca a la portada del repo de operaciones.",
       "raiz": "arnes",
       "ruta": "tests/site-decisions.test.js",
