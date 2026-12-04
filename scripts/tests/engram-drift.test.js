@@ -332,9 +332,14 @@ test('CROSS_CUTTING_PROJECTS incluye el proyecto del arnés', () => {
 });
 
 // El proyecto global de la organización lo dice su perfil (`engram.global_project`), no el código (T-410).
+// con una carpeta personal vacía: las claves nuevas también valen desde el archivo de la máquina, y el de quien corre la
+// prueba no tiene que cambiar el resultado
 const crossCon = (perfil) => {
-  const env = { ...process.env, TYCON_PROFILE: perfil };
-  return JSON.parse(execFileSync('node', ['-e', `console.log(JSON.stringify([...require(${JSON.stringify(AUDIT)}).CROSS_CUTTING_PROJECTS]))`], { encoding: 'utf8', env }));
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cross-home-'));
+  try {
+    const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_PROFILE: perfil };
+    return JSON.parse(execFileSync('node', ['-e', `console.log(JSON.stringify([...require(${JSON.stringify(AUDIT)}).CROSS_CUTTING_PROJECTS]))`], { encoding: 'utf8', env }));
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
 };
 
 test('CROSS_CUTTING_PROJECTS: el proyecto global de la organización sale de su perfil', () => {

@@ -64,12 +64,15 @@ const avisar = (m) => process.stderr.write(`[instinct-promote] ${m}\n`);
 // (`engram.global_project`). El núcleo no supone el de ninguna: sin valor, el bloque lo deja marcado para completar.
 const SIN_PROYECTO_GLOBAL = '<proyecto global del equipo: engram.global_project del perfil>';
 function proyectoGlobal() {
+  let r;
   try {
     const C = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
-    const r = C.leerParaHook();
-    const v = r.ok ? C.valor(r.config, 'engram.global_project') : undefined;
-    return typeof v === 'string' && v.trim() ? v.trim() : SIN_PROYECTO_GLOBAL;
-  } catch (_) { return SIN_PROYECTO_GLOBAL; }
+    r = C.leerParaHook();
+    if (r.ok) { const v = C.valor(r.config, 'engram.global_project'); return typeof v === 'string' && v.trim() ? v.trim() : SIN_PROYECTO_GLOBAL; }
+  } catch (e) { r = { aviso: String((e && e.message) || e) }; }
+  // una configuración rota no se lee callada como «sin perfil»
+  avisar(`el proyecto global no se pudo leer del perfil: ${(r && r.aviso) || 'la configuración del arnés no se pudo leer'}`);
+  return SIN_PROYECTO_GLOBAL;
 }
 
 /** Los `.yaml` de una carpeta, en orden. Si no existe, ninguno; si existe y no se deja leer, ninguno y se avisa. */

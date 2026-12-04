@@ -247,7 +247,7 @@ function checkContextEfficiency() {
   // los conectores que nombra el perfil, con la misma función que el medidor (sin el medidor al lado, ninguno)
   let inferredConnectors = [];
   try { inferredConnectors = require('../tools/context-budget.js').conectoresInferidos(); } catch { /* sin el medidor al lado */ }
-  const connectorTokens = { 'claude_ai_Docu_de_MS': 1500, 'claude_ai_Gamma': 4000, 'claude_ai_Gmail': 6500, 'claude_ai_Google_Calendar': 4000, 'claude_ai_Google_Drive': 4000, 'claude_ai_Wix': 9500 };
+  const connectorTokens = { 'claude_ai_Gamma': 4000, 'claude_ai_Gmail': 6500, 'claude_ai_Google_Calendar': 4000, 'claude_ai_Google_Drive': 4000, 'claude_ai_Wix': 9500 };
   // 🔴 Lo NO autorizado no carga esquemas: cobrarlo
   // entero inflaría la cuenta, puntuaría 0/10 y empujaría a desconectar conectores por un
   // ahorro que no existe. Claude Code deja la lista en `mcp-needs-auth-cache.json` de su carpeta.

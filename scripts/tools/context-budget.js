@@ -77,7 +77,7 @@ function serversSinAutorizar() {
     return new Set(Object.keys(cache).filter((k) => k.startsWith('claude.ai ')).map((k) => k.slice('claude.ai '.length)));
   } catch { return new Set(); }
 }
-// «claude_ai_Docu_de_MS» ↔ «Docu de MS»
+// «claude_ai_Google_Drive» ↔ «Google Drive»
 const nombreDeConector = (name) => String(name).replace(/^claude_ai_/, '').replace(/_/g, ' ');
 
 // Conocidos MCP tool counts (observados en sesiones reales). Si el server
@@ -93,7 +93,6 @@ const MCP_KNOWN_TOOL_COUNTS = {
   'telegram': 4,
   'plugin_telegram': 4,
   'plugin_telegram_telegram': 4,
-  'claude_ai_Docu_de_MS': 3,
   'claude_ai_Gamma': 8,
   'claude_ai_Gmail': 13,
   'claude_ai_Google_Calendar': 8,
@@ -106,13 +105,21 @@ const DEFAULT_MCP_TOOL_COUNT = 8;
 // código, avisos, y los que declaran sus integraciones) son siempre del día a día; lo demás lo dice la organización en su
 // perfil (`context_budget.core_mcp` y `context_budget.irrelevant_mcp`). El núcleo no supone las preferencias de ninguna:
 // sin valor, un servidor que no es del arnés queda neutral.
+// Una configuración que no se pudo leer no se muestra, callada, como «sin preferencias»: se avisa una vez por proceso y el
+// reporte lo dice (PERFIL_NO_LEIDO).
+let PERFIL_NO_LEIDO = null;
 function listaDelPerfil(clave) {
+  let r;
   try {
     const C = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
-    const r = C.leerParaHook();
-    const v = r.ok ? C.valor(r.config, clave) : undefined;
-    return Array.isArray(v) ? v : [];
-  } catch (_) { return []; }
+    r = C.leerParaHook();
+    if (r.ok) { const v = C.valor(r.config, clave); return Array.isArray(v) ? v : []; }
+  } catch (e) { r = { aviso: String((e && e.message) || e) }; }
+  if (!PERFIL_NO_LEIDO) {
+    PERFIL_NO_LEIDO = (r && r.aviso) || 'la configuración del arnés no se pudo leer';
+    process.stderr.write(`[context-budget] preferencias del perfil no leídas: ${PERFIL_NO_LEIDO}\n`);
+  }
+  return [];
 }
 const CORE_MCPS = new Set([
   'engram', 'plugin_engram', 'plugin_engram_engram',
@@ -524,7 +531,8 @@ function renderReport({ skills, agents, mcps, claudemd, medido, sesion }) {
   const lines = [];
   lines.push('');
   lines.push('═══════════════════════════════════════════════════════════════');
-  lines.push('   TYCON Context Budget Report');
+  lines.push('   Context Budget Report');
+  if (PERFIL_NO_LEIDO) lines.push(`   ⚠️ preferencias del perfil no leídas: ${PERFIL_NO_LEIDO}`);
   lines.push('═══════════════════════════════════════════════════════════════');
   lines.push('');
   lines.push(`  cwd: ${CWD}`);

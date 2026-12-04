@@ -136,19 +136,35 @@ const ORG = (() => {
   }
   return String(ado.config.valores.ado.org).replace(/\/+$/, '');
 })();
-// El arnés de la organización en Azure DevOps: el que declara su perfil en team-repos.json (el de mantenimiento o el
-// público, si es de Azure). El núcleo no supone el de ninguna: sin uno declarado ni --harness, los permisos 1 y 2 no aplican.
+// El arnés de la organización en Azure DevOps, del que los pipelines de un producto bajan guiones: el público que declara
+// su perfil en team-repos.json, si es de Azure; si no, la copia del arnés en Azure que declara en `harness_copies`, sin
+// contar las de mantenimiento, operaciones y perfil (repos privados que un pipeline de producto no lee). El núcleo no
+// supone el de ninguna: sin uno declarado ni --harness, los permisos 1 y 2 no aplican. `{ proyecto, repo }`, o
+// `{ motivo }` cuando no hay ninguno.
 function arnesDeLaOrganizacion() {
+  const archivo = require('path').join(ARNES, 'team-repos.json');
+  if (!require('fs').existsSync(archivo)) return { motivo: `no encontré team-repos.json en ${ARNES}` };
+  let d = null;
   try {
-    const r = require(desdeElArnes('lib', 'team-repos.js')).load(require('path').join(ARNES, 'team-repos.json'));
-    const d = r && r.ok ? r.data : null;
-    const azure = d && [d.maintainers, d.public].find((x) => x && x.platform === 'azure' && x.project);
-    return azure ? { proyecto: azure.project, repo: azure.repo || azure.project } : null;
-  } catch (_) { return null; }
+    const r = require(desdeElArnes('lib', 'team-repos.js')).load(archivo);
+    if (!r || !r.ok) return { motivo: 'team-repos.json no se pudo leer' };
+    d = r.data;
+  } catch (e) { return { motivo: `team-repos.json no se pudo leer (${(e && e.message) || e})` }; }
+  const enAzure = (x) => x && typeof x === 'object' && x.platform === 'azure' && x.project && x.repo;
+  const mismo = (a, b) => enAzure(a) && enAzure(b) && a.org === b.org && a.project === b.project && a.repo === b.repo;
+  const privados = [d.maintainers, d.operations, d.profile];
+  const copia = (Array.isArray(d.harness_copies) ? d.harness_copies : []).find((c) => enAzure(c) && !privados.some((p) => mismo(c, p)));
+  const elegido = enAzure(d.public) ? d.public : copia;
+  return elegido ? { proyecto: elegido.project, repo: elegido.repo } : { motivo: 'el perfil no declara un repo del arnés en Azure DevOps (team-repos.json)' };
 }
-const ARNES_DECLARADO = typeof flag('--harness') === 'string' ? null : arnesDeLaOrganizacion();
+const ARNES_BUSCADO = typeof flag('--harness') === 'string' ? null : arnesDeLaOrganizacion();
+const ARNES_DECLARADO = ARNES_BUSCADO && ARNES_BUSCADO.proyecto ? ARNES_BUSCADO : null;
 const ARNES_PROYECTO = typeof flag('--harness') === 'string' ? flag('--harness') : (ARNES_DECLARADO ? ARNES_DECLARADO.proyecto : null);
 const ARNES_REPO = typeof flag('--repo') === 'string' ? flag('--repo') : (ARNES_DECLARADO && !flag('--harness') ? ARNES_DECLARADO.repo : ARNES_PROYECTO);
+if (typeof flag('--repo') === 'string' && !ARNES_PROYECTO) {
+  console.error(`--repo necesita --harness <proyecto> o un arnés declarado en el perfil (${ARNES_BUSCADO && ARNES_BUSCADO.motivo}).`);
+  process.exit(2);
+}
 // el arnés nombrado a mano: si no está, frena; el de por defecto que no está deja los permisos 1 y 2 sin aplicar
 const ARNES_PEDIDO = typeof flag('--harness') === 'string' || typeof flag('--repo') === 'string';
 const PROYECTO = flag('--project');
@@ -245,7 +261,7 @@ async function bitsConReintento(token, proyectoId, esperados) {
     arnes = { token: `repoV2/${arnesProy.datos.id}/${repo.datos.id}`, readers, svcs, coleccion: decodificar(svcs[0]).split(':')[0] };
   } else {
     salida.notas.push(!ARNES_PROYECTO
-      ? 'El perfil no declara un repo del arnés en Azure DevOps (team-repos.json) ni se pasó --harness: los pipelines lo clonan de su repo público y la lectura del arnés y Readers no aplican.'
+      ? `Sin repo del arnés en Azure DevOps (${(ARNES_BUSCADO && ARNES_BUSCADO.motivo) || 'el perfil no declara uno'}) ni --harness: los pipelines lo clonan de su repo público y la lectura del arnés y Readers no aplican.`
       : `El arnés no está en Azure DevOps ("${ARNES_PROYECTO}/${ARNES_REPO}": HTTP 404): los pipelines lo clonan de su repo público y la lectura del arnés y Readers no aplican.`);
   }
   // El identificador de la colección: el de un miembro de Readers del arnés o, sin el arnés, el de la organización
