@@ -34,15 +34,22 @@ El dueño se lo dice a la coordinadora con sus palabras, en su pestaña: «segu�
 - **Cómo se levanta.** Sola, cuando el dueño vuelve: un mensaje suyo, un mensaje suyo desde la oficina, una firma suya, o
   a las 24 horas.
 
-Sin la marca, el dueño cuenta como ausente igual después de un rato sin contestar (lo configura cada organización); la
-marca sólo adelanta lo que pasaría solo.
+Sin la marca, el dueño cuenta como ausente cuando lleva un rato sin escribir ni firmar en esta máquina (los minutos de
+`plan_review.owner_away_minutes`, 20 de fábrica); la marca sólo adelanta lo que pasaría solo. La pregunta tiene una sola
+respuesta: `node <arnés>/scripts/lib/owner-away.js status` dice «ausente» o «presente», con el motivo. Antes de no
+mostrar un cuadro, la sesión lo corre; si dice «presente», el cuadro sale. `owner-next` usa la misma respuesta.
+
+**La ausencia no se declara en un encargo.** Un texto que dice «el dueño está ausente» o «sin cuadros» no vence ni se
+levanta cuando el dueño vuelve, y una sesión lo seguiría obedeciendo con el dueño ya de vuelta. Tampoco viaja entre
+máquinas: cada máquina la mide sola, y una frase reenviada desde otra no prueba nada. `coordination.js open` avisa si el
+encargo de una sesión la declara.
 
 ## Sus reglas, y qué gana cada una
 
 | Regla | Qué gana |
 |---|---|
 | **La marca.** El dueño dice que se va y la coordinadora la pone; se levanta sola cuando vuelve. | Todas las sesiones saben, sin preguntar, que no hay a quién preguntarle. |
-| **Sin cuadro de opciones.** Con la marca puesta, nadie abre un cuadro de preguntas: la decisión queda escrita, con su recomendación, y la sesión sigue con lo demás. | Un cuadro abierto de madrugada dejaba una sesión parada horas, esperando a alguien que no estaba. |
+| **Sin cuadro de opciones.** Con el dueño ausente (la marca o el silencio, según `owner-away.js status`), nadie abre un cuadro de preguntas: la decisión queda escrita, con su recomendación, y la sesión sigue con lo demás. | Un cuadro abierto de madrugada dejaba una sesión parada horas, esperando a alguien que no estaba. |
 | **Las firmas se juntan para la vuelta.** Lo que pide la firma del dueño queda en su lista; cuando vuelve, la coordinadora se lo pasa de a uno, por click. Las firmas que tocan los mismos archivos van en un solo pedido. | El dueño firma todo junto, en un rato, y una firma no vence a otra. |
 | **La coordinadora da lo que puede.** Lo de rutina que la organización le delegó (por ejemplo, aprobar un plan común cuando la revisión automática dio «aprobado») lo firma ella. | Lo que se deshace no espera al dueño. |
 | **Avisos según el perfil.** Con el dueño ausente, la organización elige qué le llega por los canales de aviso (Telegram, Slack, Teams o correo): ver abajo. | Cada organización decide si quiere enterarse de noche o recién a la mañana. |
@@ -53,7 +60,7 @@ La opción `coordination.away_notify` del perfil del equipo dice qué le llega a
 
 | Valor | Qué le llega |
 |---|---|
-| `signatures` (de fábrica) | Un aviso por cada firma o permiso que queda esperándolo. Lo espera igual en su lista: el aviso sólo le cuenta que está ahí. |
+| `signatures` (de fábrica) | Un aviso por cada firma o permiso que queda esperándolo. Lo espera igual en su lista: el aviso sólo le cuenta que está ahí. Es una línea: en qué coordinadora espera el cuadro y qué se decide. No trae un comando ni la pregunta del cuadro: la firma se da en esa máquina o por control remoto. |
 | `broken-only` | Sólo lo que se rompió de verdad: un control que no corre, una caída. Las firmas esperan en silencio. |
 | `never` | Nada. Todo lo espera en su lista para cuando vuelva. |
 
