@@ -367,10 +367,28 @@ function aliasArgv(where, { exitCode = 2, prefix = '', ...opts } = {}) {
 }
 
 // ── archivos de configuración y de estado ───────────────────────────────────────────────────────────────────────
+// El lugar real de una ruta: su carpeta por `realpath`, más el nombre (que puede no existir todavía). La carpeta de
+// estado de siempre puede ser un enlace a la de la casa propia, y quien escribe pregunta por cualquiera de las dos.
+function realPlace(p, cache) {
+  const dir = path.dirname(p);
+  if (!cache.has(dir)) { let r = dir; try { r = fs.realpathSync.native(dir); } catch { /* no existe: la ruta tal cual */ } cache.set(dir, r); }
+  return path.join(cache.get(dir), path.basename(p));
+}
 function fileEntry(p, opts) {
   const abs = path.resolve(expand(String(p), null, opts));
-  const entry = usableEntries(loadMap(opts)).find((e) => (e.kind === 'config-file' || e.kind === 'state-file') && path.resolve(expand(e.new, e, opts)) === abs);
-  return { abs, entry, old: entry ? path.resolve(expand(entry.old, entry, opts)) : null };
+  const files = usableEntries(loadMap(opts)).filter((e) => e.kind === 'config-file' || e.kind === 'state-file');
+  const at = (e, side) => path.resolve(expand(e[side], e, opts));
+  let entry = files.find((e) => at(e, 'new') === abs);
+  if (entry) return { abs, entry, old: at(entry, 'old') };
+  // por el lugar real: sin esto, en una máquina mudada el estado nunca se reconoce, quien escribe sigue usando el nombre
+  // viejo y ese uso no se anota
+  const cache = new Map();
+  const real = realPlace(abs, cache);
+  entry = files.find((e) => realPlace(at(e, 'new'), cache) === real);
+  if (!entry) return { abs, entry: undefined, old: null };
+  // el viejo, en la misma forma que preguntó quien escribe (la misma carpeta, si el mapa los tiene juntos)
+  const sameDir = path.dirname(at(entry, 'old')) === path.dirname(at(entry, 'new'));
+  return { abs, entry, old: sameDir ? path.join(path.dirname(abs), path.basename(at(entry, 'old'))) : at(entry, 'old') };
 }
 const sameContent = (a, b) => { try { return fs.readFileSync(a).equals(fs.readFileSync(b)); } catch { return false; } };
 /** La ruta vieja de un archivo de configuración o de estado (por su ruta nueva), o null si no está en el mapa. Para el
@@ -1017,17 +1035,65 @@ function todayOf(opts = {}) {
   const fixed = readEnv('TYCON_TODAY', { ...opts, where: 'scripts/lib/legacy-names.js' });
   return /^\d{4}-\d{2}-\d{2}$/.test(String(fixed || '')) ? fixed : dayOf(new Date());
 }
-/** El primer día de la ventana que termina hoy (`today` incluido). */
-function windowStart(today) {
-  const d = new Date(`${today}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() - (USE_WINDOW_DAYS - 1));
-  return d.toISOString().slice(0, 10);
+const addDays = (day, n) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+/**
+ * El primer día que el control de retiro (`scripts/tools/legacy-retire-check.js`) todavía cuenta: siete días antes de
+ * hoy, ese día incluido, y, para una entrada con fecha propia, siete días antes de esa fecha aunque ya haya pasado. Gana
+ * el más viejo: un uso que el control puede contar no se borra.
+ */
+function windowStart(today, map) {
+  let from = addDays(today, -USE_WINDOW_DAYS);
+  for (const e of entriesOf(map)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(e.retire_after || ''))) continue;
+    const own = addDays(e.retire_after, -USE_WINDOW_DAYS);
+    if (own < from) from = own;
+  }
+  return from;
 }
 
 /**
- * Los estados con nombre viejo, al nombre nuevo: sin el nuevo, el viejo se mueve; con los dos, queda el nuevo y el viejo
- * va a `retired-names/<momento>/` al lado (nunca se borra un estado). Con `check`, sólo cuenta. Devuelve lo que hizo, con
- * el nombre NUEVO de cada estado: lo que se imprime no nombra un nombre viejo.
+ * Las dos carpetas de un estado: lo de la vieja pasa a la nueva. Un registro (`.jsonl`, `.log`) que está en las dos se
+ * junta (lo viejo, al final del nuevo): quien escribía con el nombre viejo no pierde nada. Cualquier otro choque deja el
+ * nuevo y guarda el viejo en `keep`. Devuelve cuántos guardó.
+ */
+function joinFolders(old, nu, keep) {
+  let kept = 0;
+  for (const n of fs.readdirSync(old)) {
+    const a = path.join(old, n);
+    const b = path.join(nu, n);
+    let sb = null;
+    try { sb = fs.lstatSync(b); } catch (e) { if (!(e && e.code === 'ENOENT')) throw e; }
+    if (!sb) { fs.renameSync(a, b); continue; }
+    const sa = fs.lstatSync(a);
+    if (sa.isFile() && sb.isFile() && /\.(jsonl|log)$/.test(n)) {
+      const before = fs.readFileSync(b);
+      const sep = before.length && before[before.length - 1] !== 0x0a ? '\n' : '';
+      fs.appendFileSync(b, Buffer.concat([Buffer.from(sep), fs.readFileSync(a)]));
+      fs.unlinkSync(a);
+      continue;
+    }
+    fs.mkdirSync(keep, { recursive: true });
+    fs.renameSync(a, path.join(keep, n));
+    kept++;
+  }
+  fs.rmdirSync(old);
+  return kept;
+}
+/** Mueve un archivo sin pisar uno que aparezca en el medio: el enlace duro falla si el destino ya existe. */
+function moveNoClobber(old, nu) {
+  try { fs.linkSync(old, nu); } catch (e) {
+    if (e && e.code === 'EEXIST') throw e;
+    fs.renameSync(old, nu);   // un sistema de archivos sin enlaces duros
+    return;
+  }
+  fs.unlinkSync(old);
+}
+
+/**
+ * Los estados con nombre viejo, al nombre nuevo: sin el nuevo, el viejo se mueve; con dos carpetas, se juntan
+ * (`joinFolders`); con dos archivos, queda el nuevo y el viejo va a `retired-names/<momento>/` al lado. Nunca se borra un
+ * estado. Con `check`, sólo cuenta. Devuelve lo que hizo, con el nombre NUEVO de cada estado: lo que se imprime no nombra
+ * un nombre viejo.
  */
 function migrateStates(map, opts = {}) {
   const done = [];
@@ -1042,14 +1108,18 @@ function migrateStates(map, opts = {}) {
     let hasNew;
     try { hasOld = exists(old); hasNew = exists(nu); } catch (err) { notes.push(`${name}: ${err.message}`); continue; }
     if (!hasOld) continue;
-    if (opts.check) { done.push({ state: name, action: hasNew ? 'por guardar el viejo' : 'por mover' }); continue; }
+    if (opts.check) { done.push({ state: name, action: hasNew ? 'por juntar con el nuevo' : 'por mover' }); continue; }
+    const keep = path.join(path.dirname(old), RETIRED_DIR, stamp);
     try {
+      const oldIsDir = fs.lstatSync(old).isDirectory();
       if (!hasNew) {
         fs.mkdirSync(path.dirname(nu), { recursive: true });
-        fs.renameSync(old, nu);
+        if (oldIsDir) fs.renameSync(old, nu); else moveNoClobber(old, nu);
         done.push({ state: name, action: 'movido a su nombre nuevo' });
+      } else if (oldIsDir && fs.lstatSync(nu).isDirectory()) {
+        const kept = joinFolders(old, nu, path.join(keep, path.basename(old)));
+        done.push({ state: name, action: `juntado con su nombre nuevo${kept ? `; ${kept} choque(s) quedaron en ${RETIRED_DIR}/${stamp}/, al lado` : ''}` });
       } else {
-        const keep = path.join(path.dirname(old), RETIRED_DIR, stamp);
         fs.mkdirSync(keep, { recursive: true });
         fs.renameSync(old, path.join(keep, path.basename(old)));
         done.push({ state: name, action: `ya estaba con su nombre nuevo; el viejo quedó en ${RETIRED_DIR}/${stamp}/, al lado` });
@@ -1066,7 +1136,7 @@ function migrateStates(map, opts = {}) {
  * todavía mide (lo de antes ya subió). Con un uso adentro, o un renglón que no se lee, quedan: borrarlos le escondería
  * al buzón un uso reciente. Devuelve lo borrado.
  */
-function clearUseRecords(opts = {}) {
+function clearUseRecords(map, opts = {}) {
   const dir = stateDirOf(opts.home || os.homedir());
   const log = path.join(dir, 'legacy-names.jsonl');
   const marks = path.join(dir, 'legacy-names.d');
@@ -1077,7 +1147,7 @@ function clearUseRecords(opts = {}) {
     if (!(e && (e.code === 'ENOENT' || e.code === 'ENOTDIR'))) { notes.push(`legacy-names.jsonl: no lo pude leer (${e.code || e.message}) — no lo borré`); return { removed, notes }; }
   }
   if (raw !== null) {
-    const from = windowStart(todayOf(opts));
+    const from = windowStart(todayOf(opts), map);
     let recent = 0;
     let unreadable = 0;
     for (const l of raw.split('\n')) {
@@ -1113,7 +1183,7 @@ function finishMachine(map, opts, res, priorBackups) {
       if (!(e && e.code === 'ENOENT')) res.notes.push(`${f}: no pude borrar este respaldo viejo (${e.code || e.message})`);
     }
   }
-  const u = clearUseRecords(opts);
+  const u = clearUseRecords(map, opts);
   res.cleared.push(...u.removed);
   res.notes.push(...u.notes);
   return res;

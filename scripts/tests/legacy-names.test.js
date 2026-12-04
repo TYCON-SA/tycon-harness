@@ -600,7 +600,7 @@ test('T23 LegacyNames_FinalMigration_UseRecordsOnlyOutsideTheWindow', () => {
   seed(`${line('2026-10-01')}renglón roto\n`);
   run();
   assert.ok(fs.existsSync(log), 'con un renglón que no se lee, queda: podría ser un uso reciente');
-  seed(line('2026-10-01') + line('2026-11-10'));
+  seed(line('2026-10-01') + line('2026-11-09'));
   res = run({ check: true });
   assert.ok(fs.existsSync(log) && res.cleared.length === 0, 'con --check no se borra nada');
   res = run();
@@ -623,6 +623,66 @@ test('T23 LegacyNames_FinalMigration_CliReportsRetiredApart', () => {
   assert.match(r.stdout, /^RETIRED:1$/m);
   assert.match(r.stdout, /^~ estado download-lab\.log: movido a su nombre nuevo$/m);
   assert.ok(!/^ {2}/m.test(r.stdout), `los renglones de la última pasada no empiezan con dos espacios: el instalador los mostraría como rutas reescritas (${r.stdout})`);
+});
+
+// La máquina mudada: la carpeta de estado de siempre es un enlace a la de la casa propia, y quien escribe pregunta por
+// la ruta de la casa propia. El mapa nombra la de siempre: las dos son el mismo lugar y tienen que reconocerse.
+function movedLab(prefix) {
+  const base = tmp(prefix);
+  const H = path.join(base, 'casa');
+  const own = path.join(H, '.tycon', 'state');
+  fs.mkdirSync(own, { recursive: true });
+  fs.mkdirSync(path.join(H, '.claude'), { recursive: true });
+  fs.symlinkSync(own, path.join(H, '.claude', '.tycon-pipeline'));
+  const map = mapOf([{ kind: 'state-file', old: `~/.claude/.tycon-pipeline/${W.datos}`, new: '~/.claude/.tycon-pipeline/data-lab', batch: 'lab' }]);
+  return { base, H, own, map };
+}
+
+test('T23 LegacyNames_MovedHome_StateWriterFindsTheMapEntry', () => {
+  const { H, own, map } = movedLab('moved-writer');
+  fs.mkdirSync(path.join(own, W.datos)); fs.writeFileSync(path.join(own, W.datos, 's1.jsonl'), 'viejo\n');
+  const { prepareStateWrite, oldPathOf } = lib();
+  const asked = path.join(own, 'data-lab');
+  assert.ok(oldPathOf(asked, { map, home: H }), 'por la ruta de la casa propia, el estado se reconoce en el mapa');
+  const dir = prepareStateWrite(asked, { map, home: H, where: 'lab' });
+  assert.strictEqual(dir, asked, 'se escribe en el nombre nuevo');
+  assert.strictEqual(fs.readFileSync(path.join(asked, 's1.jsonl'), 'utf8'), 'viejo\n', 'y el viejo pasó al nuevo antes de escribir');
+});
+
+test('T23 LegacyNames_FinalMigration_BothFoldersAreJoined', () => {
+  const { base, H, own, map } = movedLab('moved-join');
+  fs.mkdirSync(path.join(own, W.datos)); fs.mkdirSync(path.join(own, 'data-lab'));
+  fs.writeFileSync(path.join(own, W.datos, 'solo-viejo.jsonl'), 'a\n');
+  fs.writeFileSync(path.join(own, W.datos, 'los-dos.jsonl'), 'reciente\n');
+  fs.writeFileSync(path.join(own, 'data-lab', 'los-dos.jsonl'), 'antes\n');
+  fs.writeFileSync(path.join(own, W.datos, 'otro.bin'), 'v');
+  fs.writeFileSync(path.join(own, 'data-lab', 'otro.bin'), 'n');
+  const run = () => lib().migrateMachine({ map, home: H, guides: path.join(base, 'g'), skills: path.join(base, 'no-skills'), env: { TYCON_TODAY: '2026-11-17' } });
+  const res = run();
+  assert.ok(!fs.existsSync(path.join(own, W.datos)), 'la carpeta vieja ya no está: lo que tenía se juntó con la nueva');
+  assert.strictEqual(fs.readFileSync(path.join(own, 'data-lab', 'solo-viejo.jsonl'), 'utf8'), 'a\n', 'lo que estaba sólo en la vieja pasa a la nueva');
+  assert.strictEqual(fs.readFileSync(path.join(own, 'data-lab', 'los-dos.jsonl'), 'utf8'), 'antes\nreciente\n', 'un registro en las dos se junta: nada de lo escrito se pierde');
+  assert.strictEqual(fs.readFileSync(path.join(own, 'data-lab', 'otro.bin'), 'utf8'), 'n', 'un archivo que no es registro: queda el nuevo');
+  const kept = fs.readdirSync(path.join(own, 'retired-names'));
+  assert.strictEqual(fs.readFileSync(path.join(own, 'retired-names', kept[0], W.datos, 'otro.bin'), 'utf8'), 'v', 'y el viejo se guarda aparte');
+  assert.ok(res.states.length === 1 && !JSON.stringify(res.states).includes(W.datos), `se informa una vez, con el nombre nuevo (${JSON.stringify(res.states)})`);
+  assert.strictEqual(run().states.length, 0, 'la corrida siguiente no encuentra nada que migrar');
+});
+
+test('T23 LegacyNames_FinalMigration_SameWindowAsTheRetireCheck', () => {
+  const { st, run } = finalLab('final-window');
+  const log = path.join(st, 'legacy-names.jsonl');
+  const line = (day) => `${JSON.stringify({ day, kind: 'env', old: 'X', new: 'Y', script: 's' })}\n`;
+  // el control de retiro cuenta un uso desde siete días antes de hoy, ese día incluido
+  fs.writeFileSync(log, line('2026-11-10'));
+  run();
+  assert.ok(fs.existsSync(log), 'un uso de hace siete días todavía lo cuenta el control: el registro queda');
+  // una entrada con fecha propia: el control la mide en la semana antes de su fecha, aunque esa semana ya pasó
+  const { st: st2, base: b2, H: H2, G: G2 } = finalLab('final-own');
+  const map2 = mapOf([{ kind: 'env', old: 'X', new: 'Y', batch: 'lab', retire_after: '2026-11-01' }]);
+  fs.writeFileSync(path.join(st2, 'legacy-names.jsonl'), line('2026-10-26'));
+  lib().migrateMachine({ map: map2, home: H2, guides: G2, skills: path.join(b2, 'no-skills'), env: { TYCON_TODAY: '2026-11-17' } });
+  assert.ok(fs.existsSync(path.join(st2, 'legacy-names.jsonl')), 'un uso dentro de la semana que el control mira para una fecha propia: el registro queda');
 });
 
 // ── claves, estado, opciones con --, y el registro que no puede escribir ─────────
