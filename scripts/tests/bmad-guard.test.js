@@ -341,6 +341,10 @@ test('T32 InformeConRmYHeredocQueNombraLaLimpieza_Pasa — A488', () => {
   for (const c of [
     "rm -f viejo.md && tee -a informe.md >/dev/null <<'EOF'\nla limpieza: migrate_v6.py --clean\nEOF",
     "rm -rf tmp; cat > nota.md <<EOF\nno corras migrate_v6.py --clean acá\nEOF",
+    // una redirección a un descriptor (`2>&1`, `>&2`, `&>`) no es un `&` que separa comandos (revisión de Fable)
+    "rm -f x 2>&1; cat >> informe.md <<'EOF'\nmigrate_v6.py --clean\nEOF",
+    "rm -f x >&2; cat >> informe.md <<'EOF'\nmigrate_v6.py --clean\nEOF",
+    "rm -f x &>/dev/null; cat >> informe.md <<'EOF'\nmigrate_v6.py --clean\nEOF",
   ]) assert.strictEqual(juzgar(c, { cwd: l.conTycon, home: l.home }), null, c);
   // lo malo sigue frenando: el mismo texto cuando algo del comando sí lo corre
   for (const c of [
@@ -349,5 +353,7 @@ test('T32 InformeConRmYHeredocQueNombraLaLimpieza_Pasa — A488', () => {
     "rm -f x; cat <<'EOF' | sh\npython3 migrate_v6.py --clean\nEOF",
     "rm -f x; sh -c 'python3 migrate_v6.py --clean'",
     "rm -f x; eval \"python3 migrate_v6.py --clean\"",
+    "rm -f x 2>&1; bash <<'EOF'\npython3 migrate_v6.py --project-root . --clean\nEOF",
+    "rm -f x & bash <<'EOF'\npython3 migrate_v6.py --project-root . --clean\nEOF",
   ]) assert.strictEqual(regla(juzgar(c, { cwd: l.conTycon, home: l.home })), 'BMAD-C1', c);
 });

@@ -93,7 +93,7 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
     // A491 (3/12): una sesión tomó el turno con take para su pase de revisores y el freno la paró acá; el cartel dice cómo
     // salir, porque un pase va con la reserva de la coordinadora y sin take
     const message = `Lanzás ${que}, pero el turno de esta sesión es para ${propios.map((p) => p.texto).join(' y ')}: es para una cosa por vez. Lanzalo cuando termine.`
-      + ` Si lo tomaste con take para este pase, soltalo (heavy-turn.js release) y lanzalo con la reserva de la coordinadora (reserve --for "<qué>" --to ${sid}), sin take.`
+      + ` Si lo tomaste con take para este pase, soltalo (heavy-turn.js release --process <el número que usaste en el take>) y lanzalo con la reserva de la coordinadora (reserve --for "<qué>" --to ${sid}), sin take.`
       + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
     return { status: modo === 'block' ? 'freno' : 'aviso', message };
   }

@@ -1824,6 +1824,9 @@ function ejecutaTexto(cmd, hondo = 0) {
   // lo citado o escapado queda como `"`: una palabra con eso adentro no es un programa escrito tal cual
   let afuera = '';
   for (let i = 0; i < s.length; i++) afuera += f(i) ? s[i] : f.esComentario(i) ? ' ' : '"';
+  // una redirección a un descriptor (`2>&1`, `>&2`, `<&0`, `&>` y `&>>`) no es el `&` que separa comandos: partido ahí,
+  // el `1` de `2>&1` se leía como un programa y todo el comando como que corre texto
+  afuera = afuera.replace(/\d*[<>]&(?:\d+|-)?|&>>?/g, (m) => ' '.repeat(m.length));
   for (const tramo of afuera.split(ENTRE_COMANDOS)) {
     const palabras = tramo.trim().split(/\s+/).filter(Boolean);
     let k = 0;

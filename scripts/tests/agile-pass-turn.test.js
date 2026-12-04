@@ -120,7 +120,7 @@ test('APT8 TurnoPropio_ParaSuPase_ConTurno_ParaOtraCosa_Frena (fila 138)', () =>
   assert.strictEqual(paraOtra.status, 'freno');
   assert.match(paraOtra.message, /el turno de esta sesión es para Uma \(40 suites, desde las 10:05\): es para una cosa por vez\. Lanzalo cuando termine\./);
   // A491: si ese turno lo tomó con take para este mismo pase, el cartel dice cómo salir: soltarlo y lanzar con la reserva
-  assert.match(paraOtra.message, /Si lo tomaste con take para este pase, soltalo \(heavy-turn\.js release\) y lanzalo con la reserva de la coordinadora \(reserve --for "<qué>" --to ses-a\), sin take\.$/);
+  assert.match(paraOtra.message, /Si lo tomaste con take para este pase, soltalo \(heavy-turn\.js release --process <el número que usaste en el take>\) y lanzalo con la reserva de la coordinadora \(reserve --for "<qué>" --to ses-a\), sin take\.$/);
   assert.doesNotMatch(paraOtra.message, /sin el turno/);
   // el turno de otra sesión sigue avisando como antes
   assert.match(G.decidir(pase, maquina({ corriendo: () => ['Bea (pase de la 9.9)'], propios: (s) => (s === 'ses-b' ? [{ texto: 'Bea', what: 'pase de la 9.9' }] : []) })).message, /sin el turno de tarea pesada de esta máquina\. Lo tiene: Bea/);

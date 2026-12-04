@@ -1029,5 +1029,20 @@ test('Constancias_TarConConstancia_FueraDeTodoRepoPasa_DentroFrena', () => {
     fs.mkdirSync(path.join(repo, 'sub'));
     assert.ok(frena(correr(`tar -xf ${tar} -C sub`, repo)), 'en una subcarpeta de un repo, frena');
     assert.ok(frena(correr(`tar -xf ${tar} -C ${repo}`, lab)), 'con -C hacia un repo desde afuera, frena');
+    // el comando real: la sesión parada en un repo, `cd` al laboratorio y el archivo nombrado desde ahí (revisión de Fable)
+    fs.copyFileSync(tar, path.join(lab, 'src.tar'));
+    assert.ok(!frena(correr(`cd ${lab} && mkdir -p src2 && tar -xf src.tar -C src2`, repo)), 'cd al laboratorio desde un repo, pasa');
+    // un respaldo que trae la carpeta del repo: cada archivo cae donde dice su ruta, no en la carpeta de destino
+    const padre = path.join(base, 'padre');
+    fs.mkdirSync(path.join(padre, 'repoX', '.git'), { recursive: true });
+    const emp2 = path.join(base, 'emp2');
+    fs.mkdirSync(path.join(emp2, 'repoX', '.github', 'control-changes'), { recursive: true });
+    fs.writeFileSync(path.join(emp2, 'repoX', '.github', 'control-changes', 'abc.json'), '{}');
+    const respaldo = path.join(padre, 'respaldo.tar');
+    execFileSync('tar', ['-cf', respaldo, '-C', emp2, '.'], { windowsHide: true });
+    assert.ok(frena(correr('tar -xf respaldo.tar', padre)), 'un respaldo con el repo adentro, en la carpeta de arriba, frena');
+    assert.ok(frena(correr(`tar -xf ${respaldo} -C ..`, path.join(padre, 'repoX'))), '-C .. desde adentro del repo, frena');
+    // descomprimir afuera y copiar adentro en el mismo comando
+    assert.ok(frena(correr(`mkdir -p ${base}/y && tar -xf ${tar} -C ${base}/y && cp -R ${base}/y/. .`, repo)), 'afuera y después cp adentro, en un comando, frena');
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
