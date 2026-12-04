@@ -131,10 +131,14 @@ installed, with its connection to the mailbox and the model's key, is in `pipeli
   done in a harness repo or with its tools (the repos `team-repos.json` declares, the harness place and its own folder):
   that is the work of whoever maintains it, not a team rule. What is filtered is counted in the report and does not take a slot in the
   cap.
-- **The nightly model writes each proposal**: the one the organization chooses on the site (`models.nightly`), with the
-  key as a secret pipeline variable, in the language of the team's answers (`response.language` in the profile; without a
-  fixed one, in Spanish). The call lives in `scripts/instincts/instinct-model.js`: Ollama through its API or
-  Anthropic through the `claude` CLI, and the key never shows up in what is written. At most 20 per night, first the
+- **The nightly model writes each proposal**: the one the organization chooses once on the site for the whole night
+  (`models.nightly`): the access (subscription, API key or local), the provider (Anthropic, OpenAI or Ollama) and the
+  model. It writes in the language of the team's answers (`response.language` in the profile; without a fixed one, in
+  Spanish). There is a single key, the secret pipeline variable `NIGHTLY_MODEL_KEY`: with the Anthropic subscription it
+  holds the token from `claude setup-token`; with an API key, that key; local needs no key. The call is the single one of
+  the night, `scripts/lib/nightly-call.js` (the finding cards and the office topics use it too), and the key never shows
+  up in what is written. Which combinations exist and how to move from the old form: `guides/organization-site.en.md`,
+  the «nightly process» row. At most 20 per night, first the
   pending ones without wording and then the new ones. What the model writes goes through a review against what was
   already decided and the harness catalog, and through the recorder's sanitizing.
 - **A new proposal is born written** or discarded with its reason, in `inbox/instincts/propuestas/<huella>.json` in the

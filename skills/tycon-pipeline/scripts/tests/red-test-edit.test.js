@@ -135,7 +135,8 @@ test('ControlTest_AsksOwnerOnlySignature (T3) @story-8.166 @ac-3', (t) => {
     assert.ok(frena(r), `${rel}: la prueba de un control frena`);
     const abs = path.join(lab.repo, rel);
     assert.ok(r.block.includes(ow.comoSeFirma('red-control-test-edit', abs)), `${rel}: da la forma de la ventana\n${r.block}`);
-    assert.ok(r.block.includes(ow.comoSeFirmaEnLaTerminal('red-control-test-edit', abs, 'ses-a')), `${rel}: y la de la terminal`);
+    // T-453: fuera de Windows el cartel no le da a la sesión la forma de la terminal
+    if (process.platform !== 'win32') assert.ok(!r.block.includes(ow.comoSeFirmaEnLaTerminal('red-control-test-edit', abs, 'ses-a')), `${rel}: sin la de la terminal`);
     assert.doesNotMatch(r.block, /note-red-test/, `${rel}: la nota no alcanza`);
   }
   // con una nota igual frena: la de un control pide la firma

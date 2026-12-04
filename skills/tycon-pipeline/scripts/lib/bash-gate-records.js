@@ -329,6 +329,8 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       const siguientes = [];
       for (const texto of pendientes) {
         for (const g of guionesDeShellEnDisco(texto, [...new Set([cwd, sesion])], instalados)) {
+          const deCopia = AR.firmaConGuionDeCopia(g.archivo, cmd, instalados);
+          if (deCopia) { out.push(deCopia); continue; }
           if (g.grande && (!g.texto || /control-changes|exemptions|runtime-waivers|approvals\.jsonl|adversarial-skips|pending-approvals/i.test(g.texto))) {
             out.push(`${g.archivo} (un guion que no se lee entero y nombra una constancia)`);
           }
