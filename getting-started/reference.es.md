@@ -46,8 +46,11 @@ Diez palabras, cada una con un solo sentido en estas páginas:
 - **En Windows, nativo**: Node 24 (alcanza con Node 22 o posterior), PowerShell 7, `tar` (viene con Windows 10 y posteriores) y Git para
   Windows. Git hace falta para que corran los controles que son guiones de bash, entre ellos el freno de seguridad, y para
   firmar con un click. Sin él no se midió qué pasa con esos controles: por eso se pide. El arnés se baja igual, como
-  archivos. Python no hace falta. Por WSL, lo mismo que en Mac y Linux, dentro de WSL.
+  archivos. Python no hace falta para el arnés (sí para las skills de planificación de la versión 7, abajo). Por WSL, lo mismo que en Mac y Linux, dentro de WSL.
 - **En Mac y Linux**: Bash, Python 3, `tar`, `curl` y Node 24 (alcanza con Node 22 o posterior; probado en 22 y 24). Git no hace falta.
+- **Para las skills de planificación de la versión 7** (`bmad` 7, en una máquina que el equipo sumó a esa versión):
+  `uv` y un Python 3.11 o más que `uv` encuentre (`uv python find ">=3.11"`). Sin ellos el arnés anda igual y la máquina
+  sigue con la versión 6, con un aviso que dice qué instalar.
 - **Node 20**: 20 se tolera sólo para actualizar una instalación existente; no se prueba.
 - **Los revisores para tu tecnología** que trae tu equipo pueden pedir más (los de .NET, el SDK de .NET de tu plugin):
   lo dice cada paquete.
@@ -96,6 +99,11 @@ brew install node python
 ```
 
 **En Linux**, lo mismo con el gestor de paquetes de tu distribución. Comprobá que `node --version` diga Node 24 (o 22).
+
+**Para las skills de planificación de la versión 7**, además, `uv` y un Python 3.11 o más. Con winget,
+`winget install --id=astral-sh.uv -e` y `winget install --id=Python.Python.3.12 -e`; con Homebrew, `brew install uv python`;
+en Linux, `uv` con `pipx install uv` (o `dnf`, `pacman`) y, si el Python de la distribución es anterior a 3.11,
+`uv python install 3.12`. Comprobalo con `uv python find ">=3.11"`. Sin ellos la máquina sigue con la versión 6.
 
 ### 2. Bajar e instalar
 
