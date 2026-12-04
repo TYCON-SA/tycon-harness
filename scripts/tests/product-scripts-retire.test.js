@@ -19,11 +19,13 @@ const copyScripts = (dir, names) => {
   for (const n of names) fs.copyFileSync(path.join(ROOT, 'scripts', 'ci', n), path.join(dir, 'scripts', 'ci', n));
 };
 
-test('T1 Lista_LaFechaYLosGuiones @A492 — el retiro es el 15/1/2027 y la lista nombra los 13 guiones, todos en scripts/ci', () => {
+test('T1 Lista_LaFechaYLosGuiones @A492 — el retiro es el 15/1/2027 y la lista nombra los 15 guiones, todos en scripts/ci', () => {
   assert.strictEqual(retire.PRODUCT_SCRIPTS_RETIRE_FROM, '2027-01-15');
-  assert.strictEqual(retire.SCRIPTS.length, 13);
+  assert.strictEqual(retire.SCRIPTS.length, 15);
   for (const n of retire.SCRIPTS) assert.ok(fs.existsSync(path.join(ROOT, 'scripts', 'ci', n)), n);
-  assert.ok(!retire.SCRIPTS.includes('release-notes.sh'), 'release-notes.sh lo usa también el arnés: se queda');
+  // release-notes.sh y run-base.sh los usan sólo los pipelines de productos: se van con los otros
+  for (const n of ['release-notes.sh', 'run-base.sh']) assert.ok(retire.SCRIPTS.includes(n), `${n} se va con los otros`);
+  assert.ok(!retire.ON_RETIRE.some((x) => /se quedan.*(release-notes|run-base)\.sh/.test(x)), 'y no figuran entre los ayudantes que se quedan');
   assert.ok(!retire.SCRIPTS.includes('check-plugin-manifests.js'), 'check-plugin-manifests.js lo corre un paquete como control en la máquina de cada dev: se queda');
   assert.ok(!fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'check-plugin-manifests.js'), 'utf8').includes('product-script-retiring'), 'y no avisa que se va');
   assert.ok(retire.ON_RETIRE.length >= 5, 'lo que el día del retiro hay que tocar además está escrito');
