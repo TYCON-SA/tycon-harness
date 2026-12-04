@@ -107,8 +107,12 @@ try {
                 $volver = if ($alarm.respaldo) { "$($script:NodeCmd) `"$up`" --restore `"$($alarm.respaldo)`"" } else { $alarm.volver }
                 Write-Host "🛑 tycon: la última actualización de engram en esta máquina PERDIÓ memoria, no pudo abrir la base o no terminó:"
                 Write-Host "   $($alarm.motivo)"
-                Write-Host "   Para volver: $volver"
-                Write-Host "   Si ya lo revisaste: $($script:NodeCmd) `"$up`" --acknowledge"
+                if ($alarm.fase -eq 'instalando') {
+                    Write-Host "   Volvé a correr el guion: $($script:NodeCmd) `"$up`" (si la corrida se cortó antes de cambiar nada, sigue sola; si no, dice cómo volver)"
+                } else {
+                    Write-Host "   Para volver: $volver"
+                }
+                Write-Host "   Si una persona ya la revisó y no se perdió nada: $($script:NodeCmd) `"$up`" --acknowledge"
                 Write-Host "   Los dos los corre la persona, en una terminal, con las sesiones de Claude Code y de Codex cerradas."
             }
         } catch { }

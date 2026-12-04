@@ -14,7 +14,7 @@
  * Todo corre en un laboratorio: HOME propia, una base SQLite de juguete, un `engram` falso que dice su versión, un `ps`
  * falso y un servidor de descargas local con su `checksums.txt`. No se toca la base ni el engram de la máquina, ni la red.
  * Sin sqlite3 o sin tar, o en Windows (los dobles son guiones de sh): se saltea, y lo dice.
- * Correr: node --test scripts/tests/engram-upgrade.test.js   (~90 s)
+ * Correr: node --test scripts/tests/engram-upgrade.test.js   (~2 min)
  */
 
 const test = require('node:test');
@@ -101,16 +101,18 @@ function publicar(L, { huellaMala = false, dice = NUEVA } = {}) {
 }
 
 /** Servidor de descargas en OTRO proceso (spawnSync bloquea el de la prueba). */
-function servidor(L) {
+function servidor(L, { lento = false } = {}) {
   const js = path.join(L.raiz, 'srv.js');
   const puerto = path.join(L.raiz, 'srv.port');
   fs.writeFileSync(js, `
 const http=require('http'),fs=require('fs'),path=require('path');
 const raiz=${JSON.stringify(L.pub)};
 http.createServer((q,r)=>{const f=path.join(raiz,decodeURIComponent(q.url));
-  if(!f.startsWith(raiz)||!fs.existsSync(f)){r.writeHead(404);r.end();return;}
-  r.writeHead(200);r.end(fs.readFileSync(f));}).listen(0,'127.0.0.1',function(){fs.writeFileSync(${JSON.stringify(puerto)},String(this.address().port));});
+  const dar=()=>{if(!f.startsWith(raiz)||!fs.existsSync(f)){r.writeHead(404);r.end();return;}
+  r.writeHead(200);r.end(fs.readFileSync(f));};
+  if(${lento})setTimeout(dar,30000);else dar();}).listen(0,'127.0.0.1',function(){fs.writeFileSync(${JSON.stringify(puerto)},String(this.address().port));});
 `);
+  fs.rmSync(puerto, { force: true });   // un servidor anterior del mismo laboratorio dejó el suyo
   const proc = spawn(process.execPath, [js], { stdio: 'ignore' });
   abiertos.add(() => { try { proc.kill(); } catch (_e) { /* ya murió */ } });
   // stable-data: el reloj sólo pone un tope a la espera de que el servidor de descargas levante; no se compara ninguna fecha
@@ -669,6 +671,7 @@ test('una instalación que falla antes de cambiar el ejecutable no manda a --res
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.doesNotMatch(r.stderr, /--restore/);
   assert.match(r.stderr, /No cambió nada/);
+  assert.ok(!fs.existsSync(path.join(L.home, '.claude', '.tycon-pipeline', 'engram-upgrade-alarm.json')), 'sin cambios, no queda alarma');
   limpiar(L);
 });
 
@@ -1033,7 +1036,13 @@ test('con la alarma dada por revisada y la cuenta sin hacer, la siguiente corrid
   const n = path.join(L.raiz, 'ps.n');
   escribirEjecutable(path.join(L.bin, 'ps'), `#!/bin/sh\nn=$(cat "${n}" 2>/dev/null || echo 0); echo $((n+1)) > "${n}"\n[ "$n" = 1 ] && printf "  4242 /opt/algo/bin/engram\\n"\nexit 0\n`);
   assert.equal(correr(L, ['--to', NUEVA], { url: s.url }).status, 3); s.close();
-  assert.equal(correr(L, ['--acknowledge']).status, 0);
+  const ack = correr(L, ['--acknowledge']);
+  assert.equal(ack.status, 0);
+  assert.match(ack.stdout, /la cuenta quedó sin hacer/, 'el --acknowledge dice que falta contar');
+  // --status sólo mira: no abre la base con la versión nueva
+  const st = correr(L, ['--status', '--to', NUEVA], { env: { FAKE_LOSE: '1' } });
+  assert.equal(st.status, 3, st.stdout + st.stderr);
+  assert.equal(cuenta(L.db), '3', '--status no abrió la base');
   const r = correr(L, ['--to', NUEVA], { env: { FAKE_LOSE: '1' } });
   assert.equal(r.status, 3, r.stdout + r.stderr);
   assert.doesNotMatch(r.stdout, /✓ ya está/);
@@ -1045,7 +1054,64 @@ test('con la alarma dada por revisada y la cuenta sin hacer, la siguiente corrid
   const ok = correr(bien, ['--to', NUEVA]);
   assert.equal(ok.status, 0, ok.stdout + ok.stderr);
   assert.match(ok.stdout, /memoria contada completa/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(bien.respaldos, respaldos(bien).filter((d) => d !== '.lock')[0], 'backup.json'), 'utf8')).hasta, NUEVA, 'anota a qué versión llevó');
+  // un respaldo pendiente de una versión no vale para otra
+  const L3 = lab(); publicar(L3); const s3 = servidor(L3);
+  escribirEjecutable(path.join(L3.bin, 'ps'), `#!/bin/sh\nn=$(cat "${n}.c" 2>/dev/null || echo 0); echo $((n+1)) > "${n}.c"\n[ "$n" = 1 ] && printf "  4242 /opt/algo/bin/engram\\n"\nexit 0\n`);
+  assert.equal(correr(L3, ['--to', NUEVA], { url: s3.url }).status, 3); s3.close();
+  assert.equal(correr(L3, ['--acknowledge']).status, 0);
+  escribirEjecutable(path.join(L3.bin, 'engram'), engramFalso('9.9.10'));
+  const otra = correr(L3, ['--to', '9.9.10']);
+  assert.equal(otra.status, 0, otra.stdout + otra.stderr);
+  assert.match(otra.stdout, /✓ ya está en la 9\.9\.10/);
+  limpiar(L3);
   limpiar(L); limpiar(bien);
+});
+
+test('una corrida cortada ANTES de cambiar nada: la siguiente sigue sola y la vuelta atrás no aparta la memoria nueva', SKIP, () => {
+  const cortar = (L, s) => spawnSync(process.execPath, [GUION, '--to', NUEVA], {
+    encoding: 'utf8', timeout: 6000, killSignal: 'SIGINT',
+    env: { HOME: L.home, PATH: `${L.bin}:/usr/bin:/bin`, TYCON_REPOS_ROOT: L.repos, TYCON_ENGRAM: '1', TYCON_ENGRAM_RELEASES_URL: s.url, LANG: 'en_US.UTF-8' },
+  });
+  // (a) volver a correrlo: sigue, cuenta lo de ahora (con la memoria guardada después del corte) y termina en ✓
+  const L = lab(); publicar(L); const lento = servidor(L, { lento: true });
+  cortar(L, lento); lento.close();
+  assert.ok(fs.existsSync(alarmaDe(L)), 'el corte deja la alarma');
+  assert.equal(version(path.join(L.bin, 'engram')), `engram ${VIEJA}`, 'no cambió nada');
+  execFileSync('sqlite3', [L.db, "INSERT INTO observations (sync_id, project) VALUES ('obs-despues','alfa');"]);
+  const s = servidor(L);
+  const r = correr(L, ['--to', NUEVA], { url: s.url }); s.close();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /se cortó antes de cambiar nada/);
+  assert.equal(cuenta(L.db), '4');
+  assert.ok(!fs.existsSync(alarmaDe(L)));
+  // (b) el «Para volver» de esa alarma: no hay nada que volver, la base no cambia
+  const L2 = lab(); publicar(L2); const lento2 = servidor(L2, { lento: true });
+  cortar(L2, lento2); lento2.close();
+  execFileSync('sqlite3', [L2.db, "INSERT INTO observations (sync_id, project) VALUES ('obs-despues','alfa');"]);
+  const dir = path.join(L2.respaldos, respaldos(L2).filter((d) => d !== '.lock')[0]);
+  const v = correr(L2, ['--restore', dir]);
+  assert.equal(v.status, 0, v.stdout + v.stderr);
+  assert.match(v.stdout, /no hay nada que volver/);
+  assert.equal(cuenta(L2.db), '4', 'la memoria nueva sigue en la base activa');
+  assert.deepEqual(apartes(dir), []);
+  assert.ok(!fs.existsSync(alarmaDe(L2)));
+  limpiar(L); limpiar(L2);
+});
+
+test('un respaldo al que ya se volvió no queda como cuenta pendiente', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  const n = path.join(L.raiz, 'ps.n');
+  escribirEjecutable(path.join(L.bin, 'ps'), `#!/bin/sh\nn=$(cat "${n}" 2>/dev/null || echo 0); echo $((n+1)) > "${n}"\n[ "$n" = 1 ] && printf "  4242 /opt/algo/bin/engram\\n"\nexit 0\n`);
+  assert.equal(correr(L, ['--to', NUEVA], { url: s.url }).status, 3); s.close();
+  const dir = path.join(L.respaldos, respaldos(L).filter((d) => d !== '.lock')[0]);
+  assert.equal(correr(L, ['--restore', dir]).status, 0);
+  // después, la versión nueva llega por fuera del guion: el respaldo viejo ya se usó, no se cuenta contra él
+  escribirEjecutable(path.join(L.bin, 'engram'), engramFalso(NUEVA));
+  const r = correr(L, ['--to', NUEVA], { env: { FAKE_LOSE: '1' } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /✓ ya está/);
+  limpiar(L);
 });
 
 test('con la alarma puesta y engram fuera del PATH, volver a correrlo muestra la alarma', SKIP, () => {

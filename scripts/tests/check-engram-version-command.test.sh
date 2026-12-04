@@ -188,5 +188,20 @@ correr "$T/h11"
 if printf '%s\n' "$SAL" | grep -i "lo corre la persona" >/dev/null; then ok "T11 el aviso de atrasado dice que lo corre la persona"
 else no "T11 esperaba «lo corre la persona» — salida: $SAL"; fi
 
+# ── T12: la alarma de una corrida cortada antes de instalar manda a volver a correr el guion, no a volver atrás ──
+mkdir -p "$T/h12/.claude/.tycon-pipeline"
+printf '{"motivo":"la actualización no terminó","respaldo":"/resp/A9","fase":"instalando","volver":"x"}\n' > "$T/h12/.claude/.tycon-pipeline/engram-upgrade-alarm.json"
+correr "$T/h12"; SH="$SAL"; PS="(sin pwsh)"
+if command -v pwsh >/dev/null 2>&1; then
+  mkdir -p "$T/h12b/.claude/.tycon-pipeline"; cp "$T/h12/.claude/.tycon-pipeline/engram-upgrade-alarm.json" "$T/h12b/.claude/.tycon-pipeline/"
+  PS="$(env -i HOME="$T/h12b" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+fi
+if printf '%s\n' "$SH" | grep "Volvé a correr el guion" >/dev/null && ! printf '%s\n' "$SH" | grep -- "--restore" >/dev/null \
+   && { [ "$PS" = "(sin pwsh)" ] || { printf '%s\n' "$PS" | grep "Volvé a correr el guion" >/dev/null && ! printf '%s\n' "$PS" | grep -- "--restore" >/dev/null; }; }; then
+  ok "T12 la alarma de una corrida cortada manda a volver a correr el guion, no a --restore"
+else
+  no "T12 esperaba «Volvé a correr el guion» sin --restore — sh: $SH — ps1: $PS"
+fi
+
 echo "check-engram-version-command: $((TOTAL-FALLOS))/$TOTAL"
 [ "$FALLOS" = 0 ]

@@ -509,6 +509,10 @@ function preconditions() {
 async function upgrade(opts) {
   // una actualización anterior quedó sin terminar o perdió memoria: ni «✓ ya está» ni otra actualización encima. Se mira
   // antes que nada: también sin engram en el PATH (el antivirus que borra el ejecutable recién puesto)
+  if (fs.existsSync(ALARM) && cutBeforeChange()) {
+    say('   la corrida anterior se cortó antes de cambiar nada (el ejecutable y la base son los de antes): sigo');
+    fs.rmSync(ALARM, { force: true });
+  }
   if (fs.existsSync(ALARM)) {
     let a = {}; try { a = JSON.parse(fs.readFileSync(ALARM, 'utf8')); } catch (_) { /* se dice igual */ }
     say(`🛑 esta máquina tiene la alarma de una actualización anterior: ${a.motivo || ALARM}`);
@@ -535,6 +539,8 @@ async function upgrade(opts) {
     if (opts.status) { say(`🛑 la actualización a la ${fmt(target)} no terminó de contar (respaldo: ${pend.dir}): corrélo sin --status para terminarla`); return 3; }
     say(`   la actualización a la ${fmt(target)} no terminó de contar: la termino contra el respaldo ${pend.dir}`);
     ensureNoProcesses(opts);
+    pend.meta.hasta = fmt(target); pend.meta.instalado = bin;
+    writeMeta(pend.dir, pend.meta);
     return finishCount(pend.dir, pend.meta, pend.meta.conteo_antes, bin, target);
   }
   if (cmpVer(from, target) > 0) throw new Stop(`la versión instalada (${fmt(from)}) es más nueva que la pedida: para bajar se usa --restore con su respaldo, no una instalación`);
@@ -548,7 +554,7 @@ async function upgrade(opts) {
   // alarma queda y el arranque la muestra. Se saca en el ✓ y cuando no cambió nada.
   meta.intento = fmt(target);
   writeMeta(dir, meta);
-  writeAlarm(dir, `la actualización a la ${fmt(target)} no terminó (se cortó, o falló antes de contar)`);
+  writeAlarm(dir, `la actualización a la ${fmt(target)} no terminó (se cortó, o falló antes de contar)`, 'instalando');
   let nuevo;
   try { nuevo = await install(fmt(target), how); } catch (e) {
     // la vuelta atrás sólo si el ejecutable cambió: si no, no hay nada que volver y --restore no hace falta
@@ -556,7 +562,7 @@ async function upgrade(opts) {
     const vAhora = ahora ? engramVersion(ahora) : null;
     const cambio = !vAhora || cmpVer(vAhora, from) !== 0 || !fs.existsSync(how.real);
     if (cambio) writeAlarm(dir, `la instalación no terminó (${e.message.split('\n')[0]}) y el ejecutable quedó cambiado; la base no se abrió con otra versión`);
-    else fs.rmSync(ALARM, { force: true });
+    else { fs.rmSync(ALARM, { force: true }); delete meta.intento; writeMeta(dir, meta); }
     throw new Stop(`${e.message}\n   La base no se abrió con otra versión. `
       + (cambio ? `El ejecutable cambió: para volver, node "${__filename}" --restore "${dir}"` : `No cambió nada (sigue la ${fmt(from)}). El respaldo quedó en ${dir}`), e instanceof Stop ? e.code : 1);
   }
@@ -572,13 +578,30 @@ async function upgrade(opts) {
   return finishCount(dir, meta, before, nuevo, target);
 }
 
+// ¿La alarma es la de una corrida que se cortó antes de cambiar nada? Su respaldo no llegó a instalar (sin `hasta`) y el
+// engram del PATH es el mismo ejecutable de antes, con su número: no hay nada que volver ni que contar. Devuelve el
+// respaldo (y le saca el intento, para que no quede como cuenta pendiente), o null.
+function cutBeforeChange() {
+  let a, meta;
+  try { a = JSON.parse(fs.readFileSync(ALARM, 'utf8')); } catch (_) { return null; }
+  if (!a || a.fase !== 'instalando' || !a.respaldo) return null;
+  try { meta = JSON.parse(fs.readFileSync(path.join(a.respaldo, 'backup.json'), 'utf8')); } catch (_) { return null; }
+  if (meta.hasta || !meta.desde || !meta.ejecutable) return null;
+  const bin = which('engram');
+  const v = bin ? engramVersion(bin) : null;
+  if (!v || fmt(v) !== meta.desde || realPath(bin) !== realPath(meta.ejecutable)) return null;
+  delete meta.intento;
+  writeMeta(a.respaldo, meta);
+  return { dir: a.respaldo, meta };
+}
+
 // El último respaldo de esta base que llevó (o intentó llevar) a `target` y no llegó a contar después: el de una
 // actualización cortada o con su alarma dada por revisada. null si no hay.
 function pendingCount(target) {
   const dir = latestBackup();
   if (!dir) return null;
   let meta; try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'backup.json'), 'utf8')); } catch (_) { return null; }
-  if (!meta.conteo_antes || meta.conteo_despues || !meta.base || !samePath(meta.base, DB)) return null;
+  if (!meta.conteo_antes || meta.conteo_despues || meta.vuelto_atras || !meta.base || !samePath(meta.base, DB)) return null;
   return (meta.hasta || meta.intento) === fmt(target) && fs.existsSync(path.join(dir, 'engram.db')) ? { dir, meta } : null;
 }
 
@@ -627,11 +650,11 @@ function finishCount(dir, meta, before, nuevo, target) {
 }
 
 // Deja la alarma que el arranque muestra en cada sesión, y el aviso de ahora.
-function writeAlarm(dir, motivo) {
+function writeAlarm(dir, motivo, fase) {
   const volver = `node "${__filename}" --restore "${dir}"`;
   try {
     fs.mkdirSync(STATE, { recursive: true });
-    fs.writeFileSync(ALARM, JSON.stringify({ fecha: new Date().toISOString(), respaldo: dir, motivo, volver }, null, 2) + '\n');
+    fs.writeFileSync(ALARM, JSON.stringify({ fecha: new Date().toISOString(), respaldo: dir, motivo, volver, ...(fase ? { fase } : {}) }, null, 2) + '\n');
   } catch (_) { /* la alarma no frena el aviso de ahora */ }
   return volver;
 }
@@ -673,6 +696,16 @@ function latestBackup() {
 }
 
 function restore(opts) {
+  // el «Para volver» de una corrida que se cortó antes de cambiar nada: no hay nada que volver, y volver apartaría la
+  // memoria guardada desde el corte
+  if (fs.existsSync(ALARM)) {
+    const cortada = cutBeforeChange();
+    if (cortada && (!opts.restoreDir || samePath(path.join(path.resolve(opts.restoreDir), 'backup.json'), path.join(cortada.dir, 'backup.json')))) {
+      fs.rmSync(ALARM, { force: true });
+      say(`la corrida anterior se cortó antes de cambiar nada: el ejecutable y la base son los de antes, así que no hay nada que volver. Saqué la alarma; para actualizar, corré de nuevo: node "${__filename}"`);
+      return 0;
+    }
+  }
   const dir = opts.restoreDir ? path.resolve(opts.restoreDir) : latestBackup();
   if (!dir || !fs.existsSync(path.join(dir, 'backup.json'))) throw new Stop(`no encontré un respaldo${opts.restoreDir ? ` en ${opts.restoreDir}` : ` en ${BACKUPS}`}`);
   const meta = JSON.parse(fs.readFileSync(path.join(dir, 'backup.json'), 'utf8'));
@@ -772,7 +805,7 @@ function restore(opts) {
     if (fs.existsSync(apartada)) {
       try {
         const nuevas = missingIds(apartada, DB);
-        if (nuevas.length) say(`   ⚠ la base apartada tiene ${nuevas.length} memoria(s) que el respaldo no tiene (las guardadas después de actualizar). Si ya se exportaron, vuelven con engram sync --import en su repo; si no, están en ${apartada}`);
+        if (nuevas.length) say(`   ⚠ la base apartada tiene ${nuevas.length} memoria(s) que el respaldo no tiene (las guardadas después del respaldo). Si ya se exportaron, vuelven con engram sync --import en su repo; si no, están en ${apartada}`);
         const enApartada = counts(apartada);
         const mas = Object.keys(enLista).filter((k) => enApartada[k] > enLista[k]).map((k) => `${k}: ${enLista[k]} → ${enApartada[k]}`);
         if (mas.length) say(`   ⚠ la base apartada tiene más que el respaldo (${mas.join(' · ')}): sesiones, pedidos o memorias guardados después de actualizar. Están en ${apartada}`);
@@ -835,6 +868,8 @@ function restore(opts) {
   if (meta.codex) say(`   Codex: esta actualización no cambia su configuración; la sección de engram de antes está en ${path.join(dir, 'codex-engram.toml')}`);
   say(`   lo reemplazado quedó en ${aparte} (no se borró nada)`);
   fs.rmSync(ALARM, { force: true });
+  meta.vuelto_atras = new Date().toISOString();
+  writeMeta(dir, meta);
   say(`✓ vuelto a engram ${meta.desde}. Reiniciá las sesiones.`);
   return 0;
 }
@@ -869,6 +904,10 @@ async function main(argv) {
       const a = JSON.parse(fs.readFileSync(ALARM, 'utf8'));
       fs.rmSync(ALARM, { force: true });
       say(`alarma dada por revisada: ${a.motivo} (respaldo: ${a.respaldo}, que queda donde está)`);
+      let m = null; try { m = JSON.parse(fs.readFileSync(path.join(a.respaldo, 'backup.json'), 'utf8')); } catch (_) { /* sin respaldo legible */ }
+      if (m && m.conteo_antes && !m.conteo_despues && !m.vuelto_atras && (m.hasta || m.intento)) {
+        say(`   ⚠ la cuenta quedó sin hacer: antes de abrir una sesión, corré de nuevo node "${__filename}" (termina de contar contra ese respaldo)`);
+      }
       return 0;
     }
     if (opts.status) return await upgrade(opts);
