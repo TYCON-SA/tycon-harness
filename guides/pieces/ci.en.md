@@ -90,6 +90,18 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Detail:** [see](../maintaining/pieces-in-detail.md)
 
+## scripts/ci/product-scripts-retire.js
+
+**What it is:** The list of the 14 scripts that only the product pipelines run, with the date they leave the core: 15/1/2027.
+
+**Why it exists:** Those scripts belong to an organization's products, not to the core. Their place is the products pack of the team profile, as templates that the pipeline adds to the `arnes-ci` artifact. Until that date, the core copy stays whole so a pipeline that has not changed yet does not break, and on every Azure run it warns that it is leaving. From that date, the test stops while one is left.
+
+**Who uses it:** Whoever maintains the harness: `--insert` adds the warning, and without options it says what is missing.
+
+**Where it is tested:** `scripts/tests/product-scripts-retire.test.js`
+
+**Detail:** [see](../maintaining/pieces-in-detail.md)
+
 ## scripts/ci/affected-forms.js
 
 **What it is:** The calculation of which forms to test and build for a change: what changed plus its cone of dependents, derived from the real imports.

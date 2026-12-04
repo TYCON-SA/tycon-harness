@@ -48,6 +48,12 @@
  *
  * Salida: 0 coinciden · 1 divergen · 2 no se pudo mirar (que NO es "coinciden").
  */
+// >>> product-script-retiring (scripts/ci/product-scripts-retire.js): en Azure y sin la marca del perfil, avisa que sale del núcleo
+if (require.main === module && /^true$/i.test(process.env.TF_BUILD || '') && !require('fs').existsSync(require('path').join(__dirname, '.from-team-profile'))) {
+  process.stderr.write("##vso[task.logissue type=warning]check-plugin-manifests.js sale del arnés público el 15/1/2027: cambiá el pipeline a la plantilla del paquete de productos del perfil del equipo, que trae este guion de ahí\n");
+}
+// <<< product-script-retiring
+
 const fs = require('fs');
 const path = require('path');
 // Las opciones renombradas a inglés: los pipelines de los productos siguen pasando las viejas
