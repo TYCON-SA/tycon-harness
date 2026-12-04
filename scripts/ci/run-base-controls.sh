@@ -1146,6 +1146,10 @@ function cmdRun() {
       }
     }
     const baseRed = baseYaFrena || unaRed;
+    // una pasada con «not_covered_by_approval» (la regla del cuadro del dueño) mira las constancias mismas: si la tapara una
+    // constancia, una escrita a mano junto con el cambio que la deja pasar se aprobaría sola. Su rojo en la base es rojo
+    const sinConstancia = new Set((a.inv.passes || []).filter((p) => p && p.not_covered_by_approval === true).map((p) => p.name));
+    const rojoSinConstancia = baseRes.filter((r) => !r.ok && sinConstancia.has(r.name)).map((r) => r.name);
     // mezclado con la base, el pedido trae también lo que main endureció: el rojo puede venir de ahí, no del pedido
     if (prRed) reasons.push(`la pasada del pedido frena: ${prRes.filter((r) => !r.ok).map((r) => r.name).join(', ')}${a.mezclado ? ' (se midió mezclado con la base: el rojo puede venir de una regla que main endureció; traé main para verlo en tu rama)' : ''}`);
     // una aprobación por delegación nueva (su hash no está en la base) ya no vale, salvo la refirma tras traer main que el
@@ -1172,6 +1176,7 @@ function cmdRun() {
     }
     if (unproven.length && !inBase) reasons.push(`no pude leer las constancias de la base ${short(a.base)}: una aprobación por delegación no se da por buena sin compararla (${unproven.map((x) => short(x.hash)).join(', ')})`);
     else if (unproven.length && !deCopiaAjena) reasons.push(`una aprobación por delegación nueva ya no vale: el dueño la firma con su click en la ventana o en el cuadro (${unproven.map((x) => short(x.hash)).join(', ')})`);
+    if (rojoSinConstancia.length) reasons.push(`la pasada de la base ${rojoSinConstancia.join(', ')} frena, y ninguna constancia la tapa: mira las constancias mismas, así que corre siempre con el código de la base (una constancia del pedido tiene que traer el cuadro del dueño; se firma de nuevo con el comando de la firma)`);
     let approved = false;
     let refreshedOf = null;
     const mustSign = a.changed.filter((p) => a.signOnChange.has(p));
@@ -1625,6 +1630,68 @@ function huellaAnotada(texto) {
   return !c.error && c.huellas.has(h.lib.huellaDe(texto));
 }
 
+// La biblioteca del cuadro del dueño al lado de este guion, o null
+function cuadroLib() {
+  try { return require(path.join(process.env.BASE_CONTROLS_SELF_DIR || '', '..', 'lib', 'signed-record-approval.js')); } catch (_) { return null; }
+}
+// ¿el texto (una línea de un registro, o el archivo de una carpeta) trae un cuadro que corresponde a esa constancia? Fuera
+// del catálogo del cuadro, o sin la biblioteca, sí: no hay nada que reescribir
+function traeCuadro(rel, texto) {
+  const lib = cuadroLib();
+  return !lib || lib.verificar({ ruta: rel, texto }).ok;
+}
+// Desde dónde una constancia es del pedido: el ancestro común con la base (--base, o origin/main). Una constancia sin
+// cuadro que ya está ahí no se reescribe: la regla del cuadro mira sólo lo nuevo, y cambiar una del ancestro pide otra
+// firma. null si no se sabe: entonces tampoco se reescribe
+function ancestroDeLaBase(root) {
+  for (const b of [opt('--base'), 'origin/main'].filter(Boolean)) {
+    const c = resolveCommit(root, b);
+    if (!c) continue;
+    const mb = git(root, ['merge-base', c, 'HEAD'], { allowFail: true });
+    if (mb.status === 0 && trimNl(mb.stdout)) return trimNl(mb.stdout);
+  }
+  return null;
+}
+// ¿se puede reescribir con su cuadro el archivo `rel` de una carpeta, que ya trae la firma de este cambio sin el cuadro?
+// Sólo si es del pedido (no está en el ancestro con la base)
+function carpetaReescribible(root, rel, crudo) {
+  if (traeCuadro(rel, crudo)) return false;
+  const mb = ancestroDeLaBase(root);
+  return !!mb && show(root, mb, rel) === null;
+}
+// En un registro .jsonl: las líneas del pedido que firman este mismo cambio sin el cuadro se reemplazan por `line`, en el
+// lugar de la primera, en vez de sumar otra (la vieja seguiría sin cuadro). Las del ancestro con la base no se tocan.
+// true si reescribió; false si no hay nada que reescribir, o `line` tampoco trae el cuadro (la delegación)
+function reescribirSinCuadro(root, out, hash, line) {
+  if (!cuadroLib() || !cuadroLib().entradaDe(out) || !traeCuadro(out, line)) return false;
+  const dest = path.join(root, out);
+  let texto;
+  try { texto = fs.readFileSync(dest, 'utf8'); } catch (_) { return false; }
+  const renglones = texto.split('\n');
+  const deEsteCambio = (l) => { try { const o = JSON.parse(l); return !!o && o.hash === hash; } catch (_) { return false; } };
+  const candidatas = renglones.map((l, i) => (deEsteCambio(l) && !traeCuadro(out, l) ? i : -1)).filter((i) => i >= 0);
+  if (!candidatas.length) return false;
+  const mb = ancestroDeLaBase(root);
+  if (!mb) {
+    console.error(`⚠️ run-base-controls approve: ${safe(out)} ya trae este cambio sin el cuadro, y sin --base ni origin/main no sé si esa línea es del pedido: se suma la nueva y la vieja queda como estaba.`);
+    return false;
+  }
+  // las líneas del ancestro, contando las copias: ésas son de la base
+  const enLaBase = new Map();
+  for (const l of String(show(root, mb, out) || '').split('\n')) if (l.trim()) enLaBase.set(l, (enLaBase.get(l) || 0) + 1);
+  const delPedido = [];
+  for (const i of candidatas) {
+    const n = enLaBase.get(renglones[i]) || 0;
+    if (n) enLaBase.set(renglones[i], n - 1);
+    else delPedido.push(i);
+  }
+  if (!delPedido.length) return false;
+  const fuera = new Set(delPedido.slice(1));
+  renglones[delPedido[0]] = line;
+  fs.writeFileSync(dest, renglones.filter((_, i) => !fuera.has(i)).join('\n'));
+  return true;
+}
+
 // por qué la firma no escribiría nada en la carpeta de constancias (la de este cambio ya está, o algo con su nombre), o null
 function yaEnLaCarpeta(root, out, entries) {
   if (!isApprovalDir(out)) return null;
@@ -1636,6 +1703,8 @@ function yaEnLaCarpeta(root, out, entries) {
   let crudo = '';
   try { crudo = fs.readFileSync(path.join(root, rel), 'utf8'); prev = JSON.parse(crudo); } catch (_) { prev = null; }
   // la misma firma sin su huella en esta máquina (se firmó en otra): firmar de nuevo acá anota la huella sin tocar el archivo
+  // sin el cuadro del dueño (escrita por delegación, o antes de que la firma lo registrara): firmar de nuevo la reescribe
+  if (prev && holdsUp(prev) && prev.hash === hashOf(entries) && carpetaReescribible(root, rel, crudo)) return null;
   if (prev && holdsUp(prev) && prev.hash === hashOf(entries)) return huellaAnotada(crudo) ? `${safe(rel)} ya trae esta misma firma: no hace falta firmar de nuevo` : null;
   return `${safe(rel)} ya existe y no es esta firma: miralo antes de pedir la firma`;
 }
@@ -1644,6 +1713,11 @@ function yaEnLaCarpeta(root, out, entries) {
 function writeApproval(root, out, entries, line) {
   if (!isApprovalDir(out)) {
     const dest = path.join(root, out);
+    if (reescribirSinCuadro(root, out, hashOf(entries), line)) {
+      anotarHuella(root, out, line);
+      console.log(`✅ constancia reescrita con el cuadro del dueño en ${out}: la que firmaba este cambio sin el cuadro quedó en su lugar con él; commiteala en el pedido.`);
+      return;
+    }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.appendFileSync(dest, `${line}\n`);
     anotarHuella(root, out, line);
@@ -1667,6 +1741,14 @@ function writeApproval(root, out, entries, line) {
       }
       let prev = null; let why = 'no es esta firma';
       try { prev = JSON.parse(fs.readFileSync(dest, 'utf8')); } catch (e2) { why = e2.code ? `no lo pude leer (${e2.code})` : 'no es JSON'; }
+      const crudo = prev ? fs.readFileSync(dest, 'utf8') : '';
+      if (prev && holdsUp(prev) && prev.hash === hash && traeCuadro(rel, line) && carpetaReescribible(root, rel, crudo)) {
+        // la del pedido sin el cuadro del dueño: se reescribe con él, en el mismo archivo
+        fs.writeFileSync(dest, `${line}\n`);
+        anotarHuella(root, rel, line);
+        console.log(`✅ constancia reescrita con el cuadro del dueño en ${rel}: commiteala en el pedido.`);
+        return;
+      }
       if (prev && holdsUp(prev) && prev.hash === hash) {
         // firmada en otra máquina: con la firma del dueño de acá, se anota su huella sin tocar el archivo
         anotarHuella(root, rel, fs.readFileSync(dest, 'utf8'));

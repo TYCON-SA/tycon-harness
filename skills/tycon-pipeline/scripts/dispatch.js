@@ -503,10 +503,13 @@ function dispatch(mode, { hoy = new Date().toISOString().slice(0, 10) } = {}) {
   // ninguna regla frenó: la escritura pasa y las firmas que la dejaron pasar quedan usadas
   cerrarConsumos({ paso: true });
 
-  if (paraLaPersona.length && !escribioAparte) {
+  // Después de editar, lo del modelo va siempre en `additionalContext`: Claude Code no le pasa a la sesión el texto suelto
+  // de un gancho de PostToolUse (medido: el aviso de horas, solo, salió 1.125 veces en una semana y llegó 2). El camino
+  // de abajo queda para antes de editar y para cuando un control que corre aparte ya escribió su propia salida.
+  if (mode === 'post-edit' && (paraLaPersona.length || reminders.length) && !escribioAparte) {
     const contexto = reminders.map((t) => `<system-reminder>\n${String(t).trim()}\n</system-reminder>`).join('\n');
     process.stdout.write(JSON.stringify({
-      systemMessage: paraLaPersona.map((p) => p.texto).join('\n\n'),
+      ...(paraLaPersona.length ? { systemMessage: paraLaPersona.map((p) => p.texto).join('\n\n') } : {}),
       ...(contexto ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: contexto } } : {}),
     }));
     // recién mostrado, se anota (`alMostrar`): lo que bajó a reminder abajo lo lee sólo el agente y no se anota

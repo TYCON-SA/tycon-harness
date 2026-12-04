@@ -1577,10 +1577,22 @@ is "CatchingUpMainWithoutSignedChange: la revisión da verde" "0" "${RC}"
 # sin la huella de esta máquina (firmada en otra, fila 64) el chequeo deja firmar de nuevo, para anotarla
 ( cd "${R}" && TYCON_SIGN_PRECHECK=1 bash "${SCRIPT}" approve --root "${R}" --base main --out "${CARPETA}" --entries "${E1}" < /dev/null ) > "${T}/ya-approve-sin-huella.out" 2>&1; RC=$?
 is "ApproveStillSkipsWindowForSigned: sin la huella de esta máquina, el chequeo previo deja firmar" "0" "${RC}"
-# con la huella anotada, como siempre
+# con la huella anotada: la firma del pedido sin el cuadro del dueño se deja firmar de nuevo, para reescribirla con él
 SD="$(node -e 'process.stdout.write(require(process.argv[1]).stateDir(process.argv[2]))' "${ROOT}/scripts/setup/harness/tycon-home.js" "${HOME}")"
-node -e 'const [lib, sd, repo, rel, f] = process.argv.slice(1); require(lib).anotar({ stateDir: sd, repo, archivo: rel, texto: require("fs").readFileSync(f, "utf8") })' \
-  "${ROOT}/skills/tycon-pipeline/scripts/lib/control-change-prints.js" "${SD}" "${R}" "${CARPETA}${H1}.json" "${R}/${CARPETA}${H1}.json"
+anotar_huella() {
+  node -e 'const [lib, sd, repo, rel, f] = process.argv.slice(1); require(lib).anotar({ stateDir: sd, repo, archivo: rel, texto: require("fs").readFileSync(f, "utf8") })' \
+    "${ROOT}/skills/tycon-pipeline/scripts/lib/control-change-prints.js" "${SD}" "${R}" "${CARPETA}${H1}.json" "${R}/${CARPETA}${H1}.json"
+}
+anotar_huella
+( cd "${R}" && TYCON_SIGN_PRECHECK=1 bash "${SCRIPT}" approve --root "${R}" --base main --out "${CARPETA}" --entries "${E1}" < /dev/null ) > "${T}/ya-approve-sin-cuadro.out" 2>&1; RC=$?
+is "ApproveStillSkipsWindowForSigned: sin el cuadro del dueño, el chequeo previo deja firmar para reescribirla" "0" "${RC}"
+has "ApproveStillSkipsWindowForSigned: …y lo dice el chequeo" "${T}/ya-approve-sin-cuadro.out" "tycon-sign-precheck: ok"
+# con el cuadro del dueño y la huella anotada, como siempre: se niega
+node -e 'const [lib, f] = process.argv.slice(1); const s = require(lib); const fs = require("fs"); const l = JSON.parse(fs.readFileSync(f, "utf8"));
+  const a = s.aprobacionDe({ codigo: 0, via: "click", registro: { aprobacion: require("crypto").createHash("sha256").update("click-de-prueba").digest("hex"), aprobada_en: "s", ts: "2026-10-17T00:00:00.000Z" } }, "control-change");
+  fs.writeFileSync(f, JSON.stringify(s.conCuadro(l, a)) + "\n");' "${ROOT}/scripts/lib/signed-record-approval.js" "${R}/${CARPETA}${H1}.json"
+commit "${R}" "la firma del dueño con su cuadro"
+anotar_huella
 ( cd "${R}" && TYCON_SIGN_PRECHECK=1 bash "${SCRIPT}" approve --root "${R}" --base main --out "${CARPETA}" --entries "${E1}" < /dev/null ) > "${T}/ya-approve.out" 2>&1; RC=$?
 is "ApproveStillSkipsWindowForSigned: el chequeo previo se niega" "1" "${RC}"
 has "ApproveStillSkipsWindowForSigned: …porque ya trae esta firma" "${T}/ya-approve.out" "ya trae esta misma firma: no hace falta firmar de nuevo"

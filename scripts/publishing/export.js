@@ -1668,6 +1668,31 @@ function nombresViejos(ctx) {
     }
     const legacy = require('../lib/legacy-names.js');
     const entradas = Array.isArray(mapa && mapa.entries) ? mapa.entries : [];
+    // El árbol de cada fuente se indexa una vez y los archivos de los nombres viejos se leen en un solo lote por fuente:
+    // con un mapa de cientos de entradas y un árbol de miles de archivos, recorrer el árbol y lanzar git por cada entrada
+    // llevaba segundos en cada commit. La decisión es la misma: primero se junta lo que hay que leer, después se decide.
+    const indices = {};
+    const indice = (fuente) => {
+      if (indices[fuente]) return indices[fuente];
+      const arbol = ctx.arboles[fuente] || [];
+      const rutas = new Set(arbol.map((a) => a.ruta));
+      // las rutas ordenadas, para encontrar por búsqueda binaria las que empiezan con una carpeta
+      const orden = arbol.map((a) => a.ruta).sort();
+      const porRuta = new Map();
+      for (const a of arbol) { if (!porRuta.has(a.ruta)) porRuta.set(a.ruta, []); porRuta.get(a.ruta).push(a); }
+      const bajo = (prefijo) => {
+        let lo = 0;
+        let hi = orden.length;
+        while (lo < hi) { const m = (lo + hi) >> 1; if (orden[m] < prefijo) lo = m + 1; else hi = m; }
+        const out = [];
+        for (let i = lo; i < orden.length && orden[i].startsWith(prefijo); i++) if (i === lo || orden[i] !== orden[i - 1]) out.push(...porRuta.get(orden[i]));
+        return out;
+      };
+      indices[fuente] = { rutas, porRuta, bajo };
+      return indices[fuente];
+    };
+    const candidatas = [];
+    const aLeer = {};
     for (const x of entradas) {
       if (!x || (x.kind !== 'file' && x.kind !== 'folder') || typeof x.old !== 'string' || !x.old || typeof x.new !== 'string' || !x.new) continue;
       const fuente = x.repo === 'agent-skills' ? 'agent-skills' : 'arnes';
@@ -1687,13 +1712,23 @@ function nombresViejos(ctx) {
       // sólo lo ya movido: el nuevo está en el árbol y el viejo ya no es el de verdad (no está, o es sólo reemplazos). Una
       // entrada todavía no movida nombra el archivo REAL, que sale; y la carpeta nueva puede existir antes de que la vieja
       // se mude (un archivo renombrado puede ir directo a su destino final)
-      const arbol = ctx.arboles[fuente] || [];
-      const hayNuevo = x.kind === 'file' ? arbol.some((a) => a.ruta === nuevo) : arbol.some((a) => a.ruta.startsWith(`${nuevo}/`));
+      const ix = indice(fuente);
+      const hayNuevo = x.kind === 'file' ? ix.rutas.has(nuevo) : ix.bajo(`${nuevo}/`).length > 0;
       if (!hayNuevo) continue;
-      const delViejo = arbol.filter((a) => a.tipo === 'blob' && (x.kind === 'file' ? a.ruta === viejo : a.ruta.startsWith(`${viejo}/`)));
+      const delViejo = (x.kind === 'file' ? (ix.porRuta.get(viejo) || []) : ix.bajo(`${viejo}/`)).filter((a) => a.tipo === 'blob');
+      // lo que se lee de esta entrada: sólo los archivos donde puede haber un reemplazo
+      const pedidos = new Set(delViejo.filter((a) => legacy.supportsShim(a.ruta)).map((a) => a.obj));
+      if (!aLeer[fuente]) aLeer[fuente] = new Set();
+      for (const o of pedidos) aLeer[fuente].add(o);
+      candidatas.push({ x, fuente, viejo, nuevo, delViejo, pedidos });
+    }
+    const leidos = {};
+    for (const [fuente, objs] of Object.entries(aLeer)) if (objs.size) leidos[fuente] = leerObjetos(ctx.repos[fuente], [...objs]);
+    for (const { x, fuente, viejo, nuevo, delViejo, pedidos } of candidatas) {
       if (delViejo.length) {
-        const datos = leerObjetos(ctx.repos[fuente], delViejo.filter((a) => legacy.supportsShim(a.ruta)).map((a) => a.obj));
-        if (delViejo.some((a) => !datos.has(a.obj) || !legacy.isShim(datos.get(a.obj).toString('utf8')))) continue;
+        const datos = leidos[fuente] || new Map();
+        // como antes: un archivo cuyo objeto no se pidió para esta entrada (no puede ser un reemplazo) la deja afuera
+        if (delViejo.some((a) => !pedidos.has(a.obj) || !datos.has(a.obj) || !legacy.isShim(datos.get(a.obj).toString('utf8')))) continue;
       }
       if (x.kind === 'file') r.archivos.add(`${fuente}/${viejo}`);
       else r.carpetas.push(`${fuente}/${viejo}/`);
