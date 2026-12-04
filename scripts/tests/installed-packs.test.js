@@ -45,6 +45,16 @@ function paquetes(mapa) {
   }
   return d;
 }
+// el corral de un paquete: los archivos de cada hermano, con {{name}} y {{name_lower}} (templates/bench-siblings.json)
+const CORRAL = { files: [
+  { base: 'plugin', path: '{{name}}Plugin.txt', lines: ['soy {{name}}', 'y en minúsculas {{name_lower}}'] },
+  { base: 'product', path: 'Front/{{name_lower}}-pantalla/index.txt', lines: ['pantalla de {{name}}'] },
+] };
+function corralDe(packsDir, nombre, contenido) {
+  fs.mkdirSync(path.join(packsDir, nombre, 'templates'), { recursive: true });
+  fs.writeFileSync(path.join(packsDir, nombre, 'templates', 'bench-siblings.json'),
+    typeof contenido === 'string' ? contenido : JSON.stringify(contenido, null, 2) + '\n');
+}
 function agentes(...nombres) {
   const d = tmp('paq-agents-');
   for (const n of nombres) fs.writeFileSync(path.join(d, `${n}.md`), `---\nname: ${n}\n---\n`);
@@ -105,11 +115,12 @@ test('PackReader_DeliversSiblings', () => {
   // lo que entrega el lector conserva su forma de siempre
   const hermanos = siblings.map((s) => ({ ruta: s.path, nombre: s.name }));
   const packsDir = paquetes({ clientes: { ...PRUEBA, name: 'clientes', siblings }, sinHermanos: PRUEBA });
+  corralDe(packsDir, 'clientes', CORRAL);
   const r = leerPaquetes({ packsDir });
   assert.deepEqual(r.errores, []);
   assert.deepEqual(r.paquetes.find((p) => p.nombre === 'clientes').hermanos, hermanos, 'el paquete entrega sus hermanos');
   assert.deepEqual(r.paquetes.find((p) => p.nombre === 'prueba').hermanos, [], 'sin el campo, una lista vacía');
-  assert.deepEqual(siblingsFromPacks({ packsDir }), hermanos, 'la lista de todos los paquetes instalados');
+  assert.deepEqual(siblingsFromPacks({ packsDir }).map(({ ruta, nombre }) => ({ ruta, nombre })), hermanos, 'la lista de todos los paquetes instalados');
   assert.deepEqual(siblingsFromPacks({ packsDir: tmp('paq-sin-') }), [], 'sin paquetes, sin hermanos');
   // un «hermanos» mal formado es un error del paquete con su motivo, no una lista a medias
   for (const malo of ['AcmeCorp', [{ path: '../fuera', name: 'AcmeCorp' }], [{ path: 'AcmeCorp/Backend', name: 'Acme Corp' }]]) {
@@ -289,4 +300,35 @@ test('T23 Bench_And_Audit_FindReviewers · la sonda de cableado de la auditoría
     'tycon-feature-wiring-checker', 'tycon-plugin-dotnet-conventions', 'tycon-plugin-react-conventions', 'tycon-plugin-nextjs-conventions',
     'multi-tenant-isolation-reviewer', 'drizzle-migration-reviewer', 'nextjs-app-router-security', 'auth-session-reviewer'];
   assert.deepEqual(sonda.filter((c) => DE_PAQUETE.some((a) => c.name.includes(`"${a}"`))), [], 'la sonda no pide a un revisor de paquete en pipeline.js');
+});
+
+// T37 (T-410, 6.5): lo que hay ADENTRO de cada hermano también lo trae el paquete (templates/bench-siblings.json), no el
+// núcleo. Un paquete con hermanos y sin su corral, o con un corral mal formado, frena: un corral a medias mide otra cosa.
+test('PackReader_DeliversSiblingFixture @T-410', () => {
+  const { siblingsFromPacks } = require(LIB);
+  const siblings = [{ path: 'AcmeCorp/Backend/src/AcmeCorpBackend', name: 'AcmeCorp' }];
+  const d = paquetes({ clientes: { ...PRUEBA, name: 'clientes', siblings } });
+  assert.throws(() => siblingsFromPacks({ packsDir: d }), /bench-siblings\.json/, 'hermanos sin su corral: frena y nombra el archivo');
+  corralDe(d, 'clientes', CORRAL);
+  const [h] = siblingsFromPacks({ packsDir: d });
+  assert.deepEqual(h.archivos, [
+    { base: 'plugin', ruta: 'AcmeCorpPlugin.txt', texto: 'soy AcmeCorp\ny en minúsculas acmecorp\n' },
+    { base: 'product', ruta: 'Front/acmecorp-pantalla/index.txt', texto: 'pantalla de AcmeCorp\n' },
+  ], 'cada archivo con el nombre del hermano puesto, en la ruta y en el texto');
+  for (const malo of ['no es json', { files: 'x' }, { files: [{ base: 'otro', path: 'a.txt', lines: [] }] },
+    { files: [{ base: 'plugin', path: '../fuera.txt', lines: [] }] }, { files: [{ base: 'plugin', path: '/abs.txt', lines: [] }] },
+    { files: [{ base: 'plugin', path: 'a.txt', lines: 'x' }] }]) {
+    corralDe(d, 'clientes', malo);
+    assert.throws(() => siblingsFromPacks({ packsDir: d }), /bench-siblings\.json/, `corral mal formado frena (${JSON.stringify(malo)})`);
+  }
+  // un paquete sin hermanos no necesita corral
+  assert.deepEqual(siblingsFromPacks({ packsDir: paquetes({ sinHermanos: PRUEBA }) }), []);
+});
+
+// T38 (T-410, 6.5): el corredor del banco no trae escrito el contenido de los hermanos de un paquete.
+test('BenchRunner_NoPackSiblingContent @T-410', () => {
+  const src = fs.readFileSync(path.join(SCRIPTS, 'controls-bench', 'advisor-runner.js'), 'utf8');
+  for (const x of ['Bizuit.Backend.Abstractions', 'BizuitUserContext', 'bizuit-form-sdk', 'IBackendPlugin', 'pluginApiUrl']) {
+    assert.ok(!src.includes(x), `advisor-runner.js no nombra «${x}»: es del paquete`);
+  }
 });

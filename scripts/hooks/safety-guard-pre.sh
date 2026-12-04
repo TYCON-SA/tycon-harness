@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
-# safety-guard-pre.sh — freno de mano del harness TYCON.
+# safety-guard-pre.sh — freno de mano del arnés.
 #
 # Hook PreToolUse matcher=Bash|PowerShell|Monitor (Monitor corre su comando en la misma consola). Intercepta comandos destructivos irreversibles
 # y los BLOQUEA (exit 2) antes de que se ejecuten. Inspirado en ECC safety-guard
-# pero adaptado al stack TYCON (.NET, SQL Server, monorepos, multi-tenant).
+# pero adaptado a repos con .NET, SQL Server, monorepos y multi-tenant.
 #
 # 🔴 PowerShell: en Windows Claude Code corre los comandos con su herramienta PowerShell
 # (`tool_name: "PowerShell"`, la misma entrada `tool_input.command`; fuente: code.claude.com/docs/en/
@@ -2481,7 +2481,7 @@ fi
 # Heurística: si el comando incluye 'DROP TABLE' y NO incluye un path .sql, block.
 if [[ "$CMD" =~ DROP[[:space:]]+TABLE ]] && [[ ! "$CMD" =~ \.sql ]]; then
   block "SQL-C2" \
-    "DROP TABLE inline (no en una migration file). Las modificaciones de schema en TYCON van por migration numerada." \
+    "DROP TABLE inline (no en una migration file). Las modificaciones de schema van por una migración numerada del repo." \
     "Creá una migration nueva con tycon-new-migration y dropéa la tabla ahí. Si es exploratorio en *_DEV, lo autoriza la persona (abajo)."
 fi
 
