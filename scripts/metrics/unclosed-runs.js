@@ -104,16 +104,24 @@ function findUnclosed(opts = {}) {
   for (const f of hist) if (f.endsWith(SUFFIX)) done.add(f);
   const closes = new Map();
   // Un cierre ilegible de la story no prueba que no esté: esa story queda sin decidir (no se toma), y se dice.
+  // Con el número repetido en el repo el run dir se llama `<tema>__<número>`, y su cierre se guarda con el número solo
+  // (`storyId: <número>`, en `<número>-<fecha>.json`): ese cierre es de este run dir si nombra su carpeta (`runDir`) o,
+  // sin carpeta, si es del mismo repo. El cierre de otro tema con el mismo número no lo cierra.
   const closesOf = (key) => {
     if (closes.has(key)) return closes.get(key);
-    const safe = key.replace(/[^\w.-]/g, '_');
-    const out = { starts: [], unreadable: false };
+    const numero = key.includes('__') ? key.slice(key.lastIndexOf('__') + 2) : null;
+    const safeOf = (k) => k.replace(/[^\w.-]/g, '_');
+    const prefijos = [safeOf(key), ...(numero ? [safeOf(numero)] : [])].map((x) => `${x}-`);
+    const out = { starts: [], delNumero: [], unreadable: false };
     for (const f of hist) {
-      if (f.endsWith(SUFFIX) || !f.startsWith(`${safe}-`)) continue;
+      if (f.endsWith(SUFFIX) || !prefijos.some((p) => f.startsWith(p))) continue;
       try {
         const m = JSON.parse(fs.readFileSync(path.join(histDir, f), 'utf8')).marker;
         const t = Date.parse(m && m.startedAt);
         if (m && String(m.storyId) === key && Number.isFinite(t)) out.starts.push(t);
+        else if (m && numero && String(m.storyId) === numero && Number.isFinite(t)) {
+          out.delNumero.push({ t, carpeta: m.runDir ? path.basename(String(m.runDir).replace(/[\\/]+$/, '')) : null, repo: m.repoPath || null });
+        }
       } catch (e) {
         out.unreadable = true;
         problems.push(`${path.join(histDir, f)}: cierre ilegible (${e.message}); las ejecuciones de la story ${key} no se miraron`);
@@ -179,14 +187,18 @@ function findUnclosed(opts = {}) {
       if (done.has(`${name}${SUFFIX}`)) continue;
       // lo barato primero: el registro y git; los cierres (que pesan) sólo para lo que pasa
       if (repoGates === undefined) repoGates = gatesOf(repo);
-      const mine = repoGates.filter((x) => x.t >= start && x.t <= start + GATES_WINDOW_MS && gateIsStory(x.g, key)).map((x) => x.g);
+      // con el número de historia repetido en el repo la carpeta es `<tema>__<número>`, y el marcador y el registro
+      // anotan el número solo
+      const numero = key.includes('__') ? key.slice(key.lastIndexOf('__') + 2) : null;
+      const mine = repoGates.filter((x) => x.t >= start && x.t <= start + GATES_WINDOW_MS && (gateIsStory(x.g, key) || (numero && gateIsStory(x.g, numero)))).map((x) => x.g);
       if (!mine.length) {
         if (tracked === undefined) tracked = trackedRuns(repo, problems);
         if (!tracked || tracked.has(name)) continue;
       }
-      if (live.some((x) => String(x.storyId) === key && sameRepo(realOr(x.repoPath), realOr(repo), platform))) continue;
+      if (live.some((x) => (String(x.storyId) === key || (numero && String(x.storyId) === numero)) && sameRepo(realOr(x.repoPath), realOr(repo), platform))) continue;
       const c = closesOf(key);
       if (c.unreadable || c.starts.some((t) => Math.abs(t - start) <= CLOSE_TOLERANCE_MS)) continue;
+      if (c.delNumero.some((x) => (x.carpeta ? x.carpeta === name : x.repo && sameRepo(realOr(x.repo), realOr(repo), platform) && Math.abs(x.t - start) <= CLOSE_TOLERANCE_MS))) continue;
       runs.push({ repo, dir: path.join(base, name), name, key, start, gates: mine, why: mine.length ? 'gates.log' : 'nunca entró a git', porSesion });
     }
   }
@@ -255,6 +267,10 @@ function buildDump(run, { casasFirmas } = {}) {
     marker: { sessionId, storyId: run.key, repoPath: run.repo, startedAt: new Date(run.start).toISOString(), cierre },
     gates,
   };
+  // el repo real, como en un cierre: sin él, el sitio nombra la ejecución por la carpeta (un clon `th-tope` sale como
+  // producto). Se lee del .git, sin invocar git; sin .git, no se pone
+  const real = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'repo-attrib.js')).realRepo(run.repo);
+  if (real) dump.repo = real;
   if (!gates.length) no.gates = 'el gates.log de esta máquina no tiene renglones de esta ejecución';
   const f = readIfThere(path.join(run.dir, 'findings.json'), JSON.parse);
   if (f.ok && Array.isArray(f.value)) dump.hallazgos = f.value.map((x) => pick(x, ['rule_id', 'severity', 'advisor', 'disposition']));

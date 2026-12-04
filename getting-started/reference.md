@@ -46,8 +46,11 @@ Ten words, each with a single meaning on these pages:
 - **On Windows, native**: Node 24 (Node 22 or later is enough), PowerShell 7, `tar` (Windows 10 and later bring it) and Git for
   Windows. Git is needed so the controls that are bash scripts run, the safety guard among them, and to sign with a click.
   What happens to those controls without it was not measured: that is why it is required. The harness still downloads as
-  files. Python is not needed. Through WSL, the same as on Mac and Linux, inside WSL.
+  files. Python is not needed for the harness (it is for the version 7 planning skills, below). Through WSL, the same as on Mac and Linux, inside WSL.
 - **On Mac and Linux**: Bash, Python 3, `tar`, `curl` and Node 24 (Node 22 or later is enough; tested on 22 and 24). Git is not needed.
+- **For the version 7 planning skills** (`bmad` 7, on a machine the team moved to that version): `uv` and a Python 3.11
+  or later that `uv` finds (`uv python find ">=3.11"`). Without them the harness works the same and the machine stays on
+  version 6, with a notice that says what to install.
 - **Node 20**: 20 is tolerated only to update an existing installation; it is not tested.
 - **The reviewers for your stack** that your team brings may need more (the .NET ones, the .NET SDK your plugin
   targets): each pack says so.
@@ -97,6 +100,11 @@ brew install node python
 ```
 
 **On Linux**, do the same with your distribution's package manager. Check that `node --version` shows Node 24 (or 22).
+
+**For the version 7 planning skills**, also `uv` and a Python 3.11 or later. With winget,
+`winget install --id=astral-sh.uv -e` and `winget install --id=Python.Python.3.12 -e`; with Homebrew, `brew install uv python`;
+on Linux, `uv` with `pipx install uv` (or `dnf`, `pacman`) and, if the distribution's Python is older than 3.11,
+`uv python install 3.12`. Check it with `uv python find ">=3.11"`. Without them the machine stays on version 6.
 
 ### 2. Download and install
 

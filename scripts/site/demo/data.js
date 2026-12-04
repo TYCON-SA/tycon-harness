@@ -541,7 +541,8 @@ function oficinasDeEjemplo(ahora = Date.now()) {
   });
   return [
     { id: 'mac-lead', person: LEAD, conectada: true, sinConexionDesde: null, marcas: [], foto: foto([
-      sesion('Coordinadora', 'coordina', { haciendo: 'Coordina las sesiones de esta máquina' }),
+      // coordina y además espera una firma del registro: la mano levantada cuenta en «esperan tu firma»
+      sesion('Coordinadora', 'coordina', { haciendo: 'Coordina las sesiones de esta máquina', mano: 'dueno', manoEtiqueta: 'Espera tu firma', manoPor: 'Firma: aprobar un cambio de los controles del repo' }),
       sesion('Atlas', 'prueba', { titulo: 'Aviso cuando un pedido sale de la cola', fin: fin(40), avance: 55, pasos: pasos(5) }),
       sesion('Boro', 'firma', { titulo: 'Los avisos de espera llegan a quien corresponde', espera: 'el plan espera tu firma', fin: fin(65), avance: 27, pasos: pasos(3) }),
       sesion('Cleo', 'trabajando', { titulo: 'La oficina se actualiza en tiempo real', fin: fin(90), avance: 73, pasos: pasos(8) }),
