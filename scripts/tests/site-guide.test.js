@@ -72,6 +72,20 @@ const HUELLA_INSTALACION = {
   en: '4894fcdd79def6d20067931fa67ec5d06ecbfed7968d4ff6ede1eca34b30daa6',
 };
 
+// 🔴 Falla con: la guía que dice «Son 26» y lista otras tantas, o «seis preguntas» con Arnés agrupando cuatro: el conteo
+//    escrito a mano se separa de las fichas de verdad
+test('F21-m Guia_LasFichas_CuentaLasDeVerdad', () => {
+  const C = require(path.join(ROOT, 'scripts', 'site', 'tabs', 'cards.js'));
+  const por = (p) => C.FICHAS.filter((f) => f.pestana === p).length;
+  const preguntasArnes = new Set(C.FICHAS.filter((f) => f.pestana === 'arnes').map((f) => f.pregunta)).size;
+  const es = fs.readFileSync(GUIA, 'utf8');
+  const en = fs.readFileSync(GUIA_EN, 'utf8');
+  assert.ok(es.includes(`Son ${C.FICHAS.length} (${por('arnes')} en Arnés, ${por('proyectos')} en Proyectos y ${por('corridas')} en\nEjecuciones)`), 'el total y el reparto, en castellano');
+  assert.ok(en.includes(`There are ${C.FICHAS.length} (${por('arnes')} in Harness, ${por('proyectos')} in Projects and ${por('corridas')} in Runs)`), 'en inglés');
+  assert.strictEqual(preguntasArnes, 4);
+  assert.match(es, /son cuatro de las seis/);
+});
+
 test('T5 Guia_LasPartesDeUso @story-2.32 @ac-3 @ac-4 @ac-5 @ac-7 @ac-8', () => {
   const t = leer(GUIA);
   const inst = t.indexOf(`\n## ${INSTALACION.es}`);

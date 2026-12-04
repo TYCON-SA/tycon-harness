@@ -367,9 +367,9 @@ site runs. Below, the night dashboard cards, grouped by their questions (see «T
 ### The dashboard cards
 
 The night dashboard measures the harness and the projects in six questions. The site shows those cards in their tab,
-with the same number as the dashboard: Harness groups them by question, and Projects and Runs put them in a grid above
-their table. There are 26, all of them about the organization: only maintainers see them. A person sees
-their tabs as before.
+with the same number as the dashboard. Harness groups its own by question: four of the six, because the cards of the other
+two are in Projects and Runs, in a grid above their table. There are 28 (18 in Harness, 7 in Projects and 3 in Runs), all of
+them about the organization: only maintainers see them. A person sees their tabs as before.
 
 **In Harness:**
 
