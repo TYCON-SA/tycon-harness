@@ -79,7 +79,12 @@ const json = (status, obj) => ({ status, tipo: 'application/json; charset=utf-8'
 // noche ya lo haya saneado al escribir: el archivo pudo llegar de otro lado
 const { sanear } = require('../../metrics/tokens-digest.js');
 const corto = (s, n = 300) => (typeof s === 'string' ? sanear(s).slice(0, n) : null);
-const dia = (f) => (typeof f === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f) ? `${f.slice(8, 10)}/${f.slice(5, 7)}` : '');
+// el día corto: «03/12» en castellano; en inglés con el mes en letras («Dec 3»), porque «03/12» se lee 12 de marzo
+const MESES_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+const dia = (f, idioma = 'es') => (typeof f === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(f)
+  ? (idioma === 'en' ? `${MESES_EN[Number(f.slice(5, 7)) - 1]} ${Number(f.slice(8, 10))}` : `${f.slice(8, 10)}/${f.slice(5, 7)}`) : '');
+// un motivo sin ninguna letra («..») no dice nada: cuenta como sin motivo
+const conLetras = (s) => (typeof s === 'string' && /\p{L}/u.test(s) ? s : null);
 // quién decidió, sin su correo: lo de antes de la arroba (como el historial de Mantenimiento)
 const alias = (q) => { const m = /^([a-z0-9][a-z0-9._+-]{0,63})@/.exec(String(q || '').trim().toLowerCase()); return m ? m[1] : null; };
 /** La versión de un archivo como la calcula git (el hash de su blob): sirve igual con un clon que con la copia sin git. */
@@ -368,7 +373,11 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
         const aprobada = x.doc.estado === 'aprobada';
         const enPerfil = aprobada && pq.huellas ? pq.huellas.has(x.huella) : null;
         const esperando = esperandoDe(m, x.huella);
-        return { huella: x.huella, estado: x.doc.estado, patron: corto(x.doc.patron), quien: alias(d.por), el: corto(d.el, 10), texto: aprobada ? corto(d.texto) : null, motivo: aprobada ? null : corto(d.motivo),
+        // el título: la regla en palabras, si la noche la redactó; si no, la herramienta y su patrón. El patrón solo es un
+        // comando cortado («node <ruta>») y muchas decisiones quedan con el mismo
+        const r = isObject(x.doc.redaccion) && typeof x.doc.redaccion.trigger === 'string' ? x.doc.redaccion : null;
+        const titulo = r ? corto(r.trigger, 160) : [corto(x.doc.herramienta, 40), corto(x.doc.patron, 120)].filter(Boolean).join(': ');
+        return { huella: x.huella, estado: x.doc.estado, titulo, patron: corto(x.doc.patron), quien: alias(d.por), el: corto(d.el, 10), texto: aprobada ? corto(d.texto) : null, motivo: aprobada ? null : conLetras(corto(d.motivo)),
           pedido: dePlataforma(d.pedido) ? d.pedido : null, enPerfil, esperando, reproponer: aprobada && enPerfil === false && !esperando && perfilLeido && unaLinea(d.texto) };
       });
     const suma = (o) => Object.values(o).filter(Number.isInteger).reduce((a, b) => a + b, 0);
@@ -392,7 +401,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     const t = (k, v) => T(idioma, k, v);
     const frases = [m.frase, m.pedidos && m.pedidos.frase, m.paquetes && m.paquetes.aviso].filter(Boolean).map((x) => `<p class="q-note">${esc(x)}</p>`).join('');
     const n = m.noche;
-    const noche = n ? `<p class="a-noche">${esc(t('aprend.noche', { dia: dia(n.fecha), estado: t(`aprend.estadoNoche.${['medido', 'apagado', 'no_medido'].includes(n.estado) ? n.estado : 'otro'}`), modelo: n.modelo || t('aprend.sinModelo'), n: n.sinRedactar === null ? '?' : n.sinRedactar, filtradas: n.filtradas === null ? '?' : n.filtradas }))}</p>` : '';
+    const noche = n ? `<p class="a-noche">${esc(t('aprend.noche', { dia: dia(n.fecha, idioma), estado: t(`aprend.estadoNoche.${['medido', 'apagado', 'no_medido'].includes(n.estado) ? n.estado : 'otro'}`), modelo: n.modelo || t('aprend.sinModelo'), n: n.sinRedactar === null ? '?' : n.sinRedactar, filtradas: n.filtradas === null ? '?' : n.filtradas }))}</p>` : '';
     const puedeEnviar = m.pedidos && m.pedidos.estado === 'leido';
     const puedeRechazar = puedeEnviar && !m.escritura.rechazar;
     const boton = (accion, falta, recomendada) => `<button type="button" class="a-elegir${recomendada ? ' recomendada' : ''}" data-accion="${accion}"${falta || !puedeEnviar ? ` disabled title="${esc(falta || m.pedidos.frase)}"` : ''} aria-pressed="false">${esc(t(`aprend.${CLAVE_DEL_BOTON[accion]}`))}</button>`;
@@ -407,8 +416,8 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     const enlace = (texto, url) => (url && ENLACE.test(url) ? `<a href="${esc(url)}" rel="noopener noreferrer" target="_blank">${esc(texto)}</a>` : esc(texto));
     const carta = (p) => {
       const numeros = p.personas === null
-        ? t('aprend.numeros', { maquinas: p.maquinas === null ? '?' : p.maquinas, veces: p.veces === null ? '?' : p.veces, desde: dia(p.desde), hasta: dia(p.hasta) })
-        : t(p.personas === 1 ? 'aprend.numerosUnaPersona' : 'aprend.numerosPersonas', { personas: p.personas, veces: p.veces === null ? '?' : p.veces, desde: dia(p.desde), hasta: dia(p.hasta) });
+        ? t('aprend.numeros', { maquinas: p.maquinas === null ? '?' : p.maquinas, veces: p.veces === null ? '?' : p.veces, desde: dia(p.desde, idioma), hasta: dia(p.hasta, idioma) })
+        : t(p.personas === 1 ? 'aprend.numerosUnaPersona' : 'aprend.numerosPersonas', { personas: p.personas, veces: p.veces === null ? '?' : p.veces, desde: dia(p.desde, idioma), hasta: dia(p.hasta, idioma) });
       const regla = p.regla ? `<p class="a-regla"><b>${esc(t('aprend.reglaSugerida'))}</b> ${esc(p.regla.trigger)} → ${esc(p.regla.action)}${p.regla.confianza === null ? '' : ` <span class="a-meta">${esc(t('aprend.confianza', { n: Math.round(p.regla.confianza * 100) }))}</span>`}</p>`
         : `<p class="a-sin">${esc(p.sinRedaccion)}</p>`;
       // lo que ya espera un pull request no se vuelve a decidir: ni botones, ni casilla, ni resaltado
@@ -428,11 +437,11 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     const pendientes = `<div class="a-bloque"><h2>${esc(t('aprend.titulo', { n: delEquipo.length }))}</h2>${delEquipo.length ? delEquipo.map(carta).join('') : `<p class="q-note">${esc(t('aprend.vacio'))}</p>`}</div>`
       + (deUna.length ? `<div class="a-bloque a-de-una"><h2>${esc(t('aprend.tituloDeUna', { n: deUna.length }))}</h2><p class="q-note">${esc(t('aprend.deUnaNota'))}</p>${deUna.map(carta).join('')}</div>` : '');
     const decidida = (x) => {
-      const que = x.estado === 'aprobada' ? `${t('aprend.aprobada')}: ${x.texto || ''}` : `${t('aprend.rechazada')}: ${x.motivo || ''}`;
+      const que = x.estado === 'aprobada' ? (x.texto ? `${t('aprend.aprobada')}: ${x.texto}` : t('aprend.aprobada')) : (x.motivo ? `${t('aprend.rechazada')}: ${x.motivo}` : t('aprend.rechazada'));
       const perfil = x.estado !== 'aprobada' ? '' : x.esperando ? ` · ${enlace(t('aprend.esperando'), x.esperando.enlace)}`
         : x.enPerfil === true ? ` · ${esc(t('aprend.enElPerfil'))}` : x.enPerfil === false ? ` · ${enlace(t('aprend.noLlego'), x.pedido)}` : '';
       const volver = x.reproponer && !m.escritura.aprobar && puedeEnviar ? ` <button type="button" class="btn a-reproponer" data-huella="${esc(x.huella)}">${esc(t('aprend.reproponer'))}</button>` : '';
-      return `<li data-huella="${esc(x.huella)}"><b>${esc(x.patron || x.huella)}</b> <span class="a-meta">${esc([que, x.quien, dia(x.el)].filter(Boolean).join(' · '))}</span>${perfil}${volver}</li>`;
+      return `<li data-huella="${esc(x.huella)}"><b>${esc(x.titulo || x.patron || x.huella)}</b> <span class="a-meta">${esc([que, x.quien, dia(x.el, idioma)].filter(Boolean).join(' · '))}</span>${perfil}${volver}</li>`;
     };
     const historial = `<details class="a-historial a-bloque"><summary>${esc(t('aprend.historial', { n: m.historial.length }))}</summary><ul class="a-lista">${m.historial.map(decidida).join('')}</ul></details>`;
     const pq = m.paquetes || { lista: [] };
@@ -816,4 +825,4 @@ ${BUSY.TRABAJANDO}
 })();
 `;
 
-module.exports = { crearRutas, borradorAlArnes, leerPropuestas, LECTURAS, CLIENTE, TECHO };
+module.exports = { crearRutas, borradorAlArnes, leerPropuestas, dia, LECTURAS, CLIENTE, TECHO };
