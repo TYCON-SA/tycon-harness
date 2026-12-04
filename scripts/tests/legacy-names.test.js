@@ -516,6 +516,115 @@ test('T26 LegacyNames_MigrateMachine_NoBackupNoRewrite', (t) => {
   assert.strictEqual(res.renamed, 1, 'RENAMED cuenta sólo lo reescrito de verdad');
 });
 
+// ── la última pasada sobre la máquina: estados, respaldos y registro de usos (T23) ─────────────────────────────
+// Un estado con nombre viejo pasa al nuevo (sin el nuevo, se mueve; con los dos, el viejo va a retired-names/); los del
+// freno de producción no se tocan (los migra el freno); se van los respaldos que ya estaban y quedan los nuevos; el
+// registro de usos se va sólo si ningún uso cae en la ventana del buzón. Lo que se informa no nombra un nombre viejo.
+function finalLab(prefix) {
+  const base = tmp(prefix);
+  const H = path.join(base, 'casa');
+  const G = path.join(base, 'guides');
+  write(G, { 'scripts/metrics/runs.js': '//\n' });
+  const st = path.join(H, '.claude', '.tycon-pipeline');
+  fs.mkdirSync(st, { recursive: true });
+  const map = mapOf([
+    { kind: 'file', old: `scripts/metrics/${'corri' + 'das'}.js`, new: 'scripts/metrics/runs.js', batch: 'lab', callers: ['machine'] },
+    { kind: 'state-file', old: `~/.claude/.tycon-pipeline/${W.bajar}.log`, new: '~/.claude/.tycon-pipeline/download-lab.log', batch: 'lab' },
+    { kind: 'state-file', old: `~/.claude/.tycon-pipeline/${W.copia}.json`, new: '~/.claude/.tycon-pipeline/copy-lab.json', batch: 'lab' },
+    { kind: 'state-file', old: `~/.claude/.tycon-pipeline/${W.datos}`, new: '~/.claude/.tycon-pipeline/data-lab', batch: 'lab' },
+    { kind: 'state-file', old: `~/.claude/.tycon-pipeline/${W.motivo}.json`, new: '~/.claude/.tycon-pipeline/guard-lab.json', batch: 'P' },
+  ]);
+  return { base, H, G, st, map, run: (extra = {}) => lib().migrateMachine({ map, home: H, guides: G, skills: path.join(base, 'no-skills'), env: { TYCON_TODAY: '2026-11-17' }, ...extra }) };
+}
+
+test('T23 LegacyNames_FinalMigration_StatesMovedOrKept', () => {
+  const { st, run } = finalLab('final-states');
+  fs.writeFileSync(path.join(st, `${W.bajar}.log`), 'historia\n');
+  fs.writeFileSync(path.join(st, `${W.copia}.json`), '{"viejo":1}\n');
+  fs.writeFileSync(path.join(st, 'copy-lab.json'), '{"nuevo":1}\n');
+  fs.mkdirSync(path.join(st, W.datos)); fs.writeFileSync(path.join(st, W.datos, 'x'), 'y');
+  fs.writeFileSync(path.join(st, `${W.motivo}.json`), '{"freno":1}\n');
+  const pending = run({ check: true });
+  assert.deepStrictEqual(pending.states.map((s) => s.state).sort(), ['copy-lab.json', 'data-lab', 'download-lab.log'], `con --check cuenta los tres y no el del freno (${JSON.stringify(pending.states)})`);
+  assert.ok(fs.existsSync(path.join(st, `${W.bajar}.log`)), 'con --check no mueve nada');
+  const res = run();
+  assert.strictEqual(fs.readFileSync(path.join(st, 'download-lab.log'), 'utf8'), 'historia\n', 'sin el nuevo, el viejo se mueve con su historia');
+  assert.ok(!fs.existsSync(path.join(st, `${W.bajar}.log`)), 'y el viejo ya no está');
+  assert.strictEqual(fs.readFileSync(path.join(st, 'data-lab', 'x'), 'utf8'), 'y', 'una carpeta de estado se mueve entera');
+  assert.strictEqual(fs.readFileSync(path.join(st, 'copy-lab.json'), 'utf8'), '{"nuevo":1}\n', 'con los dos, queda el nuevo');
+  const kept = fs.readdirSync(path.join(st, 'retired-names'));
+  assert.strictEqual(kept.length, 1, 'el viejo va a una sola carpeta de respaldo por corrida');
+  assert.strictEqual(fs.readFileSync(path.join(st, 'retired-names', kept[0], `${W.copia}.json`), 'utf8'), '{"viejo":1}\n', 'y el viejo queda guardado, nunca borrado');
+  assert.ok(fs.existsSync(path.join(st, `${W.motivo}.json`)) && !fs.existsSync(path.join(st, 'guard-lab.json')), 'el estado del freno de producción no se toca');
+  const said = JSON.stringify(res.states);
+  for (const w of [W.bajar, W.copia, W.datos]) assert.ok(!said.includes(w), `lo que se informa nombra sólo el nombre nuevo (${said})`);
+  assert.strictEqual(run().states.length, 0, 'la segunda corrida no tiene nada que migrar');
+});
+
+test('T23 LegacyNames_FinalMigration_OldBackupsGoNewOnesStay', () => {
+  const { H, G, run } = finalLab('final-backups');
+  const claude = path.join(H, '.claude');
+  const old = `node "${G}/scripts/metrics/${'corri' + 'das'}.js"`;
+  write(H, { '.claude/settings.json': { hooks: { Stop: [{ hooks: [{ type: 'command', command: old }] }] } } });
+  fs.writeFileSync(path.join(claude, 'settings.json.bak-legacy-names-20261001000000'), '{}\n');
+  fs.writeFileSync(path.join(claude, 'otro.json.bak-legacy-names-20261001000000'), '{}\n');
+  fs.mkdirSync(path.join(H, '.git-hooks'));
+  fs.writeFileSync(path.join(H, '.git-hooks', 'pre-commit.bak-legacy-names-20261001000000'), '#!/bin/sh\n');
+  const agents = path.join(H, 'Library', 'LaunchAgents');
+  fs.mkdirSync(agents, { recursive: true });
+  fs.writeFileSync(path.join(agents, 'lab.x.plist.bak-legacy-names-20261001000000'), '<plist/>\n');
+  const res = run();
+  const left = (dir) => fs.readdirSync(dir).filter((n) => n.includes('.bak-legacy-names-'));
+  assert.strictEqual(res.renamed, 1, 'la ruta vieja se reescribe');
+  const now = left(claude);
+  assert.ok(!now.includes('settings.json.bak-legacy-names-20261001000000'), `el respaldo de una corrida anterior se va (${now.join(' ')})`);
+  assert.ok(now.some((n) => n.startsWith('settings.json.bak-legacy-names-') && !n.endsWith('20261001000000')), 'el de esta corrida queda, por si la reescritura de hoy falló');
+  assert.ok(now.includes('otro.json.bak-legacy-names-20261001000000'), 'un archivo que la migración no reescribe no es suyo: no se toca');
+  assert.deepStrictEqual(left(path.join(H, '.git-hooks')), [], 'el respaldo de un hook de git se va');
+  assert.deepStrictEqual(left(agents), [], 'y el de un LaunchAgent');
+  run();
+  assert.deepStrictEqual(left(claude), ['otro.json.bak-legacy-names-20261001000000'], 'la corrida siguiente se lleva el de la anterior');
+});
+
+test('T23 LegacyNames_FinalMigration_UseRecordsOnlyOutsideTheWindow', () => {
+  const { st, run } = finalLab('final-uses');
+  const log = path.join(st, 'legacy-names.jsonl');
+  const marks = path.join(st, 'legacy-names.d');
+  const line = (day) => `${JSON.stringify({ day, kind: 'env', old: 'X', new: 'Y', script: 's' })}\n`;
+  const seed = (text) => { fs.writeFileSync(log, text); fs.mkdirSync(marks, { recursive: true }); fs.writeFileSync(path.join(marks, '2026-10-01-abc'), ''); };
+  // con el día fijo del laboratorio (finalLab), la ventana es la semana que termina ese día: el primer uso queda afuera
+  seed(line('2026-10-01') + line('2026-11-11'));
+  let res = run();
+  assert.ok(fs.existsSync(log) && fs.existsSync(marks), 'con un uso dentro de la ventana, el registro y sus marcas quedan');
+  assert.ok(!res.cleared.includes('legacy-names.jsonl'));
+  seed(`${line('2026-10-01')}renglón roto\n`);
+  run();
+  assert.ok(fs.existsSync(log), 'con un renglón que no se lee, queda: podría ser un uso reciente');
+  seed(line('2026-10-01') + line('2026-11-10'));
+  res = run({ check: true });
+  assert.ok(fs.existsSync(log) && res.cleared.length === 0, 'con --check no se borra nada');
+  res = run();
+  assert.ok(!fs.existsSync(log) && !fs.existsSync(marks), 'con todo fuera de la ventana, se van el registro y sus marcas');
+  assert.deepStrictEqual(res.cleared.sort(), ['legacy-names.d', 'legacy-names.jsonl']);
+  fs.mkdirSync(marks); fs.writeFileSync(path.join(marks, '2026-10-01-abc'), '');
+  run();
+  assert.ok(!fs.existsSync(marks), 'marcas sueltas sin registro también se van');
+  assert.strictEqual(run().cleared.length, 0, 'sin nada que borrar, nada que informar');
+});
+
+test('T23 LegacyNames_FinalMigration_CliReportsRetiredApart', () => {
+  const { base, H, G, st, map } = finalLab('final-cli');
+  const mf = path.join(base, 'map.json');
+  fs.writeFileSync(mf, JSON.stringify(map));
+  fs.writeFileSync(path.join(st, `${W.bajar}.log`), 'h\n');
+  const r = spawnSync(process.execPath, [LIB, '--migrate-machine', '--map', mf, '--home', H, '--guides', G, '--skills', path.join(base, 'no-skills')], { encoding: 'utf8', env: { ...process.env, TYCON_TODAY: '2026-11-17' } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /^RENAMED:0$/m);
+  assert.match(r.stdout, /^RETIRED:1$/m);
+  assert.match(r.stdout, /^~ estado download-lab\.log: movido a su nombre nuevo$/m);
+  assert.ok(!/^ {2}/m.test(r.stdout), `los renglones de la última pasada no empiezan con dos espacios: el instalador los mostraría como rutas reescritas (${r.stdout})`);
+});
+
 // ── claves, estado, opciones con --, y el registro que no puede escribir ─────────
 test('LegacyNames_KeysStateDashesAndLogFailure', () => {
   const home = tmp('misc');
