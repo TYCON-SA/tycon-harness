@@ -144,10 +144,16 @@ test('Inicio_Declarados_DicenDondeSeDecidenSinEnlace', () => {
   const filas = views.filasInicioMantenedor(modelo(), { ahora: AHORA, enlaceOperaciones: ADO });
   const dec = filas.find((f) => f.clave === 'declarados_por_vencer');
   assert.strictEqual(dec.enlace, '#decidir-declarados_por_vencer');
-  const html = views.listasDeDecision(modelo(), { enlaceOperaciones: ADO, ahora: AHORA });
+  // 🔴 Falla con: un dato declarado ya vencido que dice «vence el», o el texto que manda al archivo de deudas de
+  //    vulnerabilidades: los datos declarados viven en scripts/nightly/dashboard/declared.json del repo de operaciones.
+  const m = modelo();
+  m.declarados.lista.push({ id: 'incidentes-por-maquina', review_before: '2026-10-19' });
+  const html = views.listasDeDecision(m, { enlaceOperaciones: ADO, ahora: AHORA });
   const seccion = html.split('id="decidir-declarados_por_vencer"')[1].split('</section>')[0];
-  assert.match(seccion, /pending-vulnerabilities\.json/, 'dice dónde se decide');
+  assert.match(seccion, /scripts\/nightly\/dashboard\/declared\.json/, 'dice dónde se decide');
+  assert.doesNotMatch(seccion, /pending-vulnerabilities/);
   assert.match(seccion, /GHSA-xxxx · vence el 2026-10-25/, 'y lista lo que vence');
+  assert.match(seccion, /incidentes-por-maquina · venció el 2026-10-19/, 'lo vencido dice que venció');
   assert.doesNotMatch(seccion, /href=/, 'sin enlace: no hay un pedido');
 });
 

@@ -519,7 +519,7 @@ function listasDeDecision(m, { enlaceOperaciones = null, remotoOperaciones = nul
       const dec = m.declarados;
       const vencen = medida(dec) ? (dec.lista || []).filter((d) => { const x = Date.parse(`${d.review_before}T00:00:00Z`); return Number.isFinite(x) && x - ahora <= 7 * DIA; }) : [];
       const cuerpo = medida(dec)
-        ? `<p class="q-note">${esc(T('decidir.declaradosDonde'))}</p>${ul(vencen.map((d) => renglonDeLista(null, `${esc(d.id)} · ${esc(T('decidir.vence', { fecha: d.review_before }))}`)), 'vista.ninguno')}`
+        ? `<p class="q-note">${esc(T('decidir.declaradosDonde'))}</p>${ul(vencen.map((d) => renglonDeLista(null, `${esc(d.id)} · ${esc(T(Date.parse(`${d.review_before}T00:00:00Z`) < ahora ? 'decidir.vencio' : 'decidir.vence', { fecha: d.review_before }))}`)), 'vista.ninguno')}`
         : `<p class="q-note">${esc(conFecha(dec, idioma))}</p>`;
       out.push(seccion(titulo, cuerpo, null, `decidir-${clave}`));
       continue;
