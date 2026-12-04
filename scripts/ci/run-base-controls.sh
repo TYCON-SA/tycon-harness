@@ -993,7 +993,7 @@ function alarm(a) {
     const before = blobOf(a.root, from, w.path); const after = blobOf(a.root, to, w.path);
     if (before === after || approvedEntry(approvals, w.path, after || 'borrado')) continue;
     const last = trimNl(git(a.root, ['log', '-1', '--format=%H', `${from}..${to}`, '--', w.path], { allowFail: true }).stdout || '') || to;
-    console.log(`⚠️ base-controls: aviso — main trajo ${w.path} en ${short(last)} sin constancia del dueño. Revisá qué cambió (git diff ${short(from)} ${short(to)} -- ${w.path}); si está bien, lo firma el dueño: desde una sesión se corre este comando solo y él lo aprueba con su click en el cuadro de opciones o su «aprobado» (o lo corre él en una terminal, con --terminal): bash ${SELF} approve --root <repo> --file ${w.path} --rev ${short(to)}`);
+    console.log(`⚠️ base-controls: aviso — main trajo ${w.path} en ${short(last)} sin constancia del dueño. Revisá qué cambió (git diff ${short(from)} ${short(to)} -- ${w.path}); si está bien, lo firma el dueño: desde una sesión se corre este comando solo y él lo aprueba con su click en el cuadro de opciones o su «aprobado»: bash ${SELF} approve --root <repo> --file ${w.path} --rev ${short(to)}`);
   }
   for (const p of [...a.rules].sort()) {
     if (!p.endsWith('.json') || blobOf(a.root, from, p) === blobOf(a.root, to, p)) continue;
@@ -1175,7 +1175,7 @@ function cmdRun() {
       if (ajenas.length) reasons.push(`el pedido viene de una copia ajena del repo y trae constancias nuevas: no cuentan, porque se escribieron en la máquina de otra persona (${ajenas.map((x) => short(x.hash)).join(', ')}). La firma del dueño va por una rama del repo: se reabre el pedido con sus commits y la constancia se firma ahí`);
     }
     if (unproven.length && !inBase) reasons.push(`no pude leer las constancias de la base ${short(a.base)}: una aprobación por delegación no se da por buena sin compararla (${unproven.map((x) => short(x.hash)).join(', ')})`);
-    else if (unproven.length && !deCopiaAjena) reasons.push(`una aprobación por delegación nueva ya no vale: el dueño la firma en la ventana o en su terminal (${unproven.map((x) => short(x.hash)).join(', ')})`);
+    else if (unproven.length && !deCopiaAjena) reasons.push(`una aprobación por delegación nueva ya no vale: el dueño la firma con su click en la ventana o en el cuadro (${unproven.map((x) => short(x.hash)).join(', ')})`);
     if (rojoSinConstancia.length) reasons.push(`la pasada de la base ${rojoSinConstancia.join(', ')} frena, y ninguna constancia la tapa: mira las constancias mismas, así que corre siempre con el código de la base (una constancia del pedido tiene que traer el cuadro del dueño; se firma de nuevo con el comando de la firma)`);
     let approved = false;
     let refreshedOf = null;
@@ -1196,7 +1196,7 @@ function cmdRun() {
         if (!signed && !viaMain && a.noFolder.length) {
           reasons.push(NO_FOLDER(a.noFolder, a.hayCarpeta));
         } else if (!signed && !viaMain) {
-          reasons.push(`el pedido afloja un control sin la constancia del dueño: ${a.changed.join(', ')}. La firma, desde una sesión, con el click del dueño en el cuadro de opciones o su «aprobado» (o en una terminal, con --terminal; con el arnés instalado si el repo no trae este guion): ${signCommand('<repo>', a.entries, a.approvalsOut, a.baseArg)}`);
+          reasons.push(`el pedido afloja un control sin la constancia del dueño: ${a.changed.join(', ')}. La firma, desde una sesión, con el click del dueño en el cuadro de opciones o su «aprobado» (con el guion del arnés instalado si el repo no trae este): ${signCommand('<repo>', a.entries, a.approvalsOut, a.baseArg)}`);
         } else {
           // con la constancia: la regla de la base menos lo aprobado, que va en su versión del pedido; tiene que dar verde
           const rest = [...a.rules].filter((p) => !a.changed.includes(p));
@@ -1273,7 +1273,6 @@ function cmdPending() {
     : 'base-controls: la revisión exige la constancia sólo si los controles de la base dan rojo con el pedido (lo mide `run`); con las dos pasadas en verde no la pide, salvo otro rojo (el inventario, una delegación sin probar)');
   const firma = signCommand(a.root, a.entries, a.approvalsOut, a.baseArg, { guion: selfPath() });
   console.log(`la firma, desde la sesión (el dueño la aprueba en la ventana de permiso, o, donde la ventana no llega, con su click en el cuadro de opciones o su «aprobado»): ${firma}`);
-  console.log(`o, si prefiere, en su terminal: ${firma} --terminal`);
   // sin nombrar los archivos: la que sirve cuando el comando de arriba lo frena otro freno (el de producción frena todo
   // comando que nombre la puerta, también dentro de --entries)
   console.log(`o, sin nombrar los archivos (la lista la arma el guion desde el pedido): ${signCommandByRange(a.root, a.approvalsOut, a.baseArg, opt('--range'), a.hash, { guion: selfPath() })}`);
@@ -1381,7 +1380,7 @@ function cmdApprove() {
   }
   // aprobar un control es sólo del dueño: la delegación con la cita ya no vale
   if (rest.includes('--relayed-by')) {
-    console.error('🚫 run-base-controls approve: aprobar un control por delegación ya no vale: no se firmó nada. Lo aprueba el dueño en la ventana de permiso (este comando sin --relayed-by) o en su terminal (--terminal).');
+    console.error('🚫 run-base-controls approve: aprobar un control por delegación ya no vale: no se firmó nada. Lo aprueba el dueño en la ventana de permiso o con su click en el cuadro: este comando sin --relayed-by.');
     process.exit(1);
   }
   // con --terminal, o corrido a mano en una terminal, firma la terminal; si no, la ventana de permiso
@@ -1407,7 +1406,7 @@ function cmdApprove() {
   const rw = waiverLib();
   if (rw && rw.esWindows()) { approveInNewWindow(rw, root, out, entries); return; }
   if (process.env.BASE_CONTROLS_STDIN_INTERACTIVE !== '1') {
-    console.error('🔒 run-base-controls approve --terminal: pide una terminal interactiva de verdad (la constancia es del dueño, no de un agente). Correlo vos, en tu terminal.');
+    console.error('🔒 run-base-controls approve --terminal: pide una terminal interactiva de verdad (la constancia es del dueño, no de un agente). Desde una sesión va sin --terminal: el dueño la aprueba con su click en el cuadro.');
     process.exit(2);
   }
   console.error('Vas a firmar, como dueño, este cambio de control:');
@@ -1571,15 +1570,16 @@ function cmdClassify() {
 }
 
 // desde una sesión: vale sólo si el dueño dijo «Sí» en la ventana de permiso a este mismo comando
-// (scripts/lib/owner-window.js, del mismo árbol que este guion); si no, no se firma y se dice el comando de la terminal.
+// (scripts/lib/owner-window.js, del mismo árbol que este guion), o con su click en el cuadro; si no, no se firma.
 // La refirma tras traer main la puede dar la sesión designada (el freno la deja pasar sin ventana, con `via: delegacion`
 // en su registro): el guion la vuelve a clasificar y escribe la línea de la refirma sólo si da lo mismo que el registro
 function approveByWindow(root, out, entries, c) {
+  // el comando entero de la terminal: lo dice la negativa sólo si el guion corre fuera de la herramienta (owner-window.js)
   const terminal = `${signCommand(root, entries, out, opt('--base'), { guion: selfPath() })} --terminal`;
   let ow = null;
   let porQue = '';
   try { ow = require(path.join(process.env.BASE_CONTROLS_SELF_DIR || '', '..', 'lib', 'owner-window.js')); } catch (e) { ow = null; porQue = ` (${String((e && e.message) || e).split('\n')[0]})`; }
-  if (!ow) { console.error(`run-base-controls approve: no encuentro la ventana de permiso al lado de este guion${porQue}: no se firmó nada. Desde tu terminal: ${terminal}`); process.exit(1); }
+  if (!ow) { console.error(`run-base-controls approve: no encuentro la ventana de permiso al lado de este guion${porQue}: no se firmó nada. Corré el guion del arnés instalado, que la trae.`); process.exit(1); }
   // el guion, tal como lo lanzó la consola: este proceso es el del .sh (node lo reemplazó con exec)
   const argv = [path.join(process.env.BASE_CONTROLS_SELF_DIR, 'run-base-controls.sh'), cmd, ...rest];
   const sesion = process.env.CLAUDE_CODE_SESSION_ID || process.env.TYCON_SESSION_ID || process.env.CODEX_SESSION_ID || undefined;
@@ -1596,7 +1596,7 @@ function approveByWindow(root, out, entries, c) {
   }
   const reg = r.registro || {};
   if (firma !== REFRESH || reg.firma !== REFRESH || reg.refirma_de !== c.refirma_de || typeof reg.maquina !== 'string' || !reg.maquina || typeof reg.sesion !== 'string' || !reg.sesion) {
-    console.error(`run-base-controls approve: la refirma no da lo mismo que el registro de la ventana (${safe(c ? c.motivo : 'sin clase')}): no se firmó nada. Va a la ventana del dueño, o a su terminal: ${terminal}`);
+    console.error(`run-base-controls approve: la refirma no da lo mismo que el registro de la ventana (${safe(c ? c.motivo : 'sin clase')}): no se firmó nada. Va a la ventana o al cuadro del dueño: el mismo comando, sin la delegación.`);
     process.exit(1);
   }
   writeApproval(root, out, entries, withApprovalRecord(refreshLine(entries, c.refirma_de, reg.maquina, reg.sesion), r, firma));

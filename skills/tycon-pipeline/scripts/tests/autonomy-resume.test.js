@@ -244,9 +244,11 @@ test('T1 Detencion_AnotaElPedidoEnLaLista @story-8.298 @ac-1 @ac-6', (t) => {
   assert.match(f[0].comando, /resume-autonomy$/);
   assert.strictEqual(f[0].cwd, c.repo);
   assert.ok(out.reason.includes(`Quedó en la lista de firmas de la persona (${f[0].id})`), out.reason);
-  assert.match(out.reason, /Sólo ella decide si seguís: con su click o su terminal/);
+  assert.match(out.reason, /Sólo ella decide si seguís, con su click\./);
   assert.match(out.reason, /corré `marker\.js resume-autonomy`; si sale 1, seguís detenida/);
-  assert.match(out.systemMessage, /resume-autonomy --terminal --for-session 'ses-s'|resume-autonomy --terminal --for-session ses-s/, 'la persona ve el comando de su terminal');
+  // la persona ve cómo sigue: su click en el cuadro, no un comando de la terminal (T-453)
+  assert.match(out.systemMessage, /tu click en el cuadro/, 'la persona ve cómo sigue');
+  assert.doesNotMatch(out.systemMessage, /--terminal/, 'sin el comando de la terminal');
   // sin historia en el marcador, el título y el cuadro nombran la sesión, nunca «historia undefined»
   const sinHistoria = casaNueva(t);
   const ms = escribirMarcador(sinHistoria, { ...DETENIDA, storyId: undefined });
@@ -455,7 +457,8 @@ test('T7 ListaApagadaORota_DetieneIgual_YLoDice @story-8.298 @ac-7', (t) => {
   escribirMarcador(apagada);
   const h1 = cierre(apagada);
   assert.ok(h1.out && h1.out.decision === 'block', JSON.stringify(h1.out));
-  assert.match(h1.out.reason, /No quedó en la lista de firmas de la persona \([^)]+\): decide entrando a la sesión o desde su terminal: .*resume-autonomy --terminal --for-session/);
+  assert.match(h1.out.reason, /No quedó en la lista de firmas de la persona \([^)]+\)\. Sólo ella decide si seguís, con su click: corré `marker\.js resume-autonomy`/);
+  assert.doesNotMatch(h1.out.reason, /terminal/, 'sin el comando de la terminal (T-453)');
   assert.ok(leerMarcador(apagada).escalation.at, 'la detención queda anotada igual');
   assert.ok(gates(apagada).some((g) => g.name === 'autonomy-decision' && g.status === 'error' && g.motivo), 'el motivo queda en gates.log');
   assert.strictEqual(filas(apagada).length, 0);
@@ -618,7 +621,7 @@ test('T13 NoSeDelega_NiConElPerfil @story-8.298 @ac-15', (t) => {
   const r = DS.delegaSinVentana({ firma: 'autonomy-resume', sesion: COORD, destino: S, home: c.casa, estado: c.estado, env: {}, arnes: ARNES, perfil, cwd: c.repo });
   assert.strictEqual(r.ok, false, JSON.stringify(r));
   assert.strictEqual(r.motivo, DS.NUNCA_DELEGABLES.get('autonomy-resume'));
-  assert.match(r.motivo, /volver al modo autónomo lo decide el dueño con su click o su terminal: no se delega/);
+  assert.match(r.motivo, /volver al modo autónomo lo decide el dueño con su click: no se delega/);
   const s = firmas.SIGNATURES.find((x) => x.id === 'autonomy-resume');
   // se pide desde la pestaña de la coordinadora para la sesión detenida (T18), y sigue sin delegarse
   assert.ok(s && s.clickDelDueno === true && s.otherSession === 'yes' && s.level === 2, JSON.stringify(s));
