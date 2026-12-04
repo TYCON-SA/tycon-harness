@@ -22,7 +22,7 @@
  * T27 SharedBoard_ZonaDeLaMaquina_NoLaDelSitio      T28 Imagen_ReglasDelTableroSinLaMaquina
  * T29 LiveBoard_FirmaNoCanonica_Rechaza             T30 SharedBoard_FirmasVistas_SePodanEnMarcha
  * T31 SharedBoard_Pedidos_ConTopePorClave           T32 SharedBoard_Sync_HoraFueraDeRango
- * T33 SharedBoard_DiscoDeHistoriaYFirmas_NoCallan
+ * T33 SharedBoard_DiscoDeHistoriaYFirmas_NoCallan   T34 SharedBoard_Sync_TipoNoTexto
  *
  * stable-data: las horas entran por `ahora` fijo; la zona va en cada pedido.
  */
@@ -799,6 +799,27 @@ test('T32 SharedBoard_Sync_HoraFueraDeRango @story-8.340 @ac-24 — un hecho con
   assert.strictEqual(r.cuerpo.descartados.length, 1);
   assert.match(r.cuerpo.descartados[0].motivo, /hora/);
   assert.strictEqual(fila(dir, 'T-1').estado, 'curso', 'el hecho válido se aplica');
+  // en el borde del rango de Date el año no cabe en cuatro cifras: un merge así rompería la regla de realIso del lote
+  const dir2 = tmp('tb-');
+  sembrar(dir2, [{ id: 'T-1', titulo: 'uno', estado: 'curso', historia: 'H1' }, { id: 'T-2', titulo: 'dos', estado: 'curso', historia: 'H2' }]);
+  const borde = await pide(tablero(dir2), { comando: 'sync', facts: [
+    { tipo: 'merge', clave: 'lejos', at: 8.64e15, historia: 'H1' },
+    { tipo: 'merge', clave: 'antes', at: -1, historia: 'H1' },
+    { tipo: 'merge', clave: 'bien', at: AHORA - 60000, historia: 'H2' },
+  ] });
+  assert.strictEqual(borde.status, 200, JSON.stringify(borde.cuerpo));
+  assert.deepStrictEqual(borde.cuerpo.descartados.map((d) => d.hecho), ['lejos', 'antes']);
+  assert.strictEqual(fila(dir2, 'T-2').estado, 'hecho', 'el hecho bueno del mismo lote se aplica');
+  assert.strictEqual(fila(dir2, 'T-1').estado, 'curso');
+});
+
+test('T34 SharedBoard_Sync_TipoNoTexto @story-8.340 @ac-24 — un tipo que no es texto se descarta con su motivo, no queda callado', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [{ id: 'T-1', titulo: 'uno', estado: 'sin-empezar', historia: 'H1' }]);
+  const r = await pide(tablero(dir), { comando: 'sync', facts: [{ tipo: ['curso'], clave: 'k1', at: AHORA - 60000, historia: 'H1' }] });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.cuerpo));
+  assert.strictEqual(r.cuerpo.descartados.length, 1);
+  assert.match(r.cuerpo.descartados[0].motivo, /tipo/);
 });
 
 test('T33 SharedBoard_DiscoDeHistoriaYFirmas_NoCallan @story-8.340 @ac-3 @ac-18 — sin historia lo dice; sin poder anotar la firma, no atiende', async () => {
