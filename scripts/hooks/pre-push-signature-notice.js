@@ -15,8 +15,12 @@
  *   · la firma: corre `run-base-controls.sh pending` del propio repo, el mismo que se corre a mano, contra la main del
  *     remoto si la tiene, y si la revisión la va a pedir (o la puede pedir), imprime lo que imprime `pending`, con el
  *     comando de la firma.
- * Lo que no pudo medir (sin red, el tope, un error) lo dice en un renglón y deja salir. Tope: 10 s para el remoto y 40 s
- * para `pending`. Sale siempre 0.
+ *   · la CI en curso: con un remoto de GitHub, le pregunta a `gh` por las corridas de la rama que viaja. Si alguna está
+ *     corriendo o en cola, avisa cuántas y cuánto lleva la más vieja: el empuje la cancela y arranca otra entera, y en
+ *     una noche con la cola llena eso tiró el 21 % de los minutos de la CI pública. Un remoto que no es de GitHub no se
+ *     pregunta.
+ * Lo que no pudo medir (sin red, el tope, un error) lo dice en un renglón y deja salir. Tope: 10 s para el remoto y
+ * para `gh`, y 40 s para `pending`. Sale siempre 0.
  */
 const fs = require('fs');
 const path = require('path');
@@ -27,6 +31,10 @@ const ZERO = /^0+$/;
 const TOPE_REMOTO_MS = 10000;
 const TOPE_PENDING_MS = 40000;
 const decir = (texto) => console.error(`${TAG} ${texto}`);
+const TAG_CI = '[ci en curso]';
+const TOPE_GH_MS = 10000;
+// los estados de una corrida que todavía no terminó
+const EN_MARCHA = new Set(['queued', 'in_progress', 'waiting', 'requested', 'pending']);
 
 /** El entorno sin las variables que git le pone al gancho ni las del arnés: los guiones leen el repo de su carpeta. */
 function entornoLimpio() {
@@ -52,6 +60,29 @@ function mainDelRemoto(top, remoto) {
   const m = /^([0-9a-f]{40,64})\s+refs\/heads\/main$/m.exec(r.stdout || '');
   return m ? m[1] : null;
 }
+
+/**
+ * Las corridas de la rama que todavía no terminaron, según `gh` (parado en el repo, que elige el repo de GitHub por sus
+ * remotos): `{ ok: true, enMarcha: [{ minutos }] }`, o `{ ok: false, porque }` si no se pudo saber.
+ */
+function ciEnCurso(top, rama, ahora = Date.now()) { // stable-data: la edad de cada corrida se cuenta desde ahora
+  const r = spawnSync('gh', ['run', 'list', '--branch', rama, '--json', 'status,createdAt', '--limit', '30'], {
+    cwd: top, env: entornoLimpio(), encoding: 'utf8', windowsHide: true, timeout: TOPE_GH_MS, killSignal: 'SIGKILL',
+  });
+  if (r.error) return { ok: false, porque: r.error.code === 'ENOENT' ? 'no está gh' : r.error.message };
+  if (r.signal) return { ok: false, porque: `gh no contestó en ${TOPE_GH_MS / 1000} s` };
+  if (r.status !== 0) return { ok: false, porque: `gh salió ${r.status}` };
+  let corridas;
+  try { corridas = JSON.parse(r.stdout || '[]'); } catch (_) { return { ok: false, porque: 'gh no devolvió una lista' }; }
+  if (!Array.isArray(corridas)) return { ok: false, porque: 'gh no devolvió una lista' };
+  const enMarcha = corridas.filter((c) => c && EN_MARCHA.has(c.status))
+    .map((c) => ({ minutos: Math.max(0, Math.round((ahora - Date.parse(c.createdAt)) / 60000)) }))
+    .filter((c) => Number.isFinite(c.minutos));
+  return { ok: true, enMarcha };
+}
+
+/** ¿El remoto es de GitHub? Por su dirección (un nombre de remoto se resuelve antes). */
+const esDeGitHub = (url) => /github\.com[:/]/i.test(String(url || ''));
 
 /** El remoto para mostrar: un nombre tal cual; una dirección, sin el usuario ni la clave que puede traer. */
 function paraMostrar(remoto) {
@@ -83,6 +114,20 @@ function main(argv, entrada) {
   }
   if (enRemoto && git(top, ['cat-file', '-e', `${enRemoto}^{commit}`]).status === 0) base = enRemoto;
 
+  // la CI en curso, sólo con un remoto de GitHub (un nombre se resuelve a su dirección)
+  const url = /^[\w.-]+$/.test(remoto) ? (git(top, ['remote', 'get-url', remoto]).stdout || '').trim() : remoto;
+  if (esDeGitHub(url)) {
+    const nombreRama = rama.ref.replace(/^refs\/heads\//, '');
+    const ci = ciEnCurso(top, nombreRama);
+    if (!ci.ok) console.error(`${TAG_CI} no pude ver si la CI de la rama ${nombreRama} ya corre (${ci.porque}).`);
+    else if (ci.enMarcha.length) {
+      const vieja = Math.max(...ci.enMarcha.map((c) => c.minutos));
+      console.error(`${TAG_CI} ⚠️ la CI de la rama ${nombreRama} ya está corriendo: ${ci.enMarcha.length} corrida(s), la más vieja hace ${vieja} min.`);
+      console.error(`${TAG_CI}    este empuje la cancela y arranca otra entera, en la misma cola que comparten todos los pedidos.`);
+      console.error(`${TAG_CI}    Si podés, esperá a que termine o juntá los commits en un solo empuje. No frena: el empuje sale igual.`);
+    }
+  }
+
   // la firma
   const r = spawnSync('bash', [guion, 'pending', '--root', top, '--base', base, '--range', `${base}...HEAD`], {
     cwd: top, env: entornoLimpio(), encoding: 'utf8', windowsHide: true, timeout: TOPE_PENDING_MS, killSignal: 'SIGKILL',
@@ -105,4 +150,4 @@ if (require.main === module) {
   try { main(process.argv.slice(2), entrada); } catch (e) { decir(`no pude mirar la firma ni main: ${e.message}`); }
   process.exitCode = 0;
 }
-module.exports = { main, ramasQueViajan };
+module.exports = { main, ramasQueViajan, ciEnCurso, esDeGitHub };
