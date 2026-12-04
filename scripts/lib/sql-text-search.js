@@ -37,9 +37,18 @@ function programOf(text) {
   return { name, words: words.slice(1) };
 }
 
+// En cualquier lugar del comando (no sólo como primera palabra de un tramo: `sudo -u x psql`, `timeout 30 psql`,
+// `docker exec pg psql`, un bucle que termina en `| psql`): un cliente de base, `dotnet ef` o algo que corre un texto.
+const RUNNER_ANYWHERE = /(?:^|[^\w.-])(?:sqlcmd|osql|isql|psql|mysql|mariadb|sqlite3|bcp|invoke-sqlcmd|mssql-cli|usql|sqlpackage|sh|bash|zsh|dash|ksh|fish|eval|source|xargs|parallel)(?![\w-])|\bdotnet\s+ef\b/i;
+// lo que se lleva lo encontrado a otro lado: una sustitución (`Q=$(grep …)`, comillas invertidas, `<(…)`) o una
+// redirección a un archivo (`> q.txt`); las que van a otro descriptor o a /dev/null no
+const CARRIES_OUT = /\$\(|`|<\(|>\(/;
+const FILE_REDIRECT = />{1,2}\s*(?!&|\/dev\/null(?![\w/.-]))[^\s>]/;
+
 function onlySearchesSqlText(cmd) {
   const text = String(cmd || '');
   if (!SENTENCE.test(text)) return false;
+  if (RUNNER_ANYWHERE.test(text) || CARRIES_OUT.test(text) || FILE_REDIRECT.test(text.replace(/\d*>&\d*-?|&>>?\s*\/dev\/null/g, ''))) return false;
   let segs;
   try { segs = segmentos(text); } catch (_) { return false; }
   let rest = text;

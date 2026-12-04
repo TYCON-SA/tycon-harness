@@ -69,6 +69,15 @@ test('T2 LoQueCorreSql_SigueFrenando', () => {
     `rg --pre 'sh -c' "${TABLA}" . | head`,
     // una sustitución dentro del tramo del buscador
     `grep "$(sqlite3 base.db '${TABLA} t')" a.go | head`,
+    // la revisión de Fable: un cliente con opciones o un programa delante, una redirección a archivo, una sustitución
+    // sin comillas y una tubería que sale de un bucle o de un grupo
+    `grep -h "${TABLA}" dump.txt > q.txt && sudo -u postgres psql -f q.txt`,
+    `grep -h "${BASE}" dump.txt > q.txt && timeout -s KILL 30 psql -f q.txt`,
+    `grep -h "${TABLA}" dump.txt | nice -n 5 sqlite3 base.db`,
+    `Q=$(grep -h "${TABLA}" dump.txt); docker exec pg psql -U app -c "$Q"`,
+    `for f in *.txt; do grep -h "${TABLA}" "$f"; done | docker exec -i pg psql`,
+    `{ grep -h "${TABLA}" a.txt; cat b.txt; } | docker exec -i pg psql`,
+    `grep -h "${TABLA}" dump.txt > q.txt; node tools/run.js q.txt`,
   ]) {
     const r = correr(c);
     assert.strictEqual(r.frena, true, `${c}\n${r.salida.slice(0, 300)}`);
