@@ -47,7 +47,7 @@ alarma() { # <casa> → deja la alarma de una actualización que perdió memoria
 : > "$T/upgrader.log"; correr "$T/h1"
 if [ ! -s "$T/upgrader.log" ] && printf '%s\n' "$SAL" | grep 'engram-upgrade.js" --to 9.9.9' >/dev/null \
    && printf '%s\n' "$SAL" | grep "cerrá las sesiones" >/dev/null && ! printf '%s\n' "$SAL" | grep -i "brew trust" >/dev/null \
-   && [ ! -e "$T/h1/.claude/.tycon-pipeline/.tycon-engram-upgrade-failed" ]; then
+   && [ ! -e "$T/h1/.claude/.tycon-pipeline/.tycon-engram-upgrade-failed" ] && [ ! -e "$T/h1/.claude/.tycon-engram-upgrade-failed" ]; then
   ok "T1 atrasado: da el comando del guion y no lo lanza (sin brew trust, sin marca de falla)"
 else
   no "T1 esperaba el comando, ninguna llamada y ninguna marca — llamadas: $(cat "$T/upgrader.log") — salida: $SAL"
@@ -114,6 +114,54 @@ if ! grep -E '(^| )(uninstall|install|upgrade)( |$)' "$T/brew.log" >/dev/null &&
   ok "T6 el cask viejo no se migra solo: da el comando del guion (o el manual, sin él)"
 else
   no "T6 esperaba ninguna instalación y el comando — brew: $(tr '\n' ';' < "$T/brew.log") — con guion: $CON — sin guion: $SIN"
+fi
+
+# ── T7: con engram de la fórmula de Homebrew o de Go y el guion al lado, no llama a ninguno de los dos para actualizar ──
+mkdir -p "$T/b7" "$T/g7/bin"
+printf '#!/bin/sh\necho "$*" >> "%s"\ncase "$1 $2" in "list --formula") exit 0 ;; "list --cask") exit 1 ;; esac\nexit 0\n' "$T/b7.log" > "$T/b7/brew"
+printf '#!/bin/sh\necho "go $*" >> "%s"\n[ "$1 $2" = "env GOPATH" ] && echo "%s"\nexit 0\n' "$T/b7.log" "$T/g7" > "$T/b7/go"
+chmod +x "$T/b7/brew" "$T/b7/go"; cp "$T/bin/engram" "$T/g7/bin/engram"
+: > "$T/b7.log"
+SAL_B="$(env -i HOME="$T/h7" PATH="$T/b7:$T/bin:/usr/bin:/bin" bash "$ARBOL/scripts/setup/check-engram-version.sh" 2>&1)"
+SAL_G="$(env -i HOME="$T/h7b" PATH="$T/g7/bin:$T/b7:$T/bin:/usr/bin:/bin" bash "$ARBOL/scripts/setup/check-engram-version.sh" 2>&1)"
+if ! grep -E '^(update|upgrade|install|go install)' "$T/b7.log" >/dev/null \
+   && printf '%s\n%s\n' "$SAL_B" "$SAL_G" | grep -c 'engram-upgrade.js" --to 9.9.9' | grep -x 2 >/dev/null; then
+  ok "T7 con Homebrew o Go y el guion al lado, da el comando y no actualiza por su cuenta"
+else
+  no "T7 esperaba ninguna actualización — llamadas: $(tr '\n' ';' < "$T/b7.log") — salidas: $SAL_B / $SAL_G"
+fi
+
+# ── T8: sin node en el PATH, con el Node propio del arnés en la casa: la alarma sale y el comando también ──
+mkdir -p "$T/sinnode" "$T/h8/.tycon/node/current/bin"
+ln -s "$T/bin/engram" "$T/sinnode/engram"; ln -s "$(command -v python3)" "$T/sinnode/python3"
+ln -s "$(command -v node)" "$T/h8/.tycon/node/current/bin/node"
+cp "$T/b7/brew" "$T/sinnode/brew"; : > "$T/b7.log"
+alarma "$T/h8"
+SAL="$(env -i HOME="$T/h8" PATH="$T/sinnode:/usr/bin:/bin" bash "$ARBOL/scripts/setup/check-engram-version.sh" 2>&1)"
+if ! command -v node >/dev/null 2>&1 || [ "$(PATH="$T/sinnode:/usr/bin:/bin" command -v node)" = "" ]; then
+  if printf '%s\n' "$SAL" | grep "PERDIÓ memoria" >/dev/null && printf '%s\n' "$SAL" | grep 'engram-upgrade.js" --to 9.9.9' >/dev/null \
+     && printf '%s\n' "$SAL" | grep -- '--restore "/r"' >/dev/null && ! grep -E '^(update|upgrade)' "$T/b7.log" >/dev/null; then
+    ok "T8 sin node en el PATH: el Node del arnés muestra la alarma y el comando, sin tocar Homebrew"
+  else
+    no "T8 esperaba la alarma y el comando sin tocar brew — llamadas: $(tr '\n' ';' < "$T/b7.log") — salida: $SAL"
+  fi
+else
+  echo "– check-engram-version-command: T8 esta máquina tiene node en /usr/bin o /bin: NO MEDIDO"
+fi
+
+# ── T9: el de Windows, con Go y sin node en el PATH: la alarma sale y no compila nada ──
+if command -v pwsh >/dev/null 2>&1; then
+  : > "$T/b7.log"; alarma "$T/h9"; mkdir -p "$T/h9/.tycon/node/current/bin"
+  ln -s "$(command -v node)" "$T/h9/.tycon/node/current/bin/node"
+  SAL="$(env -i HOME="$T/h9" PATH="$T/g7/bin:$T/sinnode:$T/b7:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+  if printf '%s\n' "$SAL" | grep "PERDIÓ memoria" >/dev/null && printf '%s\n' "$SAL" | grep 'engram-upgrade.js" --to 9.9.9' >/dev/null \
+     && ! grep 'go install' "$T/b7.log" >/dev/null; then
+    ok "T9 el chequeo de Windows, con Go y sin node en el PATH: alarma y comando, sin compilar"
+  else
+    no "T9 esperaba la alarma y el comando sin go install — llamadas: $(tr '\n' ';' < "$T/b7.log") — salida: $SAL"
+  fi
+else
+  echo "– check-engram-version-command: T9 sin pwsh en esta máquina: NO MEDIDO"
 fi
 
 echo "check-engram-version-command: $((TOTAL-FALLOS))/$TOTAL"

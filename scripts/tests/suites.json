@@ -1182,13 +1182,13 @@
       "requiere": []
     },
     {
-      "__nota": "A9 (engram 1.20 → 3.7): engram-upgrade.js en un laboratorio — respaldo comprobado antes de instalar, el número exacto del archivo publicado con su huella, la memoria contada después (si baja, sale 3), sin sqlite3 o con un proceso de engram andando no toca nada, Homebrew que pide brew trust no se fuerza y se saca recién con el nuevo en su lugar, y la vuelta atrás. Casa, base, engram, ps y servidor de descargas de juguete. ~10 s.",
+      "__nota": "A9 (engram 1.20 → 3.7): engram-upgrade.js en un laboratorio — respaldo comprobado antes de instalar, el número exacto del archivo publicado con su huella, la memoria contada después (si baja, sale 3), sin sqlite3 o con un proceso de engram andando no toca nada, Homebrew que pide brew trust no se fuerza y se saca recién con el nuevo en su lugar, y la vuelta atrás (sin el ejecutable, sin poder ponerlo, desde Homebrew y desde el paquete viejo). Base grande, base sin huellas, alarma de una actualización anterior. Casa, base, engram, ps y servidor de descargas de juguete. ~90 s.",
       "raiz": "arnes",
       "ruta": "tests/engram-upgrade.test.js",
       "requiere": []
     },
     {
-      "__nota": "A9: el chequeo del arranque (check-engram-version .sh y .ps1) no actualiza engram por su cuenta: da el comando de engram-upgrade.js con el número del equipo, nunca sugiere brew trust, repite en cada arranque la alarma de una actualización que perdió memoria, y sin el guion go install lleva la versión mayor (/v3). Árbol, casa y engram de laboratorio. ~4 s.",
+      "__nota": "A9: el chequeo del arranque (check-engram-version .sh y .ps1) no actualiza engram por su cuenta: da el comando de engram-upgrade.js con el número del equipo, nunca sugiere brew trust, repite en cada arranque la alarma de una actualización que perdió memoria, sin el guion go install lleva la versión mayor (/v3), con Homebrew o Go y el guion al lado no llama a ninguno, y sin node en el PATH usa el Node del arnés. Árbol, casa y engram de laboratorio. ~8 s.",
       "raiz": "arnes",
       "ruta": "tests/check-engram-version-command.test.sh",
       "requiere": []

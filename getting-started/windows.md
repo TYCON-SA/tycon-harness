@@ -147,7 +147,8 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa l
    Después corre engram setup claude-code (contesta que sí) y abre las sesiones de nuevo. Si en cualquier momento
    dice ⛔, PARÁ y que mande la salida completa en el pedido o issue del arnés: ⛔ es «no se pudo», y en general no se
    instaló nada ni se tocó la memoria. Si el ⛔ dice «El ejecutable cambió: para volver, …», que corra ese comando. Si
-   el que se niega es --restore (dice «No toqué nada» y da el comando con la carpeta), no se corre: decide la persona.
+   --restore dice que volver dejaría memoria aparte (sale 2), no se corre: decide la persona. Si pide arreglar el
+   PATH, que lo arregle, abra otra terminal y corra de nuevo el mismo comando.
    Si dice 🛑, que no siga usando engram, que corra EXACTAMENTE el comando «Para volver» que muestra (lleva
    la carpeta; deja el ejecutable, la base y el plugin como estaban, sin borrar nada) y que mande la salida completa.
    Nunca --restore sin carpeta «por las dudas»: si la base tiene memoria nueva, el guion se niega, lo explica y da el

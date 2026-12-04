@@ -10,10 +10,10 @@
 #
 # Tres comportamientos:
 #
-#   A · ATRASADO (tu versión < la del equipo) — con engram-upgrade.js al lado (lo normal), **da su
-#       comando** para correrlo con las sesiones cerradas: respalda, cuenta y vuelve atrás. Sólo sin
-#       Node o sin ese guion la actualiza sola, como antes (ver precondiciones más abajo).
-#       Ojo con la diferencia: NO actualiza "a la última", actualiza a la que
+#   A · ATRASADO (tu versión < la del equipo) — **da el comando** de engram-upgrade.js para correrlo con
+#       las sesiones cerradas (respalda, cuenta y vuelve atrás); sin ese guion, el comando a mano. Nunca
+#       actualiza por su cuenta: al arrancar, la sesión ya está abriendo la base, y la 3.x la migra al abrirla.
+#       Ojo con la diferencia: NO pide "la última", pide la que
 #       el equipo eligió. Saltar a la última cuando a cada uno se le ocurre es lo que
 #       genera versiones distintas conviviendo; converger a un número que decidió una
 #       persona es lo contrario. El juicio ("¿la versión nueva sirve?") queda en el commit del
@@ -28,13 +28,13 @@
 #       arranque de sesión y se vuelve ruido que se ignora, que es como mueren los avisos.
 #
 # 🔴 En Homebrew, engram se actualiza por la FÓRMULA del tap del autor
-# (`brew upgrade gentleman-programming/tap/engram`). El cask quedó abandonado en la v1.0.0:
+# (`brew upgrade gentleman-programming/tap/engram`), que pone siempre la última. El cask quedó abandonado:
 # `brew upgrade --cask engram` no falla y nunca sube de versión. Si lo que hay es el cask,
 # este script da el comando para pasarlo (nunca lo migra solo: ver más abajo).
 #
 # Fail-open total: cualquier problema → exit 0 en silencio. Nunca rompe una sesión.
 # Opt-outs: `TYCON_NO_ENGRAM_VERSION_CHECK=1` (apaga todo) ·
-#           `TYCON_ENGRAM_AUTO_UPGRADE=0` (deja el aviso, saca el update automático).
+#           `TYCON_ENGRAM_AUTO_UPGRADE=0` (se acepta y no cambia nada: ya no hay actualización automática).
 #
 # Uso:
 #   ./check-engram-version.sh          # chequeo normal (respeta el throttle)
@@ -59,11 +59,18 @@ LEGACY_MARK="$(tycon_claude_dir)/.tycon-engram-upgrade-failed"
 
 # La alarma de una actualización que perdió memoria (la deja engram-upgrade.js): se muestra en CADA arranque hasta que se
 # vuelve con --restore o una persona la da por revisada con --acknowledge. Un rojo que sale una sola vez se pierde.
-ALARM_FILE="$(node -e 'process.stdout.write(require("path").join(require(process.argv[1]).stateDir(), "engram-upgrade-alarm.json"))' "$SCRIPT_DIR/harness/tycon-home.js" 2>/dev/null || true)"
+# Se lee con el Node del arnés (scripts/lib/harness-node.sh): el arranque puede no tener `node` en el PATH, y sin él la
+# alarma no saldría nunca. El comando para volver se arma con la ruta de este guion y la carpeta del respaldo: la ruta
+# que guardó la alarma puede ser la de una versión del arnés que ya no está.
+HNODE=node
+if [[ -f "$SCRIPT_DIR/../lib/harness-node.sh" ]] && . "$SCRIPT_DIR/../lib/harness-node.sh" 2>/dev/null; then HNODE="$(harness_node_bin)"; fi
+# el comando que se le muestra a la persona: `node` si su terminal lo tiene; si no, el del arnés por su ruta
+NODE_CMD=node; command -v node >/dev/null 2>&1 || NODE_CMD="\"$HNODE\""
+ALARM_FILE="$("$HNODE" -e 'process.stdout.write(require("path").join(require(process.argv[1]).stateDir(), "engram-upgrade-alarm.json"))' "$SCRIPT_DIR/harness/tycon-home.js" 2>/dev/null || true)"
 if [[ -n "$ALARM_FILE" && -f "$ALARM_FILE" ]]; then
-  echo "🛑 tycon: la última actualización de engram en esta máquina PERDIÓ memoria o no pudo abrir la base:"
-  node -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); console.log("   " + a.motivo); console.log("   Para volver: " + a.volver); console.log("   Si ya lo revisaste: node " + JSON.stringify(process.argv[2]) + " --acknowledge")' \
-    "$ALARM_FILE" "$SCRIPT_DIR/engram-upgrade.js" 2>/dev/null || echo "   (ver $ALARM_FILE)"
+  echo "🛑 tycon: la última actualización de engram en esta máquina PERDIÓ memoria, no pudo abrir la base o no terminó:"
+  "$HNODE" -e 'const a=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8")); const g=JSON.stringify(process.argv[2]); const n=process.argv[3]; console.log("   " + a.motivo); console.log("   Para volver: " + (a.respaldo ? n + " " + g + " --restore " + JSON.stringify(a.respaldo) : a.volver)); console.log("   Si ya lo revisaste: " + n + " " + g + " --acknowledge"); console.log("   Los dos los corre la persona, en una terminal, con las sesiones de Claude Code y de Codex cerradas.")' \
+    "$ALARM_FILE" "$SCRIPT_DIR/engram-upgrade.js" "$NODE_CMD" 2>/dev/null || echo "   (ver $ALARM_FILE)"
 fi
 
 [[ -f "$PIN_FILE" ]] || exit 0
@@ -76,9 +83,10 @@ command -v python3 >/dev/null 2>&1 || exit 0
 if ! command -v engram >/dev/null 2>&1; then
   if [[ "$(cat "$STAMP_DIR/.tycon-engram-upgrade-failed" 2>/dev/null)" == "migracion" ]] \
      || [[ "$(cat "$LEGACY_MARK" 2>/dev/null)" == "migracion" ]]; then
-    echo "🛑 tycon: NO TENÉS ENGRAM — una migración automática quedó a medias y tu memoria"
-    echo "   no se está guardando. Corré esto para recuperarlo:"
-    echo "       brew install gentleman-programming/tap/engram"
+    echo "🛑 tycon: NO TENÉS ENGRAM — una migración automática vieja quedó a medias y tu memoria"
+    echo "   no se está guardando. Instalá la versión del equipo (el número de engram-version) desde su archivo"
+    echo "   publicado, como dice el paso de engram de la guía de alta de tu sistema (getting-started/)."
+    echo "   No con brew install: pone la última, y la próxima sesión migraría la base sin respaldo."
     echo "   (cuando ande, este aviso desaparece solo)"
   fi
   exit 0
@@ -177,153 +185,41 @@ except Exception:
 PYEOF
 
 # ============================================================
-# Auto-alineación a la versión del equipo.
+# Atrasado: el comando para actualizar, nunca la actualización.
 #
-# Con engram-upgrade.js al lado (lo normal) no corre nada: se da su comando, para correrlo con las sesiones cerradas.
-# Lo que sigue es el camino de antes, sin Node o sin ese guion.
-#
-# SOLO corre si tu versión es MENOR que la del equipo. Nunca "actualiza a la última":
-# actualiza a la que el equipo eligió. Esa diferencia es todo el punto — saltar a la
-# última cuando a cada uno se le ocurre genera versiones distintas conviviendo, que es
-# el problema; converger a un número que decidió una persona lo elimina.
-#
-# NUNCA hace downgrade. Si estás ADELANTADO, se avisa y listo: bajar de versión puede
-# romperte memoria que ya escribiste, y además el que está adelantado suele ser el que
-# está validando la versión nueva a propósito.
-#
-# Precondiciones — si falla cualquiera, cae al aviso manual (no rompe nada):
-#   - `TYCON_ENGRAM_AUTO_UPGRADE` != 0 (default: ON)
-#   - Go con engram en su carpeta de binarios, o Homebrew con engram instalado por la fórmula
-#     (si es el cask viejo, nunca: se da el comando). Si el dev lo instaló de otra forma
-#     (binario suelto, scoop, otro gestor), `brew upgrade` haría algo distinto de lo
-#     esperado o nada — mejor decirle y que decida.
-#
-# Es lento (`brew update` refresca todos los taps, medido en >120s), pero corre sólo
-# cuando hay diferencia de versión, o sea casi nunca. En el caso normal ni se entra acá.
+# Desde la 3.x engram migra la base al abrirla, y al arrancar una sesión su servidor de engram ya la está abriendo:
+# actualizar acá migraría la memoria sin respaldo y sin contar. Este chequeo da el comando de engram-upgrade.js
+# (respalda la base y el ejecutable, instala el número exacto, cuenta antes y después y vuelve atrás) para correrlo con
+# las sesiones cerradas. Sin el guion al lado, el comando a mano. Nunca hace downgrade: el adelantado sólo recibe el aviso.
+# TYCON_ENGRAM_AUTO_UPGRADE=0 se sigue aceptando y no cambia nada: el chequeo ya no actualiza nunca.
 # ============================================================
 [[ -f "$SENTINEL" ]] || exit 0
 
 TARGET="$(cat "$SENTINEL" 2>/dev/null || true)"
+UPGRADER="$SCRIPT_DIR/engram-upgrade.js"
+# el paquete viejo de Homebrew (cask, abandonado en su primera versión): no sube nunca por Homebrew
+CASK=0
+if command -v brew >/dev/null 2>&1 && ! brew list --formula engram >/dev/null 2>&1 && brew list --cask engram >/dev/null 2>&1; then CASK=1; fi
+[[ "$CASK" == "1" ]] && echo "   Tu engram viene del paquete viejo de Homebrew (cask), abandonado: no se actualiza nunca por Homebrew."
+
+if [[ -f "$UPGRADER" ]]; then
+  echo "   Para actualizar sin perder memoria, cerrá las sesiones de Claude Code y de Codex y corré en una terminal:"
+  echo "       $NODE_CMD \"$UPGRADER\" --to $TARGET"
+  echo "   (respalda la base y la cuenta antes y después; si algo baja, avisa y da el comando para volver)"
+  exit 0
+fi
+
+# Sin el guion (un árbol incompleto): el comando a mano, según cómo está instalado.
 # cuando la versión mayor pasa de la primera, el paquete de Go la lleva en la ruta (/v2, /v3…): sin ella `go install` no la encuentra
 GOPKG="github.com/Gentleman-Programming/engram/cmd/engram"
 MAJOR="${TARGET%%.*}"
 if [[ "$MAJOR" =~ ^[0-9]+$ ]] && (( MAJOR >= 2 )); then GOPKG="${GOPKG%/cmd/engram}/v$MAJOR/cmd/engram"; fi
-# El que actualiza de verdad: respalda la base y el ejecutable, cuenta la memoria antes y después e instala el número
-# exacto (Homebrew, Go o el archivo publicado). Este chequeo NO lo lanza: corre al arrancar una sesión, cuando la misma
-# sesión está levantando su servidor de engram, y migrar la base en ese momento es justo lo que no se puede. Da el
-# comando, para correrlo con las sesiones cerradas. Sin Node o sin el guion queda el camino de antes.
-UPGRADER="$SCRIPT_DIR/engram-upgrade.js"
-HAS_UPGRADER=0; command -v node >/dev/null 2>&1 && [[ -f "$UPGRADER" ]] && HAS_UPGRADER=1
-FAILED_STAMP="$STAMP_DIR/.tycon-engram-upgrade-failed"
-# la marca, de la carpeta de hoy o, si ahí no está, de la de siempre: la pudo dejar una versión anterior
-failed_mark() { local m; m="$(cat "$FAILED_STAMP" 2>/dev/null)"; [[ -n "$m" ]] || m="$(cat "$LEGACY_MARK" 2>/dev/null)"; printf '%s' "$m"; }
-
-# Método de instalación → cómo se actualiza. Se elige por lo que HAY en la máquina, no
-# por el sistema operativo: un dev de Mac puede haberlo puesto con `go install` igual.
-#
-# `go install ...@vX.Y.Z` instala la versión EXACTA. `brew upgrade` de la fórmula instala la
-# ÚLTIMA que tenga, que puede no ser la del equipo (ver la advertencia de
-# sobre-disparo abajo). Por eso, si hay Go, se prefiere Go.
-if command -v go >/dev/null 2>&1 && go env GOPATH >/dev/null 2>&1 \
-   && [[ "$(command -v engram)" == "$(go env GOPATH)/bin/engram" ]]; then
-  METHOD="go"
-  CMD="go install $GOPKG@v$TARGET"
+if [[ "$CASK" == "1" ]]; then
+  CMD="brew uninstall --cask engram, y después la $TARGET desde su archivo publicado (guía de alta, paso de engram)"
 elif command -v brew >/dev/null 2>&1 && brew list --formula engram >/dev/null 2>&1; then
-  # FÓRMULA — es el paquete VIVO. Upstream mantiene `Formula/engram.rb` y ABANDONÓ
-  # `Casks/engram.rb`, que quedó clavado en v1.0.0. Instalar/actualizar por fórmula es el camino correcto en Mac/Linux, y es el
-  # que ya dice el onboarding (`brew install gentleman-programming/tap/engram`).
-  METHOD="brew"
-  CMD="brew update && brew upgrade gentleman-programming/tap/engram"
-elif command -v brew >/dev/null 2>&1 && brew list --cask engram >/dev/null 2>&1; then
-  # CASK LEGACY — instalaciones viejas.
-  # `brew upgrade --cask` NUNCA va a pasar de 1.0.0 porque el cask está abandonado: no
-  # es que falle, es que no tiene a dónde ir. Hay que sacarlo y poner otro engram, y eso
-  # no lo hace un script solo al arrancar la sesión: se le da el comando a la persona.
-  METHOD="cask-legacy"
-  CMD="brew uninstall --cask engram && brew install gentleman-programming/tap/engram"
+  CMD="la $TARGET desde su archivo publicado (guía de alta, paso de engram): brew upgrade pone la última, no la del equipo"
 else
-  METHOD="unknown"
-  CMD="go install $GOPKG@v$TARGET"
+  CMD="go install $GOPKG@v$TARGET, o la $TARGET desde su archivo publicado (https://github.com/Gentleman-Programming/engram/releases)"
 fi
-
-# con el guion, el comando que se le muestra a la persona es el suyo (también para el cask viejo: el guion lo sabe pasar)
-if [[ "$HAS_UPGRADER" == "1" ]]; then
-  CMD="node \"$UPGRADER\" --to $TARGET   (con las sesiones de Claude Code y de Codex cerradas)"
-fi
-fallback_manual() {
-  echo "   Actualizá cuando puedas: $CMD"
-  [[ "$METHOD" == "unknown" ]] && \
-    echo "   (o bajá el binario: https://github.com/Gentleman-Programming/engram/releases)"
-  exit 0
-}
-
-[[ "${TYCON_ENGRAM_AUTO_UPGRADE:-1}" == "0" ]] && fallback_manual
-[[ "$METHOD" == "unknown" && "$HAS_UPGRADER" != "1" ]] && fallback_manual
-
-# ------------------------------------------------------------
-# El paquete viejo de Homebrew (cask): no se migra solo al arrancar. Migrarlo instala la última versión de la fórmula, y
-# la próxima sesión abre la base con ella: migra la memoria sin respaldo y sin contar. Se da el comando y lo corre la
-# persona con las sesiones cerradas: con el guion al lado, el suyo (respalda, instala el número exacto en ~/.local/bin y
-# saca el cask después); sin él, la migración a mano.
-# ------------------------------------------------------------
-if [[ "$METHOD" == "cask-legacy" ]]; then
-  echo "   Tu engram viene del paquete viejo de Homebrew, abandonado en la 1.0.0: no se actualiza nunca."
-  if [[ "$HAS_UPGRADER" == "1" ]]; then
-    echo "   Para pasar a la $TARGET sin perder memoria, cerrá las sesiones de Claude Code y de Codex y corré en una terminal:"
-    echo "       node \"$UPGRADER\" --to $TARGET"
-  else
-    echo "   Con las sesiones cerradas y la base respaldada (~/.engram/engram.db), migralo a mano: $CMD"
-  fi
-  exit 0
-fi
-
-# Anti-loop: si ya se intentó alinear a ESTA misma versión y quedó en otra, no se
-# reintenta en cada arranque de sesión. Un upgrade que "funciona" pero deja una versión
-# distinta a la pedida (p.ej. el cask sobre-dispara a la última) reintentaría para
-# siempre, corriendo un `brew update` de minutos en cada sesión y sin llegar nunca.
-if [[ "$(failed_mark)" == "$TARGET" ]]; then
-  fallback_manual
-fi
-
-if [[ "$HAS_UPGRADER" == "1" ]]; then
-  echo "   Para actualizar sin perder memoria, cerrá las sesiones de Claude Code y de Codex y corré en una terminal:"
-  echo "       node \"$UPGRADER\" --to $TARGET"
-  echo "   (respalda la base, la cuenta antes y después, y con --restore vuelve atrás)"
-  exit 0
-fi
-
-echo "   Actualizando sola a la $TARGET (puede tardar un par de minutos)…"
-
-UPGRADE_OK=0
-if [[ "$METHOD" == "go" ]]; then
-  GOFLAGS='' go install "$GOPKG@v$TARGET" >/dev/null 2>&1 && UPGRADE_OK=1
-else
-  brew update >/dev/null 2>&1
-  # Homebrew moderno se niega a cargar taps de terceros que no se marcaron como confiables (`brew trust`). Eso no se
-  # autoriza desde acá: marcar como confiable un repositorio de terceros es una decisión de seguridad de quien es dueño
-  # de la máquina. Con el guion de actualización se instala el archivo publicado; sin él, el aviso de abajo.
-  brew upgrade gentleman-programming/tap/engram >/dev/null 2>&1 && UPGRADE_OK=1
-fi
-
-NEW="$(engram version 2>/dev/null | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)"
-
-if [[ "$UPGRADE_OK" == "1" && "$NEW" == "$TARGET" ]]; then
-  rm -f "$FAILED_STAMP" "$LEGACY_MARK"
-  echo "   ✓ Listo: engram $NEW"
-  exit 0
-fi
-
-mkdir -p "$(dirname "$FAILED_STAMP")" 2>/dev/null
-echo "$TARGET" > "$FAILED_STAMP" 2>/dev/null
-
-if [[ "$UPGRADE_OK" != "1" ]]; then
-  echo "   ⚠ No se pudo actualizar sola. Bajá la $TARGET de las versiones publicadas de engram."
-elif [[ "$METHOD" == "brew" ]]; then
-  # Sobre-disparo: `brew upgrade` de la fórmula no sabe de la versión del equipo, instala la última que tenga.
-  echo "   ⚠ Homebrew instaló la ${NEW:-desconocida}, no la $TARGET (brew siempre pone la última)."
-  echo "   Para la versión exacta: go install $GOPKG@v$TARGET"
-else
-  echo "   ⚠ Quedó en la ${NEW:-desconocida}, no en la $TARGET."
-fi
-echo "   No lo reintento solo hasta que la versión del equipo cambie."
+echo "   Con las sesiones cerradas y la base respaldada (sqlite3 ~/.engram/engram.db \".backup <copia>\"), actualizá a mano: $CMD"
 exit 0
