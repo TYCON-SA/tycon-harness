@@ -3791,6 +3791,24 @@ function oldPlacesLib(tree, fn) {
   return null;
 }
 /**
+ * La vuelta atrás sin la regla de los lugares viejos (la copia fija sin `lib/`, y un árbol de antes del retiro): el camino
+ * mínimo para que la línea de arranque restaurada no quede sin archivo. En una máquina que vive en la casa propia, si la
+ * carpeta del estado de siempre no está y settings.json la nombra, se repone como enlace al estado en uso; lo demás lo
+ * dice doctor. Devuelve las líneas para la persona (una, si hizo o no pudo algo).
+ */
+function restoreStateLinkMinimal(ctx) {
+  const TH = mod('tycon-home');
+  if (!TH.livesInOwnHome(ctx.home)) return [];
+  const old = TH.legacyStateDir(ctx.home);
+  if (kindOf(old)) return [];
+  let text = '';
+  try { text = fs.readFileSync(settingsPath(ctx), 'utf8'); } catch (_) { return []; }
+  if (!text.includes(`${path.basename(old)}/harness/bootstrap`) && !text.includes(`${path.basename(old)}\\harness\\bootstrap`)) return [];
+  try { TH.makeLink(TH.ownStateDir(ctx.home), old, { platform: ctx.platform }); }
+  catch (e) { return [`lo restaurado nombra ${old} y no pude reponerlo (${e.code || e.message}): sin eso la línea de arranque no encuentra la copia fija — harness.js doctor`]; }
+  return [`repuse ${old} → ${TH.ownStateDir(ctx.home)}: la línea de arranque restaurada lo nombra (esta versión no trae la regla de los lugares viejos)`];
+}
+/**
  * Las líneas de doctor sobre los otros dos lugares viejos de una máquina que vive en la casa propia (la carpeta del
  * estado de siempre y la configuración vieja), una por lugar: se retiró, se retira solo en el próximo arranque, o queda y
  * por qué. Las preguntas son las de la regla del lugar (`oldPlacesPlan` de canonical-path.js, ver `oldPlacesLib`); sin
@@ -3800,7 +3818,7 @@ function oldPlacesItems(ctx, tree, add) {
   let plan;
   try {
     const CP = oldPlacesLib(tree || ctx.tree, 'oldPlacesPlan');
-    if (!CP) return;
+    if (!CP) { if (mod('tycon-home').livesInOwnHome(ctx.home)) add('warn', 'los lugares viejos de la carpeta de Claude Code: no pude mirarlos (ni este programa ni el árbol traen su regla)'); return; }
     plan = CP.oldPlacesPlan({ home: ctx.home, env: ctx.env, platform: ctx.platform });
   } catch (e) { add('warn', `los lugares viejos de la carpeta de Claude Code: no pude mirarlos (${(e && e.message) || e})`); return; }
   for (const it of plan) {
@@ -3818,6 +3836,7 @@ function oldPlacesItems(ctx, tree, add) {
       line: `queda: ${it.reason}; el próximo arranque la pasa a ${now} y lo retira`,
       guard: `queda: ${it.reason}, y el freno sigue leyéndolo — ${guardFix}`,
       use: `queda: ${it.reason}; no se retira mientras algo registrado lo nombre`,
+      unknown: `queda: ${it.reason}`,
     }[it.keep] || `queda (${it.keep})`;
     add('warn', `${name} ${why}`);
   }
@@ -4930,7 +4949,7 @@ function cmdRollback(ctx) {
       // los lugares viejos que la versión de antes vuelva a usar, repuestos (la máquina mudada sale por acá)
       try {
         const CP = oldPlacesLib(state.tree, 'restoreOldPlaces');
-        for (const l of CP ? CP.restoreOldPlaces({ home: ctx.home, env: ctx.env, platform: ctx.platform }) : []) { log(l); res.lines.push(l); }
+        for (const l of CP ? CP.restoreOldPlaces({ home: ctx.home, env: ctx.env, platform: ctx.platform }) : restoreStateLinkMinimal(ctx)) { log(l); res.lines.push(l); }
       } catch (e) { res.lines.push(`no pude reponer los lugares viejos (${e.message}): harness.js doctor dice qué falta`); }
       if (state.hold && res.undone && state.hold.commit === state.version.number) {
         res.lines.push(`deshiciste la vuelta atrás: retención levantada (había deshecho ${state.hold.commit})`);
@@ -4977,7 +4996,7 @@ function cmdRollback(ctx) {
     let oldBack = [];
     try {
       const CP = oldPlacesLib(state.tree, 'restoreOldPlaces');
-      if (CP) oldBack = CP.restoreOldPlaces({ home: ctx.home, env: ctx.env, platform: ctx.platform });
+      oldBack = CP ? CP.restoreOldPlaces({ home: ctx.home, env: ctx.env, platform: ctx.platform }) : restoreStateLinkMinimal(ctx);
     } catch (e) { oldBack = [`no pude reponer los lugares viejos (${e.message}): harness.js doctor dice qué falta`]; }
     for (const l of oldBack) log(l);
     // sólo si los árboles se movieron cambia lo registrado: una vuelta atrás frenada (una fuente en otra rama, con commits

@@ -100,14 +100,16 @@ function baselineProblemLine(problems) {
 function reposRoot(home, env) {
   if (env.TYCON_REPOS_ROOT) return { root: expandHome(env.TYCON_REPOS_ROOT, home), from: 'TYCON_REPOS_ROOT' };
   const TH = require('./tycon-home.js');
+  const unreadable = [];
   for (const file of [...new Set([TH.configFile(home), TH.legacyConfigFile(home)])]) {
     const cfg = readJson(file);
+    if (!cfg && fs.existsSync(file)) unreadable.push(file);
     for (const key of ['paths', 'rutas']) {
       const r = cfg && isObject(cfg[key]) ? expandHome(cfg[key].repos, home) : null;
       if (r) return { root: r, from: `${file} (${key}.repos)` };
     }
   }
-  return { root: null, from: null };
+  return { root: null, from: null, unreadable };
 }
 
 /** Los `AGENTS.md` puntero (el texto con que los deposita el aplicador) en la raíz de repos, a dos niveles. */
@@ -229,7 +231,7 @@ function plan(ctx, state) {
   const rr = reposRoot(home, env);
   let pointers = [];
   if (rr.root) pointers = findPointers(rr.root);
-  else keep.push(`sin raíz de repos conocida (TYCON_REPOS_ROOT, o rutas.repos en ${require('./tycon-home.js').legacyConfigFile(home)}): no busqué AGENTS.md puntero en los repos de producto`);
+  else keep.push(`sin raíz de repos conocida (TYCON_REPOS_ROOT, o paths.repos en ${require('./tycon-home.js').configFile(home)}${rr.unreadable && rr.unreadable.length ? `; no se pudo leer ${rr.unreadable.join(' ni ')}` : ''}): no busqué AGENTS.md puntero en los repos de producto`);
 
   return { remove, retry, failing: failing.map((k) => k.why), keep, goesWithState, storeLinks: storeLinks.map((l) => l.at), review, pointers, tree, treeMissing, nothing: false, baseline: base.map, afterSha: base.after, stateFile, home };
 }

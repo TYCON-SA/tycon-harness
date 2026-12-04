@@ -455,6 +455,17 @@ test('T44 OldPlaces_RetiredOnlyWhenNothingUsesThem_RestoredByRollback @story-8.2
     CP.retireOldPlaces({ home: h });
     assert.ok(!exists(TH.legacyStateDir(h)), '(b) con la línea nueva otra vez, no se volvió a retirar');
     assert.deepStrictEqual(CP.restoreOldPlaces({ home: h }), [], '(b) sin uso, la vuelta atrás repuso algo');
+    // (c2) colgado, carpeta real y archivo real en una casa mudada: quedan, cada uno con su motivo (lo que dice doctor)
+    const h6 = moved('viejos-colgado'); fs.unlinkSync(TH.legacyStateDir(h6)); link(path.join(h6, 'no-existe'), TH.legacyStateDir(h6));
+    const h7 = moved('viejos-carpeta'); fs.unlinkSync(TH.legacyStateDir(h7)); fs.mkdirSync(TH.legacyStateDir(h7)); fs.writeFileSync(path.join(TH.legacyStateDir(h7), 'mio.txt'), 'mío\n');
+    const h8 = moved('viejos-archivo'); fs.writeFileSync(TH.legacyConfigFile(h8), '{ "propio": true }\n');
+    for (const [hh, id, kind] of [[h6, '.tycon-pipeline', 'dangling'], [h7, '.tycon-pipeline', 'folder'], [h8, 'tycon.json', 'file']]) {
+      assert.strictEqual(plan(hh)[id].keep, kind, `(c2) ${id} ${kind}: el plan dijo ${plan(hh)[id].keep}`);
+      CP.retireOldPlaces({ home: hh, systemRoot: sys });
+    }
+    assert.ok(isLink(TH.legacyStateDir(h6)), '(c2) el enlace colgado se tocó');
+    assert.strictEqual(fs.readFileSync(path.join(TH.legacyStateDir(h7), 'mio.txt'), 'utf8'), 'mío\n', '(c2) la carpeta real se tocó');
+    assert.strictEqual(fs.readFileSync(TH.legacyConfigFile(h8), 'utf8'), '{ "propio": true }\n', '(c2) el archivo real se tocó');
     // (c) la línea vieja: queda; sin mudar: nada que decir; un enlace a otro lado: queda
     const h2 = moved('viejos-linea-vieja', { line: 'old' });
     CP.retireOldPlaces({ home: h2 });
@@ -468,7 +479,7 @@ test('T44 OldPlaces_RetiredOnlyWhenNothingUsesThem_RestoredByRollback @story-8.2
     // (d) la configuración vieja, como enlace (en Windows sólo si el sistema deja crear un enlace a un archivo)
     const h5 = moved('viejos-config', { perm: false });
     try { fs.symlinkSync(path.join(h5, '.tycon', 'config.json'), TH.legacyConfigFile(h5), 'file'); } catch (e) {
-      console.log(`⏭ T44 (d): NO MEDIDO — no se pudo crear un enlace a un archivo (${e.code})`); return;
+      console.log(`⏭ T44 (d): NO MEDIDO — no se pudo crear un enlace a un archivo (${e.code}) — se mide en Mac y Linux (CI del pedido, la validación de Ubuntu y macOS)`); return;
     }
     const opt = path.join(sys, 'opt', 'tycon'); fs.mkdirSync(path.join(opt, 'hooks'), { recursive: true });
     fs.writeFileSync(path.join(opt, 'hooks', 'prod-access-guard.js'), '// freno de juguete\n');
@@ -524,7 +535,7 @@ test('T44b OldPlaces_KeptDuringMove_RealGuardWinsOverTestRoot_UnrewritablePermis
     // (2) el freno instalado en la raíz del sistema gana sobre TYCON_PROD_ROOT
     const h2 = moved('viejos-freno-real', []);
     try { fs.symlinkSync(path.join(h2, '.tycon', 'config.json'), TH.legacyConfigFile(h2), 'file'); } catch (e) {
-      console.log(`⏭ T44b (2): NO MEDIDO — no se pudo crear un enlace a un archivo (${e.code})`);
+      console.log(`⏭ T44b (2): NO MEDIDO — no se pudo crear un enlace a un archivo (${e.code}) — se mide en Mac y Linux (CI del pedido, la validación de Ubuntu y macOS)`);
     }
     if (isLink(TH.legacyConfigFile(h2))) {
       const realSys = dir('sistema-real', `r-${++seq}`);
@@ -532,6 +543,8 @@ test('T44b OldPlaces_KeptDuringMove_RealGuardWinsOverTestRoot_UnrewritablePermis
       fs.writeFileSync(path.join(opt, 'hooks', 'prod-access-guard.js'), '// freno de antes\n');
       const g = CP.guardReadsNewConfig({ home: h2, env: { TYCON_PROD_ROOT: sys }, systemRoot: realSys });
       assert.deepStrictEqual([g.ok, g.guard], [false, true], `(2) con un freno en la raíz del sistema, TYCON_PROD_ROOT lo tapó: ${JSON.stringify(g)}`);
+      CP.retireOldPlaces({ home: h2, systemRoot: realSys });
+      assert.ok(isLink(TH.legacyConfigFile(h2)), '(2) con el freno de antes en la raíz del sistema, la configuración vieja se retiró');
       // una carpeta del freno que no se puede mirar no es «sin freno»
       if (!IS_WIN && typeof process.getuid === 'function' && process.getuid() !== 0) {
         const lockedSys = dir('sistema-cerrado', `c-${++seq}`);
@@ -539,7 +552,7 @@ test('T44b OldPlaces_KeptDuringMove_RealGuardWinsOverTestRoot_UnrewritablePermis
         fs.chmodSync(path.join(lockedSys, 'opt', 'tycon'), 0o000);
         let g2; try { g2 = CP.guardReadsNewConfig({ home: h2, env: {}, systemRoot: lockedSys }); } finally { fs.chmodSync(path.join(lockedSys, 'opt', 'tycon'), 0o755); }
         assert.strictEqual(g2.ok, false, `(2) una carpeta del freno sin permiso se tomó por «sin freno»: ${JSON.stringify(g2)}`);
-      } else console.log('⏭ T44b (2 cerrada): NO MEDIDO — Windows o root');
+      } else console.log('⏭ T44b (2 cerrada): NO MEDIDO — Windows o root: no hay permiso que negar así — se mide en Mac y Linux (CI del pedido, la validación de Ubuntu y macOS)');
     }
     // (3) un permiso que el retiro no puede reescribir: el enlace queda (con TYCON_HOME fuera de la casa)
     const h3 = home('viejos-tycon-home-afuera');
@@ -550,12 +563,51 @@ test('T44b OldPlaces_KeptDuringMove_RealGuardWinsOverTestRoot_UnrewritablePermis
     fs.writeFileSync(settingsOf(h3), JSON.stringify({ hooks: { SessionStart: [{ hooks: [{ type: 'command', command: cmd3 }] }] }, permissions: { allow: ['Read(~/.claude/.tycon-pipeline/**)'] } }, null, 2) + '\n');
     const c3 = cli(['--ensure-link', '--clone', clone('tycon-home-afuera')], { HOME: h3, USERPROFILE: h3, TYCON_HOME: afuera, TYCON_PROD_ROOT: sys });
     const allow3 = JSON.parse(fs.readFileSync(settingsOf(h3), 'utf8')).permissions.allow;
-    assert.ok(isLink(TH.legacyStateDir(h3)) || !allow3.some((x) => x.includes('.tycon-pipeline')),
-      `(3) se retiró y quedó un permiso que nombra la carpeta vieja: ${JSON.stringify(allow3)} — ${c3.stdout}`);
+    assert.ok(isLink(TH.legacyStateDir(h3)), `(3) se retiró con un permiso que no se pudo pasar al estado nuevo: ${JSON.stringify(allow3)} — ${c3.stdout}`);
+    assert.ok(allow3.some((x) => x.includes('.tycon-pipeline')), `(3) el permiso cambió aunque el enlace queda: ${JSON.stringify(allow3)}`);
+    // (3b) el freno anotó la configuración de la casa de siempre y la persona usa otra (TYCON_HOME): falla cerrado
+    const sys3 = dir('sistema-tycon-home', `h-${++seq}`);
+    const opt3 = path.join(sys3, 'opt', 'tycon'); fs.mkdirSync(path.join(opt3, 'hooks'), { recursive: true });
+    fs.writeFileSync(path.join(opt3, 'hooks', 'prod-access-guard.js'), '// freno de juguete\n');
+    fs.writeFileSync(path.join(opt3, 'places.json'), JSON.stringify({ config_file: path.join(h3, '.tycon', 'config.json') }) + '\n');
+    const g3 = spawnSync(process.execPath, ['-e', 'const g=require(process.argv[1]).guardReadsNewConfig({ systemRoot: process.argv[2] }); process.stdout.write(JSON.stringify(g));', CP_FILE, sys3],
+      { encoding: 'utf8', env: Object.assign({}, process.env, { HOME: h3, USERPROFILE: h3, TYCON_HOME: afuera }) });
+    const g3r = JSON.parse(g3.stdout || '{}');
+    assert.deepStrictEqual([g3r.ok, g3r.guard], [false, true], `(3b) con TYCON_HOME en otra casa, el freno que lee la de siempre se dio por bueno: ${g3.stdout} ${g3.stderr}`);
+    // (3c) TYCON_SETTINGS_PATH apunta a otro settings.json (uno que no existe) y el de Claude Code tiene la línea vieja:
+    // no se sabe cuál lee Claude Code, así que el enlace queda
+    const h3c = moved('viejos-settings-desviado');
+    const s3c = JSON.parse(fs.readFileSync(settingsOf(h3c), 'utf8'));
+    s3c.hooks.SessionStart[0].hooks[0].command = SL.lineFor(TH.legacyStateDir(h3c), h3c, process.platform).command;
+    fs.writeFileSync(settingsOf(h3c), JSON.stringify(s3c, null, 2) + '\n');
+    const prevSettings = process.env.TYCON_SETTINGS_PATH;
+    process.env.TYCON_SETTINGS_PATH = path.join(h3c, '.claude', 'otro-settings.json');
+    try { CP.retireOldPlaces({ home: h3c, systemRoot: dir('sistema-vacio', `v-${++seq}`) }); } finally {
+      if (prevSettings === undefined) delete process.env.TYCON_SETTINGS_PATH; else process.env.TYCON_SETTINGS_PATH = prevSettings;
+    }
+    assert.ok(isLink(TH.legacyStateDir(h3c)), '(3c) con TYCON_SETTINGS_PATH a otro archivo, se retiró aunque settings.json tiene la línea vieja');
+    // (5) sin permiso para mirar la carpeta de Claude Code: no es «no está» (doctor no puede decir «se retiró»)
+    if (!IS_WIN && typeof process.getuid === 'function' && process.getuid() !== 0) {
+      const h5 = moved('viejos-sin-permiso');
+      fs.chmodSync(path.join(h5, '.claude'), 0o000);
+      let p5;
+      try { p5 = CP.oldPlacesPlan({ home: h5, systemRoot: dir('sistema-vacio', `v-${++seq}`) }).find((x) => x.id === '.tycon-pipeline'); } finally { fs.chmodSync(path.join(h5, '.claude'), 0o755); }
+      assert.strictEqual(p5.keep, 'unknown', `(5) sin permiso para mirar, el plan dijo ${JSON.stringify([p5.kind, p5.keep])}`);
+    } else console.log('⏭ T44b (5): NO MEDIDO — Windows o root: no hay permiso que negar así — se mide en Mac y Linux (CI del pedido, la validación de Ubuntu y macOS)');
+    // (6) una nota del retiro que no se lee: la vuelta atrás repone igual lo que lo restaurado usa (falla cerrado)
+    const h6 = moved('viejos-nota-ilegible');
+    CP.retireOldPlaces({ home: h6, systemRoot: dir('sistema-vacio', `v-${++seq}`) });
+    assert.ok(!exists(TH.legacyStateDir(h6)), '(6) precondición: no se retiró');
+    fs.writeFileSync(path.join(h6, '.tycon', 'state', CP.OLD_PLACES_NOTE), '{ esto no es json\n');
+    const s6 = JSON.parse(fs.readFileSync(settingsOf(h6), 'utf8'));
+    s6.hooks.SessionStart[0].hooks[0].command = SL.lineFor(TH.legacyStateDir(h6), h6, process.platform).command;
+    fs.writeFileSync(settingsOf(h6), JSON.stringify(s6, null, 2) + '\n');
+    CP.restoreOldPlaces({ home: h6 });
+    assert.ok(isLink(TH.legacyStateDir(h6)), '(6) con la nota ilegible, la vuelta atrás no repuso lo que la línea vieja usa');
     // (4) dos retiros en el mismo proceso: dos respaldos, el primero con el settings.json original
     const h4 = moved('viejos-dos-respaldos');
     try { fs.symlinkSync(path.join(h4, '.tycon', 'config.json'), TH.legacyConfigFile(h4), 'file'); } catch (e) {
-      console.log(`⏭ T44b (4): NO MEDIDO — no se pudo crear un enlace a un archivo (${e.code})`); return;
+      console.log(`⏭ T44b (4): NO MEDIDO — no se pudo crear un enlace a un archivo (${e.code}) — se mide en Mac y Linux (CI del pedido, la validación de Ubuntu y macOS)`); return;
     }
     const s4 = JSON.parse(fs.readFileSync(settingsOf(h4), 'utf8'));
     s4.permissions.allow.push('Read(~/.claude/tycon.json)');
@@ -584,6 +636,10 @@ test('T44c Uninstall_ReposRoot_FromConfigInUse_WithoutOldConfig @story-8.24 @ac-
   // el nombre viejo de la clave también vale
   fs.writeFileSync(path.join(h, '.tycon', 'config.json'), JSON.stringify({ rutas: { repos } }) + '\n');
   assert.strictEqual(U.reposRoot(h, {}).root, repos, 'rutas.repos no se leyó');
+  // la copia de respaldo también guarda la configuración en uso: con la vieja retirada, no se queda sin copia
+  const SN = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'snapshot.js'));
+  const listed = SN.files({ home: h, env: {} }).map((f) => (typeof f === 'string' ? f : (f && (f.path || f.file)) || '')).map((f) => path.resolve(f));
+  assert.ok(listed.includes(path.resolve(h, '.tycon', 'config.json')), `la copia de respaldo no guarda ~/.tycon/config.json: ${listed.filter((f) => /tycon|config/.test(f)).join(', ')}`);
 });
 
 // ── T7 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -215,8 +215,9 @@ function stateTree(home) {
 
 /** Borra un NOMBRE (un enlace o un junction), nunca su contenido: `unlink` y, si no, `rmdir`. Jamás un borrado recursivo. */
 function removeName(ruta) {
-  try { fs.unlinkSync(ruta); return; } catch (_) { /* en Windows un junction se borra como carpeta */ }
-  fs.rmdirSync(ruta);
+  let first = null;
+  try { fs.unlinkSync(ruta); return; } catch (e) { first = e; /* en Windows un junction se borra como carpeta */ }
+  try { fs.rmdirSync(ruta); } catch (e) { throw (e && e.code === 'ENOTDIR' && first) ? first : e; }
 }
 function makeLink(target, ruta) {
   fs.mkdirSync(path.dirname(ruta), { recursive: true });
@@ -717,15 +718,19 @@ function startupLineKeepsOldState({ home, env = process.env, platform = process.
   const h = home || os.homedir();
   let SL;
   try { SL = require('../setup/harness/startup-line.js'); } catch (e) { return { ok: false, reason: `no pude cargar startup-line.js (${e && e.message})` }; }
-  const file = env.TYCON_SETTINGS_PATH || path.join(tyconHome().claudeDir(h), 'settings.json');
-  let s;
-  try { s = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, '')); } catch (e) {
-    if (['ENOENT', 'ENOTDIR'].includes(e && e.code)) return { ok: true };
-    return { ok: false, reason: `${path.basename(file)} no se lee (${(e && e.code) || 'no parsea'}): no sé qué línea de arranque tiene` };
+  // el de TYCON_SETTINGS_PATH y el de la carpeta de Claude Code: si la variable apunta a otro archivo, no se sabe cuál
+  // lee Claude Code, y los dos tienen que estar sin la línea vieja
+  const files = [...new Set([env.TYCON_SETTINGS_PATH, path.join(tyconHome().claudeDir(h), 'settings.json')].filter(Boolean).map((f) => path.resolve(f)))];
+  for (const file of files) {
+    let s;
+    try { s = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); } catch (e) {
+      if (['ENOENT', 'ENOTDIR'].includes(e && e.code)) continue;
+      return { ok: false, reason: `${path.basename(file)} no se lee (${(e && e.code) || 'no parsea'}): no sé qué línea de arranque tiene` };
+    }
+    const cmds = ((s && s.hooks && Array.isArray(s.hooks.SessionStart)) ? s.hooks.SessionStart : [])
+      .flatMap((e) => (e && Array.isArray(e.hooks) ? e.hooks : [])).map((x) => (x && typeof x.command === 'string' ? x.command : '')).filter(Boolean);
+    if (cmds.some((c) => SL.isStale(c, h, platform) || SL.classify(c))) return { ok: false, line: true, reason: 'la línea de arranque todavía la nombra' };
   }
-  const cmds = ((s && s.hooks && Array.isArray(s.hooks.SessionStart)) ? s.hooks.SessionStart : [])
-    .flatMap((e) => (e && Array.isArray(e.hooks) ? e.hooks : [])).map((x) => (x && typeof x.command === 'string' ? x.command : '')).filter(Boolean);
-  if (cmds.some((c) => SL.isStale(c, h, platform) || SL.classify(c))) return { ok: false, line: true, reason: 'la línea de arranque todavía la nombra' };
   return { ok: true };
 }
 
@@ -744,12 +749,19 @@ function oldPlacesPlan({ home, env = process.env, platform = process.platform, s
   const out = [];
   for (const [id, ruta, now] of [['.tycon-pipeline', TH.legacyStateDir(h), TH.ownStateDir(h)], ['tycon.json', TH.legacyConfigFile(h), TH.configFile(h)]]) {
     const it = { id, ruta, now, own, kind: null, retire: false, keep: null, reason: null, permissions: 0, retired: notes[id] || null };
+    // un error al mirar que no es «no está» (sin permiso, un disco que falla, un ciclo de enlaces) no es «no está» ni
+    // «colgado»: queda, con el motivo
+    const missing = (e) => ['ENOENT', 'ENOTDIR'].includes(e && e.code);
     let st = null;
-    try { st = fs.lstatSync(ruta); } catch (_) { st = null; }
-    if (st) it.kind = st.isSymbolicLink() ? (real(ruta) ? 'link' : 'dangling') : (st.isDirectory() ? 'folder' : 'file');
+    try { st = fs.lstatSync(ruta); } catch (e) { if (!missing(e)) { it.kind = 'unknown'; it.keep = 'unknown'; it.reason = `no lo pude mirar (${(e && e.code) || 'error'})`; out.push(it); continue; } }
+    if (st && st.isSymbolicLink()) {
+      try { it.target = fs.realpathSync(ruta); it.kind = 'link'; } catch (e) {
+        if (missing(e)) it.kind = 'dangling';
+        else { it.kind = 'unknown'; it.keep = 'unknown'; it.reason = `no pude ver a dónde lleva (${(e && e.code) || 'error'})`; out.push(it); continue; }
+      }
+    } else if (st) it.kind = st.isDirectory() ? 'folder' : 'file';
     if (!st || !own) { out.push(it); continue; }
     if (it.kind !== 'link') { it.keep = it.kind; out.push(it); continue; }
-    it.target = real(ruta);
     if (!samePath(it.target, real(now))) { it.keep = 'elsewhere'; out.push(it); continue; }
     if (id === '.tycon-pipeline') {
       const l = startupLineKeepsOldState({ home: h, env, platform });
@@ -791,20 +803,27 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
       moved = r.removed + r.replaced;
       // un permiso que no se pudo reescribir (el lugar nuevo fuera de la casa: `~/` no llega) seguiría nombrando un lugar
       // que ya no existe: se vuelve a contar y, si queda alguno, el enlace queda
-      const again = legacyUses({ home: h, from: it.ruta, tree: real(PLACE().placePath(h)) });
-      if (!again.ok || again.permissions) { res.lines.push(`⚠️ tycon: ${it.ruta} queda: ${again.ok ? `${again.permissions} permiso(s) de settings.json lo siguen nombrando y no los puedo pasar a ${it.now}` : again.reason}`); continue; }
+    }
+    // justo antes de sacarlo, la revisión entera otra vez (a dónde lleva, la línea de arranque, el freno y lo que lo
+    // usa): entre el plan y el borrado pudo cambiar (una vuelta atrás en otra terminal, otro arranque); y un permiso que
+    // no se pudo reescribir (el lugar nuevo fuera de la casa: `~/` no llega) seguiría nombrando un lugar que ya no existe
+    let fresh = null;
+    try { fresh = oldPlacesPlan({ home: h, env, platform, systemRoot }).find((x) => x.id === it.id); } catch (_) { fresh = null; }
+    if (!fresh || !fresh.retire || fresh.permissions) {
+      res.lines.push(`⚠️ tycon: ${it.ruta} queda: ${!fresh ? 'no lo pude volver a mirar' : (fresh.retire ? `${fresh.permissions} permiso(s) de settings.json lo siguen nombrando y no los puedo pasar a ${it.now}` : (fresh.reason || `cambió (${fresh.keep})`))}`);
+      continue;
     }
     try {
-      if (!fs.lstatSync(it.ruta).isSymbolicLink()) continue;
+      if (!fs.lstatSync(it.ruta).isSymbolicLink()) { res.lines.push(`⚠️ tycon: ${it.ruta} queda: dejó de ser un enlace mientras lo retiraba${moved ? `; los ${moved} permiso(s) ya pasaron a ${it.now} (con respaldo de settings.json)` : ''}`); continue; }
       removeName(it.ruta);
     } catch (e) {
       if (e && e.code === 'ENOENT') continue;   // otra sesión lo retiró recién
       res.lines.push(`⚠️ tycon: no pude retirar ${it.ruta} (${e && (e.code || e.message)}): queda como estaba`);
       continue;
     }
-    noteOldPlaceRetired(h, it.id, moved);
+    const noted = noteOldPlaceRetired(h, it.id, moved);
     res.retired.push(it.id);
-    res.lines.push(`✓ tycon: retiré ${it.ruta}: era un enlace a ${it.now}${moved ? `; ${moved} permiso(s) de settings.json que lo nombraban quedaron con ${it.now}` : ''}`);
+    res.lines.push(`✓ tycon: retiré ${it.ruta}: era un enlace a ${it.now}${moved ? `; ${moved} permiso(s) de settings.json que lo nombraban quedaron con ${it.now}` : ''}${noted ? '' : ` — ⚠️ no pude anotarlo en ${OLD_PLACES_NOTE}: doctor no lo va a decir, y una vuelta atrás lo repone si lo restaurado lo usa`}`);
   }
   return res;
 }
@@ -820,7 +839,8 @@ function restoreOldPlaces({ home, env = process.env, platform = process.platform
   const TH = tyconHome();
   const out = [];
   if (!TH.livesInOwnHome(h)) return out;
-  const notes = readOldPlacesNote(h);
+  const ns = oldPlacesNoteState(h);
+  const notes = ns.ok ? ns.places : { '.tycon-pipeline': true, 'tycon.json': true };
   for (const [id, ruta, now, dir] of [['.tycon-pipeline', TH.legacyStateDir(h), TH.ownStateDir(h), true], ['tycon.json', TH.legacyConfigFile(h), TH.configFile(h), false]]) {
     if (!notes[id]) continue;
     try { fs.lstatSync(ruta); continue; } catch (_) { /* no está: se mira si hace falta */ }
@@ -838,22 +858,35 @@ function restoreOldPlaces({ home, env = process.env, platform = process.platform
   return out;
 }
 
-/** Lo anotado de los lugares viejos retirados (`{ <id>: { at, permissions } }`), o `{}`. */
-function readOldPlacesNote(home) {
+/**
+ * La nota de los lugares viejos retirados: `{ ok, places }`. Sin nota, `ok` y `{}`; una nota que no se lee o no parsea,
+ * `ok: false` (quien la usa para reponer falla cerrado: la toma como si los dos se hubieran retirado).
+ */
+function oldPlacesNoteState(home) {
+  const file = path.join(stateDirOf(home || os.homedir()), OLD_PLACES_NOTE);
+  let text;
+  try { text = fs.readFileSync(file, 'utf8'); } catch (e) { return ['ENOENT', 'ENOTDIR'].includes(e && e.code) ? { ok: true, places: {} } : { ok: false, places: {}, file }; }
   try {
-    const n = JSON.parse(fs.readFileSync(path.join(stateDirOf(home || os.homedir()), OLD_PLACES_NOTE), 'utf8'));
-    return n && typeof n === 'object' && n.places && typeof n.places === 'object' ? n.places : {};
-  } catch (_) { return {}; }
+    const n = JSON.parse(text);
+    if (n && typeof n === 'object' && n.places && typeof n.places === 'object') return { ok: true, places: n.places };
+  } catch (_) { /* no parsea */ }
+  return { ok: false, places: {}, file };
 }
+/** Lo anotado de los lugares viejos retirados (`{ <id>: { at, permissions } }`), o `{}`. */
+function readOldPlacesNote(home) { return oldPlacesNoteState(home).places; }
 /** Anota en la carpeta del estado que un lugar viejo se retiró (lo dice `doctor`); `null` borra su renglón. Nunca frena. */
 function noteOldPlaceRetired(home, id, permissions) {
   try {
     const dir = stateDirOf(home || os.homedir());
-    const places = readOldPlacesNote(home);
+    const now = oldPlacesNoteState(home);
+    // una nota que no se lee queda al lado, con un sello: así no se pierde el renglón del otro lugar sin que se vea
+    if (!now.ok && now.file) fs.renameSync(now.file, `${now.file}.ilegible-${Date.now()}`);
+    const places = now.places;
     if (permissions === null) delete places[id]; else places[id] = { at: new Date().toISOString(), permissions };
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, OLD_PLACES_NOTE), JSON.stringify({ places }, null, 2) + '\n');
-  } catch (_) { /* la anotación nunca frena el arranque */ }
+    return true;
+  } catch (_) { return false; /* la anotación nunca frena el arranque: quien llama lo dice */ }
 }
 
 /**
