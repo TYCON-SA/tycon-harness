@@ -1091,6 +1091,34 @@ test('SuitesRed_NamesThePullRequestsSinceItsLastGreenNight', () => {
   assert.match(extra, /puede caer en la siguiente/, 'dice que el rango va por la hora de cada foto');
 });
 
+// T-446: el aviso viaja en cada arranque. Una suite roja desde hacía 12 días traía ~180 números de pedido (3,3 KB).
+test('SuitesRed_ManyPullRequests_NamesTheLastFive_CountsTheRest_AndSaysWhereTheWholeListIs', () => {
+  const at = Date.now() - HOUR;
+  const green = night(at - 24 * HOUR);
+  const lab = machine({ published: green });
+  const red = night(at);
+  nextNight(lab, { [SUITES]: edit(red, SUITES, (j) => { j.failures = ['a.test.js']; }) }, [7001, 7002, 7003, 7004, 7005, 7006, 7007, 7008], 1);
+  const s = startup(lab);
+  const extra = s.bench.split('\n').find((l) => /desde su última noche verde/.test(l)) || '';
+  assert.match(extra, /privado: 7004, 7005, 7006, 7007, 7008 y 3 más/, extra);
+  assert.doesNotMatch(extra, /7001|7002|7003/, 'los más viejos no se nombran: se cuentan');
+  assert.match(extra, /git -C \S+ log --first-parent --merges --oneline [0-9a-f]{7}\.\.[0-9a-f]{7}/, `dice cómo ver la lista entera:\n${extra}`);
+  assert.match(extra, /y 1 commit\(s\) directo\(s\) a main/, 'los commits directos se siguen contando');
+});
+
+test('SuitesRed_TwoRedSuites_TheWarningAboutThePhotoTimeOnlyOnce', () => {
+  const at = Date.now() - HOUR;
+  const green = night(at - 24 * HOUR);
+  const lab = machine({ published: green });
+  const red = night(at);
+  nextNight(lab, { [SUITES]: edit(red, SUITES, (j) => { j.failures = ['a.test.js', 'c.test.js']; }) }, [7001], 0);
+  const s = startup(lab);
+  const lineas = s.bench.split('\n').filter((l) => /desde su última noche verde/.test(l));
+  assert.strictEqual(lineas.length, 2, s.bench);
+  assert.strictEqual(s.bench.split('puede caer en la siguiente').length - 1, 1, `la advertencia, una sola vez:\n${s.bench}`);
+  assert.match(lineas[1], /puede caer en la siguiente/, 'va al final, en la última línea');
+});
+
 test('SuitesRed_NoGreenNightInTheHistory_SaysNothingMore', () => {
   const at = Date.now() - HOUR;
   const base = night(at);

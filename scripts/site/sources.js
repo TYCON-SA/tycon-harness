@@ -671,8 +671,10 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
       proyecto = texto(fuente.id, 200);
     }
     if (!proyecto) continue;
-    if (!porProducto.has(texto(r.producto))) porProducto.set(texto(r.producto), { proyectos: new Set(), rutas: new Set(), fuentes: [] });
+    if (!porProducto.has(texto(r.producto))) porProducto.set(texto(r.producto), { proyectos: new Set(), rutas: new Set(), repos: new Set(), fuentes: [] });
     porProducto.get(texto(r.producto)).proyectos.add(proyecto);
+    // el repo de la plataforma («proyecto/repo», decodificado): con él, un pull request se nombra por su producto
+    if (texto(r.ado) && texto(r.ado).includes('/')) porProducto.get(texto(r.producto)).repos.add(decodificar(texto(r.ado, 200)));
     if (deSusPedidos) porProducto.get(texto(r.producto)).proyectos.add(deSusPedidos);
     if (fuente) porProducto.get(texto(r.producto)).fuentes.push(fuente);
     if (texto(r.ruta)) porProducto.get(texto(r.producto)).rutas.add(texto(r.ruta, 200));
@@ -706,7 +708,7 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
     // el mismo repo declarado dos veces en un producto se nombra una vez
     const vistos = new Set();
     const sinMedir = s.fuentes.map(sinMedirDeFuente).filter(Boolean).filter((x) => { const k = x.proyecto.toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; });
-    return { producto, proyectos: [...s.proyectos], rutas: [...s.rutas], ...(sinMedir.length ? { fuente_no_medida: sinMedir } : {}) };
+    return { producto, proyectos: [...s.proyectos], rutas: [...s.rutas], repos: [...s.repos], ...(sinMedir.length ? { fuente_no_medida: sinMedir } : {}) };
   });
   if (repos.doc && Array.isArray(repos.doc.repos)) m.productosFuente = fuente('medido', null, hoy);
   else { m.productosFuente = noMedida(repos.doc ? 'ilegible' : repos.codigo); log(`repos.json del repo de operaciones: ${m.productosFuente.codigo}`); }

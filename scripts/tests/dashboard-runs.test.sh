@@ -1328,7 +1328,8 @@ R="$(node -e "
 const r=require('${RAIZ}/scripts/nightly/dashboard/runs.js');
 const M=r.modelo('${T}/r',{repos:[{producto:'Cliente A',ruta:'ClienteA/Backend',ado:'Cliente%20A/ClienteABackend'}]});
 console.log(M.corridas.map(c=>c.producto+'='+c.grupo).sort().join('|'))")"
-[ "${R}" = "ClienteA/Backend=Cliente A|acme-tienda=laboratorio|arnes=laboratorio|arnes=laboratorio" ] && ok "REPOS-T3 acme-tienda, el clon de la carpeta temporal de macOS y el clon de una sesión con remoto real van a laboratorio" || mal "REPOS-T3 dio: ${R}"
+# el repo de un producto se nombra con el producto declarado, no con la carpeta de la máquina («ClienteA» → «Cliente A»)
+[ "${R}" = "Cliente A/Backend=Cliente A|acme-tienda=laboratorio|arnes=laboratorio|arnes=laboratorio" ] && ok "REPOS-T3 acme-tienda, el clon de la carpeta temporal de macOS y el clon de una sesión con remoto real van a laboratorio" || mal "REPOS-T3 dio: ${R}"
 # el filtro: un grupo por producto, «otros repos» y «laboratorio» al final; el valor del laboratorio no se junta con el repo
 volcado "${T}/r" "55555555-5555-4555-8555-555555555555" "" '{"marker":{"repoPath":"/Users/dev/SourceCode/arnes"}}' e.json
 volcado "${T}/r" "77777777-7777-4777-8777-777777777777" "" '{"marker":{"repoPath":"/Users/dev/SourceCode/acme-lab/arnes"}}' g.json
@@ -2650,9 +2651,11 @@ const M=r.modelo('${T}/r',{repos:[{producto:'Producto X',ruta:'Producto-X/FrontE
 require('fs').writeFileSync('${T}/p.html', r.render(M));" 2>"${T}/err"
 R="$(cliente "${T}/p.html" container f-repo | grep -o '<optgroup label="[^"]*"\|>[^<]*([0-9]*)</option>' | tr '\n' ' ')"
 BAJO_PRODUCTO='<optgroup label="Producto X" >FrontEnd (1)</option>'
-ENTERO='>ClienteA · Backend (1)</option>'
+# el nombre que manda es el producto declarado: la carpeta de la máquina («ClienteA») pasa a «Ventas», y bajo su grupo
+# el repo va con su nombre solo (F21)
+DECLARADO='<optgroup label="Ventas" >Backend (1)</option>'
 [[ "${R}" == *"${BAJO_PRODUCTO}"* ]] && ok "A157 bajo «Producto X», el repo dice «FrontEnd», no «Producto-X · FrontEnd»" || mal "A157 el filtro salió: ${R} $(cat "${T}/err")"
-[[ "${R}" == *"${ENTERO}"* ]] && ok "A157 un repo cuya carpeta no repite el producto sigue con su carpeta entera" || mal "A157 ClienteA/Backend perdió su carpeta: ${R}"
+[[ "${R}" == *"${DECLARADO}"* && "${R}" != *"ClienteA"* ]] && ok "A157 un repo cuya carpeta no repite el producto toma el nombre declarado" || mal "A157 ClienteA/Backend no tomó el producto declarado: ${R}"
 rm -rf "${T}"
 
 # ── T15 · esta suite NO toca los entregables commiteados (gemelo del C-27) ─────────────────────
