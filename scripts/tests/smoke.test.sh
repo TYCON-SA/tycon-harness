@@ -390,8 +390,14 @@ env -i HOME="$TMP" PATH="$GRANJA" STUB_DIR="$TMP" "${REG[@]}" AGENT_TEMPDIRECTOR
 # nombre y dice que está todo bien: sin la validación el humo aprueba. Un nombre que no pasa NO se
 # consulta —ni siquiera se entra al host— y el humo sale rojo diciendo por qué: no verificar nunca es verde.
 pedidos(){ if [ -s "$TMP/urls.log" ]; then wc -l < "$TMP/urls.log" | tr -d ' '; else echo 0; fi; }
-# toda línea con `##vso[` tiene que ser un aviso o un error del propio humo, al principio de la línea
-solo_logissue(){ ! cat "$TMP/out" "$TMP/err" | grep -F '##vso[' | grep -v '^##vso\[task\.logissue type=\(error\|warning\)\]\[humo\]' >/dev/null; }
+# toda línea con `##vso[` tiene que ser un aviso o un error del propio humo, al principio de la línea, o el aviso de
+# retiro que el guion trae escrito (scripts/ci/product-scripts-retire.js): sale en Azure (TF_BUILD=True, como corre la
+# noche) y es texto fijo del guion, no algo que llegó desde un nombre. Se toma del guion mismo y se compara la línea entera.
+for g in "$HP" "$HF"; do
+  sed -n "/>>> product-script-retiring/,/<<< product-script-retiring/s/^.*printf '%s\\\\n' '\(##vso\[task\.logissue type=warning\][^']*\)' >&2\$/\1/p" "$g"
+done > "$TMP/avisos-retiro"
+[ -s "$TMP/avisos-retiro" ] || printf '%s\n' '(sin aviso de retiro)' > "$TMP/avisos-retiro"
+solo_logissue(){ ! cat "$TMP/out" "$TMP/err" | grep -F '##vso[' | grep -vxF -f "$TMP/avisos-retiro" | grep -v '^##vso\[task\.logissue type=\(error\|warning\)\]\[humo\]' >/dev/null; }
 dice_por_que(){ grep -q 'logissue type=error.*nombre.*no es válido' "$TMP/out" "$TMP/err"; }
 hp_nombre(){ # hp_nombre <nombre>: el host conoce ese plugin, sano, activo, default y del build abc1234
   plugin_sano x; jq -nc --arg n "$1" '[{pluginId:7,name:$n,version:"1.0.214",isActive:true,isDefault:true}]' > "$TMP/plugins.json"
