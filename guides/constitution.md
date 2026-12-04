@@ -35,6 +35,11 @@ Cómo se lee:
   sobre la evidencia y la instalación. El mismo cambio en curso los saca: la organización elige desde el sitio uno o
   más canales, todo aviso pasa por un solo camino, y las credenciales quedan en la máquina de cada dev (o, para los
   avisos de la noche, en los secretos del servidor).
+- **Los guiones de los pipelines de productos.** Trece guiones de `scripts/ci` (el humo de formularios y de plugins,
+  el despliegue, el versionado y los demás de `scripts/ci/product-scripts-retire.js`) los corren sólo los pipelines de
+  los productos de una organización. Su lugar es el paquete de productos del perfil del equipo. Salen del núcleo el
+  15/1/2027. Hasta entonces la copia del núcleo sigue entera y avisa en cada ejecución, y desde ese día una prueba frena
+  mientras quede una.
 
 ## Cómo se aplica en una historia
 

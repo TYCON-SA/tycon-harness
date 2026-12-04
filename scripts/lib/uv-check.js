@@ -65,7 +65,9 @@ function check({ run, env = process.env, platform = process.platform, has } = {}
   const m = /uv\s+(\d+\.\d+\.\d+)/.exec(String(v.stdout || ''));
   const version = m ? m[1] : null;
   const py = correr('uv', ['python', 'find', PYTHON_MIN]);
-  if (!py || py.error || py.status !== 0) return { ok: false, falta: 'python', version, comando: `uv python install ${PYTHON_A_INSTALAR}` };
+  // en Windows, Python por winget, como `uv` y lo demás de la guía de alta: `uv` lo encuentra.
+  // En Mac y Linux, `uv python install`: no pide administrador y no depende de la versión de la distribución
+  if (!py || py.error || py.status !== 0) return { ok: false, falta: 'python', version, comando: platform === 'win32' ? `winget install --id=Python.Python.${PYTHON_A_INSTALAR} -e` : `uv python install ${PYTHON_A_INSTALAR}` };
   return { ok: true, falta: null, version, comando: null };
 }
 

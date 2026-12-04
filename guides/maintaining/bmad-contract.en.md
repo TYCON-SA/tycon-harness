@@ -242,6 +242,22 @@ removed**: a folder is replaced or removed only if it holds files of the 6 or th
 and none changed (some may be missing: that is how a copy cut halfway is repaired). Otherwise it stays as it is and the
 installer says so. Without the pilot, the folders 6 and 7 share are repaired as always.
 
+**What the old 6 installer left.** Before the harness shipped BMAD, the 6 installer run in the home folder left
+`~/_bmad` and real `bmad-*` folders in `~/.claude/skills`, where the harness puts links. With 7 in place in the tree in
+use, the up-to-date update sets them aside on its own (`scripts/setup/harness/bmad6-set-aside.js`), on Mac, Linux and
+Windows, and the startup says so. It sets aside only what it can prove is the 6 unchanged: each real folder whose files
+are, one by one, those of a folder with that name in the installer's hash manifest (`~/_bmad/_config/files-manifest.csv`),
+and last `~/_bmad`, if its `_config/manifest.yaml` says a 6, every file matches and no 6 folder is left: it is the only
+proof that a folder is the 6. First it makes a full copy in `~/.tycon/backups/bmad6-<date-time>/respaldo/` and compares
+it with the original; then it writes `VOLVER.md` there, with the list and the commands to put it back (bash and
+PowerShell, relative to that folder); only then it moves the original to `apartado/`, next to it. It never deletes.
+What it recognizes with a changed or extra file is not set aside and is named, once, until it changes. What it does not
+recognize (no `~/_bmad`, another version, a folder the manifest does not know) it neither touches nor names. If the move
+fails (on Windows, a file in use), the next update retries with the same backup. With the backups folder on another disk
+it copies nothing and says so. If `~/.claude/skills` is a link, it touches nothing. To go back: take the machine out of
+the pilot, then run the commands in `VOLVER.md`, which remove the harness link with that name and overwrite nothing (if
+the machine is still on 7, it sets them aside again). It does not look at `~/.codex/skills`.
+
 **By hand, read-only:** `node scripts/lib/bmad-switch.js` (which version this machine gets and why) and
 `node scripts/lib/uv-check.js` (whether it can run 7).
 

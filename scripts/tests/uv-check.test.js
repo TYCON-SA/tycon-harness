@@ -79,6 +79,15 @@ test('T3 UvCheck_NoPython311_UvInstallsIt', () => {
   assert.deepEqual([r.ok, r.falta, r.comando], [false, 'python', 'uv python install 3.12']);
 });
 
+// T3b UvCheck_NoPython311_Windows_Winget
+// 🔴 Falla con: en Windows, el aviso manda a `uv python install`. Lo decidió el dueño el 3/12: en Windows, Python va por
+// winget, como `uv` y lo demás de la guía de alta (un Python de winget lo encuentra `uv`: medido en la VM del laboratorio)
+test('T3b UvCheck_NoPython311_Windows_Winget', () => {
+  const { run } = corredor([[/^uv --version$/, { stdout: 'uv 0.13.12\n' }], [/^uv python find >=3\.11$/, { status: 2, stderr: 'error: No interpreter found for Python >=3.11\n' }]]);
+  const r = lib().check({ run, platform: 'win32', has: () => false });
+  assert.deepEqual([r.ok, r.falta, r.comando], [false, 'python', 'winget install --id=Python.Python.3.12 -e']);
+});
+
 // T4 UvCheck_WarmCache_RunsEachScript_TellsNoNetworkApart
 // 🔴 Falla con: un guion que falla por la red contado como un guion roto (o al revés): el aviso diría otra cosa.
 test('T4 UvCheck_WarmCache_RunsEachScript_TellsNoNetworkApart', () => {
