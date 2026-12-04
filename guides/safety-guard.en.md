@@ -443,6 +443,16 @@ command: it looks at what ended up written.
 - **How it is turned off.** With the same switch as the before-command brake: `TYCON_STORY_GATE=off`. That switch also
   turns off the before-command brake and the edit gate: there is no switch that turns off only this piece.
 
+**Known limit: a script written and run in the same command.** The before-command brake reads the shell scripts the
+command runs. For stories it also looks at one written with a heredoc in that same command. For control-change records
+it looks only at the ones already on disk. So `cat > /outside/g.sh <<'EOF' … EOF` followed by `bash /outside/g.sh`,
+with a script that writes a record, gets past the before-command brake. Inside the repo it does not get that far:
+writing the `.sh` there is already stopped as code. This layer sees it: the record is in its snapshot. It stays noted
+and is not fixed, because the brake is against mistakes, not against someone who tries to get around it. Measured over
+30 days: 332 commands write and run a script like that; none touched a record. If a real case shows up, the fix is to
+read those scripts for records too, as for stories. A script written by an interpreter (`node -e` that builds a `.sh`)
+or one built in pieces (`echo … >> g.sh` several times) is not read either.
+
 ### The lost run
 
 The list of ways to delete the marker is never complete. That is why there is a second layer that looks at the effect,

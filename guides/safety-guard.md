@@ -428,6 +428,16 @@ comando: mira lo que quedó escrito.
 - **Cómo se apaga.** Con el mismo interruptor del freno de antes: `TYCON_STORY_GATE=off`. Ese interruptor apaga también
   el freno de antes y el portón de edición: no hay uno que apague sólo esta pieza.
 
+**Límite conocido: un guion escrito y corrido en el mismo comando.** El freno de antes lee los guiones de shell que
+el comando corre. Para las historias mira también uno escrito con un heredoc en ese mismo comando. Para las constancias
+mira sólo los que ya estaban en disco. Así, `cat > /fuera/g.sh <<'EOF' … EOF` seguido de `bash /fuera/g.sh`, con un
+guion que escribe una constancia, pasa el freno de antes. Dentro del repo no llega a eso: escribir el `.sh` ahí ya frena
+por ser código. Lo ve esta capa: la constancia está en su foto. Queda anotado y no se arregla, porque el freno es contra
+errores y no contra alguien que lo busca esquivar. Medido en 30 días: 332 comandos escriben y corren un guion así;
+ninguno tocó una constancia. Si aparece un caso real, el arreglo es leer también esos guiones para las constancias, como
+para las historias. Tampoco se leen un guion que escribe un intérprete (`node -e` que arma un `.sh`) ni uno armado por
+partes (`echo … >> g.sh` varias veces).
+
 ### La ejecución perdida
 
 La lista de formas de borrar el marcador nunca está completa. Por eso hay una segunda capa que mira el efecto, no el
