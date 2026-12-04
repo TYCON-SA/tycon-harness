@@ -442,6 +442,34 @@ test('T45 Proyectos_ParidadSoloCantidades', () => {
   } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
 });
 
+// 🔴 Falla con (F21-alto-6, recorrido del sitio real 3/12): Proyectos pedía la paridad con la fecha UTC de hoy. La noche
+//    la deja a las 04 UTC: a la noche en Argentina (ya otro día en UTC) los 13 productos decían «no medido: la noche no
+//    dejó la paridad», mientras Arnés la daba «al día» con la antigüedad declarada. Las dos miran la misma regla.
+test('F21-6 Proyectos_ParidadDeAyer_DentroDeSuAntiguedad', () => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'site-f21-6-'));
+  const armar = (ahora) => {
+    const clon = path.join(raiz, `c-${Math.random().toString(36).slice(2)}`, 'operaciones');
+    const archivos = H.archivosDeOperaciones({ extra: {
+      'scripts/nightly/dependencies/repos.json': { repos: [{ producto: 'Producto Y', ruta: 'Y/back', ado: 'Proyecto Y/Back', activo: true }] },
+      [`.dashboard/paridad/paridad-${HOY}.json`]: { estado: 'medido', motivo: null, divergencias: [], por_ruta: [{ ruta: 'Y/back', estado: 'medido', motivo: null, divergencias: 0, vencidas: 0 }] },
+    } });
+    for (const [rel, c] of Object.entries(archivos)) {
+      fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true });
+      fs.writeFileSync(path.join(clon, rel), typeof c === 'string' ? c : JSON.stringify(c));
+    }
+    const m = sources.construirDesdeClon(clon, { ahora });
+    return views.filasProyectos(access.filtrar(m, { rol: 'maintainer' }, access.crearReglas({}))).filas[0].paridad;
+  };
+  try {
+    // 23:30 en Argentina: en UTC ya es el día siguiente
+    assert.deepStrictEqual([armar(Date.parse(`${HOY}T12:00:00Z`) + 14.5 * 3600 * 1000).estado], ['en_orden']);
+    // pasada su antigüedad declarada (2 días), vieja: no medido con su motivo, nunca «la noche no la dejó»
+    const vieja = armar(Date.parse(`${HOY}T12:00:00Z`) + 4 * 24 * 3600 * 1000);
+    assert.strictEqual(vieja.estado, 'no_medido');
+    assert.doesNotMatch(vieja.texto, /no dejó la paridad/);
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
 test('T28b Inicio_Mantenedor_PrsTrabados_LlevaASuLista — la ficha dice dónde se mira, como las demás', () => {
   const filas = filasDe(modeloCompleto());
   assert.strictEqual(fila(filas, 'prs_trabados').enlace, '#prs-trabados');
