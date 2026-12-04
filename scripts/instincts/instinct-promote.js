@@ -60,6 +60,17 @@ function parseYamlSimple(content) {
 
 /** A la salida de error: lo que no se pudo leer. Una carpeta ilegible nunca se muestra, callada, como una vacía. */
 const avisar = (m) => process.stderr.write(`[instinct-promote] ${m}\n`);
+// El proyecto de engram de un instinto sin proyecto propio: el global de la organización, que dice su perfil
+// (`engram.global_project`). El núcleo no supone el de ninguna: sin valor, el bloque lo deja marcado para completar.
+const SIN_PROYECTO_GLOBAL = '<proyecto global del equipo: engram.global_project del perfil>';
+function proyectoGlobal() {
+  try {
+    const C = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
+    const r = C.leerParaHook();
+    const v = r.ok ? C.valor(r.config, 'engram.global_project') : undefined;
+    return typeof v === 'string' && v.trim() ? v.trim() : SIN_PROYECTO_GLOBAL;
+  } catch (_) { return SIN_PROYECTO_GLOBAL; }
+}
 
 /** Los `.yaml` de una carpeta, en orden. Si no existe, ninguno; si existe y no se deja leer, ninguno y se avisa. */
 function yamlsDe(dir) {
@@ -240,7 +251,7 @@ function approve(hash) {
   // Step 1: engram (siempre, scope personal)
   console.log('--- Guardalo en engram con este comando ---');
   console.log(`mem_save(`);
-  console.log(`  project: "${parsed.project || 'TYCON-Global'}",`);
+  console.log(`  project: "${parsed.project || proyectoGlobal()}",`);
   console.log(`  topic_key: "instinct-${hash}",`);
   console.log(`  type: "decision",`);
   console.log(`  title: ${JSON.stringify(parsed.trigger)},`);

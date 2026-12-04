@@ -8,7 +8,7 @@ Solo correr el sync si:
 
 1. **Hay un directorio `.engram/` en el repo** (señal de que el repo usa engram), O
 2. **CLAUDE.md del repo menciona `engram` con un project name explícito**, O
-3. **El nombre del repo está en la lista canónica** (`~/.claude/CLAUDE.md` global tiene la lista: TotoraProject, TotoraBackend, TotoraCustomForms, EbanoProject, EbanoBackend, EbanoFrontend).
+3. **El nombre del repo está en la lista canónica del equipo** (la de los proyectos de engram de sus repos, en el `~/.claude/CLAUDE.md` global de la máquina, que trae la capa del equipo).
 
 Si nada de eso aplica → **skip silencioso** este step y pasar al Step 5.
 
@@ -19,11 +19,11 @@ Si nada de eso aplica → **skip silencioso** este step y pasar al Step 5.
 Prioridad de detección:
 
 1. Si `<repo_path>/CLAUDE.md` define explícitamente un project name (regex `proyecto = "([^"]+)"` o similar) → usar ese.
-2. Si el dir name del repo coincide con uno de los canónicos → usar el canónico (ej: `Backend` → `TotoraBackend`).
+2. Si el dir name del repo coincide con uno de los canónicos → usar el canónico (ej: `Backend` → `<Producto>Backend`).
 3. Si no se puede determinar → preguntar al usuario:
    ```
    ¿Cuál es el project name engram para este repo?
-   Lista canónica: TotoraProject, TotoraBackend, TotoraCustomForms, EbanoProject, EbanoBackend, EbanoFrontend.
+   Lista canónica: <la del CLAUDE.md global>.
    O escribí "skip" para saltar el sync.
    ```
 

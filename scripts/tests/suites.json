@@ -1248,6 +1248,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/grant-permissions-harness.test.sh",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/hooks-messages-dont-run.test.sh",
       "requiere": []
     },

@@ -331,6 +331,25 @@ test('CROSS_CUTTING_PROJECTS incluye el proyecto del arnés', () => {
   assert.ok(CROSS_CUTTING_PROJECTS.has('tycon'));
 });
 
+// El proyecto global de la organización lo dice su perfil (`engram.global_project`), no el código (T-410).
+const crossCon = (perfil) => {
+  const env = { ...process.env, TYCON_PROFILE: perfil };
+  return JSON.parse(execFileSync('node', ['-e', `console.log(JSON.stringify([...require(${JSON.stringify(AUDIT)}).CROSS_CUTTING_PROJECTS]))`], { encoding: 'utf8', env }));
+};
+
+test('CROSS_CUTTING_PROJECTS: el proyecto global de la organización sale de su perfil', () => {
+  const dir = tmp();
+  const perfil = path.join(dir, 'perfil.json');
+  fs.writeFileSync(perfil, JSON.stringify({ engram: { global_project: 'Acme-Global' } }));
+  try {
+    assert.ok(crossCon(perfil).includes('acme-global'), 'con el perfil, su proyecto global no cuenta como memoria partida');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('CROSS_CUTTING_PROJECTS: sin perfil, sólo los del arnés (ninguno de una organización)', () => {
+  assert.deepStrictEqual(crossCon('0').sort(), ['agent-skills', 'tycon', 'tycon-claude-guides']);
+});
+
 // ── El CLI no se rompió al exportar ───────────────────────────────────────────────────────────
 
 test('harness-audit.js sigue corriendo como CLI, y como require no imprime nada', () => {
