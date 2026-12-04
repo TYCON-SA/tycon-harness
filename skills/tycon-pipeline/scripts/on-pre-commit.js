@@ -1068,6 +1068,37 @@ function fuentesBuscadas(calc) {
 // Un secreto sin stagear en esta carpeta igual frena: va a viajar con el próximo commit que la toque.
 // Límite conocido: `git -C <otro repo>` y `cd <otro repo> &&` se miran desde la carpeta de la sesión, como el
 // resto de este hook; ese hueco lo cubre el buscador de secretos del pipeline.
+/**
+ * El contenido en el índice de cada archivo de `archivos`, en un Map, con una sola pasada de `git cat-file --batch`. Un
+ * nombre con salto de línea no entra en esa pasada (cat-file lee un nombre por renglón) y se lee con `uno`, igual que
+ * un archivo que la pasada no devolvió. Si la pasada falla, tira: no poder leer no es «no hay nada».
+ */
+function contenidosDelIndice(archivos, cwd, uno) {
+  const out = new Map();
+  const enLote = archivos.filter((f) => !/[\r\n]/.test(f));
+  if (enLote.length) {
+    const crudo = execFileSync('git', ['cat-file', '--batch'], {
+      windowsHide: true, cwd, input: enLote.map((f) => `:${f}\n`).join(''),
+      stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024,
+    });
+    let i = 0;
+    for (const f of enLote) {
+      const fin = crudo.indexOf(0x0a, i);
+      if (fin < 0) break;
+      const cabecera = crudo.toString('utf8', i, fin);
+      i = fin + 1;
+      // `<objeto> blob <bytes>`, o `<pedido> missing` / `ambiguous`: sin contenido detrás
+      const m = /^[0-9a-f]+ blob (\d+)$/.exec(cabecera);
+      if (!m) continue;
+      const largo = Number(m[1]);
+      out.set(f, crudo.toString('utf8', i, i + largo));
+      i += largo + 1;
+    }
+  }
+  for (const f of archivos) if (!out.has(f)) out.set(f, uno(f));
+  return out;
+}
+
 function frenoSecretosEnEvidencia(event) {
   const cwd = event.cwd || process.cwd();
   let hallazgos = [];
@@ -1080,10 +1111,13 @@ function frenoSecretosEnEvidencia(event) {
     let raiz;
     try { raiz = git(['rev-parse', '--show-toplevel']).trim(); } catch { return; /* no es un repo: nada que commitear */ }
     const vistos = new Set();
-    // 1) lo stageado, leído del índice (es lo que entra al commit).
-    for (const f of git(['diff', '--cached', '--name-only', '--diff-filter=d', '-z']).split('\0')) {
-      if (!f || !smokeSecrets.isEvidencePath(f)) continue;
-      for (const h of smokeSecrets.findLeaksInContent(git(['show', `:${f}`]))) {
+    // 1) lo stageado, leído del índice (es lo que entra al commit). Todos en una sola pasada de git: un commit de cierre
+    // trae un centenar de archivos de evidencia, y un `git show` por archivo eran 2,7 s
+    const stageados = git(['diff', '--cached', '--name-only', '--diff-filter=d', '-z']).split('\0')
+      .filter((f) => f && smokeSecrets.isEvidencePath(f));
+    const delIndice = contenidosDelIndice(stageados, cwd, (f) => git(['show', `:${f}`]));
+    for (const f of stageados) {
+      for (const h of smokeSecrets.findLeaksInContent(delIndice.get(f))) {
         vistos.add(`${f}:${h.line}:${h.form}`);
         hallazgos.push({ archivo: f, ...h });
       }
@@ -2215,7 +2249,7 @@ function main() {
 // Exports para la suite de tests de la capa determinista.
 // require() desde tests NO ejecuta main() (gate require.main).
 module.exports = {
-  prepararIndiceConLosAdd,
+  prepararIndiceConLosAdd, contenidosDelIndice,
   isGitCommit, usaNoVerify, parseAcsFromSpec, parseAcsFromEvidence, findDodEvidence, evidenciaDeclaraFail, findAdvisorsEvidence,
   parseFrontmatter, looksLikeStorySpec, selectStorySpecs, storiesOutsidePattern, revisarRosterLocal, checkSelfAudit, REGLA_DE_MOTIVO, storyIsUiStory, getStagedDiff, limpiarStaged,
 };
