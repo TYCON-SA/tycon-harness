@@ -5,9 +5,6 @@
 // El laboratorio: la carpeta global de ganchos con git-pre-push-global.sh, el arnés «instalado» con sus piezas, un
 // remoto desnudo local (no es público) y un repo de juguete que no es del arnés, con un `run-base-controls.sh` falso
 // que contesta lo que la prueba le deja escrito y anota con qué argumentos lo llamaron.
-//
-// stable-data: la edad de las corridas falsas de gh se cuenta desde la hora del momento; ninguna se compara con una
-// fecha escrita.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -170,71 +167,36 @@ test('T7 PrePushNotice_RemoteUrlWithCredentials_NeverPrintsThem @art-verif-06 �
 });
 
 // ── la CI de la rama, ya corriendo ───────────────────────────────────────────────────────────────────────────────
-// Un empuje a una rama con la CI en marcha la cancela y arranca otra entera: una noche se tiraron así 334 minutos de
-// máquina, el 21 % de la CI pública, con la cola llena. El aviso lo dice antes de empujar; no frena.
-// El laboratorio: el remoto vive bajo una carpeta `github.com/acme/` (así el aviso lo toma por GitHub sin salir a la
-// red) y un `gh` falso en el PATH contesta lo que la prueba le deja escrito y anota con qué lo llamaron.
-function conGitHub(t) {
-  const L = lab(t);
-  const gh = path.join(L.T, 'github.com', 'acme');
-  fs.mkdirSync(gh, { recursive: true });
-  fs.renameSync(path.join(L.T, 'remoto.git'), path.join(gh, 'remoto.git'));
-  g(L.repo, ['remote', 'set-url', 'origin', path.join(gh, 'remoto.git')]);
-  const bin = path.join(L.T, 'bin');
-  fs.mkdirSync(bin);
-  fs.writeFileSync(path.join(bin, 'gh'), `#!/usr/bin/env bash\nprintf "%s\\n" "$*" > "${L.T}/gh-args"\ncat "${L.T}/gh-out" 2>/dev/null\nexit "$(cat "${L.T}/gh-rc" 2>/dev/null || echo 0)"\n`);
-  fs.chmodSync(path.join(bin, 'gh'), 0o755);
-  const ghDice = (salida, rc = 0) => { fs.writeFileSync(path.join(L.T, 'gh-out'), salida); fs.writeFileSync(path.join(L.T, 'gh-rc'), String(rc)); };
-  const hace = (min) => new Date(Date.now() - min * 60000).toISOString(); // stable-data: la edad de la corrida se cuenta desde ahora
-  L.pending('base-controls: no hay nada que firmar\n');
-  return { ...L, bin, ghDice, hace };
-}
-function empujarConGh(L, ...args) {
-  const r = spawnSync('git', ['-c', `core.hooksPath=${path.join(L.T, 'hooks')}`, 'push', ...args], {
-    cwd: L.repo, encoding: 'utf8',
-    env: { ...process.env, PATH: `${L.bin}${path.delimiter}${process.env.PATH}`, HOME: path.join(L.T, 'casa'), USERPROFILE: path.join(L.T, 'casa'),
-      TYCON_GUIDES_DIR: path.join(L.T, 'arnes'), TYCON_PUBLISH_DENYLIST: path.join(L.T, 'lista.json'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: '/dev/null' },
-  });
-  return { code: r.status, err: String(r.stderr) };
-}
+// Un empuje a una rama con la CI en marcha arranca otra entera, y la de ahora puede cancelarse: una noche con la cola
+// llena eso tiró 334 minutos de máquina, el 21 % de la CI pública. El aviso lo dice antes de empujar; no frena. La CI se
+// lee por la capa de plataforma (`ci.read`); acá, con un lector falso que contesta como ella.
+const { avisoCi, remotoLocal } = require(path.join(RAIZ, 'scripts', 'hooks', 'pre-push-signature-notice.js'));
+const lector = (r) => async () => r;
 
-// 🔴 Falla con: el empuje a una rama con la CI corriendo sale callado, y la corrida de 40 minutos se cancela.
-test('T8 PrePushNotice_CiAlreadyRunningOnTheBranch_WarnsAndPushes @art-verif-06 — la CI de la rama ya corre: avisa cuánto lleva y el empuje sale', (t) => {
-  const L = conGitHub(t);
-  L.ghDice(JSON.stringify([
-    { status: 'in_progress', createdAt: L.hace(12), workflowName: 'public-ci', event: 'pull_request' },
-    { status: 'queued', createdAt: L.hace(3), workflowName: 'code-scanning', event: 'pull_request' },
-    { status: 'completed', createdAt: L.hace(90), workflowName: 'public-ci', event: 'pull_request' },
-  ]));
-  const r = empujarConGh(L, 'origin', 'trabajo');
-  assert.strictEqual(r.code, 0, r.err);
-  assert.ok(spawnSync('git', ['rev-parse', '-q', '--verify', 'refs/heads/trabajo'], { cwd: path.join(L.T, 'github.com', 'acme', 'remoto.git') }).status === 0, 'avisa, no frena: la rama llegó');
-  assert.match(r.err, /\[ci en curso\] ⚠️ la CI de la rama trabajo ya está corriendo: 2 corrida\(s\), la más vieja hace 12 min/);
-  assert.match(r.err, /la cancela/);
-  assert.match(fs.readFileSync(path.join(L.T, 'gh-args'), 'utf8'), /run list --branch trabajo --json status,createdAt/);
+// 🔴 Falla con: el empuje a una rama con la CI corriendo sale callado, y la ejecución de 40 minutos se cancela.
+test('T8 PrePushNotice_CiAlreadyRunningOnTheBranch_Warns @art-verif-06 — la CI de la rama todavía corre: lo dice, con cuántos controles faltan', async () => {
+  const l = await avisoCi({ rama: 'trabajo', leer: lector({ ok: true, value: { state: 'running', stages: [
+    { pipeline: null, name: 'checks', result: null }, { pipeline: null, name: 'suites', result: null }, { pipeline: null, name: 'lint', result: 'success' }] } }) });
+  const texto = l.join('\n');
+  assert.match(texto, /\[ci en curso\] ⚠️ la CI de la rama trabajo todavía está corriendo \(2 de 3 controles sin terminar\)/);
+  assert.match(texto, /puede cancelarse/);
+  assert.match(texto, /No frena/);
 });
 
-test('T9 PrePushNotice_CiIdleOrUnknownOrNotGitHub_NeverBlocks @art-verif-06 — sin CI en marcha calla; si gh falla lo dice; fuera de GitHub no pregunta', (t) => {
-  const L = conGitHub(t);
-  L.ghDice(JSON.stringify([{ status: 'completed', createdAt: L.hace(30), workflowName: 'public-ci', event: 'pull_request' }]));
-  let r = empujarConGh(L, 'origin', 'trabajo');
+test('T9 PrePushNotice_CiDoneUnknownOrLocal_NeverBlocks @art-verif-06 — terminada o sin CI calla; sin leer lo dice; un remoto local no se pregunta', async (t) => {
+  assert.deepStrictEqual(await avisoCi({ rama: 'trabajo', leer: lector({ ok: true, value: { state: 'succeeded', stages: [{ name: 'a', result: 'success' }] } }) }), []);
+  assert.deepStrictEqual(await avisoCi({ rama: 'trabajo', leer: lector({ ok: true, value: { state: 'none', stages: [] } }) }), []);
+  assert.deepStrictEqual(await avisoCi({ rama: 'trabajo', leer: lector({ ok: false, reason: 'sin_plataforma', detail: 'x' }) }), []);
+  const sinLeer = await avisoCi({ rama: 'trabajo', leer: lector({ ok: false, reason: 'no_medido', detail: 'sin sesión' }) });
+  assert.match(sinLeer.join('\n'), /\[ci en curso\] no pude ver si la CI de la rama trabajo ya corre \(sin sesión\)/);
+  const tira = await avisoCi({ rama: 'trabajo', leer: async () => { throw new Error('se cortó'); } });
+  assert.match(tira.join('\n'), /no pude ver .*\(se cortó\)/);
+  // con un empuje de verdad a un remoto local: no se pregunta, y no dice nada
+  const L = lab(t);
+  L.pending('base-controls: no hay nada que firmar\n');
+  assert.strictEqual(remotoLocal(L.repo, 'origin'), true);
+  assert.strictEqual(remotoLocal(L.repo, 'https://servidor.invalid/acme/repo.git'), false);
+  const r = empujar(L, 'origin', 'trabajo');
   assert.strictEqual(r.code, 0, r.err);
-  assert.doesNotMatch(r.err, /\[ci en curso\]/, 'sin corridas en marcha no dice nada');
-  // gh que falla (sin sesión, sin red): lo dice y sale
-  L.ghDice('', 4);
-  fs.writeFileSync(path.join(L.repo, 'a.txt'), 'otro cambio\n');
-  g(L.repo, ['add', '-A']); g(L.repo, ['commit', '-q', '-m', 'otro']);
-  r = empujarConGh(L, 'origin', 'trabajo');
-  assert.strictEqual(r.code, 0, r.err);
-  assert.match(r.err, /\[ci en curso\] no pude ver si la CI de la rama trabajo ya corre/);
-  // un remoto que no es de GitHub: no le pregunta a gh
-  const L2 = lab(t);
-  L2.pending('base-controls: no hay nada que firmar\n');
-  fs.mkdirSync(path.join(L2.T, 'bin'));
-  fs.writeFileSync(path.join(L2.T, 'bin', 'gh'), `#!/usr/bin/env bash\ntouch "${L2.T}/gh-llamado"\n`);
-  fs.chmodSync(path.join(L2.T, 'bin', 'gh'), 0o755);
-  r = empujarConGh({ ...L2, bin: path.join(L2.T, 'bin') }, 'origin', 'trabajo');
-  assert.strictEqual(r.code, 0, r.err);
-  assert.ok(!fs.existsSync(path.join(L2.T, 'gh-llamado')), 'fuera de GitHub no se pregunta');
   assert.doesNotMatch(r.err, /\[ci en curso\]/);
 });
