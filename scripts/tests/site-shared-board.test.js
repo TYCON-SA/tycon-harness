@@ -695,7 +695,7 @@ test('T27 SharedBoard_ZonaDeLaMaquina_NoLaDelSitio @story-8.340 @ac-26', async (
   assert.ok(!leer(dir, 'tablero.json').pendientes.some((x) => x.titulo === 'sin zona' || x.titulo === 'marte'));
 });
 
-test('T28 Imagen_ReglasDelTableroSinLaMaquina — el sitio carga board-core.js, y board-core.js no arrastra el lector de sesiones de la máquina', () => {
+test('T28 Imagen_ReglasDelTableroSinLaMaquina @story-8.340 @ac-21 — el sitio carga board-core.js, y board-core.js no arrastra el lector de sesiones de la máquina', () => {
   const OFFICE = path.join(ROOT, 'scripts', 'tools', 'office');
   const sitio = fs.readFileSync(path.join(H.SITE, 'shared-board.js'), 'utf8');
   assert.match(sitio, /require\('\.\.\/tools\/office\/board-core\.js'\)/, 'el sitio carga las reglas, no la herramienta de la máquina');
