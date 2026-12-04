@@ -746,12 +746,12 @@ function bmadVariant(ctx, c, tree, { log = null, live = false } = {}) {
   try {
     const own = TH.ownPathsOf(ctx);
     const r = require('./bmad-variant.js').apply({
-      tree, live, env: ctx.env, log, thirdPartyCache: own.thirdParty, stateDir: TH.ownStateDir(ctx.home),
+      tree, live, env: ctx.env, log, thirdPartyCache: own.thirdParty, stateDir: TH.ownStateDir(ctx.home), home: ctx.home, backupsRoot: TH.backupsDir(ctx.home),
       // al árbol, o a una carpeta aparte para que la 7 quede en la caché antes de ponerla
       restore: (entries, dir) => restoreThirdParty(ctx, c, dir || tree, { log, entriesOverride: entries }),
     });
     if (log && r.version) log(`bmad: ${r.version} (${r.motivo})`);
-    return { notes: r.notes, changed: Boolean(r.changed) };
+    return { notes: r.notes, changed: Boolean(r.changed), asideNotes: r.asideNotes || [] };
   } catch (e) { return { notes: [`BMAD 7: el interruptor no pudo correr (${e.message}); las carpetas de BMAD quedan como están`], changed: false }; }
 }
 
@@ -767,7 +767,17 @@ function upToDateUpkeep({ refreshTeam: refresh, variant }) {
     return { team, notes: ['BMAD: la capa del equipo no se pudo refrescar; el piloto no se decide con una capa a medias y las carpetas de BMAD quedan como están'], changed: false };
   }
   const v = variant();
-  return { team, notes: v.notes, changed: v.changed };
+  return { team, notes: v.notes, changed: v.changed, asideNotes: v.asideNotes || [] };
+}
+
+/**
+ * El aviso del arranque con lo que el arnés apartó (o no) de la casa al pasar a BMAD 7 (bmad6-set-aside.js): mueve cosas
+ * de la persona, así que se lo dice aunque la actualización esté al día, cuyas líneas el arranque no muestra.
+ */
+function withAsideNotice(notice, asideNotes) {
+  const extra = (asideNotes || []).join(' · ');
+  if (!extra) return notice;
+  return notice ? `${notice} · ${extra}` : extra;
 }
 
 /** ¿El `update` a mano corre el aplicador? Si la capa del equipo cambió, o si el interruptor de BMAD puso o sacó carpetas. */
@@ -2042,6 +2052,7 @@ function update(ctx, state, H, { mode = 'apply', log = null, snapshot = null, ye
     if (up.team !== undefined) c0.team = up.team;
     if (up.notes.length) c0.lines = [...(c0.lines || []), ...up.notes];
     if (up.changed) c0.bmadChanged = true;
+    if (up.asideNotes && up.asideNotes.length) c0.asideNotes = up.asideNotes;
   }
   if (c0.status !== 'new') return failedNotUpToDate(withTeam(c0), state, src);
   const t = c0.target;
@@ -2409,6 +2420,8 @@ function startup(ctx, state, H, { log, snapshot = null, cutNotice = null }) {
       fetched = true;
       const u = update(ctx, state, H, { mode: policy.apply === 'auto' ? 'apply' : 'check', log, snapshot: snap, policy, teamRefresh: true, respectLimit: true });
       if (u.bmadChanged) bmadChanged = true;
+      // lo que el arnés apartó (o no) de la casa al pasar a BMAD 7: al registro y al aviso, también con todo al día
+      if (u.asideNotes && u.asideNotes.length) { for (const n of u.asideNotes) log(`startup: ${n}`); notice = withAsideNotice(notice, u.asideNotes); }
       // la capa del equipo refrescada en el lugar: su línea si no hay otra, su aviso se SUMA, y con el perfil
       // cambiado la política se relee antes de grabar el estado (si no, el arranque siguiente diría «el canal cambió»)
       if (u.team && u.team.status !== 'none' && u.team.status !== 'same') {
@@ -2812,7 +2825,7 @@ function versionJson(state, { channel = null } = {}) {
 }
 
 module.exports = {
-  upToDateUpkeep, needsApplier, applierUnchanged,
+  upToDateUpkeep, withAsideNotice, needsApplier, applierUnchanged,
   startup, cmdUpdate, checkWhileBusy, cmdTeamRefresh, doctorItems, markHealth, healthDueAtStartup, startupHealth, versionLine, versionJson, FETCH_WINDOW_MS,
   MANIFEST_NAME, MAIN_REF, SYNC_REF, API_DEFAULT,
   githubRepoOf, repoOf, apiBase, client, downloadBudgetS, explainFailure, tokenExpired, EXPIRED_TOKEN_TEXT, refCommit, versionAt, resolveChannel, check, locateVersion,

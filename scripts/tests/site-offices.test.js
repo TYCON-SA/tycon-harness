@@ -501,3 +501,18 @@ test('A114-A119 Pestana_LaOficinaSeLlamaIgualYLosContadoresConcuerdan', () => {
   assert.strictEqual(P.textoDeContador(3, 'libres'), 'esperan o libres');
   assert.strictEqual(P.textoDeContador(1, 'sesiones'), 'sesión');
 });
+
+// 🔴 Falla con (F21-alto-1, recorrido del sitio real 3/12): la oficina decía «0 esperan tu firma» con una sesión que
+//    tenía la mano levantada al dueño por una firma pendiente del registro (la coordinadora coordinando, o una sesión
+//    «esperando»): el contador miraba sólo el estado, y la tarjeta, la mano.
+test('F21-1 Pestana_ContadorDeFirmas_CuentaLaMano', () => {
+  const P = decisiones();
+  const foto = { agents: [
+    { nombre: 'Coord macmini', estado: 'coordina', comoTrabaja: 'Coordinando', mano: 'dueno', manoPor: 'Firma: aprobar un cambio' },
+    { nombre: 'guillermo', estado: 'esperando', mano: 'dueno', manoPor: 'Firma: Seguir en autónomo LQ-7' },
+    { nombre: 'x', estado: 'esperando', mano: 'coordinadora' }, { nombre: 'y', estado: 'firma', mano: 'dueno' }] };
+  const r = P.resumenDeOficina(foto);
+  assert.strictEqual(r.firma, 3, 'cada sesión con la mano levantada al dueño cuenta una vez');
+  assert.strictEqual(r.esperanOLibres, 1, 'la que espera tu firma no se cuenta además como libre');
+  assert.strictEqual(r.coordina, 'Coord macmini');
+});
