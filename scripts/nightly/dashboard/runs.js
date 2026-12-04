@@ -256,7 +256,7 @@ const CONTROLES = {
   'review-a-done': 'de revisión a terminada', 'sin-nombre': 'un control sin nombre', 'smoke-run': 'la prueba de humo',
   RUNTIME_WAIVER: 'un criterio firmado sin correr', 'ac-shown': 'el criterio mostrado a la persona', approval: 'la aprobación',
   'ledger-visible': 'el registro a la vista de la ejecución',
-  'step-arg': 'el número de paso pedido',
+  'step-arg': 'el número de paso que se pidió',
   'mockup-approval': 'la aprobación de la maqueta',
   'reviewed-tree-mismatch': 'el código revisado contra el de ahora',
   'unreviewed-code': 'código sin revisar',

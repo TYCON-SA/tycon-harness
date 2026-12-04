@@ -665,7 +665,7 @@ const TEXTOS = {
   'corridas.m.control.acShown': { es: 'el criterio mostrado a la persona', en: 'the criterion shown to the person' },
   'corridas.m.control.approval': { es: 'la aprobación', en: 'the approval' },
   'corridas.m.control.ledgerVisible': { es: 'el registro a la vista de la ejecución', en: 'the run log in plain sight' },
-  'corridas.m.control.stepArg': { es: 'el número de paso pedido', en: 'the requested step number' },
+  'corridas.m.control.stepArg': { es: 'el número de paso que se pidió', en: 'the requested step number' },
   'corridas.m.control.mockupApproval': { es: 'la aprobación de la maqueta', en: 'the mockup approval' },
   'corridas.m.control.reviewedTreeMismatch': { es: 'el código revisado contra el de ahora', en: 'the reviewed code against the current one' },
   'corridas.m.control.unreviewedCode': { es: 'código sin revisar', en: 'unreviewed code' },
