@@ -718,6 +718,11 @@ brake that bothers people for no reason is the one someone ends up turning off.
   (an old version also verifies against GitHub, and the assistant can download it), and when GitHub does not answer or
   answers with an error, including the 403 from the rate limit. Until 2026-10-14 it required the exact tip, and a day
   with 30 releases made it impossible to install.
+- **The startup notice does not hold up the startup** (since 2026-12-03): it checks the guard in a separate process
+  and waits up to 8 s. If the check does not finish, it stops it, says «el chequeo no terminó en 8 s» with the command
+  to look by hand (`--report`), and the startup goes on; the next startup checks again. Once it hung for 60 s, the
+  hook's limit, and it could not be reproduced. `TYCON_PRODUCTION_NOTICE_TIMEOUT_MS` changes the limit; with `0` it
+  checks inline, as before.
 - What the startup notice compares against: in a clone, against what is published (`origin/main`) and its history. On a
   machine running a **downloaded version** (`~/.tycon/harness`, without git), against that version —its manifest— and
   against the record the installer leaves as root in `/opt/tycon/production/installed-files.json`: equal to the running

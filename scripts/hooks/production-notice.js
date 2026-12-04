@@ -531,18 +531,67 @@ function main() {
  * raíz le indica dónde están los repos de verdad, y un modelo la tomó como su lugar de trabajo.
  */
 function sesionDentro(raiz, cwd) {
+  if (!raiz) return false;   // sin raíz de repos (el índice dice `sin-raiz`) no hay dentro
   const rel = path.relative(raiz, cwd);
   return !rel || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
 function pieDeRaiz(indice, prod, cwd, reporte) {
+  if (!indice.raiz) return `   raíz de repos: ninguna (${indice.fuente || 'sin-raiz'}) · catálogos: ${(indice.catalogos || []).length} · servidores de producción conocidos: ${prod}`;
   const raiz = sesionDentro(indice.raiz, cwd) || reporte ? `${indice.raiz} (${indice.fuente})` : 'otra carpeta, fuera de la de esta sesión';
   return `   raíz de repos: ${raiz} · catálogos: ${indice.catalogos.length} · servidores de producción conocidos: ${prod}`;
+}
+
+// ── el tope del arranque ─────────────────────────────────────────────────────────────────────────────
+// 🔴 El arranque espera al gancho más lento. En la medición del 3/12 (F19) este aviso se quedó 60 s colgado en 1 de 5
+// arranques de la Mac, hasta el tope del gancho, y no se pudo reproducir. Lo que lanza a otros procesos ya tiene su tope,
+// pero una lectura del disco o un proceso que no muere no lo tienen, y en el mismo proceso nada los puede cortar: ni
+// un reloj, ni un hilo aparte (salir con un hilo trabado en una lectura también se cuelga). Por eso el arranque corre el
+// chequeo en un proceso hijo y lo espera hasta TOPE_MS. Si termina, dice lo mismo que antes. Si no, lo mata, lo dice
+// en un renglón y el arranque sigue: el próximo arranque vuelve a mirar. Sólo el arranque: `--report` y `--reindex` los
+// pide una persona y esperan. `--no-timeout` corre el chequeo en línea (es lo que corre el hijo).
+// TYCON_PRODUCTION_NOTICE_TIMEOUT_MS cambia el tope; con 0, en línea como antes.
+const TOPE_MS = 8000;
+function topeDelArranque() {
+  const v = process.env.TYCON_PRODUCTION_NOTICE_TIMEOUT_MS;   // nueva: sin nombre viejo
+  if (v === undefined || String(v).trim() === '') return TOPE_MS;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? n : TOPE_MS;
+}
+
+function conTope(tope) {
+  const { spawn } = require('child_process');
+  let hijo;
+  try {
+    hijo = spawn(process.execPath, [__filename, '--no-timeout'], { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true });
+  } catch (_) { main(); return; }
+  let salida = '';
+  let listo = false;
+  const terminar = (texto) => {
+    if (listo) return;
+    listo = true;
+    clearTimeout(reloj);
+    process.stdout.write(texto, () => process.exit(0));
+  };
+  const reloj = setTimeout(() => {
+    try { hijo.kill('SIGKILL'); } catch (_) { /* ya no está */ }
+    const s = (tope / 1000).toLocaleString('es-AR', { maximumFractionDigits: 1 });
+    terminar(`🟠 freno de producción: el chequeo no terminó en ${s} s y lo corté para no frenar el arranque; el próximo arranque lo vuelve a mirar. A mano: node "${__filename}" --report\n`);
+  }, tope);
+  hijo.stdout.on('data', (d) => { salida += d; });
+  // sin poder lanzar el hijo, el chequeo corre en línea, como antes
+  hijo.on('error', () => { if (listo) return; listo = true; clearTimeout(reloj); main(); });
+  hijo.on('close', () => terminar(salida));
 }
 
 if (COMO_MODULO) {
   // para las pruebas: el juicio contra lo publicado, sin correr el aviso
   module.exports = { abrirInstalador, juzgar, pieDeRaiz, sesionDentro, estadoContraPublicado, estadoContraVersionBajada, blobsDe, rutasViejas, AVISO_VIEJO, BIBLIOTECAS_DEL_FRENO, COPIA_PROPIA, TEXTO_COPIA_PROPIA, instaladoConCopiaPropia, actualizacionSinTerminar };
+} else if (ARGS.length === 0 && topeDelArranque() > 0) {
+  try { conTope(topeDelArranque()); } catch (e) {
+    console.log(`🟠 production-notice: no pude chequear el freno de producción (${e.message})`);
+    process.exit(0);
+  }
 } else {
   try { main(); } catch (e) {
     // un aviso que se rompe no puede romper el arranque de la sesión
