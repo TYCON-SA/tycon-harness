@@ -76,6 +76,7 @@ function quickSame(dir, e, cacheRoot, GH) {
  * `restore(entries)`: pone esas entradas en el árbol (release.js: restoreThirdParty con la lista dada).
  * `machine` y `uv` se pasan en las pruebas; sin ellos, machine-id.js y uv-check.js del árbol.
  * `home` y `backupsRoot`: la casa y la carpeta de copias, para apartar lo del instalador viejo de la 6; sin ellos no se aparta.
+ * `asideNotes`: las notas del apartado, que el arranque muestra (las demás `notes` sólo las imprime `update` a mano).
  */
 function apply({ tree, restore, thirdPartyCache, stateDir, live = false, env = process.env, log = null, machine = null, uv = null, today = null, home = null, backupsRoot = null }) {
   const notes = [];
@@ -189,16 +190,18 @@ function apply({ tree, restore, thirdPartyCache, stateDir, live = false, env = p
   }
   // con la 7 puesta en el árbol en uso, lo del instalador viejo de la 6 en la casa sobra: se aparta (copia, verifica, mueve).
   // Sólo en el árbol en uso: uno recién bajado puede no quedar (la salud lo vuelve atrás); se aparta en la vuelta al día
+  // lo que apartó o no, también aparte: el arranque descarta las notas del interruptor, y éstas las tiene que ver la persona
+  const asideNotes = [];
   if (live && home && backupsRoot && d.version !== '6' && seven.every((e) => quickSame(dirOf(e.target), e, thirdPartyCache, GH))) {
-    const a = require('./bmad6-set-aside.js').setAside({ home, backupsRoot, stateDir, today: day });
-    for (const n of a.notes) notes.push(n);
+    const a = require('./bmad6-set-aside.js').setAside({ home, backupsRoot, stateDir });
+    for (const n of a.notes) { notes.push(n); asideNotes.push(n); }
     if (a.changed) changed = true;
     if (log && a.moved.length) log(`bmad: apartado lo del instalador viejo de la 6 (${a.moved.length}) en ${a.dir}`);
   }
   if (handEdited.length) {
     notes.push(`BMAD ${d.version}: ${handEdited.join(', ')} ${handEdited.length === 1 ? 'tiene' : 'tienen'} cambios hechos a mano (no es la 6 ni la 7 que puso el arnés): no ${handEdited.length === 1 ? 'la' : 'las'} toco. Para que el arnés ponga la que corresponde, deshacé el cambio o borrá la carpeta.`);
   }
-  return { version: d.version, motivo: d.motivo, notes, changed };
+  return { version: d.version, motivo: d.motivo, notes, changed, asideNotes };
 }
 
 /**

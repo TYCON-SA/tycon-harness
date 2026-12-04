@@ -13,15 +13,22 @@
 //     (`.DS_Store`, `Thumbs.db`, `desktop.ini`);
 //   · cada carpeta real `bmad*` de `~/.claude/skills` cuyos archivos son, uno por uno, los de una carpeta del manifiesto
 //     con ese nombre. Los enlaces (el arnés; en Windows, uniones) no se miran.
-// Un archivo cambiado o de más, un enlace adentro, o una carpeta que el manifiesto no conoce: eso no se aparta, y se dice
-// cuál (una vez por día: esto corre en cada actualización al día). Un archivo que falta no es un cambio.
+// Lo que no se reconoce como del instalador viejo (sin `~/_bmad`, sin su manifiesto, otra versión, una carpeta que el
+// manifiesto no conoce) no se toca ni se nombra. Lo reconocido con un archivo cambiado o de más, o un enlace adentro, no
+// se aparta y se dice cuál; un archivo que falta no es un cambio. `~/_bmad` va último, y sólo cuando no queda ninguna
+// carpeta de la 6: su manifiesto es lo único que prueba que una carpeta es de la 6. Si `~/.claude/skills` es un enlace
+// (a la carpeta `skills/` de un árbol), no se toca nada. Esto corre en cada actualización al día: lo que quedó se dice
+// una vez, y no se vuelve a mirar hasta que algo cambie (cantidad, tamaño o fecha de sus archivos).
 //
 // Cómo: en `<copias>/bmad6-<fecha-hora>/` (la carpeta de copias de seguridad, que desinstalar deja y la poda no toca):
 //   1. `respaldo/`: copia completa de cada cosa, comparada archivo por archivo con el original; si no da igual, esa cosa
-//      no se mueve y la copia a medias (nuestra) se saca;
-//   2. `VOLVER.md`: la lista y los comandos para volver a ponerlo (bash y PowerShell), escritos antes de mover nada;
-//   3. `apartado/`: el original, movido con un renombre. Si el renombre falla (en Windows, un archivo abierto), el original
-//      queda en su lugar y el respaldo también.
+//      no se mueve y la copia a medias (nuestra) se saca. Si un respaldo anterior ya tiene la copia verificada de algo que
+//      no se pudo mover, se reusa: no se hace otra;
+//   2. `VOLVER.md`: la lista y los comandos para volver a ponerlo (bash y PowerShell, relativos a esa carpeta, que la
+//      mudanza de la casa mueve entera), escritos antes de mover nada;
+//   3. `apartado/`: el original, movido con un renombre (en Windows, ante un archivo tomado, se reintenta unas veces). Si
+//      falla, el original queda en su lugar, el respaldo también, y se reintenta en la próxima actualización. Con la
+//      carpeta de copias en otro disco no se copia nada: el renombre no anda entre discos, y el arnés no borra.
 // Nunca borra nada de la persona. Nunca tira: lo que no se pudo queda en `notes`.
 
 const crypto = require('crypto');
@@ -29,7 +36,9 @@ const fs = require('fs');
 const path = require('path');
 
 const SYSTEM_FILES = new Set(['.ds_store', 'thumbs.db', 'desktop.ini']);
-const STAMP = 'bmad6-set-aside-kept';
+const STAMP = 'bmad6-set-aside-seen';
+// una carpeta `bmad*` que el manifiesto de la 6 no conoce: no es del instalador viejo
+const UNKNOWN = Symbol('no es de la 6');
 
 const sha256 = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
 const isSystemFile = (rel) => SYSTEM_FILES.has(rel.split('/').pop().toLowerCase());
@@ -109,7 +118,7 @@ function judgeBmad(bmad, six) {
 
 /**
  * Una carpeta de `~/.claude/skills` contra el manifiesto: null si sus archivos son, uno por uno, los de una carpeta del
- * manifiesto con ese nombre; si no, por qué no se aparta.
+ * manifiesto con ese nombre; UNKNOWN si el manifiesto no tiene ninguna con ese nombre; si no, por qué no se aparta.
  */
 function judgeSkill(dir, name, six) {
   const prefixes = new Set();
@@ -117,7 +126,7 @@ function judgeSkill(dir, name, six) {
     const segs = p.split('/');
     for (let i = 0; i < segs.length - 1; i++) if (segs[i] === name) prefixes.add(segs.slice(0, i + 1).join('/'));
   }
-  if (!prefixes.size) return 'el manifiesto de la 6 no la conoce (no sé quién la puso)';
+  if (!prefixes.size) return UNKNOWN;
   const { files, odd } = walk(dir);
   if (odd.length) return `tiene algo que no es un archivo (${odd[0]})`;
   const mine = files.filter((f) => !isSystemFile(f.rel)).map((f) => ({ rel: f.rel, hash: sha256(f.abs) }));
@@ -138,12 +147,28 @@ function stampOf(now) {
   return `${now.getFullYear()}${p(now.getMonth() + 1)}${p(now.getDate())}-${p(now.getHours())}${p(now.getMinutes())}${p(now.getSeconds())}`;
 }
 
-/** La vuelta atrás: qué se apartó y cómo se vuelve a poner, en bash y en PowerShell. */
-function backText(dir, items, version) {
-  const bmad = items.find((x) => x.kind === 'bmad');
-  const skills = items.filter((x) => x.kind === 'skill').map((x) => x.name);
-  const r = path.join(dir, 'respaldo');
-  const lines = [
+/** Las dos líneas que vuelven a poner `rel` (relativa a la carpeta del respaldo) en `to`: bash y PowerShell. */
+function backLines(rel, to) {
+  const posix = rel.split(/[\\/]/).join('/');
+  const win = rel.split(/[\\/]/).join('\\');
+  // el aplicador pone un enlace con el nombre de cada skill que el arnés reparte: copiar encima caería adentro del árbol.
+  // Primero se saca el enlace (sólo el enlace), y nunca se copia sobre algo que ya está
+  return {
+    bash: `[ -L "${to}" ] && rm "${to}"; [ -e "${to}" ] || cp -a "respaldo/${posix}" "${to}"`,
+    ps: `$d = "${to}"; if ((Get-Item -LiteralPath $d -Force -ErrorAction SilentlyContinue).LinkType) { [IO.Directory]::Delete($d, $false) }; if (-not (Test-Path -LiteralPath $d)) { Copy-Item -Recurse -LiteralPath "respaldo\\${win}" -Destination $d }`,
+  };
+}
+
+/** La vuelta atrás de una carpeta `bmad6-*`, con todo lo que tiene su `respaldo/` (puede juntar más de una vuelta). */
+function backText(dir, { home, skillsDir, version }) {
+  const items = [];
+  if (fs.existsSync(path.join(dir, 'respaldo', '_bmad'))) items.push({ rel: '_bmad', to: path.join(home, '_bmad'), name: '_bmad' });
+  let names = [];
+  try { names = fs.readdirSync(path.join(dir, 'respaldo', 'claude-skills')).sort(); } catch (_) { names = []; }
+  for (const n of names) items.push({ rel: path.join('claude-skills', n), to: path.join(skillsDir, n), name: n });
+  const lines = items.map((x) => ({ ...x, ...backLines(x.rel, x.to) }));
+  const skills = items.filter((x) => x.name !== '_bmad').map((x) => x.name);
+  return [
     `# BMAD ${version} del instalador viejo: lo que el arnés apartó`,
     '',
     'La máquina pasó a BMAD 7, que reparte el arnés. Lo que había dejado el instalador viejo de la 6 en esta casa sobraba,',
@@ -152,141 +177,202 @@ function backText(dir, items, version) {
     '',
     '## Qué se apartó',
     '',
-    ...(bmad ? [`- \`${bmad.from}\``] : []),
-    ...(skills.length ? [`- en \`${path.dirname(items.find((x) => x.kind === 'skill').from)}\`: ${skills.join(', ')}`] : []),
+    ...(items.some((x) => x.name === '_bmad') ? [`- \`${path.join(home, '_bmad')}\``] : []),
+    ...(skills.length ? [`- en \`${skillsDir}\`: ${skills.join(', ')}`] : []),
     '',
     '## Cómo se vuelve a poner',
     '',
     'Primero sacá esta máquina del piloto de BMAD 7 (`bmad-pilot.json`, en el repo del perfil del equipo) y actualizá el',
-    'arnés: si la máquina sigue en la 7, el arnés lo vuelve a apartar. Después, desde el respaldo:',
+    'arnés: si la máquina sigue en la 7, el arnés lo vuelve a apartar. Después, en una terminal abierta en esta carpeta (la',
+    'de este archivo), los comandos de abajo. Cada uno saca el enlace del arnés con ese nombre, si lo hay (esa skill del',
+    'arnés deja de verse), y no pisa nada que ya esté.',
     '',
     'Mac y Linux:',
     '',
     '```bash',
-    ...(bmad ? [`cp -a "${path.join(r, '_bmad')}" "${bmad.from}"`] : []),
-    ...skills.map((n) => `cp -a "${path.join(r, 'claude-skills', n)}" "${items.find((x) => x.name === n).from}"`),
+    ...lines.map((x) => x.bash),
     '```',
     '',
     'Windows (PowerShell):',
     '',
     '```powershell',
-    ...(bmad ? [`Copy-Item -Recurse "${path.join(r, '_bmad')}" "${bmad.from}"`] : []),
-    ...skills.map((n) => `Copy-Item -Recurse "${path.join(r, 'claude-skills', n)}" "${items.find((x) => x.name === n).from}"`),
+    ...lines.map((x) => x.ps),
     '```',
     '',
     'Cuando ya no lo necesites, esta carpeta se puede borrar entera: el arnés no la usa.',
     '',
-  ];
-  return lines.join('\n');
+  ].join('\n');
 }
 
+/** Cantidad, tamaño y fecha más nueva de los archivos de una carpeta: cambia si alguien toca algo (sin leer contenidos). */
+function shapeOf(dir) {
+  let n = 0; let size = 0; let newest = 0;
+  const go = (d) => {
+    let ents;
+    try { ents = fs.readdirSync(d, { withFileTypes: true }); } catch (_) { return; }
+    for (const it of ents) {
+      const p = path.join(d, it.name);
+      if (it.isDirectory()) go(p);
+      else { const st = lstat(p); if (st) { n++; size += st.size; newest = Math.max(newest, Math.floor(st.mtimeMs)); } }
+    }
+  };
+  go(dir);
+  return `${n}:${size}:${newest}`;
+}
+
+/** El disco de una ruta, o el de lo más hondo que exista de ella. */
+function deviceOf(p) {
+  for (let cur = p; ; cur = path.dirname(cur)) {
+    try { return fs.statSync(cur).dev; } catch (_) { if (path.dirname(cur) === cur) return null; }
+  }
+}
+/** Lo más hondo que exista de una ruta (para preguntarle el disco a la carpeta de copias antes de crearla). */
+function existingOf(p) {
+  for (let cur = p; ; cur = path.dirname(cur)) { if (lstat(cur)) return cur; if (path.dirname(cur) === cur) return cur; }
+}
+
+/** Un renombre que, ante un archivo tomado en Windows (EBUSY, EPERM, EACCES), espera un poco y reintenta. */
+function moveWithRetry(rename, from, to, { tries = 5, waitMs = 150 } = {}) {
+  for (let i = 1; ; i++) {
+    try { rename(from, to); return; } catch (e) {
+      if (i >= tries || !['EBUSY', 'EPERM', 'EACCES'].includes(e.code)) throw e;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, waitMs);
+    }
+  }
+}
+
+/** La lista de una carpeta, `ruta\tsha256` ordenada (para comparar original, copia y respaldos anteriores). */
+const listing = (dir) => walk(dir).files.map((f) => `${f.rel}\t${sha256(f.abs)}`).join('\n');
+
 /**
- * `{ home, backupsRoot, stateDir, today, now, rename }` → `{ moved, kept, dir, notes, changed }`.
+ * `{ home, backupsRoot, stateDir, now, rename, device }` → `{ moved, kept, dir, notes, changed }`.
  * `changed`: sacó carpetas de `~/.claude/skills` (quien llama corre el aplicador, que repone los enlaces que tapaban).
- * `rename` se pasa en las pruebas (un movimiento que falla); sin él, fs.renameSync.
+ * `rename` y `device` se pasan en las pruebas (un movimiento que falla, otro disco); sin ellos, fs.renameSync y el
+ * disco de verdad.
  */
-function setAside({ home, backupsRoot, stateDir = null, today = null, now = new Date(), rename = fs.renameSync }) {
+function setAside({ home, backupsRoot, stateDir = null, now = new Date(), rename = fs.renameSync, device = deviceOf }) {
   const out = { moved: [], kept: [], dir: null, notes: [], changed: false };
+  const bmad = path.join(home, '_bmad');
+  const skillsDir = path.join(home, '.claude', 'skills');
+  const stampFile = stateDir ? path.join(stateDir, STAMP) : null;
+  // `~/.claude/skills` como enlace (a la carpeta `skills/` de un árbol del arnés, o a otra parte): lo de adentro no es de
+  // la casa, y apartarlo podría sacarle carpetas a ese árbol. No se toca nada
+  const sd = lstat(skillsDir);
+  if (sd && sd.isSymbolicLink()) return out;
+  const scan = () => {
+    const st = lstat(bmad);
+    let skills = [];
+    try {
+      skills = fs.readdirSync(skillsDir).filter((n) => /^bmad/i.test(n)).filter((n) => { const s = lstat(path.join(skillsDir, n)); return s && s.isDirectory() && !s.isSymbolicLink(); }).sort();
+    } catch (_) { skills = []; }
+    return { hasBmad: Boolean(st && st.isDirectory() && !st.isSymbolicLink()), realSkills: skills };
+  };
+  // lo que hay y su forma: si es igual a lo de la última vuelta que terminó, ya se juzgó y se dijo. No se repite
+  const seenOf = (x) => [x.hasBmad ? `_bmad=${shapeOf(bmad)}` : null, ...x.realSkills.map((n) => `${n}=${shapeOf(path.join(skillsDir, n))}`)].filter(Boolean).join(' ');
+  const writeStamp = () => { if (!stampFile) return; try { fs.mkdirSync(stateDir, { recursive: true }); fs.writeFileSync(stampFile, `${seenOf(scan())}\n`); } catch (_) { /* se repite la vuelta que viene */ } };
+  let failed = false;
   try {
-    const bmad = path.join(home, '_bmad');
-    const skillsDir = path.join(home, '.claude', 'skills');
-    // qué hay: `~/_bmad` como carpeta real y las carpetas reales `bmad*` de `~/.claude/skills`
-    const scan = () => {
-      const st = lstat(bmad);
-      let skills = [];
-      try {
-        skills = fs.readdirSync(skillsDir).filter((n) => /^bmad/i.test(n)).filter((n) => { const s = lstat(path.join(skillsDir, n)); return s && s.isDirectory() && !s.isSymbolicLink(); }).sort();
-      } catch (_) { skills = []; }
-      return { hasBmad: Boolean(st && st.isDirectory() && !st.isSymbolicLink()), realSkills: skills };
-    };
     const { hasBmad, realSkills } = scan();
-    if (!hasBmad && !realSkills.length) return out;
-
-    // lo que queda se avisa una vez por día, mientras sea lo mismo: sin repetir el recorrido en cada arranque
-    const day = today || now.toISOString().slice(0, 10);
-    const seenOf = (x) => `${day} ${x.hasBmad ? '_bmad ' : ''}${x.realSkills.join(' ')}`.trim();
+    // sin `~/_bmad` no hay manifiesto contra qué comprobar: lo que haya no se reconoce como del instalador viejo
+    if (!hasBmad) return out;
     const seen = seenOf({ hasBmad, realSkills });
-    const stampFile = stateDir ? path.join(stateDir, STAMP) : null;
     if (stampFile) { try { if (fs.readFileSync(stampFile, 'utf8').trim() === seen) return out; } catch (_) { /* sin sello */ } }
+    const six = readSixManifest(bmad);
+    // sin manifiesto o de otra versión (la 7 usada desde la casa deja su `_bmad/`): no es lo del instalador viejo de la 6
+    if (six.problem || !/^6\./.test(six.version)) return out;
 
+    const bmadWhy = judgeBmad(bmad, six);
+    if (bmadWhy) out.kept.push({ what: bmad, why: bmadWhy });
     const candidates = [];
-    let six = null;
-    if (hasBmad) {
-      six = readSixManifest(bmad);
-      if (six.problem) { out.kept.push({ what: bmad, why: six.problem }); six = null; }
-      else if (!/^6\./.test(six.version)) { out.kept.push({ what: bmad, why: `es la ${six.version}, no la 6: no lo toco` }); six = null; }
-      else {
-        const why = judgeBmad(bmad, six);
-        if (why) out.kept.push({ what: bmad, why });
-        else candidates.push({ kind: 'bmad', name: '_bmad', from: bmad, rel: '_bmad' });
-      }
-    }
-    if (realSkills.length && !six) {
-      out.kept.push({ what: realSkills.join(', '), where: skillsDir, why: hasBmad ? 'no puedo comprobar que sean de la 6 sin el manifiesto de ~/_bmad' : 'sin ~/_bmad no puedo comprobar que sean de la 6' });
-    } else {
-      for (const n of realSkills) {
-        const why = judgeSkill(path.join(skillsDir, n), n, six);
-        if (why) out.kept.push({ what: n, where: skillsDir, why });
-        else candidates.push({ kind: 'skill', name: n, from: path.join(skillsDir, n), rel: path.join('claude-skills', n) });
-      }
+    let sixKept = 0;
+    for (const n of realSkills) {
+      const why = judgeSkill(path.join(skillsDir, n), n, six);
+      if (why === UNKNOWN) continue;   // no es del instalador de la 6: no se toca ni se nombra
+      if (why) { sixKept++; out.kept.push({ what: n, where: skillsDir, why }); } else candidates.push({ kind: 'skill', name: n, from: path.join(skillsDir, n), rel: path.join('claude-skills', n) });
     }
 
-    if (candidates.length) {
+    // respaldos anteriores, el más nuevo primero: si uno ya tiene la copia verificada de algo que no se pudo mover, se reusa
+    let earlier = [];
+    try { earlier = fs.readdirSync(backupsRoot).filter((n) => /^bmad6-\d{8}-\d{6}(-\d+)?$/.test(n)).sort().reverse().map((n) => path.join(backupsRoot, n)); } catch (_) { earlier = []; }
+    const reusable = (c, orig) => earlier.find((d) => !fs.existsSync(path.join(d, 'apartado', c.rel)) && fs.existsSync(path.join(d, 'respaldo', c.rel)) && listing(path.join(d, 'respaldo', c.rel)) === orig);
+    let dir = null;
+    const dirFor = () => {
+      if (dir) return dir;
       let name = `bmad6-${stampOf(now)}`;
       for (let i = 2; fs.existsSync(path.join(backupsRoot, name)); i++) name = `bmad6-${stampOf(now)}-${i}`;
-      const dir = path.join(backupsRoot, name);
+      dir = path.join(backupsRoot, name);
       fs.mkdirSync(path.join(dir, 'respaldo'), { recursive: true });
-      out.dir = dir;
-      // 1. la copia completa, comparada con el original archivo por archivo
-      const copied = [];
-      for (const c of candidates) {
-        const to = path.join(dir, 'respaldo', c.rel);
+      return dir;
+    };
+    const backupsDev = device(existingOf(backupsRoot));
+    const dirsTouched = new Set();
+    // copia (o reusa), escribe la vuelta atrás, mueve. Devuelve si quedó apartado
+    const setOne = (c) => {
+      // un renombre entre discos no anda: habría que copiar y borrar, y el arnés no borra
+      if (device(c.from) !== backupsDev) { out.kept.push({ what: c.from, why: `la carpeta de copias (${backupsRoot}) está en otro disco: para apartarlo habría que copiarlo y borrarlo, y el arnés no borra` }); return false; }
+      const orig = listing(c.from);
+      let d = reusable(c, orig);
+      if (!d) {
+        // lo nuevo va a la carpeta que ya usa esta vuelta (la reusada, si hubo): una sola vuelta atrás para todo
+        d = [...dirsTouched][0] || dirFor();
+        const to = path.join(d, 'respaldo', c.rel);
         try {
           fs.mkdirSync(path.dirname(to), { recursive: true });
           fs.cpSync(c.from, to, { recursive: true, errorOnExist: true, force: false, preserveTimestamps: true });
-          const a = walk(c.from).files.map((f) => `${f.rel}\t${sha256(f.abs)}`).join('\n');
-          const b = walk(to).files.map((f) => `${f.rel}\t${sha256(f.abs)}`).join('\n');
-          if (a !== b) throw new Error('la copia no dio igual al original');
-          copied.push(c);
+          if (listing(to) !== orig) throw new Error('la copia no dio igual al original');
         } catch (e) {
           out.kept.push({ what: c.from, why: `no pude copiarlo al respaldo (${e.code || e.message})` });
+          failed = true;
           try { fs.rmSync(to, { recursive: true, force: true }); } catch (_) { /* la copia a medias es nuestra; si queda, queda */ }
+          return false;
         }
       }
-      // 2. la vuelta atrás, antes de mover nada
-      if (copied.length) {
-        try { fs.writeFileSync(path.join(dir, 'VOLVER.md'), backText(dir, copied, six ? six.version : '6')); } catch (e) {
-          // sin la vuelta atrás escrita no se mueve nada: el respaldo queda
-          for (const c of copied) out.kept.push({ what: c.from, why: `no pude escribir la vuelta atrás (${e.code || e.message})` });
-          copied.length = 0;
-        }
+      dirsTouched.add(d);
+      // la vuelta atrás, antes de mover: nombra todo lo que tiene el respaldo de esa carpeta
+      try { fs.writeFileSync(path.join(d, 'VOLVER.md'), backText(d, { home, skillsDir, version: six.version })); } catch (e) {
+        out.kept.push({ what: c.from, why: `no pude escribir la vuelta atrás (${e.code || e.message}); la copia está en ${path.join(d, 'respaldo', c.rel)}` });
+        failed = true;
+        return false;
       }
-      // 3. fuera del camino: un renombre; si falla, el original queda y el respaldo también
-      for (const c of copied) {
-        const to = path.join(dir, 'apartado', c.rel);
-        try {
-          fs.mkdirSync(path.dirname(to), { recursive: true });
-          rename(c.from, to);
-          out.moved.push(c);
-          if (c.kind === 'skill') out.changed = true;
-        } catch (e) { out.kept.push({ what: c.from, why: `no pude moverlo (${e.code || e.message}); la copia está en ${path.join(dir, 'respaldo', c.rel)}` }); }
+      try {
+        fs.mkdirSync(path.dirname(path.join(d, 'apartado', c.rel)), { recursive: true });
+        moveWithRetry(rename, c.from, path.join(d, 'apartado', c.rel));
+      } catch (e) {
+        out.kept.push({ what: c.from, why: `no pude moverlo (${e.code || e.message}); la copia está en ${path.join(d, 'respaldo', c.rel)} y se reintenta en la próxima actualización` });
+        failed = true;
+        return false;
       }
+      out.moved.push({ ...c, dir: d });
+      if (c.kind === 'skill') out.changed = true;
+      return true;
+    };
+    let allSkillsOut = sixKept === 0;
+    for (const c of candidates) if (!setOne(c)) allSkillsOut = false;
+    // `~/_bmad` al final, y sólo sin ninguna carpeta de la 6 en la casa: su manifiesto es lo único que prueba que una
+    // carpeta es de la 6. Si se fuera antes, una que quedó (cambiada, o con el movimiento fallido) ya no se podría apartar
+    if (!bmadWhy) {
+      if (allSkillsOut) setOne({ kind: 'bmad', name: '_bmad', from: bmad, rel: '_bmad' });
+      else out.kept.push({ what: bmad, why: 'queda mientras quede alguna carpeta de la 6 en ~/.claude/skills: su manifiesto es lo que prueba que son de la 6' });
     }
+    // una carpeta nueva que al final no guardó nada (todo falló o se reusó otra) no queda vacía
+    if (dir && !dirsTouched.has(dir)) { try { fs.rmdirSync(path.join(dir, 'respaldo')); fs.rmdirSync(dir); } catch (_) { /* no estaba vacía */ } dir = null; }
+    out.dir = dir || [...dirsTouched][0] || null;
 
     if (out.moved.length) {
       const bm = out.moved.some((c) => c.kind === 'bmad');
       const sk = out.moved.filter((c) => c.kind === 'skill').map((c) => c.name);
-      const what = [bm ? '~/_bmad' : null, sk.length ? `${sk.length} carpeta(s) de ~/.claude/skills (${sk.slice(0, 4).join(', ')}${sk.length > 4 ? ', …' : ''})` : null].filter(Boolean).join(' y ');
-      out.notes.push(`BMAD 6 del instalador viejo: aparté ${what}, sin cambios. Copia completa y cómo volver: ${path.join(out.dir, 'VOLVER.md')}`);
+      const what = [sk.length ? `${sk.length} carpeta(s) de ~/.claude/skills (${sk.slice(0, 4).join(', ')}${sk.length > 4 ? ', …' : ''})` : null, bm ? '~/_bmad' : null].filter(Boolean).join(' y ');
+      const volver = [...new Set(out.moved.map((c) => path.join(c.dir, 'VOLVER.md')))].join(', ');
+      out.notes.push(`BMAD 6 del instalador viejo: aparté ${what}, sin cambios. Copia completa y cómo volver: ${volver}`);
     }
-    if (out.kept.length) {
-      for (const k of out.kept) out.notes.push(`BMAD 6 del instalador viejo: no aparté ${k.what}${k.where ? ` (en ${k.where})` : ''}: ${k.why}. Queda como está; si ya no lo usás, copialo y sacalo vos.`);
-      if (stampFile) { try { fs.mkdirSync(stateDir, { recursive: true }); fs.writeFileSync(stampFile, `${seenOf(scan())}\n`); } catch (_) { /* se repite mañana igual */ } }
-    }
+    for (const k of out.kept) out.notes.push(`BMAD 6 del instalador viejo: no aparté ${k.what}${k.where ? ` (en ${k.where})` : ''}: ${k.why}. Queda como está.`);
   } catch (e) {
     out.notes.push(`BMAD 6 del instalador viejo: no pude revisarlo (${String(e.message).split('\n')[0]}); queda como está`);
   }
+  // terminada sin fallas de copia ni de movimiento, la vuelta queda sellada con lo que quedó: hasta que algo cambie no se
+  // repite. Con una falla, se reintenta en la próxima (reusando el respaldo ya verificado)
+  if (!failed) writeStamp();
   return out;
 }
 
-module.exports = { setAside, readSixManifest, judgeBmad, judgeSkill };
+module.exports = { setAside, readSixManifest, judgeBmad, judgeSkill, backText, UNKNOWN };

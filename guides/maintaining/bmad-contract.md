@@ -242,15 +242,20 @@ piloto, las carpetas que la 6 y la 7 comparten se reparan como siempre.
 
 **Lo del instalador viejo de la 6.** Antes de que el arnés repartiera BMAD, el instalador de la 6 corrido en la casa
 dejaba `~/_bmad` y carpetas `bmad-*` reales en `~/.claude/skills`, donde el arnés pone enlaces. Con la 7 puesta en el
-árbol en uso, el arnés las aparta solo (`scripts/setup/harness/bmad6-set-aside.js`), en Mac, Linux y Windows. Aparta
-sólo lo que puede comprobar que es de la 6 sin cambios: `~/_bmad` si su `_config/manifest.yaml` dice una 6 y cada archivo
-coincide con su hash de `_config/files-manifest.csv`, y cada carpeta real cuyos archivos son, uno por uno, los de una
-carpeta del manifiesto con ese nombre. Primero hace una copia completa en
+árbol en uso, la actualización al día las aparta sola (`scripts/setup/harness/bmad6-set-aside.js`), en Mac, Linux y
+Windows, y el arranque lo dice. Aparta sólo lo que puede comprobar que es de la 6 sin cambios: cada carpeta real cuyos
+archivos son, uno por uno, los de una carpeta del manifiesto de hashes del instalador (`~/_bmad/_config/files-manifest.csv`)
+con ese nombre, y al final `~/_bmad`, si su `_config/manifest.yaml` dice una 6, cada archivo coincide y ya no queda
+ninguna carpeta de la 6: es lo único que prueba que una carpeta es de la 6. Primero hace una copia completa en
 `~/.tycon/backups/bmad6-<fecha-hora>/respaldo/` y la compara con el original; después escribe ahí `VOLVER.md`, con la
-lista y los comandos para volver a ponerlo (bash y PowerShell); recién entonces mueve el original a `apartado/`, al lado.
-Nunca borra. Un archivo cambiado o de más, o una carpeta que el manifiesto no conoce, no se aparta: el instalador dice
-cuál, una vez por día. Para volver: sacar la máquina del piloto y después los comandos de `VOLVER.md` (si la máquina
-sigue en la 7, lo vuelve a apartar). No mira `~/.codex/skills`.
+lista y los comandos para volver a ponerlo (bash y PowerShell, relativos a esa carpeta); recién entonces mueve el
+original a `apartado/`, al lado. Nunca borra. Lo reconocido con un archivo cambiado o de más no se aparta y se dice cuál,
+una vez, hasta que cambie. Lo que no reconoce (sin `~/_bmad`, otra versión, una carpeta que el manifiesto no conoce) no
+lo toca ni lo nombra. Si el movimiento falla (en Windows, un archivo tomado), se reintenta en la próxima actualización
+con el mismo respaldo. Con la carpeta de copias en otro disco no copia nada y lo dice. Si `~/.claude/skills` es un
+enlace, no toca nada. Para volver: sacar la máquina del piloto y después los comandos de `VOLVER.md`, que sacan el
+enlace del arnés con ese nombre y no pisan nada (si la máquina sigue en la 7, lo vuelve a apartar). No mira
+`~/.codex/skills`.
 
 **A mano, sólo mirando:** `node scripts/lib/bmad-switch.js` (qué versión le toca a esta máquina y por qué) y
 `node scripts/lib/uv-check.js` (si puede correr la 7).

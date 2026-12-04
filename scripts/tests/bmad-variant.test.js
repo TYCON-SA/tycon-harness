@@ -355,3 +355,30 @@ test('T16 BmadVariant_SevenInPlace_SetsAsideOldInstallerSix', () => {
   r = aplicar(arbol({ pilot: PILOTO }), { ...c, uv: { check: () => ({ ok: false, falta: 'uv', comando: 'brew install uv' }), warm: () => ({ ok: true }) } });
   assert.deepEqual(quedan(c), [true, true], 'sin uv sigue la 6: no se toca');
 });
+
+// T17 Startup_SetAsideNotes_ReachThePerson
+// 🔴 Falla con: el arranque al día descarta las líneas de update, y con ellas lo que el arnés apartó (o no) de la casa:
+// mueve carpetas de la persona sin decírselo (revisión de Fable de A489, hallazgo 1)
+test('T17 Startup_SetAsideNotes_ReachThePerson', () => {
+  const RL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'release.js'));
+  const nota = 'BMAD 6 del instalador viejo: aparté ~/_bmad, sin cambios. Copia completa y cómo volver: /x/VOLVER.md';
+  const up = RL.upToDateUpkeep({ refreshTeam: null, variant: () => ({ notes: ['otra', nota], changed: true, asideNotes: [nota] }) });
+  assert.deepStrictEqual(up.asideNotes, [nota], 'las del apartado viajan aparte del resto');
+  assert.strictEqual(RL.withAsideNotice(null, [nota]), nota, 'sin otro aviso, es el aviso');
+  assert.strictEqual(RL.withAsideNotice('hay versión nueva', [nota]), `hay versión nueva · ${nota}`, 'con otro, se suma');
+  assert.strictEqual(RL.withAsideNotice('x', []), 'x');
+  // el interruptor las devuelve aparte
+  const c = (() => {
+    const crypto = require('crypto');
+    const home = tmp('bmadvar-casa6b-');
+    const txt = '# tea 6\n';
+    const yaml = 'installation:\n  version: 6.3.0\n';
+    const h = (x) => crypto.createHash('sha256').update(x).digest('hex');
+    fs.mkdirSync(path.join(home, '_bmad', '_config'), { recursive: true });
+    fs.writeFileSync(path.join(home, '_bmad', '_config', 'manifest.yaml'), yaml);
+    fs.writeFileSync(path.join(home, '_bmad', '_config', 'files-manifest.csv'), `type,name,module,path,hash\n"yaml","manifest","_config","_config/manifest.yaml","${h(yaml)}"\n`);
+    return { home, backupsRoot: path.join(home, '.tycon', 'backups') };
+  })();
+  const r = aplicar(arbol({ pilot: PILOTO }), c);
+  assert.ok(Array.isArray(r.asideNotes) && r.asideNotes.length === 1 && /aparté ~\/_bmad/.test(r.asideNotes[0]), JSON.stringify(r));
+});
