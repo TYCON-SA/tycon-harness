@@ -331,7 +331,8 @@ function cardsOfSignatures(signatures, agents, sidOf) {
     const agent = agents.find((a) => String(sidOf.get(a)) === sid);
     const quien = agent ? agent.nombre : plain(first.nombre) || plain(sid.slice(0, 8));
     const waits = Boolean(agent) && agent.estado === 'firma';
-    cards.push({ titulo: signatureCardTitle(rows, isPermission), quien, at: first.at, conTarjeta: waits, sid,
+    // `cuenta`: cuántas firmas lleva la tarjeta; los números de «Tu firma» cuentan ésas, no las tarjetas
+    cards.push({ titulo: signatureCardTitle(rows, isPermission), quien, at: first.at, conTarjeta: waits, sid, ...(rows.length > 1 ? { cuenta: rows.length } : {}),
       yaAvisada: waits && (agent.espera === 'que apruebes el plan' || agent.espera === SAVE_WAIT),
       linea: `${isPermission ? '' : 'Firmar: '}${plain(first.title)}${more} (${quien})` });
   }
@@ -1229,7 +1230,7 @@ function buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, si
   // una firma dice de qué sesión es, si es de una: del proyecto de esa sesión
   for (const s of signatures) {
     const who = agents.find((a) => a.nombre === s.quien);
-    col('firma').tarjetas.push(signedBy(withWork({ titulo: s.titulo, quien: s.quien, hora: s.at == null ? '' : dayHhmm(s.at) }, { proyecto: who ? (who.otroProyecto ? 'otro' : who.proyecto) : projectOf(null) }), s.sid, 'lista'));
+    col('firma').tarjetas.push(signedBy(withWork({ titulo: s.titulo, quien: s.quien, hora: s.at == null ? '' : dayHhmm(s.at), ...(s.cuenta ? { cuenta: s.cuenta } : {}) },{ proyecto: who ? (who.otroProyecto ? 'otro' : who.proyecto) : projectOf(null) }), s.sid, 'lista'));
   }
   // la firma ya aprobada que espera que su sesión la repita: no es del dueño, es de esa sesión
   for (const r of repeatCards) {
@@ -1418,7 +1419,7 @@ function boardLine(kanban, { trabado = [], escritoAt = null, hourOf = (c) => c.f
   const of = (id) => ((kanban.columnas || []).find((c) => c.id === id) || { tarjetas: [] }).tarjetas;
   const first = of('curso').find((c) => Number.isFinite(hourOf(c)));
   const parts = [first ? `Sale primero: ${first.numero && first.numero !== NO_NUMBER ? `${first.numero} ` : ''}${first.titulo} · ${first.quien} · ${first.hora}` : 'Nada con hora en curso'];
-  parts.push(`Tu firma: ${of('firma').length}`, `Trabado: ${trabado.reduce((n, g) => n + g.filas.length, 0)}`);
+  parts.push(`Tu firma: ${of('firma').reduce((n, c) => n + (Number.isInteger(c.cuenta) && c.cuenta > 0 ? c.cuenta : 1), 0)}`, `Trabado: ${trabado.reduce((n, g) => n + g.filas.length, 0)}`);
   if (Number.isFinite(escritoAt)) parts.push(`Tablero escrito a las ${hhmm(escritoAt)}`);
   return parts.join(' · ');
 }
