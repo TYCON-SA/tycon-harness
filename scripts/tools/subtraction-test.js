@@ -597,8 +597,9 @@ async function correrUna({ entrada, historia, modelo, copia, copiaCon = copia, e
     const { sistema, aviso } = caso.pieza ? textosDeLaPieza(caso.pieza, dirCaso, casa, ladoDeLaPieza, copiaCon) : { sistema: null, aviso: null };
     // las guías nombran sus rutas desde el enlace estable del arnés (~/.claude/tycon-harness): en la casa apunta a la copia
     if (caso.pieza) {
-      fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
-      fs.symlinkSync(copia, path.join(casa, '.claude', 'tycon-harness'), 'dir');
+      const enlace = require(path.join(TCG, 'scripts', 'setup', 'harness', 'place.js')).placePath(casa);
+      fs.mkdirSync(path.dirname(enlace), { recursive: true });
+      fs.symlinkSync(copia, enlace, 'dir');
     }
     const settings = path.join(casa, 'resta-settings.json');
     fs.writeFileSync(settings, JSON.stringify(settingsDelLaboratorio({ ganchos: caso.ganchos || [], lista, copia, casa, env, aviso })));
