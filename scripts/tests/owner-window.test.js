@@ -4140,28 +4140,51 @@ test('OwnerNext_DaElCuadro_LaSesionRepite (T11) — @story-8.153 @ac-11', (t) =>
 });
 
 test('OwnerNext_OtraSesionNo_SinCuadroSalvoDelegada (T20) — @story-8.319 @ac-4 @ac-15', (t) => {
-  // una firma que no se corre desde la pestaña de otra sesión: a la coordinadora no le da cuadro, le da la pestaña
-  // destino y la forma de la terminal. La que el perfil le delega sigue con su cuadro, como antes
+  // una firma que no se corre desde la pestaña de otra sesión y que esa sesión no repite como firma (un escape): a la
+  // coordinadora no le da cuadro, le da la pestaña destino y la forma de la terminal. La que el perfil le delega sigue
+  // con su cuadro, como antes. Los salteos con constancia los repite la sesión destino: llevan su cuadro (T-475, abajo)
   const pasadaCon = (casa, delegacion) => sl.siguiente({ casa, ...SIN_PERFIL(casa), sesion: 'ses-coord', ahora: AHORA, arbol: CON_COORD, validar: VALIDA(casa), delegacion });
   const anotar = (casa, firma, cmd, titulo) => sl.anotarFirma({ casa, firma, titulo, sesion: 'ses-a', destino: 'ses-a', comando: cmd, palabras: ow.canonica(cmd), cwd: '/r', ahora: AHORA - 600000 });
 
-  let casa = casaDeLista(t);
-  anotar(casa, 'adversarial-skip', SKIP_T, 'saltear el pase adversarial con constancia');
-  const sinDelegar = pasadaCon(casa, SIN_DELEGACION);
-  assert.strictEqual(sinDelegar.tipo, 'via', JSON.stringify(sinDelegar));
-  assert.strictEqual(sinDelegar.pregunta, undefined, 'sin cuadro');
-  assert.strictEqual(sinDelegar.delegada, false);
-  assert.match(sinDelegar.texto, /pestaña de ses-a/);
-  assert.ok(sinDelegar.texto.includes('sign-adversarial-skip --story s --reason porque --terminal --for-session ses-a'), sinDelegar.texto);
+  const casa = casaDeLista(t);
+  const escape = sl.viaQueAnda({ id: 'f-e', firma: 'escape:cerrar-la-ejecucion', destino: 'ses-a', comando: `node ${MARKER} clear` }, { casa, sesion: 'ses-coord', nombre: 'ses-a', delegacion: SIN_DELEGACION });
+  assert.ok(escape, 'un escape de otra sesión no va por el cuadro');
+  assert.strictEqual(escape.delegada, false);
+  assert.match(escape.texto, /no se da desde la pestaña de otra sesión: no muestres un cuadro/);
+  assert.match(escape.texto, /pestaña de ses-a/);
+  // la confirmación de la designación tampoco: no se da desde la pestaña de la coordinadora que se confirma
+  const designa = sl.viaQueAnda({ id: 'f-d', firma: 'designation-confirm', destino: 'ses-a', comando: 'node delegated-signing.js confirm-designation' }, { casa, sesion: 'ses-coord', nombre: 'ses-a', delegacion: SIN_DELEGACION });
+  assert.ok(designa && designa.delegada === false, JSON.stringify(designa));
 
-  // la delegación es la que se le pasa: con una que dice que el perfil se la delega, el mismo renglón lleva su cuadro
-  casa = casaDeLista(t);
-  anotar(casa, 'adversarial-skip', SKIP_T, 'saltear el pase adversarial con constancia');
-  const delegada = pasadaCon(casa, () => ({ ok: true }));
+  // la delegación es la que se le pasa: con una que dice que el perfil se la delega, el renglón lleva su cuadro
+  const otra = casaDeLista(t);
+  anotar(otra, 'adversarial-skip', SKIP_T, 'saltear el pase adversarial con constancia');
+  const delegada = pasadaCon(otra, () => ({ ok: true }));
   assert.strictEqual(delegada.tipo, 'firma', JSON.stringify(delegada));
   assert.ok(delegada.pregunta, 'el cuadro de siempre');
-  // sin delegar, la misma firma pierde el cuadro
-  assert.strictEqual(pasadaCon(casa, SIN_DELEGACION).tipo, 'via');
+});
+
+// 🔴 Falla con (T-475): la sesión de fondo pide saltear el pase adversarial; su freno lo anota en la lista del dueño, y
+// owner-next le decía a la coordinadora «no se da desde la pestaña de otra sesión: no muestres un cuadro». Nadie lo
+// mostraba: el dueño tenía que entrar a la pestaña de la sesión o ir a la terminal. Ahora la coordinadora muestra el
+// cuadro, la persona hace click en su pestaña, y la sesión repite el comando y firma
+test('OwnerNext_SalteoAdversarial_CuadroEnLaCoordinadora_LaSesionRepite — T-475', (t) => {
+  for (const [cmd, firma] of [[SKIP_T, 'adversarial-skip'], [`node ${MARKER} sign-atdd-skip --story s --reason porque`, 'atdd-skip']]) {
+    const casa = casaDeLista(t);
+    const neg = pedirConLista(casa, cmd, { arbol: CON_COORD });
+    assert.strictEqual(neg.decision, 'deny', neg.texto);
+    assert.deepStrictEqual(neg.firmas, [firma]);
+    assert.strictEqual(renglones(casa).length, 1, cmd);
+    const r = pasada(casa, 'ses-coord');
+    assert.strictEqual(r.tipo, 'firma', `${firma}: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.pregunta, neg.cuadro.pregunta, 'la pregunta de owner-next es la del freno de la sesión');
+    assert.match(r.aviso, /Repetí este comando solo/);
+    clickEnLaCoordinadora(casa, r.pregunta);
+    const fin = pedirConLista(casa, cmd, { arbol: CON_COORD, aprobaciones: aprobacionesDeLaLista(casa) });
+    assert.strictEqual(fin.decision, 'allow', `${firma}: ${fin.texto}`);
+    assert.strictEqual(fin.via, 'click');
+    assert.strictEqual(registroVigente(casa).aprobada_en, 'ses-coord');
+  }
 });
 
 test('Aviso_SinCoordinadora_AprobadoAlCuadroYaMostrado (T10) — @story-8.153 @ac-10', (t) => {
