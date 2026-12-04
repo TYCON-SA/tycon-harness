@@ -359,13 +359,15 @@ if suite_part 1 && runs T54; then
   printf '#!/bin/sh\necho "engram 1.20.0"\necho "Update available: 1.20.0 -> 9.9.9" >&2\n' > "$H2/bin/engram"; chmod +x "$H2/bin/engram"
   env -i PATH="$H2/bin:/usr/bin:/bin" HOME="$H2" TYCON_HARNESS_CLAUDE=off TYCON_ENGRAM_AUTO_UPGRADE=0 bash "$ROOT/scripts/setup/check-engram-version.sh" >/dev/null 2>&1
   [ -f "$H2/.tycon/state/.tycon-engram-upstream-notice" ] && [ -z "$(claude_listing "$H2")" ] && ok "el sello del aviso de engram quedó en ~/.tycon/state" || bad "el sello de engram: $(find "$H2" -name '.tycon-engram-*' 2>/dev/null | tr '\n' ' ')"
-  # la marca de una migración a medias que dejó una versión anterior en ~/.claude sigue frenando la migración del cask
-  # viejo en una máquina que vive en la casa propia (con Claude Code): no se vuelve a desinstalar
+  # con la marca de una migración a medias que dejó una versión anterior en ~/.claude, en una máquina que vive en la
+  # casa propia (con Claude Code): el chequeo nunca desinstala el cask viejo, dice que es el cask y da el comando del
+  # guion que lo actualiza, para que lo corra la persona
   H3="$(off_home t54c)"; mkdir -p "$H3/bin" "$H3/.claude"; echo migracion > "$H3/.claude/.tycon-engram-upgrade-failed"
   printf '#!/bin/sh\necho "engram 1.0.0"\n' > "$H3/bin/engram"; chmod +x "$H3/bin/engram"
   printf '#!/bin/sh\necho "brew $*" >> "$HOME/brew-calls.txt"\ncase "$*" in "list --formula engram") exit 1 ;; "list --cask engram") exit 0 ;; *) exit 0 ;; esac\n' > "$H3/bin/brew"; chmod +x "$H3/bin/brew"
   env -i PATH="$H3/bin:/usr/bin:/bin" HOME="$H3" bash "$ROOT/scripts/setup/check-engram-version.sh" > "$H3/out.txt" 2>&1
-  ! grep -q 'uninstall' "$H3/brew-calls.txt" 2>/dev/null && grep -q 'ya falló una vez' "$H3/out.txt" && ok "la marca vieja de la migración de engram sigue frenando la desinstalación" || bad "la marca vieja no frenó: $(tr '\n' ' ' < "$H3/brew-calls.txt" 2>/dev/null) · $(head -2 "$H3/out.txt" | tr '\n' ' ')"
+  [ -f "$H3/brew-calls.txt" ] && ! grep -q 'uninstall' "$H3/brew-calls.txt" && grep -q 'paquete viejo de Homebrew (cask)' "$H3/out.txt" \
+    && grep -q 'engram-upgrade.js" --to ' "$H3/out.txt" && ok "con la marca vieja de la migración de engram, el cask no se desinstala y se da el comando" || bad "la marca vieja no frenó:$(tr '\n' ' ' < "$H3/brew-calls.txt" 2>/dev/null) · $(head -2 "$H3/out.txt" | tr '\n' ' ')"
 fi
 
 if suite_part 1 && runs T55; then
