@@ -1,0 +1,723 @@
+'use strict';
+/*
+ * site-shared-board.test.js — el tablero de la oficina guardado en el sitio y su puerta, /live/board (historia 8.340).
+ *
+ * Dos niveles: el tablero del sitio solo (scripts/site/shared-board.js), con una carpeta temporal como SITE_DATA_DIR, y
+ * el sitio real en memoria con su centro de máquinas, para la firma, los topes y el despliegue. La clave de la máquina
+ * es la real de scripts/tools/office/site-link.js.
+ *
+ * T1 SharedBoard_Add_NumeroDelSitio                T2 SharedBoard_DosALaVez_EnFila
+ * T3 SharedBoard_Candado_NoTrabaElSitio            T4 SharedBoard_Historia_PersonaYMaquinaDeLaClave
+ * T5 SharedBoard_UnaPersonaDosMaquinas             T6 SharedBoard_SaveConBaseVieja_NoEscribe
+ * T7 SharedBoard_DiscoFalla_NoMedioEscrito         T8 SharedBoard_SinDisco_NoOfrece
+ * T9 SharedBoard_TableroPerdido_NoArrancaVacio     T10 RowShape_ClaveDesconocida_Rechaza
+ * T11 SharedBoard_ReglaRota_NoEscribe              T12 SharedBoard_Sync_AnotaLaMaquina
+ * T13 SharedBoard_Sync_AusenciaSoloDeLaPropia      T14 Board_SyncLocal_SinMaquina
+ * T15 SharedBoard_Choque_NoPisa                    T16 SharedBoard_Due_Choque
+ * T17 SharedBoard_PedidoRepetido_NoDuplica         T18 LiveBoard_FirmaInvalida_SinDatos
+ * T19 LiveBoard_FirmaRepetida_Rechaza              T20 LiveBoard_Limitador_PorClaveYDireccion
+ * T21 Deploy_LiveBoard_SinCandado                  T22 SiteTexts_Tablero_DosIdiomas
+ * T23 SharedBoard_FotoDelDia_YPhotos               T24 NoRegresion_BoardLocalYCanalDeLaOficina
+ * T25 SharedBoard_Sync_CuerpoValidado              T26 SharedBoard_Read_YSinTablero
+ * T27 SharedBoard_ZonaDeLaMaquina_NoLaDelSitio      T28 Imagen_ReglasDelTableroSinLaMaquina
+ *
+ * stable-data: las horas entran por `ahora` fijo; la zona va en cada pedido.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const crypto = require('crypto');
+const fs = require('fs');
+const http = require('http');
+const net = require('net');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const { arrancarEmisor } = require('./lib/fake-oidc.js');
+const H = require('./lib/site-harness.js');
+
+const ROOT = path.resolve(H.SITE, '..', '..');
+const F = require(path.join(ROOT, 'scripts', 'tools', 'office', 'fields.js'));
+const SL = require(path.join(ROOT, 'scripts', 'tools', 'office', 'site-link.js'));
+const B = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+const SB = require(path.join(H.SITE, 'shared-board.js'));
+const { crearSitio, RUTAS_SIN_SESION } = require(path.join(H.SITE, 'server.js'));
+const { crearLlaves } = require(path.join(H.SITE, 'machine-keys.js'));
+const { TOPES } = require(path.join(H.SITE, 'live-hub.js'));
+const access = require(path.join(H.SITE, 'access.js'));
+const { t: texto } = require(path.join(H.SITE, 'texts.js'));
+
+const ZONA = 'America/Argentina/Buenos_Aires';
+// 4/12/2026 a las 10:00 de Buenos Aires (UTC-3)
+const AHORA = Date.UTC(2026, 11, 4, 13, 0);
+const A = 'dev.a@acme.example';
+const B_ = 'dev.b@acme.example';
+const LEAD = 'lead@acme.example';
+const QUIEN_A = { persona: A, maquina: 'maquina-a', huella: 'a'.repeat(64) };
+const QUIEN_A2 = { persona: A, maquina: 'maquina-a2', huella: 'c'.repeat(64) };
+const QUIEN_B = { persona: B_, maquina: 'maquina-b', huella: 'b'.repeat(64) };
+
+const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
+let serie = 0;
+const id = () => `p-${++serie}`;
+const leer = (dir, f) => JSON.parse(fs.readFileSync(path.join(dir, 'board', f), 'utf8'));
+const historia = (dir) => fs.readFileSync(path.join(dir, 'board', 'historia.jsonl'), 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l));
+const fila = (dir, n) => leer(dir, 'tablero.json').pendientes.find((r) => r.id === n);
+
+/** Un tablero ya cargado en el disco del sitio: sus filas, su contador y la constancia de que hubo tablero. */
+function sembrar(dir, filas = [], { ultimo = null, meta = null } = {}) {
+  const b = path.join(dir, 'board');
+  fs.mkdirSync(b, { recursive: true });
+  const max = ultimo != null ? ultimo : filas.reduce((n, r) => Math.max(n, Number(String(r.id || 'T-0').slice(2))), 0);
+  fs.writeFileSync(path.join(b, 'tablero.json'), `${JSON.stringify({ pendientes: filas, ...(meta ? { meta } : {}) }, null, 2)}\n`);
+  fs.writeFileSync(path.join(b, 'tablero-numeros.json'), JSON.stringify({ ultimo: max, dados: Object.fromEntries(filas.map((r) => [r.id, r.titulo])) }));
+  fs.writeFileSync(path.join(b, 'estado.json'), JSON.stringify({ hubo: true, ultimo: max, hora: AHORA - 60000 }));
+}
+const F1 = { id: 'T-1', titulo: 'Una tarea', estado: 'curso', grupo: 'Hoy', alta: '2026-12-01' };
+const F2 = { id: 'T-2', titulo: 'Otra tarea', estado: 'sin-empezar', grupo: 'Esta semana', alta: '2026-12-01' };
+
+function tablero(dir, opciones = {}) {
+  return SB.crearTableroCompartido({ dataDir: dir, ahora: () => AHORA, log: () => {}, ...opciones });
+}
+const pide = (tb, cuerpo, quien = QUIEN_A) => tb.atender({ zona: ZONA, pedido: id(), ...cuerpo }, quien);
+
+// ── El tablero en el disco del sitio ─────────────────────────────────────────────────────────────────────────────
+
+test('T1 SharedBoard_Add_NumeroDelSitio @story-8.340 @ac-1', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [F1, F2]);
+  const tb = tablero(dir);
+  const r = await pide(tb, { comando: 'add', campos: { estado: 'sin-empezar', titulo:'Nueva' } });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.cuerpo));
+  assert.strictEqual(r.cuerpo.id, 'T-3');
+  assert.strictEqual(fila(dir, 'T-3').titulo, 'Nueva');
+  assert.strictEqual(leer(dir, 'tablero-numeros.json').ultimo, 3);
+  // sacada y vuelta a cargar con el mismo título: un número nuevo, no el de la sacada
+  assert.strictEqual((await pide(tb, { comando: 'drop', id: 'T-3', motivo: 'de prueba' })).status, 200);
+  const otra = await pide(tb, { comando: 'add', campos: { estado: 'sin-empezar', titulo:'Nueva' } });
+  assert.strictEqual(otra.cuerpo.id, 'T-4', 'el sitio no recupera números por título');
+  assert.strictEqual(leer(dir, 'estado.json').ultimo, 4);
+});
+
+test('T2 SharedBoard_DosALaVez_EnFila @story-8.340 @ac-2', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [F1]);
+  const tb = tablero(dir);
+  const [a, b] = await Promise.all([pide(tb, { comando: 'add', campos: { estado: 'sin-empezar', titulo:'Uno' } }), pide(tb, { comando: 'add', campos: { estado: 'sin-empezar', titulo:'Dos' } })]);
+  assert.deepStrictEqual([a.cuerpo.id, b.cuerpo.id], ['T-2', 'T-3']);
+  const [s1, s2] = await Promise.all([
+    pide(tb, { comando: 'set', id: 'T-1', campos: { nota: 'primera' } }),
+    pide(tb, { comando: 'set', id: 'T-1', campos: { nota: 'segunda' } }),
+  ]);
+  assert.strictEqual(s1.status, 200);
+  assert.strictEqual(s2.status, 200);
+  assert.strictEqual(fila(dir, 'T-1').nota, 'segunda');
+  const sets = historia(dir).filter((h) => h.comando === 'set');
+  assert.deepStrictEqual(sets.map((h) => h.campos.nota[1]), ['primera', 'segunda'], 'los dos en la historia, en orden');
+});
+
+test('T3 SharedBoard_Candado_NoTrabaElSitio @story-8.340 @ac-2', async () => {
+  const fuente = fs.readFileSync(path.join(H.SITE, 'shared-board.js'), 'utf8');
+  assert.doesNotMatch(fuente, /Atomics\.wait|withLock|Sync\(/, 'en el tablero del sitio no hay espera sincrónica');
+  const h = await montar({ tableroOpciones: { fsp: lento(400) } });
+  try {
+    sembrar(h.dir, [F1]);
+    const k = h.maquinaAprobada('maquina-a');
+    const cambio = h.board(k, { comando: 'add', campos: { estado: 'sin-empezar', titulo:'Tarda' } });
+    await pausa(50);
+    const t0 = Date.now();
+    const vida = await h.pedir('/livez');
+    const tardo = Date.now() - t0;
+    assert.strictEqual(vida.status, 200);
+    assert.ok(tardo < 300, `la otra ruta contesta mientras el cambio escribe (${tardo} ms)`);
+    assert.strictEqual((await cambio).status, 200);
+  } finally { await h.cerrar(); }
+});
+
+test('T4 SharedBoard_Historia_PersonaYMaquinaDeLaClave @story-8.340 @ac-3', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [F1]);
+  const tb = tablero(dir);
+  await pide(tb, { comando: 'set', id: 'T-1', campos: { nota: 'algo' }, maquina: 'otra-inventada', persona: 'x@y' });
+  const [h] = historia(dir);
+  assert.strictEqual(h.persona, A);
+  assert.strictEqual(h.maquina, 'maquina-a');
+  assert.strictEqual(h.comando, 'set');
+  assert.strictEqual(h.fila, 'T-1');
+  assert.deepStrictEqual(h.campos.nota, [null, 'algo']);
+  assert.strictEqual(h.zona, ZONA);
+  assert.ok(h.hora);
+});
+
+test('T5 SharedBoard_UnaPersonaDosMaquinas @story-8.340 @ac-4', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, []);
+  const tb = tablero(dir);
+  const r = await pide(tb, { comando: 'add', campos: { estado: 'sin-empezar', titulo:'De A' } }, QUIEN_A);
+  await pide(tb, { comando: 'close', id: r.cuerpo.id }, QUIEN_A2);
+  assert.strictEqual(fila(dir, r.cuerpo.id).estado, 'hecho');
+  const hs = historia(dir);
+  assert.deepStrictEqual(hs.map((h) => [h.persona, h.maquina]), [[A, 'maquina-a'], [A, 'maquina-a2']]);
+});
+
+test('T6 SharedBoard_SaveConBaseVieja_NoEscribe @story-8.340 @ac-5', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [F1, F2], { meta: { teToca: ['Firmar algo'] } });
+  const tb = tablero(dir);
+  const leido = (await pide(tb, { comando: 'read' })).cuerpo;
+  await pide(tb, { comando: 'add', campos: { estado: 'sin-empezar', titulo:'Otra sesión' } }, QUIEN_B);
+  const viejo = await pide(tb, { comando: 'save', tablero: { pendientes: [F1, { ...F2, nota: 'mía' }], meta: { base: leido.base } } });
+  assert.strictEqual(viejo.status, 409);
+  assert.strictEqual(viejo.cuerpo.codigo, 'base_vieja');
+  assert.ok(viejo.cuerpo.cambiaron.includes('T-3'), 'nombra la fila que cambió');
+  assert.strictEqual(fila(dir, 'T-2').nota, undefined);
+  // un pedido anotado no cambia la base; un meta.pedidos del cuerpo no pisa el del sitio
+  const fresco = (await pide(tb, { comando: 'read' })).cuerpo;
+  await pide(tb, { comando: 'due', accion: 'drop', linea: 'zzzzzz' });
+  const pedidosAntes = leer(dir, 'tablero.json').meta.pedidos;
+  const ok = await pide(tb, { comando: 'save', tablero: { pendientes: fresco.filas.map((r) => (r.id === 'T-2' ? { ...r, nota: 'mía' } : r)), meta: { base: fresco.base, teToca: fresco.teToca, pedidos: { inventado: {} } } } });
+  assert.strictEqual(ok.status, 200, JSON.stringify(ok.cuerpo));
+  assert.strictEqual(fila(dir, 'T-2').nota, 'mía');
+  const pedidos = leer(dir, 'tablero.json').meta.pedidos;
+  assert.ok(!('inventado' in pedidos));
+  for (const k of Object.keys(pedidosAntes)) assert.ok(k in pedidos, 'los pedidos del sitio siguen');
+  assert.ok(fs.readdirSync(path.join(dir, 'board', 'board-backups')).length >= 1, 'copió antes de reemplazar');
+});
+
+test('T7 SharedBoard_DiscoFalla_NoMedioEscrito @story-8.340 @ac-6', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [F1]);
+  const antes = fs.readFileSync(path.join(dir, 'board', 'tablero.json'), 'utf8');
+  const fsp = { ...fs.promises, rename: async (a, b) => { if (b.endsWith('tablero.json')) throw Object.assign(new Error('lleno'), { code: 'ENOSPC' }); return fs.promises.rename(a, b); } };
+  const tb = tablero(dir, { fsp });
+  const r = await pide(tb, { comando: 'set', id: 'T-1', campos: { nota: 'no entra' } });
+  assert.strictEqual(r.cuerpo.codigo, 'disco');
+  assert.match(r.cuerpo.motivo, /ENOSPC/);
+  assert.notStrictEqual(r.cuerpo.codigo, 'regla');
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'board', 'tablero.json'), 'utf8'), antes, 'el tablero quedó como estaba');
+  assert.strictEqual(leer(dir, 'tablero-numeros.json').ultimo, 1, 'el contador volvió');
+  assert.deepStrictEqual(fs.readdirSync(path.join(dir, 'board')).filter((f) => f.endsWith('.tmp')), []);
+});
+
+test('T8 SharedBoard_SinDisco_NoOfrece @story-8.340 @ac-7', async () => {
+  const tb = SB.crearTableroCompartido({ dataDir: null, ahora: () => AHORA, log: () => {} });
+  const r = await pide(tb, { comando: 'read' });
+  assert.strictEqual(r.cuerpo.codigo, 'sin_disco');
+  assert.match(r.cuerpo.motivo, /el sitio no tiene disco: no guarda el tablero/);
+  assert.strictEqual((await pide(tb, { comando: 'add', campos: { estado: 'sin-empezar', titulo:'x' } })).cuerpo.codigo, 'sin_disco');
+});
+
+test('T9 SharedBoard_TableroPerdido_NoArrancaVacio @story-8.340 @ac-8', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [F1]);
+  fs.unlinkSync(path.join(dir, 'board', 'tablero.json'));
+  const tb = tablero(dir);
+  const r = await pide(tb, { comando: 'read' });
+  assert.strictEqual(r.cuerpo.codigo, 'tablero_perdido');
+  assert.match(r.cuerpo.motivo, /el tablero no está en el disco/);
+  assert.strictEqual((await pide(tb, { comando: 'add', campos: { estado: 'sin-empezar', titulo:'x' } })).cuerpo.codigo, 'tablero_perdido');
+  assert.ok(!fs.existsSync(path.join(dir, 'board', 'tablero.json')), 'no arrancó uno vacío');
+});
+
+// ── La forma de una fila ────────────────────────────────────────────────────────────────────────────────────────────
+
+test('T10 RowShape_ClaveDesconocida_Rechaza @story-8.340 @ac-9', async () => {
+  const malas = [
+    { id: 'T-1', titulo: 'x', estado: 'curso', ejecutar: 'rm' },
+    { id: 'T-2', titulo: { a: 1 }, estado: 'curso' },
+    { id: 'T-3', titulo: 'y'.repeat(3000), estado: 'curso' },
+    { id: 'T-4', titulo: 'z', estado: 'curso', ultimoHecho: { clave: 'k', at: '2026-12-04T10:00', otra: 1 } },
+  ];
+  for (const m of malas) assert.ok(B.rowShape(m).length > 0, `rechaza ${JSON.stringify(m).slice(0, 60)}`);
+  assert.deepStrictEqual(B.rowShape({ ...F1, ultimoHecho: { clave: 'k', at: '2026-12-04T10:00', maquina: 'm' } }), []);
+  // rowProblems sobre las mismas filas da lo de hoy: la clave inventada no es una regla suya
+  assert.deepStrictEqual(B.rowProblems([malas[0]], { ultimo: 4 }), []);
+  const dir = tmp('tb-');
+  sembrar(dir, [{ ...F1, ultimoHecho: { clave: 'curso:x', at: '2026-12-04T09:00', maquina: 'maquina-a' } }]);
+  const tb = tablero(dir);
+  const add = await pide(tb, { comando: 'add', campos: { estado: 'sin-empezar', titulo:'x', ultimoHecho: { clave: 'k', at: '2026-12-04T10:00' } } });
+  assert.strictEqual(add.cuerpo.codigo, 'regla');
+  const leido = (await pide(tb, { comando: 'read' })).cuerpo;
+  const save = await pide(tb, { comando: 'save', tablero: { pendientes: [{ ...leido.filas[0], ultimoHecho: { clave: 'inventada', at: '2026-12-04T10:00', maquina: 'maquina-z' } }], meta: { base: leido.base } } });
+  assert.strictEqual(save.status, 200, JSON.stringify(save.cuerpo));
+  assert.strictEqual(fila(dir, 'T-1').ultimoHecho.maquina, 'maquina-a', 'el ultimoHecho del sitio, no el del cuerpo');
+  const conClave = await pide(tb, { comando: 'save', tablero: { pendientes: [{ ...F1, ejecutar: 'rm' }], meta: { base: (await pide(tb, { comando: 'read' })).cuerpo.base } } });
+  assert.strictEqual(conClave.cuerpo.codigo, 'regla');
+});
+
+test('T11 SharedBoard_ReglaRota_NoEscribe @story-8.340 @ac-10', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [F1]);
+  const antes = fs.readFileSync(path.join(dir, 'board', 'tablero.json'), 'utf8');
+  const r = await pide(tablero(dir), { comando: 'set', id: 'T-1', campos: { estado: 'inventado' } });
+  assert.strictEqual(r.cuerpo.codigo, 'regla');
+  assert.match(JSON.stringify(r.cuerpo.reglas), /el estado «inventado» no es uno de/);
+  assert.strictEqual(fs.readFileSync(path.join(dir, 'board', 'tablero.json'), 'utf8'), antes);
+});
+
+// ── Los hechos y la máquina de cada fila ──────────────────────────────────────────────────────────────────────────
+
+const hecho = (tipo, extra = {}) => ({ tipo, clave: `${tipo}:${extra.historia || extra.tarea || 'x'}:${serie++}`, at: AHORA - 60000, ...extra });
+
+test('T12 SharedBoard_Sync_AnotaLaMaquina @story-8.340 @ac-11', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [{ ...F1, estado: 'sin-empezar', historia: '9.1' }]);
+  const r = await pide(tablero(dir), { comando: 'sync', facts: [hecho('curso', { historia: '9.1', quien: 'Sesion' })] });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.cuerpo));
+  const u = fila(dir, 'T-1').ultimoHecho;
+  assert.strictEqual(u.maquina, 'maquina-a');
+  assert.ok(u.clave && u.at);
+});
+
+test('T13 SharedBoard_Sync_AusenciaSoloDeLaPropia @story-8.340 @ac-12', async () => {
+  const dir = tmp('tb-');
+  const uh = (m) => ({ clave: `curso:${m}`, at: '2026-12-04T09:00', maquina: m });
+  sembrar(dir, [
+    { id: 'T-1', titulo: 'de A', estado: 'curso', tarea: undefined, ultimoHecho: uh('maquina-a') },
+    { id: 'T-2', titulo: 'de B', estado: 'curso', ultimoHecho: uh('maquina-b') },
+    { id: 'T-3', titulo: 'sin máquina', estado: 'curso' },
+    { id: 'T-4', titulo: 'hecha de A', estado: 'hecho', realIso: '2026-12-03T10:00', ultimoHecho: uh('maquina-a') },
+  ]);
+  const tb = tablero(dir);
+  await pide(tb, { comando: 'sync', facts: ['T-1', 'T-2', 'T-3'].map((t) => hecho('abandonado', { tarea: t })) }, QUIEN_B);
+  assert.strictEqual(fila(dir, 'T-1').estado, 'curso');
+  assert.strictEqual(fila(dir, 'T-2').estado, 'riesgo');
+  assert.strictEqual(fila(dir, 'T-3').estado, 'curso');
+  await pide(tb, { comando: 'sync', facts: [hecho('merge', { tarea: 'T-4' })] }, QUIEN_B);
+  assert.strictEqual(fila(dir, 'T-4').ultimoHecho.maquina, 'maquina-a', 'una fila hecha no cambia, tampoco su máquina');
+});
+
+test('T14 Board_SyncLocal_SinMaquina @story-8.340 @ac-13', () => {
+  const sdir = tmp('local-');
+  fs.mkdirSync(path.join(sdir, 'coordination'), { recursive: true });
+  fs.writeFileSync(path.join(sdir, 'coordination', 'tablero.json'), JSON.stringify({ pendientes: [{ id: 'T-1', titulo: 'x', estado: 'sin-empezar', historia: '9.1' }] }));
+  fs.writeFileSync(path.join(sdir, 'coordination', 'tablero-numeros.json'), JSON.stringify({ ultimo: 1, dados: { 'T-1': 'x' } }));
+  const r = B.sync(sdir, [{ tipo: 'curso', clave: 'curso:9.1', historia: '9.1', at: AHORA }], { now: AHORA, live: [] });
+  assert.strictEqual(r.code, 0);
+  const row = JSON.parse(fs.readFileSync(path.join(sdir, 'coordination', 'tablero.json'), 'utf8')).pendientes[0];
+  assert.strictEqual(row.estado, 'curso');
+  assert.deepStrictEqual(Object.keys(row.ultimoHecho).sort(), ['at', 'clave'], 'sin máquina en modo local');
+  assert.deepStrictEqual(B.rowShape({ ...row, ultimoHecho: { ...row.ultimoHecho, maquina: 'm' } }), [], 'rowShape la acepta si viene');
+});
+
+// ── Los choques ───────────────────────────────────────────────────────────────────────────────────────────────────
+
+test('T15 SharedBoard_Choque_NoPisa @story-8.340 @ac-14', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [{ ...F1, nota: 'la de ahora' }, F2, { id: 'T-3', titulo: 'hecha', estado: 'hecho', realIso: '2026-12-03T10:00' }], { ultimo: 4 });
+  const tb = tablero(dir);
+  const viejo = await pide(tb, { comando: 'set', id: 'T-1', campos: { nota: 'mía' }, antes: { nota: 'la de antes' } });
+  assert.strictEqual(viejo.cuerpo.codigo, 'choque');
+  assert.strictEqual(viejo.cuerpo.ahora.nota, 'la de ahora');
+  const sacada = await pide(tb, { comando: 'close', id: 'T-4' });
+  assert.strictEqual(sacada.cuerpo.codigo, 'choque');
+  const yaEstaba = await pide(tb, { comando: 'close', id: 'T-3' });
+  assert.strictEqual(yaEstaba.status, 200);
+  assert.strictEqual(yaEstaba.cuerpo.codigo, 'ya_estaba');
+  assert.strictEqual(fila(dir, 'T-1').nota, 'la de ahora');
+});
+
+test('T16 SharedBoard_Due_Choque @story-8.340 @ac-15', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [F1], { meta: { teToca: ['Firmar algo'], teTocaDesde: { 'Firmar algo': '2026-12-04T08:00' } } });
+  const tb = tablero(dir);
+  const lineaId = crypto.createHash('sha256').update('Firmar algo').digest('hex').slice(0, 6);
+  assert.strictEqual((await pide(tb, { comando: 'due', accion: 'confirm', linea: 'ffffff' })).cuerpo.codigo, 'choque');
+  const drop = await pide(tb, { comando: 'due', accion: 'drop', linea: 'ffffff' });
+  assert.strictEqual(drop.status, 200);
+  assert.strictEqual(drop.cuerpo.codigo, 'ya_no_estaba');
+  assert.strictEqual((await pide(tb, { comando: 'due', accion: 'confirm', linea: lineaId })).status, 200);
+  assert.strictEqual((await pide(tb, { comando: 'due', accion: 'confirm', linea: lineaId })).status, 200, 'un confirm repetido no es choque');
+  assert.strictEqual(leer(dir, 'tablero.json').meta.teTocaDesde['Firmar algo'], '2026-12-04T10:00', 'cuenta desde la hora del sitio, en la zona');
+});
+
+test('T17 SharedBoard_PedidoRepetido_NoDuplica @story-8.340 @ac-16', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [F1]);
+  const cuerpo = { zona: ZONA, pedido: 'mismo-id', comando: 'add', campos: { estado: 'sin-empezar', titulo:'Una vez' } };
+  const r1 = await tablero(dir).atender(cuerpo, QUIEN_A);
+  // el sitio se reinicia: otro tablero sobre el mismo disco
+  const r2 = await tablero(dir).atender(cuerpo, QUIEN_A);
+  assert.deepStrictEqual(r2, r1);
+  assert.strictEqual(leer(dir, 'tablero.json').pendientes.filter((r) => r.titulo === 'Una vez').length, 1);
+  const otraClave = await tablero(dir).atender(cuerpo, QUIEN_B);
+  assert.notStrictEqual(otraClave.cuerpo.id, r1.cuerpo.id, 'desde otra clave es otro pedido');
+  const sinId = await tablero(dir).atender({ zona: ZONA, comando: 'add', campos: { estado: 'sin-empezar', titulo:'x' } }, QUIEN_A);
+  assert.strictEqual(sinId.status, 400);
+  assert.strictEqual(sinId.cuerpo.codigo, 'pedido_sin_id');
+  const leido = (await tablero(dir).atender({ zona: ZONA, comando: 'read' }, QUIEN_A)).cuerpo;
+  assert.ok(!('pedidos' in (leido.meta || {})) && !JSON.stringify(leido).includes('mismo-id'), 'la lectura no devuelve los pedidos');
+  // a las 24 h se borra
+  const despues = SB.crearTableroCompartido({ dataDir: dir, ahora: () => AHORA + 25 * 3600 * 1000, log: () => {} });
+  await despues.atender({ zona: ZONA, pedido: id(), comando: 'set', id: 'T-1', campos: { nota: 'x' } }, QUIEN_A);
+  assert.ok(!Object.keys(leer(dir, 'tablero.json').meta.pedidos).some((k) => k.endsWith(':mismo-id')));
+});
+
+// ── La puerta: firma, topes y despliegue ────────────────────────────────────────────────────────────────────────
+
+const sha = (c) => crypto.createHash('sha256').update(c).digest('hex');
+const confirmada = (person) => ({ person, reported_sha256: sha(person), confirmed_by: LEAD, confirmed_on: '2026-10-15' });
+function ops({ machines, hidden } = {}) {
+  return {
+    version: 1,
+    owners: { default: LEAD },
+    site: { access: [{ role: 'maintainer', emails: [LEAD] }, { role: 'dev', emails: [A] }, { role: 'dev', emails: [B_] }], mailbox: { provider: 'azure-blob', account: 'cuentax', container: 'runs' } },
+    people: { machines: machines || { 'maquina-a': confirmada(A), 'maquina-b': confirmada(B_), 'maquina-c': confirmada(B_) }, ...(hidden ? { hidden_machines: hidden } : {}) },
+  };
+}
+const personasDe = () => ({ informados: H.informados({ 'maquina-a': A, 'maquina-b': B_, 'maquina-c': B_ }), repos: null });
+const puertoLibre = () => new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });
+const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+function par() { const d = tmp('clave-'); const k = SL.ensureKey(d); fs.rmSync(d, { recursive: true, force: true }); return k; }
+const lento = (ms) => ({ ...fs.promises, rename: async (a, b) => { await pausa(ms); return fs.promises.rename(a, b); } });
+
+/** El cuerpo firmado como lo manda la máquina: la huella, la hora y la firma en encabezados. */
+function firmado(base, key, cuerpo, { hora = Date.now(), huella = key.fingerprint } = {}) {
+  const texto = JSON.stringify(cuerpo);
+  const firma = crypto.sign(null, Buffer.from(F.boardSignedText(base, hora, F.bodyHash(texto))), crypto.createPrivateKey(key.privateKey)).toString('base64');
+  return { texto, headers: { 'content-type': 'application/json', [F.BOARD_HEADERS.key]: huella, [F.BOARD_HEADERS.time]: String(hora), [F.BOARD_HEADERS.signature]: firma } };
+}
+
+/** El sitio real con su centro, sus claves y un disco temporal. */
+async function montar({ config = ops(), cargado = true, tableroOpciones = {}, sinDisco = false, conLlaves = true, env = {} } = {}) {
+  const emisor = await arrancarEmisor();
+  const puerto = await puertoLibre();
+  const base = `http://127.0.0.1:${puerto}`;
+  const fuentes = H.fuentesFijas({ config, personas: personasDe(), cargado });
+  fuentes.st.huellas = { medido: true, carpetas: {} };
+  const dir = tmp('sitio-');
+  const registro = [];
+  const log = (l) => registro.push(l);
+  const crear = () => {
+    const llaves = conLlaves ? crearLlaves({ dataDir: dir, log }) : null;
+    const sitio = crearSitio({ env: H.envBase({ SITE_OIDC_ISSUER: emisor.issuer, SITE_PUBLIC_URL: base, ...(sinDisco ? {} : { SITE_DATA_DIR: dir }), ...env }), fuentes, llaves, centroOpciones: { repartoMs: 40 }, tableroOpciones, log });
+    return { sitio, llaves };
+  };
+  let { sitio, llaves } = crear();
+  const escuchar = async () => { await sitio.iniciar(); await new Promise((r) => sitio.server.listen(puerto, '127.0.0.1', r)); };
+  await escuchar();
+  const h = {
+    base, fuentes, registro, dir,
+    get llaves() { return llaves; },
+    pedir: (ruta, o) => H.pedirA(base, ruta, o),
+    reglas: () => access.crearReglas({ config: fuentes.st.config, modelo: {}, personas: personasDe() }),
+    /** Una clave pedida y aprobada para `maquina`, como lo hace quien mantiene. */
+    maquinaAprobada(maquina) {
+      const k = par();
+      llaves.pedir({ publicKey: k.publicKey, fingerprint: k.fingerprint, nombre: maquina, direccion: '10.9.9.9' });
+      const carpetas = { ...fuentes.st.huellas.carpetas, [maquina]: { huellas: [k.fingerprint], llena: false } };
+      fuentes.st.huellas = { medido: true, carpetas };
+      const r = llaves.aprobar(k.fingerprint, LEAD, { huellas: fuentes.st.huellas, reglas: h.reglas(), conBuzon: true });
+      assert.strictEqual(r.ok, true, `no se pudo aprobar: ${r.motivo}`);
+      return k;
+    },
+    board(key, cuerpo, o = {}) {
+      const f = firmado(base, key, { zona: ZONA, pedido: id(), ...cuerpo }, o);
+      return H.pedirA(base, '/live/board', { method: 'POST', headers: { ...f.headers, ...(o.headers || {}) }, body: f.texto });
+    },
+    async reiniciar() { await sitio.cerrar(); ({ sitio, llaves } = crear()); await escuchar(); },
+    async cerrar() { await sitio.cerrar(); await emisor.cerrar(); fs.rmSync(dir, { recursive: true, force: true }); },
+  };
+  return h;
+}
+
+const sinDatos = (r) => { assert.ok(!/T-1|Una tarea|pendientes|filas/.test(r.texto), `sin datos del tablero: ${r.texto.slice(0, 120)}`); };
+
+test('T18 LiveBoard_FirmaInvalida_SinDatos @story-8.340 @ac-17', async () => {
+  const h = await montar();
+  try {
+    sembrar(h.dir, [F1]);
+    const ka = h.maquinaAprobada('maquina-a');
+    const ok = await h.board(ka, { comando: 'read' });
+    assert.strictEqual(ok.status, 200, ok.texto);
+    assert.strictEqual(ok.headers[F.SITE_HEADER], '1');
+    // sin firma
+    const sin = await h.pedir('/live/board', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    assert.strictEqual(sin.status, 401); sinDatos(sin);
+    // clave pendiente (pedida, sin aprobar)
+    const kp = par();
+    h.llaves.pedir({ publicKey: kp.publicKey, fingerprint: kp.fingerprint, nombre: 'p', direccion: '10.9.9.8' });
+    const pend = await h.board(kp, { comando: 'read' });
+    assert.strictEqual(pend.status, 403); sinDatos(pend);
+    // rechazada
+    const kr = par();
+    h.llaves.pedir({ publicKey: kr.publicKey, fingerprint: kr.fingerprint, nombre: 'r', direccion: '10.9.9.7' });
+    h.llaves.rechazar(kr.fingerprint, LEAD);
+    assert.strictEqual((await h.board(kr, { comando: 'read' })).status, 403);
+    // máquina de baja
+    const kb = h.maquinaAprobada('maquina-b');
+    const plazoAntes = h.llaves.clave(kb.fingerprint).ultimaConexion || null;
+    assert.strictEqual((await h.board(kb, { comando: 'read' })).status, 200);
+    assert.strictEqual(h.llaves.clave(kb.fingerprint).ultimaConexion || null, plazoAntes, 'el pedido al tablero no renueva el plazo de la clave');
+    h.llaves.darDeBaja('maquina-b', LEAD);
+    const baja = await h.board(kb, { comando: 'read' });
+    assert.strictEqual(baja.status, 403); sinDatos(baja);
+    // oculta
+    const kc = h.maquinaAprobada('maquina-c');
+    h.fuentes.st.config = ops({ hidden: { 'maquina-c': { reason: 'hidden', hidden_by: LEAD, hidden_on: '2026-11-08' } } });
+    assert.strictEqual((await h.board(kc, { comando: 'read' })).status, 403);
+    // desconfirmada: la máquina deja de estar confirmada
+    h.fuentes.st.config = ops({ machines: { 'maquina-b': confirmada(B_) } });
+    const desc = await h.board(ka, { comando: 'read' });
+    assert.strictEqual(desc.status, 403); sinDatos(desc);
+    h.fuentes.st.config = ops();
+    // hora corrida 6 minutos
+    const corrida = await h.board(ka, { comando: 'read' }, { hora: Date.now() - 6 * 60 * 1000 });
+    assert.strictEqual(corrida.status, 401); sinDatos(corrida);
+    // cargando
+    h.fuentes.st.cargado = false; h.fuentes.st.navegable = false;
+    const cargando = await h.board(ka, { comando: 'read' });
+    assert.strictEqual(cargando.status, 503);
+    assert.ok(cargando.headers['retry-after']);
+    h.fuentes.st.cargado = true; h.fuentes.st.navegable = true;
+    // sin saber quién es quién
+    h.fuentes.st.personas = { informados: null, repos: null };
+    assert.strictEqual((await h.board(ka, { comando: 'read' })).status, 503);
+    h.fuentes.st.personas = personasDe();
+    assert.ok(h.registro.some((l) => /tablero: .*(401|403)/.test(l)), 'lo anota en el registro');
+  } finally { await h.cerrar(); }
+});
+
+test('T19 LiveBoard_FirmaRepetida_Rechaza @story-8.340 @ac-18', async () => {
+  const h = await montar();
+  try {
+    sembrar(h.dir, [F1]);
+    const ka = h.maquinaAprobada('maquina-a');
+    const f = firmado(h.base, ka, { zona: ZONA, pedido: 'uno', comando: 'read' });
+    const mandar = () => h.pedir('/live/board', { method: 'POST', headers: f.headers, body: f.texto });
+    assert.strictEqual((await mandar()).status, 200);
+    await h.reiniciar();
+    const otra = await mandar();
+    assert.strictEqual(otra.status, 401, 'la firma ya vista se rechaza, también tras un reinicio');
+    sinDatos(otra);
+    assert.ok(fs.existsSync(path.join(h.dir, 'board', 'firmas-vistas.jsonl')));
+  } finally { await h.cerrar(); }
+});
+
+test('T20 LiveBoard_Limitador_PorClaveYDireccion @story-8.340 @ac-19', async () => {
+  const h = await montar({ env: { SITE_TRUST_PROXY: '1' } });
+  try {
+    sembrar(h.dir, [F1]);
+    const ka = h.maquinaAprobada('maquina-a');
+    const deDir = (d) => ({ headers: { 'x-forwarded-for': d } });
+    // firmas inválidas con la huella de A desde otra dirección: no gastan el cupo de A
+    const otra = par();
+    const malas = await Promise.all(Array.from({ length: TOPES.mensajesPorSegundo + 1 }, () => h.board(otra, { comando: 'read' }, { huella: ka.fingerprint, ...deDir('20.0.0.1') })));
+    assert.ok(malas.every((r) => r.status === 401 || r.status === 429), malas.map((r) => r.status).join(','));
+    // de a uno (dentro del mismo segundo): en paralelo los frenaría el tope de 2 en vuelo por dirección, que es otra regla
+    const buenas = [];
+    for (let i = 0; i < TOPES.mensajesPorSegundo; i++) buenas.push(await h.board(ka, { comando: 'read' }, deDir('30.0.0.1')));
+    assert.ok(buenas.every((r) => r.status === 200), `A conserva su cupo entero: ${buenas.map((r) => r.status)}`);
+    const pasada = await h.board(ka, { comando: 'read' }, deDir('30.0.0.1'));
+    assert.strictEqual(pasada.status, 429);
+    assert.ok(pasada.headers['retry-after']);
+    sinDatos(pasada);
+    // tres sin autenticar en vuelo de una dirección: el tercero no entra
+    const lentos = [0, 1, 2].map(() => new Promise((resolve) => {
+      const req = http.request(new URL('/live/board', h.base), { method: 'POST', headers: { 'x-forwarded-for': '40.0.0.1', 'content-type': 'application/json', [F.BOARD_HEADERS.key]: ka.fingerprint, [F.BOARD_HEADERS.time]: String(Date.now()), [F.BOARD_HEADERS.signature]: 'x', 'transfer-encoding': 'chunked' } }, (res) => { res.resume(); resolve({ status: res.statusCode, req }); });
+      req.write('{');
+      setTimeout(() => req.end('}'), 300);
+    }));
+    const estados = (await Promise.all(lentos)).map((x) => x.status);
+    assert.ok(estados.includes(429), `uno de los tres sin autenticar se frena: ${estados}`);
+    // Content-Length de 70 KB: 413 sin leer
+    const grande = await h.pedir('/live/board', { method: 'POST', headers: { ...firmado(h.base, ka, { a: 1 }).headers, 'content-length': String(70 * 1024) }, body: 'x'.repeat(70 * 1024) });
+    assert.strictEqual(grande.status, 413);
+    // un save de 70 KB firmado, sin Content-Length (por partes): 413 y nombra la migración
+    const save = firmado(h.base, ka, { zona: ZONA, pedido: id(), comando: 'save', tablero: { pendientes: [{ titulo: 'x'.repeat(70 * 1024) }] } });
+    const saveR = await new Promise((resolve) => {
+      const req = http.request(new URL('/live/board', h.base), { method: 'POST', headers: { ...save.headers, 'transfer-encoding': 'chunked', 'x-forwarded-for': '50.0.0.1' } }, (res) => { let t = ''; res.on('data', (c) => { t += c; }); res.on('end', () => resolve({ status: res.statusCode, texto: t })); });
+      req.on('error', () => resolve({ status: 413, texto: 'cortado' }));
+      req.end(save.texto);
+    });
+    assert.strictEqual(saveR.status, 413);
+    if (saveR.texto !== 'cortado') assert.match(saveR.texto, /8\.341|en partes/);
+  } finally { await h.cerrar(); }
+});
+
+test('T21 Deploy_LiveBoard_SinCandado @story-8.340 @ac-20', async () => {
+  assert.ok(RUTAS_SIN_SESION.includes('/live/board'));
+  const azure = fs.readFileSync(path.join(H.SITE, 'deploy', 'azure-container-apps.js'), 'utf8');
+  assert.match(azure, /'--excluded-paths', RUTAS_SIN_SESION\.join\(','\)/);
+  const { rutasDeLaMaquina, FALTA_PASO } = require(path.join(H.SITE, 'check-deploy.js'));
+  // un candado que deja pasar /live/machine y /live/enroll pero tapa /live/board
+  const real = await montar();
+  const candado = http.createServer((req, res) => {
+    if (req.url.startsWith('/live/board')) { res.writeHead(302, { location: '/.auth/login/aad' }); res.end(); return; }
+    const p = http.request(new URL(req.url, real.base), { method: req.method, headers: req.headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
+    req.pipe(p);
+  });
+  await new Promise((r) => candado.listen(0, '127.0.0.1', r));
+  try {
+    const bien = await rutasDeLaMaquina(new URL(real.base));
+    assert.strictEqual(bien.aviso, null, bien.capa);
+    assert.strictEqual(bien.medido, true);
+    const mal = await rutasDeLaMaquina(new URL(`http://127.0.0.1:${candado.address().port}`));
+    assert.strictEqual(mal.aviso, FALTA_PASO);
+  } finally { await new Promise((r) => candado.close(r)); await real.cerrar(); }
+  // sin centro de máquinas: 404 propio, sin pasar a las rutas con sesión
+  const sinCentro = await montar({ conLlaves: false });
+  try {
+    sembrar(sinCentro.dir, [F1]);
+    const k = par();
+    const f = firmado(sinCentro.base, k, { zona: ZONA, pedido: 'x', comando: 'read' });
+    const r = await sinCentro.pedir('/live/board', { method: 'POST', headers: f.headers, body: f.texto });
+    assert.strictEqual(r.status, 404);
+    assert.strictEqual(r.texto, '');
+    assert.ok(!r.headers.location, 'no manda al inicio de sesión');
+  } finally { await sinCentro.cerrar(); }
+  // el sitio de demostración
+  const demoDir = tmp('demo-');
+  const { crearSitioDemo } = require(path.join(H.SITE, 'server.js'));
+  let demo = null;
+  try {
+    demo = crearSitioDemo({ env: { SITE_DEMO: '1', PORT: '8080' }, dir: demoDir, log: () => {} });
+    await demo.iniciar();
+    await new Promise((r) => demo.server.listen(0, '127.0.0.1', r));
+    const r = await H.pedirA(`http://127.0.0.1:${demo.server.address().port}`, '/live/board', { method: 'POST', body: '{}' });
+    assert.strictEqual(r.status, 404);
+  } finally { if (demo) await demo.cerrar(); fs.rmSync(demoDir, { recursive: true, force: true }); }
+});
+
+test('T22 SiteTexts_Tablero_DosIdiomas @story-8.340 @ac-22', () => {
+  const { TEXTOS } = require(path.join(H.SITE, 'texts.js'));
+  const claves = Object.keys(TEXTOS).filter((k) => k.startsWith('tablero.'));
+  assert.ok(claves.length >= 4, `claves del tablero: ${claves.join(', ')}`);
+  for (const k of claves) {
+    assert.ok(TEXTOS[k].es && TEXTOS[k].en, `${k} en los dos idiomas`);
+    assert.notStrictEqual(texto('en', k), texto('es', k));
+  }
+  for (const g of ['organization-site.md', 'organization-site.en.md']) assert.match(fs.readFileSync(path.join(ROOT, 'guides', g), 'utf8'), /\/live\/board/, `${g} nombra la puerta del tablero`);
+});
+
+test('T23 SharedBoard_FotoDelDia_YPhotos @story-8.340 @ac-23', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [F1]);
+  const tb = tablero(dir);
+  const r = await pide(tb, { comando: 'add', campos: { estado: 'sin-empezar', titulo:'Hoy' } });
+  await pide(tb, { comando: 'close', id: r.cuerpo.id });
+  const fotos = leer(dir, 'tablero-fotos.json');
+  assert.deepStrictEqual(Object.keys(fotos), ['2026-12-04']);
+  assert.deepStrictEqual({ filas: fotos['2026-12-04'].filas, tareas: fotos['2026-12-04'].tareas }, B.leftOf([F1]));
+  const esperado = B.photoOf({}, [F1], AHORA, { tz: ZONA });
+  assert.deepStrictEqual(Object.keys(fotos['2026-12-04']).sort(), Object.keys(esperado['2026-12-04']).sort(), 'la forma de keepPhoto');
+  const photos = await pide(tb, { comando: 'photos' });
+  assert.deepStrictEqual(photos.cuerpo.fotos, fotos);
+});
+
+test('T24 NoRegresion_BoardLocalYCanalDeLaOficina @story-8.340 @ac-21', () => {
+  const tests = path.join(ROOT, 'scripts', 'tests');
+  // sin la marca del node --test que corre esta prueba: con ella, el hijo no corre como una suite propia ni imprime su resumen
+  const { NODE_TEST_CONTEXT: _marca, ...env } = process.env;
+  const corridas = (out) => Number((/^ℹ pass (\d+)/m.exec(out) || /^# pass (\d+)/m.exec(out) || [])[1] || 0);
+  const r = spawnSync(process.execPath, ['--test', ...['office-board.test.js', 'office-task-numbers.test.js', 'office-board-forecast.test.js'].map((f) => path.join(tests, f))], { encoding: 'utf8', timeout: 300000, env: { ...env, TYCON_TEST_RUN: '1' } });
+  assert.strictEqual(r.status, 0, `${r.stdout.slice(-2000)}\n${r.stderr.slice(-1000)}`);
+  assert.ok(corridas(r.stdout) > 100, `las pruebas del tablero local corrieron: ${r.stdout.slice(-500)}`);
+  const c = spawnSync(process.execPath, ['--test', '--test-name-pattern', 'CanalDeVuelta_Cerrado', path.join(tests, 'office-site-link.test.js')], { encoding: 'utf8', timeout: 120000, env });
+  assert.strictEqual(c.status, 0, `${c.stdout.slice(-2000)}`);
+  assert.ok(corridas(c.stdout) >= 1, `CanalDeVuelta_Cerrado corrió: ${c.stdout.slice(-500)}`);
+});
+
+test('T25 SharedBoard_Sync_CuerpoValidado @story-8.340 @ac-24 @ac-12', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [
+    { id: 'T-1', titulo: 'de A', estado: 'sin-empezar', historia: '9.1', ultimoHecho: { clave: 'k0', at: '2026-12-04T08:00', maquina: 'maquina-a' } },
+    { id: 'T-2', titulo: 'con pedido', estado: 'curso', pedido: { repo: 'arnes', numero: 77 } },
+  ]);
+  const facts = [
+    hecho('curso', { historia: '9.1', quien: 'Sesion B' }),
+    hecho('inventado', { historia: '9.1' }),
+    hecho('curso', { historia: '9.9', titulo: 'y'.repeat(3000) }),
+    hecho('merge', { pedido: { repo: 'arnes', numero: 77 } }),
+    hecho('merge', { pedido: { repo: 'arnes', numero: 'no' } }),
+  ];
+  const r = await pide(tablero(dir), { comando: 'sync', facts, complete: true }, QUIEN_B);
+  assert.strictEqual(r.status, 200, JSON.stringify(r.cuerpo));
+  assert.strictEqual(r.cuerpo.descartados.length, 3, JSON.stringify(r.cuerpo.descartados));
+  assert.strictEqual(fila(dir, 'T-1').estado, 'curso');
+  assert.strictEqual(fila(dir, 'T-1').ultimoHecho.maquina, 'maquina-b', 'la fila de A pasa a B');
+  assert.strictEqual(fila(dir, 'T-2').estado, 'hecho', 'el merge se ubicó por su pedido');
+  assert.ok(!leer(dir, 'tablero.json').pendientes.some((x) => x.historia === '9.9'));
+  const muchos = await pide(tablero(dir), { comando: 'sync', facts: Array.from({ length: 201 }, () => hecho('curso', { historia: '9.1' })) });
+  assert.strictEqual(muchos.cuerpo.codigo, 'regla');
+});
+
+test('T26 SharedBoard_Read_YSinTablero @story-8.340 @ac-25', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [F1], { meta: { teToca: ['Firmar algo'] } });
+  const tb = tablero(dir);
+  await pide(tb, { comando: 'set', id: 'T-1', campos: { nota: 'n' } });
+  const r = (await pide(tb, { comando: 'read' })).cuerpo;
+  assert.deepStrictEqual(r.filas.map((x) => x.id), ['T-1']);
+  assert.deepStrictEqual(r.teToca, ['Firmar algo']);
+  assert.match(r.base, /^[0-9a-f]{64}$/);
+  assert.strictEqual(r.proximo, 'T-2');
+  assert.ok(r.ultimoCambio);
+  assert.ok(!JSON.stringify(r).includes('pedidos'));
+  const vacio = tmp('tb-');
+  const s = await pide(tablero(vacio), { comando: 'read' });
+  assert.strictEqual(s.cuerpo.codigo, 'sin_tablero');
+  assert.match(s.cuerpo.motivo, /sin tablero, listo para migrar/);
+  assert.notStrictEqual(s.status, 404);
+  assert.strictEqual((await pide(tablero(vacio), { comando: 'add', campos: { estado: 'sin-empezar', titulo:'x' } })).cuerpo.codigo, 'sin_tablero');
+});
+
+test('T27 SharedBoard_ZonaDeLaMaquina_NoLaDelSitio @story-8.340 @ac-26', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [F1], { meta: { teToca: ['Firmar algo'] } });
+  // 4/12 a las 23:30 de Buenos Aires: en UTC ya es el 5
+  const tarde = Date.UTC(2026, 11, 5, 2, 30);
+  const guion = `
+    const SB = require(${JSON.stringify(path.join(H.SITE, 'shared-board.js'))});
+    const tb = SB.crearTableroCompartido({ dataDir: ${JSON.stringify(dir)}, ahora: () => ${tarde}, log: () => {} });
+    const q = { persona: 'a@x', maquina: 'maquina-a', huella: '${'a'.repeat(64)}' };
+    (async () => {
+      const out = [];
+      out.push(await tb.atender({ zona: ${JSON.stringify(ZONA)}, pedido: 'z1', comando: 'close', id: 'T-1' }, q));
+      out.push(await tb.atender({ zona: ${JSON.stringify(ZONA)}, pedido: 'z2', comando: 'add', campos: { estado: 'sin-empezar', titulo:'tarde' } }, q));
+      out.push(await tb.atender({ zona: ${JSON.stringify(ZONA)}, pedido: 'z3', comando: 'due', accion: 'confirm', linea: ${JSON.stringify(crypto.createHash('sha256').update('Firmar algo').digest('hex').slice(0, 6))} }, q));
+      out.push(await tb.atender({ pedido: 'z4', comando: 'add', campos: { estado: 'sin-empezar', titulo:'sin zona' } }, q));
+      out.push(await tb.atender({ zona: 'Marte/Olimpo', pedido: 'z5', comando: 'add', campos: { estado: 'sin-empezar', titulo:'marte' } }, q));
+      process.stdout.write(JSON.stringify(out));
+    })();`;
+  const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const out = JSON.parse(r.stdout);
+  assert.deepStrictEqual(out.slice(0, 3).map((x) => x.status), [200, 200, 200]);
+  assert.strictEqual(fila(dir, 'T-1').realIso, '2026-12-04T23:30');
+  assert.strictEqual(fila(dir, out[1].cuerpo.id).alta, '2026-12-04');
+  assert.strictEqual(leer(dir, 'tablero.json').meta.teTocaDesde['Firmar algo'], '2026-12-04T23:30');
+  assert.ok(leer(dir, 'tablero-fotos.json')['2026-12-04'], 'la foto del día, en el día de Buenos Aires');
+  assert.strictEqual(out[3].cuerpo.codigo, 'regla');
+  assert.strictEqual(out[4].cuerpo.codigo, 'regla');
+  assert.ok(!leer(dir, 'tablero.json').pendientes.some((x) => x.titulo === 'sin zona' || x.titulo === 'marte'));
+});
+
+test('T28 Imagen_ReglasDelTableroSinLaMaquina — el sitio carga board-core.js, y board-core.js no arrastra el lector de sesiones de la máquina', () => {
+  const OFFICE = path.join(ROOT, 'scripts', 'tools', 'office');
+  const sitio = fs.readFileSync(path.join(H.SITE, 'shared-board.js'), 'utf8');
+  assert.match(sitio, /require\('\.\.\/tools\/office\/board-core\.js'\)/, 'el sitio carga las reglas, no la herramienta de la máquina');
+  assert.doesNotMatch(sitio, /office\/board\.js'\)/, 'el sitio no carga board.js');
+  // lo que board-core.js carga, siguiendo sus require relativos y sus path.join(__dirname, …)
+  const vistos = new Set();
+  const pila = [path.join(OFFICE, 'board-core.js')];
+  while (pila.length) {
+    const f = pila.pop();
+    if (vistos.has(f)) continue;
+    vistos.add(f);
+    const t = fs.readFileSync(f, 'utf8');
+    const dir = path.dirname(f);
+    const destinos = [];
+    for (const m of t.matchAll(/require\(\s*'(\.{1,2}\/[^']+)'\s*\)/g)) destinos.push(path.resolve(dir, m[1]));
+    for (const m of t.matchAll(/path\.join\(\s*__dirname\s*((?:,\s*'[^']*'\s*)+)\)/g)) destinos.push(path.resolve(dir, ...[...m[1].matchAll(/'([^']*)'/g)].map((x) => x[1])));
+    for (const d of destinos) { const js = fs.existsSync(d) && fs.statSync(d).isFile() ? d : (fs.existsSync(`${d}.js`) ? `${d}.js` : null); if (js && js.endsWith('.js')) pila.push(js); }
+  }
+  const nombres = [...vistos].map((f) => path.relative(ROOT, f).split(path.sep).join('/'));
+  assert.ok(!nombres.includes('scripts/tools/work-in-progress.js'), `board-core.js no carga el lector de sesiones: ${nombres.join(', ')}`);
+  assert.ok(!nombres.includes('scripts/tools/office/board.js'), 'board-core.js no carga board.js');
+  // la herramienta de la máquina sigue dando lo mismo: las reglas son las de board-core.js, y suma las sesiones vivas
+  const core = require(path.join(OFFICE, 'board-core.js'));
+  const board = require(path.join(OFFICE, 'board.js'));
+  for (const k of ['prepare', 'changes', 'factsChange', 'rowShape', 'photoOf', 'validZone', 'write', 'main']) assert.strictEqual(board[k], core[k], `board.js reexporta ${k}`);
+  assert.strictEqual(typeof board.liveSessions, 'function', 'board.js sigue dando las sesiones vivas de la máquina');
+  assert.strictEqual(core.liveSessions, undefined, 'board-core.js no las da');
+});

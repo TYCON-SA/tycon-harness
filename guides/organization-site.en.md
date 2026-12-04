@@ -584,6 +584,11 @@ live what each dev is doing; each dev knows it from the fingerprint line.
 - **One process per machine.** It runs in the background, reports each change and lives while there are sessions open.
 - **The machine routes.** `/live/machine` and `/live/enroll` stay outside the platform lock: the machine comes in with
   its key, not with a browser session.
+- **The shared board.** `/live/board` is the door to the office board kept on the site, also outside the lock. Each
+  request is signed with the machine's key, and the site only serves an approved one with a confirmed person. The board
+  lives on the site's disk (`SITE_DATA_DIR/board/`), with the history of who changed what. Without `SITE_DATA_DIR`, the
+  site answers that it does not keep the board. Its own limit, per address and per key, uses the same numbers as the
+  offices.
 
 <!-- /maintainers-only -->
 
@@ -595,7 +600,8 @@ dropped and cuts the connection.
 platform lock of an already installed site does not learn it by itself. In Azure, run once the recipe's
 `--excluded-paths` command, which already names them; in the local recipe with a tunnel, leave them free in the tunnel's
 lock. The sessionless check confirms it: `node scripts/site/check-deploy.js --url https://<site address>`, which warns
-«the one-time step is missing» if the lock covers them.
+«the one-time step is missing» if the lock covers them. The shared board adds `/live/board`: a site installed earlier
+runs that command again.
 
 **When the site restarts or updates.** When the platform signals that it is shutting the old instance down, the site
 closes each machine connection asking it to reconnect (code 1012), and the machine comes back right away. If a machine
@@ -1894,7 +1900,7 @@ Configuration tab says "falta el repo del perfil" (the profile repo is missing).
 - **Sign-in:** two locks. In front, the platform's built-in sign-in with the same Entra ID registration. Behind it, the
   site's own, which decides with its list. `/healthz`, `/livez`, the "You signed out" page with what it loads, and `/idioma` stay outside the lock (without that, with the
   lock's session expired, the "You signed out" page goes through its sign-in first). A site already installed is fixed once:
-  `az containerapp auth update -g <group> -n <app> --excluded-paths /healthz,/health,/livez,/saliste,/idioma,/static/site.css,/static/site.js,/static/fonts/lato-400.woff2,/static/fonts/lato-700.woff2,/live/machine,/live/enroll`; and for the limits per address to hold, `az containerapp update -g <group> -n <app> --set-env-vars SITE_TRUST_PROXY=1`. `microsoftAccounts` in the
+  `az containerapp auth update -g <group> -n <app> --excluded-paths /healthz,/health,/livez,/saliste,/idioma,/static/site.css,/static/site.js,/static/fonts/lato-400.woff2,/static/fonts/lato-700.woff2,/live/machine,/live/enroll,/live/board`; and for the limits per address to hold, `az containerapp update -g <group> -n <app> --set-env-vars SITE_TRUST_PROXY=1`. `microsoftAccounts` in the
   configuration file picks the mode:
   - `organization` (the default): a single tenant. If the registration has "assignment required", people are assigned
     one by one in the portal (assigning a group needs an Entra ID P1/P2 license).

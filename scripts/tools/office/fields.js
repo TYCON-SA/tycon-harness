@@ -306,6 +306,15 @@ const signedText = (site, nonce) => `${SIGNATURE_PREFIX}|${siteAddress(site)}|${
 /** ¿El desafío trae un nonce de 32 bytes? */
 const validNonce = (nonce) => typeof nonce === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(nonce) && Buffer.from(nonce, 'base64').length === NONCE_BYTES;
 
+// El pedido al tablero compartido (`POST /live/board`, historia 8.340): la máquina firma la dirección del sitio, la hora
+// y la huella del cuerpo, y lo manda en tres encabezados. Lo arman la máquina y el sitio con la misma función.
+const BOARD_SIGNATURE_PREFIX = 'tycon-board-v1';
+const BOARD_HEADERS = Object.freeze({ key: 'x-tycon-board-key', time: 'x-tycon-board-time', signature: 'x-tycon-board-signature' });
+/** La huella del cuerpo: sha256 en hexadecimal de sus bytes tal como viajan. */
+const bodyHash = (body) => crypto.createHash('sha256').update(Buffer.isBuffer(body) ? body : Buffer.from(String(body))).digest('hex');
+/** Lo que firma la máquina para un pedido al tablero: la hora en milisegundos y la huella del cuerpo. */
+const boardSignedText = (site, hora, hash) => `${BOARD_SIGNATURE_PREFIX}|${siteAddress(site)}|${hora}|${hash}`;
+
 /** La dirección de la conexión de la máquina, o null si la dirección del sitio no es web. */
 function machineUrl(site) {
   try {
@@ -320,4 +329,4 @@ const fingerprintOf = (publicKey) => crypto.createHash('sha256').update(Buffer.f
 /** La huella como la ven las personas: sus primeros 16 caracteres en grupos de cuatro, igual en la máquina y en el sitio. */
 const displayFingerprint = (fingerprint) => String(fingerprint).slice(0, 16).match(/.{1,4}/g).join('-');
 
-module.exports = { FIELDS, LOCAL_ONLY, CHARLA, TEXT_MAX, CHARLA_TEXT_MAX, CHARLA_EVERY_MS, CHARLA_GAP_MS, MAX_MESSAGE_BYTES, AGENT_STATES, validHour, pick, fitPhoto, pickCharla, sessionName, MESSAGES, CAPABILITIES, CLOSE, SITE_HEADER, SIGNATURE_PREFIX, NONCE_BYTES, siteAddress, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint };
+module.exports = { FIELDS, LOCAL_ONLY, CHARLA, TEXT_MAX, CHARLA_TEXT_MAX, CHARLA_EVERY_MS, CHARLA_GAP_MS, MAX_MESSAGE_BYTES, AGENT_STATES, validHour, pick, fitPhoto, pickCharla, sessionName, MESSAGES, CAPABILITIES, CLOSE, SITE_HEADER, SIGNATURE_PREFIX, NONCE_BYTES, siteAddress, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint, BOARD_SIGNATURE_PREFIX, BOARD_HEADERS, bodyHash, boardSignedText };
