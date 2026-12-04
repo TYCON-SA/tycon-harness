@@ -13,7 +13,8 @@
  * sólo baja: el aviso dice a cuánto.
  *
  * Qué no es núcleo: lo mismo que para el control de plataformas (`core()` de check-core-neutrality.js: conectores,
- * pruebas, fotos, casos del banco, firmas), lo que vive en packs/, y este control con sus reglas.
+ * pruebas, fotos, casos del banco, firmas), lo que vive en packs/, las tablas de la publicación (la de reemplazos y la
+ * de denegación, de donde salen los nombres anónimos) y este control con sus reglas.
  *
  * Uso: node scripts/ci/core-pack-names.js --repo <dir> [--measure] [--json]
  *   sale 0 dentro del techo · 1 algo sube o es nuevo · 2 no pude mirar (git o las reglas)
@@ -27,6 +28,8 @@ const { core } = require('./check-core-neutrality.js');
 
 const RULES = 'scripts/ci/core-pack-names.json';
 const SELF = 'scripts/ci/core-pack-names.js';
+// las tablas de la publicación nombran los productos por definición: de ahí salen los nombres anónimos
+const PUBLISHING_TABLES = new Set(['scripts/publishing/replacements.json', 'scripts/publishing/denylist.json']);
 const MAX_BUFFER = 512 * 1024 * 1024;
 
 class LookError extends Error {}
@@ -90,7 +93,7 @@ function measure(repo, rules) {
   const matches = lineMatcher(rules.products, own);
   const out = {};
   for (const rel of g.stdout.split('\0').filter(Boolean)) {
-    if (!core(rel) || rel.startsWith('packs/') || rel === RULES || rel === SELF) continue;
+    if (!core(rel) || rel.startsWith('packs/') || rel === RULES || rel === SELF || PUBLISHING_TABLES.has(rel)) continue;
     const n = indexed(repo, rel).split('\n').filter(matches).length;
     if (n) out[rel] = n;
   }

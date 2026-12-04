@@ -97,6 +97,17 @@ test('T6 OtroArbol_NadaQueContar @T-410 — un repo sin el control ni sus reglas
   } finally { fs.rmSync(sinReglas, { recursive: true, force: true }); }
 });
 
+test('T7 TablasDePublicacion_NoCuentan @T-410 — la tabla de reemplazos y la de denegación nombran los productos por definición: no cuentan', () => {
+  const repo = lab({
+    'scripts/publishing/replacements.json': '{"pares":[{"real":"X","formas":[{"texto":"X","anonimo":"Zorblax"}]}]}',
+    'scripts/publishing/denylist.json': '{"terminos":[{"patron":"Quimbo"}]}',
+  });
+  try {
+    const r = run(repo);
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+  } finally { fs.rmSync(repo, { recursive: true, force: true }); }
+});
+
 test('T5 Nucleo_DentroDelTecho @T-410 — el núcleo de este repo está dentro de su techo', () => {
   const r = spawnSync(process.execPath, [SCRIPT, '--repo', ROOT], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);

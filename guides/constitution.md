@@ -39,7 +39,7 @@ Cómo se lee:
   (`packs/<paquete>/`) y productos inventados en sus ejemplos. Las limpiezas los van sacando, y un techo por archivo
   (`scripts/ci/core-pack-names.js`, con sus reglas en `core-pack-names.json`) frena el commit que los suma a un archivo
   nuevo o que pasa el techo de uno. Lo que baja sólo avisa, con el número nuevo. Las pruebas, los casos del banco, los
-  conectores y lo que vive en `packs/` no cuentan.
+  conectores, las tablas de la publicación y lo que vive en `packs/` no cuentan.
 
 ## Cómo se aplica en una historia
 
