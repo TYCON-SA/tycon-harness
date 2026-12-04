@@ -146,6 +146,20 @@ test('T10 Forecast_Falling_SaysWhenItEmpties — baja 2 por día: se vacía 21 d
   assert.strictEqual(f.dias, 10);
 });
 
+// el pase adversarial de la 8.339: la recta que mejor ajusta puede quedar en cero o debajo en el último día aunque el
+// tablero todavía tenga pendientes; la fecha sale de lo que queda de verdad, nunca «hoy» con pendientes abiertos
+test('Forecast_FewLeft_NeverEmptiesTodayWithOpenRows — con 1 pendiente, la fecha cae después del último día @story-8.339 @ac-1', () => {
+  const fotos = series('2026-11-26', [10, 8, 6, 4, 2, 1, 1, 1]);
+  const f = forecast({ fotos, hoy: { filas: 1, tareas: 1 }, now: Date.parse('2026-12-04T12:00:00') });
+  assert.strictEqual(f.estado, 'baja');
+  assert.ok(f.vaciaEl > '2026-12-04', `con 1 pendiente no se vacía hoy (${f.linea})`);
+  const g = forecast({ fotos: series('2026-11-27', [20, 15, 10, 5, 2, 1, 1]), hoy: { filas: 1, tareas: 1 }, now: Date.parse('2026-12-04T12:00:00') });
+  assert.ok(g.vaciaEl > '2026-12-04', `con 1 pendiente no se vacía hoy (${g.linea})`);
+  // con el tablero en cero, «se vacía» hoy sigue siendo cierto
+  const z = forecast({ fotos: series('2026-11-26', [9, 6, 3, 0, 0, 0, 0, 0]), hoy: { filas: 0, tareas: 0 }, now: Date.parse('2026-12-04T12:00:00') });
+  assert.strictEqual(z.vaciaEl, '2026-12-04');
+});
+
 test('T11 Forecast_Rising_SaysPerWeek — sube 2 por día: crece 14 por semana @story-8.339 @ac-2', () => {
   const f = forecast({ fotos: series('2026-12-05', [40, 42, 44, 46, 48, 50, 52, 54]), now: FNOW });
   assert.strictEqual(f.estado, 'crece');
