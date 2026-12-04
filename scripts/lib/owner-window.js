@@ -2091,7 +2091,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // en la lista del dueño y se la pasa la coordinadora con su cuadro (T-463). Lo que no se pudo leer queda como siempre
   let haciaLaCoordinadora = null;
   if (!sinVentana && !deFondo && !enWindows) {
-    try { haciaLaCoordinadora = require('../hooks/background-question-guard.js').coordinadoraDeLaSesion({ home: casa, sid: sesion, ...(lista || {}) }); } catch (_) { haciaLaCoordinadora = null; }
+    try { haciaLaCoordinadora = require('../hooks/background-question-guard.js').coordinadoraDeLaSesion({ home: casa, sid: sesion, ...(lista && lista.env ? { env: lista.env } : {}) }); } catch (_) { haciaLaCoordinadora = null; }
   }
   if (aprobadaAntes || delegada || sinVentana || deFondo || enWindows || soloClick || clickDelDueno || haciaLaCoordinadora) {
     const cuadro = pendientes.length === 1 ? cuadroPara({ firma: pendientes[0], comando, palabras: can && can.palabras, destino, cwd: evento.cwd, casa, sesion, memo: criterios }) : null;
@@ -2126,7 +2126,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
         // poder cargarla, el texto de siempre
         let coordinadora = haciaLaCoordinadora;
         if (deFondo) {
-          try { coordinadora = require('../hooks/background-question-guard.js').coordinadoraDeLaSesion({ home: casa, sid: sesion, ...(lista || {}) }); } catch (e) {
+          try { coordinadora = require('../hooks/background-question-guard.js').coordinadoraDeLaSesion({ home: casa, sid: sesion, ...(lista && lista.env ? { env: lista.env } : {}) }); } catch (e) {
             try { fs.appendFileSync(path.join(stateDir(casa), 'hook-errors.log'), `[${new Date().toISOString()}] owner-window: no cargué el freno de preguntas (${e.message}): el texto de siempre\n\n`); } catch (_) { /* sin registro tampoco */ }
           }
         }

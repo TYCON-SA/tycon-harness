@@ -39,7 +39,7 @@ const MARKER = path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'marker.js
 const CON_CLAVE = fs.mkdtempSync(path.join(os.tmpdir(), 'to-coord-clave-'));
 fs.writeFileSync(path.join(CON_CLAVE, 'team-profile.json'), JSON.stringify(PERFIL));
 const confirmadaSinClave = OA.coordinadoraConfirmada;
-OA.coordinadoraConfirmada = (casa, o = {}) => confirmadaSinClave(casa, { arnes: CON_CLAVE, ...o });
+OA.coordinadoraConfirmada = (casa, o = {}) => confirmadaSinClave(casa, { ...o, arnes: o.arnes || CON_CLAVE });
 process.on('exit', () => fs.rmSync(CON_CLAVE, { recursive: true, force: true }));
 
 /** Una máquina con la coordinadora confirmada y viva, y una pestaña común (no la abrió la coordinadora). */
