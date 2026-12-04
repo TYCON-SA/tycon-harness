@@ -205,8 +205,8 @@ organization chose to download the conversations ("Run conversations" section).
 
 The detail also has the **«Signatures»** card: what was signed in that run, when (in UTC), who and how. The signatures
 come from the machine's **common signature log**: those of the run's session, from its start to its close. At the top,
-the count; then one row per signature, with one of four marks: **«Yours»** (you signed it, in the window, the
-terminal, a click or a written "approved"), **«By delegation»** (the coordinator gave it on your behalf; it has its own
+the count; then one row per signature, with one of four marks: **«By a person»** (the person named in the row signed it, in the window, the
+terminal, a click or a written "approved"; whoever views the site may be someone else), **«By delegation»** (the coordinator gave it on your behalf; it has its own
 color and the ⇄ glyph), **«By the harness (routine)»** (a routine signature the harness gives on its own) or
 **«Done and notified»** (a session without permissions did it and told you: it is not your
 signature). A signature requested by another session says so, with the first 8 characters of that session. A signature
@@ -367,9 +367,9 @@ site runs. Below, the night dashboard cards, grouped by their questions (see «T
 ### The dashboard cards
 
 The night dashboard measures the harness and the projects in six questions. The site shows those cards in their tab,
-with the same number as the dashboard: Harness groups them by question, and Projects and Runs put them in a grid above
-their table. There are 26, all of them about the organization: only maintainers see them. A person sees
-their tabs as before.
+with the same number as the dashboard. Harness groups its own by question: four of the six, because the cards of the other
+two are in Projects and Runs, in a grid above their table. There are 29 (19 in Harness, 7 in Projects and 3 in Runs), all of
+them about the organization: only maintainers see them. A person sees their tabs as before.
 
 **In Harness:**
 
@@ -378,33 +378,34 @@ their tabs as before.
 - **Closed stories that left proof it works at runtime** (`dod`). Of the closed stories, how many left evidence that they were tested live.
 - **What comes back: stories with a later follow-up** (`rework`). How much of what was delivered had to be touched again.
 - **Why it came back: our defect vs. a requirement change** (`rework_por_causa`). Separates what came back because of our mistake from what came back because what was asked changed.
-- **Reworked next to delivered, month by month** (`rework_por_mes`). Shows, for each of the last months, how many stories were delivered and how many were reworked for each cause, to see whether rework grows or shrinks.
+- **Reworked next to delivered, month by month** (`rework_por_mes`). Shows, for each of the last months, how many stories were delivered and how many were reworked for each cause, to see whether rework grows or shrinks. It adds up to less than "Why it came back": that one counts all rework, from any date; this one, only what falls in these months and has a date.
 - **Does what went through the pipeline come back less?** (`rework_por_carril`). Compares, per repo, rework with a pipeline record against rework without one.
 - **Mutation score: share of mutants the tests kill** (`mutacion`). Whether the tests break when the code is broken on purpose.
 - **Test runs that evaluated the 75% threshold on the changed lines** (`cobertura_tocada_evaluo`). How many times the coverage of what was touched was actually measured.
 - **Closed stories that needed a manual testing guide, and had one** (`qa_guia`). The bridge between automated tests and a person who tests.
 - **How long verifying takes: duration of the test suite** (`gates_dur`). A suite that takes hours is not run before committing: it gets skipped.
-- **Pre-tool brakes: how many times they stopped something and how many times they were skipped** (`frenos`). The two numbers of the same rule together: without the first, a brake that worked looks useless.
+- **Pre-tool brakes: how many times they stopped something and how many times they were skipped** (`frenos`). The two numbers of the same rule together: without the first, a brake that worked looks useless. "Blocked" is a bit less than the blocks in Runs, which also count the commit controls.
 - **Closing automatic controls: decisions that rejected a piece of evidence** (`evidencia_cierre`). How many times the brakes that prevent closing without evidence rejected it.
 - **Escapes concentrated in a single rule** (`escapes_regla_dominante`). Whether what escapes the controls comes almost entirely from a single rule.
 - **Rules that are candidates for retirement: tested, never found anything** (`reglas_candidatas`). Rules that can turn red but never found anything, despite plenty of mileage.
 - **Rules the test bench actually tested** (`reglas_probadas`). A rule without a test that forces it to fire is not judged: it shows as "not tested", never as a candidate.
 - **Commits per lane: pipeline, declared shortcut or none** (`carriles`). How many commits went through the pipeline, how many through a declared shortcut and how many through none.
 - **Machines with an active rollback: they do not update on their own** (`vueltas_atras`). How many machines undid an update and hold it back until a later version comes out.
+- **Machines with the production guard outside today's origin** (`origen_freno`). How many machines have the production guard installed from the old origin or another one. With none left, the installer stops accepting the old one.
 
 **In Projects:**
 
 - **In the backlog: written and not started yet** (`backlog`). How many stories are written and not started.
 - **With a status the dictionary does not recognize** (`estados_sin_diccionario`). The statuses nobody translated: they are the work list for the next dictionary.
 - **Time per stage: from ready for development to closed** (`tiempo_por_etapa`). Where work stalls between one stage and the next.
-- **Started stories stuck in the same status for a long time** (`edad_estado`). Started work that has not moved for days.
+- **Started stories stuck in the same status for a long time** (`edad_estado`). Started work —in progress or blocked— that has not moved for days. In Projects, "stalled" counts only the ones in progress.
 - **Code changes without a story** (`sin_historia`). Changes that reached main in the last 28 days without naming their story. Only measured: it blocks no one.
 - **Products where a single person made 75% or more of last year's commits** (`bus_factor`). The engineering risk is not the code: it is the only person who knows how to change it.
 - **Products without a production pipeline** (`sin_pipeline_de_prod`). It is not quality: it is exposure. For them "deployments" is zero because there is nowhere to look.
 
 **In Runs:**
 
-- **Times the controls log recorded a block** (`bloqueos`). How many times a control actually stopped something, across the machines' whole controls log (including the commit ones): not the Controls column in Runs, which counts only each run's own.
+- **Times the controls log recorded a block** (`bloqueos`). How many times a control actually stopped something, across the machines' whole controls log (including the commit ones): not the Controls column in Runs, which counts only each run's own. It is a bit more than "blocked" in the brakes card under Harness, which counts only the pre-tool brakes.
 - **A pipeline run, end to end (median, hours)**. How long a full run lasts.
 - **Model responses per pipeline run (median)** (`pasos`). A run's cost depends on how many steps it takes: that is the variable that explains it.
 

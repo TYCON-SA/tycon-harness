@@ -872,8 +872,14 @@ function status(opts = {}) {
   const vigente = designacionVigente({ home });
   if (vigente && vigente.error) problems.push(vigente.error);
   else if (vigente && vigente.pendiente) pendingDesignation = { sesion: vigente.pendiente.sesion, ts: vigente.pendiente.ts };
+  // dos trabajos vivos que declaran el mismo archivo (shared-files.js): un aviso, el orden lo decide la coordinadora
+  let overlaps = [];
+  try {
+    const SF = require(path.join(__dirname, '..', 'lib', 'shared-files.js'));
+    overlaps = SF.overlapLines(SF.collect({ stateDir: stateDir(home), isLive: (x) => aliveSids.has(String(x)), labelOf: nameOf, home }));
+  } catch (e) { problems.push(`los archivos que declara cada trabajo (${e.code || e.message})`); }
   return {
-    now, working, waiting, quiet, agentSilent, busySilent, backgroundStalled, passWaiting, suiteWaiting, outsideWaiting, stopped, cap: r.max_working, storiesCap: r.max_stories_in_cycle, adversarial, stalled, asking,
+    now, overlaps, working, waiting, quiet, agentSilent, busySilent, backgroundStalled, passWaiting, suiteWaiting, outsideWaiting, stopped, cap: r.max_working, storiesCap: r.max_stories_in_cycle, adversarial, stalled, asking,
     // lo que espera revisión, de la foto del arranque: para mostrar, nunca para decidir
     review: RL.leerFoto(stateDir(home), now), reviewCap: r.max_awaiting_review,
     retired: gone.retired, retiredMeasured: gone.measured, retiredWhy: gone.why, idle, swap: swapOf(opts), procs: procsOf(opts),
@@ -899,6 +905,7 @@ function statusText(s) {
   if (s.stalled && s.stalled.length) lines.push(`Trabadas: ${s.stalled.map((x) => `${x.session}: esperando un permiso${x.tool ? ` (${permissionText(x)})` : ''}, hace ${Math.max(0, Math.floor((s.now - x.since) / 60000))} min${x.relay ? `; no te llegó como cuadro: ${x.relay}` : ''}`).join(' · ')}`);
   lines.push(`Esperando: ${s.waiting.length}`);
   for (const w of s.waiting) lines.push(`  · ${w.session} — ${w.why}`);
+  for (const l of s.overlaps || []) lines.push(l);
   if (s.retiredMeasured === false) lines.push(`Sesiones cerradas por Claude Code: no medido (${oneLine(s.retiredWhy).slice(0, 160)})`);
   else if (s.retired && s.retired.length) lines.push(`Cerradas por Claude Code: ${s.retired.map(retiredLine).join(' · ')}`);
   const swap = swapLine(s);
@@ -2244,6 +2251,17 @@ function reviewChanged(opts, sid, cuenta, problems) {
   try { writeJson(file, now); } catch (e) { if (at) problems.push(`no pude anotar el aviso de la revisión: ${e.code || e.message}`); }
   return at;
 }
+const overlapNoticeFile = (home, sid) => path.join(coordinationDir(home), `overlap-notice-${sid}.json`);
+/** ¿Cambiaron los choques de archivos desde el último aviso a esta sesión? Lo anota; sin poder leerlo, cuenta como cambio. */
+function overlapsChanged(opts, sid, lines, problems) {
+  if (!sid || !SAFE_SID.test(String(sid))) return true;
+  const file = overlapNoticeFile(opts.home || require('os').homedir(), sid);
+  let prev = null;
+  try { prev = readJson(file, null); } catch (e) { problems.push(`el archivo del aviso de archivos compartidos (${e.message}): lo cuento como no avisado`); }
+  if (prev && JSON.stringify(prev) === JSON.stringify(lines)) return false;
+  try { writeJson(file, lines); } catch (e) { problems.push(`no pude anotar el aviso de archivos compartidos: ${e.code || e.message}`); }
+  return true;
+}
 /** La edad de la foto, en palabras. */
 const edadDeFoto = (ms) => (ms < 90000 ? 'hace un momento' : ms < 5400000 ? `hace ${Math.round(ms / 60000)} min` : `hace ${Math.round(ms / 3600000)} h`);
 
@@ -2271,6 +2289,9 @@ function capNotice(opts = {}) {
     const n = (k) => (c.partes[k] === null ? '?' : c.partes[k]);
     lines.push(`Coordinación: ${c.total} cosas esperan revisión de la persona (tope ${c.tope.value}): ${n('firmas')} firmas, ${n('terminados')} terminados, ${n('carpetas')} carpetas, ${n('pedidos')} pedidos (foto ${edadDeFoto(s.review.edadMs)}). Antes de abrir otra, cerrá o guardá algo.`);
   }
+  // el mismo archivo en dos trabajos vivos: una vez por cada cambio de los choques, no en cada turno
+  // (también se anota cuando no queda ninguno: si el mismo choque vuelve, se avisa de nuevo)
+  if (overlapsChanged(opts, sid, s.overlaps || [], problems) && (s.overlaps || []).length) lines.push(...s.overlaps.map((l) => `Coordinación: ${l}`));
   // el tablero (y la lista liviana) se lee una vez por turno, y sólo si algún renglón lo pide
   let boardCache = null;
   const getBoard = () => boardCache || (boardCache = boardRows(opts.home || require('os').homedir(), opts));

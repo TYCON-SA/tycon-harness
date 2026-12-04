@@ -36,6 +36,8 @@ const CAIDOS = [
   ['scripts/hooks/unpushed-work-notice.js', 'Stop', {}],
   ['scripts/hooks/session-collision-guard.js', 'PreToolUse', BASH],
   ['skills/tycon-pipeline/scripts/on-advisor-cap.js', 'PreToolUse', { tool_name: 'Agent', tool_input: { subagent_type: 'general-purpose', prompt: 'revisá' } }],
+  // atrapaba por dentro la pieza que falta y la quería anotar con otra que tampoco carga: no quedaba nada en ningún lado
+  ['scripts/hooks/agile-pass-turn.js', 'PreToolUse', { tool_name: 'Agent', tool_input: { subagent_type: 'general-purpose', description: 'pase adversarial', prompt: 'x' } }],
 ];
 
 const leer = (rel) => fs.readFileSync(path.join(ROOT, rel), 'utf8');

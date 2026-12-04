@@ -24,7 +24,7 @@
 #                   la misma versión subida otra vez también se anota. Un CAMBIO se cuenta por la primera
 #                   aparición de (proyecto, repo, destino, entorno, artefacto, version) — eso lo hace el lector del registro.
 #   tipo            plugin · formulario
-#   entorno         staging · produccion
+#   entorno         staging · production
 #   entorno_fuente  declarado (--environment de deploy-plugin.sh en el mismo job) · derivado
 #   proyecto        SYSTEM_TEAMPROJECT (crudo; el nombre de producto lo mapea el lector del registro con repos.json)
 #   repo            BUILD_REPOSITORY_NAME (crudo; proyecto+repo es único en los 17 repos)
@@ -60,8 +60,17 @@
 #     ##vso[task.logissue type=warning] y devuelve 1.
 # =============================================================================
 
+# >>> product-script-retiring (scripts/ci/product-scripts-retire.js): en Azure y sin la marca del perfil, avisa que sale del núcleo
+case "${TF_BUILD:-}" in [Tt][Rr][Uu][Ee])
+  if [ "${BASH_SOURCE[0]}" = "$0" ] && [ ! -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.from-team-profile" ]; then
+    printf '%s\n' '##vso[task.logissue type=warning]deploy-record.sh sale del arnés público el 15/1/2027: cambiá el pipeline a la plantilla del paquete de productos del perfil del equipo, que trae este guion de ahí' >&2
+  fi ;;
+esac
+# <<< product-script-retiring
+
 REG_DIR_JOB=""   # $AGENT_TEMPDIRECTORY/tycon-despliegue, o vacío si no hay dónde marcar
 REG_ENTORNO=""; REG_ENTORNO_FUENTE=""
+REG_PROD_RECORDED="production"; REG_PROD_OLD="produccion"
 REG_ETIQUETAS_EMITIDAS=" "
 
 registro_activo() { [ "${TF_BUILD:-}" = "True" ]; }
@@ -98,10 +107,10 @@ _reg_sha256() {
 # variables salen de la documentación de Azure).
 registro_entorno() {
   local derivado declarado=""
-  if [ -n "${ENVIRONMENT_NAME:-}" ] || [ -n "${RESOURCES_PIPELINE_CI_RUNID:-}" ]; then derivado="produccion"; else derivado="staging"; fi
+  if [ -n "${ENVIRONMENT_NAME:-}" ] || [ -n "${RESOURCES_PIPELINE_CI_RUNID:-}" ]; then derivado="$REG_PROD_RECORDED"; else derivado="staging"; fi
   if [ -n "${AGENT_TEMPDIRECTORY:-}" ] && [ -f "${AGENT_TEMPDIRECTORY}/tycon-despliegue/entorno" ]; then
     declarado=$(head -1 "${AGENT_TEMPDIRECTORY}/tycon-despliegue/entorno" 2>/dev/null | tr -d '\r\n ')
-    case "$declarado" in staging|produccion) ;; *) declarado="" ;; esac
+    case "$declarado" in staging|"$REG_PROD_RECORDED") ;; "$REG_PROD_OLD") declarado="$REG_PROD_RECORDED" ;; *) declarado="" ;; esac
   fi
   if [ -n "$declarado" ]; then
     REG_ENTORNO="$declarado"; REG_ENTORNO_FUENTE="declarado"
@@ -115,14 +124,13 @@ registro_entorno() {
 }
 
 # deploy-plugin.sh deja el entorno que recibió por --environment para el humo del mismo job.
-# El entorno de producción se recibe con el nombre de la opción («production») o con el que se
-# GRABA en el registro, y se graba siempre como REG_PROD_RECORDED: es el valor que espera quien lee el registro y el que
-# traen los registros ya escritos (se acepta el nombre nuevo y se graba el viejo).
-REG_PROD_RECORDED="produccion"
+# El entorno de producción se graba «production» (REG_PROD_RECORDED), en el archivo del job y en la clave `entorno`.
+# REG_PROD_OLD, su nombre viejo, se acepta al declarar y al leer el archivo del job, y se graba como el nuevo: un
+# pipeline que todavía lo pasa sigue anotando igual. Esa lectura sale con el retiro del mapa.
 registro_declarar_entorno() {
   registro_activo || return 0
   local entorno="${1:-}"
-  [ "$entorno" = "production" ] && entorno="$REG_PROD_RECORDED"
+  [ "$entorno" = "$REG_PROD_OLD" ] && entorno="$REG_PROD_RECORDED"
   if [ "$entorno" != "staging" ] && [ "$entorno" != "$REG_PROD_RECORDED" ]; then
     registro_aviso "--environment $(registro_sanear "${1:-}") no es staging ni production: el humo de este job va a derivar el entorno"
     return 1

@@ -23,7 +23,8 @@
  * deja apagarlo desde el arranque de la consola: scripts/lib/env-switches.json).
  *
  * Un error al leer la máquina (el turno, la designación, las ejecuciones) NO frena: calla y anota `no-medido`, que sale
- * al arrancar con las fallas de los controles. Frenar ahí trabaría todo lanzamiento de agentes por un archivo de
+ * al arrancar con las fallas de los controles. Una pieza del arnés que falta o no carga no es ese error: llega a la red
+ * de arranque, que deja pasar, lo anota en hook-errors.log y se lo dice a la persona (hook-boot-net.test.js). Frenar ahí trabaría todo lanzamiento de agentes por un archivo de
  * coordinación ilegible, y lo que este freno cuida (no llenar la máquina de procesos) no justifica eso. Si Node mismo
  * falla (o es más viejo que el piso y la máquina no tiene el Node del arnés), el aplicador lo lanza como freno
  * (`effect: blocks` en scripts/setup/hooks-list.json) y falla cerrado como los demás frenos: ahí frena todo Agent, Task
@@ -31,6 +32,42 @@
  * cargada, que es lo que cuida.
  * `MODO = 'warn'` vuelve al aviso de antes.
  */
+// ── red de arranque (8.159): un error que se le escapa a este freno (una pieza que falta, un módulo roto) no deja pasar
+// callado. Queda en hook-errors.log, que el aviso de arranque de la sesión cuenta, y se le dice a la persona. Frenar o
+// pasar no cambia: la salida 1 de antes también dejaba pasar, y un 2 ya decidido se respeta. Usa sólo módulos de Node,
+// porque la pieza que falta puede ser cualquiera del arnés. El mismo texto en cada freno (hook-boot-net.test.js).
+if (require.main === module) {
+  process.on('uncaughtException', (e) => {
+    const fs = require('fs');
+    const os = require('os');
+    const path = require('path');
+    const nombre = path.basename(__filename);
+    const frena = process.exitCode === 2;
+    const que = String((e && e.message) || e).split('\n')[0].replace(/[\u0000-\u001f\u007f\u2028\u2029]/g, ' ').slice(0, 300);
+    try {
+      // la carpeta del estado la decide el arnés (tycon-home.js, buscado hacia arriba desde este guion); sin él no se anota
+      // y queda el aviso. Nunca se crea: que exista la casa propia cambia qué estado usa la máquina
+      let dir = null;
+      try {
+        for (let d = __dirname, i = 0; i < 6 && !dir; i++, d = path.dirname(d)) {
+          const lib = path.join(d, 'scripts', 'setup', 'harness', 'tycon-home.js');
+          if (fs.existsSync(lib)) dir = require(lib).stateDir(os.homedir());
+        }
+      } catch (_) { dir = null; }
+      if (dir && fs.existsSync(dir)) {
+        fs.appendFileSync(path.join(dir, 'hook-errors.log'),
+          `[${new Date().toISOString()}] ${nombre} ${frena ? 'FAILED CLOSED' : 'FAILED OPEN'}: se cayó sin revisar (${que})\n`);
+      }
+    } catch (_) { /* sin dónde anotarlo, queda el aviso */ }
+    const aviso = `⚠️ TYCON ${nombre} se cayó y ${frena ? 'frenó' : 'dejó pasar sin revisar'}: ${que}. `
+      + 'Reparalo: /tycon-harness dice si el arnés quedó bien instalado.';
+    const escribio = (process.stdout.bytesWritten || 0) + (process.stdout.writableLength || 0) > 0;
+    try { if (!frena && !escribio) fs.writeSync(1, `${JSON.stringify({ systemMessage: aviso })}\n`); } catch (_) { /* queda la salida de errores */ }
+    try { fs.writeSync(2, `${aviso}\n`); } catch (_) { /* no hay otro canal */ }
+    process.exit(frena ? 2 : 0);
+  });
+}
+// ── fin de la red de arranque
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -149,6 +186,8 @@ function responder(ev, env, leer, modo = MODO) {
   const sid = ev.session_id || env.CLAUDE_CODE_SESSION_ID || null;
   let r;
   try { r = decidir({ toolName, toolInput: ev.tool_input, sid, modo }, leer()); } catch (e) {
+    // una pieza del arnés que falta o no carga no es un error al leer la máquina: la anota y la dice la red de arranque
+    if (e && (e.code === 'MODULE_NOT_FOUND' || e instanceof SyntaxError)) throw e;
     return { fila: { sessionId: sid, tool: toolName, status: 'no-medido', why: String((e && e.code) || (e && e.message) || e).slice(0, 160) }, salida: null };
   }
   if (r.status === 'fuera') return null;
@@ -171,6 +210,7 @@ function main() {
 module.exports = { MODO, NOMBRE, esPase, decidir, responder, lectores };
 
 if (require.main === module) {
-  try { main(); } catch { /* nunca romper un lanzamiento */ }
+  // lo que se le escapa a main lo atrapa la red de arranque: deja pasar, lo anota y lo dice
+  main();
   process.exit(0);
 }

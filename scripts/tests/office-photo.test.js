@@ -1244,6 +1244,8 @@ test('T272 Dialogs_TestSession: la sesión que lanzó otra sesión no cuenta; si
   assert.strictEqual(byName(unrelated, 'sonda').estado, 'pregunta', 'una sesión de verdad no desciende de otra');
 });
 
+// el nombre es el de la lista de office-split (la foto de los casos al partir las pruebas): desde la T-418 la columna
+// sí la cuenta, nombrada aparte («3 (2 de otro proyecto)»), como dice el comentario de abajo
 test('T279 OtherProject_NotCounted: una sesión de un repo que el arnés no sigue se dibuja y no cuenta; si no se sabe, cuenta', async () => {
   const m = parkMachine();
   const now = Date.now();
@@ -1263,8 +1265,9 @@ test('T279 OtherProject_NotCounted: una sesión de un repo que el arnés no sigu
   assert.strictEqual(card.quien, 'Mesa · Otro proyecto');
   assert.strictEqual(card.otro, true);
   assert.ok(!col(data, 'curso').tarjetas.find((c) => c.quien === 'Nuestra').otro);
-  // desde la 8.313 el encabezado tampoco cuenta las historias plegadas (`local`)
-  assert.match(page(data), /list\.filter\(i=>!i\.otro&&\(c\.id!=="sinEmpezar"\|\|i\.local!==true\)\)\.length/, 'la columna no lo cuenta');
+  // el encabezado cuenta lo que se ve, sin las historias plegadas (`local`), y nombra aparte las de otro proyecto: un
+  // número que no coincide con las tarjetas que muestra la columna confunde (Contadores_IgualesALasTarjetas lo dibuja)
+  assert.match(page(data), /const vis=list\.filter\(i=>c\.id!=="sinEmpezar"\|\|i\.local!==true\),otros=vis\.filter\(i=>i\.otro\)\.length/, 'la columna lo cuenta y lo nombra');
   fs.unlinkSync(path.join(m.state, 'stuck-prs-photo.json'));
   assert.notStrictEqual(byName(await collectAt(m, now), 'Mesa').comoTrabaja, 'Otro proyecto', 'sin la lista de repos no se sabe');
 });

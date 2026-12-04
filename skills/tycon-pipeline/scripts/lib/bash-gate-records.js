@@ -26,7 +26,7 @@ const { resolveSessionId } = require('./session-id.js');
 const { expandirRuta } = require('./command-vars.js');
 const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
 const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, posicionesDeComando, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
-const { CD_DEL_TRAMO, NOMBRA_UNA_CONSTANCIA, comandosSimplesDelTramo, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, destinoEnteroDeCopia, palabrasEnterasDelShell, sinRedireccionesEnteras, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
+const { CD_DEL_TRAMO, NOMBRA_UNA_CONSTANCIA, copiaFueraDeLosRepos, comandosSimplesDelTramo, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, destinoEnteroDeCopia, palabrasEnterasDelShell, sinRedireccionesEnteras, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
 const AR = require('./bash-gate-archives.js');
 const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
@@ -163,13 +163,6 @@ function sinComillasPegadas(cmd) {
 // la familia de vi redefinida por una función o un alias, o con las variables que le dan órdenes al arrancar
 // (o el `PATH`/`HOME` de dónde lo busca y qué lee al arrancar, también citados: `export "VIMINIT"=…`)
 const EDITOR_REDEFINIDO = /(?:^|[\s;&|(])(?:function[ \t]+(?:vi|vim|nvim|gvim|rvim|view|vimdiff)\b|(?:vi|vim|nvim|gvim|rvim|view|vimdiff)[ \t]*\([ \t]*\)|alias[ \t]+(?:vi|vim|nvim|gvim|rvim|view|vimdiff)=)|\b(?:VIMINIT|EXINIT|MYVIMRC|VIMRUNTIME|VIM|PATH|HOME|XDG_CONFIG_HOME)['"]?=/;
-
-/** ¿La ruta (absoluta) cae en la Papelera de la casa? La de macOS (`~/.Trash`) y la de Linux (`~/.local/share/Trash`). */
-function enLaPapelera(ruta) {
-  const casa = process.env.HOME || os.homedir();
-  const r = path.resolve(String(ruta));
-  return [path.join(casa, '.Trash'), path.join(casa, '.local', 'share', 'Trash')].some((p) => r === p || r.startsWith(p + path.sep));
-}
 
 /**
  * Las constancias de cambio de control que el comando pone por otro camino que el guion: lo que deja una copia, un
@@ -628,9 +621,9 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
           continue;
         }
         if (!st.isDirectory()) continue;
-        // una carpeta entera a la Papelera (una copia de trabajo vieja con sus constancias) no escribe una constancia: la
-        // copia queda fuera de todo repo. Lo que no es la Papelera misma (un `..` que sale de ella) se resuelve antes
-        if (enLaPapelera(lugar)) continue;
+        // una carpeta entera con sus constancias a la Papelera, o a una carpeta temporal fuera de todo repo (T-416), no
+        // escribe una constancia. Un `..` que sale de ellas se resuelve antes (bash-gate-folders.js)
+        if (copiaFueraDeLosRepos(lugar, dentroDeUnRepo, /[$`]/.test(tramo), todos.slice(iTramo + 1))) continue;
         const hallados = nombresDeConstancia(abs(o));
         if (hallados === null) {
           if (dentroDeUnRepo(destino)) { out.push(`${o} (no pude revisar todo lo que trae)`); break; }

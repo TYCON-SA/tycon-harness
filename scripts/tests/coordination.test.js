@@ -149,6 +149,7 @@ const MEASURES = {
   'Dimensionar antes de asignar': 'nadie',
   'Una sesión que termina recibe trabajo o se cierra': 'aviso',
   'Una sesión que espera recibe lo liviano': 'aviso',
+  'Ordenar los trabajos que tocan el mismo archivo': 'aviso',
   'Con lugar, memoria y trabajo listo, la coordinadora no cierra su turno': 'freno',
   'Un rojo no se deja': 'nadie',
   'No aflojar una revisión, no hacer papeleo': 'nadie',
@@ -2788,6 +2789,9 @@ test('8.289 T7 Guia_LaSesionQueEspera_EnLosDosIdiomas @story-8.289 @ac-10: la re
   const fila = (f, regla) => fs.readFileSync(f, 'utf8').split('\n').find((l) => l.startsWith(`| ${regla} |`)) || '';
   assert.match(fila(GUIDE, 'Una sesión que espera recibe lo liviano'), /\| aviso \| El aviso de cada turno de la coordinadora/);
   assert.match(fila(GUIDE_EN, 'A waiting session gets the light work'), /\| aviso \| The coordinator's notice on each turn/);
+  // el mismo archivo en dos trabajos vivos: /wip, status y el aviso de cada turno (scripts/lib/shared-files.js)
+  assert.match(fila(GUIDE, 'Ordenar los trabajos que tocan el mismo archivo'), /\| aviso \| `\/wip`, `coordination\.js status`/);
+  assert.match(fila(GUIDE_EN, 'Ordering the work that touches the same file'), /\| aviso \| `\/wip`, `coordination\.js status`/);
 });
 
 test('8.307 T16 Guia_MaquinaLlena_EnLosDosIdiomas @story-8.307 @ac-18: la regla, keep-free, los 30 minutos, los tres bloqueos y su renglón freno, en las dos guías', () => {

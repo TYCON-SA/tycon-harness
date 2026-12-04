@@ -358,6 +358,29 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     return {};
   }
 
+  /**
+   * Un arreglo que la noche dio por resuelto: su ficha queda en su carpeta con `estado: resuelta`, o la noche la archiva,
+   * y la lista de fichas ya no la lee. El historial dice su tarea y el día en que se resolvió (`{ tarea, resuelta_el,
+   * nombre }`; `tarea: null` si nunca la tuvo). null si la ficha no está, no se lee o no está resuelta.
+   */
+  function resueltaDe(dir, fuente, id) {
+    const reg = SOURCES.FUENTES[fuente];
+    if (!dir || !reg || !ID.test(String(id))) return null;
+    const base = path.join(dir, 'inbox', reg.carpeta);
+    const archivo = `${id}${reg.extension}`;
+    const rutas = [...CARPETAS_VIVAS, 'archived'].map((c) => path.join(base, c, archivo));
+    // dependencias archiva por día (`archived/<día>/`)
+    try { for (const d of fs.readdirSync(path.join(base, 'archived')).sort().reverse()) if (DIA.test(d)) rutas.push(path.join(base, 'archived', d, archivo)); } catch { /* sin archivadas */ }
+    for (const r of rutas) {
+      let v;
+      try { v = SOURCES.comoFicha(fuente, fs.readFileSync(r, 'utf8')); } catch { continue; }
+      if (!v || v.id !== id || !(v.estado === 'resuelta' || v.resuelto)) continue;
+      const numero = v.pedido ? (v.pedido.enlace ? (/(\d{1,12})\/?$/.exec(v.pedido.enlace) || [])[1] || null : v.pedido.id) : null;
+      return { tarea: numero ? String(numero) : null, conPedido: !!v.pedido, resuelta_el: DIA.test(String(v.resuelto || '')) ? v.resuelto : null, nombre: tituloDe(v, LANG.POR_DEFECTO) };
+    }
+    return null;
+  }
+
   /** La decisión de una ficha que ya está en main: `{ accion, quien, el }`, null si no hay, o 'ilegible'. */
   function decisionEnMain(dir, f) {
     let txt;
@@ -513,10 +536,14 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
    */
   function dondeDe(f) {
     const lista = (xs) => (Array.isArray(xs) ? xs.filter((x) => typeof x === 'string' && x) : []);
+    // cada lista con hasta tres y «+N» por el resto; máquinas e historias en tramos aparte, separados por « · », para que no
+    // se lean como una sola lista; un corte termina en «…», así se ve que hay más
+    const tramo = (xs) => (xs.length ? `${xs.slice(0, 3).join(', ')}${xs.length > 3 ? ` +${xs.length - 3}` : ''}` : null);
     const partes = f.fuente === 'vigilante' ? [f.hechos && f.hechos.producto].filter((x) => typeof x === 'string' && x)
-      : f.fuente === 'dependencias' ? lista(f.repos_etiquetas)
-        : [...lista(f.contexto && f.contexto.maquinas), ...lista(f.contexto && f.contexto.stories)];
-    return partes.length ? partes.join(', ').slice(0, 300) : null;
+      : f.fuente === 'dependencias' ? [tramo(lista(f.repos_etiquetas))].filter(Boolean)
+        : [tramo(lista(f.contexto && f.contexto.maquinas)), tramo(lista(f.contexto && f.contexto.stories))].filter(Boolean);
+    const texto = partes.join(' · ');
+    return texto ? (texto.length > 300 ? `${texto.slice(0, 299)}…` : texto) : null;
   }
 
   /**
@@ -811,7 +838,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       ...vulnerabilidades.filter((v) => v.tareas.length).map((v) => [`dependencias/${v.id}`, v.tareas.map((t) => t.numero).join(', ')]),
     ]);
     const esperan = new Set(l.fichas.filter(porDecidir).map(clave));
-    const yaDecididas = listaDecididas(aprobadas, fallidas, idioma, { dia: DIA.test(hora) ? hora : null, ilegibles, tareas, esperan });
+    const yaDecididas = listaDecididas(aprobadas, fallidas, idioma, { dia: DIA.test(hora) ? hora : null, ilegibles, tareas, esperan, resuelta: (fuente, id) => resueltaDe(dir, fuente, id) });
     arreglos.sort(ordenFuente);
     vulnerabilidades.sort(ordenVulns);
     const ilegible = ilegibles.size > 0;
@@ -852,8 +879,12 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
         decididas.anotar(x.clave, { aplicada_vista_el: vista });
       }
       const guardado = (x.nombres && x.nombres[idioma]) || x.nombre;
-      return { fuente, id: x.clave.slice(i + 1), nombre: pendientes.get(x.clave) || guardado || x.clave.slice(i + 1), accion: x.accion,
-        quien: alias(x.quien), el: x.el || null, donde: x.donde || null, estado, vista_el: vista, tarea: estado === 'aplicada' && foto.tareas ? foto.tareas.get(x.clave) || null : null };
+      const tarea = estado === 'aplicada' && foto.tareas ? foto.tareas.get(x.clave) || null : null;
+      // un arreglo aplicado que ya no está en «Arreglos en curso»: la noche lo dio por resuelto; su ficha dice la tarea
+      const res = estado === 'aplicada' && !tarea && x.accion === 'arreglar' && typeof foto.resuelta === 'function' ? foto.resuelta(fuente, x.clave.slice(i + 1)) : null;
+      const fila = { fuente, id: x.clave.slice(i + 1), nombre: pendientes.get(x.clave) || guardado || (res && res.nombre) || x.clave.slice(i + 1), accion: x.accion,
+        quien: alias(x.quien), el: x.el || null, donde: x.donde || null, estado, vista_el: vista, tarea: res ? res.tarea : tarea };
+      return res ? { ...fila, resuelta_el: res.resuelta_el, sin_tarea: !res.tarea && !res.conPedido } : fila;
     });
   }
 
@@ -946,7 +977,8 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     // el estado de cada fila: esperando a la noche, no aplicada, o aplicada con el día en que el sitio la vio; si la foto
     // trae su tarea, la nombra. Una aplicada sin ese día (anotada antes, o sin una foto confiable) no inventa uno
     const estadoDe = (x) => (x.estado === 'esta_noche' ? [T(idioma, 'mant.decididas.estaNoche')] : x.estado === 'no_aplicada' ? [T(idioma, 'mant.decididas.noAplicada')]
-      : [x.vista_el ? T(idioma, 'mant.decididas.aplicada', { dia: dia(x.vista_el) }) : null, x.tarea ? T(idioma, 'mant.decididas.tarea', { numero: x.tarea }) : null]);
+      : [x.vista_el ? T(idioma, 'mant.decididas.aplicada', { dia: dia(x.vista_el) }) : null, x.tarea ? T(idioma, 'mant.decididas.tarea', { numero: x.tarea }) : x.sin_tarea ? T(idioma, 'mant.decididas.nuncaTarea') : null,
+        x.resuelta_el ? T(idioma, 'mant.decididas.resuelta', { dia: dia(x.resuelta_el) }) : null]);
     const decididaEl = (el) => (dia(el) ? T(idioma, 'mant.decididas.decidida', { dia: dia(el) }) : null);
     const decidida = (x) => `<li data-ficha="${esc(`${x.fuente}/${x.id}`)}"><b>${esc(tituloVisible(x))}</b> <span class="m-tarea">${esc([x.donde || T(idioma, 'mant.decididas.sinDonde'), x.accion ? accion(x.accion, x.fuente) : '?', x.quien, decididaEl(x.el), ...estadoDe(x)].filter(Boolean).join(' · '))}</span></li>`;
     const ya = `<details class="m-bloque m-decididas"${m.decididas.length ? '' : ' hidden'} data-t-esta-noche="${esc(T(idioma, 'mant.decididas.estaNoche'))}" data-t-decidida="${esc(T(idioma, 'mant.decididas.decidida', { dia: '{dia}' }))}" data-t-sin-donde="${esc(T(idioma, 'mant.decididas.sinDonde'))}">`

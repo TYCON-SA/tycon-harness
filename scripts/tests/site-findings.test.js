@@ -1780,6 +1780,33 @@ test('T81 2.79-Mantenimiento_Listas_EstadoConFechaYNombresNuevos @story-2.79 @ac
   });
 });
 
+// 🔴 Falla con (F21-alto-4, recorrido del sitio real 3/12): nueve decisiones «Arreglar» salían en el historial sin
+//    tarea y no estaban en «Arreglos en curso». No se perdieron: la noche dio sus fichas por resueltas y las archivó, y el
+//    sitio deja de leer una ficha resuelta. El historial dice su tarea y que se resolvió; la que nunca tuvo tarea, lo dice.
+test('F21-4 Historial_ArregloResuelto_DiceSuTareaYQueSeResolvio', { timeout: 60000 }, async () => {
+  const datos = tmp('site-findings-f21-4-');
+  const anotada = (el) => ({ accion: 'arreglar', en: AHORA - 3600 * 1000, quien: LEAD, el, donde: 'acme', pendiente: true });
+  const RESUELTA = { ...CYCLE.nuevaFicha({ fuente: 'ejecuciones', causa: 'RR-ESCAPE:GIT_NO_VERIFY', nombre: 'commit sin controles', hoy: '2026-10-20' }),
+    veredicto: 'arreglo', pedido: 5596, estado: 'resuelta', resuelta_el: '2026-10-25' };
+  const VIG_RES = 'id: vig-res\nfuente: vigilante\ncausa: acme:500\nfecha: 2026-10-18\nproducto: acme\nregla: deriva\nveredicto: util\nresuelta_el: 2026-10-21\npedido: null\npedido_motivo: "plataforma-caida"\n';
+  // una tarea cuyo enlace no termina en un número (otra plataforma) sigue siendo una tarea
+  const VIG_ENL = VIG_RES.replace('id: vig-res', 'id: vig-enl').replace('pedido: null\npedido_motivo: "plataforma-caida"\n', 'pedido: https://tablero.example.com/tarjeta/abc\n');
+  fs.writeFileSync(path.join(datos, 'mantenimiento-decididas.json'), JSON.stringify({
+    [`ejecuciones/${RESUELTA.id}`]: anotada('2026-10-17'), 'vigilante/vig-res': anotada('2026-10-18'), 'vigilante/vig-enl': anotada('2026-10-18') }));
+  const extra = { [`inbox/runs-review/archived/${RESUELTA.id}.yaml`]: CYCLE.serializar(RESUELTA), 'inbox/watcher/archived/vig-res.yaml': VIG_RES,
+    'inbox/watcher/archived/vig-enl.yaml': VIG_ENL };
+  const filaDe = (p, k) => (new RegExp(`<li data-ficha="${k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}">[^\\n]*?</li>`).exec(p) || [''])[0];
+  await conSitio({ dataDir: datos, extra }, async ({ h, lead, lista }) => {
+    const est = Object.fromEntries((await lista()).json.decididas.map((x) => [x.id, x]));
+    assert.deepStrictEqual([est[RESUELTA.id].tarea, est[RESUELTA.id].resuelta_el], ['5596', '2026-10-25'], JSON.stringify(est[RESUELTA.id]));
+    assert.deepStrictEqual([est['vig-res'].tarea, est['vig-res'].resuelta_el, est['vig-res'].sin_tarea], [null, '2026-10-21', true]);
+    assert.deepStrictEqual([est['vig-enl'].resuelta_el, est['vig-enl'].sin_tarea], ['2026-10-21', false], JSON.stringify(est['vig-enl']));
+    const p = (await h.pedir('/mantenimiento', { cookie: lead })).texto;
+    assert.match(filaDe(p, `ejecuciones/${RESUELTA.id}`), /decidida el 17\/10 · tarea 5596 · resuelta el 25\/10<\/span>/);
+    assert.match(filaDe(p, 'vigilante/vig-res'), /decidida el 18\/10 · nunca tuvo tarea · resuelta el 21\/10<\/span>/);
+  });
+});
+
 // Sitio_PedidoAprobado_NoVuelveATeTocaDecidir
 // 🔴 Falla con: una ficha cuyo pedido de decisiones ya se aprobó (completado en la plataforma) que vuelve a «Te toca
 //    decidir» hasta el próximo refresco del clon —quien mantiene la decide otra vez y abre un pedido repetido—, o una
@@ -2030,4 +2057,17 @@ test('A460 Mantenimiento_TextosQueNoDicenNada_NoSeMuestran — sin «unos 0 s» 
     assert.match(cartaDe(p, 'dependencias/dep-aviso'), /Sugerencia del modelo: mirá algo antes de decidir\./, 'con pull request, la sugerencia sigue');
     assert.match(cartaDe(p, 'dependencias/dep-rechazo'), /Sugerencia del modelo: rechazalo\. <span lang="es">Sólo la usan las pruebas<\/span>/, 'sin pull request, rechazar es una decisión: se muestra');
   });
+});
+
+// 🔴 Falla con: una lista de repos cortada a la mitad sin «…», y máquinas e historias en una sola lista
+test('F21-b Mantenimiento_Historial_DondeConTramosYCorte', () => {
+  const code = fs.readFileSync(path.join(__dirname, '..', 'site', 'tabs', 'findings.js'), 'utf8');
+  const fuente = code.match(/  function dondeDe\(f\) \{[\s\S]*?\n  \}\n/)[0];
+  const dondeDe = new Function(`${fuente}; return dondeDe;`)();
+  assert.strictEqual(dondeDe({ fuente: 'ejecuciones', contexto: { maquinas: ['mac-a', 'mac-b'], stories: ['7.24', '8', '9', '10', '11'] } }),
+    'mac-a, mac-b · 7.24, 8, 9 +2');
+  const largo = dondeDe({ fuente: 'dependencias', repos_etiquetas: ['x'.repeat(200), 'y'.repeat(200)] });
+  assert.ok(largo.length <= 300 && largo.endsWith('…'), largo);
+  assert.strictEqual(dondeDe({ fuente: 'vigilante', hechos: { producto: 'acme' } }), 'acme');
+  assert.strictEqual(dondeDe({ fuente: 'ejecuciones', contexto: {} }), null);
 });

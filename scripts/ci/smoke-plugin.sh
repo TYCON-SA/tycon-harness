@@ -18,6 +18,14 @@
 # Reintenta la comprobación 3 veces cada 10 s: el host tarda unos segundos en activar.
 # Reintenta el login 4 veces ante fallas transitorias (000/429/5xx), como release-notes.sh.
 # =============================================================================
+# >>> product-script-retiring (scripts/ci/product-scripts-retire.js): en Azure y sin la marca del perfil, avisa que sale del núcleo
+case "${TF_BUILD:-}" in [Tt][Rr][Uu][Ee])
+  if [ "${BASH_SOURCE[0]}" = "$0" ] && [ ! -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.from-team-profile" ]; then
+    printf '%s\n' '##vso[task.logissue type=warning]smoke-plugin.sh sale del arnés público el 15/1/2027: cambiá el pipeline a la plantilla del paquete de productos del perfil del equipo, que trae este guion de ahí' >&2
+  fi ;;
+esac
+# <<< product-script-retiring
+
 set -uo pipefail
 URL="${1:?url}"; USUARIO="${2:?usuario}"; CLAVE="${3:?clave}"; PLUGIN="${4:?nombre del plugin}"; ESPERADA="${5:?versión esperada}"
 # 🔴 EL IDENTIFICADOR DE COMPILACIÓN, OPCIONAL. La versión sola no dice que lo instalado

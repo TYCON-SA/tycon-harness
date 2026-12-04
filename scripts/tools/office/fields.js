@@ -81,7 +81,7 @@ const FIELDS = {
     linea: text,
     columnas: list(record({
       id: oneOf(KANBAN_COLUMNS), nombre: text, nota: text,
-      tarjetas: list(record({ ficha: WAIT_CARD, titulo: text, numero: text, quien: text, hora: text, grupo: text, espera: text, marca: text, motivo: text, nota: text, otro: flag, mano: oneOf(HANDS), pedido: record({ numero: number, sitio: oneOf(PR_SITES), ruta: text }) })),
+      tarjetas: list(record({ ficha: WAIT_CARD, titulo: text, numero: text, quien: text, hora: text, grupo: text, espera: text, marca: text, motivo: text, nota: text, otro: flag, cuenta: count, mano: oneOf(HANDS), pedido: record({ numero: number, sitio: oneOf(PR_SITES), ruta: text }) })),
     })),
     medioCamino: list(record({ titulo: text, quien: text, accion: text })),
     medioCaminoNoSe: text,

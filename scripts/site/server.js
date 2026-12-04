@@ -716,7 +716,7 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
     }
     let params = null;
     const r = rutas.find((x) => x.method === req.method && (params = x.coincide(ruta)) !== null);
-    if (!r) return esApi ? enviar(res, { status: 404, tipo: 'text/plain; charset=utf-8', cuerpo: '' }) : enviar(res, { status: 404, cuerpo: views.paginaSimple(texto(idioma, 'servidor.noExisteTitulo'), texto(idioma, 'servidor.noExiste'), { quien, sesion: ses, pestanas: pestanasPara(quien.rol, idioma), idioma, url: u }) });
+    if (!r) return esApi ? enviar(res, { status: 404, tipo: 'text/plain; charset=utf-8', cuerpo: '' }) : enviar(res, { status: 404, cuerpo: views.paginaSimple(texto(idioma, 'servidor.noExisteTitulo'), texto(idioma, 'servidor.noExiste'), { quien, sesion: ses, pestanas: pestanasPara(quien.rol, idioma), idioma, url: u, marca: marcaDe(config), version }) });
     if (!r.needs.includes(quien.rol)) return esApi ? rechazoApi(403, 'sin_rol', texto(idioma, 'servidor.apiNoMantiene', { cuenta: quien.email })) : enviar(res, { status: 403, cuerpo: views.paginaSimple(texto(idioma, 'servidor.sinPermisoTitulo'), texto(idioma, 'servidor.sinPermiso'), { quien, sesion: ses, pestanas: pestanasPara(quien.rol, idioma), idioma, url: u }) });
 
     // la regla de quién es quién (people.js) en cada pedido, con la configuración vigente y lo informado por las

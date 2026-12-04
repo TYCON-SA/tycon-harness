@@ -829,7 +829,9 @@ function applyToSettings(settings, o) {
     for (const entry of [...bucket]) {
       const old = entry && typeof entry === 'object' && typeof entry.matcher === 'string' ? entry.matcher : '';
       const oldN = normMatcher(old);
-      if (!oldN || !isStrictSubset(oldN, target) || want.has(oldN)) continue;
+      // sin matcher es «todos»: un hook que la lista pasó a un matcher se mueve ahí, no queda también en «todos»
+      // (un aviso de arranque sin matcher corre también al compactar)
+      if (want.has(oldN) || !(oldN ? isStrictSubset(oldN, target) : true)) continue;
       if (!entry || !Array.isArray(entry.hooks)) continue;
       const keep = [];
       for (const hk of entry.hooks) { if (sameHook(cmdOf(hk), h, abs, runner)) taken.push({ hook: hk, matcher: old }); else keep.push(hk); }
@@ -878,7 +880,7 @@ function applyToSettings(settings, o) {
     let carried = null;
     if (!deferThis) {
       const narrow = takeNarrower(bucket, h, abs, runner);
-      for (const n of (found ? narrow : narrow.slice(1))) r.removed.push({ event: h.event, relpath: h.spec, why: `duplicado con el matcher viejo «${n.matcher}»: queda el de «${h.matcher}»` });
+      for (const n of (found ? narrow : narrow.slice(1))) r.removed.push({ event: h.event, relpath: h.spec, why: `duplicado con el matcher viejo «${n.matcher || '*'}»: queda el de «${h.matcher}»` });
       if (!found && narrow.length) carried = narrow[0];
     }
     const warnRegistered = () => {
@@ -918,7 +920,7 @@ function applyToSettings(settings, o) {
     }
     let hookObj; let label = h.label;
     if (carried) {
-      hookObj = carried.hook; label = `${h.label} — matcher ampliado de «${carried.matcher}» a «${h.matcher}»`;
+      hookObj = carried.hook; label = `${h.label} — matcher ${carried.matcher ? 'ampliado' : 'reducido'} de «${carried.matcher || '*'}» a «${h.matcher}»`;
       const next = reform(cmdOf(hookObj), runner, h, absCmd);
       if (next) { r.reformed.push({ event: h.event, relpath: h.spec, from: leadingInterpreter(cmdOf(hookObj)), to: runner === 'node' ? headFor(h) : runner }); hookObj.command = next; }
     }

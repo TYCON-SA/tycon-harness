@@ -238,7 +238,8 @@ node scripts/publishing/spanish-names.js --count --json       # el conteo del te
 
 ## El techo
 
-`scripts/publishing/spanish-names-ceiling.json` guarda lo medido por paquete. `export-real.test.sh` sale rojo si la
-copia supera el techo y verde con «bajó a N» si baja: cada renombre lo baja en su pull request. Sube sólo
+`scripts/publishing/spanish-names-ceiling.json` guarda lo medido por paquete. Se mide con el termómetro
+(`spanish-names.js --count --json`, arriba); en el repo público da un solo paquete, `copy`. Ninguna suite compara sola
+el conteo con el techo: lo cuida el freno, que no deja entrar un nombre nuevo. Cada renombre lo baja en su pull request. Sube sólo
 en el commit que suma palabras a `words` (el freno frena el resto). Es un techo aparte del de nombres reales
 (`names-ceiling.json`): miran cosas distintas y no pueden chocar.

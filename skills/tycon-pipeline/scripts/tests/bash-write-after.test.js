@@ -956,15 +956,19 @@ test('T20 · WriteAfter_LogMode_LineCarriesWhatTheWeekNeeds @story-8.320 @ac-2',
   git('add', '-A'); git('commit', '-qm', 'base'); git('checkout', '-qb', 'otra');
   fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', 'done'));
   git('add', '-A'); git('commit', '-qm', 'otra'); git('checkout', '-q', '-');
-  const { gates } = correr(l, 'git checkout -q otra 2>&1 | tail -2');
+  // lo que trajo git con una tubería y quedó igual a lo commiteado ya no se anota (ajuste 1 de la semana medida)
+  const { gates: g0 } = correr(l, 'git checkout -q otra 2>&1 | tail -2');
+  assert.ok(!renglones(g0).some((x) => x.name === 'escritura-vista-despues'), g0);
+  // lo que no es lo commiteado, con git y otro programa, sí: el renglón trae lo que la semana necesita
+  const { gates } = correr(l, 'git status 2>&1 | tail -2; npm run x', { hacer: () => fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', 'inventada')) });
   const r = renglones(gates).find((x) => x.name === 'escritura-vista-despues');
   assert.ok(r, gates);
   assert.strictEqual(r.forma, 'git-mezclado');
-  assert.strictEqual(r.igualAHead, true);
+  assert.strictEqual(r.igualAHead, false);
   assert.match(String(r.id), /^toolu_/);
   assert.strictEqual(r.kind, 'story');
   assert.ok(r.deshacer);
-  assert.deepStrictEqual(r.programas, ['git', 'tail']);
+  assert.deepStrictEqual(r.programas, ['git', 'tail', 'npm']);
   // la palabra «git» en un argumento no es git
   fs.writeFileSync(path.join(l.base, 'notas.txt'), 'git\n');
   const x = guion(l, 'y.js', `require('fs').writeFileSync(${JSON.stringify(l.f('specs/story-1.1-hecha.md'))}, ${JSON.stringify(historia('1.1', 'review'))});`);
@@ -1019,4 +1023,132 @@ test('T23 · WriteAfter_Registration_SaysWhatEachEventDoes @story-8.320 @ac-10',
   assert.strictEqual(antes.effect, 'blocks');
   assert.match(antes.label, /modo que anota: nunca frena/);
   for (const h of filas.filter((x) => x !== antes)) assert.strictEqual(h.effect, 'records', h.event);
+});
+
+// ── los ajustes de la semana medida (opción B del dueño, 4/12) ───────────────────────────────────────────────────────
+// La semana en el modo que anota: 124 de 127 comandos que habría deshecho eran falsos. Cuatro ajustes, en este orden, y
+// la limpieza de las fotos. Ninguno prende el deshacer: siguen probando el modo que deshace porque es el que cambia.
+const gitDe = (l) => (...a) => execFileSync('git', ['-C', l.repo, '-c', 'user.name=lab', '-c', 'user.email=lab@example.invalid', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...a],
+  { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...process.env, GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' } });
+
+// 🔴 Falla con: git con una tubería o con otro programa deshace lo que trajo y quedó igual a lo commiteado.
+test('T30 · WriteAfter_GitWithPipeOrOtherProgram_EqualToHead_NotUndone @story-8.320 @ac-2', () => {
+  const l = lab();
+  const git = gitDe(l);
+  git('add', '-A'); git('commit', '-qm', 'base'); git('checkout', '-qb', 'otra');
+  fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', 'done'));
+  git('add', '-A'); git('commit', '-qm', 'otra'); git('checkout', '-q', '-');
+  correr(l, 'git checkout -q otra 2>&1 | cat; echo rc=$?');
+  assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: done/, 'lo que trajo git con una tubería queda');
+  // lo que no es lo commiteado se deshace igual, aunque el comando traiga git
+  correr(l, 'git status | head -1; N=node; $N x.js', { hacer: () => fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', 'otra-cosa')) });
+  assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: done/, 'lo que no es lo commiteado vuelve');
+});
+
+// 🔴 Falla con: un merge con choque (o a medias) deja lo que trae la otra rama, y se deshace como si lo hubiera escrito el comando.
+test('T31 · WriteAfter_MatchesMergeHeadOrOriginMain_NotUndone @story-8.320 @ac-2', () => {
+  const l = lab();
+  const git = gitDe(l);
+  git('add', '-A'); git('commit', '-qm', 'base');
+  git('checkout', '-qb', 'remota');
+  fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', 'review'));
+  fs.writeFileSync(l.f('.tycon/control-changes/c9.json'), '{"firmada":true}\n');
+  git('add', '-A'); git('commit', '-qm', 'remota');
+  const remota = git('rev-parse', 'HEAD').trim();
+  git('checkout', '-q', '-');
+  // origin/main apunta a la rama remota; el merge a medias deja su contenido en el árbol
+  git('update-ref', 'refs/remotes/origin/main', remota);
+  correr(l, 'git merge --no-edit origin/main > /dev/null 2>&1; echo rc=$?', { hacer: () => {
+    fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', 'review'));
+    fs.writeFileSync(l.f('.tycon/control-changes/c9.json'), '{"firmada":true}\n');
+  } });
+  assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: review/, 'lo que coincide con origin/main queda');
+  assert.ok(fs.existsSync(l.f('.tycon/control-changes/c9.json')), 'la constancia que trae origin/main queda');
+  // con el merge en curso (MERGE_HEAD) y sin origin/main, lo mismo
+  git('update-ref', '-d', 'refs/remotes/origin/main');
+  fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', 'in-progress'));
+  fs.rmSync(l.f('.tycon/control-changes/c9.json'));
+  fs.writeFileSync(path.join(l.repo, '.git', 'MERGE_HEAD'), `${remota}\n`);
+  correr(l, 'git merge --continue; echo listo', { hacer: () => fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', 'review')) });
+  assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: review/, 'lo que coincide con el merge en curso queda');
+  // otra cosa, aunque haya merge, se deshace
+  correr(l, 'git merge --continue; echo listo', { hacer: () => fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', 'inventada')) });
+  assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: review/, 'lo que no trae ninguna rama vuelve');
+});
+
+// 🔴 Falla con: una copia de trabajo movida a la Papelera vuelve a nacer, con sus historias y constancias.
+test('T32 · WriteAfter_WorkingCopyGone_NotRestored_Noted @story-8.320 @ac-2', () => {
+  const l = lab();
+  const papelera = path.join(l.base, 'Papelera');
+  fs.mkdirSync(papelera);
+  const { ctx, gates } = correr(l, 'mv repo Papelera/', { hacer: () => fs.renameSync(l.repo, path.join(papelera, 'repo')) });
+  assert.ok(!fs.existsSync(l.repo), `la copia movida volvió a nacer: ${fs.existsSync(l.repo) ? fs.readdirSync(l.repo).join(', ') : ''}`);
+  assert.ok(fs.existsSync(path.join(papelera, 'repo', 'specs', 'story-1.1-hecha.md')), 'lo movido quedó donde se movió');
+  assert.match(gates, /"name":"copia-ausente"/, 'queda anotado');
+  assert.doesNotMatch(gates, /escritura-vista-despues/, 'no cuenta como algo para deshacer');
+  assert.strictEqual(ctx, '', 'no le dice nada al agente');
+});
+
+// 🔴 Falla con: un guion del arnés instalado (sin .git) o el del orquestador con un lector en la tubería o en un `for` se deshace.
+test('T33 · WriteAfter_InstalledHarnessAndReadersInPipeOrFor_Recognized @story-8.320 @ac-5', () => {
+  const l = lab();
+  // el arnés instalado: una copia sin .git, con el manifiesto de la versión bajada
+  const raiz = path.resolve(__dirname, '..', '..', '..', '..');
+  const inst = path.join(l.base, 'instalado');
+  for (const d of ['skills/tycon-pipeline', 'scripts/lib', 'scripts/setup']) fs.cpSync(path.join(raiz, d), path.join(inst, d), { recursive: true });
+  const blob = (f) => { const c = fs.readFileSync(f); return require('crypto').createHash('sha1').update(`blob ${c.length}\0`).update(c).digest('hex'); };
+  const rel = 'skills/tycon-pipeline/scripts/pipeline.js';
+  fs.writeFileSync(path.join(inst, '.tycon-release.json'), JSON.stringify({ schema: 1, files: [{ path: rel, mode: '100644', blob: blob(path.join(inst, rel)) }] }));
+  const hookInst = path.join(inst, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-after.js');
+  const correrCon = (hook, comando, hacer) => {
+    const id = `toolu_inst_${++n}`;
+    const ev = (e) => JSON.stringify({ session_id: 's1', tool_use_id: id, transcript_path: l.transcript, cwd: l.repo, hook_event_name: e, tool_name: 'Bash', tool_input: { command: comando } });
+    assert.strictEqual(spawnSync(process.execPath, [hook], { input: ev('PreToolUse'), env: l.env, encoding: 'utf8' }).status, 0);
+    hacer();
+    assert.strictEqual(spawnSync(process.execPath, [hook], { input: ev('PostToolUse'), env: l.env, encoding: 'utf8' }).status, 0);
+  };
+  const escribe = (s) => () => fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', s));
+  correrCon(hookInst, `node ${path.join(inst, rel)} status`, escribe('review'));
+  assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: review/, 'el guion del arnés instalado sin .git no se reconoció');
+  // un guion del instalado que alguien cambió no cuenta
+  fs.appendFileSync(path.join(inst, rel), '\n// cambiado\n');
+  correrCon(hookInst, `node ${path.join(inst, rel)} status`, escribe('done'));
+  assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: review/, 'un guion cambiado del instalado se reconoció');
+  // el del orquestador con un lector en la tubería, y dentro de un for
+  correr(l, `node ${MARKER} status | grep -c x`, { hacer: escribe('done') });
+  assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: done/, 'marker.js con un lector en la tubería se deshizo');
+  correr(l, `for f in a b; do node ${MARKER} status; done`, { hacer: escribe('in-progress') });
+  assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: in-progress/, 'marker.js dentro de un for se deshizo');
+  // un lector que escribe a un archivo, o un for que corre otra cosa, no
+  correr(l, `node ${MARKER} status | grep x > salida.txt`, { hacer: escribe('review') });
+  assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: in-progress/, 'con una redirección se reconoció');
+  correr(l, `for f in $(N=node; $N x.js); do node ${MARKER} status; done`, { hacer: escribe('review') });
+  assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: in-progress/, 'un for con una sustitución se reconoció');
+});
+
+// 🔴 Falla con: la foto de un comando terminado queda siete días cuando su registro se borró antes (297 MB en una semana).
+test('T34 · WriteAfter_FinishedPhotosGoWithTheirRecord_OrphansAfterTwoDays @story-8.320 @ac-8', () => {
+  const l = lab();
+  const fotos = path.join(l.estado, 'write-photos');
+  const enCurso = path.join(fotos, 'in-progress');
+  fs.mkdirSync(enCurso, { recursive: true });
+  const ahora = Date.now(); // stable-data: las edades se cuentan desde ahora
+  // un comando terminado de otra sesión, con su registro viejo y el barrido recién hecho (no barre)
+  fs.writeFileSync(path.join(enCurso, 's9-vieja.json'), JSON.stringify({ sesion: 's9', id: 'v', tool: 'Bash', inicio: ahora - 20 * 60 * 1000, fin: ahora - 15 * 60 * 1000 }));
+  fs.writeFileSync(path.join(fotos, 's9-vieja.json'), '{}');
+  fs.writeFileSync(path.join(enCurso, '.barrido'), String(ahora));
+  // un comando que deja una diferencia mira lo que corrió a la vez y se lleva el registro viejo: la foto va con él
+  correr(l, 'N=node; $N x.js', { hacer: () => fs.writeFileSync(l.f('specs/story-1.1-hecha.md'), historia('1.1', 'done')) });
+  assert.ok(!fs.existsSync(path.join(enCurso, 's9-vieja.json')), 'precondición: el registro viejo se fue');
+  assert.ok(!fs.existsSync(path.join(fotos, 's9-vieja.json')), 'la foto del comando terminado quedó sin su registro');
+  // una foto sin registro de hace tres días se borra en el barrido; la de ayer queda (puede esperar su permiso)
+  const tres = path.join(fotos, 'huerfana-tres.json');
+  const ayer = path.join(fotos, 'huerfana-ayer.json');
+  for (const f of [tres, ayer]) fs.writeFileSync(f, '{}');
+  const dias = (k) => new Date(ahora - k * 24 * 60 * 60 * 1000);
+  fs.utimesSync(tres, dias(3), dias(3)); fs.utimesSync(ayer, dias(1), dias(1));
+  fs.writeFileSync(path.join(enCurso, '.barrido'), String(ahora - 60 * 60 * 1000));
+  correr(l, 'node -e 1');
+  assert.ok(!fs.existsSync(tres), 'la foto sin registro de hace tres días quedó');
+  assert.ok(fs.existsSync(ayer), 'la de ayer se borró: puede ser de un comando que espera su permiso');
 });

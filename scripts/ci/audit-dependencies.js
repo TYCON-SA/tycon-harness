@@ -22,11 +22,11 @@
  * al control del pull request (frena) del nocturno (avisa). Un mismo criterio, dos consecuencias.
  *
  * 🔴 **"No pude medir" NUNCA sale 0.** Un escaneo que no corrió no es un escaneo limpio — es
- * exactamente el agujero de FRESNO. Sale 2 y lo dice, con el motivo.
+ * exactamente el agujero que dejó pasar vulnerabilidades en un producto. Sale 2 y lo dice, con el motivo.
  *
  * ── DEUDA DECLARADA ─────────────────────────────────────────────────────────────────────────────
  * Un repo puede declarar vulnerabilidades preexistentes en un `pending-vulnerabilities.json`
- * (formato de `FRESNO/FRESNOBZExtForms`, el que ya existe; también con su nombre de antes, ver legacy-files.js). Lo declarado no despierta a nadie; **lo que
+ * (el formato que ya usan los repos de formularios; también con su nombre de antes, ver legacy-files.js). Lo declarado no despierta a nadie; **lo que
  * NO está declarado cuenta igual**, y una declaración VENCIDA vuelve a contar todo como nuevo. La
  * declaración registra lo que ya estaba, con nombre y fecha, para que no se vuelva permanente en
  * silencio — no apaga el control.
@@ -225,7 +225,7 @@ function auditarNpm(repo) {
   // 🔴 El reintento acorta la ventana del tropiezo; NO convierte un "no pude medir" en un verde:
   // si tras los intentos sigue sin contestar, se devuelve no-medido igual que antes.
   // 🔴 EL REINTENTO TIENE PRESUPUESTO. Este guion se llama UNA vez por la raíz pero 33 veces en el
-  // bucle por formulario de FRESNO: con el registro caído, 3 intentos con esperas por cada uno
+  // bucle por formulario de un repo de formularios: con el registro caído, 3 intentos con esperas por cada uno
   // convierten un paso de 36 segundos en media hora, contra un techo de 60 minutos por trabajo.
   // Un reintento tiene que ayudar con un tropiezo,
   // no amplificar una caída: pasado el presupuesto se deja de insistir y se dice no-medido.

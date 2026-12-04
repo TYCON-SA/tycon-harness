@@ -304,6 +304,16 @@
       "requiere": []
     },
     {
+      "raiz": "arnes",
+      "ruta": "tests/core-tycon-context.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/product-scripts-retire.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.197: el detector de consultas y temporizadores vivos en las pruebas de formularios (scripts/ci/test-setup/). Corre jest de verdad sobre formularios de juguete; jest se instala una vez en una carpeta de caché, y sin red cada prueba sale NO MEDIDO. Las de la plantilla leen el paquete bizuit por TYCON_PACKS_DIR.",
       "raiz": "arnes",
       "ruta": "tests/live-handles.test.js",
@@ -1029,6 +1039,16 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/guard-false-positives.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/sql-text-search.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/production-notice-timeout.test.js",
       "requiere": []
     },
@@ -1184,6 +1204,18 @@
     {
       "raiz": "arnes",
       "ruta": "tests/engram-rescue.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "A9 (engram 1.20 → 3.7): engram-upgrade.js en un laboratorio — respaldo comprobado antes de instalar, el número exacto del archivo publicado con su huella, la memoria contada después (si baja, sale 3), sin sqlite3 o con un proceso de engram andando no toca nada, Homebrew que pide brew trust no se fuerza y se saca recién con el nuevo en su lugar, y la vuelta atrás (sin el ejecutable, sin poder ponerlo, desde Homebrew y desde el paquete viejo). Base grande, base sin huellas, alarma de una actualización anterior, corrida cortada. Casa, base, engram, ps y servidor de descargas de juguete. ~2 min.",
+      "raiz": "arnes",
+      "ruta": "tests/engram-upgrade.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "A9: el chequeo del arranque (check-engram-version .sh y .ps1) no actualiza engram por su cuenta: da el comando de engram-upgrade.js con el número del equipo, nunca sugiere brew trust, repite en cada arranque la alarma de una actualización que perdió memoria, sin el guion go install lleva la versión mayor (/v3), con Homebrew o Go y el guion al lado no llama a ninguno, y sin node en el PATH usa el Node del arnés. Árbol, casa y engram de laboratorio. ~8 s.",
+      "raiz": "arnes",
+      "ruta": "tests/check-engram-version-command.test.sh",
       "requiere": []
     },
     {
@@ -1967,6 +1999,11 @@
     {
       "raiz": "arnes",
       "ruta": "tests/upload-runs.test.sh",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-origin.test.js",
       "requiere": []
     },
     {
@@ -3071,6 +3108,11 @@
     {
       "raiz": "arnes",
       "ruta": "tests/coordination-writes.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/frozen-lists.test.js",
       "requiere": []
     },
     {
@@ -4202,6 +4244,18 @@
       "__nota": "F18, pedido 5a: el interruptor de BMAD 7 sobre un árbol instalado (scripts/setup/harness/bmad-variant.js): pone la 7 o repone la 6, saca las carpetas que sólo tiene la 7 y no toca lo cambiado a mano.",
       "raiz": "arnes",
       "ruta": "tests/bmad-variant.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Idea 2.4 de la revisión F22: dos trabajos vivos de esta máquina que declaran el mismo archivo (los de su historia o la lista de su arreglo rápido) dan un renglón de aviso en /wip, en el aviso de cada turno de la coordinadora (una vez por cambio) y en coordination.js status. No frena ni ordena. Máquinas de juguete; Windows sin mayúsculas ni barras.",
+      "raiz": "arnes",
+      "ruta": "tests/shared-files.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "A489: con la 7 puesta, el arnés aparta lo del instalador viejo de BMAD 6 en la casa (scripts/setup/harness/bmad6-set-aside.js): ~/_bmad y las carpetas bmad* reales de ~/.claude/skills, contra su manifiesto de hashes; copia completa verificada, vuelta atrás escrita, original movido. Lo cambiado no se aparta y se avisa una vez por día. Casas de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad6-set-aside.test.js",
       "requiere": []
     },
     {
