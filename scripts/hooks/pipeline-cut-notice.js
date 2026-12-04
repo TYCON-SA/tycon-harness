@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 /**
- * pipeline-cut-notice.js — gancho de SessionStart (`startup` y `clear`): el aviso a la sesión nueva que arranca después
+ * pipeline-cut-notice.js — gancho de SessionStart (se registra con `startup|resume|clear`, como todo aviso de arranque, y avisa sólo en
+ * `startup` y `clear`): el aviso a la sesión nueva que arranca después
  * de un corte de sesión en un punto de control de una ejecución (marker.js cut, lib/session-cut.js).
  *
  * Busca los registros de corte vigentes cuya carpeta contiene la de la sesión, avisa el más nuevo (la historia, el

@@ -393,7 +393,7 @@ test('T24 GanchoNuevo_ConSusRegistros @story-7.57 @ac-25', () => {
   const json = (r) => JSON.parse(fs.readFileSync(path.join(RAIZ, r), 'utf8'));
   const lista = json('scripts/setup/hooks-list.json');
   const todos = JSON.stringify(lista);
-  assert.match(todos, /"event":"SessionStart","matcher":"startup\|clear","spec":"@tcg:pipeline-cut-notice\.js"/);
+  assert.match(todos, /"event":"SessionStart","matcher":"startup\|resume\|clear","spec":"@tcg:pipeline-cut-notice\.js"/);
   assert.match(JSON.stringify(json('scripts/setup/install-effects.json')), /SessionStart:@tcg:pipeline-cut-notice\.js/);
   assert.match(JSON.stringify(json('scripts/tests/fixtures/harness-managed-pieces.json')), /SessionStart:@tcg:pipeline-cut-notice\.js/);
   assert.ok(fs.existsSync(path.join(RAIZ, 'scripts', 'controls-bench', 'cases', 'hooks', 'pipeline-cut-notice.json')), 'el caso del banco');

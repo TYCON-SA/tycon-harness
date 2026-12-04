@@ -5,7 +5,7 @@
       "hook": "pipeline-cut-notice.js (el aviso a la sesión nueva después de un corte)",
       "script": "${TCG}/scripts/hooks/pipeline-cut-notice.js",
       "event": "SessionStart",
-      "matcher": "startup|clear",
+      "matcher": "startup|resume|clear",
       "cases": [
         {
           "id": "sesion-nueva-tras-el-corte-recibe-el-aviso",
