@@ -38,7 +38,13 @@ const URL_OPENAI = 'https://api.openai.com/v1/chat/completions';
 const URL_OLLAMA_CLOUD = 'https://ollama.com/api/chat';
 const OLLAMA_LOCAL = 'http://localhost:11434';
 const TIEMPO_MS = 180000;
-const FALLOS = Object.freeze(['http_401', 'http_403', 'http_429', 'http_5xx', 'http_otro', 'tiempo', 'red', 'respuesta_ilegible', 'cortada', 'sin_llave', 'sin_tope', 'cli_fallo', 'combinacion_no_soportada']);
+const FALLOS = Object.freeze(['http_401', 'http_403', 'http_429', 'http_5xx', 'http_otro', 'tiempo', 'red', 'respuesta_ilegible', 'cortada', 'sin_llave', 'sin_tope', 'cli_fallo', 'combinacion_no_soportada', 'interno']);
+// lo que puede mejorar con otro intento (el proveedor saturado o la red), y lo que no gastó: nunca un 401, un tope ni la CLI
+const REINTENTABLES = new Set(['http_429', 'http_5xx', 'red']);
+const INTENTOS = 3;
+// la espera antes del segundo intento; la del tercero es el triple. Las pruebas la ponen en 0
+const esperaBase = () => { const n = Number(process.env.TYCON_NIGHTLY_RETRY_WAIT_MS); return Number.isFinite(n) && n >= 0 ? n : 1000; };
+const esperarDeFabrica = (ms) => new Promise((ok) => setTimeout(ok, ms));
 // lo que la CLI necesita para arrancar y salir a la red; se compara sin distinguir mayúsculas (en Windows llega `Path`)
 const AMBIENTE_CLI = new Set(['path', 'home', 'userprofile', 'appdata', 'localappdata', 'systemroot', 'comspec', 'pathext', 'temp', 'tmp', 'tmpdir', 'lang', 'https_proxy', 'http_proxy', 'no_proxy', 'node_extra_ca_certs']);
 
@@ -108,6 +114,8 @@ async function anthropicApi({ model, llave, prompt, maxTokens, temperature, fetc
   if (!c || !Array.isArray(c.content)) return fallo('respuesta_ilegible');
   if (c.stop_reason === 'max_tokens') return fallo('cortada');
   const texto = c.content.filter((b) => b && b.type === 'text' && typeof b.text === 'string').map((b) => b.text).join('').trim();
+  // sin texto no es una respuesta: no se confunde con «el modelo no propuso nada»
+  if (!texto) return fallo('respuesta_ilegible');
   return { ok: true, texto, tokens: tokensDe(c.usage && c.usage.input_tokens, c.usage && c.usage.output_tokens) };
 }
 
@@ -120,7 +128,7 @@ async function openaiApi({ model, llave, prompt, json, maxTokens, fetchImpl, tim
   const elegida = r.cuerpo && Array.isArray(r.cuerpo.choices) ? r.cuerpo.choices[0] : null;
   const texto = elegida && elegida.message && typeof elegida.message.content === 'string' ? elegida.message.content.trim() : null;
   if (elegida && elegida.finish_reason === 'length') return fallo('cortada');
-  if (texto === null) return fallo('respuesta_ilegible');
+  if (!texto) return fallo('respuesta_ilegible');
   const u = r.cuerpo.usage || {};
   return { ok: true, texto, tokens: tokensDe(u.prompt_tokens, u.completion_tokens) };
 }
@@ -134,9 +142,9 @@ async function ollama({ url, model, llave, prompt, json, maxTokens, temperature,
   if (r.fallo) return fallo(r.fallo);
   const c = r.cuerpo;
   const texto = c && c.message && typeof c.message.content === 'string' ? c.message.content.trim() : null;
-  if (texto === null) return fallo('respuesta_ilegible');
   // Ollama corta por largo (el contexto o num_predict del servidor): como el tope en Anthropic y OpenAI
-  if (c.done_reason === 'length') return fallo('cortada');
+  if (texto !== null && c.done_reason === 'length') return fallo('cortada');
+  if (!texto) return fallo('respuesta_ilegible');
   return { ok: true, texto, tokens: tokensDe(c.prompt_eval_count, c.eval_count) };
 }
 
@@ -174,9 +182,13 @@ function anthropicSuscripcion({ model, llave, prompt, env, timeoutMs, spawn, pla
  * Llama al modelo de la elección. opts: choice (`{ access, provider, model, url? }`) · secretEnv (el nombre de la
  * variable de la llave; null con local) · env (de donde se lee la llave, y el ambiente que filtra la CLI) · prompt ·
  * json · maxTokens · temperature · timeoutMs · fetchImpl · spawnSync y platform (para las pruebas: cómo se lanza la CLI
- * y en qué sistema).
+ * y en qué sistema) · esperar (para las pruebas: cómo se espera entre intentos).
+ *
+ * Por HTTP, un 429, un 5xx o un error de red se reintentan hasta `INTENTOS` veces, con espera creciente y sin pasarse
+ * del corte (`timeoutMs` es el de la llamada entera, con sus esperas): una noche no se pierde por un tropiezo del
+ * proveedor. La CLI no se reintenta. Una falla del propio programa es `interno`, no `red`.
  */
-async function call({ choice, secretEnv = null, env = process.env, prompt, json = false, maxTokens, temperature, timeoutMs = TIEMPO_MS, fetchImpl = globalThis.fetch, spawnSync: spawn = spawnSyncDeFabrica, platform = process.platform } = {}) {
+async function call({ choice, secretEnv = null, env = process.env, prompt, json = false, maxTokens, temperature, timeoutMs = TIEMPO_MS, fetchImpl = globalThis.fetch, spawnSync: spawn = spawnSyncDeFabrica, platform = process.platform, esperar = esperarDeFabrica } = {}) {
   try {
     const via = viaDe(choice);
     if (!via) return fallo('combinacion_no_soportada');
@@ -187,12 +199,30 @@ async function call({ choice, secretEnv = null, env = process.env, prompt, json 
     if (via !== 'cli' && !(Number.isInteger(maxTokens) && maxTokens > 0)) return fallo('sin_tope');
     const comun = { model: choice.model, llave, prompt: String(prompt == null ? '' : prompt), json, maxTokens, temperature, fetchImpl, timeoutMs };
     if (via === 'cli') return anthropicSuscripcion({ ...comun, env, spawn, platform });
-    if (choice.provider === 'anthropic') return await anthropicApi(comun);
-    if (choice.provider === 'openai') return await openaiApi(comun);
-    if (local) return await ollama({ ...comun, url: `${String(choice.url || OLLAMA_LOCAL).replace(/\/+$/, '')}/api/chat` });
-    return await ollama({ ...comun, model: nombreOllama(choice.model), url: URL_OLLAMA_CLOUD });
-  } catch (_) {
-    return fallo('red');
+    let pedir;
+    if (choice.provider === 'anthropic') pedir = anthropicApi;
+    else if (choice.provider === 'openai') pedir = openaiApi;
+    else if (local) { const url = `${String(choice.url || OLLAMA_LOCAL).replace(/\/+$/, '')}/api/chat`; pedir = (o) => ollama({ ...o, url }); }
+    else { const model = nombreOllama(choice.model); pedir = (o) => ollama({ ...o, model, url: URL_OLLAMA_CLOUD }); }
+    const inicio = Date.now();
+    let r = null;
+    for (let intento = 1; intento <= INTENTOS; intento++) {
+      const queda = timeoutMs - (Date.now() - inicio);
+      r = await pedir({ ...comun, timeoutMs: queda });
+      if (r.ok || !REINTENTABLES.has(r.fallo) || intento === INTENTOS) break;
+      const espera = esperaBase() * (intento === 1 ? 1 : 3);
+      // la espera y un intento razonable tienen que entrar en lo que queda del corte; si no, vuelve este fallo
+      if (Date.now() - inicio + espera + Math.min(1000, timeoutMs / 10) >= timeoutMs) break;
+      if (espera > 0) await esperar(espera);
+    }
+    return r;
+  } catch (e) {
+    // una excepción acá es del propio programa (un módulo que no carga, una elección rota): la red ya la mira postear.
+    // Deja rastro del tipo y el código, nunca del mensaje: podría traer la llave
+    const tipo = /^[A-Za-z_]+$/.test(String(e && e.name)) ? e.name : 'excepción';
+    const codigo = /^[A-Z0-9_]+$/.test(String(e && e.code)) ? ` ${e.code}` : '';
+    try { process.stderr.write(`nightly-call: falla interna (${tipo}${codigo})\n`); } catch (_) { /* sin salida de errores */ }
+    return fallo('interno');
   }
 }
 

@@ -3,6 +3,8 @@
 // siempre de juguete: ninguna prueba sale a la red.
 // stable-data: toda fecha entra por argumento.
 
+// la llamada única reintenta un 429, un 5xx o la red con espera: acá sin esperar
+process.env.TYCON_NIGHTLY_RETRY_WAIT_MS = '0';
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');

@@ -1258,3 +1258,18 @@ test('T52 Nightly_WordsInTeamLanguage — la noche pide la redacción en el idio
   assert.match(await pedido({ response: { language: 'auto' } }), /in Spanish/, 'con «auto», castellano');
   assert.match(await pedido({ response: { language: 'en' } }), /Write trigger, action and reasoning in English/);
 });
+
+test('R11 Nightly_SaveChildGetsNoModelKeys @story-4.15 — el proceso que guarda no recibe las llaves del modelo', () => {
+  const env = { PATH: '/usr/bin', HOME: '/h', NIGHTLY_MODEL_KEY: 'k1', ANTHROPIC_API_KEY: 'k2', OLLAMA_API_KEY: 'k3', OPS_TOKEN: 'el-del-repo', SYSTEM_ACCESSTOKEN: 'el-de-azure' };
+  const hijo = N.ambienteDelQueGuarda(env);
+  for (const k of ['NIGHTLY_MODEL_KEY', 'ANTHROPIC_API_KEY', 'OLLAMA_API_KEY']) assert.ok(!(k in hijo), `${k} no llega al que guarda`);
+  // lo que el que guarda sí usa (empujar al repo de operaciones) llega igual
+  for (const k of ['PATH', 'HOME', 'OPS_TOKEN', 'SYSTEM_ACCESSTOKEN']) assert.strictEqual(hijo[k], env[k], k);
+  // los dos lanzamientos del que guarda usan ese ambiente
+  const fuente = fs.readFileSync(path.join(RAIZ, 'scripts', 'instincts', 'instinct-nightly.js'), 'utf8');
+  const lanzamientos = fuente.split('\n').filter((l) => /push-nightly-data\.js/.test(l) && /spawnSync\(/.test(l));
+  assert.strictEqual(lanzamientos.length, 2);
+  const cuerpos = fuente.match(/function (guardarConPush|sincronizarConPush)\([^]*?\n}\n/g) || [];
+  assert.strictEqual(cuerpos.length, 2);
+  for (const c of cuerpos) assert.match(c, /env: ambienteDelQueGuarda\(process\.env\)/, c.split('\n')[0]);
+});

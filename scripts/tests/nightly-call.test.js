@@ -10,10 +10,13 @@
  *   · Que la CLI de la suscripción reciba sólo un ambiente de lista blanca, sin las otras llaves de la máquina.
  *   · Que un fallo sea un código de la lista cerrada, nunca el texto del proveedor.
  *
- * Sin red ni procesos: `fetch` y `spawnSync` de prueba.
+ * Sin red ni procesos: `fetch` y `spawnSync` de prueba. Los reintentos esperan 0 ms (`TYCON_NIGHTLY_RETRY_WAIT_MS`), salvo
+ * la prueba que mide las esperas, que las anota sin esperar.
  *
  * Uso: node --test scripts/tests/nightly-call.test.js
  */
+
+process.env.TYCON_NIGHTLY_RETRY_WAIT_MS = '0';
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -298,4 +301,81 @@ test('R5 NightlyCall_CutOrEmptyIsNotOk @story-4.15 @ac-5 — regresión de los r
     const r = await NC.call({ choice: anthropicSub, secretEnv: VAR, env: ENV, prompt: 'p', fetchImpl: sinLlamar, spawnSync: () => ({ status: 0, stdout }), platform: 'linux' });
     assert.deepStrictEqual(r, { ok: false, fallo: 'respuesta_ilegible' }, JSON.stringify(stdout));
   }
+});
+
+test('R8 NightlyCall_EmptyTextIsIllegible @story-4.15 @ac-1 @ac-4 @ac-18 — un 200 sin texto no es una respuesta, en ninguna combinación', async () => {
+  const casos = [
+    [anthropicApi, { content: [] }],
+    [anthropicApi, { content: [{ type: 'tool_use' }] }],
+    [anthropicApi, { content: [{ type: 'text', text: '  \n' }] }],
+    [openaiApi, { choices: [{ message: { content: '' }, finish_reason: 'stop' }] }],
+    [ollamaCloud, { message: { content: '   ' } }],
+    [ollamaLocal, { message: { content: '' } }],
+  ];
+  for (const [choice, cuerpo] of casos) {
+    const r = await NC.call({ choice, secretEnv: choice.access === 'local' ? null : VAR, env: ENV, prompt: 'p', maxTokens: 10, fetchImpl: anota(cuerpo).fn });
+    assert.deepStrictEqual(r, { ok: false, fallo: 'respuesta_ilegible' }, `${choice.access}/${choice.provider} ${JSON.stringify(cuerpo)}`);
+  }
+});
+
+test('R9 NightlyCall_InternalErrorIsNotNetwork @story-4.15 @ac-5 — una falla del propio programa no se lee como red', async () => {
+  assert.ok(NC.FALLOS.includes('interno'));
+  const roto = { access: 'api_key', provider: 'ollama', get model() { throw new Error('se rompió adentro'); } };
+  const escrito = [];
+  const original = process.stderr.write;
+  process.stderr.write = (s) => { escrito.push(String(s)); return true; };
+  let r;
+  try { r = await NC.call({ choice: roto, secretEnv: VAR, env: ENV, prompt: 'p', maxTokens: 10, fetchImpl: sinLlamar }); } finally { process.stderr.write = original; }
+  assert.deepStrictEqual(r, { ok: false, fallo: 'interno' });
+  // deja rastro de la causa (el tipo de la excepción), nunca su mensaje: podría traer la llave
+  const rastro = escrito.join('');
+  assert.match(rastro, /nightly-call: falla interna \(Error\)/);
+  assert.ok(!rastro.includes('se rompió adentro') && !rastro.includes(LLAVE), rastro);
+  // un fetch que tira sigue siendo red
+  const red = await NC.call({ choice: ollamaCloud, secretEnv: VAR, env: ENV, prompt: 'p', maxTokens: 10, fetchImpl: async () => { throw new Error('ECONNRESET'); } });
+  assert.deepStrictEqual(red, { ok: false, fallo: 'red' });
+});
+
+test('R10 NightlyCall_RetriesWithGrowingWait @story-4.15 @ac-5 — 429, 5xx y red se reintentan, con espera creciente y dentro del corte', async () => {
+  const secuencia = (estados) => {
+    const pedidos = [];
+    const fn = async () => { const s = estados[Math.min(pedidos.length, estados.length - 1)]; pedidos.push(s); if (s === 'red') throw new Error('ECONNRESET'); return respuesta(s, s === 200 ? { content: [{ type: 'text', text: 'ok' }] } : {}); };
+    return { fn, pedidos };
+  };
+  const conBase = async (base, fn) => { const antes = process.env.TYCON_NIGHTLY_RETRY_WAIT_MS; process.env.TYCON_NIGHTLY_RETRY_WAIT_MS = base; try { return await fn(); } finally { process.env.TYCON_NIGHTLY_RETRY_WAIT_MS = antes; } };
+  const llamar = (fetchImpl, extra = {}) => NC.call({ choice: anthropicApi, secretEnv: VAR, env: ENV, prompt: 'p', maxTokens: 10, fetchImpl, ...extra });
+
+  // dos caídas y después bien: tres intentos, con esperas que crecen
+  await conBase('1000', async () => {
+    const s = secuencia([503, 429, 200]);
+    const esperas = [];
+    const r = await llamar(s.fn, { esperar: async (ms) => { esperas.push(ms); } });
+    assert.strictEqual(r.ok, true);
+    assert.strictEqual(s.pedidos.length, 3);
+    assert.strictEqual(esperas.length, 2);
+    assert.ok(esperas[1] > esperas[0] && esperas[0] >= 1000, JSON.stringify(esperas));
+  });
+  // a lo sumo tres intentos: el fallo que vuelve es el del último
+  for (const [estados, fallo] of [[[503], 'http_5xx'], [[429], 'http_429'], [['red'], 'red']]) {
+    const s = secuencia(estados);
+    assert.deepStrictEqual(await llamar(s.fn), { ok: false, fallo }, fallo);
+    assert.strictEqual(s.pedidos.length, 3, `${fallo}: tres intentos`);
+  }
+  // lo que no mejora reintentando no se reintenta
+  for (const [estados, fallo] of [[[401], 'http_401'], [[403], 'http_403'], [[418], 'http_otro']]) {
+    const s = secuencia(estados);
+    assert.deepStrictEqual(await llamar(s.fn), { ok: false, fallo });
+    assert.strictEqual(s.pedidos.length, 1, `${fallo}: un solo intento`);
+  }
+  // dentro del corte: si la espera no entra en lo que queda, no se reintenta
+  await conBase('1000', async () => {
+    const s = secuencia([503, 200]);
+    const r = await llamar(s.fn, { timeoutMs: 500, esperar: async () => { throw new Error('no tenía que esperar'); } });
+    assert.deepStrictEqual(r, { ok: false, fallo: 'http_5xx' });
+    assert.strictEqual(s.pedidos.length, 1);
+  });
+  // la CLI no se reintenta: un cli_fallo no dice si gastó
+  let lanzados = 0;
+  await NC.call({ choice: anthropicSub, secretEnv: VAR, env: ENV, prompt: 'p', platform: 'linux', spawnSync: () => { lanzados += 1; return { status: 1, stdout: '' }; } });
+  assert.strictEqual(lanzados, 1);
 });

@@ -455,14 +455,21 @@ function informeVacio(fecha) {
     modelo: null, revision: null, tokens: null };
 }
 
+/** El ambiente del proceso que guarda: el de la noche sin las llaves del modelo, que guardar no usa. */
+function ambienteDelQueGuarda(env) {
+  const { NIGHTLY_SECRETS, NIGHTLY_MODEL_KEY } = require(path.join(ROOT, 'scripts', 'lib', 'nightly-model.js'));
+  const llaves = new Set([NIGHTLY_MODEL_KEY, ...Object.values(NIGHTLY_SECRETS)]);
+  return Object.fromEntries(Object.entries(env || {}).filter(([k]) => !llaves.has(k)));
+}
+
 function guardarConPush({ ops, rutas, mensaje, today }) {
   const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'ci', 'push-nightly-data.js'), 'save', '--repo', ops, '--message', mensaje,
-    '--today', today, '--require-daily', `${INFORMES}/instintos-{day}.json`, '--', ...rutas], { windowsHide: true, cwd: ops, stdio: ['ignore', 'inherit', 'inherit'] });
+    '--today', today, '--require-daily', `${INFORMES}/instintos-{day}.json`, '--', ...rutas], { windowsHide: true, cwd: ops, stdio: ['ignore', 'inherit', 'inherit'], env: ambienteDelQueGuarda(process.env) });
   return { ok: r.status === 0 };
 }
 
 function sincronizarConPush({ ops, rutas }) {
-  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'ci', 'push-nightly-data.js'), 'sync', '--repo', ops, '--', ...rutas], { windowsHide: true, cwd: ops, stdio: ['ignore', 'inherit', 'inherit'] });
+  const r = spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'ci', 'push-nightly-data.js'), 'sync', '--repo', ops, '--', ...rutas], { windowsHide: true, cwd: ops, stdio: ['ignore', 'inherit', 'inherit'], env: ambienteDelQueGuarda(process.env) });
   return { ok: r.status === 0 };
 }
 
@@ -725,7 +732,7 @@ function parseArgs(argv) {
   return a;
 }
 
-module.exports = { correrNoche, findTeamCandidates, TOPE_DE_UNA_PERSONA, MIN_VECES, huella, leerEspejo, archivoDecidido, motivoDeRuido, MOTIVOS, RUTAS, PROPUESTAS, RECOMENDACIONES, MIN_CONFIANZA };
+module.exports = { correrNoche, ambienteDelQueGuarda, findTeamCandidates, TOPE_DE_UNA_PERSONA, MIN_VECES, huella, leerEspejo, archivoDecidido, motivoDeRuido, MOTIVOS, RUTAS, PROPUESTAS, RECOMENDACIONES, MIN_CONFIANZA };
 
 if (require.main === module) {
   const a = parseArgs(process.argv.slice(2));
