@@ -2631,23 +2631,27 @@ function comoSeFirmaEnLaTerminal(firma, archivo, sesion, { casa } = {}) {
 }
 
 /**
- * Las dos formas, cada una dicha para quién es: `{ ventana, terminal, renglones }`. Los carteles imprimen `renglones`
- * (con la sangría que quieran), así ninguno escribe el comando a mano.
+ * Las formas de firmar, cada una dicha para quién es: `{ ventana, terminal, renglonTerminal, renglones }`. Los carteles
+ * imprimen `renglones` (con la sangría que quieran), así ninguno escribe el comando a mano. La forma de la terminal no
+ * va en `renglones` (T-453): el agente se la pasaba al dueño, cuando la firma tiene su ventana o su cuadro. Va sólo en
+ * Windows, donde el click no siempre se puede comprobar; `renglonTerminal` la trae siempre, para quien la necesite.
  */
-function formasDeFirmar(firma, archivo, sesion, { casa } = {}) {
+function formasDeFirmar(firma, archivo, sesion, { casa, plataforma = process.platform } = {}) {
   const ventana = comoSeFirma(firma, archivo, { casa });
   const terminal = comoSeFirmaEnLaTerminal(firma, archivo, sesion, { casa });
   const sinCita = sinFormaDeTerminal(archivo, { casa });
   // la que la coordinadora pide para esta sesión sin delegarla: el dueño la aprueba en la pestaña de ella
   const desdeLaCoordinadora = PARA_OTRA_SESION_SIN_DELEGAR.includes(`escape:${firma}`) && SESION.test(String(sesion || '')) && sesion !== SIN_SESION
     ? `${ventana} --for-session ${sesion}` : null;
+  const renglonTerminal = terminal ? `o en tu terminal: ${terminal}` : `o en tu terminal: ${sinCita || SIN_SESION_TERMINAL}`;
   return {
     ventana,
     terminal,
+    renglonTerminal,
     desdeLaCoordinadora,
     renglones: [
-      `en la ventana de permiso (la corre el agente y vos decís que sí): ${ventana}`,
-      terminal ? `o en tu terminal: ${terminal}` : `o en tu terminal: ${sinCita || SIN_SESION_TERMINAL}`,
+      `en la ventana de permiso (la corre el agente y vos decís que sí), o, donde la ventana no llega, con tu click en el cuadro: ${ventana}`,
+      ...(plataforma === 'win32' ? [renglonTerminal] : []),
       ...(desdeLaCoordinadora ? [`o desde la pestaña de la coordinadora, que la pide para esta sesión y vos la aprobás ahí (nunca por delegación): ${desdeLaCoordinadora}`] : []),
     ],
   };
@@ -2909,7 +2913,7 @@ if (require.main === module) {
     if (!firma) { process.stderr.write('uso: owner-window.js sign-forms --signature <firma> [--file <archivo>] [--session <sesión>]\n'); process.exit(2); }
     const f = formasDeFirmar(firma, val('--file'), val('--session'));
     lineas({ window: f.ventana, terminal: f.terminal, terminal_missing: f.terminal ? undefined : SIN_SESION_TERMINAL,
-      line_window: f.renglones[0], line_terminal: f.renglones[1] });
+      line_window: f.renglones[0], line_terminal: f.renglonTerminal });
     process.exit(0);
   }
   if (sub === 'sweep') {

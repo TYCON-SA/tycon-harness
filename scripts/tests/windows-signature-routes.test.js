@@ -216,7 +216,7 @@ test('T8b Renglon_YaAbierto_RecibeLaMarca @story-8.319 @ac-3 — del pase advers
 test('T9b SignFile_RutaDeRed_SinFormaDeTerminal @story-8.319 @ac-6 — del pase adversarial', () => {
   const r = ow.formasDeFirmar('ALLOW_DOD_EVIDENCE_WRITE', '\\\\servidor\\carpeta\\a.md', 'ses-a', { casa: '/Users/x' });
   assert.strictEqual(r.terminal, null, 'dos barras invertidas: bash las lee como una');
-  assert.match(r.renglones[1], /dos barras invertidas/);
+  assert.match(r.renglonTerminal, /dos barras invertidas/);
 });
 
 test('T4b OwnerNext_AdhocEnJson_LaTerminalVaPorBanderas @story-8.319 @ac-3 — del pase adversarial', () => {
@@ -245,7 +245,7 @@ test('T9 SignFile_FormaDeLaTerminal_SePega @story-8.319 @ac-6', () => {
   for (const [archivo, home] of [['/repo/a$b.md', casa], ['/repo/a%b%.md', casa], ['/repo/a.md', 'C:\\Users\\x%y'], ['/repo/a.md', '/Users/$x']]) {
     const r = ow.formasDeFirmar('ALLOW_DOD_EVIDENCE_WRITE', archivo, 'ses-a', { casa: home });
     assert.strictEqual(r.terminal, null, `${archivo} / ${home}`);
-    assert.match(r.renglones[1], /forma de la terminal no se puede/, `sin forma de la terminal: ${r.renglones[1]}`);
+    assert.match(r.renglonTerminal, /forma de la terminal no se puede/, `sin forma de la terminal: ${r.renglonTerminal}`);
   }
   // signatureCommand no cita una carpeta con %
   const { signatureCommand } = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'home-command.js'));

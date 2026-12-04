@@ -124,3 +124,18 @@ test('T5 Aviso_UnaSesionLeMandaUnComandoALaCoordinadora @T-453', () => {
   // un mensaje de la persona que nombra un comando no es un reenvío
   assert.strictEqual(TO.aviso({ transcript: null, prompt: `¿qué hace ${MARKER} resume-autonomy --terminal?` }), null);
 });
+
+// 🔴 Falla con (tanda 4): el cartel de una firma sobre un archivo le da a la sesión la forma de la terminal, y la sesión
+//    se la pasa al dueño. Va sólo en Windows, donde el click no siempre se puede comprobar
+test('T6 FormasDeFirmar_SinTerminal_FueraDeWindows @T-453', () => {
+  for (const firma of ['ALLOW_DOD_EVIDENCE_WRITE', 'dod_runtime_exempt', 'story-skill-bypass']) {
+    for (const sesion of ['ses-a', null]) {
+      const f = ow.formasDeFirmar(firma, '/r/specs/story-9.99.md', sesion, { plataforma: 'darwin' });
+      assert.doesNotMatch(f.renglones.join('\n'), /terminal/i, `${firma} ${sesion}: ${f.renglones.join(' | ')}`);
+      assert.match(f.renglones[0], /cuadro/, 'dice el cuadro');
+      assert.match(f.renglonTerminal, /terminal/, 'la forma de la terminal queda aparte, para quien la necesite');
+      const win = ow.formasDeFirmar(firma, '/r/specs/story-9.99.md', sesion, { plataforma: 'win32' });
+      assert.ok(win.renglones.includes(win.renglonTerminal), `${firma} ${sesion}: en Windows va la terminal`);
+    }
+  }
+});

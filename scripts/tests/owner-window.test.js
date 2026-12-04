@@ -4827,12 +4827,13 @@ test('Exencion_NuncaPorDelegacion', (t) => {
 test('Exencion_ElCartelDiceComoPedirlaALaCoordinadora', () => {
   const f = ow.formasDeFirmar('dod_runtime_exempt', '/r/specs/story-9.99.md', 'ses-a');
   assert.strictEqual(f.desdeLaCoordinadora, `${ow.comoSeFirma('dod_runtime_exempt', '/r/specs/story-9.99.md')} --for-session ses-a`);
-  assert.strictEqual(f.renglones.length, 3);
-  assert.match(f.renglones[2], /pestaña de la coordinadora.*nunca por delegación/);
+  // la ventana o el cuadro, y la pestaña de la coordinadora; la terminal no va en el cartel fuera de Windows (T-453)
+  assert.strictEqual(f.renglones.length, process.platform === 'win32' ? 3 : 2);
+  assert.match(f.renglones[f.renglones.length - 1], /pestaña de la coordinadora.*nunca por delegación/);
   // la otra sólo del dueño sobre un archivo, también; una de trámite (la pide la coordinadora por delegación), o sin
   // sesión, no lo dice
-  assert.strictEqual(ow.formasDeFirmar('story-skill-bypass', '/r/x.md', 'ses-a').renglones.length, 3);
-  assert.strictEqual(ow.formasDeFirmar('cambiar-el-estado', '/r/x.md', 'ses-a').renglones.length, 2);
+  assert.strictEqual(ow.formasDeFirmar('story-skill-bypass', '/r/x.md', 'ses-a', { plataforma: 'darwin' }).renglones.length, 2);
+  assert.strictEqual(ow.formasDeFirmar('cambiar-el-estado', '/r/x.md', 'ses-a', { plataforma: 'darwin' }).renglones.length, 1);
   assert.strictEqual(ow.formasDeFirmar('dod_runtime_exempt', '/r/x.md', null).desdeLaCoordinadora, null);
 });
 

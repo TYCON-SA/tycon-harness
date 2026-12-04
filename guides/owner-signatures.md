@@ -218,7 +218,8 @@ firmar, y en la columna tu situación:
   pedido no entró a tu lista de firmas, el cuadro se muestra en su pestaña: lo contestás ahí o por control remoto, y la
   coordinadora se entera de qué se decide. La terminal sigue en el mensaje sólo donde el click no se puede comprobar: la
   emergencia, Codex, la consola PowerShell de Windows, una sesión sin pantalla (`-p`) o sin la herramienta en el árbol
-  de procesos. Si igual una coordinadora te pasa un comando de firma por terminal, o una sesión se lo manda a ella, el
+  de procesos. El cartel de una firma sobre un archivo (la evidencia, una exención, la prueba de un control) también
+  dice sólo la ventana o el cuadro, y la pestaña de la coordinadora; la forma de la terminal va en él sólo en Windows. Si igual una coordinadora te pasa un comando de firma por terminal, o una sesión se lo manda a ella, el
   aviso de su turno siguiente lo dice (`scripts/lib/terminal-offer.js`).
 - **Con una coordinadora confirmada y viva, todo te llega por ella.** Lo que pide cualquier otra sesión, de fondo o en
   una pestaña común, va a su lista: una firma no abre la ventana de permiso en la pestaña de la sesión, y una pregunta
