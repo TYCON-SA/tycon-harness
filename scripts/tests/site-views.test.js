@@ -80,7 +80,7 @@ test('T28 Inicio_Mantenedor_LeeNoMide', () => {
   assert.strictEqual(fila(filas, 'maquinas_sin_confirmar').valor, 1);
   const retro = fila(filas, 'retrospectivas');
   assert.strictEqual(retro.estado, 'no_medido');
-  assert.match(retro.motivo, /sólo existen en la máquina de quien mergeó/);
+  assert.match(retro.motivo, /el barrido de la noche no dejó la lista completa de hoy/);
   // sin la foto de ayer, el rojo de esta noche no se puede decir
   const sinAyer = filasDe(modeloCompleto({ suites: leida({ rojas: ['a.test.js'], sin_medir: 0, total: 300, ayer: null }) }));
   assert.strictEqual(fila(sinAyer, 'suites_rojas_nuevas').estado, 'no_medido');
