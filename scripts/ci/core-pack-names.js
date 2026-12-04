@@ -37,6 +37,11 @@ function git(repo, args) {
   return r;
 }
 
+/** ¿Está en el índice? */
+function inIndex(repo, rel) {
+  return git(repo, ['ls-files', '--error-unmatch', '--', rel]).status === 0;
+}
+
 function indexed(repo, rel) {
   const r = git(repo, ['show', `:${rel}`]);
   if (r.status !== 0) throw new LookError(`${rel} está en el índice y no se puede leer (git show salió con ${r.status})`);
@@ -109,6 +114,11 @@ function compare(counts, ceilings) {
 }
 
 function check(repo) {
+  // un árbol que no trae el control ni sus reglas (el repo de un producto, el laboratorio de otra prueba) no tiene núcleo
+  // que contar; uno que trae el control y no sus reglas sí frena: borrar las reglas no lo apaga
+  if (!inIndex(repo, RULES) && !inIndex(repo, SELF)) {
+    return { counts: {}, problems: [], notices: [], skipped: 'el árbol no trae el control ni sus reglas: nada que contar' };
+  }
   const rules = rulesOf(repo);
   const counts = measure(repo, rules);
   return { counts, ...compare(counts, rules.ceilings) };
@@ -125,6 +135,7 @@ function main(argv) {
     }
     const r = check(repo);
     if (argv.includes('--json')) console.log(JSON.stringify(r, null, 2));
+    if (r.skipped) { console.log(`✅ core-pack-names: ${r.skipped}`); return 0; }
     for (const n of r.notices) console.log(`ℹ core-pack-names: ${n}`);
     if (r.problems.length) {
       for (const p of r.problems) console.error(`❌ core-pack-names: ${p}`);

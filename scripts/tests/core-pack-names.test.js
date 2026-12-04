@@ -80,6 +80,23 @@ test('T4 Reglas_MalEscritas_NoPudeMirar @T-410', () => {
   } finally { fs.rmSync(repo, { recursive: true, force: true }); }
 });
 
+test('T6 OtroArbol_NadaQueContar @T-410 — un repo sin el control ni sus reglas (el de un producto, el laboratorio de otra prueba) pasa; uno con el control y sin las reglas, no', () => {
+  const ajeno = fs.mkdtempSync(path.join(os.tmpdir(), 'core-pack-names-ajeno-'));
+  try {
+    spawnSync('git', ['-C', ajeno, 'init', '-q', '-b', 'main']);
+    fs.writeFileSync(path.join(ajeno, 'x.md'), 'el caso Ceibo\n');
+    spawnSync('git', ['-C', ajeno, 'add', '-A']);
+    const r = spawnSync(process.execPath, [SCRIPT, '--repo', ajeno], { encoding: 'utf8' });
+    assert.strictEqual(r.status, 0, r.stdout + r.stderr);
+    assert.match(r.stdout, /no trae el control/);
+  } finally { fs.rmSync(ajeno, { recursive: true, force: true }); }
+  const sinReglas = lab({});
+  try {
+    spawnSync('git', ['-C', sinReglas, 'rm', '-q', '--cached', 'scripts/ci/core-pack-names.json']);
+    assert.strictEqual(run(sinReglas).status, 2, 'borrar las reglas no apaga el control');
+  } finally { fs.rmSync(sinReglas, { recursive: true, force: true }); }
+});
+
 test('T5 Nucleo_DentroDelTecho @T-410 — el núcleo de este repo está dentro de su techo', () => {
   const r = spawnSync(process.execPath, [SCRIPT, '--repo', ROOT], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
