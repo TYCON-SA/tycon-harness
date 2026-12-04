@@ -243,7 +243,7 @@ const TEXTOS = {
   'inicio.maquinasSinInforme': { es: 'no medido: lo que informan las máquinas no se pudo leer del depósito', en: 'not measured: what the machines report could not be read from the run storage' },
   'inicio.retrospectivas': { es: 'Retrospectivas pendientes', en: 'Pending retrospectives' },
   'inicio.retrosComo': { es: 'Cada una se hace en la máquina de quien mergeó, con node "$HOME/.tycon/harness/scripts/metrics/retro-heartbeat.js" --repo CARPETA --merge SHA (la carpeta del repo y el merge de la lista).', en: 'Each one is done on the machine of the person who merged, with node "$HOME/.tycon/harness/scripts/metrics/retro-heartbeat.js" --repo FOLDER --merge SHA (the repo folder and the merge from the list).' },
-  'inicio.retrospectivasMotivo': { es: 'no medido: la lista de las que faltan sólo existe en la máquina de quien mergeó (las que llegaron se cuentan en Arnés)', en: 'not measured: the list of missing ones only exists on the machine of the person who merged (the ones received are counted under Harness)' },
+  'inicio.retrospectivasMotivo': { es: 'no medido: el barrido de la noche no dejó la lista completa de hoy de las que faltan (las que llegaron se cuentan en Arnés)', en: 'not measured: the nightly sweep did not leave today\'s full list of missing ones (the ones received are counted under Harness)' },
   'inicio.queDecidir': { es: 'Qué decidir hoy', en: 'What to decide today' },
   'inicio.cadaFicha': { es: 'cada ficha lleva a su lista o a donde se decide', en: 'each card leads to its list or to where it is decided' },
   'decidir.pedido': { es: 'pull request #{n}', en: 'pull request #{n}' },
