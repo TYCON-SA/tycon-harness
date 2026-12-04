@@ -3880,11 +3880,12 @@ test('Freno_LoQueNoEntra (T2) — @story-8.153 @ac-2', (t) => {
   const avisada = pedirConLista(casa, `node ${MARKER} approve-save`, { arbol: arbolDelFreno(), evento: { permission_mode: 'bypassPermissions' } });
   assert.strictEqual(avisada.via, 'avisado');
   nada(casa, avisada);
-  // la ventana abierta se contesta en su pestaña
+  // una pestaña que pregunta, con la coordinadora viva: no abre su ventana, queda en la lista (T-463)
   casa = casaDeLista(t);
   const ventana = pedirConLista(casa, MANUAL_T, { arbol: arbolDelFreno() });
-  assert.strictEqual(ventana.decision, 'ask');
-  nada(casa, ventana);
+  assert.strictEqual(ventana.decision, 'deny', ventana.texto);
+  assert.match(ventana.texto, /ya quedó anotado/);
+  assert.strictEqual(renglones(casa).length, 1);
   // sin la forma exacta, `designation-confirm`, un escape, lo irreversible y Codex
   casa = casaDeLista(t);
   nada(casa, pedirConLista(casa, `cd /r && ${MANUAL_T}`));
@@ -4208,18 +4209,19 @@ test('T17 OwnerWindow_PlanApprovalForegroundSession_RowAndSingleClick @story-8.2
   const DELANTE = [...arbolDelFreno(), COORD_VIVA];
   const pide = (casa, o = {}) => pedirConLista(casa, o.cmd || cmd, { arbol: DELANTE, evento: { permission_mode: 'default' }, ...o });
   const casa = casaDeLista(t);
-  // sin click: la ventana de su pestaña, como hoy, y además el renglón; repetir no suma otro
+  // sin click: con la coordinadora viva no abre la ventana de su pestaña (T-463), queda el renglón; repetir no suma otro
   const sin = pide(casa);
-  assert.strictEqual(sin.decision, 'ask', sin.texto);
+  assert.strictEqual(sin.decision, 'deny', sin.texto);
+  assert.match(sin.texto, /ya quedó anotado/);
   assert.deepStrictEqual(renglones(casa).map((f) => f.firma), ['plan-approval']);
-  assert.strictEqual(pide(casa).decision, 'ask');
+  assert.strictEqual(pide(casa).decision, 'deny');
   assert.strictEqual(renglones(casa).length, 1);
   // owner-next se lo da a la coordinadora
   const r = pasada(casa, 'ses-coord', { arbol: DELANTE });
   assert.strictEqual(r.tipo, 'firma', r.texto);
-  // un click en un cuadro propio de la coordinadora, con otra pregunta, no vale: sigue la ventana
+  // un click en un cuadro propio de la coordinadora, con otra pregunta, no vale: sigue negada
   clickEnLaCoordinadora(casa, 'Pregunta propia de la coordinadora: ¿aprobás el plan?');
-  assert.strictEqual(pide(casa, { aprobaciones: aprobacionesDeLaLista(casa) }).decision, 'ask');
+  assert.strictEqual(pide(casa, { aprobaciones: aprobacionesDeLaLista(casa) }).decision, 'deny');
   // el click en el cuadro de la lista: la repetición firma sin abrir la ventana
   clickEnLaCoordinadora(casa, r.pregunta);
   const con = pide(casa, { aprobaciones: aprobacionesDeLaLista(casa) });
@@ -4233,10 +4235,10 @@ test('T17 OwnerWindow_PlanApprovalForegroundSession_RowAndSingleClick @story-8.2
   assert.strictEqual(niega.decision, 'deny', niega.texto);
   assert.match(niega.texto, /el plan no está escrito/);
   assert.strictEqual(renglones(casa2).length, 0);
-  // las demás firmas de una pestaña que pregunta, como hoy: ventana y sin renglón
+  // las demás firmas de una pestaña que pregunta, con la coordinadora viva: también a la lista (T-463)
   const casa3 = casaDeLista(t);
-  assert.strictEqual(pide(casa3, { cmd: MANUAL_T }).decision, 'ask');
-  assert.strictEqual(renglones(casa3).length, 0);
+  assert.strictEqual(pide(casa3, { cmd: MANUAL_T }).decision, 'deny');
+  assert.strictEqual(renglones(casa3).length, 1);
 });
 
 // --- nombrar a la coordinadora con un click --------------------------------------------------------------------------
