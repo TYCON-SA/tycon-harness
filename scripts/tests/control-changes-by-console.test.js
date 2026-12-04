@@ -1044,5 +1044,10 @@ test('Constancias_TarConConstancia_FueraDeTodoRepoPasa_DentroFrena', () => {
     assert.ok(frena(correr(`tar -xf ${respaldo} -C ..`, path.join(padre, 'repoX'))), '-C .. desde adentro del repo, frena');
     // descomprimir afuera y copiar adentro en el mismo comando
     assert.ok(frena(correr(`mkdir -p ${base}/y && tar -xf ${tar} -C ${base}/y && cp -R ${base}/y/. .`, repo)), 'afuera y después cp adentro, en un comando, frena');
+    // la segunda vuelta de Fable: la copia de después dentro de un if, un for, con sudo o con command
+    for (const despues of [`if [ -d ${base}/y ]; then cp -R ${base}/y/. .; fi`, `for d in ${base}/y; do cp -R $d/. .; done`,
+      `sudo cp -R ${base}/y/. .`, `command cp -R ${base}/y/. .`]) {
+      assert.ok(frena(correr(`mkdir -p ${base}/y && tar -xf ${tar} -C ${base}/y && ${despues}`, repo)), despues);
+    }
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });

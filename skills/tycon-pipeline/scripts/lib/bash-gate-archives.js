@@ -11,8 +11,9 @@ const fs = require('fs');
 const path = require('path');
 
 const NOMBRA_CONSTANCIA = /control-changes|exemptions\.jsonl/i;
-// lo que puede llevar adentro, en el mismo comando, lo que se descomprimió afuera
-const COPIA_DESPUES = /^\s*(?:\S*\/)?(?:cp|mv|rsync|ditto|install|ln|tar|bsdtar|cpio|pax|unzip)\s/;
+// lo que puede llevar adentro, en el mismo comando, lo que se descomprimió afuera: donde empieza un comando, también
+// dentro de un `if`/`for` o detrás de `sudo`, `command`, `xargs` (la segunda vuelta de Fable)
+const COPIA_DESPUES = /(?:^|[;&|({]|\b(?:then|do|else|sudo|command|exec|xargs|env|nohup|time))\s*(?:\S*\/)?(?:cp|mv|rsync|ditto|install|ln|tar|bsdtar|cpio|pax|unzip)\s/;
 
 /**
  * ¿Lo listado deja una constancia donde la lee un repo? Cada archivo cae donde dice su ruta (`repoX/.github/…`
