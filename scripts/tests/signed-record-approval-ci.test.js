@@ -668,3 +668,20 @@ test('T29 Porton_SoloLasConstancias: --only-signed-records mira sólo la regla d
   const v = consola(r, 'freno', ['--staged', '--only-signed-records']);
   assert.strictEqual(v.code, 0, v.salida);
 });
+
+test('T30 Modo_DeFabricaEsFreno: la regla frena tal como viene, sin que nada la fije', (t) => {
+  assert.strictEqual(MODO_DE_FABRICA, 'freno');
+  assert.match(fs.readFileSync(LIB, 'utf8'), /^const MODO = 'freno';$/m);
+  // por la consola, sin fijar el modo: una constancia nueva sin cuadro frena
+  const r = repo(t, { [EXENCIONES]: jsonl(exencion(1)) });
+  r.commit({ [EXENCIONES]: jsonl(exencion(1), exencion(2)) });
+  const c = consola(r, null, ['--base', r.base]);
+  assert.strictEqual(c.code, 1, c.salida);
+  assert.match(c.salida, /\[constancia-sin-cuadro\] \.tycon\/exemptions\.jsonl: la línea 2/);
+  assert.doesNotMatch(c.salida, /Hoy avisa/);
+  // las guías ya no dicen que arranca en aviso
+  for (const guia of ['guides/ci-gate.md', 'guides/owner-signatures.md']) {
+    const texto = fs.readFileSync(path.join(RAIZ, guia), 'utf8');
+    assert.doesNotMatch(texto, /Arranca en `aviso`|mientras el modo es `aviso`/, guia);
+  }
+});

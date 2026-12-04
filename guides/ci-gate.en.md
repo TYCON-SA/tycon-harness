@@ -467,8 +467,8 @@ A new line matches a dialog if:
 A line that is not JSON does not match, and the gate says which one it is.
 
 **The mode.** The library's `MODO` constant sets it. In `aviso` (warning), the gate lists each line that does not match
-and lets it pass. In `freno` (block), it is a finding that blocks. An unknown value counts as `freno`. It starts in
-`aviso`, and moves to `freno` with a commit that changes the value and brings its control-change record. No variable or
+and lets it pass. In `freno` (block), it is a finding that blocks. An unknown value counts as `freno`. It is in
+`freno`. Going back to `aviso` is a commit that changes the value and brings its control-change record. No variable or
 option changes it.
 
 **So it blocks neither too much nor too little.**
@@ -510,7 +510,7 @@ Before the commit, the same pre-commit says it on the machine.
 ### What it does not protect
 
 - A `cuadro` built by hand and written through a path the write guard does not see: there is no key that prevents it.
-- What was already in the base, and everything while the mode is `aviso`.
+- What was already in the base.
 - Records by delegation and pending approvals.
 - An invented automatic line in `approvals.jsonl`: it carries no dialog, and it does not replace a manual one.
 - A pull request that gets in with the platform's administrator permission, without going through CI.

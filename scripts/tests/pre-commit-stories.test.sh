@@ -200,7 +200,11 @@ else
   mal "C-07 las exenciones sin constancia no frenaron (exit $RC)"; sed -n '1,8p' "$T/out.txt"
 fi
 mkdir -p "$T/repo/.tycon"
-printf '%s\n' '{"story":"9.9","campo":"dod_runtime_exempt","archivo":"specs/story-9.9-sana.md","via":"prueba"}' '{"story":"9.9","campo":"advisors_exempt","archivo":"specs/story-9.9-sana.md","via":"prueba"}' > "$T/repo/.tycon/exemptions.jsonl"
+# cada constancia con el cuadro del dueño, como la escribe la firma de la exención: la regla del cuadro frena sin él
+node -e 'const s = require(process.argv[1]); const c = require("crypto");
+  const linea = (campo) => JSON.stringify(s.conCuadro({ story: "9.9", campo, archivo: "specs/story-9.9-sana.md", via: "prueba" },
+    s.aprobacionDe({ codigo: 0, via: "click", registro: { aprobacion: c.createHash("sha256").update("prueba-" + campo).digest("hex"), ts: "2026-08-25T12:00:00Z" } }, campo)));
+  process.stdout.write(linea("dod_runtime_exempt") + "\n" + linea("advisors_exempt") + "\n");' "$RAIZ/scripts/lib/signed-record-approval.js" > "$T/repo/.tycon/exemptions.jsonl"
 ( cd "$T/repo" && git add .tycon/exemptions.jsonl )
 RC=$(correr_hook "$T")
 [ "$RC" = "0" ] && ok "C-07 (T25 R3_CiGate_RequiresLib) con las exenciones declaradas y su constancia pasa (exit 0)" || { mal "C-07 (T25 R3_CiGate_RequiresLib) frenó una story con exenciones declaradas y su constancia (exit $RC)"; sed -n '1,8p' "$T/out.txt"; }
