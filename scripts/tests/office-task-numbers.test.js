@@ -1471,3 +1471,82 @@ test('T23 Guia_DiceElNumeroYDrop @story-8.313 @ac-21 — las dos guías nombran 
   for (const t of ['Abiertas', 'in progress', 'waiting', 'not started', 'office.js --json', 'board.js drop']) assert.ok(en.includes(t), `la guía en inglés: ${t}`);
   assert.match(es, /Sin sesión[^\n]*plegadas/, 'dice que Sin sesión no suma las plegadas');
 });
+
+// ── El archivo aparte lleva la base de lo que leyó (tablero único, pedido 1) ────────────────────────────────────────
+
+const exported = (sdir, file) => JSON.parse(fs.readFileSync(file, 'utf8'));
+const scratch = (sdir, name = 'aparte.json') => path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'aparte-')), name);
+
+test('T66 Export_ConBase_SaveLoGuardaYSacaLaBase @tablero-unico — export trae el tablero con la huella de lo leído; save --from lo guarda sin la base', () => {
+  const sdir = stateDir();
+  board.save(sdir, { pendientes: [row('A'), row('B')], meta: { teToca: ['firmar algo'] } }, quiet(NOW));
+  const file = scratch(sdir);
+  const r = cli(sdir, ['export', '--to', file]);
+  assert.strictEqual(r.code, 0, r.out);
+  const raw = exported(sdir, file);
+  assert.deepStrictEqual(raw.pendientes.map((x) => x.id), ['T-1', 'T-2']);
+  assert.match(raw.meta.base, /^[0-9a-f]{64}$/);
+  assert.deepStrictEqual(raw.meta.teToca, ['firmar algo'], 'el resto de meta viaja igual');
+  raw.pendientes.push(row('C'));
+  fs.writeFileSync(file, JSON.stringify(raw, null, 2));
+  const s = cli(sdir, ['save', '--from', file]);
+  assert.strictEqual(s.code, 0, s.out);
+  const saved = JSON.parse(fs.readFileSync(boardFile(sdir), 'utf8'));
+  assert.deepStrictEqual(saved.pendientes.map((x) => x.titulo), ['A', 'B', 'C']);
+  assert.strictEqual(saved.meta.base, undefined, 'la base no queda en el tablero');
+  assert.deepStrictEqual(saved.meta.teToca, ['firmar algo']);
+  // export no pisa un archivo que ya existe
+  const again = cli(sdir, ['export', '--to', file]);
+  assert.strictEqual(again.code, 2, again.out);
+  assert.match(again.out, /ya existe/);
+  // tampoco escribe sobre el tablero mismo
+  assert.strictEqual(cli(sdir, ['export', '--to', boardFile(sdir)]).code, 2);
+  // sin tablero, la base es la de un tablero vacío y save la acepta
+  const nuevo = stateDir();
+  const f2 = scratch(nuevo);
+  assert.strictEqual(cli(nuevo, ['export', '--to', f2]).code, 0);
+  const vacio = exported(nuevo, f2);
+  assert.deepStrictEqual(vacio.pendientes, []);
+  vacio.pendientes.push(row('Primera'));
+  fs.writeFileSync(f2, JSON.stringify(vacio));
+  assert.strictEqual(cli(nuevo, ['save', '--from', f2]).code, 0);
+});
+
+test('T67 SaveFrom_BaseVieja_NoEscribe @tablero-unico — un add entre el export y el save no se pierde: save se niega', () => {
+  const sdir = stateDir();
+  board.save(sdir, { pendientes: [row('A')] }, quiet(NOW));
+  const file = scratch(sdir);
+  assert.strictEqual(cli(sdir, ['export', '--to', file]).code, 0);
+  assert.strictEqual(cli(sdir, ['add', 'titulo=De otra sesión', 'estado=espera', 'grupo=Hoy']).code, 0);
+  const antes = fs.readFileSync(boardFile(sdir), 'utf8');
+  const raw = exported(sdir, file);
+  raw.pendientes.push(row('Mía'));
+  fs.writeFileSync(file, JSON.stringify(raw));
+  const r = cli(sdir, ['save', '--from', file]);
+  assert.strictEqual(r.code, 2, r.out);
+  assert.match(r.out, /cambió desde que lo exportaste/);
+  assert.match(r.out, /board\.js export --to/);
+  assert.strictEqual(fs.readFileSync(boardFile(sdir), 'utf8'), antes, 'el tablero queda como estaba');
+  // --force no salta una base vieja
+  assert.strictEqual(cli(sdir, ['save', '--from', file, '--force']).code, 2);
+  assert.strictEqual(fs.readFileSync(boardFile(sdir), 'utf8'), antes);
+});
+
+test('T68 SaveFrom_SinBase_SoloConForce @tablero-unico — un archivo sin base no se guarda salvo con --force', () => {
+  const sdir = stateDir();
+  board.save(sdir, { pendientes: [row('A')] }, quiet(NOW));
+  const file = scratch(sdir);
+  fs.writeFileSync(file, JSON.stringify({ pendientes: [...readRows(sdir), row('B')] }));
+  const antes = fs.readFileSync(boardFile(sdir), 'utf8');
+  const r = cli(sdir, ['save', '--from', file]);
+  assert.strictEqual(r.code, 2, r.out);
+  assert.match(r.out, /sin la base/);
+  assert.match(r.out, /--force/);
+  assert.strictEqual(fs.readFileSync(boardFile(sdir), 'utf8'), antes);
+  const f = cli(sdir, ['save', '--from', file, '--force']);
+  assert.strictEqual(f.code, 0, f.out);
+  assert.deepStrictEqual(readRows(sdir).map((x) => x.titulo), ['A', 'B']);
+  // una base que no es una huella tampoco pasa
+  fs.writeFileSync(file, JSON.stringify({ pendientes: readRows(sdir), meta: { base: 42 } }));
+  assert.strictEqual(cli(sdir, ['save', '--from', file]).code, 2);
+});

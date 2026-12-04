@@ -932,7 +932,8 @@ node <harness>/scripts/tools/office/board.js add titulo="Fix X" estado=espera gr
 node <harness>/scripts/tools/office/board.js set T-41 estado=curso quien=Sand nota="…"     # change a row
 node <harness>/scripts/tools/office/board.js close T-41 [--real YYYY-MM-DDTHH:MM]          # close it
 node <harness>/scripts/tools/office/board.js drop T-41 --reason "<why it goes>"            # remove it without calling it done
-node <harness>/scripts/tools/office/board.js save --from <your separate file>              # the whole board
+node <harness>/scripts/tools/office/board.js export --to <separate file>                  # the board, to change it whole
+node <harness>/scripts/tools/office/board.js save --from <separate file>                   # save it whole
 node <harness>/scripts/tools/office/board.js check                                         # check without writing
 node <harness>/scripts/tools/office/board.js due                                           # the «Te toca» lines
 node <harness>/scripts/tools/office/board.js due confirm <id>                              # still valid: count again
@@ -944,7 +945,15 @@ node <harness>/scripts/tools/office/board.js restore <copy>                     
 `save` and `restore` first copy the board they replace (the 30 newest stay in `coordination/board-backups/`): an
 overwritten board comes back with `board.js backups` and `board.js restore <copy>`, with its numbers and the «Te toca»
 dates. `save` does not shrink a board of 10 rows or more to less than half: if that is on purpose, add
-`--allow-shrink`. A test (`TYCON_TEST_RUN=1`, the mark `smoke-run.sh` sets) does not write the real board.
+`--allow-shrink`.
+
+**The whole board is changed only from an `export`.** `export --to` writes the board to a new file (it does not overwrite
+one that exists) and records in `meta.base` the fingerprint of what it read. `save --from` compares that fingerprint with
+the board as it is now, inside the lock: if another session did an `add`, `set` or `sync` in between, it does not write
+and asks you to export again, so that change is not lost. A file without a base is saved only with `--force`; one with
+an old base, never. The base does not stay in the board. For a single row, `add`, `set` and `close` need none of this.
+
+A test (`TYCON_TEST_RUN=1`, the mark `smoke-run.sh` sets) does not write the real board.
 
 Writing it by hand (Edit, Write or the console) is stopped with the command that does the same. Reading it stays free, and
 the separate file for `save --from` lives outside the state folder. If something changed it without the command, the office
