@@ -102,6 +102,18 @@ test('PublicHook_ChecksOnly_RunsOnlyRequested', { skip: SIN_GANCHO_PUBLICO }, ()
   assert.deepStrictEqual(marcas(m), ['vocabulary-arnes']);
 });
 
+// El techo de paquetes corre en el repo de mantenimiento por delegación (su copia no lo nombra): ahí lleva --skip-thin,
+// como tool-names y core-neutrality en esa copia; el control saltea sólo si además el árbol es el adelgazado
+test('PublicHook_ChecksOnly_CorePackNames_AsksToSkipTheThinTree', { skip: SIN_GANCHO_PUBLICO }, () => {
+  const arnes = tmpdir('delegacion-arnes-');
+  put(arnes, 'scripts/ci/core-pack-names.js', `'use strict';\nrequire('fs').appendFileSync(process.env.TEST_MARKS, process.argv.slice(2).filter((a) => a.startsWith('--')).join(' ') + '\\n');\n`);
+  const r = repo();
+  const m = path.join(tmpdir('delegacion-marcas-'), 'marcas');
+  const pedido = correHook(r, HOOK, { TEST_MARKS: m, TYCON_CHECKS_CODE_ROOT: arnes, TYCON_CHECKS_ONLY: 'scripts/ci/core-pack-names.js' });
+  assert.strictEqual(pedido.status, 0, pedido.out);
+  assert.deepStrictEqual(marcas(m), ['--repo --skip-thin'], 'pedido por la copia del repo de mantenimiento, lleva la bandera');
+});
+
 test('PublicHook_ChecksOnly_UnknownControlBlocks', { skip: SIN_GANCHO_PUBLICO }, () => {
   const arnes = tmpdir('delegacion-arnes-');
   put(arnes, 'scripts/ci/vocabulary.js', marca('vocabulary-arnes'));
