@@ -80,7 +80,10 @@ test('T28 Inicio_Mantenedor_LeeNoMide', () => {
   assert.strictEqual(fila(filas, 'maquinas_sin_confirmar').valor, 1);
   const retro = fila(filas, 'retrospectivas');
   assert.strictEqual(retro.estado, 'no_medido');
-  assert.match(retro.motivo, /el barrido de la noche no dejó la lista completa de hoy/);
+  // 🔴 Falla con: «no medido» en Inicio y «retrospectivas · medido» en Arnés, sin decir que son dos cosas: las que faltan
+  //    (la lista del barrido de la noche) y las que llegaron
+  assert.match(retro.motivo, /el barrido de la noche no dejó la lista completa de hoy de las que faltan \(las que llegaron se cuentan en Arnés\)/);
+  assert.strictEqual(require('../site/texts.js').t('es', 'fuente.capturer'), 'retrospectivas que llegaron');
   // sin la foto de ayer, el rojo de esta noche no se puede decir
   const sinAyer = filasDe(modeloCompleto({ suites: leida({ rojas: ['a.test.js'], sin_medir: 0, total: 300, ayer: null }) }));
   assert.strictEqual(fila(sinAyer, 'suites_rojas_nuevas').estado, 'no_medido');
