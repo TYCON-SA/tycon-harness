@@ -942,7 +942,8 @@ node <arnés>/scripts/tools/office/board.js add titulo="Arreglo X" estado=espera
 node <arnés>/scripts/tools/office/board.js set T-41 estado=curso quien=Sand nota="…"      # cambiar una fila
 node <arnés>/scripts/tools/office/board.js close T-41 [--real AAAA-MM-DDTHH:MM]           # cerrarla
 node <arnés>/scripts/tools/office/board.js drop T-41 --reason "<por qué sale>"            # sacarla sin darla por terminada
-node <arnés>/scripts/tools/office/board.js save --from <tu archivo aparte>                # el tablero entero
+node <arnés>/scripts/tools/office/board.js export --to <archivo aparte>                  # el tablero, para cambiarlo entero
+node <arnés>/scripts/tools/office/board.js save --from <archivo aparte>                   # guardarlo entero
 node <arnés>/scripts/tools/office/board.js check                                          # validar sin escribir
 node <arnés>/scripts/tools/office/board.js due                                            # las líneas de «Te toca»
 node <arnés>/scripts/tools/office/board.js due confirm <id>                               # sigue en pie: cuenta de nuevo
@@ -954,7 +955,15 @@ node <arnés>/scripts/tools/office/board.js restore <copia>                     
 `save` y `restore` copian antes el tablero que reemplazan (las 30 más nuevas quedan en `coordination/board-backups/`):
 un tablero pisado se recupera con `board.js backups` y `board.js restore <copia>`, con sus números y las fechas de
 «Te toca». `save` no achica un tablero de 10 filas o más a menos de la mitad: si es a propósito, va con
-`--allow-shrink`. Una prueba (`TYCON_TEST_RUN=1`, la marca que pone `smoke-run.sh`) no escribe el tablero real.
+`--allow-shrink`.
+
+**El tablero entero se cambia sólo desde un `export`.** `export --to` escribe el tablero en un archivo nuevo (no pisa uno
+que existe) y anota en `meta.base` la huella de lo que leyó. `save --from` compara esa huella con el tablero de ahora,
+adentro del candado: si otra sesión hizo un `add`, `set` o `sync` en el medio, no escribe y pide exportar de nuevo, así
+ese cambio no se pierde. Un archivo sin base se guarda sólo con `--force`; uno con la base vieja, nunca. La base no queda
+en el tablero. Para una fila sola, `add`, `set` y `close` no necesitan nada de esto.
+
+Una prueba (`TYCON_TEST_RUN=1`, la marca que pone `smoke-run.sh`) no escribe el tablero real.
 
 Escribirlo a mano (Edit, Write o la consola) se frena con el comando que hace lo mismo. Leerlo sigue libre, y el archivo
 aparte para `save --from` va fuera de la carpeta de estado. Si algo lo cambió sin el comando, la oficina lo dice una vez en
