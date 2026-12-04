@@ -667,8 +667,27 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
     });
   }
 
+  /**
+   * Quién pide al tablero compartido (`/live/board`, historia 8.340), con las reglas de `autenticar` y en su orden, sin
+   * renovar el plazo de la clave: `{ maquina, persona }`, o `{ status, motivo }` (401: no se sabe quién es; 403: se sabe
+   * y no puede; 503: el sitio todavía no puede saberlo). Además exige persona confirmada.
+   */
+  function permisoDelTablero(huella) {
+    if (noDisponible()) return { status: 503, motivo: 'el sitio está cargando' };
+    const reglas = reglasAhora();
+    if (reglas.quienEsQuienMedido === false) return { status: 503, motivo: 'el sitio todavía no sabe quién es quién' };
+    const r = llaves.permiso(huella, (maquina) => !desconfirmada(reglas, maquina) && !llaves.deBajaSegun(maquina, reglas));
+    if (r.codigo === CLOSE.unknown) return { status: 401, motivo: 'clave desconocida o vencida' };
+    if (r.codigo === CLOSE.pending) return { status: 403, motivo: 'clave pendiente de aprobar' };
+    if (r.codigo !== null) return { status: 403, motivo: 'clave rechazada, o máquina de baja, oculta o sin confirmar' };
+    const maquina = r.clave.maquina;
+    const conf = maquina ? reglas.maquina(maquina) : null;
+    if (!conf || conf.estado !== 'confirmada' || !conf.person) return { status: 403, motivo: 'la máquina no tiene persona confirmada' };
+    return { maquina, persona: conf.person, publicKey: r.clave.publicKey };
+  }
+
   return {
-    alUpgrade, revisar, repartir, conversacion,
+    alUpgrade, revisar, repartir, conversacion, permisoDelTablero,
     oficina: (id) => oficinas.get(id) || null,
     conectada: (id) => maquinas.has(id),
     /**
