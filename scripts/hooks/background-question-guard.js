@@ -33,7 +33,9 @@
  * Claude: PreToolUse de AskUserQuestion, en cualquier sesión: niega el cuadro con la opción «Sí, aprobar» (la de los
  *           cuadros de firma) cuya pregunta no trae el código que imprimió el guion. Ese click no aprueba nada
  *           (owner-approvals.js lo compara con la pregunta del guion) y la persona lo pierde; el texto dice que la muestre
- *           tal cual, o que use otra etiqueta. Otras etiquetas, aunque aprueben («Aprobado», «Sí, que entre»), pasan.
+ *           tal cual, o que use otra etiqueta. Con el código, niega también la opción de aprobar con algo agregado
+ *           («(Recommended)»): la firma compara las opciones letra por letra. Un agregado sin palabras fuera de paréntesis
+ *           no la hace otra etiqueta; otras etiquetas, aunque aprueben («Aprobado», «Sí, aprobar el plan»), pasan.
  *
  * Toda pregunta, no sólo la de firma: una pregunta libre de la sesión también le llegaba a la persona por una pestaña que
  * no mira. ExitPlanMode no: es la salida del modo plan, y negarla dejaría a la sesión encerrada ahí.
@@ -112,13 +114,21 @@ const SIN_CODIGO = 'Este cuadro trae la opción «Sí, aprobar», pero su pregun
   + '(«… · código …»). Un click ahí no aprueba nada y la persona lo pierde. Mostrá la pregunta exactamente como la imprimió el '
   + 'comando, sin cambiarle una letra; si no es una aprobación del arnés, usá otra etiqueta para esa opción.';
 
+// lo que se le dice a la sesión que muestra el cuadro del guion con la opción de aprobar cambiada (la marca de la opción
+// recomendada, un símbolo): la firma compara las opciones letra por letra y ese click no aprueba nada
+const CON_AGREGADO = 'Este cuadro trae la opción de aprobar con algo agregado (como «(Recommended)»). Un click ahí no aprueba nada '
+  + 'y la persona lo pierde: las opciones van exactamente como las imprimió el comando, «Sí, aprobar» sin agregados y sin '
+  + 'marcar ninguna como recomendada.';
+
 /**
  * Un cuadro con la opción de aprobar del arnés («Sí, aprobar», la que ponen sus cuadros de firma) y una pregunta sin el
- * código del guion: `{ decision: 'deny', reason }` o null. Ese click no aprueba nada, porque owner-approvals.js lo compara
- * con la pregunta del guion, código incluido, y la persona lo pierde: se avisa antes de mostrarlo. Es esa etiqueta y no
- * cualquiera que apruebe: una pregunta de decisión («Sí, que entre», «Aprobado») sigue pasando. El código es el de una
- * firma o el de un pedido de permiso, y puede ir en el medio (el de permiso va antes del pedido). Sin poder leer la
- * etiqueta, pasa.
+ * código del guion, o con el código pero la opción cambiada: `{ decision: 'deny', reason }` o null. Ese click no aprueba
+ * nada, porque owner-approvals.js lo compara con la pregunta y las opciones del guion, letra por letra, y la persona lo
+ * pierde: se avisa antes de mostrarlo. Es esa etiqueta y no cualquiera que apruebe: una pregunta de decisión («Sí, que
+ * entre», «Aprobado», «Sí, aprobar el plan») sigue pasando. Un agregado al final o al principio sin palabras fuera de
+ * paréntesis o corchetes («(Recommended)», la marca que AskUserQuestion pone a la opción recomendada, o un «✅») no la
+ * hace otra etiqueta. El código es el de una firma o el de un pedido de permiso, y puede ir en el medio (el de permiso va
+ * antes del pedido). Sin poder leer la etiqueta, pasa.
  */
 function decidirAprobacionSinCodigo(input, home) {
   const qs = input && typeof input === 'object' && Array.isArray(input.questions) ? input.questions : [];
@@ -131,10 +141,15 @@ function decidirAprobacionSinCodigo(input, home) {
   // la hacen otra. Las letras de otro alfabeto que se parecen no se persiguen: lo que se ataja es el cuadro escrito a mano
   const visible = (s) => String(s).normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, '')
     .replace(/[ᅟᅠ⠀ㅤﾠ]/g, ' ').replace(/\s+/g, ' ').trim();
-  const igual = (label) => typeof label === 'string' && visible(label) === visible(aprueba);
-  const sinCodigo = qs.some((q) => q && Array.isArray(q.options) && q.options.some((o) => o && igual(o.label))
-    && !CODIGO_DEL_GUION.test(String(q.question || '')));
-  return sinCodigo ? { decision: 'deny', reason: SIN_CODIGO } : null;
+  // sin lo agregado: las notas entre paréntesis o corchetes (NFKD ya volvió comunes los anchos) y lo que no es letra ni
+  // número en las puntas. Lo que queda con otras palabras («Sí, aprobar el plan») es otra etiqueta
+  const nucleo = (s) => visible(s).replace(/[([][^)\]]*[)\]]/g, ' ')
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').replace(/\s+/g, ' ');
+  const esLaDeAprobar = (label) => typeof label === 'string' && nucleo(label) === nucleo(aprueba);
+  const deAprobar = (q) => (q && Array.isArray(q.options) ? q.options.filter((o) => o && esLaDeAprobar(o.label)) : []);
+  if (qs.some((q) => deAprobar(q).length && !CODIGO_DEL_GUION.test(String(q.question || '')))) return { decision: 'deny', reason: SIN_CODIGO };
+  if (qs.some((q) => deAprobar(q).some((o) => o.label !== aprueba))) return { decision: 'deny', reason: CON_AGREGADO };
+  return null;
 }
 
 /** ¿La firma sólo la aprueba un click en la pestaña que trabaja? Sin la lista de firmas, no, y queda anotado. */
