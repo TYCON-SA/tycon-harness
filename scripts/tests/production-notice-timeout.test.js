@@ -3,10 +3,12 @@
  * production-notice-timeout.test.js — el aviso del freno de producción no frena el arranque (A490).
  *
  * En la medición del arranque del 3/12 (F19), el aviso se quedó 60 s colgado en 1 de 5 arranques de la Mac: el tope del
- * gancho. No se pudo reproducir con la máquina real, así que acá el cuelgue se arma a propósito: un catálogo de
- * producción que es una tubería con nombre (FIFO). Leerlo no vuelve nunca, igual que una lectura o un proceso trabado.
- * El aviso de arranque tiene que cortar en su propio tope, decirlo y salir 0, sin dejar un proceso colgado.
+ * gancho. No se pudo reproducir con la máquina real, así que acá el cuelgue se arma a propósito con una tubería con
+ * nombre (FIFO): leerla no vuelve nunca, igual que una lectura o un proceso trabado. El aviso de arranque tiene que
+ * cortar en su propio tope, decirlo y salir 0, sin dejar procesos colgados.
  *
+ * Casi todos los casos corren una copia del aviso en un arnés de juguete, con un índice de servidores de mentira: así
+ * la salida no depende de la máquina que corre la prueba, y los procesos del caso se reconocen por su carpeta.
  * Todo corre con una casa de prueba (HOME de mkdtemp), nunca con la de la cuenta.
  * Correr: node --test scripts/tests/production-notice-timeout.test.js
  */
@@ -21,10 +23,11 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(ROOT, 'scripts', 'hooks', 'production-notice.js');
 const SIN_FIFO = process.platform === 'win32';
+const ROTA = "{ raiz: null, fuente: 'sin-raiz', catalogos: [], hosts: {}, errores: [{ motivo: 'configuración del arnés ROTA (de juguete)' }] }";
 
 /** Una casa de prueba y una raíz de repos con un repo cuyo catálogo es `catalogo` ('fifo', un texto, o null). */
 function armar(catalogo) {
-  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'prod-notice-tope-'));
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'prod-notice-tope-')));
   const home = path.join(base, 'casa');
   const raiz = path.join(base, 'repos');
   const repo = path.join(raiz, 'producto');
@@ -35,6 +38,25 @@ function armar(catalogo) {
   if (catalogo === 'fifo') spawnSync('mkfifo', [archivo], { windowsHide: true });
   else if (typeof catalogo === 'string') fs.writeFileSync(archivo, catalogo);
   return { base, home, raiz, archivo };
+}
+
+/**
+ * El arnés de juguete del caso: la copia del aviso y un índice de servidores cuyo `construir` es `cuerpo` (código).
+ * `fifoEn`: rutas del arnés de juguete que son una tubería con nombre. → la ruta de la copia del aviso.
+ */
+function juguete(lab, cuerpo, fifoEn = []) {
+  const arnes = path.join(lab.base, 'arnes');
+  fs.mkdirSync(path.join(arnes, 'scripts', 'hooks'), { recursive: true });
+  fs.mkdirSync(path.join(arnes, 'scripts', 'production'), { recursive: true });
+  const aviso = path.join(arnes, 'scripts', 'hooks', 'production-notice.js');
+  fs.copyFileSync(HOOK, aviso);
+  fs.writeFileSync(path.join(arnes, 'scripts', 'production', 'production-index.js'),
+    `module.exports = { construir: () => { ${cuerpo} }, guardar: (i) => i };\n`);
+  for (const rel of fifoEn) {
+    fs.mkdirSync(path.dirname(path.join(arnes, rel)), { recursive: true });
+    spawnSync('mkfifo', [path.join(arnes, rel)], { windowsHide: true });
+  }
+  return aviso;
 }
 
 function correr({ home, raiz }, env = {}, args = [], hook = HOOK) {
@@ -48,15 +70,34 @@ function correr({ home, raiz }, env = {}, args = [], hook = HOOK) {
   return { ...r, ms: Date.now() - t0 };
 }
 
-/** ¿Quedó vivo algún proceso que lee esa ruta? (el hijo colgado que el aviso tenía que cortar) */
-function procesosCon(texto) {
+/** Los procesos que nombran `texto` en su comando: `[{ pid, linea }]`. */
+function vivosCon(texto) {
   const r = spawnSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf8', windowsHide: true });
-  return String(r.stdout || '').split('\n').filter((l) => l.includes(texto) && !l.includes('ps -axo'));
+  return String(r.stdout || '').split('\n').filter((l) => l.includes(texto) && !l.includes('ps -axo'))
+    .map((l) => ({ pid: Number(l.trim().split(/\s+/)[0]), linea: l.trim() }));
+}
+
+/** Los procesos vivos que nombran `texto`, esperando hasta 2 s a que terminen de morir. */
+function procesosCon(texto) {
+  let vivos = [];
+  for (let i = 0; i < 20; i++) {
+    vivos = vivosCon(texto);
+    if (!vivos.length) return [];
+    spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 100)'], { windowsHide: true });
+  }
+  return vivos.map((v) => v.linea);
+}
+
+/** Al terminar un caso: mata lo que haya quedado (para no dejar procesos si la prueba da rojo) y borra la carpeta. */
+function limpiar(lab) {
+  if (!SIN_FIFO) for (const v of vivosCon(lab.base)) { try { process.kill(v.pid, 'SIGKILL'); } catch (_) { /* ya no está */ } }
+  fs.rmSync(lab.base, { recursive: true, force: true });
 }
 
 // 🔴 Falla con el aviso de antes del arreglo: lee el catálogo en el mismo proceso, sin tope, y se queda colgado hasta
-// que lo corta el tope de la prueba (30 s), como el arranque de la Mac hasta el del gancho (60 s).
-test('T1 CatalogoQueNoVuelve_ElAvisoCortaEnSuTope — sale 0 antes de su tope más un margen, lo dice y no deja el chequeo colgado', { skip: SIN_FIFO && 'sin tuberías con nombre' }, () => {
+// que lo corta el tope de la prueba (30 s), como el arranque de la Mac hasta el del gancho (60 s). Con el aviso de
+// verdad y el índice de verdad: el catálogo de un repo es la tubería.
+test('T1 CatalogoQueNoVuelve_ElAvisoCortaEnSuTope — sale 0 antes de su tope más un margen y lo dice', { skip: SIN_FIFO && 'sin tuberías con nombre' }, () => {
   const lab = armar('fifo');
   try {
     const r = correr(lab, { TYCON_PRODUCTION_NOTICE_TIMEOUT_MS: '1500' });
@@ -65,47 +106,86 @@ test('T1 CatalogoQueNoVuelve_ElAvisoCortaEnSuTope — sale 0 antes de su tope m�
     assert.ok(r.ms < 1500 + 4000, `tardó ${r.ms} ms con un tope de 1500`);
     assert.match(r.stdout, /freno de producción: el chequeo no terminó en 1,5 s/);
     assert.match(r.stdout, /--report/, 'dice cómo mirarlo a mano');
-    assert.deepStrictEqual(procesosCon(lab.base), [], 'quedó un chequeo colgado');
-  } finally { fs.rmSync(lab.base, { recursive: true, force: true }); }
+  } finally { limpiar(lab); }
 });
 
-// Lo que dice el chequeo, el aviso lo sigue diciendo igual. Con un arnés de juguete (la copia del aviso y un índice de
-// servidores que siempre trae la configuración del arnés rota, un aviso que sale tenga o no producción la máquina), la
-// salida no depende de la máquina que corre la prueba.
-test('T2 ChequeoNormal_DiceLoMismoQueAntes — lo que imprime el chequeo llega al arranque, sin el aviso del tope', () => {
+// 🔴 Falla con (revisión de Fable): matar sólo al hijo deja vivo lo que él lanzó (un `git` o un `security` a mitad de
+// camino, ya sin quien le cuente su tope). El índice de juguete lanza un proceso que no termina y espera por él.
+test('T2 AlCortar_NoQuedaNadaVivo — ni el chequeo ni lo que el chequeo lanzó', { skip: SIN_FIFO && 'sin ps' }, () => {
   const lab = armar(null);
   try {
-    const juguete = path.join(lab.base, 'arnes');
-    fs.mkdirSync(path.join(juguete, 'scripts', 'hooks'), { recursive: true });
-    fs.mkdirSync(path.join(juguete, 'scripts', 'production'), { recursive: true });
-    const aviso = path.join(juguete, 'scripts', 'hooks', 'production-notice.js');
-    fs.copyFileSync(HOOK, aviso);
-    fs.writeFileSync(path.join(juguete, 'scripts', 'production', 'production-index.js'),
-      "module.exports = { construir: () => ({ raiz: null, fuente: 'sin-raiz', catalogos: [], hosts: {}, errores: [{ motivo: 'configuración del arnés ROTA (de juguete)' }] }), guardar: (i) => i };\n");
+    const marca = path.join(lab.base, 'nieto');
+    const aviso = juguete(lab, `require('child_process').spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', ${JSON.stringify(marca)}]); return ${ROTA};`);
+    const r = correr(lab, { TYCON_PRODUCTION_NOTICE_TIMEOUT_MS: '1500' }, [], aviso);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /el chequeo no terminó en 1,5 s/);
+    assert.deepStrictEqual(procesosCon(lab.base), [], 'quedó vivo el chequeo o lo que lanzó');
+  } finally { limpiar(lab); }
+});
+
+// 🔴 Falla con (revisión de Fable): el aviso cargaba sus bibliotecas y leía el disco ANTES de armar el reloj, así que
+// un cuelgue ahí seguía siendo de 60 s. La biblioteca de los nombres viejos es una tubería: cargarla no vuelve.
+test('T3 LoQueElAvisoCargaAntes_TambienQuedaBajoElTope — una biblioteca que no carga no cuelga el arranque', { skip: SIN_FIFO && 'sin tuberías con nombre' }, () => {
+  const lab = armar(null);
+  try {
+    const aviso = juguete(lab, `return ${ROTA};`, [path.join('scripts', 'lib', 'legacy-names.js')]);
+    const r = correr(lab, { TYCON_PRODUCTION_NOTICE_TIMEOUT_MS: '1500' }, [], aviso);
+    assert.notStrictEqual(r.signal, 'SIGTERM', `el aviso se quedó colgado hasta el tope de la prueba (${r.ms} ms)`);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /el chequeo no terminó en 1,5 s/);
+  } finally { limpiar(lab); }
+});
+
+// Lo que dice el chequeo, el aviso lo sigue diciendo igual: la configuración del arnés rota sale tenga o no producción
+// la máquina, y llega al arranque a través del chequeo aparte, idéntica a la del chequeo en línea.
+test('T4 ChequeoNormal_DiceLoMismoQueAntes — lo que imprime el chequeo llega al arranque, sin el aviso del tope', () => {
+  const lab = armar(null);
+  try {
+    const aviso = juguete(lab, `return ${ROTA};`);
     const r = correr(lab, {}, [], aviso);
     assert.strictEqual(r.status, 0, r.stderr);
     assert.match(r.stdout, /configuración del arnés ROTA \(de juguete\)/, `el arranque no dijo lo del chequeo: ${r.stdout}`);
-    assert.doesNotMatch(r.stdout, /no terminó en/);
+    assert.doesNotMatch(r.stdout, /no terminó en|se cortó/);
     const enLinea = correr(lab, {}, ['--no-timeout'], aviso);
     assert.strictEqual(r.stdout, enLinea.stdout, 'el arranque con tope dice distinto que el chequeo en línea');
-  } finally { fs.rmSync(lab.base, { recursive: true, force: true }); }
+  } finally { limpiar(lab); }
+});
+
+// 🔴 Falla con (revisión de Fable): un chequeo que muere solo, sin decir nada, daba un arranque callado: lo mismo que
+// «el freno está bien».
+test('T5 ChequeoQueMuere_LoDice — un chequeo que termina por una señal no se confunde con «todo bien»', { skip: SIN_FIFO && 'sin señales' }, () => {
+  const lab = armar(null);
+  try {
+    const aviso = juguete(lab, "process.kill(process.pid, 'SIGKILL');");
+    const r = correr(lab, {}, [], aviso);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /freno de producción: el chequeo se cortó solo \(SIGKILL\)/);
+    assert.match(r.stdout, /--report/);
+  } finally { limpiar(lab); }
+});
+
+// 🔴 Falla con (revisión de Fable): un tope de más de 2^31 ms el reloj lo toma como 1 ms y corta siempre. El tope se
+// acota debajo del del gancho (60 s): más alto no sirve de nada.
+test('T6 TopeEnorme_SeAcota — un número muy grande no corta el chequeo enseguida', () => {
+  const lab = armar(null);
+  try {
+    const aviso = juguete(lab, `return ${ROTA};`);
+    const r = correr(lab, { TYCON_PRODUCTION_NOTICE_TIMEOUT_MS: '9999999999' }, [], aviso);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.match(r.stdout, /configuración del arnés ROTA \(de juguete\)/);
+    assert.doesNotMatch(r.stdout, /no terminó en/);
+  } finally { limpiar(lab); }
 });
 
 // Con 0, el chequeo corre en línea como antes: para quien prefiera esperar a que termine. El índice de juguete anota si
 // corrió en el proceso del chequeo aparte (`--no-timeout`) o en el del aviso.
-test('T3 TopeEnCero_ChequeoEnLinea — con TYCON_PRODUCTION_NOTICE_TIMEOUT_MS=0 no lanza el chequeo aparte; sin él, sí', () => {
+test('T7 TopeEnCero_ChequeoEnLinea — con TYCON_PRODUCTION_NOTICE_TIMEOUT_MS=0 no lanza el chequeo aparte; sin él, sí', () => {
   const lab = armar(null);
   try {
-    const juguete = path.join(lab.base, 'arnes');
-    fs.mkdirSync(path.join(juguete, 'scripts', 'hooks'), { recursive: true });
-    fs.mkdirSync(path.join(juguete, 'scripts', 'production'), { recursive: true });
-    const aviso = path.join(juguete, 'scripts', 'hooks', 'production-notice.js');
     const anota = path.join(lab.base, 'donde.txt');
-    fs.copyFileSync(HOOK, aviso);
-    fs.writeFileSync(path.join(juguete, 'scripts', 'production', 'production-index.js'),
-      `module.exports = { construir: () => { require('fs').appendFileSync(${JSON.stringify(anota)}, process.argv.includes('--no-timeout') ? 'aparte\\n' : 'en-linea\\n'); return { raiz: null, fuente: 'sin-raiz', catalogos: [], hosts: {}, errores: [] }; }, guardar: (i) => i };\n`);
+    const aviso = juguete(lab, `require('fs').appendFileSync(${JSON.stringify(anota)}, process.argv.includes('--no-timeout') ? 'aparte\\n' : 'en-linea\\n'); return { raiz: null, fuente: 'sin-raiz', catalogos: [], hosts: {}, errores: [] };`);
     assert.strictEqual(correr(lab, { TYCON_PRODUCTION_NOTICE_TIMEOUT_MS: '0' }, [], aviso).status, 0);
     assert.strictEqual(correr(lab, {}, [], aviso).status, 0);
     assert.deepStrictEqual(fs.readFileSync(anota, 'utf8').trim().split('\n'), ['en-linea', 'aparte']);
-  } finally { fs.rmSync(lab.base, { recursive: true, force: true }); }
+  } finally { limpiar(lab); }
 });
