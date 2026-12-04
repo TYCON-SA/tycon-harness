@@ -124,8 +124,8 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa l
    después:
        node ~/.claude/tycon-harness/scripts/setup/engram-upgrade.js
    Esperado: termina con «✓ engram <número> instalado, con la memoria contada completa» (o, sin base, «No había
-   base») y el lugar del respaldo. Si muestra la alarma de una actualización anterior (🛑) y dice «Volvé a correr el guion», que lo vuelva a
-   correr; si muestra «Para volver», vale lo del 🛑 de abajo.
+   base») y el lugar del respaldo. Si el arranque muestra la alarma con «Volvé a correr el guion», que lo corra; si el guion muestra
+   «Para volver», vale lo del 🛑 de abajo.
    --acknowledge es sólo para una alarma que una persona ya revisó; no lo corro yo.
    Antes del setup, el plugin nuevo de Claude Code necesita jq y curl en el PATH (curl viene con macOS; jq, desde macOS 15: si jq --version falla, brew install jq).
    Después corre engram setup claude-code (contesta que sí) y abre las sesiones de nuevo. Si en cualquier momento

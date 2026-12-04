@@ -38,7 +38,9 @@
  * no se puede contar, aparecen procesos de engram mientras instala, o un ⛔ deja el ejecutable cambiado. El chequeo del
  * arranque (check-engram-version) la muestra en CADA sesión, y este guion no actualiza nada mientras esté, hasta que se
  * vuelve con --restore o una persona que la revisó la da por revisada con --acknowledge. Si después de un --acknowledge
- * la cuenta quedó sin hacer, la próxima corrida la termina contra el respaldo en vez de decir «✓ ya está».
+ * la cuenta quedó sin hacer, la próxima corrida la termina contra el respaldo en vez de decir «✓ ya está». La excepción:
+ * la alarma de una corrida que se cortó antes de cambiar nada (sin candado vivo, el mismo ejecutable con su número) la
+ * saca la corrida siguiente sola, y --restore dice que no hay nada que volver. --status nunca la saca: sólo mira.
  * Salida: 0 bien · 1 no se pudo (no se perdió nada; dice dónde quedó, y si el ejecutable cambió, deja la alarma) ·
  *         2 opción mal escrita, configuración rota, o
  *         --restore que se niega porque perdería algo de vista (da el comando con la carpeta, para pedirlo a conciencia) ·
@@ -509,11 +511,14 @@ function preconditions() {
 async function upgrade(opts) {
   // una actualización anterior quedó sin terminar o perdió memoria: ni «✓ ya está» ni otra actualización encima. Se mira
   // antes que nada: también sin engram en el PATH (el antivirus que borra el ejecutable recién puesto)
-  if (fs.existsSync(ALARM) && cutBeforeChange()) {
-    say('   la corrida anterior se cortó antes de cambiar nada (el ejecutable y la base son los de antes): sigo');
-    fs.rmSync(ALARM, { force: true });
+  if (fs.existsSync(ALARM) && cutBeforeChange({ escribir: !opts.status })) {
+    if (opts.status) say('   la corrida anterior se cortó antes de cambiar nada: al correrlo sin --status, sigue sola');
+    else {
+      say('   la corrida anterior se cortó antes de cambiar nada (el ejecutable y la base son los de antes): sigo');
+      fs.rmSync(ALARM, { force: true });
+    }
   }
-  if (fs.existsSync(ALARM)) {
+  if (fs.existsSync(ALARM) && !(opts.status && cutBeforeChange({ escribir: false }))) {
     let a = {}; try { a = JSON.parse(fs.readFileSync(ALARM, 'utf8')); } catch (_) { /* se dice igual */ }
     say(`🛑 esta máquina tiene la alarma de una actualización anterior: ${a.motivo || ALARM}`);
     say(`   Para volver: ${a.respaldo ? `node "${__filename}" --restore "${a.respaldo}"` : a.volver || '(ver la alarma)'}`);
@@ -581,17 +586,21 @@ async function upgrade(opts) {
 // ¿La alarma es la de una corrida que se cortó antes de cambiar nada? Su respaldo no llegó a instalar (sin `hasta`) y el
 // engram del PATH es el mismo ejecutable de antes, con su número: no hay nada que volver ni que contar. Devuelve el
 // respaldo (y le saca el intento, para que no quede como cuenta pendiente), o null.
-function cutBeforeChange() {
+function cutBeforeChange({ escribir = true } = {}) {
   let a, meta;
   try { a = JSON.parse(fs.readFileSync(ALARM, 'utf8')); } catch (_) { return null; }
   if (!a || a.fase !== 'instalando' || !a.respaldo) return null;
+  // si el candado es de otro proceso vivo, esa corrida no se cortó: está instalando
+  try {
+    const pid = Number(fs.readFileSync(path.join(BACKUPS, '.lock'), 'utf8').trim());
+    if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) { process.kill(pid, 0); return null; }
+  } catch (_) { /* sin candado, o de un proceso que ya no está */ }
   try { meta = JSON.parse(fs.readFileSync(path.join(a.respaldo, 'backup.json'), 'utf8')); } catch (_) { return null; }
   if (meta.hasta || !meta.desde || !meta.ejecutable) return null;
   const bin = which('engram');
   const v = bin ? engramVersion(bin) : null;
   if (!v || fmt(v) !== meta.desde || realPath(bin) !== realPath(meta.ejecutable)) return null;
-  delete meta.intento;
-  writeMeta(a.respaldo, meta);
+  if (escribir) { delete meta.intento; writeMeta(a.respaldo, meta); }
   return { dir: a.respaldo, meta };
 }
 
@@ -699,8 +708,9 @@ function restore(opts) {
   // el «Para volver» de una corrida que se cortó antes de cambiar nada: no hay nada que volver, y volver apartaría la
   // memoria guardada desde el corte
   if (fs.existsSync(ALARM)) {
-    const cortada = cutBeforeChange();
+    const cortada = cutBeforeChange({ escribir: false });
     if (cortada && (!opts.restoreDir || samePath(path.join(path.resolve(opts.restoreDir), 'backup.json'), path.join(cortada.dir, 'backup.json')))) {
+      cutBeforeChange();   // ahora sí: le saca el intento al respaldo
       fs.rmSync(ALARM, { force: true });
       say(`la corrida anterior se cortó antes de cambiar nada: el ejecutable y la base son los de antes, así que no hay nada que volver. Saqué la alarma; para actualizar, corré de nuevo: node "${__filename}"`);
       return 0;
@@ -808,7 +818,7 @@ function restore(opts) {
         if (nuevas.length) say(`   ⚠ la base apartada tiene ${nuevas.length} memoria(s) que el respaldo no tiene (las guardadas después del respaldo). Si ya se exportaron, vuelven con engram sync --import en su repo; si no, están en ${apartada}`);
         const enApartada = counts(apartada);
         const mas = Object.keys(enLista).filter((k) => enApartada[k] > enLista[k]).map((k) => `${k}: ${enLista[k]} → ${enApartada[k]}`);
-        if (mas.length) say(`   ⚠ la base apartada tiene más que el respaldo (${mas.join(' · ')}): sesiones, pedidos o memorias guardados después de actualizar. Están en ${apartada}`);
+        if (mas.length) say(`   ⚠ la base apartada tiene más que el respaldo (${mas.join(' · ')}): sesiones, pedidos o memorias guardados después del respaldo. Están en ${apartada}`);
       } catch (e) { say(`   ⚠ no pude contar lo nuevo de la base apartada (${e.message}): está en ${apartada}`); }
     }
   } else if (fs.existsSync(DB)) {
@@ -902,6 +912,11 @@ async function main(argv) {
     if (opts.ack) {
       if (!fs.existsSync(ALARM)) { say('no hay ninguna alarma de engram en esta máquina'); return 0; }
       const a = JSON.parse(fs.readFileSync(ALARM, 'utf8'));
+      if (cutBeforeChange()) {
+        fs.rmSync(ALARM, { force: true });
+        say('alarma sacada: la corrida se había cortado antes de cambiar nada, así que no hay nada que contar ni que volver');
+        return 0;
+      }
       fs.rmSync(ALARM, { force: true });
       say(`alarma dada por revisada: ${a.motivo} (respaldo: ${a.respaldo}, que queda donde está)`);
       let m = null; try { m = JSON.parse(fs.readFileSync(path.join(a.respaldo, 'backup.json'), 'utf8')); } catch (_) { /* sin respaldo legible */ }

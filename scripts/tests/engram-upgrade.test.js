@@ -1099,6 +1099,56 @@ test('una corrida cortada ANTES de cambiar nada: la siguiente sigue sola y la vu
   limpiar(L); limpiar(L2);
 });
 
+test('la alarma de una corrida cortada: no se saca si el ejecutable ya cambió, ni con --status, ni si la corrida sigue viva', SKIP, () => {
+  const cortar = (L, s) => spawnSync(process.execPath, [GUION, '--to', NUEVA], {
+    encoding: 'utf8', timeout: 6000, killSignal: 'SIGINT',
+    env: { HOME: L.home, PATH: `${L.bin}:/usr/bin:/bin`, TYCON_REPOS_ROOT: L.repos, TYCON_ENGRAM: '1', TYCON_ENGRAM_RELEASES_URL: s.url, LANG: 'en_US.UTF-8' },
+  });
+  // (a) el corte cayó con el ejecutable ya cambiado: la alarma se muestra, no «sigo»
+  const L = lab(); publicar(L); const lento = servidor(L, { lento: true });
+  cortar(L, lento); lento.close();
+  escribirEjecutable(path.join(L.bin, 'engram'), engramFalso(NUEVA));
+  const r = correr(L, ['--to', NUEVA]);
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /antes de cambiar nada/);
+  // (b) --status sólo mira: no saca la alarma ni toca el respaldo
+  const L2 = lab(); publicar(L2); const lento2 = servidor(L2, { lento: true });
+  cortar(L2, lento2); lento2.close();
+  const dir = path.join(L2.respaldos, respaldos(L2).filter((d) => d !== '.lock')[0]);
+  const meta = fs.readFileSync(path.join(dir, 'backup.json'), 'utf8');
+  const st = correr(L2, ['--status', '--to', NUEVA]);
+  assert.match(st.stdout, /se cortó antes de cambiar nada/);
+  assert.ok(fs.existsSync(alarmaDe(L2)), '--status no saca la alarma');
+  assert.equal(fs.readFileSync(path.join(dir, 'backup.json'), 'utf8'), meta, '--status no reescribe el respaldo');
+  // (c) --restore con otra carpeta no dice «nada que volver»
+  const otra = correr(L2, ['--restore', path.join(L2.raiz, 'no-existe')]);
+  assert.notEqual(otra.status, 0, otra.stdout + otra.stderr);
+  assert.doesNotMatch(otra.stdout, /no hay nada que volver/);
+  // (d) --acknowledge de esa alarma no pide una cuenta que no existe
+  const ack = correr(L2, ['--acknowledge']);
+  assert.equal(ack.status, 0, ack.stdout + ack.stderr);
+  assert.doesNotMatch(ack.stdout, /la cuenta quedó sin hacer/);
+  assert.equal(JSON.parse(fs.readFileSync(path.join(dir, 'backup.json'), 'utf8')).intento, undefined, 'el intento no queda');
+  limpiar(L); limpiar(L2);
+});
+
+test('--status al lado de una corrida que está instalando no le saca la alarma', SKIP, () => {
+  const L = lab(); publicar(L); const lento = servidor(L, { lento: true });
+  const viva = spawn(process.execPath, [GUION, '--to', NUEVA], {
+    stdio: 'ignore',
+    env: { HOME: L.home, PATH: `${L.bin}:/usr/bin:/bin`, TYCON_REPOS_ROOT: L.repos, TYCON_ENGRAM: '1', TYCON_ENGRAM_RELEASES_URL: lento.url, LANG: 'en_US.UTF-8' },
+  });
+  abiertos.add(() => { try { viva.kill('SIGKILL'); } catch (_e) { /* ya terminó */ } });
+  // stable-data: el reloj sólo pone un tope a la espera de que la corrida viva deje su alarma; no se compara ninguna fecha
+  const hasta = Date.now() + 15000;
+  while (Date.now() < hasta && !fs.existsSync(alarmaDe(L))) execFileSync(process.execPath, ['-e', 'setTimeout(()=>{},100)']);
+  assert.ok(fs.existsSync(alarmaDe(L)), 'la corrida viva puso su alarma');
+  correr(L, ['--status', '--to', NUEVA]);
+  assert.ok(fs.existsSync(alarmaDe(L)), 'la alarma de la corrida viva sigue');
+  viva.kill('SIGKILL'); lento.close();
+  limpiar(L);
+});
+
 test('un respaldo al que ya se volvió no queda como cuenta pendiente', SKIP, () => {
   const L = lab(); publicar(L); const s = servidor(L);
   const n = path.join(L.raiz, 'ps.n');
