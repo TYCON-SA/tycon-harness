@@ -47,6 +47,9 @@
  *     legacy-place-retired.json de la carpeta del estado (lo dice doctor). Cualquier otro viejo queda y lo dice doctor.
  * La matriz entera (siete estados por nombre) está en `ensurePlace`. `--link <ruta>`
  * re-apunta el lugar creando antes el enlace nuevo con un nombre temporal y cambiándolo recién después.
+ * Después del lugar, `--ensure-link` retira con la misma regla los otros dos lugares viejos de una máquina mudada (la
+ * carpeta del estado de siempre y la configuración vieja): ver «LOS OTROS DOS LUGARES VIEJOS» más abajo. `--check`
+ * dice lo que haría y `--keep-legacy` (la mudanza) no retira nada.
  *
  * Uso: node scripts/lib/canonical-path.js [--clone <ruta>] [--canonical <ruta>] [--home <ruta>]   → el aviso (o nada)
  *      node scripts/lib/canonical-path.js --ensure-link [--clone <dir>] [--check] [--link <ruta>] [--prefer <dir>] [--home <ruta>] [--keep-legacy]
@@ -645,6 +648,191 @@ function noteLegacyRetired(home, legacyRuta, permissions) {
     const dir = stateDirOf(home || os.homedir());
     fs.mkdirSync(dir, { recursive: true });
     fs.writeFileSync(path.join(dir, 'legacy-place-retired.json'), JSON.stringify({ path: legacyRuta, at: new Date().toISOString(), permissions }, null, 2) + '\n');
+  } catch (_) { /* la anotación nunca frena el arranque */ }
+}
+
+// ── LOS OTROS DOS LUGARES VIEJOS ────────────────────────────────────────────────────────────────────────────
+// En una máquina que vive en la casa propia (`livesInOwnHome` de tycon-home.js), la carpeta del estado de siempre
+// (`legacyStateDir`) y la configuración vieja (`legacyConfigFile`) quedaron como ENLACES a los nuevos. Se retiran con la
+// misma regla que el nombre viejo del lugar: sólo un enlace que lleva a su lugar nuevo, sólo si lo registrado con él son
+// permisos de settings.json (que pasan al lugar nuevo, con respaldo), con un `unlink`, nunca un borrado recursivo. Cada
+// uno suma su condición: la carpeta del estado, que la línea de arranque ya no la nombre (la reescribe el arranque antes
+// de llegar acá); la configuración, que el freno de producción instalado (si hay) lea la nueva. Lo que no cumple queda
+// y lo dice `doctor` (`oldPlacesPlan`). Una máquina que no vive en la casa propia no tiene lugares viejos: ahí son el
+// estado y la configuración de verdad.
+const OLD_PLACES_NOTE = 'old-places-retired.json';
+
+/** La carpeta del freno de producción instalado. `TYCON_PROD_ROOT`: la raíz falsa de las pruebas, como guardStatus. */
+function guardDir(env = process.env) { return path.join(env.TYCON_PROD_ROOT || '/', 'opt', 'tycon'); }
+
+/**
+ * ¿El freno de producción instalado lee sólo la configuración nueva? Sin freno, sí. Con freno, sólo si
+ * `/opt/tycon/places.json` trae `config_file` (lo anota su instalador, install-guard.sh), fuera de la carpeta de Claude
+ * Code y la misma configuración que ve esta sesión: el instalador la calcula sin `TYCON_HOME`, y con esa variable
+ * puesta pueden no coincidir. Ilegible o distinta: es un freno que todavía lee la vieja (falla cerrado). Sólo lee.
+ * @returns {{ok:boolean, guard:boolean, reason?:string}}
+ */
+function guardReadsNewConfig({ home, env = process.env } = {}) {
+  const h = home || os.homedir();
+  const opt = guardDir(env);
+  const lexists = (p) => { try { fs.lstatSync(p); return true; } catch (_) { return false; } };
+  const lugares = path.join(opt, 'places.json');
+  if (!lexists(path.join(opt, 'hooks', 'prod-access-guard.js')) && !lexists(lugares)) return { ok: true, guard: false };
+  let p;
+  try { p = JSON.parse(fs.readFileSync(lugares, 'utf8')); } catch (e) {
+    return { ok: false, guard: true, reason: e && e.code === 'ENOENT' ? `el freno instalado (${opt}) no anota qué configuración lee` : `${lugares} no se lee (${(e && e.code) || 'no parsea'})` };
+  }
+  const cf = p && typeof p.config_file === 'string' && p.config_file.trim() ? p.config_file : null;
+  if (!cf) return { ok: false, guard: true, reason: `el freno instalado (${opt}) no anota qué configuración lee` };
+  const TH = tyconHome();
+  if (underName(cf, TH.claudeDir(h))) return { ok: false, guard: true, reason: `el freno instalado lee ${cf}` };
+  const mine = TH.configFile(h);
+  const same = samePath(path.resolve(cf), path.resolve(mine)) || Boolean(real(cf) && real(mine) && samePath(real(cf), real(mine)));
+  if (!same) return { ok: false, guard: true, reason: `el freno instalado lee ${cf} y esta máquina usa ${mine}` };
+  return { ok: true, guard: true };
+}
+
+/**
+ * ¿La línea de arranque de settings.json todavía llama a la copia fija por la carpeta del estado de siempre (o es una
+ * forma de antes de la copia fija)? Con las mismas preguntas que `startupLineFact` de upload-runs.js. Un settings.json
+ * que no está no tiene línea; uno ilegible no deja retirar (lo que no se mira no cuenta como limpio). Sólo lee.
+ */
+function startupLineKeepsOldState({ home, env = process.env, platform = process.platform } = {}) {
+  const h = home || os.homedir();
+  let SL;
+  try { SL = require('../setup/harness/startup-line.js'); } catch (e) { return { ok: false, reason: `no pude cargar startup-line.js (${e && e.message})` }; }
+  const file = env.TYCON_SETTINGS_PATH || path.join(tyconHome().claudeDir(h), 'settings.json');
+  let s;
+  try { s = JSON.parse(fs.readFileSync(file, 'utf8').replace(/^﻿/, '')); } catch (e) {
+    if (['ENOENT', 'ENOTDIR'].includes(e && e.code)) return { ok: true };
+    return { ok: false, reason: `${path.basename(file)} no se lee (${(e && e.code) || 'no parsea'}): no sé qué línea de arranque tiene` };
+  }
+  const cmds = ((s && s.hooks && Array.isArray(s.hooks.SessionStart)) ? s.hooks.SessionStart : [])
+    .flatMap((e) => (e && Array.isArray(e.hooks) ? e.hooks : [])).map((x) => (x && typeof x.command === 'string' ? x.command : '')).filter(Boolean);
+  if (cmds.some((c) => SL.isStale(c, h, platform) || SL.classify(c))) return { ok: false, line: true, reason: 'la línea de arranque todavía la nombra' };
+  return { ok: true };
+}
+
+/**
+ * Qué le pasa a cada uno de los dos lugares viejos en esta máquina, sin escribir: `retire` (se retira, con `permissions`
+ * a mudar) o `keep` con su motivo (`dangling`, `folder`, `file`, `elsewhere`, `line`, `guard`, `use`), y `reason`. Un
+ * lugar que no está trae `kind: null` y, si lo retiró el arnés, `retired` (su nota). En una máquina que no vive en la
+ * casa propia, `own: false` y nada que decir.
+ */
+function oldPlacesPlan({ home, env = process.env, platform = process.platform } = {}) {
+  const h = home || os.homedir();
+  const TH = tyconHome();
+  const own = TH.livesInOwnHome(h);
+  const notes = readOldPlacesNote(h);
+  const tree = real(PLACE().placePath(h));
+  const out = [];
+  for (const [id, ruta, now] of [['.tycon-pipeline', TH.legacyStateDir(h), TH.ownStateDir(h)], ['tycon.json', TH.legacyConfigFile(h), TH.configFile(h)]]) {
+    const it = { id, ruta, now, own, kind: null, retire: false, keep: null, reason: null, permissions: 0, retired: notes[id] || null };
+    let st = null;
+    try { st = fs.lstatSync(ruta); } catch (_) { st = null; }
+    if (st) it.kind = st.isSymbolicLink() ? (real(ruta) ? 'link' : 'dangling') : (st.isDirectory() ? 'folder' : 'file');
+    if (!st || !own) { out.push(it); continue; }
+    if (it.kind !== 'link') { it.keep = it.kind; out.push(it); continue; }
+    it.target = real(ruta);
+    if (!samePath(it.target, real(now))) { it.keep = 'elsewhere'; out.push(it); continue; }
+    if (id === '.tycon-pipeline') {
+      const l = startupLineKeepsOldState({ home: h, env, platform });
+      if (!l.ok) { it.keep = 'line'; it.reason = l.reason; out.push(it); continue; }
+    } else {
+      const g = guardReadsNewConfig({ home: h, env });
+      if (!g.ok) { it.keep = 'guard'; it.reason = g.reason; out.push(it); continue; }
+    }
+    const u = legacyUses({ home: h, from: ruta, tree });
+    if (!u.ok) { it.keep = 'use'; it.reason = u.reason; out.push(it); continue; }
+    it.retire = true;
+    it.permissions = u.permissions || 0;
+    out.push(it);
+  }
+  return out;
+}
+
+/**
+ * Retira los lugares viejos que `oldPlacesPlan` da por retirables: primero sus permisos (con respaldo), después un
+ * `unlink` del enlace, vuelto a mirar justo antes. Con `check`, sólo dice lo que haría. No corre durante una mudanza
+ * (su diario existe, o `keepLegacy`): la deja con sus enlaces, que la línea vieja necesita si se corta, y el arranque
+ * siguiente los retira. Devuelve las líneas para la persona y lo que retiró (o retiraría).
+ * @returns {{lines:string[], retired:string[], planned:{where:string,id:string,action:string}[]}}
+ */
+function retireOldPlaces({ home, check = false, keepLegacy = false, env = process.env, platform = process.platform } = {}) {
+  const h = home || os.homedir();
+  const res = { lines: [], retired: [], planned: [] };
+  if (keepLegacy || moveInProgress(h)) return res;
+  let plan;
+  try { plan = oldPlacesPlan({ home: h, env, platform }); } catch (e) { res.lines.push(`⚠️ tycon: no pude mirar los lugares viejos (${e && e.message}); quedan como estaban`); return res; }
+  for (const it of plan.filter((x) => x.retire)) {
+    res.planned.push({ where: it.ruta, id: it.id, action: 'remove' });
+    if (check) { res.lines.push(`(--check) tycon: retiraría ${it.ruta}: es un enlace a ${it.now}${it.permissions ? ` (y ${it.permissions} permiso(s) de settings.json que lo nombran pasarían a ${it.now})` : ''}`); continue; }
+    let moved = 0;
+    if (it.permissions) {
+      let r;
+      try { r = retirePermissions({ from: it.ruta, to: it.now, home: h }); } catch (e) { r = { notes: [e && e.message ? e.message : String(e)] }; }
+      if (r.notes.length) { res.lines.push(`⚠️ tycon: ${it.ruta} queda: no pude sacar los permisos que lo nombran (${r.notes.join('; ')})`); continue; }
+      moved = r.removed + r.replaced;
+    }
+    try {
+      if (!fs.lstatSync(it.ruta).isSymbolicLink()) continue;
+      removeName(it.ruta);
+    } catch (e) {
+      if (e && e.code === 'ENOENT') continue;   // otra sesión lo retiró recién
+      res.lines.push(`⚠️ tycon: no pude retirar ${it.ruta} (${e && (e.code || e.message)}): queda como estaba`);
+      continue;
+    }
+    noteOldPlaceRetired(h, it.id, moved);
+    res.retired.push(it.id);
+    res.lines.push(`✓ tycon: retiré ${it.ruta}: era un enlace a ${it.now}${moved ? `; ${moved} permiso(s) de settings.json que lo nombraban quedaron con ${it.now}` : ''}`);
+  }
+  return res;
+}
+
+/**
+ * Después de una vuelta atrás: un lugar viejo que retiró el arnés (su nota) y que lo restaurado vuelve a usar (la línea
+ * de arranque vieja, un hook, la línea de CLAUDE.md: lo que no es un permiso) se repone como enlace a su lugar nuevo,
+ * como lo dejaban las versiones de antes del retiro. Sin la nota (lo borró la persona), con algo en ese nombre o fuera
+ * de la casa propia, no se toca. El arranque siguiente lo vuelve a retirar cuando ya nada lo use. Devuelve las líneas.
+ */
+function restoreOldPlaces({ home, env = process.env, platform = process.platform } = {}) {
+  const h = home || os.homedir();
+  const TH = tyconHome();
+  const out = [];
+  if (!TH.livesInOwnHome(h)) return out;
+  const notes = readOldPlacesNote(h);
+  for (const [id, ruta, now, dir] of [['.tycon-pipeline', TH.legacyStateDir(h), TH.ownStateDir(h), true], ['tycon.json', TH.legacyConfigFile(h), TH.configFile(h), false]]) {
+    if (!notes[id]) continue;
+    try { fs.lstatSync(ruta); continue; } catch (_) { /* no está: se mira si hace falta */ }
+    const line = id === '.tycon-pipeline' ? startupLineKeepsOldState({ home: h, env, platform }) : { ok: true };
+    const uses = line.ok ? legacyUses({ home: h, from: ruta, tree: real(PLACE().placePath(h)) }) : { ok: false };
+    if (line.ok && uses.ok) continue;
+    if (!fs.existsSync(now)) { out.push(`lo restaurado nombra ${ruta} y no lo repuse: ${now} no está`); continue; }
+    try {
+      fs.mkdirSync(path.dirname(ruta), { recursive: true });
+      fs.symlinkSync(now, ruta, dir ? (platform === 'win32' ? 'junction' : 'dir') : 'file');
+    } catch (e) { out.push(`lo restaurado nombra ${ruta} y no pude reponerlo (${e && (e.code || e.message)})`); continue; }
+    noteOldPlaceRetired(h, id, null);
+    out.push(`repuse ${ruta} → ${now}: lo restaurado lo usa (${line.ok ? uses.reason : line.reason}); el arranque siguiente lo vuelve a retirar cuando nada lo use`);
+  }
+  return out;
+}
+
+/** Lo anotado de los lugares viejos retirados (`{ <id>: { at, permissions } }`), o `{}`. */
+function readOldPlacesNote(home) {
+  try {
+    const n = JSON.parse(fs.readFileSync(path.join(stateDirOf(home || os.homedir()), OLD_PLACES_NOTE), 'utf8'));
+    return n && typeof n === 'object' && n.places && typeof n.places === 'object' ? n.places : {};
+  } catch (_) { return {}; }
+}
+/** Anota en la carpeta del estado que un lugar viejo se retiró (lo dice `doctor`); `null` borra su renglón. Nunca frena. */
+function noteOldPlaceRetired(home, id, permissions) {
+  try {
+    const dir = stateDirOf(home || os.homedir());
+    const places = readOldPlacesNote(home);
+    if (permissions === null) delete places[id]; else places[id] = { at: new Date().toISOString(), permissions };
+    fs.mkdirSync(dir, { recursive: true });
+    fs.writeFileSync(path.join(dir, OLD_PLACES_NOTE), JSON.stringify({ places }, null, 2) + '\n');
   } catch (_) { /* la anotación nunca frena el arranque */ }
 }
 
@@ -1826,11 +2014,15 @@ function cli(argv) {
     const check = argv.includes('--check');
     const r = asegurarEnlace({ clon: arg('--clone'), home: arg('--home'), check, forzar: arg('--link'), prefer: arg('--prefer'), keepLegacy: argv.includes('--keep-legacy') });
     process.stdout.write(r.mensaje + '\n');
+    // los otros dos lugares viejos, con la misma regla: después del lugar, y nunca durante una mudanza
+    const o = retireOldPlaces({ home: arg('--home'), check, keepLegacy: argv.includes('--keep-legacy') });
+    for (const l of o.lines) process.stdout.write(l + '\n');
     // el plan del instalador: sólo con --check, en el temporal que deja `--plan-json`. Trae
-    // los dos nombres del lugar, cada uno con lo que le pasaría
+    // los dos nombres del lugar, cada uno con lo que le pasaría, y los lugares viejos que se retirarían
     const action = planAction(r.accion);
     const planned = action ? [{ where: r.ruta, id: PLACE().PLACE_NAME, action }] : [];
     if (r.legacy && r.legacy.action) planned.push({ where: r.legacy.ruta, id: PLACE().LEGACY_PLACE_NAME, action: r.legacy.action });
+    planned.push(...o.planned);
     if (check) appendPlan(process.env.TYCON_PLAN_PIECES, planned);
     process.exit(r.accion === 'invalid' || r.accion === 'refused' ? 2 : 0);
   }
@@ -1874,6 +2066,6 @@ if (require.main === module) {
   aliasArgv('scripts/lib/canonical-path.js', { exitCode: 2 });   // los nombres viejos siguen andando
   cli(process.argv.slice(2));
 }
-module.exports = { aviso, asegurarEnlace, estadoEnlace, rutaEnlace, esClonDelArnes, ensurePlace, placePieces, placePlan, nameState, pointName, removeName, takePlaceLock, LEGACY_FOR_NEW_MACHINES, ensureRepoLinks, isSingleRepo, REPO_LINKS, separateSkillsClone, ignoreSyncedSkills, ownHardLink, forgetHardLink, hardLinksFile, packEntries, cli };
+module.exports = { aviso, asegurarEnlace, estadoEnlace, rutaEnlace, esClonDelArnes, ensurePlace, placePieces, placePlan, nameState, pointName, removeName, takePlaceLock, LEGACY_FOR_NEW_MACHINES, ensureRepoLinks, isSingleRepo, REPO_LINKS, separateSkillsClone, ignoreSyncedSkills, ownHardLink, forgetHardLink, hardLinksFile, packEntries, oldPlacesPlan, retireOldPlaces, restoreOldPlaces, guardReadsNewConfig, readOldPlacesNote, noteOldPlaceRetired, OLD_PLACES_NOTE, cli };
 // el nombre del lugar, que sale de place.js, cargada al pedirlo
 Object.defineProperty(module.exports, 'NOMBRE_ENLACE', { enumerable: true, get: () => PLACE().PLACE_NAME });

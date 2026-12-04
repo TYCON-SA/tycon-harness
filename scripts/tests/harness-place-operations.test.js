@@ -23,6 +23,8 @@
  *       cuando difiere de HOME.
  *   T42 una máquina que recibe el retiro tarde lo hace igual, sea cual sea su forma (mudada o no, con o sin el lugar);
  *   T43 no se retira el nombre por el que corre quien llama, ni uno por el que pasa el lugar, ni en la mudanza.
+ *   T44 los otros dos lugares viejos (la carpeta del estado de siempre y la configuración vieja): sólo un enlace sin uso,
+ *       con la línea de arranque reescrita y el freno leyendo la nueva; --check no escribe; la vuelta atrás los repone.
  * 🔴 Nunca la HOME real: el laboratorio fija HOME y USERPROFILE a su carpeta y se niega a seguir si os.homedir() da otra.
  */
 const fs = require('fs');
@@ -400,6 +402,87 @@ test('T43 Retirement_NotThroughItself_NotUnderThePlace_KeepLegacyForTheMove', ()
     assert.strictEqual(fs.readFileSync(roSettings, 'utf8'), text8, '(7) settings.json cambió');
     assert.deepStrictEqual([...fs.readdirSync(path.join(h8, '.claude')), ...fs.readdirSync(ro)].filter((n) => /bak-retire|tmp-retire/.test(n)), [], '(7) quedó un respaldo o un temporal');
   } else console.log('⏭ T43 (7): NO MEDIDO — Windows o root: no hay permiso que negar así');
+});
+
+// ── T44 ─────────────────────────────────────────────────────────────────────────────────────────────────────────────
+// Los otros dos lugares viejos de una máquina mudada: la carpeta del estado de siempre y la
+// configuración vieja. La regla los retira sólo si son un enlace a su lugar nuevo y lo registrado son permisos; la carpeta
+// del estado, además, con la línea de arranque ya reescrita; la configuración, con el freno de producción leyendo la
+// nueva. `--check` no escribe. La vuelta atrás que devuelve la línea vieja repone el enlace, y la regla lo vuelve a
+// retirar con la línea nueva. En Windows la carpeta es una unión, como en la máquina de verdad.
+test('T44 OldPlaces_RetiredOnlyWhenNothingUsesThem_RestoredByRollback @story-8.24 @ac-5 @ac-7', () => {
+  const TH = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
+  const SL = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'startup-line.js'));
+  const sys = dir('sistema', `s-${++seq}`);
+  const prevRoot = process.env.TYCON_PROD_ROOT;
+  process.env.TYCON_PROD_ROOT = sys;
+  try {
+    const settingsOf = (h) => path.join(h, '.claude', 'settings.json');
+    const moved = (name, { line = 'new', perm = true } = {}) => {
+      const h = home(name);
+      const st = path.join(h, '.tycon', 'state'); fs.mkdirSync(st, { recursive: true });
+      fs.writeFileSync(path.join(h, '.tycon', 'config.json'), '{ "install": { "profile": "full" } }\n');
+      link(st, TH.legacyStateDir(h));
+      const cmd = SL.lineFor(line === 'new' ? st : TH.legacyStateDir(h), h, process.platform).command;
+      const s = { hooks: { SessionStart: [{ hooks: [{ type: 'command', command: cmd }] }] } };
+      if (perm) s.permissions = { allow: ['Bash(node ~/.claude/.tycon-pipeline/scripts/x.js)'] };
+      fs.writeFileSync(settingsOf(h), JSON.stringify(s, null, 2) + '\n');
+      return h;
+    };
+    const plan = (h) => Object.fromEntries(CP.oldPlacesPlan({ home: h }).map((x) => [x.id, x]));
+    // (a) la línea nueva y un permiso: --check no escribe; la regla retira y pasa el permiso
+    const h = moved('viejos-limpia');
+    const before = homeHash(h);
+    const chk = CP.retireOldPlaces({ home: h, check: true });
+    assert.strictEqual(homeHash(h), before, '(a) --check escribió');
+    assert.deepStrictEqual(chk.planned.map((x) => [x.id, x.action]), [['.tycon-pipeline', 'remove']], `(a) el plan: ${JSON.stringify(chk)}`);
+    const r = CP.retireOldPlaces({ home: h });
+    assert.ok(!exists(TH.legacyStateDir(h)), `(a) la carpeta vieja no se retiró: ${r.lines.join(' · ')}`);
+    assert.ok(fs.existsSync(path.join(h, '.tycon', 'state')), '(a) el estado nuevo se tocó');
+    assert.deepStrictEqual(JSON.parse(fs.readFileSync(settingsOf(h), 'utf8')).permissions.allow, ['Bash(node ~/.tycon/state/scripts/x.js)'], '(a) el permiso');
+    assert.ok(CP.readOldPlacesNote(h)['.tycon-pipeline'], '(a) el retiro no quedó anotado');
+    assert.deepStrictEqual(CP.retireOldPlaces({ home: h }).lines, [], '(a) la segunda corrida dijo algo');
+    // (b) la vuelta atrás devuelve la línea vieja: se repone el enlace y se borra la nota; con la línea nueva, se vuelve a retirar
+    const s = JSON.parse(fs.readFileSync(settingsOf(h), 'utf8'));
+    s.hooks.SessionStart[0].hooks[0].command = SL.lineFor(TH.legacyStateDir(h), h, process.platform).command;
+    fs.writeFileSync(settingsOf(h), JSON.stringify(s, null, 2) + '\n');
+    const back = CP.restoreOldPlaces({ home: h });
+    assert.ok(isLink(TH.legacyStateDir(h)) && real(TH.legacyStateDir(h)) === real(path.join(h, '.tycon', 'state')), `(b) no se repuso: ${back.join(' · ')}`);
+    assert.ok(!CP.readOldPlacesNote(h)['.tycon-pipeline'], '(b) la nota sigue');
+    assert.strictEqual(plan(h)['.tycon-pipeline'].keep, 'line', '(b) con la línea vieja, la regla lo retiraría');
+    s.hooks.SessionStart[0].hooks[0].command = SL.lineFor(path.join(h, '.tycon', 'state'), h, process.platform).command;
+    fs.writeFileSync(settingsOf(h), JSON.stringify(s, null, 2) + '\n');
+    CP.retireOldPlaces({ home: h });
+    assert.ok(!exists(TH.legacyStateDir(h)), '(b) con la línea nueva otra vez, no se volvió a retirar');
+    assert.deepStrictEqual(CP.restoreOldPlaces({ home: h }), [], '(b) sin uso, la vuelta atrás repuso algo');
+    // (c) la línea vieja: queda; sin mudar: nada que decir; un enlace a otro lado: queda
+    const h2 = moved('viejos-linea-vieja', { line: 'old' });
+    CP.retireOldPlaces({ home: h2 });
+    assert.ok(isLink(TH.legacyStateDir(h2)), '(c) con la línea vieja se retiró');
+    const h3 = home('viejos-sin-mudar'); fs.mkdirSync(TH.legacyStateDir(h3), { recursive: true });
+    assert.ok(CP.oldPlacesPlan({ home: h3 }).every((x) => !x.own && !x.retire && !x.keep), '(c) una casa sin mudar dice algo');
+    const h4 = moved('viejos-otro-lado'); fs.unlinkSync(TH.legacyStateDir(h4)); link(dir('otro-estado', `o-${++seq}`), TH.legacyStateDir(h4));
+    CP.retireOldPlaces({ home: h4 });
+    assert.strictEqual(plan(h4)['.tycon-pipeline'].keep, 'elsewhere', '(c) un enlace a otro lado');
+    assert.ok(isLink(TH.legacyStateDir(h4)), '(c) un enlace a otro lado se retiró');
+    // (d) la configuración vieja, como enlace (en Windows sólo si el sistema deja crear un enlace a un archivo)
+    const h5 = moved('viejos-config', { perm: false });
+    try { fs.symlinkSync(path.join(h5, '.tycon', 'config.json'), TH.legacyConfigFile(h5), 'file'); } catch (e) {
+      console.log(`⏭ T44 (d): NO MEDIDO — no se pudo crear un enlace a un archivo (${e.code})`); return;
+    }
+    const opt = path.join(sys, 'opt', 'tycon'); fs.mkdirSync(path.join(opt, 'hooks'), { recursive: true });
+    fs.writeFileSync(path.join(opt, 'hooks', 'prod-access-guard.js'), '// freno de juguete\n');
+    fs.writeFileSync(path.join(opt, 'places.json'), JSON.stringify({ config_file: TH.legacyConfigFile(h5) }) + '\n');
+    assert.strictEqual(plan(h5)['tycon.json'].keep, 'guard', '(d) un freno que lee la vieja');
+    fs.writeFileSync(path.join(opt, 'places.json'), '{ esto no es json\n');
+    assert.strictEqual(plan(h5)['tycon.json'].keep, 'guard', '(d) un places.json ilegible');
+    fs.writeFileSync(path.join(opt, 'places.json'), JSON.stringify({ config_file: path.join(h5, '.tycon', 'config.json') }) + '\n');
+    CP.retireOldPlaces({ home: h5 });
+    assert.ok(!exists(TH.legacyConfigFile(h5)), '(d) con el freno leyendo la nueva, no se retiró');
+    assert.ok(fs.existsSync(path.join(h5, '.tycon', 'config.json')), '(d) la configuración nueva se tocó');
+  } finally {
+    if (prevRoot === undefined) delete process.env.TYCON_PROD_ROOT; else process.env.TYCON_PROD_ROOT = prevRoot;
+  }
 });
 
 // ── T7 ──────────────────────────────────────────────────────────────────────────────────────────────────────────────

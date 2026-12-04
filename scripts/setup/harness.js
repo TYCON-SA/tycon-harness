@@ -3779,6 +3779,49 @@ function placeFacts(ctx, tree, { count = true } = {}) {
   }
   return { place, legacy, registered, retired };
 }
+/**
+ * La regla de los lugares viejos (canonical-path.js) que trae `fn`: la de este programa si corre desde un árbol, y si no
+ * (la copia fija, o un programa más viejo) la del árbol. Así una vuelta atrás a un árbol de antes del retiro usa las
+ * preguntas de hoy. null si ninguna la trae.
+ */
+function oldPlacesLib(tree, fn) {
+  for (const lib of [path.join(__dirname, '..', 'lib', 'canonical-path.js'), tree ? path.join(tree, 'scripts', 'lib', 'canonical-path.js') : null]) {
+    try { if (lib && fs.existsSync(lib)) { const m = require(lib); if (m && typeof m[fn] === 'function') return m; } } catch (_) { /* la que sigue */ }
+  }
+  return null;
+}
+/**
+ * Las líneas de doctor sobre los otros dos lugares viejos de una máquina que vive en la casa propia (la carpeta del
+ * estado de siempre y la configuración vieja), una por lugar: se retiró, se retira solo en el próximo arranque, o queda y
+ * por qué. Las preguntas son las de la regla del lugar (`oldPlacesPlan` de canonical-path.js, ver `oldPlacesLib`); sin
+ * ella no dice nada. Nunca tira.
+ */
+function oldPlacesItems(ctx, tree, add) {
+  let plan;
+  try {
+    const CP = oldPlacesLib(tree || ctx.tree, 'oldPlacesPlan');
+    if (!CP) return;
+    plan = CP.oldPlacesPlan({ home: ctx.home, env: ctx.env, platform: ctx.platform });
+  } catch (e) { add('warn', `los lugares viejos de la carpeta de Claude Code: no pude mirarlos (${(e && e.message) || e})`); return; }
+  for (const it of plan) {
+    if (!it.own) continue;
+    const name = tildePath(ctx, it.ruta);
+    const now = tildePath(ctx, it.now);
+    if (!it.kind) { if (it.retired) add('ok', `${name} se retiró (${String(it.retired.at || '').slice(0, 10)}${it.retired.permissions ? `; ${it.retired.permissions} permiso(s) quedaron con ${now}` : ''})`); continue; }
+    if (it.retire) { add('ok', `${name} sigue como enlace a ${now} — se retira solo la próxima vez que arranque o se instale, porque nada más lo usa`); continue; }
+    const guardFix = `reinstalá el freno de producción: sudo bash ${path.join(tree || ctx.tree || '', 'scripts', 'production', 'install-guard.sh')}`;
+    const why = {
+      dangling: 'está colgado: ya no se repara; borralo si nada lo usa',
+      folder: `es una carpeta real: no la toco; el arnés usa ${now}`,
+      file: `es un archivo real: no lo toco; el arnés usa ${now}`,
+      elsewhere: `es un enlace a ${it.target}, no a ${now}: no lo toco`,
+      line: `queda: ${it.reason}; el próximo arranque la pasa a ${now} y lo retira`,
+      guard: `queda: ${it.reason}, y el freno sigue leyéndolo — ${guardFix}`,
+      use: `queda: ${it.reason}; no se retira mientras algo registrado lo nombre`,
+    }[it.keep] || `queda (${it.keep})`;
+    add('warn', `${name} ${why}`);
+  }
+}
 /** Las líneas de doctor sobre el lugar. El conflicto y «ningún nombre resuelve» (rojo) los dice el bloque del enlace. */
 function placeItems(ctx, f, add) {
   if (f.place.path && f.place.target) {
@@ -4099,6 +4142,8 @@ function cmdDoctor(ctx) {
     add('ok', `versión ${state.version.number} (bajada) · instalada ${state.version && state.version.installed_at ? state.version.installed_at : '—'}`);
     // el nombre viejo del lugar también en una máquina mudada: si quedó (y por qué) o si se retiró
     if (withClaude) legacyItems(ctx, placeFacts(ctx, tree), add);
+    // los otros dos lugares viejos (la carpeta del estado de siempre y la configuración vieja): si quedan, por qué
+    if (withClaude) oldPlacesItems(ctx, tree, add);
     // sin Claude Code no hay enlace en su carpeta: el lugar del arnés es su árbol
     facts = { place: { path: withClaude ? linkPath(ctx.home) : tree, dir: tree, kind: 'release' } };
     return out('managed (versión bajada)', items.some((i) => i.level === 'fail') ? 1 : 0);
@@ -4112,6 +4157,7 @@ function cmdDoctor(ctx) {
   } else if (!linkResolvesTo(ctx, tree)) add('fail', `el enlace ${linkPath(ctx.home)} no apunta al árbol ${tree} (${where.dir || 'colgado o ausente'}): harness.js install, o link --local`);
   facts = placeFacts(ctx, tree);
   placeItems(ctx, facts, add);
+  oldPlacesItems(ctx, tree, add);
   // la mudanza a ~/.tycon: una que falló y se deshizo no se reintenta sola; una cortada, la repara el arranque
   if (state.migrate_home && state.migrate_home.status === 'failed') add('warn', `la mudanza a ~/.tycon falló (${state.migrate_home.reason || '—'}, ${state.migrate_home.at || '—'}) y se deshizo: no se reintenta sola — a mano: harness.js migrate --to-home`);
   { const MH = mod('move-home'); const j = MH.readJournal(ctx); if (j) add('fail', `hay una mudanza a ~/.tycon a medias (${MH.journalPath(ctx)}, etapa «${j.stage}»): el próximo arranque la completa o la deshace`); }
@@ -4922,6 +4968,13 @@ function cmdRollback(ctx) {
     let legacyBack = null;
     try { legacyBack = restoreLegacyIfUsed(ctx, state.tree, state); } catch (e) { legacyBack = `no pude reponer el nombre viejo del lugar (${e.message}): harness.js relocate muda lo restaurado al lugar`; }
     if (legacyBack) log(legacyBack);
+    // …y lo mismo con los otros dos lugares viejos (la línea de arranque de antes nombra la carpeta del estado de siempre)
+    let oldBack = [];
+    try {
+      const CP = oldPlacesLib(state.tree, 'restoreOldPlaces');
+      if (CP) oldBack = CP.restoreOldPlaces({ home: ctx.home, env: ctx.env, platform: ctx.platform });
+    } catch (e) { oldBack = [`no pude reponer los lugares viejos (${e.message}): harness.js doctor dice qué falta`]; }
+    for (const l of oldBack) log(l);
     // sólo si los árboles se movieron cambia lo registrado: una vuelta atrás frenada (una fuente en otra rama, con commits
     // propios) no re-registra ese clon como la versión instalada
     if (moved.length) {
@@ -4932,6 +4985,7 @@ function cmdRollback(ctx) {
     state.last_apply = nowIso();
     const lines = [`vuelta atrás a ${pick.reason}`];
     if (legacyBack) lines.push(legacyBack);
+    lines.push(...oldBack);
     if (state.mode === 'developer') lines.push(`modo desarrollador: restauré piezas y archivos; el git de ${state.tree} no se tocó`);
     // un rollback que vuelve a lo que la retención había deshecho (la copia `before-rollback` del anterior) la LEVANTA:
     // deshacer un rollback no deja una retención sobre la versión vieja
