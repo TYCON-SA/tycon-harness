@@ -828,6 +828,8 @@ const TEXTOS = {
   'ficha.carriles.titulo': { es: 'Commits por carril: pipeline, atajo declarado o ninguno', en: 'Commits per lane: pipeline, declared shortcut or none' },
   'ficha.carriles.paraQue': { es: 'Cuántos commits pasaron por el pipeline, cuántos por un atajo declarado y cuántos por ninguno.', en: 'How many commits went through the pipeline, how many through a declared shortcut and how many through none.' },
   'ficha.vueltas_atras.titulo': { es: 'Máquinas con una vuelta atrás vigente: no se actualizan solas', en: 'Machines with an active rollback: they do not update on their own' },
+  'ficha.origen_freno.titulo': { es: 'Máquinas con el freno de producción fuera del origen de hoy', en: 'Machines with the production guard outside today\'s origin' },
+  'ficha.origen_freno.paraQue': { es: 'Cuántas máquinas tienen el freno de producción instalado desde el origen viejo o desde otro. Con ninguna, el instalador deja de aceptar el viejo.', en: 'How many machines have the production guard installed from the old origin or another one. With none left, the installer stops accepting the old one.' },
   'ficha.vueltas_atras.paraQue': { es: 'Cuántas máquinas deshicieron una actualización y la retienen hasta que sale una versión posterior.', en: 'How many machines undid an update and hold it back until a later version comes out.' },
   'ficha.bus_factor.titulo': { es: 'Productos donde una sola persona hizo el 75 % o más de los commits del último año', en: 'Products where a single person made 75% or more of last year\'s commits' },
   'ficha.bus_factor.paraQue': { es: 'El riesgo de ingeniería no es el código: es quién es la única persona que sabe tocarlo.', en: 'The engineering risk is not the code: it is the only person who knows how to change it.' },
