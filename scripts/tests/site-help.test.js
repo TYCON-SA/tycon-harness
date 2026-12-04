@@ -465,3 +465,15 @@ test('A168_LaDireccionDelSitio_DondeLaTieneLaPantalla', () => {
     assert.ok(md.includes(idioma === 'es' ? `«${titulo}»` : `"${titulo}"`), `${idioma}: nombra «${titulo}»`);
   }
 });
+
+// 🔴 Falla con: «No existe» sin el pie con la versión ni la marca, como si fuera otro sitio
+test('F21-b Sitio_NoExiste_ConElPieDelSitio', async () => {
+  await conAyuda({}, async ({ h, entrar }) => {
+    const c = await entrar(PERSONA);
+    const r = await h.pedir('/oficinas', { cookie: c });
+    assert.strictEqual(r.status, 404);
+    const cuerpo = String(r.body || r.texto || r.cuerpo || '');
+    assert.match(cuerpo, /Esa página no existe/);
+    assert.match(cuerpo, /<footer class="pie"><span>[^<]* v[0-9]/, 'el pie con la versión, como las demás páginas');
+  });
+});

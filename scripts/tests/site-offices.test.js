@@ -527,3 +527,23 @@ test('F21-1 Pestana_ContadorDeFirmas_CuentaLaMano', () => {
   assert.strictEqual(r.esperanOLibres, 1, 'la que espera tu firma no se cuenta además como libre');
   assert.strictEqual(r.coordina, 'Coord macmini');
 });
+
+// 🔴 Falla con: «Cerradas» con sólo el día de la semana y la hora, que mezcla semanas distintas
+test('F21-b Oficinas_Cerradas_ConFecha', () => {
+  const code = fs.readFileSync(path.join(OFFICE_DIR, 'page.js'), 'utf8');
+  const fuente = code.match(/function horaDeSesion\(ms\)\{[\s\S]*?\n  return [^\n]*\}/)[0];
+  const DAYS = ['dom', 'lun', 'mar', 'mié', 'jue', 'vie', 'sáb'];
+  const horaDeSesion = new Function('DAYS', `${fuente}; return horaDeSesion;`)(DAYS);
+  const viejo = new Date(2026, 10, 21, 1, 41).getTime();
+  assert.strictEqual(horaDeSesion(viejo), 'sáb 21/11 01:41');
+  // stable-data: la función compara contra el reloj de la máquina; «hoy» sale del mismo reloj, así que no depende del día
+  const hoy = new Date(); hoy.setHours(9, 5, 0, 0);
+  assert.strictEqual(horaDeSesion(hoy.getTime()), '09:05');
+});
+
+// 🔴 Falla con: la pestaña del navegador «Oficinas del equipo» sin «· Sitio de la organización», como las demás páginas
+test('F21-b Oficinas_TituloComoLasDemas', () => {
+  const code = fs.readFileSync(path.join(OFFICE_DIR, 'page.js'), 'utf8');
+  assert.match(code, /document\.title=traducir\("Oficinas del equipo"\)\+" · "\+traducir\("Sitio de la organización"\)/);
+  assert.match(code, /"Sitio de la organización":"Organization site"/);
+});
