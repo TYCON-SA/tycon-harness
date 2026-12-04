@@ -204,8 +204,8 @@ sólo si la organización decidió bajar las conversaciones (sección «Conversa
 
 El detalle trae también la tarjeta **«Las firmas»**: qué se firmó en esa ejecución, cuándo (en UTC), quién y cómo. Las
 firmas salen del **registro común de firmas** de la máquina: las de la sesión de la ejecución, desde su arranque hasta su
-cierre. Arriba, la cuenta; después, una fila por firma, con una de cuatro marcas: **«Tuya»** (la firmaste vos, en la
-ventana, la terminal, un click o un «aprobado» escrito), **«Por delegación»** (la dio la coordinadora en tu nombre; va con
+cierre. Arriba, la cuenta; después, una fila por firma, con una de cuatro marcas: **«De una persona»** (la firmó la persona que dice la
+fila, en la ventana, la terminal, un click o un «aprobado» escrito; quien mira el sitio puede ser otra), **«Por delegación»** (la dio la coordinadora en tu nombre; va con
 su propio color y el glifo ⇄), **«Del arnés (trámite)»** (una firma de trámite, que el arnés da solo) o
 **«Hecha y avisada»** (una sesión sin permisos lo hizo y te avisó: no es una firma tuya).
 Una firma pedida por otra sesión lo dice, con los primeros 8 caracteres de esa sesión. Una firma anotada en el registro
@@ -370,8 +370,9 @@ fichas del tablero»).
 ### Las fichas del tablero
 
 El tablero de la noche mide el arnés y los proyectos en seis preguntas. El sitio muestra esas fichas en su pestaña, con
-el mismo número que el tablero: Arnés las agrupa por pregunta, y Proyectos y Ejecuciones las ponen en una grilla arriba de su
-tabla. Son 26, todas de la organización: sólo las ve quien mantiene. Una persona ve sus pestañas como antes.
+el mismo número que el tablero. Arnés agrupa las suyas por pregunta: son cuatro de las seis, porque las fichas de las otras
+dos están en Proyectos y en Ejecuciones, en una grilla arriba de su tabla. Son 28 (18 en Arnés, 7 en Proyectos y 3 en
+Ejecuciones), todas de la organización: sólo las ve quien mantiene. Una persona ve sus pestañas como antes.
 
 **En Arnés:**
 
@@ -380,7 +381,7 @@ tabla. Son 26, todas de la organización: sólo las ve quien mantiene. Una perso
 - **Cierres que dejaron prueba de que la cosa anda corriendo** (`dod`). De las historias cerradas, cuántas dejaron evidencia de que se probó en vivo.
 - **Lo que vuelve: historias con un seguimiento posterior** (`rework`). Qué parte de lo entregado hubo que volver a tocar.
 - **Por qué volvió: defecto nuestro contra cambio de requisito** (`rework_por_causa`). Separa lo que volvió por un error nuestro de lo que volvió porque cambió lo que se pedía.
-- **Lo rehecho al lado de lo entregado, mes por mes** (`rework_por_mes`). Muestra, para cada uno de los últimos meses, cuántas historias se entregaron y cuántas se rehicieron por cada causa, para ver si lo rehecho crece o baja.
+- **Lo rehecho al lado de lo entregado, mes por mes** (`rework_por_mes`). Muestra, para cada uno de los últimos meses, cuántas historias se entregaron y cuántas se rehicieron por cada causa, para ver si lo rehecho crece o baja. Suma menos que «Por qué volvió»: aquélla cuenta todo lo rehecho, de cualquier fecha; ésta, sólo lo de estos meses que tiene fecha.
 - **¿Vuelve menos lo que pasó por el pipeline?** (`rework_por_carril`). Compara, por repo, lo que volvió con constancia del pipeline contra lo que no la tiene.
 - **Puntaje de mutación: proporción de mutantes que las pruebas matan** (`mutacion`). Si las pruebas se rompen cuando se rompe el código a propósito.
 - **Ejecuciones de pruebas que evaluaron el umbral del 75 % sobre las líneas tocadas** (`cobertura_tocada_evaluo`). Cuántas veces la cobertura de lo que se tocó se midió de verdad.
@@ -400,7 +401,7 @@ tabla. Son 26, todas de la organización: sólo las ve quien mantiene. Una perso
 - **En el backlog: escritas y todavía sin arrancar** (`backlog`). Cuántas historias hay escritas sin empezar.
 - **Con un estado que el diccionario no reconoce** (`estados_sin_diccionario`). Los estados que nadie tradujo: son la lista de trabajo del próximo diccionario.
 - **Tiempo por etapa: de listo para desarrollar a cerrado** (`tiempo_por_etapa`). Dónde se queda parado el trabajo entre una etapa y la siguiente.
-- **Historias empezadas que llevan mucho en su estado** (`edad_estado`). El trabajo empezado que no se mueve hace días.
+- **Historias empezadas que llevan mucho en su estado** (`edad_estado`). El trabajo empezado —en curso o bloqueado— que no se mueve hace días. En Proyectos, «paradas» cuenta sólo las en curso.
 - **Cambios de código sin historia** (`sin_historia`). Las entradas a main de los últimos 28 días que no nombran su historia. Sólo se mide: no frena a nadie.
 - **Productos donde una sola persona hizo el 75 % o más de los commits del último año** (`bus_factor`). El riesgo de ingeniería no es el código: es quién es la única persona que sabe tocarlo.
 - **Productos sin pipeline de producción** (`sin_pipeline_de_prod`). No es calidad: es exposición. Para ellos «despliegues» es cero porque no hay a dónde mirar.

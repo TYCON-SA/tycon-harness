@@ -117,7 +117,7 @@ const PATRONES_EN=[
   [/^(Firma|Cuadro|Espera|Del tablero|Pendiente): (.+)$/,(m,etiqueta,dato)=>`${traducirTexto(etiqueta)}: ${dato}`],
   [/^Agrandar la oficina de (.+)$/,"Enlarge the office of $1"],[/^sin novedades desde las (.+)$/,"no news since $1"],[/^sin conexión desde (.+)$/,"no connection since $1"],
   [/^Te toca: (.+)$/,"Your turn: $1"],[/^Trabado: (.+)$/,"Stuck: $1"],[/^Conversación de (.+)$/,"Conversation with $1"],[/^Escribirle a (.+)$/,"Write to $1"],[/^Mensaje para (.+)$/,"Message for $1"],
-  [/^La oficina de (.+)$/,"The office of $1"],[/^Las sesiones de (.+)$/,"The sessions of $1"],[/^Al día a las (.+)$/,"Up to date at $1"],[/^pedidos leídos a las (.+)$/,"requests read at $1"],
+  [/^La oficina de (.+)$/,"The office of $1"],[/^Las sesiones de (.+), como estaban a las (.+) \(después, sin conexión\)$/,"The sessions of $1, as they were at $2 (no connection since then)"],[/^Las sesiones de (.+)$/,"The sessions of $1"],[/^Al día a las (.+)$/,"Up to date at $1"],[/^pedidos leídos a las (.+)$/,"requests read at $1"],
   [/^(.+): no llegan fotos nuevas$/,(m,x)=>traducir(x)+": no new photos arrive"],[/^foto de las (.+)$/,"photo at $1"],
   [/^Libres: (.+)$/,"Free: $1"],[/^Inactiva: (.+)$/,"Inactive: $1"],[/^Memoria en uso: (.+)$/,"Memory in use: $1"],[/^Procesador: (.+)$/,"Processor: $1"],[/^No se pudo leer: (.+)$/,"Could not read: $1"],
   [/^No se pudo quitar: (.+)$/,"Could not remove: $1"],[/^última actividad (.+)$/,"last activity $1"],[/^última novedad (.+)$/,"last news $1"],
@@ -1125,6 +1125,8 @@ function textoDeContador(n,clave){const c=CONTADORES[clave];return c?c[n===1?0:1
 // sin conexión, lo que se ve es de antes del corte: nadie se cuenta disponible (null: no se sabe)
 // espera tu firma la que tiene la mano levantada al dueño, como dice su tarjeta: una firma pendiente del registro la levanta
 // aunque la sesión esté coordinando o esperando
+// sin conexión, las tarjetas son las de antes del corte: el título lo dice, para que nadie las lea como de ahora
+function tituloDeSesiones(quien,desde){return desde?"Las sesiones de "+quien+", como estaban a las "+desde+" (después, sin conexión)":"Las sesiones de "+quien}
 function resumenDeOficina(foto,{sinConexion=false}={}){const a=(foto&&foto.agents)||[],pide=x=>x.mano==="dueno"||x.estado==="firma"||x.estado==="pregunta",n=l=>a.filter(x=>!pide(x)&&l.includes(x.estado)).length,c=a.find(x=>x.estado==="coordina"||x.comoTrabaja==="Coordinando");
   return {sesiones:a.length,trabajando:n(["trabajando","prueba"]),firma:a.filter(pide).length,esperanOLibres:sinConexion?null:n(["espera","esperando","parada","libre","inactiva"]),coordina:c?c.nombre:null}}
 // qué hace la pestaña cuando se corta la conexión, según el código con que la cerró el sitio
@@ -1208,7 +1210,7 @@ function arrancarOficinas(){
     else if(o.fotoDesde)f.stats.append(el("span","stat firma","foto de las "+hhmmDe(o.fotoDesde)+": no llegan fotos nuevas"));
     if(o.foto&&o.foto.meta&&o.foto.meta.recorte)f.stats.append(el("span","stat",o.foto.meta.recorte));
     (o.marcas||[]).forEach(m=>f.stats.append(el("span","stat firma",m==="clave_copiada"?"posible clave copiada":m==="mas_nueva"?"más nueva que el sitio":m)));
-    f.cover.setAttribute("aria-label","Agrandar la oficina de "+quien);f.stage.setAttribute("aria-label","La oficina de "+quien);f.titulo.textContent="Las sesiones de "+quien;
+    f.cover.setAttribute("aria-label","Agrandar la oficina de "+quien);f.stage.setAttribute("aria-label","La oficina de "+quien);f.titulo.textContent=tituloDeSesiones(quien,o.sinConexionDesde?hhmmDe(o.sinConexionDesde):null);f.bloque.classList.toggle("sin-conexion",!!o.sinConexionDesde);
     // la ficha lee de DATA lo que no es de la persona (sus tokens): mientras se pintan, DATA es la foto de esta oficina
     // tocar una tarjeta abre su ventana con esa misma foto: la conversación se pide a esta máquina
     const antes=fuenteCharla,datos=DATA;fuenteCharla={fuente:"site",maquina:o.id};DATA=o.foto||{};

@@ -71,6 +71,8 @@ const leidoPorElSitio = (m, f, ahora, { propio = false } = {}) => {
     : { leidoDia: f && f.fecha ? f.fecha : null };
 };
 const SOLO_SEGUIMIENTO = new Set(['dependencias_rechazadas_sin_deuda']);
+// una aceptada ya se decidió: su ficha pide decidir sólo si hay alguna que nadie sigue (la de su pedido cerrado sin tarea)
+const ACEPTADAS_YA_DECIDIDAS = new Set(['en_su_tarea', 'decidida_sin_tarea']);
 function filaNoMedida(clave, titulo, motivo) { return { clave, titulo, estado: 'no_medido', valor: null, motivo }; }
 
 /** Cuántos de `hoy` no estaban en `ayer`. */
@@ -96,7 +98,12 @@ function filasInicioMantenedor(m, { ahora = Date.now(), enlaceOperaciones = null
     if (!rub) filas.push(filaNoMedida(clave, titulo, cf(dep)));
     else if (!Number.isFinite(rub[k])) filas.push(filaNoMedida(clave, titulo, sinDato));
     // las rechazadas sin deuda no se deciden en el sitio: cada equipo las sigue en su tarea
-    else filas.push(filaMedida(clave, titulo, rub[k], { fecha: dep.fecha, momento: dep.momento, ...(SOLO_SEGUIMIENTO.has(clave) ? { seguimiento: true } : {}) }));
+    else {
+      const lista = k === 'aceptadas_sin_resolver' && m.decisiones && m.decisiones.estado === 'medido'
+        ? require('./decisions.js').decisiones(m).filter((d) => d.fuente === 'dependencias' && d.rubro === k) : null;
+      const soloSeguir = SOLO_SEGUIMIENTO.has(clave) || (lista && lista.length > 0 && lista.every((d) => ACEPTADAS_YA_DECIDIDAS.has(d.sinLugar)));
+      filas.push(filaMedida(clave, titulo, rub[k], { fecha: dep.fecha, momento: dep.momento, ...(soloSeguir ? { seguimiento: true } : {}) }));
+    }
   }
   const vig = m.vigilante;
   for (const k of ['pendientes', 'aceptadas_sin_story']) {
@@ -519,7 +526,7 @@ function listasDeDecision(m, { enlaceOperaciones = null, remotoOperaciones = nul
       const dec = m.declarados;
       const vencen = medida(dec) ? (dec.lista || []).filter((d) => { const x = Date.parse(`${d.review_before}T00:00:00Z`); return Number.isFinite(x) && x - ahora <= 7 * DIA; }) : [];
       const cuerpo = medida(dec)
-        ? `<p class="q-note">${esc(T('decidir.declaradosDonde'))}</p>${ul(vencen.map((d) => renglonDeLista(null, `${esc(d.id)} · ${esc(T('decidir.vence', { fecha: d.review_before }))}`)), 'vista.ninguno')}`
+        ? `<p class="q-note">${esc(T('decidir.declaradosDonde'))}</p>${ul(vencen.map((d) => renglonDeLista(null, `${esc(d.id)} · ${esc(T(Date.parse(`${d.review_before}T00:00:00Z`) < ahora ? 'decidir.vencio' : 'decidir.vence', { fecha: d.review_before }))}`)), 'vista.ninguno')}`
         : `<p class="q-note">${esc(conFecha(dec, idioma))}</p>`;
       out.push(seccion(titulo, cuerpo, null, `decidir-${clave}`));
       continue;
@@ -537,7 +544,8 @@ function listasDeDecision(m, { enlaceOperaciones = null, remotoOperaciones = nul
       const nombre = [esc(d.id), d.titulo ? esc(d.titulo) : null, ...gravedadYNoches(d).map(esc)].filter(Boolean).join(' · ');
       return d.enlace && enlace(d.enlace)
         ? renglonDeLista(`<a href="${esc(d.enlace)}">${esc(T('decidir.pedido', { n: d.pr }))}</a>`, nombre)
-        : d.sinLugar === 'en_su_tarea' || d.sinLugar === 'en_mantenimiento' ? renglonDeLista(`<a href="/mantenimiento">${esc(DEC.fraseSinLugar(d.sinLugar, idioma))}</a>`, nombre)
+        : d.sinLugar === 'en_su_tarea' && d.tareas && d.tareas.length ? renglonDeLista(`<a href="/mantenimiento">${esc(DEC.fraseSinLugar('en_su_tareaN', idioma, { tareas: d.tareas.join(', ') }))}</a>`, nombre)
+        : d.sinLugar === 'en_su_tarea' || d.sinLugar === 'en_mantenimiento' || d.sinLugar === 'decidida_sin_tarea' ? renglonDeLista(`<a href="/mantenimiento">${esc(DEC.fraseSinLugar(d.sinLugar, idioma))}</a>`, nombre)
           : renglonDeLista(null, `${nombre} · ${esc(DEC.fraseSinLugar(d.sinLugar, idioma, { n: d.pr, tarea: d.tarea, proyecto: d.proyecto || '—' }))}`);
     };
     out.push(seccion(titulo, ul(suyas.map(fila)), T('vista.deLaNocheDel', { fecha: W.fechaDeLaFuente(m.decisiones.fecha, m.decisiones.momento, idioma) }), `decidir-${clave}`));
@@ -657,7 +665,7 @@ function paginaProyectos(ctx) {
   };
   const filasHtml = filas.map((f) => `<tr data-producto="${esc(f.producto)}" data-por-proyecto="${esc(JSON.stringify(f.por_proyecto || {}))}"><th scope="row">${esc(f.producto)}${f.compartido ? ` <span class="nota">${esc(T('proyectos.compartido', { n: f.compartido }))}</span>` : ''}${f.fuente_no_medida ? ` <span class="nota nm">${esc(f.fuente_no_medida)}</span>` : ''}</th>${f.medido
     ? `<td>${esc(T('proyectos.enCursoCelda', { n: f.en_curso, revision: f.en_revision }))}</td>${f.edad.estado === 'medido'
-      ? `<td>${esc(T('proyectos.paradasCelda', { paradas: f.paradas, sinMedir: f.sin_medir }))}</td><td>${esc(T('proyectos.edadCelda', { d1: f.edad.d1, d2: f.edad.d2, n1: f.edad.mas_de_d1, n2: f.edad.mas_de_d2 }))}</td>`
+      ? `<td>${esc(T('proyectos.paradasCelda', { paradas: f.paradas, conFecha: f.en_curso - f.sin_medir, sinMedir: f.sin_medir }))}</td><td>${esc(T('proyectos.edadCelda', { d1: f.edad.d1, d2: f.edad.d2, n1: f.edad.mas_de_d1, n2: f.edad.mas_de_d2 }))}</td>`
       : `<td class="nm" colspan="2">${noMedido(f.edad.motivo)}</td>`}<td>${f.bloqueadas}</td>`
     : `<td class="nm" colspan="4">${f.sin_stories ? esc(f.motivo) : noMedido(f.motivo)}</td>`}${celdaDep(f.despliegues)}<td>${esc(f.vigilado === null ? T('vista.noMedido') : T(f.vigilado ? 'vista.si' : 'vista.no'))}</td><td>${f.vivas === null ? esc(T('vista.noMedido')) : esc(f.vivas)}</td><td${f.paridad.estado === 'no_medido' ? ' class="nm"' : ''}>${esc(f.paridad.texto)}</td></tr>`).join('');
   // el encabezado nombra los días de la configuración; sin ellos, sin número

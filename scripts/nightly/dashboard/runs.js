@@ -255,6 +255,14 @@ const CONTROLES = {
   'smart-reloop': 'la vuelta de revisores recortada', 'plan-auto-approve': 'el plan aprobado solo',
   'review-a-done': 'de revisión a terminada', 'sin-nombre': 'un control sin nombre', 'smoke-run': 'la prueba de humo',
   RUNTIME_WAIVER: 'un criterio firmado sin correr', 'ac-shown': 'el criterio mostrado a la persona', approval: 'la aprobación',
+  'ledger-visible': 'el registro a la vista de la ejecución',
+  'step-arg': 'el número de paso que se pidió',
+  'mockup-approval': 'la aprobación de la maqueta',
+  'reviewed-tree-mismatch': 'el código revisado contra el de ahora',
+  'unreviewed-code': 'código sin revisar',
+  'save-brake': 'el freno de guardar',
+  'red-test-edit': 'una prueba en rojo editada',
+  'adopt-session': 'otra sesión tomó la ejecución',
 };
 
 // La línea `adversarial-pass` (marker.js mark-adversarial-result) no trae `status`: trae
@@ -309,6 +317,7 @@ function notaDelSalteo(g) {
 // contaban como «pasó» porque el código preguntaba `status && status !== 'green'`. Un ausente
 // pintado de verde es la mentira que este tablero existe para no contar.
 const ERROR = ['red', 'fail', 'failed', 'error', 'rojo'];
+const REGISTROS_SIN_VEREDICTO = new Set(['run-open', 'run-close']);
 const FRENO = ['blocked', 'undeclared', 'missing', 'stale', 'rejected', 'denied'];
 function clasificar(status) {
   if (status === undefined || status === null || status === '') return 'sin_estado';
@@ -819,6 +828,8 @@ function modeloDeCorrida(d, nombresPasos) {
     for (const g of d.gates) {
       if (!g || typeof g !== 'object') continue;
       const k = String(g.check || g.name || g.gate || 'sin nombre');
+      // la apertura y el cierre de la ejecución son asientos del registro, no evaluaciones: no tienen veredicto
+      if (REGISTROS_SIN_VEREDICTO.has(k)) continue;
       const adv = resultadoAdversarial(g);
       const cls = adv ? adv.cls : clasificar(g.status);
       const t = off(g.ts);
@@ -2735,7 +2746,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
   // La misma forma que 'ficha' de common.js (mismas clases, mismo denominador al lado); vive acá
   // porque corre en el navegador, donde no hay require. Si cambia una, cambia la otra.
   function ficha(titulo, m) {
-    if (!m || m.estado !== 'medido') return '<div class="tile blind"><span class="chip blind"><span class="g">▨</span>' + T('noMedido') + '</span><div class="t-label">' + esc(titulo) + '</div><div class="t-val">' + T('falta') + '</div><div class="t-den">' + esc(m && m.motivo || T('sinMotivo')) + '</div></div>';
+    if (!m || m.estado !== 'medido') return '<div class="tile blind"><span class="chip blind"><span class="g">▨</span>' + T('noMedido') + '</span><div class="t-label">' + esc(titulo) + '</div><div class="t-val">' + T('falta') + '</div><div class="t-den">' + (m && m.motivoHtml ? m.motivoHtml : esc(m && m.motivo || T('sinMotivo'))) + '</div></div>';
     var e = m.est || 'neutro', gl = { ok: '●', warn: '◆', bad: '▲', neutro: '○' }[e] || '○';
     return '<div class="tile ' + (m.est || '') + '"><span class="chip ' + e + '"><span class="g">' + gl + '</span>' + esc(m.palabra || T('medido')) + '</span><div class="t-label">' + esc(titulo) + '</div><div class="t-val">' + m.texto + '</div><div class="t-den">' + esc(m.den) + '</div>' + (m.detalle ? '<div class="t-foot">' + m.detalle + '</div>' : '') + '</div>';
   }
@@ -2907,7 +2918,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
       ficha(T('fValidador'), fichaValidador),
       ficha(T('fRevisionPrevia'), fichaRevisionPrevia),
       ficha(T('fTrabajo'), tMed.length ? med(dt(mediana(tMed.map(function (c) { return c.tiempos.trabajo_ms; })) / 60000), T('nEqDeEjecuciones', { n: tMed.length, t: N }), { detalle: T('trabajoDetalle') + (M.sin_hilos ? ' (' + T('incluyeEsperas') + ' ' + esc(M.sin_hilos) + ')' : '') }) : gris(sinArranque + sinHilo)),
-      ficha(T('fEspera'), eMed.length ? med(dt(mediana(eMed.map(function (c) { return c.tiempos.espera_humana_ms; })) / 60000), T('nEqDeEjecuciones', { n: eMed.length, t: N }), { detalle: T('esperaDefinicion') + pisoEspera }) : gris(sinArranque + pisoEspera)),
+      ficha(T('fEspera'), eMed.length ? med(dt(mediana(eMed.map(function (c) { return c.tiempos.espera_humana_ms; })) / 60000), T('nEqDeEjecuciones', { n: eMed.length, t: N }), { detalle: T('esperaDefinicion') + pisoEspera }) : { estado: 'no_medido', motivoHtml: esc(sinArranque) + pisoEspera }),
       ficha(T('fPasos'), pa.length ? med(String(Math.round(mediana(pa))), T('nEqDeEjecuciones', { n: pa.length, t: N }), { detalle: (N - pa.length ? '<b>' + (N - pa.length) + '</b> ' + T('pasosSinMedir') + ' ' : '') + T('tokensConsecuencia') + (LB ? ' ' + T('lineaBaseDelFicha', { f: esc(LB.fecha) }) + ' <b>' + LB.mediana + '</b>' + (LB.corridas ? ' (n=' + LB.corridas + ')' : '') + '.' : ' <b>' + sinLB + '</b>.') }) : gris(T('sinPasosFiltro'))),
       // la mediana es de la conversación principal: los revisores consumen aparte (a veces más del doble) y la ficha lo dice
       ficha(T('fTokens'), tk.length ? med(miles(Math.round(mediana(tk))), T('nEqDeEjecuciones', { n: tk.length, t: N }), { detalle: T('tokensSinRevisores') + (N - tk.length === 0 ? '' : ' ' + (N - tk.length === 1 ? T('deOtra') + ' ' + T('sinConsumoDetalle') : T('deOtras') + ' <b>' + (N - tk.length) + '</b> ' + T('sinConsumoDetalle'))) }) : gris(T('sinConsumoFiltro')))

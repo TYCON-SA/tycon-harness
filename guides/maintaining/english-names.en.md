@@ -241,7 +241,8 @@ node scripts/publishing/spanish-names.js --count --json       # the thermometer'
 
 ## The ceiling
 
-`scripts/publishing/spanish-names-ceiling.json` keeps what was measured per package. `export-real.test.sh` comes out red if the
-copy goes over the ceiling and green with «bajó a N» (it went down to N) if it goes down: each rename lowers it in its pull request. It goes up only
+`scripts/publishing/spanish-names-ceiling.json` keeps what was measured per package. It is measured with the thermometer
+(`spanish-names.js --count --json`, above); in the public repo it gives a single package, `copy`. No suite compares the
+count with the ceiling by itself: the brake keeps it, by not letting a new name in. Each rename lowers it in its pull request. It goes up only
 in the commit that adds words to `words` (the brake stops the rest). It is a ceiling separate from that of real names
 (`names-ceiling.json`): they look at different things and cannot collide.
