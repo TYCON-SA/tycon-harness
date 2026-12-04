@@ -562,7 +562,7 @@ function zonaTocada(cmd, cwd, stateDir, { carpeta, nombres, pieza, enTexto = nul
   // (`cd ~/.tycon; rm -rf state`, `join(home, '.tycon', 'state')`)
   const comun = path.basename(stateDir) === 'state';
   const padre = path.basename(path.dirname(stateDir));
-  const nombraPadre = comun && new RegExp(`(?:^|[^\\w.-])${padre.replace(/\./g, '\\.')}(?:[\\s'"\`),;/]|$)`).test(cmd);
+  const nombraPadre = comun && new RegExp(`(?:^|[^\\w.-])${padre.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?:[\\s'"\`),;/]|$)`).test(cmd);
   const nombresDelEstado = comun ? [`${padre}/state`, ...(nombraPadre ? ['state'] : [])] : [path.basename(stateDir)];
   const nombraPorTexto = (t) => nombresDelEstado.some((nombre) => {
     for (let i = t.indexOf(nombre); i >= 0; i = t.indexOf(nombre, i + 1)) {

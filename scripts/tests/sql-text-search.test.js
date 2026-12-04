@@ -83,3 +83,30 @@ test('T2 LoQueCorreSql_SigueFrenando', () => {
     assert.strictEqual(r.frena, true, `${c}\n${r.salida.slice(0, 300)}`);
   }
 });
+
+// T3 SentenciaConComentarios_SeLeeEnTiempoLineal
+// 🔴 Falla con el lector de antes: la expresión de la sentencia anidaba un comentario `/* … */` con repetición, y con
+// «drop/*» seguido de muchos «*//*» volvía atrás de forma exponencial (CodeQL js/redos): con 28 repeticiones tardaba
+// segundos, y un freno lento deja pasar. Las formas con comentarios se siguen reconociendo igual.
+test('T3 SentenciaConComentarios_SeLeeEnTiempoLineal', () => {
+  const { onlySearchesSqlText } = require(path.join(ROOT, 'scripts', 'lib', 'sql-text-search.js'));
+  for (const n of [28, 2000]) {
+    // stable-data: mide cuánto tarda, no compara una fecha
+    const t0 = Date.now();
+    onlySearchesSqlText(`grep "drop/*${'*//*'.repeat(n)}x" a.sql | head`);
+    onlySearchesSqlText(`grep "${'drop/*'.repeat(n)}x */" a.sql | head`);
+    onlySearchesSqlText(`grep "drop${'--'.repeat(n)}x" a.sql | head`);
+    assert.ok(Date.now() - t0 < 300, `${n} repeticiones: ${Date.now() - t0} ms`);
+  }
+  // las formas que la sentencia tiene que seguir viendo: comentarios entre las palabras, de bloque y de renglón, y un
+  // bloque que termina en un cierre más lejano (los comentarios anidados de PostgreSQL)
+  const [d, t] = ['drop', 'table'];
+  for (const s of [`${d}/**/${t}`, `${d} /* a */ ${t}`, `${d} -- nota\n${t}`, `${d}\t/* a */ -- b\n ${t}`, `${d} /* a /* b */ c */ ${t}`, `back${d} ${t}`, `${d.toUpperCase()}  ${'DATABASE'}`]) {
+    assert.strictEqual(onlySearchesSqlText(`grep -n "${s} x" a.sql | head`), true, JSON.stringify(s));
+    assert.strictEqual(onlySearchesSqlText(`grep -n x a.go; sqlite3 b.db "${s} x"`), false, JSON.stringify(s));
+  }
+  // lo que no es la sentencia: sin separador, una palabra más larga, un comentario sin cerrar
+  for (const s of [`${d}${t}`, `${d} ${t}s`, `${d} /* ${t}`, `${d} -- ${t}`, `${d} x ${t}`]) {
+    assert.strictEqual(onlySearchesSqlText(`grep -n "${s}" a.sql | head`), false, JSON.stringify(s));
+  }
+});

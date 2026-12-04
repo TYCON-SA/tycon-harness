@@ -21,11 +21,14 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const GATE = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js');
 const HISTORIA = '---\nstory: "2.3"\nstatus: ready-for-dev\n---\n# Historia\n';
 
-/** Una casa de prueba con el estado en `.tycon/state` (con una ejecución abierta), un repo con una historia y un laboratorio. */
-function lugar() {
+/**
+ * Una casa de prueba con el estado en `<padre>/state` (por defecto `.tycon/state`, con una ejecución abierta), un repo con
+ * una historia y un laboratorio.
+ */
+function lugar(padre = '.tycon') {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'frenos-fp-')));
   const casa = path.join(base, 'casa');
-  const estado = path.join(casa, '.tycon', 'state');
+  const estado = path.join(casa, padre, 'state');
   fs.mkdirSync(path.join(estado, 'active'), { recursive: true });
   fs.writeFileSync(path.join(estado, 'active', 'otra.json'), '{}');
   const repo = path.join(base, 'repo');
@@ -151,4 +154,22 @@ test('T4 HistoriaPorConsola_LoQueEscribeUnaHistoria_SigueFrenando', () => {
       `cd ${l.repo}; sed -i.bak "s/a/b/" scripts/a.js; for f in specs/story-2.3.md; do perl -pi -e "s/ready-for-dev/done/" $f; done`,
     ]) assert.strictEqual(frena(l, c, l.repo), true, c);
   } finally { fs.rmSync(l.base, { recursive: true, force: true }); }
+});
+
+// T6 BorradoDelEstado_CarpetaDeArribaConSignosDeExpresion_SigueFrenando
+// 🔴 Falla con el freno de antes: el nombre de la carpeta de arriba del estado entraba a una expresión con sólo los
+// puntos escapados (CodeQL js/incomplete-sanitization). Con un paréntesis la expresión no se armaba, y con una barra
+// invertida o un más buscaba otro nombre: `state` suelto, con esa carpeta nombrada, dejaba de frenar.
+test('T6 BorradoDelEstado_CarpetaDeArribaConSignosDeExpresion_SigueFrenando', () => {
+  for (const padre of ['.ty(con', 'mi\\yo', 'a+b']) {
+    const l = lugar(padre);
+    try {
+      for (const c of [`cd ~/'${padre}'\nrm -rf state`, `bash -c "cd ~/'${padre}' && rm -rf state"`]) {
+        assert.strictEqual(frena(l, c, l.repo), true, `${padre}: ${c}`);
+      }
+      // un nombre parecido no es esa carpeta: `state` suelto es de otra
+      const otro = padre.replace(/[^a-z]/g, '');
+      assert.strictEqual(frena(l, `cd /tmp/${otro} && rm -rf state`, l.repo), false, `${padre}: otra carpeta`);
+    } finally { fs.rmSync(l.base, { recursive: true, force: true }); }
+  }
 });
