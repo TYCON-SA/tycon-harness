@@ -356,12 +356,13 @@ historia a mano y borrar el marcador. Los ganchos del pipeline lo frenan, con cu
   `/tycon-pipeline close`. Hacerlo a mano (cambiar el estado sin el comando) lo decide la persona: lo firma con `marker.js sign-file cambiar-el-estado <historia>`, y la escritura va después con Edit o Write.
 - **Borrar el marcador.** Borrar o mover por consola un marcador de ejecución (`active/`, `active.json`), de esta
   sesión o de otra, frena con «BORRADO DEL ESTADO DEL PIPELINE». En su lugar: `marker.js clear` o `marker.js
-  clear-session <sesión>`. No tiene firma para saltearlo. Los demás archivos de la carpeta del estado siguen como siempre. **Freno
-  aceptado por duda:** `gh pr close 7 --delete-branch; gh pr view 7 --json state` frena «BORRADO DEL ESTADO DEL
-  PIPELINE» cuando la carpeta del estado se llama `state` (`~/.tycon/state`). `--delete-branch` borra una rama de git,
-  pero esa palabra es lo único que hace mirar el comando a formas de borrar que la lista no conoce (`zip -m`, `rsync
-  --remove-source-files`, `tar --remove-files`), y quitarla las deja borrar el marcador. La salida: el cierre del pedido
-  y la lectura de su estado en dos comandos. No abren esa lectura: los alias cortos de Windows (`del`, `erase`, `rd`,
+  clear-session <sesión>`. No tiene firma para saltearlo. Los demás archivos de la carpeta del estado siguen como siempre.
+  Cuando la carpeta del estado se llama `state` (`~/.tycon/state`), un texto la nombra sólo con su carpeta de arriba
+  (`.tycon/state`): `gh pr close 7 --delete-branch; gh pr view 7 --json state`, `git grep -e "preserve.*state"` o la
+  carpeta `state` de un laboratorio no la nombran (hasta el 4/12 frenaban; T-411). `--delete-branch` sigue haciendo
+  mirar el comando a formas de borrar que la lista no conoce (`zip -m`, `rsync --remove-source-files`, `tar
+  --remove-files`): con la ruta del estado, frenan. Tampoco abre la lectura el reemplazo de un texto en python
+  (`s.replace(viejo, nuevo)`); `os.replace(…)`, que mueve, sí. No abren esa lectura: los alias cortos de Windows (`del`, `erase`, `rd`,
   `ren`, `mi`, `ri`) fuera de donde empieza un comando («la deuda del cliente» en un texto), un `find -exec` con un
   programa que sólo lee (`wc`, `cat`, `grep`, `ls`…), y un `git checkout`, `restore` o `rm`, que dicen sus rutas: si es
   lo único que borra, frena sólo cuando una de esas rutas cae en el marcador.
@@ -410,8 +411,11 @@ comando: mira lo que quedó escrito.
   `status: would-undo`; con el deshacer, `undone`.
 - **Qué deshace, con el deshacer prendido.** Lo que cambió y no correspondía vuelve a lo que tenía la foto, o se borra
   si no existía, y el aviso le llega al agente.
-- **Qué no deshace.** Lo que escribió `marker.js` o un guion del arnés instalado, solos en el comando; lo que trajo un
-  comando que es sólo git y quedó igual a lo commiteado. Un cambio que pudo hacer otra sesión viva en la misma copia,
+- **Qué no deshace.** Lo que escribió `marker.js` o un guion del arnés instalado, solos en el comando (con lectores en
+  la tubería o dentro de un `for`, sin redirecciones ni sustituciones); lo que trajo un comando con git, aunque vaya con
+  tuberías u otros programas, y quedó igual a lo commiteado, al merge en curso o a `origin/main`. Una copia de trabajo
+  que desapareció entera (movida a la Papelera) no se hace nacer de nuevo: queda `copia-ausente` en `gates.log`. Un
+  cambio que pudo hacer otra sesión viva en la misma copia,
   o una edición de la misma sesión sobre ese archivo a la vez, no se deshace: queda `escritura-dudosa`, anotado (y,
   con el deshacer, avisado).
 - **Cuando no puede mirar.** Si la foto falta, no se puede leer o no coincide con su huella: en el modo que anota queda

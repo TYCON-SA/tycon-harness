@@ -22,6 +22,10 @@ const ROSTER = {
   version: 1, story: '1.1', implementer: { kind: 'sesion-principal', session_id: 's1' },
   reviewers: [{ agent: 'tycon-plugin-security-basics', kind: 'subagente', model: 'opus' }], iterations: 1,
 };
+// cada constancia con el cuadro del dueño, como la escribe la firma de la exención: la regla del cuadro frena sin él
+const SRA = require(path.join(ROOT, 'scripts', 'lib', 'signed-record-approval.js'));
+const conSuCuadro = (linea) => SRA.conCuadro(linea, SRA.aprobacionDe({ codigo: 0, via: 'click',
+  registro: { aprobacion: require('crypto').createHash('sha256').update(`prueba-${linea.campo}`).digest('hex'), ts: '2026-11-10T12:00:00Z' } }, linea.campo));
 const APROBACION = { que: 'plan', cuando: '2026-11-10T12:00:00Z', tipo: 'automatica', quien: 'sin nombrar', via: 'complete-step approve-plan' };
 
 function repoDeJuguete(t) {
@@ -34,7 +38,7 @@ function repoDeJuguete(t) {
   const story = (estado, extra = '') => {
     escribir('specs/1-1.md', `---\nstory: "1.1"\nepic: "1"\nstatus: ${estado}\n${extra}---\n# Story 1.1\n`);
     const campos = [...extra.matchAll(/^(advisors_exempt|dod_runtime_exempt):\s*true\b/gm)].map((m) => m[1]);
-    if (campos.length) escribir('.tycon/exemptions.jsonl', campos.map((campo) => `${JSON.stringify({ story: '1.1', campo, archivo: 'specs/1-1.md', via: 'prueba' })}\n`).join(''));
+    if (campos.length) escribir('.tycon/exemptions.jsonl', campos.map((campo) => `${JSON.stringify(conSuCuadro({ story: '1.1', campo, archivo: 'specs/1-1.md', via: 'prueba' }))}\n`).join(''));
   };
   story('in-progress');
   git('init', '-q', '-b', 'main', '.');

@@ -112,7 +112,9 @@ function noFirmaLaFrase(comando, conFrase, sinFrase = { conversacion: [deLaPerso
   assert.notStrictEqual(veredicto(con), 'allow', `${comando}: la frase dejó pasar: ${con.stderr}`);
   assert.strictEqual(veredicto(con), veredicto(sin), `${comando}: con la frase decide distinto que sin ella`);
   assert.ok(!constancias(con.home).some((c) => c.via === 'persona'), `${comando}: anotó a la persona`);
-  if (veredicto(con) === 'deny') assert.match(con.stderr, /Esta firma se da en tu terminal|firma la emergencia en su terminal/, comando);
+  // sin la herramienta en el árbol (la CI) niega con la terminal; desde una sesión, por su consola de fondo, niega sin
+  // darle la terminal a la sesión (T-453)
+  if (veredicto(con) === 'deny') assert.match(con.stderr, /Esta firma se da en tu terminal|firma la emergencia en su terminal|No se firmó nada/, comando);
   return con;
 }
 
@@ -353,7 +355,7 @@ test('T21 SafetyEscape_SinSesion_NoAutoriza — el freno sin la sesión en la en
     env: { ...process.env, HOME: home, USERPROFILE: home, TYCON_SAFETY_OFF: '' }, encoding: 'utf8' });
   const v = veredicto({ status: sin.status, stdout: sin.stdout || '' });
   assert.notStrictEqual(v, 'allow', sin.stderr);
-  if (v === 'deny') assert.match(sin.stderr, /Esta firma se da en tu terminal|firma la emergencia en su terminal/);
+  if (v === 'deny') assert.match(sin.stderr, /Esta firma se da en tu terminal|firma la emergencia en su terminal|No se firmó nada/);
 });
 
 test('T22 SafetyEscape_ReenvioPorElFreno_NoFirma — el freno entero, con un árbol que declara la sesión que reenvía', () => {
@@ -1806,14 +1808,15 @@ exit "\${PIPESTATUS[0]}"
 
 // T52 BaseControls_ApproveDelegado_SesionQueImplementa (lado del freno) @story-8.116 @ac-54
 // 🔴 Falla con: un freno que deja pasar la firma por delegación, desde cualquier sesión o escrita con algo que el shell
-// expande. Aprobar controles es sólo del dueño: el reenvío y la cita ya no firman, y el cartel dice cómo se firma en la
-// terminal, para qué sesión.
+// expande. Aprobar controles es sólo del dueño: el reenvío y la cita ya no firman, y el cartel dice que se corrija la
+// forma, sin darle a la sesión el comando de la terminal (T-453).
 test('8.116 T52 EscC7_FirmaPorDelegacion_OtraSesionOComandoArmado_Frena', () => {
   const firma = ['bash scripts/ci/run-base-controls.sh', 'approve', "--root '/repo' --entries '[]'", '--relayed-by coordinadora', "--quote 'Firmá abc1234'"].join(' ');
   const r = freno(firma);
   assert.strictEqual(r.status, 2, r.stderr);
   assert.match(r.stderr, /ESC-C7/);
-  assert.match(r.stderr, /la cita, el reenvío o el --ok ya no firman: el mismo comando sin --quote, --relayed-by ni --ok\. Esta firma se da en tu terminal: run-base-controls\.sh approve --terminal, con --for-session s-escape\./);
+  assert.match(r.stderr, /la cita, el reenvío o el --ok ya no firman: el mismo comando sin --quote, --relayed-by ni --ok\. No se firmó nada\./);
+  assert.doesNotMatch(r.stderr, /approve --terminal/);
   const armado = freno(firma.replace("'Firmá abc1234'", '"$FRASE"'));
   assert.strictEqual(armado.status, 2, armado.stderr);
   assert.match(armado.stderr, /ESC-C7/);

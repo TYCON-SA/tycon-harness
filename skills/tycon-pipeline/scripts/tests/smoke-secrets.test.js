@@ -403,3 +403,32 @@ test('una línea larga no deja un pedazo de token sin tapar', () => {
     assert.ok(Buffer.byteLength(out) <= s.SALIDA_MAX_BYTES);
   }
 });
+
+// Mutación: en `contenidosDelIndice`, sumar 0 en vez de 1 al saltar el fin de cada contenido (o cortar por caracteres y
+// no por bytes) → del segundo archivo en adelante el contenido sale corrido y no coincide con lo stageado.
+test('el freno del commit lee lo stageado en una sola pasada y da lo mismo que git show, archivo por archivo', () => {
+  const { contenidosDelIndice } = require('../on-pre-commit.js');
+  const d = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'indice-lote-')));
+  try {
+    const git = (...a) => execFileSync('git', ['-C', d, ...a], { encoding: 'utf8' });
+    git('init', '-q', '-b', 'main');
+    const archivos = {
+      '.advisors/dod-runtime/9.9-smoke-ledger.jsonl': '{"cmd":"echo hola"}\n{"cmd":"ñandú ✓"}\n',
+      '.advisors/dod-runtime/con espacio.md': 'sin salto final',
+      '.advisors/dod-runtime/vacio.txt': '',
+      'sub/.advisors/dod-runtime/salto\nen el nombre.md': 'el nombre con salto va por git show\n',
+    };
+    for (const [r, c] of Object.entries(archivos)) {
+      fs.mkdirSync(path.join(d, path.dirname(r)), { recursive: true });
+      fs.writeFileSync(path.join(d, r), c);
+    }
+    git('add', '-A');
+    // el disco cambia después de stagear: el lote lee el índice, no el disco
+    fs.writeFileSync(path.join(d, '.advisors/dod-runtime/con espacio.md'), 'otra cosa');
+    const nombres = Object.keys(archivos);
+    const porUno = [];
+    const leidos = contenidosDelIndice(nombres, d, (f) => { porUno.push(f); return git('show', `:${f}`); });
+    for (const f of nombres) assert.equal(leidos.get(f), archivos[f], JSON.stringify(f));
+    assert.deepEqual(porUno, ['sub/.advisors/dod-runtime/salto\nen el nombre.md']);
+  } finally { fs.rmSync(d, { recursive: true, force: true }); }
+});

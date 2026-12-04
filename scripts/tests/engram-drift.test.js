@@ -149,6 +149,51 @@ test('scanEngramRepos: ve los sub-repos de un contenedor, y separa "declaró per
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+// Una copia de trabajo (`git worktree add`) trae el `.engram/` del repo por git: contarla repetía los chunks de cada copia
+// (126 copias, 107 s al arrancar). Se reconoce por su `.git` archivo que apunta a `.git/worktrees/`, no por el nombre.
+// Mutación: no saltear las copias → `repo--copia` y `cualquier-nombre` aparecen en `pinned`; saltear todo `.git` archivo →
+// desaparecen el submódulo y la copia cuyo repo está fuera de la raíz; saltear sin comparar el nombre → desaparece
+// `repo--otra-rama`.
+test('scanEngramRepos: saltea las copias de trabajo con la memoria de su repo, por su .git y no por su nombre', () => {
+  const root = fs.realpathSync(tmp());
+  const fuera = fs.realpathSync(tmp());
+  const git = (...a) => execFileSync('git', ['-c', 'maintenance.auto=false', ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'],
+    env: { ...process.env, GIT_AUTHOR_NAME: 'p', GIT_AUTHOR_EMAIL: 'p@p', GIT_COMMITTER_NAME: 'p', GIT_COMMITTER_EMAIL: 'p@p',
+      GIT_AUTHOR_DATE: '2026-12-04T10:00:00Z', GIT_COMMITTER_DATE: '2026-12-04T10:00:00Z' } });
+  const conMemoria = (d, pin) => {
+    fs.mkdirSync(path.join(d, '.engram', 'chunks'), { recursive: true });
+    fs.writeFileSync(path.join(d, '.engram', 'config.json'), JSON.stringify({ project_name: pin }));
+    fs.writeFileSync(path.join(d, '.engram', 'chunks', 'a1b2c3d4.jsonl.gz'), 'x');
+  };
+  const repoConCommit = (d, pin) => {
+    fs.mkdirSync(d, { recursive: true });
+    git('-C', d, 'init', '-q', '-b', 'main');
+    conMemoria(d, pin);
+    git('-C', d, 'add', '-A');
+    git('-C', d, 'commit', '-q', '-m', 'memoria');
+  };
+  repoConCommit(path.join(root, 'repo'), 'proyecto-r');
+  git('-C', path.join(root, 'repo'), 'worktree', 'add', '-q', path.join(root, 'repo--copia'));
+  git('-C', path.join(root, 'repo'), 'worktree', 'add', '-q', path.join(root, 'cualquier-nombre'));
+  // una copia cuya rama fija otro nombre de proyecto es otra memoria: se cuenta
+  git('-C', path.join(root, 'repo'), 'worktree', 'add', '-q', path.join(root, 'repo--otra-rama'));
+  fs.writeFileSync(path.join(root, 'repo--otra-rama', '.engram', 'config.json'), JSON.stringify({ project_name: 'proyecto-otro' }));
+  // el repo vive fuera de la raíz: su única copia en la raíz lo representa
+  repoConCommit(path.join(fuera, 'lejano'), 'proyecto-l');
+  git('-C', path.join(fuera, 'lejano'), 'worktree', 'add', '-q', path.join(root, 'lejano--copia'));
+  // un submódulo tiene un `.git` archivo, pero es un repo propio
+  const sub = path.join(root, 'con-sub', 'modulo');
+  fs.mkdirSync(path.join(root, 'con-sub', '.git', 'modules', 'modulo'), { recursive: true });
+  conMemoria(sub, 'proyecto-s');
+  fs.writeFileSync(path.join(sub, '.git'), 'gitdir: ../.git/modules/modulo\n');
+
+  const r = scanEngramRepos(root);
+  assert.deepEqual(r.pinned.map((x) => x.repo).sort(), ['con-sub/modulo', 'lejano--copia', 'repo', 'repo--otra-rama']);
+  assert.deepEqual(r.unpinned, []);
+  fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(fuera, { recursive: true, force: true });
+});
+
 // ── "No pude mirar" NUNCA es "está limpio" ────────────────
 // Los tres casos de abajo devolverían exactamente lo mismo que un repo sano: listas vacías. Y una
 // lista vacía, río abajo, se lee como "no hay nada raro". Es el modo de falla que estos chequeos
@@ -329,6 +374,32 @@ test('engramDirsWithMultipleProjects: sin DB devuelve null — "no sé" NUNCA es
 
 test('CROSS_CUTTING_PROJECTS incluye el proyecto del arnés', () => {
   assert.ok(CROSS_CUTTING_PROJECTS.has('tycon'));
+});
+
+// El proyecto global de la organización lo dice su perfil (`engram.global_project`), no el código (T-410).
+// con una carpeta personal vacía: las claves nuevas también valen desde el archivo de la máquina, y el de quien corre la
+// prueba no tiene que cambiar el resultado
+const crossCon = (perfil) => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'cross-home-'));
+  try {
+    const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_PROFILE: perfil };
+    return JSON.parse(execFileSync('node', ['-e', `console.log(JSON.stringify([...require(${JSON.stringify(AUDIT)}).CROSS_CUTTING_PROJECTS]))`], { encoding: 'utf8', env }));
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+};
+
+test('CROSS_CUTTING_PROJECTS: el proyecto global de la organización sale de su perfil', () => {
+  const dir = tmp();
+  const perfil = path.join(dir, 'perfil.json');
+  fs.writeFileSync(perfil, JSON.stringify({ engram: { global_project: 'Acme-Global' } }));
+  try {
+    assert.ok(crossCon(perfil).includes('acme-global'), 'con el perfil, su proyecto global no cuenta como memoria partida');
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('CROSS_CUTTING_PROJECTS: sin perfil, sólo los del arnés (ninguno de una organización)', () => {
+  const lista = crossCon('0');
+  assert.ok(lista.includes('agent-skills'), 'los del arnés siguen');
+  assert.deepStrictEqual(lista.filter((x) => /-global$/.test(x)), [], 'ningún proyecto global de una organización');
 });
 
 // ── El CLI no se rompió al exportar ───────────────────────────────────────────────────────────

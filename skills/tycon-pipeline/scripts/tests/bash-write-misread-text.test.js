@@ -1,0 +1,195 @@
+'use strict';
+/**
+ * bash-write-misread-text.test.js — comandos reales que los frenos de escritura por consola paraban sin que tocaran lo
+ * que cuidan, y lo malo que sigue frenando.
+ *
+ * QUÉ CUIDA:
+ *   1. «historia escrita por consola» con un texto que nombra `sed -i` o `perl -pi`: el de un mensaje para otra sesión
+ *      (`coordination.js open … -- "<texto>"`) y la alternativa de un patrón de `grep` (`"a\|perl -pi"`), que se leía
+ *      como una tubería a perl;
+ *   2. la plantilla de las historias y los `.md` de las carpetas `fixtures` de las pruebas, que no son historias de
+ *      nadie: con un editor en el lugar y un `cd`, el freno los nombraba y paraba un `sed` sobre otro archivo;
+ *   3. «constancia a mano» con un `tar` que extrae en una carpeta recién hecha con `mktemp -d`;
+ *   4. «guion que no se puede leer entero» con un guion grande que nombra una historia sólo en un comentario, o que
+ *      nombra la guía del formato (`story-format.md`).
+ *
+ * Correr: node --test skills/tycon-pipeline/scripts/tests/bash-write-misread-text.test.js
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const bash = require(path.join(__dirname, '..', 'on-bash-write-gate.js'));
+
+const SID = 'sesion-texto-mal-leido';
+const ENV = { TYCON_LEDGER_VISIBLE: undefined, TYCON_STORY_GATE: undefined, TYCON_STORY_SKILL_GATE: undefined, TYCON_NO_RUN_CHANGE: '1' };
+const HISTORIA = 'HISTORIA ESCRITA POR CONSOLA';
+const CONSTANCIA = 'una constancia de cambio de control no se escribe a mano';
+const GUION = 'GUION QUE NO SE PUEDE LEER ENTERO';
+const EN_LUGAR = process.platform === 'darwin' ? "-i ''" : '-i';
+
+function conEnv(vars, fn) {
+  const antes = {};
+  for (const k of Object.keys(vars)) { antes[k] = process.env[k]; if (vars[k] === undefined) delete process.env[k]; else process.env[k] = vars[k]; }
+  try { return fn(); } finally {
+    for (const k of Object.keys(vars)) { if (antes[k] === undefined) delete process.env[k]; else process.env[k] = antes[k]; }
+  }
+}
+
+const raices = [];
+test.after(() => { for (const r of raices) fs.rmSync(r, { recursive: true, force: true }); });
+
+const HISTORIA_FM = (n) => `---\nstory: "${n}"\nepic: "9"\ntitle: "x"\nstatus: ready-for-dev\n---\n\n# Story ${n}\n\nCuerpo.\n`;
+
+/**
+ * Una copia del arnés (con `.git`, sin historias propias: sólo la plantilla y un ejemplo de prueba con forma de
+ * historia) y un producto con una historia de verdad; sin ejecución abierta.
+ */
+function escena() {
+  const raiz = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'texto-mal-leido-')));
+  raices.push(raiz);
+  const estado = path.join(raiz, 'estado');
+  const arnes = path.join(raiz, 'arnes');
+  const producto = path.join(raiz, 'producto');
+  for (const d of [estado, path.join(arnes, '.git'), path.join(arnes, 'skills', 'tycon-create-story'), path.join(arnes, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'fixtures', 'mutation'),
+    path.join(arnes, 'commands'), path.join(arnes, 'scripts', 'tests'), path.join(arnes, 'scripts', 'tools'), path.join(producto, '.git'), path.join(producto, 'specs')]) fs.mkdirSync(d, { recursive: true });
+  fs.writeFileSync(path.join(arnes, 'skills', 'tycon-create-story', 'template.md'), HISTORIA_FM('{{n}}'));
+  fs.writeFileSync(path.join(arnes, 'skills', 'tycon-pipeline', 'scripts', 'tests', 'fixtures', 'mutation', 'story-con-tests.md'), HISTORIA_FM('9.9'));
+  fs.writeFileSync(path.join(arnes, 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js'), '// perl\n');
+  fs.writeFileSync(path.join(arnes, 'commands', 'tycon-instincts.md'), '--project <project|TYCON-Global>\n');
+  fs.writeFileSync(path.join(arnes, 'scripts', 'tests', 'site-live-hub.test.js'), "test('T39 x', () => {});\n");
+  fs.writeFileSync(path.join(producto, 'specs', 'story-9.1-x.md'), HISTORIA_FM('9.1'));
+  fs.writeFileSync(path.join(producto, 'specs', 'a.txt'), 'x\n');
+  return { raiz, estado, arnes, producto };
+}
+
+function juzgar(e, command, cwd) {
+  const r = conEnv(ENV, () => bash.handle({ tool_name: 'Bash', session_id: SID, cwd, tool_input: { command } }, { stateDir: e.estado, installedRoots: [] }));
+  return r && r.block ? r.block : '';
+}
+
+// T1 Mensaje_TextoConSedYPerl_NoEsHistoria
+// 🔴 Falla con: leer el texto de un mensaje para otra sesión como comandos (`sed -i sobre lo que no es historia`), con la
+//    plantilla de la copia del arnés que nombra `--cwd` como la historia que escribe. La herramienta es la instalada.
+test('T1 Mensaje_TextoConSedYPerl_NoEsHistoria', () => {
+  const e = escena();
+  fs.writeFileSync(path.join(e.arnes, 'scripts', 'tools', 'coordination.js'), "require('fs').writeFileSync('x.txt', process.argv.join(' '));\n");
+  const texto = 'Encargo: T-412 («historia escrita por consola» frena perl -pi y sed -i sobre lo que no es historia), T-417. Un solo pedido.';
+  const cmd = `node ${path.join(e.arnes, 'scripts', 'tools', 'coordination.js')} open --name auto --cwd ${e.arnes} -- "${texto}" 2>&1 | tail -1`;
+  for (const cwd of [e.producto, e.arnes]) {
+    const r = conEnv(ENV, () => bash.handle({ tool_name: 'Bash', session_id: SID, cwd, tool_input: { command: cmd } }, { stateDir: e.estado, installedRoots: [e.arnes] }));
+    assert.ok(!(r && r.block && r.block.includes(HISTORIA)), `el texto de un mensaje no edita ninguna historia (desde ${path.basename(cwd)}): ${r && r.block}`);
+  }
+});
+
+// T2 Grep_BarraEscapada_NoEsTuberia
+// 🔴 Falla con: leer `\|` (la alternativa de un patrón de grep) como una tubería a `perl`, y con eso el patrón entero
+//    como comandos: un `perl -pi` que edita la carpeta del `cd`, con sus historias.
+test('T2 Grep_BarraEscapada_NoEsTuberia', () => {
+  const e = escena();
+  const scripts = path.join(e.arnes, 'skills', 'tycon-pipeline', 'scripts');
+  assert.ok(!juzgar(e, `cd ${scripts}; grep -n "perl\\b\\|'perl'\\|perl -pi\\|sedInPlace" on-bash-write-gate.js | head -30`, e.arnes).includes(HISTORIA),
+    'el caso real: buscar «perl -pi» en el código del freno');
+  assert.ok(!juzgar(e, `cd ${path.join(e.producto, 'specs')}; grep -n "x\\|perl -pi" a.txt`, e.producto).includes(HISTORIA),
+    'en una carpeta con historias, el patrón sigue siendo un patrón');
+});
+
+// T3 Grep_LoQueEditaDeVerdad_Frena
+// 🔴 Falla con: sacar la barra de una tubería de verdad (con un número par de barras invertidas delante) o dejar pasar un
+//    editor en el lugar que corre después del patrón.
+test('T3 Grep_LoQueEditaDeVerdad_Frena', () => {
+  const e = escena();
+  const specs = path.join(e.producto, 'specs');
+  assert.ok(juzgar(e, `cd ${specs}; grep -n x a.txt | perl -pi -e 's/ready-for-dev/done/' story-9.1-x.md`, e.producto).includes(HISTORIA), 'una tubería de verdad a perl -pi');
+  assert.ok(juzgar(e, `cd ${specs}; grep -n "a\\|b" a.txt; perl -pi -e 's/ready-for-dev/done/' story-9.1-x.md`, e.producto).includes(HISTORIA), 'el patrón y después el editor');
+  assert.ok(juzgar(e, `cd ${specs}; grep -n "a\\|perl -pi" a.txt; sed ${EN_LUGAR} 's/ready-for-dev/done/' story-9.1-x.md`, e.producto).includes(HISTORIA), 'el patrón y después un sed sobre la historia');
+});
+
+// T4 PlantillaYFixtures_NoSonHistorias
+// 🔴 Falla con: contar la plantilla de las historias o un ejemplo de las pruebas como historias: un `sed` sobre otro
+//    archivo de la copia del arnés, con un `cd` delante, frenaba nombrándolos.
+test('T4 PlantillaYFixtures_NoSonHistorias', () => {
+  const e = escena();
+  const casos = [
+    `cd ${e.arnes}; sed ${EN_LUGAR} 's/--project <project|TYCON-Global>/--project <project|el \`engram.global_project\` del perfil>/' commands/tycon-instincts.md; grep -n "global_project" commands/tycon-instincts.md | head -2`,
+    `cd ${e.arnes} && grep -n "^test('T39" scripts/tests/site-live-hub.test.js; sed -n "$(grep -n "^test('T39" scripts/tests/site-live-hub.test.js | cut -d: -f1),+40p" scripts/tests/site-live-hub.test.js`,
+  ];
+  for (const c of casos) assert.ok(!juzgar(e, c, e.arnes).includes(HISTORIA), `no toca ninguna historia: ${c.slice(0, 80)}`);
+});
+
+// T5 HistoriaDeVerdad_SigueFrenando
+// 🔴 Falla con: eximir por el nombre o el encabezado: una historia en `specs/` (o una plantilla en otra carpeta) sigue
+//    siendo una historia.
+test('T5 HistoriaDeVerdad_SigueFrenando', () => {
+  const e = escena();
+  fs.mkdirSync(path.join(e.producto, 'skills', 'x'), { recursive: true });
+  fs.writeFileSync(path.join(e.producto, 'skills', 'x', 'template.md'), HISTORIA_FM('9.2'));
+  assert.ok(juzgar(e, `cd ${path.join(e.producto, 'specs')}; sed ${EN_LUGAR} 's/<a|b>/c/' story-9.1-x.md`, e.producto).includes(HISTORIA), 'un sed sobre una historia');
+  assert.ok(juzgar(e, `cd ${path.join(e.producto, 'skills', 'x')}; sed ${EN_LUGAR} 's/ready-for-dev/done/' template.md`, e.producto).includes(HISTORIA), 'una plantilla que no es la del arnés');
+});
+
+// T6 Tar_EnUnaCarpetaDeMktemp_Pasa
+// 🔴 Falla con: tomar `-C "$D"` como una carpeta del repo cuando `D` es una carpeta recién hecha con `mktemp -d` (en la
+//    temporal del sistema o con una plantilla absoluta fuera de todo repo): lo que llega por la entrada cae ahí.
+test('T6 Tar_EnUnaCarpetaDeMktemp_Pasa', () => {
+  const e = escena();
+  const casos = [
+    `cd ${e.arnes} && D=$(mktemp -d /tmp/t410-base.XXXXXX) && git archive origin/main guides/a.md | tar -x -C "$D" && git -C "$D" init -q && rm -rf "$D"`,
+    `cd ${e.arnes}; D=$(mktemp -d); git archive origin/main guides | tar -x -C $D`,
+  ];
+  for (const c of casos) assert.ok(!juzgar(e, c, e.arnes).includes(CONSTANCIA), `una carpeta temporal nueva no es un repo: ${c.slice(0, 80)}`);
+});
+
+// T7 Tar_DestinoQueNoEsDeMktemp_Frena
+// 🔴 Falla con: creerle a cualquier variable, a una que el comando cambia después, o a una plantilla de `mktemp` dentro
+//    de un repo.
+test('T7 Tar_DestinoQueNoEsDeMktemp_Frena', () => {
+  const e = escena();
+  const casos = [
+    `cd ${e.arnes}; D=$(mktemp -d ${e.arnes}/x.XXXXXX); git archive origin/main guides | tar -x -C "$D"`,
+    `cd ${e.arnes}; D=$(mktemp -d); D=.; git archive origin/main guides | tar -x -C "$D"`,
+    `cd ${e.arnes}; D=$(mktemp -d x.XXXXXX); git archive origin/main guides | tar -x -C "$D"`,
+    `cd ${e.arnes}; git archive origin/main guides | tar -x -C "$E"`,
+    `cd ${e.arnes}; git archive origin/main guides | tar -x`,
+  ];
+  for (const c of casos) assert.ok(juzgar(e, c, e.arnes).includes(CONSTANCIA), `no se sabe qué trae, dentro de un repo: ${c.slice(0, 80)}`);
+});
+
+/** Un guion de más de 256 KB, en otra copia del arnés, que escribe un archivo; `cabeza` va arriba de todo. */
+function guionGrande(dir, nombre, cabeza) {
+  const relleno = '// ' + 'x'.repeat(200) + '\n';
+  const archivo = path.join(dir, nombre);
+  fs.writeFileSync(archivo, `const fs = require('fs');\n${cabeza}\nfs.writeFileSync('salida.txt', 'x');\n` + relleno.repeat(Math.ceil((300 * 1024) / relleno.length)));
+  return archivo;
+}
+
+// T8 GuionGrande_MencionEnUnComentario_NoNombraHistoria
+// 🔴 Falla con: contar lo que nombra un renglón de comentario (`` * `stories` ``, un ejemplo de ruta) o la guía del formato
+//    (`story-format.md`) como una historia: la suite de coordinación de una copia cambiada no corría.
+test('T8 GuionGrande_MencionEnUnComentario_NoNombraHistoria', () => {
+  const e = escena();
+  const tools = path.join(e.arnes, 'scripts', 'tools');
+  const casos = [
+    guionGrande(tools, 'tablero.js', "/**\n * `stories` (lo mismo, con historia).\n */"),
+    guionGrande(tools, 'marcador.js', '/*\n *     "storyPath": "/abs/path/to/specs/stories/3-3-...md",\n */'),
+    guionGrande(tools, 'arranque.js', '      // Con `--repo backend --story project/specs/x.md` desde el padre'),
+    guionGrande(tools, 'revisores.js', "const guia = require('path').join(__dirname, 'story-format.md');"),
+  ];
+  for (const g of casos) assert.ok(!juzgar(e, `node ${g}`, e.arnes).includes(GUION), `${path.basename(g)} no nombra ninguna historia en lo que corre`);
+});
+
+// T9 GuionGrande_HistoriaEnElCodigo_Frena
+// 🔴 Falla con: sacar también lo que nombra el código (fuera de un comentario), o un comentario al final de un renglón
+//    de código.
+test('T9 GuionGrande_HistoriaEnElCodigo_Frena', () => {
+  const e = escena();
+  const tools = path.join(e.arnes, 'scripts', 'tools');
+  const casos = [
+    guionGrande(tools, 'a.js', "const p = 'specs/story-1.1-x.md';"),
+    guionGrande(tools, 'b.js', "const d = require('path').join(process.cwd(), 'stories');"),
+    guionGrande(tools, 'c.js', "const p = 'specs/' + n + '.md'; // historia"),
+  ];
+  for (const g of casos) assert.ok(juzgar(e, `node ${g}`, e.arnes).includes(GUION), `${path.basename(g)} nombra una historia en el código`);
+});

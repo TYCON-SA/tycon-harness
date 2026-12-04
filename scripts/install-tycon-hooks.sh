@@ -616,7 +616,7 @@ TMP_REPORT=$(mktemp)   # lo limpia _tycon_cleanup (el handler único de salida �
 # LaunchAgent del examen. Se reescriben ANTES del bloque de hooks, así éste encuentra el hook nuevo ya registrado y no
 # lo duplica. Compara la ruta COMPLETA (`runs.js` está dentro de `upload-runs.js`), recarga un LaunchAgent sólo si
 # estaba cargado, y con el mapa vacío no toca nada. El .ps1 llama al mismo guion. Guía: guides/maintaining/english-names.md.
-RENAMED_N=0; RENAMED_OUT=""
+RENAMED_N=0; RENAMED_OUT=""; RETIRED_N=0
 if command -v node >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/lib/legacy-names.js" ]]; then
   _LN_ARGS=(--migrate-machine --guides "$(dirname "$SCRIPT_DIR")" --skills "$AGENT_SKILLS_REPO")
   [[ "$CHECK_ONLY" == "1" ]] && _LN_ARGS+=(--check)
@@ -628,6 +628,7 @@ if command -v node >/dev/null 2>&1 && [[ -f "$SCRIPT_DIR/lib/legacy-names.js" ]]
   }
   RENAMED_N="$(printf '%s\n' "$RENAMED_OUT" | sed -n 's/^RENAMED:\([0-9][0-9]*\)$/\1/p' | head -1)"
   RENAMED_N="${RENAMED_N:-0}"
+  RETIRED_N="$(printf '%s\n' "$RENAMED_OUT" | sed -n 's/^RETIRED:\([0-9][0-9]*\)$/\1/p' | head -1)"
 fi
 
 _APPLY_ARGS=(--settings "$SETTINGS" --hooks-dir "$TCG_HOOKS_DIR" --skills "$AGENT_SKILLS" --platform posix --report-out "$TMP_REPORT")
@@ -663,6 +664,16 @@ elif printf '%s\n' "$RENAMED_OUT" | grep '^  ⚠' >/dev/null; then
   # nada reescrito, pero algo quedó sin tocar (un plist binario, un archivo sin respaldo): se dice igual
   echo "⚠ tycon: la migración de nombres viejos dejó avisos (story 8.9):"
   printf '%s\n' "$RENAMED_OUT" | grep '^  ⚠' || true
+fi
+# La última pasada de los nombres viejos: los estados con nombre viejo al nuevo, los respaldos de reescrituras anteriores
+# y el registro de usos que el buzón ya no mide. Sus renglones empiezan con «~ » y van sólo acá.
+if [[ "${RETIRED_N:-0}" != "0" ]]; then
+  if [[ "$CHECK_ONLY" == "1" ]]; then
+    echo "⚠ tycon: ${RETIRED_N} estado(s) con nombre viejo por migrar en esta máquina — corré install-tycon-hooks.sh"
+  else
+    echo "✓ tycon: la última pasada de los nombres viejos dejó ${RETIRED_N} cosa(s) en orden:"
+  fi
+  printf '%s\n' "$RENAMED_OUT" | sed -n 's/^~ /  /p'
 fi
 
 # ============================================================
@@ -1303,8 +1314,8 @@ ENGRAM_VER_CHECK="$SCRIPT_DIR/setup/check-engram-version.sh"
 # Los tres chequeos de engram (versión, sqlite3, nombre de proyecto) sólo con la integración prendida.
 if [[ "$TYCON_INTEG_ENGRAM" == "1" && -f "$ENGRAM_VER_CHECK" ]]; then
   if [[ "$CHECK_ONLY" == "1" ]]; then
-    # --check no escribe: el `--check` de ese script fuerza los avisos, no frena su auto-alineación
-    # (que actualiza engram con una versión atrasada). Con la variable queda el aviso y no se actualiza nada.
+    # --check no escribe: el `--check` de ese script fuerza los avisos. El chequeo ya no actualiza engram nunca;
+    # la variable se sigue pasando y no cambia nada.
     TYCON_ENGRAM_AUTO_UPGRADE=0 bash "$ENGRAM_VER_CHECK" --check 2>/dev/null || true
   else
     bash "$ENGRAM_VER_CHECK" 2>/dev/null || true

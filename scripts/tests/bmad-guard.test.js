@@ -329,3 +329,31 @@ test('T30 Limpieza_ConLaRaizEnPWD_MiraLaCarpetaDondeCorre', () => {
   assert.strictEqual(regla(juzgar(c, { cwd: l.conTycon, home: l.home })), 'BMAD-C1');
   assert.strictEqual(regla(juzgar(`cd ${l.conHistoria} && python3 ${MIG} --project-root "\${PWD}" --skill s --clean`, { cwd: l.ajeno, home: l.home })), 'BMAD-C1');
 });
+
+test('T32 InformeConRmYHeredocQueNombraLaLimpieza_Pasa — A488', () => {
+  // 🔴 rojo si: `rm` cuenta como un programa que corre texto. El comando real del laboratorio F18 (3/12): borra un
+  // archivo de evidencia y suma al informe un heredoc cuyo texto sólo nombra la limpieza. Frenaba con «dentro de algo
+  // que corre un texto»: nada ahí corre texto, el heredoc va a un archivo
+  const l = lugar();
+  const informe = "cd evidencia; rm -f 04d-respaldo-y-avisos.txt; cat >> ../laboratorio.md <<'EOF'\n"
+    + '| 4d | Limpieza de la 6 sobre una copia (`migrate_v6.py --project-root <copia> --clean`) | **No medido.** |\nEOF';
+  assert.strictEqual(juzgar(informe, { cwd: l.conTycon, home: l.home }), null);
+  for (const c of [
+    "rm -f viejo.md && tee -a informe.md >/dev/null <<'EOF'\nla limpieza: migrate_v6.py --clean\nEOF",
+    "rm -rf tmp; cat > nota.md <<EOF\nno corras migrate_v6.py --clean acá\nEOF",
+    // una redirección a un descriptor (`2>&1`, `>&2`, `&>`) no es un `&` que separa comandos (revisión de Fable)
+    "rm -f x 2>&1; cat >> informe.md <<'EOF'\nmigrate_v6.py --clean\nEOF",
+    "rm -f x >&2; cat >> informe.md <<'EOF'\nmigrate_v6.py --clean\nEOF",
+    "rm -f x &>/dev/null; cat >> informe.md <<'EOF'\nmigrate_v6.py --clean\nEOF",
+  ]) assert.strictEqual(juzgar(c, { cwd: l.conTycon, home: l.home }), null, c);
+  // lo malo sigue frenando: el mismo texto cuando algo del comando sí lo corre
+  for (const c of [
+    "rm -f x; bash <<'EOF'\npython3 migrate_v6.py --project-root . --clean\nEOF",
+    "rm -f x.sh; cat > x.sh <<'EOF'\npython3 migrate_v6.py --project-root . --clean\nEOF\nbash x.sh",
+    "rm -f x; cat <<'EOF' | sh\npython3 migrate_v6.py --clean\nEOF",
+    "rm -f x; sh -c 'python3 migrate_v6.py --clean'",
+    "rm -f x; eval \"python3 migrate_v6.py --clean\"",
+    "rm -f x 2>&1; bash <<'EOF'\npython3 migrate_v6.py --project-root . --clean\nEOF",
+    "rm -f x & bash <<'EOF'\npython3 migrate_v6.py --project-root . --clean\nEOF",
+  ]) assert.strictEqual(regla(juzgar(c, { cwd: l.conTycon, home: l.home })), 'BMAD-C1', c);
+});

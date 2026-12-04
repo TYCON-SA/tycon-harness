@@ -401,7 +401,7 @@ The harness controls this, not anyone's memory:
   <session>` (the id, its start or the session's name), and only the coordinator gives it; the notice's queue line
   carries it whole. It holds for both places of the turn. While it is in force no other session takes the free turn; it
   expires after 10 minutes if its session does not take it, or when that session closes, and the queue moves to the next
-  one. A session that never got a «wait» takes a free turn as always. A noted wait lasts three hours. The startup quick
+  one. A session that never got a «wait» takes a free turn as always. A noted wait lasts three hours; a session that will not run anymore leaves the queue with `heavy-turn.js drop-wait` (or when it lets go with `release --process`), and only the coordinator removes another one, with `drop-wait --session <session>`. The startup quick
   suite is not a gate: it is not noted and does not spend its session's «arrancá». If the coordinator closes or stops
   being designated, everything goes back to as always: the waiting gate takes the free turn.
 - **The reservation, for what asks for no turn.** Reviewers and the pass are launched by the coordinator and have no
@@ -494,6 +494,12 @@ the coordinator:
 **Before asking for a signature, the coordinator confirms it is still missing.** Asking for a signature of something
 already signed makes the owner sign twice. The control signature is confirmed by comparing the signed content with the
 branch's.
+
+**Everything another session asks reaches her.** With the coordinator confirmed and alive, no other session asks the
+owner or opens the permission window in its own tab, whether she opened it or not: the question is sent to her, and the
+signature goes to the list (which is on while there is a coordinator). The question does not go back to the session's
+tab however long it takes: it shows in her notice on each turn for an hour. Why: a common tab's Findings box sat open
+there for almost two hours, and the coordinator only saw «waiting for a permission».
 
 Then she asks for it through the path that applies:
 
@@ -687,6 +693,29 @@ The declaration belongs to the machine and holds for whichever coordinator is de
 argument, `watch-tasks` says which one is declared; `watch-tasks --off` removes it. `/coordinate` reminds her while it is
 not declared. To turn it off: `TYCON_TASKS_WATCH=0`. Limit: on Windows the watcher is not armed, like the office mailbox
 one.
+
+### A signature that lives on another machine
+
+**The signature does not travel; the notice does.** A signature stays in the list of the machine where it was asked for,
+and its box is built by `owner-next` in that machine's coordinator. The click counts only there: a question copied to
+another machine, or a forwarded command, signs nothing. So a coordinator never hands the owner a signing command from
+another machine.
+
+- **With the owner away on the signature's machine** (`owner-away.js status`), `owner-next` does not build the box and
+  gives the line for the notice channels, as is: "Tenés un cuadro esperando en la coordinadora de <machine>: <what is
+  decided>. Contestalo en esa máquina o por control remoto." It carries no command and not the box's question.
+- **The coordinator on the other machine**, if it learns of it through its task file or a message, hands the owner that
+  same line. Never the command or the question.
+- **The owner answers it** sitting at that machine, or from the phone by remote control. That is why each coordinator runs
+  with remote control on (`/remote-control` in its tab). If it is off, the line says so. The click from claude.ai in a
+  browser has not been measured yet; what was measured is the phone.
+- **When the owner answers**, the origin coordinator leaves a line in the other machine's task file: what was signed.
+  No command.
+
+**A task does not declare absence.** "The owner is away" or "no boxes" in a task's text does not count: it does not
+expire and is not lifted when the owner comes back. Each session decides whether to show a box with `owner-away.js
+status`, which measures the mark and the minutes since the owner last typed or signed on that machine. `coordination.js open` warns
+when the task says so. The detail is in `guides/autonomous-mode.en.md`.
 
 ## Saving is authorized in the permission window
 
@@ -955,6 +984,18 @@ an old base, never. The base does not stay in the board. For a single row, `add`
 
 A test (`TYCON_TEST_RUN=1`, the mark `smoke-run.sh` sets) does not write the real board.
 
+**Pending items go to the board, and to no other file.** Each pending item is a row (`board.js add`). The board belongs
+to the machine: the other machine sends its pending items through its task file (`coordination.js watch-tasks`) and
+the coordinator loads them with `add`. Only the coordinator saves the whole board (`save --from`), from an `export`.
+An assignment carries the number of its row (T-41), and the session puts it in what it is doing
+(`marker.js doing "T-41 · …"`).
+
+**Old lists stay frozen.** A pending list that is no longer used carries the mark `tycon:congelada` on its line 1 (in a
+comment: `<!-- tycon:congelada -->`). The frozen-list brake does not let anyone write or delete it, through Edit, Write
+or the console (PowerShell too), and points to `board.js add`. Reading it stays free. It takes any file with the mark,
+whatever its name. If something fails while looking, it lets it through and records it in the hook error log. It is
+turned off with `TYCON_FROZEN_LIST_GUARD=0`.
+
 Writing it by hand (Edit, Write or the console) is stopped with the command that does the same. Reading it stays free, and
 the separate file for `save --from` lives outside the state folder. If something changed it without the command, the office
 says so once under «No se pudo leer». A badly written row is not saved: `board.js` exits 2 and names the row and the rule.
@@ -1077,8 +1118,11 @@ There is one row per topic, naming up to two pieces of work, with a line counted
 termina a las 23:30 · 2 esperan entrar · 6 terminados hoy». Touching the row opens its work.
 
 A model picks the topic of each piece of work once, in the background, and it stays saved: it does not change when the work
-changes its time or its session. It is the organization's nightly model (`models.nightly`), or that same model through the
-local service if the machine does not have its key. It receives only the title of the new work and the topics already used.
+changes its time or its session. It is the organization's nightly model (`models.nightly`), through the same call as the
+nightly processes. If the choice is Ollama with an API key (Ollama Cloud) and the machine lacks that key (`NIGHTLY_MODEL_KEY`,
+or `OLLAMA_API_KEY` with the old form of the row), it goes through the local service with the same model, and the table says
+which variable is missing. With any other choice and no key, there is no model. It receives only the title of the new work
+and the topics already used.
 The title of another project is not sent: it goes to «Otro proyecto». Neither is one naming a person on the private list, if
 the list is on the machine: it goes to «Otros». With no model, the topic comes from the titles of recent pull requests, and
 the table says so. The spending has a daily cap; `node scripts/tools/office/topics.js --report` says how much has gone.
@@ -1284,6 +1328,7 @@ product's. Each one, with its why.
 | Size before assigning | nadie | It is the coordinator's judgment call. |
 | A session that finishes gets work or is closed | aviso | The notice about idle background sessions, after 15 minutes. |
 | A waiting session gets the light work | aviso | The coordinator's notice on each turn: it names the background session that noted it waits for the CI, the queue or a signature, with up to three light rows from the board, and proposes a new session for a story when there is a slot and memory. With two or more in the gate queue, it says which to stop and which stopped run with a signed plan to reopen. A session that did not note its wait is not seen. |
+| Ordering the work that touches the same file | aviso | `/wip`, `coordination.js status` and the coordinator's notice on each turn (once per change) say «Mismo archivo: A y B declaran X» (one line per set of jobs) when two live jobs on the machine declare the same file: their story's (`files_to_modify`, `files_to_create`) or their quick fix's list. It compares by the main repo, so two copies of the same repo match. The suites list, the sprint status and `todo.md` do not count. It neither stops nor orders: the coordinator decides the order. Another machine's work is not seen (`scripts/lib/shared-files.js`). |
 | With a free slot, free memory and ready work, the coordinator does not close her turn | freno | The turn-closing hook, only in the designated session: with a free slot (the others working plus her, below the cap), free memory at 40 % or more and a ready story without a session from her project (no open dependencies, no pause), it won't let the turn end until she opens a session or writes the reason with `coordination.js keep-free`, which lasts 30 min and covers only the work it saw; three blocks in a row and on the fourth it lets the turn close, noted as «cerró sin abrir ni motivo». Stopped runs are not included: with two or more waiting for the gate, the long-queue notice keeps proposing to reopen the oldest. Unable to read the state or measure memory, it does not block. |
 | A red is not left behind | nadie | The controls stop your own; someone else's red is seen by whoever finds it. |
 | Do not loosen a review, do not do paperwork | nadie | It is a judgment call: no data separates a review from paperwork. |

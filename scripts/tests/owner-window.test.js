@@ -197,7 +197,7 @@ test('OwnerWindow_ConsolaConOtraForma_LoDiceYQuedaAnotado @aviso-consola', (t) =
   v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd, { consola: nueva(cmd) }), casa, ahora: AHORA });
   assert.strictEqual(v.ok, false);
   assert.match(v.motivo, /la herramienta cambió la forma de su consola/);
-  assert.match(v.motivo, /--terminal/, 'dice la salida por la terminal');
+  assert.doesNotMatch(v.motivo, /terminal/, 'no le da la terminal a la sesión (T-453)');
   assert.match(leer(), /\] owner-window FAILED CLOSED: la herramienta cambió la forma de su consola/);
   assert.doesNotMatch(leer(), /approve-plan|CLAUDE_NUEVO|dale, seguí/, 'sin la línea de comando');
   assert.strictEqual(vigentes(casa).length, 1, 'nada lo consumió');
@@ -220,7 +220,7 @@ test('OwnerWindow_FirmaEscondida_NoFirma (T9)', (t) => {
   let v = ow.verificar({ firma, argv, pid: 301, arbol: arbolDelGuion(casa, cmd), casa, ahora: AHORA });
   assert.strictEqual(v.ok, false);
   assert.match(v.motivo, /esta firma no pasó por la ventana/);
-  assert.match(v.motivo, terminal);
+  assert.doesNotMatch(v.motivo, terminal);
   // escondida: el padre del guion no es la consola de la herramienta, aunque haya un registro de la forma canónica
   pedir(casa, cmd);
   const padres = [
@@ -248,7 +248,7 @@ test('OwnerWindow_FirmaEscondida_NoFirma (T9)', (t) => {
   const r = pedir(casa, `cd /r && ${cmd}`);
   assert.strictEqual(r.decision, 'deny');
   assert.match(r.texto, /forma/);
-  assert.match(r.texto, terminal);
+  assert.doesNotMatch(r.texto, terminal);
 });
 
 test('OwnerWindow_RegistroAjenoOForjado_NoVale (T10)', (t) => {
@@ -470,7 +470,7 @@ test('OwnerWindow_RuntimeWaiver_PasaPorLaVentana (T16)', (t) => {
     const r = pedir(casaNueva(t), cmd);
     assert.strictEqual(r.decision, 'deny', cmd);
     assert.match(r.texto, /criterio/);
-    assert.match(r.texto, /--terminal/);
+    assert.doesNotMatch(r.texto, /terminal/);
   }
 });
 
@@ -492,13 +492,13 @@ test('OwnerWindow_ProcesoDeFondo_Niega (T18)', (t) => {
   const fondo = { pid: 400, ppid: 100, inicio: INICIO, comando: envolver(casa, 'sleep 600') };
   let r = pedir(casa, cmd, { arbol: arbolDelFreno({ extra: [fondo] }) });
   assert.strictEqual(r.decision, 'deny');
-  assert.match(r.texto, /cerrá los procesos de fondo o firmá desde tu terminal/);
+  assert.match(r.texto, /cerrá los procesos de fondo/);
   assert.strictEqual(registros(casa).length, 0);
   // la consola de fondo como la lanza la herramienta, sin `< /dev/null`: también niega
   casa = casaNueva(t);
   r = pedir(casa, cmd, { arbol: arbolDelFreno({ extra: [{ ...fondo, comando: envolver(casa, 'sleep 600', { deFondo: true }) }] }) });
   assert.strictEqual(r.decision, 'deny', r.texto);
-  assert.match(r.texto, /cerrá los procesos de fondo o firmá desde tu terminal/);
+  assert.match(r.texto, /cerrá los procesos de fondo/);
   assert.strictEqual(registros(casa).length, 0);
   // los servidores de herramientas y los otros frenos no cuentan
   casa = casaNueva(t);
@@ -545,13 +545,13 @@ test('OwnerWindow_OwnerWaitDeFondo_NoFrena_YOtraCosaSi — el despertador de la 
   ]) {
     const r = pide(linea);
     assert.strictEqual(r.decision, 'deny', linea);
-    assert.match(r.texto, /cerrá los procesos de fondo o firmá desde tu terminal/, linea);
+    assert.match(r.texto, /cerrá los procesos de fondo/, linea);
   }
   // owner-wait y otra consola de fondo: la otra frena
   const casa = casaNueva(t);
   const r = pedir(casa, cmd, { arbol: arbolDelFreno({ extra: [fondo(casa, `node "${propio}" owner-wait`), { ...fondo(casa, 'sleep 600'), pid: 401 }] }) });
   assert.strictEqual(r.decision, 'deny');
-  assert.match(r.texto, /cerrá los procesos de fondo o firmá desde tu terminal/);
+  assert.match(r.texto, /cerrá los procesos de fondo/);
 });
 
 test('OwnerWindow_Indecidible_Niega (T19)', (t) => {
@@ -561,6 +561,7 @@ test('OwnerWindow_Indecidible_Niega (T19)', (t) => {
   let casa = casaNueva(t);
   let r = ow.decidir({ evento: evento(cmd), arbol: null, pid: 201, casa, ahora: AHORA });
   assert.strictEqual(r.decision, 'deny');
+  // sin el árbol el click no se puede comprobar: la terminal sigue siendo la vía
   assert.match(r.texto, terminal);
   assert.strictEqual(ow.leerArbol({ plataforma: 'win32' }), null);
   // sin la herramienta entre los padres
@@ -577,7 +578,7 @@ test('OwnerWindow_Indecidible_Niega (T19)', (t) => {
   fs.writeFileSync(ow.carpeta(casa), 'no soy una carpeta');
   r = pedir(casa, cmd);
   assert.strictEqual(r.decision, 'deny');
-  assert.match(r.texto, terminal);
+  assert.doesNotMatch(r.texto, terminal);
   // la casa de la cuenta no se resuelve
   r = ow.decidir({ evento: evento(cmd), arbol: arbolDelFreno(), pid: 201, ahora: AHORA, userInfo: () => { throw new Error('sin cuenta'); } });
   assert.strictEqual(r.decision, 'deny');
@@ -665,7 +666,7 @@ test('OwnerWindow_FirmaDelFreno_VentanaSinRegistro (T34)', (t) => {
     const casa = casaNueva(t);
     const r = pedir(casa, cmd, { escapes: [e] });
     assert.strictEqual(r.decision, 'deny', cmd);
-    assert.match(r.texto, /terminal/, cmd);
+    assert.doesNotMatch(r.texto, /terminal/, cmd);
   }
 });
 
@@ -909,8 +910,8 @@ test('OwnerWindow_PasosDeOtraSesion_SegunElCatalogo (T27)', (t) => {
     if (s.otherSession === 'yes') assert.strictEqual(r.decision, 'ask', `${firma}: ${r.texto}`);
     else {
       assert.strictEqual(r.decision, 'deny', `${firma}: ${r.texto}`);
-      assert.match(r.texto, /terminal/, firma);
-      assert.match(r.texto, /--for-session ses-a\.$/, `${firma}: la terminal firma para la sesión destino`);
+      assert.doesNotMatch(r.texto, /terminal/, firma);
+      assert.match(r.texto, /otra sesión|esa sesión/, `${firma}: dice que se pide en la pestaña de la sesión destino`);
     }
   }
 });
@@ -1071,9 +1072,11 @@ test('OwnerWindow_CadaEscapeDelCatalogo_SeAnotaConSuNombre (pase adversarial)', 
 test('OwnerWindow_TerminalSinSesion_UsaLaDelPedido (pase adversarial)', (t) => {
   // el texto del freno da el comando de la terminal con la sesión; en la terminal del dueño no hay variable de sesión
   const casa = casaNueva(t);
-  const r = pedir(casa, `node ${MARKER} complete-step approve-plan --approved "x"`, { evento: { tool_name: 'Monitor' } });
+  // donde la terminal es la vía (Codex): el comando lleva la sesión. Dentro de la herramienta no se ofrece (T-453)
+  const r = pedir(casa, `node ${MARKER} complete-step approve-plan --approved "x"`, { evento: { turn_id: 'turn-1' } });
   assert.match(r.texto, /--for-session ses-a/);
-  assert.match(pedir(casa, GUIONES[0][1]).texto, /--for-session ses-a/);
+  assert.match(pedir(casa, GUIONES[0][1], { evento: { turn_id: 'turn-1' } }).texto, /--for-session ses-a/);
+  assert.doesNotMatch(pedir(casa, `node ${MARKER} complete-step approve-plan --approved "x"`, { evento: { tool_name: 'Monitor' } }).texto, /terminal/);
   const tty = { windows: false, hay: () => true, preguntar: () => 'firmo' };
   const e = ow.exigir({ firma: 'manual-test', argv: [MARKER, 'mark-tested', '--acs', '1', '--for-session', 'ses-a', '--terminal'], propia: '_nosession', casa, tty, ahora: AHORA });
   assert.strictEqual(e.codigo, 0, e.motivo);
@@ -1084,7 +1087,7 @@ test('OwnerWindow_ControlConRelevo_SeNiega (decisión 24)', (t) => {
   const casa = casaNueva(t);
   const r = pedir(casa, `bash ${CONTROLES} approve --relayed-by coordinadora --quote "dale"`);
   assert.strictEqual(r.decision, 'deny');
-  assert.match(r.texto, /--terminal/);
+  assert.doesNotMatch(r.texto, /terminal/);
   assert.strictEqual(registros(casa).length, 0);
 });
 
@@ -1227,7 +1230,7 @@ test('OwnerWindow_SinFoto_LasNegacionesLaVen', (t) => {
   casa = casaNueva(t);
   r = pedir(casa, cmd, { arbol: arbolDelFreno({ extra: [{ pid: 400, ppid: 100, inicio: INICIO, comando: envolverSinFoto('sleep 600', { deFondo: true }) }] }) });
   assert.strictEqual(r.decision, 'deny', r.texto);
-  assert.match(r.texto, /cerrá los procesos de fondo o firmá desde tu terminal/);
+  assert.match(r.texto, /cerrá los procesos de fondo/);
   // sin consolas de fondo, la sesión sin foto pide la ventana como cualquiera
   casa = casaNueva(t);
   assert.strictEqual(pedir(casa, cmd).decision, 'ask');
@@ -1290,7 +1293,7 @@ test('OwnerWindow_ConBuiltin_ElFrenoVeLaConsolaDeFondo', (t) => {
   const fondo = envolverConBuiltin(casa, 'sleep 600').replace(' < /dev/null', '');
   const r = pedir(casa, cmd, { arbol: arbolDelFreno({ extra: [{ pid: 400, ppid: 100, inicio: INICIO, comando: fondo }] }) });
   assert.strictEqual(r.decision, 'deny', r.texto);
-  assert.match(r.texto, /cerrá los procesos de fondo o firmá desde tu terminal/);
+  assert.match(r.texto, /cerrá los procesos de fondo/);
 });
 
 test('OwnerWindow_SinFoto_WindowsIgual', (t) => {
@@ -1898,7 +1901,7 @@ test('Freno_PestanaSinPermisos_NiegaLoQueAfloja_ConElComandoDeLaTerminal', (t) =
     const r = pedir(casa, cmd, { evento: { ...DE_LA_COORD, permission_mode: modo } });
     assert.strictEqual(r.decision, 'deny', `${modo}: ${r.texto}`);
     assert.match(r.texto, /no pide permisos/, modo);
-    assert.match(r.texto, /--terminal/, `${modo}: el comando de la terminal`);
+    assert.match(r.texto, /cuadro/, `${modo}: el cuadro, no la terminal`);
     assert.strictEqual(registros(casa).length, 0, `${modo}: sin registro de ventana`);
   }
   for (const modo of ['default', 'acceptEdits', 'plan']) {
@@ -2229,7 +2232,7 @@ test('aprobador T5 OwnerWindow_RepoDeProducto_LoAprobasVos', (t) => {
   assert.strictEqual(r.decision, 'ask', r.texto);
   assert.match(r.texto, /^Lo aprobás vos: ¿Abrir el arreglo rápido de una sesión, sin historia\? Historia 9\.99 \(sin título en su archivo\), sesión ses-a\./);
   assert.doesNotMatch(r.texto, /dueño/);
-  assert.match(r.texto, /firmala en tu terminal/);
+  assert.doesNotMatch(r.texto, /terminal/);
   assert.deepStrictEqual(vistas, ['/repos/producto'], 'decide con la carpeta del evento');
   // en el repo del arnés, el dueño
   assert.match(pedir(casaNueva(t), ADHOC).texto, /^Firma del dueño: /);
@@ -2776,7 +2779,7 @@ test('Aprobacion_SinClickNiMensaje_SeNiegaYDiceComoAprobarSinTerminal', (t) => {
   assert.match(r.texto, /cuadro de opciones/);
   assert.match(r.texto, /«aprobado»/);
   assert.match(r.texto, /Si sale mal: la ejecución se cierra/);
-  assert.match(r.texto, /--terminal/, 'la terminal queda como opción');
+  assert.doesNotMatch(r.texto, /terminal/, 'la sesión no recibe la terminal como salida (T-453)');
   assert.strictEqual(registros(casa).length, 0);
   // el cuadro va primero, armado: el chat queda para cuando no se puede mostrar
   assert.ok(r.cuadro && r.texto.includes(r.cuadro.pregunta), 'trae la pregunta entera');
@@ -3106,7 +3109,7 @@ test('T7 AdhocSet_SobreCupo_NoSaleConHechoYAvisado @story-8.181 @ac-3', (t) => {
   assert.strictEqual(r.decision, 'deny', r.texto);
   assert.ok(r.cuadro && r.cuadro.clickDelDueno && r.texto.includes(r.cuadro.pregunta), 'trae el cuadro entero del click del dueño');
   assert.match(r.texto, /sólo el click del dueño/, 'no ofrece el mensaje escrito ni la delegación');
-  assert.match(r.texto, /--terminal/, 'ofrece la terminal');
+  assert.doesNotMatch(r.texto, /terminal/, 'no ofrece la terminal (T-453)');
   assert.strictEqual(registros(casa).length, 0);
 });
 
@@ -3840,7 +3843,7 @@ test('Freno_NiegaConCuadro_DejaUnRenglon (T1) — @story-8.153 @ac-1', (t) => {
     assert.strictEqual(r.decision, 'deny');
     assert.match(r.texto, AVISAN, cmd);
     assert.doesNotMatch(r.texto, /AskUserQuestion|pasale el texto|contesta «aprobado»/, cmd);
-    assert.match(r.texto, /terminal/, 'queda la forma por terminal');
+    assert.doesNotMatch(r.texto, /terminal/, 'sin la forma por terminal (T-453)');
     assert.strictEqual(renglones(casa).length, 1, cmd);
     // la repetición, con el renglón ya abierto: la misma frase y un solo renglón
     r = pedirConLista(casa, cmd, { ahora: AHORA + 60000 });
@@ -3877,11 +3880,12 @@ test('Freno_LoQueNoEntra (T2) — @story-8.153 @ac-2', (t) => {
   const avisada = pedirConLista(casa, `node ${MARKER} approve-save`, { arbol: arbolDelFreno(), evento: { permission_mode: 'bypassPermissions' } });
   assert.strictEqual(avisada.via, 'avisado');
   nada(casa, avisada);
-  // la ventana abierta se contesta en su pestaña
+  // una pestaña que pregunta, con la coordinadora viva: no abre su ventana, queda en la lista (T-463)
   casa = casaDeLista(t);
   const ventana = pedirConLista(casa, MANUAL_T, { arbol: arbolDelFreno() });
-  assert.strictEqual(ventana.decision, 'ask');
-  nada(casa, ventana);
+  assert.strictEqual(ventana.decision, 'deny', ventana.texto);
+  assert.match(ventana.texto, /ya quedó anotado/);
+  assert.strictEqual(renglones(casa).length, 1);
   // sin la forma exacta, `designation-confirm`, un escape, lo irreversible y Codex
   casa = casaDeLista(t);
   nada(casa, pedirConLista(casa, `cd /r && ${MANUAL_T}`));
@@ -4136,28 +4140,51 @@ test('OwnerNext_DaElCuadro_LaSesionRepite (T11) — @story-8.153 @ac-11', (t) =>
 });
 
 test('OwnerNext_OtraSesionNo_SinCuadroSalvoDelegada (T20) — @story-8.319 @ac-4 @ac-15', (t) => {
-  // una firma que no se corre desde la pestaña de otra sesión: a la coordinadora no le da cuadro, le da la pestaña
-  // destino y la forma de la terminal. La que el perfil le delega sigue con su cuadro, como antes
+  // una firma que no se corre desde la pestaña de otra sesión y que esa sesión no repite como firma (un escape): a la
+  // coordinadora no le da cuadro, le da la pestaña destino y la forma de la terminal. La que el perfil le delega sigue
+  // con su cuadro, como antes. Los salteos con constancia los repite la sesión destino: llevan su cuadro (T-475, abajo)
   const pasadaCon = (casa, delegacion) => sl.siguiente({ casa, ...SIN_PERFIL(casa), sesion: 'ses-coord', ahora: AHORA, arbol: CON_COORD, validar: VALIDA(casa), delegacion });
   const anotar = (casa, firma, cmd, titulo) => sl.anotarFirma({ casa, firma, titulo, sesion: 'ses-a', destino: 'ses-a', comando: cmd, palabras: ow.canonica(cmd), cwd: '/r', ahora: AHORA - 600000 });
 
-  let casa = casaDeLista(t);
-  anotar(casa, 'adversarial-skip', SKIP_T, 'saltear el pase adversarial con constancia');
-  const sinDelegar = pasadaCon(casa, SIN_DELEGACION);
-  assert.strictEqual(sinDelegar.tipo, 'via', JSON.stringify(sinDelegar));
-  assert.strictEqual(sinDelegar.pregunta, undefined, 'sin cuadro');
-  assert.strictEqual(sinDelegar.delegada, false);
-  assert.match(sinDelegar.texto, /pestaña de ses-a/);
-  assert.ok(sinDelegar.texto.includes('sign-adversarial-skip --story s --reason porque --terminal --for-session ses-a'), sinDelegar.texto);
+  const casa = casaDeLista(t);
+  const escape = sl.viaQueAnda({ id: 'f-e', firma: 'escape:cerrar-la-ejecucion', destino: 'ses-a', comando: `node ${MARKER} clear` }, { casa, sesion: 'ses-coord', nombre: 'ses-a', delegacion: SIN_DELEGACION });
+  assert.ok(escape, 'un escape de otra sesión no va por el cuadro');
+  assert.strictEqual(escape.delegada, false);
+  assert.match(escape.texto, /no se da desde la pestaña de otra sesión: no muestres un cuadro/);
+  assert.match(escape.texto, /pestaña de ses-a/);
+  // la confirmación de la designación tampoco: no se da desde la pestaña de la coordinadora que se confirma
+  const designa = sl.viaQueAnda({ id: 'f-d', firma: 'designation-confirm', destino: 'ses-a', comando: 'node delegated-signing.js confirm-designation' }, { casa, sesion: 'ses-coord', nombre: 'ses-a', delegacion: SIN_DELEGACION });
+  assert.ok(designa && designa.delegada === false, JSON.stringify(designa));
 
-  // la delegación es la que se le pasa: con una que dice que el perfil se la delega, el mismo renglón lleva su cuadro
-  casa = casaDeLista(t);
-  anotar(casa, 'adversarial-skip', SKIP_T, 'saltear el pase adversarial con constancia');
-  const delegada = pasadaCon(casa, () => ({ ok: true }));
+  // la delegación es la que se le pasa: con una que dice que el perfil se la delega, el renglón lleva su cuadro
+  const otra = casaDeLista(t);
+  anotar(otra, 'adversarial-skip', SKIP_T, 'saltear el pase adversarial con constancia');
+  const delegada = pasadaCon(otra, () => ({ ok: true }));
   assert.strictEqual(delegada.tipo, 'firma', JSON.stringify(delegada));
   assert.ok(delegada.pregunta, 'el cuadro de siempre');
-  // sin delegar, la misma firma pierde el cuadro
-  assert.strictEqual(pasadaCon(casa, SIN_DELEGACION).tipo, 'via');
+});
+
+// 🔴 Falla con (T-475): la sesión de fondo pide saltear el pase adversarial; su freno lo anota en la lista del dueño, y
+// owner-next le decía a la coordinadora «no se da desde la pestaña de otra sesión: no muestres un cuadro». Nadie lo
+// mostraba: el dueño tenía que entrar a la pestaña de la sesión o ir a la terminal. Ahora la coordinadora muestra el
+// cuadro, la persona hace click en su pestaña, y la sesión repite el comando y firma
+test('OwnerNext_SalteoAdversarial_CuadroEnLaCoordinadora_LaSesionRepite — T-475', (t) => {
+  for (const [cmd, firma] of [[SKIP_T, 'adversarial-skip'], [`node ${MARKER} sign-atdd-skip --story s --reason porque`, 'atdd-skip']]) {
+    const casa = casaDeLista(t);
+    const neg = pedirConLista(casa, cmd, { arbol: CON_COORD });
+    assert.strictEqual(neg.decision, 'deny', neg.texto);
+    assert.deepStrictEqual(neg.firmas, [firma]);
+    assert.strictEqual(renglones(casa).length, 1, cmd);
+    const r = pasada(casa, 'ses-coord');
+    assert.strictEqual(r.tipo, 'firma', `${firma}: ${JSON.stringify(r)}`);
+    assert.strictEqual(r.pregunta, neg.cuadro.pregunta, 'la pregunta de owner-next es la del freno de la sesión');
+    assert.match(r.aviso, /Repetí este comando solo/);
+    clickEnLaCoordinadora(casa, r.pregunta);
+    const fin = pedirConLista(casa, cmd, { arbol: CON_COORD, aprobaciones: aprobacionesDeLaLista(casa) });
+    assert.strictEqual(fin.decision, 'allow', `${firma}: ${fin.texto}`);
+    assert.strictEqual(fin.via, 'click');
+    assert.strictEqual(registroVigente(casa).aprobada_en, 'ses-coord');
+  }
 });
 
 test('Aviso_SinCoordinadora_AprobadoAlCuadroYaMostrado (T10) — @story-8.153 @ac-10', (t) => {
@@ -4205,18 +4232,19 @@ test('T17 OwnerWindow_PlanApprovalForegroundSession_RowAndSingleClick @story-8.2
   const DELANTE = [...arbolDelFreno(), COORD_VIVA];
   const pide = (casa, o = {}) => pedirConLista(casa, o.cmd || cmd, { arbol: DELANTE, evento: { permission_mode: 'default' }, ...o });
   const casa = casaDeLista(t);
-  // sin click: la ventana de su pestaña, como hoy, y además el renglón; repetir no suma otro
+  // sin click: con la coordinadora viva no abre la ventana de su pestaña (T-463), queda el renglón; repetir no suma otro
   const sin = pide(casa);
-  assert.strictEqual(sin.decision, 'ask', sin.texto);
+  assert.strictEqual(sin.decision, 'deny', sin.texto);
+  assert.match(sin.texto, /ya quedó anotado/);
   assert.deepStrictEqual(renglones(casa).map((f) => f.firma), ['plan-approval']);
-  assert.strictEqual(pide(casa).decision, 'ask');
+  assert.strictEqual(pide(casa).decision, 'deny');
   assert.strictEqual(renglones(casa).length, 1);
   // owner-next se lo da a la coordinadora
   const r = pasada(casa, 'ses-coord', { arbol: DELANTE });
   assert.strictEqual(r.tipo, 'firma', r.texto);
-  // un click en un cuadro propio de la coordinadora, con otra pregunta, no vale: sigue la ventana
+  // un click en un cuadro propio de la coordinadora, con otra pregunta, no vale: sigue negada
   clickEnLaCoordinadora(casa, 'Pregunta propia de la coordinadora: ¿aprobás el plan?');
-  assert.strictEqual(pide(casa, { aprobaciones: aprobacionesDeLaLista(casa) }).decision, 'ask');
+  assert.strictEqual(pide(casa, { aprobaciones: aprobacionesDeLaLista(casa) }).decision, 'deny');
   // el click en el cuadro de la lista: la repetición firma sin abrir la ventana
   clickEnLaCoordinadora(casa, r.pregunta);
   const con = pide(casa, { aprobaciones: aprobacionesDeLaLista(casa) });
@@ -4230,10 +4258,10 @@ test('T17 OwnerWindow_PlanApprovalForegroundSession_RowAndSingleClick @story-8.2
   assert.strictEqual(niega.decision, 'deny', niega.texto);
   assert.match(niega.texto, /el plan no está escrito/);
   assert.strictEqual(renglones(casa2).length, 0);
-  // las demás firmas de una pestaña que pregunta, como hoy: ventana y sin renglón
+  // las demás firmas de una pestaña que pregunta, con la coordinadora viva: también a la lista (T-463)
   const casa3 = casaDeLista(t);
-  assert.strictEqual(pide(casa3, { cmd: MANUAL_T }).decision, 'ask');
-  assert.strictEqual(renglones(casa3).length, 0);
+  assert.strictEqual(pide(casa3, { cmd: MANUAL_T }).decision, 'deny');
+  assert.strictEqual(renglones(casa3).length, 1);
 });
 
 // --- nombrar a la coordinadora con un click --------------------------------------------------------------------------
@@ -4393,7 +4421,7 @@ test('Freno_ClickDelDuenoDeFondo_DejaRenglon — @fix-T-207', (t) => {
 // forma exacta; cualquier otra consola de fondo sigue frenando, y el freno nunca muestra su línea de comando.
 const COORD_PROPIO = path.join(RAIZ, 'scripts', 'tools', 'coordination.js');
 const ADHOC_EN_CUPO = `node ${MARKER} adhoc set '{"reason":"arreglo del sp","allowedFiles":["src/sp.js"],"maxFiles":5}' --for-session ses-a`;
-const VIGILANTE_MOTIVO = 'cerrá los procesos de fondo o firmá desde tu terminal: hay una consola de fondo viva que no es un vigilante de sólo lectura';
+const VIGILANTE_MOTIVO = 'cerrá los procesos de fondo: hay una consola de fondo viva que no es un vigilante de sólo lectura';
 const conVigilante = (casa, linea) => arbolDelFreno({ extra: [{ pid: 400, ppid: 100, inicio: INICIO, comando: envolver(casa, linea, { deFondo: true }) }] });
 
 test('OwnerWindow_ReadOnlyWatcher_DelegatedSignAllowed @story-8.270 @ac-14 — con un vigilante de sólo lectura de fondo, la coordinadora firma por delegación', (t) => {
@@ -4442,7 +4470,7 @@ test('OwnerWindow_WatcherOtherShapes_StillBlocks @story-8.270 @ac-14 @ac-15 @ac-
     const casa = casaNueva(t);
     const r = pedirConDelegacion(casa, ADHOC_EN_CUPO, { arbol: conVigilante(casa, 'sleep 100 # PALABRA-CONOCIDA') });
     assert.match(r.texto, /la consola de fondo es el proceso 400/);
-    assert.match(r.texto, /pará esa tarea de fondo \(o kill 400\) y repetí el comando, o firmá desde tu terminal/);
+    assert.match(r.texto, /pará esa tarea de fondo \(o kill 400\) y repetí el comando\)/);
     assert.doesNotMatch(r.texto, /PALABRA-CONOCIDA|sleep/);
   }
   // el owner-wait de la coordinadora sigue pasando
@@ -4822,12 +4850,13 @@ test('Exencion_NuncaPorDelegacion', (t) => {
 test('Exencion_ElCartelDiceComoPedirlaALaCoordinadora', () => {
   const f = ow.formasDeFirmar('dod_runtime_exempt', '/r/specs/story-9.99.md', 'ses-a');
   assert.strictEqual(f.desdeLaCoordinadora, `${ow.comoSeFirma('dod_runtime_exempt', '/r/specs/story-9.99.md')} --for-session ses-a`);
-  assert.strictEqual(f.renglones.length, 3);
-  assert.match(f.renglones[2], /pestaña de la coordinadora.*nunca por delegación/);
+  // la ventana o el cuadro, y la pestaña de la coordinadora; la terminal no va en el cartel fuera de Windows (T-453)
+  assert.strictEqual(f.renglones.length, process.platform === 'win32' ? 3 : 2);
+  assert.match(f.renglones[f.renglones.length - 1], /pestaña de la coordinadora.*nunca por delegación/);
   // la otra sólo del dueño sobre un archivo, también; una de trámite (la pide la coordinadora por delegación), o sin
   // sesión, no lo dice
-  assert.strictEqual(ow.formasDeFirmar('story-skill-bypass', '/r/x.md', 'ses-a').renglones.length, 3);
-  assert.strictEqual(ow.formasDeFirmar('cambiar-el-estado', '/r/x.md', 'ses-a').renglones.length, 2);
+  assert.strictEqual(ow.formasDeFirmar('story-skill-bypass', '/r/x.md', 'ses-a', { plataforma: 'darwin' }).renglones.length, 2);
+  assert.strictEqual(ow.formasDeFirmar('cambiar-el-estado', '/r/x.md', 'ses-a', { plataforma: 'darwin' }).renglones.length, 1);
   assert.strictEqual(ow.formasDeFirmar('dod_runtime_exempt', '/r/x.md', null).desdeLaCoordinadora, null);
 });
 

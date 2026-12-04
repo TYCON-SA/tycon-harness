@@ -404,4 +404,39 @@ function sinRedireccionesEnteras(palabras) {
 // (`control-changes.jsonl`, y un nombre que cierra un `$(…)`: `$(echo <repo>/control-changes)/n.json`)
 const NOMBRA_UNA_CONSTANCIA = /(?:^|[/"'`(\s])(?:control-changes(?:\.jsonl)?|gates\.log|exemptions\.jsonl)(?:[/"'`)\s]|$)/i;
 
-module.exports = { conCarpetasNombradas, conCarpetasPorTramo, CD_DEL_TRAMO, ordenesDeBucles, ultimaPalabraDelShell, destinoEnLaPapeleraConSubcomando, palabrasEnterasDelShell, destinoEnteroDeCopia, NOMBRA_UNA_CONSTANCIA, comandoSimpleDesde, comandosSimplesDelTramo, sinRedireccionesEnteras };
+/**
+ * ¿Una copia que trae constancias, puesta en `ruta` (absoluta), queda donde ningún repo las lee? En la Papelera de la casa
+ * (`~/.Trash`, `~/.local/share/Trash`), o en una carpeta temporal (`/tmp`, el TMPDIR, la de un trabajo de Claude Code,
+ * `jobs/<id>/tmp` en su carpeta, que da tycon-home.js) fuera de todo repo. La carpeta temporal la decidió el dueño el 4/12 (T-416: los
+ * laboratorios copian el repo entero a /tmp); hasta entonces, sólo la Papelera (A358). Cualquier otro destino frena.
+ * `armado`: el destino escrito con un `$(…)`, comillas invertidas o una variable. Su lectura puede caer en otra carpeta
+ * que la del shell, así que la carpeta temporal se exime sólo con el destino escrito tal cual.
+ * `despues`: los tramos que siguen en el mismo comando. Si uno copia o mueve desde la copia temporal, no se exime: la
+ * copia sigue camino a otro lugar que el freno no ve (`cp -R repo /tmp/m && cp -R /tmp/m/. .`, la revisión de Fable).
+ */
+// las rutas de la casa salen de scripts/setup/harness/tycon-home.js; en un clon de skills aparte no está, y la carpeta de
+// un trabajo de Claude Code no se exime
+const TYCON_HOME = (() => {
+  const lib = path.join(__dirname, '..', '..', '..', '..', 'scripts', 'setup', 'harness', 'tycon-home.js');
+  return require('fs').existsSync(lib) ? require(lib) : null;
+})();
+
+function copiaFueraDeLosRepos(ruta, dentroDeUnRepo, armado = false, despues = []) {
+  const casa = process.env.HOME || os.homedir();
+  const r = path.resolve(String(ruta));
+  const bajo = (p) => r === p || r.startsWith(p + path.sep);
+  if ([path.join(casa, '.Trash'), path.join(casa, '.local', 'share', 'Trash')].some(bajo)) return true;
+  if (armado) return false;
+  const tmp = os.tmpdir();
+  let real = tmp;
+  try { real = require('fs').realpathSync(tmp); } catch (_) { /* sin ella, la de la variable */ }
+  // la carpeta de un trabajo de Claude Code: `jobs/<id>/tmp` dentro de la carpeta de Claude Code de la casa
+  const jobs = TYCON_HOME ? path.join(TYCON_HOME.claudeDir(casa), 'jobs') : null;
+  const deUnTrabajo = !!jobs && r.startsWith(jobs + path.sep) && /^[^\\/]+[\\/]tmp(?:[\\/]|$)/.test(r.slice(jobs.length + 1));
+  const temporal = ['/tmp', '/private/tmp', tmp, real].some(bajo) || deUnTrabajo;
+  const sigue = despues.some((t) => /^\s*(?:(?:sudo|command|env|then|do)\s+)*(?:cp|mv|rsync|ditto|install|scp|tar|zip|ln)\b/.test(String(t))
+    && String(t).includes(path.basename(r)));
+  return temporal && !sigue && !dentroDeUnRepo(r);
+}
+
+module.exports = { copiaFueraDeLosRepos, conCarpetasNombradas, conCarpetasPorTramo, CD_DEL_TRAMO, ordenesDeBucles, ultimaPalabraDelShell, destinoEnLaPapeleraConSubcomando, palabrasEnterasDelShell, destinoEnteroDeCopia, NOMBRA_UNA_CONSTANCIA, comandoSimpleDesde, comandosSimplesDelTramo, sinRedireccionesEnteras };

@@ -104,6 +104,20 @@ test('GUARDA 1 — un proyecto TRANSVERSAL no se toca ni se reporta', { skip: SK
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+// 🔴 Falla con: el proyecto global de una organización cuyo perfil todavía no lo declara se une solo al del repo (T-410).
+test('GUARDA 1b — un proyecto que termina en -global, sin perfil que lo declare, lo decide una persona', { skip: SKIP }, () => {
+  const { dir, root, db } = laboratorio(
+    [{ repo: 'Alfa', pin: 'alfa' }],
+    [{ dir: 'Alfa', project: 'alfa' }, { dir: 'Alfa', project: 'acme-global' }],
+    { alfa: 100, 'acme-global': 30 });
+
+  const { plan } = planificar({ root, db });
+  assert.deepEqual(nombresAuto(plan), [], 'el proyecto global no se absorbe sin preguntar');
+  assert.deepEqual(nombresHumano(plan), ['acme-global']);
+
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('GUARDA 2 — el nombre declarado por OTRO repo nunca se absorbe', { skip: SKIP }, () => {
   // El caso: observaciones de un producto del equipo guardadas desde la carpeta de otro.
   const { dir, root, db } = laboratorio(

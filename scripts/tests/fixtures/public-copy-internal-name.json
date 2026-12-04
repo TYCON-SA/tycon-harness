@@ -59,11 +59,6 @@
    "why": "la traducción de su original: el proyecto de Azure DevOps en los comandos az del pipeline del espejo"
   },
   {
-   "path": "integrations/azure-devops/scripts/grant-new-product-permissions.js",
-   "kind": "azure",
-   "why": "el proyecto del arnés en Azure DevOps (el valor por defecto de --harness)"
-  },
-  {
    "path": "scripts/controls-bench/cases/hooks/14-retro-pending.json",
    "kind": "test",
    "why": "caso del banco: arma una carpeta, un remoto o una línea con el nombre interno para probar un reconocimiento"

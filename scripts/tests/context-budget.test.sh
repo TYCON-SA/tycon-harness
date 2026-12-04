@@ -27,9 +27,15 @@ cat > "$H/.claude/settings.json" <<'JSON'
 JSON
 # Los cuatro que la cuenta tiene SIN autorizar (tal cual los escribe Claude Code)
 cat > "$H/.claude/mcp-needs-auth-cache.json" <<'JSON'
-{ "claude.ai Wix": {"timestamp": 1}, "claude.ai Gamma": {"timestamp": 1}, "claude.ai Gmail": {"timestamp": 1}, "claude.ai Docu de MS": {"timestamp": 1} }
+{ "claude.ai Wix": {"timestamp": 1}, "claude.ai Gamma": {"timestamp": 1}, "claude.ai Gmail": {"timestamp": 1}, "claude.ai Acme Docs": {"timestamp": 1} }
 JSON
 
+# Los conectores de claude.ai no se leen del disco: los nombra el perfil de la organización (context_budget). Este
+# perfil de prueba es el de un equipo que tiene los cuatro, y uno lo marca como del día a día.
+cat > "$H/perfil.json" <<'JSON'
+{ "context_budget": { "core_mcp": ["claude_ai_Acme_Docs"], "irrelevant_mcp": ["claude_ai_Wix", "claude_ai_Gamma", "claude_ai_Gmail"], "irrelevant_skills": ["swiftui"] } }
+JSON
+export TYCON_PROFILE="$H/perfil.json"
 SALIDA=$(HOME="$H" node "$RAIZ/scripts/tools/context-budget.js" --json 2>/dev/null)
 TOT=$(echo "$SALIDA" | python3 -c "import json,sys; d=json.load(sys.stdin); print(d.get('mcps',{}).get('totalTokens') or d.get('mcpTokens') or 0)" 2>/dev/null || echo "?")
 WIX=$(echo "$SALIDA" | python3 -c "
@@ -74,6 +80,39 @@ if [ "$HA_N" = "$TOT" ] && [ "$HA_OK" = "passed" ]; then
 else
   mal "C-05 harness-audit: $HA_N/$HA_OK contra context-budget $TOT — las dos copias de la cuenta divergen"
 fi
+
+# ── Las preferencias de la organización salen de su perfil, no del código (T-410) ─────────────────────────────
+# C-05b · con el perfil: Wix es prescindible, Acme Docs es del día a día, y la skill que nombra se sugiere apagar
+SKD=$(HOME="$H" node -e 'console.log(require("path").join(require(process.argv[1]).installedSkillsDir(process.env.HOME), "skills"))' "$RAIZ/scripts/setup/harness/tycon-home.js")
+mkdir -p "$SKD/swiftui-x" "$SKD/golang-patterns"
+printf -- '---\nname: swiftui-x\ndescription: x\n---\n' > "$SKD/swiftui-x/SKILL.md"
+printf -- '---\nname: golang-patterns\ndescription: x\n---\n' > "$SKD/golang-patterns/SKILL.md"
+CP=$(HOME="$H" node "$RAIZ/scripts/tools/context-budget.js" --json 2>/dev/null | node -e '
+const d=JSON.parse(require("fs").readFileSync(0,"utf8")); const its=(d.mcps||{}).items||[]; const sk=JSON.stringify(d.skills||{});
+const w=its.find((i)=>i.name==="claude_ai_Wix")||{}, m=its.find((i)=>i.name==="claude_ai_Acme_Docs")||{};
+const sw=((d.skills||{}).items||[]).find((i)=>i.name==="swiftui-x")||{}, go=((d.skills||{}).items||[]).find((i)=>i.name==="golang-patterns")||{};
+console.log(w.isIrrelevant===true && m.isCore===true && sw.irrelevant===true && go.irrelevant===false ? "OK" : "MAL "+JSON.stringify({w:w.isIrrelevant,m:m.isCore,sw:sw.irrelevant,go:go.irrelevant}));' 2>&1)
+[ "$CP" = OK ] && ok "C-05b con el perfil: los conectores y las skills que nombra se clasifican como dice" || mal "C-05b $CP"
+# C-05c · 🔴 sin perfil, el núcleo no supone los conectores ni las preferencias de ninguna organización
+SP=$(TYCON_PROFILE=0 HOME="$H" node "$RAIZ/scripts/tools/context-budget.js" --json 2>/dev/null | node -e '
+const d=JSON.parse(require("fs").readFileSync(0,"utf8")); const its=(d.mcps||{}).items||[];
+const inf=its.filter((i)=>i.source==="inferred-anthropic-connector").map((i)=>i.name);
+const irr=its.filter((i)=>i.isIrrelevant).map((i)=>i.name);
+const sk=((d.skills||{}).items||[]).filter((i)=>i.irrelevant).map((i)=>i.name);
+console.log(!inf.length && !irr.length && !sk.length ? "OK" : "MAL "+JSON.stringify({inf,irr,sk}));' 2>&1)
+[ "$SP" = OK ] && ok "C-05c sin perfil: ningún conector inferido, nada prescindible" || mal "C-05c $SP"
+# C-05d · con el perfil, el reporte marca lo prescindible y no se lo atribuye a una organización (ni en el título)
+TXT=$(HOME="$H" node "$RAIZ/scripts/tools/context-budget.js" 2>/dev/null)
+if ! grep -qi "prescindible" <<<"$TXT"; then mal "C-05d el reporte con perfil no marca nada como prescindible"
+elif grep -q "TYCON" <<<"$TXT"; then mal "C-05d el reporte nombra a una organización: $(grep TYCON <<<"$TXT" | head -2 | tr '\n' '|')"
+else ok "C-05d el reporte marca lo prescindible sin nombrar a una organización"; fi
+# C-05e · una configuración rota no se lee callada como «sin preferencias»: lo avisa por la salida de error y en el reporte
+printf '{ "context_budget": { "irrelevant_mcp": ["claude_ai_Wix"] }, "maintenance": { "temp_days": 9999 } }\n' > "$H/roto.json"
+ERR=$(TYCON_PROFILE="$H/roto.json" HOME="$H" node "$RAIZ/scripts/tools/context-budget.js" 2>&1 >/dev/null)
+REP=$(TYCON_PROFILE="$H/roto.json" HOME="$H" node "$RAIZ/scripts/tools/context-budget.js" 2>/dev/null)
+grep -q "preferencias del perfil no leídas" <<<"$ERR" && grep -q "preferencias del perfil no leídas" <<<"$REP" \
+  && ok "C-05e una configuración rota se avisa, no se lee como «sin perfil»" || mal "C-05e configuración rota callada: err=[$(head -c 200 <<<"$ERR")]"
+unset TYCON_PROFILE
 rm -rf "$H"
 
 # ── La cadena del CLAUDE.md con sus @imports, y el piso MEDIDO ──────────

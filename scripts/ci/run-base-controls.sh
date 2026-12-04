@@ -797,6 +797,23 @@ function selfPath() {
   const dir = process.env.BASE_CONTROLS_SELF_DIR;
   return dir ? `${dir.replace(/\\/g, '/').replace(/\/+$/, '')}/run-base-controls.sh` : null;
 }
+// El guion con que se firma desde esta máquina: el del arnés instalado, si la máquina tiene uno y no es éste. Una firma
+// con el guion de una copia del repo la frena el freno de las constancias (lee el guion de la copia, que puede escribir
+// cualquier cosa), y el click del dueño se pierde: `pending` corrido con la copia (el aviso del empuje, una sesión desde
+// su carpeta) imprime igual la forma que pasa. Sin instalación (la CI, una casa de prueba), éste.
+function guionParaFirmar() {
+  const propio = selfPath();
+  let instalado = null;
+  try {
+    const it = require(path.join(process.env.BASE_CONTROLS_SELF_DIR || '', '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'installed-tree.js'));
+    const raiz = it.roots({ home: os.homedir() })[0];
+    const g = raiz ? path.join(raiz, 'scripts', 'ci', 'run-base-controls.sh') : null;
+    if (g && fs.existsSync(g)) instalado = g;
+  } catch (_) { instalado = null; }
+  if (!instalado || !propio) return propio;
+  const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return p; } };
+  return real(instalado) === real(propio) ? propio : instalado.replace(/\\/g, '/');
+}
 // con `guion` el comando nombra ese guion entre comillas; sin él, la ruta del repo (el rojo de la CI, que lee otra máquina)
 function signCommand(root, entries, out, base, { guion = null } = {}) {
   return `bash ${guion ? shq(guion) : SELF} approve --root ${root === '<repo>' ? root : shq(root)}${base ? ` --base ${shq(base)}` : ''} --out ${shq(out)} --entries ${shq(JSON.stringify(entries))}`;
@@ -993,7 +1010,7 @@ function alarm(a) {
     const before = blobOf(a.root, from, w.path); const after = blobOf(a.root, to, w.path);
     if (before === after || approvedEntry(approvals, w.path, after || 'borrado')) continue;
     const last = trimNl(git(a.root, ['log', '-1', '--format=%H', `${from}..${to}`, '--', w.path], { allowFail: true }).stdout || '') || to;
-    console.log(`⚠️ base-controls: aviso — main trajo ${w.path} en ${short(last)} sin constancia del dueño. Revisá qué cambió (git diff ${short(from)} ${short(to)} -- ${w.path}); si está bien, lo firma el dueño: desde una sesión se corre este comando solo y él lo aprueba con su click en el cuadro de opciones o su «aprobado» (o lo corre él en una terminal, con --terminal): bash ${SELF} approve --root <repo> --file ${w.path} --rev ${short(to)}`);
+    console.log(`⚠️ base-controls: aviso — main trajo ${w.path} en ${short(last)} sin constancia del dueño. Revisá qué cambió (git diff ${short(from)} ${short(to)} -- ${w.path}); si está bien, lo firma el dueño: desde una sesión se corre este comando solo y él lo aprueba con su click en el cuadro de opciones o su «aprobado»: bash ${SELF} approve --root <repo> --file ${w.path} --rev ${short(to)}`);
   }
   for (const p of [...a.rules].sort()) {
     if (!p.endsWith('.json') || blobOf(a.root, from, p) === blobOf(a.root, to, p)) continue;
@@ -1146,6 +1163,10 @@ function cmdRun() {
       }
     }
     const baseRed = baseYaFrena || unaRed;
+    // una pasada con «not_covered_by_approval» (la regla del cuadro del dueño) mira las constancias mismas: si la tapara una
+    // constancia, una escrita a mano junto con el cambio que la deja pasar se aprobaría sola. Su rojo en la base es rojo
+    const sinConstancia = new Set((a.inv.passes || []).filter((p) => p && p.not_covered_by_approval === true).map((p) => p.name));
+    const rojoSinConstancia = baseRes.filter((r) => !r.ok && sinConstancia.has(r.name)).map((r) => r.name);
     // mezclado con la base, el pedido trae también lo que main endureció: el rojo puede venir de ahí, no del pedido
     if (prRed) reasons.push(`la pasada del pedido frena: ${prRes.filter((r) => !r.ok).map((r) => r.name).join(', ')}${a.mezclado ? ' (se midió mezclado con la base: el rojo puede venir de una regla que main endureció; traé main para verlo en tu rama)' : ''}`);
     // una aprobación por delegación nueva (su hash no está en la base) ya no vale, salvo la refirma tras traer main que el
@@ -1171,7 +1192,8 @@ function cmdRun() {
       if (ajenas.length) reasons.push(`el pedido viene de una copia ajena del repo y trae constancias nuevas: no cuentan, porque se escribieron en la máquina de otra persona (${ajenas.map((x) => short(x.hash)).join(', ')}). La firma del dueño va por una rama del repo: se reabre el pedido con sus commits y la constancia se firma ahí`);
     }
     if (unproven.length && !inBase) reasons.push(`no pude leer las constancias de la base ${short(a.base)}: una aprobación por delegación no se da por buena sin compararla (${unproven.map((x) => short(x.hash)).join(', ')})`);
-    else if (unproven.length && !deCopiaAjena) reasons.push(`una aprobación por delegación nueva ya no vale: el dueño la firma en la ventana o en su terminal (${unproven.map((x) => short(x.hash)).join(', ')})`);
+    else if (unproven.length && !deCopiaAjena) reasons.push(`una aprobación por delegación nueva ya no vale: el dueño la firma con su click en la ventana o en el cuadro (${unproven.map((x) => short(x.hash)).join(', ')})`);
+    if (rojoSinConstancia.length) reasons.push(`la pasada de la base ${rojoSinConstancia.join(', ')} frena, y ninguna constancia la tapa: mira las constancias mismas, así que corre siempre con el código de la base (una constancia del pedido tiene que traer el cuadro del dueño; se firma de nuevo con el comando de la firma)`);
     let approved = false;
     let refreshedOf = null;
     const mustSign = a.changed.filter((p) => a.signOnChange.has(p));
@@ -1191,7 +1213,7 @@ function cmdRun() {
         if (!signed && !viaMain && a.noFolder.length) {
           reasons.push(NO_FOLDER(a.noFolder, a.hayCarpeta));
         } else if (!signed && !viaMain) {
-          reasons.push(`el pedido afloja un control sin la constancia del dueño: ${a.changed.join(', ')}. La firma, desde una sesión, con el click del dueño en el cuadro de opciones o su «aprobado» (o en una terminal, con --terminal; con el arnés instalado si el repo no trae este guion): ${signCommand('<repo>', a.entries, a.approvalsOut, a.baseArg)}`);
+          reasons.push(`el pedido afloja un control sin la constancia del dueño: ${a.changed.join(', ')}. La firma, desde una sesión, con el click del dueño en el cuadro de opciones o su «aprobado» (con el guion del arnés instalado si el repo no trae este): ${signCommand('<repo>', a.entries, a.approvalsOut, a.baseArg)}`);
         } else {
           // con la constancia: la regla de la base menos lo aprobado, que va en su versión del pedido; tiene que dar verde
           const rest = [...a.rules].filter((p) => !a.changed.includes(p));
@@ -1266,12 +1288,13 @@ function cmdPending() {
   console.log(siempre.length
     ? `base-controls: la revisión va a exigir la constancia: cambia ${siempre.join(', ')}, que firma siempre`
     : 'base-controls: la revisión exige la constancia sólo si los controles de la base dan rojo con el pedido (lo mide `run`); con las dos pasadas en verde no la pide, salvo otro rojo (el inventario, una delegación sin probar)');
-  const firma = signCommand(a.root, a.entries, a.approvalsOut, a.baseArg, { guion: selfPath() });
+  const guion = guionParaFirmar();
+  if (guion && guion !== selfPath()) console.log(`base-controls: la firma va con el guion del arnés instalado (${guion}): con el de esta copia el freno de las constancias la frena`);
+  const firma = signCommand(a.root, a.entries, a.approvalsOut, a.baseArg, { guion });
   console.log(`la firma, desde la sesión (el dueño la aprueba en la ventana de permiso, o, donde la ventana no llega, con su click en el cuadro de opciones o su «aprobado»): ${firma}`);
-  console.log(`o, si prefiere, en su terminal: ${firma} --terminal`);
   // sin nombrar los archivos: la que sirve cuando el comando de arriba lo frena otro freno (el de producción frena todo
   // comando que nombre la puerta, también dentro de --entries)
-  console.log(`o, sin nombrar los archivos (la lista la arma el guion desde el pedido): ${signCommandByRange(a.root, a.approvalsOut, a.baseArg, opt('--range'), a.hash, { guion: selfPath() })}`);
+  console.log(`o, sin nombrar los archivos (la lista la arma el guion desde el pedido): ${signCommandByRange(a.root, a.approvalsOut, a.baseArg, opt('--range'), a.hash, { guion })}`);
 }
 
 // la ventana nueva de Windows (skills/tycon-pipeline/scripts/lib/runtime-waiver.js, del mismo árbol que este guion)
@@ -1376,7 +1399,7 @@ function cmdApprove() {
   }
   // aprobar un control es sólo del dueño: la delegación con la cita ya no vale
   if (rest.includes('--relayed-by')) {
-    console.error('🚫 run-base-controls approve: aprobar un control por delegación ya no vale: no se firmó nada. Lo aprueba el dueño en la ventana de permiso (este comando sin --relayed-by) o en su terminal (--terminal).');
+    console.error('🚫 run-base-controls approve: aprobar un control por delegación ya no vale: no se firmó nada. Lo aprueba el dueño en la ventana de permiso o con su click en el cuadro: este comando sin --relayed-by.');
     process.exit(1);
   }
   // con --terminal, o corrido a mano en una terminal, firma la terminal; si no, la ventana de permiso
@@ -1402,7 +1425,7 @@ function cmdApprove() {
   const rw = waiverLib();
   if (rw && rw.esWindows()) { approveInNewWindow(rw, root, out, entries); return; }
   if (process.env.BASE_CONTROLS_STDIN_INTERACTIVE !== '1') {
-    console.error('🔒 run-base-controls approve --terminal: pide una terminal interactiva de verdad (la constancia es del dueño, no de un agente). Correlo vos, en tu terminal.');
+    console.error('🔒 run-base-controls approve --terminal: pide una terminal interactiva de verdad (la constancia es del dueño, no de un agente). Desde una sesión va sin --terminal: el dueño la aprueba con su click en el cuadro.');
     process.exit(2);
   }
   console.error('Vas a firmar, como dueño, este cambio de control:');
@@ -1566,15 +1589,16 @@ function cmdClassify() {
 }
 
 // desde una sesión: vale sólo si el dueño dijo «Sí» en la ventana de permiso a este mismo comando
-// (scripts/lib/owner-window.js, del mismo árbol que este guion); si no, no se firma y se dice el comando de la terminal.
+// (scripts/lib/owner-window.js, del mismo árbol que este guion), o con su click en el cuadro; si no, no se firma.
 // La refirma tras traer main la puede dar la sesión designada (el freno la deja pasar sin ventana, con `via: delegacion`
 // en su registro): el guion la vuelve a clasificar y escribe la línea de la refirma sólo si da lo mismo que el registro
 function approveByWindow(root, out, entries, c) {
+  // el comando entero de la terminal: lo dice la negativa sólo si el guion corre fuera de la herramienta (owner-window.js)
   const terminal = `${signCommand(root, entries, out, opt('--base'), { guion: selfPath() })} --terminal`;
   let ow = null;
   let porQue = '';
   try { ow = require(path.join(process.env.BASE_CONTROLS_SELF_DIR || '', '..', 'lib', 'owner-window.js')); } catch (e) { ow = null; porQue = ` (${String((e && e.message) || e).split('\n')[0]})`; }
-  if (!ow) { console.error(`run-base-controls approve: no encuentro la ventana de permiso al lado de este guion${porQue}: no se firmó nada. Desde tu terminal: ${terminal}`); process.exit(1); }
+  if (!ow) { console.error(`run-base-controls approve: no encuentro la ventana de permiso al lado de este guion${porQue}: no se firmó nada. Corré el guion del arnés instalado, que la trae.`); process.exit(1); }
   // el guion, tal como lo lanzó la consola: este proceso es el del .sh (node lo reemplazó con exec)
   const argv = [path.join(process.env.BASE_CONTROLS_SELF_DIR, 'run-base-controls.sh'), cmd, ...rest];
   const sesion = process.env.CLAUDE_CODE_SESSION_ID || process.env.TYCON_SESSION_ID || process.env.CODEX_SESSION_ID || undefined;
@@ -1591,7 +1615,7 @@ function approveByWindow(root, out, entries, c) {
   }
   const reg = r.registro || {};
   if (firma !== REFRESH || reg.firma !== REFRESH || reg.refirma_de !== c.refirma_de || typeof reg.maquina !== 'string' || !reg.maquina || typeof reg.sesion !== 'string' || !reg.sesion) {
-    console.error(`run-base-controls approve: la refirma no da lo mismo que el registro de la ventana (${safe(c ? c.motivo : 'sin clase')}): no se firmó nada. Va a la ventana del dueño, o a su terminal: ${terminal}`);
+    console.error(`run-base-controls approve: la refirma no da lo mismo que el registro de la ventana (${safe(c ? c.motivo : 'sin clase')}): no se firmó nada. Va a la ventana o al cuadro del dueño: el mismo comando, sin la delegación.`);
     process.exit(1);
   }
   writeApproval(root, out, entries, withApprovalRecord(refreshLine(entries, c.refirma_de, reg.maquina, reg.sesion), r, firma));
@@ -1627,6 +1651,68 @@ function huellaAnotada(texto) {
   return !c.error && c.huellas.has(h.lib.huellaDe(texto));
 }
 
+// La biblioteca del cuadro del dueño al lado de este guion, o null
+function cuadroLib() {
+  try { return require(path.join(process.env.BASE_CONTROLS_SELF_DIR || '', '..', 'lib', 'signed-record-approval.js')); } catch (_) { return null; }
+}
+// ¿el texto (una línea de un registro, o el archivo de una carpeta) trae un cuadro que corresponde a esa constancia? Fuera
+// del catálogo del cuadro, o sin la biblioteca, sí: no hay nada que reescribir
+function traeCuadro(rel, texto) {
+  const lib = cuadroLib();
+  return !lib || lib.verificar({ ruta: rel, texto }).ok;
+}
+// Desde dónde una constancia es del pedido: el ancestro común con la base (--base, o origin/main). Una constancia sin
+// cuadro que ya está ahí no se reescribe: la regla del cuadro mira sólo lo nuevo, y cambiar una del ancestro pide otra
+// firma. null si no se sabe: entonces tampoco se reescribe
+function ancestroDeLaBase(root) {
+  for (const b of [opt('--base'), 'origin/main'].filter(Boolean)) {
+    const c = resolveCommit(root, b);
+    if (!c) continue;
+    const mb = git(root, ['merge-base', c, 'HEAD'], { allowFail: true });
+    if (mb.status === 0 && trimNl(mb.stdout)) return trimNl(mb.stdout);
+  }
+  return null;
+}
+// ¿se puede reescribir con su cuadro el archivo `rel` de una carpeta, que ya trae la firma de este cambio sin el cuadro?
+// Sólo si es del pedido (no está en el ancestro con la base)
+function carpetaReescribible(root, rel, crudo) {
+  if (traeCuadro(rel, crudo)) return false;
+  const mb = ancestroDeLaBase(root);
+  return !!mb && show(root, mb, rel) === null;
+}
+// En un registro .jsonl: las líneas del pedido que firman este mismo cambio sin el cuadro se reemplazan por `line`, en el
+// lugar de la primera, en vez de sumar otra (la vieja seguiría sin cuadro). Las del ancestro con la base no se tocan.
+// true si reescribió; false si no hay nada que reescribir, o `line` tampoco trae el cuadro (la delegación)
+function reescribirSinCuadro(root, out, hash, line) {
+  if (!cuadroLib() || !cuadroLib().entradaDe(out) || !traeCuadro(out, line)) return false;
+  const dest = path.join(root, out);
+  let texto;
+  try { texto = fs.readFileSync(dest, 'utf8'); } catch (_) { return false; }
+  const renglones = texto.split('\n');
+  const deEsteCambio = (l) => { try { const o = JSON.parse(l); return !!o && o.hash === hash; } catch (_) { return false; } };
+  const candidatas = renglones.map((l, i) => (deEsteCambio(l) && !traeCuadro(out, l) ? i : -1)).filter((i) => i >= 0);
+  if (!candidatas.length) return false;
+  const mb = ancestroDeLaBase(root);
+  if (!mb) {
+    console.error(`⚠️ run-base-controls approve: ${safe(out)} ya trae este cambio sin el cuadro, y sin --base ni origin/main no sé si esa línea es del pedido: se suma la nueva y la vieja queda como estaba.`);
+    return false;
+  }
+  // las líneas del ancestro, contando las copias: ésas son de la base
+  const enLaBase = new Map();
+  for (const l of String(show(root, mb, out) || '').split('\n')) if (l.trim()) enLaBase.set(l, (enLaBase.get(l) || 0) + 1);
+  const delPedido = [];
+  for (const i of candidatas) {
+    const n = enLaBase.get(renglones[i]) || 0;
+    if (n) enLaBase.set(renglones[i], n - 1);
+    else delPedido.push(i);
+  }
+  if (!delPedido.length) return false;
+  const fuera = new Set(delPedido.slice(1));
+  renglones[delPedido[0]] = line;
+  fs.writeFileSync(dest, renglones.filter((_, i) => !fuera.has(i)).join('\n'));
+  return true;
+}
+
 // por qué la firma no escribiría nada en la carpeta de constancias (la de este cambio ya está, o algo con su nombre), o null
 function yaEnLaCarpeta(root, out, entries) {
   if (!isApprovalDir(out)) return null;
@@ -1638,6 +1724,8 @@ function yaEnLaCarpeta(root, out, entries) {
   let crudo = '';
   try { crudo = fs.readFileSync(path.join(root, rel), 'utf8'); prev = JSON.parse(crudo); } catch (_) { prev = null; }
   // la misma firma sin su huella en esta máquina (se firmó en otra): firmar de nuevo acá anota la huella sin tocar el archivo
+  // sin el cuadro del dueño (escrita por delegación, o antes de que la firma lo registrara): firmar de nuevo la reescribe
+  if (prev && holdsUp(prev) && prev.hash === hashOf(entries) && carpetaReescribible(root, rel, crudo)) return null;
   if (prev && holdsUp(prev) && prev.hash === hashOf(entries)) return huellaAnotada(crudo) ? `${safe(rel)} ya trae esta misma firma: no hace falta firmar de nuevo` : null;
   return `${safe(rel)} ya existe y no es esta firma: miralo antes de pedir la firma`;
 }
@@ -1646,6 +1734,11 @@ function yaEnLaCarpeta(root, out, entries) {
 function writeApproval(root, out, entries, line) {
   if (!isApprovalDir(out)) {
     const dest = path.join(root, out);
+    if (reescribirSinCuadro(root, out, hashOf(entries), line)) {
+      anotarHuella(root, out, line);
+      console.log(`✅ constancia reescrita con el cuadro del dueño en ${out}: la que firmaba este cambio sin el cuadro quedó en su lugar con él; commiteala en el pedido.`);
+      return;
+    }
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     fs.appendFileSync(dest, `${line}\n`);
     anotarHuella(root, out, line);
@@ -1669,6 +1762,14 @@ function writeApproval(root, out, entries, line) {
       }
       let prev = null; let why = 'no es esta firma';
       try { prev = JSON.parse(fs.readFileSync(dest, 'utf8')); } catch (e2) { why = e2.code ? `no lo pude leer (${e2.code})` : 'no es JSON'; }
+      const crudo = prev ? fs.readFileSync(dest, 'utf8') : '';
+      if (prev && holdsUp(prev) && prev.hash === hash && traeCuadro(rel, line) && carpetaReescribible(root, rel, crudo)) {
+        // la del pedido sin el cuadro del dueño: se reescribe con él, en el mismo archivo
+        fs.writeFileSync(dest, `${line}\n`);
+        anotarHuella(root, rel, line);
+        console.log(`✅ constancia reescrita con el cuadro del dueño en ${rel}: commiteala en el pedido.`);
+        return;
+      }
       if (prev && holdsUp(prev) && prev.hash === hash) {
         // firmada en otra máquina: con la firma del dueño de acá, se anota su huella sin tocar el archivo
         anotarHuella(root, rel, fs.readFileSync(dest, 'utf8'));

@@ -961,7 +961,7 @@ if [[ "$_arm_hit" == "1" ]]; then
   ESC_CARTEL=""
   block "ESC-C1" \
     "El comando asigna una variable con el nombre armado (en otra variable) y corre los guiones del pipeline: el nombre de la variable no se ve, así que el freno no puede saber si es un escape." \
-    "Escribí el nombre de la variable entero: si es un escape, su regla decide y la persona lo aprueba en la ventana de permiso."
+    "Escribí el nombre de la variable entero: si es un escape, su regla decide y la persona lo aprueba en la ventana de permiso. ¿Sólo estaba en un texto que escribís a un archivo (un heredoc a python que edita un .ps1, un -m)? Este freno mira el comando entero: hacé ese cambio con la herramienta de edición, o poné el texto en un archivo aparte."
 fi
 
 # ESC-C3: apagar el lazo de las pruebas o cerrar una ejecución que no terminó lo decide la persona. Con un control en
@@ -1322,9 +1322,11 @@ if [[ -n "$_c5_esc" ]]; then
       _c5_out="$("$HNODE" "$_c5_ow" "${_c5_args[@]}" 2>/dev/null)" || _c5_out=""
       _c5_lv="$(printf '%s\n' "$_c5_out" | sed -n 's/^line_window=//p')"
       _c5_lt="$(printf '%s\n' "$_c5_out" | sed -n 's/^line_terminal=//p')"
-      [[ -n "$_c5_lv" && -n "$_c5_lt" ]] && _c5_formas="${_c5_lv}; ${_c5_lt}"
+      # la terminal no se le da a la sesión (T-453): sólo en Windows, donde el click no siempre se puede comprobar
+      [[ -n "$_c5_lv" ]] && _c5_formas="${_c5_lv}"
+      [[ -n "$_c5_formas" && -n "$_c5_lt" && "${OSTYPE:-}" =~ ^(msys|cygwin|win) ]] && _c5_formas="${_c5_formas}; ${_c5_lt}"
     fi
-    [[ -n "$_c5_formas" ]] || _c5_formas="la firma de archivo ${_c5_esc}, en la ventana de permiso (no pude armar el comando: owner-window.js no dio las dos formas)"
+    [[ -n "$_c5_formas" ]] || _c5_formas="la firma de archivo ${_c5_esc}, en la ventana de permiso o con un click en el cuadro (no pude armar el comando: owner-window.js no dio la forma)"
     ESC_CARTEL="Esto lo decide la persona, no el agente: explicale qué falta y por qué. Si quiere darlo, lo firma ${_c5_formas}. La escritura va después con Edit o Write, nunca por la consola. Cómo lo da ella está en guides/safety-guard.md."
     if [[ "$_c5_esc" == "ALLOW_DOD_EVIDENCE_WRITE" ]]; then
       block "ESC-C5" \
@@ -2463,6 +2465,29 @@ _sql_c1_solo_busca() {
   return 0
 }
 _sql_c1_cliente_re='(^|[^[:alnum:]_-])(sqlcmd|osql|isql|psql|mysql|mariadb|sqlite3|bcp|invoke-sqlcmd|mssql-cli|usql|sqlpackage)([^[:alnum:]_-]|$)'
+# Un buscador de texto en un comando compuesto (`curl … -o s.go; grep -n "…" s.go | head`, T-413) también sólo lee:
+# lo decide scripts/lib/sql-text-search.js con el lector de comandos del arnés (comillas, tramos, heredocs). Se
+# consulta sólo cuando la regla ya iba a frenar, con un tope de 5 s; sin node, o si no contesta, frena como siempre.
+_sql_solo_busca_texto() {
+  tool_is_ps && return 1
+  local _raiz _lib _salida _pid _vigia _respuesta
+  # la ruta escrita desde la raíz: así el inventario de controls (run-base-controls.sh) ve el lector como código del freno
+  _raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)" || return 1
+  _lib="$_raiz/scripts/lib/sql-text-search.js"
+  [[ -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1 || return 1
+  # la tubería entera de fondo (un programa solo de fondo lee de /dev/null en un shell que no es interactivo), con su
+  # respuesta en un archivo de la carpeta temporal, como `_firma_solo_lee`
+  _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-sql.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 1
+  printf '%s' "$CMD" | "$HNODE" "$_lib" >"$_salida" 2>/dev/null &
+  _pid=$!
+  ( sleep 5; kill -9 "$_pid" 2>/dev/null ) >/dev/null 2>&1 &
+  _vigia=$!
+  wait "$_pid" 2>/dev/null
+  kill "$_vigia" 2>/dev/null
+  _respuesta="$(cat "$_salida" 2>/dev/null)"
+  rm -f "$_salida"
+  [[ "$_respuesta" == "busca=1" ]]
+}
 _sql_c1=0
 if [[ "$CMD" =~ DROP[[:space:]]+DATABASE ]]; then
   _sql_c1=1
@@ -2471,7 +2496,7 @@ else
   [[ "$CMD" =~ $_sql_c1_cliente_re && "$CMD" =~ $_sql_c1_re ]] && _sql_c1=1
   shopt -u nocasematch
 fi
-if [ "$_sql_c1" = 1 ] && ! _sql_c1_solo_busca; then
+if [ "$_sql_c1" = 1 ] && ! _sql_c1_solo_busca && ! _sql_solo_busca_texto; then
   block "SQL-C1" \
     "DROP DATABASE. Te llevás esquema + datos + historial." \
     "Si hay que recrear la base (típicamente *_DEV), lo autoriza la persona (abajo); después se restaura el backup."
@@ -2479,7 +2504,7 @@ fi
 
 # DROP TABLE — block solo si NO está en un .sql migration file (esos son legítimos).
 # Heurística: si el comando incluye 'DROP TABLE' y NO incluye un path .sql, block.
-if [[ "$CMD" =~ DROP[[:space:]]+TABLE ]] && [[ ! "$CMD" =~ \.sql ]]; then
+if [[ "$CMD" =~ DROP[[:space:]]+TABLE ]] && [[ ! "$CMD" =~ \.sql ]] && ! _sql_solo_busca_texto; then
   block "SQL-C2" \
     "DROP TABLE inline (no en una migration file). Las modificaciones de schema van por una migración numerada del repo." \
     "Creá una migration nueva con tycon-new-migration y dropéa la tabla ahí. Si es exploratorio en *_DEV, lo autoriza la persona (abajo)."

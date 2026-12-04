@@ -793,7 +793,6 @@ function cmdResumeAutonomy(argv) {
     console.error(`marker.js resume-autonomy: no conozco «${String(argv[i]).slice(0, 60)}». Uso: marker.js resume-autonomy [--ask-again] [--terminal --for-session <sesión>]`);
     process.exit(2);
   }
-  const comandoTerminal = ad.comandoDeLaTerminal(MARKER_JS, estado.SID);
   const no = (codigo, motivo) => { console.error(`🔒 marker.js resume-autonomy: ${motivo}`); process.exit(codigo); };
   const cual = ad.panico(STATE_DIR, process.env);
   if (cual) no(1, `el botón de pánico sigue puesto (${cual}): sacalo antes. No pido la firma.`);
@@ -845,8 +844,7 @@ function cmdResumeAutonomy(argv) {
     propia: PROPIA, anotar: (renglon) => appendLog('gates.log', renglon) });
   if (r.codigo !== 0) {
     console.error(`🔒 marker.js resume-autonomy: la persona no decidió seguir — ${r.motivo}`);
-    console.error('   Lo decide sólo su click, en esta pestaña o en la de la coordinadora, o su terminal:');
-    console.error(`     ${comandoTerminal}`);
+    console.error('   Lo decide sólo su click, en esta pestaña o en la de la coordinadora: mostrale el cuadro que da el freno.');
     process.exit(r.codigo === 2 ? 2 : 1);
   }
   if (!['click', 'terminal'].includes(r.via)) no(1, `esto lo decide sólo el click de una persona o su terminal, y volvió por ${r.via}; no toqué nada.`);

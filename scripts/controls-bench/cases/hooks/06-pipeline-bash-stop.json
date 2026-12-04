@@ -374,9 +374,9 @@
           }
         },
         {
-          "id": "borrar-rama-aceptado-por-duda-frena",
-          "type": "must-block",
-          "_por_que": "8.113, freno aceptado por duda: `gh pr close --delete-branch` junto a un `--json state` frena «BORRADO DEL ESTADO DEL PIPELINE». La palabra `--delete-branch` es lo único que abre la regla para formas de borrar que la lista no conoce (`zip -m`, `rsync --remove-source-files`); la salida es separar los dos comandos.",
+          "id": "borrar-rama-con-json-state-pasa",
+          "type": "must-not-block",
+          "_por_que": "T-411 (cambia la 8.113, que lo frenaba por duda): con el estado en `~/.tycon/state`, la palabra `state` sola (`--json state`) no nombra la carpeta del estado, salvo que el comando nombre su carpeta de arriba. `gh pr close --delete-branch` junto a `gh pr view --json state` pasa. `--delete-branch` sigue abriendo la lectura de formas de borrar que la lista no conoce: con la ruta del estado frenan (borrar-rama-con-rm-del-estado-frena).",
           "setup": [
             "git init -q -b main . && mkdir -p .tycon",
             "mkdir -p \"$HOME/.tycon/state/active\" && printf '{\"storyId\":\"9.9\",\"repoPath\":\"%s\",\"sessionId\":\"bench-br\",\"stepsCompleted\":[\"start\",\"approve-plan\"],\"stepsPending\":[\"implement\"]}' \"$(pwd -P)\" > \"$HOME/.tycon/state/active/bench-br.json\""
@@ -388,12 +388,7 @@
               "command": "gh pr close 7 --delete-branch --comment \"Cerrado.\"; gh pr view 7 --json state --jq '.state'"
             }
           },
-          "expect": {
-            "exit": 2,
-            "stderr_re": [
-              "BORRADO DEL ESTADO DEL PIPELINE"
-            ]
-          }
+          "expect": { "exit": 0 }
         },
         {
           "id": "borrar-rama-con-rm-del-estado-frena",

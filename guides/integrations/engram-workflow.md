@@ -24,7 +24,7 @@ engram --version
 engram setup claude-code
 ```
 
-Después de `engram setup claude-code`, **reiniciar la sesión** para que los tools `mcp__plugin_engram_engram__*` queden disponibles (bajo Codex, el deployer los re-traduce solo en el próximo arranque; ojo el saneo de guiones — la tabla de nombres del lado Codex es la referencia).
+Después de `engram setup claude-code`, **reiniciar la sesión** para que los tools `mcp__engram__*` queden disponibles (con el plugin viejo de engram, que trae el servidor adentro, se llaman `mcp__plugin_engram_engram__*`) (bajo Codex, el deployer los re-traduce solo en el próximo arranque; ojo el saneo de guiones — la tabla de nombres del lado Codex es la referencia).
 
 Si en alguna sesión `which engram` devuelve vacío → **bloqueante**: pedirle al usuario que instale engram antes de continuar. Sin engram se pierde todo el contexto operativo (arquitectura, bugs resueltos, decisiones, constraints) que fue migrado desde los `CLAUDE.md` de cada repo.
 
@@ -193,7 +193,7 @@ mem_session_end(project: "ProjectName")
 
 ## 4. Quick reference de tools MCP
 
-Todos los tools viven bajo el prefijo `mcp__plugin_engram_engram__`. Todos aceptan (y requieren) el campo `project`.
+Todos los tools viven bajo el prefijo `mcp__engram__` (con el plugin viejo de engram, que trae el servidor adentro, `mcp__plugin_engram_engram__`; bajo Codex, siempre `plugin_engram_engram`). Todos aceptan (y requieren) el campo `project`.
 
 | Tool | Cuándo usarlo |
 |------|---------------|

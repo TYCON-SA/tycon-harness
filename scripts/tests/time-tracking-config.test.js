@@ -595,7 +595,8 @@ function recordatorio(prompt, activo) {
   const r = spawnSync(process.execPath, [path.join(ROOT, 'integrations', 'clockify', 'scripts', 'on-prompt.js')],
     { input: JSON.stringify({ cwd, session_id: 's1', prompt }), encoding: 'utf8', env: { ...process.env, HOME: home, TYCON_EVAL_SANDBOX: '' } });
   for (const d of [home, cwd]) fs.rmSync(d, { recursive: true, force: true });
-  return r.stdout;
+  // el peso se mide sin las rutas de la máquina: la carpeta temporal y la del arnés cambian de largo según dónde corre
+  return [[cwd, '<cwd>'], [home, '<casa>'], [ROOT, '<arnés>']].reduce((s, [ruta, corta]) => s.split(ruta).join(corta), r.stdout);
 }
 
 test('Recordatorio_Arranque_CortoConLasReglasClave @story-7.53', () => {
@@ -678,4 +679,34 @@ test('T68 Install_AsksTimeTool_KeepsExistingChoice @story-7.40 @ac-34', () => {
   fs.writeFileSync(path.join(dir, 'rota', 'integration.json'), JSON.stringify({ name: 'rota', label: 'Rota', kind: 'timeTracking', hooks: 'x' }));
   const broken = INT.listManifests({ dir });
   assert.ok(broken.problems.length && !Q.timeToolChoices(broken.manifests).some((c) => c.name === 'rota'));
+});
+
+// Lo que el despachador dice después de editar le llega al modelo sólo por `additionalContext`: Claude Code no le pasa a
+// la sesión el texto suelto de un gancho de PostToolUse. Sin esto, el aviso de horas sale y nadie lo lee.
+function despuesDeEditar(home, repo) {
+  const D = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'dispatch.js');
+  const evento = { session_id: 's-t446', cwd: repo, hook_event_name: 'PostToolUse', tool_name: 'Write', tool_input: { file_path: path.join(repo, 'a.js') } };
+  return spawnSync(process.execPath, [D, 'post-edit'], { input: JSON.stringify(evento), encoding: 'utf8', env: env(home, { TYCON_GUIDES_DIR: ROOT, TYCON_TIME_TRACKING: 'clockify' }) });
+}
+
+test('PostEdit_AvisoDeHoras_LlegaAlModeloEnDosRenglones — por additionalContext, no como texto suelto', () => {
+  const home = casa();
+  const repo = tmp('ttc-repo-');
+  fs.writeFileSync(path.join(repo, 'a.js'), 'x\n');
+  try {
+    const r = despuesDeEditar(home, repo);
+    assert.strictEqual(r.status, 0, r.stderr);
+    let salida = null;
+    try { salida = JSON.parse(r.stdout); } catch (_) { salida = null; }
+    assert.ok(salida && salida.hookSpecificOutput, `tiene que salir el JSON con additionalContext, no texto suelto:\n${r.stdout}`);
+    assert.strictEqual(salida.hookSpecificOutput.hookEventName, 'PostToolUse');
+    const texto = String(salida.hookSpecificOutput.additionalContext).replace(/<\/?system-reminder>/g, '').trim();
+    assert.match(texto, /clocki/, texto);
+    assert.ok(texto.split('\n').length <= 2, `dos renglones, no ${texto.split('\n').length}:\n${texto}`);
+    assert.match(texto, /skill clocki/i, 'dice cómo abrir el registro');
+    assert.match(texto, /a\.js/, 'nombra el archivo editado');
+    assert.strictEqual(salida.systemMessage, undefined, 'es para el modelo: a la persona no se le muestra');
+  } finally {
+    for (const d of [home, repo]) fs.rmSync(d, { recursive: true, force: true });
+  }
 });

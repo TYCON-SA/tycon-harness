@@ -160,6 +160,9 @@ function planificar(opciones) {
       if (p === pin) continue;
       if (!obs.get(p)) continue;                                    // cajón vacío: nada que mover
       if (CROSS.has(p)) continue;                                   // guarda 1
+      // guarda 1b: un nombre que termina en `-global` parece el proyecto global de una organización que su perfil todavía
+      // no declara (`engram.global_project`): no se une solo, lo decide una persona
+      if (/-global$/i.test(p)) { humano.push({ nombre: p, obs: obs.get(p), motivo: 'parece el proyecto global de la organización (termina en -global) y el perfil no lo declara' }); continue; }
       if (pinsDeclarados.has(p)) { humano.push({ nombre: p, obs: obs.get(p), motivo: 'es el nombre declarado por otro repo' }); continue; }  // guarda 2
       if ((projectADirs.get(p) || new Set()).size > 1) { humano.push({ nombre: p, obs: obs.get(p), motivo: `se usa desde ${projectADirs.get(p).size} carpetas distintas` }); continue; }  // guarda 3
       auto.push({ nombre: p, obs: obs.get(p) });
