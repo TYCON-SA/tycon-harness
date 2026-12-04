@@ -1066,8 +1066,24 @@ function formaCanonica(palabras, { historia } = {}) {
     } else pares.push([nombre, valor]);
     k += 2;
   }
-  const orden = pares.map((p, n) => ({ p, n })).sort((a, b) => (a.p[0] < b.p[0] ? -1 : a.p[0] > b.p[0] ? 1 : a.n - b.n));
+  // la firma de un cambio de control por huella firma la huella: con otra base (main avanzó) es el mismo pedido
+  const sinBase = firmaPorHuella(w) ? pares.filter((p) => p[0] !== '--base' && p[0] !== '--range') : pares;
+  const orden = sinBase.map((p, n) => ({ p, n })).sort((a, b) => (a.p[0] < b.p[0] ? -1 : a.p[0] > b.p[0] ? 1 : a.n - b.n));
   return [...prefijo, ...orden.flatMap((x) => x.p)];
+}
+
+/**
+ * ¿Es la firma de un cambio de control por huella (`run-base-controls.sh approve --base <rev> --range <base>...<punta>
+ * --expect <huella>`, sin `--entries` ni `--file`)? Lo que firma es la lista de archivos con su versión en la punta, y la
+ * huella la ata: la base sólo dice desde dónde armarla. Cuando main avanza la base cambia y la huella no, y es el mismo
+ * pedido: un solo renglón en la lista de la persona y el mismo cuadro, así su click sirve con cualquiera de las dos
+ * bases (T-469). Si la lista cambió, la huella también, y el guion no firma (`--expect`).
+ */
+function firmaPorHuella(palabras) {
+  const w = (palabras || []).map(String);
+  if (base(String(w[0] || '').replace(/['"]/g, '')) !== 'run-base-controls.sh' || w[1] !== 'approve') return false;
+  const i = w.indexOf('--expect');
+  return i > 1 && /^[0-9a-f]{64}$/.test(w[i + 1] || '') && w.includes('--range') && !w.includes('--entries') && !w.includes('--file');
 }
 
 /** La ruta resuelta del archivo de una firma sobre un archivo (`sign-file <firma> <archivo>`), o null. */
@@ -1200,13 +1216,17 @@ function formaExacta(comando, palabras) {
 function comandoDelDetalle(palabras, texto) {
   if (!palabras) return texto;
   const fuera = new Set(['--entries', '--file']);
+  // la firma por huella, sin su base: el mismo pedido con otra base muestra el mismo cuadro (`firmaPorHuella`)
+  const enPalabras = firmaPorHuella(palabras.slice(palabras.findIndex((x) => base(String(x).replace(/['"]/g, '')) === 'run-base-controls.sh')))
+    ? { '--base': '(la base del pedido)', '--range': '(el pedido)' } : {};
   const out = [];
   for (let k = 0; k < palabras.length; k++) {
     const w = String(palabras[k]);
     const igual = /^(--entries|--file)=/.exec(w);
     if (igual) { out.push(`${igual[1]}=(sus archivos)`); continue; }
     out.push(w);
-    if (fuera.has(w) && k + 1 < palabras.length) { out.push('(sus archivos)'); k += 1; }
+    if (fuera.has(w) && k + 1 < palabras.length) { out.push('(sus archivos)'); k += 1; continue; }
+    if (enPalabras[w] && k + 1 < palabras.length) { out.push(enPalabras[w]); k += 1; }
   }
   return out.join(' ');
 }
