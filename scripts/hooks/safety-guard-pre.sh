@@ -2463,6 +2463,27 @@ _sql_c1_solo_busca() {
   return 0
 }
 _sql_c1_cliente_re='(^|[^[:alnum:]_-])(sqlcmd|osql|isql|psql|mysql|mariadb|sqlite3|bcp|invoke-sqlcmd|mssql-cli|usql|sqlpackage)([^[:alnum:]_-]|$)'
+# Un buscador de texto en un comando compuesto (`curl … -o s.go; grep -n "…" s.go | head`, T-413) también sólo lee:
+# lo decide scripts/lib/sql-text-search.js con el lector de comandos del arnés (comillas, tramos, heredocs). Se
+# consulta sólo cuando la regla ya iba a frenar, con un tope de 5 s; sin node, o si no contesta, frena como siempre.
+_sql_solo_busca_texto() {
+  tool_is_ps && return 1
+  local _lib _salida _pid _vigia _respuesta
+  _lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" 2>/dev/null && pwd)/sql-text-search.js" || return 1
+  [[ -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1 || return 1
+  # la tubería entera de fondo (un programa solo de fondo lee de /dev/null en un shell que no es interactivo), con su
+  # respuesta en un archivo de la carpeta temporal, como `_firma_solo_lee`
+  _salida="$(mktemp "${TMPDIR:-/tmp}/safety-guard-sql.XXXXXX" 2>/dev/null || env -u TMPDIR mktemp 2>/dev/null)" || return 1
+  printf '%s' "$CMD" | "$HNODE" "$_lib" >"$_salida" 2>/dev/null &
+  _pid=$!
+  ( sleep 5; kill -9 "$_pid" 2>/dev/null ) >/dev/null 2>&1 &
+  _vigia=$!
+  wait "$_pid" 2>/dev/null
+  kill "$_vigia" 2>/dev/null
+  _respuesta="$(cat "$_salida" 2>/dev/null)"
+  rm -f "$_salida"
+  [[ "$_respuesta" == "busca=1" ]]
+}
 _sql_c1=0
 if [[ "$CMD" =~ DROP[[:space:]]+DATABASE ]]; then
   _sql_c1=1
@@ -2471,7 +2492,7 @@ else
   [[ "$CMD" =~ $_sql_c1_cliente_re && "$CMD" =~ $_sql_c1_re ]] && _sql_c1=1
   shopt -u nocasematch
 fi
-if [ "$_sql_c1" = 1 ] && ! _sql_c1_solo_busca; then
+if [ "$_sql_c1" = 1 ] && ! _sql_c1_solo_busca && ! _sql_solo_busca_texto; then
   block "SQL-C1" \
     "DROP DATABASE. Te llevás esquema + datos + historial." \
     "Si hay que recrear la base (típicamente *_DEV), lo autoriza la persona (abajo); después se restaura el backup."
@@ -2479,7 +2500,7 @@ fi
 
 # DROP TABLE — block solo si NO está en un .sql migration file (esos son legítimos).
 # Heurística: si el comando incluye 'DROP TABLE' y NO incluye un path .sql, block.
-if [[ "$CMD" =~ DROP[[:space:]]+TABLE ]] && [[ ! "$CMD" =~ \.sql ]]; then
+if [[ "$CMD" =~ DROP[[:space:]]+TABLE ]] && [[ ! "$CMD" =~ \.sql ]] && ! _sql_solo_busca_texto; then
   block "SQL-C2" \
     "DROP TABLE inline (no en una migration file). Las modificaciones de schema en TYCON van por migration numerada." \
     "Creá una migration nueva con tycon-new-migration y dropéa la tabla ahí. Si es exploratorio en *_DEV, lo autoriza la persona (abajo)."

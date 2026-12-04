@@ -5415,6 +5415,37 @@
           }
         },
         {
+          "id": "allow-sql-c2-grep-en-comando-compuesto",
+          "type": "must-not-block",
+          "_por_que": "T-413 (3/12, revisión de Fable de la A9): bajar un archivo y buscar en él la sentencia, en un comando compuesto, frenaba SQL-C2. Un buscador sólo lee.",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cd /tmp/lab && curl -fsSL -o s.go https://example.invalid/s.go; wc -l s.go; grep -n \"migrate\\|DROP TABLE\\|RENAME TO\" s.go | head -60"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "block-sql-c2-grep-a-sqlite",
+          "type": "must-block",
+          "_por_que": "T-413: lo que encuentra el buscador, por tubería a un cliente de base, corre la sentencia: sigue frenando.",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "grep \"DROP TABLE\" migracion.txt | sqlite3 base.db"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "SQL-C2"
+            ]
+          }
+        },
+        {
           "id": "git-c6-block-reset-hard-con-cambios",
           "type": "must-block",
           "_por_que": "🔴 EL CASO (riesgo 39): git reset --hard borraba sin aviso los cambios sin commitear de la copia, que pueden ser de otra sesión o de la persona.",

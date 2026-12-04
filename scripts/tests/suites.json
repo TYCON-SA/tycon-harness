@@ -1034,6 +1034,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/sql-text-search.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/production-notice-timeout.test.js",
       "requiere": []
     },
