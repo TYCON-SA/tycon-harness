@@ -78,18 +78,6 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#scriptslibmeter-backupsh)
 
-## packs/bizuit/guides/deuda-de-pruebas-formularios.md
-
-**What it is:** The guide to leaving a form without tests without the pipeline failing: it is declared in `pending-tests.json` with a reason and a review date. It belongs to the bizuit pack.
-
-**Why it exists:** Deleting the entry without adding tests leaves `main` red, which is why it is deleted in the same pull request.
-
-**Who uses it:** Any dev who declares or pays off a test debt.
-
-**Where it is tested:** no suite of its own
-
-**Detail:** [see](../maintaining/pieces-in-detail.md)
-
 ## scripts/ci/affected-forms.js
 
 **What it is:** The calculation of which forms to test and build for a change: what changed plus its cone of dependents, derived from the real imports.
@@ -132,7 +120,7 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Why it exists:** Without it, repeating a run or testing the harness left an empty version in staging, the bot's bump on `main` and a production request. When in doubt it creates a version and warns; the `versionarYDesplegar` checkbox forces the usual path.
 
-**Who uses it:** The backend pipeline of each product and the canonical one of the bizuit pack.
+**Who uses it:** The backend pipeline of each product and the canonical one of the organization pack that ships it.
 
 **Where it is tested:** `scripts/tests/backend-to-version.test.sh`
 

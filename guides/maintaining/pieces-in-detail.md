@@ -66,22 +66,6 @@ NO COMMIT sin consentimiento, formato HEREDOC, Co-Authored-By, `/tycon-merge-to-
 
 6 reglas de workflow, principios fundamentales, estructura `tasks/`, integración BMAD+advisors
 
-## packs/bizuit/guides/bizuit-plugin-dotnet.md
-
-(Del paquete bizuit, que viaja con el perfil del equipo.) Stack .NET para plugins Bizuit: IBackendPlugin, SafeQueryBuilder, transacciones, orquestador
-
-## packs/bizuit/guides/bizuit-plugin-react.md
-
-(Del paquete bizuit, que viaja con el perfil del equipo.) Stack React/TS para plugins Bizuit frontend: Tailwind prod limitations, inputs text-gray-900, modales patrón fijo, iconos, SDK auth Bearer, testing vitest
-
-## packs/bizuit/guides/bizuit-plugin-nextjs.md
-
-(Del paquete bizuit, que viaja con el perfil del equipo.) Stack Next.js (App Router) para plugins Bizuit frontend: Server vs Client boundary, data fetching, metadata API, Server Actions con validación, env vars scope, Route Handlers, hydration safety
-
-## packs/bizuit/guides/bizuit-bpmn-spec-contract.md
-
-(Del paquete bizuit, que viaja con el perfil del equipo.) El contrato de las specs de proceso BPMN de BIZUIT: se escriben con la tool del producto (`write_spec`), no con el editor de archivos. El formato NO se copia acá a propósito (vive en `mcp/skill/templates/`), y no hace falta conocerlo: el control rechaza con el motivo y el agente corrige. Lo que la guía sí deja escrito es por qué escribir el archivo directo es **peor que escribirlo mal** — un documento sin tabla de reglas no da error, da silencio, y «0 hallazgos» se lee como «salió limpio». La regla: **un control que hay que acordarse de invocar es un control que no corre**.
-
 ## guides/agent-architecture.md
 
 Arquitectura de advisors TYCON (wrappers sobre BMAD) con pipeline HITL y severity levels
@@ -113,10 +97,6 @@ Protocolo de CIERRE de story (ACCOV-C7..C10: self-audit, meta-audit, convergenci
 ## guides/guide-update-proposals.md
 
 Inbox de propuestas de cambio a guías/catálogo generadas por `tycon-retrospective-capturer`. Cada entrada requiere OK del dev antes de aplicarse; al aplicar se marca `✅ IMPLEMENTADO` (no se borra — es el rastro)
-
-## packs/bizuit/guides/dotnet-hooks.md
-
-(Del paquete bizuit, que viaja con el perfil del equipo.) Bloque copy-pasteable de hooks `.claude/settings.json` para proyectos .NET TYCON: bloqueo de migraciones SQL ya commiteadas + `dotnet format` automático sobre `.cs`
 
 ## guides/definition-of-done.md
 
@@ -153,10 +133,6 @@ El paso que **commitea y publica el bump de versión de los formularios**, en UN
 ## scripts/lib/meter-backup.sh
 
 Una sola función: ¿el respaldo local del medidor de etapas del SDLC **debe correr ahora**? No antes de las 05:00, para que el nocturno de Azure (06:00 UTC) tenga su turno; si corre antes deja un archivo suelto en `.dashboard/` que rompe el `pull` del arranque de la mañana. El instalador la carga; se probó como función pura para no simular un SessionStart entero. Red: `scripts/tests/meter-backup.test.sh`.
-
-## packs/bizuit/guides/deuda-de-pruebas-formularios.md
-
-(Del paquete bizuit, que viaja con el perfil del equipo.) Cómo dejar un formulario **sin pruebas** sin que el pipeline falle: se declara en `pending-tests.json` con motivo y fecha de revisión, y se borra la entrada el día que se le ponen pruebas, en el mismo pull request. Escrita para cualquier dev, en tres pasos. Por qué en el mismo pull request: borrar la entrada sin agregar pruebas deja `main` rojo.
 
 ## scripts/ci/affected-forms.js
 
