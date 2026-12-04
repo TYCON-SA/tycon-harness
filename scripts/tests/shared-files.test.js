@@ -21,6 +21,12 @@
  *   T12 · un marcador raro no apaga a los demás; una corrida terminada ya no declara;
  *   T13 · en Mac no se distinguen mayúsculas;
  *   T14 · una ruta sin prefijo que sólo existe en un repo hermano es de ése; si existe en el propio, del propio.
+ *   T15 · la copia de un repo hermano no es otro hermano; una carpeta del repo con el nombre del repo no es su prefijo;
+ *   T16 · el principal contra una copia, un `gitdir` relativo, un archivo que todavía no existe, copias sin `commondir`
+ *         y las de un principal «bare»;
+ *   T17 · un archivo a crear no se manda al hermano; una ruta con espacios coincide consigo misma; el nombre de una
+ *         sesión que no se lee no apaga a las demás;
+ *   T18 · el archivo de un submódulo coincide entre el principal y una copia.
  *
  * 🔴 Sin `scripts/lib/shared-files.js` todo falla.
  * 🔴 Nada acá toca la HOME real: las carpetas de estado, de sesiones y de repos son de mkdtemp.
@@ -269,4 +275,97 @@ test('T14 SharedFiles_SiblingWithoutPrefix_OwnFirst', () => {
   marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['src/app.js']), repoPath: m.backend });
   marcador(m, 'bbbb2222-2', { storyPath: historia(m, '9.2', ['src/app.js']), repoPath: m.frontend });
   assert.deepEqual(avisos(m), []);
+});
+
+// T15 SharedFiles_SiblingsAreRepos_NotCopies_AndOwnFolderFirst
+// 🔴 Falla con: la copia de un repo hermano contada como otro hermano (el archivo «existe en dos» y vuelve al propio), o el
+// nombre del repo adelante quitado aunque el repo tenga una carpeta con ese nombre.
+test('T15 SharedFiles_SiblingsAreRepos_NotCopies_AndOwnFolderFirst', () => {
+  let m = maquina();
+  copia(m.frontend, 'FrontEnd--wt-B');
+  fs.mkdirSync(path.join(m.frontend, 'src', 'components'), { recursive: true });
+  fs.writeFileSync(path.join(m.frontend, 'src', 'components', 'X.tsx'), '//\n');
+  fs.mkdirSync(path.join(m.repos, 'FrontEnd--wt-B', 'src', 'components'), { recursive: true });
+  fs.writeFileSync(path.join(m.repos, 'FrontEnd--wt-B', 'src', 'components', 'X.tsx'), '//\n');
+  marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['src/components/X.tsx']), repoPath: m.backend });
+  marcador(m, 'bbbb2222-2', { storyPath: historia(m, '9.2', ['src/components/X.tsx']), repoPath: m.frontend });
+  assert.match(avisos(m).join('\n'), /FrontEnd\/src\/components\/X\.tsx/, 'una copia del hermano no es otro hermano');
+  // un repo «Backend» con una carpeta «Backend/» adentro: Backend/Program.cs es esa carpeta, no el prefijo del repo
+  m = maquina();
+  fs.mkdirSync(path.join(m.backend, 'Backend'), { recursive: true });
+  fs.writeFileSync(path.join(m.backend, 'Backend', 'Program.cs'), '//\n');
+  marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['Backend/Program.cs']), repoPath: m.backend });
+  adhoc(m, 'bbbb2222-2', { allowedFiles: [path.join(m.backend, 'Backend', 'Program.cs')] });
+  assert.match(avisos(m).join('\n'), /Backend\/Backend\/Program\.cs/);
+});
+
+// T16 SharedFiles_CopyShapes_MainVsCopy_RelativeGitdir_NotCreatedYet_Bare
+test('T16 SharedFiles_CopyShapes_MainVsCopy_RelativeGitdir_NotCreatedYet_Bare', () => {
+  let m = maquina();
+  const a = copia(m.backend, 'Backend--wt-A');
+  // gitdir relativo, como lo escribe git con worktree.useRelativePaths
+  fs.writeFileSync(path.join(a, '.git'), `gitdir: ${path.relative(a, path.join(m.backend, '.git', 'worktrees', 'Backend--wt-A'))}\n`);
+  marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['src/nuevo.js']), repoPath: a });
+  marcador(m, 'bbbb2222-2', { storyPath: historia(m, '9.2', ['src/nuevo.js']), repoPath: m.backend });
+  assert.match(avisos(m).join('\n'), /Backend\/src\/nuevo\.js/, 'el principal contra una copia, con un archivo que todavía no existe');
+  // sin commondir: el gitdir dice igual de qué repo es
+  m = maquina();
+  const b = copia(m.backend, 'Backend--wt-B');
+  const c = copia(m.backend, 'Backend--wt-C');
+  for (const n of ['Backend--wt-B', 'Backend--wt-C']) fs.unlinkSync(path.join(m.backend, '.git', 'worktrees', n, 'commondir'));
+  adhoc(m, 'aaaa1111-1', { allowedFiles: [path.join(b, 'src', 'app.js')] });
+  adhoc(m, 'bbbb2222-2', { allowedFiles: [path.join(c, 'src', 'app.js')] });
+  assert.equal(avisos(m).length, 1, 'dos copias sin commondir');
+  // un principal «bare» (Backend.git) con dos copias
+  m = maquina();
+  const bare = path.join(m.repos, 'Otro.git');
+  const wt = (n) => {
+    const d = path.join(m.repos, n);
+    const g = path.join(bare, 'worktrees', n);
+    fs.mkdirSync(g, { recursive: true });
+    fs.writeFileSync(path.join(g, 'commondir'), '../..\n');
+    fs.mkdirSync(path.join(d, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(d, '.git'), `gitdir: ${g}\n`);
+    return d;
+  };
+  adhoc(m, 'aaaa1111-1', { allowedFiles: [path.join(wt('otro-a'), 'src', 'x.js')] });
+  adhoc(m, 'bbbb2222-2', { allowedFiles: [path.join(wt('otro-b'), 'src', 'x.js')] });
+  assert.match(avisos(m).join('\n'), /Otro\/src\/x\.js/, 'dos copias de un repo bare');
+});
+
+// T17 SharedFiles_CreatedFile_NotSentToSibling_SpacesMatch_OneLabelThrows
+test('T17 SharedFiles_CreatedFile_NotSentToSibling_SpacesMatch_OneLabelThrows', () => {
+  let m = maquina();
+  fs.writeFileSync(path.join(m.frontend, 'Dockerfile'), 'FROM x\n');
+  // Backend crea su Dockerfile: es suyo, aunque FrontEnd ya tenga uno
+  const p = path.join(m.root, 'story-9.1.md');
+  fs.writeFileSync(p, '---\nstory: "9.1"\nfiles_to_create:\n  - Dockerfile\n---\n');
+  marcador(m, 'aaaa1111-1', { storyPath: p, repoPath: m.backend });
+  adhoc(m, 'bbbb2222-2', { allowedFiles: [path.join(m.frontend, 'Dockerfile')] });
+  assert.deepEqual(avisos(m), [], 'un archivo a crear no se manda al hermano');
+  m = maquina();
+  marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['"docs/Guia de uso.md"']), repoPath: m.backend });
+  adhoc(m, 'bbbb2222-2', { allowedFiles: [path.join(m.backend, 'docs', 'Guia de uso.md')] });
+  assert.match(avisos(m).join('\n'), /Guia de uso\.md/, 'una ruta con espacios coincide consigo misma');
+  // el nombre de una sesión que no se puede leer no apaga a las demás
+  m = maquina();
+  for (const sid of ['aaaa1111-1', 'bbbb2222-2', 'cccc3333-3']) adhoc(m, sid, { allowedFiles: [path.join(m.backend, 'src', 'app.js')] });
+  const w = lib().collect({ stateDir: m.state, isLive: () => true, labelOf: (sid) => { if (sid === 'cccc3333-3') throw new Error('roto'); return nombres[sid]; } });
+  assert.match(lib().overlapLines(w).join('\n'), /Pepe.*Lola/);
+});
+
+// T18 SharedFiles_Submodule_MainVsCopy
+test('T18 SharedFiles_Submodule_MainVsCopy', () => {
+  const m = maquina();
+  const a = copia(m.backend, 'Backend--wt-A');
+  // el submódulo «sub» en el principal y en la copia: su .git apunta a la carpeta de módulos del repo de arriba
+  for (const [root, g] of [[m.backend, path.join(m.backend, '.git', 'modules', 'sub')], [a, path.join(m.backend, '.git', 'worktrees', 'Backend--wt-A', 'modules', 'sub')]]) {
+    fs.mkdirSync(g, { recursive: true });
+    fs.mkdirSync(path.join(root, 'sub'), { recursive: true });
+    fs.writeFileSync(path.join(root, 'sub', '.git'), `gitdir: ${g}\n`);
+    fs.writeFileSync(path.join(root, 'sub', 'lib.js'), '//\n');
+  }
+  adhoc(m, 'aaaa1111-1', { allowedFiles: [path.join(m.backend, 'sub', 'lib.js')] });
+  adhoc(m, 'bbbb2222-2', { allowedFiles: [path.join(a, 'sub', 'lib.js')] });
+  assert.match(avisos(m).join('\n'), /Backend\/sub\/lib\.js/);
 });

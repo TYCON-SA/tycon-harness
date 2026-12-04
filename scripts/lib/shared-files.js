@@ -13,14 +13,16 @@
  *     historia, `files_to_modify` y `files_to_create` del frontmatter, en lista con guiones o entre corchetes. Van
  *     relativos al repo de la historia (`repoPath`), con el nombre de ese repo adelante, o con el de un repo hermano
  *     (`FrontEnd/src/…`): si la ruta existe en el repo de la historia, es de él; si no, y la primera carpeta es un repo
- *     al lado, es de ése;
+ *     al lado, es de ése; un archivo a modificar sin prefijo que existe en un solo repo hermano (un principal, no una
+ *     copia), de ése. Un archivo a crear es del propio;
  *   · un arreglo rápido (`<estado>/adhoc/<sid>.json`): su lista cerrada, `allowedFiles`, en rutas absolutas.
  * Una misma sesión no choca consigo misma. No cuentan los archivos que casi todo trabajo toca (`EVERYBODY_TOUCHES`: la
  * lista de suites, el estado del sprint y `todo.md`): avisarlos sería ruido en cada renglón.
  *
  * EL MISMO ARCHIVO. Cada sesión trabaja en su propia copia del repo (un worktree), así que la ruta absoluta no sirve: se
  * compara por el repo principal (el de una copia sale de su `.git`, que apunta a la carpeta de git del principal, sin
- * lanzar git: esto corre en el aviso de cada turno) y la ruta dentro de él. La raíz pasa por realpath. En Windows y en
+ * lanzar git: esto corre en el aviso de cada turno) y la ruta dentro de él. Un principal «bare» (`Repo.git`) es esa
+ * carpeta; el archivo de un submódulo cuenta como del repo de arriba. La raíz pasa por realpath. En Windows y en
  * Mac no se distinguen mayúsculas; en Windows, tampoco las barras. Una ruta fuera de un repo se compara tal cual.
  *
  * QUÉ HAY: collect({ stateDir, isLive, labelOf }) → [{ sid, label, files: [{ key, shown }] }] ·
@@ -42,37 +44,56 @@ function jsonIn(dir) {
 }
 const exists = (p) => { try { fs.statSync(p); return true; } catch (_) { return false; } };
 
-/** La raíz del repo principal de una carpeta con `.git`: la misma si es el principal; si es una copia, la del que la creó. */
-function mainRootOf(root) {
-  let main = root;
+/** Lo que dice el archivo `.git` de una copia: la carpeta de git a la que apunta, o null si no es un archivo así. */
+function gitdirOf(root) {
   try {
     const g = path.join(root, '.git');
-    if (fs.statSync(g).isFile()) {
-      const m = /^gitdir:[ \t]*(.+)$/m.exec(fs.readFileSync(g, 'utf8'));
-      if (m) {
-        const gitdir = path.resolve(root, m[1].trim());
-        let common = gitdir;
-        try { common = path.resolve(gitdir, fs.readFileSync(path.join(gitdir, 'commondir'), 'utf8').trim()); } catch (_) { /* sin commondir: es la suya */ }
-        if (path.basename(common) === '.git') main = path.dirname(common);
-      }
-    }
-  } catch (_) { /* sin .git legible: la carpeta misma */ }
+    if (!fs.statSync(g).isFile()) return null;
+    const m = /^gitdir:[ \t]*(.+)$/m.exec(fs.readFileSync(g, 'utf8'));
+    return m ? path.resolve(root, m[1].trim()) : null;
+  } catch (_) { return null; }
+}
+
+/**
+ * La identidad del repo de una carpeta con `.git`: su carpeta común de git. De un principal, la raíz; de una copia, la
+ * del principal (por su `commondir` o, sin él, por la forma `<raíz>/.git/worktrees/<n>` de su `gitdir`); de un principal
+ * «bare» (`Repo.git`), esa carpeta misma. Con realpath: un enlace no separa el mismo repo.
+ */
+function mainRootOf(root) {
+  let main = root;
+  const gitdir = gitdirOf(root);
+  if (gitdir) {
+    let common = null;
+    try { common = path.resolve(gitdir, fs.readFileSync(path.join(gitdir, 'commondir'), 'utf8').trim()); } catch (_) { common = null; }
+    if (!common) { const m = /^(.*)[\\/]\.git[\\/]worktrees[\\/][^\\/]+[\\/]?$/.exec(gitdir); common = m ? path.join(m[1], '.git') : gitdir; }
+    main = path.basename(common) === '.git' ? path.dirname(common) : common;
+  }
   try { return fs.realpathSync.native(main); } catch (_) { return main; }
 }
 
-/** `{ root, main }` del repo que contiene una carpeta (la más cercana con `.git`), o null. `cache`: por carpeta. */
+/**
+ * `{ root, main }` del repo que contiene una carpeta (la más cercana con `.git`), o null. Un submódulo (su `.git` apunta a
+ * una carpeta `modules/` del repo de arriba) no corta: su archivo es del repo de arriba, así coincide entre el principal
+ * y una copia. `cache`: por carpeta.
+ */
 function repoOf(dir, cache) {
   const seen = [];
   let found = null;
   for (let d = dir; ; d = path.dirname(d)) {
     if (cache.has(d)) { found = cache.get(d); break; }
     seen.push(d);
-    if (exists(path.join(d, '.git'))) { found = { root: d, main: mainRootOf(d) }; break; }
+    if (exists(path.join(d, '.git'))) {
+      const gitdir = gitdirOf(d);
+      if (!(gitdir && /[\\/]modules[\\/]/.test(gitdir))) { found = { root: d, main: mainRootOf(d) }; break; }
+    }
     if (path.dirname(d) === d) break;
   }
   for (const d of seen) cache.set(d, found);
   return found;
 }
+
+/** El nombre de un repo para mostrar: el de su carpeta, sin el `.git` de un principal «bare». */
+const repoName = (main) => path.basename(main).replace(/\.git$/i, '');
 
 /** La clave y cómo se muestra un archivo: `<repo principal>/<ruta>`, o la ruta tal cual si no está en un repo. */
 function fileOf(file, cache, home) {
@@ -80,7 +101,7 @@ function fileOf(file, cache, home) {
   const r = path.isAbsolute(abs) ? repoOf(path.dirname(abs), cache) : null;
   if (!r) return { key: abs, shown: home && abs.startsWith(home) ? `~${abs.slice(home.length)}` : abs };
   const rel = path.relative(r.root, abs).split(path.sep).join('/');
-  return { key: `${r.main}/${rel}`, shown: `${path.basename(r.main)}/${rel}` };
+  return { key: `${r.main}/${rel}`, shown: `${repoName(r.main)}/${rel}` };
 }
 
 /** Un ítem de la lista de una historia: sin comillas ni nota al lado; null si no es la ruta de un archivo. */
@@ -95,50 +116,79 @@ function cleanItem(item) {
   return v;
 }
 
-/** Los ítems de `files_to_modify` y `files_to_create` de una historia, en lista con guiones o entre corchetes. */
-function declaredItems(text) {
-  const items = [];
-  try { items.push(...require('./similar-stories.js').rasgos(text).archivos); } catch (_) { /* sin frontmatter legible */ }
-  const limpio = String(text).replace(/\r/g, '');
-  const fin = limpio.startsWith('---') ? limpio.indexOf('\n---', 3) : -1;
-  const fm = fin === -1 ? '' : limpio.slice(3, fin);
-  for (const m of fm.matchAll(/^files_to_(?:modify|create):[ \t]*\[([^\]\n]*)\][ \t]*(?:#.*)?$/gm)) items.push(...m[1].split(','));
-  return items;
+/** Los ítems de una lista del frontmatter (`clave:`), con guiones o entre corchetes; los comentarios no la cortan. */
+function listOf(fm, key) {
+  const lines = fm.split('\n');
+  const i = lines.findIndex((l) => new RegExp(`^${key}:`).test(l));
+  if (i === -1) return [];
+  const inline = /^[^:]+:[ \t]*\[([^\]]*)\][ \t]*(?:#.*)?$/.exec(lines[i]);
+  if (inline) return inline[1].split(',');
+  const out = [];
+  for (let k = i + 1; k < lines.length; k++) {
+    const l = lines[k];
+    if (/^\s*(#.*)?$/.test(l)) continue;
+    const m = /^\s+-\s+(.*)$/.exec(l);
+    if (!m) break;
+    out.push(m[1]);
+  }
+  return out;
 }
 
-/** Los repos al lado del principal (carpetas con `.git`), sin él; una vez por llamada. */
+/**
+ * Los ítems que declara una historia: `{ item, create }`. `files_to_modify` y `files_to_create`, más lo que lee `rasgos`
+ * (similar-stories.js) con otra forma, como para modificar.
+ */
+function declaredItems(text) {
+  const limpio = String(text).replace(new RegExp(`^${String.fromCharCode(0xfeff)}`), '').replace(/\r/g, '');
+  const fin = limpio.startsWith('---') ? limpio.indexOf('\n---', 3) : -1;
+  const fm = fin === -1 ? '' : limpio.slice(3, fin);
+  const out = [
+    ...listOf(fm, 'files_to_modify').map((item) => ({ item, create: false })),
+    ...listOf(fm, 'files_to_create').map((item) => ({ item, create: true })),
+  ];
+  const seen = new Set(out.map((x) => cleanItem(x.item)));
+  try {
+    for (const item of require('./similar-stories.js').rasgos(text).archivos) if (!seen.has(cleanItem(item))) out.push({ item, create: false });
+  } catch (_) { /* sin frontmatter legible */ }
+  return out;
+}
+
+/** Los repos principales al lado del principal (su `.git` es una carpeta: una copia no es otro repo), sin él. */
 function siblingsOf(main, cache) {
   const k = `siblings:${main}`;
   if (!cache.has(k)) {
     let names = [];
     try { names = fs.readdirSync(path.dirname(main)); } catch (_) { names = []; }
-    cache.set(k, names.map((n) => path.join(path.dirname(main), n)).filter((d) => d !== main && exists(path.join(d, '.git'))));
+    const isMainRepo = (d) => { try { return fs.statSync(path.join(d, '.git')).isDirectory(); } catch (_) { return false; } };
+    cache.set(k, names.map((n) => path.join(path.dirname(main), n)).filter((d) => d !== main && isMainRepo(d)));
   }
   return cache.get(k);
 }
 
-/** Los archivos que declara una historia, en rutas absolutas dentro de la copia del repo donde trabaja la corrida. */
+/**
+ * Los archivos que declara una historia, en rutas absolutas dentro de la copia del repo donde trabaja la corrida. Una
+ * ruta que existe en el repo es de él. Si no: con el nombre del propio repo adelante (y sin una carpeta así en el repo),
+ * del propio; con el de un repo al lado, de ése; un archivo a modificar que existe en un solo repo hermano, de ése. Lo
+ * demás (un archivo a crear, sobre todo) es del propio.
+ */
 function storyFiles(storyPath, repoPath, cache = new Map()) {
   if (typeof storyPath !== 'string' || typeof repoPath !== 'string' || !storyPath || !repoPath) return [];
   let text;
   try { text = fs.readFileSync(storyPath, 'utf8'); } catch (_) { return []; }
   const r = repoOf(repoPath, cache);
   const main = r ? r.main : repoPath;
-  const names = new Set([path.basename(repoPath), path.basename(main)]);
+  const names = new Set([path.basename(repoPath), repoName(main)]);
   const out = [];
-  for (const raw of declaredItems(text)) {
-    const rel = cleanItem(raw);
+  for (const { item, create } of declaredItems(text)) {
+    const rel = cleanItem(item);
     if (!rel) continue;
     const parts = rel.split(/[\\/]/);
-    // con el nombre del propio repo adelante (el principal o el de la copia): es de la copia donde trabaja la corrida
-    if (parts.length > 1 && names.has(parts[0])) { out.push(path.join(repoPath, ...parts.slice(1))); continue; }
     const own = path.join(repoPath, ...parts);
-    // si existe en el repo de la historia, es de él; si no, y la primera carpeta es un repo al lado del principal, de ése
-    const sibling = parts.length > 1 ? path.join(path.dirname(main), parts[0]) : null;
     if (exists(own)) { out.push(own); continue; }
+    if (parts.length > 1 && names.has(parts[0]) && !exists(path.join(repoPath, parts[0]))) { out.push(path.join(repoPath, ...parts.slice(1))); continue; }
+    const sibling = parts.length > 1 ? path.join(path.dirname(main), parts[0]) : null;
     if (sibling && exists(path.join(sibling, '.git'))) { out.push(path.join(sibling, ...parts.slice(1))); continue; }
-    // sin prefijo, y existe en un solo repo hermano (como la acepta el lint de las historias): de ése
-    const inSiblings = siblingsOf(main, cache).map((d) => path.join(d, ...parts)).filter(exists);
+    const inSiblings = create ? [] : siblingsOf(main, cache).map((d) => path.join(d, ...parts)).filter(exists);
     out.push(inSiblings.length === 1 ? inSiblings[0] : own);
   }
   return out;
