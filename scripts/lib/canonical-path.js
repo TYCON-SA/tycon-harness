@@ -577,10 +577,16 @@ function retirePermissions({ from, to, home }) {
   }
   if (res.notes.length) return res;
   const done = [];
+  const made = [];   // los respaldos creados, para sacar el del archivo que falló
   for (const pl of plans) {
     const target = real(pl.entry.file) || pl.entry.file;
-    const bak = `${pl.entry.file}.bak-retire-${stamp}`;
-    try { fs.copyFileSync(target, bak); } catch (e) { res.notes.push(`${pl.entry.label}: no pude respaldarlo (${why(e)})`); break; }
+    // un nombre que no existe (dos retiros en el mismo segundo no se pisan el respaldo)
+    let bak = null;
+    for (let i = 0; i < 100 && !bak; i++) {
+      const cand = `${pl.entry.file}.bak-retire-${stamp}${i ? `-${i}` : ''}`;
+      try { fs.copyFileSync(target, cand, fs.constants.COPYFILE_EXCL); bak = cand; made.push(cand); } catch (e) { if (!(e && e.code === 'EEXIST')) { res.notes.push(`${pl.entry.label}: no pude respaldarlo (${why(e)})`); break; } }
+    }
+    if (!bak) { if (!res.notes.length) res.notes.push(`${pl.entry.label}: no pude respaldarlo (sin nombre libre)`); break; }
     const tmp = `${target}.tmp-retire-${process.pid}`;
     try {
       fs.writeFileSync(tmp, pl.text);
@@ -598,7 +604,7 @@ function retirePermissions({ from, to, home }) {
       try { fs.copyFileSync(d.bak, d.target); fs.unlinkSync(d.bak); } catch (e) { res.notes.push(`no pude volver ${d.target} a su respaldo ${d.bak} (${why(e)})`); }
     }
     // el respaldo del archivo que falló ya no sirve: el archivo quedó como estaba
-    for (const pl of plans) { const bak = `${pl.entry.file}.bak-retire-${stamp}`; if (!done.some((d) => d.bak === bak)) { try { fs.unlinkSync(bak); } catch (_) { /* no llegó a crearse */ } } }
+    for (const bak of made) { if (!done.some((d) => d.bak === bak)) { try { fs.unlinkSync(bak); } catch (_) { /* ya no está */ } } }
     res.removed = 0; res.replaced = 0;
   }
   return res;
@@ -662,8 +668,19 @@ function noteLegacyRetired(home, legacyRuta, permissions) {
 // estado y la configuración de verdad.
 const OLD_PLACES_NOTE = 'old-places-retired.json';
 
-/** La carpeta del freno de producción instalado. `TYCON_PROD_ROOT`: la raíz falsa de las pruebas, como guardStatus. */
-function guardDir(env = process.env) { return path.join(env.TYCON_PROD_ROOT || '/', 'opt', 'tycon'); }
+/** ¿Hay algo en `p`? Un error que no es «no existe» (sin permiso para mirar) cuenta como que sí: lo que no se mira no está libre. */
+function present(p) { try { fs.lstatSync(p); return true; } catch (e) { return !['ENOENT', 'ENOTDIR'].includes(e && e.code); } }
+/**
+ * La carpeta del freno de producción instalado. `TYCON_PROD_ROOT` (la raíz falsa de las pruebas) vale sólo donde no hay
+ * freno en la raíz del sistema, con la misma regla que el propio freno (prod-access-guard.js, node-shim.sh): si no, una
+ * sesión con esa variable puesta daría «sin freno» en una máquina que lo tiene. `systemRoot`: la raíz del sistema, para
+ * las pruebas que no pueden tocar la de verdad.
+ */
+function guardDir(env = process.env, systemRoot = '/') {
+  const opt = path.join(systemRoot, 'opt', 'tycon');
+  if (present(opt) || !env.TYCON_PROD_ROOT) return opt;
+  return path.join(env.TYCON_PROD_ROOT, 'opt', 'tycon');
+}
 
 /**
  * ¿El freno de producción instalado lee sólo la configuración nueva? Sin freno, sí. Con freno, sólo si
@@ -672,12 +689,11 @@ function guardDir(env = process.env) { return path.join(env.TYCON_PROD_ROOT || '
  * puesta pueden no coincidir. Ilegible o distinta: es un freno que todavía lee la vieja (falla cerrado). Sólo lee.
  * @returns {{ok:boolean, guard:boolean, reason?:string}}
  */
-function guardReadsNewConfig({ home, env = process.env } = {}) {
+function guardReadsNewConfig({ home, env = process.env, systemRoot = '/' } = {}) {
   const h = home || os.homedir();
-  const opt = guardDir(env);
-  const lexists = (p) => { try { fs.lstatSync(p); return true; } catch (_) { return false; } };
+  const opt = guardDir(env, systemRoot);
   const lugares = path.join(opt, 'places.json');
-  if (!lexists(path.join(opt, 'hooks', 'prod-access-guard.js')) && !lexists(lugares)) return { ok: true, guard: false };
+  if (!present(path.join(opt, 'hooks', 'prod-access-guard.js')) && !present(lugares)) return { ok: true, guard: false };
   let p;
   try { p = JSON.parse(fs.readFileSync(lugares, 'utf8')); } catch (e) {
     return { ok: false, guard: true, reason: e && e.code === 'ENOENT' ? `el freno instalado (${opt}) no anota qué configuración lee` : `${lugares} no se lee (${(e && e.code) || 'no parsea'})` };
@@ -719,7 +735,7 @@ function startupLineKeepsOldState({ home, env = process.env, platform = process.
  * lugar que no está trae `kind: null` y, si lo retiró el arnés, `retired` (su nota). En una máquina que no vive en la
  * casa propia, `own: false` y nada que decir.
  */
-function oldPlacesPlan({ home, env = process.env, platform = process.platform } = {}) {
+function oldPlacesPlan({ home, env = process.env, platform = process.platform, systemRoot = '/' } = {}) {
   const h = home || os.homedir();
   const TH = tyconHome();
   const own = TH.livesInOwnHome(h);
@@ -739,7 +755,7 @@ function oldPlacesPlan({ home, env = process.env, platform = process.platform } 
       const l = startupLineKeepsOldState({ home: h, env, platform });
       if (!l.ok) { it.keep = 'line'; it.reason = l.reason; out.push(it); continue; }
     } else {
-      const g = guardReadsNewConfig({ home: h, env });
+      const g = guardReadsNewConfig({ home: h, env, systemRoot });
       if (!g.ok) { it.keep = 'guard'; it.reason = g.reason; out.push(it); continue; }
     }
     const u = legacyUses({ home: h, from: ruta, tree });
@@ -758,12 +774,12 @@ function oldPlacesPlan({ home, env = process.env, platform = process.platform } 
  * siguiente los retira. Devuelve las líneas para la persona y lo que retiró (o retiraría).
  * @returns {{lines:string[], retired:string[], planned:{where:string,id:string,action:string}[]}}
  */
-function retireOldPlaces({ home, check = false, keepLegacy = false, env = process.env, platform = process.platform } = {}) {
+function retireOldPlaces({ home, check = false, keepLegacy = false, env = process.env, platform = process.platform, systemRoot = '/' } = {}) {
   const h = home || os.homedir();
   const res = { lines: [], retired: [], planned: [] };
   if (keepLegacy || moveInProgress(h)) return res;
   let plan;
-  try { plan = oldPlacesPlan({ home: h, env, platform }); } catch (e) { res.lines.push(`⚠️ tycon: no pude mirar los lugares viejos (${e && e.message}); quedan como estaban`); return res; }
+  try { plan = oldPlacesPlan({ home: h, env, platform, systemRoot }); } catch (e) { res.lines.push(`⚠️ tycon: no pude mirar los lugares viejos (${e && e.message}); quedan como estaban`); return res; }
   for (const it of plan.filter((x) => x.retire)) {
     res.planned.push({ where: it.ruta, id: it.id, action: 'remove' });
     if (check) { res.lines.push(`(--check) tycon: retiraría ${it.ruta}: es un enlace a ${it.now}${it.permissions ? ` (y ${it.permissions} permiso(s) de settings.json que lo nombran pasarían a ${it.now})` : ''}`); continue; }
@@ -773,6 +789,10 @@ function retireOldPlaces({ home, check = false, keepLegacy = false, env = proces
       try { r = retirePermissions({ from: it.ruta, to: it.now, home: h }); } catch (e) { r = { notes: [e && e.message ? e.message : String(e)] }; }
       if (r.notes.length) { res.lines.push(`⚠️ tycon: ${it.ruta} queda: no pude sacar los permisos que lo nombran (${r.notes.join('; ')})`); continue; }
       moved = r.removed + r.replaced;
+      // un permiso que no se pudo reescribir (el lugar nuevo fuera de la casa: `~/` no llega) seguiría nombrando un lugar
+      // que ya no existe: se vuelve a contar y, si queda alguno, el enlace queda
+      const again = legacyUses({ home: h, from: it.ruta, tree: real(PLACE().placePath(h)) });
+      if (!again.ok || again.permissions) { res.lines.push(`⚠️ tycon: ${it.ruta} queda: ${again.ok ? `${again.permissions} permiso(s) de settings.json lo siguen nombrando y no los puedo pasar a ${it.now}` : again.reason}`); continue; }
     }
     try {
       if (!fs.lstatSync(it.ruta).isSymbolicLink()) continue;

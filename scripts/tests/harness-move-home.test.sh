@@ -1025,6 +1025,10 @@ PY2
   relink() { [ -L "$OLDC" ] && unlink "$OLDC"; ln -s "$NEWC" "$OLDC"; }
   rule_with() { TYCON_PROD_ROOT="$SYS" node "$(NEW_TREE)/scripts/lib/canonical-path.js" --ensure-link --clone "$(NEW_TREE)" 2>&1; }
   doctor_conf() { TYCON_PROD_ROOT="$SYS" harness doctor 2>&1 | grep -F tycon.json; }
+  # la raíz de juguete vale sólo donde no hay freno instalado (la misma regla que el freno): con /opt/tycon, no se mide
+  if [ -d /opt/tycon ]; then
+  echo "  ⏭ T7 (a)-(e): NO MEDIDO — esta máquina tiene el freno instalado en /opt/tycon y la raíz de juguete no cuenta; lo mide la CI (y T44/T44b, en Node)"
+  else
   # (a) sin freno: se retira
   mkdir -p "$SYS"
   to_new "$OLDC" "$NEWC" || relink
@@ -1053,6 +1057,7 @@ PY2
   WHY="$(TYCON_HOME="$OTRA" TYCON_PROD_ROOT="$SYS" node -e 'const p=require(process.argv[1]).oldPlacesPlan({}).find((x)=>x.id==="tycon.json"); console.log(`${p.keep}|${p.reason}`)' "$(NEW_TREE)/scripts/lib/canonical-path.js")"
   case "$WHY" in "guard|"*"$OTRA/config.json"*) ok "T7 (e) …porque el freno lee otra configuración (doctor pide reinstalarlo)" ;; *) bad "T7 (e) motivo: $WHY" ;; esac
   [ -L "$OLDC" ] && unlink "$OLDC"
+  fi
   kill "$LAB_RELEASE_PROCESS" 2>/dev/null
 fi
 

@@ -191,8 +191,9 @@ if suite_part 1 && runs T44; then
   if [ "$(uname -s)" = Darwin ] || [ "$(uname -s)" = Linux ]; then
     [ "$RC" = 0 ] && ok "install --tool claude sale 0 en una máquina que vive en ~/.tycon" || bad "install --tool claude salió $RC: $OUT"
     [ "$(state "','.join(d['tools'])")" = "claude,codex" ] && ok "el estado dice tools: claude, codex" || bad "tools: $(state "d.get('tools')")"
-    [ -L "$LAB_HOME/.claude/.tycon-pipeline" ] && [ "$(cd "$LAB_HOME/.claude/.tycon-pipeline" && pwd -P)" = "$(cd "$LAB_HOME/.tycon/state" && pwd -P)" ] \
-      && ok "~/.claude/.tycon-pipeline es un enlace a ~/.tycon/state (el mismo que deja la mudanza)" || bad "~/.claude/.tycon-pipeline no es el enlace: $(ls -la "$LAB_HOME/.claude" 2>&1 | grep tycon-pipeline)"
+    # la carpeta del estado de siempre ya no se crea: la línea de arranque nombra la del estado en uso
+    [ ! -e "$LAB_HOME/.claude/.tycon-pipeline" ] && [ ! -L "$LAB_HOME/.claude/.tycon-pipeline" ] \
+      && ok "~/.claude/.tycon-pipeline no se crea: el estado vive en ~/.tycon/state" || bad "install --tool claude creó ~/.claude/.tycon-pipeline: $(ls -la "$LAB_HOME/.claude" 2>&1 | grep tycon-pipeline)"
     grep -q '^run check=0' "$LAB_HOME/.tycon/state/lab-applier.log" 2>/dev/null && ok "el aplicador escribió su registro en ~/.tycon/state" || bad "sin el registro del aplicador en el estado: $(ls -A "$LAB_HOME/.tycon/state" | tr '\n' ' ')"
     [ -f "$LAB_HOME/.tycon/state/harness-state.json" ] && [ ! -e "$LAB_HOME/.tycon/state/.tycon-pipeline" ] && ok "el estado sigue en ~/.tycon/state" || bad "el estado se movió"
     # hallazgos del pase adversarial: sacar Claude Code se lleva ese enlace; uno colgado o a otra casa se dice y no se toca

@@ -3813,7 +3813,7 @@ function oldPlacesItems(ctx, tree, add) {
     const why = {
       dangling: 'está colgado: ya no se repara; borralo si nada lo usa',
       folder: `es una carpeta real: no la toco; el arnés usa ${now}`,
-      file: `es un archivo real: no lo toco; el arnés usa ${now}`,
+      file: `es un archivo real: no lo toco; el arnés usa ${now}${it.id === 'tycon.json' ? ' — si lo que trae ya está ahí (harness.js config get <clave>), podés borrarlo, y si no, pasalo con harness.js config set' : ''}`,
       elsewhere: `es un enlace a ${it.target}, no a ${now}: no lo toco`,
       line: `queda: ${it.reason}; el próximo arranque la pasa a ${now} y lo retira`,
       guard: `queda: ${it.reason}, y el freno sigue leyéndolo — ${guardFix}`,
@@ -4927,6 +4927,11 @@ function cmdRollback(ctx) {
     if (S.isRelease(state) && !ctx.opts.to) {
       const res = mod('release').rollback(ctx, state, releaseHelpers(ctx), { log });
       if (!res.ok) return { code: 2, lines: res.lines };
+      // los lugares viejos que la versión de antes vuelva a usar, repuestos (la máquina mudada sale por acá)
+      try {
+        const CP = oldPlacesLib(state.tree, 'restoreOldPlaces');
+        for (const l of CP ? CP.restoreOldPlaces({ home: ctx.home, env: ctx.env, platform: ctx.platform }) : []) { log(l); res.lines.push(l); }
+      } catch (e) { res.lines.push(`no pude reponer los lugares viejos (${e.message}): harness.js doctor dice qué falta`); }
       if (state.hold && res.undone && state.hold.commit === state.version.number) {
         res.lines.push(`deshiciste la vuelta atrás: retención levantada (había deshecho ${state.hold.commit})`);
         state.hold = null; R.clearNotice(state);

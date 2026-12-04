@@ -162,7 +162,7 @@ uno de los tres motivos de `guides/workflow-orchestration.md` §2.2, tal cual: `
   sobrevivientes → aviso. Saltearlo pide la firma `escape:no-mutation` (`--no-mutation --reason`; o `TYCON_MUTATION_CHECK=off`).
 - **Modo autónomo Nivel 1 (default ON)**: el Stop-hook `on-stop-dod-gate.js` no deja cerrar el turno con
   un check registrado en rojo (cap 6 iteraciones, no-progreso → escala). Opt-out `--no-autonomous` /
-  `TYCON_PIPELINE_NO_AUTONOMOUS=1`; pánico `touch ~/.claude/.tycon-pipeline/STOP_AUTONOMY`. Los checks se
+  `TYCON_PIPELINE_NO_AUTONOMOUS=1`; pánico `touch ~/.tycon/state/STOP_AUTONOMY` (en una máquina sin mudar, `~/.claude/.tycon-pipeline`). Los checks se
   pueblan con `marker.js run-check <name> -- <cmd>`; `set-check` exige `--manual`. No automatiza aprobar
   CRITICAL, commit, push ni scope firmado.
 
@@ -257,7 +257,7 @@ post-merge: `close-work-item`.
 
 ## Marker
 
-Estado persistente por sesión en `~/.claude/.tycon-pipeline/active/<sessionId>.json` (`marker.js` saca el
+Estado persistente por sesión en `~/.tycon/state/active/<sessionId>.json` (la carpeta del estado) (`marker.js` saca el
 `sessionId` de `CLAUDE_CODE_SESSION_ID`; los hooks, del evento). Un marker nuevo sin «Aprobar el plan» queda en
 `bypass.log` como `MARKER_SKIPS_PLAN`.
 
@@ -283,7 +283,7 @@ aprueba en ventana de permiso, click o «aprobado» (firma `adhoc-lane`; o `--te
 pestaña o terminal (`adhoc-lane:sobre-cupo`). Si cambia de dónde sale un dato: historia salvo click del dueño;
 ante la duda, historia. La designada lo declara por otra pestaña con
 `--for-session <id>` si el perfil lo delega. Sin plan aprobado no se edita código. Escribir en
-`~/.claude/.tycon-pipeline/` se niega siempre. El carril lo elige el USER: si no, preguntar.
+`~/.tycon/state/` (la carpeta del estado; también la de siempre, `~/.claude/.tycon-pipeline/`) se niega siempre. El carril lo elige el USER: si no, preguntar.
 Kill-switches del dev: `TYCON_STORY_GATE=off` (apaga la edición, no la firma),
 `.tycon/advisors.yaml → pipeline.story_gate: false`.
 
