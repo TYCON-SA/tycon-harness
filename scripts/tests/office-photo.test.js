@@ -1244,7 +1244,9 @@ test('T272 Dialogs_TestSession: la sesión que lanzó otra sesión no cuenta; si
   assert.strictEqual(byName(unrelated, 'sonda').estado, 'pregunta', 'una sesión de verdad no desciende de otra');
 });
 
-test('T279 OtherProject_NotCounted: una sesión de un repo que el arnés no sigue se dibuja y se cuenta aparte, nombrada; si no se sabe, es nuestra', async () => {
+// el nombre es el de la lista de office-split (la foto de los casos al partir las pruebas): desde la T-418 la columna
+// sí la cuenta, nombrada aparte («3 (2 de otro proyecto)»), como dice el comentario de abajo
+test('T279 OtherProject_NotCounted: una sesión de un repo que el arnés no sigue se dibuja y no cuenta; si no se sabe, cuenta', async () => {
   const m = parkMachine();
   const now = Date.now();
   const ours = originRepo(m, 'nuestro', 'https://github.com/acme/repo.git');
