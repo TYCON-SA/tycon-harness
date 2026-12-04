@@ -59,7 +59,7 @@ td.story{min-width:150px}td.story .desc{display:-webkit-box;-webkit-line-clamp:2
 td.barra{width:11%;min-width:96px}
 .bar{display:flex;height:13px;border-radius:2px;overflow:hidden;min-width:8px}.bar i{display:block;height:100%}.bar .entre{background:repeating-linear-gradient(90deg,var(--line-strong) 0 1px,transparent 1px 3px)}.bar .falta{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 4px)}
 .nobar{font-size:11px;color:var(--ink-3);font-style:italic}
-td.ar small{display:block;font-size:11px;font-style:italic}td.dur,td.ag,td.vu,td.tk,td.ar{font-family:"IBM Plex Mono",monospace;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.ar small{display:block;font-size:11px;font-style:italic}td.dur,td.ag,td.vu,td.tk small.motivo{display:block;white-space:normal;font-size:11px;color:var(--ink-3)}td.tk,td.ar{font-family:"IBM Plex Mono",monospace;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 td.pasos-n{font-family:"IBM Plex Mono",monospace;font-size:11.5px;white-space:nowrap}/* el color de texto de cada estado (en el sitio, --good y --warn son colores de relleno: claros sobre blanco) */
 .ok9{color:var(--good-ink,var(--good))}.parcial{color:var(--warn-ink,var(--warn))}
 td.frenos{white-space:normal;min-width:150px}.f{display:inline-block;margin-bottom:2px;font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--line-strong);color:var(--ink-3);padding:1px 5px;margin-right:3px;border-radius:2px}
@@ -219,7 +219,7 @@ ul.commits{margin:0;padding-left:16px;font-size:12px;color:var(--ink-2)}
       <td class="pasos-n"><span class="ok9">llegó al final</span></td>
       <td class="ag">9</td>
       <td class="vu"><span class="nd">—</span></td>
-      <td class="tk"><span class="nd" title="sin hilo">no medido</span><small>sin hilo</small></td>
+      <td class="tk"><span class="nd" title="sin hilo">no medido</span> <small class="motivo">sin hilo</small></td>
       <td class="ar"><span class="nd" title="esta ejecución no tiene su conversación guardada (es de antes de que se guardara, o la conversación ya se había borrado): no se sabe qué archivos tocó — no es cero">—</span></td>
       <td class="frenos"><span class="f f-error" title="tests — 1 vez: 0 pasó, 1 encontró un error, 0 frenó">pruebas <b>1 con error</b></span> · <span class="f " title="build — 1 vez: 1 pasó, 0 encontró un error, 0 frenó">compila</span></td>
     </tr>
