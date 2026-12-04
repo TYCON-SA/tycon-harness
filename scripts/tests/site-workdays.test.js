@@ -455,7 +455,8 @@ test('OH10 Costo_V1yV2_EstimadoNuncaCero — la versión 1 dice «sin dato de mo
   assert.strictEqual(fila('maquina-d').costo.usd, null);
   assert.strictEqual(r.semana.costo.usd, 12);
   const html = WD().htmlResumen(r, 'es');
-  assert.match(html, /US\$\s?12\.00 estimado/, 'la ficha dice «estimado»');
+  // 🔴 Falla con: un costo con parte sin contar que se lee como el total («US$ 12.00 estimado»)
+  assert.match(html, /al menos US\$\s?12\.00 \(estimado, parcial\)/, 'la ficha dice que es un piso');
   assert.match(html, /sin precio para 1 modelo/);
   assert.match(html, /Modelos sin precio: kimi-k2\.7-code:cloud/);
   assert.match(html, /sin dato de modelo/);
@@ -465,7 +466,7 @@ test('OH10 Costo_V1yV2_EstimadoNuncaCero — la versión 1 dice «sin dato de mo
   assert.doesNotMatch(sinTabla, /US\$/);
   assert.match(sinTabla, /Modelos sin precio: claude-opus-5-5/);
   // en inglés también dice «estimated»
-  assert.match(WD().htmlResumen(r, 'en'), /US\$\s?12\.00 estimated/);
+  assert.match(WD().htmlResumen(r, 'en'), /at least US\$\s?12\.00 \(estimated, partial\)/);
 });
 
 test('OH11 Costo_DiaV2RaroYSinModelo — un reparto mal formado es un archivo raro; los tokens sin modelo cuentan como sin dato', () => {

@@ -305,7 +305,8 @@ function textoCosto(c, t) {
     return `${esc([sinPrecio, sinModelo ? t('horas.sinModelo') : null].filter(Boolean).join(' · '))}${lista}`;
   }
   const faltan = [sinModelo, sinPrecio, sinPrecioCache].filter(Boolean);
-  return `${esc(t('horas.costoEstimado', { valor: c.usd.toFixed(2) }))}${faltan.length ? `<div class="nota">${esc(t('horas.costoParcial', { partes: faltan.join(' · ') }))}</div>` : ''}${lista}`;
+  // con algo sin contar, el número es un piso: lo dice el número mismo, no sólo la nota de abajo
+  return `${esc(t(faltan.length ? 'horas.costoAlMenos' : 'horas.costoEstimado', { valor: c.usd.toFixed(2) }))}${faltan.length ? `<div class="nota">${esc(t('horas.costoParcial', { partes: faltan.join(' · ') }))}</div>` : ''}${lista}`;
 }
 
 /**

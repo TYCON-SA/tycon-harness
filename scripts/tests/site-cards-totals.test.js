@@ -10,6 +10,13 @@ const path = require('path');
 
 const C = require(path.join(__dirname, '..', 'site', 'tabs', 'cards.js'));
 const DEF = C.FICHAS.find((f) => f.id === 'rework_por_mes');
+
+// 🔴 Falla con: las dos fichas de lo rehecho que suman distinto en la misma pantalla sin decir por qué
+test('F21-m Arnes_RehechoPorMes_DiceQueSumaMenosQuePorQueVolvio', () => {
+  const T = require(path.join(__dirname, '..', 'site', 'texts.js'));
+  assert.match(T.t('es', 'ficha.rework_por_mes.paraQue'), /Suma menos que «Por qué volvió»/);
+  assert.match(T.t('en', 'ficha.rework_por_mes.paraQue'), /adds up to less than "Why it came back"/);
+});
 // lo que deja el tablero: el valor es la suma de las rehechas sin deuda de cada mes
 const METRICA = {
   estado: 'medido', valor: 11, medidos: 11, total: 11, unidad: 'conteo', den_etiqueta: 'rehechas sin deuda en 2 meses · 3 de 4 repos',
