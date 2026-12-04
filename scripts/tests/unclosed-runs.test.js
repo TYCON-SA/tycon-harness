@@ -389,3 +389,15 @@ test('F21-2b Tablero_GemelaSinCerrarDeUnaCerrada_SeJunta', () => {
   assert.deepStrictEqual(reg.corridas.map((c) => c.story).sort(), ['006', 'rotacion__004'], 'la gemela se junta; la sin cerrar de verdad queda');
   assert.strictEqual(reg.duplicados, 1, 'y se cuenta como duplicado');
 });
+
+// 🔴 Falla con (F21-alto-3): el volcado sin cerrar no traía el repo real; el sitio nombraba la ejecución por la carpeta
+//    del clon («th-tope», «hm-run-8203») y la listaba como un producto.
+test('F21-3b Volcado_TraeElRepoReal', () => {
+  const m = machine();
+  const r = repo(m, 'th-tope', { ignored: true });
+  execFileSync('git', ['-C', r, 'remote', 'add', 'origin', 'https://github.com/Equipo/tycon-harness.git']);
+  session(m, r, 's-1');
+  runDir(r, '8.181', 48);
+  const d = U.buildDump(U.findUnclosed(opts(m)).runs[0]);
+  assert.deepStrictEqual(d.repo && d.repo.remote, 'Equipo/tycon-harness');
+});

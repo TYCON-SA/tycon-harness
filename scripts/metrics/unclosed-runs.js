@@ -264,6 +264,10 @@ function buildDump(run, { casasFirmas } = {}) {
     marker: { sessionId, storyId: run.key, repoPath: run.repo, startedAt: new Date(run.start).toISOString(), cierre },
     gates,
   };
+  // el repo real, como en un cierre: sin él, el sitio nombra la ejecución por la carpeta (un clon `th-tope` sale como
+  // producto). Se lee del .git, sin invocar git; sin .git, no se pone
+  const real = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'repo-attrib.js')).realRepo(run.repo);
+  if (real) dump.repo = real;
   if (!gates.length) no.gates = 'el gates.log de esta máquina no tiene renglones de esta ejecución';
   const f = readIfThere(path.join(run.dir, 'findings.json'), JSON.parse);
   if (f.ok && Array.isArray(f.value)) dump.hallazgos = f.value.map((x) => pick(x, ['rule_id', 'severity', 'advisor', 'disposition']));

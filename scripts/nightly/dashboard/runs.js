@@ -500,6 +500,31 @@ function unificarProductos(corridas) {
     if (pares.length === 1) for (const p of formas[k]) canon[p] = canon[formas[pares[0]][0]];
   }
   for (const c of corridas) if (c.producto) c.producto = canon[c.producto] || c.producto;
+  // El mismo remoto es el mismo repo, aunque cada máquina lo tenga en otra carpeta («Ceibo/CeiboBackend» y
+  // «Copias/CeiboBackend»): un nombre que se usó con UN solo remoto toma la forma más usada de ese remoto, y
+  // sus ejecuciones sin remoto también. Un nombre que se usó con dos remotos no se junta con ninguno.
+  const remotosDe = {};
+  for (const c of corridas) if (c.producto && c.remoto) (remotosDe[c.producto] = remotosDe[c.producto] || new Set()).add(claveRepo(c.remoto));
+  const usos = {};
+  for (const c of corridas) if (c.producto) usos[c.producto] = (usos[c.producto] || 0) + 1;
+  const porRemoto = {};
+  for (const [p, rs] of Object.entries(remotosDe)) if (rs.size === 1) (porRemoto[[...rs][0]] = porRemoto[[...rs][0]] || []).push(p);
+  const delRemoto = {};
+  for (const ps of Object.values(porRemoto)) {
+    const mejor = [...ps].sort((a, b) => usos[b] - usos[a] || a.localeCompare(b))[0];
+    for (const p of ps) delRemoto[p] = mejor;
+  }
+  for (const c of corridas) if (c.producto && delRemoto[c.producto]) c.producto = delRemoto[c.producto];
+  // el producto de adelante escrito con otras mayúsculas («junco/FrontEnd» junto a «Junco/Backend») es el mismo
+  const usosPrefijo = {};
+  for (const c of corridas) if (c.producto && c.producto.includes('/')) { const pre = c.producto.split('/')[0]; usosPrefijo[pre] = (usosPrefijo[pre] || 0) + 1; }
+  const prefijo = {};
+  for (const pre of Object.keys(usosPrefijo).sort((a, b) => usosPrefijo[b] - usosPrefijo[a] || a.localeCompare(b))) if (!(clave(pre) in prefijo)) prefijo[clave(pre)] = pre;
+  for (const c of corridas) {
+    if (!c.producto || !c.producto.includes('/')) continue;
+    const i = c.producto.indexOf('/');
+    c.producto = prefijo[clave(c.producto.slice(0, i))] + c.producto.slice(i);
+  }
 }
 
 /**
