@@ -87,6 +87,29 @@ test('Decisiones_AceptadaSinPr_SeSigueEnSuTarea', () => {
   assert.doesNotMatch(seccion, /la noche lo abre/);
 });
 
+// 🔴 Falla con (F21-alto-5, recorrido del sitio real 3/12): Inicio pedía decidir 2 del vigilante que ya tenían su
+//    decisión en main (Mantenimiento: «Te toca decidir (0)»), y la de un pull request cerrado decía «la noche lo abre en
+//    su próxima vuelta» desde hacía 10 semanas: la noche no reabre un pedido cerrado; esa ficha se decide en Mantenimiento.
+test('F21-5 Inicio_VigilanteDecididoEnMain_NoSeCuentaNiSeLista', (t) => {
+  const clon = fs.mkdtempSync(path.join(os.tmpdir(), 'decisiones-'));
+  t.after(() => fs.rmSync(clon, { recursive: true, force: true }));
+  const escribir = (rel, cont) => { const p = path.join(clon, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, typeof cont === 'string' ? cont : JSON.stringify(cont)); };
+  escribir(`.dashboard/vigilante/vigilante-${HOY}.json`, { resumen: { rubros: { pendientes: { valor: [
+    { id: 'v-decidida', producto: 'tienda', regla: 'deriva' }, { id: 'v-cerrado', producto: 'tienda', regla: 'deriva' }, { id: 'v-abierto', producto: 'caja', regla: 'goteo' }] },
+  aceptadas_sin_story: { valor: [] } } } });
+  escribir('inbox/watcher/pending/v-decidida.yaml', 'id: v-decidida\nveredicto: pendiente\n');
+  escribir('inbox/watcher/decisions/v-decidida.json', { fuente: 'vigilante', id: 'v-decidida', accion: 'arreglar', quien: 'lead@acme.example', el: HOY });
+  escribir('inbox/watcher/pending/v-cerrado.yaml', 'id: v-cerrado\nveredicto: pendiente\npr_cerrado: 2026-09-30\n');
+  escribir('inbox/watcher/pending/v-abierto.yaml', 'id: v-abierto\nveredicto: pendiente\npr: 4669\n');
+  const m = sources.construirDesdeClon(clon, { ahora: AHORA });
+  assert.strictEqual(m.vigilante.pendientes, 2, 'la decidida en main ya no espera a nadie');
+  const ds = decisions.decisiones(m, { operationsRepo: ADO }).filter((d) => d.fuente === 'vigilante');
+  assert.deepStrictEqual(ds.map((d) => `${d.id}:${d.sinLugar}`).sort(), ['v-abierto:null', 'v-cerrado:en_mantenimiento']);
+  const seccion = views.listasDeDecision(m, { enlaceOperaciones: ADO, ahora: AHORA }).split('id="decidir-vigilante_pendientes"')[1].split('</section>')[0];
+  assert.match(seccion, /<li><a href="\/mantenimiento">se decide en Mantenimiento<\/a><span>v-cerrado · tienda · deriva<\/span><\/li>/);
+  assert.doesNotMatch(seccion, /la noche lo abre|v-decidida/);
+});
+
 test('Decisiones_FuenteAbierta_SeListaIgual', () => {
   const m = modelo();
   m.decisiones.items.push({ fuente: 'ejecuciones', rubro: 'pendientes', id: 'e-1', titulo: 'una ejecución', pr: 77 });

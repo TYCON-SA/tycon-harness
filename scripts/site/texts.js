@@ -254,6 +254,7 @@ const TEXTOS = {
   'decidir.unaNoche': { es: '1 noche', en: '1 night' },
   'decidir.noches': { es: '{n} noches', en: '{n} nights' },
   'decidir.nadie_lo_sigue': { es: 'pull request #{n} cerrado sin resolver: nadie lo sigue', en: 'pull request #{n} closed without a fix: nobody follows it' },
+  'decidir.en_mantenimiento': { es: 'se decide en Mantenimiento', en: 'decided under Maintenance' },
   'decidir.en_su_tarea': { es: 'ya decidida: se sigue en su tarea, en Mantenimiento', en: 'already decided: it is followed in its work item, under Maintenance' },
   'decidir.tarea_cerrada': { es: 'su tarea {tarea} ({proyecto}) se cerró y la vulnerabilidad sigue: la noche le comentó; se decide en esa tarea', en: 'its work item {tarea} ({proyecto}) was closed and the vulnerability is still there: the nightly run commented on it; it is decided in that work item' },
   'decidir.tarea_cerrada_sin_numero': { es: 'su tarea se cerró y la vulnerabilidad sigue: la noche no dejó el número de la tarea', en: 'its work item was closed and the vulnerability is still there: the nightly run did not record the work item number' },
