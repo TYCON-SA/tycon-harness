@@ -371,7 +371,7 @@ fichas del tablero»).
 
 El tablero de la noche mide el arnés y los proyectos en seis preguntas. El sitio muestra esas fichas en su pestaña, con
 el mismo número que el tablero. Arnés agrupa las suyas por pregunta: son cuatro de las seis, porque las fichas de las otras
-dos están en Proyectos y en Ejecuciones, en una grilla arriba de su tabla. Son 28 (18 en Arnés, 7 en Proyectos y 3 en
+dos están en Proyectos y en Ejecuciones, en una grilla arriba de su tabla. Son 29 (19 en Arnés, 7 en Proyectos y 3 en
 Ejecuciones), todas de la organización: sólo las ve quien mantiene. Una persona ve sus pestañas como antes.
 
 **En Arnés:**
@@ -394,6 +394,7 @@ Ejecuciones), todas de la organización: sólo las ve quien mantiene. Una person
 - **Reglas que el banco de pruebas probó de verdad** (`reglas_probadas`). Una regla sin prueba que la obligue a marcar no se juzga: sale «sin probar», nunca candidata.
 - **Commits por carril: pipeline, atajo declarado o ninguno** (`carriles`). Cuántos commits pasaron por el pipeline, cuántos por un atajo declarado y cuántos por ninguno.
 - **Máquinas con una vuelta atrás vigente: no se actualizan solas** (`vueltas_atras`). Cuántas máquinas deshicieron una actualización y la retienen hasta que sale una versión posterior.
+- **Máquinas con el freno de producción fuera del origen de hoy** (`origen_freno`). Cuántas máquinas tienen el freno de producción instalado desde el origen viejo o desde otro. Con ninguna, el instalador deja de aceptar el viejo.
 
 **En Proyectos:**
 

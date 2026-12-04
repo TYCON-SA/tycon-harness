@@ -579,7 +579,7 @@ function equipo(cfg, buzon = { estado: 'no_aplica' }) {
   // en el nocturno, sin el buzón entero no hay fichas del equipo — nunca «ninguna máquina reportó».
   if (AMB.nocturno && buzon.estado !== 'leido') {
     const n = noLeido(buzon);
-    return { bloqueos: n, escapes: n, escapes_dom: n, frenos: n, evidencia_cierre: n, carriles: n, cobertura_tocada: n, mutacion: n, qa_guia: n, suite_duracion: n, vueltas_atras: n, cobertura_maquinas: n.motivo, maquinas_equipo: null };
+    return { bloqueos: n, escapes: n, escapes_dom: n, frenos: n, evidencia_cierre: n, carriles: n, cobertura_tocada: n, mutacion: n, qa_guia: n, suite_duracion: n, vueltas_atras: n, origen_freno: n, cobertura_maquinas: n.motivo, maquinas_equipo: null };
   }
   const reductor = require('./reducer');
   let j;
@@ -595,7 +595,7 @@ function equipo(cfg, buzon = { estado: 'no_aplica' }) {
     j = { estado: 'no_medido', motivo: `la cuenta de los registros falló (${e.code || e.name || 'error'})` };
   }
   const cobertura_maquinas = reductor.textoCobertura(j);
-  if (j.estado !== 'medido') { const n = noMedida(j.motivo); return { bloqueos: n, escapes: n, escapes_dom: n, frenos: n, evidencia_cierre: n, carriles: n, cobertura_tocada: n, mutacion: n, qa_guia: n, suite_duracion: n, vueltas_atras: n, cobertura_maquinas, maquinas_equipo: null }; }
+  if (j.estado !== 'medido') { const n = noMedida(j.motivo); return { bloqueos: n, escapes: n, escapes_dom: n, frenos: n, evidencia_cierre: n, carriles: n, cobertura_tocada: n, mutacion: n, qa_guia: n, suite_duracion: n, vueltas_atras: n, origen_freno: n, cobertura_maquinas, maquinas_equipo: null }; }
   // Cuántas máquinas entraron a la cuenta (las esperadas que reportaron y las no declaradas): lo lleva el sello.
   const maquinas_equipo = j.cobertura.reportaron + j.cobertura.sin_declarar.length;
   const piso = j.piso;
@@ -813,7 +813,8 @@ function equipo(cfg, buzon = { estado: 'no_aplica' }) {
     });
   }
   const vueltas_atras = fichaVueltasAtras(j.retenciones);
-  return { bloqueos, escapes, escapes_dom, frenos, evidencia_cierre, carriles, cobertura_tocada, mutacion, qa_guia, suite_duracion, vueltas_atras, cobertura_maquinas, maquinas_equipo };
+  const origen_freno = fichaOrigenDelFreno(j.origenes_freno);
+  return { bloqueos, escapes, escapes_dom, frenos, evidencia_cierre, carriles, cobertura_tocada, mutacion, qa_guia, suite_duracion, vueltas_atras, origen_freno, cobertura_maquinas, maquinas_equipo };
 }
 
 /**
@@ -831,6 +832,22 @@ function fichaVueltasAtras(r) {
   const lista = r.vigentes.map((v) => `${v.alias}: deshizo ${v.deshizo || 'una versión sin forma'}, desde ${momento(v.desde)}`);
   const detalle = [lista.length ? lista.join(' · ') : 'ninguna', sinMedir].filter(Boolean).join(' · ');
   return medida(r.vigentes.length, medidas, medidas + r.no_medidas.length, { unidad: 'conteo', den_etiqueta: 'máquinas que lo declararon', detalle });
+}
+
+/**
+ * Las máquinas con el freno de producción instalado desde el origen viejo de una mudanza (`origin-moves.json`) o desde
+ * otro: el instalador deja de aceptar el viejo cuando ninguna lo tenga, y una que quedó atrás tendría que pedir
+ * --change-origin. El número es cuántas no están en el origen de hoy, sobre las que tienen el freno y lo declararon; el
+ * detalle, cuáles, o «ninguna». Las que no lo declararon (un arnés anterior, o un origen ilegible) se nombran aparte.
+ */
+function fichaOrigenDelFreno(r) {
+  if (!r) return noMedida('la cuenta de los registros no trae el origen del freno de producción');
+  const medidas = r.actual.length + r.viejo.length + r.otro.length;
+  const sinMedir = r.no_medidas.length ? `sin medir: ${r.no_medidas.join(', ')}` : null;
+  if (!medidas) return noMedida(r.no_medidas.length ? `ninguna máquina con el freno declaró su origen (las que suben con un arnés anterior no lo dicen) · ${sinMedir}` : 'ninguna máquina declaró tener el freno de producción');
+  const lista = [...r.viejo.map((a) => `${a}: el origen viejo`), ...r.otro.map((a) => `${a}: otro origen`)];
+  const detalle = [lista.length ? lista.join(' · ') : 'ninguna', `en el origen de hoy: ${r.actual.length}`, sinMedir].filter(Boolean).join(' · ');
+  return medida(r.viejo.length + r.otro.length, medidas, medidas + r.no_medidas.length, { unidad: 'conteo', den_etiqueta: 'máquinas con el freno que lo declararon', detalle });
 }
 
 // ─────────────── el criterio de poda: hallazgos por regla, con su denominador ───────────────
@@ -1957,6 +1974,7 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-si
     ${F('', 'Commits por carril: pipeline, atajo declarado o ninguno', L.carriles, entero, {}, 'Sale del hook que ya registra cada commit de una sesión. <b>Los commits hechos fuera de una sesión no se ven</b> (desde la terminal o el editor), ni los que toman el mensaje de un archivo o de una variable: no están en este número, y eso es «no medido», no cero. Un commit hasta 3 h después de cerrar una ejecución cuenta como de esa ejecución; un atajo vencido no es un carril.')}
     ${F('', 'Firmas del dueño en los pedidos que entraron a main (últimos 30 días)', L.costo_dueno, entero, L.costo_dueno && L.costo_dueno.en_parte ? { '': 'medido en parte' } : {}, 'Firma del dueño: la suya en la ventana, la terminal, un click, un «aprobado» escrito o un comando, más cada constancia de cambio de control. <b>No cuentan</b> las de la coordinadora, las de trámite del arnés ni lo hecho y avisado. Cada firma es del pedido de la carpeta donde trabajaba su sesión; la espera va desde que salió el cuadro o se abrió la ventana. Sale de los registros de esta máquina. El mes entero, para el informe: <code>scripts/metrics/owner-cost.js --month</code>.')}
     ${F('', 'Máquinas con una vuelta atrás vigente: no se actualizan solas', L.vueltas_atras, entero, {}, 'Con la actualización fijada por el equipo, <code>harness.js rollback</code> deja retenida la actualización de <b>esa</b> máquina hasta que sale una versión posterior a la que deshizo. El detalle dice cuál, qué versión deshizo y desde cuándo. Cada máquina lo declara una vez por día, con sus registros; la que sube con un arnés anterior sale «sin medir».')}
+    ${F('', 'Máquinas con el freno de producción fuera del origen de hoy', L.origen_freno, entero, {}, 'De qué repo se instaló el freno de producción de cada máquina: el que la persona aceptó por teclado la primera vez, comparado con las mudanzas oficiales del origen. Cuando ninguna está en el origen viejo, el instalador lo deja de aceptar. Cada máquina lo declara una vez por día, con sus registros; la que sube con un arnés anterior sale «sin medir», y la que no tiene el freno no cuenta.')}
     ${F('', 'Despliegues: productos con producción al día', E.despliegues, entero, {}, 'Sale de la foto de despliegues de cada noche, leída del <b>stage</b> de cada ejecución: una ejecución «succeeded» con la aprobación vencida no cuenta como desplegada. Sobre los productos medidos; el detalle dice cuáles tienen producción atrasada y cuántas aprobaciones vencieron. Duración, cola y frecuencia de despliegues: story 2.11.')}
   </div>
   ${E.fuentes && E.fuentes.estado !== 'medido' ? `<p class="chart-note">${chip('blind', 'no medido')} Las fuentes de la noche: ${esc(E.fuentes.motivo || '')}</p>` : filasFuentes(E.fuentes)}
@@ -2066,6 +2084,6 @@ function main() {
 }
 
 if (require.main === module) main();
-module.exports = { fichaCostoDelDueno, costoDelDueno, fichaSinPipeline, colectar, encuentra, render, equipo, local, pasosPorCorrida, ratio, medida, noMedida, edadDias, estadoDelBuzon, selloDe, MOTIVOS_BUZON, fichaDespliegues, fichaVueltasAtras,
+module.exports = { fichaCostoDelDueno, costoDelDueno, fichaSinPipeline, colectar, encuentra, render, equipo, local, pasosPorCorrida, ratio, medida, noMedida, edadDias, estadoDelBuzon, selloDe, MOTIVOS_BUZON, fichaDespliegues, fichaVueltasAtras, fichaOrigenDelFreno,
   fichaFuentes, filasFuentes, productosSinLectorDeDespliegues,
   DENOMINADORES: require('./common').DENOMINADORES };
