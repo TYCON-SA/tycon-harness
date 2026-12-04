@@ -715,8 +715,8 @@ Moment 9 · the retrospective that depended on the model reaching the last step
 **Every rule of the harness has its why written in its guide**, which is what you consult before
 removing or relaxing anything.
 
-And if the listener is from the business side and not from technology, the talk is already prepared and depersonalized:
-https://www.bizuit.com/sdd-harness/more/
+And if the listener is from the business side and not from technology, the talk is already prepared and depersonalized, in
+[docs/charla/](../docs/charla/README.md) (in Spanish; HTML pages you open in the browser from your copy of the harness, each with an ES | EN switch).
 
 ---
 
@@ -785,4 +785,4 @@ sentence.
 | the catalog of the 344 rules | [advisor-rules-catalog.md](advisor-rules-catalog.md) (in Spanish) |
 | how the test bench works | [controls-bench.md](maintaining/controls-bench.md) (in Spanish) |
 | why the server gate is built and not adopted | [ci-gate.en.md](ci-gate.en.md) |
-| the material to tell it to others | https://www.bizuit.com/sdd-harness/more/ |
+| the material to tell it to others | [docs/charla/](../docs/charla/README.md) (in Spanish) |
