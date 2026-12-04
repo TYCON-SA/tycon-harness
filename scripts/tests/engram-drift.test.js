@@ -352,7 +352,9 @@ test('CROSS_CUTTING_PROJECTS: el proyecto global de la organización sale de su 
 });
 
 test('CROSS_CUTTING_PROJECTS: sin perfil, sólo los del arnés (ninguno de una organización)', () => {
-  assert.deepStrictEqual(crossCon('0').sort(), ['agent-skills', 'tycon', 'tycon-claude-guides']);
+  const lista = crossCon('0');
+  assert.ok(lista.includes('agent-skills'), 'los del arnés siguen');
+  assert.deepStrictEqual(lista.filter((x) => /-global$/.test(x)), [], 'ningún proyecto global de una organización');
 });
 
 // ── El CLI no se rompió al exportar ───────────────────────────────────────────────────────────

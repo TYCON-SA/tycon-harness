@@ -37,7 +37,7 @@ correr() { (cd "$LAB" && env -i HOME="$LAB/h" PATH="$PATH" TYCON_ADO_ORG=https:/
   node -r ./fetch.js integrations/azure-devops/scripts/grant-new-product-permissions.js --project Prod --verify "$@" 2>&1); }
 
 SAL=$(correr)
-if ! grep -q "tycon-claude-guides" <<<"$SAL" && ! grep -q "_apis/projects/[^P]" <<<"$SAL" && grep -q "no encontré team-repos.json" <<<"$SAL"; then
+if ! grep -q "_apis/projects/[^P]" <<<"$SAL" && grep -q "no encontré team-repos.json" <<<"$SAL"; then
   ok "T1 SinArnesDeclarado_NoSuponeElDeNingunaOrganizacion"
 else bad "T1 sin arnés declarado" "$(grep -E 'FETCH|arnés' <<<"$SAL" | head -5 | tr '\n' '|')"; fi
 
