@@ -67,16 +67,15 @@ test('T4 el modelo: apodo corto, y el id que no se conoce va tal cual', () => {
   assert.strictEqual(modelNickname('gpt-x'), 'gpt-x');
 });
 
-test('T5 Oficinas: la tarjeta lleva el apodo y aparte el nombre completo; la página apoda igual que la librería', () => {
+test('T5 Oficinas: la tarjeta lleva el apodo y aparte el nombre completo, que la página pone al pasar el mouse', () => {
   const c = tokensCard({ noMedido: true, modelo: 'claude-opus-5', esfuerzo: 'high' });
   assert.strictEqual(c.modelo, 'Opus 5');
   assert.strictEqual(c.modeloCompleto, 'claude-opus-5');
   const page = fs.readFileSync(path.join(ROOT, 'scripts', 'tools', 'office', 'page.js'), 'utf8');
-  const fuente = page.match(/^function apodoDe\(m\)\{.*\}$/m)[0];
-  const apodoDe = vm.runInNewContext(`(${fuente})`);
-  for (const id of ['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5-5-20260101', 'claude-fable-5-2[1m]', 'otro', '']) {
-    assert.strictEqual(apodoDe(id), modelNickname(id), id);
-  }
+  assert.match(page, /add\("Modelo",[^;]*\{title:a\.modeloCompleto\|\|""\}\)/, 'el panel');
+  assert.match(page, /sm\.title=quienEs\.modeloCompleto/, 'la tarjeta');
+  const { FIELDS } = require(path.join(ROOT, 'scripts', 'tools', 'office', 'fields.js'));
+  assert.ok(JSON.stringify(FIELDS).includes('modeloCompleto'), 'el nombre completo viaja al sitio');
 });
 
 test('T6 Ejecuciones: el detalle dice el modelo corto y el completo en el title; la página explica los pasos', () => {

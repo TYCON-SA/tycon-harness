@@ -217,7 +217,7 @@ function renderBoard(){const body=document.getElementById("boardBody"),k=DATA.ka
     if(!list.length)col.appendChild(el("p","none","Nada"));
     // en «Sin sesión», las tarjetas de historia de tus proyectos van juntas en una línea que se abre, después de las demás
     const plegadas=c.id==="sinEmpezar"?list.filter(i=>i.local===true):[];
-    const tarjeta=(i,dest)=>{const card=el("div","item abre"),tit=el("b","una-linea",i.titulo||"");tit.setAttribute("translate","no");tit.title=i.titulo||"";if(typeof i.numero==="string"){card.setAttribute("data-numero",i.numero);card.appendChild(el("span","num",i.numero));if(typeof numeroMarcado==="string"&&i.numero===numeroMarcado)card.classList.add("marcada")}card.tabIndex=0;card.setAttribute("role","button");card.onclick=()=>{if(!String(window.getSelection?getSelection():""))abrirTarjeta(i,card);};card.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();abrirTarjeta(i,card);}};card.appendChild(tit);const line=[i.quien,i.hora,i.grupo].filter(Boolean).join(" · "),quienEs=(DATA.agents||[]).find(a=>a.nombre===String(i.quien||"").split(" · ")[0]),mod=modeloDe(quienEs);if(mod){const sm=el("span","m mod",mod);const mc=modeloCompletoDe(quienEs);if(mc)sm.title=mc;card.appendChild(sm)}if(line)card.appendChild(el("span","m",line));const eh=c.id==="curso"&&estadoDeHora(i);if(eh){card.style.setProperty("--k",eh[1]);card.appendChild(el("span","estado-hora",eh[0]))}
+    const tarjeta=(i,dest)=>{const card=el("div","item abre"),tit=el("b","una-linea",i.titulo||"");tit.setAttribute("translate","no");tit.title=i.titulo||"";if(typeof i.numero==="string"){card.setAttribute("data-numero",i.numero);card.appendChild(el("span","num",i.numero));if(typeof numeroMarcado==="string"&&i.numero===numeroMarcado)card.classList.add("marcada")}card.tabIndex=0;card.setAttribute("role","button");card.onclick=()=>{if(!String(window.getSelection?getSelection():""))abrirTarjeta(i,card);};card.onkeydown=e=>{if(e.key==="Enter"||e.key===" "){e.preventDefault();abrirTarjeta(i,card);}};card.appendChild(tit);const line=[i.quien,i.hora,i.grupo].filter(Boolean).join(" · "),quienEs=(DATA.agents||[]).find(a=>a.nombre===String(i.quien||"").split(" · ")[0]),mod=quienEs&&(quienEs.modelo||quienEs.esfuerzo)?(quienEs.modelo||"sin dato")+" · "+(quienEs.esfuerzo||"sin dato"):"";if(mod){const sm=el("span","m mod",mod);if(quienEs.modeloCompleto)sm.title=quienEs.modeloCompleto;card.appendChild(sm)}if(line)card.appendChild(el("span","m",line));const eh=c.id==="curso"&&estadoDeHora(i);if(eh){card.style.setProperty("--k",eh[1]);card.appendChild(el("span","estado-hora",eh[0]))}
       [i.espera?"Espera "+i.espera+".":"",i.marca,i.motivo,i.nota,i.ficha&&i.ficha.linea].forEach(v=>{if(v)card.appendChild(v===i.nota?Object.assign(el("span","n",v),{translate:false}):el("span","n",v))});if(i.mano)card.appendChild(el("span","mano "+i.mano,"✋ "+(i.mano==="coordinadora"?"Espera a la Coordinadora":"Espera tu firma")));dest.appendChild(card)};
     list.filter(i=>!plegadas.includes(i)).forEach(i=>tarjeta(i,col));
     if(plegadas.length){const linea=el("button","plegadas","Historias de tus proyectos · "+plegadas.length),caja=el("div","plegadas-lista");linea.type="button";plegadas.forEach(i=>tarjeta(i,caja));
@@ -409,13 +409,9 @@ function numeroDe(i){return i&&typeof i.numero==="string"?i.numero:""}
 function manoDe(a){return a&&(a.mano||(a.estado==="firma"||a.estado==="pregunta"?"dueno":null))}
 // el globito que flota sobre quien espera: su ícono y su color, que es también el del aro del piso
 function globoDe(m){return m==="coordinadora"?{icono:"⏳",color:"#1f6fff"}:m==="dueno"?{icono:"✋",color:"#ff7a00"}:null}
-// el apodo del modelo, igual que scripts/lib/model-nickname.js (una prueba los compara): la foto de una máquina con un
-// arnés de antes puede traer el id entero («claude-opus-5-5»), y la página lo dice corto igual
-function apodoDe(m){if(typeof m!=="string"||!m)return m;const marca=/\[([^\]]*)\]$/.exec(m),pel=m.replace(/\[[^\]]*\]$/,""),x=/^claude-(opus|sonnet|haiku|fable)-(\d+)(?:-(\d{1,2}))?(?:-\d{8})?$/.exec(pel);const n=x?x[1].charAt(0).toUpperCase()+x[1].slice(1)+" "+x[2]+(x[3]?"."+x[3]:""):pel;return marca?n+" ("+marca[1].toUpperCase()+")":n}
-// el nombre completo del modelo, para el title: el que mandó la foto o, si vino el id entero, ése
-function modeloCompletoDe(a){return a&&(a.modeloCompleto||(a.modelo&&apodoDe(a.modelo)!==a.modelo?a.modelo:""))||""}
-// con qué modelo y qué esfuerzo corre una sesión: «Opus 5.5 · High», con «sin dato» en lo que no se leyó; nada en la foto fija
-function modeloDe(a){return a&&(a.modelo||a.esfuerzo)?(apodoDe(a.modelo)||"sin dato")+" · "+(a.esfuerzo||"sin dato"):""}
+// con qué modelo y qué esfuerzo corre una sesión: «Opus 5.5 · High», con «sin dato» en lo que no se leyó; nada en la foto fija.
+// El apodo lo pone la máquina (scripts/lib/model-nickname.js); el nombre completo viaja en `modeloCompleto`, para el title
+function modeloDe(a){return a&&(a.modelo||a.esfuerzo)?(a.modelo||"sin dato")+" · "+(a.esfuerzo||"sin dato"):""}
 function ficha(a,abiertos){const r=[],add=(k,v,x)=>{if(v!=null&&v!=="")r.push({k,v,...x})},hist=historiaDe(a);
   // la tarjeta lleva la historia en su etiqueta; el panel, en un renglón fijo junto al trabajo
   // abierto, sin historia ni título de una foto vieja, el renglón dice «sin dato»; la tarjeta chica no lo suma
@@ -428,7 +424,7 @@ function ficha(a,abiertos){const r=[],add=(k,v,x)=>{if(v!=null&&v!=="")r.push({k
   if(a.mano)add("Mano levantada",[a.manoEtiqueta,a.manoPor].filter(Boolean).join(" · "));
   // por qué espera al dueño: propone, nunca firma
   if(a.ficha){add("Riesgo",a.ficha.riesgo);add("Pedido",a.ficha.pedido);add("Propuesta",a.ficha.accion);}
-  if(abiertos||a.modelo||a.esfuerzo)add("Modelo",(apodoDe(a.modelo)||"sin dato")+" · "+(a.esfuerzo||"sin dato"),{title:modeloCompletoDe(a)});
+  if(abiertos||a.modelo||a.esfuerzo)add("Modelo",(a.modelo||"sin dato")+" · "+(a.esfuerzo||"sin dato"),{title:a.modeloCompleto||""});
   const ms=AST[a.mientrasEstado];add("Mientras tanto",a.mientras?a.mientras+(ms?" ("+ms[0].toLowerCase()+")":""):"");
   add("En pausa",a.enPausa);
   // quien espera a otro no da una hora: dice qué espera, o qué pasó con los pedidos que esperaba
@@ -943,7 +939,7 @@ function pintarTag(d){const a=d.agent,m=manoDe(a),s0=T.AST[a.estado]||[a.estado|
   // con la mano levantada por otra cosa que su pantalla, la etiqueta dice a quién espera, con el color de su aro
   s=m&&a.manoEtiqueta&&a.estado!=="firma"&&a.estado!=="pregunta"?[a.manoEtiqueta,globoDe(m).color]:s0;d.el.style.setProperty("--c",s[1]);d.el.style.setProperty("--outfit",d.ropa);d.el.querySelector("b").textContent=a.nombre||"";d.el.querySelector(".como").replaceChildren(...(a.comoTrabaja&&a.comoTrabaja!==s[0]?[T.iconoComo(a.comoTrabaja),a.comoTrabaja]:[]));
   d.el.querySelector(".es").textContent=s[0]+(a.mientras?" · y algo más":"");const f=T.finTxt(a),fin=d.el.querySelector(".fin");fin.replaceChildren();
-  let md=d.el.querySelector(".mod");if(!md){md=document.createElement("span");md.className="mod";fin.before(md);}md.textContent=modeloDe(a);md.title=modeloCompletoDe(a);md.hidden=!md.textContent;
+  let md=d.el.querySelector(".mod");if(!md){md=document.createElement("span");md.className="mod";fin.before(md);}md.textContent=modeloDe(a);md.title=(a&&a.modeloCompleto)||"";md.hidden=!md.textContent;
   if(f){fin.append(f.hora);if(f.dif){const x=document.createElement("em");x.className=f.cls;x.textContent=" · "+f.dif;fin.append(x);}}
   const bar=d.el.querySelector(".bar");bar.hidden=a.avance==null;bar.firstChild.style.width=(a.avance||0)+"%";
   const fx=d.el.querySelector(".fx");fx.textContent=FX[a.estado]||"";d.el.classList.toggle("alert",Boolean(m));d.el.classList.toggle("alert-coord",m==="coordinadora");d.el.classList.toggle("sel",sel===a.nombre);d.el.setAttribute("aria-label",(a.nombre||"")+": "+s[0]);}
