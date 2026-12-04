@@ -76,6 +76,8 @@ if (require.main === module) {
   });
 }
 // ── fin de la red de arranque
+// el parte corto del arranque: una línea por aviso, el texto entero en un archivo de la sesión (lib/startup-brief.js)
+if (require.main === module) { try { require('../lib/startup-brief.js').begin(__filename); } catch (_) { /* sin el parte corto, el aviso sale entero */ } }
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
@@ -175,6 +177,8 @@ if (evento === 'SessionStart') {
   const consejoAviso = sinCopia
     ? `En ${path.basename(raiz)} no se crea una copia propia (guides/git-worktrees.md §1): acá UNA sola sesión toca git a la vez. Coordiná con la otra (o esperala).`
     : 'Si arrancás una historia, `pipeline.js start` la lleva a su propia copia de trabajo. Si no, coordiná con esa sesión antes de tocar git.';
+  // en el parte corto del arranque, el consejo sale igual: es lo que evita commitear sobre la otra sesión
+  try { require('../lib/startup-brief.js').keep(consejoAviso); } catch (_) { /* sin el parte corto, sale entero */ }
   console.log(`⚠️ session-guard: ya hay ${r.sessions.length} otra(s) sesión(es) viva(s) sobre este mismo checkout (${raiz}):\n${lista(r.sessions)}\n   ${consejoAviso}\n   Decile a la persona en una línea que hay otra sesión en este checkout.`);
   process.exit(0);
 }

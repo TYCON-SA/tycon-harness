@@ -1,5 +1,7 @@
 #!/usr/bin/env node
 'use strict';
+// el parte corto del arranque: una línea por aviso, el texto entero en un archivo de la sesión (lib/startup-brief.js)
+if (require.main === module) { try { require('../lib/startup-brief.js').begin(__filename); } catch (_) { /* sin el parte corto, el aviso sale entero */ } }
 // stuck-pr-notice.js — SessionStart: en un repo del arnés, dice en una línea por pedido qué pedidos con auto-completar
 // llevan más de una hora trabados. Un pedido con auto-completar que choca con su destino, o que está limpio y no entra,
 // no avisa a nadie: se queda abierto días mientras todos creen que ya entró.
