@@ -42,3 +42,12 @@ test('C2 ReworkPorMes_ElNumeroCoincideConLaLista — la suma sin deuda de los me
   const sinDeuda = f.meses.reduce((a, m) => a + m.causas.filter((c) => c.clave !== 'deuda-declarada').reduce((b, c) => b + c.n, 0) + m.sin_declarar, 0);
   assert.strictEqual(sinDeuda, f.valor, 'lo que se ve en la lista, sin la deuda, suma el número grande');
 });
+
+// 🔴 Falla con: 7450 bloqueos en Ejecuciones y «frenaron 7278» en Arnés, dos números parecidos sin decir por qué difieren
+test('F21-b Fichas_BloqueosYFrenos_DicenPorQueDifieren', () => {
+  const T = require(path.join(__dirname, '..', 'site', 'texts.js'));
+  assert.match(T.t('es', 'ficha.bloqueos.paraQue'), /más que «frenaron»/);
+  assert.match(T.t('es', 'ficha.frenos.paraQue'), /menos que los bloqueos de Ejecuciones/);
+  assert.match(T.t('en', 'ficha.bloqueos.paraQue'), /more than "blocked"/);
+  assert.match(T.t('en', 'ficha.frenos.paraQue'), /less than the blocks in Runs/);
+});

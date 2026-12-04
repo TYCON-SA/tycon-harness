@@ -61,7 +61,7 @@ const EN={
   "No hay mensajes con las sesiones en lo último de su conversación.":"No messages with the sessions in the latest part of its conversation.","No hay mensajes con vos en lo último de su conversación.":"No messages with you in the latest part of its conversation.",
   "No hay nada pendiente en esta máquina.":"Nothing is pending on this machine.","No hay sesiones abiertas en esta máquina.":"There are no open sessions on this machine.","No le llegó.":"It did not get it.",
   "No pude traer las oficinas de ejemplo.":"I could not bring the sample offices.","No se guardan en el disco. Si esta máquina está aprobada en el sitio de la organización, se ven también ahí.":"They are not saved to disk. If this machine is approved on the organization's site, they show there too.",
-  "No se pudo leer la conversación de esta sesión.":"This session's conversation could not be read.","No se pudo mandar.":"It could not be sent.","Oficinas del equipo":"Team offices","Otros proyectos":"Other projects",
+  "No se pudo leer la conversación de esta sesión.":"This session's conversation could not be read.","No se pudo mandar.":"It could not be sent.","Oficinas del equipo":"Team offices","Sitio de la organización":"Organization site","Otros proyectos":"Other projects",
   "Pasos de la ejecución":"Steps of the run","Por qué":"Why","Procesador: no medido":"Processor: not measured","Sin título":"Untitled","Te toca":"Your turn","Tocala para ver su sala.":"Tap it to see its room.",
   "Tenés demasiadas ventanas abiertas en las oficinas: cerrá otra pestaña y recargá esta.":"You have too many office windows open: close another tab and reload this one.",
   "Todavía no contestó: mirá su conversación más tarde.":"No answer yet: check its conversation later.","Todavía no hay oficinas para mostrarte: aparecen cuando una máquina confirmada a tu nombre se conecta.":"There are no offices to show you yet: they appear when a machine confirmed in your name connects.",
@@ -535,7 +535,9 @@ function pestanasCharla(partes){const tabs=el("div","seg pestanas"),paneles=[];t
     r.onchange=()=>{paneles.forEach((x,j)=>{x.hidden=j!==i});const ch=lista.classList.contains("chat")?lista:lista.querySelector(".chat");if(ch&&!ch.dataset.vista){ch.dataset.vista="1";ch.scrollTop=ch.scrollHeight;}};l.append(r,el("span",null,titulo));tabs.append(l);});
   return [tabs,...paneles]}
 // Cuándo fue el último mensaje con una sesión: la hora sola si es de hoy; si no, con el día, como las demás horas de la oficina.
-function horaDeSesion(ms){const t=Number(ms);if(!Number.isFinite(t)||t<=0)return "";const d=new Date(t),h=String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");return d.toDateString()===new Date().toDateString()?h:DAYS[d.getDay()]+" "+h;}
+function horaDeSesion(ms){const t=Number(ms);if(!Number.isFinite(t)||t<=0)return "";const d=new Date(t),h=String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");if(d.toDateString()===new Date().toDateString())return h;
+  // otro día: con la fecha, porque el día de la semana solo mezcla semanas distintas («vie 01:41» de hace dos viernes)
+  return DAYS[d.getDay()]+" "+String(d.getDate()).padStart(2,"0")+"/"+String(d.getMonth()+1).padStart(2,"0")+" "+h;}
 // La conversación con cada sesión, de a una: una fila de botones, la que habló último primero, y sus mensajes abajo. Ya está toda leída: elegir otra no vuelve a leer.
 const SESIONES_A_LA_VISTA=8;
 function charlaPorSesion(nombre,sesiones,vacio){if(!sesiones.length)return listaCharla([],vacio);
@@ -1166,7 +1168,7 @@ function arrancarOficinas(){
   let oficinas=new Map(),elegida=oficinaDelHash(location.hash),pedida=elegida,llego=false,cortada=false;const fichas=new Map();
   // lo de una sola oficina queda debajo de la elegida; la sala y las tarjetas de la página local no se usan
   sec.hidden=false;$("office").hidden=true;$("crew").closest("section").hidden=true;detalle.append($("resumen"),$("trabajo"),$("noRead"));sec.append($("foot"));wrap.before(document.querySelector(".interruptor"));
-  document.querySelector("header h1").textContent=traducir("Oficinas del equipo");document.title=traducir("Oficinas del equipo");
+  document.querySelector("header h1").textContent=traducir("Oficinas del equipo");document.title=traducir("Oficinas del equipo")+" · "+traducir("Sitio de la organización");
   const decir=t=>{avisoEl.textContent=t||"";avisoEl.hidden=!t};
   // lo que repinta desde afuera de la conexión: si falla, se dice en la página, no sólo en la consola
   const seguro=f=>{try{f()}catch(e){console.error(e);decir("No pude dibujar la última novedad; muestro la anterior.")}};

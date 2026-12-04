@@ -384,7 +384,7 @@ them about the organization: only maintainers see them. A person sees their tabs
 - **Test runs that evaluated the 75% threshold on the changed lines** (`cobertura_tocada_evaluo`). How many times the coverage of what was touched was actually measured.
 - **Closed stories that needed a manual testing guide, and had one** (`qa_guia`). The bridge between automated tests and a person who tests.
 - **How long verifying takes: duration of the test suite** (`gates_dur`). A suite that takes hours is not run before committing: it gets skipped.
-- **Pre-tool brakes: how many times they stopped something and how many times they were skipped** (`frenos`). The two numbers of the same rule together: without the first, a brake that worked looks useless.
+- **Pre-tool brakes: how many times they stopped something and how many times they were skipped** (`frenos`). The two numbers of the same rule together: without the first, a brake that worked looks useless. "Blocked" is a bit less than the blocks in Runs, which also count the commit controls.
 - **Closing automatic controls: decisions that rejected a piece of evidence** (`evidencia_cierre`). How many times the brakes that prevent closing without evidence rejected it.
 - **Escapes concentrated in a single rule** (`escapes_regla_dominante`). Whether what escapes the controls comes almost entirely from a single rule.
 - **Rules that are candidates for retirement: tested, never found anything** (`reglas_candidatas`). Rules that can turn red but never found anything, despite plenty of mileage.
@@ -404,7 +404,7 @@ them about the organization: only maintainers see them. A person sees their tabs
 
 **In Runs:**
 
-- **Times the controls log recorded a block** (`bloqueos`). How many times a control actually stopped something, across the machines' whole controls log (including the commit ones): not the Controls column in Runs, which counts only each run's own.
+- **Times the controls log recorded a block** (`bloqueos`). How many times a control actually stopped something, across the machines' whole controls log (including the commit ones): not the Controls column in Runs, which counts only each run's own. It is a bit more than "blocked" in the brakes card under Harness, which counts only the pre-tool brakes.
 - **A pipeline run, end to end (median, hours)**. How long a full run lasts.
 - **Model responses per pipeline run (median)** (`pasos`). A run's cost depends on how many steps it takes: that is the variable that explains it.
 

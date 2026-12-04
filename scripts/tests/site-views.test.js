@@ -757,6 +757,8 @@ test('T59 2.79-Proyectos_FechasSinPartir @story-2.79 @ac-48 — las fechas no pa
   assert.match(html, /<span class="fecha">2026-10-12<\/span>/, 'y la de producción');
   const css = fs.readFileSync(path.join(H.SITE, 'static', 'site.css'), 'utf8');
   assert.match(css, /table\.tabla \.fecha\{[^}]*white-space:nowrap/, 'una fecha no parte renglón');
+  // 🔴 Falla con: «VULNERABILIDADES VIVAS» cortado en «VULNERABILI» en una pantalla angosta: la palabra larga se parte
+  assert.match(css, /table\.tabla#proyectos thead th\{[^}]*hyphens:auto/, 'el encabezado largo se parte con guion');
   for (const idioma of ['es', 'en']) {
     const lede = t(idioma, 'proyectos.lede').toLowerCase();
     for (const k of ['enCurso', 'paradasSinDias', 'edad', 'bloqueadas', 'enPrueba', 'enProduccion', 'aprobacion', 'vigilado', 'vivas', 'paridad']) {
