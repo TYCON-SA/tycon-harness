@@ -60,6 +60,14 @@
 #     ##vso[task.logissue type=warning] y devuelve 1.
 # =============================================================================
 
+# >>> product-script-retiring (scripts/ci/product-scripts-retire.js): en Azure y sin la marca del perfil, avisa que sale del núcleo
+case "${TF_BUILD:-}" in [Tt][Rr][Uu][Ee])
+  if [ "${BASH_SOURCE[0]}" = "$0" ] && [ ! -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.from-team-profile" ]; then
+    printf '%s\n' '##vso[task.logissue type=warning]deploy-record.sh sale del arnés público el 15/1/2027: cambiá el pipeline a la plantilla del paquete de productos del perfil del equipo, que trae este guion de ahí' >&2
+  fi ;;
+esac
+# <<< product-script-retiring
+
 REG_DIR_JOB=""   # $AGENT_TEMPDIRECTORY/tycon-despliegue, o vacío si no hay dónde marcar
 REG_ENTORNO=""; REG_ENTORNO_FUENTE=""
 REG_ETIQUETAS_EMITIDAS=" "
