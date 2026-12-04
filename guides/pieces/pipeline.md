@@ -46,7 +46,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/nightly-model.js — el modelo del proceso de la noche
 
-**Qué es:** Dice con qué forma, qué proveedor y qué modelo corre la noche (`team-repos.json → models.nightly`: la elección del equipo, con el tope y la lista de permitidos; la forma vieja, proveedor y nivel, se sigue leyendo) y qué llave necesita (una sola, `NIGHTLY_MODEL_KEY`; ninguna con local). Trae la tabla de combinaciones que el lector, el sitio y la llamada comparten. Sin configuración, sin modelo, fuera de la lista, con una combinación que no se hace o sin llave devuelve un estado y no corre.
+**Qué es:** Dice con qué forma, proveedor y modelo corre la noche (`team-repos.json → models.nightly`, con el tope y los permitidos; la forma vieja se sigue leyendo) y qué llave necesita (una sola, `NIGHTLY_MODEL_KEY`; ninguna con local). Trae la tabla de combinaciones que usan el lector, el sitio y la llamada. Si falta algo, devuelve un estado y no corre.
 
 **Por qué existe:** Un proceso de la noche no es la máquina de un dev: no tiene proveedor ni sesión, así que «el modelo del dev» no vale. El modelo se cambia desde el sitio, no con un pedido de código.
 
@@ -58,7 +58,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/nightly-call.js — la llamada al modelo de la noche
 
-**Qué es:** La única llamada al modelo de la noche: recibe la elección (forma, proveedor y modelo), el nombre de la variable de la llave y el pedido, y devuelve el texto o un código de una lista cerrada (`http_429`, `tiempo`, `cortada`, `sin_llave`…). Anthropic con llave de API, OpenAI y Ollama van por HTTP; la suscripción de Anthropic, por la CLI `claude` con el token de `claude setup-token`. Nunca tira y la llave no sale nunca.
+**Qué es:** La única llamada al modelo de la noche: recibe la elección, la variable de la llave y el pedido, y devuelve el texto o un código de una lista cerrada (`http_429`, `tiempo`, `cortada`…). Anthropic con llave, OpenAI y Ollama van por HTTP; la suscripción, por la CLI `claude`. Nunca tira y la llave no sale.
 
 **Por qué existe:** Antes cada proceso tenía su llamada, con fallos y cortes distintos para lo mismo. Una sola hace que una combinación nueva sirva a toda la noche a la vez.
 

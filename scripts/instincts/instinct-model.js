@@ -16,7 +16,6 @@
  * Casos: scripts/tests/instinct-model.test.js
  */
 
-const { spawnSync } = require('child_process');
 const NC = require('../lib/nightly-call.js');
 
 const TIEMPO_MS = 180000;
@@ -37,7 +36,7 @@ function eleccionDe(nightly) {
  * de los aprendizajes; los temas de la oficina piden uno más chico) · spawnSync y platform (para las pruebas: cómo se
  * lanza la CLI y en qué sistema).
  */
-async function llamar({ nightly, prompt, env = process.env, fetchImpl = globalThis.fetch, timeoutMs = TIEMPO_MS, maxTokens = TOKENS_APRENDIZAJE, spawnSync: spawn = spawnSync, platform = process.platform } = {}) {
+async function llamar({ nightly, prompt, env = process.env, fetchImpl = globalThis.fetch, timeoutMs = TIEMPO_MS, maxTokens = TOKENS_APRENDIZAJE, spawnSync: spawn, platform = process.platform } = {}) {
   return NC.call({
     choice: eleccionDe(nightly),
     secretEnv: nightly && nightly.secret ? nightly.secret.env : null,

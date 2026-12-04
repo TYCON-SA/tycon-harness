@@ -166,9 +166,9 @@ function anthropicSuscripcion({ model, llave, prompt, env, timeoutMs, spawn, pla
     // npm deja `claude.cmd`, que sólo se encuentra por la consola: un modelo con caracteres de la consola no se lanza
     if (!/^[A-Za-z0-9._:-]+$/.test(String(model || ''))) return fallo('cli_fallo');
     const linea = ['claude', ...args.map((a) => (a === '' ? '""' : a))].join(' ');
-    r = spawn(linea, [], { ...comun, shell: true, env: { ...comun.env, NoDefaultCurrentDirectoryInExePath: '1' } });
+    r = spawn(linea, [], { ...comun, shell: true, windowsHide: true, env: { ...comun.env, NoDefaultCurrentDirectoryInExePath: '1' } });
   } else {
-    r = spawn('claude', args, comun);
+    r = spawn('claude', args, { ...comun, windowsHide: true });
   }
   if (r && r.error && r.error.code === 'ETIMEDOUT') return fallo('tiempo');
   if (!r || r.error || r.status !== 0) return fallo('cli_fallo');
