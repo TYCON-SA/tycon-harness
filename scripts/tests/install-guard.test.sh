@@ -1863,8 +1863,9 @@ else
 set -o functrace
 trap 'case "${BASH_SOURCE[0]:-}" in *install-guard.sh) printf "%s\n" "${BASH_COMMAND%% *}" >> "$CONTEO_PROC" ;; esac' DEBUG
 SH
-  rm -rf "$TMP/sys-procesos"; mkdir -p "$TMP/sys-procesos/Library/Application Support/ClaudeCode" "$TMP/sys-procesos/opt"
-  CONTEO_PROC="$CONTEO_PROC" BASH_ENV="$TMP/conteo-procesos.bash" PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" \
+  rm -rf "$TMP/sys-procesos" "$TMP/casa-procesos"; mkdir -p "$TMP/sys-procesos/Library/Application Support/ClaudeCode" "$TMP/sys-procesos/opt" "$TMP/casa-procesos"
+  # una casa vacía: sin ella, el registro de producción de la casa real suma el python que cierra las reglas abiertas
+  HOME="$TMP/casa-procesos" HOME_USUARIO="$TMP/casa-procesos" CONTEO_PROC="$CONTEO_PROC" BASH_ENV="$TMP/conteo-procesos.bash" PATH="$TMP/bin:$PATH" TYCON_ADO_ORG="$ORG_T19" \
     TYCON_PROD_TEST_PATH="$TMP/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin" TYCON_PROD_NODE_LOCAL=1 \
     TYCON_PROD_ROOT="$TMP/sys-procesos" TYCON_PROD_HARNESS="$HARNESS_T19" TYCON_PROD_ACCEPT_ORIGIN=1 \
     bash "$INSTALADOR" --no-sudo > "$TMP/inst-procesos" 2>&1
