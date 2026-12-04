@@ -368,6 +368,10 @@ test('F21-2 ConTemaYNumero_ElCierreDelNumeroLaCierra', () => {
   const names = U.findUnclosed(opts(m)).runs.map((x) => x.name);
   assert.ok(!names.includes(cerrada), `la que cerró no sale «sin cerrar»: ${names}`);
   assert.ok(names.includes(abierta), 'el cierre de otro tema con el mismo número no cierra a ésta');
+  // 🔴 Falla con: la ejecución viva de una carpeta `<tema>__<número>` (su marcador anota el número solo) que sale
+  //    «sin cerrar» y sube como abandonada
+  fs.writeFileSync(path.join(m.state, 'active', 's-1.json'), JSON.stringify({ sessionId: 's-1', storyId: '006', repoPath: r }));
+  assert.ok(!U.findUnclosed(opts(m)).runs.map((x) => x.name).includes(abierta), 'la viva no sale «sin cerrar»');
 });
 
 // 🔴 Falla con (F21-alto-2): las gemelas que ya subieron siguen en el depósito; Ejecuciones las mostraba como otra
