@@ -436,7 +436,8 @@ consola Bash de Git. Si el agente pidió la firma desde la consola PowerShell, e
 ni el «aprobado»: le dice que la corra por la consola Bash de Git (si está) o te da la forma de la terminal. Un escape que
 ningún guion comprueba o un guion `.sh` van sólo por la terminal, también desde Bash de Git. La lista de firmas guarda con qué consola se pidió cada
 una, y `owner-next` le da a la coordinadora la terminal en lugar del cuadro cuando el cuadro no firmaría; lo mismo con una
-firma que no se da desde la pestaña de otra sesión.
+firma que no se da desde la pestaña de otra sesión. Los salteos con constancia (el del pase adversarial y el de «pruebas
+primero») son la excepción: la coordinadora muestra su cuadro, y con tu click la sesión que lo pidió repite el comando.
 
 **Un solo comando para las tres consolas.** La forma de la terminal es `node "<carpeta personal>/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js" …`,
 con comillas dobles, sin `~`, sin `cd` ni `&&`, y con `--terminal --for-session <sesión>` al final: se pega igual en
