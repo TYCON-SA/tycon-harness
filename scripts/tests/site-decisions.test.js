@@ -73,8 +73,18 @@ test('Decisiones_AceptadaSinPr_SeSigueEnSuTarea', () => {
   const m = modelo();
   m.dependencias.rubros.aceptadas_sin_resolver = 1;
   m.decisiones.items.push({ fuente: 'dependencias', rubro: 'aceptadas_sin_resolver', id: '9abc1234', titulo: 'paquete-c', pr: null });
-  const d = decisions.decisiones(m, { operationsRepo: ADO }).find((x) => x.id === '9abc1234');
-  assert.deepStrictEqual([d.enlace, d.sinLugar], [null, 'en_su_tarea']);
+  // 🔴 Falla con: una aceptada sin tarea que dice «se sigue en su tarea», o una con tarea que no dice cuál
+  let d = decisions.decisiones(m, { operationsRepo: ADO }).find((x) => x.id === '9abc1234');
+  assert.deepStrictEqual([d.enlace, d.sinLugar], [null, 'decidida_sin_tarea']);
+  m.decisiones.items.at(-1).conTarea = true;
+  m.decisiones.items.at(-1).tareas = [5593];
+  d = decisions.decisiones(m, { operationsRepo: ADO }).find((x) => x.id === '9abc1234');
+  assert.deepStrictEqual([d.enlace, d.sinLugar, d.tareas], [null, 'en_su_tarea', [5593]]);
+  const lista = views.listasDeDecision(m, { enlaceOperaciones: ADO, ahora: AHORA });
+  assert.match(lista, /se sigue en la tarea 5593/, 'dice en qué tarea');
+  // todas las aceptadas ya decididas: la ficha es de seguimiento, no pide decidir
+  const fila = views.filasInicioMantenedor(m, { ahora: AHORA, enlaceOperaciones: ADO }).find((f) => f.clave === 'dependencias_aceptadas_sin_resolver');
+  assert.strictEqual(fila.seguimiento, true);
   // sin repo navegable también: el lugar es Mantenimiento, no el repo de operaciones
   assert.strictEqual(decisions.decisiones(m, { operationsRepo: null }).find((x) => x.id === '9abc1234').sinLugar, 'en_su_tarea');
   // una nueva sin pedido sigue esperando a la noche
@@ -85,6 +95,29 @@ test('Decisiones_AceptadaSinPr_SeSigueEnSuTarea', () => {
   // la forma de todas las listas: el seguimiento adelante, después el id de la ficha y el paquete
   assert.match(seccion, /<li><a href="\/mantenimiento">[^<]+<\/a><span>9abc1234 · paquete-c<\/span><\/li>/);
   assert.doesNotMatch(seccion, /la noche lo abre/);
+});
+
+// 🔴 Falla con (F21-alto-5, recorrido del sitio real 3/12): Inicio pedía decidir 2 del vigilante que ya tenían su
+//    decisión en main (Mantenimiento: «Te toca decidir (0)»), y la de un pull request cerrado decía «la noche lo abre en
+//    su próxima vuelta» desde hacía 10 semanas: la noche no reabre un pedido cerrado; esa ficha se decide en Mantenimiento.
+test('F21-5 Inicio_VigilanteDecididoEnMain_NoSeCuentaNiSeLista', (t) => {
+  const clon = fs.mkdtempSync(path.join(os.tmpdir(), 'decisiones-'));
+  t.after(() => fs.rmSync(clon, { recursive: true, force: true }));
+  const escribir = (rel, cont) => { const p = path.join(clon, rel); fs.mkdirSync(path.dirname(p), { recursive: true }); fs.writeFileSync(p, typeof cont === 'string' ? cont : JSON.stringify(cont)); };
+  escribir(`.dashboard/vigilante/vigilante-${HOY}.json`, { resumen: { rubros: { pendientes: { valor: [
+    { id: 'v-decidida', producto: 'tienda', regla: 'deriva' }, { id: 'v-cerrado', producto: 'tienda', regla: 'deriva' }, { id: 'v-abierto', producto: 'caja', regla: 'goteo' }] },
+  aceptadas_sin_story: { valor: [] } } } });
+  escribir('inbox/watcher/pending/v-decidida.yaml', 'id: v-decidida\nveredicto: pendiente\n');
+  escribir('inbox/watcher/decisions/v-decidida.json', { fuente: 'vigilante', id: 'v-decidida', accion: 'arreglar', quien: 'lead@acme.example', el: HOY });
+  escribir('inbox/watcher/pending/v-cerrado.yaml', 'id: v-cerrado\nveredicto: pendiente\npr_cerrado: 2026-09-30\n');
+  escribir('inbox/watcher/pending/v-abierto.yaml', 'id: v-abierto\nveredicto: pendiente\npr: 4669\n');
+  const m = sources.construirDesdeClon(clon, { ahora: AHORA });
+  assert.strictEqual(m.vigilante.pendientes, 2, 'la decidida en main ya no espera a nadie');
+  const ds = decisions.decisiones(m, { operationsRepo: ADO }).filter((d) => d.fuente === 'vigilante');
+  assert.deepStrictEqual(ds.map((d) => `${d.id}:${d.sinLugar}`).sort(), ['v-abierto:null', 'v-cerrado:en_mantenimiento']);
+  const seccion = views.listasDeDecision(m, { enlaceOperaciones: ADO, ahora: AHORA }).split('id="decidir-vigilante_pendientes"')[1].split('</section>')[0];
+  assert.match(seccion, /<li><a href="\/mantenimiento">se decide en Mantenimiento<\/a><span>v-cerrado · tienda · deriva<\/span><\/li>/);
+  assert.doesNotMatch(seccion, /la noche lo abre|v-decidida/);
 });
 
 test('Decisiones_FuenteAbierta_SeListaIgual', () => {
@@ -121,10 +154,16 @@ test('Inicio_Declarados_DicenDondeSeDecidenSinEnlace', () => {
   const filas = views.filasInicioMantenedor(modelo(), { ahora: AHORA, enlaceOperaciones: ADO });
   const dec = filas.find((f) => f.clave === 'declarados_por_vencer');
   assert.strictEqual(dec.enlace, '#decidir-declarados_por_vencer');
-  const html = views.listasDeDecision(modelo(), { enlaceOperaciones: ADO, ahora: AHORA });
+  // 🔴 Falla con: un dato declarado ya vencido que dice «vence el», o el texto que manda al archivo de deudas de
+  //    vulnerabilidades: los datos declarados viven en scripts/nightly/dashboard/declared.json del repo de operaciones.
+  const m = modelo();
+  m.declarados.lista.push({ id: 'incidentes-por-maquina', review_before: '2026-10-19' });
+  const html = views.listasDeDecision(m, { enlaceOperaciones: ADO, ahora: AHORA });
   const seccion = html.split('id="decidir-declarados_por_vencer"')[1].split('</section>')[0];
-  assert.match(seccion, /pending-vulnerabilities\.json/, 'dice dónde se decide');
+  assert.match(seccion, /scripts\/nightly\/dashboard\/declared\.json/, 'dice dónde se decide');
+  assert.doesNotMatch(seccion, /pending-vulnerabilities/);
   assert.match(seccion, /GHSA-xxxx · vence el 2026-10-25/, 'y lista lo que vence');
+  assert.match(seccion, /incidentes-por-maquina · venció el 2026-10-19/, 'lo vencido dice que venció');
   assert.doesNotMatch(seccion, /href=/, 'sin enlace: no hay un pedido');
 });
 
@@ -239,7 +278,9 @@ test('Fuentes_LeeElSeguimientoDeLaFicha', (t) => {
   assert.deepStrictEqual([por['eeee0006'].prCerrado, por['eeee0006'].conTarea], [true, false], 'los asignados no son tareas');
   assert.deepStrictEqual([por['9abc1234'].pr, por['9abc1234'].prCerrado, por['9abc1234'].conTarea, por['9abc1234'].noches], [null, false, false, null]);
   const ds = decisions.decisiones(m, { operationsRepo: ADO });
-  assert.deepStrictEqual(ds.map((d) => `${d.id}:${d.sinLugar}`), ['eeee0006:nadie_lo_sigue', 'dddd0005:en_su_tarea', '9abc1234:en_su_tarea']);
+  assert.deepStrictEqual(ds.map((d) => `${d.id}:${d.sinLugar}`), ['eeee0006:nadie_lo_sigue', 'dddd0005:en_su_tarea', '9abc1234:decidida_sin_tarea']);
+  // las tareas de la ficha, por número
+  assert.deepStrictEqual(ds.find((d) => d.id === 'dddd0005').tareas, [11, 12]);
 });
 
 // el orden se entiende al leer: cada fila dice su gravedad y cuántas noches lleva
@@ -299,4 +340,14 @@ test('A121 Inicio_LasAceptadasConLaFormaDeLasDemasListas', () => {
   assert.strictEqual(forma(conPedido), forma(nuevos[0]), `la aceptada con pedido tiene la forma de las demás: ${conPedido}`);
   assert.match(conPedido, /<span>f2 · pkg-dos · /, 'el id adelante, como en las demás');
   assert.doesNotMatch(de('aceptadas_sin_resolver'), /class="muted">f2</, 'el id no queda suelto a la derecha');
+});
+
+// 🔴 Falla con: el mismo paquete aceptado dos veces («cross-spawn» y «cross-spawn»), sin decir de qué repo es cada uno
+test('F21-b Decisiones_MismoPaquete_ConSuRepo', () => {
+  const D = require(path.join(__dirname, '..', 'site', 'decisions.js'));
+  const titulo = D._tituloDe || D.tituloDe;
+  assert.strictEqual(typeof titulo, 'function', 'decisions.js exporta tituloDe');
+  assert.strictEqual(titulo('dependencias', { paquete: 'cross-spawn', repos: ['acme/api', 'acme/web'] }), 'cross-spawn (api, web)');
+  assert.strictEqual(titulo('dependencias', { paquete: 'cross-spawn' }), 'cross-spawn', 'una foto de antes, sin repos');
+  assert.strictEqual(titulo('dependencias', { paquete: 'x', repos: ['a', 'b', 'c', 'd', 'e'] }), 'x (a, b, c y 2 más)');
 });

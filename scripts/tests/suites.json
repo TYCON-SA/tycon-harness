@@ -304,6 +304,16 @@
       "requiere": []
     },
     {
+      "raiz": "arnes",
+      "ruta": "tests/core-tycon-context.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/product-scripts-retire.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.197: el detector de consultas y temporizadores vivos en las pruebas de formularios (scripts/ci/test-setup/). Corre jest de verdad sobre formularios de juguete; jest se instala una vez en una carpeta de caché, y sin red cada prueba sale NO MEDIDO. Las de la plantilla leen el paquete bizuit por TYCON_PACKS_DIR.",
       "raiz": "arnes",
       "ruta": "tests/live-handles.test.js",
@@ -1025,6 +1035,11 @@
     {
       "raiz": "arnes",
       "ruta": "tests/production-notice-cases.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/production-notice-timeout.test.js",
       "requiere": []
     },
     {
@@ -4197,6 +4212,12 @@
       "__nota": "F18, pedido 5a: el interruptor de BMAD 7 sobre un árbol instalado (scripts/setup/harness/bmad-variant.js): pone la 7 o repone la 6, saca las carpetas que sólo tiene la 7 y no toca lo cambiado a mano.",
       "raiz": "arnes",
       "ruta": "tests/bmad-variant.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "A489: con la 7 puesta, el arnés aparta lo del instalador viejo de BMAD 6 en la casa (scripts/setup/harness/bmad6-set-aside.js): ~/_bmad y las carpetas bmad* reales de ~/.claude/skills, contra su manifiesto de hashes; copia completa verificada, vuelta atrás escrita, original movido. Lo cambiado no se aparta y se avisa una vez por día. Casas de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad6-set-aside.test.js",
       "requiere": []
     },
     {

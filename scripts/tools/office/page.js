@@ -61,7 +61,7 @@ const EN={
   "No hay mensajes con las sesiones en lo último de su conversación.":"No messages with the sessions in the latest part of its conversation.","No hay mensajes con vos en lo último de su conversación.":"No messages with you in the latest part of its conversation.",
   "No hay nada pendiente en esta máquina.":"Nothing is pending on this machine.","No hay sesiones abiertas en esta máquina.":"There are no open sessions on this machine.","No le llegó.":"It did not get it.",
   "No pude traer las oficinas de ejemplo.":"I could not bring the sample offices.","No se guardan en el disco. Si esta máquina está aprobada en el sitio de la organización, se ven también ahí.":"They are not saved to disk. If this machine is approved on the organization's site, they show there too.",
-  "No se pudo leer la conversación de esta sesión.":"This session's conversation could not be read.","No se pudo mandar.":"It could not be sent.","Oficinas del equipo":"Team offices","Otros proyectos":"Other projects",
+  "No se pudo leer la conversación de esta sesión.":"This session's conversation could not be read.","No se pudo mandar.":"It could not be sent.","Oficinas del equipo":"Team offices","Sitio de la organización":"Organization site","Otros proyectos":"Other projects",
   "Pasos de la ejecución":"Steps of the run","Por qué":"Why","Procesador: no medido":"Processor: not measured","Sin título":"Untitled","Te toca":"Your turn","Tocala para ver su sala.":"Tap it to see its room.",
   "Tenés demasiadas ventanas abiertas en las oficinas: cerrá otra pestaña y recargá esta.":"You have too many office windows open: close another tab and reload this one.",
   "Todavía no contestó: mirá su conversación más tarde.":"No answer yet: check its conversation later.","Todavía no hay oficinas para mostrarte: aparecen cuando una máquina confirmada a tu nombre se conecta.":"There are no offices to show you yet: they appear when a machine confirmed in your name connects.",
@@ -117,7 +117,7 @@ const PATRONES_EN=[
   [/^(Firma|Cuadro|Espera|Del tablero|Pendiente): (.+)$/,(m,etiqueta,dato)=>`${traducirTexto(etiqueta)}: ${dato}`],
   [/^Agrandar la oficina de (.+)$/,"Enlarge the office of $1"],[/^sin novedades desde las (.+)$/,"no news since $1"],[/^sin conexión desde (.+)$/,"no connection since $1"],
   [/^Te toca: (.+)$/,"Your turn: $1"],[/^Trabado: (.+)$/,"Stuck: $1"],[/^Conversación de (.+)$/,"Conversation with $1"],[/^Escribirle a (.+)$/,"Write to $1"],[/^Mensaje para (.+)$/,"Message for $1"],
-  [/^La oficina de (.+)$/,"The office of $1"],[/^Las sesiones de (.+)$/,"The sessions of $1"],[/^Al día a las (.+)$/,"Up to date at $1"],[/^pedidos leídos a las (.+)$/,"requests read at $1"],
+  [/^La oficina de (.+)$/,"The office of $1"],[/^Las sesiones de (.+), como estaban a las (.+) \(después, sin conexión\)$/,"The sessions of $1, as they were at $2 (no connection since then)"],[/^Las sesiones de (.+)$/,"The sessions of $1"],[/^Al día a las (.+)$/,"Up to date at $1"],[/^pedidos leídos a las (.+)$/,"requests read at $1"],
   [/^(.+): no llegan fotos nuevas$/,(m,x)=>traducir(x)+": no new photos arrive"],[/^foto de las (.+)$/,"photo at $1"],
   [/^Libres: (.+)$/,"Free: $1"],[/^Inactiva: (.+)$/,"Inactive: $1"],[/^Memoria en uso: (.+)$/,"Memory in use: $1"],[/^Procesador: (.+)$/,"Processor: $1"],[/^No se pudo leer: (.+)$/,"Could not read: $1"],
   [/^No se pudo quitar: (.+)$/,"Could not remove: $1"],[/^última actividad (.+)$/,"last activity $1"],[/^última novedad (.+)$/,"last news $1"],
@@ -207,8 +207,10 @@ function renderBoard(){const body=document.getElementById("boardBody"),k=DATA.ka
   // las historias abiertas en main del proyecto de la coordinadora, con su proyecto y de cuándo es el dato
   const A=k.abiertas;if(A&&A.linea){body.appendChild(el("p","sum abiertas",(A.principal?A.principal.nombre+" · ":"")+A.linea));if(A.hora)body.appendChild(el("p","none",A.hora));}
   const cols=el("div","cols");
-  // «Sin sesión» no cuenta las historias plegadas: tienen su propio número en su línea. En «Terminados hoy» las cerradas en main sí cuentan
-  (k.columnas||[]).forEach(c=>{const col=el("div","col"),list=c.tarjetas||[];col.style.setProperty("--k",KC[c.id]||"var(--line)");col.appendChild(el("h3",null,c.nombre+" · "+list.filter(i=>!i.otro&&(c.id!=="sinEmpezar"||i.local!==true)).length));
+  // «Sin sesión» no cuenta las historias plegadas: tienen su propio número en su línea. En «Terminados hoy» las cerradas en main sí cuentan.
+  // El número es el de lo que se ve (una tarjeta con varias firmas cuenta cada una, como la pared); las de otro proyecto
+  // cuentan y se nombran aparte
+  (k.columnas||[]).forEach(c=>{const col=el("div","col"),list=c.tarjetas||[];col.style.setProperty("--k",KC[c.id]||"var(--line)");const vis=list.filter(i=>c.id!=="sinEmpezar"||i.local!==true),otros=vis.filter(i=>i.otro).length,n=vis.reduce((s,i)=>s+(Number.isInteger(i.cuenta)&&i.cuenta>0?i.cuenta:1),0);col.appendChild(el("h3",null,c.nombre+" · "+n+(otros?" ("+otros+" de otro proyecto)":"")));
     if(c.nota)col.appendChild(el("p","none",c.nota));
     // si las historias de tus proyectos no se pudieron leer, o la lectura es vieja, «Sin sesión» lo dice
     const notaHistorias=c.id==="sinEmpezar"&&DATA.kanban.historias?DATA.kanban.historias.nota:"";if(notaHistorias)col.appendChild(el("p","none",notaHistorias));
@@ -533,7 +535,9 @@ function pestanasCharla(partes){const tabs=el("div","seg pestanas"),paneles=[];t
     r.onchange=()=>{paneles.forEach((x,j)=>{x.hidden=j!==i});const ch=lista.classList.contains("chat")?lista:lista.querySelector(".chat");if(ch&&!ch.dataset.vista){ch.dataset.vista="1";ch.scrollTop=ch.scrollHeight;}};l.append(r,el("span",null,titulo));tabs.append(l);});
   return [tabs,...paneles]}
 // Cuándo fue el último mensaje con una sesión: la hora sola si es de hoy; si no, con el día, como las demás horas de la oficina.
-function horaDeSesion(ms){const t=Number(ms);if(!Number.isFinite(t)||t<=0)return "";const d=new Date(t),h=String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");return d.toDateString()===new Date().toDateString()?h:DAYS[d.getDay()]+" "+h;}
+function horaDeSesion(ms){const t=Number(ms);if(!Number.isFinite(t)||t<=0)return "";const d=new Date(t),h=String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0");if(d.toDateString()===new Date().toDateString())return h;
+  // otro día: con la fecha, porque el día de la semana solo mezcla semanas distintas («vie 01:41» de hace dos viernes)
+  return DAYS[d.getDay()]+" "+String(d.getDate()).padStart(2,"0")+"/"+String(d.getMonth()+1).padStart(2,"0")+" "+h;}
 // La conversación con cada sesión, de a una: una fila de botones, la que habló último primero, y sus mensajes abajo. Ya está toda leída: elegir otra no vuelve a leer.
 const SESIONES_A_LA_VISTA=8;
 function charlaPorSesion(nombre,sesiones,vacio){if(!sesiones.length)return listaCharla([],vacio);
@@ -710,11 +714,12 @@ const texPanel=canvasTex(768,640,()=>{});
 const KCOL={firma:"#ffb04d",curso:"#6cb6ff",entrando:"#c4bdf0",sinEmpezar:"#9aa3a0",hechos:"#3ddc84"},HALF="#ff6b80";
 const stampOf=(k,meta)=>k&&k.escrito||"Al día a las "+meta.actualizado;
 // El orden del panel de la pared y de su detalle: primero lo que se está trabajando.
-function paredEnOrden(K){const cols=(K&&K.columnas)||[];return ["firma","curso","entrando","medio","sinEmpezar","hechos"].map(id=>{if(id==="medio")return {id,nombre:"A medio camino",tarjetas:(K&&K.medioCamino)||[],color:HALF};const c=cols.find(x=>x.id===id);return c&&{id,nombre:c.nombre,tarjetas:(c.tarjetas||[]).filter(t=>t.local!==true),color:KCOL[id]||"#9aa3a0"};}).filter(Boolean);}
+// `n`: el número de cada cuadro, el mismo del kanban (una tarjeta con varias firmas cuenta cada una)
+function paredEnOrden(K){const cols=(K&&K.columnas)||[],cuenta=l=>l.reduce((s,t)=>s+(Number.isInteger(t.cuenta)&&t.cuenta>0?t.cuenta:1),0);return ["firma","curso","entrando","medio","sinEmpezar","hechos"].map(id=>{if(id==="medio"){const t=(K&&K.medioCamino)||[];return {id,nombre:"A medio camino",tarjetas:t,n:t.length,color:HALF};}const c=cols.find(x=>x.id===id);if(!c)return null;const t=(c.tarjetas||[]).filter(x=>x.local!==true);return {id,nombre:c.nombre,tarjetas:t,n:cuenta(t),color:KCOL[id]||"#9aa3a0"};}).filter(Boolean);}
 function drawPanel(){const {g}=texPanel.userData,w=768,h=640,k=T.kanban(),meta=T.meta();g.clearRect(0,0,w,h);g.fillStyle="#0e1220";g.beginPath();g.roundRect(4,4,w-8,h-8,26);g.fill();g.strokeStyle="#4a5a8a";g.lineWidth=8;g.stroke();
   g.fillStyle="#ffffff";g.font="800 64px "+FONT;g.fillText("Pendientes",36,76);
   const toca=(meta&&meta.teToca)||[];g.fillStyle="#ffb04d";g.font="800 46px "+FONT;g.textAlign="right";g.fillText("Te toca: "+toca.length,w-36,72);g.textAlign="left";
-  const stats=paredEnOrden(k).map(c=>[c.nombre,c.tarjetas.length,c.color]);
+  const stats=paredEnOrden(k).map(c=>[c.nombre,c.n,c.color]);
   stats.forEach(([l,n,c],i)=>{const x=36+(i%2)*356,y=96+Math.floor(i/2)*156;g.fillStyle="#1b2236";g.beginPath();g.roundRect(x,y,340,128,18);g.fill();g.fillStyle=c;g.fillRect(x,y,12,128);
     g.font="800 84px "+FONT;g.fillText(String(n),x+30,y+82);g.fillStyle="#ffffff";g.font="700 32px "+FONT;g.fillText(l,x+30,y+116);});
   // debajo de los cuadros, las historias abiertas en main y de cuándo es el dato (los otros proyectos van sólo al detalle)
@@ -1021,7 +1026,7 @@ function abrirTablero(){sel=null;desks.forEach(pintarTag);const K=T.kanban()||{}
   if(document.activeElement&&!panel.contains(document.activeElement))panel.vuelve=document.activeElement;
   const cl=mk("button","close","×");cl.type="button";cl.setAttribute("aria-label","Cerrar");cl.onclick=()=>T.cerrarPanel();panel.append(cl,mk("h3",null,"Pendientes"));
   const orden=paredEnOrden(K);panel.abiertos=panel.abiertos||new Set();
-  const ct=mk("div","counts");orden.forEach(c=>{const k=mk("div","cnt");k.style.setProperty("--k",c.color);k.append(mk("b",null,String(c.tarjetas.length)),mk("span",null,c.nombre));ct.append(k);});panel.append(ct);
+  const ct=mk("div","counts");orden.forEach(c=>{const k=mk("div","cnt");k.style.setProperty("--k",c.color);k.append(mk("b",null,String(c.n)),mk("span",null,c.nombre));ct.append(k);});panel.append(ct);
   // las historias abiertas en main: el proyecto de la coordinadora con su hora, y los otros proyectos, uno por renglón
   const A=K.abiertas;if(A&&A.linea){if(A.principal)panel.append(mk("h4",null,A.principal.nombre));panel.append(mk("p","m",A.principal?A.principal.detalle:A.linea));if(A.hora)panel.append(mk("p","m",A.hora));if(!A.principal&&A.nota&&A.nota!==A.linea)panel.append(mk("p","m",A.nota));
     if((A.otros||[]).length){panel.append(mk("h4",null,"Otros proyectos"));const ul=mk("ul","list");A.otros.forEach(p=>ul.append(mk("li",null,p.renglon)));panel.append(ul);}}
@@ -1120,8 +1125,12 @@ function nombreDeOficina(o){return (o&&o.id)||""}
 const CONTADORES={sesiones:["sesión","sesiones"],trabajando:["trabajando","trabajando"],firma:["espera tu firma","esperan tu firma"],libres:["espera o está libre","esperan o libres"]};
 function textoDeContador(n,clave){const c=CONTADORES[clave];return c?c[n===1?0:1]:""}
 // sin conexión, lo que se ve es de antes del corte: nadie se cuenta disponible (null: no se sabe)
-function resumenDeOficina(foto,{sinConexion=false}={}){const a=(foto&&foto.agents)||[],n=l=>a.filter(x=>l.includes(x.estado)).length,c=a.find(x=>x.estado==="coordina"||x.comoTrabaja==="Coordinando");
-  return {sesiones:a.length,trabajando:n(["trabajando","prueba"]),firma:n(["firma","pregunta"]),esperanOLibres:sinConexion?null:n(["espera","esperando","parada","libre","inactiva"]),coordina:c?c.nombre:null}}
+// espera tu firma la que tiene la mano levantada al dueño, como dice su tarjeta: una firma pendiente del registro la levanta
+// aunque la sesión esté coordinando o esperando
+// sin conexión, las tarjetas son las de antes del corte: el título lo dice, para que nadie las lea como de ahora
+function tituloDeSesiones(quien,desde){return desde?"Las sesiones de "+quien+", como estaban a las "+desde+" (después, sin conexión)":"Las sesiones de "+quien}
+function resumenDeOficina(foto,{sinConexion=false}={}){const a=(foto&&foto.agents)||[],pide=x=>x.mano==="dueno"||x.estado==="firma"||x.estado==="pregunta",n=l=>a.filter(x=>!pide(x)&&l.includes(x.estado)).length,c=a.find(x=>x.estado==="coordina"||x.comoTrabaja==="Coordinando");
+  return {sesiones:a.length,trabajando:n(["trabajando","prueba"]),firma:a.filter(pide).length,esperanOLibres:sinConexion?null:n(["espera","esperando","parada","libre","inactiva"]),coordina:c?c.nombre:null}}
 // qué hace la pestaña cuando se corta la conexión, según el código con que la cerró el sitio
 function alCerrarLaConexion(codigo,intento){
   if(codigo===4401||codigo===4403)return {reintenta:false,esperaMs:0,texto:"Tu sesión venció o tu cuenta ya no está en la lista: volvé a entrar al sitio."};
@@ -1159,7 +1168,7 @@ function arrancarOficinas(){
   let oficinas=new Map(),elegida=oficinaDelHash(location.hash),pedida=elegida,llego=false,cortada=false;const fichas=new Map();
   // lo de una sola oficina queda debajo de la elegida; la sala y las tarjetas de la página local no se usan
   sec.hidden=false;$("office").hidden=true;$("crew").closest("section").hidden=true;detalle.append($("resumen"),$("trabajo"),$("noRead"));sec.append($("foot"));wrap.before(document.querySelector(".interruptor"));
-  document.querySelector("header h1").textContent=traducir("Oficinas del equipo");document.title=traducir("Oficinas del equipo");
+  document.querySelector("header h1").textContent=traducir("Oficinas del equipo");document.title=traducir("Oficinas del equipo")+" · "+traducir("Sitio de la organización");
   const decir=t=>{avisoEl.textContent=t||"";avisoEl.hidden=!t};
   // lo que repinta desde afuera de la conexión: si falla, se dice en la página, no sólo en la consola
   const seguro=f=>{try{f()}catch(e){console.error(e);decir("No pude dibujar la última novedad; muestro la anterior.")}};
@@ -1203,7 +1212,7 @@ function arrancarOficinas(){
     else if(o.fotoDesde)f.stats.append(el("span","stat firma","foto de las "+hhmmDe(o.fotoDesde)+": no llegan fotos nuevas"));
     if(o.foto&&o.foto.meta&&o.foto.meta.recorte)f.stats.append(el("span","stat",o.foto.meta.recorte));
     (o.marcas||[]).forEach(m=>f.stats.append(el("span","stat firma",m==="clave_copiada"?"posible clave copiada":m==="mas_nueva"?"más nueva que el sitio":m)));
-    f.cover.setAttribute("aria-label","Agrandar la oficina de "+quien);f.stage.setAttribute("aria-label","La oficina de "+quien);f.titulo.textContent="Las sesiones de "+quien;
+    f.cover.setAttribute("aria-label","Agrandar la oficina de "+quien);f.stage.setAttribute("aria-label","La oficina de "+quien);f.titulo.textContent=tituloDeSesiones(quien,o.sinConexionDesde?hhmmDe(o.sinConexionDesde):null);f.bloque.classList.toggle("sin-conexion",!!o.sinConexionDesde);
     // la ficha lee de DATA lo que no es de la persona (sus tokens): mientras se pintan, DATA es la foto de esta oficina
     // tocar una tarjeta abre su ventana con esa misma foto: la conversación se pide a esta máquina
     const antes=fuenteCharla,datos=DATA;fuenteCharla={fuente:"site",maquina:o.id};DATA=o.foto||{};

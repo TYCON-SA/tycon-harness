@@ -39,6 +39,13 @@ Bajar el arnés va siempre sin credencial y casi no pasa por la API: gasta una s
                (https://github.com/nvm-sh/nvm, «Installing and Updating») y después «nvm install 24». Vos no corras
                ese instalador.
    Después volvé a correr los cuatro --version. (git NO hace falta: el arnés se baja como archivos, no se clona.)
+   Para BMAD 7 (las skills de planificación, cuando el equipo suma esta máquina a la versión 7) hacen falta también uv
+   y un Python 3.11 o más. Mirá con:  uv --version; uv python find ">=3.11"
+   Si falta alguno, lo instalo YO, de a uno:
+     uv:       sudo apt install -y pipx && pipx install uv && pipx ensurepath   (en Fedora: sudo dnf install -y uv)
+     Python:   uv python install 3.12   (sin sudo; sólo si el python3 de la distribución es anterior a 3.11)
+   Después cierro y vuelvo a abrir la terminal. Sin ellos el arnés anda igual y la máquina sigue con BMAD 6: no frenes
+   la instalación por esto.
 
 2. Ver el plan de instalación (no instala nada): dame esta línea para mi terminal:
        npx @tyconsa/harness@latest --audience me --profile full --integrations none --packs all --dry-run

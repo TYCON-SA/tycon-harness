@@ -40,3 +40,13 @@ test('T2 PieDeRaiz_SesionFuera_NoNombraLaRaiz: una copia de laboratorio no recib
 test('T3 PieDeRaiz_ConReporte_LaNombraIgual: la persona que pide el reporte la ve', () => {
   assert.ok(nombra(pieDeRaiz(INDICE, 3, LAB, true)));
 });
+
+// 🔴 Falla con el pie de antes: sin raíz de repos (el índice dice `sin-raiz`), `path.relative(null, …)` tiraba y el aviso
+// entero se caía con «no pude chequear el freno de producción (The "from" argument must be of type string…)», en vez de
+// decir lo que sí vio. Visto el 3/12 (A490) con una casa de prueba sin raíz y el freno instalado.
+test('T4 PieDeRaiz_SinRaiz_LoDiceSinCaerse: una máquina sin raíz de repos recibe el pie, no un error', () => {
+  const sinRaiz = { raiz: null, fuente: 'sin-raiz', catalogos: [] };
+  const pie = pieDeRaiz(sinRaiz, 0, LAB, false);
+  assert.match(pie, /raíz de repos: ninguna \(sin-raiz\) · catálogos: 0 · servidores de producción conocidos: 0/);
+  assert.match(pieDeRaiz(sinRaiz, 0, LAB, true), /ninguna \(sin-raiz\)/);
+});

@@ -256,6 +256,26 @@ function walk(repo, got, ctx, desde, history) {
   return res;
 }
 
+/**
+ * La foto de las retrospectivas que faltan, `retros-<hoy>.json` en --out: la lee el Inicio del sitio
+ * (scripts/site/sources.js, «retros»). Cada merge que quedó en «faltan» va con su repo, su merge y los días desde que
+ * entró, el más viejo primero. Con un repo sin mirar, la foto dice «no_medido» y su motivo, sin lista: «no pude mirar»
+ * no es «no hay». No cubre ningún merge: no trae `repo` ni `merge_commit` arriba, que es lo que cuenta la cobertura.
+ */
+function writePhoto(out, today, results) {
+  const lost = results.filter((r) => !r.mirado);
+  const daysSince = (day) => Math.round((Date.parse(`${today}T00:00:00Z`) - Date.parse(`${day}T00:00:00Z`)) / DAY);
+  const photo = lost.length
+    ? { v: 1, fecha: today, estado: 'no_medido', motivo: `no pude mirar: ${lost.map((r) => r.nombre).join(', ')}` }
+    : { v: 1, fecha: today, estado: 'medido',
+      pendientes: results.flatMap((r) => r.faltan.map((f) => ({ repo: r.nombre, merge: f.sha, dias: daysSince(f.fecha) })))
+        .sort((x, y) => y.dias - x.dias || x.repo.localeCompare(y.repo)) };
+  const file = path.join(out, `retros-${today}.json`);
+  const tmp = `${file}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, `${JSON.stringify(photo, null, 2)}\n`);
+  fs.renameSync(tmp, file);
+}
+
 function main() {
   const a = args(process.argv.slice(2));
   if (a.error) { console.error(`retro-sweep: ${a.error}`); return 2; }
@@ -290,6 +310,7 @@ function main() {
     fs.writeFileSync(tmp, `${JSON.stringify(report, null, 2)}\n`);
     fs.renameSync(tmp, a.report);
   }
+  writePhoto(out, today, results);
   const t = report.totales;
   console.log(`retros desde ${report.desde || '?'}: ${t.merges} merges a main · latido sin modelo ${t.latido} (${t.latidos_corridos} corridos ahora) · retro con aprendizajes ${t.aprendizajes} · no piden retro ${t.no_piden} · faltan ${t.faltan}`);
   for (const r of results) for (const f of r.faltan || []) console.log(`  falta ${r.nombre} ${f.sha.slice(0, 7)}: ${f.motivo}`);

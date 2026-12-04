@@ -10,6 +10,13 @@ const path = require('path');
 
 const C = require(path.join(__dirname, '..', 'site', 'tabs', 'cards.js'));
 const DEF = C.FICHAS.find((f) => f.id === 'rework_por_mes');
+
+// 🔴 Falla con: las dos fichas de lo rehecho que suman distinto en la misma pantalla sin decir por qué
+test('F21-m Arnes_RehechoPorMes_DiceQueSumaMenosQuePorQueVolvio', () => {
+  const T = require(path.join(__dirname, '..', 'site', 'texts.js'));
+  assert.match(T.t('es', 'ficha.rework_por_mes.paraQue'), /Suma menos que «Por qué volvió»/);
+  assert.match(T.t('en', 'ficha.rework_por_mes.paraQue'), /adds up to less than "Why it came back"/);
+});
 // lo que deja el tablero: el valor es la suma de las rehechas sin deuda de cada mes
 const METRICA = {
   estado: 'medido', valor: 11, medidos: 11, total: 11, unidad: 'conteo', den_etiqueta: 'rehechas sin deuda en 2 meses · 3 de 4 repos',
@@ -34,4 +41,13 @@ test('C2 ReworkPorMes_ElNumeroCoincideConLaLista — la suma sin deuda de los me
   const f = C.proyectar(DEF, METRICA, {});
   const sinDeuda = f.meses.reduce((a, m) => a + m.causas.filter((c) => c.clave !== 'deuda-declarada').reduce((b, c) => b + c.n, 0) + m.sin_declarar, 0);
   assert.strictEqual(sinDeuda, f.valor, 'lo que se ve en la lista, sin la deuda, suma el número grande');
+});
+
+// 🔴 Falla con: 7450 bloqueos en Ejecuciones y «frenaron 7278» en Arnés, dos números parecidos sin decir por qué difieren
+test('F21-b Fichas_BloqueosYFrenos_DicenPorQueDifieren', () => {
+  const T = require(path.join(__dirname, '..', 'site', 'texts.js'));
+  assert.match(T.t('es', 'ficha.bloqueos.paraQue'), /más que «frenaron»/);
+  assert.match(T.t('es', 'ficha.frenos.paraQue'), /menos que los bloqueos de Ejecuciones/);
+  assert.match(T.t('en', 'ficha.bloqueos.paraQue'), /more than "blocked"/);
+  assert.match(T.t('en', 'ficha.frenos.paraQue'), /less than the blocks in Runs/);
 });

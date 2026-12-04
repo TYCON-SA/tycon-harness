@@ -97,6 +97,7 @@ In [pieces/ci.en.md](pieces/ci.en.md):
 - [scripts/tools/release-notes-parity.js](pieces/ci.en.md#scriptstoolsrelease-notes-parityjs)
 - [scripts/ci/publish-bump.sh](pieces/ci.en.md#scriptscipublish-bumpsh)
 - [scripts/lib/meter-backup.sh](pieces/ci.en.md#scriptslibmeter-backupsh)
+- [scripts/ci/product-scripts-retire.js](pieces/ci.en.md#scriptsciproduct-scripts-retirejs)
 - [scripts/ci/affected-forms.js](pieces/ci.en.md#scriptsciaffected-formsjs)
 - [scripts/ci/typecheck-forms.js](pieces/ci.en.md#scriptscitypecheck-formsjs)
 - [scripts/ci/forms-to-version.sh](pieces/ci.en.md#scriptsciforms-to-versionsh)
