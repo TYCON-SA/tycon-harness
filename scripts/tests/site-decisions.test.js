@@ -73,8 +73,18 @@ test('Decisiones_AceptadaSinPr_SeSigueEnSuTarea', () => {
   const m = modelo();
   m.dependencias.rubros.aceptadas_sin_resolver = 1;
   m.decisiones.items.push({ fuente: 'dependencias', rubro: 'aceptadas_sin_resolver', id: '9abc1234', titulo: 'paquete-c', pr: null });
-  const d = decisions.decisiones(m, { operationsRepo: ADO }).find((x) => x.id === '9abc1234');
-  assert.deepStrictEqual([d.enlace, d.sinLugar], [null, 'en_su_tarea']);
+  // 🔴 Falla con: una aceptada sin tarea que dice «se sigue en su tarea», o una con tarea que no dice cuál
+  let d = decisions.decisiones(m, { operationsRepo: ADO }).find((x) => x.id === '9abc1234');
+  assert.deepStrictEqual([d.enlace, d.sinLugar], [null, 'decidida_sin_tarea']);
+  m.decisiones.items.at(-1).conTarea = true;
+  m.decisiones.items.at(-1).tareas = [5593];
+  d = decisions.decisiones(m, { operationsRepo: ADO }).find((x) => x.id === '9abc1234');
+  assert.deepStrictEqual([d.enlace, d.sinLugar, d.tareas], [null, 'en_su_tarea', [5593]]);
+  const lista = views.listasDeDecision(m, { enlaceOperaciones: ADO, ahora: AHORA });
+  assert.match(lista, /se sigue en la tarea 5593/, 'dice en qué tarea');
+  // todas las aceptadas ya decididas: la ficha es de seguimiento, no pide decidir
+  const fila = views.filasInicioMantenedor(m, { ahora: AHORA, enlaceOperaciones: ADO }).find((f) => f.clave === 'dependencias_aceptadas_sin_resolver');
+  assert.strictEqual(fila.seguimiento, true);
   // sin repo navegable también: el lugar es Mantenimiento, no el repo de operaciones
   assert.strictEqual(decisions.decisiones(m, { operationsRepo: null }).find((x) => x.id === '9abc1234').sinLugar, 'en_su_tarea');
   // una nueva sin pedido sigue esperando a la noche
@@ -268,7 +278,9 @@ test('Fuentes_LeeElSeguimientoDeLaFicha', (t) => {
   assert.deepStrictEqual([por['eeee0006'].prCerrado, por['eeee0006'].conTarea], [true, false], 'los asignados no son tareas');
   assert.deepStrictEqual([por['9abc1234'].pr, por['9abc1234'].prCerrado, por['9abc1234'].conTarea, por['9abc1234'].noches], [null, false, false, null]);
   const ds = decisions.decisiones(m, { operationsRepo: ADO });
-  assert.deepStrictEqual(ds.map((d) => `${d.id}:${d.sinLugar}`), ['eeee0006:nadie_lo_sigue', 'dddd0005:en_su_tarea', '9abc1234:en_su_tarea']);
+  assert.deepStrictEqual(ds.map((d) => `${d.id}:${d.sinLugar}`), ['eeee0006:nadie_lo_sigue', 'dddd0005:en_su_tarea', '9abc1234:decidida_sin_tarea']);
+  // las tareas de la ficha, por número
+  assert.deepStrictEqual(ds.find((d) => d.id === 'dddd0005').tareas, [11, 12]);
 });
 
 // el orden se entiende al leer: cada fila dice su gravedad y cuántas noches lleva

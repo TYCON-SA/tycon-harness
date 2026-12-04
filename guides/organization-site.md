@@ -204,8 +204,8 @@ sólo si la organización decidió bajar las conversaciones (sección «Conversa
 
 El detalle trae también la tarjeta **«Las firmas»**: qué se firmó en esa ejecución, cuándo (en UTC), quién y cómo. Las
 firmas salen del **registro común de firmas** de la máquina: las de la sesión de la ejecución, desde su arranque hasta su
-cierre. Arriba, la cuenta; después, una fila por firma, con una de cuatro marcas: **«Tuya»** (la firmaste vos, en la
-ventana, la terminal, un click o un «aprobado» escrito), **«Por delegación»** (la dio la coordinadora en tu nombre; va con
+cierre. Arriba, la cuenta; después, una fila por firma, con una de cuatro marcas: **«De una persona»** (la firmó la persona que dice la
+fila, en la ventana, la terminal, un click o un «aprobado» escrito; quien mira el sitio puede ser otra), **«Por delegación»** (la dio la coordinadora en tu nombre; va con
 su propio color y el glifo ⇄), **«Del arnés (trámite)»** (una firma de trámite, que el arnés da solo) o
 **«Hecha y avisada»** (una sesión sin permisos lo hizo y te avisó: no es una firma tuya).
 Una firma pedida por otra sesión lo dice, con los primeros 8 caracteres de esa sesión. Una firma anotada en el registro

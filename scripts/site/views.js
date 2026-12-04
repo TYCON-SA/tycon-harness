@@ -71,6 +71,8 @@ const leidoPorElSitio = (m, f, ahora, { propio = false } = {}) => {
     : { leidoDia: f && f.fecha ? f.fecha : null };
 };
 const SOLO_SEGUIMIENTO = new Set(['dependencias_rechazadas_sin_deuda']);
+// una aceptada ya se decidió: su ficha pide decidir sólo si hay alguna que nadie sigue (la de su pedido cerrado sin tarea)
+const ACEPTADAS_YA_DECIDIDAS = new Set(['en_su_tarea', 'decidida_sin_tarea']);
 function filaNoMedida(clave, titulo, motivo) { return { clave, titulo, estado: 'no_medido', valor: null, motivo }; }
 
 /** Cuántos de `hoy` no estaban en `ayer`. */
@@ -96,7 +98,12 @@ function filasInicioMantenedor(m, { ahora = Date.now(), enlaceOperaciones = null
     if (!rub) filas.push(filaNoMedida(clave, titulo, cf(dep)));
     else if (!Number.isFinite(rub[k])) filas.push(filaNoMedida(clave, titulo, sinDato));
     // las rechazadas sin deuda no se deciden en el sitio: cada equipo las sigue en su tarea
-    else filas.push(filaMedida(clave, titulo, rub[k], { fecha: dep.fecha, momento: dep.momento, ...(SOLO_SEGUIMIENTO.has(clave) ? { seguimiento: true } : {}) }));
+    else {
+      const lista = k === 'aceptadas_sin_resolver' && m.decisiones && m.decisiones.estado === 'medido'
+        ? require('./decisions.js').decisiones(m).filter((d) => d.fuente === 'dependencias' && d.rubro === k) : null;
+      const soloSeguir = SOLO_SEGUIMIENTO.has(clave) || (lista && lista.length > 0 && lista.every((d) => ACEPTADAS_YA_DECIDIDAS.has(d.sinLugar)));
+      filas.push(filaMedida(clave, titulo, rub[k], { fecha: dep.fecha, momento: dep.momento, ...(soloSeguir ? { seguimiento: true } : {}) }));
+    }
   }
   const vig = m.vigilante;
   for (const k of ['pendientes', 'aceptadas_sin_story']) {
@@ -537,7 +544,8 @@ function listasDeDecision(m, { enlaceOperaciones = null, remotoOperaciones = nul
       const nombre = [esc(d.id), d.titulo ? esc(d.titulo) : null, ...gravedadYNoches(d).map(esc)].filter(Boolean).join(' · ');
       return d.enlace && enlace(d.enlace)
         ? renglonDeLista(`<a href="${esc(d.enlace)}">${esc(T('decidir.pedido', { n: d.pr }))}</a>`, nombre)
-        : d.sinLugar === 'en_su_tarea' || d.sinLugar === 'en_mantenimiento' ? renglonDeLista(`<a href="/mantenimiento">${esc(DEC.fraseSinLugar(d.sinLugar, idioma))}</a>`, nombre)
+        : d.sinLugar === 'en_su_tarea' && d.tareas && d.tareas.length ? renglonDeLista(`<a href="/mantenimiento">${esc(DEC.fraseSinLugar('en_su_tareaN', idioma, { tareas: d.tareas.join(', ') }))}</a>`, nombre)
+        : d.sinLugar === 'en_su_tarea' || d.sinLugar === 'en_mantenimiento' || d.sinLugar === 'decidida_sin_tarea' ? renglonDeLista(`<a href="/mantenimiento">${esc(DEC.fraseSinLugar(d.sinLugar, idioma))}</a>`, nombre)
           : renglonDeLista(null, `${nombre} · ${esc(DEC.fraseSinLugar(d.sinLugar, idioma, { n: d.pr, tarea: d.tarea, proyecto: d.proyecto || '—' }))}`);
     };
     out.push(seccion(titulo, ul(suyas.map(fila)), T('vista.deLaNocheDel', { fecha: W.fechaDeLaFuente(m.decisiones.fecha, m.decisiones.momento, idioma) }), `decidir-${clave}`));
