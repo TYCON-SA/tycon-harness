@@ -121,7 +121,7 @@ job pueda hacerlo, y el equipo eligió el cerrado:
 | Identidad del job | `Project Collection Build Service` (toda la org) | `<Proyecto> Build Service (org-del-equipo)` (solo el proyecto) |
 | Clonar el repo de guías | anda solo | Read (bit 2) sobre el repo **+ membresía en `[<proyecto-del-arnés>]\Readers`** — el Read solo da `TF401019 … does not exist or you do not have permissions` |
 | Push del bump a `main` (bypass de políticas) | `PolicyExempt` (128) en `refs/heads/main` alcanza | `PolicyExempt` (128) **a nivel repo** (`repoV2/<proj>/<repo>`) — el de rama solo NO alcanza: da `TF402455`, y verde a los minutos del grant de repo |
-| Feed de Pacara | reader | reader a la identidad de proyecto (ya estaba) |
+| Feed de paquetes del equipo | reader | reader a la identidad de proyecto (ya estaba) |
 
 Cómo se aplica (namespace `Git Repositories` = `2e9eb7ed-3c0a-47d4-87c1-0ffdd275fd87`; el `Content-Length: 0`
 es obligatorio en el PUT de membresía — sin él, 411):

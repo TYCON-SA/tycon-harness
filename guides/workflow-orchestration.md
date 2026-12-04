@@ -1,4 +1,4 @@
-# Workflow Orchestration — Guía TYCON
+# Workflow Orchestration — guía del arnés
 
 En inglés: [workflow-orchestration.en.md](workflow-orchestration.en.md).
 

@@ -123,7 +123,7 @@ job to be able to do it, and the team chose the closed one:
 | Job identity | `Project Collection Build Service` (the whole org) | `<Proyecto> Build Service (org-del-equipo)` (only the project) |
 | Clone the guides repo | works on its own | Read (bit 2) on the repo **+ membership in `[<harness-project>]\Readers`** — Read alone gives `TF401019 … does not exist or you do not have permissions` |
 | Push of the bump to `main` (policy bypass) | `PolicyExempt` (128) on `refs/heads/main` is enough | `PolicyExempt` (128) **at repo level** (`repoV2/<proj>/<repo>`) — the branch one alone is NOT enough: it gives `TF402455`, and green minutes after the repo grant |
-| Pacara feed | reader | reader for the project identity (it already was) |
+| The team's package feed | reader | reader for the project identity (it already was) |
 
 How it is applied (namespace `Git Repositories` = `2e9eb7ed-3c0a-47d4-87c1-0ffdd275fd87`; the `Content-Length: 0`
 is mandatory in the membership PUT — without it, 411):

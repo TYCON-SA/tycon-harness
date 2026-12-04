@@ -689,10 +689,10 @@ Lista numerada de lo que hay que implementar, con las diferencias clave vs el si
 ### Que hay que hacer (la delta)
 
 1. Crear X que hace Y (en Alfa esto es Z)
-2. Adaptar W cambiando A por B (Alfa usa A, Beta usa B)
+2. Adaptar W cambiando A por B (Alfa usa A, Acme usa B)
 
 **Diferencias clave vs [fuente]:**
-- Fuente: [como era]. Beta: [como sera].
+- Fuente: [como era]. Acme: [como sera].
 ```
 
 #### 9.4 Implementacion concreta (opcional, para stories complejas)

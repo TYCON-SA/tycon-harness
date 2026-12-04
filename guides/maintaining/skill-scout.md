@@ -2,7 +2,7 @@
 
 En inglés: [skill-scout.en.md](skill-scout.en.md).
 
-Skill TYCON que se auto-dispara cuando vas a **crear una skill, agent, guide o hook nuevo**. Busca en el catálogo local primero, ranquea matches, y te muestra 3 caminos: usar / extender / crear.
+Skill del arnés que se auto-dispara cuando vas a **crear una skill, agent, guide o hook nuevo**. Busca en el catálogo local primero, ranquea matches, y te muestra 3 caminos: usar / extender / crear.
 
 Por qué: las capas duplicadas son "tejido cicatrizal". Skill nueva que duplica algo existing → dos artifacts a medio mantener → conocimiento disperso. Adaptado de [ECC skill-scout](https://github.com/affaan-m/ECC/blob/main/skills/skill-scout/SKILL.md), pero con scope LOCAL solamente (sin búsqueda GitHub/web — el dolor del equipo es duplicar lo de adentro, no ignorar lo de afuera).
 
@@ -27,14 +27,14 @@ Si querés invocarlo a propósito (ej: estás dudando si crear algo nuevo):
 /tycon-skill-scout intent="agregar un advisor que detecte X"
 ```
 
-O simplemente preguntá: "¿hay una skill TYCON que haga X?"
+O simplemente preguntá: "¿hay una skill del arnés que haga X?"
 
 ## Qué busca
 
 4 lugares, en orden:
 
-1. **Skills**: `~/.claude/agent-skills/skills/*/SKILL.md` — todas las skills instaladas (BMAD + TYCON + community).
-2. **Agents**: `~/.claude/agents/*.md` — los 26 advisors TYCON.
+1. **Skills**: `~/.claude/agent-skills/skills/*/SKILL.md` — todas las skills instaladas (BMAD + las del arnés + community).
+2. **Agents**: `~/.claude/agents/*.md` — los revisores del arnés.
 3. **Guides**: `~/.claude/tycon-harness/guides/*.md` — las guías del equipo.
 4. **Hooks + scripts**: `~/.claude/tycon-harness/scripts/**` — los hooks y scripts auxiliares.
 
@@ -56,7 +56,7 @@ Sin skill-scout: el agente propone crear `migration-immutability-checker`. Una h
 
 Con skill-scout: detecta el Hook 1 + reglas `MIGRATION-C1..C5`, recomienda **(A) USAR** lo que ya hay.
 
-**Caso 2** — "agregar un advisor que detecte uso de SafeQueryBuilder sin parametrizar"
+**Caso 2** — "agregar un advisor que detecte uso del constructor de consultas del proyecto sin parametrizar"
 
 Sin skill-scout: el agente crea `safe-query-builder-checker` nuevo. Termina conviviendo en paralelo con `tycon-plugin-dotnet-conventions` que ya tiene reglas `DOTNET-C2`.
 

@@ -1,4 +1,4 @@
-# Git Commit Conventions — Guía TYCON
+# Git Commit Conventions — guía del arnés
 
 En inglés: [git-commit-conventions.en.md](git-commit-conventions.en.md).
 

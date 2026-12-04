@@ -1,4 +1,4 @@
-# Git Commit Conventions — TYCON guide
+# Git Commit Conventions — harness guide
 
 In Spanish: [git-commit-conventions.md](git-commit-conventions.md).
 

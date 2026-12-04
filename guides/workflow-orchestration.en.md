@@ -1,4 +1,4 @@
-# Workflow Orchestration — TYCON Guide
+# Workflow Orchestration — Harness Guide
 
 In Spanish: [workflow-orchestration.md](workflow-orchestration.md).
 

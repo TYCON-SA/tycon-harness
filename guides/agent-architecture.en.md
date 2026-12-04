@@ -95,7 +95,8 @@ against Mary+GOLD:
 A stack's conventions —how a safe query is built, how folders are structured, where the user comes from, how tests are
 named— do not live in the pipeline's code: they live in that stack's **pack**, which brings its reviewers (for example,
 one for .NET, one for React and one for Next.js) and the guides they read at runtime from
-`~/.claude/tycon-harness/packs/<pack>/guides/`. They enter the set through their manifest. See «Reviewer packs».
+`~/.claude/tycon-harness/packs/<pack>/guides/`. They enter the set through their manifest. See «Reviewer packs». When the pack is active, its conventions reviewer
+runs with the others in step 5; in the examples below it is `tycon-plugin-dotnet-conventions`.
 
 ### 3. `tycon-plugin-tests-coverage` (during/post, WARNING)
 

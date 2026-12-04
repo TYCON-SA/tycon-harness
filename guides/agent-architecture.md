@@ -1,4 +1,4 @@
-# Arquitectura de Agentes TYCON — Advisors + BMAD
+# Arquitectura de agentes — Advisors + BMAD
 
 En inglés: [agent-architecture.en.md](agent-architecture.en.md).
 
@@ -91,7 +91,8 @@ Qué autoridad tiene su output:
 Las convenciones de un stack —cómo se arma una consulta segura, cómo se estructuran las carpetas, de dónde sale el
 usuario, cómo se nombran las pruebas— no viven en el código del pipeline: viven en el **paquete** de ese stack, que
 trae sus revisores (por ejemplo, uno para .NET, otro para React y otro para Next.js) y las guías que leen en runtime
-desde `~/.claude/tycon-harness/packs/<paquete>/guides/`. Entran al set por su manifiesto. Ver «Paquetes de revisores».
+desde `~/.claude/tycon-harness/packs/<paquete>/guides/`. Entran al set por su manifiesto. Ver «Paquetes de revisores». Cuando el paquete está activo, su revisor de
+convenciones corre con los otros del paso 5; en los ejemplos de abajo es `tycon-plugin-dotnet-conventions`.
 
 ### 3. `tycon-plugin-tests-coverage` (during/post, WARNING)
 
