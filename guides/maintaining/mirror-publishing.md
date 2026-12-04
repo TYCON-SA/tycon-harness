@@ -305,7 +305,7 @@ en la prueba. Cada una que se podría hacer portable queda para una story aparte
 | Por qué no viaja | Qué |
 |---|---|
 | Su código o sus datos quedan afuera | `open-pr-per-finding`, `nightly-publishes-report`, `suites-report`, `pr-verdict`, `nightly-dashboard` |
-| Usa lo privado de la publicación | `export-real.test.sh` (la tabla y la lista de denegación no viajan) |
+| Usa lo privado de la publicación | `export-real.test.sh`, borrado el 2026-10-13 (ver «La prueba de verdad») |
 | Espera a otra story (`pendientes` del `--json`) | de bizuit, sus traducciones a Codex, sus casos del banco y sus secciones del catálogo |
 
 Dos pruebas declaran la llave de su integración en vez de contar con que el perfil del equipo la prende:
@@ -552,8 +552,8 @@ dicen con quién y sobre qué trabaja el equipo. Cada aparición cae en una de t
   formularios son código de la plataforma que un plugin ve en su traza: quedan.
 
 Vale también para los archivos de la instalación (un comentario del instalador, el rótulo de un hook). La regla es la de
-siempre: con la tabla real, el núcleo sale sin ningún reemplazo, y eso lo mide `export-real.test.sh`; una mención
-«cubierta por el par» la pone en rojo.
+siempre: con la tabla real, el núcleo sale sin ningún reemplazo. Lo medía `export-real.test.sh` hasta el 2026-10-13 (ver
+«La prueba de verdad»); hoy lo cuida el freno de nombres, que no deja entrar una mención «cubierta por el par».
 
 ### Los ejemplos con código real
 
@@ -571,7 +571,7 @@ delatan a quien tenga el código. Se inventan todos, con cuatro reglas:
   equipo»).
 - **Se reescribe la fuente; la lista queda de red.** Cada identificador real es un término de la lista de denegación
   —de caja exacta, y vale también pegado a otra palabra— con su par en la tabla. El freno de nombres no deja entrar uno
-  en un commit, y `export-real.test.sh` los busca en la copia con `scripts/publishing/code-identifiers.js`:
+  en un commit, y hasta el 2026-10-13 `export-real.test.sh` los buscaba en la copia con `scripts/publishing/code-identifiers.js`:
   cada nombre aplanado —sin guiones, puntos ni guiones bajos, y sin caja—, en el contenido y en los nombres de archivos
   y carpetas, así que la misma cosa escrita con otra grafía también es un rojo. Coincide sólo entre bordes de palabra
   (`abrirAlgoModal` sí, una palabra más larga que lo contiene no), y un identificador que pegado y en minúscula es una
@@ -707,7 +707,7 @@ modo público (`TYCON_CLEAN_MACHINE=1` y `TYCON_CLEAN_MACHINE_SOURCE=<raíz>`: p
   `<i>` de las portables, repartidas por peso con `scripts/ci/suites-shard.js` (juego `pr`). `checks`, `controls-bench`
   y las `<n>` partes de las suites juntas son la corrida entera; una parte sola no es el veredicto, y el resumen lo dice.
   La CI de GitHub corre así: una matriz Node × parte, con cinco partes de las suites, y el job `public-ci` junta todas.
-- El sexto paso no corre `export-real.test.sh`: es la suite que corre este guion, y adentro de él sería infinita.
+- El sexto paso no corría `export-real.test.sh`, que corría este guion (adentro sería infinito); la suite se borró el 2026-10-13.
 - **El repo lo decide `--root`, no el entorno de quien llama.** El guion saca al arrancar las variables que git le pasa a
   lo que lanza un hook (`GIT_DIR`, `GIT_INDEX_FILE`, `GIT_WORK_TREE`, `GIT_COMMON_DIR`…): con ellas puestas listaría los
   archivos de otro repo, y una suite que arma repos de prueba commitearía en la rama de quien llama. Un `--root` vacío
@@ -757,8 +757,8 @@ primera línea que no coincide: su número, lo que hay y lo que se esperaba.
 Red: `scripts/tests/public-ci.test.sh` (portable; corre también adentro de la copia) —el guion sobre un repo de mentira
 con un guion mínimo por paso, y el `ci.yml` real más copias alteradas: una por regla y una por cada una de esas
 clases—. La suite corre entera con `GIT_DIR` y compañía apuntando a un repo de afuera, que al final tiene que estar
-idéntico. El guion real sobre el repo entero lo corre `export-real.test.sh`, en la copia y en el interno, y compara los dos
-veredictos: en el gate del commit de quien toca la publicación; en el nocturno está apagado hasta el corte (no entraba).
+idéntico. El guion real sobre el repo entero lo corre hoy la CI pública misma, en cada pedido. Hasta el 2026-10-13 lo corría
+también `export-real.test.sh`, en la copia y en el interno, y comparaba los dos veredictos.
 
 Con `--clean-machine` el guion corre además `scripts/tests/clean-machine.test.sh` en su modo público (ver «La máquina
 limpia»). Si ese archivo falta, el paso es rojo «no pude correr», como cualquier archivo que falta: no hay un
@@ -803,6 +803,14 @@ contenido, no decidir si se cargan. El mecanismo acepta cualquier integración: 
 depender de una, se marca en su primera línea y nada más. Red: `scripts/tests/integrations-off.test.sh` (T32).
 
 ## La prueba de verdad: `export-real.test.sh`
+
+> **Ya no existe.** `export-real.test.sh` se borró el 2026-10-13, junto con `harness-layer-real`,
+> `third-party-real` y `public-papers`: armaban la copia pública desde el repo privado, que ya no la arma, y salían
+> NO MEDIDO cada noche. Lo que medían se mide hoy sobre lo que se publica: los papeles con `repo-papers.test.js`, lo
+> ajeno con `third-party-attribution.test.js`, la instalación en una casa vacía con `clean-machine.test.sh`, el
+> veredicto de las suites con la CI pública (`scripts/ci/public-ci.sh`) y los nombres en castellano con el termómetro
+> (`spanish-names.js --count --json`). Los dos techos de nombres (`names-ceiling.json` y `spanish-names-ceiling.json`)
+> los cuida el freno de cada commit: ninguna suite compara sola el conteo con el techo. Lo de abajo queda como historia.
 
 `export.test.js` prueba el mecanismo con repos de mentira; esta prueba lo corre sobre los repos reales y mide lo que sólo se
 ve ahí. Exporta `nucleo` y `bizuit` y verifica, en una carpeta de base fija (`/tmp/tycon-exportador.XXXXXX`, nunca el
@@ -903,7 +911,7 @@ propia historia (el padre, con la forma del otro repo, del merge de la unión).
 (`--range <base>...HEAD`). Sin rango —una corrida que no es de PR, sobre `main`— avisa «no medido» y no suma a las
 fallas.
 
-**El termómetro**: `export-real.test.sh` exporta las dos copias con la tabla **vacía** y compara, por
+**El termómetro** (hasta el 2026-10-13; ver «La prueba de verdad»): `export-real.test.sh` exportaba las dos copias con la tabla **vacía** y compara, por
 paquete, los nombres que ve el detector (contenido y rutas) más los pegados contra
 `scripts/publishing/names-ceiling.json`. Por encima es rojo, con las dos cifras y los cinco archivos con más; igual,
 verde; por debajo, verde con «bajó a N: bajá el techo». El techo sólo baja —cada tanda de limpieza lo baja a lo que
@@ -915,7 +923,7 @@ política de rama que encole ese pipeline (hoy un PR no lo encola). Todo eso ya 
 commit siguiente y no vuelve a frenar: el termómetro lo pone en rojo esa noche.
 
 **Con el núcleo limpio**: el techo está en 0 en los dos paquetes y exportar con la
-tabla real no reemplaza nada —todos los pares quedan en `paresSinUso`, y `export-real.test.sh` lo exige (T46)—. Los
+tabla real no reemplaza nada —todos los pares quedan en `paresSinUso`, y lo exigía `export-real.test.sh` (T46) hasta el 2026-10-13—. Los
 dos archivos privados quedan, no se borran ni se vacían, y cada uno cumple otro papel: **la lista (`denylist.json`) es
 el control** —con ella miran el freno, el termómetro y el detector—; **la tabla (`replacements.json`) es la red** —tapa al
 exportar lo que se escapó—. Un reemplazo al exportar es un nombre que pasó el freno, y el termómetro ya lo puso en rojo:
@@ -953,7 +961,7 @@ hoy; y eso se mide por contenido, no por nombre.
   `--autostash` de la línea de arranque dejó el índice en conflicto—, saca del índice sólo esas rutas: el archivo del dev
   queda en el disco (y se nombra como modificado), el stash también. Otro conflicto lo nombra y no lo toca.
 - **La prueba contra los orígenes**: `scripts/tests/third-party-origin.test.sh`, nocturna y con red: cada entrada tiene
-  que dar su árbol en su origen; sin red sale NO MEDIDO, nunca verde. `third-party-real.test.sh` compara el manifiesto
+  que dar su árbol en su origen; sin red sale NO MEDIDO, nunca verde. `third-party-real.test.sh` comparaba el manifiesto (hasta el 2026-10-13)
   con el agent-skills real; `pipeline.js tooling-expected` avisa si falta una skill que el pipeline invoca.
 - **El detector** suma el patrón `foreign-license`: una línea con el aviso de copyright y la reserva de todos los
   derechos juntos, o el frontmatter de una skill propietaria, es hallazgo; la frase citada en prosa no.
@@ -963,9 +971,9 @@ skill team-wide»). **Moverla de versión**: otro `commit` y otro `tree` en su e
 nada se actualiza solo. Hoy agent-skills
 versiona sólo lo propio y lo derivado, cada destino de lo ajeno está en su `.gitignore`, y `.agents/`, `.claude/` y
 `skills-lock.json` no se versionan. La equivalencia, carpeta por carpeta y con la tabla de diferencias
-declaradas, la mide `third-party-real.test.sh` (T24, y T25
+declaradas, la medía `third-party-real.test.sh` hasta el 2026-10-13 (T24, y T25
 con la línea de arranque real). La copia pública no tiene la historia de agent-skills: su paso baja de los orígenes
-(`export-real.test.sh` lo corre sin red y exige el «no pude preguntar»).
+(lo medía `export-real.test.sh`, sin red, hasta el 2026-10-13).
 
 ## Lo que la publicación recibe
 
