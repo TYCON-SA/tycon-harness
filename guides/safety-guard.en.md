@@ -370,12 +370,12 @@ deleting the marker. The pipeline's hooks stop that, with any tool:
   session or another one, stops with «BORRADO DEL ESTADO DEL PIPELINE» ("deletion of the pipeline state"). Instead:
   `marker.js clear` or `marker.js
   clear-session <sesión>`. It has no signature to skip it. The other files in the
-  state folder work as always. **Brake accepted out of doubt:** `gh pr close 7 --delete-branch; gh pr view 7 --json state`
-  stops with «BORRADO DEL ESTADO DEL PIPELINE» when the state folder is called `state` (`~/.tycon/state`).
-  `--delete-branch` deletes a git branch, but that word is the only thing that makes the brake look at the command for
-  ways of deleting the list does not know (`zip -m`, `rsync
-  --remove-source-files`, `tar --remove-files`), and removing
-  it lets them delete the marker. The way out: closing the pull request and reading its state in two commands. These do
+  state folder work as always. When the state folder is called `state` (`~/.tycon/state`), a text names it only with
+  its parent folder (`.tycon/state`): `gh pr close 7 --delete-branch; gh pr view 7 --json state`, `git grep -e
+  "preserve.*state"` or a lab's `state` folder do not name it (they stopped until 4/12; T-411). `--delete-branch` still
+  makes the brake look at the command for ways of deleting the list does not know (`zip -m`, `rsync
+  --remove-source-files`, `tar --remove-files`): with the state path, they stop. Replacing a text in python
+  (`s.replace(old, new)`) does not open the reading either; `os.replace(…)`, which moves, does. These do
   not open that reading: the short Windows aliases (`del`, `erase`, `rd`, `ren`, `mi`, `ri`) outside where a command
   starts («la deuda del cliente» in a text), a `find -exec` with a program that only reads (`wc`, `cat`, `grep`,
   `ls`…), and a `git checkout`, `restore` or `rm`, which state their paths: if it is the only thing that deletes, it

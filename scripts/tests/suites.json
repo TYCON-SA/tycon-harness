@@ -1029,6 +1029,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/guard-false-positives.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/pre-commit-hook.test.js",
       "requiere": []
     },

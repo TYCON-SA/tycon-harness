@@ -617,9 +617,16 @@ const COMENTARIO = '"Cerrado: lo reemplaza el pedido nuevo."';
 test('8.113 T5 BorrarRama_AceptadoPorDuda_Frena', () => {
   const h = nuevaHomeDeEstado();
   const E = h.estado;
+  // T-411 (4/12): `--json state` ya no nombra la carpeta del estado (con el nombre común `state`, el freno exige
+  // `.tycon/state`). El caso real y su forma corta dejan de frenar por duda; lo que nombra la ruta del estado sigue
   for (const c of [
     `for n in 443 444 445 446; do gh pr close $n --delete-branch --comment ${COMENTARIO}; done; for n in 443 444 445 446; do gh pr view $n --json state --jq '.state'; done`,
     'gh pr merge 5 --delete-branch --json state',
+  ]) {
+    const r = consola(h, c);
+    assert.strictEqual(r.status, 0, `${c}: ${r.stderr}`);
+  }
+  for (const c of [
     `gh pr merge 5 --delete-branch && rsync -a --remove-source-files ${E}/active /tmp/x`,
     `gh pr close 1 --delete-branch && zip -qrm /tmp/a.zip ${E}/active.json ${E}/active`,
     `gh pr close 1 --delete-branch; tar -cf /tmp/a.tar --remove-files ${E}/active`,
@@ -653,18 +660,26 @@ test('8.113 T6 BorrarRama_Variantes_SiguenComoHoy', () => {
     `rsync --delete-after x/ ${E}/`,
     `git push origin --delete-branch ${E}`,
     `gh pr close 1 --delete-branch; rm -rf ${E}`,
-    'gh pr close 1 --delete-branch=true --json state',
-    'gh pr close 1 -delete-branch --json state',
-    'gh pr close 1 --delete-branchX --json state',
-    '/usr/bin/gh pr close 1 --delete-branch --json state',
-    'PATH=/tmp/x:$PATH gh pr close 1 --delete-branch --json state',
-    'echo 1 | xargs gh pr close --delete-branch --json state',
-    'gh pr close 1 --delete-branch --comment "move it" --json state',
     `bash -c 'gh pr close 1 --delete-branch' && ls ${E}`,
+    // las mismas variantes, ahora con la ruta del estado en vez de `--json state`
+    `gh pr close 1 --delete-branch=true && ls ${E}`,
+    `/usr/bin/gh pr close 1 --delete-branch && ls ${E}`,
+    `echo 1 | xargs gh pr close --delete-branch ${E}`,
   ]) {
     const r = consola(h, c);
     assert.strictEqual(r.status, 2, `${c}: ${r.stderr}`);
     assert.match(r.stderr, BORRADO, c);
+  }
+  // T-411 (4/12): sin la ruta del estado, `--json state` solo no es nombrarla: estas variantes dejan de frenar
+  for (const c of [
+    'gh pr close 1 --delete-branch=true --json state',
+    'gh pr close 1 -delete-branch --json state',
+    '/usr/bin/gh pr close 1 --delete-branch --json state',
+    'echo 1 | xargs gh pr close --delete-branch --json state',
+    'gh pr close 1 --delete-branch --comment "move it" --json state',
+  ]) {
+    const r = consola(h, c);
+    assert.strictEqual(r.status, 0, `${c}: ${r.stderr}`);
   }
 });
 

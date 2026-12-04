@@ -557,8 +557,9 @@ function zonaTocada(cmd, cwd, stateDir, { carpeta, nombres, pieza, enTexto = nul
     const desde = base ? resolveTarget(expandirRuta(cmd, base).valor, cwd, process.platform, { homeVariable: true }) : cwd;
     return resolveTarget(expandirRuta(cmd, raw).valor, desde, process.platform, { homeVariable: true });
   };
-  // el nombre de la carpeta del estado en un texto, seguido de nada o de algo que alcanza a un marcador
-  const nombre = path.basename(stateDir);
+  // el nombre de la carpeta del estado en un texto, seguido de nada o de algo que alcanza a un marcador. `state` (el de
+  // ~/.tycon/state) es una palabra común: va con su carpeta de arriba (T-411: `preserve.*state` en un grep frenaba)
+  const nombre = path.basename(stateDir) === 'state' ? `${path.basename(path.dirname(stateDir))}/state` : path.basename(stateDir);
   const nombraPorTexto = (t) => {
     for (let i = t.indexOf(nombre); i >= 0; i = t.indexOf(nombre, i + 1)) {
       if (/[\w.-]/.test(t[i - 1] || '')) continue;
@@ -716,7 +717,8 @@ function palabrasDelSed(texto) {
  * conoce. Con esa forma, lo que el editor escribe es sólo lo que nombra.
  */
 function sedsLiterales(cmd) {
-  if (FOR_IN.test(String(cmd || ''))) return null;
+  // un `for` cambia lo que edita sólo por una variable: si ningún editor tiene un `$`, no lo toca (T-412)
+  if (FOR_IN.test(String(cmd || '')) && tramos(cmd).some((t) => /\$/.test(t) && editaEnSitio(t))) return null;
   const opcionI = (w) => /^-[A-Za-z0-9]*i/.test(w) || /^--in-place\b/.test(w);
   const bsd = process.platform === 'darwin';
   const out = [];
