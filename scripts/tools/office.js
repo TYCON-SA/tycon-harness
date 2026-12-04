@@ -2245,16 +2245,12 @@ function tokensTxt(n) {
   return `${said} millones`;
 }
 
-// El modelo con su nombre corto: `claude-opus-5-5` es «Opus 5.5», y el sufijo entre corchetes va en palabras
-// (`[1m]`, «(1M)»). Uno que no se conoce va tal como viene; sin modelo, «sin dato».
+// El modelo con su nombre corto, el mismo de Ejecuciones (lib/model-nickname.js): `claude-opus-5-5` es «Opus 5.5», y el
+// sufijo entre corchetes va en palabras (`[1m]`, «(1M)»). Uno que no se conoce va tal como viene; sin modelo, «sin dato».
 const NO_DATA = 'sin dato';
 function modelWords(id) {
   if (typeof id !== 'string' || !id) return NO_DATA;
-  const suffix = /\[([^\]]*)\]$/.exec(id);
-  const bare = id.replace(/\[[^\]]*\]$/, '');
-  const m = /^claude-(opus|sonnet|haiku|fable)-(\d+)-(\d+)$/.exec(bare);
-  const name = m ? `${m[1][0].toUpperCase()}${m[1].slice(1)} ${m[2]}.${m[3]}` : bare;
-  return suffix ? `${name} (${suffix[1].toUpperCase()})` : name;
+  return require('../lib/model-nickname.js').modelNickname(id);
 }
 // El esfuerzo con la palabra del selector de /model; uno que no se conoce va tal como viene.
 const EFFORT_WORDS = { low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Extra high', max: 'Max' };
@@ -2263,7 +2259,8 @@ const effortWords = (e) => (typeof e === 'string' && e ? EFFORT_WORDS[e] || e : 
 // Lo que dice la tarjeta de los tokens de una sesión. Su modelo y su esfuerzo van en campos que no se enumeran: no salen
 // en `tokens` (ni al sitio por ahí); la foto los pasa a cada sesión, que es lo que la página lee.
 function tokensCard(t) {
-  const how = { modelo: { value: modelWords(t && t.modelo) }, esfuerzo: { value: effortWords(t && t.esfuerzo) } };
+  // el nombre completo va aparte: la página lo pone al pasar el mouse sobre el corto
+  const how = { modelo: { value: modelWords(t && t.modelo) }, modeloCompleto: { value: (t && typeof t.modelo === 'string' && t.modelo) || null }, esfuerzo: { value: effortWords(t && t.esfuerzo) } };
   if (!t || t.noMedido) return Object.defineProperties({ noMedido: true }, how);
   const contexto = t.limite ? `${tokensTxt(t.contexto)} de ${tokensTxt(t.limite)} · ${Math.round((t.contexto / t.limite) * 100)} %` : `${tokensTxt(t.contexto)} · porcentaje no medido`;
   return Object.defineProperties({ contexto, consumidos: `Read ${tokensTxt(t.lectura)} · Write ${tokensTxt(t.escritura)} · Cache Read ${tokensTxt(t.cache)}`, agentes: t.agentes }, how);
@@ -2802,7 +2799,7 @@ async function collect(opts = {}) {
   // empezaría de cero cada vez
   if ((opts.envelopes || opts.tokens) && !opts.noTranscripts) data.tokens = readTokens(wip, states, remembered.tokens, { home, nowMs, projectsDir: opts.projectsDir, codexHome: opts.codexHome, cxNames });
   // el modelo y el esfuerzo de cada sesión, de su última respuesta: van con la persona, a su etiqueta y a sus tarjetas
-  if (data.tokens) for (const a of data.agents) { const t = data.tokens[a.nombre]; if (t) { a.modelo = t.modelo; a.esfuerzo = t.esfuerzo; } }
+  if (data.tokens) for (const a of data.agents) { const t = data.tokens[a.nombre]; if (t) { a.modelo = t.modelo; a.modeloCompleto = t.modeloCompleto; a.esfuerzo = t.esfuerzo; } }
   // lo del tablero que no es una fila: su resumen, lo que dice que le toca al dueño y cuándo se escribió
   const savedTopics = topics.readTopics(sdir);
   if (savedTopics.problem) problems.push(savedTopics.problem);

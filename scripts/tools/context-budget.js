@@ -17,7 +17,7 @@
  *   node ~/.tycon/harness/scripts/tools/context-budget.js --json   # output JSON
  *   node ~/.tycon/harness/scripts/tools/context-budget.js --measured [--days N]   # el piso real de los lanzamientos
  *
- * Inspirado en ECC skills/context-budget/SKILL.md, adaptado al stack TYCON.
+ * Inspirado en ECC skills/context-budget/SKILL.md, adaptado al arnés.
  */
 
 'use strict';
@@ -77,7 +77,7 @@ function serversSinAutorizar() {
     return new Set(Object.keys(cache).filter((k) => k.startsWith('claude.ai ')).map((k) => k.slice('claude.ai '.length)));
   } catch { return new Set(); }
 }
-// «claude_ai_Docu_de_MS» ↔ «Docu de MS»
+// «claude_ai_Google_Drive» ↔ «Google Drive»
 const nombreDeConector = (name) => String(name).replace(/^claude_ai_/, '').replace(/_/g, ' ');
 
 // Conocidos MCP tool counts (observados en sesiones reales). Si el server
@@ -93,7 +93,6 @@ const MCP_KNOWN_TOOL_COUNTS = {
   'telegram': 4,
   'plugin_telegram': 4,
   'plugin_telegram_telegram': 4,
-  'claude_ai_Docu_de_MS': 3,
   'claude_ai_Gamma': 8,
   'claude_ai_Gmail': 13,
   'claude_ai_Google_Calendar': 8,
@@ -102,12 +101,30 @@ const MCP_KNOWN_TOOL_COUNTS = {
 };
 const DEFAULT_MCP_TOOL_COUNT = 8;
 
-// Categorización: qué consideramos "core TYCON" vs "domain irrelevant".
-const TYCON_CORE_MCPS = new Set([
+// Categorización: qué servidores son del día a día y cuáles se pueden desconectar. Los del arnés (memoria, índice de
+// código, avisos, y los que declaran sus integraciones) son siempre del día a día; lo demás lo dice la organización en su
+// perfil (`context_budget.core_mcp` y `context_budget.irrelevant_mcp`). El núcleo no supone las preferencias de ninguna:
+// sin valor, un servidor que no es del arnés queda neutral.
+// Una configuración que no se pudo leer no se muestra, callada, como «sin preferencias»: se avisa una vez por proceso y el
+// reporte lo dice (PERFIL_NO_LEIDO).
+let PERFIL_NO_LEIDO = null;
+function listaDelPerfil(clave) {
+  let r;
+  try {
+    const C = require(path.join(__dirname, '..', 'lib', 'tycon-config.js'));
+    r = C.leerParaHook();
+    if (r.ok) { const v = C.valor(r.config, clave); return Array.isArray(v) ? v : []; }
+  } catch (e) { r = { aviso: String((e && e.message) || e) }; }
+  if (!PERFIL_NO_LEIDO) {
+    PERFIL_NO_LEIDO = (r && r.aviso) || 'la configuración del arnés no se pudo leer';
+    process.stderr.write(`[context-budget] preferencias del perfil no leídas: ${PERFIL_NO_LEIDO}\n`);
+  }
+  return [];
+}
+const CORE_MCPS = new Set([
   'engram', 'plugin_engram', 'plugin_engram_engram',
   'codegraph', 'codegraph-frontend', 'codegraph-backend',
   'telegram', 'plugin_telegram', 'plugin_telegram_telegram',
-  'claude_ai_Docu_de_MS', // .NET docs útil
   // los servidores que declaran las integraciones del arnés (`mcp` de su manifiesto)
   ...(() => {
     try {
@@ -115,38 +132,20 @@ const TYCON_CORE_MCPS = new Set([
       return INT.listManifests({ dir: path.join(__dirname, '..', '..', 'integrations') }).manifests.filter((m) => m.mcp).map((m) => m.mcp.server);
     } catch (_) { return []; }
   })(),
+  ...listaDelPerfil('context_budget.core_mcp'),
 ]);
-const TYCON_IRRELEVANT_MCPS = new Set([
-  'claude_ai_Wix', 'claude_ai_Gamma', 'claude_ai_Gmail',
-  'claude_ai_Google_Calendar', 'claude_ai_Google_Drive',
-]);
+// Los conectores de claude.ai que la cuenta del equipo tiene: no se leen del disco, así que son los `claude_ai_*` que
+// nombra el perfil (del día a día o prescindibles). Sin perfil, ninguno: el núcleo no supone los de una cuenta.
+function conectoresInferidos() {
+  return [...new Set([...listaDelPerfil('context_budget.core_mcp'), ...listaDelPerfil('context_budget.irrelevant_mcp')])].filter((n) => n.startsWith('claude_ai_'));
+}
+const IRRELEVANT_MCPS = new Set(listaDelPerfil('context_budget.irrelevant_mcp').filter((n) => !CORE_MCPS.has(n)));
 
-// Prefijos de skills no relacionadas al stack TYCON (.NET, Next.js, React, BMAD).
-// Estos NO bloqueamos — solo flageamos como "considerar deshabilitar".
+// Prefijos de skills que la organización no usa: el reporte NO las bloquea, sólo las marca como «considerar
+// deshabilitar». Las dice el perfil (`context_budget.irrelevant_skills`), porque dependen del stack de cada equipo: el
+// núcleo no supone ninguno, y sin valor no marca ninguna.
 const SKILL_DOMAIN_PATTERNS = {
-  irrelevant: [
-    'algorithmic-art', 'manim', 'blender', 'kotlin-coroutines',
-    'compose-multiplatform', 'gan-style', 'foundation-models-on-device',
-    'swift-actor', 'swift-concurrency', 'swift-protocol', 'swiftui',
-    'harmonyos', 'dart-flutter', 'flutter-', 'remotion-', 'videodb',
-    'fal-ai-media', 'nutrient-document', 'visa-doc',
-    'scientific-', 'healthcare-', 'cisco-', 'network-', 'homelab-',
-    'energy-procurement', 'carrier-relationship', 'customs-trade',
-    'inventory-demand', 'production-scheduling', 'quality-nonconformance',
-    'returns-reverse', 'logistics-exception',
-    'kotlin-exposed', 'kotlin-ktor', 'kotlin-testing', 'kotlin-patterns',
-    'perl-', 'fsharp-',
-    'spring-boot', 'springboot-', 'quarkus-',
-    'tinystruct', 'jpa-patterns',
-    'laravel-',
-    'django-',
-    'rust-patterns', 'rust-testing',
-    'golang-patterns', 'golang-testing',
-    'angular-developer', 'nuxt4-', 'nestjs-', 'vite-patterns',
-    'redis-patterns', 'prisma-patterns', 'mysql-patterns',
-    'fastapi-patterns', 'pytorch-patterns',
-    'java-coding', 'cpp-', 'csharp-testing',
-  ],
+  irrelevant: listaDelPerfil('context_budget.irrelevant_skills'),
 };
 
 // ============================================================
@@ -323,14 +322,9 @@ function inventoryMCPs({ diferidos = false } = {}) {
     } catch {}
   }
 
-  // Heurística: MCPs vistos en system reminders pero NO en settings (cargados
-  // via plugins externos como claude_ai_*). Estos son los Anthropic Connectors.
-  // No los podemos leer del filesystem — los marcamos como "inferred".
-  const inferredMCPs = [
-    'claude_ai_Docu_de_MS', 'claude_ai_Gamma', 'claude_ai_Gmail',
-    'claude_ai_Google_Calendar', 'claude_ai_Google_Drive', 'claude_ai_Wix',
-  ];
-  for (const name of inferredMCPs) {
+  // Heurística: los conectores de claude.ai (claude_ai_*) no viven en settings.json y no se pueden leer del disco. Se
+  // suman los que la organización nombra en su perfil (context_budget), marcados como "inferred".
+  for (const name of conectoresInferidos()) {
     if (!sources.find(s => s.name === name)) {
       sources.push({ name, source: 'inferred-anthropic-connector', config: null });
     }
@@ -349,8 +343,8 @@ function inventoryMCPs({ diferidos = false } = {}) {
         toolCount,
         tokens,
         sinAutorizar: noAutorizado,
-        isCore: TYCON_CORE_MCPS.has(s.name),
-        isIrrelevant: TYCON_IRRELEVANT_MCPS.has(s.name),
+        isCore: CORE_MCPS.has(s.name),
+        isIrrelevant: IRRELEVANT_MCPS.has(s.name),
         hardcoded: MCP_KNOWN_TOOL_COUNTS[s.name] !== undefined,
       };
     });
@@ -537,7 +531,8 @@ function renderReport({ skills, agents, mcps, claudemd, medido, sesion }) {
   const lines = [];
   lines.push('');
   lines.push('═══════════════════════════════════════════════════════════════');
-  lines.push('   TYCON Context Budget Report');
+  lines.push('   Context Budget Report');
+  if (PERFIL_NO_LEIDO) lines.push(`   ⚠️ preferencias del perfil no leídas: ${PERFIL_NO_LEIDO}`);
   lines.push('═══════════════════════════════════════════════════════════════');
   lines.push('');
   lines.push(`  cwd: ${CWD}`);
@@ -572,7 +567,7 @@ function renderReport({ skills, agents, mcps, claudemd, medido, sesion }) {
       ? '  MCP servers (no medido si están diferidos — sin transcripciones; se cobra el esquema entero, ~500 tok por tool):'
       : '  MCP servers (~500 tok por tool schema; «sin autorizar» = esquemas NO cargados, se cobra un piso):');
   for (const m of mcps.items.sort((a,b) => b.tokens - a.tokens).slice(0, 8)) {
-    const tag = (m.sinAutorizar ? '⏸ sin autorizar (esquemas no cargados) · ' : '') + (m.isCore ? '✓ core' : (m.isIrrelevant ? '✗ irrelevante TYCON' : '— neutral'));
+    const tag = (m.sinAutorizar ? '⏸ sin autorizar (esquemas no cargados) · ' : '') + (m.isCore ? '✓ core' : (m.isIrrelevant ? '✗ prescindible (perfil)' : '— neutral'));
     const inferred = m.source === 'inferred-anthropic-connector' ? ' [Anthropic Connector]' : '';
     lines.push(`    ~${fmt(m.tokens).padStart(6)} tok  ${m.name.padEnd(35)}  ${m.toolCount} tools  ${tag}${inferred}`);
   }
@@ -679,7 +674,7 @@ function recomendaciones({ skills, agents, mcps, claudemd }) {
     const savings = irrelevantMCPs.reduce((a,x) => a + x.tokens, 0);
     recs.push({
       savings,
-      action: `Desconectar ${irrelevantMCPs.length} MCPs irrelevantes para TYCON (${irrelevantMCPs.map(m => m.name.replace(/^claude_ai_/,'')).join(', ')})`,
+      action: `Desconectar ${irrelevantMCPs.length} MCPs que el perfil marca como prescindibles (${irrelevantMCPs.map(m => m.name.replace(/^claude_ai_/,'')).join(', ')})`,
       how: 'Settings → Connectors en Claude.ai, o /mcp disable en Claude Code.',
     });
   }
@@ -771,7 +766,7 @@ function main() {
   } else console.log(renderReport(data));
 }
 
-module.exports = { inventoryClaudeMd, inventorySkills, inventoryAgents, inventoryMCPs, mcpsDiferidos, medirSesionPrincipal, medirPiso, tokensFor, importsDe };
+module.exports = { conectoresInferidos, inventoryClaudeMd, inventorySkills, inventoryAgents, inventoryMCPs, mcpsDiferidos, medirSesionPrincipal, medirPiso, tokensFor, importsDe };
 // 🔴 La guarda es necesaria para que `harness-audit.js` pueda IMPORTAR la cuenta de la cadena en vez
 // de copiarla: sin ella, requerir este archivo imprimiría el reporte entero.
 if (require.main === module) main();

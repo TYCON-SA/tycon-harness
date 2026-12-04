@@ -267,6 +267,18 @@ elif [ -f "$CORE_NEUTRALITY" ] && ! node "$CORE_NEUTRALITY" --repo "$REPO_ROOT";
   exit 1
 fi
 
+# ── La ruta de un paquete de afuera o un producto de los ejemplos en el núcleo ──
+# El núcleo no nombra `packs/<paquete>/` de un paquete que no viaja con él ni los productos inventados de los ejemplos:
+# un commit que sube esas líneas sobre el techo de su archivo, o que las suma a un archivo nuevo, no se crea. Lo que baja
+# sólo avisa. Las reglas y el techo: scripts/ci/core-pack-names.json.
+# Casos: scripts/tests/core-pack-names.test.js
+CORE_PACK_NAMES="${TCG:-$REPO_ROOT}/scripts/ci/core-pack-names.js"
+if [ -n "${_checks_only:-}" ] && ! _checks_wanted scripts/ci/core-pack-names.js; then :
+elif [ -f "$CORE_PACK_NAMES" ] && ! node "$CORE_PACK_NAMES" --repo "$REPO_ROOT"; then
+  echo "⛔ COMMIT RECHAZADO — la ruta de un paquete de afuera o un producto de los ejemplos en el núcleo, o no se pudo mirar (arriba dice dónde)." >&2
+  exit 1
+fi
+
 # ── Las palabras de las guías en castellano ──
 # Las guías dicen cada cosa con una sola palabra (guides/maintaining/vocabulary.md): el control señala las palabras que
 # no se escriben en la prosa de una guía y pasan el techo de su archivo. Informa y no frena el commit. Las reglas:

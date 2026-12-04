@@ -244,8 +244,10 @@ function checkContextEfficiency() {
     mcpTokens += costo(knownMCPTokens[name] ?? 4000);
   }
   // Anthropic Connectors inferidos
-  const inferredConnectors = ['claude_ai_Docu_de_MS', 'claude_ai_Gamma', 'claude_ai_Gmail', 'claude_ai_Google_Calendar', 'claude_ai_Google_Drive', 'claude_ai_Wix'];
-  const connectorTokens = { 'claude_ai_Docu_de_MS': 1500, 'claude_ai_Gamma': 4000, 'claude_ai_Gmail': 6500, 'claude_ai_Google_Calendar': 4000, 'claude_ai_Google_Drive': 4000, 'claude_ai_Wix': 9500 };
+  // los conectores que nombra el perfil, con la misma función que el medidor (sin el medidor al lado, ninguno)
+  let inferredConnectors = [];
+  try { inferredConnectors = require('../tools/context-budget.js').conectoresInferidos(); } catch { /* sin el medidor al lado */ }
+  const connectorTokens = { 'claude_ai_Gamma': 4000, 'claude_ai_Gmail': 6500, 'claude_ai_Google_Calendar': 4000, 'claude_ai_Google_Drive': 4000, 'claude_ai_Wix': 9500 };
   // 🔴 Lo NO autorizado no carga esquemas: cobrarlo
   // entero inflaría la cuenta, puntuaría 0/10 y empujaría a desconectar conectores por un
   // ahorro que no existe. Claude Code deja la lista en `mcp-needs-auth-cache.json` de su carpeta.
@@ -258,7 +260,8 @@ function checkContextEfficiency() {
   const TOKENS_PER_UNLOADED_TOOL = 12;
   for (const c of inferredConnectors) {
     const nombre = c.replace(/^claude_ai_/, '').replace(/_/g, ' ');
-    mcpTokens += sinAutorizar.has(nombre) ? Math.round(connectorTokens[c] / 500) * TOKENS_PER_UNLOADED_TOOL : costo(connectorTokens[c]);
+    const t = connectorTokens[c] ?? 4000;
+    mcpTokens += sinAutorizar.has(nombre) ? Math.round(t / 500) * TOKENS_PER_UNLOADED_TOOL : costo(t);
   }
 
   const totalOverhead = skillsTokens + agentsTokens + mcpTokens;
@@ -477,7 +480,17 @@ function scanEngramRepos(rootOverride) {
 // Directorios que aparecen en la tabla `sessions` de engram con MÁS DE UN project name.
 // Mismo directorio + dos nombres = memoria partida, garantizado. Devuelve null si no se pudo mirar
 // (sin sqlite3, sin DB, query rota) — null significa "no sé", nunca "está limpio".
-const CROSS_CUTTING_PROJECTS = new Set(['tycon', 'tycon-claude-guides', 'agent-skills', 'tycon-global']);
+// Los del arnés (`tycon`, el nombre viejo de su lugar y el de su repo de skills) y el proyecto global de la organización,
+// que dice su perfil (`engram.global_project`): el núcleo no escribe el de ninguna. Sin configuración legible, sólo los del arnés.
+function proyectoGlobalDelPerfil() {
+  try {
+    const C = require('./tycon-config.js');
+    const r = C.leerParaHook();
+    const v = r.ok ? C.valor(r.config, 'engram.global_project') : undefined;
+    return typeof v === 'string' && v.trim() ? v.trim().toLowerCase() : null;
+  } catch (_) { return null; }
+}
+const CROSS_CUTTING_PROJECTS = new Set(['tycon', 'tycon-claude-guides', 'agent-skills', proyectoGlobalDelPerfil()].filter(Boolean));
 
 function engramDirsWithMultipleProjects(dbOverride, scopeOverride) {
   const varias = enCadaRaiz(scopeOverride, (r) => engramDirsWithMultipleProjects(dbOverride, r), (xs) => juntarListas(xs) || 'nulo');

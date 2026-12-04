@@ -1744,10 +1744,12 @@ test('Filtro_ProductosDeReposJson_AgrupanLaLista', async () => {
   fuentes.st.personas = { informados: H.informados(INFORMADOS), repos: [{ producto: 'Cliente A', ruta: 'Alfa/FrontEnd', ado: '' }] };
   await conPestana({ fuentes }, async ({ h, entrar }) => {
     const l = (await h.pedir('/api/corridas', { cookie: await entrar(LEAD) })).json;
-    const alfa = l.corridas.filter((c) => c.producto === 'Alfa/FrontEnd');
+    // la carpeta de la máquina (Alfa) pasa al producto declarado: el repo se nombra «Cliente A/FrontEnd»
+    const alfa = l.corridas.filter((c) => c.producto === 'Cliente A/FrontEnd');
     assert.ok(alfa.length > 0, 'el mundo de prueba trae ejecuciones de Alfa/FrontEnd');
+    assert.ok(!l.corridas.some((c) => c.producto === 'Alfa/FrontEnd'), 'no queda el nombre de la carpeta');
     assert.deepStrictEqual([...new Set(alfa.map((c) => c.grupo))], ['Cliente A']);
-    assert.ok(l.corridas.every((c) => c.producto === 'Alfa/FrontEnd' || c.grupo !== 'Cliente A'), 'sólo su repo cae en el producto');
+    assert.ok(l.corridas.every((c) => c.producto === 'Cliente A/FrontEnd' || c.grupo !== 'Cliente A'), 'sólo su repo cae en el producto');
   });
 });
 
@@ -2616,7 +2618,8 @@ test('A145 Consumo_SinModelos_SinRenglonVacio — sin modelos no hay renglón «
     const conModelos = (por) => c.w.__detalle({ ...det, consumo: { ...det.consumo, por_modelo: por } });
     assert.doesNotMatch(conModelos({}), /<p class="kv">modelos: <\/p>/, 'sin modelos, sin el renglón vacío');
     assert.doesNotMatch(conModelos({}), />modelos: </);
-    assert.match(conModelos({ 'claude-opus-5-5': { respuestas: 3 } }), /modelos: claude-opus-5-5 3/);
+    // el apodo corto, con el nombre completo al pasar el mouse
+    assert.match(conModelos({ 'claude-opus-5-5': { respuestas: 3 } }), /modelos: <span title="claude-opus-5-5">Opus 5\.5<\/span> 3/);
   });
 });
 

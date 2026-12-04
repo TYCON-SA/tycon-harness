@@ -127,7 +127,10 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
   // el turno que ya tiene esta sesión, tomado para otra cosa (su portón): lanzar el pase encima serían dos ejecuciones
   // grandes de una sesión
   if (propios.length) {
+    // A491 (3/12): una sesión tomó el turno con take para su pase de revisores y el freno la paró acá; el cartel dice cómo
+    // salir, porque un pase va con la reserva de la coordinadora y sin take
     const message = `Lanzás ${que}, pero el turno de esta sesión es para ${propios.map((p) => p.texto).join(' y ')}: es para una cosa por vez. Lanzalo cuando termine.`
+      + ` Si lo tomaste con take para este pase, soltalo (heavy-turn.js release --process <el número que usaste en el take>) y lanzalo con la reserva de la coordinadora (reserve --for "<qué>" --to ${sid}), sin take.`
       + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
     return { status: modo === 'block' ? 'freno' : 'aviso', message };
   }
@@ -137,7 +140,7 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
     ...(r ? [`la reserva de la coordinadora para «${r.what}»${r.toSession ? ` de ${r.toSession}` : ''}`] : []),
   ];
   const message = `Lanzás ${que} sin el turno de tarea pesada de esta máquina. ${quien.length ? `Lo tiene: ${quien.join(' · ')}.` : 'Nadie lo tiene, pero la coordinadora no te lo dio.'} `
-    + `Pedile turno a la coordinadora (te lo da con heavy-turn.js grant --to ${sid}, o reserve --for "<qué>" --to ${sid}) y lanzalo cuando te lo dé: varios pases a la vez dejan la máquina sin procesos.`
+    + `Pedile a la coordinadora la reserva para lanzarlo (heavy-turn.js reserve --for "<qué>" --to ${sid}) y, cuando te la dé, lanzalo directo, sin take. Varios pases a la vez dejan la máquina sin procesos.`
     + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
   return { status: modo === 'block' ? 'freno' : 'aviso', message };
 }
