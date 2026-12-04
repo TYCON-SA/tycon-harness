@@ -81,7 +81,7 @@
     "scripts/lib/spanish-words.json": 2,
     "scripts/lib/tycon-config.js": 1,
     "scripts/metrics/states.json": 10,
-    "scripts/nightly/dashboard/runs.js": 4,
+    "scripts/nightly/dashboard/runs.js": 6,
     "scripts/production/guard-libs/lib/repos-root.js": 8,
     "scripts/publishing/allowlist.json": 1,
     "scripts/publishing/detector.js": 1,
