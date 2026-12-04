@@ -260,6 +260,7 @@ const { anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, escri
 const { aprobacionesTocadas, buzonTocado, carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, corridasDeRevisoresTocadas, criticosTocados, fotosTocadas, cwdDelComando, destinosBorrados, lanzadasTocadas, marcadoresTocados, marcasDeTerminalTocadas, relativosDe, resolverCd, revisionDelPlanTocada } = parte(() => require('./lib/bash-gate-commands.js'));
 const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destinosResueltos, ejecucionPerdida, estadoPorOtroPrograma, frenoBorrarYArmados, guionesEnArchivo, heredocBodies, igualAlMainDeSuCopia, renameOrCopyOfExistingStory } = parte(() => require('./lib/bash-gate-scripts.js'));
 const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, historiasPorConsola } = parte(() => require('./lib/bash-gate-records.js'));
+const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-frozen.js'));
 
 // ── hook ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -379,6 +380,14 @@ function handleUnaLectura(event, opts = {}) {
     paso('mirando lo que se escribe en la carpeta de la coordinadora');
     try { coordinadora = coordinadoraPorConsola(event, opts); } catch (e) { logHookError(e); coordinadora = null; }
     if (coordinadora) return coordinadora;
+  }
+  {
+    // una lista de pendientes congelada no se escribe: los pendientes van al tablero (scripts/lib/frozen-lists.js). Si
+    // algo falla, deja pasar y lo anota
+    let congelada = null;
+    paso('mirando si escribe una lista congelada');
+    try { congelada = listasCongeladasPorConsola(event, opts); } catch (e) { logHookError(e); congelada = null; }
+    if (congelada) return congelada;
   }
   // el stash que se llevaría archivos de otra sesión viva, y el drop/pop/clear de lo que guardó otra
   // (lib/stash-guard.js). Una falla del freno queda en hook-errors.log y deja pasar: el caso de «no pude calcular» lo decide él

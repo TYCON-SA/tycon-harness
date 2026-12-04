@@ -3075,6 +3075,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/frozen-lists.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/coordination-notice.test.js",
       "requiere": []
     },
