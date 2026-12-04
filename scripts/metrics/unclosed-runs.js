@@ -187,12 +187,15 @@ function findUnclosed(opts = {}) {
       if (done.has(`${name}${SUFFIX}`)) continue;
       // lo barato primero: el registro y git; los cierres (que pesan) sólo para lo que pasa
       if (repoGates === undefined) repoGates = gatesOf(repo);
-      const mine = repoGates.filter((x) => x.t >= start && x.t <= start + GATES_WINDOW_MS && gateIsStory(x.g, key)).map((x) => x.g);
+      // con el número de historia repetido en el repo la carpeta es `<tema>__<número>`, y el marcador y el registro
+      // anotan el número solo
+      const numero = key.includes('__') ? key.slice(key.lastIndexOf('__') + 2) : null;
+      const mine = repoGates.filter((x) => x.t >= start && x.t <= start + GATES_WINDOW_MS && (gateIsStory(x.g, key) || (numero && gateIsStory(x.g, numero)))).map((x) => x.g);
       if (!mine.length) {
         if (tracked === undefined) tracked = trackedRuns(repo, problems);
         if (!tracked || tracked.has(name)) continue;
       }
-      if (live.some((x) => String(x.storyId) === key && sameRepo(realOr(x.repoPath), realOr(repo), platform))) continue;
+      if (live.some((x) => (String(x.storyId) === key || (numero && String(x.storyId) === numero)) && sameRepo(realOr(x.repoPath), realOr(repo), platform))) continue;
       const c = closesOf(key);
       if (c.unreadable || c.starts.some((t) => Math.abs(t - start) <= CLOSE_TOLERANCE_MS)) continue;
       if (c.delNumero.some((x) => (x.carpeta ? x.carpeta === name : x.repo && sameRepo(realOr(x.repo), realOr(repo), platform) && Math.abs(x.t - start) <= CLOSE_TOLERANCE_MS))) continue;

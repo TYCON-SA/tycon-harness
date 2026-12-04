@@ -488,10 +488,10 @@ function rotuloProducto(p) {
 /** Junta el mismo repo escrito distinto: mayúsculas (`MIRepo`/`MiRepo`) y el nombre
  *  suelto con su ÚNICO par con producto (`CeiboBackend` → `Ceibo/CeiboBackend`). Gana la forma más usada. Las del
  *  laboratorio, entre ellas. */
-function unificarProductos(corridas) {
+function unificarProductos(corridas, repos = null) {
   // el laboratorio se unifica aparte: el nombre de un ensayo no se le pega a un repo de verdad, ni al revés
   const lab = corridas.filter((c) => c.lab), resto = corridas.filter((c) => !c.lab);
-  if (lab.length && resto.length) { unificarProductos(lab); unificarProductos(resto); return; }
+  if (lab.length && resto.length) { unificarProductos(lab, repos); unificarProductos(resto, repos); return; }
   const cuenta = {};
   for (const c of corridas) if (c.producto) cuenta[c.producto] = (cuenta[c.producto] || 0) + 1;
   const clave = (p) => p.toLowerCase();
@@ -518,9 +518,13 @@ function unificarProductos(corridas) {
   for (const c of corridas) if (c.producto) usos[c.producto] = (usos[c.producto] || 0) + 1;
   const porRemoto = {};
   for (const [p, rs] of Object.entries(remotosDe)) if (rs.size === 1) (porRemoto[[...rs][0]] = porRemoto[[...rs][0]] || []).push(p);
+  // la forma que gana: la ruta declarada en repos.json (con ella, la que no trae remoto sigue cruzando con su producto);
+  // si no, una con el producto adelante antes que el nombre suelto; si no, la más usada
+  const declaradas = new Set((Array.isArray(repos) ? repos : []).filter((r) => r && typeof r.ruta === 'string').map((r) => claveRepo(r.ruta)));
+  const peso = (p) => (declaradas.has(claveRepo(p)) ? 2 : 0) + (p.includes('/') ? 1 : 0);
   const delRemoto = {};
   for (const ps of Object.values(porRemoto)) {
-    const mejor = [...ps].sort((a, b) => usos[b] - usos[a] || a.localeCompare(b))[0];
+    const mejor = [...ps].sort((a, b) => peso(b) - peso(a) || usos[b] - usos[a] || a.localeCompare(b))[0];
     for (const p of ps) delRemoto[p] = mejor;
   }
   for (const c of corridas) if (c.producto && delRemoto[c.producto]) c.producto = delRemoto[c.producto];
@@ -1357,7 +1361,7 @@ function leerRegistro(dir, nombresPasos, opts = {}) {
   const cerradasPorMaquina = new Map();
   for (const x of porSesion.values()) {
     if (x.d.sinCerrar || !x.d.marker || !x.d.marker.runDir) continue;
-    const k = `${x.maquina || ''}\u0000${path.basename(String(x.d.marker.runDir).replace(/[\\/]+$/, ''))}`;
+    const k = `${x.maquina || ''}\u0000${String(x.d.marker.runDir).replace(/[\\/]+$/, '').split(/[\\/]/).pop()}`;
     cerradasPorMaquina.set(k, true);
   }
   for (const [clave, x] of [...porSesion]) {
@@ -1466,7 +1470,7 @@ function modelo(runsDir, opts = {}) {
   const pasos = opts.skillsDir ? pasosDeLaImagen(opts.skillsDir) : nombresDePasos();
   const reg = leerRegistro(runsDir, pasos.nombres, opts);
   // El sitio unifica los productos sobre lo que cada persona ve, nunca sobre todo
-  if (!opts.sinUnificar) unificarProductos(reg.corridas);
+  if (!opts.sinUnificar) unificarProductos(reg.corridas, opts.repos);
   agruparRepos(reg.corridas, opts.repos);
   marcarSinConteo(reg.corridas);
   // Qué máquinas cubre lo que se leyó, y cuántas corridas de cada una: el sello sale de ACÁ, no de una
