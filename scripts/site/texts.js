@@ -620,6 +620,8 @@ const TEXTOS = {
   'mant.decididas.aplicada': { es: 'aplicada, vista el {dia}', en: 'applied, seen on {dia}' },
   'mant.decididas.decidida': { es: 'decidida el {dia}', en: 'decided on {dia}' },
   'mant.decididas.tarea': { es: 'tarea {numero}', en: 'work item {numero}' },
+  'mant.decididas.resuelta': { es: 'resuelta el {dia}', en: 'resolved on {dia}' },
+  'mant.decididas.nuncaTarea': { es: 'nunca tuvo tarea', en: 'never had a work item' },
   'mant.decididas.noAplicada': { es: 'la noche no la pudo aplicar: volvió a «Te toca decidir»', en: 'the night could not apply it: it is back in "Your decision"' },
   'mant.marcha.titulo': { es: 'Arreglos en curso ({n})', en: 'Fixes in progress ({n})' },
   'mant.marcha.intro': { es: 'Ya decidido: cada una tiene su tarea, o se la crea la misma revisión de la noche que aplica la decisión. No tenés que hacer nada. Una ficha puede estar acá y en el historial de decisiones: ahí se ve quién la decidió y cuándo; acá, su tarea.', en: "Already decided: each one has its work item, or the same night review that applies the decision creates it. Nothing for you to do. A finding can be both here and in the decision history: there you see who decided it and when; here, its work item." },
