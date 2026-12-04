@@ -1212,7 +1212,7 @@
       "requiere": []
     },
     {
-      "__nota": "A9 (engram 1.20 → 3.7): engram-upgrade.js en un laboratorio — respaldo comprobado antes de instalar, el número exacto del archivo publicado con su huella, la memoria contada después (si baja, sale 3), sin sqlite3 o con un proceso de engram andando no toca nada, Homebrew que pide brew trust no se fuerza y se saca recién con el nuevo en su lugar, y la vuelta atrás (sin el ejecutable, sin poder ponerlo, desde Homebrew y desde el paquete viejo). Base grande, base sin huellas, alarma de una actualización anterior, corrida cortada. Casa, base, engram, ps y servidor de descargas de juguete. ~2 min.",
+      "__nota": "A9 (engram 1.20 → 3.7): engram-upgrade.js en un laboratorio — respaldo comprobado antes de instalar, el número exacto del archivo publicado con su huella, la memoria contada después (si baja, sale 3), sin sqlite3 o con un proceso de engram andando no toca nada, Homebrew que pide brew trust no se fuerza y se saca recién con el nuevo en su lugar, y la vuelta atrás (sin el ejecutable, sin poder ponerlo, desde Homebrew y desde el paquete viejo). Base grande, base sin huellas, alarma de una actualización anterior, corrida cortada. T-476: lanzado desde una carpeta con varios repos adentro no falla (engram corre desde una carpeta vacía propia), y con engram apagado en el arnés pero instalado no actualiza y da el comando con TYCON_ENGRAM=1. Casa, base, engram, ps y servidor de descargas de juguete. ~2 min.",
       "raiz": "arnes",
       "ruta": "tests/engram-upgrade.test.js",
       "requiere": []

@@ -36,7 +36,12 @@ const { assetName } = require(GUION);
 
 // ── el laboratorio ──────────────────────────────────────────────────────────────────────────────
 function engramFalso(version) {
+  // como engram 3: llamado desde una carpeta con dos repos o más adentro, no sabe de qué proyecto es y no abre la base
   return `#!/bin/sh
+case "$1" in stats|doctor)
+  n=0; for d in ./*/.git; do [ -e "$d" ] && n=$((n+1)); done
+  if [ "$n" -ge 2 ]; then echo "ambiguous project: multiple git repos found in cwd" >&2; exit 1; fi ;;
+esac
 case "$1" in
   version) echo "engram ${version}"; echo "Update available: ${version} -> 3.7.2" >&2 ;;
   stats) if [ -n "$FAKE_STATS_HANG" ]; then sleep 30; fi
@@ -125,9 +130,9 @@ http.createServer((q,r)=>{const f=path.join(raiz,decodeURIComponent(q.url));
   return { url: `http://127.0.0.1:${port}`, close: () => { try { proc.kill(); } catch (_e) { /* ya murió */ } } };
 }
 
-function correr(L, args, { url = 'http://127.0.0.1:9', env = {}, path: PATH } = {}) {
+function correr(L, args, { url = 'http://127.0.0.1:9', env = {}, path: PATH, cwd } = {}) {
   return spawnSync(process.execPath, [GUION, ...args], {
-    encoding: 'utf8', timeout: 60000,
+    encoding: 'utf8', timeout: 60000, cwd,
     env: { HOME: L.home, PATH: PATH || `${L.bin}:/usr/bin:/bin`, TYCON_REPOS_ROOT: L.repos, TYCON_ENGRAM: '1', TYCON_ENGRAM_RELEASES_URL: url, LANG: 'en_US.UTF-8', ...env },
   });
 }
@@ -1230,6 +1235,43 @@ test('una opción mal escrita o un número mal formado salen 2', SKIP, () => {
   const L = lab();
   assert.equal(correr(L, ['--unknown-flag']).status, 2);
   assert.equal(correr(L, ['--to', '3.7']).status, 2);
+  limpiar(L);
+});
+
+test('T-476: lanzado desde una carpeta con varios repos adentro (la personal), engram corre desde una carpeta vacía y no falla', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  fs.mkdirSync(path.join(L.repos, 'repo-beta', '.git'), { recursive: true });
+  const tmp = path.join(L.raiz, 'tmp'); fs.mkdirSync(tmp);
+  // el doble falla desde ahí, como engram 3: si no fallara, este caso no probaría nada
+  const directo = spawnSync(path.join(L.bin, 'engram'), ['stats'], { cwd: L.repos, encoding: 'utf8' });
+  assert.equal(directo.status, 1);
+  assert.match(directo.stderr, /ambiguous project/);
+  const r = correr(L, ['--to', NUEVA], { url: s.url, cwd: L.repos, env: { TMPDIR: tmp } }); s.close();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /✓ engram 9\.9\.9 instalado, con la memoria contada completa/);
+  assert.doesNotMatch(r.stdout + r.stderr, /ambiguous/);
+  assert.deepEqual(fs.readdirSync(tmp), [], 'la carpeta vacía de engram se borra al salir');
+  limpiar(L);
+});
+
+test('T-476: con engram apagado en el arnés pero instalado, no actualiza, lo dice y da el comando con TYCON_ENGRAM=1', SKIP, () => {
+  const L = lab();
+  const r = correr(L, ['--to', NUEVA, '--stop-server'], { env: { TYCON_ENGRAM: '0' } });
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stdout, /engram está instalado pero el arnés lo tiene apagado/);
+  assert.match(r.stdout, /TYCON_ENGRAM=1 node ".*engram-upgrade\.js" --to 9\.9\.9 --stop-server/);
+  assert.doesNotMatch(r.stdout, /no hay nada que actualizar/);
+  assert.deepEqual(respaldos(L), [], 'apagado no respalda ni instala');
+  assert.equal(version(path.join(L.bin, 'engram')), `engram ${VIEJA}`);
+  const st = correr(L, ['--status'], { env: { TYCON_ENGRAM: '0' } });
+  assert.equal(st.status, 0, st.stdout + st.stderr);
+  assert.match(st.stdout, /TYCON_ENGRAM=1 node ".*engram-upgrade\.js" --status/);
+  // sin engram ni base sí es cierto que no hay nada que actualizar
+  fs.rmSync(path.join(L.bin, 'engram'));
+  fs.rmSync(path.dirname(L.db), { recursive: true });
+  const nada = correr(L, ['--to', NUEVA], { env: { TYCON_ENGRAM: '0' } });
+  assert.equal(nada.status, 0, nada.stdout + nada.stderr);
+  assert.match(nada.stdout, /no está instalado en esta máquina y el arnés lo tiene apagado: no hay nada que actualizar/);
   limpiar(L);
 });
 
