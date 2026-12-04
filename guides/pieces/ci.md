@@ -92,11 +92,11 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/ci/product-scripts-retire.js
 
-**Qué es:** La lista de los 14 guiones que corren sólo los pipelines de productos, con su fecha de salida del núcleo: el 15/1/2027.
+**Qué es:** La lista de los 13 guiones que corren sólo los pipelines de productos, con su fecha de salida del núcleo: el 15/1/2027.
 
-**Por qué existe:** Esos guiones son de los productos de una organización, no del núcleo. Su lugar es el paquete de productos del perfil del equipo, como plantillas que el pipeline suma al artefacto `arnes-ci`. Hasta la fecha, la copia del núcleo sigue entera para no romper un pipeline que todavía no cambió, y en cada ejecución de Azure avisa que se va. Desde la fecha, la prueba frena mientras quede uno.
+**Por qué existe:** Esos guiones son de los productos de una organización, no del núcleo. Su lugar es el paquete de productos del perfil del equipo, como plantillas que el pipeline suma al artefacto `arnes-ci`. Hasta la fecha, la copia del núcleo sigue entera para no romper un pipeline que todavía no cambió, y en cada ejecución de Azure avisa que se va. Desde la fecha, la prueba frena mientras quede uno. `check-plugin-manifests.js` no está: un paquete lo corre además como control en la máquina de cada dev. Lo que ese día hay que tocar además de sacarlos está en su lista `ON_RETIRE`.
 
-**Quién la usa:** Quien mantiene el arnés: `--insert` pone el aviso, y sin opciones dice lo que falta.
+**Quién la usa:** Quien mantiene el arnés: `--insert` pone el aviso o cambia uno viejo, y sin opciones dice lo que falta.
 
 **Dónde se prueba:** `scripts/tests/product-scripts-retire.test.js`
 

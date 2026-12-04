@@ -92,11 +92,11 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 ## scripts/ci/product-scripts-retire.js
 
-**What it is:** The list of the 14 scripts that only the product pipelines run, with the date they leave the core: 15/1/2027.
+**What it is:** The list of the 13 scripts that only the product pipelines run, with the date they leave the core: 15/1/2027.
 
-**Why it exists:** Those scripts belong to an organization's products, not to the core. Their place is the products pack of the team profile, as templates that the pipeline adds to the `arnes-ci` artifact. Until that date, the core copy stays whole so a pipeline that has not changed yet does not break, and on every Azure run it warns that it is leaving. From that date, the test stops while one is left.
+**Why it exists:** Those scripts belong to an organization's products, not to the core. Their place is the products pack of the team profile, as templates that the pipeline adds to the `arnes-ci` artifact. Until that date, the core copy stays whole so a pipeline that has not changed yet does not break, and on every Azure run it warns that it is leaving. From that date, the test stops while one is left. `check-plugin-manifests.js` is not on it: a pack also runs it as a check on each dev's machine. What has to be touched that day besides removing them is in its `ON_RETIRE` list.
 
-**Who uses it:** Whoever maintains the harness: `--insert` adds the warning, and without options it says what is missing.
+**Who uses it:** Whoever maintains the harness: `--insert` adds the warning or updates an old one, and without options it says what is missing.
 
 **Where it is tested:** `scripts/tests/product-scripts-retire.test.js`
 

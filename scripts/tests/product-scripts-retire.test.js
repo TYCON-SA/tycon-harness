@@ -19,11 +19,14 @@ const copyScripts = (dir, names) => {
   for (const n of names) fs.copyFileSync(path.join(ROOT, 'scripts', 'ci', n), path.join(dir, 'scripts', 'ci', n));
 };
 
-test('T1 Lista_LaFechaYLosGuiones @A492 — el retiro es el 15/1/2027 y la lista nombra los 14 guiones, todos en scripts/ci', () => {
+test('T1 Lista_LaFechaYLosGuiones @A492 — el retiro es el 15/1/2027 y la lista nombra los 13 guiones, todos en scripts/ci', () => {
   assert.strictEqual(retire.PRODUCT_SCRIPTS_RETIRE_FROM, '2027-01-15');
-  assert.strictEqual(retire.SCRIPTS.length, 14);
+  assert.strictEqual(retire.SCRIPTS.length, 13);
   for (const n of retire.SCRIPTS) assert.ok(fs.existsSync(path.join(ROOT, 'scripts', 'ci', n)), n);
   assert.ok(!retire.SCRIPTS.includes('release-notes.sh'), 'release-notes.sh lo usa también el arnés: se queda');
+  assert.ok(!retire.SCRIPTS.includes('check-plugin-manifests.js'), 'check-plugin-manifests.js lo corre un paquete como control en la máquina de cada dev: se queda');
+  assert.ok(!fs.readFileSync(path.join(ROOT, 'scripts', 'ci', 'check-plugin-manifests.js'), 'utf8').includes('product-script-retiring'), 'y no avisa que se va');
+  assert.ok(retire.ON_RETIRE.length >= 5, 'lo que el día del retiro hay que tocar además está escrito');
 });
 
 test('T2 AntesDelRetiro_TodosAvisan @A492 — antes del día, cada guion tiene su aviso y no falta nada', () => {
@@ -55,24 +58,43 @@ test('T3 DesdeElRetiro_FrenaSiQuedaUno @A492 — desde el 15/1/2027 cada guion q
 
 test('T4 Aviso_SoloEnAzureYSinLaMarcaDelPerfil @A492 — corre en Azure: avisa por la salida de error; con la marca del perfil al lado, calla', () => {
   const dir = lab();
-  copyScripts(dir, ['smoke-forms.sh', 'check-plugin-manifests.js', 'legacy-options.js', 'legacy-files.js']);
+  copyScripts(dir, ['smoke-forms.sh', 'affected-forms.js', 'typecheck-forms.js', 'legacy-options.js', 'legacy-files.js']);
   const ci = path.join(dir, 'scripts', 'ci');
   const run = (file, env) => {
     const cmd = file.endsWith('.js') ? process.execPath : 'bash';
     return spawnSync(cmd, [path.join(ci, file)], { encoding: 'utf8', env: { ...process.env, HOME: dir, TF_BUILD: '', ...env }, cwd: dir, timeout: 30000, windowsHide: true });
   };
-  for (const file of ['smoke-forms.sh', 'check-plugin-manifests.js']) {
+  for (const file of ['smoke-forms.sh', 'affected-forms.js']) {
     const azure = run(file, { TF_BUILD: 'True' });
     assert.match(azure.stderr, new RegExp(`##vso\\[task\\.logissue type=warning\\]${file.replace('.', '\\.')} sale del arnés público el 15/1/2027`), `${file}: ${azure.stderr}`);
     assert.doesNotMatch(azure.stdout, /sale del arnés público/, `${file}: el aviso no va por la salida normal`);
     assert.doesNotMatch(run(file, {}).stderr, /sale del arnés público/, `${file}: fuera de Azure no avisa`);
   }
+  // un .js que requiere a otro de la lista avisa una sola vez: el suyo
+  const both = run('typecheck-forms.js', { TF_BUILD: 'True' }).stderr;
+  assert.strictEqual((both.match(/sale del arnés público/g) || []).length, 1, both);
+  assert.match(both, /typecheck-forms\.js sale del arnés público/);
   fs.writeFileSync(path.join(ci, '.from-team-profile'), '');
-  for (const file of ['smoke-forms.sh', 'check-plugin-manifests.js']) assert.doesNotMatch(run(file, { TF_BUILD: 'True' }).stderr, /sale del arnés público/, `${file}: con la marca no avisa`);
+  for (const file of ['smoke-forms.sh', 'affected-forms.js']) assert.doesNotMatch(run(file, { TF_BUILD: 'True' }).stderr, /sale del arnés público/, `${file}: con la marca no avisa`);
 });
 
 test('T5 Plazo_ConElRelojDeVerdad @A492 — hoy no falta nada: el día del retiro esta prueba frena hasta que salgan del núcleo', () => {
-  const today = new Date().toISOString().slice(0, 10);
+  const today = retire.localDay(new Date());
   const ps = retire.problems({ root: ROOT, today });
-  assert.deepStrictEqual(ps, [], `${ps.join('\n')}\n→ sacalos de scripts/ci (sus copias viven en el paquete de productos del perfil) y sacá esta lista`);
+  assert.deepStrictEqual(ps, [], `${ps.join('\n')}\n→ sacalos de scripts/ci (sus copias viven en el paquete de productos del perfil), sacá esta lista y resolvé lo que nombra ON_RETIRE:\n${retire.ON_RETIRE.join('\n')}`);
+});
+
+test('T6 Insert_PoneArreglaYNoRepite @A492 — sin aviso lo pone, con uno viejo lo cambia en su lugar, y la segunda vez no toca nada', () => {
+  const dir = lab();
+  copyScripts(dir, retire.SCRIPTS);
+  const ci = path.join(dir, 'scripts', 'ci');
+  const original = Object.fromEntries(retire.SCRIPTS.map((n) => [n, fs.readFileSync(path.join(ci, n), 'utf8')]));
+  // sin aviso
+  fs.writeFileSync(path.join(ci, 'smoke-forms.sh'), original['smoke-forms.sh'].replace(`${retire.blockFor('smoke-forms.sh')}\n`, ''));
+  // con un aviso viejo (otra fecha)
+  fs.writeFileSync(path.join(ci, 'affected-forms.js'), original['affected-forms.js'].replace(retire.blockFor('affected-forms.js'), retire.blockFor('affected-forms.js').replace('15/1/2027', '1/1/2027')));
+  assert.deepStrictEqual(retire.insert(dir).sort(), ['affected-forms.js', 'smoke-forms.sh']);
+  for (const n of retire.SCRIPTS) assert.strictEqual(fs.readFileSync(path.join(ci, n), 'utf8'), original[n], `${n} queda igual que el del repo`);
+  assert.deepStrictEqual(retire.insert(dir), [], 'la segunda vez no toca nada');
+  assert.deepStrictEqual(retire.problems({ root: dir, today: '2026-12-04' }), []);
 });
