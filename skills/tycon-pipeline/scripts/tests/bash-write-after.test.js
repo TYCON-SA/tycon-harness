@@ -49,17 +49,26 @@ function lab() {
 const enLaConversacion = (l, id, name, input) => fs.appendFileSync(l.transcript, `${JSON.stringify({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name, input }] } })}\n`);
 
 let n = 0;
-/** Corre el gancho antes, el comando (o `hacer`, en lugar del comando), y el gancho después. */
-function correr(l, comando, { hacer = null, evento = 'PostToolUse', sesion = 's1' } = {}) {
+/**
+ * Corre el gancho antes, `hacer` y el gancho después, con `comando` como el texto que el gancho lee. Nunca lo pasa a una
+ * consola: para los casos cuyo texto nombra rutas de esta máquina y cuyo efecto lo hace `hacer`.
+ */
+function alrededor(l, comando, hacer, { evento = 'PostToolUse', sesion = 's1' } = {}) {
   const id = `toolu_${++n}`;
   const ev = (hook_event_name) => JSON.stringify({ session_id: sesion, tool_use_id: id, transcript_path: l.transcript, cwd: l.repo, hook_event_name, tool_name: 'Bash', tool_input: { command: comando } });
   const pre = spawnSync(process.execPath, [HOOK], { input: ev('PreToolUse'), env: l.env, encoding: 'utf8' });
   assert.strictEqual(pre.status, 0, pre.stderr);
-  if (hacer) hacer(); else spawnSync('bash', ['-c', comando], { cwd: l.repo, env: l.env, encoding: 'utf8' });
+  hacer();
   const post = spawnSync(process.execPath, [HOOK], { input: ev(evento), env: l.env, encoding: 'utf8' });
   assert.strictEqual(post.status, 0, post.stderr);
   const ctx = post.stdout.trim() ? JSON.parse(post.stdout).hookSpecificOutput.additionalContext : '';
   return { ctx, gates: fs.existsSync(path.join(l.estado, 'gates.log')) ? fs.readFileSync(path.join(l.estado, 'gates.log'), 'utf8') : '' };
+}
+
+/** Corre el gancho antes, el comando (o `hacer`, en lugar del comando), y el gancho después. */
+function correr(l, comando, { hacer = null, evento = 'PostToolUse', sesion = 's1' } = {}) {
+  const enConsola = () => spawnSync('bash', ['-c', comando], { cwd: l.repo, env: l.env, encoding: 'utf8' });
+  return alrededor(l, comando, hacer || enConsola, { evento, sesion });
 }
 const guion = (l, nombre, cuerpo) => { const f = path.join(l.base, nombre); fs.writeFileSync(f, cuerpo); return f; };
 
@@ -1115,14 +1124,14 @@ test('T33 · WriteAfter_InstalledHarnessAndReadersInPipeOrFor_Recognized @story-
   correrCon(hookInst, `node ${path.join(inst, rel)} status`, escribe('done'));
   assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: review/, 'un guion cambiado del instalado se reconoció');
   // el del orquestador con un lector en la tubería, y dentro de un for
-  correr(l, `node ${MARKER} status | grep -c x`, { hacer: escribe('done') });
+  alrededor(l, `node ${MARKER} status | grep -c x`, escribe('done'));
   assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: done/, 'marker.js con un lector en la tubería se deshizo');
-  correr(l, `for f in a b; do node ${MARKER} status; done`, { hacer: escribe('in-progress') });
+  alrededor(l, `for f in a b; do node ${MARKER} status; done`, escribe('in-progress'));
   assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: in-progress/, 'marker.js dentro de un for se deshizo');
   // un lector que escribe a un archivo, o un for que corre otra cosa, no
-  correr(l, `node ${MARKER} status | grep x > salida.txt`, { hacer: escribe('review') });
+  alrededor(l, `node ${MARKER} status | grep x > salida.txt`, escribe('review'));
   assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: in-progress/, 'con una redirección se reconoció');
-  correr(l, `for f in $(N=node; $N x.js); do node ${MARKER} status; done`, { hacer: escribe('review') });
+  alrededor(l, `for f in $(N=node; $N x.js); do node ${MARKER} status; done`, escribe('review'));
   assert.match(fs.readFileSync(l.f('specs/story-1.1-hecha.md'), 'utf8'), /status: in-progress/, 'un for con una sustitución se reconoció');
 });
 

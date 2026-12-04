@@ -1256,40 +1256,47 @@ function negarSinVentana(motivo, ids, sesion, cuadro = null, deFondo = false, an
 }
 
 function negarConElCuadro(motivo, ids, sesion, cuadro = null, deFondo = false, anotado = false, coordinadora = null, sinLista = null) {
-  if (vaATerminal(ids)) return negarCon(motivo, ids, sesion);
+  if (vaATerminal(ids)) return negarCon(motivo, ids, sesion, { terminal: true });
   if (cuadro && cuadro.error && esDeControl(ids)) return negarSinCuadroDeControl(motivo, ids);
-  const t = terminalDe(ids, sesion);
-  const otraForma = `Si prefiere la terminal: ${t || 'el mismo comando con --terminal'}.`;
+  // la negativa no le da a la sesión el comando de la terminal: se lo pasaba al dueño como salida (T-453). La terminal
+  // sigue existiendo para quien la prefiera (guides/owner-signatures.md); el camino que se dice es el cuadro
   // una sesión que abrió la coordinadora no le muestra el cuadro a la persona (scripts/hooks/background-question-guard.js):
   // se lo manda a la coordinadora, que lo muestra en su pestaña
   const aQuien = coordinadora ? `«${coordinadora.name}» (${coordinadora.sid})` : null;
   // la de sólo click vale únicamente en esta pestaña: el cuadro se muestra acá aunque la sesión la haya abierto la
-  // coordinadora, y ella se entera para que el dueño entre (o la abra por control remoto). La terminal queda de emergencia
+  // coordinadora, y ella se entera para que el dueño entre (o la abra por control remoto)
   if (aQuien && cuadro && cuadro.soloClick && !cuadro.error) {
     return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo elige la persona con un click en el cuadro de opciones de esta pestaña, aunque la sesión la haya abierto la coordinadora: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «${cuadro.pregunta}», y las opciones «${cuadro.opciones[0]}», con la descripción «${cuadro.descripciones[0]}», y «${cuadro.opciones[1]}», con la descripción «${cuadro.descripciones[1]}». `
-      + `Antes, avisale a ${aQuien} por SendMessage que hay un cuadro esperando en esta pestaña, con lo que se decide en tres renglones: el dueño lo contesta acá o por control remoto. Con su click, repetí el mismo comando. Un mensaje escrito no vale, ni un click en otra pestaña. ${otraForma}` };
+      + `Antes, avisale a ${aQuien} por SendMessage que hay un cuadro esperando en esta pestaña, con lo que se decide en tres renglones: el dueño lo contesta acá o por control remoto. Con su click, repetí el mismo comando. Un mensaje escrito no vale, ni un click en otra pestaña.` };
   }
   // sin la lista, el cuadro no le llega entero a la coordinadora: copiado por dos agentes no queda igual y el click no
-  // vale. La firma va a la terminal, y la sesión espera el aviso en lugar de repetir
+  // vale. Se muestra en esta pestaña, como la de sólo click (el gancho de las lanzadas lo deja pasar: no tiene renglón en
+  // la lista), y la coordinadora se entera de qué se decide, sin la pregunta, para que el dueño entre o lo conteste por
+  // control remoto
   if (aQuien && !anotado) {
-    const firmas = cuadro && !cuadro.error && ids.length === 1 ? '' : 'Corré cada firma sola, en su forma exacta. ';
-    return { decision: 'deny', firmas: ids, ...(firmas ? {} : { cuadro }), texto: `${motivo}. Esta sesión la abrió la coordinadora: no le muestres el cuadro a la persona, ni le mandes la pregunta para que la copie: copiada a mano no queda igual y el click no vale. `
-      + `El pedido no le llega a su lista de firmas${sinLista ? ` (${sinLista})` : ''}, así que esta firma la da el dueño en su terminal: ${t || 'el mismo comando con --terminal'}. ${firmas}`
-      + `Avisale a ${aQuien} por SendMessage, en tres renglones, qué se decide y ese comando de la terminal. No repitas el comando hasta que te avise que firmó: repetirlo antes no usa ninguna firma.` };
+    const porQue = `El pedido no le llega a su lista de firmas${sinLista ? ` (${sinLista})` : ''}, así que la coordinadora no tiene el cuadro para mostrarlo.`;
+    if (!cuadro || cuadro.error || ids.length !== 1) {
+      return { decision: 'deny', firmas: ids, texto: `${motivo}. ${porQue} Corré cada firma sola, en su forma exacta, y este freno te da el cuadro para mostrarlo en esta pestaña. Avisale a ${aQuien} por SendMessage qué se decide.` };
+    }
+    const opciones = Array.isArray(cuadro.descripciones) && cuadro.descripciones.length === 2
+      ? `las opciones «${cuadro.opciones[0]}», con la descripción «${cuadro.descripciones[0]}», y «${cuadro.opciones[1]}», con la descripción «${cuadro.descripciones[1]}»`
+      : `las opciones «${cuadro.opciones[0]}» y «${cuadro.opciones[1]}»`;
+    return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. ${porQue} El cuadro se muestra en esta pestaña, aunque la sesión la haya abierto la coordinadora: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «${cuadro.pregunta}», y ${opciones}. `
+      + `Antes, avisale a ${aQuien} por SendMessage, en tres renglones y sin la pregunta (copiada no vale), que hay un cuadro esperando en esta pestaña y qué se decide: el dueño lo contesta acá o por control remoto. Con su click, repetí el mismo comando.` };
   }
   if (cuadro && cuadro.clickDelDueno && !anotado && !cuadro.error) {
     return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo aprueba sólo el click del dueño: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «${cuadro.pregunta}», y las opciones «${cuadro.opciones[0]}» y «${cuadro.opciones[1]}». `
-      + `Con su click, repetí el mismo comando. Un «aprobado» escrito no vale. ${deFondo ? 'Si esta sesión corre de fondo, pasale la pregunta y el comando a la coordinadora: la muestra en su pestaña, y con el click repetís el comando acá. ' : ''}${otraForma}` };
+      + `Con su click, repetí el mismo comando. Un «aprobado» escrito no vale.${deFondo ? ' Si esta sesión corre de fondo, pasale la pregunta y el comando a la coordinadora: la muestra en su pestaña, y con el click repetís el comando acá.' : ''}` };
   }
   if (cuadro && cuadro.soloClick) {
     return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo elige la persona con un click en el cuadro de opciones de esta pestaña: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «${cuadro.pregunta}», y las opciones «${cuadro.opciones[0]}», con la descripción «${cuadro.descripciones[0]}», y «${cuadro.opciones[1]}», con la descripción «${cuadro.descripciones[1]}». `
-      + `Con su click, repetí el mismo comando. Un mensaje escrito no vale, ni un click en otra pestaña. ${deFondo ? 'Si nadie mira esta sesión de fondo, queda la terminal. ' : ''}${otraForma}` };
+      + `Con su click, repetí el mismo comando. Un mensaje escrito no vale, ni un click en otra pestaña.${deFondo ? ' Si nadie mira esta sesión de fondo, el dueño la contesta por control remoto: avisale a la coordinadora que hay un cuadro esperando acá.' : ''}` };
   }
-  if (!cuadro || cuadro.error || ids.length !== 1) return { decision: 'deny', firmas: ids, texto: `${motivo}. Esto lo aprueba la persona: corré cada firma sola, en su forma exacta, y este freno te da el cuadro de opciones para mostrarle. ${otraForma}` };
-  if (anotado) return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo aprueba la persona y ya quedó anotado en su lista: no muestres el cuadro ni mandes un mensaje. No repitas el comando hasta que te avisen: repetirlo antes no usa ninguna firma. Cuando te avisen, repetí el mismo comando. ${otraForma}` };
-  return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo aprueba la persona, sin terminal, con el cuadro de opciones: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «${cuadro.pregunta}», y las opciones «${cuadro.opciones[0]}» y «${cuadro.opciones[1]}». `
+  if (!cuadro || cuadro.error || ids.length !== 1) return { decision: 'deny', firmas: ids, texto: `${motivo}. Esto lo aprueba la persona: corré cada firma sola, en su forma exacta, y este freno te da el cuadro de opciones para mostrarle.` };
+  if (anotado) return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo aprueba la persona y ya quedó anotado en su lista: no muestres el cuadro ni mandes un mensaje. No repitas el comando hasta que te avisen: repetirlo antes no usa ninguna firma. Cuando te avisen, repetí el mismo comando.` };
+  return { decision: 'deny', firmas: ids, cuadro, texto: `${motivo}. Esto lo aprueba la persona con el cuadro de opciones: mostrale AskUserQuestion con una sola pregunta, sin cambiarle una letra: «${cuadro.pregunta}», y las opciones «${cuadro.opciones[0]}» y «${cuadro.opciones[1]}». `
     + `Con su click, repetí el mismo comando. ${deFondo ? 'Si esta sesión corre de fondo, pasale el texto y el comando a la coordinadora: lo muestra en su pestaña, y con el click repetís el comando acá. ' : ''}`
-    + `No se lo pidas por el chat salvo que el cuadro no se pueda mostrar: en ese caso, tu último mensaje trae «${cuadro.sello}» y ella contesta «aprobado». ${otraForma}` };
+    + `No se lo pidas por el chat salvo que el cuadro no se pueda mostrar: en ese caso, tu último mensaje trae «${cuadro.sello}» y ella contesta «aprobado».` };
 }
 
 // las firmas de los controles de la base: su cuadro sale de las rutas del comando (signature-sources.js `deControles`)
@@ -1302,13 +1309,22 @@ const PENDIENTES_DE_CONTROL = path.join(__dirname, '..', 'ci', 'run-base-control
  * lee): no hay pregunta que aprobar, ni en la terminal con ese mismo comando. La salida es pedir las rutas de nuevo.
  */
 function negarSinCuadroDeControl(motivo, ids) {
-  return { decision: 'deny', firmas: ids, texto: `${motivo}. No hay cuadro que aprobar con este comando, tampoco en la terminal: corré `
+  return { decision: 'deny', firmas: ids, texto: `${motivo}. No hay cuadro que aprobar con este comando: corré `
     + `bash ${PENDIENTES_DE_CONTROL} pending --root <repo> --base origin/main --range origin/main...HEAD, que arma las rutas del pedido, y pedí la firma con el comando que da.` };
 }
 
-function negarCon(motivo, ids, sesion) {
-  const t = terminalDe(ids, sesion);
-  return { decision: 'deny', firmas: ids, texto: `${motivo}. Esta firma se da en tu terminal${t ? `: ${t}` : ''}.` };
+/**
+ * La negativa sin cuadro. Con `terminal`, la de lo que sólo se firma en la terminal (la emergencia, Codex, la consola
+ * PowerShell de Windows), con su comando. Sin él, no da el comando de la terminal: la sesión se lo pasaba al dueño como
+ * salida, cuando lo que falta es corregir la forma o que la firma salga por su cuadro (T-453).
+ */
+function negarCon(motivo, ids, sesion, { terminal = false } = {}) {
+  // lo irreversible va siempre a la terminal, sea cual sea el motivo de la negativa
+  if (terminal || vaATerminal(ids)) {
+    const t = terminalDe(ids, sesion);
+    return { decision: 'deny', firmas: ids, texto: `${motivo}. Esta firma se da en tu terminal${t ? `: ${t}` : ''}.` };
+  }
+  return { decision: 'deny', firmas: ids, texto: `${motivo}. No se firmó nada. Si es por la forma del comando, corregila y pedí la firma de nuevo: el comando solo, en su forma exacta, y este freno te da el cuadro para la persona. Si no, avisale a la coordinadora (o a la persona) qué pasó, sin pasarle un comando para que lo corra ella.` };
 }
 
 /**
@@ -1597,9 +1613,8 @@ function quedaAlFreno(env, ahora = Date.now()) {
 }
 
 /** La negativa de una firma aprobada sin tiempo para firmar: la aprobación sigue sin usar, y dice cómo seguir. */
-function sinTiempoParaFirmar(queda, ids, sesion) {
-  const t = terminalDe(ids, sesion);
-  return { decision: 'deny', firmas: ids, texto: `al freno le quedan ${Math.max(0, Math.round(queda / 1000))} s antes de que lo corte su reloj, y no alcanzan para firmar y contestar: la aprobación sigue sin usar. Volvé a correr el mismo comando. Si se repite, subí TYCON_SAFETY_TIMEOUT_S (hasta 50) en el entorno de la herramienta, o abrí una sesión nueva: una conversación larga hace más lenta la confirmación${t ? `. Si nada de eso alcanza, la firma se da en tu terminal: ${t}` : ''}.` };
+function sinTiempoParaFirmar(queda, ids) {
+  return { decision: 'deny', firmas: ids, texto: `al freno le quedan ${Math.max(0, Math.round(queda / 1000))} s antes de que lo corte su reloj, y no alcanzan para firmar y contestar: la aprobación sigue sin usar. Volvé a correr el mismo comando. Si se repite, subí TYCON_SAFETY_TIMEOUT_S (hasta 50) en el entorno de la herramienta, o abrí una sesión nueva: una conversación larga hace más lenta la confirmación.` };
 }
 
 /** El plazo del chequeo de `firma`, en ms: el suyo, acotado por lo que le queda al freno; 0 = no hay tiempo. */
@@ -1816,14 +1831,14 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   if (!['Bash', 'PowerShell'].includes(herramientaDelEvento)) return negar(`las firmas se piden por la consola de la herramienta, no por ${una(herramientaDelEvento, 40)}`, pedidas);
   // Codex: sin ventana de permiso, y la aprobación explícita (owner-approvals.js) todavía no tiene su lado. El cuadro de
   // Codex (`request_user_input`) en el modo normal pide la bandera `features.default_mode_request_user_input`
-  if (evento.turn_id) return negar('Codex no tiene ventana de permiso: pedirla deja correr el comando', pedidas);
+  if (evento.turn_id) return negarCon('Codex no tiene ventana de permiso: pedirla deja correr el comando', pedidas, paraTerminal, { terminal: true });
   // se niega acá, antes de mirar las aprobaciones: el click no se gasta en un comando que el guion no puede comprobar
   if (enWindows && herramientaDelEvento !== 'Bash') {
     const seguir = gitBash().path ? 'corré la firma por la consola Bash de la herramienta, o con --terminal' : SIN_GIT_BASH;
     // el renglón de la lista guarda la consola: owner-next no arma un cuadro que no firmaría (@story-8.319, D2)
     const c = canonicaDe(comando, topes);
     anotarEnWindows({ casa, sesion, comando, can: c, guion: guiones.length === 1 ? guiones[0] : null, pendientes: pedidas, cwd: evento.cwd, ahora, lista, marca: { consola: 'powershell' } });
-    return negar(`la línea de la consola PowerShell no dice qué comando corre, así que no se puede comparar con lo aprobado: ${seguir}`, pedidas);
+    return negarCon(`la línea de la consola PowerShell no dice qué comando corre, así que no se puede comparar con lo aprobado: ${seguir}`, pedidas, paraTerminal, { terminal: true });
   }
   // el motivo del arreglo rápido es texto libre y puede nombrar un flag o una variable: en la forma canónica, los dos
   // controles de abajo miran el comando sin ese argumento (un flag o una variable de verdad siguen a la vista)
@@ -1872,10 +1887,11 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   let automatica = (guion && !escapes.length) || (!guion && escapes.length === 1) ? deTramite(pendientes) : { ok: false, motivo: null };
   // el árbol: la herramienta, sin otra herramienta ni consola por arriba, con pantalla y sin consolas de fondo
   arbol = arbolDeLaPlataforma(arbol, plataforma);
-  if (!arbol) return negar('no pude leer los procesos de la máquina', pendientes);
+  // sin el árbol, o sin la herramienta en él, el click no se puede comprobar: ahí la terminal es la única vía
+  if (!arbol) return negarCon('no pude leer los procesos de la máquina', pendientes, paraTerminal, { terminal: true });
   const arriba = padres(arbol, pid);
   const i = arriba.findIndex(esHerramienta);
-  if (i < 0) return negar('no encontré el proceso de la herramienta', pendientes);
+  if (i < 0) return negarCon('no encontré el proceso de la herramienta', pendientes, paraTerminal, { terminal: true });
   const tool = arriba[i];
   // una consola de la herramienta que no se reconoce no cuenta como consola: el freno no la ve, y eso se anota
   if (!enWindows && [...arriba.slice(i + 1), ...arbol.filter((p) => p.ppid === tool.pid)].some((p) => consolaDesconocida(p.comando, casa))) {
@@ -1897,13 +1913,14 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
   // estos tres existen para que la ventana le llegue a una persona: una firma de trámite no abre ventana, y los mira sólo
   // si al final no sale sola
   const arbolNiega = () => {
-    if (arriba.slice(i + 1).some(otra)) return negar('la herramienta la lanzó otra herramienta o su consola', pendientes);
-    if (sinPantalla(tool)) return negar('la sesión no tiene pantalla (-p o --print): no hay ventana', pendientes);
+    if (arriba.slice(i + 1).some(otra)) return negarCon('la herramienta la lanzó otra herramienta o su consola', pendientes, paraTerminal, { terminal: true });
+    // sin pantalla no hay cuadro que mostrar: la terminal es la única vía
+    if (sinPantalla(tool)) return negarCon('la sesión no tiene pantalla (-p o --print): no hay ventana', pendientes, paraTerminal, { terminal: true });
     // dice cuál cerrar por su número de proceso (la herramienta no expone el id de la tarea), nunca su línea de comando
     const vivas = arbol.filter((p) => p.ppid === tool.pid && viva(p)).map((p) => Number(p.pid)).filter(Number.isInteger);
     if (vivas.length) {
       const cual = vivas.length === 1 ? `la consola de fondo es el proceso ${vivas[0]}` : `las consolas de fondo son los procesos ${vivas.join(', ')}`;
-      return negar(`cerrá los procesos de fondo o firmá desde tu terminal: hay una consola de fondo viva que no es un vigilante de sólo lectura (${cual}: pará esa tarea de fondo (o kill ${vivas.join(' ')}) y repetí el comando, o firmá desde tu terminal)`, pendientes);
+      return negar(`cerrá los procesos de fondo: hay una consola de fondo viva que no es un vigilante de sólo lectura (${cual}: pará esa tarea de fondo (o kill ${vivas.join(' ')}) y repetí el comando)`, pendientes);
     }
     return null;
   };
@@ -2102,7 +2119,9 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
         }
         // sin la lista, la negativa dice por qué el pedido no le llega a la coordinadora
         const sinLista = coordinadora && !anotado ? porQueSinLista({ casa, pendientes, destino, sesion, cuadro }) : null;
-        return negarSinVentana(`${donde}${rutina.motivo && !enWindows ? `, y ${rutina.motivo}` : ''}; ${a.motivo}${noSeDesvio ? `. ${noSeDesvio}` : ''}`, pendientes, paraTerminal, cuadro, deFondo, anotado, coordinadora, sinLista);
+        const r = negarSinVentana(`${donde}${rutina.motivo && !enWindows ? `, y ${rutina.motivo}` : ''}; ${a.motivo}${noSeDesvio ? `. ${noSeDesvio}` : ''}`, pendientes, paraTerminal, cuadro, deFondo, anotado, coordinadora, sinLista);
+        // en Windows el click no siempre se puede comprobar (sin Git Bash, o por PowerShell): ahí la terminal sigue a mano
+        return enWindows && !/terminal/.test(r.texto) ? { ...r, texto: `${r.texto} Si el click no se puede comprobar en esta máquina, va en la terminal: ${terminalDe(pendientes, paraTerminal) || 'el mismo comando con --terminal'}.` } : r;
       }
     }
   }
@@ -2161,7 +2180,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     // al freno de seguridad le tiene que quedar tiempo para el pedido y la respuesta: si su reloj lo corta después de
     // gastarla, el comando no corre y la aprobación queda usada. Sin ese tiempo se niega sin gastarla
     const queda = quedaAlFreno(env, ahora + (Date.now() - arranque));
-    if (queda !== null && queda < MARGEN_DEL_FRENO_MS) return sinTiempoParaFirmar(queda, pendientes, paraTerminal);
+    if (queda !== null && queda < MARGEN_DEL_FRENO_MS) return sinTiempoParaFirmar(queda, pendientes);
     const u = oa.consumir(casa, aprobada.aprobacion, { ahora, firma: pendientes[0], sesion });
     if (!u.ok) return negarSinVentana(u.motivo, pendientes, paraTerminal);
   }
@@ -2209,7 +2228,6 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     + (sinAutomatica ? `${sinAutomatica}. ` : '')
     + (sinDelegar ? `No se firmó por delegación: ${una(sinDelegar, 200)}. ` : '')
     + (noSeDesvio ? `${noSeDesvio}. ` : '')
-    + `Si preferís, firmala en tu terminal: ${terminalDe(pendientes, destino)}.`
     + (vista && vista.pasaElTope ? ` ${require('./owner-approvals.js').renglonDelTope(vista)}` : '');
   return { decision: 'ask', firmas: pendientes, texto };
 }
@@ -2247,14 +2265,15 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
   antes = antes || antesDeTramite(firma);
   const enWindows = plataforma === 'win32';
   const s = firmaDe(firma);
-  // `terminal`: el comando entero de la terminal, cuando el guion lo sabe armar (con su ruta y sus argumentos)
-  const no = (m) => ({ ok: false, motivo: `esta firma no pasó por la ventana: ${m}. Pedila de nuevo: el comando solo, en su forma exacta; en una pestaña sin permisos se aprueba con un click en el cuadro de opciones o con un «aprobado» escrito. O en tu terminal: ${terminal || (s && s.terminal) || 'el mismo comando con --terminal'}` });
+  // `fuera`: el guion no corre dentro de la herramienta (una terminal, la CI): ahí la terminal es la vía y se dice. Dentro
+  // de la herramienta no se le da a la sesión el comando de la terminal (T-453)
+  const no = (m, { fuera = false } = {}) => ({ ok: false, motivo: `esta firma no pasó por la ventana: ${m}. Pedila de nuevo: el comando solo, en su forma exacta; en una pestaña sin permisos se aprueba con un click en el cuadro de opciones o con un «aprobado» escrito.${fuera ? ` O en tu terminal: ${terminal || (s && s.terminal) || 'el mismo comando con --terminal'}` : ''}` });
   if (!s || s.kind !== 'guion') return no(`«${firma}» no es una firma de guion`);
   if (casa === undefined) {
     try { casa = casaDeLaCuenta(userInfo ? { userInfo } : undefined); } catch (e) { return no(`no se pudo resolver la casa de la cuenta (${e.message})`); }
   }
   arbol = arbolDeLaPlataforma(arbol, plataforma);
-  if (!arbol) return no('no pude leer los procesos de la máquina');
+  if (!arbol) return no('no pude leer los procesos de la máquina', { fuera: true });
   const m = porPid(arbol);
   let yo = m.get(pid);
   // el piso de Node relanza el guion con el Node del arnés: su padre es el mismo guion con el Node viejo
@@ -2274,7 +2293,7 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
   let tool;
   if (enWindows) {
     const c = consolaDeWindows(m, yo, casa);
-    if (c.motivo) return no(gitBash().path ? c.motivo : `${c.motivo}; ${SIN_GIT_BASH}`);
+    if (c.motivo) return no(gitBash().path ? c.motivo : `${c.motivo}; ${SIN_GIT_BASH}`, { fuera: true });
     ({ comando, tool } = c);
   } else {
     const consola = yo && m.get(yo.ppid);
@@ -2283,9 +2302,9 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
       avisarConsolaDesconocida(casa, 'FAILED CLOSED', 'el click del dueño no valió', ahora);
       return no('la herramienta cambió la forma de su consola y el arnés no la reconoce (quedó anotado para quien lo mantiene), así que este click no vale');
     }
-    if (comando === null) return no('el guion no lo lanzó la consola de la herramienta');
+    if (comando === null) return no('el guion no lo lanzó la consola de la herramienta', { fuera: true });
     tool = m.get(consola.ppid);
-    if (!tool || !esHerramienta(tool)) return no('la consola no es de la herramienta');
+    if (!tool || !esHerramienta(tool)) return no('la consola no es de la herramienta', { fuera: true });
   }
   const can = canonicaDe(comando);
   // la refirma tras traer main es el mismo comando que el cambio de control

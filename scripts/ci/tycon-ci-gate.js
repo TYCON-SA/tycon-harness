@@ -1708,7 +1708,22 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit }) {
 }
 
 // ── selftest ────────────────────────────────────────────────────────────────────────────────────
+// La autoprueba mide las reglas de las historias, no la del cuadro (que tiene sus pruebas propias): sus exenciones de
+// juguete no traen cuadro, y el modo de esa regla se fija en `aviso` dentro de este proceso, como lo fijan las pruebas.
+// Un verificador no arma cuadros: eso lo hacen sólo los escritores de las constancias
+// El portón corrido por la consola dentro de la autoprueba arranca con el modo fijado por un módulo que se carga antes
+let EN_AVISO = [];
 function selftest() {
+  const antes = SRA.MODO;
+  const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'cigate-modo-'));
+  const fijar = path.join(dir, 'modo-aviso.js');
+  fs.writeFileSync(fijar, `require(${JSON.stringify(path.join(__dirname, '..', 'lib', 'signed-record-approval.js'))}).MODO = 'aviso';\n`);
+  EN_AVISO = ['-r', fijar];
+  SRA.MODO = 'aviso';
+  try { return autoprueba(); } finally { SRA.MODO = antes; EN_AVISO = []; fs.rmSync(dir, { recursive: true, force: true }); }
+}
+
+function autoprueba() {
   // La autoprueba deja la evidencia en el disco sin commitearla: con un `hoy` fijo, anterior a las fechas de corte, no se
   // pone roja sola el día que llega una. Lo que pasa desde cada fecha lo prueban sus suites.
   const HOY_FIJO = '2026-11-01';
@@ -1890,7 +1905,7 @@ function selftest() {
   if (llaveVieja === undefined) delete process.env.TYCON_REVIEW_A_DONE; else process.env.TYCON_REVIEW_A_DONE = llaveVieja;
   const ciInterna = revisar({ hoy: HOY_FIJO, repo: tmp, base });        // en el pull request sigue frenando
   let cliInterna = -1;
-  try { execFileSync(process.execPath, [__filename, '--repo', tmp, '--staged'], { stdio: 'ignore' }); cliInterna = 0; }
+  try { execFileSync(process.execPath, [...EN_AVISO, __filename, '--repo', tmp, '--staged'], { stdio: 'ignore' }); cliInterna = 0; }
   catch (e) { cliInterna = e.status; }
 
   // (j) el CLI en modo `--staged` tiene que SALIR 1: es lo único que git mira para frenar el
@@ -1910,12 +1925,12 @@ function selftest() {
   // equivocado. Así que se le pide la salida y se exige que nombre la regla.
   let cliStaged = { code: 0, out: '' };
   try {
-    cliStaged.out = execFileSync(process.execPath, [__filename, '--repo', tmp, '--staged', '--json'],
+    cliStaged.out = execFileSync(process.execPath, [...EN_AVISO, __filename, '--repo', tmp, '--staged', '--json'],
       { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
   } catch (e) { cliStaged = { code: e.status, out: String(e.stdout || '') }; }
   let cliSinStaged = -1;
   try {
-    execFileSync(process.execPath, [__filename, '--repo', tmp, '--base', base], { stdio: 'ignore' });
+    execFileSync(process.execPath, [...EN_AVISO, __filename, '--repo', tmp, '--base', base], { stdio: 'ignore' });
     cliSinStaged = 0;
   } catch (e) { cliSinStaged = e.status; }
 
@@ -1927,7 +1942,7 @@ function selftest() {
   conStory('---\nstory: "1.1"\nstatus: done\n# falta el cierre\n');
   let cliSalida = 0;
   try {
-    execFileSync(process.execPath, [__filename, '--repo', tmp, '--base', base], { stdio: 'ignore' });
+    execFileSync(process.execPath, [...EN_AVISO, __filename, '--repo', tmp, '--base', base], { stdio: 'ignore' });
   } catch (e) { cliSalida = e.status; }
 
   // ── Chequeo 5: el índice de memoria ───────────────────────────────────────────────
@@ -2020,7 +2035,7 @@ function selftest() {
   // (tmp3 todavía existe acá: se borra más abajo junto con los otros). El aviso sale por stderr y el
   // CLI termina en 0, así que se capturan las DOS salidas con spawnSync — execFileSync sólo devuelve
   // stdout cuando el código es 0.
-  const cliAviso = require('child_process').spawnSync(process.execPath, [__filename, '--repo', tmp3, '--base', baseHeredada], { encoding: 'utf8' });
+  const cliAviso = require('child_process').spawnSync(process.execPath, [...EN_AVISO, __filename, '--repo', tmp3, '--base', baseHeredada], { encoding: 'utf8' });
   const cliAvisoEngramOut = String(cliAviso.stdout || '') + String(cliAviso.stderr || '');
 
   // 🔴 Sin base de merge (historias sin ancestro común, clon shallow) → AVISA, no cae a la punta.
@@ -2072,11 +2087,11 @@ function selftest() {
   for (const t of [tmp7, tmp8, tmp9]) fs.rmSync(t.d, { recursive: true, force: true });
 
   let cliEngram = 0;
-  try { execFileSync(process.execPath, [__filename, '--repo', tmp2, '--base', baseEngram], { stdio: 'ignore' }); }
+  try { execFileSync(process.execPath, [...EN_AVISO, __filename, '--repo', tmp2, '--base', baseEngram], { stdio: 'ignore' }); }
   catch (e) { cliEngram = e.status; }
   // Sale 1 (hay hallazgo), así que execFileSync tira: el JSON viene igual por stdout.
   let jsonEngram = {};
-  try { jsonEngram = JSON.parse(execFileSync(process.execPath, [__filename, '--repo', tmp2, '--base', baseEngram, '--json'], { encoding: 'utf8' })); }
+  try { jsonEngram = JSON.parse(execFileSync(process.execPath, [...EN_AVISO, __filename, '--repo', tmp2, '--base', baseEngram, '--json'], { encoding: 'utf8' })); }
   catch (e) { try { jsonEngram = JSON.parse(String(e.stdout || '{}')); } catch { jsonEngram = {}; } }
 
   for (const d of [tmp2, tmp3, tmp4]) fs.rmSync(d, { recursive: true, force: true });

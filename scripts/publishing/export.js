@@ -1113,6 +1113,8 @@ function nombresPegados(textos, terminos, permitidos = [], rutasDe = null) {
           while (a > 0 && /[A-Za-z0-9_]/.test(linea[a - 1])) a--;
           while (b < linea.length && /[A-Za-z0-9_]/.test(linea[b])) b++;
           const identificador = linea.slice(a, b);
+          // adentro de una imagen o una fuente incrustada en base64 una sigla aparece por azar: no es un nombre
+          if (detector.enArchivoIncrustado(linea, m.index, m[0].length)) continue;
           if (permitido(archivo, identificador)) continue;
           hallazgos.push({ archivo, linea: i + 1, termino: r.termino, identificador });
         }

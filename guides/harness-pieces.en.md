@@ -37,6 +37,7 @@ pipelines/                  the six azure-pipelines-*.yml
   pipelines/templates/      their shared pieces
 packs/                      its README and go/ (the Go pack, turned off); a team's (reviewers, skills, guides, templates) arrive with its profile
 examples/packs/             example packs to copy: they are neither installed nor activated
+docs/charla/                the harness talk and map, to tell others about it (HTML pages that open without a server)
 inbox/                      what is waiting for someone to decide
   inbox/instincts/          the mined instincts
   inbox/dependencies/ · inbox/watcher/   the cards of the two nightly processes

@@ -674,7 +674,14 @@ function handleCarrilEHistoria(event, opts = {}) {
       // uno muy grande no se lee entero: si escribe y nombra una historia o una constancia, frena. Donde corre y donde
       // vive sin historias, la palabra suelta no cuenta: sí la ruta de una historia y la constancia
       if (g.grande) {
-        const nombra = () => (repoConHistorias(aqui) || repoConHistorias(path.dirname(g.archivo)) ? MENCIONA_HISTORIA : NOMBRA_RUTA_DE_HISTORIA).test(g.texto);
+        // donde no hay historias cuenta la ruta de una, no la palabra; y en un guion de JavaScript, un renglón que es entero
+        // un comentario (`// …`, `/* …`, ` * …`) no corre: lo que nombra ahí (un ejemplo de ruta, una clave del tablero) no
+        // es una historia que el guion toca. Con historias en el repo, la palabra cuenta en cualquier lado
+        const nombra = () => {
+          if (repoConHistorias(aqui) || repoConHistorias(path.dirname(g.archivo))) return MENCIONA_HISTORIA.test(g.texto);
+          const codigo = /\.[cm]?[jt]s$/i.test(g.archivo) ? String(g.texto).replace(/^[ \t]*(?:\/\/|\/\*|\*).*$/gm, '') : g.texto;
+          return NOMBRA_RUTA_DE_HISTORIA.test(codigo);
+        };
         if (!g.texto || ((guionEscribe(g.texto) || algunOpenEscribe(g.texto)) && nombra())) {
           return { block: `⛔ tycon-pipeline — GUION QUE NO SE PUEDE LEER ENTERO\n\n  ${g.archivo}\n  (detectado en ${via})\n  Es demasiado grande para ver qué escribe, y nombra una historia o una constancia. Una historia se edita con\n  la herramienta de edición (Edit/Write); una constancia la firma una persona.\n${alDia(g.archivo)}` };
         }

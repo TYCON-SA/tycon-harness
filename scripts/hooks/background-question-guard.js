@@ -147,6 +147,21 @@ function esSoloClick(home, firma) {
 }
 
 /**
+ * ¿La firma `firma` de la sesión `sid` tiene su renglón abierto en la lista de firmas del dueño? Sin poder leer la lista,
+ * no (queda anotado): el cuadro se muestra en la pestaña, que no firma nada por sí solo, en lugar de quedar sin camino.
+ */
+function anotadaEnLaLista({ home, sid, firma, env, arnes }) {
+  try {
+    const sl = require('../lib/signature-list.js');
+    const { filas } = sl.abiertos(home, { arnes, env });
+    return filas.some((f) => sl.tipoDe(f) === 'firma' && f.destino === sid && f.firma === firma);
+  } catch (e) {
+    logError(home, `no pude leer la lista de firmas (${(e && e.message) || e}): el cuadro de «${firma}» se mostró en su pestaña`);
+    return false;
+  }
+}
+
+/**
  * La negativa: a quién mandarle la pregunta y qué. `firma`: el id del sello, si la pregunta trae uno; `soloClick`, si esa
  * firma sólo la aprueba un click en la pestaña que trabaja; `duda`: no se pudo leer el registro de las lanzadas.
  */
@@ -157,7 +172,7 @@ function textoDeLaNegativa({ nombre, sid, firma = null, soloClick = false, duda 
       : `Esta sesión la abrió la coordinadora: no le preguntes a la persona. Mandale a «${nombre}» (${sid}) por SendMessage la pregunta tal cual,`,
     'lo que se decide en tres renglones (el plan, si es un plan) y la ruta del archivo. Esperá su aviso.',
   ];
-  if (firma && soloClick) partes.push('Es una firma que sólo aprueba un click en la pestaña que trabaja, y su sello nombra otra sesión: se muestra en la pestaña de esa sesión, o queda la terminal del dueño.');
+  if (firma && soloClick) partes.push('Es una firma que sólo aprueba un click en la pestaña que trabaja, y su sello nombra otra sesión: se muestra en la pestaña de esa sesión, y el dueño lo contesta ahí o por control remoto.');
   else if (firma) partes.push('Es una pregunta de firma: va tal cual, sin cambiarle una letra; la coordinadora la muestra en su pestaña, y con el click repetís el comando acá.');
   return partes.join(' ');
 }
@@ -448,7 +463,12 @@ function decidir(evento, { home = os.homedir(), env = process.env, arnes, ahora 
   // registro de preguntas: ese cuadro no es una pregunta para la coordinadora
   const preguntas = d.tool_input && Array.isArray(d.tool_input.questions) ? d.tool_input.questions.length : 1;
   const sellos = textoDe(d.tool_input).match(new RegExp(SELLO.source, 'g')) || [];
-  if (soloClick && m[2] === String(sid) && preguntas === 1 && sellos.length === 1) return null;
+  const propio = !!m && m[2] === String(sid) && preguntas === 1 && sellos.length === 1;
+  if (soloClick && propio) return null;
+  // una firma de esta sesión que no quedó en la lista del dueño (la lista apagada, o el pedido no se anotó) tampoco tiene
+  // cómo llegarle a la coordinadora: copiada no vale. Se muestra acá, como la de sólo click; antes, la salida era la
+  // terminal del dueño (T-453). Con su renglón en la lista, la pasa la coordinadora con owner-next
+  if (propio && !anotadaEnLaLista({ home, sid, firma, env, arnes })) return null;
   // la coordinadora tiene sus minutos para contestar; si no, la pregunta le llega a la persona y la sesión no queda quieta.
   // El registro lo lleva este freno: sin poder leerlo o escribirlo, se niega como siempre, y queda anotado
   let espera = null;
