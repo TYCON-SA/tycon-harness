@@ -130,7 +130,8 @@ function tinyDom() {
     return n;
   };
   const byId = { board: node('section'), boardBody: node('div') };
-  return { document: { createElement: node, getElementById: (id) => byId[id] || null }, byId };
+  // los dibujos SVG (la curva del pronóstico, los íconos) se arman con createElementNS: el mismo nodo, con su etiqueta
+  return { document: { createElement: node, createElementNS: (_ns, tag) => node(tag), getElementById: (id) => byId[id] || null }, byId };
 }
 const all = (n, pred, out = []) => { if (pred(n)) out.push(n); (n.children || []).forEach((c) => all(c, pred, out)); return out; };
 const textOf = (n) => (n.textContent || '') + (n.children || []).map(textOf).join('');

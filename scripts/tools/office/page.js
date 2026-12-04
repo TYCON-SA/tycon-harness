@@ -43,7 +43,7 @@ const EN={
   // lo que espera una sesión, como lo dicen las ejecuciones
   "el plan espera tu firma":"the plan waits for your signature","Espera su turno para entrar":"Waits for its turn to merge",
   "Libre":"Free","Coordinando":"Coordinating","Inactiva":"Inactive","Terminado, falta cerrar":"Done, still to close","Pasada de la hora":"Past its time","En hora":"On time",
-  "Agentes de IA":"AI agents","Pendientes":"Pending","tocá para ver el detalle":"tap to see the detail","TU FIRMA":"SIGN","PARADA":"STOPPED",
+  "Agentes de IA":"AI agents","Pendientes":"Pending","Cómo viene":"How it is going","Pendientes por día":"Pending per day","tocá para ver el detalle":"tap to see the detail","TU FIRMA":"SIGN","PARADA":"STOPPED",
   "A medio camino":"Halfway","Camino corto":"Short path","Cargando las oficinas…":"Loading the offices…","Con la coordinadora":"With the coordinator","Con las sesiones":"With the sessions",
   "Con quién":"With whom","Con qué sesión":"With which session","Con vos":"With you","De la historia":"From the story","Detalle de la sesión":"Session detail","Detalle de la tarjeta":"Card detail",
   "El mensaje está vacío.":"The message is empty.","En pausa":"Paused","Espera a la Coordinadora":"Waits for the coordinator","Espera tu firma":"Waits for your signature","Esperan a main":"Waiting for main",
@@ -1032,6 +1032,13 @@ function abrirTablero(){sel=null;desks.forEach(pintarTag);const K=T.kanban()||{}
   const A=K.abiertas;if(A&&A.linea){if(A.principal)panel.append(mk("h4",null,A.principal.nombre));panel.append(mk("p","m",A.principal?A.principal.detalle:A.linea));if(A.hora)panel.append(mk("p","m",A.hora));if(!A.principal&&A.nota&&A.nota!==A.linea)panel.append(mk("p","m",A.nota));
     if((A.otros||[]).length){panel.append(mk("h4",null,"Otros proyectos"));const ul=mk("ul","list");A.otros.forEach(p=>ul.append(mk("li",null,p.renglon)));panel.append(ul);}}
   const toca=(meta&&meta.teToca)||[];if(toca.length){panel.append(mk("h4","toca","Te toca"));const ul=mk("ul","toca");toca.forEach(t=>ul.append(mk("li",null,t)));panel.append(ul);}
+  // el pronóstico (historia 8.339): la curva de lo que queda, un punto por día con foto (los días sin foto no se rellenan),
+  // la línea y las altas y los cierres de la semana. Los contadores de arriba no cambian
+  const P=K.pronostico;if(P&&P.linea){const bx=mk("div","pronostico"),pts=(P.puntos||[]).filter(p=>p&&typeof p.dia==="string"&&Number.isFinite(p.tareas));
+    if(pts.length){const NS="http://www.w3.org/2000/svg",W=320,H=80,nd=(t,a)=>{const n=document.createElementNS(NS,t);Object.entries(a).forEach(([k,v])=>n.setAttribute(k,String(v)));return n},dn=s=>Date.UTC(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10))/864e5,x0=dn(pts[0].dia),span=Math.max(1,dn(pts[pts.length-1].dia)-x0),top=Math.max(1,...pts.map(p=>p.tareas)),X=p=>(8+(W-16)*(dn(p.dia)-x0)/span).toFixed(1),Y=p=>(H-8-(H-16)*p.tareas/top).toFixed(1);
+      const sv=nd("svg",{viewBox:"0 0 "+W+" "+H,width:W,height:H,role:"img","aria-label":"Pendientes por día"});sv.appendChild(nd("polyline",{points:pts.map(p=>X(p)+","+Y(p)).join(" "),fill:"none",stroke:"#9cc2ff","stroke-width":2}));
+      pts.forEach(p=>{const c=nd("circle",{cx:X(p),cy:Y(p),r:3.5,fill:"#9cc2ff"}),t=nd("title",{});t.textContent=p.dia.slice(8,10)+"/"+p.dia.slice(5,7)+": "+p.tareas;c.appendChild(t);sv.appendChild(c);});bx.append(sv);}
+    bx.append(mk("p","m","Pendientes: "+P.linea));if(P.semana)bx.append(mk("p","m","Esta semana: "+P.semana.altas+" altas · "+P.semana.cierres+" cierres"));panel.append(mk("h4",null,"Cómo viene"),bx);}
   // lo que no se está trabajando no estira el detalle: con muchas, se abre a pedido, y sigue abierto cuando llega otra foto
   orden.forEach(c=>{const rows=c.tarjetas;if(!rows.length)return;const h=mk("h4",null,c.nombre+" · "+rows.length);h.style.color=c.color;panel.append(h);
     const lista=()=>{const ul=mk("ul","list");rows.forEach(r=>{const li=mk("li");li.append(Object.assign(mk("b",null,r.titulo||""),{translate:false}));if(c.id==="medio")li.append(mk("span","m",r.accion||""));else{li.append(mk("span","m",[r.quien,r.hora,r.espera?"espera "+r.espera:"",r.marca,r.motivo].filter(Boolean).join(" · ")));if(r.nota)li.append(Object.assign(mk("span","m",r.nota),{translate:false}));}ul.append(li);});return ul;};

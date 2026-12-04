@@ -1080,6 +1080,30 @@ changes its title or promised time, and a done row never goes back. If something
 comes from not seeing it. On a board without numbers or with a badly written row it does not write: it says so under «No se
 pudo leer» until a `save` makes it sound.
 
+### The forecast of what is left
+
+The board keeps one photo per day of how many pending items are left. With those photos, the office says how fast what is
+left goes down or up. The line above the kanban ends in «Pendientes: …», and the Pendientes panel (the one on the wall,
+when tapped) shows the same line, a curve with one dot per day with a photo, and the week's additions and closings.
+
+What the line can say (the office speaks Spanish):
+
+- «a este ritmo se vacía el DD/MM»: it goes down, and at this pace nothing is left on that day;
+- «baja N por semana»: it goes down, but so slowly that it would empty in more than 90 days;
+- «crece N por semana»: more comes in than is closed;
+- «estable»: it moves less than 1 item per week, either way;
+- «sin dato: N de 7 días»: there are fewer than 7 days with a photo, and the curve shows the ones there are.
+
+The count uses the last 14 days with a photo, from the start date. A day without a photo is not filled in: the office was
+not open, and that does not mean nothing changed. The pace comes from the line that best fits those days, so one day with
+many additions or closings does not change the forecast on its own. Rows waiting with a date in `termina` («antes del
+7/12») are counted apart: «· N esperan una fecha de afuera». With the board on the site and this machine's photos, the
+line adds «con las fotos de esta máquina».
+
+A person or the coordinator sets the start date with `board.js set-meta pronosticoDesde YYYY-MM-DD`. A date that does not
+exist is not saved. If the board's date is not valid, the line says so («la fecha de arranque del pronóstico no vale:
+cuento todo»). If the board grows over 7 photos in a row, the board's notice says «el tablero crece hace N días seguidos».
+
 ### The «Hoy» and «Pendientes» tables
 
 The two tables build themselves from the same cards as the kanban, and nobody writes them: not the coordinator, not a
