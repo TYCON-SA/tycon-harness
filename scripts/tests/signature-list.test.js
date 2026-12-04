@@ -255,15 +255,16 @@ test('OwnerNext_SinDistincion_YTerminal (T12) — @story-8.153 @ac-12', (t) => {
   designar(toy.casa);
   sesion(toy.casa, 'ses-coord');
   sesion(toy.casa, 'ses-a');
-  // `adversarial-skip` no se corre desde otra pestaña y no se delega: a la coordinadora no le da cuadro, le da la pestaña
-  // de su sesión y la terminal (@story-8.319 AC 4)
-  const cmd = `node ${MARKER} sign-adversarial-skip --story s --reason porque`;
-  firma(toy, { firmaId: 'adversarial-skip', comando: cmd, titulo: 'saltear el pase adversarial con constancia' });
+  // la confirmación de la designación no se corre desde otra pestaña y no se delega: a la coordinadora no le da cuadro,
+  // le da la pestaña de su sesión y la terminal (@story-8.319 AC 4). Los salteos con constancia sí llevan su cuadro
+  // (T-475: owner-window.test.js)
+  const cmd = `node ${path.join(__dirname, '..', 'lib', 'delegated-signing.js')} confirm-designation`;
+  firma(toy, { firmaId: 'designation-confirm', comando: cmd, titulo: 'confirmar la designación' });
   const r = sl.siguiente(opts(toy, { sesion: 'ses-coord', validar: () => ({ ok: false }) }));
   assert.strictEqual(r.tipo, 'via', JSON.stringify(r));
   assert.strictEqual(r.destino, 'ses-a');
   assert.strictEqual(r.pregunta, undefined);
-  assert.match(r.texto, /sign-adversarial-skip/);
+  assert.match(r.texto, /no se da desde la pestaña de otra sesión/);
   // un renglón de la terminal sale al final, sin cuadro
   const crudo = crudas(toy);
   fs.writeFileSync(sl.archivo(toy.casa), JSON.stringify([{ id: 't1', key: 'k', file: '/f/t1.command', kind: 'x', title: 'por la terminal', at: antes(100) }, ...crudo]));
