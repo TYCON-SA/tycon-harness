@@ -104,7 +104,16 @@ test('T2 Lanzada_DictadoSeNiega_ExitPlanModePasa @story-8.211 @ac-2', (t) => {
 
 test('T3 Lanzada_PreguntaDeFirma_TalCual @story-8.211 @ac-3', (t) => {
   const toy = maquina(t);
-  const plan = decidir(toy, evento(LANZADA, 'AskUserQuestion', pregunta(`¿Aprobás aprobar el plan? (firma plan-approval · sesión ${LANZADA} · código fabb4d5f)`)));
+  const delPlan = pregunta(`¿Aprobás aprobar el plan? (firma plan-approval · sesión ${LANZADA} · código fabb4d5f)`);
+  // T-453: sin renglón en la lista del dueño, la coordinadora no tiene cómo mostrarla (copiada no vale): se muestra acá
+  assert.strictEqual(decidir(toy, evento(LANZADA, 'AskUserQuestion', delPlan)), null);
+  // con su renglón, la pasa la coordinadora: la pregunta va tal cual
+  fs.writeFileSync(path.join(toy.arnes, 'team-profile.json'), JSON.stringify({ approvals: { ...PERFIL.approvals, signature_list: 'on' } }));
+  const SL = require('../lib/signature-list.js');
+  for (const firma of ['plan-approval', 'adhoc-lane:sobre-cupo']) {
+    SL.anotarFirma({ casa: toy.casa, firma, titulo: firma, sesion: LANZADA, destino: LANZADA, comando: `node marker.js ${firma}`, palabras: ['node', 'marker.js', firma], cwd: toy.carpeta, ahora: Date.now() });
+  }
+  const plan = decidir(toy, evento(LANZADA, 'AskUserQuestion', delPlan));
   assert.strictEqual(plan.decision, 'deny');
   assert.match(plan.reason, /tal cual/);
   assert.doesNotMatch(plan.reason, /terminal/);
@@ -115,22 +124,24 @@ test('T3 Lanzada_PreguntaDeFirma_TalCual @story-8.211 @ac-3', (t) => {
 
 // Nombrar o retirar a la coordinadora sólo lo aprueba un click en la pestaña que trabaja. Una coordinadora nueva que
 // abrió la vieja con `open` (15/11) no podía mostrar ese cuadro y quedaba sólo la terminal: ahora lo muestra en su
-// pestaña, donde lo contesta el dueño (o por control remoto). La terminal sigue como salida de emergencia.
+// pestaña, donde lo contesta el dueño (o por control remoto). La negativa ya no ofrece la terminal (T-453).
 test('T27 BgGuard_SoloClickDeLaPropiaSesion_Pasa — el cuadro de nombrar la coordinadora se muestra en su pestaña', (t) => {
   const toy = maquina(t);
   const propia = decidir(toy, evento(LANZADA, 'AskUserQuestion', pregunta(`¿Nombrás coordinadora a esta sesión? (firma designation-set · sesión ${LANZADA} · código 1a2b3c4d)`)));
   assert.strictEqual(propia, null, JSON.stringify(propia));
   assert.strictEqual(decidir(toy, evento(LANZADA, 'AskUserQuestion', pregunta(`¿La retirás? (firma designation-withdraw · sesión ${LANZADA} · código 1a2b3c4e)`))), null);
-  // el sello de otra sesión, una firma que no es de sólo click o una pregunta libre siguen yendo a la coordinadora
+  // el sello de otra sesión o una pregunta libre siguen yendo a la coordinadora; una firma que no es de sólo click, sin
+  // renglón en la lista, también se muestra acá (T-453, T37)
   assert.strictEqual(decidir(toy, evento(LANZADA, 'AskUserQuestion', pregunta(`¿Nombrás coordinadora? (firma designation-set · sesión ses-otra · código 1a2b3c4d)`))).decision, 'deny');
-  assert.strictEqual(decidir(toy, evento(LANZADA, 'AskUserQuestion', pregunta(`¿Aprobás el plan? (firma plan-approval · sesión ${LANZADA} · código fabb4d5f)`))).decision, 'deny');
+  assert.strictEqual(decidir(toy, evento(LANZADA, 'AskUserQuestion', pregunta(`¿Aprobás el plan? (firma plan-approval · sesión ${LANZADA} · código fabb4d5f)`))), null);
   assert.strictEqual(decidir(toy, evento(LANZADA)).decision, 'deny');
   // con otra pregunta en el mismo cuadro, o dos sellos en una, va a la coordinadora (lo encontró el pase adversarial)
   const dos = { questions: [pregunta(`¿Nombrás coordinadora? (firma designation-set · sesión ${LANZADA} · código 1a2b3c4d)`).questions[0],
     pregunta(`¿Aprobás el plan? (firma plan-approval · sesión ${LANZADA} · código fabb4d5f)`).questions[0]] };
   assert.strictEqual(decidir(toy, evento(LANZADA, 'AskUserQuestion', dos)).decision, 'deny');
   assert.strictEqual(decidir(toy, evento(LANZADA, 'AskUserQuestion', pregunta(`¿Nombrás? (firma designation-set · sesión ${LANZADA} · código 1a2b3c4d) ¿Y el plan? (firma plan-approval · sesión ${LANZADA} · código fabb4d5f)`))).decision, 'deny');
-  // la negativa del freno de firmas lo dice: el cuadro va en esta pestaña, se avisa a la coordinadora y queda la terminal
+  // la negativa del freno de firmas lo dice: el cuadro va en esta pestaña y se avisa a la coordinadora; la terminal no se
+  // ofrece (T-453)
   const cuadro = oa.cuadroDe({ firma: 'designation-set', destino: LANZADA, que: 'nombrar coordinadora', siSaleMal: 'x', huella: '1a2b3c4d',
     soloClick: true, descripciones: ['Esa sesión firma en tu nombre.', 'No cambia nada.'] });
   const r = ow.negarSinVentana('esta sesión corre de fondo', ['designation-set'], LANZADA, cuadro, true, false, { name: 'Coordinadora', sid: COORD });
@@ -138,7 +149,7 @@ test('T27 BgGuard_SoloClickDeLaPropiaSesion_Pasa — el cuadro de nombrar la coo
   assert.match(r.texto, /SendMessage/);
   assert.match(r.texto, /Coordinadora/);
   assert.match(r.texto, /control remoto/);
-  assert.match(r.texto, /--terminal/);
+  assert.doesNotMatch(r.texto, /terminal/);
 });
 
 test('T4 NoLanzada_Pasa @story-8.211 @ac-4', (t) => {
@@ -288,9 +299,9 @@ test('T10 FirmaEnLanzada_TextoALaCoordinadora @story-8.211 @ac-12', (t) => {
   const lanzada = ow.negarSinVentana('esta sesión corre de fondo', ['plan-approval'], 's', cuadro, true, false, coord);
   assert.match(lanzada.texto, /SendMessage/);
   assert.match(lanzada.texto, /Coordinadora/);
-  // sin la lista, la pregunta no viaja para que la copien (fila 149): la firma va a la terminal
-  assert.doesNotMatch(lanzada.texto, new RegExp(cuadro.pregunta.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')));
-  assert.doesNotMatch(lanzada.texto, /mostrale AskUserQuestion/);
+  // sin la lista, la pregunta no viaja para que la copien (fila 149): el cuadro se muestra en esta pestaña (T-453)
+  assert.match(lanzada.texto, /sin la pregunta \(copiada no vale\)/);
+  assert.match(lanzada.texto, /mostrale AskUserQuestion/);
   const anotada = ow.negarSinVentana('esta sesión corre de fondo', ['plan-approval'], 's', cuadro, true, true, coord);
   assert.match(anotada.texto, /ya quedó anotado/);
   const deHoy = ow.negarSinVentana('esta sesión corre de fondo', ['plan-approval'], 's', cuadro, true, false, null);
@@ -298,7 +309,7 @@ test('T10 FirmaEnLanzada_TextoALaCoordinadora @story-8.211 @ac-12', (t) => {
   const cupo = { ...cuadro, soloClick: true, descripciones: ['sigue', 'no sigue'] };
   // una de sólo click se muestra en la pestaña que trabaja, y la coordinadora se entera (T27)
   const soloClick = ow.negarSinVentana('pasar el tope', ['adhoc-lane:sobre-cupo'], 's', cupo, true, false, coord);
-  assert.match(soloClick.texto, /terminal/);
+  assert.doesNotMatch(soloClick.texto, /terminal/);
   assert.match(soloClick.texto, /Coordinadora/);
   assert.match(soloClick.texto, /mostrale AskUserQuestion/);
 });
@@ -633,13 +644,14 @@ test('T30 FirmaEnLanzada_SinLista_NoPideCopiarLaPregunta @fila-149', () => {
   const cuadro = oa.cuadroDe({ firma: 'plan-approval', destino: 's', que: 'aprobar el plan', detalle: 'la cita: «x»', siSaleMal: 'se rehace', huella: 'abcd1234' });
   const coord = { name: 'Coordinadora', sid: COORD };
   const r = ow.negarSinVentana('esta sesión corre de fondo', ['plan-approval'], 's', cuadro, true, false, coord, 'la lista de firmas está apagada en esta máquina');
-  assert.doesNotMatch(r.texto, literal(cuadro.pregunta), 'no trae la pregunta para copiarla');
-  assert.doesNotMatch(r.texto, /sin cambiarle una letra|pregunta exacta/);
-  // dice por qué no le llega a la coordinadora, le avisa a ella y da la terminal
+  // a la coordinadora le va lo que se decide, sin la pregunta: el cuadro se muestra acá (T-453)
+  assert.match(r.texto, /sin la pregunta \(copiada no vale\)/);
+  assert.doesNotMatch(r.texto, /pregunta exacta/);
+  // dice por qué no le llega a la coordinadora y le avisa a ella; la terminal no
   assert.match(r.texto, /la lista de firmas está apagada en esta máquina/);
   assert.match(r.texto, /SendMessage/);
   assert.match(r.texto, /Coordinadora/);
-  assert.match(r.texto, /--terminal/);
+  assert.doesNotMatch(r.texto, /terminal/);
   // varias firmas: tampoco se manda la pregunta de cada una
   const varias = ow.negarSinVentana('esta sesión corre de fondo', ['plan-approval', 'save'], 's', cuadro, true, false, coord, 'la lista de firmas está apagada en esta máquina');
   assert.doesNotMatch(varias.texto, /se la mandás|la pregunta de cada una/);
@@ -651,7 +663,8 @@ test('T31 FirmaEnLanzada_NoRepetirAntesDelAviso @fila-149', () => {
   const cuadro = oa.cuadroDe({ firma: 'plan-approval', destino: 's', que: 'aprobar el plan', detalle: 'la cita: «x»', siSaleMal: 'se rehace', huella: 'abcd1234' });
   const coord = { name: 'Coordinadora', sid: COORD };
   const sinLista = ow.negarSinVentana('esta sesión corre de fondo', ['plan-approval'], 's', cuadro, true, false, coord, 'la lista de firmas está apagada en esta máquina');
-  assert.match(sinLista.texto, /No repitas el comando hasta que/);
+  // sin la lista, el cuadro se muestra acá: se repite con el click, no con el aviso de la coordinadora (T-453)
+  assert.match(sinLista.texto, /Con su click, repetí el mismo comando/);
   const anotada = ow.negarSinVentana('esta sesión corre de fondo', ['plan-approval'], 's', cuadro, true, true, coord);
   assert.match(anotada.texto, /No repitas el comando hasta que/);
   // un click a otra pregunta no manda a mostrarla de nuevo: el motivo dice sólo que el click fue a otra
@@ -765,4 +778,68 @@ test('T34 BgGuard_RegistroDeRelevoIlegible_NiegaSinPlazo @story-8.159', (t) => {
   assert.match(r.reason, /SendMessage/);
   assert.doesNotMatch(r.reason, /min no te la resuelve/, 'sin registro no hay plazo que prometer');
   assert.match(erroresDe(toy), /no pude llevar el registro de las preguntas.*negué sin plazo/);
+});
+
+// ── T-453: el freno no le ofrece la terminal a la sesión ────────────────────────────────────────────────────────────
+// El dueño recibía comandos de terminal porque cada negativa terminaba con «Si prefiere la terminal: …» y, sin la lista de
+// firmas, la sesión lanzada mandaba el comando a la coordinadora. La terminal queda sólo para lo que no tiene cuadro (la
+// emergencia): todo lo demás sale por un cuadro, en esta pestaña o en la de la coordinadora.
+
+// 🔴 Falla con: cualquier negativa de la ventana del dueño que nombre la terminal fuera de ONLY_IN_TERMINAL
+test('T35 NegativaSinTerminal_TodasLasFirmas @T-453', () => {
+  const S = require('../lib/signatures.js');
+  const coord = { name: 'Coordinadora', sid: COORD };
+  const base = oa.cuadroDe({ firma: 'plan-approval', destino: 's', que: 'aprobar el plan', detalle: 'la cita: «x»', siSaleMal: 'se rehace', huella: 'abcd1234' });
+  const cuadros = [null, { error: 'no se pudo' }, base, { ...base, soloClick: true, descripciones: ['sigue', 'no sigue'] }, { ...base, clickDelDueno: true }];
+  let vistas = 0;
+  for (const s of S.SIGNATURES) {
+    if (S.ONLY_IN_TERMINAL.includes(s.id)) continue;
+    for (const cuadro of cuadros) for (const deFondo of [false, true]) for (const anotado of [false, true]) for (const c of [null, coord]) {
+      for (const ids of [[s.id], [s.id, 'save']]) {
+        const r = ow.negarSinVentana('esta sesión corre de fondo', ids, 's', cuadro, deFondo, anotado, c, 'la lista de firmas está apagada en esta máquina');
+        assert.doesNotMatch(r.texto, /terminal/i, `${ids.join('+')} ${JSON.stringify({ cuadro: cuadro && Object.keys(cuadro), deFondo, anotado, c: !!c })}: ${r.texto}`);
+        vistas++;
+      }
+    }
+  }
+  assert.ok(vistas > 500, `recorrió ${vistas} negativas`);
+  // lo que no tiene cuadro sigue en la terminal
+  for (const id of S.ONLY_IN_TERMINAL) assert.match(ow.negarSinVentana('sin ventana', [id], 's', null).texto, /terminal/, id);
+});
+
+// 🔴 Falla con: sin la lista, la sesión lanzada manda el comando de la terminal a la coordinadora (el caso del 4/12)
+test('T36 FirmaEnLanzada_SinLista_CuadroEnEstaPestana @T-453', () => {
+  const cuadro = oa.cuadroDe({ firma: 'plan-approval', destino: 's', que: 'aprobar el plan', detalle: 'la cita: «x»', siSaleMal: 'se rehace', huella: 'abcd1234' });
+  const coord = { name: 'Coordinadora', sid: COORD };
+  const r = ow.negarSinVentana('esta sesión corre de fondo', ['plan-approval'], 's', cuadro, true, false, coord, 'la lista de firmas está apagada en esta máquina');
+  assert.match(r.texto, /mostrale AskUserQuestion/);
+  assert.match(r.texto, literal(cuadro.pregunta));
+  assert.match(r.texto, /la lista de firmas está apagada en esta máquina/);
+  assert.match(r.texto, /SendMessage/);
+  assert.match(r.texto, /Coordinadora/);
+  assert.match(r.texto, /control remoto/);
+  // a la coordinadora no le va la pregunta para copiar: sólo lo que se decide
+  assert.match(r.texto, /sin la pregunta/);
+  assert.doesNotMatch(r.texto, /terminal/i);
+});
+
+// 🔴 Falla con: el gancho manda a la coordinadora el cuadro de firma de una lanzada aunque la lista no lo tenga anotado
+//    (entonces la coordinadora no tiene cómo mostrarlo y la firma queda sin camino)
+test('T37 BgGuard_CuadroPropioSinRenglon_Pasa_ConRenglon_ALaCoordinadora @T-453', (t) => {
+  const toy = maquina(t);
+  const propio = pregunta(`¿Aprobás el plan? (firma plan-approval · sesión ${LANZADA} · código fabb4d5f)`);
+  // la lista apagada (el perfil de juguete no la prende): el cuadro con el sello de esta sesión se muestra acá
+  assert.strictEqual(decidir(toy, evento(LANZADA, 'AskUserQuestion', propio)), null);
+  // el sello de otra sesión, o una pregunta libre, siguen yendo a la coordinadora
+  assert.strictEqual(decidir(toy, evento(LANZADA, 'AskUserQuestion', pregunta(`¿Aprobás el plan? (firma plan-approval · sesión ses-otra · código fabb4d5f)`))).decision, 'deny');
+  assert.strictEqual(decidir(toy, evento(LANZADA)).decision, 'deny');
+  // con la lista prendida y el pedido anotado para esta sesión, lo pasa la coordinadora: el cuadro de acá se niega
+  fs.writeFileSync(path.join(toy.arnes, 'team-profile.json'), JSON.stringify({ approvals: { ...PERFIL.approvals, signature_list: 'on' } }));
+  const SL = require('../lib/signature-list.js');
+  SL.anotarFirma({ casa: toy.casa, firma: 'plan-approval', titulo: 'aprobar el plan', sesion: LANZADA, destino: LANZADA,
+    comando: 'node marker.js complete-step approve-plan --approved "x"', palabras: ['node', 'marker.js', 'complete-step', 'approve-plan', '--approved', 'x'], cwd: toy.carpeta, ahora: Date.now() });
+  const r = decidir(toy, evento(LANZADA, 'AskUserQuestion', propio));
+  assert.ok(r && r.decision === 'deny', JSON.stringify(r));
+  assert.match(r.reason, /SendMessage/);
+  assert.doesNotMatch(r.reason, /terminal/i);
 });

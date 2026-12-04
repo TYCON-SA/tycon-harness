@@ -3117,6 +3117,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/no-terminal-offer.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/coordination-writes.test.js",
       "requiere": []
     },

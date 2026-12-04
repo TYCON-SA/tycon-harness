@@ -303,21 +303,21 @@ function escalate(sessionId, marker, reason, failures) {
   writeMarker(sessionId, marker);
   // La decisión de seguir le llega al dueño como un pendiente (lib/autonomy-decision.js): el renglón en su lista, con el
   // cuadro que sale de la detención. El botón de pánico no: lo saca una persona a mano. Si la lista no se pudo escribir,
-  // el cierre se deja pasar igual, y la decisión queda en la sesión o en la terminal del dueño.
+  // el cierre se deja pasar igual, y la decisión queda en el cuadro que arma la sesión con resume-autonomy.
   const ad = require('./lib/autonomy-decision.js');
   const markerJs = path.join(__dirname, 'marker.js');
-  const terminal = ad.comandoDeLaTerminal(markerJs, sessionId);
   let decision;
   if (/^hard-escape/.test(String(reason))) decision = ad.textoDelPanico(ad.panico(STATE_DIR, process.env) || 'STOP_AUTONOMY');
   else {
     let anotado;
     try { anotado = ad.anotar({ casa: os.homedir(), sesion: sessionId, marker, cwd: marker.repoPath || process.cwd(), markerJs }); } catch (e) { anotado = { ok: false, motivo: String((e && e.message) || e) }; }
     if (!anotado.ok) require('./lib/story-gate-io.js').appendLog(STATE_DIR, 'gates.log', sessionId, { repoPath: marker.repoPath || null, name: 'autonomy-decision', status: 'error', motivo: anotado.motivo });
-    decision = ad.textoDelBloqueo({ anotado, terminal });
+    decision = ad.textoDelBloqueo({ anotado });
   }
-  // La persona ve el rojo tal como quedó registrado, sin depender de que el agente lo transcriba, y cómo sigue desde su terminal.
+  // La persona ve el rojo tal como quedó registrado, sin depender de que el agente lo transcriba, y cómo sigue: con su
+  // click en el cuadro, no con un comando de la terminal (T-453)
   const crudo = `🛑 El modo autónomo se detuvo: ${reason}. Sigue en rojo, tal cual:\n${fallos.map((f) => `  - ${f}`).join('\n')}\n` +
-    `Para que siga en autónomo, desde tu terminal: ${terminal}`;
+    'Para que siga en autónomo: tu click en el cuadro que te muestra la sesión, o la coordinadora si la sesión es de fondo.';
   toPerson = toPerson ? `${toPerson}\n${crudo}` : crudo;
   // Un block de un solo tiro: fuerza a Claude a relayear al humano ANTES de cerrar; como
   // autonomous ya es false, el próximo intento de stop se permite.

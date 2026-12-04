@@ -1207,7 +1207,7 @@ firma_delegada '[{"path":"scripts/ci/toy-rules.json","blob":"0000000000000000000
 TYCON_FROM_FORK=true run "${R}" "${T}/ta429-delegada.out"
 is "A429 una delegada nueva en una copia ajena que no afloja nada: rojo" "1" "${RC}"
 has "A429 …con el motivo de la copia ajena" "${T}/ta429-delegada.out" "${AJENA}"
-NUEVA='una aprobación por delegación nueva ya no vale: el dueño la firma en la ventana o en su terminal'
+NUEVA='una aprobación por delegación nueva ya no vale: el dueño la firma con su click en la ventana o en el cuadro'
 # T36 BaseControls_DelegacionNueva_Rojo @story-8.139 @ac-36
 R="${T}/t53"; carpeta_base "${R}"; H="$(hash_de "${ENTRIES}")"
 lab_git -C "${R}" checkout -q -b t53-completa; mkdir -p "${R}/${CARPETA}"; firma_delegada "${ENTRIES}" "" > "${R}/${CARPETA}${H}.json"; commit "${R}" "firma delegada"
@@ -1611,7 +1611,7 @@ SELF_Q="'${SCRIPT//\'/\'\\\'\'}'"
 # T1 BaseControls_Pending_PrintsAbsoluteScriptPath @story-8.237 @ac-1
 ( cd "${T}" && bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido ) > "${T}/ruta-pending.out" 2>&1
 has "T1 Pending_PrintsAbsoluteScriptPath: el comando de la sesión lleva la ruta completa" "${T}/ruta-pending.out" "la firma, desde la sesión (el dueño la aprueba en la ventana de permiso, o, donde la ventana no llega, con su click en el cuadro de opciones o su «aprobado»): bash ${SELF_Q} approve --root"
-has "T1 …y el de la terminal también" "${T}/ruta-pending.out" "o, si prefiere, en su terminal: bash ${SELF_Q} approve --root"
+lacks "T1 …y no le da la terminal a la sesión (T-453)" "${T}/ruta-pending.out" "en su terminal"
 lacks "T1 …ninguno con la ruta relativa" "${T}/ruta-pending.out" "bash scripts/ci/run-base-controls.sh approve"
 
 # T2 BaseControls_PrintedCommand_RunsFromAnotherFolder @story-8.237 @ac-2: el guion en una carpeta con espacio y apóstrofo,
@@ -1633,8 +1633,8 @@ lacks "T2 …nunca «no such file»" "${T}/obrien-classify.out" "No such file"
 ENTRIES="$(sed -n "s/^la firma, desde la sesión.* --entries '\(.*\)'\$/\1/p" "${T}/ruta-pending.out" | head -n 1)"
 ( cd "${T}" && bash "${SCRIPT}" approve --root "${R}" --base main --out .tycon/control-changes.jsonl --entries "${ENTRIES}" < /dev/null ) > "${T}/ruta-approve.out" 2>&1; RC=$?
 is "T3 ApproveWithoutApproval_TerminalCommandIsAbsolute: sin el «Sí» no firma (exit)" "1" "${RC}"
-has "T3 …y el motivo trae el comando de la terminal entero" "${T}/ruta-approve.out" "bash ${SELF_Q} approve --root '${R}' --base 'main' --out '.tycon/control-changes.jsonl' --entries '${ENTRIES}' --terminal"
-lacks "T3 …no el texto fijo del catálogo" "${T}/ruta-approve.out" "O en tu terminal: run-base-controls.sh approve --terminal"
+has "T3 …y dice que no firmó" "${T}/ruta-approve.out" "no se firmó nada"
+lacks "T3 …sin darle a la sesión el comando de la terminal (T-453)" "${T}/ruta-approve.out" "--terminal"
 
 # T4 BaseControls_CiRejection_KeepsRelativePath @story-8.237 @ac-5: el rojo de la CI no lleva la ruta de la máquina
 run "${R}" "${T}/ruta-run.out"
