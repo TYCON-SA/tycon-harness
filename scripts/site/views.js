@@ -464,9 +464,26 @@ const dias = (n, idioma) => t(idioma, n === 1 ? 'vista.dia' : 'vista.dias', { n 
 
 // el número con su enlace (o, sin enlace, con el texto) y el resto del renglón: [enlace | null, texto], ya escapados
 const conNumeroDe = (u, numero, resto) => (enlace(u) ? [`<a href="${esc(u)}">${numero}</a>`, resto] : [null, `${numero} ${resto}`]);
-/** El renglón de un pull request de la persona: «Proyecto / repo · N días» (el proyecto, como lo ve quien mantiene). */
-function renglonDePr(p, idioma = POR_DEFECTO) {
-  const donde = [p.proyecto, p.repo].filter(Boolean).map(esc).join(' / ');
+/**
+ * El nombre que manda para el proyecto de la plataforma de un pull request: el producto declarado en la lista de
+ * productos (repos.json), el mismo que usan Proyectos y Ejecuciones. Cruza primero por proyecto y repo exactos; si no,
+ * por el proyecto, cuando lo declara un único producto. Sin cruce, el proyecto tal cual: no se inventa un producto.
+ */
+function nombradorDeProductos(productos) {
+  const porRepo = new Map(), porProyecto = new Map();
+  const k = (x) => String(x || '').trim().toLowerCase();
+  const unico = (mapa, clave, producto) => mapa.set(clave, !mapa.has(clave) || mapa.get(clave) === producto ? producto : null);
+  for (const p of Array.isArray(productos) ? productos : []) {
+    if (!p || typeof p.producto !== 'string' || !p.producto.trim()) continue;
+    for (const proy of Array.isArray(p.proyectos) ? p.proyectos : []) unico(porProyecto, k(proy), p.producto);
+    for (const r of Array.isArray(p.repos) ? p.repos : []) unico(porRepo, k(r), p.producto);
+  }
+  return (proyecto, repo) => (proyecto && (porRepo.get(`${k(proyecto)}/${k(repo)}`) || porProyecto.get(k(proyecto)))) || proyecto;
+}
+
+/** El renglón de un pull request de la persona: «Producto / repo · N días» (el producto declarado, como lo ve quien mantiene). */
+function renglonDePr(p, idioma = POR_DEFECTO, nombrar = (x) => x) {
+  const donde = [nombrar(p.proyecto, p.repo), p.repo].filter(Boolean).map(esc).join(' / ');
   return conNumeroDe(p.enlace, `#${esc(p.numero)}`, [donde, esc(dias(p.dias, idioma))].filter(Boolean).join(' · '));
 }
 // los tipos y estados de las plataformas que se conocen, por su nombre en minúsculas (castellano o inglés); uno que no se
@@ -485,12 +502,12 @@ function renglonDePedido(p, idioma = POR_DEFECTO) {
 }
 
 /** La lista de los PR abiertos hace más de 2 días (y los sin fecha), a donde lleva su ficha del Inicio de quien mantiene. */
-function prsTrabados(prs, idioma) {
+function prsTrabados(prs, idioma, nombrar = (x) => x) {
   const T = (k, v) => t(idioma, k, v);
   const titulo = T('inicio.prs_trabados');
   if (!medida(prs)) return seccion(titulo, `<p class="q-note">${esc(conFecha(prs, idioma))}</p>`, null, 'prs-trabados');
   const lista = (prs.lista || []).filter((p) => !Number.isFinite(p.dias) || p.dias > 2).sort((a, b) => (Number.isFinite(b.dias) ? b.dias : -1) - (Number.isFinite(a.dias) ? a.dias : -1));
-  const fila = (p) => renglonDeLista(enlace(p.enlace) ? `<a href="${esc(p.enlace)}">#${esc(p.numero)}</a>` : null, `${enlace(p.enlace) ? '' : `#${esc(p.numero)} · `}${esc(p.proyecto)} / ${esc(p.repo)} · ${esc(Number.isFinite(p.dias) ? dias(p.dias, idioma) : T('vista.sinFecha'))}`);
+  const fila = (p) => renglonDeLista(enlace(p.enlace) ? `<a href="${esc(p.enlace)}">#${esc(p.numero)}</a>` : null, `${enlace(p.enlace) ? '' : `#${esc(p.numero)} · `}${esc(nombrar(p.proyecto, p.repo))} / ${esc(p.repo)} · ${esc(Number.isFinite(p.dias) ? dias(p.dias, idioma) : T('vista.sinFecha'))}`);
   return seccion(titulo, lista.length ? `<ul class="lista dos">${lista.map(fila).join('')}</ul>` : `<p class="q-note">${esc(T('vista.ninguno'))}</p>`, T('vista.deLaNocheDel', { fecha: W.fechaDeLaFuente(prs.fecha, prs.momento, idioma) }), 'prs-trabados');
 }
 
@@ -560,7 +577,7 @@ function paginaInicio(ctx) {
   if (ctx.quien.rol === 'maintainer') {
     const filas = filasInicioMantenedor(m, { ahora: ctx.ahora, enlaceOperaciones: ctx.enlaceOperaciones, idioma, esperan: ctx.esperan });
     // mientras alguna ficha carga, la página se recarga sola
-    return layout(filas.some((f) => f.estado === 'cargando') ? { ...ctx, recargar: 10 } : ctx, T('pestana.inicio'), seccion(T('inicio.queDecidir'), `<div class="grid">${filas.map((f) => tile(f, idioma)).join('')}</div>`, T('inicio.cadaFicha')) + prsTrabados(m.prs, idioma) + retrosPendientes(m.retros, idioma) + listasDeDecision(m, { enlaceOperaciones: ctx.enlaceOperaciones, remotoOperaciones: ctx.remotoOperaciones, ahora: ctx.ahora, idioma }), T('inicio.ledeMantiene'));
+    return layout(filas.some((f) => f.estado === 'cargando') ? { ...ctx, recargar: 10 } : ctx, T('pestana.inicio'), seccion(T('inicio.queDecidir'), `<div class="grid">${filas.map((f) => tile(f, idioma)).join('')}</div>`, T('inicio.cadaFicha')) + prsTrabados(m.prs, idioma, nombradorDeProductos(m.productos)) + retrosPendientes(m.retros, idioma) + listasDeDecision(m, { enlaceOperaciones: ctx.enlaceOperaciones, remotoOperaciones: ctx.remotoOperaciones, ahora: ctx.ahora, idioma }), T('inicio.ledeMantiene'));
   }
   const d = inicioDev(m, { ahora: ctx.ahora, idioma });
   const corridasPestana = (ctx.pestanas || []).some((p) => p.id === 'corridas');
@@ -570,7 +587,7 @@ function paginaInicio(ctx) {
     : filaNo(T('inicio.tusCorridas'), d.corridas.motivo);
   // cada renglón: el enlace (o el marcador vacío) y el texto; sin enlace, el número va con el texto
   const lista = (items, fmt) => (items.length ? `<ul class="lista dos">${items.map((x) => renglonDeLista(...fmt(x))).join('')}</ul>` : `<p class="q-note">${esc(T('vista.ninguno'))}</p>`);
-  const prs = d.prs.estado === 'medido' ? lista(d.prs.lista, (p) => renglonDePr(p, idioma)) : filaNo(T('inicio.tusPrs'), d.prs.motivo);
+  const prs = d.prs.estado === 'medido' ? lista(d.prs.lista, (p) => renglonDePr(p, idioma, nombradorDeProductos(m.productos))) : filaNo(T('inicio.tusPrs'), d.prs.motivo);
   const ped = d.pedidos.estado === 'medido' ? lista(d.pedidos.lista, (p) => renglonDePedido(p, idioma)) : filaNo(T('inicio.loAsignado'), d.pedidos.motivo);
   const proy = d.proyectos.estado === 'medido' ? lista(d.proyectos.lista, (p) => [null, esc(p)]) : filaNo(T('inicio.tusProyectos'), d.proyectos.motivo);
   return layout(ctx, T('pestana.inicio'), [
@@ -792,7 +809,7 @@ const paginaFrenado = ({ desde, idioma = POR_DEFECTO, url = null }) => layout({ 
 const paginaCargando = (ctx = {}) => layout({ ...ctx, recargar: 5 }, t(idiomaDe(ctx), 'cargando.titulo'), `<p class="lede">${esc(t(idiomaDe(ctx), 'cargando.texto'))}</p>`);
 
 module.exports = {
-  renglonDePr, renglonDePedido,
+  renglonDePr, renglonDePedido, nombradorDeProductos,
   hora, FRASES, frasesEn, fraseDe, conFecha, filasInicioMantenedor, inicioDev, filasProyectos, filasEstimaciones, filasArnes,
   paginaInicio, paginaProyectos, paginaArnes, inicioJson, listasDeDecision,
   paginaSimple, paginaEntrar, paginaNoEntro, paginaSinRol, paginaSaliste, paginaSinMantenedores, paginaFrenado, paginaCargando, layout, umbralValido,

@@ -40,6 +40,11 @@ Cómo se lee:
   los productos de una organización. Su lugar es el paquete de productos del perfil del equipo. Salen del núcleo el
   15/1/2027. Hasta entonces la copia del núcleo sigue entera y avisa en cada ejecución, y desde ese día una prueba frena
   mientras quede una.
+- **Los paquetes y los productos de los ejemplos.** El núcleo nombra todavía la ruta de paquetes que no viajan con él
+  (`packs/<paquete>/`) y productos inventados en sus ejemplos. Las limpiezas los van sacando, y un techo por archivo
+  (`scripts/ci/core-pack-names.js`, con sus reglas en `core-pack-names.json`) frena el commit que los suma a un archivo
+  nuevo o que pasa el techo de uno. Lo que baja sólo avisa, con el número nuevo. Las pruebas, los casos del banco, los
+  conectores, las tablas de la publicación y lo que vive en `packs/` no cuentan.
 
 ## Cómo se aplica en una historia
 

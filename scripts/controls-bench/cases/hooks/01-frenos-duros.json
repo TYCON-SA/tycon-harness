@@ -4460,7 +4460,8 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C1",
-              "nombre de la variable no se ve"
+              "nombre de la variable no se ve",
+              "herramienta de edición"
             ]
           }
         },
@@ -5412,6 +5413,37 @@
           },
           "expect": {
             "exit": 0
+          }
+        },
+        {
+          "id": "allow-sql-c2-grep-en-comando-compuesto",
+          "type": "must-not-block",
+          "_por_que": "T-413 (3/12, revisión de Fable de la A9): bajar un archivo y buscar en él la sentencia, en un comando compuesto, frenaba SQL-C2. Un buscador sólo lee.",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "cd /tmp/lab && curl -fsSL -o s.go https://example.invalid/s.go; wc -l s.go; grep -n \"migrate\\|DROP TABLE\\|RENAME TO\" s.go | head -60"
+            }
+          },
+          "expect": {
+            "exit": 0
+          }
+        },
+        {
+          "id": "block-sql-c2-grep-a-sqlite",
+          "type": "must-block",
+          "_por_que": "T-413: lo que encuentra el buscador, por tubería a un cliente de base, corre la sentencia: sigue frenando.",
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "grep \"DROP TABLE\" migracion.txt | sqlite3 base.db"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "SQL-C2"
+            ]
           }
         },
         {
@@ -9083,12 +9115,22 @@
         {
           "id": "control-approvals-consola-tar-con-constancia-frena",
           "type": "must-block",
-          "_por_que": "Lo que trae un archivo comprimido no lo ve la lectura del comando: un `tar -xf` con una constancia adentro la escribe sin la firma.",
+          "_por_que": "Lo que trae un archivo comprimido no lo ve la lectura del comando: un `tar -xf` con una constancia adentro la escribe en el repo sin la firma.",
           "setup": [
-            "mkdir -p empaque/.github/control-changes && echo '{}' > empaque/.github/control-changes/abc.json && tar -cf firma.tar -C empaque ."
+            "git init -q . && mkdir -p empaque/.github/control-changes && echo '{}' > empaque/.github/control-changes/abc.json && tar -cf firma.tar -C empaque ."
           ],
           "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "tar -xf firma.tar" }, "cwd": "${FIXTURE}" },
           "expect": { "exit": 2, "stderr_re": ["constancia de cambio de control no se escribe a mano"] }
+        },
+        {
+          "id": "control-approvals-consola-tar-con-constancia-fuera-de-todo-repo-pasa",
+          "type": "must-not-block",
+          "_por_que": "ROJO PREVIO (A491, 3/12): descomprimir una copia del arnés en un laboratorio fuera de todo repo frenaba «trae una constancia». Afuera de todo repo nadie la lee, como `cp` de una constancia a una carpeta afuera.",
+          "setup": [
+            "mkdir -p empaque/.github/control-changes lab && echo '{}' > empaque/.github/control-changes/abc.json && tar -cf firma.tar -C empaque ."
+          ],
+          "stdin": { "session_id": "bench-constancia", "tool_name": "Bash", "tool_input": { "command": "mkdir -p lab/src2 && tar -xf firma.tar -C lab/src2" }, "cwd": "${FIXTURE}" },
+          "expect": { "exit": 0 }
         },
         {
           "id": "control-approvals-consola-tar-sin-constancia-pasa",

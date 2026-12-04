@@ -1059,7 +1059,9 @@ const BORRA_O_MUEVE = new RegExp([
   String.raw`(?:^|\s)-exec(?:dir)?\s+(?!` + LECTORES_DE_FIND + ')',
   // `git worktree move` ya casa por `move` suelto, en la primera forma (@story-8.318)
   String.raw`\bgit\b[^\n;&|]*\s(?:rm|clean|checkout|restore|mv|worktree\s+(?:remove|prune))\b`,
-  String.raw`\b(?:unlinkSync|unlink|rmSync|rm|rmdirSync|rmdir|renameSync|rename|rmtree|removedirs|remove|replace|move|delete|rm_rf|rm_r|remove_dir|remove_entry(?:_secure)?)\s*\(`,
+  String.raw`\b(?:unlinkSync|unlink|rmSync|rm|rmdirSync|rmdir|renameSync|rename|rmtree|removedirs|remove|move|delete|rm_rf|rm_r|remove_dir|remove_entry(?:_secure)?)\s*\(`,
+  // `os.replace(a, b)` mueve; `texto.replace(viejo, nuevo)`, el reemplazo de una cadena con que se edita, no (T-411)
+  String.raw`\bos\.replace\s*\(`,
   String.raw`\bunlink\b`,
 ].join('|'), 'i');
 

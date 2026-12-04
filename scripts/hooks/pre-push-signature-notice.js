@@ -15,8 +15,12 @@
  *   · la firma: corre `run-base-controls.sh pending` del propio repo, el mismo que se corre a mano, contra la main del
  *     remoto si la tiene, y si la revisión la va a pedir (o la puede pedir), imprime lo que imprime `pending`, con el
  *     comando de la firma.
- * Lo que no pudo medir (sin red, el tope, un error) lo dice en un renglón y deja salir. Tope: 10 s para el remoto y 40 s
- * para `pending`. Sale siempre 0.
+ *   · la CI en curso: le pregunta a la plataforma del remoto (`ci.read` de la capa de plataforma, con la rama que viaja)
+ *     si la CI de esa rama todavía está corriendo. Si corre, lo dice: el empuje arranca otra entera, y la de ahora puede
+ *     cancelarse. Una noche con la cola llena, los empujes sobre una CI en marcha tiraron el 21 % de los minutos de la
+ *     CI pública. Un remoto local o de una plataforma que el arnés no conoce no se pregunta.
+ * Lo que no pudo medir (sin red, el tope, un error) lo dice en un renglón y deja salir. Tope: 10 s para el remoto, 15 s
+ * para la CI y 40 s para `pending`. Sale siempre 0.
  */
 const fs = require('fs');
 const path = require('path');
@@ -27,6 +31,9 @@ const ZERO = /^0+$/;
 const TOPE_REMOTO_MS = 10000;
 const TOPE_PENDING_MS = 40000;
 const decir = (texto) => console.error(`${TAG} ${texto}`);
+const TAG_CI = '[ci en curso]';
+const TOPE_CI_MS = 15000;
+const RAIZ = path.join(__dirname, '..', '..');
 
 /** El entorno sin las variables que git le pone al gancho ni las del arnés: los guiones leen el repo de su carpeta. */
 function entornoLimpio() {
@@ -53,12 +60,53 @@ function mainDelRemoto(top, remoto) {
   return m ? m[1] : null;
 }
 
+/**
+ * Los renglones del aviso de la CI en curso, de una lectura de `ci.read` (`leer()`, que devuelve su respuesta): uno si
+ * corre, uno si no se pudo leer, ninguno si terminó, no hay o el remoto no es de una plataforma (`sin_plataforma`).
+ */
+async function avisoCi({ rama, leer }) {
+  let r;
+  try { r = await leer(); } catch (e) { return [`${TAG_CI} no pude ver si la CI de la rama ${rama} ya corre (${e.message}).`]; }
+  if (r && r.ok === false && r.reason === 'sin_plataforma') return [];
+  const { verdictOf } = require(path.join(RAIZ, 'scripts', 'lib', 'platform', 'contract.js'));
+  const v = verdictOf(r);
+  if (v === 'no_medido') return [`${TAG_CI} no pude ver si la CI de la rama ${rama} ya corre (${(r && (r.detail || r.reason)) || 'sin respuesta'}).`];
+  if (v !== 'corriendo') return [];
+  const etapas = Array.isArray(r.value.stages) ? r.value.stages : [];
+  const sinTerminar = etapas.filter((e) => e && e.result === null).length;
+  const cuantas = etapas.length ? ` (${sinTerminar} de ${etapas.length} controles sin terminar)` : '';
+  return [`${TAG_CI} ⚠️ la CI de la rama ${rama} todavía está corriendo${cuantas}.`,
+    `${TAG_CI}    Este empuje arranca otra entera, y la de ahora puede cancelarse: se pierde lo que ya corrió, en la cola que`,
+    `${TAG_CI}    comparten todos los pedidos. Si podés, esperá a que termine o juntá los commits. No frena: el empuje sale igual.`];
+}
+
+/** El lector de verdad: la identidad del repo por su remoto y `ci.read` por la capa de plataforma. */
+function lectorReal(top, rama) {
+  return async () => {
+    const { hostOf } = require(path.join(RAIZ, 'scripts', 'tools', 'merge-pr.js'));
+    const platform = require(path.join(RAIZ, 'scripts', 'lib', 'platform', 'platform.js'));
+    const where = hostOf(top);
+    if (where.problem) return { ok: false, reason: 'no_medido', detail: where.problem };
+    const repo = platform.identityFromRemote(where);
+    if (!repo) return { ok: false, reason: 'sin_plataforma', detail: 'el remoto no es de una plataforma conocida' };
+    return platform.run('ci.read', { branch: rama, deadlineMs: Date.now() + TOPE_CI_MS }, { env: entornoLimpio(), repo, tree: RAIZ });
+  };
+}
+
+/** ¿El remoto es una carpeta de esta máquina? (ahí no hay CI que preguntar) */
+function remotoLocal(top, remoto) {
+  const url = /^[\w.-]+$/.test(remoto) ? (git(top, ['remote', 'get-url', remoto]).stdout || '').trim() : remoto;
+  if (/^file:\/\//i.test(url)) return true;
+  if (/^[a-z][a-z0-9+.-]*:\/\//i.test(url) || /^[^/\\]+@[^:]+:/.test(url)) return false;
+  return url !== '' && fs.existsSync(path.resolve(top, url));
+}
+
 /** El remoto para mostrar: un nombre tal cual; una dirección, sin el usuario ni la clave que puede traer. */
 function paraMostrar(remoto) {
   return String(remoto).replace(/^([a-z][a-z0-9+.-]*:\/\/)[^@/]*@/i, '$1');
 }
 
-function main(argv, entrada) {
+async function main(argv, entrada) {
   const [remoto = 'origin'] = argv;
   const nombre = paraMostrar(remoto);
   // el comando para traer main nombra el remoto: con una dirección, sólo si no trae usuario ni clave
@@ -83,6 +131,12 @@ function main(argv, entrada) {
   }
   if (enRemoto && git(top, ['cat-file', '-e', `${enRemoto}^{commit}`]).status === 0) base = enRemoto;
 
+  // la CI en curso de la rama que viaja, por la plataforma del remoto
+  if (!remotoLocal(top, remoto)) {
+    const nombreRama = rama.ref.replace(/^refs\/heads\//, '');
+    for (const l of await avisoCi({ rama: nombreRama, leer: lectorReal(top, nombreRama) })) console.error(l);
+  }
+
   // la firma
   const r = spawnSync('bash', [guion, 'pending', '--root', top, '--base', base, '--range', `${base}...HEAD`], {
     cwd: top, env: entornoLimpio(), encoding: 'utf8', windowsHide: true, timeout: TOPE_PENDING_MS, killSignal: 'SIGKILL',
@@ -102,7 +156,8 @@ function main(argv, entrada) {
 if (require.main === module) {
   let entrada = '';
   try { entrada = fs.readFileSync(0, 'utf8'); } catch (_) { /* sin entrada no viaja ninguna rama que mirar */ }
-  try { main(process.argv.slice(2), entrada); } catch (e) { decir(`no pude mirar la firma ni main: ${e.message}`); }
-  process.exitCode = 0;
+  main(process.argv.slice(2), entrada)
+    .catch((e) => decir(`no pude mirar la firma ni main: ${e.message}`))
+    .finally(() => { process.exitCode = 0; });
 }
-module.exports = { main, ramasQueViajan };
+module.exports = { main, ramasQueViajan, avisoCi, remotoLocal };

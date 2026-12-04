@@ -2,6 +2,9 @@
 // bash-write-trash.test.js — el freno de escrituras por consola con la Papelera (A358). Mover a la Papelera una carpeta de
 // trabajo entera que trae constancias no escribe una constancia: la copia queda fuera de todo repo. Mover, copiar o
 // escribir una constancia suelta, o traer una a un repo, sigue frenando.
+// El 4/12 el dueño sumó las carpetas temporales fuera de todo repo (T-416, cambia la decisión del 30/11): una copia del
+// repo entera a un laboratorio en /tmp pasa. Por eso la carpeta de arriba de estas pruebas es un repo: cada destino que
+// no es la Papelera cae en un repo, y sigue frenando.
 const test = require('node:test');
 const assert = require('node:assert');
 const fs = require('fs');
@@ -20,6 +23,7 @@ function corral(t) {
   const papelera = path.join(home, '.Trash');
   const copia = path.join(raiz, 'copia');
   fs.mkdirSync(papelera, { recursive: true });
+  fs.mkdirSync(path.join(raiz, '.git'), { recursive: true });
   fs.mkdirSync(path.join(copia, '.git'), { recursive: true });
   fs.mkdirSync(path.join(copia, '.github', 'control-changes'), { recursive: true });
   fs.writeFileSync(path.join(copia, '.github', 'control-changes', 'c.json'), '{}\n');
