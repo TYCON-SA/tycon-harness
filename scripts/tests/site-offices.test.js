@@ -35,7 +35,7 @@ function decisiones() {
   const desde = code.indexOf('// la pestaña del sitio: lo que se decide sin tocar la pantalla');
   const hasta_ = code.indexOf('// fin de lo que se decide sin tocar la pantalla');
   assert.ok(desde >= 0 && hasta_ > desde, 'page.js marca la parte que decide');
-  return new Function(`${code.slice(desde, hasta_)}; return { resumenDeOficina, nombreDeOficina, textoDeContador, alCerrarLaConexion, oficinaDelHash, oficinaAMostrar, aplicarOficinas, salasVivas, TOPE_DE_SALAS, pedidoDeCharla, sobresDeOficina, charlaSegunRespuesta, charlaConForma, conexionMuerta, SIN_NOVEDAD_MS, REVISAR_CONEXION_MS, AVISO_SIN_NOVEDAD };`)();
+  return new Function(`${code.slice(desde, hasta_)}; return { tituloDeSesiones, resumenDeOficina, nombreDeOficina, textoDeContador, alCerrarLaConexion, oficinaDelHash, oficinaAMostrar, aplicarOficinas, salasVivas, TOPE_DE_SALAS, pedidoDeCharla, sobresDeOficina, charlaSegunRespuesta, charlaConForma, conexionMuerta, SIN_NOVEDAD_MS, REVISAR_CONEXION_MS, AVISO_SIN_NOVEDAD };`)();
 }
 
 // ── La pestaña ──────────────────────────────────────────────────────────────────────────────
@@ -505,6 +505,17 @@ test('A114-A119 Pestana_LaOficinaSeLlamaIgualYLosContadoresConcuerdan', () => {
 // 🔴 Falla con (F21-alto-1, recorrido del sitio real 3/12): la oficina decía «0 esperan tu firma» con una sesión que
 //    tenía la mano levantada al dueño por una firma pendiente del registro (la coordinadora coordinando, o una sesión
 //    «esperando»): el contador miraba sólo el estado, y la tarjeta, la mano.
+// 🔴 Falla con: una máquina sin conexión cuyas sesiones siguen «Libre», «Esperando», «Espera tu firma» como si fueran de
+//    ahora: el título no decía que son de antes del corte.
+test('F21-m Pestana_SinConexion_LasSesionesDicenDeCuandoSon', () => {
+  const P = decisiones();
+  assert.strictEqual(P.tituloDeSesiones('mac-ana', null), 'Las sesiones de mac-ana');
+  assert.strictEqual(P.tituloDeSesiones('mac-ana', '20:29'), 'Las sesiones de mac-ana, como estaban a las 20:29 (después, sin conexión)');
+  const code = fs.readFileSync(path.join(OFFICE_DIR, 'page.js'), 'utf8');
+  assert.match(code, /f\.titulo\.textContent=tituloDeSesiones\(quien,o\.sinConexionDesde/, 'la tarjeta usa ese título');
+  assert.match(code, /\[\/\^Las sesiones de \(\.\+\), como estaban/, 'y tiene su versión en inglés');
+});
+
 test('F21-1 Pestana_ContadorDeFirmas_CuentaLaMano', () => {
   const P = decisiones();
   const foto = { agents: [
