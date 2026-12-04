@@ -289,3 +289,19 @@ test('T12 SetAside_BackupsOnAnotherDisk_NoCopyAndSays', () => {
   assert.ok(!carpetas(c).some((n) => /^bmad6-/.test(n)), 'sin copia');
   assert.match(r.notes.join('\n'), /otro disco/);
 });
+
+// T13 SetAside_ManifestVersion_LinearAndCrlf
+// 🔴 Falla con: la versión leída con una expresión que puede tardar sin fin con un manifiesto armado a propósito
+// (CodeQL js/redos), o un manifiesto con finales de línea de Windows que no se reconoce.
+test('T13 SetAside_ManifestVersion_LinearAndCrlf', () => {
+  const d = tmp('bmad6-manifiesto-');
+  fs.mkdirSync(path.join(d, '_config'));
+  const leer = (yaml) => { fs.writeFileSync(path.join(d, '_config', 'manifest.yaml'), yaml); return lib().readSixManifest(d).version; };
+  assert.equal(leer('installation:\r\n  version: 6.3.0\r\n  installDate: x\r\n'), '6.3.0', 'con CRLF');
+  assert.equal(leer('installation:\n  installDate: x\n  version: "6.2.1"\n'), '6.2.1', 'no en el primer renglón, entre comillas');
+  assert.equal(leer('modules:\n  - version: 6.3.0\ninstallation:\n  installDate: x\n'), undefined, 'la de un módulo no es la de la instalación');
+  // stable-data: el reloj sólo mide cuánto tarda leer el archivo armado; no fecha nada
+  const t0 = Date.now();
+  leer(`installation:\n${' \n'.repeat(20000)} versio`);
+  assert.ok(Date.now() - t0 < 500, `un manifiesto armado a propósito no la traba (${Date.now() - t0} ms)`);
+});

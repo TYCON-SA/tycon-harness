@@ -78,12 +78,26 @@ function csvRow(line) {
   return out;
 }
 
+/**
+ * La versión de `installation:` de un `manifest.yaml`: renglón por renglón (una expresión sobre el texto entero puede
+ * tardar sin fin con un archivo armado a propósito), con finales de línea de Unix o de Windows. null si no la dice.
+ */
+function installedVersion(yaml) {
+  const lines = String(yaml).split(/\r?\n/);
+  const start = lines.findIndex((l) => /^installation:[ \t]*$/.test(l));
+  if (start < 0) return null;
+  for (let i = start + 1; i < lines.length && /^[ \t]/.test(lines[i]); i++) {
+    const m = /^[ \t]+version:[ \t]*["']?([^\s"']+)/.exec(lines[i]);
+    if (m) return m[1];
+  }
+  return null;
+}
+
 /** El manifiesto del instalador viejo: `{ version, hashes: Map<ruta, sha256> }`, o `{ problem }`. */
 function readSixManifest(bmad) {
   let yaml;
   try { yaml = fs.readFileSync(path.join(bmad, '_config', 'manifest.yaml'), 'utf8'); } catch (_) { return { problem: 'no tiene _config/manifest.yaml' }; }
-  const m = /^installation:\s*\n(?:[ \t]+.*\n)*?[ \t]+version:\s*["']?([^\s"']+)/m.exec(yaml);
-  const version = m ? m[1] : null;
+  const version = installedVersion(yaml);
   if (!version) return { problem: 'su _config/manifest.yaml no dice la versión' };
   let csv;
   try { csv = fs.readFileSync(path.join(bmad, '_config', 'files-manifest.csv'), 'utf8'); } catch (_) { return { version, problem: 'no tiene _config/files-manifest.csv, con los hashes de lo que escribió' }; }
