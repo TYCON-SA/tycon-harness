@@ -987,9 +987,10 @@ test('T9 Guia_TresFormas', () => {
   assert.match(guia, /`cd docs\/stories && ls \| xargs sed -i …` frena desde la raíz del repo/);
   // la forma del `$(…)` en el nombre de un informe
   assert.match(guia, /`> out\/run-\$\(date \+%s\)\.log` pasa\. Frena si la carpeta donde puede caer tiene historias/);
-  // borrar la rama de un pedido junto a `--json state`: freno aceptado por duda, con su salida
-  assert.match(guia, /\*\*Freno aceptado por duda:\*\* `gh pr close 7 --delete-branch; gh pr view 7 --json state` frena/);
-  assert.match(guia, /La salida: el cierre del pedido y la lectura de su estado en dos comandos/);
+  // borrar la rama de un pedido junto a `--json state` ya no nombra la carpeta del estado (T-411); `--delete-branch`
+  // sigue haciendo mirar el comando a las formas de borrar que la lista no conoce
+  assert.match(guia, /`gh pr close 7 --delete-branch; gh pr view 7 --json state`, `git grep -e "preserve\.\*state"` o la carpeta `state` de un laboratorio no la nombran/);
+  assert.match(guia, /`--delete-branch` sigue haciendo mirar el comando a formas de borrar que la lista no conoce/);
   // el freno aceptado por duda, con su forma: lo que el freno deja frenando a propósito está escrito en la guía
   assert.match(guia, /\*\*Freno aceptado por duda:\*\* `\$\(basename …\)` en un destino/);
 });

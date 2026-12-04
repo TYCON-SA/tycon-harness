@@ -138,8 +138,10 @@ async function apiViva() {
 // PATCH no-op: se reescribe el `type` con su propio valor. Se usa `type` y no `title` porque
 // siempre está y nunca está vacío — hay observaciones con el título en blanco, y un PATCH con
 // title vacío es rechazado.
-async function tocar(id, type) {
-  const r = await fetch(`${API}/observations/${id}`, {
+// Las versiones nuevas de engram exigen que la edición diga de qué proyecto es la observación (`expected_project`, el
+// nombre tal como está guardado): sin eso contestan 400 y con otro, 409. Las viejas no lo miran, así que va siempre.
+async function tocar(id, type, project) {
+  const r = await fetch(`${API}/observations/${id}?expected_project=${encodeURIComponent(project)}`, {
     method: 'PATCH',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ type }),
@@ -321,14 +323,16 @@ function reindexar(apply) {
  * Se calcula MIRANDO LOS CHUNKS, no la fecha: es la única prueba de que la memoria viajó, y es lo
  * que hace posible el post-check (correr esto DESPUÉS del sync y exigir cero).
  *
- * @returns {Array<{id:string,type:string}>|null} null si la DB no se pudo leer (≠ "no hay nada").
+ * @returns {Array<{id:string,project:string,type:string}>|null} null si la DB no se pudo leer (≠ "no hay nada").
  */
 function pendientesDe(r) {
   const esc = String(r.project).replace(/'/g, "''");
   let todas; let sids;
   try {
-    todas = sql(`SELECT id || '|' || type FROM observations WHERE deleted_at IS NULL AND sync_id IS NOT NULL AND lower(project) = lower('${esc}');`)
-      .map((l) => { const i = l.indexOf('|'); return { id: l.slice(0, i), type: l.slice(i + 1) }; });
+    // el proyecto de cada una, tal como está guardado: la edición lo tiene que nombrar igual (ver tocar). Va al final
+    // porque es el único de los tres que puede traer «|» (el shell de sqlite3 no deja pasar un separador de control).
+    todas = sql(`SELECT id || '|' || type || '|' || project FROM observations WHERE deleted_at IS NULL AND sync_id IS NOT NULL AND lower(project) = lower('${esc}');`)
+      .map((l) => { const i = l.indexOf('|'); const j = l.indexOf('|', i + 1); return { id: l.slice(0, i), type: l.slice(i + 1, j), project: l.slice(j + 1) }; });
     sids = new Map(sql(`SELECT id || '|' || sync_id FROM observations WHERE deleted_at IS NULL AND sync_id IS NOT NULL AND lower(project) = lower('${esc}');`)
       .map((l) => { const i = l.indexOf('|'); return [l.slice(0, i), l.slice(i + 1)]; }));
   } catch (_e) { return null; }
@@ -554,7 +558,7 @@ function resolverDestino(r) {
     for (let i = 0; i < pendientes.length; i += 8) {
       if (presupuestoAgotado()) { cortadoPorTiempo = true; break; }
       const lote = pendientes.slice(i, i + 8);
-      const res = await Promise.allSettled(lote.map((x) => tocar(x.id, x.type)));
+      const res = await Promise.allSettled(lote.map((x) => tocar(x.id, x.type, x.project)));
       res.forEach((rr, j) => {
         if (rr.status === 'fulfilled') ok++;
         else { fallos.push(`${lote[j].id}: ${rr.reason && rr.reason.message}`); if (fallos.length <= 3) console.error(`   ⚠ ${rr.reason && rr.reason.message}`); }

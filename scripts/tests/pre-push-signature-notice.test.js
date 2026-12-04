@@ -165,3 +165,38 @@ test('T7 PrePushNotice_RemoteUrlWithCredentials_NeverPrintsThem @art-verif-06 �
   assert.match(r.stderr, /no pude preguntarle/);
   assert.doesNotMatch(r.stderr, /clave-secreta|usuario-x/);
 });
+
+// ── la CI de la rama, ya corriendo ───────────────────────────────────────────────────────────────────────────────
+// Un empuje a una rama con la CI en marcha arranca otra entera, y la de ahora puede cancelarse: una noche con la cola
+// llena eso tiró 334 minutos de máquina, el 21 % de la CI pública. El aviso lo dice antes de empujar; no frena. La CI se
+// lee por la capa de plataforma (`ci.read`); acá, con un lector falso que contesta como ella.
+const { avisoCi, remotoLocal } = require(path.join(RAIZ, 'scripts', 'hooks', 'pre-push-signature-notice.js'));
+const lector = (r) => async () => r;
+
+// 🔴 Falla con: el empuje a una rama con la CI corriendo sale callado, y la ejecución de 40 minutos se cancela.
+test('T8 PrePushNotice_CiAlreadyRunningOnTheBranch_Warns @art-verif-06 — la CI de la rama todavía corre: lo dice, con cuántos controles faltan', async () => {
+  const l = await avisoCi({ rama: 'trabajo', leer: lector({ ok: true, value: { state: 'running', stages: [
+    { pipeline: null, name: 'checks', result: null }, { pipeline: null, name: 'suites', result: null }, { pipeline: null, name: 'lint', result: 'success' }] } }) });
+  const texto = l.join('\n');
+  assert.match(texto, /\[ci en curso\] ⚠️ la CI de la rama trabajo todavía está corriendo \(2 de 3 controles sin terminar\)/);
+  assert.match(texto, /puede cancelarse/);
+  assert.match(texto, /No frena/);
+});
+
+test('T9 PrePushNotice_CiDoneUnknownOrLocal_NeverBlocks @art-verif-06 — terminada o sin CI calla; sin leer lo dice; un remoto local no se pregunta', async (t) => {
+  assert.deepStrictEqual(await avisoCi({ rama: 'trabajo', leer: lector({ ok: true, value: { state: 'succeeded', stages: [{ name: 'a', result: 'success' }] } }) }), []);
+  assert.deepStrictEqual(await avisoCi({ rama: 'trabajo', leer: lector({ ok: true, value: { state: 'none', stages: [] } }) }), []);
+  assert.deepStrictEqual(await avisoCi({ rama: 'trabajo', leer: lector({ ok: false, reason: 'sin_plataforma', detail: 'x' }) }), []);
+  const sinLeer = await avisoCi({ rama: 'trabajo', leer: lector({ ok: false, reason: 'no_medido', detail: 'sin sesión' }) });
+  assert.match(sinLeer.join('\n'), /\[ci en curso\] no pude ver si la CI de la rama trabajo ya corre \(sin sesión\)/);
+  const tira = await avisoCi({ rama: 'trabajo', leer: async () => { throw new Error('se cortó'); } });
+  assert.match(tira.join('\n'), /no pude ver .*\(se cortó\)/);
+  // con un empuje de verdad a un remoto local: no se pregunta, y no dice nada
+  const L = lab(t);
+  L.pending('base-controls: no hay nada que firmar\n');
+  assert.strictEqual(remotoLocal(L.repo, 'origin'), true);
+  assert.strictEqual(remotoLocal(L.repo, 'https://servidor.invalid/acme/repo.git'), false);
+  const r = empujar(L, 'origin', 'trabajo');
+  assert.strictEqual(r.code, 0, r.err);
+  assert.doesNotMatch(r.err, /\[ci en curso\]/);
+});

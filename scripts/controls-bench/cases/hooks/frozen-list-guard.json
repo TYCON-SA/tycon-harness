@@ -1,0 +1,69 @@
+{
+  "__doc": "Una lista de pendientes congelada no se vuelve a escribir (scripts/lib/frozen-lists.js): un archivo con la marca `tycon:congelada` en su renglón 1, se llame como se llame, no se escribe ni se borra por Edit, Write o la consola, y el freno manda al tablero (`board.js add`). Leerla sigue libre, y un archivo sin la marca no nota nada.",
+  "hooks": [
+    {
+      "hook": "hook-pre-edit.js → on-frozen-list-write (una lista congelada no se escribe por Edit ni Write)",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/hook-pre-edit.js",
+      "event": "PreToolUse",
+      "matcher": "Edit|Write",
+      "cases": [
+        {
+          "id": "editar-una-lista-congelada-se-niega",
+          "type": "must-block",
+          "_por_que": "el renglón 1 trae la marca: el freno niega la edición y manda al tablero.",
+          "setup": ["printf '<!-- tycon:congelada -->\\n# Lista vieja\\n- un pendiente\\n' > apuntes.md"],
+          "stdin": { "session_id": "bench-congelada1", "tool_name": "Edit", "tool_input": { "file_path": "${FIXTURE}/apuntes.md", "old_string": "- un pendiente", "new_string": "- otro" } },
+          "expect": { "exit": 2, "stderr_re": ["lista congelada", "board\\.js"] }
+        },
+        {
+          "id": "escribir-encima-de-una-lista-congelada-se-niega",
+          "type": "must-block",
+          "_por_que": "Write pisaría la lista entera: también se niega.",
+          "setup": ["printf '<!-- tycon:congelada -->\\n- algo\\n' > semana.md"],
+          "stdin": { "session_id": "bench-congelada2", "tool_name": "Write", "tool_input": { "file_path": "${FIXTURE}/semana.md", "content": "nueva" } },
+          "expect": { "exit": 2, "stderr_re": ["lista congelada"] }
+        },
+        {
+          "id": "una-lista-sin-la-marca-pasa",
+          "type": "must-not-block",
+          "_por_que": "el freno mira la marca, no el nombre: una lista sin marca se edita como siempre.",
+          "setup": ["printf '# Lista viva\\n- un pendiente\\n' > lista-unica.md"],
+          "stdin": { "session_id": "bench-congelada3", "tool_name": "Edit", "tool_input": { "file_path": "${FIXTURE}/lista-unica.md", "old_string": "- un pendiente", "new_string": "- otro" } },
+          "expect": { "exit": 0 }
+        },
+        {
+          "id": "la-marca-fuera-del-renglon-1-no-congela",
+          "type": "must-not-block",
+          "_por_que": "la marca vale sólo en el renglón 1: un archivo que la nombra más abajo (una guía que la explica) no queda congelado.",
+          "setup": ["printf '# Guía\\nUna lista vieja lleva tycon:congelada en su renglón 1.\\n' > guia.md"],
+          "stdin": { "session_id": "bench-congelada4", "tool_name": "Edit", "tool_input": { "file_path": "${FIXTURE}/guia.md", "old_string": "Guía", "new_string": "La guía" } },
+          "expect": { "exit": 0 }
+        }
+      ]
+    },
+    {
+      "hook": "on-bash-write-gate.js → on-frozen-list-write (una lista congelada no se escribe por la consola)",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/on-bash-write-gate.js",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "cases": [
+        {
+          "id": "agregar-a-una-lista-congelada-por-consola-se-niega",
+          "type": "must-block",
+          "_por_que": "un `>>` sobre la lista congelada es una escritura: se niega.",
+          "setup": ["printf '<!-- tycon:congelada -->\\n- algo\\n' > apuntes.md"],
+          "stdin": { "session_id": "bench-congelada5", "tool_name": "Bash", "tool_input": { "command": "echo '- otro' >> apuntes.md" } },
+          "expect": { "exit": 2, "stderr_re": ["lista congelada"] }
+        },
+        {
+          "id": "leer-una-lista-congelada-pasa",
+          "type": "must-not-block",
+          "_por_que": "leerla sigue libre.",
+          "setup": ["printf '<!-- tycon:congelada -->\\n- algo\\n' > apuntes.md"],
+          "stdin": { "session_id": "bench-congelada6", "tool_name": "Bash", "tool_input": { "command": "cat apuntes.md" } },
+          "expect": { "exit": 0 }
+        }
+      ]
+    }
+  ]
+}

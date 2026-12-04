@@ -523,7 +523,7 @@
       },
       "limites": [
         "un error al leer la máquina (el turno, la designación, las ejecuciones) no frena: deja pasar y lo anota como no-medido en gates.log",
-        "sin sus piezas lo atrapa por dentro y quiere anotarlo con una pieza que tampoco carga: deja pasar sin anotar en ningún lado (hallazgo; la red de arranque de la tanda B no lo cubre)",
+        "sin una de sus piezas deja pasar, y la red de arranque lo anota en hook-errors.log y se lo dice a la persona",
         "sin tiempo máximo a propósito: un freno que se agota deja pasar, y se agotaría con la máquina cargada, que es lo que cuida",
         "Codex no tiene estas herramientas (adapters/codex/hooks.json)"
       ],

@@ -312,15 +312,20 @@ redoes it.
 
 ---
 
-## What is still to be measured: the plans without BMAD
+## What was measured: the plans without BMAD
 
-No longer running the plans through BMAD can lower their quality, and the automatic review only runs on the plan of an
-open run. That is why it is measured in the **first three real runs** with the plan written by the orchestrator: the first
-verdict of each one's review.
+No longer running the plans through BMAD could lower their quality. The first verdict of the automatic plan review was
+measured in each run, before and after the change, in the log of one of the team's machines (the `plan-review` lines of
+`gates.log`, grouped by run):
 
-The baseline is the 149 results saved on one of the team's machines on 18/11: 22 rejected (15%), 126 approved and
-1 without a verdict. With **2 or more rejections out of 3**, the case goes back to the owner with the findings. Three plans are a
-small sample: they serve to see a big problem, not to claim that the quality is the same.
+| | Before the change | After (up to 4/12) |
+|---|---|---|
+| Runs measured | 143 runs | 22 runs |
+| First verdict «rejected» | 52% | 45% |
+
+There is no decline, and the measurement closed on 4/12. The first rule compared the first verdict of three runs against
+a baseline of 149 results (15% rejected) that kept the last verdict of each session, after the plan was fixed: they were
+not comparable. To measure again, compare first verdict against first verdict.
 
 ---
 
