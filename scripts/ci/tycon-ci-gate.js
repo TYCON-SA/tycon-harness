@@ -41,7 +41,9 @@
  *   7. **Constancias con su cuadro** (`constancia-sin-cuadro`) — cada línea nueva de una constancia que firma una persona
  *      (el catálogo de `lib/signed-record-approval.js`) trae el registro del cuadro con que el dueño la aprobó: su firma
  *      vale en ese archivo, su huella es la de esa línea y su aprobación no se usó antes en el historial de la base. El
- *      modo lo fija la biblioteca: en `aviso` la lista y pasa; en `freno` frena.
+ *      modo lo fija la biblioteca: en `aviso` la lista y pasa; en `freno` frena. Con `--staged` en el commit de un merge,
+ *      lo que trae el otro padre (`MERGE_HEAD`) no cuenta como nuevo. La revisión de un pedido la corre además sola
+ *      (`--only-signed-records`) en una pasada desde la base que ninguna constancia tapa.
  *   8. **Las pruebas del repo no cargan nada de la máquina ni del arnés** (`prueba-con-ruta-de-maquina`) — lo que el pedido
  *      agrega en sus archivos de prueba, con `check-test-machine-paths.js`: una prueba que carga un ayudante desde la carpeta
  *      del arnés pasa en la máquina del dev y en la CI del proyecto da «Cannot find module». Sólo en el servidor: en el
@@ -72,7 +74,8 @@
  * es decisión del dev, no de un script. El snippet de ADO está en `guides/ci-gate.md`. Dónde no está lo dice cada noche
  * el inventario de adopción (`scripts/nightly/gate-adoption/gate-adoption.js`).
  *
- * Uso:  node tycon-ci-gate.js [--repo <dir>] [--base <ref>] [--staged] [--json] [--selftest]
+ * Uso:  node tycon-ci-gate.js [--repo <dir>] [--base <ref>] [--staged] [--only-signed-records] [--json] [--selftest]
+ *       `--only-signed-records` corre sólo la regla 7 (la pasada de la revisión que ninguna constancia tapa).
  *       `--staged` mira lo que está por commitearse (para el `.githooks/pre-commit` del repo) en
  *       vez del diff contra una rama; mismo criterio, mismo mensaje, diez segundos antes.
  * Exit: 0 al día · 1 hay stories que no deberían haber llegado al servidor
@@ -1124,6 +1127,18 @@ const mergeBase = (repo, a, b) => { try { return git(repo, ['merge-base', a, b])
 const renglones = (t) => String(t).split('\n').map((l) => l.replace(/\r$/, ''));
 const objetoDe = (t) => { try { const o = JSON.parse(String(t)); return o && typeof o === 'object' && !Array.isArray(o) ? o : null; } catch (_e) { return null; } };
 
+/**
+ * Los otros padres del commit que está por hacerse, si es el de un merge (`MERGE_HEAD`, uno por renglón): lo que trae
+ * cada uno ya es una constancia de otra rama, no de este commit. Fuera de un merge, o si git no contesta, ninguno.
+ */
+function otrosPadres(repo) {
+  try {
+    const f = path.resolve(repo, git(repo, ['rev-parse', '--git-path', 'MERGE_HEAD']).trim());
+    if (!fs.existsSync(f)) return [];
+    return fs.readFileSync(f, 'utf8').split('\n').map((l) => l.trim()).filter((c) => /^[0-9a-f]{40,64}$/.test(c) && esCommit(repo, c));
+  } catch (_e) { return []; }
+}
+
 /** Los archivos del catálogo que cambian entre `viejo` y la punta (el índice con `staged`): `[{ estado, ruta }]`. */
 function cambiosDelCatalogo(repo, viejo, staged) {
   const args = staged
@@ -1170,9 +1185,12 @@ function revisarConstancias({ repo, base, staged }) {
 
   // lo de antes, lo nuevo y el historial donde se buscan las aprobaciones ya usadas
   let viejo; let nuevo; let historial;
+  // al cerrar a mano un merge, lo que trae el otro padre (main) está antes que este commit: no cuenta como nuevo
+  let padres = [];
   if (staged) {
     nuevo = '';
     viejo = esCommit(repo, 'HEAD') ? 'HEAD' : null;
+    padres = viejo ? otrosPadres(repo) : [];
     // antes del commit, el historial llega hasta donde la rama salió de la principal: una aprobación de un commit
     // anterior de la misma rama es del mismo pedido, y la mira el portón del pedido
     historial = viejo && esCommit(repo, 'origin/main') ? (mergeBase(repo, 'origin/main', 'HEAD') || viejo) : viejo;
@@ -1212,15 +1230,21 @@ function revisarConstancias({ repo, base, staged }) {
     const texto = contenidoEn(repo, nuevo, c.ruta);
     if (texto === null) continue;
     if (SRA.entradaDe(c.ruta).entero) {
+      if (padres.some((p) => contenidoEn(repo, p, c.ruta) === texto)) continue;
       const o = c.estado === 'A' ? objetoDe(texto) : null;
       const h = o && SRA.huella(o);
       if (h && sacadas.get(h)) { sacadas.set(h, sacadas.get(h) - 1); continue; }
       nuevas.push({ ruta: c.ruta, texto, linea: null });
       continue;
     }
+    // las líneas de antes, contando las copias: en un merge, las de cada padre, con la cuenta mayor de cada línea
     const antes = new Map();
-    const previo = viejo && c.estado !== 'A' ? contenidoEn(repo, viejo, c.ruta) : null;
-    for (const l of renglones(previo || '')) if (l.trim()) antes.set(l, (antes.get(l) || 0) + 1);
+    const previos = [viejo && c.estado !== 'A' ? contenidoEn(repo, viejo, c.ruta) : null, ...padres.map((p) => contenidoEn(repo, p, c.ruta))];
+    for (const previo of previos) {
+      const cuenta = new Map();
+      for (const l of renglones(previo || '')) if (l.trim()) cuenta.set(l, (cuenta.get(l) || 0) + 1);
+      for (const [l, n] of cuenta) if (n > (antes.get(l) || 0)) antes.set(l, n);
+    }
     renglones(texto).forEach((l, i) => {
       if (!l.trim()) return;
       const n = antes.get(l) || 0;
@@ -2129,6 +2153,28 @@ function selftest() {
   return bad ? 1 : 0;
 }
 
+/** `--only-signed-records`: la regla del cuadro sola, con la misma salida que en el portón entero. */
+function soloConstancias({ repo, base, staged }) {
+  const c = revisarConstancias({ repo, base, staged });
+  if (process.argv.includes('--json')) {
+    console.log(JSON.stringify({ repo, base: staged ? 'HEAD' : base, staged, ...c }, null, 2));
+    return c.hallazgos.length ? 1 : 0;
+  }
+  const dicho = (v) => (v ? `: ${v.detalle}` : '');
+  if (c.avisos.length) {
+    console.error('\n⚠️  AVISO — constancias nuevas que no corresponden a un cuadro del dueño (la regla avisa; en freno, frena):');
+    for (const h of c.avisos) console.error(`   · [${h.regla}] ${h.archivo}: ${h.mensaje}`);
+  }
+  if (c.hallazgos.length) {
+    console.error(`\n❌ tycon-ci-gate — ${c.hallazgos.length} constancia(s) que no corresponden a un cuadro del dueño${dicho(c.verificacion[0])}:`);
+    for (const h of c.hallazgos) console.error(`   · [${h.regla}] ${h.archivo}: ${h.mensaje}`);
+    return 1;
+  }
+  if (c.avisos.length) console.log(`tycon-ci-gate: la regla del cuadro avisa y deja pasar${dicho(c.verificacion[0])}.`);
+  else console.log(`✅ tycon-ci-gate: constancias con su cuadro${c.verificacion.length ? dicho(c.verificacion[0]) : ': el cambio no trae constancias nuevas'}.`);
+  return 0;
+}
+
 function main() {
   if (process.argv.includes('--selftest')) return selftest();
   const arg = (n, def) => { const i = process.argv.indexOf(n); return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : def; };
@@ -2137,6 +2183,9 @@ function main() {
   // a propósito: en un pre-commit lo de antes es siempre el último commit, no una rama remota.
   const staged = process.argv.includes('--staged');
   const base = arg('--base', process.env.TYCON_CI_BASE || 'origin/main');
+  // sólo la regla del cuadro: la pasada propia de la revisión de un pedido, que corre siempre con el código de la base
+  // (scripts/ci/controls-from-base.json, `not_covered_by_approval`), porque mira las constancias mismas
+  if (process.argv.includes('--only-signed-records')) return soloConstancias({ repo, base, staged });
   const r = revisar({ repo, base, staged });
 
   if (process.argv.includes('--json')) {

@@ -5,7 +5,9 @@
  * Cada línea nueva de una constancia que firma una persona trae el registro del cuadro con que el dueño la aprobó: su
  * firma vale en ese archivo, su vía es de una persona, su huella es la de esa línea y su aprobación no se usó antes en
  * el historial de la base. El modo lo fija la biblioteca (`aviso` la lista y pasa; `freno` frena), y las pruebas lo
- * fijan dentro del proceso. Repos de git de juguete en carpetas temporales, casa temporal, sin red.
+ * fijan dentro del proceso. Antes de frenar (T26-T29): al cerrar a mano un merge, lo que trae el otro padre no es nuevo;
+ * firmar de nuevo reescribe la constancia del pedido sin cuadro; y la revisión del pedido corre la regla desde la base en
+ * una pasada que ninguna constancia tapa. Repos de git de juguete en carpetas temporales, casa temporal, sin red.
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -455,4 +457,207 @@ test('T25 Guias_DicenLaRegla: las dos guías nombran el cuadro, la regla, los mo
     const texto = fs.readFileSync(path.join(RAIZ, guia), 'utf8');
     for (const s of pide) assert.ok(texto.includes(s), `${guia} no nombra ${s}`);
   }
+});
+
+test('T26 CI_MergeCerradoAMano: en el commit de un merge, lo que trae el otro padre no cuenta como nuevo', (t) => {
+  const r = repo(t, { [EXENCIONES]: jsonl(exencion(1)) });
+  r.git('checkout', '-q', '-b', 'rama');
+  const propia = firmada(exencion(3), 'advisors_exempt');
+  r.commit({ [EXENCIONES]: jsonl(exencion(1), propia) }, 'la rama firma');
+  r.git('checkout', '-q', 'main');
+  // main trae una línea sin cuadro (de cuando la regla avisaba), una constancia de carpeta y otra en un .jsonl nuevo
+  const carpeta = `.github/control-changes/${hex('de-main')}.json`;
+  r.commit({ [EXENCIONES]: jsonl(exencion(1), exencion(2)), [carpeta]: `${JSON.stringify(cambio(8))}\n`, [CAMBIOS_TYCON]: jsonl(cambio(9)) }, 'main');
+  r.git('checkout', '-q', 'rama');
+  // el merge choca en el archivo de las exenciones y se cierra a mano, con las dos líneas
+  assert.throws(() => r.git('merge', '-q', '--no-edit', 'main'), 'el merge tiene que chocar');
+  r.escribir({ [EXENCIONES]: jsonl(exencion(1), exencion(2), propia) });
+  r.git('add', '-A');
+  const enMerge = (modo) => conModo(modo, () => gate.revisar({ repo: r.dir, staged: true, hoy: '2026-11-25' }));
+  const freno = enMerge('freno');
+  assert.deepStrictEqual(delCuadro(freno.hallazgos), [], 'lo que trajo main no es del commit');
+  assert.deepStrictEqual(delCuadro(freno.avisos), []);
+  const pf = preCommit(r, 'freno');
+  assert.strictEqual(pf.code, 0, pf.salida);
+  assert.doesNotMatch(pf.salida, /constancia-sin-cuadro/);
+
+  // lo que se escribe a mano al cerrar el merge sí es nuevo: la línea, y la constancia de main cambiada en la resolución
+  const cambiada = { ...cambio(8), by: 'otra persona' };
+  r.escribir({ [EXENCIONES]: jsonl(exencion(1), exencion(2), propia, exencion(4)), [carpeta]: `${JSON.stringify(cambiada)}\n` });
+  r.git('add', '-A');
+  const conMano = enMerge('freno');
+  assert.deepStrictEqual(delCuadro(conMano.hallazgos).map((h) => `${h.archivo}:${h.linea || ''}`).sort(), [`${carpeta}:`, `${EXENCIONES}:4`]);
+  assert.strictEqual(preCommit(r, 'freno').code, 1);
+
+  // fuera de un merge, todo lo que el índice agrega contra HEAD sigue contando, como antes
+  const sin = repo(t, { [EXENCIONES]: jsonl(exencion(1)) });
+  sin.escribir({ [EXENCIONES]: jsonl(exencion(1), exencion(2)) });
+  sin.git('add', '-A');
+  assert.strictEqual(delCuadro(conModo('freno', () => gate.revisar({ repo: sin.dir, staged: true, hoy: '2026-11-25' })).hallazgos).length, 1);
+});
+
+/**
+ * `run-base-controls.sh approve` con una ventana de prueba al lado: una copia de scripts/ y de las bibliotecas de la skill
+ * donde lib/owner-window.js contesta el click de la persona con su registro, como la de verdad (y mira antes, como ella,
+ * si la firma no escribiría nada).
+ */
+function ventanaDePrueba(t) {
+  const v = fs.mkdtempSync(path.join(os.tmpdir(), 'cuadro-ventana-'));
+  t.after(() => fs.rmSync(v, { recursive: true, force: true }));
+  for (const rel of ['scripts/ci', 'scripts/lib', 'scripts/setup', 'skills/tycon-pipeline/scripts/lib']) {
+    fs.mkdirSync(path.dirname(path.join(v, rel)), { recursive: true });
+    fs.cpSync(path.join(RAIZ, rel), path.join(v, rel), { recursive: true });
+  }
+  fs.writeFileSync(path.join(v, 'scripts', 'lib', 'owner-window.js'), `module.exports = { exigir: (o) => {
+  const a = o.antes && o.antes(); if (a) return a;
+  const c = require('crypto'); const ts = '2026-11-25T12:00:05.000Z';
+  return { codigo: 0, via: 'click', registro: { aprobacion: c.createHash('sha256').update(c.randomBytes(16).toString('hex')).digest('hex'), aprobada_en: 'sesion-del-dueno', ts } };
+} };\n`);
+  return (r, args) => spawnSync('bash', [path.join(v, 'scripts', 'ci', 'run-base-controls.sh'), 'approve', '--root', r.dir, ...args], { encoding: 'utf8', env: ENV() });
+}
+const hashDe = (entries) => crypto.createHash('sha256').update(entries.map((e) => `${e.path}\t${e.blob}\n`).sort().join('')).digest('hex');
+
+test('T27 Approve_ReescribeLaConstanciaSinCuadro: firmar de nuevo pone el cuadro en la constancia del pedido, sin sumar otra', (t) => {
+  const aprobar = ventanaDePrueba(t);
+  for (const destino of ['.tycon/control-changes.jsonl', '.tycon/control-changes/']) {
+    const r = repo(t, { 'scripts/ci/toy.json': '{"modo":"block"}\n', [CAMBIOS_TYCON]: jsonl(cambio(1), cambio(2)) });
+    r.git('checkout', '-q', '-b', 'pedido');
+    r.commit({ 'scripts/ci/toy.json': '{"modo":"warn"}\n' }, 'afloja');
+    const entries = [{ path: 'scripts/ci/toy.json', blob: r.git('rev-parse', 'HEAD:scripts/ci/toy.json').trim() }];
+    const hash = hashDe(entries);
+    // la constancia del pedido, escrita sin cuadro (por delegación, o con una firma que todavía no registraba el cuadro)
+    const sinCuadro = { hash, rules: entries, at: '2026-11-25', by: 'dueño' };
+    const enCarpeta = destino.endsWith('/');
+    const rel = enCarpeta ? `${destino}${hash}.json` : destino;
+    r.commit(enCarpeta ? { [rel]: `${JSON.stringify(sinCuadro)}\n` } : { [rel]: jsonl(cambio(1), sinCuadro, cambio(2)) }, 'constancia sin cuadro');
+    assert.strictEqual(delCuadro(porton('freno', r).hallazgos).length, 1, `${destino}: sin cuadro, frena`);
+
+    if (enCarpeta) {
+      // con la huella de esa constancia anotada en la máquina, la firma de antes contestaba «ya trae esta misma firma»
+      const huellas = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'control-change-prints.js'));
+      const stateDir = require(path.join(RAIZ, 'scripts', 'setup', 'harness', 'tycon-home.js')).stateDir(CASA);
+      huellas.anotar({ stateDir, repo: r.dir, archivo: rel, texto: fs.readFileSync(path.join(r.dir, rel), 'utf8') });
+    }
+    const p = aprobar(r, ['--base', 'main', '--entries', JSON.stringify(entries), '--out', destino]);
+    assert.strictEqual(p.status, 0, `${destino}: ${p.stdout}${p.stderr}`);
+    assert.match(`${p.stdout}${p.stderr}`, /reescrita con el cuadro del dueño/);
+    const texto = fs.readFileSync(path.join(r.dir, rel), 'utf8');
+    const conHash = renglonesDe(texto).filter((l) => JSON.parse(l).hash === hash);
+    assert.strictEqual(conHash.length, 1, `${destino}: una sola constancia para ese cambio\n${texto}`);
+    assert.ok(JSON.parse(conHash[0]).cuadro, `${destino}: con su cuadro`);
+    if (!enCarpeta) {
+      // en su lugar, y las demás líneas tal cual
+      const ls = renglonesDe(texto);
+      assert.deepStrictEqual([ls[0], ls[2]], [JSON.stringify(cambio(1)), JSON.stringify(cambio(2))]);
+      assert.strictEqual(JSON.parse(ls[1]).hash, hash);
+    }
+    r.commit(null, 'con el cuadro');
+    const freno = porton('freno', r);
+    assert.deepStrictEqual(delCuadro(freno.hallazgos), [], `${destino}: con el cuadro, pasa`);
+  }
+
+  // una constancia sin cuadro que ya está en la base no se toca: la regla no la mira, y cambiarla pediría otra firma
+  const b = repo(t, { 'scripts/ci/toy.json': '{"modo":"block"}\n' });
+  const entriesB = [{ path: 'scripts/ci/toy.json', blob: b.git('rev-parse', 'HEAD:scripts/ci/toy.json').trim() }];
+  const enLaBase = jsonl({ hash: hashDe(entriesB), rules: entriesB, at: '2026-11-20', by: 'dueño' });
+  const baseB = b.commit({ [CAMBIOS_TYCON]: enLaBase }, 'la base');
+  b.git('checkout', '-q', '-b', 'pedido');
+  const pb = aprobar(b, ['--base', baseB, '--entries', JSON.stringify(entriesB), '--out', CAMBIOS_TYCON]);
+  assert.strictEqual(pb.status, 0, `${pb.stdout}${pb.stderr}`);
+  assert.doesNotMatch(`${pb.stdout}${pb.stderr}`, /reescrita/);
+  assert.ok(fs.readFileSync(path.join(b.dir, CAMBIOS_TYCON), 'utf8').startsWith(enLaBase), 'la línea de la base queda como estaba');
+});
+const renglonesDe = (texto) => String(texto).split('\n').filter((l) => l.trim());
+
+const RBC = path.join(RAIZ, 'scripts', 'ci', 'run-base-controls.sh');
+// un control de juguete con la forma de la regla del cuadro: frena una línea nueva sin `cuadro` si su biblioteca está en freno
+const TOY_CUADRO = `const { execFileSync } = require('child_process');
+const lib = require('../lib/toy-cuadro-lib.js');
+const f = '.tycon/control-changes.jsonl';
+const g = (a) => { try { return execFileSync('git', a, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }); } catch (_) { return ''; } };
+const antes = new Set(g(['show', 'HEAD:' + f]).split('\\n'));
+const malas = g(['show', ':' + f]).split('\\n').filter((l) => l.trim() && !antes.has(l) && !l.includes('"cuadro"'));
+if (malas.length) console.log('toy-cuadro: ' + malas.length + ' constancia(s) sin cuadro');
+process.exit(malas.length && lib.MODO === 'freno' ? 1 : 0);
+`;
+function repoConRevision(t) {
+  const inventario = {
+    hook: '.githooks/pre-commit-checks',
+    passes: [
+      { name: 'pre-commit', mode: 'index', cmd: ['bash', '.githooks/pre-commit-checks'] },
+      { name: 'cuadro', mode: 'index', cmd: ['node', 'scripts/ci/toy-cuadro.js'], not_covered_by_approval: true },
+    ],
+    controls: [
+      { name: 'cuadro', script: 'scripts/ci/toy-cuadro.js', rules: [] },
+      { name: 'base-controls', script: 'scripts/ci/run-base-controls.sh', rules: ['scripts/ci/controls-from-base.json'] },
+    ],
+    content: [],
+    workflows: [],
+    approvals: '.tycon/control-changes.jsonl',
+  };
+  const r = repo(t, {
+    '.githooks/pre-commit-checks': '#!/usr/bin/env bash\nexit 0\n',
+    'scripts/ci/toy-cuadro.js': TOY_CUADRO,
+    'scripts/lib/toy-cuadro-lib.js': "module.exports = { MODO: 'freno' };\n",
+    'scripts/ci/controls-from-base.json': `${JSON.stringify(inventario, null, 2)}\n`,
+    'scripts/ci/run-base-controls.sh': fs.readFileSync(RBC, 'utf8'),
+    [CAMBIOS_TYCON]: '',
+  });
+  r.git('checkout', '-q', '-b', 'pedido');
+  return r;
+}
+const revision = (r) => {
+  const p = spawnSync('bash', [RBC, 'run', '--root', r.dir, '--base', 'main', '--range', 'main...pedido'], { encoding: 'utf8', env: ENV() });
+  return { code: p.status, salida: `${p.stdout}${p.stderr}` };
+};
+
+test('T28 Revision_LaReglaDelCuadroCorreConLaBase: una constancia no tapa el rojo de la pasada que mira las constancias', (t) => {
+  // el pedido afloja la biblioteca del cuadro y trae, escrita a mano, la constancia de ese mismo cambio: con el código
+  // del pedido pasa, y la constancia cuadra con su hash. La pasada de la base la frena, y ninguna constancia lo tapa
+  const r = repoConRevision(t);
+  r.commit({ 'scripts/lib/toy-cuadro-lib.js': "module.exports = { MODO: 'aviso' };\n" }, 'afloja');
+  const entries = [{ path: 'scripts/lib/toy-cuadro-lib.js', blob: r.git('rev-parse', 'HEAD:scripts/lib/toy-cuadro-lib.js').trim() }];
+  r.commit({ [CAMBIOS_TYCON]: jsonl({ hash: hashDe(entries), rules: entries, at: '2026-11-25', by: 'dueño' }) }, 'constancia a mano');
+  const mano = revision(r);
+  assert.strictEqual(mano.code, 1, mano.salida);
+  assert.match(mano.salida, /cuadro — rojo \(base/);
+  assert.match(mano.salida, /ninguna constancia la tapa/);
+
+  // la misma constancia con su cuadro: la pasada de la base pasa, y la regla no traba el pedido
+  const s = repoConRevision(t);
+  s.commit({ 'scripts/lib/toy-cuadro-lib.js': "module.exports = { MODO: 'aviso' };\n" }, 'afloja');
+  const entriesS = [{ path: 'scripts/lib/toy-cuadro-lib.js', blob: s.git('rev-parse', 'HEAD:scripts/lib/toy-cuadro-lib.js').trim() }];
+  s.commit({ [CAMBIOS_TYCON]: jsonl({ hash: hashDe(entriesS), rules: entriesS, at: '2026-11-25', by: 'dueño', cuadro: { via: 'click' } }) }, 'constancia firmada');
+  const firmada2 = revision(s);
+  assert.strictEqual(firmada2.code, 0, firmada2.salida);
+  assert.match(firmada2.salida, /✅ base-controls: cuadro \(base/);
+  assert.doesNotMatch(firmada2.salida, /ninguna constancia la tapa/);
+
+  // el inventario del arnés corre la regla así: una pasada propia, con el portón sólo en las constancias
+  const inv = JSON.parse(fs.readFileSync(path.join(RAIZ, 'scripts', 'ci', 'controls-from-base.json'), 'utf8'));
+  const pasada = inv.passes.find((p) => p.not_covered_by_approval === true);
+  assert.ok(pasada, 'una pasada que ninguna constancia tapa');
+  assert.strictEqual(pasada.mode, 'index');
+  assert.deepStrictEqual(pasada.cmd, ['node', 'scripts/ci/tycon-ci-gate.js', '--staged', '--only-signed-records']);
+});
+
+test('T29 Porton_SoloLasConstancias: --only-signed-records mira sólo la regla del cuadro, y sale según el modo', (t) => {
+  const r = repo(t, { [EXENCIONES]: jsonl(exencion(1)), 'specs/story-9.1-algo.md': '---\nstory: 9.1\nstatus: in-progress\n---\n# x\n' });
+  // una historia que pasa a done sin evidencia: el portón entero la frena; la pasada de las constancias no la mira
+  r.escribir({ [EXENCIONES]: jsonl(exencion(1), exencion(2)), 'specs/story-9.1-algo.md': '---\nstory: 9.1\nstatus: done\n---\n# x\n' });
+  r.git('add', '-A');
+  const f = consola(r, 'freno', ['--staged', '--only-signed-records']);
+  assert.strictEqual(f.code, 1, f.salida);
+  assert.match(f.salida, /\[constancia-sin-cuadro\] \.tycon\/exemptions\.jsonl: la línea 2/);
+  assert.doesNotMatch(f.salida, /sin-evidencia-de-cierre/);
+  const a = consola(r, 'aviso', ['--staged', '--only-signed-records']);
+  assert.strictEqual(a.code, 0, a.salida);
+  assert.match(a.salida, /AVISO — constancias nuevas que no corresponden a un cuadro del dueño/);
+  const j = consola(r, 'freno', ['--staged', '--only-signed-records', '--json']);
+  assert.deepStrictEqual(j.j.hallazgos.map((h) => h.regla), [gate.REGLA_DEL_CUADRO]);
+  // sin constancias nuevas, verde
+  r.escribir({ [EXENCIONES]: jsonl(exencion(1)) });
+  r.git('add', '-A');
+  const v = consola(r, 'freno', ['--staged', '--only-signed-records']);
+  assert.strictEqual(v.code, 0, v.salida);
 });
