@@ -41,6 +41,9 @@
       "integrations/gcs/integration.json",
       "integrations/clickup/integration.json"
     ] },
+    { "name": "core-pack-names", "script": "scripts/ci/core-pack-names.js", "rules": [
+      "scripts/ci/core-pack-names.json"
+    ] },
     { "name": "vocabulary", "script": "scripts/ci/vocabulary.js", "rules": [
       "scripts/ci/vocabulary.json"
     ] },

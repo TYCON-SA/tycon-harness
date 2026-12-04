@@ -305,6 +305,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/core-pack-names.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/core-tycon-context.test.js",
       "requiere": []
     },
