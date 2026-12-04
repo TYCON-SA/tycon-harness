@@ -281,8 +281,10 @@ Three pieces close it:
 1. **`TYCON_REPOS_ROOT`** (until 2026-09-05 `TYCON_SIBLINGS_ROOT`; today it is ONE variable for the whole harness, see `scripts/lib/repos-root.js`) — the discovery root comes from that variable if it is defined. The
    bench points it to a pen of two minimal siblings with the canonical pattern, **nested 4
    levels deep** (full-depth discovery is still exercised) and with **the signatures copied from the real
-   contract**, never invented: an invented pen does not measure the reviewer, it fools it. In production the
-   variable does not exist and the behavior is the usual one.
+   contract**, never invented: an invented pen does not measure the reviewer, it fools it. Which siblings there
+   are and what goes inside each one comes from the reviewer's pack (`siblings` in its `pack.json` and their
+   files in `templates/bench-siblings.json`): the core only copies them. In production the variable does not
+   exist and the behavior is the usual one.
 2. **A hard limit, not a suggestion** — with the variable defined, no repo outside that root is
    consulted, *including the reference repo named in the advisor's own prose*. Without this
    limit the reviewer escapes through the door of the proper name.
