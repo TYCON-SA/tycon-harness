@@ -1,0 +1,181 @@
+'use strict';
+
+/**
+ * shared-files.test.js — dos trabajos vivos de esta máquina que declaran el mismo archivo: un renglón de aviso.
+ *
+ * Lo que declara cada trabajo: una corrida del pipeline, los archivos de su historia (`files_to_modify` y
+ * `files_to_create`, relativos al repo de la historia o con el nombre de un repo hermano adelante); un arreglo rápido
+ * (ad-hoc), su lista cerrada (`allowedFiles`, rutas absolutas). El aviso no frena ni ordena: lo dicen `/wip`, el aviso
+ * de cada turno de la coordinadora y `coordination.js status`. Lo que sostienen estas pruebas:
+ *   T1 · dos corridas cuyas historias declaran el mismo archivo: un renglón con las dos y el archivo;
+ *   T2 · una corrida y un arreglo rápido que nombran el mismo archivo: también;
+ *   T3 · un archivo que casi todo trabajo toca (la lista de suites, el estado del sprint): no avisa;
+ *   T4 · una sesión que no está viva no cuenta;
+ *   T5 · la forma «<Repo hermano>/ruta» y la ruta del repo de la historia se resuelven al mismo archivo;
+ *   T6 · en Windows, mayúsculas y barras no separan el mismo archivo;
+ *   T7 · la misma sesión con una corrida y un arreglo rápido no choca consigo misma; sin choques, callado;
+ *   T8 · /wip trae el renglón al pie, y en --json;
+ *   T9 · el aviso de cada turno de la coordinadora y `status` traen el mismo renglón.
+ *
+ * 🔴 Sin `scripts/lib/shared-files.js` todo falla.
+ * 🔴 Nada acá toca la HOME real: las carpetas de estado, de sesiones y de repos son de mkdtemp.
+ */
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const lib = () => require(path.join(ROOT, 'scripts', 'lib', 'shared-files.js'));
+const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
+
+/** Una máquina de juguete: el estado del pipeline, dos repos hermanos con git y sus archivos. */
+function maquina() {
+  const root = tmp('shared-files-');
+  const state = path.join(root, 'state');
+  for (const d of ['active', 'adhoc']) fs.mkdirSync(path.join(state, d), { recursive: true });
+  const repos = path.join(root, 'repos');
+  for (const r of ['Backend', 'FrontEnd']) {
+    fs.mkdirSync(path.join(repos, r, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(repos, r, 'src'), { recursive: true });
+    fs.writeFileSync(path.join(repos, r, 'src', 'app.js'), '//\n');
+  }
+  return { root, state, repos, backend: path.join(repos, 'Backend'), frontend: path.join(repos, 'FrontEnd') };
+}
+function historia(m, id, archivos) {
+  const p = path.join(m.root, `story-${id}.md`);
+  fs.writeFileSync(p, `---\nstory: "${id}"\ntitle: "Historia ${id}"\nfiles_to_modify:\n${archivos.map((a) => `  - ${a}`).join('\n')}\n---\n# Historia\n`);
+  return p;
+}
+const marcador = (m, sid, campos) => fs.writeFileSync(path.join(m.state, 'active', `${sid}.json`), JSON.stringify({ sessionId: sid, ...campos }));
+const adhoc = (m, sid, campos) => fs.writeFileSync(path.join(m.state, 'adhoc', `${sid}.json`), JSON.stringify({ reason: 'arreglo', ...campos }));
+const nombres = { 'aaaa1111-1': 'Pepe', 'bbbb2222-2': 'Lola', 'cccc3333-3': 'Tito' };
+const avisos = (m, { vivas = Object.keys(nombres), platform } = {}) => lib().overlapLines(lib().collect({ stateDir: m.state, isLive: (sid) => vivas.includes(sid), labelOf: (sid) => nombres[sid] || sid }), { platform });
+
+// T1 SharedFiles_TwoRunsSameFile_OneLine
+test('T1 SharedFiles_TwoRunsSameFile_OneLine', () => {
+  const m = maquina();
+  marcador(m, 'aaaa1111-1', { storyId: '9.1', storyPath: historia(m, '9.1', ['src/app.js', 'src/solo-a.js']), repoPath: m.backend });
+  marcador(m, 'bbbb2222-2', { storyId: '9.2', storyPath: historia(m, '9.2', ['src/app.js']), repoPath: m.backend });
+  const l = avisos(m);
+  assert.equal(l.length, 1, l.join('\n'));
+  assert.match(l[0], /Pepe.*Lola|Lola.*Pepe/);
+  assert.match(l[0], /Backend[\\/]src[\\/]app\.js/);
+  assert.doesNotMatch(l[0], /solo-a/);
+  assert.match(l[0], /no frena/, 'dice que es sólo un aviso');
+});
+
+// T2 SharedFiles_RunAndAdhoc_SameFile
+test('T2 SharedFiles_RunAndAdhoc_SameFile', () => {
+  const m = maquina();
+  marcador(m, 'aaaa1111-1', { storyId: '9.1', storyPath: historia(m, '9.1', ['src/app.js']), repoPath: m.backend });
+  adhoc(m, 'bbbb2222-2', { allowedFiles: [path.join(m.backend, 'src', 'app.js')] });
+  assert.match(avisos(m).join('\n'), /Pepe.*Lola.*app\.js/s);
+});
+
+// T3 SharedFiles_FilesEverybodyTouches_NoLine
+test('T3 SharedFiles_FilesEverybodyTouches_NoLine', () => {
+  const m = maquina();
+  marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['scripts/tests/suites.json', 'specs/sprint-status.yaml']), repoPath: m.backend });
+  marcador(m, 'bbbb2222-2', { storyPath: historia(m, '9.2', ['scripts/tests/suites.json', 'specs/sprint-status.yaml']), repoPath: m.backend });
+  assert.deepEqual(avisos(m), []);
+});
+
+// T4 SharedFiles_DeadSession_DoesNotCount
+test('T4 SharedFiles_DeadSession_DoesNotCount', () => {
+  const m = maquina();
+  marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['src/app.js']), repoPath: m.backend });
+  marcador(m, 'bbbb2222-2', { storyPath: historia(m, '9.2', ['src/app.js']), repoPath: m.backend });
+  assert.deepEqual(avisos(m, { vivas: ['aaaa1111-1'] }), []);
+});
+
+// T5 SharedFiles_SiblingRepoPrefix_SameFile
+test('T5 SharedFiles_SiblingRepoPrefix_SameFile', () => {
+  const m = maquina();
+  // la historia vive en Backend y nombra un archivo del repo hermano con su nombre adelante
+  marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['FrontEnd/src/app.js']), repoPath: m.backend });
+  marcador(m, 'bbbb2222-2', { storyPath: historia(m, '9.2', ['src/app.js']), repoPath: m.frontend });
+  marcador(m, 'cccc3333-3', { storyPath: historia(m, '9.3', ['Backend/src/app.js']), repoPath: m.backend });
+  const l = avisos(m);
+  assert.equal(l.length, 1, l.join('\n'));
+  assert.match(l[0], /FrontEnd[\\/]src[\\/]app\.js/);
+  assert.doesNotMatch(l[0], /Tito/, 'Backend/src/app.js es otro archivo: el de Backend');
+});
+
+// T6 SharedFiles_Windows_CaseAndSlashes
+test('T6 SharedFiles_Windows_CaseAndSlashes', () => {
+  const m = maquina();
+  adhoc(m, 'aaaa1111-1', { allowedFiles: ['C:\\Repos\\Backend\\src\\App.js'] });
+  adhoc(m, 'bbbb2222-2', { allowedFiles: ['c:/repos/backend/src/app.js'] });
+  assert.equal(avisos(m, { platform: 'win32' }).length, 1);
+  assert.equal(avisos(m, { platform: 'linux' }).length, 0, 'en Linux son dos archivos distintos');
+});
+
+// T7 SharedFiles_SameSession_NoSelfOverlap_QuietWithout
+test('T7 SharedFiles_SameSession_NoSelfOverlap_QuietWithout', () => {
+  const m = maquina();
+  marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['src/app.js']), repoPath: m.backend });
+  adhoc(m, 'aaaa1111-1', { allowedFiles: [path.join(m.backend, 'src', 'app.js')] });
+  assert.deepEqual(avisos(m), []);
+  fs.writeFileSync(path.join(m.state, 'active', 'roto.json'), '{ no es json');
+  assert.deepEqual(avisos(m), [], 'un marcador ilegible no tira');
+});
+
+// T8 Wip_OverlapLineAtTheFoot_AndInJson
+test('T8 Wip_OverlapLineAtTheFoot_AndInJson', () => {
+  const m = maquina();
+  const sessions = path.join(m.root, 'sessions');
+  const home = path.join(m.root, 'home');
+  fs.mkdirSync(sessions, { recursive: true });
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true });
+  fs.mkdirSync(path.join(m.state, 'timing-history'), { recursive: true });
+  const NOW = '2026-10-18T14:00:00.000Z';
+  for (const [sid, name] of [['aaaa1111-1', 'Pepe'], ['bbbb2222-2', 'Lola']]) {
+    fs.writeFileSync(path.join(sessions, `${sid}.json`), JSON.stringify({ pid: process.pid, sessionId: sid, name, status: 'idle', statusUpdatedAt: Date.parse(NOW) - 20 * 60000 }));
+  }
+  marcador(m, 'aaaa1111-1', { storyId: '9.1', storyPath: historia(m, '9.1', ['src/app.js']), repoPath: m.backend, stepsCompleted: [0], stepsPending: [1, 2] });
+  adhoc(m, 'bbbb2222-2', { allowedFiles: [path.join(m.backend, 'src', 'app.js')] });
+  const WIP = require(path.join(ROOT, 'scripts', 'tools', 'work-in-progress.js'));
+  const r = WIP.buildWip({ home, stateDir: m.state, sessionsDir: sessions, now: NOW, repoBudgetMs: 0 });
+  assert.match(r.text, /Mismo archivo.*Pepe.*Lola.*app\.js/s, r.text);
+  assert.equal(r.overlaps.length, 1);
+});
+
+// T9 Coordinator_TurnNoticeAndStatus_SameLine
+// 🔴 Falla con: la coordinadora sin ver el choque antes de repartir (el aviso de cada turno y `status` no lo dicen), o el
+// aviso repetido en cada turno aunque nada cambió.
+test('T9 Coordinator_TurnNoticeAndStatus_SameLine', () => {
+  const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+  const { stateDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
+  const NOW = Date.parse('2026-10-27T14:00:00.000Z');
+  const root = fs.realpathSync.native(tmp('shared-files-coord-'));
+  const home = path.join(root, 'home');
+  fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true });
+  const state = stateDir(home);
+  fs.mkdirSync(path.join(state, 'active'), { recursive: true });
+  fs.mkdirSync(path.join(state, 'adhoc'), { recursive: true });
+  const arnes = path.join(root, 'arnes');
+  fs.mkdirSync(arnes);
+  fs.writeFileSync(path.join(arnes, 'perfil-equipo.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora' } }));
+  fs.appendFileSync(path.join(state, 'gates.log'), `${JSON.stringify({ ts: new Date(NOW).toISOString(), name: 'relay-designation', status: 'ok', sesion: 'coord-1', rol: 'coordinadora', quien: 'el dueño', cita: 'Esta sesión es la coordinadora' })}\n`);
+  const repos = path.join(root, 'repos');
+  fs.mkdirSync(path.join(repos, 'Backend', '.git'), { recursive: true });
+  for (const [sid, name] of [['coord-1', 'Coordinadora'], ['aaaa1111-1', 'Pepe'], ['bbbb2222-2', 'Lola']]) {
+    fs.writeFileSync(path.join(home, '.claude', 'sessions', `${sid}.json`), JSON.stringify({ pid: process.pid, sessionId: sid, name, nameSource: 'user', status: 'idle', statusUpdatedAt: NOW - 20 * 60000, cwd: root }));
+  }
+  const m = { root, state };
+  marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['src/app.js']), repoPath: path.join(repos, 'Backend'), stepsPending: [4], lastTouch: new Date(NOW).toISOString() });
+  adhoc(m, 'bbbb2222-2', { allowedFiles: [path.join(repos, 'Backend', 'src', 'app.js')] });
+  const opts = { home, arnes, env: { TYCON_REPOS_ROOT: path.join(root, 'vacio') }, now: NOW, sessionId: 'coord-1' };
+  fs.mkdirSync(path.join(root, 'vacio'));
+  const n = C.capNotice(opts) || '';
+  assert.match(n, /Mismo archivo.*Pepe.*Lola.*app\.js/s, n);
+  assert.doesNotMatch(C.capNotice(opts) || '', /Mismo archivo/, 'el mismo choque no se repite en cada turno');
+  fs.unlinkSync(path.join(state, 'adhoc', 'bbbb2222-2.json'));
+  assert.doesNotMatch(C.capNotice(opts) || '', /Mismo archivo/, 'sin choque, nada');
+  adhoc(m, 'bbbb2222-2', { allowedFiles: [path.join(repos, 'Backend', 'src', 'app.js')] });
+  assert.match(C.capNotice(opts) || '', /Mismo archivo/, 'si vuelve, se avisa de nuevo');
+  assert.match(C.statusText(C.status(opts)), /Mismo archivo.*Pepe.*Lola/s, '`status` lo dice siempre');
+});

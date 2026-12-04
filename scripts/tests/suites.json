@@ -4200,6 +4200,12 @@
       "requiere": []
     },
     {
+      "__nota": "Idea 2.4 de la revisión F22: dos trabajos vivos de esta máquina que declaran el mismo archivo (los de su historia o la lista de su arreglo rápido) dan un renglón de aviso en /wip, en el aviso de cada turno de la coordinadora (una vez por cambio) y en coordination.js status. No frena ni ordena. Máquinas de juguete; Windows sin mayúsculas ni barras.",
+      "raiz": "arnes",
+      "ruta": "tests/shared-files.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.116: la copia del lector que usa el freno de producción (scripts/production/guard-libs/lib/tycon-config.js) conoce todas las claves del lector principal; si no, un perfil con una clave nueva se lee en el freno como configuración rota.",
       "raiz": "arnes",
       "ruta": "tests/guard-libs-vocabulary.test.js",
