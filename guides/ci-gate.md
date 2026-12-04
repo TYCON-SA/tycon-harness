@@ -207,10 +207,11 @@ hallazgos — pero son historia anterior a que los gates locales existieran, no 
 base correcto (la rama destino, o el commit anterior en un build de `main`), sólo se juzga lo que
 ese cambio trae.
 
-**(b) Encenderlo bloqueando el primer día pone en rojo lo que ya está en `main`.** Misma lección
-que la deuda declarada del censo de hooks: un control que frena a todo el mundo el primer día es la
-vía rápida a que alguien lo apague. Camino recomendado: entrar **avisando** (paso con
-`continueOnError`), mirar una o dos semanas de PRs reales, y recién ahí volverlo bloqueante.
+**(b) El portón frena desde el primer día, y por eso el `--base` importa.** La etapa que se instala
+(el snippet de abajo y `stories-gate.yml`) no lleva `continueOnError`: un rojo frena el PR. Lo que
+ya está en `main` no lo pone en rojo, porque sólo juzga las stories que el cambio lleva a
+`review`/`done` contra la rama destino (la trampa (a)). Con un `--base` viejo, en cambio, frena a
+todo el mundo el primer día, y ésa es la vía rápida a que alguien lo apague.
 
 **(c) 🔴 EL PORTÓN SE INSTALA DONDE VIVEN LAS STORIES, NO DONDE VIVE EL CÓDIGO.**
 

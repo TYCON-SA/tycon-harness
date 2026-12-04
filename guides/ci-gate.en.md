@@ -196,9 +196,10 @@ Running it against `HEAD~40` in real repos shows dozens of findings — but they
 existed, not the PR's debt. With the right base (the target branch, or the previous commit in a `main` build), only what
 that change brings is judged.
 
-**(b) Turning it on blocking on day one puts in red what is already in `main`.** The same lesson as the hook census's
-declared debt: a control that blocks everyone on day one is the fast track to someone turning it off. Recommended path:
-come in **warning** (step with `continueOnError`), watch one or two weeks of real PRs, and only then make it blocking.
+**(b) The gate blocks from day one, and that is why `--base` matters.** The stage that gets installed (the snippet
+below and `stories-gate.yml`) has no `continueOnError`: a red blocks the PR. It does not put what is already in `main` in
+red, because it only judges the stories the change takes to `review`/`done` against the target branch (trap (a)). With
+an old `--base`, though, it blocks everyone on day one, and that is the fast track to someone turning it off.
 
 **(c) 🔴 THE GATE IS INSTALLED WHERE THE STORIES LIVE, NOT WHERE THE CODE LIVES.**
 
