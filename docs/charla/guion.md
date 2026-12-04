@@ -183,9 +183,9 @@ La idea de fondo: BMAD no inventó el ciclo de SDD, lo puebla con un equipo. Cad
 
 ## [SLIDE 21 · #s-artefactos]
 
-¿Y esos artefactos qué forma tienen? Un vistazo a los reales —no el doc entero, que son páginas.
+¿Y esos artefactos qué forma tienen? Un vistazo a unos de ejemplo —no el doc entero, que son páginas.
 
-El PRD es el qué: cincuenta y seis requisitos funcionales, veintiocho no funcionales, pedidos del ERP en EDI, recepción por escaneo, tiempos de escaneo menores a un segundo, listas menores a dos, logs inmutables por 21 CFR Part 11.
+El PRD es el qué: cincuenta y seis requisitos funcionales, veintiocho no funcionales, pedidos del ERP en EDI, recepción por escaneo, tiempos de escaneo menores a un segundo, listas menores a dos, logs inmutables por FSMA 204.
 
 La arquitectura es el cómo: plugin Bizuit en .NET sobre SQL Server, SignalR, tablas con prefijo TR_, event-driven por escaneo, un outbox EDI con Polly y ocho reintentos, idempotencia por SHA256 del payload.
 
@@ -193,7 +193,7 @@ Y la story es la unidad: la 4.2.1, el buscador parcial, con su AC en Given/When/
 
 ## [SLIDE 22 · #s-caso-58]
 
-¿SDD con BMAD funciona de verdad o es teoría linda? Un caso nuestro: un sistema de trazabilidad para una planta de alimentos, dominio regulado, cada acción tiene que ser auditable. Le pasamos a BMAD el insumo del relevamiento y lo dejamos trabajar tres días, sin escribir una sola línea de código.
+¿SDD con BMAD funciona de verdad o es teoría linda? Un caso nuestro: un sistema de trazabilidad para una industria regulada —acá la mostramos como una planta de alimentos—, dominio regulado, cada acción tiene que ser auditable. Le pasamos a BMAD el insumo del relevamiento y lo dejamos trabajar tres días, sin escribir una sola línea de código.
 
 El input fue humano: tres docs del cliente, cuarenta y una preguntas con sus respuestas, veintidós wireframes aprobados, una spec unificada. En el medio, tres días, cero líneas: agentes de PM, arquitectura y UX, veintidós rondas de Party Mode, cincuenta y ocho hallazgos corregidos, mil seiscientos treinta y tres tests BDD definidos. El output: cincuenta y seis requisitos funcionales, veintiocho no funcionales, once épicas, cincuenta y seis stories.
 

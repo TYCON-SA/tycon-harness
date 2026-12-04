@@ -1,6 +1,6 @@
 # El elevator pitch de TYCON Harness
 
-Versión final aprobada por el dueño el 30/10/2026. La versión larga es el speech del arnés: el módulo «Qué es TYCON Harness» de la miniclase (`index.html`, módulo 6).
+La versión larga es el módulo «Qué es TYCON Harness» de la charla ([index.html](index.html)).
 
 > La inteligencia artificial está transformando el desarrollo de software. Hoy, los agentes pueden escribir código a una
 > velocidad impresionante.

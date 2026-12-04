@@ -341,16 +341,31 @@ function enTiraBase64(texto, index, largo) {
   return tira.length >= 40 && /[A-Z]/.test(tira) && /[a-z]/.test(tira) && (tira.match(/[0-9]/g) || []).length >= 4;
 }
 
-/** Si la posición cae dentro de un archivo incrustado (una imagen o una fuente en base64, `data:…;base64,…`): una tira
- *  de base64 de 200 o más caracteres. Ahí cualquier sigla de la lista aparece por azar (cuatro letras pegadas en medio de una foto), y
- *  un nombre real no puede estar escrito: el texto está codificado. Las tiras cortas (un hash de un lockfile) siguen con
- *  la regla de siempre. */
+/** Si la aparición cae dentro de un archivo incrustado: una imagen o una fuente en base64, `data:…;base64,<tira>`, con la
+ *  tira de 200 caracteres o más. Ahí una sigla CORTA de la lista (hasta 5 letras) aparece por azar —cuatro letras pegadas
+ *  en medio de una foto— y no es un nombre. Lo demás sigue con la regla de siempre:
+ *    · sin `base64,` justo antes de la tira no es un archivo incrustado (`ZORB=<tira>`, `…/Acme/<tira>`, un token);
+ *    · el `=` es sólo el relleno del final: lo que viene después ya está afuera de la tira;
+ *    · un término de 6 letras o más no aparece por azar ni en un archivo de varios megas: si está, alguien lo escribió.
+ *  Un base64 partido en renglones (un certificado a 76 columnas) deja cada renglón por debajo de 200 caracteres: ahí
+ *  tampoco se saltea. Las tiras de un renglón se calculan una sola vez (no por cada aparición). */
+const INCRUSTADO_MIN = 200;
+const INCRUSTADO_MAX_TERMINO = 5;
+let tramosCache = { texto: null, tramos: [] };
+function tramosIncrustados(texto) {
+  if (tramosCache.texto === texto) return tramosCache.tramos;
+  const tramos = [];
+  const re = /base64,([A-Za-z0-9+/]+)(={0,2})/g;
+  let m;
+  while ((m = re.exec(texto)) !== null) {
+    if (m[1].length >= INCRUSTADO_MIN) tramos.push([m.index + 7, m.index + 7 + m[1].length + m[2].length]);
+  }
+  tramosCache = { texto, tramos };
+  return tramos;
+}
 function enArchivoIncrustado(texto, index, largo) {
-  let a = index;
-  let b = index + largo;
-  while (a > 0 && /[A-Za-z0-9+/=]/.test(texto[a - 1])) a--;
-  while (b < texto.length && /[A-Za-z0-9+/=]/.test(texto[b])) b++;
-  return b - a >= 200 && enTiraBase64(texto, index, largo);
+  if (largo > INCRUSTADO_MAX_TERMINO || texto.indexOf('base64,') < 0) return false;
+  return tramosIncrustados(texto).some(([a, b]) => index >= a && index + largo <= b);
 }
 
 function variantesPegadas(patron) {
