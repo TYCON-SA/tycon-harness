@@ -187,7 +187,9 @@ test('T29c Proyectos_SinDiasNoMedido — sin días válidos, paradas y edad dice
 test('T29d Proyectos_ColumnaDeEdad — «más de N días: X · más de M: Y» por producto, de la misma cuenta que el tablero', () => {
   const { filas, html } = vistaDeEdad([30, 60]);
   assert.deepStrictEqual(filas[0].edad, { estado: 'medido', motivo: null, d1: 30, d2: 60, mas_de_d1: 2, mas_de_d2: 1 }, 'lo empezado: 45 y la bloqueada de 70');
-  assert.match(html, /más de 30 días: 2 · más de 60: 1/);
+  // 🔴 Falla con: «paradas: 0» sin decir de cuántas con fecha, o la edad que cuenta las bloqueadas sin decirlo
+  assert.match(html, /en curso o bloqueadas, más de 30 días: 2 · más de 60: 1/);
+  assert.match(html, /paradas: \d+ de \d+ con fecha · sin la fecha en que entraron a su estado: \d+/);
   assert.match(vistaDeEdad([30, 60], 'en').html, /more than 30 days: 2 · more than 60: 1/);
   assert.match(vistaDeEdad([10, 50]).html, /más de 10 días: 2 · más de 50: 1/);
 });
@@ -665,13 +667,13 @@ test('T17 2.79-Proyectos_Filtro_FilasLlevanSusNumerosParaElTotal @story-2.79 @ac
       const page = await ctx.newPage();
       await page.goto(`${h.base}/proyectos`);
       const total = page.locator('#proyectos-totales');
-      assert.match(await total.innerText(), /5 en curso, paradas: 1,/, 'sin filtro, el total de todos');
+      assert.match(await total.innerText(), /5 en curso, paradas en curso: 1,/, 'sin filtro, el total de todos');
       await page.locator('input[data-filtro="proyectos"]').fill('producto y');
-      assert.match(await total.innerText(), /2 en curso, paradas: 0,/, 'filtrado, el total del producto que queda');
+      assert.match(await total.innerText(), /2 en curso, paradas en curso: 0,/, 'filtrado, el total del producto que queda');
       const visibles = await page.locator('#tabla-estimaciones tbody tr:not([hidden])').evaluateAll((trs) => trs.map((tr) => tr.getAttribute('data-producto')));
       assert.ok(visibles.length && visibles.every((p) => p === 'Producto Y'), `Estimaciones, sólo el producto que queda: ${visibles}`);
       await page.locator('input[data-filtro="proyectos"]').fill('');
-      assert.match(await total.innerText(), /5 en curso, paradas: 1,/, 'sin filtro otra vez, el de todos');
+      assert.match(await total.innerText(), /5 en curso, paradas en curso: 1,/, 'sin filtro otra vez, el de todos');
     } finally { await navegador.close(); }
   });
 });

@@ -399,7 +399,7 @@ tabla. Son 26, todas de la organización: sólo las ve quien mantiene. Una perso
 - **En el backlog: escritas y todavía sin arrancar** (`backlog`). Cuántas historias hay escritas sin empezar.
 - **Con un estado que el diccionario no reconoce** (`estados_sin_diccionario`). Los estados que nadie tradujo: son la lista de trabajo del próximo diccionario.
 - **Tiempo por etapa: de listo para desarrollar a cerrado** (`tiempo_por_etapa`). Dónde se queda parado el trabajo entre una etapa y la siguiente.
-- **Historias empezadas que llevan mucho en su estado** (`edad_estado`). El trabajo empezado que no se mueve hace días.
+- **Historias empezadas que llevan mucho en su estado** (`edad_estado`). El trabajo empezado —en curso o bloqueado— que no se mueve hace días. En Proyectos, «paradas» cuenta sólo las en curso.
 - **Cambios de código sin historia** (`sin_historia`). Las entradas a main de los últimos 28 días que no nombran su historia. Sólo se mide: no frena a nadie.
 - **Productos donde una sola persona hizo el 75 % o más de los commits del último año** (`bus_factor`). El riesgo de ingeniería no es el código: es quién es la única persona que sabe tocarlo.
 - **Productos sin pipeline de producción** (`sin_pipeline_de_prod`). No es calidad: es exposición. Para ellos «despliegues» es cero porque no hay a dónde mirar.

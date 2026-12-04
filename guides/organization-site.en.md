@@ -397,7 +397,7 @@ their tabs as before.
 - **In the backlog: written and not started yet** (`backlog`). How many stories are written and not started.
 - **With a status the dictionary does not recognize** (`estados_sin_diccionario`). The statuses nobody translated: they are the work list for the next dictionary.
 - **Time per stage: from ready for development to closed** (`tiempo_por_etapa`). Where work stalls between one stage and the next.
-- **Started stories stuck in the same status for a long time** (`edad_estado`). Started work that has not moved for days.
+- **Started stories stuck in the same status for a long time** (`edad_estado`). Started work —in progress or blocked— that has not moved for days. In Projects, "stalled" counts only the ones in progress.
 - **Code changes without a story** (`sin_historia`). Changes that reached main in the last 28 days without naming their story. Only measured: it blocks no one.
 - **Products where a single person made 75% or more of last year's commits** (`bus_factor`). The engineering risk is not the code: it is the only person who knows how to change it.
 - **Products without a production pipeline** (`sin_pipeline_de_prod`). It is not quality: it is exposure. For them "deployments" is zero because there is nowhere to look.
