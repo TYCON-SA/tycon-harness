@@ -1939,3 +1939,84 @@ test('T7 WriteShims_GuiasConDosLineas @story-8.45 @ac-5 — una guía renombrada
   }
   fs.rmSync(repo, { recursive: true, force: true });
 });
+
+// ── los nombres viejos se leen en un solo lote ───────────────────────────────────────────────────────────────────
+// El freno de nombres arma lo que viaja en cada commit, y `nombresViejos` recorría el árbol entero y lanzaba git aparte
+// por cada entrada del mapa de renombres: con el mapa del repo privado (383 entradas) y su árbol (18.457 archivos), el
+// freno tardaba 6 a 7 s por commit. Las dos pruebas fijan que el resultado es el mismo y que la lectura va en un lote.
+function laboratorioDeNombresViejos(movidas) {
+  const exporter = require(path.join(RAIZ, 'scripts', 'publishing', 'export.js'));
+  const legacy = require(path.join(RAIZ, 'scripts', 'lib', 'legacy-names.js'));
+  const repo = tmp('lote');
+  spawnSync('git', ['init', '-q', repo]);
+  const blob = (t) => spawnSync('git', ['-C', repo, 'hash-object', '-w', '--stdin'], { input: t, encoding: 'utf8' }).stdout.trim();
+  // un puente: la marca de reemplazo en el segundo renglón, como la escribe --write-shims
+  const puente = (old, nuevo) => blob(`#!/usr/bin/env node\n// ${legacy.SHIM_MARK} ${nuevo}\nmodule.exports = require('./${path.basename(nuevo)}');\n// ${old}\n`);
+  const real = blob('module.exports = 1;\n');
+  const viejo = (s) => `scripts/${'vie' + 'jo'}-${s}`;
+  const entradas = [];
+  const arbol = [];
+  const hoja = (ruta, obj) => arbol.push({ ruta, obj, tipo: 'blob' });
+  // un archivo movido con su puente en el nombre viejo: cuenta
+  entradas.push({ kind: 'file', old: `${viejo('a')}.js`, new: 'scripts/tools/a.js', batch: 'lab', callers: ['machine'] });
+  hoja('scripts/tools/a.js', real); hoja(`${viejo('a')}.js`, puente(`${viejo('a')}.js`, 'scripts/tools/a.js'));
+  // movido, pero el viejo es un archivo de verdad: no cuenta
+  entradas.push({ kind: 'file', old: `${viejo('b')}.js`, new: 'scripts/tools/b.js', batch: 'lab', callers: ['machine'] });
+  hoja('scripts/tools/b.js', real); hoja(`${viejo('b')}.js`, blob('// otro\n'));
+  // movido y el viejo ya no está: cuenta
+  entradas.push({ kind: 'file', old: `${viejo('c')}.js`, new: 'scripts/tools/c.js', batch: 'lab', callers: ['machine'] });
+  hoja('scripts/tools/c.js', real);
+  // todavía sin mover (el nuevo no está): no cuenta
+  entradas.push({ kind: 'file', old: `${viejo('d')}.js`, new: 'scripts/tools/d.js', batch: 'lab', callers: ['machine'] });
+  hoja(`${viejo('d')}.js`, real);
+  // una carpeta movida, con sólo puentes: cuenta
+  entradas.push({ kind: 'folder', old: `${viejo('e')}/`, new: 'scripts/tools/e/', batch: 'lab', callers: ['machine'] });
+  hoja('scripts/tools/e/x.js', real); hoja(`${viejo('e')}/x.js`, puente(`${viejo('e')}/x.js`, 'scripts/tools/e/x.js'));
+  // una carpeta movida con un archivo de verdad adentro: no cuenta
+  entradas.push({ kind: 'folder', old: `${viejo('f')}/`, new: 'scripts/tools/f/', batch: 'lab', callers: ['machine'] });
+  hoja('scripts/tools/f/x.js', real); hoja(`${viejo('f')}/x.js`, puente(`${viejo('f')}/x.js`, 'scripts/tools/f/x.js')); hoja(`${viejo('f')}/y.md`, blob('# texto\n'));
+  // las movidas con puente que pide la prueba de la lectura en lote
+  for (let i = 0; i < movidas; i++) {
+    const v = `${viejo(`m${i}`)}.js`;
+    const n = `scripts/tools/m${i}.js`;
+    entradas.push({ kind: 'file', old: v, new: n, batch: 'lab', callers: ['machine'] });
+    hoja(n, real); hoja(v, puente(v, n));
+  }
+  hoja('scripts/lib/renames.json', blob(JSON.stringify(mapOf(entradas))));
+  return { exporter, ctx: { arboles: { arnes: arbol }, repos: { arnes: { dir: repo } } }, viejo };
+}
+
+// 🔴 No falla antes: fija que leer en un lote no cambia qué nombres viejos encuentra.
+test('T448a ExportOldNames_SameResult_FilesFoldersShimsAndPending @art-verif-06', () => {
+  const { exporter, ctx, viejo } = laboratorioDeNombresViejos(0);
+  const r = exporter.nombresViejos(ctx);
+  assert.deepStrictEqual(r.rutas.map((x) => x.ruta), [`${viejo('a')}.js`, `${viejo('c')}.js`, viejo('e')]);
+  assert.deepStrictEqual([...r.archivos], [`arnes/${viejo('a')}.js`, `arnes/${viejo('c')}.js`]);
+  assert.deepStrictEqual(r.carpetas, [`arnes/${viejo('e')}/`]);
+  assert.strictEqual(r.todas.length, 6, 'todas las entradas del mapa, movidas o no');
+});
+
+// 🔴 Falla con: una llamada a git (o dos) por cada entrada del mapa, en vez de un lote para todas.
+test('T448b ExportOldNames_ReadsObjectsInOneBatch @art-verif-06', () => {
+  const { ctx } = laboratorioDeNombresViejos(12);
+  const cp = require('child_process');
+  const original = cp.spawnSync;
+  const ruta = require.resolve(path.join(RAIZ, 'scripts', 'publishing', 'export.js'));
+  const guardado = require.cache[ruta];
+  let lecturas = 0;
+  cp.spawnSync = (cmd, args, ...resto) => {
+    if (cmd === 'git' && Array.isArray(args) && args.includes('cat-file')) lecturas++;
+    return original(cmd, args, ...resto);
+  };
+  try {
+    delete require.cache[ruta];
+    const fresco = require(ruta);
+    const r = fresco.nombresViejos(ctx);
+    assert.strictEqual(r.archivos.size, 14, 'las doce movidas, más las dos del caso base');
+  } finally {
+    cp.spawnSync = original;
+    if (guardado) require.cache[ruta] = guardado; else delete require.cache[ruta];
+  }
+  // el mapa se lee en una (dos llamadas: el tamaño y el contenido) y los archivos viejos de todas las entradas, en otra
+  assert.ok(lecturas <= 4, `${lecturas} llamadas a git cat-file para 14 entradas con archivos viejos: tienen que ir en un lote`);
+});
