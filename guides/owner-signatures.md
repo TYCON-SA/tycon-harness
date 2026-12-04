@@ -220,6 +220,12 @@ firmar, y en la columna tu situación:
   emergencia, Codex, la consola PowerShell de Windows, una sesión sin pantalla (`-p`) o sin la herramienta en el árbol
   de procesos. Si igual una coordinadora te pasa un comando de firma por terminal, o una sesión se lo manda a ella, el
   aviso de su turno siguiente lo dice (`scripts/lib/terminal-offer.js`).
+- **Con una coordinadora confirmada y viva, todo te llega por ella.** Lo que pide cualquier otra sesión, de fondo o en
+  una pestaña común, va a su lista: una firma no abre la ventana de permiso en la pestaña de la sesión, y una pregunta
+  (los hallazgos, un plan, una duda) se le manda a la coordinadora. Ella te la muestra en su cuadro. La lista de firmas
+  queda prendida mientras haya coordinadora, aunque el perfil la tenga apagada. Una pregunta no vuelve a la pestaña de
+  la sesión aunque la coordinadora tarde: la ve en el aviso de cada turno mientras no la resuelve. Sin coordinadora,
+  cada sesión pregunta en su pestaña, como siempre. Lo de rutina en una pestaña sin permisos sigue «hecho y avisado».
 - **Una aprobación dada en la pestaña de la coordinadora** vale para otra sesión sólo si la coordinadora está confirmada y
   el proceso de su herramienta que la anotó sigue vivo.
 - **El registro de las aprobaciones** (`owner-approvals/` en la carpeta de estado, con lo gastado en `usadas/`) no se

@@ -2087,7 +2087,13 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     try { permiso = require(path.join(LIB, 'autonomy-decision.js')).permisoVigente(stateDir(casa), destino); } catch (_) { permiso = null; }
     if (permiso) return { decision: 'none', firmas: [] };
   }
-  if (aprobadaAntes || delegada || sinVentana || deFondo || enWindows || soloClick || clickDelDueno) {
+  // con una coordinadora confirmada y viva que no es esta sesión, la firma no se pide en la ventana de esta pestaña: queda
+  // en la lista del dueño y se la pasa la coordinadora con su cuadro (T-463). Lo que no se pudo leer queda como siempre
+  let haciaLaCoordinadora = null;
+  if (!sinVentana && !deFondo && !enWindows) {
+    try { haciaLaCoordinadora = require('../hooks/background-question-guard.js').coordinadoraDeLaSesion({ home: casa, sid: sesion, ...(lista || {}) }); } catch (_) { haciaLaCoordinadora = null; }
+  }
+  if (aprobadaAntes || delegada || sinVentana || deFondo || enWindows || soloClick || clickDelDueno || haciaLaCoordinadora) {
     const cuadro = pendientes.length === 1 ? cuadroPara({ firma: pendientes[0], comando, palabras: can && can.palabras, destino, cwd: evento.cwd, casa, sesion, memo: criterios }) : null;
     // la que ganó a la firma de trámite ya se buscó con este mismo cuadro
     const a = aprobadaAntes || aprobacionExplicita({ pendientes, sesion, destino, casa, ahora, cwd: evento.cwd, aprobaciones, herramienta: { pid: tool.pid, inicio: tool.inicio }, cuadro: cuadro || {}, arbol });
@@ -2104,16 +2110,23 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
         try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa }); } catch (_) { c = null; }
         if (c && c.niega) return { decision: 'deny', firmas: pendientes, texto: `No abrí la ventana ni te doy el cuadro: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}` };
       }
-      if (enWindows || deFondo || !rutina.ok) {
+      if (enWindows || deFondo || !rutina.ok || haciaLaCoordinadora) {
         const donde = soloClick ? (firmaGuion === SOBRE_CUPO ? 'pasar el tope del camino corto no se aprueba en la ventana' : 'esto lo firma el dueño con un click en esta pestaña, no la ventana')
           : clickDelDueno ? 'esto lo firma sólo el click del dueño, no la ventana ni la delegación' : enWindows ? 'en Windows la ventana de permiso no firma' : deFondo ? 'esta sesión corre de fondo: la ventana de permiso no le llega a nadie seguro'
+          : haciaLaCoordinadora ? 'con la coordinadora viva, la firma no se pide en la ventana de esta pestaña: se la pasa ella al dueño'
           : `${laPestana}: la ventana se aprobaría sola, sin el Sí del dueño`;
+        // lo que el guion iba a negar no se le manda a la coordinadora: el click del dueño se perdería
+        if (haciaLaCoordinadora && guion && CON_PRECHEQUEO.has(firmaGuion)) {
+          let c = null;
+          try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null }); } catch (_) { c = null; }
+          if (c && c.niega) return { decision: 'deny', firmas: pendientes, texto: `No se la mandé a la coordinadora: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` };
+        }
         const anotado = anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, palabras: can && can.palabras, cuadro, cwd: evento.cwd, ahora, deFondo, lista });
         // la sesión que abrió la coordinadora le manda el cuadro a ella; lo que no se pudo leer lo anota la función, y sin
         // poder cargarla, el texto de siempre
-        let coordinadora = null;
+        let coordinadora = haciaLaCoordinadora;
         if (deFondo) {
-          try { coordinadora = require('../hooks/background-question-guard.js').coordinadoraDeLaLanzada({ home: casa, sid: sesion }); } catch (e) {
+          try { coordinadora = require('../hooks/background-question-guard.js').coordinadoraDeLaSesion({ home: casa, sid: sesion, ...(lista || {}) }); } catch (e) {
             try { fs.appendFileSync(path.join(stateDir(casa), 'hook-errors.log'), `[${new Date().toISOString()}] owner-window: no cargué el freno de preguntas (${e.message}): el texto de siempre\n\n`); } catch (_) { /* sin registro tampoco */ }
           }
         }
