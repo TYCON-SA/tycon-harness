@@ -513,7 +513,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
           : args.some((w, k) => /^-[A-Za-z]*x/.test(w) || (k === 0 && /^[A-Za-z]*x[A-Za-z]*$/.test(w)) || w === '--extract' || w === '--get');
       if (!extrae) continue;
       const dirs = lleva(c === 'unzip' ? ['-d'] : c === 'cpio' ? ['-D', '--directory'] : ['-C', '--directory']);
-      const destinos = dirs.length ? dirs.map((d) => abs(d)) : [raiz];
+      const destinos = dirs.length ? dirs.map((d) => carpetaDeMktemp(cmd, d) || abs(d)) : [raiz];
       const enFirma = destinos.find(carpetaDeFirma);
       if (enFirma) { out.push(`${enFirma} (no se puede ver qué trae lo que se descomprime)`); continue; }
       // con los nombres cambiados al extraer (`tar -s`, `--transform`, `--strip-components`), lo que se lista no es lo
@@ -763,6 +763,27 @@ function forDelShell(cmd) {
       return `${antes}${apertura}${cierre}`;
     });
   return FOR_IN.test(t);
+}
+
+/**
+ * La carpeta que nombra `palabra` cuando es una variable que el comando llena una sola vez con `$(mktemp -d …)`: una
+ * carpeta nueva y vacía, en la carpeta temporal del sistema o en la de la plantilla absoluta (`mktemp -d
+ * /tmp/x.XXXXXX`). null si no es esa forma: otra asignación de la misma variable, una plantilla relativa, `-p` u otra
+ * opción, o algo más dentro del `$(…)`. Lo que se extrae ahí cae en esa carpeta, que no es un repo.
+ */
+function carpetaDeMktemp(cmd, palabra) {
+  const v = /^(["']?)\$\{?([A-Za-z_]\w*)\}?\1$/.exec(String(palabra || ''));
+  if (!v) return null;
+  const nombre = v[2];
+  const texto = String(cmd || '');
+  const asignaciones = [...texto.matchAll(new RegExp(`(?:^|[\\s;&|(])(?:export\\s+|local\\s+)?${nombre}=`, 'g'))];
+  if (asignaciones.length !== 1) return null;
+  if (new RegExp(`\\bread\\b[^\\n;&|]*\\b${nombre}\\b|\\bfor\\s+${nombre}\\b`).test(texto)) return null;
+  const m = new RegExp(`(?:^|[\\s;&|(])(?:export\\s+|local\\s+)?${nombre}=(["']?)\\$\\(\\s*mktemp\\s+-d(?:\\s+(/[\\w./-]*X{3,}))?\\s*\\)\\1(?=$|[\\s;&|)])`).exec(texto);
+  if (!m) return null;
+  const plantilla = m[2];
+  const carpeta = plantilla ? path.dirname(plantilla) : os.tmpdir();
+  return path.join(carpeta, `${plantilla ? path.basename(plantilla).replace(/X+$/, '') : 'tmp.'}mktemp`);
 }
 
 function historiasPorConsola(cmd, cwd, targets, sesion = cwd, destinosConComodin = [], hondo = 0, instalados = []) {
