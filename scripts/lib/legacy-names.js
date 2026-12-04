@@ -1037,7 +1037,7 @@ function todayOf(opts = {}) {
 }
 const addDays = (day, n) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
 /**
- * El primer día que el control de retiro (`scripts/tools/legacy-retire-check.js`) todavía cuenta: siete días antes de
+ * El primer día que el chequeo de retiro (`legacy-retire-check`, en las herramientas) todavía cuenta: siete días antes de
  * hoy, ese día incluido, y, para una entrada con fecha propia, siete días antes de esa fecha aunque ya haya pasado. Gana
  * el más viejo: un uso que el control puede contar no se borra.
  */
