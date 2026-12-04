@@ -182,6 +182,15 @@ El **chequeo de tipos** de los formularios (`tsc --noEmit`), que ningún pipelin
 
 El aviso por Telegram de la **evidencia DoD** que mide el nocturno: compara el snapshot de hoy con el anterior y avisa sólo si se movió. Lo lanza un LaunchAgent en la Mac del dev (03:43). 🔴 **Lee lo PUBLICADO (`origin/main`), nunca el disco, y no toca el checkout**: leer el disco de un checkout compartido tras un `merge` con el error tapado avisa «NO corrió» con el snapshot ya publicado (el checkout puede estar en otra rama), y cuando el merge anda le mete `main` encima a la rama del dev. Dice lo que vio —«no está publicado en main», «no pude mirar» con el motivo, «no pude comparar»—, nombra los repos que aparecen o salen, y un envío que no llega reintenta, queda en el registro con fecha y se manda en la corrida siguiente. Red: `scripts/tests/nightly-dod-notice.test.sh` (27 casos, HOME falso, repo temporal con su origin y un doble del envío).
 
+## scripts/ci/product-scripts-retire.js
+
+Los guiones de los productos salen del núcleo el 15/1/2027. Su lugar es el paquete de productos del perfil del equipo,
+como plantillas que el pipeline de cada producto suma al artefacto `arnes-ci`. Hasta esa fecha la copia del núcleo sigue
+entera, para no romper un pipeline que todavía no cambió, y en cada ejecución de Azure avisa por la salida de errores que
+se va (callada si el pipeline ya trae la copia del perfil). Desde esa fecha, la prueba frena mientras quede uno.
+`check-plugin-manifests.js` no está en la lista: un paquete lo corre además como control en la máquina de cada dev. Lo
+que ese día hay que tocar además de sacarlos (pruebas, casos del banco, guías) está en su lista `ON_RETIRE`.
+
 ## scripts/ci/sql-compile.js
 
 Antes de cada commit, **compila sin ejecutar** cada migración SQL nueva o modificada (`database/` o `BD/`) y **avisa, no frena**. Por qué: una migración con un error de sintaxis —una subconsulta dentro de un `PRINT`— frena el despliegue entero, y ni los revisores ni los tests tocan un `.sql` suelto. Lo corre el pre-commit **global de git**, así que vale desde la terminal, VS Code, Claude o Codex. Compila lo **stageado** con `SET NOEXEC ON` adelante; no manda un archivo que menciona `NOEXEC` ni uno con comandos de `sqlcmd` (`!!`, `:r`). La base se declara por ambiente (`TYCON_SQL_COMPILE_SERVER`, `_DATABASE`, `_USER` y `SQLCMDPASSWORD`), nunca en el repo. 🔴 **«Sin compilar» nunca se lee como «compila»**: sin base, sin `sqlcmd` o sin conexión lo dice con el motivo, y un login rechazado no se acusa de error de sintaxis. **Límite a medir**: no ejecuta los lotes anteriores, así que una tabla creada en un lote y usada en el siguiente puede dar un error que al desplegar no existe; por eso cada resultado queda en `~/.claude/.tycon-pipeline/sql-compile.jsonl` y se decide después si frena. Off: `TYCON_SQL_COMPILE=0`. Red: `scripts/tests/sql-compile.test.sh` (13 casos, `sqlcmd` doblado, ninguno toca una base; el que más pesa compila lo stageado y no el disco, y otro exige que la contraseña no aparezca en ningún lado).

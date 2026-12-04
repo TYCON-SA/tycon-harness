@@ -17,6 +17,14 @@
 # que la duplicación no aportaría nada y sólo esperaría a que alguien toque una. Se mantiene junto
 # con `release-notes.sh`.
 # =============================================================================
+# >>> product-script-retiring (scripts/ci/product-scripts-retire.js): en Azure y sin la marca del perfil, avisa que sale del núcleo
+case "${TF_BUILD:-}" in [Tt][Rr][Uu][Ee])
+  if [ "${BASH_SOURCE[0]}" = "$0" ] && [ ! -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.from-team-profile" ]; then
+    printf '%s\n' '##vso[task.logissue type=warning]inject-release-notes.sh sale del arnés público el 15/1/2027: cambiá el pipeline a la plantilla del paquete de productos del perfil del equipo, que trae este guion de ahí' >&2
+  fi ;;
+esac
+# <<< product-script-retiring
+
 set -uo pipefail
 
 ZIP="${1:?falta el zip}"

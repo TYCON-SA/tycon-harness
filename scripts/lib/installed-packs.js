@@ -27,7 +27,8 @@
  *   const { leerPaquetes, prefijosDePaquetes } = require('./lib/installed-packs.js');
  *   leerPaquetes()  → { dir, paquetes: [{ nombre, dir, archivo, descripcion, guias, revisores: [{ agente, grupo, prefijos }], hermanos: [{ ruta, nombre }], senales: [...] }], errores: [{ archivo, motivo }] }
  *   prefijosDePaquetes() → { PREFIJO: agente }   (lo usa scripts/instincts/instinct-draft.js; harness-audit.js recorre leerPaquetes())
- *   siblingsFromPacks() → [{ ruta, nombre }]   (los hermanos del corral del banco; lo usa controls-bench/advisor-runner.js)
+ *   siblingsFromPacks() → [{ ruta, nombre, archivos }]   (los hermanos del corral del banco, con lo que va adentro de cada uno;
+ *                          lo usa controls-bench/advisor-runner.js)
  *
  * Dónde busca: `TYCON_PACKS_DIR`, o `packs/` de las skills instaladas (`installedSkillsDir` de tycon-home.js; misma resolución que
  * `lib/packs.js` del pipeline, que toma la raíz de agent-skills desde su propia ruta).
@@ -157,8 +158,35 @@ function leerHermanos(valor) {
   return { lista };
 }
 
+// Lo que va adentro de cada hermano lo trae el paquete en `templates/bench-siblings.json`: una lista de archivos, cada uno
+// con su base (`plugin`, la carpeta del hermano; `product`, el primer tramo de su ruta), su ruta y sus renglones. En la
+// ruta y en el texto, `{{name}}` es el nombre del hermano y `{{name_lower}}` el mismo en minúsculas. El núcleo no sabe qué
+// es un hermano de un paquete: sólo copia.
+const CORRAL = path.join('templates', 'bench-siblings.json');
+const BASES = Object.freeze(['plugin', 'product']);
+function leerCorral(p) {
+  const archivo = path.join(p.dir, CORRAL);
+  const roto = (motivo) => new Error(`paquetes de revisores rotos — el corral de hermanos no se arma a medias: ${archivo}: ${motivo}`);
+  let json;
+  try { json = JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch (e) {
+    throw roto(e && e.code === 'ENOENT' ? 'el paquete declara hermanos y no trae su corral' : `JSON inválido o ilegible: ${e.message}`);
+  }
+  if (!json || !Array.isArray(json.files)) throw roto('«files» tiene que ser una lista de { base, path, lines }');
+  return json.files.map((f, i) => {
+    if (!f || !BASES.includes(f.base)) throw roto(`files[${i}]: «base» va «plugin» o «product»`);
+    const ruta = typeof f.path === 'string' ? f.path : '';
+    if (!ruta.trim() || path.isAbsolute(ruta) || ruta.includes('\\') || ruta.split('/').some((t) => t === '..' || t === '')) {
+      throw roto(`files[${i}]: la ruta tiene que ser relativa, sin «..» ni tramos vacíos`);
+    }
+    if (!Array.isArray(f.lines) || f.lines.some((l) => typeof l !== 'string')) throw roto(`files[${i}]: «lines» tiene que ser una lista de textos`);
+    return { base: f.base, ruta, texto: `${f.lines.join('\n')}\n` };
+  });
+}
+const conNombre = (t, nombre) => t.replace(/\{\{name\}\}/g, nombre).replace(/\{\{name_lower\}\}/g, nombre.toLowerCase());
+
 /**
- * Los hermanos del corral del banco: los de todos los paquetes instalados, en orden. Sin paquetes, ninguno.
+ * Los hermanos del corral del banco: los de todos los paquetes instalados, en orden, cada uno con sus archivos
+ * (`archivos`: { base, ruta, texto }, con el nombre ya puesto). Sin paquetes, ninguno.
  * Un paquete roto (o una carpeta explícita que no existe) TIRA nombrando archivo y motivo: un corral armado a
  * medias se ve igual que «no hay paquete de clientes», y el revisor de hermanos correría sin hermanos sin que nada lo
  * diga (un paquete roto no degrada a «sin ese paquete»).
@@ -168,7 +196,11 @@ function siblingsFromPacks(opts) {
   if (errores.length) {
     throw new Error(`paquetes de revisores rotos — el corral de hermanos no se arma a medias: ${errores.map((e) => `${e.archivo}: ${e.motivo}`).join(' · ')}`);
   }
-  return paquetes.flatMap((p) => p.hermanos);
+  return paquetes.flatMap((p) => {
+    if (!p.hermanos.length) return [];
+    const corral = leerCorral(p);
+    return p.hermanos.map((h) => ({ ...h, archivos: corral.map((a) => ({ base: a.base, ruta: conNombre(a.ruta, h.nombre), texto: conNombre(a.texto, h.nombre) })) }));
+  });
 }
 
 /** Mapa prefijo de regla → agente, según los manifiestos instalados. El primero que lo declara gana. */

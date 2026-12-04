@@ -180,7 +180,8 @@ test('T306 PerSession_Empty_AndTheHour: sin mensajes lo dice; la hora lleva el d
   hoy.setHours(9, 5, 0, 0);
   assert.strictEqual(horaDeSesion(hoy.getTime()), '09:05');
   const otro = new Date(hoy.getTime() - 3 * 86400000);
-  assert.match(horaDeSesion(otro.getTime()), /^(dom|lun|mar|mié|jue|vie|sáb) 09:05$/);
+  // otro día lleva también la fecha: el día de la semana solo mezcla semanas distintas
+  assert.match(horaDeSesion(otro.getTime()), /^(dom|lun|mar|mié|jue|vie|sáb) \d{2}\/\d{2} 09:05$/);
   assert.strictEqual(horaDeSesion(null), '');
 });
 

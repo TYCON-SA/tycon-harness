@@ -528,7 +528,7 @@ function record(event) {
   // jamás lo vería. Canal documentado que sí llega al modelo: stderr con exit 2 (la
   // herramienta ya corrió; no bloquea nada, sólo hace visible el aviso). Mismo canal que
   // missing-path-notice.
-  process.stderr.write(`🔴 estás promoviendo a main y hay trabajo SIN SUBIR en el grupo de repos (${scan.groupSource}) — ¿la entrega está completa? (caso FRESNO 2026-08-25: se promovió el front con el backend solo local):\n${lines.join('\n')}\nMostrale esto al dev ANTES de seguir.\n`);
+  process.stderr.write(`🔴 estás promoviendo a main y hay trabajo SIN SUBIR en el grupo de repos (${scan.groupSource}) — ¿la entrega está completa? (pasó: se promovió el front con el backend sólo local):\n${lines.join('\n')}\nMostrale esto al dev ANTES de seguir.\n`);
     process.exit(2); // un aviso por comando alcanza — y por el único canal que el agente LEE
   }
 }
@@ -592,7 +592,7 @@ function stop(event) {
   const guardado = saveState(state);
   if (!own.length && !foreign.length && !unknown.length && !problems.length && !gone.length) { tope.soltar({ freno: 'unpushed-work-notice', sesion: sid }); return; }
   const parts = [];
-  if (own.length) parts.push(`⛔ trabajo sin subir: esta sesión commiteó y quedaron commits que NO están en el remoto:\n${own.join('\n')}\nSi es WIP a propósito, decíselo al dev en una línea y cerrá (este aviso no se repite para la misma rama). Si es una entrega, falta el push: decíselo al dev y pusheá sólo con su OK — caso FRESNO Story 1.1 (2026-08-25): el backend quedó solo local y el front se promovió igual.`);
+  if (own.length) parts.push(`⛔ trabajo sin subir: esta sesión commiteó y quedaron commits que NO están en el remoto:\n${own.join('\n')}\nSi es WIP a propósito, decíselo al dev en una línea y cerrá (este aviso no se repite para la misma rama). Si es una entrega, falta el push: decíselo al dev y pusheá sólo con su OK — pasó (2026-08-25): el backend quedó solo local y el front se promovió igual.`);
   if (foreign.length) parts.push(`⚠️ hay commits sin subir que esta sesión NO hizo (otra sesión de Claude/Codex, el dev desde la terminal, o commits anteriores a este registro):\n${foreign.join('\n')}\n🔴 NO los revertas, NO los pushees ni los toques: no son tuyos. Decíselo al dev en una línea y cerrá — si SABÉS que los hiciste vos (p. ej. con sha reescrito), decíselo igual y que decida él; no decidas solo. Caso 2026-08-31: un agente revirtió y pusheó el commit de prueba de otra sesión porque este aviso lo llamaba suyo.`);
   if (unknown.length) parts.push(`⚠️ commits sin subir cuya autoría no se pudo determinar (git no respondió a tiempo):\n${unknown.join('\n')}\nNo los toques; decíselo al dev y que decida.`);
   if (problems.length) parts.push(`⚠️ repos que no se pudieron escanear (esto NO es verde):\n${problems.join('\n')}`);
