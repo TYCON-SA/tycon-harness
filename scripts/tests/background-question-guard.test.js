@@ -752,7 +752,7 @@ test('T-fila149 CuadroDeAprobacionSinCodigo_SeNiegaAntesDelClick', (t) => {
   assert.strictEqual(decidir(toy, evento(sid)), null);
   // las preguntas de decisión de la coordinadora siguen pasando, aunque su etiqueta apruebe: sólo cuenta la de los cuadros
   // de firma
-  for (const etiqueta of ['Sí, que entre', 'Sí, a done', 'Aprobado', 'Apruebo', 'Sí, aprobar el plan', 'Sí, aprobar (Recomendado)']) {
+  for (const etiqueta of ['Sí, que entre', 'Sí, a done', 'Aprobado', 'Apruebo', 'Sí, aprobar el plan', 'Sí, aprobarlo']) {
     assert.strictEqual(decidir(toy, evento(sid, 'AskUserQuestion', conOpciones('¿Entra la 8.163 C?', [etiqueta, 'No']))), null, etiqueta);
   }
   // la etiqueta con espacios de más sigue siendo la de los cuadros de firma
@@ -763,6 +763,40 @@ test('T-fila149 CuadroDeAprobacionSinCodigo_SeNiegaAntesDelClick', (t) => {
   // el dictado no tiene opciones: no cambia; y con el freno apagado, pasa
   assert.strictEqual(decidir(toy, evento(sid, 'mcp__spokenly__ask_user_dictation', { question: '¿Abro el arreglo?' })), null);
   assert.strictEqual(decidir(toy, evento(sid, 'AskUserQuestion', conOpciones('¿Abro el arreglo?')), { TYCON_BG_QUESTION_GUARD: '0' }), null);
+});
+
+// Un agente que arma su propia pregunta de aprobación y le pone a la opción la marca de la opción recomendada, «Sí, aprobar
+// (Recommended)»: el click del dueño no firma (ni la pregunta ni las opciones son las del guion) y tiene que firmar otra vez.
+// Un agregado al final (una nota entre paréntesis o corchetes, un símbolo) no la hace otra etiqueta. Con el código del
+// guion tampoco: la firma compara las opciones letra por letra, y una con agregado pierde el click igual.
+// 🔴 Falla con: comparar la etiqueta exacta (deja pasar «Sí, aprobar (Recommended)»), o mirar el agregado sólo sin código
+test('T38 AprobarConAgregado_SeNiegaConYSinCodigo @T-442', (t) => {
+  const toy = casaNueva(t);
+  const sid = 'ses-historia-415';
+  // el cuadro tal como lo armó el agente
+  const real = conOpciones('Historia 4.15, el modelo de la noche: ¿aprobás el plan para que empiece a implementarse?',
+    ['Sí, aprobar (Recommended)', 'No, cambiar algo']);
+  const r = decidir(toy, evento(sid, 'AskUserQuestion', real));
+  assert.ok(r && r.decision === 'deny', 'la opción de aprobar con «(Recommended)» sigue siendo la de los cuadros de firma');
+  assert.match(r.reason, /exactamente como la imprimió/);
+  // otros agregados al final, que tampoco la hacen otra etiqueta
+  for (const etiqueta of ['Sí, aprobar (Recomendado)', 'Sí, aprobar [recomendado]', 'Sí, aprobar ✅', 'Sí, aprobar.', '✅ Sí, aprobar', 'Sí, aprobar（Recommended）']) {
+    const x = decidir(toy, evento(sid, 'AskUserQuestion', conOpciones('¿Abro el arreglo?', [etiqueta, 'No'])));
+    assert.ok(x && x.decision === 'deny', JSON.stringify(etiqueta));
+  }
+  // con el código del guion: la pregunta está bien, pero la opción con agregado pierde el click igual
+  const delGuion = oa.cuadroDe({ firma: 'plan-approval', destino: sid, que: 'aprobar el plan', siSaleMal: 'se rehace', huella: 'ab12cd34' });
+  const conCodigo = decidir(toy, evento(sid, 'AskUserQuestion', conOpciones(delGuion.pregunta, ['Sí, aprobar (Recommended)', delGuion.opciones[1]])));
+  assert.ok(conCodigo && conCodigo.decision === 'deny', 'con el código y la opción con agregado, se niega');
+  assert.match(conCodigo.reason, /«Sí, aprobar»/);
+  assert.match(conCodigo.reason, /sin agregados/);
+  assert.match(conCodigo.reason, /\(Recommended\)/);
+  // el aviso tampoco se confunde con un cuadro de firma
+  assert.doesNotMatch(conCodigo.reason, SELLO_COMPLETO);
+  // las opciones del guion tal cual siguen pasando
+  assert.strictEqual(decidir(toy, evento(sid, 'AskUserQuestion', conOpciones(delGuion.pregunta, delGuion.opciones))), null);
+  // y el motivo con que la firma descarta ese click lo dice igual
+  assert.match(require('../lib/owner-approvals.js').OPCIONES_CAMBIADAS, /sin agregados/);
 });
 
 test('T34 BgGuard_RegistroDeRelevoIlegible_NiegaSinPlazo @story-8.159', (t) => {
