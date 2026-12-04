@@ -33,14 +33,14 @@
  *                                                              perdió memoria (ver abajo)
  *   --stop-server   cierra los procesos de engram que encuentre (las sesiones que los usan pierden la memoria hasta
  *                   reiniciarlas)
- * La alarma. Queda `engram-upgrade-alarm.json` en la carpeta del estado desde que se respalda hasta el ✓: si la corrida
+ * La alarma. Queda `engram-upgrade-alarm.json` en la carpeta del estado desde que se respalda hasta el ✓: si la ejecución
  * se corta, queda puesta. También si la memoria contada baja, la versión nueva no puede abrir la base, después de migrar
  * no se puede contar, aparecen procesos de engram mientras instala, o un ⛔ deja el ejecutable cambiado. El chequeo del
  * arranque (check-engram-version) la muestra en CADA sesión, y este guion no actualiza nada mientras esté, hasta que se
  * vuelve con --restore o una persona que la revisó la da por revisada con --acknowledge. Si después de un --acknowledge
- * la cuenta quedó sin hacer, la próxima corrida la termina contra el respaldo en vez de decir «✓ ya está». La excepción:
- * la alarma de una corrida que se cortó antes de cambiar nada (sin candado vivo, el mismo ejecutable con su número) la
- * saca la corrida siguiente sola, y --restore dice que no hay nada que volver. --status nunca la saca: sólo mira.
+ * la cuenta quedó sin hacer, la próxima ejecución la termina contra el respaldo en vez de decir «✓ ya está». La excepción:
+ * la alarma de una ejecución que se cortó antes de cambiar nada (sin candado vivo, el mismo ejecutable con su número) la
+ * saca la ejecución siguiente sola, y --restore dice que no hay nada que volver. --status nunca la saca: sólo mira.
  * Salida: 0 bien · 1 no se pudo (no se perdió nada; dice dónde quedó, y si el ejecutable cambió, deja la alarma) ·
  *         2 opción mal escrita, configuración rota, o
  *         --restore que se niega porque perdería algo de vista (da el comando con la carpeta, para pedirlo a conciencia) ·
@@ -512,9 +512,9 @@ async function upgrade(opts) {
   // una actualización anterior quedó sin terminar o perdió memoria: ni «✓ ya está» ni otra actualización encima. Se mira
   // antes que nada: también sin engram en el PATH (el antivirus que borra el ejecutable recién puesto)
   if (fs.existsSync(ALARM) && cutBeforeChange({ escribir: !opts.status })) {
-    if (opts.status) say('   la corrida anterior se cortó antes de cambiar nada: al correrlo sin --status, sigue sola');
+    if (opts.status) say('   la ejecución anterior se cortó antes de cambiar nada: al correrlo sin --status, sigue sola');
     else {
-      say('   la corrida anterior se cortó antes de cambiar nada (el ejecutable y la base son los de antes): sigo');
+      say('   la ejecución anterior se cortó antes de cambiar nada (el ejecutable y la base son los de antes): sigo');
       fs.rmSync(ALARM, { force: true });
     }
   }
@@ -555,7 +555,7 @@ async function upgrade(opts) {
   const { dir, meta } = backup(from, how, before);
   say(`   respaldo: ${dir}`);
   countBackups();
-  // desde acá hasta el ✓ la máquina no está terminada: si la corrida se corta (Ctrl-C, la terminal que se cierra), la
+  // desde acá hasta el ✓ la máquina no está terminada: si la ejecución se corta (Ctrl-C, la terminal que se cierra), la
   // alarma queda y el arranque la muestra. Se saca en el ✓ y cuando no cambió nada.
   meta.intento = fmt(target);
   writeMeta(dir, meta);
@@ -583,14 +583,14 @@ async function upgrade(opts) {
   return finishCount(dir, meta, before, nuevo, target);
 }
 
-// ¿La alarma es la de una corrida que se cortó antes de cambiar nada? Su respaldo no llegó a instalar (sin `hasta`) y el
+// ¿La alarma es la de una ejecución que se cortó antes de cambiar nada? Su respaldo no llegó a instalar (sin `hasta`) y el
 // engram del PATH es el mismo ejecutable de antes, con su número: no hay nada que volver ni que contar. Devuelve el
 // respaldo (y le saca el intento, para que no quede como cuenta pendiente), o null.
 function cutBeforeChange({ escribir = true } = {}) {
   let a, meta;
   try { a = JSON.parse(fs.readFileSync(ALARM, 'utf8')); } catch (_) { return null; }
   if (!a || a.fase !== 'instalando' || !a.respaldo) return null;
-  // si el candado es de otro proceso vivo, esa corrida no se cortó: está instalando
+  // si el candado es de otro proceso vivo, esa ejecución no se cortó: está instalando
   try {
     const pid = Number(fs.readFileSync(path.join(BACKUPS, '.lock'), 'utf8').trim());
     if (Number.isInteger(pid) && pid > 0 && pid !== process.pid) { process.kill(pid, 0); return null; }
@@ -674,7 +674,7 @@ function alarm(dir, motivo) {
   return 3;
 }
 
-// Un candado: dos corridas a la vez podrían respaldar una base que la otra ya migró.
+// Un candado: dos ejecuciones a la vez podrían respaldar una base que la otra ya migró.
 function lock() {
   fs.mkdirSync(BACKUPS, { recursive: true });
   const f = path.join(BACKUPS, '.lock');
@@ -705,14 +705,14 @@ function latestBackup() {
 }
 
 function restore(opts) {
-  // el «Para volver» de una corrida que se cortó antes de cambiar nada: no hay nada que volver, y volver apartaría la
+  // el «Para volver» de una ejecución que se cortó antes de cambiar nada: no hay nada que volver, y volver apartaría la
   // memoria guardada desde el corte
   if (fs.existsSync(ALARM)) {
     const cortada = cutBeforeChange({ escribir: false });
     if (cortada && (!opts.restoreDir || samePath(path.join(path.resolve(opts.restoreDir), 'backup.json'), path.join(cortada.dir, 'backup.json')))) {
       cutBeforeChange();   // ahora sí: le saca el intento al respaldo
       fs.rmSync(ALARM, { force: true });
-      say(`la corrida anterior se cortó antes de cambiar nada: el ejecutable y la base son los de antes, así que no hay nada que volver. Saqué la alarma; para actualizar, corré de nuevo: node "${__filename}"`);
+      say(`la ejecución anterior se cortó antes de cambiar nada: el ejecutable y la base son los de antes, así que no hay nada que volver. Saqué la alarma; para actualizar, corré de nuevo: node "${__filename}"`);
       return 0;
     }
   }
@@ -914,7 +914,7 @@ async function main(argv) {
       const a = JSON.parse(fs.readFileSync(ALARM, 'utf8'));
       if (cutBeforeChange()) {
         fs.rmSync(ALARM, { force: true });
-        say('alarma sacada: la corrida se había cortado antes de cambiar nada, así que no hay nada que contar ni que volver');
+        say('alarma sacada: la ejecución se había cortado antes de cambiar nada, así que no hay nada que contar ni que volver');
         return 0;
       }
       fs.rmSync(ALARM, { force: true });

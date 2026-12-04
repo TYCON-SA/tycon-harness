@@ -108,7 +108,7 @@ try {
                 Write-Host "🛑 tycon: la última actualización de engram en esta máquina PERDIÓ memoria, no pudo abrir la base o no terminó:"
                 Write-Host "   $($alarm.motivo)"
                 if ($alarm.fase -eq 'instalando') {
-                    Write-Host "   Volvé a correr el guion: $($script:NodeCmd) `"$up`" (si la corrida se cortó antes de cambiar nada, sigue sola; si no, dice cómo volver)"
+                    Write-Host "   Volvé a correr el guion: $($script:NodeCmd) `"$up`" (si la ejecución se cortó antes de cambiar nada, sigue sola; si no, dice cómo volver)"
                 } else {
                     Write-Host "   Para volver: $volver"
                 }

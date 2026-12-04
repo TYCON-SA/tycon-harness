@@ -534,7 +534,7 @@ test('el respaldo lee también lo que está en el diario (-wal) con otra conexi�
   limpiar(L);
 });
 
-test('con otra corrida del guion andando (el candado tomado por un proceso vivo) no toca nada', SKIP, () => {
+test('con otra ejecución del guion andando (el candado tomado por un proceso vivo) no toca nada', SKIP, () => {
   const L = lab();
   fs.mkdirSync(L.respaldos, { recursive: true });
   fs.writeFileSync(path.join(L.respaldos, '.lock'), String(process.pid));
@@ -880,7 +880,7 @@ test('con engram apagado, --restore y --acknowledge igual hacen lo suyo', SKIP, 
   limpiar(L);
 });
 
-test('un candado vacío o de una corrida muerta no frena para siempre', SKIP, () => {
+test('un candado vacío o de una ejecución muerta no frena para siempre', SKIP, () => {
   for (const contenido of ['', '999999']) {
     const L = lab(); publicar(L); const s = servidor(L);
     fs.mkdirSync(L.respaldos, { recursive: true });
@@ -1013,7 +1013,7 @@ test('la vuelta atrás saca el servidor MCP de engram sólo si lo sumó la versi
   }
 });
 
-// ── la cuarta revisión (3/12): la corrida cortada y lo que la prueba no veía ──────────────────────────
+// ── la cuarta revisión (3/12): la ejecución cortada y lo que la prueba no veía ──────────────────────────
 test('una actualización cortada después de cambiar el ejecutable deja la alarma; la siguiente no dice «✓ ya está»', SKIP, () => {
   const L = lab(); publicar(L); const s = servidor(L);
   // el corte: la versión nueva «se cuelga» al abrir la base y la persona corta con Ctrl-C (acá, el tope de la prueba)
@@ -1031,7 +1031,7 @@ test('una actualización cortada después de cambiar el ejecutable deja la alarm
   limpiar(L);
 });
 
-test('con la alarma dada por revisada y la cuenta sin hacer, la siguiente corrida termina de contar (no dice «✓ ya está»)', SKIP, () => {
+test('con la alarma dada por revisada y la cuenta sin hacer, la siguiente ejecución termina de contar (no dice «✓ ya está»)', SKIP, () => {
   const L = lab(); publicar(L); const s = servidor(L);
   const n = path.join(L.raiz, 'ps.n');
   escribirEjecutable(path.join(L.bin, 'ps'), `#!/bin/sh\nn=$(cat "${n}" 2>/dev/null || echo 0); echo $((n+1)) > "${n}"\n[ "$n" = 1 ] && printf "  4242 /opt/algo/bin/engram\\n"\nexit 0\n`);
@@ -1068,7 +1068,7 @@ test('con la alarma dada por revisada y la cuenta sin hacer, la siguiente corrid
   limpiar(L); limpiar(bien);
 });
 
-test('una corrida cortada ANTES de cambiar nada: la siguiente sigue sola y la vuelta atrás no aparta la memoria nueva', SKIP, () => {
+test('una ejecución cortada ANTES de cambiar nada: la siguiente sigue sola y la vuelta atrás no aparta la memoria nueva', SKIP, () => {
   const cortar = (L, s) => spawnSync(process.execPath, [GUION, '--to', NUEVA], {
     encoding: 'utf8', timeout: 6000, killSignal: 'SIGINT',
     env: { HOME: L.home, PATH: `${L.bin}:/usr/bin:/bin`, TYCON_REPOS_ROOT: L.repos, TYCON_ENGRAM: '1', TYCON_ENGRAM_RELEASES_URL: s.url, LANG: 'en_US.UTF-8' },
@@ -1099,7 +1099,7 @@ test('una corrida cortada ANTES de cambiar nada: la siguiente sigue sola y la vu
   limpiar(L); limpiar(L2);
 });
 
-test('la alarma de una corrida cortada: no se saca si el ejecutable ya cambió, ni con --status, ni si la corrida sigue viva', SKIP, () => {
+test('la alarma de una ejecución cortada: no se saca si el ejecutable ya cambió, ni con --status, ni si la ejecución sigue viva', SKIP, () => {
   const cortar = (L, s) => spawnSync(process.execPath, [GUION, '--to', NUEVA], {
     encoding: 'utf8', timeout: 6000, killSignal: 'SIGINT',
     env: { HOME: L.home, PATH: `${L.bin}:/usr/bin:/bin`, TYCON_REPOS_ROOT: L.repos, TYCON_ENGRAM: '1', TYCON_ENGRAM_RELEASES_URL: s.url, LANG: 'en_US.UTF-8' },
@@ -1132,19 +1132,19 @@ test('la alarma de una corrida cortada: no se saca si el ejecutable ya cambió, 
   limpiar(L); limpiar(L2);
 });
 
-test('--status al lado de una corrida que está instalando no le saca la alarma', SKIP, () => {
+test('--status al lado de una ejecución que está instalando no le saca la alarma', SKIP, () => {
   const L = lab(); publicar(L); const lento = servidor(L, { lento: true });
   const viva = spawn(process.execPath, [GUION, '--to', NUEVA], {
     stdio: 'ignore',
     env: { HOME: L.home, PATH: `${L.bin}:/usr/bin:/bin`, TYCON_REPOS_ROOT: L.repos, TYCON_ENGRAM: '1', TYCON_ENGRAM_RELEASES_URL: lento.url, LANG: 'en_US.UTF-8' },
   });
   abiertos.add(() => { try { viva.kill('SIGKILL'); } catch (_e) { /* ya terminó */ } });
-  // stable-data: el reloj sólo pone un tope a la espera de que la corrida viva deje su alarma; no se compara ninguna fecha
+  // stable-data: el reloj sólo pone un tope a la espera de que la ejecución viva deje su alarma; no se compara ninguna fecha
   const hasta = Date.now() + 15000;
   while (Date.now() < hasta && !fs.existsSync(alarmaDe(L))) execFileSync(process.execPath, ['-e', 'setTimeout(()=>{},100)']);
-  assert.ok(fs.existsSync(alarmaDe(L)), 'la corrida viva puso su alarma');
+  assert.ok(fs.existsSync(alarmaDe(L)), 'la ejecución viva puso su alarma');
   correr(L, ['--status', '--to', NUEVA]);
-  assert.ok(fs.existsSync(alarmaDe(L)), 'la alarma de la corrida viva sigue');
+  assert.ok(fs.existsSync(alarmaDe(L)), 'la alarma de la ejecución viva sigue');
   viva.kill('SIGKILL'); lento.close();
   limpiar(L);
 });
