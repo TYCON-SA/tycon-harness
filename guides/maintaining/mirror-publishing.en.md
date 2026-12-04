@@ -1360,7 +1360,7 @@ half a minute, still not measured. Off, the daily verification does not run eith
 
 ```bash
 # <id>: the number of the publicacion-espejo pipeline in Azure DevOps
-az pipelines run --id <id> --branch main --project tycon-claude-guides --parameters mode=plan
+az pipelines run --id <id> --branch main --project <harness-project> --parameters mode=plan
 ```
 
 Queuing a run is the harness owner's decision. A relaunched old run does not move the pull request back:
@@ -1407,7 +1407,7 @@ bash scripts/tests/mirror-pipeline.test.sh
 node scripts/ci/check-tolerant-steps.js pipelines/azure-pipelines-public-leak-check.yml
 node scripts/ci/check-stage-dependencies.js pipelines/azure-pipelines-public-leak-check.yml
 # against Azure, without running or queuing
-bash integrations/azure-devops/scripts/validate-pipeline-in-ado.sh --project tycon-claude-guides --pipeline <id> \
+bash integrations/azure-devops/scripts/validate-pipeline-in-ado.sh --project <harness-project> --pipeline <id> \
   --yaml pipelines/azure-pipelines-public-leak-check.yml
 ```
 

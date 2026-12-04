@@ -87,7 +87,7 @@ PATCH /{proyecto-que-consume}/_apis/pipelines/pipelinePermissions/repository/{pr
 
 **(2) Give READ on the harness repo to the project's build identity.** This is the one that
 surprises: with (1) in place, the checkpoint passes and the run starts… and dies at
-`Checkout tycon-claude-guides@main to tcg` with `Git fetch failed with exit code 128`. That 128 does not
+`Checkout <harness-repo>@main to tcg` with `Git fetch failed with exit code 128`. That 128 does not
 say "you are missing a permission": it looks like a network or branch problem.
 
 The identity is one per project and its descriptor builds itself:
@@ -121,7 +121,7 @@ job to be able to do it, and the team chose the closed one:
 | | Open scope (`enforceJobAuthScope: false`) | **Closed scope (`true`) — the chosen one** |
 |---|---|---|
 | Job identity | `Project Collection Build Service` (the whole org) | `<Proyecto> Build Service (org-del-equipo)` (only the project) |
-| Clone the guides repo | works on its own | Read (bit 2) on the repo **+ membership in `[tycon-claude-guides]\Readers`** — Read alone gives `TF401019 … does not exist or you do not have permissions` |
+| Clone the guides repo | works on its own | Read (bit 2) on the repo **+ membership in `[<harness-project>]\Readers`** — Read alone gives `TF401019 … does not exist or you do not have permissions` |
 | Push of the bump to `main` (policy bypass) | `PolicyExempt` (128) on `refs/heads/main` is enough | `PolicyExempt` (128) **at repo level** (`repoV2/<proj>/<repo>`) — the branch one alone is NOT enough: it gives `TF402455`, and green minutes after the repo grant |
 | Pacara feed | reader | reader for the project identity (it already was) |
 
@@ -132,7 +132,7 @@ is mandatory in the membership PUT — without it, 411):
 SUBJ="Microsoft.TeamFoundation.ServiceIdentity;c0000000-0000-4000-8000-00000000000c:Build:<projectId>"
 # 1) Readers del proyecto de guías (Graph API; descriptor svc.* del Build Service vía graph/subjectquery)
 curl -u ":$PAT" -X PUT -H "Content-Length: 0" \
-  "https://vssps.dev.azure.com/org-del-equipo/_apis/graph/memberships/<svc.descriptor>/<vssgp.Readers de tycon-claude-guides>?api-version=7.1-preview.1"
+  "https://vssps.dev.azure.com/org-del-equipo/_apis/graph/memberships/<svc.descriptor>/<vssgp.Readers of the harness project>?api-version=7.1-preview.1"
 # 2) Read sobre el repo de guías + PolicyExempt a nivel repo en el propio proyecto
 curl -u ":$PAT" -X POST -H "Content-Type: application/json" \
   "https://dev.azure.com/org-del-equipo/_apis/accesscontrolentries/2e9eb7ed-3c0a-47d4-87c1-0ffdd275fd87?api-version=7.1" \
@@ -274,11 +274,11 @@ Full schema of `.tycon/ado-config.yaml` (see also `~/.claude/tycon-harness/guide
 
 ```yaml
 ado_org: https://dev.azure.com/<organizacion>
-ado_project: Ceibo
+ado_project: Acme
 ado_wi_type: ""                 # opcional — override del tipo de WI. Vacío = auto-detectar.
-ado_area_path: "Ceibo"         # opcional — default = nombre del project.
+ado_area_path: "Acme"         # opcional — default = nombre del project.
 ado_iteration_path: ""          # opcional — override LITERAL del iteration. Si está seteado, pisa la auto-derivación desde `sprint:` del frontmatter.
-ado_iteration_root: ""          # opcional — root del template Sprint N. Default = `ado_project` (ej "Ceibo"). Combinado con `sprint:` del frontmatter da `<root>\\Sprint <N>`.
+ado_iteration_root: ""          # opcional — root del template Sprint N. Default = `ado_project` (ej "Acme"). Combinado con `sprint:` del frontmatter da `<root>\\Sprint <N>`.
 ado_iteration_auto_from_frontmatter: true  # opcional — default true. Si la story tiene `sprint: N` en el frontmatter, setea automáticamente `IterationPath=<root>\\Sprint <N>`. Override con `ado_iteration_path` literal o flag en `false`.
 ado_state_active: "Active"      # consumido por «Arranque» del pipeline
 ado_state_closed: "Closed"      # consumido por «Cerrar la historia»
@@ -292,7 +292,7 @@ epic_links:                     # opcional — mapeo epic (frontmatter) → WI i
 
 **If the config does NOT resolve by any route** → log "tycon-story-work-item: repo sin config ADO,
 WI no creado para story <id>" (tycon-story-work-item: repo without ADO config, WI not created for story <id>) and
-finish. It is not an error: there are TYCON repos that do not track in ADO.
+finish. It is not an error: there are repos that do not track in ADO.
 
 If the config resolves through env vars or through the dev's answer (not through a file), **offer to create
 `.tycon/ado-config.yaml`** with what was resolved so the next runs do not ask.
@@ -311,8 +311,8 @@ process=$(az devops project show \
   --query "capabilities.processTemplate.templateName" --output tsv)
 ```
 
-⚠️ TYCON projects usually use a **custom** process name derived from a base
-process — e.g.: Ceibo reports `Ceibo Scrum`, not `Scrum`. That is why the mapping is by
+⚠️ Many projects use a **custom** process name derived from a base
+process — e.g.: Acme reports `Acme Scrum`, not `Scrum`. That is why the mapping is by
 **case-insensitive substring**, NOT by exact equality:
 
 | If the template name contains… | WI type | `ado_state_active` | `ado_state_closed` |
@@ -359,7 +359,7 @@ To keep WIs from landing in the general backlog when the story already declares 
    ```
    <ado_iteration_root o ado_project>\Sprint <N>
    ```
-   E.g.: with `ado_iteration_root="Ceibo"` (or `ado_project="Ceibo"`) and `sprint: 5` → `Ceibo\Sprint 5`. It assumes the TYCON convention `Sprint <N>` as the iteration name (verifiable with `az boards iteration project list --project <p>`).
+   E.g.: with `ado_iteration_root="Acme"` (or `ado_project="Acme"`) and `sprint: 5` → `Acme\Sprint 5`. It assumes the convention `Sprint <N>` as the iteration name (verifiable with `az boards iteration project list --project <p>`).
 3. **If none of the above applies** → omit the field (it lands in the project's general backlog).
 
 **Best-effort validation**: if the auto-derivation produces a path, once per session check that the iteration exists (`az boards iteration project list --project <p>`). If it does NOT exist, fall back to the backlog + a warning to the dev. Do NOT block the WI creation.

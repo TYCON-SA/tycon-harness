@@ -2,7 +2,7 @@
 
 In Spanish: [git-commit-conventions.md](git-commit-conventions.md).
 
-A single guide for commits, merges and pushes in every TYCON repo (FRESNO, Ebano, Totora, Pacara and the platform forms repo). It brings together the rules scattered across each repo's `CLAUDE.md`.
+A single guide for commits, merges and pushes in every repo of the team. It brings together the rules scattered across each repo's `CLAUDE.md`.
 
 ---
 
@@ -85,7 +85,7 @@ BIEN: chore(ci): re-trigger pipeline tras rotación del permiso de la CI en Key 
 
 **Mandatory rule: Modify → Build → Test → Commit.** In that order, always.
 
-### .NET backends (FRESNO, Ebano, Totora, Pacara)
+### .NET backends
 
 ```bash
 dotnet build                        # 0 errores obligatorio
@@ -94,7 +94,7 @@ dotnet test --filter "<TestScope>"  # tests de la feature (scoped)
 # cuando el dev la pide o al cierre del Step 4 del pipeline. Ver test-execution-discipline.md.
 ```
 
-### Angular/TS frontends (calden-tablero, FRESNOBZExtForms)
+### Angular/TS frontends
 
 ```bash
 npm run type-check                  # obligatorio antes de push a main

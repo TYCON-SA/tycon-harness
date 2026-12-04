@@ -23,7 +23,7 @@ The team uses BMAD v6.3.0 to produce the specs; the pipeline plans and implement
 
 BMAD is the canonical framework. Its 119 skills are generic. But the team has rules BMAD does not know:
 
-- Bizuit .NET conventions (SafeQueryBuilder, IBackendPlugin, orchestrator pattern)
+- Its stack's conventions (for example, those of its .NET framework)
 - The Mary+GOLD format for stories
 - The engram workflow (canonical project names, sync cycle)
 - Commit conventions (HEREDOC + Co-Authored-By)
@@ -90,27 +90,12 @@ against Mary+GOLD:
 
 **Reads at runtime:** `~/.claude/tycon-harness/story-format.md`. It does not hardcode it.
 
-### 2. `tycon-plugin-dotnet-conventions` (during/post, WARNING/CRITICAL)
+### 2. The stack's conventions reviewers (in a pack)
 
-> Since 2026-09-26 this reviewer —and the React and Next.js ones— **lives in the `bizuit` pack**, not in the pipeline's
-> code: it enters the set through its manifest. See «Reviewer packs».
-
-**What it does:** audits .NET code of Bizuit plugins against the bizuit pack's `bizuit-plugin-dotnet.md` guide.
-
-- SafeQueryBuilder used (no raw SQL concat)
-- Feature-based folder structure
-- Orchestrator pattern: Services call Services, not Repos directly
-- BizuitUserContext + UserIdResolver (no ClaimsPrincipal)
-- xUnit tests named `MethodName_Scenario_ExpectedResult`
-
-**Severity:**
-- `CRITICAL`: SQL injection (raw concat of user input), ClaimsPrincipal used
-- `WARNING`: structure mixing feature/layer, badly named tests, orchestrator breaking the pattern
-
-**Core advisor** (only for .NET projects — the YAML skips it automatically in frontend repos).
-
-**Reads at runtime:** its pack's `bizuit-plugin-dotnet.md` guide, in `~/.claude/tycon-harness/packs/<pack>/guides/` (the
-pack arrives with the team layer).
+A stack's conventions —how a safe query is built, how folders are structured, where the user comes from, how tests are
+named— do not live in the pipeline's code: they live in that stack's **pack**, which brings its reviewers (for example,
+one for .NET, one for React and one for Next.js) and the guides they read at runtime from
+`~/.claude/tycon-harness/packs/<pack>/guides/`. They enter the set through their manifest. See «Reviewer packs».
 
 ### 3. `tycon-plugin-tests-coverage` (during/post, WARNING)
 
@@ -176,13 +161,10 @@ A **product's** or a **client's** reviewers do not live in the pipeline's code: 
 `pack.json` the pipeline loads and announces. The core brings only one, turned off, the Go pack (`packs/go/`); an
 organization's live in its profile repo and
 arrive with the team layer. How to build your own, turn it on and examine its reviewers:
-[reviewer-packs.en.md](reviewer-packs.en.md), with an example in `examples/packs/svelte-fastapi/`. The team's:
-
-| Pack | What it brings |
-|---|---|
-| `bizuit` | the team's stack pack: .NET + React/Next.js on Bizuit — the conventions the team develops Bizuit plugins with (`tycon-plugin-dotnet-conventions`, `-react-`, `-nextjs-`) and the conditional reviewers of the .NET stack (SignalR hubs and clients, migrations, HTTP clients, workers, wiring), with its skills, its guides and the templates to set up a product |
-| `nextjs-postgres` | the reviewers of the Next.js + Postgres stack: isolation between clients, Drizzle migrations, App Router security and sessions |
-| `clients` | the sibling plugins reviewer and the one for a client's e-commerce platform adapter |
+[reviewer-packs.en.md](reviewer-packs.en.md), with an example in `examples/packs/svelte-fastapi/`. For example, an
+organization that develops with .NET and React can have a pack with its conventions and that stack's conditional
+reviewers (hubs, migrations, HTTP clients, background services), with its skills, its guides and the templates to set up
+a product; another for a second stack; and another with a client's reviewers.
 
 A machine that updates in the minutes between a version taking a pack out of the core and the team layer bringing it
 stays without its pieces until its next start, which refreshes the layer: the layer cannot bring a pack with the name of
@@ -197,8 +179,8 @@ is announced as «sin paquetes instalados» (no packs installed)).
 
 ```json
 {
-  "name": "bizuit",
-  "description": "El paquete del stack de TYCON: .NET + React/Next.js sobre Bizuit. …",
+  "name": "acme-dotnet",
+  "description": "El paquete del stack .NET + React/Next.js de la organización. …",
   "guides": ["packs/<paquete>/guides/<guía>.md"],
   "reviewers": [
     {
@@ -281,14 +263,14 @@ is announced as «sin paquetes instalados» (no packs installed)).
   the output. On the other hand, a **defined** `TYCON_PACKS_DIR` that points to a folder that does not exist BLOCKS: it
   is broken configuration, not «no packs». The harness's reader (`installed-packs.js`) follows the same criterion.
 - **Which packs are active is decided by the organization**: `packs.default` of `scripts/lib/tycon-config.js` (`all`,
-  every installed one; `none`, none; or a list, `["bizuit", "clients"]`, exactly those — variable `TYCON_PACKS_DEFAULT`
+  every installed one; `none`, none; or a list, `["acme-dotnet", "clients"]`, exactly those — variable `TYCON_PACKS_DEFAULT`
   (the list, comma-separated) › the team profile › the machine's file › `none`). It is edited in the site's
   Configuration tab, section «Paquetes» (packs), or in the team profile. For this key the team profile wins over what
   the machine chose at install: whoever wants something else on a team machine uses the variable. The team profile says
   `all`: in the team nothing changes; outside, with no profile, no pack comes active. One on the list that is not
   installed blocks, naming the folder where it was looked for. A broken configuration or a harness that cannot be found
   BLOCK like a broken pack; a harness that does not bring `packs.default` yet gives «all», as before.
-- A repo can **narrow** that list with `packs: [bizuit]` in `.tycon/advisors.yaml` (`packs: []`: none, on purpose),
+- A repo can **narrow** that list with `packs: [acme-dotnet]` in `.tycon/advisors.yaml` (`packs: []`: none, on purpose),
   never add to it. **Behavior change**: with `packs.default none`, a repo that declares an installed pack no longer
   turns it on; it blocks with «activalo en Configuración del sitio, sección Paquetes, o en el perfil del equipo» (turn it
   on in the site's Configuration, Packs section, or in the team profile). Which packs an organization uses is decided by
@@ -474,7 +456,7 @@ on BMAD is in [`bmad-contract.md`](maintaining/bmad-contract.md):
 | Logic | Action |
 |---|---|
 | Applies to any project using BMAD | Upstream PR to BMAD-METHOD |
-| Specific to the team (Bizuit, Mary+GOLD, engram) | Custom subagent in `agents/` |
+| Specific to the team (its stack, Mary+GOLD, engram) | Custom subagent in `agents/` |
 | Duplicates > 60% of an existing BMAD skill | You probably want a config/override, not a subagent |
 
 ---
@@ -484,7 +466,7 @@ on BMAD is in [`bmad-contract.md`](maintaining/bmad-contract.md):
 Every dev new to the team must:
 
 1. Read this guide (`agent-architecture.md`)
-2. Read the 5 referenced guides (Mary+GOLD, engram, git, workflow, bizuit-plugin-dotnet)
+2. Read the referenced guides (Mary+GOLD, engram, git, workflow and its stack pack's)
 3. First week: watch 3 full pipelines before trying one alone
 4. First PR: it must go with a pair from the team
 
@@ -514,8 +496,7 @@ Every dev new to the team must:
 - [guides/integrations/engram-workflow.md](integrations/engram-workflow.md) — used by retrospective-capturer
 - [guides/git-commit-conventions.md](git-commit-conventions.md) — CRITICAL for commits without authorization
 - [guides/workflow-orchestration.md](workflow-orchestration.md) — pipeline, principles, tasks/
-- the bizuit pack's `bizuit-plugin-dotnet.md` guide (it travels with the stack pack) — read at runtime by
-  plugin-dotnet-conventions
+- each stack pack's guides (they travel with their pack) — read at runtime by its reviewers
 
 ---
 

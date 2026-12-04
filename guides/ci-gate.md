@@ -219,16 +219,16 @@ nada y sale **verde**. La etapa dice "Controles del arnés: OK" y eso se lee com
 bien*, cuando en realidad significa *no había nada que revisar*.
 
 El portón juzga **un diff**: busca stories que se declaran `review`/`done` en ESE cambio. Si las
-stories del producto viven en el repo de especificaciones —que es lo habitual en el equipo— y el
+stories del producto viven en el repo de especificaciones —que es lo habitual— y el
 portón está sólo en el repo de código, entonces **el cambio que hay que frenar ocurre en un repo
 donde el portón no está**. Medido el 2026-08-31, con el portón ya instalado un día antes:
 
 | Producto | Stories en repos de CÓDIGO | Stories en repos de ESPECIFICACIONES | Cubiertas |
 |---|---|---|---|
-| Totora | 33 (Backend) | 23 | 33 de 56 |
-| Ceibo | 0 | 345 | **0 de 345** |
-| URUTAU | 0 | 49 | **0 de 49** |
-| Lapacho | 0 | 20 | **0 de 20** |
+| Producto A | 33 (Backend) | 23 | 33 de 56 |
+| Producto B | 0 | 345 | **0 de 345** |
+| Producto C | 0 | 49 | **0 de 49** |
+| Producto D | 0 | 20 | **0 de 20** |
 
 **Antes de instalarlo, contá.** Uno por repo del producto, sobre `origin/main` (no sobre la copia
 local — una rama atrasada da un número plausible y equivocado):
@@ -259,7 +259,7 @@ resources:
   repositories:
     - repository: tcg
       type: git
-      name: tycon-claude-guides/tycon-claude-guides
+      name: <proyecto-del-arnés>/<repo-del-arnés>   # dónde vive la copia del arnés en tu organización
       ref: refs/heads/main
 
 stages:
@@ -285,7 +285,7 @@ stages:
               versionSpec: '24.x'
           - script: |
               set -u
-              GATE="$(Build.SourcesDirectory)/tycon-claude-guides/scripts/ci/tycon-ci-gate.js"
+              GATE="$(Build.SourcesDirectory)/<repo-del-arnés>/scripts/ci/tycon-ci-gate.js"
               REPO="$(Build.SourcesDirectory)/$(Build.Repository.Name)"
               # La variable trae a veces `refs/heads/main` y a veces `main`: se normaliza, porque
               # un --base mal armado hace que el portón juzgue historia vieja y no este cambio.
@@ -317,8 +317,8 @@ se acepta `Skipped` explícitamente:
 ```
 
 Y **todo stage que declaraba `dependsOn` implícito hay que revisarlo**: un stage sin `dependsOn`
-depende del ANTERIOR, así que al insertar el portón cambia de padre. Medido tres veces (URUTAU,
-Ceibo, Lapacho): el stage de `Build` colgaba de `SecurityScan`, y al volver ése "solo PRs",
+depende del ANTERIOR, así que al insertar el portón cambia de padre. Medido tres veces, en tres
+productos: el stage de `Build` colgaba de `SecurityScan`, y al volver ése "solo PRs",
 `main` habría dejado de construir NADA, sin un solo error.
 
 ## Permisos cross-project — con el scope de jobs CERRADO (medido en un producto del equipo, 2026-08-31)

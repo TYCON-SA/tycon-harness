@@ -85,7 +85,7 @@ PATCH /{proyecto-que-consume}/_apis/pipelines/pipelinePermissions/repository/{pr
 
 **(2) Dar LECTURA del repo del arnés a la identidad de compilación del proyecto.** Éste es el que
 sorprende: con el (1) puesto, el checkpoint pasa y el run arranca… y muere en
-`Checkout tycon-claude-guides@main to tcg` con `Git fetch failed with exit code 128`. Ese 128 no
+`Checkout <repo-del-arnés>@main to tcg` con `Git fetch failed with exit code 128`. Ese 128 no
 dice "te falta un permiso": parece un problema de red o de rama.
 
 La identidad es una por proyecto y su descriptor se arma solo:
@@ -119,7 +119,7 @@ job pueda hacerlo, y el equipo eligió el cerrado:
 | | Scope abierto (`enforceJobAuthScope: false`) | **Scope cerrado (`true`) — el elegido** |
 |---|---|---|
 | Identidad del job | `Project Collection Build Service` (toda la org) | `<Proyecto> Build Service (org-del-equipo)` (solo el proyecto) |
-| Clonar el repo de guías | anda solo | Read (bit 2) sobre el repo **+ membresía en `[tycon-claude-guides]\Readers`** — el Read solo da `TF401019 … does not exist or you do not have permissions` |
+| Clonar el repo de guías | anda solo | Read (bit 2) sobre el repo **+ membresía en `[<proyecto-del-arnés>]\Readers`** — el Read solo da `TF401019 … does not exist or you do not have permissions` |
 | Push del bump a `main` (bypass de políticas) | `PolicyExempt` (128) en `refs/heads/main` alcanza | `PolicyExempt` (128) **a nivel repo** (`repoV2/<proj>/<repo>`) — el de rama solo NO alcanza: da `TF402455`, y verde a los minutos del grant de repo |
 | Feed de Pacara | reader | reader a la identidad de proyecto (ya estaba) |
 
@@ -130,7 +130,7 @@ es obligatorio en el PUT de membresía — sin él, 411):
 SUBJ="Microsoft.TeamFoundation.ServiceIdentity;c0000000-0000-4000-8000-00000000000c:Build:<projectId>"
 # 1) Readers del proyecto de guías (Graph API; descriptor svc.* del Build Service vía graph/subjectquery)
 curl -u ":$PAT" -X PUT -H "Content-Length: 0" \
-  "https://vssps.dev.azure.com/org-del-equipo/_apis/graph/memberships/<svc.descriptor>/<vssgp.Readers de tycon-claude-guides>?api-version=7.1-preview.1"
+  "https://vssps.dev.azure.com/org-del-equipo/_apis/graph/memberships/<svc.descriptor>/<vssgp.Readers del proyecto del arnés>?api-version=7.1-preview.1"
 # 2) Read sobre el repo de guías + PolicyExempt a nivel repo en el propio proyecto
 curl -u ":$PAT" -X POST -H "Content-Type: application/json" \
   "https://dev.azure.com/org-del-equipo/_apis/accesscontrolentries/2e9eb7ed-3c0a-47d4-87c1-0ffdd275fd87?api-version=7.1" \
@@ -271,11 +271,11 @@ Schema completo de `.tycon/ado-config.yaml` (ver también `~/.claude/tycon-harne
 
 ```yaml
 ado_org: https://dev.azure.com/<organizacion>
-ado_project: Ceibo
+ado_project: Acme
 ado_wi_type: ""                 # opcional — override del tipo de WI. Vacío = auto-detectar.
-ado_area_path: "Ceibo"         # opcional — default = nombre del project.
+ado_area_path: "Acme"         # opcional — default = nombre del project.
 ado_iteration_path: ""          # opcional — override LITERAL del iteration. Si está seteado, pisa la auto-derivación desde `sprint:` del frontmatter.
-ado_iteration_root: ""          # opcional — root del template Sprint N. Default = `ado_project` (ej "Ceibo"). Combinado con `sprint:` del frontmatter da `<root>\\Sprint <N>`.
+ado_iteration_root: ""          # opcional — root del template Sprint N. Default = `ado_project` (ej "Acme"). Combinado con `sprint:` del frontmatter da `<root>\\Sprint <N>`.
 ado_iteration_auto_from_frontmatter: true  # opcional — default true. Si la story tiene `sprint: N` en el frontmatter, setea automáticamente `IterationPath=<root>\\Sprint <N>`. Override con `ado_iteration_path` literal o flag en `false`.
 ado_state_active: "Active"      # consumido por «Arranque» del pipeline
 ado_state_closed: "Closed"      # consumido por «Cerrar la historia»
@@ -288,7 +288,7 @@ epic_links:                     # opcional — mapeo epic (frontmatter) → WI i
 ```
 
 **Si la config NO resuelve por ninguna vía** → log "tycon-story-work-item: repo sin config ADO,
-WI no creado para story <id>" y terminar. No es error: hay repos TYCON que no trackean en ADO.
+WI no creado para story <id>" y terminar. No es error: hay repos que no trackean en ADO.
 
 Si la config resuelve por env vars o por respuesta del dev (no por archivo), **ofrecer crear
 `.tycon/ado-config.yaml`** con lo resuelto para que las próximas corridas no pregunten.
@@ -307,8 +307,8 @@ process=$(az devops project show \
   --query "capabilities.processTemplate.templateName" --output tsv)
 ```
 
-⚠️ Los projects TYCON suelen usar un nombre de process **custom** derivado de un base
-process — ej: Ceibo reporta `Ceibo Scrum`, no `Scrum`. Por eso el mapeo es por
+⚠️ Muchos projects usan un nombre de process **custom** derivado de un base
+process — ej: Acme reporta `Acme Scrum`, no `Scrum`. Por eso el mapeo es por
 **substring case-insensitive**, NO por igualdad exacta:
 
 | Si el nombre del template contiene… | Tipo de WI | `ado_state_active` | `ado_state_closed` |
@@ -355,7 +355,7 @@ Para evitar que los WIs caigan en el backlog general cuando la story ya declara 
    ```
    <ado_iteration_root o ado_project>\Sprint <N>
    ```
-   Ej: con `ado_iteration_root="Ceibo"` (o `ado_project="Ceibo"`) y `sprint: 5` → `Ceibo\Sprint 5`. Asume convención TYCON `Sprint <N>` como nombre del iteration (verificable con `az boards iteration project list --project <p>`).
+   Ej: con `ado_iteration_root="Acme"` (o `ado_project="Acme"`) y `sprint: 5` → `Acme\Sprint 5`. Asume la convención `Sprint <N>` como nombre del iteration (verificable con `az boards iteration project list --project <p>`).
 3. **Si nada de lo anterior aplica** → omitir el campo (cae en backlog general del project).
 
 **Best-effort de validación**: si la auto-derivación produce un path, una vez por sesión chequear que el iteration exista (`az boards iteration project list --project <p>`). Si NO existe, fallback a backlog + warning al dev. NO bloquear creación del WI.

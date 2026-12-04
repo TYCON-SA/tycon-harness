@@ -1358,7 +1358,7 @@ medio minuto, todavía sin medir. Apagada tampoco corre la verificación diaria 
 
 ```bash
 # <id>: el número del pipeline publicacion-espejo en Azure DevOps
-az pipelines run --id <id> --branch main --project tycon-claude-guides --parameters mode=plan
+az pipelines run --id <id> --branch main --project <proyecto-del-arnés> --parameters mode=plan
 ```
 
 Encolar una corrida la decide el dueño del arnés. Una corrida vieja relanzada no hace retroceder el pull request:
@@ -1405,7 +1405,7 @@ bash scripts/tests/mirror-pipeline.test.sh
 node scripts/ci/check-tolerant-steps.js pipelines/azure-pipelines-public-leak-check.yml
 node scripts/ci/check-stage-dependencies.js pipelines/azure-pipelines-public-leak-check.yml
 # contra Azure, sin ejecutar ni hacer cola
-bash integrations/azure-devops/scripts/validate-pipeline-in-ado.sh --project tycon-claude-guides --pipeline <id> \
+bash integrations/azure-devops/scripts/validate-pipeline-in-ado.sh --project <proyecto-del-arnés> --pipeline <id> \
   --yaml pipelines/azure-pipelines-public-leak-check.yml
 ```
 

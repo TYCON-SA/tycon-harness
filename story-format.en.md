@@ -643,7 +643,7 @@ Split into two subsections:
 
 This section is **mandatory in every story that implements backend code** — with no exception for `approach`. Its purpose: make sure the story is born anchored to a pattern ALREADY SOLVED in the sibling projects, and not to an invented fix.
 
-**TYCON team context**: there are 4 sibling Bizuit .NET plugins (`NimboBackend`, `TotoraBackend`, `FRESNOBZExtBackend`, `CeiboBackend`) + the plugin framework repo. Almost any structural decision —DI registration, access to `BizuitUserContext`, lifecycle of hubs / hosted services, transactions, endpoint routing, the plugin loader contract— IS ALREADY solved in a uniform way in those siblings. A backend story that takes a decision of that kind WITHOUT citing how the siblings do it is, by definition, inventing.
+**Why**: in a team with several sibling projects on the same framework (for example, several plugin backends and the framework repo), almost any structural decision —DI registration, access to the user context, lifecycle of hubs / hosted services, transactions, endpoint routing, the plugin loader contract— IS ALREADY solved in a uniform way in those siblings. A backend story that takes a decision of that kind WITHOUT citing how the siblings do it is, by definition, inventing.
 
 The section must contain **one of two things**:
 
@@ -656,11 +656,11 @@ The section must contain **one of two things**:
 
 | Proyecto hermano | Ancla `archivo:linea` (o comando `grep`) | Que se verifico exactamente |
 |---|---|---|
-| NimboBackend | `Features/Projects/ProjectsEndpoints.cs:91` | Abri el archivo: el handler recibe `BizuitUserContext userContext` como parametro, NO por ctor. |
-| TotoraBackend | `grep -rl "readonly BizuitUserContext" src/TotoraBackend` | 0 resultados — ningun servicio ctor-inyecta el contexto. Corrido 2026-05-17. |
-| FRESNOBZExtBackend | idem grep | 0 resultados. |
+| AlfaBackend | `Features/Projects/ProjectsEndpoints.cs:91` | Abri el archivo: el handler recibe `UserContext userContext` como parametro, NO por ctor. |
+| BetaBackend | `grep -rl "readonly UserContext" src/BetaBackend` | 0 resultados — ningun servicio ctor-inyecta el contexto. Corrido 2026-05-17. |
+| GamaBackend | idem grep | 0 resultados. |
 
-**Conteo / evidencia dura**: <ej: "3/3 plugins hermanos: 0 servicios con ctor-injection; Ceibo es el unico outlier con 12">.
+**Conteo / evidencia dura**: <ej: "3/3 plugins hermanos: 0 servicios con ctor-injection; DeltaBackend es el unico outlier con 12">.
 ```
 
 **(B) The explicit statement that it does NOT apply** — only when it is genuinely true:
@@ -668,17 +668,17 @@ The section must contain **one of two things**:
 ```markdown
 ### Patron de referencia verificado
 
-**No aplica**: <razon concreta>. Verifique los 3 plugins hermanos (`grep ...` sobre Nimbo / Totora / FRESNO) y ninguno tiene un patron equivalente para <concern>. Esta story crea el patron por primera vez.
+**No aplica**: <razon concreta>. Verifique los 3 plugins hermanos (`grep ...` sobre Alfa / Beta / Gama) y ninguno tiene un patron equivalente para <concern>. Esta story crea el patron por primera vez.
 ```
 
 **CRITICAL rules of this section**:
 
 - Each `archivo:linea` anchor (or `grep` with its exact command) **must RESOLVE**: the file exists, the line is in range, and the pattern is really there. Whoever writes the story MUST have opened the file. The validator checks it (`VAL-C8`) and the `tycon-sibling-pattern-reviewer` advisor confirms it by opening the sibling files.
-- "What was checked exactly" is **specific and verifiable** — NOT a generic description. Bad: "Nimbo handles the user context well". Good: "opened `ProjectsEndpoints.cs:91`, the handler receives `BizuitUserContext userContext` as a parameter; `grep readonly BizuitUserContext` → 0".
+- "What was checked exactly" is **specific and verifiable** — NOT a generic description. Bad: "Alfa handles the user context well". Good: "opened `ProjectsEndpoints.cs:91`, the handler receives `UserContext userContext` as a parameter; `grep readonly UserContext` → 0".
 - 🔴 **Basing this section on an unverified assumption is forbidden**. If the source of the pattern is a research agent that said "I assume", "probably", "I think", or "I could not confirm" → that is NOT evidence. You have to go to the sibling's code, open the file, and confirm. An "(I assume)" from a research agent is enough for a story to propose the fix opposite to the real pattern.
 - Option (B) "does not apply" **is not an escape hatch**: if the advisor finds that ≥2 sibling plugins DO have the pattern for that concern, statement (B) is false and is reported CRITICAL (`XPAT-C3`). Use (B) only after really searching.
 
-> 📌 **Model to follow**: this section well written brings a count per plugin, concrete anchors, and what was checked (example (A) above). The opposite —a story that proposes the fix OPPOSITE to the real pattern (registering `BizuitUserContext` in DI) without any cross-project evidence— is exactly the case this rule exists to prevent.
+> 📌 **Model to follow**: this section well written brings a count per plugin, concrete anchors, and what was checked (example (A) above). The opposite —a story that proposes the fix OPPOSITE to the real pattern (registering the user context in DI) without any cross-project evidence— is exactly the case this rule exists to prevent.
 
 #### 9.3 What to do (the delta)
 
@@ -687,11 +687,11 @@ Numbered list of what must be implemented, with the key differences vs the sourc
 ```markdown
 ### Que hay que hacer (la delta)
 
-1. Crear X que hace Y (en Totora esto es Z)
-2. Adaptar W cambiando A por B (Totora usa A, Pacara usa B)
+1. Crear X que hace Y (en Alfa esto es Z)
+2. Adaptar W cambiando A por B (Alfa usa A, Beta usa B)
 
 **Diferencias clave vs [fuente]:**
-- Fuente: [como era]. Pacara: [como sera].
+- Fuente: [como era]. Beta: [como sera].
 ```
 
 #### 9.4 Concrete implementation (optional, for complex stories)
@@ -979,7 +979,7 @@ Before marking a story `ready-for-dev`, answer these questions and add an AC for
 - **Leaving out the section = MALFORMED story.** A backend story with no cited pattern and no "does not apply" statement cannot be validated — nobody knows whether it reuses or invents.
 - 🔴 An unverified assumption ("I assume", "probably", "I could not confirm" from a research agent) is **NEVER** a valid basis for this section. Verifying means going to the sibling's code and opening the file.
 
-**Why**: a runtime error ("Unable to resolve service for type `BizuitUserContext`") can produce an `[ADAPT]` story whose fix is THE OPPOSITE of the real pattern (registering `BizuitUserContext` in DI; the sibling plugins NEVER do that — they receive it as a handler parameter). Without this section, the story is written and validated without citing or checking the sibling pattern. With section §9.2 mandatory, the author opens the sibling plugins and sees the real pattern before writing a single line.
+**Why**: a runtime error ("Unable to resolve service for type `UserContext`") can produce an `[ADAPT]` story whose fix is THE OPPOSITE of the real pattern (registering `UserContext` in DI; the sibling plugins NEVER do that — they receive it as a handler parameter). Without this section, the story is written and validated without citing or checking the sibling pattern. With section §9.2 mandatory, the author opens the sibling plugins and sees the real pattern before writing a single line.
 
 ---
 

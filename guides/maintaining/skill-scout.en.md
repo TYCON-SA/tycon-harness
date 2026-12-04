@@ -4,7 +4,7 @@ In Spanish: [skill-scout.md](skill-scout.md).
 
 A TYCON skill that fires by itself when you are about to **create a new skill, agent, guide or hook**. It searches the local catalog first, ranks matches, and shows you 3 paths: use / extend / create.
 
-Why: duplicated layers are "scar tissue". A new skill that duplicates something existing → two artifacts half maintained → scattered knowledge. Adapted from [ECC skill-scout](https://github.com/affaan-m/ECC/blob/main/skills/skill-scout/SKILL.md), but with a LOCAL scope only (no GitHub/web search — TYCON's pain is duplicating what is inside, not ignoring what is outside).
+Why: duplicated layers are "scar tissue". A new skill that duplicates something existing → two artifacts half maintained → scattered knowledge. Adapted from [ECC skill-scout](https://github.com/affaan-m/ECC/blob/main/skills/skill-scout/SKILL.md), but with a LOCAL scope only (no GitHub/web search — the team's pain is duplicating what is inside, not ignoring what is outside).
 
 ## When it fires automatically
 
@@ -79,7 +79,7 @@ With skill-scout: it detects `tycon-story-work-item`, recommends **(A) USE** + c
 ## What it is NOT for
 
 - **It is not a linter of duplicated skills**. It does not run periodically over the catalog. To audit the whole closet (what to retire, what to consolidate): `tycon-skill-stocktake` is going to do that (the next item of the ECC analysis).
-- **It does not search GitHub or the web**. If you want to know what skills there are in the community: use the original ECC `skill-scout` (`origin: community`). Here the scope is local TYCON.
+- **It does not search GitHub or the web**. If you want to know what skills there are in the community: use the original ECC `skill-scout` (`origin: community`). Here the scope is local.
 - **It does not replace the PO's/architect's judgment**. Once you see the 3 paths, you decide — the scout shows you options, it does not choose them.
 
 ## Limitations v1 + roadmap

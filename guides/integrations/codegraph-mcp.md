@@ -87,7 +87,7 @@ quedan para subir a un repo compartido. Global, agrega su propia sección al `~/
 registra el servidor sin escribir en el repo.
 
 Si querés que la regla viaje *con un repo puntual* (p.ej. para alguien fuera del setup
-TYCON), pegá este bloque en el `CLAUDE.md` del repo y commiteálo:
+del arnés), pegá este bloque en el `CLAUDE.md` del repo y commiteálo:
 
 ```markdown
 ## Búsqueda de código con CodeGraph
@@ -155,7 +155,7 @@ codegraph status   # estadísticas del índice
 
 **El agente sigue usando `grep` en vez de las tools `codegraph`:**
 - ¿Tu `~/.claude/CLAUDE.md` importa el `INDEX.md` del arnés? (paso 2 del
-  setup TYCON). Sin ese import, la regla siempre-activa no se carga.
+  setup del arnés). Sin ese import, la regla siempre-activa no se carga.
 - Reiniciá la sesión.
 
 **El hook no configuró un repo nuevo:**
@@ -173,7 +173,7 @@ codegraph status   # estadísticas del índice
 - Versión testeada del paquete: **0.7.9** (pre-1.0, autor individual). El instalador usa
   `@latest`; para pinear, editá `CODEGRAPH_VERSION` arriba del script.
 - El paquete no tiene `postinstall` script — no ejecuta código al instalarse.
-- El hook `SessionStart` corre en TODO repo que abras (no solo TYCON). Es liviano: en
+- El hook `SessionStart` corre en TODO repo que abras (no sólo los del equipo). Es liviano: en
   repos ya seteados o que no son proyectos, sale al instante.
 
 > **Multi-modelo**: el registro del lado Claude es el CANÓNICO; el deployer de Codex lo traduce solo si el binario `codegraph` está en el PATH de la máquina. No registrar dos veces.
