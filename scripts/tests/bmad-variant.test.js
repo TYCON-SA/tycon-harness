@@ -317,3 +317,41 @@ test('T15 BmadVariant_RestoreFailed_NotAChange', () => {
   assert.strictEqual(r.changed, false, 'no puso nada');
   assert.match(r.notes.join('\n'), /no pude poner/);
 });
+
+// T16 BmadVariant_SevenInPlace_SetsAsideOldInstallerSix
+// 🔴 Falla con: una máquina que pasa a la 7 y sigue con `~/_bmad` y las carpetas reales del instalador viejo de la 6 en
+// `~/.claude/skills` (en la Mac mini se apartaron a mano, el 3/12); o algo apartado fuera del piloto, o sobre un árbol que
+// todavía no está en uso.
+test('T16 BmadVariant_SevenInPlace_SetsAsideOldInstallerSix', () => {
+  const crypto = require('crypto');
+  const casa = () => {
+    const home = tmp('bmadvar-casa6-');
+    const txt = '# tea 6\n';
+    fs.mkdirSync(path.join(home, '_bmad', '_config'), { recursive: true });
+    fs.mkdirSync(path.join(home, '_bmad', 'tea', 'bmad-tea'), { recursive: true });
+    fs.writeFileSync(path.join(home, '_bmad', 'tea', 'bmad-tea', 'SKILL.md'), txt);
+    const yaml = 'installation:\n  version: 6.3.0\n';
+    const h = (x) => crypto.createHash('sha256').update(x).digest('hex');
+    fs.writeFileSync(path.join(home, '_bmad', '_config', 'manifest.yaml'), yaml);
+    // como el instalador real: su propio manifest.yaml también va en la lista de hashes
+    fs.writeFileSync(path.join(home, '_bmad', '_config', 'files-manifest.csv'), `type,name,module,path,hash\n"yaml","manifest","_config","_config/manifest.yaml","${h(yaml)}"\n"md","SKILL","tea","tea/bmad-tea/SKILL.md","${h(txt)}"\n`);
+    fs.mkdirSync(path.join(home, '.claude', 'skills', 'bmad-tea'), { recursive: true });
+    fs.writeFileSync(path.join(home, '.claude', 'skills', 'bmad-tea', 'SKILL.md'), txt);
+    return { home, backupsRoot: path.join(home, '.tycon', 'backups') };
+  };
+  const quedan = (c) => [fs.existsSync(path.join(c.home, '_bmad')), fs.existsSync(path.join(c.home, '.claude', 'skills', 'bmad-tea'))];
+  let c = casa();
+  let r = aplicar(arbol({ pilot: PILOTO }), c);
+  assert.deepEqual(quedan(c), [false, false], r.notes.join('\n'));
+  assert.strictEqual(r.changed, true);
+  assert.match(r.notes.join('\n'), /BMAD 6 del instalador viejo: aparté/);
+  c = casa();
+  r = aplicar(arbol(), c);
+  assert.deepEqual(quedan(c), [true, true], 'fuera del piloto no se toca');
+  c = casa();
+  r = aplicar(arbol({ pilot: PILOTO }), { ...c, live: false });
+  assert.deepEqual(quedan(c), [true, true], 'un árbol recién bajado todavía no está en uso: se aparta en la vuelta al día');
+  c = casa();
+  r = aplicar(arbol({ pilot: PILOTO }), { ...c, uv: { check: () => ({ ok: false, falta: 'uv', comando: 'brew install uv' }), warm: () => ({ ok: true }) } });
+  assert.deepEqual(quedan(c), [true, true], 'sin uv sigue la 6: no se toca');
+});

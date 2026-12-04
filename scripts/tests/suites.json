@@ -4200,6 +4200,12 @@
       "requiere": []
     },
     {
+      "__nota": "A489: con la 7 puesta, el arnés aparta lo del instalador viejo de BMAD 6 en la casa (scripts/setup/harness/bmad6-set-aside.js): ~/_bmad y las carpetas bmad* reales de ~/.claude/skills, contra su manifiesto de hashes; copia completa verificada, vuelta atrás escrita, original movido. Lo cambiado no se aparta y se avisa una vez por día. Casas de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/bmad6-set-aside.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.116: la copia del lector que usa el freno de producción (scripts/production/guard-libs/lib/tycon-config.js) conoce todas las claves del lector principal; si no, un perfil con una clave nueva se lee en el freno como configuración rota.",
       "raiz": "arnes",
       "ruta": "tests/guard-libs-vocabulary.test.js",

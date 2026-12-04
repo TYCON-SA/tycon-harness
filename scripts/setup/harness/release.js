@@ -746,7 +746,7 @@ function bmadVariant(ctx, c, tree, { log = null, live = false } = {}) {
   try {
     const own = TH.ownPathsOf(ctx);
     const r = require('./bmad-variant.js').apply({
-      tree, live, env: ctx.env, log, thirdPartyCache: own.thirdParty, stateDir: TH.ownStateDir(ctx.home),
+      tree, live, env: ctx.env, log, thirdPartyCache: own.thirdParty, stateDir: TH.ownStateDir(ctx.home), home: ctx.home, backupsRoot: TH.backupsDir(ctx.home),
       // al árbol, o a una carpeta aparte para que la 7 quede en la caché antes de ponerla
       restore: (entries, dir) => restoreThirdParty(ctx, c, dir || tree, { log, entriesOverride: entries }),
     });
