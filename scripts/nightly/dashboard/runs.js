@@ -255,6 +255,14 @@ const CONTROLES = {
   'smart-reloop': 'la vuelta de revisores recortada', 'plan-auto-approve': 'el plan aprobado solo',
   'review-a-done': 'de revisión a terminada', 'sin-nombre': 'un control sin nombre', 'smoke-run': 'la prueba de humo',
   RUNTIME_WAIVER: 'un criterio firmado sin correr', 'ac-shown': 'el criterio mostrado a la persona', approval: 'la aprobación',
+  'ledger-visible': 'el registro a la vista de la ejecución',
+  'step-arg': 'el número de paso que se pidió',
+  'mockup-approval': 'la aprobación de la maqueta',
+  'reviewed-tree-mismatch': 'el código revisado contra el de ahora',
+  'unreviewed-code': 'código sin revisar',
+  'save-brake': 'el freno de guardar',
+  'red-test-edit': 'una prueba en rojo editada',
+  'adopt-session': 'otra sesión tomó la ejecución',
 };
 
 // La línea `adversarial-pass` (marker.js mark-adversarial-result) no trae `status`: trae
@@ -309,6 +317,7 @@ function notaDelSalteo(g) {
 // contaban como «pasó» porque el código preguntaba `status && status !== 'green'`. Un ausente
 // pintado de verde es la mentira que este tablero existe para no contar.
 const ERROR = ['red', 'fail', 'failed', 'error', 'rojo'];
+const REGISTROS_SIN_VEREDICTO = new Set(['run-open', 'run-close']);
 const FRENO = ['blocked', 'undeclared', 'missing', 'stale', 'rejected', 'denied'];
 function clasificar(status) {
   if (status === undefined || status === null || status === '') return 'sin_estado';
@@ -819,6 +828,8 @@ function modeloDeCorrida(d, nombresPasos) {
     for (const g of d.gates) {
       if (!g || typeof g !== 'object') continue;
       const k = String(g.check || g.name || g.gate || 'sin nombre');
+      // la apertura y el cierre de la ejecución son asientos del registro, no evaluaciones: no tienen veredicto
+      if (REGISTROS_SIN_VEREDICTO.has(k)) continue;
       const adv = resultadoAdversarial(g);
       const cls = adv ? adv.cls : clasificar(g.status);
       const t = off(g.ts);
@@ -1770,7 +1781,7 @@ function tabla(M, opts = {}) {
     const tk = c.consumo.estado === 'medido'
       ? miles(c.consumo.tokens.out + c.consumo.tokens.in + c.consumo.tokens.cache_new, I)
       // el motivo se ve en la celda, sin pasar el mouse; el completo queda en el título
-      : `<span class="nd" title="${esc(enIdioma(I, c.consumo.motivo))}">${x(c.consumo.estado === 'borrada' ? 'v.borrada' : 'v.noMedido')}</span><small>${c.consumo.estado === 'borrada' ? x('v.borradaMotivo') : esc(enIdioma(I, c.consumo.motivo))}</small>`;
+      : `<span class="nd" title="${esc(enIdioma(I, c.consumo.motivo))}">${x(c.consumo.estado === 'borrada' ? 'v.borrada' : 'v.noMedido')}</span> <small class="motivo">${c.consumo.estado === 'borrada' ? x('v.borradaMotivo') : esc(enIdioma(I, c.consumo.motivo))}</small>`;
     return `<tr data-i="${idx}" data-id="${esc(c.id || '')}" id="c-${idx}">
       <td class="fecha">${esc((c.inicio || '').slice(0, 10) || L(I, 'v.sinFecha'))}<small>${esc(semanaVisible(c.semana, I))}</small></td>
       <td class="story"><b>${esc(c.story || '—')}</b>${c.descripcion ? `<span class="desc" title="${esc(c.descripcion.texto)}">${esc(recortar(c.descripcion.texto, 240))}</span>` : ''}<small>${esc(c.producto ? rotuloProducto(c.producto) : L(I, 'v.productoSinRegistrar'))}</small></td>${M.varias_maquinas ? `
@@ -1882,7 +1893,7 @@ td.story{min-width:150px}td.story .desc{display:-webkit-box;-webkit-line-clamp:2
 td.barra{width:11%;min-width:96px}
 .bar{display:flex;height:13px;border-radius:2px;overflow:hidden;min-width:8px}.bar i{display:block;height:100%}.bar .entre{background:repeating-linear-gradient(90deg,var(--line-strong) 0 1px,transparent 1px 3px)}.bar .falta{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 4px)}
 .nobar{font-size:11px;color:var(--ink-3);font-style:italic}
-td.ar small{display:block;font-size:11px;font-style:italic}td.dur,td.ag,td.vu,td.tk,td.ar{font-family:"IBM Plex Mono",monospace;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.ar small{display:block;font-size:11px;font-style:italic}td.dur,td.ag,td.vu,td.tk small.motivo{display:block;white-space:normal;font-size:11px;color:var(--ink-3)}td.tk,td.ar{font-family:"IBM Plex Mono",monospace;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 td.pasos-n{font-family:"IBM Plex Mono",monospace;font-size:11.5px;white-space:nowrap}/* el color de texto de cada estado (en el sitio, --good y --warn son colores de relleno: claros sobre blanco) */
 .ok9{color:var(--good-ink,var(--good))}.parcial{color:var(--warn-ink,var(--warn))}
 td.frenos{white-space:normal;min-width:150px}.f{display:inline-block;margin-bottom:2px;font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--line-strong);color:var(--ink-3);padding:1px 5px;margin-right:3px;border-radius:2px}
@@ -2735,7 +2746,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
   // La misma forma que 'ficha' de common.js (mismas clases, mismo denominador al lado); vive acá
   // porque corre en el navegador, donde no hay require. Si cambia una, cambia la otra.
   function ficha(titulo, m) {
-    if (!m || m.estado !== 'medido') return '<div class="tile blind"><span class="chip blind"><span class="g">▨</span>' + T('noMedido') + '</span><div class="t-label">' + esc(titulo) + '</div><div class="t-val">' + T('falta') + '</div><div class="t-den">' + esc(m && m.motivo || T('sinMotivo')) + '</div></div>';
+    if (!m || m.estado !== 'medido') return '<div class="tile blind"><span class="chip blind"><span class="g">▨</span>' + T('noMedido') + '</span><div class="t-label">' + esc(titulo) + '</div><div class="t-val">' + T('falta') + '</div><div class="t-den">' + (m && m.motivoHtml ? m.motivoHtml : esc(m && m.motivo || T('sinMotivo'))) + '</div></div>';
     var e = m.est || 'neutro', gl = { ok: '●', warn: '◆', bad: '▲', neutro: '○' }[e] || '○';
     return '<div class="tile ' + (m.est || '') + '"><span class="chip ' + e + '"><span class="g">' + gl + '</span>' + esc(m.palabra || T('medido')) + '</span><div class="t-label">' + esc(titulo) + '</div><div class="t-val">' + m.texto + '</div><div class="t-den">' + esc(m.den) + '</div>' + (m.detalle ? '<div class="t-foot">' + m.detalle + '</div>' : '') + '</div>';
   }
@@ -2907,7 +2918,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
       ficha(T('fValidador'), fichaValidador),
       ficha(T('fRevisionPrevia'), fichaRevisionPrevia),
       ficha(T('fTrabajo'), tMed.length ? med(dt(mediana(tMed.map(function (c) { return c.tiempos.trabajo_ms; })) / 60000), T('nEqDeEjecuciones', { n: tMed.length, t: N }), { detalle: T('trabajoDetalle') + (M.sin_hilos ? ' (' + T('incluyeEsperas') + ' ' + esc(M.sin_hilos) + ')' : '') }) : gris(sinArranque + sinHilo)),
-      ficha(T('fEspera'), eMed.length ? med(dt(mediana(eMed.map(function (c) { return c.tiempos.espera_humana_ms; })) / 60000), T('nEqDeEjecuciones', { n: eMed.length, t: N }), { detalle: T('esperaDefinicion') + pisoEspera }) : gris(sinArranque + pisoEspera)),
+      ficha(T('fEspera'), eMed.length ? med(dt(mediana(eMed.map(function (c) { return c.tiempos.espera_humana_ms; })) / 60000), T('nEqDeEjecuciones', { n: eMed.length, t: N }), { detalle: T('esperaDefinicion') + pisoEspera }) : { estado: 'no_medido', motivoHtml: esc(sinArranque) + pisoEspera }),
       ficha(T('fPasos'), pa.length ? med(String(Math.round(mediana(pa))), T('nEqDeEjecuciones', { n: pa.length, t: N }), { detalle: (N - pa.length ? '<b>' + (N - pa.length) + '</b> ' + T('pasosSinMedir') + ' ' : '') + T('tokensConsecuencia') + (LB ? ' ' + T('lineaBaseDelFicha', { f: esc(LB.fecha) }) + ' <b>' + LB.mediana + '</b>' + (LB.corridas ? ' (n=' + LB.corridas + ')' : '') + '.' : ' <b>' + sinLB + '</b>.') }) : gris(T('sinPasosFiltro'))),
       // la mediana es de la conversación principal: los revisores consumen aparte (a veces más del doble) y la ficha lo dice
       ficha(T('fTokens'), tk.length ? med(miles(Math.round(mediana(tk))), T('nEqDeEjecuciones', { n: tk.length, t: N }), { detalle: T('tokensSinRevisores') + (N - tk.length === 0 ? '' : ' ' + (N - tk.length === 1 ? T('deOtra') + ' ' + T('sinConsumoDetalle') : T('deOtras') + ' <b>' + (N - tk.length) + '</b> ' + T('sinConsumoDetalle'))) }) : gris(T('sinConsumoFiltro')))

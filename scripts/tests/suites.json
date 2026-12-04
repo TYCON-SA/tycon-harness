@@ -305,6 +305,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/core-tycon-context.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/product-scripts-retire.test.js",
       "requiere": []
     },

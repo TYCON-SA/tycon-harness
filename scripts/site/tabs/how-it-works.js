@@ -145,7 +145,9 @@ function renderPage(model, { idioma, publicRepo, version }) {
     // cada integración con su nombre de la pantalla; una que la tabla no conoce, con su identificador
     // la herramienta de horas elegida se nombra por lo que hace: el núcleo no nombra herramientas
     const nombreDe = (k) => { try { return T(`comoTrabaja.integ.${k === o.timeTracking ? 'timeTracking' : k}`); } catch (_) { return k; } };
-    const integ = Object.entries(o.integrations || {}).map(([k, v]) => (v === false ? `<span class="ct-ap" title="${esc(T('comoTrabaja.apagadoEnTuOrganizacion'))}">${esc(nombreDe(k))}</span>` : `<span>${esc(nombreDe(k))}</span>`)).join(' · ');
+    // la herramienta de horas elegida (`timeTracking`) está prendida aunque su llave vieja diga false: así la usan los pasos,
+    // y la cabecera no la puede tachar mientras el paso Arranque la promete
+    const integ = Object.entries(o.integrations || {}).map(([k, v]) => (v === false && k !== o.timeTracking ? `<span class="ct-ap" title="${esc(T('comoTrabaja.apagadoEnTuOrganizacion'))}">${esc(nombreDe(k))}</span>` : `<span>${esc(nombreDe(k))}</span>`)).join(' · ');
     const activos = o.packs.active && o.packs.active.length ? o.packs.active.join(', ') : T('comoTrabaja.ninguno');
     const r = o.rules || {};
     const valor = (x) => (x && x.value != null ? String(x.value) : T('comoTrabaja.ninguno'));

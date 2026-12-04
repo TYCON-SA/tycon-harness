@@ -511,9 +511,9 @@ echo "$LIMPIO" > "$TMP/fix/A.json"
 configx "$TMP/c-t4b.json" 2 A "B|ProyB/B|off"        # B se apaga a propósito
 noche "$TMP/c-t4b.json" 2026-09-03 >/dev/null
 F4="$TMP/pend/promoted/$ID4.yaml"
-t4=$(snap 2026-09-03 "const a=(s.aceptadas_sin_resolver||[])[0]||{};console.log([s.resueltos_ids.length,a.id,a.paquete,a.desde,a.bloqueada_por].join('|'))")
+t4=$(snap 2026-09-03 "const a=(s.aceptadas_sin_resolver||[])[0]||{};console.log([s.resueltos_ids.length,a.id,a.paquete,a.desde,a.bloqueada_por,(a.repos||[]).join(',')].join('|'))")
 { grep -q '^bloqueada_por: "repo apagado: B/B"$' "$F4" && ! grep -q "^resuelto:" "$F4" \
-  && [ "$t4" = "0|$ID4|browserslist|2026-09-02|repo apagado: B/B" ]; } \
+  && [ "${t4%|*}" = "0|$ID4|browserslist|2026-09-02|repo apagado: B/B" ] && [[ ",${t4##*|}," == *",B/B,"* ]]; } \
   && ok "🔴 un repo apagado bloquea la resolución y la ficha lo dice (\`bloqueada_por\`), sin alarma" \
   || no "T4: el repo apagado no se dijo o se resolvió igual — snap=$t4 · $(grep -E '^(bloqueada_por|resuelto)' "$F4" | tr '\n' ' ')"
 

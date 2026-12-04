@@ -2058,3 +2058,16 @@ test('A460 Mantenimiento_TextosQueNoDicenNada_NoSeMuestran — sin «unos 0 s» 
     assert.match(cartaDe(p, 'dependencias/dep-rechazo'), /Sugerencia del modelo: rechazalo\. <span lang="es">Sólo la usan las pruebas<\/span>/, 'sin pull request, rechazar es una decisión: se muestra');
   });
 });
+
+// 🔴 Falla con: una lista de repos cortada a la mitad sin «…», y máquinas e historias en una sola lista
+test('F21-b Mantenimiento_Historial_DondeConTramosYCorte', () => {
+  const code = fs.readFileSync(path.join(__dirname, '..', 'site', 'tabs', 'findings.js'), 'utf8');
+  const fuente = code.match(/  function dondeDe\(f\) \{[\s\S]*?\n  \}\n/)[0];
+  const dondeDe = new Function(`${fuente}; return dondeDe;`)();
+  assert.strictEqual(dondeDe({ fuente: 'ejecuciones', contexto: { maquinas: ['mac-a', 'mac-b'], stories: ['7.24', '8', '9', '10', '11'] } }),
+    'mac-a, mac-b · 7.24, 8, 9 +2');
+  const largo = dondeDe({ fuente: 'dependencias', repos_etiquetas: ['x'.repeat(200), 'y'.repeat(200)] });
+  assert.ok(largo.length <= 300 && largo.endsWith('…'), largo);
+  assert.strictEqual(dondeDe({ fuente: 'vigilante', hechos: { producto: 'acme' } }), 'acme');
+  assert.strictEqual(dondeDe({ fuente: 'ejecuciones', contexto: {} }), null);
+});

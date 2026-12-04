@@ -81,9 +81,9 @@ El volcado crudo de este reporte al chat es un anti-pattern explícito — enter
 {Por cada CRITICAL, formato "- [advisor-name] {mensaje}"}
 
 ### Ejemplos (con rule ID citado):
-- [SEC-C1] `Features/Voice/PacaraService.cs:147` callId interpolado raw en URL. Fix: `Uri.EscapeDataString(callId)` + route constraint `{callId:guid}`.
+- [SEC-C1] `Features/Voice/VoiceService.cs:147` callId interpolado raw en URL. Fix: `Uri.EscapeDataString(callId)` + route constraint `{callId:guid}`.
 - [DOTNET-C2] `Features/Auth/AuthEndpoints.cs:18` `HttpContext.User.FindFirst("sub")` usado. Fix: inyectar `IUserIdResolver` y usar `GetRequiredUserIdAsync()`.
-- [TEST-C2] `PacaraService.IniciarLlamadaVozAsync` (línea 124) tiene 0% coverage. Fix: mockear `HttpMessageHandler`, no el service.
+- [TEST-C2] `VoiceService.IniciarLlamadaVozAsync` (línea 124) tiene 0% coverage. Fix: mockear `HttpMessageHandler`, no el service.
 
 **Regla crítica del reporte consolidado**: todo finding DEBE citar su rule ID entre corchetes al inicio (ver `guides/advisor-rules-catalog.md`). Si un advisor reportó un finding sin rule ID, el consolidator lo marca como `[NO-ID]` y agrega una nota al final del reporte indicando que el advisor está mal calibrado.
 

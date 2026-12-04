@@ -1,8 +1,8 @@
-# safety-guard — the TYCON harness's handbrake
+# safety-guard — the harness's handbrake
 
 In Spanish: [safety-guard.md](safety-guard.md).
 
-A `PreToolUse` hook with matcher `Bash|PowerShell` (the PowerShell tool is how Claude Code runs commands on Windows; with `Bash` alone the brake did not fire there, 2026-10-04) that **blocks irreversible destructive commands** before they run. **On by default** — opt out with `TYCON_SAFETY_GUARD=0`. Inspired by [ECC safety-guard](https://github.com/affaan-m/ECC/blob/main/skills/safety-guard/SKILL.md) but adapted to the TYCON stack (.NET, SQL Server, monorepos, multi-tenant, Bizuit host).
+A `PreToolUse` hook with matcher `Bash|PowerShell` (the PowerShell tool is how Claude Code runs commands on Windows; with `Bash` alone the brake did not fire there, 2026-10-04) that **blocks irreversible destructive commands** before they run. **On by default** — opt out with `TYCON_SAFETY_GUARD=0`. Inspired by [ECC safety-guard](https://github.com/affaan-m/ECC/blob/main/skills/safety-guard/SKILL.md) but adapted to repos with .NET, SQL Server, monorepos and multi-tenant.
 
 **Why:**
 - Without a cross-repo destructive gate, nothing stops an irreversible command before it runs.
@@ -17,7 +17,7 @@ A `PreToolUse` hook with matcher `Bash|PowerShell` (the PowerShell tool is how C
 
 ## Turning it on
 
-**It is on by default.** If your harness is up to date and your `~/.claude/settings.json` has the `SessionStart` hook that runs `install-tycon-hooks.sh` (TYCON standard), the brake installs itself in the next session.
+**It is on by default.** If your harness is up to date and your `~/.claude/settings.json` has the `SessionStart` hook that runs `install-tycon-hooks.sh` (the harness installation leaves it), the brake installs itself in the next session.
 
 To force it now (without waiting for the next `SessionStart`):
 
@@ -105,7 +105,7 @@ Each rule has a stable rule ID (quoted in the block message).
 
 - `git reset --hard` — common for discarding uncommitted local changes.
 - `git checkout -- file` / `git restore file` — selective, recovery is possible.
-- `kubectl delete` / `docker system prune` — TYCON is not heavy on infra; add it if an incident comes up.
+- `kubectl delete` / `docker system prune` — not stopped today; added if an incident comes up.
 - `rm -rf <path>` with an explicit path (e.g. `rm -rf bin obj node_modules`) — legitimate use.
 - `git push --force-with-lease` to branches that are NOT `main`/`master`/`dev`/`release/*` — rebasing your own feature branch is valid.
 - Reading `.env` through `grep`/`awk`/`sed` — the block is only on `cat`/`less`/`more`/`head`/`tail` (the typical "let's see what's in here" modes). Automated workflows that extract a specific key with `grep` keep working.
@@ -526,7 +526,7 @@ authorship record before merging.
 Each block is logged in `~/.claude/safety-guard.log`:
 
 ```
-[2026-05-23 13:36:42] BLOCK rule=FS-C2 cwd=/Users/<usuario>/SourceCode/Ceibo
+[2026-05-23 13:36:42] BLOCK rule=FS-C2 cwd=/Users/<usuario>/SourceCode/<repo>
   cmd: rm -rf /
   reason: rm -rf sobre raíz '/'. Irreversible y catastrófico.
 ```
