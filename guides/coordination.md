@@ -965,6 +965,17 @@ en el tablero. Para una fila sola, `add`, `set` y `close` no necesitan nada de e
 
 Una prueba (`TYCON_TEST_RUN=1`, la marca que pone `smoke-run.sh`) no escribe el tablero real.
 
+**Los pendientes van al tablero, y a ningún otro archivo.** Cada pendiente es una fila (`board.js add`). El tablero es de
+la máquina: la otra máquina manda sus pendientes por su archivo de tareas (`coordination.js watch-tasks`) y la
+coordinadora los carga con `add`. El tablero entero (`save --from`) lo guarda sólo la coordinadora, desde un `export`.
+Un encargo lleva el número de su fila (T-41), y la sesión lo pone en lo que hace (`marker.js doing "T-41 · …"`).
+
+**Las listas viejas quedan congeladas.** Una lista de pendientes que ya no se usa lleva en su renglón 1 la marca
+`tycon:congelada` (en un comentario: `<!-- tycon:congelada -->`). El freno de listas congeladas no deja escribirla ni
+borrarla, por Edit, Write ni la consola (también PowerShell), y manda a `board.js add`. Leerla sigue libre. Toma
+cualquier archivo con la marca, se llame como se llame. Si algo falla al mirar, deja pasar y lo anota en el registro de
+errores de ganchos. Se apaga con `TYCON_FROZEN_LIST_GUARD=0`.
+
 Escribirlo a mano (Edit, Write o la consola) se frena con el comando que hace lo mismo. Leerlo sigue libre, y el archivo
 aparte para `save --from` va fuera de la carpeta de estado. Si algo lo cambió sin el comando, la oficina lo dice una vez en
 «No se pudo leer»: «el tablero se editó fuera del comando a las HH:MM: corré board.js check». Lo mal escrito no se guarda:

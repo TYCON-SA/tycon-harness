@@ -955,6 +955,18 @@ an old base, never. The base does not stay in the board. For a single row, `add`
 
 A test (`TYCON_TEST_RUN=1`, the mark `smoke-run.sh` sets) does not write the real board.
 
+**Pending items go to the board, and to no other file.** Each pending item is a row (`board.js add`). The board belongs
+to the machine: the other machine sends its pending items through its task file (`coordination.js watch-tasks`) and
+the coordinator loads them with `add`. Only the coordinator saves the whole board (`save --from`), from an `export`.
+An assignment carries the number of its row (T-41), and the session puts it in what it is doing
+(`marker.js doing "T-41 · …"`).
+
+**Old lists stay frozen.** A pending list that is no longer used carries the mark `tycon:congelada` on its line 1 (in a
+comment: `<!-- tycon:congelada -->`). The frozen-list brake does not let anyone write or delete it, through Edit, Write
+or the console (PowerShell too), and points to `board.js add`. Reading it stays free. It takes any file with the mark,
+whatever its name. If something fails while looking, it lets it through and records it in the hook error log. It is
+turned off with `TYCON_FROZEN_LIST_GUARD=0`.
+
 Writing it by hand (Edit, Write or the console) is stopped with the command that does the same. Reading it stays free, and
 the separate file for `save --from` lives outside the state folder. If something changed it without the command, the office
 says so once under «No se pudo leer». A badly written row is not saved: `board.js` exits 2 and names the row and the rule.
