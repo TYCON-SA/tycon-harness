@@ -204,8 +204,8 @@ sólo si la organización decidió bajar las conversaciones (sección «Conversa
 
 El detalle trae también la tarjeta **«Las firmas»**: qué se firmó en esa ejecución, cuándo (en UTC), quién y cómo. Las
 firmas salen del **registro común de firmas** de la máquina: las de la sesión de la ejecución, desde su arranque hasta su
-cierre. Arriba, la cuenta; después, una fila por firma, con una de cuatro marcas: **«Tuya»** (la firmaste vos, en la
-ventana, la terminal, un click o un «aprobado» escrito), **«Por delegación»** (la dio la coordinadora en tu nombre; va con
+cierre. Arriba, la cuenta; después, una fila por firma, con una de cuatro marcas: **«De una persona»** (la firmó la persona que dice la
+fila, en la ventana, la terminal, un click o un «aprobado» escrito; quien mira el sitio puede ser otra), **«Por delegación»** (la dio la coordinadora en tu nombre; va con
 su propio color y el glifo ⇄), **«Del arnés (trámite)»** (una firma de trámite, que el arnés da solo) o
 **«Hecha y avisada»** (una sesión sin permisos lo hizo y te avisó: no es una firma tuya).
 Una firma pedida por otra sesión lo dice, con los primeros 8 caracteres de esa sesión. Una firma anotada en el registro
@@ -370,8 +370,9 @@ fichas del tablero»).
 ### Las fichas del tablero
 
 El tablero de la noche mide el arnés y los proyectos en seis preguntas. El sitio muestra esas fichas en su pestaña, con
-el mismo número que el tablero: Arnés las agrupa por pregunta, y Proyectos y Ejecuciones las ponen en una grilla arriba de su
-tabla. Son 26, todas de la organización: sólo las ve quien mantiene. Una persona ve sus pestañas como antes.
+el mismo número que el tablero. Arnés agrupa las suyas por pregunta: son cuatro de las seis, porque las fichas de las otras
+dos están en Proyectos y en Ejecuciones, en una grilla arriba de su tabla. Son 29 (19 en Arnés, 7 en Proyectos y 3 en
+Ejecuciones), todas de la organización: sólo las ve quien mantiene. Una persona ve sus pestañas como antes.
 
 **En Arnés:**
 
@@ -380,33 +381,34 @@ tabla. Son 26, todas de la organización: sólo las ve quien mantiene. Una perso
 - **Cierres que dejaron prueba de que la cosa anda corriendo** (`dod`). De las historias cerradas, cuántas dejaron evidencia de que se probó en vivo.
 - **Lo que vuelve: historias con un seguimiento posterior** (`rework`). Qué parte de lo entregado hubo que volver a tocar.
 - **Por qué volvió: defecto nuestro contra cambio de requisito** (`rework_por_causa`). Separa lo que volvió por un error nuestro de lo que volvió porque cambió lo que se pedía.
-- **Lo rehecho al lado de lo entregado, mes por mes** (`rework_por_mes`). Muestra, para cada uno de los últimos meses, cuántas historias se entregaron y cuántas se rehicieron por cada causa, para ver si lo rehecho crece o baja.
+- **Lo rehecho al lado de lo entregado, mes por mes** (`rework_por_mes`). Muestra, para cada uno de los últimos meses, cuántas historias se entregaron y cuántas se rehicieron por cada causa, para ver si lo rehecho crece o baja. Suma menos que «Por qué volvió»: aquélla cuenta todo lo rehecho, de cualquier fecha; ésta, sólo lo de estos meses que tiene fecha.
 - **¿Vuelve menos lo que pasó por el pipeline?** (`rework_por_carril`). Compara, por repo, lo que volvió con constancia del pipeline contra lo que no la tiene.
 - **Puntaje de mutación: proporción de mutantes que las pruebas matan** (`mutacion`). Si las pruebas se rompen cuando se rompe el código a propósito.
 - **Ejecuciones de pruebas que evaluaron el umbral del 75 % sobre las líneas tocadas** (`cobertura_tocada_evaluo`). Cuántas veces la cobertura de lo que se tocó se midió de verdad.
 - **Cierres que necesitaban guía para probar a mano, y la tenían** (`qa_guia`). El puente entre las pruebas automáticas y una persona que prueba.
 - **Cuánto tarda verificar: duración de la suite de pruebas** (`gates_dur`). Una suite que tarda horas no se corre antes de commitear: se saltea.
-- **Los frenos previos a la herramienta: cuántas veces frenaron y cuántas los saltearon** (`frenos`). Los dos números de la misma regla juntos: sin el primero, un freno que funcionó parece que no sirvió.
+- **Los frenos previos a la herramienta: cuántas veces frenaron y cuántas los saltearon** (`frenos`). Los dos números de la misma regla juntos: sin el primero, un freno que funcionó parece que no sirvió. «Frenaron» es algo menos que los bloqueos de Ejecuciones, que cuentan también los controles del commit.
 - **Los controles automáticos del cierre: decisiones sobre una evidencia que la rechazaron** (`evidencia_cierre`). Cuántas veces los frenos que impiden cerrar sin evidencia la rechazaron.
 - **Escapes concentrados en una sola regla** (`escapes_regla_dominante`). Si lo que se escapa de los controles viene casi todo de una sola regla.
 - **Reglas candidatas a retiro: probadas, que nunca encontraron nada** (`reglas_candidatas`). Reglas que saben ponerse rojas y nunca encontraron nada con recorrido de sobra.
 - **Reglas que el banco de pruebas probó de verdad** (`reglas_probadas`). Una regla sin prueba que la obligue a marcar no se juzga: sale «sin probar», nunca candidata.
 - **Commits por carril: pipeline, atajo declarado o ninguno** (`carriles`). Cuántos commits pasaron por el pipeline, cuántos por un atajo declarado y cuántos por ninguno.
 - **Máquinas con una vuelta atrás vigente: no se actualizan solas** (`vueltas_atras`). Cuántas máquinas deshicieron una actualización y la retienen hasta que sale una versión posterior.
+- **Máquinas con el freno de producción fuera del origen de hoy** (`origen_freno`). Cuántas máquinas tienen el freno de producción instalado desde el origen viejo o desde otro. Con ninguna, el instalador deja de aceptar el viejo.
 
 **En Proyectos:**
 
 - **En el backlog: escritas y todavía sin arrancar** (`backlog`). Cuántas historias hay escritas sin empezar.
 - **Con un estado que el diccionario no reconoce** (`estados_sin_diccionario`). Los estados que nadie tradujo: son la lista de trabajo del próximo diccionario.
 - **Tiempo por etapa: de listo para desarrollar a cerrado** (`tiempo_por_etapa`). Dónde se queda parado el trabajo entre una etapa y la siguiente.
-- **Historias empezadas que llevan mucho en su estado** (`edad_estado`). El trabajo empezado que no se mueve hace días.
+- **Historias empezadas que llevan mucho en su estado** (`edad_estado`). El trabajo empezado —en curso o bloqueado— que no se mueve hace días. En Proyectos, «paradas» cuenta sólo las en curso.
 - **Cambios de código sin historia** (`sin_historia`). Las entradas a main de los últimos 28 días que no nombran su historia. Sólo se mide: no frena a nadie.
 - **Productos donde una sola persona hizo el 75 % o más de los commits del último año** (`bus_factor`). El riesgo de ingeniería no es el código: es quién es la única persona que sabe tocarlo.
 - **Productos sin pipeline de producción** (`sin_pipeline_de_prod`). No es calidad: es exposición. Para ellos «despliegues» es cero porque no hay a dónde mirar.
 
 **En Ejecuciones:**
 
-- **Veces que el registro de controles anotó un bloqueo** (`bloqueos`). Cuántas veces un control frenó de verdad algo del trabajo, en todo el registro de controles de las máquinas (también los del commit): no es la columna Controles de Ejecuciones, que cuenta sólo los de cada ejecución.
+- **Veces que el registro de controles anotó un bloqueo** (`bloqueos`). Cuántas veces un control frenó de verdad algo del trabajo, en todo el registro de controles de las máquinas (también los del commit): no es la columna Controles de Ejecuciones, que cuenta sólo los de cada ejecución. Es algo más que «frenaron» de la ficha de los frenos en Arnés, que cuenta sólo los frenos previos a la herramienta.
 - **Una ejecución del pipeline, de punta a punta (mediana, horas)**. Cuánto dura una ejecución completa.
 - **Respuestas del modelo por ejecución del pipeline (mediana)** (`pasos`). Una ejecución consume según cuántos pasos da: la variable que explica lo que cuesta.
 
@@ -847,12 +849,28 @@ lo declarado y el archivo como quedaría, para copiarlo y abrir el pedido a mano
   separados por coma): con una lista, el sitio no deja proponer un modelo que no esté en ella, y una máquina que igual
   lo reciba usa el del dev y avisa. Con tablas, permitidos o la fila de la noche, el perfil tiene que pedir la versión
   del arnés que los lee.
-- **El proceso de la noche**: una fila con su proveedor (Anthropic u Ollama) y su nivel (`models.nightly`). El modelo
-  sale de la misma tabla: «hoy: gemma4:31b-cloud», o «sin modelo cargado para este nivel», que no deja proponer (de
-  noche no hay dev, así que «el del dev» no vale). Pasar de Ollama a Haiku es elegir Anthropic en esa fila. La fila
-  dice también el nombre de la variable secreta que el pipeline de la noche necesita (`OLLAMA_API_KEY` o
-  `ANTHROPIC_API_KEY`); la llave se crea en el pipeline y nunca pasa por el perfil. Sin la fila, la noche corre igual, pero no redacta con un modelo: ni
-  los aprendizajes, ni las propuestas de hallazgos, ni los temas de la oficina.
+- **El proceso de la noche**: una fila donde el equipo elige una vez, para toda la noche (los aprendizajes, las
+  propuestas de hallazgos y los temas de la oficina), la **forma**, el **proveedor** y el **modelo** (`models.nightly`):
+
+  | Forma | Anthropic | OpenAI | Ollama |
+  |---|---|---|---|
+  | Suscripción | ✅ (el token de `claude setup-token`) | ⏳ todavía no: falta medir cuánto dura su token | ❌ Ollama Cloud se usa con su llave |
+  | Llave de API | ✅ | ✅ | ✅ (Ollama Cloud) |
+  | Local | ❌ no tiene modelos locales | ❌ sus modelos abiertos se corren con Ollama | ✅ (con su dirección) |
+
+  Las que no existen o todavía no se hacen salen deshabilitadas en el selector, con su motivo, y el sitio no deja
+  proponerlas. La llave es una sola, la variable secreta `NIGHTLY_MODEL_KEY` del pipeline de la noche: con la
+  suscripción de Anthropic, el token que da `claude setup-token`; con una llave de API, esa llave. Local no lleva
+  llave, pero el agente que corre la noche tiene que alcanzar el servidor de Ollama (la dirección, por defecto
+  `http://localhost:11434`). Con Anthropic el modelo es un apodo (haiku, sonnet, opus o fable) y el tope obligatorio
+  deshabilita los que lo pasan; con OpenAI y Ollama se escribe su nombre, con las sugerencias de su tabla y de la lista
+  de permitidos. Con OpenAI conviene un modelo sin razonamiento: en uno que razona, el tope de la respuesta cuenta
+  también lo que razona, y las propuestas cortas de las fichas pueden salir siempre cortadas. La llave se crea en el pipeline y nunca pasa por el perfil. **Antes de elegir la suscripción de
+  Anthropic**, las copias de `instinct-proposals.yml` y `dependency-audit.yml` del repo de operaciones tienen que estar
+  al día: son las que instalan la CLI de `claude`, que sólo esa forma usa. La forma vieja de la fila (proveedor y
+  nivel, con `OLLAMA_API_KEY` o `ANTHROPIC_API_KEY`) sigue andando y se muestra como su equivalente; al guardar la fila
+  queda con la forma nueva, y desde ahí hay que crear `NIGHTLY_MODEL_KEY`. Sin la fila, la noche corre igual, pero no
+  redacta con un modelo: ni los aprendizajes, ni las propuestas de hallazgos, ni los temas de la oficina.
 - **Dónde corren las pruebas completas antes de sumar un cambio** (antes de mergear: de sumarlo a la rama principal): en la máquina o en el servidor, repo por repo, un renglón por repo
   (✎ abre sus datos). Un repo sin pipeline de pruebas completas dice qué pasa con su regla. Queda en
   `team-repos.json`, en el repo del perfil. Lo revisa quien mantiene.

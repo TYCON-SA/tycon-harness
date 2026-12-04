@@ -908,6 +908,10 @@ test('T47 ComoTrabaja_HorasPorLaHerramientaElegida @story-7.40 @ac-4 — la de h
   const elegida = H2.buildModel({ treeDir: ROOT, profileDir: perfilIntegraciones({ timeTracking: 'clockify', clockify: false, engram: true }) });
   assert.strictEqual(elegida.org.timeTracking, 'clockify');
   assert.ok(todos(elegida).some((c) => c.integration === 'clockify' && c.timeTool), 'los controles de la herramienta elegida');
+  // 🔴 Falla con: la cabecera que tacha el registro de horas («apagada en tu organización») mientras el paso Arranque abre
+  //    el registro con Clockify
+  const cab = TAB().renderPage(elegida, { idioma: 'es', publicRepo: PUBLICO, version: 'v' });
+  assert.doesNotMatch(cab, /<span class="ct-ap"[^>]*>[^<]*(horas|Clockify)/i, 'la elegida no sale tachada');
   // otra elegida: los de Clockify no
   const otra = H2.buildModel({ treeDir: ROOT, profileDir: perfilIntegraciones({ timeTracking: 'solidtime', engram: true }) });
   assert.ok(!todos(otra).some((c) => c.integration === 'clockify'), 'con Solidtime, nada de Clockify');

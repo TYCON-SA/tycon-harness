@@ -273,5 +273,7 @@ test('T9 RutasDeWindows', (t) => {
   // un archivo con un solo nombre no se compara por inodo
   assert.strictEqual(io.constanciaDelMismoArchivo(path.join(l.r, 'README.md'), [l.r]), null);
   fs.linkSync(path.join(l.r, '.tycon', 'runtime-waivers.jsonl'), path.join(l.r, 'w.jsonl'));
-  assert.strictEqual(io.constanciaDelMismoArchivo(path.join(l.r, 'w.jsonl'), [l.r]), path.join(l.r, '.tycon', 'runtime-waivers.jsonl'));
+  // la constancia sale con la ruta real: en la Mac la carpeta temporal es un enlace (/var → /private/var)
+  assert.strictEqual(fs.realpathSync(io.constanciaDelMismoArchivo(path.join(l.r, 'w.jsonl'), [l.r])),
+    fs.realpathSync(path.join(l.r, '.tycon', 'runtime-waivers.jsonl')));
 });

@@ -48,8 +48,7 @@
 #                       [--exclusions <números de migración excluidos a propósito>]
 #
 #   --environment: «production» tiene un nombre viejo en castellano que sigue andando hasta el retiro.
-#   Lo que queda escrito para el humo del job (deploy-record.sh) NO cambia: es un dato de registro y
-#   sigue con el nombre de siempre.
+#   Lo que queda escrito para el humo del job (deploy-record.sh) es «production».
 #
 #   --pending-options: archivo con las opciones de configuración que el equipo deja vacías A
 #   SABIENDAS, con motivo y fecha. Forma: {"revision":"AAAA-MM-DD","opciones":[{"opcion":"X:Y",
@@ -62,6 +61,14 @@
 #
 # Exit: 0 desplegado y verificado · 1 falló (con la anterior recuperada donde se pudo)
 #       2 no se pudo ni empezar (credenciales, archivo, login)
+# >>> product-script-retiring (scripts/ci/product-scripts-retire.js): en Azure y sin la marca del perfil, avisa que sale del núcleo
+case "${TF_BUILD:-}" in [Tt][Rr][Uu][Ee])
+  if [ "${BASH_SOURCE[0]}" = "$0" ] && [ ! -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.from-team-profile" ]; then
+    printf '%s\n' '##vso[task.logissue type=warning]deploy-plugin.sh sale del arnés público el 15/1/2027: cambiá el pipeline a la plantilla del paquete de productos del perfil del equipo, que trae este guion de ahí' >&2
+  fi ;;
+esac
+# <<< product-script-retiring
+
 set -u
 
 URL=""; USUARIO=""; CLAVE=""; ZIP=""; ENDPOINT=""; ENTORNO="staging"; PENDIENTES_ARCH=""; SETTINGS_ARCH=""; EXCLUSIONES=""; RETRO_APROBADO=no
@@ -90,10 +97,6 @@ while [ $# -gt 0 ]; do
     *) echo "[desplegar] argumento desconocido: $1" >&2; exit 2 ;;
   esac
 done
-# La opción dice «production», pero el registro de despliegues que lee el humo —y la línea del
-# ingreso, que los pipelines de los productos ya muestran así— guardan su dato de siempre (sin comillas: es el dato
-# grabado, no un nombre que alguien escribe; el freno de nombres cuenta los valores del mapa entre comillas).
-case "$ENTORNO" in production) ENTORNO=produccion ;; esac
 
 # 🔴 TEXTO QUE VIENE DEL HOST VA EN UNA SOLA LÍNEA. Los mensajes llevan pedazos de respuestas del host (cuerpos,
 # claves, motivos). Un salto de línea seguido de `##vso[` dentro de ese texto es, para Azure, un comando de la corrida
@@ -457,7 +460,7 @@ fi
 SECRETO_RE='pass|pwd|secret|token|key|llave|clave|contrase(ñ|n)a|cred|private|sign|sas|jwt|bearer|hash|hmac|pfx|conn(ection)?_?str'
 if [ -n "$SETTINGS_ARCH" ]; then
   paso "2b/5 · Opciones no secretas del archivo de opciones ($SETTINGS_ARCH)"
-  case "$ENTORNO" in produccion) BLOQUE_ENT=production ;; *) BLOQUE_ENT="$ENTORNO" ;; esac
+  BLOQUE_ENT="$ENTORNO"
   # 1) el archivo entero, con todos sus bloques
   [ -f "$SETTINGS_ARCH" ] && jq -e 'type == "object"' "$SETTINGS_ARCH" >/dev/null 2>&1 \
     || fatal "el archivo de opciones ($SETTINGS_ARCH) no se puede leer como un objeto JSON — no cargué nada"

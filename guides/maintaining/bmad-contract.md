@@ -240,6 +240,23 @@ carpeta se reemplaza o se saca sólo si trae archivos de la 6 o de la 7 que puso
 pueden faltar: así se repara una copia que se cortó a mitad). Si no, queda como está y el instalador lo dice. Sin el
 piloto, las carpetas que la 6 y la 7 comparten se reparan como siempre.
 
+**Lo del instalador viejo de la 6.** Antes de que el arnés repartiera BMAD, el instalador de la 6 corrido en la casa
+dejaba `~/_bmad` y carpetas `bmad-*` reales en `~/.claude/skills`, donde el arnés pone enlaces. Con la 7 puesta en el
+árbol en uso, la actualización al día las aparta sola (`scripts/setup/harness/bmad6-set-aside.js`), en Mac, Linux y
+Windows, y el arranque lo dice. Aparta sólo lo que puede comprobar que es de la 6 sin cambios: cada carpeta real cuyos
+archivos son, uno por uno, los de una carpeta del manifiesto de hashes del instalador (`~/_bmad/_config/files-manifest.csv`)
+con ese nombre, y al final `~/_bmad`, si su `_config/manifest.yaml` dice una 6, cada archivo coincide y ya no queda
+ninguna carpeta de la 6: es lo único que prueba que una carpeta es de la 6. Primero hace una copia completa en
+`~/.tycon/backups/bmad6-<fecha-hora>/respaldo/` y la compara con el original; después escribe ahí `VOLVER.md`, con la
+lista y los comandos para volver a ponerlo (bash y PowerShell, relativos a esa carpeta); recién entonces mueve el
+original a `apartado/`, al lado. Nunca borra. Lo reconocido con un archivo cambiado o de más no se aparta y se dice cuál,
+una vez, hasta que cambie. Lo que no reconoce (sin `~/_bmad`, otra versión, una carpeta que el manifiesto no conoce) no
+lo toca ni lo nombra. Si el movimiento falla (en Windows, un archivo tomado), se reintenta en la próxima actualización
+con el mismo respaldo. Con la carpeta de copias en otro disco no copia nada y lo dice. Si `~/.claude/skills` es un
+enlace, no toca nada. Para volver: sacar la máquina del piloto y después los comandos de `VOLVER.md`, que sacan el
+enlace del arnés con ese nombre y no pisan nada (si la máquina sigue en la 7, lo vuelve a apartar). No mira
+`~/.codex/skills`.
+
 **A mano, sólo mirando:** `node scripts/lib/bmad-switch.js` (qué versión le toca a esta máquina y por qué) y
 `node scripts/lib/uv-check.js` (si puede correr la 7).
 
@@ -293,15 +310,20 @@ arregle el problema, lo rehace.
 
 ---
 
-## Qué falta medir: los planes sin BMAD
+## Lo medido: los planes sin BMAD
 
-Dejar de pasar los planes por BMAD puede bajar su calidad, y la revisión automática sólo corre sobre el plan de una
-corrida abierta. Por eso se mide en las **tres primeras corridas reales** con el plan escrito por el orquestador: el primer
-veredicto de la revisión de cada una.
+Dejar de pasar los planes por BMAD podía bajar su calidad. Se midió el primer veredicto de la revisión automática del
+plan en cada corrida, antes y después del cambio, en el registro de una máquina del equipo (los renglones `plan-review`
+de `gates.log`, agrupados por corrida):
 
-La base son los 149 resultados guardados en una máquina del equipo el 18/11: 22 rechazados (15 %), 126 aprobados y
-1 sin veredicto. Con **2 o más rechazos de 3**, el caso vuelve al dueño con los hallazgos. Tres planes son una muestra
-chica: sirven para ver un problema grande, no para afirmar que la calidad es igual.
+| | Antes del cambio | Después (hasta el 4/12) |
+|---|---|---|
+| Corridas medidas | 143 corridas | 22 corridas |
+| Primer veredicto «rechazado» | 52 % | 45 % |
+
+No hay empeoramiento, y la medición se cerró el 4/12. La primera regla comparaba el primer veredicto de tres corridas
+contra una base de 149 resultados (15 % rechazados) que guardaba el último veredicto de cada sesión, después de corregir
+el plan: no eran comparables. Para volver a medir, se compara primer veredicto contra primer veredicto.
 
 ---
 

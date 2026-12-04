@@ -21,6 +21,7 @@
 #
 # T55, la máquina vieja entera —«nadie nota el cambio»—. Es la más larga (un minuto o dos: dos
 # arranques reales y cada control una vez), así que corre sólo cuando se la pide: --old-machine (o --only T55).
+# Adentro, T23: la última pasada del instalador sobre esa máquina (estados movidos, respaldos y registro de usos fuera).
 #
 # Uso: bash scripts/tests/legacy-names-install.test.sh [--only T17|T19|T26|T27|T1|T12|T4|T55] [--old-machine]
 set -uo pipefail
@@ -867,6 +868,15 @@ PY
     [ -z "$falta" ] || mal "T55 el mapa no trae el nombre viejo de:$falta"
     L_SUBIDA='línea de la subida de antes del renombre (lab-55)'; L_RESCATE='línea del rescate de antes del renombre (lab-55)'
     printf '%s\n' "$L_SUBIDA" > "$H/${E_SUBIDA#\~/}"; printf '%s\n' "$L_RESCATE" > "$H/${E_RESCATE#\~/}"
+    # T23, la última pasada: un estado con los dos nombres (queda el nuevo; el viejo, guardado aparte), el registro de
+    # usos con un uso viejo (fuera de la ventana del buzón) y sus marcas, y respaldos de una reescritura anterior
+    E_REGLAS="$(viejo_de state-file '~/.claude/.tycon-pipeline/reviewer-rules.jsonl')"
+    [ -n "$E_REGLAS" ] || mal "T23 el mapa no trae el nombre viejo de reviewer-rules.jsonl"
+    printf '{"lab":"viejo"}\n' > "$H/${E_REGLAS#\~/}"; printf '{"lab":"nuevo"}\n' > "$PIPE/reviewer-rules.jsonl"
+    L_USO_VIEJO='{"day":"2026-10-01","kind":"env","old":"LAB_T23_VIEJA","new":"LAB_T23_NUEVA","script":"lab"}'
+    printf '%s\n' "$L_USO_VIEJO" > "$PIPE/legacy-names.jsonl"; mkdir -p "$PIPE/legacy-names.d"; : > "$PIPE/legacy-names.d/2026-10-01-lab23"
+    RESP_VIEJO="bak-legacy-names-20261001000000"
+    cp "$H/.claude/settings.json" "$H/.claude/settings.json.$RESP_VIEJO"; cp "$H/.git-hooks/pre-commit" "$H/.git-hooks/pre-commit.$RESP_VIEJO"
     mkdir -p "$P/.tycon"
     printf '{ "%s": [ { "host": "lab-db.example.invalid", "%s": "no-produccion" } ] }\n' "$K_SERV" "$K_AMB" > "$P/$C_PROD"
     cp "$H/.claude/settings.json" "$T/vieja-settings.json"
@@ -905,8 +915,19 @@ PY
     if [ "$(cat "$PIPE/upload-runs.log" 2>/dev/null)" = "$L_SUBIDA" ] && [ "$(cat "$PIPE/thread-rescue.log" 2>/dev/null)" = "$L_RESCATE" ]; then
       ok "T55 los dos interruptores con su nombre viejo siguen apagando, y el estado de antes pasó al nombre nuevo"
     else mal "T55 interruptores/estado: subida «$(head -c 200 "$PIPE/upload-runs.log" 2>&1)» · rescate «$(head -c 200 "$PIPE/thread-rescue.log" 2>&1)»"; fi
-    [ "$(cat "$H/${E_SUBIDA#\~/}")" = "$L_SUBIDA" ] && [ "$(cat "$H/${E_RESCATE#\~/}")" = "$L_RESCATE" ] \
-      && ok "T55 los registros con el nombre viejo quedan intactos hasta el retiro" || mal "T55 se tocó un registro con su nombre viejo"
+    # T23: la última pasada movió los estados viejos (no hay dos copias), guardó aparte el que tenía los dos nombres,
+    # borró los respaldos de antes y el registro de usos viejo, y lo dijo sin nombrar un nombre viejo
+    [ ! -e "$H/${E_SUBIDA#\~/}" ] && [ ! -e "$H/${E_RESCATE#\~/}" ] \
+      && ok "T23 los estados con nombre viejo se movieron al nuevo: el viejo ya no está" || mal "T23 quedó un estado con su nombre viejo: $(ls "$PIPE" | head -c 300)"
+    guardado="$(find "$PIPE/retired-names" -type f -name "$(basename "$E_REGLAS")" 2>/dev/null | head -1)"
+    [ "$(cat "$PIPE/reviewer-rules.jsonl" 2>/dev/null)" = '{"lab":"nuevo"}' ] && [ ! -e "$H/${E_REGLAS#\~/}" ] && [ -n "$guardado" ] && [ "$(cat "$guardado")" = '{"lab":"viejo"}' ] \
+      && ok "T23 con los dos nombres, quedó el nuevo y el viejo se guardó en retired-names/" || mal "T23 estado con los dos nombres: nuevo «$(cat "$PIPE/reviewer-rules.jsonl" 2>&1)» guardado «${guardado}»"
+    [ ! -e "$H/.claude/settings.json.$RESP_VIEJO" ] && [ ! -e "$H/.git-hooks/pre-commit.$RESP_VIEJO" ] \
+      && ok "T23 los respaldos de una reescritura anterior se borraron" || mal "T23 quedó un respaldo de antes: $(ls "$H/.claude" "$H/.git-hooks" | grep bak-legacy | tr '\n' ' ')"
+    # este arranque usa los dos interruptores con su nombre viejo: el registro tiene un uso en la ventana y queda entero
+    grep -qF "$L_USO_VIEJO" "$PIPE/legacy-names.jsonl" 2>/dev/null && grep -q "\"old\":\"$V_SUBIDA\"" "$PIPE/legacy-names.jsonl" 2>/dev/null \
+      && ok "T23 con un uso en la ventana, el registro de usos queda entero" || mal "T23 el registro de usos con un uso reciente no quedó entero: $(head -c 300 "$PIPE/legacy-names.jsonl" 2>&1)"
+    grep -q 'la última pasada de los nombres viejos' "$T/arranque.out" && ok "T23 el instalador lo dijo en su renglón" || mal "T23 el instalador no dijo la última pasada: $(grep -i 'nombres viejos' "$T/arranque.out" | head -3)"
     grep -q "\"old\":\"$V_SUBIDA\"" "$PIPE/legacy-names.jsonl" 2>/dev/null && grep -q "\"old\":\"$V_RESCATE\"" "$PIPE/legacy-names.jsonl" 2>/dev/null \
       && ok "T55 el uso de los dos interruptores viejos quedó anotado en legacy-names.jsonl" || mal "T55 sin anotar el uso: $(head -c 300 "$PIPE/legacy-names.jsonl" 2>&1)"
     # la configuración se entiende: las claves viejas de tycon.json (los nocturnos y la raíz de repos)
@@ -1034,6 +1055,10 @@ JS
     # 6 · el contraste: el mismo arranque sin los interruptores sube y rescata (si no, «siguen apagando» no probaría
     #     nada), y la configuración ya migrada no cambia
     for f in $LUGARES; do mkdir -p "$T/migrada/$(dirname "$f")"; cp "$H/$f" "$T/migrada/$f"; done
+    # T23: el registro de usos sólo con un uso viejo, fuera de la ventana, y este arranque sin ningún nombre viejo (ni
+    # los interruptores ni las claves viejas de tycon.json, que la configuración lee antes de la última pasada)
+    printf '{ "integrations": { "nightly": true }, "paths": { "repos": "%s" } }\n' "$T/repos" > "$H/.claude/tycon.json"
+    printf '%s\n' "$L_USO_VIEJO" > "$PIPE/legacy-names.jsonl"; rm -rf "$PIPE/legacy-names.d"; mkdir -p "$PIPE/legacy-names.d"; : > "$PIPE/legacy-names.d/2026-10-01-lab23"
     arranque > "$T/arranque2.out" 2>&1
     esperar_fondo
     if [ "$(grep -c . "$PIPE/upload-runs.log" 2>/dev/null)" -gt 1 ] && [ "$(cat "$PIPE/thread-rescue.log" 2>/dev/null)" != "$L_RESCATE" ]; then
@@ -1042,6 +1067,10 @@ JS
     igual=1; for f in $LUGARES; do cmp -s "$H/$f" "$T/migrada/$f" || igual=0; done
     [ "$igual" = 1 ] && ! grep -q 'reescrib' "$T/arranque2.out" && ok "T55 el segundo arranque no cambia nada de la configuración" \
       || mal "T55 el segundo arranque cambió la configuración: $(grep -i 'reescrib' "$T/arranque2.out" | head -2)"
+    resp="$(find "$H/.claude" "$H/.codex" "$H/.git-hooks" "$H/Library/LaunchAgents" -maxdepth 1 -name '*.bak-legacy-names-*' 2>/dev/null | head -3)"
+    [ -z "$resp" ] && ok "T23 después del segundo arranque no queda ningún respaldo de las reescrituras" || mal "T23 quedaron respaldos: $resp"
+    ! grep -qF "$L_USO_VIEJO" "$PIPE/legacy-names.jsonl" 2>/dev/null && [ ! -e "$PIPE/legacy-names.d/2026-10-01-lab23" ] \
+      && ok "T23 sin usos en la ventana, el registro de usos y sus marcas se borraron" || mal "T23 el registro de usos sin usos recientes sigue (lo anotado en este arranque: $(sed 1d "$PIPE/legacy-names.jsonl" 2>&1 | cut -d, -f2-4 | tr '\n' ' ' | head -c 600))"
   fi
 fi
 

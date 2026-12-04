@@ -200,7 +200,10 @@ hallazgos. El paquete hace explícito quién decide que corran, y el pipeline lo
   vuelta. **`depth`** (`lean` | `standard` | `deep`): la indicación de modelo. **`prefixes`**: los
   de sus reglas en el catálogo. **`needsStory`**: recibe la story completa además del contexto.
 - **`siblings`** (opcional, `[{ path, name }]`): los plugins hermanos que el banco de revisores fabrica en
-  su corral para el revisor de hermanos.
+  su corral para el revisor de hermanos. Lo que va adentro de cada uno lo trae el paquete en
+  `templates/bench-siblings.json`: una lista `files` de `{ base, path, lines }`, con `base` `plugin` (la carpeta del
+  hermano) o `product` (el primer tramo de su ruta), y `{{name}}` y `{{name_lower}}` en la ruta y el texto. Un paquete
+  con hermanos y sin ese archivo está roto: el banco no arma el corral a medias.
 - **`skills`** y **`agents`** (opcionales): carpetas DEL PAQUETE (relativas a su carpeta, sin salir de ella) con sus
   skills y sus agentes. Una carpeta declarada que no existe es un paquete roto. Un revisor se busca primero en `agents`
   del paquete y después en `agents/` de la raíz; el mismo nombre en los dos lugares es un paquete roto. Las skills y los

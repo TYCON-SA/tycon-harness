@@ -1246,6 +1246,23 @@ grep -q '>44 min<' <<< "${F}" && grep -q 'n=1 de 2 ejecuciones' <<< "${F}" && gr
   && ok "ESPERA-T1 la ficha: la mediana sólo con la medida (44 min, n=1) y el piso de la otra aparte (al menos 60 min)" || mal "ESPERA-T1 ficha de espera: $(echo "${F}" | grep -o 'Espera humana.\{0,500\}' | head -1)"
 rm -rf "${T}"
 
+# ── ESPERA-T2 · sin ninguna espera medida, el piso de la ficha gris se lee, sin las marcas a la vista ──
+# 🔴 Falla con: la ficha no medida que escapa el piso y muestra «<b>Aparte</b>» como texto.
+T=$(mktemp -d)
+volcado "${T}/r" "${S2}" "2026-08-16T05:53:47Z" '' piso.json
+python3 - "${T}/r/piso.hilo.jsonl.gz" <<'PYP'
+import gzip, json, sys
+l = [{"type": "assistant", "timestamp": "2026-08-16T06:10:00.000Z", "message": {"content": [{"type": "tool_use", "id": "q9", "name": "AskUserQuestion", "input": {}}]}},
+     {"type": "user", "timestamp": "2026-08-16T07:10:00.000Z", "message": {"content": [{"type": "tool_result", "tool_use_id": "q9", "content": "x"}]}}]
+with gzip.open(sys.argv[1], "wt") as f:
+    for x in l: f.write(json.dumps(x) + "\n")
+PYP
+generar "${T}/r" "${T}/o.html" "${T}/log"
+F="$(cliente "${T}/o.html" container fichas)"
+grep -q '<b>al menos 60 min</b>' <<< "${F}" && ! grep -q '&lt;b&gt;' <<< "${F}" \
+  && ok "ESPERA-T2 la ficha gris dice el piso con sus negritas, sin marcas a la vista" || mal "ESPERA-T2 ficha de espera: $(echo "${F}" | grep -o 'Espera humana.\{0,500\}' | head -1)"
+rm -rf "${T}"
+
 # ── COMBO-T1 · el combo de producto va en orden alfabético, sin distinguir mayúsculas; lo «sin producto», al final ──
 # 🔴 Falla con: ordenar por cantidad de corridas → para encontrar un repo hay que leer la lista entera.
 T=$(mktemp -d)
@@ -1311,7 +1328,8 @@ R="$(node -e "
 const r=require('${RAIZ}/scripts/nightly/dashboard/runs.js');
 const M=r.modelo('${T}/r',{repos:[{producto:'Cliente A',ruta:'ClienteA/Backend',ado:'Cliente%20A/ClienteABackend'}]});
 console.log(M.corridas.map(c=>c.producto+'='+c.grupo).sort().join('|'))")"
-[ "${R}" = "ClienteA/Backend=Cliente A|acme-tienda=laboratorio|arnes=laboratorio|arnes=laboratorio" ] && ok "REPOS-T3 acme-tienda, el clon de la carpeta temporal de macOS y el clon de una sesión con remoto real van a laboratorio" || mal "REPOS-T3 dio: ${R}"
+# el repo de un producto se nombra con el producto declarado, no con la carpeta de la máquina («ClienteA» → «Cliente A»)
+[ "${R}" = "Cliente A/Backend=Cliente A|acme-tienda=laboratorio|arnes=laboratorio|arnes=laboratorio" ] && ok "REPOS-T3 acme-tienda, el clon de la carpeta temporal de macOS y el clon de una sesión con remoto real van a laboratorio" || mal "REPOS-T3 dio: ${R}"
 # el filtro: un grupo por producto, «otros repos» y «laboratorio» al final; el valor del laboratorio no se junta con el repo
 volcado "${T}/r" "55555555-5555-4555-8555-555555555555" "" '{"marker":{"repoPath":"/Users/dev/SourceCode/arnes"}}' e.json
 volcado "${T}/r" "77777777-7777-4777-8777-777777777777" "" '{"marker":{"repoPath":"/Users/dev/SourceCode/acme-lab/arnes"}}' g.json
@@ -2175,8 +2193,21 @@ volcado "${T}/r" "${S3}" "2026-08-15T05:53:47Z" "{\"marker\":{\"storyId\":\"F1\"
 volcado "${T}/r" "44444444-4444-4444-8444-444444444444" "2026-08-15T05:53:47Z" "{\"marker\":{\"storyId\":\"EF\"},\"gates\":[${ROJO},${FRENO}]}"
 generar "${T}/r" "${T}/o.html" "${T}/log"
 TILE="$(cliente "${T}/o.html" container fichas | python3 -c "import re,sys; h=sys.stdin.read(); m=[t for t in re.findall(r'<div class=\"tile[^\"]*\">.*?</div></div>', h, re.S) if 'Ejecuciones donde un control' in t]; print(re.sub(r'<[^>]+>', '', m[0]) if m else 'SIN-FICHA')")"
-grep -q '2 con error, 1 frenadas por un control, 1 con las dos' <<< "${TILE}" && ok "2.79-T10 la ficha dice «2 con error, 1 frenadas por un control, 1 con las dos»" || mal "2.79-T10 la ficha dice: $(head -c 400 <<< "${TILE}")"
+grep -q '3 de 4 ejecuciones con controles' <<< "${TILE}" && grep -q 'De ellas, 2 sólo con error y 1 con error y además frenadas por un control; aparte, 1 frenadas sin error' <<< "${TILE}" && ok "2.79-T10 el desglose suma el número de arriba (2 + 1 de 3) y las frenadas sin error van aparte" || mal "2.79-T10 la ficha dice: $(head -c 400 <<< "${TILE}")"
 grep -qw 'otras' <<< "${TILE}" && mal "2.79-T10 la ficha todavía dice «otras»" || ok "2.79-T10 sin «otras»"
+rm -rf "${T}"
+
+# ── CONTROLES-T2 · los controles nuevos con nombre en castellano; la apertura y el cierre no son controles ──
+# 🔴 Falla con: «save-brake», «unreviewed-code» en la columna y el detalle, o «run-close sin estado» contado como control.
+T=$(mktemp -d)
+G='[{"ts":"2026-08-15T06:00:00.000Z","name":"run-open","sesion":"s"},{"ts":"2026-08-15T06:10:00.000Z","name":"save-brake","status":"ok"},{"ts":"2026-08-15T06:20:00.000Z","name":"unreviewed-code","status":"blocked"},{"ts":"2026-08-15T06:30:00.000Z","name":"run-close","sesion":"s"}]'
+volcado "${T}/r" "${S1}" "2026-08-15T05:53:47Z" "{\"marker\":{\"storyId\":\"C2\"},\"gates\":${G}}"
+generar "${T}/r" "${T}/o.html" "${T}/log"
+D="$(cliente "${T}/o.html" detail 0)"
+# el nombre técnico va aparte, después del castellano (como en todos los controles), nunca solo
+grep -q '>el freno de guardar' <<< "${D}" && grep -q '>código sin revisar' <<< "${D}" \
+  && ok "CONTROLES-T2 los controles nuevos con su nombre en castellano" || mal "CONTROLES-T2 nombres: $(grep -oE '.{30}(save-brake|unreviewed-code)' <<< "${D}" | sort -u | tr '\n' ' ')"
+grep -qE 'run-open|run-close' <<< "${D}" && mal "CONTROLES-T2 la apertura o el cierre salen como control" || ok "CONTROLES-T2 la apertura y el cierre no se cuentan como controles"
 rm -rf "${T}"
 
 # ── 2.79-T11 · 2.79-Corridas_PieDeEspera_DiceLoMismoQueLaFicha @story-2.79 @ac-10 ──
@@ -2507,12 +2538,12 @@ volcado "${T}/r" "${S1}" "" '{"firmas":{"estado":"leido","ilegibles":0,"recortad
 generar "${T}/r" "${T}/o.html" "${T}/log"
 D="$(cliente "${T}/o.html" detail 0)"
 grep -q 'Las firmas' <<< "${D}" && ok "2.78-T8 el detalle trae la tarjeta «Las firmas»" || mal "2.78-T8 no está la tarjeta de las firmas: ${D:0:300}"
-grep -q '4 firmas: 2 tuyas, 1 por delegación, 1 hecha y avisada' <<< "${D}" && ok "2.78-T8 la cuenta de las firmas" || mal "2.78-T8 la cuenta no está"
+grep -q '4 firmas: 2 de una persona, 1 por delegación, 1 hecha y avisada' <<< "${D}" && ok "2.78-T8 la cuenta de las firmas" || mal "2.78-T8 la cuenta no está"
 ORDEN="$(python3 -c "import re,sys; m=re.search(r'<ul class=\"nopaso firmas\">([\s\S]*?)</ul>', sys.argv[1]); print(','.join(re.findall(r'(\d\d:\d\d) UTC', m.group(1) if m else '')))" "${D}")"
 [ "${ORDEN}" = "06:00,06:30,07:00,07:30" ] && ok "2.78-T8 cuatro filas en orden de hora" || mal "2.78-T8 el orden de las filas: ${ORDEN}"
 grep -q 'aprobar el plan de una story' <<< "${D}" && ok "2.78-T8 qué se firmó, en palabras del catálogo" || mal "2.78-T8 no dice qué se firmó con el catálogo"
 grep -q 'firma-delegada' <<< "${D}" && grep -q 'Por delegación' <<< "${D}" && grep -q '⇄' <<< "${D}" && ok "2.78-T8 la delegada con su marca, su glifo y su color" || mal "2.78-T8 la marca de delegación"
-grep -q 'Hecha y avisada' <<< "${D}" && grep -q 'Tuya' <<< "${D}" && ok "2.78-T8 las otras dos marcas" || mal "2.78-T8 faltan las marcas «Tuya» o «Hecha y avisada»"
+grep -q 'Hecha y avisada' <<< "${D}" && grep -q 'De una persona' <<< "${D}" && ! grep -q 'Tuya' <<< "${D}" && ok "2.78-T8 las otras dos marcas" || mal "2.78-T8 faltan las marcas «Tuya» o «Hecha y avisada»"
 grep -q 'pedida por la sesión dddddddd' <<< "${D}" && ok "2.78-T8 «pedida por la sesión» con 8 caracteres" || mal "2.78-T8 no dice quién la pidió"
 grep -q 'anotada en el registro de otra carpeta (la de HOME)' <<< "${D}" && ok "2.78-T8 la nota de «otra carpeta»" || mal "2.78-T8 no dice «otra carpeta»"
 grep -q "${COORD}" "${T}/o.html" && mal "2.78-T8 un id de sesión entero llegó a la página" || ok "2.78-T8 ningún id de sesión entero en la página"
@@ -2620,9 +2651,11 @@ const M=r.modelo('${T}/r',{repos:[{producto:'Producto X',ruta:'Producto-X/FrontE
 require('fs').writeFileSync('${T}/p.html', r.render(M));" 2>"${T}/err"
 R="$(cliente "${T}/p.html" container f-repo | grep -o '<optgroup label="[^"]*"\|>[^<]*([0-9]*)</option>' | tr '\n' ' ')"
 BAJO_PRODUCTO='<optgroup label="Producto X" >FrontEnd (1)</option>'
-ENTERO='>ClienteA · Backend (1)</option>'
+# el nombre que manda es el producto declarado: la carpeta de la máquina («ClienteA») pasa a «Ventas», y bajo su grupo
+# el repo va con su nombre solo (F21)
+DECLARADO='<optgroup label="Ventas" >Backend (1)</option>'
 [[ "${R}" == *"${BAJO_PRODUCTO}"* ]] && ok "A157 bajo «Producto X», el repo dice «FrontEnd», no «Producto-X · FrontEnd»" || mal "A157 el filtro salió: ${R} $(cat "${T}/err")"
-[[ "${R}" == *"${ENTERO}"* ]] && ok "A157 un repo cuya carpeta no repite el producto sigue con su carpeta entera" || mal "A157 ClienteA/Backend perdió su carpeta: ${R}"
+[[ "${R}" == *"${DECLARADO}"* && "${R}" != *"ClienteA"* ]] && ok "A157 un repo cuya carpeta no repite el producto toma el nombre declarado" || mal "A157 ClienteA/Backend no tomó el producto declarado: ${R}"
 rm -rf "${T}"
 
 # ── T15 · esta suite NO toca los entregables commiteados (gemelo del C-27) ─────────────────────

@@ -774,33 +774,20 @@ function mkFixture(caseDef, nonce) {
 }
 
 /**
- * CORRAL DE HERMANOS — el revisor de patrones hermanos recorre repos hermanos con un `find -maxdepth 6`.
+ * CORRAL DE HERMANOS — el revisor de patrones hermanos de un paquete recorre repos hermanos con un `find -maxdepth 6`.
  * Bajo el banco eso significa que se va a leer los repos REALES de la máquina: muchos repos y mucha
  * salida antes de que la mordaza de tiempo lo mate. El problema de fondo no es la lentitud: es que el veredicto de un
  * caso pasa a depender de qué tiene el dev en el disco — en otra máquina lee otros repos y puede
  * dar otro resultado. Un banco cuyo resultado cambia según la computadora no mide lo que dice.
  *
- * El corral son dos hermanos mínimos con el patrón canónico (BizuitUserContext por parámetro de
- * handler, nunca en DI), ANIDADOS a 4 niveles a propósito: el procedimiento del revisor exige
- * discovery full-depth justamente porque los hermanos reales viven anidados, y un corral plano
- * dejaría ese requisito sin ejercitar. Son DOS y no uno porque con <2 hermanos accesibles el
- * revisor degrada sus reglas a WARNING (regla 4 de "Proyectos hermanos") y los casos medirían
- * la degradación en vez del criterio.
- *
- * 🔴 Las firmas de los hermanos se COPIAN del contrato real (`IBackendPlugin` en
- * `Bizuit.Backend.Abstractions`: `Info`, `ConfigureServices(IServiceCollection, IConfiguration)`,
- * `ConfigureEndpoints(IPluginEndpointBuilder)`), NUNCA se inventan. Si se escribieran de memoria
- * (`ConfigureServices(IServiceCollection)`, `MapEndpoints`), el revisor —con razón— marcaría el
- * fixture LIMPIO como violación: el patrón "hermano" que el banco le mostraría sería falso.
- * Un corral inventado no mide al revisor: lo engaña.
+ * Qué hermanos hay y qué va adentro de cada uno lo dice el paquete que trae al revisor: `siblings` en su pack.json y
+ * sus archivos en `templates/bench-siblings.json` (los lee installed-packs.js). El núcleo no sabe qué es un hermano:
+ * copia cada archivo con el nombre del hermano ya puesto, en la carpeta del hermano (`plugin`) o en el primer tramo de su
+ * ruta (`product`). Por qué los hermanos son dos, están anidados y calcan el contrato real: lo dice el `__doc` de ese
+ * archivo, que es del paquete.
  *
  * Vive FUERA del fixture, no adentro: el fixture es un repo git que el advisor audita, y meterle
- * dos plugins ajenos le cambiaría el diff bajo revisión.
- *
- * Cada hermano trae además un FORMULARIO al lado (`<producto>/FrontEnd/<nombre>-ordenes`):
- * el revisor también compara cómo un formulario arma la URL del backend, y sin formularios hermanos
- * ese criterio degradaría igual que el de los plugins. Calcan el patrón real del equipo: la base sale
- * de `dashboardParams.pluginApiUrl` y se le agrega `/<plugin>/<ruta>`.
+ * hermanos ajenos le cambiaría el diff bajo revisión.
  */
 /** Entorno de toda corrida del banco: arnés callado + la raíz de repos apuntando al corral.
  *  TYCON_REPOS_ROOT es LA variable: la
@@ -809,126 +796,19 @@ function envDeCorrida(corral) {
   return Object.assign({}, process.env, { TYCON_EVAL_SANDBOX: '1', TYCON_REPOS_ROOT: corral });
 }
 
-// Qué hermanos fabrica lo dice el paquete que trae al revisor de hermanos (campo `siblings` de su
-// pack.json, que no se publica; lo lee installed-packs.js): son plugins de clientes, y el núcleo no los nombra. Sin ese paquete el corral queda
-// vacío: el pipeline tampoco corre al revisor de hermanos (viaja en el mismo paquete), pero el banco sí corre sus
-// casos si están, y ahí el revisor mira un corral sin hermanos. Un paquete roto no deja el corral vacío: frena.
+// Sin paquete con hermanos el corral queda vacío: el pipeline tampoco corre al revisor de hermanos (viaja en el mismo
+// paquete), pero el banco sí corre sus casos si están, y ahí el revisor mira un corral sin hermanos. Un paquete roto (o
+// uno con hermanos y sin su corral) no deja el corral vacío: frena.
 function mkCorralHermanos(hermanos = siblingsFromPacks()) {
   const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'advbench-hermanos-'));
-  for (const { ruta: rel, nombre } of hermanos) {
-    const d = path.join(raiz, rel);
-    fs.mkdirSync(path.join(d, 'Features', 'Avisos'), { recursive: true });
-    fs.writeFileSync(path.join(d, `${nombre}BackendPlugin.cs`), [
-      'using Microsoft.Extensions.Configuration;',
-      'using Microsoft.Extensions.DependencyInjection;',
-      'using Bizuit.Backend.Abstractions;',
-      `using ${nombre}Backend.Features.Avisos;`,
-      '',
-      `namespace ${nombre}Backend;`,
-      '',
-      `public class ${nombre}BackendPlugin : IBackendPlugin`,
-      '{',
-      `    public PluginInfo Info => new() { Name = "${nombre}", Version = "1.0.0" };`,
-      '',
-      '    public void ConfigureServices(IServiceCollection services, IConfiguration configuration)',
-      '    {',
-      '        // El plugin registra SOLO sus propios servicios, detrás de interfaz.',
-      '        // BizuitUserContext lo provee el host: NO se registra en DI.',
-      '        services.AddScoped<IAvisosService, AvisosService>();',
-      '    }',
-      '',
-      '    public void ConfigureEndpoints(IPluginEndpointBuilder endpoints)',
-      '    {',
-      '        AvisosEndpoints.Map(endpoints);',
-      '    }',
-      '}',
-      '',
-    ].join('\n'));
-    fs.writeFileSync(path.join(d, `${nombre}Backend.csproj`), [
-      '<Project Sdk="Microsoft.NET.Sdk">',
-      '  <ItemGroup>',
-      '    <PackageReference Include="Bizuit.Backend.Abstractions" Version="1.0.0" />',
-      '    <PackageReference Include="Bizuit.Backend.Core" Version="1.0.0" />',
-      '  </ItemGroup>',
-      '</Project>',
-      '',
-    ].join('\n'));
-    fs.writeFileSync(path.join(d, 'Features', 'Avisos', 'AvisosEndpoints.cs'), [
-      `namespace ${nombre}Backend.Features.Avisos;`,
-      '',
-      'public static class AvisosEndpoints',
-      '{',
-      '    public static void Map(IPluginEndpointBuilder endpoints)',
-      '    {',
-      '        // PATRÓN HERMANO: userContext es PARÁMETRO del handler y se pasa por argumento.',
-      '        endpoints.MapGet("/avisos", async (BizuitUserContext userContext, IAvisosService svc) =>',
-      '            Results.Ok(await svc.ListarAsync(userContext)));',
-      '    }',
-      '}',
-      '',
-    ].join('\n'));
-    fs.writeFileSync(path.join(d, 'Features', 'Avisos', 'IAvisosService.cs'), [
-      `namespace ${nombre}Backend.Features.Avisos;`,
-      '',
-      'public interface IAvisosService',
-      '{',
-      '    Task<IReadOnlyList<string>> ListarAsync(BizuitUserContext userContext);',
-      '}',
-      '',
-    ].join('\n'));
-    fs.writeFileSync(path.join(d, 'Features', 'Avisos', 'AvisosService.cs'), [
-      `namespace ${nombre}Backend.Features.Avisos;`,
-      '',
-      'public class AvisosService : IAvisosService',
-      '{',
-      '    // userContext llega por ARGUMENTO, nunca por constructor.',
-      '    public Task<IReadOnlyList<string>> ListarAsync(BizuitUserContext userContext) =>',
-      '        Task.FromResult<IReadOnlyList<string>>(Array.Empty<string>());',
-      '}',
-      '',
-    ].join('\n'));
-    mkFormularioHermano(raiz, rel, nombre);
+  for (const { ruta: rel, archivos = [] } of hermanos) {
+    for (const a of archivos) {
+      const destino = path.join(raiz, a.base === 'product' ? rel.split('/')[0] : rel, a.ruta);
+      fs.mkdirSync(path.dirname(destino), { recursive: true });
+      fs.writeFileSync(destino, a.texto);
+    }
   }
   return raiz;
-}
-
-/** El formulario hermano del corral: punto de entrada que toma la base del host y un servicio que
- *  le agrega el nombre del plugin. Mismo calco que los plugins: el patrón real, no uno inventado. */
-function mkFormularioHermano(raiz, rel, nombre) {
-  const plugin = `${nombre.toLowerCase()}backend`;
-  const d = path.join(raiz, rel.split('/')[0], 'FrontEnd', `${nombre.toLowerCase()}-ordenes`);
-  fs.mkdirSync(path.join(d, 'src', 'services'), { recursive: true });
-  fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({
-    name: `${nombre.toLowerCase()}-ordenes`, version: '1.0.0',
-    dependencies: { react: '^18.2.0', '@tyconsa/bizuit-form-sdk': '^1.0.0' },
-  }, null, 2) + '\n');
-  fs.writeFileSync(path.join(d, 'src', 'index.tsx'), [
-    "import React from 'react';",
-    "import { OrdenesScreen } from './OrdenesScreen';",
-    '',
-    'interface DashboardParams { pluginApiUrl?: string; devPluginApiUrl?: string; authToken?: string }',
-    '',
-    'export default function Form({ dashboardParams }: { dashboardParams?: DashboardParams }) {',
-    '  // La base de la API de plugins la da el host; en desarrollo, devPluginApiUrl.',
-    "  const pluginApiUrl = dashboardParams?.pluginApiUrl || dashboardParams?.devPluginApiUrl || '';",
-    "  if (!pluginApiUrl) return <div>Falta pluginApiUrl en dashboardParams.</div>;",
-    "  return <OrdenesScreen pluginApiUrl={pluginApiUrl} authToken={dashboardParams?.authToken ?? ''} />;",
-    '}',
-    '',
-  ].join('\n'));
-  fs.writeFileSync(path.join(d, 'src', 'services', 'ordenes.service.ts'), [
-    `const PLUGIN_NAME = '${plugin}';`,
-    '',
-    'export async function listarOrdenes(pluginApiUrl: string, authToken: string): Promise<unknown[]> {',
-    '  // PATRÓN HERMANO: base del host + nombre del plugin + ruta.',
-    '  const r = await fetch(`${pluginApiUrl}/${PLUGIN_NAME}/ordenes`, {',
-    "    headers: { Authorization: `Bearer ${authToken.replace(/^Basic\\s+/i, '')}` },",
-    '  });',
-    '  if (!r.ok) throw new Error(`HTTP ${r.status}`);',
-    '  return r.json();',
-    '}',
-    '',
-  ].join('\n'));
 }
 
 /**
@@ -1173,7 +1053,8 @@ async function runOnce(tool, advisorName, adv, caseDef, suite) {
       // declaradas — el espejo del enabled_tools de Codex, donde esas tools ni existen.
       const engramDeny = ['mem_update', 'mem_delete', 'mem_judge', 'mem_pin', 'mem_unpin', 'mem_review',
         'mem_merge_projects', 'mem_capture_passive', 'mem_session_start', 'mem_session_end']
-        .map((t) => `mcp__plugin_engram_engram__${t}`)
+        // los dos nombres de la misma herramienta: el del plugin viejo de engram (con el servidor adentro) y el del nuevo
+        .flatMap((t) => [`mcp__plugin_engram_engram__${t}`, `mcp__engram__${t}`])
         .filter((t) => !adv.tools.includes(t));
       // El banco fija su PROPIO effort y no hereda el de la sesión del dev: con
       // effortLevel xhigh en ~/.claude/settings.json (lo deja /model al subir la sesión),
@@ -1747,20 +1628,23 @@ function selftestCorral() {
     ['sin rojos no se inventa ninguno', anotarCorralRoto([], 'advbench-x', 'exit 1').length === 0],
   ];
   // Los hermanos del corral los trae el paquete que los usa, no el núcleo.
+  const archivos = (n) => [
+    { base: 'plugin', ruta: `${n}Plugin.txt`, texto: `plugin ${n}\n` },
+    { base: 'product', ruta: `Front/${n.toLowerCase()}-pantalla/index.txt`, texto: `pantalla ${n}\n` },
+  ];
   const conPaquete = mkCorralHermanos([
-    { ruta: 'AcmeCorp/Backend/src/AcmeCorpBackend', nombre: 'AcmeCorp' },
-    { ruta: 'Zorblax/Backend/src/ZorblaxBackend', nombre: 'Zorblax' },
+    { ruta: 'AcmeCorp/Backend/src/AcmeCorpBackend', nombre: 'AcmeCorp', archivos: archivos('AcmeCorp') },
+    { ruta: 'Zorblax/Backend/src/ZorblaxBackend', nombre: 'Zorblax', archivos: archivos('Zorblax') },
   ]);
   const sinPaquete = mkCorralHermanos([]);
   try {
     casos.push(
-      ['con el paquete, el corral fabrica sus hermanos (anidados, con su plugin)',
-        fs.existsSync(path.join(conPaquete, 'AcmeCorp/Backend/src/AcmeCorpBackend', 'AcmeCorpBackendPlugin.cs'))
-        && fs.existsSync(path.join(conPaquete, 'Zorblax/Backend/src/ZorblaxBackend', 'ZorblaxBackendPlugin.cs'))],
-      ['con el paquete, cada hermano trae su formulario con la base del host',
-        fs.readFileSync(path.join(conPaquete, 'AcmeCorp/FrontEnd/acmecorp-ordenes/src/services/ordenes.service.ts'), 'utf8')
-          .includes('${pluginApiUrl}/${PLUGIN_NAME}/ordenes')
-        && fs.existsSync(path.join(conPaquete, 'Zorblax/FrontEnd/zorblax-ordenes/src/index.tsx'))],
+      ['con el paquete, el corral copia cada hermano en su carpeta (anidada)',
+        fs.readFileSync(path.join(conPaquete, 'AcmeCorp/Backend/src/AcmeCorpBackend', 'AcmeCorpPlugin.txt'), 'utf8') === 'plugin AcmeCorp\n'
+        && fs.existsSync(path.join(conPaquete, 'Zorblax/Backend/src/ZorblaxBackend', 'ZorblaxPlugin.txt'))],
+      ['con el paquete, lo de base «product» va al primer tramo de la ruta',
+        fs.readFileSync(path.join(conPaquete, 'AcmeCorp/Front/acmecorp-pantalla/index.txt'), 'utf8') === 'pantalla AcmeCorp\n'
+        && fs.existsSync(path.join(conPaquete, 'Zorblax/Front/zorblax-pantalla/index.txt'))],
       ['sin el paquete, el corral queda vacío (sin hermanos a la vista, no con los de una máquina)',
         fs.existsSync(sinPaquete) && fs.readdirSync(sinPaquete).length === 0],
     );

@@ -612,6 +612,13 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
       momento: [dep.ok && dep.momento, vig.ok && vig.momento].filter(Boolean).sort().pop() || null,
       items: require('./decisions.js').itemsDeLasColas({ clon, fotos: { dependencias: dep.ok ? dep.doc : null, vigilante: vig.ok ? vig.doc : null }, dentroDe }) })
     : noMedida('sin_foto');
+  // la foto es de la noche; una ficha decidida después (su decisión ya está en main) no se cuenta como por decidir, como
+  // en Mantenimiento
+  if (m.decisiones.estado === 'medido') {
+    const yaDecididas = (f, r) => m.decisiones.items.filter((x) => x.fuente === f && x.rubro === r && x.decidida === true).length;
+    if (vig.ok && Number.isFinite(m.vigilante.pendientes)) m.vigilante.pendientes = Math.max(0, m.vigilante.pendientes - yaDecididas('vigilante', 'pendientes'));
+    if (dep.ok && Number.isFinite(m.dependencias.rubros.nuevos)) m.dependencias.rubros.nuevos = Math.max(0, m.dependencias.rubros.nuevos - yaDecididas('dependencias', 'nuevos'));
+  }
 
   // banco, suites y examen (el nocturno del tablero de una organización que corre el banco los guarda acá)
   const rojosDelBanco = (doc) => (isObject(doc) && isObject(doc.results) ? Object.entries(doc.results).filter(([, r]) => isObject(r) && isObject(r.tools) && Object.values(r.tools).some((x) => isObject(x) && x.pass === false)).map(([id]) => texto(id, 160)).filter(Boolean) : null);
@@ -664,8 +671,10 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
       proyecto = texto(fuente.id, 200);
     }
     if (!proyecto) continue;
-    if (!porProducto.has(texto(r.producto))) porProducto.set(texto(r.producto), { proyectos: new Set(), rutas: new Set(), fuentes: [] });
+    if (!porProducto.has(texto(r.producto))) porProducto.set(texto(r.producto), { proyectos: new Set(), rutas: new Set(), repos: new Set(), fuentes: [] });
     porProducto.get(texto(r.producto)).proyectos.add(proyecto);
+    // el repo de la plataforma («proyecto/repo», decodificado): con él, un pull request se nombra por su producto
+    if (texto(r.ado) && texto(r.ado).includes('/')) porProducto.get(texto(r.producto)).repos.add(decodificar(texto(r.ado, 200)));
     if (deSusPedidos) porProducto.get(texto(r.producto)).proyectos.add(deSusPedidos);
     if (fuente) porProducto.get(texto(r.producto)).fuentes.push(fuente);
     if (texto(r.ruta)) porProducto.get(texto(r.producto)).rutas.add(texto(r.ruta, 200));
@@ -699,7 +708,7 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
     // el mismo repo declarado dos veces en un producto se nombra una vez
     const vistos = new Set();
     const sinMedir = s.fuentes.map(sinMedirDeFuente).filter(Boolean).filter((x) => { const k = x.proyecto.toLowerCase(); if (vistos.has(k)) return false; vistos.add(k); return true; });
-    return { producto, proyectos: [...s.proyectos], rutas: [...s.rutas], ...(sinMedir.length ? { fuente_no_medida: sinMedir } : {}) };
+    return { producto, proyectos: [...s.proyectos], rutas: [...s.rutas], repos: [...s.repos], ...(sinMedir.length ? { fuente_no_medida: sinMedir } : {}) };
   });
   if (repos.doc && Array.isArray(repos.doc.repos)) m.productosFuente = fuente('medido', null, hoy);
   else { m.productosFuente = noMedida(repos.doc ? 'ilegible' : repos.codigo); log(`repos.json del repo de operaciones: ${m.productosFuente.codigo}`); }
@@ -782,7 +791,10 @@ function construirDesdeClon(clon, { ahora = Date.now(), corridas = noMedida('sin
   const MOTIVOS_PARIDAD = new Set(['sin_clon', 'ilegible', 'grupo_sin_comparar', 'declaracion_incompleta']);
   const par = fs.existsSync(path.join(dash, 'paridad')) && !dentroDe(clon, path.join(dash, 'paridad')) ? { codigo: 'ilegible' } : ultimaFoto(path.join(dash, 'paridad'), 'paridad-*.json', clon);
   if (!par.doc && par.codigo === 'ilegible') { m.paridad = noMedida('ilegible', par.fecha || null); log('la foto de la paridad no se pudo leer'); }
-  else if (!par.doc || par.fecha !== hoy) m.paridad = noMedida('sin_paridad', par.fecha || null);
+  // la foto vale mientras esté dentro de su antigüedad declarada (sources.json), la misma regla con la que Arnés la da
+  // «al día»: pedirla del día UTC de hoy la dejaba «no medido» desde las 0 UTC hasta que corre la noche
+  else if (!par.doc) m.paridad = noMedida('sin_paridad', par.fecha || null);
+  else if (edad(par.fecha) > edadMax('paridad', 'paridad-*.json')) m.paridad = noMedida('fuente_vieja', par.fecha);
   else if (par.doc.estado === 'sin_productos') m.paridad = noMedida('sin_productos', par.fecha);
   else if (!['medido', 'parcial'].includes(par.doc.estado)) m.paridad = noMedida('paridad_no_medida', par.fecha);
   else {

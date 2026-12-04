@@ -1539,3 +1539,35 @@ test('A286 Board_RowsWithoutMovementForDays_StopCounting — un tablero sin toca
   assert.strictEqual(titles(viva, 'sinEmpezar').length, 4);
   assert.ok(!/sin movimiento/.test(viva.meta.tocaAviso || ''));
 });
+
+// ── Los números de cada columna son los de sus tarjetas, en las cuatro vistas ────────────────────────────────────────
+// La falla que caza: «Tu firma · 1» con una tarjeta «Firmas (2)», y «Esperan entrar · 1» con tres tarjetas (dos de otro
+// proyecto, que se ven y no se contaban); la pared las contaba distinto que el kanban.
+test('Contadores_IgualesALasTarjetas — las firmas agrupadas cuentan todas, y las de otro proyecto se cuentan y se nombran', () => {
+  const { data } = buildOffice({
+    wip: wip([{ session: 'Dora', sid: 'd', status: 'busy', extra: { kind: 'note', text: 'lo de Dora' } }]),
+    signatures: [
+      { tipo: 'firma', id: 'f-1', firma: 'manual-test', destino: 'd', title: 'firmar el primer control', at: NOW - 120000 },
+      { tipo: 'firma', id: 'f-2', firma: 'manual-test', destino: 'd', title: 'firmar el segundo control', at: NOW - 60000 },
+    ],
+    nowMs: NOW,
+  });
+  assert.deepStrictEqual(titles(data, 'firma'), ['Firmas (2): firmar el primer control']);
+  col(data, 'entrando').tarjetas.push(
+    { titulo: 'lo nuestro que espera entrar', quien: 'Ana', hora: '' },
+    { titulo: 'renovar la deuda de otro repo', quien: 'Rojas · Otro proyecto', hora: '', otro: true },
+    { titulo: 'renovar otra deuda de otro repo', quien: 'Rojas · Otro proyecto', hora: '', otro: true },
+  );
+  // la línea de arriba
+  assert.match(data.kanban.linea, /Tu firma: 2\b/);
+  // el kanban
+  const enc = all(drawKanban(data).body, (n) => n.tag === 'h3').map((n) => n.textContent);
+  assert.ok(enc.includes('Tu firma · 2'), enc.join(' | '));
+  assert.ok(enc.includes('Esperan entrar · 3 (2 de otro proyecto)'), enc.join(' | '));
+  // la pared y su detalle
+  const pared = wallTexts(data);
+  assert.strictEqual(pared[pared.indexOf('Tu firma') - 1], '2', pared.join(' | '));
+  assert.strictEqual(pared[pared.indexOf('Esperan entrar') - 1], '3', pared.join(' | '));
+  const detalle = all(openWallPanel(data), (n) => n.className === 'cnt').map(textOf);
+  assert.ok(detalle.includes('2Tu firma') && detalle.includes('3Esperan entrar'), detalle.join(' | '));
+});

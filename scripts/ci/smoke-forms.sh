@@ -17,6 +17,14 @@
 # formularios cuya versión es nueva; los demás tienen que seguir en la suya — que es la misma.
 # Reintenta la comprobación 3 veces cada 10 s. Login con reintento como release-notes.sh.
 # =============================================================================
+# >>> product-script-retiring (scripts/ci/product-scripts-retire.js): en Azure y sin la marca del perfil, avisa que sale del núcleo
+case "${TF_BUILD:-}" in [Tt][Rr][Uu][Ee])
+  if [ "${BASH_SOURCE[0]}" = "$0" ] && [ ! -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.from-team-profile" ]; then
+    printf '%s\n' '##vso[task.logissue type=warning]smoke-forms.sh sale del arnés público el 15/1/2027: cambiá el pipeline a la plantilla del paquete de productos del perfil del equipo, que trae este guion de ahí' >&2
+  fi ;;
+esac
+# <<< product-script-retiring
+
 set -uo pipefail
 URL="${1:?url}"; USUARIO="${2:?usuario}"; CLAVE="${3:?clave}"; DIR="${4:?directorio con los zips}"
 [ -d "$DIR" ] || { echo "[humo] no existe $DIR" >&2; exit 1; }

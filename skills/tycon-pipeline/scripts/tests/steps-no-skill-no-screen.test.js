@@ -207,10 +207,16 @@ test('T5 CorridaAbierta_ConservaElArchivoDelPlan @story-8.305 @ac-5', () => {
   }
 });
 
+// 🔴 Falla con: la guía que compara el primer veredicto contra una base del último (la de los 149 resultados), o que
+// no dice lo medido antes y después.
 test('T7 MedicionPendiente_TraeLaBaseYLaRegla @story-8.305 @ac-6', () => {
-  const guia = enUnaLinea('guides/maintaining/bmad-contract.md');
-  for (const dicho of [/tres primeras corridas reales/, /149 resultados/, /22 rechazados/, /126 aprobados/, /1 sin veredicto/, /2 o más rechazos de 3/, /muestra chica/]) {
-    assert.match(guia, dicho);
+  for (const [ruta, dichos] of [
+    ['guides/maintaining/bmad-contract.md', [/primer veredicto contra primer veredicto/, /143 corridas/, /52 %/, /22 corridas/, /45 %/, /último veredicto/]],
+    ['guides/maintaining/bmad-contract.en.md', [/first verdict against first verdict/, /143 runs/, /52%/, /22 runs/, /45%/, /last verdict/]],
+  ]) {
+    const guia = enUnaLinea(ruta);
+    for (const dicho of dichos) assert.match(guia, dicho, ruta);
+    assert.doesNotMatch(guia, /2 o más rechazos de 3|2 or more rejections out of 3/, `${ruta}: la regla vieja, contra una base que no era comparable`);
   }
 });
 

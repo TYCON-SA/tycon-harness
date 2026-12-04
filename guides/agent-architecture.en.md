@@ -211,7 +211,10 @@ is announced as «sin paquetes instalados» (no packs installed)).
   (`lean` | `standard` | `deep`): the model hint. **`prefixes`**: those of its rules in the catalog. **`needsStory`**:
   it receives the full story besides the context.
 - **`siblings`** (optional, `[{ path, name }]`): the sibling plugins the reviewer bench builds in its pen for the
-  siblings reviewer.
+  siblings reviewer. What goes inside each one comes from the pack in `templates/bench-siblings.json`: a `files`
+  list of `{ base, path, lines }`, with `base` `plugin` (the sibling's folder) or `product` (the first segment of its
+  path), and `{{name}}` and `{{name_lower}}` in the path and the text. A pack with siblings and without that file is
+  broken: the bench does not build the pen halfway.
 - **`skills`** and **`agents`** (optional): folders OF THE PACK (relative to its folder, without leaving it) with its
   skills and its agents. A declared folder that does not exist is a broken pack. A reviewer is looked for first in the
   pack's `agents` and then in the root's `agents/`; the same name in both places is a broken pack. A pack's skills and

@@ -3500,6 +3500,30 @@ withWaiverLog(() => {
   }
 }
 
+// La historia que reclama un tests-result.json de un hermano se lee del principio del archivo cuando `story_id` va entre
+// las primeras claves de un solo valor, y del archivo entero si no. Mutación: quitar la vuelta al archivo entero → el
+// caso con un objeto antes de `story_id` da null; aceptar un `story_id` anidado → da «9».
+{
+  const d = fs.mkdtempSync(path.join(os.tmpdir(), 'rm-story-id-'));
+  const escribir = (n, texto) => { const f = path.join(d, n); fs.writeFileSync(f, texto); return f; };
+  const relleno = 'x'.repeat(9000);
+  const casos = [
+    ['al principio, archivo largo y sin sangría', JSON.stringify({ kind: 'tests-result-sellado', story_id: '4.15', relleno }), '4.15'],
+    ['al principio, con sangría', JSON.stringify({ ts: 'x', story_id: '1.1', n: -2, ok: true, z: null, relleno }, null, 2), '1.1'],
+    ['un objeto antes: se lee entero', JSON.stringify({ a: { story_id: '9' }, relleno, story_id: '2.2' }), '2.2'],
+    ['comillas escapadas en el valor', JSON.stringify({ story_id: 'a"b' }), 'a"b'],
+    ['número', JSON.stringify({ story_id: 4.1 }), '4.1'],
+    ['sin story_id', JSON.stringify({ ts: 'x' }), 'undefined'],
+    ['roto', '{ roto', null],
+  ];
+  for (const [nombre, texto, esperado] of casos) {
+    const visto = rm.storyIdDelResultado(escribir(`${casos.findIndex((c) => c[0] === nombre)}.json`, texto));
+    check(`story_id del tests-result.json: ${nombre}`, visto === esperado, JSON.stringify(visto));
+  }
+  check('story_id del tests-result.json: un archivo que no existe da null', rm.storyIdDelResultado(path.join(d, 'no-existe.json')) === null);
+  fs.rmSync(d, { recursive: true, force: true });
+}
+
 console.log('');
 if (failures > 0) {
   console.error(`✗ ${failures} caso(s) fallando`);

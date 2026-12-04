@@ -29,6 +29,10 @@ Bajar el arnés va siempre sin credencial y casi no pasa por la API: gasta una s
    node --version; npx --version; python3 --version; tar --version
    Esperado: node v24 (con v22 también anda), npx (viene con node), python3 3.algo, y tar. Lo que falte, decime que lo instale yo con Homebrew
    (https://brew.sh si no lo tengo), de a uno:  brew install node · brew install python
+   Para BMAD 7 (las skills de planificación, cuando el equipo suma esta máquina a la versión 7) hacen falta también uv
+   y un Python 3.11 o más. Mirá con:  uv --version; uv python find ">=3.11"
+   Si falta alguno, decime que lo instale yo con Homebrew, de a uno:  brew install uv · brew install python
+   Sin ellos el arnés anda igual y la máquina sigue con BMAD 6: no frenes la instalación por esto.
    (git NO hace falta: el arnés se baja como archivos, no se clona.)
 
 2. Ver el plan de instalación (no instala nada): dame esta línea para mi terminal:
@@ -115,8 +119,28 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa l
        y que a la pregunta de los permisos conteste que sí. Esperado: el setup sin error.
    A3. PRENDER engram. (sqlite3, que usan dos chequeos de salud de la memoria, ya viene con macOS.)
    Nota: la memoria viaja en los commits sólo en los repos que tienen un archivo .engram-project
-   (~/.claude/tycon-harness/guides/integrations/engram-workflow.md). Cuando el equipo cambie de versión, el arranque lo avisa (y se
-   repite este paso con el número nuevo).
+   (~/.claude/tycon-harness/guides/integrations/engram-workflow.md).
+   CUANDO EL EQUIPO CAMBIE DE VERSIÓN (el arranque lo avisa): no se repite este paso. Lo hace un guion que respalda
+   la memoria y la cuenta antes y después; si algo baja, avisa y da el comando para volver. PARÁ y decime que cierre TODAS las sesiones de
+   Claude Code y de Codex y que en una terminal corra:
+       node ~/.claude/tycon-harness/scripts/setup/engram-upgrade.js --status
+   (mira y no cambia nada: dice cuánta memoria hay, cuánta ya está en los repos y cuánta vive sólo en esta máquina) y
+   después:
+       node ~/.claude/tycon-harness/scripts/setup/engram-upgrade.js
+   Esperado: termina con «✓ engram <número> instalado, con la memoria contada completa» (o, sin base, «No había
+   base») y el lugar del respaldo. Si el arranque muestra la alarma con «Volvé a correr el guion», que lo corra; si el guion muestra
+   «Para volver», vale lo del 🛑 de abajo.
+   --acknowledge es sólo para una alarma que una persona ya revisó; no lo corro yo.
+   Antes del setup, el plugin nuevo de Claude Code necesita jq y curl en el PATH (curl viene con macOS; jq, desde macOS 15: si jq --version falla, brew install jq).
+   Después corre engram setup claude-code (contesta que sí) y abre las sesiones de nuevo. Si en cualquier momento
+   dice ⛔, PARÁ y que mande la salida completa en el pedido o issue del arnés: ⛔ es «no se pudo», y en general no se
+   instaló nada ni se tocó la memoria. Si el ⛔ dice «El ejecutable cambió: para volver, …», que corra ese comando. Si
+   --restore dice que volver dejaría memoria aparte (sale 2), no se corre: decide la persona. Si pide arreglar el
+   PATH, que lo arregle, abra otra terminal y corra de nuevo el mismo comando.
+   Si dice 🛑, que no siga usando engram, que corra EXACTAMENTE el comando «Para volver» que muestra (lleva
+   la carpeta; deja el ejecutable, la base y el plugin como estaban, sin borrar nada) y que mande la salida completa.
+   Nunca --restore sin carpeta «por las dudas»: si la base tiene memoria nueva, el guion se niega, lo explica y da el
+   comando con la carpeta; volver igual lo decide la persona, no yo.
 
 B. codegraph — índice del código, para que el agente encuentre las cosas sin leer archivo por archivo. No pide cuenta.
    Se instala con npm. El equipo no fija versión: el instalador baja la última.

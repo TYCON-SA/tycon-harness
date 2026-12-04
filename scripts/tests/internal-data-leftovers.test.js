@@ -702,3 +702,15 @@ test('8.10.2 T15 FlattenedLine_CountsByPosition — la pasada sin comillas no pi
 test('8.10.2 T16 LineJoin_SameOccurrence_CountsOnce — la unión de renglones no repite una aparición', () => {
   assert.strictEqual(ruleHits(sweepCfg(), 'run ZRB\\\ns --go', 'ZRB'), 1);
 });
+
+// 🔴 Falla con: una sigla de la lista aparece pegada por azar adentro de una foto incrustada en base64, y el control de
+// nombres pegados frena una página que no nombra a nadie (T-410: la charla del arnés, con sus fotos).
+test('T-410 GluedNames_InsideAnEmbeddedFile_AreNotNames — una sigla pegada adentro de una foto en base64 no es un nombre; lo demás sí', () => {
+  const { nombresPegados } = require(path.join(ROOT, 'scripts', 'publishing', 'export.js'));
+  const tira = 'h77ulI+RfQJSYvUuAEKCgdiDWs5SCHolB4HWdohuzKXErnM3lByQ9Dq'.repeat(5);
+  const zrb = (text) => nombresPegados([['x.html', text]], SWEEP_LIST.terminos).filter((h) => h.termino === 'ZRB').length;
+  assert.strictEqual(zrb(`<img src="data:image/jpeg;base64,${tira}/ZRBBackq${tira}">`), 0, 'adentro de la foto');
+  assert.strictEqual(zrb('la clase ZRBBackend'), 1, 'en el texto sigue siendo un nombre pegado');
+  assert.strictEqual(zrb(`ZRBCert=${tira}`), 1, 'pegado a un valor largo que no es un archivo incrustado');
+  assert.strictEqual(zrb(`https://cdn.example.org/ZRBBackend/${tira}`), 1, 'en una ruta antes de un token');
+});

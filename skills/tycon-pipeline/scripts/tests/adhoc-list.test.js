@@ -1033,7 +1033,7 @@ test('T13 Firma_VariosRepos_CualquierViaDeLaPersona — @story-8.316 @ac-8', () 
     const r = marker(h, `s13${via}`, ['adhoc', 'set', lista2], { cwd: c.R, via });
     assert.equal(r.status, 0, `${via}: ${r.stderr}`);
     assert.ok(fs.existsSync(path.join(estado(h), 'adhoc', `s13${via}.json`)), via);
-    assert.doesNotMatch(r.stderr, /sólo el click de la persona o su terminal/, via);
+    assert.doesNotMatch(r.stderr, /sólo el click de la persona, nunca la delegación/, via);
   }
 });
 

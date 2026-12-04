@@ -124,10 +124,14 @@ pipeline, con su conexión al buzón y la llave del modelo, está en `pipelines/
   de un solo proyecto que ese proyecto no pidió, y lo que se hace en un repo del arnés o con sus herramientas (los repos que declara `team-repos.json`, el lugar del
   arnés y su carpeta propia): es el trabajo de quien lo mantiene, no una regla del equipo. Lo filtrado se cuenta en el
   informe y no ocupa lugar en el tope.
-- **El modelo de la noche escribe cada propuesta**: el que la organización elige en el sitio (`models.nightly`), con la
-  llave como variable secreta del pipeline, en el idioma de las respuestas del equipo (`response.language` del perfil;
-  sin uno fijo, en castellano). La llamada vive en `scripts/instincts/instinct-model.js`: Ollama por su API
-  o Anthropic por la CLI `claude`, y la llave no sale nunca en lo que se escribe. Como mucho 20 por noche, primero las
+- **El modelo de la noche escribe cada propuesta**: el que la organización elige una vez en el sitio para toda la
+  noche (`models.nightly`): la forma (suscripción, llave de API o local), el proveedor (Anthropic, OpenAI u Ollama) y
+  el modelo. Escribe en el idioma de las respuestas del equipo (`response.language` del perfil; sin uno fijo, en
+  castellano). La llave es una sola, la variable secreta `NIGHTLY_MODEL_KEY` del pipeline: con la suscripción de
+  Anthropic lleva el token que da `claude setup-token`; con una llave de API, esa llave; local no lleva llave. La
+  llamada es la única de la noche, `scripts/lib/nightly-call.js` (la usan también las fichas y los temas de la
+  oficina), y la llave no sale nunca en lo que se escribe. Qué combinaciones hay y cómo se pasa de la forma vieja:
+  `guides/organization-site.md`, la fila «El proceso de la noche». Como mucho 20 por noche, primero las
   pendientes sin redacción y después las nuevas. Lo que el modelo escribe pasa por una revisión contra lo ya decidido y
   el catálogo del arnés, y por el saneado de la grabadora.
 - **Una propuesta nueva nace redactada** o descartada con su motivo, en `inbox/instincts/propuestas/<huella>.json` del

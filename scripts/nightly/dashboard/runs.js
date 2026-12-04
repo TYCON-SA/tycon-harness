@@ -255,6 +255,14 @@ const CONTROLES = {
   'smart-reloop': 'la vuelta de revisores recortada', 'plan-auto-approve': 'el plan aprobado solo',
   'review-a-done': 'de revisión a terminada', 'sin-nombre': 'un control sin nombre', 'smoke-run': 'la prueba de humo',
   RUNTIME_WAIVER: 'un criterio firmado sin correr', 'ac-shown': 'el criterio mostrado a la persona', approval: 'la aprobación',
+  'ledger-visible': 'el registro a la vista de la ejecución',
+  'step-arg': 'el número de paso que se pidió',
+  'mockup-approval': 'la aprobación de la maqueta',
+  'reviewed-tree-mismatch': 'el código revisado contra el de ahora',
+  'unreviewed-code': 'código sin revisar',
+  'save-brake': 'el freno de guardar',
+  'red-test-edit': 'una prueba en rojo editada',
+  'adopt-session': 'otra sesión tomó la ejecución',
 };
 
 // La línea `adversarial-pass` (marker.js mark-adversarial-result) no trae `status`: trae
@@ -309,6 +317,7 @@ function notaDelSalteo(g) {
 // contaban como «pasó» porque el código preguntaba `status && status !== 'green'`. Un ausente
 // pintado de verde es la mentira que este tablero existe para no contar.
 const ERROR = ['red', 'fail', 'failed', 'error', 'rojo'];
+const REGISTROS_SIN_VEREDICTO = new Set(['run-open', 'run-close']);
 const FRENO = ['blocked', 'undeclared', 'missing', 'stale', 'rejected', 'denied'];
 function clasificar(status) {
   if (status === undefined || status === null || status === '') return 'sin_estado';
@@ -479,10 +488,10 @@ function rotuloProducto(p) {
 /** Junta el mismo repo escrito distinto: mayúsculas (`MIRepo`/`MiRepo`) y el nombre
  *  suelto con su ÚNICO par con producto (`CeiboBackend` → `Ceibo/CeiboBackend`). Gana la forma más usada. Las del
  *  laboratorio, entre ellas. */
-function unificarProductos(corridas) {
+function unificarProductos(corridas, repos = null) {
   // el laboratorio se unifica aparte: el nombre de un ensayo no se le pega a un repo de verdad, ni al revés
   const lab = corridas.filter((c) => c.lab), resto = corridas.filter((c) => !c.lab);
-  if (lab.length && resto.length) { unificarProductos(lab); unificarProductos(resto); return; }
+  if (lab.length && resto.length) { unificarProductos(lab, repos); unificarProductos(resto, repos); return; }
   const cuenta = {};
   for (const c of corridas) if (c.producto) cuenta[c.producto] = (cuenta[c.producto] || 0) + 1;
   const clave = (p) => p.toLowerCase();
@@ -500,6 +509,35 @@ function unificarProductos(corridas) {
     if (pares.length === 1) for (const p of formas[k]) canon[p] = canon[formas[pares[0]][0]];
   }
   for (const c of corridas) if (c.producto) c.producto = canon[c.producto] || c.producto;
+  // El mismo remoto es el mismo repo, aunque cada máquina lo tenga en otra carpeta («Ceibo/CeiboBackend» y
+  // «Copias/CeiboBackend»): un nombre que se usó con UN solo remoto toma la forma más usada de ese remoto, y
+  // sus ejecuciones sin remoto también. Un nombre que se usó con dos remotos no se junta con ninguno.
+  const remotosDe = {};
+  for (const c of corridas) if (c.producto && c.remoto) (remotosDe[c.producto] = remotosDe[c.producto] || new Set()).add(claveRepo(c.remoto));
+  const usos = {};
+  for (const c of corridas) if (c.producto) usos[c.producto] = (usos[c.producto] || 0) + 1;
+  const porRemoto = {};
+  for (const [p, rs] of Object.entries(remotosDe)) if (rs.size === 1) (porRemoto[[...rs][0]] = porRemoto[[...rs][0]] || []).push(p);
+  // la forma que gana: la ruta declarada en repos.json (con ella, la que no trae remoto sigue cruzando con su producto);
+  // si no, una con el producto adelante antes que el nombre suelto; si no, la más usada
+  const declaradas = new Set((Array.isArray(repos) ? repos : []).filter((r) => r && typeof r.ruta === 'string').map((r) => claveRepo(r.ruta)));
+  const peso = (p) => (declaradas.has(claveRepo(p)) ? 2 : 0) + (p.includes('/') ? 1 : 0);
+  const delRemoto = {};
+  for (const ps of Object.values(porRemoto)) {
+    const mejor = [...ps].sort((a, b) => peso(b) - peso(a) || usos[b] - usos[a] || a.localeCompare(b))[0];
+    for (const p of ps) delRemoto[p] = mejor;
+  }
+  for (const c of corridas) if (c.producto && delRemoto[c.producto]) c.producto = delRemoto[c.producto];
+  // el producto de adelante escrito con otras mayúsculas («junco/FrontEnd» junto a «Junco/Backend») es el mismo
+  const usosPrefijo = {};
+  for (const c of corridas) if (c.producto && c.producto.includes('/')) { const pre = c.producto.split('/')[0]; usosPrefijo[pre] = (usosPrefijo[pre] || 0) + 1; }
+  const prefijo = {};
+  for (const pre of Object.keys(usosPrefijo).sort((a, b) => usosPrefijo[b] - usosPrefijo[a] || a.localeCompare(b))) if (!(clave(pre) in prefijo)) prefijo[clave(pre)] = pre;
+  for (const c of corridas) {
+    if (!c.producto || !c.producto.includes('/')) continue;
+    const i = c.producto.indexOf('/');
+    c.producto = prefijo[clave(c.producto.slice(0, i))] + c.producto.slice(i);
+  }
 }
 
 /**
@@ -542,12 +580,19 @@ function idDeFuente(s) {
  * del repo de una fuente), el nombre contra
  * `ruta`, y un nombre suelto contra el último tramo de una ÚNICA `ruta` (`FrontEnd` suelto es de varios: no cruza; `Otro/Backend`
  * no cruza con `ClienteA/Backend`). Un repo
- * que no está queda con `grupo: null`, sin producto inventado. Se puede volver a correr: lee `lab`, `remoto` y
- * `producto`, y sólo escribe `grupo`.
+ * que no está queda con `grupo: null`, sin producto inventado. Un nombre con producto adelante también cruza por ese
+ * producto: el declarado tal cual, o la carpeta de adelante de las `ruta` de un único producto (`JuncoFF/JuncoHistorias` es
+ * de Junco porque `JuncoFF/…` sólo lo declara Junco). Una ejecución sin cruce toma el grupo de las otras con su mismo remoto,
+ * si todas dicen el mismo.
+ *
+ * El nombre que se muestra es el del producto declarado: con grupo, el producto de adelante pasa a ser el declarado
+ * (`Copias/JuncoHistorias` → `Junco/JuncoHistorias`), así Ejecuciones nombra igual que Proyectos e Inicio. Se puede
+ * volver a correr: lee `lab`, `remoto` y `producto`, y escribe `grupo` y `producto`.
  */
 function agruparRepos(corridas, repos) {
   const lista = (Array.isArray(repos) ? repos : []).filter((r) => r && typeof r === 'object' && r.activo !== false && typeof r.producto === 'string' && r.producto.trim());
-  const porAdo = {}, porRuta = {}, porTramo = {};
+  const porAdo = {}, porRuta = {}, porTramo = {}, porCarpeta = {}, declarados = {};
+  const unico = (mapa, k, producto) => { mapa[k] = mapa[k] === undefined || mapa[k] === producto ? producto : null; };
   // dos entradas con el mismo remoto y distinto producto: no se sabe cuál es, no cruza (como con dos rutas iguales)
   const ponerRemoto = (k, producto) => { porAdo[k] = porAdo[k] === undefined || porAdo[k] === producto ? producto : null; };
   for (const r of lista) {
@@ -562,15 +607,27 @@ function agruparRepos(corridas, repos) {
       porRuta[k] = porRuta[k] === undefined || porRuta[k] === r.producto ? r.producto : null;
       const t = claveRepo(String(r.ruta).split('/').pop());
       porTramo[t] = porTramo[t] === undefined ? r.producto : null;
+      if (String(r.ruta).includes('/')) unico(porCarpeta, claveRepo(String(r.ruta).split('/')[0]), r.producto);
     }
+    declarados[claveRepo(r.producto)] = r.producto.trim();
   }
   for (const c of corridas) {
     if (c.lab) { c.grupo = 'laboratorio'; continue; }
     const nombre = c.producto ? claveRepo(c.producto) : '';
+    const adelante = nombre.includes('/') ? nombre.slice(0, nombre.indexOf('/')) : '';
     c.grupo = (c.remoto && porAdo[claveRepo(c.remoto)])
       || (nombre && porRuta[nombre])
       || (nombre && !nombre.includes('/') && porTramo[nombre])
+      || (adelante && (declarados[adelante] || porCarpeta[adelante]))
       || null;
+  }
+  // el mismo remoto es el mismo repo: la que no cruzó toma el grupo de las que sí, si no hay dos distintos
+  const delRemoto = {};
+  for (const c of corridas) if (!c.lab && c.grupo && c.remoto) unico(delRemoto, claveRepo(c.remoto), c.grupo);
+  for (const c of corridas) if (!c.lab && !c.grupo && c.remoto && delRemoto[claveRepo(c.remoto)]) c.grupo = delRemoto[claveRepo(c.remoto)];
+  for (const c of corridas) {
+    if (c.lab || !c.grupo || !c.producto) continue;
+    c.producto = `${c.grupo}/${String(c.producto).split('/').pop()}`;
   }
 }
 
@@ -790,6 +847,8 @@ function modeloDeCorrida(d, nombresPasos) {
     for (const g of d.gates) {
       if (!g || typeof g !== 'object') continue;
       const k = String(g.check || g.name || g.gate || 'sin nombre');
+      // la apertura y el cierre de la ejecución son asientos del registro, no evaluaciones: no tienen veredicto
+      if (REGISTROS_SIN_VEREDICTO.has(k)) continue;
       const adv = resultadoAdversarial(g);
       const cls = adv ? adv.cls : clasificar(g.status);
       const t = off(g.ts);
@@ -1315,6 +1374,19 @@ function leerRegistro(dir, nombresPasos, opts = {}) {
     if (!prev.maquina && cp.maquina) { prev.maquina = cp.maquina; prev.origen = cp.origen || null; prev.motivo = null; prev.nota = cp.nota || null; }
     else if (misma && cp.deVieja && !prev.nota) prev.nota = cp.nota;   // la sesión también estaba en la vieja: «antes, …»
   }
+  // Un volcado «sin cerrar» de un run dir que tiene su cierre en la misma máquina es la misma corrida: lo subió el
+  // buscador de sin cerrar cuando no reconocía el cierre de una clave `<tema>__<número>`. Se junta, y cuenta como
+  // duplicado; sólo por el nombre exacto de su carpeta.
+  const cerradasPorMaquina = new Map();
+  for (const x of porSesion.values()) {
+    if (x.d.sinCerrar || !x.d.marker || !x.d.marker.runDir) continue;
+    const k = `${x.maquina || ''}\u0000${String(x.d.marker.runDir).replace(/[\\/]+$/, '').split(/[\\/]/).pop()}`;
+    cerradasPorMaquina.set(k, true);
+  }
+  for (const [clave, x] of [...porSesion]) {
+    const carpeta = x.d.sinCerrar && x.d.origen && x.d.origen.runDir;
+    if (carpeta && cerradasPorMaquina.has(`${x.maquina || ''}\u0000${carpeta}`)) { porSesion.delete(clave); out.duplicados += 1; }
+  }
   const corridasPorSesion = new Map();
   for (const { sid } of porSesion.values()) corridasPorSesion.set(sid, (corridasPorSesion.get(sid) || 0) + 1);
   // Una corrida medida antes del recorte trae el consumo de la sesión entera: en una sesión con varias, lo publica una
@@ -1417,7 +1489,7 @@ function modelo(runsDir, opts = {}) {
   const pasos = opts.skillsDir ? pasosDeLaImagen(opts.skillsDir) : nombresDePasos();
   const reg = leerRegistro(runsDir, pasos.nombres, opts);
   // El sitio unifica los productos sobre lo que cada persona ve, nunca sobre todo
-  if (!opts.sinUnificar) unificarProductos(reg.corridas);
+  if (!opts.sinUnificar) unificarProductos(reg.corridas, opts.repos);
   agruparRepos(reg.corridas, opts.repos);
   marcarSinConteo(reg.corridas);
   // Qué máquinas cubre lo que se leyó, y cuántas corridas de cada una: el sello sale de ACÁ, no de una
@@ -1728,7 +1800,7 @@ function tabla(M, opts = {}) {
     const tk = c.consumo.estado === 'medido'
       ? miles(c.consumo.tokens.out + c.consumo.tokens.in + c.consumo.tokens.cache_new, I)
       // el motivo se ve en la celda, sin pasar el mouse; el completo queda en el título
-      : `<span class="nd" title="${esc(enIdioma(I, c.consumo.motivo))}">${x(c.consumo.estado === 'borrada' ? 'v.borrada' : 'v.noMedido')}</span><small>${c.consumo.estado === 'borrada' ? x('v.borradaMotivo') : esc(enIdioma(I, c.consumo.motivo))}</small>`;
+      : `<span class="nd" title="${esc(enIdioma(I, c.consumo.motivo))}">${x(c.consumo.estado === 'borrada' ? 'v.borrada' : 'v.noMedido')}</span> <small class="motivo">${c.consumo.estado === 'borrada' ? x('v.borradaMotivo') : esc(enIdioma(I, c.consumo.motivo))}</small>`;
     return `<tr data-i="${idx}" data-id="${esc(c.id || '')}" id="c-${idx}">
       <td class="fecha">${esc((c.inicio || '').slice(0, 10) || L(I, 'v.sinFecha'))}<small>${esc(semanaVisible(c.semana, I))}</small></td>
       <td class="story"><b>${esc(c.story || '—')}</b>${c.descripcion ? `<span class="desc" title="${esc(c.descripcion.texto)}">${esc(recortar(c.descripcion.texto, 240))}</span>` : ''}<small>${esc(c.producto ? rotuloProducto(c.producto) : L(I, 'v.productoSinRegistrar'))}</small></td>${M.varias_maquinas ? `
@@ -1752,6 +1824,7 @@ function tabla(M, opts = {}) {
   <div class="q-head"><span class="q-n">02</span><h2>${x('v.porEjecucion')}</h2></div>
   <p class="note">${x('v.porEjecucionNota1')} <b>${x('v.porEjecucionNota2')}</b> ${x('v.porEjecucionNota3')}</p>
   <div class="leyenda">${leyenda}<span class="lg"><i class="falta"></i>${x('v.sinMarca')}</span></div>
+  <p class="note">${x('v.pasosComoTrabaja')}</p>
   <div class="tabla-caja"><div class="tabla"><table>
     <thead><tr>${th('v.thFecha', 'v.thFechaChico')}${th('v.thStory', 'v.thStoryChico')}${M.varias_maquinas ? th('v.thMaquina', 'v.thMaquinaChico') : ''}${th('v.thTiempo')}${th('v.thDuro')}${th('v.thTrabajo', 'v.thTrabajoChico')}${th('v.thEspera', 'v.thEsperaChico')}${th('v.thPasos')}${th('v.thAgentes')}${th('v.thVueltas')}${th('v.thTokens')}${th('v.thArchivos', 'v.thArchivosChico')}${th('v.thControles', 'v.thControlesChico')}</tr></thead>
     <tbody id="cuerpo">${filas}</tbody></table></div></div>
@@ -1840,7 +1913,7 @@ td.story{min-width:150px}td.story .desc{display:-webkit-box;-webkit-line-clamp:2
 td.barra{width:11%;min-width:96px}
 .bar{display:flex;height:13px;border-radius:2px;overflow:hidden;min-width:8px}.bar i{display:block;height:100%}.bar .entre{background:repeating-linear-gradient(90deg,var(--line-strong) 0 1px,transparent 1px 3px)}.bar .falta{background:repeating-linear-gradient(135deg,var(--hatch) 0 2px,transparent 2px 4px)}
 .nobar{font-size:11px;color:var(--ink-3);font-style:italic}
-td.ar small{display:block;font-size:11px;font-style:italic}td.dur,td.ag,td.vu,td.tk,td.ar{font-family:"IBM Plex Mono",monospace;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.ar small{display:block;font-size:11px;font-style:italic}td.dur,td.ag,td.vu,td.tk small.motivo{display:block;white-space:normal;font-size:11px;color:var(--ink-3)}td.tk,td.ar{font-family:"IBM Plex Mono",monospace;text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 td.pasos-n{font-family:"IBM Plex Mono",monospace;font-size:11.5px;white-space:nowrap}/* el color de texto de cada estado (en el sitio, --good y --warn son colores de relleno: claros sobre blanco) */
 .ok9{color:var(--good-ink,var(--good))}.parcial{color:var(--warn-ink,var(--warn))}
 td.frenos{white-space:normal;min-width:150px}.f{display:inline-block;margin-bottom:2px;font-family:"IBM Plex Mono",monospace;font-size:11px;border:1px solid var(--line-strong);color:var(--ink-3);padding:1px 5px;margin-right:3px;border-radius:2px}
@@ -1973,6 +2046,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
   // una página vieja), el castellano que trae el propio cliente
   var ES_TXT = /*TEXTOS_ES*/{};
   /*MOMENTOS*/
+  /*APODO_MODELO*/
   var TXT = (function () {
     try { var el = typeof document !== 'undefined' && document.getElementById('corridas-textos'); var d = el && el.dataset && el.dataset.textos; var j = d ? JSON.parse(d) : null; return j && typeof j === 'object' ? j : null; }
     catch (e) { if (typeof console !== 'undefined') console.warn('ejecuciones: los textos de la página no se pudieron leer; quedan en castellano', e); return null; }
@@ -2349,7 +2423,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
     return '<div class="mini"><h4>' + T('consumoTitulo', { n: miles(tokensDe(c)) }) + '</h4>'
       + '<p class="kv">' + T('consumoDetalle', { o: miles(k.tokens.out), n: miles(k.tokens.cache_new), l: miles(k.tokens.cache_read), r: k.respuestas == null ? '?' : k.respuestas }) + '</p>'
       // sin ningún modelo no hay renglón: un rótulo vacío se lee como un dato que falta sin motivo
-      + (k.por_modelo && Object.keys(k.por_modelo).length ? '<p class="kv">' + T('modelos') + ': ' + Object.keys(k.por_modelo).map(function (m) { return esc(m) + ' ' + k.por_modelo[m].respuestas; }).join(' · ') + '</p>' : '')
+      + (k.por_modelo && Object.keys(k.por_modelo).length ? '<p class="kv">' + T('modelos') + ': ' + Object.keys(k.por_modelo).map(function (m) { return '<span title="' + esc(m) + '">' + esc(modelNickname(m)) + '</span> ' + k.por_modelo[m].respuestas; }).join(' · ') + '</p>' : '')
       + '<div class="bars">' + ks.map(function (i) { return '<div class="b"><span>' + esc(nombrePaso(i)) + '</span><i style="width:' + ((pp[i] / mx) * 100).toFixed(0) + '%;background:' + (RAMPA[+i.split('+')[0]] || RAMPA[RAMPA.length - 1]) + '"></i><b>' + miles(pp[i]) + '</b></div>'; }).join('') + '</div>'
       + (k.fuera_de_ventana ? '<p class="kv">' + T('fueraDeTodoPaso', { n: miles(k.fuera_de_ventana) }) + '</p>' : '')
       + '</div>';
@@ -2693,7 +2767,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
   // La misma forma que 'ficha' de common.js (mismas clases, mismo denominador al lado); vive acá
   // porque corre en el navegador, donde no hay require. Si cambia una, cambia la otra.
   function ficha(titulo, m) {
-    if (!m || m.estado !== 'medido') return '<div class="tile blind"><span class="chip blind"><span class="g">▨</span>' + T('noMedido') + '</span><div class="t-label">' + esc(titulo) + '</div><div class="t-val">' + T('falta') + '</div><div class="t-den">' + esc(m && m.motivo || T('sinMotivo')) + '</div></div>';
+    if (!m || m.estado !== 'medido') return '<div class="tile blind"><span class="chip blind"><span class="g">▨</span>' + T('noMedido') + '</span><div class="t-label">' + esc(titulo) + '</div><div class="t-val">' + T('falta') + '</div><div class="t-den">' + (m && m.motivoHtml ? m.motivoHtml : esc(m && m.motivo || T('sinMotivo'))) + '</div></div>';
     var e = m.est || 'neutro', gl = { ok: '●', warn: '◆', bad: '▲', neutro: '○' }[e] || '○';
     return '<div class="tile ' + (m.est || '') + '"><span class="chip ' + e + '"><span class="g">' + gl + '</span>' + esc(m.palabra || T('medido')) + '</span><div class="t-label">' + esc(titulo) + '</div><div class="t-val">' + m.texto + '</div><div class="t-den">' + esc(m.den) + '</div>' + (m.detalle ? '<div class="t-foot">' + m.detalle + '</div>' : '') + '</div>';
   }
@@ -2865,7 +2939,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
       ficha(T('fValidador'), fichaValidador),
       ficha(T('fRevisionPrevia'), fichaRevisionPrevia),
       ficha(T('fTrabajo'), tMed.length ? med(dt(mediana(tMed.map(function (c) { return c.tiempos.trabajo_ms; })) / 60000), T('nEqDeEjecuciones', { n: tMed.length, t: N }), { detalle: T('trabajoDetalle') + (M.sin_hilos ? ' (' + T('incluyeEsperas') + ' ' + esc(M.sin_hilos) + ')' : '') }) : gris(sinArranque + sinHilo)),
-      ficha(T('fEspera'), eMed.length ? med(dt(mediana(eMed.map(function (c) { return c.tiempos.espera_humana_ms; })) / 60000), T('nEqDeEjecuciones', { n: eMed.length, t: N }), { detalle: T('esperaDefinicion') + pisoEspera }) : gris(sinArranque + pisoEspera)),
+      ficha(T('fEspera'), eMed.length ? med(dt(mediana(eMed.map(function (c) { return c.tiempos.espera_humana_ms; })) / 60000), T('nEqDeEjecuciones', { n: eMed.length, t: N }), { detalle: T('esperaDefinicion') + pisoEspera }) : { estado: 'no_medido', motivoHtml: esc(sinArranque) + pisoEspera }),
       ficha(T('fPasos'), pa.length ? med(String(Math.round(mediana(pa))), T('nEqDeEjecuciones', { n: pa.length, t: N }), { detalle: (N - pa.length ? '<b>' + (N - pa.length) + '</b> ' + T('pasosSinMedir') + ' ' : '') + T('tokensConsecuencia') + (LB ? ' ' + T('lineaBaseDelFicha', { f: esc(LB.fecha) }) + ' <b>' + LB.mediana + '</b>' + (LB.corridas ? ' (n=' + LB.corridas + ')' : '') + '.' : ' <b>' + sinLB + '</b>.') }) : gris(T('sinPasosFiltro'))),
       // la mediana es de la conversación principal: los revisores consumen aparte (a veces más del doble) y la ficha lo dice
       ficha(T('fTokens'), tk.length ? med(miles(Math.round(mediana(tk))), T('nEqDeEjecuciones', { n: tk.length, t: N }), { detalle: T('tokensSinRevisores') + (N - tk.length === 0 ? '' : ' ' + (N - tk.length === 1 ? T('deOtra') + ' ' + T('sinConsumoDetalle') : T('deOtras') + ' <b>' + (N - tk.length) + '</b> ' + T('sinConsumoDetalle'))) }) : gris(T('sinConsumoFiltro')))
@@ -3192,8 +3266,14 @@ const CLIENTE_FUENTE = String.raw`(function () {
   }
 })();`;
 // el cliente con sus textos en castellano adentro: los usa cuando la página no trae el bloque #corridas-textos
+// El apodo del modelo, el mismo de Oficinas (lib/model-nickname.js): el cliente lo lleva copiado en su código. Este
+// archivo viaja suelto: sin la librería, el modelo va tal como viene.
+const apodoDelModelo = (() => {
+  try { return require(path.join(__dirname, '..', '..', 'lib', 'model-nickname.js')).modelNickname; } catch (_) { return function modelNickname(id) { return id; }; }
+})();
 const CLIENTE = CLIENTE_FUENTE.replace('/*TEXTOS_ES*/{}', () => JSON.stringify(textosDelCliente(ES)).replace(/</g, '\\u003c'))
-  .replace('/*MOMENTOS*/', () => `${enLaHoraDeQuienMira.toString()}\n  ${rotuloDeAnios.toString()}`);
+  .replace('/*MOMENTOS*/', () => `${enLaHoraDeQuienMira.toString()}\n  ${rotuloDeAnios.toString()}`)
+  .replace('/*APODO_MODELO*/', () => `var modelNickname = ${apodoDelModelo.toString()};`);
 
 // ───────────────────────────── main ─────────────────────────────
 

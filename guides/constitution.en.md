@@ -32,6 +32,15 @@ How to read it:
   and the installation. The same change in progress takes them out: the organization chooses one or more channels from
   the site, every notice goes through a single path, and the credentials stay on each dev's machine (or, for the night
   notices, in the server's secrets).
+- **The product pipeline scripts.** Fifteen scripts in `scripts/ci` (the forms and plugin smoke tests, the deployment,
+  the versioning and the rest listed in `scripts/ci/product-scripts-retire.js`) are run only by an organization's
+  product pipelines. Their place is the products pack of the team profile. They leave the core on 15/1/2027. Until then
+  the core copy stays whole and warns on every run, and from that day a test stops while one is left.
+- **Packs and the products in the examples.** The core still names the path of packs that do not ship with it
+  (`packs/<pack>/`) and invented products in its examples. The cleanups keep removing them, and a ceiling per file
+  (`scripts/ci/core-pack-names.js`, with its rules in `core-pack-names.json`) stops the commit that adds them to a new
+  file or goes over one's ceiling. What goes down only warns, with the new number. Tests, bench cases, connectors, the
+  publishing tables and what lives in `packs/` do not count.
 
 ## How it applies in a story
 

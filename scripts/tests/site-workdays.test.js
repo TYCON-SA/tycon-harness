@@ -85,8 +85,8 @@ test('T26 Sitio_Tabla_DiasPorMaquina @story-8.209 @ac-16 @ac-26', () => {
   const html = WD().htmlTabla(t, 'es');
   assert.match(html, /Horas con el arnés trabajando/);
   assert.match(html, /Horas de sesión/);
-  assert.match(html, /1\.0 h/);
-  assert.match(html, /1\.5 h/);
+  assert.match(html, /1,0 h/, 'con coma decimal, como el resto del sitio');
+  assert.match(html, /1,5 h/);
   assert.match(html, /50k/);
 });
 
@@ -234,7 +234,7 @@ test('T48 Total_SinHorasMedidas_NoEsCero @story-8.209 @ac-17', () => {
   const t = WD().armarTabla(j, { ayer: '2026-11-09' });
   const fila = WD().htmlTabla(t, 'es').split('<tr>').find((r) => r.includes('9 nov 2026'));
   const total = fila.slice(fila.indexOf('class="total"'));
-  assert.doesNotMatch(total, /0\.0 h/);
+  assert.doesNotMatch(total, /0[.,]0 h/);
   assert.match(total, /horas no medidas/i);
   assert.match(total, /Tokens/, 'los tokens, que sí se midieron, siguen en el total');
 });
@@ -388,7 +388,7 @@ test('OH3 Semanas_SeisSemanas_SinMedirVaciaNoCero — horas por persona por sema
   assert.strictEqual((svg.match(/class="barra-persona"/g) || []).length, 6, 'ana en las 5 semanas medidas y beto en 1');
   assert.match(svg, /sin medir/, 'la semana sin medir se rotula');
   assert.match(svg, /ana@acme\.example/, 'leyenda con la persona');
-  assert.match(svg, /<title>[^<]*ana@acme\.example[^<]*7\.0 h/, 'cada barra dice su valor al pasar el mouse');
+  assert.match(svg, /<title>[^<]*ana@acme\.example[^<]*7,0 h/, 'cada barra dice su valor al pasar el mouse');
   // horas y tokens en dos gráficos, nunca en dos escalas del mismo
   assert.strictEqual((svg.match(/<svg/g) || []).length, 2);
 });
@@ -414,8 +414,8 @@ test('OH5 DiaADia_PorPersona — la tabla diaria plegada tiene una fila por pers
   const html = WD().htmlDiaPorPersona(t, r, 'es');
   const fila = (p) => (html.match(new RegExp(`<tr><th scope="row">${p.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}</th>(.*?)</tr>`)) || [])[1] || '';
   const celdas = (f) => [...f.matchAll(/<td[^>]*>(.*?)<\/td>/g)].map((m) => m[1]);
-  assert.deepStrictEqual(celdas(fila('ana@acme.example')).slice(0, 3), ['2.0 h', '1.0 h', 'no medido'], 'ana: las dos máquinas suman el 9');
-  assert.deepStrictEqual(celdas(fila('beto@acme.example')).slice(0, 3), ['no medido', 'no medido', '1.0 h']);
+  assert.deepStrictEqual(celdas(fila('ana@acme.example')).slice(0, 3), ['2,0 h', '1,0 h', 'no medido'], 'ana: las dos máquinas suman el 9');
+  assert.deepStrictEqual(celdas(fila('beto@acme.example')).slice(0, 3), ['no medido', 'no medido', '1,0 h']);
 });
 
 // ── O-horas, parte 3: el costo estimado por modelo (los días de la versión 2 traen el reparto) ─────────────────────────
@@ -455,7 +455,8 @@ test('OH10 Costo_V1yV2_EstimadoNuncaCero — la versión 1 dice «sin dato de mo
   assert.strictEqual(fila('maquina-d').costo.usd, null);
   assert.strictEqual(r.semana.costo.usd, 12);
   const html = WD().htmlResumen(r, 'es');
-  assert.match(html, /US\$\s?12\.00 estimado/, 'la ficha dice «estimado»');
+  // 🔴 Falla con: un costo con parte sin contar que se lee como el total («US$ 12.00 estimado»)
+  assert.match(html, /al menos US\$\s?12,00 \(estimado, parcial\)/, 'la ficha dice que es un piso');
   assert.match(html, /sin precio para 1 modelo/);
   assert.match(html, /Modelos sin precio: kimi-k2\.7-code:cloud/);
   assert.match(html, /sin dato de modelo/);
@@ -465,7 +466,7 @@ test('OH10 Costo_V1yV2_EstimadoNuncaCero — la versión 1 dice «sin dato de mo
   assert.doesNotMatch(sinTabla, /US\$/);
   assert.match(sinTabla, /Modelos sin precio: claude-opus-5-5/);
   // en inglés también dice «estimated»
-  assert.match(WD().htmlResumen(r, 'en'), /US\$\s?12\.00 estimated/);
+  assert.match(WD().htmlResumen(r, 'en'), /at least US\$\s?12\.00 \(estimated, partial\)/);
 });
 
 test('OH11 Costo_DiaV2RaroYSinModelo — un reparto mal formado es un archivo raro; los tokens sin modelo cuentan como sin dato', () => {
@@ -632,7 +633,7 @@ test('OH18 SemanaIncompleta_SinFlechaYMarcada — la semana anterior con menos d
   const enteras = { 'maquina-a': Object.fromEntries(todos.map((d, i) => [d, dia(d, { arnes: i < 7 ? 7200 : 3600, sesion: 9000, lectura: 1000, escritura: 0 })])) };
   const r2 = WD().resumen(WD().armarTabla(WD().leerJornadas(espejo(enteras)), { ayer: '2026-11-09', dias: 14 }), PEOPLE);
   const h2 = WD().htmlResumen(r2, 'es');
-  assert.match(h2, /semana anterior: 1\.0 h ↑/);
+  assert.match(h2, /semana anterior: 1,0 h ↑/);
   assert.doesNotMatch(h2, /días medidos/);
   // el gráfico: la semana incompleta lleva su marca y lo dice al pasar el mouse
   assert.strictEqual(r.semanas[1].diasConDato, 3);

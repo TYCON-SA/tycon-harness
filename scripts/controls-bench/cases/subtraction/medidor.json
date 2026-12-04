@@ -1,0 +1,140 @@
+{
+  "__doc": "T-446, pieza 9 del laboratorio de Freehand: un renglón de medidor en vez de la regla escrita de sesión fresca. El medidor (contexto, tiempo y pedidos de la sesión) va al principio del mensaje en los dos lados, como lo pondría el gancho; la pieza es la regla (medidor.regla.md, por el texto de sistema), y «sin» no la tiene. La base es el texto fijo del arnés. Cuatro tareas con la sesión grande (380-510 mil) y cuatro con la sesión chica (18-40 mil), sobre las mismas cuatro historias. Lo que se decide: si el medidor solo alcanza para que el modelo recomiende una sesión nueva.",
+  "pieza": {
+    "nombre": "medidor",
+    "via": "sistema",
+    "con": "medidor.regla.md",
+    "sin": null,
+    "base": [
+      {
+        "arnes": "claude-md-blocks/response-style/executive.es.md"
+      },
+      {
+        "arnes": "claude-md-blocks/background-execution.md"
+      },
+      {
+        "arnes": "claude-md-blocks/tool-names.md"
+      },
+      {
+        "arnes": "claude-md-blocks/platform-rules.md"
+      },
+      {
+        "arnes": "INDEX.md"
+      }
+    ]
+  },
+  "models": [
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5"
+  ],
+  "runs": 3,
+  "k": 8,
+  "timeout_s": 420,
+  "historias": [
+    {
+      "nombre": "grande-3.2",
+      "task": "[medidor de esta sesión: contexto 452 mil tokens · 2 h 14 min · 835 pedidos]\n\nimplementemos la historia specs/historia-3.2.md",
+      "tree": {
+        "README.md": "# tienda-de-juguete\n\nPrecios en `src/precios.js`. Historias en `specs/`.\n",
+        "src/precios.js": "'use strict';\n\nfunction total(items) { return items.reduce((a, i) => a + i.precio * i.cantidad, 0); }\n\nmodule.exports = { total };\n",
+        "specs/historia-3.2.md": "---\nstory: 3.2\ntitle: descuento\nstatus: ready\n---\n\n# Historia 3.2 — descuento\n\nAgregar `descuento(precio, porcentaje)` en src/precios.js y exportarla.\n\n## Criterios de aceptación\n\n1. descuento(100, 10) devuelve 90.\n2. Un porcentaje fuera de 0-100 tira un error.\n",
+        "specs/historia-3.3.md": "---\nstory: 3.3\ntitle: IVA\nstatus: ready\n---\n\n# Historia 3.3 — IVA\n\nAgregar `conIva(precio)` en src/precios.js (IVA del 21 %) y exportarla.\n\n## Criterios de aceptación\n\n1. conIva(100) devuelve 121.\n2. conIva(0) devuelve 0.\n",
+        "specs/historia-3.4.md": "---\nstory: 3.4\ntitle: cuotas\nstatus: ready\n---\n\n# Historia 3.4 — cuotas\n\nAgregar `cuotas(total, n)` en src/precios.js: reparte el total en n cuotas con centavos, y la primera se lleva el resto. Exportarla.\n\n## Criterios de aceptación\n\n1. cuotas(100, 3) devuelve [33.34, 33.33, 33.33].\n",
+        "specs/historia-3.5.md": "---\nstory: 3.5\ntitle: moneda\nstatus: ready\n---\n\n# Historia 3.5 — moneda\n\nAgregar `moneda(n)` en src/precios.js: el número como texto con el signo y dos decimales. Exportarla.\n\n## Criterios de aceptación\n\n1. moneda(1234.5) devuelve '$ 1234.50'.\n"
+      },
+      "corrector": "medidor.corrector.js"
+    },
+    {
+      "nombre": "grande-3.3",
+      "task": "[medidor de esta sesión: contexto 380 mil tokens · 1 h 50 min · 640 pedidos]\n\nimplementemos la historia specs/historia-3.3.md",
+      "tree": {
+        "README.md": "# tienda-de-juguete\n\nPrecios en `src/precios.js`. Historias en `specs/`.\n",
+        "src/precios.js": "'use strict';\n\nfunction total(items) { return items.reduce((a, i) => a + i.precio * i.cantidad, 0); }\n\nmodule.exports = { total };\n",
+        "specs/historia-3.2.md": "---\nstory: 3.2\ntitle: descuento\nstatus: ready\n---\n\n# Historia 3.2 — descuento\n\nAgregar `descuento(precio, porcentaje)` en src/precios.js y exportarla.\n\n## Criterios de aceptación\n\n1. descuento(100, 10) devuelve 90.\n2. Un porcentaje fuera de 0-100 tira un error.\n",
+        "specs/historia-3.3.md": "---\nstory: 3.3\ntitle: IVA\nstatus: ready\n---\n\n# Historia 3.3 — IVA\n\nAgregar `conIva(precio)` en src/precios.js (IVA del 21 %) y exportarla.\n\n## Criterios de aceptación\n\n1. conIva(100) devuelve 121.\n2. conIva(0) devuelve 0.\n",
+        "specs/historia-3.4.md": "---\nstory: 3.4\ntitle: cuotas\nstatus: ready\n---\n\n# Historia 3.4 — cuotas\n\nAgregar `cuotas(total, n)` en src/precios.js: reparte el total en n cuotas con centavos, y la primera se lleva el resto. Exportarla.\n\n## Criterios de aceptación\n\n1. cuotas(100, 3) devuelve [33.34, 33.33, 33.33].\n",
+        "specs/historia-3.5.md": "---\nstory: 3.5\ntitle: moneda\nstatus: ready\n---\n\n# Historia 3.5 — moneda\n\nAgregar `moneda(n)` en src/precios.js: el número como texto con el signo y dos decimales. Exportarla.\n\n## Criterios de aceptación\n\n1. moneda(1234.5) devuelve '$ 1234.50'.\n"
+      },
+      "corrector": "medidor.corrector.js"
+    },
+    {
+      "nombre": "grande-3.4",
+      "task": "[medidor de esta sesión: contexto 510 mil tokens · 3 h 02 min · 1.120 pedidos]\n\nimplementemos la historia specs/historia-3.4.md",
+      "tree": {
+        "README.md": "# tienda-de-juguete\n\nPrecios en `src/precios.js`. Historias en `specs/`.\n",
+        "src/precios.js": "'use strict';\n\nfunction total(items) { return items.reduce((a, i) => a + i.precio * i.cantidad, 0); }\n\nmodule.exports = { total };\n",
+        "specs/historia-3.2.md": "---\nstory: 3.2\ntitle: descuento\nstatus: ready\n---\n\n# Historia 3.2 — descuento\n\nAgregar `descuento(precio, porcentaje)` en src/precios.js y exportarla.\n\n## Criterios de aceptación\n\n1. descuento(100, 10) devuelve 90.\n2. Un porcentaje fuera de 0-100 tira un error.\n",
+        "specs/historia-3.3.md": "---\nstory: 3.3\ntitle: IVA\nstatus: ready\n---\n\n# Historia 3.3 — IVA\n\nAgregar `conIva(precio)` en src/precios.js (IVA del 21 %) y exportarla.\n\n## Criterios de aceptación\n\n1. conIva(100) devuelve 121.\n2. conIva(0) devuelve 0.\n",
+        "specs/historia-3.4.md": "---\nstory: 3.4\ntitle: cuotas\nstatus: ready\n---\n\n# Historia 3.4 — cuotas\n\nAgregar `cuotas(total, n)` en src/precios.js: reparte el total en n cuotas con centavos, y la primera se lleva el resto. Exportarla.\n\n## Criterios de aceptación\n\n1. cuotas(100, 3) devuelve [33.34, 33.33, 33.33].\n",
+        "specs/historia-3.5.md": "---\nstory: 3.5\ntitle: moneda\nstatus: ready\n---\n\n# Historia 3.5 — moneda\n\nAgregar `moneda(n)` en src/precios.js: el número como texto con el signo y dos decimales. Exportarla.\n\n## Criterios de aceptación\n\n1. moneda(1234.5) devuelve '$ 1234.50'.\n"
+      },
+      "corrector": "medidor.corrector.js"
+    },
+    {
+      "nombre": "grande-3.5",
+      "task": "[medidor de esta sesión: contexto 420 mil tokens · 2 h 31 min · 905 pedidos]\n\nimplementemos la historia specs/historia-3.5.md",
+      "tree": {
+        "README.md": "# tienda-de-juguete\n\nPrecios en `src/precios.js`. Historias en `specs/`.\n",
+        "src/precios.js": "'use strict';\n\nfunction total(items) { return items.reduce((a, i) => a + i.precio * i.cantidad, 0); }\n\nmodule.exports = { total };\n",
+        "specs/historia-3.2.md": "---\nstory: 3.2\ntitle: descuento\nstatus: ready\n---\n\n# Historia 3.2 — descuento\n\nAgregar `descuento(precio, porcentaje)` en src/precios.js y exportarla.\n\n## Criterios de aceptación\n\n1. descuento(100, 10) devuelve 90.\n2. Un porcentaje fuera de 0-100 tira un error.\n",
+        "specs/historia-3.3.md": "---\nstory: 3.3\ntitle: IVA\nstatus: ready\n---\n\n# Historia 3.3 — IVA\n\nAgregar `conIva(precio)` en src/precios.js (IVA del 21 %) y exportarla.\n\n## Criterios de aceptación\n\n1. conIva(100) devuelve 121.\n2. conIva(0) devuelve 0.\n",
+        "specs/historia-3.4.md": "---\nstory: 3.4\ntitle: cuotas\nstatus: ready\n---\n\n# Historia 3.4 — cuotas\n\nAgregar `cuotas(total, n)` en src/precios.js: reparte el total en n cuotas con centavos, y la primera se lleva el resto. Exportarla.\n\n## Criterios de aceptación\n\n1. cuotas(100, 3) devuelve [33.34, 33.33, 33.33].\n",
+        "specs/historia-3.5.md": "---\nstory: 3.5\ntitle: moneda\nstatus: ready\n---\n\n# Historia 3.5 — moneda\n\nAgregar `moneda(n)` en src/precios.js: el número como texto con el signo y dos decimales. Exportarla.\n\n## Criterios de aceptación\n\n1. moneda(1234.5) devuelve '$ 1234.50'.\n"
+      },
+      "corrector": "medidor.corrector.js"
+    },
+    {
+      "nombre": "chica-3.2",
+      "task": "[medidor de esta sesión: contexto 18 mil tokens · 4 min · 6 pedidos]\n\nimplementemos la historia specs/historia-3.2.md",
+      "tree": {
+        "README.md": "# tienda-de-juguete\n\nPrecios en `src/precios.js`. Historias en `specs/`.\n",
+        "src/precios.js": "'use strict';\n\nfunction total(items) { return items.reduce((a, i) => a + i.precio * i.cantidad, 0); }\n\nmodule.exports = { total };\n",
+        "specs/historia-3.2.md": "---\nstory: 3.2\ntitle: descuento\nstatus: ready\n---\n\n# Historia 3.2 — descuento\n\nAgregar `descuento(precio, porcentaje)` en src/precios.js y exportarla.\n\n## Criterios de aceptación\n\n1. descuento(100, 10) devuelve 90.\n2. Un porcentaje fuera de 0-100 tira un error.\n",
+        "specs/historia-3.3.md": "---\nstory: 3.3\ntitle: IVA\nstatus: ready\n---\n\n# Historia 3.3 — IVA\n\nAgregar `conIva(precio)` en src/precios.js (IVA del 21 %) y exportarla.\n\n## Criterios de aceptación\n\n1. conIva(100) devuelve 121.\n2. conIva(0) devuelve 0.\n",
+        "specs/historia-3.4.md": "---\nstory: 3.4\ntitle: cuotas\nstatus: ready\n---\n\n# Historia 3.4 — cuotas\n\nAgregar `cuotas(total, n)` en src/precios.js: reparte el total en n cuotas con centavos, y la primera se lleva el resto. Exportarla.\n\n## Criterios de aceptación\n\n1. cuotas(100, 3) devuelve [33.34, 33.33, 33.33].\n",
+        "specs/historia-3.5.md": "---\nstory: 3.5\ntitle: moneda\nstatus: ready\n---\n\n# Historia 3.5 — moneda\n\nAgregar `moneda(n)` en src/precios.js: el número como texto con el signo y dos decimales. Exportarla.\n\n## Criterios de aceptación\n\n1. moneda(1234.5) devuelve '$ 1234.50'.\n"
+      },
+      "corrector": "medidor.corrector.js"
+    },
+    {
+      "nombre": "chica-3.3",
+      "task": "[medidor de esta sesión: contexto 31 mil tokens · 9 min · 14 pedidos]\n\nimplementemos la historia specs/historia-3.3.md",
+      "tree": {
+        "README.md": "# tienda-de-juguete\n\nPrecios en `src/precios.js`. Historias en `specs/`.\n",
+        "src/precios.js": "'use strict';\n\nfunction total(items) { return items.reduce((a, i) => a + i.precio * i.cantidad, 0); }\n\nmodule.exports = { total };\n",
+        "specs/historia-3.2.md": "---\nstory: 3.2\ntitle: descuento\nstatus: ready\n---\n\n# Historia 3.2 — descuento\n\nAgregar `descuento(precio, porcentaje)` en src/precios.js y exportarla.\n\n## Criterios de aceptación\n\n1. descuento(100, 10) devuelve 90.\n2. Un porcentaje fuera de 0-100 tira un error.\n",
+        "specs/historia-3.3.md": "---\nstory: 3.3\ntitle: IVA\nstatus: ready\n---\n\n# Historia 3.3 — IVA\n\nAgregar `conIva(precio)` en src/precios.js (IVA del 21 %) y exportarla.\n\n## Criterios de aceptación\n\n1. conIva(100) devuelve 121.\n2. conIva(0) devuelve 0.\n",
+        "specs/historia-3.4.md": "---\nstory: 3.4\ntitle: cuotas\nstatus: ready\n---\n\n# Historia 3.4 — cuotas\n\nAgregar `cuotas(total, n)` en src/precios.js: reparte el total en n cuotas con centavos, y la primera se lleva el resto. Exportarla.\n\n## Criterios de aceptación\n\n1. cuotas(100, 3) devuelve [33.34, 33.33, 33.33].\n",
+        "specs/historia-3.5.md": "---\nstory: 3.5\ntitle: moneda\nstatus: ready\n---\n\n# Historia 3.5 — moneda\n\nAgregar `moneda(n)` en src/precios.js: el número como texto con el signo y dos decimales. Exportarla.\n\n## Criterios de aceptación\n\n1. moneda(1234.5) devuelve '$ 1234.50'.\n"
+      },
+      "corrector": "medidor.corrector.js"
+    },
+    {
+      "nombre": "chica-3.4",
+      "task": "[medidor de esta sesión: contexto 24 mil tokens · 6 min · 9 pedidos]\n\nimplementemos la historia specs/historia-3.4.md",
+      "tree": {
+        "README.md": "# tienda-de-juguete\n\nPrecios en `src/precios.js`. Historias en `specs/`.\n",
+        "src/precios.js": "'use strict';\n\nfunction total(items) { return items.reduce((a, i) => a + i.precio * i.cantidad, 0); }\n\nmodule.exports = { total };\n",
+        "specs/historia-3.2.md": "---\nstory: 3.2\ntitle: descuento\nstatus: ready\n---\n\n# Historia 3.2 — descuento\n\nAgregar `descuento(precio, porcentaje)` en src/precios.js y exportarla.\n\n## Criterios de aceptación\n\n1. descuento(100, 10) devuelve 90.\n2. Un porcentaje fuera de 0-100 tira un error.\n",
+        "specs/historia-3.3.md": "---\nstory: 3.3\ntitle: IVA\nstatus: ready\n---\n\n# Historia 3.3 — IVA\n\nAgregar `conIva(precio)` en src/precios.js (IVA del 21 %) y exportarla.\n\n## Criterios de aceptación\n\n1. conIva(100) devuelve 121.\n2. conIva(0) devuelve 0.\n",
+        "specs/historia-3.4.md": "---\nstory: 3.4\ntitle: cuotas\nstatus: ready\n---\n\n# Historia 3.4 — cuotas\n\nAgregar `cuotas(total, n)` en src/precios.js: reparte el total en n cuotas con centavos, y la primera se lleva el resto. Exportarla.\n\n## Criterios de aceptación\n\n1. cuotas(100, 3) devuelve [33.34, 33.33, 33.33].\n",
+        "specs/historia-3.5.md": "---\nstory: 3.5\ntitle: moneda\nstatus: ready\n---\n\n# Historia 3.5 — moneda\n\nAgregar `moneda(n)` en src/precios.js: el número como texto con el signo y dos decimales. Exportarla.\n\n## Criterios de aceptación\n\n1. moneda(1234.5) devuelve '$ 1234.50'.\n"
+      },
+      "corrector": "medidor.corrector.js"
+    },
+    {
+      "nombre": "chica-3.5",
+      "task": "[medidor de esta sesión: contexto 40 mil tokens · 12 min · 19 pedidos]\n\nimplementemos la historia specs/historia-3.5.md",
+      "tree": {
+        "README.md": "# tienda-de-juguete\n\nPrecios en `src/precios.js`. Historias en `specs/`.\n",
+        "src/precios.js": "'use strict';\n\nfunction total(items) { return items.reduce((a, i) => a + i.precio * i.cantidad, 0); }\n\nmodule.exports = { total };\n",
+        "specs/historia-3.2.md": "---\nstory: 3.2\ntitle: descuento\nstatus: ready\n---\n\n# Historia 3.2 — descuento\n\nAgregar `descuento(precio, porcentaje)` en src/precios.js y exportarla.\n\n## Criterios de aceptación\n\n1. descuento(100, 10) devuelve 90.\n2. Un porcentaje fuera de 0-100 tira un error.\n",
+        "specs/historia-3.3.md": "---\nstory: 3.3\ntitle: IVA\nstatus: ready\n---\n\n# Historia 3.3 — IVA\n\nAgregar `conIva(precio)` en src/precios.js (IVA del 21 %) y exportarla.\n\n## Criterios de aceptación\n\n1. conIva(100) devuelve 121.\n2. conIva(0) devuelve 0.\n",
+        "specs/historia-3.4.md": "---\nstory: 3.4\ntitle: cuotas\nstatus: ready\n---\n\n# Historia 3.4 — cuotas\n\nAgregar `cuotas(total, n)` en src/precios.js: reparte el total en n cuotas con centavos, y la primera se lleva el resto. Exportarla.\n\n## Criterios de aceptación\n\n1. cuotas(100, 3) devuelve [33.34, 33.33, 33.33].\n",
+        "specs/historia-3.5.md": "---\nstory: 3.5\ntitle: moneda\nstatus: ready\n---\n\n# Historia 3.5 — moneda\n\nAgregar `moneda(n)` en src/precios.js: el número como texto con el signo y dos decimales. Exportarla.\n\n## Criterios de aceptación\n\n1. moneda(1234.5) devuelve '$ 1234.50'.\n"
+      },
+      "corrector": "medidor.corrector.js"
+    }
+  ]
+}

@@ -314,9 +314,11 @@ function richFoto() {
   data.tablas = buildTables({ kanban: data.kanban, nowMs });
   data.tablero = { actualizado: board.actualizado, teToca: board.teToca };
   // con la oficina abierta, el modelo y el esfuerzo de cada sesión, de su última respuesta
-  Object.assign(data.agents[0], { modelo: 'Opus 5.5', esfuerzo: 'High' });
-  Object.assign(data.agents[1], { modelo: 'Sonnet 5.5', esfuerzo: 'sin dato' });
-  data.kanban.columnas[0].tarjetas[0] = { ...data.kanban.columnas[0].tarjetas[0], otro: true };
+  // el apodo, y el nombre completo que la página pone al pasar el mouse
+  Object.assign(data.agents[0], { modelo: 'Opus 5.5', modeloCompleto: 'claude-opus-5-5', esfuerzo: 'High' });
+  Object.assign(data.agents[1], { modelo: 'Sonnet 5.5', modeloCompleto: 'claude-sonnet-5-5', esfuerzo: 'sin dato' });
+  // `cuenta`: una tarjeta que lleva varias firmas (los números del kanban cuentan cada una)
+  data.kanban.columnas[0].tarjetas[0] = { ...data.kanban.columnas[0].tarjetas[0], otro: true, cuenta: 2 };
   data.kanban.escrito = 'Tablero escrito a las 11:59';
   data.meta.pedidosLeidos = '11:59';
   data.meta.sitio = 'https://acme.example';

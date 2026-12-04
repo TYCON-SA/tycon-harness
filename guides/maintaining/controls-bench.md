@@ -281,8 +281,10 @@ Tres piezas lo cierran:
 1. **`TYCON_REPOS_ROOT`** (hasta el 2026-09-05 `TYCON_SIBLINGS_ROOT`; hoy es UNA variable para todo el arnés, ver `scripts/lib/repos-root.js`) — la raíz de descubrimiento sale de esa variable si está definida. El
    banco la apunta a un corral de dos hermanos mínimos con el patrón canónico, **anidados a 4
    niveles** (el discovery full-depth sigue ejercitado) y con **las firmas copiadas del contrato
-   real**, nunca inventadas: un corral inventado no mide al revisor, lo engaña. En producción la
-   variable no existe y el comportamiento es el de siempre.
+   real**, nunca inventadas: un corral inventado no mide al revisor, lo engaña. Qué hermanos hay y qué va
+   adentro de cada uno lo trae el paquete del revisor (`siblings` en su `pack.json` y sus archivos en
+   `templates/bench-siblings.json`): el núcleo sólo los copia. En producción la variable no existe y el
+   comportamiento es el de siempre.
 2. **Límite duro, no sugerencia** — con la variable definida, ningún repo fuera de esa raíz se
    consulta, *incluido el repo de referencia nombrado en la propia prosa del advisor*. Sin este
    límite el revisor se escapa por la puerta del nombre propio.

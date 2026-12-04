@@ -197,7 +197,10 @@ test('T8 4.13-Tab_ListsPendingWithNumbersAndSuggestion @story-4.13 @ac-9 @ac-10 
     assert.strictEqual(h4.quien, 'lead');
     assert.strictEqual(h4.texto, 'Regla aprobada que está en el perfil');
     assert.strictEqual(m.historial.find((x) => x.huella === H5).motivo, 'No aplica a este equipo');
+    // 🔴 Falla con: cada decisión titulada con el comando cortado («node <ruta>»), iguales entre sí: el título es la regla
+    assert.strictEqual(h4.titulo, 't4');
     const s = seccion((await pagina()).texto);
+    assert.match(s, /<li data-huella="a000000005"><b>t5<\/b>/, 'la rechazada se titula con su regla');
     for (const x of ['patron a000000002', 'patron a000000001', 'patron a000000003', 'cuando se toca el login', 'No aplica a este equipo']) assert.ok(s.includes(x), `la página trae «${x}»`);
     assert.ok(s.indexOf('patron a000000002') < s.indexOf('patron a000000001') && s.indexOf('patron a000000001') < s.indexOf('patron a000000003'), 'en orden');
     assert.match(s, /<details class="a-historial[^"]*"(?![^>]*\sopen)/, 'el historial cerrado de entrada');
@@ -205,6 +208,18 @@ test('T8 4.13-Tab_ListsPendingWithNumbersAndSuggestion @story-4.13 @ac-9 @ac-10 
     // nadie aparece como autor de lo repetido: ni carpetas de máquina, ni sesiones, ni correos
     assert.doesNotMatch(s, /@acme\.example|session_id|mac-[a-z]+-[0-9a-f]{8}/);
   });
+  // 🔴 Falla con: «Rechazada: ..» con un motivo sin letras, y la fecha en inglés como «16/11»
+  const SIN_MOTIVO = prop(H7, { estado: 'rechazada', decision: { por: LEAD, el: '2026-11-15', motivo: '..' } });
+  await conSitio({ ops: { [`inbox/instincts/propuestas/${H7}.json`]: json(SIN_MOTIVO) } }, async ({ modelo, pagina, seccion }) => {
+    const m = cuerpo(await modelo());
+    const h7 = m.historial.find((x) => x.huella === H7);
+    assert.strictEqual(h7.motivo, null);
+    assert.strictEqual(h7.titulo, `Bash: patron ${H7}`, 'sin regla redactada, la herramienta y su patrón');
+    const s = seccion((await pagina()).texto);
+    assert.doesNotMatch(s, /Rechazada: \.\./);
+  });
+  assert.strictEqual(LEARN().dia('2026-12-03', 'en'), 'Dec 3');
+  assert.strictEqual(LEARN().dia('2026-12-03', 'es'), '03/12');
   // lo que se muestra de un archivo pasa por el saneado aunque la noche no lo haya hecho
   const CASA = prop(H7, { patron: `node ${os.homedir()}/proyectos/x.js`, redaccion: REGLA('cuando token=abcdef123456', 'hacer y') });
   await conSitio({ ops: { [`inbox/instincts/propuestas/${H7}.json`]: json(CASA) } }, async ({ pagina, seccion }) => {

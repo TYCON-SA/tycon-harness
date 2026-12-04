@@ -1,8 +1,8 @@
-# safety-guard — the TYCON harness's handbrake
+# safety-guard — the harness's handbrake
 
 In Spanish: [safety-guard.md](safety-guard.md).
 
-A `PreToolUse` hook with matcher `Bash|PowerShell` (the PowerShell tool is how Claude Code runs commands on Windows; with `Bash` alone the brake did not fire there, 2026-10-04) that **blocks irreversible destructive commands** before they run. **On by default** — opt out with `TYCON_SAFETY_GUARD=0`. Inspired by [ECC safety-guard](https://github.com/affaan-m/ECC/blob/main/skills/safety-guard/SKILL.md) but adapted to the TYCON stack (.NET, SQL Server, monorepos, multi-tenant, Bizuit host).
+A `PreToolUse` hook with matcher `Bash|PowerShell` (the PowerShell tool is how Claude Code runs commands on Windows; with `Bash` alone the brake did not fire there, 2026-10-04) that **blocks irreversible destructive commands** before they run. **On by default** — opt out with `TYCON_SAFETY_GUARD=0`. Inspired by [ECC safety-guard](https://github.com/affaan-m/ECC/blob/main/skills/safety-guard/SKILL.md) but adapted to repos with .NET, SQL Server, monorepos and multi-tenant.
 
 **Why:**
 - Without a cross-repo destructive gate, nothing stops an irreversible command before it runs.
@@ -17,7 +17,7 @@ A `PreToolUse` hook with matcher `Bash|PowerShell` (the PowerShell tool is how C
 
 ## Turning it on
 
-**It is on by default.** If your harness is up to date and your `~/.claude/settings.json` has the `SessionStart` hook that runs `install-tycon-hooks.sh` (TYCON standard), the brake installs itself in the next session.
+**It is on by default.** If your harness is up to date and your `~/.claude/settings.json` has the `SessionStart` hook that runs `install-tycon-hooks.sh` (the harness installation leaves it), the brake installs itself in the next session.
 
 To force it now (without waiting for the next `SessionStart`):
 
@@ -105,7 +105,7 @@ Each rule has a stable rule ID (quoted in the block message).
 
 - `git reset --hard` — common for discarding uncommitted local changes.
 - `git checkout -- file` / `git restore file` — selective, recovery is possible.
-- `kubectl delete` / `docker system prune` — TYCON is not heavy on infra; add it if an incident comes up.
+- `kubectl delete` / `docker system prune` — not stopped today; added if an incident comes up.
 - `rm -rf <path>` with an explicit path (e.g. `rm -rf bin obj node_modules`) — legitimate use.
 - `git push --force-with-lease` to branches that are NOT `main`/`master`/`dev`/`release/*` — rebasing your own feature branch is valid.
 - Reading `.env` through `grep`/`awk`/`sed` — the block is only on `cat`/`less`/`more`/`head`/`tail` (the typical "let's see what's in here" modes). Automated workflows that extract a specific key with `grep` keep working.
@@ -370,12 +370,12 @@ deleting the marker. The pipeline's hooks stop that, with any tool:
   session or another one, stops with «BORRADO DEL ESTADO DEL PIPELINE» ("deletion of the pipeline state"). Instead:
   `marker.js clear` or `marker.js
   clear-session <sesión>`. It has no signature to skip it. The other files in the
-  state folder work as always. **Brake accepted out of doubt:** `gh pr close 7 --delete-branch; gh pr view 7 --json state`
-  stops with «BORRADO DEL ESTADO DEL PIPELINE» when the state folder is called `state` (`~/.tycon/state`).
-  `--delete-branch` deletes a git branch, but that word is the only thing that makes the brake look at the command for
-  ways of deleting the list does not know (`zip -m`, `rsync
-  --remove-source-files`, `tar --remove-files`), and removing
-  it lets them delete the marker. The way out: closing the pull request and reading its state in two commands. These do
+  state folder work as always. When the state folder is called `state` (`~/.tycon/state`), a text names it only with
+  its parent folder (`.tycon/state`): `gh pr close 7 --delete-branch; gh pr view 7 --json state`, `git grep -e
+  "preserve.*state"` or a lab's `state` folder do not name it (they stopped until 4/12; T-411). `--delete-branch` still
+  makes the brake look at the command for ways of deleting the list does not know (`zip -m`, `rsync
+  --remove-source-files`, `tar --remove-files`): with the state path, they stop. Replacing a text in python
+  (`s.replace(old, new)`) does not open the reading either; `os.replace(…)`, which moves, does. These do
   not open that reading: the short Windows aliases (`del`, `erase`, `rd`, `ren`, `mi`, `ri`) outside where a command
   starts («la deuda del cliente» in a text), a `find -exec` with a program that only reads (`wc`, `cat`, `grep`,
   `ls`…), and a `git checkout`, `restore` or `rm`, which state their paths: if it is the only thing that deletes, it
@@ -442,6 +442,16 @@ command: it looks at what ended up written.
   `adapters/codex/hooks.json`): there the before-command brake remains. For all of that, the commit's net remains.
 - **How it is turned off.** With the same switch as the before-command brake: `TYCON_STORY_GATE=off`. That switch also
   turns off the before-command brake and the edit gate: there is no switch that turns off only this piece.
+
+**Known limit: a script written and run in the same command.** The before-command brake reads the shell scripts the
+command runs. For stories it also looks at one written with a heredoc in that same command. For control-change records
+it looks only at the ones already on disk. So `cat > /outside/g.sh <<'EOF' … EOF` followed by `bash /outside/g.sh`,
+with a script that writes a record, gets past the before-command brake. Inside the repo it does not get that far:
+writing the `.sh` there is already stopped as code. This layer sees it: the record is in its snapshot. It stays noted
+and is not fixed, because the brake is against mistakes, not against someone who tries to get around it. Measured over
+30 days: 332 commands write and run a script like that; none touched a record. If a real case shows up, the fix is to
+read those scripts for records too, as for stories. A script written by an interpreter (`node -e` that builds a `.sh`)
+or one built in pieces (`echo … >> g.sh` several times) is not read either.
 
 ### The lost run
 
@@ -516,7 +526,7 @@ authorship record before merging.
 Each block is logged in `~/.claude/safety-guard.log`:
 
 ```
-[2026-05-23 13:36:42] BLOCK rule=FS-C2 cwd=/Users/<usuario>/SourceCode/Ceibo
+[2026-05-23 13:36:42] BLOCK rule=FS-C2 cwd=/Users/<usuario>/SourceCode/<repo>
   cmd: rm -rf /
   reason: rm -rf sobre raíz '/'. Irreversible y catastrófico.
 ```
