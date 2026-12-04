@@ -506,7 +506,9 @@ async function main(argv) {
       process.stderr.write('topics.js: el tablero no se pudo leer (no es un objeto)\n');
       return 2;
     }
-    const { collect } = require(path.join(__dirname, '..', 'office.js'));
+    // sólo la línea de comandos carga la oficina entera; el sitio usa las funciones de arriba y su imagen no la trae, por
+    // eso va desde la raíz del arnés, como las otras cargas de `main`
+    const { collect } = require(path.join(ROOT, 'scripts', 'tools', 'office.js'));
     // sin tocar nada: ni los archivos de la oficina ni la red; la carga de la máquina, que se descarta, tampoco se mide
     const data = await collect({ noTranscripts: true, readOnly: true, machine: false, queryPrs: async (list) => list.map(() => ({})) });
     const rows = unmatchedRows(raw.tablas, data.kanban);
