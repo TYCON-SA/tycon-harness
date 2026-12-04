@@ -134,6 +134,7 @@ In [pieces/pipeline.en.md](pieces/pipeline.en.md):
 - [skills/tycon-pipeline/scripts/lib/models.js — the model for each pipeline job](pieces/pipeline.en.md#skillstycon-pipelinescriptslibmodelsjs--the-model-for-each-pipeline-job)
 - [scripts/lib/models-env.js — Claude Code variables on another provider](pieces/pipeline.en.md#scriptslibmodels-envjs--claude-code-variables-on-another-provider)
 - [scripts/lib/nightly-model.js — the model of the nightly process](pieces/pipeline.en.md#scriptslibnightly-modeljs--the-model-of-the-nightly-process)
+- [scripts/lib/nightly-call.js — the call to the nightly model](pieces/pipeline.en.md#scriptslibnightly-calljs--the-call-to-the-nightly-model)
 - [skills/tycon-pipeline/scripts/lib/run-size.js — the size of the run](pieces/pipeline.en.md#skillstycon-pipelinescriptslibrun-sizejs--the-size-of-the-run)
 - [skills/tycon-pipeline/scripts/lib/suite-times.js — times and concurrent suites](pieces/pipeline.en.md#skillstycon-pipelinescriptslibsuite-timesjs--times-and-concurrent-suites)
 - [skills/tycon-pipeline/scripts/lib/story-review-record.js — the story review before coding](pieces/pipeline.en.md#skillstycon-pipelinescriptslibstory-review-recordjs--the-story-review-before-coding)

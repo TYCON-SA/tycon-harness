@@ -46,13 +46,25 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/lib/nightly-model.js — el modelo del proceso de la noche
 
-**Qué es:** Dice con qué proveedor y qué modelo corre un proceso de la noche (`team-repos.json → models.nightly`, traducido con la tabla de su proveedor, con el tope y la lista de permitidos) y qué llave necesita. Sin configuración, sin modelo, fuera de la lista o sin llave devuelve un estado y no corre.
+**Qué es:** Dice con qué forma, proveedor y modelo corre la noche (`team-repos.json → models.nightly`, con el tope y los permitidos; la forma vieja se sigue leyendo) y qué llave necesita (una sola, `NIGHTLY_MODEL_KEY`; ninguna con local). Trae la tabla de combinaciones que usan el lector, el sitio y la llamada. Si falta algo, devuelve un estado y no corre.
 
 **Por qué existe:** Un proceso de la noche no es la máquina de un dev: no tiene proveedor ni sesión, así que «el modelo del dev» no vale. El modelo se cambia desde el sitio, no con un pedido de código.
 
-**Quién la usa:** El proceso de la noche que redacta los aprendizajes del equipo.
+**Quién la usa:** Los procesos de la noche (los aprendizajes y las propuestas de hallazgos) y los temas de la oficina.
 
 **Dónde se prueba:** `scripts/tests/nightly-model.test.js`
+
+**Guía:** [organization-site](../organization-site.md)
+
+## scripts/lib/nightly-call.js — la llamada al modelo de la noche
+
+**Qué es:** La única llamada al modelo de la noche: recibe la elección, la variable de la llave y el pedido, y devuelve el texto o un código de una lista cerrada (`http_429`, `tiempo`, `cortada`…). Anthropic con llave, OpenAI y Ollama van por HTTP; la suscripción, por la CLI `claude`. Nunca tira y la llave no sale.
+
+**Por qué existe:** Antes cada proceso tenía su llamada, con fallos y cortes distintos para lo mismo. Una sola hace que una combinación nueva sirva a toda la noche a la vez.
+
+**Quién la usa:** `scripts/instincts/instinct-model.js` (aprendizajes y temas de la oficina) y `scripts/nightly/findings/propose.js` (propuestas de hallazgos).
+
+**Dónde se prueba:** `scripts/tests/nightly-call.test.js`
 
 **Guía:** [organization-site](../organization-site.md)
 
