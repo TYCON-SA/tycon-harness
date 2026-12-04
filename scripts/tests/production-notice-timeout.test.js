@@ -23,7 +23,27 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..');
 const HOOK = path.join(ROOT, 'scripts', 'hooks', 'production-notice.js');
 const SIN_FIFO = process.platform === 'win32';
-const ROTA = "{ raiz: null, fuente: 'sin-raiz', catalogos: [], hosts: {}, errores: [{ motivo: 'configuración del arnés ROTA (de juguete)' }] }";
+// El índice de servidores del arnés de juguete: un módulo fijo que lee qué hacer de `toy-case.json`, a su lado. Lo que
+// cambia de caso en caso son datos, nunca código armado con texto.
+const INDICE_DE_JUGUETE = [
+  "'use strict';",
+  "const fs = require('fs');",
+  "const path = require('path');",
+  "const conf = JSON.parse(fs.readFileSync(path.join(__dirname, 'toy-case.json'), 'utf8'));",
+  "const ROTA = { raiz: null, fuente: 'sin-raiz', catalogos: [], hosts: {}, errores: [{ motivo: 'configuración del arnés ROTA (de juguete)' }] };",
+  'function construir() {',
+  "  // lanza un proceso que no termina y espera por él, como un `git` trabado",
+  "  if (conf.mode === 'grandchild') require('child_process').spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', conf.marker], { windowsHide: true });",
+  "  if (conf.mode === 'signal') process.kill(process.pid, 'SIGKILL');",
+  "  if (conf.mode === 'record') {",
+  "    fs.appendFileSync(conf.log, process.argv.includes('--no-timeout') ? 'aparte\\n' : 'en-linea\\n');",
+  "    return { raiz: null, fuente: 'sin-raiz', catalogos: [], hosts: {}, errores: [] };",
+  '  }',
+  '  return ROTA;',
+  '}',
+  'module.exports = { construir, guardar: (i) => i };',
+  '',
+].join('\n');
 
 /** Una casa de prueba y una raíz de repos con un repo cuyo catálogo es `catalogo` ('fifo', un texto, o null). */
 function armar(catalogo) {
@@ -41,17 +61,18 @@ function armar(catalogo) {
 }
 
 /**
- * El arnés de juguete del caso: la copia del aviso y un índice de servidores cuyo `construir` es `cuerpo` (código).
- * `fifoEn`: rutas del arnés de juguete que son una tubería con nombre. → la ruta de la copia del aviso.
+ * El arnés de juguete del caso: la copia del aviso y el índice de juguete con lo que tiene que hacer (`conf`: `mode`
+ * 'broken', 'grandchild', 'signal' o 'record', y sus datos). `fifoEn`: rutas del arnés de juguete que son una tubería con nombre.
+ * → la ruta de la copia del aviso.
  */
-function juguete(lab, cuerpo, fifoEn = []) {
+function juguete(lab, conf, fifoEn = []) {
   const arnes = path.join(lab.base, 'arnes');
   fs.mkdirSync(path.join(arnes, 'scripts', 'hooks'), { recursive: true });
   fs.mkdirSync(path.join(arnes, 'scripts', 'production'), { recursive: true });
   const aviso = path.join(arnes, 'scripts', 'hooks', 'production-notice.js');
   fs.copyFileSync(HOOK, aviso);
-  fs.writeFileSync(path.join(arnes, 'scripts', 'production', 'production-index.js'),
-    `module.exports = { construir: () => { ${cuerpo} }, guardar: (i) => i };\n`);
+  fs.writeFileSync(path.join(arnes, 'scripts', 'production', 'production-index.js'), INDICE_DE_JUGUETE);
+  fs.writeFileSync(path.join(arnes, 'scripts', 'production', 'toy-case.json'), JSON.stringify(conf));
   for (const rel of fifoEn) {
     fs.mkdirSync(path.dirname(path.join(arnes, rel)), { recursive: true });
     spawnSync('mkfifo', [path.join(arnes, rel)], { windowsHide: true });
@@ -114,8 +135,8 @@ test('T1 CatalogoQueNoVuelve_ElAvisoCortaEnSuTope — sale 0 antes de su tope m�
 test('T2 AlCortar_NoQuedaNadaVivo — ni el chequeo ni lo que el chequeo lanzó', { skip: SIN_FIFO && 'sin ps' }, () => {
   const lab = armar(null);
   try {
-    const marca = path.join(lab.base, 'nieto');
-    const aviso = juguete(lab, `require('child_process').spawnSync(process.execPath, ['-e', 'setTimeout(() => {}, 60000)', ${JSON.stringify(marca)}]); return ${ROTA};`);
+    const marca = path.join(lab.base, 'grandchild');
+    const aviso = juguete(lab, { mode: 'grandchild', marker: marca });
     const r = correr(lab, { TYCON_PRODUCTION_NOTICE_TIMEOUT_MS: '1500' }, [], aviso);
     assert.strictEqual(r.status, 0, r.stderr);
     assert.match(r.stdout, /el chequeo no terminó en 1,5 s/);
@@ -128,7 +149,7 @@ test('T2 AlCortar_NoQuedaNadaVivo — ni el chequeo ni lo que el chequeo lanzó'
 test('T3 LoQueElAvisoCargaAntes_TambienQuedaBajoElTope — una biblioteca que no carga no cuelga el arranque', { skip: SIN_FIFO && 'sin tuberías con nombre' }, () => {
   const lab = armar(null);
   try {
-    const aviso = juguete(lab, `return ${ROTA};`, [path.join('scripts', 'lib', 'legacy-names.js')]);
+    const aviso = juguete(lab, { mode: 'broken' }, [path.join('scripts', 'lib', 'legacy-names.js')]);
     const r = correr(lab, { TYCON_PRODUCTION_NOTICE_TIMEOUT_MS: '1500' }, [], aviso);
     assert.notStrictEqual(r.signal, 'SIGTERM', `el aviso se quedó colgado hasta el tope de la prueba (${r.ms} ms)`);
     assert.strictEqual(r.status, 0, r.stderr);
@@ -141,7 +162,7 @@ test('T3 LoQueElAvisoCargaAntes_TambienQuedaBajoElTope — una biblioteca que no
 test('T4 ChequeoNormal_DiceLoMismoQueAntes — lo que imprime el chequeo llega al arranque, sin el aviso del tope', () => {
   const lab = armar(null);
   try {
-    const aviso = juguete(lab, `return ${ROTA};`);
+    const aviso = juguete(lab, { mode: 'broken' });
     const r = correr(lab, {}, [], aviso);
     assert.strictEqual(r.status, 0, r.stderr);
     assert.match(r.stdout, /configuración del arnés ROTA \(de juguete\)/, `el arranque no dijo lo del chequeo: ${r.stdout}`);
@@ -156,7 +177,7 @@ test('T4 ChequeoNormal_DiceLoMismoQueAntes — lo que imprime el chequeo llega a
 test('T5 ChequeoQueMuere_LoDice — un chequeo que termina por una señal no se confunde con «todo bien»', { skip: SIN_FIFO && 'sin señales' }, () => {
   const lab = armar(null);
   try {
-    const aviso = juguete(lab, "process.kill(process.pid, 'SIGKILL');");
+    const aviso = juguete(lab, { mode: 'signal' });
     const r = correr(lab, {}, [], aviso);
     assert.strictEqual(r.status, 0, r.stderr);
     assert.match(r.stdout, /freno de producción: el chequeo se cortó solo \(SIGKILL\)/);
@@ -169,7 +190,7 @@ test('T5 ChequeoQueMuere_LoDice — un chequeo que termina por una señal no se 
 test('T6 TopeEnorme_SeAcota — un número muy grande no corta el chequeo enseguida', () => {
   const lab = armar(null);
   try {
-    const aviso = juguete(lab, `return ${ROTA};`);
+    const aviso = juguete(lab, { mode: 'broken' });
     const r = correr(lab, { TYCON_PRODUCTION_NOTICE_TIMEOUT_MS: '9999999999' }, [], aviso);
     assert.strictEqual(r.status, 0, r.stderr);
     assert.match(r.stdout, /configuración del arnés ROTA \(de juguete\)/);
@@ -183,7 +204,7 @@ test('T7 TopeEnCero_ChequeoEnLinea — con TYCON_PRODUCTION_NOTICE_TIMEOUT_MS=0 
   const lab = armar(null);
   try {
     const anota = path.join(lab.base, 'donde.txt');
-    const aviso = juguete(lab, `require('fs').appendFileSync(${JSON.stringify(anota)}, process.argv.includes('--no-timeout') ? 'aparte\\n' : 'en-linea\\n'); return { raiz: null, fuente: 'sin-raiz', catalogos: [], hosts: {}, errores: [] };`);
+    const aviso = juguete(lab, { mode: 'record', log: anota });
     assert.strictEqual(correr(lab, { TYCON_PRODUCTION_NOTICE_TIMEOUT_MS: '0' }, [], aviso).status, 0);
     assert.strictEqual(correr(lab, {}, [], aviso).status, 0);
     assert.deepStrictEqual(fs.readFileSync(anota, 'utf8').trim().split('\n'), ['en-linea', 'aparte']);
