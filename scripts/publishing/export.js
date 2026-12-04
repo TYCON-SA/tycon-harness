@@ -72,7 +72,6 @@ function paquetesConNombresNuevos(lista) {
 }
 // Las categorías de `denylist.json` (más las que declare la lista): una categoría inventada en la tabla es un error.
 const CATEGORIAS = Object.freeze(['cliente', 'persona', 'host-interno', 'maquina', 'interno']);
-const MARCAS = Object.freeze(['tycon', 'bizuit']);
 // Un anónimo que se aplica fuera de `.md` va a parar a código, claves y variables: sin espacios ni puntuación rara
 // («Cliente A» rompería 3 `.js` y dos suites). Salvo que su forma tenga esos mismos signos, en el mismo orden:
 // `org: 'x'` → `org: 'y'` conserva la forma y no rompe nada; `Totora` → `Cliente A`
@@ -302,7 +301,9 @@ function real(p) {
   }
 }
 const dentroDe = (hijo, padre) => hijo === padre || hijo.startsWith(`${padre}${path.sep}`);
-const esMarca = (s) => MARCAS.includes(String(s == null ? '' : s).trim().toLowerCase());
+// Las marcas de la organización (las que declara su lista de denegación en `marcas`): la tabla no las reemplaza como
+// palabra suelta. El núcleo no trae ninguna escrita.
+const esMarca = (s, marcas) => marcas.includes(String(s == null ? '' : s).trim().toLowerCase());
 const corto = (sha) => String(sha).slice(0, 12);
 
 /**
@@ -593,7 +594,7 @@ function validarLista(lista, ruta) {
 }
 
 /** La tabla de reemplazos: cualquier problema es un 2 ANTES de escribir nada. */
-function validarTabla(tabla, ruta, categorias) {
+function validarTabla(tabla, ruta, categorias, marcas = []) {
   if (!tabla || !Array.isArray(tabla.pares)) throw new NoPudo(`la tabla de reemplazos ${ruta} no tiene "pares" (una lista)`);
   const errores = [];
   const anonimos = new Map();
@@ -609,11 +610,11 @@ function validarTabla(tabla, ruta, categorias) {
     if (reales.has(par.real)) errores.push(`${id}: el real está dos veces en la tabla`);
     reales.add(par.real);
     if (!categorias.includes(par.categoria)) errores.push(`${id}: la categoría «${par.categoria}» no está en el vocabulario de denylist.json (${categorias.join(', ')})`);
-    if (esMarca(par.real)) errores.push(`${id}: es una marca (TYCON y Bizuit no se reemplazan como palabra suelta)`);
+    if (esMarca(par.real, marcas)) errores.push(`${id}: es una marca (las que declara la lista de denegación en «marcas» no se reemplazan como palabra suelta)`);
     if (!Array.isArray(par.formas) || !par.formas.length) { errores.push(`${id}: no tiene formas`); return; }
     par.formas.forEach((f, j) => {
       if (!f || typeof f.texto !== 'string' || !f.texto) { errores.push(`${id}: formas[${j}] sin "texto"`); return; }
-      if (esMarca(f.texto)) errores.push(`${id}: la forma «${f.texto}» es una marca (TYCON y Bizuit no se reemplazan como palabra suelta)`);
+      if (esMarca(f.texto, marcas)) errores.push(`${id}: la forma «${f.texto}» es una marca (las que declara la lista de denegación en «marcas» no se reemplazan como palabra suelta)`);
       if (typeof f.anonimo !== 'string' || !f.anonimo) { errores.push(`${id}: la forma «${f.texto}» no tiene anónimo`); return; }
       if (!anonimoAceptable(f.texto, f.anonimo)) {
         errores.push(`${id}: el anónimo «${f.anonimo}» se aplica fuera de .md y tiene espacios o caracteres fuera de [A-Za-z0-9._/:@-] que su forma «${f.texto}» no tiene en el mismo orden`);
@@ -697,7 +698,9 @@ function cargarDenegados(ruta) {
   const terminos = Array.isArray(crudo.terminos) ? crudo.terminos : [];
   const categorias = [...new Set([...CATEGORIAS, ...terminos.map((t) => t.categoria), ...(crudo.patrones || []).map((p) => p.categoria)])]
     .filter(Boolean).sort(porCodigo);
-  return { ruta: path.resolve(ruta), terminos, categorias };
+  // las marcas de la organización: no se reemplazan como palabra suelta (validarTabla)
+  const marcas = (Array.isArray(crudo.marcas) ? crudo.marcas : []).map((m) => String(m == null ? '' : m).trim().toLowerCase()).filter(Boolean);
+  return { ruta: path.resolve(ruta), terminos, categorias, marcas };
 }
 
 // ── Los repos fuente y sus commits ─────────────────────────────────────────────────────────────────────────────
@@ -1351,7 +1354,7 @@ function prepararFuentes(ctx, args, cfg) {
   validarLista(ctx.lista, cfg.lista);
   ctx.denegados = cargarDenegados(cfg.denegados);
   ctx.tablaCruda = leerJson(cfg.reemplazos, 'la tabla de reemplazos');
-  ctx.pares = validarTabla(ctx.tablaCruda, cfg.reemplazos, ctx.denegados.categorias);
+  ctx.pares = validarTabla(ctx.tablaCruda, cfg.reemplazos, ctx.denegados.categorias, ctx.denegados.marcas);
   ctx.afueraPrivado = (ctx.tablaCruda.afuera || []).map((x) => {
     const barra = x.glob.indexOf('/');
     return { fuente: x.glob.slice(0, barra), glob: x.glob.slice(barra + 1), motivo: x.motivo };

@@ -1332,7 +1332,8 @@ function run(args) {
   if (touched.some((c) => [CONFIG.table, CONFIG.denied].some((ruta) => isConfigPath(ruta, c.path) || isConfigPath(ruta, c.oldPath)))) {
     try {
       compiledPairs = exporter.validarTabla(afterTable, CONFIG.table, [...new Set(['cliente', 'persona', 'host-interno', 'maquina', 'interno',
-        ...terms.map((t) => t && t.categoria), ...(denied.patrones || []).map((p) => p && p.categoria)])].filter(Boolean));
+        ...terms.map((t) => t && t.categoria), ...(denied.patrones || []).map((p) => p && p.categoria)])].filter(Boolean),
+        (Array.isArray(denied.marcas) ? denied.marcas : []).map((m) => String(m == null ? '' : m).trim().toLowerCase()).filter(Boolean));
     } catch (e) {
       const problems = (String(e.message).match(/\n {2}· /g) || []).length || 1;
       throw new CouldNotLook(`la tabla de reemplazos no es válida (${problems} problema(s)) — el detalle nombra valores privados: `
