@@ -55,6 +55,22 @@
       "reason": "captura del sitio de verdad: muestra el nombre de cada herramienta de horas porque lo lee de su manifiesto (el selector de la herramienta y los textos de sus hooks) (decisión 16)"
     },
     {
+      "path": "docs/charla/index.html",
+      "reason": "la charla del arnés (T-410, decisión del dueño): muestra la integración opcional de horas con su nombre, como ejemplo de cómo se suma una herramienta; es material para contarle el arnés a otros, no algo que el núcleo corre"
+    },
+    {
+      "path": "docs/charla/index-slides.html",
+      "reason": "la charla del arnés (T-410, decisión del dueño): muestra la integración opcional de horas con su nombre, como ejemplo de cómo se suma una herramienta; es material para contarle el arnés a otros, no algo que el núcleo corre"
+    },
+    {
+      "path": "docs/charla/mapa-del-arnes.html",
+      "reason": "la charla del arnés (T-410, decisión del dueño): muestra la integración opcional de horas con su nombre, como ejemplo de cómo se suma una herramienta; es material para contarle el arnés a otros, no algo que el núcleo corre"
+    },
+    {
+      "path": "docs/charla/guion.md",
+      "reason": "la charla del arnés (T-410, decisión del dueño): muestra la integración opcional de horas con su nombre, como ejemplo de cómo se suma una herramienta; es material para contarle el arnés a otros, no algo que el núcleo corre"
+    },
+    {
       "path": "guides/sitio-de-la-organizacion/capturas/configuracion-avisos.html",
       "reason": "captura del sitio de verdad: muestra el nombre de cada herramienta de horas porque lo lee de su manifiesto (el selector de la herramienta y los textos de sus hooks) (decisión 16)"
     },

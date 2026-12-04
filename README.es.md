@@ -323,7 +323,7 @@ Un ejemplo: en ACME, Pedro es el admin y Juan programa.
    no, le pide el permiso de lectura. Desde ahí, cada actualización le trae también lo del equipo.
 
 Cómo se extiende el arnés para tu organización, con un recorrido de ejemplo, en un
-[mapa interactivo](https://www.bizuit.com/sdd-harness/more/mapa-del-arnes.html).
+[mapa interactivo](docs/charla/mapa-del-arnes.html) (una página HTML: se abre en el navegador desde tu copia del arnés).
 
 **Paso a paso, para quien arma el equipo.**
 
