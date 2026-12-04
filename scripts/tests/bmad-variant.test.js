@@ -346,13 +346,13 @@ test('T16 BmadVariant_SevenInPlace_SetsAsideOldInstallerSix', () => {
   assert.strictEqual(r.changed, true);
   assert.match(r.notes.join('\n'), /BMAD 6 del instalador viejo: aparté/);
   c = casa();
-  r = aplicar(arbol(), c);
+  aplicar(arbol(), c);
   assert.deepEqual(quedan(c), [true, true], 'fuera del piloto no se toca');
   c = casa();
-  r = aplicar(arbol({ pilot: PILOTO }), { ...c, live: false });
+  aplicar(arbol({ pilot: PILOTO }), { ...c, live: false });
   assert.deepEqual(quedan(c), [true, true], 'un árbol recién bajado todavía no está en uso: se aparta en la vuelta al día');
   c = casa();
-  r = aplicar(arbol({ pilot: PILOTO }), { ...c, uv: { check: () => ({ ok: false, falta: 'uv', comando: 'brew install uv' }), warm: () => ({ ok: true }) } });
+  aplicar(arbol({ pilot: PILOTO }), { ...c, uv: { check: () => ({ ok: false, falta: 'uv', comando: 'brew install uv' }), warm: () => ({ ok: true }) } });
   assert.deepEqual(quedan(c), [true, true], 'sin uv sigue la 6: no se toca');
 });
 
@@ -371,7 +371,6 @@ test('T17 Startup_SetAsideNotes_ReachThePerson', () => {
   const c = (() => {
     const crypto = require('crypto');
     const home = tmp('bmadvar-casa6b-');
-    const txt = '# tea 6\n';
     const yaml = 'installation:\n  version: 6.3.0\n';
     const h = (x) => crypto.createHash('sha256').update(x).digest('hex');
     fs.mkdirSync(path.join(home, '_bmad', '_config'), { recursive: true });

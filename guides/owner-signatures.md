@@ -642,9 +642,9 @@ Una línea que no es JSON no corresponde. Las líneas que ya estaban en la base 
 - en `aviso`, el portón lista cada constancia que no corresponde y deja pasar;
 - en `freno`, lo que no corresponde frena el pedido. Un valor desconocido cuenta como `freno`.
 
-Arranca en `aviso`, mientras haya máquinas que firman sin escribir el cuadro. Pasa a `freno` cuando el dueño lo decide:
-es un commit que cambia el valor de `MODO`, con su constancia de cambio de control. Ninguna variable, opción ni archivo
-lo cambia, y cada cambio de la biblioteca pide la firma del dueño.
+Está en `freno`: las máquinas que firman ya escriben el cuadro. Volver a `aviso` lo decide el dueño: es un commit que
+cambia el valor de `MODO`, con su constancia de cambio de control. Ninguna variable, opción ni archivo lo cambia, y cada
+cambio de la biblioteca pide la firma del dueño.
 
 **Las constancias por delegación.** La refirma tras traer main (`refresh-after-main`) y la delegación clásica
 (`via: delegacion`) no son una aprobación del dueño. Van sin cuadro, y el comando lo dice al escribirlas. Con la regla en
@@ -671,7 +671,7 @@ ventana.
 - **La ventana de permiso**: el registro dice que hubo un pedido; que la ventana dijo «Sí» se deduce de que el comando
   corrió.
 - **Las constancias por delegación y las aprobaciones pendientes.**
-- **Lo que ya estaba en la base**, y todo mientras el modo es `aviso`.
+- **Lo que ya estaba en la base**.
 - **El permiso de administrador de la plataforma**: entra un pedido sin pasar por la CI. Lo registra la plataforma.
 
 ## Lo delegado no está protegido
