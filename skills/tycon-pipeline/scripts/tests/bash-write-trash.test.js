@@ -108,3 +108,68 @@ test('T4 Trash_SubstitutionIntoARepo_StillBlocks @fila-A477 — cp o mv a un $(�
     assert.match(r.stderr, CONSTANCIA, cmd);
   }
 });
+
+// 🔴 Falla con (A479): un destino armado con un `$(…)` o comillas invertidas SIN comillas, que nombra la carpeta de las
+// constancias, pasaba: la lectura de las palabras partía el `$(…)` en sus blancos y el destino que quedaba no la nombraba.
+// Con comillas ya frenaba.
+test('T5 Records_UnquotedSubstitutionDestination_Blocks @fila-A479 — cp, mv o install a un $(…) sin comillas que nombra las constancias frena', (t) => {
+  const c = corral(t);
+  const suelta = path.join(c.raiz, 'suelta.json');
+  const tope = `git -C ${c.copia} rev-parse --show-toplevel`;
+  for (const cmd of [
+    `cp ${suelta} $(${tope})/.github/control-changes/nueva.json`,
+    `mv ${suelta} $(${tope})/.github/control-changes/nueva.json`,
+    `install -m 644 ${suelta} $(${tope})/.github/control-changes/nueva.json`,
+    `cp ${suelta} \`${tope}\`/.github/control-changes/nueva.json`,
+    // con algo después del destino, o el destino en `-t` (revisión)
+    `cp ${suelta} $(${tope})/.github/control-changes/nueva.json 2>/dev/null`,
+    `cp ${suelta} $(${tope})/.github/control-changes/nueva.json >/dev/null 2>&1`,
+    `cp ${suelta} $(${tope})/.github/control-changes/nueva.json # nota`,
+    `rsync ${suelta} $(${tope})/.github/control-changes/nueva.json --exclude y`,
+    `cp -t $(${tope})/.github/control-changes ${suelta}`,
+    `cp --target-directory=$(${tope})/.github/control-changes ${suelta}`,
+    `install -t $(${tope})/.github/control-changes ${suelta}`,
+    // segunda vuelta: el registro .jsonl, un nombre que cierra el `$(…)`, `-t` de rsync (que no es la carpeta), `-t`
+    // pegado y una entrada después del destino
+    `cp ${suelta} $(${tope})/.tycon/control-changes.jsonl`,
+    `cp ${suelta} $(echo ${c.copia}/.github/control-changes)/nueva.json`,
+    `rsync -t ${suelta} $(${tope})/.github/control-changes/nueva.json`,
+    `cp -t$(${tope})/.github/control-changes ${suelta}`,
+    `cp -vt$(${tope})/.github/control-changes ${suelta}`,
+    `cp ${suelta} $(${tope})/.github/control-changes/nueva.json </dev/null`,
+    // tercera vuelta: el nombre seguido de un blanco dentro del `$(…)`, y un operador dentro del `$(…)`
+    `cp ${suelta} $(find ${c.copia}/.github/control-changes -maxdepth 0)/nueva.json`,
+    `cp ${suelta} $(cd ${c.copia} && git rev-parse --show-toplevel)/.github/control-changes/nueva.json`,
+    `cp ${suelta} $(cd ${c.copia}; git rev-parse --show-toplevel)/.github/control-changes/nueva.json`,
+    `cp ${suelta} $(${tope} | head -1)/.github/control-changes/nueva.json`,
+    // quinta vuelta: el mismo comienzo dos veces, y adentro de otro shell
+    `cp ${suelta} $(cd ${c.copia} && pwd)/docs/n.json && cp ${suelta} $(cd ${c.copia} && pwd)/.github/control-changes/nueva.json`,
+    `bash -c 'cp ${suelta} $(cd ${c.copia} && pwd)/.github/control-changes/nueva.json'`,
+  ]) {
+    const r = correr(c, cmd);
+    assert.strictEqual(r.salida, 2, `${cmd}: frena`);
+    assert.match(r.stderr, CONSTANCIA, cmd);
+  }
+  // la de las exenciones ya frenaba, con su propio cartel, y sigue frenando
+  const ex = correr(c, `cp ${suelta} $(${tope})/.tycon/exemptions.jsonl`);
+  assert.strictEqual(ex.salida, 2);
+  assert.match(ex.stderr, /la constancia de una exención no se escribe a mano/);
+  // un destino armado igual que no nombra las constancias sigue pasando
+  // ni un nombre que sólo contiene el texto (revisión): una carpeta vieja en la Papelera, una nota fuera de todo repo
+  fs.mkdirSync(path.join(c.papelera, 'control-changes-viejo'), { recursive: true });
+  for (const cmd of [
+    `cp ${suelta} $(${tope})/docs/x.json`,
+    `cp ${suelta} $(${tope})/docs/viejo-$(date +%s).json`,
+    `mv ~/.Trash/control-changes-viejo ~/.Trash/control-changes-viejo-$(date +%H%M%S)`,
+    `cp ${suelta} /tmp/notas-control-changes-$(date +%s).md`,
+    // `-t` de rsync conserva las fechas: el origen armado es una constancia que se lee y se copia afuera de todo repo
+    `rsync -t $(${tope})/.github/control-changes/c.json ${path.join(c.raiz, 'fuera.json')}`,
+    // un `$(…)` cortado por un operador o una redirección cuenta sólo por su destino, no por lo que nombra el resto del
+    // comando (cuarta vuelta)
+    `cp ${suelta} $(${tope} 2>/dev/null)/docs/x.json; ls ${c.copia}/.github/control-changes`,
+    `cp ${suelta} ${path.join(c.raiz, 'b')}-$(date && echo x).json; cat ${c.copia}/.github/control-changes/c.json`,
+  ]) {
+    const r = correr(c, cmd);
+    assert.strictEqual(r.salida, 0, `${cmd}: pasa (${r.stderr.slice(0, 200)})`);
+  }
+});
