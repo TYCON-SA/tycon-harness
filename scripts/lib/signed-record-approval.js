@@ -23,10 +23,10 @@
 const crypto = require('crypto');
 const { isId } = require('./signatures.js');
 
-// 'aviso' mientras haya máquinas que firman sin escribir el cuadro. Pasar a 'freno' es un commit que cambia este valor,
-// con su constancia de cambio de control; ninguna variable, opción ni archivo lo cambia. Las pruebas lo fijan dentro del
+// 'freno': las máquinas que firman ya escriben el cuadro. Volver a 'aviso' es un commit que cambia este valor, con su
+// constancia de cambio de control; ninguna variable, opción ni archivo lo cambia. Las pruebas lo fijan dentro del
 // proceso con `module.exports.MODO`
-const MODO = 'aviso';
+const MODO = 'freno';
 const modo = () => (module.exports.MODO === 'aviso' ? 'aviso' : 'freno');
 
 // las vías con que una persona aprueba: el click en el cuadro, el «aprobado» tipeado, la terminal y la ventana de permiso

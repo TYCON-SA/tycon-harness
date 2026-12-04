@@ -470,8 +470,8 @@ Una línea nueva corresponde a un cuadro si:
 Una línea que no es JSON no corresponde, y el portón dice cuál es.
 
 **El modo.** Lo fija la constante `MODO` de la biblioteca. En `aviso`, el portón lista cada línea que no corresponde y
-deja pasar. En `freno`, es un hallazgo que frena. Un valor desconocido cuenta como `freno`. Arranca en `aviso`, y pasa a
-`freno` con un commit que cambia el valor y trae su constancia de cambio de control. Ninguna variable ni opción lo cambia.
+deja pasar. En `freno`, es un hallazgo que frena. Un valor desconocido cuenta como `freno`. Está en `freno`. Volver a
+`aviso` es un commit que cambia el valor y trae su constancia de cambio de control. Ninguna variable ni opción lo cambia.
 
 **Para no frenar de más, ni de menos.**
 
@@ -510,7 +510,7 @@ Antes del commit, el mismo pre-commit lo dice en la máquina.
 ### Lo que no protege
 
 - Un `cuadro` armado a mano y escrito por un camino que el freno de escrituras no ve: no hay llave que lo impida.
-- Lo que ya estaba en la base, y todo mientras el modo es `aviso`.
+- Lo que ya estaba en la base.
 - Las constancias por delegación y las aprobaciones pendientes.
 - Una línea automática inventada en `approvals.jsonl`: no lleva cuadro, y no reemplaza a una manual.
 - Un pedido que entra con el permiso de administrador de la plataforma, sin pasar por la CI.

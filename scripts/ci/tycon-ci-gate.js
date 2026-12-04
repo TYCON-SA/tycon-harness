@@ -1759,7 +1759,10 @@ function selftest() {
   const constancias = path.join(tmp, '.tycon', 'exemptions.jsonl');
   const escribirConstancias = () => {
     fs.mkdirSync(path.dirname(constancias), { recursive: true });
-    fs.writeFileSync(constancias, ['dod_runtime_exempt', 'advisors_exempt'].map((campo) => JSON.stringify({ story: '1.1', campo, archivo: 'specs/stories/1-1.md', via: 'autoprueba' })).join('\n') + '\n');
+    // cada una con el cuadro del dueño, como la escribe la firma de la exención: la regla del cuadro está en freno
+    const conSuCuadro = (linea) => SRA.conCuadro(linea, SRA.aprobacionDe({ codigo: 0, via: 'click',
+      registro: { aprobacion: crypto.createHash('sha256').update(`autoprueba-${linea.campo}`).digest('hex'), ts: '2026-08-25T12:00:00Z' } }, linea.campo));
+    fs.writeFileSync(constancias, ['dod_runtime_exempt', 'advisors_exempt'].map((campo) => JSON.stringify(conSuCuadro({ story: '1.1', campo, archivo: 'specs/stories/1-1.md', via: 'autoprueba' }))).join('\n') + '\n');
   };
   escribirConstancias();
   conStory(story('done', 'dod_runtime_exempt: true\ndod_runtime_exempt_reason: autoprueba\nadvisors_exempt: true\nadvisors_exempt_reason: autoprueba\n'));
