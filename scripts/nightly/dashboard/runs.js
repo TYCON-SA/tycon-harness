@@ -1315,6 +1315,19 @@ function leerRegistro(dir, nombresPasos, opts = {}) {
     if (!prev.maquina && cp.maquina) { prev.maquina = cp.maquina; prev.origen = cp.origen || null; prev.motivo = null; prev.nota = cp.nota || null; }
     else if (misma && cp.deVieja && !prev.nota) prev.nota = cp.nota;   // la sesión también estaba en la vieja: «antes, …»
   }
+  // Un volcado «sin cerrar» de un run dir que tiene su cierre en la misma máquina es la misma corrida: lo subió el
+  // buscador de sin cerrar cuando no reconocía el cierre de una clave `<tema>__<número>`. Se junta, y cuenta como
+  // duplicado; sólo por el nombre exacto de su carpeta.
+  const cerradasPorMaquina = new Map();
+  for (const x of porSesion.values()) {
+    if (x.d.sinCerrar || !x.d.marker || !x.d.marker.runDir) continue;
+    const k = `${x.maquina || ''}\u0000${path.basename(String(x.d.marker.runDir).replace(/[\\/]+$/, ''))}`;
+    cerradasPorMaquina.set(k, true);
+  }
+  for (const [clave, x] of [...porSesion]) {
+    const carpeta = x.d.sinCerrar && x.d.origen && x.d.origen.runDir;
+    if (carpeta && cerradasPorMaquina.has(`${x.maquina || ''}\u0000${carpeta}`)) { porSesion.delete(clave); out.duplicados += 1; }
+  }
   const corridasPorSesion = new Map();
   for (const { sid } of porSesion.values()) corridasPorSesion.set(sid, (corridasPorSesion.get(sid) || 0) + 1);
   // Una corrida medida antes del recorte trae el consumo de la sesión entera: en una sesión con varias, lo publica una
