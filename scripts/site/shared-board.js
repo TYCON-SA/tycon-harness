@@ -140,10 +140,10 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     if (t == null) return { valor: null, texto: null };
     try { return { valor: JSON.parse(t), texto: t }; } catch (e) { throw new Error(`${path.basename(file)} está roto (${e.message})`); }
   }
-  let serie = 0;
   async function escribirAparte(file, texto) {
     await fsp.mkdir(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.${++serie}.tmp`;
+    // como los demás temporales del sitio: el número de proceso se repite entre réplicas que comparten el disco
+    const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     try {
       await fsp.writeFile(tmp, texto);
       await fsp.rename(tmp, file);
