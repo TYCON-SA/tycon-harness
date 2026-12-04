@@ -119,8 +119,8 @@ function run(cmd, args, opts = {}) {
   // sin el tope de fábrica de 1 MB de salida: la lista de huellas de una base grande lo pasa
   const opciones = { encoding: 'utf8', windowsHide: true, timeout: opts.timeout || 120000, env: opts.env || process.env, cwd: opts.cwd, maxBuffer: 1024 * 1024 * 1024 };
   const r = IS_WIN && /\.(cmd|bat)$/i.test(cmd)
-    ? spawnSync(`"${cmd}" ${args.join(' ')}`, { ...opciones, shell: true })
-    : spawnSync(cmd, args, opciones);
+    ? spawnSync(`"${cmd}" ${args.join(' ')}`, { ...opciones, shell: true, windowsHide: true })
+    : spawnSync(cmd, args, { ...opciones, windowsHide: true });
   return { status: r.error ? -1 : r.status, stdout: r.stdout || '', stderr: r.stderr || '', error: r.error };
 }
 function which(name) {

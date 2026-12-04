@@ -104,16 +104,17 @@ function publicar(L, { huellaMala = false, dice = NUEVA } = {}) {
 function servidor(L, { lento = false } = {}) {
   const js = path.join(L.raiz, 'srv.js');
   const puerto = path.join(L.raiz, 'srv.port');
+  // el servidor es un texto fijo: la carpeta, el archivo del puerto y si es lento le llegan como argumentos
   fs.writeFileSync(js, `
 const http=require('http'),fs=require('fs'),path=require('path');
-const raiz=${JSON.stringify(L.pub)};
+const [raiz,puerto,lento]=process.argv.slice(2);
 http.createServer((q,r)=>{const f=path.join(raiz,decodeURIComponent(q.url));
   const dar=()=>{if(!f.startsWith(raiz)||!fs.existsSync(f)){r.writeHead(404);r.end();return;}
   r.writeHead(200);r.end(fs.readFileSync(f));};
-  if(${lento})setTimeout(dar,30000);else dar();}).listen(0,'127.0.0.1',function(){fs.writeFileSync(${JSON.stringify(puerto)},String(this.address().port));});
+  if(lento==='1')setTimeout(dar,30000);else dar();}).listen(0,'127.0.0.1',function(){fs.writeFileSync(puerto,String(this.address().port));});
 `);
   fs.rmSync(puerto, { force: true });   // un servidor anterior del mismo laboratorio dejó el suyo
-  const proc = spawn(process.execPath, [js], { stdio: 'ignore' });
+  const proc = spawn(process.execPath, [js, L.pub, puerto, lento ? '1' : '0'], { stdio: 'ignore', windowsHide: true });
   abiertos.add(() => { try { proc.kill(); } catch (_e) { /* ya murió */ } });
   // stable-data: el reloj sólo pone un tope a la espera de que el servidor de descargas levante; no se compara ninguna fecha
   const hasta = Date.now() + 5000; let port = null;
@@ -486,10 +487,11 @@ exit $rc
 `);
 }
 /** Un módulo que se carga antes del guion (NODE_OPTIONS) y hace fallar algunas operaciones del disco. */
-function precarga(L, cuerpo) {
+// la precarga es texto fijo: las rutas le llegan por LAB_PATHS (DB, y las que pase la prueba en `datos`)
+function precarga(L, cuerpo, datos = {}) {
   const f = path.join(L.raiz, 'precarga.js');
-  fs.writeFileSync(f, `const fs = require('fs'); const DB = ${JSON.stringify(L.db)};\n${cuerpo}\n`);
-  return { NODE_OPTIONS: `--require ${f}` };
+  fs.writeFileSync(f, `const fs = require('fs'); const V = JSON.parse(process.env.LAB_PATHS || '{}'); const DB = V.DB;\n${cuerpo}\n`);
+  return { NODE_OPTIONS: `--require ${f}`, LAB_PATHS: JSON.stringify({ DB: L.db, ...datos }) };
 }
 const apartes = (dir) => fs.readdirSync(dir).filter((d) => d.startsWith('replaced-'));
 /** Actualiza en el laboratorio y deja una memoria nueva en la base (4): para ver si la vuelta atrás la toca. */
@@ -802,7 +804,7 @@ test('--restore que no puede poner el ejecutable: la base vuelve a como estaba y
   const L = lab(); const dir = actualizado(L);
   const exe = path.join(L.bin, 'engram');
   // el guion pone el ejecutable en su ruta real (en macOS /var es /private/var)
-  const env = precarga(L, `const orig = fs.renameSync; fs.renameSync = (a, b) => { if (b === ${JSON.stringify(fs.realpathSync(exe))}) { const e = new Error('operation not permitted'); e.code = 'EPERM'; throw e; } return orig(a, b); };`);
+  const env = precarga(L, `const orig = fs.renameSync; fs.renameSync = (a, b) => { if (b === V.EXE) { const e = new Error('operation not permitted'); e.code = 'EPERM'; throw e; } return orig(a, b); };`, { EXE: fs.realpathSync(exe) });
   const r = correr(L, ['--restore', dir], { env });
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stderr, /la base volvió a como estaba/);
