@@ -205,8 +205,8 @@ organization chose to download the conversations ("Run conversations" section).
 
 The detail also has the **«Signatures»** card: what was signed in that run, when (in UTC), who and how. The signatures
 come from the machine's **common signature log**: those of the run's session, from its start to its close. At the top,
-the count; then one row per signature, with one of four marks: **«Yours»** (you signed it, in the window, the
-terminal, a click or a written "approved"), **«By delegation»** (the coordinator gave it on your behalf; it has its own
+the count; then one row per signature, with one of four marks: **«By a person»** (the person named in the row signed it, in the window, the
+terminal, a click or a written "approved"; whoever views the site may be someone else), **«By delegation»** (the coordinator gave it on your behalf; it has its own
 color and the ⇄ glyph), **«By the harness (routine)»** (a routine signature the harness gives on its own) or
 **«Done and notified»** (a session without permissions did it and told you: it is not your
 signature). A signature requested by another session says so, with the first 8 characters of that session. A signature

@@ -487,8 +487,8 @@ test('T13 2.78-Guia_TarjetaDeFirmas @story-2.78 @ac-12 — la tarjeta de las fir
   //    saneado con tope, en cualquiera de las dos guías.
   const sub = (t, titulo) => { const i = t.indexOf(`\n### ${titulo}\n`); if (i < 0) return ''; const j = t.indexOf('\n### ', i + 5); return t.slice(i, j < 0 ? undefined : j); };
   const casos = [
-    [GUIA, 'Ejecuciones', [/«Las firmas»/, /registro común de firmas/, /«Tuya»/, /«Por delegación»/, /«Hecha y avisada»/, /otra carpeta/, /saneado/, /tope/, /8 caracteres/]],
-    [GUIA_EN, 'Runs', [/«Signatures»/, /common signature log/, /«Yours»/, /«By delegation»/, /«Done and notified»/, /another folder/, /sanitized/, /capped/, /8 characters/]],
+    [GUIA, 'Ejecuciones', [/«Las firmas»/, /registro común de firmas/, /«De una persona»/, /«Por delegación»/, /«Hecha y avisada»/, /otra carpeta/, /saneado/, /tope/, /8 caracteres/]],
+    [GUIA_EN, 'Runs', [/«Signatures»/, /common signature log/, /«By a person»/, /«By delegation»/, /«Done and notified»/, /another folder/, /sanitized/, /capped/, /8 characters/]],
   ];
   for (const [guia, titulo, exige] of casos) {
     const s = sub(leer(guia), titulo);
