@@ -20,13 +20,20 @@
  * la oficina deja de mostrarla. Volver a guardarla no la renueva, porque `save` trae el archivo aparte entero: la renueva
  * `due confirm`.
  *
+ * `save --from` guarda el archivo aparte que trajo `export --to`: ese archivo lleva en `meta.base` la huella del tablero
+ * que se leyó. Si el tablero cambió desde entonces (un `add`, `set` o `sync` de otra sesión), `save --from` no escribe:
+ * se pisaría ese cambio. Un archivo sin base se guarda sólo con `--force`; uno con la base vieja, nunca. La base no queda
+ * en el tablero.
+ *
  * `save` y `restore` copian antes el tablero que reemplazan (`coordination/board-backups/`, las 30 más nuevas); si no
  * pueden copiarlo, no escriben. `save` no achica un tablero de 10 filas o más a menos de la mitad sin `--allow-shrink`.
  * Con `TYCON_TEST_RUN=1` (una prueba, la marca que pone smoke-run.sh) ningún comando escribe el tablero real de la
  * máquina: sólo uno de juguete, con `--state-dir` o `TYCON_HOME` (historia 8.314).
  *
  * Uso:
- *   board.js save --from <archivo> [--allow-shrink] el tablero entero, desde el archivo aparte de la coordinadora
+ *   board.js export --to <archivo>                 el tablero en un archivo aparte nuevo, con su base (meta.base)
+ *   board.js save --from <archivo> [--allow-shrink] [--force]
+ *                                                  el tablero entero, desde ese archivo; --force guarda uno sin base
  *   board.js backups                               las copias, con sus filas y cuántas siguen abiertas
  *   board.js restore <copia>                       vuelve el tablero a esa copia, con sus números y sus fechas
  *   board.js add titulo=… [campo=valor…]           una fila nueva
@@ -413,7 +420,7 @@ function write(sdir, change, { now = Date.now(), live = null, home = os.homedir(
     // antes de `change`, que puede cambiar el tablero leído
     const before = { keys: new Set(tocaKeys(current.raw)), dates: tocaDates(current.raw, now), writtenAt: boardWrittenAt(sdir) };
     const antes = current.raw.pendientes.length;
-    const res = change(current.raw, numbers);
+    const res = change(current.raw, numbers, current.text);
     if (res.code != null) return res;
     const raw = res.raw;
     const rows = raw.pendientes;
@@ -465,10 +472,48 @@ function write(sdir, change, { now = Date.now(), live = null, home = os.homedir(
   });
 }
 
-/** El tablero entero, desde lo que armó la coordinadora. */
+// la huella de lo que se leyó del tablero; sin tablero, la de un texto vacío
+const baseOf = (text) => sha(text == null ? '' : text);
+const BASE_FORM = /^[0-9a-f]{64}$/;
+
+/** El tablero en un archivo aparte nuevo, con la huella de lo que se leyó en `meta.base`. No pisa un archivo. */
+function exportTo(sdir, to) {
+  const file = path.resolve(String(to || ''));
+  if (!to) return { code: 2, lines: ['⛔ export va con --to <archivo aparte>'] };
+  if (file === path.resolve(paths(sdir).board)) return { code: 2, lines: ['⛔ el archivo aparte no es el tablero: elegí otro, fuera de la carpeta de estado'] };
+  if (fs.existsSync(file)) return { code: 2, lines: [`⛔ ${file} ya existe: no lo piso. Exportá a otro archivo`] };
+  let current;
+  try { current = readBoardRaw(sdir); } catch (e) { return { code: 2, lines: [`⛔ ${e.message}: no exporté nada`] }; }
+  const meta = metaOf(current.raw) || {};
+  const out = { ...current.raw, meta: { ...meta, base: baseOf(current.text) } };
+  try { writeAtomic(file, `${JSON.stringify(out, null, 2)}\n`); } catch (e) { return { code: 2, lines: [`⛔ no pude escribir ${file} (${e.code || e.message})`] }; }
+  return { code: 0, lines: [`✅ exporté el tablero (${current.raw.pendientes.length} filas) a ${file}: cambialo y guardalo con board.js save --from ${file}`] };
+}
+
+/**
+ * El tablero entero, desde lo que armó la coordinadora. Con `checkBase` (lo pide `save --from`), el archivo tiene que
+ * traer en `meta.base` la huella del tablero de ahora, comparada adentro del candado; sin base, sólo con `force`. La base
+ * se saca antes de guardar.
+ */
 function save(sdir, raw, opts = {}) {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw) || (raw.pendientes != null && !Array.isArray(raw.pendientes))) return { code: 2, lines: ['⛔ el archivo no es un tablero: un objeto con «pendientes», una lista'] };
-  return write(sdir, () => ({ raw: { ...raw, pendientes: (raw.pendientes || []).map((r) => (r && typeof r === 'object' ? { ...r } : r)) } }), { ...opts, tope: true, respaldo: true });
+  const { checkBase = false, force = false, ...rest } = opts;
+  const meta = metaOf(raw);
+  const hasBase = !!meta && Object.prototype.hasOwnProperty.call(meta, 'base');
+  let clean = { ...raw };
+  if (hasBase) {
+    const { base: _base, ...others } = meta;
+    clean = { ...raw, meta: others };
+    if (!Object.keys(others).length) delete clean.meta;
+  }
+  return write(sdir, (current, _numbers, text) => {
+    if (checkBase) {
+      if (!hasBase && !force) return { code: 2, lines: ['⛔ no escribí nada: el archivo viene sin la base de lo que leíste (meta.base), y podría pisar lo que otra sesión agregó. Sacalo con board.js export --to <archivo>; si es a propósito, --force'] };
+      if (hasBase && (typeof meta.base !== 'string' || !BASE_FORM.test(meta.base))) return { code: 2, lines: ['⛔ no escribí nada: la base del archivo (meta.base) no es una huella. Sacá uno nuevo con board.js export --to <archivo>'] };
+      if (hasBase && meta.base !== baseOf(text)) return { code: 2, lines: ['⛔ no escribí nada: el tablero cambió desde que lo exportaste (otra sesión agregó o cambió una fila) y tu archivo lo pisaría. Sacá el de ahora con board.js export --to <otro archivo> y pasale tus cambios'] };
+    }
+    return { raw: { ...clean, pendientes: (clean.pendientes || []).map((r) => (r && typeof r === 'object' ? { ...r } : r)) } };
+  }, { ...rest, tope: true, respaldo: true });
 }
 
 /** Las copias del tablero, de la más nueva a la más vieja, con sus filas y cuántas siguen abiertas. */
@@ -594,7 +639,7 @@ function check(sdir, { now = Date.now() } = {}) {
   try { current = readBoardRaw(sdir); numbers = readNumbers(sdir); } catch (e) { return { code: 2, lines: [`⛔ ${e.message}`] }; }
   const ps = rowProblems(current.raw.pendientes, numbers);
   const sin = current.raw.pendientes.filter((r) => r && !r.id);
-  if (sin.length) ps.push({ fila: sin.map(nameOf).join(', '), regla: 'sin número: guardalo una vez con board.js save --from <tu archivo aparte>' });
+  if (sin.length) ps.push({ fila: sin.map(nameOf).join(', '), regla: 'sin número: sacalo con board.js export --to <archivo aparte> y guardalo una vez con board.js save --from <ese archivo>' });
   const warning = tocaWarning(current.raw, { now, writtenAt: boardWrittenAt(sdir) });
   return ps.length ? { code: 2, lines: ['⛔ el tablero tiene filas que rompen una regla', ...problemLines(ps), ...warning] } : { code: 0, lines: [`✅ el tablero está sano (${current.raw.pendientes.length} filas)`, ...warning] };
 }
@@ -814,6 +859,8 @@ function main(argv, { home = os.homedir(), out = (t) => process.stdout.write(`${
   const factsFile = take('--facts');
   const complete = take('--complete', false) === true;
   const allowShrink = take('--allow-shrink', false) === true;
+  const force = take('--force', false) === true;
+  const to = take('--to');
   const [cmd, ...rest] = args;
   let res;
   if (cmd === 'save') {
@@ -821,9 +868,10 @@ function main(argv, { home = os.homedir(), out = (t) => process.stdout.write(`${
     else {
       let raw;
       try { raw = JSON.parse(fs.readFileSync(from, 'utf8')); } catch (e) { res = { code: 2, lines: [`⛔ ${from} no se pudo leer (${e.code || e.message})`] }; }
-      if (!res) res = save(sdir, raw, { home, allowShrink });
+      if (!res) res = save(sdir, raw, { home, allowShrink, checkBase: true, force });
     }
-  } else if (cmd === 'backups') res = backups(sdir);
+  } else if (cmd === 'export') res = exportTo(sdir, to);
+  else if (cmd === 'backups') res = backups(sdir);
   else if (cmd === 'restore') res = rest.length !== 1 ? { code: 2, lines: ['⛔ uso: restore <copia> (board.js backups las lista)'] } : restore(sdir, rest[0], { home });
   else if (cmd === 'add') res = add(sdir, rest, { home });
   else if (cmd === 'set') res = rest.length < 2 ? { code: 2, lines: ['⛔ uso: set <T-n> campo=valor…'] } : set(sdir, rest[0], rest.slice(1), { home });
@@ -840,11 +888,11 @@ function main(argv, { home = os.homedir(), out = (t) => process.stdout.write(`${
     if (problem) res = { code: 2, lines: [`⛔ ${problem}`, TOCA_USAGE] };
     else if (!rest.length) res = toca(sdir);
     else res = (rest[0] === 'confirm' ? tocaConfirm : tocaDrop)(sdir, rest[1], { home });
-  } else res = { code: 2, lines: ['uso: board.js save --from <archivo> [--allow-shrink] | backups | restore <copia> | add titulo=… [campo=valor…] | set <T-n> campo=valor… | close <T-n> [--real AAAA-MM-DDTHH:MM] | drop <T-n> --reason "<por qué sale>" | check | photo | sync --facts <archivo> [--complete] | due [confirm <id> | drop <id>]'] };
+  } else res = { code: 2, lines: ['uso: board.js export --to <archivo> | save --from <archivo> [--allow-shrink] [--force] | backups | restore <copia> | add titulo=… [campo=valor…] | set <T-n> campo=valor… | close <T-n> [--real AAAA-MM-DDTHH:MM] | drop <T-n> --reason "<por qué sale>" | check | photo | sync --facts <archivo> [--complete] | due [confirm <id> | drop <id>]'] };
   for (const l of res.lines) (res.code === 0 ? out : err)(l);
   return res.code;
 }
 
-module.exports = { paths, taskId, taskCount, leftOf, photo, orderRows, readNumbers, readBoardRaw, rowProblems, numberRows, quienWarnings, save, backups, restore, add, set, close, drop, check, sync, tocaState, toca, tocaConfirm, tocaDrop, mergeFacts, readFacts, lastFactLine, printCheck, ESTADOS, ID, main };
+module.exports = { paths, taskId, taskCount, leftOf, photo, orderRows, readNumbers, readBoardRaw, rowProblems, numberRows, quienWarnings, exportTo, save, backups, restore, add, set, close, drop, check, sync, tocaState, toca, tocaConfirm, tocaDrop, mergeFacts, readFacts, lastFactLine, printCheck, ESTADOS, ID, main };
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
