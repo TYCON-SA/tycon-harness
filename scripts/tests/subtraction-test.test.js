@@ -347,3 +347,200 @@ test('T17 Subtraction_TooFewRuns_NotEnough @story-8.325 @ac-17: con menos de K c
   const x = JSON.parse(fs.readFileSync(path.join(raiz, 'i.json'), 'utf8')).resultados[0];
   assert.deepStrictEqual([x.con.corridas, x.sin.corridas, x.sin_medir], [1, 1, 2]);
 });
+
+// ── T-446: piezas de guía, tokens por tarea y el token de la suscripción ──────────────────────────────────────────────
+
+/**
+ * El agente falso de las piezas. Lee el texto de sistema agregado (`--append-system-prompt-file`) y lo que imprimen los
+ * ganchos de `UserPromptSubmit`; escribe `base.txt` si vio «BASE» y `hecho.txt` si vio «PISTA». En `ambiente.json`
+ * deja lo que leyó de su descriptor 3 y las variables de credenciales y de la CLI de su ambiente.
+ */
+function agentePiezas(raiz) {
+  const agente = path.join(raiz, 'agente-piezas.js');
+  fs.writeFileSync(agente, [
+    "const fs = require('fs'); const { spawnSync } = require('child_process');",
+    'const a = process.argv.slice(2);',
+    "const val = (f) => (a.indexOf(f) >= 0 ? a[a.indexOf(f) + 1] : null);",
+    "let visto = val('--append-system-prompt-file') ? fs.readFileSync(val('--append-system-prompt-file'), 'utf8') : '';",
+    "const settings = JSON.parse(fs.readFileSync(val('--settings'), 'utf8'));",
+    "for (const g of (settings.hooks && settings.hooks.UserPromptSubmit) || []) for (const h of g.hooks) visto += spawnSync('sh', ['-c', h.command], { input: '{}', encoding: 'utf8' }).stdout;",
+    "if (visto.includes('BASE')) fs.writeFileSync('base.txt', 'si');",
+    "if (visto.includes('PISTA')) fs.writeFileSync('hecho.txt', 'listo');",
+    // lo que el agente ve: el descriptor 3, si está abierto, y las variables de credenciales y de la CLI de su ambiente
+    "let token = null; try { token = fs.readFileSync(3, 'utf8'); } catch (_) { /* sin descriptor */ }",
+    "const vistas = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(ANTHROPIC_|CLAUDE_CODE_|CLAUDECODE$|HOME$)/.test(k)));",
+    "fs.writeFileSync('ambiente.json', JSON.stringify({ token, env: vistas }));",
+    "const largo = visto.length;",
+    "process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', result: 'ok', total_cost_usd: 0.01,",
+    "  usage: { input_tokens: 10 + largo, cache_read_input_tokens: 100, cache_creation_input_tokens: 5, output_tokens: 3 } }) + '\\n');",
+    '',
+  ].join('\n'));
+  return agente;
+}
+
+/** Un caso de pieza: dos historias que cumplen si el agente vio la base y la pista. */
+function casoDePieza(raiz, { pieza = {}, extra = {}, corrector = null } = {}) {
+  const casos = path.join(raiz, 'casos');
+  fs.mkdirSync(casos, { recursive: true });
+  fs.writeFileSync(path.join(casos, 'pieza.corrector.js'), corrector || [
+    "const fs = require('fs'); const path = require('path');",
+    "module.exports.corregir = ({ dir }) => !fs.existsSync(path.join(dir, 'base.txt')) ? { cumple: false, motivo: 'no vio la base' }",
+    "  : fs.existsSync(path.join(dir, 'hecho.txt')) ? { cumple: true, motivo: 'vio la pista' } : { cumple: false, motivo: 'no vio la pista' };",
+    '',
+  ].join('\n'));
+  fs.writeFileSync(path.join(casos, 'base.md'), 'BASE: el texto fijo del arnés\n');
+  fs.writeFileSync(path.join(casos, 'con.md'), 'PISTA: la guía dice cómo\n');
+  fs.writeFileSync(path.join(casos, 'otra.md'), 'nada que ver\n');
+  const p = Object.assign({ nombre: 'pieza-de-juguete', via: 'sistema', con: 'con.md', sin: null, base: ['base.md'] }, pieza);
+  const hs = [1, 2].map((i) => ({ nombre: `t${i}`, task: `Hacé la tarea ${i}.`, tree: { 'README.md': `tarea ${i}\n` }, corrector: 'pieza.corrector.js' }));
+  fs.writeFileSync(path.join(casos, 'pieza.json'), JSON.stringify(Object.assign({ pieza: p, k: 2, historias: hs }, extra)));
+  return casos;
+}
+
+test('T18 Subtraction_GuidePiece_BySystemText @T-446: una pieza por el texto de sistema, con la base en los dos lados, y el resultado por tarea', () => {
+  const raiz = tmp('resta-t18-');
+  const arnes = arnesDeJuguete();
+  const home = tmp('resta-home-');
+  const informe = path.join(raiz, 'informe.json');
+  const r = correr(['--cases', casoDePieza(raiz), '--harness', arnes, '--model', 'm-uno', '--runs', '2', '--json', informe], { agente: agentePiezas(raiz), home });
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  const x = JSON.parse(fs.readFileSync(informe, 'utf8')).resultados[0];
+  assert.strictEqual(x.pieza, 'pieza-de-juguete');
+  assert.strictEqual(x.control, undefined);
+  // con la pieza cumplen las 4; sin ella ninguna, y no por la base: la base llega a los dos lados
+  assert.deepStrictEqual([x.con.corridas, x.con.cumplieron, x.sin.corridas, x.sin.cumplieron], [4, 4, 4, 0], JSON.stringify(x));
+  assert.deepStrictEqual(x.sin.no_cumplieron_por, { 'no vio la pista': 4 });
+  // cada tarea contra sí misma: las dos caen sin la pieza
+  assert.deepStrictEqual(x.por_tarea.map((t) => [t.tarea, t.con.cumplieron, t.sin.cumplieron, t.cae]), [['t1', 2, 0, true], ['t2', 2, 0, true]]);
+  // los tokens se suman por lado: el lado con la pieza leyó más entrada
+  for (const l of [x.con, x.sin]) {
+    assert.deepStrictEqual([l.tokens.cache_leida, l.tokens.cache_escrita, l.tokens.salida], [400, 20, 12]);
+    assert.strictEqual(l.tokens.total, l.tokens.entrada + 432);
+  }
+  assert.ok(x.con.tokens.entrada > x.sin.tokens.entrada, JSON.stringify([x.con.tokens, x.sin.tokens]));
+  assert.match(r.stdout, /pieza-de-juguete · m-uno: con la pieza 4\/4 cumplen · sin ella 0\/4 · tokens con \d+ \(400 de caché\)/);
+  assert.match(r.stdout, /caen sin la pieza: t1, t2/);
+
+  // una corrida que no dijo sus tokens deja la suma de su lado en null, no parcial
+  assert.strictEqual(R.tokensDe({ total_cost_usd: 1 }), null);
+  assert.deepStrictEqual(R.tokensDe({ usage: { input_tokens: 2, output_tokens: 1 } }), { entrada: 2, cache_leida: 0, cache_escrita: 0, salida: 1 });
+  // una tarea sin corridas medidas de un lado no se sabe si cae
+  assert.deepStrictEqual(R.porTarea([{ tarea: 'a', medida: true, cumple: true }], [{ tarea: 'a', medida: false }]).map((t) => t.cae), [null]);
+  // 1 de 3 sin la pieza cae; 2 de 3 no
+  const corr = (n, si) => Array.from({ length: n }, (_, i) => ({ tarea: 'a', medida: true, cumple: i < si }));
+  assert.strictEqual(R.porTarea(corr(3, 3), corr(3, 1))[0].cae, true);
+  assert.strictEqual(R.porTarea(corr(3, 3), corr(3, 2))[0].cae, false);
+});
+
+test('T19 Subtraction_GuidePiece_ByHookNotice @T-446: una pieza que llega como aviso la imprime un gancho del laboratorio en su evento', () => {
+  const raiz = tmp('resta-t19-');
+  const arnes = arnesDeJuguete();
+  const home = tmp('resta-home-');
+  const informe = path.join(raiz, 'informe.json');
+  const casos = casoDePieza(raiz, { pieza: { via: 'UserPromptSubmit', sin: 'otra.md' } });
+  const r = correr(['--cases', casos, '--harness', arnes, '--model', 'm-uno', '--json', informe], { agente: agentePiezas(raiz), home });
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  const x = JSON.parse(fs.readFileSync(informe, 'utf8')).resultados[0];
+  // la base sigue llegando por el texto de sistema; la pieza, por el gancho
+  assert.deepStrictEqual([x.con.cumplieron, x.sin.cumplieron], [2, 0], JSON.stringify(x));
+  assert.deepStrictEqual(x.sin.no_cumplieron_por, { 'no vio la pista': 2 });
+
+  // el gancho del aviso imprime el archivo que se le da, y corre con la casa del laboratorio
+  const casa = tmp('resta-casa-t19-');
+  const aviso = path.join(casa, 'aviso.txt');
+  fs.writeFileSync(aviso, "PISTA con 'comillas' y $HOME\n");
+  const s = R.settingsDelLaboratorio({ ganchos: [], lista: {}, copia: arnes, casa, aviso: { evento: 'SessionStart', archivo: aviso } });
+  assert.deepStrictEqual(Object.keys(s.hooks), ['SessionStart']);
+  const salida = spawnSync('sh', ['-c', s.hooks.SessionStart[0].hooks[0].command], { encoding: 'utf8' });
+  assert.strictEqual(salida.stdout, "PISTA con 'comillas' y $HOME\n", salida.stderr);
+});
+
+test('T20 Subtraction_GuidePiece_Validation @T-446: una pieza mal declarada no se corre, y no apaga nada', () => {
+  const arnes = arnesDeJuguete();
+  const home = tmp('resta-home-');
+  for (const [pieza, extra, motivo] of [
+    [{}, { control: 'toy-switch' }, /no trae control ni quitar/],
+    [{}, { quitar: { env: { TYCON_TOY_SWITCH: 'off' } } }, /no trae control ni quitar/],
+    [{ via: 'PreToolUse' }, {}, /la vía de la pieza tiene que ser una de/],
+    [{ nombre: ' ' }, {}, /la pieza no tiene nombre/],
+    [{ con: 'no-esta.md' }, {}, /el texto «con» de la pieza/],
+    [{ sin: '../afuera.md' }, {}, /el texto «sin» de la pieza/],
+    [{ base: 'base.md' }, {}, /la base de la pieza no es una lista/],
+    [{ base: ['falta.md'] }, {}, /el texto de base falta\.md/],
+  ]) {
+    const raiz = tmp('resta-t20-');
+    fs.writeFileSync(path.join(raiz, 'afuera.md'), 'PISTA\n');
+    const rn = correr(['--cases', casoDePieza(raiz, { pieza, extra }), '--harness', arnes, '--model', 'm-uno'], { agente: agentePiezas(raiz), home });
+    assert.strictEqual(rn.status, 2, `${JSON.stringify(pieza)}: ${rn.stderr}`);
+    assert.match(rn.stderr, motivo, JSON.stringify(pieza));
+  }
+  // un texto que es un enlace no se lee: podría traer algo de afuera del caso
+  const raizE = tmp('resta-t20e-');
+  const casos = casoDePieza(raizE);
+  fs.rmSync(path.join(casos, 'con.md'));
+  fs.symlinkSync(path.join(casos, 'otra.md'), path.join(casos, 'con.md'));
+  const re = correr(['--cases', casos, '--harness', arnes, '--model', 'm-uno'], { agente: agentePiezas(raizE), home });
+  assert.strictEqual(re.status, 2, re.stderr);
+  assert.match(re.stderr, /el texto «con» de la pieza/);
+});
+
+test('T21 Subtraction_TokenFile_NeverInEnvironment @T-446: con el token, el agente corre con la casa del laboratorio y lo recibe por el descriptor 3', () => {
+  const raiz = tmp('resta-t21-');
+  const arnes = arnesDeJuguete();
+  const home = tmp('resta-home-');
+  const SECRETO = `tok-${crypto.randomUUID()}`;
+  const guardado = path.join(tmp('resta-token-'), 'claude-token');
+  fs.writeFileSync(guardado, SECRETO, { mode: 0o600 });
+  // el agente deja lo que vio en su carpeta, y el corrector lo copia afuera antes de que se borre
+  const visto = path.join(raiz, 'visto.json');
+  const corrector = [
+    "const fs = require('fs'); const path = require('path');",
+    `module.exports.corregir = ({ dir }) => { fs.copyFileSync(path.join(dir, 'ambiente.json'), ${JSON.stringify(visto)}); return { cumple: true, motivo: 'ok' }; };`,
+    '',
+  ].join('\n');
+  const informe = path.join(raiz, 'informe.json');
+  const r = correr(['--cases', casoDePieza(raiz, { corrector }), '--case', 'pieza', '--harness', arnes, '--model', 'm-uno', '--json', informe, '--token-file', guardado],
+    { agente: agentePiezas(raiz), home, env: { ANTHROPIC_API_KEY: 'llave-de-api', CLAUDE_CODE_OAUTH_TOKEN: 'otro', CLAUDE_CODE_PLUGIN_DIRS: '/x', CLAUDECODE: '1' } });
+  assert.strictEqual(r.status, 0, r.stderr + r.stdout);
+  const v = JSON.parse(fs.readFileSync(visto, 'utf8'));
+  assert.strictEqual(v.token, SECRETO, 'el agente lee el token de su descriptor');
+  // en su ambiente: dónde está el token y la limpieza para sus comandos; ninguna credencial ni nada de la sesión que lo lanzó
+  const { HOME: casaVista, ...resto } = v.env;
+  assert.deepStrictEqual(resto, { CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: String(R.FD_DEL_TOKEN), CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' });
+  assert.notStrictEqual(casaVista, home, 'la HOME del agente no es la de quien corre');
+  assert.match(path.basename(casaVista), /^resta-casa-/);
+  // el token no aparece en la salida ni en el informe
+  for (const t of [r.stdout, r.stderr, fs.readFileSync(informe, 'utf8')]) assert.ok(!t.includes(SECRETO));
+
+  // el archivo del token se revisa sin leerlo, y el motivo no lo trae
+  assert.strictEqual(R.validarArchivoDelToken(guardado, { home }), null);
+  fs.chmodSync(guardado, 0o644);
+  assert.match(R.validarArchivoDelToken(guardado, { home }), /permisos 600/);
+  const rmal = correr(['--cases', casoDePieza(tmp('resta-t21m-')), '--harness', arnes, '--model', 'm-uno', '--token-file', guardado], { agente: agentePiezas(raiz), home });
+  assert.strictEqual(rmal.status, 2, rmal.stderr);
+  assert.match(rmal.stderr, /no uso el token: .*permisos 600/);
+  assert.ok(!rmal.stderr.includes(SECRETO) && !rmal.stdout.includes(SECRETO));
+  fs.chmodSync(guardado, 0o600);
+  const enlace = path.join(path.dirname(guardado), 'enlace');
+  fs.symlinkSync(guardado, enlace);
+  assert.match(R.validarArchivoDelToken(enlace, { home }), /no es un archivo común/);
+  assert.match(R.validarArchivoDelToken(path.join(path.dirname(guardado), 'no-esta'), { home }), /no está/);
+  const enRepo = tmp('resta-repo-');
+  fs.mkdirSync(path.join(enRepo, '.git'));
+  fs.mkdirSync(path.join(enRepo, 'sub'));
+  fs.writeFileSync(path.join(enRepo, 'sub', 'tok'), 'x', { mode: 0o600 });
+  assert.match(R.validarArchivoDelToken(path.join(enRepo, 'sub', 'tok'), { home }), /adentro de un repo/);
+  const casaFalsa = tmp('resta-casa-sync-');
+  for (const d of ['Documents', 'Library']) {
+    fs.mkdirSync(path.join(casaFalsa, d));
+    fs.writeFileSync(path.join(casaFalsa, d, 'tok'), 'x', { mode: 0o600 });
+    assert.match(R.validarArchivoDelToken(path.join(casaFalsa, d, 'tok'), { home: casaFalsa }), /se sincroniza/, d);
+  }
+  const vacio = path.join(path.dirname(guardado), 'vacio');
+  fs.writeFileSync(vacio, '', { mode: 0o600 });
+  assert.match(R.validarArchivoDelToken(vacio, { home }), /vacío/);
+
+  // sin --token-file, el agente sigue como antes: con la HOME de quien corre y sin descriptor
+  const env = R.ambienteDelAgente([], { HOME: home, ANTHROPIC_API_KEY: 'k' });
+  assert.deepStrictEqual([env.HOME, env.ANTHROPIC_API_KEY, env.CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR], [home, 'k', undefined]);
+});
