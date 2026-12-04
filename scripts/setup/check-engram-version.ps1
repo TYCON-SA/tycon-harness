@@ -4,26 +4,15 @@
 # Ver el header de la versión .sh para el porqué (las memorias se comparten por git; si
 # una máquina escribe otro formato, el resto no las lee y NO da error).
 #
-# Actualiza sola a la versión del equipo con `go install ...@vX.Y.Z`, que es el método
-# que usa el equipo en Windows (onboarding/new-dev-harness-setup.md paso 5a) y el que
-# recomienda el README oficial de engram: los binarios prebuilt no están firmados y
-# Windows Defender los marca como falso positivo, así que se compila local.
-#
-# ✅ VENTAJA SOBRE MAC: `go install ...@v1.12.0` instala la versión EXACTA. El
-# `brew upgrade` de la fórmula en Mac instala la ÚLTIMA que tenga, así que si el equipo eligiera
-# a propósito una versión anterior a la última, en Mac no se le puede acertar y en
-# Windows sí. Windows quedó con el camino más preciso de los dos.
-#
-# Precondiciones — si falla cualquiera, cae al aviso manual:
-#   - `TYCON_ENGRAM_AUTO_UPGRADE` != 0 (default: ON)
-#   - `go` en el PATH (es prerequisito del onboarding en Windows, paso 0)
-#   - engram vive en el bin de Go (o sea, se instaló así). Si está en otro lado, se
-#     instaló de otra forma y pisarlo con go install dejaría dos binarios distintos.
+# Atrasado: NO actualiza nada. Da el comando de engram-upgrade.js (al lado de este guion), para correrlo con las sesiones
+# cerradas: respalda la base y el ejecutable, cuenta la memoria antes y después e instala el número exacto con su huella.
+# Al arrancar, la sesión ya está abriendo la base, y desde la 3.x engram la migra al abrirla. Sin ese guion, el comando a
+# mano: `go install ...@vX.Y.Z` o el archivo publicado del número del equipo.
 #
 # NUNCA hace downgrade: si tu versión es más nueva que la del equipo, sólo avisa.
 #
 # Fail-open total. Opt-outs: TYCON_NO_ENGRAM_VERSION_CHECK=1 (todo) ·
-#                            TYCON_ENGRAM_AUTO_UPGRADE=0 (deja el aviso, saca el update).
+#                            TYCON_ENGRAM_AUTO_UPGRADE=0 (se acepta y no cambia nada: ya no actualiza nunca).
 #
 # Uso:
 #   .\check-engram-version.ps1         # respeta el throttle
@@ -53,12 +42,31 @@ if ($TyconPsMajor -lt 7) {
     exit 1
 }
 
+# Con qué Node se leen la carpeta del estado y la alarma: el propio del arnés (<casa>/node/current; la casa es TYCON_HOME
+# o ~/.tycon — copia de la regla de tycon-home.js#harnessNode, declarada en scripts/tests/fixtures/harness-node-copies.json)
+# si está; si no, el `node` del PATH. El arranque puede no tener `node` en el PATH, y sin él la alarma no saldría nunca.
+function Get-EngramNode {
+    if ($env:TYCON_HARNESS_NODE -ne '0') {
+        $casa = if ($env:TYCON_HOME) { $env:TYCON_HOME } else { Join-Path $HOME '.tycon' }
+        if ([System.IO.Path]::IsPathRooted($casa)) {
+            $cur = Join-Path (Join-Path $casa 'node') 'current'
+            foreach ($bin in @((Join-Path $cur 'node.exe'), (Join-Path (Join-Path $cur 'bin') 'node'))) {
+                if (Test-Path -LiteralPath $bin -PathType Leaf) { return $bin }
+            }
+        }
+    }
+    return 'node'
+}
+$script:EngramNode = Get-EngramNode
+# el comando que se le muestra a la persona: `node` si su terminal lo tiene; si no, el del arnés por su ruta
+$script:NodeCmd = if (Get-Command node -ErrorAction SilentlyContinue) { 'node' } else { "& `"$($script:EngramNode)`"" }
+
 # Sin Claude Code (TYCON_HARNESS_CLAUDE=off) nada va a la carpeta de Claude Code: el sello va a la carpeta del estado, la
 # que da la regla (harness/tycon-home.js). Si no contesta, el temporal: nunca la de Claude Code.
 function Get-OffStateDir {
     $lib = Join-Path (Join-Path $PSScriptRoot 'harness') 'tycon-home.js'
     if (-not (Test-Path $lib)) { return $null }
-    try { $d = (& node -e 'process.stdout.write(require(process.argv[1]).stateDir())' $lib 2>$null | Out-String).Trim(); if ($LASTEXITCODE -eq 0 -and $d) { return $d } } catch { }
+    try { $d = (& $script:EngramNode -e 'process.stdout.write(require(process.argv[1]).stateDir())' $lib 2>$null | Out-String).Trim(); if ($LASTEXITCODE -eq 0 -and $d) { return $d } } catch { }
     return $null
 }
 # los sellos: con Claude Code, en su carpeta (la de tycon-home.js); sin él, en la carpeta del estado (sin ella, en el
@@ -66,7 +74,7 @@ function Get-OffStateDir {
 function Get-ClaudeDir {
     $lib = Join-Path (Join-Path $PSScriptRoot 'harness') 'tycon-home.js'
     if (-not (Test-Path $lib)) { return $null }
-    try { $d = (& node -e 'process.stdout.write(require(process.argv[1]).claudeDir())' $lib 2>$null | Out-String).Trim(); if ($LASTEXITCODE -eq 0 -and $d) { return $d } } catch { }
+    try { $d = (& $script:EngramNode -e 'process.stdout.write(require(process.argv[1]).claudeDir())' $lib 2>$null | Out-String).Trim(); if ($LASTEXITCODE -eq 0 -and $d) { return $d } } catch { }
     return $null
 }
 $StampDir = Get-ClaudeDir
@@ -83,6 +91,32 @@ function Get-Semver([string]$text) {
 try {
     $scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
     $pinFile = Join-Path (Split-Path -Parent (Split-Path -Parent $scriptDir)) 'engram-version'
+
+    # la alarma de una actualización que perdió memoria (la deja engram-upgrade.js): en CADA arranque hasta --restore o --acknowledge
+    $tyconHomeLib = Join-Path (Join-Path $scriptDir 'harness') 'tycon-home.js'
+    if (Test-Path $tyconHomeLib) {
+        try {
+            # sin comillas dobles dentro del node -e: pwsh 7.0 a 7.2 las pasan rotas y la alarma no saldría nunca
+            $alarmDir = (& $script:EngramNode -e 'process.stdout.write(require(process.argv[1]).stateDir())' $tyconHomeLib 2>$null | Out-String).Trim()
+            $alarmFile = if ($alarmDir) { Join-Path $alarmDir 'engram-upgrade-alarm.json' } else { $null }
+            if ($alarmFile -and (Test-Path $alarmFile)) {
+                $alarm = Get-Content $alarmFile -Raw | ConvertFrom-Json
+                # el comando para volver se arma con la ruta de este guion y la carpeta del respaldo: la ruta que guardó la
+                # alarma puede ser la de una versión del arnés que ya no está
+                $up = Join-Path $scriptDir 'engram-upgrade.js'
+                $volver = if ($alarm.respaldo) { "$($script:NodeCmd) `"$up`" --restore `"$($alarm.respaldo)`"" } else { $alarm.volver }
+                Write-Host "🛑 tycon: la última actualización de engram en esta máquina PERDIÓ memoria, no pudo abrir la base o no terminó:"
+                Write-Host "   $($alarm.motivo)"
+                if ($alarm.fase -eq 'instalando') {
+                    Write-Host "   Volvé a correr el guion: $($script:NodeCmd) `"$up`" (si la ejecución se cortó antes de cambiar nada, sigue sola; si no, dice cómo volver)"
+                } else {
+                    Write-Host "   Para volver: $volver"
+                }
+                Write-Host "   Si una persona ya la revisó y no se perdió nada: $($script:NodeCmd) `"$up`" --acknowledge"
+                Write-Host "   Los dos los corre la persona, en una terminal, con las sesiones de Claude Code y de Codex cerradas."
+            }
+        } catch { }
+    }
 
     if (-not (Test-Path $pinFile)) { exit 0 }
     if (-not (Get-Command engram -ErrorAction SilentlyContinue)) { exit 0 }
@@ -101,70 +135,28 @@ try {
     $local = Get-Semver $localRaw
     if (-not $local) { exit 0 }
 
-    $goPkg = 'github.com/Gentleman-Programming/engram/cmd/engram'
-    $cmd = "go install $goPkg@v$pin"
-    $needsUpgrade = $false
+    # cuando la versión mayor pasa de la primera, el paquete de Go la lleva en la ruta (/v2, /v3…): sin ella `go install` no la encuentra
+    $goPkg = if ($pin.Major -ge 2) { "github.com/Gentleman-Programming/engram/v$($pin.Major)/cmd/engram" } else { 'github.com/Gentleman-Programming/engram/cmd/engram' }
+    $cmd = "go install $goPkg@v$pin, o la $pin desde su archivo publicado (guía de alta, paso de engram)"
+    $upgrader = Join-Path $scriptDir 'engram-upgrade.js'
+    $hasUpgrader = Test-Path $upgrader
 
     # --- A · DRIFT ---
     if ($local -ne $pin) {
         if ($local -lt $pin) {
-            $needsUpgrade = $true
             Write-Host "⚠ tycon: engram $local — el equipo usa la $pin (con una versión distinta podés no ver memorias que escribió el resto)."
+            # --- A2 · el comando, nunca la actualización: al arrancar, la sesión ya está abriendo la base ---
+            if ($hasUpgrader) {
+                Write-Host "   Para actualizar sin perder memoria, cerrá las sesiones de Claude Code y de Codex y corré en una terminal:"
+                Write-Host "       $($script:NodeCmd) `"$upgrader`" --to $pin"
+                Write-Host "   (respalda la base y la cuenta antes y después; si algo baja, avisa y da el comando para volver)"
+                Write-Host "   Lo corre la persona, en una terminal: un agente no lo corre desde una sesión, ni con --stop-server."
+            } else {
+                Write-Host "   Con las sesiones cerradas y la base respaldada, actualizá a mano: $cmd"
+            }
         } else {
             Write-Host "⚠ tycon: tenés engram $local, más nueva que la del equipo ($pin). Las memorias que guardes pueden no verse en las máquinas del resto."
-            Write-Host "   Si la $local anda bien, poné ese número en el archivo ``engram-version`` del arnés y commiteá: el resto se actualiza solo."
-        }
-    }
-
-    # --- A2 · ALINEACIÓN AUTOMÁTICA (sólo si estás ATRASADO; nunca downgrade) ---
-    if ($needsUpgrade) {
-        $failedStamp = Join-Path $StampDir '.tycon-engram-upgrade-failed'
-        $goBin = $null
-        try { $goBin = (& go env GOPATH 2>$null | Out-String).Trim() } catch { }
-        $engramPath = (Get-Command engram -ErrorAction SilentlyContinue).Source
-
-        # Anti-loop: si ya se intentó alinear a ESTA misma versión y quedó en otra, no
-        # se reintenta en cada arranque. Un intento que "anda" pero deja otra versión
-        # reintentaría para siempre, compilando en cada sesión y sin llegar nunca.
-        $alreadyFailed = $false
-        if (Test-Path $failedStamp) {
-            $alreadyFailed = ((Get-Content $failedStamp -Raw).Trim() -eq $pin.ToString())
-        }
-
-        $canAuto = ($env:TYCON_ENGRAM_AUTO_UPGRADE -ne '0') -and
-                   (-not $alreadyFailed) -and
-                   $goBin -and $engramPath -and
-                   ($engramPath -like (Join-Path $goBin 'bin\engram*'))
-
-        if (-not $canAuto) {
-            Write-Host "   Actualizá cuando puedas: $cmd"
-            if (-not $goBin) { Write-Host "   (necesitás Go — ver onboarding/new-dev-harness-setup.md paso 0)" }
-        } else {
-            Write-Host "   Actualizando sola a la $pin (compila, puede tardar un poco)…"
-            $ok = $false
-            try {
-                & go install "$goPkg@v$pin" 2>$null
-                $ok = ($LASTEXITCODE -eq 0)
-            } catch { $ok = $false }
-
-            $new = Get-Semver ((& engram version 2>$null | Out-String))
-
-            if ($ok -and $new -eq $pin) {
-                Remove-Item $failedStamp -ErrorAction SilentlyContinue
-                Write-Host "   ✓ Listo: engram $new"
-            } else {
-                try {
-                    $dir = Split-Path -Parent $failedStamp
-                    if ($dir -and -not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-                    Set-Content -Path $failedStamp -Value $pin.ToString() -NoNewline
-                } catch { }
-                if (-not $ok) {
-                    Write-Host "   ⚠ No se pudo actualizar sola. Probá a mano: $cmd"
-                } else {
-                    Write-Host "   ⚠ Quedó en la $(if ($new) { $new } else { 'desconocida' }), no en la $pin."
-                }
-                Write-Host "   No lo reintento solo hasta que la versión del equipo cambie."
-            }
+            Write-Host "   Si la $local anda bien, poné ese número en el archivo ``engram-version`` del arnés y commiteá: el resto recibe el aviso con el comando."
         }
     }
 
@@ -182,7 +174,7 @@ try {
     }
 
     Write-Host "ℹ tycon: salió engram $upstream. El equipo sigue en la $pin, nadie la probó todavía."
-    Write-Host "   Si la probás unos días y la memoria sigue andando, poné ese número en el archivo ``engram-version`` del arnés: el resto se actualiza solo."
+    Write-Host "   Si la probás unos días y la memoria sigue andando, poné ese número en el archivo ``engram-version`` del arnés: el resto recibe el aviso con el comando."
 
     if (-not $Check) {
         try {

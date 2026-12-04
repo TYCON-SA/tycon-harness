@@ -10,7 +10,7 @@
 # llamada. Los repos son de laboratorio: uno con git, uno que no existe y una carpeta suelta sin git.
 # 🔴 Nada acá toca el engram real de la máquina ni un repo del equipo: el engram de mentira no escribe nada.
 # Rojo que atrapa: con el repo inexistente el guion sale 0 con «✓ repo-fantasma».
-# Correr: bash scripts/tests/validate-engram-upgrade.test.sh   (~2 s)
+# Correr: bash scripts/tests/validate-engram-upgrade.test.sh   (~3 s)
 
 set -uo pipefail
 RAIZ="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
@@ -110,6 +110,54 @@ if [ "$RC" != 0 ] && printf '%s\n' "$SAL" | grep "RESULTADO: ROJO" >/dev/null &&
   ok "un arnés que declara memoria y no tiene el índice sigue en ROJO"
 else
   no "arnés con memoria y sin índice: esperaba rc≠0, «✗ manifest» y ROJO; rc=$RC — salida: $SAL"
+fi
+
+# ── el índice en versión 2: sólo vale si la versión anterior lo lee ───────────────────────────────
+# La falla que caza: engram 2.x/3.x pasa el índice a la versión 2. Si el guion la aceptara sin más, se propagaría una
+# versión cuyo índice las máquinas viejas podrían no leer, y esa falla no da error: dejan de aparecer memorias. Con la
+# 2, el guion exige OLD_ENGRAM y mide con él, en una carpeta de datos propia (nunca la de la casa).
+# Rojo que atrapa: con el índice en 2 y sin OLD_ENGRAM sale «VERDE»; o la versión anterior que no encuentra nada sale ✓.
+lab_harness "$T/arnes-v2"; echo "tycon" > "$T/arnes-v2/.engram-project"
+mkdir -p "$T/arnes-v2/.engram"; printf '{"version": 2, "chunks": []}\n' > "$T/arnes-v2/.engram/manifest.json"
+vieja() { # <modo: encuentra|nada> → un engram anterior de mentira en $T/vieja-<modo>; anota la carpeta de datos
+  {
+    printf '#!/bin/sh\n'
+    printf 'echo "vieja $* datos=${ENGRAM_DATA_DIR:-NINGUNA}" >> "%s/vieja.log"\n' "$T"
+    printf 'case "$1" in\n  sync) echo "imported 3 chunks" ;;\n'
+    if [ "$1" = encuentra ]; then printf '  search) echo "[1] memoria importada" ;;\n'; fi
+    printf 'esac\nexit 0\n'
+  } > "$T/vieja-$1"
+  chmod +x "$T/vieja-$1"
+}
+vieja encuentra; vieja nada
+run_v2() { # [OLD_ENGRAM] → corre el guion del arnés con índice 2; deja SAL y RC
+  SAL="$(env -i HOME="$T/home" PATH="$T/bin:/usr/bin:/bin" LLAMADAS="$LLAMADAS" TYCON_ENGRAM=1 \
+    TYCON_NO_NIGHTLY_EXAM=1 TARGET=9.9.9 OLD_ENGRAM="${1:-}" bash "$T/arnes-v2/scripts/setup/validate-engram-upgrade.sh" 2>&1)"; RC=$?
+}
+run_v2
+if [ "$RC" != 0 ] && printf '%s\n' "$SAL" | grep "no se midió que la versión anterior lo lea" >/dev/null; then
+  ok "con el índice en 2 y sin la versión anterior, ROJO y dice qué falta"
+else
+  no "índice 2 sin OLD_ENGRAM: esperaba rc≠0 y el pedido de OLD_ENGRAM; rc=$RC — salida: $SAL"
+fi
+: > "$T/vieja.log"; run_v2 "$T/vieja-encuentra"
+if [ "$RC" = 0 ] && printf '%s\n' "$SAL" | grep "la versión anterior importó y encuentra 1" >/dev/null \
+   && grep -q "datos=" "$T/vieja.log" && ! grep -qE "datos=(NINGUNA|$T/home)" "$T/vieja.log"; then
+  ok "con el índice en 2 y la versión anterior que lo lee, VERDE, con una carpeta de datos propia"
+else
+  no "índice 2 con la versión anterior que lee: esperaba rc=0 y carpeta propia; rc=$RC — salida: $SAL — vieja: $(cat "$T/vieja.log")"
+fi
+run_v2 "$T/vieja-nada"
+if [ "$RC" != 0 ] && printf '%s\n' "$SAL" | grep "no encuentra nada" >/dev/null; then
+  ok "si la versión anterior importa pero no encuentra nada, ROJO"
+else
+  no "índice 2 con la versión anterior que no encuentra: esperaba rc≠0; rc=$RC — salida: $SAL"
+fi
+run_v2 "$T/no-existe"
+if [ "$RC" != 0 ] && printf '%s\n' "$SAL" | grep "no pude medir" >/dev/null; then
+  ok "una versión anterior que no existe es «no pude medir», no un ✓"
+else
+  no "OLD_ENGRAM inexistente: esperaba rc≠0 y «no pude medir»; rc=$RC — salida: $SAL"
 fi
 
 echo "validate-engram-upgrade: $((TOTAL-FALLOS))/$TOTAL"

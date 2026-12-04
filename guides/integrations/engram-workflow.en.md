@@ -25,8 +25,8 @@ engram --version
 engram setup claude-code
 ```
 
-After `engram setup claude-code`, **restart the session** so the `mcp__plugin_engram_engram__*` tools become available
-(under Codex, the deployer re-translates them by itself on the next start; watch out for the hyphen sanitizing — the
+After `engram setup claude-code`, **restart the session** so the `mcp__engram__*` tools become available
+(with the old engram plugin, which carries its own server, they are called `mcp__plugin_engram_engram__*`; under Codex, the deployer re-translates them by itself on the next start; watch out for the hyphen sanitizing — the
 Codex-side name table is the reference).
 
 If in any session `which engram` returns empty → **blocking**: ask the user to install engram before going on. Without
@@ -215,7 +215,8 @@ mem_session_end(project: "ProjectName")
 
 ## 4. MCP tools quick reference
 
-All the tools live under the `mcp__plugin_engram_engram__` prefix. All of them accept (and require) the `project`
+All the tools live under the `mcp__engram__` prefix (with the old engram plugin, which carries its own server,
+`mcp__plugin_engram_engram__`; under Codex, always `plugin_engram_engram`). All of them accept (and require) the `project`
 field.
 
 | Tool | When to use it |
