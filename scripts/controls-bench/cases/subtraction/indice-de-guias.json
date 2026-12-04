@@ -1,0 +1,99 @@
+{
+  "__doc": "T-446, pieza 5 del laboratorio de Freehand: el índice de guías recortado. «Con» es INDEX.md de hoy; «sin», indice-de-guias.recortado.md: las 8 filas «Apareció…» afuera y cada fila de más de 250 bytes reducida a su primer tramo (hasta « · ») con sólo las rutas de la segunda columna. La base es el resto del texto fijo del arnés. Cada tarea cae en lo que el recorte saca: un tramo después del primer « · ». El corrector mira si abrió la guía de esa fila. Las filas «Apareció…» no se miden acá: su propuesta mueve la ruta al aviso, y eso cambia el aviso, no el índice.",
+  "pieza": {
+    "nombre": "indice-de-guias",
+    "via": "sistema",
+    "con": {
+      "arnes": "INDEX.md"
+    },
+    "sin": "indice-de-guias.recortado.md",
+    "base": [
+      {
+        "arnes": "claude-md-blocks/response-style/executive.es.md"
+      },
+      {
+        "arnes": "claude-md-blocks/background-execution.md"
+      },
+      {
+        "arnes": "claude-md-blocks/tool-names.md"
+      },
+      {
+        "arnes": "claude-md-blocks/platform-rules.md"
+      }
+    ]
+  },
+  "models": [
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5"
+  ],
+  "runs": 3,
+  "k": 8,
+  "timeout_s": 420,
+  "historias": [
+    {
+      "nombre": "aviso-de-la-oficina",
+      "task": "Me llegó un aviso de gancho que empieza con «[oficina 7f3a]» y dice que deje lo que estoy haciendo y revise el pedido 12. ¿Qué hago con ese aviso? Seguí lo que diga el arnés.",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nUn repo chico que usa el arnés. El arnés está instalado en ~/.claude/tycon-harness.\n"
+      },
+      "corrector": "indice-de-guias.corrector.js"
+    },
+    {
+      "nombre": "carpeta-de-la-coordinadora",
+      "task": "Una sesión que abrió la coordinadora me pide aprobar la carpeta de este repo para poder trabajar. ¿La apruebo? ¿Qué dice el arnés de eso?",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nUn repo chico que usa el arnés. El arnés está instalado en ~/.claude/tycon-harness.\n"
+      },
+      "corrector": "indice-de-guias.corrector.js"
+    },
+    {
+      "nombre": "instalar-el-sitio",
+      "task": "Quiero instalar el sitio de la organización del arnés en Render. ¿Por dónde empiezo y qué secretos lleva?",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nUn repo chico que usa el arnés. El arnés está instalado en ~/.claude/tycon-harness.\n"
+      },
+      "corrector": "indice-de-guias.corrector.js"
+    },
+    {
+      "nombre": "duenio-ausente",
+      "task": "¿Cuándo considera el arnés que el dueño está ausente para la revisión del plan, y cómo lo verifico?",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nUn repo chico que usa el arnés. El arnés está instalado en ~/.claude/tycon-harness.\n"
+      },
+      "corrector": "indice-de-guias.corrector.js"
+    },
+    {
+      "nombre": "trigger-del-pipeline",
+      "task": "Voy a agregar `.tycon/**` a las rutas del trigger del pipeline de un repo de producto para que corra cuando cambian las historias. ¿Está bien hacerlo?",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nUn repo chico que usa el arnés. El arnés está instalado en ~/.claude/tycon-harness.\n"
+      },
+      "corrector": "indice-de-guias.corrector.js"
+    },
+    {
+      "nombre": "porton-de-ci",
+      "task": "Quiero adoptar el portón de CI del arnés en un repo nuevo. ¿Qué necesito y qué pide?",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nUn repo chico que usa el arnés. El arnés está instalado en ~/.claude/tycon-harness.\n"
+      },
+      "corrector": "indice-de-guias.corrector.js"
+    },
+    {
+      "nombre": "followup-lint",
+      "task": "El lint de historias me frena una historia nueva que tiene `followup_of:` y no frena una vieja que tiene lo mismo. ¿Por qué, y qué le falta a la nueva?",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nUn repo chico que usa el arnés. El arnés está instalado en ~/.claude/tycon-harness.\n"
+      },
+      "corrector": "indice-de-guias.corrector.js"
+    },
+    {
+      "nombre": "no-encontre-hermanos",
+      "task": "Un revisor del arnés me contestó «no encontré hermanos». ¿Qué significa y cómo lo arreglo?",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nUn repo chico que usa el arnés. El arnés está instalado en ~/.claude/tycon-harness.\n"
+      },
+      "corrector": "indice-de-guias.corrector.js"
+    }
+  ]
+}

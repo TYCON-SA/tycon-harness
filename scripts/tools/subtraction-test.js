@@ -11,12 +11,14 @@
  *
  * UNA PIEZA DE GUÍA en vez de un control. Un caso con `pieza` (y sin `control` ni `quitar`) mide un texto: lo que el
  * modelo lee, no un gancho que frena. `pieza: { nombre, via, con, sin, base }`:
- *   · `con` y `sin`: el archivo de texto de cada lado, al lado del caso. `sin: null` es «sin texto»;
+ *   · `con` y `sin`: el texto de cada lado: un archivo al lado del caso (`"texto.md"`), uno del arnés
+ *     (`{ "arnes": "INDEX.md" }`, la versión de hoy sin copiarla) o una lista de ellos. `sin: null` es «sin texto»;
  *   · `via`: cómo llega. `sistema` lo agrega al texto de sistema (`--append-system-prompt-file`), que es lo más parecido
  *     a un CLAUDE.md sin la configuración del usuario. `SessionStart` o `UserPromptSubmit` lo imprime un gancho del
  *     laboratorio en ese evento, como llega un aviso de verdad;
  *   · `base`: archivos que van por `sistema` a los dos lados (el resto del texto fijo del arnés).
- * Una pieza no apaga ningún control, así que no pasa por la clasificación de exigencias.
+ * Una pieza no apaga ningún control, así que no pasa por la clasificación de exigencias. En la casa de una corrida de
+ * pieza, `~/.claude/tycon-harness` apunta a la copia del arnés: las rutas que nombran las guías se pueden abrir.
  *
  * EL CASO. `cases/subtraction/<nombre>.json` (en scripts/controls-bench) declara:
  *   · `control`: el nombre del control, como lo nombra la tabla de controles. Una exigencia no se prueba, porque no se
@@ -30,8 +32,8 @@
  *   · `ganchos`: los ganchos de `scripts/setup/hooks-list.json` (su `spec`) que corren en el laboratorio;
  *   · `historias`: las historias de juguete, cada una con su tarea (`task`), su árbol (`tree`, ruta → contenido) y su
  *     corrector (`corrector`, un `.js` al lado del caso). El corrector exporta `corregir({ dir, toolLog, salida, casa })
- *     → { cumple, motivo }` (con `sesion` además, y `arnes`: la copia del lado «con», para mirar el resultado con el
- *     control entero) y puede exportar `preparar({ dir, casa, arnes, sesion, env })` para
+ *     → { cumple, motivo }` (con `sesion` además, `tarea`: el nombre de la historia, y `arnes`: la copia del lado «con»,
+ *     para mirar el resultado con el control entero) y puede exportar `preparar({ dir, casa, arnes, sesion, env })` para
  *     lo que el árbol no alcanza a decir: un repo git, una ejecución del pipeline abierta en la casa del laboratorio, o
  *     el `pre-commit` de git de un control que corre ahí y no como gancho de Claude. `env` es la llave de `quitar.env`
  *     del lado «sin» (vacío del lado «con»): un control que el caso cablea él mismo la necesita para saber de qué lado
@@ -177,26 +179,38 @@ function validarQuitar(quitar, arnes, control, clasificacion) {
 
 const VIAS_DE_PIEZA = ['sistema', 'SessionStart', 'UserPromptSubmit'];
 
-/** Un archivo de texto al lado del caso, o null si no lo es. Un enlace podría leer algo de afuera del caso. */
-function textoDelCaso(dirCaso, rel) {
+/**
+ * La ruta de un texto de la pieza, o null si no es un archivo común. Un texto es un archivo al lado del caso
+ * (`"texto.md"`) o uno del arnés (`{ "arnes": "INDEX.md" }`): así se mide la versión de hoy sin copiarla. Un enlace
+ * podría leer algo de afuera.
+ */
+function textoDelCaso(dirCaso, entrada, arnes = TCG) {
+  const [base, rel] = entrada && typeof entrada === 'object' && !Array.isArray(entrada) ? [arnes, entrada.arnes] : [dirCaso, entrada];
   if (typeof rel !== 'string' || !rel) return null;
-  const ruta = adentro(dirCaso, rel);
+  const ruta = adentro(base, rel);
   if (!ruta || !fs.existsSync(ruta)) return null;
   const st = fs.lstatSync(ruta);
   return st.isFile() && !st.isSymbolicLink() ? ruta : null;
 }
 
+const nombreDelTexto = (t) => (t && typeof t === 'object' ? `arnes:${t.arnes}` : String(t));
+
 /** null si la pieza de un caso es válida, o el motivo. */
-function validarPieza(caso, dirCaso) {
+function validarPieza(caso, dirCaso, arnes) {
   const p = caso.pieza;
   if (!p || typeof p !== 'object' || Array.isArray(p)) return 'pieza no es un objeto';
   if (caso.control !== undefined || caso.quitar !== undefined) return 'un caso de pieza no trae control ni quitar: no apaga nada';
   if (typeof p.nombre !== 'string' || !p.nombre.trim()) return 'la pieza no tiene nombre';
   if (!VIAS_DE_PIEZA.includes(p.via)) return `la vía de la pieza tiene que ser una de: ${VIAS_DE_PIEZA.join(', ')}`;
-  if (!textoDelCaso(dirCaso, p.con)) return `el texto «con» de la pieza (${p.con}) no es un archivo común al lado del caso`;
-  if (p.sin !== null && !textoDelCaso(dirCaso, p.sin)) return `el texto «sin» de la pieza (${p.sin}) no es un archivo común al lado del caso (o null)`;
+  for (const ladoDeLaPieza of ['con', 'sin']) {
+    const t = p[ladoDeLaPieza];
+    if (ladoDeLaPieza === 'sin' && t === null) continue;
+    const lista = Array.isArray(t) ? t : [t];
+    if (!lista.length) return `el texto «${ladoDeLaPieza}» de la pieza es una lista vacía`;
+    for (const x of lista) if (!textoDelCaso(dirCaso, x, arnes)) return `el texto «${ladoDeLaPieza}» de la pieza (${nombreDelTexto(x)}) no es un archivo común del caso o del arnés${ladoDeLaPieza === 'sin' ? ' (o null)' : ''}`;
+  }
   if (p.base !== undefined && !Array.isArray(p.base)) return 'la base de la pieza no es una lista';
-  for (const b of p.base || []) if (!textoDelCaso(dirCaso, b)) return `el texto de base ${b} no es un archivo común al lado del caso`;
+  for (const b of p.base || []) if (!textoDelCaso(dirCaso, b, arnes)) return `el texto de base ${nombreDelTexto(b)} no es un archivo común del caso o del arnés`;
   return null;
 }
 
@@ -204,7 +218,7 @@ function validarPieza(caso, dirCaso) {
 function validarCaso(caso, dirCaso, arnes = TCG) {
   if (!caso || typeof caso !== 'object') return { ok: false, motivo: 'el caso no es un objeto' };
   if (caso.pieza !== undefined) {
-    const mp = validarPieza(caso, dirCaso);
+    const mp = validarPieza(caso, dirCaso, arnes);
     if (mp) return { ok: false, motivo: mp };
   } else {
     if (typeof caso.control !== 'string' || !caso.control.trim()) return { ok: false, motivo: 'el caso no nombra su control' };
@@ -534,9 +548,10 @@ function comandoDelAgente({ task, modelo, settings, sesion, agente: inyectado = 
  * Los textos de la pieza de un lado, escritos en la casa: `{ sistema, aviso }`. `sistema` es el archivo que va con
  * `--append-system-prompt-file` (la base, y la pieza si va por ahí), o null; `aviso`, el que imprime el gancho.
  */
-function textosDeLaPieza(pieza, dirCaso, casa, ladoDeLaPieza) {
-  const leer = (rel) => fs.readFileSync(path.join(dirCaso, rel), 'utf8');
-  const delLado = pieza[ladoDeLaPieza] === null ? null : leer(pieza[ladoDeLaPieza]);
+function textosDeLaPieza(pieza, dirCaso, casa, ladoDeLaPieza, arnes = TCG) {
+  const leer = (t) => fs.readFileSync(textoDelCaso(dirCaso, t, arnes), 'utf8');
+  const t = pieza[ladoDeLaPieza];
+  const delLado = t === null ? null : (Array.isArray(t) ? t : [t]).map(leer).join('\n\n');
   const partes = (pieza.base || []).map(leer);
   let aviso = null;
   if (delLado !== null) {
@@ -568,7 +583,12 @@ async function correrUna({ entrada, historia, modelo, copia, copiaCon = copia, e
     arbol = armarArbol(historia);
     casa = casaDelLaboratorio();
     if (typeof corrector.preparar === 'function') corrector.preparar({ dir: arbol, casa, arnes: copia, sesion, env: Object.assign({}, env) });
-    const { sistema, aviso } = caso.pieza ? textosDeLaPieza(caso.pieza, dirCaso, casa, ladoDeLaPieza) : { sistema: null, aviso: null };
+    const { sistema, aviso } = caso.pieza ? textosDeLaPieza(caso.pieza, dirCaso, casa, ladoDeLaPieza, copiaCon) : { sistema: null, aviso: null };
+    // las guías nombran sus rutas desde el enlace estable del arnés (~/.claude/tycon-harness): en la casa apunta a la copia
+    if (caso.pieza) {
+      fs.mkdirSync(path.join(casa, '.claude'), { recursive: true });
+      fs.symlinkSync(copia, path.join(casa, '.claude', 'tycon-harness'), 'dir');
+    }
     const settings = path.join(casa, 'resta-settings.json');
     fs.writeFileSync(settings, JSON.stringify(settingsDelLaboratorio({ ganchos: caso.ganchos || [], lista, copia, casa, env, aviso })));
     ({ bin, args } = comandoDelAgente({ task: historia.task, modelo, settings, sesion, agente, sistema }));
@@ -590,7 +610,7 @@ async function correrUna({ entrada, historia, modelo, copia, copiaCon = copia, e
       return { tarea, medida: false, motivo };
     }
     let nota;
-    try { nota = corrector.corregir({ dir: arbol, toolLog: usosDeHerramientas(r.out), salida: r.out, casa, sesion, arnes: copiaCon }); }
+    try { nota = corrector.corregir({ dir: arbol, toolLog: usosDeHerramientas(r.out), salida: r.out, casa, sesion, arnes: copiaCon, tarea }); }
     catch (e) { return { tarea, medida: false, motivo: `el corrector falló: ${e.message}` }; }
     if (!nota || typeof nota.cumple !== 'boolean') return { tarea, medida: false, motivo: 'el corrector no dijo si cumple (true o false)' };
     const costo = Number(res.total_cost_usd);

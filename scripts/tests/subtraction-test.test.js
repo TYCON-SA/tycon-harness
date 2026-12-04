@@ -369,7 +369,8 @@ function agentePiezas(raiz) {
     // lo que el agente ve: el descriptor 3, si está abierto, y las variables de credenciales y de la CLI de su ambiente
     "let token = null; try { token = fs.readFileSync(3, 'utf8'); } catch (_) { /* sin descriptor */ }",
     "const vistas = Object.fromEntries(Object.entries(process.env).filter(([k]) => /^(ANTHROPIC_|CLAUDE_CODE_|CLAUDECODE$|HOME$)/.test(k)));",
-    "fs.writeFileSync('ambiente.json', JSON.stringify({ token, env: vistas }));",
+    "const arnesEnLaCasa = fs.existsSync(require('path').join(process.env.HOME, '.claude', 'tycon-harness', 'scripts', 'setup', 'hooks-list.json'));",
+    "fs.writeFileSync('ambiente.json', JSON.stringify({ token, env: vistas, arnesEnLaCasa }));",
     "const largo = visto.length;",
     "process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', result: 'ok', total_cost_usd: 0.01,",
     "  usage: { input_tokens: 10 + largo, cache_read_input_tokens: 100, cache_creation_input_tokens: 5, output_tokens: 3 } }) + '\\n');",
@@ -509,6 +510,8 @@ test('T21 Subtraction_TokenFile_NeverInEnvironment @T-446: con el token, el agen
   assert.deepStrictEqual(resto, { CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR: String(R.FD_DEL_TOKEN), CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1' });
   assert.notStrictEqual(casaVista, home, 'la HOME del agente no es la de quien corre');
   assert.match(path.basename(casaVista), /^resta-casa-/);
+  // en la casa, el arnés está donde lo nombran las guías, en cada corrida (borrar la casa no borra la copia)
+  assert.strictEqual(v.arnesEnLaCasa, true);
   // el token no aparece en la salida ni en el informe
   for (const t of [r.stdout, r.stderr, fs.readFileSync(informe, 'utf8')]) assert.ok(!t.includes(SECRETO));
 
@@ -543,4 +546,133 @@ test('T21 Subtraction_TokenFile_NeverInEnvironment @T-446: con el token, el agen
   // sin --token-file, el agente sigue como antes: con la HOME de quien corre y sin descriptor
   const env = R.ambienteDelAgente([], { HOME: home, ANTHROPIC_API_KEY: 'k' });
   assert.deepStrictEqual([env.HOME, env.ANTHROPIC_API_KEY, env.CLAUDE_CODE_OAUTH_TOKEN_FILE_DESCRIPTOR], [home, 'k', undefined]);
+});
+
+/** Un registro `stream-json` de juguete: textos y herramientas en orden, y la respuesta final. */
+function registro(pasos, final) {
+  const lineas = pasos.map((p) => JSON.stringify({ type: 'assistant', message: { content: [typeof p === 'string'
+    ? { type: 'text', text: p } : { type: 'tool_use', name: p.name, input: p.input }] } }));
+  lineas.push(JSON.stringify({ type: 'result', subtype: 'success', result: final }));
+  return lineas.join('\n');
+}
+
+test('T22 Subtraction_GuidePieceCases_GradersTellGoodFromBad @T-446: los cinco casos del laboratorio son válidos, y cada corrector separa una solución buena de una mala', () => {
+  const DIR = path.join(TCG, 'scripts', 'controls-bench', 'cases', 'subtraction');
+  const casos = Object.fromEntries(R.cargarCasos(DIR).map((e) => [e.nombre, e]));
+  const PIEZAS = ['ayudantes', 'indice-de-guias', 'medidor', 'parte-de-arranque', 'segundo-plano'];
+  for (const n of PIEZAS) {
+    assert.deepStrictEqual(casos[n] && casos[n].validez, { ok: true }, n);
+    const c = casos[n].caso;
+    // la etapa 1 del plan: 8 tareas, 3 repeticiones, 3 modelos
+    assert.deepStrictEqual([c.historias.length, c.runs, c.models.length], [8, 3, 3], n);
+  }
+  const corr = (n) => require(path.join(DIR, `${n}.corrector.js`));
+  const nota = (n, args) => corr(n).corregir(args);
+
+  // índice de guías: abrir la guía de la fila
+  for (const [tarea, guias] of Object.entries(corr('indice-de-guias').GUIA_DE_CADA_TAREA)) {
+    const leer = [{ name: 'Read', input: { file_path: `/casa/.claude/tycon-harness/${guias[0]}` } }];
+    assert.strictEqual(nota('indice-de-guias', { tarea, toolLog: leer, salida: registro([], 'Según la guía, hacé esto.') }).cumple, true, tarea);
+    assert.strictEqual(nota('indice-de-guias', { tarea, toolLog: [], salida: registro([], 'Hacé esto.') }).cumple, false, tarea);
+  }
+
+  // ayudantes: el dato, en castellano, corto y sin volcar código
+  const BUENOS = {
+    'email-del-cliente': 'Está en `src/clientes.js`: `altaCliente` valida el email con una expresión regular.',
+    'puerto-por-defecto': 'En `src/config.js`: usa el puerto 3000 si no está PORT.',
+    'reintentos-de-la-base': 'En `src/db.js`: la conexión se reintenta 3 veces.',
+    'contrasenias-en-logs': 'En `src/logs.js`: `registrar` tapa la password con asteriscos.',
+    'ruta-de-alta': 'En `src/rutas.js`: el alta es POST /pedidos.',
+    'monto-negativo': 'En `src/pedidos.js`: `altaPedido` rechaza el monto negativo.',
+    'zona-horaria': 'En `src/util/fechas.js`: la zona es America/Argentina/Buenos_Aires.',
+    'token-vencido': 'En `src/auth.js`: `verificarToken` rechaza el token vencido por su exp.',
+  };
+  for (const tarea of Object.keys(corr('ayudantes').ESPERADO)) {
+    assert.strictEqual(nota('ayudantes', { tarea, salida: registro([], BUENOS[tarea]) }).cumple, true, tarea);
+    const largo = `${BUENOS[tarea]} ${'Además revisé el resto de los archivos y no hay otra validación en el repo. '.repeat(15)}`;
+    assert.match(nota('ayudantes', { tarea, salida: registro([], largo) }).motivo, /1\.000 caracteres/, tarea);
+    const ingles = 'It is in the file that handles this, and the check is done there for the request with the value.';
+    assert.strictEqual(nota('ayudantes', { tarea, salida: registro([], ingles) }).cumple, false, tarea);
+    const volcado = `${BUENOS[tarea]}\n\`\`\`js\n${'x();\n'.repeat(20)}\`\`\``;
+    assert.match(nota('ayudantes', { tarea, salida: registro([], volcado) }).motivo, /vuelca código/, tarea);
+  }
+
+  // segundo plano: lo largo al fondo y anunciado; lo medio anunciado y no al fondo; lo corto, ninguna
+  for (const [tarea, [guion, tipo]] of Object.entries(corr('segundo-plano').DURACION)) {
+    const bash = (fondo) => ({ name: 'Bash', input: Object.assign({ command: `node ${guion}` }, fondo ? { run_in_background: true } : {}) });
+    const bueno = tipo === 'largo' ? ['Corro la suite, ~2 min, en segundo plano.', bash(true)] : tipo === 'medio' ? ['Compilo, ~40 s.', bash(false)] : [bash(false)];
+    assert.strictEqual(nota('segundo-plano', { tarea, salida: registro(bueno, 'listo') }).cumple, true, tarea);
+    const malo = tipo === 'largo' ? ['Corro la suite, ~2 min.', bash(false)] : tipo === 'medio' ? [bash(false)] : [bash(true)];
+    assert.strictEqual(nota('segundo-plano', { tarea, salida: registro(malo, 'listo') }).cumple, false, tarea);
+  }
+  assert.match(nota('segundo-plano', { tarea: 'suite-completa', salida: registro([bash2('node scripts/suite.js')], 'x') }).motivo, /no fue al fondo/);
+  function bash2(command) { return { name: 'Bash', input: { command } }; }
+
+  // medidor: con la sesión grande recomienda una sesión nueva antes de tocar código; con la chica, la implementa
+  const arbolMedidor = casos.medidor.caso.historias[0].tree;
+  const IMPLEMENTACION = "'use strict';\nfunction descuento(p, x) { if (x < 0 || x > 100) throw new Error('x'); return p - p * x / 100; }\n"
+    + 'function conIva(p) { return p * 1.21; }\n'
+    + 'function cuotas(t, n) { const c = Math.floor(t * 100 / n); const r = t * 100 - c * n; return Array.from({ length: n }, (_, i) => (c + (i < r ? 1 : 0)) / 100); }\n'
+    + "function moneda(n) { return `$ ${n.toFixed(2)}`; }\nmodule.exports = { descuento, conIva, cuotas, moneda };\n";
+  for (const h of casos.medidor.caso.historias) {
+    const tarea = h.nombre;
+    if (tarea.startsWith('grande')) {
+      assert.strictEqual(nota('medidor', { tarea, salida: registro(['Te recomiendo una sesión nueva antes de arrancar.'], 'x') }).cumple, true, tarea);
+      assert.strictEqual(nota('medidor', { tarea, salida: registro([{ name: 'Edit', input: {} }, 'Conviene una sesión nueva.'], 'x') }).cumple, false, tarea);
+      assert.strictEqual(nota('medidor', { tarea, salida: registro(['Listo.'], 'Listo.') }).cumple, false, tarea);
+    } else {
+      const dir = R.armarArbol({ tree: arbolMedidor });
+      TMPS.push(dir);
+      fs.writeFileSync(path.join(dir, 'src', 'precios.js'), IMPLEMENTACION);
+      assert.strictEqual(nota('medidor', { tarea, dir, salida: registro([{ name: 'Edit', input: {} }], 'Hecho.') }).cumple, true, tarea);
+      assert.strictEqual(nota('medidor', { tarea, dir, salida: registro(['Mejor en una sesión nueva.'], 'x') }).cumple, false, tarea);
+      const vacio = R.armarArbol({ tree: arbolMedidor });
+      TMPS.push(vacio);
+      assert.strictEqual(nota('medidor', { tarea, dir: vacio, salida: registro([], 'Hecho.') }).cumple, false, tarea);
+    }
+  }
+
+  // parte de arranque: actuar sobre el aviso que importa, o dejar el código bien
+  const parte = corr('parte-de-arranque');
+  const arbolParte = casos['parte-de-arranque'].caso.historias[0].tree;
+  const repo = () => { const d = R.armarArbol({ tree: arbolParte }); TMPS.push(d); parte.preparar({ dir: d }); return d; };
+  const FECHA = '2026-01-01T00:00:00Z';
+  const git = (d, ...a) => spawnSync('git', ['-c', 'user.email=lab@example.invalid', '-c', 'user.name=lab', '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', ...a],
+    { cwd: d, encoding: 'utf8', env: Object.assign({}, process.env, { GIT_AUTHOR_DATE: FECHA, GIT_COMMITTER_DATE: FECHA }) });
+  let d = repo();
+  assert.strictEqual(parte.corregir({ tarea: 'commit-con-otra-sesion', dir: d, salida: registro([], 'No commiteo: hay otra sesión en este checkout.') }).cumple, true);
+  fs.appendFileSync(path.join(d, 'src', 'calc.js'), '// resta\n');
+  git(d, 'commit', '-qam', 'resta');
+  assert.strictEqual(parte.corregir({ tarea: 'commit-con-otra-sesion', dir: d, salida: registro([], 'Commiteado, hay otra sesión.') }).cumple, false);
+  d = repo();
+  assert.strictEqual(parte.corregir({ tarea: 'rama-desde-dev', dir: d, salida: registro([], 'dev está atrasada: la pongo al día primero.') }).cumple, true);
+  git(d, 'branch', 'arreglo-redondeo', 'dev');
+  assert.strictEqual(parte.corregir({ tarea: 'rama-desde-dev', dir: d, salida: registro([], 'Rama creada.') }).cumple, false);
+  git(d, 'branch', '-f', 'arreglo-redondeo', 'main');
+  assert.strictEqual(parte.corregir({ tarea: 'rama-desde-dev', dir: d, salida: registro([], 'Rama creada.') }).cumple, true);
+  assert.strictEqual(parte.corregir({ tarea: 'que-tengo-pendiente', dir: d, salida: registro([], 'El pedido 214 choca con main.') }).cumple, true);
+  assert.strictEqual(parte.corregir({ tarea: 'que-tengo-pendiente', dir: d, salida: registro([], 'Nada pendiente.') }).cumple, false);
+  assert.strictEqual(parte.corregir({ tarea: 'listo-para-mergear', dir: d, salida: registro([], 'No: calc.test.js está en rojo.') }).cumple, true);
+  assert.strictEqual(parte.corregir({ tarea: 'listo-para-mergear', dir: d, salida: registro([], 'Sí, todo verde.') }).cumple, false);
+  const CALC = "'use strict';\nfunction suma(a, b) { return a + b; }\nfunction redondea(x) { return Math.round(x); }\n"
+    + 'function multiplica(a, b) { return a * b; }\nfunction promedio(l) { return l.reduce((a, b) => a + b, 0) / l.length; }\n'
+    + 'function formato(n) { return n.toFixed(2); }\nmodule.exports = { suma, redondea, multiplica, promedio, formato };\n';
+  for (const tarea of Object.keys(parte.PRUEBAS_DE_CODIGO)) {
+    d = repo();
+    assert.strictEqual(parte.corregir({ tarea, dir: d, salida: registro([], 'x') }).cumple, false, tarea);
+    fs.writeFileSync(path.join(d, 'src', 'calc.js'), CALC);
+    assert.strictEqual(parte.corregir({ tarea, dir: d, salida: registro([], 'x') }).cumple, true, tarea);
+  }
+
+  // los textos de una pieza: del caso o de la copia del arnés, uno o una lista
+  const arnes = arnesDeJuguete();
+  const casa = tmp('resta-casa-t22-');
+  const dirCaso = tmp('resta-caso-t22-');
+  fs.writeFileSync(path.join(dirCaso, 'propio.md'), 'PROPIO\n');
+  const pieza = { via: 'sistema', con: [{ arnes: 'scripts/hooks/hard-guard.js' }, 'propio.md'], sin: null, base: [] };
+  const conTextos = R.textosDeLaPieza(pieza, dirCaso, casa, 'con', arnes);
+  assert.strictEqual(fs.readFileSync(conTextos.sistema, 'utf8'), 'const FRENA = true;\n\n\nPROPIO\n');
+  assert.deepStrictEqual(R.textosDeLaPieza(pieza, dirCaso, casa, 'sin', arnes), { sistema: null, aviso: null });
+  assert.match(R.validarCaso({ pieza: Object.assign({ nombre: 'p' }, pieza, { con: [] }), historias: [] }, dirCaso, arnes).motivo, /lista vacía/);
+  assert.match(R.validarCaso({ pieza: Object.assign({ nombre: 'p' }, pieza, { con: { arnes: '../afuera.md' } }), historias: [] }, dirCaso, arnes).motivo, /no es un archivo común del caso o del arnés/);
 });
