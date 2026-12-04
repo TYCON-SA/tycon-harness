@@ -341,3 +341,13 @@ test('A121 Inicio_LasAceptadasConLaFormaDeLasDemasListas', () => {
   assert.match(conPedido, /<span>f2 · pkg-dos · /, 'el id adelante, como en las demás');
   assert.doesNotMatch(de('aceptadas_sin_resolver'), /class="muted">f2</, 'el id no queda suelto a la derecha');
 });
+
+// 🔴 Falla con: el mismo paquete aceptado dos veces («cross-spawn» y «cross-spawn»), sin decir de qué repo es cada uno
+test('F21-b Decisiones_MismoPaquete_ConSuRepo', () => {
+  const D = require(path.join(__dirname, '..', 'site', 'decisions.js'));
+  const titulo = D._tituloDe || D.tituloDe;
+  assert.strictEqual(typeof titulo, 'function', 'decisions.js exporta tituloDe');
+  assert.strictEqual(titulo('dependencias', { paquete: 'cross-spawn', repos: ['acme/api', 'acme/web'] }), 'cross-spawn (api, web)');
+  assert.strictEqual(titulo('dependencias', { paquete: 'cross-spawn' }), 'cross-spawn', 'una foto de antes, sin repos');
+  assert.strictEqual(titulo('dependencias', { paquete: 'x', repos: ['a', 'b', 'c', 'd', 'e'] }), 'x (a, b, c y 2 más)');
+});

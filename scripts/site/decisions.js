@@ -34,7 +34,13 @@ const textoCorto = (x, n = 120) => (typeof x === 'string' && x.trim() ? x.trim()
 
 /** El título de una ficha, con lo que trae la foto de su cola. */
 function tituloDe(fuente, x) {
-  if (fuente === 'dependencias') return textoCorto(x.paquete);
+  // el mismo paquete aceptado en dos fichas se distingue por sus repos (el último tramo del nombre, hasta tres)
+  if (fuente === 'dependencias') {
+    const repos = Array.isArray(x.repos) ? x.repos.filter((r) => typeof r === 'string' && r).map((r) => r.split('/').pop()) : [];
+    const donde = repos.length ? ` (${repos.slice(0, 3).join(', ')}${repos.length > 3 ? ` y ${repos.length - 3} más` : ''})` : '';
+    const p = textoCorto(x.paquete);
+    return p ? `${p}${donde}` : null;
+  }
   if (fuente === 'vigilante') return [textoCorto(x.producto, 60), textoCorto(x.regla, 60)].filter(Boolean).join(' · ') || null;
   return textoCorto(x.titulo);
 }
@@ -174,4 +180,4 @@ function fraseSinLugar(codigo, idioma = 'es', vars = undefined) {
   return require('./texts.js').t(idioma, `decidir.${codigo}`, vars);
 }
 
-module.exports = { COLAS, ESPERAN_DECISION, itemsDeLasColas, decisiones, compararDecisiones, gravedadNormal, fraseSinLugar, repoNavegable };
+module.exports = { COLAS, ESPERAN_DECISION, itemsDeLasColas, decisiones, compararDecisiones, gravedadNormal, fraseSinLugar, repoNavegable, tituloDe };
