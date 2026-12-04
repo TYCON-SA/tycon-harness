@@ -410,8 +410,11 @@ comando: mira lo que quedó escrito.
   `status: would-undo`; con el deshacer, `undone`.
 - **Qué deshace, con el deshacer prendido.** Lo que cambió y no correspondía vuelve a lo que tenía la foto, o se borra
   si no existía, y el aviso le llega al agente.
-- **Qué no deshace.** Lo que escribió `marker.js` o un guion del arnés instalado, solos en el comando; lo que trajo un
-  comando que es sólo git y quedó igual a lo commiteado. Un cambio que pudo hacer otra sesión viva en la misma copia,
+- **Qué no deshace.** Lo que escribió `marker.js` o un guion del arnés instalado, solos en el comando (con lectores en
+  la tubería o dentro de un `for`, sin redirecciones ni sustituciones); lo que trajo un comando con git, aunque vaya con
+  tuberías u otros programas, y quedó igual a lo commiteado, al merge en curso o a `origin/main`. Una copia de trabajo
+  que desapareció entera (movida a la Papelera) no se hace nacer de nuevo: queda `copia-ausente` en `gates.log`. Un
+  cambio que pudo hacer otra sesión viva en la misma copia,
   o una edición de la misma sesión sobre ese archivo a la vez, no se deshace: queda `escritura-dudosa`, anotado (y,
   con el deshacer, avisado).
 - **Cuando no puede mirar.** Si la foto falta, no se puede leer o no coincide con su huella: en el modo que anota queda
