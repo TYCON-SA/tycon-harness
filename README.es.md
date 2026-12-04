@@ -323,7 +323,7 @@ Un ejemplo: en ACME, Pedro es el admin y Juan programa.
    no, le pide el permiso de lectura. Desde ahí, cada actualización le trae también lo del equipo.
 
 Cómo se extiende el arnés para tu organización, con un recorrido de ejemplo, en un
-[mapa interactivo](docs/charla/mapa-del-arnes.html). Es una página HTML: abrí `~/.claude/tycon-harness/docs/charla/mapa-del-arnes.html` en el navegador (en GitHub el enlace muestra su código).
+[mapa interactivo](docs/charla/mapa-del-arnes.html). Es una página HTML: abrí `~/.claude/tycon-harness/docs/charla/mapa-del-arnes.html` en el navegador (el enlace muestra su código).
 
 **Paso a paso, para quien arma el equipo.**
 

@@ -324,7 +324,7 @@ An example: at ACME, Pedro is the admin and Juan writes code.
    it and, if not, asks him for read permission. From then on, every update also brings him what belongs to the team.
 
 How the harness extends for your organization, with a worked example, in an
-[interactive map](docs/charla/mapa-del-arnes.html). It is an HTML page: open `~/.claude/tycon-harness/docs/charla/mapa-del-arnes.html` in your browser (on GitHub the link shows its source).
+[interactive map](docs/charla/mapa-del-arnes.html). It is an HTML page: open `~/.claude/tycon-harness/docs/charla/mapa-del-arnes.html` in your browser (the link shows its source).
 
 **Step by step, for whoever sets up the team.**
 
