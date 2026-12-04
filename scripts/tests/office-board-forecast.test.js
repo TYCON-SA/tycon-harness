@@ -88,7 +88,8 @@ test('T4 GroupedCard_CountsEachLineOfItsNote — una tarjeta agrupada cuenta un 
 test('T5 EachWrite_KeepsTodaysPhoto — cada guardado deja la foto del día con cuántas filas y tareas quedan; otro día, otra foto', (t) => {
   const sdir = stateDir(t);
   board.save(sdir, { pendientes: [row('A', { nota: 'x\ny' }), row('B'), row('C', { estado: 'hecho', realIso: '2026-11-21T09:00' })] }, { now: NOW });
-  assert.deepStrictEqual(readPhotos(sdir)['2026-11-21'], { filas: 2, tareas: 3, hora: '2026-11-21T10:40' });
+  // T26 (historia 8.339, @ac-7 @ac-16): la foto entera suma las altas y los cierres del día
+  assert.deepStrictEqual(readPhotos(sdir)['2026-11-21'], { filas: 2, tareas: 3, altas: 0, cierres: 1, hora: '2026-11-21T10:40' });
   const b = byTitle(readRows(sdir), 'B').id;
   board.close(sdir, b, { now: NOW + 60 * 1000 });
   assert.strictEqual(readPhotos(sdir)['2026-11-21'].tareas, 2, 'la del día queda con lo último');
@@ -267,6 +268,126 @@ test('Forecast_TodayFromTheBoardNow — la cuenta de ahora reemplaza la foto de 
   assert.strictEqual(f.estado, 'baja');
   assert.deepStrictEqual(f.semana, { altas: 3, cierres: 3 }, 'los últimos 7 días, contando hoy');
   assert.strictEqual(forecast({ fotos: down2(), now: FNOW }).semana, null, 'sin fotos con altas y cierres, no se inventan');
+});
+
+// ── Lo que guarda la foto y la fecha de arranque (historia 8.339) ────────────────────────────────────────────────────
+
+test('T16 Photo_KeepsAltasAndCierres_OldPhotoStillCounts — la foto suma altas y cierres del día; una vieja sin ellos sigue contando; photos() lee el mapa @story-8.339 @ac-7', (t) => {
+  const sdir = stateDir(t);
+  assert.deepStrictEqual(board.photos(sdir), { fotos: {} }, 'sin archivo, vacío');
+  board.save(sdir, { pendientes: [row('A', { alta: '2026-11-21' }), row('B', { alta: '2026-11-21' }), row('C', { alta: '2026-11-02' }),
+    row('D', { estado: 'hecho', realIso: '2026-11-21T08:00', alta: '2026-11-01' }), row('E', { estado: 'hecho', realIso: '2026-11-20T18:00', alta: '2026-11-01' })] }, { now: NOW });
+  const today = readPhotos(sdir)['2026-11-21'];
+  assert.strictEqual(today.altas, 2);
+  assert.strictEqual(today.cierres, 1, 'sólo los cerrados ese día');
+  // una foto vieja sin los dos campos sigue valiendo para el ritmo
+  const fotos = { ...series('2026-11-12', [12, 11, 10, 9, 8, 7, 6, 5, 4]) };
+  fotos['2026-11-21'] = today;
+  for (const d of Object.keys(fotos)) if (d < '2026-11-21') { delete fotos[d].altas; delete fotos[d].cierres; }
+  const f = forecast({ fotos, now: NOW });
+  assert.strictEqual(f.saltadas, 0);
+  assert.strictEqual(f.dias, 10);
+  // el lector devuelve el mapa entero, el mismo que se anotó
+  assert.deepStrictEqual(board.photos(sdir), { fotos: readPhotos(sdir) });
+  // la misma cuenta con otra alta en el día sí reescribe: las altas son parte de la foto
+  const changed = board.add(sdir, ['titulo=F', 'estado=hecho', 'realIso=2026-11-21T10:00'], { now: NOW + 60000 });
+  assert.strictEqual(changed.code, 0);
+  assert.strictEqual(readPhotos(sdir)['2026-11-21'].altas, 3);
+  assert.strictEqual(readPhotos(sdir)['2026-11-21'].cierres, 2);
+  // con el archivo roto, el error con su motivo
+  fs.writeFileSync(board.paths(sdir).photos, '{ roto');
+  const broken = board.photos(sdir);
+  assert.ok(broken.error && /tablero-fotos\.json/.test(broken.error), JSON.stringify(broken));
+  assert.strictEqual(broken.fotos, undefined);
+});
+
+test('T17 SetMeta_ForecastStart_ValidatesTheDate — set-meta guarda una fecha que existe; lo demás sale 2 sin escribir @story-8.339 @ac-8', (t) => {
+  const sdir = stateDir(t);
+  board.save(sdir, { pendientes: [row('A')], meta: { teToca: [] } }, { now: NOW });
+  const boardText = () => fs.readFileSync(path.join(sdir, 'coordination', 'tablero.json'), 'utf8');
+  const quiet = { out: () => {}, err: () => {} };
+  assert.strictEqual(board.main(['set-meta', 'pronosticoDesde', '2026-12-04', '--state-dir', sdir], quiet), 0);
+  const meta = JSON.parse(boardText()).meta;
+  assert.strictEqual(meta.pronosticoDesde, '2026-12-04');
+  assert.deepStrictEqual(meta.teToca, [], 'el resto de meta se conserva');
+  const before = boardText();
+  const said = [];
+  for (const args of [['pronosticoDesde', '2026-02-30'], ['pronosticoDesde', '04/12/2026'], ['otraClave', '2026-12-04'], ['pronosticoDesde'], []]) {
+    assert.strictEqual(board.main(['set-meta', ...args, '--state-dir', sdir], { out: () => {}, err: (l) => said.push(l) }), 2, args.join(' '));
+  }
+  assert.strictEqual(boardText(), before, 'no escribió nada');
+  assert.ok(said.some((l) => /2026-02-30/.test(l) && /no existe/.test(l)), said.join('\n'));
+  assert.ok(said.some((l) => /otraClave/.test(l)), 'dice qué clave no acepta');
+});
+
+// ── El pronóstico en la oficina: la línea del kanban y el aviso (historia 8.339) ─────────────────────────────────────
+
+const office = require(path.join(__dirname, '..', 'tools', 'office.js'));
+const { stateDir: harnessStateDir } = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
+
+// una casa de juguete con su tablero y sus fotos, leída por `collect` como la oficina de verdad
+async function collectForecast(t, boardRaw, fotos) {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'office-forecast-'));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const coord = path.join(harnessStateDir(home), 'coordination');
+  for (const d of ['active', 'adhoc', 'doing', 'office', 'coordination']) fs.mkdirSync(path.join(harnessStateDir(home), d), { recursive: true });
+  fs.writeFileSync(path.join(coord, 'tablero.json'), JSON.stringify(boardRaw));
+  if (fotos !== undefined) fs.writeFileSync(path.join(coord, 'tablero-fotos.json'), typeof fotos === 'string' ? fotos : JSON.stringify(fotos));
+  return office.collect({ home, now: new Date(fx.NOW).toISOString(), siteUrl: async () => ({ code: 3, out: '' }) });
+}
+// nueve fotos que bajan, hasta el día anterior a la hora de las pruebas de la oficina (18/10/2026)
+const nineDown = () => series('2026-10-09', [20, 19, 18, 17, 16, 15, 14, 13, 12]);
+const toyBoard = (more = {}) => ({ pendientes: [
+  { titulo: 'Uno', estado: 'sin-empezar', grupo: 'Hoy', id: 'T-1', alta: '2026-10-01' },
+  { titulo: 'Dos', estado: 'espera', grupo: 'Hoy', id: 'T-2', termina: 'antes del 20/10', alta: '2026-10-02' },
+  { titulo: 'Tres', estado: 'espera', grupo: 'Hoy', id: 'T-3', termina: 'cuando conteste', alta: '2026-10-02' },
+], ...more });
+
+test('T18 KanbanLine_CarriesTheForecast — por buildOffice y por collect, la línea del kanban termina en «Pendientes: …» @story-8.339 @ac-9 @ac-6', async (t) => {
+  // buildOffice: el pronóstico ya armado entra al kanban y a su línea
+  const f = forecast({ fotos: nineDown(), now: fx.NOW });
+  const built = fx.buildOffice({ wip: fx.wip([]), board: office.buildBoard(toyBoard()), nowMs: fx.NOW, pronostico: f }).data;
+  assert.deepStrictEqual(built.kanban.pronostico, f);
+  assert.ok(built.kanban.linea.endsWith(` · Pendientes: ${f.linea}`), built.kanban.linea);
+  // collect: lee las fotos, la fecha de arranque y las filas crudas del tablero; el día de hoy, con la cuenta de ahora
+  const data = await collectForecast(t, toyBoard({ meta: { pronosticoDesde: '2026-10-10' } }), nineDown());
+  const p = data.kanban.pronostico;
+  assert.strictEqual(p.puntos[0].dia, '2026-10-10', 'desde la fecha de arranque');
+  assert.strictEqual(p.puntos.at(-1).dia, '2026-10-18', 'hoy, con el tablero de ahora');
+  assert.strictEqual(p.puntos.at(-1).tareas, 3);
+  assert.strictEqual(p.esperanFecha, 1, 'sólo la espera con fecha');
+  assert.match(data.kanban.linea, / · Pendientes: [^·]+ · 1 espera una fecha de afuera$/);
+  // sin tablero de fotos todavía: sin dato, y la oficina sigue
+  const fresh = await collectForecast(t, toyBoard());
+  assert.ok(fresh.kanban.linea.endsWith(' · Pendientes: sin dato: 1 de 7 días · 1 espera una fecha de afuera'), fresh.kanban.linea);
+  // con las fotos rotas: sin dato con el motivo, y la oficina sigue
+  const broken = await collectForecast(t, toyBoard(), '{ roto');
+  assert.strictEqual(broken.kanban.pronostico.estado, 'sin-dato');
+  assert.ok(broken.kanban.linea.includes('Pendientes: sin dato: no pude leer las fotos del tablero'), broken.kanban.linea);
+});
+
+test('Notice_GrowingSevenDays_InTheOffice — el aviso del pronóstico va por el aviso del tablero, junto a los demás @story-8.339 @ac-11', () => {
+  const up = forecast({ fotos: series('2026-10-09', [10, 11, 12, 13, 14, 15, 16, 17]), now: fx.NOW });
+  const data = fx.buildOffice({ wip: fx.wip([]), board: office.buildBoard(toyBoard()), nowMs: fx.NOW, pronostico: up }).data;
+  assert.match(data.meta.tocaAviso, /el tablero crece hace 7 días seguidos/);
+  const calm = fx.buildOffice({ wip: fx.wip([]), board: office.buildBoard(toyBoard()), nowMs: fx.NOW, pronostico: forecast({ fotos: nineDown(), now: fx.NOW }) }).data;
+  assert.ok(!/crece hace/.test(calm.meta.tocaAviso || ''), 'sin la racha, no hay aviso');
+});
+
+test('T22 SitePhoto_CarriesTheForecast — sin modo compartido, el pronóstico viaja en la foto y la página del sitio dibuja lo mismo @story-8.339 @ac-13', () => {
+  const fields = require(path.join(__dirname, '..', 'tools', 'office', 'fields.js'));
+  const nine = series('2026-10-09', [20, 19, 18, 17, 16, 15, 14, 13, 12]);
+  nine['2026-10-17'] = { ...nine['2026-10-17'], altas: 1, cierres: 2 };
+  const f = forecast({ fotos: nine, rows: toyBoard().pendientes, now: fx.NOW });
+  const data = fx.buildOffice({ wip: fx.wip([]), board: office.buildBoard(toyBoard()), nowMs: fx.NOW, pronostico: f }).data;
+  const sent = fields.pick(JSON.parse(JSON.stringify(data)), os.tmpdir());
+  // viaja lo que dibuja el panel: la línea, un punto por día y la semana; lo demás ya va escrito en la línea
+  assert.deepStrictEqual(sent.kanban.pronostico, { linea: f.linea, puntos: f.puntos.map(({ dia, tareas }) => ({ dia, tareas })), semana: f.semana });
+  assert.strictEqual(sent.kanban.linea, data.kanban.linea);
+  const box = (d) => fx.all(fx.openWallPanel(d), (n) => n.className === 'pronostico')[0];
+  assert.strictEqual(fx.textOf(box(sent)), fx.textOf(box(data)), 'la página del sitio dibuja la misma línea');
+  assert.strictEqual(fx.all(box(sent), (n) => n.tag === 'circle').length, 9);
+  assert.ok(fields.LOCAL_ONLY['kanban.pronostico.motivo'], 'el motivo dice por qué no viaja');
 });
 
 // ── El pronóstico en la página: el panel Pendientes y la pared ───────────────────────────────────────────────────────

@@ -49,6 +49,7 @@
  *   board.js due                                   lista las líneas de «Te toca», con su edad y su estado
  *   board.js due confirm <id>                      la línea vuelve a contar desde ahora
  *   board.js due drop <id>                         saca la línea
+ *   board.js set-meta pronosticoDesde <AAAA-MM-DD> desde qué día cuenta el pronóstico de pendientes (historia 8.339)
  *   [--state-dir <carpeta>]                      otra carpeta de estado (pruebas)
  * Sale 0 si escribió (o si `check` no encontró nada), 2 si no escribió por una regla, un candado o un cambio.
  *
@@ -172,16 +173,41 @@ function leftOf(rows) {
   return { filas: open.length, tareas: open.reduce((n, r) => n + taskCount(r), 0) };
 }
 
+// los cuatro números de la foto: si ninguno cambió, la del día no se reescribe
+const PHOTO_COUNTS = ['filas', 'tareas', 'altas', 'cierres'];
+
+/** Las filas dadas de alta ese día (`alta`) y las cerradas ese día (`hecho` con `realIso` de ese día). */
+function movesOf(rows, day) {
+  const ok = rows.filter((r) => r && typeof r === 'object');
+  return {
+    altas: ok.filter((r) => r.alta === day).length,
+    cierres: ok.filter((r) => r.estado === 'hecho' && typeof r.realIso === 'string' && r.realIso.slice(0, 10) === day).length,
+  };
+}
+
+/**
+ * Las fotos de esta máquina (`tablero-fotos.json`) para leer: `{ fotos }` con el mapa entero, `{ fotos: {} }` sin
+ * archivo, o `{ error }` con el motivo si no se puede leer o no es un mapa. Es la única vía por la que la oficina lee
+ * las fotos (historia 8.339): la que trae las del sitio la cambia a ésta, no suma otra.
+ */
+function photos(sdir) {
+  let value;
+  try { ({ value } = readJson(paths(sdir).photos, {})); } catch (e) { return { error: `no pude leer las fotos del tablero: ${e.message}` }; }
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return { error: 'no pude leer las fotos del tablero: tablero-fotos.json no es un mapa por día' };
+  return { fotos: value };
+}
+
 /**
  * Las fotos con la del día puesta, o null si la del día ya tenía esa cuenta. `value`: `{ "AAAA-MM-DD": { filas, tareas,
- * hora } }`. Sin disco: la usan la máquina y el sitio.
+ * altas, cierres, hora } }` (una foto vieja sin `altas` ni `cierres` sigue valiendo). Sin disco: la usan la máquina y el sitio.
  */
 function photoOf(value, rows, now, { tz = null } = {}) {
   const photos = value && typeof value === 'object' && !Array.isArray(value) ? { ...value } : {};
   const day = localDay(now, tz);
-  const left = leftOf(rows);
+  // las altas y los cierres del día de la foto, con su misma zona (historia 8.339): el detalle del pronóstico los muestra
+  const left = { ...leftOf(rows), ...movesOf(rows, day) };
   const prev = photos[day];
-  if (prev && prev.filas === left.filas && prev.tareas === left.tareas) return null;
+  if (prev && PHOTO_COUNTS.every((k) => prev[k] === left[k])) return null;
   photos[day] = { ...left, hora: localIso(now, tz) };
   const kept = Object.keys(photos).filter((d) => DAY_FORM.test(d)).sort().slice(-PHOTOS_KEPT);
   return Object.fromEntries(kept.map((d) => [d, photos[d]]));
@@ -706,7 +732,31 @@ const changes = {
     const meta = metaOf(raw);
     return { raw: { ...raw, meta: { ...meta, teToca: meta.teToca.filter((line) => str(line) !== key) } }, lines: [`saqué ${id}: sacala también de tu archivo aparte, o el próximo save --from la devuelve con su fecha`] };
   },
+  // la fecha de arranque del pronóstico de pendientes (historia 8.339): una fecha rota lo dejaría en «sin dato» para siempre
+  setMeta(raw, key, value) {
+    const problem = metaProblem(key, value);
+    if (problem) return { code: 2, lines: [`⛔ ${problem}: no escribí nada`] };
+    return { raw: { ...raw, meta: { ...(metaOf(raw) || {}), [key]: value } }, lines: [`anoté ${key} = ${value}`] };
+  },
 };
+
+// las claves de `meta` que se escriben con set-meta, y cómo tiene que ser su valor
+const META_KEYS = ['pronosticoDesde'];
+const SET_META_USAGE = 'uso: board.js set-meta pronosticoDesde <AAAA-MM-DD>';
+function metaProblem(key, value) {
+  if (!META_KEYS.includes(key)) return `set-meta no acepta la clave «${key == null ? '' : key}» (sólo ${META_KEYS.join(', ')}). ${SET_META_USAGE}`;
+  if (typeof value !== 'string' || !DAY_FORM.test(value)) return `«${value == null ? '' : value}» no es una fecha AAAA-MM-DD. ${SET_META_USAGE}`;
+  if (!validDay(value)) return `la fecha ${value} no existe`;
+  return null;
+}
+
+function setMeta(sdir, key, value, { extra = 0, ...opts } = {}) {
+  if (extra > 0) return { code: 2, lines: [`⛔ ${SET_META_USAGE}`] };
+  // antes del candado: un pedido mal escrito no toca el tablero
+  const problem = metaProblem(key, value);
+  if (problem) return { code: 2, lines: [`⛔ ${problem}: no escribí nada`] };
+  return write(sdir, (raw) => changes.setMeta(raw, key, value), opts);
+}
 
 function add(sdir, pairs, opts = {}) {
   return write(sdir, (raw) => changes.add(raw, pairs, { now: opts.now || Date.now() }), opts);
@@ -998,6 +1048,7 @@ function main(argv, { home = os.homedir(), out = (t) => process.stdout.write(`${
   else if (cmd === 'set') res = rest.length < 2 ? { code: 2, lines: ['⛔ uso: set <T-n> campo=valor…'] } : set(sdir, rest[0], rest.slice(1), { home });
   else if (cmd === 'close') res = rest.length !== 1 ? { code: 2, lines: ['⛔ uso: close <T-n> [--real AAAA-MM-DDTHH:MM]'] } : close(sdir, rest[0], { real, home });
   else if (cmd === 'drop') res = rest.length !== 1 ? { code: 2, lines: ['⛔ uso: drop <T-n> --reason "<por qué sale>"'] } : drop(sdir, rest[0], reason, { home });
+  else if (cmd === 'set-meta') res = setMeta(sdir, rest[0], rest[1], { extra: rest.length - 2, home });
   else if (cmd === 'check') res = check(sdir);
   else if (cmd === 'photo') { const p = photo(sdir); res = p.aviso ? { code: 2, lines: [`⛔ ${p.aviso}`] } : { code: 0, lines: [p.written ? 'anoté la foto del día' : 'la foto del día ya estaba'] }; }
   else if (cmd === 'sync') {
@@ -1009,13 +1060,15 @@ function main(argv, { home = os.homedir(), out = (t) => process.stdout.write(`${
     if (problem) res = { code: 2, lines: [`⛔ ${problem}`, TOCA_USAGE] };
     else if (!rest.length) res = toca(sdir);
     else res = (rest[0] === 'confirm' ? tocaConfirm : tocaDrop)(sdir, rest[1], { home });
-  } else res = { code: 2, lines: ['uso: board.js export --to <archivo> | save --from <archivo> [--allow-shrink] [--force] | backups | restore <copia> | add titulo=… [campo=valor…] | set <T-n> campo=valor… | close <T-n> [--real AAAA-MM-DDTHH:MM] | drop <T-n> --reason "<por qué sale>" | check | photo | sync --facts <archivo> [--complete] | due [confirm <id> | drop <id>]'] };
+  } else res = { code: 2, lines: ['uso: board.js export --to <archivo> | save --from <archivo> [--allow-shrink] [--force] | backups | restore <copia> | add titulo=… [campo=valor…] | set <T-n> campo=valor… | close <T-n> [--real AAAA-MM-DDTHH:MM] | drop <T-n> --reason "<por qué sale>" | check | photo | set-meta pronosticoDesde <AAAA-MM-DD> | sync --facts <archivo> [--complete] | due [confirm <id> | drop <id>]'] };
   for (const l of res.lines) (res.code === 0 ? out : err)(l);
   return res.code;
 }
 
 module.exports = {
   paths, taskId, taskCount, leftOf, photo, orderRows, readNumbers, readBoardRaw, rowProblems, numberRows, quienWarnings, exportTo, save, backups, restore, add, set, close, drop, check, sync, tocaState, toca, tocaConfirm, tocaDrop, mergeFacts, readFacts, lastFactLine, printCheck, ESTADOS, ID, main,
+  // el pronóstico de pendientes (historia 8.339): el lector de las fotos y la fecha de arranque
+  photos, setMeta, movesOf,
   // lo que comparte con el tablero del sitio (historia 8.340)
   rowShape, prepare, changes, factsChange, photoOf, validZone, validLocalHour, localIso, localDay, tocaId, tocaKeys, metaOf, baseOf, problemLines, FIELDS, FACT_WEIGHT, TEXT_MAX, BACKUP_NAME, BACKUPS_KEPT, SHRINK_MIN_ROWS,
   useLiveSessions,

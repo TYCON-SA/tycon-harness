@@ -54,6 +54,7 @@ const topics = require(path.join(__dirname, 'office', 'topics.js'));
 const boardTool = require(path.join(__dirname, 'office', 'board.js'));
 const PS = require(path.join(__dirname, 'office', 'project-stories.js'));
 const FLOW = require(path.join(__dirname, 'office', 'flow.js'));
+const FORECAST = require(path.join(__dirname, 'office', 'forecast.js'));
 // el estado de una historia de los proyectos, en palabras
 const STORY_STATE_WORD = { 'ready-for-dev': 'lista', 'in-progress': 'en curso', review: 'en revisión' };
 // la fila escrita a mano sin numerar
@@ -397,7 +398,7 @@ function stuckGroups(agents, coordinatorName) {
  * Devuelve `{ data, promises }`, con las promesas ya al día para guardarlas.
  */
 function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorName = null, promises = {}, nowMs = Date.now(),
-  sessionFiles = [], codexNames: cxNames = new Map(), runningAgents = new Map(), quietMin = QUIET_DEFAULT_MIN, isAlive, board = null, prAnswers = new Map(), transcripts = null, backgroundTasks = new Map(), lastWrites = new Map(), processes = null, openPrs = [], openPrsNote = null, enteredPrs = [], waitingPrs = null, testSessions = new Set(), personSessions = new Set(), otherProjects = new Set(), projectOf = () => 'nuestro', projectOfRepo = () => 'nuestro', projectStories = null, ownerCard = null } = {}) {
+  sessionFiles = [], codexNames: cxNames = new Map(), runningAgents = new Map(), quietMin = QUIET_DEFAULT_MIN, isAlive, board = null, prAnswers = new Map(), transcripts = null, backgroundTasks = new Map(), lastWrites = new Map(), processes = null, openPrs = [], openPrsNote = null, enteredPrs = [], waitingPrs = null, testSessions = new Set(), personSessions = new Set(), otherProjects = new Set(), projectOf = () => 'nuestro', projectOfRepo = () => 'nuestro', projectStories = null, ownerCard = null, pronostico = null } = {}) {
   const kept = {};
   for (const [k, p] of Object.entries(promises || {})) {
     if (p && Number.isFinite(p.at) && Number.isFinite(p.seen) && nowMs - p.seen < PROMISE_KEEP_MS) kept[k] = p;
@@ -885,12 +886,15 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
     actualizado: hhmm(nowMs),
     teToca,
     // las filas quietas del tablero van con el aviso de «Te toca»: los dos dicen lo que el tablero tiene y no se muestra
-    ...((board && board.tocaAviso) || kanban.quietas ? { tocaAviso: [board && board.tocaAviso, kanban.quietas ? `el tablero: ${kanban.quietas === 1 ? '1 fila' : `${kanban.quietas} filas`} sin movimiento hace más de ${BOARD_QUIET_DAYS} días no se cuentan en «Sin sesión»: la coordinadora las vuelve a guardar o las cierra con board.js` : null].filter(Boolean).join(' · ') } : {}),
+    // y el del pronóstico (historia 8.339): el tablero crece hace 7 fotos o más
+    ...((board && board.tocaAviso) || kanban.quietas || (pronostico && pronostico.aviso) ? { tocaAviso: [board && board.tocaAviso, kanban.quietas ? `el tablero: ${kanban.quietas === 1 ? '1 fila' : `${kanban.quietas} filas`} sin movimiento hace más de ${BOARD_QUIET_DAYS} días no se cuentan en «Sin sesión»: la coordinadora las vuelve a guardar o las cierra con board.js` : null, pronostico && pronostico.aviso].filter(Boolean).join(' · ') } : {}),
     trabado: stuckGroups(agents, coordinatorName),
     extra: Math.max(0, agents.length - MAX_DESKS),
     puestos: deskSlots(agents.length),
     quietMin: quiet,
   };
+  // el pronóstico de pendientes, ya armado por quien leyó las fotos (historia 8.339): va al kanban y a su línea
+  if (pronostico) kanban.pronostico = pronostico;
   kanban.linea = boardLine(kanban, { trabado: meta.trabado });
   const esperan = placeWaits({ agents, kanban, sidOf, waitOf, ownerCard });
   if (esperan) meta.esperan = esperan;
@@ -1421,6 +1425,8 @@ function boardLine(kanban, { trabado = [], escritoAt = null, hourOf = (c) => c.f
   const parts = [first ? `Sale primero: ${first.numero && first.numero !== NO_NUMBER ? `${first.numero} ` : ''}${first.titulo} · ${first.quien} · ${first.hora}` : 'Nada con hora en curso'];
   parts.push(`Tu firma: ${of('firma').reduce((n, c) => n + (Number.isInteger(c.cuenta) && c.cuenta > 0 ? c.cuenta : 1), 0)}`, `Trabado: ${trabado.reduce((n, g) => n + g.filas.length, 0)}`);
   if (Number.isFinite(escritoAt)) parts.push(`Tablero escrito a las ${hhmm(escritoAt)}`);
+  // el pronóstico va al final: «Pendientes: a este ritmo se vacía el 31/12» (historia 8.339)
+  if (kanban.pronostico && kanban.pronostico.linea) parts.push(`Pendientes: ${kanban.pronostico.linea}`);
   return parts.join(' · ');
 }
 
@@ -1895,13 +1901,34 @@ function buildBoard(raw, { now = Date.now(), writtenAt = null } = {}) {
   const tocaAviso = vencidas === 1 ? 'el tablero: 1 línea de «Te toca» venció (más de 24 h sin confirmar) y no se muestra: la coordinadora la confirma o la saca con board.js due'
     : vencidas ? `el tablero: ${vencidas} líneas de «Te toca» vencieron (más de 24 h sin confirmar) y no se muestran: la coordinadora las confirma o las saca con board.js due` : null;
   // `meta.resumen` no se muestra: la línea de arriba del kanban se arma sola de las tarjetas
-  return {
+  return Object.defineProperties({
     actualizado: boardHour(meta.actualizado) || text(meta.actualizado),
     teToca: toca.vigentes.map(text).filter(Boolean),
     tocaAviso,
     filas,
     avisos,
-  };
+  }, {
+    // para el pronóstico (historia 8.339): la fecha de arranque y las filas tal como están en el archivo. No enumerables:
+    // no viajan ni cambian la forma que lee la página
+    pronosticoDesde: { value: typeof meta.pronosticoDesde === 'string' ? meta.pronosticoDesde : (meta.pronosticoDesde == null ? null : String(meta.pronosticoDesde)) },
+    crudas: { value: (raw.pendientes || []).filter((p) => p && typeof p === 'object') },
+  });
+}
+
+/**
+ * El pronóstico de pendientes para esta lectura (historia 8.339): las fotos de esta máquina con `photos(sdir)`, la fecha
+ * de arranque y las filas crudas del tablero ya leído, y la cuenta de ahora en lugar de la foto de hoy (la foto se anota
+ * después, y no en toda lectura). Sólo lee. Si algo falla, «sin dato» con el motivo: la oficina sigue.
+ */
+function boardForecast(sdir, board, nowMs, { photos = boardTool.photos } = {}) {
+  try {
+    const rows = board.crudas || [];
+    const read = photos(sdir);
+    const hoy = { ...boardTool.leftOf(rows), ...boardTool.movesOf(rows, boardTool.localDay(nowMs)) };
+    return FORECAST.forecast({ fotos: read.fotos, error: read.error || null, desde: board.pronosticoDesde, rows, hoy, now: nowMs });
+  } catch (e) {
+    return FORECAST.forecast({ error: `no pude leer las fotos del tablero (${e.message})`, now: nowMs });
+  }
 }
 
 // El tablero de la coordinadora, y cuándo se escribió. Sin archivo, no hay tablero; uno roto o ilegible se dice en `problem`.
@@ -2787,7 +2814,7 @@ async function collect(opts = {}) {
   // la ficha de cada espera, con un solo tiempo para todas; quien llama con su propio límite lo pasa en `riskUntil`
   const budget = waitCard.newBudget({ until: opts.riskUntil });
   const ownerCard = ({ row, sid }) => waitCard.card({ row, marker: waitCard.markerOf(sdir, sid), budget });
-  const { data, promises, facts, factsComplete } = buildOffice({ ownerCard, wip, signatures, coordinatorSid, coordinatorName, promises: saved.promises, nowMs, sessionFiles: states, codexNames: cxNames, runningAgents, quietMin, board: board.board, prAnswers, transcripts, backgroundTasks, lastWrites, processes, openPrs: open.prs, openPrsNote: open.note, enteredPrs: readEnteredToday(sdir, nowMs), waitingPrs, testSessions, personSessions, otherProjects: otherProjectsOf(wip, open, remoteOf), projectOf, projectOfRepo, projectStories });
+  const { data, promises, facts, factsComplete } = buildOffice({ ownerCard, wip, signatures, coordinatorSid, coordinatorName, promises: saved.promises, nowMs, sessionFiles: states, codexNames: cxNames, runningAgents, quietMin, board: board.board, prAnswers, transcripts, backgroundTasks, lastWrites, processes, openPrs: open.prs, openPrsNote: open.note, enteredPrs: readEnteredToday(sdir, nowMs), waitingPrs, testSessions, personSessions, otherProjects: otherProjectsOf(wip, open, remoteOf), projectOf, projectOfRepo, projectStories, pronostico: board.board ? boardForecast(sdir, board.board, nowMs) : null });
   // el tablero se mueve solo con los hechos de esta foto: lo hace sólo quien tiene el candado de la oficina, con board.js
   if (opts.syncBoard && board.board && !opts.readOnly) syncBoardFromPhoto(sdir, facts, factsComplete && open.measured !== false, problems, { now: nowMs, home, sync: opts.boardSync });
   // por qué no sale una tarjeta, al registro del proceso de la oficina (su salida de errores va a server.log): sólo él
@@ -3014,4 +3041,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { answers, codexAgentThreads, workedAfterWait, hiddenCardsLine, otherProjectsOf, readOpenPrs, ownerWaitsOf, closedByPid,removeClosed, markRecipients, markClosedSessions, closedSessionLastAt, prsNamedIn, waitedPrsSaid, askWaitingPrs, tokensTxt, tokensCard, buildOffice, buildBoard, boardLine, findTask, boardEditedNotice, syncBoardFromPhoto, page, importMap, moduleSource, collect, createEnvelopes, conversationOf, waysOfWorking, openFile, openLive, deskSlots, readSiteUrl, readQuietMinutes, plain, plainWhole, runningTests, cardPr, codexAgentsUnder, claudeAgentsActive, buildTables, rowPrsNow, applyRowPrs, settleRowPrs, workCards, readTranscripts, readLastWrites, machineLoad, memoryCommand, MODULES, openStories };
+module.exports = { answers, codexAgentThreads, workedAfterWait, hiddenCardsLine, otherProjectsOf, readOpenPrs, ownerWaitsOf, closedByPid,removeClosed, markRecipients, markClosedSessions, closedSessionLastAt, prsNamedIn, waitedPrsSaid, askWaitingPrs, tokensTxt, tokensCard, buildOffice, buildBoard, boardForecast, boardLine, findTask, boardEditedNotice, syncBoardFromPhoto, page, importMap, moduleSource, collect, createEnvelopes, conversationOf, waysOfWorking, openFile, openLive, deskSlots, readSiteUrl, readQuietMinutes, plain, plainWhole, runningTests, cardPr, codexAgentsUnder, claudeAgentsActive, buildTables, rowPrsNow, applyRowPrs, settleRowPrs, workCards, readTranscripts, readLastWrites, machineLoad, memoryCommand, MODULES, openStories };
