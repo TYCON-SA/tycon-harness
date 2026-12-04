@@ -27,6 +27,14 @@
 #       🔴 Fail-closed: un freno que no pudo mirar NO deja pasar. Este paso NO va con
 #       continueOnError: si sale ≠ 0, el despliegue a producción no se hace.
 # =============================================================================
+# >>> product-script-retiring (scripts/ci/product-scripts-retire.js): en Azure y sin la marca del perfil, avisa que sale del núcleo
+case "${TF_BUILD:-}" in [Tt][Rr][Uu][Ee])
+  if [ "${BASH_SOURCE[0]}" = "$0" ] && [ ! -f "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/.from-team-profile" ]; then
+    printf '%s\n' '##vso[task.logissue type=warning]rollback-guard.sh sale del arnés público el 15/1/2027: cambiá el pipeline a la plantilla del paquete de productos del perfil del equipo, que trae este guion de ahí' >&2
+  fi ;;
+esac
+# <<< product-script-retiring
+
 set -uo pipefail
 MODO="${1:?modo: plugin | forms}"; shift
 URL="${1:?url}"; USUARIO="${2:?usuario}"; CLAVE="${3:?clave}"; shift 3

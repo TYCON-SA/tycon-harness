@@ -33,6 +33,12 @@
  * Sale 0 (sin freno) · 1 (modo block con algo que frena) · 2 (uso inválido: modo desconocido, aviso sin fecha).
  * `TYCON_TYPECHECK_NPM` reemplaza al `npm` que instala (para las pruebas).
  */
+// >>> product-script-retiring (scripts/ci/product-scripts-retire.js): en Azure y sin la marca del perfil, avisa que sale del núcleo
+if (require.main === module && /^true$/i.test(process.env.TF_BUILD || '') && !require('fs').existsSync(require('path').join(__dirname, '.from-team-profile'))) {
+  process.stderr.write("##vso[task.logissue type=warning]typecheck-forms.js sale del arnés público el 15/1/2027: cambiá el pipeline a la plantilla del paquete de productos del perfil del equipo, que trae este guion de ahí\n");
+}
+// <<< product-script-retiring
+
 const fs = require('fs');
 const path = require('path');
 const { spawnSync } = require('child_process');
