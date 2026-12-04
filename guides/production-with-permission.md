@@ -699,6 +699,10 @@ freno que molesta sin motivo es el que alguien termina apagando.
   cambio local, con un freno que cambió en la punta (una versión vieja también verifica contra GitHub, y el asistente la
   puede bajar), y cuando GitHub no contesta o contesta un error, también el 403 del límite de consultas. Hasta el
   2026-10-14 exigía la punta exacta, y un día de 30 publicaciones no dejaba instalarlo.
+- **El aviso de arranque no frena el arranque** (desde 2026-12-03): mira el freno en un proceso aparte y lo espera
+  hasta 8 s. Si no termina, lo corta, dice «el chequeo no terminó en 8 s» con el comando para mirarlo a mano
+  (`--report`) y el arranque sigue; el próximo arranque vuelve a mirar. Una vez se quedó colgado 60 s, el tope del
+  gancho, y no se pudo reproducir. `TYCON_PRODUCTION_NOTICE_TIMEOUT_MS` cambia el tope; con `0` mira en línea, como antes.
 - Contra qué compara el aviso de arranque: en un clon, contra lo publicado (`origin/main`) y su historia. En una
   máquina que corre una **versión bajada** (`~/.tycon/harness`, sin git), contra esa versión —su manifiesto— y contra
   la constancia que el instalador deja de root en `/opt/tycon/production/installed-files.json`: igual a la versión que
