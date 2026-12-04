@@ -2468,8 +2468,10 @@ _sql_c1_cliente_re='(^|[^[:alnum:]_-])(sqlcmd|osql|isql|psql|mysql|mariadb|sqlit
 # consulta sólo cuando la regla ya iba a frenar, con un tope de 5 s; sin node, o si no contesta, frena como siempre.
 _sql_solo_busca_texto() {
   tool_is_ps && return 1
-  local _lib _salida _pid _vigia _respuesta
-  _lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../lib" 2>/dev/null && pwd)/sql-text-search.js" || return 1
+  local _raiz _lib _salida _pid _vigia _respuesta
+  # la ruta escrita desde la raíz: así el inventario de controls (run-base-controls.sh) ve el lector como código del freno
+  _raiz="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." 2>/dev/null && pwd)" || return 1
+  _lib="$_raiz/scripts/lib/sql-text-search.js"
   [[ -f "$_lib" ]] && command -v "$HNODE" >/dev/null 2>&1 || return 1
   # la tubería entera de fondo (un programa solo de fondo lee de /dev/null en un shell que no es interactivo), con su
   # respuesta en un archivo de la carpeta temporal, como `_firma_solo_lee`
