@@ -40,6 +40,78 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+
+// ── el tope del arranque ─────────────────────────────────────────────────────────────────────────────
+// 🔴 El arranque espera al gancho más lento. En la medición del 3/12 (F19) este aviso se quedó 60 s colgado en 1 de 5
+// arranques de la Mac, hasta el tope del gancho, y no se pudo reproducir. Lo que lanza a otros procesos ya tiene su tope,
+// pero una lectura del disco o un proceso que no muere no lo tienen, y en el mismo proceso nada los puede cortar: ni
+// un reloj, ni un hilo aparte (salir con un hilo trabado en una lectura también se cuelga). Por eso el arranque corre el
+// chequeo en un proceso hijo y lo espera hasta TOPE_MS. Si termina, dice lo mismo que antes. Si no, lo mata con todo lo
+// que lanzó, lo dice en un renglón y el arranque sigue: el próximo arranque vuelve a mirar. Si el hijo muere solo, lo
+// dice también: un arranque callado es «el freno está bien».
+// 🔴 Esto va ANTES de cargar nada más: las bibliotecas de abajo leen el disco al cargarse, y un cuelgue ahí, en el
+// proceso del arranque, volvería a ser de 60 s. El arranque sale acá (el `return` de arriba del todo de un módulo).
+// Sólo el arranque (sin argumentos): `--report` y `--reindex` los pide una persona y esperan. `--no-timeout` corre el
+// chequeo en línea (es lo que corre el hijo). TYCON_PRODUCTION_NOTICE_TIMEOUT_MS cambia el tope, hasta 55 s (el del
+// gancho es 60); con 0, en línea como antes.
+const TOPE_MS = 8000;
+const TOPE_MAXIMO_MS = 55000;
+function topeDelArranque() {
+  const v = process.env.TYCON_PRODUCTION_NOTICE_TIMEOUT_MS;   // nueva: sin nombre viejo
+  if (v === undefined || String(v).trim() === '') return TOPE_MS;
+  const n = Number(v);
+  return Number.isFinite(n) && n >= 0 ? Math.min(n, TOPE_MAXIMO_MS) : TOPE_MS;
+}
+
+/** Mata al hijo y a lo que él lanzó (un `git` o un `security` a mitad de camino): su grupo, o su árbol en Windows. */
+function matarConTodo(hijo) {
+  try {
+    if (process.platform === 'win32') {
+      require('child_process').spawnSync('taskkill', ['/pid', String(hijo.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore', timeout: 3000 });
+    } else process.kill(-hijo.pid, 'SIGKILL');
+  } catch (_) { /* ya no está */ }
+  try { hijo.kill('SIGKILL'); } catch (_) { /* idem */ }
+}
+
+function conTope(tope) {
+  const aMano = `A mano: node "${__filename}" --report`;
+  let salida = '';
+  let listo = false;
+  let reloj = null;
+  const terminar = (texto) => {
+    if (listo) return;
+    listo = true;
+    clearTimeout(reloj);
+    process.stdout.write(texto, () => process.exit(0));
+  };
+  let hijo;
+  try {
+    // su propio grupo (fuera de Windows): así se lo puede matar con lo que lanzó
+    hijo = require('child_process').spawn(process.execPath, [__filename, '--no-timeout'],
+      { stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, detached: process.platform !== 'win32' });
+  } catch (e) {
+    terminar(`🟠 freno de producción: no pude lanzar el chequeo (${e.code || e.message}); el próximo arranque lo vuelve a mirar. ${aMano}\n`);
+    return;
+  }
+  reloj = setTimeout(() => {
+    matarConTodo(hijo);
+    const s = (tope / 1000).toLocaleString('es-AR', { maximumFractionDigits: 1 });
+    terminar(`🟠 freno de producción: el chequeo no terminó en ${s} s y lo corté para no frenar el arranque; el próximo arranque lo vuelve a mirar. ${aMano}\n`);
+  }, tope);
+  hijo.stdout.on('data', (d) => { salida += d; });
+  hijo.on('error', (e) => terminar(`${salida}🟠 freno de producción: no pude lanzar el chequeo (${e.code || e.message}); el próximo arranque lo vuelve a mirar. ${aMano}\n`));
+  hijo.on('close', (codigo, senal) => {
+    if (senal || codigo !== 0) terminar(`${salida}🟠 freno de producción: el chequeo se cortó solo (${senal || `salió ${codigo}`}) sin terminar de mirar. ${aMano}\n`);
+    else terminar(salida);
+  });
+}
+
+// apagado (TYCON_PRODUCTION_NOTICE=0, también con su nombre viejo), el hijo sale callado: lo decide él, que lee los dos
+if (require.main === module && process.argv.length === 2 && topeDelArranque() > 0) {
+  conTope(topeDelArranque());
+  return;
+}
+
 // La carpeta del estado la sabe scripts/setup/harness/tycon-home.js. Se carga SI ESTÁ, por su ruta: este
 // archivo viaja suelto (al banco, a laboratorios de pruebas); ahí vale la ruta de siempre, que es la misma (T5 de
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
@@ -531,11 +603,13 @@ function main() {
  * raíz le indica dónde están los repos de verdad, y un modelo la tomó como su lugar de trabajo.
  */
 function sesionDentro(raiz, cwd) {
+  if (!raiz) return false;   // sin raíz de repos (el índice dice `sin-raiz`) no hay dentro
   const rel = path.relative(raiz, cwd);
   return !rel || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }
 
 function pieDeRaiz(indice, prod, cwd, reporte) {
+  if (!indice.raiz) return `   raíz de repos: ninguna (${indice.fuente || 'sin-raiz'}) · catálogos: ${(indice.catalogos || []).length} · servidores de producción conocidos: ${prod}`;
   const raiz = sesionDentro(indice.raiz, cwd) || reporte ? `${indice.raiz} (${indice.fuente})` : 'otra carpeta, fuera de la de esta sesión';
   return `   raíz de repos: ${raiz} · catálogos: ${indice.catalogos.length} · servidores de producción conocidos: ${prod}`;
 }
