@@ -112,3 +112,21 @@ test('T5 Nucleo_DentroDelTecho @T-410 — el núcleo de este repo está dentro d
   const r = spawnSync(process.execPath, [SCRIPT, '--repo', ROOT], { encoding: 'utf8' });
   assert.strictEqual(r.status, 0, r.stdout + r.stderr);
 });
+
+test('T8 MantenimientoAdelgazado_ConSkipThin_NoCuenta — el repo de mantenimiento no se publica: sus historias y registros nombran productos con derecho', () => {
+  const historias = { 'specs/story-1.1-vieja.md': 'el caso Zorblax\nver packs/ajeno/x.md\n', 'tasks/todo.md': 'Quimbo\n' };
+  const thin = lab({ ...historias, '.tycon/internal-forms.json': JSON.stringify({ layout: 'thin' }) });
+  const publico = lab(historias);
+  const conBandera = (repo) => spawnSync(process.execPath, [path.join(repo, 'scripts', 'ci', 'core-pack-names.js'), '--repo', repo, '--skip-thin'], { encoding: 'utf8' });
+  try {
+    const salteado = conBandera(thin);
+    assert.strictEqual(salteado.status, 0, salteado.stdout + salteado.stderr);
+    assert.match(salteado.stdout, /adelgazado no se publica/);
+    assert.strictEqual(run(thin).status, 1, 'sin la bandera, el mismo árbol frena: la pide quien llama');
+    const enElPublico = conBandera(publico);
+    assert.strictEqual(enElPublico.status, 1, `con la bandera en un árbol que no es adelgazado, frena:\n${enElPublico.stderr}`);
+    assert.match(enElPublico.stderr, /specs\/story-1\.1-vieja\.md: nombra 2/);
+  } finally {
+    for (const d of [thin, publico]) fs.rmSync(d, { recursive: true, force: true });
+  }
+});
