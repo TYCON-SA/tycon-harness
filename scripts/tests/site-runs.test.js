@@ -2735,3 +2735,23 @@ test('F21-3 Ejecuciones_MismoRemoto_UnSoloNombre', () => {
     'Mezcla', 'Mezcla', 'A/x',
   ]);
 });
+
+// 🔴 Falla con: la unión por remoto que elige la carpeta más usada aunque no sea la declarada («Copias/…» con 3 contra
+//    «Ceibo/…» con 2): la ejecución sin remoto pasa a «Copias/…» y pierde su producto en el filtro. Y, a igualdad, el
+//    nombre suelto que gana sobre el que trae su producto adelante.
+test('F21-3c Ejecuciones_MismoRemoto_GanaLaRutaDeclarada', () => {
+  const c = (producto, remoto) => ({ producto, remoto: remoto || null });
+  const corridas = [
+    c('Copias/CeiboBackend', 'CeiboFF/CeiboBackend'), c('Copias/CeiboBackend', 'CeiboFF/CeiboBackend'), c('Copias/CeiboBackend', 'CeiboFF/CeiboBackend'),
+    c('Ceibo/CeiboBackend', 'CeiboFF/CeiboBackend'), c('Ceibo/CeiboBackend'),
+    c('Backend', 'TotoraX/Backend'), c('Totora/Backend', 'TotoraX/Backend'),
+  ];
+  const repos = [{ producto: 'Ceibo', ruta: 'Ceibo/CeiboBackend', ado: 'CeiboFF/CeiboBackend' }];
+  runs.unificarProductos(corridas, repos);
+  assert.deepStrictEqual(corridas.map((x) => x.producto), [
+    'Ceibo/CeiboBackend', 'Ceibo/CeiboBackend', 'Ceibo/CeiboBackend', 'Ceibo/CeiboBackend', 'Ceibo/CeiboBackend',
+    'Totora/Backend', 'Totora/Backend',
+  ]);
+  runs.agruparRepos(corridas, repos);
+  assert.strictEqual(corridas[4].grupo, 'Ceibo', 'la que no trae remoto sigue en su producto');
+});
