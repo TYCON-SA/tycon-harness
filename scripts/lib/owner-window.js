@@ -1319,7 +1319,8 @@ function negarSinCuadroDeControl(motivo, ids) {
  * salida, cuando lo que falta es corregir la forma o que la firma salga por su cuadro (T-453).
  */
 function negarCon(motivo, ids, sesion, { terminal = false } = {}) {
-  if (terminal) {
+  // lo irreversible va siempre a la terminal, sea cual sea el motivo de la negativa
+  if (terminal || vaATerminal(ids)) {
     const t = terminalDe(ids, sesion);
     return { decision: 'deny', firmas: ids, texto: `${motivo}. Esta firma se da en tu terminal${t ? `: ${t}` : ''}.` };
   }
@@ -2260,17 +2261,19 @@ function antesDeTramite(firma) {
     ? { codigo: 1, motivo: 'esta firma la da una persona, o la coordinadora por la delegación del perfil: «hecho y avisado» no la firma' } : null);
 }
 
-function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = Date.now(), userInfo, sesion, destino, antes, plataforma = process.platform, gitBash = buscarGitBash } = {}) {
+function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = Date.now(), userInfo, sesion, destino, antes, plataforma = process.platform, gitBash = buscarGitBash, terminal = null } = {}) {
   antes = antes || antesDeTramite(firma);
   const enWindows = plataforma === 'win32';
   const s = firmaDe(firma);
-  const no = (m) => ({ ok: false, motivo: `esta firma no pasó por la ventana: ${m}. Pedila de nuevo: el comando solo, en su forma exacta; en una pestaña sin permisos se aprueba con un click en el cuadro de opciones o con un «aprobado» escrito.` });
+  // `fuera`: el guion no corre dentro de la herramienta (una terminal, la CI): ahí la terminal es la vía y se dice. Dentro
+  // de la herramienta no se le da a la sesión el comando de la terminal (T-453)
+  const no = (m, { fuera = false } = {}) => ({ ok: false, motivo: `esta firma no pasó por la ventana: ${m}. Pedila de nuevo: el comando solo, en su forma exacta; en una pestaña sin permisos se aprueba con un click en el cuadro de opciones o con un «aprobado» escrito.${fuera ? ` O en tu terminal: ${terminal || (s && s.terminal) || 'el mismo comando con --terminal'}` : ''}` });
   if (!s || s.kind !== 'guion') return no(`«${firma}» no es una firma de guion`);
   if (casa === undefined) {
     try { casa = casaDeLaCuenta(userInfo ? { userInfo } : undefined); } catch (e) { return no(`no se pudo resolver la casa de la cuenta (${e.message})`); }
   }
   arbol = arbolDeLaPlataforma(arbol, plataforma);
-  if (!arbol) return no('no pude leer los procesos de la máquina');
+  if (!arbol) return no('no pude leer los procesos de la máquina', { fuera: true });
   const m = porPid(arbol);
   let yo = m.get(pid);
   // el piso de Node relanza el guion con el Node del arnés: su padre es el mismo guion con el Node viejo
@@ -2290,7 +2293,7 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
   let tool;
   if (enWindows) {
     const c = consolaDeWindows(m, yo, casa);
-    if (c.motivo) return no(gitBash().path ? c.motivo : `${c.motivo}; ${SIN_GIT_BASH}`);
+    if (c.motivo) return no(gitBash().path ? c.motivo : `${c.motivo}; ${SIN_GIT_BASH}`, { fuera: true });
     ({ comando, tool } = c);
   } else {
     const consola = yo && m.get(yo.ppid);
@@ -2299,9 +2302,9 @@ function verificar({ firma, argv = [], pid = process.pid, arbol, casa, ahora = D
       avisarConsolaDesconocida(casa, 'FAILED CLOSED', 'el click del dueño no valió', ahora);
       return no('la herramienta cambió la forma de su consola y el arnés no la reconoce (quedó anotado para quien lo mantiene), así que este click no vale');
     }
-    if (comando === null) return no('el guion no lo lanzó la consola de la herramienta');
+    if (comando === null) return no('el guion no lo lanzó la consola de la herramienta', { fuera: true });
     tool = m.get(consola.ppid);
-    if (!tool || !esHerramienta(tool)) return no('la consola no es de la herramienta');
+    if (!tool || !esHerramienta(tool)) return no('la consola no es de la herramienta', { fuera: true });
   }
   const can = canonicaDe(comando);
   // la refirma tras traer main es el mismo comando que el cambio de control

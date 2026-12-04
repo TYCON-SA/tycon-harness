@@ -1072,9 +1072,11 @@ test('OwnerWindow_CadaEscapeDelCatalogo_SeAnotaConSuNombre (pase adversarial)', 
 test('OwnerWindow_TerminalSinSesion_UsaLaDelPedido (pase adversarial)', (t) => {
   // el texto del freno da el comando de la terminal con la sesión; en la terminal del dueño no hay variable de sesión
   const casa = casaNueva(t);
-  const r = pedir(casa, `node ${MARKER} complete-step approve-plan --approved "x"`, { evento: { tool_name: 'Monitor' } });
+  // donde la terminal es la vía (Codex): el comando lleva la sesión. Dentro de la herramienta no se ofrece (T-453)
+  const r = pedir(casa, `node ${MARKER} complete-step approve-plan --approved "x"`, { evento: { turn_id: 'turn-1' } });
   assert.match(r.texto, /--for-session ses-a/);
-  assert.match(pedir(casa, GUIONES[0][1]).texto, /--for-session ses-a/);
+  assert.match(pedir(casa, GUIONES[0][1], { evento: { turn_id: 'turn-1' } }).texto, /--for-session ses-a/);
+  assert.doesNotMatch(pedir(casa, `node ${MARKER} complete-step approve-plan --approved "x"`, { evento: { tool_name: 'Monitor' } }).texto, /terminal/);
   const tty = { windows: false, hay: () => true, preguntar: () => 'firmo' };
   const e = ow.exigir({ firma: 'manual-test', argv: [MARKER, 'mark-tested', '--acs', '1', '--for-session', 'ses-a', '--terminal'], propia: '_nosession', casa, tty, ahora: AHORA });
   assert.strictEqual(e.codigo, 0, e.motivo);
