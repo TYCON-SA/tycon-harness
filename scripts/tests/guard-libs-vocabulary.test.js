@@ -41,6 +41,8 @@ test('8.116 GuardLibs_PerfilConLasClavesNuevas_NoEsRoto', (t) => {
     ['firma delegada en lista, con máquinas', { approvals: { relay_session: 'coordinadora', delegated_signing: ['refresh-after-main', 'adversarial-skip'], delegated_machines: [{ id: '0123456789abcdef', label: 'Mac de ejemplo' }] } }, null],
     ['el freno se actualiza solo', { guard: { update: 'auto' } }, null],
     ['proveedor de modelos en la máquina', {}, { models: { provider: 'anthropic' } }],
+    // T-410: el proyecto global de engram y las preferencias del medidor de contexto, con listas de verdad
+    ['engram y medidor de contexto', { engram: { global_project: 'Acme-Global' }, context_budget: { core_mcp: ['claude_ai_Acme_Docs'], irrelevant_mcp: ['claude_ai_Wix', 'claude_ai_Gamma'], irrelevant_skills: ['swiftui', 'kotlin-'] } }, null],
   ]) {
     const home = fs.mkdtempSync(path.join(os.tmpdir(), 'gl-home-'));
     fs.mkdirSync(path.join(home, '.claude'));
