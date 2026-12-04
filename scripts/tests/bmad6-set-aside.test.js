@@ -133,7 +133,7 @@ test('T2 SetAside_UntouchedSix_BackedUpThenMoved', () => {
     assert.equal(huella(path.join(d, lugar, 'claude-skills', 'bmad-prfaq')), antes.prfaq);
   }
   const volver = fs.readFileSync(path.join(d, 'VOLVER.md'), 'utf8');
-  assert.match(volver, /cp -a .*respaldo\/_bmad/);
+  assert.match(volver, /cp -a .*respaldo[\\/]_bmad/, 'en Windows la ruta lleva barra invertida');
   assert.match(volver, /Copy-Item/, 'la vuelta atrás también para Windows');
   assert.match(volver, /bmad-pilot\.json/, 'dice que primero se saca la máquina del piloto, si no se vuelve a apartar');
   assert.match(volver, /bmad-tea/);
