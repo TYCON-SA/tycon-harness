@@ -1,0 +1,133 @@
+# Índice de guías del arnés
+
+> Esto es el índice de guías que Claude carga en cada sesión. La portada para personas es [README.es.md](README.es.md)
+> (castellano) y [README.md](README.md) (English).
+
+Este archivo se carga en cada sesión. Dice qué guía leer según la tarea: las guías no se cargan solas, se leen
+cuando la tarea lo pide. Vale igual con Claude Code y con Codex. Si algo del arnés no anda, el comando
+`/tycon-harness` dice la versión, si está bien instalado y si hay una nueva.
+
+Las rutas de este índice son desde la raíz del arnés, la carpeta de este archivo, no desde la carpeta de una skill. Su
+nombre estable es el enlace `~/.claude/tycon-harness`: `scripts/lib/repos-root.js` es
+`~/.claude/tycon-harness/scripts/lib/repos-root.js`.
+
+
+---
+
+## Qué contiene
+
+Cada pieza (guía, script, hook, control) con su caso y su medición: **[guides/harness-pieces.md](guides/harness-pieces.md)**,
+a demanda; el árbol y sus reglas: [Dónde vive cada cosa](guides/harness-pieces.md#dónde-vive-cada-cosa).
+Recorrido completo: **[guides/what-the-harness-does.md](guides/what-the-harness-does.md)**.
+Las guías: `guides/` para usar el arnés, `guides/integrations/` para las integraciones opcionales y
+`guides/maintaining/` para quien lo mantiene.
+
+## Cuándo leer cada guía
+
+El agente lee estas guías **según la tarea**, no todas siempre. Una ruta escrita acá no se carga sola: se lee cuando
+la fila aplica.
+
+| Trabajando en... | Leer (on-demand) |
+|---|---|
+| Entender el arnés entero, explicárselo a alguien, o dar la charla | `guides/what-the-harness-does.md` |
+| Entender en detalle UNA pieza — su porqué, su medición, su red de pruebas | `guides/harness-pieces.md` (este archivo es el índice; el detalle está ahí) |
+| Ver qué versión del arnés tenés, si está bien instalado y si hay una nueva | el comando `/tycon-harness` (sólo mira, no cambia nada) |
+| Ver qué está en curso en esta máquina: qué hace cada sesión, en qué paso va, a qué hora termina y qué sesiones están libres | el comando `/wip` (sólo mira, no cambia nada) |
+| Ver lo mismo dibujado como una oficina en 3D: una persona por sesión, con su estado, su hora de fin y los pasos de su corrida | `/office` + `commands/office.md` + `/office-local` |
+| Abrir el sitio de la organización en el navegador · el comando dice que la organización no cargó la dirección | el comando `/org-site` (sólo abre, no cambia nada; la dirección es `site.url` del perfil del equipo) |
+| Coordinar varias sesiones en una máquina: qué va al dueño, abrir y nombrar sesiones, el tope, los turnos del pase adversarial, las firmas, el permis… | `guides/coordination.md` + `guides/coordination.en.md` + `scripts/tools/coordination.js` |
+| La coordinadora sola con el dueño ausente (modo autónomo): la marca, qué espera la vuelta, los avisos (`coordination.away_notify`) | `guides/autonomous-mode.md` (en inglés, `autonomous-mode.en.md`) |
+| Dejar lista una máquina para trabajar con una coordinadora: qué carpetas aprobar, el freno, la confirmación | `node scripts/tools/prepare-machine.js --repo <repo>` + `guides/working-with-a-coordinator.md` |
+| Dar de alta una organización nueva: el repo del perfil del equipo con sus tres archivos | `harness.js team-init` (`getting-started/reference.es.md` §Dar de alta tu organización) |
+| Configurar el arnés para una organización: dónde vive cada repo, a quién se asignan los avisos de la noche, los despliegues, las personas, los umbrales | `guides/organization-site.md` + `harness.js team-config` |
+| «Configurá las pruebas de mi proyecto en la configuración del arnés» (la frase del sitio): declarar la herramienta de prueba de un proyecto que la puerta no conoce, con s… | `guides/organization-site.md` + `guides/organization-site.en.md` |
+| Usar el sitio de la organización (qué es, cada pestaña, la configuración sección por sección, qué ve cada rol, los problemas comunes) | `guides/organization-site.md` + `guides/organization-site.en.md` |
+| Crear, validar o implementar stories | `story-format.md` |
+| Linkear una story nueva a la que viene a fixear/recalibrar (back-links `followup_of:` / `followed_up_by:`) | `story-format.md` §1.2 |
+| Back-fillear back-links de follow-ups en stories existentes (audit periódico de un repo) | `scripts/tools/tycon-backfill-followups.js` (dry-run / `--apply` / `--render-table`) |
+| Una story "no aparece" para el validator / el backfill / los scripts de status, o adoptar el lint de frontmatter en un repo | `story-format.md` §1.0 + `scripts/lib/lint-story-frontmatter.js` |
+| **Agregar o tocar una integración** (avisos, registro de horas, índice de código, revisores propios, cualquier herramienta de afuera) — la regla innegociable: el núcleo no nombra herramientas | `guides/constitution.md` |
+| Memoria persistente con engram (si la integración está prendida) | `guides/integrations/engram-workflow.md` |
+| Commit, push, merge, cualquier cosa de git | `guides/git-commit-conventions.md` |
+| Nombrar algo que ejecuta la máquina · frenó el freno de castellano · renombrar sin romper a nadie (`renames.json`) | `guides/maintaining/english-names.md` |
+| Qué palabra va en una guía en castellano (historia, revisor, ejecución, arnés, portón, historial) · avisó el control de las palabras de las guías | `guides/maintaining/vocabulary.md` |
+| Escribir o revisar los comentarios del código (qué hace y por qué, en presente; sin historia ni referencias internas) | `guides/maintaining/code-style.md` |
+| Sumar o actualizar una skill de terceros · de quién es cada cosa y con qué licencia | el manifiesto `scripts/publishing/third-party-skills.json` + `guides/maintaining/mirror-publishing.md` §«Las skills de terceros» |
+| Correr 2 pipelines/stories en paralelo en el mismo repo · mergear sin congelar el working tree del dev · aislar escrituras de agentes paralelos | `guides/git-worktrees.md` (helper: `scripts/tools/tycon-worktree.sh`) |
+| Planificación de cambios no triviales | `guides/workflow-orchestration.md` |
+| Crear/reescribir un artefacto de planning (UX spec, navigation map, architecture, PRD) sobre dominio ya cubierto por un artefacto aprobado | `guides/workflow-orchestration.md` |
+| Story que crea/modifica layout o navegación de pantalla | `guides/workflow-orchestration.md` §11 — validar contra el artefacto de IA antes de `done` (enforced por `WIRING-C5` desde 2026-06-10) |
+| Pipeline de agentes, invocar advisors, integración BMAD | `guides/agent-architecture.md` |
+| Cuándo corren la revisión del plan y la del código, quién la lanza, con qué revisor, quién aprueba, cuándo el dueño cuenta como ausente (`skills/tycon-pipeline/scripts… | `guides/automatic-reviews.md` + `guides/automatic-reviews.en.md` |
+| Entender qué hace el pase adversarial del pipeline (el paso «Pase adversarial»), leer las pruebas con las que confirmó un hallazgo, o promoverlas a la suite (`skills/tycon-pipeli… | `skills/tycon-pipeline/steps/step-08-adversarial-pass.md` |
+| Entender por qué un advisor reportó X, agregar/retirar reglas | `guides/advisor-rules-catalog.md` |
+| Armar un paquete de revisores propio para el stack de tu organización: qué archivos lleva, cuándo corre un revisor, cómo se activa y cómo se … | `guides/reviewer-packs.md` + `guides/reviewer-packs.en.md` + `examples/packs/svelte-fastapi/` |
+| Cerrar una story (transición a `review`/`done`) — protocolo ACCOV-C7..C10 | `guides/accov-governance-protocol.md` |
+| Configurar hooks `.claude/settings.json` en un proyecto .NET TYCON (migraciones inmutables, dotnet format) (paquete bizuit) | `packs/bizuit/guides/dotnet-hooks.md` |
+| Pasar una story de `review` → `done` (sign-off post-implementación) | `guides/definition-of-done.md` |
+| Un formulario queda sin pruebas y el pipeline lo frena · declarar o pagar una deuda de pruebas en `pending-tests.json` | `packs/bizuit/guides/deuda-de-pruebas-formularios.md` (paquete bizuit) |
+| Se versionaron y redesplegaron TODOS los formularios de un repo sin motivo · por qué el detector de cambios no cuenta los merges | cabecera y bucle de `scripts/ci/forms-to-version.sh` |
+| Por qué en `main` se construyen y empaquetan TODOS los formularios aunque sólo algunos suban de versión | `guides/harness-pieces.md` + `affected-forms.js` |
+| Un merge de **sólo documentación** construyó, desplegó a staging, subió la versión y pidió aprobación de PROD | `scripts/ci/check-trigger-without-docs.js` |
+| Escribí pruebas de navegador y quiero saber si el pipeline las corre · el control dice que un repo tiene pruebas sin correr | `scripts/ci/check-tests-without-ci.js` (cabecera; se corre a mano sin argumentos, avisa y no frena) |
+| **Correr CUALQUIER test** (vitest/jest/dotnet) — SIEMPRE antes de `npm test`/`dotnet test` | `guides/test-execution-discipline.md` |
+| Cambiar la matriz o un control de cierre: probarlos sobre un producto de tres repos, contar cuántas historias cambian entre dos versiones, sumar un caso al laboratorio | `scripts/tests/lib/product-lab.js` + `scripts/tools/compare-matrix.js` |
+| Instalar el MCP de la herramienta de horas (opcional) | `guides/integrations/clockify-mcp.md` |
+| Registro automático de horas (timer con confirmación + cierre por inactividad) | `guides/integrations/clocki-tracking.md` |
+| Registrar horas en otra herramienta (opcional): la URL en el perfil, el token de cada dev, qué hace y qué avisa | `guides/integrations/solidtime.md` |
+| Usar el arnés con modelos de Ollama (Claude Code o Codex): variables, perfiles, qué anda y qué no | `guides/integrations/ollama.md` (en inglés, `guides/integrations/ollama.en.md`) |
+| Usar el arnés con Cursor: qué anda tal cual, qué falta y las advertencias | `guides/integrations/cursor.md` (en inglés, `guides/integrations/cursor.en.md`) |
+| Instalar/configurar CodeGraph (índice de código MCP, opcional) | `guides/integrations/codegraph-mcp.md` |
+| Crear stories que generen su pedido de trabajo en la plataforma del e… | `guides/integrations/ado-projects.md` + `guides/integrations/github-platform.md` + `guides/integrations/clickup-platform.md` + `guides/integrations/platform-connectors.md` |
+| Consultar una base de PRODUCCIÓN · te frenó el freno de producción y querés saber por qué · declarar un servidor en `.tycon/production.json` · instalar o actualizar el freno (pide `sudo`) | `guides/production-with-permission.md` |
+| Activar/desactivar el freno de mano del harness (bloqueo de `rm -rf /`, `--no-verify`, `curl\|bash`, `DROP DATABASE`, etc.) | `guides/safety-guard.md` |
+| Qué firmas le pide el arnés al dueño, cuáles se pueden delegar a la coordinadora y cuáles son sólo del dueño (`approvals.delegated_signing`, `approvals.owner_only`) | `guides/owner-signatures.md` |
+| Setup del grabador silencioso (instinct mining) + comando `/tycon-instincts` | `guides/integrations/instinct-mining.md` |
+| Bajar costo del pipeline TYCON (Haiku como executor, Opus como advisor on-demand) + flag `--cost-tier lean` + qué effort/modelo de sesión usar para una story (effort hint PIPE-C8) | `guides/harness-cost-tiering.md` |
+| Adoptar la "wiki por temas" en un repo de specs, o entender/arreglar el lint story↔wiki (`scripts/tools/lint-wiki.sh`) | `guides/wiki-topics.md` |
+| Un commit llegó a `main` sin pasar por los controles (otra máquina, la web de ADO, hooks salteados) | `guides/ci-gate.md` |
+| Escribir una story que **corrige, recalibra o extiende** otra (`followup_of:`) — qué causa declarar en `followup_reason:` | `scripts/metrics/rework-causes.json` + `story-format.md` |
+| La matriz da un criterio por corrido con evidencia de otra story · evidencia huérfana | `skills/tycon-pipeline/scripts/pipeline.js evidence-key --story <ruta>` |
+| Una auditoría del arnés dice «0 repos» | `node ~/.claude/tycon-harness/scripts/lib/repos-root.js` |
+| Backend .NET de plugins Bizuit (paquete bizuit) | packs/bizuit/guides/bizuit-plugin-dotnet.md |
+| Frontend React/TS de plugins Bizuit (paquete bizuit) | packs/bizuit/guides/bizuit-plugin-react.md |
+| Frontend Next.js (App Router) de plugins Bizuit (paquete bizuit) | packs/bizuit/guides/bizuit-plugin-nextjs.md |
+| La spec de un proceso BPMN de BIZUIT, o por qué uno «pasó todos los controles» sin sus reglas (paquete bizuit) | packs/bizuit/guides/bizuit-bpmn-spec-contract.md |
+| Mantener el arnés: publicar, el banco de controles, el catálogo de reglas, la auditoría, el costo del pipeline, el lado Codex, los procesos de la noche | `guides/maintaining/maintaining-the-harness.md` |
+
+
+---
+
+## Regla siempre activa — CodeGraph
+
+En un repo con carpeta `.codegraph/` en su raíz, o cuando la sesión tiene tools de CodeGraph
+(`mcp__codegraph*`, incluidas las `codegraph-<subcarpeta>` del modo contenedor del instalador),
+las preguntas sobre la estructura del código que ese índice cubre —dónde se define algo, quién lo
+llama, qué rompe un cambio— se contestan primero con CodeGraph: devuelve el grafo completo, que una
+búsqueda de texto no ve. La búsqueda de texto queda para lo que no es código (markdown, specs,
+logs, `.json`/`.yaml`/`.sql`), strings literales, nombres de archivo, lo que el índice no cubre, y
+como respaldo si CodeGraph falla. Sin índice ni tools de CodeGraph en la sesión, la regla no
+aplica. Setup (opcional, por dev): `guides/integrations/codegraph-mcp.md`.
+
+---
+
+## Cheat sheet — comandos del día a día
+
+- Implementar una story: `"implementemos la story specs/story-2-3.md"` → skill `tycon-pipeline`.
+- Agentes BMAD por nombre: Amelia (dev), Winston (arquitectura), Mary (análisis), Barry (quick-flow), party mode.
+- Stories: `tycon-create-story` (Mary+GOLD; crea el WI de ADO vía `tycon-story-work-item`), `tycon-story-validator`.
+- Épicas desde un PRD: `tycon-create-epics` (el mapa de épicas y cada historia como backlog; su archivo lo escribe después `tycon-create-story`), no la de épicas de BMAD ni el menú CE de John.
+- Review: `bmad-code-review`, `security-review`, advisors `tycon-plugin-*`.
+- Merge a main: `/tycon-merge-to-main`. Drift de stories: `/check-story-drift`.
+- Engram (si la integración está prendida): siempre con `project:` (nombres canónicos en `guides/integrations/engram-workflow.md`).
+- **Commits: en una ejecución, el agente commitea y empuja su rama de trabajo solo; la persona aprueba el pull request y cada
+  empuje a una rama compartida, en la ventana de permiso. Fuera de una ejecución, NUNCA commitea ni empuja sin
+  autorización explícita.**
+
+---
+
+## Instalación y mantenimiento
+
+El setup por máquina y el opcional (la herramienta de horas, CodeGraph), el mantenimiento y el troubleshooting
+viven en **[INSTALL.md](INSTALL.md)**: onboarding humano de una sola vez, no contexto de cada sesión. Cómo instala,
+actualiza, vuelve atrás y desinstala el arnés, en una sola guía: `guides/maintaining/installation-mechanism.md`.
