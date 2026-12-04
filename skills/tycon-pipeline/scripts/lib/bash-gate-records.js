@@ -329,17 +329,8 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       const siguientes = [];
       for (const texto of pendientes) {
         for (const g of guionesDeShellEnDisco(texto, [...new Set([cwd, sesion])], instalados)) {
-          // el guion de las firmas de control de una copia (el del instalado no llega acá): una constancia la escribe sólo
-          // el instalado. Se dice esa causa, no lo que el lector encuentre en su texto (sus comentarios citan
-          // `bash <(git show …)` y salía «sustitución de proceso»). Frena lo mismo que antes: si el comando nombra una
-          // constancia
-          if (path.basename(g.archivo) === 'run-base-controls.sh' && /control-changes|gates\.log|exemptions\.jsonl/i.test(String(cmd))) {
-            const raiz = instalados.find((r) => r && fs.existsSync(path.join(r, 'scripts', 'ci', 'run-base-controls.sh')));
-            out.push(raiz
-              ? `${g.archivo} (es el guion de una copia, no el del arnés instalado: la firma va con bash '${path.join(raiz, 'scripts', 'ci', 'run-base-controls.sh')}', el mismo comando con esa ruta)`
-              : `${g.archivo} (es el guion de una copia y esta máquina no tiene el arnés instalado: la firma va con el guion de una instalación)`);
-            continue;
-          }
+          const deCopia = AR.firmaConGuionDeCopia(g.archivo, cmd, instalados);
+          if (deCopia) { out.push(deCopia); continue; }
           if (g.grande && (!g.texto || /control-changes|exemptions|runtime-waivers|approvals\.jsonl|adversarial-skips|pending-approvals/i.test(g.texto))) {
             out.push(`${g.archivo} (un guion que no se lee entero y nombra una constancia)`);
           }

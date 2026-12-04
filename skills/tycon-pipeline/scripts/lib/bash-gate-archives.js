@@ -1,6 +1,7 @@
 'use strict';
 /**
- * bash-gate-archives.js — lo que se descomprime y el freno de las constancias (parte de bash-gate-records.js).
+ * bash-gate-archives.js — lo que se descomprime y la firma con el guion de una copia, en el freno de las constancias
+ * (parte de bash-gate-records.js).
  *
  * Una constancia de cambio de control sólo la escribe el guion de la firma. Lo que trae un archivo comprimido se lista
  * antes de abrirlo, y frena lo que deja una constancia donde la lee un repo. Una que cae fuera de todo repo (una copia
@@ -64,4 +65,15 @@ function carpetaDeMktemp(cmd, palabra) {
   return path.join(carpeta, `${plantilla ? path.basename(plantilla).replace(/X+$/, '') : 'tmp.'}mktemp`);
 }
 
-module.exports = { dejaConstancia, estaEnOtraCarpeta, carpetaDeMktemp };
+// El guion de las firmas de control de una copia (el del instalado no se lee): una constancia la escribe sólo el
+// instalado (T-469). Con un comando que nombra una constancia, el motivo dice esa causa y la ruta del instalado, no lo que
+// el lector encuentre en el texto del guion (sus comentarios citan `bash <(git show …)`). null si no es el caso.
+function firmaConGuionDeCopia(archivo, cmd, instalados) {
+  if (path.basename(archivo) !== 'run-base-controls.sh' || !/control-changes|gates\.log|exemptions\.jsonl/i.test(String(cmd))) return null;
+  const raiz = (instalados || []).find((r) => r && fs.existsSync(path.join(r, 'scripts', 'ci', 'run-base-controls.sh')));
+  return raiz
+    ? `${archivo} (es el guion de una copia, no el del arnés instalado: la firma va con bash '${path.join(raiz, 'scripts', 'ci', 'run-base-controls.sh')}', el mismo comando con esa ruta)`
+    : `${archivo} (es el guion de una copia y esta máquina no tiene el arnés instalado: la firma va con el guion de una instalación)`;
+}
+
+module.exports = { firmaConGuionDeCopia, dejaConstancia, estaEnOtraCarpeta, carpetaDeMktemp };
