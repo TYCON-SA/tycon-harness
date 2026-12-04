@@ -38,7 +38,7 @@ Cómo se lee:
 - **Los guiones de los pipelines de productos.** Catorce guiones de `scripts/ci` (el humo de formularios y de plugins,
   el despliegue, el versionado y los demás de `scripts/ci/product-scripts-retire.js`) los corren sólo los pipelines de
   los productos de una organización. Su lugar es el paquete de productos del perfil del equipo. Salen del núcleo el
-  15/1/2027. Hasta entonces la copia del núcleo sigue entera y avisa en cada corrida, y desde ese día una prueba frena
+  15/1/2027. Hasta entonces la copia del núcleo sigue entera y avisa en cada ejecución, y desde ese día una prueba frena
   mientras quede una.
 
 ## Cómo se aplica en una historia
