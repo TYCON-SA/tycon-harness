@@ -829,3 +829,94 @@ test('F219-T2 SetAutonomousFalse_YaApagadoOCerradaMientrasSeFirmaba_NoEscribe @f
   assert.ok(!fs.existsSync(marcadorDe(c)), 'no vuelve a escribir el marcador cerrado');
   assert.ok(!gates(c).some((g) => g.name === 'set-autonomous'), 'cerrada: nada en gates.log');
 });
+
+// ── T-449: «3 cierres seguidos sin volver a correr nada» con trabajo de fondo de verdad ─────────────────────────────
+// El cierre contaba como vacío todo cierre con la misma medición, aunque la sesión tuviera una tarea de fondo lanzada y
+// sin terminar (Nutria, 7.57: 3 cierres en 46 s con las repeticiones de las suites corriendo) o acabara de lanzar el
+// portón, que todavía no tomó su candado (Tero, 8.340: el tercero, 11 s después). Ahora una tarea de fondo viva, o una
+// espera de turno anotada, deja pasar un cierre por clave; tres cierres ociosos de verdad siguen frenando.
+// 🔴 mutación: sin mirar las tareas de fondo ni la espera de turno, los casos reales escalan («AUTONOMÍA DETENIDA»).
+const MEDIDA_ROJA = JSON.stringify({ checks: { tests: 'red:exit=1' }, at: {}, failed: null, failures: FALLOS });
+const conMedida = (extra = {}) => ({ iter: 1, lastMeasure: MEDIDA_ROJA, sameMeasureStreak: 0, ...extra });
+/** La conversación de juguete: `fondo` son las tareas lanzadas de fondo ({ id, at, termino }). */
+function conversacion(c, fondo, nombre = 'conv.jsonl') {
+  const regs = [{ type: 'user', timestamp: new Date(Date.now() - 600000).toISOString(), message: { role: 'user', content: 'seguí con la historia' } }];
+  for (const f of fondo) {
+    regs.push({ type: 'assistant', timestamp: f.at, message: { role: 'assistant', content: [{ type: 'tool_use', id: f.id, name: 'Bash', input: { command: 'bash test-gate.sh', run_in_background: true, description: 'portón de fondo' } }] } });
+    regs.push({ type: 'user', timestamp: f.at, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: f.id, content: `Command running in background with ID: b-${f.id}. Output is being written to: /tmp/x` }] } });
+    if (f.termino) regs.push({ type: 'user', timestamp: f.at, message: { role: 'user', content: `<task-notification>\n<task-id>b-${f.id}</task-id>\n<tool-use-id>${f.id}</tool-use-id>\n<status>completed</status>\n</task-notification>` } });
+  }
+  const p = path.join(c.raiz, nombre);
+  fs.writeFileSync(p, `${regs.map((r) => JSON.stringify(r)).join('\n')}\n`);
+  return p;
+}
+/** El control de cierre con la conversación de la sesión. */
+function cierreCon(c, transcript, { sid = S } = {}) {
+  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify({ session_id: sid, cwd: c.repo, transcript_path: transcript }), encoding: 'utf8', env: ambiente(c, sid), cwd: c.repo });
+  let out = null;
+  try { out = JSON.parse(r.stdout.trim()); } catch (_) { out = null; }
+  return { r, out, detenida: /AUTONOMÍA DETENIDA/.test(r.stdout) };
+}
+const haceSeg = (s) => new Date(Date.now() - s * 1000).toISOString();
+
+test('T449a Nutria_TresCierresConSuitesDeFondo_NoDetiene @T-449', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, conMedida());
+  // 12:40:11 — las repeticiones de las suites, lanzadas de fondo, siguen corriendo
+  const conv1 = conversacion(c, [{ id: 'toolu_rep1', at: haceSeg(48) }, { id: 'toolu_rep2', at: haceSeg(36) }]);
+  let x = cierreCon(c, conv1);
+  assert.ok(!x.detenida, x.r.stdout);
+  assert.notStrictEqual((x.out || {}).decision, 'block', `con trabajo de fondo vivo, el cierre pasa: ${x.r.stdout}`);
+  // 12:40:44 — lanzó además las tres dudosas contra main
+  const conv2 = conversacion(c, [{ id: 'toolu_rep1', at: haceSeg(48) }, { id: 'toolu_rep2', at: haceSeg(36) }, { id: 'toolu_main', at: haceSeg(8) }]);
+  x = cierreCon(c, conv2);
+  assert.ok(!x.detenida, x.r.stdout);
+  // 12:40:50 — el tercer cierre: el mismo trabajo de fondo ya se perdonó una vez y cuenta, pero no llega a tres
+  x = cierreCon(c, conv2);
+  assert.ok(!x.detenida, `el tercer cierre no detiene: ${x.r.stdout}`);
+  const m = leerMarcador(c);
+  assert.strictEqual(m.autonomous, true);
+  assert.ok((m.sameMeasureStreak || 0) < 3, `racha ${m.sameMeasureStreak}`);
+});
+
+test('T449b Tero_PortonLanzado11sAntes_NoDetiene @T-449', (t) => {
+  const c = casaNueva(t);
+  // dos cierres vacíos esperando una decisión (cuentan, como hoy)
+  escribirMarcador(c, conMedida({ sameMeasureStreak: 2 }));
+  const x = cierreCon(c, conversacion(c, [{ id: 'toolu_gate', at: haceSeg(11) }]));
+  assert.ok(!x.detenida, `el portón recién lanzado no es un cierre vacío: ${x.r.stdout}`);
+  assert.strictEqual(leerMarcador(c).autonomous, true);
+});
+
+test('T449c EsperaDeTurnoAnotada_NoDetiene @T-449', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, conMedida({ sameMeasureStreak: 2 }));
+  const fila = path.join(c.estado, 'coordination', 'suite-waits');
+  fs.mkdirSync(fila, { recursive: true });
+  fs.writeFileSync(path.join(fila, `${S}.json`), JSON.stringify({ sid: S, what: 'portón', at: Date.now() - 60000 }));
+  const x = cierreCon(c, conversacion(c, []));
+  assert.ok(!x.detenida, `esperando el turno, el cierre pasa: ${x.r.stdout}`);
+  // la misma espera no vale dos veces
+  const y = cierreCon(c, conversacion(c, []));
+  assert.ok(y.detenida, `la misma espera no se perdona dos veces: ${y.r.stdout}`);
+});
+
+test('T449d TresCierresOciosos_SiguenDeteniendo @T-449', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, conMedida());
+  // nada de fondo, o lo de fondo ya terminó: tres cierres con la misma medición escalan como siempre
+  const conv = conversacion(c, [{ id: 'toolu_viejo', at: haceSeg(300), termino: true }]);
+  assert.ok(!cierreCon(c, conv).detenida);
+  assert.ok(!cierreCon(c, conv).detenida);
+  const x = cierreCon(c, conv);
+  assert.ok(x.detenida, `tres cierres ociosos detienen: ${x.r.stdout}`);
+  assert.match(x.r.stdout, /3 cierres seguidos sin volver a correr nada/);
+  assert.strictEqual(leerMarcador(c).autonomous, false);
+});
+
+test('T449e TareaDeFondoDeMasDeUnaHora_NoCuenta @T-449', (t) => {
+  const c = casaNueva(t);
+  escribirMarcador(c, conMedida({ sameMeasureStreak: 2 }));
+  const x = cierreCon(c, conversacion(c, [{ id: 'toolu_colgada', at: haceSeg(3700) }]));
+  assert.ok(x.detenida, `una tarea de más de una hora no frena el tope: ${x.r.stdout}`);
+});

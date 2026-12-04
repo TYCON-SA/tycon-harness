@@ -16,7 +16,10 @@
  * pruebas, fotos, casos del banco, firmas), lo que vive en packs/, las tablas de la publicación (la de reemplazos y la
  * de denegación, de donde salen los nombres anónimos) y este control con sus reglas.
  *
- * Uso: node scripts/ci/core-pack-names.js --repo <dir> [--measure] [--json]
+ * Uso: node scripts/ci/core-pack-names.js --repo <dir> [--measure] [--json] [--skip-thin]
+ *   --skip-thin lo pasa sólo el gancho público cuando lo corre por pedido de la copia del repo de mantenimiento: si el
+ *   árbol además es el adelgazado (su .tycon/internal-forms.json dice layout thin), no cuenta, porque ese repo no se
+ *   publica y sus historias y registros nombran los productos con derecho; lo que se publica lo mira el repo público
  *   sale 0 dentro del techo · 1 algo sube o es nuevo · 2 no pude mirar (git o las reglas)
  *   --measure imprime lo que cuenta cada archivo (para armar la lista) y sale 0
  * Casos: scripts/tests/core-pack-names.test.js
@@ -28,6 +31,7 @@ const { core } = require('./check-core-neutrality.js');
 
 const RULES = 'scripts/ci/core-pack-names.json';
 const SELF = 'scripts/ci/core-pack-names.js';
+const THIN_FORMS = '.tycon/internal-forms.json';
 // las tablas de la publicación nombran los productos por definición: de ahí salen los nombres anónimos
 const PUBLISHING_TABLES = new Set(['scripts/publishing/replacements.json', 'scripts/publishing/denylist.json']);
 const MAX_BUFFER = 512 * 1024 * 1024;
@@ -116,7 +120,17 @@ function compare(counts, ceilings) {
   return { problems, notices };
 }
 
-function check(repo) {
+/** ¿El repo de mantenimiento adelgazado? Lo dice su `.tycon/internal-forms.json` del índice. */
+function thinLayout(repo) {
+  try { return inIndex(repo, THIN_FORMS) && JSON.parse(indexed(repo, THIN_FORMS)).layout === 'thin'; } catch (_) { return false; }
+}
+
+function check(repo, { skipThin = false } = {}) {
+  // el salteo lo pide quien llama y además el árbol tiene que serlo: un archivo agregado por un commit no alcanza para
+  // apagar el control en el repo público
+  if (skipThin && thinLayout(repo)) {
+    return { counts: {}, problems: [], notices: [], skipped: 'el repo de mantenimiento adelgazado no se publica: lo mira el control del repo público' };
+  }
   // un árbol que no trae el control ni sus reglas (el repo de un producto, el laboratorio de otra prueba) no tiene núcleo
   // que contar; uno que trae el control y no sus reglas sí frena: borrar las reglas no lo apaga
   if (!inIndex(repo, RULES) && !inIndex(repo, SELF)) {
@@ -136,7 +150,7 @@ function main(argv) {
       console.log(JSON.stringify(counts, Object.keys(counts).sort(), 2));
       return 0;
     }
-    const r = check(repo);
+    const r = check(repo, { skipThin: argv.includes('--skip-thin') });
     if (argv.includes('--json')) console.log(JSON.stringify(r, null, 2));
     if (r.skipped) { console.log(`✅ core-pack-names: ${r.skipped}`); return 0; }
     for (const n of r.notices) console.log(`ℹ core-pack-names: ${n}`);

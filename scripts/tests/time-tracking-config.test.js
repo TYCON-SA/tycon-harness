@@ -595,7 +595,8 @@ function recordatorio(prompt, activo) {
   const r = spawnSync(process.execPath, [path.join(ROOT, 'integrations', 'clockify', 'scripts', 'on-prompt.js')],
     { input: JSON.stringify({ cwd, session_id: 's1', prompt }), encoding: 'utf8', env: { ...process.env, HOME: home, TYCON_EVAL_SANDBOX: '' } });
   for (const d of [home, cwd]) fs.rmSync(d, { recursive: true, force: true });
-  return r.stdout;
+  // el peso se mide sin las rutas de la máquina: la carpeta temporal y la del arnés cambian de largo según dónde corre
+  return [[cwd, '<cwd>'], [home, '<casa>'], [ROOT, '<arnés>']].reduce((s, [ruta, corta]) => s.split(ruta).join(corta), r.stdout);
 }
 
 test('Recordatorio_Arranque_CortoConLasReglasClave @story-7.53', () => {
