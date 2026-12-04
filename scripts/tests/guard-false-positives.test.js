@@ -84,6 +84,14 @@ test('T2 BorradoDelEstado_LoQueBorraOMueveElEstado_SigueFrenando', () => {
       `cd ${path.dirname(l.estado)} && rm -rf state`,
       `python3 -c "import os; os.replace('${l.estado}/active/otra.json', '/tmp/x.json')"`,
       `python3 -c "import shutil; shutil.rmtree('${l.estado}/active')"`,
+      // la revisión de Fable: con la carpeta de arriba nombrada, `state` suelto sigue siendo la carpeta del estado
+      'cd ~/.tycon\nrm -rf state',
+      'cd ~/.tycon || exit 1; rm -rf state',
+      '(cd ~/.tycon && mv state state.old)',
+      'pushd ~/.tycon; rm -rf state',
+      "bash -c 'cd ~/.tycon && rm -rf state'",
+      `python3 -c "import os,shutil; shutil.rmtree(os.path.join(os.environ['HOME'], '.tycon', 'state', 'active'))"`,
+      `node -e "require('fs').rmSync(require('path').join(require('os').homedir(), '.tycon', 'state'), {recursive: true})"`,
     ]) assert.strictEqual(frena(l, c, l.repo), true, c);
   } finally { fs.rmSync(l.base, { recursive: true, force: true }); }
 });
@@ -125,6 +133,11 @@ test('T5 Constancias_CopiaDeUnRepoAUnLaboratorio_PasaYAdentroFrena', () => {
     assert.strictEqual(frena(l, `cp -R ${fuente}/.github .`, l.repo), true, 'su carpeta .github, a un repo');
     assert.strictEqual(frena(l, `cp -R ${fuente} ${l.repo}/sub`, l.repo), true, 'la copia entera, adentro de un repo');
     assert.strictEqual(frena(l, `cp -R ${fuente} ${l.repo}/$(echo sub)`, l.repo), true, 'a un destino armado');
+    // la revisión de Fable: pasar por /tmp y, en el mismo comando, traer lo copiado a un repo
+    const m = path.join(l.lab, 'm');
+    assert.strictEqual(frena(l, `cp -R ${fuente} ${m} && cp -R ${m}/. .`, l.repo), true, 'por /tmp y de vuelta a un repo');
+    assert.strictEqual(frena(l, `cp -R ${fuente} ${m}; rsync -a ${m}/.github ${l.repo}/`, l.repo), true, 'por /tmp y rsync a un repo');
+    assert.strictEqual(frena(l, `cp -R ${fuente} ${m} && ls ${m}`, l.repo), false, 'por /tmp y después sólo lo mira');
   } finally { fs.rmSync(l.base, { recursive: true, force: true }); }
 });
 

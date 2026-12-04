@@ -557,10 +557,14 @@ function zonaTocada(cmd, cwd, stateDir, { carpeta, nombres, pieza, enTexto = nul
     const desde = base ? resolveTarget(expandirRuta(cmd, base).valor, cwd, process.platform, { homeVariable: true }) : cwd;
     return resolveTarget(expandirRuta(cmd, raw).valor, desde, process.platform, { homeVariable: true });
   };
-  // el nombre de la carpeta del estado en un texto, seguido de nada o de algo que alcanza a un marcador. `state` (el de
-  // ~/.tycon/state) es una palabra común: va con su carpeta de arriba (T-411: `preserve.*state` en un grep frenaba)
-  const nombre = path.basename(stateDir) === 'state' ? `${path.basename(path.dirname(stateDir))}/state` : path.basename(stateDir);
-  const nombraPorTexto = (t) => {
+  // el nombre de la carpeta del estado en un texto, seguido de nada o de algo que alcanza a un marcador. `state`
+  // (~/.tycon/state) es común: va con su carpeta de arriba (T-411), o suelto si el comando nombra esa carpeta
+  // (`cd ~/.tycon; rm -rf state`, `join(home, '.tycon', 'state')`)
+  const comun = path.basename(stateDir) === 'state';
+  const padre = path.basename(path.dirname(stateDir));
+  const nombraPadre = comun && new RegExp(`(?:^|[^\\w.-])${padre.replace(/\./g, '\\.')}(?:[\\s'"\`),;/]|$)`).test(cmd);
+  const nombresDelEstado = comun ? [`${padre}/state`, ...(nombraPadre ? ['state'] : [])] : [path.basename(stateDir)];
+  const nombraPorTexto = (t) => nombresDelEstado.some((nombre) => {
     for (let i = t.indexOf(nombre); i >= 0; i = t.indexOf(nombre, i + 1)) {
       if (/[\w.-]/.test(t[i - 1] || '')) continue;
       const resto = t.slice(i + nombre.length);
@@ -570,7 +574,7 @@ function zonaTocada(cmd, cwd, stateDir, { carpeta, nombres, pieza, enTexto = nul
       if (!seg || alcanza(seg)) return true;
     }
     return false;
-  };
+  });
   const out = [];
   // una palabra repetida contesta lo mismo: se mira una vez, y una tira de `!|` no resuelve la misma ruta miles de veces
   const vistas = new Set();

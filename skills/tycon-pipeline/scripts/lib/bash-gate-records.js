@@ -617,7 +617,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
         if (!st.isDirectory()) continue;
         // una carpeta entera con sus constancias a la Papelera, o a una carpeta temporal fuera de todo repo (T-416), no
         // escribe una constancia. Un `..` que sale de ellas se resuelve antes (bash-gate-folders.js)
-        if (copiaFueraDeLosRepos(lugar, dentroDeUnRepo, /[$`]/.test(tramo))) continue;
+        if (copiaFueraDeLosRepos(lugar, dentroDeUnRepo, /[$`]/.test(tramo), todos.slice(iTramo + 1))) continue;
         const hallados = nombresDeConstancia(abs(o));
         if (hallados === null) {
           if (dentroDeUnRepo(destino)) { out.push(`${o} (no pude revisar todo lo que trae)`); break; }

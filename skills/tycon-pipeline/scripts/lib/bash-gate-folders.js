@@ -411,8 +411,10 @@ const NOMBRA_UNA_CONSTANCIA = /(?:^|[/"'`(\s])(?:control-changes(?:\.jsonl)?|gat
  * laboratorios copian el repo entero a /tmp); hasta entonces, sólo la Papelera (A358). Cualquier otro destino frena.
  * `armado`: el destino escrito con un `$(…)`, comillas invertidas o una variable. Su lectura puede caer en otra carpeta
  * que la del shell, así que la carpeta temporal se exime sólo con el destino escrito tal cual.
+ * `despues`: los tramos que siguen en el mismo comando. Si uno copia o mueve desde la copia temporal, no se exime: la
+ * copia sigue camino a otro lugar que el freno no ve (`cp -R repo /tmp/m && cp -R /tmp/m/. .`, la revisión de Fable).
  */
-function copiaFueraDeLosRepos(ruta, dentroDeUnRepo, armado = false) {
+function copiaFueraDeLosRepos(ruta, dentroDeUnRepo, armado = false, despues = []) {
   const casa = process.env.HOME || os.homedir();
   const r = path.resolve(String(ruta));
   const bajo = (p) => r === p || r.startsWith(p + path.sep);
@@ -422,7 +424,9 @@ function copiaFueraDeLosRepos(ruta, dentroDeUnRepo, armado = false) {
   let real = tmp;
   try { real = require('fs').realpathSync(tmp); } catch (_) { /* sin ella, la de la variable */ }
   const temporal = ['/tmp', '/private/tmp', tmp, real].some(bajo) || /[\\/]\.claude[\\/]jobs[\\/][^\\/]+[\\/]tmp(?:[\\/]|$)/.test(r);
-  return temporal && !dentroDeUnRepo(r);
+  const sigue = despues.some((t) => /^\s*(?:(?:sudo|command|env|then|do)\s+)*(?:cp|mv|rsync|ditto|install|scp|tar|zip|ln)\b/.test(String(t))
+    && String(t).includes(path.basename(r)));
+  return temporal && !sigue && !dentroDeUnRepo(r);
 }
 
 module.exports = { copiaFueraDeLosRepos, conCarpetasNombradas, conCarpetasPorTramo, CD_DEL_TRAMO, ordenesDeBucles, ultimaPalabraDelShell, destinoEnLaPapeleraConSubcomando, palabrasEnterasDelShell, destinoEnteroDeCopia, NOMBRA_UNA_CONSTANCIA, comandoSimpleDesde, comandosSimplesDelTramo, sinRedireccionesEnteras };
