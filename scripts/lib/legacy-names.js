@@ -367,10 +367,28 @@ function aliasArgv(where, { exitCode = 2, prefix = '', ...opts } = {}) {
 }
 
 // ── archivos de configuración y de estado ───────────────────────────────────────────────────────────────────────
+// El lugar real de una ruta: su carpeta por `realpath`, más el nombre (que puede no existir todavía). La carpeta de
+// estado de siempre puede ser un enlace a la de la casa propia, y quien escribe pregunta por cualquiera de las dos.
+function realPlace(p, cache) {
+  const dir = path.dirname(p);
+  if (!cache.has(dir)) { let r = dir; try { r = fs.realpathSync.native(dir); } catch { /* no existe: la ruta tal cual */ } cache.set(dir, r); }
+  return path.join(cache.get(dir), path.basename(p));
+}
 function fileEntry(p, opts) {
   const abs = path.resolve(expand(String(p), null, opts));
-  const entry = usableEntries(loadMap(opts)).find((e) => (e.kind === 'config-file' || e.kind === 'state-file') && path.resolve(expand(e.new, e, opts)) === abs);
-  return { abs, entry, old: entry ? path.resolve(expand(entry.old, entry, opts)) : null };
+  const files = usableEntries(loadMap(opts)).filter((e) => e.kind === 'config-file' || e.kind === 'state-file');
+  const at = (e, side) => path.resolve(expand(e[side], e, opts));
+  let entry = files.find((e) => at(e, 'new') === abs);
+  if (entry) return { abs, entry, old: at(entry, 'old') };
+  // por el lugar real: sin esto, en una máquina mudada el estado nunca se reconoce, quien escribe sigue usando el nombre
+  // viejo y ese uso no se anota
+  const cache = new Map();
+  const real = realPlace(abs, cache);
+  entry = files.find((e) => realPlace(at(e, 'new'), cache) === real);
+  if (!entry) return { abs, entry: undefined, old: null };
+  // el viejo, en la misma forma que preguntó quien escribe (la misma carpeta, si el mapa los tiene juntos)
+  const sameDir = path.dirname(at(entry, 'old')) === path.dirname(at(entry, 'new'));
+  return { abs, entry, old: sameDir ? path.join(path.dirname(abs), path.basename(at(entry, 'old'))) : at(entry, 'old') };
 }
 const sameContent = (a, b) => { try { return fs.readFileSync(a).equals(fs.readFileSync(b)); } catch { return false; } };
 /** La ruta vieja de un archivo de configuración o de estado (por su ruta nueva), o null si no está en el mapa. Para el
@@ -975,6 +993,202 @@ function realHome() {
   try { return os.userInfo().homedir || null; } catch { return null; }
 }
 
+// ── la última pasada sobre la máquina: estados, respaldos y registro de usos ──────────────────────────────────────────
+// Antes de borrar los reemplazos y el mapa, el instalador deja la máquina sin nada que dependa de un nombre viejo: los
+// estados con nombre viejo pasan al nuevo, y se van los respaldos de las reescrituras anteriores y el registro de usos
+// que ya no hace falta. Después del retiro nadie sabe estos nombres, y lo que quedara sería basura para siempre.
+// Casos: scripts/tests/legacy-names.test.js (LegacyNames_FinalMigration_*) y legacy-names-install.test.sh (T55).
+const BACKUP_MARK = '.bak-legacy-names-';
+const RETIRED_DIR = 'retired-names';
+// los días del registro de usos que el buzón todavía mide (la ventana del retiro): con un uso adentro no se borra
+const USE_WINDOW_DAYS = 7;
+// La tanda del freno de producción: sus estados (el índice, la memoria y el registro) los migra el propio freno, que
+// suma la memoria vieja a la nueva antes de borrarla. Moverlos acá podría dejar un servidor de producción sin frenar.
+const GUARD_STATE_BATCH = 'P';
+
+/** Los archivos que la máquina tiene con una ruta reescribible: los mismos que mira `migrateMachine`. */
+function machinePlaces(opts = {}) {
+  const home = opts.home || os.homedir();
+  const env = opts.env || process.env;
+  const gitDir = env.TYCON_GIT_HOOKS_DIR || path.join(home, '.git-hooks');
+  return {
+    files: [path.join(home, '.claude', 'settings.json'), path.join(home, '.claude', 'settings.local.json'),
+      path.join(env.CODEX_HOME || path.join(home, '.codex'), 'hooks.json'),
+      ...['pre-commit', 'post-commit', 'pre-push'].flatMap((n) => [path.join(gitDir, n), path.join(gitDir, `${n}.local`)])],
+    agents: env.TYCON_LAUNCHAGENTS_DIR || path.join(home, 'Library', 'LaunchAgents'),
+  };
+}
+/** Los respaldos que dejaron las reescrituras de la máquina, al lado de cada archivo. */
+function machineBackups(opts = {}) {
+  const { files, agents } = machinePlaces(opts);
+  const out = [];
+  const list = (dir) => { try { return fs.readdirSync(dir); } catch { return []; } };
+  for (const dir of [...new Set(files.map((f) => path.dirname(f)))]) {
+    const names = new Set(files.filter((f) => path.dirname(f) === dir).map((f) => `${path.basename(f)}${BACKUP_MARK}`));
+    for (const n of list(dir)) if ([...names].some((pre) => n.startsWith(pre))) out.push(path.join(dir, n));
+  }
+  for (const n of list(agents)) if (/\.plist\.bak-legacy-names-/.test(n)) out.push(path.join(agents, n));
+  return out;
+}
+/** El día de hoy para la ventana del registro de usos: `TYCON_TODAY` si es una fecha, si no el reloj. */
+function todayOf(opts = {}) {
+  const fixed = readEnv('TYCON_TODAY', { ...opts, where: 'scripts/lib/legacy-names.js' });
+  return /^\d{4}-\d{2}-\d{2}$/.test(String(fixed || '')) ? fixed : dayOf(new Date());
+}
+const addDays = (day, n) => { const d = new Date(`${day}T12:00:00Z`); d.setUTCDate(d.getUTCDate() + n); return d.toISOString().slice(0, 10); };
+/**
+ * El primer día que el chequeo de retiro (`legacy-retire-check`, en las herramientas) todavía cuenta: siete días antes de
+ * hoy, ese día incluido, y, para una entrada con fecha propia, siete días antes de esa fecha aunque ya haya pasado. Gana
+ * el más viejo: un uso que el control puede contar no se borra.
+ */
+function windowStart(today, map) {
+  let from = addDays(today, -USE_WINDOW_DAYS);
+  for (const e of entriesOf(map)) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(e.retire_after || ''))) continue;
+    const own = addDays(e.retire_after, -USE_WINDOW_DAYS);
+    if (own < from) from = own;
+  }
+  return from;
+}
+
+/**
+ * Las dos carpetas de un estado: lo de la vieja pasa a la nueva. Un registro (`.jsonl`, `.log`) que está en las dos se
+ * junta (lo viejo, al final del nuevo): quien escribía con el nombre viejo no pierde nada. Cualquier otro choque deja el
+ * nuevo y guarda el viejo en `keep`. Devuelve cuántos guardó.
+ */
+function joinFolders(old, nu, keep) {
+  let kept = 0;
+  for (const n of fs.readdirSync(old)) {
+    const a = path.join(old, n);
+    const b = path.join(nu, n);
+    let sb = null;
+    try { sb = fs.lstatSync(b); } catch (e) { if (!(e && e.code === 'ENOENT')) throw e; }
+    if (!sb) { fs.renameSync(a, b); continue; }
+    const sa = fs.lstatSync(a);
+    if (sa.isFile() && sb.isFile() && /\.(jsonl|log)$/.test(n)) {
+      const before = fs.readFileSync(b);
+      const sep = before.length && before[before.length - 1] !== 0x0a ? '\n' : '';
+      fs.appendFileSync(b, Buffer.concat([Buffer.from(sep), fs.readFileSync(a)]));
+      fs.unlinkSync(a);
+      continue;
+    }
+    fs.mkdirSync(keep, { recursive: true });
+    fs.renameSync(a, path.join(keep, n));
+    kept++;
+  }
+  fs.rmdirSync(old);
+  return kept;
+}
+/** Mueve un archivo sin pisar uno que aparezca en el medio: el enlace duro falla si el destino ya existe. */
+function moveNoClobber(old, nu) {
+  try { fs.linkSync(old, nu); } catch (e) {
+    if (e && e.code === 'EEXIST') throw e;
+    fs.renameSync(old, nu);   // un sistema de archivos sin enlaces duros
+    return;
+  }
+  fs.unlinkSync(old);
+}
+
+/**
+ * Los estados con nombre viejo, al nombre nuevo: sin el nuevo, el viejo se mueve; con dos carpetas, se juntan
+ * (`joinFolders`); con dos archivos, queda el nuevo y el viejo va a `retired-names/<momento>/` al lado. Nunca se borra un
+ * estado. Con `check`, sólo cuenta. Devuelve lo que hizo, con el nombre NUEVO de cada estado: lo que se imprime no nombra
+ * un nombre viejo.
+ */
+function migrateStates(map, opts = {}) {
+  const done = [];
+  const notes = [];
+  const stamp = new Date().toISOString().replace(/[-:]/g, '').replace(/\..*$/, '').replace('T', '');
+  for (const e of usableEntries(map)) {
+    if (e.kind !== 'state-file' || e.batch === GUARD_STATE_BATCH) continue;
+    const nu = path.resolve(expand(e.new, e, opts));
+    const old = path.resolve(expand(e.old, e, opts));
+    const name = path.basename(nu);
+    let hasOld;
+    let hasNew;
+    try { hasOld = exists(old); hasNew = exists(nu); } catch (err) { notes.push(`${name}: ${err.message}`); continue; }
+    if (!hasOld) continue;
+    if (opts.check) { done.push({ state: name, action: hasNew ? 'por juntar con el nuevo' : 'por mover' }); continue; }
+    const keep = path.join(path.dirname(old), RETIRED_DIR, stamp);
+    try {
+      const oldIsDir = fs.lstatSync(old).isDirectory();
+      if (!hasNew) {
+        fs.mkdirSync(path.dirname(nu), { recursive: true });
+        if (oldIsDir) fs.renameSync(old, nu); else moveNoClobber(old, nu);
+        done.push({ state: name, action: 'movido a su nombre nuevo' });
+      } else if (oldIsDir && fs.lstatSync(nu).isDirectory()) {
+        const kept = joinFolders(old, nu, path.join(keep, path.basename(old)));
+        done.push({ state: name, action: `juntado con su nombre nuevo${kept ? `; ${kept} choque(s) quedaron en ${RETIRED_DIR}/${stamp}/, al lado` : ''}` });
+      } else {
+        fs.mkdirSync(keep, { recursive: true });
+        fs.renameSync(old, path.join(keep, path.basename(old)));
+        done.push({ state: name, action: `ya estaba con su nombre nuevo; el viejo quedó en ${RETIRED_DIR}/${stamp}/, al lado` });
+      }
+    } catch (err) {
+      notes.push(`${name}: no pude migrar su estado viejo (${(err && err.code) || (err && err.message) || err}) — sigue con los dos nombres; volvé a correr el instalador`);
+    }
+  }
+  return { done, notes };
+}
+
+/**
+ * El registro de usos de nombres viejos y sus marcas por día: se borran si ningún uso cae en la ventana que el buzón
+ * todavía mide (lo de antes ya subió). Con un uso adentro, o un renglón que no se lee, quedan: borrarlos le escondería
+ * al buzón un uso reciente. Devuelve lo borrado.
+ */
+function clearUseRecords(map, opts = {}) {
+  const dir = stateDirOf(opts.home || os.homedir());
+  const log = path.join(dir, 'legacy-names.jsonl');
+  const marks = path.join(dir, 'legacy-names.d');
+  const removed = [];
+  const notes = [];
+  let raw = null;
+  try { raw = fs.readFileSync(log, 'utf8'); } catch (e) {
+    if (!(e && (e.code === 'ENOENT' || e.code === 'ENOTDIR'))) { notes.push(`legacy-names.jsonl: no lo pude leer (${e.code || e.message}) — no lo borré`); return { removed, notes }; }
+  }
+  if (raw !== null) {
+    const from = windowStart(todayOf(opts), map);
+    let recent = 0;
+    let unreadable = 0;
+    for (const l of raw.split('\n')) {
+      if (!l.trim()) continue;
+      let o = null;
+      try { o = JSON.parse(l); } catch { /* cuenta abajo */ }
+      if (!o || !/^\d{4}-\d{2}-\d{2}$/.test(String(o.day))) unreadable++;
+      else if (o.day >= from) recent++;
+    }
+    if (recent || unreadable) return { removed, notes };
+    try { fs.unlinkSync(log); removed.push('legacy-names.jsonl'); } catch (e) {
+      notes.push(`legacy-names.jsonl: no lo pude borrar (${e.code || e.message})`);
+      return { removed, notes };
+    }
+  }
+  try {
+    if (fs.statSync(marks).isDirectory()) { fs.rmSync(marks, { recursive: true, force: true }); removed.push('legacy-names.d'); }
+  } catch (e) {
+    if (!(e && (e.code === 'ENOENT' || e.code === 'ENOTDIR'))) notes.push(`legacy-names.d: no la pude borrar (${e.code || e.message})`);
+  }
+  return { removed, notes };
+}
+
+/** Lo que `migrateMachine` hace después de reescribir: estados, respaldos de antes y registro de usos. */
+function finishMachine(map, opts, res, priorBackups) {
+  const s = migrateStates(map, opts);
+  res.states = s.done;
+  res.notes.push(...s.notes);
+  res.cleared = [];
+  if (opts.check) return res;
+  for (const f of priorBackups) {
+    try { fs.unlinkSync(f); res.cleared.push(path.basename(f)); } catch (e) {
+      if (!(e && e.code === 'ENOENT')) res.notes.push(`${f}: no pude borrar este respaldo viejo (${e.code || e.message})`);
+    }
+  }
+  const u = clearUseRecords(map, opts);
+  res.cleared.push(...u.removed);
+  res.notes.push(...u.notes);
+  return res;
+}
+
 /**
  * Reescribe las rutas viejas de la máquina. `check`: cuenta y no escribe. Devuelve { renamed, files, notes }.
  * Un archivo que no parsea no se toca (se dice). Un LaunchAgent cambiado se recarga SÓLO si estaba cargado, y nunca con
@@ -985,12 +1199,14 @@ function migrateMachine(opts = {}) {
   const home = opts.home || os.homedir();
   const env = opts.env || process.env;
   const map = loadMap(opts);
-  const res = { renamed: 0, files: [], notes: [] };
+  const res = { renamed: 0, files: [], notes: [], states: [], cleared: [] };
   if (!map) return res;
+  // los respaldos que ya estaban: los de esta corrida quedan hasta la siguiente, por si la reescritura de hoy falló
+  const priorBackups = opts.check ? [] : machineBackups({ home, env });
   const guides = opts.guides || HARNESS_ROOT;
   const skills = opts.skills || skillsRepoRoot(opts);
   const rewrites = machineRewrites(map, { guides, skills, home });
-  if (!rewrites.length) return res;
+  if (!rewrites.length) return finishMachine(map, { ...opts, home, env }, res, priorBackups);
   const relRewrites = relativePermissionRewrites(map, { guides });
   const norm = rootNormalizer([[guides, 'arnes'], [skills, 'agent-skills']], home);
   const why = (e) => (e && e.code) || (e && e.message) || e;
@@ -1070,7 +1286,7 @@ function migrateMachine(opts = {}) {
     const boot = spawnSync(bin, ['bootstrap', `gui/${uid}`, f], { windowsHide: true, stdio: 'ignore' });
     if (boot.status !== 0) res.notes.push(`${label}: no pude volver a cargarlo (launchctl bootstrap salió ${boot.status}) — cargalo a mano: launchctl bootstrap gui/${uid} ${f}`);
   }
-  return res;
+  return finishMachine(map, { ...opts, home, env }, res, priorBackups);
 }
 
 // ── --reroot: cambiar la raíz de lo escrito en la máquina ───────────────────────────────────────────────────────────
@@ -1712,6 +1928,12 @@ function main(argv) {
     process.stdout.write(`RENAMED:${r.renamed}\n`);
     for (const f of r.files) process.stdout.write(`  ${a.flags.has('check') ? 'por reescribir' : 'reescrito'}: ${f}\n`);
     for (const n of r.notes) process.stdout.write(`  ⚠ ${n}\n`);
+    // la última pasada (estados, respaldos, registro de usos), aparte y sólo si hizo algo: el instalador la informa en
+    // su propio renglón, y sin nada la salida queda la de siempre
+    const retired = r.states.length + r.cleared.length;
+    if (retired) process.stdout.write(`RETIRED:${retired}\n`);
+    for (const s of r.states) process.stdout.write(`~ estado ${s.state}: ${s.action}\n`);
+    if (r.cleared.length) process.stdout.write(`~ borrado: ${r.cleared.join(', ')}\n`);
     return 0;
   }
   if (mode === 'migrate-bench') {

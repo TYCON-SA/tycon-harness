@@ -29,11 +29,10 @@ const path = require('path');
 
 const ID = 'tablero-sello';
 const ESQUEMA = 1;
-// El modo de la página del nocturno tiene dos nombres: se acepta «nightly», el nuevo, y se sigue GRABANDO «nocturno», el
-// que leen los arneses viejos que todavía estén en alguna máquina (un valor grabado se acepta con el nombre nuevo y se
-// graba con el viejo). Lo que se graba cambia cuando ya no quede quien lea sólo el viejo.
-const NIGHTLY_RECORDED = 'nocturno';
-const NIGHTLY_MODES = new Set(['nightly', NIGHTLY_RECORDED]);
+// El modo de la página del nocturno se graba «nightly». Se sigue aceptando «nocturno», el nombre de antes: las páginas
+// ya publicadas lo traen hasta que el nocturno escribe la siguiente. La lectura del viejo sale con el retiro del mapa.
+const NIGHTLY_RECORDED = 'nightly';
+const NIGHTLY_MODES = new Set([NIGHTLY_RECORDED, 'nocturno']);
 const isNightly = (modo) => NIGHTLY_MODES.has(modo);
 const MODOS = new Set([...NIGHTLY_MODES, 'local']);
 const ESTADOS_BUZON = new Set(['leido', 'no_leido', 'no_aplica']);
