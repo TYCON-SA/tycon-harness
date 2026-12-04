@@ -164,5 +164,29 @@ else
   echo "– check-engram-version-command: T9 sin pwsh en esta máquina: NO MEDIDO"
 fi
 
+# ── T10: la alarma con su carpeta de respaldo: el comando para volver lo arma el chequeo con su propia ruta ──
+alarma_con_respaldo() {
+  mkdir -p "$1/.claude/.tycon-pipeline"
+  printf '{"motivo":"BAJÓ LA MEMORIA CONTADA","respaldo":"/resp/A9","volver":"node /ruta/vieja/engram-upgrade.js --restore x"}\n' \
+    > "$1/.claude/.tycon-pipeline/engram-upgrade-alarm.json"
+}
+alarma_con_respaldo "$T/h10"; correr "$T/h10"; SH="$SAL"
+PS="(sin pwsh)"
+if command -v pwsh >/dev/null 2>&1; then
+  alarma_con_respaldo "$T/h10b"
+  PS="$(env -i HOME="$T/h10b" PATH="$T/bin:/usr/bin:/bin:$(dirname "$(command -v pwsh)")" pwsh -NoProfile -NonInteractive -File "$ARBOL/scripts/setup/check-engram-version.ps1" 2>&1)"
+fi
+if printf '%s\n' "$SH" | grep "$ARBOL/scripts/setup/engram-upgrade.js\" --restore \"/resp/A9\"" >/dev/null && ! printf '%s\n' "$SH" | grep "ruta/vieja" >/dev/null \
+   && { [ "$PS" = "(sin pwsh)" ] || { printf '%s\n' "$PS" | grep 'engram-upgrade.js" --restore "/resp/A9"' >/dev/null && ! printf '%s\n' "$PS" | grep "ruta/vieja" >/dev/null; }; }; then
+  ok "T10 la alarma muestra el comando para volver con la ruta del chequeo y la carpeta del respaldo (no la ruta vieja)"
+else
+  no "T10 esperaba --restore \"/resp/A9\" con la ruta del chequeo — sh: $SH — ps1: $PS"
+fi
+
+# ── T11: el aviso de «atrasado» dice que lo corre la persona, no un agente ──
+correr "$T/h11"
+if printf '%s\n' "$SAL" | grep -i "lo corre la persona" >/dev/null; then ok "T11 el aviso de atrasado dice que lo corre la persona"
+else no "T11 esperaba «lo corre la persona» — salida: $SAL"; fi
+
 echo "check-engram-version-command: $((TOTAL-FALLOS))/$TOTAL"
 [ "$FALLOS" = 0 ]

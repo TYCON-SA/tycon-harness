@@ -7,15 +7,7 @@
 # Atrasado: NO actualiza nada. Da el comando de engram-upgrade.js (al lado de este guion), para correrlo con las sesiones
 # cerradas: respalda la base y el ejecutable, cuenta la memoria antes y después e instala el número exacto con su huella.
 # Al arrancar, la sesión ya está abriendo la base, y desde la 3.x engram la migra al abrirla. Sin ese guion, el comando a
-# mano: `go install ...@vX.Y.Z`, el método
-# que usa el equipo en Windows (onboarding/new-dev-harness-setup.md paso 5a) y el que
-# recomienda el README oficial de engram: los binarios prebuilt no están firmados y
-# Windows Defender los marca como falso positivo, así que se compila local.
-#
-# ✅ VENTAJA SOBRE MAC: `go install ...@v1.12.0` instala la versión EXACTA. El
-# `brew upgrade` de la fórmula en Mac instala la ÚLTIMA que tenga, así que si el equipo eligiera
-# a propósito una versión anterior a la última, en Mac no se le puede acertar y en
-# Windows sí. Windows quedó con el camino más preciso de los dos.
+# mano: `go install ...@vX.Y.Z` o el archivo publicado del número del equipo.
 #
 # NUNCA hace downgrade: si tu versión es más nueva que la del equipo, sólo avisa.
 #
@@ -154,6 +146,7 @@ try {
                 Write-Host "   Para actualizar sin perder memoria, cerrá las sesiones de Claude Code y de Codex y corré en una terminal:"
                 Write-Host "       $($script:NodeCmd) `"$upgrader`" --to $pin"
                 Write-Host "   (respalda la base y la cuenta antes y después; si algo baja, avisa y da el comando para volver)"
+                Write-Host "   Lo corre la persona, en una terminal: un agente no lo corre desde una sesión, ni con --stop-server."
             } else {
                 Write-Host "   Con las sesiones cerradas y la base respaldada, actualizá a mano: $cmd"
             }

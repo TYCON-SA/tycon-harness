@@ -141,7 +141,9 @@ A. engram — memoria del agente entre sesiones. No pide cuenta. El equipo usa l
    (mira y no cambia nada: dice cuánta memoria hay, cuánta ya está en los repos y cuánta vive sólo en esta máquina) y
    después:
        node "$env:USERPROFILE\.claude\tycon-harness\scripts\setup\engram-upgrade.js"
-   Esperado: termina con «✓ engram <número> instalado, con la memoria contada completa» y el lugar del respaldo.
+   Esperado: termina con «✓ engram <número> instalado, con la memoria contada completa» (o, sin base, «No había
+   base») y el lugar del respaldo. Si muestra la alarma de una actualización anterior (🛑), no es el final bueno: decime y lo vemos.
+   --acknowledge es sólo para una alarma que una persona ya revisó; no lo corro yo.
    Antes del setup, el plugin nuevo de Claude Code necesita jq y curl: curl.exe ya viene con Windows; jq, con
    winget install jqlang.jq (si Windows pide administrador, lo cancelo y te aviso).
    Después corre engram setup claude-code (contesta que sí) y abre las sesiones de nuevo. Si en cualquier momento

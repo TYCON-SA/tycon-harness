@@ -1303,8 +1303,8 @@ ENGRAM_VER_CHECK="$SCRIPT_DIR/setup/check-engram-version.sh"
 # Los tres chequeos de engram (versión, sqlite3, nombre de proyecto) sólo con la integración prendida.
 if [[ "$TYCON_INTEG_ENGRAM" == "1" && -f "$ENGRAM_VER_CHECK" ]]; then
   if [[ "$CHECK_ONLY" == "1" ]]; then
-    # --check no escribe: el `--check` de ese script fuerza los avisos, no frena su auto-alineación
-    # (que actualiza engram con una versión atrasada). Con la variable queda el aviso y no se actualiza nada.
+    # --check no escribe: el `--check` de ese script fuerza los avisos. El chequeo ya no actualiza engram nunca;
+    # la variable se sigue pasando y no cambia nada.
     TYCON_ENGRAM_AUTO_UPGRADE=0 bash "$ENGRAM_VER_CHECK" --check 2>/dev/null || true
   else
     bash "$ENGRAM_VER_CHECK" 2>/dev/null || true

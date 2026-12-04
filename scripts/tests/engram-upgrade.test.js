@@ -39,7 +39,8 @@ function engramFalso(version) {
   return `#!/bin/sh
 case "$1" in
   version) echo "engram ${version}"; echo "Update available: ${version} -> 3.7.2" >&2 ;;
-  stats) if [ -n "$FAKE_STATS_FAIL" ]; then echo "migration failed: database locked" >&2; exit 1; fi
+  stats) if [ -n "$FAKE_STATS_HANG" ]; then sleep 30; fi
+    if [ -n "$FAKE_STATS_FAIL" ]; then echo "migration failed: database locked" >&2; exit 1; fi
     if [ -n "$FAKE_SWAP" ]; then sqlite3 "$HOME/.engram/engram.db" "UPDATE observations SET deleted_at='x' WHERE sync_id='obs-b'; INSERT INTO observations (sync_id, project) VALUES ('obs-nueva','beta');"; fi
     if [ -n "$FAKE_ADD_SYNC" ]; then sqlite3 "$HOME/.engram/engram.db" "ALTER TABLE observations ADD COLUMN sync_id TEXT;"; fi
     if [ -n "$FAKE_BREAK_SCHEMA" ]; then sqlite3 "$HOME/.engram/engram.db" "ALTER TABLE observations RENAME TO observations_v2;"; fi
@@ -148,6 +149,7 @@ test('respalda, instala el número exacto del archivo publicado y cuenta lo mism
   assert.match(r.stdout, /a salvo en los \.engram\/ de 1 repo\(s\): 1 de 3/);
   assert.match(r.stdout, /sólo en esta máquina: 2/);
   assert.match(r.stdout, /beta: 2/);
+  assert.ok(!fs.existsSync(path.join(L.home, '.claude', '.tycon-pipeline', 'engram-upgrade-alarm.json')), 'terminada bien, no queda alarma');
   limpiar(L);
 });
 
@@ -689,6 +691,7 @@ exit 0
   assert.equal(r.status, 1, r.stdout + r.stderr);
   assert.match(r.stderr, /brew upgrade dejó la 9\.9\.10 y no la 9\.9\.9/);
   assert.match(r.stderr, /--restore/, 'el ejecutable cambió: da la vuelta atrás');
+  assert.ok(fs.existsSync(alarmaDe(L)), 'y deja la alarma: la máquina tiene un número que nadie validó');
   limpiar(L);
 });
 
@@ -1005,6 +1008,95 @@ test('la vuelta atrás saca el servidor MCP de engram sólo si lo sumó la versi
     else assert.match(llamadas, /mcp remove engram -s user/, 'lo sumó la nueva: se saca');
     limpiar(L);
   }
+});
+
+// ── la cuarta revisión (3/12): la corrida cortada y lo que la prueba no veía ──────────────────────────
+test('una actualización cortada después de cambiar el ejecutable deja la alarma; la siguiente no dice «✓ ya está»', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  // el corte: la versión nueva «se cuelga» al abrir la base y la persona corta con Ctrl-C (acá, el tope de la prueba)
+  const r = spawnSync(process.execPath, [GUION, '--to', NUEVA], {
+    encoding: 'utf8', timeout: 8000, killSignal: 'SIGINT',
+    env: { HOME: L.home, PATH: `${L.bin}:/usr/bin:/bin`, TYCON_REPOS_ROOT: L.repos, TYCON_ENGRAM: '1', TYCON_ENGRAM_RELEASES_URL: s.url, LANG: 'en_US.UTF-8', FAKE_STATS_HANG: '1' },
+  });
+  s.close();
+  assert.notEqual(r.status, 0, r.stdout + r.stderr);
+  assert.equal(version(path.join(L.bin, 'engram')), `engram ${NUEVA}`, 'el ejecutable ya había cambiado');
+  assert.ok(fs.existsSync(alarmaDe(L)), 'queda la alarma de una actualización sin terminar');
+  const otra = correr(L, ['--to', NUEVA]);
+  assert.equal(otra.status, 3, otra.stdout + otra.stderr);
+  assert.doesNotMatch(otra.stdout, /✓ ya está/);
+  limpiar(L);
+});
+
+test('con la alarma dada por revisada y la cuenta sin hacer, la siguiente corrida termina de contar (no dice «✓ ya está»)', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  const n = path.join(L.raiz, 'ps.n');
+  escribirEjecutable(path.join(L.bin, 'ps'), `#!/bin/sh\nn=$(cat "${n}" 2>/dev/null || echo 0); echo $((n+1)) > "${n}"\n[ "$n" = 1 ] && printf "  4242 /opt/algo/bin/engram\\n"\nexit 0\n`);
+  assert.equal(correr(L, ['--to', NUEVA], { url: s.url }).status, 3); s.close();
+  assert.equal(correr(L, ['--acknowledge']).status, 0);
+  const r = correr(L, ['--to', NUEVA], { env: { FAKE_LOSE: '1' } });
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.doesNotMatch(r.stdout, /✓ ya está/);
+  assert.match(r.stdout, /BAJÓ LA MEMORIA CONTADA/);
+  const bien = lab(); publicar(bien); const s2 = servidor(bien);
+  escribirEjecutable(path.join(bien.bin, 'ps'), `#!/bin/sh\nn=$(cat "${n}.b" 2>/dev/null || echo 0); echo $((n+1)) > "${n}.b"\n[ "$n" = 1 ] && printf "  4242 /opt/algo/bin/engram\\n"\nexit 0\n`);
+  assert.equal(correr(bien, ['--to', NUEVA], { url: s2.url }).status, 3); s2.close();
+  assert.equal(correr(bien, ['--acknowledge']).status, 0);
+  const ok = correr(bien, ['--to', NUEVA]);
+  assert.equal(ok.status, 0, ok.stdout + ok.stderr);
+  assert.match(ok.stdout, /memoria contada completa/);
+  limpiar(L); limpiar(bien);
+});
+
+test('con la alarma puesta y engram fuera del PATH, volver a correrlo muestra la alarma', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  assert.equal(correr(L, ['--to', NUEVA], { url: s.url, env: { FAKE_LOSE: '1' } }).status, 3); s.close();
+  fs.rmSync(path.join(L.bin, 'engram'));
+  const r = correr(L, ['--to', NUEVA]);
+  assert.equal(r.status, 3, r.stdout + r.stderr);
+  assert.match(r.stdout, /alarma/);
+  limpiar(L);
+});
+
+test('--restore con el ejecutable del respaldo que dice otro número: no toca la base y dice cómo seguir', SKIP, () => {
+  const L = lab(); const dir = actualizado(L);
+  escribirEjecutable(path.join(dir, 'engram'), engramFalso('1.19.0'));
+  const r = correr(L, ['--restore', dir]);
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /dice 1\.19\.0/);
+  assert.match(r.stderr, /archivo publicado/, 'dice de dónde sacar el de la versión vieja');
+  assert.equal(cuenta(L.db), '4');
+  limpiar(L);
+});
+
+test('--restore sin permiso para escribir donde vuelve el ejecutable: no toca la base', SKIP, () => {
+  const L = lab(); const dir = actualizado(L);
+  fs.chmodSync(L.bin, 0o555);
+  let r;
+  try { r = correr(L, ['--restore', dir]); } finally { fs.chmodSync(L.bin, 0o755); }
+  assert.equal(r.status, 1, r.stdout + r.stderr);
+  assert.match(r.stderr, /no puedo escribir/);
+  assert.equal(cuenta(L.db), '4');
+  assert.deepEqual(apartes(dir), []);
+  limpiar(L);
+});
+
+test('con engram apagado, --acknowledge saca la alarma', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  assert.equal(correr(L, ['--to', NUEVA], { url: s.url, env: { FAKE_LOSE: '1' } }).status, 3); s.close();
+  const r = correr(L, ['--acknowledge'], { env: { TYCON_ENGRAM: '0' } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.ok(!fs.existsSync(alarmaDe(L)));
+  limpiar(L);
+});
+
+test('el aviso de respaldos no manda a borrar uno con una base apartada por una vuelta atrás', SKIP, () => {
+  const L = lab(); publicar(L); const s = servidor(L);
+  for (const d of ['2026-01-01T00-00-00Z-1.19.0', '2026-02-01T00-00-00Z-1.19.0']) { fs.mkdirSync(path.join(L.respaldos, d, 'replaced-x'), { recursive: true }); fs.writeFileSync(path.join(L.respaldos, d, 'backup.json'), '{}'); }
+  const r = correr(L, ['--to', NUEVA], { url: s.url }); s.close();
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /2 de ellos guardan una base apartada/);
+  limpiar(L);
 });
 
 test('no baja nada por http de otra máquina', SKIP, () => {

@@ -33,11 +33,14 @@
  *                                                              perdió memoria (ver abajo)
  *   --stop-server   cierra los procesos de engram que encuentre (las sesiones que los usan pierden la memoria hasta
  *                   reiniciarlas)
- * La alarma. Si la memoria contada baja, la versión nueva no puede abrir la base o después de migrar no se puede contar,
- * queda `engram-upgrade-alarm.json`
- * en la carpeta del estado: el chequeo del arranque (check-engram-version) la muestra en CADA sesión hasta que se vuelve
- * con --restore o una persona la da por revisada con --acknowledge.
- * Salida: 0 bien · 1 no se pudo (no se perdió nada; dice dónde quedó) · 2 opción mal escrita, configuración rota, o
+ * La alarma. Queda `engram-upgrade-alarm.json` en la carpeta del estado desde que se respalda hasta el ✓: si la corrida
+ * se corta, queda puesta. También si la memoria contada baja, la versión nueva no puede abrir la base, después de migrar
+ * no se puede contar, aparecen procesos de engram mientras instala, o un ⛔ deja el ejecutable cambiado. El chequeo del
+ * arranque (check-engram-version) la muestra en CADA sesión, y este guion no actualiza nada mientras esté, hasta que se
+ * vuelve con --restore o una persona que la revisó la da por revisada con --acknowledge. Si después de un --acknowledge
+ * la cuenta quedó sin hacer, la próxima corrida la termina contra el respaldo en vez de decir «✓ ya está».
+ * Salida: 0 bien · 1 no se pudo (no se perdió nada; dice dónde quedó, y si el ejecutable cambió, deja la alarma) ·
+ *         2 opción mal escrita, configuración rota, o
  *         --restore que se niega porque perdería algo de vista (da el comando con la carpeta, para pedirlo a conciencia) ·
  *         3 la memoria contada después es MENOS que antes, o después de migrar no se pudo contar (queda la alarma).
  * Windows: los casos de la prueba corren en Mac y Linux; en Windows se mide en el laboratorio (no en cada cambio).
@@ -279,7 +282,8 @@ function ensureNoProcesses(opts) {
   if (!pids.length) return;
   if (!opts.stopServer) {
     throw new Stop(`hay ${pids.length} proceso(s) de engram andando (las sesiones de Claude Code o de Codex abiertas tienen el suyo). `
-      + 'Cerrá las sesiones y volvé a correrlo, o agregá --stop-server para que los cierre este guion. No toqué nada.');
+      + 'Cerrá las sesiones y volvé a correrlo (lo corre la persona, en una terminal). --stop-server los cierra a la fuerza: corta la memoria de '
+      + 'todas las sesiones abiertas, así que no lo usa un agente desde una sesión. No toqué nada.');
   }
   say(`   cerrando ${pids.length} proceso(s) de engram…`);
   stopProcesses(pids);
@@ -484,7 +488,11 @@ function countBackups() {
   let bytes = 0;
   const sumar = (p) => { let st; try { st = fs.lstatSync(p); } catch (_) { return; } if (st.isDirectory()) for (const f of fs.readdirSync(p)) sumar(path.join(p, f)); else bytes += st.size; };
   for (const d of dirs) sumar(path.join(BACKUPS, d));
-  say(`   ℹ hay ${dirs.length} respaldos en ${BACKUPS} (${Math.round(bytes / 1048576)} MB): los que ya no hagan falta se borran a mano; el más nuevo, nunca`);
+  // uno que pasó por una vuelta atrás guarda en replaced-* la base apartada: puede ser la única copia de lo guardado
+  // después de actualizar
+  const conApartada = dirs.filter((d) => { try { return fs.readdirSync(path.join(BACKUPS, d)).some((f) => f.startsWith('replaced-')); } catch (_) { return false; } });
+  say(`   ℹ hay ${dirs.length} respaldos en ${BACKUPS} (${Math.round(bytes / 1048576)} MB): los que ya no hagan falta se borran a mano; el más nuevo, nunca`
+    + (conApartada.length ? `. ${conApartada.length} de ellos guardan una base apartada por una vuelta atrás (replaced-*): ésos no se borran sin mirar` : ''));
 }
 function writeMeta(dir, meta) { fs.writeFileSync(path.join(dir, 'backup.json'), JSON.stringify(meta, null, 2) + '\n', { mode: 0o600 }); }
 
@@ -499,18 +507,19 @@ function preconditions() {
 }
 
 async function upgrade(opts) {
-  const { bin, from, hayBase } = preconditions();
-  const target = opts.to ? semver(opts.to) : pinVersion();
-  if (!target) throw new Stop('no sé a qué versión ir: pasá --to X.Y.Z o poné el número en engram-version', 2);
-  say(`engram ${fmt(from)} → ${fmt(target)}  (${bin})`);
-  // una actualización anterior quedó sin terminar o perdió memoria: ni «✓ ya está» ni otra actualización encima
+  // una actualización anterior quedó sin terminar o perdió memoria: ni «✓ ya está» ni otra actualización encima. Se mira
+  // antes que nada: también sin engram en el PATH (el antivirus que borra el ejecutable recién puesto)
   if (fs.existsSync(ALARM)) {
     let a = {}; try { a = JSON.parse(fs.readFileSync(ALARM, 'utf8')); } catch (_) { /* se dice igual */ }
     say(`🛑 esta máquina tiene la alarma de una actualización anterior: ${a.motivo || ALARM}`);
     say(`   Para volver: ${a.respaldo ? `node "${__filename}" --restore "${a.respaldo}"` : a.volver || '(ver la alarma)'}`);
-    say(`   Si ya lo revisaste: node "${__filename}" --acknowledge`);
+    say(`   Si una persona ya la revisó y no se perdió nada: node "${__filename}" --acknowledge`);
     return 3;
   }
+  const { bin, from, hayBase } = preconditions();
+  const target = opts.to ? semver(opts.to) : pinVersion();
+  if (!target) throw new Stop('no sé a qué versión ir: pasá --to X.Y.Z o poné el número en engram-version', 2);
+  say(`engram ${fmt(from)} → ${fmt(target)}  (${bin})`);
   const how = detectMethod(bin);
   say(`   instalado con: ${how.method}`);
   // se cuenta con los procesos cerrados: con uno andando, la cuenta de antes podría no ser la que se respalda
@@ -518,7 +527,16 @@ async function upgrade(opts) {
   const before = hayBase ? counts(DB) : null;
   say(before ? `   antes: ${showCounts(before)}` : `   sin base en ${DB}: no hay memoria que perder`);
   if (before) { let sf; try { sf = safety(DB); } catch (e) { sf = { error: e.message }; } showSafety(sf); }
-  if (cmpVer(from, target) === 0) { say(`✓ ya está en la ${fmt(target)}: no hay nada que hacer`); return 0; }
+  if (cmpVer(from, target) === 0) {
+    // ya está en ese número, pero la actualización que lo puso quizá no llegó a contar (se cortó, o su alarma se dio
+    // por revisada): entonces se termina, contra su respaldo
+    const pend = before ? pendingCount(target) : null;
+    if (!pend) { say(`✓ ya está en la ${fmt(target)}: no hay nada que hacer`); return 0; }
+    if (opts.status) { say(`🛑 la actualización a la ${fmt(target)} no terminó de contar (respaldo: ${pend.dir}): corrélo sin --status para terminarla`); return 3; }
+    say(`   la actualización a la ${fmt(target)} no terminó de contar: la termino contra el respaldo ${pend.dir}`);
+    ensureNoProcesses(opts);
+    return finishCount(pend.dir, pend.meta, pend.meta.conteo_antes, bin, target);
+  }
   if (cmpVer(from, target) > 0) throw new Stop(`la versión instalada (${fmt(from)}) es más nueva que la pedida: para bajar se usa --restore con su respaldo, no una instalación`);
   if (opts.status) { say(`   haría: respaldo en ${BACKUPS}/, instalar la ${fmt(target)} con ${how.method}, contar de nuevo`); return 0; }
 
@@ -526,6 +544,11 @@ async function upgrade(opts) {
   const { dir, meta } = backup(from, how, before);
   say(`   respaldo: ${dir}`);
   countBackups();
+  // desde acá hasta el ✓ la máquina no está terminada: si la corrida se corta (Ctrl-C, la terminal que se cierra), la
+  // alarma queda y el arranque la muestra. Se saca en el ✓ y cuando no cambió nada.
+  meta.intento = fmt(target);
+  writeMeta(dir, meta);
+  writeAlarm(dir, `la actualización a la ${fmt(target)} no terminó (se cortó, o falló antes de contar)`);
   let nuevo;
   try { nuevo = await install(fmt(target), how); } catch (e) {
     // la vuelta atrás sólo si el ejecutable cambió: si no, no hay nada que volver y --restore no hace falta
@@ -533,6 +556,7 @@ async function upgrade(opts) {
     const vAhora = ahora ? engramVersion(ahora) : null;
     const cambio = !vAhora || cmpVer(vAhora, from) !== 0 || !fs.existsSync(how.real);
     if (cambio) writeAlarm(dir, `la instalación no terminó (${e.message.split('\n')[0]}) y el ejecutable quedó cambiado; la base no se abrió con otra versión`);
+    else fs.rmSync(ALARM, { force: true });
     throw new Stop(`${e.message}\n   La base no se abrió con otra versión. `
       + (cambio ? `El ejecutable cambió: para volver, node "${__filename}" --restore "${dir}"` : `No cambió nada (sigue la ${fmt(from)}). El respaldo quedó en ${dir}`), e instanceof Stop ? e.code : 1);
   }
@@ -544,6 +568,22 @@ async function upgrade(opts) {
   const enPath = which('engram');
   if (!enPath || realPath(enPath) !== realPath(nuevo)) say(`   ⚠ el engram que encuentra el PATH (${enPath || 'ninguno'}) no es el instalado (${nuevo}): poné ${path.dirname(nuevo)} primero en el PATH`);
   meta.hasta = fmt(target); meta.instalado = nuevo;
+  writeMeta(dir, meta);
+  return finishCount(dir, meta, before, nuevo, target);
+}
+
+// El último respaldo de esta base que llevó (o intentó llevar) a `target` y no llegó a contar después: el de una
+// actualización cortada o con su alarma dada por revisada. null si no hay.
+function pendingCount(target) {
+  const dir = latestBackup();
+  if (!dir) return null;
+  let meta; try { meta = JSON.parse(fs.readFileSync(path.join(dir, 'backup.json'), 'utf8')); } catch (_) { return null; }
+  if (!meta.conteo_antes || meta.conteo_despues || !meta.base || !samePath(meta.base, DB)) return null;
+  return (meta.hasta || meta.intento) === fmt(target) && fs.existsSync(path.join(dir, 'engram.db')) ? { dir, meta } : null;
+}
+
+// Abre la base con la versión nueva (ahí la migra), cuenta contra lo de antes y termina en ✓ o en 🛑.
+function finishCount(dir, meta, before, nuevo, target) {
   if (before) {
     // con Homebrew pasan minutos desde el respaldo: si en el medio se abrió una sesión, su engram puede estar escribiendo
     // o migrando la base. No se abre con la versión nueva.
@@ -572,9 +612,10 @@ async function upgrade(opts) {
     const bajo = dropped(before, after);
     if (faltan.length) bajo.push(`${faltan.length} memoria(s) del respaldo ya no están vivas (${faltan.slice(0, 3).join(', ')}${faltan.length > 3 ? '…' : ''})`);
     if (bajo.length) return alarm(dir, `BAJÓ LA MEMORIA CONTADA (${bajo.join(' · ')})`);
-  } else writeMeta(dir, meta);
+  }
   const doc = run(nuevo, ['doctor'], { timeout: 120000 });
   if (doc.stdout.trim()) say('   engram doctor:\n' + doc.stdout.trim().split('\n').slice(-6).map((l) => '     ' + l).join('\n'));
+  fs.rmSync(ALARM, { force: true });
   say(before ? `✓ engram ${fmt(target)} instalado, con la memoria contada completa. Respaldo: ${dir}`
     : `✓ engram ${fmt(target)} instalado. No había base: no había memoria que contar. Respaldo (el ejecutable): ${dir}`);
   if (which('claude')) {
@@ -674,9 +715,10 @@ function restore(opts) {
   // el ejecutable del respaldo y su lugar, ANTES de tocar la base: si no se pueden poner, la base no cambia
   const viejo = path.join(dir, 'engram' + EXE);
   const destino = homebrew ? path.join(HOME, '.local', 'bin', 'engram' + EXE) : meta.ejecutable;
-  if (!fs.existsSync(viejo)) throw new Stop(`el respaldo ${dir} no trae el ejecutable (engram${EXE}): no toqué nada.`);
+  const reponer = `Para seguir: bajá engram ${meta.desde} de su archivo publicado (${RELEASES || 'las versiones publicadas de engram'}/v${meta.desde}/, comprobado con su checksums.txt), poné su ejecutable en ${viejo} y corré de nuevo: ${conCarpeta}`;
+  if (!fs.existsSync(viejo)) throw new Stop(`el respaldo ${dir} no trae el ejecutable (engram${EXE}): no toqué nada. ${reponer}`);
   const vViejo = engramVersion(viejo);
-  if (!vViejo || fmt(vViejo) !== meta.desde) throw new Stop(`el ejecutable del respaldo dice ${vViejo ? fmt(vViejo) : 'nada'} y no la ${meta.desde} (¿el antivirus lo tocó?): no toqué nada.`);
+  if (!vViejo || fmt(vViejo) !== meta.desde) throw new Stop(`el ejecutable del respaldo dice ${vViejo ? fmt(vViejo) : 'nada'} y no la ${meta.desde} (¿el antivirus lo tocó?): no toqué nada. ${reponer}`);
   try { fs.mkdirSync(path.dirname(destino), { recursive: true }); fs.accessSync(path.dirname(destino), fs.constants.W_OK); } catch (e) {
     throw new Stop(`no puedo escribir en ${path.dirname(destino)}, donde vuelve el ejecutable (${e.code || e.message}): no toqué nada.`);
   }

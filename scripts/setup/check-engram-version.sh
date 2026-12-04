@@ -206,6 +206,7 @@ if [[ -f "$UPGRADER" ]]; then
   echo "   Para actualizar sin perder memoria, cerrá las sesiones de Claude Code y de Codex y corré en una terminal:"
   echo "       $NODE_CMD \"$UPGRADER\" --to $TARGET"
   echo "   (respalda la base y la cuenta antes y después; si algo baja, avisa y da el comando para volver)"
+  echo "   Lo corre la persona, en una terminal: un agente no lo corre desde una sesión, ni con --stop-server."
   exit 0
 fi
 
