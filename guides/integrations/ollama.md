@@ -163,6 +163,84 @@ aviso `unrecognized_model`).
 
 Con la tabla de Ollama de tu organización cargada, las tres `ANTHROPIC_DEFAULT_<ALIAS>_MODEL` salen de ahí: `node ~/.claude/tycon-harness/scripts/lib/models-env.js --provider ollama --format vscode` imprime esas entradas (las de un nivel en `inherit` no van: quedan con `ANTHROPIC_MODEL`).
 
+## Sin la app de Ollama
+
+Claude Code también puede ir **directo a la nube de Ollama**, sin la app instalada ni `ollama signin`. Sirve para los
+modelos de la nube; los locales necesitan la app. Cambian tres cosas:
+
+| Qué | Con la app | Sin la app |
+|---|---|---|
+| `ANTHROPIC_BASE_URL` | `http://localhost:11434` | `https://ollama.com` |
+| `ANTHROPIC_AUTH_TOKEN` | `ollama` (cualquier valor) | **una clave real**, creada en <https://ollama.com/settings/keys> |
+| El nombre del modelo | con `-cloud`: `gemma4:31b-cloud` | **sin** `-cloud`: `gemma4:31b` |
+
+`ANTHROPIC_API_KEY` sigue vacía. No hace falta `ollama pull`.
+
+**Lo medido por este camino es una sola prueba, no el laboratorio.** El 2026-12-04, con `gemma4:31b`, Claude Code
+(`claude -p`) corrió `pwd` y `ls` de verdad, y un pedido directo a `https://ollama.com/v1/messages` contestó 200. La
+tabla de [Qué modelos sirven](#qué-modelos-sirven) se midió con la app: el pipeline completo y los revisores por este
+camino no se midieron.
+
+### La clave en la terminal
+
+La clave es tuya y da acceso a tu cuenta de Ollama. **Nunca la escribas en el `~/.zshrc`** ni en otro archivo que se
+copie, se comparta o se suba a un repo. Guardala una vez en un archivo que sólo vos podés leer (permisos 600):
+
+```bash
+mkdir -p ~/.config/ollama-cloud && chmod 700 ~/.config/ollama-cloud
+( umask 077; read -rs "clave?Clave de Ollama: "; echo; printf '%s' "$clave" > ~/.config/ollama-cloud/api-key )
+chmod 600 ~/.config/ollama-cloud/api-key
+```
+
+`read -s` no muestra la clave ni la deja en el historial de la terminal. En bash, la segunda línea va con
+`read -rsp "Clave de Ollama: " clave`.
+
+Después, la función lee el archivo **para una sola ventana**. Esta sí puede ir en el `~/.zshrc`, porque no tiene la
+clave adentro:
+
+```bash
+# Claude Code contra la nube de Ollama, sin la app, solo en esta ventana.
+# Uso: claude-ollama-cloud gemma4:31b      (el nombre va SIN -cloud)
+claude-ollama-cloud() {
+  local model="${1:-gemma4:31b}" keyfile="$HOME/.config/ollama-cloud/api-key"
+  [ -r "$keyfile" ] || { echo "No API key in $keyfile"; return 1; }
+  (
+    export ANTHROPIC_BASE_URL="https://ollama.com" ANTHROPIC_AUTH_TOKEN="$(cat "$keyfile")" ANTHROPIC_API_KEY="" \
+           ANTHROPIC_MODEL="$model" ANTHROPIC_DEFAULT_OPUS_MODEL="$model" ANTHROPIC_DEFAULT_SONNET_MODEL="$model" \
+           ANTHROPIC_DEFAULT_HAIKU_MODEL="$model" TYCON_MODEL_PROVIDER="ollama"
+    claude --model "$model" "${@:2}"
+  )
+}
+```
+
+La función no usa `models-env.js`: la tabla de Ollama de la organización tiene los nombres con `-cloud`, que por este
+camino no existen. Los tres niveles van con el modelo de la sesión. Valen las mismas advertencias que con la app (no
+`/model`, el costo es un cálculo, el aviso `unrecognized_model`).
+
+### La clave en VS Code
+
+Es el mismo perfil aparte de [Claude Code en VS Code](#claude-code-en-vs-code), con estos valores:
+
+```json
+{
+  "claudeCode.environmentVariables": [
+    { "name": "ANTHROPIC_BASE_URL", "value": "https://ollama.com" },
+    { "name": "ANTHROPIC_AUTH_TOKEN", "value": "<tu clave de ollama.com/settings/keys>" },
+    { "name": "ANTHROPIC_API_KEY", "value": "" },
+    { "name": "ANTHROPIC_MODEL", "value": "gemma4:31b" },
+    { "name": "ANTHROPIC_DEFAULT_OPUS_MODEL", "value": "gemma4:31b" },
+    { "name": "ANTHROPIC_DEFAULT_SONNET_MODEL", "value": "gemma4:31b" },
+    { "name": "ANTHROPIC_DEFAULT_HAIKU_MODEL", "value": "gemma4:31b" },
+    { "name": "CLAUDE_CODE_SUBAGENT_MODEL", "value": "gemma4:31b" }
+  ]
+}
+```
+
+**Ojo: acá la clave queda escrita** en la configuración de ese perfil, en texto plano. Si usás la sincronización de
+configuración de VS Code (Settings Sync), apagala para ese perfil: si no, la clave viaja a tu cuenta y a tus otras
+máquinas. No compartas ese archivo ni una captura de él. Si la clave se filtra, borrala en
+<https://ollama.com/settings/keys> y creá otra.
+
 ## Codex
 
 Codex tiene un modo para modelos abiertos:
@@ -299,4 +377,5 @@ quien usa los modelos de OpenAI; con él, el despliegue saca la línea `model =`
 | `unsupported call` al lanzar revisores en Codex | límite de Codex con Ollama | usar Claude Code para esa parte |
 | `codex exec` no corre los controles | no están aprobados | aprobar con `/hooks` |
 | `stream disconnected` en una tarea larga | se cortó la conexión con la nube | repetir; las tareas largas se cortan más |
+| 401 sin la app de Ollama | la clave no sirve: mal copiada, borrada en ollama.com o de otra cuenta | crear otra en <https://ollama.com/settings/keys> y guardarla de nuevo en el archivo (o en el perfil de VS Code) |
 | Claude Code sigue usando Anthropic | las variables no llegaron a esa ventana | abrir con `claude-ollama` o con el perfil de VS Code |
