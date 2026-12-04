@@ -167,6 +167,8 @@ const CASOS = [
   { id: 'doing', marcador: true, argv: ['doing', 'algo de la historia', '--until', '23:59'] },
   { id: 'doing-esperando', marcador: true, argv: ['doing', '--waiting-for', 'la firma del plan'] },
   { id: 'conditions', marcador: true, argv: ['conditions', 'ninguna'] },
+  { id: 'order-sin-texto', marcador: true, argv: ['order'] },
+  { id: 'cut-apagado', marcador: true, argv: ['cut'] },
   { id: 'story-skill-bypass', argv: ['story-skill-bypass'] },
   { id: 'sign-file-sin-args', argv: ['sign-file'] },
   { id: 'approve-mockup-sin-args', marcador: true, argv: ['approve-mockup'] },

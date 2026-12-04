@@ -227,6 +227,19 @@ tocaron. Sin ninguna, un número fijo (45 min la liviana, 180 la completa), dich
 liviana una story que declara código apaga el pase adversarial a sabiendas: queda en `bypass.log`
 (`SIZE_FORCED_LIGHT_WITH_CODE`).
 
+## Cortar la sesión en los puntos de control (`pipeline.cut_session`)
+
+La mayor parte del costo de una ejecución larga es releer la conversación en cada turno. En «Aprobar el plan» y en
+«Hallazgos» la ejecución espera a una persona, y esa espera puede durar horas. Con `pipeline.cut_session` en `on`,
+`next` ofrece cortar ahí (`marker.js cut`): la persona escribe `/clear` y la sesión nueva arranca con un aviso que dice
+qué ejecución adoptar y qué releer, con las condiciones del pedido y las órdenes del dueño. El corte nunca se ofrece
+con algo en vuelo (un revisor sin informe, el pase adversarial sin resultado, la revisión del plan pedida o en curso, un
+turno de tarea pesada de la sesión).
+
+Sin valor vale `off`: la ejecución sigue en la misma sesión, como siempre. Se prende en el perfil del equipo (pestaña
+Configuración del sitio, sección «El pipeline») o en una máquina con `TYCON_PIPELINE_CUT=on`. El consumo de una
+ejecución cortada suma las conversaciones de todas sus sesiones; si falta alguna, la medición sale `parcial`.
+
 ---
 
 ## Roadmap de adopción (sin compromiso de fechas)

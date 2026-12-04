@@ -293,6 +293,18 @@ Antes de presentar el plan, con cualquier stack:
 
 - [ ] El plan enumera cada excepción, filtro, campo de respuesta y servicio/hook nuevo con el AC que lo declara; lo que no cite AC se le muestra al usuario y se suma a la story sólo con su visto bueno. Vale también con risk=LOW: si el plan trae algo sin AC, no se auto-aprueba (Nivel 2) — se presenta y se espera la respuesta. Es el momento barato: en «Implementar» el ejecutor no puede tocar los AC y lo no declarado lo frena el revisor de alcance (SPEC-C3/C5/C7/C9).
 
+## Cortar la sesión mientras se espera la firma (`pipeline.cut_session`)
+
+Con la clave `pipeline.cut_session` en `on` (de fábrica, `off`), `next` trae `cut` en este paso. Con `cut.ok: true` y
+mientras la firma se espera, cortá la sesión: corré `marker.js cut` (el comando exacto viene en `cut.comando`) y
+decile al dev que escriba `/clear`. Así la espera no arrastra esta conversación a cada turno que viene.
+
+- **Cuándo no se corta**: con la revisión del plan pedida o en vuelo, con un turno de tarea pesada de esta sesión, o sin
+  las condiciones del pedido en disco. `cut.ok: false` dice el motivo; `marker.js cut` se niega igual y no toca nada.
+- **La sesión nueva**: al arrancar recibe un aviso con la historia, el paso y el comando
+  `marker.js adopt-session <sesión vieja>`. Lo corre antes de cualquier otra cosa, relee `SKILL.md` y este paso, y
+  sigue con `pipeline.js next`. Las condiciones del pedido y las órdenes del dueño vienen en el mismo aviso.
+
 ## Edge cases
 
 - Si el plan toca más de 10 archivos: antes de preguntar aprobación, alertar explícito al usuario que es un cambio grande y preguntar si quiere subdividir.

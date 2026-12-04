@@ -73,6 +73,10 @@
  *                                                  Con una story abierta sólo anota `doing --waiting-for "<qué espera>"`.
  *   marker.js conditions "<texto>"              → anota en la ejecución las condiciones que puso el dev al pedirla
  *                                                  (o «ninguna»): `next` las pide antes de cada punto de control
+ *   marker.js order "<texto>"                   → anota una orden del dueño a mitad de ejecución, en el turno en que
+ *                                                  llega (tope: 4000 caracteres, 50 órdenes)
+ *   marker.js cut                               → corta la sesión en un punto de control, si `next` lo ofrece
+ *                                                  (pipeline.cut_session): la sesión nueva la retoma con adopt-session
  *   marker.js adopt-session <sessionId>         → ADOPTA el marker completo de otra
  *                                                  sesión (resume cross-session sin pérdida:
  *                                                  filesTouched/iterations/checks/dodRuntimeChecked
@@ -197,6 +201,8 @@ const cmdWaitingOnMain = (...a) => parte(() => require('./lib/marker-lifecycle.j
 const cmdAdoptSession = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdAdoptSession(...a);
 const cmdClearSession = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdClearSession(...a);
 const cmdConditions = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdConditions(...a);
+const cmdOrder = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdOrder(...a);
+const cmdCut = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdCut(...a);
 const cmdDoing = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdDoing(...a);
 const cmdFindByStory = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdFindByStory(...a);
 const cmdListAll = (...a) => parte(() => require('./lib/marker-sessions.js'), 'marker-sessions.js').cmdListAll(...a);
@@ -427,6 +433,12 @@ switch (cmd) {
     break;
   case 'conditions':
     cmdConditions(process.argv.slice(3));
+    break;
+  case 'order':
+    cmdOrder(process.argv.slice(3));
+    break;
+  case 'cut':
+    cmdCut();
     break;
   case 'waiting-on-main':
     cmdWaitingOnMain(process.argv.slice(3));

@@ -1,0 +1,39 @@
+{
+  "__doc": "Aviso de arranque tras un corte de sesión en un punto de control del pipeline (lib/session-cut.js): la sesión nueva que arranca en la carpeta del corte recibe qué ejecución adoptar, qué releer y las condiciones del pedido; al retomar una sesión, nada. Los casos finos (vigencia, varios cortes, la carpeta de arriba) los cubre scripts/tests/pipeline-cut-notice.test.js.",
+  "hooks": [
+    {
+      "hook": "pipeline-cut-notice.js (el aviso a la sesión nueva después de un corte)",
+      "script": "${TCG}/scripts/hooks/pipeline-cut-notice.js",
+      "event": "SessionStart",
+      "matcher": "startup|clear",
+      "cases": [
+        {
+          "id": "sesion-nueva-tras-el-corte-recibe-el-aviso",
+          "type": "must-emit",
+          "__doc": "Un corte vigente en ~/repo y una sesión nueva que arranca ahí tras /clear: el aviso nombra la historia, el paso, el comando para adoptar y las condiciones. ROJO PREVIO: la sesión nueva arranca sin saber que hay una ejecución cortada esperándola.",
+          "setup": [
+            "node -e \"const fs=require('fs'),p=require('path');const e=p.join(process.env.HOME,'.claude','.tycon-pipeline');const cwd=p.join(process.env.HOME,'repo');for(const d of [p.join(e,'active'),p.join(e,'cuts'),cwd])fs.mkdirSync(d,{recursive:true});const at=new Date().toISOString();fs.writeFileSync(p.join(e,'cuts','s-vieja.json'),JSON.stringify({story:'9.1',paso:'approve-plan',sesion:'s-vieja',cwd,startedAt:at,at}));fs.writeFileSync(p.join(e,'active','s-vieja.json'),JSON.stringify({sessionId:'s-vieja',storyId:'9.1',repoPath:cwd,stepsCompleted:['plan'],stepsPending:['approve-plan'],cut:{paso:'approve-plan',at},requestConditions:{texto:'no abras pedidos',at}}))\""
+          ],
+          "stdin": { "session_id": "s-nueva", "source": "clear", "cwd": "${SANDBOX_HOME}/repo" },
+          "expect": {
+            "stdout_re": [
+              "historia 9\\.1 se cortó en «Aprobar el plan»",
+              "marker\\.js adopt-session s-vieja",
+              "Condiciones del pedido: no abras pedidos"
+            ]
+          }
+        },
+        {
+          "id": "retomar-una-sesion-calla",
+          "type": "must-stay-quiet",
+          "__doc": "El mismo corte, pero la sesión se retoma (resume): sale 0 y sin salida. ROJO PREVIO: avisarle el corte a una sesión que no es nueva.",
+          "setup": [
+            "node -e \"const fs=require('fs'),p=require('path');const e=p.join(process.env.HOME,'.claude','.tycon-pipeline');const cwd=p.join(process.env.HOME,'repo');for(const d of [p.join(e,'active'),p.join(e,'cuts'),cwd])fs.mkdirSync(d,{recursive:true});const at=new Date().toISOString();fs.writeFileSync(p.join(e,'cuts','s-vieja.json'),JSON.stringify({story:'9.1',paso:'approve-plan',sesion:'s-vieja',cwd,startedAt:at,at}));fs.writeFileSync(p.join(e,'active','s-vieja.json'),JSON.stringify({sessionId:'s-vieja',storyId:'9.1',repoPath:cwd,stepsCompleted:['plan'],stepsPending:['approve-plan'],cut:{paso:'approve-plan',at},requestConditions:{texto:'no abras pedidos',at}}))\""
+          ],
+          "stdin": { "session_id": "s-nueva", "source": "resume", "cwd": "${SANDBOX_HOME}/repo" },
+          "expect": { "exit": 0 }
+        }
+      ]
+    }
+  ]
+}

@@ -776,6 +776,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 7.57: cortar la sesión en «Aprobar el plan» y en «Hallazgos» — next lo ofrece, marker.js cut lo anota, adopt-session lo retoma, lo que no deja cortar (revisores, pase o revisión del plan en vuelo, turno pesado), las órdenes del dueño y la clave pipeline.cut_session.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/session-cut.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 1.29: la revisión automática del plan — qué es delicado, el modo plan del pase, la revisión que lanza la coordinadora y su constancia, la aprobación por delegación sólo con el veredicto aprobado, el corte sin persona en la CI y que ningún plan se aprueba solo.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-review.test.js",
@@ -1947,6 +1953,18 @@
     {
       "raiz": "arnes",
       "ruta": "tests/tokens-digest-other-tools.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 7.57: el consumo de una ejecución cortada suma las conversaciones de marker.sesiones; si falta una, parcial.",
+      "raiz": "arnes",
+      "ruta": "tests/tokens-digest-sessions.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 7.57: el aviso de arranque a la sesión nueva después de un corte de sesión del pipeline.",
+      "raiz": "arnes",
+      "ruta": "tests/pipeline-cut-notice.test.js",
       "requiere": []
     },
     {

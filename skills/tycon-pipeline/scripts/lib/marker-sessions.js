@@ -395,6 +395,62 @@ function cmdConditions(rest = []) {
   console.log('condiciones del pedido anotadas en la ejecución');
 }
 
+// El paso en que está la ejecución: el primero pendiente que no está completo.
+const pasoActual = (m) => (m.stepsPending || []).find((s) => !(m.stepsCompleted || []).includes(s)) || null;
+
+// Una orden del dueño a mitad de ejecución, en el marcador y en el turno en que llega: así una sesión nueva la ve sin
+// releer la conversación. Tope de 4000 caracteres por orden y 50 órdenes por ejecución.
+const TOPE_ORDENES = 50;
+function cmdOrder(rest = []) {
+  const texto = rest.join(' ').trim();
+  if (!texto) {
+    console.error('order: falta el texto — marker.js order "<la orden del dueño>"');
+    process.exit(2);
+  }
+  const marker = readMarker();
+  if (!marker) {
+    console.error('order: esta sesión no tiene una ejecución en curso');
+    process.exit(1);
+  }
+  const ordenes = Array.isArray(marker.ownerOrders) ? marker.ownerOrders : [];
+  if (ordenes.length >= TOPE_ORDENES) {
+    console.error(`order: la ejecución ya tiene ${TOPE_ORDENES} órdenes anotadas (el tope): juntá las que sigan valiendo en una sola`);
+    process.exit(1);
+  }
+  marker.ownerOrders = [...ordenes, { texto: texto.slice(0, 4000), paso: pasoActual(marker), at: nowIso() }];
+  writeMarker(marker);
+  console.log(`orden del dueño anotada en la ejecución (${marker.ownerOrders.length})`);
+}
+
+// Cortar la sesión en un punto de control (lib/session-cut.js): sólo si `next` lo ofrecería. Deja el registro que lee
+// el aviso de arranque de la sesión nueva, el corte en el marcador y un renglón en gates.log.
+function cmdCut() {
+  const SC = require('./session-cut.js');
+  const marker = readMarker();
+  if (!marker) {
+    console.error('cut: esta sesión no tiene una ejecución en curso');
+    process.exit(1);
+  }
+  const paso = pasoActual(marker);
+  let r;
+  try {
+    r = SC.puedeCortar(SC.hechos({ sesion: estado.SID, marker, paso, estado: STATE_DIR }));
+  } catch (e) {
+    r = { ok: false, motivo: `no pude mirar si se puede cortar (${e.message})` };
+  }
+  if (!r.ok) {
+    console.error(`cut: no se corta — ${r.motivo}`);
+    process.exit(1);
+  }
+  const at = nowIso();
+  const cwd = marker.repoPath || process.cwd();
+  SC.escribirRegistro(STATE_DIR, { story: String(marker.storyId), storyPath: marker.storyPath || null, paso, sesion: estado.SID, cwd, startedAt: marker.startedAt || null, at });
+  marker.cut = { paso, at };
+  writeMarker(marker);
+  appendLog('gates.log', { name: 'session-cut', status: 'ok', story: String(marker.storyId), paso, sesion: estado.SID });
+  console.log(SC.lineaDelCorte({ paso, cwd }));
+}
+
 function cmdDoing(sub, arg) {
   const dir = path.join(STATE_DIR, 'doing');
   const safe = (s) => String(s).replace(/[/\\]/g, '_');
@@ -544,6 +600,10 @@ function cmdAdoptSession(sid) {
   writeMarker(adopted);
   anotarHerencia({ story: adopted.storyId, desde: safe, ...herencia, via: 'adopt-session' });
   try { fs.unlinkSync(otherPath); } catch (_e) { /* pruneStale lo limpia */ }
+  // el corte de la sesión adoptada ya se retomó: su registro no avisa más
+  try { require('./session-cut.js').borrarRegistro(STATE_DIR, safe); } catch (e) {
+    process.stderr.write(`[marker] adopt-session: no pude borrar el registro del corte de ${safe} (${e.message}): el aviso de arranque lo descarta solo.\n`);
+  }
   // quien adopta una corrida en fila la retoma: deja de estar dejada a propósito
   sacarMarca(safe);
   // el trabajo cambia de escritorio: la sesión vieja queda sin paso y la nueva toma el suyo
@@ -572,5 +632,5 @@ function cmdAdoptSession(sid) {
 
 module.exports = {
   listAllMarkers, cmdListAll, cmdFindByStory, sacarMarca, corridasDe, cmdPark, cmdUnpark, cmdClearSession,
-  reemplazadaPorParticion, cmdSalidaPerdida, cmdConditions, cmdDoing, cmdAdoptSession,
+  reemplazadaPorParticion, cmdSalidaPerdida, cmdConditions, cmdOrder, cmdCut, cmdDoing, cmdAdoptSession,
 };

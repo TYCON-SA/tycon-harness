@@ -195,6 +195,16 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js conditions "
 Así una sesión nueva retoma la ejecución sin releer esta conversación. `next` lo vuelve a pedir en «Aprobar el plan» y
 en «Hallazgos» si falta (`checkpoint_disk`), junto con el informe de cada revisor lanzado.
 
+**Las órdenes del dueño, en disco.** Si a mitad de la ejecución el dueño da una orden que vale para lo que queda («no
+toques el instalador», «pruebas sólo de lo tocado»), anotala en el mismo turno en que llega:
+
+```bash
+node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js order "<la orden>"
+```
+
+Si la sesión se corta en un punto de control (`pipeline.cut_session`), la sesión nueva recibe las órdenes en su aviso de
+arranque; lo que no se anotó se pierde con la conversación.
+
 **En una historia paraguas** (varias tandas en `pipelines`), la ejecución que entrega UNA tanda arranca con ella:
 
 ```bash
