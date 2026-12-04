@@ -1053,7 +1053,8 @@ async function runOnce(tool, advisorName, adv, caseDef, suite) {
       // declaradas — el espejo del enabled_tools de Codex, donde esas tools ni existen.
       const engramDeny = ['mem_update', 'mem_delete', 'mem_judge', 'mem_pin', 'mem_unpin', 'mem_review',
         'mem_merge_projects', 'mem_capture_passive', 'mem_session_start', 'mem_session_end']
-        .map((t) => `mcp__plugin_engram_engram__${t}`)
+        // los dos nombres de la misma herramienta: el del plugin viejo de engram (con el servidor adentro) y el del nuevo
+        .flatMap((t) => [`mcp__plugin_engram_engram__${t}`, `mcp__engram__${t}`])
         .filter((t) => !adv.tools.includes(t));
       // El banco fija su PROPIO effort y no hereda el de la sesión del dev: con
       // effortLevel xhigh en ~/.claude/settings.json (lo deja /model al subir la sesión),

@@ -144,8 +144,10 @@ function algunOpenEscribe(texto) {
   for (const m of s.matchAll(OPEN_LLAMADA)) if (abreParaEscribir(s, m.index + m[0].length, Boolean(m[1]))) return true;
   return false;
 }
-// una variable del shell en un guion de `sed`: `$n`, `${n}`, `$((n+28))`; no un `$w x`, `$W x` o `$e x` (la última línea)
-const VARIABLE_EN_GUION_DE_SED = /\$\{[^}]*\}|\$\(\((?:[^()]|\([^()]*\))*\)\)|\$(?![wWe][ \t])[A-Za-z_]\w*/g;
+// una variable del shell en un guion de `sed`: `$n`, `${n}`, `$((n+28))`; no un `$w x`, `$W x` o `$e x` (la última línea).
+// También un `$(…)` en el lugar de una dirección (seguido de `p`, `d`, `q`, `=`, una coma o `{`): el renglón que da un
+// `grep -n` (T-412, `sed -n "$(grep -n X f | cut -d: -f1)p" f`)
+const VARIABLE_EN_GUION_DE_SED = /\$\{[^}]*\}|\$\(\((?:[^()]|\([^()]*\))*\)\)|\$\((?:[^()]|\([^()]*\))*\)(?=[pdq=,{])|\$(?![wWe][ \t])[A-Za-z_]\w*/g;
 
 /**
  * El guion de `sed` con cada variable como un número, como en el uso diario (`sed -n "${n}p"`, `"s|a|$X|"`). Un guion

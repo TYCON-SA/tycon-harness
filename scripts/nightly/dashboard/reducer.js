@@ -67,7 +67,7 @@ const stateDirOf = (() => { const lib = path.join(__dirname, '..', '..', 'setup'
 const os = require('os');
 const crypto = require('crypto');
 const zlib = require('zlib');
-const { nombreDeMaquina, normalizarNombreDeMaquina, FORMA_MAQUINA, REGISTROS, holdForMailbox, FORMA_DESHECHA, FORMA_MOMENTO } = require('../../metrics/upload-runs.js');
+const { nombreDeMaquina, normalizarNombreDeMaquina, FORMA_MAQUINA, REGISTROS, holdForMailbox, prodOriginForMailbox, FORMA_DESHECHA, FORMA_MOMENTO } = require('../../metrics/upload-runs.js');
 const { readEnv } = require('../../lib/legacy-names.js');
 /** Una variable renombrada a inglés: el nombre viejo sigue valiendo hasta el retiro. */
 const variable = (nombre) => readEnv(nombre, { where: 'scripts/nightly/dashboard/reducer.js' });
@@ -355,7 +355,7 @@ function coberturaValida(c) {
   const fuentes = {};
   for (const id of Object.keys(FUENTES)) fuentes[id] = c.fuentes[id] && c.fuentes[id].estado === 'medido' ? 'medido' : 'no_medido';
   // `detalle` es lo que la máquina declaró de cada fuente, tal cual: sólo lo leen los chequeos de `remota`.
-  return { fecha: c.fecha, fuentes, detalle: c.fuentes, retencion: retencionValida(c.hold) };
+  return { fecha: c.fecha, fuentes, detalle: c.fuentes, retencion: retencionValida(c.hold), origenFreno: origenDelFrenoValido(c.prod_origin) };
 }
 
 /**
@@ -374,6 +374,33 @@ function retencionValida(h) {
     deshizo: typeof h.undone === 'string' && FORMA_DESHECHA.test(h.undone) ? h.undone : null,
     desde: typeof h.since === 'string' && FORMA_MOMENTO.test(h.since) ? h.since : null,
   };
+}
+
+/**
+ * El origen fijado del freno de producción que declaró una máquina (`prod_origin` de su cobertura, `prodOriginForMailbox`
+ * de upload-runs.js), validado otra vez. Una cobertura sin el campo (un arnés anterior) o que dice `no_medido` es «no
+ * medida», nunca «en el origen de hoy»: el origen viejo se retira cuando todas lo dijeron.
+ */
+function origenDelFrenoValido(o) {
+  if (!o || typeof o !== 'object' || Array.isArray(o)) return { estado: 'no_medido' };
+  if (o.status === 'no_aplica') return { estado: 'sin_freno' };
+  if (o.status !== undefined) return { estado: 'no_medido' };
+  if (o.origin === 'actual' || o.origin === 'viejo' || o.origin === 'otro') return { estado: o.origin };
+  return { estado: 'no_medido' };
+}
+
+/** Las máquinas por el origen de su freno: el de hoy, el viejo, otro, sin freno (un número) y sin medir. */
+function contarOrigenesDelFreno(maquinas, vistos) {
+  const r = { actual: [], viejo: [], otro: [], sin_freno: 0, no_medidas: [] };
+  for (const a of vistos) {
+    const o = (maquinas.get(a) || {}).origenFreno || { estado: 'no_medido' };
+    if (o.estado === 'actual') r.actual.push(a);
+    else if (o.estado === 'viejo') r.viejo.push(a);
+    else if (o.estado === 'otro') r.otro.push(a);
+    else if (o.estado === 'sin_freno') r.sin_freno += 1;
+    else r.no_medidas.push(a);
+  }
+  return r;
 }
 
 /**
@@ -434,7 +461,11 @@ function juntar({ registros, buzon, cfg, hoy, maquina } = {}) {
         const propia = path.resolve(registros) === path.resolve(casaPipeline());
         retencion = retencionValida(!propia && hold && hold.status === 'no_aplica' ? { status: 'no_medido', reason: 'el estado no está junto a los registros leídos' } : hold);
       } catch (_) { retencion = { estado: 'no_medido' }; }
-      maquinas.set(aliasLocal, { fecha: dia, fuentes, retencion, leer: (id) => textos[id] });
+      // el origen del freno de esta máquina se mira en su lugar fijo, sólo si los registros son los suyos: con los de
+      // otra carpeta, el freno de la máquina que corre no es el de esos registros
+      let origenFreno = { estado: 'no_medido' };
+      try { if (path.resolve(registros) === path.resolve(casaPipeline())) origenFreno = origenDelFrenoValido(prodOriginForMailbox()); } catch (_) { /* no medido */ }
+      maquinas.set(aliasLocal, { fecha: dia, fuentes, retencion, origenFreno, leer: (id) => textos[id] });
     }
   }
   // las carpetas viejas del buzón. Una `unida` no se cuenta aparte (sus registros están enteros en la nueva);
@@ -485,6 +516,7 @@ function juntar({ registros, buzon, cfg, hoy, maquina } = {}) {
         fecha: c.fecha,
         fuentes: c.fuentes,
         retencion: c.retencion,
+        origenFreno: c.origenFreno,
         remota: true,
         detalle: c.detalle,
         leer: (id) => {
@@ -609,7 +641,9 @@ function juntar({ registros, buzon, cfg, hoy, maquina } = {}) {
     else if (t.estado === 'ninguna') retenciones.sin_retencion += 1;
     else retenciones.no_medidas.push(a);
   }
-  return { estado: 'medido', ventana, piso: r.floor, cobertura, metricas, retenciones };
+  // 5 · el origen fijado del freno de producción: el viejo se retira del instalador cuando ninguna máquina lo tenga
+  const origenes_freno = contarOrigenesDelFreno(maquinas, vistos);
+  return { estado: 'medido', ventana, piso: r.floor, cobertura, metricas, retenciones, origenes_freno };
 }
 
 /** El texto de cobertura de máquinas para la página. Sólo alias y fechas validados. */
@@ -632,7 +666,7 @@ function textoCobertura(j) {
   return `${partes.join(' · ')} — ventana ${j.ventana.desde} → ${j.ventana.hasta}`;
 }
 
-module.exports = { juntar, textoCobertura, retencionValida, validarConfig, aliasDe, aliasDeNombre, leerUnionesDeCarpetas, duracionSuite, esBloqueo, FUENTES, BALDES_GENERICOS, ESQUEMA };
+module.exports = { juntar, textoCobertura, retencionValida, origenDelFrenoValido, contarOrigenesDelFreno, validarConfig, aliasDe, aliasDeNombre, leerUnionesDeCarpetas, duracionSuite, esBloqueo, FUENTES, BALDES_GENERICOS, ESQUEMA };
 
 if (require.main === module) {
   // El nombre viejo de --alias-of sigue andando hasta el retiro

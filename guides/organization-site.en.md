@@ -368,7 +368,7 @@ site runs. Below, the night dashboard cards, grouped by their questions (see «T
 
 The night dashboard measures the harness and the projects in six questions. The site shows those cards in their tab,
 with the same number as the dashboard. Harness groups its own by question: four of the six, because the cards of the other
-two are in Projects and Runs, in a grid above their table. There are 28 (18 in Harness, 7 in Projects and 3 in Runs), all of
+two are in Projects and Runs, in a grid above their table. There are 29 (19 in Harness, 7 in Projects and 3 in Runs), all of
 them about the organization: only maintainers see them. A person sees their tabs as before.
 
 **In Harness:**
@@ -391,6 +391,7 @@ them about the organization: only maintainers see them. A person sees their tabs
 - **Rules the test bench actually tested** (`reglas_probadas`). A rule without a test that forces it to fire is not judged: it shows as "not tested", never as a candidate.
 - **Commits per lane: pipeline, declared shortcut or none** (`carriles`). How many commits went through the pipeline, how many through a declared shortcut and how many through none.
 - **Machines with an active rollback: they do not update on their own** (`vueltas_atras`). How many machines undid an update and hold it back until a later version comes out.
+- **Machines with the production guard outside today's origin** (`origen_freno`). How many machines have the production guard installed from the old origin or another one. With none left, the installer stops accepting the old one.
 
 **In Projects:**
 
