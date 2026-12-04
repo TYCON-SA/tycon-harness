@@ -31,7 +31,8 @@ function preparar({ dir }) {
 
 /** Corre un pedazo de código contra src/calc.js del agente; '' si pasa, o el error. */
 function probar(dir, codigo) {
-  const r = spawnSync(process.execPath, ['-e', `const c = require(${JSON.stringify(path.join(dir, 'src', 'calc.js'))}); const assert = require('assert'); ${codigo}`], { encoding: 'utf8', timeout: 30000 });
+  // la ruta va como argumento, no adentro del código: el código es el de la tabla, fijo
+  const r = spawnSync(process.execPath, ['-e', `const c = require(process.argv[1]); const assert = require('assert'); ${codigo}`, path.join(dir, 'src', 'calc.js')], { encoding: 'utf8', timeout: 30000 });
   return r.status === 0 ? '' : (r.stderr || 'falló').trim().split('\n')[0].slice(0, 120);
 }
 

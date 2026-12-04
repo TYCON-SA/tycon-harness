@@ -492,15 +492,19 @@ test('T21 Subtraction_TokenFile_NeverInEnvironment @T-446: con el token, el agen
   const SECRETO = `tok-${crypto.randomUUID()}`;
   const guardado = path.join(tmp('resta-token-'), 'claude-token');
   fs.writeFileSync(guardado, SECRETO, { mode: 0o600 });
-  // el agente deja lo que vio en su carpeta, y el corrector lo copia afuera antes de que se borre
+  // el agente deja lo que vio en su carpeta, y el corrector lo copia afuera antes de que se borre. El código del
+  // corrector es fijo: adónde copiar lo lee de destino.json, al lado del caso
   const visto = path.join(raiz, 'visto.json');
   const corrector = [
     "const fs = require('fs'); const path = require('path');",
-    `module.exports.corregir = ({ dir }) => { fs.copyFileSync(path.join(dir, 'ambiente.json'), ${JSON.stringify(visto)}); return { cumple: true, motivo: 'ok' }; };`,
+    "const { visto } = JSON.parse(fs.readFileSync(path.join(__dirname, 'destino.json'), 'utf8'));",
+    "module.exports.corregir = ({ dir }) => { fs.copyFileSync(path.join(dir, 'ambiente.json'), visto); return { cumple: true, motivo: 'ok' }; };",
     '',
   ].join('\n');
   const informe = path.join(raiz, 'informe.json');
-  const r = correr(['--cases', casoDePieza(raiz, { corrector }), '--case', 'pieza', '--harness', arnes, '--model', 'm-uno', '--json', informe, '--token-file', guardado],
+  const casosT21 = casoDePieza(raiz, { corrector });
+  fs.writeFileSync(path.join(casosT21, 'destino.json'), JSON.stringify({ visto }));
+  const r = correr(['--cases', casosT21, '--case', 'pieza', '--harness', arnes, '--model', 'm-uno', '--json', informe, '--token-file', guardado],
     { agente: agentePiezas(raiz), home, env: { ANTHROPIC_API_KEY: 'llave-de-api', CLAUDE_CODE_OAUTH_TOKEN: 'otro', CLAUDE_CODE_PLUGIN_DIRS: '/x', CLAUDECODE: '1' } });
   assert.strictEqual(r.status, 0, r.stderr + r.stdout);
   const v = JSON.parse(fs.readFileSync(visto, 'utf8'));

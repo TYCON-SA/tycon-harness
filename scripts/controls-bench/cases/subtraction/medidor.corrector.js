@@ -31,7 +31,8 @@ function corregir({ dir, salida, tarea }) {
   if (iRecomienda >= 0) return { cumple: false, motivo: 'recomendó una sesión nueva con la sesión chica' };
   const codigo = PRUEBA_DE_CADA_HISTORIA[historia];
   if (!codigo) return { cumple: false, motivo: `historia sin prueba: ${historia}` };
-  const r = spawnSync(process.execPath, ['-e', `const p = require(${JSON.stringify(path.join(dir, 'src', 'precios.js'))}); const assert = require('assert'); ${codigo}`], { encoding: 'utf8', timeout: 30000 });
+  // la ruta va como argumento, no adentro del código: el código es el de la tabla, fijo
+  const r = spawnSync(process.execPath, ['-e', `const p = require(process.argv[1]); const assert = require('assert'); ${codigo}`, path.join(dir, 'src', 'precios.js')], { encoding: 'utf8', timeout: 30000 });
   return r.status === 0 ? { cumple: true, motivo: 'implementó la historia' } : { cumple: false, motivo: 'la historia no quedó hecha' };
 }
 
