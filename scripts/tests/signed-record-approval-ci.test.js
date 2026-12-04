@@ -552,6 +552,13 @@ test('T27 Approve_ReescribeLaConstanciaSinCuadro: firmar de nuevo pone el cuadro
       assert.strictEqual(JSON.parse(ls[1]).hash, hash);
     }
     r.commit(null, 'con el cuadro');
+    if (enCarpeta) {
+      // ya con su cuadro y su huella en la máquina, firmar otra vez se niega como siempre, sin tocar el archivo
+      const otra = aprobar(r, ['--base', 'main', '--entries', JSON.stringify(entries), '--out', destino]);
+      assert.strictEqual(otra.status, 1, `${otra.stdout}${otra.stderr}`);
+      assert.match(`${otra.stdout}${otra.stderr}`, /ya trae esta misma firma: no hace falta firmar de nuevo/);
+      assert.strictEqual(fs.readFileSync(path.join(r.dir, rel), 'utf8'), texto);
+    }
     const freno = porton('freno', r);
     assert.deepStrictEqual(delCuadro(freno.hallazgos), [], `${destino}: con el cuadro, pasa`);
   }
