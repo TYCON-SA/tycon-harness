@@ -876,7 +876,7 @@ function status(opts = {}) {
   let overlaps = [];
   try {
     const SF = require(path.join(__dirname, '..', 'lib', 'shared-files.js'));
-    overlaps = SF.overlapLines(SF.collect({ stateDir: stateDir(home), isLive: (x) => aliveSids.has(String(x)), labelOf: nameOf }), { home });
+    overlaps = SF.overlapLines(SF.collect({ stateDir: stateDir(home), isLive: (x) => aliveSids.has(String(x)), labelOf: nameOf, home }));
   } catch (e) { problems.push(`los archivos que declara cada trabajo (${e.code || e.message})`); }
   return {
     now, overlaps, working, waiting, quiet, agentSilent, busySilent, backgroundStalled, passWaiting, suiteWaiting, outsideWaiting, stopped, cap: r.max_working, storiesCap: r.max_stories_in_cycle, adversarial, stalled, asking,

@@ -16,6 +16,11 @@
  *   T7 · la misma sesión con una corrida y un arreglo rápido no choca consigo misma; sin choques, callado;
  *   T8 · /wip trae el renglón al pie, y en --json;
  *   T9 · el aviso de cada turno de la coordinadora y `status` traen el mismo renglón.
+ *   T10 · dos copias de trabajo (worktrees) del mismo repo: el mismo archivo coincide; un renglón por juego de trabajos;
+ *   T11 · rutas dinámicas de Next.js (corchetes), rutas con espacios y la lista entre corchetes del frontmatter;
+ *   T12 · un marcador raro no apaga a los demás; una corrida terminada ya no declara;
+ *   T13 · en Mac no se distinguen mayúsculas;
+ *   T14 · una ruta sin prefijo que sólo existe en un repo hermano es de ése; si existe en el propio, del propio.
  *
  * 🔴 Sin `scripts/lib/shared-files.js` todo falla.
  * 🔴 Nada acá toca la HOME real: las carpetas de estado, de sesiones y de repos son de mkdtemp.
@@ -178,4 +183,88 @@ test('T9 Coordinator_TurnNoticeAndStatus_SameLine', () => {
   adhoc(m, 'bbbb2222-2', { allowedFiles: [path.join(repos, 'Backend', 'src', 'app.js')] });
   assert.match(C.capNotice(opts) || '', /Mismo archivo/, 'si vuelve, se avisa de nuevo');
   assert.match(C.statusText(C.status(opts)), /Mismo archivo.*Pepe.*Lola/s, '`status` lo dice siempre');
+});
+
+/** Una copia de trabajo (worktree) de `principal`, como la deja git: `.git` es un archivo que apunta a su carpeta. */
+function copia(principal, nombre) {
+  const wt = path.join(path.dirname(principal), nombre);
+  const gitdir = path.join(principal, '.git', 'worktrees', nombre);
+  fs.mkdirSync(gitdir, { recursive: true });
+  fs.writeFileSync(path.join(gitdir, 'commondir'), '../..\n');
+  fs.mkdirSync(path.join(wt, 'src'), { recursive: true });
+  fs.writeFileSync(path.join(wt, '.git'), `gitdir: ${gitdir}\n`);
+  fs.writeFileSync(path.join(wt, 'src', 'app.js'), '//\n');
+  return wt;
+}
+
+// T10 SharedFiles_Worktrees_SameRepoSameFile
+// 🔴 Falla con: la ruta absoluta como clave: cada sesión trabaja en su copia del repo y el mismo archivo nunca coincide
+// (un renglón por cada juego de trabajos, con todos los que lo declaran).
+test('T10 SharedFiles_Worktrees_SameRepoSameFile', () => {
+  const m = maquina();
+  const a = copia(m.backend, 'Backend--wt-A');
+  const b = copia(m.backend, 'Backend--wt-B');
+  const c = copia(m.backend, 'Backend--wt-C');
+  marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['src/app.js']), repoPath: a });
+  marcador(m, 'bbbb2222-2', { storyPath: historia(m, '9.2', ['Backend/src/app.js']), repoPath: b });
+  adhoc(m, 'cccc3333-3', { allowedFiles: [path.join(c, 'src', 'app.js')] });
+  const l = avisos(m);
+  assert.equal(l.length, 1, l.join('\n'));
+  assert.match(l[0], /Backend\/src\/app\.js/, 'se muestra con el nombre del repo, no el de la copia');
+  for (const n of ['Pepe', 'Lola', 'Tito']) assert.match(l[0], new RegExp(n));
+});
+
+// T11 SharedFiles_PathShapes_BracketsSpacesInline
+test('T11 SharedFiles_PathShapes_BracketsSpacesInline', () => {
+  let m = maquina();
+  marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['app/users/[id]/page.tsx']), repoPath: m.backend });
+  adhoc(m, 'bbbb2222-2', { allowedFiles: [path.join(m.backend, 'app', 'users', '[id]', 'page.tsx')] });
+  assert.equal(avisos(m).length, 1, 'una ruta dinámica de Next.js es un archivo, no un comodín');
+  m = maquina();
+  marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['"docs/Guia de uso.md"']), repoPath: m.backend });
+  marcador(m, 'bbbb2222-2', { storyPath: historia(m, '9.2', ['"docs/Guia de instalacion.md"']), repoPath: m.backend });
+  assert.deepEqual(avisos(m), [], 'dos archivos con espacios no son el mismo');
+  m = maquina();
+  const p = path.join(m.root, 'story-9.3.md');
+  fs.writeFileSync(p, '---\nstory: "9.3"\nfiles_to_modify: [src/app.js, src/otro.js]\n---\n');
+  marcador(m, 'aaaa1111-1', { storyPath: p, repoPath: m.backend });
+  marcador(m, 'bbbb2222-2', { storyPath: historia(m, '9.4', ['src/otro.js']), repoPath: m.backend });
+  assert.match(avisos(m).join('\n'), /otro\.js/, 'la lista entre corchetes también cuenta');
+});
+
+// T12 SharedFiles_OddMarkerOrFinishedRun_OthersStillSaid
+test('T12 SharedFiles_OddMarkerOrFinishedRun_OthersStillSaid', () => {
+  const m = maquina();
+  marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['src/app.js']), repoPath: m.backend });
+  marcador(m, 'bbbb2222-2', { storyPath: historia(m, '9.2', ['src/app.js']), repoPath: m.backend });
+  marcador(m, 'cccc3333-3', { storyPath: historia(m, '9.3', ['src/app.js']), repoPath: 42 });
+  let l = avisos(m);
+  assert.equal(l.length, 1, 'un marcador raro no apaga a los demás');
+  assert.doesNotMatch(l[0], /Tito/);
+  marcador(m, 'bbbb2222-2', { storyPath: historia(m, '9.2', ['src/app.js']), repoPath: m.backend, stepsPending: [] });
+  l = avisos(m);
+  assert.deepEqual(l, [], 'una corrida terminada ya no declara');
+});
+
+// T13 SharedFiles_Mac_CaseInsensitive
+test('T13 SharedFiles_Mac_CaseInsensitive', () => {
+  const m = maquina();
+  adhoc(m, 'aaaa1111-1', { allowedFiles: ['/Repos/Backend/src/App.js'] });
+  adhoc(m, 'bbbb2222-2', { allowedFiles: ['/repos/backend/src/app.js'] });
+  assert.equal(avisos(m, { platform: 'darwin' }).length, 1);
+});
+
+// T14 SharedFiles_SiblingWithoutPrefix_OwnFirst
+test('T14 SharedFiles_SiblingWithoutPrefix_OwnFirst', () => {
+  const m = maquina();
+  fs.mkdirSync(path.join(m.frontend, 'src', 'components'), { recursive: true });
+  fs.writeFileSync(path.join(m.frontend, 'src', 'components', 'X.tsx'), '//\n');
+  // la historia vive en Backend y nombra, sin prefijo, un archivo que sólo existe en el hermano FrontEnd
+  marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['src/components/X.tsx']), repoPath: m.backend });
+  marcador(m, 'bbbb2222-2', { storyPath: historia(m, '9.2', ['src/components/X.tsx']), repoPath: m.frontend });
+  assert.match(avisos(m).join('\n'), /FrontEnd\/src\/components\/X\.tsx/);
+  // una ruta que existe en el propio repo es del propio, aunque también exista en un hermano
+  marcador(m, 'aaaa1111-1', { storyPath: historia(m, '9.1', ['src/app.js']), repoPath: m.backend });
+  marcador(m, 'bbbb2222-2', { storyPath: historia(m, '9.2', ['src/app.js']), repoPath: m.frontend });
+  assert.deepEqual(avisos(m), []);
 });

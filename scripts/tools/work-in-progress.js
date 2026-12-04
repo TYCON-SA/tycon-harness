@@ -1675,7 +1675,7 @@ function overlapsNow(sdir, sessions, home) {
     const SF = require('../lib/shared-files.js');
     const live = (sid) => { const s = sessions.get(String(sid)); return Boolean(s && s.alive); };
     const label = (sid) => { const s = sessions.get(String(sid)); return (s && s.name) || shortId(String(sid)); };
-    return SF.overlapLines(SF.collect({ stateDir: sdir, isLive: live, labelOf: label }), { home });
+    return SF.overlapLines(SF.collect({ stateDir: sdir, isLive: live, labelOf: label, home }));
   } catch (_) { return []; }
 }
 function renderOverlaps(lines) { return lines.length ? `\n\n${lines.join('\n')}` : ''; }
