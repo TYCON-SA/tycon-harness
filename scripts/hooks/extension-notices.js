@@ -1,7 +1,5 @@
 #!/usr/bin/env node
 'use strict';
-// el parte corto del arranque: una línea por aviso, el texto entero en un archivo de la sesión (lib/startup-brief.js)
-if (require.main === module) { try { require('../lib/startup-brief.js').begin(__filename); } catch (_) { /* sin el parte corto, el aviso sale entero */ } }
 // extension-notices.js — dice los avisos de las extensiones activas que aplican (los `notices.json` de los paquetes y
 // de los conectores de plataforma; scripts/lib/extension-notices.js decide cuáles). Así una regla que sólo sirve en
 // ciertos repos, o con cierta plataforma, viaja con su extensión y no en las instrucciones de todas las sesiones.

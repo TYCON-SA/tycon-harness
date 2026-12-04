@@ -35,7 +35,7 @@ const LARGO = [
   '✅ tablero (2026-12-04): completo',
   '🔔 terminado sin cerrar en esta máquina (nada se cierra solo):',
   '  · story 4.15: terminó hace 1 h y sigue abierta',
-  '  · 7 caminos cortos viejos: xargs -n1 node marker.js adhoc clear-orphan',
+  '  · 7 caminos cortos viejos, sin tocar hace más de 7 días',
   '🔴 dependencias: 14 deudas vencidas',
   '   Vencida = ya no ampara.',
   '   Decile a la persona en una línea que hay deudas vencidas.',
@@ -46,7 +46,7 @@ test('T1 Brief_UnaLineaPorAviso — los renglones de la columna 0 salen, en orde
   assert.deepStrictEqual(lines, [
     '🔴 dependencias: 14 deudas vencidas',
     'Decile a la persona en una línea que hay deudas vencidas.',
-    '🔔 terminado sin cerrar en esta máquina (nada se cierra solo): story 4.15: terminó hace 1 h y sigue abierta · 7 caminos cortos viejos: xargs -n1 node marker.js adhoc clear-orphan',
+    '🔔 terminado sin cerrar en esta máquina (nada se cierra solo): story 4.15: terminó hace 1 h y sigue abierta · 7 caminos cortos viejos, sin tocar hace más de 7 días',
     '✅ tablero (2026-12-04): completo',
   ]);
   assert.strictEqual(dropped, true);
@@ -123,21 +123,21 @@ test('T6 Gancho_ConModelo_UnaLineaYArchivo — con el modelo en el evento sale e
   const home = casa();
   const r = correr(aviso('largo', LARGO), home, ARRANQUE({ model: 'claude-sonnet-5-5' }));
   assert.strictEqual(r.status, 0, r.stderr);
-  const archivo = path.join(stateDir(home), 'startup-brief', 'sesion-1.md');
+  const archivo = path.join(stateDir(home), 'startup-brief', 'sesion-1', 'largo.md');
   const lineas = r.stdout.trim().split('\n');
   assert.strictEqual(lineas.length, 4, r.stdout);
   assert.ok(lineas[0].startsWith('🔴 dependencias: 14 deudas vencidas · detalle: ~'), lineas[0]);
-  assert.ok(lineas[0].endsWith(path.join('startup-brief', 'sesion-1.md')), lineas[0]);
+  assert.ok(lineas[0].endsWith(path.join('startup-brief', 'sesion-1', 'largo.md')), lineas[0]);
   const entero = fs.readFileSync(archivo, 'utf8');
-  assert.ok(entero.startsWith('## largo\n'), entero);
-  assert.ok(entero.includes('xargs -n1 node marker.js adhoc clear-orphan'), 'el detalle quedó en el archivo');
+  assert.ok(entero.startsWith('## largo · '), entero);
+  assert.ok(entero.includes('7 caminos cortos viejos, sin tocar hace más de 7 días'), 'el detalle quedó en el archivo');
 });
 
 test('T7 Gancho_SinModelo_TextoEntero — sin modelo conocido el aviso sale como antes', () => {
   const home = casa();
   const r = correr(aviso('largo2', LARGO), home, ARRANQUE());
   assert.strictEqual(r.stdout, `${LARGO}\n`);
-  assert.strictEqual(fs.existsSync(path.join(stateDir(home), 'startup-brief', 'sesion-1.md')), false);
+  assert.strictEqual(fs.existsSync(path.join(stateDir(home), 'startup-brief', 'sesion-1')), false);
 });
 
 test('T8 Gancho_ModeloVueltoAtras_TextoEntero — TYCON_STARTUP_BRIEF_FULL con el modelo devuelve el texto entero', () => {
@@ -198,4 +198,79 @@ test('T13 Gancho_EntradaAbierta_NoSeCuelga — con la entrada sin cerrar, el avi
   assert.strictEqual(code, 0);
   assert.strictEqual(out, `${LARGO}\n`);
   child.stdin.destroy();
+});
+
+test('T14 Brief_ParrafoSigueASuTitulo — el párrafo en la columna 0 queda debajo de su título, también al ordenar', () => {
+  const texto = [
+    '🔔 aviso amarillo:', '  - detalle del amarillo', 'Volver: hacer lo del amarillo',
+    '🔴 aviso rojo:', '  - detalle del rojo', 'Volver: hacer lo del rojo',
+  ].join('\n');
+  assert.deepStrictEqual(SB.brief(texto).lines, [
+    '🔴 aviso rojo: detalle del rojo', 'Volver: hacer lo del rojo',
+    '🔔 aviso amarillo: detalle del amarillo', 'Volver: hacer lo del amarillo',
+  ]);
+});
+
+test('T15 Brief_FraseParaElAgenteQueElRecorteParte — si el corte cae adentro de la frase, la frase sale entera', () => {
+  const frase = 'Decile a la persona en una línea que revise la rama antes de seguir con cualquier otra cosa del arnés.';
+  const largo = `⚠️ ${'palabra '.repeat(24).trim()}. ${frase} ${'cola '.repeat(30)}`.trimEnd();
+  const { lines } = SB.brief(largo);
+  assert.ok(lines[0].includes(frase), lines[0]);
+});
+
+test('T16 Brief_TituloRepetido_SuDetalleNoCambiaDeAviso — lo que sigue a un título repetido es de ese título', () => {
+  const { lines } = SB.brief('🔴 uno:\n  · a\n🟡 dos:\n  · b\n🔴 uno:\n  · c\n');
+  assert.deepStrictEqual(lines, ['🔴 uno: a · c', '🟡 dos: b']);
+});
+
+test('T17 Gancho_EntradaTardia_ElGuionLaLeeEntera — el guion que lee el evento lo recibe aunque llegue y se cierre tarde', async () => {
+  const home = casa();
+  const f = path.join(tmp, 'tarde.js');
+  fs.writeFileSync(f, `require(${JSON.stringify(LIB)}).begin(__filename);\nlet ev; try { ev = JSON.parse(require("fs").readFileSync(0, "utf8")); } catch (e) { console.log("FALLO " + e.code); process.exit(0); }\nconsole.log("✅ evento " + ev.session_id);\n`);
+  const e = { ...process.env, HOME: home, USERPROFILE: home };
+  delete e.TYCON_HOME;
+  for (const [escribe, cierra] of [[0, 300], [300, 0]]) {
+    const child = spawn(process.execPath, [f], { env: e, stdio: ['pipe', 'pipe', 'pipe'] });
+    let out = '';
+    child.stdout.on('data', (d) => { out += d; });
+    const done = new Promise((resolve) => child.on('exit', resolve));
+    const ev = JSON.stringify(ARRANQUE({ model: 'claude-sonnet-5-5', session_id: `tarde-${escribe}` }));
+    await new Promise((r) => setTimeout(r, escribe));
+    child.stdin.write(ev);
+    await new Promise((r) => setTimeout(r, cierra));
+    child.stdin.end();
+    await done;
+    assert.strictEqual(out, `✅ evento tarde-${escribe}\n`, `escribe a ${escribe} ms, cierra a ${cierra} ms`);
+  }
+});
+
+test('T18 Gancho_ModeloPorCarpeta — después de /clear vale el modelo visto en la misma carpeta, no el de otra', () => {
+  const home = casa();
+  correr(aviso('m1', '✅ uno'), home, ARRANQUE({ model: 'claude-sonnet-5-5', cwd: '/repo/a' }));
+  correr(aviso('m2', '✅ dos'), home, ARRANQUE({ model: 'claude-haiku-5-5', cwd: '/repo/b', session_id: 's-b' }));
+  const a = correr(aviso('m3', LARGO), home, ARRANQUE({ source: 'clear', cwd: '/repo/a', session_id: 's-a2' }), { TYCON_STARTUP_BRIEF_FULL: 'haiku' });
+  assert.strictEqual(a.stdout.trim().split('\n').length, 4, 'en /repo/a vale sonnet: parte corto');
+  const b = correr(aviso('m4', LARGO), home, ARRANQUE({ source: 'clear', cwd: '/repo/b', session_id: 's-b2' }), { TYCON_STARTUP_BRIEF_FULL: 'haiku' });
+  assert.strictEqual(b.stdout, `${LARGO}\n`, 'en /repo/b vale haiku, vuelto atrás: entero');
+});
+
+test('T19 Brief_AccionesYComandosNoSePierden — un renglón del detalle que pide algo o trae el comando sale entero', () => {
+  const texto = [
+    '⚠️ freno de producción: falta en esta máquina',
+    '   Instalalo (pide tu contraseña del Mac, una vez): open "/opt/acme/instalar.pkg"',
+    '   · servidor-a: declarado hace 3 días',
+    '🔔 retro-pending: 2 merges sin su retrospectiva. Lanzá el latido por cada uno (node "/x/scripts/metrics/retro-heartbeat.js" --repo "/x/repo" --merge 3f2a9c1d7b). ' + 'relleno '.repeat(30),
+  ].join('\n');
+  const { lines } = SB.brief(texto);
+  assert.ok(lines.includes('Instalalo (pide tu contraseña del Mac, una vez): open "/opt/acme/instalar.pkg"'), lines.join('\n'));
+  assert.ok(lines.some((l) => l.includes('--merge 3f2a9c1d7b).')), 'el comando del latido sale entero, con su punto de .js adentro');
+  assert.ok(!lines.some((l) => l.includes('servidor-a')), 'el dato sin acción queda en el archivo');
+});
+
+test('T20 Brief_GravedadDelDetalle — un aviso con un rojo en su detalle sube, y el rojo entra primero en la línea', () => {
+  const texto = '✅ tablero: completo\n🧠 memoria — revisión diaria:\n  · 🟡 dos nombres para un repo\n  · 🔴 300 observaciones sin exportar\n';
+  assert.deepStrictEqual(SB.brief(texto).lines, [
+    '🧠 memoria — revisión diaria: 🔴 300 observaciones sin exportar · 🟡 dos nombres para un repo',
+    '✅ tablero: completo',
+  ]);
 });
