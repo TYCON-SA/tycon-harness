@@ -1120,8 +1120,10 @@ function nombreDeOficina(o){return (o&&o.id)||""}
 const CONTADORES={sesiones:["sesión","sesiones"],trabajando:["trabajando","trabajando"],firma:["espera tu firma","esperan tu firma"],libres:["espera o está libre","esperan o libres"]};
 function textoDeContador(n,clave){const c=CONTADORES[clave];return c?c[n===1?0:1]:""}
 // sin conexión, lo que se ve es de antes del corte: nadie se cuenta disponible (null: no se sabe)
-function resumenDeOficina(foto,{sinConexion=false}={}){const a=(foto&&foto.agents)||[],n=l=>a.filter(x=>l.includes(x.estado)).length,c=a.find(x=>x.estado==="coordina"||x.comoTrabaja==="Coordinando");
-  return {sesiones:a.length,trabajando:n(["trabajando","prueba"]),firma:n(["firma","pregunta"]),esperanOLibres:sinConexion?null:n(["espera","esperando","parada","libre","inactiva"]),coordina:c?c.nombre:null}}
+// espera tu firma la que tiene la mano levantada al dueño, como dice su tarjeta: una firma pendiente del registro la levanta
+// aunque la sesión esté coordinando o esperando
+function resumenDeOficina(foto,{sinConexion=false}={}){const a=(foto&&foto.agents)||[],pide=x=>x.mano==="dueno"||x.estado==="firma"||x.estado==="pregunta",n=l=>a.filter(x=>!pide(x)&&l.includes(x.estado)).length,c=a.find(x=>x.estado==="coordina"||x.comoTrabaja==="Coordinando");
+  return {sesiones:a.length,trabajando:n(["trabajando","prueba"]),firma:a.filter(pide).length,esperanOLibres:sinConexion?null:n(["espera","esperando","parada","libre","inactiva"]),coordina:c?c.nombre:null}}
 // qué hace la pestaña cuando se corta la conexión, según el código con que la cerró el sitio
 function alCerrarLaConexion(codigo,intento){
   if(codigo===4401||codigo===4403)return {reintenta:false,esperaMs:0,texto:"Tu sesión venció o tu cuenta ya no está en la lista: volvé a entrar al sitio."};

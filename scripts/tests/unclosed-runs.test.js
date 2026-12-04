@@ -351,3 +351,57 @@ test('T7 2.78-SinCerrar_MismaForma @story-2.78 @ac-7 @ac-13: las firmas de su se
   assert.match(d2.firmas.motivo, /la sesión no se conoce/);
   assert.ok(!('aprobaciones' in d2) && !('aprobaciones' in d2.no_medido));
 });
+
+// 🔴 Falla con (F21-alto-2, recorrido del sitio real 3/12): con el número de la story repetido en el repo, el run dir se
+//    llama `<tema>__<número>-<sello>` y su cierre se guarda con `storyId: <número>`, en `<número>-<fecha>.json`. El
+//    buscador buscaba el cierre por la clave del run dir, no lo encontraba y subía una gemela «sin cerrar» vacía de
+//    cada ejecución que sí cerró (fdpm-limites__006, rotacion-mensual__004…).
+test('F21-2 ConTemaYNumero_ElCierreDelNumeroLaCierra', () => {
+  const m = machine();
+  const r = repo(m, 'forms', { ignored: true });
+  session(m, r, 's-1');
+  const cerrada = runDir(r, 'fdpm-limites__006', 40);
+  const abierta = runDir(r, 'rotacion-mensual__006', 30);
+  const start = NOW - 40 * H;
+  fs.writeFileSync(path.join(m.state, 'timing-history', '006-2026-10-19T0000.json'), JSON.stringify({ archivedAt: 'x',
+    marker: { storyId: '006', repoPath: r, startedAt: new Date(start + 152).toISOString(), runDir: path.join(r, '.advisors', 'pipeline-runs', cerrada) } }));
+  const names = U.findUnclosed(opts(m)).runs.map((x) => x.name);
+  assert.ok(!names.includes(cerrada), `la que cerró no sale «sin cerrar»: ${names}`);
+  assert.ok(names.includes(abierta), 'el cierre de otro tema con el mismo número no cierra a ésta');
+  // 🔴 Falla con: la ejecución viva de una carpeta `<tema>__<número>` (su marcador anota el número solo) que sale
+  //    «sin cerrar» y sube como abandonada
+  fs.writeFileSync(path.join(m.state, 'active', 's-1.json'), JSON.stringify({ sessionId: 's-1', storyId: '006', repoPath: r }));
+  assert.ok(!U.findUnclosed(opts(m)).runs.map((x) => x.name).includes(abierta), 'la viva no sale «sin cerrar»');
+});
+
+// 🔴 Falla con (F21-alto-2): las gemelas que ya subieron siguen en el depósito; Ejecuciones las mostraba como otra
+//    ejecución «sin cerrar». La que nombra el run dir de un cierre de la misma máquina es la misma corrida.
+test('F21-2b Tablero_GemelaSinCerrarDeUnaCerrada_SeJunta', () => {
+  const mb = tmp('ucr-buzon-');
+  const maq = path.join(mb, 'macbook-de-ana');
+  fs.mkdirSync(maq, { recursive: true });
+  const carpeta = 'fdpm-limites__006-20261018200000';
+  const t0 = '2026-10-18T20:00:00.152Z';
+  fs.writeFileSync(path.join(maq, '006-2026-10-19T1239.json'), JSON.stringify({ archivedAt: '2026-10-19T12:39:00Z',
+    marker: { sessionId: 'a38a', storyId: '006', repoPath: '/r/forms', startedAt: t0, runDir: `/r/forms/.advisors/pipeline-runs/${carpeta}`, cierre: { estado: 'completa' } } }));
+  fs.writeFileSync(path.join(maq, `${carpeta}-sin-cerrar.json`), JSON.stringify({ sinCerrar: true, origen: { runDir: carpeta, porque: 'nunca entró a git' },
+    marker: { sessionId: 'sin-cerrar-01ff', storyId: 'fdpm-limites__006', repoPath: '/r/forms', startedAt: '2026-10-18T20:00:00.000Z', cierre: { estado: 'abandonada' } } }));
+  fs.writeFileSync(path.join(maq, 'rotacion__004-20261018200000-sin-cerrar.json'), JSON.stringify({ sinCerrar: true, origen: { runDir: 'rotacion__004-20261018200000' },
+    marker: { sessionId: 'sin-cerrar-02aa', storyId: 'rotacion__004', repoPath: '/r/forms', startedAt: '2026-10-18T20:00:00.000Z', cierre: { estado: 'abandonada' } } }));
+  const V = require(path.join(ROOT, 'scripts', 'nightly', 'dashboard', 'runs.js'));
+  const reg = V.leerRegistro(null, V.nombresDePasos().nombres, { buzon: mb, soloBuzon: true });
+  assert.deepStrictEqual(reg.corridas.map((c) => c.story).sort(), ['006', 'rotacion__004'], 'la gemela se junta; la sin cerrar de verdad queda');
+  assert.strictEqual(reg.duplicados, 1, 'y se cuenta como duplicado');
+});
+
+// 🔴 Falla con (F21-alto-3): el volcado sin cerrar no traía el repo real; el sitio nombraba la ejecución por la carpeta
+//    del clon («th-tope», «hm-run-8203») y la listaba como un producto.
+test('F21-3b Volcado_TraeElRepoReal', () => {
+  const m = machine();
+  const r = repo(m, 'th-tope', { ignored: true });
+  execFileSync('git', ['-C', r, 'remote', 'add', 'origin', 'https://github.com/Equipo/tycon-harness.git']);
+  session(m, r, 's-1');
+  runDir(r, '8.181', 48);
+  const d = U.buildDump(U.findUnclosed(opts(m)).runs[0]);
+  assert.deepStrictEqual(d.repo && d.repo.remote, 'Equipo/tycon-harness');
+});

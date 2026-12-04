@@ -479,10 +479,10 @@ function rotuloProducto(p) {
 /** Junta el mismo repo escrito distinto: mayúsculas (`MIRepo`/`MiRepo`) y el nombre
  *  suelto con su ÚNICO par con producto (`CeiboBackend` → `Ceibo/CeiboBackend`). Gana la forma más usada. Las del
  *  laboratorio, entre ellas. */
-function unificarProductos(corridas) {
+function unificarProductos(corridas, repos = null) {
   // el laboratorio se unifica aparte: el nombre de un ensayo no se le pega a un repo de verdad, ni al revés
   const lab = corridas.filter((c) => c.lab), resto = corridas.filter((c) => !c.lab);
-  if (lab.length && resto.length) { unificarProductos(lab); unificarProductos(resto); return; }
+  if (lab.length && resto.length) { unificarProductos(lab, repos); unificarProductos(resto, repos); return; }
   const cuenta = {};
   for (const c of corridas) if (c.producto) cuenta[c.producto] = (cuenta[c.producto] || 0) + 1;
   const clave = (p) => p.toLowerCase();
@@ -500,6 +500,35 @@ function unificarProductos(corridas) {
     if (pares.length === 1) for (const p of formas[k]) canon[p] = canon[formas[pares[0]][0]];
   }
   for (const c of corridas) if (c.producto) c.producto = canon[c.producto] || c.producto;
+  // El mismo remoto es el mismo repo, aunque cada máquina lo tenga en otra carpeta («Ceibo/CeiboBackend» y
+  // «Copias/CeiboBackend»): un nombre que se usó con UN solo remoto toma la forma más usada de ese remoto, y
+  // sus ejecuciones sin remoto también. Un nombre que se usó con dos remotos no se junta con ninguno.
+  const remotosDe = {};
+  for (const c of corridas) if (c.producto && c.remoto) (remotosDe[c.producto] = remotosDe[c.producto] || new Set()).add(claveRepo(c.remoto));
+  const usos = {};
+  for (const c of corridas) if (c.producto) usos[c.producto] = (usos[c.producto] || 0) + 1;
+  const porRemoto = {};
+  for (const [p, rs] of Object.entries(remotosDe)) if (rs.size === 1) (porRemoto[[...rs][0]] = porRemoto[[...rs][0]] || []).push(p);
+  // la forma que gana: la ruta declarada en repos.json (con ella, la que no trae remoto sigue cruzando con su producto);
+  // si no, una con el producto adelante antes que el nombre suelto; si no, la más usada
+  const declaradas = new Set((Array.isArray(repos) ? repos : []).filter((r) => r && typeof r.ruta === 'string').map((r) => claveRepo(r.ruta)));
+  const peso = (p) => (declaradas.has(claveRepo(p)) ? 2 : 0) + (p.includes('/') ? 1 : 0);
+  const delRemoto = {};
+  for (const ps of Object.values(porRemoto)) {
+    const mejor = [...ps].sort((a, b) => peso(b) - peso(a) || usos[b] - usos[a] || a.localeCompare(b))[0];
+    for (const p of ps) delRemoto[p] = mejor;
+  }
+  for (const c of corridas) if (c.producto && delRemoto[c.producto]) c.producto = delRemoto[c.producto];
+  // el producto de adelante escrito con otras mayúsculas («junco/FrontEnd» junto a «Junco/Backend») es el mismo
+  const usosPrefijo = {};
+  for (const c of corridas) if (c.producto && c.producto.includes('/')) { const pre = c.producto.split('/')[0]; usosPrefijo[pre] = (usosPrefijo[pre] || 0) + 1; }
+  const prefijo = {};
+  for (const pre of Object.keys(usosPrefijo).sort((a, b) => usosPrefijo[b] - usosPrefijo[a] || a.localeCompare(b))) if (!(clave(pre) in prefijo)) prefijo[clave(pre)] = pre;
+  for (const c of corridas) {
+    if (!c.producto || !c.producto.includes('/')) continue;
+    const i = c.producto.indexOf('/');
+    c.producto = prefijo[clave(c.producto.slice(0, i))] + c.producto.slice(i);
+  }
 }
 
 /**
@@ -1315,6 +1344,19 @@ function leerRegistro(dir, nombresPasos, opts = {}) {
     if (!prev.maquina && cp.maquina) { prev.maquina = cp.maquina; prev.origen = cp.origen || null; prev.motivo = null; prev.nota = cp.nota || null; }
     else if (misma && cp.deVieja && !prev.nota) prev.nota = cp.nota;   // la sesión también estaba en la vieja: «antes, …»
   }
+  // Un volcado «sin cerrar» de un run dir que tiene su cierre en la misma máquina es la misma corrida: lo subió el
+  // buscador de sin cerrar cuando no reconocía el cierre de una clave `<tema>__<número>`. Se junta, y cuenta como
+  // duplicado; sólo por el nombre exacto de su carpeta.
+  const cerradasPorMaquina = new Map();
+  for (const x of porSesion.values()) {
+    if (x.d.sinCerrar || !x.d.marker || !x.d.marker.runDir) continue;
+    const k = `${x.maquina || ''}\u0000${String(x.d.marker.runDir).replace(/[\\/]+$/, '').split(/[\\/]/).pop()}`;
+    cerradasPorMaquina.set(k, true);
+  }
+  for (const [clave, x] of [...porSesion]) {
+    const carpeta = x.d.sinCerrar && x.d.origen && x.d.origen.runDir;
+    if (carpeta && cerradasPorMaquina.has(`${x.maquina || ''}\u0000${carpeta}`)) { porSesion.delete(clave); out.duplicados += 1; }
+  }
   const corridasPorSesion = new Map();
   for (const { sid } of porSesion.values()) corridasPorSesion.set(sid, (corridasPorSesion.get(sid) || 0) + 1);
   // Una corrida medida antes del recorte trae el consumo de la sesión entera: en una sesión con varias, lo publica una
@@ -1417,7 +1459,7 @@ function modelo(runsDir, opts = {}) {
   const pasos = opts.skillsDir ? pasosDeLaImagen(opts.skillsDir) : nombresDePasos();
   const reg = leerRegistro(runsDir, pasos.nombres, opts);
   // El sitio unifica los productos sobre lo que cada persona ve, nunca sobre todo
-  if (!opts.sinUnificar) unificarProductos(reg.corridas);
+  if (!opts.sinUnificar) unificarProductos(reg.corridas, opts.repos);
   agruparRepos(reg.corridas, opts.repos);
   marcarSinConteo(reg.corridas);
   // Qué máquinas cubre lo que se leyó, y cuántas corridas de cada una: el sello sale de ACÁ, no de una

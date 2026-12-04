@@ -26,6 +26,8 @@ const COLAS = Object.freeze({
 });
 const ESTADOS = ['pending', 'promoted', 'archived'];
 const ID_SEGURO = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
+// los rubros que esperan una decisión: una ficha con la suya en main ya no se cuenta ni se lista ahí
+const ESPERAN_DECISION = new Set(['nuevos', 'pendientes']);
 
 const esObjeto = (x) => x !== null && typeof x === 'object' && !Array.isArray(x);
 const textoCorto = (x, n = 120) => (typeof x === 'string' && x.trim() ? x.trim().slice(0, n) : null);
@@ -43,7 +45,10 @@ function tituloDe(fuente, x) {
  * ficha, todo vacío.
  */
 function seguimientoDeLaFicha(clon, carpeta, id, dentroDe) {
-  const vacio = { pr: null, prCerrado: false, conTarea: false, severidad: null, noches: null };
+  // una ficha con su decisión en main (`inbox/<carpeta>/decisions/<id>.json`) ya no espera a nadie: la aplica la noche
+  const archivoDecision = path.join(clon, 'inbox', carpeta, 'decisions', `${id}.json`);
+  const decidida = dentroDe(clon, archivoDecision) && fs.existsSync(archivoDecision);
+  const vacio = { pr: null, prCerrado: false, conTarea: false, severidad: null, noches: null, decidida };
   for (const estado of ESTADOS) {
     const archivo = path.join(clon, 'inbox', carpeta, estado, `${id}.yaml`);
     if (!dentroDe(clon, archivo) || !fs.existsSync(archivo)) continue;
@@ -54,7 +59,7 @@ function seguimientoDeLaFicha(clon, carpeta, id, dentroDe) {
     // las tareas son los renglones `  - <proyecto>: <n>` que siguen a `pedidos:`, hasta la próxima clave
     const tareas = texto.match(/^pedidos:[ \t]*\n((?:[ \t]+-[^\n]*\n?)*)/m);
     const noches = /^\d{1,4}$/.test(escalar('noches') || '') ? Number(escalar('noches')) : null;
-    return { pr, prCerrado: !!escalar('pr_cerrado'), conTarea: !!(tareas && /\d/.test(tareas[1])), severidad: textoCorto(escalar('severidad'), 20), noches };
+    return { pr, prCerrado: !!escalar('pr_cerrado'), conTarea: !!(tareas && /\d/.test(tareas[1])), severidad: textoCorto(escalar('severidad'), 20), noches, decidida };
   }
   return vacio;
 }
@@ -129,7 +134,7 @@ function decisiones(m, { operationsRepo = null, remoto = null } = {}) {
   const d = m && m.decisiones;
   if (!d || d.estado !== 'medido' || !Array.isArray(d.items)) return [];
   const repo = repoNavegable(operationsRepo, remoto);
-  return d.items.filter(esObjeto).map((x) => {
+  return d.items.filter(esObjeto).filter((x) => !(x.decidida === true && ESPERAN_DECISION.has(x.rubro))).map((x) => {
     const pr = Number.isInteger(x.pr) && x.pr > 0 ? x.pr : null;
     const aceptada = x.rubro === 'aceptadas_sin_resolver';
     let enlace = null;
@@ -147,6 +152,8 @@ function decisiones(m, { operationsRepo = null, remoto = null } = {}) {
     // cerrado no es su seguimiento.
     if (aceptada && pr && x.prCerrado === true && x.conTarea !== true) sinLugar = 'nadie_lo_sigue';
     else if (aceptada && (!pr || x.prCerrado === true)) sinLugar = 'en_su_tarea';
+    // un borrador del vigilante sin pedido activo se decide en Mantenimiento: la noche no reabre un pedido cerrado
+    else if (x.fuente === 'vigilante' && x.rubro === 'pendientes' && (!pr || x.prCerrado === true)) sinLugar = 'en_mantenimiento';
     else if (!repo) sinLugar = 'sin_repo_https';
     else if (!repo.plataforma) sinLugar = 'plataforma_desconocida';
     else if (!pr) sinLugar = 'sin_pedido';
@@ -163,4 +170,4 @@ function fraseSinLugar(codigo, idioma = 'es', vars = undefined) {
   return require('./texts.js').t(idioma, `decidir.${codigo}`, vars);
 }
 
-module.exports = { COLAS, itemsDeLasColas, decisiones, compararDecisiones, gravedadNormal, fraseSinLugar, repoNavegable };
+module.exports = { COLAS, ESPERAN_DECISION, itemsDeLasColas, decisiones, compararDecisiones, gravedadNormal, fraseSinLugar, repoNavegable };
