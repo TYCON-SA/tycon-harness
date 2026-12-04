@@ -90,54 +90,6 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#guidesworkflow-orchestrationmd)
 
-## packs/bizuit/guides/bizuit-plugin-dotnet.md
-
-**What it is:** The guide to the .NET stack for Bizuit plugins: `IBackendPlugin`, `SafeQueryBuilder`, transactions and orchestrator. It belongs to the bizuit pack, which travels with the team profile.
-
-**Why it exists:** So that everyone writes the same way.
-
-**Who uses it:** Whoever writes or reviews .NET backend code for Bizuit plugins.
-
-**Where it is tested:** no suite of its own
-
-**Detail:** [see](../maintaining/pieces-in-detail.md)
-
-## packs/bizuit/guides/bizuit-plugin-react.md
-
-**What it is:** The guide to the React/TS stack for Bizuit plugins: Tailwind limits in production, `text-gray-900` inputs, a fixed pattern for modals, icons, the SDK's Bearer authentication and tests with vitest. It belongs to the bizuit pack.
-
-**Why it exists:** So that everyone writes the same way.
-
-**Who uses it:** Whoever writes or reviews React frontend code for Bizuit plugins.
-
-**Where it is tested:** no suite of its own
-
-**Detail:** [see](../maintaining/pieces-in-detail.md)
-
-## packs/bizuit/guides/bizuit-plugin-nextjs.md
-
-**What it is:** The guide to the Next.js (App Router) stack for Bizuit plugins: the server/client boundary, data loading, the metadata API, Server Actions with validation, environment variables, Route Handlers and hydration safety. It belongs to the bizuit pack.
-
-**Why it exists:** So that everyone writes the same way.
-
-**Who uses it:** Whoever writes or reviews Next.js frontend code for Bizuit plugins.
-
-**Where it is tested:** no suite of its own
-
-**Detail:** [see](../maintaining/pieces-in-detail.md)
-
-## packs/bizuit/guides/bizuit-bpmn-spec-contract.md
-
-**What it is:** The guide to the contract of BIZUIT BPMN process specs: they are written with the product's tool (`write_spec`), not with the file editor. It belongs to the bizuit pack.
-
-**Why it exists:** Writing the file directly is worse than writing it badly: a document without a rules table gives no error, it gives silence, and «0 findings» reads as «came out clean». A control you have to remember to invoke does not run.
-
-**Who uses it:** Whoever writes or reviews the spec of a BPMN process.
-
-**Where it is tested:** no suite of its own
-
-**Detail:** [see](../maintaining/pieces-in-detail.md)
-
 ## guides/agent-architecture.md
 
 **What it is:** The guide to the TYCON reviewer architecture: wrappers over BMAD with a pipeline that has a human in the loop, severity levels, shadow mode and a dashboard.
@@ -237,18 +189,6 @@ _`scripts/lib/tycon-config.js` · the profile · `~/.tycon/config.json` · the `
 **Where it is tested:** no suite of its own
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#guidesguide-update-proposalsmd)
-
-## packs/bizuit/guides/dotnet-hooks.md
-
-**What it is:** A block of `.claude/settings.json` hooks for TYCON .NET projects: it blocks SQL migrations that are already committed and runs `dotnet format` on the `.cs` files. It belongs to the bizuit pack.
-
-**Why it exists:** A migration that is already committed must not be edited, and the format must be even.
-
-**Who uses it:** Whoever configures a TYCON .NET project (it is copied and pasted).
-
-**Where it is tested:** no suite of its own
-
-**Detail:** [see](../maintaining/pieces-in-detail.md)
 
 ## guides/definition-of-done.md
 
