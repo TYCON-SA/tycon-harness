@@ -472,16 +472,22 @@ Una línea que no es JSON no corresponde, y el portón dice cuál es.
 deja pasar. En `freno`, es un hallazgo que frena. Un valor desconocido cuenta como `freno`. Arranca en `aviso`, y pasa a
 `freno` con un commit que cambia el valor y trae su constancia de cambio de control. Ninguna variable ni opción lo cambia.
 
-Antes de pasar a `freno` hay tres cosas que arreglar, porque en `aviso` no traban nada y en `freno` sí:
+**Para no frenar de más, ni de menos.**
 
-- Al cerrar a mano el merge de main que chocó, el pre-commit compara contra `HEAD`: las constancias que trajo main
-  cuentan como nuevas y sin cuadro, y el commit del merge se rechazaría. La CI no lo sufre: compara contra la base.
-- «Repetí la firma con el cuadro» no arregla una constancia sin cuadro que ya ocupa su archivo: `approve` contesta que ya
-  está firmada y no la toca, y en un `.jsonl` suma otra línea y la vieja sigue sin cuadro. Hace falta un camino que la
-  reescriba con su cuadro.
-- Un pedido que trae una constancia escrita a mano y a la vez cambia la biblioteca del cuadro o el pre-commit puede dar
-  rojo en la base y verde en el pedido; la constancia cuadra con su hash, así que la tercera pasada corre la versión
-  del pedido. La regla tiene que correr con el código de la base, como los demás controles.
+- Al cerrar a mano un merge de main que chocó, el pre-commit compara contra `HEAD` y contra el otro padre del merge
+  (`MERGE_HEAD`): lo que trajo main no cuenta como nuevo. Sí cuenta lo que se escribe a mano al resolver el choque: una
+  línea que no estaba en ningún padre, o una constancia de main cambiada.
+- Una constancia de cambio de control que el pedido trae sin cuadro se arregla firmando de nuevo: `run-base-controls.sh
+  approve` la reescribe con el cuadro en su mismo lugar (el archivo de la carpeta, o la línea del `.jsonl`), en vez de
+  contestar que ya está firmada o de sumar otra línea. Reescribe sólo las del pedido: una que ya está en el ancestro con
+  la base (`--base`, o `origin/main`) no la toca, porque la regla no la mira y cambiarla pediría otra firma. Si no sabe
+  cuál es la base, suma la nueva y lo dice. Las exenciones, las exenciones en vivo y las aprobaciones manuales no tienen
+  este camino: firmarlas de nuevo suma otra línea, y la vieja sin cuadro sigue en el pedido.
+- La regla corre con el código de la base, en una pasada propia de la revisión del pedido: `signed-records` en
+  `scripts/ci/controls-from-base.json`, que corre `tycon-ci-gate.js --staged --only-signed-records` y está marcada
+  `not_covered_by_approval`. Su rojo en la pasada de la base es rojo aunque el pedido traiga la constancia de su cambio.
+  Si no, una constancia escrita a mano junto con un cambio de la biblioteca del cuadro, del portón o del pre-commit que
+  la deja pasar se aprobaría sola.
 
 **Las firmas por delegación.** La refirma tras traer main (`refresh-after-main`) y la delegación clásica
 (`via: delegacion`) van sin cuadro. Con la regla en `freno`, ese pedido no entra hasta que el dueño firma otra vez con su
@@ -493,9 +499,9 @@ historial entero no se ve una aprobación repetida. En `freno` frena, y en `avis
 
 **Quién la corre.** Siempre con código de afuera del pedido:
 
-- en el repo público, la revisión corre el pre-commit de la base, que llama al portón con `--staged` cuando el commit trae
-  una constancia. La biblioteca entra en el código de la base por su `require`, y cada cambio suyo pide la firma del dueño
-  (`scripts/ci/controls-from-base.json`);
+- en el repo público, la revisión corre la pasada `signed-records` desde la base, y también el pre-commit de la base, que
+  llama al portón con `--staged` cuando el commit trae una constancia. La biblioteca entra en el código de la base por su
+  `require`, y cada cambio suyo pide la firma del dueño (`scripts/ci/controls-from-base.json`);
 - en el repo privado y en los repos de producto, el pipeline corre `tycon-ci-gate.js --base` del arnés instalado.
 
 Antes del commit, el mismo pre-commit lo dice en la máquina.
