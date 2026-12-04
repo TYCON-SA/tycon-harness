@@ -270,13 +270,24 @@ function cargarCasos(dir, arnes = TCG) {
 }
 
 /**
- * Una copia del arnés en la carpeta temporal, sin `.git`, con las neutralizaciones aplicadas. Lo que se cambia, se
+ * Un socket, una tubería o un dispositivo: no es parte del arnés (el índice de código deja su socket en la carpeta) y
+ * la copia de Node se cae con él.
+ */
+function esEspecial(ruta) {
+  try {
+    const st = fs.lstatSync(ruta);
+    return !(st.isFile() || st.isDirectory() || st.isSymbolicLink());
+  } catch (_) { return false; }
+}
+
+/**
+ * Una copia del arnés en la carpeta temporal, sin `.git` ni archivos especiales, con las neutralizaciones aplicadas. Lo que se cambia, se
  * cambia acá: el arnés de verdad no se toca.
  */
 function copiarArnes(arnes, neutralizar = []) {
   const copia = fs.mkdtempSync(path.join(os.tmpdir(), 'resta-arnes-copia-'));
   try {
-    fs.cpSync(arnes, copia, { recursive: true, filter: (src) => !/(^|[\\/])\.git$/.test(src) });
+    fs.cpSync(arnes, copia, { recursive: true, filter: (src) => !/(^|[\\/])\.git$/.test(src) && !esEspecial(src) });
     for (const n of neutralizar) {
       const ruta = path.join(copia, n.archivo);
       // la copia no sigue enlaces: lo que se escribe es un archivo común de la copia, o nada

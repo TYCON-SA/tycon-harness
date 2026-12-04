@@ -676,3 +676,25 @@ test('T22 Subtraction_GuidePieceCases_GradersTellGoodFromBad @T-446: los cinco c
   assert.match(R.validarCaso({ pieza: Object.assign({ nombre: 'p' }, pieza, { con: [] }), historias: [] }, dirCaso, arnes).motivo, /lista vacía/);
   assert.match(R.validarCaso({ pieza: Object.assign({ nombre: 'p' }, pieza, { con: { arnes: '../afuera.md' } }), historias: [] }, dirCaso, arnes).motivo, /no es un archivo común del caso o del arnés/);
 });
+
+test('T23 Subtraction_CopySkipsSockets @T-446: la copia del arnés salta un socket (el del índice de código) en vez de caerse', async () => {
+  const arnes = arnesDeJuguete();
+  // la ruta de un socket tiene un largo máximo: se arma en una carpeta corta
+  const corta = fs.mkdtempSync(path.join(os.tmpdir(), 's-'));
+  TMPS.push(corta);
+  const dirSocket = path.join(arnes, '.codegraph');
+  fs.mkdirSync(dirSocket);
+  const enlace = path.join(corta, 'd');
+  fs.symlinkSync(dirSocket, enlace);
+  const servidor = require('net').createServer();
+  await new Promise((ok) => servidor.listen(path.join(enlace, 'daemon.sock'), ok));
+  try {
+    assert.ok(fs.lstatSync(path.join(dirSocket, 'daemon.sock')).isSocket());
+    const copia = R.copiarArnes(arnes);
+    TMPS.push(copia);
+    assert.ok(fs.existsSync(path.join(copia, 'scripts', 'hooks', 'juguete-guard.js')));
+    assert.ok(!fs.existsSync(path.join(copia, '.codegraph', 'daemon.sock')));
+  } finally {
+    await new Promise((ok) => servidor.close(ok));
+  }
+});
