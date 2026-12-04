@@ -341,6 +341,18 @@ function enTiraBase64(texto, index, largo) {
   return tira.length >= 40 && /[A-Z]/.test(tira) && /[a-z]/.test(tira) && (tira.match(/[0-9]/g) || []).length >= 4;
 }
 
+/** Si la posición cae dentro de un archivo incrustado (una imagen o una fuente en base64, `data:…;base64,…`): una tira
+ *  de base64 de 200 o más caracteres. Ahí cualquier sigla de la lista aparece por azar (cuatro letras pegadas en medio de una foto), y
+ *  un nombre real no puede estar escrito: el texto está codificado. Las tiras cortas (un hash de un lockfile) siguen con
+ *  la regla de siempre. */
+function enArchivoIncrustado(texto, index, largo) {
+  let a = index;
+  let b = index + largo;
+  while (a > 0 && /[A-Za-z0-9+/=]/.test(texto[a - 1])) a--;
+  while (b < texto.length && /[A-Za-z0-9+/=]/.test(texto[b])) b++;
+  return b - a >= 200 && enTiraBase64(texto, index, largo);
+}
+
 function variantesPegadas(patron) {
   const forma = patron[0].toUpperCase() + patron.slice(1).toLowerCase();
   const capitalizada = escaparRegex(forma);
@@ -645,7 +657,9 @@ const CORTE_DE_RENGLON = 200;
 function apariciones(r, texto) {
   const out = [];
   const vistas = new Set();
-  for (const v of [{ re: r.regex, tirada: r.tirada, pista: r.pista, nombre: '', vale: () => true }, ...(r.variantes || [])]) {
+  // un término o un patrón de la lista no se busca adentro de un archivo incrustado (enArchivoIncrustado)
+  const base = r.deLista ? (x, t, i) => t === undefined || !enArchivoIncrustado(t, i, x.length) : () => true;
+  for (const v of [{ re: r.regex, tirada: r.tirada, pista: r.pista, nombre: '', vale: base }, ...(r.variantes || [])]) {
     if (v.prefijo) {
       const m = v.re.exec(texto);
       if (m && v.vale(m[2]) && !vistas.has(m[1].length)) {
