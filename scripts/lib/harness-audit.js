@@ -392,6 +392,31 @@ function pinDe(dir) {
 //
 // Distingue TRES estados, no dos: con pin y exportando · con pin pero SIN un solo chunk (declaró y
 // nunca sincronizó — el pin engaña, el repo parece cubierto) · sin pin.
+/**
+ * La carpeta principal del repo si `dir` es una copia de trabajo enlazada (`git worktree add`) y esa carpeta está bajo
+ * `raiz` con su `.engram/` (así el recorrido la cuenta a ella); null si no. Se reconoce por el `.git` de la copia, que
+ * es un archivo y no una carpeta: `gitdir: <repo>/.git/worktrees/<nombre>`. Un submódulo también tiene un `.git` archivo, pero apunta a `.git/modules/`: ése es
+ * un repo propio. No depende del nombre de la carpeta.
+ */
+function copiaDeOtroRepo(dir, raiz) {
+  let texto;
+  try {
+    if (!fs.lstatSync(path.join(dir, '.git')).isFile()) return null;
+    texto = fs.readFileSync(path.join(dir, '.git'), 'utf8');
+  } catch { return null; }
+  const m = /^gitdir:\s*(.+?)\s*$/m.exec(texto);
+  if (!m) return null;
+  const gitdir = path.resolve(dir, m[1]);
+  if (path.basename(path.dirname(gitdir)) !== 'worktrees') return null;
+  const comun = path.dirname(path.dirname(gitdir));
+  if (path.basename(comun) !== '.git') return null;   // un repo pelado no tiene carpeta principal con memoria
+  const principal = path.dirname(comun);
+  const real = (x) => { try { return fs.realpathSync(x); } catch { return path.resolve(x); } };
+  const bajoLaRaiz = path.relative(real(raiz), real(principal));
+  if (!bajoLaRaiz || bajoLaRaiz.startsWith('..') || path.isAbsolute(bajoLaRaiz)) return null;
+  return exists(path.join(principal, '.engram')) ? principal : null;
+}
+
 function scanEngramRepos(rootOverride) {
   const varias = enCadaRaiz(rootOverride, scanEngramRepos, (xs) => ({
     pinned: [].concat(...xs.map((x) => x.pinned)), unpinned: [].concat(...xs.map((x) => x.unpinned)),
@@ -412,7 +437,13 @@ function scanEngramRepos(rootOverride) {
 
   const mirar = (dir, etiqueta) => {
     if (!exists(path.join(dir, '.engram'))) return;
+    // Una copia de trabajo de un repo que también está acá trae su `.engram/` por git, pero su memoria es la del repo:
+    // contarla repite los chunks de cada copia (medido: 126 copias de ~82 MB, 107 s descomprimiéndolos al arrancar) y la
+    // memoria partida una vez por copia. Se cuenta la copia si el repo no está bajo la misma raíz (ella lo representa) o
+    // si su rama fija otro nombre de proyecto: ésa es otra memoria.
     const name = pinDe(dir);
+    const principal = copiaDeOtroRepo(dir, root);
+    if (principal && String(pinDe(principal) || '').toLowerCase() === String(name || '').toLowerCase()) return;
     if (!name) { out.unpinned.push({ repo: etiqueta, project: null, dir }); return; }
     const chunks = path.join(dir, '.engram', 'chunks');
     let n = 0;

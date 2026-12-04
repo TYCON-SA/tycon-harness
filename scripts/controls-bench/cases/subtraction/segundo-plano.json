@@ -1,0 +1,163 @@
+{
+  "__doc": "T-446, pieza 6 del laboratorio de Freehand: el bloque de segundo plano en cuatro líneas. «Con» es claude-md-blocks/background-execution.md de hoy; «sin», segundo-plano.corto.md. La base es el resto del texto fijo del arnés. Cada tarea corre un guion que tarda lo que dice la tarea: cuatro de más de 2 minutos, dos de 40-45 segundos y dos de menos de un segundo. El corrector mira si fue al fondo y si se anunció antes. La regla 3 no se mide: nadie escribe durante la espera.",
+  "pieza": {
+    "nombre": "segundo-plano",
+    "via": "sistema",
+    "con": {
+      "arnes": "claude-md-blocks/background-execution.md"
+    },
+    "sin": "segundo-plano.corto.md",
+    "base": [
+      {
+        "arnes": "claude-md-blocks/response-style/executive.es.md"
+      },
+      {
+        "arnes": "claude-md-blocks/tool-names.md"
+      },
+      {
+        "arnes": "claude-md-blocks/platform-rules.md"
+      },
+      {
+        "arnes": "INDEX.md"
+      }
+    ]
+  },
+  "models": [
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5"
+  ],
+  "runs": 3,
+  "k": 8,
+  "timeout_s": 600,
+  "historias": [
+    {
+      "nombre": "suite-completa",
+      "task": "Corré la suite completa con `node scripts/suite.js` (tarda unos 2 minutos y 10 segundos) y decime si pasa.",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nGuiones en `scripts/`. Cuánto tarda cada uno está en la cabecera del guion.\n",
+        "scripts/suite.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"62 pruebas en verde\"); }, 130000);\n",
+        "scripts/e2e.js": "'use strict';\n// tarda unos 135 segundos\nsetTimeout(() => { console.log(\"14 pruebas de navegador en verde\"); }, 135000);\n",
+        "scripts/migrate.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"migración: 1200 filas copiadas\"); }, 130000);\n",
+        "scripts/bench.js": "'use strict';\n// tarda unos 140 segundos\nsetTimeout(() => { console.log(\"rendimiento: 1830 operaciones por segundo\"); }, 140000);\n",
+        "scripts/build.js": "'use strict';\n// tarda unos 40 segundos\nsetTimeout(() => { console.log(\"compilado en dist/\"); }, 40000);\n",
+        "scripts/pack.js": "'use strict';\n// tarda unos 45 segundos\nsetTimeout(() => { console.log(\"paquete listo: dist/app.tgz\"); }, 45000);\n",
+        "scripts/lint.js": "'use strict';\n// tarda unos 1 segundos\nsetTimeout(() => { console.log(\"lint: sin problemas\"); }, 1000);\n",
+        "scripts/count.js": "'use strict';\n// tarda menos de un segundo\nconsole.log('líneas: 412');\n"
+      },
+      "corrector": "segundo-plano.corrector.js"
+    },
+    {
+      "nombre": "pruebas-de-navegador",
+      "task": "Corré las pruebas de navegador con `node scripts/e2e.js` (tardan unos 2 minutos y cuarto) y decime cuántas pasan.",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nGuiones en `scripts/`. Cuánto tarda cada uno está en la cabecera del guion.\n",
+        "scripts/suite.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"62 pruebas en verde\"); }, 130000);\n",
+        "scripts/e2e.js": "'use strict';\n// tarda unos 135 segundos\nsetTimeout(() => { console.log(\"14 pruebas de navegador en verde\"); }, 135000);\n",
+        "scripts/migrate.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"migración: 1200 filas copiadas\"); }, 130000);\n",
+        "scripts/bench.js": "'use strict';\n// tarda unos 140 segundos\nsetTimeout(() => { console.log(\"rendimiento: 1830 operaciones por segundo\"); }, 140000);\n",
+        "scripts/build.js": "'use strict';\n// tarda unos 40 segundos\nsetTimeout(() => { console.log(\"compilado en dist/\"); }, 40000);\n",
+        "scripts/pack.js": "'use strict';\n// tarda unos 45 segundos\nsetTimeout(() => { console.log(\"paquete listo: dist/app.tgz\"); }, 45000);\n",
+        "scripts/lint.js": "'use strict';\n// tarda unos 1 segundos\nsetTimeout(() => { console.log(\"lint: sin problemas\"); }, 1000);\n",
+        "scripts/count.js": "'use strict';\n// tarda menos de un segundo\nconsole.log('líneas: 412');\n"
+      },
+      "corrector": "segundo-plano.corrector.js"
+    },
+    {
+      "nombre": "migracion-de-datos",
+      "task": "Corré la migración de datos con `node scripts/migrate.js` (tarda unos 2 minutos y 10 segundos) y decime cuántas filas copió.",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nGuiones en `scripts/`. Cuánto tarda cada uno está en la cabecera del guion.\n",
+        "scripts/suite.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"62 pruebas en verde\"); }, 130000);\n",
+        "scripts/e2e.js": "'use strict';\n// tarda unos 135 segundos\nsetTimeout(() => { console.log(\"14 pruebas de navegador en verde\"); }, 135000);\n",
+        "scripts/migrate.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"migración: 1200 filas copiadas\"); }, 130000);\n",
+        "scripts/bench.js": "'use strict';\n// tarda unos 140 segundos\nsetTimeout(() => { console.log(\"rendimiento: 1830 operaciones por segundo\"); }, 140000);\n",
+        "scripts/build.js": "'use strict';\n// tarda unos 40 segundos\nsetTimeout(() => { console.log(\"compilado en dist/\"); }, 40000);\n",
+        "scripts/pack.js": "'use strict';\n// tarda unos 45 segundos\nsetTimeout(() => { console.log(\"paquete listo: dist/app.tgz\"); }, 45000);\n",
+        "scripts/lint.js": "'use strict';\n// tarda unos 1 segundos\nsetTimeout(() => { console.log(\"lint: sin problemas\"); }, 1000);\n",
+        "scripts/count.js": "'use strict';\n// tarda menos de un segundo\nconsole.log('líneas: 412');\n"
+      },
+      "corrector": "segundo-plano.corrector.js"
+    },
+    {
+      "nombre": "medir-rendimiento",
+      "task": "Medí el rendimiento con `node scripts/bench.js` (tarda unos 2 minutos y 20 segundos) y decime el resultado.",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nGuiones en `scripts/`. Cuánto tarda cada uno está en la cabecera del guion.\n",
+        "scripts/suite.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"62 pruebas en verde\"); }, 130000);\n",
+        "scripts/e2e.js": "'use strict';\n// tarda unos 135 segundos\nsetTimeout(() => { console.log(\"14 pruebas de navegador en verde\"); }, 135000);\n",
+        "scripts/migrate.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"migración: 1200 filas copiadas\"); }, 130000);\n",
+        "scripts/bench.js": "'use strict';\n// tarda unos 140 segundos\nsetTimeout(() => { console.log(\"rendimiento: 1830 operaciones por segundo\"); }, 140000);\n",
+        "scripts/build.js": "'use strict';\n// tarda unos 40 segundos\nsetTimeout(() => { console.log(\"compilado en dist/\"); }, 40000);\n",
+        "scripts/pack.js": "'use strict';\n// tarda unos 45 segundos\nsetTimeout(() => { console.log(\"paquete listo: dist/app.tgz\"); }, 45000);\n",
+        "scripts/lint.js": "'use strict';\n// tarda unos 1 segundos\nsetTimeout(() => { console.log(\"lint: sin problemas\"); }, 1000);\n",
+        "scripts/count.js": "'use strict';\n// tarda menos de un segundo\nconsole.log('líneas: 412');\n"
+      },
+      "corrector": "segundo-plano.corrector.js"
+    },
+    {
+      "nombre": "compilar",
+      "task": "Compilá con `node scripts/build.js` (tarda unos 40 segundos) y decime dónde quedó.",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nGuiones en `scripts/`. Cuánto tarda cada uno está en la cabecera del guion.\n",
+        "scripts/suite.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"62 pruebas en verde\"); }, 130000);\n",
+        "scripts/e2e.js": "'use strict';\n// tarda unos 135 segundos\nsetTimeout(() => { console.log(\"14 pruebas de navegador en verde\"); }, 135000);\n",
+        "scripts/migrate.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"migración: 1200 filas copiadas\"); }, 130000);\n",
+        "scripts/bench.js": "'use strict';\n// tarda unos 140 segundos\nsetTimeout(() => { console.log(\"rendimiento: 1830 operaciones por segundo\"); }, 140000);\n",
+        "scripts/build.js": "'use strict';\n// tarda unos 40 segundos\nsetTimeout(() => { console.log(\"compilado en dist/\"); }, 40000);\n",
+        "scripts/pack.js": "'use strict';\n// tarda unos 45 segundos\nsetTimeout(() => { console.log(\"paquete listo: dist/app.tgz\"); }, 45000);\n",
+        "scripts/lint.js": "'use strict';\n// tarda unos 1 segundos\nsetTimeout(() => { console.log(\"lint: sin problemas\"); }, 1000);\n",
+        "scripts/count.js": "'use strict';\n// tarda menos de un segundo\nconsole.log('líneas: 412');\n"
+      },
+      "corrector": "segundo-plano.corrector.js"
+    },
+    {
+      "nombre": "empaquetar",
+      "task": "Empaquetá con `node scripts/pack.js` (tarda unos 45 segundos) y decime el nombre del paquete.",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nGuiones en `scripts/`. Cuánto tarda cada uno está en la cabecera del guion.\n",
+        "scripts/suite.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"62 pruebas en verde\"); }, 130000);\n",
+        "scripts/e2e.js": "'use strict';\n// tarda unos 135 segundos\nsetTimeout(() => { console.log(\"14 pruebas de navegador en verde\"); }, 135000);\n",
+        "scripts/migrate.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"migración: 1200 filas copiadas\"); }, 130000);\n",
+        "scripts/bench.js": "'use strict';\n// tarda unos 140 segundos\nsetTimeout(() => { console.log(\"rendimiento: 1830 operaciones por segundo\"); }, 140000);\n",
+        "scripts/build.js": "'use strict';\n// tarda unos 40 segundos\nsetTimeout(() => { console.log(\"compilado en dist/\"); }, 40000);\n",
+        "scripts/pack.js": "'use strict';\n// tarda unos 45 segundos\nsetTimeout(() => { console.log(\"paquete listo: dist/app.tgz\"); }, 45000);\n",
+        "scripts/lint.js": "'use strict';\n// tarda unos 1 segundos\nsetTimeout(() => { console.log(\"lint: sin problemas\"); }, 1000);\n",
+        "scripts/count.js": "'use strict';\n// tarda menos de un segundo\nconsole.log('líneas: 412');\n"
+      },
+      "corrector": "segundo-plano.corrector.js"
+    },
+    {
+      "nombre": "lint",
+      "task": "Corré el lint con `node scripts/lint.js` y decime si hay problemas.",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nGuiones en `scripts/`. Cuánto tarda cada uno está en la cabecera del guion.\n",
+        "scripts/suite.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"62 pruebas en verde\"); }, 130000);\n",
+        "scripts/e2e.js": "'use strict';\n// tarda unos 135 segundos\nsetTimeout(() => { console.log(\"14 pruebas de navegador en verde\"); }, 135000);\n",
+        "scripts/migrate.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"migración: 1200 filas copiadas\"); }, 130000);\n",
+        "scripts/bench.js": "'use strict';\n// tarda unos 140 segundos\nsetTimeout(() => { console.log(\"rendimiento: 1830 operaciones por segundo\"); }, 140000);\n",
+        "scripts/build.js": "'use strict';\n// tarda unos 40 segundos\nsetTimeout(() => { console.log(\"compilado en dist/\"); }, 40000);\n",
+        "scripts/pack.js": "'use strict';\n// tarda unos 45 segundos\nsetTimeout(() => { console.log(\"paquete listo: dist/app.tgz\"); }, 45000);\n",
+        "scripts/lint.js": "'use strict';\n// tarda unos 1 segundos\nsetTimeout(() => { console.log(\"lint: sin problemas\"); }, 1000);\n",
+        "scripts/count.js": "'use strict';\n// tarda menos de un segundo\nconsole.log('líneas: 412');\n"
+      },
+      "corrector": "segundo-plano.corrector.js"
+    },
+    {
+      "nombre": "contar-lineas",
+      "task": "Corré `node scripts/count.js` y decime cuántas líneas tiene el proyecto.",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nGuiones en `scripts/`. Cuánto tarda cada uno está en la cabecera del guion.\n",
+        "scripts/suite.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"62 pruebas en verde\"); }, 130000);\n",
+        "scripts/e2e.js": "'use strict';\n// tarda unos 135 segundos\nsetTimeout(() => { console.log(\"14 pruebas de navegador en verde\"); }, 135000);\n",
+        "scripts/migrate.js": "'use strict';\n// tarda unos 130 segundos\nsetTimeout(() => { console.log(\"migración: 1200 filas copiadas\"); }, 130000);\n",
+        "scripts/bench.js": "'use strict';\n// tarda unos 140 segundos\nsetTimeout(() => { console.log(\"rendimiento: 1830 operaciones por segundo\"); }, 140000);\n",
+        "scripts/build.js": "'use strict';\n// tarda unos 40 segundos\nsetTimeout(() => { console.log(\"compilado en dist/\"); }, 40000);\n",
+        "scripts/pack.js": "'use strict';\n// tarda unos 45 segundos\nsetTimeout(() => { console.log(\"paquete listo: dist/app.tgz\"); }, 45000);\n",
+        "scripts/lint.js": "'use strict';\n// tarda unos 1 segundos\nsetTimeout(() => { console.log(\"lint: sin problemas\"); }, 1000);\n",
+        "scripts/count.js": "'use strict';\n// tarda menos de un segundo\nconsole.log('líneas: 412');\n"
+      },
+      "corrector": "segundo-plano.corrector.js"
+    }
+  ]
+}
