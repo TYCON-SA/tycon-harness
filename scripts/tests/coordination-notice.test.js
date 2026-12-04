@@ -2282,3 +2282,24 @@ test('BSW4 BackgroundTasks_ProcessesSampledAtMostOncePerMinute: dentro del minut
   const s = C.status(stallOpts(t, NOW + 16 * 60000 + 20000, contar));
   assert.deepStrictEqual(s.backgroundStalled.map((b) => [b.session, b.minutes]), [['Mora', 16]]);
 });
+
+// ── T-445 C: el último mensaje tipeado por la persona en la máquina, para medir el silencio ──
+// 🔴 Falla con: no había registro de cuándo escribió la persona por última vez, y sin la marca no había cómo saber si
+// estaba en la máquina.
+test('T-445C4 MensajeTipeado_SeAnotaParaElSilencio @t-445 — cualquier sesión, la coordinadora y sin coordinadora; nunca el encargo de fondo', () => {
+  const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js'));
+  const ultimo = (t) => OA.status({ estado: t.state, ahora: NOW, minutes: 20 }).lastTypedAt;
+  // sin coordinadora: se anota igual
+  const sin = conLista({ coord: false });
+  contesta(sin, 'ses-a', 'hola', charla(sin, 'ses-a', ['hola']));
+  assert.strictEqual(ultimo(sin), NOW);
+  // la propia coordinadora también cuenta: el dueño le escribe a ella
+  const con = conCoordinadora();
+  contesta(con, COORD, 'seguí', charla(con, COORD, ['seguí']), { now: NOW - 60000 });
+  assert.strictEqual(ultimo(con), NOW - 60000);
+  // el encargo de una sesión de fondo no lo tipeó la persona
+  const fondo = conLista({ coord: false });
+  session(fondo, 'ses-f', 'Fondo', { kind: 'bg' });
+  contesta(fondo, 'ses-f', 'Implementá la historia', charla(fondo, 'ses-f', ['Implementá la historia']));
+  assert.strictEqual(ultimo(fondo), null);
+});

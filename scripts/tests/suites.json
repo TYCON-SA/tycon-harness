@@ -2179,6 +2179,12 @@
       "requiere": []
     },
     {
+      "__nota": "la ausencia del dueño entre máquinas: owner-next avisa con una línea sin comando ni pregunta, y un encargo no declara la ausencia (T-445 C, T-453 paso 3).",
+      "raiz": "arnes",
+      "ruta": "tests/owner-away-between-machines.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "las revisiones automáticas: la documentación dice lo que hace el código, y los valores de fábrica de sus tablas son los del lector.",
       "raiz": "arnes",
       "ruta": "tests/review-docs.test.js",
