@@ -292,3 +292,16 @@ test('T7 SiteImageWorkflow_LaSondaCorreAntesDePublicar @story-2.61.1 @ac-2 — l
   assert.strictEqual(real.status, 0, real.stderr);
   assert.strictEqual(pasa(real.stdout.trim()), true, 'la salida real de la sonda, sana, pasa');
 });
+
+test('T21 SiteImage_CopiesNightlyCall @story-4.15 @ac-16 — la pestaña Aprendizajes carga instinct-model.js, que pide la llamada única', () => {
+  const docker = fs.readFileSync(path.join(ROOT, 'scripts', 'site', 'Dockerfile'), 'utf8');
+  const ignore = fs.readFileSync(path.join(ROOT, 'scripts', 'site', 'Dockerfile.dockerignore'), 'utf8').split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('#'));
+  assert.match(docker, /^COPY scripts\/lib\/ scripts\/lib\/$/m, 'el Dockerfile copia scripts/lib/ entera (nightly-call.js)');
+  assert.match(docker, /^COPY skills\/tycon-pipeline\/scripts\/ skills\/tycon-pipeline\/scripts\/$/m, 'y skills/tycon-pipeline/scripts/ (models.js)');
+  assert.ok(ignore.includes('!scripts/lib/') && ignore.includes('!skills/tycon-pipeline/scripts/'), 'el dockerignore deja pasar las dos carpetas');
+  for (const l of ignore.filter((x) => !x.startsWith('!'))) {
+    assert.ok(!/nightly-call|models\.js|scripts\/lib\/\*|tycon-pipeline\/scripts\/lib/.test(l), `el dockerignore no saca la llamada ni los modelos: ${l}`);
+  }
+  assert.match(read(), /^\s+- 'scripts\/lib\/\*\*'$/m, 'el filtro del workflow mira scripts/lib/**');
+  assert.ok(fs.existsSync(path.join(ROOT, 'scripts', 'lib', 'nightly-call.js')), 'la llamada única existe donde la copia la imagen');
+});

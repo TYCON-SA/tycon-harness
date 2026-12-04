@@ -59,6 +59,9 @@ test('T45 Model_Ollama_HttpCall_KeyNeverLogged', async () => {
   assert.ok(M.FALLOS.includes('red') && M.FALLOS.includes('tiempo'));
 });
 
+// la suscripción de Anthropic: la CLI con el token en CLAUDE_CODE_OAUTH_TOKEN (historia 4.15; antes, la llave de la API)
+const suscripcion = { ok: true, access: 'subscription', provider: 'anthropic', model: 'haiku', secret: { env: 'NIGHTLY_MODEL_KEY', present: true } };
+
 test('T46 Model_Anthropic_CliCall_AliasFromTable', async () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'model-claude-'));
   const anota = path.join(dir, 'anota.json');
@@ -66,14 +69,14 @@ test('T46 Model_Anthropic_CliCall_AliasFromTable', async () => {
   fs.writeFileSync(bin, `#!/usr/bin/env node
 const fs = require('fs');
 let input = ''; process.stdin.on('data', (c) => { input += c; }); process.stdin.on('end', () => {
-  fs.writeFileSync(${JSON.stringify(anota)}, JSON.stringify({ args: process.argv.slice(2), llave: process.env.ANTHROPIC_API_KEY, otra: process.env.OLLAMA_API_KEY || null, input }));
+  fs.writeFileSync(${JSON.stringify(anota)}, JSON.stringify({ args: process.argv.slice(2), llave: process.env.CLAUDE_CODE_OAUTH_TOKEN, api: process.env.ANTHROPIC_API_KEY || null, otra: process.env.OLLAMA_API_KEY || null, input }));
   if (input.includes('FALLA')) process.exit(3);
   process.stdout.write('respuesta de haiku\\n');
 });
 `);
   fs.chmodSync(bin, 0o755);
-  const nightly = { ok: true, provider: 'anthropic', model: 'haiku', secret: { env: 'ANTHROPIC_API_KEY', present: true } };
-  const env = { PATH: `${dir}${path.delimiter}${process.env.PATH}`, ANTHROPIC_API_KEY: LLAVE, OLLAMA_API_KEY: OTRA };
+  const nightly = suscripcion;
+  const env = { PATH: `${dir}${path.delimiter}${process.env.PATH}`, NIGHTLY_MODEL_KEY: LLAVE, ANTHROPIC_API_KEY: OTRA, OLLAMA_API_KEY: OTRA };
   const r = await M.llamar({ nightly, prompt: 'proponé', env });
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.texto, 'respuesta de haiku');
@@ -82,39 +85,37 @@ let input = ''; process.stdin.on('data', (c) => { input += c; }); process.stdin.
   assert.ok(a.args.includes('--safe-mode'));
   const i = a.args.indexOf('--tools');
   assert.ok(i >= 0 && a.args[i + 1] === '');
-  assert.strictEqual(a.llave, LLAVE, 'la llave en el ambiente del hijo');
+  assert.strictEqual(a.llave, LLAVE, 'el token en el ambiente del hijo');
+  assert.strictEqual(a.api, null, 'la llave de la API no llega: la CLI cobraría por ella');
   assert.strictEqual(a.otra, null, 'la llave del otro proveedor no llega al hijo');
   assert.ok(!a.args.join(' ').includes(LLAVE), 'nunca en la línea de comandos');
   assert.strictEqual(a.input, 'proponé');
   const f = await M.llamar({ nightly, prompt: 'FALLA', env });
   assert.strictEqual(f.ok, false);
   assert.strictEqual(f.fallo, 'cli_fallo');
-  const sinCli = await M.llamar({ nightly, prompt: 'p', env: { PATH: dir.replace(/$/, '-no'), ANTHROPIC_API_KEY: LLAVE } });
+  const sinCli = await M.llamar({ nightly, prompt: 'p', env: { PATH: dir.replace(/$/, '-no'), NIGHTLY_MODEL_KEY: LLAVE } });
   assert.strictEqual(sinCli.fallo, 'cli_fallo');
 });
 
 test('T46b Model_Anthropic_OtherProviderKeysNeverReachTheCli @story-4.7', async () => {
-  // las llaves de los otros proveedores salen por la lista de nightly-model.js, no por un nombre escrito acá
-  const { NIGHTLY_SECRETS } = require(path.join(RAIZ, 'scripts', 'lib', 'nightly-model.js'));
+  // ninguna llave de la noche llega a la CLI: ni las viejas por proveedor (nightly-model.js) ni la única
+  const { NIGHTLY_SECRETS, NIGHTLY_MODEL_KEY } = require(path.join(RAIZ, 'scripts', 'lib', 'nightly-model.js'));
   let visto = null;
   const spawn = (cmd, args, op) => { visto = { cmd, args, op }; return { status: 0, stdout: 'ok\n' }; };
-  const nightly = { ok: true, provider: 'anthropic', model: 'haiku', secret: { env: NIGHTLY_SECRETS.anthropic, present: true } };
-  const env = { PATH: '/bin' };
-  for (const nombre of Object.values(NIGHTLY_SECRETS)) env[nombre] = nombre === NIGHTLY_SECRETS.anthropic ? LLAVE : OTRA;
-  const r = await M.llamar({ nightly, prompt: 'p', env, spawnSync: spawn, platform: 'linux' });
+  const env = { PATH: '/bin', [NIGHTLY_MODEL_KEY]: LLAVE };
+  for (const nombre of Object.values(NIGHTLY_SECRETS)) env[nombre] = OTRA;
+  const r = await M.llamar({ nightly: suscripcion, prompt: 'p', env, spawnSync: spawn, platform: 'linux' });
   assert.strictEqual(r.ok, true);
-  for (const nombre of Object.values(NIGHTLY_SECRETS)) {
-    if (nombre === NIGHTLY_SECRETS.anthropic) assert.strictEqual(visto.op.env[nombre], LLAVE);
-    else assert.strictEqual(visto.op.env[nombre], undefined, `${nombre} no llega al hijo`);
-  }
+  assert.strictEqual(visto.op.env.CLAUDE_CODE_OAUTH_TOKEN, LLAVE);
+  for (const nombre of [...Object.values(NIGHTLY_SECRETS), NIGHTLY_MODEL_KEY]) assert.strictEqual(visto.op.env[nombre], undefined, `${nombre} no llega al hijo`);
 });
 
 test('T46c Model_Anthropic_WindowsLauncher_RunsTheCmdWithoutTheKey @story-4.7', async () => {
   // en Windows npm deja `claude.cmd`: sin consola no se encuentra, así que va por la consola con un texto que no lleva la llave
   let visto = null;
   const spawn = (cmd, args, op) => { visto = { cmd, args, op }; return { status: 0, stdout: 'respuesta\r\n' }; };
-  const nightly = { ok: true, provider: 'anthropic', model: 'haiku', secret: { env: 'ANTHROPIC_API_KEY', present: true } };
-  const r = await M.llamar({ nightly, prompt: 'proponé', env: { ANTHROPIC_API_KEY: LLAVE }, spawnSync: spawn, platform: 'win32' });
+  const nightly = suscripcion;
+  const r = await M.llamar({ nightly, prompt: 'proponé', env: { NIGHTLY_MODEL_KEY: LLAVE }, spawnSync: spawn, platform: 'win32' });
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.texto, 'respuesta');
   assert.strictEqual(visto.op.shell, true);
@@ -125,7 +126,7 @@ test('T46c Model_Anthropic_WindowsLauncher_RunsTheCmdWithoutTheKey @story-4.7', 
   assert.strictEqual(visto.op.input, 'proponé');
   // un modelo con caracteres de la consola no se lanza: la tabla de la organización no puede meter un comando
   visto = null;
-  const raro = await M.llamar({ nightly: { ...nightly, model: 'haiku & calc' }, prompt: 'p', env: { ANTHROPIC_API_KEY: LLAVE }, spawnSync: spawn, platform: 'win32' });
+  const raro = await M.llamar({ nightly: { ...nightly, model: 'haiku & calc' }, prompt: 'p', env: { NIGHTLY_MODEL_KEY: LLAVE }, spawnSync: spawn, platform: 'win32' });
   assert.strictEqual(raro.fallo, 'cli_fallo');
   assert.strictEqual(visto, null);
 });
@@ -135,15 +136,50 @@ test('T46d Model_Anthropic_RealCmdLauncherOnWindows @story-4.7', { skip: process
   const anota = path.join(dir, 'anota.json');
   const js = path.join(dir, 'fake-claude.js');
   fs.writeFileSync(js, `const fs = require('fs'); let input = ''; process.stdin.on('data', (c) => { input += c; }); process.stdin.on('end', () => {
-  fs.writeFileSync(${JSON.stringify(anota)}, JSON.stringify({ args: process.argv.slice(2), llave: process.env.ANTHROPIC_API_KEY, input }));
+  fs.writeFileSync(${JSON.stringify(anota)}, JSON.stringify({ args: process.argv.slice(2), llave: process.env.CLAUDE_CODE_OAUTH_TOKEN, input }));
   process.stdout.write('respuesta del cmd\\n'); });
 `);
   fs.writeFileSync(path.join(dir, 'claude.cmd'), `@"${process.execPath}" "${js}" %*\r\n`);
-  const nightly = { ok: true, provider: 'anthropic', model: 'haiku', secret: { env: 'ANTHROPIC_API_KEY', present: true } };
-  const r = await M.llamar({ nightly, prompt: 'proponé', env: { ...process.env, PATH: `${dir};${process.env.PATH}`, ANTHROPIC_API_KEY: LLAVE } });
+  const r = await M.llamar({ nightly: suscripcion, prompt: 'proponé', env: { ...process.env, PATH: `${dir};${process.env.PATH}`, NIGHTLY_MODEL_KEY: LLAVE } });
   assert.strictEqual(r.ok, true);
   assert.strictEqual(r.texto, 'respuesta del cmd');
   const a = JSON.parse(fs.readFileSync(anota, 'utf8'));
   assert.deepStrictEqual(a.args.slice(0, 2), ['--model', 'haiku']);
   assert.strictEqual(a.llave, LLAVE);
+});
+
+test('T16 InstinctModel_AllCombos_SameContract @story-4.15 @ac-11', async () => {
+  const pedidos = [];
+  const fetchImpl = async (url, op) => {
+    pedidos.push({ url, body: JSON.parse(op.body), signal: op.signal });
+    return respuesta(200, { content: [{ type: 'text', text: 'a' }], choices: [{ message: { content: 'a' } }], message: { content: 'a' } });
+  };
+  const nadaDeProcesos = () => { throw new Error('no tenía que lanzar un proceso'); };
+  const key = { env: 'NIGHTLY_MODEL_KEY', present: true };
+  const env = { NIGHTLY_MODEL_KEY: LLAVE };
+
+  // llave de API con Anthropic: HTTP, tope 4000 y temperatura 0.2
+  const a = await M.llamar({ nightly: { ok: true, access: 'api_key', provider: 'anthropic', model: 'haiku', secret: key }, prompt: 'p', env, fetchImpl, spawnSync: nadaDeProcesos });
+  assert.strictEqual(a.ok, true);
+  assert.strictEqual(pedidos[0].url, 'https://api.anthropic.com/v1/messages');
+  assert.deepStrictEqual([pedidos[0].body.max_tokens, pedidos[0].body.temperature], [4000, 0.2]);
+  // llave de API con OpenAI: HTTP, tope 4000, sin temperatura
+  await M.llamar({ nightly: { ok: true, access: 'api_key', provider: 'openai', model: 'gpt-5-mini', secret: key }, prompt: 'p', env, fetchImpl, spawnSync: nadaDeProcesos });
+  assert.strictEqual(pedidos[1].body.max_completion_tokens, 4000);
+  assert.ok(!('temperature' in pedidos[1].body));
+  // Ollama, como hoy: Ollama Cloud y local, con la temperatura de siempre
+  await M.llamar({ nightly: { ok: true, access: 'api_key', provider: 'ollama', model: 'gemma4:31b-cloud', secret: key }, prompt: 'p', env, fetchImpl, spawnSync: nadaDeProcesos });
+  assert.deepStrictEqual([pedidos[2].url, pedidos[2].body.model, pedidos[2].body.options.temperature], ['https://ollama.com/api/chat', 'gemma4:31b', 0.2]);
+  await M.llamar({ nightly: { ok: true, access: 'local', provider: 'ollama', model: 'llama3:8b', url: 'http://ollama.interno:11434', secret: null }, prompt: 'p', env: {}, fetchImpl, spawnSync: nadaDeProcesos });
+  assert.strictEqual(pedidos[3].url, 'http://ollama.interno:11434/api/chat');
+  // la forma vieja (sin `access`) es llave de API
+  await M.llamar({ nightly: { ok: true, provider: 'anthropic', model: 'haiku', secret: { env: 'ANTHROPIC_API_KEY', present: true } }, prompt: 'p', env: { ANTHROPIC_API_KEY: LLAVE }, fetchImpl, spawnSync: nadaDeProcesos });
+  assert.strictEqual(pedidos[4].url, 'https://api.anthropic.com/v1/messages', 'la vieja de Anthropic ya no va por la CLI');
+  // la suscripción: la CLI, con el corte de 180 segundos
+  let lanzado = null;
+  const s = await M.llamar({ nightly: suscripcion, prompt: 'p', env, fetchImpl: () => { throw new Error('no va por HTTP'); }, spawnSync: (c, ar, op) => { lanzado = op; return { status: 0, stdout: 'cli' }; }, platform: 'linux' });
+  assert.deepStrictEqual([s.ok, s.texto, lanzado.timeout], [true, 'cli', 180000]);
+
+  for (const codigo of ['sin_tope', 'cortada', 'combinacion_no_soportada', 'cli_fallo']) assert.ok(M.FALLOS.includes(codigo), codigo);
+  assert.ok(!M.FALLOS.includes('proveedor_desconocido'));
 });

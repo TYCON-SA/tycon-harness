@@ -132,6 +132,7 @@ En [pieces/pipeline.md](pieces/pipeline.md):
 - [skills/tycon-pipeline/scripts/lib/models.js — el modelo de cada trabajo del pipeline](pieces/pipeline.md#skillstycon-pipelinescriptslibmodelsjs--el-modelo-de-cada-trabajo-del-pipeline)
 - [scripts/lib/models-env.js — las variables de Claude Code sobre otro proveedor](pieces/pipeline.md#scriptslibmodels-envjs--las-variables-de-claude-code-sobre-otro-proveedor)
 - [scripts/lib/nightly-model.js — el modelo del proceso de la noche](pieces/pipeline.md#scriptslibnightly-modeljs--el-modelo-del-proceso-de-la-noche)
+- [scripts/lib/nightly-call.js — la llamada al modelo de la noche](pieces/pipeline.md#scriptslibnightly-calljs--la-llamada-al-modelo-de-la-noche)
 - [skills/tycon-pipeline/scripts/lib/run-size.js — el tamaño de la ejecución](pieces/pipeline.md#skillstycon-pipelinescriptslibrun-sizejs--el-tamaño-de-la-corrida)
 - [skills/tycon-pipeline/scripts/lib/suite-times.js — tiempos y suites a la vez](pieces/pipeline.md#skillstycon-pipelinescriptslibsuite-timesjs--tiempos-y-suites-a-la-vez)
 - [skills/tycon-pipeline/scripts/lib/story-review-record.js — la revisión de la historia antes de programar](pieces/pipeline.md#skillstycon-pipelinescriptslibstory-review-recordjs--la-revisión-de-la-historia-antes-de-programar)

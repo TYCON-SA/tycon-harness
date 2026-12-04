@@ -384,7 +384,9 @@ test('T61 Propone_ClienteDelProveedor @story-4.11 @ac-16', async () => {
   assert.ok(!llamadas[0].opciones.body.includes(`"${LLAVE}"`), 'la llave va en su cabecera, no en el cuerpo');
   assert.deepStrictEqual(await pedir('ollama', respuesta(200, { message: { content: json } })), { ok: true, texto: json });
   assert.strictEqual(llamadas[1].url, 'https://ollama.com/api/chat');
-  assert.strictEqual(llamadas[1].opciones.headers.authorization, `Bearer ${LLAVE}`);
+  // el nombre de un encabezado no distingue mayúsculas (la llamada única de la noche manda `Authorization`)
+  const encabezado = (h, nombre) => Object.entries(h).find(([k]) => k.toLowerCase() === nombre)?.[1];
+  assert.strictEqual(encabezado(llamadas[1].opciones.headers, 'authorization'), `Bearer ${LLAVE}`);
   assert.ok(llamadas.every((l) => l.opciones.signal), 'con el corte de tiempo');
   const corte = Object.assign(new Error('The operation was aborted due to timeout'), { name: 'TimeoutError' });
   for (const provider of ['anthropic', 'ollama']) {
@@ -563,6 +565,42 @@ test('T66 Resumen_ConPropuestas_DiceCuantasSi', async () => {
   fichaComun(nada, 'RR-ESCAPE:q');
   await correr(nada, { llamar: async () => ({ ok: true, texto: 'no es json' }) });
   assert.strictEqual(P.lineaDelResumen(nada, HOY), 'sin propuesta del modelo: 1 (respuesta-invalida 1)');
+});
+
+test('T17 FindingsPropose_UsesNightlyCall_SameShape @story-4.15 @ac-12', async () => {
+  const pedir = (r, extra = {}) => P.llamarAlProveedor({ provider: 'anthropic', model: 'haiku', secretEnv: 'ANTHROPIC_API_KEY', texto: 'hola', env: { ANTHROPIC_API_KEY: LLAVE }, fetch: async () => r, ...extra });
+  assert.deepStrictEqual(await pedir(respuesta(429, {})), { ok: false, caido: true });
+  assert.deepStrictEqual(await pedir(respuesta(200, 'no es json')), { ok: true, texto: '' });
+  assert.deepStrictEqual(await pedir(respuesta(200, { content: [{ type: 'text', text: 'a me' }], stop_reason: 'max_tokens' })), { ok: true, texto: '' }, 'cortada: sin propuesta, pero no caído');
+  // Ollama con JSON pedido
+  const cuerpos = [];
+  await P.llamarAlProveedor({ provider: 'ollama', access: 'api_key', model: 'gemma4:31b-cloud', secretEnv: 'NIGHTLY_MODEL_KEY', texto: 'hola', env: { NIGHTLY_MODEL_KEY: LLAVE }, fetch: async (url, op) => { cuerpos.push(JSON.parse(op.body)); return respuesta(200, { message: { content: '{}' } }); } });
+  assert.strictEqual(cuerpos[0].format, 'json');
+
+  // en la noche, una respuesta cortada no corta las que siguen
+  const base = tmp();
+  fichaComun(base, 'RR-ESCAPE:atddBypass');
+  fichaComun(base, 'RR-ESCAPE:noMutation');
+  let vueltas = 0;
+  const fetchProveedor = async () => {
+    vueltas += 1;
+    return vueltas === 1 ? respuesta(200, { content: [{ type: 'text', text: 'a me' }], stop_reason: 'max_tokens' }) : respuesta(200, { content: [{ type: 'text', text: JSON.stringify({ accion: 'aceptar', razon: 'es esperable: la causa se repite sin efecto' }) }] });
+  };
+  await correr(base, { llamar: (p) => P.llamarAlProveedor({ ...p, env: ENV, fetch: fetchProveedor }) });
+  assert.strictEqual(vueltas, 2, 'con la primera cortada, a la segunda ficha se le pide igual');
+
+  // la elección llega entera al cliente: forma, dirección y la llave que corresponde
+  for (const [nightly, secretEnv, url] of [
+    [{ access: 'local', provider: 'ollama', model: 'llama3:8b', url: 'http://ollama.interno:11434' }, null, 'http://ollama.interno:11434'],
+    [{ access: 'subscription', provider: 'anthropic', model: 'haiku' }, 'NIGHTLY_MODEL_KEY', null],
+  ]) {
+    const b = tmp();
+    fichaComun(b, 'RR-ESCAPE:atddBypass');
+    const m = modelo();
+    await P.run({ base: b, teamRepos: org(b, nightly), env: { NIGHTLY_MODEL_KEY: LLAVE }, hoy: HOY, fetch: apiDeAvisos().fetch, llamar: m.llamar });
+    assert.strictEqual(m.pedidos.length, 1, JSON.stringify(nightly));
+    assert.deepStrictEqual([m.pedidos[0].access, m.pedidos[0].url, m.pedidos[0].secretEnv], [nightly.access, url, secretEnv]);
+  }
 });
 
 // ── el análisis del vigilante ────────────────────────────────────────────────────────────────

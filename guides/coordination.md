@@ -1082,8 +1082,10 @@ por tema, con hasta dos trabajos nombrados y una línea contada de las tarjetas:
 2 esperan entrar · 6 terminados hoy». Al tocar la fila se abren sus trabajos.
 
 El tema de un trabajo lo elige una vez un modelo, de fondo, y queda guardado: no cambia si el trabajo cambia de hora o de
-sesión. Es el modelo de la noche de la organización (`models.nightly`), o el mismo por el servicio local si la máquina no
-tiene su llave. Se le manda sólo el título de los trabajos nuevos y los temas ya usados. El título de otro proyecto no se
+sesión. Es el modelo de la noche de la organización (`models.nightly`), con la misma llamada que los procesos de la noche.
+Si la elección es Ollama con llave de API (Ollama Cloud) y a la máquina le falta esa llave (`NIGHTLY_MODEL_KEY`, o
+`OLLAMA_API_KEY` con la forma vieja de la fila), va por el servicio local con el mismo modelo, y la tabla dice qué variable
+falta. Con otra elección sin llave, no hay modelo. Se le manda sólo el título de los trabajos nuevos y los temas ya usados. El título de otro proyecto no se
 manda: va a «Otro proyecto». Tampoco el que nombra a una persona de la lista privada, si está en la máquina: va a «Otros». Sin
 modelo, el tema sale de los títulos de los pedidos recientes, y la tabla lo dice. El gasto tiene un tope por día; `node
 scripts/tools/office/topics.js --report` dice cuánto va.

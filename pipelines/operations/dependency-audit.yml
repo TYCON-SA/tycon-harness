@@ -49,7 +49,8 @@ parameters:
     displayName: 'Versiones del SDK de .NET a instalar (sólo se instalan si algún repo es nuget)'
     type: object
     default: ['9.0.x', '10.0.x']
-  # El grupo de variables con la llave del modelo de la noche, compartido con instinct-proposals.yml. Vacío de fábrica:
+  # El grupo de variables con la llave del modelo de la noche (`NIGHTLY_MODEL_KEY`; con la forma vieja de la fila,
+  # `OLLAMA_API_KEY` u `ANTHROPIC_API_KEY`), compartido con instinct-proposals.yml. Vacío de fábrica:
   # un grupo que no existe no deja arrancar el pipeline. La copia de la organización pone su nombre como valor por
   # defecto (README.md, «La llave del modelo de la noche: un grupo compartido»). Sin grupo, la noche corre sin modelo.
   - name: modelVariableGroup
@@ -70,7 +71,8 @@ pool:
 variables:
   - name: RAMA_ANALIZADA
     value: 'main'
-  # La llave del modelo de la noche (OLLAMA_API_KEY, ANTHROPIC_API_KEY, secretas), por el parámetro modelVariableGroup.
+  # La llave del modelo de la noche (NIGHTLY_MODEL_KEY; OLLAMA_API_KEY y ANTHROPIC_API_KEY con la forma vieja; secretas),
+  # por el parámetro modelVariableGroup.
   - ${{ if ne(parameters.modelVariableGroup, '') }}:
       - group: ${{ parameters.modelVariableGroup }}
 
@@ -88,13 +90,14 @@ jobs:
           # Si la llave del modelo llegó del grupo harness-nightly-model, sin mostrarla ni decir su largo. Corre con y sin
           # efectos: la corrida de prueba (efectos=false) no llama al modelo, y así se ve que el grupo la entrega antes de
           # que la use una noche. Vacía, en blanco o el literal `$(NOMBRE)` (la variable no existe) es «no llegó».
-          for K in OLLAMA_API_KEY ANTHROPIC_API_KEY; do
+          for K in NIGHTLY_MODEL_KEY OLLAMA_API_KEY ANTHROPIC_API_KEY; do
             V="${!K:-}"
             case "${V//[[:space:]]/}" in ''|'$('*')') echo "$K: no llegó" ;; *) echo "$K: llegó" ;; esac
           done
           exit 0
         displayName: 'Ver si llegó la llave del modelo de la noche'
         env:
+          NIGHTLY_MODEL_KEY: $(NIGHTLY_MODEL_KEY)
           OLLAMA_API_KEY: $(OLLAMA_API_KEY)
           ANTHROPIC_API_KEY: $(ANTHROPIC_API_KEY)
 
@@ -431,6 +434,27 @@ jobs:
         env:
           CLONE_TOKEN: $(System.AccessToken)
 
+      # La CLI `claude` hace falta sólo con la suscripción de Anthropic (la llamada va por ella, con el token de
+      # `claude setup-token`); con una llave de API o con Ollama, la llamada es HTTP y no hace falta nada.
+      - script: |
+          set -u
+          cd "$(Build.SourcesDirectory)" || exit 0
+          ELECCION=$(node -e 'const r = require("./scripts/lib/nightly-model.js").resolveNightly({ orgConfig: process.argv[1], env: {} }); process.stdout.write(String(r.access || "") + ":" + String(r.provider || ""))' "$(Build.SourcesDirectory)/team-repos.json" 2>/dev/null || true)
+          [ -n "$ELECCION" ] || echo "##vso[task.logissue type=warning]No pude leer la elección del modelo de la noche: la CLI de claude no se instala, y si la elección es la suscripción de Anthropic la noche sale sin modelo"
+          if [ "$ELECCION" = subscription:anthropic ]; then
+            npm install -g @anthropic-ai/claude-code > /dev/null 2>&1 || true
+            # npm 11.19 no corre el paso de instalación del paquete (su política de scripts): queda sin el binario y
+            # `claude` no contesta. Su instalador, corrido a mano en la carpeta del paquete, lo deja andando
+            if ! claude --version > /dev/null 2>&1; then
+              PKG="$(npm root -g 2>/dev/null)/@anthropic-ai/claude-code"
+              [ -f "$PKG/install.cjs" ] && ( cd "$PKG" && node install.cjs > /dev/null 2>&1 ) || true
+            fi
+            claude --version > /dev/null 2>&1 || echo "##vso[task.logissue type=warning]No pude instalar la CLI de claude (claude --version no contesta): lo nuevo espera a otra noche, sin archivo"
+          fi
+          exit 0
+        displayName: 'La CLI del modelo, si es la suscripción de Anthropic'
+        condition: and(succeeded(), eq('${{ parameters.efectos }}', 'true'))
+
       - script: |
           # La propuesta del modelo de la noche (models.nightly de team-repos.json) para las fichas pendientes de las tres
           # fuentes, hasta 30. Propone y nada más: no mueve fichas ni crea pedidos. Va antes del resumen (su línea «sin
@@ -440,6 +464,7 @@ jobs:
           cd "$(Build.SourcesDirectory)"
           # Una llave que no está en la definición NO llega vacía: Azure deja el literal `$(NOMBRE)`. Pasada así, el guion
           # la usaría como llave; se desarma y cuenta como ausente.
+          case "${NIGHTLY_MODEL_KEY:-}" in *'$('*) unset NIGHTLY_MODEL_KEY ;; esac
           case "${ANTHROPIC_API_KEY:-}" in *'$('*) unset ANTHROPIC_API_KEY ;; esac
           case "${OLLAMA_API_KEY:-}" in *'$('*) unset OLLAMA_API_KEY ;; esac
           HOY="${HOY_NOCTURNO:-$(date -u +%Y-%m-%d)}"
@@ -450,6 +475,7 @@ jobs:
         condition: and(succeeded(), eq('${{ parameters.efectos }}', 'true'))
         continueOnError: true
         env:
+          NIGHTLY_MODEL_KEY: $(NIGHTLY_MODEL_KEY)
           ANTHROPIC_API_KEY: $(ANTHROPIC_API_KEY)
           OLLAMA_API_KEY: $(OLLAMA_API_KEY)
 
