@@ -1834,6 +1834,31 @@ function noteReplyProblem(home, now, sid, problem) {
  * en una de fondo, para reconocer su encargo. Sin poder leer las sesiones, deja un renglón sin texto que la coordinadora
  * lee en «No pude leer». Devuelve 'anotado' o por qué no; un error de escritura se lanza, y quien llama lo dice sin frenar.
  */
+// un encargo que declara al dueño ausente o prohíbe los cuadros (T-445): ese texto no vence ni se levanta cuando vuelve
+const AWAY_CLAIM = /\b(?:due[ñn]o|persona)\s+(?:est[áa]\s+)?ausente\b|\bausente\s+(?:el\s+)?due[ñn]o\b|\bsin\s+cuadros?\b|\bno\s+(?:abras|abrás|muestres|mostrés|abran|muestren)\s+(?:ning[úu]n\s+)?cuadros?\b|\bdue[ñn]o\s+no\s+est[áa]\b/i;
+
+/**
+ * El aviso para un encargo que declara la ausencia del dueño, o null. No frena: la regla es que la ausencia se mide en
+ * cada máquina (owner-away.js `status`) y no se escribe en un encargo, que no vence ni se levanta cuando el dueño vuelve.
+ */
+function awayClaimNotice(task) {
+  if (!AWAY_CLAIM.test(String(task || ''))) return null;
+  const oa = path.join(__dirname, '..', 'lib', 'owner-away.js');
+  return `Aviso: el encargo dice que el dueño está ausente o que no se abran cuadros. Eso no vale: no vence ni se levanta cuando vuelve. La sesión decide si muestra un cuadro con node "${oa}" status, que mide la marca y los minutos sin que el dueño escriba ni firme en esta máquina.`;
+}
+
+function noteTypedIfPerson(home, now, sid, text, transcript) {
+  try {
+    const kind = (signatureList.sesiones(home).mapa.get(sid) || {}).kind;
+    if (kind === null || kind === undefined) return;
+    if ((kind === 'bg' || kind === 'background') && !signatureList.esDeLaPersona({ prompt: text, kind, transcript })) return;
+    require(path.join(__dirname, '..', 'lib', 'owner-away.js')).noteTyped({ estado: stateDir(home), ahora: now, sesion: sid });
+  } catch (e) {
+    // sin la hora, el silencio se mide desde el mensaje anterior: se dice y el turno sigue
+    process.stderr.write(`coordination: no pude anotar la hora del mensaje de la persona (${e.code || e.message})\n`);
+  }
+}
+
 function recordOwnerReply(opts = {}) {
   const home = opts.home || require('os').homedir();
   const now = opts.now == null ? Date.now() : Number(opts.now);
@@ -1846,6 +1871,9 @@ function recordOwnerReply(opts = {}) {
   if (SEAL.test(text)) return 'tiene la forma de un sello';
   const t = opts.transcript;
   if (!isTranscriptOf(home, t, sid)) return 'sin conversación';
+  // en cualquier sesión, con o sin coordinadora: la hora del último mensaje de la persona en esta máquina, para medir su
+  // silencio (owner-away.js `status`). Nunca el encargo de una sesión de fondo, y sin dato de la sesión, tampoco
+  noteTypedIfPerson(home, now, sid, text, t);
   // la coordinadora antes que las sesiones: sin ella no hace falta leer nada más
   const coord = oa.coordinadoraConfirmada(home);
   if (!coord) return 'sin coordinadora';
@@ -2736,13 +2764,55 @@ function listNotice(opts = {}) {
   return `${dice}${noLeido} Si este mensaje lo escribió la persona y no un programa, contestale primero lo que escribió; después pasáselas de a una, sin firmar nada vos: node "${__filename}" owner-next, y mostrá el cuadro que da, sin cambiarle una letra.`;
 }
 
+// lo que se le pasa a un shell entre comillas simples, sin que nada adentro se expanda
+const shellQuote = (x) => `'${String(x).replace(/'/g, "'\\''")}'`;
+
+/** El nombre corto de esta máquina, sin el dominio: el que nombra el aviso al dueño. */
+function machineName() {
+  const h = String(require('os').hostname() || '').replace(/\.(local|lan|home)$/i, '').split('.')[0];
+  return h.replace(/[^\p{L}\p{N} ._()-]/gu, '').slice(0, 40) || 'esta máquina';
+}
+
+/**
+ * ¿La sesión `sid` tiene el control remoto encendido? `true`/`false`, o `null` sin saberlo (owner-approvals.js
+ * `controlRemotoDelProceso`): sólo cambia cómo dice la línea al dueño dónde contestar.
+ */
+function remoteControlOf(home, sid) {
+  try {
+    const x = signatureList.sesiones(home).mapa.get(sid);
+    if (!x) return null;
+    const r = require('../lib/owner-approvals.js').controlRemotoDelProceso(home, x.pid, sid);
+    return typeof r === 'boolean' ? r : null;
+  } catch (_) { return null; }
+}
+
+/**
+ * La línea que le llega al dueño ausente cuando un renglón lo espera (T-453, paso 3): en qué coordinadora espera el cuadro
+ * y qué se decide, en una frase. Nunca un comando ni la pregunta del cuadro: la firma no viaja entre máquinas, la contesta
+ * el dueño en esa máquina o por control remoto. `aus`: `{ maquina, remoto }` (`remoto` false: la coordinadora no tiene el
+ * control remoto encendido).
+ */
+function awayNoticeLine(r, aus = {}) {
+  const maquina = aus.maquina || machineName();
+  let que;
+  if (r.tipo === 'permiso') que = `un permiso que pidió ${r.nombre}`;
+  else {
+    const s = r.firma ? require('../lib/signatures.js').SIGNATURES.find((x) => x.id === r.firma) : null;
+    que = s && s.approves ? `${s.approves}, para ${r.nombre}` : `una firma que pidió ${r.nombre}`;
+  }
+  const donde = aus.remoto === false ? 'Contestalo en esa máquina: su coordinadora no tiene el control remoto encendido.' : 'Contestalo en esa máquina o por control remoto.';
+  return `Tenés un cuadro esperando en la coordinadora de ${maquina}: ${que}. ${donde}`;
+}
+
 /**
  * Lo que imprime `owner-next`: lo que hay que hacer con ese renglón, para el agente. `nota` es lo de «Tu firma» de la
- * oficina (`ownerWaitsNote`), que va debajo del texto o en su lugar. `marca` es la marca de ausente vigente
- * (lib/owner-away.js): con ella, una firma o un permiso no arman el cuadro, que dejaría la sesión esperando a quien no
- * está; se le avisa al dueño por los canales de los avisos y se espera a que escriba. El renglón queda igual.
+ * oficina (`ownerWaitsNote`), que va debajo del texto o en su lugar. `ausencia` es lo que midió owner-away.js `status`
+ * (`{ away, reason, maquina, remoto }`; la forma vieja, la marca `{ setAt }`, también vale): con el dueño ausente, una
+ * firma o un permiso no arman el cuadro, que dejaría la sesión esperando a quien no está; se le avisa al dueño con una
+ * línea por los canales de los avisos y se espera a que escriba. El renglón queda igual.
  */
-function ownerNextText(r, sesion, nota = null, marca = null, avisos = 'signatures') {
+function ownerNextText(r, sesion, nota = null, ausencia = null, avisos = 'signatures') {
+  const marca = ausencia && (ausencia.away === true || (ausencia.away === undefined && ausencia.setAt)) ? ausencia : null;
   const lines = [];
   for (const p of r.problemas) lines.push(`Aviso: ${p}.`);
   for (const f of r.faltaRepetir) lines.push(f.destino === sesion ? `${f.id} ya está aprobado y es de esta sesión: repetí el comando, si todavía no lo hiciste.` : `${f.id} ya está aprobado y falta que su sesión repita el comando. Si todavía no se lo mandaste, mandale este mensaje a ${f.nombre}; si ya se lo mandaste, no se lo repitas:`, f.aviso, '');
@@ -2757,10 +2827,12 @@ function ownerNextText(r, sesion, nota = null, marca = null, avisos = 'signature
   }
   if ((r.tipo === 'firma' || r.tipo === 'permiso') && marca) {
     const notify = path.join(__dirname, '..', 'lib', 'notify.js');
-    lines.push(`Renglón ${r.id}. El dueño está ausente (marca de ausente desde ${marca.setAt}): no muestres el cuadro de opciones, que dejaría esta sesión esperando a alguien que no está.`);
-    // qué le llega al dueño ausente lo elige la organización (coordination.away_notify); de fábrica, un aviso por firma
+    const motivo = marca.reason || `marca de ausente desde ${marca.setAt}`;
+    lines.push(`Renglón ${r.id}. El dueño está ausente (${motivo}): no muestres el cuadro de opciones, que dejaría esta sesión esperando a alguien que no está.`);
+    // qué le llega al dueño ausente lo elige la organización (coordination.away_notify); de fábrica, un aviso por firma.
+    // La línea no lleva el comando ni la pregunta: la firma se da acá, en el cuadro, cuando el dueño vuelve o por control remoto
     if (avisos === 'broken-only' || avisos === 'never') lines.push(`No le avises: el perfil dice coordination.away_notify: ${avisos}, y una firma que espera no es algo roto. La encuentra en su lista cuando vuelva.`);
-    else lines.push(`Avisale por los canales de los avisos del equipo, en una línea, que tiene ${r.tipo === 'firma' ? 'una firma' : 'un permiso'} esperando: «${r.pregunta}». El comando: node "${notify}" --side session -- "<el aviso>".`);
+    else lines.push(`Avisale por los canales de los avisos del equipo que tiene ${r.tipo === 'firma' ? 'una firma' : 'un permiso'} esperando, con esta línea, sin cambiarle una letra y sin agregarle un comando ni la pregunta: node "${notify}" --side session -- ${shellQuote(awayNoticeLine(r, marca))}`);
     lines.push(`Después esperá a que escriba, y seguí con lo demás mientras tanto. El renglón queda en la lista, sin cambios: cuando vuelva, owner-next le arma el cuadro. Lo que sigue en la lista: owner-next --after ${r.id}.`);
     return [...lines, ...saltados].join('\n');
   }
@@ -3431,7 +3503,11 @@ function openNow(opts) {
   if (s.atCap) return no(`Ya hay ${s.working.length} trabajando y el tope es ${s.cap.value} (${ORIGIN[s.cap.origin] || s.cap.origin}): no la abrí, espera su turno.`);
   const rev = reviewVerdict(s, { home, donde: 'open' });
   if (rev.niega) return no(rev.niega);
-  const conNota = (r) => (rev.nota ? { ...r, message: `${r.message} ${rev.nota}` } : r);
+  const reclamo = awayClaimNotice(task);
+  const conNota = (r) => {
+    const extra = [rev.nota, reclamo].filter(Boolean).join(' ');
+    return extra ? { ...r, message: `${r.message} ${extra}` } : r;
+  };
   if (cwd && opts.repo) return no('Va o la carpeta o el repo, no los dos: no la abrí.');
   if (opts.slot && !opts.repo) return no('--slot va con --repo (toma un puesto de ese repo): no la abrí.');
   // La sesión nueva arranca en el modo de la que la abre: en otro modo se traba en permisos que nadie ve y no recibe
@@ -4283,13 +4359,15 @@ function main(argv) {
       try { planes = ownerNextPlans({ home, sesion }); } catch (e) { planes = [`No pude mirar los planes que esperan su aprobación (${e.code || e.message}).`]; }
       const sinRenglon = OWNER_NOTE_TYPES.has(r.tipo);
       if (planes.length && sinRenglon) nota = { reemplaza: nota ? nota.reemplaza : (r.tipo === 'nada' && r.texto === NOTHING_FOR_OWNER), lineas: [...(nota ? nota.lineas : []), ...planes] };
-      // la marca de ausente, con la misma lectura que el resto: sin poder leerla, el dueño cuenta como presente y se dice
+      // la ausencia medida en esta máquina (la marca o el silencio), nunca la que diga un encargo: sin poder leerla, el
+      // dueño cuenta como presente y se dice
       let marca = null;
       try {
-        const g = require(path.join(__dirname, '..', 'lib', 'owner-away.js')).get({ estado: stateDir(home) });
-        marca = g.mark;
-        if (g.problem) r.problemas = [...(r.problemas || []), `la marca de ausente (${g.problem}): cuento al dueño como presente`];
-      } catch (e) { r.problemas = [...(r.problemas || []), `la marca de ausente (${e.code || e.message}): cuento al dueño como presente`]; }
+        const OA = require(path.join(__dirname, '..', 'lib', 'owner-away.js'));
+        const st = OA.status({ estado: stateDir(home), minutes: OA.minutosDeLaPolitica() });
+        if (st.problem) r.problemas = [...(r.problemas || []), `la ausencia del dueño (${st.problem}): cuento al dueño como presente`];
+        if (st.away) marca = { ...st, ...(st.mark ? { setAt: st.mark.setAt } : {}), maquina: machineName(), remoto: remoteControlOf(home, sesion) };
+      } catch (e) { r.problemas = [...(r.problemas || []), `la ausencia del dueño (${e.code || e.message}): cuento al dueño como presente`]; }
       // qué le llega al dueño ausente (coordination.away_notify); sin poder leerlo, lo de fábrica
       let avisos = 'signatures';
       try { avisos = recipe({ home, env: process.env }).away_notify.value || 'signatures'; } catch { /* lo de fábrica */ }
@@ -4366,6 +4444,6 @@ if (require.main === module) {
   else process.exitCode = code;
 }
 
-module.exports = { confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
+module.exports = { confirmedCoordinator, keeperLines, watchTasks, LAUNCH_TIMEOUT_MS, relaunch, STATUS_READS, flags, idleCheck, keepIdle, messagedThisTurn, IDLE_GATE_MIN, plansWaiting, planWaitLines, ownerNextPlans, planAwayLines, reviewAskLines, questionRelays, questionRelay, questionRelayLines, questionRelaysFile, planRequestLines, siblingCopy, heavyPassesInFlight, passFinished, launchedFile, readLaunched, noteLaunched, pruneLaunched, launchedBy, launchedMatches, status, statusText, readPending, capNotice, fillCheck, keepFree, recordOwnerReply, guideNotice, listNotice, ownerNextText, ownerWaitsNote, awayNoticeLine, awayClaimNotice, machineName, readOwnerWaits, readAnnounced, OWNER_WAIT_SLOW_MS, liveCoordinator, adversarialTurn, coordinate, signature, signatureBody, signatureDone, open, close, capCheck, noteOpened, callerPermissionMode, coordinationDir, stop, ownerWait, ownerWaitOnce, ownerWaitAlive, ownerWaitWokeAt, permissionTurn, relayNoteOf, prWait, codeChangedSince, prWaitRelaunch, claudeLauncher, resolveLauncher, launchArgv, ORIGIN, reviewVerdict, fullSessionName, ownerReplyLines,
   // la oficina cuenta las historias en curso con las mismas ejecuciones y las mismas sesiones vivas que la coordinadora
   stoppedRuns, markersBySid, codexThreads, CODEX_IDLE_MS };

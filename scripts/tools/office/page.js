@@ -243,13 +243,13 @@ function renderBoard(){const body=document.getElementById(renderBoard.destino||"
     list.filter(i=>!plegadas.includes(i)).forEach(i=>tarjeta(i,col));
     if(plegadas.length){const linea=el("button","plegadas","Historias de tus proyectos · "+plegadas.length),caja=el("div","plegadas-lista");linea.type="button";plegadas.forEach(i=>tarjeta(i,caja));
       const pintar=()=>{const abierta=historiasAbiertas.has(c.id);caja.hidden=!abierta;linea.setAttribute("aria-expanded",String(abierta))};
-      linea.onclick=()=>{if(historiasAbiertas.has(c.id))historiasAbiertas.delete(c.id);else historiasAbiertas.add(c.id);pintar()};pintar();col.appendChild(linea);col.appendChild(caja)}
+      linea.onclick=()=>{if(historiasAbiertas.has(c.id))historiasAbiertas.delete(c.id);else historiasAbiertas.add(c.id);pintar()};pintar();col.appendChild(linea);col.appendChild(caja);}
     // «Terminados hoy» es sólo lo de hoy: lo de otros días, la tabla «Hechos», se abre debajo con «N anteriores»
     const viejas=c.id==="hechos"&&DATA.tablas&&DATA.tablas.hechos?DATA.tablas.hechos.filas||[]:[];
     if(viejas.length){const mas=el("button","none anteriores",viejas.length+(viejas.length===1?" anterior":" anteriores"));mas.type="button";mas.setAttribute("aria-expanded","false");const lista=el("div","anteriores-lista");lista.hidden=true;
       viejas.forEach(f=>{const it=el("div","item");it.appendChild(el("b","una-linea",f.grupo||""));const m=[f.que,f.col].filter(Boolean).join(" · ");if(m)it.appendChild(el("span","m",m));lista.appendChild(it)});
-      mas.onclick=()=>{lista.hidden=!lista.hidden;mas.setAttribute("aria-expanded",String(!lista.hidden))};col.appendChild(mas);col.appendChild(lista)}
-    cols.appendChild(col)});
+      mas.onclick=()=>{lista.hidden=!lista.hidden;mas.setAttribute("aria-expanded",String(!lista.hidden))};col.appendChild(mas);col.appendChild(lista);}
+    cols.appendChild(col);});
   body.appendChild(cols);
 }
 // el flujo: desde

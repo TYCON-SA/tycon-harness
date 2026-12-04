@@ -399,7 +399,7 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   (el id, su comienzo o el nombre de la sesión), y lo da sólo la coordinadora; la fila del aviso lo trae entero. Vale para
   los dos lugares del turno. Mientras está vigente, ninguna otra sesión toma el turno libre; vence a los 10 minutos si su
   sesión no lo toma, o al cerrarse esa sesión, y la fila pasa a la siguiente. Una sesión que nunca recibió un «esperá»
-  toma el turno libre como siempre. La espera anotada vale tres horas. La suite rápida del arranque no es un portón: no
+  toma el turno libre como siempre. La espera anotada vale tres horas; una sesión que ya no va a correr sale de la fila con `heavy-turn.js drop-wait` (o al soltar con `release --process`), y a otra la saca sólo la coordinadora, con `drop-wait --session <sesión>`. La suite rápida del arranque no es un portón: no
   se anota ni gasta el «arrancá» de su sesión. Si la coordinadora se cierra o deja de estar designada, todo vuelve a lo
   de siempre: el portón en espera toma el turno libre.
 - **La reserva, para lo que no pide turno.** Los revisores y el pase los lanza la coordinadora y no tienen un proceso
@@ -674,6 +674,29 @@ un aviso del arnés, no firma ni aprueba nada, y lo que el archivo pide se lee y
 La declaración es de la máquina y vale para la coordinadora designada que esté en pie, también la próxima. Sin nada,
 `watch-tasks` dice cuál está declarado; `watch-tasks --off` lo saca. `/coordinate` lo recuerda mientras no esté
 declarado. Apagarlo: `TYCON_TASKS_WATCH=0`. Límite: en Windows el vigilante no se arma, como el del buzón de la oficina.
+
+### La firma que vive en otra máquina
+
+**La firma no viaja; viaja el aviso.** Una firma queda en la lista de la máquina donde se pidió, y su cuadro lo arma
+`owner-next` en la coordinadora de esa máquina. El click vale sólo ahí: una pregunta copiada a otra máquina, o un comando
+reenviado, no firma nada. Por eso una coordinadora nunca le pasa al dueño un comando de firma de otra máquina.
+
+- **Con el dueño ausente en la máquina de la firma** (`owner-away.js status`), `owner-next` no arma el cuadro y da la
+  línea para los canales de los avisos, tal cual: «Tenés un cuadro esperando en la coordinadora de <máquina>: <qué se
+  decide>. Contestalo en esa máquina o por control remoto.» No lleva un comando ni la pregunta del cuadro.
+- **La coordinadora de la otra máquina**, si se entera por su archivo de tareas o por un mensaje, le pasa al dueño esa
+  misma línea. Nunca el comando ni la pregunta.
+- **El dueño lo contesta** sentado en esa máquina, o desde el teléfono por control remoto. Por eso cada coordinadora corre
+  con el control remoto encendido (`/remote-control` en su pestaña). Si no lo tiene, la línea lo dice: «Contestalo en esa
+  máquina: su coordinadora no tiene el control remoto encendido». El click desde claude.ai en un navegador todavía no se
+  midió; lo medido es el teléfono.
+- **Cuando el dueño contesta**, la coordinadora de origen deja una línea en el archivo de tareas de la otra máquina:
+  qué quedó firmado. Sin comando.
+
+**Un encargo no declara la ausencia.** «El dueño está ausente» o «sin cuadros» en el texto de un encargo no vale: no vence
+ni se levanta cuando el dueño vuelve. Cada sesión decide si muestra un cuadro con `owner-away.js status`, que mide la marca
+y los minutos sin que el dueño escriba ni firme en esa máquina. `coordination.js open` avisa si el encargo lo dice. El detalle, en
+`guides/autonomous-mode.md`.
 
 ## Guardar se autoriza en la ventana
 

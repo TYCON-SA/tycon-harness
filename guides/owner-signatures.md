@@ -213,6 +213,13 @@ firmar, y en la columna tu situación:
   siguen en tu terminal porque no tienen vuelta atrás. Apagar el freno de seguridad o el control de producción ya no se
   firma: sus dos variables están retiradas y ya no apagan nada, y la salida de los dos es la emergencia. Lo demás, la
   terminal es opcional: la columna «Firmarla en la terminal» dice cómo, si la preferís.
+- **Los frenos no le dan la terminal a la sesión.** Lo que lee el agente al negarse una firma dice el cuadro, no el
+  comando de tu terminal: un agente que no podía mostrar el cuadro te pasaba ese comando. Si la sesión es de fondo y el
+  pedido no entró a tu lista de firmas, el cuadro se muestra en su pestaña: lo contestás ahí o por control remoto, y la
+  coordinadora se entera de qué se decide. La terminal sigue en el mensaje sólo donde el click no se puede comprobar: la
+  emergencia, Codex, la consola PowerShell de Windows, una sesión sin pantalla (`-p`) o sin la herramienta en el árbol
+  de procesos. Si igual una coordinadora te pasa un comando de firma por terminal, o una sesión se lo manda a ella, el
+  aviso de su turno siguiente lo dice (`scripts/lib/terminal-offer.js`).
 - **Una aprobación dada en la pestaña de la coordinadora** vale para otra sesión sólo si la coordinadora está confirmada y
   el proceso de su herramienta que la anotó sigue vivo.
 - **El registro de las aprobaciones** (`owner-approvals/` en la carpeta de estado, con lo gastado en `usadas/`) no se
@@ -629,9 +636,9 @@ Una línea que no es JSON no corresponde. Las líneas que ya estaban en la base 
 - en `aviso`, el portón lista cada constancia que no corresponde y deja pasar;
 - en `freno`, lo que no corresponde frena el pedido. Un valor desconocido cuenta como `freno`.
 
-Arranca en `aviso`, mientras haya máquinas que firman sin escribir el cuadro. Pasa a `freno` cuando el dueño lo decide:
-es un commit que cambia el valor de `MODO`, con su constancia de cambio de control. Ninguna variable, opción ni archivo
-lo cambia, y cada cambio de la biblioteca pide la firma del dueño.
+Está en `freno`: las máquinas que firman ya escriben el cuadro. Volver a `aviso` lo decide el dueño: es un commit que
+cambia el valor de `MODO`, con su constancia de cambio de control. Ninguna variable, opción ni archivo lo cambia, y cada
+cambio de la biblioteca pide la firma del dueño.
 
 **Las constancias por delegación.** La refirma tras traer main (`refresh-after-main`) y la delegación clásica
 (`via: delegacion`) no son una aprobación del dueño. Van sin cuadro, y el comando lo dice al escribirlas. Con la regla en
@@ -658,7 +665,7 @@ ventana.
 - **La ventana de permiso**: el registro dice que hubo un pedido; que la ventana dijo «Sí» se deduce de que el comando
   corrió.
 - **Las constancias por delegación y las aprobaciones pendientes.**
-- **Lo que ya estaba en la base**, y todo mientras el modo es `aviso`.
+- **Lo que ya estaba en la base**.
 - **El permiso de administrador de la plataforma**: entra un pedido sin pasar por la CI. Lo registra la plataforma.
 
 ## Lo delegado no está protegido

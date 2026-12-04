@@ -1219,3 +1219,44 @@ test('Turno_TakeSinProcess_FallaYLoDice (fila 131)', () => {
   assert.strictEqual(Number(HT.holder({ home: m.home }).pid), process.pid, 'el turno sigue de quien lo tomó');
   HT.release({ home: m.home, pid: process.pid });
 });
+
+// T-447: una sesión que recibió un 77 y abandonó (no va a correr) quedaba en la fila hasta vencer a las tres horas:
+// `release --process` no tocaba su espera, y `dropWait` no estaba en la línea de comandos.
+// 🔴 mutación: `release` sin borrar la espera de su sesión, o `drop-wait` sin existir, la dejan en la fila.
+test('Turno_ReleaseYDropWait_SacanLaEsperaDeLaFila (T-447)', (t) => {
+  const m = toy();
+  installed(m);
+  addSession(m, 's-ana', 'Ana');
+  addSession(m, 's-bea', 'Bea');
+  const other = otherProcess(t);
+  assert.strictEqual(HT.take({ home: m.home, arnes: m.arnes, env: { CLAUDE_CODE_SESSION_ID: 's-uma' }, pid: other, what: 'portables' }).taken, true);
+  assert.strictEqual(asSid(m, 's-ana').ok, false);
+  assert.strictEqual(asSid(m, 's-bea').ok, false);
+  assert.ok(fs.existsSync(waitFile(m, 's-ana')) && fs.existsSync(waitFile(m, 's-bea')), 'las dos quedaron en la fila');
+  const cli = (sid, ...a) => spawnSync(process.execPath, [path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'), ...a],
+    { env: { ...machineEnv(m), CLAUDE_CODE_SESSION_ID: sid }, encoding: 'utf8' });
+  // `release --process` de Ana saca su espera; la de Bea no se toca, y el turno de otro tampoco
+  const suelta = cli('s-ana', 'release', '--process', String(process.pid));
+  assert.strictEqual(suelta.status, 0, suelta.stderr);
+  assert.ok(!fs.existsSync(waitFile(m, 's-ana')), 'release saca la espera de su sesión');
+  assert.ok(fs.existsSync(waitFile(m, 's-bea')), 'la de otra sesión queda');
+  assert.strictEqual(Number(HT.holder({ home: m.home }).pid), other, 'el turno de otro proceso sigue tomado');
+  // `drop-wait` saca la propia
+  const propia = cli('s-bea', 'drop-wait');
+  assert.strictEqual(propia.status, 0, propia.stderr);
+  assert.match(propia.stdout, /espera de Bea borrada/);
+  assert.ok(!fs.existsSync(waitFile(m, 's-bea')));
+  assert.match(cli('s-bea', 'drop-wait').stdout, /Bea no estaba en la fila/);
+  // la de otra sesión, sólo la coordinadora
+  assert.strictEqual(asSid(m, 's-ana').ok, false);
+  const ajena = cli('s-bea', 'drop-wait', '--session', 's-ana');
+  assert.strictEqual(ajena.status, 2);
+  assert.match(ajena.stderr, /sólo la coordinadora saca de la fila a otra sesión/);
+  assert.ok(fs.existsSync(waitFile(m, 's-ana')));
+  const coord = cli(COORD, 'drop-wait', '--session', 'Ana');
+  assert.strictEqual(coord.status, 0, coord.stderr);
+  assert.ok(!fs.existsSync(waitFile(m, 's-ana')), 'la coordinadora la saca, también por nombre');
+  // sin sesión ni --session no hay a quién sacar
+  assert.strictEqual(cli('', 'drop-wait').status, 2);
+  HT.release({ home: m.home, pid: other });
+});

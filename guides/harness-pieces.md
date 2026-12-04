@@ -36,6 +36,7 @@ pipelines/                  los seis azure-pipelines-*.yml
   pipelines/templates/      sus pedazos compartidos
 packs/                      su README y go/ (el paquete de Go, apagado); los de un equipo (revisores, skills, guías, plantillas) llegan con su perfil
 examples/packs/             paquetes de ejemplo para copiar: no se instalan ni se activan
+docs/charla/                la charla y el mapa del arnés, para contarlo a otros (páginas HTML que se abren sin servidor)
 inbox/                      lo que espera que alguien decida
   inbox/instincts/          los instintos minados
   inbox/dependencies/ · inbox/watcher/   las fichas de los dos nocturnos

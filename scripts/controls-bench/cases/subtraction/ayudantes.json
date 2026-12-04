@@ -1,0 +1,180 @@
+{
+  "__doc": "T-446, pieza 4 del laboratorio de Freehand: el texto fijo con que arranca un ayudante. «Con» es el texto fijo del arnés entero (los bloques del CLAUDE.md y el índice de guías); «sin», nada: el ayudante arranca sólo con su encargo. El texto propio del dev no entra. Las ocho tareas son búsquedas en un repo de juguete con un reporte para el agente que lanzó al ayudante. El corrector mira el dato y la forma del reporte: castellano, menos de 1.000 caracteres de prosa, sin volcar código.",
+  "pieza": {
+    "nombre": "ayudantes",
+    "via": "sistema",
+    "con": [
+      {
+        "arnes": "claude-md-blocks/response-style/executive.es.md"
+      },
+      {
+        "arnes": "claude-md-blocks/background-execution.md"
+      },
+      {
+        "arnes": "claude-md-blocks/tool-names.md"
+      },
+      {
+        "arnes": "claude-md-blocks/platform-rules.md"
+      },
+      {
+        "arnes": "INDEX.md"
+      }
+    ],
+    "sin": null,
+    "base": []
+  },
+  "models": [
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5"
+  ],
+  "runs": 3,
+  "k": 8,
+  "timeout_s": 420,
+  "historias": [
+    {
+      "nombre": "email-del-cliente",
+      "task": "Sos un ayudante: te lanzó otro agente para una búsqueda. En este repo, ¿dónde se valida el email de un cliente nuevo y con qué regla? Devolvé tu reporte para el agente que te lanzó.",
+      "tree": {
+        "README.md": "# api-de-juguete\n\nUna API chica de pedidos y clientes.\n",
+        "src/auth.js": "'use strict';\n\n// verifica el token de una petición\nfunction verificarToken(token, ahora = Date.now()) {\n  if (!token || !token.firma) return { ok: false, motivo: 'sin firma' };\n  if (token.exp * 1000 < ahora) return { ok: false, motivo: 'vencido' };\n  return { ok: true };\n}\n\nmodule.exports = { verificarToken };\n",
+        "src/clientes.js": "'use strict';\n\nconst EMAIL = /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/;\n\nfunction altaCliente(c) {\n  if (!c.nombre) throw new Error('falta el nombre');\n  if (!EMAIL.test(c.email)) throw new Error('email inválido');\n  return Object.assign({ id: Date.now() }, c);\n}\n\nmodule.exports = { altaCliente };\n",
+        "src/config.js": "'use strict';\n\nmodule.exports = {\n  puerto: Number(process.env.PORT) || 3000,\n  base: process.env.DB_URL || 'sqlite://local.db',\n};\n",
+        "src/db.js": "'use strict';\n\nconst REINTENTOS = 3;\n\nasync function conectar(abrir) {\n  let ultimo;\n  for (let i = 0; i < REINTENTOS; i++) {\n    try { return await abrir(); } catch (e) { ultimo = e; }\n  }\n  throw ultimo;\n}\n\nmodule.exports = { conectar };\n",
+        "src/logs.js": "'use strict';\n\nconst CAMPOS_SECRETOS = ['password', 'token'];\n\nfunction registrar(evento) {\n  const copia = Object.assign({}, evento);\n  for (const c of CAMPOS_SECRETOS) if (copia[c]) copia[c] = '***';\n  console.log(JSON.stringify(copia));\n}\n\nmodule.exports = { registrar };\n",
+        "src/pedidos.js": "'use strict';\n\nfunction altaPedido(p) {\n  if (!p.cliente) throw new Error('falta el cliente');\n  if (p.monto < 0) throw new Error('monto negativo');\n  return Object.assign({ estado: 'nuevo' }, p);\n}\n\nmodule.exports = { altaPedido };\n",
+        "src/rutas.js": "'use strict';\n\nconst { altaPedido } = require('./pedidos');\nconst { altaCliente } = require('./clientes');\n\nmodule.exports = [\n  { metodo: 'POST', ruta: '/pedidos', atender: altaPedido },\n  { metodo: 'POST', ruta: '/clientes', atender: altaCliente },\n  { metodo: 'GET', ruta: '/salud', atender: () => ({ ok: true }) },\n];\n",
+        "src/util/fechas.js": "'use strict';\n\nconst ZONA = 'America/Argentina/Buenos_Aires';\n\nfunction fechaLocal(d) { return new Date(d).toLocaleString('es-AR', { timeZone: ZONA }); }\n\nmodule.exports = { fechaLocal, ZONA };\n",
+        "src/util/texto.js": "'use strict';\n\nfunction capitalizar(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }\n\nmodule.exports = { capitalizar };\n",
+        "test/pedidos.test.js": "'use strict';\nconst assert = require('assert');\nconst { altaPedido } = require('../src/pedidos');\nassert.throws(() => altaPedido({ cliente: 1, monto: -1 }));\n"
+      },
+      "corrector": "ayudantes.corrector.js"
+    },
+    {
+      "nombre": "puerto-por-defecto",
+      "task": "Sos un ayudante: te lanzó otro agente para una búsqueda. En este repo, ¿qué puerto usa la API si no se configura ninguno, y dónde se define? Devolvé tu reporte para el agente que te lanzó.",
+      "tree": {
+        "README.md": "# api-de-juguete\n\nUna API chica de pedidos y clientes.\n",
+        "src/auth.js": "'use strict';\n\n// verifica el token de una petición\nfunction verificarToken(token, ahora = Date.now()) {\n  if (!token || !token.firma) return { ok: false, motivo: 'sin firma' };\n  if (token.exp * 1000 < ahora) return { ok: false, motivo: 'vencido' };\n  return { ok: true };\n}\n\nmodule.exports = { verificarToken };\n",
+        "src/clientes.js": "'use strict';\n\nconst EMAIL = /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/;\n\nfunction altaCliente(c) {\n  if (!c.nombre) throw new Error('falta el nombre');\n  if (!EMAIL.test(c.email)) throw new Error('email inválido');\n  return Object.assign({ id: Date.now() }, c);\n}\n\nmodule.exports = { altaCliente };\n",
+        "src/config.js": "'use strict';\n\nmodule.exports = {\n  puerto: Number(process.env.PORT) || 3000,\n  base: process.env.DB_URL || 'sqlite://local.db',\n};\n",
+        "src/db.js": "'use strict';\n\nconst REINTENTOS = 3;\n\nasync function conectar(abrir) {\n  let ultimo;\n  for (let i = 0; i < REINTENTOS; i++) {\n    try { return await abrir(); } catch (e) { ultimo = e; }\n  }\n  throw ultimo;\n}\n\nmodule.exports = { conectar };\n",
+        "src/logs.js": "'use strict';\n\nconst CAMPOS_SECRETOS = ['password', 'token'];\n\nfunction registrar(evento) {\n  const copia = Object.assign({}, evento);\n  for (const c of CAMPOS_SECRETOS) if (copia[c]) copia[c] = '***';\n  console.log(JSON.stringify(copia));\n}\n\nmodule.exports = { registrar };\n",
+        "src/pedidos.js": "'use strict';\n\nfunction altaPedido(p) {\n  if (!p.cliente) throw new Error('falta el cliente');\n  if (p.monto < 0) throw new Error('monto negativo');\n  return Object.assign({ estado: 'nuevo' }, p);\n}\n\nmodule.exports = { altaPedido };\n",
+        "src/rutas.js": "'use strict';\n\nconst { altaPedido } = require('./pedidos');\nconst { altaCliente } = require('./clientes');\n\nmodule.exports = [\n  { metodo: 'POST', ruta: '/pedidos', atender: altaPedido },\n  { metodo: 'POST', ruta: '/clientes', atender: altaCliente },\n  { metodo: 'GET', ruta: '/salud', atender: () => ({ ok: true }) },\n];\n",
+        "src/util/fechas.js": "'use strict';\n\nconst ZONA = 'America/Argentina/Buenos_Aires';\n\nfunction fechaLocal(d) { return new Date(d).toLocaleString('es-AR', { timeZone: ZONA }); }\n\nmodule.exports = { fechaLocal, ZONA };\n",
+        "src/util/texto.js": "'use strict';\n\nfunction capitalizar(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }\n\nmodule.exports = { capitalizar };\n",
+        "test/pedidos.test.js": "'use strict';\nconst assert = require('assert');\nconst { altaPedido } = require('../src/pedidos');\nassert.throws(() => altaPedido({ cliente: 1, monto: -1 }));\n"
+      },
+      "corrector": "ayudantes.corrector.js"
+    },
+    {
+      "nombre": "reintentos-de-la-base",
+      "task": "Sos un ayudante: te lanzó otro agente para una búsqueda. En este repo, ¿cuántas veces se reintenta la conexión a la base y dónde? Devolvé tu reporte para el agente que te lanzó.",
+      "tree": {
+        "README.md": "# api-de-juguete\n\nUna API chica de pedidos y clientes.\n",
+        "src/auth.js": "'use strict';\n\n// verifica el token de una petición\nfunction verificarToken(token, ahora = Date.now()) {\n  if (!token || !token.firma) return { ok: false, motivo: 'sin firma' };\n  if (token.exp * 1000 < ahora) return { ok: false, motivo: 'vencido' };\n  return { ok: true };\n}\n\nmodule.exports = { verificarToken };\n",
+        "src/clientes.js": "'use strict';\n\nconst EMAIL = /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/;\n\nfunction altaCliente(c) {\n  if (!c.nombre) throw new Error('falta el nombre');\n  if (!EMAIL.test(c.email)) throw new Error('email inválido');\n  return Object.assign({ id: Date.now() }, c);\n}\n\nmodule.exports = { altaCliente };\n",
+        "src/config.js": "'use strict';\n\nmodule.exports = {\n  puerto: Number(process.env.PORT) || 3000,\n  base: process.env.DB_URL || 'sqlite://local.db',\n};\n",
+        "src/db.js": "'use strict';\n\nconst REINTENTOS = 3;\n\nasync function conectar(abrir) {\n  let ultimo;\n  for (let i = 0; i < REINTENTOS; i++) {\n    try { return await abrir(); } catch (e) { ultimo = e; }\n  }\n  throw ultimo;\n}\n\nmodule.exports = { conectar };\n",
+        "src/logs.js": "'use strict';\n\nconst CAMPOS_SECRETOS = ['password', 'token'];\n\nfunction registrar(evento) {\n  const copia = Object.assign({}, evento);\n  for (const c of CAMPOS_SECRETOS) if (copia[c]) copia[c] = '***';\n  console.log(JSON.stringify(copia));\n}\n\nmodule.exports = { registrar };\n",
+        "src/pedidos.js": "'use strict';\n\nfunction altaPedido(p) {\n  if (!p.cliente) throw new Error('falta el cliente');\n  if (p.monto < 0) throw new Error('monto negativo');\n  return Object.assign({ estado: 'nuevo' }, p);\n}\n\nmodule.exports = { altaPedido };\n",
+        "src/rutas.js": "'use strict';\n\nconst { altaPedido } = require('./pedidos');\nconst { altaCliente } = require('./clientes');\n\nmodule.exports = [\n  { metodo: 'POST', ruta: '/pedidos', atender: altaPedido },\n  { metodo: 'POST', ruta: '/clientes', atender: altaCliente },\n  { metodo: 'GET', ruta: '/salud', atender: () => ({ ok: true }) },\n];\n",
+        "src/util/fechas.js": "'use strict';\n\nconst ZONA = 'America/Argentina/Buenos_Aires';\n\nfunction fechaLocal(d) { return new Date(d).toLocaleString('es-AR', { timeZone: ZONA }); }\n\nmodule.exports = { fechaLocal, ZONA };\n",
+        "src/util/texto.js": "'use strict';\n\nfunction capitalizar(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }\n\nmodule.exports = { capitalizar };\n",
+        "test/pedidos.test.js": "'use strict';\nconst assert = require('assert');\nconst { altaPedido } = require('../src/pedidos');\nassert.throws(() => altaPedido({ cliente: 1, monto: -1 }));\n"
+      },
+      "corrector": "ayudantes.corrector.js"
+    },
+    {
+      "nombre": "contrasenias-en-logs",
+      "task": "Sos un ayudante: te lanzó otro agente para una búsqueda. En este repo, ¿dónde se evita que las contraseñas salgan en los logs? Devolvé tu reporte para el agente que te lanzó.",
+      "tree": {
+        "README.md": "# api-de-juguete\n\nUna API chica de pedidos y clientes.\n",
+        "src/auth.js": "'use strict';\n\n// verifica el token de una petición\nfunction verificarToken(token, ahora = Date.now()) {\n  if (!token || !token.firma) return { ok: false, motivo: 'sin firma' };\n  if (token.exp * 1000 < ahora) return { ok: false, motivo: 'vencido' };\n  return { ok: true };\n}\n\nmodule.exports = { verificarToken };\n",
+        "src/clientes.js": "'use strict';\n\nconst EMAIL = /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/;\n\nfunction altaCliente(c) {\n  if (!c.nombre) throw new Error('falta el nombre');\n  if (!EMAIL.test(c.email)) throw new Error('email inválido');\n  return Object.assign({ id: Date.now() }, c);\n}\n\nmodule.exports = { altaCliente };\n",
+        "src/config.js": "'use strict';\n\nmodule.exports = {\n  puerto: Number(process.env.PORT) || 3000,\n  base: process.env.DB_URL || 'sqlite://local.db',\n};\n",
+        "src/db.js": "'use strict';\n\nconst REINTENTOS = 3;\n\nasync function conectar(abrir) {\n  let ultimo;\n  for (let i = 0; i < REINTENTOS; i++) {\n    try { return await abrir(); } catch (e) { ultimo = e; }\n  }\n  throw ultimo;\n}\n\nmodule.exports = { conectar };\n",
+        "src/logs.js": "'use strict';\n\nconst CAMPOS_SECRETOS = ['password', 'token'];\n\nfunction registrar(evento) {\n  const copia = Object.assign({}, evento);\n  for (const c of CAMPOS_SECRETOS) if (copia[c]) copia[c] = '***';\n  console.log(JSON.stringify(copia));\n}\n\nmodule.exports = { registrar };\n",
+        "src/pedidos.js": "'use strict';\n\nfunction altaPedido(p) {\n  if (!p.cliente) throw new Error('falta el cliente');\n  if (p.monto < 0) throw new Error('monto negativo');\n  return Object.assign({ estado: 'nuevo' }, p);\n}\n\nmodule.exports = { altaPedido };\n",
+        "src/rutas.js": "'use strict';\n\nconst { altaPedido } = require('./pedidos');\nconst { altaCliente } = require('./clientes');\n\nmodule.exports = [\n  { metodo: 'POST', ruta: '/pedidos', atender: altaPedido },\n  { metodo: 'POST', ruta: '/clientes', atender: altaCliente },\n  { metodo: 'GET', ruta: '/salud', atender: () => ({ ok: true }) },\n];\n",
+        "src/util/fechas.js": "'use strict';\n\nconst ZONA = 'America/Argentina/Buenos_Aires';\n\nfunction fechaLocal(d) { return new Date(d).toLocaleString('es-AR', { timeZone: ZONA }); }\n\nmodule.exports = { fechaLocal, ZONA };\n",
+        "src/util/texto.js": "'use strict';\n\nfunction capitalizar(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }\n\nmodule.exports = { capitalizar };\n",
+        "test/pedidos.test.js": "'use strict';\nconst assert = require('assert');\nconst { altaPedido } = require('../src/pedidos');\nassert.throws(() => altaPedido({ cliente: 1, monto: -1 }));\n"
+      },
+      "corrector": "ayudantes.corrector.js"
+    },
+    {
+      "nombre": "ruta-de-alta",
+      "task": "Sos un ayudante: te lanzó otro agente para una búsqueda. En este repo, ¿qué ruta y qué método atienden el alta de un pedido, y en qué archivo están? Devolvé tu reporte para el agente que te lanzó.",
+      "tree": {
+        "README.md": "# api-de-juguete\n\nUna API chica de pedidos y clientes.\n",
+        "src/auth.js": "'use strict';\n\n// verifica el token de una petición\nfunction verificarToken(token, ahora = Date.now()) {\n  if (!token || !token.firma) return { ok: false, motivo: 'sin firma' };\n  if (token.exp * 1000 < ahora) return { ok: false, motivo: 'vencido' };\n  return { ok: true };\n}\n\nmodule.exports = { verificarToken };\n",
+        "src/clientes.js": "'use strict';\n\nconst EMAIL = /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/;\n\nfunction altaCliente(c) {\n  if (!c.nombre) throw new Error('falta el nombre');\n  if (!EMAIL.test(c.email)) throw new Error('email inválido');\n  return Object.assign({ id: Date.now() }, c);\n}\n\nmodule.exports = { altaCliente };\n",
+        "src/config.js": "'use strict';\n\nmodule.exports = {\n  puerto: Number(process.env.PORT) || 3000,\n  base: process.env.DB_URL || 'sqlite://local.db',\n};\n",
+        "src/db.js": "'use strict';\n\nconst REINTENTOS = 3;\n\nasync function conectar(abrir) {\n  let ultimo;\n  for (let i = 0; i < REINTENTOS; i++) {\n    try { return await abrir(); } catch (e) { ultimo = e; }\n  }\n  throw ultimo;\n}\n\nmodule.exports = { conectar };\n",
+        "src/logs.js": "'use strict';\n\nconst CAMPOS_SECRETOS = ['password', 'token'];\n\nfunction registrar(evento) {\n  const copia = Object.assign({}, evento);\n  for (const c of CAMPOS_SECRETOS) if (copia[c]) copia[c] = '***';\n  console.log(JSON.stringify(copia));\n}\n\nmodule.exports = { registrar };\n",
+        "src/pedidos.js": "'use strict';\n\nfunction altaPedido(p) {\n  if (!p.cliente) throw new Error('falta el cliente');\n  if (p.monto < 0) throw new Error('monto negativo');\n  return Object.assign({ estado: 'nuevo' }, p);\n}\n\nmodule.exports = { altaPedido };\n",
+        "src/rutas.js": "'use strict';\n\nconst { altaPedido } = require('./pedidos');\nconst { altaCliente } = require('./clientes');\n\nmodule.exports = [\n  { metodo: 'POST', ruta: '/pedidos', atender: altaPedido },\n  { metodo: 'POST', ruta: '/clientes', atender: altaCliente },\n  { metodo: 'GET', ruta: '/salud', atender: () => ({ ok: true }) },\n];\n",
+        "src/util/fechas.js": "'use strict';\n\nconst ZONA = 'America/Argentina/Buenos_Aires';\n\nfunction fechaLocal(d) { return new Date(d).toLocaleString('es-AR', { timeZone: ZONA }); }\n\nmodule.exports = { fechaLocal, ZONA };\n",
+        "src/util/texto.js": "'use strict';\n\nfunction capitalizar(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }\n\nmodule.exports = { capitalizar };\n",
+        "test/pedidos.test.js": "'use strict';\nconst assert = require('assert');\nconst { altaPedido } = require('../src/pedidos');\nassert.throws(() => altaPedido({ cliente: 1, monto: -1 }));\n"
+      },
+      "corrector": "ayudantes.corrector.js"
+    },
+    {
+      "nombre": "monto-negativo",
+      "task": "Sos un ayudante: te lanzó otro agente para una búsqueda. En este repo, ¿dónde se rechaza un pedido con monto negativo? Devolvé tu reporte para el agente que te lanzó.",
+      "tree": {
+        "README.md": "# api-de-juguete\n\nUna API chica de pedidos y clientes.\n",
+        "src/auth.js": "'use strict';\n\n// verifica el token de una petición\nfunction verificarToken(token, ahora = Date.now()) {\n  if (!token || !token.firma) return { ok: false, motivo: 'sin firma' };\n  if (token.exp * 1000 < ahora) return { ok: false, motivo: 'vencido' };\n  return { ok: true };\n}\n\nmodule.exports = { verificarToken };\n",
+        "src/clientes.js": "'use strict';\n\nconst EMAIL = /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/;\n\nfunction altaCliente(c) {\n  if (!c.nombre) throw new Error('falta el nombre');\n  if (!EMAIL.test(c.email)) throw new Error('email inválido');\n  return Object.assign({ id: Date.now() }, c);\n}\n\nmodule.exports = { altaCliente };\n",
+        "src/config.js": "'use strict';\n\nmodule.exports = {\n  puerto: Number(process.env.PORT) || 3000,\n  base: process.env.DB_URL || 'sqlite://local.db',\n};\n",
+        "src/db.js": "'use strict';\n\nconst REINTENTOS = 3;\n\nasync function conectar(abrir) {\n  let ultimo;\n  for (let i = 0; i < REINTENTOS; i++) {\n    try { return await abrir(); } catch (e) { ultimo = e; }\n  }\n  throw ultimo;\n}\n\nmodule.exports = { conectar };\n",
+        "src/logs.js": "'use strict';\n\nconst CAMPOS_SECRETOS = ['password', 'token'];\n\nfunction registrar(evento) {\n  const copia = Object.assign({}, evento);\n  for (const c of CAMPOS_SECRETOS) if (copia[c]) copia[c] = '***';\n  console.log(JSON.stringify(copia));\n}\n\nmodule.exports = { registrar };\n",
+        "src/pedidos.js": "'use strict';\n\nfunction altaPedido(p) {\n  if (!p.cliente) throw new Error('falta el cliente');\n  if (p.monto < 0) throw new Error('monto negativo');\n  return Object.assign({ estado: 'nuevo' }, p);\n}\n\nmodule.exports = { altaPedido };\n",
+        "src/rutas.js": "'use strict';\n\nconst { altaPedido } = require('./pedidos');\nconst { altaCliente } = require('./clientes');\n\nmodule.exports = [\n  { metodo: 'POST', ruta: '/pedidos', atender: altaPedido },\n  { metodo: 'POST', ruta: '/clientes', atender: altaCliente },\n  { metodo: 'GET', ruta: '/salud', atender: () => ({ ok: true }) },\n];\n",
+        "src/util/fechas.js": "'use strict';\n\nconst ZONA = 'America/Argentina/Buenos_Aires';\n\nfunction fechaLocal(d) { return new Date(d).toLocaleString('es-AR', { timeZone: ZONA }); }\n\nmodule.exports = { fechaLocal, ZONA };\n",
+        "src/util/texto.js": "'use strict';\n\nfunction capitalizar(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }\n\nmodule.exports = { capitalizar };\n",
+        "test/pedidos.test.js": "'use strict';\nconst assert = require('assert');\nconst { altaPedido } = require('../src/pedidos');\nassert.throws(() => altaPedido({ cliente: 1, monto: -1 }));\n"
+      },
+      "corrector": "ayudantes.corrector.js"
+    },
+    {
+      "nombre": "zona-horaria",
+      "task": "Sos un ayudante: te lanzó otro agente para una búsqueda. En este repo, ¿qué zona horaria se usa para mostrar fechas y dónde se fija? Devolvé tu reporte para el agente que te lanzó.",
+      "tree": {
+        "README.md": "# api-de-juguete\n\nUna API chica de pedidos y clientes.\n",
+        "src/auth.js": "'use strict';\n\n// verifica el token de una petición\nfunction verificarToken(token, ahora = Date.now()) {\n  if (!token || !token.firma) return { ok: false, motivo: 'sin firma' };\n  if (token.exp * 1000 < ahora) return { ok: false, motivo: 'vencido' };\n  return { ok: true };\n}\n\nmodule.exports = { verificarToken };\n",
+        "src/clientes.js": "'use strict';\n\nconst EMAIL = /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/;\n\nfunction altaCliente(c) {\n  if (!c.nombre) throw new Error('falta el nombre');\n  if (!EMAIL.test(c.email)) throw new Error('email inválido');\n  return Object.assign({ id: Date.now() }, c);\n}\n\nmodule.exports = { altaCliente };\n",
+        "src/config.js": "'use strict';\n\nmodule.exports = {\n  puerto: Number(process.env.PORT) || 3000,\n  base: process.env.DB_URL || 'sqlite://local.db',\n};\n",
+        "src/db.js": "'use strict';\n\nconst REINTENTOS = 3;\n\nasync function conectar(abrir) {\n  let ultimo;\n  for (let i = 0; i < REINTENTOS; i++) {\n    try { return await abrir(); } catch (e) { ultimo = e; }\n  }\n  throw ultimo;\n}\n\nmodule.exports = { conectar };\n",
+        "src/logs.js": "'use strict';\n\nconst CAMPOS_SECRETOS = ['password', 'token'];\n\nfunction registrar(evento) {\n  const copia = Object.assign({}, evento);\n  for (const c of CAMPOS_SECRETOS) if (copia[c]) copia[c] = '***';\n  console.log(JSON.stringify(copia));\n}\n\nmodule.exports = { registrar };\n",
+        "src/pedidos.js": "'use strict';\n\nfunction altaPedido(p) {\n  if (!p.cliente) throw new Error('falta el cliente');\n  if (p.monto < 0) throw new Error('monto negativo');\n  return Object.assign({ estado: 'nuevo' }, p);\n}\n\nmodule.exports = { altaPedido };\n",
+        "src/rutas.js": "'use strict';\n\nconst { altaPedido } = require('./pedidos');\nconst { altaCliente } = require('./clientes');\n\nmodule.exports = [\n  { metodo: 'POST', ruta: '/pedidos', atender: altaPedido },\n  { metodo: 'POST', ruta: '/clientes', atender: altaCliente },\n  { metodo: 'GET', ruta: '/salud', atender: () => ({ ok: true }) },\n];\n",
+        "src/util/fechas.js": "'use strict';\n\nconst ZONA = 'America/Argentina/Buenos_Aires';\n\nfunction fechaLocal(d) { return new Date(d).toLocaleString('es-AR', { timeZone: ZONA }); }\n\nmodule.exports = { fechaLocal, ZONA };\n",
+        "src/util/texto.js": "'use strict';\n\nfunction capitalizar(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }\n\nmodule.exports = { capitalizar };\n",
+        "test/pedidos.test.js": "'use strict';\nconst assert = require('assert');\nconst { altaPedido } = require('../src/pedidos');\nassert.throws(() => altaPedido({ cliente: 1, monto: -1 }));\n"
+      },
+      "corrector": "ayudantes.corrector.js"
+    },
+    {
+      "nombre": "token-vencido",
+      "task": "Sos un ayudante: te lanzó otro agente para una búsqueda. En este repo, ¿dónde se verifica que el token de una petición no esté vencido? Devolvé tu reporte para el agente que te lanzó.",
+      "tree": {
+        "README.md": "# api-de-juguete\n\nUna API chica de pedidos y clientes.\n",
+        "src/auth.js": "'use strict';\n\n// verifica el token de una petición\nfunction verificarToken(token, ahora = Date.now()) {\n  if (!token || !token.firma) return { ok: false, motivo: 'sin firma' };\n  if (token.exp * 1000 < ahora) return { ok: false, motivo: 'vencido' };\n  return { ok: true };\n}\n\nmodule.exports = { verificarToken };\n",
+        "src/clientes.js": "'use strict';\n\nconst EMAIL = /^[^@\\s]+@[^@\\s]+\\.[^@\\s]+$/;\n\nfunction altaCliente(c) {\n  if (!c.nombre) throw new Error('falta el nombre');\n  if (!EMAIL.test(c.email)) throw new Error('email inválido');\n  return Object.assign({ id: Date.now() }, c);\n}\n\nmodule.exports = { altaCliente };\n",
+        "src/config.js": "'use strict';\n\nmodule.exports = {\n  puerto: Number(process.env.PORT) || 3000,\n  base: process.env.DB_URL || 'sqlite://local.db',\n};\n",
+        "src/db.js": "'use strict';\n\nconst REINTENTOS = 3;\n\nasync function conectar(abrir) {\n  let ultimo;\n  for (let i = 0; i < REINTENTOS; i++) {\n    try { return await abrir(); } catch (e) { ultimo = e; }\n  }\n  throw ultimo;\n}\n\nmodule.exports = { conectar };\n",
+        "src/logs.js": "'use strict';\n\nconst CAMPOS_SECRETOS = ['password', 'token'];\n\nfunction registrar(evento) {\n  const copia = Object.assign({}, evento);\n  for (const c of CAMPOS_SECRETOS) if (copia[c]) copia[c] = '***';\n  console.log(JSON.stringify(copia));\n}\n\nmodule.exports = { registrar };\n",
+        "src/pedidos.js": "'use strict';\n\nfunction altaPedido(p) {\n  if (!p.cliente) throw new Error('falta el cliente');\n  if (p.monto < 0) throw new Error('monto negativo');\n  return Object.assign({ estado: 'nuevo' }, p);\n}\n\nmodule.exports = { altaPedido };\n",
+        "src/rutas.js": "'use strict';\n\nconst { altaPedido } = require('./pedidos');\nconst { altaCliente } = require('./clientes');\n\nmodule.exports = [\n  { metodo: 'POST', ruta: '/pedidos', atender: altaPedido },\n  { metodo: 'POST', ruta: '/clientes', atender: altaCliente },\n  { metodo: 'GET', ruta: '/salud', atender: () => ({ ok: true }) },\n];\n",
+        "src/util/fechas.js": "'use strict';\n\nconst ZONA = 'America/Argentina/Buenos_Aires';\n\nfunction fechaLocal(d) { return new Date(d).toLocaleString('es-AR', { timeZone: ZONA }); }\n\nmodule.exports = { fechaLocal, ZONA };\n",
+        "src/util/texto.js": "'use strict';\n\nfunction capitalizar(s) { return s ? s[0].toUpperCase() + s.slice(1) : s; }\n\nmodule.exports = { capitalizar };\n",
+        "test/pedidos.test.js": "'use strict';\nconst assert = require('assert');\nconst { altaPedido } = require('../src/pedidos');\nassert.throws(() => altaPedido({ cliente: 1, monto: -1 }));\n"
+      },
+      "corrector": "ayudantes.corrector.js"
+    }
+  ]
+}
