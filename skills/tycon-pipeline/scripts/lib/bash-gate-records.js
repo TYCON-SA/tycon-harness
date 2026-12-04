@@ -533,7 +533,9 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       // listar (por la entrada estándar, que todavía no existe) dentro de un repo, no pasa
       const lista = contenidoDelArchivo(c, args, tramo, abs);
       if (lista === null) { if (destinos.some(dentroDeUnRepo)) out.push(`${tramo.trim()} (no se puede ver si trae una constancia)`); continue; }
-      if (lista.some((e) => /control-changes|exemptions\.jsonl/i.test(e) || destinos.some((d) => esRuta(path.join(d, e))))) out.push(`${tramo.trim()} (trae una constancia)`);
+      // una constancia que se descomprime fuera de todo repo (una copia de laboratorio en /tmp) no entra a ninguno: pasa,
+      // como `cp` de una constancia a una carpeta afuera (A491, 3/12). A la carpeta de las constancias ya frenó arriba
+      if (destinos.some(dentroDeUnRepo) && lista.some((e) => /control-changes|exemptions\.jsonl/i.test(e) || destinos.some((d) => esRuta(path.join(d, e))))) out.push(`${tramo.trim()} (trae una constancia)`);
       continue;
     }
     // otros que extraen y que el freno no sabe listar: `pax -r`, `ditto -x`, `python3 -m zipfile|tarfile -e`. A la

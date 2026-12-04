@@ -57,7 +57,8 @@ test('APT2 SinTurno_Frena_ConArrancaOReservaParaLaSesion_No', () => {
   const sin = G.decidir(pase, maquina({ corriendo: () => ['Bea (120 suites, desde las 09:10)'], pases: () => ['el pase de la 8.3 (Ana)'] }));
   assert.strictEqual(sin.status, 'freno');
   assert.match(sin.message, /Lanzás un pase adversarial sin el turno de tarea pesada de esta máquina\. Lo tiene: Bea \(120 suites, desde las 09:10\) · el pase de la 8\.3 \(Ana\)\./, sin.message);
-  assert.match(sin.message, /grant --to ses-a, o reserve --for "<qué>" --to ses-a/);
+  // A491 (3/12): con grant y con take, las sesiones no sabían cuál iba; el cartel dice que un pase va con la reserva, sin take
+  assert.match(sin.message, /Pedile a la coordinadora la reserva para lanzarlo \(heavy-turn\.js reserve --for "<qué>" --to ses-a\) y, cuando te la dé, lanzalo directo, sin take\./);
   assert.doesNotMatch(sin.message, /Hoy sólo se avisa/, 'frena: ya no dice que sólo avisa');
   const wf = G.decidir({ ...pase, toolName: 'Workflow', toolInput: {} }, maquina());
   assert.match(wf.message, /Lanzás un Workflow \(un abanico de agentes\) sin el turno.*Nadie lo tiene, pero la coordinadora no te lo dio\./);
@@ -117,7 +118,9 @@ test('APT8 TurnoPropio_ParaSuPase_ConTurno_ParaOtraCosa_Frena (fila 138)', () =>
   assert.strictEqual(G.decidir({ toolName: 'Workflow', toolInput: {}, sid: 'ses-a' }, maquina({ propios: () => [{ texto: 'Uma (workflow de revisores)', what: 'workflow de revisores' }] })).status, 'con-turno');
   const paraOtra = G.decidir(pase, maquina({ propios: (s) => (s === 'ses-a' ? [{ texto: 'Uma (40 suites, desde las 10:05)', what: '40 suites' }] : []) }));
   assert.strictEqual(paraOtra.status, 'freno');
-  assert.match(paraOtra.message, /el turno de esta sesión es para Uma \(40 suites, desde las 10:05\): es para una cosa por vez\. Lanzalo cuando termine\.$/);
+  assert.match(paraOtra.message, /el turno de esta sesión es para Uma \(40 suites, desde las 10:05\): es para una cosa por vez\. Lanzalo cuando termine\./);
+  // A491: si ese turno lo tomó con take para este mismo pase, el cartel dice cómo salir: soltarlo y lanzar con la reserva
+  assert.match(paraOtra.message, /Si lo tomaste con take para este pase, soltalo \(heavy-turn\.js release\) y lanzalo con la reserva de la coordinadora \(reserve --for "<qué>" --to ses-a\), sin take\.$/);
   assert.doesNotMatch(paraOtra.message, /sin el turno/);
   // el turno de otra sesión sigue avisando como antes
   assert.match(G.decidir(pase, maquina({ corriendo: () => ['Bea (pase de la 9.9)'], propios: (s) => (s === 'ses-b' ? [{ texto: 'Bea', what: 'pase de la 9.9' }] : []) })).message, /sin el turno de tarea pesada de esta máquina\. Lo tiene: Bea/);
@@ -143,7 +146,7 @@ test('APT6 ElEvento_ApagadoCalla_SinTurnoFrena_ErrorNoMedido', () => {
   assert.strictEqual(r.salida.hookSpecificOutput.hookEventName, 'PreToolUse');
   assert.strictEqual(r.salida.hookSpecificOutput.permissionDecision, 'deny', 'frena');
   assert.match(r.salida.hookSpecificOutput.permissionDecisionReason, /sin el turno de tarea pesada/);
-  assert.match(r.salida.hookSpecificOutput.permissionDecisionReason, /Pedile turno a la coordinadora/);
+  assert.match(r.salida.hookSpecificOutput.permissionDecisionReason, /Pedile a la coordinadora la reserva/);
   assert.match(r.salida.systemMessage, /^⛔ Lanzás un Workflow/);
   // en modo aviso (el de antes) la salida sigue siendo un aviso, sin frenar
   const aviso = G.responder(ev, {}, leer, 'warn');
@@ -215,5 +218,5 @@ test('APT10 RevisorDeHistorias_PasaPorSuNombreExacto_UnParecidoFrena', () => {
 // 🔴 mutación: el mensaje con un `<sesión>` genérico en vez del id de la sesión frenada.
 test('APT11 ElFreno_NombraLaSesion', () => {
   const r = G.decidir(pase, maquina());
-  assert.match(r.message, /grant --to ses-a/);
+  assert.match(r.message, /reserve --for "<qué>" --to ses-a/);
 });

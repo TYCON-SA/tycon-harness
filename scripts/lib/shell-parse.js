@@ -1797,8 +1797,10 @@ function programasPorEntrada(cmd) {
 // `ssh`, un intérprete que no estaba en la lista), así que lo que falta acá frena de más, nunca de menos. Sólo programas sin
 // ninguna opción que corra un texto: `git` (`rebase -x`, `submodule foreach`, un alias con `!`), `gh` (`alias set`), `az` y
 // `sort` (`--compress-program`) quedan afuera a propósito.
+// `rm` borra, pero no corre texto: lo que lo frena es otra regla. Sin él, `rm -f viejo; cat >> informe.md <<'EOF'` con un
+// texto que sólo nombra un comando frenaba como si lo corriera (A488, 3/12)
 const NO_CORREN_TEXTO = new Set(['echo', 'printf', 'cat', 'tee', 'cd', 'pwd', 'ls', 'mkdir', 'touch', 'head', 'tail', 'wc', 'grep',
-  'true', 'false', 'test', '[', 'uniq', 'cut', 'tr', 'date', 'sleep', 'jq', 'diff']);
+  'true', 'false', 'test', '[', 'uniq', 'cut', 'tr', 'date', 'sleep', 'jq', 'diff', 'rm']);
 // lo que separa un comando del siguiente, y lo que abre uno adentro de otro (`$(…)`, comillas invertidas, `<(…)`, `>(…)`)
 const ENTRE_COMANDOS = /\$\(|<\(|>\(|[;&|\n(){}`]/;
 
