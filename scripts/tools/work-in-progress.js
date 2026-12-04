@@ -1902,7 +1902,8 @@ async function main(argv) {
 // La salida de --json: cada fila con la sesión que la trae (su id, su estado y de dónde salió su nombre).
 function jsonOf(r) {
   const rows = r.rows.map((row, i) => ({ ...row, ...((r.details && r.details[i]) || {}), ...(r.extra && r.extra[i] && r.extra[i].stepLine ? { stepLine: r.extra[i].stepLine } : {}) }));
-  return { rows, free: r.free, idle: r.idle, halfway: r.halfway, unreadable: r.unreadable, overlaps: r.overlaps || [] };
+  // los choques de archivos, sólo cuando hay: sin ellos, la forma de siempre
+  return { rows, free: r.free, idle: r.idle, halfway: r.halfway, unreadable: r.unreadable, ...(r.overlaps && r.overlaps.length ? { overlaps: r.overlaps } : {}) };
 }
 
 if (require.main === module) {

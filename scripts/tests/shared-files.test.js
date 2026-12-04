@@ -146,6 +146,8 @@ test('T8 Wip_OverlapLineAtTheFoot_AndInJson', () => {
   const r = WIP.buildWip({ home, stateDir: m.state, sessionsDir: sessions, now: NOW, repoBudgetMs: 0 });
   assert.match(r.text, /Mismo archivo.*Pepe.*Lola.*app\.js/s, r.text);
   assert.equal(r.overlaps.length, 1);
+  assert.deepEqual(WIP.jsonOf(r).overlaps, r.overlaps, 'en --json, con los choques');
+  assert.ok(!('overlaps' in WIP.jsonOf({ ...r, overlaps: [] })), 'sin choques, --json queda con su forma de siempre');
 });
 
 // T9 Coordinator_TurnNoticeAndStatus_SameLine
