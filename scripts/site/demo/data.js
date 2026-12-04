@@ -289,7 +289,9 @@ function registrosDeMaquina(maq, ahora, volcados) {
     [`${maq}/registros/cobertura.json`]: JSON.stringify({ esquema: 1, fecha: hoy, fuentes: { gates: medido, bypass: medido, frenos: medido, carriles: medido,
       hallazgos: { estado: 'medido', fecha: hoy, resumen: { hallazgos: hallazgos.length, volcados: { medidos: previas.length } } } },
       // sin una vuelta atrás vigente: la tarjeta de vueltas atrás sale medida, en 0
-      hold: null }),
+      hold: null,
+      // el freno de producción instalado del origen de hoy: la tarjeta del origen del freno sale medida, en 0
+      prod_origin: { origin: 'actual' } }),
   };
 }
 
@@ -541,7 +543,8 @@ function oficinasDeEjemplo(ahora = Date.now()) {
   });
   return [
     { id: 'mac-lead', person: LEAD, conectada: true, sinConexionDesde: null, marcas: [], foto: foto([
-      sesion('Coordinadora', 'coordina', { haciendo: 'Coordina las sesiones de esta máquina' }),
+      // coordina y además espera una firma del registro: la mano levantada cuenta en «esperan tu firma»
+      sesion('Coordinadora', 'coordina', { haciendo: 'Coordina las sesiones de esta máquina', mano: 'dueno', manoEtiqueta: 'Espera tu firma', manoPor: 'Firma: aprobar un cambio de los controles del repo' }),
       sesion('Atlas', 'prueba', { titulo: 'Aviso cuando un pedido sale de la cola', fin: fin(40), avance: 55, pasos: pasos(5) }),
       sesion('Boro', 'firma', { titulo: 'Los avisos de espera llegan a quien corresponde', espera: 'el plan espera tu firma', fin: fin(65), avance: 27, pasos: pasos(3) }),
       sesion('Cleo', 'trabajando', { titulo: 'La oficina se actualiza en tiempo real', fin: fin(90), avance: 73, pasos: pasos(8) }),

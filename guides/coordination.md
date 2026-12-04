@@ -965,6 +965,17 @@ en el tablero. Para una fila sola, `add`, `set` y `close` no necesitan nada de e
 
 Una prueba (`TYCON_TEST_RUN=1`, la marca que pone `smoke-run.sh`) no escribe el tablero real.
 
+**Los pendientes van al tablero, y a ningún otro archivo.** Cada pendiente es una fila (`board.js add`). El tablero es de
+la máquina: la otra máquina manda sus pendientes por su archivo de tareas (`coordination.js watch-tasks`) y la
+coordinadora los carga con `add`. El tablero entero (`save --from`) lo guarda sólo la coordinadora, desde un `export`.
+Un encargo lleva el número de su fila (T-41), y la sesión lo pone en lo que hace (`marker.js doing "T-41 · …"`).
+
+**Las listas viejas quedan congeladas.** Una lista de pendientes que ya no se usa lleva en su renglón 1 la marca
+`tycon:congelada` (en un comentario: `<!-- tycon:congelada -->`). El freno de listas congeladas no deja escribirla ni
+borrarla, por Edit, Write ni la consola (también PowerShell), y manda a `board.js add`. Leerla sigue libre. Toma
+cualquier archivo con la marca, se llame como se llame. Si algo falla al mirar, deja pasar y lo anota en el registro de
+errores de ganchos. Se apaga con `TYCON_FROZEN_LIST_GUARD=0`.
+
 Escribirlo a mano (Edit, Write o la consola) se frena con el comando que hace lo mismo. Leerlo sigue libre, y el archivo
 aparte para `save --from` va fuera de la carpeta de estado. Si algo lo cambió sin el comando, la oficina lo dice una vez en
 «No se pudo leer»: «el tablero se editó fuera del comando a las HH:MM: corré board.js check». Lo mal escrito no se guarda:
@@ -1281,6 +1292,7 @@ la de un producto. Cada una, con su porqué.
 | Dimensionar antes de asignar | nadie | Es criterio de la coordinadora. |
 | Una sesión que termina recibe trabajo o se cierra | aviso | El aviso de las sesiones de fondo quietas, pasados 15 minutos. |
 | Una sesión que espera recibe lo liviano | aviso | El aviso de cada turno de la coordinadora: nombra a la sesión de fondo que anotó que espera la CI, la cola o una firma, con hasta tres filas livianas del tablero, y propone una sesión nueva para una historia si hay lugar y memoria. Con dos o más en la fila del portón, dice a cuáles parar y qué ejecución detenida con plan firmado reabrir. Una sesión que no anotó su espera no se ve. |
+| Ordenar los trabajos que tocan el mismo archivo | aviso | `/wip`, `coordination.js status` y el aviso de cada turno de la coordinadora (una vez por cada cambio) dicen «Mismo archivo: A y B declaran X» (un renglón por cada juego de trabajos) cuando dos trabajos vivos de la máquina declaran el mismo archivo: los de su historia (`files_to_modify`, `files_to_create`) o la lista de su arreglo rápido. Se compara por el repo principal, así que dos copias del mismo repo coinciden. No cuentan la lista de suites, el estado del sprint ni `todo.md`. No frena ni ordena: el orden lo decide la coordinadora. Lo de otra máquina no se ve (`scripts/lib/shared-files.js`). |
 | Con lugar, memoria y trabajo listo, la coordinadora no cierra su turno | freno | El gancho del cierre del turno, sólo en la sesión designada: con lugar (las otras que trabajan más ella, por debajo del tope), memoria libre de 40 % o más y una historia lista sin sesión de su proyecto (sin dependencias abiertas ni pausa), no deja cerrar hasta que abra una sesión o anote el motivo con `coordination.js keep-free`, que vale 30 min y cubre sólo el trabajo que vio; tres bloqueos seguidos y al cuarto deja cerrar, anotado como «cerró sin abrir ni motivo». Las ejecuciones detenidas no entran: con dos o más esperando el portón, el aviso de la fila larga sigue proponiendo reabrir la más vieja. Sin poder leer el estado o medir la memoria, no frena. |
 | Un rojo no se deja | nadie | Los controles frenan lo propio; un rojo ajeno lo ve quien lo encuentra. |
 | No aflojar una revisión, no hacer papeleo | nadie | Es criterio: ningún dato separa una revisión de un papeleo. |

@@ -1,8 +1,9 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-dod-runtime-checker.md
-# source_sha256: 5e4205b870d97c42ef0f056bd44db346b09b8e3468e9f2d08b14872d086b7242
+# source_sha256: 550399a4effd09ed9c94b20f913b24dc1ab3ec6215b5dcea013a82f0c327ceae
 # Se despliega como $CODEX_HOME/tycon-dod-runtime-checker.config.toml y se invoca: codex exec -p tycon-dod-runtime-checker
 # ⚠️ codex exec se cuelga para siempre si le queda stdin abierto: invocarlo SIEMPRE con < /dev/null
+# ⚠️ ASIMETRÍA DECLARADA — servidor MCP "engram" NO se declara acá: Es el mismo servidor de memoria, con el nombre que le pone el plugin nuevo de engram en Claude Code (`engram setup claude-code` lo registra como `engram`). En Codex el arnés lo declara una sola vez, como `plugin_engram_engram`, con las mismas herramientas: el revisor lista los dos nombres para andar con el plugin viejo y con el nuevo.
 
 model = "gpt-5.6-luna"
 sandbox_mode = "read-only"

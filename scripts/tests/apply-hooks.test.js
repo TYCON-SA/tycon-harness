@@ -1323,3 +1323,61 @@ test('ApplyHooks_CarpetaVieja_DeVerdad_SeAvisa', (t) => {
   assert.strictEqual(out.moved.length, 0);
   assert.match(out.stuck.map((x) => x.why).join('\n'), /carpeta de verdad/);
 });
+
+// ── T-434: los avisos de arranque no corren al compactar ─────────────────────────────────────────────────────────────
+// Al compactar, Claude Code lanza el SessionStart con `source: compact`. Un aviso de arranque sin disparador corre otra
+// vez, todos a la vez: medido en la Mac mini (1.247 compactaciones), el de la memoria de engram tarda p90 163 s, el
+// barrido de carpetas p90 51 s. El gancho de recuperación del complemento de memoria (tope de 10 s) corre a la par y se
+// pasaba de tiempo: 17 veces en la revisión nocturna (ficha 2cad0abb2fbd).
+const SIN_COMPACTAR = 'startup|resume|clear';
+// Los únicos de arranque que corren también al compactar: los que justamente sirven después de compactar.
+const TAMBIEN_AL_COMPACTAR = new Set([
+  '@tcg:context-size-notice.js',      // el aviso de contexto vuelve a cero
+  '@tcg:session-state.js',            // el estado de la sesión anota el tramo
+  '@tcg:coordination-notice.js',      // las reglas de la coordinadora se piden otra vez
+  '@tcg:extension-notices.js',        // los avisos de extensiones se dicen otra vez
+  '@tcg:office-message-rule.js',      // la regla de los mensajes de la oficina se dice otra vez
+  '@tcg:office-inbox-watch.js',       // los vigilantes de fondo siguen
+  '@tcg:coordination-tasks-watch.js',
+]);
+
+test('T434 ApplyHooks_AvisoDeArranqueSinDisparador_PasaAlDisparadorSinCompactar — uno solo, en su lugar, sin duplicar', (t) => {
+  const list = LIST_OF([
+    H('SessionStart', '', '@tcg:contexto.js'),
+    H('SessionStart', SIN_COMPACTAR, '@tcg:aviso.js'),
+  ]);
+  const L = lab(t, { list, files: ['@tcg:contexto.js', '@tcg:aviso.js'] });
+  const ajeno = { type: 'command', command: 'echo ajeno' };
+  // una settings.json de antes: el aviso registrado sin disparador, junto a uno que no es del arnés
+  fs.writeFileSync(L.settingsPath, JSON.stringify({ hooks: { SessionStart: [{ hooks: [
+    { type: 'command', command: `node "${L.abs('@tcg:contexto.js')}"` },
+    { type: 'command', command: `node "${L.abs('@tcg:aviso.js')}"` },
+    ajeno,
+  ] }] } }, null, 2) + '\n');
+  const r = run(L, [], { TYCON_HARNESS_SHARED_DONE: '1' });
+  assert.strictEqual(r.status, 0, r.stderr);
+  const s = settingsOf(L);
+  const donde = (nombre) => s.hooks.SessionStart.filter((e) => (e.hooks || []).some((h) => h.command.includes(nombre))).map((e) => e.matcher || '');
+  assert.deepStrictEqual(donde('aviso.js'), [SIN_COMPACTAR], 'el aviso queda una sola vez, con el disparador sin compactar');
+  assert.deepStrictEqual(donde('contexto.js'), [''], 'el que sirve al compactar sigue sin disparador');
+  assert.deepStrictEqual(donde('echo ajeno'), [''], 'lo ajeno no se toca');
+  assert.match(r.report, /matcher reducido de «\*» a «startup\|resume\|clear»/, r.report);
+  // una segunda corrida no cambia nada
+  assert.strictEqual(run(L, [], { TYCON_HARNESS_SHARED_DONE: '1' }).status, 0);
+  assert.deepStrictEqual(settingsOf(L), s);
+});
+
+test('T434 HooksList_AvisosDeArranque_NoCorrenAlCompactar — sólo los que sirven después de compactar quedan sin disparador', () => {
+  const list = JSON.parse(fs.readFileSync(LIST, 'utf8'));
+  const deArranque = list.hooks.filter((h) => h.event === 'SessionStart');
+  const mal = [];
+  for (const h of deArranque) {
+    const m = mod.normMatcher(h.matcher);
+    if (TAMBIEN_AL_COMPACTAR.has(h.spec)) { if (m) mal.push(`${h.spec}: sirve al compactar y tiene «${h.matcher}»`); continue; }
+    if (m !== mod.normMatcher(SIN_COMPACTAR)) mal.push(`${h.spec}: «${h.matcher || '*'}» (corre al compactar, a la par del de la memoria)`);
+  }
+  assert.deepStrictEqual(mal, [], `un aviso de arranque nuevo va con «${SIN_COMPACTAR}»; si sirve después de compactar, se suma a TAMBIEN_AL_COMPACTAR con su motivo`);
+  for (const g of ['@tcg:engram-drift-notice.js', '@tcg:worktree-sweep.js', '@tcg:temp-sweep.js', '@tcg:retro-pending.js']) {
+    assert.ok(deArranque.some((h) => h.spec === g), `${g} sigue en la lista`);
+  }
+});

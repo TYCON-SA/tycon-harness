@@ -180,7 +180,8 @@ test('T16 Split_BashGateModulesAreSensitive @story-8.163 @ac-16 — lo nuevo que
   assert.ok(modulos().length > 0, 'hay módulos de la partición del freno (lib/bash-gate-*.js)');
   const archivos = [GATE, ...modulos().map((m) => path.join(LIB, m))];
   const nuevos = [...new Set(archivos.flatMap(requiresLocales))].filter((r) => !antes.includes(r));
-  const noSensibles = nuevos.filter((r) => !esSensible(`skills/tycon-pipeline/scripts/${r}`)).sort();
+  // la ruta resuelta desde la raíz: una pieza de scripts/lib que el freno carga con `../../../` es la de scripts/lib
+  const noSensibles = nuevos.filter((r) => !esSensible(path.posix.normalize(`skills/tycon-pipeline/scripts/${r}`))).sort();
   assert.deepStrictEqual(noSensibles, [], 'todo lo nuevo que carga el freno es sensible');
   for (const m of modulos()) assert.ok(esSensible(`skills/tycon-pipeline/scripts/lib/${m}`), `lib/${m} es sensible`);
 });

@@ -51,6 +51,12 @@
  * ningún formulario en el repo (no hay respuesta utilizable: que decida quien llama), o si llegó una opción
  * con su nombre viejo y el nuevo a la vez (la opción vieja sigue andando hasta el retiro).
  */
+// >>> product-script-retiring (scripts/ci/product-scripts-retire.js): en Azure y sin la marca del perfil, avisa que sale del núcleo
+if (require.main === module && /^true$/i.test(process.env.TF_BUILD || '') && !require('fs').existsSync(require('path').join(__dirname, '.from-team-profile'))) {
+  process.stderr.write("##vso[task.logissue type=warning]affected-forms.js sale del arnés público el 15/1/2027: cambiá el pipeline a la plantilla del paquete de productos del perfil del equipo, que trae este guion de ahí\n");
+}
+// <<< product-script-retiring
+
 const fs = require('fs');
 const path = require('path');
 const { execFileSync } = require('child_process');

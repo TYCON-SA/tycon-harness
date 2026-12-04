@@ -90,6 +90,18 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md)
 
+## scripts/ci/product-scripts-retire.js
+
+**Qué es:** La lista de los 15 guiones que corren sólo los pipelines de productos, con su fecha de salida del núcleo: el 15/1/2027.
+
+**Por qué existe:** Esos guiones son de los productos de una organización: su lugar es el paquete de productos del perfil del equipo. Hasta la fecha, la copia del núcleo avisa en cada ejecución de Azure; desde la fecha, la prueba frena mientras quede uno.
+
+**Quién la usa:** Quien mantiene el arnés: `--insert` pone el aviso o cambia uno viejo, y sin opciones dice lo que falta.
+
+**Dónde se prueba:** `scripts/tests/product-scripts-retire.test.js`
+
+**Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptsciproduct-scripts-retirejs)
+
 ## scripts/ci/affected-forms.js
 
 **Qué es:** El cálculo de qué formularios probar y construir por un cambio: lo cambiado más su cono de dependientes, derivado de los imports reales.

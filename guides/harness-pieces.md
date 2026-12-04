@@ -102,6 +102,7 @@ En [pieces/ci.md](pieces/ci.md):
 - [scripts/ci/publish-bump.sh](pieces/ci.md#scriptscipublish-bumpsh)
 - [scripts/lib/meter-backup.sh](pieces/ci.md#scriptslibmeter-backupsh)
 - [packs/bizuit/guides/deuda-de-pruebas-formularios.md](pieces/ci.md#packsbizuitguidesdeuda-de-pruebas-formulariosmd)
+- [scripts/ci/product-scripts-retire.js](pieces/ci.md#scriptsciproduct-scripts-retirejs)
 - [scripts/ci/affected-forms.js](pieces/ci.md#scriptsciaffected-formsjs)
 - [scripts/ci/typecheck-forms.js](pieces/ci.md#scriptscitypecheck-formsjs)
 - [scripts/ci/forms-to-version.sh](pieces/ci.md#scriptsciforms-to-versionsh)

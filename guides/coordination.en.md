@@ -955,6 +955,18 @@ an old base, never. The base does not stay in the board. For a single row, `add`
 
 A test (`TYCON_TEST_RUN=1`, the mark `smoke-run.sh` sets) does not write the real board.
 
+**Pending items go to the board, and to no other file.** Each pending item is a row (`board.js add`). The board belongs
+to the machine: the other machine sends its pending items through its task file (`coordination.js watch-tasks`) and
+the coordinator loads them with `add`. Only the coordinator saves the whole board (`save --from`), from an `export`.
+An assignment carries the number of its row (T-41), and the session puts it in what it is doing
+(`marker.js doing "T-41 · …"`).
+
+**Old lists stay frozen.** A pending list that is no longer used carries the mark `tycon:congelada` on its line 1 (in a
+comment: `<!-- tycon:congelada -->`). The frozen-list brake does not let anyone write or delete it, through Edit, Write
+or the console (PowerShell too), and points to `board.js add`. Reading it stays free. It takes any file with the mark,
+whatever its name. If something fails while looking, it lets it through and records it in the hook error log. It is
+turned off with `TYCON_FROZEN_LIST_GUARD=0`.
+
 Writing it by hand (Edit, Write or the console) is stopped with the command that does the same. Reading it stays free, and
 the separate file for `save --from` lives outside the state folder. If something changed it without the command, the office
 says so once under «No se pudo leer». A badly written row is not saved: `board.js` exits 2 and names the row and the rule.
@@ -1284,6 +1296,7 @@ product's. Each one, with its why.
 | Size before assigning | nadie | It is the coordinator's judgment call. |
 | A session that finishes gets work or is closed | aviso | The notice about idle background sessions, after 15 minutes. |
 | A waiting session gets the light work | aviso | The coordinator's notice on each turn: it names the background session that noted it waits for the CI, the queue or a signature, with up to three light rows from the board, and proposes a new session for a story when there is a slot and memory. With two or more in the gate queue, it says which to stop and which stopped run with a signed plan to reopen. A session that did not note its wait is not seen. |
+| Ordering the work that touches the same file | aviso | `/wip`, `coordination.js status` and the coordinator's notice on each turn (once per change) say «Mismo archivo: A y B declaran X» (one line per set of jobs) when two live jobs on the machine declare the same file: their story's (`files_to_modify`, `files_to_create`) or their quick fix's list. It compares by the main repo, so two copies of the same repo match. The suites list, the sprint status and `todo.md` do not count. It neither stops nor orders: the coordinator decides the order. Another machine's work is not seen (`scripts/lib/shared-files.js`). |
 | With a free slot, free memory and ready work, the coordinator does not close her turn | freno | The turn-closing hook, only in the designated session: with a free slot (the others working plus her, below the cap), free memory at 40 % or more and a ready story without a session from her project (no open dependencies, no pause), it won't let the turn end until she opens a session or writes the reason with `coordination.js keep-free`, which lasts 30 min and covers only the work it saw; three blocks in a row and on the fourth it lets the turn close, noted as «cerró sin abrir ni motivo». Stopped runs are not included: with two or more waiting for the gate, the long-queue notice keeps proposing to reopen the oldest. Unable to read the state or measure memory, it does not block. |
 | A red is not left behind | nadie | The controls stop your own; someone else's red is seen by whoever finds it. |
 | Do not loosen a review, do not do paperwork | nadie | It is a judgment call: no data separates a review from paperwork. |

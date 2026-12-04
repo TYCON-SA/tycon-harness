@@ -807,6 +807,10 @@ function prepararRegistros(opts = {}) {
   let hold;
   try { hold = holdForMailbox(); } catch (e) { hold = { status: 'no_medido', reason: `no se pudo mirar (${(e && e.code) || 'error'})` }; }
   cobertura.hold = hold;
+  // el origen fijado del freno de producción, para el tablero del equipo (el retiro del origen viejo lo espera)
+  let prodOrigin;
+  try { prodOrigin = prodOriginForMailbox(opts.prodRoot); } catch (e) { prodOrigin = { status: 'no_medido', reason: `no se pudo mirar (${(e && e.code) || 'error'})` }; }
+  cobertura.prod_origin = prodOrigin;
   escribirAtomico(coberturaArchivo, `${JSON.stringify(cobertura, null, 1)}\n`);
   return { estado: 'preparado', fuentes, version: preparado };
 }
@@ -1097,6 +1101,53 @@ function holdForMailbox(file = path.join(stateDirOf(os.homedir()), 'harness-stat
     undone: typeof h.commit === 'string' && FORMA_DESHECHA.test(h.commit) ? h.commit : null,
     since: typeof h.at === 'string' && FORMA_MOMENTO.test(h.at) ? h.at : null,
   };
+}
+// las mudanzas oficiales del origen del freno: la misma lista que lee su instalador, en el árbol del arnés
+const MUDANZAS_DEL_ORIGEN = path.join(__dirname, '..', 'production', 'origin-moves.json');
+/**
+ * De qué origen se instaló el freno de producción: el que fijó la persona por teclado en la primera instalación, que el
+ * instalador guarda al lado del freno (`<raíz>/production/trusted-origin.json`, o con el nombre viejo
+ * `produccion/origen-de-confianza.json`). Se clasifica con las mudanzas oficiales (`origin-moves.json`), sin nombrar
+ * ninguna plataforma, y viaja sólo la clase, nunca la URL ni la organización (la URL puede traer un usuario):
+ *   · `{ origin: 'actual' }` → el destino de una mudanza: el origen de hoy;
+ *   · `{ origin: 'viejo' }` → el origen de una mudanza: el que se retira del instalador cuando ninguna máquina lo tenga;
+ *   · `{ origin: 'otro' }` → ninguno de los dos;
+ *   · `{ status: 'no_aplica', reason }` → la máquina no tiene el freno;
+ *   · `{ status: 'no_medido', reason }` → lo tiene y el origen (o la lista de mudanzas) no se pudo leer. Nunca null.
+ * `raiz` y `mudanzas` son para las pruebas: la raíz del freno es fija, como en el freno mismo.
+ */
+function prodOriginForMailbox(raiz = '/opt/tycon', mudanzas = MUDANZAS_DEL_ORIGEN) {
+  if (!fs.existsSync(raiz)) return { status: 'no_aplica', reason: 'sin el freno de producción' };
+  const candidatos = [path.join(raiz, 'production', 'trusted-origin.json'), path.join(raiz, 'produccion', 'origen-de-confianza.json')];
+  let d;
+  for (const f of candidatos) {
+    let texto;
+    try { texto = fs.readFileSync(f, 'utf8'); } catch (e) {
+      if (e && e.code === 'ENOENT') continue;
+      // sólo el código del error: el mensaje trae la ruta
+      return { status: 'no_medido', reason: `el origen fijado no se pudo leer (${(e && e.code) || 'error'})` };
+    }
+    try { d = JSON.parse(texto.replace(/^\uFEFF/, '')); } catch (_) { return { status: 'no_medido', reason: 'el origen fijado es ilegible' }; }
+    break;
+  }
+  if (d === undefined) return { status: 'no_medido', reason: 'el freno está y no tiene origen fijado' };
+  if (!d || typeof d !== 'object' || Array.isArray(d) || typeof d.url !== 'string') return { status: 'no_medido', reason: 'el origen fijado tiene otra forma' };
+  let lista;
+  try { lista = JSON.parse(fs.readFileSync(mudanzas, 'utf8')).moves; } catch (_) { lista = null; }
+  if (!Array.isArray(lista)) return { status: 'no_medido', reason: 'la lista de mudanzas del origen no se pudo leer' };
+  // la ruta de la URL, sin el usuario ni el host: lo que comparan las mudanzas
+  const m = /^https:\/\/(?:[^@/]+@)?[^/]+\/(.+)$/.exec(d.url);
+  const ruta = m ? m[1].replace(/\.git$/, '').replace(/\/+$/, '') : null;
+  const repo = typeof d.repo === 'string' ? d.repo : null;
+  for (const mv of lista) {
+    const destino = mv && mv.to && Object.values(mv.to).find((v) => typeof v === 'string');
+    if (destino && (repo === destino || ruta === destino)) return { origin: 'actual' };
+  }
+  for (const mv of lista) {
+    const desde = mv && mv.from && Object.values(mv.from).find((v) => typeof v === 'string');
+    if (desde && ruta && (ruta === desde || ruta.endsWith(`/${desde}`))) return { origin: 'viejo' };
+  }
+  return { origin: 'otro' };
 }
 /**
  * El commit de HEAD de un clon, LEYENDO .git (sin invocar git: este guion no usa git para nada, T18). Sigue `gitdir:` de
@@ -1772,7 +1823,7 @@ async function chequearSoloCrear(opts = {}) {
   return fin(1, 'no_medido', `no medido: ningún blob confirmado de esta máquina tiene todavía su archivo local con el mismo sha256 (${candidatos.length} anotado(s)): no se manda nada distinto de lo confirmado`);
 }
 
-module.exports = { validarLlaveLeida, sinCredencialesEnDirecciones, placeFactsForMailbox, startupLineFact, holdForMailbox, FORMA_DESHECHA, FORMA_MOMENTO, subir, prepararSinCerrar, chequearSoloCrear, motivoDeLaboratorio, MARCAS_DE_CI, respuestaDelBuzon, versionDe, msDeVersion, FORMA_VERSION, nombreDeMaquina, nombreBaseDeMaquina, carpetaDeMaquina, leerCodigoDeMaquina, rutaCodigoDeMaquina, correoDeGitGlobal, huellaDeCorridas, FORMA_CODIGO, normalizarNombreDeMaquina, leerConfig, integracionBuzon, negativaDeLaLlave, negativaDeLaLlaveDe, proveedorDeLaLlave, almacenDeBajadaDeLaLlave, rutaConfig, urlBase, FORMA_MAQUINA, FORMA_ARCHIVO, FORMA_REGISTRO, formaRegistro, FORMA_INSTINTO, FORMA_JORNADA, REGISTROS, prepararRegistros, usosParaElBuzon, X_MS_VERSION };
+module.exports = { validarLlaveLeida, sinCredencialesEnDirecciones, placeFactsForMailbox, startupLineFact, holdForMailbox, prodOriginForMailbox, FORMA_DESHECHA, FORMA_MOMENTO, subir, prepararSinCerrar, chequearSoloCrear, motivoDeLaboratorio, MARCAS_DE_CI, respuestaDelBuzon, versionDe, msDeVersion, FORMA_VERSION, nombreDeMaquina, nombreBaseDeMaquina, carpetaDeMaquina, leerCodigoDeMaquina, rutaCodigoDeMaquina, correoDeGitGlobal, huellaDeCorridas, FORMA_CODIGO, normalizarNombreDeMaquina, leerConfig, integracionBuzon, negativaDeLaLlave, negativaDeLaLlaveDe, proveedorDeLaLlave, almacenDeBajadaDeLaLlave, rutaConfig, urlBase, FORMA_MAQUINA, FORMA_ARCHIVO, FORMA_REGISTRO, formaRegistro, FORMA_INSTINTO, FORMA_JORNADA, REGISTROS, prepararRegistros, usosParaElBuzon, X_MS_VERSION };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

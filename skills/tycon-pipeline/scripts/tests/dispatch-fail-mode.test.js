@@ -66,6 +66,7 @@ const TABLA = {
     'on-story-skill-gate': 'open', 'on-dod-evidence-guard': 'closed', 'on-frontmatter-write': 'closed',
     'on-atdd-preedit': 'open', 'on-red-test-edit': 'closed', 'on-write-collision': 'open', 'on-planning-artifact': 'open',
     'on-bmad-migration-plan': 'closed', 'on-deprecated-edit': 'open', 'on-adversarial-result-write': 'closed',
+    'on-frozen-list-write': 'open',
   },
 };
 const MODOS = ['closed', 'open', 'closed-on-state'];
