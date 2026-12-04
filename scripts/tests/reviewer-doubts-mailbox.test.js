@@ -41,14 +41,21 @@ test('T1 Serie_LineaConVeredicto (A403) — la serie acepta el veredicto del ver
   assert.strictEqual(CF.formaDeLinea({ ...base, veredicto: 'no_concluyente' }), null, 'sólo los dos que cuentan');
 });
 
-// T2 Serie_TodaviaNoEscribeElVeredicto
-// 🔴 Falla con: escribir el veredicto antes de que los lectores lo acepten en todos lados (un sitio o una máquina con
-//    el arnés anterior descartaría la serie entera de esa máquina). La escritura llega con la A433.
-test('T2 Serie_TodaviaNoEscribeElVeredicto (A403) — por ahora la línea sale con sus seis claves', () => {
+// T2 Serie_EscribeElVeredicto
+// 🔴 Falla con: no escribir el veredicto (el buzón no tiene con qué contar las dudas de los revisores, que salen sin
+//    veredicto), o escribir algo más del hallazgo (el motivo del autor, el archivo, la salida del verificador). Los
+//    lectores lo aceptan desde la A403 (2/12); la escritura es la A433.
+test('T2 Serie_EscribeElVeredicto (A433) — de cada hallazgo sale la palabra del veredicto y nada más', () => {
   const h = { rule_id: 'R-1', advisor: 'rev-a', severity: 'WARNING', disposition: 'refuted', reason: 'el autor dice X', file: '/home/x/a.js',
     refutation: { verdict: 'refutado', command: 'node p.js', output: 'salida' } };
   const l = CF.lineaDeHallazgo({ ts: `${HOY}T10:00:00.000Z`, corrida: 'c-aaaaaaaaaaaa', dueno: 'rev-a', h, vocab: VOCAB });
-  assert.deepStrictEqual(Object.keys(l).sort(), ['corrida', 'disposicion', 'dueno', 'regla', 'severidad', 'ts']);
+  assert.deepStrictEqual(Object.keys(l).sort(), ['corrida', 'disposicion', 'dueno', 'regla', 'severidad', 'ts', 'veredicto']);
+  assert.strictEqual(l.veredicto, 'refutado');
+  const sin = CF.lineaDeHallazgo({ ts: `${HOY}T10:00:00.000Z`, corrida: 'c-aaaaaaaaaaaa', dueno: 'rev-a', h: { ...h, refutation: { verdict: 'no_concluyente' } }, vocab: VOCAB });
+  assert.strictEqual('veredicto' in sin, false, 'un veredicto que no cuenta no viaja');
+  const sinVerificar = CF.lineaDeHallazgo({ ts: `${HOY}T10:00:00.000Z`, corrida: 'c-aaaaaaaaaaaa', dueno: 'rev-a', h: { ...h, refutation: undefined }, vocab: VOCAB });
+  assert.strictEqual('veredicto' in sinVerificar, false, 'un hallazgo sin verificar sale con sus seis claves');
+  assert.strictEqual(CF.formaDeLinea(l), 'hallazgo', 'lo que escribe, lo lee');
 });
 
 // T3 Dudas_DeUnaLista
