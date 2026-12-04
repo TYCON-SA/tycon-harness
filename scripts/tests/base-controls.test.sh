@@ -1645,8 +1645,9 @@ lacks "T2 …nunca «no such file»" "${T}/obrien-classify.out" "No such file"
 ENTRIES="$(sed -n "s/^la firma, desde la sesión.* --entries '\(.*\)'\$/\1/p" "${T}/ruta-pending.out" | head -n 1)"
 ( cd "${T}" && bash "${SCRIPT}" approve --root "${R}" --base main --out .tycon/control-changes.jsonl --entries "${ENTRIES}" < /dev/null ) > "${T}/ruta-approve.out" 2>&1; RC=$?
 is "T3 ApproveWithoutApproval_TerminalCommandIsAbsolute: sin el «Sí» no firma (exit)" "1" "${RC}"
-has "T3 …y dice que no firmó" "${T}/ruta-approve.out" "no se firmó nada"
-lacks "T3 …sin darle a la sesión el comando de la terminal (T-453)" "${T}/ruta-approve.out" "--terminal"
+# fuera de la herramienta (la CI, una terminal) la terminal es la vía: el motivo la trae entera (T-453)
+has "T3 …y el motivo trae el comando de la terminal entero" "${T}/ruta-approve.out" "bash ${SELF_Q} approve --root '${R}' --base 'main' --out '.tycon/control-changes.jsonl' --entries '${ENTRIES}' --terminal"
+lacks "T3 …no el texto fijo del catálogo" "${T}/ruta-approve.out" "O en tu terminal: run-base-controls.sh approve --terminal"
 
 # T4 BaseControls_CiRejection_KeepsRelativePath @story-8.237 @ac-5: el rojo de la CI no lleva la ruta de la máquina
 run "${R}" "${T}/ruta-run.out"

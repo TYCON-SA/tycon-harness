@@ -1574,6 +1574,8 @@ function cmdClassify() {
 // La refirma tras traer main la puede dar la sesión designada (el freno la deja pasar sin ventana, con `via: delegacion`
 // en su registro): el guion la vuelve a clasificar y escribe la línea de la refirma sólo si da lo mismo que el registro
 function approveByWindow(root, out, entries, c) {
+  // el comando entero de la terminal: lo dice la negativa sólo si el guion corre fuera de la herramienta (owner-window.js)
+  const terminal = `${signCommand(root, entries, out, opt('--base'), { guion: selfPath() })} --terminal`;
   let ow = null;
   let porQue = '';
   try { ow = require(path.join(process.env.BASE_CONTROLS_SELF_DIR || '', '..', 'lib', 'owner-window.js')); } catch (e) { ow = null; porQue = ` (${String((e && e.message) || e).split('\n')[0]})`; }
@@ -1584,7 +1586,7 @@ function approveByWindow(root, out, entries, c) {
   const firma = c && c.clase === REFRESH ? REFRESH : 'control-change';
   // la constancia que ya está en la carpeta se mira antes de la firma: después, el «Sí» del dueño no escribiría nada
   const antes = () => { const y = yaEnLaCarpeta(root, out, entries); return y ? { codigo: 1, motivo: y } : null; };
-  const r = ow.exigir({ firma, argv, resumen: entries.map((e) => e.path).join(', '), propia: sesion, antes });
+  const r = ow.exigir({ firma, argv, resumen: entries.map((e) => e.path).join(', '), propia: sesion, antes, terminal });
   if (r.codigo !== 0) { console.error(`run-base-controls approve: ${r.motivo}: no se firmó nada.`); process.exit(1); }
   if (r.via !== 'delegacion') {
     let by = 'dueño';

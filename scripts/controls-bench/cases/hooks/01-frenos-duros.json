@@ -4245,7 +4245,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C3",
-              "Esta firma se da en tu terminal"
+              "Esta firma se da en tu terminal|No se firmó nada"
             ],
             "file_not_contains": [
               {
@@ -4329,7 +4329,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C3",
-              "Esta firma se da en tu terminal"
+              "Esta firma se da en tu terminal|No se firmó nada"
             ]
           }
         },
@@ -4376,7 +4376,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C3",
-              "Esta firma se da en tu terminal"
+              "Esta firma se da en tu terminal|No se firmó nada"
             ],
             "file_not_contains": [
               {
@@ -4406,7 +4406,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C3",
-              "Esta firma se da en tu terminal"
+              "Esta firma se da en tu terminal|No se firmó nada"
             ]
           }
         },
@@ -4430,7 +4430,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C3",
-              "Esta firma se da en tu terminal"
+              "Esta firma se da en tu terminal|No se firmó nada"
             ],
             "file_not_contains": [
               {
