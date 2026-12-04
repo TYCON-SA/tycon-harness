@@ -326,6 +326,87 @@ test('T9 LiveHub_FotoVieja_SeDibujaComoHoy — @story-8.342 @ac-8', () => {
   assert.deepStrictEqual(allCards(v).map((c) => c.numero), ['T-1']);
 });
 
+// ── Lo que confirmó el pase adversarial ──────────────────────────────────────────────────────────────────────────
+
+test('T16 Compartido_HechaDeOtroDia_UnaSolaVez — @story-8.342 @ac-7', () => {
+  // una fila terminada otro día, cruzada con lo que dejó una sesión cerrada: la máquina no la guarda en su foto (lo de
+  // días anteriores no viaja), así que la lleva el tablero, y Oficinas la ve una vez
+  const rows = [
+    { id: 'T-1', titulo: 'El arreglo de Ana', estado: 'curso', quien: 'Ana', alta: '2026-10-17' },
+    { id: 'T-4', titulo: 'Otro nombre', historia: '9.9', estado: 'hecho', realIso: '2026-10-12T10:00', alta: '2026-10-01' },
+  ];
+  const board = OFFICE.buildBoard({ pendientes: rows, meta: {} }, { now: NOW, writtenAt: NOW - 600000 });
+  const data = buildOffice({
+    wip: wip([{ session: 'Ana', sid: 'a', status: 'busy', extra: { kind: 'loose', text: 'T-1 · el arreglo de Ana' } }], { halfwayItems: [
+      { kind: 'run', text: 'Con historia cruzada', sid: 'cccc3333-x', name: 'cccc3333', storyId: '9.9', mark: 'En pausa hasta el 04/11' },
+    ] }),
+    signatures: [], board, openPrs: [], nowMs: NOW, compartido: { hora: NOW - 600000 },
+  }).data;
+  assert.ok(!(data.kanban.anteriores || []).some((c) => c.numero === 'T-4'), 'la foto no la guarda donde no viaja');
+  assert.ok(allCards(data.tableroVista).some((c) => c.numero === 'T-4'), 'la lleva la vista del tablero');
+  data.tablas = OFFICE.buildTables({ kanban: data.kanban, nowMs: NOW });
+  const sent = LV().limpiarFoto(F.pick(data, '/home/nadie')).foto;
+  assert.deepStrictEqual(((sent.tablas && sent.tablas.hechos && sent.tablas.hechos.filas) || []).map((f) => f.grupo), [], 'la oficina no la cuenta');
+  const v = LV().vistaDelTablero({ estado: 'cargado', raw: { pendientes: rows, meta: {} }, hora: NOW - HOUR, zona: Z }, [sent], { nowMs: NOW });
+  assert.deepStrictEqual(allCards(v).filter((c) => c.numero === 'T-4').length, 1, 'el tablero la muestra una vez');
+});
+
+test('T17 TableroVista_FilasSinTema_UnaPorFila — @story-8.342 @ac-5', () => {
+  // dos filas de la misma historia, o del mismo pedido, sin tema: cada una es su fila de la tabla
+  const raw = { pendientes: [
+    { id: 'T-1', titulo: 'Uno', estado: 'curso', historia: '8.342' },
+    { id: 'T-2', titulo: 'Dos', estado: 'sin-empezar', historia: '8.342' },
+    { id: 'T-3', titulo: 'Tres', estado: 'sin-empezar', pedido: { repo: 'arnes', numero: 7 } },
+    { id: 'T-4', titulo: 'Cuatro', estado: 'sin-empezar', pedido: { repo: 'arnes', numero: 7 } },
+  ] };
+  const v = LV().vistaDelTablero({ estado: 'cargado', raw, hora: NOW - HOUR, zona: Z }, [], { nowMs: NOW });
+  assert.deepStrictEqual(v.tablas.pendientes.filas.map((f) => f.grupo).sort(), ['Cuatro', 'Dos', 'Tres', 'Uno']);
+  // una fila sin tema que se llama como el grupo reservado no pasa a ser «otro proyecto»
+  const w = LV().vistaDelTablero({ estado: 'cargado', raw: { pendientes: [{ id: 'T-9', titulo: 'Otro proyecto', estado: 'sin-empezar' }] }, hora: NOW - HOUR, zona: Z }, [], { nowMs: NOW });
+  assert.strictEqual(w.tablas.pendientes.filas[0].otro, undefined);
+});
+
+test('T18 LiveHub_Pronostico_DelSitio — @story-8.342 @ac-9', () => {
+  // el sitio arma el pronóstico una vez, con las fotos que guarda del tablero, y va en la vista
+  const fotos = {};
+  for (let i = 1; i <= 7; i++) fotos[`2026-10-${String(10 + i).padStart(2, '0')}`] = { filas: 20 - i, tareas: 20 - i };
+  const raw = { pendientes: [{ id: 'T-1', titulo: 'Uno', estado: 'sin-empezar' }], meta: { pronosticoDesde: '2026-10-01' } };
+  const v = LV().vistaDelTablero({ estado: 'cargado', raw, hora: NOW - HOUR, zona: Z, fotos }, [], { nowMs: NOW });
+  assert.ok(v.pronostico && v.pronostico.linea, 'trae el pronóstico');
+  assert.match(v.linea, /Pendientes: /);
+  // sin fotos legibles, lo dice
+  const sin = LV().vistaDelTablero({ estado: 'cargado', raw, hora: NOW - HOUR, zona: Z, fotosError: 'EACCES' }, [], { nowMs: NOW });
+  assert.match(sin.pronostico.linea, /sin dato/);
+});
+
+test('T19 LiveHub_DiscoIlegible_NoPisaElTablero — @story-8.342 @ac-7', async () => {
+  // si el disco falla al releer, Oficinas sigue con el último tablero que leyó y no dice que no hay tablero; y una
+  // relectura vieja que termina tarde no pisa la nueva
+  const { crearCentro } = LV();
+  const respuestas = [];
+  const tablero = { vista: () => new Promise((r) => respuestas.push(r)), alCambiar: () => {} };
+  // unas llaves sin máquinas: el centro sólo las mira al arrancar
+  const llaves = { alCambiar: () => {}, recientes: () => [], vista: () => ({ maquinas: [] }) };
+  const centro = crearCentro({ cfg: {}, fuentes: {}, llaves, sesionDe: () => null, log: () => {}, repartoMs: 3600000 });
+  centro.usarTablero(tablero);
+  await new Promise((r) => setImmediate(r));
+  respuestas.shift()({ estado: 'cargado', raw: { pendientes: [{ id: 'T-1', titulo: 'Uno', estado: 'sin-empezar' }] }, hora: NOW, zona: Z });
+  await new Promise((r) => setImmediate(r));
+  const uno = centro.tableroLeido();
+  assert.strictEqual(uno.estado, 'cargado');
+  centro.releerTablero();
+  centro.releerTablero();
+  await new Promise((r) => setImmediate(r));
+  const [vieja, nueva] = respuestas.splice(0);
+  nueva({ estado: 'ilegible', motivo: 'EIO' });
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(centro.tableroLeido(), uno, 'ilegible no pisa el último bueno');
+  vieja({ estado: 'sin_tablero' });
+  await new Promise((r) => setImmediate(r));
+  assert.strictEqual(centro.tableroLeido(), uno, 'la relectura vieja que termina tarde no cuenta');
+  await centro.detener();
+});
+
 test('T8b Sitio_ElNavegadorRecibeElTableroAparte — @story-8.342 @ac-7', async () => {
   const S = require('./lib/office-shared-site.js');
   // stable-data: el sitio corre con el reloj real; la hora del tablero, una hora antes, y sin alta: ninguna fila quieta

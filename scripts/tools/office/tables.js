@@ -122,21 +122,25 @@ function rowsByTopic(entries, ctx, line, nowMs, c, porFila = false) {
   // «Frenos» y «frenos» son un tema, y los dos nombres reservados se escriben siempre igual
   const reserved = new Map([topics.OTHERS, topics.OTHER_PROJECT].map((t) => [topics.topicKey(t), t]));
   const groups = new Map();
+  // una fila sola es su propio grupo: la clave de trabajo junta las filas de una misma historia o de un mismo pedido,
+  // así que va por su número, o por su lugar si no tiene
+  let suelta = 0;
   for (const { id, card } of entries) {
     const tema = topics.topicOf(card, ctx);
     const alone = porFila && tema === topics.OTHERS;
-    const key = alone ? `fila:${card.clave || card.numero || card.titulo}` : topics.topicKey(tema);
-    if (!groups.has(key)) groups.set(key, { grupo: alone ? card.titulo : reserved.get(key) || tema, list: [] });
+    const key = alone ? `fila:${card.numero && card.numero !== NO_NUMBER ? card.numero : `#${suelta++}`}` : topics.topicKey(tema);
+    if (!groups.has(key)) groups.set(key, { grupo: alone ? card.titulo : reserved.get(key) || tema, alone, list: [] });
     groups.get(key).list.push({ id, card });
   }
-  const last = (tema) => (tema === topics.OTHERS ? 2 : tema === topics.OTHER_PROJECT ? 1 : 0);
+  // el título de una fila sola no es un grupo reservado, aunque se llame igual
+  const last = (g) => (g.alone ? 0 : g.grupo === topics.OTHERS ? 2 : g.grupo === topics.OTHER_PROJECT ? 1 : 0);
   return [...groups.values()]
-    .sort((x, y) => last(x.grupo) - last(y.grupo) || y.list.length - x.list.length)
-    .map(({ grupo, list }) => {
+    .sort((x, y) => last(x) - last(y) || y.list.length - x.list.length)
+    .map(({ grupo, alone, list }) => {
       const trabajos = list.map(({ id, card }) => workOfCard(id, card));
       const of = { curso: [], firma: [], entrando: [], hechos: [], sinEmpezar: [], medio: [] };
       for (const { id, card } of list) of[id].push(card);
-      return { grupo, que: namedWorks(trabajos), col: line(of, nowMs, c), trabajos, ...(grupo === topics.OTHER_PROJECT || trabajos.some((w) => w.otro) ? { otro: true } : {}) };
+      return { grupo, que: namedWorks(trabajos), col: line(of, nowMs, c), trabajos, ...((!alone && grupo === topics.OTHER_PROJECT) || trabajos.some((w) => w.otro) ? { otro: true } : {}) };
     });
 }
 

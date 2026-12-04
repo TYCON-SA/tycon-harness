@@ -263,7 +263,11 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
       const todo = await leerTodo();
       if (todo.estado !== 'cargado') return { estado: todo.estado };
       const hora = Number.isFinite(todo.info.hora) ? todo.info.hora : todo.writtenAt;
-      return { estado: 'cargado', raw: sinPedidos(todo.raw), hora: Number.isFinite(hora) ? hora : null, zona: B.validZone(todo.info.zona) ? todo.info.zona : null };
+      // las fotos del día alimentan el pronóstico; si no se leen, el pronóstico lo dice y el tablero se dibuja igual
+      let fotos = null;
+      let fotosError = null;
+      try { fotos = (await leerJson(f.fotos)).valor || {}; } catch (e) { fotosError = e.code || e.message; }
+      return { estado: 'cargado', raw: sinPedidos(todo.raw), hora: Number.isFinite(hora) ? hora : null, zona: B.validZone(todo.info.zona) ? todo.info.zona : null, fotos, fotosError };
     } catch (e) {
       log(`tablero: no pude leer el tablero para dibujarlo (${e.code || e.message})`);
       return { estado: 'ilegible', motivo: e.code || e.message };

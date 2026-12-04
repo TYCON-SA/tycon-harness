@@ -912,11 +912,15 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
 /**
  * Con el tablero en el sitio (historia 8.342): saca del kanban de la foto las tarjetas que salieron de una fila sin
  * sesión, de sus columnas y de `anteriores`, y las devuelve armadas como `tableroVista`, que no viaja. Una fila unida a
- * lo que dejó una sesión cerrada de esta máquina (`parked`) se queda en la foto: está reclamada por su número. Lo que
+ * lo que dejó una sesión cerrada de esta máquina (`parked`) se queda en la foto, reclamada por su número, salvo la
+ * terminada otro día: `anteriores` no viaja y nadie la reclamaría. Lo que
  * necesita el dueño (`teNecesita`) ya se contó con todo.
  */
 function shareBoard(kanban, { board, pronostico, compartido, nowMs }) {
-  const own = (kanban.deTablero || []).filter((b) => !b.parked);
+  // lo de días anteriores no viaja en la foto: una fila terminada otro día va al tablero aunque la haya dejado una sesión
+  // cerrada, porque en la foto nadie la reclamaría
+  const before = new Set(kanban.anteriores || []);
+  const own = (kanban.deTablero || []).filter((b) => !b.parked || before.has(b.card));
   const gone = new Set(own.map((b) => b.card));
   const where = new Map();
   for (const c of kanban.columnas) for (const t of c.tarjetas) if (gone.has(t)) where.set(t, c.id);

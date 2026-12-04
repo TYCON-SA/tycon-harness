@@ -34,6 +34,8 @@ const { FIELDS, CHARLA, CAPABILITIES, CLOSE, TEXT_MAX, CHARLA_TEXT_MAX, MAX_MESS
 const access = require('./access.js');
 const session = require('./session.js');
 const TABLES = require('../tools/office/tables.js');
+const FORECAST = require('../tools/office/forecast.js');
+const BOARD = require('../tools/office/board-core.js');
 
 /**
  * El tablero compartido para dibujar una vez en Oficinas (historia 8.342), de lo que leyó `shared-board.js` (`vista()`)
@@ -50,7 +52,23 @@ function vistaDelTablero(leido, fotos, { nowMs = Date.now() } = {}) {
   return TABLES.boardView({
     filas: board.filas.filter((f) => !(f.numero && reclamadas.has(f.numero))),
     teToca: board.teToca, tocaAviso: [board.tocaAviso], hora: leido.hora, nowMs, tz, zonaUtc: !tz,
+    pronostico: pronosticoDelSitio(leido, board, nowMs),
   });
+}
+
+/**
+ * El pronóstico de pendientes, una vez, con las fotos del día que guarda el sitio y las filas de ahora. Sin las fotos,
+ * «sin dato» con el motivo: el tablero se dibuja igual.
+ */
+function pronosticoDelSitio(leido, board, nowMs) {
+  try {
+    const rows = board.crudas || [];
+    const hoy = { ...BOARD.leftOf(rows), ...BOARD.movesOf(rows, BOARD.localDay(nowMs)) };
+    const error = leido.fotosError ? `no pude leer las fotos del tablero (${leido.fotosError})` : null;
+    return FORECAST.forecast({ fotos: leido.fotos || {}, error, desde: board.pronosticoDesde, rows, hoy, now: nowMs });
+  } catch (e) {
+    return FORECAST.forecast({ error: `no pude leer las fotos del tablero (${e.message})`, now: nowMs });
+  }
 }
 
 /** Quién ve el tablero en Oficinas: quien mantiene, siempre; una persona, sólo con la perilla abierta a todos. */
@@ -336,10 +354,17 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
   let leido = null;
   let tableroVersion = 0;
   let armado = { firma: null, vista: null };
+  // cada relectura lleva su número: la que termina después de una más nueva no cuenta. Un disco que no se pudo leer no
+  // pisa el último tablero leído (ya lo anotó la lectura): Oficinas sigue con ese hasta la próxima que salga bien
+  let lectura = 0;
   function releerTablero() {
     if (!tablero) return;
-    Promise.resolve().then(() => tablero.vista()).then((v) => { leido = v; tableroVersion += 1; huboCambios = true; },
-      (e) => log(`oficinas: no pude leer el tablero (${e && e.message ? e.message : e})`));
+    const esta = ++lectura;
+    Promise.resolve().then(() => tablero.vista()).then((v) => {
+      if (esta !== lectura) return;
+      if (v && v.estado === 'ilegible' && leido && leido.estado === 'cargado') return;
+      leido = v; tableroVersion += 1; huboCambios = true;
+    }, (e) => log(`oficinas: no pude leer el tablero (${e && e.message ? e.message : e})`));
   }
   function usarTablero(t) {
     tablero = t || null;
@@ -748,7 +773,7 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
   }
 
   return {
-    alUpgrade, revisar, repartir, conversacion, permisoDelTablero, usarTablero,
+    alUpgrade, revisar, repartir, conversacion, permisoDelTablero, usarTablero, releerTablero, tableroLeido: () => leido,
     oficina: (id) => oficinas.get(id) || null,
     conectada: (id) => maquinas.has(id),
     /**
