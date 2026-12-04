@@ -92,7 +92,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 ## scripts/ci/product-scripts-retire.js
 
-**Qué es:** La lista de los 13 guiones que corren sólo los pipelines de productos, con su fecha de salida del núcleo: el 15/1/2027.
+**Qué es:** La lista de los 15 guiones que corren sólo los pipelines de productos, con su fecha de salida del núcleo: el 15/1/2027.
 
 **Por qué existe:** Esos guiones son de los productos de una organización: su lugar es el paquete de productos del perfil del equipo. Hasta la fecha, la copia del núcleo avisa en cada ejecución de Azure; desde la fecha, la prueba frena mientras quede uno.
 

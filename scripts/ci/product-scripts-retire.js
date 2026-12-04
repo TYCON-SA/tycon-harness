@@ -27,17 +27,17 @@ const PRODUCT_SCRIPTS_RETIRE_FROM = '2027-01-15';
 const SCRIPTS = Object.freeze([
   'affected-forms.js', 'backend-to-version.sh', 'deploy-plugin.sh', 'deploy-record.sh',
   'forms-to-version.sh', 'inject-release-notes.sh', 'label-prs.sh', 'publish-bump.sh', 'recompute-zip-notes.sh',
-  'rollback-guard.sh', 'smoke-forms.sh', 'smoke-plugin.sh', 'typecheck-forms.js',
+  'release-notes.sh', 'rollback-guard.sh', 'run-base.sh', 'smoke-forms.sh', 'smoke-plugin.sh', 'typecheck-forms.js',
 ]);
 const MARK = '.from-team-profile';
 // lo que el día del retiro hay que mover o ajustar además de sacar los guiones (revisión de Fable, 4/12/2026)
 const ON_RETIRE = Object.freeze([
-  'las suites propias de los 13 guiones (affected-forms, backend-to-version, deploy-plugin, deploy-plugin-config, deploy-record, forms-to-version, label-prs, publish-bump, recompute-zip-notes, rollback-guard, smoke, smoke-forms-reason, typecheck-forms): decidir dónde corren',
-  'scripts/tools/release-notes-parity.js: compara inject-release-notes.sh y recompute-zip-notes.sh contra su canónico del núcleo',
+  'las suites propias de los 15 guiones (affected-forms, backend-to-version, deploy-plugin, deploy-plugin-config, deploy-record, forms-to-version, label-prs, publish-bump, recompute-zip-notes, release-notes, release-notes-parity, rollback-guard, smoke, smoke-forms-reason, typecheck-forms): decidir dónde corren',
+  'scripts/tools/release-notes-parity.js y el caso 33 del banco (33-release-notes-parity.json): comparan las copias de release-notes.sh de los productos, inject-release-notes.sh y recompute-zip-notes.sh contra su canónico del núcleo',
   'scripts/tests/dev-behind-main-notice.test.sh T21: lee los patrones de label-prs.sh',
   'scripts/tests/legacy-retire.test.js: hace require de affected-forms.js',
   'scripts/tests/platform-ci-queue.test.js: corre label-prs.sh',
-  'los ayudantes que se quedan y desde ese día sólo usan las copias del perfil: run-base.sh, legacy-options.sh, legacy-options.js, legacy-files.js, azure-only.js, release-notes.sh',
+  'los ayudantes que se quedan y desde ese día sólo usan las copias del perfil: legacy-options.sh, legacy-options.js, legacy-files.js, azure-only.js',
 ]);
 const OPEN = '>>> product-script-retiring';
 const CLOSE = '<<< product-script-retiring';
