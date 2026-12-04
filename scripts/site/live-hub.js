@@ -33,6 +33,31 @@ const { WebSocketServer } = require('../tools/office/vendor/ws');
 const { FIELDS, CHARLA, CAPABILITIES, CLOSE, TEXT_MAX, CHARLA_TEXT_MAX, MAX_MESSAGE_BYTES, MESSAGES, signedText, fingerprintOf, validHour } = require('../tools/office/fields.js');
 const access = require('./access.js');
 const session = require('./session.js');
+const TABLES = require('../tools/office/tables.js');
+
+/**
+ * El tablero compartido para dibujar una vez en Oficinas (historia 8.342), de lo que leyó `shared-board.js` (`vista()`)
+ * y las fotos de las oficinas: una fila cuyo número ya trae una tarjeta de alguna oficina (una sesión que la hace, o la
+ * foto de una máquina sin la historia, que todavía manda las filas) no se repite. Las horas, en la zona del último
+ * cambio; sin zona guardada, en UTC y dicho.
+ */
+function vistaDelTablero(leido, fotos, { nowMs = Date.now() } = {}) {
+  if (!leido || leido.estado !== 'cargado') return TABLES.boardView({ estado: leido && leido.estado === 'tablero_perdido' ? 'tablero_perdido' : 'sin_tablero', nowMs });
+  const reclamadas = new Set();
+  for (const foto of fotos) for (const c of ((foto && foto.kanban && foto.kanban.columnas) || [])) for (const t of (c && c.tarjetas) || []) if (t && typeof t.numero === 'string') reclamadas.add(t.numero);
+  const tz = leido.zona || null;
+  const board = TABLES.buildBoard(leido.raw, { now: nowMs, writtenAt: leido.hora, tz: tz || 'UTC' });
+  return TABLES.boardView({
+    filas: board.filas.filter((f) => !(f.numero && reclamadas.has(f.numero))),
+    teToca: board.teToca, tocaAviso: [board.tocaAviso], hora: leido.hora, nowMs, tz, zonaUtc: !tz,
+  });
+}
+
+/** Quién ve el tablero en Oficinas: quien mantiene, siempre; una persona, sólo con la perilla abierta a todos. */
+function veElTablero(quien, perilla) {
+  if (!quien) return false;
+  return quien.rol === 'maintainer' || (quien.rol === 'person' && perilla === 'everyone');
+}
 
 const TOPES = Object.freeze({
   maquinas: 50, bytesAutenticada: MAX_MESSAGE_BYTES, bytesSinAutenticar: 2 * 1024, mensajesPorSegundo: 10,
@@ -301,6 +326,42 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
       }
       if (nav.entera) { nav.entera = false; mandar(nav, { type: 'oficinas', entera: true, oficinas: cambiadas, fuera: [] }); continue; }
       if (cambiadas.length || fuera.length) mandar(nav, { type: 'oficinas', oficinas: cambiadas, fuera });
+    }
+    repartirTablero(perilla);
+  }
+
+  // ── El tablero compartido (historia 8.342): se lee del disco al empezar y en cada cambio, se arma una vez por cambio
+  // (del tablero, de lo que reclaman las oficinas o del minuto) y va en su propio mensaje, a quien lo puede ver
+  let tablero = null;
+  let leido = null;
+  let tableroVersion = 0;
+  let armado = { firma: null, vista: null };
+  function releerTablero() {
+    if (!tablero) return;
+    Promise.resolve().then(() => tablero.vista()).then((v) => { leido = v; tableroVersion += 1; huboCambios = true; },
+      (e) => log(`oficinas: no pude leer el tablero (${e && e.message ? e.message : e})`));
+  }
+  function usarTablero(t) {
+    tablero = t || null;
+    if (tablero && typeof tablero.alCambiar === 'function') tablero.alCambiar(releerTablero);
+    releerTablero();
+  }
+  function repartirTablero(perilla) {
+    if (!tablero || !leido) return;
+    const fotos = [...oficinas.values()].map((o) => o.foto);
+    const reclamadas = [...new Set(fotos.flatMap((foto) => ((foto && foto.kanban && foto.kanban.columnas) || []).flatMap((c) => ((c && c.tarjetas) || []).map((x) => x && x.numero)).filter((n) => typeof n === 'string')))].sort();
+    const firma = `${tableroVersion}|${reclamadas.join(',')}|${Math.floor(ahora() / 60000)}`;
+    if (armado.firma !== firma) {
+      try { armado = { firma, vista: vistaDelTablero(leido, fotos, { nowMs: ahora() }) }; } catch (e) { log(`oficinas: no pude armar el tablero (${e.message})`); return; }
+    }
+    for (const nav of navegadores) {
+      if (!veElTablero(nav.quien, perilla)) {
+        if (nav.tableroFirma) { nav.tableroFirma = null; mandar(nav, { type: 'tablero', tablero: null }); }
+        continue;
+      }
+      if (nav.tableroFirma === armado.firma) continue;
+      nav.tableroFirma = armado.firma;
+      mandar(nav, { type: 'tablero', tablero: armado.vista });
     }
   }
 
@@ -687,7 +748,7 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
   }
 
   return {
-    alUpgrade, revisar, repartir, conversacion, permisoDelTablero,
+    alUpgrade, revisar, repartir, conversacion, permisoDelTablero, usarTablero,
     oficina: (id) => oficinas.get(id) || null,
     conectada: (id) => maquinas.has(id),
     /**
@@ -711,4 +772,4 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
   };
 }
 
-module.exports = { crearCentro, limpiarFoto, limpiarCharla, direccionDe, confianzaDe, vidaMaquinaDe, TOPES, PLAZOS };
+module.exports = { crearCentro, vistaDelTablero, veElTablero, limpiarFoto, limpiarCharla, direccionDe, confianzaDe, vidaMaquinaDe, TOPES, PLAZOS };

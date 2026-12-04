@@ -204,12 +204,39 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
       return falla(500, 'disco', `no pude escribir el tablero (${e.code || e.message}): quedó como estaba`);
     }
     const ultimo = numbers ? numbers.ultimo : todo.numbers.ultimo;
-    try { await escribirAparte(f.estado, `${JSON.stringify({ hubo: true, ultimo: Math.max(ultimo, todo.numbers.ultimo), hora: ahora() })}\n`); } catch (e) { log(`tablero: no anoté el estado (${e.code || e.message})`); }
+    // la zona de la máquina que lo cambió: la vista de Oficinas dice las horas en esa zona (historia 8.342)
+    try { await escribirAparte(f.estado, `${JSON.stringify({ ...todo.info, hubo: true, ultimo: Math.max(ultimo, todo.numbers.ultimo), hora: ahora(), ...(B.validZone(tz) ? { zona: tz } : {}) })}\n`); } catch (e) { log(`tablero: no anoté el estado (${e.code || e.message})`); }
     if (historia) {
       try { await fsp.appendFile(f.historia, `${JSON.stringify({ hora: new Date(ahora()).toISOString(), zona: tz, ...historia })}\n`); } catch (e) { log(`tablero: no anoté la historia (${e.code || e.message})`); }
     }
     await anotarFoto(final.pendientes, tz);
+    avisarCambio();
     return respuesta;
+  }
+
+  // quien dibuja el tablero (el centro de las oficinas) se entera de cada cambio guardado; un aviso que falla no
+  // deshace el cambio
+  const alCambiarFns = new Set();
+  function avisarCambio() {
+    for (const fn of alCambiarFns) { try { fn(); } catch (e) { log(`tablero: el aviso de cambio falló (${e.message})`); } }
+  }
+
+  /**
+   * Lo que se dibuja del tablero, sin efectos (no anota la foto del día, como `leer`): `{ estado }` sin tablero o con el
+   * tablero perdido; si no, `{ estado: 'cargado', raw, hora, zona }`, con la hora y la zona del último cambio (`zona`
+   * null en un estado de antes de la historia 8.342). Si el disco falla, `{ estado: 'ilegible', motivo }`.
+   */
+  async function vista() {
+    if (!f) return { estado: 'sin_tablero' };
+    try {
+      const todo = await leerTodo();
+      if (todo.estado !== 'cargado') return { estado: todo.estado };
+      const hora = Number.isFinite(todo.info.hora) ? todo.info.hora : todo.writtenAt;
+      return { estado: 'cargado', raw: sinPedidos(todo.raw), hora: Number.isFinite(hora) ? hora : null, zona: B.validZone(todo.info.zona) ? todo.info.zona : null };
+    } catch (e) {
+      log(`tablero: no pude leer el tablero para dibujarlo (${e.code || e.message})`);
+      return { estado: 'ilegible', motivo: e.code || e.message };
+    }
   }
 
   /** Un cambio que no cambia filas (ya estaba, ya no estaba): se anota sólo el pedido, así repetirlo contesta lo mismo. */
@@ -456,7 +483,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     return p;
   }
 
-  return { atender, yaVista, conDisco: Boolean(dir) };
+  return { atender, yaVista, vista, alCambiar: (fn) => { alCambiarFns.add(fn); }, conDisco: Boolean(dir) };
 }
 
 module.exports = { crearTableroCompartido, sinPedidos, baseDe, hechosDe };

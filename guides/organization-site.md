@@ -573,6 +573,18 @@ la carpeta personal ni las claves que se reconocen. La conversación viaja apart
 entiende, y el sitio la guarda sólo en memoria: nada de la oficina queda en su disco. Así, quien mantiene ve en vivo qué
 hace cada dev; cada dev lo sabe por la línea de la huella.
 
+**El tablero del equipo, una sola vez.** Cuando el tablero vive en el sitio, ninguna máquina lo manda en su foto: cada
+oficina muestra sólo lo suyo, sus sesiones con sus firmas y su «Te toca». El tablero se dibuja una vez, arriba de las
+oficinas, en «El tablero del equipo»: sus filas en sus columnas, su «Te toca», sus tablas y la hora del último cambio,
+dicha en la zona de la máquina que lo cambió. Una fila que ya hace una sesión no se repite: se ve en la oficina de esa
+sesión. Lo ve siempre quien mantiene, y una persona sólo con `site.offices.visibility: everyone`, porque el tablero cuenta
+el trabajo de todas las máquinas. En la oficina local de cada máquina se ven las dos cosas juntas, como antes.
+
+En el sitio una fila va a la columna de su estado: su pedido no la mueve a «Esperan entrar» ni a «Terminados», y una
+firma de una sesión que ya se cerró no pasa sola a «Sin sesión». Eso lo sigue haciendo la oficina local de cada máquina.
+Para que nada se cuente dos veces, el modo compartido pide el arnés al día en todas las máquinas: una que no lo está
+sigue mandando las filas del tablero en su foto, y el sitio la dibuja como hoy, con esas filas en su oficina.
+
 <!-- maintainers-only -->
 **Cómo funciona por dentro.**
 - **La red.** Cada máquina abre una conexión de salida al sitio (`wss://`, puerto 443). Nada entra a la máquina.
