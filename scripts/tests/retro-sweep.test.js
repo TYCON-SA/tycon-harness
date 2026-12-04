@@ -57,7 +57,9 @@ function sweep(args, extra = {}) {
   const r = spawnSync(process.execPath, [SWEEP, ...args], { env: env(extra), encoding: 'utf8' });
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 }
-const files = (d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith('.json')).sort() : []);
+// los archivos de métricas de una carpeta: la foto de las retrospectivas pendientes (retros-<día>.json) va aparte
+const PHOTO = /^retros-\d{4}-\d{2}-\d{2}\.json$/;
+const files = (d) => (fs.existsSync(d) ? fs.readdirSync(d).filter((f) => f.endsWith('.json') && !PHOTO.test(f)).sort() : []);
 const report = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
 /** Un archivo de métricas que cubre `sha` en `repoDir`, con quién lo generó. */
 function metrics(dir, repoDir, sha, generatedBy) {
@@ -167,6 +169,43 @@ test('T6 Barrido_LatidoQueFalla_NoCuentaCubierto @story-1.26 @ac-4: queda en «f
   assert.strictEqual(j.faltan[0].sha, shas[0]);
   assert.match(j.faltan[0].motivo, /el latido falló/);
   assert.deepStrictEqual(files(out), [], 'nada escrito');
+});
+
+test('T21 Barrido_FotoDeLasPendientes: deja retros-<hoy>.json con lo que falta, en la forma que lee el sitio', () => {
+  const { dir, shas } = repo([{ subject: 'Merge branch r0' }, { subject: 'Merge branch r1' }]);
+  const out = path.join(tmp(), 'retros');
+  const rep = path.join(tmp(), 'barrido.json');
+  const broken = path.join(tmp(), 'latido-roto.js');
+  fs.writeFileSync(broken, "process.stderr.write('el validador rechazó el archivo\\n'); process.exit(2);\n");
+  const photo = path.join(out, 'retros-2026-10-18.json');
+  let r = sweep(['--repo', `juguete=${dir}`, '--out', out, '--since', '2026-10-05', '--report', rep], { TYCON_RETRO_SWEEP_HEARTBEAT: broken });
+  assert.strictEqual(r.code, 0, r.out);
+  assert.ok(fs.existsSync(photo), `la foto del día, al lado de los latidos (lo que guarda la noche): ${fs.existsSync(out) ? fs.readdirSync(out) : 'sin carpeta'}`);
+  const p = report(photo);
+  assert.strictEqual(p.v, 1);
+  assert.strictEqual(p.fecha, '2026-10-18');
+  assert.strictEqual(p.estado, 'medido');
+  assert.deepStrictEqual(p.pendientes, [{ repo: 'juguete', merge: shas[0], dias: 8 }, { repo: 'juguete', merge: shas[1], dias: 7 }],
+    'cada merge sin retro: su repo, su merge y los días desde que entró');
+  // la foto nombra el sha completo y no cubre nada: la noche siguiente lo vuelve a intentar
+  r = sweep(['--repo', `juguete=${dir}`, '--out', out, '--since', '2026-10-05', '--report', rep], { TYCON_RETRO_SWEEP_HEARTBEAT: broken });
+  assert.strictEqual(report(rep).repos[0].faltan.length, 2, 'la foto no cuenta como la retro de un merge');
+  // con todo cubierto, la lista queda vacía y medida
+  r = sweep(['--repo', `juguete=${dir}`, '--out', out, '--since', '2026-10-05', '--report', rep]);
+  assert.strictEqual(r.code, 0, r.out);
+  assert.deepStrictEqual(report(photo), { v: 1, fecha: '2026-10-18', estado: 'medido', pendientes: [] });
+});
+
+test('T21b Barrido_FotoConUnRepoSinMirar_NoDiceQueNoHay: un repo que no se pudo mirar deja la foto «no medido», con su motivo', () => {
+  const { dir } = repo([{ subject: 'Merge branch r0' }]);
+  const out = path.join(tmp(), 'retros');
+  const gone = path.join(tmp(), 'no-existe.git');
+  const r = sweep(['--repo', `juguete=${dir}`, '--repo', `perdido=${gone}`, '--clone-dir', tmp(), '--out', out, '--since', '2026-10-05']);
+  assert.notStrictEqual(r.code, 0, r.out);
+  const p = report(path.join(out, 'retros-2026-10-18.json'));
+  assert.strictEqual(p.estado, 'no_medido', '«no pude mirar» no es «no hay pendientes»');
+  assert.ok(!('pendientes' in p), 'sin una lista que parezca completa');
+  assert.match(p.motivo, /perdido/);
 });
 
 test('T10 Guia_DiceQueHaceLaNocheConLasRetros @story-1.26 @ac-7: nombra el barrido, el comando a mano y que no corre la retro con modelo', () => {

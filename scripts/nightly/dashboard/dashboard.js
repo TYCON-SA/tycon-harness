@@ -1817,7 +1817,8 @@ function render(d) {
       + '<b>La señal a mirar, fila por fila: cambio-de-requisito subiendo mientras defecto-propio baja.</b> '
       + (c.causa_aparte ? `La ${esc(c.causa_aparte.replace(/-/g, ' '))} va en su columna y no suma a «rehechas sin deuda»: es el plan funcionando. ` : '')
       + `${c.sin_fecha} sin fecha (su historial no se pudo leer entero) y ${fv.entregadas + fv.rehechas} fuera de la ventana `
-      + `(${fv.entregadas} entregadas y ${fv.rehechas} rehechas fechadas antes del primer mes o después del último): no entran a ninguna fila.`;
+      + `(${fv.entregadas} entregadas y ${fv.rehechas} rehechas fechadas antes del primer mes o después del último): no entran a ninguna fila. `
+      + 'Por eso suma menos que «Por qué volvió», que cuenta todo lo rehecho, de cualquier fecha.';
   })();
 
   // ── trabajo contra espera, al pie de la ficha de la corrida ───────────────────────

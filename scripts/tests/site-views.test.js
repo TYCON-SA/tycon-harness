@@ -80,7 +80,10 @@ test('T28 Inicio_Mantenedor_LeeNoMide', () => {
   assert.strictEqual(fila(filas, 'maquinas_sin_confirmar').valor, 1);
   const retro = fila(filas, 'retrospectivas');
   assert.strictEqual(retro.estado, 'no_medido');
-  assert.match(retro.motivo, /sólo existen en la máquina de quien mergeó/);
+  // 🔴 Falla con: «no medido» en Inicio y «retrospectivas · medido» en Arnés, sin decir que son dos cosas: las que faltan
+  //    (la lista del barrido de la noche) y las que llegaron
+  assert.match(retro.motivo, /el barrido de la noche no dejó la lista completa de hoy de las que faltan \(las que llegaron se cuentan en Arnés\)/);
+  assert.strictEqual(require('../site/texts.js').t('es', 'fuente.capturer'), 'retrospectivas que llegaron');
   // sin la foto de ayer, el rojo de esta noche no se puede decir
   const sinAyer = filasDe(modeloCompleto({ suites: leida({ rojas: ['a.test.js'], sin_medir: 0, total: 300, ayer: null }) }));
   assert.strictEqual(fila(sinAyer, 'suites_rojas_nuevas').estado, 'no_medido');
@@ -184,7 +187,9 @@ test('T29c Proyectos_SinDiasNoMedido — sin días válidos, paradas y edad dice
 test('T29d Proyectos_ColumnaDeEdad — «más de N días: X · más de M: Y» por producto, de la misma cuenta que el tablero', () => {
   const { filas, html } = vistaDeEdad([30, 60]);
   assert.deepStrictEqual(filas[0].edad, { estado: 'medido', motivo: null, d1: 30, d2: 60, mas_de_d1: 2, mas_de_d2: 1 }, 'lo empezado: 45 y la bloqueada de 70');
-  assert.match(html, /más de 30 días: 2 · más de 60: 1/);
+  // 🔴 Falla con: «paradas: 0» sin decir de cuántas con fecha, o la edad que cuenta las bloqueadas sin decirlo
+  assert.match(html, /en curso o bloqueadas, más de 30 días: 2 · más de 60: 1/);
+  assert.match(html, /paradas: \d+ de \d+ con fecha · sin la fecha en que entraron a su estado: \d+/);
   assert.match(vistaDeEdad([30, 60], 'en').html, /more than 30 days: 2 · more than 60: 1/);
   assert.match(vistaDeEdad([10, 50]).html, /más de 10 días: 2 · más de 50: 1/);
 });
@@ -662,13 +667,13 @@ test('T17 2.79-Proyectos_Filtro_FilasLlevanSusNumerosParaElTotal @story-2.79 @ac
       const page = await ctx.newPage();
       await page.goto(`${h.base}/proyectos`);
       const total = page.locator('#proyectos-totales');
-      assert.match(await total.innerText(), /5 en curso, paradas: 1,/, 'sin filtro, el total de todos');
+      assert.match(await total.innerText(), /5 en curso, paradas en curso: 1,/, 'sin filtro, el total de todos');
       await page.locator('input[data-filtro="proyectos"]').fill('producto y');
-      assert.match(await total.innerText(), /2 en curso, paradas: 0,/, 'filtrado, el total del producto que queda');
+      assert.match(await total.innerText(), /2 en curso, paradas en curso: 0,/, 'filtrado, el total del producto que queda');
       const visibles = await page.locator('#tabla-estimaciones tbody tr:not([hidden])').evaluateAll((trs) => trs.map((tr) => tr.getAttribute('data-producto')));
       assert.ok(visibles.length && visibles.every((p) => p === 'Producto Y'), `Estimaciones, sólo el producto que queda: ${visibles}`);
       await page.locator('input[data-filtro="proyectos"]').fill('');
-      assert.match(await total.innerText(), /5 en curso, paradas: 1,/, 'sin filtro otra vez, el de todos');
+      assert.match(await total.innerText(), /5 en curso, paradas en curso: 1,/, 'sin filtro otra vez, el de todos');
     } finally { await navegador.close(); }
   });
 });
@@ -752,6 +757,8 @@ test('T59 2.79-Proyectos_FechasSinPartir @story-2.79 @ac-48 — las fechas no pa
   assert.match(html, /<span class="fecha">2026-10-12<\/span>/, 'y la de producción');
   const css = fs.readFileSync(path.join(H.SITE, 'static', 'site.css'), 'utf8');
   assert.match(css, /table\.tabla \.fecha\{[^}]*white-space:nowrap/, 'una fecha no parte renglón');
+  // 🔴 Falla con: «VULNERABILIDADES VIVAS» cortado en «VULNERABILI» en una pantalla angosta: la palabra larga se parte
+  assert.match(css, /table\.tabla#proyectos thead th\{[^}]*hyphens:auto/, 'el encabezado largo se parte con guion');
   for (const idioma of ['es', 'en']) {
     const lede = t(idioma, 'proyectos.lede').toLowerCase();
     for (const k of ['enCurso', 'paradasSinDias', 'edad', 'bloqueadas', 'enPrueba', 'enProduccion', 'aprobacion', 'vigilado', 'vivas', 'paridad']) {
