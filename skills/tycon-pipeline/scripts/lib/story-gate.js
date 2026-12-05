@@ -148,8 +148,9 @@ const cupoDelCarril = (adhoc, defecto = DEFAULT_ADHOC_MAX_FILES) => (Number.isFi
 // PowerShell; una firma se imprime con la ruta absoluta (signatureCommand), porque la forma de la firma exige un literal
 const MARKER_REL = pipelineRel('scripts/marker.js');
 const MARKER_JS = homePath(MARKER_REL);
-// el tablero de la oficina, en la carpeta de estado: lo escribe sólo su comando
-const BOARD_FILE = /(^|[\\/])coordination[\\/]tablero\.json$/;
+// el tablero de la oficina, en la carpeta de estado: lo escribe sólo su comando. Con el tablero en el sitio (historia
+// 8.341), también la copia del sitio, la cola sin red y los nombres de los pendientes
+const BOARD_FILE = /(^|[\\/])coordination[\\/]tablero(-sitio\.json|-cola\.jsonl|-cola-nombres\.json|\.json)$/;
 const BOARD_JS = homePath('.tycon/harness/scripts/tools/office/board.js');
 
 function norm(p) {

@@ -214,6 +214,14 @@ function repoDe(valor) {
   return nombre.test(owner) && nombre.test(repo) ? `${owner}/${repo}`.toLowerCase() : null;
 }
 
+// Lo que deja un commit en una rama del repo sin pasar por `git push`: escribir un archivo por la API de contenidos
+// (`PUT|DELETE repos/<o>/<r>/contents/…`), armar uno con la de datos de git (`git/blobs`, `git/trees`, `git/commits`)
+// o la mutación `createCommitOnBranch`. Mover una rama (`git/refs`) es otra forma y la lee lib/ci-bypass.js.
+const RUTA_QUE_EMPUJA = /^(?:https?:\/\/[^/]+)?\/*repos\/[^/]+\/[^/]+\/(?:contents(?:[/?]|$)|git\/(?:blobs|trees|commits)\/?(?:\?|$))/i;
+// en una ruta que arma la terminal: una de esas partes a la vista
+const PARTE_QUE_EMPUJA = /\/contents(?:[/?"']|$)|\/git\/(?:blobs|trees|commits)\b/i;
+const MUTACION_QUE_EMPUJA = /\bcreateCommitOnBranch\b/;
+
 /** El repo de la ruta de `gh api`: `repos/OWNER/REPO/…`. Con `{owner}` o `:owner` decide la carpeta: null. */
 function repoDeRuta(ruta) {
   // `gh api` acepta también la dirección completa (`https://api.github.com/repos/o/r/…`)
@@ -493,11 +501,12 @@ function leerGh(propias, resto, corte, cuerpos, lugar) {
   const esPrOIssue = grupo === 'pr' || grupo === 'issue';
   let esGraphql = false;
   let rutaApi = null;
+  let rutaArmada = null;   // la ruta de `gh api` tal como está escrita, cuando la arma la terminal
   const nombrar = (r) => { destino.repo = r; destino.repoDesconocido = false; destino.propio = true; };
   posicionales.forEach(({ f, despuesDeConocido }, n) => {
     const texto = leer(f.texto);
     if (grupo === 'api' && n === 0) {   // la ruta: a dónde apunta (y, si el comando escribe, también es texto: más abajo)
-      if (f.expande) { destino.repo = null; destino.repoDesconocido = true; destino.propio = true; return; }
+      if (f.expande) { rutaArmada = String(f.texto); destino.repo = null; destino.repoDesconocido = true; destino.propio = true; return; }
       esGraphql = /^(https?:\/\/[^/]+)?\/*graphql$/i.test(texto);
       rutaApi = texto;
       const r = repoDeRuta(texto);
@@ -548,6 +557,8 @@ function leerGh(propias, resto, corte, cuerpos, lugar) {
   // un paréntesis suelto corta el comando: en PowerShell es un valor que calcula la terminal (`--body (Get-Content f)`)
   if (corte === '(') marcar('el comando sigue en un paréntesis: ese valor lo calcula la terminal');
 
+  // ¿deja un commit en una rama del repo sin `git push`? (más abajo, sólo en `gh api`)
+  let empuja = false;
   // ¿es de lectura? `gh` a secas imprime la ayuda; con una opción en el lugar del grupo, sólo si pide la versión o la ayuda
   let lectura = ayuda || resto.length === 0 || GRUPOS_DE_LECTURA.has(grupo)
     || (!grupo && resto.some((f) => esOpcion(f) && (f.texto === '--version' || f.texto === '--help')));
@@ -566,6 +577,8 @@ function leerGh(propias, resto, corte, cuerpos, lugar) {
     }
     // si escribe, su ruta también se publica (el nombre del archivo en la API de contenidos)
     if (!lectura && rutaApi) textos.push({ de: 'ruta', texto: rutaApi });
+    if (!lectura) empuja = esGraphql ? (typeof consulta === 'string' ? MUTACION_QUE_EMPUJA.test(consulta) : true)
+      : rutaApi !== null ? RUTA_QUE_EMPUJA.test(rutaApi) : (rutaArmada !== null && (/^["']?\$/.test(rutaArmada) || PARTE_QUE_EMPUJA.test(rutaArmada)));
   } else if (!lectura && grupo === 'label' && verbo === 'clone') {
     marcar('copia las etiquetas de otro repo: ese texto no está en el comando');
   } else if (!lectura && verbo && VERBOS_DE_LECTURA.has(verbo) && GRUPOS_CON_VERBOS.has(grupo)) lectura = true;   // un alias con verbo de lectura no
@@ -592,7 +605,7 @@ function leerGh(propias, resto, corte, cuerpos, lugar) {
   const v = verbo ? (VERBOS.has(verbo) ? verbo : '(otro)') : '';
   return { grupo, verbo, lectura, repo: destino.repo, repoAmbiente: Boolean(destino.repo) && !destino.propio, repoDesconocido: destino.repoDesconocido,
     cds: [...lugar.cds], cdIncierto: lugar.cdIncierto, cwdDesconocido: lugar.cwdDesconocido,
-    textos, archivos, ilegible, otros: lugar.otros || 0, resumen: ['gh', g, v].filter(Boolean).join(' '),
+    textos, archivos, ilegible, otros: lugar.otros || 0, resumen: ['gh', g, v].filter(Boolean).join(' '), empuja,
     base: ramas.base, head: ramas.head, baseDesconocida: ramas.baseDesconocida, headDesconocida: ramas.headDesconocida,
     simulacro: grupo === 'pr' && enSeco, cortado, verboTrasOpciones: verbo || verboTrasElRepo(grupo, llevaVerbo, resto),
     porOtroPrograma: false, loLanzaOtro: false, lanzadoPor: null, enSustitucion: false, palabras };
@@ -763,7 +776,9 @@ function sinOpcionesAdelante(fichas) {
 /**
  * Cada `gh` del comando, en orden, cada uno con SUS opciones:
  *   { grupo, verbo, lectura, repo, repoAmbiente, repoDesconocido, cds, cdIncierto, cwdDesconocido,
- *     textos: [{ de, texto }], archivos: [{ de, ruta }], ilegible: [motivo], otros, resumen }
+ *     textos: [{ de, texto }], archivos: [{ de, ruta }], ilegible: [motivo], otros, resumen, empuja }
+ * `empuja`: un `gh api` que escribe un archivo en una rama del repo sin `git push` (la API de contenidos, la de datos de
+ * git o `createCommitOnBranch`; también con una ruta o una consulta que la terminal arma o que no se lee).
  * `cds`: los `cd` literales que la línea hizo antes (en orden); `otros`: cuántos comandos ANTERIORES de la línea (los
  * de después —`… | tail -3`, `&& echo listo`— corren cuando el `gh` ya leyó su archivo) no son un `gh`,
  * un `cd` ni una asignación (pueden escribir el archivo que el `gh` va a leer).

@@ -1172,6 +1172,38 @@ mark authorizes nothing. Why: clearing one of those loses the work.
 A quick fix's promised time is set by its session with `marker.js adhoc until HH:MM`. The office and `/wip` show it as
 its end and measure the delay against it; without a time they say «sin hora estimada».
 
+## The board on the site
+
+With the organization's site (`site.url`), the machine's key approved and a site that already has a board, the board
+lives on the site: `board.js` sends each change to the site, signed with the machine's key, and every machine sees the
+same one. The commands are the same. Without a site, with the key not yet approved, or with a site on an old version,
+`board.js` keeps using the machine's board, as always.
+
+**Moving the board to the site, once.** The machine that holds today's board runs `board.js migrate-to-site`. It uploads
+the board, the numbers, the photos and the facts, in parts; the site assembles them aside, the machine compares the rows
+and the counter, and only then does the site take it. If something doesn't match or the upload breaks, the site stays
+without a board and the migration starts over. A row the site doesn't accept stops everything before anything is sent,
+with the row and the reason. If the site already has a board, it isn't overwritten: it says who migrated it and when.
+The machine's board stays as it was, with a copy in `board-backups/` and the mark in `tablero-migrado.json`. If the site
+loses the board, it is uploaded again from the copy of the site any machine kept: `board.js migrate-to-site --from-copy`
+(the counter never goes down).
+
+**What stays on the machine.** The last read from the site is kept in `coordination/tablero-sitio.json`: the office,
+`coordination.js` and the rest read from there. The local board (`tablero.json`) is no longer written.
+
+**Without network.** A change that doesn't reach the site goes to the queue, `coordination/tablero-cola.jsonl`, and goes
+out on its own when the network is back: with the next `board.js` command or with the office's clock, every minute. A new
+row without network is called `pendiente-1`, `pendiente-2`… until the site gives it its `T-n`; with that name it can be
+changed or closed in the meantime, and the name keeps working for 7 days after it goes out. A change older than 23 h is
+not sent: it is marked rejected. `save`, `restore`, `backups` and `photo` need the site and don't go to the queue.
+
+**A stuck queue.** If the site rejects a change, or the row changed since you saw it (a clash), that change stays in the
+queue, marked, and the ones behind it on the same row wait with it. `board.js check` says how many there are.
+`board.js queue` lists them with their number and reason, and `board.js queue drop <n>` removes one and its followers.
+
+**What can't be done.** A command the site doesn't know (like `set-meta`) exits with «el tablero vive en el sitio». To
+change anything else: `board.js export --to <file>`, edit it and `board.js save --from <file>`.
+
 ## The everyday rules
 
 They come from a whole day of coordinating several sessions. Each says what to do and why.

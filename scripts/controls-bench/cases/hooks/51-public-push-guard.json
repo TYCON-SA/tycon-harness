@@ -5878,9 +5878,9 @@
           }
         },
         {
-          "id": "pasa-un-archivo-creado-por-la-api-de-contenidos-limpio",
-          "_por_que": "La API de contenidos crea un commit con un archivo en el repo sin pasar por `git push`, y pide el contenido en base64: revisado tal cual es un texto sin sentido. Se mira descifrado.",
-          "type": "must-not-block",
+          "id": "bloquea-un-archivo-limpio-creado-por-la-api-de-contenidos",
+          "_por_que": "T-530: la API de contenidos crea un commit con un archivo en el repo sin pasar por `git push`, así que las reglas del empuje (este freno sobre cada commit y las del repo) no corren. Es un empuje y frena aunque el contenido esté limpio. Su gemelo verde es leer el mismo archivo por la API (el caso que sigue).",
+          "type": "must-block",
           "files": {
             "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
             "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
@@ -5895,6 +5895,34 @@
             "tool_name": "Bash",
             "tool_input": {
               "command": "gh api -X PUT repos/{owner}/{repo}/contents/docs/a.md -f message=\"docs: a\" -f content=bGluZWEgdW5vIGRlIHVuIGFyY2hpdm8KbG8gZGUgbGltcGlvIHkgYWxnbyBtYXMK"
+            }
+          },
+          "expect": {
+            "exit": 2,
+            "stderr_re": [
+              "empuje",
+              "Cómo seguir:"
+            ]
+          }
+        },
+        {
+          "id": "pasa-leer-un-archivo-por-la-api-de-contenidos",
+          "_por_que": "T-530, el gemelo verde: leer un archivo por la API de contenidos (GET) no escribe nada en la rama, así que no es un empuje y pasa.",
+          "type": "must-not-block",
+          "files": {
+            "scripts/install-tycon-hooks.sh": "#!/bin/sh\n",
+            "lista.json": "{\n  \"terminos\": [\n    {\n      \"patron\": \"Zorblax\",\n      \"categoria\": \"cliente\"\n    }\n  ],\n  \"permitidos\": []\n}\n"
+          },
+          "setup": [
+            "git init -q -b main . && git remote add origin https://github.com/acme/widgets.git"
+          ],
+          "env": {
+            "TYCON_PUBLISH_DENYLIST": "${FIXTURE}/lista.json"
+          },
+          "stdin": {
+            "tool_name": "Bash",
+            "tool_input": {
+              "command": "gh api -X GET repos/{owner}/{repo}/contents/docs/a.md -f ref=main"
             }
           },
           "expect": {

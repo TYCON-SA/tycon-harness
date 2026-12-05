@@ -1526,6 +1526,8 @@ function status({ cwd = process.cwd(), env = process.env, fetch = false } = {}) 
 // Un pedido, un comentario o una versión creados con `gh` publican texto sin pasar por `git push`. Acá se mira el TEXTO
 // DEL COMANDO (el lector de `gh` de su conector, por scripts/lib/command-readers.js): todo `gh` que no es de lectura y que apunta al repo público del arnés —porque lo
 // nombra (`--repo`, `GH_REPO`, la ruta de `gh api`) o porque se corre en un clon del arnés con un remoto público—.
+// Una llamada a la API que escribe archivos en una rama (la de contenidos, la de datos de git, `createCommitOnBranch`) es un
+// empuje sin `git push`: frena siempre, porque las reglas del empuje no pueden correr sobre él (`empuja` del lector).
 // Límite declarado: es un freno de la sesión del agente. Un `gh` tecleado en una terminal, la web de GitHub u otra
 // herramienta no pasan por acá; eso lo mira la verificación de lo publicado, de noche.
 const ghReader = () => require(path.join(ROOT, 'scripts', 'lib', 'command-readers.js')).lectorDe('gh');
@@ -1703,6 +1705,23 @@ function reviewGhCommand(command, { cwd = process.cwd(), env = process.env, powe
     if (!mine.length) return { code: 0, lines: [] };
     if (facts.sets) return blockedByVariables();
     const where = unknown ? 'no se sabe a qué repo va (se mira como si fuera al repo público del arnés)' : 'publica en el repo público del arnés';
+
+    // Escribir un archivo por la API (de contenidos, de datos de git, o `createCommitOnBranch`) deja un commit en una
+    // rama sin `git push`: es un empuje. Las reglas del empuje —este freno sobre cada commit nuevo y las reglas del repo
+    // (pre-push-repo-rules.js)— corren sobre commits locales, y éste nunca lo fue: no se pueden correr, así que frena,
+    // diga lo que diga el texto. Leer por la API (GET) no es un empuje y no llega acá (`lectura`).
+    const pushers = mine.filter(({ c }) => c.empuja);
+    if (pushers.length) {
+      record('api-push', 'bloqueo');
+      const pushNames = [...new Set(pushers.map(({ c }) => `\`${c.resumen}\``))].join(', ');
+      return { code: 2, lines: [
+        `⛔ ${pushNames} FRENADO — ${where} y escribe archivos en una rama por la API, sin \`git push\`: es un empuje.`,
+        '   Las reglas del empuje (el freno de publicación sobre cada commit y las reglas del repo) corren sobre commits',
+        '   locales, y éste no lo es: no se pueden correr. Nada se publicó.',
+        '   Cómo seguir: hacé el cambio en una copia local, commitealo y subilo con `git push`, así pasa por las mismas',
+        '   reglas que cualquier empuje. Leer por la API (GET) no frena.',
+      ] };
+    }
 
     const unreadable = [...new Set(mine.flatMap(({ c, dir }) => {
       const out = [...c.ilegible];
