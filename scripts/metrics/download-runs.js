@@ -38,9 +38,12 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   node scripts/metrics/download-runs.js [--json] [--budget-ms N] [--no-threads] [--instincts] [--merges-to <dir>]
  *   node scripts/metrics/download-runs.js --overwrites-report [--json]
  *   node scripts/metrics/download-runs.js --harness-node-report [--json]
+ *   node scripts/metrics/download-runs.js --bmad7-report [--json]
  *
  *   --harness-node-report: sólo LISTA el contenedor, como --overwrites-report, y dice por máquina si su
  *   place.json es de una versión que trae el Node propio del arnés; `todas: true` decide cuándo sacar Node 22 de la CI.
+ *   --bmad7-report: lo mismo, con qué BMAD tiene cada máquina y si puede correr la 7 (uv y un Python 3.11 o más), del
+ *   bloque `bmad` de su place.json: a quién le falta algo antes de pasar a todo el equipo a la 7.
  *
  *   (los archivos se bajan de a 8 a la vez, por fases: huellas de las oficinas, registros, coberturas y corridas; `bajar({ concurrencia })` lo
  *   cambia; de a uno, la primera pasada de un espejo vacío no entraría en el tope del sitio). Entre los que vuelan a la
@@ -390,6 +393,7 @@ async function informeDeReescrituras(opts = {}) {
     let version = null;
     let versionDia = null;
     let harnessNode;   // undefined: el place.json no trae la clave (una versión anterior a la que trae el Node propio)
+    let bmad7 = filaBmad7(null);
     try {
       const place = JSON.parse(fs.readFileSync(path.join(dirBuzon, nombre, 'registros', 'place.json'), 'utf8'));
       const v = place && place.install && place.install.version;
@@ -397,12 +401,15 @@ async function informeDeReescrituras(opts = {}) {
       versionDia = place && typeof place.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(place.day) ? place.day : null;
       const hn = place && place.install && place.install.harness_node;
       if (hn && typeof hn === 'object') harnessNode = { own: typeof hn.own === 'boolean' ? hn.own : null, major: Number.isInteger(hn.major) ? hn.major : null };
+      bmad7 = filaBmad7(place);
     } catch (_) { /* sin place.json en el espejo: no medido */ }
     const lista = version === null ? 'no medido' : (compararVersiones(version, VERSION_SOLO_CREAR) >= 0 ? 'sí' : 'no');
     const ultima = m.ultima === null ? null : new Date(m.ultima).toISOString().slice(0, 10);
     const fila = { alias, blobs: m.blobs, reescritos: m.reescritos, sin_fecha_de_creacion: m.sin_fecha_de_creacion, sin_fecha_de_modificacion: m.sin_fecha_de_modificacion, ultima_subida: ultima, version, version_dia: versionDia, lista };
     // sólo para --harness-node-report (no sale en este informe): si el place.json declara el Node del arnés
     Object.defineProperty(fila, 'harnessNode', { value: harnessNode, enumerable: false });
+    // sólo para --bmad7-report (no sale en este informe): si la máquina puede correr BMAD 7
+    Object.defineProperty(fila, 'bmad7', { value: bmad7, enumerable: false });
     maquinas.push(fila);
     if (m.ultima === null || ahora - m.ultima > DIAS_AUSENTE * 86400000) ausentes.push(alias);
   }
@@ -414,6 +421,47 @@ async function informeDeReescrituras(opts = {}) {
   });
   if (opts.log) opts.log(`informe de re-subidas: ${total.blobs} blob(s), ${total.reescritos} re-escrito(s), ${total.sin_fecha_de_creacion + total.sin_fecha_de_modificacion} sin fecha de creación o de modificación (no medido) · ${maquinas.length} máquina(s), ${maquinas.filter((x) => x.lista === 'sí').length} lista(s) para «sólo crear», ${ausentes.length} ausente(s) hace más de ${DIAS_AUSENTE} días`);
   return fin(0, 'medido');
+}
+
+/**
+ * Si una máquina puede correr BMAD 7, de su place.json: `{ variante, uv, python311, lista, falta }`. `lista` es «sí» con
+ * uv y un Python 3.11 o más, «no» si falta alguno (`falta` dice cuál), «no medido» si el place.json no trae el bloque
+ * `bmad` (una versión anterior) o trae valores con otra forma: un dato que no se entiende no se muestra.
+ */
+function filaBmad7(place) {
+  const b = place && place.bmad;
+  const noMedido = { variante: null, uv: null, python311: null, lista: 'no medido', falta: null };
+  if (!b || typeof b !== 'object') return noMedido;
+  const variante = b.variant === '6' || b.variant === '7' ? b.variant : (b.variant === null ? null : undefined);
+  const uv = b.uv === null || (typeof b.uv === 'string' && /^\d+\.\d+\.\d+$/.test(b.uv)) ? b.uv : undefined;
+  const python311 = b.python311 === null || typeof b.python311 === 'boolean' ? b.python311 : undefined;
+  if (variante === undefined || uv === undefined || python311 === undefined) return noMedido;
+  const falta = uv === null ? 'uv' : (python311 === false ? 'Python 3.11' : null);
+  const lista = falta ? 'no' : (python311 === true ? 'sí' : 'no medido');
+  return { variante, uv, python311, lista, falta };
+}
+
+/**
+ * --bmad7-report: qué máquinas pueden pasar a BMAD 7 (uv y un Python 3.11 o más) y cuáles ya la tienen, de su place.json
+ * más nuevo. Sólo LISTA el buzón, como --harness-node-report (sin az, sin sesión o sin rol: salida 0 y «no medido»). Las
+ * que no subieron nada en 14 días van aparte, como ausentes.
+ */
+async function informeBmad7(opts = {}) {
+  const base = await informeDeReescrituras(opts.log ? Object.assign({}, opts, { log: null }) : opts);
+  const r = base.res;
+  if (r.estado !== 'medido') return base;
+  const ausentes = new Set(r.ausentes);
+  const maquinas = r.maquinas.filter((x) => !ausentes.has(x.alias)).map((x) => ({ alias: x.alias, ultima_subida: x.ultima_subida, ...(x.bmad7 || filaBmad7(null)) }));
+  const res = {
+    estado: 'medido', motivo: null, codigo: 0, maquinas, ausentes: [...ausentes],
+    listas: maquinas.filter((x) => x.lista === 'sí').length,
+    con_la_7: maquinas.filter((x) => x.variante === '7').length,
+    les_falta: maquinas.filter((x) => x.lista === 'no').map((x) => ({ alias: x.alias, falta: x.falta })),
+    no_medidas: maquinas.filter((x) => x.lista === 'no medido').map((x) => x.alias),
+    dias_ausente: DIAS_AUSENTE,
+  };
+  if (opts.log) opts.log(`informe de BMAD 7: ${maquinas.length} máquina(s) presente(s), ${res.listas} lista(s), ${res.con_la_7} con la 7, ${res.les_falta.length} con algo que falta, ${res.no_medidas.length} sin medir`);
+  return { codigo: 0, res };
 }
 
 /**
@@ -1350,7 +1398,7 @@ async function bajar(opts = {}) {
   return fin(0, res.bajados ? 'bajado' : (res.sin_tiempo ? 'sin_tiempo' : 'al_dia'));
 }
 
-module.exports = { bajar, bajarUnaCorrida, informeDeReescrituras, informeNodePropio, leerListado, formaDelNombre, nombreMostrable, compararVersiones, VERSION_SOLO_CREAR, negativaDeLectura, carpetasDeMaquina, leerResumenDe, pedir, topeDeBajada, TOPE_EN_VUELO };
+module.exports = { filaBmad7, informeBmad7, bajar, bajarUnaCorrida, informeDeReescrituras, informeNodePropio, leerListado, formaDelNombre, nombreMostrable, compararVersiones, VERSION_SOLO_CREAR, negativaDeLectura, carpetasDeMaquina, leerResumenDe, pedir, topeDeBajada, TOPE_EN_VUELO };
 
 if (require.main === module) {
   require('../lib/legacy-names.js').aliasArgv('scripts/metrics/download-runs.js');
@@ -1359,7 +1407,7 @@ if (require.main === module) {
   const json = args.includes('--json');
   const budget = valor('--budget-ms');
   const stamp = () => new Date().toISOString().slice(0, 19).replace('T', ' ');
-  const accion = args.includes('--harness-node-report') ? informeNodePropio : args.includes('--overwrites-report') ? informeDeReescrituras : bajar;
+  const accion = args.includes('--bmad7-report') ? informeBmad7 : args.includes('--harness-node-report') ? informeNodePropio : args.includes('--overwrites-report') ? informeDeReescrituras : bajar;
   accion({
     budgetMs: budget !== undefined ? Number(budget) : undefined,
     sinHilos: args.includes('--no-threads'),
