@@ -104,6 +104,8 @@ const esTrozoDeMemoria = (rel) => rel === INDICE_DE_MEMORIA || new RegExp(`^${ME
 // después de la última vuelta, así que es papeleo como la evidencia. Sólo esa ruta exacta: el resto de `.tycon/` (la
 // configuración del repo) y las demás carpetas ocultas siguen pidiendo otro ok
 const EXENCIONES_DE_RUNTIME = '.tycon/runtime-waivers.jsonl';
+// …y su carpeta, un archivo por firma (T-515)
+const CARPETA_DE_EXENCIONES_DE_RUNTIME = '.tycon/runtime-waivers';
 const CONFIGURACION = /^(package(-lock)?|npm-shrinkwrap|tsconfig[\w.-]*|jsconfig)\.json$/;
 // un informe de la carpeta qa/: un `.md` hijo directo de una carpeta `qa`, en cualquier nivel
 const ES_INFORME_DE_QA = /(^|\/)qa\/[^/]+\.md$/;
@@ -119,6 +121,7 @@ function esPapeleoDeLaHuella(rel, modo) {
   if (rel.startsWith(`${EVIDENCIA}/`)) return /\.(json|jsonl|md)$/.test(rel);
   if (rel.startsWith(`${MEMORIA}/`) || rel === INDICE_DE_MEMORIA) return esTrozoDeMemoria(rel);
   if (rel === EXENCIONES_DE_RUNTIME) return true;
+  if (path.posix.dirname(rel) === CARPETA_DE_EXENCIONES_DE_RUNTIME && rel.endsWith('.json')) return true;
   // el estado del sprint es papeleo como la story: cambiarlo después de preparar el pedido no es cambiar el código
   const estadoDelSprint = rel.startsWith('specs/') && path.posix.basename(rel) === 'sprint-status.yaml';
   // la carpeta qa/ de una historia puede vivir al lado de specs/ (qa-dir.js): sus informes son papeleo como la story
@@ -303,7 +306,7 @@ function reposAnidadosNuevos(repo, env, tieneHead) {
 
 // El árbol del índice aparte `env`, sin el papeleo: `{ out }` o `{ error, paso, err }`.
 function arbolSinPapeleo(repo, env) {
-  const ls = git(repo, ['ls-files', '-s', '-z', '--', EVIDENCIA, MEMORIA, INDICE_DE_MEMORIA, EXENCIONES_DE_RUNTIME, ...PAPELEO_DE_LA_HUELLA, INFORMES_DE_QA], env);
+  const ls = git(repo, ['ls-files', '-s', '-z', '--', EVIDENCIA, MEMORIA, INDICE_DE_MEMORIA, EXENCIONES_DE_RUNTIME, CARPETA_DE_EXENCIONES_DE_RUNTIME, ...PAPELEO_DE_LA_HUELLA, INFORMES_DE_QA], env);
   if (!ls.ok) return { error: true, paso: 'ls-files', err: ls.err };
   // cada entrada: «<modo> <blob> <etapa>\t<ruta>»
   const fuera = ls.crudo.split('\0').filter(Boolean).map((e) => { const t = e.indexOf('\t'); return [e.slice(0, 6), e.slice(t + 1)]; })

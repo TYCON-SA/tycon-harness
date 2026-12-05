@@ -102,6 +102,8 @@ const { aliasLegacyOptions } = require(path.join(__dirname, 'legacy-options.js')
 // el catálogo de las constancias que llevan el cuadro del dueño, su verificación y el modo de la regla: la misma lista que
 // usan los escritores, y la regla la carga de la base como el resto del código de este portón
 const SRA = require(path.join(__dirname, '..', 'lib', 'signed-record-approval.js'));
+// las constancias que eran un `.jsonl` y ahora se firman un archivo por firma (T-515): el viejo y su carpeta
+const FIRMAS_EN_CARPETA = require(path.join(__dirname, '..', 'lib', 'signed-record-folder.js'));
 const WHERE = 'scripts/ci/tycon-ci-gate.js';
 
 // Las dos llaves que avisan (TYCON_REVIEW_A_DONE y TYCON_ROSTER_NAMES) vuelven a frenar con el mismo valor: `block`
@@ -656,8 +658,8 @@ try {
   approvalsLib = require(path.join(skills, 'tycon-pipeline', 'scripts', 'lib', 'approvals.js'));
 } catch (e) { approvalsFalta = e.message; }
 
-// La constancia del dueño de una exención, en el repo: un renglón de `.tycon/exemptions.jsonl` con la historia y la
-// exención. La anota el gancho del encabezado con la firma (lib/exemptions.js del skill); acá se lee con lo propio del
+// La constancia del dueño de una exención, en el repo: un renglón de `.tycon/exemptions.jsonl` o un archivo de
+// `.tycon/exemptions/` (T-515), con la historia y la exención. La anota el gancho del encabezado con la firma (lib/exemptions.js del skill); acá se lee con lo propio del
 // portón, que corre también donde el skill no está. Un renglón ilegible no cuenta.
 const CONSTANCIAS_DE_EXENCIONES = '.tycon/exemptions.jsonl';
 // la historia y el archivo, las dos cosas: un número de historia se repite entre archivos
@@ -1116,7 +1118,9 @@ const RUTAS_DEL_CATALOGO = Object.freeze([
   ':(icase).github/control-changes.jsonl',
   ':(icase).tycon/control-changes.jsonl',
   ':(icase).tycon/exemptions.jsonl',
+  ':(glob,icase).tycon/exemptions/*.json',
   ':(icase).tycon/runtime-waivers.jsonl',
+  ':(glob,icase).tycon/runtime-waivers/*.json',
   ':(glob,icase)**/.advisors/pipeline-runs/*/approvals.jsonl',
 ]);
 // el renglón que nombra una aprobación, como lo busca `git grep` en el árbol de la base
@@ -1394,7 +1398,7 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit }) {
       const fmAntes = (antes !== null && frontmatter(antes)) || '';
       const eraEsta = !!fmAntes && idDeLaConstancia(escalar(fmAntes, 'story')) === idDeLaConstancia(idBruto);
       const nuevas = exentaAhora.filter((c) => !(eraEsta && new RegExp(`^${c}:\\s*true\\b`, 'm').test(fmAntes)));
-      const constancias = nuevas.length ? contenidoEn(repo, refNuevo, CONSTANCIAS_DE_EXENCIONES) : null;
+      const constancias = nuevas.length ? FIRMAS_EN_CARPETA.leerEnGit((a) => git(repo, a), refNuevo, CONSTANCIAS_DE_EXENCIONES) : null;
       const faltan = nuevas.filter((c) => !tieneConstanciaDeExencion(constancias, idDeLaConstancia(idBruto), c, rel));
       if (faltan.length) {
         hallazgos.push({ archivo: rel, story: idBruto, regla: 'exencion-sin-constancia',
