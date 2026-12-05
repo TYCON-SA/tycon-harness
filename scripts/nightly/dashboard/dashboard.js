@@ -51,7 +51,7 @@ const path = require('path');
 // scripts/tests/tycon-home.test.js). Si está y no carga, tira.
 const stateDirOf = (() => { const lib = path.join(__dirname, '..', '..', 'setup', 'harness', 'tycon-home.js'); return require('fs').existsSync(lib) ? require(lib).stateDir : (h) => path.join(h || require('os').homedir(), '.claude', '.tycon-pipeline'); })();
 const { execSync } = require('child_process');
-const { medida, noMedida, ratio, mediana, pct, num1, edadDias, edadTexto, esc, juzgar, chip, ficha, CSS_BASE, CSS_CHIPS } = require('./common');
+const { medida, noMedida, ratio, mediana, pct, num1, edadDias, edadTexto, esc, juzgar, chip, ficha, CSS_BASE, CSS_CHIPS, DENOMINADORES } = require('./common');
 const { readEnv } = require('../../lib/legacy-names.js');
 const { constancia } = require('../../lib/merge-metrics.js');
 
@@ -182,7 +182,7 @@ function colectarAhora() {
   // en el nocturno la duración de la suite sale de los registros de todas las máquinas (el reductor); en una
   // máquina, de su propio gates.log, con la misma lectura de la línea
   if (AMB.nocturno) L.gates_dur = eq.suite_duracion;
-  const paneles = { corriendo: fuentes.map(fuenteParaSalida), encuentra: encuentra(por), mejora: mejora(por), local: L, extra: extra(por, ctx, cfg), poda: podaPanel(buzon) };
+  const paneles = { corriendo: fuentes.map(fuenteParaSalida), encuentra: encuentra(por), mejora: mejora(por), local: L, extra: extra(por, ctx, cfg), poda: podaPanel(buzon, por['sdlc-stage']) };
   return { hoy, cfg, fuentes, por, faltantes, paneles, cobertura: cobertura(fuentes), buzon };
 }
 
@@ -929,10 +929,10 @@ function denominadorPoda(c) {
     + (sinMedir.length ? `; sin medir: ${sinMedir.map((m) => `${m.alias} (${m.motivo})`).join(' · ')}` : '')
     + (c.corridas.descartadas_sin_hallazgos ? (c.corridas.descartadas_sin_hallazgos === 1 ? '; 1 ejecución de las máquinas sin medir no se cuenta' : `; ${c.corridas.descartadas_sin_hallazgos} ejecuciones de las máquinas sin medir no se cuentan`) : '');
 }
-function podaPanel(buzon = { estado: 'no_aplica' }) {
+function podaPanel(buzon = { estado: 'no_aplica' }, sdlc = null) {
   if (AMB.nocturno && buzon.estado !== 'leido') {
     const n = noLeido(buzon);
-    return { estado: 'no_medido', motivo: n.motivo, candidatas: n, probadas: n };
+    return { estado: 'no_medido', motivo: n.motivo, candidatas: n, probadas: n, revisores: n, tablaRevisores: { estado: 'no_medido', motivo: n.motivo } };
   }
   let r;
   try {
@@ -952,7 +952,7 @@ function podaPanel(buzon = { estado: 'no_aplica' }) {
     //    página por su clase y su mensaje va a la terminal: puede traer rutas del disco, y callado se pierde.
     if (!e.motivo) console.error(`tablero: el cruce de hallazgos por regla falló — ${e.stack || e.message}`);
     const n = noMedida(e.motivo || `el cruce de hallazgos por regla falló (${e.name || 'error'}; el detalle está en la salida de error del tablero)`);
-    return { estado: 'no_medido', motivo: n.motivo, candidatas: n, probadas: n };
+    return { estado: 'no_medido', motivo: n.motivo, candidatas: n, probadas: n, revisores: n, tablaRevisores: { estado: 'no_medido', motivo: n.motivo } };
   }
   const c = r.cobertura;
   const ventana = `${r.ventana.desde} → ${r.ventana.hasta}`;
@@ -967,13 +967,99 @@ function podaPanel(buzon = { estado: 'no_aplica' }) {
     ? { ...ratio(c.banco.examinadas, conRevisor, 'ninguna regla del catálogo tiene un revisor'), den_etiqueta: 'reglas con revisor',
         detalle: `${c.banco.con_caso} tienen un caso que las obliga a marcar; ${c.banco.examinadas} las corrió el último examen (${c.examen.fecha}) y pasaron` }
     : noMedida(`el examen del banco no se puede usar: ${c.examen.motivo}`);
+  const tablaRevisores = tablaPorRevisor(r, sdlc);
   return {
     estado: 'medido', ventana: r.ventana, umbral: r.umbral, total: r.total, resumen: r.resumen,
     candidatas, probadas,
     denominador: denominadorPoda(c),
     cobertura: c, colisiones: r.colisiones,
     filas: r.filas,
+    tablaRevisores, revisores: fichaRevisores(tablaRevisores),
   };
+}
+
+// ─────────────── cada revisor: cuánto frenó, cuánto costó y cuánto se le pasó ───────────────
+// D1: un revisor que corrió en el 90 % o más de las historias revisadas es «revisión base»: su número de defectos es el de
+// la revisión entera, no el suyo (por historia, los que corren siempre reciben casi el mismo número).
+const PCT_REVISION_BASE = 90;
+
+/**
+ * Las dos mitades de la tabla por revisor, unidas por el nombre canónico: lo que frenó y lo que costó (el cruce de la
+ * poda, de las máquinas medidas) y lo que se le pasó (`global.revision_y_defectos` del archivo del día, de los repos).
+ * La columna de defectos sale «no medido» si el archivo del día no la trae o si su ventana no es la del cruce.
+ */
+function tablaPorRevisor(r, sdlc) {
+  const { nombreCanonico } = require('./prune');
+  let defectos = { estado: 'medido', motivo: null };
+  let ryd = null;
+  const leida = desde(sdlc, (d) => {
+    const x = d.global ? d.global.revision_y_defectos : undefined;
+    if (!x || typeof x !== 'object' || !x.ventana || !x.revisores || typeof x.revisores !== 'object' || !Number.isFinite(x.historias_revisadas)) {
+      return noMedida('el archivo del día no trae lo que se le pasó a la revisión: es de antes de la story 2.80, o ningún repo lo pudo medir');
+    }
+    return medida(x.historias_revisadas, x.historias_revisadas, x.historias_revisadas, { doc: x });
+  });
+  if (leida.estado !== 'medido') defectos = { estado: 'no_medido', motivo: leida.motivo };
+  else if (leida.doc.ventana.desde !== r.ventana.desde || leida.doc.ventana.hasta !== r.ventana.hasta) {
+    defectos = { estado: 'no_medido', motivo: `las dos mitades no son del mismo período (los defectos son del ${leida.doc.ventana.desde} al ${leida.doc.ventana.hasta}; lo que frenó y lo que costó, del ${r.ventana.desde} al ${r.ventana.hasta})` };
+  } else ryd = leida.doc;
+  const delRegistro = new Map();
+  if (ryd) {
+    for (const [a, x] of Object.entries(ryd.revisores)) {
+      if (!x || typeof x !== 'object') continue;
+      const c = nombreCanonico(a);
+      const g = delRegistro.get(c) || { revisadas: 0, con_defecto: 0, defectos: 0 };
+      for (const k of ['revisadas', 'con_defecto', 'defectos']) g[k] += Number.isFinite(x[k]) ? x[k] : 0;
+      delRegistro.set(c, g);
+    }
+  }
+  const umbral = r.umbral_salida || { estado: 'no_medido', motivo: 'el cruce no trae los umbrales de salida' };
+  const conFila = new Set();
+  const filas = (r.porRevisor || []).map((f) => {
+    const revisor = nombreCanonico(f.revisor);
+    conFila.add(revisor);
+    const reg = delRegistro.get(revisor);
+    const estado = !ryd ? 'no_medido' : reg ? 'medido' : 'sin_registro';
+    return {
+      revisor, corridas: f.corridas, lanzamientos: f.lanzamientos, hallazgos: f.hallazgos,
+      pct_aplicados: f.pct_aplicados, pct_refutados: f.pct_refutados,
+      minutos_mediana: f.minutos.mediana, minutos_sin_medir: f.minutos.sin_medir,
+      tokens_mediana: f.tokens.mediana, tokens_sin_medir: f.tokens.sin_medir,
+      defectos_estado: estado,
+      revisadas: reg ? reg.revisadas : null, con_defecto: reg ? reg.con_defecto : null, defectos: reg ? reg.defectos : null,
+      base: !!(reg && ryd.historias_revisadas > 0 && reg.revisadas * 100 >= PCT_REVISION_BASE * ryd.historias_revisadas),
+      propuesta: umbral.estado === 'medido' ? f.propuesta === true : null,
+    };
+  });
+  const c = r.cobertura.hallazgos;
+  return {
+    estado: 'medido', ventana: r.ventana, filas, defectos,
+    umbrales: { estado: umbral.estado, motivo: umbral.motivo || null, valores: umbral.valores || null },
+    pie: {
+      maquinas: c.maquinas, maquinas_sin_medir: (c.maquinas_sin_medir || []).length,
+      repos_medidos: ryd ? ryd.repos_medidos : null, repos_total: ryd ? ryd.repos_total : null,
+      historias_revisadas: ryd ? ryd.historias_revisadas : null,
+      defectos_sin_registro: ryd && Number.isFinite(ryd.defectos_sin_registro) ? ryd.defectos_sin_registro : null,
+      defectos_ambiguos: ryd && Number.isFinite(ryd.defectos_ambiguos) ? ryd.defectos_ambiguos : null,
+      sin_fecha: ryd && Number.isFinite(ryd.sin_fecha) ? ryd.sin_fecha : null,
+      rosters_ilegibles: ryd && Number.isFinite(ryd.rosters_ilegibles) ? ryd.rosters_ilegibles : null,
+      sin_fila: ryd ? [...delRegistro.keys()].filter((a) => !conFila.has(a)).length : null,
+    },
+  };
+}
+
+/** La ficha «Revisores para revisar»: cuántos revisores con fila llevan la propuesta de salida. Cero es un número. */
+function fichaRevisores(t) {
+  if (!t || t.estado !== 'medido') return noMedida((t && t.motivo) || 'sin la tabla por revisor');
+  if (t.umbrales.estado !== 'medido') return noMedida(`la propuesta de salida no se puede calcular: ${t.umbrales.motivo}`);
+  if (!t.filas.length) return noMedida('ningún revisor lanzó en las ejecuciones de las máquinas medidas');
+  const u = t.umbrales.valores;
+  return medida(t.filas.filter((f) => f.propuesta).length, t.filas.length, t.filas.length, {
+    unidad: 'conteo', den_etiqueta: DENOMINADORES.revisoresConFila,
+    detalle: `al menos ${u.corridas_minimas} ejecuciones, menos del ${u.aplicados_maximo_pct} % de sus hallazgos arreglados y una mediana de ${u.tokens_mediana_minima} tokens o más por lanzamiento, del ${t.ventana.desde} al ${t.ventana.hasta}`,
+    filas: t.filas.map((f) => ({ revisor: f.revisor, corridas: f.corridas, pct_aplicados: f.pct_aplicados, tokens_mediana: f.tokens_mediana,
+      minutos_mediana: f.minutos_mediana, revisadas: f.revisadas, con_defecto: f.con_defecto, base: f.base, propuesta: f.propuesta })),
+  });
 }
 
 // ─────────────── adaptadores para la vista por pregunta ───────────────
@@ -1750,10 +1836,55 @@ function tablaPoda(P) {
     <table><tr><th>Estado</th><th>Reglas</th></tr>
     ${Object.entries(P.resumen).map(([e, n]) => `<tr><td>${esc(ETIQUETA_ESTADO[e] || e)}</td><td>${n}</td></tr>`).join('\n    ')}
     </table>
-    <table><tr><th>Dueño</th><th>Regla</th><th>Estado</th><th>Hallazgos</th><th>Ejecuciones de su revisor</th><th>Meses</th></tr>
-    ${filas.map((f) => `<tr><td>${esc(f.dueno)}</td><td>${esc(f.regla)}</td><td>${esc(ETIQUETA_ESTADO[f.estado] || f.estado)}${f.estado === 'candidata_a_retiro' ? ' · sabe ponerse roja' : ''}</td><td>${f.hallazgos}</td><td>${f.oportunidades === null ? '—' : f.oportunidades}</td><td>${f.meses === null ? '—' : f.meses}</td></tr>`).join('\n    ')}
+    <table><tr><th>Dueño</th><th>Regla</th><th>Estado</th><th>Hallazgos</th><th>${TASA_RESOLUCION}</th><th>Refutados</th><th>Ejecuciones de su revisor</th><th>Meses</th></tr>
+    ${filas.map((f) => `<tr><td>${esc(f.dueno)}</td><td>${esc(f.regla)}</td><td>${esc(ETIQUETA_ESTADO[f.estado] || f.estado)}${f.estado === 'candidata_a_retiro' ? ' · sabe ponerse roja' : ''}</td><td>${f.hallazgos}</td><td>${pctCien(f.pct_aplicados)}</td><td>${f.refutados}</td><td>${f.oportunidades === null ? '—' : f.oportunidades}</td><td>${f.meses === null ? '—' : f.meses}</td></tr>`).join('\n    ')}
     </table>
     <p class="chart-note">${esc(P.denominador)}. ${c.corridas.sin_por_tipo} ejecuciones no dejaron el conteo por revisor y no aportan: no son cero. ${c.banco.huerfanos ? `${c.banco.huerfanos} caso(s) del banco apuntan a una regla que el catálogo le asigna a otro dueño.` : ''}${colision} Se listan sólo los estados que piden una decisión; «activa», «sin probar» y «sin revisor» se cuentan arriba.</p>
+  </details>`;
+}
+
+// El rótulo de la tasa de resolución: el mismo en la tabla por regla y en la tabla por revisor.
+const TASA_RESOLUCION = 'tasa de resolución: qué parte de sus avisos terminó en un arreglo';
+/** Un porcentaje que ya viene de 0 a 100 (la tasa de resolución, los refutados); sin dato, «—». */
+const pctCien = (x) => (Number.isFinite(x) ? `${String(x).replace('.', ',')} %` : '—');
+
+/**
+ * La tabla por revisor: cuánto frenó (hallazgos y su tasa de resolución), cuánto costó (minutos y tokens
+ * medidos por lanzamiento) y cuánto se le pasó (historias revisadas que volvieron con un defecto propio), con la propuesta
+ * de salida. Sólo nombres de revisor y cuentas: ni sesiones, ni rutas, ni repos, ni historias.
+ */
+function tablaRevisoresHtml(P) {
+  const titulo = 'Cada revisor: cuánto frenó, cuánto costó y cuánto se le pasó';
+  const t = P && P.tablaRevisores;
+  if (!t || t.estado !== 'medido') {
+    return `<details><summary>${titulo}</summary><p class="chart-note">${chip('blind', 'no medido')} ${esc((t && t.motivo) || (P && P.motivo) || 'sin datos')}</p></details>`;
+  }
+  const sinMedir = (n) => (n > 0 ? ` <small>(${n} sin medir)</small>` : '');
+  const minutos = (f) => (f.minutos_mediana === null ? 'sin medir' : String(f.minutos_mediana).replace('.', ',')) + sinMedir(f.minutos_sin_medir);
+  const tokens = (f) => (f.tokens_mediana === null ? 'sin medir' : String(f.tokens_mediana)) + sinMedir(f.tokens_sin_medir);
+  const defectos = (f) => (f.defectos_estado === 'medido'
+    ? `${f.con_defecto} de ${f.revisadas}${f.base ? ' · <b>revisión base</b>' : ''}`
+    : f.defectos_estado === 'sin_registro' ? 'sin registro' : 'no medido');
+  const propuesta = (f) => (f.propuesta === null ? 'no medido' : f.propuesta ? '<b>proponer: sólo en cambios críticos (7.56)</b>' : '—');
+  const p = t.pie;
+  const notas = [`Del ${esc(t.ventana.desde)} al ${esc(t.ventana.hasta)}.`,
+    `Hallazgos y costo: de ${plural(p.maquinas, 'máquina', 'máquinas')} con los hallazgos medidos${p.maquinas_sin_medir ? ` (${p.maquinas_sin_medir} sin medir)` : ''}; minutos y tokens, medianas por lanzamiento de lo medido.`];
+  if (t.defectos.estado === 'medido') {
+    notas.push(`Defectos: de ${p.repos_medidos} de ${p.repos_total} repos; una historia revisada es una cerrada en la ventana con su registro de autoría, y cuenta si después volvió una hija con un defecto propio.`,
+      `«Revisión base»: corrió en el ${PCT_REVISION_BASE} % o más de las ${p.historias_revisadas} historias revisadas; ese número es de la revisión entera, no de cada revisor.`,
+      'Una historia cerrada hace poco tuvo menos tiempo de mostrar un defecto.',
+      `${plural(p.defectos_sin_registro, 'defecto', 'defectos')} sobre historias sin registro de autoría no van a ningún revisor${p.defectos_ambiguos ? `; ${plural(p.defectos_ambiguos, 'hija nombra', 'hijas nombran')} un número de historia repetido y no se atribuye` : ''}.`,
+      `${plural(p.sin_fecha, 'historia cerrada no se pudo', 'historias cerradas no se pudieron')} fechar${p.rosters_ilegibles ? `; ${plural(p.rosters_ilegibles, 'registro de autoría no se pudo', 'registros de autoría no se pudieron')} leer` : ''}.`,
+      `${plural(p.sin_fila, 'revisor del registro de autoría no tiene', 'revisores del registro de autoría no tienen')} fila: no lanzó en las ejecuciones de las máquinas medidas.`);
+  } else notas.push(`Defectos: no medido: ${esc(t.defectos.motivo)}.`);
+  notas.push(t.umbrales.estado === 'medido'
+    ? `La propuesta marca a quien tiene al menos ${t.umbrales.valores.corridas_minimas} ejecuciones, menos del ${t.umbrales.valores.aplicados_maximo_pct} % de sus hallazgos arreglados y una mediana de ${t.umbrales.valores.tokens_mediana_minima} tokens o más (sources.json → prune). <b>Sólo propone: decide una persona.</b>`
+    : `Propuesta: no medido: ${esc(t.umbrales.motivo)}.`);
+  return `<details><summary>${titulo} — ${plural(t.filas.length, 'revisor', 'revisores')}, del ${esc(t.ventana.desde)} al ${esc(t.ventana.hasta)}</summary>
+    <table><tr><th>Revisor</th><th>Ejecuciones</th><th>Hallazgos</th><th>${TASA_RESOLUCION}</th><th>% refutados</th><th>Minutos por lanzamiento</th><th>Tokens por lanzamiento</th><th>Con defecto después, de las revisadas</th><th>Propuesta</th></tr>
+    ${t.filas.map((f) => `<tr><td>${esc(f.revisor)}</td><td>${f.corridas}</td><td>${f.hallazgos}</td><td>${pctCien(f.pct_aplicados)}</td><td>${pctCien(f.pct_refutados)}</td><td>${minutos(f)}</td><td>${tokens(f)}</td><td>${defectos(f)}</td><td>${propuesta(f)}</td></tr>`).join('\n    ')}
+    </table>
+    <p class="chart-note">${notas.join(' ')}</p>
   </details>`;
 }
 
@@ -1782,7 +1913,7 @@ function selloDe(d, ahora) {
 
 function render(d) {
   const cfg = d.cfg, E = d.paneles.extra || {}, L = d.paneles.local || {}, X = d.paneles.encuentra || {}, M = d.paneles.mejora || {};
-  const P = d.paneles.poda || { candidatas: noMedida('sin panel de poda'), probadas: noMedida('sin panel de poda') };
+  const P = d.paneles.poda || { candidatas: noMedida('sin panel de poda'), probadas: noMedida('sin panel de poda'), revisores: noMedida('sin panel de poda') };
   const commit = (() => { try { return execSync('git rev-parse --short HEAD', { cwd: RAIZ, stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim(); } catch (e) { return 'desconocido'; } })();
   const ahora = new Date().toISOString();
   const sello = selloDe(d, ahora);
@@ -1969,6 +2100,7 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-si
     ${F('suites_rojas', 'Suites del arnés en rojo', X.suites, entero, { ok: 'verde', bad: 'rojo' })}
     ${F('', 'Reglas candidatas a retiro: probadas, que nunca encontraron nada con recorrido de sobra', P.candidatas, entero, {}, 'Cada una <b>sabe ponerse roja</b>: retirarla pierde disuasión. <b>La tabla marca; decide una persona.</b>')}
     ${F('', 'Reglas que el banco de pruebas probó de verdad', P.probadas, pct, {}, 'Una regla sin prueba que la obligue a marcar <b>no se juzga</b>: sale «sin probar», nunca candidata.')}
+    ${F('', 'Revisores para revisar: frenan poco y cuestan mucho', P.revisores, entero, {}, 'Los que casi nunca ven arreglado lo que avisan y gastan muchos tokens por lanzamiento: el detalle dice los tres umbrales. <b>La marca propone; decide una persona</b>: ningún revisor se apaga ni se mueve solo. La tabla por revisor, abajo.')}
     ${F('', 'Una ejecución del pipeline, de punta a punta (mediana, horas)', L.corridas, num1, {}, [L.vueltas && L.vueltas.estado === 'medido' ? `<b>${L.vueltas.valor} vueltas de revisión de mediana</b>${L.agentes && L.agentes.estado === 'medido' ? ` y ${L.agentes.valor} agentes por ejecución` : ''}: si los revisores piden en la vuelta 2 y 3 algo que se sabía antes, eso se mueve a la spec.` : null, pieTiempos].filter(Boolean).join(' ') || null)}
     ${F('', 'Respuestas del modelo por ejecución del pipeline (mediana): la variable que explica lo que consume', L.pasos, redondo, {}, 'Una ejecución consume según cuántos pasos da, porque en cada paso el modelo relee todo lo anterior: <b>los tokens son la consecuencia, esto es la palanca</b>. Sale de las ejecuciones de todas las máquinas que las suben. <b>No tiene tope ni color a propósito</b>: primero la serie, y recién si alguna palanca la mueve se discute un umbral.')}
     ${F('', 'Commits por carril: pipeline, atajo declarado o ninguno', L.carriles, entero, {}, 'Sale del hook que ya registra cada commit de una sesión. <b>Los commits hechos fuera de una sesión no se ven</b> (desde la terminal o el editor), ni los que toman el mensaje de un archivo o de una variable: no están en este número, y eso es «no medido», no cero. Un commit hasta 3 h después de cerrar una ejecución cuenta como de esa ejecución; un atajo vencido no es un carril.')}
@@ -1979,6 +2111,7 @@ footer{margin-top:40px;padding-top:16px;border-top:1px solid var(--line);font-si
   </div>
   ${E.fuentes && E.fuentes.estado !== 'medido' ? `<p class="chart-note">${chip('blind', 'no medido')} Las fuentes de la noche: ${esc(E.fuentes.motivo || '')}</p>` : filasFuentes(E.fuentes)}
   ${tablaPoda(P)}
+  ${tablaRevisoresHtml(P)}
   <details><summary>Detalle: las 6 métricas de revisores del capturador, con su cobertura</summary>
     <table><tr><th>Métrica</th><th>Mediana</th><th>Rango</th><th>Cobertura</th></tr>
     ${Object.entries(M.revisores || {}).filter(([k]) => k !== '_error').map(([k, m]) => m.estado === 'medido'

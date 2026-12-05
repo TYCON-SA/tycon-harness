@@ -820,6 +820,140 @@ podar "${C}"; RC=$?
 [ "$(q "d['total']")" = "$(q "len(d['filas'])")" ] && ok "tsuma una fila por par (dueño, regla), ni una más" \
   || mal "tsuma total=$(q "d['total']") filas=$(q "len(d['filas'])")"
 
+# ══════════════════════════════════════════════════════════════════════════════════════════════════
+# cuánto frenó y cuánto costó cada revisor: disposiciones por regla y la fila por revisor
+# ══════════════════════════════════════════════════════════════════════════════════════════════════
+# volcado_detalle: como volcado, con `revisores.detalle` (un renglón por lanzamiento) y, si se pasa, un bloque extra
+#   $1 = dir ; $2 = nombre ; $3 = fecha ISO ; $4 = por_tipo JSON ; $5 = detalle JSON (o «sin») ; $6 = sesión ; $7 = extra JSON
+volcado_detalle() {
+  mkdir -p "$1"
+  python3 - "$1/$2.json" "$3" "$4" "$5" "${6:-sesion-$2}" "${7:-}" <<'PY'
+import json, sys
+dest, fecha, pt, det, sesion, extra = sys.argv[1:7]
+rev = {"estado": "medido", "por_tipo": json.loads(pt)}
+if det != 'sin': rev["detalle"] = json.loads(det)
+if extra: rev.update(json.loads(extra))
+json.dump({"archivedAt": fecha, "marker": {"storyId": "x", "sessionId": sesion, "startedAt": fecha,
+           "repoPath": "/Users/fulano/SourceCode/ClienteSecreto"}, "revisores": rev}, open(dest, "w"))
+PY
+}
+lanz() { printf '{"tipo":"%s","estado":"%s","duracion_ms":%s,"tokens":%s}' "$1" "${2:-medido}" "${3:-null}" "${4:-null}"; }
+HALL() { printf '{"ts":"%s","corrida":"%s","regla":"%s","dueno":"%s","severidad":"WARNING","disposicion":"%s"}\n' "$1" "$2" "$3" "$4" "$5"; }
+# El escenario de la fila por revisor: la historia y los hallazgos de esta máquina se reemplazan por los del caso.
+escenario_280() {          # $1 = nombre → ruta
+  local C; C="$(escenario "$1")"
+  rm -rf "${C}/historia"; mkdir -p "${C}/historia"; : > "${C}/hallazgos.jsonl"
+  echo "${C}"
+}
+fila_rev() { q "next((r for r in d.get('porRevisor', []) if r['revisor']=='$1'), None)"; }
+
+# ── T7 (2.80) · disposiciones y tasa de resolución por regla (AC 6) ──
+# 🔴 Mutación que lo pone en rojo: contar sólo `refutados` (como hoy) → sin `disposiciones`; o `pct_aplicados` = 0 sin
+#    hallazgos → la regla sin hallazgos dice «0 %» cuando no tuvo qué resolver.
+C="$(escenario_280 t7-280)"
+volcado_detalle "${C}/historia" "d-1" "2026-09-01T10:00:00Z" '{"adv-a":1}' sin
+{ HALL 2026-09-01T10:00:00Z c-0000000007a1 R-C1 adv-a fixed; HALL 2026-09-01T10:00:00Z c-0000000007a1 R-C1 adv-a fixed
+  HALL 2026-09-01T10:00:00Z c-0000000007a1 R-C1 adv-a fixed; HALL 2026-09-01T10:00:00Z c-0000000007a1 R-C1 adv-a waived
+  HALL 2026-09-01T10:00:00Z c-0000000007a1 R-C1 adv-a refuted; } >> "${C}/hallazgos.jsonl"
+leidos "${C}/hallazgos.jsonl" d-1; sello "${C}/hallazgos.jsonl" "2026-09-16"
+podar "${C}"; RC=$?
+D1="$(q "json.dumps(next(f['disposiciones'] for f in d['filas'] if f['regla']=='R-C1'), sort_keys=True)")"
+P1="$(q "next(f['pct_aplicados'] for f in d['filas'] if f['regla']=='R-C1')")"
+P3="$(q "next(f['pct_aplicados'] for f in d['filas'] if f['regla']=='R-C3')")"
+D3="$(q "json.dumps(next(f['disposiciones'] for f in d['filas'] if f['regla']=='R-C3'), sort_keys=True)")"
+[ "${RC}" = "0" ] && [ "${D1}" = '{"deferred": 0, "fixed": 3, "open": 0, "refuted": 1, "waived": 1}' ] && [ "${P1}" = "60" ] \
+  && ok "T7 (2.80) las cinco disposiciones de la regla, en cero también, y su tasa de resolución (3 de 5 = 60)" \
+  || mal "T7 (2.80) rc=${RC} disposiciones=${D1} tasa=${P1}, esperaba las cinco claves y 60"
+[ "${P3}" = "None" ] && [ "${D3}" = '{"deferred": 0, "fixed": 0, "open": 0, "refuted": 0, "waived": 0}' ] \
+  && ok "T7 (2.80) una regla sin hallazgos: tasa de resolución null, nunca 0 %" \
+  || mal "T7 (2.80) R-C3 tasa=${P3} disposiciones=${D3}, esperaba None y cinco ceros"
+
+# ── T8 (2.80) · la fila por revisor, con minutos y tokens medidos (AC 7) ──
+# 🔴 Mutación: sumar los lanzamientos de `general-purpose` → aparece su fila; contar el volcado repetido en las dos
+#    máquinas → adv-b con 3 lanzamientos; darle a un revisor el hallazgo de la regla de un freno → adv-a con 3 hallazgos.
+C="$(escenario_280 t8-280)"
+volcado_detalle "${C}/historia" "d-1" "2026-09-01T10:00:00Z" '{"adv-a":2,"general-purpose":1}' \
+  "[$(lanz adv-a medido 60000 40000),$(lanz adv-a medido 120000 60000),$(lanz general-purpose medido 1000 9999)]" s1
+volcado_detalle "${C}/historia" "d-2" "2026-09-02T10:00:00Z" '{"adv-a":1,"adv-b":1}' \
+  "[$(lanz adv-a medido 30000 50000),$(lanz adv-b medido 6000 10000)]" s2
+{ HALL 2026-09-01T10:00:00Z c-0000000008a1 R-C1 adv-a fixed; HALL 2026-09-02T10:00:00Z c-0000000008a2 R-C1 adv-a refuted
+  HALL 2026-09-02T10:00:00Z c-0000000008a2 B-C1 adv-b fixed; HALL 2026-09-02T10:00:00Z c-0000000008a2 F-C1 freno.sh waived; } >> "${C}/hallazgos.jsonl"
+leidos "${C}/hallazgos.jsonl" d-1 d-2; sello "${C}/hallazgos.jsonl" "2026-09-16"
+maquina_buzon "${C}" "equipo-de-fulana" "2026-09-15" "medido" "$(printf '%s\n%s\n%s' \
+  "$(HALL 2026-09-03T10:00:00Z c-0000000008b1 B-C1 adv-b deferred)" '{"volcado":"d-2.json","medida":"con_hallazgos"}' '{"volcado":"d-3.json","medida":"con_hallazgos"}')"
+volcado_detalle "${C}/buzon/equipo-de-fulana" "d-2" "2026-09-02T10:00:00Z" '{"adv-a":1,"adv-b":1}' \
+  "[$(lanz adv-a medido 30000 50000),$(lanz adv-b medido 6000 10000)]" s2
+volcado_detalle "${C}/buzon/equipo-de-fulana" "d-3" "2026-09-03T10:00:00Z" '{"adv-b":1}' "[$(lanz adv-b medido 12000 20000)]" s3
+podar "${C}"; RC=$?
+A="$(q "json.dumps({k: next(r for r in d['porRevisor'] if r['revisor']=='adv-a')[k] for k in ['corridas','lanzamientos','hallazgos','pct_aplicados','pct_refutados','minutos','tokens']}, sort_keys=True)")"
+B="$(q "json.dumps({k: next(r for r in d['porRevisor'] if r['revisor']=='adv-b')[k] for k in ['corridas','lanzamientos','hallazgos','pct_aplicados','minutos','tokens']}, sort_keys=True)")"
+OPA="$(q "next(f['oportunidades'] for f in d['filas'] if f['regla']=='R-C1')")"
+EXP_A='{"corridas": 2, "hallazgos": 2, "lanzamientos": 3, "minutos": {"mediana": 1, "medidos": 3, "sin_medir": 0, "total": 3.5}, "pct_aplicados": 50, "pct_refutados": 50, "tokens": {"mediana": 50000, "medidos": 3, "sin_medir": 0, "total": 150000}}'
+EXP_B='{"corridas": 2, "hallazgos": 2, "lanzamientos": 2, "minutos": {"mediana": 0.15, "medidos": 2, "sin_medir": 0, "total": 0.3}, "pct_aplicados": 50, "tokens": {"mediana": 15000, "medidos": 2, "sin_medir": 0, "total": 30000}}'
+[ "${RC}" = "0" ] && [ "${A}" = "${EXP_A}" ] && [ "${OPA}" = "3" ] \
+  && ok "T8 (2.80) adv-a: 2 corridas y 3 lanzamientos (los del denominador), sus 2 hallazgos, medianas y totales" \
+  || mal "T8 (2.80) rc=${RC} adv-a=${A} (oportunidades R-C1=${OPA}) · esperaba ${EXP_A} y 3 · $(head -c 200 "${ERR}")"
+[ "${B}" = "${EXP_B}" ] && ok "T8 (2.80) adv-b: el volcado de las dos máquinas cuenta una vez (2 lanzamientos, no 3)" \
+  || mal "T8 (2.80) adv-b=${B} · esperaba ${EXP_B}"
+GP="$(q "[r['revisor'] for r in d['porRevisor'] if r['revisor'] not in ('adv-a','adv-b')]")"
+[ "${GP}" = "[]" ] && ok "T8 (2.80) sin fila de general-purpose ni del freno: el hallazgo sin dueño revisor no va a nadie" \
+  || mal "T8 (2.80) filas de más: ${GP}"
+
+# ── T9 (2.80) · del detalle sólo cuatro campos, del estimado nada (AC 8) ──
+# 🔴 Mutación: copiar el renglón entero de `detalle` o leer `estimado` → los valores únicos llegan a la salida.
+C="$(escenario_280 t9-280)"
+volcado_detalle "${C}/historia" "d-1" "2026-09-01T10:00:00Z" '{"adv-a":1}' \
+  '[{"tipo":"adv-a","estado":"medido","duracion_ms":60000,"tokens":40000,"veredicto_reglas":["REGLA-UNICA-77"],"resultado_fuente":"fuente-unica-55","modelo":"modelo-unico-31"}]' s1 \
+  '{"estimado":{"tokens_por_lanzamiento":[987654321,987654322],"fuente":"supuesto-unico-44"}}'
+HALL 2026-09-01T10:00:00Z c-0000000009a1 R-C1 adv-a fixed >> "${C}/hallazgos.jsonl"
+leidos "${C}/hallazgos.jsonl" d-1; sello "${C}/hallazgos.jsonl" "2026-09-16"
+podar "${C}"; RC=$?
+if [ "${RC}" = "0" ] && ! grep -qE 'REGLA-UNICA-77|fuente-unica-55|modelo-unico-31|98765432|supuesto-unico-44' "${OUT}" \
+   && [ "$(q "next(r['tokens']['total'] for r in d['porRevisor'] if r['revisor']=='adv-a')")" = "40000" ]; then
+  ok "T9 (2.80) del detalle sólo tipo, estado, duración y tokens; del estimado, nada"
+else
+  mal "T9 (2.80) rc=${RC} — algo de más del volcado llegó a la salida, o no se midió: $(grep -oE 'REGLA-UNICA-77|fuente-unica-55|modelo-unico-31|98765432.|supuesto-unico-44' "${OUT}" | head -3 | tr '\n' ' ')"
+fi
+
+# ── T10 (2.80) · lo no medido no entra a la mediana (AC 9) ──
+# 🔴 Mutación: contar como 0 un lanzamiento sin detalle o sin tokens → la mediana baja; un revisor sin medidos con 0.
+C="$(escenario_280 t10-280)"
+volcado_detalle "${C}/historia" "d-1" "2026-09-01T10:00:00Z" '{"adv-a":1}' "[$(lanz adv-a medido 60000 40000)]" s1
+volcado_detalle "${C}/historia" "d-2" "2026-09-02T10:00:00Z" '{"adv-a":1}' sin s2
+volcado_detalle "${C}/historia" "d-3" "2026-09-03T10:00:00Z" '{"adv-a":1,"adv-c":1}' \
+  "[$(lanz adv-a medido 120000 null),$(lanz adv-c no_medido null null)]" s3
+leidos "${C}/hallazgos.jsonl" d-1 d-2 d-3; sello "${C}/hallazgos.jsonl" "2026-09-16"
+podar "${C}"; RC=$?
+MA="$(q "json.dumps(next(r for r in d['porRevisor'] if r['revisor']=='adv-a')['minutos'], sort_keys=True)")"
+TA="$(q "json.dumps(next(r for r in d['porRevisor'] if r['revisor']=='adv-a')['tokens'], sort_keys=True)")"
+MC="$(q "json.dumps(next(r for r in d['porRevisor'] if r['revisor']=='adv-c')['minutos'], sort_keys=True)")"
+TC="$(q "json.dumps(next(r for r in d['porRevisor'] if r['revisor']=='adv-c')['tokens'], sort_keys=True)")"
+[ "${RC}" = "0" ] && [ "${MA}" = '{"mediana": 1.5, "medidos": 2, "sin_medir": 1, "total": 3}' ] \
+  && [ "${TA}" = '{"mediana": 40000, "medidos": 1, "sin_medir": 2, "total": 40000}' ] \
+  && ok "T10 (2.80) el volcado sin detalle y el lanzamiento sin tokens van a sin_medir, no a la mediana" \
+  || mal "T10 (2.80) rc=${RC} minutos=${MA} tokens=${TA}"
+[ "${MC}" = '{"mediana": null, "medidos": 0, "sin_medir": 1, "total": null}' ] && [ "${TC}" = '{"mediana": null, "medidos": 0, "sin_medir": 1, "total": null}' ] \
+  && ok "T10 (2.80) un revisor sin ningún lanzamiento medido: mediana y total null" \
+  || mal "T10 (2.80) adv-c minutos=${MC} tokens=${TC}"
+
+# ── T18 (2.80) · la poda de antes sale igual (AC 18) ──
+# La foto es la salida de la poda sin la fila por revisor, sobre el escenario base de arriba.
+# 🔴 Mutación: que las disposiciones o la fila por revisor cambien `hallazgos`, `refutados`, `oportunidades`, `meses` o
+#    el estado de alguna regla.
+C="$(escenario t18-280)"
+podar "${C}"; RC=$?
+FOTO='[["adv-a", "R-C1", "activa", 2, 0, 30, 3], ["adv-a", "R-C2", "candidata_a_retiro", 0, 0, 30, 3], ["adv-a", "R-C3", "sin_examinar", 0, 0, 30, 3], ["adv-a", "R-C4", "rota", 0, 0, 30, 3], ["adv-a", "R-C5", "revision_humana", 6, 5, 30, 3], ["adv-b", "B-C1", "sin_oportunidades_suficientes", 0, 0, 7, 1], ["freno.sh", "F-C1", "sin_revisor", 0, 0, null, null]]'
+RES='{"activa": 1, "candidata_a_retiro": 1, "revision_humana": 1, "rota": 1, "sin_examinar": 1, "sin_oportunidades_suficientes": 1, "sin_revisor": 1}'
+GOT="$(q "json.dumps([[f['dueno'], f['regla'], f['estado'], f['hallazgos'], f['refutados'], f['oportunidades'], f['meses']] for f in d['filas']])")"
+GRES="$(q "json.dumps(d['resumen'], sort_keys=True)")"
+[ "${RC}" = "0" ] && [ "${GOT}" = "${FOTO}" ] && [ "${GRES}" = "${RES}" ] \
+  && ok "T18 (2.80) los siete estados y las filas de la poda salen iguales que antes de la 2.80" \
+  || mal "T18 (2.80) rc=${RC} filas=${GOT} resumen=${GRES}"
+# y sin los umbrales de salida en sources.json (el escenario no los trae), la poda mide igual: no son obligatorios
+PROP="$(q "d['porRevisor'][0].get('propuesta', 'AUSENTE')")"
+[ "${PROP}" = "None" ] && ok "T18 (2.80) sin umbrales de salida, la propuesta es null y la poda no se niega" \
+  || mal "T18 (2.80) propuesta=${PROP}, esperaba None"
+
 echo
 echo "${FALLOS} fallo(s)"
 [ "${FALLOS}" -eq 0 ] || exit 1
