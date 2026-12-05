@@ -89,7 +89,7 @@ function peekText(r) {
   if (r.problem) return r.problem;
   const out = [`${r.name} (${r.sid.slice(0, 8)}) — consultada sin escribirle`];
   if (r.espera) out.push(`  Espera: ${r.espera}`);
-  if (r.paso) out.push(`  Paso de su corrida: ${r.paso}`);
+  if (r.paso) out.push(`  Paso de su ejecución: ${r.paso}`);
   if (r.anotado) {
     const fin = Number.isFinite(r.anotado.endAt) ? `, termina ${hhmm(r.anotado.endAt)}` : '';
     const edad = Number.isFinite(r.anotado.at) ? ` (anotado hace ${ago(r.now - r.anotado.at)}${fin})` : '';
