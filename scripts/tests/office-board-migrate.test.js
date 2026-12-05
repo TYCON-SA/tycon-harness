@@ -289,6 +289,11 @@ test('T30 Migrate_Topes_NoLlenaElDisco @story-8.341 @ac-12', async () => {
   assert.strictEqual(cuarta.cuerpo.codigo, 'migraciones_abiertas');
   // una de las abiertas sigue recibiendo partes
   assert.strictEqual((await parte('a1', chico)).status, 200);
+  // un nombre que sólo existe en el prototipo («constructor», «toString») no es un archivo
+  for (const archivo of ['constructor', 'toString', '__proto__']) {
+    const raro = await tb.atender({ comando: 'migrar-parte', zona: ZONA, pedido: `x-${archivo}`, id: 'a1', n: 2, total: 2, archivo, trozo: t, huella: sha(t) }, quien);
+    assert.strictEqual(raro.status, 422, archivo);
+  }
   // y más de 400 partes no se aceptan
   const muchas = await tb.atender({ comando: 'migrar-parte', zona: ZONA, pedido: 'p', id: 'a1', n: 1, total: 401, archivo: 'tablero', trozo: t, huella: sha(t), indice: chico }, quien);
   assert.strictEqual(muchas.status, 422);

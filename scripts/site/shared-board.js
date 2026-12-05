@@ -46,6 +46,8 @@ const MIGRACION_PARTES_MAX = 400;
 const MIGRACIONES_ABIERTAS_MAX = 3;
 // los archivos que sube la migración, con su nombre en `board/`
 const MIGRACION_ARCHIVOS = { tablero: 'tablero.json', numeros: 'tablero-numeros.json', fotos: 'tablero-fotos.json', hechos: 'tablero-hechos.json' };
+// sólo las claves propias: «constructor» o «toString» se resuelven por el prototipo y no son archivos
+const esArchivo = (k) => typeof k === 'string' && Object.hasOwn(MIGRACION_ARCHIVOS, k);
 // el registro de hechos del sitio: los más nuevos, como el de la máquina (board-core FACTS_KEPT)
 const HECHOS_GUARDADOS = 500;
 const HECHO_TEXTOS = ['historia', 'titulo', 'quien', 'tarea'];
@@ -373,7 +375,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     if (!esObjeto(indice)) return 'la primera parte trae el índice de los archivos';
     if (!indice.tablero) return 'el índice trae el tablero';
     for (const [k, v] of Object.entries(indice)) {
-      if (!MIGRACION_ARCHIVOS[k]) return `el índice trae un archivo que no conozco («${String(k).slice(0, 20)}»)`;
+      if (!esArchivo(k)) return `el índice trae un archivo que no conozco («${String(k).slice(0, 20)}»)`;
       if (!esObjeto(v) || !esHuella(v.sha256) || !Number.isInteger(v.bytes) || v.bytes < 0) return `el índice de ${k} va como { sha256, bytes }`;
     }
     return null;
@@ -394,7 +396,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     const { id, n, total, archivo, trozo, huella } = cuerpo;
     if (typeof id !== 'string' || !MIGRACION_ID.test(id)) return regla(['la migración va con su id: letras, números y guiones']);
     if (!Number.isInteger(total) || total < 1 || total > MIGRACION_PARTES_MAX || !Number.isInteger(n) || n < 1 || n > total) return regla([`la parte va con n y total, enteros, n de 1 a total (hasta ${MIGRACION_PARTES_MAX})`]);
-    if (!MIGRACION_ARCHIVOS[archivo]) return regla([`la parte va con archivo: ${Object.keys(MIGRACION_ARCHIVOS).join(', ')}`]);
+    if (!esArchivo(archivo)) return regla([`la parte va con archivo: ${Object.keys(MIGRACION_ARCHIVOS).join(', ')}`]);
     if (typeof trozo !== 'string') return regla(['la parte va con su trozo de texto']);
     if (huella !== sha(trozo)) return falla(422, 'huella', `la huella de la parte ${n} no coincide con su contenido: llegó cambiada. Se repite la migración desde el principio`);
     if (n === 1) {
@@ -430,7 +432,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
       textos[p.archivo] = (textos[p.archivo] || '') + p.trozo;
     }
     const indice = primera.indice;
-    for (const k of Object.keys(textos)) if (!indice[k]) return { problema: regla([`llegó ${k} y el índice no lo nombra`]) };
+    for (const k of Object.keys(textos)) if (!Object.hasOwn(indice, k)) return { problema: regla([`llegó ${k} y el índice no lo nombra`]) };
     for (const [k, v] of Object.entries(indice)) {
       const t = textos[k] == null ? '' : textos[k];
       if (sha(t) !== v.sha256 || Buffer.byteLength(t) !== v.bytes) return { problema: falla(422, 'huella', `${MIGRACION_ARCHIVOS[k]} armado no coincide con su huella: se repite la migración desde el principio`) };
@@ -684,7 +686,12 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     await anotarFoto(todo.raw.pendientes, tz);
     const meta = B.metaOf(raw) || {};
     const hora = Number.isFinite(todo.info.hora) ? todo.info.hora : todo.writtenAt;
-    return ok({ filas: raw.pendientes, teToca: Array.isArray(meta.teToca) ? meta.teToca : [], base: baseDe(todo.raw), proximo: `T-${todo.numbers.ultimo + 1}`, dados: todo.numbers.dados, ultimoCambio: Number.isFinite(hora) ? new Date(hora).toISOString() : null });
+    // las fechas de «Te toca» y el inicio del pronóstico viajan con la lectura: sin ellas la copia no vence las líneas
+    const extra = {
+      ...(meta.teTocaDesde && typeof meta.teTocaDesde === 'object' && !Array.isArray(meta.teTocaDesde) ? { teTocaDesde: meta.teTocaDesde } : {}),
+      ...(typeof meta.pronosticoDesde === 'string' ? { pronosticoDesde: meta.pronosticoDesde } : {}),
+    };
+    return ok({ filas: raw.pendientes, teToca: Array.isArray(meta.teToca) ? meta.teToca : [], ...extra, base: baseDe(todo.raw), proximo: `T-${todo.numbers.ultimo + 1}`, dados: todo.numbers.dados, ultimoCambio: Number.isFinite(hora) ? new Date(hora).toISOString() : null });
   }
 
   /**

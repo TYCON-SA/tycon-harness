@@ -227,6 +227,7 @@ async function leerDelSitio(sdir, site, { zona, fotos = false } = {}) {
   }
   escribirCopia(sdir, {
     compartido: true, site, hora: Date.now(), filas: c.filas, teToca: Array.isArray(c.teToca) ? c.teToca : [], base: typeof c.base === 'string' ? c.base : null,
+    ...(esObjeto(c.teTocaDesde) ? { teTocaDesde: c.teTocaDesde } : {}), ...(typeof c.pronosticoDesde === 'string' ? { pronosticoDesde: c.pronosticoDesde } : {}),
     proximo: c.proximo, dados: esObjeto(c.dados) ? c.dados : {}, ultimoCambio: typeof c.ultimoCambio === 'string' ? c.ultimoCambio : null, hechos,
     ...(fotosDelSitio !== undefined ? { fotos: fotosDelSitio } : {}),
   });
@@ -375,7 +376,8 @@ function lotesDeMigracion(sdir, { fromCopy }) {
   if (!c || !Array.isArray(c.filas)) throw new Error('esta máquina no tiene una copia del tablero del sitio (tablero-sitio.json)');
   const mayor = c.filas.reduce((m, r) => Math.max(m, numDe(r && r.id) || 0), 0);
   const ultimo = Math.max((numDe(c.proximo) || 1) - 1, mayor);
-  const tablero = texto({ pendientes: c.filas, ...(Array.isArray(c.teToca) && c.teToca.length ? { meta: { teToca: c.teToca } } : {}) });
+  const meta = metaDeLaCopia(c);
+  const tablero = texto({ pendientes: c.filas, ...(meta ? { meta } : {}) });
   return { textos: { tablero, numeros: texto({ ultimo, dados: esObjeto(c.dados) ? c.dados : {} }), fotos: texto(esObjeto(c.fotos) ? c.fotos : {}), hechos: texto(Array.isArray(c.hechos) ? c.hechos : []) }, filas: c.filas, ultimo };
 }
 
@@ -467,8 +469,10 @@ function camposDe(pairs, { nueva = false } = {}) {
 
 /** El id de una fila: un T-n, o un pendiente-n de la cola o de los que ya salieron. */
 function resolverId(sdir, id, now) {
-  const s = String(id || '');
-  if (numDe(s) != null) return { id: s };
+  const s = String(id || '').trim();
+  // t-4 y 4 valen como T-4, igual que en el tablero local
+  const t = core.taskId(s);
+  if (t) return { id: t };
   if (!/^pendiente-\d+$/.test(s)) return { error: `«${s.slice(0, 30)}» no es un T-n ni un pendiente-n` };
   if (leerCola(sdir).renglones.some((r) => r.comando === 'add' && r.pendiente === s)) return { pendiente: s };
   const n = leerNombres(sdir, now)[s];
@@ -499,7 +503,9 @@ async function escribirUno(ctx, base) {
     return { code: 0, lines: [que] };
   }
   if (res.clase === 'sin-red' || res.clase === 'demasiados') {
-    const r = await encolar(sdir, base, { now });
+    // el renglón lleva el mismo id de pedido: si el sitio lo aplicó y sólo se cortó la respuesta, al mandar la cola lo
+    // reconoce como repetido y no lo aplica dos veces
+    const r = await encolar(sdir, { ...base, id: pedido }, { now });
     return { code: 0, lines: [`${SIN_RED}${r.pendiente ? ` (${r.pendiente})` : ''}`, `   (${res.motivo})`] };
   }
   return { code: 2, lines: [`⛔ ${res.motivo}`] };
@@ -512,7 +518,8 @@ function lineasDeCola(sdir) {
     if (r.estado === 'roto') return `${i + 1} · roto · un renglón que no se puede leer: sacalo con board.js queue drop ${i + 1}`;
     const que = r.comando === 'add' ? `add ${r.pendiente} «${(r.campos && r.campos.campos && r.campos.campos.titulo) || ''}»` : r.comando === 'due' ? `due ${r.campos.accion} ${r.campos.linea}` : `${r.comando} ${r.fila}`;
     const motivo = r.respuesta && r.respuesta.motivo ? ` · ${String(r.respuesta.motivo).split('\n')[0]}` : '';
-    return `${i + 1} · ${r.estado} · ${que} · ${new Date(r.at).toISOString().slice(0, 16).replace('T', ' ')}${motivo}`;
+    const hora = Number.isFinite(r.at) ? new Date(r.at).toISOString().slice(0, 16).replace('T', ' ') : 'sin hora';
+    return `${i + 1} · ${r.estado} · ${que} · ${hora}${motivo}`;
   });
 }
 
@@ -593,7 +600,7 @@ async function compartido(ctx, cmd, rest, flags) {
     const file = path.resolve(String(flags.to));
     if (fs.existsSync(file)) return { code: 2, lines: [`⛔ ${file} ya existe: no lo piso. Exportá a otro archivo`] };
     const c = leerCopia(sdir) || {};
-    const out = { pendientes: c.filas || [], meta: { ...(Array.isArray(c.teToca) && c.teToca.length ? { teToca: c.teToca } : {}), base: c.base } };
+    const out = { pendientes: c.filas || [], meta: { ...(metaDeLaCopia(c) || {}), base: c.base } };
     try { core.writeAtomic(file, texto(out)); } catch (e) { return { code: 2, lines: [`⛔ no pude escribir ${file} (${e.code || e.message})`] }; }
     return { code: 0, lines: [`✅ exporté el tablero del sitio (${out.pendientes.length} filas) a ${file}: cambialo y guardalo con board.js save --from ${file}`] };
   }
@@ -738,8 +745,19 @@ function rawDeLaCopia(sdir) {
   const c = leerCopia(sdir) || {};
   const filas = Array.isArray(c.filas) ? c.filas : [];
   const pend = pendientesDeCola(sdir).filter((p) => p.estado === 'pendiente').map((p) => ({ ...p.fila, id: p.pendiente }));
-  const raw = { pendientes: [...filas, ...pend], ...(Array.isArray(c.teToca) && c.teToca.length ? { meta: { teToca: c.teToca } } : {}) };
+  const meta = metaDeLaCopia(c);
+  const raw = { pendientes: [...filas, ...pend], ...(meta ? { meta } : {}) };
   return { raw, text: null };
+}
+
+/** El `meta` del tablero armado desde la copia: «Te toca» con sus fechas y el inicio del pronóstico; null si no hay nada. */
+function metaDeLaCopia(c) {
+  const meta = {
+    ...(Array.isArray(c.teToca) && c.teToca.length ? { teToca: c.teToca } : {}),
+    ...(esObjeto(c.teTocaDesde) ? { teTocaDesde: c.teTocaDesde } : {}),
+    ...(typeof c.pronosticoDesde === 'string' ? { pronosticoDesde: c.pronosticoDesde } : {}),
+  };
+  return Object.keys(meta).length ? meta : null;
 }
 
 module.exports = {

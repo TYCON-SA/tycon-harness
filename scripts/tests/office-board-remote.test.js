@@ -371,6 +371,41 @@ test('T31 BoardRemote_ColaYCopiaRotas_SeDicen @story-8.341 @ac-5', async () => {
   } finally { await sitio.cerrar(); }
 });
 
+test('T32 BoardRemote_PaseAdversarial_Regresiones @story-8.341 @ac-8', async () => {
+  const { sitio, m } = await compartidaSinRed();
+  try {
+    sitio.modo = null;
+    // el envío directo se aplica y la respuesta se corta: la cola lleva el mismo pedido y el sitio no lo duplica
+    sitio.modo = 'cortar';
+    sitio.cortes = 1;
+    const r = await correr(m, sitio.base, ['add', 'titulo=Una sola vez', 'estado=sin-empezar']);
+    assert.match(r.texto, /sin conexión con el sitio/);
+    sitio.modo = null;
+    await BR.drain(m, sitio.base, { zona: ZONA, pausa: async () => {} });
+    assert.strictEqual(cola(m).length, 0);
+    assert.strictEqual(filasDelSitio(sitio.dataDir).filter((x) => x.titulo === 'Una sola vez').length, 1, 'no se duplica');
+    // t-1 y 1 valen como T-1, igual que en el tablero local
+    assert.strictEqual((await correr(m, sitio.base, ['set', 't-1', 'nota=en minúscula'])).code, 0);
+    assert.strictEqual((await correr(m, sitio.base, ['set', '1', 'nota=sin la T'])).code, 0);
+    assert.strictEqual(filasDelSitio(sitio.dataDir).find((x) => x.id === 'T-1').nota, 'sin la T');
+    // las fechas de «Te toca» y el inicio del pronóstico llegan a la copia y a lo que se arma con ella
+    const archivo = path.join(sitio.dataDir, 'board', 'tablero.json');
+    const t = leerJson(archivo);
+    t.meta = { ...(t.meta || {}), teToca: ['firmar algo'], teTocaDesde: { 'firmar algo': '2026-11-01T10:00:00.000Z' }, pronosticoDesde: '2026-11-01' };
+    fs.writeFileSync(archivo, JSON.stringify(t));
+    sitio.usar();
+    assert.strictEqual((await correr(m, sitio.base, ['check'])).code, 0);
+    const meta = BR.rawDeLaCopia(m).raw.meta;
+    assert.deepStrictEqual(meta.teTocaDesde, { 'firmar algo': '2026-11-01T10:00:00.000Z' });
+    assert.strictEqual(meta.pronosticoDesde, '2026-11-01');
+    // un renglón de la cola sin hora se lista igual, y se puede sacar
+    fs.appendFileSync(coord(m, 'tablero-cola.jsonl'), '{"foo":1}\n');
+    const q = await correr(m, sitio.base, ['queue']);
+    assert.strictEqual(q.code, 0, q.texto);
+    assert.match(q.texto, /sin hora/);
+  } finally { await sitio.cerrar(); }
+});
+
 test('T6 BoardRemote_SinRed_VaALaCola @story-8.341 @ac-5', async () => {
   const { sitio, m } = await compartidaSinRed();
   try {
