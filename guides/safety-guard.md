@@ -513,7 +513,7 @@ de la historia para mergear.
 
 Todo freno dice cómo seguir: su mensaje trae un renglón `Cómo seguir: …` con el comando, el archivo o a quién pedirle.
 El banco de controles lo exige: un caso que frena sin decir cómo seguir sale en rojo. Los frenos de antes que todavía
-no lo dicen están en `scripts/controls-bench/way-forward-debt.json`, una lista que sólo se achica.
+no lo dicen están en `scripts/controls-bench/cases/way-forward-debt.json`, una lista que sólo se achica.
 
 Para entender un freno después, o antes de correr algo, sin cambiar nada:
 

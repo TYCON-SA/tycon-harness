@@ -4,7 +4,7 @@
  *
  * Un freno que para y no dice qué hacer deja al agente improvisando: reintenta por otro camino o esquiva el freno. El
  * banco clasifica el cartel de cada caso que frena (`comando`, `llano`, `callejon`) y un callejón es un rojo, salvo que
- * esté en la deuda de antes del requisito (`scripts/controls-bench/way-forward-debt.json`), que sólo se achica.
+ * esté en la deuda de antes del requisito (`scripts/controls-bench/cases/way-forward-debt.json`), que sólo se achica.
  *
  * 🔴 Las mutaciones que más pesan: T1 (un callejón nuevo que pasa en verde), T3 (una deuda pagada que queda en la
  * lista y la deja crecer de nuevo en silencio), T6 (una deuda que nombra un caso que no existe o que no frena).
@@ -93,7 +93,7 @@ test('T5 Classifier_ReadsTheWayForward — «Cómo seguir:», un guion seguido d
 });
 
 test('T6 RealDebt_NamesOnlyRealBlockingCases — la deuda del banco nombra sólo casos que existen y frenan, sin repetidos', () => {
-  const doc = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'controls-bench', 'way-forward-debt.json'), 'utf8'));
+  const doc = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'controls-bench', 'cases', 'way-forward-debt.json'), 'utf8'));
   assert.ok(doc.cases && typeof doc.cases === 'object', 'trae «cases»');
   const env = { ...process.env };
   delete env.TYCON_BENCH_CASES_DIR;

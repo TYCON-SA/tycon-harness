@@ -86,7 +86,7 @@ const KNOWN_GAPS_FILE = process.env.TYCON_BENCH_KNOWN_GAPS
 // La deuda de los frenos que paran sin decir cómo seguir. Como la de los huecos, describe los casos de VERDAD: con
 // otra lista de casos no se exige nada, salvo que se pase su propia deuda (las pruebas del requisito).
 const WAY_FORWARD_DEBT_FILE = process.env.TYCON_BENCH_WAY_FORWARD_DEBT
-  || (process.env.TYCON_BENCH_CASES_DIR ? null : path.join(BENCH_DIR, 'way-forward-debt.json'));
+  || (process.env.TYCON_BENCH_CASES_DIR ? null : path.join(BENCH_DIR, 'cases', 'way-forward-debt.json'));
 
 // ---------- args ----------
 const argv = process.argv.slice(2);

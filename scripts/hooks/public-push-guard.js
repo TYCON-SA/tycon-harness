@@ -1530,7 +1530,7 @@ function status({ cwd = process.cwd(), env = process.env, fetch = false } = {}) 
 // herramienta no pasan por acá; eso lo mira la verificación de lo publicado, de noche.
 const ghReader = () => require(path.join(ROOT, 'scripts', 'lib', 'command-readers.js')).lectorDe('gh');
 // Cómo se sigue cuando el freno no pudo hacer su trabajo (se cayó, no leyó el evento, se le acabó el reloj).
-const RETRY_LINE = 'Cómo seguir: volvé a correr el comando; si vuelve a frenar así, /tycon-harness dice si el arnés quedó bien instalado.';
+const RETRY_LINE = 'Cómo seguir: volvé a correr el comando; si vuelve a frenar así, avisale a quien mantiene el arnés.';
 const READABLE_FORM = 'La forma que este freno sí lee: el texto en un archivo escrito ANTES (en otra llamada) y pasado con `--body-file <archivo>` '
   + '(`--notes-file` en una versión), o el bloque "$(cat <<\'EOF\' … EOF)" con el delimitador entre comillas.';
 
@@ -1757,7 +1757,7 @@ function reviewGhCommand(command, { cwd = process.cwd(), env = process.env, powe
       `⛔ ${names} FRENADO — no pude mirar lo que publica: ${reason}.`,
       '   «No pude mirar» no es «limpio»: nada se publicó.',
       '   Cómo seguir: arreglá lo que dice arriba (un archivo que exista y sea común, o la lista de lo que no se publica) y',
-      '   volvé a correr el comando; si el que falla es el freno, /tycon-harness dice si el arnés quedó bien instalado.',
+      '   volvé a correr el comando; si el que falla es el freno, avisale a quien mantiene el arnés.',
     ] };
   }
 }

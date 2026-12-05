@@ -525,7 +525,7 @@ authorship record before merging.
 
 Every brake says how to go on: its message carries a `Cómo seguir: …` line with the command, the file or whom to ask.
 The controls bench requires it: a case that blocks without saying how to go on is red. The older brakes that still do
-not say it are listed in `scripts/controls-bench/way-forward-debt.json`, a list that can only shrink.
+not say it are listed in `scripts/controls-bench/cases/way-forward-debt.json`, a list that can only shrink.
 
 To understand a brake afterwards, or before running something, without changing anything:
 
