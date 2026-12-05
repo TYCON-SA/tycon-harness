@@ -51,6 +51,18 @@
       "requiere": []
     },
     {
+      "__nota": "«¿por qué me frenó?» y «¿me frenaría?» desde la consola (scripts/tools/why-blocked.js): los últimos frenos del hilo con su regla y cómo seguir, y la consulta a los frenos que sólo deciden en una casa de juguete, sin correr el comando. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/why-blocked-tool.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el banco no deja pasar un freno que para sin decir cómo seguir: un callejón nuevo es rojo, la deuda de antes (way-forward-debt.json) sólo se achica. Corre el banco con casos de juguete; segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/bench-way-forward.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/nightly-dod-notice.test.sh",
       "requiere": []
@@ -842,6 +854,12 @@
       "__nota": "la familia «sin medir no guarda» del freno de guardar, aparte de save-brake.test.js (una suite bajada, con su lista de casos fija): cada lugar donde una consulta que falla frena el guardado.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/save-brake-unmeasured.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-518: el commit de una ejecución lleva su historia, su ejecución y el nivel del modelo, sacados del marcador; sin ellas el freno del commit frena y dice el comando exacto que las agrega; sin ejecución no agrega ni frena; en el camino rápido sólo avisa.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/commit-trailers.test.js",
       "requiere": []
     },
     {

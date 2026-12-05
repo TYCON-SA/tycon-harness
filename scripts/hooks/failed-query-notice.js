@@ -239,7 +239,8 @@ function avisos(cmd, stdout, stderr, opciones = {}) {
     out.push(
       `⚠️  Esa consulta devolvió VACÍO y el código de salida no se podía ver (${c.como}):\n` +
       `   «${c.texto.replace(/\s+/g, ' ').slice(0, 100)}»\n` +
-      '   no sé si «no hay nada» o si el comando FALLÓ — y se ven igual. Antes de concluir, mirá el\n' +
+      '   no sé si «no hay nada» o si el comando FALLÓ — y se ven igual.\n' +
+      '   Cómo seguir: antes de concluir, mirá el\n' +
       comoMirar +
       '   Pasó dos veces: «no hay PR abierto» con una consulta que había fallado.\n',
     );

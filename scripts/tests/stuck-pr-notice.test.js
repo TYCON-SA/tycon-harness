@@ -329,7 +329,7 @@ function ghPull(n, o = {}) {
     auto_merge: null, merge_queue: null, ...o,
   };
 }
-function ponerGh(w, pulls) { fs.writeFileSync(w.ghState, JSON.stringify({ pulls: { 'acme/harness': pulls } })); }
+function ponerGh(w, pulls, extra = {}) { fs.writeFileSync(w.ghState, JSON.stringify({ ...extra, pulls: { 'acme/harness': pulls } })); }
 const claveGh = (n) => `acme/harness#${n}`;
 
 test('Notice_GithubDroppedFromQueue_SaysWhy', () => {
@@ -805,18 +805,21 @@ const listo = (n, o = {}) => verde(n, {
   autoMergeSince: null, lastQueueDrop: { cause: 'ci', reason: 'failed_checks', at: '2026-11-06T14:00:00Z', commit: 'vieja' }, ...o,
 });
 const leidasDe = (...prs) => ({ 'acme/harness': { ok: true, value: prs } });
+// T-529: el re-encolado pide saber quién es del equipo (el autor de `verde` es `quien`) y una punta que sea un commit
+const reenc = (repos, leidas, intentos, ahora = Date.now()) => SPN().paraReencolar(repos, leidas, intentos, ahora, { equipo: { cuentas: ['quien'] } });
+const PUNTA = (n) => String(n).padStart(40, 'c');
 
 test('Requeue_DroppedThenPushed_OncePerHead — se cayó, se empujó y quedó listo: se re-encola una vez por punta', () => {
-  const r = SPN().paraReencolar([ghRepo], leidasDe(listo(1039)), {});
+  const r = reenc([ghRepo], leidasDe(listo(1039)), {});
   assert.deepStrictEqual(r.encolar.map((e) => [e.clave, e.nodeId, e.punta]), [['acme/harness#1039', 'PR_kw1039', 'c1039']]);
   const intentado = { 'acme/harness#1039': { punta: 'c1039', at: '2026-11-06T15:10:00Z', ok: false, detalle: 'x' } };
-  assert.deepStrictEqual(SPN().paraReencolar([ghRepo], leidasDe(listo(1039)), intentado).encolar, [], 'misma punta: no otra vez');
-  assert.strictEqual(SPN().paraReencolar([ghRepo], leidasDe(listo(1039, { sourceCommit: 'otra' })), intentado).encolar.length, 1, 'otra punta: sí');
+  assert.deepStrictEqual(reenc([ghRepo], leidasDe(listo(1039)), intentado).encolar, [], 'misma punta: no otra vez');
+  assert.strictEqual(reenc([ghRepo], leidasDe(listo(1039, { sourceCommit: 'otra' })), intentado).encolar.length, 1, 'otra punta: sí');
 });
 
 test('Requeue_AutoMergeBeforePush_NotQueued — con el auto-merge puesto antes del empuje y fuera de la cola, también', () => {
   const p = listo(1042, { lastQueueDrop: null, autoComplete: true, autoMergeSince: '2026-11-06T14:30:00Z' });
-  assert.strictEqual(SPN().paraReencolar([ghRepo], leidasDe(p), {}).encolar.length, 1);
+  assert.strictEqual(reenc([ghRepo], leidasDe(p), {}).encolar.length, 1);
 });
 
 // 🔴 Falla con: decir «quedó fuera de la cola después del empuje» sin decir cuándo. Un pedido con el auto-merge puesto a
@@ -825,14 +828,14 @@ test('Requeue_AutoMergeBeforePush_NotQueued — con el auto-merge puesto antes d
 test('Requeue_PushAge_SaysWhen — el aviso dice hace cuánto llegó la punta, no sólo «después del empuje»', () => {
   const ahora = Date.parse('2026-11-23T19:30:00Z');
   const p = listo(1419, { lastQueueDrop: null, autoComplete: true, autoMergeSince: '2026-11-21T14:21:12Z', headCommittedAt: '2026-11-21T17:22:58Z', mergeStatus: 'UNKNOWN' });
-  const r = SPN().paraReencolar([ghRepo], leidasDe(p), {}, ahora);
+  const r = reenc([ghRepo], leidasDe(p), {}, ahora);
   assert.match(r.esperan[0].linea, /pedido 1419 \(harness\) quedó fuera de la cola después del empuje de hace 50 h: no lo re-encolo porque no está limpio \(UNKNOWN\)/);
   // un empuje forzado posterior al commit cuenta desde el empuje
   const forzado = listo(1420, { lastQueueDrop: null, autoComplete: true, autoMergeSince: '2026-11-21T14:21:12Z', headCommittedAt: '2026-11-21T17:22:58Z', headPushedAt: '2026-11-23T19:00:00Z', mergeStatus: 'UNKNOWN' });
-  assert.match(SPN().paraReencolar([ghRepo], leidasDe(forzado), {}, ahora).esperan[0].linea, /después del empuje de hace 30 min:/);
+  assert.match(reenc([ghRepo], leidasDe(forzado), {}, ahora).esperan[0].linea, /después del empuje de hace 30 min:/);
   // sin ninguna fecha de la punta, queda como antes
   const sinFecha = listo(1421, { headCommittedAt: '', mergeStatus: 'UNKNOWN' });
-  assert.match(SPN().paraReencolar([ghRepo], leidasDe(sinFecha), {}, ahora).esperan[0].linea, /después del empuje: no lo re-encolo/);
+  assert.match(reenc([ghRepo], leidasDe(sinFecha), {}, ahora).esperan[0].linea, /después del empuje: no lo re-encolo/);
 });
 
 test('Requeue_NotWhen — sin aprobar, no limpio, no verde, borrador, de un bot, en la cola, sin empuje posterior o nunca pidió entrar: no', () => {
@@ -847,7 +850,7 @@ test('Requeue_NotWhen — sin aprobar, no limpio, no verde, borrador, de un bot,
     [{ nodeId: 'PR x"y' }, /sin identificador/],
   ];
   for (const [o, motivo] of casos) {
-    const r = SPN().paraReencolar([ghRepo], leidasDe(listo(7, o)), {});
+    const r = reenc([ghRepo], leidasDe(listo(7, o)), {});
     assert.deepStrictEqual(r.encolar, [], JSON.stringify(o));
     assert.strictEqual(r.esperan.length, 1, JSON.stringify(o));
     assert.match(r.esperan[0].linea, /pedido 7 \(harness\) quedó fuera de la cola después del empuje de hace \d+ (?:min|h): no lo re-encolo porque/);
@@ -857,18 +860,18 @@ test('Requeue_NotWhen — sin aprobar, no limpio, no verde, borrador, de un bot,
   const callados = [{ draft: true }, { author: 'dependabot[bot]' }, { inQueue: true },
     { lastQueueDrop: { cause: 'ci', reason: 'failed_checks', at: '2026-11-06T14:00:00Z', commit: 'c8' } },
     { lastQueueDrop: null }, { lastQueueDrop: { cause: 'ci', reason: 'failed_checks', at: '2026-11-06T14:00:00Z' } }];
-  for (const o of callados) assert.deepStrictEqual(SPN().paraReencolar([ghRepo], leidasDe(listo(8, o)), {}), { encolar: [], esperan: [] }, JSON.stringify(o));
+  for (const o of callados) assert.deepStrictEqual(reenc([ghRepo], leidasDe(listo(8, o)), {}), { encolar: [], esperan: [] }, JSON.stringify(o));
   // en Azure no: no tiene esta cola
   const az = azRepo('harness-maintainers');
-  assert.deepStrictEqual(SPN().paraReencolar([az], { 'acme/Harness/harness-maintainers': { ok: true, value: [listo(9)] } }, {}), { encolar: [], esperan: [] });
+  assert.deepStrictEqual(reenc([az], { 'acme/Harness/harness-maintainers': { ok: true, value: [listo(9)] } }, {}), { encolar: [], esperan: [] });
 });
 
 test('Requeue_RunsTheMutationOnceAndRecords — encola con enqueuePullRequest y anota el intento, salga bien o mal', () => {
   const llamadas = [];
   const bien = (file, args) => { llamadas.push([file, ...args]); return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
-  const item = { clave: 'acme/harness#1039', repo: ghRepo, number: 1039, nodeId: 'PR_kw1039', punta: 'c1039' };
+  const item = { clave: 'acme/harness#1039', repo: ghRepo, number: 1039, nodeId: 'PR_kw1039', punta: PUNTA(1039) };
   const ok = SPN().reencolar([item], { run: bien, env: {}, ahora: Date.parse('2026-11-06T15:10:00Z') });
-  assert.deepStrictEqual(ok['acme/harness#1039'], { punta: 'c1039', nodeId: 'PR_kw1039', at: '2026-11-06T15:10:00.000Z', ok: true, detalle: 'QUEUED' });
+  assert.deepStrictEqual(ok['acme/harness#1039'], { punta: PUNTA(1039), nodeId: 'PR_kw1039', at: '2026-11-06T15:10:00.000Z', ok: true, detalle: 'QUEUED' });
   assert.strictEqual(llamadas.length, 1);
   assert.ok(llamadas[0].some((a) => /enqueuePullRequest/.test(a)), llamadas[0].join(' '));
   assert.ok(llamadas[0].includes('id=PR_kw1039'), llamadas[0].join(' '));
@@ -925,7 +928,7 @@ test('Requeue_BackgroundReadQueuesOncePerHead — la lectura de fondo lo encola,
   const p = ghPull(1039, { node_id: 'PR_kw1039', ci_state: 'SUCCESS', committed_at: HACE(60),
     queue_drop: { kind: 'removed', reason: 'failed_checks', at: HACE(30), before_sha: 'cola'.padStart(40, '0'),
       before_parents: ['main'.padStart(40, '0'), 'vieja'.padStart(40, '0')] } });
-  ponerGh(w, [p]);
+  ponerGh(w, [p], { user: 'quien' });
   refrescarYa(w);
   assert.strictEqual(ghEstado(w).enqueue_calls, 1, 'el commit es de antes de la caída, pero es otra punta: se encola');
   assert.deepStrictEqual(ghEstado(w).pulls['acme/harness'][0].merge_queue, { state: 'QUEUED' });
@@ -933,7 +936,7 @@ test('Requeue_BackgroundReadQueuesOncePerHead — la lectura de fondo lo encola,
   assert.strictEqual(anotado.ok, true);
   assert.strictEqual(anotado.punta, p.head.sha);
   // se vuelve a caer con la misma punta: no se intenta otra vez
-  fs.writeFileSync(w.ghState, JSON.stringify({ pulls: { 'acme/harness': [p] }, enqueue_calls: 1 }));
+  fs.writeFileSync(w.ghState, JSON.stringify({ user: 'quien', pulls: { 'acme/harness': [p] }, enqueue_calls: 1 }));
   refrescarYa(w);
   assert.strictEqual(ghEstado(w).enqueue_calls, 1, 'una sola vez por punta');
   // la misma punta que tenía al caerse no es un empuje nuevo
@@ -943,7 +946,7 @@ test('Requeue_BackgroundReadQueuesOncePerHead — la lectura de fondo lo encola,
   assert.strictEqual(ghEstado(w3).enqueue_calls, undefined);
   // un error de GitHub queda anotado como no encolado
   const w2 = mundo([]);
-  fs.writeFileSync(w2.ghState, JSON.stringify({ pulls: { 'acme/harness': [p] }, enqueue: 'error' }));
+  fs.writeFileSync(w2.ghState, JSON.stringify({ user: 'quien', pulls: { 'acme/harness': [p] }, enqueue: 'error' }));
   refrescarYa(w2);
   const fallo = JSON.parse(fs.readFileSync(path.join(stateDir(w2.home), 'requeued-prs.json'), 'utf8'))[claveGh(1039)];
   assert.strictEqual(fallo.ok, false);
@@ -952,34 +955,34 @@ test('Requeue_BackgroundReadQueuesOncePerHead — la lectura de fondo lo encola,
 
 test('Requeue_ForcePushOfAnOldCommitCounts — con el commit de la caída, una punta distinta es nueva aunque su fecha sea vieja', () => {
   const p = listo(5, { headCommittedAt: '2026-11-06T13:00:00Z', headPushedAt: '2026-11-06T15:00:00Z' });
-  assert.strictEqual(SPN().paraReencolar([ghRepo], leidasDe(p), {}).encolar.length, 1);
+  assert.strictEqual(reenc([ghRepo], leidasDe(p), {}).encolar.length, 1);
 });
 
 test('Requeue_OnlyApprovedOrNoReview — una decisión de revisión desconocida no se re-encola', () => {
   for (const d of ['DISMISSED', 'PENDING', 'algo']) {
-    const r = SPN().paraReencolar([ghRepo], leidasDe(listo(6, { reviewDecision: d })), {});
+    const r = reenc([ghRepo], leidasDe(listo(6, { reviewDecision: d })), {});
     assert.deepStrictEqual(r.encolar, [], d);
     assert.match(r.esperan[0].linea, new RegExp(`la revisión dice ${d}`));
   }
-  assert.strictEqual(SPN().paraReencolar([ghRepo], leidasDe(listo(6, { reviewDecision: 'APPROVED' })), {}).encolar.length, 1);
+  assert.strictEqual(reenc([ghRepo], leidasDe(listo(6, { reviewDecision: 'APPROVED' })), {}).encolar.length, 1);
 });
 
 test('Requeue_GithubIdsWithBase64Chars — un identificador con + o / es válido; uno que empieza con - no', () => {
   for (const id of ['MDExOlB1bGxSZXF1ZXN0MTIzNDU+/abc', 'PR_kwDO/legit==', 'PR_kwDO+legit==']) {
-    assert.strictEqual(SPN().paraReencolar([ghRepo], leidasDe(listo(7, { nodeId: id })), {}).encolar.length, 1, id);
+    assert.strictEqual(reenc([ghRepo], leidasDe(listo(7, { nodeId: id })), {}).encolar.length, 1, id);
   }
-  assert.deepStrictEqual(SPN().paraReencolar([ghRepo], leidasDe(listo(7, { nodeId: '-f' })), {}).encolar, []);
+  assert.deepStrictEqual(reenc([ghRepo], leidasDe(listo(7, { nodeId: '-f' })), {}).encolar, []);
 });
 
 test('Requeue_OrderDoesNotDependOnGithub — el orden de la respuesta no cambia el de los pedidos ni el de los avisos', () => {
-  const a = SPN().paraReencolar([ghRepo], leidasDe(listo(3), listo(1), listo(2)), {}).encolar.map((e) => e.number);
-  const b = SPN().paraReencolar([ghRepo], leidasDe(listo(2), listo(3), listo(1)), {}).encolar.map((e) => e.number);
+  const a = reenc([ghRepo], leidasDe(listo(3), listo(1), listo(2)), {}).encolar.map((e) => e.number);
+  const b = reenc([ghRepo], leidasDe(listo(2), listo(3), listo(1)), {}).encolar.map((e) => e.number);
   assert.deepStrictEqual(a, [1, 2, 3]);
   assert.deepStrictEqual(b, [1, 2, 3]);
 });
 
 test('Requeue_OddAnswersAreNotQueued — una respuesta sin forma, que no es JSON o sin respuesta no cuenta como encolado', () => {
-  const item = { clave: 'acme/harness#1', repo: ghRepo, number: 1, nodeId: 'PR_kw1', punta: 'c1' };
+  const item = { clave: 'acme/harness#1', repo: ghRepo, number: 1, nodeId: 'PR_kw1', punta: PUNTA(1) };
   for (const r of [{ status: 0, stdout: '{}' }, { status: 0, stdout: '{"data":null}' }, { status: 0, stdout: 'no es json' }, null]) {
     const i = SPN().reencolar([item], { run: () => r, env: {}, ahora: 0 })['acme/harness#1'];
     assert.strictEqual(i.ok, false, JSON.stringify(r));
@@ -1009,12 +1012,12 @@ test('Requeue_LinesOrderAndCap — caídas, re-encolados, los que esperan y los 
 
 test('Requeue_FailsClosedOnItsRecord — con los intentos ilegibles no re-encola y lo dice; sin poder anotar, no llama a GitHub', () => {
   const dir = tmp('spn-req-');
-  const leidas = leidasDe(listo(1039));
+  const leidas = leidasDe(listo(1039, { sourceCommit: PUNTA(1039) }));
   let llamadas = 0;
   const run = () => { llamadas += 1; return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
   // ilegible: nada
   fs.writeFileSync(path.join(dir, 'requeued-prs.json'), '{roto');
-  SPN().reencolarLosListos(dir, [ghRepo], leidas, Date.parse('2026-11-06T15:10:00Z'), { run, env: {} });
+  SPN().reencolarLosListos(dir, [ghRepo], leidas, Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo: { cuentas: ['quien'] } });
   assert.strictEqual(llamadas, 0, 'ilegible no es «nunca se intentó»');
   assert.strictEqual(fs.readFileSync(path.join(dir, 'requeued-prs.json'), 'utf8'), '{roto', 'y no lo pisa');
   // sin poder escribir el intento: tampoco llama
@@ -1022,13 +1025,13 @@ test('Requeue_FailsClosedOnItsRecord — con los intentos ilegibles no re-encola
   fs.chmodSync(soloLectura, 0o500);
   try {
     if (process.platform !== 'win32' && process.getuid?.() !== 0) {
-      SPN().reencolarLosListos(soloLectura, [ghRepo], leidas, Date.parse('2026-11-06T15:10:00Z'), { run, env: {} });
+      SPN().reencolarLosListos(soloLectura, [ghRepo], leidas, Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo: { cuentas: ['quien'] } });
       assert.strictEqual(llamadas, 0, 'sin anotar el intento, no se encola');
     }
   } finally { fs.chmodSync(soloLectura, 0o700); }
   // legible: llama una vez y anota
   const bien = tmp('spn-ok-');
-  SPN().reencolarLosListos(bien, [ghRepo], leidas, Date.parse('2026-11-06T15:10:00Z'), { run, env: {} });
+  SPN().reencolarLosListos(bien, [ghRepo], leidas, Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo: { cuentas: ['quien'] } });
   assert.strictEqual(llamadas, 1);
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(bien, 'requeued-prs.json'), 'utf8'))['acme/harness#1039'].ok, true);
 });
@@ -1067,10 +1070,10 @@ test('CodeScanning_GreenIdle_NotReadyWithoutIt — con el análisis en rojo, cor
 });
 
 test('CodeScanning_Requeue_NotWithoutIt — no se re-encola sin el análisis en verde, y dice por qué', () => {
-  const r = SPN().paraReencolar([ghRepo], leidasDe(listo(7, analisis('falta', 'el análisis de seguridad no corrió en la punta'))), {});
+  const r = reenc([ghRepo], leidasDe(listo(7, analisis('falta', 'el análisis de seguridad no corrió en la punta'))), {});
   assert.deepStrictEqual(r.encolar, []);
   assert.match(r.esperan[0].linea, /no lo re-encolo porque su análisis de seguridad no está en verde \(el análisis de seguridad no corrió en la punta\)/);
-  assert.strictEqual(SPN().paraReencolar([ghRepo], leidasDe(listo(7, analisis('verde'))), {}).encolar.length, 1, 'en verde, se re-encola');
+  assert.strictEqual(reenc([ghRepo], leidasDe(listo(7, analisis('verde'))), {}).encolar.length, 1, 'en verde, se re-encola');
 });
 
 test('CodeScanning_RuleNotRequired_OnlyWithAnAffectedPr — la regla que no lo exige se dice una vez por repo, sólo con un pedido afectado', () => {
@@ -1108,7 +1111,7 @@ test('Requeue_FailedChecksSameHead_NotRequeued — se cayó por pruebas y la pun
   const punta = 'd'.repeat(40);
   const pull = ghPull(1536, { node_id: 'PR_kw1536', ci_state: 'SUCCESS', head: { ref: 'wt/fila82', sha: punta }, committed_at: HACE(90),
     queue_drop: { kind: 'removed', reason: 'failed_checks', at: HACE(30), before_sha: '8'.repeat(40), before_parents: ['1'.repeat(40), punta] } });
-  ponerGh(w, [pull]);
+  ponerGh(w, [pull], { user: 'quien' });
   refrescarYa(w);
   assert.strictEqual(ghEstado(w).enqueue_calls, undefined, 'la misma punta que cayó por pruebas no vuelve a la cola');
   const r = correr(w);
@@ -1116,10 +1119,10 @@ test('Requeue_FailedChecksSameHead_NotRequeued — se cayó por pruebas y la pun
   assert.match(r.out, /pedido 1536 \(harness\) se cayó de la cola hace 30 min: la CI combinada salió en rojo\. No lo re-encolo: tiene la misma punta con la que cayó; con una punta nueva, sí · wt\/fila82/);
   // un motivo que no se conoce, con la misma punta: tampoco
   for (const cause of ['ci', 'other']) {
-    assert.deepStrictEqual(SPN().paraReencolar([ghRepo], leidasDe(listo(7, { lastQueueDrop: caidaCon({ cause, commit: 'c7' }) })), {}), { encolar: [], esperan: [] }, cause);
+    assert.deepStrictEqual(reenc([ghRepo], leidasDe(listo(7, { lastQueueDrop: caidaCon({ cause, commit: 'c7' }) })), {}), { encolar: [], esperan: [] }, cause);
   }
   // le empujan una punta nueva: se re-encola, como siempre
-  ponerGh(w, [{ ...pull, head: { ...pull.head, sha: 'f'.repeat(40) }, committed_at: HACE(5) }]);
+  ponerGh(w, [{ ...pull, head: { ...pull.head, sha: 'f'.repeat(40) }, committed_at: HACE(5) }], { user: 'quien' });
   refrescarYa(w);
   assert.strictEqual(ghEstado(w).enqueue_calls, 1, 'con otra punta se re-encola');
 });
@@ -1128,25 +1131,25 @@ test('Requeue_ConflictOrQueueTimeout_OncePerHead — por choque o porque la cola
   for (const cause of ['conflict', 'timeout']) {
     for (const commit of ['c7', undefined]) {
       const p = listo(7, { lastQueueDrop: caidaCon({ cause, commit }) });
-      assert.strictEqual(SPN().paraReencolar([ghRepo], leidasDe(p), {}).encolar.length, 1, `${cause} ${commit}`);
+      assert.strictEqual(reenc([ghRepo], leidasDe(p), {}).encolar.length, 1, `${cause} ${commit}`);
       const intentado = { 'acme/harness#7': { punta: 'c7', at: '2026-11-06T15:10:00Z', ok: true, detalle: 'QUEUED' } };
-      assert.deepStrictEqual(SPN().paraReencolar([ghRepo], leidasDe(p), intentado).encolar, [], `${cause} ${commit}: una vez`);
+      assert.deepStrictEqual(reenc([ghRepo], leidasDe(p), intentado).encolar, [], `${cause} ${commit}: una vez`);
     }
   }
   // si todavía no está listo, dice por qué cayó, no «después del empuje»
-  const r = SPN().paraReencolar([ghRepo], leidasDe(listo(7, { mergeStatus: 'DIRTY', lastQueueDrop: caidaCon({ cause: 'conflict', commit: 'c7' }) })), {});
+  const r = reenc([ghRepo], leidasDe(listo(7, { mergeStatus: 'DIRTY', lastQueueDrop: caidaCon({ cause: 'conflict', commit: 'c7' }) })), {});
   assert.match(r.esperan[0].linea, /pedido 7 \(harness\) quedó fuera de la cola porque choca con main: no lo re-encolo porque no está limpio \(DIRTY\)/);
   // de la lectura de GitHub: la cola venció esperando sus controles (`checks_timed_out`), se re-encola y lo dice
   const w = mundo([]);
   const punta = 'e'.repeat(40);
   const pull = ghPull(1365, { node_id: 'PR_kw1365', ci_state: 'SUCCESS', head: { ref: 'fix/1365', sha: punta }, committed_at: HACE(90),
     queue_drop: { kind: 'removed', reason: 'checks_timed_out', at: HACE(30), before_sha: '9'.repeat(40), before_parents: ['1'.repeat(40), punta] } });
-  ponerGh(w, [pull]);
+  ponerGh(w, [pull], { user: 'quien' });
   refrescarYa(w);
   assert.strictEqual(ghEstado(w).enqueue_calls, 1, 'la cola venció: se re-encola');
   fijarIntento(w, claveGh(1365), { at: HACE(20) });
   // se vuelve a caer igual, con la misma punta: no otra vez, y lo dice
-  fs.writeFileSync(w.ghState, JSON.stringify({ pulls: { 'acme/harness': [{ ...pull, queue_drop: { ...pull.queue_drop, at: HACE(5) } }] }, enqueue_calls: 1 }));
+  fs.writeFileSync(w.ghState, JSON.stringify({ user: 'quien', pulls: { 'acme/harness': [{ ...pull, queue_drop: { ...pull.queue_drop, at: HACE(5) } }] }, enqueue_calls: 1 }));
   refrescarYa(w);
   assert.strictEqual(ghEstado(w).enqueue_calls, 1, 'una sola vez con la misma punta');
   const r2 = correr(w);
@@ -1158,7 +1161,7 @@ test('Requeue_DropCommitUnknown_NotGuessedByDates — sin saber con qué punta c
   // un commit, o un empuje forzado, posteriores a la caída no alcanzan
   for (const o of [{ headCommittedAt: '2026-11-06T15:00:00Z' }, { headCommittedAt: '2026-11-06T13:00:00Z', headPushedAt: '2026-11-06T15:00:00Z' }]) {
     for (const cause of ['ci', 'other']) {
-      assert.deepStrictEqual(SPN().paraReencolar([ghRepo], leidasDe(listo(5, { ...o, lastQueueDrop: caidaCon({ cause }) })), {}), { encolar: [], esperan: [] }, `${cause} ${JSON.stringify(o)}`);
+      assert.deepStrictEqual(reenc([ghRepo], leidasDe(listo(5, { ...o, lastQueueDrop: caidaCon({ cause }) })), {}), { encolar: [], esperan: [] }, `${cause} ${JSON.stringify(o)}`);
     }
   }
   // de la lectura de GitHub: una salida a mano (sin commit) y un commit de la cola que no es un merge de dos padres
@@ -1422,4 +1425,47 @@ test('Coordinadora_ColaEnVivo_UnaConsultaPorLosIdentificadores — con gh: en la
   fs.writeFileSync(w.ghState, JSON.stringify({ queue_error: true }));
   assert.strictEqual(SPN().colaEnVivo(['PR_kw882'], { env }), null, 'sin respuesta es «no sé», no «afuera»');
   assert.deepStrictEqual([...SPN().colaEnVivo(['tiene espacios'], { env }).entries()], [], 'un identificador raro no se pregunta');
+});
+
+// T-529: el re-encolado de fondo encola sin ningún click. Un pedido de afuera del equipo, o desde una copia ajena (un fork),
+// no se re-encola nunca: a ése lo encola la persona con la firma del pedido de afuera, y un empuje nuevo suyo no entra solo.
+const OID = (n) => String(n).padStart(40, 'c');
+const equipo = { cuentas: ['quien'] };
+
+test('Requeue_NeverForOutsideAuthorOrFork @T-529 — de afuera o desde un fork no se re-encola, y se dice por qué', () => {
+  const deAfuera = SPN().paraReencolar([ghRepo], leidasDe(listo(41, { author: 'externo' })), {}, Date.now(), { equipo });
+  assert.deepStrictEqual(deAfuera.encolar, [], 'autor de afuera: no se encola');
+  assert.match(deAfuera.esperan[0].linea, /pedido 41 .*no lo re-encolo porque es de externo, de afuera del equipo/);
+  const fork = SPN().paraReencolar([ghRepo], leidasDe(listo(42, { fromFork: true })), {}, Date.now(), { equipo });
+  assert.deepStrictEqual(fork.encolar, [], 'desde un fork: no se encola aunque el autor figure en el equipo');
+  assert.match(fork.esperan[0].linea, /pedido 42 .*viene de una copia ajena del repo/);
+  const propio = SPN().paraReencolar([ghRepo], leidasDe(listo(43, { fromFork: false })), {}, Date.now(), { equipo });
+  assert.deepStrictEqual(propio.encolar.map((e) => e.number), [43], 'del equipo y del repo: sí');
+});
+
+test('Requeue_UnknownTeam_FailsClosed @T-529 — sin saber quién es del equipo no se re-encola nada', () => {
+  assert.deepStrictEqual(SPN().paraReencolar([ghRepo], leidasDe(listo(44)), {}).encolar, [], 'sin la lista');
+  assert.deepStrictEqual(SPN().paraReencolar([ghRepo], leidasDe(listo(44)), {}, Date.now(), { equipo: { error: 'no pude' } }).encolar, [], 'con la lista ilegible');
+});
+
+test('Requeue_PinsTheHeadItChecked @T-529 — encola con expectedHeadOid igual a la punta revisada; sin punta válida no llama', () => {
+  const llamadas = [];
+  const run = (file, args) => { llamadas.push(args); return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
+  const r = SPN().reencolar([{ clave: 'acme/harness#45', repo: ghRepo, number: 45, nodeId: 'PR_kw45', punta: OID(45) }], { run, env: {}, plataforma: 'linux' });
+  assert.strictEqual(r['acme/harness#45'].ok, true);
+  assert.match(llamadas[0].join(' '), /expectedHeadOid:\$oid/, 'la mutación fija la punta');
+  assert.ok(llamadas[0].includes(`oid=${OID(45)}`), 'con la punta que se revisó');
+  const sin = SPN().reencolar([{ clave: 'acme/harness#46', repo: ghRepo, number: 46, nodeId: 'PR_kw46', punta: 'otra' }], { run, env: {}, plataforma: 'linux' });
+  assert.strictEqual(llamadas.length, 1, 'una punta que no es un commit no se encola');
+  assert.strictEqual(sin['acme/harness#46'].ok, false);
+});
+
+test('Requeue_Background_SkipsOutsideAuthor @T-529 — la lectura de fondo no llama a GitHub por un pedido de afuera', () => {
+  const dir = tmp('spn-529-');
+  let llamadas = 0;
+  const run = () => { llamadas += 1; return { status: 0, stdout: '{"data":{"enqueuePullRequest":{"mergeQueueEntry":{"state":"QUEUED"}}}}' }; };
+  SPN().reencolarLosListos(dir, [ghRepo], leidasDe(listo(47, { author: 'externo', sourceCommit: OID(47) })), Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo });
+  assert.strictEqual(llamadas, 0);
+  SPN().reencolarLosListos(dir, [ghRepo], leidasDe(listo(48, { sourceCommit: OID(48) })), Date.parse('2026-11-06T15:10:00Z'), { run, env: {}, equipo });
+  assert.strictEqual(llamadas, 1, 'el del equipo sí');
 });

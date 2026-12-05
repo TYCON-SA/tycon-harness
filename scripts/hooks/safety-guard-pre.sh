@@ -331,6 +331,7 @@ cannot_read() {
     fix="que node (requisito del arnés) esté en el PATH con el que arranca la herramienta: abrila desde una terminal donde ande node -v, o sumá la carpeta de node al PATH de tu perfil, y reiniciá la sesión"
   fi
   echo "⛔ TYCON safety-guard no pudo leer este comando y lo frenó: ${reason}. Sin leerlo no sabe si es un rm -rf / o un push forzado a main. Arreglo: ${fix}." >&2
+  echo "Cómo seguir: hacé ese arreglo y volvé a correr el comando." >&2
   exit 2
 }
 
