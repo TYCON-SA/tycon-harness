@@ -36,6 +36,14 @@ function homeDeMaquina() {
     hooks: { SessionStart: [] },
     effortLevel: 'xhigh',
   }));
+  // los servidores del usuario: engram instalado aparte (el complemento nuevo no lo trae) y otro que no va
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({
+    mcpServers: {
+      engram: { type: 'stdio', command: '/opt/engram/bin/engram', args: ['mcp', '--tools=agent'], env: {} },
+      codegraph: { type: 'stdio', command: 'codegraph', args: ['serve'] },
+    },
+    projects: { '/srv/fuera-de-la-caja': { mcpServers: { otro: { command: 'otro' } } } },
+  }));
   return home;
 }
 
@@ -70,6 +78,25 @@ test('Claude_SinConfiguracionDelUsuario — la sesión no carga el settings.json
   // sin engram en la máquina, nada que habilitar: no se inventa
   const vacia = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-iso-vacia-'));
   assert.deepStrictEqual(iso.claudeIsolation({ home: vacia }).settings.enabledPlugins, undefined);
+  assert.ok(!iso.claudeIsolation({ home: vacia }).args.includes('--mcp-config'), 'sin servidor engram, ningún servidor');
+});
+
+test('Claude_ServidorEngramDelUsuario — el servidor engram instalado aparte llega a la sesión, y ningún otro', () => {
+  const iso = require(ISOLATION);
+  const r = iso.claudeIsolation({ home: homeDeMaquina() });
+  const i = r.args.indexOf('--mcp-config');
+  assert.ok(i >= 0, `pasa --mcp-config: ${r.args.join(' ')}`);
+  const cfg = JSON.parse(r.args[i + 1]);
+  assert.deepStrictEqual(Object.keys(cfg.mcpServers), ['engram'], 'sólo engram: ni codegraph ni los servidores de un proyecto');
+  assert.equal(cfg.mcpServers.engram.command, '/opt/engram/bin/engram', 'tal como lo tiene el usuario');
+  assert.ok(r.args.includes('--strict-mcp-config'), 'estricto: sin los conectores de la cuenta');
+  assert.equal(r.warning, null);
+  // un ~/.claude.json ilegible se dice: los casos con memoria caerían sin motivo
+  const rota = fs.mkdtempSync(path.join(os.tmpdir(), 'bench-iso-rota-'));
+  fs.writeFileSync(path.join(rota, '.claude.json'), '{ no es json');
+  const r2 = iso.claudeIsolation({ home: rota });
+  assert.ok(!r2.args.includes('--mcp-config'));
+  assert.match(String(r2.warning), /\.claude\.json/);
 });
 
 test('Codex_SinConfiguracionDelUsuario — la sesión corre con una CODEX_HOME propia: el perfil y la llave, nada más', () => {
