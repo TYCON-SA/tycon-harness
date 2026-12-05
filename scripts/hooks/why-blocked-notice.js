@@ -63,17 +63,17 @@ function commandOf(input) {
   return Array.isArray(c) ? c.join(' ') : String(c || '');
 }
 
-/** `{ message, command, at }` del último freno del hilo, o null. Sirve para los hilos de Claude Code y de Codex. */
-function lastBrake(records) {
+/** Los frenos del hilo, del primero al último: `[{ message, command, at }]`. Sirve para los hilos de Claude Code y de Codex. */
+function brakesOf(records) {
   const calls = new Map();
-  let last = null;
+  const out = [];
   for (const r of records) {
     const p = r && r.type === 'response_item' && r.payload && typeof r.payload === 'object' ? r.payload : null;
     if (p) {
       if (/^(?:custom_tool_call|function_call|local_shell_call)$/.test(String(p.type)) && p.call_id) calls.set(p.call_id, commandOf(p.input !== undefined ? p.input : p.arguments));
       if (/^(?:custom_tool_call_output|function_call_output)$/.test(String(p.type))) {
         const m = CODEX_BRAKE.exec(textOf(p.output));
-        if (m) last = { message: m[1], command: calls.get(p.call_id) || '', at: r.timestamp };
+        if (m) out.push({ message: m[1], command: calls.get(p.call_id) || '', at: r.timestamp });
       }
       continue;
     }
@@ -87,11 +87,17 @@ function lastBrake(records) {
         if (!CLAUDE_BRAKE.test(t)) continue;
         let rest = t.replace(CLAUDE_BRAKE, '');
         if (rest.startsWith('[')) { const i = rest.indexOf(']: '); if (i >= 0) rest = rest.slice(i + 3); }
-        last = { message: rest, command: calls.get(b.tool_use_id) || '', at: r.timestamp };
+        out.push({ message: rest, command: calls.get(b.tool_use_id) || '', at: r.timestamp });
       }
     }
   }
-  return last;
+  return out;
+}
+
+/** `{ message, command, at }` del último freno del hilo, o null. */
+function lastBrake(records) {
+  const all = brakesOf(records);
+  return all.length ? all[all.length - 1] : null;
 }
 
 function clean(s, max) {
@@ -122,7 +128,7 @@ function notice(d) {
   ].join('\n');
 }
 
-module.exports = { asksWhy, lastBrake, notice };
+module.exports = { asksWhy, brakesOf, lastBrake, readRecords, clean, notice };
 
 if (require.main === module) {
   try {

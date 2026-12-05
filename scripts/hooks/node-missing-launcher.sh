@@ -33,7 +33,8 @@ sep='["'"'"', 	\\]+'
 tok='[^"'"'"', 	\;&|()<>]+'
 gh_publica="(^|[^A-Za-z0-9_.-])gh(\\.exe)?${sep}(${tok}${sep})*(pr|issue|release|api|gist|repo|label)([\"', 	\\\;&|()<>]|\$)"
 if printf '%s\n%s' "$raw" "$leido" | grep -Eiq "$gh_publica" || printf '%s' "$raw" | grep -q 'push'; then
-  echo "⛔ FRENADO — el freno de publicación no pudo arrancar: no encuentro ${runner} (Node). Este comando puede publicar y lo que no se pudo mirar no sale. Instalá Node o reinstalá el arnés." >&2
+  echo "⛔ FRENADO — el freno de publicación no pudo arrancar: no encuentro ${runner} (Node). Este comando puede publicar y lo que no se pudo mirar no sale." >&2
+  echo "Cómo seguir: instalá Node o reinstalá el arnés, y volvé a correr el comando." >&2
   exit 2
 fi
 echo "[public-push-guard] no pude arrancar (no encuentro ${runner}, Node): este comando no publica, así que pasa. Instalá Node o reinstalá el arnés." >&2

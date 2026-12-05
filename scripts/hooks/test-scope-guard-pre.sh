@@ -238,6 +238,8 @@ Regla (test-execution-discipline.md):
     pipeline la corre por test-gate.sh). Nunca en paralelo con subagentes. Fuera de eso, correrla igual
     lo decide la persona, no el agente: no le dictes cómo. Si pregunta cómo seguir, señalale la guía
     (guides/test-execution-discipline.md).
+
+Cómo seguir: corré sólo las pruebas de lo que tocaste, con el filtro de arriba.
 EOF
   constancia suite-completa bloqueo
   exit 2

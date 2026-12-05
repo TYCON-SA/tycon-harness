@@ -51,6 +51,18 @@
       "requiere": []
     },
     {
+      "__nota": "«¿por qué me frenó?» y «¿me frenaría?» desde la consola (scripts/tools/why-blocked.js): los últimos frenos del hilo con su regla y cómo seguir, y la consulta a los frenos que sólo deciden en una casa de juguete, sin correr el comando. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/why-blocked-tool.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el banco no deja pasar un freno que para sin decir cómo seguir: un callejón nuevo es rojo, la deuda de antes (way-forward-debt.json) sólo se achica. Corre el banco con casos de juguete; segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/bench-way-forward.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/nightly-dod-notice.test.sh",
       "requiere": []
