@@ -18,6 +18,10 @@ HOME="$(mktemp -d)"; export HOME
 FALLOS=0
 ok()  { echo "  ok   — $1"; }
 mal() { echo "  MAL  — $1"; FALLOS=$((FALLOS+1)); }
+# copia_escribible <destino> [origen]: copia scripts/ del árbol (u otro origen) a un temporal y le devuelve al dueño el
+# permiso de escribir. El pase adversarial corre esta suite en una copia de sólo lectura y `cp -R` copia ese permiso:
+# sin el chmod, el caso que rompe a propósito un archivo de su copia daba «Permission denied» (T-540).
+copia_escribible() { cp -R "${2:-$RAIZ/scripts}" "$1" && chmod -R u+w "$1"; }
 
 # Huella del entregable ANTES de correr nada — la lee C-27, al final del archivo.
 # Se compara ANTES/DESPUÉS y NO "¿el árbol está limpio?": el dev puede tenerlo modificado a
@@ -28,6 +32,10 @@ ENTREGABLE="$RAIZ/artifacts/tablero-del-arnes.html"
 HUELLA_ANTES="$(huella "$ENTREGABLE")"
 DECLARADOS="$RAIZ/scripts/nightly/dashboard/declared.json"
 HUELLA_DECL_ANTES="$(huella "$DECLARADOS")"
+# La hora de modificación, además de la huella: un caso que muta el archivo y lo devuelve deja la huella igual y la hora
+# no. La lee C-T540a, al final del archivo.
+hora_mod() { python3 -c "import os,sys;print(os.stat(sys.argv[1]).st_mtime_ns)" "$1" 2>/dev/null || echo AUSENTE; }
+HORA_DECL_ANTES="$(hora_mod "$DECLARADOS")"
 
 hoy() { python3 -c "from datetime import datetime,timezone;print(datetime.now(timezone.utc).date())"; }
 hace() { python3 -c "
@@ -252,22 +260,17 @@ rm -rf "$T"
 
 # ── C-12 · un dato DECLARADO vencido no se dibuja como medido ──
 # 🔴 rojo previo: quitar la comparación con `revisar_antes_de` en extra().
-T=$(mktemp -d); montar_sano "$T"
-D="$RAIZ/scripts/nightly/dashboard/declared.json"; cp "$D" "$T/declarados.bak"
-# 🔴 El archivo commiteado se MUTA a propósito (dashboard.js lo lee de una ruta fija, no hay flag) y
-# el `cp` de abajo lo devuelve. El `trap` cubre el caso en que la suite muera en el medio —una
-# señal, un Ctrl-C—: sin él quedaba un JSON commiteable con todas las declaraciones vencidas
-# (2026-09-06). C-28, al final del archivo, vigila que se haya devuelto.
-trap 'cp "$T/declarados.bak" "$D" 2>/dev/null' EXIT INT TERM
-python3 - "$D" <<'PY'
+T=$(mktemp -d); montar_sano "$T"; mkdir -p "$T/copia"; copia_escribible "$T/copia/scripts"
+# dashboard.js lee declared.json de su propio árbol (no hay flag): se vencen las declaraciones en una copia temporal y
+# corre el tablero de esa copia. El árbol de verdad no se toca: puede ser de sólo lectura (T-540), y una suite que muere
+# a mitad de camino no deja un JSON commiteable con todo vencido. C-28 y C-T540a, al final del archivo, lo vigilan.
+python3 - "$T/copia/scripts/nightly/dashboard/declared.json" <<'PY'
 import json,sys
 p=sys.argv[1]; d=json.load(open(p))
 for x in d['declared']: x['review_before']='2000-01-01'
 json.dump(d,open(p,'w'))
 PY
-node "$TABLERO" --dir "$T" --output "$T/o.html" >/dev/null 2>&1
-cp "$T/declarados.bak" "$D"
-trap - EXIT INT TERM
+node "$T/copia/scripts/nightly/dashboard/dashboard.js" --dir "$T" --output "$T/o.html" >/dev/null 2>&1
 grep -q "declaración vencida" "$T/o.html" && ok "C-12 una declaración vencida sale como no medida, con el motivo" || mal "C-12 la declaración vencida se dibujó como medida"
 if grep -q 'class="tile decl"' "$T/o.html"; then mal "C-12 quedó una ficha declarada dibujada con la declaración vencida"; else ok "C-12 no queda ninguna ficha declarada dibujada"; fi
 rm -rf "$T"
@@ -788,7 +791,7 @@ rm -rf "$T"
 # ── C-44 · si la cuenta de tiempos se rompe, la ficha dice eso y no «corridas viejas» (2.7 · silencioso) ──
 # 🔴 rojo previo: el catch descartaba el error y la ficha publicaba «ninguna corrida anotó el arranque».
 T=$(mktemp -d); montar_sano "$T"; mkdir -p "$T/copia"
-cp -R "$RAIZ/scripts" "$T/copia/scripts"
+copia_escribible "$T/copia/scripts"
 echo 'throw new Error("roto a propósito");' > "$T/copia/scripts/metrics/step-times.js"
 mkdir -p "$HOME/.claude/.tycon-pipeline/timing-history"
 echo '{"archivedAt":"2026-09-16T10:00:00Z","marker":{"startedAt":"2026-09-16T09:00:00Z","lastTouch":"2026-09-16T10:00:00Z","stepTimings":{"1":{"startedAt":"2026-09-16T09:00:00Z","completedAt":"2026-09-16T09:30:00Z"}}}}' > "$HOME/.claude/.tycon-pipeline/timing-history/c44.json"
@@ -1069,18 +1072,46 @@ else
 fi
 
 # ── C-28 · la suite tampoco deja tocado scripts/nightly/dashboard/declared.json (2026-09-06) ──────────
-# 🔴 rojo previo: quitarle a C-12 la línea que restaura (`cp "$T/declarados.bak" "$D"`).
-# C-12 MUTA el archivo commiteado a propósito (dashboard.js lo lee de una ruta fija, no hay flag) y
-# lo devuelve con un `cp`. Sin este guardián, un C-12 que muera entre la mutación y el `cp` —una
-# señal, un Ctrl-C— deja el JSON con `revisar_antes_de: 2000-01-01`, commiteable, y nadie se
-# entera hasta que el tablero dibuje todas las declaraciones como vencidas. Mismo defecto que
-# tenía C-11 con el html; misma familia de guardián que C-27.
+# 🔴 rojo previo: que C-12 vuelva a vencer las declaraciones en el declared.json del árbol y no lo devuelva.
+# C-12 vence las declaraciones en una copia temporal (T-540). Antes mutaba el archivo commiteado y lo devolvía
+# con un `cp`: un C-12 que muriera entre la mutación y el `cp` —una señal, un Ctrl-C— dejaba el JSON con
+# `revisar_antes_de: 2000-01-01`, commiteable. Este guardián queda para cualquier caso futuro que lo toque.
+# Misma familia que C-27; C-T540a mira además la hora, que ve también la escritura que se devuelve.
 HUELLA_DECL_DESPUES="$(huella "$DECLARADOS")"
 if [ "$HUELLA_DECL_ANTES" = "$HUELLA_DECL_DESPUES" ]; then
   ok "C-28 la suite no dejó tocado scripts/nightly/dashboard/declared.json"
 else
   mal "C-28 la suite DEJÓ MODIFICADO scripts/nightly/dashboard/declared.json (antes ${HUELLA_DECL_ANTES:0:12}… / después ${HUELLA_DECL_DESPUES:0:12}…) — un caso lo mutó y no lo devolvió"
 fi
+
+# ── C-T540a · la suite no escribe declared.json en su árbol, ni para devolverlo (T-540) ──
+# 🔴 rojo previo: C-12 mutando el declared.json del árbol y devolviéndolo con un `cp`. La huella de C-28 queda igual; la
+#    hora del archivo, no. El pase adversarial corre esta suite en una copia de sólo lectura, y ahí esa escritura daba
+#    «Permission denied» y C-12 salía en rojo sin que el tablero tuviera nada roto.
+HORA_DECL_DESPUES="$(hora_mod "$DECLARADOS")"
+if [ "$HORA_DECL_ANTES" = "$HORA_DECL_DESPUES" ]; then
+  ok "C-T540a la suite no escribió scripts/nightly/dashboard/declared.json"
+else
+  mal "C-T540a la suite ESCRIBIÓ scripts/nightly/dashboard/declared.json (la hora cambió): un caso lo muta en el árbol en vez de en una copia temporal"
+fi
+
+# ── C-T540b · la copia de scripts/ que rompen los casos queda escribible aunque el árbol sea de sólo lectura (T-540) ──
+# 🔴 rojo previo: sacarle el `chmod -R u+w` a copia_escribible. `cp -R` copia el permiso de sólo lectura del árbol
+#    congelado, y el caso que rompe step-times.js, states.json o sources.json en su copia daba «Permission denied».
+T=$(mktemp -d); mkdir -p "$T/origen/metrics"; echo '{}' > "$T/origen/metrics/states.json"; chmod a-w "$T/origen/metrics/states.json"
+copia_escribible "$T/copia" "$T/origen" 2>/dev/null
+if { echo '{ roto' > "$T/copia/metrics/states.json"; } 2>/dev/null; then
+  ok "C-T540b la copia de un árbol de sólo lectura se puede romper a propósito"
+else
+  mal "C-T540b la copia heredó el sólo lectura: el caso no puede escribir en ella"
+fi
+chmod -R u+w "$T"; rm -rf "$T"
+
+# ── C-T540c · ningún caso copia scripts/ por su cuenta (T-540) ──
+# 🔴 rojo previo: un caso nuevo con un cp -R suelto del scripts/ del árbol, sin pasar por copia_escribible.
+SUELTOS=$(grep -c 'cp -R "\$RAIZ/scripts"' "$RAIZ/scripts/tests/dashboard.test.sh")
+[ "$SUELTOS" = 0 ] && ok "C-T540c todas las copias de scripts/ pasan por copia_escribible" \
+  || mal "C-T540c hay $SUELTOS copia(s) de scripts/ sin copia_escribible: en un árbol de sólo lectura no se pueden romper"
 
 # ══════════════════════════════════════════════════════════════════════════════════════════════════
 # story 2.9 — la tabla por regla: el criterio de poda en la pregunta 4
@@ -1429,7 +1460,7 @@ T=$(mktemp -d); montar_sano "$T"; mkdir -p "$T/local"
 reg_gates "$T/local/gates.log" "$AYER25" tests 10 1
 reg_frenos "$T/local/frenos.jsonl" "$AYER25" on-pre-commit roster 5 1 0
 maq_buzon "$T/buzon" maquina-local-l "$AYER25" "$T/local"
-cp -R "$RAIZ/scripts" "$T/copia-scripts"
+copia_escribible "$T/copia-scripts"
 python3 - "$T/copia-scripts/nightly/dashboard/sources.json" <<'PY2'
 import json,sys
 p=sys.argv[1]; d=json.load(open(p)); d['reducer']['metrics'].pop('evidencia_rechazada_por_hook', None); json.dump(d,open(p,'w'),ensure_ascii=False)
@@ -1680,7 +1711,7 @@ rm -rf "$T"
 
 # ── C-63b · Etapa_NingunaLlegaAlPiso_YDiccionarioRoto @story-2.21 @ac-7 ──
 c63b() {  # c63b <etiqueta> <motivo esperado> <qué romper: piso|dicc|floor>
-  local T; T=$(mktemp -d); montar_sano "$T"; con_etapas_hoy "$T"; cp -R "$RAIZ/scripts" "$T/copia-scripts"
+  local T; T=$(mktemp -d); montar_sano "$T"; con_etapas_hoy "$T"; copia_escribible "$T/copia-scripts"
   case "$3" in
     piso) python3 - "$T" <<'PY'
 import json,sys,os,glob
@@ -1760,7 +1791,7 @@ fi
 if grep -En "OBS[A-Z_]*\s*=\s*['\"][0-9]{4}-[0-9]{2}-[0-9]{2}['\"]" "$TABLERO" >/dev/null; then mal "C-65b dashboard.js tiene su propia fecha de observación: $(grep -En "OBS[A-Z_]*\s*=\s*['\"][0-9]{4}" "$TABLERO")"
 else ok "C-65b dashboard.js no define ninguna fecha de observación: la toma de test-gate-report.js"; fi
 # el módulo que no carga no tira la página: el pie lo dice
-T=$(mktemp -d); montar_sano "$T"; mkdir -p "$T/local" "$T/copia"; cp -R "$RAIZ/scripts" "$T/copia/scripts"
+T=$(mktemp -d); montar_sano "$T"; mkdir -p "$T/local" "$T/copia"; copia_escribible "$T/copia/scripts"
 reg_gates "$T/local/gates.log" "$AYER25" tests 10 1; reg_cobertura "$T/local/gates.log" "$AYER25" 5 3 2
 maq_buzon "$T/buzon" maquina-local-l "$AYER25" "$T/local"
 TYCON_MACHINE=maquina-local-l node "$T/copia/scripts/nightly/dashboard/dashboard.js" --dir "$T" --logs "$T/local" --mailbox "$T/buzon" --output "$T/o.html" --json > "$T/j.out" 2>/dev/null; RC=$?
@@ -1867,7 +1898,7 @@ assert d['estado']=='medido' and d['valor']==60 and d['medidos']==3, d
 assert 'de 2 máquinas' in d['detalle'] or 'midieron 2 de 2' in d['detalle'], d
 assert '→' in d['detalle'], d   # la ventana
 " "$(jpanel "$T/j.out" local gates_dur)" 2>/dev/null && ok "C-67 en el nocturno la duración de la suite sale medida: 60 s sobre la unión de 3 muestras de 2 máquinas, con la ventana" || mal "C-67 medida: $(jpanel "$T/j.out" local gates_dur)"
-cp -R "$RAIZ/scripts" "$T/copia-scripts"
+copia_escribible "$T/copia-scripts"
 python3 - "$T/copia-scripts/nightly/dashboard/sources.json" <<'PY'
 import json,sys
 p=sys.argv[1]; d=json.load(open(p)); d['reducer']['metrics'].pop('suite_duracion', None); json.dump(d,open(p,'w'),ensure_ascii=False)
