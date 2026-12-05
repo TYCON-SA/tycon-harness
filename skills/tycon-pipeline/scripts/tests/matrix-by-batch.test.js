@@ -1140,11 +1140,12 @@ test('F154-8 Cuadro_SinCorrida_Batch_MismosCriteriosQueElGuion — el cuadro nom
   assert.match(q.pregunta, new RegExp(`tanda ${A}`), q.pregunta);
   assert.match(q.pregunta, /AC 1: /, q.pregunta);
   assert.doesNotMatch(q.pregunta, /AC 2/, q.pregunta);
-  // sin --batch, el cuadro muestra los dos: la tanda cambia lo que se firma, y la huella
+  // sin --batch se miden todas las tandas, y la tercera tiene su criterio sin correr: el guion negaría la firma, así que el
+  // cuadro no se arma y lo dice antes del click (sin eso, el dueño aprobaba una firma que no servía)
   const todas = cuadro(E, [], 's-f8');
-  assert.match(todas.pregunta, /AC 2/, todas.pregunta);
-  assert.doesNotMatch(todas.pregunta, /tanda/, todas.pregunta);
-  assert.notStrictEqual(todas.sello, q.sello);
+  assert.ok(todas.error, `sin --batch no arma el cuadro: ${JSON.stringify(todas).slice(0, 200)}`);
+  assert.match(todas.error, /se va a negar[^\n]*#3/, todas.error);
+  assert.match(todas.error, /--batch/, todas.error);
   const r = firmar(E, ['--batch', A], 's-f8');
   assert.strictEqual(r.status, 0, salida(r));
   assert.deepStrictEqual(firmas(E).map((f) => f.acs), [[1]]);
