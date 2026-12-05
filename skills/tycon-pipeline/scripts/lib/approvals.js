@@ -175,7 +175,10 @@ function anotar(runDir, e) {
   const sra = linea.tipo === 'manual' && e && e.aprobacion ? registroDelCuadro() : null;
   if (sra) linea = sra.conCuadro(linea, e.aprobacion);
   fs.mkdirSync(runDir, { recursive: true });
-  fs.appendFileSync(path.join(runDir, FILE), JSON.stringify(linea) + '\n');
+  // una manual firmada de nuevo con el cuadro reemplaza la del pedido que no lo traía, en vez de sumar otra (T-464)
+  const mismo = (o) => o.tipo === 'manual' && o.que === linea.que;
+  const reescrita = Boolean(sra && require('./signed-record-resign.js').firmarDeNuevo({ archivo: path.join(runDir, FILE), linea: JSON.stringify(linea), mismo }));
+  if (!reescrita) fs.appendFileSync(path.join(runDir, FILE), JSON.stringify(linea) + '\n');
   // la aprobación del plan deja su copia, la que viaja; una aprobación nueva la pone al día con el plan de ese momento
   if (linea.que === 'plan' && fs.existsSync(path.join(runDir, PLAN_BORRADOR))) {
     fs.copyFileSync(path.join(runDir, PLAN_BORRADOR), path.join(runDir, PLAN_APROBADO));
