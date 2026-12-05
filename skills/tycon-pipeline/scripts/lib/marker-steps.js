@@ -1,7 +1,7 @@
 /**
  * marker-steps.js — una parte de marker.js: el despachador la carga para sus subcomandos.
  *
- * Responsabilidad: los pasos, la tanda, el tamaño, la foto de la vuelta, la maqueta y el estado de la historia (todo menos cerrar un paso).
+ * Responsabilidad: los pasos, la tanda, el tamaño, la base, la foto de la vuelta, la maqueta y el estado de la historia (todo menos cerrar un paso).
  *
  * El código viene de marker.js tal cual, salvo tres reescrituras mecánicas: el estado que cambia mientras corre se lee de
  * `estado` (en marker-shared.js), la carpeta y la ruta de marker.js son `SCRIPTS_DIR` y `MARKER_JS`, y los `require`
@@ -511,6 +511,37 @@ function cmdSetSize(args) {
   process.stdout.write(`size: ${size} (${reason})\n`);
 }
 
+// La base de una ejecución ya empezada pasa a la bifurcación real con la rama principal (T-545). `set` no la cambia a
+// propósito (retomar no puede moverla al HEAD de ahora); esto la mueve sólo hacia adelante y sólo a un ancestro de la
+// punta (lib/stale-base.js): deja de contar como tocado lo que trajo main, y lo propio de la ejecución sigue contando.
+// Queda anotado en el marcador (`baseReanchored`) de dónde venía.
+function cmdReanchorBase() {
+  const marker = readMarker();
+  if (!marker) {
+    console.error('marker.js reanchor-base: no hay una ejecución abierta en esta sesión: no hay base que mover');
+    process.exit(1);
+  }
+  if (!marker.repoPath) {
+    console.error('marker.js reanchor-base: el marcador no dice en qué repo corre la ejecución: no sé contra qué medir');
+    process.exit(1);
+  }
+  const r = require('./stale-base.js').reanclar(marker.repoPath, marker.baseSha || null);
+  if (r.motivo) {
+    console.error(`marker.js reanchor-base: ${r.motivo}. La base sigue en ${String(marker.baseSha || 'ninguna').slice(0, 12)}.`);
+    process.exit(1);
+  }
+  if (r.igual) {
+    process.stdout.write(`base: ya está en la bifurcación con ${r.rama} (${r.base.slice(0, 12)}); no cambié nada\n`);
+    return;
+  }
+  const at = nowIso();
+  marker.baseSha = r.base;
+  marker.baseReanchored = { from: r.desde, to: r.base, branch: r.rama, at };
+  marker.lastTouch = at;
+  writeMarker(marker);
+  process.stdout.write(`base: ${r.desde ? r.desde.slice(0, 12) : 'ninguna'} → ${r.base.slice(0, 12)} (la bifurcación con ${r.rama}): lo que trajo ${r.rama} ya no cuenta como tocado\n`);
+}
+
 // El pedido para esta corrida: `set-models <trabajo>=<modelo> … | --clear`. `<trabajo>` es
 // reviewers, reviewers_reloop, adversarial, helpers o el nombre de un revisor; `<modelo>`, un nivel o un nombre del
 // vocabulario de lib/models.js, y se guarda el modelo de Claude. Con techo obligatorio, pipeline.js lo recorta y lo
@@ -939,5 +970,5 @@ function cmdRethink(argv) {
 module.exports = {
   cmdSnapshotIter, planSigueAprobado, cmdStartStep, cmdSetBatch, cmdApproveMockup, cmdSetSize, cmdSetModels,
   cmdMarkModelsWarned, withBodyStatus, cmdUpdateStoryStatus, frenarDoneSinMatriz, cmdUpdatePipelineStatus,
-  cmdResumeAutonomy, cmdStorySkillBypass, cmdRethink,
+  cmdResumeAutonomy, cmdStorySkillBypass, cmdRethink, cmdReanchorBase,
 };

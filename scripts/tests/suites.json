@@ -875,6 +875,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-545: la base de una ejecución no queda en un main viejo: start trae main solo sin trabajo propio o frena con el comando, y marker.js reanchor-base mueve la base de una ejecución empezada a la bifurcación con main, sólo hacia adelante.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/stale-base.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-521: el comentario vivo de la ejecución en el pedido y la tarjeta: el texto (pasos, cumple/falta/verificar a mano, sin matriz, sin sitio, sin el texto de los criterios si la historia es de otro repo), el escritor (sólo si cambió, una falla no frena y se reintenta) y los conectores de GitHub y Azure DevOps contra plataformas falsas.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-status-comment.test.js",

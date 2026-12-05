@@ -46,6 +46,8 @@
  *   marker.js append-file <abs-path>  → agrega path a filesTouched (dedup)
  *   marker.js clear        → borra el marker de esta sesión
  *   marker.js is-active    → exit 0 si esta sesión tiene marker, 1 si no
+ *   marker.js reanchor-base → la base de la ejecución pasa a la bifurcación con la rama principal, sólo hacia adelante
+ *                            (lo que trajo main deja de contar como tocado; T-545)
  *
  * Antes de pedir la firma de un criterio imposible de probar en vivo:
  *   marker.js check-runtime-waiver <spec> [--acs n,m] → si la firma de runtime-waiver pasaría, sin firmar
@@ -235,6 +237,7 @@ const cmdRethink = (...a) => parte(() => require('./lib/marker-steps.js'), 'mark
 const cmdSetBatch = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetBatch(...a);
 const cmdSetModels = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetModels(...a);
 const cmdSetSize = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSetSize(...a);
+const cmdReanchorBase = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdReanchorBase(...a);
 const cmdSnapshotIter = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdSnapshotIter(...a);
 const cmdStartStep = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdStartStep(...a);
 const cmdStorySkillBypass = (...a) => parte(() => require('./lib/marker-steps.js'), 'marker-steps.js').cmdStorySkillBypass(...a);
@@ -339,6 +342,9 @@ switch (cmd) {
     break;
   case 'set-size':
     cmdSetSize(process.argv.slice(3));
+    break;
+  case 'reanchor-base':
+    cmdReanchorBase();
     break;
   case 'set-models':
     cmdSetModels(process.argv.slice(3));
