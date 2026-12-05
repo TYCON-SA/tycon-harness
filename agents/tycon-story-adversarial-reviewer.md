@@ -89,6 +89,6 @@ renglón para registrar la constancia.
 ## Integración
 
 Lo lanza `tycon-create-story` al cerrar la historia (después del validador y de VAL-W17) o «Validar la historia» del pipeline, cuando
-`pipeline.js story-review-gate` dice que corre. El modelo sale de `models.adversarial.story` (valor de hoy: sonnet).
+`pipeline.js story-review-gate` dice que corre. El modelo sale de `models.adversarial.story` (valor de hoy: el nivel equilibrado).
 Quien orquesta corrige lo corregible en la historia con una línea de Change Log por hallazgo, hace una sola pregunta si
 un CRITICAL no se puede corregir sin decidir, y registra el resultado con `pipeline.js story-review-record`.
