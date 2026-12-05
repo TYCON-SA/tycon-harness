@@ -1952,6 +1952,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/upload-runs-open.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/prod-guard-origin.test.js",
       "requiere": []
     },

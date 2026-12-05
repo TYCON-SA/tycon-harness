@@ -69,6 +69,13 @@
  *    `merges: { nuevos, subidos, fallidos, migrados, dejados }`; con --dry-run se cuenta sin mover nada.
  *    (Las suites fabrican las carpetas: TYCON_MERGES_DIR y TYCON_MERGES_FROM.)
  *
+ * 🔴 Y LAS CORRIDAS EN CURSO: cada marcador vivo de `active/` deja un archivo en `en-curso-buzon/` (las dos carpetas al
+ *    lado del registro de corridas) y sube a `<maquina>/en-curso/<historia>-<arranque>.json`, después de los merges y
+ *    antes de las corridas. Trae `enCurso: true` y sólo lo que ya sube el cierre de esa corrida: la historia, su archivo,
+ *    el repo, la sesión y el arranque (`prepararEnCurso`). No cambia mientras la corrida sigue: sube una vez. Así otra
+ *    máquina no ofrece como libre una historia que ésta está corriendo (T-501). Cerrada la corrida, el archivo local se
+ *    borra; en el buzón queda, y lo que la da por terminada es su cierre. Pruebas: upload-runs-open.test.js.
+ *
  * 🔴 Y DÓNDE VIVE EL ARNÉS: el mismo día, con los registros, prepara `place.json` —en qué
  *    nombre vive el arnés, si el nombre viejo existe, cuánto queda registrado por él (por archivo, con la misma expresión
  *    que `harness.js doctor`), el sha256 de la copia fija de arranque contra el del árbol, y si las skills salen de un
@@ -1361,6 +1368,52 @@ function prepararSinCerrar({ origen, home, stateDir, projectsDir, tmp, now, log 
   }
 }
 
+// Los campos del marcador de una corrida en curso que suben: los mismos que trae su cierre, sin los que cambian en cada
+// paso (así sube una sola vez) ni texto de la persona.
+const CAMPOS_EN_CURSO = ['storyId', 'storyPath', 'repoPath', 'sessionId', 'startedAt'];
+/**
+ * Las corridas EN CURSO de esta máquina (T-501): un archivo por marcador vivo de `active/` (la carpeta al lado del
+ * registro de corridas), en `en-curso-buzon/`, también al lado. Sin esto, otra máquina no sabe que esta historia ya se
+ * está corriendo y la ofrece como libre. El archivo trae `enCurso: true`, sólo `CAMPOS_EN_CURSO` del marcador y el repo
+ * real, lo mismo que sube su cierre; no cambia mientras la corrida sigue, así que sube una vez. Cerrada la corrida, el
+ * archivo local se borra (en el buzón queda: lo que lo da por terminado es su cierre). Un marcador sin historia o sin
+ * arranque legible no sube. `{ dir, files, problemas }`; nunca frena la subida.
+ */
+function prepararEnCurso({ origen }) {
+  const base = path.dirname(origen);
+  const dir = path.join(base, 'en-curso-buzon');
+  const files = [];
+  const problemas = [];
+  let marcadores = [];
+  try { marcadores = fs.readdirSync(path.join(base, 'active')).filter((f) => f.endsWith('.json')).sort(); }
+  catch (e) { if (e.code !== 'ENOENT') problemas.push(`las corridas en curso de active/ (${e.code || e.message})`); }
+  let repoReal = () => null;
+  try { repoReal = require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'repo-attrib.js')).realRepo; } catch (_) { /* una copia suelta sube sin el repo */ }
+  for (const f of marcadores) {
+    let m;
+    try { m = JSON.parse(fs.readFileSync(path.join(base, 'active', f), 'utf8')); } catch (e) { problemas.push(`la corrida en curso ${f} (${e.code || 'no es JSON'})`); continue; }
+    if (!m || typeof m !== 'object' || typeof m.storyId !== 'string' || !m.storyId.trim()) continue;
+    const arranque = Date.parse(m.startedAt);
+    if (!Number.isFinite(arranque)) continue;
+    const nombre = `${m.storyId.trim().replace(/[^A-Za-z0-9._-]/g, '_').replace(/^[^A-Za-z0-9]+/, '')}-${new Date(arranque).toISOString().replace(/\D/g, '').slice(0, 14)}.json`;
+    if (!FORMA_ARCHIVO.test(nombre)) continue;
+    const marker = Object.fromEntries(CAMPOS_EN_CURSO.filter((k) => typeof m[k] === 'string').map((k) => [k, m[k]]));
+    const doc = { archivedAt: null, enCurso: true, marker };
+    try { const real = m.repoPath ? repoReal(m.repoPath) : null; if (real) doc.repo = real; } catch (_) { /* sin el repo real, va sin él */ }
+    const texto = `${JSON.stringify(doc, null, 2)}\n`;
+    const archivo = path.join(dir, nombre);
+    // igual que el de la pasada anterior, no se toca: su fecha queda y la subida lo da por subido
+    let igual = false;
+    try { igual = fs.readFileSync(archivo, 'utf8') === texto; } catch (_) { igual = false; }
+    try { if (!igual) { fs.mkdirSync(dir, { recursive: true }); escribirAtomico(archivo, texto); } files.push(nombre); }
+    catch (e) { problemas.push(`la corrida en curso ${nombre} (${e.code || e.message})`); }
+  }
+  // las que ya cerraron: su archivo local se va
+  try { for (const f of fs.readdirSync(dir)) if (FORMA_ARCHIVO.test(f) && !files.includes(f)) fs.rmSync(path.join(dir, f), { force: true }); }
+  catch (e) { if (e.code !== 'ENOENT') problemas.push(`la carpeta de las corridas en curso (${e.code || e.message})`); }
+  return { dir, files, problemas };
+}
+
 // merge-metrics.js se carga SI ESTÁ, como tycon-home.js: este archivo viaja suelto. Sin él, la fase de merges no corre
 // y la salida lo dice.
 const mergeLib = () => { const lib = path.join(__dirname, '..', 'lib', 'merge-metrics.js'); return fs.existsSync(lib) ? require(lib) : null; };
@@ -1549,6 +1602,13 @@ async function subir(opts = {}) {
       }
     } catch (e) { noLeidos.push(`archivos de los merges (${e.code || 'error'})`); }
   } else res.merges = null;
+  // las corridas en curso: después de los merges y antes de las corridas cerradas (pesan poco y otra máquina las espera).
+  // Uno que cambió va a `en-curso/v<versión>/`
+  const enCurso = prepararEnCurso({ origen });
+  for (const p of enCurso.problemas) noLeidos.push(p);
+  for (const f of enCurso.files) {
+    entradas.push({ dir: enCurso.dir, f, juego: null, clave: `${maquina}/en-curso/${f}`, blob: `${maquina}/en-curso/${f}`, aVersion: (v) => `${maquina}/en-curso/${v}/${f}` });
+  }
   const leida = huellaDeLaOficina();
   const oficina = leida && !leida.problema ? leida : null;
   if (leida && leida.problema) noLeidos.push(`la clave de la oficina (${leida.problema}): la próxima sesión la reemplaza y vuelve a pedir el alta`);
