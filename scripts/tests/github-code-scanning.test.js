@@ -196,3 +196,45 @@ test('T13 CodeScanning_LaHoraLimite_EsUnaHora_YSinTiempoLoMarca — pasada la ho
   const medio = CR().conAnalisis({}, 'acme/widgets', [CR().deGraphql(nodo(1, [corrida()]))], github([CONFIGURADO]).llamar, { hasta: 0.5, ahora: () => t++ });
   assert.strictEqual(medio[0].codeScanning.sinTiempo, true, JSON.stringify(medio[0].codeScanning));
 });
+
+// ── la vuelta de CI del borrador (T-455) ─────────────────────────────────────────────────────────────────────────────
+
+// 🔴 Falla con: la vuelta que corre en borrador (corta a propósito, `public-ci` en failure a los 4 s) marcando en rojo un
+// pedido que ya tiene una vuelta más nueva sobre la misma punta. GitHub suma las dos en `statusCheckRollup.state`, y el
+// cuidador avisaba «comprobaciones en rojo» y «análisis de seguridad en failure» (#2251, #2226).
+const deVuelta = (id, creada, o = {}) => ({ __typename: 'CheckRun', status: 'COMPLETED', conclusion: 'SUCCESS', startedAt: creada,
+  checkSuite: { app: { slug: 'github-actions' }, workflowRun: { databaseId: id, createdAt: creada, workflow: { name: 'public-ci' } } }, ...o });
+const conRollup = (n, estado, controles) => nodo(n, controles, { commits: { nodes: [{ commit: { committedDate: '2026-12-04T23:14:00Z',
+  statusCheckRollup: { state: estado, contexts: { totalCount: controles.length, nodes: controles } } } }] } });
+const BORRADOR = '2026-12-04T23:15:00Z';
+const LISTO = '2026-12-04T23:57:30Z';
+
+test('T14 Ci_VueltaDelBorradorVieja_NoEsRojo — una vuelta más nueva del mismo flujo sobre la misma punta manda', () => {
+  const viejo = deVuelta(1, BORRADOR, { name: 'public-ci', conclusion: 'FAILURE' });
+  // la nueva todavía corre (su public-ci no existe aún): no es rojo, es «corriendo»
+  const corriendo = CR().deGraphql(conRollup(14, 'FAILURE', [viejo, deVuelta(2, LISTO, { name: 'Node 24 · checks' }), deVuelta(2, LISTO, { name: 'Node 24 · suites-1-of-5', status: 'IN_PROGRESS', conclusion: null })]));
+  assert.strictEqual(corriendo.ciState, 'PENDING');
+  // la nueva terminó en verde: verde
+  const verde = CR().deGraphql(conRollup(14, 'FAILURE', [viejo, deVuelta(2, LISTO, { name: 'Node 24 · checks' }), deVuelta(2, LISTO, { name: 'public-ci' })]));
+  assert.strictEqual(verde.ciState, 'SUCCESS');
+  // el análisis de seguridad: la corrida nueva de su app manda sobre la del borrador
+  const analisis = [corrida({ conclusion: 'FAILURE', startedAt: BORRADOR }), corrida({ startedAt: LISTO }), deVuelta(2, LISTO, { name: 'public-ci' })];
+  const { pedidos } = leer([conRollup(15, 'FAILURE', analisis)], [CONFIGURADO, SIN_ALERTAS]);
+  assert.strictEqual(pedidos[0].ciState, 'SUCCESS');
+  assert.deepStrictEqual(pedidos[0].codeScanning, { estado: 'verde', motivo: null });
+});
+
+test('T15 Ci_RojoDeLaVueltaNueva_SigueRojo — sin una vuelta más nueva, o con el rojo en la nueva, el rojo queda', () => {
+  // una sola vuelta, en rojo
+  assert.strictEqual(CR().deGraphql(conRollup(16, 'FAILURE', [deVuelta(2, LISTO, { name: 'public-ci', conclusion: 'FAILURE' })])).ciState, 'FAILURE');
+  // la vuelta nueva también en rojo
+  assert.strictEqual(CR().deGraphql(conRollup(17, 'FAILURE', [deVuelta(1, BORRADOR, { name: 'public-ci', conclusion: 'FAILURE' }),
+    deVuelta(2, LISTO, { name: 'Node 24 · checks', conclusion: 'FAILURE' })])).ciState, 'FAILURE');
+  // otro flujo en rojo no lo tapa la vuelta nueva de este
+  assert.strictEqual(CR().deGraphql(conRollup(18, 'FAILURE', [deVuelta(1, BORRADOR, { name: 'otro', conclusion: 'FAILURE', checkSuite: { app: { slug: 'github-actions' }, workflowRun: { databaseId: 1, createdAt: BORRADOR, workflow: { name: 'otro-flujo' } } } }),
+    deVuelta(2, LISTO, { name: 'public-ci' })])).ciState, 'FAILURE');
+  // los controles cortados (más de los que se leyeron): GitHub manda
+  const cortado = conRollup(19, 'FAILURE', [deVuelta(1, BORRADOR, { name: 'public-ci', conclusion: 'FAILURE' }), deVuelta(2, LISTO, { name: 'public-ci' })]);
+  cortado.commits.nodes[0].commit.statusCheckRollup.contexts.totalCount = 150;
+  assert.strictEqual(CR().deGraphql(cortado).ciState, 'FAILURE');
+});

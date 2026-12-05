@@ -225,7 +225,7 @@ const MAX_CONSULTAS = 60;
 const CONSULTA_ABIERTOS = 'query($owner:String!,$name:String!,$after:String,$first:Int!){repository(owner:$owner,name:$name){'
   + 'pullRequests(states:OPEN,first:$first,after:$after){pageInfo{hasNextPage endCursor} nodes{number isDraft mergeable '
   + 'id reviewDecision baseRefName baseRef{branchProtectionRule{requiredStatusCheckContexts} rules(first:100){totalCount nodes{type parameters{__typename ... on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}} commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){totalCount '
-  + 'nodes{__typename ... on CheckRun{name status conclusion checkSuite{app{slug}}}}}}}}} '
+  + 'nodes{__typename ... on CheckRun{name status conclusion startedAt checkSuite{app{slug} workflowRun{databaseId createdAt workflow{name}}}}}}}}}} '
   + 'mergeStateStatus headRefName headRefOid createdAt title author{login} autoMergeRequest{enabledAt} mergeQueueEntry{state} '
   + 'timelineItems(last:1,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT,AUTO_MERGE_DISABLED_EVENT]){nodes{__typename '
   + '... on RemovedFromMergeQueueEvent{reason createdAt beforeCommit{oid parents(first:3){nodes{oid}}}} ... on AutoMergeDisabledEvent{reason reasonCode createdAt}}} '
@@ -251,6 +251,55 @@ function causaDeCaida(motivo) {
 function puntaAlCaer(ev) {
   const padres = ev && ev.beforeCommit && ev.beforeCommit.parents && Array.isArray(ev.beforeCommit.parents.nodes) ? ev.beforeCommit.parents.nodes : [];
   return padres.length === 2 && padres[1] && padres[1].oid ? String(padres[1].oid) : null;
+}
+
+// LA VUELTA VIEJA DE LA MISMA PUNTA (T-455). Un pedido abierto en borrador corre una vuelta corta a propósito
+// (`public-ci` en failure a los segundos); al salir de borrador corre otra sobre la misma punta. GitHub suma las dos en
+// `statusCheckRollup.state`, y el rojo de la vieja tapaba a la nueva. Lo que manda es lo más nuevo: de cada flujo de
+// trabajo, sólo su vuelta más nueva; y de cada control con el mismo nombre (en la misma app y el mismo flujo), su corrida
+// más nueva. Un control sin esos datos se deja como está. Sólo se recalcula con todos los controles leídos y todos de la
+// forma conocida (`CheckRun`); si no, manda lo que dice GitHub.
+const CONCLUSION_ROJA = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'ERROR']);
+function sinVueltasViejas(nodes) {
+  const vuelta = (n) => (n && n.checkSuite && n.checkSuite.workflowRun) || null;
+  const flujo = (n) => { const v = vuelta(n); return v && v.workflow && v.workflow.name ? String(v.workflow.name) : null; };
+  const masNueva = new Map();
+  for (const n of nodes) {
+    const v = vuelta(n);
+    const f = flujo(n);
+    if (!v || !f || !v.createdAt) continue;
+    if (!masNueva.has(f) || Date.parse(v.createdAt) > Date.parse(masNueva.get(f).createdAt)) masNueva.set(f, v);
+  }
+  const deLaUltimaVuelta = nodes.filter((n) => {
+    const f = flujo(n);
+    return !f || !vuelta(n).createdAt || vuelta(n).databaseId === masNueva.get(f).databaseId;
+  });
+  const clave = (n) => `${(n.checkSuite && n.checkSuite.app && n.checkSuite.app.slug) || ''}|${flujo(n) || ''}|${n.name}`;
+  const ultima = new Map();
+  for (const n of deLaUltimaVuelta) {
+    if (!n || n.__typename !== 'CheckRun' || !n.startedAt) continue;
+    const k = clave(n);
+    if (!ultima.has(k) || Date.parse(n.startedAt) > Date.parse(ultima.get(k).startedAt)) ultima.set(k, n);
+  }
+  return deLaUltimaVuelta.filter((n) => !n || n.__typename !== 'CheckRun' || !n.startedAt || ultima.get(clave(n)) === n);
+}
+/** El estado de la CI de la punta: el de GitHub, salvo un rojo que sólo viene de vueltas viejas (`sinVueltasViejas`). */
+function estadoDeLaCi(rollup) {
+  if (!rollup) return null;
+  const estado = String(rollup.state || '');
+  const c = rollup.contexts;
+  if (!['FAILURE', 'ERROR'].includes(estado.toUpperCase()) || !c || !Array.isArray(c.nodes) || Number(c.totalCount) > c.nodes.length) return estado;
+  if (!c.nodes.length || c.nodes.some((n) => !n || n.__typename !== 'CheckRun')) return estado;
+  const vivos = sinVueltasViejas(c.nodes);
+  if (vivos.length === c.nodes.length) return estado;
+  if (vivos.some((n) => String(n.status || '').toUpperCase() === 'COMPLETED' && CONCLUSION_ROJA.has(String(n.conclusion || '').toUpperCase()))) return estado;
+  return vivos.some((n) => String(n.status || '').toUpperCase() !== 'COMPLETED') ? 'PENDING' : 'SUCCESS';
+}
+/** Los controles de la punta sin los de vueltas viejas, para el análisis; cortados (sin leer todos), tal cual. */
+function controlesVigentes(contexts) {
+  if (!contexts || !Array.isArray(contexts.nodes) || Number(contexts.totalCount) > contexts.nodes.length) return contexts || null;
+  const vivos = sinVueltasViejas(contexts.nodes);
+  return { ...contexts, totalCount: vivos.length, nodes: vivos };
 }
 
 function deGraphql(p) {
@@ -281,7 +330,7 @@ function deGraphql(p) {
     nodeId: String(p.id || ''),
     reviewDecision: p.reviewDecision || null,
     mergeStatus: String(p.mergeStateStatus || '').toUpperCase(),
-    ciState: punta && punta.statusCheckRollup ? String(punta.statusCheckRollup.state || '') : null,
+    ciState: punta && punta.statusCheckRollup ? estadoDeLaCi(punta.statusCheckRollup) : null,
     headCommittedAt: punta ? String(punta.committedDate || '') : '',
     headPushedAt: empuje ? String(empuje.createdAt || '') : '',
     autoMergeSince: p.autoMergeRequest ? String(p.autoMergeRequest.enabledAt || '') : null,
@@ -289,7 +338,7 @@ function deGraphql(p) {
     // si la regla de la rama destino exige los resultados del análisis: viene en la misma consulta
     _exige: exigeElAnalisis(p.baseRef),
     // lo cuenta `analisisDe` y se saca antes de devolver el pedido
-    _rollup: punta && punta.statusCheckRollup ? punta.statusCheckRollup.contexts || null : null,
+    _rollup: punta && punta.statusCheckRollup ? controlesVigentes(punta.statusCheckRollup.contexts) : null,
   };
 }
 
