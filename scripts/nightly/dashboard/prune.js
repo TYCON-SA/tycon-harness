@@ -150,7 +150,31 @@ function leerConfig(ruta) {
     throw new NoMedido('prune.not_reviewers tiene que ser una lista de nombres');
   }
   conf.no_revisores = new Set(p.not_reviewers);
+  // las disposiciones con que el recolector proyecta cada hallazgo (la misma lista que él usa): cada fila las cuenta todas
+  const disp = p.vocabularies && p.vocabularies.disposition;
+  if (!Array.isArray(disp) || !disp.length || disp.some((x) => typeof x !== 'string' || !x)) {
+    throw new NoMedido('prune.vocabularies.disposition tiene que ser una lista de disposiciones');
+  }
+  conf.disposiciones = disp;
   return conf;
+}
+
+/**
+ * Los tres umbrales de la propuesta de salida: `{ estado: 'medido', valores }` o
+ * `{ estado: 'no_medido', motivo }`. No son obligatorios para la poda: sin ellos la poda mide igual y sólo la propuesta
+ * sale «no medido». 🔴 Nunca un valor por defecto en el código: el umbral que nadie commiteó no marca a nadie.
+ */
+function leerUmbralesDeSalida(ruta) {
+  let p;
+  try { p = JSON.parse(fs.readFileSync(ruta, 'utf8')).prune; } catch (_) { p = null; }
+  const v = (clave) => (p && typeof p === 'object' ? p[clave] : undefined);
+  const malo = (clave, regla) => ({ estado: 'no_medido', motivo: `prune.${clave} de sources.json ${regla} (es ${JSON.stringify(v(clave) === undefined ? null : v(clave))}): sin los tres umbrales no se propone a nadie` });
+  if (!Number.isInteger(v('exit_min_runs')) || v('exit_min_runs') < 1) return malo('exit_min_runs', 'tiene que ser un entero ≥ 1');
+  const pct = v('exit_max_applied_pct');
+  if (typeof pct !== 'number' || !Number.isFinite(pct) || pct < 0 || pct > 100) return malo('exit_max_applied_pct', 'tiene que ser un número entre 0 y 100');
+  const tok = v('exit_min_tokens_median');
+  if (typeof tok !== 'number' || !Number.isFinite(tok) || tok < 0) return malo('exit_min_tokens_median', 'tiene que ser un número ≥ 0');
+  return { estado: 'medido', valores: { corridas_minimas: v('exit_min_runs'), aplicados_maximo_pct: pct, tokens_mediana_minima: tok } };
 }
 
 // ───────────────────────────── fechas ─────────────────────────────
@@ -261,8 +285,10 @@ function leerHallazgos({ local, claveLocal, buzon, ventana, fuera, hoy, fuentes,
 // ───────────────────────────── denominador ─────────────────────────────
 
 /**
- * 🔴 Del volcado se lee SÓLO `revisores.por_tipo`, `revisores.estado` y la fecha. El volcado trae
- *    rutas absolutas del disco, nombres de proyecto y huellas de archivos: nada de eso sale.
+ * 🔴 Del volcado se lee SÓLO `revisores.por_tipo`, `revisores.estado`, la fecha y, de cada renglón de
+ *    `revisores.detalle`, `tipo`, `estado`, `duracion_ms` y `tokens`. De `revisores.estimado`, nada: lo
+ *    medido y lo estimado no se suman (2.15). El volcado trae rutas absolutas del disco, nombres de proyecto, huellas de
+ *    archivos y el veredicto de cada revisor: nada de eso sale.
  */
 function fechaDeVolcado(d, nombre) {
   const m = d && d.marker;
@@ -340,7 +366,7 @@ function leerHistoria({ local, claveLocal, buzon, ventana, fuera, noRevisores, m
       duplicadas += 1;
       if (previo.cuando >= cuando) continue;   // gana el archivado más nuevo
     }
-    porSesion.set(sesion, { fecha, cuando, pt: forma === 'ok' ? pt : null });
+    porSesion.set(sesion, { fecha, cuando, pt: forma === 'ok' ? pt : null, detalle: detalleDe(d) });
   }
 
   const porRevisor = new Map();     // revisor → { lanzamientos, meses:Set<AAAA-MM> }
@@ -365,7 +391,67 @@ function leerHistoria({ local, claveLocal, buzon, ventana, fuera, noRevisores, m
       r.meses.add(mes);
     }
   }
-  return { porRevisor, total, conDenominador, ilegibles, noRevision, descartadas, duplicadas, carpetasIlegibles, noLeidas };
+  return { porRevisor, costo: costoPorRevisor(porSesion, noRevisores), total, conDenominador, ilegibles, noRevision, descartadas, duplicadas, carpetasIlegibles, noLeidas };
+}
+
+// ───────────────────────────── el costo por revisor ─────────────────────────────
+
+/** El nombre canónico de un revisor: el de `review-roster.js`, o la misma regla si la biblioteca no está en este árbol. */
+const nombreCanonico = (() => {
+  try { return require('../../../skills/tycon-pipeline/scripts/lib/review-roster.js').nombreCanonico; } catch (_) { /* sigue */ }
+  // la misma regla: el paréntesis final («(iter 3)») es una anotación, nunca parte del nombre
+  return (n) => String(n || '').replace(/\s*\([^()]*\)\s*$/, '').trim();
+})();
+
+/** De `revisores.detalle`, cuatro campos por renglón y nada más; sin la lista, `null` (no es una lista vacía). */
+function detalleDe(d) {
+  const det = d && d.revisores ? d.revisores.detalle : undefined;
+  if (!Array.isArray(det)) return null;
+  return det.filter((r) => r && typeof r === 'object').map((r) => ({
+    tipo: typeof r.tipo === 'string' ? r.tipo : null,
+    estado: typeof r.estado === 'string' ? r.estado : null,
+    duracion_ms: Number.isFinite(r.duracion_ms) && r.duracion_ms >= 0 ? r.duracion_ms : null,
+    tokens: Number.isFinite(r.tokens) && r.tokens >= 0 ? r.tokens : null,
+  }));
+}
+
+/**
+ * Por revisor (nombre canónico), sobre los MISMOS volcados que el denominador: corridas (volcados en que lanzó),
+ * lanzamientos, y los minutos y tokens medidos de cada lanzamiento. Un lanzamiento sin su renglón `medido` en el detalle
+ * (o un volcado sin detalle) suma a `sin_medir` y no a la mediana: nunca un cero donde no se midió.
+ */
+function costoPorRevisor(porSesion, noRevisores) {
+  const out = new Map();
+  for (const { pt, detalle } of porSesion.values()) {
+    if (!pt) continue;
+    const porCanon = new Map();
+    for (const [rev, n] of Object.entries(pt)) {
+      if (noRevisores.has(rev) || n <= 0) continue;
+      const c = nombreCanonico(rev);
+      porCanon.set(c, (porCanon.get(c) || 0) + n);
+    }
+    for (const [c, n] of porCanon) {
+      if (!out.has(c)) out.set(c, { corridas: 0, lanzamientos: 0, ms: [], tok: [], msSin: 0, tokSin: 0 });
+      const r = out.get(c);
+      r.corridas += 1;
+      r.lanzamientos += n;
+      const medidos = (detalle || []).filter((x) => x.estado === 'medido' && x.tipo !== null && nombreCanonico(x.tipo) === c);
+      const ms = medidos.map((x) => x.duracion_ms).filter((x) => x !== null).slice(0, n);
+      const tok = medidos.map((x) => x.tokens).filter((x) => x !== null).slice(0, n);
+      r.ms.push(...ms); r.msSin += n - ms.length;
+      r.tok.push(...tok); r.tokSin += n - tok.length;
+    }
+  }
+  return out;
+}
+
+const medianaDe = (v) => { const s = [...v].sort((a, b) => a - b); const k = s.length; return k % 2 ? s[(k - 1) / 2] : (s[k / 2 - 1] + s[k / 2]) / 2; };
+const redondo = (x, dec) => Math.round(x * 10 ** dec) / 10 ** dec;
+const pctDe = (n, total) => (total > 0 ? redondo((n * 100) / total, 1) : null);
+/** `{ mediana, total, medidos, sin_medir }`; sin ningún medido, mediana y total `null`. */
+function resumenDe(valores, sinMedir, escala) {
+  if (!valores.length) return { mediana: null, total: null, medidos: 0, sin_medir: sinMedir };
+  return { mediana: redondo(medianaDe(valores) / escala, 2), total: redondo(valores.reduce((a, b) => a + b, 0) / escala, 2), medidos: valores.length, sin_medir: sinMedir };
 }
 
 // ───────────────────────────── banco ─────────────────────────────
@@ -494,13 +580,20 @@ function podar(opts = {}) {
   });
 
   // hallazgos por par
+  // las cinco disposiciones del vocabulario, en cero también; lo que el recolector proyectó fuera de él va aparte
+  const disposicionesVacias = () => Object.fromEntries(conf.disposiciones.map((x) => [x, 0]));
+  const sumarDisposicion = (a, h) => {
+    if (Object.prototype.hasOwnProperty.call(a.disposiciones, h.disposicion)) a.disposiciones[h.disposicion] += 1;
+    else a.fuera_de_vocabulario += 1;
+  };
   const porPar = new Map();
   for (const h of hall.lista) {
     const k = `${h.dueno}\u0000${h.regla}`;
-    if (!porPar.has(k)) porPar.set(k, { total: 0, refutados: 0 });
+    if (!porPar.has(k)) porPar.set(k, { total: 0, refutados: 0, disposiciones: disposicionesVacias(), fuera_de_vocabulario: 0 });
     const a = porPar.get(k);
     a.total += 1;
     if (h.disposicion === 'refuted') a.refutados += 1;
+    sumarDisposicion(a, h);
   }
 
   const pares = new Set(cat.lista.map((r) => `${r.dueno || ''}\u0000${r.regla}`));
@@ -509,7 +602,7 @@ function podar(opts = {}) {
   const filas = [];
   for (const r of cat.lista) {
     const k = `${r.dueno || ''}\u0000${r.regla}`;
-    const h = porPar.get(k) || { total: 0, refutados: 0 };
+    const h = porPar.get(k) || { total: 0, refutados: 0, disposiciones: disposicionesVacias(), fuera_de_vocabulario: 0 };
     const rev = r.esRevisor ? hist.porRevisor.get(r.dueno) : null;
     const oportunidades = r.esRevisor ? (rev ? rev.lanzamientos : 0) : null;
     const meses = r.esRevisor ? (rev ? rev.meses.size : 0) : null;
@@ -537,8 +630,43 @@ function podar(opts = {}) {
       examinada,
       // «disuade» no es un estado: es la advertencia de toda candidata
       sabe_ponerse_roja: estado === 'candidata_a_retiro' ? true : (conCaso && examinada === true),
+      // la tasa de resolución: qué parte de sus avisos terminó en un arreglo; sin hallazgos, null
+      disposiciones: h.disposiciones,
+      fuera_de_vocabulario: h.fuera_de_vocabulario,
+      pct_aplicados: pctDe(h.disposiciones.fixed || 0, h.total),
     });
   }
+
+  // ── una fila por revisor: cuánto frenó y cuánto costó ──
+  // Sus hallazgos son los de las reglas del catálogo cuyo dueño es él y es un revisor; los de una regla de un freno
+  // quedan en su fila por regla («sin revisor») y no van a nadie.
+  const umbralSalida = leerUmbralesDeSalida(rutaFuentes);
+  const reglasDeRevisor = new Set(cat.lista.filter((r) => r.esRevisor).map((r) => `${r.dueno}\u0000${r.regla}`));
+  const hallazgosDe = new Map();
+  for (const h of hall.lista) {
+    if (!reglasDeRevisor.has(`${h.dueno}\u0000${h.regla}`)) continue;
+    const c = nombreCanonico(h.dueno);
+    if (!hallazgosDe.has(c)) hallazgosDe.set(c, { total: 0, disposiciones: disposicionesVacias(), fuera_de_vocabulario: 0 });
+    const a = hallazgosDe.get(c);
+    a.total += 1;
+    sumarDisposicion(a, h);
+  }
+  const porRevisor = [...hist.costo].sort((a, b) => a[0].localeCompare(b[0])).map(([revisor, c]) => {
+    const h = hallazgosDe.get(revisor) || { total: 0, disposiciones: disposicionesVacias(), fuera_de_vocabulario: 0 };
+    const fila = {
+      revisor, corridas: c.corridas, lanzamientos: c.lanzamientos, hallazgos: h.total,
+      disposiciones: h.disposiciones, fuera_de_vocabulario: h.fuera_de_vocabulario,
+      pct_aplicados: pctDe(h.disposiciones.fixed || 0, h.total), pct_refutados: pctDe(h.disposiciones.refuted || 0, h.total),
+      minutos: resumenDe(c.ms, c.msSin, 60000), tokens: resumenDe(c.tok, c.tokSin, 1),
+    };
+    // 🔴 La marca sólo propone: no cambia el set de revisores, ni la configuración, ni un archivo. Una tasa null (sin
+    //    hallazgos) o una mediana sin medir no cumplen «menos del N %» ni «al menos M tokens».
+    const u = umbralSalida.valores;
+    fila.propuesta = umbralSalida.estado !== 'medido' ? null
+      : fila.corridas >= u.corridas_minimas && fila.pct_aplicados !== null && fila.pct_aplicados < u.aplicados_maximo_pct
+        && fila.tokens.mediana !== null && fila.tokens.mediana >= u.tokens_mediana_minima;
+    return fila;
+  });
 
   const resumen = Object.fromEntries(ESTADOS.map((e) => [e, 0]));
   for (const f of filas) resumen[f.estado] += 1;
@@ -555,6 +683,8 @@ function podar(opts = {}) {
     total: cat.reglas,
     resumen,
     filas,
+    porRevisor,
+    umbral_salida: umbralSalida,
     colisiones: cat.colisiones,
     cobertura: {
       corridas: {
@@ -643,4 +773,4 @@ if (require.main === module) {
   require('../../lib/legacy-names.js').aliasArgv('scripts/nightly/dashboard/prune.js', { exitCode: 2, prefix: 'poda: ' });
   main();
 }
-module.exports = { podar, leerConfig, leerHallazgos, ESTADOS, NoMedido };
+module.exports = { podar, leerConfig, leerHallazgos, leerUmbralesDeSalida, nombreCanonico, ESTADOS, NoMedido };
