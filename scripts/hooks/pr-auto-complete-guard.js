@@ -450,5 +450,7 @@ comando; desde el entorno no vale, porque exportado quedaría permanente y en si
   TYCON_PR_BY_HAND=1 az repos pr ...
 
 Caso que lo motivó: un pull request del backend de un producto, 2026-09-03 — el skill sabía hacerlo bien y
-nada obligaba a usarlo.`);
+nada obligaba a usarlo.
+
+Cómo seguir: creá el pedido con el skill de merge, o agregale al comando las banderas de arriba.`);
 process.exit(2);

@@ -1571,3 +1571,28 @@ test('Contadores_IgualesALasTarjetas — las firmas agrupadas cuentan todas, y l
   const detalle = all(openWallPanel(data), (n) => n.className === 'cnt').map(textOf);
   assert.ok(detalle.includes('2Tu firma') && detalle.includes('3Esperan entrar'), detalle.join(' | '));
 });
+
+// T-538: los números de la pared cierran con los del kanban y con «Lo que te necesita».
+test('T538a Pared_TerminadosHoy_ComoLaColumna — una historia de tus proyectos cerrada hoy en main cuenta igual en la pared y en la columna', () => {
+  const data = mixedOffice();
+  const hechos = data.kanban.columnas.find((c) => c.id === 'hechos');
+  hechos.tarjetas.push({ titulo: 'Una de tus proyectos', quien: '—', hora: 'hoy', local: true }, { titulo: 'Otra cerrada', quien: 'Ana', hora: 'hoy' });
+  const cabecera = all(drawKanban(data).body, (n) => n.tag === 'h3').map(textOf).find((t) => t.startsWith('Terminados hoy'));
+  const enLaColumna = Number((/· (\d+)/.exec(cabecera) || [])[1]);
+  const pared = wallTexts(data);
+  const i = pared.indexOf('Terminados hoy');
+  assert.ok(i >= 0, pared.join(' | '));
+  // cada cuadro de la pared dibuja su número y después su nombre
+  assert.strictEqual(Number(pared[i - 1]), enLaColumna, `la pared cuenta como la columna: ${cabecera} | ${pared.join(' | ')}`);
+});
+
+test('T538b Pared_LoQueTeNecesita_ElMismoNumero — arriba de la pared va lo que te necesita (firmas, cuadros y esperas), y cuántas de esas son firmas', () => {
+  const data = firmaOffice();
+  const necesita = data.meta.teNecesita || [];
+  const firmas = necesita.filter((x) => x.clase === 'firma').length;
+  assert.ok(necesita.length > 0 && firmas > 0, JSON.stringify(necesita));
+  const pared = wallTexts(data);
+  assert.ok(pared.includes(`Te necesita: ${necesita.length}`), `el número de «Lo que te necesita»: ${pared.join(' | ')}`);
+  assert.ok(pared.some((t) => t === (firmas === 1 ? 'de esas, 1 es firma' : `de esas, ${firmas} son firmas`)), pared.join(' | '));
+  assert.ok(!pared.some((t) => /^Te toca: /.test(t)), 'el número viejo, que contaba otra cosa, no queda');
+});

@@ -34,7 +34,7 @@ const os = require('os');
 const path = require('path');
 
 const ROOT = path.resolve(__dirname, '..', '..', '..');
-const { OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, ESTIMATE_OPERATIONS, areaOf, shapeProblem, estimateProblem, openProblem, sourceArgsProblem } = require('./contract.js');
+const { OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, ESTIMATE_OPERATIONS, areaOf, shapeProblem, estimateProblem, openProblem, sourceArgsProblem, STATUS_OPERATIONS, statusCommentProblem } = require('./contract.js');
 const INT = require('../integrations.js');
 const TEAM_REPOS = require('../team-repos.js');
 
@@ -356,6 +356,11 @@ async function call(manifest, operation, args, opts) {
     const malo = openProblem(args);
     if (malo) return no('rechazado', `pedido de cambio sin forma: ${malo}`);
   }
+  // el comentario vivo sin su marca no llega al conector: no lo encontraría para editarlo y crearía uno por vez
+  if (STATUS_OPERATIONS.includes(operation)) {
+    const malo = statusCommentProblem(operation, args);
+    if (malo) return no('rechazado', `comentario de la ejecución sin forma: ${malo}`);
+  }
   // un pedido de fuente sin forma no llega al conector: el id va a la dirección del clon
   if (SOURCE_OPERATIONS.includes(operation)) {
     const malo = sourceArgsProblem(operation, args);
@@ -460,7 +465,9 @@ async function conformance(name, opts = {}) {
   const plataforma = Object.keys(TEAM_REPOS.CONNECTORS).find((p) => TEAM_REPOS.CONNECTORS[p] === name) || name;
   const FUENTE = { source: { platform: plataforma }, id: 'prueba/conformidad', dest: path.join(os.tmpdir(), `conformidad-${process.pid}-${Date.now()}`, 'clon'), depth: 1 };
   for (const op of c.manifest.operations) {
-    const args = SOURCE_OPERATIONS.includes(op) ? { ...PRUEBA, ...FUENTE } : PRUEBA;
+    // el comentario vivo llega al conector sólo con su marca: el de prueba la trae, con un pedido y una tarjeta de prueba
+    const COMENTARIO = { key: 'prueba-conformidad', text: `${require('./contract.js').statusMarker('prueba-conformidad')}\nprueba de conformidad`, number: 1, id: 1 };
+    const args = SOURCE_OPERATIONS.includes(op) ? { ...PRUEBA, ...FUENTE } : STATUS_OPERATIONS.includes(op) ? { ...PRUEBA, ...COMENTARIO } : PRUEBA;
     const r = await call(c.manifest, op, args, { ...opts, repo: opts.repo || { org: 'acme', repo: 'portal' } });
     const mal = shapeProblem(r);
     if (mal) problems.push(`${op}: ${mal}`);

@@ -310,10 +310,14 @@ test('Commit_CadaForma_SeLee (T1) @story-8.151 @ac-1', async (t) => {
   const head = sh(a, 'rev-parse', 'HEAD');
   // un alias de git del repo
   sh(a, 'config', 'alias.ci', 'commit');
+  // cada commit de la corrida lleva sus líneas de rastro (T-518): sin ellas frena por eso, y esta prueba mide el lector
+  const CT = require(path.join(SCRIPTS, 'lib', 'commit-trailers.js'));
+  const rastro = CT.trailerOptions(CT.expectedFor({ repo: CT.gitTop(a), sessionId: SID, stateDir: estado(h), env: {} }).trailers);
+  const conRastro = (forma) => con(forma, a).replace(/-m x|commit -F -|\nEOF\n\)"$/, (m) => `${m} ${rastro}`);
   const formas = [...COMMITS, 'git ci -m x'];
-  const rs = await ganchos(h, formas.map((forma) => [con(forma, a), { cwd: desdeOtra(forma) ? otro : a }]));
+  const rs = await ganchos(h, formas.map((forma) => [conRastro(forma), { cwd: desdeOtra(forma) ? otro : a }]));
   for (const [i, forma] of formas.entries()) {
-    const cmd = con(forma, a);
+    const cmd = conRastro(forma);
     const cwd = desdeOtra(forma) ? otro : a;
     assert.ok(brake().comandosQueGuardan(cmd, cwd, h).some((c) => c.tipo === 'commit' && c.forma === 'git commit'), `«${cmd}» se lee como commit`);
     const r = rs[i];
@@ -1385,7 +1389,10 @@ test('8.242-Commit_DeLaCorrida_NoPregunta (T1) @story-8.242 @ac-1', (t) => {
       assert.ok(brake().comandosQueGuardan(cmd, cwd, h).some((c) => c.tipo === 'commit'), `«${cmd}» se lee como commit`);
       assert.strictEqual(decide(h, cmd, cwd), null, `«${cmd}» no pregunta`);
     }
-    const r = gancho(h, 'git commit -m x', { cwd: a, modo: 'default' });
+    // con las líneas de rastro de la corrida (T-518): sin ellas, el commit frena por eso
+    const CT = require(path.join(SCRIPTS, 'lib', 'commit-trailers.js'));
+    const rastro = CT.trailerOptions(CT.expectedFor({ repo: CT.gitTop(a), sessionId: SID, stateDir: estado(h), env: {} }).trailers);
+    const r = gancho(h, `git commit -m x ${rastro}`, { cwd: a, modo: 'default' });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.doesNotMatch(r.stdout, VENTANA, 'el gancho no abre la ventana');
   }

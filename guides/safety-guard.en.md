@@ -521,6 +521,27 @@ run.
 Limit: if the three pieces are deleted, the session does not see it. The CI gate sees it, since it asks for the story's
 authorship record before merging.
 
+## Why did it block me? Would it block me?
+
+Every brake says how to go on: its message carries a `Cómo seguir: …` line with the command, the file or whom to ask.
+The controls bench requires it: a case that blocks without saying how to go on is red. The older brakes that still do
+not say it are listed in `scripts/controls-bench/cases/way-forward-debt.json`, a list that can only shrink.
+
+To understand a brake afterwards, or before running something, without changing anything:
+
+```bash
+node ~/.tycon/harness/scripts/tools/why-blocked.js recent              # this session's last brakes, in plain words
+node ~/.tycon/harness/scripts/tools/why-blocked.js check -- git push --force origin main   # would it block me?
+```
+
+`recent` reads the session's thread and shows, per brake, the time, the command, the rule with its reason (from the
+table above), what it said and how to go on. `check` hands the command to the brakes that only decide, in an empty
+home, and says which one would block and how to go on. It does not run the command, does not sign or spend a
+signature, and does not see the session's signatures or running pipeline: when run for real the answer may change.
+Hooks that do more than decide (memory on commit, the closing controls) and the production brake are not previewed:
+they say their part when they run. Trying other shapes of the command until one passes is dodging the brake: the way
+forward is the one its message gives.
+
 ## Block log
 
 Each block is logged in `~/.claude/safety-guard.log`:

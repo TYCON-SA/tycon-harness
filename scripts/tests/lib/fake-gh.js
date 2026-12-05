@@ -95,6 +95,8 @@ const issueApi = (repo, i) => ({
   closed_by: i.closed_by ? { login: i.closed_by } : null,
 });
 let m;
+// `gh api user --jq .login` (la cuenta del CLI, como la pregunta external-pr.js): el nombre suelto, como lo deja `--jq`
+if (method === 'GET' && base === 'user' && argv[argv.indexOf('--jq') + 1] === '.login' && argv.includes('--jq')) { process.stdout.write(`${st.user}\n`); process.exit(0); }
 if (method === 'GET' && base === 'user') out({ login: st.user });
 if (method === 'GET' && (m = base.match(/^users\/([^/]+)$/))) {
   if ((st.owners || {})[m[1]]) out({ login: m[1], type: st.owners[m[1]] });

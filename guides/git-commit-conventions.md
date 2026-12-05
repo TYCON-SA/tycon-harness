@@ -52,6 +52,11 @@ EOF
 4. Línea en blanco, luego trailer `Co-Authored-By:` con el modelo exacto que implementó, tal como lo
    informa la sesión (bajo Codex, el modelo gpt que corresponda) — nunca el de un ejemplo.
 5. Cerrar con `EOF` y `)"`.
+6. **Dentro de una ejecución o de un camino rápido**, el mensaje va a un archivo y las líneas de rastro las agrega
+   `node <arnés>/skills/tycon-pipeline/scripts/lib/commit-trailers.js add <archivo>` desde el estado de la ejecución
+   (historia, carpeta de la ejecución, nivel del modelo); después, `git commit -F <archivo>`. Nunca se escriben a mano:
+   en una ejecución, el freno del commit frena el mensaje que no las trae o las trae con otro valor; en el camino
+   rápido, avisa. Fuera de una ejecución no se agrega nada.
 
 ---
 

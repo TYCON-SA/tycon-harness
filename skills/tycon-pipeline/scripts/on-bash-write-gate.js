@@ -683,7 +683,7 @@ function handleCarrilEHistoria(event, opts = {}) {
           return NOMBRA_RUTA_DE_HISTORIA.test(codigo);
         };
         if (!g.texto || ((guionEscribe(g.texto) || algunOpenEscribe(g.texto)) && nombra())) {
-          return { block: `⛔ tycon-pipeline — GUION QUE NO SE PUEDE LEER ENTERO\n\n  ${g.archivo}\n  (detectado en ${via})\n  Es demasiado grande para ver qué escribe, y nombra una historia o una constancia. Una historia se edita con\n  la herramienta de edición (Edit/Write); una constancia la firma una persona.\n${alDia(g.archivo)}` };
+          return { block: `⛔ tycon-pipeline — GUION QUE NO SE PUEDE LEER ENTERO\n\n  ${g.archivo}\n  (detectado en ${via})\n  Es demasiado grande para ver qué escribe, y nombra una historia o una constancia. Una historia se edita con\n  la herramienta de edición (Edit/Write); una constancia la firma una persona.\n  Cómo seguir: escribí la historia con Edit o Write, o pedile la firma a una persona.\n${alDia(g.archivo)}` };
         }
         continue;
       }

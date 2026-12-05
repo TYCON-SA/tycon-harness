@@ -395,13 +395,80 @@ function vigenteDe(e) {
   const pendiente = e.confirmada && e.ultima && !mismaDesignacion(e.ultima, e.confirmada) ? e.ultima : null;
   return pendiente ? { ...v, pendiente: { ...pendiente } } : { ...v };
 }
+// Lo ya plegado del registro en este proceso, por archivo. Los procesos que viven horas (owner-wait cada 2 s, la oficina
+// en cada foto) preguntan sin parar, y el registro pesa decenas de MB y sólo crece: leerlo entero cada vez les gastaba el
+// procesador y la memoria. Se lee entero la primera vez y después sólo lo agregado, si es el mismo archivo y sigue
+// empezando y terminando, hasta donde se leyó, con los mismos bytes; si no, entero otra vez. Lo guardado llega hasta el
+// último fin de renglón: un renglón a medio escribir se pliega sobre una copia y se vuelve a leer cuando se complete.
+const LEIDO = new Map();
+const LEIDO_MAX = 8;
+const MUESTRA = 256;
+const clonar = (e) => JSON.parse(JSON.stringify(e));
+function bytesDe(fd, desde, n) {
+  const buf = Buffer.alloc(Math.max(0, n));
+  let leido = 0;
+  while (leido < buf.length) {
+    const k = fs.readSync(fd, buf, leido, buf.length - leido, desde + leido);
+    if (k <= 0) break;
+    leido += k;
+  }
+  return buf.subarray(0, leido);
+}
+const cabezaDe = (fd, hasta) => bytesDe(fd, 0, Math.min(MUESTRA, hasta));
+const colaDe = (fd, hasta) => bytesDe(fd, Math.max(0, hasta - MUESTRA), Math.min(MUESTRA, hasta));
+// de a un MB: owner-wait se relanza cada vez que despierta a la coordinadora, y leer entero el registro de una vez le
+// dejaba cientos de MB tomados
+const TROZO = 1024 * 1024;
+/**
+ * Pliega sobre `estado` los renglones completos del registro entre `desde` y `hasta`, de a un trozo. Devuelve hasta dónde
+ * llegó el último fin de renglón (`fin`) y lo que sigue sin fin de renglón (`resto`).
+ */
+function plegarDelArchivo(fd, estado, desde, hasta) {
+  let resto = Buffer.alloc(0);
+  let pos = desde;
+  while (pos < hasta) {
+    const trozo = bytesDe(fd, pos, Math.min(TROZO, hasta - pos));
+    if (!trozo.length) break;
+    pos += trozo.length;
+    const junto = resto.length ? Buffer.concat([resto, trozo]) : trozo;
+    const fin = junto.lastIndexOf(0x0a);
+    if (fin < 0) { resto = junto; continue; }
+    plegarRenglones(estado, junto.subarray(0, fin + 1).toString('utf8'));
+    resto = Buffer.from(junto.subarray(fin + 1));
+  }
+  return { fin: pos - resto.length, resto };
+}
+
 /** El estado de la regla sobre el gates.log de esta máquina, o `{ error }`. `dir`: la carpeta del estado ya resuelta. */
 function estadoDelRegistro({ home, dir } = {}) {
-  let raw;
-  try { raw = fs.readFileSync(path.join(dir || require('./state-dir.js').stateDir(home), 'gates.log'), 'utf8'); } catch (e) {
+  const log = path.join(dir || require('./state-dir.js').stateDir(home), 'gates.log');
+  let fd;
+  try { fd = fs.openSync(log, 'r'); } catch (e) {
+    LEIDO.delete(log);
     return e.code === 'ENOENT' ? estadoInicial() : { error: `no pude leer el registro del arnés (${e.code || e.message})` };
   }
-  return plegarRenglones(estadoInicial(), raw);
+  try {
+    const st = fs.fstatSync(fd);
+    const antes = LEIDO.get(log);
+    let base = null;
+    let desde = 0;
+    if (antes && antes.ino === st.ino && st.size >= antes.hasta
+      && cabezaDe(fd, antes.hasta).equals(antes.cabeza) && colaDe(fd, antes.hasta).equals(antes.cola)) {
+      base = antes.estado;
+      desde = antes.hasta;
+    }
+    const estado = base ? clonar(base) : estadoInicial();
+    const { fin: hasta, resto } = plegarDelArchivo(fd, estado, desde, st.size);
+    LEIDO.delete(log);
+    LEIDO.set(log, { ino: st.ino, hasta, estado, cabeza: cabezaDe(fd, hasta), cola: colaDe(fd, hasta) });
+    while (LEIDO.size > LEIDO_MAX) LEIDO.delete(LEIDO.keys().next().value);
+    return plegarRenglones(clonar(estado), resto.toString('utf8'));
+  } catch (e) {
+    LEIDO.delete(log);
+    return { error: `no pude leer el registro del arnés (${e.code || e.message})` };
+  } finally {
+    try { fs.closeSync(fd); } catch (_e) { /* ya cerrado */ }
+  }
 }
 
 /**

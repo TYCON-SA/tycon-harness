@@ -299,6 +299,8 @@ function runFailureModes() {
 function main() {
   // `--report-dir`: dónde escribiría el reporte esta máquina, sin abrir una sesión (lo prueba harness-parity.test.sh)
   if (argv.includes('--report-dir')) { process.stdout.write(OUT_DIR); process.exit(0); }
+  // la sesión del disparo deja su carpeta temporal anotada en ~/.claude.json: se saca al terminar
+  require('./isolation.js').forgetTempProjectsOnExit('disparo real');
   if (FAILURE_MODES) return runFailureModes();
   const sandbox = fs.mkdtempSync(path.join(os.tmpdir(), 'tycon-livefire-'));
   const markerDir = path.join(sandbox, 'markers');
