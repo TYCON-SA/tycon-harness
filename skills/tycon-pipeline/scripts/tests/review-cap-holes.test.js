@@ -331,3 +331,28 @@ test('CapHoles_ParallelHooks_SameLaunchNotARelaunch (T-457)', () => {
   assert.equal(otro.status, 2, 'relanzarlo con otra llamada sigue negado');
   assert.match(otro.stderr, /no es de la vuelta abierta/);
 });
+
+// 🔴 Falla con: la foto de la vuelta al lanzarla con un tope de segundos. La foto vuelve a comprobar la copia congelada
+// de cada repo; con varios repos y la máquina cargada tarda más que eso, se corta con ETIMEDOUT y la vuelta siguiente
+// vuelve a correr el set entero. El guardado de juguete tarda 30 s (sin esperarlos): el tope tiene que dejarlo terminar, y
+// seguir siendo un tope, para un proceso colgado
+test('CapHoles_LaunchPhoto_SlowSaveNotCut (T-457)', () => {
+  const lab = laboratorio();
+  const ctx = path.join(SCRIPTS, 'lib', 'pipeline-advisor-context.js');
+  const guion = `
+    const cp = require('child_process');
+    const vistos = [];
+    cp.execFileSync = (bin, args, opts) => {
+      vistos.push(opts && opts.timeout);
+      if (!(opts && Number.isFinite(opts.timeout)) || opts.timeout >= 30000) return '';
+      const e = new Error('spawnSync ' + bin + ' ETIMEDOUT'); e.code = 'ETIMEDOUT'; throw e;
+    };
+    require(${JSON.stringify(ctx)}).fotoAlLanzar(4, new Date().toISOString());
+    process.stdout.write(JSON.stringify(vistos));`;
+  const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', cwd: lab.repo, env: lab.env });
+  assert.equal(r.status, 0, r.stderr);
+  const vistos = JSON.parse(r.stdout);
+  assert.equal(vistos.length, 1, 'pidió la foto una vez');
+  assert.doesNotMatch(r.stderr, /no pude guardar la foto/, `un guardado de 30 s se cortó: ${r.stderr}`);
+  assert.ok(Number.isFinite(vistos[0]) && vistos[0] <= 600000, `sigue habiendo un tope contra un cuelgue: ${vistos[0]}`);
+});
