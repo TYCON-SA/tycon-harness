@@ -1,0 +1,653 @@
+'use strict';
+/*
+ * office-board-remote.test.js — board.js contra el tablero del sitio: sitio o local, la copia, la cola sin red, los
+ * choques que no pisan, los hechos de la oficina y el pronóstico en modo compartido (historia 8.341).
+ *
+ * El sitio de prueba es un servidor HTTP en memoria que verifica la firma de la máquina como /live/board y atiende con
+ * el tablero real del sitio (scripts/site/shared-board.js) sobre una carpeta temporal. Ninguna prueba toca el tablero
+ * real: cada máquina tiene su carpeta de estado y se pasa con --state-dir.
+ *
+ * stable-data: el reloj sólo fecha «hace un rato» (la copia, el estado del sitio, la cola); las pruebas de las 24 h
+ * inyectan su hora, y ninguna depende del día.
+ *
+ * T1 BoardRemote_SinSitio_Local                 T2 BoardRemote_Compartido_VaAlSitio
+ * T3 BoardRemote_Copia_YLocalSinEscribir        T4 StoryGate_FrenaEditarCopiaYCola
+ * T5 BoardRemote_RespuestaMala_NoSeGuarda       T6 BoardRemote_SinRed_VaALaCola
+ * T7 BoardRemote_Cola_CambioSobrePendiente      T8 BoardRemote_Cola_DuePorId
+ * T9 BoardRemote_Cola_SeVaciaAlVolver           T10 BoardRemote_Cola_SitioNoConfirma_NoDuplica
+ * T11 BoardRemote_Cola_Choque_NoPisa            T12 BoardRemote_SaveYRestoreSinRed_Fallan
+ * T13 BoardRemote_ClaveDeBaja_ColaIntacta       T21 BoardRemote_PlataformasYGuia
+ * T22 BoardRemote_Cola_AddRechazado_FrenaLosSuyos  T23 BoardRemote_Cola_DosProcesos_UnCandado
+ * T24 BoardRemote_Sync_AlSitio_SinCola          T26 BoardRemote_Pronostico_FotosDeEstaMaquina
+ * y los hallazgos de la revisión del plan: los nombres pendiente-n después de vaciar la cola, las funciones de board.js
+ * en modo compartido y la lectura de la oficina con la cola adentro.
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const crypto = require('crypto');
+const fs = require('fs');
+const http = require('http');
+const os = require('os');
+const path = require('path');
+
+process.env.TYCON_TEST_RUN = '1';
+const ROOT = path.resolve(__dirname, '..', '..');
+const OFFICE = path.join(ROOT, 'scripts', 'tools', 'office');
+const F = require(path.join(OFFICE, 'fields.js'));
+const SL = require(path.join(OFFICE, 'site-link.js'));
+const SB = require(path.join(ROOT, 'scripts', 'site', 'shared-board.js'));
+const BR = require(path.join(OFFICE, 'board-remote.js'));
+const B = require(path.join(OFFICE, 'board.js'));
+
+const ZONA = 'America/Argentina/Buenos_Aires';
+const tmp = (p) => fs.mkdtempSync(path.join(os.tmpdir(), p));
+const leerJson = (f) => JSON.parse(fs.readFileSync(f, 'utf8'));
+const coord = (sdir, f) => path.join(sdir, 'coordination', f);
+const F1 = { id: 'T-1', titulo: 'Una tarea', estado: 'curso', grupo: 'Hoy', alta: '2026-12-01' };
+const F2 = { id: 'T-2', titulo: 'Otra tarea', estado: 'sin-empezar', grupo: 'Esta semana', alta: '2026-12-01' };
+
+/** Un tablero ya cargado en el disco del sitio. */
+function sembrar(dataDir, filas = [], { ultimo = null, meta = null } = {}) {
+  const b = path.join(dataDir, 'board');
+  fs.mkdirSync(b, { recursive: true });
+  const max = ultimo != null ? ultimo : filas.reduce((n, r) => Math.max(n, Number(String(r.id || 'T-0').slice(2))), 0);
+  fs.writeFileSync(path.join(b, 'tablero.json'), `${JSON.stringify({ pendientes: filas, ...(meta ? { meta } : {}) }, null, 2)}\n`);
+  fs.writeFileSync(path.join(b, 'tablero-numeros.json'), JSON.stringify({ ultimo: max, dados: Object.fromEntries(filas.map((r) => [r.id, r.titulo])) }));
+  fs.writeFileSync(path.join(b, 'estado.json'), JSON.stringify({ hubo: true, ultimo: max, hora: Date.now() - 60000 }));
+}
+const filaDelSitio = (dataDir, id) => leerJson(path.join(dataDir, 'board', 'tablero.json')).pendientes.find((r) => r.id === id);
+const filasDelSitio = (dataDir) => leerJson(path.join(dataDir, 'board', 'tablero.json')).pendientes;
+
+/**
+ * El sitio de prueba: verifica la firma como /live/board y atiende con el tablero del sitio. `modo` cambia lo que contesta
+ * (un frente caído, un sitio viejo, un 503…); `alterar(cuerpo, respuesta)` cambia una respuesta ya atendida.
+ */
+async function sitioDePrueba({ dataDir = tmp('sitio-'), conDisco = true, fsp } = {}) {
+  const claves = new Map();
+  const s = { dataDir, modo: null, alterar: null, cortes: 0, vistos: [], tamanios: [], tablero: null };
+  s.usar = (o = {}) => { s.tablero = SB.crearTableroCompartido({ dataDir: conDisco ? dataDir : null, log: () => {}, ...o }); };
+  s.usar(fsp ? { fsp } : {});
+  const server = http.createServer((req, res) => {
+    const partes = [];
+    req.on('data', (c) => partes.push(c));
+    req.on('end', async () => {
+      const texto = Buffer.concat(partes).toString('utf8');
+      s.tamanios.push(Buffer.byteLength(texto));
+      const sinEncabezado = (status, cuerpo = '<html>entrar</html>', extra = {}) => { res.writeHead(status, { 'content-type': 'text/html', ...extra }); res.end(cuerpo); };
+      const con = (status, cuerpo, extra = {}) => { res.writeHead(status, { 'content-type': 'application/json', [F.SITE_HEADER]: '1', ...extra }); res.end(cuerpo ? JSON.stringify(cuerpo) : ''); };
+      let cuerpo = null;
+      try { cuerpo = JSON.parse(texto); } catch { /* lo rechaza abajo */ }
+      const m = typeof s.modo === 'function' ? s.modo(cuerpo) : s.modo;
+      if (m === 'caido') { req.socket.destroy(); return; }
+      if (m === 'html200') return sinEncabezado(200);
+      if (m === '302') return sinEncabezado(302, '', { location: '/entrar' });
+      if (m === '502') return sinEncabezado(502, 'bad gateway');
+      if (m === '429') return sinEncabezado(429, 'demasiados');
+      if (m === '404centro') return con(404, null);
+      if (m === '503') return con(503, { ok: false, codigo: 'cargando', motivo: 'el sitio está cargando' }, { 'retry-after': '1' });
+      if (m === '401hora') return con(401, { ok: false, codigo: 'hora', motivo: 'la hora del pedido difiere en más de 5 minutos de la del sitio' });
+      const huella = req.headers[F.BOARD_HEADERS.key];
+      const k = claves.get(huella);
+      if (!k) return con(401, { ok: false, codigo: 'clave_desconocida', motivo: 'no conozco la clave' });
+      const hora = Number(req.headers[F.BOARD_HEADERS.time]);
+      const firma = Buffer.from(String(req.headers[F.BOARD_HEADERS.signature] || ''), 'base64');
+      const valida = crypto.verify(null, Buffer.from(F.boardSignedText(s.base, hora, F.bodyHash(texto))), crypto.createPublicKey(k.privateKey), firma);
+      if (!valida) return con(401, { ok: false, codigo: 'firma', motivo: 'la firma no vale' });
+      if (!cuerpo) return con(400, { ok: false, codigo: 'cuerpo', motivo: 'el cuerpo no es JSON' });
+      s.vistos.push(cuerpo);
+      let r = await s.tablero.atender(cuerpo, { persona: k.persona, maquina: k.maquina, huella });
+      if (s.alterar) r = s.alterar(cuerpo, r) || r;
+      if (m === 'cortar' && s.cortes > 0) { s.cortes -= 1; req.socket.destroy(); return; }
+      con(r.status, r.cuerpo);
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  s.base = `http://127.0.0.1:${server.address().port}`;
+  s.registrar = (key, quien) => claves.set(key.fingerprint, { ...quien, privateKey: key.privateKey });
+  s.cerrar = () => new Promise((r) => server.close(r));
+  s.comandos = (c) => s.vistos.filter((x) => x.comando === c);
+  return s;
+}
+
+/**
+ * El mismo sitio de prueba, pero en un hilo aparte: las funciones exportadas de board.js corren board.js como proceso hijo
+ * de forma sincrónica, y eso congela el hilo de la prueba. En la vida real el sitio es otro proceso; acá, otro hilo.
+ */
+async function sitioEnHilo({ dataDir = tmp('sitio-') } = {}) {
+  const { Worker } = require('worker_threads');
+  const codigo = `
+    const { parentPort, workerData } = require('worker_threads');
+    const http = require('http');
+    const crypto = require('crypto');
+    const F = require(workerData.fields);
+    const SB = require(workerData.board);
+    const claves = new Map();
+    const tablero = SB.crearTableroCompartido({ dataDir: workerData.dataDir, log: () => {} });
+    let base = '';
+    const server = http.createServer((req, res) => {
+      const partes = [];
+      req.on('data', (c) => partes.push(c));
+      req.on('end', async () => {
+        const texto = Buffer.concat(partes).toString('utf8');
+        const con = (status, cuerpo) => { res.writeHead(status, { 'content-type': 'application/json', [F.SITE_HEADER]: '1' }); res.end(JSON.stringify(cuerpo)); };
+        const huella = req.headers[F.BOARD_HEADERS.key];
+        const k = claves.get(huella);
+        if (!k) return con(401, { ok: false, codigo: 'clave_desconocida', motivo: 'no conozco la clave' });
+        const firma = Buffer.from(String(req.headers[F.BOARD_HEADERS.signature] || ''), 'base64');
+        if (!crypto.verify(null, Buffer.from(F.boardSignedText(base, Number(req.headers[F.BOARD_HEADERS.time]), F.bodyHash(texto))), crypto.createPublicKey(k.privateKey), firma)) return con(401, { ok: false, codigo: 'firma', motivo: 'la firma no vale' });
+        const r = await tablero.atender(JSON.parse(texto), { persona: k.persona, maquina: k.maquina, huella });
+        con(r.status, r.cuerpo);
+      });
+    });
+    parentPort.on('message', (m) => {
+      if (m.registrar) { claves.set(m.registrar.fingerprint, m.registrar); parentPort.postMessage({ registrado: m.registrar.fingerprint }); }
+      if (m.cerrar) server.close(() => parentPort.postMessage({ cerrado: true }));
+    });
+    server.listen(0, '127.0.0.1', () => { base = 'http://127.0.0.1:' + server.address().port; parentPort.postMessage({ base }); });
+  `;
+  const w = new Worker(codigo, { eval: true, workerData: { dataDir, fields: path.join(OFFICE, 'fields.js'), board: path.join(ROOT, 'scripts', 'site', 'shared-board.js') } });
+  const esperar = (pred) => new Promise((r) => { const fn = (m) => { if (pred(m)) { w.off('message', fn); r(m); } }; w.on('message', fn); });
+  const { base } = await esperar((m) => m.base);
+  return {
+    dataDir, base,
+    registrar: (key, quien) => { const p = esperar((m) => m.registrado === key.fingerprint); w.postMessage({ registrar: { fingerprint: key.fingerprint, privateKey: key.privateKey, ...quien } }); return p; },
+    cerrar: async () => { const p = esperar((m) => m.cerrado); w.postMessage({ cerrar: true }); await p; await w.terminate(); },
+  };
+}
+
+/** Una máquina con su clave aprobada en el sitio. */
+function maquina(sitio, { nombre = 'maquina-a', persona = 'dev.a@acme.example', estado = 'aprobada' } = {}) {
+  const sdir = tmp('maquina-');
+  const k = SL.ensureKey(sdir);
+  SL.writeLinkState(sdir, estado);
+  if (sitio) sitio.registrar(k, { persona, maquina: nombre });
+  return sdir;
+}
+
+/** Corre board.js como la línea de comandos, contra `site` ('' = sin sitio). */
+async function correr(sdir, site, argv, opts = {}) {
+  const lines = [];
+  const code = await BR.run([...argv, '--state-dir', sdir], { site, zona: ZONA, out: (l) => lines.push(l), err: (l) => lines.push(l), pausa: async () => {}, ...opts });
+  return { code, lines, texto: lines.join('\n') };
+}
+const cola = (sdir) => BR.leerCola(sdir).renglones;
+
+// ── Sitio o local ──────────────────────────────────────────────────────────────────────────────────────────────────
+
+test('T1 BoardRemote_SinSitio_Local @story-8.341 @ac-1 @ac-19', async () => {
+  // sin site.url: el local, como hoy
+  const sola = maquina(null);
+  assert.strictEqual((await correr(sola, '', ['add', 'titulo=Local', 'estado=sin-empezar'])).code, 0);
+  assert.ok(leerJson(coord(sola, 'tablero.json')).pendientes.some((r) => r.titulo === 'Local'));
+  assert.match((await correr(sola, '', ['check'])).texto, /sin sitio/);
+
+  const sitio = await sitioDePrueba();
+  try {
+    // un sitio viejo contesta 200 con la página de entrada o 302, sin el encabezado; uno nuevo sin centro, 404 con él
+    for (const modo of ['html200', '302', '404centro']) {
+      sitio.modo = modo;
+      const m = maquina(sitio);
+      const r = await correr(m, sitio.base, ['add', 'titulo=Vieja', 'estado=sin-empezar']);
+      assert.strictEqual(r.code, 0, `${modo}: ${r.texto}`);
+      assert.ok(fs.existsSync(coord(m, 'tablero.json')), `${modo}: escribe el local`);
+      assert.match((await correr(m, sitio.base, ['check'])).texto, /el sitio no tiene tablero/, modo);
+      assert.strictEqual(cola(m).length, 0, `${modo}: nada a la cola`);
+    }
+    sitio.modo = null;
+    // sin migrar (el sitio no tiene tablero) y la clave sin aprobar
+    const sinMigrar = maquina(sitio);
+    assert.strictEqual((await correr(sinMigrar, sitio.base, ['add', 'titulo=Sin migrar', 'estado=sin-empezar'])).code, 0);
+    assert.ok(fs.existsSync(coord(sinMigrar, 'tablero.json')));
+    assert.match((await correr(sinMigrar, sitio.base, ['check'])).texto, /el sitio no tiene tablero/);
+    const pendiente = maquina(sitio, { estado: 'pendiente' });
+    assert.strictEqual((await correr(pendiente, sitio.base, ['add', 'titulo=Espera', 'estado=sin-empezar'])).code, 0);
+    assert.match((await correr(pendiente, sitio.base, ['check'])).texto, /la máquina espera la aprobación/);
+  } finally { await sitio.cerrar(); }
+
+  // un sitio sin disco
+  const sinDisco = await sitioDePrueba({ conDisco: false });
+  try {
+    const m = maquina(sinDisco);
+    assert.strictEqual((await correr(m, sinDisco.base, ['add', 'titulo=Sin disco', 'estado=sin-empezar'])).code, 0);
+    assert.ok(fs.existsSync(coord(m, 'tablero.json')));
+    assert.match((await correr(m, sinDisco.base, ['check'])).texto, /el sitio no tiene disco/);
+  } finally { await sinDisco.cerrar(); }
+
+  // un sitio que perdió el tablero: ni local ni cola
+  const perdido = await sitioDePrueba();
+  try {
+    fs.mkdirSync(path.join(perdido.dataDir, 'board'), { recursive: true });
+    fs.writeFileSync(path.join(perdido.dataDir, 'board', 'estado.json'), JSON.stringify({ hubo: true, ultimo: 4 }));
+    const m = maquina(perdido);
+    for (const argv of [['add', 'titulo=X', 'estado=sin-empezar'], ['set', 'T-1', 'nota=x'], ['close', 'T-1'], ['drop', 'T-1', '--reason', 'x'], ['due', 'confirm', 'abc']]) {
+      const r = await correr(m, perdido.base, argv);
+      assert.strictEqual(r.code, 2, `${argv[0]}: ${r.texto}`);
+    }
+    assert.ok(!fs.existsSync(coord(m, 'tablero.json')), 'no vuelve al local');
+    assert.strictEqual(cola(m).length, 0, 'ni a la cola');
+    assert.match((await correr(m, perdido.base, ['check'])).texto, /el sitio perdió el tablero: corré `board\.js migrate-to-site --from-copy`/);
+  } finally { await perdido.cerrar(); }
+});
+
+test('T1b BoardRemote_SinEncabezado_ConCopia_VaALaCola @story-8.341 @ac-1 @ac-5', async () => {
+  // hallazgo de la 8.ª vuelta: un frente delante del sitio (502, 504) o la demo (429) contestan sin el encabezado
+  const sitio = await sitioDePrueba();
+  try {
+    sembrar(sitio.dataDir, [F1]);
+    const m = maquina(sitio);
+    assert.strictEqual((await correr(m, sitio.base, ['check'])).code, 0);
+    assert.strictEqual(BR.leerCopia(m).compartido, true);
+    for (const modo of ['502', '429', 'html200']) {
+      sitio.modo = modo;
+      const r = await correr(m, sitio.base, ['add', `titulo=Con ${modo}`, 'estado=sin-empezar']);
+      assert.strictEqual(r.code, 0, `${modo}: ${r.texto}`);
+      assert.match(r.texto, /sin conexión con el sitio: el cambio quedó en la cola y sale cuando vuelva/, modo);
+      assert.ok(!fs.existsSync(coord(m, 'tablero.json')), `${modo}: no escribe el local`);
+    }
+    assert.strictEqual(cola(m).length, 3);
+    sitio.modo = '502';
+    assert.match((await correr(m, sitio.base, ['check'])).texto, /502/);
+  } finally { await sitio.cerrar(); }
+});
+
+test('T2 BoardRemote_Compartido_VaAlSitio @story-8.341 @ac-2', async () => {
+  const sitio = await sitioDePrueba();
+  try {
+    sembrar(sitio.dataDir, [F1, F2]);
+    const m = maquina(sitio);
+    const add = await correr(m, sitio.base, ['add', 'titulo=Nueva', 'estado=sin-empezar']);
+    assert.strictEqual(add.code, 0, add.texto);
+    assert.match(add.texto, /T-3/);
+    assert.strictEqual(filaDelSitio(sitio.dataDir, 'T-3').titulo, 'Nueva');
+    // la copia se relee después del add: el sitio contesta sólo { id }
+    assert.ok(BR.leerCopia(m).filas.some((r) => r.id === 'T-3'), 'la copia trae la fila nueva');
+    assert.strictEqual((await correr(m, sitio.base, ['set', 'T-1', 'nota=del sitio'])).code, 0);
+    assert.strictEqual(filaDelSitio(sitio.dataDir, 'T-1').nota, 'del sitio');
+    assert.strictEqual((await correr(m, sitio.base, ['close', 'T-1'])).code, 0);
+    assert.strictEqual(filaDelSitio(sitio.dataDir, 'T-1').estado, 'hecho');
+    assert.strictEqual((await correr(m, sitio.base, ['drop', 'T-2', '--reason', 'no va'])).code, 0);
+    assert.strictEqual(filaDelSitio(sitio.dataDir, 'T-2'), undefined);
+    // una regla rota sale 2 con el motivo del sitio
+    const mala = await correr(m, sitio.base, ['add', 'titulo=Mala', 'estado=inventado']);
+    assert.strictEqual(mala.code, 2, mala.texto);
+    assert.match(mala.texto, /inventado/);
+    assert.strictEqual((await correr(m, sitio.base, ['check'])).code, 0);
+    assert.strictEqual((await correr(m, sitio.base, ['photo'])).code, 0);
+    assert.ok(BR.leerCopia(m).fotos, 'las fotos del sitio en la copia');
+    // set-meta y cualquier otro comando: el tablero vive en el sitio
+    const meta = await correr(m, sitio.base, ['set-meta', 'pronosticoDesde', '2026-12-01']);
+    assert.strictEqual(meta.code, 2);
+    assert.match(meta.texto, /el tablero vive en el sitio/);
+    // export con la base del sitio y save --from con ella
+    const archivo = path.join(tmp('export-'), 'aparte.json');
+    assert.strictEqual((await correr(m, sitio.base, ['export', '--to', archivo])).code, 0);
+    const aparte = leerJson(archivo);
+    aparte.pendientes.push({ titulo: 'Desde el archivo', estado: 'sin-empezar' });
+    fs.writeFileSync(archivo, JSON.stringify(aparte));
+    const save = await correr(m, sitio.base, ['save', '--from', archivo]);
+    assert.strictEqual(save.code, 0, save.texto);
+    assert.ok(filasDelSitio(sitio.dataDir).some((r) => r.titulo === 'Desde el archivo'));
+    // las copias del sitio
+    const copias = await correr(m, sitio.base, ['backups']);
+    assert.strictEqual(copias.code, 0, copias.texto);
+    assert.match(copias.texto, /tablero-/);
+  } finally { await sitio.cerrar(); }
+});
+
+test('T3 BoardRemote_Copia_YLocalSinEscribir @story-8.341 @ac-3', async () => {
+  const sitio = await sitioDePrueba();
+  try {
+    sembrar(sitio.dataDir, [F1, F2], { meta: { teToca: ['Firmar la 8.341'] } });
+    const m = maquina(sitio);
+    await correr(m, sitio.base, ['add', 'titulo=Nueva', 'estado=sin-empezar']);
+    await correr(m, sitio.base, ['drop', 'T-2', '--reason', 'no va']);
+    const c = BR.leerCopia(m);
+    assert.strictEqual(c.compartido, true);
+    assert.ok(Number.isFinite(c.hora), 'con su hora');
+    assert.deepStrictEqual(c.filas.map((r) => r.id), ['T-1', 'T-3']);
+    assert.strictEqual(c.proximo, 'T-4');
+    assert.deepStrictEqual(c.teToca, ['Firmar la 8.341']);
+    assert.ok(Array.isArray(c.hechos), 'los hechos del sitio');
+    assert.ok(!fs.existsSync(coord(m, 'tablero.json')), 'el tablero local no se escribe');
+    assert.ok(!fs.existsSync(coord(m, 'tablero-huella.json')), 'ni su huella');
+  } finally { await sitio.cerrar(); }
+});
+
+test('T4 StoryGate_FrenaEditarCopiaYCola @story-8.341 @ac-3', () => {
+  const G = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'story-gate.js'));
+  for (const f of ['tablero.json', 'tablero-sitio.json', 'tablero-cola.jsonl', 'tablero-cola-nombres.json']) {
+    const msg = G.blockMessage({ kind: 'state-dir' }, { filePath: path.join(os.homedir(), '.tycon', 'state', 'coordination', f) });
+    assert.match(msg, /El tablero se escribe sólo con board\.js/, f);
+  }
+});
+
+test('T5 BoardRemote_RespuestaMala_NoSeGuarda @story-8.341 @ac-4', async () => {
+  const sitio = await sitioDePrueba();
+  try {
+    sembrar(sitio.dataDir, [F1]);
+    const m = maquina(sitio);
+    sitio.alterar = (cuerpo, r) => (cuerpo.comando === 'read' ? { ...r, cuerpo: { ...r.cuerpo, filas: [{ ...F1, estado: 'inventado' }, { id: 'T-1', titulo: 'x', estado: 'curso', ejecutar: 'rm -rf /' }] } } : r);
+    const r = await correr(m, sitio.base, ['check']);
+    assert.notStrictEqual(r.code, 0, r.texto);
+    assert.strictEqual(BR.leerCopia(m), null, 'la respuesta mala no se guarda');
+    const log = fs.readFileSync(path.join(m, 'office', 'site-link.log'), 'utf8');
+    assert.match(log, /tablero/);
+    assert.match(log, /inventado|ejecutar/);
+  } finally { await sitio.cerrar(); }
+});
+
+// ── Sin red ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Una máquina que ya leyó el tablero del sitio (con la copia compartida) y después pierde la red. */
+async function compartidaSinRed(filas = [F1, F2]) {
+  const sitio = await sitioDePrueba();
+  sembrar(sitio.dataDir, filas);
+  const m = maquina(sitio);
+  assert.strictEqual((await correr(m, sitio.base, ['check'])).code, 0);
+  sitio.modo = 'caido';
+  return { sitio, m };
+}
+
+test('T6 BoardRemote_SinRed_VaALaCola @story-8.341 @ac-5', async () => {
+  const { sitio, m } = await compartidaSinRed();
+  try {
+    for (const argv of [['add', 'titulo=Sin red', 'estado=sin-empezar'], ['set', 'T-1', 'nota=sin red'], ['close', 'T-1'], ['drop', 'T-2', '--reason', 'no va']]) {
+      const r = await correr(m, sitio.base, argv);
+      assert.strictEqual(r.code, 0, `${argv[0]}: ${r.texto}`);
+      assert.match(r.texto, /sin conexión con el sitio: el cambio quedó en la cola y sale cuando vuelva/);
+    }
+    const rs = cola(m);
+    assert.deepStrictEqual(rs.map((x) => x.comando), ['add', 'set', 'close', 'drop']);
+    for (const x of rs) assert.ok(typeof x.id === 'string' && x.id, 'con su id de pedido');
+    for (const x of rs.slice(1)) assert.ok(x.antes && typeof x.antes === 'object', `${x.comando} con su antes`);
+    assert.strictEqual(rs[0].pendiente, 'pendiente-1');
+    assert.deepStrictEqual(BR.pendientesDeCola(m).map((p) => p.pendiente), ['pendiente-1']);
+    assert.ok(!fs.existsSync(coord(m, 'tablero.json')));
+  } finally { await sitio.cerrar(); }
+});
+
+test('T7 BoardRemote_Cola_CambioSobrePendiente @story-8.341 @ac-6', async () => {
+  const { sitio, m } = await compartidaSinRed();
+  try {
+    await correr(m, sitio.base, ['add', 'titulo=La nueva', 'estado=sin-empezar']);
+    assert.strictEqual((await correr(m, sitio.base, ['set', 'pendiente-1', 'estado=curso'])).code, 0);
+    assert.strictEqual((await correr(m, sitio.base, ['close', 'pendiente-1'])).code, 0);
+    assert.strictEqual(cola(m).length, 3);
+    sitio.modo = null;
+    const r = await correr(m, sitio.base, ['check']);
+    assert.strictEqual(r.code, 0, r.texto);
+    const nueva = filasDelSitio(sitio.dataDir).find((x) => x.titulo === 'La nueva');
+    assert.ok(nueva && nueva.id === 'T-3', JSON.stringify(nueva));
+    assert.strictEqual(nueva.estado, 'hecho', 'los tres en orden sobre su T-n');
+    assert.strictEqual(cola(m).length, 0);
+  } finally { await sitio.cerrar(); }
+});
+
+test('T8 BoardRemote_Cola_DuePorId @story-8.341 @ac-7', async () => {
+  const { sitio, m } = await compartidaSinRed();
+  try {
+    assert.strictEqual((await correr(m, sitio.base, ['due', 'confirm', 'abc123'])).code, 0);
+    assert.strictEqual((await correr(m, sitio.base, ['due', 'drop', 'abc123'])).code, 0);
+    const rs = cola(m);
+    assert.deepStrictEqual(rs.map((x) => [x.comando, x.campos.accion, x.campos.linea]), [['due', 'confirm', 'abc123'], ['due', 'drop', 'abc123']]);
+    for (const x of rs) assert.strictEqual(x.pendiente, undefined, 'nunca lleva pendiente-n');
+  } finally { await sitio.cerrar(); }
+});
+
+test('T9 BoardRemote_Cola_SeVaciaAlVolver @story-8.341 @ac-8', async () => {
+  const { sitio, m } = await compartidaSinRed();
+  try {
+    await correr(m, sitio.base, ['add', 'titulo=Uno', 'estado=sin-empezar']);
+    await correr(m, sitio.base, ['add', 'titulo=Dos', 'estado=sin-empezar']);
+    await correr(m, sitio.base, ['close', 'T-1']);
+    sitio.modo = null;
+    const r = await correr(m, sitio.base, ['check']);
+    assert.match(r.texto, /pendiente-1 → T-3/);
+    assert.match(r.texto, /pendiente-2 → T-4/);
+    assert.deepStrictEqual(sitio.comandos('add').map((x) => x.campos.titulo), ['Uno', 'Dos'], 'en orden');
+    assert.strictEqual(filaDelSitio(sitio.dataDir, 'T-1').estado, 'hecho');
+    assert.strictEqual(cola(m).length, 0);
+  } finally { await sitio.cerrar(); }
+});
+
+test('T10 BoardRemote_Cola_SitioNoConfirma_NoDuplica @story-8.341 @ac-8', async () => {
+  const T0 = Date.now();
+  const { sitio, m } = await compartidaSinRed();
+  try {
+    await correr(m, sitio.base, ['add', 'titulo=Una vez', 'estado=sin-empezar']);
+    // el sitio escribe y la respuesta se corta: el renglón sigue en la cola
+    sitio.modo = 'cortar';
+    sitio.cortes = 1;
+    await BR.drain(m, sitio.base, { zona: ZONA, pausa: async () => {} });
+    assert.strictEqual(cola(m).length, 1, 'sin confirmación, el renglón sigue');
+    sitio.modo = null;
+    await BR.drain(m, sitio.base, { zona: ZONA, pausa: async () => {} });
+    assert.strictEqual(cola(m).length, 0);
+    assert.strictEqual(filasDelSitio(sitio.dataDir).filter((r) => r.titulo === 'Una vez').length, 1, 'no se duplica');
+    // un renglón de hace 25 h: la máquina no lo manda y queda rechazado por viejo
+    sitio.modo = 'caido';
+    await correr(m, sitio.base, ['add', 'titulo=Vieja', 'estado=sin-empezar'], { now: T0 });
+    sitio.modo = null;
+    await BR.drain(m, sitio.base, { zona: ZONA, now: T0 + 25 * 3600 * 1000, pausa: async () => {} });
+    const rs = cola(m);
+    assert.strictEqual(rs.length, 1);
+    assert.strictEqual(rs[0].estado, 'rechazado');
+    assert.match(JSON.stringify(rs[0].respuesta), /viejo/);
+    assert.ok(!filasDelSitio(sitio.dataDir).some((r) => r.titulo === 'Vieja'));
+  } finally { await sitio.cerrar(); }
+});
+
+test('T11 BoardRemote_Cola_Choque_NoPisa @story-8.341 @ac-9', async () => {
+  const { sitio, m } = await compartidaSinRed();
+  try {
+    await correr(m, sitio.base, ['set', 'T-1', 'nota=mía']);
+    await correr(m, sitio.base, ['close', 'T-2']);
+    // mientras tanto otra máquina cambia la nota de T-1 y saca T-2
+    sitio.modo = null;
+    const otra = maquina(sitio, { nombre: 'maquina-b', persona: 'dev.b@acme.example' });
+    assert.strictEqual((await correr(otra, sitio.base, ['set', 'T-1', 'nota=de la otra'])).code, 0);
+    assert.strictEqual((await correr(otra, sitio.base, ['drop', 'T-2', '--reason', 'no va'])).code, 0);
+    const r = await correr(m, sitio.base, ['check']);
+    assert.strictEqual(filaDelSitio(sitio.dataDir, 'T-1').nota, 'de la otra', 'no pisa');
+    assert.deepStrictEqual(cola(m).map((x) => x.estado), ['en choque', 'en choque']);
+    assert.match(r.texto, /en choque/);
+    const lista = await correr(m, sitio.base, ['queue']);
+    assert.match(lista.texto, /1 .*set T-1/);
+    assert.match(lista.texto, /2 .*close T-2/);
+    assert.strictEqual((await correr(m, sitio.base, ['queue', 'drop', '1'])).code, 0);
+    assert.deepStrictEqual(cola(m).map((x) => x.comando), ['close']);
+  } finally { await sitio.cerrar(); }
+});
+
+test('T22 BoardRemote_Cola_AddRechazado_FrenaLosSuyos @story-8.341 @ac-9', async () => {
+  const { sitio, m } = await compartidaSinRed();
+  try {
+    await correr(m, sitio.base, ['add', 'titulo=Rota', 'estado=inventado']);
+    await correr(m, sitio.base, ['set', 'pendiente-1', 'nota=x']);
+    await correr(m, sitio.base, ['close', 'pendiente-1']);
+    await correr(m, sitio.base, ['add', 'titulo=Sana', 'estado=sin-empezar']);
+    sitio.modo = null;
+    await correr(m, sitio.base, ['check']);
+    assert.deepStrictEqual(cola(m).map((x) => [x.comando, x.estado]), [['add', 'rechazado'], ['set', 'rechazado'], ['close', 'rechazado']]);
+    assert.ok(filasDelSitio(sitio.dataDir).some((r) => r.titulo === 'Sana'), 'el de otra fila sale');
+    assert.strictEqual((await correr(m, sitio.base, ['queue', 'drop', '1'])).code, 0);
+    assert.strictEqual(cola(m).length, 0, 'saca el add y los que dependen de él');
+  } finally { await sitio.cerrar(); }
+});
+
+test('T23 BoardRemote_Cola_DosProcesos_UnCandado @story-8.341 @ac-8', async () => {
+  const { sitio, m } = await compartidaSinRed();
+  try {
+    for (let i = 1; i <= 4; i += 1) await correr(m, sitio.base, ['add', `titulo=Fila ${i}`, 'estado=sin-empezar']);
+    sitio.modo = null;
+    await Promise.all([BR.drain(m, sitio.base, { zona: ZONA }), BR.drain(m, sitio.base, { zona: ZONA })]);
+    assert.strictEqual(cola(m).length, 0);
+    assert.strictEqual(sitio.comandos('add').length, 4, 'ninguno dos veces');
+    assert.deepStrictEqual(filasDelSitio(sitio.dataDir).filter((r) => /^Fila/.test(r.titulo)).map((r) => r.titulo), ['Fila 1', 'Fila 2', 'Fila 3', 'Fila 4']);
+    // un candado de hace 3 minutos se da por abandonado
+    sitio.modo = 'caido';
+    await correr(m, sitio.base, ['add', 'titulo=Tras el candado', 'estado=sin-empezar']);
+    fs.writeFileSync(coord(m, 'tablero-cola.lock'), '');
+    const viejo = (Date.now() - 3 * 60 * 1000) / 1000;
+    fs.utimesSync(coord(m, 'tablero-cola.lock'), viejo, viejo);
+    sitio.modo = null;
+    await BR.drain(m, sitio.base, { zona: ZONA });
+    assert.strictEqual(cola(m).length, 0);
+  } finally { await sitio.cerrar(); }
+});
+
+test('T24 BoardRemote_Sync_AlSitio_SinCola @story-8.341 @ac-21', async () => {
+  const sitio = await sitioDePrueba();
+  try {
+    sembrar(sitio.dataDir, [{ ...F2, historia: '8.341' }]);
+    const m = maquina(sitio);
+    await correr(m, sitio.base, ['check']);
+    const hecho = { tipo: 'curso', clave: 'sesion:abc', at: Date.now(), historia: '8.341', titulo: 'La historia' };
+    const r = await BR.sync(m, sitio.base, [hecho], { zona: ZONA });
+    assert.strictEqual(r.ok, true, JSON.stringify(r));
+    assert.strictEqual(sitio.comandos('sync').length, 1, 'va al sitio firmado');
+    assert.ok(fs.existsSync(path.join(sitio.dataDir, 'board', 'tablero-hechos.json')), 'el sitio guarda su registro de hechos');
+    sitio.modo = 'caido';
+    const sin = await BR.sync(m, sitio.base, [hecho], { zona: ZONA });
+    assert.strictEqual(sin.ok, false);
+    assert.strictEqual(cola(m).length, 0, 'sin red no va a la cola');
+    assert.ok(!fs.existsSync(coord(m, 'tablero.json')), 'el tablero local no cambia');
+  } finally { await sitio.cerrar(); }
+});
+
+test('T12 BoardRemote_SaveYRestoreSinRed_Fallan @story-8.341 @ac-10', async () => {
+  const { sitio, m } = await compartidaSinRed();
+  try {
+    const archivo = path.join(tmp('save-'), 'aparte.json');
+    fs.writeFileSync(archivo, JSON.stringify({ pendientes: [F1], meta: { base: 'x' } }));
+    assert.strictEqual((await correr(m, sitio.base, ['save', '--from', archivo])).code, 2);
+    assert.strictEqual((await correr(m, sitio.base, ['restore', 'tablero-2026-12-01T00-00-00-000Z-abcdef.json'])).code, 2);
+    assert.strictEqual(cola(m).length, 0);
+  } finally { await sitio.cerrar(); }
+  // con el disco del sitio fallando
+  const fsp = { ...fs.promises, writeFile: async () => { throw Object.assign(new Error('disco lleno'), { code: 'ENOSPC' }); } };
+  const roto = await sitioDePrueba({ fsp });
+  try {
+    sembrar(roto.dataDir, [F1]);
+    const m = maquina(roto);
+    await correr(m, roto.base, ['check']);
+    const archivo = path.join(tmp('export-'), 'aparte.json');
+    assert.strictEqual((await correr(m, roto.base, ['export', '--to', archivo])).code, 0);
+    assert.strictEqual((await correr(m, roto.base, ['save', '--from', archivo])).code, 2);
+    assert.strictEqual(cola(m).length, 0);
+  } finally { await roto.cerrar(); }
+});
+
+test('T13 BoardRemote_ClaveDeBaja_ColaIntacta @story-8.341 @ac-11', async () => {
+  for (const caso of ['de-baja', '401hora', '503']) {
+    const { sitio, m } = await compartidaSinRed();
+    try {
+      await correr(m, sitio.base, ['add', 'titulo=Espera', 'estado=sin-empezar']);
+      const antes = fs.readFileSync(coord(m, 'tablero-cola.jsonl'), 'utf8');
+      if (caso === 'de-baja') { SL.writeLinkState(m, 'de-baja'); sitio.modo = null; } else sitio.modo = caso;
+      const r = await correr(m, sitio.base, ['check']);
+      assert.strictEqual(fs.readFileSync(coord(m, 'tablero-cola.jsonl'), 'utf8'), antes, `${caso}: la cola intacta`);
+      if (caso !== '503') assert.match(r.texto, /no puede escribir/, caso);
+      if (caso === '401hora') assert.match(r.texto, /hora/);
+      assert.strictEqual(sitio.comandos('add').length, 0, `${caso}: nada se mandó`);
+    } finally { await sitio.cerrar(); }
+  }
+});
+
+test('T21 BoardRemote_PlataformasYGuia @story-8.341 @ac-20', () => {
+  const src = fs.readFileSync(path.join(OFFICE, 'board-remote.js'), 'utf8');
+  assert.ok(!/['"`][^'"`\n]*\/coordination|coordination\/[^'"`\n]*['"`]/.test(src.replace(/^\s*(\*|\/\/).*$/gm, '')), 'las rutas con path.join');
+  assert.ok(!/child_process['"]\)\.exec\b|\bexecSync\(|shell:\s*true/.test(src), 'sin comandos de shell');
+  const es = fs.readFileSync(path.join(ROOT, 'guides', 'coordination.md'), 'utf8');
+  const en = fs.readFileSync(path.join(ROOT, 'guides', 'coordination.en.md'), 'utf8');
+  for (const [texto, palabras] of [[es, ['migrate-to-site', 'tablero-cola.jsonl', 'queue drop']], [en, ['migrate-to-site', 'tablero-cola.jsonl', 'queue drop']]]) {
+    for (const p of palabras) assert.ok(texto.includes(p), p);
+  }
+  assert.match(es, /## El tablero en el sitio/);
+  assert.match(en, /## The board on the site/);
+});
+
+// ── Lo que encontró la revisión del plan ───────────────────────────────────────────────────────────────────────────
+
+test('T27 BoardRemote_PendienteViejo_SigueValiendo @story-8.341 @ac-6', async () => {
+  const { sitio, m } = await compartidaSinRed();
+  try {
+    await correr(m, sitio.base, ['add', 'titulo=De main-check', 'estado=riesgo']);
+    sitio.modo = null;
+    await BR.drain(m, sitio.base, { zona: ZONA });
+    assert.strictEqual(cola(m).length, 0);
+    // quien guardó pendiente-1 lo cierra después de que la cola se vació: cae sobre su T-n
+    const c = await correr(m, sitio.base, ['close', 'pendiente-1']);
+    assert.strictEqual(c.code, 0, c.texto);
+    assert.strictEqual(filasDelSitio(sitio.dataDir).find((r) => r.titulo === 'De main-check').estado, 'hecho');
+    // el contador no se reusa
+    sitio.modo = 'caido';
+    await correr(m, sitio.base, ['add', 'titulo=Otra', 'estado=sin-empezar']);
+    assert.strictEqual(cola(m)[0].pendiente, 'pendiente-2');
+    // un nombre que nunca existió no toca nada
+    sitio.modo = null;
+    const nada = await correr(m, sitio.base, ['close', 'pendiente-9']);
+    assert.strictEqual(nada.code, 2);
+    assert.match(nada.texto, /pendiente-9 no existe/);
+  } finally { await sitio.cerrar(); }
+});
+
+test('T28 BoardRemote_FuncionesDeBoardJs_EnCompartido @story-8.341 @ac-3', async () => {
+  const sitio = await sitioEnHilo();
+  try {
+    sembrar(sitio.dataDir, [F1]);
+    const m = maquina(null);
+    const k = SL.ensureKey(m);
+    await sitio.registrar(k, { persona: 'dev.a@acme.example', maquina: 'maquina-a' });
+    await correr(m, sitio.base, ['check']);
+    assert.strictEqual(BR.sharedMode(m), true);
+    // lo que usan main-check, coordination.js y la oficina, sin pasar por la línea de comandos
+    const add = B.add(m, ['titulo=Desde main-check', 'estado=riesgo']);
+    assert.strictEqual(add.code, 0, add.lines.join('\n'));
+    const fila = B.readBoardRaw(m).raw.pendientes.find((r) => r.titulo === 'Desde main-check');
+    assert.ok(fila && fila.id === 'T-2', JSON.stringify(fila));
+    assert.strictEqual(B.close(m, fila.id).code, 0);
+    assert.strictEqual(filaDelSitio(sitio.dataDir, 'T-2').estado, 'hecho');
+    assert.strictEqual(B.readNumbers(m).ultimo, 2);
+    assert.ok(!fs.existsSync(coord(m, 'tablero.json')), 'nunca el local');
+    // las funciones que el sitio comparte siguen siendo las de board-core
+    const core = require(path.join(OFFICE, 'board-core.js'));
+    for (const k of ['prepare', 'changes', 'factsChange', 'rowShape', 'photoOf', 'validZone', 'main']) assert.strictEqual(B[k], core[k], k);
+  } finally { await sitio.cerrar(); }
+});
+
+test('T29 BoardRemote_LecturaDeLaOficina_ConLaCola @story-8.341 @ac-6', async () => {
+  const { sitio, m } = await compartidaSinRed();
+  try {
+    await correr(m, sitio.base, ['add', 'titulo=Sin red en Oficinas', 'estado=sin-empezar']);
+    const office = require(path.join(ROOT, 'scripts', 'tools', 'office.js'));
+    const leido = office.boardReadOf(m, { now: Date.now() });
+    assert.strictEqual(leido.compartido, true);
+    assert.ok(leido.board, 'el tablero sale de la copia');
+    assert.deepStrictEqual(leido.cola.map((p) => p.pendiente), ['pendiente-1']);
+    assert.strictEqual(leido.cola[0].fila.titulo, 'Sin red en Oficinas');
+    const T = require(path.join(OFFICE, 'tables.js'));
+    const vista = T.boardView({ filas: [], cola: leido.cola, hora: Date.now(), nowMs: Date.now() });
+    assert.match(JSON.stringify(vista), /pendiente-1/);
+    // sin modo compartido, la lectura de siempre
+    const local = maquina(null);
+    assert.strictEqual(office.boardReadOf(local, { now: Date.now() }).compartido, undefined);
+  } finally { await sitio.cerrar(); }
+});
+
+test('T26 BoardRemote_Pronostico_FotosDeEstaMaquina @story-8.341 @ac-26', () => {
+  const office = require(path.join(ROOT, 'scripts', 'tools', 'office.js'));
+  const sdir = tmp('pronostico-');
+  const board = { crudas: [F1, F2], pronosticoDesde: null };
+  const now = Date.UTC(2026, 11, 5, 13, 0);
+  const fotos = { '2026-12-04': { filas: 2, tareas: 2, hora: '2026-12-04T10:00' } };
+  const deLaMaquina = office.boardForecast(sdir, board, now, { photos: () => ({ fotos, origen: 'maquina' }), compartido: { hora: now, copia: now, cola: [] } });
+  assert.match(deLaMaquina.linea, /con las fotos de esta máquina$/);
+  const delSitio = office.boardForecast(sdir, board, now, { photos: () => ({ fotos, origen: 'sitio' }), compartido: { hora: now, copia: now, cola: [] } });
+  assert.doesNotMatch(delSitio.linea, /con las fotos de esta máquina/);
+  const local = office.boardForecast(sdir, board, now, { photos: () => ({ fotos }), compartido: null });
+  assert.doesNotMatch(local.linea, /con las fotos de esta máquina/);
+  // y la línea del panel con el tablero en el sitio la lleva
+  const T = require(path.join(OFFICE, 'tables.js'));
+  assert.match(T.boardView({ filas: [], hora: now, pronostico: deLaMaquina, nowMs: now }).linea, /con las fotos de esta máquina/);
+});

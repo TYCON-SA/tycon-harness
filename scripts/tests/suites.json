@@ -2940,6 +2940,18 @@
       "requiere": []
     },
     {
+      "__nota": "board.js contra el tablero del sitio: la elección sitio o local, la copia, la cola sin red, los choques y los hechos de la oficina (historia 8.341).",
+      "raiz": "arnes",
+      "ruta": "tests/office-board-remote.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la migración del tablero de una máquina al sitio, en partes de menos de 64 KB (historia 8.341).",
+      "raiz": "arnes",
+      "ruta": "tests/office-board-migrate.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "con el tablero en el sitio, la foto de cada máquina sale sin sus filas y el tablero se dibuja una vez (historia 8.342): la oficina local junta los dos, Oficinas lo recibe aparte.",
       "raiz": "arnes",
       "ruta": "tests/office-shared-board-view.test.js",

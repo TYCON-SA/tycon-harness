@@ -29,7 +29,7 @@ const https = require('https');
 const crypto = require('crypto');
 const { spawn } = require('child_process');
 
-const { MAX_MESSAGE_BYTES, CHARLA_EVERY_MS, CHARLA_GAP_MS, CLOSE, MESSAGES, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint, pick, fitPhoto, pickCharla, sessionName } = require('./fields.js');
+const { BOARD_HEADERS, SITE_HEADER, bodyHash, boardSignedText, MAX_MESSAGE_BYTES, CHARLA_EVERY_MS, CHARLA_GAP_MS, CLOSE, MESSAGES, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint, pick, fitPhoto, pickCharla, sessionName } = require('./fields.js');
 
 const HEARTBEAT_MS = 60 * 1000;
 const RETRY_MIN_MS = 2 * 1000;
@@ -182,6 +182,58 @@ function postJson(url, body, timeoutMs) {
     req.on('error', (error) => { clearTimeout(giveUp); resolve({ error }); });
     req.on('close', () => clearTimeout(giveUp));
     req.end(payload);
+  });
+}
+
+// lo más que se lee de una respuesta del tablero: la lectura `hechos` trae hasta 500 (unos 100 KB); el tope de 64 KB del
+// sitio es para lo que entra, no para lo que contesta
+const BOARD_REPLY_MAX = 1024 * 1024;
+
+/**
+ * El pedido del tablero firmado (historia 8.341): el cuerpo en texto y los encabezados con la huella, la hora en ms y la
+ * firma Ed25519 de `boardSignedText`. Tira si la máquina no tiene llave.
+ */
+function signBoardRequest(sdir, site, body, now = Date.now()) {
+  const key = readKey(sdir);
+  if (!key) throw new Error('la máquina no tiene llave para firmar el pedido del tablero');
+  const texto = typeof body === 'string' ? body : JSON.stringify(body);
+  const firma = crypto.sign(null, Buffer.from(boardSignedText(site, now, bodyHash(texto))), crypto.createPrivateKey(key.privateKey)).toString('base64');
+  return { body: texto, headers: { 'content-type': 'application/json', [BOARD_HEADERS.key]: key.fingerprint, [BOARD_HEADERS.time]: String(now), [BOARD_HEADERS.signature]: firma } };
+}
+
+/**
+ * Manda el pedido del tablero a `<sitio>/live/board`, sin seguir redirecciones. Nunca rechaza: devuelve
+ * `{ status, cuerpo, retryAfter, delTablero }` (`delTablero`: la respuesta trae el encabezado del sitio; `cuerpo` es el
+ * JSON leído, o null) o `{ error }`.
+ */
+function boardRequest(site, body, headers, timeoutMs = 5000) {
+  return new Promise((resolve) => {
+    let u;
+    try { u = new URL('/live/board', site); } catch (e) { resolve({ error: e }); return; }
+    let done = false;
+    const end = (v) => { if (!done) { done = true; resolve(v); } };
+    const req = (u.protocol === 'https:' ? https : http).request(u, { method: 'POST', timeout: timeoutMs, headers: { ...headers, 'content-length': Buffer.byteLength(body) } }, (res) => {
+      const chunks = [];
+      let size = 0;
+      res.on('data', (c) => {
+        size += c.length;
+        if (size > BOARD_REPLY_MAX) { res.destroy(); end({ error: Object.assign(new Error('la respuesta del sitio pasa de 1 MB'), { code: 'EGRANDE' }) }); return; }
+        chunks.push(c);
+      });
+      res.on('end', () => {
+        let cuerpo = null;
+        try { cuerpo = JSON.parse(Buffer.concat(chunks).toString('utf8')); } catch { cuerpo = null; }
+        const ra = Number(res.headers['retry-after']);
+        end({ status: res.statusCode, cuerpo, retryAfter: Number.isFinite(ra) ? ra : null, delTablero: res.headers[SITE_HEADER] === '1' });
+      });
+      res.on('error', (error) => end({ error }));
+    });
+    const giveUp = setTimeout(() => req.destroy(Object.assign(new Error('sin respuesta'), { code: 'ETIMEDOUT' })), timeoutMs);
+    giveUp.unref();
+    req.on('timeout', () => req.destroy(Object.assign(new Error('sin respuesta'), { code: 'ETIMEDOUT' })));
+    req.on('error', (error) => { clearTimeout(giveUp); end({ error }); });
+    req.on('close', () => clearTimeout(giveUp));
+    req.end(body);
   });
 }
 
@@ -566,4 +618,4 @@ function createLink({ site, sdir, home = os.homedir(), WebSocket = require('./ve
   };
 }
 
-module.exports = { GREETING_MS, OWNER_WAIT_MS, keyFile, stateFile, logFile, appendLog, readKey, ensureKey, readLinkState, writeLinkState, linkedSite, enrollLine, waitingLine, enrollIfNeeded, lockOwner, launchServer, createLink };
+module.exports = { signBoardRequest, boardRequest, GREETING_MS, OWNER_WAIT_MS, keyFile, stateFile, logFile, appendLog, readKey, ensureKey, readLinkState, writeLinkState, linkedSite, enrollLine, waitingLine, enrollIfNeeded, lockOwner, launchServer, createLink };

@@ -1072,4 +1072,6 @@ module.exports = {
   // lo que comparte con el tablero del sitio (historia 8.340)
   rowShape, prepare, changes, factsChange, photoOf, validZone, validLocalHour, localIso, localDay, tocaId, tocaKeys, metaOf, baseOf, problemLines, FIELDS, FACT_WEIGHT, TEXT_MAX, BACKUP_NAME, BACKUPS_KEPT, SHRINK_MIN_ROWS,
   useLiveSessions,
+  // la escritura aparte y con renombre, que usa también board-remote.js (historia 8.341)
+  writeAtomic,
 };
