@@ -31,7 +31,8 @@ function criterionState(verdict) {
 }
 
 const unaLinea = (t, max = 160) => {
-  const s = String(t == null ? '' : t).replace(/\s+/g, ' ').replace(/\|/g, '\\|').trim();
+  // la barra invertida primero: si no, una del texto se comería el escape de la barra vertical que sigue
+  const s = String(t == null ? '' : t).replace(/\s+/g, ' ').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').trim();
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
 };
 
