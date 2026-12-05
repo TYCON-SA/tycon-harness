@@ -96,6 +96,11 @@ const FIELDS = {
     cajas: list(record({ id: oneOf(FLOW_BOXES), nombre: text, pasos: list(text), cantidad: count, firmas: count, historias: list(record({ titulo: text, quien: text, paso: text, firma: text })) })),
     firmas: count,
     firmasLinea: text,
+    // el trabajo en curso sin ejecución del pipeline, de las mismas tarjetas de «En curso» del kanban, y el renglón de
+    // cada columna que dice cuánto de ella cuenta Flujo: así los números de las dos vistas cierran (T-538)
+    sinPipeline: record({ cantidad: count, trabajos: list(record({ titulo: text, quien: text })) }),
+    enCurso: record({ total: count, conPipeline: count }),
+    cierre: list(record({ id: oneOf(KANBAN_COLUMNS), nombre: text, total: count, delFlujo: count })),
   }),
   meta: record({ esperan: record({ dueno: list(text), main: list(text), sesion: list(text) }), actualizado: text, pedidosLeidos: text, teToca: list(text), tocaAviso: text, trabado: list(record({ titulo: text, filas: list(text) })), extra: number, puestos: list(list(number)), sitio: text, quietMin: number, recorte: text,
     // la memoria y el procesador en uso, para los racks: sólo los dos porcentajes, nada que diga qué máquina es

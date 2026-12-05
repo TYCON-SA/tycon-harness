@@ -883,7 +883,8 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
       .map((a) => ({ id: storyOfAgent.get(a), remote: a.carpeta ? remoteOf(a.carpeta) : null }));
     kanban.abiertas = openStories({ ...projectStories, coordinator: projectStories.coordinator || (coordinatorSid ? { sid: coordinatorSid, cwd: null, remote: null } : null), sessionStories, nowMs });
   }
-  const flujo = FLOW.buildFlow({ runs: flowRuns({ agents, stepOf, halfwayCards, closedRuns }), porEmpezar: storyCards });
+  const runsDelFlujo = flowRuns({ agents, stepOf, halfwayCards, closedRuns });
+  const flujo = FLOW.buildFlow({ runs: runsDelFlujo, porEmpezar: storyCards, enKanban: flowTally({ kanban, runs: runsDelFlujo, halfwayCards }) });
   const meta = {
     actualizado: hhmm(nowMs),
     teToca,
@@ -959,7 +960,7 @@ function flowRuns({ agents, stepOf, halfwayCards = [], closedRuns = [] }) {
     const firma = a.estado === 'firma' && a.espera === 'que apruebes el plan' ? 'plan'
       : paso === 'findings' && ASKS_OWNER.has(a.estado) ? 'hallazgos'
         : a.estado === 'firma' && (a.espera === SAVE_WAIT || paso === 'prepare-commit') ? 'pedido' : null;
-    runs.push({ titulo: titleOf(a.titulo || a.historiaTitulo || a.haciendo, a.otroProyecto), quien: a.nombre, paso, ahora, firma });
+    runs.push(Object.defineProperty({ titulo: titleOf(a.titulo || a.historiaTitulo || a.haciendo, a.otroProyecto), quien: a.nombre, paso, ahora, firma }, 'agente', { value: a }));
   }
   // la de una sesión cerrada que espera el plan o el sí para el pull request
   for (const h of halfwayCards) {
@@ -970,6 +971,31 @@ function flowRuns({ agents, stepOf, halfwayCards = [], closedRuns = [] }) {
   // la que terminó y espera entrar, de una sesión que siguió con otra cosa
   for (const r of closedRuns) runs.push({ titulo: titleOf(r.titulo, r.proyecto === 'otro'), quien: r.quien, paso: null, ahora: 'Espera entrar a main', firma: null });
   return runs;
+}
+
+/**
+ * Lo que el kanban tiene en sus columnas, partido en lo que Flujo cuenta y lo que no, de las mismas tarjetas: así los
+ * números de las dos vistas cierran. Una tarjeta es del flujo si es de una sesión con su ejecución en Flujo, de una
+ * ejecución que terminó y espera entrar, o de una firma de una sesión cerrada. En «Tu firma», del flujo son sólo las
+ * tres firmas del pipeline. `sinPipeline`: las tarjetas de «En curso» que no son del flujo (el modo ágil, una fila del
+ * tablero con su pedido sin preguntar), con su título y su sesión.
+ */
+function flowTally({ kanban, runs, halfwayCards = [] }) {
+  const of = (id) => (kanban.columnas.find((c) => c.id === id) || { tarjetas: [] });
+  const cuenta = (l) => l.reduce((s, t) => s + (Number.isInteger(t.cuenta) && t.cuenta > 0 ? t.cuenta : 1), 0);
+  const runOf = new Map(runs.filter((r) => r.agente).map((r) => [r.agente, r]));
+  const agenteDe = kanban.agenteDe || new Map();
+  const deEjecucion = kanban.deEjecucion || new Set();
+  const medio = new Set(halfwayCards.filter((h) => h.columna === 'firma' && h.card).map((h) => h.card));
+  const delFlujo = (c) => runOf.has(agenteDe.get(c)) || deEjecucion.has(c) || medio.has(c);
+  const firmaDelFlujo = (c) => Boolean((runOf.get(agenteDe.get(c)) || {}).firma) || medio.has(c);
+  const fila = (id, es) => { const c = of(id); const total = cuenta(c.tarjetas); return { id, nombre: c.nombre, total, delFlujo: cuenta(c.tarjetas.filter(es)) }; };
+  const sin = of('curso').tarjetas.filter((c) => !delFlujo(c));
+  return {
+    columnas: [fila('curso', delFlujo), fila('firma', firmaDelFlujo), fila('entrando', delFlujo)],
+    sinPipeline: sin.map((c) => ({ titulo: c.otro ? 'Otro proyecto' : c.titulo || 'Sin título', quien: c.quien || '' })),
+    sinPipelineCuenta: cuenta(sin),
+  };
 }
 
 /** Los pedidos que chocan con main según la fila de /wip («x #236 (choca con main)»), con la clave de su tarjeta. */
@@ -1226,6 +1252,8 @@ function buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, si
   // la sesión de cada tarjeta: el número de su fila del tablero vuelve a su ficha, para nombrarla desde la tarjeta
   const agentOfCard = new Map();
   const rowNumbers = new Set(((board && board.filas) || []).map((f) => f.numero).filter(Boolean));
+  // las tarjetas de las ejecuciones que terminaron y esperan entrar: Flujo las cuenta en «Cerrar» (`flowTally`)
+  const runCards = new Set();
   const ocultas = [];
   for (const a of agents) {
     const card = { titulo: a.titulo || a.haciendo, quien: a.nombre, hora: cardHour(a.fin), ...(a.fin && a.fin.cls ? { cls: a.fin.cls } : {}), ...(a.espera ? { espera: a.espera } : {}), ...(a.marca ? { marca: a.marca } : {}), ...(a.parada ? { motivo: a.parada } : {}), ...(a.mano ? { mano: a.mano } : {}) };
@@ -1259,6 +1287,7 @@ function buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, si
     // con los pedidos sin encolar no está esperando la cola: hay que encolarlos
     const card = r.stalled ? { titulo: r.titulo, quien: r.quien, hora: 'sin hora estimada', marca: 'riesgo', motivo: 'ningún pedido está en la cola' } : { titulo: r.titulo, quien: r.quien, hora: 'esperando entrar' };
     col('entrando').tarjetas.push(withWork(card, { historia: r.storyId, proyecto: r.proyecto }));
+    runCards.add(card);
     if (r.storyId) addStory(r.storyId, card);
   }
   // una firma dice de qué sesión es, si es de una: del proyecto de esa sesión
@@ -1442,7 +1471,7 @@ function buildKanban({ agents, storyOfAgent, closedRuns, halfwayCards, items, si
   col('hechos').tarjetas = done.filter(isToday).sort((p, q) => q.terminadoMs - p.terminadoMs);
   for (const c of done) delete c.terminadoMs;
   // las tarjetas que no salen, con su motivo: no viajan a la página ni al sitio (no se enumeran)
-  return Object.defineProperties({ anteriores, columnas: cols, medioCamino: items.filter((i) => i.estado === 'riesgo' && i.accion).map((i) => Object.defineProperties({ titulo: i.titulo, quien: i.quien, accion: i.accion }, { trabajo: { value: i.trabajo }, historia: { value: i.historia }, proyecto: { value: i.proyecto } })) }, { ocultas: { value: ocultas }, quietas: { value: quietas }, deTablero: { value: boardCards } });
+  return Object.defineProperties({ anteriores, columnas: cols, medioCamino: items.filter((i) => i.estado === 'riesgo' && i.accion).map((i) => Object.defineProperties({ titulo: i.titulo, quien: i.quien, accion: i.accion }, { trabajo: { value: i.trabajo }, historia: { value: i.historia }, proyecto: { value: i.proyecto } })) }, { ocultas: { value: ocultas }, quietas: { value: quietas }, deTablero: { value: boardCards }, agenteDe: { value: agentOfCard }, deEjecucion: { value: runCards } });
 }
 
 /**

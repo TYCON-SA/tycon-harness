@@ -25,6 +25,23 @@ const EN={
   "Arrastrá para girar · ⌘ o Ctrl más rueda, o pellizco, para acercar · tocá a alguien o el panel de la pared para ver el detalle":"Drag to turn · ⌘ or Ctrl plus wheel, or pinch, to zoom · tap someone or the wall panel to see the detail",
   "Las sesiones":"The sessions",
   "Lo que te necesita":"What needs you",
+  "con pipeline":"with a pipeline",
+  "sin pipeline":"without a pipeline",
+  "firmas del pipeline (plan, hallazgos o pull request)":"pipeline signatures (plan, findings or pull request)",
+  "otras firmas y permisos":"other signatures and permissions",
+  "ejecuciones del pipeline":"pipeline runs",
+  "pedidos sin pipeline":"pull requests without a pipeline",
+  "Sin pipeline":"No pipeline",
+  "En curso, sin ejecución del pipeline":"In progress, without a pipeline run",
+  "Fuera del recorrido":"Outside the route",
+  "trabajo":"work item",
+  "trabajos":"work items",
+  "Cómo cierra con el kanban":"How it adds up with the kanban",
+  "Ningún trabajo en curso sin pipeline ahora.":"No work in progress without a pipeline now.",
+  "El recorrido de una historia con ejecución del pipeline, de punta a punta. Cada caja dice cuántas historias están en ese paso ahora; «Sin pipeline», el trabajo en curso sin ejecución (el modo ágil o una fila del tablero). Tocá una caja para ver cuáles son.":"The route of a story with a pipeline run, end to end. Each box says how many stories are at that step now; «No pipeline», the work in progress without a run (agile mode or a board row). Tap a box to see which ones.",
+  "Acá cuentan sólo las tres firmas del pipeline: el plan, los hallazgos y el pull request. La columna «Tu firma» del kanban suma también las demás firmas y permisos.":"Only the three pipeline signatures count here: the plan, the findings and the pull request. The kanban «Your signature» column also adds the other signatures and permissions.",
+  "Son las historias que el kanban pliega en «Sin sesión», con su propio número: la cuenta de esa columna no las suma.":"These are the stories the kanban folds into «No session», with their own number: that column count does not add them.",
+  "Las mismas tarjetas que el kanban tiene en «En curso» sin una ejecución del pipeline.":"The same cards the kanban has in «In progress» without a pipeline run.",
   "Las firmas y los cuadros se contestan donde dice cada uno. Desde acá sólo se contesta una espera en texto, y nada de lo que escribas acá firma, aprueba ni contesta un cuadro.":"Signatures and dialogs are answered where each one says. From here you can only answer a text wait, and nothing you write here signs, approves or answers a dialog.",
   "«Prometido» es la hora que dio la ejecución al arrancar; «Termina» es la de ahora, que se recalcula al entrar a cada paso y queda fija hasta el próximo. La diferencia sale en rojo si va más de 15 minutos tarde y en verde si va más de 15 minutos antes.":"«Promised» is the time the run gave when it started; «Ends» is the current one, recalculated when each step starts and fixed until the next. The difference shows in red if it is more than 15 minutes late and in green if it is more than 15 minutes early.",
   "Flujo":"Flow","Por empezar":"To start","Validar":"Validate","Planear":"Plan","Programar":"Build","Revisar":"Review",
@@ -124,6 +141,7 @@ const PATRONES_EN=[
   [/^(.+): no llegan fotos nuevas$/,(m,x)=>traducir(x)+": no new photos arrive"],[/^foto de las (.+)$/,"photo at $1"],
   [/^Libres: (.+)$/,"Free: $1"],[/^Inactiva: (.+)$/,"Inactive: $1"],[/^Memoria en uso: (.+)$/,"Memory in use: $1"],[/^Procesador: (.+)$/,"Processor: $1"],[/^No se pudo leer: (.+)$/,"Could not read: $1"],
   [/^No se pudo quitar: (.+)$/,"Could not remove: $1"],[/^última actividad (.+)$/,"last activity $1"],[/^última novedad (.+)$/,"last news $1"],
+  [/^(\d+) trabajos?$/,(m,n)=>n==="1"?"1 work item":n+" work items"],[/^Te necesita: (.+)$/,"Needs you: $1"],[/^de esas, 1 es firma$/,"of those, 1 is a signature"],[/^de esas, (\d+) son firmas$/,"of those, $1 are signatures"],[/^(.+) en el kanban: (\d+) = (\d+) (.+) \+ (\d+) (.+)$/,(m,col,t,a,pa,b,pb)=>`${traducir(col)} in the kanban: ${t} = ${a} ${traducir(pa)} + ${b} ${traducir(pb)}`],
   [/^(\d+) historias esperan tu firma$/,"$1 stories wait for your signature"],[/^(\d+) historias$/,"$1 stories"],[/^ahora: (.+)$/,(m,x)=>"now: "+traducir(x)],[/^Espera tu firma: (.+)$/,"Waits for your signature: $1"],
   [/^Vos → (.+)$/,"You → $1"],[/^respondió (.+)$/,"answered $1"],[/^Ver los (\d+)$/,"See all $1"],[/^Las otras (\d+)$/,"The other $1"],[/^Incluye sus (\d+) agentes$/,"Includes its $1 agents"],
   [/^El mensaje pasa de (\d+) caracteres\.$/,"The message is over $1 characters."],[/^y (\d+) mensajes? más$/,"and $1 more message(s)"],[/^Historias de tus proyectos$/,"Stories of your projects"],
@@ -257,17 +275,25 @@ function renderBoard(){const body=document.getElementById(renderBoard.destino||"
 // cuántas esperan una de tus tres firmas; abajo, las historias de la caja elegida. Sólo muestra: las firmas se dan en la
 // sesión, y los únicos botones son las cajas. En el sitio no llega «Por empezar»: son historias de la máquina que las lee.
 // Todo va como texto, nunca como HTML
-const CAJA_COLOR={porEmpezar:"#9aa3a0",validar:"#8a7ff0",planear:"#3b82f6",programar:"#2f9e6a",revisar:"#a371f7",cerrar:"#3ddc84"};
+const CAJA_COLOR={porEmpezar:"#9aa3a0",validar:"#8a7ff0",planear:"#3b82f6",programar:"#2f9e6a",revisar:"#a371f7",cerrar:"#3ddc84",sinPipeline:"#6cb6ff"};
 // la caja elegida sigue elegida con cada foto nueva; sin elegir, la primera que espera tu firma o la primera con historias
 let cajaElegida=null;
 const historiasTxt=n=>n===1?"1 historia":n+" historias";
 const esperanTxt=n=>n===1?"1 espera tu firma":n+" esperan tu firma";
 function cajasDelFlujo(f){const pe=f.porEmpezar;
   return [{id:"porEmpezar",nombre:"Por empezar",pasos:["Historias listas sin ninguna sesión"],cantidad:pe?pe.cantidad:null,firmas:null,historias:pe?pe.historias||[]:null,nota:pe?pe.nota||"":""},...(f.cajas||[])]}
+// «Sin pipeline»: el trabajo en curso sin ejecución del pipeline (el modo ágil, una fila del tablero), de las mismas tarjetas
+// de «En curso» del kanban. No es un paso del recorrido: va aparte, sin flecha (T-538)
+const trabajosTxt=n=>n===1?"1 trabajo":n+" trabajos";
+function cajaSinPipeline(f){const s=f.sinPipeline;return s?{id:"sinPipeline",nombre:"Sin pipeline",pasos:["En curso, sin ejecución del pipeline"],cantidad:s.cantidad,firmas:null,historias:s.trabajos||[],trabajos:true}:null}
+// el renglón de cada columna del kanban: cuánto de ella cuenta Flujo y cuánto no, para que se vea que los números cierran
+const CIERRE_PARTES={curso:["con pipeline","sin pipeline"],firma:["firmas del pipeline (plan, hallazgos o pull request)","otras firmas y permisos"],entrando:["ejecuciones del pipeline","pedidos sin pipeline"]};
+function lineaCierre(c){const p=CIERRE_PARTES[c.id]||["de Flujo","otras"];return c.nombre+" en el kanban: "+c.total+" = "+c.delFlujo+" "+p[0]+" + "+(c.total-c.delFlujo)+" "+p[1]}
 function renderFlujo(){const sec=document.getElementById("flujo"),f=DATA.flujo;if(!sec)return;sec.replaceChildren();if(!f)return;
-  const cajas=cajasDelFlujo(f),n=f.firmas||0;
-  sec.appendChild(el("p","intro","El recorrido de una historia, de punta a punta. Cada caja dice cuántas historias están en ese paso ahora. Tocá una caja para ver cuáles son."));
+  const cajas=cajasDelFlujo(f),sinP=cajaSinPipeline(f),n=f.firmas||0;
+  sec.appendChild(el("p","intro","El recorrido de una historia con ejecución del pipeline, de punta a punta. Cada caja dice cuántas historias están en ese paso ahora; «Sin pipeline», el trabajo en curso sin ejecución (el modo ágil o una fila del tablero). Tocá una caja para ver cuáles son."));
   const total=el("p","total"+(n?" pide":""));total.appendChild(el("b",null,n?(n===1?"1 historia espera tu firma":n+" historias esperan tu firma"):"Ninguna historia espera tu firma"));if(f.firmasLinea)total.appendChild(el("span",null,f.firmasLinea));sec.appendChild(total);
+  sec.appendChild(el("p","none","Acá cuentan sólo las tres firmas del pipeline: el plan, los hallazgos y el pull request. La columna «Tu firma» del kanban suma también las demás firmas y permisos."));
   sec.appendChild(el("h3","titulo-cajas","Dónde está cada historia"));
   const elegida=cajaElegida||(cajas.find(c=>c.firmas>0)||cajas.find(c=>c.id!=="porEmpezar"&&c.cantidad>0)||{}).id||null;
   const fila=el("div","cajas");
@@ -278,16 +304,24 @@ function renderFlujo(){const sec=document.getElementById("flujo"),f=DATA.flujo;i
     b.appendChild(c.firmas==null?el("span","marca","Sin firmas en este paso"):c.firmas?el("span","marca pide","✋ "+esperanTxt(c.firmas)):el("span","marca","Nada espera tu firma"));
     if(i<cajas.length-1){const fl=el("span","flecha","→");fl.setAttribute("aria-hidden","true");b.appendChild(fl)}
     b.onclick=()=>{cajaElegida=c.id;renderFlujo()};fila.appendChild(b)});
+  if(sinP){const b=el("button","caja aparte");b.type="button";b.style.setProperty("--k",CAJA_COLOR.sinPipeline);b.setAttribute("data-caja",sinP.id);b.setAttribute("aria-pressed",String(sinP.id===elegida));
+    b.appendChild(el("h3",null,sinP.nombre));
+    const cifra=el("span","cifra");cifra.appendChild(el("span","cuenta",String(sinP.cantidad)));cifra.appendChild(el("span",null,sinP.cantidad===1?"trabajo":"trabajos"));b.appendChild(cifra);
+    b.appendChild(el("span","pasos",sinP.pasos.join(" · ")));b.appendChild(el("span","marca","Fuera del recorrido"));
+    b.onclick=()=>{cajaElegida=sinP.id;renderFlujo()};fila.appendChild(b)}
   sec.appendChild(fila);
-  const c=cajas.find(x=>x.id===elegida);
+  if((f.cierre||[]).length){const ci=el("div","cierre");ci.appendChild(el("h3",null,"Cómo cierra con el kanban"));f.cierre.forEach(c=>ci.appendChild(el("p",null,lineaCierre(c))));sec.appendChild(ci)}
+  const c=[...cajas,sinP].filter(Boolean).find(x=>x.id===elegida);
   if(c){const lista=el("div","lista-flujo");lista.style.setProperty("--k",CAJA_COLOR[c.id]||"var(--line)");
-    const h=el("h3",null,c.nombre+" · "+(c.cantidad==null?"Se ve en la oficina local":historiasTxt(c.cantidad)));if(c.firmas)h.appendChild(el("small",null,esperanTxt(c.firmas)));lista.appendChild(h);
+    const h=el("h3",null,c.nombre+" · "+(c.cantidad==null?"Se ve en la oficina local":c.trabajos?trabajosTxt(c.cantidad):historiasTxt(c.cantidad)));if(c.firmas)h.appendChild(el("small",null,esperanTxt(c.firmas)));lista.appendChild(h);
     if(c.historias==null)lista.appendChild(el("p","none","Se ve en la oficina local"));
-    else if(!c.historias.length)lista.appendChild(el("p","none",c.nota||"Ninguna historia en este paso ahora."));
+    else if(!c.historias.length)lista.appendChild(el("p","none",c.nota||(c.trabajos?"Ningún trabajo en curso sin pipeline ahora.":"Ninguna historia en este paso ahora.")));
     (c.historias||[]).forEach(x=>{const it=el("div","historia"+(x.firma?" pide":""));it.appendChild(Object.assign(el("b",null,x.titulo||""),{translate:false}));
       const m=[x.quien,x.paso?"ahora: "+x.paso:"",x.nota].filter(Boolean).join(" · ");if(m)it.appendChild(el("span","m",m));
       if(x.firma)it.appendChild(el("span","firma","✋ Espera tu firma: "+x.firma));lista.appendChild(it)});
     if(c.id==="porEmpezar"&&c.nota&&c.historias&&c.historias.length)lista.appendChild(el("p","none",c.nota));
+    if(c.id==="porEmpezar")lista.appendChild(el("p","none","Son las historias que el kanban pliega en «Sin sesión», con su propio número: la cuenta de esa columna no las suma."));
+    if(c.trabajos)lista.appendChild(el("p","none","Las mismas tarjetas que el kanban tiene en «En curso» sin una ejecución del pipeline."));
     lista.appendChild(el("p","none","Sólo para leer: las firmas se dan en la sesión, como siempre."));sec.appendChild(lista);}
   sec.appendChild(el("p","none","Cuentan las historias de las sesiones de la máquina de esta oficina. Cada una está en la caja del paso en que va su ejecución; cuando avanza, cambia de caja con la foto siguiente."));}
 // el flujo: hasta
@@ -737,10 +771,14 @@ const KCOL={firma:"#ffb04d",curso:"#6cb6ff",entrando:"#c4bdf0",sinEmpezar:"#9aa3
 const stampOf=(k,meta)=>k&&k.escrito||"Al día a las "+meta.actualizado;
 // El orden del panel de la pared y de su detalle: primero lo que se está trabajando.
 // `n`: el número de cada cuadro, el mismo del kanban (una tarjeta con varias firmas cuenta cada una)
-function paredEnOrden(K){const cols=(K&&K.columnas)||[],cuenta=l=>l.reduce((s,t)=>s+(Number.isInteger(t.cuenta)&&t.cuenta>0?t.cuenta:1),0);return ["firma","curso","entrando","medio","sinEmpezar","hechos"].map(id=>{if(id==="medio"){const t=(K&&K.medioCamino)||[];return {id,nombre:"A medio camino",tarjetas:t,n:t.length,color:HALF};}const c=cols.find(x=>x.id===id);if(!c)return null;const t=(c.tarjetas||[]).filter(x=>x.local!==true);return {id,nombre:c.nombre,tarjetas:t,n:cuenta(t),color:KCOL[id]||"#9aa3a0"};}).filter(Boolean);}
+function paredEnOrden(K){const cols=(K&&K.columnas)||[],cuenta=l=>l.reduce((s,t)=>s+(Number.isInteger(t.cuenta)&&t.cuenta>0?t.cuenta:1),0);return ["firma","curso","entrando","medio","sinEmpezar","hechos"].map(id=>{if(id==="medio"){const t=(K&&K.medioCamino)||[];return {id,nombre:"A medio camino",tarjetas:t,n:t.length,color:HALF};}const c=cols.find(x=>x.id===id);if(!c)return null;const t=(c.tarjetas||[]).filter(x=>id!=="sinEmpezar"||x.local!==true);return {id,nombre:c.nombre,tarjetas:t,n:cuenta(t),color:KCOL[id]||"#9aa3a0"};}).filter(Boolean);}
 function drawPanel(){const {g}=texPanel.userData,w=768,h=640,k=T.kanban(),meta=T.meta();g.clearRect(0,0,w,h);g.fillStyle="#0e1220";g.beginPath();g.roundRect(4,4,w-8,h-8,26);g.fill();g.strokeStyle="#4a5a8a";g.lineWidth=8;g.stroke();
   g.fillStyle="#ffffff";g.font="800 64px "+FONT;g.fillText("Pendientes",36,76);
-  const toca=(meta&&meta.teToca)||[];g.fillStyle="#ffb04d";g.font="800 46px "+FONT;g.textAlign="right";g.fillText("Te toca: "+toca.length,w-36,72);g.textAlign="left";
+  // arriba, lo que te necesita (firmas, cuadros y esperas), el mismo número que su página, y cuántas de esas son firmas;
+  // en el sitio esa página no está, y queda lo que te toca
+  const toca=(meta&&meta.teToca)||[],nec=meta&&meta.teNecesita;g.fillStyle="#ffb04d";g.textAlign="right";
+  if(Array.isArray(nec)){const f=nec.filter(x=>x.clase==="firma").length;g.font="800 40px "+FONT;g.fillText("Te necesita: "+nec.length,w-36,60);g.font="700 24px "+FONT;g.fillText(f===1?"de esas, 1 es firma":"de esas, "+f+" son firmas",w-36,88);}
+  else{g.font="800 46px "+FONT;g.fillText("Te toca: "+toca.length,w-36,72);}g.textAlign="left";
   const stats=paredEnOrden(k).map(c=>[c.nombre,c.n,c.color]);
   stats.forEach(([l,n,c],i)=>{const x=36+(i%2)*356,y=96+Math.floor(i/2)*156;g.fillStyle="#1b2236";g.beginPath();g.roundRect(x,y,340,128,18);g.fill();g.fillStyle=c;g.fillRect(x,y,12,128);
     g.font="800 84px "+FONT;g.fillText(String(n),x+30,y+82);g.fillStyle="#ffffff";g.font="700 32px "+FONT;g.fillText(l,x+30,y+116);});

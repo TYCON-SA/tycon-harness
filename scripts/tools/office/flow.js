@@ -46,9 +46,12 @@ function signaturesLine(byKind) {
  * Las cajas del flujo. `runs`: una por historia en curso de esta máquina, `{ titulo, quien, paso, ahora, firma }`: `paso`
  * es el nombre de máquina del paso en que va (sin paso, terminó la ejecución y va a «Cerrar»); `ahora`, lo que se dice en
  * lugar del paso cuando no hay uno; `firma`, una de las tres (`plan`, `hallazgos`, `pedido`) o nada. `porEmpezar`: las
- * tarjetas de historia sin sesión (`{ titulo, nota }`) y el aviso de su lectura; null si no se leyeron.
+ * tarjetas de historia sin sesión (`{ titulo, nota }`) y el aviso de su lectura; null si no se leyeron. `enKanban`: lo
+ * que el kanban tiene en sus columnas, partido en lo que cuenta Flujo y lo que no (`flowTally` de office.js), para que la
+ * vista diga que los números cierran: suma la caja «Sin pipeline» (el trabajo en curso sin ejecución del pipeline) y el
+ * renglón de cada columna.
  */
-function buildFlow({ runs = [], porEmpezar = null } = {}) {
+function buildFlow({ runs = [], porEmpezar = null, enKanban = null } = {}) {
   const byKind = { plan: 0, hallazgos: 0, pedido: 0 };
   const cajas = BOXES.map((b) => ({ id: b.id, nombre: b.nombre, pasos: b.pasos.map((p) => STEP_NAME.get(p)), cantidad: 0, firmas: 0, historias: [] }));
   const order = new Map();
@@ -70,6 +73,12 @@ function buildFlow({ runs = [], porEmpezar = null } = {}) {
   if (porEmpezar) {
     const historias = (porEmpezar.cards || []).map((t) => ({ titulo: t.titulo, ...(t.nota ? { nota: t.nota } : {}) }));
     flujo.porEmpezar = { cantidad: historias.length, historias, ...(porEmpezar.nota ? { nota: porEmpezar.nota } : {}) };
+  }
+  if (enKanban) {
+    const curso = enKanban.columnas.find((c) => c.id === 'curso');
+    flujo.sinPipeline = { cantidad: enKanban.sinPipelineCuenta, trabajos: enKanban.sinPipeline.map((t) => ({ titulo: t.titulo, quien: t.quien })) };
+    flujo.enCurso = { total: curso.total, conPipeline: curso.total - enKanban.sinPipelineCuenta };
+    flujo.cierre = enKanban.columnas.map((c) => ({ id: c.id, nombre: c.nombre, total: c.total, delFlujo: c.delFlujo }));
   }
   return flujo;
 }
