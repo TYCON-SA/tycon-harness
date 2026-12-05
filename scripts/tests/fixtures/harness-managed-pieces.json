@@ -160,6 +160,7 @@
 
     { "kind": "git-hook", "id": "pre-commit", "where_pattern": "[/\\\\]\\.git-hooks[/\\\\]pre-commit$", "when": "always", "windows": true, "note": "TYCON_NO_GIT_HOOKS=1 lo apaga; en Windows lo deja el .ps1 desde la story 8.17 (W4 · AC 32)" },
     { "kind": "git-hook", "id": "post-commit", "where_pattern": "[/\\\\]\\.git-hooks[/\\\\]post-commit$", "when": "always", "windows": true, "note": "ídem" },
+    { "kind": "git-hook", "id": "prepare-commit-msg", "where_pattern": "[/\\\\]\\.git-hooks[/\\\\]prepare-commit-msg$", "when": "always", "windows": true, "note": "ídem" },
     { "kind": "git-hook", "id": "pre-push", "where_pattern": "[/\\\\]\\.git-hooks[/\\\\]pre-push$", "when": "always", "windows": true, "note": "ídem (story 8.26, tanda F1: el freno antes de publicar)" },
 
     { "kind": "startup-line", "id_pattern": ".+", "where_pattern": "settings\\.json$", "when": "harness.js", "windows": true, "source": "setup/harness/startup-line.js" },

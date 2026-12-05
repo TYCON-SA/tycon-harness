@@ -34,6 +34,16 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#githookspre-commit)
 
+## scripts/hooks/git-prepare-commit-msg-global.sh
+
+**Qué es:** En cada commit de una ejecución, agrega al mensaje las líneas que dicen de qué historia, ejecución y modelo salió (`Harness-Story`, `Harness-Run` y las del modelo).
+
+**Por qué existe:** El freno del commit de la consola exige esas líneas, pero no ve un commit que hace un guion, un `sh -c` o el editor: ése salía sin rastro (T-533). Fuera de una ejecución, y en un merge, no toca nada; nunca frena por el rastro.
+
+**Quién la usa:** Git, desde `~/.git-hooks/prepare-commit-msg`, que instala `install-tycon-hooks.sh` (y el `.ps1`). El que la persona ya tenía queda como `.local` y corre antes, igual que el del repo.
+
+**Dónde se prueba:** `scripts/tests/githook-prepare-commit-msg.test.js`
+
 ## scripts/hooks/git-post-commit-global.sh
 
 **Qué es:** Después de cada commit avisa, en una línea, qué archivos quedaron afuera.

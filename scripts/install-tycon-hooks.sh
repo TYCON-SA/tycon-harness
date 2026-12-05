@@ -1637,6 +1637,36 @@ if [[ "${TYCON_NO_GIT_HOOKS:-0}" != "1" && "$PROFILE_FULL" == "1" && -f "$GIT_HO
     fi
   fi
   if [[ -f "$POST_HOOK_SRC" ]] && cmp -s "$POST_HOOK_SRC" "$POST_HOOK_DST" 2>/dev/null; then record git-hook "$POST_HOOK_DST" post-commit; fi
+  # ── prepare-commit-msg global: el rastro de la ejecución en cada commit (T-533) ──
+  # Las líneas Harness-* de una ejecución las exige el freno del commit de la consola, que no ve un commit hecho por un
+  # guion o el editor: éste las pone en cualquier commit de una sesión con su ejecución abierta en ese repo. Nunca frena
+  # por el rastro. Mismas reglas que los otros: sólo si difiere; el que la persona ya tenía pasa a `.local` y corre antes.
+  PCM_HOOK_SRC="$SCRIPT_DIR/hooks/git-prepare-commit-msg-global.sh"
+  PCM_HOOK_DST="$GIT_HOOKS_DIR/prepare-commit-msg"
+  [[ -f "$PCM_HOOK_SRC" ]] && plan_copy git-hook "$PCM_HOOK_SRC" "$PCM_HOOK_DST" prepare-commit-msg
+  if [[ -f "$PCM_HOOK_SRC" ]] && ! cmp -s "$PCM_HOOK_SRC" "$PCM_HOOK_DST" 2>/dev/null; then
+    if [[ "$CHECK_ONLY" == "1" ]]; then
+      echo "⚠ el prepare-commit-msg global de git está desactualizado (o falta): $PCM_HOOK_DST"
+    else
+      mkdir -p "$GIT_HOOKS_DIR"
+      if [[ -f "$PCM_HOOK_DST" ]] && ! grep -q 'git-prepare-commit-msg-global.sh' "$PCM_HOOK_DST" 2>/dev/null; then
+        # el prepare-commit-msg que el dev ya tenía no se pisa: queda como .local y el nuestro lo invoca primero
+        if [[ ! -e "$GIT_HOOKS_DIR/prepare-commit-msg.local" ]]; then
+          mv "$PCM_HOOK_DST" "$GIT_HOOKS_DIR/prepare-commit-msg.local" && chmod +x "$GIT_HOOKS_DIR/prepare-commit-msg.local"
+          echo "ℹ tu prepare-commit-msg global anterior sigue corriendo desde $GIT_HOOKS_DIR/prepare-commit-msg.local (lo invoca el nuestro primero; si rechaza, rechaza)"
+        else
+          # también bajo harness.js (ver el pre-commit, arriba)
+          cp "$PCM_HOOK_DST" "$PCM_HOOK_DST.bak-$(date +%Y%m%d%H%M%S)"
+          echo "⚠ había un prepare-commit-msg global ajeno y ya existe prepare-commit-msg.local: el ajeno quedó en .bak, revisalo"
+        fi
+      elif [[ -f "$PCM_HOOK_DST" && -z "${TYCON_HARNESS_SNAPSHOT_DIR:-}" ]]; then
+        cp "$PCM_HOOK_DST" "$PCM_HOOK_DST.bak-$(date +%Y%m%d%H%M%S)"
+      fi
+      cp "$PCM_HOOK_SRC" "$PCM_HOOK_DST" && chmod +x "$PCM_HOOK_DST"
+      echo "✓ prepare-commit-msg global de git instalado ($PCM_HOOK_DST) — pone el rastro de la ejecución en cada commit"
+    fi
+  fi
+  if [[ -f "$PCM_HOOK_SRC" ]] && cmp -s "$PCM_HOOK_SRC" "$PCM_HOOK_DST" 2>/dev/null; then record git-hook "$PCM_HOOK_DST" prepare-commit-msg; fi
   # ── pre-push global: el freno antes de publicar ──────────────────────────────────
   # El arnés se mantiene en un repo público: una rama empujada ya es pública. El freno (scripts/hooks/public-push-guard.js)
   # tiene que correr en CUALQUIER clon, y con `core.hooksPath` global el `.githooks/pre-push` de un repo no lo llama nadie:

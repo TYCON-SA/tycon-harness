@@ -110,9 +110,11 @@ function files({ home = os.homedir(), env = process.env, tree } = {}) {
     path.join(gitHooks, 'pre-commit'),
     path.join(gitHooks, 'post-commit'),
     path.join(gitHooks, 'pre-push'),          // el freno antes de publicar
+    path.join(gitHooks, 'prepare-commit-msg'), // el rastro de la ejecución en cada commit
     path.join(gitHooks, 'pre-commit.local'),
     path.join(gitHooks, 'post-commit.local'),
     path.join(gitHooks, 'pre-push.local'),
+    path.join(gitHooks, 'prepare-commit-msg.local'),
     ...commands.map((n) => path.join(commandsDir, n)),
     ...LAUNCH_AGENTS.map((n) => path.join(home, 'Library', 'LaunchAgents', n)),
   ];
