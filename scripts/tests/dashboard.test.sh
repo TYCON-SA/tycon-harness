@@ -1235,6 +1235,226 @@ if grep -q 'zutana' "$T2/j.out" "$T2/o.html" 2>/dev/null; then mal "C-43 🔴 FU
 else ok "C-43 el nombre de la máquina no sale"; fi
 rm -rf "$T" "$T2"
 
+# ══════════════════════════════════════════════════════════════════════════════════════════════════
+# story 2.80 — cada revisor: cuánto frenó, cuánto costó y cuánto se le pasó (la tabla, la propuesta y la ficha)
+# ══════════════════════════════════════════════════════════════════════════════════════════════════
+# Los fixtures de la 2.9 con cuatro revisores (adv-c llega como «adv-c (iter 3)» en el volcado), cada lanzamiento con su
+# renglón de `detalle`, una regla de adv-b con 10 hallazgos y ninguno arreglado, y el archivo del día con
+# `revision_y_defectos` de la MISMA ventana que el cruce. La configuración es la real: los umbrales de salida commiteados.
+poda_280_fixtures() {   # <T> [tokens de adv-b]
+  local T="$1" TOK_B="${2:-60000}"
+  poda_fixtures "$T"
+  printf 'name = "adv-b"\n' > "$T/poda/revisores/adv-b.toml"
+  printf '\n## Revisor B — `adv-b`\n\n| Regla | Qué | Fix |\n|---|---|---|\n| **B-C1** | d | d |\n' >> "$T/poda/catalogo.md"
+  python3 - "$T" "$TOK_B" "$(fecha_hace 3)" "$(fecha_hace 120)" "$(fecha_hace 1)" <<'PY2'
+import glob, json, os, sys
+T, tok_b, dia, desde, hasta = sys.argv[1], int(sys.argv[2]), sys.argv[3], sys.argv[4], sys.argv[5]
+for f in glob.glob(os.path.join(T, 'poda', 'historia', '*.json')):
+    d = json.load(open(f))
+    d['marker']['sessionId'] = 'sesion-unica-280-' + os.path.basename(f)
+    d['marker']['repoPath'] = '/'.join(['', 'Users', 'zutano', 'SourceCode', 'RepoUnico280'])   # armada para que no quede escrita
+    d['revisores'] = {'estado': 'medido', 'por_tipo': {'adv-a': 1, 'adv-b': 1, 'adv-c (iter 3)': 1, 'adv-d': 1},
+      'detalle': [{'tipo': 'adv-a', 'estado': 'medido', 'duracion_ms': 30000, 'tokens': 40000},
+                  {'tipo': 'adv-b', 'estado': 'medido', 'duracion_ms': 60000, 'tokens': tok_b},
+                  {'tipo': 'adv-c (iter 3)', 'estado': 'medido', 'duracion_ms': 45000, 'tokens': 70000},
+                  {'tipo': 'adv-d', 'estado': 'medido', 'duracion_ms': 20000, 'tokens': 60000}]}
+    json.dump(d, open(f, 'w'))
+h = os.path.join(T, 'local', 'hallazgos.jsonl')
+lineas = open(h).read().splitlines()
+nuevas = [json.dumps({'ts': f'{dia}T11:00:00Z', 'corrida': f'c-00000000b2{i:02d}', 'regla': 'B-C1', 'dueno': 'adv-b',
+                      'severidad': 'WARNING', 'disposicion': 'open' if i < 6 else 'refuted'}) for i in range(10)]
+open(h, 'w').write('\n'.join(nuevas + lineas) + '\n')
+s = os.path.join(T, 'local', 'findings-seal.json'); sello = json.load(open(s)); sello['hallazgos'] = 12; json.dump(sello, open(s, 'w'))
+f = glob.glob(os.path.join(T, 'sdlc-stage-*.json'))[0]
+d = json.load(open(f))
+d['global']['revision_y_defectos'] = {'ventana': {'desde': desde, 'hasta': hasta}, 'historias_revisadas': 20, 'con_defecto': 4,
+  'defectos': 5, 'revisores': {'adv-a': {'revisadas': 19, 'con_defecto': 3, 'defectos': 4},
+  'adv-b': {'revisadas': 19, 'con_defecto': 3, 'defectos': 4}, 'adv-c': {'revisadas': 19, 'con_defecto': 4, 'defectos': 5},
+  'adv-e': {'revisadas': 2, 'con_defecto': 0, 'defectos': 0}}, 'sin_registro': 3, 'defectos_sin_registro': 2,
+  'defectos_ambiguos': 0, 'rosters_ilegibles': 0, 'sin_fecha': 1, 'repos_medidos': 2, 'repos_total': 3}
+json.dump(d, open(f, 'w'))
+PY2
+}
+filas_280() {      # <j.out> — las filas de la tabla por revisor, por nombre
+  python3 - "$1" <<'PY2'
+import json, sys
+t = open(sys.argv[1]).read(); i = t.find('\n{')
+d, _ = json.JSONDecoder().raw_decode(t[i+1:] if i >= 0 else t)
+tabla = d['poda'].get('tablaRevisores') or {}
+print(json.dumps({f['revisor']: f for f in tabla.get('filas', [])}, sort_keys=True))
+PY2
+}
+seccion_280() {    # <o.html> — el HTML de la tabla por revisor, de su título al cierre de su <details>
+  python3 - "$1" <<'PY2'
+import sys
+h = open(sys.argv[1], encoding='utf8').read(); i = h.find('Cada revisor: cuánto frenó')
+print(h[i:h.find('</details>', i)] if i >= 0 else '')
+PY2
+}
+colectar_280() {   # <T> <config> <salida.html> — colectar() con otra configuración, como el sitio le pasa su copia, y render()
+  TYCON_CATALOG="$1/poda/catalogo.md" TYCON_REVIEWERS_DIR="$1/poda/revisores" TYCON_CASES_DIR="$1/poda/casos" \
+  TYCON_EXAM="$1/poda/examen.json" TYCON_HISTORY_DIR="$1/poda/historia" TYCON_MACHINE=maquina-poda \
+  node -e '
+    const T = require(process.argv[1]); const fs = require("fs");
+    const d = T.colectar({ dir: process.argv[2], logs: process.argv[2] + "/local", mailbox: process.argv[2] + "/nada", config: process.argv[3] });
+    fs.writeFileSync(process.argv[4], T.render(d));
+    process.stdout.write(JSON.stringify({ tabla: d.paneles.poda.tablaRevisores, ficha: d.paneles.poda.revisores }));' "$TABLERO" "$1" "$2" "$3"
+}
+sin_clave_280() {  # <config de salida> <clave de prune> — una copia de la configuración real sin esa clave
+  python3 - "$RAIZ/scripts/nightly/dashboard/sources.json" "$1" "$2" <<'PY2'
+import json, sys
+d = json.load(open(sys.argv[1])); d['prune'].pop(sys.argv[3], None); json.dump(d, open(sys.argv[2], 'w'))
+PY2
+}
+
+# ── C-2.80a la tabla por revisor: columnas, revisión base y pie (AC 10, 12) ──
+# 🔴 Mutación que lo pone en rojo: unir las dos mitades por el nombre crudo → «adv-c (iter 3)» sin defectos y adv-c sin
+#    lanzamientos; marcar «revisión base» por número fijo → adv-d también; un pie sin los sin registro o sin la ventana.
+T=$(mktemp -d); montar_sano "$T"; poda_280_fixtures "$T"
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null; RC=$?
+F="$(filas_280 "$T/j.out")"
+python3 -c "
+import json,sys
+f=json.loads(sys.argv[1])
+assert sorted(f) == ['adv-a','adv-b','adv-c','adv-d'], sorted(f)
+c=f['adv-c']; assert c['corridas']==25 and c['revisadas']==19 and c['defectos']==5 and c['tokens_mediana']==70000, c
+assert [f[r]['base'] for r in ['adv-a','adv-b','adv-c','adv-d']] == [True,True,True,False], f
+assert f['adv-d']['defectos_estado']=='sin_registro' and f['adv-d']['revisadas'] is None, f['adv-d']
+a=f['adv-a']; assert a['hallazgos']==2 and a['pct_aplicados']==100 and a['minutos_mediana']==0.5 and a['tokens_mediana']==40000, a
+" "$F" 2>/dev/null && [ "$RC" = "0" ] \
+  && ok "C-2.80a una fila por revisor; «adv-c (iter 3)» se une con adv-c; revisión base en los tres del 95 %; adv-d «sin registro»" \
+  || mal "C-2.80a rc=$RC filas=${F:0:600}"
+S="$(seccion_280 "$T/o.html")"
+TASA='tasa de resolución: qué parte de sus avisos terminó en un arreglo'
+[ "$(grep -o "$TASA" "$T/o.html" | wc -l | tr -d ' ')" = "2" ] && grep -q '<th>Refutados</th>' "$T/o.html" \
+  && ok "C-2.80a la columna de la tasa de resolución, con su rótulo, en las dos tablas; la tabla por regla suma refutados" \
+  || mal "C-2.80a rótulo de la tasa: $(grep -o "$TASA" "$T/o.html" | wc -l) vez/veces; refutados por regla: $(grep -c '<th>Refutados</th>' "$T/o.html")"
+python3 - "$S" "$(fecha_hace 120)" "$(fecha_hace 1)" <<'PY2' && ok "C-2.80a el pie: ventana, máquinas, repos, lo reciente, los sin registro, las sin fecha y el revisor sin fila" || mal "C-2.80a pie: ${S: -900}"
+import sys
+s, desde, hasta = sys.argv[1:4]
+for parte in [desde, hasta, '1 máquina', '2 de 3 repos', 'hace poco', '2 defectos', '1 historia cerrada', '1 revisor del registro de autoría', 'revisión entera']:
+    assert parte in s, parte
+PY2
+# con otra ventana en el archivo del día, la columna de defectos no se mide
+python3 - "$T" <<'PY2'
+import glob, json, sys
+f = glob.glob(sys.argv[1] + '/sdlc-stage-*.json')[0]; d = json.load(open(f))
+d['global']['revision_y_defectos']['ventana']['desde'] = '2020-01-01'; json.dump(d, open(f, 'w'))
+PY2
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+F="$(filas_280 "$T/j.out")"
+python3 -c "
+import json,sys
+f=json.loads(sys.argv[1])
+assert all(x['defectos_estado']=='no_medido' and x['defectos'] is None for x in f.values()), f
+assert f['adv-a']['tokens_mediana']==40000
+" "$F" 2>/dev/null && grep -q 'no medido: las dos mitades no son del mismo período' "$T/o.html" \
+  && ok "C-2.80a con otra ventana en el archivo del día: la columna de defectos «no medido» con el motivo del período; el resto igual" \
+  || mal "C-2.80a otra ventana: ${F:0:400}"
+rm -rf "$T"
+
+# ── C-2.80b la propuesta de salida sale de sources.json y no toca nada (AC 11) ──
+# 🔴 Mutación: un umbral escrito en el código (con la clave borrada sigue marcando); marcar con la tasa null como «< 10 %».
+T=$(mktemp -d); montar_sano "$T"; poda_280_fixtures "$T"
+ANTES="$(cd "$T" && find . -type f | sort | xargs shasum 2>/dev/null | shasum)"; CFG_ANTES="$(huella "$RAIZ/scripts/nightly/dashboard/sources.json")"
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+rm -f "$T/j.out" "$T/o.html"
+DESPUES="$(cd "$T" && find . -type f | sort | xargs shasum 2>/dev/null | shasum)"
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+F="$(filas_280 "$T/j.out")"
+python3 -c "
+import json,sys
+f=json.loads(sys.argv[1])
+assert [r for r in f if f[r]['propuesta'] is True] == ['adv-b'], f
+assert all(f[r]['propuesta'] is False for r in ['adv-a','adv-c','adv-d']), f
+" "$F" 2>/dev/null && [ "$ANTES" = "$DESPUES" ] && [ "$CFG_ANTES" = "$(huella "$RAIZ/scripts/nightly/dashboard/sources.json")" ] \
+  && grep -q 'proponer: sólo en cambios críticos (7.56)' "$T/o.html" \
+  && ok "C-2.80b adv-b (25 corridas, 0 % arreglado, 60 000 tokens) lleva la propuesta y nadie más; no se escribió ningún archivo" \
+  || mal "C-2.80b filas=${F:0:500} archivos iguales=$([ "$ANTES" = "$DESPUES" ] && echo sí || echo no)"
+sin_clave_280 "$T/sin-tokens.json" exit_min_tokens_median
+J="$(colectar_280 "$T" "$T/sin-tokens.json" "$T/o2.html" 2>/dev/null)"
+python3 -c "
+import json,sys
+j=json.loads(sys.argv[1]); t=j['tabla']
+assert t['umbrales']['estado']=='no_medido' and 'exit_min_tokens_median' in t['umbrales']['motivo'], t['umbrales']
+assert all(f['propuesta'] is None for f in t['filas']), t['filas']
+" "$J" 2>/dev/null && grep -q 'exit_min_tokens_median' "$T/o2.html" \
+  && ok "C-2.80b sin exit_min_tokens_median: la columna de la propuesta «no medido» con el motivo, sin valor por defecto" \
+  || mal "C-2.80b sin umbral: ${J:0:500}"
+rm -rf "$T"
+
+# ── C-2.80c sin el campo de defectos: esa columna no medida, el resto igual (AC 13) ──
+# 🔴 Mutación: leer el campo ausente como ceros → «0 historias con defecto» medido; tirar la tabla entera.
+T=$(mktemp -d); montar_sano "$T"; poda_280_fixtures "$T"
+for variante in sin null; do
+  python3 - "$T" "$variante" <<'PY2'
+import glob, json, sys
+f = glob.glob(sys.argv[1] + '/sdlc-stage-*.json')[0]; d = json.load(open(f))
+if sys.argv[2] == 'sin': d['global'].pop('revision_y_defectos', None)
+else: d['global']['revision_y_defectos'] = None
+json.dump(d, open(f, 'w'))
+PY2
+  tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+  F="$(filas_280 "$T/j.out")"
+  python3 -c "
+import json,sys
+f=json.loads(sys.argv[1])
+assert len(f)==4 and all(x['defectos_estado']=='no_medido' and x['revisadas'] is None for x in f.values()), f
+assert f['adv-b']['tokens_mediana']==60000 and f['adv-a']['hallazgos']==2
+" "$F" 2>/dev/null && grep -q 'Cada revisor: cuánto frenó' "$T/o.html" \
+    && ok "C-2.80c archivo del día ${variante} el campo: defectos «no medido», el resto con sus números" \
+    || mal "C-2.80c ${variante}: ${F:0:400}"
+done
+printf 'nada\n' > "$T/poda/catalogo.md"
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+S="$(seccion_280 "$T/o.html")"
+case "$S" in *"no medido"*) ok "C-2.80c con el cruce sin medir, la tabla entera sale «no medido»" ;; *) mal "C-2.80c cruce sin medir: ${S:0:300}" ;; esac
+rm -rf "$T"
+
+# ── C-2.80d la ficha de revisores para revisar (AC 14) ──
+# 🔴 Mutación: la ficha antes de las candidatas o fuera de la pregunta 4; cero como «no medido»; sin umbrales, medida.
+T=$(mktemp -d); montar_sano "$T"; poda_280_fixtures "$T"
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+R="$(json_poda "$T/j.out" revisores)"
+python3 - "$T/o.html" "$R" <<'PY2' && ok "C-2.80d la ficha en la pregunta 4, después de las candidatas: 1 de 4 revisores" || mal "C-2.80d ficha=${R:0:300}"
+import json, sys
+h = open(sys.argv[1], encoding='utf8').read(); r = json.loads(sys.argv[2])
+assert r['estado'] == 'medido' and r['valor'] == 1 and r['total'] == 4, r
+q4, q5 = h.find('¿Los controles sirven, o estorban?'), h.find('<span class="q-n">5</span>')
+cand, rev = h.find('Reglas candidatas a retiro'), h.find('Revisores para revisar: frenan poco y cuestan mucho')
+assert q4 < cand < rev and (q5 < 0 or rev < q5), (q4, cand, rev, q5)
+PY2
+rm -rf "$T"
+T=$(mktemp -d); montar_sano "$T"; poda_280_fixtures "$T" 40000
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+R="$(json_poda "$T/j.out" revisores)"
+python3 -c "import json,sys; r=json.loads(sys.argv[1]); assert r['estado']=='medido' and r['valor']==0, r" "$R" 2>/dev/null \
+  && ok "C-2.80d nadie cumple los tres umbrales: 0, medido" || mal "C-2.80d con cero: ${R:0:300}"
+sin_clave_280 "$T/sin-corridas.json" exit_min_runs
+J="$(colectar_280 "$T" "$T/sin-corridas.json" "$T/o2.html" 2>/dev/null)"
+python3 -c "import json,sys; f=json.loads(sys.argv[1])['ficha']; assert f['estado']=='no_medido' and 'exit_min_runs' in f['motivo'], f" "$J" 2>/dev/null \
+  && ok "C-2.80d sin umbrales válidos, la ficha sale «no medida» con el motivo" || mal "C-2.80d sin umbral: ${J:0:300}"
+rm -rf "$T"
+
+# ── C-2.80e nada por persona en la página (AC 17) ──
+# 🔴 Mutación: copiar del volcado la sesión o la ruta a la fila; nombrar repos en la tabla por revisor.
+T=$(mktemp -d); montar_sano "$T"; poda_280_fixtures "$T"
+python3 - "$T" <<'PY2'
+import glob, json, sys
+f = glob.glob(sys.argv[1] + '/sdlc-stage-*.json')[0]; d = json.load(open(f))
+d['repos'][0]['revision_y_defectos'] = dict(d['global']['revision_y_defectos']); d['repos'][0]['repo'] = 'Cliente/RepoUnico280'
+d['repos'][0]['dod_evidence_ratio'] = {'num': 30, 'den': 40}
+json.dump(d, open(f, 'w'))
+PY2
+tablero_poda "$T" --json > "$T/j.out" 2>/dev/null
+S="$(seccion_280 "$T/o.html")"
+R="$(json_poda "$T/j.out" revisores)"; TB="$(json_poda "$T/j.out" tablaRevisores)"
+if grep -qE 'sesion-unica-280|zutano' "$T/o.html" || echo "$S$R$TB" | grep -E 'RepoUnico280|sesion-unica-280|zutano|RV-[0-9]' >/dev/null; then
+  mal "C-2.80e 🔴 FUGA: una sesión, una ruta o un repo llegó a la página o a la ficha"
+elif [ -z "$S" ] || [ "$R" = "null" ]; then mal "C-2.80e no se armó la tabla o la ficha (no prueba nada)"
+else ok "C-2.80e ni sesiones, ni rutas, ni repos en la tabla por revisor y su ficha: sólo nombres de revisor y cuentas"; fi
+rm -rf "$T"
+
 # ═══════════ story 2.8 — mutación y guía de QA como serie del equipo ═══════════
 # reg_mut <archivo> <fecha> <estado> <killed/total|null> ... — una línea `mutation` por par
 reg_mut() {
