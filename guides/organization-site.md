@@ -1042,6 +1042,10 @@ lo declarado y el archivo como quedaría, para copiarlo y abrir el pedido a mano
   «sin novedades desde las HH:MM» (de 1 a 1440; sin valor, 15). Lo mide la página con su propio reloj, sin preguntarle
   nada a la máquina; una sesión en un paso largo sigue viva y sólo se marca callada. Queda en `team-profile.json` →
   `office.quiet_minutes`.
+- **Lo asignado en vivo**: si la máquina de cada dev lee lo que su persona tiene asignado con su propio token y lo manda
+  al sitio (`on` u `off`; sin valor, `on`), y cada cuántos minutos (de 1 a 1440; sin valor, 5). Con `off`, el Inicio
+  muestra lo de la noche, como antes, y una máquina no lo puede prender. Una máquina lo apaga sola con
+  `TYCON_ASSIGNED_LIVE=0`. Queda en `team-profile.json` → `assigned.live` y `assigned.every_minutes`.
 - **Lo que la máquina limpia sola**: tres números. Cuántas horas sin uso pasan antes de borrar una carpeta de trabajo
   ya mergeada (de 0 a 720; sin valor, 4). Cuántos días sin tocar pasan antes de borrar la carpeta temporal de una sesión
   que ya no vive (de 1 a 365; sin valor, 2). Con cuánto disco libre, en porcentaje, avisa el arranque (de 1 a 99; sin

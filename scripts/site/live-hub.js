@@ -625,7 +625,8 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
     const medido = Date.parse(datos.medido_en);
     datos.medido_en = new Date(Number.isFinite(medido) && medido <= t ? medido : t).toISOString();
     asignadas.set(conn.id, { persona: String(m.person).trim().toLowerCase(), datos, recibido: t, avisado: false });
-    log(`oficinas: asignados de ${conn.id}: ${Array.isArray(datos.pedidos) ? datos.pedidos.length : 0} pedido(s), ${datos.estado}`);
+    const n = Array.isArray(datos.pedidos) ? datos.pedidos.length : 0;
+    log(`oficinas: asignados de ${conn.id}: ${n} ${n === 1 ? 'pedido' : 'pedidos'}, ${datos.estado}`);
     return undefined;
   }
 

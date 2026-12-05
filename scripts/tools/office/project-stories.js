@@ -677,9 +677,12 @@ function whoOf(story, runs, { nameOf = () => null, assigned = null } = {}) {
 /**
  * El cruce de una historia con lo asignado a la persona (`mine`, de my-assigned.js `readMine`): `(historia, proyecto)
  * → 'yes' | 'no' | null`. Cuenta sólo una lista medida de la plataforma que el perfil elige hoy para los pedidos de
- * trabajo (`workPlatform`); si no, siempre null (como hoy). En Azure DevOps y ClickUp el cruce es por id; en GitHub, por
- * número más `dueño/repo` igual al remoto del lugar de la historia, sin mayúsculas. Una lista recortada no dice «no».
+ * trabajo (`workPlatform`); si no, siempre null (como hoy). Un pedido cuyo proyecto es `dueño/repo` tiene un número de
+ * cada repo: se cruza por número más ese `dueño/repo` igual al remoto del lugar de la historia (sin la plataforma
+ * delante), sin mayúsculas. Los demás tienen un id de toda la plataforma: se cruzan por id. Una lista recortada no dice
+ * «no».
  */
+const OWNER_REPO = /^[^/\s]+\/[^/\s]+$/;
 function assignedMatcher(mine, workPlatform) {
   if (!mine || mine.estado !== 'medido' || !Array.isArray(mine.pedidos) || !mine.plataforma || mine.plataforma !== workPlatform) return () => null;
   const ids = new Set();
@@ -687,19 +690,15 @@ function assignedMatcher(mine, workPlatform) {
   for (const p of mine.pedidos) {
     const id = String((p && p.id) || '').trim().toLowerCase();
     if (!id) continue;
-    ids.add(id);
-    if (p.proyecto) repoIds.add(`${String(p.proyecto).toLowerCase()}#${id}`);
+    if (typeof p.proyecto === 'string' && OWNER_REPO.test(p.proyecto)) repoIds.add(`${p.proyecto.toLowerCase()}#${id}`);
+    else ids.add(id);
   }
-  const github = mine.plataforma === 'github';
   return (story, project) => {
     const w = String((story && story.trabajo) || '').trim().replace(/^#/, '').toLowerCase();
     if (!w) return null;
-    let hit;
-    if (github) {
-      const m = /^github\/([^/]+\/[^/]+)$/.exec(String((project && project.remoto) || '').toLowerCase());
-      if (!m || !/^\d+$/.test(w)) return null;
-      hit = repoIds.has(`${m[1]}#${w}`);
-    } else hit = ids.has(w);
+    // el remoto es `<plataforma>/<dueño>/<repo>`: lo que va después de la plataforma
+    const repo = String((project && project.remoto) || '').toLowerCase().split('/').slice(1).join('/');
+    const hit = ids.has(w) || (OWNER_REPO.test(repo) && repoIds.has(`${repo}#${w}`));
     if (hit) return 'yes';
     return mine.recortado ? null : 'no';
   };

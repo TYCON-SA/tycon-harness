@@ -12,7 +12,7 @@ if (require.main === module) { try { require('../../lib/node-floor.js').guard();
  * respaldo, para quien tiene la máquina apagada.
  *
  * QUÉ ESCRIBE (lista blanca, la misma de la noche): `{ v: 1, estado, motivo, plataforma, medido_en, recortado, pedidos }`;
- * por pedido `id` (texto, hasta 40: los de ClickUp tienen letras), `proyecto`, `tipo`, `estado`, `asignado`,
+ * por pedido `id` (texto, hasta 40: el de alguna plataforma tiene letras), `proyecto`, `tipo`, `estado`, `asignado`,
  * `dias_en_estado`, `enlace` (sólo http o https), `dependencias` y `titulo`, con los topes de la noche. Lo que la
  * plataforma no da queda en null (y `dependencias` en false). Nunca el nombre para mostrar, nunca el token.
  *
@@ -25,9 +25,9 @@ if (require.main === module) { try { require('../../lib/node-floor.js').guard();
  * puede prender (se lee del perfil mismo); el archivo de la máquina sólo puede apagarlo, y `TYCON_ASSIGNED_LIVE=0`
  * también. Apagado, no consulta, no escribe y el archivo que quedó de antes no se usa.
  *
- * ClickUp lee su espacio de trabajo del `.tycon/work-items.yaml` de un repo: la lectura le pasa la carpeta de trabajo
- * reciente de la persona que lo tiene (las de sus sesiones de los últimos 7 días); sin ninguna, ClickUp contesta que no
- * sabe el espacio y queda no medido. Las otras plataformas no la usan.
+ * Una plataforma que lee su espacio de trabajo del `.tycon/work-items.yaml` de un repo recibe la carpeta de trabajo
+ * reciente de la persona que lo tiene (las de sus sesiones de los últimos 7 días); sin ninguna, contesta que no sabe el
+ * espacio y queda no medido. Las otras plataformas no la usan.
  *
  * USO   node scripts/tools/office/my-assigned.js --refresh
  * SALIDA 0 medido o apagado · 1 no medido (el archivo lo dice) · 2 uso
@@ -148,7 +148,7 @@ function forSite(doc) {
   return rest;
 }
 
-/** La carpeta de trabajo reciente de la persona con `.tycon/work-items.yaml` (la que necesita ClickUp), o null. */
+/** La carpeta de trabajo reciente de la persona con `.tycon/work-items.yaml` (la que lee algún conector), o null. */
 function workRepo(home, now) {
   let folders = [];
   try { folders = [...require('./project-stories.js').sessionFolders(home, now - WORK_DAYS * 24 * 3600 * 1000)]; } catch { return null; }
@@ -204,7 +204,7 @@ async function main(argv) {
   if (argv[0] !== '--refresh' || argv.length !== 1) { process.stderr.write('uso: my-assigned.js --refresh\n'); return 2; }
   const doc = await refresh();
   if (doc.apagado) { process.stdout.write(`lo asignado en vivo está apagado: ${doc.porque}\n`); return 0; }
-  if (doc.estado === 'medido') { process.stdout.write(`lo asignado: ${doc.pedidos.length} pedido(s) de ${doc.plataforma}\n`); return 0; }
+  if (doc.estado === 'medido') { process.stdout.write(`lo asignado: ${doc.pedidos.length} ${doc.pedidos.length === 1 ? 'pedido' : 'pedidos'} de ${doc.plataforma}\n`); return 0; }
   // sólo el código: el detalle es de la máquina y queda en el archivo, limpio
   process.stderr.write(`lo asignado: no medido (${doc.motivo})\n`);
   return 1;

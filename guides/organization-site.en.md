@@ -1065,6 +1065,10 @@ be, to copy it and open the request by hand.
   since HH:MM» (1 to 1440; empty means 15). The page measures it with its own clock, without asking the machine
   anything; a session in a long step is still alive and is only marked as quiet. It lives in `team-profile.json` →
   `office.quiet_minutes`.
+- **Live assigned work**: whether each dev's machine reads what is assigned to its person with their own token and
+  sends it to the site (`on` or `off`; empty means `on`), and how often in minutes (1 to 1440; empty means 5). With
+  `off`, Home shows the night's read, as before, and a machine cannot turn it on. A single machine turns it off with
+  `TYCON_ASSIGNED_LIVE=0`. It lives in `team-profile.json` → `assigned.live` and `assigned.every_minutes`.
 - **What each machine cleans up on its own**: three numbers. How many idle hours pass before a work folder that is
   already merged is deleted (0 to 720; empty means 4). How many untouched days pass before the temporary folder of a
   session that is no longer alive is deleted (1 to 365; empty means 2). How much free disk, as a percentage, triggers

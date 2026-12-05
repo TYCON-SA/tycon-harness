@@ -233,6 +233,9 @@ const VOCABULARIO = Object.freeze({
   site: Object.freeze({ url: 'aceptada' }),
   // el umbral de la sesión callada de la oficina de /office: el freno no lo usa, pero lo acepta
   office: Object.freeze({ quiet_minutes: 'aceptada' }),
+  // lo asignado en vivo desde la máquina de cada dev (si está prendido y cada cuántos minutos): el freno no lo usa, pero
+  // lo acepta
+  assigned: Object.freeze({ live: 'aceptada', every_minutes: 'aceptada' }),
   // si la ejecución ofrece cortar la sesión en sus puntos de control: el freno no lo usa, pero lo acepta
   pipeline: Object.freeze({ cut_session: 'aceptada' }),
   // lo que la máquina limpia sola (las horas de una carpeta de trabajo, los días de un temporal, el aviso de disco): el

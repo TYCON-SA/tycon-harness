@@ -336,7 +336,7 @@ function filtrarCorridas(M, quien, reglas) {
  * plataforma; recortada, se junta con ellas sin repetir (por `enlace`, y gana la de la máquina). Una fila de una foto vieja
  * sin `plataforma` se junta sólo por enlace. Una en vivo `no_medido` no reemplaza nada: queda en `fallas`, con su hora y
  * su motivo. Lo no medido nunca es «ninguno»: sin la noche medida y sin ninguna lista en vivo medida, `no_medido`.
- * Las filas en vivo toman la forma del modelo (`dias_en_estado` → `dias`; `id` queda como texto: el de ClickUp tiene
+ * Las filas en vivo toman la forma del modelo (`dias_en_estado` → `dias`; `id` queda como texto: el de alguna plataforma tiene
  * letras). `cuentas`: las cuentas de la plataforma de las listas usadas que no son identidades de la persona (un token
  * equivocado se nota). `origenes`: de dónde sale cada parte, para las líneas de debajo de la lista.
  */
