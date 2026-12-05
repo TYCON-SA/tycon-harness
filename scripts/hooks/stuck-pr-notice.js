@@ -623,7 +623,7 @@ function deAfuera(p, equipo) {
   const EPR = require(path.join(__dirname, '..', 'lib', 'external-pr.js'));
   const cuentas = new Set(equipo.cuentas.map(EPR.cuentaComparable));
   return p.author && cuentas.has(EPR.cuentaComparable(p.author)) ? null
-    : `es de ${limpio(p.author || 'una cuenta que GitHub no dijo', 40)}, de afuera del equipo: lo encola la persona con la firma del pedido de afuera`;
+    : `es de ${limpio(p.author || 'una cuenta que la plataforma no dijo', 40)}, de afuera del equipo: lo encola la persona con la firma del pedido de afuera`;
 }
 
 /**
@@ -657,7 +657,7 @@ function paraReencolar(repos, leidas, intentos = {}, ahora = Date.now(), { equip
 }
 
 /**
- * Encola cada uno con la mutación de GitHub, fijando la punta revisada (`expectedHeadOid`), y devuelve el intento de cada
+ * Encola cada uno con la mutación de la cola, fijando la punta revisada (`expectedHeadOid`), y devuelve el intento de cada
  * uno (`{ <clave>: { punta, at, ok, detalle } }`). Una punta que no es un commit entero no se encola.
  */
 function reencolar(lista, { env = process.env, plataforma = process.platform, run = spawnSync, ahora = Date.now() } = {}) {
@@ -665,7 +665,7 @@ function reencolar(lista, { env = process.env, plataforma = process.platform, ru
   for (const item of lista) {
     const conPunta = OID.test(String(item.punta || ''));
     const llamada = conPunta ? llamadaDe(env.TYCON_GH_CMD || 'gh', ['api', 'graphql', '-f', `query=${MUTACION_REENCOLAR}`, '-f', `id=${item.nodeId}`, '-f', `oid=${item.punta}`], plataforma)
-      : { problem: 'GitHub no dio la punta del pedido: sin ella no se fija lo que entra, y no se encola' };
+      : { problem: 'la plataforma no dio la punta del pedido: sin ella no se fija lo que entra, y no se encola' };
     let ok = false;
     let detalle;
     if (llamada.problem) detalle = llamada.problem;
