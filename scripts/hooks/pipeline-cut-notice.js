@@ -26,9 +26,11 @@ function leerEvento() {
   } catch (_) { return null; }
 }
 
+// las dos carpetas con sus enlaces resueltos: en macOS /var es /private/var, y un lado puede venir de cada forma
+const real = (d) => { try { return fs.realpathSync(d); } catch (_) { return path.resolve(d); } };
 const contiene = (padre, hijo) => {
-  const p = path.resolve(padre);
-  const h = path.resolve(hijo);
+  const p = real(padre);
+  const h = real(hijo);
   return h === p || h.startsWith(p.endsWith(path.sep) ? p : p + path.sep);
 };
 const hora = (iso) => { const d = new Date(iso); return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
@@ -42,11 +44,13 @@ function aviso({ reg, marker, otros }, SC) {
     `2. Releé ${path.join(SC.SKILL_DIR, 'SKILL.md')} y ${path.join(SC.SKILL_DIR, SC.ARCHIVO_DEL_PASO[reg.paso] || '')}, y seguí con \`pipeline.js next\`.`,
   ];
   const c = marker.requestConditions;
-  if (c && typeof c.texto === 'string' && c.texto.trim()) renglones.push(`Condiciones del pedido: ${c.texto.trim()}`);
+  // cada texto anotado en un solo renglón: un salto de línea adentro no arma un renglón que parezca del aviso
+  const plano = (t) => t.replace(/\s*[\r\n]+\s*/g, ' ').trim();
+  if (c && typeof c.texto === 'string' && c.texto.trim()) renglones.push(`Condiciones del pedido: ${plano(c.texto)}`);
   const ordenes = Array.isArray(marker.ownerOrders) ? marker.ownerOrders.filter((o) => o && typeof o.texto === 'string') : [];
   if (ordenes.length) {
     renglones.push('Órdenes del dueño durante la ejecución, en orden:');
-    ordenes.forEach((o, i) => renglones.push(`  ${i + 1}) ${o.texto}`));
+    ordenes.forEach((o, i) => renglones.push(`  ${i + 1}) ${o.paso ? `[en «${SC.NOMBRE_DEL_PASO[o.paso] || o.paso}»] ` : ''}${plano(o.texto)}`));
   }
   if (otros.length) {
     const lista = otros.map((o) => `${o.reg.story} (en «${SC.NOMBRE_DEL_PASO[o.reg.paso] || o.reg.paso}», sesión ${o.reg.sesion})`).join(', ');

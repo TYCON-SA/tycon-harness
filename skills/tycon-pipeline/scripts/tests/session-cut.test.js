@@ -133,15 +133,15 @@ test('T5 Cut_EscribeRegistroYLinea @story-7.57 @ac-5', (t) => {
   assert.strictEqual(reg.story, '9.1');
   assert.strictEqual(reg.paso, 'approve-plan');
   assert.strictEqual(reg.sesion, SID);
-  assert.strictEqual(reg.cwd, c.repo);
+  assert.strictEqual(fs.realpathSync(reg.cwd), fs.realpathSync(c.repo));
   assert.strictEqual(reg.startedAt, m.startedAt);
   const mm = leerMarcador(c);
-  assert.deepStrictEqual(mm.cut, { paso: 'approve-plan', at: reg.at });
+  assert.deepStrictEqual(mm.cut, { paso: 'approve-plan', at: reg.at, sesion: SID });
   const log = fs.readFileSync(path.join(c.estado, 'gates.log'), 'utf8');
   assert.match(log, /"name":"session-cut"/);
   assert.match(r.stdout, /Aprobar el plan/);
   assert.match(r.stdout, /\/clear/);
-  assert.ok(r.stdout.includes(c.repo), 'la línea nombra la carpeta');
+  assert.ok(r.stdout.includes(reg.cwd), 'la línea nombra la carpeta');
   assert.match(r.stdout, /retoma sola/);
   // otra vez: un solo registro, con el at nuevo
   r = correr(c, 'marker.js', ['cut']);
@@ -209,6 +209,11 @@ test('T8 PaseOPlanEnVuelo_NoCorta @story-7.57 @ac-8', () => {
   assert.strictEqual(rev({ designada: null, propia: true, horaPendiente: hace(5) }).estado, 'en-vuelo', 'la que lanzó la propia sesión');
   assert.strictEqual(rev({ designada: null, propia: true, horaPendiente: hace(SC.TOMADO_VENCE_MIN + 5) }).estado, 'ninguna');
   assert.deepStrictEqual(SC.puedeCortar({ ...base, revision: { estado: 'en-vuelo' } }), enVuelo);
+  // un pedido tomado y viejo no tapa la revisión propia viva; cada una con su hora
+  assert.strictEqual(rev({ designada: 'coord', pedido: { estado: 'tomado' }, propia: true,
+    horaPedido: hace(SC.TOMADO_VENCE_MIN + 1), horaPropia: hace(5) }).estado, 'en-vuelo', 'pedido viejo, propia viva');
+  assert.strictEqual(rev({ designada: 'coord', pedido: { estado: 'resuelto' }, propia: true,
+    horaPedido: hace(1), horaPropia: hace(SC.TOMADO_VENCE_MIN + 5) }).estado, 'ninguna', 'la propia vence con su hora');
   // la designación que no se lee: no corta a ciegas
   const r = SC.puedeCortar({ ...base, revision: { estado: 'error', motivo: 'no pude leer la designación de la coordinadora (EISDIR)' } });
   assert.strictEqual(r.ok, false);
@@ -294,6 +299,7 @@ test('T16 Order_GuardaEnElMarcador @story-7.57 @ac-16', (t) => {
   r = correr(c, 'marker.js', ['order', 'x'.repeat(5000)]);
   assert.strictEqual(r.status, 0, r.stderr);
   assert.strictEqual(leerMarcador(c).ownerOrders[1].texto.length, 4000);
+  assert.match(r.stderr, /tenía 5000 caracteres y se anotaron los primeros 4000/, 'el recorte se avisa');
   m = leerMarcador(c);
   m.ownerOrders = Array.from({ length: 50 }, (_, i) => ({ texto: `o${i}`, paso: 'implement', at: ahora() }));
   fs.writeFileSync(path.join(c.estado, 'active', `${SID}.json`), JSON.stringify(m));
@@ -404,4 +410,58 @@ test('T24 GanchoNuevo_ConSusRegistros @story-7.57 @ac-25', () => {
   // lo que el marcador carga nuevo es sensible
   const { esSensible } = require(path.join(SCRIPTS, 'lib', 'save-ok.js'));
   assert.ok(esSensible('skills/tycon-pipeline/scripts/lib/session-cut.js'));
+});
+
+// El paso del corte es el de `next`: con el pase adversarial pendiente (que no va en la lista de pendientes) no corta.
+// 🔴 Falla con: `cut` mira `stepsPending`, cae en «Hallazgos» y corta con el pase sin hacer (criterio 6).
+test('Cut_PasePendiente_NoCortaEnHallazgos @story-7.57 @ac-6', (t) => {
+  const c = casa(t);
+  const HECHOS = ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers'];
+  marcador(c, 'findings', { stepsCompleted: HECHOS, stepsPending: ['findings', 'prepare-commit'] });
+  const { j } = next(c);
+  assert.strictEqual(j.next_step, 'adversarial-pass');
+  const r = correr(c, 'marker.js', ['cut']);
+  assert.strictEqual(r.status, 1, r.stdout);
+  assert.match(r.stderr, /«adversarial-pass» no es un punto de control/);
+  assert.ok(!fs.existsSync(path.join(c.estado, 'cuts', `${SID}.json`)), 'sin registro');
+});
+
+// El registro guarda la carpeta de la sesión, no la del código: la corrida arrancada con --repo en otra carpeta.
+// 🔴 Falla con: el registro trae `repoPath` y, tras /clear en la carpeta de la sesión, el aviso no salta.
+test('Cut_RepoEnOtraCarpeta_GuardaLaDeLaSesion @story-7.57 @ac-5', (t) => {
+  const c = casa(t);
+  const otro = path.join(c.home, 'otro-repo');
+  fs.mkdirSync(otro, { recursive: true });
+  marcador(c, 'approve-plan', { repoPath: otro });
+  const r = correr(c, 'marker.js', ['cut']);
+  assert.strictEqual(r.status, 0, r.stderr);
+  const reg = JSON.parse(fs.readFileSync(path.join(c.estado, 'cuts', `${SID}.json`), 'utf8'));
+  assert.strictEqual(fs.realpathSync(reg.cwd), fs.realpathSync(c.repo));
+  assert.strictEqual(reg.repo, otro);
+});
+
+// En Codex no hay aviso de arranque: `next` no ofrece el corte y `cut` no corta (decisión 6).
+// 🔴 Falla con: una sesión de Codex recibe la oferta de cortar y queda sin quien retome.
+test('Codex_NoOfreceCorte @story-7.57 @ac-1', (t) => {
+  const c = casa(t);
+  const m = marcador(c, 'approve-plan');
+  const codex = { CODEX_SESSION_ID: SID, CLAUDE_CODE_SESSION_ID: '' };
+  assert.deepStrictEqual(SC.evaluar({ home: c.home, env: { ...c.env, ...codex }, sesion: SID, marker: m, paso: 'approve-plan', estado: c.estado }), {});
+  const r = SC.puedeCortar({ clave: { value: 'on' }, codex: true, paso: 'approve-plan' });
+  assert.strictEqual(r.ok, false);
+  assert.match(r.motivo, /Codex/);
+});
+
+// La sesión que adoptó el corte no lo vuelve a ofrecer en el mismo punto.
+// 🔴 Falla con: la sesión nueva hereda `marker.cut` y `next` le ofrece cortar otra vez, en bucle.
+test('Adoptada_NoVuelveACortarEnElMismoPunto @story-7.57 @ac-12', (t) => {
+  const c = casa(t);
+  marcador(c, 'approve-plan');
+  assert.strictEqual(correr(c, 'marker.js', ['cut']).status, 0);
+  const NUEVA = 'sess-corte-2';
+  assert.strictEqual(correr(c, 'marker.js', ['adopt-session', SID], { CLAUDE_CODE_SESSION_ID: NUEVA }).status, 0);
+  const { j } = next(c, { CLAUDE_CODE_SESSION_ID: NUEVA });
+  assert.strictEqual(j.next_step, 'approve-plan');
+  assert.ok(j.cut && j.cut.ok === false, JSON.stringify(j.cut));
+  assert.match(j.cut.motivo, /ya es la que retomó/);
 });

@@ -88,3 +88,51 @@ test('T23 SinCorte_IgualQueHoy @story-7.57 @ac-24', (t) => {
   assert.strictEqual(sinLista.consumo.de_sesiones, undefined);
   assert.deepStrictEqual(sinLista.consumo.tokens, { in: 100, out: 200, cache_new: 300, cache_read: 400 });
 });
+
+// El tramo de cada sesión anterior termina cuando la corrida pasó a la sesión nueva.
+// 🔴 Falla con: la ventana vieja sigue viva después de la adopción y su trabajo de otra cosa se cobra a esta corrida.
+test('SesionVieja_DespuesDeAdoptar_NoSeCobra @story-7.57 @ac-22', (t) => {
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'tokens-adoptada-'));
+  t.after(() => fs.rmSync(raiz, { recursive: true, force: true }));
+  const proyectos = path.join(raiz, 'projects');
+  fs.mkdirSync(path.join(proyectos, 'repo'), { recursive: true });
+  const uno = { input_tokens: 1, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+  const mil = { input_tokens: 1000, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+  const diez = { input_tokens: 10, output_tokens: 0, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+  fs.writeFileSync(path.join(proyectos, 'repo', 's-vieja.jsonl'),
+    `${linea('m-v1', '2026-12-01T10:20:00.000Z', uno)}\n${linea('m-v2', '2026-12-01T11:00:00.000Z', mil)}\n`);
+  fs.writeFileSync(path.join(proyectos, 'repo', 's-nueva.jsonl'), `${linea('m-n1', '2026-12-01T10:50:00.000Z', diez)}\n`);
+  const marker = { sessionId: 's-nueva', storyId: '9.1', startedAt: INICIO, lastTouch: FIN, stepTimings: {},
+    adoptedFrom: 's-vieja', adoptedAt: '2026-12-01T10:40:00.000Z', cut: { paso: 'findings', at: '2026-12-01T10:30:00.000Z' },
+    sesiones: [{ id: 's-vieja', nombre: null, visto: '2026-12-01T10:25:00.000Z' }, { id: 's-nueva', nombre: null, visto: '2026-12-01T10:50:00.000Z' }] };
+  const volcado = path.join(raiz, 'corrida.json');
+  fs.writeFileSync(volcado, JSON.stringify({ marker, gates: [], archivedAt: FIN }));
+  const r = TD.procesarCorrida(volcado, { projectsDir: proyectos, home: raiz, env: { CLAUDE_CODE_SESSION_ID: 's-nueva' } });
+  assert.strictEqual(r.consumo.estado, 'medido', JSON.stringify(r.consumo));
+  assert.strictEqual(r.consumo.tokens.in, 11, JSON.stringify(r.consumo.tokens));
+});
+
+// El hilo guardado de una corrida cortada queda en orden de hora, con las dos conversaciones intercaladas.
+// 🔴 Falla con: el hilo pone primero la sesión del volcado (la nueva) y después la vieja, y el tablero mide mal las esperas.
+test('CorridaCortada_HiloEnOrdenDeHora @story-7.57 @ac-22', (t) => {
+  const zlib = require('zlib');
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'tokens-hilo-'));
+  t.after(() => fs.rmSync(raiz, { recursive: true, force: true }));
+  const proyectos = path.join(raiz, 'projects');
+  fs.mkdirSync(path.join(proyectos, 'repo'), { recursive: true });
+  const u = { input_tokens: 1, output_tokens: 1, cache_creation_input_tokens: 0, cache_read_input_tokens: 0 };
+  fs.writeFileSync(path.join(proyectos, 'repo', 's-vieja.jsonl'),
+    `${linea('v1', '2026-12-01T10:10:00.000Z', u)}\n${linea('v2', '2026-12-01T10:11:00.000Z', u)}\n`);
+  fs.writeFileSync(path.join(proyectos, 'repo', 's-nueva.jsonl'),
+    `${linea('n1', '2026-12-01T11:10:00.000Z', u)}\n${linea('n2', '2026-12-01T11:11:00.000Z', u)}\n`);
+  const marker = { sessionId: 's-nueva', storyId: '9.1', startedAt: INICIO, lastTouch: FIN, stepTimings: {},
+    sesiones: [{ id: 's-vieja', nombre: null, visto: INICIO }, { id: 's-nueva', nombre: null, visto: INICIO }] };
+  const volcado = path.join(raiz, 'corrida.json');
+  fs.writeFileSync(volcado, JSON.stringify({ marker, gates: [], archivedAt: FIN }));
+  const r = TD.procesarCorrida(volcado, { projectsDir: proyectos, home: raiz, env: { CLAUDE_CODE_SESSION_ID: 's-nueva' } });
+  assert.strictEqual(r.consumo.estado, 'medido', JSON.stringify(r.consumo));
+  const hilo = zlib.gunzipSync(fs.readFileSync(path.join(raiz, 'corrida.hilo.jsonl.gz'))).toString('utf8')
+    .split('\n').filter(Boolean).map((l) => JSON.parse(l));
+  const ids = hilo.map((o) => o.message && o.message.id).filter(Boolean);
+  assert.deepStrictEqual(ids, ['v1', 'v2', 'n1', 'n2']);
+});

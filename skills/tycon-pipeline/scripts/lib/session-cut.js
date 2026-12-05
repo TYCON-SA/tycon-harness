@@ -48,15 +48,19 @@ function claveDeCorte({ home = os.homedir(), env = process.env, arnes } = {}) {
 /**
  * En qué está la revisión del plan de esta corrida: `{ estado: 'en-vuelo' | 'ninguna' }`. Un pedido a la coordinadora
  * esperando o tomado está en vuelo; resuelto o vencido, no. Una revisión tomada (por la coordinadora o por la propia
- * sesión) vence a los `TOMADO_VENCE_MIN` de su `hora`; una hora ilegible no la vence.
+ * sesión) vence a los `TOMADO_VENCE_MIN` de su hora: la del pedido en la carpeta de la coordinadora (`horaPedido`), la de
+ * la propia en la de la sesión (`horaPropia`). Una hora ilegible no la vence. Un pedido vencido no tapa la revisión
+ * propia: se mira igual.
  */
-function estadoDeLaRevision({ designada, propia, pedido, horaPendiente, ahora = Date.now() } = {}) {
+function estadoDeLaRevision({ designada, propia, pedido, horaPedido, horaPropia, horaPendiente, ahora = Date.now() } = {}) {
   const tomadaViva = (h) => !(Number.isFinite(h) && ahora - h > TOMADO_VENCE_MIN * 60000);
+  const hPedido = horaPedido === undefined ? horaPendiente : horaPedido;
+  const hPropia = horaPropia === undefined ? horaPendiente : horaPropia;
   if (designada && pedido) {
     if (pedido.estado === 'esperando') return { estado: 'en-vuelo' };
-    if (pedido.estado === 'tomado') return tomadaViva(horaPendiente) ? { estado: 'en-vuelo' } : { estado: 'ninguna' };
+    if (pedido.estado === 'tomado' && tomadaViva(hPedido)) return { estado: 'en-vuelo' };
   }
-  if (propia) return tomadaViva(horaPendiente) ? { estado: 'en-vuelo' } : { estado: 'ninguna' };
+  if (propia) return tomadaViva(hPropia) ? { estado: 'en-vuelo' } : { estado: 'ninguna' };
   return { estado: 'ninguna' };
 }
 
@@ -80,7 +84,8 @@ function revisionDelPlan({ estado, sesion, marker }) {
     if (p) pedido = PR.estadoDelPedido({ estado, pedido: p, minutos: PR.configUsada().plan_review.coordinator_wait_minutes });
   }
   const propia = PR.revisionEnCurso({ estado, a: sesion, destino: sesion, huellaPlan, corrida });
-  return estadoDeLaRevision({ designada: designada === sesion ? null : designada, propia, pedido, horaPendiente: hora(pedido ? designada : sesion) });
+  return estadoDeLaRevision({ designada: designada === sesion ? null : designada, propia, pedido,
+    horaPedido: pedido ? hora(designada) : NaN, horaPropia: hora(sesion) });
 }
 
 /**
@@ -90,6 +95,11 @@ function revisionDelPlan({ estado, sesion, marker }) {
 function hechos({ home = os.homedir(), env = process.env, sesion, marker, paso, estado, deps = {} }) {
   const clave = (deps.clave || claveDeCorte)({ home, env });
   if (clave.value !== 'on') return { clave, paso };
+  // Codex no tiene el aviso de arranque (decisión 6): ahí no se corta
+  if (esCodex(env)) return { clave, paso, codex: true };
+  // el corte que trajo la adopción, en este mismo punto: la sesión nueva ya es la que retoma, no corta otra vez
+  const c = marker.cut;
+  const heredado = !!(c && c.paso === paso && (c.sesion ? c.sesion !== sesion : !!marker.adoptedFrom));
   const dir = estado || estadoPorDefecto(home);
   let lineas = [];
   if (paso === 'findings') {
@@ -108,14 +118,19 @@ function hechos({ home = os.homedir(), env = process.env, sesion, marker, paso, 
   const revision = paso === 'approve-plan' ? revisionDelPlan({ estado: dir, sesion, marker }) : { estado: 'ninguna' };
   const HT = require(path.join(RAIZ, 'scripts', 'tools', 'heavy-turn.js'));
   const turno = HT.holders({ home, state: dir }).some((t) => t && t.sid === sesion);
-  return { clave, paso, enVuelo, faltan, adversario, revision, turno };
+  return { clave, paso, heredado, enVuelo, faltan, adversario, revision, turno };
 }
+
+/** Una sesión de Codex (la misma prueba que usan los avisos de las banderas externas). */
+const esCodex = (env = {}) => !!env.CODEX_SESSION_ID && !env.CLAUDE_CODE_SESSION_ID;
 
 /** ¿Se puede cortar con estos hechos? El primer motivo que lo impide, en el orden del plan. */
 function puedeCortar(h = {}) {
   const no = (motivo) => ({ ok: false, motivo });
   if (!h.clave || h.clave.value !== 'on') return no('la clave pipeline.cut_session está apagada: la ejecución sigue en esta sesión');
+  if (h.codex) return no('en Codex no hay aviso de arranque para la sesión nueva: la ejecución sigue en esta sesión');
   if (!CD.PUNTOS_DE_CONTROL.has(h.paso)) return no(`«${h.paso}» no es un punto de control: se corta sólo en «Aprobar el plan» o en «Hallazgos»`);
+  if (h.heredado) return no('esta sesión ya es la que retomó el corte en este punto: sigue acá');
   if (h.enVuelo && h.enVuelo.length) return no(`revisores en vuelo: ${h.enVuelo.join(', ')}`);
   if (h.faltan && h.faltan.length) return no(`falta en disco: ${h.faltan.map((f) => (f.comando ? `${f.que} — ${f.comando}` : f.que)).join(' · ')}`);
   if (h.adversario) return no('pase adversarial en vuelo');
@@ -129,7 +144,7 @@ function puedeCortar(h = {}) {
 function evaluar(opts) {
   let h;
   try { h = hechos(opts); } catch (e) { return { cut_aviso: `no pude mirar si se puede cortar la sesión (${e.message})` }; }
-  if (h.clave.value !== 'on') return {};
+  if (h.clave.value !== 'on' || h.codex) return {};
   const r = puedeCortar(h);
   return { cut: r.ok ? { ...r, comando: comandoDeCorte() } : r };
 }

@@ -62,6 +62,8 @@ test('T11 SesionNueva_RecibeElAviso @story-7.57 @ac-11 @ac-17', (t) => {
     assert.match(o, /steps\/step-04-approve-plan\.md/);
     assert.match(o, /no abras pedidos/);
     assert.ok(o.indexOf('no toques el instalador') < o.indexOf('pruebas sólo de lo tocado'), 'las órdenes en orden');
+    // cada orden con el paso en que llegó (criterio 17)
+    assert.match(o, /1\) \[en «[^»]+»\] no toques el instalador/, o);
   }
   // una sesión en la carpeta de arriba no recibe nada
   const arriba = correr(c, ev(c, { cwd: c.home }));

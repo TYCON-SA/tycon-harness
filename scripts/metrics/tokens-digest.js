@@ -1132,6 +1132,32 @@ function sesionesDeLaCorrida(marker, sessionId) {
   return { ids: unicos.filter((id) => id !== sessionId), incluyeLaDelVolcado: unicos.includes(sessionId) };
 }
 
+/**
+ * Hasta cuándo trabajaron para la corrida las sesiones anteriores: hasta que la última la adoptó (`adoptedAt`). Lo que
+ * hicieron después es de otro trabajo (la ventana vieja puede seguir viva). `null` si no se sabe: entonces vale sólo la
+ * ventana de la corrida.
+ */
+function finDeLasAnteriores(marker) {
+  return ms(marker && marker.adoptedAt);
+}
+
+/**
+ * Las conversaciones (una lista de líneas cada una) juntas y en orden de hora. Una línea sin hora queda detrás de la
+ * anterior de su misma conversación; a igual hora, se respeta el orden de llegada.
+ */
+function enOrdenDeHora(conversaciones) {
+  const todas = [];
+  for (const lineas of conversaciones) {
+    let ultima = -Infinity;
+    for (const o of lineas) {
+      const t = ms(o && o.timestamp);
+      if (t !== null) ultima = t;
+      todas.push({ o, i: todas.length, t: t === null ? ultima : t });
+    }
+  }
+  return todas.sort((a, b) => (a.t - b.t) || (a.i - b.i)).map((x) => x.o);
+}
+
 function procesarCorrida(volcado, opciones) {
   const res = rescatarCorrida(volcado, opciones);
   if (res.error) return res;
@@ -1276,13 +1302,17 @@ function rescatarCorrida(volcado, opciones) {
   const faltan = [];
   if (otras) {
     if (!otras.incluyeLaDelVolcado) faltan.push(`${sessionId} (la lista de sesiones no la trae)`);
+    const conversaciones = [leido.lineas];
     for (const id of otras.ids) {
       const u = ubicarTranscripcion(id, projectsDir);
       const l = u.ruta ? leerTranscripcion(u.ruta) : null;
       if (!l || l.error) { faltan.push(id); continue; }
-      leido.lineas = leido.lineas.concat(l.lineas);
+      const fin = finDeLasAnteriores(marker);
+      conversaciones.push(fin === null ? l.lineas : l.lineas.filter((o) => { const t = ms(o && o.timestamp); return t === null || t <= fin; }));
       leido.ilegibles += l.ilegibles || 0;
     }
+    // las conversaciones juntas, en orden de hora: el hilo guardado y quien lo lea después miden esperas y orden
+    leido.lineas = enOrdenDeHora(conversaciones);
   }
 
   // El consumo y el costo, sólo del tramo de la sesión que es de esta corrida: con varias corridas en la misma sesión,
