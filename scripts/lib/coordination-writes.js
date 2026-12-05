@@ -286,6 +286,7 @@ function refusal(file, session, cuadro = null, motivo = null) {
     'Encargáselo a una sesión (una libre, o una nueva con `coordination.js open`) con qué cambiar, dónde y por qué; ella lo',
     'hace con su portón y sus pruebas. Tu memoria y lo que está fuera de los repos sí los escribís; tu estado y el tablero,',
     'con sus guiones (`coordination.js`, `board.js`).',
+    'Cómo seguir: encargáselo a una sesión con `coordination.js open`.',
   ];
   if (cuadro) {
     lineas.push('', 'Si el dueño quiere que lo corras vos, este comando exacto y una vez: mostrale el cuadro de opciones con esta pregunta',

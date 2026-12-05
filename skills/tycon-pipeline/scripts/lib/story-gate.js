@@ -607,6 +607,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  Un camino rápido de riesgo alto no se delega: la coordinadora no lo abre por delegación. Lo abre una persona con',
       '  su sí en la ventana de permiso, y antes de guardar corren los revisores y el pase adversarial sobre su diff.',
       '  Salidas: pedíselo a una persona (que abra ella el camino rápido), o escribí la historia que lo lleva.',
+      '  Cómo seguir: pedile a una persona que abra el camino rápido, o escribí la historia que lo lleva.',
     ] : [
       '⛔ camino rápido — RUTA DE RIESGO ALTO',
       viaLine.replace(/\n$/, ''),
@@ -614,6 +615,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  Este cambio lo aprueba el dev con su sí en la ventana de permiso (o en el cuadro). Preguntale si lo quiere por',
       '  camino rápido; si dice que sí, corré `marker.js adhoc set` solo y en su forma exacta. Antes de guardar corren',
       '  los revisores y el pase adversarial sobre su diff.',
+      '  Cómo seguir: preguntale al dev si lo quiere por camino rápido.',
     ]).filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'adhoc-sensitive') {
@@ -711,6 +713,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
         '  del repo del perfil de tu equipo, que sobrevive a las actualizaciones. Si no tenés uno, armalo con',
         '  harness.js team-init --local, aunque seas una sola persona (guides/reviewer-packs.md, «Si trabajás solo»).',
       ] : []),
+      '  Cómo seguir: hacé el cambio en una copia de trabajo del repo del arnés y proponelo con un pedido.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'control-approvals') {
@@ -742,6 +745,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       `  ${f}`,
       '  La escribe `marker.js sign-adversarial-skip --story <S> --reason "<motivo>"`, con la firma de una persona en la',
       '  ventana de permiso o en su terminal (`--terminal`). Sin ella, el pase corre.',
+      '  Cómo seguir: dejá que el pase corra, o pedile a una persona que firme el salteo.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'owner-approvals') {
@@ -752,6 +756,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  Lo escribe sólo el gancho que anota su click en el cuadro de opciones o su «aprobado», y lo gastado queda en',
       '  `usadas/`: escribirlo es fingir una aprobación, y borrar ahí devuelve una que ya se usó. Si falta una firma, pedile',
       '  la aprobación a la persona.',
+      '  Cómo seguir: pedile la aprobación a la persona.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'terminal-acknowledgments') {
@@ -780,6 +785,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  Lo escriben sólo la oficina (/office), el vigilante de cada sesión y `office-message.js verify`: escribirlo es fingir',
       '  un mensaje de la persona, y borrar lo usado devuelve uno ya gastado. Para hablarle a una sesión, la persona le',
       '  escribe desde la oficina o en su pestaña.',
+      '  Cómo seguir: lo que tengas para la persona, decíselo en tu respuesta.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'exemptions') {
@@ -859,6 +865,7 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  Un pendiente nuevo lo aprueba la coordinadora desde su pestaña, para la sesión que lo abrió:',
       '  `marker.js approve-pending --id <CÓDIGO> --repo <carpeta absoluta> --for-session <sesión que lo abrió>` (o la persona',
       '  en la ventana de permiso, o en su terminal con `--terminal`). Esa firma escribe la línea.',
+      '  Cómo seguir: pedile a la coordinadora que apruebe el pendiente.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'story-out-of-group') {

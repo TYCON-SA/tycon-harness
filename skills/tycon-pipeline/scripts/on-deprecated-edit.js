@@ -40,6 +40,7 @@ function mensaje({ rel, c, accion, via }) {
     `   Lo dice ${donde}.${via ? ` (${via})` : ''}`,
     `   ${regla}`,
     accion === 'block' ? '   Si hace falta tocarlo, hablalo con la persona: lo que se decida va a la historia o a la lista.' : '   No lo tomes de ejemplo para código nuevo.',
+    ...(accion === 'block' ? ['   Cómo seguir: preguntale a la persona si hay que tocarlo, y cómo.'] : []),
   ].join('\n');
 }
 
