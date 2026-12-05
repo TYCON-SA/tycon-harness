@@ -29,22 +29,44 @@ function yaHayOrigin(carpeta) {
 }
 
 /**
- * ¿El `git remote add origin` del tramo corre en un repo de juguete que el mismo comando acaba de crear? Sólo en la forma
- * del laboratorio de un guion de prueba: `cd "$CARPETA" && git init [-q] [.] && git remote add origin …`, con la carpeta
- * en una variable (que el freno no resuelve: sin esto se miraba el origin del repo de la sesión y frenaba). `previos`:
- * los tramos de antes, en orden, como los parte el freno.
- * Es seguro sólo para `add`: en un repo que ya tiene origin, `git remote add origin` falla y no cambia nada; uno sin
- * origin pero con sus copias lo sacaron editando .git a mano, y eso queda fuera de alcance. `set-url`, `remove` y
- * `rename` cambian un origin que existe: frenan siempre, porque la carpeta de una variable puede ser la del repo de verdad.
+ * ¿El `git remote add origin` del tramo corre en un repo de juguete que el mismo comando acaba de crear? Las formas de
+ * los laboratorios de los guiones de prueba. `previos`: los tramos de antes, en orden, como los parte el freno.
+ *   · `cd "$CARPETA" && git init [opciones] [.] && git remote add origin …`, con la carpeta en una variable (que el freno
+ *     no resuelve: sin esto se miraba el origin del repo de la sesión y frenaba);
+ *   · `git init [opciones] X && … && cd X && … && git remote add origin …`: el último `cd` antes del tramo entra a la
+ *     carpeta que un `git init` de antes creó con ese mismo nombre (`cd ..` o `cd .` no cuentan);
+ *   · `git init [opciones] X && git -C X remote add origin …`, con la carpeta escrita igual en los dos.
+ * Es seguro sólo para `add`: en un repo que ya tiene origin, `git remote add origin` falla y no cambia nada (aunque el
+ * `git init` haya sido sobre un repo que ya existía); uno sin origin pero con sus copias lo sacaron editando .git a mano,
+ * y eso queda fuera de alcance. `set-url`, `remove` y `rename` cambian un origin que existe: frenan siempre.
  */
+const CARPETA = String.raw`("[^"\n]*"|[^\s;&|()'"]+)`;
+const INIT = new RegExp(String.raw`^\(?\s*git\s+init((?:\s+(?:-q|--quiet|--bare|-b\s+[\w./-]+|--initial-branch=[\w./-]+))*)(?:\s+${CARPETA})?$`);
+const CD = new RegExp(String.raw`^\(?\s*cd\s+${CARPETA}$`);
+const sinComillas = (x) => String(x).replace(/^"(.*)"$/, '$1');
+// la carpeta que crea un `git init` del tramo (`.` si no nombra ninguna), o null si el tramo no es un `git init`
+function carpetaDelInit(s) {
+  const m = INIT.exec(s);
+  return m ? sinComillas(m[2] || '.') : null;
+}
+
 function recienIniciado(previos, tramo) {
-  if (/(?:^|\s)(?:-C|--git-dir|--work-tree)(?:[\s=]|$)/.test(String(tramo || ''))) return false;
+  const t = String(tramo || '');
+  if (/(?:^|\s)(?:--git-dir|--work-tree)(?:[\s=]|$)/.test(t)) return false;
   const lista = (previos || []).map((x) => String(x).trim());
   const n = lista.length;
-  if (n < 2) return false;
-  const cd = /^\(?\s*cd\s+("[^"\n]*"|[^\s;&|()'"]+)$/.exec(lista[n - 2]);
-  if (!cd || !/\$/.test(cd[1])) return false;
-  return /^git\s+init(?:\s+(?:-q|--quiet|-b\s+[\w./-]+|--initial-branch=[\w./-]+))*(?:\s+\.)?$/.test(lista[n - 1]);
+  const creadaAntes = (dir, hasta = n) => dir !== '.' && dir !== '..' && lista.slice(0, hasta).some((s) => carpetaDelInit(s) === dir);
+  const conC = new RegExp(String.raw`(?:^|\s)-C\s+${CARPETA}`).exec(t);
+  if (conC) return creadaAntes(sinComillas(conC[1]));
+  if (n >= 2) {
+    const cd = CD.exec(lista[n - 2]);
+    if (cd && /\$/.test(cd[1]) && carpetaDelInit(lista[n - 1]) === '.') return true;
+  }
+  for (let i = n - 1; i >= 0; i--) {
+    const cd = CD.exec(lista[i]);
+    if (cd) return creadaAntes(sinComillas(cd[1]), i);
+  }
+  return false;
 }
 
 module.exports = { yaHayOrigin, recienIniciado };

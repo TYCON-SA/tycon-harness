@@ -2211,6 +2211,14 @@ const LECTORES = new Set(['cat', 'bat', 'less', 'more', 'head', 'tail', 'grep', 
 // Intérpretes que corren un PROGRAMA: lo que reciben como argumento es dato del programa (ver `juzgarPalabra`). Los
 // shells no entran: lo que corren se lee como shell y se juzga entero.
 const INTERPRETE_DE_PROGRAMA = /^(?:python(?:\d+(?:\.\d+)*)?|node|perl|ruby|php)$/;
+// Los intérpretes cuyo programa en línea se lee para ver si sólo lee lo que nombra (python y node); y lo que en su texto
+// puede escribir, borrar, mover o correr otra cosa. La duda frena: cualquiera de estas palabras alcanza.
+const LEE_SIN_ESCRIBIR = /^(?:python(?:\d+(?:\.\d+)*)?|node)$/;
+const ESCRIBE_EN_UN_PROGRAMA = new RegExp([
+  String.raw`\bopen\s*\((?:[^()]|\([^()]*\))*?,\s*(?:mode\s*=\s*)?[rbt]*['"][^'"]*[wax+]`,
+  String.raw`write|append|\bdump\b|unlink|remove|rename|replace|rmtree|rmdir|\brm\w*\s*\(|truncate|shutil|copy|move|chmod|chown|link`,
+  String.raw`\bsystem\b|popen|subprocess|\bexec|spawn|\beval\b|child_process|\bimport\s*\(|__import__|\bFunction\s*\(|vm\.|>`,
+].join('|'), 'i');
 // Los programas a los que lo que les pasa xargs les puede llegar como programa: los intérpretes de arriba, los que el resto
 // del freno no conoce y los que corren uno (`npx tsx`, `uv run python`). Es una lista aparte a propósito:
 // INTERPRETE_DE_PROGRAMA también afloja (en juzgarPalabra, lo que un intérprete recibe sin resolver es un dato), y esta
@@ -2358,11 +2366,34 @@ function escrituraProtegida(cmd, payload) {
     };
   };
   /**
+   * ¿El nombre cae en una casa de prueba? Una ruta escrita entera, dentro de la carpeta temporal del sistema, fuera de la
+   * casa, y cuya `.tycon` o `.tycon-pipeline` no está al lado de un `.git` (no es la de un repo). Ahí no hay producción:
+   * un laboratorio que copia a `<casa de prueba>/.tycon/` no escribe el catálogo de nadie. Lo que no se puede mirar
+   * (comodines, una variable, la carpeta que no se lee) no es una casa de prueba.
+   */
+  const RAICES_TEMPORALES = ['/tmp/', '/private/tmp/', '/var/folders/', '/private/var/folders/'];
+  const casas = [home, (() => { try { return fs.realpathSync(home); } catch { return null; } })()].filter(Boolean);
+  const enCasaDePrueba = (p, cwd) => {
+    const i = partir(conHome(p), cwd);
+    if (!i.ruta.startsWith('/') || !sp.patternIsLiteral(i.dir) || !sp.patternIsLiteral(i.base)) return false;
+    const ruta = sp.patternToLiteral(i.ruta);
+    // sólo una ruta simple: un texto con blancos, comillas o paréntesis es un programa o un mensaje, no un nombre
+    if (!/^[\w/.@+-]+$/.test(ruta) || !/^[\w/.@+~-]+$/.test(String(p))) return false;
+    if (!RAICES_TEMPORALES.some((r) => ruta.startsWith(r))) return false;
+    if (casas.some((h) => ruta === h || ruta.startsWith(`${h}/`))) return false;
+    const comps = ruta.split('/');
+    const k = comps.findIndex((c) => CARPETAS_PROTEGIDAS.includes(c.toLowerCase()));
+    if (k <= 1) return false;
+    const duenia = comps.slice(0, k).join('/');
+    try { fs.lstatSync(path.join(duenia, '.git')); return false; } catch (e) { return e && e.code === 'ENOENT'; }
+  };
+  /**
    * El veredicto sobre UN nombre expandido: `archivo` (el catálogo, el índice o la memoria), `carpeta` (una de las dos
    * carpetas protegidas: cuenta para quien borra o mueve), `indecidible` (no se pudo leer y está en alcance), o nada;
    * `alcance` dice si está en alcance protegido (AC 2) y `literal` si no tiene comodines.
    */
   const veredicto = (p, cwd, indecidible) => {
+    if (!indecidible && enCasaDePrueba(p, cwd)) return null;
     const i = partir(conHome(p), cwd);
     const baseTxt = sp.patternToLiteral(i.base);
     // ningún nombre protegido tiene blancos: un argumento con blancos es un programa o un mensaje, no un nombre
@@ -2499,7 +2530,12 @@ function escrituraProtegida(cmd, payload) {
       if (v.tipo === 'carpeta-indecidible' && BORRAN_O_MUEVEN.has(prog)) return motivoIndecidible(raw, r.reason);
     }
     for (const p of r.patterns) {
-      const m = MENCION_PROTEGIDA.exec(sp.patternToLiteral(p));
+      if (enCasaDePrueba(p, cwd)) continue;
+      const texto = sp.patternToLiteral(p);
+      const m = MENCION_PROTEGIDA.exec(texto);
+      // el programa de python o node que sólo lee lo que nombra (sin abrir para escribir, borrar, mover ni correr otra
+      // cosa) no escribe: leer el índice no lo cambia
+      if (m && /\s/.test(texto) && LEE_SIN_ESCRIBIR.test(prog) && !ESCRIBE_EN_UN_PROGRAMA.test(texto)) continue;
       if (m) return { motivo: `ese comando ESCRIBE sobre ${m[0]} (lo nombra dentro de «${corto(raw)}»).` };
     }
     return null;
