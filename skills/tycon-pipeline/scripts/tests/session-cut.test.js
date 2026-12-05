@@ -105,6 +105,24 @@ test('T3 Next_OtroPaso_SinCorte @story-7.57 @ac-3', (t) => {
 // T4 Next_Apagado_IgualQueHoy
 // 🔴 Falla con: con la clave apagada o sin valor, next cambia su resultado.
 test('T4 Next_Apagado_IgualQueHoy @story-7.57 @ac-4', (t) => {
+  // la foto: `next` con la clave apagada sale igual que sin la clave (de fábrica), y con la clave prendida sólo suma
+  // `cut` y su frase en la nota
+  const foto = (clave, paso) => {
+    const c = casa(t, { clave });
+    const m = marcador(c, paso);
+    if (paso === 'findings') { revisores(c, ['tycon-plugin-security-basics']); informe(m, 'tycon-plugin-security-basics'); }
+    const { j } = next(c);
+    return JSON.parse(JSON.stringify(j).split(c.home).join('<casa>'));
+  };
+  for (const paso of ['approve-plan', 'findings']) {
+    const apagada = foto('off', paso);
+    assert.deepStrictEqual(apagada, foto(null, paso), `${paso}: off igual que sin clave`);
+    const prendida = foto('on', paso);
+    const sinCorte = { ...prendida };
+    delete sinCorte.cut;
+    sinCorte.note = String(sinCorte.note || '').replace(/\s*Punto de control: podés cortar[^\n]*/, '');
+    assert.deepStrictEqual(sinCorte, apagada, `${paso}: prendida sólo suma el corte`);
+  }
   for (const clave of ['off', null]) {
     for (const paso of ['approve-plan', 'findings']) {
       const c = casa(t, { clave });
@@ -450,6 +468,33 @@ test('Codex_NoOfreceCorte @story-7.57 @ac-1', (t) => {
   const r = SC.puedeCortar({ clave: { value: 'on' }, codex: true, paso: 'approve-plan' });
   assert.strictEqual(r.ok, false);
   assert.match(r.motivo, /Codex/);
+});
+
+// Adoptar una corrida cortada en «Hallazgos» con el plan aprobado: con el plan igual, la aprobación sigue; con el plan
+// cambiado, «Aprobar el plan» vuelve a pendiente (la herencia de hoy, criterio 12).
+// 🔴 Falla con: el corte cambia lo que hereda la sesión nueva del plan aprobado.
+test('Adoptar_ConPlanAprobado_IgualYCambiado @story-7.57 @ac-12', (t) => {
+  const crypto = require('crypto');
+  const armarCorte = (texto) => {
+    const c = casa(t);
+    const plan = 'el plan de la historia de prueba\n';
+    const m = marcador(c, 'findings', { planApproval: { planSha: crypto.createHash('sha256').update(plan).digest('hex'), at: ahora() } });
+    fs.writeFileSync(path.join(m.runDir, 'step-02-bmad-plan.md'), plan);
+    revisores(c, ['tycon-plugin-security-basics']);
+    informe(m, 'tycon-plugin-security-basics');
+    assert.strictEqual(correr(c, 'marker.js', ['cut']).status, 0);
+    if (texto) fs.writeFileSync(path.join(m.runDir, 'step-02-bmad-plan.md'), texto);
+    const r = correr(c, 'marker.js', ['adopt-session', SID], { CLAUDE_CODE_SESSION_ID: 'sess-corte-2' });
+    assert.strictEqual(r.status, 0, r.stderr);
+    return { r, nuevo: leerMarcador(c, 'sess-corte-2') };
+  };
+  const igual = armarCorte(null);
+  assert.match(igual.r.stderr, /el plan es el que se aprobó: la aprobación sigue/);
+  assert.ok(igual.nuevo.planApproval, 'la aprobación sigue');
+  const cambiado = armarCorte('otro plan\n');
+  assert.match(cambiado.r.stderr, /el plan cambió desde que se aprobó/);
+  assert.strictEqual(cambiado.nuevo.planApproval, undefined);
+  assert.ok(cambiado.nuevo.stepsPending.includes('approve-plan'), JSON.stringify(cambiado.nuevo.stepsPending));
 });
 
 // La sesión que adoptó el corte no lo vuelve a ofrecer en el mismo punto.
