@@ -153,11 +153,13 @@ async function salidaDetrasDelCandado(base) {
 
 /**
  * Las rutas de la máquina, sin sesión: ¿llegan al sitio? `{ capa, aviso, medido }`. Las contesta el candado: el aviso. Sin
- * el encabezado del sitio (un sitio de antes de las oficinas): no se pudo medir, y no avisa nada.
+ * el encabezado del sitio (un sitio de antes de las oficinas): no se pudo medir, y no avisa nada. `/live/board` (el tablero
+ * compartido, historia 8.340) va última: un sitio de antes del tablero ya quedó medido con las otras dos, y sin ella sólo se
+ * dice «sin la puerta del tablero».
  */
 async function rutasDeLaMaquina(base) {
   const pasos = [];
-  for (const ruta of ['/live/machine', '/live/enroll']) {
+  for (const ruta of ['/live/machine', '/live/enroll', '/live/board']) {
     const r = await pedir(new URL(ruta, base), { plazoMs: PLAZO_MS });
     pasos.push(String(r.status));
     const loc = r.headers.get('location');
@@ -166,6 +168,7 @@ async function rutasDeLaMaquina(base) {
       try { const d = new URL(loc, base); alCandado = d.origin === base.origin && d.pathname.startsWith('/.auth/'); } catch { alCandado = false; }
     }
     if (alCandado) return { capa: pasos.join(' · '), aviso: FALTA_PASO, medido: true };
+    if (ruta === '/live/board' && !r.headers.get(ENCABEZADO_DEL_SITIO)) return { capa: `${pasos.join(' · ')} (sin la puerta del tablero)`, aviso: null, medido: true };
     if (!r.headers.get(ENCABEZADO_DEL_SITIO)) return { capa: `${pasos.join(' · ')} (sin las rutas de la máquina)`, aviso: null, medido: false };
   }
   return { capa: pasos.join(' · '), aviso: null, medido: true };

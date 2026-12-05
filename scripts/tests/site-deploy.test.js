@@ -196,7 +196,11 @@ test('T23 Candado_DejaLibreLaPaginaDeSalida @story-2.46 @ac-18', async () => {
       const res = await h.pedir(r);
       assert.ok(!res.headers.location, `${r} no redirige (${res.status} → ${res.headers.location})`);
       if (r === '/idioma' || r === '/live/enroll') assert.strictEqual(res.status, 405, `${r} acepta sólo POST sin sesión`);
-      else if (r === '/live/machine') assert.strictEqual(res.status, 426, '/live/machine pide la conexión de la máquina');
+      else if (r === '/live/board') {
+        // la puerta del tablero compartido (historia 8.340): sólo POST firmado, siempre con el encabezado del sitio
+        assert.strictEqual(res.status, 405, '/live/board acepta sólo POST');
+        assert.strictEqual(res.headers['x-tycon-offices'], '1', '/live/board contesta con el encabezado del sitio');
+      } else if (r === '/live/machine') assert.strictEqual(res.status, 426, '/live/machine pide la conexión de la máquina');
       else assert.strictEqual(res.status, 200, `${r} contesta sin sesión`);
     }
   } finally { await h.cerrar(); await emisor.cerrar(); }

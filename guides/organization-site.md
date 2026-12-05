@@ -586,6 +586,11 @@ hace cada dev; cada dev lo sabe por la línea de la huella.
 - **Un proceso por máquina.** Corre de fondo, avisa cada cambio y vive mientras haya sesiones abiertas.
 - **Las rutas de la máquina.** `/live/machine` y `/live/enroll` quedan fuera del candado de la plataforma: la máquina
   entra con su clave, no con una sesión del navegador.
+- **El tablero compartido.** `/live/board` es la puerta del tablero de la oficina guardado en el sitio, también fuera
+  del candado. Cada pedido va firmado con la clave de la máquina, y el sitio sólo atiende a una aprobada, con una
+  persona confirmada. El tablero vive en el disco del sitio (`SITE_DATA_DIR/board/`), con la historia de quién cambió
+  qué. Sin `SITE_DATA_DIR`, el sitio contesta que no guarda el tablero. Lo frena un tope propio por dirección y por
+  clave, con los mismos números que las oficinas.
 
 <!-- /maintainers-only -->
 
@@ -597,7 +602,8 @@ espera la máquina se descarta y corta la conexión.
 candado de la plataforma de un sitio ya instalado no se entera solo. En Azure, se corre una vez la orden de
 `--excluded-paths` de la receta, que ya las nombra; en la receta local con túnel, se las deja libres en el candado del
 túnel. Lo comprueba la prueba sin sesión: `node scripts/site/check-deploy.js --url https://<dirección del sitio>`, que
-avisa «falta el paso de una vez» si el candado las tapa.
+avisa «falta el paso de una vez» si el candado las tapa. Con el tablero compartido se suma `/live/board`: un sitio
+instalado antes corre esa orden otra vez.
 
 **Al reiniciar o actualizar el sitio.** Cuando la plataforma avisa que apaga la instancia vieja, el sitio cierra cada
 conexión de máquina pidiéndole que reconecte (el código 1012), y la máquina vuelve enseguida. Si una máquina reconecta
@@ -1869,7 +1875,7 @@ quien corre el alta, como los otros secretos. Sin los dos, la pestaña Configura
 - **Inicio de sesión:** dos candados. Delante, el inicio integrado de la plataforma con el mismo registro de Entra ID.
   Detrás, el del sitio, que decide con su lista. `/healthz`, `/livez`, la página «Saliste» con lo que carga y `/idioma` quedan fuera del candado (sin eso, con el
   candado vencido, «Saliste» pasa antes por su inicio de sesión). Un sitio ya instalado se corrige una vez:
-  `az containerapp auth update -g <grupo> -n <app> --excluded-paths /healthz,/health,/livez,/saliste,/idioma,/static/site.css,/static/site.js,/static/fonts/lato-400.woff2,/static/fonts/lato-700.woff2,/live/machine,/live/enroll`; y para que los topes por dirección valgan, `az containerapp update -g <grupo> -n <app> --set-env-vars SITE_TRUST_PROXY=1`. Con `microsoftAccounts`
+  `az containerapp auth update -g <grupo> -n <app> --excluded-paths /healthz,/health,/livez,/saliste,/idioma,/static/site.css,/static/site.js,/static/fonts/lato-400.woff2,/static/fonts/lato-700.woff2,/live/machine,/live/enroll,/live/board`; y para que los topes por dirección valgan, `az containerapp update -g <grupo> -n <app> --set-env-vars SITE_TRUST_PROXY=1`. Con `microsoftAccounts`
   en el archivo de configuración se elige el modo:
   - `organization` (por defecto): un solo inquilino. Si el registro tiene «asignación requerida», las personas se
     asignan una por una en el portal (asignar un grupo pide una licencia Entra ID P1/P2).
