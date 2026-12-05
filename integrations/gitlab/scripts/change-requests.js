@@ -1,7 +1,7 @@
 'use strict';
 // change-requests.js — los pedidos de cambio de un repo de GitLab (merge requests): abrir uno que entra solo
 // (`change-request.open`), aprobarlo (`change-request.vote`), los abiertos (`change-request.list`), uno por su número
-// (`change-request.read`) y lo asignado (`assigned.list`).
+// (`change-request.read`), lo asignado (`assigned.list`) y el comentario vivo de una ejecución (`change-request.status-comment`).
 //
 // Abrir:
 //   1. el freno de publicación lee el título y el texto antes de que salgan: si frena, no sale nada;
@@ -321,6 +321,13 @@ async function asignados(args, ctx) {
   return { ok: true, value };
 }
 
-module.exports = { 'change-request.open': abrirPedido, 'change-request.vote': votar, 'change-request.list': listarPedidos, 'change-request.read': leerPedido, 'assigned.list': asignados };
+/** El comentario vivo de la ejecución en el pedido (T-539): una nota del merge request, status-comments.js. */
+function comentarioDeLaEjecucion(args, ctx) {
+  const t = repoDe(ctx);
+  if (t.problem) return t.problem;
+  return require('./status-comments.js').upsert(ctx, t.host, `${t.p}/merge_requests/${args.number}`, args);
+}
+
+module.exports = { 'change-request.open': abrirPedido, 'change-request.vote': votar, 'change-request.list': listarPedidos, 'change-request.read': leerPedido, 'assigned.list': asignados, 'change-request.status-comment': comentarioDeLaEjecucion };
 // los ayudantes que reusa la lectura de la CI, fuera del mapa de operaciones
 for (const [k, v] of Object.entries({ estados, repoDe, sinTerminar, terminoMal })) Object.defineProperty(module.exports, k, { value: v, enumerable: false });
