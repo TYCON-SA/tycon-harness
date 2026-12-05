@@ -262,6 +262,8 @@ function mensaje(motivo, detalle = []) {
     '',
     ...CAMINO_DE_LA_PUERTA,
     '',
+    '   Cómo seguir: pasá la sentencia por la puerta (la forma de arriba) y la persona la aprueba en el cuadro.',
+    '',
   ].join('\n');
 }
 
@@ -287,6 +289,8 @@ function mensajeSinPuerta(motivo, detalle = []) {
     '',
     `Motivo: ${motivo}`,
     ...(detalle.length ? [''].concat(detalle.map((d) => `   ${d}`)) : []),
+    '',
+    '   Cómo seguir: esto lo hace la persona, no el agente; contale qué querías hacer y por qué.',
     '',
   ].join('\n');
 }
