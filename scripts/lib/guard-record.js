@@ -192,8 +192,12 @@ function reglaNormalizada(freno, regla) {
   return def.reglas.includes(regla) ? regla : REGLA_DESCONOCIDA;
 }
 
+// `sombra`: el freno habría frenado y no frenó, porque su regla está en sombra (lib/shadow-mode.js). Vale sólo para un
+// freno que declara `sombra: true`: el que sabe preguntar antes de frenar. Todo freno nuevo lo declara o está en los
+// excluidos de shadow-mode.js (lo mira shadow-mode.test.js)
 function veredictoValido(freno, veredicto) {
   const def = FRENOS[freno];
+  if (!!def && def.sombra === true && veredicto === 'sombra') return true;
   return !!def && typeof veredicto === 'string' && def.veredictos.includes(veredicto);
 }
 

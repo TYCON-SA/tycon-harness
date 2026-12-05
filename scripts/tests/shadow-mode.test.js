@@ -36,7 +36,8 @@ const NUEVO = 'demo-guard-t543';
 GR.FRENOS[NUEVO] = { reglas: ['demo-rule'], veredictos: ['bloqueo', 'paso'], sombra: true };
 
 const AHORA = Date.parse('2026-12-10T12:00:00Z');
-const BASE = { version: 1, public: 'o/pub', profile: 'o/prof', operations: 'o/ops' };
+const repo = (r) => ({ platform: 'github', org: 'o', repo: r });
+const BASE = { version: 1, public: repo('pub'), profile: repo('prof'), operations: repo('ops') };
 const ENTRADA = { guard: NUEVO, rule: 'demo-rule', from: '2026-12-05', until: '2027-01-04', decides: 'el dueño del arnés', why: 'regla nueva de estilo' };
 
 function lab(t, shadow) {
@@ -105,7 +106,7 @@ test('T4 Shadow_Expired_StaysInShadowAndSaysSo @T-543 — vencida no pasa a fren
   assert.strictEqual(frena(l, { now: despues }), false);
   const [ficha] = SM.report({ home: l.home, tree: l.tree, now: despues });
   assert.strictEqual(ficha.expired, true);
-  assert.match(SM.reportText([ficha]), /venció.*decide el dueño del arnés.*frenar, retirar o prorrogar una vez/);
+  assert.match(SM.reportText([ficha]), /[Vv]enció.*decide el dueño del arnés.*frenar, retirar o prorrogar una vez/);
 });
 
 test('T5 Shadow_ProfileSection_Validated @T-543 — el perfil valida la sección: una entrada mala se dice y la sección no se usa', () => {
