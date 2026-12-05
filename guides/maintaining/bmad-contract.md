@@ -220,6 +220,10 @@ La huella de una máquina la da `node scripts/lib/machine-id.js`. El archivo lle
 El repo que lo suma sube en el mismo commit `requires.harness` de `team-layer.json` a esta versión del arnés; si no, una
 máquina con una versión anterior rechaza la capa entera.
 
+**Para liberarla a todo el equipo**, la lista de máquinas pasa a ser `"all"`: `{ "version": "7.1.0", "machines": "all" }`.
+Cada máquina activa la 7 en su próxima actualización, sin anotar su huella. Un arnés anterior no conoce `"all"`: el
+mismo commit sube `requires.harness` a la primera versión que lo entiende. Volver atrás es volver a la lista.
+
 **La máquina no lo pisa.** Sólo cuenta el archivo de la capa del equipo: ni la configuración de la máquina, ni una
 variable, ni un archivo en la casa de la persona meten una máquina en el piloto. Si la máquina pudiera decirlo, el agente
 se metería solo. **Sin el archivo, el interruptor está apagado** y todas las máquinas quedan con la 6. Un archivo roto
