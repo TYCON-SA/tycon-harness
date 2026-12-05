@@ -740,7 +740,7 @@ function avisoSinLeer(dir, sinLeer, tree, now) {
  * (o ninguna), y sin una lectura de la última hora lo dice en `problem`. Su reloj vive aparte (`green-prs.json`), para no mover el del arranque. `{ lines, problem }`.
  */
 /**
- * Si cada pedido está ahora en la cola de merge de GitHub: un mapa identificador → true/false, de una sola consulta; null
+ * Si cada pedido está ahora en la cola de merge de su plataforma: un mapa identificador → true/false, de una sola consulta; null
  * si no contestó. Lo que no vino no entra al mapa: queda como no sabido.
  */
 function colaEnVivo(ids, { env = process.env, plataforma = process.platform, run = (f, a, o) => spawnSync(f, a, { ...o, env, windowsHide: true }) } = {}) {

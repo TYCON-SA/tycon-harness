@@ -967,7 +967,7 @@ function criteriosSinMemo(palabras, cwd, { casa, destino, sesion }) {
     const sinCorrer = completa && !completa.structuralError ? (completa.notRun || []) : [];
     if (sinCorrer.length) {
       return { error: `el comando se va a negar: hay criterios SIN CORRER que no se pueden eximir: AC ${sinCorrer.map((n) => `#${n}`).join(', ')}. `
-        + 'Sin la corrida se miden todas las tandas: si son de otra tanda, pedila con --for-session <la sesión de la corrida> o con --batch <la tanda>.' };
+        + 'Sin la ejecución se miden todas las tandas: si son de otra tanda, pedila con --for-session <la sesión de la ejecución> o con --batch <la tanda>.' };
     }
   }
   const faltan = (pedidos || []).filter((n) => !c.lista.some((x) => x.ac === n));
