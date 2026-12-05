@@ -462,7 +462,7 @@ function cmdCut() {
   // una corrida arrancada con `--repo` en otra carpeta no se encontraría desde la sesión nueva
   // (con los enlaces resueltos: el aviso compara las dos carpetas resueltas)
   const cwd = process.cwd();
-  SC.escribirRegistro(STATE_DIR, { story: String(marker.storyId), storyPath: marker.storyPath || null, paso, sesion: estado.SID, cwd, repo: marker.repoPath || null, startedAt: marker.startedAt || null, at });
+  SC.escribirRegistro(STATE_DIR, { story: String(marker.storyId), storyPath: marker.storyPath || null, paso, sesion: estado.SID, cwd, startedAt: marker.startedAt || null, at });
   marker.cut = { paso, at, sesion: estado.SID };
   writeMarker(marker);
   appendLog('gates.log', { name: 'session-cut', status: 'ok', story: String(marker.storyId), paso, sesion: estado.SID });

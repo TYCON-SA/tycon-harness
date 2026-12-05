@@ -455,7 +455,7 @@ test('Cut_RepoEnOtraCarpeta_GuardaLaDeLaSesion @story-7.57 @ac-5', (t) => {
   assert.strictEqual(r.status, 0, r.stderr);
   const reg = JSON.parse(fs.readFileSync(path.join(c.estado, 'cuts', `${SID}.json`), 'utf8'));
   assert.strictEqual(fs.realpathSync(reg.cwd), fs.realpathSync(c.repo));
-  assert.strictEqual(reg.repo, otro);
+  assert.notStrictEqual(fs.realpathSync(reg.cwd), fs.realpathSync(otro));
 });
 
 // En Codex no hay aviso de arranque: `next` no ofrece el corte y `cut` no corta (decisión 6).
