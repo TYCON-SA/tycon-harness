@@ -2588,3 +2588,50 @@ test('T92 LaVersionAnteriorSoloSiHaceFalta_ElRenglonNuevo_OtroTexto_YUnMerge', (
   commitOn(fx, 'cambia-token', { 'scripts/tests/mixto.test.js': `const casa = '${RUTA}';\nconst t = '${OTRO_TOKEN}';\n` });
   assertBlocked(fx, guard(fx, branchLine(fx, 'cambia-token')), { category: 'secreto', secret: [OTRO_TOKEN] });
 });
+
+test('T93 ApiDeContenidos_EscribirEsUnEmpuje_LeerPasa', (t) => {
+  // Escribir archivos por la API de contenidos de GitHub (`PUT|DELETE repos/<o>/<r>/contents/…`), por la de datos de git
+  // (`git/blobs|trees|commits`) o por GraphQL (`createCommitOnBranch`) deja un commit en una rama del repo sin pasar
+  // por `git push`: sin el freno de publicación sobre cada commit y sin las reglas del repo. Es un empuje, y las reglas
+  // del empuje no pueden correr sobre algo que nunca fue un commit local: frena. Leer (GET) pasa.
+  const fx = lab(t);
+  git(fx.work, ['remote', 'set-url', 'origin', 'https://github.com/acme/widgets.git']);
+  const hook = (command, cwd = fx.work) => spawnSync(process.execPath, [path.join(fx.harness, 'scripts/hooks/public-push-guard.js')], {
+    cwd, input: JSON.stringify({ tool_name: 'Bash', tool_input: { command }, cwd }), encoding: 'utf8',
+    env: { ...cleanEnv(), HOME: fx.home, USERPROFILE: fx.home, TYCON_HOME: path.join(fx.home, '.tycon'), GIT_CONFIG_NOSYSTEM: '1', GIT_CONFIG_GLOBAL: os.devNull,
+      TYCON_PUBLISH_DENYLIST: fx.list },
+  });
+  // el contenido limpio, en base64 como lo pide la API: el freno no lo puede leer y tampoco hace falta
+  const content = Buffer.from('limpio\n').toString('base64');
+  const writes = [
+    `gh api -X PUT repos/acme/widgets/contents/guides/a.md -f message="docs: un cambio" -f content=${content} -f branch=dev`,
+    `gh api --method PUT repos/acme/widgets/contents/guides/a.md -f message=m -f content=${content}`,
+    'gh api -X DELETE repos/acme/widgets/contents/guides/a.md -f message=m -f sha=abc123',
+    `gh api repos/acme/widgets/contents/guides/a.md -f message=m -f content=${content}`,
+    'gh api -XPUT /repos/acme/widgets/contents/guides/a.md --input cuerpo.json',
+    `gh api -X POST repos/acme/widgets/git/blobs -f content=${content} -f encoding=base64`,
+    'gh api -X POST repos/acme/widgets/git/trees -f base_tree=abc',
+    'gh api -X POST repos/acme/widgets/git/commits -f message=m -f tree=abc',
+    `gh api graphql -f query='mutation { createCommitOnBranch(input: {branch: {repositoryNameWithOwner: "acme/widgets", branchName: "dev"}, message: {headline: "m"}, expectedHeadOid: "abc", fileChanges: {additions: [{path: "a.md", contents: "${content}"}]}}) { commit { oid } } }'`,
+  ];
+  for (const cmd of writes) {
+    const r = hook(cmd);
+    assert.strictEqual(r.status, 2, `una escritura por la API es un empuje y tenía que frenar:\n${cmd}\n${r.stderr}`);
+    assert.match(r.stderr, /empuje/, `dice que es un empuje:\n${r.stderr}`);
+    assert.match(r.stderr, /Cómo seguir:/, `dice cómo seguir:\n${r.stderr}`);
+    assert.match(r.stderr, /git push/, `el camino es git push:\n${r.stderr}`);
+  }
+  // los gemelos: leer por la API pasa, y escribir lo que no es un archivo de una rama sigue con su propia revisión
+  for (const cmd of ['gh api repos/acme/widgets/contents/guides/a.md', 'gh api -X GET repos/acme/widgets/contents/guides/a.md -f ref=dev',
+    'gh api --method GET repos/acme/widgets/git/commits/abc', 'gh api repos/acme/widgets/git/trees/abc?recursive=1',
+    "gh api graphql -f query='query { repository(owner: \"acme\", name: \"widgets\") { object(expression: \"dev:a.md\") { id } } }'",
+    'gh api -X POST repos/acme/widgets/issues/3/comments -f body="un comentario limpio"']) {
+    const r = hook(cmd);
+    assert.strictEqual(r.status, 0, `no es un empuje y tenía que pasar:\n${cmd}\n${r.stderr}`);
+  }
+  // a otro repo, desde una carpeta que no es un clon del arnés: igual que un `git push` ahí, no es asunto de este freno
+  const nowhere = path.join(fx.root, 'suelta');
+  fs.mkdirSync(nowhere);
+  const other = hook(`gh api -X PUT repos/otra/cosa/contents/a.md -f message=m -f content=${content}`, nowhere);
+  assert.strictEqual(other.status, 0, `a otro repo pasa, como un git push ahí:\n${other.stderr}`);
+});

@@ -1764,6 +1764,15 @@ variable de la misma línea), ni el código de una línea que lo ejecuta dado a 
 'os.system("gh …")'`, `node -e`, `ruby -e 'system "gh …"'`): se corre el `gh` directamente. Un `gh` de lectura corrido de esas formas pasa. El mismo texto dado a otro programa —`git commit -m "… gh pr create …"`, un `grep`, un `sed`— es un dato
 y pasa.
 
+**Escribir archivos por la API es un empuje, y frena.** Una llamada que escribe un archivo en una rama —la API de
+contenidos (`PUT` o `DELETE` sobre `repos/<o>/<r>/contents/…`), la de datos de git (`git/blobs`, `git/trees`,
+`git/commits`) o la mutación `createCommitOnBranch`— deja un commit en el repo sin `git push`. Las reglas del empuje
+(este freno sobre cada commit nuevo y las del repo) corren sobre commits locales, y ése nunca lo fue: frena siempre,
+diga lo que diga el texto, cuando va al repo público del arnés o no se sabe a dónde va. También frena con una ruta o
+una consulta que la terminal arma o que no se lee. Leer por la API (`GET`, una consulta de GraphQL) pasa. El camino es
+el de siempre: el cambio en una copia local, un commit y `git push`. Mover una rama (`git/refs`) es otra forma: la mira
+el freno de la sesión que pide la firma de saltear la CI.
+
 **Qué cubre y qué no.** El freno de `gh` cubre el accidente, no la evasión. Lee la línea de comando: no ve un `gh`
 adentro de un guion que esa línea corre, ni armado a pedazos adentro de un texto, ni un programa que no es una terminal
 y ejecuta una opción suya (un alias de git que empieza con `!`). Tampoco un `gh` tecleado en una terminal, ni la web de
