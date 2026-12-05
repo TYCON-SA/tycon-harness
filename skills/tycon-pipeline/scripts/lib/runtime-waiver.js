@@ -386,9 +386,11 @@ function promptTty(message) {
 // Las líneas no vacías con su número FÍSICO (contado desde 1), para que un aviso pueda decir «archivo:línea».
 // Sin la marca de orden de bytes que agregan algunos editores de Windows: pegada a la primera línea, rompe su
 // JSON y, como todo cuelga de ahí, descartaría el registro entero.
-function readNumberedLines(logPath) {
+// `texto`: el contenido ya leído (el que una edición dejaría, T-508), en lugar del archivo.
+function readNumberedLines(logPath, texto) {
   let raw;
-  try { raw = fs.readFileSync(logPath || waiverLogPath(), 'utf8'); } catch { return []; }
+  if (typeof texto === 'string') raw = texto;
+  else try { raw = fs.readFileSync(logPath || waiverLogPath(), 'utf8'); } catch { return []; }
   if (raw.charCodeAt(0) === 0xfeff) raw = raw.slice(1);
   const out = [];
   raw.split('\n').forEach((l, i) => { const text = l.replace(/\r$/, ''); if (text) out.push({ text, line: i + 1 }); });
@@ -404,8 +406,9 @@ function readNumberedLines(logPath) {
 //       cuelga-de-descartada  su padre es una línea descartada
 //       padre-posterior       su padre está más abajo en el archivo
 //       sin-padre             ninguna línea ni el vacío dan su chain: la editaron, o su padre ya no está
-function verifyChain(logPath) {
-  const lines = readNumberedLines(logPath);
+// Con `{ texto }`, la cadena de ese contenido y no la del archivo.
+function verifyChain(logPath, { texto } = {}) {
+  const lines = readNumberedLines(logPath, texto);
   const parsed = lines.map(({ text, line }) => { try { return { e: JSON.parse(text), line }; } catch { return { e: null, line }; } });
   // Una línea que no tiene la forma de una firma se descarta como `json`, nunca hace caer al lector: una sola línea
   // así tumbaría la lectura entera, y con ella todas las firmas del registro.
