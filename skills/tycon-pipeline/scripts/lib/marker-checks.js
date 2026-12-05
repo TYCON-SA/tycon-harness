@@ -646,6 +646,8 @@ function cmdRunCheck(argv) {
       else if (marcaQueNoPisaSinTurno(name, exitCode)) process.exitCode = exitCode;
       else {
         registrarRunCheck(name, cmdArgv, marker, exitCode, Date.now() - t0, Buffer.concat(trozos).toString('utf8'));
+        // el comentario vivo del pedido y la tarjeta, con la matriz recién medida (T-521): de fondo, nunca frena
+        if (name === 'acmatrix') { try { require('./status-comment-writer.js').launch({ marker: readMarker() || marker, measure: true }); } catch (_) { /* no frena */ } }
         // la corrida de un repo hermano es parte de la corrida que la lanzó: un renglón aparte, con el mismo comando, le
         // dice al informe de repeticiones que no la cuente como otra (`registrarRunCheck` está congelada)
         if (process.env.TYCON_TEST_GATE_COMPANION === '1') appendLog('gates.log', { name: 'run-check-companion', check: name, cmd: cmdArgv.join(' ') });

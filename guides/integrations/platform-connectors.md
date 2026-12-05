@@ -212,6 +212,7 @@ crear el pedido).
 | `work-item.close` | `id`, `hours` (o `seconds`), `comment`, `fields` | `id`, `hours`, `hoursAs` (`field` o `comment`), `unsupported` |
 | `work-item.find` | `tag`: la etiqueta exacta | `tag`, `ids` (abiertos y cerrados, de todas las páginas) |
 | `work-item.read` | `id` | `id`, `estado`, `cerrado` (true o false) |
+| `work-item.status-comment` | `id`, `key`, `text` | `id` del comentario, `created`; `unchanged: true` si ya decía lo mismo |
 
 `estimate` tiene forma propia (`{ value, unit, hours?, level?, version? }`, con `unit` en `hours`, `days` o `points`);
 la capa la valida antes de llamar al conector y una sin forma es `rechazado`. Dónde queda la decide el conector y lo
@@ -227,6 +228,16 @@ declara en `capabilities.estimate`.
 | `change-request.read` | `number` | `number`, `state` (`open`, `merged` o `closed`), `draft`, `autoComplete`, `inQueue`, `mergedAt`, `mergeCommit`, `title`; uno que no existe es `no_encontrado` |
 | `change-request.files` | `number` | las rutas de los archivos que cambia el pedido; lo lee el cuidador de pedidos para saber si lleva una constancia de cambio de control |
 | `change-request.update` | `number`, `expectedHead` | `updated`: trajo la rama destino a la del pedido en la plataforma, sólo si la punta sigue siendo `expectedHead`; con otra punta o con choque, `rechazado`. Lo pide el cuidador de pedidos |
+| `change-request.status-comment` | `number`, `key`, `text` | `id` del comentario, `created`; `unchanged: true` si ya decía lo mismo |
+
+**El comentario vivo de una ejecución** (`*.status-comment`, T-521): un solo comentario por destino, que el conector
+crea la primera vez y después edita en el lugar. Lo encuentra por la marca oculta de la ejecución, que el núcleo pone
+en `text` (`statusMarker(key)` del contrato); edita sólo uno con esa marca y escrito por la misma cuenta, y con el
+mismo texto no lo toca. Una lista de comentarios que no se leyó entera es `no_medido`: con ella crearía otro. Lo llama
+de fondo el escritor de la ejecución (`skills/tycon-pipeline/scripts/lib/status-comment-writer.js`); un `no` nunca
+frena la ejecución. Hoy: GitHub en el pedido y en el issue; Azure DevOps en el pedido (un hilo que nace cerrado, para no
+trabar la entrada). Pendientes: la tarjeta de Azure DevOps (el comentario se guarda como HTML y no se midió que conserve
+la marca), GitLab y ClickUp.
 
 `change-request.open` tiene forma propia (`openProblem` del contrato): ramas sin opciones disfrazadas ni `..`, un texto
 que no empiece con `-` ni `@`. La capa la valida antes de llamar al conector. Si la plataforma no tiene entrada
