@@ -272,7 +272,7 @@ SIEMPRE es **selectivo**: `git add` de los archivos puntuales que tocaste, nunca
 El arnés es **un solo repo** (las skills viven en `skills/` del mismo clon) y usar el
 arnés no necesita clon: en una máquina instalada sin clonar `~/.claude/agent-skills` es un enlace a `~/.tycon/harness` y
 esta sección no aplica. Aplica sólo a quien MANTIENE el arnés desde un clon y todavía tiene el clon viejo de skills como
-carpeta real (la transición a un solo repo). Es el caso más notorio. Al hacer `git status` ahí vas a ver, **siempre**:
+carpeta real (la transición a un solo repo). Es el caso más notorio. Al hacer `git status` ahí vas a ver, **siempre**: <!-- censo: no es pauta -->
 
 - ~50 archivos `skills/bmad-*/SKILL.md` + `bmad-skill-manifest.yaml` **modificados**.
 - ~70 carpetas **untracked**: `skills/gds-*`, `skills/wds-*`, `skills/bmad-tea/`,

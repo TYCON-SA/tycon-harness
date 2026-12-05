@@ -12,6 +12,10 @@
  * entra, porque promete algo. Por eso se cuenta aparte la regla MARCADA: la palabra en mayúsculas, en negrita o al
  * principio de la oración, que es como las guías escriben una pauta.
  *
+ * Una oración que dice «nunca» o «siempre» sin ser una pauta (describe lo que se ve, o cómo se porta una pieza) se
+ * marca en su guía con el comentario `<!-- censo: no es pauta -->` dentro del mismo párrafo o renglón de lista, y el
+ * censo deja de contar las reglas de ese párrafo: las lista aparte. Sola en un renglón, la marca no marca nada.
+ *
  * Qué es «a la vista»: el párrafo o el renglón de lista o de tabla donde está la oración nombra algo que existe en el
  * árbol y que la hace cumplir:
  *   - un archivo ejecutable (`.js`, `.sh`, `.ps1`, `.py`, `.mjs`, `.cjs`), por su ruta o sólo por su nombre;
@@ -53,6 +57,8 @@ const EXT = /\.(js|sh|ps1|py|mjs|cjs)$/;
 const PALABRA = /(^|[^\p{L}\p{N}_])(nunca|siempre)(?=[^\p{L}\p{N}_]|$)/iu;
 const NO_ABSOLUTA = /\b(?:(?:casi|no|como|de|para)\s+siempre|casi\s+nunca)\b/giu;
 /** La palabra entre comillas o en código se nombra, no se manda: «nunca», `siempre`. */
+/** La marca, en la guía, de un párrafo cuyas oraciones con «nunca» o «siempre» no son pautas. */
+const NO_ES_PAUTA = /<!--\s*censo:\s*no es pauta\s*-->/;
 const MENCION = /[«"`'](nunca|siempre)[»"`']/giu;
 /** Una regla marcada como tal: la palabra en mayúsculas, en negrita o al principio de la oración. */
 const MARCADA = /(^[\s\-*+>#|\d.)\p{Extended_Pictographic}\uFE0F]*([Nn]unca|[Ss]iempre)(?![\p{L}]))|(?<![\p{L}])(NUNCA|SIEMPRE)(?![\p{L}])|\*\*[^*]*(?<![\p{L}])([Nn]unca|[Ss]iempre|NUNCA|SIEMPRE)(?![\p{L}])[^*]*\*\*/u;
@@ -153,6 +159,7 @@ function unidades(texto) {
     if (/^\s*(```|~~~)/.test(linea)) { enCodigo = !enCodigo; cerrar(); return; }
     if (enCodigo) return;
     let l = linea;
+    const marcaNoEsPauta = !enComentario && NO_ES_PAUTA.test(l);
     if (enComentario) {
       const fin = l.indexOf('-->');
       if (fin < 0) return;
@@ -168,6 +175,7 @@ function unidades(texto) {
     if (/^#/.test(l)) titulo = l.trim();
     if (empiezaUnidad || !actual) { cerrar(); actual = { linea: i + 1, texto: l.trim(), titulo }; }
     else actual.texto += ' ' + l.trim();
+    if (marcaNoEsPauta) actual.noEsPauta = true;
     if (/^\s*(\||#)/.test(l)) cerrar();
   });
   cerrar();
@@ -227,6 +235,7 @@ function censo(root, extra = []) {
   const archivos = [...new Set([...guiasDelArbol(root), ...extra.filter((f) => fs.existsSync(f))])];
   const indice = indiceDeControles(root);
   const reglas = [];
+  const noEsPauta = [];
   for (const abs of archivos) {
     const rel = abs.startsWith(root + path.sep) ? path.relative(root, abs).split(path.sep).join('/') : abs;
     const texto = fs.readFileSync(abs, 'utf8');
@@ -234,7 +243,7 @@ function censo(root, extra = []) {
       const evs = evidencias(u.titulo && u.titulo !== u.texto ? `${u.titulo} ${u.texto}` : u.texto, indice);
       for (const o of oraciones(u.texto)) {
         if (!esRegla(o)) continue;
-        reglas.push({ archivo: rel, linea: u.linea, regla: o.length > 240 ? o.slice(0, 237) + '…' : o, marcada: MARCADA.test(o), estado: estadoDe(evs), evidencias: evs });
+        (u.noEsPauta ? noEsPauta : reglas).push({ archivo: rel, linea: u.linea, regla: o.length > 240 ? o.slice(0, 237) + '…' : o, marcada: MARCADA.test(o), estado: estadoDe(evs), evidencias: evs });
       }
     }
   }
@@ -253,6 +262,8 @@ function censo(root, extra = []) {
     porcentajeSinFrenoNiPrueba: reglas.length ? Math.round((100 * sinFreno) / reglas.length) : 0,
     marcadas: marcadas.length,
     marcadasSinFrenoNiPrueba: marcadasSin,
+    noEsPauta: noEsPauta.length,
+    detalleNoEsPauta: noEsPauta,
     detalle: reglas,
   };
 }
@@ -266,6 +277,7 @@ function resumen(c) {
     `  sin nada que las haga cumplir:   ${c.cuenta['sin-nada']}`,
     `sin freno ni prueba: ${c.sinFrenoNiPrueba} de ${c.reglas} (${c.porcentajeSinFrenoNiPrueba} %)`,
     `  de las marcadas como regla (mayúsculas, negrita o al principio): ${c.marcadasSinFrenoNiPrueba} de ${c.marcadas} sin freno ni prueba`,
+    `no cuentan: ${c.noEsPauta} marcadas «no es pauta» en su guía`,
   ].join('\n');
 }
 
