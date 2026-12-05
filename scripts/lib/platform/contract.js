@@ -153,7 +153,26 @@ function openProblem(a) {
  */
 const STATUS_KEY = /^[A-Za-z0-9._-]{1,120}$/;
 function statusMarker(key) {
-  return `<!-- tycon-run-status:${String(key).replace(/[^A-Za-z0-9._-]/g, '_')} -->`;
+  return `<!-- ${statusToken(key)} -->`;
+}
+
+/**
+ * La misma marca, sin el comentario HTML que la oculta: para una plataforma que guarda el comentario como HTML saneado
+ * o como texto plano, donde un comentario HTML se borra o se ve escrito. Es texto común (letras, números, «.», «_», «-»
+ * y «:»), que ningún saneador saca ni escapa; el conector la pone a la vista en lugar de la oculta.
+ */
+function statusToken(key) {
+  return `tycon-run-status:${String(key).replace(/[^A-Za-z0-9._-]/g, '_')}`;
+}
+
+/**
+ * Si `text` lleva la marca de `key`, oculta o a la vista. La clave termina donde termina la marca: la de `k1` no encaja
+ * en un comentario de `k1-2`.
+ */
+function hasStatusMark(text, key) {
+  if (typeof text !== 'string') return false;
+  const t = statusToken(key).replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`${t}(?![A-Za-z0-9._-])`).test(text);
 }
 
 /**
@@ -190,4 +209,4 @@ function approvalFaults(a) {
   return out;
 }
 
-module.exports = { OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, sourceArgsProblem, AREAS, AREA_OF, ESTIMATE_OPERATIONS, ESTIMATE_UNITS, areaOf, shapeProblem, verdictOf, estimateProblem, openProblem, approvalFaults, statusMarker, statusCommentProblem, STATUS_OPERATIONS };
+module.exports = { OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, sourceArgsProblem, AREAS, AREA_OF, ESTIMATE_OPERATIONS, ESTIMATE_UNITS, areaOf, shapeProblem, verdictOf, estimateProblem, openProblem, approvalFaults, statusMarker, statusToken, hasStatusMark, statusCommentProblem, STATUS_OPERATIONS };
