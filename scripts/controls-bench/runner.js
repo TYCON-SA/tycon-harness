@@ -10,6 +10,11 @@
  *   - must-emit       → variante de must-run para hooks de aviso (stdout-context esperado)
  *   - must-stay-quiet → variante de must-not-block para hooks de aviso (stdout vacío/limpio)
  *
+ * Todo must-block exige además que el cartel diga cómo seguir (un renglón «Cómo seguir: …», un comando que se puede
+ * correr o un renglón que empieza con «Usá», «Corré», «Pedile»…). Un freno que para y no lo dice deja al agente
+ * improvisando, y el que improvisa reintenta por otro camino o esquiva el freno. Los casos de antes del requisito están
+ * en `way-forward-debt.json`, que sólo se achica: uno que ya dice cómo seguir y sigue en la lista es un rojo.
+ *
  * Cada caso corre en un sandbox: HOME temporal + fixture dir como cwd. Los scripts reales no
  * se tocan; la carpeta real de Claude Code NO se contamina.
  *
@@ -78,6 +83,10 @@ const OUT_DIR = path.join(BENCH_DIR, '.bench');
 // saldría 1 con todo en verde.
 const KNOWN_GAPS_FILE = process.env.TYCON_BENCH_KNOWN_GAPS
   || (process.env.TYCON_BENCH_CASES_DIR ? null : path.join(TCG, 'scripts', 'tests', 'windows', 'known-gaps.json'));
+// La deuda de los frenos que paran sin decir cómo seguir. Como la de los huecos, describe los casos de VERDAD: con
+// otra lista de casos no se exige nada, salvo que se pase su propia deuda (las pruebas del requisito).
+const WAY_FORWARD_DEBT_FILE = process.env.TYCON_BENCH_WAY_FORWARD_DEBT
+  || (process.env.TYCON_BENCH_CASES_DIR ? null : path.join(BENCH_DIR, 'way-forward-debt.json'));
 
 // ---------- args ----------
 const argv = process.argv.slice(2);
@@ -503,20 +512,39 @@ function checkExpect(expect, res, vars, failures) {
 }
 
 /**
- * Cómo frena un cartel, en este orden: `comando` si nombra un `.js` o un `.sh` seguido de un subcomando (un comando de
- * firma incluido); si no, `llano` si trae un renglón de salida («Usá», «Corré», «Pedile», «Alternativa:», «Salida:»,
- * «Si querés»); si no, `callejon`. Es una heurística: un cartel que da su salida con otras palabras cuenta como callejón,
- * y se acepta porque sólo se mide.
+ * Cómo frena un cartel, en este orden: `comando` si nombra un `.js` o un `.sh` seguido de un subcomando o de una opción
+ * (un comando de firma incluido); si no, `llano` si trae un renglón de salida («Cómo seguir:», «Usá», «Corré», «Pedile»,
+ * «Alternativa:», «Salida:», «Si querés»); si no, `callejon`. Es una heurística: un cartel que da su salida con otras
+ * palabras cuenta como callejón. Por eso la forma pedida para un freno nuevo es el renglón «Cómo seguir: …», y
+ * un callejón que no está en la deuda (`way-forward-debt.json`) pone rojo el caso.
  */
 function clasificarCartel(texto) {
-  const t = String(texto || '');
+  // un cartel que sale en JSON (`decision: block`, `permissionDecision: deny`) trae sus saltos de línea escapados
+  const t = String(texto || '').replace(/\\n/g, '\n');
   // un guion que se puede correr: detrás de `node`, `bash` o `sh`, o escrito con su ruta. Nombrado en prosa («no salió
   // pipeline.js de …») no da salida
   // (la ruta entre comillas puede llevar espacios, y en Windows separa con «\»)
-  if (/(?:\b(?:node|bash|sh)\s+(?:"[^"]*|'[^']*|[^\s"']*)|["'][^"']*[\\/][^"'\\/]*|[^\s"']*[\\/][^\s"'\\/]*)\.(?:js|sh)["']? [a-z][a-z0-9-]*/.test(t)) return 'comando';
-  if (/^[\s>·•*(-]*(?:Usá|Corré|Pedile|Alternativa:|Salida:|Si querés)/mi.test(t)) return 'llano';
+  if (/(?:\b(?:node|bash|sh)\s+(?:"[^"]*|'[^']*|[^\s"']*)|["'][^"']*[\\/][^"'\\/]*|[^\s"']*[\\/][^\s"'\\/]*)\.(?:js|sh)["']? (?:[a-z][a-z0-9-]*|--[a-z])/.test(t)) return 'comando';
+  if (/^[\s>·•*(-]*(?:Cómo seguir:|Usá|Corré|Pedile|Alternativa:|Salida:|Si querés)/mi.test(t)) return 'llano';
   return 'callejon';
 }
+
+/**
+ * La deuda de los frenos sin salida: `{ apply, keys: Set(<gancho>::<id>), problem }`. `apply` es falso sin archivo que
+ * leer (otra lista de casos): ahí sólo se mide. Una deuda ilegible no tapa nada: se exige igual y se dice el problema.
+ */
+function wayForwardDebt() {
+  const none = { apply: false, keys: new Set(), problem: null };
+  if (!WAY_FORWARD_DEBT_FILE) return none;
+  let doc;
+  try { doc = JSON.parse(fs.readFileSync(WAY_FORWARD_DEBT_FILE, 'utf8')); } catch (e) {
+    return { apply: true, keys: new Set(), problem: e.code === 'ENOENT' ? 'no está' : e.message };
+  }
+  const keys = new Set();
+  for (const [hook, ids] of Object.entries((doc && doc.cases) || {})) for (const id of Array.isArray(ids) ? ids : []) keys.add(`${hook}::${id}`);
+  return { apply: true, keys, problem: doc && doc.cases ? null : 'no trae «cases»' };
+}
+const SIN_SALIDA = 'frena sin decir cómo seguir: sumale al cartel un renglón «Cómo seguir: …» con el comando, el archivo o a quién pedirle';
 
 function runCase(tool, hookDef, caseDef, ctx) {
   const sandbox = fs.mkdtempSync(path.join(sandboxRoot(ctx), 'tycon-bench-'));
@@ -728,6 +756,8 @@ function main(ctx) {
   const declared = knownGaps(ctx);
   if (declared.problem) console.log(`⚠️ known-gaps.json no se pudo leer (${declared.problem}): ningún rojo cuenta como conocido.`);
   if (declared.invalid.length) console.log(`⚠️ known-gaps.json: ${declared.invalid.length} hueco(s) mal declarado(s) —sin la tanda que lo cierra (closes) o sin el motivo con que falla (match)— no tapan nada: ${declared.invalid.join(', ')}`);
+  const debt = wayForwardDebt();
+  if (debt.problem) console.log(`⚠️ way-forward-debt.json no se pudo leer (${debt.problem}): ningún freno sin salida cuenta como deuda.`);
 
   for (const h of hookDefs) {
     for (const c of h.cases) {
@@ -765,6 +795,8 @@ function main(ctx) {
           continue;
         }
         const r = runCase(t, h, c, ctx);
+        // un freno que para sin decir cómo seguir es un rojo, salvo que sea deuda declarada (la de antes del requisito)
+        if (r.cartel === 'callejon' && debt.apply && !debt.keys.has(key)) { r.failures.push(SIN_SALIDA); r.pass = false; }
         results[key].tools[t] = r;
         ran++;
         if (r.cartel && !cartelesContados.has(key)) {
@@ -794,6 +826,19 @@ function main(ctx) {
   // lista de casos, o en este sistema se saltea). Los que deja afuera `--only` no se juzgan.
   let staleGaps = 0;
   const listedCases = new Set(hookDefs.flatMap((h) => h.cases.map((c) => claveDeCaso(h, c))));
+  // La deuda de los frenos sin salida sólo se achica: un caso que ya dice cómo seguir, que no frena o que ya no está
+  // sale de la lista, y mientras siga ahí es un rojo. Los que deja afuera `--only` no se juzgan.
+  let staleDebt = 0;
+  const caseTypes = new Map(hookDefs.flatMap((h) => h.cases.map((c) => [claveDeCaso(h, c), c.type])));
+  for (const key of debt.keys) {
+    if ((ONLY && !key.includes(ONLY)) || (ONLY_NOT_ON && !delRecorte.has(key))) continue;
+    const measured = Object.values((results[key] && results[key].tools) || {}).filter((r) => r && r.cartel);
+    let why = null;
+    if (!listedCases.has(key)) why = 'no está en la lista de casos';
+    else if (caseTypes.get(key) !== 'must-block') why = 'no es un caso que frena';
+    else if (measured.length && measured.every((r) => r.cartel !== 'callejon')) why = 'ya dice cómo seguir';
+    if (why) { staleDebt++; console.log(`🔻 DEUDA VIEJA: ${key} ${why} — sacalo de way-forward-debt.json`); }
+  }
   for (const [key, gap] of declared.gaps) {
     if ((ONLY && !key.includes(ONLY)) || (ONLY_NOT_ON && !delRecorte.has(key))) continue;
     const all = Object.values((results[key] && results[key].tools) || {});
@@ -853,6 +898,7 @@ function main(ctx) {
     results,
   };
   if (platform === 'win32') Object.assign(report, { knownGaps: known, staleGaps });
+  if (debt.apply) report.wayForwardDebt = { declared: debt.keys.size, stale: staleDebt };
   // 🔴 El nombre lo decide el ALCANCE de la corrida, no sólo la herramienta. Una corrida `--only` de 7 casos que
   // escribiera en `last-run-<tool>.json` —la foto completa— se mostraría en el aviso del arranque como el estado
   // general del banco, con todos los demás casos desaparecidos y sin que nada lo dijera. Es el mismo criterio que
@@ -868,10 +914,10 @@ function main(ctx) {
     console.log(`reporte: ${outPath}`);
     return 3;
   }
-  console.log(`\n${failed + staleGaps === 0 ? '✅' : '❌'} ${ran} corridos · ${failed} rojos ·${platform === 'win32' ? ` ${known} rojos conocidos (known-gaps.json) ·` : ''} ${nomedido} NO MEDIDOS · ${skipped} skip-con-asimetría · ${skippedOs} salteados acá (no medidos) · paridad rota: ${parityBreaks} · regresiones vs baseline: ${baselineRegressions}`);
+  console.log(`\n${failed + staleGaps + staleDebt === 0 ? '✅' : '❌'} ${ran} corridos · ${failed} rojos ·${platform === 'win32' ? ` ${known} rojos conocidos (known-gaps.json) ·` : ''} ${nomedido} NO MEDIDOS · ${skipped} skip-con-asimetría · ${skippedOs} salteados acá (no medidos) · paridad rota: ${parityBreaks} · regresiones vs baseline: ${baselineRegressions}${debt.apply ? ` · deuda sin salida: ${debt.keys.size} (vieja: ${staleDebt})` : ''}`);
   if (nomedido > 0) console.log(`🟡 ${nomedido} caso(s) NO MEDIDO(s): se les agotó el tiempo dos veces (o les faltó con qué correr: lo dice cada uno). No son rojos, pero la ejecución NO está completa — volver a correrla con la máquina libre.`);
   console.log(`reporte: ${outPath}`);
-  return failed + parityBreaks + baselineRegressions + staleGaps > 0 ? 1 : 0;
+  return failed + parityBreaks + baselineRegressions + staleGaps + staleDebt > 0 ? 1 : 0;
 }
 
 // Exportado para el AUDITOR DE VACUIDAD:

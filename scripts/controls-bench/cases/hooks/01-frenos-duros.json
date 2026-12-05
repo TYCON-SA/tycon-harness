@@ -6700,7 +6700,8 @@
           "expect": {
             "exit": 2,
             "stderr_re": [
-              "^.*safety-guard.*no pudo leer.*lo fren[oó].*ni jq ni node.*Arreglo: .*node"
+              "^.*safety-guard.*no pudo leer.*lo fren[oó].*ni jq ni node",
+              "^Cómo seguir: .*node"
             ],
             "file_absent": [
               "${SANDBOX_HOME}/.claude/safety-guard.log"
@@ -6868,7 +6869,8 @@
           "expect": {
             "exit": 2,
             "stderr_re": [
-              "^.*safety-guard.*no pudo leer.*lo fren[oó].*vac[ií]a.*Arreglo: "
+              "^.*safety-guard.*no pudo leer.*lo fren[oó].*vac[ií]a",
+              "^Cómo seguir: "
             ]
           },
           "files": {
@@ -6884,7 +6886,8 @@
           "expect": {
             "exit": 2,
             "stderr_re": [
-              "^.*safety-guard.*no pudo leer.*lo fren[oó].*vac[ií]a.*Arreglo: "
+              "^.*safety-guard.*no pudo leer.*lo fren[oó].*vac[ií]a",
+              "^Cómo seguir: "
             ],
             "stderr_not_re": [
               "^cat:"

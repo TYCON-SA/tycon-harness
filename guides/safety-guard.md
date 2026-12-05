@@ -509,6 +509,26 @@ carpeta, y el Explorador o el IDE. Ahí sigue la cura de siempre: la ejecución 
 Límite: si se borran las tres piezas, en la sesión no se ve. Lo ve el portón de la CI, que pide el registro de autoría
 de la historia para mergear.
 
+## ¿Por qué me frenó? ¿Me frenaría?
+
+Todo freno dice cómo seguir: su mensaje trae un renglón `Cómo seguir: …` con el comando, el archivo o a quién pedirle.
+El banco de controles lo exige: un caso que frena sin decir cómo seguir sale en rojo. Los frenos de antes que todavía
+no lo dicen están en `scripts/controls-bench/way-forward-debt.json`, una lista que sólo se achica.
+
+Para entender un freno después, o antes de correr algo, sin cambiar nada:
+
+```bash
+node ~/.tycon/harness/scripts/tools/why-blocked.js recent              # los últimos frenos de esta sesión, en llano
+node ~/.tycon/harness/scripts/tools/why-blocked.js check -- git push --force origin main   # ¿me frenaría?
+```
+
+`recent` lee el hilo de la sesión y muestra, por freno, la hora, el comando, la regla con su motivo (el de la tabla de
+arriba), qué dijo y cómo se sigue. `check` le pasa el comando a los frenos que sólo deciden, en una casa vacía, y dice
+cuál frenaría y cómo se sigue. No corre el comando, no firma ni gasta una firma, y no ve las firmas ni la ejecución en
+curso de la sesión: al correrlo de verdad la respuesta puede cambiar. Los ganchos que hacen algo más que decidir (la
+memoria al commitear, los controles del cierre) y el freno de producción no se adelantan: dicen lo suyo al correr.
+Probar otras formas del comando hasta que pase es esquivar el freno: el camino es el que dice su mensaje.
+
 ## Log de bloqueos
 
 Cada bloqueo se loggea en `~/.claude/safety-guard.log`:
