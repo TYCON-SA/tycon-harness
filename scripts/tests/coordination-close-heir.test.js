@@ -1,0 +1,123 @@
+'use strict';
+// coordination-close-heir.test.js — closing a session whose fixed work slot passed through other sessions after it:
+// what is in the slot now belongs to them, not to the one that closes. A file of its own because coordination.test.js
+// is at the size the shell gate can read whole. Nothing here reads the real HOME: every case builds its own.
+// stable-data: the close reads who reached the slot first from git's reflog, which git stamps with the real clock in
+// seconds; the sessions' startedAt is the real clock too, so they compare. Commit dates are never compared.
+
+const test = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..');
+const C = require(path.join(ROOT, 'scripts', 'tools', 'coordination.js'));
+const { stateDir } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'state-dir.js'));
+
+const NOW = Date.parse('2026-10-25T14:00:00.000Z');
+const COORD_SID = 'coord-close';
+// espera sin ceder el turno: el registro de git va por segundos, y el caso necesita momentos distintos
+const esperar = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+const git = (dir, ...a) => spawnSync('git', ['-c', 'maintenance.auto=false', '-C', dir, ...a], { encoding: 'utf8' }).stdout.trim();
+
+// A toy machine with its coordinator and a repo with its origin (a local bare one) and main pushed.
+function closeLab() {
+  const root = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), 'coord-heir-')));
+  const home = path.join(root, 'home');
+  fs.mkdirSync(path.join(home, '.claude', 'sessions'), { recursive: true });
+  const state = stateDir(home);
+  fs.mkdirSync(path.join(state, 'active'), { recursive: true });
+  const arnes = path.join(root, 'arnes');
+  fs.mkdirSync(arnes);
+  fs.writeFileSync(path.join(arnes, 'perfil-equipo.json'), JSON.stringify({ approvals: { relay_session: 'coordinadora' } }));
+  const repos = path.join(root, 'repos');
+  fs.mkdirSync(repos);
+  fs.appendFileSync(path.join(state, 'gates.log'), `${JSON.stringify({ ts: new Date(NOW).toISOString(), name: 'relay-designation', status: 'ok', sesion: COORD_SID, rol: 'coordinadora', quien: 'el dueño', cita: 'Esta sesión es la coordinadora' })}\n`);
+  const origin = path.join(root, 'origin.git');
+  const repo = path.join(root, 'repo');
+  spawnSync('git', ['-c', 'maintenance.auto=false', 'init', '-q', '--bare', '-b', 'main', origin]);
+  spawnSync('git', ['-c', 'maintenance.auto=false', 'init', '-q', '-b', 'main', repo]);
+  git(repo, 'config', 'user.email', 'a@b');
+  git(repo, 'config', 'user.name', 'a');
+  git(repo, 'remote', 'add', 'origin', origin);
+  fs.writeFileSync(path.join(repo, 'a.txt'), 'x\n');
+  git(repo, 'add', '.');
+  git(repo, 'commit', '-qm', 'base');
+  git(repo, 'push', '-q', 'origin', 'main');
+  return { root, home, repo, closeOpts: { home, arnes, now: NOW, env: { CLAUDE_CODE_SESSION_ID: COORD_SID, TYCON_REPOS_ROOT: repos } } };
+}
+function commitIn(dir, file = 'b.txt') {
+  fs.writeFileSync(path.join(dir, file), 'y\n');
+  git(dir, 'add', '.');
+  git(dir, 'commit', '-qm', 'trabajo');
+}
+// A background session file as Claude Code writes it, alive by default (this process's pid).
+const bg = (t, name, cwd, extra = {}) => fs.writeFileSync(path.join(t.home, '.claude', 'sessions', `sid-${name}.json`), JSON.stringify({
+  pid: process.pid, sessionId: `sid-${name}`, name, nameSource: 'user', status: 'idle', statusUpdatedAt: NOW - 20 * 60000, cwd, kind: 'bg', jobId: `job-${name}`, startedAt: 1000, ...extra,
+}));
+// A toy launcher that keeps every call.
+function closer(t) {
+  const script = path.join(t.root, 'closer.js');
+  fs.writeFileSync(script, `require('fs').appendFileSync(${JSON.stringify(path.join(t.root, 'closed.log'))}, process.argv.slice(2).join(' ') + '\\n');\n`);
+  return { bin: process.execPath, prefix: [script] };
+}
+const closed = (t) => { try { return fs.readFileSync(path.join(t.root, 'closed.log'), 'utf8').trim().split('\n'); } catch { return []; } };
+const closeIt = (t, name) => C.close({ ...t.closeOpts, name, launcher: closer(t) });
+
+// 🔴 Falla con: la primera que tomó el puesto después ya terminó (no está viva) y la que lo ocupa ahora llegó tercera:
+// el cierre le cobraba a la que cierra la rama de la segunda, y los archivos y el puesto de la tercera (T-541).
+test('T541 Close_SlotPassedThroughTwo @T-541: el puesto que tomó otra que ya terminó y después una tercera no le carga nada de ellas', () => {
+  const t = closeLab();
+  const slot = path.join(t.root, 'repo--slot-1');
+  git(t.repo, 'worktree', 'add', '-q', '--detach', slot, 'origin/main');
+  // la primera trabajó con su rama, que entró a main, y soltó el puesto
+  git(slot, 'checkout', '-q', '-b', 'wt/primera');
+  commitIn(slot);
+  git(slot, 'push', '-q', 'origin', 'wt/primera');
+  git(t.repo, 'fetch', '-q', 'origin', 'wt/primera');
+  git(t.repo, 'merge', '-q', '--ff-only', 'FETCH_HEAD');
+  git(t.repo, 'push', '-q', 'origin', 'main');
+  git(slot, 'fetch', '-q', 'origin');
+  git(slot, 'checkout', '-q', '--detach', 'origin/main');
+  bg(t, 'primera', slot);
+  // la segunda lo tomó, dejó su rama sin entrar, lo soltó y terminó: ya no corre
+  esperar(1100);
+  bg(t, 'segunda', slot, { startedAt: Date.now(), pid: 2147483646 });
+  esperar(1100);
+  git(slot, 'checkout', '-q', '-b', 'wt/segunda');
+  commitIn(slot, 'c.txt');
+  git(slot, 'checkout', '-q', '--detach', 'origin/main');
+  // la tercera, viva, lo ocupa ahora con su rama y un cambio sin commitear
+  esperar(1100);
+  bg(t, 'tercera', slot, { startedAt: Date.now() });
+  esperar(1100);
+  git(slot, 'checkout', '-q', '-b', 'wt/tercera');
+  fs.writeFileSync(path.join(slot, 'a-medio-hacer.txt'), 'x\n');
+  const r = closeIt(t, 'primera');
+  assert.doesNotMatch(r.message, /sin commitear|wt\/segunda|wt\/tercera|sigue tomado/, `lo de las otras no es suyo: ${r.message}`);
+  assert.strictEqual(r.closed, true, r.message);
+  assert.deepStrictEqual(closed(t), ['stop job-primera', 'rm job-primera']);
+  assert.ok(fs.existsSync(path.join(slot, 'a-medio-hacer.txt')), 'el trabajo de la tercera no se toca');
+});
+
+// Lo que sigue siendo suyo se sigue mirando: su rama sin entrar, dejada antes de que llegara la segunda.
+test('T541b Close_SlotPassedThroughTwo_OwnBranchStillCounts @T-541: su propia rama sin entrar sigue frenando el cierre', () => {
+  const t = closeLab();
+  const slot = path.join(t.root, 'repo--slot-1');
+  git(t.repo, 'worktree', 'add', '-q', '--detach', slot, 'origin/main');
+  git(slot, 'checkout', '-q', '-b', 'wt/primera');
+  commitIn(slot);
+  git(slot, 'push', '-q', 'origin', 'wt/primera');
+  git(slot, 'checkout', '-q', '--detach', 'origin/main');
+  bg(t, 'primera', slot);
+  esperar(1100);
+  bg(t, 'segunda', slot, { startedAt: Date.now(), pid: 2147483646 });
+  esperar(1100);
+  git(slot, 'checkout', '-q', '-b', 'wt/segunda');
+  const r = closeIt(t, 'primera');
+  assert.match(r.message, /la rama local wt\/primera .*no entró a main/, r.message);
+  assert.doesNotMatch(r.message, /wt\/segunda/, r.message);
+  assert.deepStrictEqual(closed(t), []);
+});
