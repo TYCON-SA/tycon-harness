@@ -2607,6 +2607,8 @@ test('T93 ApiDeContenidos_EscribirEsUnEmpuje_LeerPasa', (t) => {
     `gh api -X PUT repos/acme/widgets/contents/guides/a.md -f message="docs: un cambio" -f content=${content} -f branch=dev`,
     `gh api --method PUT repos/acme/widgets/contents/guides/a.md -f message=m -f content=${content}`,
     'gh api -X DELETE repos/acme/widgets/contents/guides/a.md -f message=m -f sha=abc123',
+    // el repo lo decide la carpeta (un clon del arnés): el caso del banco
+    `gh api -X PUT repos/{owner}/{repo}/contents/docs/a.md -f message="docs: a" -f content=${content}`,
     `gh api repos/acme/widgets/contents/guides/a.md -f message=m -f content=${content}`,
     'gh api -XPUT /repos/acme/widgets/contents/guides/a.md --input cuerpo.json',
     `gh api -X POST repos/acme/widgets/git/blobs -f content=${content} -f encoding=base64`,
@@ -2623,6 +2625,7 @@ test('T93 ApiDeContenidos_EscribirEsUnEmpuje_LeerPasa', (t) => {
   }
   // los gemelos: leer por la API pasa, y escribir lo que no es un archivo de una rama sigue con su propia revisión
   for (const cmd of ['gh api repos/acme/widgets/contents/guides/a.md', 'gh api -X GET repos/acme/widgets/contents/guides/a.md -f ref=dev',
+    'gh api -X GET repos/{owner}/{repo}/contents/docs/a.md -f ref=main',
     'gh api --method GET repos/acme/widgets/git/commits/abc', 'gh api repos/acme/widgets/git/trees/abc?recursive=1',
     "gh api graphql -f query='query { repository(owner: \"acme\", name: \"widgets\") { object(expression: \"dev:a.md\") { id } } }'",
     'gh api -X POST repos/acme/widgets/issues/3/comments -f body="un comentario limpio"']) {
