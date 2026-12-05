@@ -505,8 +505,10 @@ function verdesSinEntrar(repos, leidas, previo, ahora, minutos = verdeMin(), { l
           linea: `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) con los controles requeridos en verde hace ${haceDe(ms)}, pero no está listo: ${sinAnalisis}. No lo encoles hasta que su análisis de seguridad esté en verde y sin alertas · ${limpio(p.sourceBranch, 120)}` });
         continue;
       }
+      const deLaFoto = Number.isFinite(vieja) && vieja >= FOTO_MS;
       trabados.push({ ms, creado: Number.isFinite(creado) ? creado : Infinity, number: p.number,
-        linea: Number.isFinite(vieja) && vieja >= FOTO_MS
+        ...(!deLaFoto && ID_PEDIDO.test(String(p.nodeId || '')) ? { nodeId: String(p.nodeId) } : {}),
+        linea: deLaFoto
           ? `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) listo hace ${haceDe(ms)} según la lectura de hace ${haceDe(vieja)}: no sé si ya entró a la cola; la lectura nueva corre de fondo. Si sigue afuera, se encola con ${comandoParaEncolar(repo, p.number, p.nodeId)} · ${limpio(p.sourceBranch, 120)}`
           : `⚠️ pedido ${p.number} (${limpio(repo.repo, 60)}) listo y sin auto-merge hace ${haceDe(ms)}, fuera de la cola: nadie lo va a mergear — encolalo con ${comandoParaEncolar(repo, p.number, p.nodeId)} · ${limpio(p.sourceBranch, 120)}` });
     }
@@ -737,7 +739,28 @@ function avisoSinLeer(dir, sinLeer, tree, now) {
  * dejó la última lectura. No sale a la red: con la foto vencida o sin foto, lanza la lectura de fondo y usa la que hay
  * (o ninguna), y sin una lectura de la última hora lo dice en `problem`. Su reloj vive aparte (`green-prs.json`), para no mover el del arranque. `{ lines, problem }`.
  */
-function coordinatorLines({ home = os.homedir(), tree = path.resolve(process.env.TYCON_TREE || ROOT), now = Date.now() } = {}) {
+/**
+ * Si cada pedido está ahora en la cola de merge de GitHub: un mapa identificador → true/false, de una sola consulta; null
+ * si no contestó. Lo que no vino no entra al mapa: queda como no sabido.
+ */
+function colaEnVivo(ids, { env = process.env, plataforma = process.platform, run = (f, a, o) => spawnSync(f, a, { ...o, env, windowsHide: true }) } = {}) {
+  const lista = (ids || []).filter((id) => ID_PEDIDO.test(String(id)));
+  if (!lista.length) return new Map();
+  let dir;
+  try {
+    dir = fs.mkdtempSync(path.join(os.tmpdir(), 'cola-'));
+    const cuerpo = path.join(dir, 'consulta.json');
+    fs.writeFileSync(cuerpo, JSON.stringify({ query: 'query($ids:[ID!]!){nodes(ids:$ids){... on PullRequest{id mergeQueueEntry{state}}}}', variables: { ids: lista } }));
+    const d = jsonDe(salidaDe(env.TYCON_GH_CMD || 'gh', ['api', 'graphql', '--method', 'POST', '--input', cuerpo], { plataforma, run }));
+    const nodes = d && d.data && Array.isArray(d.data.nodes) ? d.data.nodes : null;
+    if (!nodes) return null;
+    const out = new Map();
+    for (const n of nodes) if (n && typeof n.id === 'string' && 'mergeQueueEntry' in n) out.set(n.id, Boolean(n.mergeQueueEntry));
+    return out;
+  } catch { return null; } finally { if (dir) try { fs.rmSync(dir, { recursive: true, force: true }); } catch { /* temporal */ } }
+}
+
+function coordinatorLines({ home = os.homedir(), tree = path.resolve(process.env.TYCON_TREE || ROOT), now = Date.now(), enLaCola = colaEnVivo } = {}) {
   if (readVar('TYCON_STUCK_PR_NOTICE') === '0') return { lines: [], problem: null };
   const declarados = reposDelArnes(tree);
   if (declarados.problema) return { lines: [], problem: declarados.problema };
@@ -761,7 +784,13 @@ function coordinatorLines({ home = os.homedir(), tree = path.resolve(process.env
   const previo = leerJson(relojArchivo) || {};
   // con la foto de más de FOTO_MS, ninguno se da por fuera de la cola (la lectura nueva ya se lanzó)
   const lecturaDeHace = edad >= FOTO_MS ? Object.fromEntries(declarados.repos.map((r) => [claveDe(r), edad])) : {};
-  const { trabados, estado } = verdesSinEntrar(declarados.repos, foto.lecturas, previo, now, verdeMin(), { lecturaDeHace });
+  const { trabados: segunLaFoto, estado } = verdesSinEntrar(declarados.repos, foto.lecturas, previo, now, verdeMin(), { lecturaDeHace });
+  // la foto vale FOTO_MS: uno que entró a la cola después de ella saldría como afuera en cada turno. Antes de decirlo se
+  // pregunta por la cola de esos (una consulta); si no contesta, se avisa como antes
+  const aConfirmar = segunLaFoto.filter((t) => t.nodeId).map((t) => t.nodeId);
+  let cola = null;
+  if (aConfirmar.length) { try { cola = enLaCola(aConfirmar); } catch { cola = null; } }
+  const trabados = cola ? segunLaFoto.filter((t) => !(t.nodeId && cola.get(t.nodeId) === true)) : segunLaFoto;
   let problem = sinLeer.length ? avisoSinLeer(dir, sinLeer, tree, now) : null;
   try { escribirJson(relojArchivo, estado); } catch (e) { problem = `no pude guardar desde cuándo está verde cada pedido (${e.code || e.message})`; }
   trabados.sort((a, b) => b.ms - a.ms || a.creado - b.creado || a.number - b.number);
@@ -880,7 +909,7 @@ async function main() {
 
 // Si algo falla después de saber que el repo aplica, se dice; antes, se calla. El arranque nunca se rompe.
 let aplica = false;
-module.exports = { reposDelArnes, refrescar, lecturaIncompleta, lecturas, conLaFotoAnterior, verdesSinEntrar, analisisNoVerde, reglaSinAnalisis, coordinatorLines, comandoParaEncolar, leerPropios, llamadaDe, salidaDe, paraReencolar, reencolar, reencolarLosListos };
+module.exports = { colaEnVivo, reposDelArnes, refrescar, lecturaIncompleta, lecturas, conLaFotoAnterior, verdesSinEntrar, analisisNoVerde, reglaSinAnalisis, coordinatorLines, comandoParaEncolar, leerPropios, llamadaDe, salidaDe, paraReencolar, reencolar, reencolarLosListos };
 if (require.main !== module) { /* lo usa la coordinadora: no corre el arranque */ } else if (process.argv[2] === '--refresh') {
   refrescar(path.resolve(process.argv[3] || ROOT)).catch(() => { /* la próxima lo intenta otra vez */ }).finally(() => process.exit(0));
 } else main().catch((e) => {
