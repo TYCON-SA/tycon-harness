@@ -14,11 +14,11 @@ request); the hook records it in `gates.log`. Opening or merging a pull request,
 `master`, `dev`, `release/*`), asks in the permission window, with the run's evidence, and stops if the pull request is
 not prepared or if the code changed since then.
 
-**Outside of that, UNDER NO CIRCUMSTANCES run `git commit` or `git push` without the user's explicit consent.**
+**Outside a run, UNDER NO CIRCUMSTANCES run `git commit` or `git push` without the user's explicit consent.**
 
-- NEVER run `git commit` automatically when the implementation is done.
-- NEVER run `git push` unless the user asks for it in those words.
-- "Implement story X" / "fix bug Y" / "add feature Z" does **NOT** mean commit. It means leaving the modified files and waiting for review.
+- In a run, the agent commits and pushes its working branch on its own. Outside a run, NEVER run `git commit` automatically when the implementation is done.
+- In a run, a push to a shared branch still goes through the permission window. Outside a run, NEVER run `git push` unless the user asks for it in those words.
+- Outside a run, "fix bug Y" / "add feature Z" does **NOT** mean commit: it means leaving the modified files and waiting for review. "Implement story X" starts a run, and there the rule above applies.
 - The user asks explicitly with phrases like: "commit it", "make a commit", "take it to main", "push it", "merge to main". Without those words (or clear equivalents), the git history is not touched.
 - If you are not sure whether a commit is expected, **ask first**. An unrequested commit costs more to revert than a "do you want me to commit?" costs to answer.
 
