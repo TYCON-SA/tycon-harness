@@ -223,7 +223,10 @@ function cmdPlanReview(argv) {
     noVale, modelo: val('--model') || 'opus', proveedor: val('--provider') || 'anthropic' });
   if (c.codigo) { console.error(`🔒 marker.js plan-review: ${c.motivo}`); process.exit(c.codigo); }
   const lineas = [`revisión automática del plan de ${c.storyId} (sesión ${destino}${c.informativa ? ', informativa' : ''}): ${c.veredicto}${c.motivo ? ` — ${c.motivo}` : ''}`];
-  const renglon = (h) => `- [${h.lente || '?'}${h.severidad ? `, ${h.severidad}` : ''}] ${h.resumen}${h.archivo && h.archivo !== 'plan' ? ` (${h.archivo}${h.linea ? `:${h.linea}` : ''})` : ''}`;
+  const renglon = (h) => `- ${h.numero ? `${h.numero} ` : ''}[${h.lente || '?'}${h.severidad ? `, ${h.severidad}` : ''}] ${h.resumen}${h.archivo && h.archivo !== 'plan' ? ` (${h.archivo}${h.linea ? `:${h.linea}` : ''})` : ''}`;
+  // qué quedó resuelto, qué sigue y qué es nuevo desde la vuelta anterior; a la 3.ª con nuevos, la propuesta de partir
+  const conv = pr.textoDeConvergencia(c.convergencia);
+  if (conv) lineas.push(`${conv}.`);
   for (const h of c.hallazgos) lineas.push(renglon(h));
   if (c.notas && c.notas.length) {
     lineas.push(`Notas para implementar (no rechazan con el corte «${c.corte}»):`);
