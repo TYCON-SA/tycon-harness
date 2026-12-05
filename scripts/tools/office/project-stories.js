@@ -611,7 +611,7 @@ const stampMs = (s) => Date.parse(`${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6
  */
 function runsOfTheMailbox({ stateDir, now = Date.now(), problems = null }) {
   const dir = path.join(stateDir, 'corridas-buzon');
-  const say = (what) => { if (problems) problems.push(`las corridas de las otras máquinas (${what}): ${MAILBOX_HINT}`); };
+  const say = (what) => { if (problems) problems.push(`las ejecuciones de las otras máquinas (${what}): ${MAILBOX_HINT}`); };
   let last;
   try { last = JSON.parse(fs.readFileSync(path.join(dir, '.ultima-bajada.json'), 'utf8')); } catch (e) { last = e.code === 'ENOENT' ? undefined : null; }
   const at = last ? Date.parse(last.at) : NaN;

@@ -50,7 +50,7 @@ test('T1 Bajada_EnCurso_LaMasNueva_YLaMarca @T-501', async (t) => {
     'en-curso/v20261205T110000000Z/8.342-20261205100000.json': nueva,
     '8.339-2026-12-04T1000.json': Buffer.from(JSON.stringify({ archivedAt: '2026-12-04T10:00:00.000Z', marker: { storyId: '8.339' } })),
   });
-  const { codigo, res } = await B.bajar({ almacen: a, dir, budgetMs: 20000, log: () => {} });
+  const { codigo, res } = await B.bajar({ almacen: a, dir, budgetMs: 20000, log: () => {}, dejarMarca: true });
   assert.strictEqual(codigo, 0, JSON.stringify(res));
   assert.deepStrictEqual(fs.readFileSync(path.join(dir, MAQ, 'en-curso', '8.342-20261205100000.json')), nueva, 'la versión más nueva');
   assert.ok(!res.ignorados_nombres.some((n) => /en-curso/.test(n)), JSON.stringify(res.ignorados_nombres));
@@ -60,18 +60,24 @@ test('T1 Bajada_EnCurso_LaMasNueva_YLaMarca @T-501', async (t) => {
   assert.strictEqual(m.estado, res.estado);
   assert.ok(Number.isFinite(Date.parse(m.at)), JSON.stringify(m));
   // la poda del espejo no se lleva la carpeta de las corridas en curso
-  await B.bajar({ almacen: a, dir, budgetMs: 20000, log: () => {} });
+  await B.bajar({ almacen: a, dir, budgetMs: 20000, log: () => {}, dejarMarca: true });
   assert.ok(fs.existsSync(path.join(dir, MAQ, 'en-curso', '8.342-20261205100000.json')));
 });
 
-// 🔴 Falla con: una bajada que no anduvo y no lo deja dicho (el aviso confiaría en un espejo viejo).
+// 🔴 Falla con: una bajada que no anduvo y no lo deja dicho (el aviso confiaría en un espejo viejo), o que crea la
+// carpeta del espejo en una máquina que nunca bajó (en la máquina de otro, la bajada no hace nada).
 test('T2 Bajada_QueNoAnduvo_DejaLaMarca @T-501', async (t) => {
   const dir = path.join(carpeta(t), 'buzon');
+  const sinPermiso = () => ({ permiso: true, motivo: 'sin el rol de lectura' });
+  await B.bajar({ almacen: almacen({}, { listar: sinPermiso }), dir, budgetMs: 20000, log: () => {}, dejarMarca: true });
+  assert.ok(!fs.existsSync(dir), 'sin espejo de antes, no crea la carpeta ni deja marca');
+  // una máquina que ya bajó alguna vez: su espejo existe
+  fs.mkdirSync(dir, { recursive: true });
   for (const [nombre, listar, estado] of [
     ['sin permiso', () => ({ permiso: true, motivo: 'sin el rol de lectura' }), 'sin_permiso'],
     ['servicio', () => ({ estado: 'servicio_fallo', motivo: 'el buzón contestó 500' }), 'servicio_fallo'],
   ]) {
-    const { res } = await B.bajar({ almacen: almacen({}, { listar }), dir, budgetMs: 20000, log: () => {} });
+    const { res } = await B.bajar({ almacen: almacen({}, { listar }), dir, budgetMs: 20000, log: () => {}, dejarMarca: true });
     const m = marca(dir);
     assert.strictEqual(m.estado, estado, `${nombre}: ${JSON.stringify(m)} ${JSON.stringify(res)}`);
     assert.strictEqual(m.completo, false, nombre);

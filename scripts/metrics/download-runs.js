@@ -880,10 +880,11 @@ async function bajar(opts = {}) {
     res.codigo = codigo;
     res.completo = codigo === 0 && (estado === 'bajado' || estado === 'al_dia') && res.sin_tiempo === 0;
     // cómo le fue a esta pasada, en el espejo: el aviso de «hay lugar» lo lee para saber si las corridas de las otras
-    // máquinas están al día (T-501). Una que no se puede escribir se dice y no cambia el resultado
-    if (marcaEn) {
+    // máquinas están al día (T-501). Sólo en un espejo que ya existe: en la máquina de otro, o sin permiso, la bajada no
+    // crea la carpeta (y el aviso dice que el buzón nunca se bajó). Una que no se puede escribir se dice y no cambia el
+    // resultado
+    if (marcaEn && fs.existsSync(marcaEn)) {
       try {
-        fs.mkdirSync(marcaEn, { recursive: true });
         escribirAtomico(path.join(marcaEn, '.ultima-bajada.json'), `${JSON.stringify({ at: new Date().toISOString(), codigo, estado, completo: res.completo })}\n`);
       } catch (e) { log(`no pude dejar cómo terminó la bajada (${e.code || e.message})`); }
     }
@@ -920,7 +921,8 @@ async function bajar(opts = {}) {
   const dirBuzon = path.resolve(delSitio ? opts.dir : (opts.dirBuzon || readEnv('TYCON_MAILBOX_DIR', { where }) || path.join(CASA_PIPELINE, 'corridas-buzon')));
   const casa = path.dirname(dirBuzon);
   const rutaIndice = path.resolve(delSitio ? path.join(casa, 'mailbox-downloads.json') : (readEnv('TYCON_DOWNLOADS_LOG', { where }) || path.join(casa, 'mailbox-downloads.json')));
-  marcaEn = dirBuzon;
+  // la bajada del sitio no deja marca: su espejo no lo lee el aviso de la coordinadora (`dejarMarca` lo cambia)
+  if (opts.dejarMarca === undefined ? !delSitio : opts.dejarMarca === true) marcaEn = dirBuzon;
 
   let cfg;
   let tkDelSitio = null;
