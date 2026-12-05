@@ -311,3 +311,23 @@ test('CapHoles_CheckCountAlTope_DiceLasSalidasReales (2.2): sin la ronda en el r
   assert.match(r2.stderr, /Corré `pipeline\.js advisors /);
   assert.doesNotMatch(r2.stderr, /tope de 3 vueltas/);
 });
+
+// 🔴 Falla con: el freno contando como «ya lanzado en la vuelta» el renglón que el anotador escribió para este mismo
+// lanzamiento. Claude Code corre los dos ganchos del lanzamiento a la vez: si el anotador escribe antes de que el freno
+// lea, el freno niega al revisor de la vuelta abierta y check-count lo cuenta como corrido sin que haya arrancado
+test('CapHoles_ParallelHooks_SameLaunchNotARelaunch (T-457)', () => {
+  const lab = laboratorio();
+  lab.registro([{ ts: HACE(30), event: 'step5-start', expected: ['tycon-plugin-security-basics', 'tycon-plugin-tests-coverage'], iter: 4 }]);
+  const lanzar = (archivo, id) => spawnSync(process.execPath, [archivo], {
+    encoding: 'utf8', cwd: lab.repo, env: lab.env,
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Agent', session_id: SID, tool_use_id: id, cwd: lab.repo, tool_input: { subagent_type: 'tycon-plugin-tests-coverage', prompt: 'revisá' } }),
+  });
+  // el anotador ganó la carrera: su renglón ya está cuando el freno lee
+  assert.equal(lanzar(HOOK, 'toolu_A').status, 0);
+  const freno = lanzar(FRENO, 'toolu_A');
+  assert.equal(freno.status, 0, `el freno negó el mismo lanzamiento que el anotador acababa de anotar: ${freno.stderr}`);
+  // otro lanzamiento del mismo revisor en la vuelta al tope sí es una vuelta más
+  const otro = lanzar(FRENO, 'toolu_B');
+  assert.equal(otro.status, 2, 'relanzarlo con otra llamada sigue negado');
+  assert.match(otro.stderr, /no es de la vuelta abierta/);
+});
