@@ -927,6 +927,13 @@ function criteriosSinMemo(palabras, cwd, { casa, destino, sesion }) {
   const abs = path.isAbsolute(story) ? story : path.resolve((m && m.repoPath) || cwd || process.cwd(), story);
   if (!fs.existsSync(abs)) return { error: `no encuentro la historia ${una(abs, 200)}: sin sus criterios a la vista no se firma` };
   if (m && !wd.esLaDelMarcador(abs, m)) return { error: `${path.basename(abs)} no es la historia de la ejecución de la sesión ${destino}` };
+  // la corrida con la que firma el guion: la de la sesión destino o, sin destino, la de la sesión que firma (de esa misma
+  // historia). Con ella, el cuadro mide la misma tanda que el guion
+  let corrida = m;
+  if (!corrida && !tanda && sesion && SESION.test(sesion)) {
+    try { corrida = marcadorEn(path.join(stateDir(casa), 'active', `${sesion}.json`)); } catch (_) { corrida = null; }
+    if (corrida && !(corrida.storyId && wd.esLaDelMarcador(abs, corrida))) corrida = null;
+  }
   const i = palabras.indexOf('--acs');
   // en orden: la fuente de la huella y la pregunta no cambian con el orden en que se escribieron
   const pedidos = i >= 0 ? [...new Set(String(palabras[i + 1] || '').split(',').map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b) : null;
@@ -937,8 +944,9 @@ function criteriosSinMemo(palabras, cwd, { casa, destino, sesion }) {
     // sólo los humos de esos criterios, para decidir dentro del reloj del freno: el criterio sale igual que en el guion.
     // Los humos, del gates.log de la casa del cuadro: la del guion que firma, aunque el proceso tenga otra
     const gatesLogPath = casa === undefined ? null : path.join(stateDir(casa), 'gates.log');
-    const medida = tanda ? wd.matrixForSignature(abs, null, { batch: tanda, acs: pedidos, gatesLogPath }) : null;
-    if (medida && !medida.structuralError && !medida.batch) {
+    const medida = tanda ? wd.matrixForSignature(abs, null, { batch: tanda, acs: pedidos, gatesLogPath })
+      : corrida ? wd.matrixForSignature(abs, corrida, { acs: pedidos, gatesLogPath }) : null;
+    if (tanda && medida && !medida.structuralError && !medida.batch) {
       const porQue = (medida.warnings || []).find((w) => /mido todas las tandas/.test(w));
       return { error: `no pude medir sólo la tanda ${tanda}${porQue ? ` (${una(porQue, 200)})` : ''}` };
     }
@@ -948,6 +956,20 @@ function criteriosSinMemo(palabras, cwd, { casa, destino, sesion }) {
     if (!c.error && !pedidos) c = wd.criteriosDe(abs, c.matrix.notVerifiable || [], c.matrix);
   } catch (e) { return { error: `no pude armar los criterios (${una((e && e.message) || String(e), 200)})` }; }
   if (c.error) return { error: `no pude armar los criterios: la matriz no computa (${una(c.error, 200)})` };
+  // Sin la corrida ni --batch, en una historia partida en tandas, la matriz mide todas: los criterios SIN CORRER de las
+  // otras tandas hacen que el guion niegue la firma (marker-signatures.js pedidoDeFirma) después del click. El cuadro lo
+  // dice antes y no se arma. La mide entera, como el guion (con --acs, el cuadro midió sólo esos)
+  let tieneTandas = false;
+  try { tieneTandas = /^pipelines:/m.test((/^---\r?\n([\s\S]*?)\r?\n---/.exec(fs.readFileSync(abs, 'utf8')) || [])[1] || ''); } catch (_) { tieneTandas = false; }
+  if (!tanda && !corrida && tieneTandas) {
+    let completa = c.matrix;
+    if (pedidos) { try { completa = wd.matrixForSignature(abs, null, { gatesLogPath: casa === undefined ? null : path.join(stateDir(casa), 'gates.log') }); } catch (_) { completa = null; } }
+    const sinCorrer = completa && !completa.structuralError ? (completa.notRun || []) : [];
+    if (sinCorrer.length) {
+      return { error: `el comando se va a negar: hay criterios SIN CORRER que no se pueden eximir: AC ${sinCorrer.map((n) => `#${n}`).join(', ')}. `
+        + 'Sin la corrida se miden todas las tandas: si son de otra tanda, pedila con --for-session <la sesión de la corrida> o con --batch <la tanda>.' };
+    }
+  }
   const faltan = (pedidos || []).filter((n) => !c.lista.some((x) => x.ac === n));
   // el motivo de cada uno, el mismo que da el guion de la firma: uno sin correr no se exime, lo corre el agente
   const porQueNo = (n) => {
@@ -2888,7 +2910,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
+module.exports = { criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 
