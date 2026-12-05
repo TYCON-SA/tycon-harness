@@ -8,7 +8,8 @@
  * resumido), la respuesta sale de memoria o en la jerga del freno.
  *
  * ── QUÉ HACE ─────────────────────────────────────────────────────────────────────────────────────────────────────
- * En cada prompt, si la persona pregunta por qué la frenó (en castellano o en inglés), busca en el hilo de la sesión el
+ * En cada prompt, si la persona pregunta por qué la frenó (en castellano o en inglés; no un mensaje de otra sesión ni
+ * lo que cita entre comillas), busca en el hilo de la sesión el
  * ÚLTIMO freno previo a una herramienta y se lo pasa al asistente con el comando que paró, pidiéndole que lo explique
  * en llano: qué hacía el comando, por qué lo paró y cómo se sigue. Sin ningún freno en el hilo, le dice que no hubo y
  * que no lo invente.
@@ -35,9 +36,16 @@ const MESSAGE_MAX = 1500;
 const CLAUDE_BRAKE = /^PreToolUse:\S+ hook error: /;
 const CODEX_BRAKE = /(?:^|\n)Command blocked by PreToolUse hook: ([\s\S]*)$/;
 
-/** ¿La persona pregunta por qué la frenó? Sin tildes ni mayúsculas, en castellano o en inglés. */
+// lo que llega como prompt sin que lo escriba la persona: el mensaje de otra sesión, el aviso de una tarea de fondo, el
+// de un compañero de equipo (T-535)
+const NOT_THE_PERSON = /^\s*<(?:cross-session-message|task-notification|teammate-message)\b/;
+// lo citado entre comillas es de otro: un encargo que nombra el aviso «por qué me frenó» no pregunta nada
+const QUOTED = /«[^»]*»|“[^”]*”|"[^"\n]*"/g;
+
+/** ¿La persona pregunta por qué la frenó? Sin tildes ni mayúsculas, en castellano o en inglés. Sólo ella, no lo que cita. */
 function asksWhy(prompt) {
-  const t = String(prompt || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  if (NOT_THE_PERSON.test(String(prompt || ''))) return false;
+  const t = String(prompt || '').replace(QUOTED, ' ').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   if (/\bpor ?que\b.{0,60}?(fren|bloque|\bparaste\b|\bparo\b|\bpararon\b|\bcortaste\b)/.test(t)) return true;
   return /\bwhy\b.{0,60}?\b(block|stopp?ed|stop me|halt)/.test(t);
 }

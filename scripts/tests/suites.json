@@ -3177,6 +3177,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/coordination-close-heir.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/coordination-fill-gate.test.js",
       "requiere": []
     },

@@ -624,7 +624,7 @@ test('T289 InProgress_StateAtAGlance: cada tarjeta de «En curso» dice cómo va
   const fn = html.slice(html.indexOf('function estadoDeHora('), html.indexOf('function renderBoard('));
   const stateOf = new Function(`${fn}; return estadoDeHora;`)();
   const said = Object.fromEntries(col(data, 'curso').tarjetas.map((c) => [c.quien, (stateOf(c) || [null])[0]]));
-  assert.deepStrictEqual(said, { Enhora: 'En hora', Margen: 'En hora', Antes: 'En hora', Tarde: 'Pasada de la hora', Pasada: 'Pasada de la hora', Espera: 'Esperando', Sinhora: null });
+  assert.deepStrictEqual(said, { Enhora: 'En hora', Margen: 'En hora', Antes: 'En hora', Tarde: 'Atrasada', Pasada: 'Pasada de la hora', Espera: 'Esperando', Sinhora: null });
   assert.match(html, /c\.id==="curso"&&estadoDeHora\(i\)/, 'sólo en «En curso»');
 });
 
@@ -1595,4 +1595,16 @@ test('T538b Pared_LoQueTeNecesita_ElMismoNumero — arriba de la pared va lo que
   assert.ok(pared.includes(`Te necesita: ${necesita.length}`), `el número de «Lo que te necesita»: ${pared.join(' | ')}`);
   assert.ok(pared.some((t) => t === (firmas === 1 ? 'de esas, 1 es firma' : `de esas, ${firmas} son firmas`)), pared.join(' | '));
   assert.ok(!pared.some((t) => /^Te toca: /.test(t)), 'el número viejo, que contaba otra cosa, no queda');
+});
+
+test('T534 InProgress_PastOnlyAgainstTheStep @T-534: «Pasada de la hora» es contra el pronóstico del paso de ahora, no contra la promesa de ayer', () => {
+  // Caso del 5/12: una ejecución figuraba «+24 h 38 tarde» y «Pasada de la hora» con su paso todavía en hora
+  const end = (min, promised) => ({ kind: 'loose', text: 'algo', endAt: NOW + min * 60000, hourAt: NOW - 60000, promiseAt: NOW - 60000, promisedAt: NOW + promised * 60000 });
+  const { data } = buildOffice({ wip: wip([{ session: 'Ayer', extra: end(30, -24 * 60) }, { session: 'Pasada', extra: end(-10, -24 * 60) }]), nowMs: NOW });
+  const html = page(data);
+  const fn = html.slice(html.indexOf('function estadoDeHora('), html.indexOf('function renderBoard('));
+  const stateOf = new Function(`${fn}; return estadoDeHora;`)();
+  const said = Object.fromEntries(col(data, 'curso').tarjetas.map((c) => [c.quien, (stateOf(c) || [null])[0]]));
+  assert.deepStrictEqual(said, { Ayer: 'Atrasada', Pasada: 'Pasada de la hora' });
+  assert.match(col(data, 'curso').tarjetas.find((c) => c.quien === 'Ayer').hora, /\+24 h 30 tarde$/, 'el atraso contra lo prometido se sigue diciendo');
 });
