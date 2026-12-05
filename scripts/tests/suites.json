@@ -6526,6 +6526,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-525: el informe de una ejecución larga o trabada. Sólo lee una corrida y un estado de mentira en un tmpdir.",
+      "raiz": "arnes",
+      "ruta": "tests/run-report.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/agents-per-run.test.js",
       "requiere": []
