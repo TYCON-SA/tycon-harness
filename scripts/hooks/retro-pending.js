@@ -386,7 +386,8 @@ function entradasCorregidas() {
   return lineas.filter((e) => e && e.repoPath && e.sha).map((e) => {
     const c = porEntrada.get(`${e.repoPath}@${e.sha}`);
     const p = !c && e.pr ? pedidos.get(`${e.repoPath}@${e.sha}`) : null;
-    if (p && p.estado === 'entro' && p.merge) return { ...e, sha: p.merge, estado: 'entro', pedidoDe: e.sha };
+    if (p && p.estado === 'entro' && p.merge) return { ...e, sha: p.merge, estado: 'entro', pedidoDe: e.sha,
+      ...(p.exento ? { exento: p.exento, motivo: p.motivo, archivos: p.archivos || [] } : {}) };
     if (p && p.estado === 'abandonado') return { ...e, estado: 'abandonado', motivoDeCierre: p.motivo };
     if (!c) return e;
     // la carpeta desde donde se corrigió hace de principal de una entrada que no tenía una
@@ -629,6 +630,29 @@ function identidadParaLaCapa(dir) {
   return { problema: `no sé en qué plataforma vive el origin de ${dir} (${id.host})` };
 }
 
+// ¿El merge de un pedido que entró trae sólo lo que no pide retrospectiva? Se juzga con la regla del push (`juzgarRango`)
+// sobre lo que el merge agrega a la línea de main (`<merge>^1..<merge>`): el pedido que sube la salida de un latido
+// (`.dashboard/metrics-*.json`) no pide otra retrospectiva (T-472, el bucle con las retros). Devuelve los campos de la
+// exención (`{ exento, motivo, archivos }`) o null; null también si la copia no tiene el merge o git no contesta: la duda
+// va hacia más control, y se vuelve a mirar en el próximo cierre, cuando la copia lo traiga.
+const juiciosDeMerge = new Map();
+function exencionDelMerge(e, merge) {
+  const dir = carpetaVigente(e);
+  const clave = `${dir}@${merge}`;
+  if (juiciosDeMerge.has(clave)) return juiciosDeMerge.get(clave);
+  let out = null;
+  if (esRaiz(dir) && /^[0-9a-f]{7,40}$/i.test(String(merge))) {
+    const ahora = gitOrNull(dir, ['rev-parse', '--verify', '-q', `${merge}^{commit}`]);
+    const antes = ahora && gitOrNull(dir, ['rev-parse', '--verify', '-q', `${merge}^1`]);
+    if (ahora && antes) {
+      const j = juzgarRango(dir, antes, ahora);
+      if (j.rango && (j.exento || j.retro)) out = { exento: j.exento || 'salida-de-retro', motivo: `el pedido ${e.pr}: ${j.motivo}`, archivos: j.archivos.slice(0, 40) };
+    }
+  }
+  juiciosDeMerge.set(clave, out);
+  return out;
+}
+
 /**
  * Pregunta por los pedidos que esperan (los que toca, ver la cabecera del bloque) y anota lo que se supo. Devuelve, por
  * entrada que sigue esperando, lo último que se sabe (`{ estado, motivo }`, del archivo de consultas). `filtro` deja
@@ -657,7 +681,7 @@ function resolverPedidos({ filtro = null, preguntar = true } = {}) {
     cambio = true;
     if (r.estado === 'entro' || r.estado === 'abandonado') {
       const renglon = { ts: new Date().toISOString(), tipo: 'pedido', entrada: { repo: e.repoPath, sha: e.sha }, pr: e.pr, estado: r.estado,
-        ...(r.merge ? { merge: r.merge } : {}), ...(r.estado === 'abandonado' ? { motivo: `el pedido ${e.pr} se abandonó: no hay fusión que reclamar` } : {}) };
+        ...(r.merge ? { merge: r.merge, ...(exencionDelMerge(e, r.merge) || {}) } : {}), ...(r.estado === 'abandonado' ? { motivo: `el pedido ${e.pr} se abandonó: no hay fusión que reclamar` } : {}) };
       try { fs.appendFileSync(LEDGER, JSON.stringify(renglon) + '\n', 'utf8'); } catch { /* fail-open: se vuelve a preguntar */ }
     } else saber.set(k, consultas[k]);
   }
@@ -792,6 +816,16 @@ function juzgarEntrada(e) {
   if (e.estado === 'abandonado') return null;
   if (e.estado === 'esperando') return { lista: 'esperando', entrada: e };
   if (coveredByMetrics(e)) return null;
+  // el pedido entró cuando la copia todavía no tenía su merge: si ahora lo tiene y no pide retrospectiva, se anota la
+  // exención (se cuenta como las otras) y no se reclama
+  if (e.estado === 'entro' && e.pr && !e.corregida) {
+    const ex = exencionDelMerge(e, e.sha);
+    if (ex) {
+      const renglon = { ts: new Date().toISOString(), tipo: 'pedido', entrada: { repo: e.repoPath, sha: e.pedidoDe }, pr: e.pr, estado: 'entro', merge: e.sha, ...ex };
+      try { fs.appendFileSync(LEDGER, JSON.stringify(renglon) + '\n', 'utf8'); } catch { /* fail-open: se vuelve a juzgar */ }
+      return null;
+    }
+  }
   // Una entrada vieja de un repo de laboratorio que sigue en pie no se reclama (cabecera). Si la carpeta ya no está,
   // no se puede juzgar: se reclama como siempre.
   if (fs.existsSync(e.repoPath) && juzgarLaboratorio(e.repoPath).laboratorio) return null;
@@ -1602,11 +1636,16 @@ function archivoExento(f) {
  *   exento      → 'solo-tests-docs' o null; `motivo` dice por qué en castellano.
  */
 function juzgarPush(root, target) {
-  const nada = (motivo) => ({ rango: false, retro: false, exento: null, archivos: [], commits: 0, motivo });
   const antes = git(root, ['rev-parse', '--verify', '-q', `origin/${target}@{1}`]);
   const ahora = git(root, ['rev-parse', '--verify', '-q', `origin/${target}`]);
-  if (!antes || !ahora) return nada(`sin reflog de origin/${target}: no sé qué trajo el push`);
-  if (antes === ahora) return nada(`el push no movió origin/${target}`);
+  if (!antes || !ahora) return sinRango(`sin reflog de origin/${target}: no sé qué trajo el push`);
+  if (antes === ahora) return sinRango(`el push no movió origin/${target}`);
+  return juzgarRango(root, antes, ahora);
+}
+function sinRango(motivo) { return { rango: false, retro: false, exento: null, archivos: [], commits: 0, motivo }; }
+/** Lo mismo que `juzgarPush`, sobre el rango `antes..ahora` ya resuelto (dos commits). */
+function juzgarRango(root, antes, ahora) {
+  const nada = sinRango;
   const asuntos = git(root, ['log', '--format=%s', `${antes}..${ahora}`]).split('\n').filter(Boolean);
   // Un rango VACÍO no es "todos son de retro" ni "no tocó nada": `[].every` daría true y eximiría un
   // push del que no se sabe nada. Cero commits, o un `git log` que falló, → se registra.
