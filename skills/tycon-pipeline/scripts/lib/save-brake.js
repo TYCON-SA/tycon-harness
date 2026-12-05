@@ -1586,7 +1586,7 @@ function frenoDelPrivado(cs) {
   if (!c) return null;
   const opcion = c.opcionBorrador ? `\`${c.opcionBorrador}\`` : 'la opción de borrador de su programa';
   return { texto: `🔒 GUARDAR: «${c.forma}» abre un pull request del repo privado del arnés: nace en borrador y sin auto-completar. `
-    + 'Entra sólo con el «sí» del dueño, y lo publica la coordinadora cuando su par público ya entró. '
+    + 'Entra sólo con el «sí» de una persona, y lo publica la coordinadora cuando su par público ya entró. '
     + `Abrilo con ${opcion} y sin auto-completar.` };
 }
 
