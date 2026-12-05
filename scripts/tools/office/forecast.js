@@ -47,7 +47,7 @@ function hasDate(text) {
 /** Cuántas filas esperan una fecha de afuera: estado `espera` con una fecha en `termina`. */
 const waitingForDate = (rows) => (Array.isArray(rows) ? rows : []).filter((r) => r && r.estado === 'espera' && hasDate(r.termina)).length;
 
-/** La pendiente de mínimos cuadrados, por día, y el valor de la recta en el último punto. */
+/** La pendiente de mínimos cuadrados, por día, y el último día con foto. */
 function fit(points) {
   const xs = points.map((p) => dayNumber(p.dia));
   const n = xs.length;
@@ -57,7 +57,7 @@ function fit(points) {
   let sxx = 0;
   points.forEach((p, i) => { sxy += (xs[i] - mx) * (p.tareas - my); sxx += (xs[i] - mx) ** 2; });
   const slope = sxx ? sxy / sxx : 0;
-  return { slope, last: my + slope * (xs[n - 1] - mx), lastDay: xs[n - 1] };
+  return { slope, lastDay: xs[n - 1] };
 }
 
 /**
@@ -109,13 +109,16 @@ function forecast({ fotos = {}, error = null, desde = null, rows = [], hoy = nul
   const out = { ...base, puntos, dias: puntos.length, saltadas, semana, aviso };
   if (puntos.length < MIN_DAYS) return { ...out, estado: 'sin-dato', linea: [`sin dato: ${puntos.length} de ${MIN_DAYS} días`, ...tail].join(' · ') };
 
-  const { slope, last, lastDay } = fit(puntos);
+  const { slope, lastDay } = fit(puntos);
   const perWeek = slope * 7;
   // una milésima de tolerancia: 1 por semana justo no es «estable» por un redondeo
   if (Math.abs(perWeek) < 1 - 1e-9) return { ...out, estado: 'estable', ritmoSemana: 0, linea: ['estable', ...tail].join(' · ') };
   const ritmoSemana = Math.max(1, Math.round(Math.abs(perWeek)));
   if (slope > 0) return { ...out, estado: 'crece', ritmoSemana, linea: [`crece ${ritmoSemana} por semana`, ...tail].join(' · ') };
-  const daysLeft = Math.max(0, Math.ceil(last / -slope - 1e-9));
+  // la fecha sale de lo que queda de verdad el último día, no del valor de la recta: con pocos pendientes la recta
+  // puede quedar en cero o debajo, y «se vacía hoy» con pendientes abiertos sería falso
+  const left = puntos[puntos.length - 1].tareas;
+  const daysLeft = Math.max(0, Math.ceil(left / -slope - 1e-9));
   if (daysLeft > FAR_DAYS) return { ...out, estado: 'baja', ritmoSemana, linea: [`baja ${ritmoSemana} por semana`, ...tail].join(' · ') };
   const vaciaEl = dayOfNumber(lastDay + daysLeft);
   return { ...out, estado: 'baja', ritmoSemana, vaciaEl, linea: [`a este ritmo se vacía el ${vaciaEl.slice(8, 10)}/${vaciaEl.slice(5, 7)}`, ...tail].join(' · ') };

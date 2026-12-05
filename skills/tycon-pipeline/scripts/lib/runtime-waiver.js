@@ -462,6 +462,10 @@ function appendWaiver({ story, acs, matrixHash, approvedBy, nowIso, declHashByAc
     let sra = null;
     try { sra = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signed-record-approval.js')); } catch (_) { sra = null; }
     if (sra) Object.assign(e, sra.conCuadro(e, aprobacion));
+    // firmada de nuevo con el cuadro: reemplaza la del pedido que no lo traía, en vez de sumar otra (T-464). Cada firma
+    // es una raíz de la cadena, así que reemplazar una línea no rompe las otras
+    const mismosAcs = (o) => Array.isArray(o.acs) && JSON.stringify([...o.acs].sort((a, b) => a - b)) === JSON.stringify(e.acs);
+    if (sra && require('./signed-record-resign.js').firmarDeNuevo({ archivo: destino, linea: JSON.stringify(e), mismo: (o) => String(o.story) === e.story && mismosAcs(o) })) return e;
   }
   // Si el archivo quedó sin salto final (recortado a mano en un editor, o una resolución de conflicto), la firma nueva
   // se pegaría a la última línea y se perderían las dos, sin aviso.

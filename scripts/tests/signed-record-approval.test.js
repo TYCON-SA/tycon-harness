@@ -254,3 +254,58 @@ test('T15 Cuadro_AprobadaEnEsLaHora', () => {
   assert.strictEqual(sra.aprobacionDe({ codigo: 0, via: 'click', registro: { aprobacion: hex('v'), aprobada_en: ts } }, 'f').aprobada_en, ts);
   assert.strictEqual(sra.aprobacionDe({ codigo: 0, via: 'click', registro: { aprobacion: hex('s'), aprobada_en: sesion } }, 'f').aprobada_en, '');
 });
+
+// T16 · 🔴 Falla con: firmar de nuevo una exención, una exención en vivo o una aprobación manual que el pedido trae sin
+//    el cuadro suma otra línea y deja la vieja sin cuadro en el pedido, que la CI en freno no deja entrar. Se reescribe
+//    en su lugar, como hace `run-base-controls.sh approve` con los cambios de control. Lo que ya está en el ancestro con
+//    la base no se toca: la regla no lo mira y cambiarlo pediría otra firma.
+test('T16 FirmarDeNuevo_ReescribeLaDelPedidoSinCuadro', (t) => {
+  const { execFileSync } = require('child_process');
+  const repo = carpeta(t, 'repo-git');
+  const fecha = { GIT_AUTHOR_DATE: '2026-01-01T00:00:00Z', GIT_COMMITTER_DATE: '2026-01-01T00:00:00Z' };
+  const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'maintenance.auto=false', '-c', 'gc.auto=0', '-c', 'user.email=t@t', '-c', 'user.name=t', ...a],
+    { stdio: 'pipe', env: { ...process.env, ...fecha } });
+  git('init', '-q', '-b', 'main');
+  // en main: una exención de otra historia, sin cuadro
+  const exArchivo = path.join(repo, '.tycon', 'exemptions.jsonl');
+  const deLaBase = JSON.stringify({ story: '9.8', campo: 'advisors_exempt', archivo: 'specs/y.md', via: 'delegacion', sesion: 's0', ts: '2026-11-01T00:00:00.000Z' });
+  fs.mkdirSync(path.dirname(exArchivo), { recursive: true });
+  fs.writeFileSync(exArchivo, `${deLaBase}\n`);
+  git('add', '-A');
+  git('commit', '-qm', 'base');
+  git('update-ref', 'refs/remotes/origin/main', 'HEAD');
+  // en el pedido, las tres firmadas sin cuadro (por delegación)
+  exemptions.anotar(repo, { story: '9.9', campo: 'advisors_exempt', archivo: 'specs/x.md', via: 'delegacion', sesion: 's1', avisar: () => {} });
+  const log = path.join(repo, '.tycon', 'runtime-waivers.jsonl');
+  waiver.appendWaiver({ story: '9.9', acs: [2, 1], matrixHash: 'm1', approvedBy: 'Ana', nowIso: '2026-11-25T12:00:00.000Z', logPath: log });
+  const run = path.join(repo, '.advisors', 'pipeline-runs', 'r1');
+  approvals.anotar(run, { que: 'plan', tipo: 'manual', quien: 'Ana', via: 'mensaje' });
+  approvals.anotar(run, { que: 'algo automático', tipo: 'automatica', quien: 'el arnés' });
+  // la firma de nuevo, con el cuadro
+  exemptions.anotar(repo, { story: '9.9', campo: 'advisors_exempt', archivo: 'specs/x.md', via: 'click', sesion: 's1',
+    aprobacion: sra.aprobacionDe(CLICK, 'advisors_exempt'), avisar: () => {} });
+  waiver.appendWaiver({ story: '9.9', acs: [1, 2], matrixHash: 'm1', approvedBy: 'Ana', nowIso: '2026-11-25T12:01:10.000Z', logPath: log,
+    ok: { tipo: 'manual', quien: 'Ana', via: 'mensaje' }, aprobacion: sra.aprobacionDe(MENSAJE, 'runtime-waiver') });
+  approvals.anotar(run, { que: 'plan', tipo: 'manual', quien: 'Ana', via: 'click', aprobacion: sra.aprobacionDe(CLICK, 'plan-approval') });
+  const ok = (ruta, l) => sra.verificar({ ruta, texto: l }).ok;
+  const ex = lineas(exArchivo);
+  assert.deepStrictEqual(ex.length, 2, `la de la base y la reescrita, sin la vieja del pedido:\n${ex.join('\n')}`);
+  assert.strictEqual(ex[0], deLaBase, 'la de la base, intacta');
+  assert.ok(ok('.tycon/exemptions.jsonl', ex[1]), 'la del pedido, con su cuadro');
+  const w = lineas(log);
+  assert.strictEqual(w.length, 1, `la exención en vivo, reescrita:\n${w.join('\n')}`);
+  assert.ok(ok('.tycon/runtime-waivers.jsonl', w[0]));
+  assert.strictEqual(waiver.verifyChain(log).entries.length, 1, 'la cadena se sigue leyendo');
+  const a = lineas(path.join(run, 'approvals.jsonl'));
+  assert.deepStrictEqual(a.map((l) => JSON.parse(l).que), ['plan', 'algo automático'], 'la manual en su lugar; la automática no se toca');
+  assert.ok(ok('.advisors/pipeline-runs/r1/approvals.jsonl', a[0]));
+  // la de la base firmada de nuevo: se suma, y la de la base queda como estaba
+  exemptions.anotar(repo, { story: '9.8', campo: 'advisors_exempt', archivo: 'specs/y.md', via: 'click', sesion: 's1',
+    aprobacion: sra.aprobacionDe(MENSAJE, 'advisors_exempt'), avisar: () => {} });
+  const ex2 = lineas(exArchivo);
+  assert.strictEqual(ex2.length, 3);
+  assert.strictEqual(ex2[0], deLaBase);
+  // una firma sin cuadro (la delegación) no reescribe nada: se suma como siempre
+  approvals.anotar(run, { que: 'plan', tipo: 'manual', quien: 'Ana', via: 'mensaje' });
+  assert.strictEqual(lineas(path.join(run, 'approvals.jsonl')).length, 3);
+});

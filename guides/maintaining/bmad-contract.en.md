@@ -222,6 +222,10 @@ A machine's fingerprint comes from `node scripts/lib/machine-id.js`. The file re
 The repo that adds it raises `requires.harness` in `team-layer.json` to this harness version in the same commit; otherwise
 a machine on an older version rejects the whole layer.
 
+**To release it to the whole team**, the machine list becomes `"all"`: `{ "version": "7.1.0", "machines": "all" }`.
+Each machine turns 7 on at its next update, without listing its fingerprint. An older harness does not know `"all"`: the
+same commit raises `requires.harness` to the first version that understands it. Going back is going back to the list.
+
 **The machine cannot override it.** Only the team layer's file counts: not the machine's configuration, not a variable,
 not a file in the person's home. If the machine could say it, the agent would enrol itself. **Without the file, the switch
 is off** and every machine stays on 6. A broken file also leaves 6: the layer is not stacked and the installer says why.

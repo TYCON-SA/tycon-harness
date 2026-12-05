@@ -1382,3 +1382,44 @@ test('F172b SinTiempoDelAnalisis_EsLecturaIncompleta — no se guarda como foto 
   assert.deepStrictEqual(completas.leidas['acme/harness'], vieja, 'vale la foto anterior de ese repo');
   assert.ok(completas.lecturaDeHace['acme/harness'] >= 20 * 60000);
 });
+
+// 🔴 Falla con: «listo y sin auto-merge, fuera de la cola» repetido en cada turno para un pedido que ya está en la cola.
+// La foto vale 10 minutos; uno que entró a la cola después de la foto seguía saliendo como afuera hasta la foto siguiente.
+// Antes de afirmarlo, la coordinadora pregunta por la cola de esos pedidos (una consulta); si no puede, avisa como antes.
+test('Coordinadora_ListoQueYaEntroALaCola_NoSeAvisa — la cola se mira en vivo antes de decir «fuera de la cola»', () => {
+  const w = mundo([]);
+  const dir = stateDir(w.home);
+  fs.mkdirSync(dir, { recursive: true });
+  const repos = ['acme/harness', 'acme/Harness/harness-team-profile', 'acme/Harness/harness-team-operations', 'acme/Harness/harness-maintainers'];
+  const ahora = Date.now();
+  const lecturas = { 'acme/harness': { ok: true, value: [verde(882, { nodeId: 'PR_kw882' }), verde(883, { nodeId: 'PR_kw883' })] },
+    ...Object.fromEntries(repos.slice(1).map((k) => [k, { ok: true, value: [] }])) };
+  const poner = () => {
+    fs.writeFileSync(path.join(dir, 'stuck-prs-photo.json'), JSON.stringify({ at: new Date(ahora - 4 * 60000).toISOString(), repos, lecturas }));
+    fs.writeFileSync(path.join(dir, 'green-prs.json'), JSON.stringify(Object.fromEntries([882, 883].map((n) => [`acme/harness#${n}`,
+      { estado: 'verde-sin-auto', punta: `c${n}`, vistoDesde: new Date(ahora - 15 * 60000).toISOString() }]))));
+  };
+  const pedidas = [];
+  poner();
+  // el 882 entró a la cola después de la foto; el 883 sigue afuera
+  const r = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: ahora, enLaCola: (ids) => { pedidas.push(ids); return new Map([['PR_kw882', true], ['PR_kw883', false]]); } });
+  assert.deepStrictEqual(pedidas, [['PR_kw882', 'PR_kw883']], 'una sola consulta, por los que iba a nombrar');
+  assert.strictEqual(r.lines.length, 1, r.lines.join('\n'));
+  assert.match(r.lines[0], /pedido 883 .*fuera de la cola/);
+  // si la consulta no contesta, avisa como antes (no calla)
+  poner();
+  const sinRespuesta = SPN().coordinatorLines({ home: w.home, tree: w.tree, now: ahora, enLaCola: () => null });
+  assert.strictEqual(sinRespuesta.lines.length, 2, sinRespuesta.lines.join('\n'));
+});
+
+test('Coordinadora_ColaEnVivo_UnaConsultaPorLosIdentificadores — con gh: en la cola, afuera, y sin respuesta', () => {
+  const w = mundo([]);
+  fs.writeFileSync(w.ghState, JSON.stringify({ pulls: { 'acme/harness': [
+    { number: 882, node_id: 'PR_kw882', merge_queue: { state: 'AWAITING_CHECKS' } }, { number: 883, node_id: 'PR_kw883' }] } }));
+  const env = { ...process.env, TYCON_GH_CMD: FAKE_GH, FAKE_GH_STATE: w.ghState };
+  const cola = SPN().colaEnVivo(['PR_kw882', 'PR_kw883', 'PR_no-esta'], { env });
+  assert.deepStrictEqual([...cola.entries()], [['PR_kw882', true], ['PR_kw883', false]]);
+  fs.writeFileSync(w.ghState, JSON.stringify({ queue_error: true }));
+  assert.strictEqual(SPN().colaEnVivo(['PR_kw882'], { env }), null, 'sin respuesta es «no sé», no «afuera»');
+  assert.deepStrictEqual([...SPN().colaEnVivo(['tiene espacios'], { env }).entries()], [], 'un identificador raro no se pregunta');
+});

@@ -1239,10 +1239,11 @@ test('Confirmar_RevisionFalla_ElMotivoEnElRenglon — un rechazo de la revisión
 
 // En un navegador de verdad, contra el sitio entero y el GitHub de juguete. Playwright no es una dependencia del arnés:
 // se usa su versión fija (scripts/lib/pinned-playwright.js), nunca la que haya entre los módulos de node; sin ella, se
-// saltea con constancia.
+// saltea con constancia, salvo con E2E_REQUIRED=1 (la noche la pide, T-488): ahí sin navegador es rojo, como en las
+// demás suites del sitio.
 const PINNED_PW = require('../lib/pinned-playwright.js');
 const PLAYWRIGHT = PINNED_PW.load();
-const SIN_NAVEGADOR = (!PLAYWRIGHT && PINNED_PW.locate().why) || SIN_BACKEND;
+const SIN_NAVEGADOR = process.env.E2E_REQUIRED === '1' ? SIN_BACKEND : ((!PLAYWRIGHT && PINNED_PW.locate().why) || SIN_BACKEND);
 
 test('Confirmar_EnElNavegador_RecorridoCompleto — Confirmar, la confirmación en el renglón, el pedido abierto y su enlace ahí mismo', { skip: SIN_NAVEGADOR, timeout: 120000 }, async () => {
   const informados = H.informados({ 'maq-c': 'c@acme.example' });

@@ -1032,6 +1032,36 @@ function placeFactsForMailbox(day, folder = null) {
   if (skillsDir) { try { commit = headCommit(skillsDir); } catch (e) { commit = notMeasured(`no se pudo leer el commit (${code(e)})`); } }
   out.skills = { separate, commit };
   out.install = installFacts(state);
+  out.bmad = bmadFacts({ tree });
+  return out;
+}
+/**
+ * Qué BMAD tiene esta máquina y si puede correr la 7, para el buzón: `{ variant, version, uv, python311 }`, sin rutas.
+ * `variant` es «7» si el árbol tiene alguna de las carpetas que sólo trae la 7 (el bloque `bmad7` del manifiesto de
+ * terceros: las que la 6 no tiene; volver a la 6 las saca), si no «6»; `version`, la de la 7 que trae el manifiesto. `uv`,
+ * la versión de uv; `python311`, si uv encuentra un Python 3.11 o más (scripts/lib/uv-check.js). Lo que no se pudo
+ * mirar va null: sin uv no se sabe si hay Python, y eso no es un «no». `check` se pasa en las pruebas.
+ */
+function bmadFacts({ tree, check } = {}) {
+  const out = { variant: null, version: null, uv: null, python311: null };
+  try {
+    const m = tree ? JSON.parse(fs.readFileSync(path.join(tree, 'scripts', 'publishing', 'third-party-skills.json'), 'utf8')) : null;
+    const b7 = m && m.bmad7 && Array.isArray(m.bmad7.entries) ? m.bmad7 : null;
+    if (b7) {
+      const seis = new Set((Array.isArray(m.third_party) ? m.third_party : []).map((x) => x && x.target));
+      const soloSiete = b7.entries.map((e) => e && e.target).filter((x) => typeof x === 'string' && !seis.has(x));
+      const tiene = soloSiete.some((x) => fs.existsSync(path.join(tree, ...x.split('/'))));
+      out.variant = tiene ? '7' : '6';
+      out.version = tiene && typeof b7.version === 'string' && /^\d+\.\d+\.\d+$/.test(b7.version) ? b7.version : null;
+    } else if (m) out.variant = '6';
+  } catch (_) { /* sin el manifiesto no se sabe */ }
+  try {
+    const c = (check || ((o) => require('../lib/uv-check.js').check(o)))({});
+    if (c && c.falta !== 'uv') {
+      out.uv = typeof c.version === 'string' && /^\d+\.\d+\.\d+$/.test(c.version) ? c.version : null;
+      out.python311 = c.ok === true ? true : (c.falta === 'python' ? false : null);
+    }
+  } catch (_) { /* sin poder mirar, null */ }
   return out;
 }
 /**
@@ -1823,7 +1853,7 @@ async function chequearSoloCrear(opts = {}) {
   return fin(1, 'no_medido', `no medido: ningún blob confirmado de esta máquina tiene todavía su archivo local con el mismo sha256 (${candidatos.length} anotado(s)): no se manda nada distinto de lo confirmado`);
 }
 
-module.exports = { validarLlaveLeida, sinCredencialesEnDirecciones, placeFactsForMailbox, startupLineFact, holdForMailbox, prodOriginForMailbox, FORMA_DESHECHA, FORMA_MOMENTO, subir, prepararSinCerrar, chequearSoloCrear, motivoDeLaboratorio, MARCAS_DE_CI, respuestaDelBuzon, versionDe, msDeVersion, FORMA_VERSION, nombreDeMaquina, nombreBaseDeMaquina, carpetaDeMaquina, leerCodigoDeMaquina, rutaCodigoDeMaquina, correoDeGitGlobal, huellaDeCorridas, FORMA_CODIGO, normalizarNombreDeMaquina, leerConfig, integracionBuzon, negativaDeLaLlave, negativaDeLaLlaveDe, proveedorDeLaLlave, almacenDeBajadaDeLaLlave, rutaConfig, urlBase, FORMA_MAQUINA, FORMA_ARCHIVO, FORMA_REGISTRO, formaRegistro, FORMA_INSTINTO, FORMA_JORNADA, REGISTROS, prepararRegistros, usosParaElBuzon, X_MS_VERSION };
+module.exports = { bmadFacts, validarLlaveLeida, sinCredencialesEnDirecciones, placeFactsForMailbox, startupLineFact, holdForMailbox, prodOriginForMailbox, FORMA_DESHECHA, FORMA_MOMENTO, subir, prepararSinCerrar, chequearSoloCrear, motivoDeLaboratorio, MARCAS_DE_CI, respuestaDelBuzon, versionDe, msDeVersion, FORMA_VERSION, nombreDeMaquina, nombreBaseDeMaquina, carpetaDeMaquina, leerCodigoDeMaquina, rutaCodigoDeMaquina, correoDeGitGlobal, huellaDeCorridas, FORMA_CODIGO, normalizarNombreDeMaquina, leerConfig, integracionBuzon, negativaDeLaLlave, negativaDeLaLlaveDe, proveedorDeLaLlave, almacenDeBajadaDeLaLlave, rutaConfig, urlBase, FORMA_MAQUINA, FORMA_ARCHIVO, FORMA_REGISTRO, formaRegistro, FORMA_INSTINTO, FORMA_JORNADA, REGISTROS, prepararRegistros, usosParaElBuzon, X_MS_VERSION };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
