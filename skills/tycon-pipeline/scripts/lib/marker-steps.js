@@ -8,7 +8,7 @@
  * locales van relativos a esta carpeta.
  */
 const {
-  MARKER_JS, PASO_ARRANCABLE, PREVIO, PROPIA, SCRIPTS_DIR, STATE_DIR, STEPS_LIB,
+  PASO_ARRANCABLE, PREVIO, PROPIA, SCRIPTS_DIR, STATE_DIR, STEPS_LIB,
   VALID_PIPELINE_STATUSES, VALID_STATUSES, anotarAprobacion, anotarArranque,
   anotarSalteoEnElRegistro, antesDeLaRevision, appendLog,
   carpetaDeLaCorrida, conHoraDelPaso, dondeViveLaHistoria, estado,

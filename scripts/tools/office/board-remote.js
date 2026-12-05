@@ -42,7 +42,6 @@ const RITMO_MS = 200;
 const PARTE_TOPE = F.MAX_MESSAGE_BYTES - 4 * 1024;
 const REINTENTOS = 5;
 const ARCHIVOS = ['tablero', 'numeros', 'fotos', 'hechos'];
-const ESCRIBEN = new Set(['add', 'set', 'close', 'drop', 'due']);
 const COMANDOS = new Set(['add', 'set', 'close', 'drop', 'due', 'save', 'restore', 'export', 'check', 'photo', 'backups', 'queue', 'migrate-to-site', 'sync']);
 const SIN_RED = 'sin conexión con el sitio: el cambio quedó en la cola y sale cuando vuelva';
 
