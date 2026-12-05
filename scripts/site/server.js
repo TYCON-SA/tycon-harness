@@ -687,13 +687,22 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
     const hora = Number(horaTexto);
     if (!/^\d{1,16}$/.test(horaTexto) || Math.abs(ahora() - hora) > HORA_TOLERADA_MS) return rechazar(401, 'hora', 'la hora del pedido difiere en más de 5 minutos de la del sitio');
     let valida = false;
+    // la firma va en base64 canónico: el decodificador acepta otras grafías de los mismos bytes (sin el relleno, con
+    // basura al final), y cada una pasaría como una firma nueva ante la defensa contra repetirla
+    const bytes = Buffer.from(firma, 'base64');
+    if (bytes.length !== 64 || bytes.toString('base64') !== firma) return rechazar(401, 'firma', 'la firma va en base64 canónico, de 64 bytes');
     try {
       const x = Buffer.from(quien.publicKey, 'base64').toString('base64url');
       const clave = crypto.createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x }, format: 'jwk' });
-      valida = crypto.verify(null, Buffer.from(F.boardSignedText(cfg.publicUrl, horaTexto, F.bodyHash(leido.buf))), clave, Buffer.from(firma, 'base64'));
+      valida = crypto.verify(null, Buffer.from(F.boardSignedText(cfg.publicUrl, horaTexto, F.bodyHash(leido.buf))), clave, bytes);
     } catch { valida = false; }
     if (!valida) return rechazar(401, 'firma', 'la firma no vale');
-    if (await tablero.yaVista(firma)) return rechazar(401, 'firma_repetida', 'esa firma ya se usó');
+    let repetida;
+    try { repetida = await tablero.yaVista(firma); } catch (e) {
+      registrar(`tablero: 503 de ${de}: ${e.message}`);
+      return contestar(503, { ok: false, codigo: 'firmas', motivo: 'no puedo anotar las firmas vistas: el pedido no se atiende' }, { 'Retry-After': '30' });
+    }
+    if (repetida) return rechazar(401, 'firma_repetida', 'esa firma ya se usó');
     // (4) recién con la firma válida, el cupo de la clave
     if (contar(pedidosPorClave, huella, TOPES.mensajesPorSegundo)) return demasiados('demasiados pedidos de esta clave');
     let doc;

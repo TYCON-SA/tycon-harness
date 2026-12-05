@@ -20,6 +20,9 @@
  * T23 SharedBoard_FotoDelDia_YPhotos               T24 NoRegresion_BoardLocalYCanalDeLaOficina
  * T25 SharedBoard_Sync_CuerpoValidado              T26 SharedBoard_Read_YSinTablero
  * T27 SharedBoard_ZonaDeLaMaquina_NoLaDelSitio      T28 Imagen_ReglasDelTableroSinLaMaquina
+ * T29 LiveBoard_FirmaNoCanonica_Rechaza             T30 SharedBoard_FirmasVistas_SePodanEnMarcha
+ * T31 SharedBoard_Pedidos_ConTopePorClave           T32 SharedBoard_Sync_HoraFueraDeRango
+ * T33 SharedBoard_DiscoDeHistoriaYFirmas_NoCallan   T34 SharedBoard_Sync_TipoNoTexto
  *
  * stable-data: las horas entran por `ahora` fijo; la zona va en cada pedido.
  */
@@ -692,7 +695,7 @@ test('T27 SharedBoard_ZonaDeLaMaquina_NoLaDelSitio @story-8.340 @ac-26', async (
   assert.ok(!leer(dir, 'tablero.json').pendientes.some((x) => x.titulo === 'sin zona' || x.titulo === 'marte'));
 });
 
-test('T28 Imagen_ReglasDelTableroSinLaMaquina — el sitio carga board-core.js, y board-core.js no arrastra el lector de sesiones de la máquina', () => {
+test('T28 Imagen_ReglasDelTableroSinLaMaquina @story-8.340 @ac-21 — el sitio carga board-core.js, y board-core.js no arrastra el lector de sesiones de la máquina', () => {
   const OFFICE = path.join(ROOT, 'scripts', 'tools', 'office');
   const sitio = fs.readFileSync(path.join(H.SITE, 'shared-board.js'), 'utf8');
   assert.match(sitio, /require\('\.\.\/tools\/office\/board-core\.js'\)/, 'el sitio carga las reglas, no la herramienta de la máquina');
@@ -720,4 +723,122 @@ test('T28 Imagen_ReglasDelTableroSinLaMaquina — el sitio carga board-core.js, 
   for (const k of ['prepare', 'changes', 'factsChange', 'rowShape', 'photoOf', 'validZone', 'write', 'main']) assert.strictEqual(board[k], core[k], `board.js reexporta ${k}`);
   assert.strictEqual(typeof board.liveSessions, 'function', 'board.js sigue dando las sesiones vivas de la máquina');
   assert.strictEqual(core.liveSessions, undefined, 'board-core.js no las da');
+});
+
+// ── Los hallazgos de la revisión (vuelta 1) ──────────────────────────────────────────────────────────────────────
+
+test('T29 LiveBoard_FirmaNoCanonica_Rechaza @story-8.340 @ac-18 — la misma firma escrita de otra forma no pasa como nueva', async () => {
+  const h = await montar();
+  try {
+    sembrar(h.dir, [F1]);
+    const ka = h.maquinaAprobada('maquina-a');
+    const f = firmado(h.base, ka, { zona: ZONA, pedido: 'uno', comando: 'read' });
+    const firma = f.headers[F.BOARD_HEADERS.signature];
+    const con = (s) => h.pedir('/live/board', { method: 'POST', headers: { ...f.headers, [F.BOARD_HEADERS.signature]: s }, body: f.texto });
+    assert.match(firma, /=$/, 'la firma de 64 bytes lleva relleno');
+    const sinRelleno = await con(firma.replace(/=+$/, ''));
+    assert.strictEqual(sinRelleno.status, 401, 'sin el relleno no vale'); sinDatos(sinRelleno);
+    assert.strictEqual(JSON.parse(sinRelleno.texto).codigo, 'firma');
+    const conBasura = await con(`${firma}!!`);
+    assert.strictEqual(conBasura.status, 401, 'con basura al final no vale'); sinDatos(conBasura);
+    const conDeMas = await con(`${firma}=`);
+    assert.strictEqual(conDeMas.status, 401, 'con relleno de más no vale');
+    assert.strictEqual((await con(firma)).status, 200, 'la canónica, una vez');
+    const repetida = await con(firma);
+    assert.strictEqual(repetida.status, 401);
+    assert.strictEqual(JSON.parse(repetida.texto).codigo, 'firma_repetida');
+  } finally { await h.cerrar(); }
+});
+
+test('T30 SharedBoard_FirmasVistas_SePodanEnMarcha @story-8.340 @ac-18 — el archivo no crece con las firmas vencidas, sin reiniciar', async () => {
+  const dir = tmp('tb-');
+  let t = AHORA;
+  const tb = tablero(dir, { ahora: () => t });
+  for (let i = 0; i < 150; i += 1) assert.strictEqual(await tb.yaVista(`firma-${i}`), false);
+  const archivo = path.join(dir, 'board', 'firmas-vistas.jsonl');
+  const renglones = () => fs.readFileSync(archivo, 'utf8').split('\n').filter(Boolean).length;
+  assert.ok(renglones() >= 100, 'las vigentes quedan anotadas');
+  t += 11 * 60 * 1000;
+  assert.strictEqual(await tb.yaVista('firma-nueva'), false);
+  assert.ok(renglones() <= 2, `las vencidas salen del archivo sin reiniciar: quedan ${renglones()}`);
+  assert.strictEqual(await tb.yaVista('firma-nueva'), true, 'la vigente sigue contando');
+});
+
+test('T31 SharedBoard_Pedidos_ConTopePorClave @story-8.340 @ac-16 — los pedidos guardados no crecen sin tope, y una máquina no saca los de otra', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [F1]);
+  const tb = tablero(dir, { pedidosPorClave: 3 });
+  const ids = [];
+  for (let i = 0; i < 5; i += 1) {
+    const pedido = `a-${i}`;
+    ids.push(pedido);
+    const r = await tb.atender({ zona: ZONA, pedido, comando: 'add', campos: { titulo: `fila ${i}`, estado: 'sin-empezar' } }, QUIEN_A);
+    assert.strictEqual(r.status, 200, JSON.stringify(r.cuerpo));
+  }
+  assert.strictEqual((await tb.atender({ zona: ZONA, pedido: 'b-0', comando: 'add', campos: { titulo: 'de B', estado: 'sin-empezar' } }, QUIEN_B)).status, 200);
+  const claves = Object.keys(leer(dir, 'tablero.json').meta.pedidos);
+  assert.deepStrictEqual(claves.filter((k) => k.startsWith(QUIEN_A.huella)).sort(), ['a-2', 'a-3', 'a-4'].map((p) => `${QUIEN_A.huella}:${p}`), 'de A quedan los 3 más nuevos');
+  assert.ok(claves.includes(`${QUIEN_B.huella}:b-0`), 'el de B no lo saca A');
+  const filas = leer(dir, 'tablero.json').pendientes.length;
+  const otra = await tb.atender({ zona: ZONA, pedido: 'a-4', comando: 'add', campos: { titulo: 'fila 4', estado: 'sin-empezar' } }, QUIEN_A);
+  assert.strictEqual(otra.status, 200);
+  assert.strictEqual(leer(dir, 'tablero.json').pendientes.length, filas, 'el más nuevo repetido no se aplica dos veces');
+  // la respuesta de un sync trae a lo sumo 20 descartados, y cuántos más hubo: lo que se guarda tiene tope
+  const malos = Array.from({ length: 150 }, (_, i) => ({ tipo: 'inventado', clave: `m-${i}`, at: AHORA - 60000 }));
+  const s = await pide(tb, { comando: 'sync', facts: malos }, QUIEN_B);
+  assert.strictEqual(s.status, 200, JSON.stringify(s.cuerpo).slice(0, 200));
+  assert.strictEqual(s.cuerpo.descartados.length, 20);
+  assert.strictEqual(s.cuerpo.descartadosMas, 130);
+});
+
+test('T32 SharedBoard_Sync_HoraFueraDeRango @story-8.340 @ac-24 — un hecho con una hora imposible se descarta solo, no tumba el lote', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [{ id: 'T-1', titulo: 'de A', estado: 'sin-empezar', historia: '9.1' }]);
+  const r = await pide(tablero(dir), { comando: 'sync', facts: [hecho('curso', { historia: '9.2', at: 1e300 }), hecho('curso', { historia: '9.1', quien: 'Sesion A' })] });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.cuerpo));
+  assert.strictEqual(r.cuerpo.descartados.length, 1);
+  assert.match(r.cuerpo.descartados[0].motivo, /hora/);
+  assert.strictEqual(fila(dir, 'T-1').estado, 'curso', 'el hecho válido se aplica');
+  // en el borde del rango de Date el año no cabe en cuatro cifras: un merge así rompería la regla de realIso del lote
+  const dir2 = tmp('tb-');
+  sembrar(dir2, [{ id: 'T-1', titulo: 'uno', estado: 'curso', historia: 'H1' }, { id: 'T-2', titulo: 'dos', estado: 'curso', historia: 'H2' }]);
+  const borde = await pide(tablero(dir2), { comando: 'sync', facts: [
+    { tipo: 'merge', clave: 'lejos', at: 8.64e15, historia: 'H1' },
+    { tipo: 'merge', clave: 'antes', at: -1, historia: 'H1' },
+    { tipo: 'merge', clave: 'bien', at: AHORA - 60000, historia: 'H2' },
+  ] });
+  assert.strictEqual(borde.status, 200, JSON.stringify(borde.cuerpo));
+  assert.deepStrictEqual(borde.cuerpo.descartados.map((d) => d.hecho), ['lejos', 'antes']);
+  assert.strictEqual(fila(dir2, 'T-2').estado, 'hecho', 'el hecho bueno del mismo lote se aplica');
+  assert.strictEqual(fila(dir2, 'T-1').estado, 'curso');
+});
+
+test('T34 SharedBoard_Sync_TipoNoTexto @story-8.340 @ac-24 — un tipo que no es texto se descarta con su motivo, no queda callado', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [{ id: 'T-1', titulo: 'uno', estado: 'sin-empezar', historia: 'H1' }]);
+  const r = await pide(tablero(dir), { comando: 'sync', facts: [{ tipo: ['curso'], clave: 'k1', at: AHORA - 60000, historia: 'H1' }] });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.cuerpo));
+  assert.strictEqual(r.cuerpo.descartados.length, 1);
+  assert.match(r.cuerpo.descartados[0].motivo, /tipo/);
+});
+
+test('T33 SharedBoard_DiscoDeHistoriaYFirmas_NoCallan @story-8.340 @ac-3 @ac-18 — sin historia lo dice; sin poder anotar la firma, no atiende', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [F1]);
+  const roto = (cual) => ({ ...fs.promises, appendFile: async (file, ...resto) => { if (path.basename(String(file)) === cual) { const e = new Error('disco lleno'); e.code = 'ENOSPC'; throw e; } return fs.promises.appendFile(file, ...resto); } });
+  const r = await pide(tablero(dir, { fsp: roto('historia.jsonl') }), { comando: 'set', id: 'T-1', campos: { nota: 'algo' } });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.cuerpo));
+  assert.strictEqual(r.cuerpo.historia, false, 'la respuesta dice que la historia no quedó anotada');
+  assert.strictEqual(fila(dir, 'T-1').nota, 'algo', 'el cambio sí quedó');
+  // la firma que no se puede anotar: no se atiende (fallar cerrado)
+  await assert.rejects(tablero(dir, { fsp: roto('firmas-vistas.jsonl') }).yaVista('una-firma'), (e) => e.codigo === 'firmas');
+  const h = await montar({ tableroOpciones: { fsp: roto('firmas-vistas.jsonl') } });
+  try {
+    sembrar(h.dir, [F1]);
+    const ka = h.maquinaAprobada('maquina-a');
+    const x = await h.board(ka, { comando: 'read' });
+    assert.strictEqual(x.status, 503, x.texto); sinDatos(x);
+    assert.strictEqual(JSON.parse(x.texto).codigo, 'firmas');
+    assert.ok(x.headers['retry-after']);
+  } finally { await h.cerrar(); }
 });

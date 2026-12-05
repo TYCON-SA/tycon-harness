@@ -23,6 +23,16 @@ const DIA_MS = 24 * 3600 * 1000;
 const FIRMA_VIGENTE_MS = 10 * 60 * 1000;
 const HECHOS_MAX = 200;
 const PEDIDO_MAX = 128;
+// la hora de un hecho: desde 1970 y antes del año 9999, para que su fecha local quepa en AAAA-MM-DD en cualquier zona
+// (más allá del año 9999 la fila hecha arma un realIso que su regla rechaza y el lote entero se pierde)
+const FECHA_MIN_MS = 0;
+const FECHA_MAX_MS = Date.UTC(9999, 0, 1);
+// los pedidos que se guardan por clave para no aplicarlos dos veces: los más nuevos; una máquina no saca los de otra
+const PEDIDOS_POR_CLAVE = 500;
+// los descartados de un sync que van en la respuesta (y en lo guardado): los primeros, y cuántos más hubo
+const DESCARTADOS_EN_RESPUESTA = 20;
+// el archivo de firmas vistas se rehace cuando sus renglones pasan del doble de las vigentes más este margen
+const FIRMAS_MARGEN = 64;
 const CAMBIOS = ['add', 'set', 'close', 'drop', 'due', 'save', 'restore', 'sync'];
 const LECTURAS = ['read', 'photos'];
 const HECHO_TEXTOS = ['historia', 'titulo', 'quien', 'tarea'];
@@ -77,6 +87,12 @@ function diferenciasDeFilas(antes, despues) {
   return out;
 }
 
+/** La respuesta de un `sync` con sus descartados: los primeros y, si hubo más, cuántos (lo guardado con el pedido tiene tope). */
+function conDescartados(extra, descartados) {
+  const mas = descartados.length - DESCARTADOS_EN_RESPUESTA;
+  return { ...extra, descartados: descartados.slice(0, DESCARTADOS_EN_RESPUESTA), ...(mas > 0 ? { descartadosMas: mas } : {}) };
+}
+
 /** El cuerpo de un `sync`: los hechos que se pueden usar y los descartados, cada uno con su motivo. */
 function hechosDe(facts) {
   const usables = [];
@@ -86,8 +102,10 @@ function hechosDe(facts) {
     const motivo = (() => {
       if (!esObjeto(f)) return 'no es un objeto';
       if (typeof f.clave !== 'string' || !f.clave || f.clave.length > B.TEXT_MAX) return 'la clave va como texto';
-      if (!Number.isFinite(f.at)) return 'la hora (at) va como número';
-      if (!Object.prototype.hasOwnProperty.call(B.FACT_WEIGHT, f.tipo)) return `el tipo «${String(f.tipo).slice(0, 40)}» no es uno de ${Object.keys(B.FACT_WEIGHT).join(', ')}`;
+      // una hora fuera de este rango rompería el lote entero al convertirla en fecha
+      if (!Number.isFinite(f.at) || f.at < FECHA_MIN_MS || f.at >= FECHA_MAX_MS) return 'la hora (at) va como milisegundos desde 1970, antes del año 9999';
+      // el tipo va como texto: hasOwnProperty convierte a texto, y ['curso'] pasaría sin aplicarse nunca
+      if (typeof f.tipo !== 'string' || !Object.prototype.hasOwnProperty.call(B.FACT_WEIGHT, f.tipo)) return `el tipo «${String(f.tipo).slice(0, 40)}» no es uno de ${Object.keys(B.FACT_WEIGHT).join(', ')}`;
       for (const k of HECHO_TEXTOS) if (f[k] != null && (typeof f[k] !== 'string' || f[k].length > B.TEXT_MAX)) return `${k} va como texto de hasta ${B.TEXT_MAX} caracteres`;
       if (f.pedido != null && !(esObjeto(f.pedido) && typeof f.pedido.repo === 'string' && f.pedido.repo && f.pedido.repo.length <= B.TEXT_MAX && Number.isInteger(f.pedido.numero) && f.pedido.numero > 0)) return 'el pedido va como { repo: texto, numero: entero }';
       return null;
@@ -105,7 +123,7 @@ function hechosDe(facts) {
  * El tablero del sitio. `dataDir`: la carpeta de datos (`SITE_DATA_DIR`); sin ella, nada se guarda y todo contesta
  * «sin disco». `fsp`: `fs.promises`, que una prueba reemplaza para demorar o romper la escritura.
  */
-function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => {}, fsp = fs.promises } = {}) {
+function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => {}, fsp = fs.promises, pedidosPorClave = PEDIDOS_POR_CLAVE } = {}) {
   const dir = dataDir ? path.join(dataDir, 'board') : null;
   const f = dir ? {
     tablero: path.join(dir, 'tablero.json'), numeros: path.join(dir, 'tablero-numeros.json'), estado: path.join(dir, 'estado.json'),
@@ -125,10 +143,10 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     if (t == null) return { valor: null, texto: null };
     try { return { valor: JSON.parse(t), texto: t }; } catch (e) { throw new Error(`${path.basename(file)} está roto (${e.message})`); }
   }
-  let serie = 0;
   async function escribirAparte(file, texto) {
     await fsp.mkdir(path.dirname(file), { recursive: true });
-    const tmp = `${file}.${process.pid}.${++serie}.tmp`;
+    // como los demás temporales del sitio: el número de proceso se repite entre réplicas que comparten el disco
+    const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
     try {
       await fsp.writeFile(tmp, texto);
       await fsp.rename(tmp, file);
@@ -171,13 +189,25 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     return nombre;
   }
 
-  /** Los pedidos de las últimas 24 h, con este agregado. */
+  /**
+   * Los pedidos de las últimas 24 h, con este agregado. De cada clave quedan los `pedidosPorClave` más nuevos: el archivo
+   * del tablero se lee y se reescribe entero en cada pedido, y una máquina no puede sacar los pedidos de otra.
+   */
   function pedidosCon(raw, clave, respuesta) {
     const meta = B.metaOf(raw) || {};
     const t = ahora();
     const previos = esObjeto(meta.pedidos) ? meta.pedidos : {};
-    const vigentes = Object.fromEntries(Object.entries(previos).filter(([, v]) => esObjeto(v) && Number.isFinite(v.at) && t - v.at < DIA_MS));
-    return clave ? { ...vigentes, [clave]: { at: t, respuesta } } : vigentes;
+    const vigentes = Object.entries(previos).filter(([, v]) => esObjeto(v) && Number.isFinite(v.at) && t - v.at < DIA_MS);
+    if (clave) vigentes.push([clave, { at: t, respuesta }]);
+    const porClave = new Map();
+    for (const [k, v] of vigentes) {
+      const huella = k.slice(0, k.indexOf(':'));
+      if (!porClave.has(huella)) porClave.set(huella, []);
+      porClave.get(huella).push([k, v]);
+    }
+    const quedan = [];
+    for (const lista of porClave.values()) quedan.push(...lista.sort((a, b) => a[1].at - b[1].at).slice(-pedidosPorClave));
+    return Object.fromEntries(quedan);
   }
 
   /**
@@ -206,7 +236,11 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     const ultimo = numbers ? numbers.ultimo : todo.numbers.ultimo;
     try { await escribirAparte(f.estado, `${JSON.stringify({ hubo: true, ultimo: Math.max(ultimo, todo.numbers.ultimo), hora: ahora() })}\n`); } catch (e) { log(`tablero: no anoté el estado (${e.code || e.message})`); }
     if (historia) {
-      try { await fsp.appendFile(f.historia, `${JSON.stringify({ hora: new Date(ahora()).toISOString(), zona: tz, ...historia })}\n`); } catch (e) { log(`tablero: no anoté la historia (${e.code || e.message})`); }
+      // el cambio ya quedó: si la historia no se anota, la respuesta lo dice, para que la máquina no lo dé por auditado
+      try { await fsp.appendFile(f.historia, `${JSON.stringify({ hora: new Date(ahora()).toISOString(), zona: tz, ...historia })}\n`); } catch (e) {
+        log(`tablero: no anoté la historia (${e.code || e.message})`);
+        respuesta = { ...respuesta, cuerpo: { ...respuesta.cuerpo, historia: false } };
+      }
     }
     await anotarFoto(final.pendientes, tz);
     return respuesta;
@@ -355,7 +389,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
       const { usables, descartados } = hechosDe(cuerpo.facts);
       const antes = todo.raw.pendientes.map((r) => (esObjeto(r) ? { ...r, ...(esObjeto(r.ultimoHecho) ? { ultimoHecho: { ...r.ultimoHecho } } : {}) } : r));
       let movidas = 0;
-      const nada = () => soloPedido(todo, ok({ codigo: 'sin_hechos_nuevos', movidas: 0, descartados }), `${quien.huella}:${cuerpo.pedido}`, cuerpo.zona);
+      const nada = () => soloPedido(todo, ok(conDescartados({ codigo: 'sin_hechos_nuevos', movidas: 0 }, descartados)), `${quien.huella}:${cuerpo.pedido}`, cuerpo.zona);
       if (!usables.length) return nada();
       return aplicar(todo, cuerpo, quien, {
         cambio: (raw, numbers) => {
@@ -375,7 +409,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
           return { raw: out.raw };
         },
         alNada: nada,
-        luego: (prep) => ({ respuesta: ok({ movidas, descartados }), historia: { fila: null, filas: diferenciasDeFilas(antes, prep.rows) } }),
+        luego: (prep) => ({ respuesta: ok(conDescartados({ movidas }, descartados)), historia: { fila: null, filas: diferenciasDeFilas(antes, prep.rows) } }),
       });
     },
   };
@@ -421,24 +455,41 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
   }
 
   // ── Las firmas vistas: una firma vale una vez en 10 minutos, también tras un reinicio ──
+  // Sin poder leer o anotar una firma, el sitio no atiende (`codigo: 'firmas'`, 503): sin esa constancia, una firma
+  // capturada se podría repetir. El archivo se rehace sin las vencidas al cargarlo y cuando sus renglones pasan del doble
+  // de las vigentes más un margen, sin esperar un reinicio.
   let vistas = null;
+  let renglones = 0;
   let colaFirmas = Promise.resolve();
+  const sinAnotar = (motivo) => Object.assign(new Error(motivo), { codigo: 'firmas' });
+  async function rehacerVistas() {
+    try {
+      await escribirAparte(f.firmas, [...vistas].map(([x, at]) => `${JSON.stringify({ f: x, at })}\n`).join(''));
+      renglones = vistas.size;
+    } catch (e) { log(`tablero: no pude limpiar las firmas vistas (${e.code || e.message})`); }
+  }
   async function cargarVistas() {
-    vistas = new Map();
-    if (!f) return;
+    const m = new Map();
+    if (!f) { vistas = m; return; }
     const t = ahora();
     let texto = null;
-    try { texto = await fsp.readFile(f.firmas, 'utf8'); } catch (e) { if (e.code !== 'ENOENT') log(`tablero: no pude leer las firmas vistas (${e.code || e.message})`); }
-    let viejas = 0;
+    try { texto = await fsp.readFile(f.firmas, 'utf8'); } catch (e) {
+      if (e.code !== 'ENOENT') {
+        log(`tablero: no pude leer las firmas vistas (${e.code || e.message})`);
+        throw sinAnotar(`no pude leer las firmas vistas (${e.code || e.message})`);
+      }
+    }
+    let total = 0;
     for (const l of String(texto || '').split('\n')) {
-      try { const x = JSON.parse(l); if (typeof x.f === 'string' && Number.isFinite(x.at)) { if (t - x.at < FIRMA_VIGENTE_MS) vistas.set(x.f, x.at); else viejas += 1; } } catch { /* renglón roto */ }
+      if (!l) continue;
+      total += 1;
+      try { const x = JSON.parse(l); if (typeof x.f === 'string' && Number.isFinite(x.at) && t - x.at < FIRMA_VIGENTE_MS) m.set(x.f, x.at); } catch { /* renglón roto */ }
     }
-    // a los 10 minutos se borran: el archivo se rehace sin las viejas
-    if (viejas) {
-      try { await escribirAparte(f.firmas, [...vistas].map(([x, at]) => `${JSON.stringify({ f: x, at })}\n`).join('')); } catch (e) { log(`tablero: no pude limpiar las firmas vistas (${e.code || e.message})`); }
-    }
+    vistas = m;
+    renglones = total;
+    if (total > m.size) await rehacerVistas();
   }
-  /** Si la firma ya se vio en los últimos 10 minutos; si no, la anota. */
+  /** Si la firma ya se vio en los últimos 10 minutos; si no, la anota. Rechaza con `codigo: 'firmas'` si no puede. */
   function yaVista(firma) {
     const p = colaFirmas.then(async () => {
       if (!vistas) await cargarVistas();
@@ -446,10 +497,15 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
       for (const [x, at] of vistas) if (t - at >= FIRMA_VIGENTE_MS) vistas.delete(x);
       const h = sha(String(firma));
       if (vistas.has(h)) return true;
-      vistas.set(h, t);
       if (f) {
-        try { await fsp.mkdir(dir, { recursive: true }); await fsp.appendFile(f.firmas, `${JSON.stringify({ f: h, at: t })}\n`); } catch (e) { log(`tablero: no anoté la firma vista (${e.code || e.message})`); }
+        try { await fsp.mkdir(dir, { recursive: true }); await fsp.appendFile(f.firmas, `${JSON.stringify({ f: h, at: t })}\n`); } catch (e) {
+          log(`tablero: no anoté la firma vista (${e.code || e.message})`);
+          throw sinAnotar(`no pude anotar la firma (${e.code || e.message})`);
+        }
+        renglones += 1;
       }
+      vistas.set(h, t);
+      if (f && renglones > 2 * vistas.size + FIRMAS_MARGEN) await rehacerVistas();
       return false;
     });
     colaFirmas = p.catch(() => {});
