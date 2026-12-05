@@ -338,8 +338,8 @@ test('A336 Server_LecturasDesparejas_LosEnviosRespetanElIntervalo: con una lectu
 
 test('T7 Events_BurstOfChanges_OneSnapshot @story-8.301 @ac-7: cinco cambios juntos dan una foto; una igual, o que sólo cambia la carga antes de 30 s, no manda nada', async () => {
   // la foto lleva la hora en minutos: si el minuto cambia en medio, la foto nueva es legítima. La prueba no espera a que
-  // pase el cambio de minuto (hasta 15 s) ni reintenta: no cuenta la foto cuyo único cambio, carga aparte, es una hora
-  // HH:MM. Cualquier otra foto de más cuenta, también en el cruce: una repetida igual, o una con otra cosa cambiada
+  // pase el cambio de minuto (hasta 15 s): no cuenta la foto cuyo único cambio, carga aparte, es una hora HH:MM.
+  // Cualquier otra foto de más cuenta, también en el cruce: una repetida igual, o una con otra cosa cambiada
   const sinCarga = (f) => JSON.stringify({ ...f.data, meta: { ...f.data.meta, maquina: null } });
   const sinHora = (f) => sinCarga(f).replace(/\b\d\d:\d\d\b/g, 'hh:mm');
   const delMinuto = (f, previa) => sinCarga(f) !== sinCarga(previa) && sinHora(f) === sinHora(previa);
@@ -347,19 +347,61 @@ test('T7 Events_BurstOfChanges_OneSnapshot @story-8.301 @ac-7: cinco cambios jun
   openSync(m);
   const lock = readLock(m);
   const p = page(lock);
-  const contadas = () => p.fotos.filter((f, i) => i === 0 || !delMinuto(f, p.fotos[i - 1])).length;
+  // las fotos que llegaron desde la número `desde` (siempre después de la primera), sin las del cambio de minuto
+  const contadasDesde = (desde) => p.fotos.slice(desde).filter((f, k) => !delMinuto(f, p.fotos[desde + k - 1])).length;
+  // si sobra una foto, el mensaje dice qué cambió cada una respecto de la anterior: sin eso, la CI sólo dice «3, no 2»
+  const cambios = (a, b, ruta = '') => {
+    if (JSON.stringify(a) === JSON.stringify(b)) return [];
+    if (!a || !b || typeof a !== 'object' || typeof b !== 'object') return [`${ruta || '.'}: ${JSON.stringify(a)} → ${JSON.stringify(b)}`.slice(0, 200)];
+    return [...new Set([...Object.keys(a), ...Object.keys(b)])].flatMap((k) => cambios(a[k], b[k], `${ruta}.${k}`));
+  };
+  const fotosDichas = () => p.fotos.map((f, i) => (i === 0 ? '#0 la primera' : `#${i}${delMinuto(f, p.fotos[i - 1]) ? ' (del minuto, no cuenta)' : ''}: ${cambios(p.fotos[i - 1].data, f.data).slice(0, 6).join(' · ')}`)).join('\n');
+  // se espera el hecho (una foto que lo muestra), con el plazo de las esperas como tope
+  const llega = async (titulo, desde) => {
+    const tiene = (f) => JSON.stringify(f.data).includes(JSON.stringify(titulo));
+    const hasta = Date.now() + PLAZO;
+    while (!p.fotos.slice(desde).some(tiene) && Date.now() < hasta) await sleep(50);
+    return p.fotos.slice(desde).some(tiene);
+  };
+  const fila = (titulo) => JSON.stringify({ pendientes: [{ titulo, estado: 'espera' }] });
   try {
     await p.next();
     const coordination = path.join(m.sdir, 'coordination');
     fs.mkdirSync(coordination, { recursive: true });
     const board = path.join(coordination, 'tablero.json');
-    for (let i = 0; i < 5; i += 1) fs.writeFileSync(board, JSON.stringify({ pendientes: [{ titulo: `fila ${i}`, estado: 'espera' }] }));
-    await p.next(PLAZO);
+    // se escribe como board.js: a un temporal, que el servidor no mira, y un renombre. Escrito en el lugar, una lectura
+    // que cae entre el vaciado y la escritura ve el tablero vacío y manda una foto de más
+    const escribir = (texto) => { fs.writeFileSync(`${board}.tmp`, texto); fs.renameSync(`${board}.tmp`, board); };
+    // el tablero existe antes de la ráfaga: el aviso de la carpeta nueva no cae en medio de ella
+    let desde = p.fotos.length;
+    escribir(fila('antes'));
+    assert.ok(await llega('antes', desde), `llegó la foto del tablero nuevo:\n${fotosDichas()}`);
+    // el servidor lee 250 ms (DEBOUNCE_MS) después del último aviso. Si entre dos renombres pasó eso o más, quien escribe
+    // se frenó (con la máquina cargada el sistema lo saca del procesador) y una lectura en el medio es legítima: esa
+    // ráfaga no estuvo junta y se repite con otras filas. Se cuenta la primera que sale junta
+    const ESPERA_DEL_SERVIDOR = 250;
+    let junta = null;
+    const frenadas = [];
+    for (let intento = 0; intento < 5 && junta === null; intento += 1) {
+      desde = p.fotos.length;
+      const horas = [];
+      for (let i = 0; i < 5; i += 1) { escribir(fila(`ráfaga ${intento} fila ${i}`)); horas.push(Date.now()); }
+      assert.ok(await llega(`ráfaga ${intento} fila 4`, desde), `llegó la foto de la ráfaga ${intento}:\n${fotosDichas()}`);
+      const hueco = Math.max(...horas.slice(1).map((h, k) => h - horas[k]));
+      if (hueco < ESPERA_DEL_SERVIDOR) junta = desde; else frenadas.push(hueco);
+    }
+    assert.ok(junta !== null, `ninguna de las cinco ráfagas salió junta: quien escribe se frenó ${frenadas.join(', ')} ms entre dos renombres`);
     await sleep(800);
-    assert.strictEqual(contadas(), 2, 'una sola foto por la ráfaga');
-    fs.writeFileSync(board, fs.readFileSync(board));
+    assert.strictEqual(contadasDesde(junta), 1, `una sola foto por la ráfaga junta (${frenadas.length} frenada(s) antes):\n${fotosDichas()}`);
+    // la foto igual: se espera a que el servidor relea el tablero reescrito, y no tiene que mandar nada
+    const leidas = (await counters(lock)).reads;
+    const antesDeLaIgual = p.fotos.length;
+    escribir(fs.readFileSync(board));
+    const hasta = Date.now() + PLAZO;
+    while ((await counters(lock)).reads <= leidas && Date.now() < hasta) await sleep(50);
+    assert.ok((await counters(lock)).reads > leidas, 'el servidor releyó el tablero reescrito');
     await sleep(900);
-    assert.strictEqual(contadas(), 2, 'la foto igual no se manda');
+    assert.strictEqual(contadasDesde(antesDeLaIgual), 0, `la foto igual no se manda:\n${fotosDichas()}`);
   } finally { p.close(); }
 });
 

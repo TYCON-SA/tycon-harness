@@ -11,7 +11,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   coordinate               lo mismo, sólo para la sesión designada; a cualquier otra le dice qué falta
  *   signature --kind <tema> --title <qué firma> --cwd <carpeta> -- <comando...>
  *                            deja el archivo que el dueño abre con doble clic para firmar en su terminal; sin carpeta
- *                            de firmas en esta máquina, sólo imprime el comando
+ *                            de firmas en esta máquina, sólo imprime el comando. Sólo para la emergencia y lo que pide
+ *                            la contraseña del Mac: cualquier otro comando lo niega y no escribe nada
  *   signature-done <id>      borra el archivo y su pendiente
  *   owner-next [--after <id>]
  *                            lo corre el agente: da lo que sigue de la lista de firmas (scripts/lib/signature-list.js), un
@@ -2962,6 +2963,11 @@ function signature(opts = {}) {
   if (!command.length) return { wrote: false, file: null, id: null, message: 'falta el comando de la firma, después de --' };
   // Un salto de línea parte el renglón del comando: en un .cmd lo que sigue se ejecuta solo.
   if ([cwd, ...command].some((s) => /[\r\n\0]/.test(s))) return { wrote: false, file: null, id: null, message: 'la carpeta o el comando de la firma traen un salto de línea: no escribí el archivo' };
+  // Por la terminal van sólo la emergencia y lo que pide la contraseña del Mac (T-453, T-466): lo demás tiene su cuadro
+  // en la sesión que lo pidió, y un archivo para el doble clic le volvía a dar al dueño un comando de terminal.
+  if (!require('../lib/terminal-offer.js').vaPorLaTerminal(command.join(' '))) {
+    return { wrote: false, file: null, id: null, message: `«${oneLine(title)}» no va por la terminal: por ahí van sólo la emergencia y lo que pide la contraseña del Mac (sudo). Esta firma va por su cuadro, en la sesión que la pidió (owner-next), o por delegación. No escribí nada.` };
+  }
   const printed = `cd ${shQuote(cwd)} && ${command.map(shQuote).join(' ')}`;
   const r = recipe({ home, arnes: opts.arnes, env });
   const folder = r.owner_folder.value;
