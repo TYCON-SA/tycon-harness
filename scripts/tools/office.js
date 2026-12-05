@@ -1744,7 +1744,9 @@ function boardReadOf(sdir, { now } = {}) {
   if (!c || !Array.isArray(c.filas)) return { board: null, problem: 'el tablero del sitio todavía no se leyó' };
   const cambio = Date.parse(c.ultimoCambio || '');
   const writtenAt = Number.isFinite(cambio) ? cambio : (Number.isFinite(c.hora) ? c.hora : null);
-  const raw = { pendientes: c.filas, ...(Array.isArray(c.teToca) && c.teToca.length ? { meta: { teToca: c.teToca } } : {}) };
+  // con las fechas de «Te toca» (vencen a las 24 h) y el inicio del pronóstico, igual que el tablero local
+  const meta = BR.metaDeLaCopia(c);
+  const raw = { pendientes: c.filas, ...(meta ? { meta } : {}) };
   let cola = [];
   try { cola = BR.pendientesDeCola(sdir); } catch { /* sin cola legible, sin tarjetas de la cola */ }
   try { return { board: buildBoard(raw, { now, writtenAt }), writtenAt, compartido: true, copiaHora: Number.isFinite(c.hora) ? c.hora : null, cola }; } catch (e) {

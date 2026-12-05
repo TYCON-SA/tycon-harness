@@ -761,6 +761,6 @@ function metaDeLaCopia(c) {
 }
 
 module.exports = {
-  run, decidir, drain, vaciarCola, sync, migrar, sharedMode, usaElSitio, porElHijo, rawDeLaCopia,
+  run, decidir, drain, vaciarCola, sync, migrar, sharedMode, usaElSitio, porElHijo, rawDeLaCopia, metaDeLaCopia,
   leerCopia, escribirCopia, leerCola, pendientesDeCola, leerNombres, clasificar, cortar, files, PARTE_TOPE, VIEJO_MS,
 };

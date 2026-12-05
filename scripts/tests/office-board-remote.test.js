@@ -406,6 +406,38 @@ test('T32 BoardRemote_PaseAdversarial_Regresiones @story-8.341 @ac-8', async () 
   } finally { await sitio.cerrar(); }
 });
 
+test('T33 BoardRemote_PaseAdversarial2_Regresiones @story-8.341 @ac-3', async () => {
+  const { sitio, m } = await compartidaSinRed();
+  try {
+    sitio.modo = null;
+    // un campo vacío lo saca, igual que en el tablero local
+    assert.strictEqual((await correr(m, sitio.base, ['set', 'T-1', 'orden=3'])).code, 0);
+    const r = await correr(m, sitio.base, ['set', 'T-1', 'orden=', 'pedido=']);
+    assert.strictEqual(r.code, 0, r.texto);
+    const f = filasDelSitio(sitio.dataDir).find((x) => x.id === 'T-1');
+    assert.ok(!('orden' in f) || f.orden == null, 'el orden se fue');
+    assert.ok(!('pedido' in f) || f.pedido == null, 'el pedido se fue');
+    // un tablero entero con el meta roto no entra: dejaría a todas las máquinas sin poder leerlo
+    const malo = await sitio.tablero.atender({ comando: 'read', zona: ZONA }, { persona: 'dev.a@acme.example', maquina: 'maquina-a', huella: 'a'.repeat(64) });
+    const base = malo.cuerpo.base;
+    for (const meta of [{ teToca: [1, {}] }, { pronosticoDesde: 'basura' }, { teTocaDesde: 5 }]) {
+      const s = await sitio.tablero.atender({ comando: 'save', zona: ZONA, pedido: `meta-${JSON.stringify(meta)}`, at: Date.now(), tablero: { pendientes: filasDelSitio(sitio.dataDir), meta: { ...meta, base } } }, { persona: 'dev.a@acme.example', maquina: 'maquina-a', huella: 'a'.repeat(64) });
+      assert.strictEqual(s.status, 422, JSON.stringify(meta));
+    }
+    // la oficina lee las fechas de «Te toca» de la copia: una línea de hace 3 días vence y el pronóstico trae su arranque
+    const archivo = coord(m, 'tablero-sitio.json');
+    const c = leerJson(archivo);
+    // la fecha va como la escribe board.js: hora local AAAA-MM-DDTHH:MM
+    const d = new Date(Date.now() - 3 * 24 * 3600 * 1000);
+    const dos = (n) => String(n).padStart(2, '0');
+    const hace3 = `${d.getFullYear()}-${dos(d.getMonth() + 1)}-${dos(d.getDate())}T${dos(d.getHours())}:${dos(d.getMinutes())}`;
+    fs.writeFileSync(archivo, JSON.stringify({ ...c, teToca: ['línea vieja'], teTocaDesde: { 'línea vieja': hace3 }, pronosticoDesde: '2026-11-01', ultimoCambio: new Date().toISOString() }));
+    const leida = require(path.join(ROOT, 'scripts', 'tools', 'office.js')).boardReadOf(m, { now: Date.now() });
+    assert.strictEqual(leida.board.pronosticoDesde, '2026-11-01');
+    assert.ok(!(leida.board.teToca || []).includes('línea vieja'), 'la línea de hace 3 días ya venció');
+  } finally { await sitio.cerrar(); }
+});
+
 test('T6 BoardRemote_SinRed_VaALaCola @story-8.341 @ac-5', async () => {
   const { sitio, m } = await compartidaSinRed();
   try {

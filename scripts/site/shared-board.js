@@ -420,6 +420,21 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
   }
 
   /** Los archivos de la migración juntados y validados, sin escribir nada; `{ problema }` si algo falta o no pasa. */
+  /**
+   * Lo que el sitio acepta en el `meta` de un tablero que llega entero (save, migración): «Te toca» como textos, sus
+   * fechas como un mapa de textos y el inicio del pronóstico como un día que existe. Lo que no pasa dejaría a todas las
+   * máquinas sin poder leer el tablero.
+   */
+  function problemasDeMeta(meta) {
+    if (meta == null) return [];
+    if (!esObjeto(meta)) return ['el meta del tablero va como un objeto'];
+    const ps = [];
+    if (meta.teToca != null && !(Array.isArray(meta.teToca) && meta.teToca.every((x) => typeof x === 'string' && x.length <= B.TEXT_MAX))) ps.push(`«Te toca» va como una lista de textos de hasta ${B.TEXT_MAX} letras`);
+    if (meta.teTocaDesde != null && !(esObjeto(meta.teTocaDesde) && Object.values(meta.teTocaDesde).every((x) => typeof x === 'string'))) ps.push('las fechas de «Te toca» van como un mapa de textos');
+    if (meta.pronosticoDesde != null) { const p = B.metaProblem('pronosticoDesde', meta.pronosticoDesde); if (p) ps.push(p.split('. ')[0]); }
+    return ps;
+  }
+
   async function juntar(id) {
     const carpeta = carpetaDe(id);
     const leerParte = async (n) => { try { return JSON.parse(await fsp.readFile(path.join(carpeta, `parte-${n}.json`), 'utf8')); } catch { return null; } };
@@ -441,6 +456,8 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     const parse = (k, defecto) => { if (textos[k] == null) return defecto; try { return JSON.parse(textos[k]); } catch { return undefined; } };
     const raw = parse('tablero');
     if (!esObjeto(raw) || !Array.isArray(raw.pendientes)) return { problema: regla(['el tablero no tiene la forma de un tablero']) };
+    const meta = problemasDeMeta(raw.meta);
+    if (meta.length) return { problema: regla(meta) };
     const nums = parse('numeros', { ultimo: 0, dados: {} });
     if (!esObjeto(nums) || !Number.isInteger(nums.ultimo) || nums.ultimo < 0) return { problema: regla(['tablero-numeros.json no trae el último número dado']) };
     if (textos.fotos != null && !esObjeto(parse('fotos'))) return { problema: regla(['tablero-fotos.json no es un mapa por día']) };
@@ -570,7 +587,9 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     set(todo, cuerpo, quien) {
       if (!esObjeto(cuerpo.campos)) return regla(['set va con campos, un objeto']);
       if ('ultimoHecho' in cuerpo.campos) return regla(['ultimoHecho lo escribe sólo el sync del sitio']);
-      const forma = B.rowShape(cuerpo.campos);
+      // un campo vacío lo saca, igual que en el tablero local: la forma se mira sólo en lo que queda con valor
+      const conValor = Object.fromEntries(Object.entries(cuerpo.campos).filter(([, v]) => v !== ''));
+      const forma = B.rowShape(conValor);
       if (forma.length) return regla(forma);
       return deUnaFila(todo, cuerpo, quien, (raw) => B.changes.set(raw, cuerpo.id, cuerpo.campos));
     },
@@ -608,7 +627,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
         const cambiaron = Object.keys(diferenciasDeFilas(todo.raw.pendientes, t.pendientes)).filter((id) => /^T-/.test(id));
         return falla(409, 'base_vieja', 'el tablero cambió desde que lo leíste: no escribí nada. Leelo de nuevo y pasale tus cambios', { cambiaron });
       }
-      const forma = formaDe(t.pendientes);
+      const forma = [...formaDe(t.pendientes), ...problemasDeMeta(t.meta)];
       if (forma.length) return regla(forma);
       // el ultimoHecho de cada fila es el del sitio, nunca el del cuerpo; los pedidos, los del sitio
       const delSitio = new Map(todo.raw.pendientes.filter(esObjeto).map((r) => [r.id, r.ultimoHecho]));
