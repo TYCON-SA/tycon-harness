@@ -3,16 +3,16 @@
 // no, y qué decide la plataforma de cada operación. Lo comparten el lector de integraciones (que valida los manifiestos
 // de los conectores) y la capa (scripts/lib/platform/platform.js), sin requerirse entre ellos.
 
-// Las veintiuna operaciones: cinco del pedido de trabajo (crear, cambiar, cerrar, buscar por etiqueta y leer su estado),
-// seis del pedido de cambio (abrir, votar, listar los abiertos, leer uno por su número, sus archivos y traerle la rama
-// destino), lo asignado, la CI (leerla, por qué salió en rojo y relanzar lo que falló), la cola,
+// Las veintitrés operaciones: seis del pedido de trabajo (crear, cambiar, cerrar, buscar por etiqueta, leer su estado y
+// el comentario vivo de la ejecución), siete del pedido de cambio (abrir, votar, listar los abiertos, leer uno por su
+// número, sus archivos, traerle la rama destino y el comentario vivo de la ejecución), lo asignado, la CI (leerla, por qué salió en rojo y relanzar lo que falló), la cola,
 // los despliegues, la regla de aprobación de una rama, las alertas abiertas del análisis de seguridad en la rama
 // principal, y los repos de una fuente (listarlos y clonar uno). Un conector declara cuáles implementa; las demás
 // contestan no_soportado.
 const OPERATIONS = Object.freeze([
-  'work-item.create', 'work-item.update', 'work-item.close', 'work-item.find', 'work-item.read',
+  'work-item.create', 'work-item.update', 'work-item.close', 'work-item.find', 'work-item.read', 'work-item.status-comment',
   'change-request.open', 'change-request.vote', 'change-request.list', 'change-request.read',
-  'change-request.files', 'change-request.update',
+  'change-request.files', 'change-request.update', 'change-request.status-comment',
   'assigned.list', 'ci.read', 'ci.why', 'ci.rerun', 'queue.read', 'deployments.read', 'branch-rules.read', 'security-alerts.list',
   'repos.list', 'repos.clone',
 ]);
@@ -21,7 +21,7 @@ const OPERATIONS = Object.freeze([
 const REASONS = Object.freeze(['sin_plataforma', 'sin_credencial', 'no_soportado', 'no_encontrado', 'rechazado', 'red', 'no_medido']);
 
 // Las operaciones atadas a un repo: van por la plataforma que declara ese repo en team-repos.json.
-const REPO_OPERATIONS = Object.freeze(['change-request.open', 'change-request.vote', 'change-request.list', 'change-request.read', 'change-request.files', 'change-request.update', 'ci.read', 'ci.why', 'ci.rerun', 'branch-rules.read', 'security-alerts.list']);
+const REPO_OPERATIONS = Object.freeze(['change-request.open', 'change-request.vote', 'change-request.list', 'change-request.read', 'change-request.files', 'change-request.update', 'change-request.status-comment', 'ci.read', 'ci.why', 'ci.rerun', 'branch-rules.read', 'security-alerts.list']);
 
 // Las operaciones de una fuente (un dueño o un grupo de repos que mide la noche, `nightly.sources` de operations.json):
 // van por la plataforma de esa fuente (`source.platform`), nunca por el perfil ni por el repo actual.
@@ -31,7 +31,7 @@ const SOURCE_OPERATIONS = Object.freeze(['repos.list', 'repos.clone']);
 const AREAS = Object.freeze(['default', 'workItems', 'queue']);
 const AREA_OF = Object.freeze({
   'work-item.create': 'workItems', 'work-item.update': 'workItems', 'work-item.close': 'workItems',
-  'work-item.find': 'workItems', 'work-item.read': 'workItems',
+  'work-item.find': 'workItems', 'work-item.read': 'workItems', 'work-item.status-comment': 'workItems',
   'assigned.list': 'workItems', 'queue.read': 'queue', 'deployments.read': 'default',
 });
 
@@ -147,6 +147,31 @@ function openProblem(a) {
 }
 
 /**
+ * El comentario vivo de una ejecución (T-521): un solo comentario por destino, que el conector crea la primera vez y
+ * después edita. Lo encuentra por la marca oculta con la clave de la ejecución, que el núcleo pone en el texto; edita
+ * sólo uno que la lleve. `statusMarker(key)` arma esa marca.
+ */
+const STATUS_KEY = /^[A-Za-z0-9._-]{1,120}$/;
+function statusMarker(key) {
+  return `<!-- tycon-run-status:${String(key).replace(/[^A-Za-z0-9._-]/g, '_')} -->`;
+}
+
+/**
+ * Si los argumentos de `change-request.status-comment` (`{ number, text, key }`) o `work-item.status-comment`
+ * (`{ id, text, key }`) tienen la forma del contrato: el texto trae la marca de esa clave. Devuelve el problema, o null.
+ */
+function statusCommentProblem(operation, a) {
+  if (a === null || typeof a !== 'object' || Array.isArray(a)) return 'los argumentos no son un objeto';
+  if (!(typeof a.key === 'string' && STATUS_KEY.test(a.key))) return `key tiene que ser la clave de la ejecución (letras, números, «.», «_» y «-»; es ${JSON.stringify(a.key)})`;
+  if (!(typeof a.text === 'string' && a.text.includes(statusMarker(a.key)))) return 'text tiene que traer la marca de su clave (statusMarker)';
+  if (a.text.length > 65000) return `text pasa el tope de 65000 caracteres (tiene ${a.text.length})`;
+  if (operation === 'change-request.status-comment' && !(Number.isInteger(a.number) && a.number > 0)) return `number tiene que ser el número del pedido (es ${JSON.stringify(a.number)})`;
+  if (operation === 'work-item.status-comment' && !((Number.isInteger(a.id) && a.id > 0) || (typeof a.id === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(a.id)))) return `id tiene que ser el del pedido de trabajo (es ${JSON.stringify(a.id)})`;
+  return null;
+}
+const STATUS_OPERATIONS = Object.freeze(['change-request.status-comment', 'work-item.status-comment']);
+
+/**
  * Lo que le falta a la regla de aprobación de una rama (`branch-rules.read`) para frenar un pedido que nadie aprobó:
  * `[]` si sirve. Sirve la que está prendida, bloquea, pide al menos una aprobación, cuenta el voto de quien abrió el
  * pedido y borra los votos con cada empuje nuevo. El voto de quien abre cuenta porque las sesiones abren los pedidos con
@@ -165,4 +190,4 @@ function approvalFaults(a) {
   return out;
 }
 
-module.exports = { OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, sourceArgsProblem, AREAS, AREA_OF, ESTIMATE_OPERATIONS, ESTIMATE_UNITS, areaOf, shapeProblem, verdictOf, estimateProblem, openProblem, approvalFaults };
+module.exports = { OPERATIONS, REASONS, REPO_OPERATIONS, SOURCE_OPERATIONS, sourceArgsProblem, AREAS, AREA_OF, ESTIMATE_OPERATIONS, ESTIMATE_UNITS, areaOf, shapeProblem, verdictOf, estimateProblem, openProblem, approvalFaults, statusMarker, statusCommentProblem, STATUS_OPERATIONS };

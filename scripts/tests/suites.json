@@ -845,6 +845,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-521: el comentario vivo de la ejecución en el pedido y la tarjeta: el texto (pasos, cumple/falta/verificar a mano, sin matriz, sin sitio, sin el texto de los criterios si la historia es de otro repo), el escritor (sólo si cambió, una falla no frena y se reintenta) y los conectores de GitHub y Azure DevOps contra plataformas falsas.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-status-comment.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el cambio a mano del estado de una historia lo ve el freno en cada tanda del bloque pipelines (la forma de lista y la de mapa), no sólo en la última.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/story-transition.test.js",

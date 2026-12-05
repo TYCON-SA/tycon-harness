@@ -288,6 +288,14 @@ function leerPedido(args, ctx) {
   };
 }
 
-module.exports = { 'change-request.open': abrirPedido, 'change-request.list': listarPedidos, 'change-request.read': leerPedido };
+/** El comentario vivo de la ejecución en el pedido (T-521): un hilo cerrado, status-comments.js. */
+function comentarioDeLaEjecucion(args, ctx) {
+  const repo = ctx.repo || {};
+  const o = orgDe(repo);
+  if (o.problem) return o.problem;
+  return require('./status-comments.js').upsertThread(ctx, { org: o.value, repo, args, correrAz, no });
+}
+
+module.exports = { 'change-request.open': abrirPedido, 'change-request.list': listarPedidos, 'change-request.read': leerPedido, 'change-request.status-comment': comentarioDeLaEjecucion };
 // para las pruebas; no enumerables, así el conector no las toma por operaciones
 for (const [k, v] of Object.entries({ llamadaAz, asunto, textoParaAz, correrAz, orgDe })) Object.defineProperty(module.exports, k, { value: v, enumerable: false });

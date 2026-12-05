@@ -95,6 +95,9 @@
     "const bad = list.ok && !Array.isArray(list.json) ? 'az pipelines list no devolvió una lista' : null;",
     "if (!runs.ok || !Array.isArray(runs.json)) { fail(label, `runs list ${p.id}`, runs.error || 'az pipelines runs list no devolvió una lista', extra); continue; }"
   ],
+  "integrations/azure-devops/scripts/status-comments.js": [
+    "*   listar:  az devops invoke --area git --resource pullRequestThreads --route-parameters project=<p> repositoryId=<repo>"
+  ],
   "guides/integrations/ado-in-the-core.en.md": [
     "**Best-effort validation**: if the auto-derivation produces a path, once per session check that the iteration exists (`az boards iteration project list --project <p>`). If it does NOT exist, fall back to the backlog + a warning to the dev. Do NOT block the WI creation.",
     "**Why**: with `ado_iteration_path: \"\"` in the config, a WI lands in the backlog (`IterationPath=<proyecto>`) even if the story has `sprint: <N>` in the frontmatter, and it has to be moved by hand with `az boards work-item update --iteration \"<proyecto>\\Sprint <N>\"`. Resolving the IterationPath from the story's sprint closes that gap.",

@@ -635,6 +635,13 @@ function asignados(args, ctx) {
   return { ok: true, value };
 }
 
-module.exports = { 'change-request.open': abrirPedido, 'change-request.list': listarPedidos, 'change-request.read': leerPedido, 'assigned.list': asignados };
+/** El comentario vivo de la ejecución en el pedido (T-521): status-comments.js. */
+function comentarioDeLaEjecucion(args, ctx) {
+  const repo = repoDe(ctx);
+  if (!repo) return no('rechazado', 'el repo no tiene la forma dueño/nombre de GitHub');
+  return require('./status-comments.js').upsert(ctx, repo, args.number, args);
+}
+
+module.exports = { 'change-request.open': abrirPedido, 'change-request.list': listarPedidos, 'change-request.read': leerPedido, 'assigned.list': asignados, 'change-request.status-comment': comentarioDeLaEjecucion };
 // los ayudantes que reusa la lectura de la CI y de la cola (y la limpieza, para las pruebas), fuera del mapa de operaciones
 for (const [k, v] of Object.entries({ todas, controles, repoDe, MALOS, sinSalteos, deGraphql, conAnalisis, analisisDelRepo, topeDe, motivoDelRegistro })) Object.defineProperty(module.exports, k, { value: v, enumerable: false });

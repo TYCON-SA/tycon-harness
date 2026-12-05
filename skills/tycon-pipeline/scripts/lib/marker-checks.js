@@ -796,6 +796,8 @@ function registrarRunCheck(name, cmdArgv, marker, exitCode, durationMs, salida) 
     ...(exitCode === 0 ? {} : colaParaElRegistro(salida)),
   });
   process.stdout.write(`check ${name}: ${status} (${prov}, ${durationMs}ms)\n`);
+  // el comentario vivo del pedido y la tarjeta, con la matriz recién medida (T-521): de fondo, nunca frena
+  if (name === 'acmatrix') { try { require('./status-comment-writer.js').launch({ marker: readMarker() || marker, measure: true }); } catch (_) { /* no frena */ } }
   // exitCode y no process.exit(): con la salida a un pipe (macOS) process.exit puede cortar lo que la
   // consola todavía no escribió. El hijo ya cerró: no queda nada que mantenga vivo al proceso.
   process.exitCode = exitCode;

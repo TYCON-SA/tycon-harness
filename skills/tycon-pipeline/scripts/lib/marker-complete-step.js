@@ -1314,6 +1314,8 @@ function decirRenglonDelPaso(marker, paso) {
     const l = require('./run-lines.js').stepLine({ marker, stateDir: STATE_DIR }, paso);
     if (l) process.stderr.write(`[paso] ${l}\n`);
   } catch (e) { process.stderr.write(`[paso] no pude armar el renglón del paso (${e.message})\n`); }
+  // el comentario vivo del pedido y la tarjeta (T-521): de fondo, nunca frena el paso
+  try { require('./status-comment-writer.js').launch({ marker }); } catch (_) { /* no frena */ }
 }
 
 module.exports = {
