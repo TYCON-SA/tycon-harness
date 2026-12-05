@@ -119,9 +119,11 @@ frontmatter (`git log`) y ofrecer: **retomar** (resumen de engram, `git status`,
 «Armar el plan» e «Implementar» corren INLINE en el modelo de la sesión, que sólo la persona cambia con `/model`. La
 salida de `start` trae `model_hint` (también suelto: `pipeline.js model-hint --story <spec>`):
 
-- **LOW** → `sonnet` (`also_ok: [opus]`) · **NORMAL común** → `opus` · **NORMAL con ≥2 señales pesadas** (superficie
-  >12 archivos, ≥10 ACs, código nuevo amplio, varias tandas, migración más código, alcance firmado) → `opus` con effort
-  `xhigh`; `fable` sólo si la organización lo declara (`models.session.heavy`).
+- **LOW** → equilibrado (`sonnet`, `also_ok: [opus]`) · **NORMAL común** → potente (`opus`) · **NORMAL con ≥2 señales
+  pesadas** (superficie >12 archivos, ≥10 ACs, código nuevo amplio, varias tandas, migración más código, alcance
+  firmado) → potente con effort `xhigh`; el máximo sólo si la organización lo declara (`models.session.heavy`). Entre
+  paréntesis, el valor que devuelve `model_hint` (el apodo de Claude Code; `guides/harness-cost-tiering.md` dice cómo
+  se traduce cada nivel).
 
 Comparar `recommended_session_model` (más `also_ok`) con el modelo REAL de la sesión (lo dice el prompt de sistema).
 Si está en el set, seguir en silencio. Si no, UN anuncio de una línea, en ambas direcciones (más y menos potente):
