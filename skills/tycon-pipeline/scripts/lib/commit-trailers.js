@@ -1,0 +1,286 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * commit-trailers.js — las líneas de cola de git que dicen de qué ejecución salió un commit.
+ *
+ * Un commit hecho dentro de una ejecución lleva al final:
+ *   Harness-Story: <historia>             (sólo en el pipeline)
+ *   Harness-Run: <carpeta de la ejecución> (pipeline: `<clave>-<sello>`; camino rápido: `fast-path-<sello>`)
+ *   Harness-Lane: fast-path               (sólo en el camino rápido)
+ *   Harness-Model-Level: economy | balanced | strong | max
+ *   Harness-Model: <modelo concreto>      (sólo si la herramienta lo da, no un apodo)
+ *
+ * Todo sale del estado de la ejecución de la sesión (su marcador o su carril rápido firmado), nunca de lo que escriba el
+ * agente: una línea de rastro falsa es peor que ninguna. Sin ejecución en ese repo, no hay líneas. Sin modelo conocido,
+ * no hay líneas de modelo.
+ *
+ * La sesión sale de la consola (CLAUDE_CODE_SESSION_ID o CODEX_SESSION_ID). El repo, de git (`--show-toplevel`), y tiene
+ * que ser el de la ejecución: un commit en otro repo no es de esa ejecución.
+ *
+ * Uso:
+ *   node commit-trailers.js add <archivo del mensaje>   agrega (o corrige) las líneas en el archivo; sin ejecución, nada
+ *   node commit-trailers.js show                        imprime las líneas de esta sesión en este repo
+ * El freno del commit (on-pre-commit.js) usa `expectedFor` y `missingIn`.
+ */
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { execFileSync } = require('child_process');
+
+const KEYS = Object.freeze({
+  story: 'Harness-Story',
+  run: 'Harness-Run',
+  lane: 'Harness-Lane',
+  level: 'Harness-Model-Level',
+  model: 'Harness-Model',
+});
+const FAST_PATH = 'fast-path';
+
+const lazy = (f) => { let v; return () => (v === undefined ? (v = f()) : v); };
+const MODELS = lazy(() => require('./models.js'));
+const IO = lazy(() => require('./story-gate-io.js'));
+
+/** La sesión de la consola, o null. */
+function sessionFromEnv(env = process.env) {
+  return (env && (env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID)) || null;
+}
+
+const sello = (iso) => {
+  const t = Date.parse(iso || '');
+  return Number.isNaN(t) ? null : new Date(t).toISOString().replace(/[-:T]/g, '').slice(0, 14);
+};
+
+/** El nivel y, si es concreto, el modelo. Un apodo (opus) da sólo el nivel; algo desconocido, nada. */
+function modelLines(model) {
+  if (typeof model !== 'string' || !model.trim()) return [];
+  const M = MODELS();
+  const crudo = model.trim();
+  const familia = M.normalizeSessionModel(crudo);
+  const nivel = familia ? M.levelOf(familia) : null;
+  if (!nivel) return [];
+  const out = [[KEYS.level, nivel]];
+  const sinCorchetes = crudo.replace(/\[[^\]]*\]$/, '');
+  if (!M.MODELS.includes(sinCorchetes.toLowerCase()) && !M.LEVELS.includes(sinCorchetes.toLowerCase())) out.push([KEYS.model, sinCorchetes]);
+  return out;
+}
+
+/**
+ * PURA. Las líneas para un commit en `repo`, desde el marcador y el carril rápido de la sesión.
+ * `sameRepo(a, b)` compara dos carpetas (la de IO resuelve enlaces). → { trailers: [[clave, valor]…], source }
+ * `source`: 'run' (pipeline) | 'fast-path' | null (sin ejecución en ese repo).
+ */
+function trailersFrom({ marker, adhoc, repo, env = {}, sameRepo = (a, b) => path.resolve(a) === path.resolve(b) } = {}) {
+  const ninguna = { trailers: [], source: null };
+  if (!repo) return ninguna;
+  if (marker && marker.storyId && marker.repoPath && sameRepo(marker.repoPath, repo)) {
+    const t = [[KEYS.story, String(marker.storyId)]];
+    if (typeof marker.runDir === 'string' && marker.runDir.trim()) t.push([KEYS.run, path.basename(marker.runDir.replace(/[\\/]+$/, ''))]);
+    t.push(...modelLines(marker.sessionModel || env.ANTHROPIC_MODEL));
+    return { trailers: t, source: 'run' };
+  }
+  if (adhoc && adhoc.declaredAt) {
+    // `bases` es `{ <repo>: <su base> }` (adhoc-base.js); una lista de repos también vale
+    const deBases = Array.isArray(adhoc.bases) ? adhoc.bases : (adhoc.bases && typeof adhoc.bases === 'object' ? Object.keys(adhoc.bases) : []);
+    const repos = [...deBases, adhoc.cwd].filter((x) => typeof x === 'string' && x);
+    const s = sello(adhoc.declaredAt);
+    if (s && repos.some((r) => sameRepo(r, repo))) {
+      return { trailers: [[KEYS.lane, FAST_PATH], [KEYS.run, `${FAST_PATH}-${s}`], ...modelLines(env.ANTHROPIC_MODEL)], source: FAST_PATH };
+    }
+  }
+  return ninguna;
+}
+
+const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return path.resolve(p); } };
+
+function gitTop(cwd) {
+  try {
+    return execFileSync('git', ['rev-parse', '--show-toplevel'], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, windowsHide: true }).trim() || null;
+  } catch (_) { return null; }
+}
+
+/** Las líneas para un commit de esta sesión en `repo` (la carpeta de git). Lee el estado de la máquina. */
+function expectedFor({ repo, sessionId, env = process.env, stateDir } = {}) {
+  if (!sessionId || !repo) return { trailers: [], source: null };
+  const io = IO();
+  const dir = stateDir || io.DEFAULT_STATE_DIR;
+  const marker = io.readMarker(dir, sessionId);
+  let adhoc = null;
+  if (!marker) adhoc = io.adhocFirmado(dir, sessionId, io.readAdhoc(dir, sessionId));
+  return trailersFrom({ marker, adhoc, repo, env, sameRepo: (a, b) => real(a) === real(b) });
+}
+
+/** Las líneas de cola de un mensaje: `Clave: valor` del último párrafo. */
+function parseTrailers(message) {
+  const parrafos = String(message || '').replace(/\r\n/g, '\n').replace(/^#.*$/gm, '').trim().split(/\n\s*\n/);
+  const ultimo = parrafos.length > 1 ? parrafos[parrafos.length - 1] : '';
+  const out = [];
+  for (const l of ultimo.split('\n')) { const m = l.match(/^([A-Za-z0-9-]+):\s*(.*?)\s*$/); if (m) out.push([m[1], m[2]]); }
+  return out;
+}
+
+/** Las líneas esperadas que faltan en el mensaje, o que dicen otro valor. */
+function missingIn(message, trailers) {
+  const tiene = parseTrailers(message);
+  return (trailers || []).filter(([k, v]) => !tiene.some(([k2, v2]) => k2.toLowerCase() === k.toLowerCase() && v2 === v));
+}
+
+/** El mensaje con las líneas puestas: las de la ejecución reemplazan a las de la misma clave. */
+function withTrailers(message, trailers) {
+  if (!trailers || !trailers.length) return message;
+  const propias = new Set(Object.values(KEYS).map((k) => k.toLowerCase()));
+  const texto = String(message || '').replace(/\r\n/g, '\n').replace(/\s+$/, '');
+  const parrafos = texto.split(/\n\s*\n/);
+  const ultimo = parrafos.length > 1 ? parrafos[parrafos.length - 1] : null;
+  const esCola = ultimo !== null && ultimo.split('\n').every((l) => /^[A-Za-z0-9-]+:\s/.test(l) || /^\s/.test(l));
+  const nuevas = trailers.map(([k, v]) => `${k}: ${v}`);
+  if (esCola) {
+    const quedan = ultimo.split('\n').filter((l) => { const m = l.match(/^([A-Za-z0-9-]+):/); return !(m && propias.has(m[1].toLowerCase())); });
+    parrafos[parrafos.length - 1] = [...quedan, ...nuevas].join('\n');
+    return `${parrafos.join('\n\n')}\n`;
+  }
+  return `${texto}\n\n${nuevas.join('\n')}\n`;
+}
+
+/** El comando que agrega las líneas a un archivo de mensaje: lo que el freno le dice al agente. */
+function addCommand(messageFile) {
+  return `node "${__filename}" add ${messageFile ? `"${messageFile}"` : '<archivo del mensaje>'}`;
+}
+
+/**
+ * Las líneas como opciones de `git commit`, para quien arma el comando entero: `--trailer=Clave=valor` si el valor no
+ * tiene nada que el shell lea (así entra también dentro de un `sh -c "…"`), y si no, `--trailer "Clave: valor"`.
+ */
+function trailerOptions(trailers) {
+  return (trailers || []).map(([k, v]) => (/^[A-Za-z0-9._\-/]+$/.test(v) ? `--trailer=${k}=${v}` : `--trailer ${JSON.stringify(`${k}: ${v}`)}`)).join(' ');
+}
+
+// `--trailer Clave=valor` y `Clave: valor` son la misma línea para git: se escribe siempre con «: »
+const unaLineaDeCola = (v) => { const m = /^([A-Za-z0-9-]+)\s*[:=]\s*(.*)$/s.exec(String(v)); return m ? `${m[1]}: ${m[2]}` : String(v); };
+
+function gitMessageOf(dir, ref) {
+  try {
+    return execFileSync('git', ['log', '-1', '--format=%B', ref], { cwd: dir, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000, windowsHide: true });
+  } catch (_) { return null; }
+}
+
+/**
+ * El mensaje de un `git commit` desde sus palabras (lo que sigue a `commit`), como lo arma git: cada `-m` es un párrafo,
+ * `-F` es un archivo (relativo a la carpeta del commit), `--trailer` suma una línea de cola, `-C`/`--reuse-message` y
+ * `--amend --no-edit` reusan un mensaje ya escrito. → { message, file, known }. `known: false` = no se puede saber sin
+ * abrir el editor (o `-F -`).
+ */
+function messageFromCommitArgs(words, dir) {
+  const ms = [];
+  const colas = [];
+  let file = null;
+  let reuse = null;
+  let amend = false;
+  let noEdit = false;
+  let desconocido = false;
+  const largas = { message: 'm', file: 'F', trailer: 'T', 'reuse-message': 'C', 'reedit-message': 'c' };
+  const tomar = (op, v) => {
+    if (op === 'm') ms.push(v);
+    else if (op === 'F') file = v;
+    else if (op === 'T') colas.push(unaLineaDeCola(v));
+    else if (op === 'C') reuse = v;
+    else if (op === 'c') desconocido = true;
+  };
+  for (let i = 0; i < words.length; i += 1) {
+    const w = String(words[i]);
+    if (w === '--') break;
+    if (w === '--amend') { amend = true; continue; }
+    if (w === '--no-edit') { noEdit = true; continue; }
+    const larga = /^--([a-z-]+)(?:=(.*))?$/s.exec(w);
+    if (larga) {
+      const nombre = Object.keys(largas).find((k) => k === larga[1] || (larga[1].length > 2 && k.startsWith(larga[1])));
+      if (!nombre) continue;
+      if (larga[2] !== undefined) tomar(largas[nombre], larga[2]);
+      else { tomar(largas[nombre], words[i + 1] == null ? '' : String(words[i + 1])); i += 1; }
+      continue;
+    }
+    const corta = /^-([a-zA-Z]+)(.*)$/s.exec(w);
+    if (!corta) continue;
+    const letras = corta[1] + corta[2];
+    for (let k = 0; k < letras.length; k += 1) {
+      const c = letras[k];
+      if ('mFCct'.includes(c)) {
+        const resto = letras.slice(k + 1);
+        const v = resto !== '' ? resto : (words[i + 1] == null ? '' : String(words[i + 1]));
+        if (resto === '') i += 1;
+        if (c === 't') desconocido = true; else tomar(c, v);
+        break;
+      }
+    }
+  }
+  let base = null;
+  // un `-m "$(cat <<EOF …)"`: el lector del shell no expande la sustitución, así que ese texto no es el mensaje
+  if (ms.some((x) => /\$\(|`/.test(x))) desconocido = true;
+  if (ms.length) base = ms.join('\n\n');
+  else if (file === '-') file = null;
+  else if (file !== null) {
+    const abs = path.resolve(dir || process.cwd(), file);
+    try { base = fs.readFileSync(abs, 'utf8'); } catch (_) { base = null; }
+    file = abs;
+  } else if (reuse !== null) base = gitMessageOf(dir, reuse);
+  else if (amend && noEdit) base = gitMessageOf(dir, 'HEAD');
+  // sin poder leer el cuerpo, las `--trailer` igual terminan en el mensaje: git las agrega a lo que sea
+  if (base === null || desconocido) return { message: null, file, known: false, trailersOnly: colas.length ? `x\n\n${colas.join('\n')}\n` : null };
+  const message = colas.length ? `${base.replace(/\s+$/, '')}\n\n${colas.join('\n')}\n` : base;
+  return { message, file, known: true };
+}
+
+/**
+ * El veredicto del freno del commit para un `git commit` de la sesión: `{ block, warn }` (textos o null).
+ * Con una ejecución del pipeline en ese repo y el mensaje sin sus líneas (o con otro valor), frena y dice el comando que
+ * las agrega. En el camino rápido sólo avisa. Sin ejecución, nada.
+ */
+function verdictForCommit({ words, dir, sessionId, env = process.env, stateDir } = {}) {
+  const repo = dir ? gitTop(dir) : null;
+  const esperado = expectedFor({ repo, sessionId, env, stateDir });
+  if (!esperado.trailers.length) return { block: null, warn: null, source: null };
+  const m = messageFromCommitArgs(words || [], dir);
+  const lista = (xs) => xs.map(([k, v]) => `${k}: ${v}`).join(' · ');
+  let faltan;
+  let porque;
+  if (!m.known) {
+    faltan = m.trailersOnly ? missingIn(m.trailersOnly, esperado.trailers) : esperado.trailers;
+    porque = 'no puedo leer el mensaje de este commit (editor, `-F -` o un archivo que no está) y sus `--trailer` no traen las líneas';
+  }
+  else { faltan = missingIn(m.message, esperado.trailers); porque = 'al mensaje le faltan sus líneas de rastro'; }
+  if (!faltan.length) return { block: null, warn: null, source: esperado.source };
+  const como = `Escribí el mensaje en un archivo, agregale las líneas con: ${addCommand(m.file)} — y commiteá con git commit -F <ese archivo>.`;
+  if (esperado.source === 'run') {
+    return { block: `🔒 rastro: este commit es de una ejecución y ${porque} (${lista(faltan)}). ${como}`, warn: null, source: 'run' };
+  }
+  return { block: null, warn: `rastro: este commit es del camino rápido y ${porque} (${lista(faltan)}). ${como}`, source: esperado.source };
+}
+
+function main(argv) {
+  const [cmd, archivo] = argv;
+  const sesion = sessionFromEnv();
+  const repo = gitTop(process.cwd());
+  if (cmd === 'show') {
+    const r = expectedFor({ repo, sessionId: sesion });
+    if (!r.trailers.length) { process.stdout.write('sin ejecución de esta sesión en este repo: no lleva líneas\n'); return 0; }
+    process.stdout.write(`${r.trailers.map(([k, v]) => `${k}: ${v}`).join('\n')}\n`);
+    return 0;
+  }
+  if (cmd === 'add' && archivo) {
+    let texto;
+    try { texto = fs.readFileSync(archivo, 'utf8'); } catch (e) { process.stderr.write(`no pude leer ${archivo}: ${e.code || e.message}\n`); return 2; }
+    const r = expectedFor({ repo, sessionId: sesion });
+    if (!r.trailers.length) { process.stdout.write('sin ejecución de esta sesión en este repo: no agregué nada\n'); return 0; }
+    fs.writeFileSync(archivo, withTrailers(texto, r.trailers));
+    process.stdout.write(`agregué ${r.trailers.length} línea(s) de rastro a ${archivo}\n`);
+    return 0;
+  }
+  process.stderr.write('uso: commit-trailers.js add <archivo del mensaje> | show\n');
+  return 2;
+}
+
+module.exports = {
+  KEYS, FAST_PATH, sessionFromEnv, modelLines, trailersFrom, expectedFor, parseTrailers, missingIn, withTrailers, addCommand, gitTop,
+  messageFromCommitArgs, verdictForCommit, trailerOptions,
+};
+
+if (require.main === module) process.exitCode = main(process.argv.slice(2));
