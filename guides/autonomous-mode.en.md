@@ -36,15 +36,23 @@ tomorrow".
 - **How it is lifted.** On its own, when the owner comes back: a message from them, a message from them through the
   office, a signature of theirs, or after 24 hours.
 
-Without the mark, the owner counts as away anyway after a while without answering (each organization sets how long);
-the mark only brings forward what would happen anyway.
+Without the mark, the owner counts as away once they have gone a while without typing or signing on this machine (the minutes of
+`plan_review.owner_away_minutes`, 20 by default); the mark only brings forward what would happen anyway. The question has
+a single answer: `node <harness>/scripts/lib/owner-away.js status` says "ausente" (away) or "presente" (present), with the
+reason. Before not showing a box, the session runs it; if it says present, the box goes out. `owner-next` uses the same
+answer.
+
+**Absence is not declared in a task.** A text that says "the owner is away" or "no boxes" does not expire and is not
+lifted when the owner comes back, and a session would keep obeying it with the owner already back. It does not travel
+between machines either: each machine measures it on its own, and a phrase forwarded from another one proves nothing.
+`coordination.js open` warns when a session's task declares it.
 
 ## Its rules, and what each one gains
 
 | Rule | What it gains |
 |---|---|
 | **The mark.** The owner says they are leaving and the coordinator sets it; it lifts itself when they come back. | Every session knows, without asking, that there is nobody to ask. |
-| **No option box.** With the mark set, nobody opens a question box: the decision is written down, with its recommendation, and the session moves on. | A box opened in the middle of the night used to leave a session stuck for hours, waiting for someone who was not there. |
+| **No option box.** With the owner away (the mark or the silence, as `owner-away.js status` says), nobody opens a question box: the decision is written down, with its recommendation, and the session moves on. | A box opened in the middle of the night used to leave a session stuck for hours, waiting for someone who was not there. |
 | **Signatures are gathered for the return.** Whatever asks for the owner's signature stays in their list; when they come back, the coordinator hands it to them one at a time, by click. Signatures that touch the same files go in a single pull request. | The owner signs everything at once, in a short while, and no signature makes another one expire. |
 | **The coordinator gives what it can.** Routine work the organization delegated to it (for example, approving an ordinary plan when the automatic review said "approved") it signs itself. | What can be undone does not wait for the owner. |
 | **Notices according to the profile.** With the owner away, the organization chooses what reaches them through the notice channels (Telegram, Slack, Teams or email): see below. | Each organization decides whether it wants to know at night or only in the morning. |
@@ -55,7 +63,7 @@ The `coordination.away_notify` option of the team profile says what reaches the 
 
 | Value | What reaches them |
 |---|---|
-| `signatures` (default) | One notice for each signature or permission left waiting for them. It waits in their list anyway: the notice only tells them it is there. |
+| `signatures` (default) | One notice for each signature or permission left waiting for them. It waits in their list anyway: the notice only tells them it is there. It is one line: which coordinator holds the box and what is being decided. It carries no command and not the box's question: the signature is given on that machine or by remote control. |
 | `broken-only` | Only what really broke: a control that does not run, an outage. Signatures wait silently. |
 | `never` | Nothing. Everything waits in their list for when they come back. |
 

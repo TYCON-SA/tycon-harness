@@ -47,6 +47,11 @@
  *         3 la memoria contada después es MENOS que antes, o después de migrar no se pudo contar (queda la alarma).
  * Windows: los casos de la prueba corren en Mac y Linux; en Windows se mide en el laboratorio (no en cada cambio).
  *
+ * Se lanza desde cualquier carpeta: engram corre siempre desde una carpeta vacía propia (desde una con varios repos
+ * adentro, como la personal, engram 3 no sabe de qué proyecto es y no abre la base).
+ * Con engram apagado en el arnés (integrations.engram) no actualiza ni mira: si engram está instalado, lo dice y da el
+ * comando con TYCON_ENGRAM=1 (sale 1; con --status, 0). --restore y --acknowledge corren igual.
+ *
  * Variables: ENGRAM_DATA_DIR (la carpeta de la base, como la lee engram) · TYCON_ENGRAM_RELEASES_URL (de dónde se bajan
  * los archivos publicados; para un espejo o para las pruebas: la huella se lee del mismo lugar, así que sólo se acepta
  * https, o http a esta misma máquina).
@@ -134,12 +139,24 @@ function which(name) {
   }
   return null;
 }
+// engram mira la carpeta desde donde se lo llama para saber de qué proyecto es: lanzado desde una carpeta con varios
+// repos adentro (la carpeta personal), engram 3 contesta «ambiguous project» y no abre la base. Por eso toda llamada a
+// engram corre desde una carpeta vacía propia, nunca desde la de quien lanza el guion. Se borra al salir.
+let neutral = null;
+function neutralDir() {
+  if (!neutral) {
+    neutral = fs.mkdtempSync(path.join(os.tmpdir(), 'engram-upgrade-cwd-'));
+    process.on('exit', () => { try { fs.rmSync(neutral, { recursive: true, force: true }); } catch (_) { /* se limpia sola con el temporal */ } });
+  }
+  return neutral;
+}
+const runEngram = (bin, args, opts = {}) => run(bin, args, { ...opts, cwd: neutralDir() });
 const semver = (t) => { const m = /(\d+)\.(\d+)\.(\d+)/.exec(t || ''); return m ? m.slice(1).map(Number) : null; };
 const cmpVer = (a, b) => { for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] - b[i]; return 0; };
 const fmt = (v) => v.join('.');
 function engramVersion(bin) {
   // stdout trae `engram X.Y.Z`; el aviso de versión nueva va por stderr y trae otro número
-  const r = run(bin, ['version'], { timeout: 20000 });
+  const r = runEngram(bin, ['version'], { timeout: 20000 });
   return semver(r.stdout);
 }
 function pinVersion() {
@@ -625,7 +642,7 @@ function finishCount(dir, meta, before, nuevo, target) {
       return alarm(dir, `aparecieron procesos de engram mientras se instalaba (${vivos === null ? 'no pude verlos' : vivos.length}): la base no se abrió con la versión nueva, pero una sesión abierta puede migrarla sin contar`);
     }
     // la versión nueva abre la base (ahí la migra) y se cuenta con la misma consulta de antes
-    const abre = run(nuevo, ['stats'], { timeout: 300000 });
+    const abre = runEngram(nuevo, ['stats'], { timeout: 300000 });
     if (abre.status !== 0) {
       meta.error_al_abrir = (abre.stderr || abre.stdout).trim().split('\n').slice(-3).join(' ');
       writeMeta(dir, meta);
@@ -645,7 +662,7 @@ function finishCount(dir, meta, before, nuevo, target) {
     if (faltan.length) bajo.push(`${faltan.length} memoria(s) del respaldo ya no están vivas (${faltan.slice(0, 3).join(', ')}${faltan.length > 3 ? '…' : ''})`);
     if (bajo.length) return alarm(dir, `BAJÓ LA MEMORIA CONTADA (${bajo.join(' · ')})`);
   }
-  const doc = run(nuevo, ['doctor'], { timeout: 120000 });
+  const doc = runEngram(nuevo, ['doctor'], { timeout: 120000 });
   if (doc.stdout.trim()) say('   engram doctor:\n' + doc.stdout.trim().split('\n').slice(-6).map((l) => '     ' + l).join('\n'));
   fs.rmSync(ALARM, { force: true });
   say(before ? `✓ engram ${fmt(target)} instalado, con la memoria contada completa. Respaldo: ${dir}`
@@ -905,10 +922,27 @@ function integrationOff() {
   return r.status === 3;
 }
 
+// Con la integración apagada no se actualiza: es la decisión de la máquina. Pero si engram está instalado o tiene su
+// base, «no hay nada que actualizar» sería falso: se dice que está apagado en el arnés y el comando para hacerlo igual.
+// Una actualización pedida que no se hizo sale 1; --status sólo mira y sale 0.
+function offNotice(argv, opts) {
+  if (!which('engram') && !fs.existsSync(DB)) {
+    say('engram no está instalado en esta máquina y el arnés lo tiene apagado: no hay nada que actualizar');
+    return 0;
+  }
+  const resto = argv.map((a) => (/^[\w.-]+$/.test(a) ? a : `"${a}"`)).join(' ');
+  const cmd = IS_WIN
+    ? `$env:TYCON_ENGRAM='1'; node "${__filename}"${resto ? ` ${resto}` : ''}`
+    : `TYCON_ENGRAM=1 node "${__filename}"${resto ? ` ${resto}` : ''}`;
+  say(`${opts.status ? '⚠' : '⛔'} engram está instalado pero el arnés lo tiene apagado en esta máquina (integrations.engram): no ${opts.status ? 'miro' : 'actualicé'} nada.`);
+  say(`   Para hacerlo igual: ${cmd}`);
+  return opts.status ? 0 : 1;
+}
+
 async function main(argv) {
   try {
     const opts = parseArgs(argv);
-    if (!opts.restore && !opts.ack && integrationOff()) { say('engram apagado en esta máquina: no hay nada que actualizar (prender: integrations.engram=true o TYCON_ENGRAM=1)'); return 0; }
+    if (!opts.restore && !opts.ack && integrationOff()) return offNotice(argv, opts);
     if (opts.ack) {
       if (!fs.existsSync(ALARM)) { say('no hay ninguna alarma de engram en esta máquina'); return 0; }
       const a = JSON.parse(fs.readFileSync(ALARM, 'utf8'));

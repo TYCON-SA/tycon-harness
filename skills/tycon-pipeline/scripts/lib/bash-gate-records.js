@@ -329,6 +329,8 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       const siguientes = [];
       for (const texto of pendientes) {
         for (const g of guionesDeShellEnDisco(texto, [...new Set([cwd, sesion])], instalados)) {
+          const deCopia = AR.firmaConGuionDeCopia(g.archivo, cmd, instalados);
+          if (deCopia) { out.push(deCopia); continue; }
           if (g.grande && (!g.texto || /control-changes|exemptions|runtime-waivers|approvals\.jsonl|adversarial-skips|pending-approvals/i.test(g.texto))) {
             out.push(`${g.archivo} (un guion que no se lee entero y nombra una constancia)`);
           }
@@ -514,7 +516,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
           : args.some((w, k) => /^-[A-Za-z]*x/.test(w) || (k === 0 && /^[A-Za-z]*x[A-Za-z]*$/.test(w)) || w === '--extract' || w === '--get');
       if (!extrae) continue;
       const dirs = lleva(c === 'unzip' ? ['-d'] : c === 'cpio' ? ['-D', '--directory'] : ['-C', '--directory']);
-      const destinos = dirs.length ? dirs.map((d) => abs(d)) : [raiz];
+      const destinos = dirs.length ? dirs.map((d) => AR.carpetaDeMktemp(cmd, d) || abs(d)) : [raiz];
       const enFirma = destinos.find(carpetaDeFirma);
       if (enFirma) { out.push(`${enFirma} (no se puede ver qué trae lo que se descomprime)`); continue; }
       // con los nombres cambiados al extraer (`tar -s`, `--transform`, `--strip-components`), lo que se lista no es lo

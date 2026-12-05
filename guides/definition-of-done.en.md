@@ -2,7 +2,7 @@
 
 In Spanish: [definition-of-done.md](definition-of-done.md).
 
-**Applies to ALL TYCON stories.** It defines mandatory gates for two transitions:
+**Applies to ALL stories.** It defines mandatory gates for two transitions:
 - `in-progress` → `review` (the **dev's** gate: implementation closed WITHOUT open deferrals)
 - `review` → `done` (the **QA/UAT** gate: runtime smoke check + end-to-end verification)
 
@@ -114,7 +114,7 @@ Then:
 - **Backend**: run an explicit `curl` against each endpoint with realistic auth. Check for the expected HTTP 200/201 (NOT 400/500). If the story declares 4xx handling, check that the `error.code` is the expected one.
 - **Frontend**: open the dev panel (`dev.html` or equivalent) and check that each endpoint's health-check buttons answer OK.
 
-**⚠️ URL per environment** — BEFORE building the curl, work out the target: the same route can change shape between the local environment and staging/prod. A 404 against staging with a route that works locally is almost always a badly built URL, not the endpoint. The shape for each stack is given by its pack's guide (for the Bizuit plugin stack, the `bizuit-plugin-dotnet.md` guide of the bizuit pack, §7).
+**⚠️ URL per environment** — BEFORE building the curl, work out the target: the same route can change shape between the local environment and staging/prod. A 404 against staging with a route that works locally is almost always a badly built URL, not the endpoint. The shape for each stack is given by its pack's guide.
 
 Example:
 
@@ -277,7 +277,7 @@ A build only verifies compile + unit tests. It does NOT verify:
 
 ### ❌ "The test passed, it's OK"
 
-If the test uses `if (!res.ok()) test.skip(...)`, **the test can pass by skipping**, not by real verification. TYCON convention: **skip-on-not-ok only locally without infra; in dedicated CI it must be fail-loud**.
+If the test uses `if (!res.ok()) test.skip(...)`, **the test can pass by skipping**, not by real verification. Harness convention: **skip-on-not-ok only locally without infra; in dedicated CI it must be fail-loud**.
 
 ### ❌ "I already tested it on my machine"
 
@@ -338,7 +338,7 @@ Diferido por D3 (Story {N}). Requiere también el código que dispara los scans
 
 ---
 
-## How to integrate into the TYCON pipeline
+## How to integrate into the harness pipeline
 
 The `tycon-pipeline` skill ends at `step-11-prepare-commit` with the commit made but the story still in `review`. However, two checks ARE automated in the pipeline:
 

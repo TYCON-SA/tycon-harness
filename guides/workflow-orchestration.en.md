@@ -1,10 +1,10 @@
-# Workflow Orchestration — TYCON Guide
+# Workflow Orchestration — Harness Guide
 
 In Spanish: [workflow-orchestration.md](workflow-orchestration.md).
 
-This guide defines how the agent (under Claude Code or Codex) must operate in TYCON's repos (Pacara, Totora, Ebano). It brings together the rules found in each project's `CLAUDE.md` so there is a single point of reference.
+This guide defines how the agent (under Claude Code or Codex) must operate in the repos of the team that uses the harness. It brings together the rules found in each project's `CLAUDE.md` so there is a single point of reference.
 
-Every TYCON repo must follow this guide. If a specific `CLAUDE.md` departs from it, that file must explain why.
+Every repo of the team must follow this guide. If a specific `CLAUDE.md` departs from it, that file must explain why.
 
 ---
 
@@ -28,7 +28,7 @@ Touch only what is needed to complete the requested task. Do not refactor adjace
 
 ## 2. The 6 Workflow Rules
 
-These are the operating rules the agent follows in every session. They appear (almost) identical in the `CLAUDE.md` of every TYCON repo.
+These are the operating rules the agent follows in every session. They appear (almost) identical in the `CLAUDE.md` of every repo of the team.
 
 ### 2.1 Plan First
 
@@ -108,7 +108,7 @@ inside a pipeline run.
 
 ## 3. The `tasks/` Structure
 
-Every TYCON repo has a `tasks/` folder with two key files.
+Every repo of the team has a `tasks/` folder with two key files.
 
 ### `tasks/todo.md` — Session Plan
 
@@ -201,7 +201,7 @@ Before saying "task completed", check:
 
 ---
 
-## 6. BMAD + Advisors Integration (TYCON)
+## 6. BMAD + Advisors Integration
 
 This section defines **when to invoke advisor subagents** together with the BMAD skills. See [`agent-architecture.md`](agent-architecture.md) for the full explanation of what advisors are.
 
@@ -283,7 +283,7 @@ To implement a story, invoke the `tycon-pipeline` skill: it wraps plan → imple
 
 ## 7. Orchestrator skills — the no-skip-by-inference rule
 
-This rule applies to **every TYCON orchestrator skill**: `tycon-pipeline`, `tycon-merge-to-main`, `check-story-drift`, future ones. It covers the difference between "skipping because the documented skip-condition holds" and "skipping because the agent believes the step does not apply".
+This rule applies to **every orchestrator skill of the harness**: `tycon-pipeline`, `tycon-merge-to-main`, `check-story-drift`, future ones. It covers the difference between "skipping because the documented skip-condition holds" and "skipping because the agent believes the step does not apply".
 
 ### Rule 7.1 — DO NOT skip declared steps by inference from the conversation
 
@@ -350,7 +350,7 @@ The following fields of the `specs/stories/N-M-*.md` frontmatter are **contractu
 
 ### Rule 8.2 — Mechanical enforcement (PreToolUse hook)
 
-Every specs repo (`CeiboProject`, `Totora/specs`, `FRESNO/specs`, etc.) MUST have a `PreToolUse` hook in `.claude/settings.json` that blocks `Edit`/`Write` on `specs/stories/*.md` if the change touches a contractual field.
+Every specs repo (`AcmeProject`, `Acme/specs`, etc.) MUST have a `PreToolUse` hook in `.claude/settings.json` that blocks `Edit`/`Write` on `specs/stories/*.md` if the change touches a contractual field.
 
 Copy-paste snippet (included in `dotnet-hooks.md` for .NET projects + adaptable for frontend):
 
@@ -546,7 +546,7 @@ grep -rn -E "(V2|V1\.[0-9]|future story|story futura|cuando exista|deferred to|d
 
 (The pattern keeps the Spanish phrases on purpose: the stories are written in Spanish.)
 
-The audit can run as a TYCON advisor (`tycon-deferral-tracker` already covers part of the scope — add rule 10.1 to its catalog). The advisor fails CRITICAL if:
+The audit can run as a harness advisor (`tycon-deferral-tracker` already covers part of the scope — add rule 10.1 to its catalog). The advisor fails CRITICAL if:
 - It finds a deferral without a numbered target.
 - Numbered target but the `specs/stories/{target}.md` file does not exist.
 - The target exists but its frontmatter `status` is left as `unplanned` indefinitely.

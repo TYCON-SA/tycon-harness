@@ -53,12 +53,12 @@ components read it (`tycon-story-work-item`, the Start step and «Close the stor
 ```yaml
 # .tycon/ado-config.yaml
 ado_org: https://dev.azure.com/org-del-equipo
-ado_project: Ceibo
+ado_project: Acme
 
 # --- creación del WI (tycon-story-work-item) ---
 ado_wi_type: ""                    # override del tipo. Vacío = auto-detectar por process.
-ado_area_path: "Ceibo"            # default = nombre del project.
-ado_iteration_path: ""             # ej "Ceibo\\Sprint 3". Vacío = backlog del project.
+ado_area_path: "Acme"            # default = nombre del project.
+ado_iteration_path: ""             # ej "Acme\\Sprint 3". Vacío = backlog del project.
 ado_auto_assign: false             # true = asigna el WI a `git config user.email`.
 ado_default_tags: "tycon-pipeline" # tags para todo WI creado; separados por ";".
 epic_links:                        # mapeo epic (frontmatter) → WI id del Epic/Feature en ADO.
@@ -94,7 +94,7 @@ skill offers to **create the file** so the next runs do not ask.
 
 `tycon-story-work-item` detects the project's process (`az devops project show ... --query
 capabilities.processTemplate.templateName`) and picks the type. The match is a **case-insensitive substring** of the
-template name — TYCON projects use custom names (e.g. Ceibo reports `Ceibo Scrum`, not `Scrum`):
+template name — many projects use custom names (e.g. Acme reports `Acme Scrum`, not `Scrum`):
 
 | The template name contains… | WI type created | `ado_state_active` | `ado_state_closed` |
 |---|---|---|---|

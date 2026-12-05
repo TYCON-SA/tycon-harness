@@ -46,6 +46,7 @@ const path = require('path');
 const CYCLE = require('./cycle.js');
 const SOURCES = require('./sources.js');
 const NM = require('../../lib/nightly-model.js');
+const NC = require('../../lib/nightly-call.js');
 
 const TOPE = 30;
 const CORTE_MS = 60000;
@@ -349,41 +350,17 @@ function textoDelAnalisis(datos, hechos) {
 const idDeAnthropic = (model) => require(path.join(__dirname, '..', '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'models.js')).anthropicApiId(model);
 
 /**
- * El cliente del proveedor: `{ ok: true, texto }`, o `{ ok: false, caido: true }` ante un error de red, un 429, otro
- * error del servicio o el corte de tiempo. Un 200 que no es JSON vuelve como texto vacío: es una respuesta que no es la
- * esperada, no un modelo caído. La llave se lee del ambiente por su nombre y no sale de acá. `fetch` es inyectable para
- * las pruebas.
+ * El cliente del proveedor, por la llamada única de la noche (scripts/lib/nightly-call.js): `{ ok: true, texto }`, o
+ * `{ ok: false, caido: true }` ante un error de red, un 429, otro error del servicio, el corte de tiempo o una elección
+ * que no se puede llamar. Un 200 que no es lo esperado (`respuesta_ilegible`) o una respuesta cortada por el tope
+ * (`cortada`) vuelven como texto vacío: esa ficha queda sin propuesta, pero el modelo no está caído. La llave se lee del
+ * ambiente por su nombre y no sale de acá. `fetch` es inyectable para las pruebas. Sin `access`, la forma vieja: llave de
+ * API.
  */
-async function llamarAlProveedor({ provider, model, secretEnv, texto, maxTokens = TOKENS_PROPUESTA, env = process.env, fetch = globalThis.fetch }) {
-  const llave = env[secretEnv];
-  const senal = AbortSignal.timeout(CORTE_MS);
-  try {
-    if (provider === 'anthropic') {
-      const r = await fetch('https://api.anthropic.com/v1/messages', {
-        method: 'POST', signal: senal,
-        headers: { 'content-type': 'application/json', 'x-api-key': llave, 'anthropic-version': '2023-06-01' },
-        body: JSON.stringify({ model: idDeAnthropic(model), max_tokens: maxTokens, messages: [{ role: 'user', content: texto }] }),
-      });
-      if (!r.ok) return { ok: false, caido: true };
-      let j;
-      try { j = await r.json(); } catch { return { ok: true, texto: '' }; }
-      return { ok: true, texto: j && Array.isArray(j.content) ? j.content.map((c) => (c && c.text) || '').join('') : '' };
-    }
-    if (provider === 'ollama') {
-      const r = await fetch('https://ollama.com/api/chat', {
-        method: 'POST', signal: senal,
-        headers: { 'content-type': 'application/json', authorization: `Bearer ${llave}` },
-        body: JSON.stringify({ model, stream: false, format: 'json', messages: [{ role: 'user', content: texto }] }),
-      });
-      if (!r.ok) return { ok: false, caido: true };
-      let j;
-      try { j = await r.json(); } catch { return { ok: true, texto: '' }; }
-      return { ok: true, texto: (j && j.message && j.message.content) || '' };
-    }
-    return { ok: false, caido: true };
-  } catch {
-    return { ok: false, caido: true };
-  }
+async function llamarAlProveedor({ provider, access = 'api_key', model, url, secretEnv, texto, maxTokens = TOKENS_PROPUESTA, env = process.env, fetch = globalThis.fetch }) {
+  const r = await NC.call({ choice: { access, provider, model, url: url || undefined }, secretEnv, env, prompt: texto, json: true, maxTokens, timeoutMs: CORTE_MS, fetchImpl: fetch });
+  if (r.ok) return { ok: true, texto: r.texto };
+  return r.fallo === 'respuesta_ilegible' || r.fallo === 'cortada' ? { ok: true, texto: '' } : { ok: false, caido: true };
 }
 
 /** La propuesta de la respuesta del modelo, o null si no es la esperada. La razón que no pasa el filtro se reemplaza. */
@@ -520,7 +497,7 @@ function escribirEntero(ruta, txt) {
 
 /**
  * La pasada de la noche: `{ propuestas, sin_propuesta: { <motivo>: n } }`, y la constancia en `inbox/model-proposals.json`.
- * `llamar` (inyectable para las pruebas) recibe `{ provider, model, secretEnv, texto, datos }`.
+ * `llamar` (inyectable para las pruebas) recibe `{ provider, access, url, model, secretEnv, texto, datos }`.
  */
 async function run({ base, teamRepos, env = process.env, hoy, llamar = null, fetch = globalThis.fetch }) {
   const sin = {};
@@ -597,7 +574,7 @@ async function run({ base, teamRepos, env = process.env, hoy, llamar = null, fet
         ? { texto: textoDelAnalisis(c.datos, c.hechos), maxTokens: TOKENS_ANALISIS }
         : { texto: c.avisos ? textoDeDependencia(c.datos) : textoDelPedido(c.datos, c.persona) };
       let r;
-      try { r = await cliente({ provider: nm.provider, model: nm.model, secretEnv: nm.secret.env, ...pedido, datos: c.datos }); } catch { r = { ok: false, caido: true }; }
+      try { r = await cliente({ provider: nm.provider, access: nm.access, url: nm.url, model: nm.model, secretEnv: nm.secret ? nm.secret.env : null, ...pedido, datos: c.datos }); } catch { r = { ok: false, caido: true }; }
       if (c.analisis) {
         if (!(r && r.ok)) caido = true;
         const a = r && r.ok ? interpretarAnalisis(r.texto, { hechos: c.hechos, modelo: modeloOk, hoy }) : { motivo: 'modelo-caido' };

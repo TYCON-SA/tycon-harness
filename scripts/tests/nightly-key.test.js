@@ -17,7 +17,8 @@ const ROOT = path.resolve(__dirname, '..', '..');
 const DIR = path.join(ROOT, 'pipelines', 'operations');
 const GRUPO = 'harness-nightly-model';
 const PASO_LLAVE = 'Ver si llegó la llave del modelo de la noche';
-const LLAVES = ['OLLAMA_API_KEY', 'ANTHROPIC_API_KEY'];
+// la llave única de la historia 4.15 y, mientras exista la forma vieja de la fila, las dos de antes
+const LLAVES = ['NIGHTLY_MODEL_KEY', 'OLLAMA_API_KEY', 'ANTHROPIC_API_KEY'];
 // los pasos que llaman al modelo, por el guion que corren; cuántos tiene cada nocturno
 const MODELO = { 'dependency-audit.yml': { re: /scripts\/nightly\/findings\/propose\.js/, n: 1 }, 'instinct-proposals.yml': { re: /scripts\/instincts\/instinct-nightly\.js/, n: 2 } };
 const DEFINICION_VIEJA = /variable\s+secreta\**\s+de\s+esta\s+definici/i;
@@ -105,7 +106,7 @@ function comprobarNocturno(texto, file, porDefecto) {
   for (const k of LLAVES) assert.strictEqual(llave.env[k], `$(${k})`, `${file}: el paso de la llave recibe ${k}`);
 }
 
-test('8.155-Nocturnos_EnlazanElGrupo @story-8.155 @ac-1: los dos enlazan el grupo por parámetro (vacío de fábrica), cada paso del modelo recibe las dos llaves y la cabecera nombra el grupo', () => {
+test('8.155-Nocturnos_EnlazanElGrupo @story-8.155 @ac-1: los dos enlazan el grupo por parámetro (vacío de fábrica), cada paso del modelo recibe las tres llaves y la cabecera nombra el grupo', () => {
   for (const f of Object.keys(MODELO)) comprobarNocturno(read(path.join(DIR, f)), f, '');
   const cabecera = read(path.join(DIR, 'instinct-proposals.yml')).split('\n').filter((l) => l.startsWith('#')).join('\n');
   assert.match(cabecera, new RegExp(GRUPO), 'la cabecera de instinct-proposals.yml nombra el grupo');
@@ -118,13 +119,13 @@ test('8.155-Nocturnos_SinLlave_SalenComoHoy @story-8.155 @ac-2: una llave que ll
   fs.mkdirSync(path.join(job, 'scripts', 'nightly', 'findings'), { recursive: true });
   const out = path.join(job, 'llaves.json');
   fs.writeFileSync(path.join(job, 'scripts', 'nightly', 'findings', 'propose.js'),
-    'const v = (k) => process.env[k] === undefined ? "ausente" : "puesta"; require("fs").writeFileSync(process.env.LAB_OUT, JSON.stringify({ ollama: v("OLLAMA_API_KEY"), anthropic: v("ANTHROPIC_API_KEY") }));\n');
+    'const v = (k) => process.env[k] === undefined ? "ausente" : "puesta"; require("fs").writeFileSync(process.env.LAB_OUT, JSON.stringify({ nightly: v("NIGHTLY_MODEL_KEY"), ollama: v("OLLAMA_API_KEY"), anthropic: v("ANTHROPIC_API_KEY") }));\n');
   const texto = read(path.join(DIR, 'dependency-audit.yml'));
   const nombre = pasos(texto).find((p) => p.script && MODELO['dependency-audit.yml'].re.test(p.script)).nombre;
   const { body } = guion(texto, nombre, { 'Build.SourcesDirectory': job });
-  const r = spawnSync('bash', ['-c', body], { cwd: job, env: sinLlaves({ OLLAMA_API_KEY: '$(OLLAMA_API_KEY)', ANTHROPIC_API_KEY: '$(ANTHROPIC_API_KEY)', LAB_OUT: out }), encoding: 'utf8' });
+  const r = spawnSync('bash', ['-c', body], { cwd: job, env: sinLlaves({ NIGHTLY_MODEL_KEY: '$(NIGHTLY_MODEL_KEY)', OLLAMA_API_KEY: '$(OLLAMA_API_KEY)', ANTHROPIC_API_KEY: '$(ANTHROPIC_API_KEY)', LAB_OUT: out }), encoding: 'utf8' });
   assert.strictEqual(r.status, 0, `${r.stdout}${r.stderr}`);
-  assert.deepStrictEqual(JSON.parse(read(out)), { ollama: 'ausente', anthropic: 'ausente' });
+  assert.deepStrictEqual(JSON.parse(read(out)), { nightly: 'ausente', ollama: 'ausente', anthropic: 'ausente' });
   // instinct-proposals.yml: el literal lo descarta el lector de la llave, sin llamar a la red
   const { llamar } = require(path.join(ROOT, 'scripts', 'instincts', 'instinct-model.js'));
   let llamadas = 0;
@@ -196,11 +197,14 @@ test('8.155-Nocturnos_DiceSiLlegoLaLlave @story-8.155 @ac-11: «llegó» con la 
     assert.strictEqual(paso.condition, null, `${f}: sin condición de efectos`);
     for (const [caso, valor, quiere] of casos) {
       const extra = valor === undefined ? { ANTHROPIC_API_KEY: LLAVE_INVENTADA } : { OLLAMA_API_KEY: valor, ANTHROPIC_API_KEY: LLAVE_INVENTADA };
+      // la llave única, sin llegar (sin definir, o el literal que deja Azure): el paso lo dice sin mostrar nada
+      if (caso === 'literal') extra.NIGHTLY_MODEL_KEY = '$(NIGHTLY_MODEL_KEY)';
       const r = spawnSync('bash', ['-c', body], { cwd: carpeta(), env: sinLlaves(extra), encoding: 'utf8' });
       const salida = `${r.stdout}${r.stderr}`;
       assert.strictEqual(r.status, 0, `${f} ${caso}: sale 0 (${salida})`);
       assert.match(r.stdout, new RegExp(`^OLLAMA_API_KEY: ${quiere}$`, 'm'), `${f} ${caso}: ${salida}`);
       assert.match(r.stdout, /^ANTHROPIC_API_KEY: llegó$/m, `${f} ${caso}: la otra llave`);
+      assert.match(r.stdout, /^NIGHTLY_MODEL_KEY: no llegó$/m, `${f} ${caso}: la llave única`);
       assert.ok(!salida.includes(LLAVE_INVENTADA) && !salida.includes('inventado'), `${f} ${caso}: el valor no sale`);
       assert.ok(!salida.includes(String(LLAVE_INVENTADA.length)), `${f} ${caso}: su largo tampoco`);
     }

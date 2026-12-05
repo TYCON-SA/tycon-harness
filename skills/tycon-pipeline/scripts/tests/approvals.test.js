@@ -284,6 +284,12 @@ test('T4 Marker_AprobacionesQueYaExisten_SeAnotan — una exención sin constanc
 // Un repo con una story que pasa de in-progress a review en HEAD, con su carpeta de corrida (posterior al corte) ya
 // commiteada. `conRoster`: la corrida llegó a los revisores. `registro`: las líneas de approvals.jsonl (null = sin
 // archivo).
+// Una línea manual lleva el cuadro con que la persona la aprobó, como la escribe approvals.anotar con su aprobación: la
+// regla del cuadro del portón frena una línea manual nueva sin él. Las automáticas no lo llevan
+const SRA = require(path.join(RAIZ, 'scripts', 'lib', 'signed-record-approval.js'));
+const conSuCuadro = (l, i) => (l && l.tipo === 'manual' ? SRA.conCuadro(l, SRA.aprobacionDe({ codigo: 0, via: 'click',
+  registro: { aprobacion: require('crypto').createHash('sha256').update(`prueba-${i}-${l.que}`).digest('hex'), ts: '2099-12-31T12:00:00Z' } }, 'plan-approval')) : l);
+
 function repoParaElPorton({ registro, conRoster = true, declara = true, exento = false, crudo = '' }) {
   const repo = repoPropio('apr-gate-');
   const git = gitEn(repo);
@@ -299,7 +305,7 @@ function repoParaElPorton({ registro, conRoster = true, declara = true, exento =
   fs.mkdirSync(runDir, { recursive: true });
   // La marca la pone el hook de un arnés que ya anota aprobaciones; un roster de un arnés viejo no la trae.
   if (conRoster) fs.writeFileSync(path.join(runDir, 'review-roster.json'), JSON.stringify(declara ? { registro_aprobaciones: 1 } : {}) + '\n');
-  if (registro) fs.writeFileSync(path.join(runDir, approvals.FILE), registro.map((l) => JSON.stringify(l)).join('\n') + '\n' + crudo);
+  if (registro) fs.writeFileSync(path.join(runDir, approvals.FILE), registro.map((l, i) => JSON.stringify(conSuCuadro(l, i))).join('\n') + '\n' + crudo);
   fs.writeFileSync(story, fm('review'));
   git('add', '.'); git('commit', '-qm', 'a review');
   return repo;

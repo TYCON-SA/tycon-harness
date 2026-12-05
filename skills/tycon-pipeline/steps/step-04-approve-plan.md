@@ -282,7 +282,7 @@ un reemplazo del registro textual de «Armar el plan» (que queda en `step-02-bm
 
 🔴 Antes de presentar el plan al usuario, para una story de backend confirmar las dos condiciones:
 
-- [ ] Toda decisión estructural del plan está respaldada por un patrón hermano **verificado** — `archivo:línea` (o `grep` con comando exacto) en NimboBackend / TotoraBackend / FRESNOBZExtBackend / el repo del framework, abierto/corrido y citado. **Ninguna decisión estructural se apoya en una asunción** ("asumo", "probablemente", "no pude confirmar").
+- [ ] Toda decisión estructural del plan está respaldada por un patrón hermano **verificado** — `archivo:línea` (o `grep` con comando exacto) en un proyecto hermano o en el repo del framework, abierto/corrido y citado. **Ninguna decisión estructural se apoya en una asunción** ("asumo", "probablemente", "no pude confirmar").
 - [ ] El plan es consistente con la sección "Patrón de referencia verificado" de la story (§9.2).
 
 Si alguna no se cumple → **no presentar el plan como aprobable**: volver a «Armar el plan» con el feedback "verificar el patrón hermano con evidencia dura antes de aprobar". El plan de un backend story con una decisión estructural sin patrón verificado **no se aprueba**: es el escenario del que sale un fix inventado.

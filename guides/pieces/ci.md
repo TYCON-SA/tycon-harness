@@ -78,18 +78,6 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#scriptslibmeter-backupsh)
 
-## packs/bizuit/guides/deuda-de-pruebas-formularios.md
-
-**Qué es:** La guía para dejar un formulario sin pruebas sin que el pipeline falle: se declara en `pending-tests.json` con motivo y fecha de revisión. Es del paquete bizuit.
-
-**Por qué existe:** Borrar la entrada sin agregar pruebas deja `main` rojo, por eso se borra en el mismo pull request.
-
-**Quién la usa:** Cualquier dev que declare o pague una deuda de pruebas.
-
-**Dónde se prueba:** sin suite propia
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md)
-
 ## scripts/ci/product-scripts-retire.js
 
 **Qué es:** La lista de los 15 guiones que corren sólo los pipelines de productos, con su fecha de salida del núcleo: el 15/1/2027.
@@ -144,7 +132,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Por qué existe:** Sin ella, repetir una corrida o probar el arnés dejaba una versión vacía en staging, el bump del bot en `main` y un pedido de producción. Ante la duda versiona y avisa; la casilla `versionarYDesplegar` fuerza el camino de siempre.
 
-**Quién la usa:** El pipeline de backend de cada producto y el canónico del paquete bizuit.
+**Quién la usa:** El pipeline de backend de cada producto y el canónico del paquete de la organización que lo trae.
 
 **Dónde se prueba:** `scripts/tests/backend-to-version.test.sh`
 
