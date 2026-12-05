@@ -670,20 +670,8 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
         }
       }
     } else if (c === 'git merge-file') {
-      // `git merge-file <actual> <base> <otro>` escribe el resultado sobre <actual>: es una escritura de ese archivo, que
-      // el freno no veía (T-511). Con `-p`/`--stdout` o `--object-id` el resultado va a la salida o a la base de objetos.
-      // Cuenta cualquier archivo de la lista, no sólo el primero: una opción abreviada con valor (`--marker 9`) corre
-      // las posiciones, y ante la duda frena
-      const archivos = [];
-      let aLaSalida = false;
-      for (let k = 0; k < args.length; k++) {
-        const w = args[k];
-        if (w === '--') { archivos.push(...args.slice(k + 1)); break; }
-        if (w === '-L' || w === '--diff-algorithm' || w === '--marker-size') { k++; continue; }
-        if (w === '--stdout' || w === '--object-id' || (/^-[A-Za-z]*p[A-Za-z]*$/.test(w) && !w.startsWith('-L'))) { aLaSalida = true; continue; }
-        if (!w.startsWith('-')) archivos.push(w);
-      }
-      if (!aLaSalida) out.push(...archivos.filter(es));
+      // escribe el resultado sobre su primer archivo (T-511): bash-gate-git-batch.js `archivosDeMergeFile`
+      out.push(...require('./bash-gate-git-batch.js').archivosDeMergeFile(args).filter(es));
     } else if (['git merge', 'git reset', 'git cherry-pick', 'git revert', 'git read-tree', 'git rebase', 'git pull', 'git stash', 'git switch', 'git checkout', 'git branch', 'git update-ref', 'git symbolic-ref', 'git fetch', 'git push', 'git remote', 'git config'].includes(c)) {
       const desde = base;
       out.push(...constanciasDeOtraRama(c, args, base, constanciaDeGit, { tramo, comando: cmd, previos: todos.slice(0, iTramo), anidado: (sub) => constanciasTocadas(sub, desde, stateDir) }).map((p) => `${tramo.trim()} (${p})`));
