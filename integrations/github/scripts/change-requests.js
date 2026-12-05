@@ -226,7 +226,7 @@ const CONSULTA_ABIERTOS = 'query($owner:String!,$name:String!,$after:String,$fir
   + 'pullRequests(states:OPEN,first:$first,after:$after){pageInfo{hasNextPage endCursor} nodes{number isDraft mergeable '
   + 'id reviewDecision baseRefName baseRef{branchProtectionRule{requiredStatusCheckContexts} rules(first:100){totalCount nodes{type parameters{__typename ... on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}} commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){totalCount '
   + 'nodes{__typename ... on CheckRun{name status conclusion startedAt checkSuite{app{slug} workflowRun{databaseId createdAt workflow{name}}}}}}}}}} '
-  + 'mergeStateStatus headRefName headRefOid createdAt title author{login} autoMergeRequest{enabledAt} mergeQueueEntry{state} '
+  + 'mergeStateStatus headRefName headRefOid isCrossRepository createdAt title author{login} autoMergeRequest{enabledAt} mergeQueueEntry{state} '
   + 'timelineItems(last:1,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT,AUTO_MERGE_DISABLED_EVENT]){nodes{__typename '
   + '... on RemovedFromMergeQueueEvent{reason createdAt beforeCommit{oid parents(first:3){nodes{oid}}}} ... on AutoMergeDisabledEvent{reason reasonCode createdAt}}} '
   + 'empujes:timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{... on HeadRefForcePushedEvent{createdAt}}}}}}}';
@@ -320,6 +320,8 @@ function deGraphql(p) {
     createdAt: String(p.createdAt || ''),
     title: String(p.title || ''),
     author: p.author && p.author.login ? String(p.author.login).toLowerCase() : null,
+    // si la punta vive en una copia ajena del repo (un fork): a ése no lo re-encola nadie sin la persona (T-529)
+    fromFork: typeof p.isCrossRepository === 'boolean' ? p.isCrossRepository : null,
     ciRunning: null,
     // `commit`: la punta que tenía cuando la cola lo sacó, sólo cuando se sabe (`puntaAlCaer`)
     lastQueueDrop: ev ? { cause: causaDeCaida(motivo), reason: motivo, at: String(ev.createdAt || ''),
