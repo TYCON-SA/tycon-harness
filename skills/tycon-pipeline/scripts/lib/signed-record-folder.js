@@ -6,8 +6,8 @@
  * (`.tycon/runtime-waivers.jsonl`) son archivos protegidos: si cada firma les sumara un renglón al final, dos ramas que
  * firman a la vez chocarían ahí al traer main, y el choque no se podría resolver a mano. Por eso cada firma nueva va a
  * una carpeta al lado, un archivo por firma, con el nombre sacado de su contenido: dos firmas distintas nunca caen en el
- * mismo nombre y dos ramas que firman a la vez agregan dos archivos distintos. Es lo mismo que hacen los cambios de
- * controles (`.github/control-changes/<huella>.json`).
+ * mismo nombre y dos ramas que firman a la vez agregan dos archivos distintos, como en la carpeta de los cambios de
+ * controles. El portón de CI corre sin el skill y lleva su propio lector de la carpeta (scripts/ci/tycon-ci-gate.js).
  *
  * El archivo viejo no se migra: se sigue leyendo junto con la carpeta. Cada lector recibe el texto de los dos, un
  * renglón por firma, como si fuera el `.jsonl` de antes.

@@ -102,8 +102,6 @@ const { aliasLegacyOptions } = require(path.join(__dirname, 'legacy-options.js')
 // el catálogo de las constancias que llevan el cuadro del dueño, su verificación y el modo de la regla: la misma lista que
 // usan los escritores, y la regla la carga de la base como el resto del código de este portón
 const SRA = require(path.join(__dirname, '..', 'lib', 'signed-record-approval.js'));
-// las constancias que eran un `.jsonl` y ahora se firman un archivo por firma (T-515): el viejo y su carpeta
-const FIRMAS_EN_CARPETA = require(path.join(__dirname, '..', 'lib', 'signed-record-folder.js'));
 const WHERE = 'scripts/ci/tycon-ci-gate.js';
 
 // Las dos llaves que avisan (TYCON_REVIEW_A_DONE y TYCON_ROSTER_NAMES) vuelven a frenar con el mismo valor: `block`
@@ -667,6 +665,18 @@ function tieneConstanciaDeExencion(texto, story, campo, archivo) {
   return String(texto || '').split('\n').some((l) => {
     try { const r = JSON.parse(l); return !!r && String(r.story) === String(story) && r.campo === campo && r.archivo === archivo; } catch (_e) { return false; }
   });
+}
+// Las constancias en `ref`: el archivo viejo y cada archivo de `.tycon/exemptions/`, donde va cada firma nueva (un
+// archivo por firma, T-515). Lo mismo que lee lib/signed-record-folder.js del skill, que este portón no puede cargar.
+const CARPETA_DE_EXENCIONES = '.tycon/exemptions';
+function constanciasDeExencionesEn(repo, ref) {
+  let nombres = [];
+  try {
+    nombres = git(repo, ['ls-tree', '-z', '--full-tree', '--name-only', ref, '--', `${CARPETA_DE_EXENCIONES}/`]).split('\0')
+      .filter((r) => path.posix.dirname(r) === CARPETA_DE_EXENCIONES && /\.json$/i.test(r)).sort();
+  } catch (_e) { nombres = []; }
+  const textos = [CONSTANCIAS_DE_EXENCIONES, ...nombres].map((r) => contenidoEn(repo, ref, r)).filter((t) => t);
+  return textos.length ? textos.map((t) => (t.endsWith('\n') ? t : `${t}\n`)).join('') : null;
 }
 // el `story:` como lo anota el gancho: sin comillas ni comentario
 const idDeLaConstancia = (id) => String(id || '').replace(/\s+#.*$/, '').trim().replace(/^["']|["']$/g, '');
@@ -1398,7 +1408,7 @@ function revisar({ repo, base, staged, hoy = hoyUtc(), juezGit }) {
       const fmAntes = (antes !== null && frontmatter(antes)) || '';
       const eraEsta = !!fmAntes && idDeLaConstancia(escalar(fmAntes, 'story')) === idDeLaConstancia(idBruto);
       const nuevas = exentaAhora.filter((c) => !(eraEsta && new RegExp(`^${c}:\\s*true\\b`, 'm').test(fmAntes)));
-      const constancias = nuevas.length ? FIRMAS_EN_CARPETA.leerEnGit((a) => git(repo, a), refNuevo, CONSTANCIAS_DE_EXENCIONES) : null;
+      const constancias = nuevas.length ? constanciasDeExencionesEn(repo, refNuevo) : null;
       const faltan = nuevas.filter((c) => !tieneConstanciaDeExencion(constancias, idDeLaConstancia(idBruto), c, rel));
       if (faltan.length) {
         hallazgos.push({ archivo: rel, story: idBruto, regla: 'exencion-sin-constancia',

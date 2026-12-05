@@ -117,8 +117,8 @@ function anotar(repoRoot, { story, campo, archivo, via, sesion, ts = new Date().
   carpetaDeFirmas().escribir(repoRoot, RUTA, linea, { reemplaza: sra && aprobacion ? (o) => mismo(o) && !o.cuadro : null });
 }
 
-// scripts/lib/signed-record-folder.js del arnés, al lado del skill como signed-record-approval.js
-const carpetaDeFirmas = () => require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signed-record-folder.js'));
+// un archivo por firma, al lado (lib/signed-record-folder.js)
+const carpetaDeFirmas = () => require('./signed-record-folder.js');
 
 /** El texto de las constancias en el disco de `repoRoot`: el archivo viejo y cada firma de la carpeta. */
 const leerConstancias = (repoRoot) => carpetaDeFirmas().leer(repoRoot, RUTA);

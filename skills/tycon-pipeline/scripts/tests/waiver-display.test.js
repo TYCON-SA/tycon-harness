@@ -87,7 +87,7 @@ const mostrar = (lab) => {
 const firmar = (lab, quote, extra = [], opts = {}) => lab.marker(['runtime-waiver', lab.story, '--acs', '1', '--approved-by', 'Dev de Prueba', ...(quote === null ? [] : ['--quote', quote]), ...extra], {}, opts);
 const lineas = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const gates = (lab) => lineas(path.join(lab.home, '.claude', '.tycon-pipeline', 'gates.log'));
-const firmados = (lab) => lineas(require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js')).repoWaiverLogPath(lab.repo));
+const firmados = (lab) => require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js')).repoWaiverLogs(lab.repo).flatMap(lineas);
 
 test('WaiverShown_BashGate_ShowsCriterion @story-8.78 @ac-1', () => {
   const lab = laboratorio();

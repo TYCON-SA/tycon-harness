@@ -47,7 +47,7 @@ function carpeta(t, nombre) {
 const hex = (s) => crypto.createHash('sha256').update(s).digest('hex');
 const lineas = (f) => fs.readFileSync(f, 'utf8').split('\n').filter(Boolean);
 // las exenciones de un repo: el archivo viejo y cada firma de su carpeta (un archivo por firma, T-515)
-const FIRMAS_EN_CARPETA = require(path.join(__dirname, '..', 'lib', 'signed-record-folder.js'));
+const FIRMAS_EN_CARPETA = require(path.join(LIB, 'signed-record-folder.js'));
 const textoDeExenciones = (repo) => FIRMAS_EN_CARPETA.leer(repo, '.tycon/exemptions.jsonl');
 const lineasDeExenciones = (repo) => textoDeExenciones(repo).split('\n').filter(Boolean);
 // lo que devuelve `exigir` para cada vía de una persona

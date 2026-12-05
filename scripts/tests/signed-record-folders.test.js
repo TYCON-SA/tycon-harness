@@ -13,7 +13,7 @@ const { execFileSync } = require('child_process');
 
 const ROOT = path.resolve(__dirname, '..', '..');
 const LIB = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib');
-const carpeta = require(path.join(ROOT, 'scripts', 'lib', 'signed-record-folder.js'));
+const carpeta = require(path.join(LIB, 'signed-record-folder.js'));
 
 const ENV = { ...process.env };
 for (const k of ['GIT_DIR', 'GIT_INDEX_FILE', 'GIT_WORK_TREE', 'GIT_COMMON_DIR']) delete ENV[k];

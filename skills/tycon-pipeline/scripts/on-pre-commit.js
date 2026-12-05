@@ -1749,7 +1749,7 @@ function main() {
       viejo: head || (origenDelRenombre(specRel) ? getHeadFileContent(cwd, origenDelRenombre(specRel)) : head),
       nuevo: staged, archivo: specRel.split(path.sep).join('/'),
       // el archivo viejo y la carpeta de las firmas nuevas, como se commitean (T-515)
-      leer: () => require('../../../scripts/lib/signed-record-folder.js').leerEnGit((a) => execFileSync('git', a, { windowsHide: true, cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }), '', ex.RUTA) });
+      leer: () => require('./lib/signed-record-folder.js').leerEnGit((a) => execFileSync('git', a, { windowsHide: true, cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }), '', ex.RUTA) });
     if (exencionesSinConstancia.length) {
       violations.push({ specRel, storyId, reason: 'exencion-sin-constancia', campos: exencionesSinConstancia, siempreFrena: true });
       continue;

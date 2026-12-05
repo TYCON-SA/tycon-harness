@@ -71,9 +71,9 @@ function repoWaiverLogPath(repoRoot) {
   return path.join(repoRoot, '.tycon', 'runtime-waivers.jsonl');
 }
 
-// scripts/lib/signed-record-folder.js del arnés: las firmas nuevas del repo van una por archivo a
+// lib/signed-record-folder.js, al lado: las firmas nuevas del repo van una por archivo a
 // `.tycon/runtime-waivers/` (T-515), y dos ramas que firman a la vez no chocan. El archivo viejo se sigue leyendo.
-const carpetaDeFirmas = () => require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signed-record-folder.js'));
+const carpetaDeFirmas = () => require('./signed-record-folder.js');
 const RUTA_DEL_REPO = '.tycon/runtime-waivers.jsonl';
 /** Los registros del repo: el archivo viejo y cada firma de la carpeta. Cada archivo de la carpeta es una raíz. */
 function repoWaiverLogs(repoRoot) {

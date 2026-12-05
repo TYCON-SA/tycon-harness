@@ -157,7 +157,7 @@ function escribirPlan(plan) {
     for (const log of waiver.repoWaiverLogs(repo)) for (const p of waiver.verifyChain(log).entries) yaHay.add(`${p.story}|${(p.acs || []).join(',')}|${p.ts}`);
     for (const a of arr) {
       if (yaHay.has(`${a.story}|${a.acs.join(',')}|${a.nowIso}`)) continue; // idempotente
-      waiver.appendWaiver({ ...a, repoRoot: repo });
+      waiver.appendWaiver({ ...a, logPath });
       escritas++;
     }
   }
