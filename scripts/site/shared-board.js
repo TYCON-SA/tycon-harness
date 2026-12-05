@@ -1,0 +1,518 @@
+'use strict';
+/*
+ * shared-board.js — el tablero de la oficina guardado en el disco del sitio (historia 8.340). Lo pide una máquina aprobada
+ * por `POST /live/board` (server.js verifica la firma y el permiso y llama a `atender` con quién pidió).
+ *
+ * Las reglas del tablero son las de la máquina: los cambios, la forma de una fila, la numeración, «Te toca» y los hechos
+ * salen de scripts/tools/office/board-core.js, sin copiarlas (no board.js: ése suma el lector de sesiones de la máquina,
+ * que la imagen del sitio no lleva). Lo propio del sitio:
+ *   - una fila de promesas: un cambio por vez, en el orden de llegada, sin trabar el proceso (toda la E/S es asíncrona);
+ *   - el disco, `SITE_DATA_DIR/board/`: `tablero.json`, `tablero-numeros.json`, `estado.json` (que hubo tablero y el último
+ *     número dado: el contador nunca baja), `historia.jsonl`, `tablero-fotos.json`, `firmas-vistas.jsonl` y las copias;
+ *   - quién cambió qué (la persona y la máquina de la clave, nunca las del cuerpo), la zona de la máquina en cada hora,
+ *     los choques contra lo que vio la máquina y el id de cada pedido, guardado con su respuesta en el mismo archivo.
+ * Casos: scripts/tests/site-shared-board.test.js
+ */
+const crypto = require('crypto');
+const fs = require('fs');
+const path = require('path');
+const B = require('../tools/office/board-core.js');
+const { t, POR_DEFECTO } = require('./texts.js');
+
+const DIA_MS = 24 * 3600 * 1000;
+const FIRMA_VIGENTE_MS = 10 * 60 * 1000;
+const HECHOS_MAX = 200;
+const PEDIDO_MAX = 128;
+// la hora de un hecho: desde 1970 y antes del año 9999, para que su fecha local quepa en AAAA-MM-DD en cualquier zona
+// (más allá del año 9999 la fila hecha arma un realIso que su regla rechaza y el lote entero se pierde)
+const FECHA_MIN_MS = 0;
+const FECHA_MAX_MS = Date.UTC(9999, 0, 1);
+// los pedidos que se guardan por clave para no aplicarlos dos veces: los más nuevos; una máquina no saca los de otra
+const PEDIDOS_POR_CLAVE = 500;
+// los descartados de un sync que van en la respuesta (y en lo guardado): los primeros, y cuántos más hubo
+const DESCARTADOS_EN_RESPUESTA = 20;
+// el archivo de firmas vistas se rehace cuando sus renglones pasan del doble de las vigentes más este margen
+const FIRMAS_MARGEN = 64;
+const CAMBIOS = ['add', 'set', 'close', 'drop', 'due', 'save', 'restore', 'sync'];
+const LECTURAS = ['read', 'photos'];
+const HECHO_TEXTOS = ['historia', 'titulo', 'quien', 'tarea'];
+
+const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
+const esObjeto = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const mismo = (a, b) => JSON.stringify(a === undefined ? null : a) === JSON.stringify(b === undefined ? null : b);
+
+// las respuestas: `status` HTTP y el cuerpo, con un `codigo` que la máquina distingue
+const ok = (cuerpo = {}) => ({ status: 200, cuerpo: { ok: true, ...cuerpo } });
+const falla = (status, codigo, motivo, extra = {}) => ({ status, cuerpo: { ok: false, codigo, motivo, ...extra } });
+const regla = (reglas) => falla(422, 'regla', 'el cambio rompe una regla del tablero: no escribí nada', { reglas });
+const lineasComoReglas = (lineas) => (lineas || []).map((l) => String(l).replace(/^⛔\s*/, '').replace(/^\s*·\s*/, '')).filter(Boolean);
+// los estados del disco, con sus textos en la tabla del sitio (la máquina los distingue por el código)
+const ESTADOS = {
+  sin_disco: () => falla(409, 'sin_disco', t(POR_DEFECTO, 'tablero.sinDisco')),
+  sin_tablero: () => falla(409, 'sin_tablero', t(POR_DEFECTO, 'tablero.sinTablero')),
+  tablero_perdido: () => falla(409, 'tablero_perdido', t(POR_DEFECTO, 'tablero.perdido')),
+};
+
+/** El tablero sin lo que es sólo del sitio (`meta.pedidos`): lo que devuelve una lectura y sobre lo que se calcula la base. */
+function sinPedidos(raw) {
+  const meta = B.metaOf(raw);
+  if (!meta || !('pedidos' in meta)) return raw;
+  const { pedidos: _p, ...resto } = meta;
+  const out = { ...raw, meta: resto };
+  if (!Object.keys(resto).length) delete out.meta;
+  return out;
+}
+const textoDe = (raw) => `${JSON.stringify(raw, null, 2)}\n`;
+const baseDe = (raw) => B.baseOf(textoDe(sinPedidos(raw)));
+
+/** Qué cambió de una fila a otra: `{ campo: [antes, después] }`. */
+function diferencias(antes, despues) {
+  const out = {};
+  const a = esObjeto(antes) ? antes : {};
+  const d = esObjeto(despues) ? despues : {};
+  for (const k of new Set([...Object.keys(a), ...Object.keys(d)])) if (!mismo(a[k], d[k])) out[k] = [a[k] === undefined ? null : a[k], d[k] === undefined ? null : d[k]];
+  return out;
+}
+
+/** Lo que cambió fila por fila entre dos listas: `{ "T-n": { campo: [antes, después] } }`. */
+function diferenciasDeFilas(antes, despues) {
+  const por = (rows) => new Map((rows || []).filter(esObjeto).map((r, i) => [r.id || `(nueva ${i + 1})`, r]));
+  const a = por(antes);
+  const d = por(despues);
+  const out = {};
+  for (const id of new Set([...a.keys(), ...d.keys()])) {
+    const dif = diferencias(a.get(id), d.get(id));
+    if (Object.keys(dif).length) out[id] = dif;
+  }
+  return out;
+}
+
+/** La respuesta de un `sync` con sus descartados: los primeros y, si hubo más, cuántos (lo guardado con el pedido tiene tope). */
+function conDescartados(extra, descartados) {
+  const mas = descartados.length - DESCARTADOS_EN_RESPUESTA;
+  return { ...extra, descartados: descartados.slice(0, DESCARTADOS_EN_RESPUESTA), ...(mas > 0 ? { descartadosMas: mas } : {}) };
+}
+
+/** El cuerpo de un `sync`: los hechos que se pueden usar y los descartados, cada uno con su motivo. */
+function hechosDe(facts) {
+  const usables = [];
+  const descartados = [];
+  for (const [i, f] of facts.entries()) {
+    const nombre = esObjeto(f) && typeof f.clave === 'string' ? f.clave.slice(0, 80) : `(hecho ${i + 1})`;
+    const motivo = (() => {
+      if (!esObjeto(f)) return 'no es un objeto';
+      if (typeof f.clave !== 'string' || !f.clave || f.clave.length > B.TEXT_MAX) return 'la clave va como texto';
+      // una hora fuera de este rango rompería el lote entero al convertirla en fecha
+      if (!Number.isFinite(f.at) || f.at < FECHA_MIN_MS || f.at >= FECHA_MAX_MS) return 'la hora (at) va como milisegundos desde 1970, antes del año 9999';
+      // el tipo va como texto: hasOwnProperty convierte a texto, y ['curso'] pasaría sin aplicarse nunca
+      if (typeof f.tipo !== 'string' || !Object.prototype.hasOwnProperty.call(B.FACT_WEIGHT, f.tipo)) return `el tipo «${String(f.tipo).slice(0, 40)}» no es uno de ${Object.keys(B.FACT_WEIGHT).join(', ')}`;
+      for (const k of HECHO_TEXTOS) if (f[k] != null && (typeof f[k] !== 'string' || f[k].length > B.TEXT_MAX)) return `${k} va como texto de hasta ${B.TEXT_MAX} caracteres`;
+      if (f.pedido != null && !(esObjeto(f.pedido) && typeof f.pedido.repo === 'string' && f.pedido.repo && f.pedido.repo.length <= B.TEXT_MAX && Number.isInteger(f.pedido.numero) && f.pedido.numero > 0)) return 'el pedido va como { repo: texto, numero: entero }';
+      return null;
+    })();
+    if (motivo) { descartados.push({ hecho: nombre, motivo }); continue; }
+    const limpio = { tipo: f.tipo, clave: f.clave, at: f.at };
+    for (const k of HECHO_TEXTOS) if (f[k] != null) limpio[k] = f[k];
+    if (f.pedido != null) limpio.pedido = { repo: f.pedido.repo, numero: f.pedido.numero };
+    usables.push(limpio);
+  }
+  return { usables, descartados };
+}
+
+/**
+ * El tablero del sitio. `dataDir`: la carpeta de datos (`SITE_DATA_DIR`); sin ella, nada se guarda y todo contesta
+ * «sin disco». `fsp`: `fs.promises`, que una prueba reemplaza para demorar o romper la escritura.
+ */
+function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => {}, fsp = fs.promises, pedidosPorClave = PEDIDOS_POR_CLAVE } = {}) {
+  const dir = dataDir ? path.join(dataDir, 'board') : null;
+  const f = dir ? {
+    tablero: path.join(dir, 'tablero.json'), numeros: path.join(dir, 'tablero-numeros.json'), estado: path.join(dir, 'estado.json'),
+    historia: path.join(dir, 'historia.jsonl'), fotos: path.join(dir, 'tablero-fotos.json'), firmas: path.join(dir, 'firmas-vistas.jsonl'),
+    copias: path.join(dir, 'board-backups'),
+  } : null;
+
+  // un cambio por vez: cada pedido espera al anterior, sin trabar el proceso
+  let cola = Promise.resolve();
+  const enFila = (fn) => { const p = cola.then(fn, fn); cola = p.catch(() => {}); return p; };
+
+  async function leerTexto(file) {
+    try { return await fsp.readFile(file, 'utf8'); } catch (e) { if (e.code === 'ENOENT') return null; throw e; }
+  }
+  async function leerJson(file) {
+    const t = await leerTexto(file);
+    if (t == null) return { valor: null, texto: null };
+    try { return { valor: JSON.parse(t), texto: t }; } catch (e) { throw new Error(`${path.basename(file)} está roto (${e.message})`); }
+  }
+  async function escribirAparte(file, texto) {
+    await fsp.mkdir(path.dirname(file), { recursive: true });
+    // como los demás temporales del sitio: el número de proceso se repite entre réplicas que comparten el disco
+    const tmp = `${file}.${process.pid}.${crypto.randomBytes(4).toString('hex')}.tmp`;
+    try {
+      await fsp.writeFile(tmp, texto);
+      await fsp.rename(tmp, file);
+    } catch (e) {
+      try { await fsp.unlink(tmp); } catch { /* ya no está */ }
+      throw e;
+    }
+  }
+
+  /** Lo que hay en el disco: el estado del tablero, el tablero, el contador y la hora de su archivo. */
+  async function leerTodo() {
+    const estado = (await leerJson(f.estado)).valor;
+    const tablero = await leerJson(f.tablero);
+    if (tablero.valor == null) return { estado: estado && estado.hubo ? 'tablero_perdido' : 'sin_tablero' };
+    const raw = tablero.valor;
+    if (!esObjeto(raw) || (raw.pendientes != null && !Array.isArray(raw.pendientes))) throw new Error('el tablero no tiene la forma de un tablero');
+    const nums = await leerJson(f.numeros);
+    const n = esObjeto(nums.valor) ? nums.valor : {};
+    const delEstado = estado && Number.isInteger(estado.ultimo) ? estado.ultimo : 0;
+    const numbers = { ultimo: Math.max(Number.isInteger(n.ultimo) && n.ultimo >= 0 ? n.ultimo : 0, delEstado), dados: esObjeto(n.dados) ? n.dados : {} };
+    let writtenAt = null;
+    try { writtenAt = (await fsp.stat(f.tablero)).mtimeMs; } catch { /* sin hora */ }
+    return { estado: 'cargado', raw: { ...raw, pendientes: raw.pendientes || [] }, texto: tablero.texto, numbers, numerosTexto: nums.texto, info: esObjeto(estado) ? estado : {}, writtenAt };
+  }
+
+  async function anotarFoto(rows, tz) {
+    try {
+      const prev = (await leerJson(f.fotos)).valor;
+      const next = B.photoOf(prev, rows, ahora(), { tz });
+      if (next) await escribirAparte(f.fotos, `${JSON.stringify(next, null, 2)}\n`);
+    } catch (e) { log(`tablero: no anoté la foto del día (${e.code || e.message})`); }
+  }
+
+  async function copiar(texto) {
+    await fsp.mkdir(f.copias, { recursive: true });
+    const nombre = `tablero-${new Date(ahora()).toISOString().replace(/[:.]/g, '-')}-${crypto.randomBytes(3).toString('hex')}.json`;
+    await fsp.writeFile(path.join(f.copias, nombre), texto, { flag: 'wx' });
+    const todas = (await fsp.readdir(f.copias)).filter((x) => B.BACKUP_NAME.test(x)).sort();
+    for (const vieja of todas.slice(0, Math.max(0, todas.length - B.BACKUPS_KEPT))) { try { await fsp.unlink(path.join(f.copias, vieja)); } catch { /* la saca la próxima */ } }
+    return nombre;
+  }
+
+  /**
+   * Los pedidos de las últimas 24 h, con este agregado. De cada clave quedan los `pedidosPorClave` más nuevos: el archivo
+   * del tablero se lee y se reescribe entero en cada pedido, y una máquina no puede sacar los pedidos de otra.
+   */
+  function pedidosCon(raw, clave, respuesta) {
+    const meta = B.metaOf(raw) || {};
+    const t = ahora();
+    const previos = esObjeto(meta.pedidos) ? meta.pedidos : {};
+    const vigentes = Object.entries(previos).filter(([, v]) => esObjeto(v) && Number.isFinite(v.at) && t - v.at < DIA_MS);
+    if (clave) vigentes.push([clave, { at: t, respuesta }]);
+    const porClave = new Map();
+    for (const [k, v] of vigentes) {
+      const huella = k.slice(0, k.indexOf(':'));
+      if (!porClave.has(huella)) porClave.set(huella, []);
+      porClave.get(huella).push([k, v]);
+    }
+    const quedan = [];
+    for (const lista of porClave.values()) quedan.push(...lista.sort((a, b) => a[1].at - b[1].at).slice(-pedidosPorClave));
+    return Object.fromEntries(quedan);
+  }
+
+  /**
+   * Escribe: el contador, el tablero (con el pedido y su respuesta adentro), el estado, la historia y la foto. Si el tablero
+   * no se escribe, el contador vuelve: esos números no se gastan.
+   */
+  async function guardar(todo, { saved, numbers, respuesta, clavePedido, historia, tz, copia = false }) {
+    let final;
+    try {
+      // la copia antes que nada: su nombre va en la respuesta que queda guardada con el pedido
+      if (copia && todo.texto != null) respuesta.cuerpo.copia = await copiar(todo.texto);
+      final = { ...saved, meta: { ...(B.metaOf(saved) || {}), pedidos: pedidosCon(saved, clavePedido, respuesta) } };
+      if (numbers) await escribirAparte(f.numeros, `${JSON.stringify(numbers, null, 2)}\n`);
+      try {
+        await escribirAparte(f.tablero, textoDe(final));
+      } catch (e) {
+        if (numbers) {
+          try { if (todo.numerosTexto == null) await fsp.unlink(f.numeros); else await escribirAparte(f.numeros, todo.numerosTexto); } catch { /* el contador del estado lo cubre */ }
+        }
+        throw e;
+      }
+    } catch (e) {
+      log(`tablero: no pude escribir (${e.code || e.message})`);
+      return falla(500, 'disco', `no pude escribir el tablero (${e.code || e.message}): quedó como estaba`);
+    }
+    const ultimo = numbers ? numbers.ultimo : todo.numbers.ultimo;
+    try { await escribirAparte(f.estado, `${JSON.stringify({ hubo: true, ultimo: Math.max(ultimo, todo.numbers.ultimo), hora: ahora() })}\n`); } catch (e) { log(`tablero: no anoté el estado (${e.code || e.message})`); }
+    if (historia) {
+      // el cambio ya quedó: si la historia no se anota, la respuesta lo dice, para que la máquina no lo dé por auditado
+      try { await fsp.appendFile(f.historia, `${JSON.stringify({ hora: new Date(ahora()).toISOString(), zona: tz, ...historia })}\n`); } catch (e) {
+        log(`tablero: no anoté la historia (${e.code || e.message})`);
+        respuesta = { ...respuesta, cuerpo: { ...respuesta.cuerpo, historia: false } };
+      }
+    }
+    await anotarFoto(final.pendientes, tz);
+    return respuesta;
+  }
+
+  /** Un cambio que no cambia filas (ya estaba, ya no estaba): se anota sólo el pedido, así repetirlo contesta lo mismo. */
+  const soloPedido = (todo, respuesta, clavePedido, tz) => guardar(todo, { saved: todo.raw, numbers: null, respuesta, clavePedido, historia: null, tz });
+
+  function choque(motivo, ahoraFila) {
+    return falla(409, 'choque', motivo, { ahora: ahoraFila === undefined ? null : ahoraFila });
+  }
+
+  /** Lo que vio la máquina (`antes`) contra lo de ahora: null si coincide; si no, el choque. */
+  function choqueDeAntes(fila, antes) {
+    if (!esObjeto(antes)) return null;
+    for (const [k, v] of Object.entries(antes)) if (!mismo(fila[k], v)) return choque(`la fila ${fila.id} cambió desde que la viste (${k})`, fila);
+    return null;
+  }
+
+  /**
+   * Aplica un cambio puro de board.js al tablero leído y lo guarda. `cambio(raw, numbers)` devuelve lo que devuelven las
+   * funciones de board.js; `luego(prep)` arma la respuesta y la historia con lo preparado.
+   */
+  async function aplicar(todo, cuerpo, quien, { cambio, luego, tope = false, allowShrink = false, copia = false, alNada = null }) {
+    const tz = cuerpo.zona;
+    let prep;
+    try {
+      prep = B.prepare({ raw: todo.raw, text: todo.texto }, todo.numbers, cambio, { now: ahora(), writtenAt: todo.writtenAt, recuperar: false, tz, tope, allowShrink });
+    } catch (e) { return regla([e.message]); }
+    if (prep.code != null) {
+      if (prep.nada && alNada) return alNada();
+      return regla(prep.problems || lineasComoReglas(prep.lines));
+    }
+    const { respuesta, historia } = luego(prep);
+    return guardar(todo, { saved: prep.saved, numbers: prep.numbers.numbers, respuesta, clavePedido: `${quien.huella}:${cuerpo.pedido}`, historia: { persona: quien.persona, maquina: quien.maquina, comando: cuerpo.comando, ...historia }, tz, copia });
+  }
+
+  const filaPorId = (raw, id) => raw.pendientes.find((r) => esObjeto(r) && r.id === B.taskId(id)) || null;
+  const formaDe = (rows) => rows.flatMap((r) => B.rowShape(r));
+
+  /** Un cambio de una fila (`set`, `close`, `drop`) con su choque. */
+  async function deUnaFila(todo, cuerpo, quien, hacer) {
+    const actual = filaPorId(todo.raw, cuerpo.id);
+    if (!actual) return choque(`no hay una fila ${B.taskId(cuerpo.id) || String(cuerpo.id).slice(0, 20)} en el tablero: otra sesión la sacó`, null);
+    const c = choqueDeAntes(actual, cuerpo.antes);
+    if (c) return c;
+    if (cuerpo.comando === 'close' && actual.estado === 'hecho') return soloPedido(todo, ok({ codigo: 'ya_estaba', id: actual.id }), `${quien.huella}:${cuerpo.pedido}`, cuerpo.zona);
+    const antes = { ...actual };
+    return aplicar(todo, cuerpo, quien, {
+      cambio: (raw) => hacer(raw),
+      luego: (prep) => {
+        const despues = prep.rows.find((r) => r.id === antes.id) || null;
+        return { respuesta: ok({ id: antes.id }), historia: { fila: antes.id, campos: diferencias(antes, despues) } };
+      },
+    });
+  }
+
+  const comandos = {
+    async add(todo, cuerpo, quien) {
+      if (!esObjeto(cuerpo.campos)) return regla(['add va con campos, un objeto']);
+      if ('ultimoHecho' in cuerpo.campos) return regla(['ultimoHecho lo escribe sólo el sync del sitio']);
+      const forma = B.rowShape(cuerpo.campos);
+      if (forma.length) return regla(forma);
+      let nueva = null;
+      return aplicar(todo, cuerpo, quien, {
+        cambio: (raw) => { const r = B.changes.add(raw, cuerpo.campos, { now: ahora(), tz: cuerpo.zona }); nueva = r.row || null; return r; },
+        luego: () => ({ respuesta: ok({ id: nueva.id }), historia: { fila: nueva.id, campos: diferencias({}, nueva) } }),
+      });
+    },
+    set(todo, cuerpo, quien) {
+      if (!esObjeto(cuerpo.campos)) return regla(['set va con campos, un objeto']);
+      if ('ultimoHecho' in cuerpo.campos) return regla(['ultimoHecho lo escribe sólo el sync del sitio']);
+      const forma = B.rowShape(cuerpo.campos);
+      if (forma.length) return regla(forma);
+      return deUnaFila(todo, cuerpo, quien, (raw) => B.changes.set(raw, cuerpo.id, cuerpo.campos));
+    },
+    close(todo, cuerpo, quien) {
+      if (cuerpo.real != null && !(typeof cuerpo.real === 'string' && B.validLocalHour(cuerpo.real, cuerpo.zona))) return regla(['real va como AAAA-MM-DDTHH:MM, con una hora que exista']);
+      return deUnaFila(todo, cuerpo, quien, (raw) => B.changes.close(raw, cuerpo.id, { real: cuerpo.real || null, now: ahora(), tz: cuerpo.zona }));
+    },
+    drop(todo, cuerpo, quien) {
+      if (typeof cuerpo.motivo !== 'string' || !cuerpo.motivo.trim() || cuerpo.motivo.length > B.TEXT_MAX) return regla(['drop va con motivo: por qué sale']);
+      return deUnaFila(todo, cuerpo, quien, (raw) => B.changes.drop(raw, cuerpo.id));
+    },
+    due(todo, cuerpo, quien) {
+      const linea = typeof cuerpo.linea === 'string' ? cuerpo.linea : '';
+      if (cuerpo.accion !== 'confirm' && cuerpo.accion !== 'drop') return regla(['due va con accion: confirm o drop']);
+      const clave = B.tocaKeys(todo.raw).find((k) => B.tocaId(k) === linea) || null;
+      if (!clave) {
+        if (cuerpo.accion === 'confirm') return choque(`no hay una línea ${linea.slice(0, 12)} en «Te toca»: otra sesión la sacó`, null);
+        return soloPedido(todo, ok({ codigo: 'ya_no_estaba' }), `${quien.huella}:${cuerpo.pedido}`, cuerpo.zona);
+      }
+      const antes = (B.metaOf(todo.raw) || {});
+      return aplicar(todo, cuerpo, quien, {
+        cambio: (raw) => (cuerpo.accion === 'confirm' ? B.changes.dueConfirm(raw, linea) : B.changes.dueDrop(raw, linea)),
+        luego: (prep) => ({ respuesta: ok({ linea }), historia: { fila: null, linea, campos: diferencias({ teToca: antes.teToca, teTocaDesde: antes.teTocaDesde }, { teToca: (prep.saved.meta || {}).teToca, teTocaDesde: (prep.saved.meta || {}).teTocaDesde }) } }),
+      });
+    },
+    save(todo, cuerpo, quien) {
+      const t = cuerpo.tablero;
+      if (!esObjeto(t) || !Array.isArray(t.pendientes)) return regla(['save va con tablero: un objeto con pendientes, una lista']);
+      const meta = esObjeto(t.meta) ? t.meta : {};
+      if (typeof meta.base !== 'string' || meta.base !== baseDe(todo.raw)) {
+        const cambiaron = Object.keys(diferenciasDeFilas(todo.raw.pendientes, t.pendientes)).filter((id) => /^T-/.test(id));
+        return falla(409, 'base_vieja', 'el tablero cambió desde que lo leíste: no escribí nada. Leelo de nuevo y pasale tus cambios', { cambiaron });
+      }
+      const forma = formaDe(t.pendientes);
+      if (forma.length) return regla(forma);
+      // el ultimoHecho de cada fila es el del sitio, nunca el del cuerpo; los pedidos, los del sitio
+      const delSitio = new Map(todo.raw.pendientes.filter(esObjeto).map((r) => [r.id, r.ultimoHecho]));
+      const filas = t.pendientes.map((r) => {
+        const { ultimoHecho: _u, ...resto } = r;
+        const u = resto.id ? delSitio.get(resto.id) : undefined;
+        return u ? { ...resto, ultimoHecho: u } : resto;
+      });
+      const { base: _b, pedidos: _p, ...otros } = meta;
+      const limpio = { ...t, pendientes: filas, meta: { ...otros, pedidos: (B.metaOf(todo.raw) || {}).pedidos } };
+      const antes = todo.raw.pendientes;
+      return aplicar(todo, cuerpo, quien, {
+        cambio: () => ({ raw: limpio }),
+        tope: true,
+        allowShrink: cuerpo.allowShrink === true,
+        copia: true,
+        luego: (prep) => ({ respuesta: ok({ filas: prep.rows.length }), historia: { fila: null, filas: diferenciasDeFilas(antes, prep.rows) } }),
+      });
+    },
+    async restore(todo, cuerpo, quien) {
+      const nombre = typeof cuerpo.copia === 'string' ? cuerpo.copia : '';
+      if (!B.BACKUP_NAME.test(nombre) || path.basename(nombre) !== nombre) return regla([`«${nombre.slice(0, 80)}» no es el nombre de una copia`]);
+      let raw;
+      try { raw = JSON.parse(await fsp.readFile(path.join(f.copias, nombre), 'utf8')); } catch (e) { return regla([`la copia ${nombre} no se pudo leer (${e.code || e.message})`]); }
+      if (!esObjeto(raw) || !Array.isArray(raw.pendientes)) return regla([`la copia ${nombre} no es un tablero`]);
+      const forma = formaDe(raw.pendientes);
+      if (forma.length) return regla(forma);
+      const restaurado = { ...raw, meta: { ...(B.metaOf(sinPedidos(raw)) || {}), pedidos: (B.metaOf(todo.raw) || {}).pedidos } };
+      const antes = todo.raw.pendientes;
+      return aplicar(todo, cuerpo, quien, {
+        cambio: () => ({ raw: restaurado, keepDates: true }),
+        copia: true,
+        luego: (prep) => ({ respuesta: ok({ filas: prep.rows.length }), historia: { fila: null, copia: nombre, filas: diferenciasDeFilas(antes, prep.rows) } }),
+      });
+    },
+    sync(todo, cuerpo, quien) {
+      if (!Array.isArray(cuerpo.facts)) return regla(['sync va con facts, una lista']);
+      if (cuerpo.facts.length > HECHOS_MAX) return regla([`sync va con hasta ${HECHOS_MAX} hechos`]);
+      const { usables, descartados } = hechosDe(cuerpo.facts);
+      const antes = todo.raw.pendientes.map((r) => (esObjeto(r) ? { ...r, ...(esObjeto(r.ultimoHecho) ? { ultimoHecho: { ...r.ultimoHecho } } : {}) } : r));
+      let movidas = 0;
+      const nada = () => soloPedido(todo, ok(conDescartados({ codigo: 'sin_hechos_nuevos', movidas: 0 }, descartados)), `${quien.huella}:${cuerpo.pedido}`, cuerpo.zona);
+      if (!usables.length) return nada();
+      return aplicar(todo, cuerpo, quien, {
+        cambio: (raw, numbers) => {
+          // `complete` del cuerpo no se usa: con la máquina, la ausencia mueve sólo las filas de la que manda
+          const out = B.factsChange(raw, usables, { maquina: quien.maquina, now: ahora(), tz: cuerpo.zona });
+          if (out.code != null) return { code: 1, nada: true };
+          // una fila nueva que arma un hecho pasa por las reglas antes de escribirse; si no pasa, sale ese hecho
+          for (const { r, f: hecho } of out.applied) {
+            if (r.id) continue;
+            const ps = [...B.rowShape(r), ...B.rowProblems([r], numbers)];
+            if (!ps.length) continue;
+            out.raw.pendientes = out.raw.pendientes.filter((x) => x !== r);
+            descartados.push({ hecho: hecho.clave.slice(0, 80), motivo: ps.map((p) => p.regla).join('; ') });
+          }
+          movidas = out.applied.length - out.applied.filter(({ r }) => !out.raw.pendientes.includes(r)).length;
+          if (!movidas) return { code: 1, nada: true };
+          return { raw: out.raw };
+        },
+        alNada: nada,
+        luego: (prep) => ({ respuesta: ok(conDescartados({ movidas }, descartados)), historia: { fila: null, filas: diferenciasDeFilas(antes, prep.rows) } }),
+      });
+    },
+  };
+
+  /** La lectura: las filas, «Te toca», la base, el próximo número y la hora del último cambio; anota la foto del día. */
+  async function leer(todo, tz) {
+    const raw = sinPedidos(todo.raw);
+    await anotarFoto(todo.raw.pendientes, tz);
+    const meta = B.metaOf(raw) || {};
+    const hora = Number.isFinite(todo.info.hora) ? todo.info.hora : todo.writtenAt;
+    return ok({ filas: raw.pendientes, teToca: Array.isArray(meta.teToca) ? meta.teToca : [], base: baseDe(todo.raw), proximo: `T-${todo.numbers.ultimo + 1}`, ultimoCambio: Number.isFinite(hora) ? new Date(hora).toISOString() : null });
+  }
+
+  /**
+   * Atiende un pedido ya firmado. `quien`: `{ persona, maquina, huella }` de la clave que firmó (nunca del cuerpo).
+   * Devuelve `{ status, cuerpo }`.
+   */
+  function atender(cuerpo, quien) {
+    if (!esObjeto(cuerpo)) return Promise.resolve(regla(['el pedido va como un objeto']));
+    const comando = cuerpo.comando;
+    if (!CAMBIOS.includes(comando) && !LECTURAS.includes(comando)) return Promise.resolve(regla([`no conozco el comando «${String(comando).slice(0, 40)}»: van ${[...LECTURAS, ...CAMBIOS].join(', ')}`]));
+    if (!B.validZone(cuerpo.zona)) return Promise.resolve(regla([`la zona «${String(cuerpo.zona == null ? '' : cuerpo.zona).slice(0, 64)}» no existe: va el nombre de la zona de la máquina, como America/Argentina/Buenos_Aires`]));
+    if (!dir) return Promise.resolve(ESTADOS.sin_disco());
+    const esCambio = CAMBIOS.includes(comando);
+    if (esCambio && (typeof cuerpo.pedido !== 'string' || !cuerpo.pedido || cuerpo.pedido.length > PEDIDO_MAX)) return Promise.resolve(falla(400, 'pedido_sin_id', 'un cambio lleva su id (pedido), para no aplicarlo dos veces'));
+    return enFila(async () => {
+      let todo;
+      try { todo = await leerTodo(); } catch (e) {
+        log(`tablero: no pude leer el tablero (${e.code || e.message})`);
+        return falla(500, 'disco', `no pude leer el tablero (${e.code || e.message})`);
+      }
+      if (todo.estado !== 'cargado') return ESTADOS[todo.estado]();
+      if (comando === 'read') return leer(todo, cuerpo.zona);
+      if (comando === 'photos') {
+        await anotarFoto(todo.raw.pendientes, cuerpo.zona);
+        try { return ok({ fotos: (await leerJson(f.fotos)).valor || {} }); } catch (e) { return falla(500, 'disco', `no pude leer las fotos (${e.code || e.message})`); }
+      }
+      const guardado = (B.metaOf(todo.raw) || {}).pedidos;
+      const previo = esObjeto(guardado) ? guardado[`${quien.huella}:${cuerpo.pedido}`] : null;
+      if (esObjeto(previo) && Number.isFinite(previo.at) && ahora() - previo.at < DIA_MS && esObjeto(previo.respuesta)) return previo.respuesta;
+      return comandos[comando](todo, cuerpo, quien);
+    });
+  }
+
+  // ── Las firmas vistas: una firma vale una vez en 10 minutos, también tras un reinicio ──
+  // Sin poder leer o anotar una firma, el sitio no atiende (`codigo: 'firmas'`, 503): sin esa constancia, una firma
+  // capturada se podría repetir. El archivo se rehace sin las vencidas al cargarlo y cuando sus renglones pasan del doble
+  // de las vigentes más un margen, sin esperar un reinicio.
+  let vistas = null;
+  let renglones = 0;
+  let colaFirmas = Promise.resolve();
+  const sinAnotar = (motivo) => Object.assign(new Error(motivo), { codigo: 'firmas' });
+  async function rehacerVistas() {
+    try {
+      await escribirAparte(f.firmas, [...vistas].map(([x, at]) => `${JSON.stringify({ f: x, at })}\n`).join(''));
+      renglones = vistas.size;
+    } catch (e) { log(`tablero: no pude limpiar las firmas vistas (${e.code || e.message})`); }
+  }
+  async function cargarVistas() {
+    const m = new Map();
+    if (!f) { vistas = m; return; }
+    const t = ahora();
+    let texto = null;
+    try { texto = await fsp.readFile(f.firmas, 'utf8'); } catch (e) {
+      if (e.code !== 'ENOENT') {
+        log(`tablero: no pude leer las firmas vistas (${e.code || e.message})`);
+        throw sinAnotar(`no pude leer las firmas vistas (${e.code || e.message})`);
+      }
+    }
+    let total = 0;
+    for (const l of String(texto || '').split('\n')) {
+      if (!l) continue;
+      total += 1;
+      try { const x = JSON.parse(l); if (typeof x.f === 'string' && Number.isFinite(x.at) && t - x.at < FIRMA_VIGENTE_MS) m.set(x.f, x.at); } catch { /* renglón roto */ }
+    }
+    vistas = m;
+    renglones = total;
+    if (total > m.size) await rehacerVistas();
+  }
+  /** Si la firma ya se vio en los últimos 10 minutos; si no, la anota. Rechaza con `codigo: 'firmas'` si no puede. */
+  function yaVista(firma) {
+    const p = colaFirmas.then(async () => {
+      if (!vistas) await cargarVistas();
+      const t = ahora();
+      for (const [x, at] of vistas) if (t - at >= FIRMA_VIGENTE_MS) vistas.delete(x);
+      const h = sha(String(firma));
+      if (vistas.has(h)) return true;
+      if (f) {
+        try { await fsp.mkdir(dir, { recursive: true }); await fsp.appendFile(f.firmas, `${JSON.stringify({ f: h, at: t })}\n`); } catch (e) {
+          log(`tablero: no anoté la firma vista (${e.code || e.message})`);
+          throw sinAnotar(`no pude anotar la firma (${e.code || e.message})`);
+        }
+        renglones += 1;
+      }
+      vistas.set(h, t);
+      if (f && renglones > 2 * vistas.size + FIRMAS_MARGEN) await rehacerVistas();
+      return false;
+    });
+    colaFirmas = p.catch(() => {});
+    return p;
+  }
+
+  return { atender, yaVista, conDisco: Boolean(dir) };
+}
+
+module.exports = { crearTableroCompartido, sinPedidos, baseDe, hechosDe };

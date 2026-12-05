@@ -12,6 +12,8 @@
  *   T5 · un archivo roto (JSON, forma, huella, nombre con forma de dato, máquina repetida): la 6, nunca la 7, con el motivo;
  *   T6 · una máquina cuya huella no se lee: la 6;
  *   T7 · sólo cuenta el archivo del arnés: uno en la casa de la persona o en su configuración no prende nada.
+ *   T8 · la liberación (`"machines": "all"`): la 7 en cualquier máquina, aun sin huella, sólo con la versión que trae este
+ *        arnés; otra palabra en lugar de "all" es un archivo roto.
  *
  * 🔴 Sin `scripts/lib/bmad-switch.js` todo falla.
  * 🔴 Nada acá toca la HOME real: cada caso arma su «arnés» en el temporal y la huella es de mentira.
@@ -121,5 +123,28 @@ test('T7 BmadSwitch_OnlyTheHarnessFileCounts', () => {
     assert.equal(decidir(null).version, '6');
   } finally {
     for (const [k, v] of Object.entries(antes)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+});
+
+// T8 BmadSwitch_AllMachines_SevenEverywhere
+// 🔴 Falla con: una liberación a todo el equipo que exige anotar máquina por máquina, o que acepta cualquier texto.
+test('T8 BmadSwitch_AllMachines_SevenEverywhere', () => {
+  const todas = { version: '7.1.0', machines: 'all' };
+  for (const huella of [ESTA, OTRA]) {
+    const r = decidir(todas, { machine: maquina(huella) });
+    assert.equal(r.version, '7.1.0', huella);
+    assert.match(r.motivo, /todas las máquinas/);
+    assert.ok(!r.error);
+  }
+  assert.equal(decidir(todas, { machine: () => ({ error: 'sin ioreg' }) }).version, '7.1.0', 'no necesita la huella');
+  assert.equal(lib().validatePilot(todas), null, 'la capa del equipo la acepta');
+  // la versión sigue mandando: una que este arnés no trae deja la 6
+  const otra = decidir({ version: '7.2.0', machines: 'all' });
+  assert.equal(otra.version, '6');
+  assert.match(otra.motivo, /7\.2\.0.*7\.1\.0/);
+  for (const palabra of ['ALL', 'todas', '*', '', 'all ']) {
+    const r = decidir({ version: '7.1.0', machines: palabra });
+    assert.equal(r.version, '6', JSON.stringify(palabra));
+    assert.ok(r.error, `${JSON.stringify(palabra)} es un archivo roto`);
   }
 });

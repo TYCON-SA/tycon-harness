@@ -44,48 +44,6 @@
       "reason": "los asuntos con que un merge llega a main, tal como los escribe Azure DevOps: el filtro de las notas de versión tiene que reconocerlos (sin el numeral)"
     },
     {
-      "file": "scripts/tests/release-notes.test.sh",
-      "form": "pr-number",
-      "value": "PR 2597",
-      "reason": "un commit de laboratorio con el asunto «Merged PR <id>: …» que el filtro tiene que sacar"
-    },
-    {
-      "file": "scripts/tests/release-notes.test.sh",
-      "form": "pr-number",
-      "value": "pull request 3137",
-      "reason": "los asuntos con que un merge llega a main, tal como los escribe Azure DevOps: el filtro de las notas de versión tiene que reconocerlos"
-    },
-    {
-      "file": "scripts/tests/release-notes.test.sh",
-      "form": "pr-number",
-      "value": "PR 3137",
-      "reason": "los asuntos con que un merge llega a main, tal como los escribe Azure DevOps: el filtro de las notas de versión tiene que reconocerlos"
-    },
-    {
-      "file": "scripts/tests/release-notes.test.sh",
-      "form": "pr-number",
-      "value": "PR #3137",
-      "reason": "los asuntos con que un merge llega a main, tal como los escribe Azure DevOps: el filtro de las notas de versión tiene que reconocerlos"
-    },
-    {
-      "file": "scripts/tests/release-notes.test.sh",
-      "form": "pr-number",
-      "value": "PR #1918",
-      "reason": "los asuntos con que un merge llega a main, tal como los escribe Azure DevOps: el filtro de las notas de versión tiene que reconocerlos (sin los dos puntos)"
-    },
-    {
-      "file": "scripts/tests/release-notes.test.sh",
-      "form": "pr-number",
-      "value": "PR 1918",
-      "reason": "los asuntos con que un merge llega a main, tal como los escribe Azure DevOps: el filtro de las notas de versión tiene que reconocerlos (sin el numeral)"
-    },
-    {
-      "file": "scripts/tests/release-notes-parity.test.sh",
-      "form": "pr-number",
-      "value": "PR 2597",
-      "reason": "el mensaje del control nombra el asunto que se colaría: es el del caso de release-notes-parity.js"
-    },
-    {
       "file": "scripts/controls-bench/cases/hooks/36-pr-sin-auto-complete.json",
       "form": "pr-number",
       "value": "PR 3137",

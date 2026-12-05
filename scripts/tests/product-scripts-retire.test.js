@@ -100,3 +100,23 @@ test('T6 Insert_PoneArreglaYNoRepite @A492 — sin aviso lo pone, con uno viejo 
   assert.deepStrictEqual(retire.insert(dir), [], 'la segunda vez no toca nada');
   assert.deepStrictEqual(retire.problems({ root: dir, today: '2026-12-04' }), []);
 });
+
+// Las suites de los 15 guiones prueban la plantilla del perfil, no la copia del núcleo: viven en el repo privado que corre
+// la validación de la organización, con el perfil a mano. Acá no queda ninguna, ni en el árbol ni en la lista de suites,
+// ni el servidor de juguete que usaban las dos de despliegue.
+const PRODUCT_SUITES = Object.freeze([
+  'affected-forms.test.sh', 'backend-to-version.test.sh', 'deploy-plugin.test.sh', 'deploy-plugin-config.test.sh',
+  'deploy-record.test.sh', 'forms-to-version.test.sh', 'label-prs.test.sh', 'publish-bump.test.sh',
+  'recompute-zip-notes.test.sh', 'release-notes.test.sh', 'release-notes-parity.test.sh', 'rollback-guard.test.sh',
+  'smoke.test.sh', 'smoke-forms-reason.test.sh', 'typecheck-forms.test.js',
+]);
+
+test('T7 SuitesDeLosGuiones_FueraDelNucleo — las 15 suites de los guiones de productos no están en el árbol ni en la lista', () => {
+  const inTree = PRODUCT_SUITES.filter((s) => fs.existsSync(path.join(ROOT, 'scripts', 'tests', s)));
+  if (fs.existsSync(path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-plugin-host.sh'))) inTree.push('lib/fake-plugin-host.sh');
+  assert.deepStrictEqual(inTree, [], `siguen en scripts/tests (sus pruebas viven en el repo privado, contra la plantilla del perfil): ${inTree.join(', ')}`);
+  const reg = JSON.parse(fs.readFileSync(path.join(ROOT, 'scripts', 'tests', 'suites.json'), 'utf8'));
+  const listed = [...(reg.diarias || []), ...(reg.semanales || [])].map((e) => e.ruta).filter((r) => PRODUCT_SUITES.some((s) => r === `tests/${s}`));
+  assert.deepStrictEqual(listed, [], `siguen en scripts/tests/suites.json: ${listed.join(', ')}`);
+  assert.ok(!retire.ON_RETIRE.some((x) => /^las suites propias/.test(x)), 'ON_RETIRE ya no pide decidir dónde corren las suites');
+});

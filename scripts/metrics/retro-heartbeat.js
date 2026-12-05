@@ -152,6 +152,12 @@ function proyectoDe(repo) {
   return path.basename(repo);
 }
 
+function repoRemote(repo) {
+  try {
+    const H = require(path.join(__dirname, '..', 'lib', 'harness-repo.js'));
+    return require(path.join(__dirname, '..', 'lib', 'retro-coverage.js')).claveDeRemoto(H.resolverRemoto(repo).id);
+  } catch (_) { return null; }
+}
 function slug(s) { return String(s).replace(/[^A-Za-z0-9._-]+/g, '-'); }
 
 // El mismo saneo que usa marker.js para nombrar el volcado.
@@ -571,12 +577,16 @@ function main() {
         commits_sin_carril: carril.commits_sin_carril }
     : nulo('no pude listar los commits de este merge, así que no hay ni señal de carril ni correlación');
 
+  const remoto = repoRemote(repo);
   const doc = {
     schema_version: SCHEMA_VERSION,
     project: proyectoDe(repo),
     captured_at: hoy,
     ts: new Date().toISOString(),
     repo,
+    // de qué repo es por su remoto: la ruta de un clon descartable deja de decirlo cuando el clon se borra
+    // (retro-coverage.js lo usa sólo entonces)
+    ...(remoto ? { repo_remote: remoto } : {}),
     merge_commit: merge,
     story,
     // el nombre del formato 2.0 que lee el tablero (lib/dashboard-metrics.js); `story` queda para los lectores de siempre

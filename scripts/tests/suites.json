@@ -220,44 +220,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/release-notes-parity.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/release-notes.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/recompute-zip-notes.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/smoke.test.sh",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/ci/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/smoke-forms-reason.test.sh",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/ci/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/deploy-record.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/stage-dependencies.test.sh",
       "requiere": []
     },
@@ -290,21 +252,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/label-prs.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/affected-forms.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/typecheck-forms.test.js",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/core-pack-names.test.js",
       "requiere": []
     },
@@ -326,22 +273,7 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/rollback-guard.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/stub-pipeline-steps.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/deploy-plugin.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/deploy-plugin-config.test.sh",
       "requiere": []
     },
     {
@@ -859,6 +791,12 @@
       "requiere": []
     },
     {
+      "__nota": "la foto de «Preparar el pull request» no cuenta otra copia de un repo anidada sin commitear ni la carpeta de la corrida: con eso adentro no coincidía nunca con el commit empujado.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-ok-untracked.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "saltear pruebas primero pide la firma del dueño por ejecución (atdd-skip): sin ella no saltea, con la de otra ejecución tampoco, y se firma desde una terminal sin sesión (8.283).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/atdd-skip.test.js",
@@ -1271,11 +1209,6 @@
     {
       "raiz": "arnes",
       "ruta": "tests/suites-coverage.test.js",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/publish-bump.test.sh",
       "requiere": []
     },
     {
@@ -2020,6 +1953,11 @@
     {
       "raiz": "arnes",
       "ruta": "tests/prod-guard-origin.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/bmad7-readiness.test.js",
       "requiere": []
     },
     {
@@ -3113,6 +3051,12 @@
       "__nota": "story 8.171: el sitio recibe las oficinas de las máquinas y las reparte a quien las puede ver",
       "raiz": "arnes",
       "ruta": "tests/site-live-hub.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 8.340: el tablero de la oficina guardado en el sitio y su puerta firmada, /live/board",
+      "raiz": "arnes",
+      "ruta": "tests/site-shared-board.test.js",
       "requiere": []
     },
     {
@@ -6333,6 +6277,12 @@
       "requiere": []
     },
     {
+      "__nota": "un latido corrido desde un clon descartable sigue cubriendo su merge cuando el clon se borra (scripts/lib/retro-coverage.js y scripts/metrics/retro-heartbeat.js): el repo se reconoce por su remoto o, en los latidos viejos, por el nombre del archivo, siempre con el commit entero; una carpeta en pie de otro repo sigue mandando. Repos de juguete con git de verdad. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/retro-coverage-clone.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la revisión de la semana (scripts/nightly/weekly-review/weekly-review.js): repos de juguete con git de verdad y un agente inyectado; la semana, el tope, la regla de patrón, la lista de propuestas, «no pude leer», el disparador del examen, el resumen de la mañana y la clave weekly_review. Sin red y sin modelo.",
       "raiz": "arnes",
       "ruta": "tests/weekly-review.test.js",
@@ -6455,16 +6405,6 @@
     {
       "raiz": "arnes",
       "ruta": "tests/manifest-engram.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/forms-to-version.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/backend-to-version.test.sh",
       "requiere": []
     },
     {
