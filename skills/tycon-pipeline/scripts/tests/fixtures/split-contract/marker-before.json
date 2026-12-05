@@ -729,7 +729,7 @@
       "status": 2,
       "signal": null,
       "stdout": "",
-      "stderr": "order: falta el texto — marker.js order \"<la orden del dueño>\"\n",
+      "stderr": "order: falta el texto — marker.js order \"<la orden de la persona>\"\n",
       "archivos": {}
     },
     "cut-apagado": {

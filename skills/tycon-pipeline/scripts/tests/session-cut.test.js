@@ -309,6 +309,7 @@ test('T16 Order_GuardaEnElMarcador @story-7.57 @ac-16', (t) => {
   marcador(c, 'implement');
   let r = correr(c, 'marker.js', ['order', 'no toques el instalador']);
   assert.strictEqual(r.status, 0, r.stderr);
+  assert.match(r.stdout, /orden de la persona anotada en la ejecución \(1\)/, 'la confirmación dice cuántas van');
   let m = leerMarcador(c);
   assert.strictEqual(m.ownerOrders.length, 1);
   assert.strictEqual(m.ownerOrders[0].texto, 'no toques el instalador');

@@ -418,7 +418,7 @@ const TOPE_ORDENES = 50;
 function cmdOrder(rest = []) {
   const texto = rest.join(' ').trim();
   if (!texto) {
-    console.error('order: falta el texto — marker.js order "<la orden del dueño>"');
+    console.error('order: falta el texto — marker.js order "<la orden de la persona>"');
     process.exit(2);
   }
   const marker = readMarker();
@@ -434,7 +434,7 @@ function cmdOrder(rest = []) {
   marker.ownerOrders = [...ordenes, { texto: texto.slice(0, 4000), paso: pasoActual(marker), at: nowIso() }];
   writeMarker(marker);
   if (texto.length > 4000) console.error(`order: la orden tenía ${texto.length} caracteres y se anotaron los primeros 4000`);
-  console.log(`orden del dueño anotada en la ejecución (${marker.ownerOrders.length})`);
+  console.log(`orden de la persona anotada en la ejecución (${marker.ownerOrders.length})`);
 }
 
 // Cortar la sesión en un punto de control (lib/session-cut.js): sólo si `next` lo ofrecería. Deja el registro que lee
