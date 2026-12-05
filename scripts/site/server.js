@@ -619,6 +619,8 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
   // por conexión). Una firma inválida o una clave que no puede cuentan contra la dirección; sólo una firma válida gasta el
   // cupo de su clave: nadie gasta el cupo de una máquina sin su clave.
   const tablero = centro ? require('./shared-board.js').crearTableroCompartido({ dataDir: cfg.dataDir, ahora, log: (l) => registrar(l), ...tableroOpciones }) : null;
+  // las oficinas dibujan el tablero una vez, aparte (historia 8.342): el centro ya existe y se entera de cada cambio
+  if (tablero && tablero.conDisco) centro.usarTablero(tablero);
   const VENTANA_MS = 1000;
   const HORA_TOLERADA_MS = 5 * 60 * 1000;
   const CUENTAS_MAX = 10000;

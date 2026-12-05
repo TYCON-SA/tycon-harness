@@ -128,6 +128,8 @@ const LOCAL_ONLY = Object.freeze({
   'kanban.columnas.tarjetas.cls': 'el color de la hora de una tarjeta lo calcula la página desde `hora`; la clase no se usa',
   'tablero.actualizado': 'la hora en que se escribió el tablero llega en `kanban.escrito`, que viaja',
   'tablero.teToca': 'lo que te toca llega en `meta.teToca`, que lo junta con las firmas y viaja',
+  // con el tablero en el sitio (historia 8.342) el sitio arma el suyo una vez: cada máquina no lo manda en su foto
+  tableroVista: 'el tablero compartido armado en esta máquina: el sitio arma el suyo una vez y no lo repite en cada oficina',
   // las historias de los proyectos de la persona son de cada máquina: ni sus tarjetas ni sus filas ni sus avisos salen
   'kanban.historias': 'las filas y los avisos de las historias de los proyectos de esta máquina: en el sitio no dicen nada de la máquina que mira',
   'kanban.abiertas': 'el número de historias abiertas de los proyectos de esta máquina, por grupo: es de la máquina que lee, no de la que mira',

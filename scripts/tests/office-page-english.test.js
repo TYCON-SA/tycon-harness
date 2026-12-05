@@ -167,7 +167,8 @@ test('T12 WhatNeedsYou_BuiltTexts_InEnglish — lo que arma «Lo que te necesita
 });
 
 // Segunda parte (T-117): lo que arma la foto también sale en inglés — columnas, tablas, grupos, horas y lo que hace cada sesión.
-const OFFICE_JS = fs.readFileSync(path.join(__dirname, '..', 'tools', 'office.js'), 'utf8');
+// las tablas y las filas del tablero viven en office/tables.js desde la historia 8.342: se leen las dos
+const OFFICE_JS = ['office.js', path.join('office', 'tables.js')].map((f) => fs.readFileSync(path.join(__dirname, '..', 'tools', f), 'utf8')).join('\n');
 const WIP_JS = fs.readFileSync(path.join(__dirname, '..', 'tools', 'work-in-progress.js'), 'utf8');
 
 test('T13 PhotoWords_HaveTheirEnglish — cada columna, tabla, grupo y frase fija de la foto tiene su versión en inglés', () => {

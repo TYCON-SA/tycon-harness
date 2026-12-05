@@ -571,6 +571,18 @@ without the home folder or the keys that are recognized. The conversation travel
 that understands it, and the site keeps it only in memory: nothing from the office stays on its disk. So maintainers see
 live what each dev is doing; each dev knows it from the fingerprint line.
 
+**The team board, once.** When the board lives on the site, no machine sends it in its photo: each office shows only its
+own, its sessions with their signatures and its "Your turn". The board is drawn once, above the offices, in "The team
+board": its rows in their columns, its "Your turn", its tables and the time of the last change, given in the time zone
+of the machine that made it. A row that a session is already working on is not repeated: it shows in that session's
+office. Maintainers always see it, and a person only with `site.offices.visibility: everyone`, because the board counts
+the work of every machine. Each machine's local office shows both together, as before.
+
+On the site a row goes to the column of its state: its pull request does not move it to "Waiting to enter" or "Done",
+and a signature for a session that already closed does not move to "No session" on its own. Each machine's local office
+still does that. So that nothing is counted twice, shared mode needs the harness up to date on every machine: one that
+is not keeps sending the board rows in its photo, and the site draws it as today, with those rows in its office.
+
 <!-- maintainers-only -->
 **How it works inside.**
 - **The network.** Each machine opens an outgoing connection to the site (`wss://`, port 443). Nothing comes in.
