@@ -5,6 +5,9 @@
 //
 // La regla: el archivo nombra el repo (absoluto, por ruta real; o relativo, por sufijo con corte en separador, porque
 // los primeros capturers escribían «Producto/Backend») y su sha empieza como el del merge, o al revés.
+// Un latido corrido desde un clon descartable anota la ruta del clon; borrado el clon, esa ruta no dice de qué repo era.
+// Ahí, y sólo con el commit entero, el repo se reconoce por su remoto (`repo_remote`) o, en los latidos de antes de ese
+// campo, por el nombre del archivo, que el latido ya sacaba del remoto. Casos: scripts/tests/retro-coverage-clone.test.js.
 // `kindOf` dice quién lo escribió: el latido (sin modelo) o una retro con aprendizajes.
 
 const fs = require('fs');
@@ -45,7 +48,8 @@ function metricsIn(dir) {
       const repo = d.repo || d.repo_path || d.repoPath;
       const sha = String(d.merge_commit || d.mergeCommit || d.commit || '');
       if (!repo || !sha) continue;
-      const registro = { repoStr: String(repo), sha, generatedBy: typeof d.generated_by === 'string' ? d.generated_by : null };
+      const registro = { repoStr: String(repo), sha, generatedBy: typeof d.generated_by === 'string' ? d.generated_by : null,
+        archivo: f, remoto: typeof d.repo_remote === 'string' ? d.repo_remote : null };
       if (d.anulado) anulados.push(registro); else list.push(registro);
     }
   } catch { list = null; anulados = null; }
@@ -85,10 +89,37 @@ function identidad(p) {
   return id;
 }
 
+// El remoto del repo como lo anota el latido (`host/ruta`, en minúsculas) y su nombre; null sin remoto legible.
+const remotoMemo = new Map();
+function remotoDe(repoPath) {
+  const r = real(repoPath);
+  if (remotoMemo.has(r)) return remotoMemo.get(r);
+  let out = null;
+  try {
+    const id = require(path.join(__dirname, 'harness-repo.js')).resolverRemoto(r).id;
+    if (id) out = { clave: claveDeRemoto(id), nombre: id.nombre };
+  } catch { out = null; }
+  remotoMemo.set(r, out);
+  return out;
+}
+/** `host/ruta` en minúsculas: lo que anota el latido en `repo_remote` y lo que se compara. */
+function claveDeRemoto(id) { return id && id.host && id.ruta ? `${id.host}/${id.ruta}`.toLowerCase() : null; }
+const slug = (s) => String(s).replace(/[^A-Za-z0-9._-]+/g, '-');
+// La ruta del latido ya no existe (el clon se borró): ¿es del repo por su remoto, o por el nombre de su archivo?
+// Siete letras del commit no alcanzan sin la ruta: hace falta el commit entero.
+function porRemotoDeUnClonBorrado(m, repoPath) {
+  if (!/^[0-9a-f]{40}$/i.test(String(m.sha || '')) || fs.existsSync(m.repoStr)) return false;
+  const remoto = remotoDe(repoPath);
+  if (!remoto) return false;
+  if (m.remoto) return String(m.remoto).toLowerCase() === remoto.clave;
+  const resto = /^metrics-\d{4}-\d{2}-\d{2}-(.+)$/.exec(String(m.archivo || ''));
+  return Boolean(resto && remoto.nombre && resto[1].startsWith(`${slug(remoto.nombre)}-`));
+}
+
 /** ¿El archivo `m` es del repo `repoPath`? */
 function sameRepo(m, repoPath) {
   const repoReal = real(repoPath);
-  if (path.isAbsolute(m.repoStr)) return real(m.repoStr) === repoReal || identidad(m.repoStr) === identidad(repoPath);
+  if (path.isAbsolute(m.repoStr)) return real(m.repoStr) === repoReal || identidad(m.repoStr) === identidad(repoPath) || porRemotoDeUnClonBorrado(m, repoPath);
   // separadores a «/» en los dos lados: con `path.sep` un relativo escrito con «/» nunca matcheaba en Windows
   return repoReal.replace(/\\/g, '/').endsWith('/' + m.repoStr.replace(/[\\/]+$/, '').replace(/\\/g, '/'));
 }
@@ -110,4 +141,4 @@ function coveringRecords({ repoPath, sha }, dirs) {
 
 const kindOf = (m) => (m.generatedBy === HEARTBEAT ? 'latido' : 'aprendizajes');
 
-module.exports = { HEARTBEAT, real, metricsIn, anuladosIn, sameRepo, sameSha, coveringRecords, kindOf };
+module.exports = { HEARTBEAT, real, claveDeRemoto, metricsIn, anuladosIn, sameRepo, sameSha, coveringRecords, kindOf };

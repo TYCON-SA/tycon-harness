@@ -6323,6 +6323,12 @@
       "requiere": []
     },
     {
+      "__nota": "un latido corrido desde un clon descartable sigue cubriendo su merge cuando el clon se borra (scripts/lib/retro-coverage.js y scripts/metrics/retro-heartbeat.js): el repo se reconoce por su remoto o, en los latidos viejos, por el nombre del archivo, siempre con el commit entero; una carpeta en pie de otro repo sigue mandando. Repos de juguete con git de verdad. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/retro-coverage-clone.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la revisión de la semana (scripts/nightly/weekly-review/weekly-review.js): repos de juguete con git de verdad y un agente inyectado; la semana, el tope, la regla de patrón, la lista de propuestas, «no pude leer», el disparador del examen, el resumen de la mañana y la clave weekly_review. Sin red y sin modelo.",
       "raiz": "arnes",
       "ruta": "tests/weekly-review.test.js",
