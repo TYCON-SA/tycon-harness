@@ -1001,7 +1001,9 @@ function sinCorrida(E, texto = historiaConFirma()) {
   fs.mkdirSync(path.join(E.repo, '.advisors'), { recursive: true });
   fs.writeFileSync(path.join(E.repo, '.advisors', 'tests-result.json'), JSON.stringify({ ts: new Date().toISOString(), story_id: '9.9', suite_green: true }));
 }
-const firmas = (E) => { try { return fs.readFileSync(path.join(E.repo, '.tycon', 'runtime-waivers.jsonl'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+// las firmas del repo: el archivo viejo y cada archivo de su carpeta (un archivo por firma, T-515)
+const archivosDeFirmas = (E) => require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js')).repoWaiverLogs(E.repo).filter((f) => fs.existsSync(f));
+const firmas = (E) => archivosDeFirmas(E).flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map(JSON.parse));
 const renglonesDeGates = (E) => [path.join(E.home, '.tycon', 'state'), path.join(E.home, '.claude', '.tycon-pipeline')].flatMap((d) => {
   try { return fs.readFileSync(path.join(d, 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch (_) { return {}; } }); } catch (_) { return []; }
 });
@@ -1043,7 +1045,7 @@ test('F154-1 RuntimeWaiver_SinCorrida_FirmaYAnotaLaSesion — sin corrida, la fi
   const rm = require(path.join(SCRIPTS, 'runtime-matrix.js'));
   assert.strictEqual(rm.compute({ storyPath: E.story }).perAc[1].verdict, 'WAIVED-USER');
   const waiver = require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js'));
-  const log = path.join(E.repo, '.tycon', 'runtime-waivers.jsonl');
+  const [log] = archivosDeFirmas(E);
   assert.strictEqual(waiver.verifyChain(log).discarded.length, 0);
   fs.writeFileSync(log, `${JSON.stringify({ ...f, ok: { ...f.ok, sesion: 's-otra' } })}\n`);
   assert.strictEqual(waiver.verifyChain(log).discarded.length, 1, 'otra sesión a mano no vale');
