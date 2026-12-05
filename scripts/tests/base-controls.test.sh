@@ -74,6 +74,9 @@
 #       pide la firma
 #   T9 (8.152) BaseControls_BenchAgainstBase_IsARule — el inventario real tiene el guion del banco de la base como regla
 #       con «sign_on_change», y un pedido que lo cambia sin la constancia es rojo
+#   T127 (T-512) BaseControls_WorkflowSignOnChange_AlwaysAsksTheOwner — un workflow con «sign_on_change» pide la
+#       constancia en cada cambio aunque la base y el pedido pasen (verde con ella); sin la marca, el mismo cambio entra
+#       sin constancia; el inventario real marca el ci.yml del público y el guion de su control
 #   T125 (T-469) BaseControls_PendingFromACopy_PrintsTheInstalledScript — con el arnés instalado, `pending` corrido con
 #       el guion de una copia imprime la firma con el guion instalado (y lo dice); sin instalación, con el propio
 #   T126 (T-469) BaseControls_SameFingerprintOtherBase_SameRowAndSameQuestion — la firma por huella con la base vieja y
@@ -1432,6 +1435,34 @@ R="${T}/t55c"; t55_base "${R}" 0
 run "${R}" "${T}/t55c.out"
 is "T55 sin la marca, el mismo cambio: verde" "0" "${RC}"
 has "T55 …entra sin constancia" "${T}/t55c.out" "la base y el pedido pasan: entra sin constancia"
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# T127 (T-512) · un workflow con «sign_on_change»: su cambio pide la constancia aunque la base y el pedido pasen
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# El workflow corre del pedido: el que lo cambia puede sacar el control que lo frenaría, y sus marcas («must_contain»)
+# no prueban lo que hace. 🔴 mutación: sin la marca, el pedido que cambia el workflow sale «entra sin constancia»
+t127_base() {
+  make_base "$1"
+  [ "$2" = 1 ] && inv "$1" 'j.workflows.find(w=>w.path===".github/workflows/ci.yml").sign_on_change=true'
+  commit "$1" "workflow marcado"
+  pr "$1"; printf '%s\n' '# un paso más, con las marcas intactas' >> "$1/.github/workflows/ci.yml"; commit "$1"
+}
+R="${T}/t127"; t127_base "${R}" 1
+run "${R}" "${T}/t127a.out"
+is "T127 cambiar el workflow con «sign_on_change» sin constancia: rojo" "1" "${RC}"
+has "T127 …pide la firma del dueño" "${T}/t127a.out" "afloja un control sin la constancia del dueño: .github/workflows/ci.yml"
+bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t127-pending.out" 2>&1
+ENTRIES="$(sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "${T}/t127-pending.out" | head -n 1)"
+mkdir -p "${R}/.tycon"; firma "${ENTRIES}" > "${R}/.tycon/control-changes.jsonl"; commit "${R}" "constancia"
+run "${R}" "${T}/t127b.out"
+is "T127 con la constancia del dueño: verde" "0" "${RC}"
+has "T127 …y lo dice" "${T}/t127b.out" "cambio de control aprobado: .github/workflows/ci.yml"
+R="${T}/t127c"; t127_base "${R}" 0
+run "${R}" "${T}/t127c.out"
+is "T127 sin la marca, el mismo cambio: verde" "0" "${RC}"
+has "T127 …entra sin constancia" "${T}/t127c.out" "la base y el pedido pasan: entra sin constancia"
+MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const w=(j.workflows||[]).find(x=>x.path===".github/workflows/ci.yml");const c=j.controls.find(x=>x.name==="workflow-shape");console.log(w&&w.sign_on_change===true&&(c.rules||[]).some(r=>r&&r.path==="scripts/ci/check-public-workflow.js"&&r.sign_on_change===true)?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json")"
+is "T127 el inventario real marca el ci.yml del público y el guion de su control con «sign_on_change»" "si" "${MARKED}"
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # T56 · las pasadas corren en modo pedido: el pre-commit lo sabe por TYCON_CHECKS_ON_PR, y los controles frenan igual
