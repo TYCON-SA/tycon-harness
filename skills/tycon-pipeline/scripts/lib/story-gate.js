@@ -806,6 +806,8 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       '  evidencia: escribirla es eximirse solo. Si un criterio no se puede probar en vivo, pedile la firma a la persona.',
       // con un merge en curso, por qué la escritura no es la unión de las dos puntas (lib/waiver-merge-union.js)
       r.union ? `  Con un merge en curso pasa sólo la unión de los renglones firmados de las dos puntas, y ésta ${r.union}.` : '',
+      '  Cómo seguir: si chocó un merge en este archivo, escribí la unión de las dos puntas con la herramienta de edición',
+      '  (Write o Edit, que la verifica) o corré `node scripts/tools/catch-up-main.js --repo <repo>`; si no, pedile la firma.',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'run-approvals') {
