@@ -507,7 +507,9 @@ Then she asks for it through the path that applies:
   accepts them. The coordinator shows the options box in her tab, with one question: what is approved, «firma <id>» and,
   if another session signs, «sesión <id>». It leaves no pending entry. The rules are in `guides/owner-signatures.md`,
   «Aprobar sin terminal».
-- **Through the owner's terminal**, only what does not accept the click: with `coordination.js signature --kind <topic>
+- **Through the owner's terminal**, only what does not accept the click, which is the emergency and whatever asks for
+  the Mac's password (`sudo`): `signature` refuses any other command and neither writes nor prints anything. It is
+  requested with `coordination.js signature --kind <topic>
   --title <what is signed> --cwd <folder> -- <command>`. If the machine has a signatures folder (`coordination.owner_folder`, only in the
   machine's file or its variable, never in the profile), it writes one file per signature there,
   `YYYY-MM-DD-<topic>.command` (on Windows, `.cmd`). The owner opens it with a double click: it says what it is in one

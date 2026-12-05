@@ -579,7 +579,14 @@ function constanciasDeOtraRama(c, args, base, isControlApproval, extra = {}) {
     else if (args.some((w) => /^(?:-M|-C)$/.test(w) || (/^(?:-m|-c|--move|--copy)$/.test(w) && args.some((x) => /^(?:-f|--force)$/.test(x)))) && sueltas.length >= 2) mover(sueltas[1], sueltas[0]);
   } else if (c === 'git update-ref') {
     if (args.some((w) => /^(?:-d|--delete)$/.test(w))) return out;
-    if (sueltas.length >= 2) mover(sueltas[0], sueltas[1]);
+    if (sueltas.length < 2) return out;
+    // una ref con nombre propio fuera de `refs/heads/` (`refs/base/<sha>`, una etiqueta) no mueve ninguna rama: lo que
+    // traiga lo mira después el merge, el reset o el avance que mueva una rama hasta ella (T-485). Salvo que sea una ref
+    // simbólica, que `update-ref` sigue hasta la rama a la que apunta
+    const nombre = sueltas[0];
+    const simbolica = /^refs\//.test(nombre) ? (git(['symbolic-ref', '-q', '--end-of-options', nombre]) || '').trim() : '';
+    if (/^refs\/(?!heads\/|remotes\/)[\w.-]+\//.test(nombre) && !simbolica) return out;
+    mover(simbolica || nombre, sueltas[1]);
   } else if (c === 'git symbolic-ref') {
     if (args.some((w) => /^(?:-d|--delete)$/.test(w)) || sueltas.length < 2) return out;
     if (/^refs\/remotes\//.test(sueltas[0])) out.push(`${sueltas[0]}: la copia del remoto la escribe git fetch, no a mano`);

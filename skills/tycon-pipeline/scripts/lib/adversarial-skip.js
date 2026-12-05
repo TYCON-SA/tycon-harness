@@ -245,7 +245,24 @@ function reverificar({ marker, carpeta, casa, userInfo } = {}) {
  * firmó; 1 no se firmó; 2 se firmó y no quedó escrito, o falta algo del pedido. Nada escrito salvo con 0 (y el
  * renglón de la firma, si fue lo que no se pudo comprobar).
  */
-function firmarSalteo({ story, motivo, argv = [], sesion = null, casa, userInfo, ahora = Date.now(), maquina, exigir, aprobar } = {}) {
+/**
+ * La story como la anota la muestra (su número): una ruta a la historia que existe se lee como el `story:` de su
+ * encabezado o, sin él, el nombre del archivo (la misma regla que `deriveStoryId` de pipeline-shared.js, que arma el número
+ * del marcador). Sin eso, quien pedía la firma con la ruta no encontraba la muestra y el dueño aprobaba dos veces.
+ * Lo que no es una ruta a un archivo, tal cual.
+ */
+function idDeLaHistoria(story) {
+  const s = String(story || '').trim();
+  if (!/\.md$/i.test(s) && !/[\\/]/.test(s)) return s;
+  let texto;
+  try { texto = fs.readFileSync(path.resolve(s), 'utf8'); } catch (_) { return s; }
+  const fm = /^---\r?\n([\s\S]*?)\r?\n---/.exec(texto);
+  const linea = fm && /^story:\s*["']?([^"'\r\n#]+?)["']?\s*(?:#.*)?$/m.exec(fm[1]);
+  return (linea && linea[1].trim()) || path.basename(s, path.extname(s));
+}
+
+function firmarSalteo({ story: dada, motivo, argv = [], sesion = null, casa, userInfo, ahora = Date.now(), maquina, exigir, aprobar } = {}) {
+  const story = dada ? idDeLaHistoria(dada) : dada;
   const prohibida = PROHIBIDAS.find((b) => argv.some((w) => w === b || String(w).startsWith(`${b}=`)));
   if (prohibida) return { codigo: 1, motivo: `${prohibida} no firma: el salteo lo firma una persona en la ventana de permiso o, sin ventana, con su click en el cuadro de opciones o su «aprobado» (este comando sin ${prohibida}), o en su terminal (--terminal)` };
   if (!story || !String(motivo || '').trim()) return { codigo: 2, motivo: 'faltan --story <S> y --reason "<motivo>"' };

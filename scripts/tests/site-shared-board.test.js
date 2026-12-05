@@ -546,7 +546,10 @@ test('T21 Deploy_LiveBoard_SinCandado @story-8.340 @ac-20', async () => {
   const real = await montar();
   const candado = http.createServer((req, res) => {
     if (req.url.startsWith('/live/board')) { res.writeHead(302, { location: '/.auth/login/aad' }); res.end(); return; }
-    const p = http.request(new URL(req.url, real.base), { method: req.method, headers: req.headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
+    // sólo las dos rutas de la máquina, de una lista fija: el pedido nunca arma la dirección de destino
+    const ruta = ['/live/machine', '/live/enroll'].find((r) => r === req.url);
+    if (!ruta) { res.writeHead(404); res.end(); return; }
+    const p = http.request(new URL(ruta, real.base), { method: req.method, headers: req.headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
     req.pipe(p);
   });
   await new Promise((r) => candado.listen(0, '127.0.0.1', r));
@@ -669,20 +672,23 @@ test('T27 SharedBoard_ZonaDeLaMaquina_NoLaDelSitio @story-8.340 @ac-26', async (
   sembrar(dir, [F1], { meta: { teToca: ['Firmar algo'] } });
   // 4/12 a las 23:30 de Buenos Aires: en UTC ya es el 5
   const tarde = Date.UTC(2026, 11, 5, 2, 30);
+  // el guion es fijo: los datos van como argumentos, nunca dentro del código que se evalúa
   const guion = `
-    const SB = require(${JSON.stringify(path.join(H.SITE, 'shared-board.js'))});
-    const tb = SB.crearTableroCompartido({ dataDir: ${JSON.stringify(dir)}, ahora: () => ${tarde}, log: () => {} });
-    const q = { persona: 'a@x', maquina: 'maquina-a', huella: '${'a'.repeat(64)}' };
+    const [modulo, dataDir, tardeTxt, zona, linea] = process.argv.slice(1);
+    const SB = require(modulo);
+    const tb = SB.crearTableroCompartido({ dataDir, ahora: () => Number(tardeTxt), log: () => {} });
+    const q = { persona: 'a@x', maquina: 'maquina-a', huella: 'a'.repeat(64) };
     (async () => {
       const out = [];
-      out.push(await tb.atender({ zona: ${JSON.stringify(ZONA)}, pedido: 'z1', comando: 'close', id: 'T-1' }, q));
-      out.push(await tb.atender({ zona: ${JSON.stringify(ZONA)}, pedido: 'z2', comando: 'add', campos: { estado: 'sin-empezar', titulo:'tarde' } }, q));
-      out.push(await tb.atender({ zona: ${JSON.stringify(ZONA)}, pedido: 'z3', comando: 'due', accion: 'confirm', linea: ${JSON.stringify(crypto.createHash('sha256').update('Firmar algo').digest('hex').slice(0, 6))} }, q));
-      out.push(await tb.atender({ pedido: 'z4', comando: 'add', campos: { estado: 'sin-empezar', titulo:'sin zona' } }, q));
-      out.push(await tb.atender({ zona: 'Marte/Olimpo', pedido: 'z5', comando: 'add', campos: { estado: 'sin-empezar', titulo:'marte' } }, q));
+      out.push(await tb.atender({ zona, pedido: 'z1', comando: 'close', id: 'T-1' }, q));
+      out.push(await tb.atender({ zona, pedido: 'z2', comando: 'add', campos: { estado: 'sin-empezar', titulo: 'tarde' } }, q));
+      out.push(await tb.atender({ zona, pedido: 'z3', comando: 'due', accion: 'confirm', linea }, q));
+      out.push(await tb.atender({ pedido: 'z4', comando: 'add', campos: { estado: 'sin-empezar', titulo: 'sin zona' } }, q));
+      out.push(await tb.atender({ zona: 'Marte/Olimpo', pedido: 'z5', comando: 'add', campos: { estado: 'sin-empezar', titulo: 'marte' } }, q));
       process.stdout.write(JSON.stringify(out));
     })();`;
-  const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
+  const linea = crypto.createHash('sha256').update('Firmar algo').digest('hex').slice(0, 6);
+  const r = spawnSync(process.execPath, ['-e', guion, path.join(H.SITE, 'shared-board.js'), dir, String(tarde), ZONA, linea], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
   assert.strictEqual(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
   assert.deepStrictEqual(out.slice(0, 3).map((x) => x.status), [200, 200, 200]);

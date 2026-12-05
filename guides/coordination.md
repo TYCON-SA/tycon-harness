@@ -502,8 +502,9 @@ Después la pide por la vía que corresponde:
   coordinadora le muestra el cuadro de opciones en su pestaña, con una sola pregunta: qué se aprueba, «firma <id>» y, si
   firma otra sesión, «sesión <id>». No deja pendiente. Las reglas están en `guides/owner-signatures.md`, «Aprobar sin
   terminal».
-- **Por la terminal del dueño**, sólo lo que no acepta el click: con `coordination.js signature --kind <tema> --title
-  <qué se firma> --cwd <carpeta> -- <comando>`. Si la máquina tiene carpeta de firmas (`coordination.owner_folder`, sólo en el archivo
+- **Por la terminal del dueño**, sólo lo que no acepta el click, que es la emergencia y lo que pide la contraseña del Mac
+  (`sudo`): `signature` niega cualquier otro comando y no escribe ni imprime nada. Se pide con
+  `coordination.js signature --kind <tema> --title <qué se firma> --cwd <carpeta> -- <comando>`. Si la máquina tiene carpeta de firmas (`coordination.owner_folder`, sólo en el archivo
   de la máquina o en su variable, nunca en el perfil), escribe ahí un archivo por firma, `AAAA-MM-DD-<tema>.command`
   (en Windows, `.cmd`). El dueño lo abre con doble clic: dice qué es en una línea, entra a la carpeta, corre el comando
   y espera una tecla. Si ya hay un archivo con el mismo comando, no escribe otro y lo dice. Sin carpeta, no escribe

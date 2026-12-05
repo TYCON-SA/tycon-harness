@@ -121,3 +121,26 @@ test('T6 Despachador_ElManejadorEstaEnLaCadena @tablero-unico — antes de edita
   assert.strictEqual(e.failMode, 'open');
   assert.strictEqual(e.effect, 'blocks');
 });
+
+// 🔴 Falla con: una lista nueva de pendientes armada en la carpeta de la coordinadora en vez de fechar el tablero (la
+// coordinadora armó dos el mismo día). Un .md NUEVO en una carpeta `coordinadora/` cuyo nombre dice lista, pendientes,
+// triaje, barrido o unificado se niega por Edit, Write y la consola, con el mismo mensaje: el pendiente va con board.js
+// add. Los encargos, los .md que ya existen y los de otras carpetas pasan.
+test('T7 ListaNueva_EnLaCoordinadora_SeNiega — un .md nuevo con nombre de lista de pendientes va al tablero', (t) => {
+  const toy = casaNueva(t);
+  const coord = path.join(toy.raiz, 'coordinadora');
+  fs.mkdirSync(coord);
+  fs.writeFileSync(path.join(coord, 'triaje-pendientes-viejo.md'), '# triaje\n');
+  for (const nombre of ['lista-unificada-2026-12-04.md', 'pendientes-de-la-noche.md', 'triaje-2026-12-04.md', 'barrido-fuentes.md', 'Lista.md']) {
+    const archivo = path.join(coord, nombre);
+    const r = editar(toy, archivo, 'Write');
+    assert.ok(negada(r), `Write ${nombre}: ${r && r.block}`);
+    assert.match(r.block, /board\.js[^\n]* add titulo=/);
+    assert.ok(negada(consola({ ...toy, notas: coord }, `cat > ${nombre} <<'EOF'\n- algo\nEOF`)), `consola ${nombre}`);
+  }
+  // pasan: un encargo (aunque diga pendientes), uno que ya existe, otro nombre, otra carpeta, otra extensión
+  for (const archivo of [path.join(coord, 'encargo-pendientes-de-la-noche-2026-12-04.md'), path.join(coord, 'triaje-pendientes-viejo.md'),
+    path.join(coord, 'T458-medicion-2026-12-04.md'), path.join(toy.notas, 'lista-nueva.md'), path.join(coord, 'lista-firmas.txt')]) {
+    assert.strictEqual(editar(toy, archivo, 'Write'), null, `pasa: ${archivo}`);
+  }
+});

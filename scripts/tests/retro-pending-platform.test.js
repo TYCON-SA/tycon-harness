@@ -96,6 +96,7 @@ function laboratorio(m) {
     pedido: (command, cwd, salida) => correr({ session_id: 's1', tool_name: 'Bash', tool_input: { command }, cwd, tool_response: { stdout: salida } }),
     cierre: (cwd) => correr({ session_id: 's1', hook_event_name: 'Stop', stop_hook_active: false, cwd }),
     renglones: () => (fs.existsSync(ledger) ? fs.readFileSync(ledger, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []),
+    ledger,
   };
 }
 
@@ -201,4 +202,60 @@ test('T9 RetroPending_SinCapaAzureGithubIgual', () => {
   const r = identidad(repo(ORIGEN_GL).dir, m, gancho);
   assert.strictEqual(r.valor, undefined, 'no inventa una identidad');
   assert.match(r.problema, /no pude cargar la capa de plataforma/);
+});
+
+// ── el pedido que sólo trae salida de retrospectivas (T-472) ──────────────────────────────────────────────────────────
+
+/**
+ * Un pedido que entra con sólo lo de `archivos` y el cierre que le sigue: `{ lab, r, merge }`. Es el bucle de T-472: el
+ * latido escribe `.dashboard/metrics-*.json`, eso sube por un pedido, y ese merge volvía a pedir su retrospectiva.
+ */
+function pedidoQueEntraCon(archivos) {
+  const { dir } = repo(ORIGEN_GL);
+  git(dir, ['checkout', '--quiet', '-b', 'retro']);
+  for (const a of archivos) { fs.mkdirSync(path.dirname(path.join(dir, a)), { recursive: true }); fs.writeFileSync(path.join(dir, a), '{}\n'); }
+  git(dir, ['add', '-A']);
+  git(dir, ['commit', '--quiet', '-m', 'retro del merge anterior']);
+  git(dir, ['checkout', '--quiet', 'main']);
+  git(dir, ['merge', '--quiet', '--no-ff', '-m', 'fusion del pedido 8', 'retro']);
+  const merge = git(dir, ['rev-parse', 'HEAD']);
+  const m = mundo({ mrs: { [PROYECTO]: [{ iid: 8, state: 'merged', title: 'pedido 8', source_branch: 'retro', target_branch: 'main', sha: 'b'.repeat(40),
+    author: 'ana', merged_at: '2026-12-04T10:00:00Z', merge_commit_sha: merge }] } });
+  git(dir, ['checkout', '--quiet', 'retro']);
+  const lab = laboratorio(m);
+  lab.pedido(ABRIR.replace('"sourceBranch":"dev"', '"sourceBranch":"retro"'), dir, RESPUESTA(8));
+  return { lab, r: lab.cierre(dir), merge };
+}
+
+test('T10 RetroPending_PedidoSoloDashboard_NoPideRetro', () => {
+  const { lab, r, merge } = pedidoQueEntraCon(['.dashboard/metrics-abc.json']);
+  const salida = r.stdout + r.stderr;
+  assert.doesNotMatch(salida, new RegExp(`--merge ${merge.slice(0, 12)}`), `no pide el latido del merge que sólo trae .dashboard/ (${salida})`);
+  assert.strictEqual(r.status, 0, salida);
+  // la exención queda anotada, como la de un push: se cuenta, no se apaga en silencio
+  const pedido = lab.renglones().find((x) => x.tipo === 'pedido');
+  assert.ok(pedido, `el cierre anotó lo que supo del pedido (${salida})`);
+  assert.strictEqual(pedido.exento, 'solo-tests-docs');
+  assert.deepStrictEqual(pedido.archivos, ['.dashboard/metrics-abc.json']);
+});
+
+test('T11 RetroPending_PedidoDashboardMasCodigo_PideRetro', () => {
+  const { lab, r, merge } = pedidoQueEntraCon(['.dashboard/metrics-abc.json', 'scripts/algo.js']);
+  assert.match(r.stdout + r.stderr, new RegExp(`--merge ${merge.slice(0, 12)}`), 'con código, el merge sigue pidiendo su latido');
+  assert.strictEqual((lab.renglones().find((x) => x.tipo === 'pedido') || {}).exento, undefined);
+});
+
+test('T12 RetroPending_PedidoSoloDashboard_SeJuzgaCuandoLaCopiaTraeElMerge', () => {
+  const { lab, merge } = pedidoQueEntraCon(['.dashboard/metrics-abc.json']);
+  // lo que anotaba un cierre cuya copia todavía no tenía el merge: el pedido entró, sin juicio de sus archivos
+  const sinJuicio = lab.renglones().map((x) => {
+    if (x.tipo !== 'pedido') return x;
+    const { exento, motivo, archivos, ...resto } = x;
+    return resto;
+  });
+  fs.writeFileSync(lab.ledger, sinJuicio.map((x) => JSON.stringify(x)).join('\n') + '\n');
+  const r = lab.cierre(sinJuicio[0].repoPath);
+  assert.doesNotMatch(r.stdout + r.stderr, new RegExp(`--merge ${merge.slice(0, 12)}`), 'con el merge en la copia, no lo reclama');
+  const ultimo = lab.renglones().filter((x) => x.tipo === 'pedido').pop();
+  assert.strictEqual(ultimo.exento, 'solo-tests-docs', 'la exención queda anotada y se cuenta');
 });

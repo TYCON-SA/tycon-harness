@@ -43,6 +43,24 @@ function run(args) {
 function alive(pid) {
   try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; }
 }
+// ¿Se fue? Un proceso que murió y que todavía nadie recogió (un zombi) sigue contestando a kill(pid, 0). Lo que corta el
+// tope queda huérfano (su padre era el líder, que ya salió) y lo recoge el sistema cuando le toca: con la máquina
+// cargada, un rato después. Eso ya no está vivo. `ps` que no lo encuentra también dice que se fue.
+function gone(pid) {
+  if (!alive(pid)) return true;
+  const ps = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+  if (ps.error) return false;
+  return ps.status !== 0 || /^Z/.test(String(ps.stdout).trim());
+}
+// Espera el hecho (que se haya ido) hasta `deadline`; el tope queda antes de que el `sleep 30` termine solo, así que lo
+// que llega vivo al tope es lo que nadie mató. Devuelve lo que se vio, para el mensaje.
+function goneBy(pid, deadline) {
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  while (!gone(pid) && Date.now() < deadline) Atomics.wait(pause, 0, 0, 50);
+  if (gone(pid)) return { gone: true };
+  const ps = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+  return { gone: false, state: String(ps.stdout || '').trim() || '(sin estado)' };
+}
 
 test('RunCapped_BadRequest_Exits2AndRunsNothing', () => {
   const dir = lab();
@@ -97,12 +115,14 @@ test('RunCapped_OverCap_KillsTheWholeGroupMarksAndExits124', { skip: !POSIX && '
   const mark = path.join(dir, 'mark');
   const pidFile = path.join(dir, 'child.pid');
   // El líder lanza un hijo que duerme y lo espera: los dos son del grupo.
+  const t0 = Date.now();
   const r = run(['--seconds', '1', '--mark', mark, '--', 'bash', '-c', `sleep 30 & echo $! > ${JSON.stringify(pidFile)}; wait`]);
   assert.strictEqual(r.code, 124, r.err);
   assert.strictEqual(fs.readFileSync(mark, 'utf8'), 'pasó el tope de 1 s\n');
   assert.ok(r.ms < 10000, `cortó al tope, no a los 30 s: ${r.ms} ms`);
   const child = Number(fs.readFileSync(pidFile, 'utf8'));
-  assert.ok(!alive(child), 'el hijo que dormía también se fue');
+  const visto = goneBy(child, t0 + 20000);
+  assert.ok(visto.gone, `el hijo que dormía también se fue: sigue vivo (estado ${visto.state}) a los ${Date.now() - t0} ms`);
 });
 
 test('RunCapped_OverCap_WhatIgnoresTermGetsTheGraceThenKill', { skip: !POSIX && 'grupos de procesos: sólo POSIX' }, () => {
@@ -111,10 +131,13 @@ test('RunCapped_OverCap_WhatIgnoresTermGetsTheGraceThenKill', { skip: !POSIX && 
   const dir = lab();
   const late = path.join(dir, 'late');
   const pidFile = path.join(dir, 'child.pid');
+  const t0 = Date.now();
   const r = run(['--seconds', '1', '--mark', path.join(dir, 'mark'), '--', 'bash', '-c',
     `(trap "" TERM; sleep 1; echo vivo > ${JSON.stringify(late)}; sleep 30) & echo $! > ${JSON.stringify(pidFile)}; wait`]);
   assert.strictEqual(r.code, 124, r.err);
   assert.ok(fs.existsSync(late), 'lo que ignora el TERM tuvo su gracia antes del KILL');
   assert.ok(r.ms < 10000, `el KILL llegó al final de la gracia, no a los 30 s: ${r.ms} ms`);
-  assert.ok(!alive(Number(fs.readFileSync(pidFile, 'utf8'))), 'pasada la gracia, no queda nada vivo');
+  // el tope de la espera, 20 s desde el arranque: el `sleep 30` sin KILL seguiría vivo
+  const visto = goneBy(Number(fs.readFileSync(pidFile, 'utf8')), t0 + 20000);
+  assert.ok(visto.gone, `pasada la gracia, no queda nada vivo: sigue vivo (estado ${visto.state}) a los ${Date.now() - t0} ms; run-capped tardó ${r.ms} ms`);
 });
