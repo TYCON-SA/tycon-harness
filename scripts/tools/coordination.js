@@ -11,7 +11,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   coordinate               lo mismo, sólo para la sesión designada; a cualquier otra le dice qué falta
  *   signature --kind <tema> --title <qué firma> --cwd <carpeta> -- <comando...>
  *                            deja el archivo que el dueño abre con doble clic para firmar en su terminal; sin carpeta
- *                            de firmas en esta máquina, sólo imprime el comando
+ *                            de firmas en esta máquina, sólo imprime el comando. Sólo para la emergencia y lo que pide
+ *                            la contraseña del Mac: cualquier otro comando lo niega y no escribe nada
  *   signature-done <id>      borra el archivo y su pendiente
  *   owner-next [--after <id>]
  *                            lo corre el agente: da lo que sigue de la lista de firmas (scripts/lib/signature-list.js), un
@@ -2962,6 +2963,11 @@ function signature(opts = {}) {
   if (!command.length) return { wrote: false, file: null, id: null, message: 'falta el comando de la firma, después de --' };
   // Un salto de línea parte el renglón del comando: en un .cmd lo que sigue se ejecuta solo.
   if ([cwd, ...command].some((s) => /[\r\n\0]/.test(s))) return { wrote: false, file: null, id: null, message: 'la carpeta o el comando de la firma traen un salto de línea: no escribí el archivo' };
+  // Por la terminal van sólo la emergencia y lo que pide la contraseña del Mac (T-453, T-466): lo demás tiene su cuadro
+  // en la sesión que lo pidió, y un archivo para el doble clic le volvía a dar al dueño un comando de terminal.
+  if (!require('../lib/terminal-offer.js').vaPorLaTerminal(command.join(' '))) {
+    return { wrote: false, file: null, id: null, message: `«${oneLine(title)}» no va por la terminal: por ahí van sólo la emergencia y lo que pide la contraseña del Mac (sudo). Esta firma va por su cuadro, en la sesión que la pidió (owner-next), o por delegación. No escribí nada.` };
+  }
   const printed = `cd ${shQuote(cwd)} && ${command.map(shQuote).join(' ')}`;
   const r = recipe({ home, arnes: opts.arnes, env });
   const folder = r.owner_folder.value;
@@ -3247,12 +3253,11 @@ function questionRelay({ home, sesion, a, pregunta, ahora = Date.now(), minutos 
 }
 
 /**
- * Las líneas del aviso de cada turno de la coordinadora `sid`: las preguntas que le mandó el freno y siguen esperándola,
- * y las que se le pasaron a la persona porque no las resolvió a tiempo (durante una hora).
+ * Las líneas del aviso de cada turno de la coordinadora `sid`: las preguntas que le mandó el freno, durante una hora.
+ * Ninguna se le pasa a la persona en la pestaña de la sesión (T-463).
  */
 function questionRelayLines(opts, sid, now = Date.now()) {
   const home = opts.home || require('os').homedir();
-  const minutos = opts.relayMinutes || relayMinutes();
   const porPregunta = new Map();
   for (const r of questionRelays(home)) {
     if (r.a !== sid) continue;
@@ -3265,15 +3270,11 @@ function questionRelayLines(opts, sid, now = Date.now()) {
   const nombres = signatureList.sesiones(home).mapa;
   const quienEs = (s) => (nombres.get(s) && nombres.get(s).name ? `${nombres.get(s).name} (${s})` : s);
   const out = [];
+  // la pregunta no vuelve a la pestaña de la sesión (T-463): sale en el aviso durante una hora, la resuelva o no ella
   for (const x of porPregunta.values()) {
-    if (!Number.isFinite(x.desde)) continue;
-    if (Number.isFinite(x.paso)) {
-      if (now - x.paso < RELAY_SEEN_MS) out.push(`Coordinación: ${quienEs(x.sesion)} te mandó una pregunta a las ${hhmm(x.desde)}, no la resolviste en ${minutos} min, y a las ${hhmm(x.paso)} se la hizo directo a la persona.`);
-      continue;
-    }
-    if (now - x.desde >= minutos * 60000) continue;
-    const quedan = Math.max(1, Math.ceil(minutos - (now - x.desde) / 60000));
-    out.push(`Coordinación: ${quienEs(x.sesion)} quiso preguntarle algo a la persona a las ${hhmm(x.desde)} y el freno se lo mandó a vos: buscalo en tus mensajes (SendMessage) y contestale o mostráselo a la persona. Si no, en ${quedan} min la pregunta le llega a la persona sin vos.`);
+    if (!Number.isFinite(x.desde) || now - x.desde >= RELAY_SEEN_MS) continue;
+    const hace = Math.max(0, Math.floor((now - x.desde) / 60000));
+    out.push(`Coordinación: ${quienEs(x.sesion)} quiso preguntarle algo a la persona a las ${hhmm(x.desde)} y el freno te la mandó a vos; si sigue sin resolver (hace ${hace} min), buscala en tus mensajes (SendMessage) y contestale o mostrásela a la persona en tu pestaña. En la pestaña de la sesión no se le muestra.`);
   }
   return out;
 }

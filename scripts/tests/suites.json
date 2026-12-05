@@ -220,44 +220,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/release-notes-parity.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/release-notes.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/recompute-zip-notes.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/smoke.test.sh",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/ci/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/smoke-forms-reason.test.sh",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/ci/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/deploy-record.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/stage-dependencies.test.sh",
       "requiere": []
     },
@@ -290,21 +252,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/label-prs.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/affected-forms.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/typecheck-forms.test.js",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/core-pack-names.test.js",
       "requiere": []
     },
@@ -326,22 +273,7 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/rollback-guard.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/stub-pipeline-steps.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/deploy-plugin.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/deploy-plugin-config.test.sh",
       "requiere": []
     },
     {
@@ -1212,7 +1144,7 @@
       "requiere": []
     },
     {
-      "__nota": "A9 (engram 1.20 → 3.7): engram-upgrade.js en un laboratorio — respaldo comprobado antes de instalar, el número exacto del archivo publicado con su huella, la memoria contada después (si baja, sale 3), sin sqlite3 o con un proceso de engram andando no toca nada, Homebrew que pide brew trust no se fuerza y se saca recién con el nuevo en su lugar, y la vuelta atrás (sin el ejecutable, sin poder ponerlo, desde Homebrew y desde el paquete viejo). Base grande, base sin huellas, alarma de una actualización anterior, corrida cortada. Casa, base, engram, ps y servidor de descargas de juguete. ~2 min.",
+      "__nota": "A9 (engram 1.20 → 3.7): engram-upgrade.js en un laboratorio — respaldo comprobado antes de instalar, el número exacto del archivo publicado con su huella, la memoria contada después (si baja, sale 3), sin sqlite3 o con un proceso de engram andando no toca nada, Homebrew que pide brew trust no se fuerza y se saca recién con el nuevo en su lugar, y la vuelta atrás (sin el ejecutable, sin poder ponerlo, desde Homebrew y desde el paquete viejo). Base grande, base sin huellas, alarma de una actualización anterior, corrida cortada. T-476: lanzado desde una carpeta con varios repos adentro no falla (engram corre desde una carpeta vacía propia), y con engram apagado en el arnés pero instalado no actualiza y da el comando con TYCON_ENGRAM=1. Casa, base, engram, ps y servidor de descargas de juguete. ~2 min.",
       "raiz": "arnes",
       "ruta": "tests/engram-upgrade.test.js",
       "requiere": []
@@ -1271,11 +1203,6 @@
     {
       "raiz": "arnes",
       "ruta": "tests/suites-coverage.test.js",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/publish-bump.test.sh",
       "requiere": []
     },
     {
@@ -3146,6 +3073,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/requests-go-to-relay.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/coordination-writes.test.js",
       "requiere": []
     },
@@ -3735,9 +3667,15 @@
       "requiere": []
     },
     {
-      "__nota": "story 2.73: el modelo del proceso de la noche (scripts/lib/nightly-model.js) — models.nightly traducido con la tabla de su proveedor, con el tope y la lista de permitidos; sin configuración, sin modelo, fuera de la lista o sin llave, un estado y una salida (3 o 4) sin caer en otro modelo; las nueve claves fijas del JSON; el valor de la llave nunca sale. Laboratorios con acme, sin red.",
+      "__nota": "story 2.73: el modelo del proceso de la noche (scripts/lib/nightly-model.js) — models.nightly traducido con la tabla de su proveedor, con el tope y la lista de permitidos; sin configuración, sin modelo, fuera de la lista o sin llave, un estado y una salida (3 o 4) sin caer en otro modelo; las once claves fijas del JSON (story 4.15: la elección forma, proveedor y modelo, y la llave única); el valor de la llave nunca sale. Laboratorios con acme, sin red.",
       "raiz": "arnes",
       "ruta": "tests/nightly-model.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 4.15: la llamada única al modelo de la noche (scripts/lib/nightly-call.js) — las cinco combinaciones que se hacen (Anthropic por suscripción y por llave de API, OpenAI por llave de API, Ollama Cloud y Ollama local), la lista cerrada de fallos, el corte de tiempo que abarca el cuerpo, la respuesta cortada, la CLI sin llaves ajenas; las guías que lo cuentan. Con fetch y procesos de juguete, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/nightly-call.test.js",
       "requiere": []
     },
     {
@@ -6324,6 +6262,12 @@
       "requiere": []
     },
     {
+      "__nota": "un latido corrido desde un clon descartable sigue cubriendo su merge cuando el clon se borra (scripts/lib/retro-coverage.js y scripts/metrics/retro-heartbeat.js): el repo se reconoce por su remoto o, en los latidos viejos, por el nombre del archivo, siempre con el commit entero; una carpeta en pie de otro repo sigue mandando. Repos de juguete con git de verdad. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/retro-coverage-clone.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "la revisión de la semana (scripts/nightly/weekly-review/weekly-review.js): repos de juguete con git de verdad y un agente inyectado; la semana, el tope, la regla de patrón, la lista de propuestas, «no pude leer», el disparador del examen, el resumen de la mañana y la clave weekly_review. Sin red y sin modelo.",
       "raiz": "arnes",
       "ruta": "tests/weekly-review.test.js",
@@ -6446,16 +6390,6 @@
     {
       "raiz": "arnes",
       "ruta": "tests/manifest-engram.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/forms-to-version.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/backend-to-version.test.sh",
       "requiere": []
     },
     {

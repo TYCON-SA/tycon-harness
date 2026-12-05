@@ -779,3 +779,20 @@ test('AdversarialSkip_PedidoQueNoHaceFalta_NoPideFirma', (t) => {
   assert.strictEqual(r.texto, '');
   assert.strictEqual(gates(casa).filter((g) => g.name === 'adversarial-skip-shown').length, 0);
 });
+
+// 🔴 Falla con: la firma pedida con la ruta de la historia (`--story specs/story-<n>.md`) que no encuentra la muestra,
+// anotada con su número: el dueño aprobaba un comando que salía «no hay una muestra» y tenía que aprobar otro. La ruta se
+// lee como su número (el `story:` del encabezado, o el nombre del archivo), y la constancia lo lleva.
+test('AdversarialSkip_StoryPorRuta_EncuentraLaMuestraPorNumero', (t) => {
+  const casa = casaNueva(t);
+  const { story, carpeta } = repoNuevo(t);
+  mostrar(casa, carpeta);
+  const argv = [MARKER, 'sign-adversarial-skip', '--story', story, '--reason', MOTIVO, '--terminal'];
+  const r = sk.firmarSalteo({ story, motivo: MOTIVO, argv, sesion: null, casa, ahora: AHORA, maquina: 'mmmmmmmmmmmmmmmm',
+    exigir: (o) => ow.exigir({ ...o, tty: TTY_FIRMA, ahora: AHORA }) });
+  assert.strictEqual(r.codigo, 0, r.motivo);
+  assert.strictEqual(lineas(carpeta)[0].story, '9.99', 'la constancia lleva el número, como la muestra');
+  // una ruta que no existe no se adivina: sigue sin muestra
+  const r2 = sk.firmarSalteo({ story: path.join(path.dirname(story), 'story-1.1.md'), motivo: MOTIVO, argv, casa, ahora: AHORA, exigir: () => ({ codigo: 0 }) });
+  assert.strictEqual(r2.codigo, 1);
+});

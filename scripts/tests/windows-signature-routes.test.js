@@ -158,19 +158,23 @@ test('T4 OwnerNext_RenglonSoloTerminal_DaLaTerminal @story-8.319 @ac-3', (t) => 
 });
 
 // `otherSession: 'no'` de otra sesión, sin delegar: sin cuadro, la pestaña destino y la terminal. La delegada sigue con
-// su cuadro (owner-window.test.js T20)
+// su cuadro (owner-window.test.js T20). Los salteos con constancia, que la sesión destino repite, llevan su cuadro (T-475)
 test('T5 OwnerNext_OtraSesionNo_DaLaPestana @story-8.319 @ac-4', (t) => {
   const toy = casaNueva(t);
   designar(toy.casa);
   sesion(toy.casa, 'ses-coord');
   sesion(toy.casa, 'ses-a');
+  const v = sl.viaQueAnda({ id: 'f-e', firma: 'escape:cerrar-la-ejecucion', destino: 'ses-a', comando: `node ${MARKER} clear` }, { casa: toy.casa, sesion: 'ses-coord', nombre: 'ses-a', delegacion: () => ({ ok: false }) });
+  assert.ok(v, 'un escape de otra sesión no va por el cuadro');
+  assert.match(v.texto, /no muestres un cuadro/);
+  assert.match(v.texto, /pestaña de ses-a/);
+  assert.ok(v.texto.includes('--terminal --for-session ses-a'), v.texto);
+  // el salteo del pase adversarial lo repite ses-a: la coordinadora muestra su cuadro
   const cmd = `node ${MARKER} sign-adversarial-skip --story s --reason porque`;
   renglon(toy, { firmaId: 'adversarial-skip', comando: cmd, titulo: 'saltear el pase adversarial con constancia' });
   const r = pasar(toy);
-  assert.strictEqual(r.tipo, 'via', JSON.stringify(r));
-  assert.strictEqual(r.pregunta, undefined, 'sin cuadro');
-  assert.match(r.texto, /pestaña de ses-a/);
-  assert.ok(r.texto.includes('--terminal --for-session ses-a'), r.texto);
+  assert.strictEqual(r.tipo, 'firma', JSON.stringify(r));
+  assert.ok(r.pregunta, 'con su cuadro');
 });
 
 test('T6 OwnerNext_DelegadaSigueDelegada @story-8.319 @ac-4', (t) => {
@@ -216,7 +220,7 @@ test('T8b Renglon_YaAbierto_RecibeLaMarca @story-8.319 @ac-3 — del pase advers
 test('T9b SignFile_RutaDeRed_SinFormaDeTerminal @story-8.319 @ac-6 — del pase adversarial', () => {
   const r = ow.formasDeFirmar('ALLOW_DOD_EVIDENCE_WRITE', '\\\\servidor\\carpeta\\a.md', 'ses-a', { casa: '/Users/x' });
   assert.strictEqual(r.terminal, null, 'dos barras invertidas: bash las lee como una');
-  assert.match(r.renglones[1], /dos barras invertidas/);
+  assert.match(r.renglonTerminal, /dos barras invertidas/);
 });
 
 test('T4b OwnerNext_AdhocEnJson_LaTerminalVaPorBanderas @story-8.319 @ac-3 — del pase adversarial', () => {
@@ -245,7 +249,7 @@ test('T9 SignFile_FormaDeLaTerminal_SePega @story-8.319 @ac-6', () => {
   for (const [archivo, home] of [['/repo/a$b.md', casa], ['/repo/a%b%.md', casa], ['/repo/a.md', 'C:\\Users\\x%y'], ['/repo/a.md', '/Users/$x']]) {
     const r = ow.formasDeFirmar('ALLOW_DOD_EVIDENCE_WRITE', archivo, 'ses-a', { casa: home });
     assert.strictEqual(r.terminal, null, `${archivo} / ${home}`);
-    assert.match(r.renglones[1], /forma de la terminal no se puede/, `sin forma de la terminal: ${r.renglones[1]}`);
+    assert.match(r.renglonTerminal, /forma de la terminal no se puede/, `sin forma de la terminal: ${r.renglonTerminal}`);
   }
   // signatureCommand no cita una carpeta con %
   const { signatureCommand } = require(path.join(RAIZ, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'home-command.js'));

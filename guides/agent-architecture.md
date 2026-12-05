@@ -1,15 +1,15 @@
-# Arquitectura de Agentes TYCON — Advisors + BMAD
+# Arquitectura de agentes — Advisors + BMAD
 
 En inglés: [agent-architecture.en.md](agent-architecture.en.md).
 
-> Guía de referencia para combinar skills BMAD con subagentes custom TYCON en un pipeline HITL.
+> Guía de referencia para combinar skills BMAD con los subagentes propios del arnés en un pipeline HITL.
 > Resultado de mesa redonda con 5 agentes BMAD + pre-mortem + red team adversarial.
 
 ---
 
 ## TL;DR
 
-El equipo usa BMAD v6.3.0 para producir las specs; el pipeline planifica e implementa sin sus skills. Los **advisors** (subagentes custom TYCON) se intercalan en el pipeline para aplicar reglas TYCON que BMAD no conoce.
+El equipo usa BMAD v6.3.0 para producir las specs; el pipeline planifica e implementa sin sus skills. Los **advisors** (subagentes propios del arnés) se intercalan en el pipeline para aplicar las reglas del equipo que BMAD no conoce.
 
 - **Un solo concepto: `ADVISOR`** con dos tags: `phase` y `severity`
 - **CRITICAL bloquea merge** (no commit local). WARNING/INFO son advisory puro.
@@ -20,9 +20,9 @@ El equipo usa BMAD v6.3.0 para producir las specs; el pipeline planifica e imple
 
 ## El problema que resuelve
 
-BMAD es framework canónico. Sus 119 skills son genéricos. Pero TYCON tiene reglas que BMAD no conoce:
+BMAD es framework canónico. Sus 119 skills son genéricos. Pero el equipo tiene reglas que BMAD no conoce:
 
-- Convenciones Bizuit .NET (SafeQueryBuilder, IBackendPlugin, orchestrator pattern)
+- Las convenciones de su stack (por ejemplo, las de su framework .NET)
 - Formato Mary+GOLD para stories
 - Workflow engram (canonical project names, sync cycle)
 - Convenciones de commit (HEREDOC + Co-Authored-By)
@@ -86,26 +86,13 @@ Qué autoridad tiene su output:
 
 **Lee en runtime:** `~/.claude/tycon-harness/story-format.md`. No hardcodea.
 
-### 2. `tycon-plugin-dotnet-conventions` (during/post, WARNING/CRITICAL)
+### 2. Los revisores de convenciones del stack (en un paquete)
 
-> Desde el 2026-09-26 este revisor —y los de React y Next.js— **vive en el paquete
-> `bizuit`**, no en el código del pipeline: entra al set por su manifiesto. Ver «Paquetes de revisores».
-
-**Qué hace:** audita código .NET de plugins Bizuit contra la guía `bizuit-plugin-dotnet.md` del paquete bizuit.
-
-- SafeQueryBuilder usado (no raw SQL concat)
-- Feature-based folder structure
-- Orchestrator pattern: Services llaman Services, no Repos directamente
-- BizuitUserContext + UserIdResolver (no ClaimsPrincipal)
-- Tests xUnit con naming `MethodName_Scenario_ExpectedResult`
-
-**Severity:**
-- `CRITICAL`: SQL injection (raw concat de input de usuario), ClaimsPrincipal usado
-- `WARNING`: estructura mezclando feature/layer, tests mal nombrados, orchestrator rompiendo patrón
-
-**Core advisor** (solo para proyectos .NET — el YAML lo skipea automáticamente en repos frontend).
-
-**Lee en runtime:** la guía `bizuit-plugin-dotnet.md` de su paquete, en `~/.claude/tycon-harness/packs/<paquete>/guides/` (el paquete llega con la capa del equipo).
+Las convenciones de un stack —cómo se arma una consulta segura, cómo se estructuran las carpetas, de dónde sale el
+usuario, cómo se nombran las pruebas— no viven en el código del pipeline: viven en el **paquete** de ese stack, que
+trae sus revisores (por ejemplo, uno para .NET, otro para React y otro para Next.js) y las guías que leen en runtime
+desde `~/.claude/tycon-harness/packs/<paquete>/guides/`. Entran al set por su manifiesto. Ver «Paquetes de revisores». Cuando el paquete está activo, su revisor de
+convenciones corre con los otros del paso 5; en los ejemplos de abajo es `tycon-plugin-dotnet-conventions`.
 
 ### 3. `tycon-plugin-tests-coverage` (during/post, WARNING)
 
@@ -164,13 +151,10 @@ Los revisores de un **producto** o de un **cliente** no viven en el código del 
 **paquetes**, una carpeta con un `pack.json` que el pipeline carga y anuncia. El núcleo trae uno solo, apagado, el de Go
 (`packs/go/`); los de una
 organización viven en el repo de su perfil y llegan con la capa del equipo. Cómo armar uno propio, activarlo y examinar
-sus revisores: [reviewer-packs.md](reviewer-packs.md), con un ejemplo en `examples/packs/svelte-fastapi/`. Los de TYCON:
-
-| Paquete | Qué trae |
-|---|---|
-| `bizuit` | el paquete del stack de TYCON: .NET + React/Next.js sobre Bizuit — las convenciones con que TYCON desarrolla plugins sobre Bizuit (`tycon-plugin-dotnet-conventions`, `-react-`, `-nextjs-`) y los revisores condicionales del stack .NET (hubs y clientes SignalR, migraciones, clientes HTTP, workers, cableado), con sus skills, sus guías y las plantillas para dar de alta un producto |
-| `nextjs-postgres` | los revisores del stack Next.js + Postgres: aislamiento entre clientes, migraciones Drizzle, seguridad del App Router y sesiones |
-| `clients` | el revisor de plugins hermanos y el del adaptador de la plataforma de comercio electrónico de un cliente |
+sus revisores: [reviewer-packs.md](reviewer-packs.md), con un ejemplo en `examples/packs/svelte-fastapi/`. Por ejemplo,
+una organización que desarrolla con .NET y React puede tener un paquete con sus convenciones y los revisores
+condicionales de ese stack (hubs, migraciones, clientes HTTP, servicios de fondo), con sus skills, sus guías y las
+plantillas para dar de alta un producto; otro para un segundo stack; y otro con los revisores de un cliente.
 
 Una máquina que se actualiza en los minutos entre que una versión saca un paquete del núcleo y la capa del equipo lo
 trae queda sin sus piezas hasta su próximo arranque, que refresca la capa: la capa no puede traer un paquete con el
@@ -185,8 +169,8 @@ hallazgos. El paquete hace explícito quién decide que corran, y el pipeline lo
 
 ```json
 {
-  "name": "bizuit",
-  "description": "El paquete del stack de TYCON: .NET + React/Next.js sobre Bizuit. …",
+  "name": "acme-dotnet",
+  "description": "El paquete del stack .NET + React/Next.js de la organización. …",
   "guides": ["packs/<paquete>/guides/<guía>.md"],
   "reviewers": [
     {
@@ -276,7 +260,7 @@ hallazgos. El paquete hace explícito quién decide que corran, y el pipeline lo
   apunta a una carpeta inexistente FRENA: es configuración rota, no «sin paquetes». El lector del
   arnés (`installed-packs.js`) sigue el mismo criterio.
 - **Qué paquetes están activos lo decide la organización**: `packs.default` de `scripts/lib/tycon-config.js`
-  (`all`, todos los instalados; `none`, ninguno; o una lista, `["bizuit", "clients"]`, exactamente ésos — variable
+  (`all`, todos los instalados; `none`, ninguno; o una lista, `["acme-dotnet", "clients"]`, exactamente ésos — variable
   `TYCON_PACKS_DEFAULT` (la lista, separada por comas) › el perfil del equipo › el archivo de la máquina › `none`). Se
   edita en la pestaña Configuración del sitio, sección «Paquetes», o en el perfil del equipo. En esta clave el perfil
   del equipo gana sobre lo que la máquina eligió al instalar: quien quiera otra cosa en una máquina del equipo usa la
@@ -284,7 +268,7 @@ hallazgos. El paquete hace explícito quién decide que corran, y el pipeline lo
   activo. Uno de la lista que no está instalado frena nombrando la carpeta donde se buscó. Una configuración rota o un
   arnés que no se encuentra FRENAN como un paquete roto; un arnés que todavía no trae `packs.default` da «todos», como
   antes.
-- Un repo puede **achicar** esa lista con `packs: [bizuit]` en `.tycon/advisors.yaml` (`packs: []`: ninguno, a
+- Un repo puede **achicar** esa lista con `packs: [acme-dotnet]` en `.tycon/advisors.yaml` (`packs: []`: ninguno, a
   propósito), nunca sumar. **Cambio de comportamiento**: con `packs.default none`, un repo que declara un paquete
   instalado ya no lo activa; frena con «activalo en Configuración del sitio, sección Paquetes, o en el perfil del
   equipo». Qué paquetes usa una organización lo decide su configuración, no cada repo. `pipeline.js lint-config` avisa si nombra uno que no está instalado.
@@ -466,7 +450,7 @@ depende de BMAD está en [`bmad-contract.md`](maintaining/bmad-contract.md):
 | Lógica | Acción |
 |---|---|
 | Aplica a cualquier proyecto usando BMAD | PR upstream a BMAD-METHOD |
-| Específica a TYCON (Bizuit, Mary+GOLD, engram) | Subagente custom en `agents/` |
+| Específica del equipo (su stack, Mary+GOLD, engram) | Subagente custom en `agents/` |
 | Duplica > 60% de un skill BMAD existente | Probablemente querés un config/override, no un subagente |
 
 ---
@@ -476,7 +460,7 @@ depende de BMAD está en [`bmad-contract.md`](maintaining/bmad-contract.md):
 Todo dev nuevo al equipo debe:
 
 1. Leer esta guía (`agent-architecture.md`)
-2. Leer las 5 guías referenciadas (Mary+GOLD, engram, git, workflow, bizuit-plugin-dotnet)
+2. Leer las guías referenciadas (Mary+GOLD, engram, git, workflow y las del paquete de su stack)
 3. Primera semana: observar 3 pipelines completos antes de intentar uno solo
 4. Primer PR: debe ir con un pair del equipo
 
@@ -500,7 +484,7 @@ Todo dev nuevo al equipo debe:
 - [guides/integrations/engram-workflow.md](integrations/engram-workflow.md) — usado por retrospective-capturer
 - [guides/git-commit-conventions.md](git-commit-conventions.md) — CRITICAL de commits sin autorización
 - [guides/workflow-orchestration.md](workflow-orchestration.md) — pipeline, principios, tasks/
-- la guía `bizuit-plugin-dotnet.md` del paquete bizuit (viaja con el paquete del stack) — leído en runtime por plugin-dotnet-conventions
+- las guías del paquete de cada stack (viajan con su paquete) — las leen en runtime sus revisores
 
 ---
 

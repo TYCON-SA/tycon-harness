@@ -495,13 +495,21 @@ the coordinator:
 already signed makes the owner sign twice. The control signature is confirmed by comparing the signed content with the
 branch's.
 
+**Everything another session asks reaches her.** With the coordinator confirmed and alive, no other session asks the
+owner or opens the permission window in its own tab, whether she opened it or not: the question is sent to her, and the
+signature goes to the list (which is on while there is a coordinator). The question does not go back to the session's
+tab however long it takes: it shows in her notice on each turn for an hour. Why: a common tab's Findings box sat open
+there for almost two hours, and the coordinator only saw «waiting for a permission».
+
 Then she asks for it through the path that applies:
 
 - **With the owner's click or «aprobado».** Where the window does not reach, this comes first for every signature that
   accepts them. The coordinator shows the options box in her tab, with one question: what is approved, «firma <id>» and,
   if another session signs, «sesión <id>». It leaves no pending entry. The rules are in `guides/owner-signatures.md`,
   «Aprobar sin terminal».
-- **Through the owner's terminal**, only what does not accept the click: with `coordination.js signature --kind <topic>
+- **Through the owner's terminal**, only what does not accept the click, which is the emergency and whatever asks for
+  the Mac's password (`sudo`): `signature` refuses any other command and neither writes nor prints anything. It is
+  requested with `coordination.js signature --kind <topic>
   --title <what is signed> --cwd <folder> -- <command>`. If the machine has a signatures folder (`coordination.owner_folder`, only in the
   machine's file or its variable, never in the profile), it writes one file per signature there,
   `YYYY-MM-DD-<topic>.command` (on Windows, `.cmd`). The owner opens it with a double click: it says what it is in one
@@ -1136,8 +1144,11 @@ There is one row per topic, naming up to two pieces of work, with a line counted
 termina a las 23:30 · 2 esperan entrar · 6 terminados hoy». Touching the row opens its work.
 
 A model picks the topic of each piece of work once, in the background, and it stays saved: it does not change when the work
-changes its time or its session. It is the organization's nightly model (`models.nightly`), or that same model through the
-local service if the machine does not have its key. It receives only the title of the new work and the topics already used.
+changes its time or its session. It is the organization's nightly model (`models.nightly`), through the same call as the
+nightly processes. If the choice is Ollama with an API key (Ollama Cloud) and the machine lacks that key (`NIGHTLY_MODEL_KEY`,
+or `OLLAMA_API_KEY` with the old form of the row), it goes through the local service with the same model, and the table says
+which variable is missing. With any other choice and no key, there is no model. It receives only the title of the new work
+and the topics already used.
 The title of another project is not sent: it goes to «Otro proyecto». Neither is one naming a person on the private list, if
 the list is on the machine: it goes to «Otros». With no model, the topic comes from the titles of recent pull requests, and
 the table says so. The spending has a daily cap; `node scripts/tools/office/topics.js --report` says how much has gone.

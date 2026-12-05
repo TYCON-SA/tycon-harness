@@ -353,15 +353,15 @@ test('T10 Signature_TerminalPath_WritesOnceOrPrints @story-8.122 @ac-10: uno esc
   const folder = path.join(t.root, 'firmas');
   const machine = { coordination: { owner_folder: folder } };
   fs.writeFileSync(path.join(t.home, '.claude', 'tycon.json'), JSON.stringify(machine));
-  const ask = { ...t.opts, kind: 'control-change', title: 'Firmar los controles de la 9.9', cwd: t.root, command: ['node', 'scripts/x.js', 'approve', '--story', '9.9'] };
+  const ask = { ...t.opts, kind: 'install-guard', title: 'Instalar el freno de la 9.9', cwd: t.root, command: ['sudo', 'bash', 'scripts/x.sh', 'install', '--for', '9.9'] };
   const a = C.signature(ask);
   assert.strictEqual(a.wrote, true, a.message);
   const ext = process.platform === 'win32' ? '.cmd' : '.command';
-  assert.strictEqual(path.basename(a.file), `2026-10-25-control-change${ext}`);
+  assert.strictEqual(path.basename(a.file), `2026-10-25-install-guard${ext}`);
   const body = fs.readFileSync(a.file, 'utf8');
-  assert.match(body, /Firmar los controles de la 9\.9/);
+  assert.match(body, /Instalar el freno de la 9\.9/);
   assert.ok(body.includes(t.root), 'entra a la carpeta');
-  assert.match(body, /approve/);
+  assert.match(body, /sudo bash scripts\/x\.sh install/);
   if (process.platform !== 'win32') assert.ok(fs.statSync(a.file).mode & 0o100, 'es ejecutable');
   assert.strictEqual(C.status(t.opts).signatures.terminal, 1);
   // the same command again: nothing new is written
@@ -379,7 +379,7 @@ test('T10 Signature_TerminalPath_WritesOnceOrPrints @story-8.122 @ac-10: uno esc
   const p = C.signature(ask);
   assert.strictEqual(p.wrote, false);
   assert.strictEqual(p.file, null);
-  assert.match(p.message, /node scripts\/x\.js approve --story 9\.9/);
+  assert.match(p.message, /sudo bash scripts\/x\.sh install --for 9\.9/);
   assert.strictEqual(C.status(t.opts).signatures.terminal, 0);
 });
 
@@ -700,10 +700,10 @@ test('T10c Signature_IdNeverRepeatsAPending @story-8.122 @ac-10: si el archivo d
   const t = toy();
   const folder = path.join(t.root, 'firmas');
   fs.writeFileSync(path.join(t.home, '.claude', 'tycon.json'), JSON.stringify({ coordination: { owner_folder: folder } }));
-  const base = { ...t.opts, kind: 'control-change', title: 'Firmar', cwd: t.root };
-  const a = C.signature({ ...base, command: ['node', 'a.js'] });
+  const base = { ...t.opts, kind: 'install-guard', title: 'Firmar', cwd: t.root };
+  const a = C.signature({ ...base, command: ['sudo', 'node', 'a.js'] });
   fs.rmSync(a.file);
-  const b = C.signature({ ...base, command: ['node', 'b.js'] });
+  const b = C.signature({ ...base, command: ['sudo', 'node', 'b.js'] });
   assert.strictEqual(b.wrote, true, b.message);
   assert.notStrictEqual(b.id, a.id);
 });
@@ -714,13 +714,13 @@ const POSIX_PERMS = { skip: process.platform === 'win32' || (process.getuid && p
 const withFolder = (t) => {
   const folder = path.join(t.root, 'firmas');
   fs.writeFileSync(path.join(t.home, '.claude', 'tycon.json'), JSON.stringify({ coordination: { owner_folder: folder } }));
-  return { folder, base: { ...t.opts, kind: 'control-change', title: 'Firmar', cwd: t.root } };
+  return { folder, base: { ...t.opts, kind: 'install-guard', title: 'Firmar', cwd: t.root } };
 };
 
 test('T10d Signature_LineBreakInCommand_Refused @story-8.122 @ac-10: un salto de línea en el comando o la carpeta no llega al archivo', () => {
   const t = toy();
   const { folder, base } = withFolder(t);
-  for (const r of [C.signature({ ...base, command: ['git', 'a\ncalc.exe'] }), C.signature({ ...base, cwd: `${t.root}\r\nx`, command: ['node', 'a.js'] })]) {
+  for (const r of [C.signature({ ...base, command: ['git', 'a\ncalc.exe'] }), C.signature({ ...base, cwd: `${t.root}\r\nx`, command: ['sudo', 'node', 'a.js'] })]) {
     assert.strictEqual(r.wrote, false, r.message);
     assert.match(r.message, /salto de línea/);
   }
@@ -745,16 +745,16 @@ test('T10f Signature_DanglingLink_NotFollowed @story-8.122 @ac-10: un enlace rot
   fs.mkdirSync(folder, { recursive: true });
   const target = path.join(t.root, 'destino.sh');
   const d = new Date(NOW);
-  const first = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}-control-change.command`;
+  const first = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}-install-guard.command`;
   fs.symlinkSync(target, path.join(folder, first));
-  const r = C.signature({ ...base, now: NOW, command: ['node', 'a.js'] });
+  const r = C.signature({ ...base, now: NOW, command: ['sudo', 'node', 'a.js'] });
   assert.strictEqual(r.wrote, true, r.message);
   assert.ok(!fs.existsSync(target), 'no escribió a través del enlace');
   assert.notStrictEqual(path.basename(r.file), first);
 });
 
 test('T10g Signature_ControlCharsStripped @story-8.122 @ac-10: los caracteres de control del título y de un nombre de Codex no llegan a la pantalla', () => {
-  const body = C.signatureBody({ title: 'a\x1b[2Jb\x07c', cwd: '/x', command: ['node', 'a.js'], windows: false });
+  const body = C.signatureBody({ title: 'a\x1b[2Jb\x07c', cwd: '/x', command: ['sudo', 'node', 'a.js'], windows: false });
   assert.ok(!/[\x00-\x08\x0b-\x1f\x7f]/.test(body.replace(/\n/g, '')), JSON.stringify(body));
   const t = toy();
   codexBase(t, [['c1', `Codex\x1b[31m ${'x'.repeat(100)}`, 1]]);
@@ -801,14 +801,14 @@ test('T29c Open_UnreadableState_Refuses @story-8.122 @ac-29: con la configuraci�
 test('T10h Signature_BrokenFiles_SaySo @story-8.122 @ac-10: con la configuración o el registro roto lo dice, no tira ni confunde con «sin carpeta»', () => {
   const t = toy();
   fs.writeFileSync(path.join(t.home, '.claude', 'tycon.json'), '{roto');
-  const a = C.signature({ ...t.opts, kind: 'control-change', title: 'Firmar', cwd: t.root, command: ['node', 'a.js'] });
+  const a = C.signature({ ...t.opts, kind: 'install-guard', title: 'Firmar', cwd: t.root, command: ['sudo', 'node', 'a.js'] });
   assert.strictEqual(a.wrote, false);
   assert.match(a.message, /configuración/);
   const u = toy();
   const { base } = withFolder(u);
   fs.mkdirSync(C.coordinationDir(u.home), { recursive: true });
   fs.writeFileSync(path.join(C.coordinationDir(u.home), 'signatures.json'), '{roto');
-  const b = C.signature({ ...base, command: ['node', 'a.js'] });
+  const b = C.signature({ ...base, command: ['sudo', 'node', 'a.js'] });
   assert.strictEqual(b.wrote, false);
   assert.match(b.message, /signatures\.json/);
   assert.strictEqual(C.signatureDone('x', u.opts).ok, false);
@@ -821,9 +821,9 @@ test('T10h Signature_BrokenFiles_SaySo @story-8.122 @ac-10: con la configuració
 test('T10i Signature_SameCommandFileWithoutRegistry @story-8.122 @ac-10: perdido el registro, el archivo de la carpeta con el mismo comando sigue contando', () => {
   const t = toy();
   const { base } = withFolder(t);
-  const a = C.signature({ ...base, command: ['node', 'a.js', '--x'] });
+  const a = C.signature({ ...base, command: ['sudo', 'node', 'a.js', '--x'] });
   fs.rmSync(path.join(C.coordinationDir(t.home), 'signatures.json'));
-  const b = C.signature({ ...base, command: ['node', 'a.js', '--x'] });
+  const b = C.signature({ ...base, command: ['sudo', 'node', 'a.js', '--x'] });
   assert.strictEqual(b.wrote, false, b.message);
   assert.strictEqual(b.file, a.file);
 });

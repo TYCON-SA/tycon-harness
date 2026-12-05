@@ -31,8 +31,9 @@ const SCRIPTS = Object.freeze([
 ]);
 const MARK = '.from-team-profile';
 // lo que el día del retiro hay que mover o ajustar además de sacar los guiones (revisión de Fable, 4/12/2026)
+// (las suites de los 15 guiones ya no están acá: viven en el repo privado que corre la validación de la organización y
+// prueban las plantillas del perfil)
 const ON_RETIRE = Object.freeze([
-  'las suites propias de los 15 guiones (affected-forms, backend-to-version, deploy-plugin, deploy-plugin-config, deploy-record, forms-to-version, label-prs, publish-bump, recompute-zip-notes, release-notes, release-notes-parity, rollback-guard, smoke, smoke-forms-reason, typecheck-forms): decidir dónde corren',
   'scripts/tools/release-notes-parity.js y el caso 33 del banco (33-release-notes-parity.json): comparan las copias de release-notes.sh de los productos, inject-release-notes.sh y recompute-zip-notes.sh contra su canónico del núcleo',
   'scripts/tests/dev-behind-main-notice.test.sh T21: lee los patrones de label-prs.sh',
   'scripts/tests/legacy-retire.test.js: hace require de affected-forms.js',

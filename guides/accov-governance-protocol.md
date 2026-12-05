@@ -236,7 +236,7 @@ auditor **externo** del self-audit.
 
 4. **Hook modification smoke test**: si el diff staged incluye cambios a
    `scripts/on-pre-commit.js` o `scripts/on-frontmatter-write.js` o cualquier
-   PreToolUse hook bloqueante TYCON → el self-audit §3 o §4 DEBE mencionar
+   PreToolUse hook bloqueante del arnés → el self-audit §3 o §4 DEBE mencionar
    "smoke test ejecutado del hook nuevo" + casos cubiertos (positivos +
    negativos). Si no → CRITICAL.
 

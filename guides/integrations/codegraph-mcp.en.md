@@ -89,7 +89,7 @@ repo: they are left there to be pushed to a shared repo. Global, it adds its own
 harness installer registers the server without writing to the repo.
 
 If you want the rule to travel *with a specific repo* (e.g. for someone outside the
-TYCON setup), paste this block into the repo's `CLAUDE.md` and commit it:
+harness setup), paste this block into the repo's `CLAUDE.md` and commit it:
 
 ```markdown
 ## Búsqueda de código con CodeGraph
@@ -157,7 +157,7 @@ codegraph status   # estadísticas del índice
 
 **The agent keeps using `grep` instead of the `codegraph` tools:**
 - Does your `~/.claude/CLAUDE.md` import the harness `INDEX.md`? (step 2 of the
-  TYCON setup). Without that import, the always-on rule is not loaded.
+  harness setup). Without that import, the always-on rule is not loaded.
 - Restart the session.
 
 **The hook did not configure a new repo:**
@@ -175,7 +175,7 @@ codegraph status   # estadísticas del índice
 - Package version tested: **0.7.9** (pre-1.0, single author). The installer uses
   `@latest`; to pin it, edit `CODEGRAPH_VERSION` at the top of the script.
 - The package has no `postinstall` script — it runs no code when installed.
-- The `SessionStart` hook runs in EVERY repo you open (not only TYCON). It is light: in
+- The `SessionStart` hook runs in EVERY repo you open (not only the team's). It is light: in
   repos already set up or that are not projects, it exits at once.
 
 > **Multi-model**: the registration on the Claude side is the CANONICAL one; the Codex deployer translates it only if

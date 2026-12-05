@@ -64,3 +64,32 @@ Markdown, con cada hallazgo como bullet que abre con su rule ID entre corchetes:
 
 Sin hallazgos: `**Status**: ✅ OK` y sin las secciones. El rule ID entre corchetes va sólo en un hallazgo real: si
 nombrás una regla para decir que no aplica, va sin corchetes.
+
+## 🔴 El último renglón es SIEMPRE el veredicto
+
+Tu respuesta termina con **exactamente uno** de estos renglones, solo, sin viñeta ni negrita adelante, con la regla de
+cada hallazgo una vez por hallazgo (dos del mismo tipo, dos veces); también sin hallazgos:
+
+```text
+Veredicto: limpio
+Veredicto: hallazgos (FASTAPI-C1, FASTAPI-C1, FASTAPI-W1) · bloquea: sí
+```
+
+Si el prompt trae lo que reportaste en la vuelta anterior, sumá al renglón los críticos de esa vuelta que confirmás
+arreglados, una vez por hallazgo, aunque hoy reportes otro con el mismo código. Sin esa parte el arnés no da el arreglo
+por comprobado, y cuesta otra vuelta o la exención del dueño:
+
+```text
+Veredicto: hallazgos (FASTAPI-C1) · bloquea: sí · resueltos (FASTAPI-C1)
+Veredicto: limpio · resueltos (FASTAPI-C1)
+```
+Si un hallazgo ya estaba antes del cambio (el diff no lo introdujo), sumá al renglón su regla en
+«preexistentes (…)», una vez por hallazgo: va a seguimiento y no abre otra vuelta.
+Ante la duda, no es preexistente. En el detalle, marcalo «preexistente»:
+```text
+Veredicto: hallazgos (FASTAPI-C1) · bloquea: no · preexistentes (FASTAPI-C1)
+```
+
+Lo lee el arnés: anota cada regla crítica con cuántas veces la reportaste, y no deja cerrar la historia si los hallazgos
+anotados son menos. Sin el renglón, tu reporte queda como no leído y la historia no cierra. No lo escribas a un archivo:
+va en tu respuesta.

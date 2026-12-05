@@ -113,17 +113,25 @@ function sacarSiVencio(lock) {
 
 /**
  * La llave `approvals.signature_list`: `{ encendida, problema }`. Lo que no se puede leer cuenta como apagada, y `problema`
- * lo dice: apagada porque sí no es lo mismo que renglones anotados que nadie cuenta porque no se pudo leer.
+ * lo dice: apagada porque sí no es lo mismo que renglones anotados que nadie cuenta porque no se pudo leer. Con una
+ * coordinadora confirmada y viva en la máquina, la lista está prendida aunque el perfil diga otra cosa (T-453): es el
+ * camino por el que lo que pide una sesión le llega a la coordinadora como cuadro, en lugar de quedar en su pestaña.
  */
 function llave({ casa, arnes, env = process.env } = {}) {
+  let apagada;
   try {
     const cfg = require('./tycon-config.js').cargar({ home: casa, env, ...(arnes ? { arnes } : {}) });
     // prendida desde una capa, lo que se rompió en otra no cambia nada. Apagada, puede ser el valor por defecto de una
     // capa que no se pudo leer: eso se dice
     if (cfg.valores.approvals.signature_list === 'on') return { encendida: true, problema: null };
     const e = (cfg.errores || []).find((x) => !x.clave || /^approvals(\.signature_list)?$/.test(String(x.clave)));
-    return { encendida: false, problema: e ? `${e.clave || e.archivo}: ${e.motivo}` : null };
-  } catch (e) { return { encendida: false, problema: e.message }; }
+    apagada = { encendida: false, problema: e ? `${e.clave || e.archivo}: ${e.motivo}` : null };
+  } catch (e) { apagada = { encendida: false, problema: e.message }; }
+  try {
+    const c = oa().coordinadoraConfirmada(casa, { env, ...(arnes ? { arnes } : {}) });
+    if (c && vive(sesiones(casa), c) === true) return { encendida: true, problema: null, porCoordinadora: true };
+  } catch (_) { /* sin poder saberlo, lo que dijo el perfil */ }
+  return apagada;
 }
 const encendida = (o) => llave(o).encendida;
 
@@ -334,11 +342,12 @@ function anotarPermiso({ casa, herramienta, pedido, carpeta, sesion, pid, ahora 
  * renglón anotado o abierto, en una sesión de fondo que no es la coordinadora y con coordinadora confirmada y viva. Con la
  * llave apagada, nada. Si tira, el freno sigue con su texto de hoy.
  */
-function alNegar({ casa, deFondo, sesion, arnes, env, ...pedido }) {
+// con la coordinadora viva, el pedido de cualquier otra sesión se lo pasa ella, sea de fondo o no (T-463): la sesión no
+// muestra el cuadro en su pestaña. `deFondo` queda en la firma para los que lo pasan
+function alNegar({ casa, deFondo: _deFondo, sesion, arnes, env, ...pedido }) {
   if (!encendida({ casa, arnes, env })) return false;
   const s = sesiones(casa);
   anotarFirma({ casa, sesion, s, ...pedido });
-  if (!deFondo) return false;
   const c = coordinadoraViva(casa, s);
   return Boolean(c) && c !== sesion;
 }
@@ -587,6 +596,11 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
   return sale({ tipo: 'nada', texto });
 }
 
+// Las firmas de guion que no se corren desde otra pestaña pero que la sesión destino repite tal cual: su cuadro lo muestra
+// la coordinadora. Quedan afuera los escapes (una variable o un comando que la sesión no repite como firma) y la
+// confirmación de la designación, que no se da desde la pestaña de la coordinadora que se confirma
+const REPITE_LA_SESION = new Set(['adversarial-skip', 'atdd-skip']);
+
 /**
  * La vía que anda para la firma de la fila `f`, de otra sesión, cuando el cuadro en la pestaña de la coordinadora `sesion`
  * no es el camino: `{ texto, delegada }`, o null si va el cuadro de siempre. Si el perfil se la delega y su comando se
@@ -616,8 +630,11 @@ function viaQueAnda(f, { casa, sesion, nombre, delegacion, arnes, env, coord }) 
     return { delegada: false, texto: `Renglón ${una(f.id)}. «${una(s.approves)}», de ${nombre} (${una(f.destino)}), no se aprueba desde esta pestaña: no muestres un cuadro. La aprueba la persona con un click en el cuadro de la pestaña de ${nombre}, o en su terminal: ${una(s.terminal)}.` };
   }
   // `otherSession: 'no'` de otra sesión: el cuadro en esta pestaña no firma, va la pestaña destino o la terminal. La que el
-  // perfil le delega a la coordinadora sigue con su cuadro, como siempre (@story-8.319 AC 4 y 15)
-  if (otra && s.otherSession === 'no' && !(d && d.ok)) {
+  // perfil le delega a la coordinadora sigue con su cuadro, como siempre (@story-8.319 AC 4 y 15). Los salteos con
+  // constancia (`REPITE_LA_SESION`) no: el guion no se corre desde otra pestaña, pero la sesión destino lo repite y su
+  // freno toma el click dado en la pestaña de la coordinadora confirmada. Sin el cuadro acá, la persona tenía que
+  // entrar a la pestaña de la sesión, y una sesión de fondo no lo muestra (T-475)
+  if (otra && s.otherSession === 'no' && !(d && d.ok) && !REPITE_LA_SESION.has(f.firma)) {
     return { delegada: false, texto: `Renglón ${una(f.id)}. «${una(s.approves)}», de ${nombre} (${una(f.destino)}), no se da desde la pestaña de otra sesión: no muestres un cuadro. La da la persona en la pestaña de ${nombre}, por su ventana o su cuadro, o en su terminal. ${enLaTerminalDeLaFila(f, s)}` };
   }
   return null;

@@ -23,8 +23,10 @@ const DIA_MS = 24 * 3600 * 1000;
 const FIRMA_VIGENTE_MS = 10 * 60 * 1000;
 const HECHOS_MAX = 200;
 const PEDIDO_MAX = 128;
-// la fecha más lejana que Date puede representar, en milisegundos
-const FECHA_MAX_MS = 8.64e15;
+// la hora de un hecho: desde 1970 y antes del año 9999, para que su fecha local quepa en AAAA-MM-DD en cualquier zona
+// (más allá del año 9999 la fila hecha arma un realIso que su regla rechaza y el lote entero se pierde)
+const FECHA_MIN_MS = 0;
+const FECHA_MAX_MS = Date.UTC(9999, 0, 1);
 // los pedidos que se guardan por clave para no aplicarlos dos veces: los más nuevos; una máquina no saca los de otra
 const PEDIDOS_POR_CLAVE = 500;
 // los descartados de un sync que van en la respuesta (y en lo guardado): los primeros, y cuántos más hubo
@@ -100,9 +102,10 @@ function hechosDe(facts) {
     const motivo = (() => {
       if (!esObjeto(f)) return 'no es un objeto';
       if (typeof f.clave !== 'string' || !f.clave || f.clave.length > B.TEXT_MAX) return 'la clave va como texto';
-      // la hora es la de una fecha: un número fuera del rango de Date rompería el lote entero al convertirlo
-      if (!Number.isFinite(f.at) || Math.abs(f.at) > FECHA_MAX_MS) return 'la hora (at) va como número de milisegundos de una fecha posible';
-      if (!Object.prototype.hasOwnProperty.call(B.FACT_WEIGHT, f.tipo)) return `el tipo «${String(f.tipo).slice(0, 40)}» no es uno de ${Object.keys(B.FACT_WEIGHT).join(', ')}`;
+      // una hora fuera de este rango rompería el lote entero al convertirla en fecha
+      if (!Number.isFinite(f.at) || f.at < FECHA_MIN_MS || f.at >= FECHA_MAX_MS) return 'la hora (at) va como milisegundos desde 1970, antes del año 9999';
+      // el tipo va como texto: hasOwnProperty convierte a texto, y ['curso'] pasaría sin aplicarse nunca
+      if (typeof f.tipo !== 'string' || !Object.prototype.hasOwnProperty.call(B.FACT_WEIGHT, f.tipo)) return `el tipo «${String(f.tipo).slice(0, 40)}» no es uno de ${Object.keys(B.FACT_WEIGHT).join(', ')}`;
       for (const k of HECHO_TEXTOS) if (f[k] != null && (typeof f[k] !== 'string' || f[k].length > B.TEXT_MAX)) return `${k} va como texto de hasta ${B.TEXT_MAX} caracteres`;
       if (f.pedido != null && !(esObjeto(f.pedido) && typeof f.pedido.repo === 'string' && f.pedido.repo && f.pedido.repo.length <= B.TEXT_MAX && Number.isInteger(f.pedido.numero) && f.pedido.numero > 0)) return 'el pedido va como { repo: texto, numero: entero }';
       return null;

@@ -22,7 +22,7 @@
  * T27 SharedBoard_ZonaDeLaMaquina_NoLaDelSitio      T28 Imagen_ReglasDelTableroSinLaMaquina
  * T29 LiveBoard_FirmaNoCanonica_Rechaza             T30 SharedBoard_FirmasVistas_SePodanEnMarcha
  * T31 SharedBoard_Pedidos_ConTopePorClave           T32 SharedBoard_Sync_HoraFueraDeRango
- * T33 SharedBoard_DiscoDeHistoriaYFirmas_NoCallan
+ * T33 SharedBoard_DiscoDeHistoriaYFirmas_NoCallan   T34 SharedBoard_Sync_TipoNoTexto
  *
  * stable-data: las horas entran por `ahora` fijo; la zona va en cada pedido.
  */
@@ -546,7 +546,10 @@ test('T21 Deploy_LiveBoard_SinCandado @story-8.340 @ac-20', async () => {
   const real = await montar();
   const candado = http.createServer((req, res) => {
     if (req.url.startsWith('/live/board')) { res.writeHead(302, { location: '/.auth/login/aad' }); res.end(); return; }
-    const p = http.request(new URL(req.url, real.base), { method: req.method, headers: req.headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
+    // sólo las dos rutas de la máquina, de una lista fija: el pedido nunca arma la dirección de destino
+    const ruta = ['/live/machine', '/live/enroll'].find((r) => r === req.url);
+    if (!ruta) { res.writeHead(404); res.end(); return; }
+    const p = http.request(new URL(ruta, real.base), { method: req.method, headers: req.headers }, (r) => { res.writeHead(r.statusCode, r.headers); r.pipe(res); });
     req.pipe(p);
   });
   await new Promise((r) => candado.listen(0, '127.0.0.1', r));
@@ -669,20 +672,23 @@ test('T27 SharedBoard_ZonaDeLaMaquina_NoLaDelSitio @story-8.340 @ac-26', async (
   sembrar(dir, [F1], { meta: { teToca: ['Firmar algo'] } });
   // 4/12 a las 23:30 de Buenos Aires: en UTC ya es el 5
   const tarde = Date.UTC(2026, 11, 5, 2, 30);
+  // el guion es fijo: los datos van como argumentos, nunca dentro del código que se evalúa
   const guion = `
-    const SB = require(${JSON.stringify(path.join(H.SITE, 'shared-board.js'))});
-    const tb = SB.crearTableroCompartido({ dataDir: ${JSON.stringify(dir)}, ahora: () => ${tarde}, log: () => {} });
-    const q = { persona: 'a@x', maquina: 'maquina-a', huella: '${'a'.repeat(64)}' };
+    const [modulo, dataDir, tardeTxt, zona, linea] = process.argv.slice(1);
+    const SB = require(modulo);
+    const tb = SB.crearTableroCompartido({ dataDir, ahora: () => Number(tardeTxt), log: () => {} });
+    const q = { persona: 'a@x', maquina: 'maquina-a', huella: 'a'.repeat(64) };
     (async () => {
       const out = [];
-      out.push(await tb.atender({ zona: ${JSON.stringify(ZONA)}, pedido: 'z1', comando: 'close', id: 'T-1' }, q));
-      out.push(await tb.atender({ zona: ${JSON.stringify(ZONA)}, pedido: 'z2', comando: 'add', campos: { estado: 'sin-empezar', titulo:'tarde' } }, q));
-      out.push(await tb.atender({ zona: ${JSON.stringify(ZONA)}, pedido: 'z3', comando: 'due', accion: 'confirm', linea: ${JSON.stringify(crypto.createHash('sha256').update('Firmar algo').digest('hex').slice(0, 6))} }, q));
-      out.push(await tb.atender({ pedido: 'z4', comando: 'add', campos: { estado: 'sin-empezar', titulo:'sin zona' } }, q));
-      out.push(await tb.atender({ zona: 'Marte/Olimpo', pedido: 'z5', comando: 'add', campos: { estado: 'sin-empezar', titulo:'marte' } }, q));
+      out.push(await tb.atender({ zona, pedido: 'z1', comando: 'close', id: 'T-1' }, q));
+      out.push(await tb.atender({ zona, pedido: 'z2', comando: 'add', campos: { estado: 'sin-empezar', titulo: 'tarde' } }, q));
+      out.push(await tb.atender({ zona, pedido: 'z3', comando: 'due', accion: 'confirm', linea }, q));
+      out.push(await tb.atender({ pedido: 'z4', comando: 'add', campos: { estado: 'sin-empezar', titulo: 'sin zona' } }, q));
+      out.push(await tb.atender({ zona: 'Marte/Olimpo', pedido: 'z5', comando: 'add', campos: { estado: 'sin-empezar', titulo: 'marte' } }, q));
       process.stdout.write(JSON.stringify(out));
     })();`;
-  const r = spawnSync(process.execPath, ['-e', guion], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
+  const linea = crypto.createHash('sha256').update('Firmar algo').digest('hex').slice(0, 6);
+  const r = spawnSync(process.execPath, ['-e', guion, path.join(H.SITE, 'shared-board.js'), dir, String(tarde), ZONA, linea], { encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } });
   assert.strictEqual(r.status, 0, r.stderr);
   const out = JSON.parse(r.stdout);
   assert.deepStrictEqual(out.slice(0, 3).map((x) => x.status), [200, 200, 200]);
@@ -695,7 +701,7 @@ test('T27 SharedBoard_ZonaDeLaMaquina_NoLaDelSitio @story-8.340 @ac-26', async (
   assert.ok(!leer(dir, 'tablero.json').pendientes.some((x) => x.titulo === 'sin zona' || x.titulo === 'marte'));
 });
 
-test('T28 Imagen_ReglasDelTableroSinLaMaquina — el sitio carga board-core.js, y board-core.js no arrastra el lector de sesiones de la máquina', () => {
+test('T28 Imagen_ReglasDelTableroSinLaMaquina @story-8.340 @ac-21 — el sitio carga board-core.js, y board-core.js no arrastra el lector de sesiones de la máquina', () => {
   const OFFICE = path.join(ROOT, 'scripts', 'tools', 'office');
   const sitio = fs.readFileSync(path.join(H.SITE, 'shared-board.js'), 'utf8');
   assert.match(sitio, /require\('\.\.\/tools\/office\/board-core\.js'\)/, 'el sitio carga las reglas, no la herramienta de la máquina');
@@ -799,6 +805,27 @@ test('T32 SharedBoard_Sync_HoraFueraDeRango @story-8.340 @ac-24 — un hecho con
   assert.strictEqual(r.cuerpo.descartados.length, 1);
   assert.match(r.cuerpo.descartados[0].motivo, /hora/);
   assert.strictEqual(fila(dir, 'T-1').estado, 'curso', 'el hecho válido se aplica');
+  // en el borde del rango de Date el año no cabe en cuatro cifras: un merge así rompería la regla de realIso del lote
+  const dir2 = tmp('tb-');
+  sembrar(dir2, [{ id: 'T-1', titulo: 'uno', estado: 'curso', historia: 'H1' }, { id: 'T-2', titulo: 'dos', estado: 'curso', historia: 'H2' }]);
+  const borde = await pide(tablero(dir2), { comando: 'sync', facts: [
+    { tipo: 'merge', clave: 'lejos', at: 8.64e15, historia: 'H1' },
+    { tipo: 'merge', clave: 'antes', at: -1, historia: 'H1' },
+    { tipo: 'merge', clave: 'bien', at: AHORA - 60000, historia: 'H2' },
+  ] });
+  assert.strictEqual(borde.status, 200, JSON.stringify(borde.cuerpo));
+  assert.deepStrictEqual(borde.cuerpo.descartados.map((d) => d.hecho), ['lejos', 'antes']);
+  assert.strictEqual(fila(dir2, 'T-2').estado, 'hecho', 'el hecho bueno del mismo lote se aplica');
+  assert.strictEqual(fila(dir2, 'T-1').estado, 'curso');
+});
+
+test('T34 SharedBoard_Sync_TipoNoTexto @story-8.340 @ac-24 — un tipo que no es texto se descarta con su motivo, no queda callado', async () => {
+  const dir = tmp('tb-');
+  sembrar(dir, [{ id: 'T-1', titulo: 'uno', estado: 'sin-empezar', historia: 'H1' }]);
+  const r = await pide(tablero(dir), { comando: 'sync', facts: [{ tipo: ['curso'], clave: 'k1', at: AHORA - 60000, historia: 'H1' }] });
+  assert.strictEqual(r.status, 200, JSON.stringify(r.cuerpo));
+  assert.strictEqual(r.cuerpo.descartados.length, 1);
+  assert.match(r.cuerpo.descartados[0].motivo, /tipo/);
 });
 
 test('T33 SharedBoard_DiscoDeHistoriaYFirmas_NoCallan @story-8.340 @ac-3 @ac-18 — sin historia lo dice; sin poder anotar la firma, no atiende', async () => {

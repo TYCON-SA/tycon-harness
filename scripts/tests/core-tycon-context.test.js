@@ -27,6 +27,14 @@ const CLEAN = [
   'skills/tycon-pipeline/steps/step-09-findings.md',
   'scripts/metrics/states.json',
   'scripts/ci/audit-dependencies.js',
+  // tanda 4: el índice de las guías y las fichas de las piezas, sin las guías de un paquete
+  'INDEX.md',
+  'guides/pieces/guides.md',
+  'guides/pieces/guides.en.md',
+  'guides/pieces/ci.md',
+  'guides/pieces/ci.en.md',
+  'guides/harness-pieces.md',
+  'guides/harness-pieces.en.md',
 ];
 
 /** Los renglones de un archivo limpio que nombran un producto o atribuyen la regla a la organización. */

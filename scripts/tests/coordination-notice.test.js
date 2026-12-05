@@ -1143,11 +1143,12 @@ test('Aviso_ConCoordinadora (T9) — @story-8.153 @ac-9', () => {
 });
 
 test('Aviso_LoQueNoPudoLeer_LoDice — @story-8.153 @ac-9 @ac-16', () => {
-  // la llave rota: la coordinadora se entera; otra sesión, no
+  // la llave rota con la coordinadora viva: la lista sigue prendida por ella (T-453), y la coordinadora ve la cuenta;
+  // otra sesión, no
   const rota = conLista();
   pedido(rota, 3);
   fs.writeFileSync(path.join(rota.home, '.claude', 'tycon.json'), JSON.stringify({ approvals: { signature_list: 'si' } }));
-  assert.match(oido(rota, COORD, 'hola'), /no pude leer la llave/);
+  assert.match(oido(rota, COORD, 'hola'), CUENTA);
   assert.strictEqual(oido(rota, 'ses-a', 'hola'), null);
   // una fila que no se entiende: la cuenta sigue, y lo dice
   const fila = conLista();
@@ -1160,13 +1161,16 @@ test('Aviso_LoQueNoPudoLeer_LoDice — @story-8.153 @ac-9 @ac-16', () => {
 });
 
 test('Llave_Apagada_ElAvisoCalla (T16) — @story-8.153 @ac-16', () => {
-  for (const coord of [true, false]) {
-    for (const contenido of [{ approvals: { signature_list: 'off' } }, {}]) {
-      const t = conLista({ coord });
-      pedido(t, 3);
-      fs.writeFileSync(path.join(t.home, '.claude', 'tycon.json'), JSON.stringify(contenido));
-      assert.strictEqual(oido(t, coord ? COORD : 'ses-a', 'hola'), null, JSON.stringify(contenido));
-    }
+  // sin coordinadora, la llave apagada calla el aviso; con la coordinadora viva, la lista está prendida por ella (T-453)
+  for (const contenido of [{ approvals: { signature_list: 'off' } }, {}]) {
+    const sin = conLista({ coord: false });
+    pedido(sin, 3);
+    fs.writeFileSync(path.join(sin.home, '.claude', 'tycon.json'), JSON.stringify(contenido));
+    assert.strictEqual(oido(sin, 'ses-a', 'hola'), null, JSON.stringify(contenido));
+    const con = conLista({ coord: true });
+    pedido(con, 3);
+    fs.writeFileSync(path.join(con.home, '.claude', 'tycon.json'), JSON.stringify(contenido));
+    assert.match(oido(con, COORD, 'hola'), CUENTA, JSON.stringify(contenido));
   }
 });
 

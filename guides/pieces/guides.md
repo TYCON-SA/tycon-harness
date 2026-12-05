@@ -90,54 +90,6 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#guidesworkflow-orchestrationmd)
 
-## packs/bizuit/guides/bizuit-plugin-dotnet.md
-
-**Qué es:** La guía del stack .NET para plugins Bizuit: `IBackendPlugin`, `SafeQueryBuilder`, transacciones y orquestador. Es del paquete bizuit, que viaja con el perfil del equipo.
-
-**Por qué existe:** Para que todos escriban igual.
-
-**Quién la usa:** Quien escribe o revisa backend .NET de plugins Bizuit.
-
-**Dónde se prueba:** sin suite propia
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md)
-
-## packs/bizuit/guides/bizuit-plugin-react.md
-
-**Qué es:** La guía del stack React/TS para plugins Bizuit: límites de Tailwind en producción, inputs `text-gray-900`, patrón fijo de modales, iconos, autenticación Bearer del SDK y pruebas con vitest. Es del paquete bizuit.
-
-**Por qué existe:** Para que todos escriban igual.
-
-**Quién la usa:** Quien escribe o revisa frontend React de plugins Bizuit.
-
-**Dónde se prueba:** sin suite propia
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md)
-
-## packs/bizuit/guides/bizuit-plugin-nextjs.md
-
-**Qué es:** La guía del stack Next.js (App Router) para plugins Bizuit: frontera servidor/cliente, carga de datos, API de metadata, Server Actions con validación, variables de entorno, Route Handlers y seguridad de hidratación. Es del paquete bizuit.
-
-**Por qué existe:** Para que todos escriban igual.
-
-**Quién la usa:** Quien escribe o revisa frontend Next.js de plugins Bizuit.
-
-**Dónde se prueba:** sin suite propia
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md)
-
-## packs/bizuit/guides/bizuit-bpmn-spec-contract.md
-
-**Qué es:** La guía del contrato de las specs de proceso BPMN de BIZUIT: se escriben con la herramienta del producto (`write_spec`), no con el editor de archivos. Es del paquete bizuit.
-
-**Por qué existe:** Escribir el archivo directo es peor que escribirlo mal: un documento sin tabla de reglas no da error, da silencio, y «0 hallazgos» se lee como «salió limpio». Un control que hay que acordarse de invocar no corre.
-
-**Quién la usa:** Quien escribe o revisa la spec de un proceso BPMN.
-
-**Dónde se prueba:** sin suite propia
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md)
-
 ## guides/agent-architecture.md
 
 **Qué es:** La guía de la arquitectura de revisores TYCON: envoltorios sobre BMAD con pipeline con humano en el circuito, niveles de severidad, modo sombra y tablero.
@@ -237,18 +189,6 @@ _`scripts/lib/tycon-config.js` · el perfil · `~/.tycon/config.json` · el enla
 **Dónde se prueba:** sin suite propia
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#guidesguide-update-proposalsmd)
-
-## packs/bizuit/guides/dotnet-hooks.md
-
-**Qué es:** Un bloque de hooks de `.claude/settings.json` para proyectos .NET TYCON: bloquea migraciones SQL ya commiteadas y corre `dotnet format` sobre los `.cs`. Es del paquete bizuit.
-
-**Por qué existe:** Una migración ya commiteada no se debe editar, y el formato debe ser parejo.
-
-**Quién la usa:** Quien configura un proyecto .NET TYCON (se copia y pega).
-
-**Dónde se prueba:** sin suite propia
-
-**Detalle:** [ver](../maintaining/pieces-in-detail.md)
 
 ## guides/definition-of-done.md
 

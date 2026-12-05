@@ -14,26 +14,6 @@
    "why": "el lector del arnés en el hook de git: busca el lugar y después el nombre viejo, escritos (copia declarada de harness-place-names.json)"
   },
   {
-   "path": "guides/ci-gate.md",
-   "kind": "azure",
-   "why": "el checkout, el repositorio, el grupo de lectores y la llamada a la API del proyecto en Azure DevOps"
-  },
-  {
-   "path": "guides/ci-gate.en.md",
-   "kind": "azure",
-   "why": "la versión en inglés de guides/ci-gate.md: el mismo checkout y el mismo repositorio del proyecto en Azure DevOps"
-  },
-  {
-   "path": "guides/integrations/ado-in-the-core.md",
-   "kind": "azure",
-   "why": "el checkout, el repositorio, el grupo de lectores y la llamada a la API del proyecto en Azure DevOps, mudados de guides/ci-gate.md con lo sólo de Azure DevOps"
-  },
-  {
-   "path": "guides/integrations/ado-in-the-core.en.md",
-   "kind": "azure",
-   "why": "la versión en inglés de guides/integrations/ado-in-the-core.md: el mismo checkout, repositorio, grupo de lectores y llamada a la API del proyecto en Azure DevOps"
-  },
-  {
    "path": "guides/decisions/codex-etapa-d-retro-red.md",
    "kind": "history",
    "why": "historia: una decisión escrita con las rutas de ese día; se publica entera y no se reescribe (AC 28)"
@@ -47,16 +27,6 @@
    "path": "guides/decisions/instinct-mining-v1-spec.md",
    "kind": "history",
    "why": "historia: una decisión escrita con las rutas de ese día; se publica entera y no se reescribe (AC 28)"
-  },
-  {
-   "path": "guides/maintaining/mirror-publishing.md",
-   "kind": "azure",
-   "why": "el proyecto de Azure DevOps en los comandos az del pipeline del espejo"
-  },
-  {
-   "path": "guides/maintaining/mirror-publishing.en.md",
-   "kind": "azure",
-   "why": "la traducción de su original: el proyecto de Azure DevOps en los comandos az del pipeline del espejo"
   },
   {
    "path": "scripts/controls-bench/cases/hooks/14-retro-pending.json",
@@ -247,11 +217,6 @@
    "path": "scripts/tests/fixtures/harness-managed-pieces.json",
    "kind": "test",
    "why": "prueba: arma una máquina, una carpeta o un remoto con el nombre interno para probar un reconocimiento o una migración"
-  },
-  {
-   "path": "scripts/tests/fixtures/platform-golden/az-commands.json",
-   "kind": "test",
-   "why": "foto medida: los comandos az escritos en el arnés, copiados tal cual, con el de la guía de publicación que corre la validación en el proyecto interno"
   },
   {
    "path": "scripts/tests/fixtures/product-pipeline/backend-azure-pipelines.yml",

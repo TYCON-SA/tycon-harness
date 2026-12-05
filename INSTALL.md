@@ -105,13 +105,13 @@ tope de 180 s, y tras una falla de red espera 6 horas; a mano se intenta siempre
 `TYCON_HARNESS_NODE=0`. `uninstall` lo deja y te dice cómo borrarlo. `doctor` dice qué Node usa el arnés y cuántos hooks
 corren con él.
 
-### 5. Si trabajás con BIZUIT Extensions desde otra organización
+### 5. Si tu organización no es la que mantiene el arnés
 
 El arnés anda sin Azure DevOps, sin herramienta de horas y sin engram: todo eso nace apagado y nada lo pide. Tres pasos te dejan
 como a un dev del equipo:
 
 **1. Los paquetes vienen con el perfil de tu equipo.** El núcleo trae uno solo, apagado, el de Go (`packs/go/`); los revisores, skills, guías y
-plantillas de un stack (por ejemplo, el de .NET + React/Next.js sobre BIZUIT) viven en el repo del perfil de cada
+plantillas de un stack (por ejemplo, el de .NET + React/Next.js) viven en el repo del perfil de cada
 equipo y llegan con su capa (`guides/maintaining/installation-mechanism.md`, «La capa del equipo sobre la versión bajada»). Los
 activa la organización con `packs.default` en ese perfil (o en la pestaña Configuración del sitio, sección Paquetes);
 sin perfil, tu máquina puede fijarlo en `~/.claude/tycon.json` (`"packs": { "default": "all" }`) o con
@@ -316,17 +316,17 @@ apaga sólo con su variable en `0`, y el portón de edición, `hook-pre-edit.js`
 
 Abrí una sesión nueva de Claude Code en cualquier proyecto y pedile:
 
-> "¿Qué guías de TYCON conocés?"
+> "¿Qué guías del arnés conocés?"
 
 Debería responder mencionando varias de las guías listadas en el índice, `INDEX.md` (`story-format.md`, `engram-workflow.md`, `advisor-rules-catalog.md`, etc.).
 
 Después pedile:
 
-> "¿Qué advisors TYCON tenés disponibles?"
+> "¿Qué revisores del arnés tenés disponibles?"
 
 Debería mencionar los advisors **Core** (los que corren en el pipeline post-implementación). La **lista canónica** vive en `guides/advisor-rules-catalog.md` y en el Step 5 de `tycon-pipeline` — NO hardcodear un número acá (drifteó históricamente). El set Core incluye: `tycon-story-validator`, `tycon-plugin-{dotnet|react|nextjs}-conventions` (según stack), `tycon-plugin-tests-coverage`, `tycon-plugin-security-basics`, `tycon-ac-coverage-checker`, `tycon-spec-first-checker`, `tycon-deferral-tracker`, `tycon-dod-runtime-checker`, `tycon-retrospective-capturer`.
 
-Y advisors **condicionales** (se invocan solo si su trigger se cumple): `signalr-hub-reviewer`, `signalr-client-reviewer`, `migration-impact-analyzer`, `http-resilience-reviewer`, `worker-lifecycle-reviewer`, `multi-tenant-isolation-reviewer`, `drizzle-migration-reviewer`, `nextjs-app-router-security`, `llm-cost-reviewer`, `auth-session-reviewer`, **`tycon-feature-wiring-checker`** (V1 stack-specific TYCON: React 18 + Zustand + .NET 9 Minimal API + Bizuit Plugin — detecta "código done, feature dead": componentes exportados sin mount, store actions sin callsites, hooks side-effect sin invocación, keyboard handlers sin user action, endpoints sin caller frontend; por qué: advisors, builds y tests en verde no prueban que la función esté conectada), **`tycon-sibling-pattern-reviewer`** (diff toca `.cs` de un plugin Bizuit — verifica que la story de backend nazca anclada a un patrón verificado en los plugins hermanos y detecta reinvención de patrones de framework ya resueltos; reglas `XPAT-C1..C3` / `XPAT-W1..W2`; por qué: sin verificación cross-proyecto, una story puede escribirse y validarse con un fix opuesto al patrón real de los plugins hermanos), **`tycon-e2e-realness-checker`** (diff toca `**/tests/e2e/*.spec.ts` Playwright — detecta E2E "verdes" pero que NO ejercen el flujo real: API-only stubs sin clicks UI, `page.route().fulfill()` mockeando endpoints de negocio, dev seams sin asserts visuales del DOM; reglas `REAL-C1..C3` / `REAL-W1..W2` con opt-out `// @realness-exempt: <razón>`; integrado con `tycon-dod-runtime-checker` via nueva regla `DODRT-C4` que cross-checkea cada E2E declarado en `pipelines.X.tests_done` del frontmatter y BLOQUEA `status→done` si algún spec falla realness; por qué: un E2E puede dar "PASS" siendo sólo un API contract check con `page.route()` mockeando todo el backend, sin que ningún otro advisor lo detecte).
+Y advisors **condicionales** (se invocan solo si su trigger se cumple): `signalr-hub-reviewer`, `signalr-client-reviewer`, `migration-impact-analyzer`, `http-resilience-reviewer`, `worker-lifecycle-reviewer`, `multi-tenant-isolation-reviewer`, `drizzle-migration-reviewer`, `nextjs-app-router-security`, `llm-cost-reviewer`, `auth-session-reviewer`, **`tycon-feature-wiring-checker`** (específico de un stack: React 18 + Zustand + .NET 9 Minimal API sobre un framework de plugins — detecta "código done, feature dead": componentes exportados sin mount, store actions sin callsites, hooks side-effect sin invocación, keyboard handlers sin user action, endpoints sin caller frontend; por qué: advisors, builds y tests en verde no prueban que la función esté conectada), **`tycon-sibling-pattern-reviewer`** (diff toca `.cs` de un plugin del framework — verifica que la story de backend nazca anclada a un patrón verificado en los plugins hermanos y detecta reinvención de patrones de framework ya resueltos; reglas `XPAT-C1..C3` / `XPAT-W1..W2`; por qué: sin verificación cross-proyecto, una story puede escribirse y validarse con un fix opuesto al patrón real de los plugins hermanos), **`tycon-e2e-realness-checker`** (diff toca `**/tests/e2e/*.spec.ts` Playwright — detecta E2E "verdes" pero que NO ejercen el flujo real: API-only stubs sin clicks UI, `page.route().fulfill()` mockeando endpoints de negocio, dev seams sin asserts visuales del DOM; reglas `REAL-C1..C3` / `REAL-W1..W2` con opt-out `// @realness-exempt: <razón>`; integrado con `tycon-dod-runtime-checker` via nueva regla `DODRT-C4` que cross-checkea cada E2E declarado en `pipelines.X.tests_done` del frontmatter y BLOQUEA `status→done` si algún spec falla realness; por qué: un E2E puede dar "PASS" siendo sólo un API contract check con `page.route()` mockeando todo el backend, sin que ningún otro advisor lo detecte).
 
 Si alguno falla, revisá:
 - Path absoluto del `@import` en tu `~/.claude/CLAUDE.md` (paso 2)
@@ -369,7 +369,7 @@ En el modo desarrollador (el enlace apunta a tu clon) actualizar es tuyo: el arn
 
 ## Setup opcional (cada dev decide si lo activa)
 
-Estos pasos no son obligatorios para usar el flujo TYCON estándar, pero son útiles si los necesitás.
+Estos pasos no son obligatorios para usar el flujo estándar del arnés, pero son útiles si los necesitás.
 
 ### MCP de la herramienta de horas — registro conversacional
 
@@ -521,7 +521,7 @@ Si el cambio es mayor (ej: cambio de formato, regla nueva que cambia comportamie
    frena el commit).
 3. Commit: `docs: descontinuar <guía> (motivo)`.
 
-### Agregar una skill team-wide (custom TYCON o encontrada en internet)
+### Agregar una skill team-wide (propia del equipo o encontrada en internet)
 
 Las **skills** viven en este mismo repo, en su carpeta `skills/` (los revisores, en `agents/`):
 
@@ -586,7 +586,7 @@ git push
   [guides/maintaining/three-claude-criterion.md](guides/maintaining/three-claude-criterion.md).
 - **Español** (idioma default del equipo).
 - **Copy-pasteable**: comandos y snippets ejecutables, no pseudocódigo.
-- **Sin detalles proyecto-específicos**: los nombres de proyectos concretos solo aparecen en tablas ilustrativas. Las reglas deben ser universales para todos los proyectos TYCON.
+- **Sin detalles proyecto-específicos**: los nombres de proyectos concretos solo aparecen en tablas ilustrativas. Las reglas deben ser universales para todos los proyectos.
 - **Anti-patrones explícitos**: cada guía debería tener una sección "lo que NO hay que hacer" con razones.
 - **Referencias cruzadas**: si una guía menciona otra, linkearla con path relativo (`../story-format.md`).
 

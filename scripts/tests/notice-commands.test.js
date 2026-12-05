@@ -280,7 +280,7 @@ test('TerminalForm_HasTerminalAndSession (T1) @story-8.165 @ac-1', () => {
   }
   const f = ow.formasDeFirmar('dod_runtime_exempt', '/r/x.md', null);
   assert.strictEqual(f.terminal, null);
-  assert.match(f.renglones.join('\n'), /sesión del agente/, 'el cartel sin sesión dice que la terminal necesita la sesión del agente');
+  assert.match(f.renglonTerminal, /sesión del agente/, 'sin sesión, la forma de la terminal dice que necesita la sesión del agente');
   assert.ok(f.renglones.join('\n').includes(ow.comoSeFirma('dod_runtime_exempt', '/r/x.md')), 'y da la forma de la ventana');
   // la forma de la ventana, con node y la ruta estable (8.319, AC 7)
   assert.strictEqual(ow.comoSeFirma('dod_runtime_exempt', '/r/specs/story-9.99.md'), `${N_FIRMA()} dod_runtime_exempt "/r/specs/story-9.99.md"`);
@@ -302,9 +302,10 @@ test('Notices_GiveBothForms_SaidForWhom (T2) @story-8.165 @ac-2', (t) => {
     assert.notStrictEqual(r, true, `${firma}: sin constancia frena`);
     const texto = String(r);
     assert.ok(texto.includes(ow.comoSeFirma(firma, archivo)), `${firma}: da la forma de la ventana\n${texto}`);
-    assert.ok(texto.includes(ow.comoSeFirmaEnLaTerminal(firma, archivo, 'ses-a')), `${firma}: da la forma de la terminal con la sesión del evento\n${texto}`);
+    // T-453: fuera de Windows el cartel no le da a la sesión la forma de la terminal; dice la ventana o el cuadro
+    if (process.platform !== 'win32') assert.ok(!texto.includes(ow.comoSeFirmaEnLaTerminal(firma, archivo, 'ses-a')), `${firma}: sin la forma de la terminal\n${texto}`);
     assert.match(texto, /la ventana[^\n]*la corre el agente/i, `${firma}: dice para quién es la de la ventana`);
-    assert.match(texto, /tu terminal/i, `${firma}: dice para quién es la de la terminal`);
+    assert.match(texto, /cuadro/i, `${firma}: dice el cuadro`);
     vistas.add(firma);
   }
   assert.deepStrictEqual([...vistas].sort(), ['ALLOW_DOD_EVIDENCE_WRITE', 'advisors_exempt', 'cambiar-el-estado', 'dod_runtime_exempt', 'red-control-test-edit', 'story-skill-bypass']);

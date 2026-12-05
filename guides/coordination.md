@@ -490,14 +490,21 @@ una, la coordinadora:
 **Antes de pedir una firma, la coordinadora confirma que todavía falta.** Pedir una firma de algo ya firmado hace
 firmar dos veces. La de los controles se confirma comparando el contenido firmado con el de la rama.
 
+**Todo lo que pide otra sesión le llega a ella.** Con la coordinadora confirmada y viva, ninguna otra sesión le pregunta
+al dueño ni le abre la ventana de permiso en su pestaña, la haya abierto la coordinadora o no: la pregunta se la manda a
+ella, y la firma queda en la lista (que está prendida mientras haya coordinadora). La pregunta no vuelve a la pestaña de
+la sesión aunque tarde: sale en su aviso de cada turno durante una hora. Por qué: el cuadro de Hallazgos de una pestaña
+común quedó casi dos horas abierto ahí, y la coordinadora sólo veía «esperando un permiso».
+
 Después la pide por la vía que corresponde:
 
 - **Con un click o un «aprobado» del dueño.** Donde la ventana no llega, es lo primero para toda firma que los acepta. La
   coordinadora le muestra el cuadro de opciones en su pestaña, con una sola pregunta: qué se aprueba, «firma <id>» y, si
   firma otra sesión, «sesión <id>». No deja pendiente. Las reglas están en `guides/owner-signatures.md`, «Aprobar sin
   terminal».
-- **Por la terminal del dueño**, sólo lo que no acepta el click: con `coordination.js signature --kind <tema> --title
-  <qué se firma> --cwd <carpeta> -- <comando>`. Si la máquina tiene carpeta de firmas (`coordination.owner_folder`, sólo en el archivo
+- **Por la terminal del dueño**, sólo lo que no acepta el click, que es la emergencia y lo que pide la contraseña del Mac
+  (`sudo`): `signature` niega cualquier otro comando y no escribe ni imprime nada. Se pide con
+  `coordination.js signature --kind <tema> --title <qué se firma> --cwd <carpeta> -- <comando>`. Si la máquina tiene carpeta de firmas (`coordination.owner_folder`, sólo en el archivo
   de la máquina o en su variable, nunca en el perfil), escribe ahí un archivo por firma, `AAAA-MM-DD-<tema>.command`
   (en Windows, `.cmd`). El dueño lo abre con doble clic: dice qué es en una línea, entra a la carpeta, corre el comando
   y espera una tecla. Si ya hay un archivo con el mismo comando, no escribe otro y lo dice. Sin carpeta, no escribe
@@ -1140,8 +1147,10 @@ por tema, con hasta dos trabajos nombrados y una línea contada de las tarjetas:
 2 esperan entrar · 6 terminados hoy». Al tocar la fila se abren sus trabajos.
 
 El tema de un trabajo lo elige una vez un modelo, de fondo, y queda guardado: no cambia si el trabajo cambia de hora o de
-sesión. Es el modelo de la noche de la organización (`models.nightly`), o el mismo por el servicio local si la máquina no
-tiene su llave. Se le manda sólo el título de los trabajos nuevos y los temas ya usados. El título de otro proyecto no se
+sesión. Es el modelo de la noche de la organización (`models.nightly`), con la misma llamada que los procesos de la noche.
+Si la elección es Ollama con llave de API (Ollama Cloud) y a la máquina le falta esa llave (`NIGHTLY_MODEL_KEY`, o
+`OLLAMA_API_KEY` con la forma vieja de la fila), va por el servicio local con el mismo modelo, y la tabla dice qué variable
+falta. Con otra elección sin llave, no hay modelo. Se le manda sólo el título de los trabajos nuevos y los temas ya usados. El título de otro proyecto no se
 manda: va a «Otro proyecto». Tampoco el que nombra a una persona de la lista privada, si está en la máquina: va a «Otros». Sin
 modelo, el tema sale de los títulos de los pedidos recientes, y la tabla lo dice. El gasto tiene un tope por día; `node
 scripts/tools/office/topics.js --report` dice cuánto va.
