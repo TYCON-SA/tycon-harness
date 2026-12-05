@@ -30,6 +30,17 @@ function estadoDelArbol(scriptDir, home) {
   try { return require(lector).read(home); } catch (e) { return { status: 'broken', state: null, reason: e.message }; }
 }
 
+/**
+ * El aviso guardado como lo dice doctor: el tramo de una copia a medias se vuelve a mirar (T-474), con el lector de las
+ * copias del árbol que corre. Sin ese lector (un árbol de antes), el aviso tal cual.
+ */
+function avisoVigente(scriptDir, home, notice) {
+  const copias = path.join(scriptDir, '..', '..', '..', 'scripts', 'setup', 'harness', 'snapshot.js');
+  let SN;
+  try { SN = require(copias); } catch (_) { return notice; }
+  return typeof SN.pendingNotice === 'function' ? SN.pendingNotice(home, notice, { cmd: 'harness.js' }) : notice;
+}
+
 function revisar({ stepsDir, nextFile, scriptDir, home = os.homedir(), leerEstado = estadoDelArbol } = {}) {
   const out = {};
   const propios = path.join(scriptDir, '..', 'steps');
@@ -51,7 +62,8 @@ function revisar({ stepsDir, nextFile, scriptDir, home = os.homedir(), leerEstad
   if (!st || st.status === 'missing') return out;
   if (st.status !== 'ok') out.sinEstado = `arnés: no sé si está al día (${st.reason || st.status}).`;
   else if (st.state && typeof st.state.notice === 'string' && st.state.notice.trim()) {
-    out.aviso = `arnés: ${st.state.notice.trim()} — «${homeCommand('.tycon/harness/scripts/setup/harness.js')} doctor» lo detalla.`;
+    const vigente = avisoVigente(scriptDir, home, st.state.notice.trim());
+    if (vigente && String(vigente).trim()) out.aviso = `arnés: ${String(vigente).trim()} — «${homeCommand('.tycon/harness/scripts/setup/harness.js')} doctor» lo detalla.`;
   }
   return out;
 }

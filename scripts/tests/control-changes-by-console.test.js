@@ -1098,3 +1098,39 @@ test('Constancias_FirmaConElGuionDeUnaCopia_DiceLaCausaYElInstalado', () => {
     assert.ok(!r3.block, `pending pasa: ${r3.block || ''}`);
   } finally { fs.rmSync(base, { recursive: true, force: true }); }
 });
+
+// 🔴 Falla con: el freno parando una ref que no es una rama (T-485). `git update-ref refs/base/<sha> <sha>` guarda un
+// commit en un nombre propio, fuera de `refs/heads/`: no mueve ninguna rama, y lo que una rama traiga después lo mira el
+// merge, el reset o el avance que la mueva. El guion de pruebas `legacy-names-product-pipeline.test.sh` lo hace con
+// variables (`"refs/base/$BASE" "$BASE"`) y el freno lo paraba por no poder ver qué trae `$BASE`. Una rama, la rama de
+// ahora (`HEAD`), una ref sin `refs/` o una ref simbólica que apunta a una rama siguen frenando.
+test('Constancias_UpdateRefFueraDeLasRamas_NoMueveUnaRama', () => {
+  const repo = repoConRamas();
+  const correr = correrEn(repo);
+  const pasan = [
+    'git update-ref refs/base/con-firma con-firma',
+    'git update-ref "refs/base/$BASE" "$BASE"',
+    'git -C "$CACHE" update-ref "refs/base/$BASE" "$BASE"',
+    'git update-ref refs/tags/v1 con-firma',
+    'git update-ref -d refs/base/x',
+  ];
+  for (const c of pasan) { const r = correr(c); assert.ok(!(r || {}).block, `pasa: ${c}: ${(r || {}).block || ''}`); }
+  execFileSync('git', ['symbolic-ref', 'refs/base/simbolica', 'refs/heads/sana'], { cwd: repo, env: sinGitDelPadre({}), stdio: 'ignore' });
+  const frenan = [
+    'git update-ref refs/heads/sana con-firma',
+    'git update-ref HEAD con-firma',
+    'git update-ref "$REF" con-firma',
+    'git update-ref refs/heads/sana "$BASE"',
+    'git update-ref refs/base/simbolica con-firma',
+  ];
+  for (const c of frenan) {
+    const r = correr(c);
+    assert.ok(r && r.block, `frena: ${c}`);
+    assert.match(r.block, /constancia de cambio de control no se escribe a mano/, c);
+  }
+  // el guion entero, como lo corre la persona: `bash <guion>` que trae el update-ref adentro
+  const guion = path.join(repo, 'guion.sh');
+  fs.writeFileSync(guion, '#!/bin/bash\nset -e\nBASE=$(git rev-parse HEAD)\nCACHE=/tmp/cache\ngit -C "$CACHE" update-ref "refs/base/$BASE" "$BASE"\n');
+  const r = correr('bash guion.sh');
+  assert.ok(!(r || {}).block, `pasa el guion: ${(r || {}).block || ''}`);
+});
