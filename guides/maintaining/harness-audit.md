@@ -35,7 +35,7 @@ No requiere instalación — Node puro, sin dependencias externas. **Internament
 ### 2. Context Efficiency
 
 ¿Cuánto del context window consume el harness en cada sesión nueva?
-- **Overhead total < 25%** del presupuesto de contexto que se fija el arnés (200K tokens: la ventana de Haiku 4.5; Sonnet 5, Opus 5 y Fable 5.1 traen 1M).
+- **Overhead total < 25%** del presupuesto de contexto que se fija el arnés (200K tokens: la ventana más chica de los niveles en Claude Code, la del económico; los demás traen 1M).
 - **MCP overhead < 35,000 tokens** (los MCPs son el biggest lever).
 - **Skills count < 100** (skill bloat — muchos off-stack indican que el catálogo no se está manteniendo).
 
