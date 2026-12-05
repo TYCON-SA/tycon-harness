@@ -133,10 +133,11 @@ const FRENOS = {
   // El freno antes de publicar (scripts/hooks/public-push-guard.js). Anota cada empuje a un remoto
   // público desde un árbol del arnés y cada `gh` que publica ahí, también los `paso`: el denominador es «veces que algo
   // iba a salir al público». No tiene `escape`: ninguna variable lo apaga. `generic-only` = pasó sin lista (una máquina
-  // que no es del equipo). `main-branch` = el empuje iba a la rama principal del arnés público (entra por la cola). Sin
-  // huella del comando: el cuerpo de un pedido viaja en él.
+  // que no es del equipo). `main-branch` = el empuje iba a la rama principal del arnés público (entra por la cola). `api-push`
+  // = una llamada a la API de la plataforma que escribe archivos en una rama sin empujar (la de contenidos, la de
+  // datos de git, la mutación que crea un commit). Sin huella del comando: el cuerpo de un pedido viaja en él.
   'public-push-guard': {
-    reglas: ['finding', 'could-not-look', 'unreadable-text', 'clean', 'generic-only', 'main-branch'],
+    reglas: ['finding', 'could-not-look', 'unreadable-text', 'clean', 'generic-only', 'main-branch', 'api-push'],
     veredictos: ['bloqueo', 'paso'],
   },
   // El control de historia interna en la prosa que se publica (scripts/publishing/internal-history.js), desde que frena.
