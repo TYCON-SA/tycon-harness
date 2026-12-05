@@ -116,7 +116,11 @@ function watchedDirs(home, sdir) {
 
 // Lo que board.js escribe para sí mismo (el candado, el contador, el registro, la huella, los temporales) no es una
 // novedad: cada foto lo toca, y si disparara otra foto la oficina no pararía nunca
-const BOARD_OWN = /^(tablero\.lock|tablero-(numeros|hechos|huella)\.json(\.bak)?)$|\.tmp$/;
+// (con el tablero en el sitio, también el candado de la cola y los nombres de los pendientes; la copia y la cola sí son
+// novedad: cambian lo que se dibuja)
+const BOARD_OWN = /^(tablero\.lock|tablero-cola\.lock|tablero-(numeros|hechos|huella|cola-nombres)\.json(\.bak)?)$|\.tmp$/;
+// cada cuánto el proceso de la oficina intenta mandar la cola del tablero sin red (historia 8.341)
+const BOARD_QUEUE_MS = 60 * 1000;
 const ignoredChange = (name) => name != null && BOARD_OWN.test(String(name));
 
 // Lo que decide si una foto es nueva sin mirar la carga de la máquina (`meta.maquina`), que cambia en cada lectura.
@@ -733,10 +737,23 @@ async function serve() {
   // el apagado, los dos relojes y las señales se arman antes de la primera foto: una foto que se cuelga no deja el
   // proceso vivo para siempre, y una señal mientras se arma borra el candado igual
   let sessionCheck = null;
+  // la cola del tablero sin red sale sola (historia 8.341, AC 8): un reloj propio de 60 s, que no depende del enlace con
+  // el sitio. Se reprograma al terminar cada vuelta, así nunca hay dos a la vez; sin el tablero en el sitio o sin nada
+  // pendiente en la cola no consulta nada
+  let boardQueue = null;
+  const boardQueueTurn = () => {
+    boardQueue = setTimeout(() => {
+      Promise.resolve().then(() => require('./board-remote.js').vaciarCola(sdir))
+        .catch((e) => process.stderr.write(`${new Date().toISOString()} la cola del tablero no salió: ${e.message}\n`))
+        .finally(() => { if (!done) boardQueueTurn(); });
+    }, BOARD_QUEUE_MS);
+    boardQueue.unref();
+  };
+  boardQueueTurn();
   function shutdown() {
     if (done) return;
     done = true;
-    clearTimeout(idle); clearTimeout(cap); clearTimeout(pending); clearTimeout(settle); clearTimeout(prTimer); clearTimeout(machineTimer); clearTimeout(topicsTimer); clearTimeout(halfwayTimer); clearInterval(sessionCheck);
+    clearTimeout(idle); clearTimeout(cap); clearTimeout(pending); clearTimeout(settle); clearTimeout(prTimer); clearTimeout(machineTimer); clearTimeout(topicsTimer); clearTimeout(halfwayTimer); clearInterval(sessionCheck); clearTimeout(boardQueue);
     unwatch();
     messages.stop();
     if (link) link.stop();
