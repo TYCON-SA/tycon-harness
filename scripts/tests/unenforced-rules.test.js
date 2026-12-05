@@ -134,12 +134,14 @@ test('T6 marcada: en mayúsculas, en negrita o al principio; no a mitad de la or
   assert.strictEqual(c.marcadasSinFrenoNiPrueba, 3);
 });
 
-test('T7 la consola: resumen, informe sin el texto de las integraciones, --extra y «no medido» con salida 2', (t) => {
+test('T7 la consola: resumen, informe que no nombra las integraciones, --extra y «no medido» con salida 2', (t) => {
   const r = arbol(t, {
     'claude-md-blocks/b.md': '- **NUNCA** pegues lo que vive en un archivo.\n',
     'packs/go/guides/g.md': 'Siempre con contexto.\n',
     'plantillas/CLAUDE.md': 'Nunca sin la historia.\n',
     'guides/integrations/horas.md': 'Nunca sin MarcaDeHoras.\n',
+    'guides/c.md': '- Nunca en Acmehub sin `integrations/acmehub/scripts/x.js`.\n',
+    'integrations/acmehub/integration.json': '{ "name": "acmehub", "kind": "platform" }\n',
   });
   const extra = path.join(r, 'fuera', 'CLAUDE.md');
   fs.mkdirSync(path.dirname(extra));
@@ -147,14 +149,16 @@ test('T7 la consola: resumen, informe sin el texto de las integraciones, --extra
   const md = path.join(r, 'informe.md');
   const p = spawnSync(process.execPath, [TOOL, '--root', r, '--extra', extra, '--md', md], { encoding: 'utf8' });
   assert.strictEqual(p.status, 0, p.stderr);
-  assert.match(p.stdout, /5 oraciones con «nunca» o «siempre» .* en 5 archivos/);
-  assert.match(p.stdout, /sin freno ni prueba: 5 de 5 \(100 %\)/);
+  assert.match(p.stdout, /6 oraciones con «nunca» o «siempre» .* en 6 archivos/);
+  assert.match(p.stdout, /sin freno ni prueba: 6 de 6 \(100 %\)/);
   const informe = fs.readFileSync(md, 'utf8');
   assert.match(informe, /`claude-md-blocks\/b\.md:1` \| ✱ \|/);
   assert.match(informe, /Nunca sin turno/);
-  // una guía de integración nombra su herramienta; el informe, que vive en el núcleo, sólo cita dónde está
-  assert.match(informe, /`guides\/integrations\/horas\.md:1` \| ✱ \| \(en la guía de la integración\)/);
-  assert.doesNotMatch(informe, /MarcaDeHoras/);
+  // una guía de integración nombra su herramienta: el informe, que vive en el núcleo, la cuenta sin nombrarla
+  assert.match(informe, /\| las guías de integraciones \(1 archivos; .*\) \| 1 \| 1 \| 1 \|/);
+  assert.doesNotMatch(informe, /MarcaDeHoras|horas\.md/);
+  // en las demás, el nombre de una integración se tapa; la ruta a su carpeta queda, porque lleva al archivo
+  assert.match(informe, /Nunca en ‹integración› sin `integrations\/acmehub\/scripts\/x\.js`/);
 
   const vacio = arbol(t, { 'README.md': 'nunca\n' });
   const q = spawnSync(process.execPath, [TOOL, '--root', vacio], { encoding: 'utf8' });

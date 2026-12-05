@@ -52,8 +52,9 @@ Qué cuenta como regla, como control y cada tipo de evidencia está en la cabece
 `node --test scripts/tests/unenforced-rules.test.js`. Es un censo: sale 0 aunque encuentre reglas sin control, y 2 si
 no pudo medir.
 
-Las tablas de abajo las escribe el guion (`--md`), con los números de este commit. De las guías de integraciones
-citan sólo dónde está la regla: esas guías nombran sus herramientas y este informe no.
+Las tablas de abajo las escribe el guion (`--md`), con los números de este commit. Las guías de integraciones van
+en una sola fila y sus reglas no se listan, y en las demás el nombre de cada integración va tapado: el núcleo no
+nombra herramientas ni plataformas (el detalle sin tapar, con `--json`).
 
 ## Por archivo
 
@@ -69,21 +70,14 @@ citan sólo dónde está la regla: esas guías nombran sus herramientas y este i
 | `story-format.md` | 20 | 18 | 15 |
 | `guides/what-the-harness-does.md` | 17 | 16 | 15 |
 | `guides/test-execution-discipline.md` | 20 | 14 | 14 |
-| `guides/integrations/engram-workflow.md` | 15 | 12 | 11 |
-| `guides/integrations/platform-connectors.md` | 15 | 13 | 9 |
 | `guides/workflow-orchestration.md` | 12 | 10 | 9 |
 | `guides/ci-gate.md` | 9 | 8 | 8 |
 | `guides/automatic-reviews.md` | 9 | 7 | 7 |
 | `guides/agent-architecture.md` | 12 | 10 | 6 |
 | `INDEX.md` | 6 | 6 | 6 |
 | `guides/maintaining/english-names.md` | 6 | 6 | 5 |
-| `guides/integrations/gitlab-platform.md` | 5 | 5 | 5 |
 | `guides/safety-guard.md` | 17 | 6 | 4 |
 | `guides/maintaining/controls-bench.md` | 8 | 5 | 4 |
-| `guides/integrations/ado-projects.md` | 4 | 4 | 4 |
-| `guides/integrations/codegraph-mcp.md` | 4 | 4 | 4 |
-| `guides/integrations/ollama.md` | 4 | 4 | 4 |
-| `guides/integrations/solidtime.md` | 4 | 4 | 4 |
 | `guides/response-style.md` | 4 | 4 | 4 |
 | `guides/reviewer-packs.md` | 4 | 4 | 4 |
 | `guides/reviewer-rules.md` | 4 | 4 | 4 |
@@ -92,21 +86,14 @@ citan sólo dónde está la regla: esas guías nombran sus herramientas y este i
 | `claude-md-blocks/response-style/executive.auto.md` | 3 | 3 | 3 |
 | `claude-md-blocks/response-style/executive.es.md` | 3 | 3 | 3 |
 | `guides/accov-governance-protocol.md` | 5 | 3 | 3 |
-| `guides/integrations/ado-in-the-core.md` | 3 | 3 | 3 |
-| `guides/integrations/clickup-platform.md` | 4 | 3 | 3 |
 | `guides/maintaining/codex-divergence-inventory.md` | 6 | 3 | 3 |
 | `guides/maintaining/context-budget.md` | 3 | 3 | 3 |
 | `guides/working-with-a-coordinator.md` | 3 | 3 | 3 |
 | `guides/advisor-rules-catalog.md` | 36 | 12 | 2 |
 | `guides/maintaining/pieces-in-detail.md` | 212 | 8 | 2 |
-| `guides/integrations/instinct-mining.md` | 5 | 5 | 2 |
-| `guides/integrations/github-platform.md` | 3 | 3 | 2 |
 | `guides/constitution.md` | 2 | 2 | 2 |
 | `guides/definition-of-done.md` | 2 | 2 | 2 |
 | `guides/harness-cost-tiering.md` | 7 | 2 | 2 |
-| `guides/integrations/ado-queue-and-listings.md` | 2 | 2 | 2 |
-| `guides/integrations/clocki-tracking.md` | 2 | 2 | 2 |
-| `guides/integrations/gcs-mailbox.md` | 2 | 2 | 2 |
 | `guides/pieces/guides.md` | 2 | 2 | 2 |
 | `guides/wiki-topics.md` | 2 | 2 | 2 |
 | `scripts/setup/harness/team-stories/CLAUDE.md` | 2 | 2 | 2 |
@@ -127,6 +114,7 @@ citan sólo dónde está la regla: esas guías nombran sus herramientas y este i
 | `guides/pieces/pipeline.md` | 2 | 1 | 0 |
 | `guides/pieces/ci.md` | 10 | 0 | 0 |
 | `guides/pieces/stories-and-publishing.md` | 2 | 0 | 0 |
+| las guías de integraciones (14 archivos; su detalle, con `--json`) | 72 | 66 | 57 |
 
 ## Las que no tienen nada a la vista
 
@@ -174,26 +162,6 @@ Primero las marcadas como regla (✱).
 | `guides/git-worktrees.md:181` | ✱ | Nunca toca el checkout principal, uno bloqueado (`git worktree lock`) ni el de la sesión. |
 | `guides/harness-cost-tiering.md:142` | ✱ | `max`: **NUNCA automático** — decisión explícita del dev (debugging gnarly, arquitectura ambigua) \| |
 | `guides/harness-pieces.md:55` | ✱ | Nunca en carpetas numeradas. |
-| `guides/integrations/ado-projects.md:117` | ✱ | (en la guía de la integración) |
-| `guides/integrations/ado-projects.md:161` | ✱ | (en la guía de la integración) |
-| `guides/integrations/ado-queue-and-listings.md:5` | ✱ | (en la guía de la integración) |
-| `guides/integrations/clickup-platform.md:53` | ✱ | (en la guía de la integración) |
-| `guides/integrations/codegraph-mcp.md:61` | ✱ | (en la guía de la integración) |
-| `guides/integrations/codegraph-mcp.md:76` | ✱ | (en la guía de la integración) |
-| `guides/integrations/engram-workflow.md:52` | ✱ | (en la guía de la integración) |
-| `guides/integrations/engram-workflow.md:116` | ✱ | (en la guía de la integración) |
-| `guides/integrations/engram-workflow.md:124` | ✱ | (en la guía de la integración) |
-| `guides/integrations/engram-workflow.md:231` | ✱ | (en la guía de la integración) |
-| `guides/integrations/engram-workflow.md:247` | ✱ | (en la guía de la integración) |
-| `guides/integrations/engram-workflow.md:374` | ✱ | (en la guía de la integración) |
-| `guides/integrations/gitlab-platform.md:98` | ✱ | (en la guía de la integración) |
-| `guides/integrations/ollama.md:186` | ✱ | (en la guía de la integración) |
-| `guides/integrations/ollama.md:274` | ✱ | (en la guía de la integración) |
-| `guides/integrations/platform-connectors.md:39` | ✱ | (en la guía de la integración) |
-| `guides/integrations/platform-connectors.md:172` | ✱ | (en la guía de la integración) |
-| `guides/integrations/platform-connectors.md:193` | ✱ | (en la guía de la integración) |
-| `guides/integrations/solidtime.md:44` | ✱ | (en la guía de la integración) |
-| `guides/integrations/solidtime.md:57` | ✱ | (en la guía de la integración) |
 | `guides/maintaining/bmad-contract.md:290` | ✱ | **Qué no hace nunca.** La limpieza de la 6 ni la migración que mueve las historias: el flujo de la 7 las ofrece, y el arnés no las corre. |
 | `guides/maintaining/codex-divergence-inventory.md:79` | ✱ | > Si un matcher no matchea, el hook **no se dispara nunca** y no hay error. |
 | `guides/maintaining/codex-divergence-inventory.md:167` | ✱ | Nunca pisa un `AGENTS.md` existente; el dev lo commitea una vez. |
@@ -322,43 +290,6 @@ Primero las marcadas como regla (✱).
 | `guides/git-commit-conventions.md:234` |  | ## Lo que NO hay que hacer — nunca, bajo ninguna circunstancia |
 | `guides/git-worktrees.md:68` |  | - **Sibling del checkout principal**, nunca adentro del repo. |
 | `guides/harness-cost-tiering.md:183` |  | Un `team-repos.json` que no se puede leer, o un error dentro de `models`, deja los valores de hoy y lo dice (`models_problem`): nunca es «sin techo» callado y nunca frena. |
-| `guides/integrations/ado-in-the-core.md:14` |  | (en la guía de la integración) |
-| `guides/integrations/ado-in-the-core.md:22` |  | (en la guía de la integración) |
-| `guides/integrations/ado-in-the-core.md:169` |  | (en la guía de la integración) |
-| `guides/integrations/ado-projects.md:83` |  | (en la guía de la integración) |
-| `guides/integrations/ado-projects.md:140` |  | (en la guía de la integración) |
-| `guides/integrations/ado-queue-and-listings.md:166` |  | (en la guía de la integración) |
-| `guides/integrations/clickup-platform.md:77` |  | (en la guía de la integración) |
-| `guides/integrations/clickup-platform.md:96` |  | (en la guía de la integración) |
-| `guides/integrations/clocki-tracking.md:144` |  | (en la guía de la integración) |
-| `guides/integrations/clocki-tracking.md:154` |  | (en la guía de la integración) |
-| `guides/integrations/codegraph-mcp.md:157` |  | (en la guía de la integración) |
-| `guides/integrations/codegraph-mcp.md:182` |  | (en la guía de la integración) |
-| `guides/integrations/engram-workflow.md:196` |  | (en la guía de la integración) |
-| `guides/integrations/engram-workflow.md:243` |  | (en la guía de la integración) |
-| `guides/integrations/engram-workflow.md:247` |  | (en la guía de la integración) |
-| `guides/integrations/engram-workflow.md:374` |  | (en la guía de la integración) |
-| `guides/integrations/engram-workflow.md:388` |  | (en la guía de la integración) |
-| `guides/integrations/gcs-mailbox.md:46` |  | (en la guía de la integración) |
-| `guides/integrations/gcs-mailbox.md:120` |  | (en la guía de la integración) |
-| `guides/integrations/github-platform.md:40` |  | (en la guía de la integración) |
-| `guides/integrations/github-platform.md:67` |  | (en la guía de la integración) |
-| `guides/integrations/gitlab-platform.md:43` |  | (en la guía de la integración) |
-| `guides/integrations/gitlab-platform.md:95` |  | (en la guía de la integración) |
-| `guides/integrations/gitlab-platform.md:107` |  | (en la guía de la integración) |
-| `guides/integrations/gitlab-platform.md:114` |  | (en la guía de la integración) |
-| `guides/integrations/instinct-mining.md:68` |  | (en la guía de la integración) |
-| `guides/integrations/instinct-mining.md:115` |  | (en la guía de la integración) |
-| `guides/integrations/ollama.md:128` |  | (en la guía de la integración) |
-| `guides/integrations/ollama.md:269` |  | (en la guía de la integración) |
-| `guides/integrations/platform-connectors.md:32` |  | (en la guía de la integración) |
-| `guides/integrations/platform-connectors.md:93` |  | (en la guía de la integración) |
-| `guides/integrations/platform-connectors.md:115` |  | (en la guía de la integración) |
-| `guides/integrations/platform-connectors.md:242` |  | (en la guía de la integración) |
-| `guides/integrations/platform-connectors.md:254` |  | (en la guía de la integración) |
-| `guides/integrations/platform-connectors.md:269` |  | (en la guía de la integración) |
-| `guides/integrations/solidtime.md:22` |  | (en la guía de la integración) |
-| `guides/integrations/solidtime.md:44` |  | (en la guía de la integración) |
 | `guides/maintaining/bmad-contract.md:232` |  | Si no puede (sin red, o un guion que no arranca), la máquina sigue con la 6, lo dice y lo reintenta al día siguiente: nunca queda una 7 sin sus dependencias. |
 | `guides/maintaining/bmad-contract.md:283` |  | Una pregunta que no conoce para todo: se contesta en un pedido al arnés, nunca se adivina. |
 | `guides/maintaining/codex-divergence-inventory.md:17` |  | No se arregla con la tabla de equivalencias (sólo toca advisors): se > arregló con una **nota agnóstica en la prosa del skill** (el skill de horas + steps del pipeline) > que dice "usá la variante que exponga tu sesión, nunca concluyas '… |
@@ -433,7 +364,7 @@ Primero las marcadas como regla (✱).
 | `guides/organization-site.md:880` |  | Con OpenAI conviene un modelo sin razonamiento: en uno que razona, el tope de la respuesta cuenta también lo que razona, y las propuestas cortas de las fichas pueden salir siempre cortadas. |
 | `guides/organization-site.md:880` |  | La llave se crea en el pipeline y nunca pasa por el perfil. |
 | `guides/organization-site.md:966` |  | ataca y avisa, nunca aprueba \| |
-| `guides/organization-site.md:972` |  | \*\* La revisión automática del plan la lanza la coordinadora o, sin ella, la propia sesión, y aprueba un plan de rutina sólo si dice «aprobado» (salvo que la organización pida el click: la opción O4, `plan_review.routine_approval: perso… |
+| `guides/organization-site.md:972` |  | \\*\\* La revisión automática del plan la lanza la coordinadora o, sin ella, la propia sesión, y aprueba un plan de rutina sólo si dice «aprobado» (salvo que la organización pida el click: la opción O4, `plan_review.routine_approval: perso… |
 | `guides/organization-site.md:981` |  | - **C · quién firma cada cosa y su nivel**: «Quién firma cada cosa» (la lista la trae el arnés, igual para todos; el equipo no agrega ni saca filas) y «El nivel de cada firma» (se sube, nunca se baja; sólo la rutina se delega). |
 | `guides/organization-site.md:989` |  | Vale sólo desde acá, nunca desde una máquina. |
 | `guides/organization-site.md:994` |  | El freno de comandos peligrosos y el de pedidos a main sin completarse solos no están acá: vienen siempre encendidos y se apagan sólo en cada máquina. |
@@ -578,15 +509,6 @@ Primero las marcadas como regla (✱).
 | `guides/coordination.md:964` | El tablero de la coordinadora suma lo que la máquina no sabe, en `<estado>/coordination/tablero.json`, y **se escribe sólo con `board.js`** (`scripts/tools/office/board.js`), que valida cada fila antes de guardar, le pone su número y esc… | `board.js` (herramienta), `scripts/tools/office/board.js` (herramienta) |
 | `guides/estimates.md:52` | Omitir es válido: una estimación que falta nunca frena la historia. | `scripts/lib/similar-stories.js` (herramienta) |
 | `guides/git-worktrees.md:195` | Los **puestos** quedan como opción, con `coordination.js open --repo <repo> --slot`, para no aprobar una carpeta nueva por trabajo: son worktrees que no se borran, siempre las mismas carpetas, aprobadas una vez, y cada trabajo cambia de … | `coordination.js` (herramienta) |
-| `guides/integrations/engram-workflow.md:176` | (en la guía de la integración) | `harness.js` (herramienta) |
-| `guides/integrations/github-platform.md:42` | (en la guía de la integración) | `harness.js` (herramienta) |
-| `guides/integrations/instinct-mining.md:127` | (en la guía de la integración) | `scripts/lib/nightly-call.js` (herramienta) |
-| `guides/integrations/instinct-mining.md:222` | (en la guía de la integración) | `scripts/instincts/instinct-dirs.js` (herramienta) |
-| `guides/integrations/instinct-mining.md:228` | (en la guía de la integración) | `scripts/setup/install-instinct-mining.sh` (herramienta) |
-| `guides/integrations/platform-connectors.md:201` | (en la guía de la integración) | `scripts/lib/platform/contract.js` (herramienta) |
-| `guides/integrations/platform-connectors.md:272` | (en la guía de la integración) | `scripts/lib/clean-git-env.js` (herramienta), `scripts/lib/clone-history.js` (herramienta) |
-| `guides/integrations/platform-connectors.md:282` | (en la guía de la integración) | `scripts/tools/branch-approval.js` (herramienta), `harness.js` (herramienta) |
-| `guides/integrations/platform-connectors.md:333` | (en la guía de la integración) | `platform.js` (herramienta) |
 | `guides/maintaining/bmad-contract.md:247` | Nunca borra. | `scripts/setup/harness/bmad6-set-aside.js` (herramienta) |
 | `guides/maintaining/bmad-contract.md:275` | Se corre desde el arnés instalado (`~/.tycon/harness/scripts/tools/bmad-repo-setup.js`): desde un clon del arnés sale siempre «esta máquina usa la 6», porque el piloto se decide con el arnés instalado. | `scripts/tools/bmad-repo-setup.js` (herramienta) |
 | `guides/maintaining/controls-bench.md:281` | El banco la apunta a un corral de dos hermanos mínimos con el patrón canónico, **anidados a 4 niveles** (el discovery full-depth sigue ejercitado) y con **las firmas copiadas del contrato real**, nunca inventadas: un corral inventado no … | `scripts/lib/repos-root.js` (herramienta) |
@@ -595,14 +517,14 @@ Primero las marcadas como regla (✱).
 | `guides/maintaining/installation-mechanism.md:367` | Un valor fuera de la lista es configuración ROTA, nunca `full`. | `tycon-config.js` (herramienta) |
 | `guides/maintaining/installation-mechanism.md:418` | Nunca en `startup`, `apply` ni `--from-existing`. | `tycon-config.js` (herramienta) |
 | `guides/maintaining/installation-mechanism.md:449` | Si falta alguno, sale 1 con una línea por cada uno y un comando **sugerido** según el sistema (Homebrew en Mac, `apt` en Debian y Ubuntu, `winget` en Windows, la página oficial en el resto), que se imprime y nunca se corre. | `harness.js` (herramienta) |
-| `guides/maintaining/installation-mechanism.md:548` | Si la persona pegó un permiso de sólo lectura (`harness.js config set github.token`, por stdin; queda 0600 y nunca se imprime), se manda en cada pedido a la API. | `harness.js` (herramienta) |
+| `guides/maintaining/installation-mechanism.md:548` | Si la persona pegó un permiso de sólo lectura (`harness.js config set ‹integración›.token`, por stdin; queda 0600 y nunca se imprime), se manda en cada pedido a la API. | `harness.js` (herramienta) |
 | `guides/maintaining/installation-mechanism.md:585` | - **Cuáles**: `install` las detecta (`scripts/setup/harness/tools.js`): una herramienta está si su ejecutable está en el `PATH` o existe su configuración propia —la que crea ELLA, nunca el arnés: `~/.claude.json`, y `auth.json` en la car… | `scripts/setup/harness/tools.js` (herramienta) |
-| `guides/maintaining/installation-mechanism.md:611` | - **Una máquina sin Claude Code vive entera en `~/.tycon`**: su estado es `~/.tycon/state`, las copias de seguridad `~/.tycon/backups` y su configuración `~/.tycon/config.json` (la misma del permiso de GitHub, que `tycon-config.js` conoc… | `tycon-config.js` (herramienta), `tycon-home.js` (herramienta), `harness.js` (herramienta) |
+| `guides/maintaining/installation-mechanism.md:611` | - **Una máquina sin Claude Code vive entera en `~/.tycon`**: su estado es `~/.tycon/state`, las copias de seguridad `~/.tycon/backups` y su configuración `~/.tycon/config.json` (la misma del permiso de ‹integración›, que `tycon-config.js` conoc… | `tycon-config.js` (herramienta), `tycon-home.js` (herramienta), `harness.js` (herramienta) |
 | `guides/maintaining/installation-mechanism.md:653` | Azure contesta la página de login (302) tanto a un anónimo como a un PAT inválido: las dos son «sin credencial o no vale», nunca «sin red»; | `harness.js` (herramienta) |
 | `guides/maintaining/maintaining-the-harness.md:33` | **Nunca aplica nada**: las propuestas van al final de `guides/guide-update-proposals.md` del repo de mantenimiento como «⏳ PENDIENTE» y el informe a `.dashboard/weekly-review/latest.json`; el resumen de la mañana siguiente dice cuántas h… | `scripts/nightly/weekly-review/weekly-review.js` (herramienta) |
 | `guides/maintaining/mirror-publishing.md:953` | Nunca borra ni pisa lo que no escribió; archivo por archivo con temporal y renombre; cerrojo contra dos arranques a la vez (el cerrojo es por clon, por su ruta real: por el enlace y por la ruta real es el mismo); tope de red de 20 s (`TY… | `scripts/publishing/install-third-party.js` (herramienta), `install-tycon-hooks.sh` (herramienta) |
 | `guides/maintaining/mirror-publishing.md:1375` | El registro dice dónde, nunca el texto hallado. | `mirror.js` (herramienta) |
-| `guides/maintaining/mirror-publishing.md:1447` | Por eso **en GitHub se mergea sólo el pull request de sincronización**, nunca otro; la comprobación de origen todavía no existe. | `mirror.js` (herramienta) |
+| `guides/maintaining/mirror-publishing.md:1447` | Por eso **en ‹integración› se mergea sólo el pull request de sincronización**, nunca otro; la comprobación de origen todavía no existe. | `mirror.js` (herramienta) |
 | `guides/maintaining/mirror-publishing.md:1668` | Se decide con la dirección que git le pasa al hook, nunca con `origin`, y una dirección que no se sabe leer es pública: comparar contra «el repo público» dejaría pasar un alias de ssh, una dirección suelta o una copia propia. | `scripts/install-tycon-hooks.sh` (herramienta) |
 | `guides/maintaining/mirror-publishing.md:1702` | **Nunca el árbol que se empuja** (tampoco si la máquina declara ese árbol como su clon): la rama elegiría con qué lista se la mira. | `harness.js` (herramienta) |
 | `guides/maintaining/mirror-publishing.md:1702` | Lo mismo con el perfil de **otra organización**: la lista privada no se le da a nadie de afuera, y exigírsela lo dejaría sin poder empujar nunca. | `harness.js` (herramienta) |
@@ -614,14 +536,14 @@ Primero las marcadas como regla (✱).
 | `guides/maintaining/pieces-in-detail.md:779` | **nunca inventa, nunca borra, no reordena**, y escribe con el formato de engram **byte a byte** (sin salto final — el `--reindex` viejo lo agregaba y cada sync posterior lo sacaba, ensuciando el árbol en cada commit). | `scripts/lib/manifest-engram.js` (herramienta) |
 | `guides/maintaining/pieces-in-detail.md:779` | Sale `0` sano · `1` deriva · `3` no medido, **nunca 2** (ése es el código con el que los hooks bloquean). | `scripts/lib/manifest-engram.js` (herramienta) |
 | `guides/organization-site.md:754` | **Es la única llave que el sitio pide**; las demás credenciales nunca pasan por Configuración. | `scripts/metrics/upload-runs.js` (herramienta) |
-| `guides/organization-site.md:1038` | Nunca pide una credencial: los avisos de la sesión de cada dev usan las suyas (`harness.js config set notify.<clave>`, en su máquina; | `harness.js` (herramienta) |
+| `guides/organization-site.md:1038` | Nunca pide una credencial: los avisos de la sesión de cada dev usan las suyas (`harness.js config set ‹integración›.<clave>`, en su máquina; | `harness.js` (herramienta) |
 | `guides/organization-site.md:1209` | Vale sólo desde acá, nunca desde una máquina. | `install-guard.sh` (herramienta) |
 | `guides/organization-site.md:1812` | Nunca instala una versión menor que la que corre. | `scripts/site/deploy/update-site.js` (herramienta) |
 | `guides/organization-site.md:2065` | **La identidad nunca sale de una cabecera** de un proxy o de la plataforma. | `oidc.js` (herramienta) |
 | `guides/organization-site.md:2077` | - **Lee directo de las fuentes** (`sources.js`): el repo de operaciones, clonado con la credencial en una cabecera (nunca en el disco), y el buzón de ejecuciones con una SAS de sólo lectura o la identidad administrada. | `sources.js` (herramienta) |
 | `guides/organization-site.md:2087` | «No medido» nunca es 0. | `views.js` (herramienta) |
 | `guides/organization-site.md:2114` | - **Se guarda con una rama y un pedido, nunca en la rama principal** (`scripts/lib/repo-proposal.js`): desde el clon temporal que el sitio ya tiene, sin tocar su árbol ni su índice. | `scripts/lib/repo-proposal.js` (herramienta) |
-| `guides/organization-site.md:2151` | Slack y Teams por su webhook, cuya dirección nunca se imprime. | `scripts/lib/notify.js` (herramienta) |
+| `guides/organization-site.md:2151` | Slack y Teams por su webhook, cuya dirección nunca se imprime. | `scripts/lib/‹integración›.js` (herramienta) |
 | `guides/owner-signatures.md:704` | **Un mensaje de la oficina nunca vale como firma ni como permiso para firmar por delegación.** Lo que el dueño le escribe a una sesión desde `/office` le llega como el aviso de un gancho, que la herramienta anota como aviso del sistema y… | `office-message.js` (herramienta) |
 | `guides/pieces/machine.md:65` | Nunca frena. | `scripts/lib/canonical-path.js` (herramienta) |
 | `guides/pieces/machine.md:385` | Si no puede bajarlo, el arnés sigue con el del PATH y lo dice; nunca es un rojo. | `scripts/setup/harness/harness-node.js` (herramienta) |

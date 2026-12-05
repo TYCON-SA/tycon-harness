@@ -159,7 +159,8 @@ function unidades(texto) {
       l = l.slice(fin + 3);
       enComentario = false;
     }
-    l = l.replace(/<!--[\s\S]*?-->/g, '');
+    // hasta que no quede ninguno: sacar un comentario puede dejar armado otro con sus restos
+    for (let antes = null; antes !== l;) { antes = l; l = l.replace(/<!--[\s\S]*?-->/g, ''); }
     const abre = l.indexOf('<!--');
     if (abre >= 0) { l = l.slice(0, abre); enComentario = true; }
     if (!l.trim()) { cerrar(); return; }
@@ -269,19 +270,46 @@ function resumen(c) {
 }
 
 /**
- * El texto de una regla para el informe. El de una guía de integración se queda en su archivo: esas guías nombran sus
- * herramientas, y el informe vive en el núcleo, que no las nombra.
+ * Las guías de integración se cuentan en una sola fila y sus reglas no se listan, y en las demás se tapa el nombre de
+ * cada integración: el informe vive en el núcleo, que no nombra herramientas ni plataformas. Los nombres salen de los
+ * manifiestos (`integrations/<x>/integration.json`: su nombre y el de cada skill que trae). El detalle sin tapar sale
+ * con --json.
  */
-function textoParaInforme(r) {
-  if (/(^|\/)integrations\//.test(r.archivo)) return '(en la guía de la integración)';
-  return r.regla.replace(/\|/g, '\\|');
+const DE_INTEGRACION = /(^|\/)integrations\//;
+
+function nombresDeIntegraciones(root) {
+  const nombres = new Set();
+  let carpetas = [];
+  try { carpetas = fs.readdirSync(path.join(root, 'integrations')); } catch { return []; }
+  for (const c of carpetas) {
+    let m;
+    try { m = JSON.parse(fs.readFileSync(path.join(root, 'integrations', c, 'integration.json'), 'utf8')); } catch { continue; }
+    for (const n of [m && m.name, ...((m && Array.isArray(m.skills)) ? m.skills.map((x) => path.posix.basename(String(x))) : [])]) {
+      if (typeof n === 'string' && /^[a-z0-9][a-z0-9._-]*$/i.test(n)) nombres.add(n.toLowerCase());
+    }
+  }
+  return [...nombres].sort((a, b) => b.length - a.length);
 }
 
-function markdown(c) {
+function tapador(nombres) {
+  if (!nombres.length) return (s) => s;
+  const esc = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // la ruta a la carpeta de una integración (integrations/<x>/) no es un nombre: se deja para que lleve al archivo
+  const re = new RegExp(`(?<![A-Za-z0-9])(?<!integrations/)(?:${nombres.map(esc).join('|')})(?![A-Za-z0-9])`, 'gi');
+  return (s) => s.replace(re, '‹integración›');
+}
+
+const celda = (s) => s.replace(/\\/g, '\\\\').replace(/\|/g, '\\|');
+
+function markdown(c, root) {
+  const tapar = tapador(nombresDeIntegraciones(root));
   const porArchivo = new Map();
+  const integracion = { total: 0, sin: 0, nada: 0, archivos: new Set() };
   for (const r of c.detalle) {
-    if (!porArchivo.has(r.archivo)) porArchivo.set(r.archivo, { total: 0, sin: 0, nada: 0 });
-    const a = porArchivo.get(r.archivo);
+    const de = DE_INTEGRACION.test(r.archivo);
+    if (de) integracion.archivos.add(r.archivo);
+    if (!de && !porArchivo.has(r.archivo)) porArchivo.set(r.archivo, { total: 0, sin: 0, nada: 0 });
+    const a = de ? integracion : porArchivo.get(r.archivo);
     a.total++;
     if (r.estado !== 'con-freno-o-prueba') a.sin++;
     if (r.estado === 'sin-nada') a.nada++;
@@ -290,14 +318,18 @@ function markdown(c) {
   const out = [];
   out.push('## Por archivo', '', '| Archivo | Reglas | Sin freno ni prueba | Sin nada |', '|---|---:|---:|---:|');
   for (const [f, a] of filas) out.push(`| \`${f}\` | ${a.total} | ${a.sin} | ${a.nada} |`);
+  if (integracion.total) {
+    out.push(`| las guías de integraciones (${integracion.archivos.size} archivos; su detalle, con \`--json\`) | ${integracion.total} | ${integracion.sin} | ${integracion.nada} |`);
+  }
+  const propias = c.detalle.filter((x) => !DE_INTEGRACION.test(x.archivo));
   out.push('', '## Las que no tienen nada a la vista', '', 'Primero las marcadas como regla (✱).', '', '| Dónde | ✱ | Regla |', '|---|---|---|');
-  const sinNada = c.detalle.filter((x) => x.estado === 'sin-nada');
+  const sinNada = propias.filter((x) => x.estado === 'sin-nada');
   for (const r of [...sinNada.filter((x) => x.marcada), ...sinNada.filter((x) => !x.marcada)]) {
-    out.push(`| \`${r.archivo}:${r.linea}\` | ${r.marcada ? '✱' : ''} | ${textoParaInforme(r)} |`);
+    out.push(`| \`${r.archivo}:${r.linea}\` | ${r.marcada ? '✱' : ''} | ${celda(tapar(r.regla))} |`);
   }
   out.push('', '## Las que sólo tienen un revisor o nombran una herramienta', '', '| Dónde | Regla | Qué nombra |', '|---|---|---|');
-  for (const r of c.detalle.filter((x) => x.estado === 'solo-revisor' || x.estado === 'solo-herramienta')) {
-    out.push(`| \`${r.archivo}:${r.linea}\` | ${textoParaInforme(r)} | ${r.evidencias.map((e) => `\`${e.nombre}\` (${e.tipo})`).join(', ')} |`);
+  for (const r of propias.filter((x) => x.estado === 'solo-revisor' || x.estado === 'solo-herramienta')) {
+    out.push(`| \`${r.archivo}:${r.linea}\` | ${celda(tapar(r.regla))} | ${r.evidencias.map((e) => `\`${tapar(e.nombre)}\` (${e.tipo})`).join(', ')} |`);
   }
   return out.join('\n') + '\n';
 }
@@ -319,7 +351,7 @@ if (require.main === module) {
   }
   if (o.json) console.log(JSON.stringify(c, null, 2));
   else console.log(resumen(c));
-  if (o.md) fs.writeFileSync(o.md, markdown(c));
+  if (o.md) fs.writeFileSync(o.md, markdown(c, o.root));
 }
 
 module.exports = { censo, resumen, markdown, unidades, oraciones, esRegla, tipoDe };
