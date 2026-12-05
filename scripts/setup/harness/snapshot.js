@@ -103,6 +103,8 @@ function files({ home = os.homedir(), env = process.env, tree } = {}) {
     envPath(env, 'TYCON_SETTINGS_PATH') || path.join(claude, 'settings.json'),
     envPath(env, 'CLAUDE_MD_PATH') || path.join(claude, 'CLAUDE.md'),
     path.join(claude, 'tycon.json'),
+    // la configuración en uso, si no es la de arriba (una máquina mudada): la vieja se retira y quedaría sin copia
+    ...(() => { try { const f = require('./tycon-home.js').configFile(home); return path.resolve(f) === path.resolve(path.join(claude, 'tycon.json')) ? [] : [f]; } catch (_) { return []; } })(),
     mirror,
     path.join(codex, 'AGENTS.md'),
     path.join(codex, 'hooks.json'),
