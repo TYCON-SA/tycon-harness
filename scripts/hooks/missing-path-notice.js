@@ -186,7 +186,8 @@ if (require.main === module) {
       process.stderr.write(
         `⚠️  Ese comando quiso LEER ${m.length === 1 ? 'una ruta que no existe' : 'rutas que no existen'}: ${m.join(', ')}\n` +
         '   Si te devolvió vacío, eso NO significa "no hay nada" — significa que miraste donde no\n' +
-        '   está. Verificá la ruta antes de sacar conclusiones.\n',
+        '   está. Verificá la ruta antes de sacar conclusiones.\n' +
+        '   Cómo seguir: buscá dónde está de verdad (ls de la carpeta de arriba) y volvé a mirar ahí.\n',
       );
       process.exit(2);
     }

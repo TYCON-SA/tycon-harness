@@ -1137,7 +1137,7 @@ function record(event) {
   const lineas = [];
   // un pedido con su número espera a entrar: su latido no se puede escribir todavía (la punta de la rama no está en main)
   for (const e of reclamadas.filter((x) => x.estado === 'esperando')) {
-    lineas.push(`retro-pending: pedido ${e.pr} a ${e.branch} anotado (${fmt(e)}): queda esperando que entre. Cuando entre, se pide el latido del commit que deje en ${e.branch}; NO lances el latido ahora.`);
+    lineas.push(`retro-pending: pedido ${e.pr} a ${e.branch} anotado (${fmt(e)}): queda esperando que entre. Cuando entre, se pide el latido del commit que deje en ${e.branch}; NO lances el latido ahora.\nCómo seguir: seguí con lo tuyo; cuando el pedido entre, corré el latido que se pida.`);
   }
   // un pedido sin número queda por la punta de su rama, que no está en main: su latido no se puede escribir (sale 2), y la
   // entrada no frena el cierre y sale en el aviso de arranque con su `--correct`. No se pide el latido.
@@ -1830,7 +1830,7 @@ function cortar(mine, foreign, avisos, { sid, safe, stateFile, stopHookActive = 
   }
   process.stdout.write(JSON.stringify({
     decision: 'block',
-    reason: `⛔ retro-pending: hay ${mine.length + foreign.length} merge(s) a main sin su archivo de retrospectiva. Corré el latido (un segundo, sin modelo) por cada uno antes de cerrar el turno y commiteá su salida con \`chore(retro …)\` — paso 10b de /tycon-merge-to-main:\n${lines.join('\n')}\n  Lo que salda cada pendiente es el archivo que escribe el latido; el tycon-retrospective-capturer se usa sólo si el dev pide «retro con modelo» (y en ese caso escribe él el archivo: no hace falta además el latido).\nBloqueo ${blocks + 1}/${MAX_BLOCKS}.`,
+    reason: `⛔ retro-pending: hay ${mine.length + foreign.length} merge(s) a main sin su archivo de retrospectiva. Corré el latido (un segundo, sin modelo) por cada uno antes de cerrar el turno y commiteá su salida con \`chore(retro …)\` — paso 10b de /tycon-merge-to-main:\n${lines.join('\n')}\n  Lo que salda cada pendiente es el archivo que escribe el latido; el tycon-retrospective-capturer se usa sólo si el dev pide «retro con modelo» (y en ese caso escribe él el archivo: no hace falta además el latido).\nCómo seguir: corré el latido de cada merge de arriba y commiteá su archivo.\nBloqueo ${blocks + 1}/${MAX_BLOCKS}.`,
   }) + '\n');
 }
 

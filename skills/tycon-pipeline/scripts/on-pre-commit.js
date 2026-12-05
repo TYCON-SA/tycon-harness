@@ -1157,6 +1157,7 @@ function frenoSecretosEnEvidencia(event) {
     '',
     '   Reemplazá cada valor por *** (o por la variable que lo trae, como "$DB_PASS") y volvé a stagear.',
     '   Las próximas corridas de smoke-run.sh lo tapan solas (lib/smoke-secrets.js).',
+    '   Cómo seguir: tapá cada valor, volvé a stagear y commiteá de nuevo.',
     '',
   ];
   process.stderr.write(lineas.join('\n') + '\n');
