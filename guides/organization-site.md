@@ -1029,6 +1029,11 @@ lo declarado y el archivo como quedaría, para copiarlo y abrir el pedido a mano
   que ya no vive (de 1 a 365; sin valor, 2). Con cuánto disco libre, en porcentaje, avisa el arranque (de 1 a 99; sin
   valor, 15). Nunca se borra algo con trabajo sin guardar, y el aviso de disco sólo muestra los comandos de limpieza.
   Una máquina puede pisar los tres en su configuración. Queda en `team-profile.json` → `maintenance`.
+- **El pipeline**: si una ejecución ofrece cortar la sesión en «Aprobar el plan» y en «Hallazgos», los dos pasos que
+  esperan a una persona. Con el corte, la espera no arrastra la conversación a cada turno: la sesión nueva arranca con
+  un aviso que dice qué ejecución retomar. Nunca se ofrece con un revisor, el pase adversarial o la revisión del plan en
+  vuelo. Sin valor, `off`: la ejecución sigue en la misma sesión. Una máquina lo pisa con `TYCON_PIPELINE_CUT`. Queda en
+  `team-profile.json` → `pipeline.cut_session`.
 - **Integraciones**: qué servicios usa cada máquina (el reloj de horas, la memoria, el buzón, la noche, el índice de
   código de CodeGraph); una máquina puede apagar una para ella sola. Con CodeGraph prendido, el instalador se lo instala
   a cada dev y el arnés avisa si una máquina no lo tiene. Queda en `team-profile.json`, en el repo del perfil. Lo

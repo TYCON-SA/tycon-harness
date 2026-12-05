@@ -534,6 +534,13 @@
       "scripts": [
         "provider-retry.js"
       ]
+    },
+    {
+      "log": "SessionStart · startup|resume|clear — SOLO Claude Code (el aviso a la sesión nueva después de un corte de sesión del pipeline)",
+      "verdict": "ASIMETRÍA A PROPÓSITO (2026-12-04, story 7.57): pipeline-cut-notice.js le dice a la sesión nueva que arranca tras /clear qué ejecución cortada adoptar y qué releer. El corte (marker.js cut, pipeline.cut_session) se pensó sobre el /clear de Claude Code, que da una sesión nueva en la misma carpeta; Codex no tiene ese comando ni distingue el origen del arranque en su evento, así que de su lado el aviso no se registra. Una ejecución cortada se retoma igual desde Codex a mano: marker.js list-all y marker.js adopt-session <sesión>. Se mide en el piloto de la historia (tanda B) antes de sumarlo.",
+      "scripts": [
+        "pipeline-cut-notice.js"
+      ]
     }
   ]
 }

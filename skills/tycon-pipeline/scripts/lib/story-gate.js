@@ -799,6 +799,8 @@ function blockMessage(r, { filePath, repoRoot, marker, otherMarkers = [], via, h
       `  ${f}`,
       '  La anota sólo `marker.js runtime-waiver`, con la firma de la persona, y el cierre la acepta en lugar de la',
       '  evidencia: escribirla es eximirse solo. Si un criterio no se puede probar en vivo, pedile la firma a la persona.',
+      // con un merge en curso, por qué la escritura no es la unión de las dos puntas (lib/waiver-merge-union.js)
+      r.union ? `  Con un merge en curso pasa sólo la unión de los renglones firmados de las dos puntas, y ésta ${r.union}.` : '',
     ].filter((l) => l !== '').join('\n');
   }
   if (r.kind === 'run-approvals') {

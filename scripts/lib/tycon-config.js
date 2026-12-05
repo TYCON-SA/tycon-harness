@@ -303,6 +303,10 @@ const VOCABULARIO = Object.freeze({
   // La oficina de /office. `quiet_minutes`: cuántos minutos sin novedades tiene que pasar una sesión que trabaja para que
   // la página diga «sin novedades desde las HH:MM». Sin valor, 15.
   office: Object.freeze({ quiet_minutes: 'entero:1-1440' }),
+  // El pipeline. `cut_session`: si una ejecución ofrece cortar la sesión en sus dos puntos de control («Aprobar el plan»
+  // y «Hallazgos»), para retomarla en una sesión nueva sin arrastrar la conversación (marker.js cut). Sin valor, `off`:
+  // la ejecución sigue en la misma sesión, como siempre. Con el orden de siempre.
+  pipeline: Object.freeze({ cut_session: 'opcion:off|on' }),
   // Lo que la máquina limpia sola. `worktree_idle_hours`: cuántas horas sin uso tiene que pasar una carpeta de trabajo
   // para que el barrido de cada arranque la borre (scripts/hooks/worktree-sweep.js); sin valor, 4. `temp_days`: cuántos
   // días sin uso tiene que pasar una carpeta temporal para barrerla; sin valor, 2. `disk_warn_percent`: con cuánto disco
@@ -589,6 +593,7 @@ const VARIABLES = Object.freeze({
   'rutas.arnes': ['TYCON_GUIDES_DIR'],
   'rutas.repos': ['TYCON_REPOS_ROOT'],
   'rutas.tree': ['TYCON_TREE'],
+  'pipeline.cut_session': ['TYCON_PIPELINE_CUT'],
   'ado.org': ['TYCON_ADO_ORG', 'ADO_ORG'],
   'telegram.chat_id': ['TYCON_TELEGRAM_CHAT_ID'],
   'integraciones.clockify': ['TYCON_CLOCKIFY'],
@@ -1580,6 +1585,18 @@ function coordinacion(config) {
     max_awaiting_review: con('max_awaiting_review', 8), light_list: con('light_list', null), away_notify: con('away_notify', 'signatures') };
 }
 /**
+ * El pipeline, según una configuración YA cargada: `{ cut_session: { value, origin } }`. Sin valor (o con uno que el
+ * lector rechazó), `off` con origen `sin-valor`.
+ */
+function pipelineDe(config) {
+  const v = (config && config.valores && config.valores.pipeline) || {};
+  const o = (config && config.origenes) || {};
+  const con = (clave, defecto) => (v[clave] === null || v[clave] === undefined
+    ? { value: defecto, origin: 'sin-valor' }
+    : { value: v[clave], origin: o[`pipeline.${clave}`] });
+  return { cut_session: con('cut_session', 'off') };
+}
+/**
  * Lo que la máquina limpia sola, según una configuración YA cargada: `{ worktree_idle_hours, temp_days,
  * disk_warn_percent }`, cada uno `{ value, origin }`. Sin valor, 4, 2 y 15 con origen `sin-valor`.
  */
@@ -2048,7 +2065,7 @@ const KEYS = Object.freeze(Object.keys(VOCABULARIO).map((s) => enArchivo(s)));
 
 module.exports = {
   parse, KEYS, motivoPaquetes, paquetesDeTexto, CANALES_DE_AVISO,
-  VOCABULARIO, DEFAULTS, PROFILE_WINS, PROFILE_ONLY, SHORT_PATH_MAX, SHORT_PATH_FACTORY, caminoCorto, mantenimiento, INTEGRACIONES, LAS_OCHO, TOOLS, toolKeys, coordinacion, temasDeSesion, sessionNames, COMO_SE_PRENDE, VARIABLES, INTERRUPTORES_POR_HOOK, RAIZ_ARNES, NOMBRE_PERFIL, NOMBRE_PERFIL_VIEJO, perfilDelArbol, avisoNombrePerfil, NOMBRE_ENLACE, PLACE_NAME, LEGACY_PLACE_NAME, DONDE_CLAVES, ConfigError,
+  VOCABULARIO, DEFAULTS, PROFILE_WINS, PROFILE_ONLY, SHORT_PATH_MAX, SHORT_PATH_FACTORY, caminoCorto, mantenimiento, pipelineDe, INTEGRACIONES, LAS_OCHO, TOOLS, toolKeys, coordinacion, temasDeSesion, sessionNames, COMO_SE_PRENDE, VARIABLES, INTERRUPTORES_POR_HOOK, RAIZ_ARNES, NOMBRE_PERFIL, NOMBRE_PERFIL_VIEJO, perfilDelArbol, avisoNombrePerfil, NOMBRE_ENLACE, PLACE_NAME, LEGACY_PLACE_NAME, DONDE_CLAVES, ConfigError,
   rutaMaquina, nombreArchivoMaquina, comoSePrende, rutaPerfil, leerPerfil, rutaLlaveBuzon, cargar, leer, leerParaHook, avisoParaHook, valor, explicar, estadoEnlace, formaPersonal,
   normalizarOrg, nombreDeOrganizacion, resolverRutaDeArchivo, personalEnComentario,
   esIntegracion, estadoIntegracion, integraciones, timeTracking, plataforma, validarTipo, delegaFirma, AREAS_PLATAFORMA, respuesta, modelProvider, TOPE_POR_ESTILO, integracionParaComando, integracionParaHook, sinAnotar, setKey, guardKnows, guardAccepts, cli,

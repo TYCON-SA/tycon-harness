@@ -32,13 +32,17 @@ function anotar(stateDir, texto) {
   } catch { /* sin dónde anotarlo, pasa igual */ }
 }
 
-/** ¿El renglón 1 del archivo trae la marca? Un archivo que no existe no está congelado; otra falla al leer, tira. */
+/**
+ * ¿El renglón 1 del archivo trae la marca? Un archivo que no existe no está congelado, y una carpeta tampoco (un comando
+ * nombra carpetas todo el tiempo: no son una lista ni una falla para el registro); otra falla al leer, tira.
+ */
 function isFrozen(file) {
   let fd;
-  try { fd = fs.openSync(file, 'r'); } catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return false; throw e; }
+  try { fd = fs.openSync(file, 'r'); } catch (e) { if (e.code === 'ENOENT' || e.code === 'ENOTDIR' || e.code === 'EISDIR') return false; throw e; }
   try {
     const buf = Buffer.alloc(HEAD_BYTES);
-    const n = fs.readSync(fd, buf, 0, HEAD_BYTES, 0);
+    let n;
+    try { n = fs.readSync(fd, buf, 0, HEAD_BYTES, 0); } catch (e) { if (e.code === 'EISDIR') return false; throw e; }
     return buf.subarray(0, n).toString('utf8').split('\n')[0].includes(MARK);
   } finally { fs.closeSync(fd); }
 }

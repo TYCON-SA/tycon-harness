@@ -59,7 +59,7 @@ uno de los tres motivos de `guides/workflow-orchestration.md` §2.2, tal cual: `
 `Motivo: escritores` o `Motivo: verificación`; sin motivo, va en el hilo (cada spawn: ~60-100K tokens).
 1. **Índice primero**: con `.codegraph/`, se pregunta a `codegraph_*`.
 2. **Nunca en cero**: recibe el digest de la story, los archivos y las convenciones.
-3. **Modelo**: buscar → `models.helpers` de `start` (o `haiku`); juzgar → el de la sesión.
+3. **Modelo**: buscar → `models.helpers` de `start` (o económico); juzgar → el de la sesión.
 4. **Tope**: >5 en una fase → parar y justificar (`on-advisor-run.js`, `TYCON_ADHOC_SPAWN_WARN`; `TYCON_SPAWN_GOVERNANCE=0`).
 
 ## Reglas de diseño
@@ -80,7 +80,7 @@ uno de los tres motivos de `guides/workflow-orchestration.md` §2.2, tal cual: `
 - **H.ii — pase adversarial** (`steps/step-08-adversarial-pass.md`): reproduce-or-refute que
   EJECUTA el código. Gate `pipeline.js deep-review-gate`: NORMAL → corre (de fondo, sin preguntar); LOW o
   liviana → skip. El portón usa el riesgo de la historia entera, no el que `risk-class` da para la parte. Apagarlo lo firma el dueño (`marker.js sign-adversarial-skip`). Overrides: `deep_review: always|auto`,
-  `--deep-review`/`--ultracode`. Modelo `sonnet`; story pesada → `opus` (anunciado); **`fable`** sólo con
+  `--deep-review`/`--ultracode`. Equilibrado; pesada → potente (anunciado); **máximo** sólo con
   `--deep-review-fable`. UNA vez por corrida. Se lanza al cerrar lo implementado (`TYCON_5B_EARLY=0` lo apaga);
   su paso es el JOIN; los CONFIRMED van a «Hallazgos». La prueba que confirmó cada hallazgo
   se promueve a la suite: `marker.js promote-probe`; `mark-adversarial-result` exige `--tests k`
@@ -141,12 +141,13 @@ uno de los tres motivos de `guides/workflow-orchestration.md` §2.2, tal cual: `
 - **G.ii**: con `visual_plan: true` (o `--visual-plan`) y risk NORMAL, plan visual offline con
   `scripts/visual-plan.js render`. Default OFF.
 - **H.i — sesión fresca**: el pipeline corre en sesión nueva o tras `/clear`; si la conversación ya lleva
-  trabajo sustancial ajeno, recomendarlo ANTES del «Arranque» (el user decide; el estado vive en el marker).
+  trabajo ajeno, recomendarlo ANTES del «Arranque» (decide el user; estado en el marker). Orden del dueño:
+  `marker.js order`, mismo turno.
 - **TOOL.i**: tooling esperado y ausente se AVISA en 1 línea: binario presente → su CLI vía Bash para este
   run + cómo levantar el MCP; sin binario → acción de instalación y recién ahí degradar. Sin la tool
   `Workflow` → la salida aprobada. Lista: `pipeline.js tooling-expected`.
 - **H.iii — model/effort hint**: `pipeline.js start --session-model <el de la sesión>` trae `model_hint`
-  (LOW → sonnet · si no, opus; fable sólo si la organización lo pide) y el effort (tabla en PIPE-C8;
+  (LOW → equilibrado · si no, potente; máximo sólo si la organización lo pide) y el effort (tabla en PIPE-C8;
   `max` nunca automático). Si no matchea, sugerir `/model` en 1 línea;
   `session_check` avisa del techo. Advisory; nunca bloquea.
 - **I.i — ATDD con gate mecánico**: los tests se escriben ANTES del código. `on-atdd-preedit.js` deniega

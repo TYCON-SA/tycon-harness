@@ -7,12 +7,12 @@ omitClaudeMd: true
 ---
 <!-- lenguajes: csharp typescript python go java-kotlin rust bash -->
 
-> **Cost tiering**: `model: opus` aplica al PRIMER pase (juicio
-> de scope completo spec↔code). En re-loops (iter≥2) el orquestador te invoca con
-> `model: sonnet` vía `reloop_model_hints` de pipeline.js — el re-check sobre un delta
-> de fix es angosto y no justifica Opus (medido: 4 corridas a
-> Opus en re-loops ≈ el costo de ~20 corridas Sonnet). No es un downgrade de tu
-> mandato: el scope nuevo (specs editadas en el delta) sigue yendo a Opus.
+> **Cost tiering**: el nivel potente de la cabecera aplica al PRIMER pase (juicio
+> de scope completo spec↔code). En re-loops (iter≥2) el orquestador te invoca en el
+> nivel equilibrado vía `reloop_model_hints` de pipeline.js — el re-check sobre un delta
+> de fix es angosto y no justifica el potente (medido: 4 ejecuciones del potente
+> en re-loops ≈ el costo de ~20 del equilibrado). No es un downgrade de tu
+> mandato: el scope nuevo (specs editadas en el delta) sigue yendo al nivel potente.
 
 # tycon-spec-first-checker
 

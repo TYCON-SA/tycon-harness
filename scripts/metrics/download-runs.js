@@ -18,6 +18,10 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *    baja, no crea la carpeta, sale 0 y lo anota UNA vez por día. `az` corre sin entrada (stdin cerrado) y
  *    con tope de tiempo: no puede abrir un login ni esperar una respuesta.
  *
+ * LAS CORRIDAS EN CURSO Y CÓMO LE FUE (T-501): baja también `<maquina>/en-curso/<archivo>.json` (la versión más nueva),
+ * al espejo en la misma ruta, y cada pasada deja `.ultima-bajada.json` en el espejo: la hora, el código, el estado y si
+ * leyó entero. Lo lee el aviso de «hay lugar» de la coordinadora (office/project-stories.js → runsOfTheMailbox).
+ *
  * Qué se baja: sólo nombres con forma `<maquina>/<volcado, hilo o cambio>`, `<maquina>/registros/<registro>` o
  * `<maquina>/office-keys/<huella>.json`, todas las huellas, sin contarlas como corridas (lo que la subida escribe), y sus
  * versiones: `<maquina>/v<versión>/<archivo>` y
@@ -117,6 +121,8 @@ const { leerConfig, integracionBuzon, proveedorDeLaLlave, almacenDeBajadaDeLaLla
 
 // el nombre del archivo de métricas de un merge, el que escribe retro-heartbeat.js
 const FORMA_MERGE = /^metrics-[A-Za-z0-9._-]+\.json$/;
+// una corrida en curso de una máquina (upload-runs.js → prepararEnCurso): `<historia>-<arranque>.json`
+const FORMA_EN_CURSO = /^[A-Za-z0-9][A-Za-z0-9._-]*\.json$/;
 // la huella de la oficina de una máquina: el sha256 de su clave pública, en hexadecimal
 const FORMA_HUELLA = /^[0-9a-f]{64}\.json$/;
 
@@ -205,6 +211,13 @@ function formaDelNombre(nombre) {
   }
   if (partes.length === 3 && partes[1] === 'merges' && FORMA_MAQUINA.test(partes[0]) && FORMA_MERGE.test(partes[2])) {
     return { maquina: partes[0], archivo: `merges/${partes[2]}`, version: null };
+  }
+  // una corrida en curso (T-501): `<maquina>/en-curso/<archivo>` y, re-subida, `<maquina>/en-curso/v<versión>/<archivo>`
+  if (partes.length === 4 && partes[1] === 'en-curso' && FORMA_MAQUINA.test(partes[0]) && FORMA_VERSION.test(partes[2]) && FORMA_EN_CURSO.test(partes[3])) {
+    return { maquina: partes[0], archivo: `en-curso/${partes[3]}`, version: partes[2] };
+  }
+  if (partes.length === 3 && partes[1] === 'en-curso' && FORMA_MAQUINA.test(partes[0]) && FORMA_EN_CURSO.test(partes[2])) {
+    return { maquina: partes[0], archivo: `en-curso/${partes[2]}`, version: null };
   }
   // la huella de la oficina de la máquina: un archivo por huella, sin versiones. No es una corrida
   if (partes.length === 3 && partes[1] === 'office-keys' && FORMA_MAQUINA.test(partes[0]) && FORMA_HUELLA.test(partes[2])) {
@@ -328,6 +341,7 @@ function tipoDelBlob(forma) {
   if (forma.archivo.startsWith('instincts/')) return 'instintos';
   if (forma.archivo.startsWith('jornadas/')) return 'jornadas';
   if (forma.archivo.startsWith('office-keys/')) return 'huella';
+  if (forma.archivo.startsWith('en-curso/')) return 'en-curso';
   if (forma.archivo.endsWith('.hilo.jsonl.gz')) return 'hilo';
   if (forma.archivo.endsWith('.cambio.json.gz')) return 'cambio';
   return 'volcado';
@@ -865,8 +879,19 @@ async function bajar(opts = {}) {
     // El único criterio de «leído entero» (ver la cabecera).
     res.codigo = codigo;
     res.completo = codigo === 0 && (estado === 'bajado' || estado === 'al_dia') && res.sin_tiempo === 0;
+    // cómo le fue a esta pasada, en el espejo: el aviso de «hay lugar» lo lee para saber si las corridas de las otras
+    // máquinas están al día (T-501). Sólo en un espejo que ya existe: en la máquina de otro, o sin permiso, la bajada no
+    // crea la carpeta (y el aviso dice que el buzón nunca se bajó). Una que no se puede escribir se dice y no cambia el
+    // resultado
+    if (marcaEn && fs.existsSync(marcaEn)) {
+      try {
+        escribirAtomico(path.join(marcaEn, '.ultima-bajada.json'), `${JSON.stringify({ at: new Date().toISOString(), codigo, estado, completo: res.completo })}\n`);
+      } catch (e) { log(`no pude dejar cómo terminó la bajada (${e.code || e.message})`); }
+    }
     return { codigo, res };
   };
+  // la carpeta del espejo, cuando ya se sabe: las salidas de antes (opciones mal escritas) no dejan marca
+  let marcaEn = null;
   const sinHilos = opts.sinHilos === true;
   // la revisión nocturna de las ejecuciones (`--threads-since`): la conversación y el cambio sólo de las ejecuciones
   // que arrancaron desde esa fecha —la del nombre—; bajar todas cada noche serían gigas
@@ -896,6 +921,8 @@ async function bajar(opts = {}) {
   const dirBuzon = path.resolve(delSitio ? opts.dir : (opts.dirBuzon || readEnv('TYCON_MAILBOX_DIR', { where }) || path.join(CASA_PIPELINE, 'corridas-buzon')));
   const casa = path.dirname(dirBuzon);
   const rutaIndice = path.resolve(delSitio ? path.join(casa, 'mailbox-downloads.json') : (readEnv('TYCON_DOWNLOADS_LOG', { where }) || path.join(casa, 'mailbox-downloads.json')));
+  // la bajada del sitio no deja marca: su espejo no lo lee el aviso de la coordinadora (`dejarMarca` lo cambia)
+  if (opts.dejarMarca === undefined ? !delSitio : opts.dejarMarca === true) marcaEn = dirBuzon;
 
   let cfg;
   let tkDelSitio = null;

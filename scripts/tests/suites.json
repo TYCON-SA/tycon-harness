@@ -526,6 +526,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-508: el freno de edición deja cerrar el choque de un merge en `.tycon/runtime-waivers.jsonl` con la unión de los renglones firmados de las dos puntas, y sigue frenando un renglón nuevo, cambiado, sacado, repetido o reordenado, y la unión sin merge en curso. Repos de git temporales, HOME temporal.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/waiver-merge-union.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.48: la clave `stack` de team-repos.json, leída desde el árbol del arnés.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/stack-config.test.js",
@@ -710,6 +716,12 @@
       "__nota": "lo barato del costo del pipeline: antes de «Aprobar el plan» y de «Hallazgos», next dice qué falta en disco (las condiciones del pedido, el informe de cada revisor); el cierre de la historia pide cerrar la sesión.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/resume-state.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 7.57: cortar la sesión en «Aprobar el plan» y en «Hallazgos» — next lo ofrece, marker.js cut lo anota, adopt-session lo retoma, lo que no deja cortar (revisores, pase o revisión del plan en vuelo, turno pesado), las órdenes del dueño y la clave pipeline.cut_session.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/session-cut.test.js",
       "requiere": []
     },
     {
@@ -1921,6 +1933,18 @@
       "requiere": []
     },
     {
+      "__nota": "story 7.57: el consumo de una ejecución cortada suma las conversaciones de marker.sesiones; si falta una, parcial.",
+      "raiz": "arnes",
+      "ruta": "tests/tokens-digest-sessions.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 7.57: el aviso de arranque a la sesión nueva después de un corte de sesión del pipeline.",
+      "raiz": "arnes",
+      "ruta": "tests/pipeline-cut-notice.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/suggestion-choices.test.js",
       "requiere": []
@@ -1948,6 +1972,11 @@
     {
       "raiz": "arnes",
       "ruta": "tests/upload-runs.test.sh",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/upload-runs-open.test.js",
       "requiere": []
     },
     {
@@ -2019,6 +2048,11 @@
         "integrations/gcs/**",
         "scripts/nightly/dashboard/**"
       ]
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/download-runs-open.test.js",
+      "requiere": []
     },
     {
       "raiz": "arnes",
@@ -6265,7 +6299,7 @@
       "requiere": []
     },
     {
-      "__nota": "el aviso de arranque y el cierre del turno del reclamo de la retrospectiva (scripts/hooks/retro-pending.js) no juzgan el registro entero: el arranque no le pregunta a la plataforma y corta en su tope (TYCON_RETRO_NOTICE_MS), el cierre mira sólo los merges de su sesión y los de cerca, y más de tres entradas que ningún latido paga van en una línea con la ruta de su lista. Repos de juguete con git de verdad, y az, gh y git envueltos para anotar cada llamada. Sin red.",
+      "__nota": "el aviso de arranque y el cierre del turno del reclamo de la retrospectiva (scripts/hooks/retro-pending.js) no juzgan el registro entero: el arranque no le pregunta a la plataforma y corta en su tope (TYCON_RETRO_NOTICE_MS), el cierre mira sólo los merges de su sesión y los de cerca, y más de tres entradas que ningún latido paga van en una línea con la ruta de su lista. La sesión nueva dice la foto de la mirada anterior en su carpeta, con su edad y sin git, y la vuelta de fondo la renueva (F19); al reanudar, con la foto vencida o con TYCON_RETRO_NOTICE_BACKGROUND=0 mira en línea. Repos de juguete con git de verdad, y az, gh y git envueltos para anotar cada llamada. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/retro-pending-budget.test.js",
       "requiere": []

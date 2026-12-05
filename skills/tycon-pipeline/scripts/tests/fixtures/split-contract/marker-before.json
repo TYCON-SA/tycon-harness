@@ -724,6 +724,20 @@
       "stdout": "no pasaría — la firma de <RAIZ>/repo/specs/story-9.1-juguete.md saldría rechazada así:\n🚫 marker.js runtime-waiver RECHAZADO — hay criterios SIN CORRER que no se pueden eximir: AC #1. Los corre el agente.\n   O, si de verdad no se pueden probar en vivo, se declaran en el frontmatter `runtime_not_verifiable:` (reason + covered_by).\n",
       "stderr": "",
       "archivos": {}
+    },
+    "order-sin-texto": {
+      "status": 2,
+      "signal": null,
+      "stdout": "",
+      "stderr": "order: falta el texto — marker.js order \"<la orden de la persona>\"\n",
+      "archivos": {}
+    },
+    "cut-apagado": {
+      "status": 1,
+      "signal": null,
+      "stdout": "",
+      "stderr": "cut: no se corta — la clave pipeline.cut_session está apagada: la ejecución sigue en esta sesión\n",
+      "archivos": {}
     }
   },
   "requires": [

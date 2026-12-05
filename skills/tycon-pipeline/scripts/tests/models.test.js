@@ -520,8 +520,9 @@ test('Guides_HeavySessionIsOpus @story-7.35 @ac-14 — las guías dicen opus par
   const guias = ['skills/tycon-pipeline/SKILL.md', 'skills/tycon-pipeline/steps/step-01-start.md', 'guides/harness-cost-tiering.md', 'guides/advisor-rules-catalog.md'];
   for (const rel of guias) {
     const txt = leer(rel);
-    assert.doesNotMatch(txt, /pesada\s*(?:→|->)\s*`?fable|heavy\s*(?:→|->)\s*`?fable|NORMAL \+ heavy \| `fable`|\/ `fable` \| `session\.low`/i, `${rel}: todavía sugiere fable de fábrica`);
-    assert.match(txt, /fable[^\n]{0,160}(?:organizaci[oó]n|organization)|(?:organizaci[oó]n|organization)[^\n]{0,160}fable/i, `${rel}: dice que fable es sólo si la organización lo declara`);
+    assert.doesNotMatch(txt, /pesada\s*(?:→|->)\s*(?:`?fable|el m[aá]ximo|m[aá]ximo\b)|heavy\s*(?:→|->)\s*`?fable|NORMAL \+ heavy \| `fable`|\/ `fable` \| `session\.low`/i, `${rel}: todavía sugiere fable de fábrica`);
+    // el nivel se nombra por su apodo de Claude Code (fable) o por su nombre neutro (el máximo)
+    assert.match(txt, /(?:fable|m[aá]ximo|\bmax\b)[^\n]{0,160}(?:organizaci[oó]n|organization)|(?:organizaci[oó]n|organization)[^\n]{0,160}(?:fable|m[aá]ximo|\bmax\b)/i, `${rel}: dice que el nivel máximo es sólo si la organización lo declara`);
   }
 });
 

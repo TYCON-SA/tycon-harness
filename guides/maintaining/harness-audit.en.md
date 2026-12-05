@@ -35,7 +35,7 @@ Do you have the expected advisors? Score by:
 ### 2. Context Efficiency
 
 How much of the context window does the harness consume in each new session?
-- **Total overhead < 25%** of the context budget the harness sets itself (200K tokens: Haiku 4.5's window; Sonnet 5, Opus 5 and Fable 5.1 bring 1M).
+- **Total overhead < 25%** of the context budget the harness sets itself (200K tokens: the smallest window among the levels in Claude Code, the economy one; the others bring 1M).
 - **MCP overhead < 35,000 tokens** (the MCPs are the biggest lever).
 - **Skills count < 100** (skill bloat — many off-stack ones indicate the catalog is not being maintained).
 

@@ -154,7 +154,7 @@ Las fichas de este grupo de [las piezas del arnés](../harness-pieces.md). Cada 
 
 **Qué es:** La guía para bajar el costo del pipeline: ejecutor barato para lo mecánico, modelo caro sólo para el juicio.
 
-**Por qué existe:** Reparte el modelo por trabajo: baja un revisor de nivel, `pipeline.js advisors --cost-tier lean` pide Haiku como opción y el orquestador sugiere un esfuerzo de sesión según la complejidad de la story. Cada movimiento se revierte por separado.
+**Por qué existe:** Reparte el modelo por trabajo: baja un revisor de nivel, `pipeline.js advisors --cost-tier lean` pide el nivel económico como opción y el orquestador sugiere un esfuerzo de sesión según la complejidad de la story. Cada movimiento se revierte por separado.
 
 **Quién la usa:** El orquestador del pipeline y quien elige el modelo de la sesión.
 
