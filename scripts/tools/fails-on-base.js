@@ -37,7 +37,7 @@ const DEFAULT_TIMEOUT_MS = 300000;
 class CouldNot extends Error {}
 
 function git(cwd, args) {
-  const r = spawnSync('git', ['-c', 'maintenance.auto=false', ...args], { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  const r = spawnSync('git', ['-c', 'maintenance.auto=false', ...args], { cwd, encoding: 'utf8', windowsHide: true, maxBuffer: 64 * 1024 * 1024 });
   if (r.error || r.status !== 0) throw new CouldNot(`git ${args[0]}: ${String((r.error && r.error.message) || r.stderr || '').trim().split('\n')[0] || `salió con código ${r.status}`}`);
   return r.stdout.trim();
 }
@@ -78,8 +78,8 @@ function runFile(dir, file, timeoutMs) {
   const sh = file.endsWith('.sh');
   const env = childEnv();
   const r = sh
-    ? spawnSync('bash', [file], { cwd: dir, env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 })
-    : spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-concurrency=1', file], { cwd: dir, env, encoding: 'utf8', timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 });
+    ? spawnSync('bash', [file], { cwd: dir, env, encoding: 'utf8', windowsHide: true, timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 })
+    : spawnSync(process.execPath, ['--test', '--test-reporter=tap', '--test-concurrency=1', file], { cwd: dir, env, encoding: 'utf8', windowsHide: true, timeout: timeoutMs, maxBuffer: 64 * 1024 * 1024 });
   if (r.error) return { ran: false, why: r.error.code === 'ETIMEDOUT' ? `pasó los ${Math.round(timeoutMs / 1000)} s` : r.error.message };
   return { ran: true, ok: r.status === 0, cases: sh ? null : casesOf(r.stdout) };
 }
