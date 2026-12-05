@@ -76,7 +76,7 @@ function repoDePrueba(t) {
  * ses-b trabajando otra en `otro`. La lista de firmas encendida. `coord`: 'viva' | 'ocupada' | 'muerta' | null.
  * `designada: false` deja la máquina sin designación.
  */
-function laboratorio(t, { confirmada = true, coord = 'viva', designada = true, lista = 'on' } = {}) {
+function laboratorio(t, { confirmada = true, coord = 'viva', designada = true, lista = 'on', historias = true } = {}) {
   const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'desvio-casa-'));
   t.after(() => fs.rmSync(casa, { recursive: true, force: true }));
   const estado = path.join(casa, '.claude', '.tycon-pipeline');
@@ -92,6 +92,13 @@ function laboratorio(t, { confirmada = true, coord = 'viva', designada = true, l
   const otro = repoDePrueba(t);
   fs.writeFileSync(path.join(estado, 'active', 'ses-a.json'), JSON.stringify({ sessionId: 'ses-a', storyId: '9.99', storyPath: `${ajeno}/specs/story-9.99.md`, repoPath: ajeno }));
   fs.writeFileSync(path.join(estado, 'active', 'ses-b.json'), JSON.stringify({ sessionId: 'ses-b', storyId: '9.98', storyPath: `${otro}/specs/story-9.98.md`, repoPath: otro }));
+  // las historias de los marcadores, de rutina: eximir de la comparación con main por delegación las lee (T-542)
+  if (historias) {
+    for (const [dir, id] of [[ajeno, '9.99'], [otro, '9.98']]) {
+      fs.mkdirSync(path.join(dir, 'specs'), { recursive: true });
+      fs.writeFileSync(path.join(dir, 'specs', `story-${id}.md`), `---\nstory: ${id}\nfiles_to_modify:\n  - docs/notas.md\n---\n# Historia ${id}\n`);
+    }
+  }
   const sesion = (sid, cwd, { pid = process.pid, status = 'idle' } = {}) => fs.writeFileSync(path.join(casa, '.claude', 'sessions', `${sid}.json`), JSON.stringify({ pid, sessionId: sid, name: sid, status, cwd }));
   sesion('ses-a', ajeno);
   sesion('ses-b', otro);
@@ -764,7 +771,7 @@ test('PlanDeRutina_SigueDelegable — fila 127 (b)', (t) => {
 
 // 🔴 Falla con: sin poder saber si la historia es delicada (no está, sin marcador, marcador roto), el plan se desvía igual.
 test('PlanSinSaber_NoDelega — fila 127 (c)', (t) => {
-  const L = laboratorio(t);
+  const L = laboratorio(t, { historias: false });
   // la historia del marcador no está en disco
   let d = delegableDelPlan(L);
   assert.strictEqual(d.ok, false, JSON.stringify(d));
@@ -813,4 +820,25 @@ test('OwnerNext_PlanDelicado_NoEsPorDelegacion — fila 127 (d)', (t) => {
   assert.ok(n.pregunta, 'el cuadro de la persona');
   assert.match(n.nota, /No se la di a la coordinadora para firmar por delegación: el plan de una historia delicada lo aprueba una persona/);
   assert.doesNotMatch(C.ownerNextText(n, 'ses-coord'), NO_DELEGADA);
+});
+
+// 🔴 Falla con: el perfil le delega compare-waiver a la coordinadora y la historia es delicada: el freno la desvía (o la deja
+// pasar) y marker.js la niega por delegación (nivel 2), sin renglón para el dueño. owner-next dice «No hay nada que espere a
+// la persona» y el dueño tiene que entrar a la pestaña de la sesión de fondo (T-542, la 8.341 del 5/12).
+test('CompareWaiver_HistoriaDelicada_VaALaListaDelDueno (T30) — @T-542', (t) => {
+  const L = laboratorio(t);
+  historiaDeA(L, { delicada: true });
+  const cmd = `node ${MARKER} compare-waiver --story ${L.ajeno}/specs/story-9.99.md --command scripts/x.js --reason r`;
+  const r = ow.decidir(pedido(L, 'ses-a', cmd, { cwd: L.ajeno }));
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.notStrictEqual(r.via, 'desviada', r.texto);
+  assert.match(r.texto, /quedó anotado en su lista/);
+  const f = renglones(L.casa).find((g) => g.firma === 'compare-waiver');
+  assert.ok(f, 'el renglón del dueño');
+  assert.ok(!f.delegable, 'no va a la coordinadora por delegación');
+  assert.strictEqual(f.comando, cmd, 'el comando que repite la sesión');
+  const n = siguiente(L, 'ses-coord');
+  assert.strictEqual(n.tipo, 'firma', JSON.stringify(n));
+  assert.strictEqual(n.firma, 'compare-waiver');
+  assert.ok(n.pregunta, 'el cuadro de la persona');
 });
