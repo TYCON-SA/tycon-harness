@@ -40,7 +40,7 @@ test('T1 EnvSwitches_SchemaAndReportVariables @story-8.256 @ac-1 @ac-7', () => {
     assert.match(e.nombre, /^(TYCON_[A-Z0-9_]+|DOD_BYPASS|STOP_AUTONOMY)$/, JSON.stringify(e));
     assert.ok(Array.isArray(e.apagan), `${e.nombre}: apagan`);
     assert.ok(Array.isArray(e.lectores), `${e.nombre}: lectores`);
-    assert.ok(['entorno', 'comando'].includes(e.lectura), `${e.nombre}: lectura`);
+    assert.ok(['entorno', 'comando', 'nombre'].includes(e.lectura), `${e.nombre}: lectura`);
     assert.ok(['hook', 'agente', 'git-hook', 'ninguno'].includes(e.proceso), `${e.nombre}: proceso`);
     assert.ok(CLASES.includes(e.clase), `${e.nombre}: clase ${e.clase}`);
     for (const k of ['firma', 'noche']) assert.strictEqual(typeof e[k], 'boolean', `${e.nombre}: ${k}`);
@@ -120,8 +120,8 @@ function nombraEnCodigo(raiz, rel, nombre) {
   try { texto = fs.readFileSync(path.join(raiz, rel), 'utf8'); } catch (_e) { return false; }
   const codigo = texto.split('\n').filter((l) => !/^\s*(\/\/|\/?\*|#)/.test(l)).join('\n');
   const formas = rel.endsWith('.json') ? [`optin:${nombre}\\b`, `"${nombre}"`]
-    : rel.endsWith('.sh') ? [`\\$\\{?${nombre}\\b`, `\\benv\\.${nombre}\\b`, `['"]${nombre}['"]`, `\\b${nombre}=`]
-      : [`\\benv\\.${nombre}\\b`, `\\benv\\[\\s*['"]${nombre}['"]`, `['"\`]${nombre}['"\`]`];
+    : rel.endsWith('.sh') ? [`\\$\\{?${nombre}\\b`, `\\benv\\.${nombre}\\b`, `['"]${nombre}['"]`, `\\b${nombre}=`, `\\s${nombre}(\\s|;|$)`]
+      : [`\\benv\\.${nombre}\\b`, `\\benv\\[\\s*['"]${nombre}['"]`, `['"\`]${nombre}['"\`]`, `\\)\\.${nombre}\\b`];
   return formas.some((f) => new RegExp(f).test(codigo));
 }
 
@@ -137,6 +137,39 @@ function lectoresQueNoCoinciden(entradas, raiz, lecturasDelArbol) {
   }
   return { declaradosQueNoLeen: declaradosQueNoLeen.sort(), leenSinDeclarar: leenSinDeclarar.sort() };
 }
+
+// EnvSwitches_EveryNameExplained
+// 🔴 Falla con: un nombre TYCON_ del código del núcleo que no está en la lista ni en `fuera_de_la_lista` (un apagado
+//    nuevo sin documentar), uno de `fuera_de_la_lista` que ya no aparece o que también está en la lista, una entrada
+//    leída por nombre cuyo lector no la nombra, o una tabla de claves de la configuración que no se cuenta como lectura.
+test('EnvSwitches_EveryNameExplained — cada nombre del código está en la lista o anotado fuera de ella, con su motivo', () => {
+  const l = ES.leer();
+  assert.ok(l.ok, l.error);
+  assert.deepStrictEqual(ES.sinExplicar(l, ROOT), { sinDocumentar: [], deMas: [] });
+  for (const f of l.fuera) assert.ok(f.por.trim().length > 10, `${f.nombre}: el motivo dice por qué no es una lectura`);
+  // en un árbol de juguete
+  const d = tmp('es-nombres-');
+  fs.mkdirSync(path.join(d, 'scripts'));
+  fs.writeFileSync(path.join(d, 'scripts', 'a.js'), [
+    '// se apaga con TYCON_ONLY_IN_COMMENT=0',
+    "const leer = (env, n) => env[n];",
+    "const VARIABLES = { 'update.canal': ['TYCON_BY_TABLE'] };",
+    "pasar({ varName: 'TYCON_BY_NAME' });",
+  ].join('\n'));
+  const entrada = (nombre, lectura) => ({ nombre, apagan: [], lectores: ['scripts/a.js'], lectura, proceso: 'agente', clase: 'configuracion', firma: false, noche: false, en_configuracion: null });
+  const lec = ES.lecturas(d);
+  assert.deepStrictEqual([...(lec.get('TYCON_BY_TABLE') || [])], ['scripts/a.js'], 'la tabla de claves cuenta como lectura');
+  const lista = [entrada('TYCON_BY_TABLE', 'entorno'), entrada('TYCON_BY_NAME', 'nombre')];
+  assert.deepStrictEqual(ES.sinLector(lista, d, lec), [], 'leída por nombre: su lector la nombra fuera de un comentario');
+  assert.deepStrictEqual(ES.sinLector([{ ...entrada('TYCON_ONLY_IN_COMMENT', 'nombre') }], d, lec), ['TYCON_ONLY_IN_COMMENT'], 'un comentario no la lee');
+  assert.deepStrictEqual(ES.sinExplicar({ entradas: lista, fuera: [] }, d), { sinDocumentar: ['TYCON_ONLY_IN_COMMENT'], deMas: [] });
+  assert.deepStrictEqual(ES.sinExplicar({ entradas: lista, fuera: [{ nombre: 'TYCON_ONLY_IN_COMMENT', por: 'un ejemplo' }, { nombre: 'TYCON_GONE', por: 'x' }, { nombre: 'TYCON_BY_TABLE', por: 'x' }] }, d),
+    { sinDocumentar: [], deMas: ['TYCON_BY_TABLE', 'TYCON_GONE'] });
+  // una lista con `fuera_de_la_lista` mal armada no se lee
+  const mala = path.join(d, 'mala.json');
+  fs.writeFileSync(mala, JSON.stringify({ entradas: [], fuera_de_la_lista: [{ nombre: 'TYCON_X' }] }));
+  assert.strictEqual(ES.leer({ ruta: mala }).ok, false);
+});
 
 // EnvSwitches_DeclaredReadersMatchTheTree
 // 🔴 Falla con: un lector declarado que no nombra su variable (una función que se mudó al partir un guion y la lista
