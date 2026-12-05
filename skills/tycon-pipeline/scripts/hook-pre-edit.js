@@ -11,7 +11,7 @@ let d;
 try {
   d = require('./dispatch.js');
 } catch (e) {
-  process.stderr.write(`⛔ el despachador de ediciones no carga (${unaLinea(e)}): esta edición no pasa. Reparalo: /tycon-harness\n`);
+  process.stderr.write(`⛔ el despachador de ediciones no carga (${unaLinea(e)}): esta edición no pasa. Reparalo: /tycon-harness\nCómo seguir: hacé ese arreglo y volvé a intentar la edición.\n`);
   process.exit(2);
 }
 try {
@@ -19,6 +19,6 @@ try {
 } catch (e) {
   try { d.cerrarConsumos({ paso: false }); } catch { /* las firmas reservadas quedan como estén */ }
   try { d.logDispatchFailure(null, 'closed', e); } catch { /* el registro es ayuda, no la decisión */ }
-  process.stderr.write(`⛔ el despachador de ediciones tiró (${unaLinea(e)}): esta edición no pasa. Reparalo: /tycon-harness dice si el arnés quedó bien instalado\n`);
+  process.stderr.write(`⛔ el despachador de ediciones tiró (${unaLinea(e)}): esta edición no pasa. Reparalo: /tycon-harness dice si el arnés quedó bien instalado\nCómo seguir: hacé ese arreglo y volvé a intentar la edición.\n`);
   process.exit(2);
 }

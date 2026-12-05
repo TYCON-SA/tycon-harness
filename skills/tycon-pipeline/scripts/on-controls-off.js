@@ -23,6 +23,7 @@ function mensaje(motivos) {
     '',
     'Apagar un control lo decide el dev, y lo hace él a mano: el agente no saca controles. Si el control molesta, decíselo',
     'a la persona con el caso. Cualquier otro cambio a este archivo pasa.',
+    'Cómo seguir: contale a la persona qué control molesta y por qué; apagarlo lo decide ella.',
   ].join('\n') + '\n';
 }
 
