@@ -2024,6 +2024,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/prod-guard-test-homes.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/download-runs.test.sh",
       "requiere": [],
       "gate_only_when_touching": [
