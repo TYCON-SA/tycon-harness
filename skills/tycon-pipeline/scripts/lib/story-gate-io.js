@@ -639,7 +639,7 @@ function listaDelPlanDelegado(stateDir, sessionId, marker) {
   return { parte: c.parte.nombre, lista: c.parte.files.map((f) => path.resolve(raiz || process.cwd(), f)), repoRoot: raiz };
 }
 
-function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR, installedRoots, grupoDeps }) {
+function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR, installedRoots, grupoDeps, toolInput }) {
   const abs = path.isAbsolute(String(filePath)) ? String(filePath) : path.resolve(cwd || process.cwd(), String(filePath));
   // Una ejecución abierta a la que le falta una pieza frena antes que nada: ni el carril, ni un ad-hoc, ni
   // `story_gate: false` la apagan (lib/open-runs.js). No poder preguntar no es estar sana: frena con el motivo.
@@ -741,6 +741,19 @@ function evaluate({ filePath, sessionId, cwd, via, stateDir = DEFAULT_STATE_DIR,
 
   anotarFallos();
   const ctx = { filePath: abs, marker, adhoc, repo, via };
+  // el choque de un merge en las exenciones en vivo se cierra con la unión de los renglones firmados de las dos puntas,
+  // y con nada más (T-508): lib/waiver-merge-union.js. `toolInput`: la entrada de la herramienta, para saber qué deja
+  if (verdict.action === 'block' && verdict.kind === 'runtime-waivers' && toolInput && typeof toolInput === 'object') {
+    let u;
+    try { u = require('./waiver-merge-union.js').cierraElMergeConLaUnion({ abs, tool: via, entrada: toolInput }); } catch (e) { u = { ok: false, motivo: e.message }; }
+    if (u.ok) {
+      appendLog(stateDir, 'gates.log', sessionId, { repoPath: u.repo, name: 'story-gate', status: 'passed', kind: 'runtime-waivers-merge-union', file: abs, via: via || null,
+        reason: 'cierra el choque de un merge con la unión de los renglones firmados de las dos puntas' });
+      return { verdict: { action: 'pass', kind: 'runtime-waivers-merge-union', reason: 'la unión de las dos puntas de un merge' }, message: null, ctx };
+    }
+    // el porqué va en el mensaje sólo si había un choque que cerrar
+    if (u.motivo && !/^no hay un merge en curso|^no es el archivo/.test(u.motivo)) verdict = { ...verdict, union: u.motivo };
+  }
   // la regla del grupo deja su renglón en aviso y en freno: con eso se decide cuándo pasa a frenar
   const delGrupo = verdict.aviso || (verdict.kind === 'story-out-of-group' ? verdict : null);
   if (delGrupo) {

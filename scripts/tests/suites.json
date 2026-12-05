@@ -526,6 +526,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-508: el freno de edición deja cerrar el choque de un merge en `.tycon/runtime-waivers.jsonl` con la unión de los renglones firmados de las dos puntas, y sigue frenando un renglón nuevo, cambiado, sacado, repetido o reordenado, y la unión sin merge en curso. Repos de git temporales, HOME temporal.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/waiver-merge-union.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.48: la clave `stack` de team-repos.json, leída desde el árbol del arnés.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/stack-config.test.js",
