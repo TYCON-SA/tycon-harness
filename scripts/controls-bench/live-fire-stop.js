@@ -238,6 +238,8 @@ function proveDetection() {
 }
 
 function main() {
+  // las sesiones del disparo dejan su carpeta temporal anotada en ~/.claude.json: se sacan al terminar
+  require('./isolation.js').forgetTempProjectsOnExit('disparo del cierre');
   if (PROVE) return proveDetection();
   if (fs.existsSync(path.join(STATE_DIR, 'STOP_AUTONOMY'))) {
     console.error('⛔ existe ~/.tycon/state/STOP_AUTONOMY (botón de pánico del dev) — el lab daría falso rojo. Sacalo antes de correr.');

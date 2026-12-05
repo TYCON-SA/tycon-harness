@@ -166,4 +166,57 @@ function puertoLibre() {
   return p;
 }
 
-module.exports = { claudeIsolation, codexHome, engramPropio };
+/**
+ * Las carpetas de prueba que Claude Code anotó en `~/.claude.json` (o el de `CLAUDE_CONFIG_DIR`). Cada sesión de Claude
+ * del examen y de los disparos arranca en una carpeta temporal nueva, y Claude Code la anota como proyecto: en la Mac
+ * mini se juntaron 2188 en un archivo de 1,4 MB que cada sesión lee y reescribe. Al terminar cada tanda se sacan las que
+ * están bajo la carpeta temporal del sistema y ya no existen; nada más. Se escribe de una vez (temporal y renombre), y
+ * si otra sesión escribió el archivo mientras tanto, se lee de nuevo (hasta 3 veces). Nunca frena ni tira: devuelve
+ * `{ removed, error }`. `tmpRoots` y `exists` son para las pruebas.
+ */
+function forgetTempProjects({ home = os.homedir(), env = process.env, tmpRoots = systemTmpRoots(), exists = pathExists } = {}) {
+  const file = env.CLAUDE_CONFIG_DIR ? path.join(env.CLAUDE_CONFIG_DIR, '.claude.json') : path.join(home, '.claude.json');
+  const underTmp = (p) => tmpRoots.some((r) => p.startsWith(`${r}/`));
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      let st;
+      try { st = fs.statSync(file); } catch (e) { return e.code === 'ENOENT' ? { removed: 0, error: null } : { removed: 0, error: e.code || e.message }; }
+      const doc = JSON.parse(fs.readFileSync(file, 'utf8'));
+      const projects = doc && doc.projects && typeof doc.projects === 'object' ? doc.projects : {};
+      const gone = Object.keys(projects).filter((p) => underTmp(p) && !exists(p));
+      if (!gone.length) return { removed: 0, error: null };
+      for (const p of gone) delete projects[p];
+      const tmp = `${file}.bench-${process.pid}.tmp`;
+      fs.writeFileSync(tmp, JSON.stringify(doc, null, 2), { mode: st.mode & 0o777 });
+      const now = fs.statSync(file);
+      if (now.mtimeMs !== st.mtimeMs || now.size !== st.size) { fs.rmSync(tmp, { force: true }); continue; }
+      fs.renameSync(tmp, file);
+      return { removed: gone.length, error: null };
+    }
+    return { removed: 0, error: 'otra sesión lo escribió tres veces seguidas mientras lo limpiaba' };
+  } catch (e) {
+    return { removed: 0, error: e.code || e.message };
+  }
+}
+const pathExists = (p) => { try { fs.statSync(p); return true; } catch (e) { return e.code !== 'ENOENT'; } };
+// la carpeta temporal del sistema con y sin /private: macOS la da de las dos formas
+function systemTmpRoots() {
+  const roots = new Set();
+  for (const t of [os.tmpdir(), (() => { try { return fs.realpathSync(os.tmpdir()); } catch { return os.tmpdir(); } })()]) {
+    const r = t.replace(/\/+$/, '');
+    roots.add(r);
+    if (r.startsWith('/private/')) roots.add(r.slice('/private'.length));
+    else if (r.startsWith('/var/')) roots.add(`/private${r}`);
+  }
+  return [...roots];
+}
+/** Lo mismo al cerrar el proceso de una tanda, con una línea de qué pasó (sin rutas). Sin `claude` en la tanda, nada. */
+function forgetTempProjectsOnExit(label, opts) {
+  process.on('exit', () => {
+    const r = forgetTempProjects(opts);
+    if (r.error) console.log(`⚠️ ${label}: no pude sacar de la configuración de Claude Code las carpetas de prueba (${r.error}); sigue igual`);
+    else if (r.removed) console.log(`🧹 ${label}: saqué ${r.removed} carpeta(s) de prueba de la configuración de Claude Code`);
+  });
+}
+
+module.exports = { claudeIsolation, codexHome, engramPropio, forgetTempProjects, forgetTempProjectsOnExit };

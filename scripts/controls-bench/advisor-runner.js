@@ -487,7 +487,7 @@ const { rubrosNoMedidos } = require('./unmeasured-categories.js');
 // fallarían TODAS con ENOENT, una por una. Ver tools-path.js.
 const { rutaDeHerramienta } = require('./tools-path.js');
 // Cada sesión arranca sin la configuración del usuario, con sólo la carpeta de la caja (ver isolation.js).
-const { claudeIsolation, codexHome, engramPropio } = require('./isolation.js');
+const { claudeIsolation, codexHome, engramPropio, forgetTempProjectsOnExit } = require('./isolation.js');
 // la memoria de engram del examen (ver engramPropio): se arma al empezar una corrida de verdad
 let memoriaDelExamen = null;
 // un aviso del aislamiento (un settings.json ilegible, la llave de Codex que falta) se dice una vez por corrida del examen
@@ -1841,6 +1841,8 @@ function casosDelRepoDelExamen(propios) {
 }
 
 async function main() {
+  // cada sesión de Claude del examen deja su carpeta temporal anotada en ~/.claude.json: se sacan al terminar la tanda
+  forgetTempProjectsOnExit('examen de revisores');
   // las opciones se leen separadas («--model sonnet»): «--model=sonnet» no se lee, y la corrida seguiría con el valor
   // de siempre sin decirlo
   const conIgual = argv.find((a) => /^--[a-z][a-z-]*=/.test(a));
