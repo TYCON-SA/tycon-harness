@@ -4,7 +4,7 @@
   "label": "ClickUp",
   "kind": "platform",
   "connector": "scripts/connector.js",
-  "operations": ["work-item.create", "work-item.update", "work-item.close", "work-item.find", "work-item.read", "assigned.list"],
+  "operations": ["work-item.create", "work-item.update", "work-item.close", "work-item.find", "work-item.read", "assigned.list", "work-item.status-comment"],
   "hardSignals": ["api\\.clickup\\.com", "app\\.clickup\\.com"],
   "capabilities": { "completedHours": "field", "estimate": "field", "workItemType": "native" },
   "settings": [

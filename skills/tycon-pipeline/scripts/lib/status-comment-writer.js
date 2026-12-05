@@ -17,7 +17,8 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  * Destinos: el pedido del repo de la historia que anotó `marker.js pr`, y la tarjeta de la historia (`work_item:` de su
  * frontmatter). El texto de cada criterio va sólo si la historia vive en el mismo repo que el pedido.
  *
- * Apagado: TYCON_STATUS_COMMENT=0.
+ * Apagado: TYCON_STATUS_COMMENT=0 en la sesión, o `pipeline.status_comment: off` en la configuración (la de la
+ * organización, en el perfil del equipo, o la de la máquina). Una configuración que no se puede leer no lo apaga.
  *
  * La matriz por criterio cuesta lo que una medida entera: se mide sólo con `--measure` (al medirla de verdad y al cerrar)
  * y queda guardada en status-comment.json; al cerrar un paso se usa la última.
@@ -70,6 +71,21 @@ function repoIdentityOf(dir) {
   } catch (_) { return null; }
 }
 
+/**
+ * Por qué el comentario vivo está apagado, o null si está prendido: TYCON_STATUS_COMMENT=0, o la clave
+ * `pipeline.status_comment` en `off`. Una configuración que no se puede leer no lo apaga: el comentario no es un control,
+ * y apagarlo en silencio por un archivo roto dejaría a quien aprueba sin el estado de la ejecución.
+ */
+function apagado({ env = process.env, home, arnes } = {}) {
+  if (String(env.TYCON_STATUS_COMMENT || '').trim() === '0') return 'TYCON_STATUS_COMMENT=0';
+  try {
+    const TC = require(path.join(RAIZ, 'scripts', 'lib', 'tycon-config.js'));
+    const r = TC.pipelineDe(TC.cargar({ home: home || env.HOME || os.homedir(), env, ...(arnes ? { arnes } : {}) })).status_comment;
+    if (r && r.value === 'off') return `pipeline.status_comment en off (${r.origin})`;
+  } catch (_) { /* sin configuración legible, prendido */ }
+  return null;
+}
+
 function anotar(stateDir, linea) {
   try { fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), name: 'status-comment', ...linea })}\n`); } catch (_) { /* sin registro, sigue */ }
 }
@@ -77,11 +93,13 @@ function anotar(stateDir, linea) {
 /**
  * Escribe los dos destinos de una ejecución. Todo lo que toca afuera llega por argumento, así las pruebas no ven la
  * máquina: `run(operación, args, opts)` (la capa de plataforma), `matrix(storyAbs)`, `siteUrl`, `repo` (la identidad del
- * repo de la historia), `steps`. → `{ written: [destino], skipped: [destino], failed: [{ destino, reason }] }`.
+ * repo de la historia), `steps`, `off` (el motivo de `apagado()`, o null).
+ * → `{ written: [destino], skipped: [destino], failed: [{ destino, reason }] }`.
  */
-async function writeFor({ marker, stateDir, env = process.env, run, matrix = null, siteUrl = null, repo = null, steps = [], final = null, now = new Date() }) {
+async function writeFor({ marker, stateDir, env = process.env, run, matrix = null, siteUrl = null, repo = null, steps = [], final = null, now = new Date(), off = null }) {
   const out = { written: [], skipped: [], failed: [] };
-  if (String(env.TYCON_STATUS_COMMENT || '').trim() === '0') return { ...out, off: true };
+  // `off`: el motivo de `apagado()`, que calcula quien llama (las pruebas no leen la configuración de la máquina)
+  if (String(env.TYCON_STATUS_COMMENT || '').trim() === '0' || off) return { ...out, off: true };
   if (!marker || !marker.runDir || !marker.storyId) return { ...out, sinEjecucion: true };
   const key = path.basename(String(marker.runDir).replace(/[\\/]+$/, ''));
   const C = require('./run-status-comment.js');
@@ -130,7 +148,7 @@ async function writeFor({ marker, stateDir, env = process.env, run, matrix = nul
  */
 function launch({ marker, final = null, measure = false, env = process.env } = {}) {
   try {
-    if (String(env.TYCON_STATUS_COMMENT || '').trim() === '0' || !marker || !marker.runDir || !fs.existsSync(marker.runDir)) return;
+    if (!marker || !marker.runDir || !fs.existsSync(marker.runDir) || apagado({ env })) return;
     const { spawn } = require('child_process');
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'status-comment-'));
     const copia = path.join(dir, 'marker.json');
@@ -155,12 +173,12 @@ async function main(argv) {
   try { steps = require('./run-lines.js').lines({ marker, runDir: marker.runDir, stateDir: dir }); } catch (_) { steps = []; }
   const platform = require(path.join(RAIZ, 'scripts', 'lib', 'platform', 'platform.js'));
   await writeFor({
-    marker, stateDir: dir, run: platform.run, matrix: argv.includes('--measure') ? (s) => matrixOf(s) : null, siteUrl: siteUrlOf(),
+    marker, stateDir: dir, run: platform.run, off: apagado({ env: process.env }), matrix: argv.includes('--measure') ? (s) => matrixOf(s) : null, siteUrl: siteUrlOf(),
     repo: marker.repoPath ? repoIdentityOf(marker.repoPath) : null, steps, final: opt('--final'),
   });
   return 0;
 }
 
-module.exports = { writeFor, launch, matrixOf, ARCHIVO };
+module.exports = { writeFor, launch, matrixOf, apagado, ARCHIVO };
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => { process.exitCode = c; }, () => { process.exitCode = 0; });

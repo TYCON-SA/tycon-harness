@@ -4,9 +4,12 @@
  *
  * Mide el texto (pasos, los tres estados de criterio, sin matriz, sin sitio, sin el texto de los criterios cuando la
  * historia es de otro repo, el tope), el escritor (escribe sólo si el texto cambió, una falla de la plataforma no frena
- * y se reintenta, un conector que no lo atiende no se insiste, apagado con la variable) y los conectores de GitHub y
- * Azure DevOps contra plataformas falsas (crean una vez, después editan, y nunca editan uno ajeno).
- * Nada sale a una plataforma de verdad: gh y az son guiones de prueba (TYCON_GH_CMD, TYCON_ADO_CMD).
+ * y se reintenta, un conector que no lo atiende no se insiste, apagado con la variable o con `pipeline.status_comment`)
+ * y los conectores de GitHub, Azure DevOps (el pedido y la tarjeta), GitLab y ClickUp contra plataformas falsas (crean
+ * una vez, después editan, y nunca editan uno ajeno). La tarjeta de Azure DevOps se mide con las tres formas en que
+ * Azure puede devolver el comentario (T-539): la marca a la vista sobrevive aunque el HTML pierda la oculta.
+ * Nada sale a una plataforma de verdad: gh, az y glab son guiones de prueba (TYCON_GH_CMD, TYCON_ADO_CMD, TYCON_GLAB_CMD)
+ * y ClickUp es un servidor local (scripts/tests/lib/fake-clickup.js).
  */
 const test = require('node:test');
 const assert = require('node:assert');
@@ -239,7 +242,220 @@ test('T12 AzureDevOps_HiloCerrado_CreaYEdita', async (t) => {
   assert.strictEqual(s.hilos.length, 1);
   assert.strictEqual(s.hilos[0].status, 'closed', 'un hilo activo trabaría la entrada del pedido');
   assert.strictEqual(s.hilos[0].comments[0].content, `${marca}\ndos`);
-  // la tarjeta en Azure DevOps todavía no: no la declara, y la capa contesta no_soportado
+  // la tarjeta también la declara (T-539): la prueba de abajo la mide
   const man = JSON.parse(fs.readFileSync(path.join(ROOT, 'integrations', 'azure-devops', 'integration.json'), 'utf8'));
-  assert.ok(!man.operations.includes('work-item.status-comment'));
+  assert.ok(man.operations.includes('work-item.status-comment'));
+});
+
+// ── T-539: la tarjeta de Azure DevOps, GitLab y ClickUp ─────────────────────────────────────────────────
+
+/**
+ * Cómo devuelve Azure DevOps el comentario de una tarjeta. No se midió contra el servicio: por eso la prueba corre en
+ * las tres formas posibles y el conector tiene que encontrar su comentario en todas. `markdown`: el texto tal cual se
+ * mandó; `html-sin-comentarios`: HTML saneado que borra los comentarios HTML (el peor caso: la marca oculta se pierde);
+ * `html-escapado`: HTML con «<» y «>» escritos como entidades.
+ */
+const AZ_TARJETA_FALSO = String.raw`
+const fs = require('fs');
+const f = process.env.FAKE_STATE;
+const s = JSON.parse(fs.readFileSync(f, 'utf8'));
+const a = process.argv.slice(2);
+const recurso = a[a.indexOf('--resource') + 1];
+const metodo = a.includes('--http-method') ? a[a.indexOf('--http-method') + 1] : 'GET';
+const cuerpo = a.includes('--in-file') ? JSON.parse(fs.readFileSync(a[a.indexOf('--in-file') + 1], 'utf8')) : null;
+const par = (k) => { const x = a.find((y) => y.startsWith(k + '=')); return x ? x.slice(k.length + 1) : null; };
+s.llamadas.push([metodo, recurso, par('format'), par('continuationToken'), par('project'), par('workItemId'), par('commentId')].join(' '));
+const guardar = (t) => {
+  if (s.forma === 'markdown') return t;
+  if (s.forma === 'html-escapado') return '<p>' + t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') + '</p>';
+  return '<div>' + t.replace(/<!--[\s\S]*?-->/g, '').replace(/\n/g, '<br>') + '</div>';
+};
+let out = null;
+if (s.caer && s.caer === par('continuationToken')) { process.stderr.write('Max retries exceeded'); process.exit(1); }
+if (recurso === 'comments' && metodo === 'GET') {
+  const desde = Number(par('continuationToken') || 0);
+  const pagina = s.comentarios.slice(desde, desde + s.porPagina);
+  out = { totalCount: s.comentarios.length, count: pagina.length, comments: pagina };
+  if (desde + s.porPagina < s.comentarios.length) out.continuationToken = String(desde + s.porPagina);
+} else if (recurso === 'comments' && metodo === 'POST') {
+  const k = { id: 500 + s.comentarios.length, text: guardar(cuerpo.text), createdBy: { uniqueName: 'yo' } };
+  s.comentarios.push(k); out = k;
+} else if (recurso === 'comments' && metodo === 'PATCH') {
+  const k = s.comentarios.find((x) => String(x.id) === par('commentId'));
+  k.text = guardar(cuerpo.text); out = k;
+}
+fs.writeFileSync(f, JSON.stringify(s));
+process.stdout.write(JSON.stringify(out));
+`;
+
+function tarjetaAzure(t, estado) {
+  const d = tmp(t, 'status-az-wi-');
+  const fake = path.join(d, 'az.js');
+  fs.writeFileSync(fake, AZ_TARJETA_FALSO);
+  const st = path.join(d, 'estado.json');
+  fs.writeFileSync(st, JSON.stringify({ llamadas: [], comentarios: [], porPagina: 200, forma: 'markdown', ...estado }));
+  const repo = path.join(d, 'historias');
+  fs.mkdirSync(path.join(repo, '.tycon'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.tycon', 'work-items.yaml'), 'org: acme\nproject: Proyecto\n');
+  const ctx = { env: { ...process.env, TYCON_ADO_CMD: fake, FAKE_STATE: st }, root: ROOT, configProblem: () => null, configValue: () => null };
+  const conector = require(path.join(ROOT, 'integrations', 'azure-devops', 'scripts', 'connector.js'));
+  const pedir = (texto, key = 'k1') => conector.run('work-item.status-comment', { id: 77, key, text: `${CONTRATO.statusMarker(key)}\n${texto}`, repoDir: repo }, ctx);
+  return { pedir, leer: () => JSON.parse(fs.readFileSync(st, 'utf8')) };
+}
+
+test('T13 AzureDevOps_Tarjeta_LaMarcaSobreviveAlHtml: en las tres formas crea una vez y después edita', async (t) => {
+  for (const forma of ['markdown', 'html-sin-comentarios', 'html-escapado']) {
+    // un comentario de otra ejecución cuya clave empieza igual: no es el de ésta
+    const a = tarjetaAzure(t, { forma, comentarios: [{ id: 40, text: `<sub>${CONTRATO.statusToken('k1-2')}</sub> de otra ejecución` }] });
+    const r1 = await a.pedir('uno');
+    assert.ok(r1.ok && r1.value.created, `${forma}: ${JSON.stringify(r1)}`);
+    const r2 = await a.pedir('dos');
+    assert.ok(r2.ok && !r2.value.created && r2.value.id === r1.value.id, `${forma}: ${JSON.stringify(r2)}`);
+    const s = a.leer();
+    assert.strictEqual(s.comentarios.length, 2, `${forma}: uno solo de esta ejecución, editado`);
+    const mio = s.comentarios.find((k) => k.id === r1.value.id);
+    assert.match(mio.text, /dos/, forma);
+    assert.ok(CONTRATO.hasStatusMark(mio.text, 'k1'), `${forma}: la marca a la vista sobrevive en lo que devuelve Azure`);
+    if (forma === 'html-sin-comentarios') assert.ok(!mio.text.includes(CONTRATO.statusMarker('k1')), 'en el peor caso la marca oculta se pierde: por eso va a la vista');
+    assert.match(s.comentarios.find((k) => k.id === 40).text, /de otra ejecución/, 'el de la otra clave no se toca');
+    assert.deepStrictEqual(s.llamadas.filter((l) => !l.startsWith('GET')).map((l) => l.split(' ').slice(0, 3).join(' ')), ['POST comments markdown', 'PATCH comments markdown'], `${forma}: escribe en markdown`);
+    assert.ok(s.llamadas.every((l) => l.includes(' Proyecto 77')), 'la ruta lleva el proyecto y la tarjeta');
+  }
+  // con el mismo texto y en markdown, no lo toca
+  const b = tarjetaAzure(t, {});
+  await b.pedir('igual');
+  const r3 = await b.pedir('igual');
+  assert.ok(r3.ok && r3.value.unchanged, JSON.stringify(r3));
+});
+
+test('T14 AzureDevOps_Tarjeta_LeeTodasLasPaginas_YUnaCortadaNoCrea', async (t) => {
+  const viejos = Array.from({ length: 3 }, (_, i) => ({ id: 10 + i, text: `comentario ${i}` }));
+  // el suyo está en la segunda página: lo encuentra y lo edita
+  const a = tarjetaAzure(t, { porPagina: 2, comentarios: [...viejos, { id: 20, text: `<div><sub>${CONTRATO.statusToken('k1')}</sub><br>uno</div>` }] });
+  const r1 = await a.pedir('dos');
+  assert.ok(r1.ok && r1.value.id === 20 && !r1.value.created, JSON.stringify(r1));
+  assert.strictEqual(a.leer().comentarios.length, 4);
+  // la segunda página no se pudo leer: no_medido, y no crea un segundo comentario
+  const b = tarjetaAzure(t, { porPagina: 2, caer: '2', comentarios: [...viejos, { id: 20, text: `<sub>${CONTRATO.statusToken('k1')}</sub>` }] });
+  const r2 = await b.pedir('dos');
+  assert.strictEqual(r2.ok, false);
+  assert.strictEqual(r2.reason, 'no_medido', JSON.stringify(r2));
+  assert.ok(!b.leer().llamadas.some((l) => /^(POST|PATCH)/.test(l)), 'sin la lista entera no escribe');
+});
+
+// glab falso: las notas de un issue y de un merge request; `user` es la cuenta de esta máquina
+const GLAB_FALSO = String.raw`
+const fs = require('fs');
+const f = process.env.FAKE_STATE;
+const s = JSON.parse(fs.readFileSync(f, 'utf8'));
+const a = process.argv.slice(2);
+const metodo = a[a.indexOf('--method') + 1];
+const ruta = a[a.indexOf('--method') + 2];
+const cuerpo = a.includes('--input') ? JSON.parse(fs.readFileSync(a[a.indexOf('--input') + 1], 'utf8')) : null;
+s.llamadas.push(a[a.indexOf('--hostname') + 1] + ' ' + metodo + ' ' + ruta.split('?')[0]);
+const donde = (/^projects\/[^/]+\/((issues|merge_requests)\/\d+)\/notes/.exec(ruta) || [])[1];
+const notas = donde ? (s.notas[donde] = s.notas[donde] || []) : null;
+let out = null;
+if (ruta === 'user') out = { username: 'yo' };
+else if (notas && metodo === 'GET') out = /[?&]page=1\b/.test(ruta) ? notas : [];
+else if (notas && metodo === 'POST') { const k = { id: 900 + notas.length, body: cuerpo.body, author: { username: 'yo' }, system: false }; notas.push(k); out = k; }
+else if (notas && metodo === 'PUT') { const id = Number(ruta.split('/').pop()); const k = notas.find((x) => x.id === id); k.body = cuerpo.body; out = k; }
+fs.writeFileSync(f, JSON.stringify(s));
+process.stdout.write(JSON.stringify(out));
+`;
+
+test('T15 GitLab_IssueYPedido_CreaEditaYNoTocaAjeno', async (t) => {
+  const d = tmp(t, 'status-gl-');
+  const fake = path.join(d, 'glab.js');
+  fs.writeFileSync(fake, GLAB_FALSO);
+  const st = path.join(d, 'estado.json');
+  const marca = CONTRATO.statusMarker('k1');
+  fs.writeFileSync(st, JSON.stringify({ llamadas: [], notas: { 'issues/7': [
+    { id: 1, body: `${marca}\nde otro`, author: { username: 'otro' }, system: false },
+    { id: 2, body: `${marca}\ncambió la etiqueta`, author: { username: 'yo' }, system: true },
+  ] } }));
+  const arbol = path.join(d, 'arbol');
+  fs.mkdirSync(arbol);
+  const repo = path.join(d, 'historias');
+  fs.mkdirSync(path.join(repo, '.tycon'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.tycon', 'work-items.yaml'), 'repo: grupo/web\n');
+  const ctx = { env: { ...process.env, TYCON_GLAB_CMD: fake, FAKE_STATE: st, TYCON_TREE: arbol }, root: ROOT, repo: { namespace: 'grupo', repo: 'web' } };
+  const conector = require(path.join(ROOT, 'integrations', 'gitlab', 'scripts', 'connector.js'));
+  // en el issue de la historia
+  const i1 = await conector.run('work-item.status-comment', { id: 7, key: 'k1', text: `${marca}\nuno`, repoDir: repo }, ctx);
+  assert.ok(i1.ok && i1.value.created, JSON.stringify(i1));
+  const i2 = await conector.run('work-item.status-comment', { id: 7, key: 'k1', text: `${marca}\ndos`, repoDir: repo }, ctx);
+  assert.ok(i2.ok && !i2.value.created && i2.value.id === i1.value.id, JSON.stringify(i2));
+  const i3 = await conector.run('work-item.status-comment', { id: 7, key: 'k1', text: `${marca}\ndos`, repoDir: repo }, ctx);
+  assert.ok(i3.ok && i3.value.unchanged, JSON.stringify(i3));
+  // en el pedido de cambio
+  const p1 = await conector.run('change-request.status-comment', { number: 5, key: 'k1', text: `${marca}\nuno` }, ctx);
+  const p2 = await conector.run('change-request.status-comment', { number: 5, key: 'k1', text: `${marca}\ndos` }, ctx);
+  assert.ok(p1.ok && p1.value.created && p2.ok && !p2.value.created, JSON.stringify([p1, p2]));
+  const s = JSON.parse(fs.readFileSync(st, 'utf8'));
+  assert.strictEqual(s.notas['issues/7'].find((k) => k.id === 1).body, `${marca}\nde otro`, 'la ajena con la marca no se toca');
+  assert.strictEqual(s.notas['issues/7'].find((k) => k.id === 2).body, `${marca}\ncambió la etiqueta`, 'una nota del sistema no se toca');
+  assert.strictEqual(s.notas['issues/7'].filter((k) => k.author.username === 'yo' && !k.system).length, 1, 'una sola en el issue, editada');
+  assert.deepStrictEqual(s.notas['merge_requests/5'].map((k) => k.body), [`${marca}\ndos`], 'una sola en el pedido, editada');
+  assert.ok(s.llamadas.every((l) => l.startsWith('gitlab.com ')), 'el servidor va en la línea');
+  assert.ok(s.llamadas.some((l) => l.includes('projects/grupo%2Fweb/issues/7/notes')));
+  for (const n of ['gitlab', 'clickup']) {
+    const man = JSON.parse(fs.readFileSync(path.join(ROOT, 'integrations', n, 'integration.json'), 'utf8'));
+    assert.ok(man.operations.includes('work-item.status-comment'), `${n} declara la tarjeta`);
+  }
+});
+
+test('T16 ClickUp_Tarea_MarcaALaVista_LeeTodasLasPaginas_YNoTocaAjeno', async (t) => {
+  const { arrancarClickupFalso } = require(path.join(ROOT, 'scripts', 'tests', 'lib', 'fake-clickup.js'));
+  const token = ['pk', '7001', 'prueba'].join('_');
+  // 30 comentarios antes: el de esta ejecución es el más viejo, en la segunda página de 25
+  const hilo = [{ id: 'c900', comment_text: `${CONTRATO.statusToken('k1')}\nuno`, user: { id: 7001 }, date: '1000' },
+    { id: 'c901', comment_text: `${CONTRATO.statusToken('k1')}\nde otra persona`, user: { id: 8002 }, date: '1001' },
+    ...Array.from({ length: 30 }, (_, i) => ({ id: `h${i}`, comment_text: `charla ${i}`, user: { id: 8002 }, date: String(2000 + i) }))];
+  const api = await arrancarClickupFalso({ token, st: { tareas: { a1: { id: 'a1', status: { status: 'Open', type: 'open' }, list: { id: 'l1' }, tags: [] } }, hilo: { a1: hilo } } });
+  t.after(() => api.cerrar());
+  const repo = tmp(t, 'status-cu-');
+  fs.mkdirSync(path.join(repo, '.tycon'));
+  fs.writeFileSync(path.join(repo, '.tycon', 'work-items.yaml'), 'org: "1234567"\n');
+  const ctx = { env: { ...process.env, TYCON_CLICKUP_API_URL: api.base }, root: ROOT, secretState: () => ({ present: true }), readSecret: () => token };
+  const conector = require(path.join(ROOT, 'integrations', 'clickup', 'scripts', 'connector.js'));
+  const pedir = (texto, id = 'a1') => conector.run('work-item.status-comment', { id, key: 'k1', text: `${CONTRATO.statusMarker('k1')}\n${texto}`, repoDir: repo }, ctx);
+  const r1 = await pedir('dos');
+  assert.ok(r1.ok && !r1.value.created && r1.value.id === 'c900', JSON.stringify(r1));
+  assert.ok(api.llamadas.some((l) => l.method === 'GET' && (l.query.start_id || [])[0]), 'pidió la segunda página');
+  const mio = api.st.hilo.a1.find((k) => k.id === 'c900');
+  assert.strictEqual(mio.comment_text, `${CONTRATO.statusToken('k1')}\ndos`, 'texto plano: la marca va a la vista, sin el comentario HTML');
+  assert.strictEqual(api.st.hilo.a1.find((k) => k.id === 'c901').comment_text, `${CONTRATO.statusToken('k1')}\nde otra persona`, 'el ajeno no se toca');
+  const r2 = await pedir('dos');
+  assert.ok(r2.ok && r2.value.unchanged, JSON.stringify(r2));
+  // en una tarea sin el suyo, lo crea una vez y sin avisar a nadie
+  api.st.tareas.b2 = { id: 'b2', status: { status: 'Open', type: 'open' }, list: { id: 'l1' }, tags: [] };
+  const r3 = await pedir('uno', 'b2');
+  const r4 = await pedir('dos', 'b2');
+  assert.ok(r3.ok && r3.value.created && r4.ok && r4.value.id === r3.value.id, JSON.stringify([r3, r4]));
+  assert.strictEqual(api.st.hilo.b2.length, 1);
+  assert.strictEqual(api.llamadas.find((l) => l.method === 'POST' && /\/comment$/.test(l.ruta)).cuerpo.notify_all, false);
+});
+
+test('T17 Configuracion_ApagaElComentario: pipeline.status_comment off en el perfil de la organización', (t) => {
+  const home = tmp(t, 'status-casa-');
+  const arnes = tmp(t, 'status-arnes-');
+  const env = { HOME: home, USERPROFILE: home, TYCON_HOME: path.join(home, '.tycon') };
+  assert.strictEqual(W.apagado({ env, home, arnes }), null, 'sin valor, prendido');
+  fs.writeFileSync(path.join(arnes, 'team-profile.json'), JSON.stringify({ pipeline: { status_comment: 'off' } }));
+  assert.match(W.apagado({ env, home, arnes }), /pipeline\.status_comment/);
+  fs.writeFileSync(path.join(arnes, 'team-profile.json'), JSON.stringify({ pipeline: { status_comment: 'on' } }));
+  assert.strictEqual(W.apagado({ env, home, arnes }), null);
+  assert.strictEqual(W.apagado({ env: { ...env, TYCON_STATUS_COMMENT: '0' }, home, arnes }), 'TYCON_STATUS_COMMENT=0', 'la variable sigue valiendo');
+  // un valor fuera de la lista no apaga nada: la configuración rota no se lee como «apagado»
+  fs.writeFileSync(path.join(arnes, 'team-profile.json'), JSON.stringify({ pipeline: { status_comment: 'no' } }));
+  assert.strictEqual(W.apagado({ env, home, arnes }), null);
+});
+
+test('T18 Escritor_ApagadoPorConfiguracion_NoLlama', async (t) => {
+  const j = corrida(t);
+  const p = plataformaFalsa();
+  const r = await W.writeFor({ marker: j.marker, stateDir: j.estado, env: {}, run: p.run, matrix: () => MATRIZ, repo: { org: 'acme', repo: 'portal' }, steps: PASOS, now: AHORA, off: 'pipeline.status_comment en off (perfil)' });
+  assert.strictEqual(r.off, true);
+  assert.strictEqual(p.llamadas.length, 0);
 });
