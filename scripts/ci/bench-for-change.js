@@ -69,6 +69,7 @@ const READERS = {
   'scripts/tools/monthly-prune.js': 'los nombres de prueba de scripts/tests/, para el informe del mes; no decide qué corre',
   'scripts/tools/legacy-retire-check.js': 'scripts/tests/fixtures/legacy-home-names.json, con --home (suelto: dispara)',
   'scripts/tools/site-guide-captures.js': 'scripts/tests/lib/ (dispara)',
+  'scripts/tools/unenforced-rules.js': 'los nombres de los archivos de scripts/tests/ y los identificadores de regla que citan, para el censo de reglas escritas; no decide qué corre',
   'scripts/tools/grace-deadlines.js': 'scripts/tests/suites.json y las suites que alcanzan a un plazo de gracia, para correrlas con el reloj adelantado; no decide qué corre',
   'skills/tycon-pipeline/scripts/lib/adhoc-list.js': 'scripts/tests/suites.json (dispara)',
   'skills/tycon-pipeline/scripts/lib/failed-first.js': 'scripts/tests/suites.json (dispara)',
