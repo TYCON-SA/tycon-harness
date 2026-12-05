@@ -242,9 +242,9 @@ function main(argv) {
   const pos = argv.filter((a, i) => !a.startsWith('--') && argv[i - 1] !== '--state');
   const i = argv.indexOf('--state');
   const stateDir = i >= 0 ? argv[i + 1] : (() => { try { return require(path.join(LIB, 'state-dir.js')).stateDir(os.homedir()); } catch (_) { return path.join(os.homedir(), '.tycon', 'state'); } })();
-  if (!pos[0]) { process.stderr.write('uso: node scripts/metrics/run-report.js <carpeta de la corrida | volcado.json> [--json] [--state <dir>]\n'); return 2; }
+  if (!pos[0]) { process.stderr.write('uso: node scripts/metrics/run-report.js <carpeta de la ejecución | volcado.json> [--json] [--state <dir>]\n'); return 2; }
   const inf = informe({ runDir: pos[0], stateDir });
-  if (!inf) { process.stderr.write(`run-report: no encontré un volcado de corrida (timing-dump-*.json) en ${pos[0]}\n`); return 2; }
+  if (!inf) { process.stderr.write(`run-report: no encontré el volcado de una ejecución (timing-dump-*.json) en ${pos[0]}\n`); return 2; }
   process.stdout.write(argv.includes('--json') ? `${JSON.stringify(inf, null, 2)}\n` : texto(inf));
   return 0;
 }
