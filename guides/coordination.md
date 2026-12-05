@@ -1114,6 +1114,30 @@ Cada hecho se aplica una vez: una corrección con `set` no se pisa hasta que lle
 título o la hora prometida, y una hecha no vuelve atrás. Si algo no se pudo leer, no aplica lo que sale de no verlo. Sobre
 un tablero sin números o con una fila mal escrita no escribe: lo dice en «No se pudo leer» hasta que un `save` lo deje sano.
 
+### El pronóstico de pendientes
+
+El tablero guarda una foto por día de cuántos pendientes quedan. Con esas fotos, la oficina dice a qué ritmo baja o crece
+lo que queda. La línea de arriba del kanban termina en «Pendientes: …», y el panel Pendientes (el de la pared, al tocarlo)
+muestra la misma línea, una curva con un punto por día con foto y las altas y los cierres de la semana.
+
+Lo que puede decir la línea:
+
+- «a este ritmo se vacía el DD/MM»: baja, y a ese ritmo no queda nada ese día;
+- «baja N por semana»: baja, pero tan lento que se vaciaría en más de 90 días;
+- «crece N por semana»: entra más de lo que se cierra;
+- «estable»: se mueve menos de 1 pendiente por semana, en cualquier sentido;
+- «sin dato: N de 7 días»: hay menos de 7 días con foto, y la curva muestra los que hay.
+
+La cuenta usa los últimos 14 días con foto, desde la fecha de arranque. Un día sin foto no se rellena: la oficina no estuvo
+abierta, y eso no quiere decir que no hubo cambios. El ritmo sale de la recta que mejor pasa por esos días, así un día de
+muchas altas o muchos cierres no cambia solo el pronóstico. Las filas en espera con una fecha en `termina` («antes del
+7/12») se cuentan aparte: «· N esperan una fecha de afuera». Con el tablero en el sitio y las fotos de esta máquina, la
+línea suma «con las fotos de esta máquina».
+
+La fecha de arranque la pone una persona o la coordinadora, con `board.js set-meta pronosticoDesde AAAA-MM-DD`. Una fecha
+que no existe no se guarda. Si la del tablero no vale, la línea lo dice («la fecha de arranque del pronóstico no vale:
+cuento todo»). Si el tablero crece en 7 fotos seguidas, el aviso del tablero dice «el tablero crece hace N días seguidos».
+
 ### Las tablas «Hoy» y «Pendientes»
 
 Las dos tablas se arman solas de las mismas tarjetas que el kanban, y nadie las escribe: ni la coordinadora ni una sesión.

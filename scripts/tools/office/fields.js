@@ -86,6 +86,9 @@ const FIELDS = {
     medioCamino: list(record({ titulo: text, quien: text, accion: text })),
     medioCaminoNoSe: text,
     medioCaminoLeido: text,
+    // el pronóstico de pendientes (historia 8.339): sin modo compartido viaja en cada foto; con modo compartido, una sola
+    // vez, del tablero del sitio (8.342). Viaja lo que dibuja el panel: la línea, la curva y la semana
+    pronostico: record({ linea: text, puntos: list(record({ dia: text, tareas: count })), semana: record({ altas: count, cierres: count }) }),
   }),
   tablas: record({ hoy: TABLE, pendientes: TABLE, hechos: TABLE }),
   // la vista «Flujo»: cuántas historias de la máquina hay en cada caja del recorrido y cuáles esperan una de las tres firmas
@@ -133,7 +136,18 @@ const LOCAL_ONLY = Object.freeze({
   'tablas.pendientes.filas.local': 'marca la fila de un proyecto de esta máquina, que no viaja entera',
   'tablas.pendientes.filas.seccion': 'el título «De tus proyectos» va sólo con las filas de proyecto, que no viajan',
   'flujo.porEmpezar': 'las historias listas de los proyectos de esta máquina, sin sesión: como sus tarjetas del kanban, son de la máquina que lee, no de quien mira',
-  'meta.teNecesita': 'la página de lo que te necesita es de la oficina local: desde ella se le contesta a una sesión de esta máquina',});
+  'meta.teNecesita': 'la página de lo que te necesita es de la oficina local: desde ella se le contesta a una sesión de esta máquina',
+  // el pronóstico de pendientes (historia 8.339): la línea ya dice lo que la página muestra de cada uno
+  'kanban.pronostico.estado': 'si baja, crece o está estable lo dice la línea, que viaja',
+  'kanban.pronostico.ritmoSemana': 'el ritmo por semana va escrito en la línea, que viaja',
+  'kanban.pronostico.vaciaEl': 'la fecha en que se vacía va escrita en la línea, que viaja',
+  'kanban.pronostico.esperanFecha': 'cuántas esperan una fecha de afuera va escrito en la línea, que viaja',
+  'kanban.pronostico.dias': 'cuántos días con foto hay lo dicen los puntos de la curva, que viajan, y la línea cuando es «sin dato»',
+  'kanban.pronostico.saltadas': 'cuántas fotos rotas no cuentan va escrito en la línea, que viaja',
+  'kanban.pronostico.aviso': 'el aviso de que el tablero crece viaja en `meta.tocaAviso`, con los otros avisos del tablero',
+  'kanban.pronostico.motivo': 'el motivo de un pronóstico sin dato trae el error de leer un archivo de esta máquina; la línea, que viaja, ya dice que no se pudo leer',
+  'kanban.pronostico.puntos.altas': 'el panel muestra las altas de la semana, que viajan sumadas en `semana`; las de cada día no se dibujan',
+  'kanban.pronostico.puntos.cierres': 'el panel muestra los cierres de la semana, que viajan sumados en `semana`; los de cada día no se dibujan',});
 
 // La conversación de una sesión: lo que devuelve la ruta local de la conversación (`readConversation`), con cada texto
 // hasta CHARLA_TEXT_MAX. `recortada`: no entraba en 64 KB y se sacaron los mensajes más viejos.

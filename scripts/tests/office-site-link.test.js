@@ -332,6 +332,9 @@ function richFoto() {
   data.sobres = [{ id: 'm0', de: 'Alfa', a: 'Beta', at: nowMs }];
   data.agents[0].agentesAhora = 'Con su agente';
   data.kanban.columnas[1].tarjetas.push({ titulo: 'Con pedido', quien: 'Beta', hora: 'hoy', pedido: { numero: 3, sitio: 'azure', ruta: 'acme/proyecto/_git/repo/pullrequest/3' } });
+  // el pronóstico de pendientes (historia 8.339), con todos sus campos: los que la página no dibuja no viajan
+  data.kanban.pronostico = { estado: 'baja', linea: 'a este ritmo se vacía el 20/06', ritmoSemana: 7, vaciaEl: '2026-06-20', esperanFecha: 1, dias: 7, saltadas: 0, aviso: null, motivo: null,
+    puntos: [{ dia: '2026-05-31', tareas: 9, altas: 1, cierres: 2 }, { dia: '2026-06-01', tareas: 8 }], semana: { altas: 1, cierres: 2 } };
   return data;
 }
 function allStrings(v, out = []) {
@@ -383,6 +386,10 @@ test('T1 Foto_LaMismaQueLaOficinaLocal: viaja sólo lo que lee la página; la li
     ['tarjetas', allOf(cards), FIELDS.kanban.fields.columnas.of.fields.tarjetas.of.fields, readBy('i|r', cardsSrc)],
     // el panel de pendientes dibuja «A medio camino» como una columna más, con las mismas tarjetas
     ['medioCamino', allOf(foto.kanban.medioCamino), FIELDS.kanban.fields.medioCamino.of.fields, (k) => readBy('i', fn('renderHalfway'))(k) || readBy('i|r', cardsSrc)(k)],
+    // el pronóstico de pendientes (historia 8.339): el panel de la pared dibuja la línea, la curva y la semana
+    ['kanban.pronostico', foto.kanban.pronostico, FIELDS.kanban.fields.pronostico.fields, readBy('P', fn('abrirTablero'))],
+    ['kanban.pronostico.puntos', allOf(foto.kanban.pronostico.puntos), FIELDS.kanban.fields.pronostico.fields.puntos.of.fields, readBy('p', fn('abrirTablero'))],
+    ['kanban.pronostico.semana', foto.kanban.pronostico.semana, FIELDS.kanban.fields.pronostico.fields.semana.fields, readBy('P\\.semana', fn('abrirTablero'))],
     ['tablas', foto.tablas, FIELDS.tablas.fields, (k) => fn('renderTablas').includes(`"${k}"`)],
     ['tabla', allOf(tableList), tableFields, readBy('t', fn('renderTablas'))],
     ['filas', allOf(tableList.flatMap((t) => t.filas)), tableFields.filas.of.fields, readBy('r', fn('renderTablas'))],
