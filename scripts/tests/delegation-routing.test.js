@@ -860,6 +860,7 @@ test('CambioDeOrigin_DeFondo_RenglonConLaDireccionEnElCuadro (T32) — @T-546', 
   const n = siguiente(L, 'ses-coord');
   assert.strictEqual(n.tipo, 'firma', JSON.stringify(n));
   assert.strictEqual(n.firma, 'escape:origin-change');
+  assert.strictEqual(n.pregunta, r.cuadro.pregunta, 'la pregunta de owner-next es la del freno: el click vale para la sesión');
   assert.ok(n.pregunta && n.pregunta.includes(URL), `el cuadro muestra la dirección: ${n.pregunta}`);
   // la dirección escondida no tiene cuadro: el escape se niega sin ventana
   const e = ow.decidir({ ...pedido(L, 'ses-a', 'U=https://otra.example/r.git; git remote set-url origin "$U"', { cwd: L.ajeno, id: 'toolu_09' }), escapes: ['escape:origin-change'] });

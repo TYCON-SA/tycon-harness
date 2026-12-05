@@ -443,7 +443,8 @@ function limpiar(casa, { ahora = Date.now(), s = sesiones(casa) } = {}) {
  * misma huella, que cambia si cambió lo que se mostró. `can`: la forma canónica del comando, si ya se leyó.
  */
 function cuadroDeLaFila(f, casa, can = ow().canonicaDe(f.comando)) {
-  return ow().cuadroPara({ firma: f.firma, comando: f.comando, palabras: can && can.palabras, destino: f.destino, cwd: f.cwd, casa, sesion: f.destino });
+  // el cambio de origin no es un guion: el freno arma su cuadro sin palabras, y el sello tiene que ser el mismo (T-546)
+  return ow().cuadroPara({ firma: f.firma, comando: f.comando, palabras: can && !can.sinGuion ? can.palabras : null, destino: f.destino, cwd: f.cwd, casa, sesion: f.destino });
 }
 
 /**
@@ -456,7 +457,7 @@ function aprobacionDe(f, { casa, coord, ahora, arbol, validar }) {
   // el cambio de origin no es un guion: su forma es el comando a la vista (owner-window.js `anotarNegativa`, T-546)
   let can = ow().canonicaDe(f.comando);
   if (!can && f.firma === 'escape:origin-change') {
-    try { if (require('./signature-sources.js').direccionDelCambioDeOrigin(f.comando)) can = { id: f.firma, palabras: String(f.comando).trim().split(/[ \t]+/) }; } catch (_) { can = null; }
+    try { if (require('./signature-sources.js').direccionDelCambioDeOrigin(f.comando)) can = { id: f.firma, palabras: String(f.comando).trim().split(/[ \t]+/), sinGuion: true }; } catch (_) { can = null; }
   }
   const esSuya = can && (can.id === f.firma || (f.firma === 'refresh-after-main' && can.id === 'control-change'));
   if (!esSuya) return { saltado: `su comando no tiene la forma de la firma «${una(f.firma)}»` };

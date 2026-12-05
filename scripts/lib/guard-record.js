@@ -232,7 +232,9 @@ const ESCAPES_CON_NOMBRE = ['TYCON_SAFETY_OFF', 'TYCON_PROD_LINT', 'TYCON_NEW_NA
   'TYCON_NO_DEEP_REVIEW', 'no-deep-review', 'TYCON_STATUS_GATE', 'cambiar-el-estado', 'merge-bypass', 'external-pr', 'red-control-test-edit',
   'rojo-esperado-de-la-matriz', 'TYCON_MUTATION_CHECK', 'TYCON_STORY_REVIEW', 'no-mutation',
   // las firmas del carril corto, que el freno de seguridad anota con su nombre cuando las aprueba la ventana
-  'adhoc-lane', 'adhoc-lane:sobre-cupo', 'adhoc-lane:ci-rojo', 'adhoc-lane:datos', 'adhoc-lane:guardado-ajeno'];
+  'adhoc-lane', 'adhoc-lane:sobre-cupo', 'adhoc-lane:ci-rojo', 'adhoc-lane:datos', 'adhoc-lane:guardado-ajeno',
+  // cambiar a dónde apunta origin (GIT-C8, T-546), que el freno de seguridad anota con su nombre al aprobarla
+  'origin-change'];
 const SESION = /^[\w-]{1,80}$/;
 
 function anotar({ freno, regla, veredicto, cmd, home, via, relevo, sesion, escape, motivo, detalle } = {}) {

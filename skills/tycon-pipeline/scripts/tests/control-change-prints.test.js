@@ -329,7 +329,8 @@ test('T28 RemoteAddOrigin_FrenaSoloSiYaHayOrigin_YSacarOriginFrena', () => {
     assert.ok(!(r && r.block && ORIGIN.test(r.block)), `sin origin, pasa: ${cmd}`);
   }
   for (const [cmd, cwd] of [[`git remote add origin ${URL}`, c.repo], [`git -C repo remote add origin ${URL}`, c.raiz],
-    [`git remote set-url origin ${URL}`, sinRemotos], ['git remote rename origin viejo', c.repo],
+    // la forma a la vista la decide la firma GIT-C8 del freno de seguridad (T-546): entre comillas, frena acá
+    [`git remote set-url origin "${URL}"`, sinRemotos], ['git remote rename origin viejo', c.repo],
     ['git config --remove-section remote.origin', c.repo], ['git config remove-section remote.origin', c.repo],
     ['git config --rename-section remote.origin remote.viejo', c.repo], ['git config rename-section remote.x remote.origin', c.repo],
     ['git config set remote.origin.mirror true', c.repo],
@@ -382,7 +383,7 @@ test('T28c RemoteAddOrigin_RepoDeJugueteDelMismoTramo_Pasa', () => {
   }
   for (const cmd of [`( cd "$LAB" && git remote add origin ${URL} )`, `git init -q "$LAB" && git remote add origin ${URL}`,
     `cd "$LAB" && git init -q && cd - && git remote add origin ${URL}`, `git init -q && git remote add origin ${URL}`,
-    `( cd "$OTRO" && git remote set-url origin ${URL} )`, `git remote set-url origin ${URL}`,
+    `( cd "$OTRO" && git remote set-url origin ${URL} )`, `git remote set-url origin "${URL}"`,
     // set-url cambia un origin que existe: frena aunque el mismo comando haya iniciado esa carpeta
     `( cd "$FALSO" && git init -q . && git remote add origin ${URL} ); ( cd "$FALSO" && git remote set-url origin ${URL}2 )`,
     `cd "$LAB" && git init -q && git remote set-url origin ${URL}`, `cd "$LAB"; git init -q; git remote set-url origin ${URL}`,
