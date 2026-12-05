@@ -140,12 +140,15 @@ async function abrirPedido(args, ctx) {
 
   // la entrada automática, si el repo la permite: GitHub mergea solo cuando los controles que exige la regla dan verde
   // la red caída después de abrir es `red`, con el pedido: seguir esperando sin red sólo demoraría el mismo «no»
+  // (T-512) la pide fijando la punta del pedido que se abrió (`expectedHeadOid`): si la rama cambió en el medio, GitHub no
+  // la pone, y se esperan los controles de la punta nueva antes de mergearla
+  const punta = String((pr.head && pr.head.sha) || '');
   const r = gh(ctx, 'GET', `repos/${repo}`);
   if (r.problem && r.problem.reason === 'red') return no('red', `pedido #${n}: no pude leer el repo (${r.problem.detail})`);
-  if (r.value && r.value.allow_auto_merge === true) {
+  if (r.value && r.value.allow_auto_merge === true && /^[0-9a-f]{40}$/.test(punta)) {
     const q = gh(ctx, 'POST', 'graphql', {
-      query: 'mutation($pullRequestId: ID!, $mergeMethod: PullRequestMergeMethod!) { enablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId, mergeMethod: $mergeMethod }) { pullRequest { number } } }',
-      variables: { pullRequestId: pr.node_id, mergeMethod: 'MERGE' },
+      query: 'mutation($pullRequestId: ID!, $mergeMethod: PullRequestMergeMethod!, $expectedHeadOid: GitObjectID!) { enablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId, mergeMethod: $mergeMethod, expectedHeadOid: $expectedHeadOid }) { pullRequest { number } } }',
+      variables: { pullRequestId: pr.node_id, mergeMethod: 'MERGE', expectedHeadOid: punta },
     });
     if (q.problem && q.problem.reason === 'red') return no('red', `pedido #${n}: no pude pedir la entrada automática (${q.problem.detail})`);
     const v = gh(ctx, 'GET', `repos/${repo}/pulls/${n}`);
@@ -155,7 +158,8 @@ async function abrirPedido(args, ctx) {
       return { ok: true, value: { ...base, modo: 'auto', merged: false, ...(v.value.mergeable === false ? { conflict: true } : {}), warnings } };
     }
     warnings.push(`pedido #${n}: GitHub no dejó puesta la entrada automática (${q.problem ? q.problem.detail : 'sin efecto: la regla de la rama no exige controles'}); se esperan los controles y se mergea`);
-  } else if (r.problem && r.problem.reason !== 'no_encontrado') warnings.push(`no pude leer si el repo permite la entrada automática (${r.problem.detail}); se esperan los controles y se mergea`);
+  } else if (r.value && r.value.allow_auto_merge === true) warnings.push(`pedido #${n}: GitHub no dio la punta del pedido, y sin ella no se pide la entrada automática; se esperan los controles y se mergea`);
+  else if (r.problem && r.problem.reason !== 'no_encontrado') warnings.push(`no pude leer si el repo permite la entrada automática (${r.problem.detail}); se esperan los controles y se mergea`);
 
   // sin entrada automática: esperar los controles de la punta y mergear esa punta
   const espera = Number.isFinite(args.waitMinutes) ? args.waitMinutes : 30;
