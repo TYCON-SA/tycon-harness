@@ -44,7 +44,11 @@ core.useLiveSessions(liveSessions);
 
 // ── El modo compartido para quien carga board.js ────────────────────────────────────────────────────────────────────
 
-const enElSitio = (sdir) => { try { return BR().usaElSitio(sdir); } catch { return false; } };
+// si no se puede saber dónde vive el tablero, no se escribe en ninguno: volver al local en silencio escribiría el
+// tablero congelado de una máquina que ya trabaja contra el sitio
+const enElSitio = (sdir) => {
+  try { return BR().usaElSitio(sdir); } catch (e) { throw new Error(`no pude saber si el tablero vive en el sitio (${e.message}): no escribí nada`); }
+};
 
 /** Un archivo aparte, sólo para pasarle algo al proceso hijo; se borra al volver. */
 function conArchivo(valor, fn) {

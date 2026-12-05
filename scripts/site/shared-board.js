@@ -39,7 +39,11 @@ const LECTURAS = ['read', 'photos', 'hechos', 'copias'];
 // corte por estado y no pasa por la repetición de `meta.pedidos`, que vive en un tablero que todavía no existe
 const MIGRAR = ['migrar-parte', 'migrar-armar', 'migrar-confirmar'];
 const MIGRACION_ID = /^[\w-]{1,64}$/;
-const MIGRACION_PARTES_MAX = 10000;
+// los topes de la migración, para que una clave aprobada no llene el disco del sitio: un tablero de verdad (500 hechos,
+// un año de fotos) pesa menos de 2 MB
+const MIGRACION_BYTES_MAX = 16 * 1024 * 1024;
+const MIGRACION_PARTES_MAX = 400;
+const MIGRACIONES_ABIERTAS_MAX = 3;
 // los archivos que sube la migración, con su nombre en `board/`
 const MIGRACION_ARCHIVOS = { tablero: 'tablero.json', numeros: 'tablero-numeros.json', fotos: 'tablero-fotos.json', hechos: 'tablero-hechos.json' };
 // el registro de hechos del sitio: los más nuevos, como el de la máquina (board-core FACTS_KEPT)
@@ -375,6 +379,17 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     return null;
   }
 
+  const demasiado = (que) => falla(413, 'migracion_grande', `${que} pasa${que.startsWith('las ') ? 'n' : ''} del tope de ${MIGRACION_BYTES_MAX / (1024 * 1024)} MB de una migración: no la tomé`);
+  async function migracionesAbiertas() {
+    return (await fsp.readdir(dir)).filter((x) => x.startsWith('migracion-')).length;
+  }
+  /** Los bytes que ya ocupa una migración en el disco. */
+  async function bytesDe(carpeta) {
+    let total = 0;
+    for (const x of await fsp.readdir(carpeta)) { try { total += (await fsp.stat(path.join(carpeta, x))).size; } catch { /* se fue */ } }
+    return total;
+  }
+
   async function migrarParte(cuerpo) {
     const { id, n, total, archivo, trozo, huella } = cuerpo;
     if (typeof id !== 'string' || !MIGRACION_ID.test(id)) return regla(['la migración va con su id: letras, números y guiones']);
@@ -382,10 +397,19 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     if (!MIGRACION_ARCHIVOS[archivo]) return regla([`la parte va con archivo: ${Object.keys(MIGRACION_ARCHIVOS).join(', ')}`]);
     if (typeof trozo !== 'string') return regla(['la parte va con su trozo de texto']);
     if (huella !== sha(trozo)) return falla(422, 'huella', `la huella de la parte ${n} no coincide con su contenido: llegó cambiada. Se repite la migración desde el principio`);
-    if (n === 1) { const p = indiceProblema(cuerpo.indice); if (p) return regla([p]); }
+    if (n === 1) {
+      const p = indiceProblema(cuerpo.indice);
+      if (p) return regla([p]);
+      const declarados = Object.values(cuerpo.indice).reduce((s, v) => s + v.bytes, 0);
+      if (declarados > MIGRACION_BYTES_MAX) return demasiado(`el tablero que llega pesa ${declarados} bytes`);
+    }
     if (await hayTablero()) return yaMigrado();
     await limpiarMigraciones();
     const carpeta = carpetaDe(id);
+    let existe = true;
+    try { await fsp.access(carpeta); } catch { existe = false; }
+    if (!existe && (await migracionesAbiertas()) >= MIGRACIONES_ABIERTAS_MAX) return falla(429, 'migraciones_abiertas', `ya hay ${MIGRACIONES_ABIERTAS_MAX} migraciones sin terminar en el sitio: se borran solas a las 24 h`);
+    if (existe && (await bytesDe(carpeta)) + Buffer.byteLength(trozo) > MIGRACION_BYTES_MAX) return demasiado('las partes recibidas');
     await fsp.mkdir(carpeta, { recursive: true });
     const inicio = path.join(carpeta, 'inicio.json');
     try { await fsp.writeFile(inicio, JSON.stringify({ at: ahora() }), { flag: 'wx' }); } catch (e) { if (e.code !== 'EEXIST') throw e; }

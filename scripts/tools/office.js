@@ -1737,8 +1737,10 @@ function readBoard(file, { now } = {}) {
  */
 function boardReadOf(sdir, { now } = {}) {
   const BR = require(path.join(__dirname, 'office', 'board-remote.js'));
-  if (!BR.sharedMode(sdir)) return readBoard(path.join(sdir, 'coordination', 'tablero.json'), { now });
-  const c = BR.leerCopia(sdir);
+  let c;
+  // una copia que no se puede leer no es «sin sitio»: se dice, y no se dibuja el tablero local congelado
+  try { c = BR.leerCopia(sdir); } catch (e) { return { board: null, problem: `el tablero del sitio: ${e.message}` }; }
+  if (!(c && c.compartido === true)) return readBoard(path.join(sdir, 'coordination', 'tablero.json'), { now });
   if (!c || !Array.isArray(c.filas)) return { board: null, problem: 'el tablero del sitio todavía no se leyó' };
   const cambio = Date.parse(c.ultimoCambio || '');
   const writtenAt = Number.isFinite(cambio) ? cambio : (Number.isFinite(c.hora) ? c.hora : null);
@@ -2382,7 +2384,9 @@ function syncBoardFromPhoto(sdir, facts, complete, problems, { now, home, sync =
   // AC 21): la foto no se traba; un fallo sale en la foto siguiente
   if (sync === boardTool.sync) {
     const BR = require(path.join(__dirname, 'office', 'board-remote.js'));
-    if (BR.sharedMode(sdir)) {
+    let compartida;
+    try { compartida = BR.sharedMode(sdir); } catch (e) { problems.push(`el tablero no se movió solo: ${e.message}`); return null; }
+    if (compartida) {
       if (lastSiteSyncProblem) { problems.push(lastSiteSyncProblem); lastSiteSyncProblem = null; }
       const c = BR.leerCopia(sdir) || {};
       if (facts && facts.length && c.site) {

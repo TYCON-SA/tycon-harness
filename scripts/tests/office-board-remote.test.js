@@ -348,6 +348,29 @@ async function compartidaSinRed(filas = [F1, F2]) {
   return { sitio, m };
 }
 
+test('T31 BoardRemote_ColaYCopiaRotas_SeDicen @story-8.341 @ac-5', async () => {
+  const { sitio, m } = await compartidaSinRed();
+  try {
+    await correr(m, sitio.base, ['add', 'titulo=Antes del roto', 'estado=sin-empezar']);
+    fs.appendFileSync(coord(m, 'tablero-cola.jsonl'), '{esto no es json\n');
+    await correr(m, sitio.base, ['add', 'titulo=Después del roto', 'estado=sin-empezar']);
+    // el renglón roto sigue en el archivo y se ve en queue y en check
+    assert.ok(fs.readFileSync(coord(m, 'tablero-cola.jsonl'), 'utf8').includes('{esto no es json'), 'no se tira');
+    assert.match((await correr(m, sitio.base, ['queue'])).texto, /roto/);
+    assert.match((await correr(m, sitio.base, ['check'])).texto, /roto/);
+    // al volver la red, los buenos salen y el roto queda hasta que alguien lo saque
+    sitio.modo = null;
+    await BR.drain(m, sitio.base, { zona: ZONA, pausa: async () => {} });
+    assert.deepStrictEqual(cola(m).map((r) => r.estado), ['roto']);
+    assert.strictEqual((await correr(m, sitio.base, ['queue', 'drop', '1'])).code, 0);
+    assert.deepStrictEqual(cola(m), []);
+    // una copia rota no es «sin sitio»: las funciones de board.js no vuelven al tablero local
+    fs.writeFileSync(coord(m, 'tablero-sitio.json'), '{rota');
+    assert.throws(() => B.add(m, ['titulo=No va']), /tablero-sitio\.json está roto/);
+    assert.ok(!fs.existsSync(coord(m, 'tablero.json')), 'nunca el local');
+  } finally { await sitio.cerrar(); }
+});
+
 test('T6 BoardRemote_SinRed_VaALaCola @story-8.341 @ac-5', async () => {
   const { sitio, m } = await compartidaSinRed();
   try {

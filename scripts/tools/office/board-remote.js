@@ -65,7 +65,15 @@ function files(sdir) {
     copias: path.join(dir, 'board-backups'),
   };
 }
-const leerJson = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return null; } };
+/** Un JSON de la máquina: null si no existe; si no se puede leer o está roto, tira (no es lo mismo que «no hay»). */
+function leerJson(f) {
+  let t;
+  try { t = fs.readFileSync(f, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw new Error(`${path.basename(f)} no se pudo leer (${e.code || e.message})`);
+  }
+  try { return JSON.parse(t); } catch (e) { throw new Error(`${path.basename(f)} está roto (${e.message})`); }
+}
 
 // ── La copia ────────────────────────────────────────────────────────────────────────────────────────────────────────
 
@@ -87,19 +95,25 @@ function sharedMode(sdir) {
 
 function leerCola(sdir) {
   let t;
-  try { t = fs.readFileSync(files(sdir).cola, 'utf8'); } catch { return { siguiente: 1, renglones: [] }; }
+  try { t = fs.readFileSync(files(sdir).cola, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return { siguiente: 1, renglones: [] };
+    // una cola que no se puede leer no es una cola vacía: escribir sobre ella perdería los cambios que espera
+    throw new Error(`la cola del tablero no se pudo leer (${e.code || e.message}): no la toqué`);
+  }
   let siguiente = 1;
   const renglones = [];
   for (const l of t.split('\n')) {
     if (!l.trim()) continue;
     let x;
-    try { x = JSON.parse(l); } catch { continue; }
+    try { x = JSON.parse(l); } catch { x = null; }
     if (esObjeto(x) && x.encabezado === true) { if (Number.isInteger(x.siguiente) && x.siguiente > 0) siguiente = x.siguiente; continue; }
-    if (esObjeto(x)) renglones.push(x);
+    // un renglón roto no se tira: queda como está, a la vista en `queue` y en `check`, hasta que alguien lo saque
+    renglones.push(esObjeto(x) ? x : { estado: 'roto', texto: l });
   }
   return { siguiente, renglones };
 }
-const textoDeCola = (c) => `${[JSON.stringify({ encabezado: true, siguiente: c.siguiente }), ...c.renglones.map((r) => JSON.stringify(r))].join('\n')}\n`;
+const renglonDeCola = (r) => (r.estado === 'roto' && typeof r.texto === 'string' ? r.texto : JSON.stringify(r));
+const textoDeCola = (c) => `${[JSON.stringify({ encabezado: true, siguiente: c.siguiente }), ...c.renglones.map(renglonDeCola)].join('\n')}\n`;
 function escribirCola(sdir, c) {
   const nuevo = textoDeCola(c);
   let viejo = null;
@@ -495,6 +509,7 @@ function lineasDeCola(sdir) {
   const rs = leerCola(sdir).renglones;
   if (!rs.length) return ['la cola está vacía'];
   return rs.map((r, i) => {
+    if (r.estado === 'roto') return `${i + 1} · roto · un renglón que no se puede leer: sacalo con board.js queue drop ${i + 1}`;
     const que = r.comando === 'add' ? `add ${r.pendiente} «${(r.campos && r.campos.campos && r.campos.campos.titulo) || ''}»` : r.comando === 'due' ? `due ${r.campos.accion} ${r.campos.linea}` : `${r.comando} ${r.fila}`;
     const motivo = r.respuesta && r.respuesta.motivo ? ` · ${String(r.respuesta.motivo).split('\n')[0]}` : '';
     return `${i + 1} · ${r.estado} · ${que} · ${new Date(r.at).toISOString().slice(0, 16).replace('T', ' ')}${motivo}`;
@@ -570,7 +585,7 @@ async function compartido(ctx, cmd, rest, flags) {
     const rs = leerCola(sdir).renglones;
     const trabados = rs.filter((r) => r.estado !== 'pendiente');
     if (rs.length) lines.push(`${rs.length} cambio(s) en la cola${trabados.length ? `, ${trabados.length} en choque o rechazados: board.js queue los lista y queue drop <n> saca uno` : ''}`);
-    for (const t of trabados) lines.push(`   · ${t.estado}: ${t.comando} ${t.fila || ''}`.trimEnd());
+    for (const t of trabados) lines.push(t.estado === 'roto' ? '   · roto: un renglón que no se puede leer' : `   · ${t.estado}: ${t.comando} ${t.fila || ''}`.trimEnd());
     return { code: 0, lines };
   }
   if (cmd === 'export') {

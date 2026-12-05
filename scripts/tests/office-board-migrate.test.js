@@ -269,3 +269,27 @@ test('T25 Migrate_DesdeLaCopia_ContadorNoBaja @story-8.341 @ac-18 @ac-3', async 
     assert.ok(!fs.existsSync(delSitio(otro, 'tablero.json')));
   } finally { await otro.cerrar(); }
 });
+
+test('T30 Migrate_Topes_NoLlenaElDisco @story-8.341 @ac-12', async () => {
+  const dataDir = tmp('sitio-');
+  const tb = SB.crearTableroCompartido({ dataDir, log: () => {} });
+  const quien = { persona: 'dev.a@acme.example', maquina: 'maquina-a', huella: 'a'.repeat(64) };
+  const sha = (x) => crypto.createHash('sha256').update(x).digest('hex');
+  const t = 'x';
+  const parte = (id, indice) => tb.atender({ comando: 'migrar-parte', zona: ZONA, pedido: `${id}-1`, id, n: 1, total: 2, archivo: 'tablero', trozo: t, huella: sha(t), indice }, quien);
+  // un índice que declara más que el tope no entra
+  const grande = await parte('g1', { tablero: { sha256: sha(t), bytes: 64 * 1024 * 1024 } });
+  assert.strictEqual(grande.status, 413);
+  assert.match(grande.cuerpo.motivo, /tope/);
+  // a lo sumo 3 migraciones abiertas a la vez
+  const chico = { tablero: { sha256: sha(t), bytes: 1 } };
+  for (const id of ['a1', 'a2', 'a3']) assert.strictEqual((await parte(id, chico)).status, 200);
+  const cuarta = await parte('a4', chico);
+  assert.strictEqual(cuarta.status, 429);
+  assert.strictEqual(cuarta.cuerpo.codigo, 'migraciones_abiertas');
+  // una de las abiertas sigue recibiendo partes
+  assert.strictEqual((await parte('a1', chico)).status, 200);
+  // y más de 400 partes no se aceptan
+  const muchas = await tb.atender({ comando: 'migrar-parte', zona: ZONA, pedido: 'p', id: 'a1', n: 1, total: 401, archivo: 'tablero', trozo: t, huella: sha(t), indice: chico }, quien);
+  assert.strictEqual(muchas.status, 422);
+});
