@@ -2045,6 +2045,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/download-runs-open.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/run-change.test.sh",
       "requiere": []
     },
