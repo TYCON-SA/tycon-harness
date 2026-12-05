@@ -27,7 +27,7 @@ Se agrava cuando, **al mismo tiempo**, el agente tiene **8–11 subagentes (advi
 1. **Durante la iteración: solo el archivo tocado.**
    - Vitest/Jest: `npm test -- <patrón-del-archivo>` (ej: `npm test -- ZonasResumen`).
    - .NET xUnit: `dotnet test --filter "FullyQualifiedName~<Clase>"` o `--filter "Name~<Test>"`.
-   - **NUNCA** `npm test` / `vitest run` / `dotnet test` **sin scope** mientras se itera.
+   - **NUNCA** `npm test` / `vitest run` / `dotnet test` **sin scope** mientras se itera (lo frena `scripts/hooks/test-scope-guard-pre.sh`).
 
 2. **La suite completa: en el portón de `/tycon-merge-to-main`, con el OK del dev, o dentro del
    pipeline de stories.** Fuera del pipeline, un commit a `dev` va con los tests del área tocada: el
