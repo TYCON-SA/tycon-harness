@@ -176,6 +176,9 @@ test('ChangeRequest_Open_Github_AutoMergeOrWait @story-8.85 @ac-13', async () =>
   const gql = gh.llamadas().find((l) => l.ruta === 'graphql');
   assert.match(gql.cuerpo.query, /enablePullRequestAutoMerge/);
   assert.strictEqual(gql.cuerpo.variables.mergeMethod, 'MERGE');
+  // T-512 (N1): la entrada automática fija la punta del pedido que se abrió
+  assert.match(gql.cuerpo.query, /expectedHeadOid:\s*\$expectedHeadOid/, 'la mutación fija la punta');
+  assert.strictEqual(gql.cuerpo.variables.expectedHeadOid, 'a'.repeat(40), 'con la punta del pedido');
   assert.ok(!gh.llamadas().some((l) => l.method === 'PUT'), 'con la entrada automática no se mergea a mano');
 
   // sin entrada automática: espera los controles de la punta y mergea (merge, con la punta que vio)
