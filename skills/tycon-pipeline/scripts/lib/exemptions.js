@@ -110,6 +110,9 @@ function anotar(repoRoot, { story, campo, archivo, via, sesion, ts = new Date().
   if (sra && aprobacion) linea = sra.conCuadro(linea, aprobacion);
   else if (sra) avisar(`⚠️ la constancia de ${campo} para la historia ${story} ${sra.SIN_CUADRO}\n`);
   fs.mkdirSync(path.dirname(f), { recursive: true });
+  // firmada de nuevo con el cuadro: reemplaza la del pedido que no lo traía, en vez de sumar otra (T-464)
+  const mismo = (o) => String(o.story) === String(story) && o.campo === campo && o.archivo === archivo;
+  if (sra && aprobacion && require('./signed-record-resign.js').firmarDeNuevo({ archivo: f, linea: JSON.stringify(linea), mismo, avisar })) return;
   fs.appendFileSync(f, `${JSON.stringify(linea)}\n`);
 }
 

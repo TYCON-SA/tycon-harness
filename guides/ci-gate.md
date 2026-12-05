@@ -482,8 +482,10 @@ deja pasar. En `freno`, es un hallazgo que frena. Un valor desconocido cuenta co
   approve` la reescribe con el cuadro en su mismo lugar (el archivo de la carpeta, o la línea del `.jsonl`), en vez de
   contestar que ya está firmada o de sumar otra línea. Reescribe sólo las del pedido: una que ya está en el ancestro con
   la base (`--base`, o `origin/main`) no la toca, porque la regla no la mira y cambiarla pediría otra firma. Si no sabe
-  cuál es la base, suma la nueva y lo dice. Las exenciones, las exenciones en vivo y las aprobaciones manuales no tienen
-  este camino: firmarlas de nuevo suma otra línea, y la vieja sin cuadro sigue en el pedido.
+  cuál es la base, suma la nueva y lo dice. Las exenciones, las exenciones en vivo y las aprobaciones manuales hacen lo
+  mismo al firmarlas de nuevo con el cuadro: la nueva reemplaza la del pedido que firma lo mismo sin cuadro (la misma
+  historia, campo y archivo; la misma historia y criterios; la misma aprobación manual). Las del ancestro con
+  `origin/main` no se tocan, y sin `origin/main` se suma la nueva y lo dice.
 - La regla corre con el código de la base, en una pasada propia de la revisión del pedido: `signed-records` en
   `scripts/ci/controls-from-base.json`, que corre `tycon-ci-gate.js --staged --only-signed-records` y está marcada
   `not_covered_by_approval`. Su rojo en la pasada de la base es rojo aunque el pedido traiga la constancia de su cambio.

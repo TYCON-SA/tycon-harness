@@ -61,7 +61,7 @@ function main() {
   if (!event || (event.hook_event_name && event.hook_event_name !== 'PreToolUse')) return null;
   const advisor = advisorDelEvento(event);
   if (!advisor) return null;
-  return frenoDelTope({ sessionId: event.session_id, advisor });
+  return frenoDelTope({ sessionId: event.session_id, advisor, toolUseId: typeof event.tool_use_id === 'string' ? event.tool_use_id : null });
 }
 
 module.exports = { main };

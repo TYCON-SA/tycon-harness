@@ -712,6 +712,9 @@ function topeDeVueltas({ args, iter, rr, runDir, repoAbs, storyId, storyPath = n
   return `${renglones.join('\n')}\n`;
 }
 
+// cuánto puede tardar la foto al lanzar antes de darla por colgada
+const FOTO_AL_LANZAR_TOPE_MS = 120000;
+
 /**
  * La foto de la vuelta que se lanza (`marker.js snapshot-iter N --at-launch`): la vuelta siguiente calcula su delta desde
  * ella aunque esta ronda no se complete. Nunca frena el lanzamiento; si no se pudo, lo dice. Una vuelta servida para otra
@@ -725,8 +728,11 @@ function fotoAlLanzar(iter, horaDelSello) {
   if (!enMarcha) return;
   const n = parseInt(iter, 10) || 1;
   try {
+    // el tope es para un proceso colgado, no para medir: la foto vuelve a comprobar la copia congelada de cada repo de la
+    // vuelta (un `git add -A` de la copia entera, 0,7 s el arnés en una máquina quieta). Con varios repos y la máquina
+    // cargada, un tope de segundos corta la foto, y la vuelta siguiente vuelve a correr el set entero
     require('child_process').execFileSync(process.execPath, [path.join(estadoPipeline.SCRIPTS_DIR, 'marker.js'), 'snapshot-iter', String(n), '--at-launch', '--at', horaDelSello], {
-      windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: 10000,
+      windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: FOTO_AL_LANZAR_TOPE_MS,
     });
   } catch (e) {
     process.stderr.write(`⚠️  no pude guardar la foto de la vuelta ${n} al lanzarla (${String((e && (e.stderr || e.message)) || e).trim().split('\n')[0]}): ` +

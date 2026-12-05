@@ -481,8 +481,10 @@ option changes it.
   line), instead of answering that it is already signed or adding another line. It rewrites only the pull request's
   ones: one that is already in the common ancestor with the base (`--base`, or `origin/main`) is left alone, because the
   rule does not look at it and changing it would ask for another signature. If it does not know the base, it adds the
-  new one and says so. Exemptions, runtime exemptions and manual approvals do not have this path: signing them again
-  adds another line, and the old one without a dialog stays in the pull request.
+  new one and says so. Exemptions, runtime exemptions and manual approvals do the same when signed again with the
+  dialog: the new line replaces the pull request's line that signs the same thing without a dialog (same story, field
+  and file; same story and criteria; same manual approval). Lines in the common ancestor with `origin/main` are not
+  touched, and without `origin/main` the new line is added and it says so.
 - The rule runs with the base's code, in a pass of its own in the pull request review: `signed-records` in
   `scripts/ci/controls-from-base.json`, which runs `tycon-ci-gate.js --staged --only-signed-records` and is marked
   `not_covered_by_approval`. Its red in the base pass is red even if the pull request brings the record of its change.
