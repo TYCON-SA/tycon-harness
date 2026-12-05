@@ -326,4 +326,65 @@ function filtrarCorridas(M, quien, reglas) {
   return out;
 }
 
-module.exports = { quienPide, mantenedores, listaDeAcceso, crearReglas, oficinasQueVe, filtrar, filtrarCorridas, FRASE_IDENTIDAD, FRASE_PROYECTOS };
+/**
+ * «Lo que tenés asignado» de una persona: lo de la noche (`noche`, su `pedidos` ya cortado por sus identidades) junto con
+ * las listas en vivo de sus máquinas (`vivas`, de `asignadosDe` del centro de oficinas). Nunca toca el modelo: devuelve
+ * una lista nueva, para la página de esa persona y nada más.
+ *
+ * Por plataforma gana lo más nuevo: la lista medida de la máquina (de varias, la de `medido_en` más nuevo) si es
+ * posterior a la foto de la noche; si no, la noche. Una en vivo sin recortar reemplaza las filas de la noche de su
+ * plataforma; recortada, se junta con ellas sin repetir (por `enlace`, y gana la de la máquina). Una fila de una foto vieja
+ * sin `plataforma` se junta sólo por enlace. Una en vivo `no_medido` no reemplaza nada: queda en `fallas`, con su hora y
+ * su motivo. Lo no medido nunca es «ninguno»: sin la noche medida y sin ninguna lista en vivo medida, `no_medido`.
+ * Las filas en vivo toman la forma del modelo (`dias_en_estado` → `dias`; `id` queda como texto: el de ClickUp tiene
+ * letras). `cuentas`: las cuentas de la plataforma de las listas usadas que no son identidades de la persona (un token
+ * equivocado se nota). `origenes`: de dónde sale cada parte, para las líneas de debajo de la lista.
+ */
+function juntarAsignados({ noche, vivas, identidades = null } = {}) {
+  const n = isObject(noche) ? noche : { estado: 'no_medido', lista: [] };
+  const nocheMedida = n.estado === 'medido' && Array.isArray(n.lista);
+  const cuando = (s) => { const x = Date.parse(s || ''); return Number.isFinite(x) ? x : null; };
+  // la hora de la foto de la noche: su momento; sin él, el principio de su día (una lista de la máquina de ayer pierde)
+  const nocheMs = cuando(n.momento) ?? cuando(`${n.fecha}T00:00:00Z`) ?? -Infinity;
+  const vs = (Array.isArray(vivas) ? vivas : []).filter((v) => isObject(v) && typeof v.plataforma === 'string' && v.plataforma);
+  const deVivo = (p, plataforma) => ({
+    id: p.id == null ? null : String(p.id), proyecto: p.proyecto ?? null, tipo: p.tipo ?? null, estado: p.estado ?? null, asignado: p.asignado ?? null,
+    dias: Number.isInteger(p.dias_en_estado) ? p.dias_en_estado : null, enlace: p.enlace ?? null, dependencias: p.dependencias === true, titulo: p.titulo ?? null, plataforma,
+  });
+  let lista = nocheMedida ? n.lista.filter(isObject).map((x) => ({ ...copia(x), origen: 'noche' })) : [];
+  const origenes = [];
+  const fallas = [];
+  const cuentas = new Set();
+  let usadas = 0;
+  for (const P of [...new Set(vs.map((v) => v.plataforma))].sort()) {
+    const deP = vs.filter((v) => v.plataforma === P);
+    const medidas = deP.filter((v) => v.estado === 'medido' && Array.isArray(v.pedidos) && cuando(v.medido_en) !== null).sort((a, b) => cuando(b.medido_en) - cuando(a.medido_en));
+    const mejor = medidas[0] || null;
+    const mejorMs = mejor ? cuando(mejor.medido_en) : -Infinity;
+    // la última falla de la plataforma, si es posterior a lo último que se pudo leer
+    const falla = deP.filter((v) => v.estado === 'no_medido' && (cuando(v.medido_en) ?? -Infinity) > mejorMs).sort((a, b) => cuando(b.medido_en) - cuando(a.medido_en))[0];
+    if (falla) fallas.push({ plataforma: P, medido_en: falla.medido_en, motivo: falla.motivo || 'no_medido' });
+    if (!mejor || (nocheMedida && mejorMs <= nocheMs)) continue;
+    const filas = mejor.pedidos.filter(isObject).map((p) => ({ ...deVivo(p, P), origen: 'maquina' }));
+    const enlaces = new Set(filas.map((f) => f.enlace).filter(Boolean));
+    lista = lista.filter((x) => {
+      if (x.origen === 'maquina') return true;
+      const repetida = Boolean(x.enlace) && enlaces.has(x.enlace);
+      if (x.plataforma === P) return mejor.recortado === true && !repetida;
+      if (!x.plataforma) return !repetida;
+      return true;
+    });
+    lista.push(...filas);
+    usadas += 1;
+    origenes.push({ tipo: 'maquina', plataforma: P, medido_en: mejor.medido_en });
+    for (const f of filas) if (f.asignado && identidades && identidades.todas && !identidades.todas.has(norm(f.asignado))) cuentas.add(f.asignado);
+  }
+  if (lista.some((x) => x.origen === 'noche')) origenes.push({ tipo: 'noche', fecha: n.fecha || null, momento: n.momento || null });
+  const estado = nocheMedida || usadas ? 'medido' : 'no_medido';
+  return {
+    estado, motivo: estado === 'medido' ? null : (n.motivo || null), codigo: estado === 'medido' ? null : (n.codigo || null), fecha: n.fecha || null,
+    lista: lista.map(({ origen, ...x }) => x), sin_medir: Array.isArray(n.sin_medir) ? n.sin_medir : [], origenes, fallas, cuentas: [...cuentas].sort(), enVivo: vs.length > 0,
+  };
+}
+
+module.exports = { quienPide, mantenedores, listaDeAcceso, crearReglas, oficinasQueVe, filtrar, filtrarCorridas, juntarAsignados, FRASE_IDENTIDAD, FRASE_PROYECTOS };

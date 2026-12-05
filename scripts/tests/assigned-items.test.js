@@ -401,6 +401,33 @@ process.stdout.write('[]');
   } finally { fs.rmSync(m.d, { recursive: true, force: true }); }
 });
 
+// Lo asignado en vivo: cada fila de la noche dice de qué plataforma es (el nombre del conector), así el sitio
+// reemplaza sólo las filas de la plataforma de la lista que manda la máquina.
+test('T22 Assigned_Noche_Plataforma @story-8.343 @ac-18 — cada fila trae plataforma: azure-devops, github o el conector de la fuente', () => {
+  const m = mundo();
+  try {
+    fs.writeFileSync(path.join(m.fix, 'wiql-Proyecto X.json'), JSON.stringify({ workItems: [{ id: 11 }] }));
+    wi(m.fix, 11, { 'System.TeamProject': 'Proyecto X', 'System.WorkItemType': 'Task', 'System.State': 'Active', 'System.AssignedTo': { uniqueName: 'dev.a@acme.example' } });
+    estados(m.fix, 'Proyecto X', 'Task', ESTANDAR);
+    const r = correr(m);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(leer(m).pedidos.map((p) => p.plataforma), ['azure-devops']);
+
+    fs.writeFileSync(m.repos, JSON.stringify({ repos: [
+      { producto: 'Viejo', ruta: 'V/web', github: 'acme/viejo', activo: true },
+      { producto: 'Nuevo', ruta: 'N/web', source: { platform: 'github', org: 'otra', repo: 'nuevo' }, activo: true },
+    ] }));
+    const gh = path.join(m.d, 'gh-falso.js');
+    fs.writeFileSync(gh, `const ruta = process.argv.find((a) => a.startsWith('repos/')) || '';
+const repo = ruta.split('/').slice(1, 3).join('/');
+process.stdout.write(JSON.stringify([{ number: repo === 'acme/viejo' ? 1 : 2, state: 'open', title: 't', html_url: 'https://github.com/' + repo + '/issues/1', assignees: [{ login: 'dev-a' }] }]));
+`);
+    const g = correr(m, ['--provider', 'github'], { TYCON_GH_CMD: gh, GH_TOKEN: 'de-la-maquina', HARNESS_SOURCE_CREDENTIALS: JSON.stringify({ github: 'de-la-fuente' }) });
+    assert.strictEqual(g.status, 0, g.stderr + g.stdout);
+    assert.deepStrictEqual(leer(m).pedidos.map((p) => [p.proyecto, p.plataforma]), [['acme/viejo', 'github'], ['otra/nuevo', 'github']]);
+  } finally { fs.rmSync(m.d, { recursive: true, force: true }); }
+});
+
 test('A416 Asignados_ElProyectoDePedidosEnSeConsulta', () => {
   // una entrada que vive en la otra plataforma y declara dónde van sus pedidos: ese proyecto también se consulta
   const { proyectosDe } = require(GUION);

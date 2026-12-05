@@ -3118,6 +3118,24 @@
       "requiere": []
     },
     {
+      "__nota": "story 8.343: lo asignado leído por la máquina de cada dev con su propio token (my-assigned.js), cuándo lo consulta el proceso de la oficina y «asignada a vos» en la oficina local. Sin red: un lector de juguete y relojes de prueba.",
+      "raiz": "arnes",
+      "ruta": "tests/office-my-assigned.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 8.343: assigned.list con mine (lo de la persona del token en toda la plataforma) en ClickUp, GitHub, Azure DevOps y GitLab. Sin red: fake-clickup.js, fake-gh.js y fake-az.sh.",
+      "raiz": "arnes",
+      "ruta": "tests/platform-assigned-mine.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 8.343: el mensaje asignados de la máquina al sitio, la persona de la clave, sólo en el Inicio de esa persona, junto con lo de la noche; la sección assigned del perfil.",
+      "raiz": "arnes",
+      "ruta": "tests/site-assigned-live.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.340: el tablero de la oficina guardado en el sitio y su puerta firmada, /live/board",
       "raiz": "arnes",
       "ruta": "tests/site-shared-board.test.js",

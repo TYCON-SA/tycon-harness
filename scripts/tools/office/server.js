@@ -308,7 +308,7 @@ async function serve() {
   const { sessionsBySid } = require(path.join(ROOT, 'scripts', 'tools', 'work-in-progress.js'));
   const testing = process.env.TYCON_OFFICE_TEST === '1';
   const token = crypto.randomBytes(16).toString('hex');
-  const counters = { reads: 0, sends: 0, intervals: 0, prRefreshes: 0, topicRuns: 0, projectReads: 0 };
+  const counters = { reads: 0, sends: 0, intervals: 0, prRefreshes: 0, topicRuns: 0, projectReads: 0, assignedReads: 0 };
   // en las pruebas, cada reloj que repite queda contado: el proceso no consulta cada tanto
   if (testing) {
     const every = global.setInterval;
@@ -417,6 +417,7 @@ async function serve() {
       const turn = linkTurn;
       const readAt = Date.now();
       const data = withTestLoad(await snapshot());
+      noteStories();
       await testSlowRead();
       // el enlace cambió mientras se armaba: esta foto nombra el sitio de antes; se arma otra con la dirección nueva
       if (turn !== linkTurn) { pendingCharlas = null; again = true; return; }
@@ -516,6 +517,88 @@ async function serve() {
     projectsCheckTimer.unref();
   };
 
+  // lo asignado a la persona de esta máquina, leído con su propio token (my-assigned.js), de fondo y uno por vez. Cada
+  // `assigned.every_minutes` mientras alguien mira (la misma condición que la carga de la máquina), y enseguida al
+  // arrancar, con una sesión nueva, con la primera página y cuando una ejecución toma o suelta una historia. Nunca dos en
+  // menos de un minuto (lo pedido antes corre al terminar el plazo) y, tras una falla, la espera crece (nextWait): una
+  // plataforma que limita pedidos no recibe más. Apagado (my-assigned.liveSwitch), no se lanza nada. En las pruebas
+  // sólo corre el guion que ellas le den
+  const MY = require('./my-assigned.js');
+  const assignedReader = testing ? process.env.TYCON_OFFICE_ASSIGNED_READ : path.join(__dirname, 'my-assigned.js');
+  const assignedTimings = () => { try { return MY.timings(process.env, MY.everyMinutes()); } catch { return MY.timings(process.env, MY.DEFAULT_MINUTES); } };
+  let assignedEvery = assignedTimings();
+  const assigned = { running: false, startedAt: null, failed: false, waitMs: null, pending: false, hold: null, periodic: null };
+  const assignedOn = () => { try { return MY.liveSwitch().on; } catch { return false; } };
+  const someoneWatches = () => clients.size > 0 || Boolean(link && liveSessions().length);
+  // la última medición, al sitio: el enlace la manda si el sitio la anuncia, al conectar y cuando cambia
+  const sendAssigned = () => {
+    if (!link || !assignedOn()) return;
+    const datos = MY.forSite(MY.readFile(sdir));
+    if (datos) link.asignados(datos);
+  };
+  const armAssignedPeriodic = () => {
+    clearTimeout(assigned.periodic);
+    assigned.periodic = null;
+    if (done || assigned.startedAt == null || !someoneWatches()) return;
+    const due = assigned.startedAt + (assigned.failed ? assigned.waitMs : assignedEvery.everyMs);
+    assigned.periodic = setTimeout(() => { assigned.periodic = null; if (someoneWatches()) readAssigned(); }, Math.max(0, due - Date.now()));
+    assigned.periodic.unref();
+  };
+  function readAssigned() {
+    if (done || !assignedReader || !assignedOn()) return;
+    if (assigned.running) { assigned.pending = true; return; }
+    const now = Date.now();
+    const notBefore = assigned.startedAt == null ? 0 : assigned.startedAt + (assigned.failed ? assigned.waitMs : assignedEvery.gapMs);
+    if (now < notBefore) {
+      assigned.pending = true;
+      if (!assigned.hold) {
+        assigned.hold = setTimeout(() => { assigned.hold = null; if (assigned.pending) { assigned.pending = false; readAssigned(); } }, notBefore - now);
+        assigned.hold.unref();
+      }
+      return;
+    }
+    assigned.running = true;
+    assigned.pending = false;
+    assigned.startedAt = now;
+    counters.assignedReads += 1;
+    let settled = false;
+    const finish = (ok) => {
+      if (settled) return;
+      settled = true;
+      assigned.running = false;
+      const prev = assigned.failed ? assigned.waitMs : null;
+      assigned.failed = !ok;
+      assigned.waitMs = MY.schedule.nextWait({ everyMs: assignedEvery.everyMs, prevWaitMs: prev, ok });
+      sendAssigned();
+      // la oficina local relee la lista («asignada a vos» en las historias)
+      schedule();
+      armAssignedPeriodic();
+      if (assigned.pending) { assigned.pending = false; readAssigned(); }
+    };
+    const child = spawn(process.execPath, [assignedReader, '--refresh'], { stdio: 'ignore', windowsHide: true, timeout: 5 * 60 * 1000 });
+    child.on('error', (e) => { noteOnce(`lo asignado no se pudo leer: ${e.message}`); finish(false); });
+    child.on('exit', (code) => finish(code === 0));
+    child.unref();
+  }
+  // las historias que tienen las ejecuciones de la máquina: una que entra o sale es una que se toma o se suelta. Salen de
+  // los marcadores de las ejecuciones (`<estado>/active`), que es de donde la foto saca la historia de cada sesión: el
+  // campo `historia` de la foto lo llevan sólo algunas tarjetas
+  const storiesKey = () => {
+    let names = [];
+    try { names = fs.readdirSync(path.join(sdir, 'active')).filter((f) => f.endsWith('.json')); } catch { return ''; }
+    const ids = new Set();
+    for (const f of names) {
+      try { const j = JSON.parse(fs.readFileSync(path.join(sdir, 'active', f), 'utf8')); if (j && j.storyId != null) ids.add(String(j.storyId)); } catch { /* uno a medio escribir: la foto siguiente lo lee */ }
+    }
+    return [...ids].sort().join('\n');
+  };
+  let lastStories = null;
+  const noteStories = () => {
+    const k = storiesKey();
+    if (lastStories !== null && k !== lastStories) readAssigned();
+    lastStories = k;
+  };
+
   // el tema de los trabajos nuevos, de fondo y a lo sumo una vez por minuto: armar la foto no espera al modelo. Sólo con una
   // página conectada, trabajos por clasificar y pasado el plazo que dejó la última vez. En las pruebas sólo corre el guion que le den
   const topicsRunner = testing ? process.env.TYCON_OFFICE_TOPICS_RUN : path.join(__dirname, 'topics.js');
@@ -600,6 +683,9 @@ async function serve() {
       if (!EVENT_TYPES.includes(type)) { answer(400); return; }
       answer(204);
       if (type === 'session' || type === 'config') relink(type);
+      // una sesión nueva lee lo asignado enseguida; la capa del equipo nueva puede traer otro intervalo
+      if (type === 'session') readAssigned();
+      if (type === 'config') assignedEvery = assignedTimings();
       schedule();
       clearTimeout(settle);
       settle = setTimeout(schedule, EVENT_SETTLE_MS);
@@ -692,6 +778,8 @@ async function serve() {
       // una conexión que termina de llegar durante el apagado se cierra igual que las demás
       if (done) { ws.close(1001, 'la oficina se cerró'); return; }
       clients.add(ws);
+      // la oficina se abre: lo asignado se lee enseguida
+      if (clients.size === 1) readAssigned();
       reviewLife();
       if (!prTimer) prTick();
       startMachineTicks();
@@ -737,6 +825,7 @@ async function serve() {
     if (done) return;
     done = true;
     clearTimeout(idle); clearTimeout(cap); clearTimeout(pending); clearTimeout(settle); clearTimeout(prTimer); clearTimeout(machineTimer); clearTimeout(topicsTimer); clearTimeout(halfwayTimer); clearInterval(sessionCheck);
+    clearTimeout(assigned.hold); clearTimeout(assigned.periodic);
     unwatch();
     messages.stop();
     if (link) link.stop();
@@ -774,8 +863,9 @@ async function serve() {
       const now = liveSessions().join('\n');
       if (now !== seen) { seen = now; schedule(); }
       reviewLife();
-      // el reloj de la carga se paró si se fueron todas las sesiones: vuelve con la primera que aparece
+      // el reloj de la carga se paró si se fueron todas las sesiones: vuelve con la primera que aparece; el de lo asignado, igual
       if (now) startMachineTicks();
+      if (now && !assigned.periodic && !assigned.running) armAssignedPeriodic();
     }, numEnv('TYCON_OFFICE_SESSION_CHECK_MS', SESSION_CHECK_MS));
   }
   // el tope cuenta desde que arrancó el proceso, con los límites del enlace de ahora
@@ -796,6 +886,8 @@ async function serve() {
     if (link) link.stop();
     siteAddress = next;
     link = next ? createLink({ site: next, sdir, home, onCharlaReady: charlaReady }) : null;
+    // el enlace nuevo arranca con la última medición de lo asignado: la manda al conectar, si el sitio la anuncia
+    sendAssigned();
     limits = lifeLimits(Boolean(link));
     appendLog(sdir, link ? `el proceso de la oficina se enlazó con ${next}, sin reiniciarse` : 'el proceso de la oficina dejó el sitio: vuelve a vivir con la página local');
     if (link && !sessionCheck) watchSessions();
@@ -819,6 +911,7 @@ async function serve() {
   running = true;
   try {
     last = withTestLoad(await snapshot());
+    lastStories = storiesKey();
     lastJson = photoKey(last);
     lastSentAt = Date.now();
   } catch (e) {
@@ -831,8 +924,10 @@ async function serve() {
   }
   markReady();
   if (lockLost()) { shutdown(); return; }
-  if (link) { link.update(last); link.start(); startMachineTicks(); }
+  if (link) { sendAssigned(); link.update(last); link.start(); startMachineTicks(); }
   if (again) { again = false; schedule(); }
+  // el proceso arranca: lo asignado se lee enseguida
+  readAssigned();
 }
 
 /** Suelta el candado de arranque si lo tomó quien lanzó este proceso sin esperarlo (el gancho de la sesión). */

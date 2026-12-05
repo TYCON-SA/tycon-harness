@@ -304,6 +304,8 @@ async function listarPedidos(args, ctx) {
 
 /** Los issues y merge requests abiertos con alguien asignado: una fila por persona. */
 async function asignados(args, ctx) {
+  // lo de la persona del token en todo el servidor todavía no se lee: la lectura por proyecto no es «lo tuyo»
+  if (args && args.mine === true) return no('no_soportado', 'GitLab todavía no lee lo asignado a la persona del token en todo el servidor');
   const lector = lectorDe(args, ctx);
   if (lector.problem) return lector.problem;
   const value = [];

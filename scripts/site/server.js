@@ -826,10 +826,14 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
     // la regla de quién es quién (people.js) en cada pedido, con la configuración vigente y lo informado por las
     // máquinas, que viaja aparte del modelo: ningún correo informado llega a una vista
     const personas = typeof fuentes.personas === 'function' ? fuentes.personas() : null;
-    const modelo = access.filtrar(fuentes.modelo(), quien, access.crearReglas({ config, modelo: fuentes.modelo(), personas }));
+    const reglas = access.crearReglas({ config, modelo: fuentes.modelo(), personas });
+    const modelo = access.filtrar(fuentes.modelo(), quien, reglas);
     const ctx = {
       req, sesion: ses, params: params || {}, url: u,
       modelo, quien, idioma, pestanas: pestanasPara(quien.rol, idioma), activa: r.pestana ? r.pestana.id : null, marca: marcaDe(config),
+      // lo asignado en vivo desde las máquinas de la persona: sólo para ella, nunca en el modelo
+      asignadosEnVivo: quien.rol === 'person' && centro ? centro.asignadosDe(quien) : null,
+      identidades: quien.rol === 'person' ? reglas.identidades(quien.email) : null,
       bandaRefresco: st.bandaRefresco || null,
       bandaConfig: quien.rol === 'maintainer' ? (st.bandaConfig || null) : null,
       avisoVariable: quien.rol === 'maintainer' && quien.variableSobrante,

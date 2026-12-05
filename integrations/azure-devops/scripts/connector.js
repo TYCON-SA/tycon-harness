@@ -25,7 +25,8 @@ function leerDespliegues(args, ctx) {
   }
 }
 
-const OPERACIONES = { ...require('./work-items.js'), ...require('./change-requests.js'), ...require('./ci-queue.js'), ...require('./branch-rules.js'), 'deployments.read': leerDespliegues };
+// lo asignado, sólo el de la persona de esta máquina (`mine`): assigned.js
+const OPERACIONES = { ...require('./work-items.js'), ...require('./change-requests.js'), ...require('./ci-queue.js'), ...require('./branch-rules.js'), ...require('./assigned.js'), 'deployments.read': leerDespliegues };
 
 function run(operacion, args, ctx) {
   const f = OPERACIONES[operacion];

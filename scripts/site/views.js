@@ -570,6 +570,23 @@ function listasDeDecision(m, { enlaceOperaciones = null, remotoOperaciones = nul
   return out.join('');
 }
 
+/**
+ * Las líneas de debajo de «Lo que tenés asignado» cuando hay listas en vivo: de dónde sale cada parte («al día hace N
+ * min, desde tu máquina» o «de la noche del dd/mm»), la lectura de la máquina que falló, con su hora y su motivo, y la
+ * cuenta de la plataforma que no es de la persona.
+ */
+function lineasDeAsignado(j, ahora = Date.now(), idioma = POR_DEFECTO) {
+  const T = (k, v) => t(idioma, k, v);
+  const out = [];
+  for (const o of j.origenes || []) {
+    if (o.tipo === 'maquina') out.push(T('inicio.asignadoDeTuMaquina', { min: Math.max(0, Math.round((ahora - Date.parse(o.medido_en)) / 60000)) }));
+    else if (o.tipo === 'noche') out.push(T('inicio.asignadoDeLaNoche', { fecha: W.fechaDeLaFuente(o.fecha, o.momento, idioma) }));
+  }
+  for (const f of j.fallas || []) out.push(T('inicio.asignadoFallo', { hora: hora(f.medido_en, idioma), motivo: f.motivo }));
+  for (const c of j.cuentas || []) out.push(T('inicio.asignadoOtraCuenta', { cuenta: c }));
+  return out;
+}
+
 function paginaInicio(ctx) {
   const idioma = idiomaDe(ctx);
   const T = (k, v) => t(idioma, k, v);
@@ -590,10 +607,20 @@ function paginaInicio(ctx) {
   const prs = d.prs.estado === 'medido' ? lista(d.prs.lista, (p) => renglonDePr(p, idioma, nombradorDeProductos(m.productos))) : filaNo(T('inicio.tusPrs'), d.prs.motivo);
   const ped = d.pedidos.estado === 'medido' ? lista(d.pedidos.lista, (p) => renglonDePedido(p, idioma)) : filaNo(T('inicio.loAsignado'), d.pedidos.motivo);
   const proy = d.proyectos.estado === 'medido' ? lista(d.proyectos.lista, (p) => [null, esc(p)]) : filaNo(T('inicio.tusProyectos'), d.proyectos.motivo);
+  const sinMedirAsignado = Array.isArray(d.pedidos.sin_medir) && d.pedidos.sin_medir.length ? `<p class="q-note">${esc(T('inicio.asignadoSinMedir', { proyectos: d.pedidos.sin_medir.join(', ') }))}</p>` : '';
+  // con listas en vivo de sus máquinas, lo de la noche se junta con ellas y la línea fija del atraso
+  // deja lugar a la de cada origen; sin ellas, lo de siempre
+  const vivas = Array.isArray(ctx.asignadosEnVivo) ? ctx.asignadosEnVivo : [];
+  let asignado = `${ped}${sinMedirAsignado}<p class="q-note">${esc(T('inicio.asignadoAtraso'))}</p>`;
+  if (vivas.length) {
+    const j = require('./access.js').juntarAsignados({ noche: m.pedidos, vivas, identidades: ctx.identidades });
+    const cuerpo = j.estado === 'medido' ? lista(j.lista, (p) => renglonDePedido(p, idioma)) : filaNo(T('inicio.loAsignado'), d.pedidos.motivo || T('vista.noMedido'));
+    asignado = `${cuerpo}${sinMedirAsignado}${lineasDeAsignado(j, ctx.ahora, idioma).map((l) => `<p class="q-note">${esc(l)}</p>`).join('')}`;
+  }
   return layout(ctx, T('pestana.inicio'), [
     seccion(T('inicio.tusCorridas'), `<div class="grid">${corr}</div>`),
     seccion(T('inicio.tusPrs'), `${prs}${d.prs.sin_medir.length ? `<p class="q-note">${esc(T('inicio.prsSinMedir', { proyectos: d.prs.sin_medir.join(', ') }))}</p>` : ''}`),
-    seccion(T('inicio.loAsignado'), `${ped}${Array.isArray(d.pedidos.sin_medir) && d.pedidos.sin_medir.length ? `<p class="q-note">${esc(T('inicio.asignadoSinMedir', { proyectos: d.pedidos.sin_medir.join(', ') }))}</p>` : ''}<p class="q-note">${esc(T('inicio.asignadoAtraso'))}</p>`),
+    seccion(T('inicio.loAsignado'), asignado),
     seccion(T('inicio.tusProyectos'), proy),
   ].join(''), T('inicio.ledePersona'));
 }
@@ -768,7 +795,14 @@ function inicioJson(ctx) { return W.sinMarcas(inicioJsonCrudo(ctx)); }
 function inicioJsonCrudo(ctx) {
   const idioma = idiomaDe(ctx);
   if (ctx.quien.rol === 'maintainer') return { rol: 'maintainer', filas: filasInicioMantenedor(ctx.modelo || {}, { ahora: ctx.ahora, enlaceOperaciones: ctx.enlaceOperaciones, idioma, esperan: ctx.esperan }) };
-  return { rol: 'person', ...inicioDev(ctx.modelo || {}, { ahora: ctx.ahora, idioma }) };
+  const d = inicioDev(ctx.modelo || {}, { ahora: ctx.ahora, idioma });
+  const vivas = Array.isArray(ctx.asignadosEnVivo) ? ctx.asignadosEnVivo : [];
+  if (vivas.length) {
+    // con listas en vivo de sus máquinas, lo mismo que dibuja la página: lo juntado y las líneas de origen
+    const j = require('./access.js').juntarAsignados({ noche: (ctx.modelo || {}).pedidos, vivas, identidades: ctx.identidades });
+    d.pedidos = { estado: j.estado, ...(j.estado === 'medido' ? {} : { motivo: d.pedidos.motivo }), lista: j.estado === 'medido' ? j.lista : [], sin_medir: d.pedidos.sin_medir, lineas: lineasDeAsignado(j, ctx.ahora, idioma) };
+  }
+  return { rol: 'person', ...d };
 }
 
 function paginaSimple(titulo, texto, ctx = {}) { return layout(ctx, titulo, `<p class="lede">${esc(texto)}</p>`); }

@@ -662,10 +662,47 @@ function runsOfTheMailbox({ stateDir, now = Date.now(), problems = null }) {
 /** La ejecución de esta máquina de una historia, por el nombre de su archivo (no por su número). */
 const runOf = (story, runs) => runs.find((r) => r.archivo === story.archivo) || null;
 
-/** Quién tiene una historia: la sesión de su ejecución en esta máquina, o «sin asignar». */
-function whoOf(story, runs, { nameOf = () => null } = {}) {
+/**
+ * Quién tiene una historia: la sesión de su ejecución en esta máquina; si no, lo que dice la lista de lo asignado a la
+ * persona (`assigned`: 'yes' o 'no', de `assignedMatcher`); si no se sabe, «sin asignar».
+ */
+function whoOf(story, runs, { nameOf = () => null, assigned = null } = {}) {
   const r = runOf(story, runs);
-  return r ? `${nameOf(r.sessionId) || r.sessionId || 'una sesión'}, en esta máquina` : 'sin asignar';
+  if (r) return `${nameOf(r.sessionId) || r.sessionId || 'una sesión'}, en esta máquina`;
+  if (assigned === 'yes') return 'asignada a vos';
+  if (assigned === 'no') return 'no está asignada a vos';
+  return 'sin asignar';
+}
+
+/**
+ * El cruce de una historia con lo asignado a la persona (`mine`, de my-assigned.js `readMine`): `(historia, proyecto)
+ * → 'yes' | 'no' | null`. Cuenta sólo una lista medida de la plataforma que el perfil elige hoy para los pedidos de
+ * trabajo (`workPlatform`); si no, siempre null (como hoy). En Azure DevOps y ClickUp el cruce es por id; en GitHub, por
+ * número más `dueño/repo` igual al remoto del lugar de la historia, sin mayúsculas. Una lista recortada no dice «no».
+ */
+function assignedMatcher(mine, workPlatform) {
+  if (!mine || mine.estado !== 'medido' || !Array.isArray(mine.pedidos) || !mine.plataforma || mine.plataforma !== workPlatform) return () => null;
+  const ids = new Set();
+  const repoIds = new Set();
+  for (const p of mine.pedidos) {
+    const id = String((p && p.id) || '').trim().toLowerCase();
+    if (!id) continue;
+    ids.add(id);
+    if (p.proyecto) repoIds.add(`${String(p.proyecto).toLowerCase()}#${id}`);
+  }
+  const github = mine.plataforma === 'github';
+  return (story, project) => {
+    const w = String((story && story.trabajo) || '').trim().replace(/^#/, '').toLowerCase();
+    if (!w) return null;
+    let hit;
+    if (github) {
+      const m = /^github\/([^/]+\/[^/]+)$/.exec(String((project && project.remoto) || '').toLowerCase());
+      if (!m || !/^\d+$/.test(w)) return null;
+      hit = repoIds.has(`${m[1]}#${w}`);
+    } else hit = ids.has(w);
+    if (hit) return 'yes';
+    return mine.recortado ? null : 'no';
+  };
 }
 
 // Una lectura de más de una hora no se muestra: una historia pudo terminar desde entonces.
@@ -707,31 +744,33 @@ const inOrder = (list) => [...list].sort((a, b) => priorityRank(a) - priorityRan
  * para «Pendientes»; `pie`, lo que la tabla dice abajo. Todo va con `local: true`: es de esta máquina y no viaja al sitio.
  * `wordOf` dice el estado en palabras: las pone la oficina, que es la que habla.
  */
-function view({ snap, nota = null, runs = [], filas = [], nameOf = () => null, wordOf = (e) => e, now = Date.now() }) {
+function view({ snap, nota = null, runs = [], filas = [], nameOf = () => null, wordOf = (e) => e, now = Date.now(), mine = null, workPlatform = null }) {
   const howItGoes = (s) => [wordOf(s.estado), s.trabajo ? `pedido de trabajo ${s.trabajo}` : ''].filter(Boolean).join(' · ');
   const pie = nota ? [nota] : [];
   if (!snap) return { cards: [], rows: [], pie };
+  const assignedOf = assignedMatcher(mine, workPlatform);
   const onBoard = new Set(filas.filter((f) => f.historia && f.estado !== 'hecho').map((f) => String(f.historia)));
   const cards = [];
   const rows = [];
   for (const p of snap.proyectos || []) {
     const hs = inOrder(p.historias || []);
     if (!hs.length && !p.sinLeer) continue;
-    const mine = hs.filter((s) => runOf(s, runs)).length;
+    const here = hs.filter((s) => runOf(s, runs)).length;
     const parts = [];
-    if (mine) parts.push(`${mine} en esta máquina`);
-    if (hs.length - mine) parts.push(`${hs.length - mine} sin asignar`);
+    if (here) parts.push(`${here} en esta máquina`);
+    if (hs.length - here) parts.push(`${hs.length - here} sin asignar`);
     if (p.sinLeer) parts.push(p.sinLeer === 1 ? '1 no se pudo leer' : `${p.sinLeer} no se pudieron leer`);
     const fetched = Date.parse(p.traidoAt);
     if (p.deTuCopia) parts.push('de tu copia');
     else if (Number.isFinite(fetched)) parts.push(`traído ${ago(now - fetched)}`);
     const titles = hs.map((s) => s.titulo || s.archivo);
     const que = [...titles.slice(0, 2), ...(titles.length > 2 ? [`y ${titles.length - 2} más`] : [])].join('; ');
-    rows.push({ grupo: p.nombre, que, col: parts.join(' · '), seccion: SECTION, local: true, trabajos: hs.map((s) => ({ numero: String(s.id), titulo: s.titulo || s.archivo, quien: whoOf(s, runs, { nameOf }), como: howItGoes(s) })) });
-    for (const s of hs) if (!runOf(s, runs) && !onBoard.has(String(s.id))) cards.push(s);
+    rows.push({ grupo: p.nombre, que, col: parts.join(' · '), seccion: SECTION, local: true, trabajos: hs.map((s) => ({ numero: String(s.id), titulo: s.titulo || s.archivo, quien: whoOf(s, runs, { nameOf, assigned: assignedOf(s, p) }), como: howItGoes(s) })) });
+    for (const s of hs) if (!runOf(s, runs) && !onBoard.has(String(s.id))) cards.push({ s, assigned: assignedOf(s, p) });
   }
   for (const repo of snap.sinHistorias || []) pie.push(`En ${repo} no encontré sus historias`);
-  return { cards: inOrder(cards).map((s) => ({ titulo: `${s.id} · ${s.titulo || s.archivo}`, quien: 'sin asignar', hora: '', grupo: 'Historias', nota: howItGoes(s), local: true })), rows, pie };
+  const byStory = new Map(cards.map((c) => [c.s, c.assigned]));
+  return { cards: inOrder(cards.map((c) => c.s)).map((s) => ({ titulo: `${s.id} · ${s.titulo || s.archivo}`, quien: whoOf(s, [], { assigned: byStory.get(s) }), hora: '', grupo: 'Historias', nota: howItGoes(s), local: true })), rows, pie };
 }
 
 if (require.main === module) {
@@ -762,4 +801,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { WORK_DAYS, READY, OPEN, gitRunner, sessionFolders, projectsOf, placesFor, remoteKey, parseStory, readPlace, collect, refresh, refreshIfMoved, runsOfThisMachine, runsOfTheMailbox, runOf, whoOf, loadProducts, readSnapshot, inOrder, view, fetchedAt, ago };
+module.exports = { WORK_DAYS, READY, OPEN, gitRunner, sessionFolders, projectsOf, placesFor, remoteKey, parseStory, readPlace, collect, refresh, refreshIfMoved, runsOfThisMachine, runsOfTheMailbox, runOf, whoOf, assignedMatcher, loadProducts, readSnapshot, inOrder, view, fetchedAt, ago };

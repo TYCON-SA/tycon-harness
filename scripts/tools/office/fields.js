@@ -168,6 +168,16 @@ const CHARLA = record({
   recortada: flag,
 });
 
+// Lo asignado a la persona de la máquina: lo que deja my-assigned.js, con la misma lista blanca que la
+// noche. `nota` (el detalle del «no») y `ultimo_medido` no están en la forma: no viajan. `motivo` es sólo un código del
+// contrato de la capa de plataforma. Hasta ASSIGNED_MAX pedidos; lo que no entra en 64 KB se corta desde el final.
+const ASSIGNED_MAX = 200;
+const ASSIGNED_STATES = ['medido', 'no_medido'];
+const ASIGNADOS = record({
+  v: count, estado: oneOf(ASSIGNED_STATES), motivo: oneOf(require('../../lib/platform/contract.js').REASONS), plataforma: text, medido_en: text, recortado: flag,
+  pedidos: list(record({ id: text, proyecto: text, tipo: text, estado: text, asignado: text, dias_en_estado: count, enlace: text, dependencias: flag, titulo: text })),
+});
+
 function validHour(value) {
   const m = LOCAL_HOUR.exec(value);
   if (!m) return false;
@@ -304,16 +314,22 @@ function pickCharla(datos, home) {
   return pickFields(CHARLA.fields, datos && typeof datos === 'object' && !Array.isArray(datos) ? datos : {}, home, sanear);
 }
 
+/** Lo asignado que sale de la máquina: con la forma de `ASIGNADOS`, cada texto saneado y recortado. */
+function pickAsignados(datos, home) {
+  const { sanear } = require(path.join(__dirname, '..', '..', 'metrics', 'tokens-digest.js'));
+  return pickFields(ASIGNADOS.fields, datos && typeof datos === 'object' && !Array.isArray(datos) ? datos : {}, home, sanear);
+}
+
 /** El nombre de una sesión como sale en la foto: la conversación se busca en el sitio por ese mismo valor. */
 function sessionName(name, home) {
   const { sanear } = require(path.join(__dirname, '..', '..', 'metrics', 'tokens-digest.js'));
   return cleaned(text, String(name), home, sanear);
 }
 
-// El protocolo. Lo que la máquina le puede mandar al sitio y lo único que acepta de él. `charla` va sólo a un sitio cuyo
-// `ack` trae `puede` con `charla` (CAPABILITIES): uno anterior cierra con 1008 un tipo que no conoce.
-const MESSAGES = Object.freeze({ toSite: ['auth', 'foto', 'ping', 'charla'], toMachine: ['challenge', 'ack', 'pong'] });
-const CAPABILITIES = Object.freeze(['charla']);
+// El protocolo. Lo que la máquina le puede mandar al sitio y lo único que acepta de él. `charla` y `asignados` van sólo a
+// un sitio cuyo `ack` trae `puede` con su nombre (CAPABILITIES): uno anterior cierra con 1008 un tipo que no conoce.
+const MESSAGES = Object.freeze({ toSite: ['auth', 'foto', 'ping', 'charla', 'asignados'], toMachine: ['challenge', 'ack', 'pong'] });
+const CAPABILITIES = Object.freeze(['charla', 'asignados']);
 const CLOSE = Object.freeze({ pending: 4401, revoked: 4403, unknown: 4404, displaced: 4409, policy: 1008 });
 // lo pone el sitio al contestar sus rutas de la máquina: así se distingue del candado de la plataforma, que va delante
 const SITE_HEADER = 'x-tycon-offices';
@@ -350,4 +366,4 @@ const fingerprintOf = (publicKey) => crypto.createHash('sha256').update(Buffer.f
 /** La huella como la ven las personas: sus primeros 16 caracteres en grupos de cuatro, igual en la máquina y en el sitio. */
 const displayFingerprint = (fingerprint) => String(fingerprint).slice(0, 16).match(/.{1,4}/g).join('-');
 
-module.exports = { FIELDS, LOCAL_ONLY, CHARLA, TEXT_MAX, CHARLA_TEXT_MAX, CHARLA_EVERY_MS, CHARLA_GAP_MS, MAX_MESSAGE_BYTES, AGENT_STATES, validHour, pick, fitPhoto, pickCharla, sessionName, MESSAGES, CAPABILITIES, CLOSE, SITE_HEADER, SIGNATURE_PREFIX, NONCE_BYTES, siteAddress, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint, BOARD_SIGNATURE_PREFIX, BOARD_HEADERS, bodyHash, boardSignedText };
+module.exports = { FIELDS, LOCAL_ONLY, CHARLA, ASIGNADOS, ASSIGNED_MAX, pickAsignados, TEXT_MAX, CHARLA_TEXT_MAX, CHARLA_EVERY_MS, CHARLA_GAP_MS, MAX_MESSAGE_BYTES, AGENT_STATES, validHour, pick, fitPhoto, pickCharla, sessionName, MESSAGES, CAPABILITIES, CLOSE, SITE_HEADER, SIGNATURE_PREFIX, NONCE_BYTES, siteAddress, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint, BOARD_SIGNATURE_PREFIX, BOARD_HEADERS, bodyHash, boardSignedText };

@@ -1771,6 +1771,20 @@ function page(data, { live = null } = {}) {
   return PARTS.renderPage({ source: 'local', token: live.token, site, urlOf: moduleUrl(live), script: `page.js?t=${live.token}` });
 }
 
+/**
+ * Lo asignado a la persona de esta máquina, para «asignada a vos» en las historias de sus proyectos: la lista medida de
+ * my-assigned.js (null si está apagada, no medida o es de más de un día) y la plataforma que el perfil elige hoy para los
+ * pedidos de trabajo, con la que tiene que coincidir. Nada de esto viaja: las historias son de la máquina.
+ */
+function assignedInputs({ home, sdir, nowMs }) {
+  try {
+    const mine = require(path.join(__dirname, 'office', 'my-assigned.js')).readMine(sdir, { home, now: nowMs });
+    if (!mine) return { mine: null, workPlatform: null };
+    const c = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'platform.js')).choose('work-item.read');
+    return { mine, workPlatform: c && c.ok ? c.value.connector : null };
+  } catch { return { mine: null, workPlatform: null }; }
+}
+
 // Una clave de la configuración, con el mismo lector que el comando /org-site: sale 0 con el valor, 3 si no está y 2 si
 // la configuración no se pudo leer.
 function readConfigKey(key) {
@@ -2626,7 +2640,7 @@ async function collect(opts = {}) {
   const personSessions = new Set([...sessions].filter(([, s]) => s.kind === 'interactive').map(([sid]) => String(sid)));
   // las historias de tus proyectos: lo que dejó la lectura de fondo, que la foto no espera, y las ejecuciones de esta máquina
   const projectStories = { ...PS.readSnapshot(sdir, nowMs), runs: PS.runsOfThisMachine({ stateDir: sdir, now: nowMs }) };
-  if (projectStories.snap) Object.assign(projectStories, openStoriesInputs({ home, sdir, nowMs, sessions, coordinatorSid, codexHome: opts.codexHome, remembered, problems }));
+  if (projectStories.snap) Object.assign(projectStories, openStoriesInputs({ home, sdir, nowMs, sessions, coordinatorSid, codexHome: opts.codexHome, remembered, problems }), assignedInputs({ home, sdir, nowMs }));
   // la ficha de cada espera, con un solo tiempo para todas; quien llama con su propio límite lo pasa en `riskUntil`
   const budget = waitCard.newBudget({ until: opts.riskUntil });
   const ownerCard = ({ row, sid }) => waitCard.card({ row, marker: waitCard.markerOf(sdir, sid), budget });

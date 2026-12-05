@@ -159,7 +159,25 @@ deciden en el repo de operaciones, donde la noche dejó su foto. Las fichas son:
 ![Inicio de quien mantiene: «Qué decidir hoy», con fichas en Decidir, Nada y No medido](sitio-de-la-organizacion/capturas/inicio-quien-mantiene.png)
 
 Para **una persona** es «Lo tuyo»: sus ejecuciones de los últimos 7 días (con un enlace a Ejecuciones), sus pedidos de cambio
-abiertos, lo que tiene asignado (con hasta un día de atraso, porque sale de la foto de la noche) y sus proyectos.
+abiertos, lo que tiene asignado y sus proyectos.
+
+**Lo que tenés asignado, en vivo.** La máquina de cada dev lee lo que su persona tiene asignado con su propio token (el
+mismo de su conector de plataforma) cada 5 minutos, y enseguida al abrir una sesión o la oficina y cuando una ejecución
+toma o suelta una historia; se lo manda al sitio por la conexión de su oficina. El sitio no tiene una credencial de la
+plataforma ni la consulta.
+
+- **Qué viaja**: lo de la lista blanca de la noche (número, proyecto, tipo, estado, la cuenta de la plataforma, días en
+  el estado, enlace y título), nunca el nombre para mostrar ni el token. Si la lectura falla, viaja sólo el código del
+  motivo.
+- **Quién lo ve**: sólo la persona confirmada de esa máquina, en su Inicio. No entra al resto del sitio: no lo ve quien
+  mantiene, ni otra persona, ni la pestaña Oficinas, y no se escribe a disco. La persona sale de la clave de la máquina,
+  nunca del mensaje; una máquina sin confirmar no manda nada, y una que pasó a otra persona no muestra lo de antes.
+- **Con lo de la noche**: de cada plataforma gana lo más nuevo. Debajo de la lista, una línea por origen («al día hace
+  N min, desde tu máquina» o «de la noche del dd/mm»); si tu máquina no pudo leer, lo dice, y se ve lo de la noche.
+  Si la cuenta de la plataforma no es una de tus identidades, la línea lo dice: así se nota un token equivocado.
+- **Cómo se apaga**: `assigned.live: off` en el perfil del equipo (Configuración → Lo asignado en vivo), para toda la
+  organización; una máquina sola, con `TYCON_ASSIGNED_LIVE=0`. Cada cuántos minutos: `assigned.every_minutes` (de 1 a
+  1440). Apagado, el Inicio muestra lo de la noche, como antes.
 
 ![Inicio de una persona: tus ejecuciones, tus pull requests abiertos, lo que tenés asignado y tus proyectos](sitio-de-la-organizacion/capturas/inicio-persona.png)
 

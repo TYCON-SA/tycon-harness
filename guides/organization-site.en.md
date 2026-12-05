@@ -162,7 +162,25 @@ The cards are:
 ![A maintainer's Home: "What to decide today", with cards in Decide, Nothing and Not measured](sitio-de-la-organizacion/capturas/inicio-quien-mantiene.png)
 
 For **a person** it is "Your things": their runs of the last 7 days (with a link to Runs), their open change
-requests, what is assigned to them (up to a day behind, since it comes from the night snapshot) and their projects.
+requests, what is assigned to them and their projects.
+
+**What is assigned to you, live.** Each dev's machine reads what is assigned to its person with their own token (the
+same one their platform connector uses) every 5 minutes, and right away when a session or the office opens and when a
+run takes or drops a story; it sends it to the site over its office connection. The site holds no platform credential
+and does not query the platform.
+
+- **What travels**: the night's whitelist (number, project, type, state, the platform account, days in the state, link
+  and title), never the display name nor the token. If the read fails, only the reason's code travels.
+- **Who sees it**: only the confirmed person of that machine, on their Home. It does not enter the rest of the site:
+  neither maintainers nor other people nor the Offices tab see it, and it is not written to disk. The person comes from
+  the machine's key, never from the message; an unconfirmed machine sends nothing, and one that moved to another person
+  does not show the old list.
+- **With the night's read**: for each platform the newest wins. Below the list, one line per source ("up to date N min
+  ago, from your machine" or "from the night of dd/mm"); if your machine could not read, it says so and the night's read
+  shows. If the platform account is not one of your identities, the line says so: that is how a wrong token shows.
+- **How to turn it off**: `assigned.live: off` in the team profile (Configuration → Live assigned work), for the whole
+  organization; a single machine, with `TYCON_ASSIGNED_LIVE=0`. How often: `assigned.every_minutes` (1 to 1440). Off,
+  Home shows the night's read, as before.
 
 ![A person's Home: your runs, your open pull requests, what is assigned to you and your projects](sitio-de-la-organizacion/capturas/inicio-persona.png)
 
