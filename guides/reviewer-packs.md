@@ -37,8 +37,11 @@ núcleo no reciben notas, porque no corren con el pedido que arma el pipeline: e
 
 **El revisor** es un `.md` con frontmatter (`name`, `tools`, `model`, `description`) y un catálogo de reglas. Cada regla
 tiene un ID con el prefijo del revisor (`FASTAPI-C1` es crítica, `FASTAPI-W1` es un aviso), y cada hallazgo sale como
-`- [FASTAPI-C1] archivo:línea …`. Copiá uno de los dos del ejemplo y cambiale el nombre, el prefijo y las reglas. Dos
-paquetes no pueden declarar el mismo agente.
+`- [FASTAPI-C1] archivo:línea …`. Su respuesta termina siempre con el renglón de veredicto
+(`Veredicto: hallazgos (FASTAPI-C1, FASTAPI-C1) · bloquea: sí`, o `Veredicto: limpio`), con la regla una vez por
+hallazgo: lo lee el arnés, y sin ese renglón el reporte queda como no leído y la historia no cierra. Copiá uno de los dos
+del ejemplo, que ya lo piden, y cambiale el nombre, el prefijo y las reglas. Dos paquetes no pueden declarar el mismo
+agente.
 
 **Las instrucciones de un revisor viven en su paquete**: en `packs/<paquete>/agents/<revisor>.md`, o en la carpeta que
 declare `agents` en el `pack.json`. Uno que sólo está en `agents/` de la raíz del perfil es un problema, y el pipeline lo

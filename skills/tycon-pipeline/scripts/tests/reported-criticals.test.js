@@ -399,6 +399,26 @@ test('Findings_CoreReviewersCloseWithVerdict — los revisores del núcleo y el 
   assert.doesNotMatch(paso, /detalle completo en <esa ruta>/, 'el paso todavía le pide al revisor escribir su detalle a un archivo');
 });
 
+// Los revisores de los paquetes que viajan en esta copia (`packs/*/agents/`) y los del paquete de ejemplo que la guía
+// manda copiar (`examples/packs/*/agents/`) también piden el renglón: uno copiado del ejemplo sin él queda «no leído» y
+// la historia no cierra (el revisor de Go nació así, y lo vio recién la noche, con el árbol armado).
+test('Findings_PackReviewersCloseWithVerdict — los revisores de los paquetes de esta copia y los del ejemplo piden el renglón de veredicto @story-8.83 @ac-1', () => {
+  const raiz = path.join(SCRIPTS, '..', '..', '..');
+  const revisores = [];
+  for (const base of ['packs', path.join('examples', 'packs')]) {
+    const dir = path.join(raiz, base);
+    if (!fs.existsSync(dir)) continue;
+    for (const p of fs.readdirSync(dir, { withFileTypes: true }).filter((d) => d.isDirectory())) {
+      const agentes = path.join(dir, p.name, 'agents');
+      if (!fs.existsSync(agentes)) continue;
+      for (const f of fs.readdirSync(agentes).filter((n) => n.endsWith('.md'))) revisores.push(path.join(base, p.name, 'agents', f));
+    }
+  }
+  assert.ok(revisores.some((f) => f.startsWith('examples')), `no encontré los revisores del ejemplo en ${raiz}: la lista vino corta`);
+  const sinRenglon = revisores.filter((f) => !RE_PIDE_VEREDICTO.test(fs.readFileSync(path.join(raiz, f), 'utf8')));
+  assert.deepStrictEqual(sinRenglon, [], `no piden cerrar con la regla una vez por hallazgo: ${sinRenglon.join(', ')}`);
+});
+
 // ── T13 ────────────────────────────────────────────────────────────────────────────────────────────────────────────
 // Un revisor que salió (el registro de lanzamientos de la sesión, el que cuenta check-count, lo tiene) y cuyo lanzamiento
 // no quedó en el registro de críticos: sin el cruce con ese registro, el cierre no lo veía y pasaba como «nada que decir».
