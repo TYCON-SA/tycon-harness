@@ -392,7 +392,25 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     return total;
   }
 
-  async function migrarParte(cuerpo) {
+  /**
+   * Una migración nueva de una clave deja de lado las que esa misma clave empezó y no terminó: la máquina que repite
+   * «desde el principio» (AC 13 y 14) no queda frenada por sus propios intentos, y una sola clave no ocupa todas las
+   * migraciones abiertas del sitio.
+   */
+  async function soltarLasDe(huellaDeQuien, salvo) {
+    let nombres = [];
+    try { nombres = await fsp.readdir(dir); } catch { return; }
+    for (const n of nombres) {
+      if (!n.startsWith('migracion-') || path.join(dir, n) === salvo) continue;
+      const carpeta = path.join(dir, n);
+      try {
+        const de = JSON.parse(await fsp.readFile(path.join(carpeta, 'inicio.json'), 'utf8')).huella;
+        if (de && de === huellaDeQuien) await fsp.rm(carpeta, { recursive: true, force: true });
+      } catch { /* sin dueño legible: la borra el vencimiento de las 24 h */ }
+    }
+  }
+
+  async function migrarParte(cuerpo, quien = {}) {
     const { id, n, total, archivo, trozo, huella } = cuerpo;
     if (typeof id !== 'string' || !MIGRACION_ID.test(id)) return regla(['la migración va con su id: letras, números y guiones']);
     if (!Number.isInteger(total) || total < 1 || total > MIGRACION_PARTES_MAX || !Number.isInteger(n) || n < 1 || n > total) return regla([`la parte va con n y total, enteros, n de 1 a total (hasta ${MIGRACION_PARTES_MAX})`]);
@@ -410,11 +428,12 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     const carpeta = carpetaDe(id);
     let existe = true;
     try { await fsp.access(carpeta); } catch { existe = false; }
+    if (!existe && esHuella(quien.huella)) await soltarLasDe(quien.huella, carpeta);
     if (!existe && (await migracionesAbiertas()) >= MIGRACIONES_ABIERTAS_MAX) return falla(429, 'migraciones_abiertas', `ya hay ${MIGRACIONES_ABIERTAS_MAX} migraciones sin terminar en el sitio: se borran solas a las 24 h`);
     if (existe && (await bytesDe(carpeta)) + Buffer.byteLength(trozo) > MIGRACION_BYTES_MAX) return demasiado('las partes recibidas');
     await fsp.mkdir(carpeta, { recursive: true });
     const inicio = path.join(carpeta, 'inicio.json');
-    try { await fsp.writeFile(inicio, JSON.stringify({ at: ahora() }), { flag: 'wx' }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    try { await fsp.writeFile(inicio, JSON.stringify({ at: ahora(), ...(esHuella(quien.huella) ? { huella: quien.huella } : {}) }), { flag: 'wx' }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
     await escribirAparte(path.join(carpeta, `parte-${n}.json`), JSON.stringify({ n, total, archivo, trozo, huella, ...(n === 1 ? { indice: cuerpo.indice } : {}) }));
     return ok({ n, total });
   }

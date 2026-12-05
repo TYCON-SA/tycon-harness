@@ -281,14 +281,21 @@ test('T30 Migrate_Topes_NoLlenaElDisco @story-8.341 @ac-12', async () => {
   const grande = await parte('g1', { tablero: { sha256: sha(t), bytes: 64 * 1024 * 1024 } });
   assert.strictEqual(grande.status, 413);
   assert.match(grande.cuerpo.motivo, /tope/);
-  // a lo sumo 3 migraciones abiertas a la vez
+  // a lo sumo 3 migraciones abiertas a la vez, de claves distintas
   const chico = { tablero: { sha256: sha(t), bytes: 1 } };
-  for (const id of ['a1', 'a2', 'a3']) assert.strictEqual((await parte(id, chico)).status, 200);
-  const cuarta = await parte('a4', chico);
+  const de = (c) => ({ ...quien, huella: c.repeat(64) });
+  const parteDe = (id, q) => tb.atender({ comando: 'migrar-parte', zona: ZONA, pedido: `${id}-1`, id, n: 1, total: 2, archivo: 'tablero', trozo: t, huella: sha(t), indice: chico }, q);
+  for (const [id, c] of [['a1', 'a'], ['a2', 'b'], ['a3', 'c']]) assert.strictEqual((await parteDe(id, de(c))).status, 200);
+  const cuarta = await parteDe('a4', de('d'));
   assert.strictEqual(cuarta.status, 429);
   assert.strictEqual(cuarta.cuerpo.codigo, 'migraciones_abiertas');
   // una de las abiertas sigue recibiendo partes
-  assert.strictEqual((await parte('a1', chico)).status, 200);
+  assert.strictEqual((await parteDe('a1', de('a'))).status, 200);
+  // la clave que repite desde el principio deja de lado su intento anterior: no queda frenada por sí misma
+  assert.strictEqual((await parteDe('a5', de('a'))).status, 200, 'la misma clave, otra migración');
+  const abiertas = fs.readdirSync(path.join(dataDir, 'board')).filter((x) => x.startsWith('migracion-')).sort();
+  assert.deepStrictEqual(abiertas, ['migracion-a2', 'migracion-a3', 'migracion-a5']);
+  for (const id of ['a6', 'a7', 'a8']) assert.strictEqual((await parteDe(id, de('b'))).status, 200, 'una clave puede reintentar sin límite');
   // un nombre que sólo existe en el prototipo («constructor», «toString») no es un archivo
   for (const archivo of ['constructor', 'toString', '__proto__']) {
     const raro = await tb.atender({ comando: 'migrar-parte', zona: ZONA, pedido: `x-${archivo}`, id: 'a1', n: 2, total: 2, archivo, trozo: t, huella: sha(t) }, quien);
