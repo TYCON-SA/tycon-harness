@@ -1058,7 +1058,10 @@ be, to copy it and open the request by hand.
   wait for a person. With the cut, the wait doesn't carry the conversation into every turn: the new session starts with
   a notice that says which run to resume. It is never offered with a reviewer, the adversarial pass or the plan review
   in flight. Empty means `off`: the run stays in the same session. A machine overrides it with `TYCON_PIPELINE_CUT`. It
-  lives in `team-profile.json` → `pipeline.cut_session`.
+  lives in `team-profile.json` → `pipeline.cut_session`. And whether the run writes its live comment (the steps and each
+  criterion) on the change request and on the story's work item, one comment edited in place. Empty means `on`; `off`
+  turns it off on every machine of the organization. A session turns it off for itself with `TYCON_STATUS_COMMENT=0`.
+  It lives in `team-profile.json` → `pipeline.status_comment`.
 - **Integrations**: which services each machine uses (the time clock, the memory, the mailbox, the
   night, the CodeGraph code index); a machine can turn one off for itself. With CodeGraph on, the installer sets it up
   for each dev and the harness warns when a machine lacks it. It lives in `team-profile.json`, in the profile repo. A
