@@ -131,15 +131,15 @@ if echo "$reg" | grep '"regla":"otra"' >/dev/null && ! echo "$reg" | grep -F "/U
 else
   no "T5 la línea quedó: $reg"
 fi
-# el freno antes de publicar: sus cinco reglas son códigos; cualquier otra cosa sale `otra`
+# el freno antes de publicar: sus seis reglas son códigos; cualquier otra cosa sale `otra`
 mundo
-for regla in finding could-not-look unreadable-text; do anotar public-push-guard "$regla" bloqueo 'gh pr create'; done
+for regla in finding could-not-look unreadable-text api-push; do anotar public-push-guard "$regla" bloqueo 'gh pr create'; done
 for regla in clean generic-only; do anotar public-push-guard "$regla" paso 'gh pr create'; done
 anotar public-push-guard "lo del cliente Zorblax" bloqueo 'gh pr create --title "lo de Zorblax"'
 reg="$(cat "$(REG)" 2>/dev/null || true)"
 codigos="$(echo "$reg" | grep -o '"freno":"public-push-guard","regla":"[a-z-]*","veredicto":"[a-z]*"' | sed 's/.*"regla":"\([a-z-]*\)","veredicto":"\([a-z]*\)"/\1=\2/' | tr '\n' ' ')"
-if [ "$codigos" = "finding=bloqueo could-not-look=bloqueo unreadable-text=bloqueo clean=paso generic-only=paso otra=bloqueo " ] && ! echo "$reg" | grep -i "zorblax" >/dev/null; then
-  ok "T5 el freno antes de publicar anota sus cinco reglas por su código; una frase suelta sale otra, y su texto no se escribe"
+if [ "$codigos" = "finding=bloqueo could-not-look=bloqueo unreadable-text=bloqueo api-push=bloqueo clean=paso generic-only=paso otra=bloqueo " ] && ! echo "$reg" | grep -i "zorblax" >/dev/null; then
+  ok "T5 el freno antes de publicar anota sus seis reglas por su código; una frase suelta sale otra, y su texto no se escribe"
 else
   no "T5 (freno antes de publicar) quedó: $codigos"
 fi

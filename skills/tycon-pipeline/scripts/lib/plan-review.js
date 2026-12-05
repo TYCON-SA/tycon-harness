@@ -1283,6 +1283,19 @@ function rutinaParaDelegar({ marker = null, story = null, repo = null } = {}) {
 }
 
 /**
+ * `rutinaParaDelegar` medido con el marcador de la sesión `destino`, como lo corre marker.js al eximir de la comparación
+ * con main por delegación. El freno lo pregunta antes de desviarle esa firma a la coordinadora: con la historia delicada,
+ * marker.js la niega y el dueño se quedaba sin renglón en su lista (T-542). null para delegar, o `{ codigo: 2, motivo }`;
+ * sin poder leer el marcador, cuenta como delicada.
+ */
+function rutinaDelDestino({ estado, destino } = {}) {
+  if (!estado || !SESION.test(String(destino || ''))) return no('historia delicada o sin saber: no sé de qué sesión es la firma, y sin persona no sale');
+  let marker;
+  try { marker = marcadorDe(estado, String(destino)); } catch (e) { return no(`historia delicada o sin saber: ${e.message}, y sin persona no sale`); }
+  return rutinaParaDelegar({ marker });
+}
+
+/**
  * Lo que la aprobación del plan comprueba con el pedido sin gastar: sólo por delegación; la ventana y la terminal, no.
  * La aprobación sin click de la propia sesión no pasa por acá: `complete-step approve-plan` llama a `antesDeAprobar`
  * directo, con la propia sesión como firmante y destino.
@@ -1452,7 +1465,7 @@ function guardarUso(estado, lanza, destino) {
 
 module.exports = {
   rutaResultado, resultadosGuardados, guardarResultado, rutaUso, guardarUso, configUsada, CARPETA, VEREDICTOS, APROBADOS, KINDS, CHOICES, configDeLaOrganizacion, veredictoDe, comandoLite, preparar, anotar, leerConstancia,
-  ultimaDelDestino, antesDeAprobar, planParaDelegar, rutinaParaDelegar, antesDelPlan, planDe, rutaConstancia, anotarPregunta, anotarRespuesta, skipPorElPerfil, preguntasAbiertas,
+  ultimaDelDestino, antesDeAprobar, planParaDelegar, rutinaParaDelegar, rutinaDelDestino, antesDelPlan, planDe, rutaConstancia, anotarPregunta, anotarRespuesta, skipPorElPerfil, preguntasAbiertas,
   eligioSeguir, respuestaDe, rechazosSeguidos, hallazgosCorregidos, lineaDelCuadro, accionDelPlan, coordinadoraQueAtiende, anotarPedido, pedidosA, estadoDelPedido, revisionEnCurso, PEDIDO, huellaDe, designadaDeVerdad, sha,
   tieneRenglon, sesionesDeLaCorrida, ultimaDeLaCorrida, mismaCorrida, corridaDe, parteDe, problemaDelAprobador, textoPropioPorLaRevision, textoDeLaAprobacion, revisionEnContra, esProblemaDelAprobador, revisionesViejas, textoDeConstruccion, huellaDeConstruccion, cuartaVuelta, VUELTAS_SIN_PREGUNTAR,
   textoDeConvergencia, previosDe, VUELTA_PARA_PARTIR,

@@ -57,6 +57,12 @@
       "requiere": []
     },
     {
+      "__nota": "el censo de reglas escritas que nada hace cumplir (scripts/tools/unenforced-rules.js): cuenta los «nunca» y «siempre» de las guías y los CLAUDE.md, y ve sólo los controles que existen. Arneses de juguete y una pasada sobre el árbol; un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/unenforced-rules.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el banco no deja pasar un freno que para sin decir cómo seguir: un callejón nuevo es rojo, la deuda de antes (way-forward-debt.json) sólo se achica. Corre el banco con casos de juguete; segundos.",
       "raiz": "arnes",
       "ruta": "tests/bench-way-forward.test.js",
@@ -3001,6 +3007,18 @@
     {
       "raiz": "arnes",
       "ruta": "tests/office-board-forecast.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "board.js contra el tablero del sitio: la elección sitio o local, la copia, la cola sin red, los choques y los hechos de la oficina (historia 8.341).",
+      "raiz": "arnes",
+      "ruta": "tests/office-board-remote.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la migración del tablero de una máquina al sitio, en partes de menos de 64 KB (historia 8.341).",
+      "raiz": "arnes",
+      "ruta": "tests/office-board-migrate.test.js",
       "requiere": []
     },
     {

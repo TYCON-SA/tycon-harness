@@ -34,7 +34,22 @@ const DESCARTADOS_EN_RESPUESTA = 20;
 // el archivo de firmas vistas se rehace cuando sus renglones pasan del doble de las vigentes más este margen
 const FIRMAS_MARGEN = 64;
 const CAMBIOS = ['add', 'set', 'close', 'drop', 'due', 'save', 'restore', 'sync'];
-const LECTURAS = ['read', 'photos'];
+const LECTURAS = ['read', 'photos', 'hechos', 'copias'];
+// la migración del tablero de una máquina (historia 8.341): sólo tiene sentido sin tablero, así que se atiende antes del
+// corte por estado y no pasa por la repetición de `meta.pedidos`, que vive en un tablero que todavía no existe
+const MIGRAR = ['migrar-parte', 'migrar-armar', 'migrar-confirmar'];
+const MIGRACION_ID = /^[\w-]{1,64}$/;
+// los topes de la migración, para que una clave aprobada no llene el disco del sitio: un tablero de verdad (500 hechos,
+// un año de fotos) pesa menos de 2 MB
+const MIGRACION_BYTES_MAX = 16 * 1024 * 1024;
+const MIGRACION_PARTES_MAX = 400;
+const MIGRACIONES_ABIERTAS_MAX = 3;
+// los archivos que sube la migración, con su nombre en `board/`
+const MIGRACION_ARCHIVOS = { tablero: 'tablero.json', numeros: 'tablero-numeros.json', fotos: 'tablero-fotos.json', hechos: 'tablero-hechos.json' };
+// sólo las claves propias: «constructor» o «toString» se resuelven por el prototipo y no son archivos
+const esArchivo = (k) => typeof k === 'string' && Object.hasOwn(MIGRACION_ARCHIVOS, k);
+// el registro de hechos del sitio: los más nuevos, como el de la máquina (board-core FACTS_KEPT)
+const HECHOS_GUARDADOS = 500;
 const HECHO_TEXTOS = ['historia', 'titulo', 'quien', 'tarea'];
 
 const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
@@ -128,7 +143,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
   const f = dir ? {
     tablero: path.join(dir, 'tablero.json'), numeros: path.join(dir, 'tablero-numeros.json'), estado: path.join(dir, 'estado.json'),
     historia: path.join(dir, 'historia.jsonl'), fotos: path.join(dir, 'tablero-fotos.json'), firmas: path.join(dir, 'firmas-vistas.jsonl'),
-    copias: path.join(dir, 'board-backups'),
+    copias: path.join(dir, 'board-backups'), hechos: path.join(dir, 'tablero-hechos.json'), migracion: path.join(dir, 'migracion.json'),
   } : null;
 
   // un cambio por vez: cada pedido espera al anterior, sin trabar el proceso
@@ -277,6 +292,253 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     }
   }
 
+  /**
+   * Suma entradas al registro de hechos del sitio (`board/tablero-hechos.json`, los 500 más nuevos), con la máquina que
+   * las mandó. El cambio ya quedó: un registro que no se escribe se anota en el log y no deshace nada.
+   */
+  async function anotarHechos(entradas, quien) {
+    if (!entradas.length) return;
+    try {
+      let previos = [];
+      try { const v = (await leerJson(f.hechos)).valor; if (Array.isArray(v)) previos = v; } catch (e) { log(`tablero: el registro de hechos estaba roto, empiezo otro (${e.message})`); }
+      const anotado = new Date(ahora()).toISOString();
+      const nuevas = entradas.map((x) => ({ ...x, anotado, maquina: quien.maquina }));
+      await escribirAparte(f.hechos, `${JSON.stringify([...previos, ...nuevas].slice(-HECHOS_GUARDADOS), null, 2)}\n`);
+    } catch (e) { log(`tablero: no anoté los hechos (${e.code || e.message})`); }
+  }
+
+  /** La lectura `hechos`: el registro del sitio, los 500 más nuevos. */
+  async function leerHechos() {
+    try {
+      const v = (await leerJson(f.hechos)).valor;
+      return ok({ hechos: Array.isArray(v) ? v.slice(-HECHOS_GUARDADOS) : [] });
+    } catch (e) { return falla(500, 'disco', `no pude leer el registro de hechos (${e.code || e.message})`); }
+  }
+
+  /** La lectura `copias`: las copias del tablero del sitio, la más nueva primero, como `backups` de la máquina. */
+  async function leerCopias(tz) {
+    let nombres;
+    try { nombres = (await fsp.readdir(f.copias)).filter((x) => B.BACKUP_NAME.test(x)); } catch (e) {
+      if (e.code === 'ENOENT') return ok({ copias: [] });
+      return falla(500, 'disco', `no pude leer las copias (${e.code || e.message})`);
+    }
+    const copias = [];
+    for (const nombre of nombres) {
+      let at = 0;
+      let pend = null;
+      try {
+        const file = path.join(f.copias, nombre);
+        at = (await fsp.stat(file)).mtimeMs;
+        const v = JSON.parse(await fsp.readFile(file, 'utf8'));
+        if (esObjeto(v) && Array.isArray(v.pendientes)) pend = v.pendientes;
+      } catch { /* se lista como ilegible */ }
+      copias.push({ nombre, at, filas: pend ? pend.length : null, abiertas: pend ? pend.filter((p) => esObjeto(p) && p.estado !== 'hecho').length : null, hora: at ? B.localIso(at, tz) : null });
+    }
+    copias.sort((a, b) => b.at - a.at || b.nombre.localeCompare(a.nombre));
+    return ok({ copias: copias.map(({ at: _a, ...resto }) => resto) });
+  }
+
+  // ── La migración (historia 8.341): los bytes de los archivos de una máquina, en partes, armados aparte y confirmados ──
+
+  const carpetaDe = (id) => path.join(dir, `migracion-${id}`);
+
+  /** Las migraciones sin terminar de más de 24 h, por la hora en que llegó su primera parte, se borran. */
+  async function limpiarMigraciones() {
+    let nombres = [];
+    try { nombres = await fsp.readdir(dir); } catch { return; }
+    for (const n of nombres) {
+      if (!n.startsWith('migracion-')) continue;
+      const carpeta = path.join(dir, n);
+      try {
+        let at = null;
+        try { at = JSON.parse(await fsp.readFile(path.join(carpeta, 'inicio.json'), 'utf8')).at; } catch { at = (await fsp.stat(carpeta)).mtimeMs; }
+        if (Number.isFinite(at) && ahora() - at > DIA_MS) await fsp.rm(carpeta, { recursive: true, force: true });
+      } catch { /* la borra la próxima */ }
+    }
+  }
+
+  /** Quién migró y cuándo, de la marca; null sin marca. */
+  async function marcaDeMigracion() {
+    try { const v = (await leerJson(f.migracion)).valor; return esObjeto(v) ? v : null; } catch { return null; }
+  }
+  async function yaMigrado() {
+    const m = await marcaDeMigracion();
+    const quien = m ? `: lo migró ${m.persona} desde ${m.maquina} el ${String(m.hora || '').slice(0, 10)}` : '';
+    return falla(409, 'ya_migrado', `el sitio ya tiene tablero${quien}. No se pisa: los cambios van con board.js contra el sitio`);
+  }
+  async function hayTablero() {
+    try { await fsp.access(f.tablero); return true; } catch { return false; }
+  }
+
+  const esHuella = (v) => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
+  function indiceProblema(indice) {
+    if (!esObjeto(indice)) return 'la primera parte trae el índice de los archivos';
+    if (!indice.tablero) return 'el índice trae el tablero';
+    for (const [k, v] of Object.entries(indice)) {
+      if (!esArchivo(k)) return `el índice trae un archivo que no conozco («${String(k).slice(0, 20)}»)`;
+      if (!esObjeto(v) || !esHuella(v.sha256) || !Number.isInteger(v.bytes) || v.bytes < 0) return `el índice de ${k} va como { sha256, bytes }`;
+    }
+    return null;
+  }
+
+  const demasiado = (que) => falla(413, 'migracion_grande', `${que} pasa${que.startsWith('las ') ? 'n' : ''} del tope de ${MIGRACION_BYTES_MAX / (1024 * 1024)} MB de una migración: no la tomé`);
+  async function migracionesAbiertas() {
+    return (await fsp.readdir(dir)).filter((x) => x.startsWith('migracion-')).length;
+  }
+  /** Los bytes que ya ocupa una migración en el disco. */
+  async function bytesDe(carpeta) {
+    let total = 0;
+    for (const x of await fsp.readdir(carpeta)) { try { total += (await fsp.stat(path.join(carpeta, x))).size; } catch { /* se fue */ } }
+    return total;
+  }
+
+  /**
+   * Una migración nueva de una clave deja de lado las que esa misma clave empezó y no terminó: la máquina que repite
+   * «desde el principio» (AC 13 y 14) no queda frenada por sus propios intentos, y una sola clave no ocupa todas las
+   * migraciones abiertas del sitio.
+   */
+  async function soltarLasDe(huellaDeQuien, salvo) {
+    let nombres = [];
+    try { nombres = await fsp.readdir(dir); } catch { return; }
+    for (const n of nombres) {
+      if (!n.startsWith('migracion-') || path.join(dir, n) === salvo) continue;
+      const carpeta = path.join(dir, n);
+      try {
+        const de = JSON.parse(await fsp.readFile(path.join(carpeta, 'inicio.json'), 'utf8')).huella;
+        if (de && de === huellaDeQuien) await fsp.rm(carpeta, { recursive: true, force: true });
+      } catch { /* sin dueño legible: la borra el vencimiento de las 24 h */ }
+    }
+  }
+
+  async function migrarParte(cuerpo, quien = {}) {
+    const { id, n, total, archivo, trozo, huella } = cuerpo;
+    if (typeof id !== 'string' || !MIGRACION_ID.test(id)) return regla(['la migración va con su id: letras, números y guiones']);
+    if (!Number.isInteger(total) || total < 1 || total > MIGRACION_PARTES_MAX || !Number.isInteger(n) || n < 1 || n > total) return regla([`la parte va con n y total, enteros, n de 1 a total (hasta ${MIGRACION_PARTES_MAX})`]);
+    if (!esArchivo(archivo)) return regla([`la parte va con archivo: ${Object.keys(MIGRACION_ARCHIVOS).join(', ')}`]);
+    if (typeof trozo !== 'string') return regla(['la parte va con su trozo de texto']);
+    if (huella !== sha(trozo)) return falla(422, 'huella', `la huella de la parte ${n} no coincide con su contenido: llegó cambiada. Se repite la migración desde el principio`);
+    if (n === 1) {
+      const p = indiceProblema(cuerpo.indice);
+      if (p) return regla([p]);
+      const declarados = Object.values(cuerpo.indice).reduce((s, v) => s + v.bytes, 0);
+      if (declarados > MIGRACION_BYTES_MAX) return demasiado(`el tablero que llega pesa ${declarados} bytes`);
+    }
+    if (await hayTablero()) return yaMigrado();
+    await limpiarMigraciones();
+    const carpeta = carpetaDe(id);
+    let existe = true;
+    try { await fsp.access(carpeta); } catch { existe = false; }
+    if (!existe && esHuella(quien.huella)) await soltarLasDe(quien.huella, carpeta);
+    if (!existe && (await migracionesAbiertas()) >= MIGRACIONES_ABIERTAS_MAX) return falla(429, 'migraciones_abiertas', `ya hay ${MIGRACIONES_ABIERTAS_MAX} migraciones sin terminar en el sitio: se borran solas a las 24 h`);
+    if (existe && (await bytesDe(carpeta)) + Buffer.byteLength(trozo) > MIGRACION_BYTES_MAX) return demasiado('las partes recibidas');
+    await fsp.mkdir(carpeta, { recursive: true });
+    const inicio = path.join(carpeta, 'inicio.json');
+    try { await fsp.writeFile(inicio, JSON.stringify({ at: ahora(), ...(esHuella(quien.huella) ? { huella: quien.huella } : {}) }), { flag: 'wx' }); } catch (e) { if (e.code !== 'EEXIST') throw e; }
+    await escribirAparte(path.join(carpeta, `parte-${n}.json`), JSON.stringify({ n, total, archivo, trozo, huella, ...(n === 1 ? { indice: cuerpo.indice } : {}) }));
+    return ok({ n, total });
+  }
+
+  /** Los archivos de la migración juntados y validados, sin escribir nada; `{ problema }` si algo falta o no pasa. */
+  /**
+   * Lo que el sitio acepta en el `meta` de un tablero que llega entero (save, migración): «Te toca» como textos, sus
+   * fechas como un mapa de textos y el inicio del pronóstico como un día que existe. Lo que no pasa dejaría a todas las
+   * máquinas sin poder leer el tablero.
+   */
+  function problemasDeMeta(meta) {
+    if (meta == null) return [];
+    if (!esObjeto(meta)) return ['el meta del tablero va como un objeto'];
+    const ps = [];
+    if (meta.teToca != null && !(Array.isArray(meta.teToca) && meta.teToca.every((x) => typeof x === 'string' && x.length <= B.TEXT_MAX))) ps.push(`«Te toca» va como una lista de textos de hasta ${B.TEXT_MAX} letras`);
+    if (meta.teTocaDesde != null && !(esObjeto(meta.teTocaDesde) && Object.values(meta.teTocaDesde).every((x) => typeof x === 'string'))) ps.push('las fechas de «Te toca» van como un mapa de textos');
+    if (meta.pronosticoDesde != null) { const p = B.metaProblem('pronosticoDesde', meta.pronosticoDesde); if (p) ps.push(p.split('. ')[0]); }
+    return ps;
+  }
+
+  async function juntar(id) {
+    const carpeta = carpetaDe(id);
+    const leerParte = async (n) => { try { return JSON.parse(await fsp.readFile(path.join(carpeta, `parte-${n}.json`), 'utf8')); } catch { return null; } };
+    const primera = await leerParte(1);
+    if (!primera) return { problema: falla(409, 'incompleta', 'falta la parte 1: se repite la migración desde el principio') };
+    const textos = {};
+    for (let i = 1; i <= primera.total; i += 1) {
+      const p = i === 1 ? primera : await leerParte(i);
+      if (!p || p.total !== primera.total) return { problema: falla(409, 'incompleta', `falta la parte ${i} de ${primera.total}: se repite la migración desde el principio`) };
+      textos[p.archivo] = (textos[p.archivo] || '') + p.trozo;
+    }
+    const indice = primera.indice;
+    for (const k of Object.keys(textos)) if (!Object.hasOwn(indice, k)) return { problema: regla([`llegó ${k} y el índice no lo nombra`]) };
+    for (const [k, v] of Object.entries(indice)) {
+      const t = textos[k] == null ? '' : textos[k];
+      if (sha(t) !== v.sha256 || Buffer.byteLength(t) !== v.bytes) return { problema: falla(422, 'huella', `${MIGRACION_ARCHIVOS[k]} armado no coincide con su huella: se repite la migración desde el principio`) };
+    }
+    // se valida sin cambiar nada: lo que se escribe son estos mismos bytes
+    const parse = (k, defecto) => { if (textos[k] == null) return defecto; try { return JSON.parse(textos[k]); } catch { return undefined; } };
+    const raw = parse('tablero');
+    if (!esObjeto(raw) || !Array.isArray(raw.pendientes)) return { problema: regla(['el tablero no tiene la forma de un tablero']) };
+    const meta = problemasDeMeta(raw.meta);
+    if (meta.length) return { problema: regla(meta) };
+    const nums = parse('numeros', { ultimo: 0, dados: {} });
+    if (!esObjeto(nums) || !Number.isInteger(nums.ultimo) || nums.ultimo < 0) return { problema: regla(['tablero-numeros.json no trae el último número dado']) };
+    if (textos.fotos != null && !esObjeto(parse('fotos'))) return { problema: regla(['tablero-fotos.json no es un mapa por día']) };
+    if (textos.hechos != null && !Array.isArray(parse('hechos'))) return { problema: regla(['tablero-hechos.json no es una lista']) };
+    const filas = raw.pendientes;
+    const sinNumero = filas.filter((r) => !esObjeto(r) || !/^T-\d+$/.test(String(r.id || ''))).map((r) => ({ fila: esObjeto(r) && r.titulo ? String(r.titulo).slice(0, 80) : '(una fila)', regla: 'sin número T-n' }));
+    const ps = [...sinNumero, ...filas.filter(esObjeto).flatMap((r) => B.rowShape(r)), ...B.rowProblems(filas, { ultimo: nums.ultimo, dados: esObjeto(nums.dados) ? nums.dados : {} })];
+    if (ps.length) return { problema: regla(ps) };
+    const mayor = filas.reduce((m, r) => Math.max(m, Number(String(r.id).slice(2)) || 0), 0);
+    if (nums.ultimo < mayor) return { problema: regla([`el contador (T-${nums.ultimo}) es menor que la fila más alta (T-${mayor})`]) };
+    const estado = (await leerJson(f.estado)).valor;
+    const delSitio = esObjeto(estado) && Number.isInteger(estado.ultimo) ? estado.ultimo : 0;
+    if (nums.ultimo < delSitio) return { problema: regla([`el contador que llega (T-${nums.ultimo}) es menor que el último que dio el sitio (T-${delSitio}): los números no bajan`]) };
+    return { textos, filas, ultimo: nums.ultimo, estado: esObjeto(estado) ? estado : {} };
+  }
+
+  async function migrarArmar(cuerpo) {
+    if (typeof cuerpo.id !== 'string' || !MIGRACION_ID.test(cuerpo.id)) return regla(['la migración va con su id']);
+    if (await hayTablero()) return yaMigrado();
+    await limpiarMigraciones();
+    const j = await juntar(cuerpo.id);
+    if (j.problema) return j.problema;
+    const carpeta = carpetaDe(cuerpo.id);
+    for (const [k, t] of Object.entries(j.textos)) await escribirAparte(path.join(carpeta, `armado-${k}`), t);
+    const huella = sha(j.textos.tablero);
+    await escribirAparte(path.join(carpeta, 'armado.json'), JSON.stringify({ huella, ultimo: j.ultimo, archivos: Object.keys(j.textos) }));
+    return ok({ huella, ultimo: j.ultimo, filas: j.filas.map((r) => ({ id: r.id, titulo: r.titulo })) });
+  }
+
+  async function migrarConfirmar(cuerpo, quien) {
+    if (typeof cuerpo.id !== 'string' || !MIGRACION_ID.test(cuerpo.id)) return regla(['la migración va con su id']);
+    const marca = await marcaDeMigracion();
+    // la misma confirmación repetida, con la misma clave, contesta lo mismo
+    if (marca && marca.id === cuerpo.id && marca.clave === quien.huella && esObjeto(marca.respuesta)) return marca.respuesta;
+    if (await hayTablero()) return yaMigrado();
+    const carpeta = carpetaDe(cuerpo.id);
+    let armado;
+    try { armado = JSON.parse(await fsp.readFile(path.join(carpeta, 'armado.json'), 'utf8')); } catch { return falla(409, 'sin_armar', 'la migración no está armada: se repite desde el principio'); }
+    const j = await juntar(cuerpo.id);
+    if (j.problema) return j.problema;
+    if (sha(j.textos.tablero) !== armado.huella) return falla(409, 'sin_armar', 'lo armado cambió: se repite la migración desde el principio');
+    // el tablero último: el sitio decide por ese archivo si hay tablero, así que uno cortado a mitad sigue «sin tablero»
+    for (const k of ['numeros', 'fotos', 'hechos', 'tablero']) {
+      if (!j.textos[k] && j.textos[k] !== '') continue;
+      try { await fsp.rename(path.join(carpeta, `armado-${k}`), path.join(dir, MIGRACION_ARCHIVOS[k])); } catch (e) {
+        log(`tablero: la migración no pudo pasar ${k} (${e.code || e.message})`);
+        return falla(500, 'disco', `no pude pasar ${MIGRACION_ARCHIVOS[k]} (${e.code || e.message}): el sitio sigue sin tablero, se repite la migración`);
+      }
+    }
+    const hora = new Date(ahora()).toISOString();
+    const ultimo = Math.max(j.ultimo, Number.isInteger(j.estado.ultimo) ? j.estado.ultimo : 0);
+    try { await escribirAparte(f.estado, `${JSON.stringify({ ...j.estado, hubo: true, ultimo, hora: ahora(), ...(B.validZone(cuerpo.zona) ? { zona: cuerpo.zona } : {}) })}\n`); } catch (e) { log(`tablero: no anoté el estado (${e.code || e.message})`); }
+    const respuesta = ok({ persona: quien.persona, maquina: quien.maquina, hora, filas: j.filas.length, ultimo });
+    try { await escribirAparte(f.migracion, `${JSON.stringify({ id: cuerpo.id, clave: quien.huella, persona: quien.persona, maquina: quien.maquina, hora, huella: armado.huella, respuesta }, null, 2)}\n`); } catch (e) { log(`tablero: no anoté la marca de la migración (${e.code || e.message})`); }
+    try { await fsp.rm(carpeta, { recursive: true, force: true }); } catch { /* la borra la limpieza */ }
+    try { await fsp.appendFile(f.historia, `${JSON.stringify({ hora, zona: cuerpo.zona, persona: quien.persona, maquina: quien.maquina, comando: 'migrar-confirmar', fila: null, filas: j.filas.length })}\n`); } catch (e) { log(`tablero: no anoté la historia (${e.code || e.message})`); }
+    avisarCambio();
+    return respuesta;
+  }
+
+  const migraciones = { 'migrar-parte': migrarParte, 'migrar-armar': migrarArmar, 'migrar-confirmar': migrarConfirmar };
+
   /** Un cambio que no cambia filas (ya estaba, ya no estaba): se anota sólo el pedido, así repetirlo contesta lo mismo. */
   const soloPedido = (todo, respuesta, clavePedido, tz) => guardar(todo, { saved: todo.raw, numbers: null, respuesta, clavePedido, historia: null, tz });
 
@@ -344,7 +606,9 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     set(todo, cuerpo, quien) {
       if (!esObjeto(cuerpo.campos)) return regla(['set va con campos, un objeto']);
       if ('ultimoHecho' in cuerpo.campos) return regla(['ultimoHecho lo escribe sólo el sync del sitio']);
-      const forma = B.rowShape(cuerpo.campos);
+      // un campo vacío lo saca, igual que en el tablero local: la forma se mira sólo en lo que queda con valor
+      const conValor = Object.fromEntries(Object.entries(cuerpo.campos).filter(([, v]) => v !== ''));
+      const forma = B.rowShape(conValor);
       if (forma.length) return regla(forma);
       return deUnaFila(todo, cuerpo, quien, (raw) => B.changes.set(raw, cuerpo.id, cuerpo.campos));
     },
@@ -352,9 +616,13 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
       if (cuerpo.real != null && !(typeof cuerpo.real === 'string' && B.validLocalHour(cuerpo.real, cuerpo.zona))) return regla(['real va como AAAA-MM-DDTHH:MM, con una hora que exista']);
       return deUnaFila(todo, cuerpo, quien, (raw) => B.changes.close(raw, cuerpo.id, { real: cuerpo.real || null, now: ahora(), tz: cuerpo.zona }));
     },
-    drop(todo, cuerpo, quien) {
+    async drop(todo, cuerpo, quien) {
       if (typeof cuerpo.motivo !== 'string' || !cuerpo.motivo.trim() || cuerpo.motivo.length > B.TEXT_MAX) return regla(['drop va con motivo: por qué sale']);
-      return deUnaFila(todo, cuerpo, quien, (raw) => B.changes.drop(raw, cuerpo.id));
+      const fila = filaPorId(todo.raw, cuerpo.id);
+      const r = await deUnaFila(todo, cuerpo, quien, (raw) => B.changes.drop(raw, cuerpo.id));
+      // como la máquina: la fila que sale sin terminar queda en el registro de hechos, con su motivo
+      if (r.status === 200 && fila) await anotarHechos([{ id: fila.id, tipo: 'descartada', clave: `descartada:${fila.id}`, titulo: typeof fila.titulo === 'string' ? fila.titulo : '', motivo: cuerpo.motivo, hora: B.localIso(ahora(), cuerpo.zona) }], quien);
+      return r;
     },
     due(todo, cuerpo, quien) {
       const linea = typeof cuerpo.linea === 'string' ? cuerpo.linea : '';
@@ -378,7 +646,7 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
         const cambiaron = Object.keys(diferenciasDeFilas(todo.raw.pendientes, t.pendientes)).filter((id) => /^T-/.test(id));
         return falla(409, 'base_vieja', 'el tablero cambió desde que lo leíste: no escribí nada. Leelo de nuevo y pasale tus cambios', { cambiaron });
       }
-      const forma = formaDe(t.pendientes);
+      const forma = [...formaDe(t.pendientes), ...problemasDeMeta(t.meta)];
       if (forma.length) return regla(forma);
       // el ultimoHecho de cada fila es el del sitio, nunca el del cuerpo; los pedidos, los del sitio
       const delSitio = new Map(todo.raw.pendientes.filter(esObjeto).map((r) => [r.id, r.ultimoHecho]));
@@ -414,15 +682,16 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
         luego: (prep) => ({ respuesta: ok({ filas: prep.rows.length }), historia: { fila: null, copia: nombre, filas: diferenciasDeFilas(antes, prep.rows) } }),
       });
     },
-    sync(todo, cuerpo, quien) {
+    async sync(todo, cuerpo, quien) {
       if (!Array.isArray(cuerpo.facts)) return regla(['sync va con facts, una lista']);
       if (cuerpo.facts.length > HECHOS_MAX) return regla([`sync va con hasta ${HECHOS_MAX} hechos`]);
       const { usables, descartados } = hechosDe(cuerpo.facts);
       const antes = todo.raw.pendientes.map((r) => (esObjeto(r) ? { ...r, ...(esObjeto(r.ultimoHecho) ? { ultimoHecho: { ...r.ultimoHecho } } : {}) } : r));
       let movidas = 0;
+      let aplicados = [];
       const nada = () => soloPedido(todo, ok(conDescartados({ codigo: 'sin_hechos_nuevos', movidas: 0 }, descartados)), `${quien.huella}:${cuerpo.pedido}`, cuerpo.zona);
       if (!usables.length) return nada();
-      return aplicar(todo, cuerpo, quien, {
+      const r = await aplicar(todo, cuerpo, quien, {
         cambio: (raw, numbers) => {
           // `complete` del cuerpo no se usa: con la máquina, la ausencia mueve sólo las filas de la que manda
           const out = B.factsChange(raw, usables, { maquina: quien.maquina, now: ahora(), tz: cuerpo.zona });
@@ -435,13 +704,17 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
             out.raw.pendientes = out.raw.pendientes.filter((x) => x !== r);
             descartados.push({ hecho: hecho.clave.slice(0, 80), motivo: ps.map((p) => p.regla).join('; ') });
           }
-          movidas = out.applied.length - out.applied.filter(({ r }) => !out.raw.pendientes.includes(r)).length;
+          aplicados = out.applied.filter(({ r }) => out.raw.pendientes.includes(r));
+          movidas = aplicados.length;
           if (!movidas) return { code: 1, nada: true };
           return { raw: out.raw };
         },
         alNada: nada,
         luego: (prep) => ({ respuesta: ok(conDescartados({ movidas }, descartados)), historia: { fila: null, filas: diferenciasDeFilas(antes, prep.rows) } }),
       });
+      // el registro de hechos del sitio (historia 8.341): lo aplicado, con la forma del de la máquina y quién lo mandó
+      if (r.status === 200 && movidas > 0) await anotarHechos(aplicados.map(({ r: fila, f: hecho }) => ({ id: fila.id || null, tipo: hecho.tipo, clave: hecho.clave, hora: B.localIso(hecho.at, cuerpo.zona) })), quien);
+      return r;
     },
   };
 
@@ -451,7 +724,12 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
     await anotarFoto(todo.raw.pendientes, tz);
     const meta = B.metaOf(raw) || {};
     const hora = Number.isFinite(todo.info.hora) ? todo.info.hora : todo.writtenAt;
-    return ok({ filas: raw.pendientes, teToca: Array.isArray(meta.teToca) ? meta.teToca : [], base: baseDe(todo.raw), proximo: `T-${todo.numbers.ultimo + 1}`, ultimoCambio: Number.isFinite(hora) ? new Date(hora).toISOString() : null });
+    // las fechas de «Te toca» y el inicio del pronóstico viajan con la lectura: sin ellas la copia no vence las líneas
+    const extra = {
+      ...(meta.teTocaDesde && typeof meta.teTocaDesde === 'object' && !Array.isArray(meta.teTocaDesde) ? { teTocaDesde: meta.teTocaDesde } : {}),
+      ...(typeof meta.pronosticoDesde === 'string' ? { pronosticoDesde: meta.pronosticoDesde } : {}),
+    };
+    return ok({ filas: raw.pendientes, teToca: Array.isArray(meta.teToca) ? meta.teToca : [], ...extra, base: baseDe(todo.raw), proximo: `T-${todo.numbers.ultimo + 1}`, dados: todo.numbers.dados, ultimoCambio: Number.isFinite(hora) ? new Date(hora).toISOString() : null });
   }
 
   /**
@@ -461,11 +739,25 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
   function atender(cuerpo, quien) {
     if (!esObjeto(cuerpo)) return Promise.resolve(regla(['el pedido va como un objeto']));
     const comando = cuerpo.comando;
-    if (!CAMBIOS.includes(comando) && !LECTURAS.includes(comando)) return Promise.resolve(regla([`no conozco el comando «${String(comando).slice(0, 40)}»: van ${[...LECTURAS, ...CAMBIOS].join(', ')}`]));
+    if (!CAMBIOS.includes(comando) && !LECTURAS.includes(comando) && !MIGRAR.includes(comando)) return Promise.resolve(regla([`no conozco el comando «${String(comando).slice(0, 40)}»: van ${[...LECTURAS, ...CAMBIOS, ...MIGRAR].join(', ')}`]));
     if (!B.validZone(cuerpo.zona)) return Promise.resolve(regla([`la zona «${String(cuerpo.zona == null ? '' : cuerpo.zona).slice(0, 64)}» no existe: va el nombre de la zona de la máquina, como America/Argentina/Buenos_Aires`]));
     if (!dir) return Promise.resolve(ESTADOS.sin_disco());
-    const esCambio = CAMBIOS.includes(comando);
+    const esCambio = CAMBIOS.includes(comando) || MIGRAR.includes(comando);
     if (esCambio && (typeof cuerpo.pedido !== 'string' || !cuerpo.pedido || cuerpo.pedido.length > PEDIDO_MAX)) return Promise.resolve(falla(400, 'pedido_sin_id', 'un cambio lleva su id (pedido), para no aplicarlo dos veces'));
+    // un cambio de más de 24 h: el sitio ya no recuerda si lo aplicó, así que no lo aplica (historia 8.341)
+    if (CAMBIOS.includes(comando) && Number.isFinite(cuerpo.at) && ahora() - cuerpo.at > DIA_MS) return Promise.resolve(falla(409, 'viejo', 'el cambio tiene más de 24 h: el sitio ya no puede saber si lo aplicó, así que no lo aplicó'));
+    // la migración va antes del corte por estado: sólo tiene sentido sin tablero
+    if (MIGRAR.includes(comando)) {
+      return enFila(async () => {
+        try {
+          await fsp.mkdir(dir, { recursive: true });
+          return await migraciones[comando](cuerpo, quien);
+        } catch (e) {
+          log(`tablero: la migración falló (${e.code || e.message})`);
+          return falla(500, 'disco', `la migración no pudo escribir (${e.code || e.message}): se repite desde el principio`);
+        }
+      });
+    }
     return enFila(async () => {
       let todo;
       try { todo = await leerTodo(); } catch (e) {
@@ -478,6 +770,8 @@ function crearTableroCompartido({ dataDir = null, ahora = Date.now, log = () => 
         await anotarFoto(todo.raw.pendientes, cuerpo.zona);
         try { return ok({ fotos: (await leerJson(f.fotos)).valor || {} }); } catch (e) { return falla(500, 'disco', `no pude leer las fotos (${e.code || e.message})`); }
       }
+      if (comando === 'hechos') return leerHechos();
+      if (comando === 'copias') return leerCopias(cuerpo.zona);
       const guardado = (B.metaOf(todo.raw) || {}).pedidos;
       const previo = esObjeto(guardado) ? guardado[`${quien.huella}:${cuerpo.pedido}`] : null;
       if (esObjeto(previo) && Number.isFinite(previo.at) && ahora() - previo.at < DIA_MS && esObjeto(previo.respuesta)) return previo.respuesta;
