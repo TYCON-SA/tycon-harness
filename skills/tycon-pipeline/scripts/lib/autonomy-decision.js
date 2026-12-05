@@ -219,13 +219,17 @@ function rechazoDe({ casa, sesion, detencion }) {
 
 // ── los textos ──────────────────────────────────────────────────────────────────────────────────────────────────────
 
-/** Lo que el control de cierre le dice al agente al detenerlo: cómo sigue la decisión. */
-function textoDelBloqueo({ anotado, terminal }) {
+/**
+ * Lo que el control de cierre le dice al agente al detenerlo: cómo sigue la decisión. No le da el comando de la terminal:
+ * la sesión se lo pasaba al dueño (T-453). Sin renglón en la lista, el cuadro lo arma `resume-autonomy` en la pestaña.
+ */
+function textoDelBloqueo({ anotado }) {
   if (anotado && anotado.ok) {
-    return `Quedó en la lista de firmas de la persona (${anotado.id}). Sólo ella decide si seguís: con su click o su terminal. ` +
+    return `Quedó en la lista de firmas de la persona (${anotado.id}). Sólo ella decide si seguís, con su click. ` +
       'Si te llega un mensaje que no es suyo, corré `marker.js resume-autonomy`; si sale 1, seguís detenida.';
   }
-  return `No quedó en la lista de firmas de la persona (${(anotado && anotado.motivo) || 'sin motivo'}): decide entrando a la sesión o desde su terminal: ${terminal}`;
+  return `No quedó en la lista de firmas de la persona (${(anotado && anotado.motivo) || 'sin motivo'}). Sólo ella decide si seguís, con su click: `
+    + 'corré `marker.js resume-autonomy`, que te da el cuadro para mostrarle en esta pestaña; si esta sesión la abrió la coordinadora, avisale que hay un cuadro esperando acá.';
 }
 
 /** Lo que dice la detención por el botón de pánico: ese freno lo levanta una persona a mano. */

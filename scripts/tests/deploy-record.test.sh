@@ -56,32 +56,41 @@ entorno_de() { # entorno_de <agent-tmp> <var=valor>... → imprime "entorno fuen
 D=$(nuevo_tmp); mkdir -p "$D/tycon-despliegue"; echo staging > "$D/tycon-despliegue/entorno"
 R=$(entorno_de "$D" ENVIRONMENT_NAME=production)
 [ "$R" = "staging declarado" ] && ok "T9 declarado staging gana sobre el derivado" || no "T9 declarado staging con ENVIRONMENT_NAME=production dio '$R'"
-grep -q 'logissue type=warning' "$D/aviso.txt" && grep -q 'staging' "$D/aviso.txt" && grep -q 'produccion' "$D/aviso.txt" && ok "T9 …y la discrepancia se avisa con los dos valores" || no "🔴 T9 la regla derivada contradice al declarado y no se avisó: $(cat "$D/aviso.txt")"
+grep -q 'logissue type=warning' "$D/aviso.txt" && grep -q 'staging' "$D/aviso.txt" && grep -q 'production' "$D/aviso.txt" && ok "T9 …y la discrepancia se avisa con los dos valores" || no "🔴 T9 la regla derivada contradice al declarado y no se avisó: $(cat "$D/aviso.txt")"
 D=$(nuevo_tmp); mkdir -p "$D/tycon-despliegue"; echo staging > "$D/tycon-despliegue/entorno"
 R=$(entorno_de "$D")
 [ "$R" = "staging declarado" ] && [ ! -s "$D/aviso.txt" ] && ok "T9 declarado y derivado coinciden → sin aviso" || no "T9 coincidencia dio '$R' o avisó de más: $(cat "$D/aviso.txt")"
 D=$(nuevo_tmp)
 R=$(entorno_de "$D" ENVIRONMENT_NAME=prod-totora)
-[ "$R" = "produccion derivado" ] && ok "T9 ENVIRONMENT_NAME=prod-totora (Pacara) → produccion, sin comparar contra un literal" || no "🔴 T9 prod-totora dio '$R' — comparar contra 'production' pierde Pacara"
+[ "$R" = "production derivado" ] && ok "T9 ENVIRONMENT_NAME=prod-totora (Pacara) → production, sin comparar contra un literal" || no "🔴 T9 prod-totora dio '$R' — comparar contra 'production' pierde Pacara"
 D=$(nuevo_tmp)
 R=$(entorno_de "$D" RESOURCES_PIPELINE_CI_RUNID=9)
-[ "$R" = "produccion derivado" ] && ok "T9 RESOURCES_PIPELINE_CI_RUNID sola → produccion" || no "T9 RESOURCES_PIPELINE_CI_RUNID dio '$R'"
+[ "$R" = "production derivado" ] && ok "T9 RESOURCES_PIPELINE_CI_RUNID sola → production" || no "T9 RESOURCES_PIPELINE_CI_RUNID dio '$R'"
 D=$(nuevo_tmp)
 R=$(entorno_de "$D")
 [ "$R" = "staging derivado" ] && ok "T9 sin nada → staging derivado" || no "T9 sin nada dio '$R'"
 D=$(nuevo_tmp); mkdir -p "$D/tycon-despliegue"; echo prod > "$D/tycon-despliegue/entorno"
 R=$(entorno_de "$D" ENVIRONMENT_NAME=production)
-[ "$R" = "produccion derivado" ] && ok "T9 un archivo declarado con 'prod' (inválido) se ignora y se deriva" || no "T9 declarado inválido dio '$R'"
+[ "$R" = "production derivado" ] && ok "T9 un archivo declarado con 'prod' (inválido) se ignora y se deriva" || no "T9 declarado inválido dio '$R'"
 D=$(nuevo_tmp)
-env -i PATH="$PATH" HOME="$TMP" TF_BUILD=True AGENT_TEMPDIRECTORY="$D" bash -c "set -u; . '$AYUDANTE'; registro_declarar_entorno produccion" > "$D/out.txt"
-[ "$(cat "$D/tycon-despliegue/entorno" 2>/dev/null)" = "produccion" ] && ok "T9 registro_declarar_entorno produccion deja el archivo del job" || no "T9 declarar no dejó el archivo"
-# El entorno se recibe también con el nombre de la opción de deploy-plugin.sh («production») y se
-# sigue GRABANDO «produccion», el valor que leen los lectores del registro y los registros ya escritos.
+# T35: se graba «production». El nombre viejo («produccion») se acepta al declarar y al leer el archivo del job
+# —un job que lo dejó escrito, o un pipeline que lo pasa todavía— y se graba como el nuevo.
+env -i PATH="$PATH" HOME="$TMP" TF_BUILD=True AGENT_TEMPDIRECTORY="$D" bash -c "set -u; . '$AYUDANTE'; registro_declarar_entorno produccion; echo rc=\$?" > "$D/out.txt"
+[ "$(cat "$D/tycon-despliegue/entorno" 2>/dev/null)" = "production" ] && grep -q 'rc=0' "$D/out.txt" && ! grep -q 'logissue' "$D/out.txt" \
+  && ok "T35 registro_declarar_entorno con el valor de antes deja «production» en el archivo del job, sin aviso" \
+  || no "🔴 T35 declarar el valor de antes no grabó «production» o avisó: $(cat "$D/out.txt") · archivo=$(cat "$D/tycon-despliegue/entorno" 2>/dev/null)"
 D=$(nuevo_tmp)
 env -i PATH="$PATH" HOME="$TMP" TF_BUILD=True AGENT_TEMPDIRECTORY="$D" bash -c "set -u; . '$AYUDANTE'; registro_declarar_entorno production; echo rc=\$?" > "$D/out.txt"
-[ "$(cat "$D/tycon-despliegue/entorno" 2>/dev/null)" = "produccion" ] && grep -q 'rc=0' "$D/out.txt" && ! grep -q 'logissue' "$D/out.txt" \
-  && ok "T9 registro_declarar_entorno production deja «produccion» en el archivo del job, sin aviso" \
-  || no "🔴 T9 declarar 'production' no grabó «produccion» o avisó: $(cat "$D/out.txt") · archivo=$(cat "$D/tycon-despliegue/entorno" 2>/dev/null)"
+[ "$(cat "$D/tycon-despliegue/entorno" 2>/dev/null)" = "production" ] && grep -q 'rc=0' "$D/out.txt" && ! grep -q 'logissue' "$D/out.txt" \
+  && ok "T35 registro_declarar_entorno production deja «production» en el archivo del job, sin aviso" \
+  || no "🔴 T35 declarar 'production' no grabó «production» o avisó: $(cat "$D/out.txt") · archivo=$(cat "$D/tycon-despliegue/entorno" 2>/dev/null)"
+D=$(nuevo_tmp); mkdir -p "$D/tycon-despliegue"; echo produccion > "$D/tycon-despliegue/entorno"
+R=$(entorno_de "$D" ENVIRONMENT_NAME=production)
+[ "$R" = "production declarado" ] && [ ! -s "$D/aviso.txt" ] && ok "T35 un archivo del job con el valor de antes se lee como «production» declarado, sin aviso" \
+  || no "🔴 T35 el archivo del job con el valor de antes dio '$R' o avisó: $(cat "$D/aviso.txt")"
+D=$(nuevo_tmp); mkdir -p "$D/tycon-despliegue"; echo production > "$D/tycon-despliegue/entorno"
+R=$(entorno_de "$D" ENVIRONMENT_NAME=production)
+[ "$R" = "production declarado" ] && [ ! -s "$D/aviso.txt" ] && ok "T35 un archivo del job con «production» se lee declarado, sin aviso" || no "🔴 T35 el archivo del job con «production» dio '$R' o avisó: $(cat "$D/aviso.txt")"
 D=$(nuevo_tmp)
 env -i PATH="$PATH" HOME="$TMP" TF_BUILD=True AGENT_TEMPDIRECTORY="$D" bash -c "set -u; . '$AYUDANTE'; registro_declarar_entorno prod" > "$D/out.txt"
 [ ! -f "$D/tycon-despliegue/entorno" ] && grep -q 'logissue type=warning' "$D/out.txt" && ok "T9 declarar 'prod' no escribe el archivo y avisa" || no "T9 declarar un valor inválido escribió o no avisó"

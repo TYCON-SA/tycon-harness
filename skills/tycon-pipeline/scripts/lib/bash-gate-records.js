@@ -26,8 +26,9 @@ const { resolveSessionId } = require('./session-id.js');
 const { expandirRuta } = require('./command-vars.js');
 const { guionEscribe, NOMBRA_RUTA_DE_HISTORIA, logHookError } = require('./bash-gate-net.js');
 const { BORRA_O_MUEVE, CORRE_ARCHIVO, PREFIJO, TOPE_ANIDADOS, variantesConSeparador, expandirLlaves, nativePath, palabras, posicionesDeComando, recorrerCarpetaDeCd, sinEscapesDeComillas } = require('./bash-gate-words.js');
-const { CD_DEL_TRAMO, NOMBRA_UNA_CONSTANCIA, comandosSimplesDelTramo, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, destinoEnteroDeCopia, palabrasEnterasDelShell, sinRedireccionesEnteras, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
-const { ESCRIBE, HEREDOC_ENTERO, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
+const { CD_DEL_TRAMO, NOMBRA_UNA_CONSTANCIA, copiaFueraDeLosRepos, comandosSimplesDelTramo, conCarpetasNombradas, conCarpetasPorTramo, destinoEnLaPapeleraConSubcomando, destinoEnteroDeCopia, palabrasEnterasDelShell, sinRedireccionesEnteras, ultimaPalabraDelShell } = require('./bash-gate-folders.js');
+const AR = require('./bash-gate-archives.js');
+const { ESCRIBE, HEREDOC_ENTERO, archivoDeTar, LECTORES_DE_XARGS, OPCIONES_CON_VALOR, REDIRECCION, SHELLS_QUE_LEEN_COMANDOS, TOPE_DE_CARPETAS_DE_CD, algunOpenEscribe, argumentosDeCopia, citados, constanciasDeOtraRama, contenidoDelArchivo, dentroDeUnRepo, ejecutaTexto, ensayarSeds, estadoDeHistoria, expandirComodin, mdAdentro, nombreDeComando, nombresDeConstancia, palabraDelShell, palabrasEnteras, pelarEnv, posicionales, posicionesFueraDeComillas, resolveTarget, sinCierreDeGrupo, sinPalabrasDelShell, sinRedireccionesDeSalida } = require('./bash-gate-expansions.js');
 const { carpetasDeLosCd, carpetasDeLosCdDeConstancias, destinosArmados, extractWriteTargets, heredocs, quitarCuerposDeHeredoc, scriptsInline, tramos } = require('./bash-gate-targets.js');
 const { FOR_IN, anidadosHasta, carpetasDelComando, cdInicial, comandosAnidados, comandosPorOtroPrograma, cwdDelComando, destinosBorrados, destinosDeCopia, destinosDeGuionDeSed, editaEnSitio, guionesDeShellEscritos, guionesDeShellEnDisco, movidosFueraDeMd, palabrasDelEditor, sedsLiterales, sinCuerposDeTexto } = require('./bash-gate-commands.js');
 const { cdSinResolver, conLosCdDeSiempre, destinosDeLaCoordinadora, destinosResueltos, palabrasDelBucleSiFueraSoloSeLee, sinMayoresQueNoRedirigen } = require('./bash-gate-scripts.js');
@@ -162,13 +163,6 @@ function sinComillasPegadas(cmd) {
 // la familia de vi redefinida por una función o un alias, o con las variables que le dan órdenes al arrancar
 // (o el `PATH`/`HOME` de dónde lo busca y qué lee al arrancar, también citados: `export "VIMINIT"=…`)
 const EDITOR_REDEFINIDO = /(?:^|[\s;&|(])(?:function[ \t]+(?:vi|vim|nvim|gvim|rvim|view|vimdiff)\b|(?:vi|vim|nvim|gvim|rvim|view|vimdiff)[ \t]*\([ \t]*\)|alias[ \t]+(?:vi|vim|nvim|gvim|rvim|view|vimdiff)=)|\b(?:VIMINIT|EXINIT|MYVIMRC|VIMRUNTIME|VIM|PATH|HOME|XDG_CONFIG_HOME)['"]?=/;
-
-/** ¿La ruta (absoluta) cae en la Papelera de la casa? La de macOS (`~/.Trash`) y la de Linux (`~/.local/share/Trash`). */
-function enLaPapelera(ruta) {
-  const casa = process.env.HOME || os.homedir();
-  const r = path.resolve(String(ruta));
-  return [path.join(casa, '.Trash'), path.join(casa, '.local', 'share', 'Trash')].some((p) => r === p || r.startsWith(p + path.sep));
-}
 
 /**
  * Las constancias de cambio de control que el comando pone por otro camino que el guion: lo que deja una copia, un
@@ -335,6 +329,8 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       const siguientes = [];
       for (const texto of pendientes) {
         for (const g of guionesDeShellEnDisco(texto, [...new Set([cwd, sesion])], instalados)) {
+          const deCopia = AR.firmaConGuionDeCopia(g.archivo, cmd, instalados);
+          if (deCopia) { out.push(deCopia); continue; }
           if (g.grande && (!g.texto || /control-changes|exemptions|runtime-waivers|approvals\.jsonl|adversarial-skips|pending-approvals/i.test(g.texto))) {
             out.push(`${g.archivo} (un guion que no se lee entero y nombra una constancia)`);
           }
@@ -520,7 +516,7 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
           : args.some((w, k) => /^-[A-Za-z]*x/.test(w) || (k === 0 && /^[A-Za-z]*x[A-Za-z]*$/.test(w)) || w === '--extract' || w === '--get');
       if (!extrae) continue;
       const dirs = lleva(c === 'unzip' ? ['-d'] : c === 'cpio' ? ['-D', '--directory'] : ['-C', '--directory']);
-      const destinos = dirs.length ? dirs.map((d) => abs(d)) : [raiz];
+      const destinos = dirs.length ? dirs.map((d) => AR.carpetaDeMktemp(cmd, d) || abs(d)) : [raiz];
       const enFirma = destinos.find(carpetaDeFirma);
       if (enFirma) { out.push(`${enFirma} (no se puede ver qué trae lo que se descomprime)`); continue; }
       // con los nombres cambiados al extraer (`tar -s`, `--transform`, `--strip-components`), lo que se lista no es lo
@@ -532,8 +528,13 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       // a cualquier otra carpeta, lo que trae se mira antes: una constancia adentro, o un archivo que no se puede
       // listar (por la entrada estándar, que todavía no existe) dentro de un repo, no pasa
       const lista = contenidoDelArchivo(c, args, tramo, abs);
-      if (lista === null) { if (destinos.some(dentroDeUnRepo)) out.push(`${tramo.trim()} (no se puede ver si trae una constancia)`); continue; }
-      if (lista.some((e) => /control-changes|exemptions\.jsonl/i.test(e) || destinos.some((d) => esRuta(path.join(d, e))))) out.push(`${tramo.trim()} (trae una constancia)`);
+      // sin lista, un archivo que sólo está en otra carpeta del comando (la de un `cd`) se mira allá (bash-gate-archives.js)
+      if (lista === null) {
+        if (!AR.estaEnOtraCarpeta(c === 'unzip' || c === 'cpio' ? null : archivoDeTar(args), carpetasDe(tramo), raiz) && destinos.some(dentroDeUnRepo)) out.push(`${tramo.trim()} (no se puede ver si trae una constancia)`);
+        continue;
+      }
+      // dónde cae cada archivo: fuera de todo repo pasa (A491), salvo que el comando copie algo después
+      if (AR.dejaConstancia({ lista, destinos, esRuta, registros, dentroDeUnRepo, despues: todos.slice(iTramo + 1) })) out.push(`${tramo.trim()} (trae una constancia)`);
       continue;
     }
     // otros que extraen y que el freno no sabe listar: `pax -r`, `ditto -x`, `python3 -m zipfile|tarfile -e`. A la
@@ -622,9 +623,9 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
           continue;
         }
         if (!st.isDirectory()) continue;
-        // una carpeta entera a la Papelera (una copia de trabajo vieja con sus constancias) no escribe una constancia: la
-        // copia queda fuera de todo repo. Lo que no es la Papelera misma (un `..` que sale de ella) se resuelve antes
-        if (enLaPapelera(lugar)) continue;
+        // una carpeta entera con sus constancias a la Papelera, o a una carpeta temporal fuera de todo repo (T-416), no
+        // escribe una constancia. Un `..` que sale de ellas se resuelve antes (bash-gate-folders.js)
+        if (copiaFueraDeLosRepos(lugar, dentroDeUnRepo, /[$`]/.test(tramo), todos.slice(iTramo + 1))) continue;
         const hallados = nombresDeConstancia(abs(o));
         if (hallados === null) {
           if (dentroDeUnRepo(destino)) { out.push(`${o} (no pude revisar todo lo que trae)`); break; }

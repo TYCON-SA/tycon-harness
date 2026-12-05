@@ -855,12 +855,28 @@ lo declarado y el archivo como quedaría, para copiarlo y abrir el pedido a mano
   separados por coma): con una lista, el sitio no deja proponer un modelo que no esté en ella, y una máquina que igual
   lo reciba usa el del dev y avisa. Con tablas, permitidos o la fila de la noche, el perfil tiene que pedir la versión
   del arnés que los lee.
-- **El proceso de la noche**: una fila con su proveedor (Anthropic u Ollama) y su nivel (`models.nightly`). El modelo
-  sale de la misma tabla: «hoy: gemma4:31b-cloud», o «sin modelo cargado para este nivel», que no deja proponer (de
-  noche no hay dev, así que «el del dev» no vale). Pasar de Ollama a Haiku es elegir Anthropic en esa fila. La fila
-  dice también el nombre de la variable secreta que el pipeline de la noche necesita (`OLLAMA_API_KEY` o
-  `ANTHROPIC_API_KEY`); la llave se crea en el pipeline y nunca pasa por el perfil. Sin la fila, la noche corre igual, pero no redacta con un modelo: ni
-  los aprendizajes, ni las propuestas de hallazgos, ni los temas de la oficina.
+- **El proceso de la noche**: una fila donde el equipo elige una vez, para toda la noche (los aprendizajes, las
+  propuestas de hallazgos y los temas de la oficina), la **forma**, el **proveedor** y el **modelo** (`models.nightly`):
+
+  | Forma | Anthropic | OpenAI | Ollama |
+  |---|---|---|---|
+  | Suscripción | ✅ (el token de `claude setup-token`) | ⏳ todavía no: falta medir cuánto dura su token | ❌ Ollama Cloud se usa con su llave |
+  | Llave de API | ✅ | ✅ | ✅ (Ollama Cloud) |
+  | Local | ❌ no tiene modelos locales | ❌ sus modelos abiertos se corren con Ollama | ✅ (con su dirección) |
+
+  Las que no existen o todavía no se hacen salen deshabilitadas en el selector, con su motivo, y el sitio no deja
+  proponerlas. La llave es una sola, la variable secreta `NIGHTLY_MODEL_KEY` del pipeline de la noche: con la
+  suscripción de Anthropic, el token que da `claude setup-token`; con una llave de API, esa llave. Local no lleva
+  llave, pero el agente que corre la noche tiene que alcanzar el servidor de Ollama (la dirección, por defecto
+  `http://localhost:11434`). Con Anthropic el modelo es un apodo (haiku, sonnet, opus o fable) y el tope obligatorio
+  deshabilita los que lo pasan; con OpenAI y Ollama se escribe su nombre, con las sugerencias de su tabla y de la lista
+  de permitidos. Con OpenAI conviene un modelo sin razonamiento: en uno que razona, el tope de la respuesta cuenta
+  también lo que razona, y las propuestas cortas de las fichas pueden salir siempre cortadas. La llave se crea en el pipeline y nunca pasa por el perfil. **Antes de elegir la suscripción de
+  Anthropic**, las copias de `instinct-proposals.yml` y `dependency-audit.yml` del repo de operaciones tienen que estar
+  al día: son las que instalan la CLI de `claude`, que sólo esa forma usa. La forma vieja de la fila (proveedor y
+  nivel, con `OLLAMA_API_KEY` o `ANTHROPIC_API_KEY`) sigue andando y se muestra como su equivalente; al guardar la fila
+  queda con la forma nueva, y desde ahí hay que crear `NIGHTLY_MODEL_KEY`. Sin la fila, la noche corre igual, pero no
+  redacta con un modelo: ni los aprendizajes, ni las propuestas de hallazgos, ni los temas de la oficina.
 - **Dónde corren las pruebas completas antes de sumar un cambio** (antes de mergear: de sumarlo a la rama principal): en la máquina o en el servidor, repo por repo, un renglón por repo
   (✎ abre sus datos). Un repo sin pipeline de pruebas completas dice qué pasa con su regla. Queda en
   `team-repos.json`, en el repo del perfil. Lo revisa quien mantiene.

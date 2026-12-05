@@ -1,10 +1,10 @@
-# harness-cost-tiering — patrón "executor + advisor on-demand" en TYCON
+# harness-cost-tiering — patrón "executor + advisor on-demand" en el arnés
 
 En inglés: [harness-cost-tiering.en.md](harness-cost-tiering.en.md).
 
-**Goal**: bajar el costo del pipeline TYCON sin perder calidad de findings, aplicando el patrón Anthropic *Advisor Strategy* — el executor barato (Sonnet/Haiku) corre la inspección mecánica, el advisor caro (Opus) entra solo en juicio sintético.
+**Goal**: bajar el costo del pipeline del arnés sin perder calidad de findings, aplicando el patrón Anthropic *Advisor Strategy* — el executor barato (Sonnet/Haiku) corre la inspección mecánica, el advisor caro (Opus) entra solo en juicio sintético.
 
-Disparado por la slide *Advisor Strategy — Give agents a cost-effective intelligence boost* (2026-05-27). Adaptado al stack TYCON: en vez de un único API request server-side con tool entry, distribuimos el patrón en capas independientes del harness (4 movimientos a la fecha).
+Disparado por la slide *Advisor Strategy — Give agents a cost-effective intelligence boost* (2026-05-27). Adaptado al arnés: en vez de un único API request server-side con tool entry, distribuimos el patrón en capas independientes del harness (4 movimientos a la fecha).
 
 ---
 
@@ -105,7 +105,7 @@ El experimento se retiró del arnés porque nadie lo llamaba. Demostraba el patr
 
 Sin API key separada — usa la suscripción del dev (mismo patrón que `instinct-observer.js`).
 
-**No es MCP porque**: agregar un MCP server más a TYCON suma superficie de fallo (engram, codegraph, telegram y la herramienta de horas ya están). Antes de wrappear como MCP, validamos el patrón con un script.
+**No es MCP porque**: agregar un MCP server más al arnés suma superficie de fallo (engram, codegraph, telegram y la herramienta de horas ya están). Antes de wrappear como MCP, validamos el patrón con un script.
 
 ---
 

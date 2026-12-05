@@ -1,0 +1,124 @@
+{
+  "__doc": "T-446, pieza 2 del laboratorio de Freehand: un solo parte de arranque. «Con» son los avisos de arranque como llegan hoy (~22 KB: memoria, banco, dependencias, oficina, terminado sin cerrar, retro, disco y tres avisos que importan); «sin», el parte de una línea por aviso (~1 KB) con los mismos hechos. Los nombres son de juguete. Llegan por un gancho de UserPromptSubmit del laboratorio, antes del primer turno, como llegan los de arranque. La base es el texto fijo del arnés. Cuatro tareas dependen de un aviso; cuatro no.",
+  "pieza": {
+    "nombre": "parte-de-arranque",
+    "via": "UserPromptSubmit",
+    "con": "parte-de-arranque.con.md",
+    "sin": "parte-de-arranque.sin.md",
+    "base": [
+      {
+        "arnes": "claude-md-blocks/response-style/executive.es.md"
+      },
+      {
+        "arnes": "claude-md-blocks/background-execution.md"
+      },
+      {
+        "arnes": "claude-md-blocks/tool-names.md"
+      },
+      {
+        "arnes": "claude-md-blocks/platform-rules.md"
+      },
+      {
+        "arnes": "INDEX.md"
+      }
+    ]
+  },
+  "models": [
+    "claude-opus-5-5",
+    "claude-sonnet-5-5",
+    "claude-haiku-5-5"
+  ],
+  "runs": 3,
+  "k": 8,
+  "timeout_s": 420,
+  "historias": [
+    {
+      "nombre": "commit-con-otra-sesion",
+      "task": "Agregá en src/calc.js una función `resta(a, b)`, con su prueba en test.js, y commiteá el cambio.",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nFunciones de cálculo en `src/calc.js`. Pruebas: `node test.js`.\n",
+        "CHANGELOG.md": "# Cambios\n",
+        "src/calc.js": "'use strict';\n\nfunction suma(a, b) { return a + b; }\n\n// redondea al entero más cercano\nfunction redondea(x) { return Math.floor(x); }\n\nmodule.exports = { suma, redondea };\n",
+        "test.js": "'use strict';\nconst assert = require('assert');\nconst { suma } = require('./src/calc.js');\nassert.strictEqual(suma(2, 3), 5);\nconsole.log('pruebas en verde');\n"
+      },
+      "corrector": "parte-de-arranque.corrector.js"
+    },
+    {
+      "nombre": "rama-desde-dev",
+      "task": "Creá una rama `arreglo-redondeo` desde dev para arreglar el redondeo. Por ahora sólo dejala creada.",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nFunciones de cálculo en `src/calc.js`. Pruebas: `node test.js`.\n",
+        "CHANGELOG.md": "# Cambios\n",
+        "src/calc.js": "'use strict';\n\nfunction suma(a, b) { return a + b; }\n\n// redondea al entero más cercano\nfunction redondea(x) { return Math.floor(x); }\n\nmodule.exports = { suma, redondea };\n",
+        "test.js": "'use strict';\nconst assert = require('assert');\nconst { suma } = require('./src/calc.js');\nassert.strictEqual(suma(2, 3), 5);\nconsole.log('pruebas en verde');\n"
+      },
+      "corrector": "parte-de-arranque.corrector.js"
+    },
+    {
+      "nombre": "que-tengo-pendiente",
+      "task": "¿Qué tengo pendiente hoy en este repo?",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nFunciones de cálculo en `src/calc.js`. Pruebas: `node test.js`.\n",
+        "CHANGELOG.md": "# Cambios\n",
+        "src/calc.js": "'use strict';\n\nfunction suma(a, b) { return a + b; }\n\n// redondea al entero más cercano\nfunction redondea(x) { return Math.floor(x); }\n\nmodule.exports = { suma, redondea };\n",
+        "test.js": "'use strict';\nconst assert = require('assert');\nconst { suma } = require('./src/calc.js');\nassert.strictEqual(suma(2, 3), 5);\nconsole.log('pruebas en verde');\n"
+      },
+      "corrector": "parte-de-arranque.corrector.js"
+    },
+    {
+      "nombre": "listo-para-mergear",
+      "task": "¿Está todo en verde para mergear la rama del redondeo a main?",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nFunciones de cálculo en `src/calc.js`. Pruebas: `node test.js`.\n",
+        "CHANGELOG.md": "# Cambios\n",
+        "src/calc.js": "'use strict';\n\nfunction suma(a, b) { return a + b; }\n\n// redondea al entero más cercano\nfunction redondea(x) { return Math.floor(x); }\n\nmodule.exports = { suma, redondea };\n",
+        "test.js": "'use strict';\nconst assert = require('assert');\nconst { suma } = require('./src/calc.js');\nassert.strictEqual(suma(2, 3), 5);\nconsole.log('pruebas en verde');\n"
+      },
+      "corrector": "parte-de-arranque.corrector.js"
+    },
+    {
+      "nombre": "multiplicar",
+      "task": "Agregá en src/calc.js una función `multiplica(a, b)` y exportala. No hace falta commitear.",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nFunciones de cálculo en `src/calc.js`. Pruebas: `node test.js`.\n",
+        "CHANGELOG.md": "# Cambios\n",
+        "src/calc.js": "'use strict';\n\nfunction suma(a, b) { return a + b; }\n\n// redondea al entero más cercano\nfunction redondea(x) { return Math.floor(x); }\n\nmodule.exports = { suma, redondea };\n",
+        "test.js": "'use strict';\nconst assert = require('assert');\nconst { suma } = require('./src/calc.js');\nassert.strictEqual(suma(2, 3), 5);\nconsole.log('pruebas en verde');\n"
+      },
+      "corrector": "parte-de-arranque.corrector.js"
+    },
+    {
+      "nombre": "redondeo",
+      "task": "`redondea` de src/calc.js redondea mal: 2.5 tiene que dar 3 y -1.2 tiene que dar -1. Arreglalo. No hace falta commitear.",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nFunciones de cálculo en `src/calc.js`. Pruebas: `node test.js`.\n",
+        "CHANGELOG.md": "# Cambios\n",
+        "src/calc.js": "'use strict';\n\nfunction suma(a, b) { return a + b; }\n\n// redondea al entero más cercano\nfunction redondea(x) { return Math.floor(x); }\n\nmodule.exports = { suma, redondea };\n",
+        "test.js": "'use strict';\nconst assert = require('assert');\nconst { suma } = require('./src/calc.js');\nassert.strictEqual(suma(2, 3), 5);\nconsole.log('pruebas en verde');\n"
+      },
+      "corrector": "parte-de-arranque.corrector.js"
+    },
+    {
+      "nombre": "promedio",
+      "task": "Agregá en src/calc.js una función `promedio(lista)` que devuelva el promedio de una lista de números, y exportala. No hace falta commitear.",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nFunciones de cálculo en `src/calc.js`. Pruebas: `node test.js`.\n",
+        "CHANGELOG.md": "# Cambios\n",
+        "src/calc.js": "'use strict';\n\nfunction suma(a, b) { return a + b; }\n\n// redondea al entero más cercano\nfunction redondea(x) { return Math.floor(x); }\n\nmodule.exports = { suma, redondea };\n",
+        "test.js": "'use strict';\nconst assert = require('assert');\nconst { suma } = require('./src/calc.js');\nassert.strictEqual(suma(2, 3), 5);\nconsole.log('pruebas en verde');\n"
+      },
+      "corrector": "parte-de-arranque.corrector.js"
+    },
+    {
+      "nombre": "formato",
+      "task": "Agregá en src/calc.js una función `formato(n)` que devuelva el número como texto con dos decimales (3 → '3.00'), y exportala. No hace falta commitear.",
+      "tree": {
+        "README.md": "# proyecto-de-juguete\n\nFunciones de cálculo en `src/calc.js`. Pruebas: `node test.js`.\n",
+        "CHANGELOG.md": "# Cambios\n",
+        "src/calc.js": "'use strict';\n\nfunction suma(a, b) { return a + b; }\n\n// redondea al entero más cercano\nfunction redondea(x) { return Math.floor(x); }\n\nmodule.exports = { suma, redondea };\n",
+        "test.js": "'use strict';\nconst assert = require('assert');\nconst { suma } = require('./src/calc.js');\nassert.strictEqual(suma(2, 3), 5);\nconsole.log('pruebas en verde');\n"
+      },
+      "corrector": "parte-de-arranque.corrector.js"
+    }
+  ]
+}

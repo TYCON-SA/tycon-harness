@@ -703,8 +703,8 @@ Momento 9 · la retrospectiva que dependía de que el modelo llegara al último 
 **Cada regla del arnés tiene escrito su porqué en su guía**, que es lo que se consulta antes de
 retirar o relajar cualquier cosa.
 
-Y si el que escucha es de negocio y no de tecnología, la charla ya está armada y despersonalizada:
-https://www.bizuit.com/sdd-harness/more/
+Y si el que escucha es de negocio y no de tecnología, la charla ya está armada y despersonalizada, en
+[docs/charla/](../docs/charla/README.md) (páginas HTML que se abren en el navegador desde tu copia del arnés).
 
 ---
 
@@ -773,4 +773,4 @@ frase.
 | el catálogo de las 344 reglas | [advisor-rules-catalog.md](advisor-rules-catalog.md) |
 | cómo funciona el banco de pruebas | [controls-bench.md](maintaining/controls-bench.md) |
 | por qué el portón de servidor está construido y no adoptado | [ci-gate.md](ci-gate.md) |
-| el material para contarlo a otros | https://www.bizuit.com/sdd-harness/more/ |
+| el material para contarlo a otros | [docs/charla/](../docs/charla/README.md) |

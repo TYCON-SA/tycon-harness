@@ -323,6 +323,15 @@ const VOCABULARIO = Object.freeze({
   // sólo la cuenta con la que el CLI de GitHub está autenticado en la máquina. Vale SÓLO desde el perfil del equipo (PROFILE_ONLY): si la máquina pudiera
   // decirlo, el agente se sumaría a cualquiera a la lista.
   pull_requests: Object.freeze({ team_authors: 'cuentas' }),
+  // Valores de la organización que antes estaban escritos en el código (T-410): sin valor, el arnés no supone los de
+  // ninguna organización. `engram.global_project`: el proyecto de engram de lo que vale para todos los repos del equipo;
+  // adonde va un instinto aprobado sin proyecto propio (scripts/instincts/instinct-promote.js), y que la auditoría no
+  // cuenta como memoria partida (scripts/lib/harness-audit.js). `context_budget.core_mcp` y `context_budget.irrelevant_mcp`:
+  // los servidores MCP que el medidor de contexto (scripts/tools/context-budget.js) marca como del día a día y como
+  // prescindibles, además de los que declaran las integraciones del arnés; `context_budget.irrelevant_skills`, los prefijos
+  // de las skills que la organización no usa, que el mismo medidor sugiere deshabilitar. Con el orden de siempre.
+  engram: Object.freeze({ global_project: 'texto' }),
+  context_budget: Object.freeze({ core_mcp: 'nombres', irrelevant_mcp: 'nombres', irrelevant_skills: 'nombres' }),
   // Los interruptores de la organización (la sección «Frenos y medidores» del sitio). Hoy cada uno se cambia también por
   // máquina con su variable (SWITCHES dice cuál), y la variable puesta sigue ganando. Los frenos (`freno`) sólo se
   // ENCIENDEN desde acá: «on» (en cualquier mayúscula) o `true`; un valor que dice apagado se ignora y se nombra
@@ -687,6 +696,7 @@ function normalizarValor(tipo, valor, home, clave) {
   if (tipo === 'paquetes' && typeof valor === 'string') return valor.trim();
   if (tipo === 'plataforma') return Object.fromEntries(Object.keys(valor).filter((k) => !esComentario(k)).map((k) => [k, String(valor[k]).trim().toLowerCase()]));
   if (tipo === 'cuentas') return valor.map((v) => v.trim());
+  if (tipo === 'nombres') return valor.map((v) => v.trim());
   if (tipo === 'maquinas') return valor.map((m) => ({ id: m.id.trim(), label: m.label.trim() }));
   if (tipo === 'niveles') return { ...valor };
   if (tipo === 'servidores-mcp') return Object.fromEntries(Object.keys(valor).filter((k) => !esComentario(k)).map((k) => [k.trim().toLowerCase(), String(valor[k]).trim()]));
@@ -1147,6 +1157,12 @@ function validarTipo(tipo, valor) {
       if (!Array.isArray(valor) || !valor.length) return `tiene que ser una lista no vacía de cuentas de GitHub, no ${JSON.stringify(valor)}`;
       const mala = valor.find((v) => typeof v !== 'string' || !/^(app\/)?[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})(\[bot\])?$/.test(v.trim()));
       return mala === undefined ? null : `${JSON.stringify(mala)} no es una cuenta de GitHub`;
+    }
+    case 'nombres': {
+      // una lista no vacía de nombres (de un proyecto, de un servidor): letras, números, punto, guion y guion bajo
+      if (!Array.isArray(valor) || !valor.length) return `tiene que ser una lista no vacía de nombres, no ${JSON.stringify(valor)}`;
+      const malo = valor.find((v) => typeof v !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_.-]*$/.test(v.trim()));
+      return malo === undefined ? null : `${JSON.stringify(malo)} no es un nombre (letras, números, «.», «-» o «_», sin espacios)`;
     }
     case 'maquinas': {
       // las máquinas donde vale la firma por delegación: la huella de machine-id.js y un nombre para la persona

@@ -22,8 +22,10 @@
  * decide es cuántas corren, no qué archivo queda libre, y quien pierde la publicación de un lugar vuelve a contar.
  *
  *   take --what <qué corre> --process <pid>     0 = turno tomado (o no hay coordinadora) · 77 = no hay lugar, y dice por qué
- *   release --process <pid>                     suelta el lugar de ese proceso; el de otro no lo toca
+ *   release --process <pid>                     suelta el lugar de ese proceso (el de otro no lo toca) y saca de la fila
+ *                                               la espera de la sesión que lo llama, si quedó
  *   release --reserve                           suelta la reserva (la coordinadora, o la sesión que la puso)
+ *   drop-wait [--session <sesión>]              saca de la fila la espera propia; la de otra sesión, sólo la coordinadora
  *   grant --to <sesión>                         el «arrancá» de la coordinadora para una sesión de la fila (2 = no se puede)
  *   reserve --for "<qué>" [--to <sesión>]       la coordinadora reserva el turno para revisores o un pase, de una sesión (77 = ya corre una)
  *   holder [--json]                         la ejecución grande más vieja que corre, o nadie
@@ -379,7 +381,30 @@ function noteWait(home, sid, what, now) {
     process.stderr.write(`heavy-turn: no pude anotar la espera de esta sesión en la fila (${e.code || oneLine(e.message)})\n`);
   }
 }
-function dropWait(home, sid) { try { fs.unlinkSync(path.join(waitsDir(home), `${safeSid(sid)}.json`)); } catch { /* no estaba */ } }
+function dropWait(home, sid) {
+  try { fs.unlinkSync(path.join(waitsDir(home), `${safeSid(sid)}.json`)); return true; } catch { return false; /* no estaba */ }
+}
+
+/**
+ * Saca de la fila a una sesión que ya no va a correr: la propia (la de `env`), o con `session` otra, y eso sólo la
+ * coordinadora. `{ ok, code, message }` (code 2 = no se puede).
+ */
+function leaveQueue({ home = require('os').homedir(), env = process.env, arnes, session } = {}) {
+  const me = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
+  let sid = me;
+  if (session !== undefined) {
+    const found = resolveSession(home, session);
+    sid = found.sid || String(session || '').trim();
+    if (!sid) return { ok: false, code: 2, message: 'drop-wait: falta la sesión de --session' };
+    if (sid !== me) {
+      const { why } = coordinatorSession({ home, env, arnes, sid: me });
+      if (why) return { ok: false, code: 2, message: `drop-wait: sólo la coordinadora saca de la fila a otra sesión (${why})` };
+    }
+  }
+  if (!sid) return { ok: false, code: 2, message: 'drop-wait: no sé de qué sesión es la espera: pasá --session <sesión>' };
+  const name = sessionName(home, sid);
+  return { ok: true, code: 0, message: dropWait(home, sid) ? `espera de ${name} borrada de la fila` : `${name} no estaba en la fila` };
+}
 
 /** El «arrancá» vigente (`{ to, by, at }`): su sesión vive y no pasaron GRANT_MS. Uno vencido queda escrito y es null. */
 function grantInForce({ home = require('os').homedir(), now = Date.now() } = {}) {
@@ -730,7 +755,18 @@ function main(argv) {
     process.stdout.write(done ? 'reserva suelta\n' : 'no había reserva tuya que soltar\n');
     return 0;
   }
-  if (cmd === 'release') { release({ pid }); return 0; }
+  // la sesión que suelta no espera más turno: su espera sale de la fila, si quedó
+  if (cmd === 'release') {
+    release({ pid });
+    const sid = process.env.CLAUDE_CODE_SESSION_ID || process.env.CODEX_SESSION_ID;
+    if (sid) dropWait(require('os').homedir(), sid);
+    return 0;
+  }
+  if (cmd === 'drop-wait') {
+    const r = leaveQueue({ session: rest.includes('--session') ? (/^--/.test(val('--session') || '--') ? '' : val('--session')) : undefined });
+    (r.ok ? process.stdout : process.stderr).write(`${r.message}\n`);
+    return r.code;
+  }
   if (cmd === 'grant' || cmd === 'reserve') {
     // `--to` sin su sesión (al final, o seguido de otra opción) no es «sin --to»: falla en vez de reservar sin sesión
     const toOf = () => (rest.includes('--to') ? (/^--/.test(val('--to') || '--') ? '' : val('--to')) : undefined);
@@ -748,10 +784,10 @@ function main(argv) {
     process.stdout.write(rest.includes('--json') ? `${JSON.stringify(all)}\n` : `${all.length ? all.map(describe).join('\n') : 'nadie'}\n`);
     return 0;
   }
-  process.stderr.write('uso: heavy-turn.js take --what <qué> --process <pid> | release --process <pid> | release --reserve | grant --to <sesión> | reserve --for "<qué>" | holder [--json] | holders [--json]\n');
+  process.stderr.write('uso: heavy-turn.js take --what <qué> --process <pid> | release --process <pid> | release --reserve | drop-wait [--session <sesión>] | grant --to <sesión> | reserve --for "<qué>" | holder [--json] | holders [--json]\n');
   return 2;
 }
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { take, release, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, readWait, swapFree, userProcs, GRANT_MS, RESERVE_MS, describe, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, readWait, swapFree, userProcs, GRANT_MS, RESERVE_MS, describe, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };

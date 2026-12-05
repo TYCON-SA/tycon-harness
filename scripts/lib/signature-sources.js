@@ -376,8 +376,10 @@ const EXPLICA = [['cambia', /^cambia-control$/i], ['porque', /^por-qu[eé]$/i], 
  * cada valor sin repetir; null si ninguno declara nada; undefined si git no pudo leer los commits (no se sabe: el cuadro
  * queda como siempre). `texto` entra en la huella: otro texto pide otro click.
  */
-function explicacionDe(raiz, { rango = null, uno = null }) {
-  const r = rango ? git(raiz, ['log', '--format=%B%x00', `${rango[0]}..${rango[1]}`]) : git(raiz, ['log', '-1', '--format=%B%x00', uno]);
+function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) {
+  // `primerPadre`: sólo los commits de la rama, sin los que trajo al mezclar main (la firma por huella con una base vieja
+  // los vería, y el cuadro cambiaría sólo porque main avanzó)
+  const r = rango ? git(raiz, ['log', ...(primerPadre ? ['--first-parent'] : []), '--format=%B%x00', `${rango[0]}..${rango[1]}`]) : git(raiz, ['log', '-1', '--format=%B%x00', uno]);
   if (r.status !== 0) return undefined;
   const valores = { cambia: [], porque: [], riesgo: [] };
   // un renglón partido en el commit sigue en los de abajo: el valor va hasta el renglón en blanco, la próxima de las tres
@@ -486,7 +488,9 @@ function deControles(palabras, cwd, estado) {
   }
   const cuantas = cambiadas.length < rutas.length ? `${cambiadas.length} de ${rutas.length} archivo(s) de control pedidos` : `${rutas.length} archivo(s) de control`;
   // lo que la sesión que hizo el cambio declara en sus commits: va primero en el cuadro, y entra en la huella
-  const explica = explicacionDe(raiz, { rango });
+  // la firma por huella (T-469): el mismo cuadro con otra base, aunque la rama haya traído main
+  const porHuella = !conArchivo && valor(palabras, '--range') != null && /^[0-9a-f]{64}$/.test(String(valor(palabras, '--expect') || ''));
+  const explica = explicacionDe(raiz, { rango, primerPadre: porHuella });
   return { queHace: [`Cambia ${cuantas}: +${mas} −${menos} líneas`], archivos: rutas, completo, completoEnPalabras: completo ? 'el cambio, en un archivo de la ejecución' : null, explica,
     fuente: explica ? `${diff.stdout}\0${explica.texto}` : diff.stdout };
 }

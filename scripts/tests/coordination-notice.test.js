@@ -1143,11 +1143,12 @@ test('Aviso_ConCoordinadora (T9) — @story-8.153 @ac-9', () => {
 });
 
 test('Aviso_LoQueNoPudoLeer_LoDice — @story-8.153 @ac-9 @ac-16', () => {
-  // la llave rota: la coordinadora se entera; otra sesión, no
+  // la llave rota con la coordinadora viva: la lista sigue prendida por ella (T-453), y la coordinadora ve la cuenta;
+  // otra sesión, no
   const rota = conLista();
   pedido(rota, 3);
   fs.writeFileSync(path.join(rota.home, '.claude', 'tycon.json'), JSON.stringify({ approvals: { signature_list: 'si' } }));
-  assert.match(oido(rota, COORD, 'hola'), /no pude leer la llave/);
+  assert.match(oido(rota, COORD, 'hola'), CUENTA);
   assert.strictEqual(oido(rota, 'ses-a', 'hola'), null);
   // una fila que no se entiende: la cuenta sigue, y lo dice
   const fila = conLista();
@@ -1160,13 +1161,16 @@ test('Aviso_LoQueNoPudoLeer_LoDice — @story-8.153 @ac-9 @ac-16', () => {
 });
 
 test('Llave_Apagada_ElAvisoCalla (T16) — @story-8.153 @ac-16', () => {
-  for (const coord of [true, false]) {
-    for (const contenido of [{ approvals: { signature_list: 'off' } }, {}]) {
-      const t = conLista({ coord });
-      pedido(t, 3);
-      fs.writeFileSync(path.join(t.home, '.claude', 'tycon.json'), JSON.stringify(contenido));
-      assert.strictEqual(oido(t, coord ? COORD : 'ses-a', 'hola'), null, JSON.stringify(contenido));
-    }
+  // sin coordinadora, la llave apagada calla el aviso; con la coordinadora viva, la lista está prendida por ella (T-453)
+  for (const contenido of [{ approvals: { signature_list: 'off' } }, {}]) {
+    const sin = conLista({ coord: false });
+    pedido(sin, 3);
+    fs.writeFileSync(path.join(sin.home, '.claude', 'tycon.json'), JSON.stringify(contenido));
+    assert.strictEqual(oido(sin, 'ses-a', 'hola'), null, JSON.stringify(contenido));
+    const con = conLista({ coord: true });
+    pedido(con, 3);
+    fs.writeFileSync(path.join(con.home, '.claude', 'tycon.json'), JSON.stringify(contenido));
+    assert.match(oido(con, COORD, 'hola'), CUENTA, JSON.stringify(contenido));
   }
 });
 
@@ -2281,4 +2285,25 @@ test('BSW4 BackgroundTasks_ProcessesSampledAtMostOncePerMinute: dentro del minut
   C.status(stallOpts(t, NOW + 16 * 60000, contar));
   const s = C.status(stallOpts(t, NOW + 16 * 60000 + 20000, contar));
   assert.deepStrictEqual(s.backgroundStalled.map((b) => [b.session, b.minutes]), [['Mora', 16]]);
+});
+
+// ── T-445 C: el último mensaje tipeado por la persona en la máquina, para medir el silencio ──
+// 🔴 Falla con: no había registro de cuándo escribió la persona por última vez, y sin la marca no había cómo saber si
+// estaba en la máquina.
+test('T-445C4 MensajeTipeado_SeAnotaParaElSilencio @t-445 — cualquier sesión, la coordinadora y sin coordinadora; nunca el encargo de fondo', () => {
+  const OA = require(path.join(ROOT, 'scripts', 'lib', 'owner-away.js'));
+  const ultimo = (t) => OA.status({ estado: t.state, ahora: NOW, minutes: 20 }).lastTypedAt;
+  // sin coordinadora: se anota igual
+  const sin = conLista({ coord: false });
+  contesta(sin, 'ses-a', 'hola', charla(sin, 'ses-a', ['hola']));
+  assert.strictEqual(ultimo(sin), NOW);
+  // la propia coordinadora también cuenta: el dueño le escribe a ella
+  const con = conCoordinadora();
+  contesta(con, COORD, 'seguí', charla(con, COORD, ['seguí']), { now: NOW - 60000 });
+  assert.strictEqual(ultimo(con), NOW - 60000);
+  // el encargo de una sesión de fondo no lo tipeó la persona
+  const fondo = conLista({ coord: false });
+  session(fondo, 'ses-f', 'Fondo', { kind: 'bg' });
+  contesta(fondo, 'ses-f', 'Implementá la historia', charla(fondo, 'ses-f', ['Implementá la historia']));
+  assert.strictEqual(ultimo(fondo), null);
 });

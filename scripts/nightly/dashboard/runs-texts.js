@@ -156,6 +156,7 @@ const TEXTOS = {
   'corridas.v.porEjecucionNota1': { es: 'Ordenadas de la más nueva a la más vieja. La barra reparte el tiempo por paso con la rampa de abajo.', en: 'Sorted from newest to oldest. The bar splits the time by step with the ramp below.' },
   'corridas.v.porEjecucionNota2': { es: 'Clic en una fila', en: 'Click a row' },
   'corridas.v.porEjecucionNota3': { es: 'abre el detalle: la línea de tiempo con cada control en su carril, la tabla de controles y el consumo por paso.', en: 'to open the detail: the timeline with each control in its lane, the controls table and the usage by step.' },
+  'corridas.v.pasosComoTrabaja': { es: 'Los pasos de esta página llevan el número con que los anota cada ejecución. «Cómo trabaja» muestra 11 porque separa dos: el Pase adversarial, que acá cuenta dentro de Revisores, y Probar en vivo, que cuenta dentro de Hallazgos.', en: 'The steps on this page carry the number each run records for them. “How it works” shows 11 because it splits two out: the Adversarial pass, counted here inside Reviewers, and Try it live, counted inside Findings.' },
   'corridas.v.sinMarca': { es: 'sin marca', en: 'no mark' },
   'corridas.v.thFecha': { es: 'fecha', en: 'date' },
   'corridas.v.thFechaChico': { es: 'semana ISO', en: 'ISO week' },

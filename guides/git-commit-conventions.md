@@ -1,8 +1,8 @@
-# Git Commit Conventions — Guía TYCON
+# Git Commit Conventions — guía del arnés
 
 En inglés: [git-commit-conventions.en.md](git-commit-conventions.en.md).
 
-Guía única para commits, merges y push en todos los repos TYCON (FRESNO, Ebano, Totora, Pacara y el repo de formularios de la plataforma). Consolida las reglas que viven dispersas en los `CLAUDE.md` de cada repo.
+Guía única para commits, merges y push en todos los repos del equipo. Consolida las reglas que viven dispersas en los `CLAUDE.md` de cada repo.
 
 ---
 
@@ -85,7 +85,7 @@ BIEN: chore(ci): re-trigger pipeline tras rotación del permiso de la CI en Key 
 
 **Regla obligatoria: Modificar → Build → Test → Commit.** En ese orden, siempre.
 
-### Backends .NET (FRESNO, Ebano, Totora, Pacara)
+### Backends .NET
 
 ```bash
 dotnet build                        # 0 errores obligatorio
@@ -94,7 +94,7 @@ dotnet test --filter "<TestScope>"  # tests de la feature (scoped)
 # cuando el dev la pide o al cierre del Step 4 del pipeline. Ver test-execution-discipline.md.
 ```
 
-### Frontends Angular/TS (calden-tablero, FRESNOBZExtForms)
+### Frontends Angular/TS
 
 ```bash
 npm run type-check                  # obligatorio antes de push a main

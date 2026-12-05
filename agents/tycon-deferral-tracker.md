@@ -1,6 +1,6 @@
 ---
 name: tycon-deferral-tracker
-tools: Read, Grep, Glob, mcp__plugin_engram_engram__mem_search, mcp__plugin_engram_engram__mem_get_observation
+tools: Read, Grep, Glob, mcp__plugin_engram_engram__mem_search, mcp__plugin_engram_engram__mem_get_observation, mcp__engram__mem_search, mcp__engram__mem_get_observation
 model: sonnet
 description: Verifica que lo diferido por la story tenga trazabilidad en código, todo.md y engram. Solo invocar si la story tiene bloque pipelines o el diff saltea una prueba
 omitClaudeMd: true

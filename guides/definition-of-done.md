@@ -2,7 +2,7 @@
 
 En inglés: [definition-of-done.en.md](definition-of-done.en.md).
 
-**Aplicable a TODAS las stories TYCON.** Define gates obligatorios para dos transiciones:
+**Aplicable a TODAS las stories.** Define gates obligatorios para dos transiciones:
 - `in-progress` → `review` (gate del **dev**: implementación cerrada SIN deferrals abiertos)
 - `review` → `done` (gate del **QA/UAT**: smoke check runtime + verificación end-to-end)
 
@@ -114,7 +114,7 @@ Luego:
 - **Backend**: ejecutar `curl` explícito contra cada endpoint con auth realista. Verificar HTTP 200/201 esperado (NO 400/500). Si la story declara handling de 4xx, verificar que el `error.code` sea el esperado.
 - **Frontend**: abrir el dev panel (`dev.html` o equivalente) y verificar que los botones de health-check de cada endpoint respondan OK.
 
-**⚠️ URL por entorno** — ANTES de armar el curl, determinar el target: la misma ruta puede cambiar de forma entre el entorno local y staging/prod. Un 404 contra staging con una ruta que anda en local es casi siempre la URL mal armada, no el endpoint. La forma de cada stack la dice la guía de su paquete (para el stack de plugins de Bizuit, la guía `bizuit-plugin-dotnet.md` del paquete bizuit, §7).
+**⚠️ URL por entorno** — ANTES de armar el curl, determinar el target: la misma ruta puede cambiar de forma entre el entorno local y staging/prod. Un 404 contra staging con una ruta que anda en local es casi siempre la URL mal armada, no el endpoint. La forma de cada stack la dice la guía de su paquete.
 
 Ejemplo:
 
@@ -278,7 +278,7 @@ Build solo verifica compile + tests unitarios. NO verifica:
 
 ### ❌ "El test pasó, está OK"
 
-Si el test usa `if (!res.ok()) test.skip(...)`, **el test puede pasar por skip**, no por verificación real. Convención TYCON: **skip-on-not-ok solo en local sin infra; en CI dedicado debe ser fail-loud**.
+Si el test usa `if (!res.ok()) test.skip(...)`, **el test puede pasar por skip**, no por verificación real. Convención del arnés: **skip-on-not-ok solo en local sin infra; en CI dedicado debe ser fail-loud**.
 
 ### ❌ "Yo ya lo probé en mi máquina"
 
@@ -339,7 +339,7 @@ Diferido por D3 (Story {N}). Requiere también el código que dispara los scans
 
 ---
 
-## Cómo integrar al pipeline TYCON
+## Cómo integrar al pipeline del arnés
 
 El skill `tycon-pipeline` termina en `step-11-prepare-commit` con el commit hecho pero la story todavía en `review`. Sin embargo, dos checks SÍ están automatizados en el pipeline:
 

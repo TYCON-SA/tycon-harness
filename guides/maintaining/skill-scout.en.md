@@ -2,9 +2,9 @@
 
 In Spanish: [skill-scout.md](skill-scout.md).
 
-A TYCON skill that fires by itself when you are about to **create a new skill, agent, guide or hook**. It searches the local catalog first, ranks matches, and shows you 3 paths: use / extend / create.
+A harness skill that fires by itself when you are about to **create a new skill, agent, guide or hook**. It searches the local catalog first, ranks matches, and shows you 3 paths: use / extend / create.
 
-Why: duplicated layers are "scar tissue". A new skill that duplicates something existing → two artifacts half maintained → scattered knowledge. Adapted from [ECC skill-scout](https://github.com/affaan-m/ECC/blob/main/skills/skill-scout/SKILL.md), but with a LOCAL scope only (no GitHub/web search — TYCON's pain is duplicating what is inside, not ignoring what is outside).
+Why: duplicated layers are "scar tissue". A new skill that duplicates something existing → two artifacts half maintained → scattered knowledge. Adapted from [ECC skill-scout](https://github.com/affaan-m/ECC/blob/main/skills/skill-scout/SKILL.md), but with a LOCAL scope only (no GitHub/web search — the team's pain is duplicating what is inside, not ignoring what is outside).
 
 ## When it fires automatically
 
@@ -29,14 +29,14 @@ If you want to invoke it on purpose (e.g. you are hesitating whether to create s
 
 (The intent is written in Spanish here: «add an advisor that detects X».)
 
-Or just ask: "is there a TYCON skill that does X?"
+Or just ask: "is there a harness skill that does X?"
 
 ## What it searches
 
 4 places, in order:
 
-1. **Skills**: `~/.claude/agent-skills/skills/*/SKILL.md` — all the installed skills (BMAD + TYCON + community).
-2. **Agents**: `~/.claude/agents/*.md` — the 26 TYCON advisors.
+1. **Skills**: `~/.claude/agent-skills/skills/*/SKILL.md` — all the installed skills (BMAD + the harness's + community).
+2. **Agents**: `~/.claude/agents/*.md` — the harness's reviewers.
 3. **Guides**: `~/.claude/tycon-harness/guides/*.md` — the team's guides.
 4. **Hooks + scripts**: `~/.claude/tycon-harness/scripts/**` — the hooks and auxiliary scripts.
 
@@ -58,7 +58,7 @@ Without skill-scout: the agent proposes creating `migration-immutability-checker
 
 With skill-scout: it detects Hook 1 + rules `MIGRATION-C1..C5`, recommends **(A) USE** what is already there.
 
-**Case 2** — "add an advisor that detects use of SafeQueryBuilder without parameterizing"
+**Case 2** — "add an advisor that detects use of the project's query builder without parameterizing"
 
 Without skill-scout: the agent creates a new `safe-query-builder-checker`. It ends up living in parallel with `tycon-plugin-dotnet-conventions`, which already has rules `DOTNET-C2`.
 
@@ -79,7 +79,7 @@ With skill-scout: it detects `tycon-story-work-item`, recommends **(A) USE** + c
 ## What it is NOT for
 
 - **It is not a linter of duplicated skills**. It does not run periodically over the catalog. To audit the whole closet (what to retire, what to consolidate): `tycon-skill-stocktake` is going to do that (the next item of the ECC analysis).
-- **It does not search GitHub or the web**. If you want to know what skills there are in the community: use the original ECC `skill-scout` (`origin: community`). Here the scope is local TYCON.
+- **It does not search GitHub or the web**. If you want to know what skills there are in the community: use the original ECC `skill-scout` (`origin: community`). Here the scope is local.
 - **It does not replace the PO's/architect's judgment**. Once you see the 3 paths, you decide — the scout shows you options, it does not choose them.
 
 ## Limitations v1 + roadmap

@@ -139,7 +139,7 @@ const CARPETAS_TEMPORALES = [os.tmpdir(), '/tmp', '/var/tmp'];
  * La raíz del repo de git que contiene `p` (un archivo que puede no existir, o una carpeta), o null si no está en
  * ningún repo. Cualquier otro fallo de git tira: no poder preguntar no es «no hay repo».
  */
-function raizDe(p) {
+function raizDe(p, recordadas) {
   let d = path.resolve(String(p));
   for (;;) {
     try { if (fs.statSync(d).isDirectory()) break; } catch (_) { /* subo */ }
@@ -147,6 +147,16 @@ function raizDe(p) {
     if (arriba === d) return null;
     d = arriba;
   }
+  // una corrida trae cientos de archivos en pocas carpetas: con `recordadas` (un Map), git se pregunta una vez por
+  // carpeta. Cualquier otra cosa se ignora: `.map(raizDe)` pasa el índice de segundo argumento
+  if (!(recordadas instanceof Map)) return raizDeCarpeta(d);
+  if (recordadas.has(d)) return recordadas.get(d);
+  const raiz = raizDeCarpeta(d);
+  recordadas.set(d, raiz);
+  return raiz;
+}
+
+function raizDeCarpeta(d) {
   const r = git(d, ['rev-parse', '--show-toplevel']);
   if (r.ok && r.out) return real(r.out);
   if (/not a git repository/i.test(r.err)) return null;
@@ -216,11 +226,16 @@ function reposDeLaCorrida({ marker = {}, hermanos = [] } = {}) {
   const temporales = CARPETAS_TEMPORALES.map(real);
   const enTemporal = (r) => temporales.some((d) => r === d || r.startsWith(`${d}${path.sep}`));
   const deJuguete = (r) => enTemporal(r) && git(r, ['remote', 'get-url', 'origin']).status === 2;
+  // la raíz de cada carpeta y si cada repo es de juguete, una vez por corrida de esta función: no entre corridas, porque
+  // una carpeta puede pasar a ser un repo (`git init`) entre dos preguntas
+  const recordadas = new Map();
+  const raiz = (p) => raizDe(p, recordadas);
+  const deEventos = new Set((Array.isArray(marker.fileEvents) ? marker.fileEvents : []).map((e) => e && e.path).filter(Boolean).map(raiz)
+    .filter(Boolean));
   const posibles = [
-    ...(Array.isArray(marker.fileEvents) ? marker.fileEvents : []).map((e) => e && e.path).filter(Boolean).map(raizDe)
-      .filter((r) => r && !deJuguete(r)),
-    ...hermanos.map(raizDe),
-    ...rutasDeclaradas(marker.storyPath).map(raizDe),
+    ...[...deEventos].filter((r) => !deJuguete(r)),
+    ...hermanos.map(raiz),
+    ...rutasDeclaradas(marker.storyPath).map(raiz),
   ].filter(Boolean);
   const out = [...new Set(fijos)];
   for (const r of new Set(posibles)) if (!out.includes(r) && tieneCambios(r)) out.push(r);

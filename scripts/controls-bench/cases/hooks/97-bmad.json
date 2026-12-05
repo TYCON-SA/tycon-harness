@@ -30,6 +30,22 @@
           "expect": { "exit": 2, "stderr_re": ["BMAD-C1"] }
         },
         {
+          "id": "bmad-c1-informe-con-rm-y-heredoc-pasa",
+          "type": "must-not-block",
+          "__doc": "ROJO PREVIO (A488, laboratorio F18 del 3/12): borrar un archivo y sumar al informe un heredoc cuyo texto sólo nombra la limpieza frenaba «dentro de algo que corre un texto»: `rm` contaba como un programa que corre texto.",
+          "setup": ["mkdir -p repo/.git repo/.tycon"],
+          "stdin": { "tool_name": "Bash", "cwd": "${FIXTURE}/repo", "tool_input": { "command": "rm -f viejo.txt; cat >> informe.md <<'EOF'\n| 4d | La limpieza (`migrate_v6.py --project-root <copia> --clean`) | No medido |\nEOF" } },
+          "expect": { "exit": 0 }
+        },
+        {
+          "id": "bmad-c1-rm-y-heredoc-a-un-shell-frena",
+          "type": "must-block",
+          "__doc": "El mismo texto con un shell que lo corre sigue frenando: `rm` no corre texto, `bash` sí.",
+          "setup": ["mkdir -p repo/.git repo/.tycon"],
+          "stdin": { "tool_name": "Bash", "cwd": "${FIXTURE}/repo", "tool_input": { "command": "rm -f viejo.txt; bash <<'EOF'\npython3 migrate_v6.py --project-root . --clean\nEOF" } },
+          "expect": { "exit": 2, "stderr_re": ["BMAD-C1"] }
+        },
+        {
           "id": "bmad-skills-add-de-otra-cosa-pasa",
           "type": "must-not-block",
           "__doc": "Instalar una skill que no es BMAD no es asunto de este freno.",

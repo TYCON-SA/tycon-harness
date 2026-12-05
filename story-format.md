@@ -644,7 +644,7 @@ Dividido en dos subsecciones:
 
 Esta seccion es **obligatoria en toda story que implemente codigo de backend** — sin excepcion por `approach`. Su proposito: garantizar que la story nace anclada a un patron YA RESUELTO en los proyectos hermanos, y no a un fix inventado.
 
-**Contexto del equipo TYCON**: hay 4 plugins Bizuit .NET hermanos (`NimboBackend`, `TotoraBackend`, `FRESNOBZExtBackend`, `CeiboBackend`) + el repo del framework de plugins. Casi cualquier decision estructural —registracion DI, acceso al `BizuitUserContext`, lifecycle de hubs / hosted services, transacciones, routing de endpoints, contrato del plugin loader— YA esta resuelta de forma uniforme en esos hermanos. Una story de backend que toma una decision de ese tipo SIN citar como lo hacen los hermanos esta, por definicion, inventando.
+**Por que**: en un equipo con varios proyectos hermanos sobre el mismo framework (por ejemplo, varios backends de plugins y el repo del framework), casi cualquier decision estructural —registracion DI, acceso al contexto del usuario, lifecycle de hubs / hosted services, transacciones, routing de endpoints, contrato del plugin loader— YA esta resuelta de forma uniforme en esos hermanos. Una story de backend que toma una decision de ese tipo SIN citar como lo hacen los hermanos esta, por definicion, inventando.
 
 La seccion debe contener **una de dos cosas**:
 
@@ -657,11 +657,11 @@ La seccion debe contener **una de dos cosas**:
 
 | Proyecto hermano | Ancla `archivo:linea` (o comando `grep`) | Que se verifico exactamente |
 |---|---|---|
-| NimboBackend | `Features/Projects/ProjectsEndpoints.cs:91` | Abri el archivo: el handler recibe `BizuitUserContext userContext` como parametro, NO por ctor. |
-| TotoraBackend | `grep -rl "readonly BizuitUserContext" src/TotoraBackend` | 0 resultados — ningun servicio ctor-inyecta el contexto. Corrido 2026-05-17. |
-| FRESNOBZExtBackend | idem grep | 0 resultados. |
+| AlfaBackend | `Features/Projects/ProjectsEndpoints.cs:91` | Abri el archivo: el handler recibe `UserContext userContext` como parametro, NO por ctor. |
+| BetaBackend | `grep -rl "readonly UserContext" src/BetaBackend` | 0 resultados — ningun servicio ctor-inyecta el contexto. Corrido 2026-05-17. |
+| GamaBackend | idem grep | 0 resultados. |
 
-**Conteo / evidencia dura**: <ej: "3/3 plugins hermanos: 0 servicios con ctor-injection; Ceibo es el unico outlier con 12">.
+**Conteo / evidencia dura**: <ej: "3/3 plugins hermanos: 0 servicios con ctor-injection; DeltaBackend es el unico outlier con 12">.
 ```
 
 **(B) La afirmacion explicita de que NO aplica** — solo cuando es genuinamente cierto:
@@ -669,17 +669,17 @@ La seccion debe contener **una de dos cosas**:
 ```markdown
 ### Patron de referencia verificado
 
-**No aplica**: <razon concreta>. Verifique los 3 plugins hermanos (`grep ...` sobre Nimbo / Totora / FRESNO) y ninguno tiene un patron equivalente para <concern>. Esta story crea el patron por primera vez.
+**No aplica**: <razon concreta>. Verifique los 3 plugins hermanos (`grep ...` sobre Alfa / Beta / Gama) y ninguno tiene un patron equivalente para <concern>. Esta story crea el patron por primera vez.
 ```
 
 **Reglas CRITICAS de esta seccion**:
 
 - Cada ancla `archivo:linea` (o `grep` con su comando exacto) **debe RESOLVER**: el archivo existe, la linea esta en rango, y el patron esta realmente ahi. Quien escribe la story DEBE haber abierto el archivo. El validator lo verifica (`VAL-C8`) y el advisor `tycon-sibling-pattern-reviewer` lo confirma abriendo los archivos hermanos.
-- "Que se verifico exactamente" es **especifico y verificable** — NO una descripcion generica. Mal: "Nimbo maneja el user context bien". Bien: "abri `ProjectsEndpoints.cs:91`, el handler recibe `BizuitUserContext userContext` como parametro; `grep readonly BizuitUserContext` → 0".
+- "Que se verifico exactamente" es **especifico y verificable** — NO una descripcion generica. Mal: "Alfa maneja el user context bien". Bien: "abri `ProjectsEndpoints.cs:91`, el handler recibe `UserContext userContext` como parametro; `grep readonly UserContext` → 0".
 - 🔴 **Prohibido basar esta seccion en una asuncion no verificada**. Si la fuente del patron es un research agent que dijo "asumo", "probablemente", "creo que", o "no pude confirmar" → eso NO es evidencia. Hay que ir al codigo del hermano, abrir el archivo, y confirmar. Un "(asumo)" de un research agent alcanza para que una story proponga el fix opuesto al patron real.
 - La opcion (B) "no aplica" **no es un escape**: si el advisor encuentra que ≥2 plugins hermanos SI tienen el patron para ese concern, la afirmacion (B) es falsa y se reporta CRITICAL (`XPAT-C3`). Usar (B) solo tras haber buscado de verdad.
 
-> 📌 **Modelo a seguir**: esta seccion bien escrita trae conteo por plugin, anclas concretas, y que se verifico (el ejemplo (A) de arriba). Lo contrario —una story que propone el fix OPUESTO al patron real (registrar `BizuitUserContext` en DI) sin ninguna evidencia cross-proyecto— es el caso exacto que esta regla existe para prevenir.
+> 📌 **Modelo a seguir**: esta seccion bien escrita trae conteo por plugin, anclas concretas, y que se verifico (el ejemplo (A) de arriba). Lo contrario —una story que propone el fix OPUESTO al patron real (registrar el contexto del usuario en DI) sin ninguna evidencia cross-proyecto— es el caso exacto que esta regla existe para prevenir.
 
 #### 9.3 Que hay que hacer (la delta)
 
@@ -688,11 +688,11 @@ Lista numerada de lo que hay que implementar, con las diferencias clave vs el si
 ```markdown
 ### Que hay que hacer (la delta)
 
-1. Crear X que hace Y (en Totora esto es Z)
-2. Adaptar W cambiando A por B (Totora usa A, Pacara usa B)
+1. Crear X que hace Y (en Alfa esto es Z)
+2. Adaptar W cambiando A por B (Alfa usa A, Acme usa B)
 
 **Diferencias clave vs [fuente]:**
-- Fuente: [como era]. Pacara: [como sera].
+- Fuente: [como era]. Acme: [como sera].
 ```
 
 #### 9.4 Implementacion concreta (opcional, para stories complejas)
@@ -980,7 +980,7 @@ Antes de marcar una story `ready-for-dev`, responder estas preguntas y agregar A
 - **Omitir la seccion = story MAL FORMADA.** Una story de backend sin patron citado ni afirmacion "no aplica" no se puede validar — no se sabe si reutiliza o inventa.
 - 🔴 Una asuncion no verificada ("asumo", "probablemente", "no pude confirmar" de un research agent) **NUNCA** es base valida de esta seccion. La verificacion es ir al codigo del hermano y abrir el archivo.
 
-**Por qué**: un error de runtime ("Unable to resolve service for type `BizuitUserContext`") puede generar una story `[ADAPT]` cuyo fix es LO OPUESTO al patron real (registrar `BizuitUserContext` en DI; los plugins hermanos NUNCA lo hacen — lo reciben como parametro de handler). Sin esta seccion, la story se escribe y se valida sin citar ni verificar el patron hermano. Con la seccion §9.2 obligatoria, el autor abre los plugins hermanos y ve el patron real antes de escribir una linea.
+**Por qué**: un error de runtime ("Unable to resolve service for type `UserContext`") puede generar una story `[ADAPT]` cuyo fix es LO OPUESTO al patron real (registrar `UserContext` en DI; los plugins hermanos NUNCA lo hacen — lo reciben como parametro de handler). Sin esta seccion, la story se escribe y se valida sin citar ni verificar el patron hermano. Con la seccion §9.2 obligatoria, el autor abre los plugins hermanos y ve el patron real antes de escribir una linea.
 
 ---
 

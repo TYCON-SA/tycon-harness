@@ -1,10 +1,10 @@
-# Workflow Orchestration — Guía TYCON
+# Workflow Orchestration — guía del arnés
 
 En inglés: [workflow-orchestration.en.md](workflow-orchestration.en.md).
 
-Esta guía define cómo el agente (bajo Claude Code o Codex) debe operar en los repos de TYCON (Pacara, Totora, Ebano). Consolida las reglas presentes en los distintos `CLAUDE.md` de cada proyecto para que exista un único punto de referencia.
+Esta guía define cómo el agente (bajo Claude Code o Codex) debe operar en los repos del equipo que usa el arnés. Consolida las reglas presentes en los distintos `CLAUDE.md` de cada proyecto para que exista un único punto de referencia.
 
-Todo repo de TYCON debe cumplir esta guía. Si un `CLAUDE.md` específico se desvía, ese archivo debe explicar por qué.
+Todo repo del equipo debe cumplir esta guía. Si un `CLAUDE.md` específico se desvía, ese archivo debe explicar por qué.
 
 ---
 
@@ -28,7 +28,7 @@ Solo tocar lo necesario para completar la tarea pedida. No refactorizar código 
 
 ## 2. Las 6 Reglas de Workflow
 
-Estas son las reglas operativas que el agente sigue en toda sesión. Aparecen (casi) idénticas en los `CLAUDE.md` de todos los repos TYCON.
+Estas son las reglas operativas que el agente sigue en toda sesión. Aparecen (casi) idénticas en los `CLAUDE.md` de todos los repos del equipo.
 
 ### 2.1 Planificar Primero
 
@@ -109,7 +109,7 @@ dentro de una ejecución del pipeline.
 
 ## 3. Estructura `tasks/`
 
-Todo repo TYCON tiene una carpeta `tasks/` con dos archivos clave.
+Todo repo del equipo tiene una carpeta `tasks/` con dos archivos clave.
 
 ### `tasks/todo.md` — Plan de Sesión
 
@@ -202,7 +202,7 @@ Antes de decir "tarea completada", verificar:
 
 ---
 
-## 6. Integración BMAD + Advisors (TYCON)
+## 6. Integración BMAD + Advisors
 
 Esta sección define **cuándo invocar subagentes advisor** en conjunto con los skills BMAD. Ver [`agent-architecture.md`](agent-architecture.md) para la explicación completa de qué son los advisors.
 
@@ -282,7 +282,7 @@ Para implementar una story se invoca el skill `tycon-pipeline`: encapsula plan �
 
 ## 7. Skills orquestadores — regla anti-skip por inferencia
 
-Esta regla aplica a **todos los skills orquestadores TYCON**: `tycon-pipeline`, `tycon-merge-to-main`, `check-story-drift`, futuros. Cubre la diferencia entre "skipear porque la skip-condition documentada se cumple" vs "skipear porque el agente cree que el step no aplica".
+Esta regla aplica a **todos los skills orquestadores del arnés**: `tycon-pipeline`, `tycon-merge-to-main`, `check-story-drift`, futuros. Cubre la diferencia entre "skipear porque la skip-condition documentada se cumple" vs "skipear porque el agente cree que el step no aplica".
 
 ### Regla 7.1 — NO skipear steps declarados por inferencia desde contexto conversacional
 
@@ -349,7 +349,7 @@ Los siguientes campos del frontmatter de `specs/stories/N-M-*.md` son **contract
 
 ### Regla 8.2 — Enforcement mecánico (hook PreToolUse)
 
-Cada repo de specs (`CeiboProject`, `Totora/specs`, `FRESNO/specs`, etc.) DEBE tener un hook `PreToolUse` en `.claude/settings.json` que bloquee `Edit`/`Write` sobre `specs/stories/*.md` si el cambio toca un campo contractual.
+Cada repo de specs (`AcmeProject`, `Acme/specs`, etc.) DEBE tener un hook `PreToolUse` en `.claude/settings.json` que bloquee `Edit`/`Write` sobre `specs/stories/*.md` si el cambio toca un campo contractual.
 
 Snippet copy-pasteable (incluido en `dotnet-hooks.md` para .NET proyectos + adaptable para frontend):
 
@@ -541,7 +541,7 @@ grep -rn -E "(V2|V1\.[0-9]|future story|story futura|cuando exista|deferred to|d
 # 3. Output: lista de deferrals con (origen, target, target-existe? yes/no)
 ```
 
-El audit puede correr como advisor TYCON (`tycon-deferral-tracker` ya cubre parte del scope — agregar la regla 10.1 a su catálogo). El advisor falla CRITICAL si:
+El audit puede correr como advisor del arnés (`tycon-deferral-tracker` ya cubre parte del scope — agregar la regla 10.1 a su catálogo). El advisor falla CRITICAL si:
 - Encuentra deferral sin target numerado.
 - Target numerado pero el archivo `specs/stories/{target}.md` no existe.
 - Target existe pero su frontmatter `status` está como `unplanned` indefinido.

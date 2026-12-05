@@ -1081,6 +1081,14 @@ if ((Test-Path $LegacyNames) -and (Get-Command node -ErrorAction SilentlyContinu
                 $lnNotas | ForEach-Object { Write-Output $_ }
             }
         }
+        # La última pasada (espejo del .sh): estados con nombre viejo, respaldos de antes y registro de usos. Sus
+        # renglones empiezan con «~ » y van sólo acá.
+        $lnRet = ($lnOut | Where-Object { $_ -match '^RETIRED:(\d+)$' } | Select-Object -First 1) -replace '^RETIRED:', ''
+        if ($lnRet -and $lnRet -ne '0') {
+            if ($Check) { Write-Output "⚠ tycon: $lnRet estado(s) con nombre viejo por migrar en esta máquina — corré install-tycon-hooks.ps1" }
+            else { Write-Output "✓ tycon: la última pasada de los nombres viejos dejó $lnRet cosa(s) en orden:" }
+            $lnOut | Where-Object { $_ -like '~ *' } | ForEach-Object { Write-Output ('  ' + $_.Substring(2)) }
+        }
     }
 }
 

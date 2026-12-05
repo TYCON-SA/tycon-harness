@@ -184,11 +184,19 @@ function codeReview({ delicate, codeFiles, onlyDocs, normalByOtherCriterion, den
 }
 
 /**
- * ¿El dueño está ausente? Con la marca puesta, sí. Sin ella, cuando la pregunta (`askedAt`, ms) lleva `minutes`
- * minutos sin respuesta a la hora `now` (ms). Sin pregunta no hay minutos que contar.
+ * ¿El dueño está ausente? Con la marca puesta, sí. Con la hora de su última señal en la máquina (`lastTypedAt`, ms: un
+ * mensaje tipeado o una firma suya; owner-away.js `status`, que dice cuál en `seenAs`), cuando lleva `minutes` minutos
+ * sin escribir ni firmar: escribiendo en cualquier pestaña, está, aunque una pregunta siga sin respuesta. Sin ese dato, cuando la pregunta (`askedAt`, ms) lleva
+ * `minutes` minutos sin respuesta a la hora `now` (ms). Sin pregunta no hay minutos que contar.
  */
-function ownerAway({ mark, askedAt, now, minutes }) {
+function ownerAway({ mark, askedAt, lastTypedAt, seenAs = 'escribió', now, minutes }) {
   if (mark) return { away: true, reason: `marca de ausente puesta${mark.setAt ? ` desde ${mark.setAt}` : ''}` };
+  if (Number.isFinite(lastTypedAt) && Number.isFinite(now)) {
+    const callado = Math.max(0, Math.floor((now - lastTypedAt) / 60000));
+    return callado >= minutes
+      ? { away: true, reason: `lleva ${callado} minutos sin escribir ni firmar en esta máquina (tope ${minutes})` }
+      : { away: false, reason: `${seenAs} hace ${callado} minutos en esta máquina` };
+  }
   if (!Number.isFinite(askedAt) || !Number.isFinite(now)) return { away: false, reason: 'sin pregunta abierta' };
   const pasaron = Math.floor((now - askedAt) / 60000);
   return pasaron >= minutes

@@ -73,8 +73,8 @@ const FIELDS = {
     nombre: text, estado: oneOf(AGENT_STATES), comoTrabaja: text, titulo: text, historia: text, historiaTitulo: text, tarea: text, encargo: text, haciendo: text, renglon: text, haciendoAhora: text, agentesAhora: text, ultimaAccion: action,
     espera: text, parada: text, callada: text, mientras: text, mientrasEstado: oneOf(AGENT_STATES), enPausa: text,
     fin: END, horaPorque: text, estimadaIso: hour, avance: number, carpeta: folder, pasos: list(record({ name: text, done: flag })), novedadMs: number, sinPid: flag,
-    // a quién espera la mano levantada, y con qué modelo y qué esfuerzo corre la sesión
-    ficha: WAIT_CARD, mano: oneOf(HANDS), manoEtiqueta: text, manoPor: text, modelo: text, esfuerzo: text,
+    // a quién espera la mano levantada, y con qué modelo (corto, y el completo para el title) y qué esfuerzo corre la sesión
+    ficha: WAIT_CARD, mano: oneOf(HANDS), manoEtiqueta: text, manoPor: text, modelo: text, modeloCompleto: text, esfuerzo: text,
   })),
   kanban: record({
     escrito: text,

@@ -999,3 +999,102 @@ test('Constancias_RamaDelRemoto_LoQueNoCoincideSigueFrenando', () => {
     assert.match(r.block, /git merge --ff-only origin\/wt\/X/, 'dice cómo traerla');
   }
 });
+
+// 🔴 Falla con (A491, 3/12): descomprimir una copia del arnés en un laboratorio fuera de todo repo
+// (`tar -xf src.tar -C src2` en /tmp) frenaba «trae una constancia», y era una preparación de laboratorio de la revisión
+// de Fable. El freno cuida que una constancia no entre a un repo sin la firma: afuera de todo repo nadie la lee, igual
+// que `cp` de una constancia a una carpeta afuera (A479). Dentro de un repo, y a la carpeta de las constancias, sigue
+// frenando.
+test('Constancias_TarConConstancia_FueraDeTodoRepoPasa_DentroFrena', () => {
+  const gate = require(path.join(SCRIPTS, '..', 'skills', 'tycon-pipeline', 'scripts', 'on-bash-write-gate.js'));
+  const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'constancias-tar-')));
+  try {
+    const empaque = path.join(base, 'empaque');
+    fs.mkdirSync(path.join(empaque, '.github', 'control-changes'), { recursive: true });
+    fs.writeFileSync(path.join(empaque, '.github', 'control-changes', 'abc.json'), '{}');
+    fs.writeFileSync(path.join(empaque, 'a.txt'), 'a');
+    const lab = path.join(base, 'lab');
+    const repo = path.join(base, 'repo');
+    for (const d of [lab, repo]) fs.mkdirSync(d);
+    fs.mkdirSync(path.join(repo, '.git'));
+    const tar = path.join(base, 'src.tar');
+    execFileSync('tar', ['-cf', tar, '-C', empaque, '.'], { windowsHide: true });
+    const correr = (command, cwd) => gate.handle({ tool_name: 'Bash', tool_input: { command }, cwd, session_id: 'prueba' }, { stateDir: path.join(base, 'estado'), installedRoots: [] });
+    const frena = (r) => !!(r && r.block);
+    // afuera de todo repo: el laboratorio
+    assert.ok(!frena(correr(`mkdir -p src2 && tar -xf ${tar} -C src2`, lab)), 'en un laboratorio fuera de todo repo, pasa');
+    assert.ok(!frena(correr(`tar -xf ${tar}`, lab)), 'en la carpeta del laboratorio, pasa');
+    // dentro de un repo, sigue frenando: en su raíz, en una subcarpeta y con -C hacia el repo desde afuera
+    assert.ok(frena(correr(`tar -xf ${tar}`, repo)), 'en la raíz de un repo, frena');
+    fs.mkdirSync(path.join(repo, 'sub'));
+    assert.ok(frena(correr(`tar -xf ${tar} -C sub`, repo)), 'en una subcarpeta de un repo, frena');
+    assert.ok(frena(correr(`tar -xf ${tar} -C ${repo}`, lab)), 'con -C hacia un repo desde afuera, frena');
+    // el comando real: la sesión parada en un repo, `cd` al laboratorio y el archivo nombrado desde ahí (revisión de Fable)
+    fs.copyFileSync(tar, path.join(lab, 'src.tar'));
+    assert.ok(!frena(correr(`cd ${lab} && mkdir -p src2 && tar -xf src.tar -C src2`, repo)), 'cd al laboratorio desde un repo, pasa');
+    // un respaldo que trae la carpeta del repo: cada archivo cae donde dice su ruta, no en la carpeta de destino
+    const padre = path.join(base, 'padre');
+    fs.mkdirSync(path.join(padre, 'repoX', '.git'), { recursive: true });
+    const emp2 = path.join(base, 'emp2');
+    fs.mkdirSync(path.join(emp2, 'repoX', '.github', 'control-changes'), { recursive: true });
+    fs.writeFileSync(path.join(emp2, 'repoX', '.github', 'control-changes', 'abc.json'), '{}');
+    const respaldo = path.join(padre, 'respaldo.tar');
+    execFileSync('tar', ['-cf', respaldo, '-C', emp2, '.'], { windowsHide: true });
+    assert.ok(frena(correr('tar -xf respaldo.tar', padre)), 'un respaldo con el repo adentro, en la carpeta de arriba, frena');
+    assert.ok(frena(correr(`tar -xf ${respaldo} -C ..`, path.join(padre, 'repoX'))), '-C .. desde adentro del repo, frena');
+    // descomprimir afuera y copiar adentro en el mismo comando
+    assert.ok(frena(correr(`mkdir -p ${base}/y && tar -xf ${tar} -C ${base}/y && cp -R ${base}/y/. .`, repo)), 'afuera y después cp adentro, en un comando, frena');
+    // la segunda vuelta de Fable: la copia de después dentro de un if, un for, con sudo o con command
+    for (const despues of [`if [ -d ${base}/y ]; then cp -R ${base}/y/. .; fi`, `for d in ${base}/y; do cp -R $d/. .; done`,
+      `sudo cp -R ${base}/y/. .`, `command cp -R ${base}/y/. .`]) {
+      assert.ok(frena(correr(`mkdir -p ${base}/y && tar -xf ${tar} -C ${base}/y && ${despues}`, repo)), despues);
+    }
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
+
+// 🔴 Falla con (T-469): la firma con el guion de las firmas de una copia (no el del arnés instalado) frenaba con «corre
+// en el shell lo que sale de una sustitución de proceso», un renglón de los comentarios del guion leído como comando, y
+// no decía la causa ni la salida. Ahora dice que es el guion de una copia y, con el arnés instalado, con qué ruta va
+function frenoEnOtraCasa(casa, command, repo) {
+  const prog = `const g=require(${JSON.stringify(GATE)});const r=g.handle({tool_name:'Bash',tool_input:{command:process.argv[1]},cwd:process.argv[2],session_id:'prueba'},{stateDir:require('path').join(process.argv[3],'estado'),installedRoots:[]});process.stdout.write(JSON.stringify(r||{}))`;
+  const out = execFileSync(process.execPath, ['-e', prog, command, repo, casa], { env: { ...sinGitDelPadre(process.env), HOME: casa, TYCON_HOME: '' }, encoding: 'utf8' });
+  return JSON.parse(out || '{}');
+}
+test('Constancias_FirmaConElGuionDeUnaCopia_DiceLaCausaYElInstalado', () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), 'firma-copia-'));
+  try {
+    const repo = path.join(base, 'copia');
+    fs.mkdirSync(path.join(repo, '.git'), { recursive: true });
+    fs.mkdirSync(path.join(repo, 'scripts', 'ci'), { recursive: true });
+    fs.mkdirSync(path.join(repo, '.github', 'control-changes'), { recursive: true });
+    // el guion verdadero: sus comentarios citan `bash <(git show …)`
+    fs.copyFileSync(path.join(SCRIPTS, 'ci', 'run-base-controls.sh'), path.join(repo, 'scripts', 'ci', 'run-base-controls.sh'));
+    const guion = path.join(repo, 'scripts', 'ci', 'run-base-controls.sh');
+    const firma = `bash '${guion}' approve --root '${repo}' --base 'origin/main' --range 'origin/main...HEAD' --out '.github/control-changes/' --expect ${'a'.repeat(64)}`;
+    // sin el arnés instalado
+    const sin = path.join(base, 'casa-sin');
+    fs.mkdirSync(sin);
+    const r1 = frenoEnOtraCasa(sin, firma, repo);
+    assert.ok(r1.block, 'la firma con el guion de una copia sigue frenando');
+    assert.match(r1.block, /es el guion de una copia y esta máquina no tiene el arnés instalado/);
+    assert.doesNotMatch(r1.block, /sustitución de proceso/);
+    // con el arnés instalado: dice la ruta del instalado
+    const con = path.join(base, 'casa-con');
+    const inst = path.join(base, 'instalado');
+    fs.mkdirSync(path.join(con, '.tycon', 'state'), { recursive: true });
+    fs.mkdirSync(path.join(con, '.claude'), { recursive: true });
+    fs.mkdirSync(path.join(inst, 'scripts', 'ci'), { recursive: true });
+    fs.writeFileSync(path.join(inst, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/sh\n');
+    fs.copyFileSync(guion, path.join(inst, 'scripts', 'ci', 'run-base-controls.sh'));
+    fs.symlinkSync(inst, path.join(con, '.claude', 'tycon-harness'));
+    fs.writeFileSync(path.join(con, '.tycon', 'state', 'harness-state.json'), '{"sources":[{"kind":"release"}]}');
+    const r2 = frenoEnOtraCasa(con, firma, repo);
+    assert.ok(r2.block, 'con el arnés instalado, la de la copia sigue frenando');
+    assert.match(r2.block, /es el guion de una copia, no el del arnés instalado: la firma va con bash '/);
+    assert.ok(r2.block.includes(path.join(fs.realpathSync(inst), 'scripts', 'ci', 'run-base-controls.sh')), r2.block);
+    assert.doesNotMatch(r2.block, /sustitución de proceso/);
+    // pending, que no nombra una constancia, pasa como siempre
+    const r3 = frenoEnOtraCasa(con, `bash '${guion}' pending --root '${repo}' --base origin/main --range origin/main...HEAD`, repo);
+    assert.ok(!r3.block, `pending pasa: ${r3.block || ''}`);
+  } finally { fs.rmSync(base, { recursive: true, force: true }); }
+});
