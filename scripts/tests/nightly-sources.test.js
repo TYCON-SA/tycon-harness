@@ -1428,7 +1428,9 @@ function nombresNuevos(diff, names, core) {
     // GitHub y el ejemplo) y los registros de la corrida, que no son código
     // el aviso de licencia de una skill derivada (`skills/<skill>/NOTICE.md`) es atribución, como el NOTICE de la raíz:
     // tiene que nombrar el repositorio de origen con su dirección (lo exige third-party-attribution.test.js)
-    if (!core(archivo) || EXCLUIDOS.includes(archivo) || /^skills\/[^/]+\/NOTICE\.md$/.test(archivo) || /^(stories|\.advisors)\//.test(archivo)) continue;
+    // la charla (docs/charla/, T-410) cita fuentes de afuera con su dirección —el kit de specs, sus artículos, los videos
+    // alojados en la plataforma—, como el aviso de licencia: es material para contar el arnés, no código del núcleo
+    if (!core(archivo) || EXCLUIDOS.includes(archivo) || /^skills\/[^/]+\/NOTICE\.md$/.test(archivo) || /^(stories|\.advisors|docs\/charla)\//.test(archivo)) continue;
     // una ruta a la carpeta de un conector (`integrations/<nombre>/…`) no es un nombre: tampoco la cuenta la regla
     // la guía para contribuir enlaza los papeles del repo desde la raíz, para que anden también en la pestaña
     // «Contributing», y esos papeles viven en la carpeta que impone la plataforma: la ruta no la nombra por elección

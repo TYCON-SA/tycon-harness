@@ -5078,10 +5078,14 @@ test('T37 Permitidos_FueraDeLaListaFrenaProponer @story-2.73 @ac-29', async () =
   assert.strictEqual((await p.revisado()).models.allowed, undefined, 'vacío saca la lista');
 });
 
+// un árbol de la organización anterior a la historia 4.15: su nightly-model.js no trae la tabla de combinaciones, y el
+// sitio muestra la fila vieja (proveedor y nivel)
+const arbolViejo = () => ({ proveedores: { ...ORG.proveedoresDe(ROOT), combos: null, llaveUnica: null } });
+
 test('T38 Noche_FilaProveedorYNivel @story-2.73 @ac-30', async () => {
   const fila = (p) => p.renglones(p.tablas().find((t) => p.clases(t).includes('noche')))[0];
   const selProv = (p) => p.todo(p.sec('modelos')).find((n) => n.tag === 'select' && n.attrs['data-path'] === 'models.nightly.provider');
-  let p = await compacta(secProveedores({ providers: { ollama: { economy: 'gemma4:31b-cloud' } }, nightly: { provider: 'ollama', level: 'economy' } }));
+  let p = await compacta(secProveedores({ providers: { ollama: { economy: 'gemma4:31b-cloud' } }, nightly: { provider: 'ollama', level: 'economy' } }, arbolViejo()));
   assert.deepStrictEqual(p.todo(selProv(p)).filter((n) => n.tag === 'option').map((o) => o.attrs.value), ['', 'anthropic', 'ollama'], 'sólo Anthropic y Ollama');
   assert.match(p.texto(fila(p)), /hoy: gemma4:31b-cloud/);
   assert.match(p.texto(fila(p)), /OLLAMA_API_KEY/);
@@ -5089,7 +5093,7 @@ test('T38 Noche_FilaProveedorYNivel @story-2.73 @ac-30', async () => {
   assert.match(p.texto(fila(p)), /hoy: haiku/);
   assert.match(p.texto(fila(p)), /ANTHROPIC_API_KEY/);
   assert.deepStrictEqual((await p.revisado()).models.nightly, { provider: 'anthropic', level: 'economy' });
-  p = await compacta(secProveedores({ nightly: { provider: 'ollama', level: 'balanced' } }));
+  p = await compacta(secProveedores({ nightly: { provider: 'ollama', level: 'balanced' } }, arbolViejo()));
   assert.match(p.texto(fila(p)), /sin modelo cargado para este nivel/);
   const frenado = revisarModelos({ nightly: { provider: 'ollama', level: 'balanced' } });
   assert.strictEqual(frenado.ok, false);
@@ -5108,9 +5112,95 @@ test('T38b Noche_ConTope_ElSitioMiraElNivelRecortado @story-2.73 @ac-25 @ac-30 �
   const conModelo = revisarModelos({ mandatory_ceiling: true, ceiling: 'economy', providers: { ollama: { economy: 'acme-good' } }, nightly: { provider: 'ollama', level: 'strong' } });
   assert.strictEqual(conModelo.ok, true, JSON.stringify(conModelo.problems));
   // la fila dice el modelo que va a usar, con el tope aplicado
-  const p = await compacta(secProveedores({ mandatory_ceiling: true, ceiling: 'economy', providers: { ollama: { economy: 'acme-good' } }, nightly: { provider: 'ollama', level: 'strong' } }));
+  const p = await compacta(secProveedores({ mandatory_ceiling: true, ceiling: 'economy', providers: { ollama: { economy: 'acme-good' } }, nightly: { provider: 'ollama', level: 'strong' } }, arbolViejo()));
   const fila = p.renglones(p.tablas().find((t) => p.clases(t).includes('noche')))[0];
   assert.match(p.texto(fila), /hoy: acme-good/);
+});
+
+test('T18 SiteConfig_NightlyRow_AccessProviderModel @story-4.15 @ac-13 @ac-20', async () => {
+  const sec = (p) => p.sec('modelos');
+  const fila = (p) => p.renglones(p.tablas().find((t) => p.clases(t).includes('noche')))[0];
+  const sel = (p, ruta) => p.todo(sec(p)).find((n) => (n.tag === 'select' || n.tag === 'input') && n.attrs['data-path'] === ruta);
+  const opciones = (p, ruta) => p.todo(sel(p, ruta)).filter((n) => n.tag === 'option');
+  const habilitadas = (p, ruta) => opciones(p, ruta).filter((o) => !o.attrs.disabled).map((o) => o.attrs.value);
+  const cambiar = async (p, ruta, v) => { sel(p, ruta).on.change({ target: { value: v } }); await p.esperar(); };
+
+  // una configuración vieja se muestra como su equivalente, sin tocar el archivo
+  let p = await compacta(secProveedores({ providers: { ollama: { economy: 'gemma4:31b-cloud' } }, nightly: { provider: 'ollama', level: 'economy' } }));
+  assert.deepStrictEqual([sel(p, 'models.nightly.access').value, sel(p, 'models.nightly.provider').value, sel(p, 'models.nightly.model').value], ['api_key', 'ollama', 'gemma4:31b-cloud']);
+  assert.match(p.texto(fila(p)), /NIGHTLY_MODEL_KEY/);
+  assert.match(p.texto(fila(p)), /al guardar/);
+  assert.deepStrictEqual((await p.revisado()).models.nightly, { provider: 'ollama', level: 'economy' }, 'mirar no cambia nada');
+
+  // la suscripción: sólo Anthropic; OpenAI y Ollama deshabilitadas, con su motivo
+  await cambiar(p, 'models.nightly.access', 'subscription');
+  assert.deepStrictEqual(habilitadas(p, 'models.nightly.provider'), ['anthropic']);
+  const ollamaSus = opciones(p, 'models.nightly.provider').find((o) => o.attrs.value === 'ollama');
+  assert.match(ollamaSus.attrs.text || ollamaSus.textContent || '', /Ollama Cloud se usa con su llave/);
+  assert.deepStrictEqual(habilitadas(p, 'models.nightly.model'), ['haiku', 'sonnet', 'opus', 'fable']);
+  await cambiar(p, 'models.nightly.model', 'sonnet');
+  assert.deepStrictEqual((await p.revisado()).models.nightly, { access: 'subscription', provider: 'anthropic', model: 'sonnet' }, 'sin provider viejo ni level');
+  assert.match(p.texto(fila(p)), /claude setup-token/);
+
+  // local: sólo Ollama, con su dirección
+  await cambiar(p, 'models.nightly.access', 'local');
+  assert.deepStrictEqual(habilitadas(p, 'models.nightly.provider'), ['ollama']);
+  sel(p, 'models.nightly.url').on.input({ target: { value: 'http://ollama.interno:11434' } });
+  await cambiar(p, 'models.nightly.model', 'gemma4:31b-cloud');
+  assert.deepStrictEqual((await p.revisado()).models.nightly, { access: 'local', provider: 'ollama', model: 'gemma4:31b-cloud', url: 'http://ollama.interno:11434' });
+  assert.match(p.texto(fila(p)), /sin llave/);
+
+  // sin forma: sin modelo de noche
+  await cambiar(p, 'models.nightly.access', '');
+  assert.strictEqual((await p.revisado()).models.nightly, undefined);
+
+  // los permitidos y el tope recortan el selector de modelo
+  p = await compacta(secProveedores({ mandatory_ceiling: true, ceiling: 'balanced', allowed: { anthropic: ['haiku', 'sonnet', 'opus'] }, nightly: { access: 'api_key', provider: 'anthropic', model: 'haiku' } }));
+  assert.deepStrictEqual(habilitadas(p, 'models.nightly.model'), ['haiku', 'sonnet']);
+
+  // el servidor no deja proponer una elección sin modelo
+  const sinModelo = revisarModelos({ nightly: { access: 'api_key', provider: 'ollama' } });
+  assert.strictEqual(sinModelo.ok, false);
+  assert.ok(sinModelo.problems.some((x) => String(x.path).startsWith('models.nightly')), JSON.stringify(sinModelo.problems));
+  assert.strictEqual(revisarModelos({ nightly: { access: 'api_key', provider: 'ollama', model: 'gemma4:31b-cloud' } }).ok, true);
+
+  // un árbol anterior: la fila vieja, sin la suscripción
+  p = await compacta(secProveedores({ nightly: { provider: 'anthropic', level: 'economy' } }, arbolViejo()));
+  assert.ok(!sel(p, 'models.nightly.access'), 'sin selector de forma');
+  assert.deepStrictEqual(opciones(p, 'models.nightly.provider').map((o) => o.attrs.value), ['', 'anthropic', 'ollama']);
+
+  // los textos nuevos, en los dos idiomas, y usados por el código
+  const { TEXTOS } = require(path.join(ROOT, 'scripts', 'site', 'texts.js'));
+  const src = fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'org-config.js'), 'utf8');
+  for (const k of ['pantalla.nocheForma', 'pantalla.nocheModelo', 'pantalla.nocheDireccion', 'pantalla.nocheSinForma', 'pantalla.nocheLlaveUnica', 'pantalla.nocheTokenSuscripcion', 'pantalla.nocheLocalSinLlave', 'pantalla.nocheFormaVieja']) {
+    assert.ok(src.includes(`'${k}'`), `el código usa ${k}`);
+    assert.ok(TEXTOS[k] && TEXTOS[k].es && TEXTOS[k].en, `falta ${k} en los dos idiomas`);
+  }
+  for (const a of ['subscription', 'api_key', 'local']) assert.ok(TEXTOS[`pantalla.nocheAcceso.${a}`] && TEXTOS[`pantalla.nocheAcceso.${a}`].en, a);
+});
+
+test('R4 SiteConfig_NightlyChoice_CeilingWithoutModel_Blocks @story-4.15 @ac-13 — regresión del pase adversarial: el sitio frena lo que la noche no corre', () => {
+  const tope = { mandatory_ceiling: true, ceiling: 'economy' };
+  const sinModelo = revisarModelos({ ...tope, providers: { ollama: { strong: 'big-model' } }, nightly: { access: 'api_key', provider: 'ollama', model: 'big-model' } });
+  assert.strictEqual(sinModelo.ok, false);
+  assert.deepStrictEqual(sinModelo.problems.map((x) => x.path), ['models.nightly']);
+  assert.match(sinModelo.problems[0].message, /economy/);
+  const inherit = revisarModelos({ ...tope, providers: { ollama: { economy: 'inherit', strong: 'big-model' } }, nightly: { access: 'api_key', provider: 'ollama', model: 'big-model' } });
+  assert.strictEqual(inherit.ok, false, 'el modelo del tope «inherit» tampoco');
+  // con modelo en el nivel del tope, se recorta y se deja proponer; un modelo sin tabla, también
+  assert.strictEqual(revisarModelos({ ...tope, providers: { ollama: { economy: 'chico', strong: 'big-model' } }, nightly: { access: 'api_key', provider: 'ollama', model: 'big-model' } }).ok, true);
+  assert.strictEqual(revisarModelos({ ...tope, nightly: { access: 'api_key', provider: 'ollama', model: 'sin-tabla' } }).ok, true);
+});
+
+test('T19 SiteConfig_NightlyAccess_AsksHarnessVersion @story-4.15 @ac-14', () => {
+  const nueva = { nightly: { access: 'api_key', provider: 'ollama', model: 'gemma4:31b-cloud' } };
+  assert.ok(ORG.NIGHTLY_ACCESS_SINCE, 'la constante exportada');
+  assert.strictEqual(ORG.versionQuePide({ ...TR_BASE, models: nueva }).version, ORG.NIGHTLY_ACCESS_SINCE);
+  assert.ok(!ORG.versionQuePide({ ...TR_BASE, models: nueva }).claves.includes('models.nightly.access'), 'una clave anidada no entra en la lista');
+  assert.strictEqual(ORG.versionQuePide({ ...TR_BASE, models: { nightly: { provider: 'ollama', level: 'economy' } } }).version, ORG.MODEL_PROVIDERS_SINCE, 'la forma vieja pide lo de antes');
+  // con otra clave que pide una versión más alta, la más alta
+  const masAlta = ORG.versionQuePide({ ...TR_BASE, models: nueva, story_index: { mode: 'generated' } });
+  assert.ok(ORG.versionAtLeast(masAlta.version, ORG.NIGHTLY_ACCESS_SINCE) && ORG.versionAtLeast(masAlta.version, ORG.STORY_INDEX_SINCE || '0'), masAlta.version);
 });
 
 test('T36b Proveedores_NoReordenaLasClavesDelArchivo @story-2.73 @ac-28 — cambiar otra cosa no mueve las tablas', async () => {

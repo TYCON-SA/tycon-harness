@@ -368,7 +368,7 @@ site runs. Below, the night dashboard cards, grouped by their questions (see «T
 
 The night dashboard measures the harness and the projects in six questions. The site shows those cards in their tab,
 with the same number as the dashboard. Harness groups its own by question: four of the six, because the cards of the other
-two are in Projects and Runs, in a grid above their table. There are 28 (18 in Harness, 7 in Projects and 3 in Runs), all of
+two are in Projects and Runs, in a grid above their table. There are 29 (19 in Harness, 7 in Projects and 3 in Runs), all of
 them about the organization: only maintainers see them. A person sees their tabs as before.
 
 **In Harness:**
@@ -391,6 +391,7 @@ them about the organization: only maintainers see them. A person sees their tabs
 - **Rules the test bench actually tested** (`reglas_probadas`). A rule without a test that forces it to fire is not judged: it shows as "not tested", never as a candidate.
 - **Commits per lane: pipeline, declared shortcut or none** (`carriles`). How many commits went through the pipeline, how many through a declared shortcut and how many through none.
 - **Machines with an active rollback: they do not update on their own** (`vueltas_atras`). How many machines undid an update and hold it back until a later version comes out.
+- **Machines with the production guard outside today's origin** (`origen_freno`). How many machines have the production guard installed from the old origin or another one. With none left, the installer stops accepting the old one.
 
 **In Projects:**
 
@@ -859,13 +860,29 @@ be, to copy it and open the request by hand.
   comma-separated): with a list, the site does not let you propose a model outside it, and a machine that still gets
   one uses the dev's and warns. With tables, allowed lists or the nightly row, the profile has to require the harness
   version that reads them.
-- **The nightly process**: one row with its provider (Anthropic or Ollama) and its level
-  (`models.nightly`). The model comes from the same table: «today: gemma4:31b-cloud», or «no model loaded for this
-  level», which blocks proposing (at night there is no dev, so «the dev's» does not apply). Switching from Ollama to
-  Haiku is choosing Anthropic in that row. The row also names the secret variable the nightly pipeline needs
-  (`OLLAMA_API_KEY` or `ANTHROPIC_API_KEY`); the key is created in the pipeline and never goes through the profile.
-  Without the row, the nightly run still runs, but does not write with a model: no learnings, no finding proposals and
-  no office topics.
+- **The nightly process**: one row where the team chooses once, for the whole night (learnings, finding proposals and
+  office topics), the **access**, the **provider** and the **model** (`models.nightly`):
+
+  | Access | Anthropic | OpenAI | Ollama |
+  |---|---|---|---|
+  | Subscription | ✅ (the token from `claude setup-token`) | ⏳ not yet: how long its token lasts is still to be measured | ❌ Ollama Cloud is used with its key |
+  | API key | ✅ | ✅ | ✅ (Ollama Cloud) |
+  | Local | ❌ it has no local models | ❌ its open models run on Ollama | ✅ (with its address) |
+
+  The ones that do not exist or are not done yet show up disabled in the selector, with their reason, and the site does
+  not let you propose them. There is a single key, the secret variable `NIGHTLY_MODEL_KEY` of the nightly pipeline: with
+  the Anthropic subscription, the token from `claude setup-token`; with an API key, that key. Local needs no key, but the
+  agent that runs the night has to reach the Ollama server (the address, by default `http://localhost:11434`). With
+  Anthropic the model is an alias (haiku, sonnet, opus or fable) and the mandatory ceiling disables the ones above it;
+  with OpenAI and Ollama you type its name, with suggestions from its table and the allowed list. With OpenAI, prefer a
+  model without reasoning: in one that reasons, the answer cap also counts the reasoning, and the short finding
+  proposals can come out cut every time. The key is created in
+  the pipeline and never goes through the profile. **Before choosing the Anthropic subscription**, the copies of
+  `instinct-proposals.yml` and `dependency-audit.yml` in the operations repo must be up to date: they are the ones that
+  install the `claude` CLI, which only that access uses. The old form of the row (provider and level, with
+  `OLLAMA_API_KEY` or `ANTHROPIC_API_KEY`) keeps working and shows as its equivalent; saving the row writes the new form,
+  and from then on `NIGHTLY_MODEL_KEY` has to exist. Without the row, the nightly run still runs, but does not write with
+  a model: no learnings, no finding proposals and no office topics.
 - **Where the full tests run on merge**: on the machine or on the
   server, repo by repo, one row per repo (✎ opens its details). A repo without a full tests pipeline says what happens
   with its rule. It lives in `team-repos.json`, in the profile repo. A maintainer reviews it.

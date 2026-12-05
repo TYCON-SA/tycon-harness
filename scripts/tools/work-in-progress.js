@@ -1663,9 +1663,22 @@ function buildWip(opts = {}) {
   const retired = retiredNow(home, nowMs, sessions, unreadable);
   const freeSlots = freeSlotsNow(sdir, nowMs, unreadable);
   const review = reviewNow(sdir, nowMs);
-  const text = render(rows, free, noData, idle, halfway, unreadable, internal, notes, freeNotes, extra.map((x) => x.stepLine || null)) + renderRetired(retired) + renderFreeSlots(freeSlots) + renderReview(review);
-  return { review, testSids, rows, details, extra, free, freeSids, freeStatus, idle, halfway, halfwayItems, halfwayReadAt: (gitCtx.memory && gitCtx.memory.halfwayReadAt) || nowMs, unreadable, wanted, runRepos, internal, retired, freeSlots, mainFixers: Object.fromEntries(fixers), text };
+  // dos trabajos vivos que declaran el mismo archivo: un renglón de aviso, sin frenar ni ordenar (shared-files.js)
+  const overlaps = overlapsNow(sdir, sessions, home);
+  const text = render(rows, free, noData, idle, halfway, unreadable, internal, notes, freeNotes, extra.map((x) => x.stepLine || null)) + renderOverlaps(overlaps) + renderRetired(retired) + renderFreeSlots(freeSlots) + renderReview(review);
+  return { review, overlaps, testSids, rows, details, extra, free, freeSids, freeStatus, idle, halfway, halfwayItems, halfwayReadAt: (gitCtx.memory && gitCtx.memory.halfwayReadAt) || nowMs, unreadable, wanted, runRepos, internal, retired, freeSlots, mainFixers: Object.fromEntries(fixers), text };
 }
+
+/** Los renglones de «mismo archivo» de los trabajos con sesión viva, con el nombre visible de cada sesión. Nunca tira. */
+function overlapsNow(sdir, sessions, home) {
+  try {
+    const SF = require('../lib/shared-files.js');
+    const live = (sid) => { const s = sessions.get(String(sid)); return Boolean(s && s.alive); };
+    const label = (sid) => { const s = sessions.get(String(sid)); return (s && s.name) || shortId(String(sid)); };
+    return SF.overlapLines(SF.collect({ stateDir: sdir, isLive: live, labelOf: label, home }));
+  } catch (_) { return []; }
+}
+function renderOverlaps(lines) { return lines.length ? `\n\n${lines.join('\n')}` : ''; }
 
 // Lo que espera la revisión de la persona, de la foto que deja el arranque (scripts/lib/review-load.js): `{ cuenta, edadMs }`
 // o null. Sólo para mostrar: /wip nunca decide con ella.
@@ -1889,7 +1902,8 @@ async function main(argv) {
 // La salida de --json: cada fila con la sesión que la trae (su id, su estado y de dónde salió su nombre).
 function jsonOf(r) {
   const rows = r.rows.map((row, i) => ({ ...row, ...((r.details && r.details[i]) || {}), ...(r.extra && r.extra[i] && r.extra[i].stepLine ? { stepLine: r.extra[i].stepLine } : {}) }));
-  return { rows, free: r.free, idle: r.idle, halfway: r.halfway, unreadable: r.unreadable };
+  // los choques de archivos, sólo cuando hay: sin ellos, la forma de siempre
+  return { rows, free: r.free, idle: r.idle, halfway: r.halfway, unreadable: r.unreadable, ...(r.overlaps && r.overlaps.length ? { overlaps: r.overlaps } : {}) };
 }
 
 if (require.main === module) {

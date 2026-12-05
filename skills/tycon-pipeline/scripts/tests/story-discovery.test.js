@@ -742,6 +742,35 @@ test('story-discovery: un cache de una versión vieja se IGNORA, no se lee mal',
   fs.rmSync(root, { recursive: true, force: true });
 });
 
+// Cada carpeta temporal que alguna vez se escaneó quedaba en la caché para siempre (118 MB, 5 868 entradas), y cada gancho
+// la leía entera aunque sólo sirve lo de la última hora. Mutación: no podar al escribir → quedan las 300 vencidas y el
+// archivo pasa de 250 entradas; podar sin el tope → quedan las 250 vigentes.
+test('story-discovery: al escribir la caché se van las entradas vencidas y quedan las más nuevas hasta el tope', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-poda-'));
+  fs.mkdirSync(path.join(root, '.git'), { recursive: true });
+  writeStoryFile(root, 'specs/14-1.md', ['story: "14.1"', 'status: done']);
+  const cachePath = path.join(root, '.cache.json');
+  const ahora = 10 * 60 * 60 * 1000;
+  const vieja = { v: 4 };
+  for (let i = 0; i < 300; i += 1) vieja[`/tmp/vencida-${i}`] = { at: ahora - 2 * 60 * 60 * 1000, sig: 'default|6', stories: [] };
+  for (let i = 0; i < 250; i += 1) vieja[`/tmp/vigente-${i}`] = { at: ahora - 1000 - i, sig: 'default|6', stories: [] };
+  fs.writeFileSync(cachePath, JSON.stringify(vieja));
+
+  const r = discovery.discoverStories(root, { cache: true, cachePath, now: ahora });
+  assert.deepEqual(idsDe(r), ['14.1']);
+  const escrita = JSON.parse(fs.readFileSync(cachePath, 'utf8'));
+  const claves = Object.keys(escrita).filter((k) => k !== 'v');
+  assert.equal(escrita.v, 4, 'la versión se conserva');
+  assert.equal(claves.length, 200, 'el tope');
+  assert.ok(claves.includes(root), 'la recién escaneada queda');
+  assert.ok(!claves.some((k) => k.startsWith('/tmp/vencida-')), 'ninguna vencida');
+  assert.ok(!claves.includes('/tmp/vigente-249'), 'sobre el tope se van las más viejas');
+  const otra = discovery.discoverStories(root, { cache: true, cachePath, now: ahora + 1000 });
+  assert.equal(otra.fromCache, true, 'la recién escrita se sirve');
+
+  fs.rmSync(root, { recursive: true, force: true });
+});
+
 test('story-discovery: un escaneo COMPLETO no avisa de incompleto', () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'sd-nowarn-'));
   fs.mkdirSync(path.join(root, '.git'), { recursive: true });

@@ -486,7 +486,8 @@ test('T28b Inicio_Mantenedor_PrsTrabados_LlevaASuLista — la ficha dice dónde 
   const html = views.paginaInicio({ modelo: access.filtrar(m, { rol: 'maintainer' }, access.crearReglas({})), quien: { rol: 'maintainer', email: LEAD }, pestanas: [], ahora: AHORA });
   assert.match(html, /<a href="#prs-trabados">ver cuáles \(cada una lleva a donde se decide\)<\/a>/, 'lleva a una lista de esta página, no a donde se decide');
   assert.match(html, /<section class="q" id="prs-trabados">/);
-  assert.match(html, /<a href="https:\/\/dev\.example\/pr\/7">#7<\/a><span>Proyecto X \/ Repo X · 5 días<\/span>/);
+  // el proyecto de la plataforma se nombra por su producto declarado (Proyecto X es de Producto X); Proyecto Y no está
+  assert.match(html, /<a href="https:\/\/dev\.example\/pr\/7">#7<\/a><span>Producto X \/ Repo X · 5 días<\/span>/);
   assert.doesNotMatch(html, /pr\/8/, 'el de un día no está trabado');
   assert.match(html, /#9 · Proyecto Y \/ Repo Y · sin fecha/, 'el sin fecha se lista, sin enlace que no sea http');
   assert.doesNotMatch(html, /javascript:/);

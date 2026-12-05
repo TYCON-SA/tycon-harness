@@ -320,9 +320,18 @@ const PROVIDERS = ['anthropic', 'openai', 'ollama', 'cursor'];
 const INHERIT = 'inherit';
 // el nombre de un modelo de un proveedor: 1 a 100 caracteres, sin espacios («gemma4:31b-cloud», «hf.co/acme/x:Q4»)
 const MODEL_ID_RE = /^[A-Za-z0-9._:/@+-]{1,100}$/;
-// los proveedores que puede usar el proceso de la noche (`models.nightly.provider`)
+// la forma vieja de `models.nightly` (`{ provider, level? }`): los proveedores que podía usar
 const NIGHTLY_PROVIDERS = ['anthropic', 'ollama'];
 const NIGHTLY_KEYS = ['provider', 'level'];
+// la forma nueva (`{ access, provider, model, url? }`): la elección del equipo para toda la noche
+const NIGHTLY_ACCESS = ['subscription', 'api_key', 'local'];
+const NIGHTLY_CHOICE_PROVIDERS = ['anthropic', 'openai', 'ollama'];
+const NIGHTLY_CHOICE_KEYS = ['access', 'provider', 'model', 'url'];
+// Copia de las combinaciones `ok` de `NIGHTLY_COMBOS` de scripts/lib/nightly-model.js (T24 de nightly-model.test.js las
+// compara): las demás no existen o todavía no se hacen
+const NIGHTLY_OK_COMBOS = ['anthropic:subscription', 'anthropic:api_key', 'openai:api_key', 'ollama:api_key', 'ollama:local'];
+// un identificador de la API de Anthropic («claude-sonnet-5-5»): con Anthropic, el modelo es un apodo o uno de éstos
+const ANTHROPIC_ID_RE = /^claude-[a-z0-9.-]+$/;
 // `codex_reviewers: "inherit"`: los revisores de Codex usan el modelo de cada máquina (su config.toml), no el equivalente
 // del nivel. Sirve con Codex sobre otro proveedor, como Ollama, donde el modelo de OpenAI no existe. Es el único valor
 const CODEX_REVIEWERS = ['inherit'];
@@ -565,9 +574,14 @@ function allowedProblems(v, at) {
   return out;
 }
 
-/** `models.nightly`: `{ provider: «anthropic» | «ollama», level?: <nivel> }` (sin `level`, `economy`). */
+/**
+ * `models.nightly`, en una de dos formas: la nueva, `{ access, provider, model, url? }` (la elección del equipo para
+ * toda la noche: forma, proveedor y modelo, y la dirección sólo con local); o la vieja, `{ provider: «anthropic» |
+ * «ollama», level?: <nivel> }` (sin `level`, `economy`), que se lee hasta que el equipo guarda la fila en el sitio.
+ */
 function nightlyProblems(v, at) {
-  if (!isObject(v)) return [{ path: at, message: `tiene que ser un objeto { "provider": ${NIGHTLY_PROVIDERS.map((p) => `«${p}»`).join(' o ')}, "level"?: <nivel> }` }];
+  if (!isObject(v)) return [{ path: at, message: 'tiene que ser un objeto { "access", "provider", "model" } (o la forma vieja { "provider", "level"? })' }];
+  if (v.access !== undefined) return nightlyChoiceProblems(v, at);
   const out = [];
   for (const k of Object.keys(v)) if (!fieldComment(k, v[k]) && !NIGHTLY_KEYS.includes(k)) out.push({ path: `${at}.${k}`, message: `clave desconocida (válidas: ${NIGHTLY_KEYS.join(', ')})` });
   if (!NIGHTLY_PROVIDERS.includes(v.provider)) out.push({ path: `${at}.provider`, message: `tiene que ser ${NIGHTLY_PROVIDERS.map((p) => `«${p}»`).join(' o ')} (es ${JSON.stringify(v.provider)})` });
@@ -575,15 +589,52 @@ function nightlyProblems(v, at) {
   return out;
 }
 
+/** La forma nueva de `models.nightly`: `{ access, provider, model, url? }`, con una combinación que se hace. */
+function nightlyChoiceProblems(v, at) {
+  const out = [];
+  for (const k of Object.keys(v)) if (!fieldComment(k, v[k]) && !NIGHTLY_CHOICE_KEYS.includes(k)) out.push({ path: `${at}.${k}`, message: `clave desconocida con «access» (válidas: ${NIGHTLY_CHOICE_KEYS.join(', ')})` });
+  if (!NIGHTLY_CHOICE_PROVIDERS.includes(v.provider)) out.push({ path: `${at}.provider`, message: `tiene que ser ${NIGHTLY_CHOICE_PROVIDERS.map((p) => `«${p}»`).join(', ')} (es ${JSON.stringify(v.provider)})` });
+  else if (!NIGHTLY_ACCESS.includes(v.access)) out.push({ path: `${at}.access`, message: `tiene que ser ${NIGHTLY_ACCESS.map((a) => `«${a}»`).join(', ')} (es ${JSON.stringify(v.access)})` });
+  else if (!NIGHTLY_OK_COMBOS.includes(`${v.provider}:${v.access}`)) out.push({ path: `${at}.access`, message: `${v.provider} con ${v.access} no se puede elegir: no existe o todavía no se hace` });
+  const modeloValido = typeof v.model === 'string' && MODEL_ID_RE.test(v.model)
+    && (v.provider !== 'anthropic' || MODEL_NAMES.includes(v.model) || ANTHROPIC_ID_RE.test(v.model));
+  if (v.model === INHERIT) out.push({ path: `${at}.model`, message: `«${INHERIT}» no vale de noche: no hay un modelo del dev a qué caer` });
+  else if (!modeloValido) out.push({ path: `${at}.model`, message: v.provider === 'anthropic' ? `tiene que ser un apodo (${MODEL_NAMES.join(', ')}) o un identificador de Anthropic (es ${JSON.stringify(v.model)})` : `tiene que ser el nombre del modelo, sin espacios (es ${JSON.stringify(v.model)})` });
+  if (v.url !== undefined) {
+    if (v.access !== 'local') out.push({ path: `${at}.url`, message: 'la dirección va sólo con «local»' });
+    else if (typeof v.url !== 'string' || !/^https?:\/\/[^\s]+$/.test(v.url)) out.push({ path: `${at}.url`, message: `tiene que ser una dirección http o https (es ${JSON.stringify(v.url)})` });
+  }
+  return out;
+}
+
+/** El nivel de un modelo de la elección: el de su apodo con Anthropic; con otro proveedor, el de su tabla; o null. */
+function nightlyChoiceLevel(value, noche) {
+  if (noche.provider === 'anthropic') return MODEL_NAMES.includes(noche.model) ? MODEL_LEVELS[MODEL_NAMES.indexOf(noche.model)] : null;
+  const tabla = isObject(value.providers) && isObject(value.providers[noche.provider]) ? value.providers[noche.provider] : {};
+  return MODEL_LEVELS.find((n) => tabla[n] === noche.model) || null;
+}
+
 /**
- * El nivel con que corre la noche: `models.nightly.level` (sin él, `economy`) recortado al tope obligatorio, como lo
- * recorta scripts/lib/nightly-model.js antes de buscar el modelo. Así el sitio decide con el mismo nivel que la noche.
+ * El nivel con que corre la noche, recortado al tope obligatorio como lo recorta scripts/lib/nightly-model.js, así el
+ * sitio decide con el mismo nivel que la noche. Con la forma vieja, `models.nightly.level` (sin él, `economy`); con la
+ * nueva, el del modelo elegido si está en una tabla, o null (un modelo sin nivel no se recorta).
  */
 function nightlyLevel(value) {
   const noche = isObject(value) && isObject(value.nightly) ? value.nightly : {};
-  const nivel = MODEL_LEVELS.includes(noche.level) ? noche.level : 'economy';
   const tope = isObject(value) && value.mandatory_ceiling === true ? modelRank(value.ceiling) : -1;
+  const nivel = noche.access !== undefined ? nightlyChoiceLevel(value, noche) : (MODEL_LEVELS.includes(noche.level) ? noche.level : 'economy');
+  if (nivel === null) return null;
   return tope >= 0 && MODEL_LEVELS.indexOf(nivel) > tope ? MODEL_LEVELS[tope] : nivel;
+}
+
+/** El modelo con que corre la elección nueva de la noche, ya recortado al tope (lo que miran los permitidos). */
+function nightlyChoiceModel(value, noche) {
+  const propio = nightlyChoiceLevel(value, noche);
+  const nivel = nightlyLevel(value);
+  if (!propio || nivel === propio) return noche.model;
+  if (noche.provider === 'anthropic') return MODEL_NAMES[MODEL_LEVELS.indexOf(nivel)];
+  const tabla = isObject(value.providers) && isObject(value.providers[noche.provider]) ? value.providers[noche.provider] : {};
+  return typeof tabla[nivel] === 'string' ? tabla[nivel] : noche.model;
 }
 
 /**
@@ -607,7 +658,9 @@ function modelsOutsideAllowed(value) {
     }
   }
   const noche = value.nightly;
-  if (isObject(noche) && NIGHTLY_PROVIDERS.includes(noche.provider)) {
+  if (isObject(noche) && noche.access !== undefined) {
+    if (NIGHTLY_CHOICE_PROVIDERS.includes(noche.provider) && typeof noche.model === 'string') ver(noche.provider, nightlyChoiceModel(value, noche), 'models.nightly');
+  } else if (isObject(noche) && NIGHTLY_PROVIDERS.includes(noche.provider)) {
     const nivel = nightlyLevel(value);
     const m = noche.provider === 'anthropic' ? MODEL_NAMES[MODEL_LEVELS.indexOf(nivel)]
       : (isObject(value.providers) && isObject(value.providers[noche.provider]) ? value.providers[noche.provider][nivel] : undefined);
@@ -1127,7 +1180,7 @@ function privateRepoRef(data) {
   return `${m.project}/_git/${m.repo}`;
 }
 
-module.exports = { CONTROL_PROFILES, controlProfilesProblems, VERSION, PLATFORMS, HARNESS_PLATFORMS, CONNECTORS, connectorOf, repoShape, KEYS, MERGE_RULES, MODEL_NAMES, MODEL_LEVELS, PROVIDERS, NIGHTLY_PROVIDERS, STACK_KEYS, STACK_EXT_RE, RULE_VALUES, UI_LANGUAGE_RE, WEEKLY_REVIEW_DEFAULTS, STORY_INDEX_MODES, storyIndexProblems, storyIndexFor, modelsProblems, reviewProblems, contextNoticeProblems, deepReviewProblems, DEEP_REVIEW_VALUES, modelsAboveCeiling, modelsOutsideAllowed, nightlyLevel, suitesWithoutPipeline, suitesWithRule, stackProblems, environmentsProblems, weeklyReviewProblems, estimatesProblems, ESTIMATES_UNITS, ESTIMATES_HOURS_PER_DAY, WAIT_NOTICE_PEER_MAX, parse, load, url, privateRepoRef, repoProblems, identityKey, harnessCopies, mergeSuitesFor };
+module.exports = { CONTROL_PROFILES, controlProfilesProblems, VERSION, PLATFORMS, HARNESS_PLATFORMS, CONNECTORS, connectorOf, repoShape, KEYS, MERGE_RULES, MODEL_NAMES, MODEL_LEVELS, PROVIDERS, NIGHTLY_PROVIDERS, NIGHTLY_ACCESS, NIGHTLY_CHOICE_PROVIDERS, NIGHTLY_OK_COMBOS, STACK_KEYS, STACK_EXT_RE, RULE_VALUES, UI_LANGUAGE_RE, WEEKLY_REVIEW_DEFAULTS, STORY_INDEX_MODES, storyIndexProblems, storyIndexFor, modelsProblems, reviewProblems, contextNoticeProblems, deepReviewProblems, DEEP_REVIEW_VALUES, modelsAboveCeiling, modelsOutsideAllowed, nightlyLevel, suitesWithoutPipeline, suitesWithRule, stackProblems, environmentsProblems, weeklyReviewProblems, estimatesProblems, ESTIMATES_UNITS, ESTIMATES_HOURS_PER_DAY, WAIT_NOTICE_PEER_MAX, parse, load, url, privateRepoRef, repoProblems, identityKey, harnessCopies, mergeSuitesFor };
 
 if (require.main === module) {
   const args = process.argv.slice(2);

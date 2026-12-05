@@ -20,11 +20,14 @@
  * cada `cd` escrito en el comando.
  *
  * No deshace un comando cuyos programas son todos reconocidos: marker.js o un guion de este mismo arnés (por su ruta
- * real), más `cd`, `echo`, `true`, `pwd` y `test`, sin redirecciones a archivos. Un comando que mezcla un programa
- * reconocido con otro se deshace entero: después de correr no se sabe cuál escribió cada cosa, y el aviso dice que
- * marker.js va en un comando aparte.
+ * real; en el arnés instalado, que no trae .git, por la huella de su manifiesto), más `cd`, `echo`, `true`, `pwd`, `test`,
+ * los lectores (grep, head, wc…) y la cabecera de un `for`, sin redirecciones a archivos, sin asignaciones delante y sin
+ * sustituciones. Un comando que mezcla un programa reconocido con otro se deshace entero: después de correr no se sabe
+ * cuál escribió cada cosa, y el aviso dice que marker.js va en un comando aparte.
  *
- * Lo que no se deshace: lo que trajo un comando que es sólo git y quedó igual a lo commiteado; lo que escribió un Edit o
+ * Lo que no se deshace: lo que trajo un comando con git (aunque vaya con tuberías, lectores u otros programas) y quedó
+ * igual a lo commiteado, al merge en curso o a origin/main; lo de una copia de trabajo que desapareció entera (movida a
+ * la Papelera): se anota `copia-ausente` y no se hace nacer de nuevo; lo que escribió un Edit o
  * un Write de la misma sesión sobre ese archivo mientras corría el comando (el gancho anota cuándo empieza y termina
  * cada uno, en `write-photos/in-progress/`, y lo cree sólo si la conversación de la sesión trae esa llamada). Lo dudoso no
  * se deshace: se anota `escritura-dudosa` en gates.log y se avisa. Es dudoso un cambio con otra sesión viva en el mismo
@@ -201,11 +204,28 @@ function guionDelArnes(palabra, cwd) {
   if (!real || !raiz || !real.startsWith(raiz + path.sep) || !/\.(c?js|sh)$/.test(real)) return false;
   if (real === realOrNull(path.join(__dirname, 'marker.js'))) return true;
   const rel = path.relative(raiz, real);
+  // el arnés instalado (la versión bajada) no trae .git: vale su manifiesto, con la huella de git de cada archivo. Un
+  // guion que no está en la lista o que no coincide con su huella (lo dejó o lo editó el agente) no cuenta
+  if (!fs.existsSync(path.join(raiz, '.git'))) return guionDelManifiesto(raiz, rel, real);
   const git = (args) => require('child_process').execFileSync('git', ['-C', raiz, ...args], { windowsHide: true, timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'], encoding: 'utf8' });
   try {
     if (!git(['ls-files', '--', rel]).trim()) return false;
     git(['diff', '--quiet', 'HEAD', '--', rel]);
     return true;
+  } catch (_) { return false; }
+}
+
+const MANIFIESTO = '.tycon-release.json';
+/** ¿El guion está en el manifiesto de la versión bajada y su contenido es el de la lista (la huella de git del archivo)? */
+function guionDelManifiesto(raiz, rel, real) {
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(raiz, MANIFIESTO), 'utf8'));
+    const relGit = rel.split(path.sep).join('/');
+    const e = m && Array.isArray(m.files) ? m.files.find((f) => f && f.path === relGit) : null;
+    if (!e || typeof e.blob !== 'string') return false;
+    const c = fs.readFileSync(real);
+    const blob = require('crypto').createHash('sha1').update(`blob ${c.length}\0`).update(c).digest('hex');
+    return blob === e.blob;
   } catch (_) { return false; }
 }
 
@@ -223,16 +243,24 @@ function programas(comando, cwd, { powershell = false } = {}) {
   let otros = 0;
   let gits = 0;
   const nombres = [];
+  // con una sustitución (`$(…)`, acentos graves) un lector o un `for` pueden correr otra cosa: no pasan como que no escriben
+  const sust = SUSTITUCION.test(String(comando || ''));
   for (const seg of segmentos(String(comando || ''), { powershell })) {
     let i = 0;
     while (seg[i] && /^[A-Za-z_][A-Za-z0-9_]*=/.test(seg[i].texto)) i++;
+    // con una asignación delante (`PATH=…`, `NODE_OPTIONS=…`) lo que corre puede ser otro programa: no hay excepción
+    const sinAsignar = i === 0;
+    // el cuerpo de un `for` (o de un `if`): el programa es la palabra que sigue a `do`, `then` o `else`
+    if (sinAsignar && seg[0] && seg[0].esBandera && ['do', 'then', 'else'].includes(seg[0].texto) && !sust) i = 1;
     const p = seg[i];
     if (!p) continue;
     if (nombres.length < 12) nombres.push(path.basename(p.texto).slice(0, 40));
     if (!p.esBandera) { otros++; continue; }
-    if (SIN_ESCRIBIR.has(p.texto) && i === 0) continue;
-    if (p.texto === 'git' && i === 0) { gits++; continue; }
-    if (i > 0) { otros++; continue; }
+    if (SIN_ESCRIBIR.has(p.texto) && sinAsignar) continue;
+    // la cabecera de un `for` y su cierre no corren nada; un lector (grep, head, wc…) sin redirección tampoco escribe
+    if (sinAsignar && !sust && (['for', 'done', 'fi'].includes(p.texto) || LECTORES.has(p.texto))) continue;
+    if (p.texto === 'git' && sinAsignar) { gits++; continue; }
+    if (!sinAsignar) { otros++; continue; }
     let guion = p.texto;
     if (esNode(p.texto)) {
       const g = seg[i + 1];
@@ -340,6 +368,8 @@ function borrarFotosMiradas(stateDir, input, ahora = Date.now()) { // stable-dat
   }
 }
 
+// cuánto queda una foto sin registro (de un comando que terminó, o que espera su permiso una noche)
+const FOTO_SIN_REGISTRO_MS = 2 * 24 * 60 * 60 * 1000;
 // cada cuánto se barren los registros de inicio viejos desde el evento de antes: hay uno por comando y por edición, y
 // el evento de después de un comando con diferencias los lee todos
 const BARRIDO_CADA_MS = 10 * 60 * 1000;
@@ -362,6 +392,15 @@ function barrerRegistrosViejos(stateDir, ahora = Date.now()) { // stable-data: l
     // la foto de un comando terminado se va con su registro; la de uno sin terminar (espera su permiso) queda para la
     // limpieza de los 7 días
     if (r && typeof r.fin === 'number') { try { fs.rmSync(path.join(photo.photosDir(stateDir), n), { force: true }); } catch (_) { /* otra la borró */ } }
+  }
+  // una foto sin registro es de un comando que terminó hace rato (su registro ya se barrió) o que espera su permiso: pasados
+  // dos días se borra, antes que la limpieza de los 7 (una noche esperando el permiso queda cubierta)
+  let fotos = [];
+  try { fotos = fs.readdirSync(photo.photosDir(stateDir)).filter((n) => n.endsWith('.json')); } catch (_) { fotos = []; }
+  for (const n of fotos) {
+    if (fs.existsSync(path.join(dir, n))) continue;
+    const f = path.join(photo.photosDir(stateDir), n);
+    try { if (ahora - fs.statSync(f).mtimeMs > FOTO_SIN_REGISTRO_MS) fs.rmSync(f, { force: true }); } catch (_) { /* otra la borró */ }
   }
   try { photo.writeWhole(sello, String(ahora)); } catch (_) { /* el próximo vuelve a barrer */ }
 }
@@ -398,7 +437,12 @@ function aLaVez(stateDir, input, desde, largoDeLaConversacion) {
     try { r = JSON.parse(fs.readFileSync(f, 'utf8')); } catch (_) { continue; }
     if (!r || typeof r !== 'object') continue;
     const viejo = (r.fin || r.inicio) && ahora - (r.fin || r.inicio) > VIDA_DEL_REGISTRO_MS;
-    if (viejo) { try { fs.rmSync(f, { force: true }); } catch (_) { /* otra lo borró */ } continue; }
+    if (viejo) {
+      try { fs.rmSync(f, { force: true }); } catch (_) { /* otra lo borró */ }
+      // la foto de un comando terminado se va con su registro: sin él, quedaba hasta la limpieza de los 7 días
+      if (typeof r.fin === 'number') { try { fs.rmSync(path.join(photo.photosDir(stateDir), n), { force: true }); } catch (_) { /* otra la borró */ } }
+      continue;
+    }
     if (n === propio || r.sesion !== (input.session_id || null) || typeof r.id !== 'string') continue;
     const empezoAdentro = typeof r.inicio === 'number' && r.inicio >= desde;
     const terminoAdentro = typeof r.fin === 'number' && r.fin >= desde;
@@ -608,8 +652,21 @@ function despues(input, stateDir) {
   const cwd = input.cwd || process.cwd();
   const prog = programas(comando, cwd, { powershell: input.tool_name === 'PowerShell' });
   if (prog.todosReconocidos) return;
-  // un cambio de rama, un pull o un merge traen lo commiteado: eso no lo escribió el comando
-  if (prog.soloGit) {
+  // una copia de trabajo que desapareció entera (movida a la Papelera, borrada) no se restaura: se anota. Restaurar la
+  // haría nacer de nuevo, con sus historias y constancias, donde ya no tiene que estar
+  const ausentes = diferencias.filter((d) => { const r = foto.roots.find((x) => d.abs.startsWith(x + path.sep)); return r && !fs.existsSync(r); });
+  if (ausentes.length) {
+    const ts0 = new Date().toISOString(); // stable-data: la hora del renglón del registro
+    const raices = [...new Set(ausentes.map((d) => foto.roots.find((x) => d.abs.startsWith(x + path.sep))))];
+    for (const r of raices) anotarEnGates(stateDir, { ts: ts0, name: 'copia-ausente', status: 'kept', modo: modo(), id: input.tool_use_id || null, sesion: input.session_id || null,
+      raiz: r, archivos: ausentes.filter((d) => d.abs.startsWith(r + path.sep)).length, programa: comando.replace(/\s+/g, ' ').slice(0, 160) });
+    diferencias = diferencias.filter((d) => !ausentes.includes(d));
+    if (!diferencias.length) return;
+  }
+  // lo que trae git (un cambio de rama, un pull, un merge, también a medias) no lo escribió el comando: lo que quedó igual
+  // a lo commiteado, al merge en curso o a origin/main no se deshace, aunque git vaya con tuberías, lectores u otros
+  // programas. Lo commiteado ya pasó sus controles; lo que escribió otro programa no coincide
+  if (prog.hayGit) {
     const deGit = new Set(photo.gitBrought(foto, diferencias));
     diferencias = diferencias.filter((d) => !deGit.has(d));
     if (!diferencias.length) return;

@@ -1,9 +1,10 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-deferral-tracker.md
-# source_sha256: 9c3a8aebe8d18e91621b40770094bd3f616fe85ba8fe708413d4bba1f4369ed7
+# source_sha256: e34e36ef9c8c8a4a33e33340da729f79fd096e40575838b313fd8b8cc700aab1
 # Formato SUBAGENTE NATIVO: se despliega como $CODEX_HOME/agents/tycon-deferral-tracker.toml y una
 # sesión codex lo spawnea (collaborationspawn_agent → tool_input.agent_type = "tycon-deferral-tracker").
 # El ledger de check-count lo registra on-advisor-run.js por agent_type (sonda G-1).
+# ⚠️ ASIMETRÍA DECLARADA — servidor MCP "engram" NO se declara acá: Es el mismo servidor de memoria, con el nombre que le pone el plugin nuevo de engram en Claude Code (`engram setup claude-code` lo registra como `engram`). En Codex el arnés lo declara una sola vez, como `plugin_engram_engram`, con las mismas herramientas: el revisor lista los dos nombres para andar con el plugin viejo y con el nuevo.
 
 name = "tycon-deferral-tracker"
 description = "Verifica que lo diferido por la story tenga trazabilidad en código, todo.md y engram. Solo invocar si la story tiene bloque pipelines o el diff saltea una prueba"

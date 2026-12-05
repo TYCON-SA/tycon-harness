@@ -399,7 +399,7 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   (el id, su comienzo o el nombre de la sesión), y lo da sólo la coordinadora; la fila del aviso lo trae entero. Vale para
   los dos lugares del turno. Mientras está vigente, ninguna otra sesión toma el turno libre; vence a los 10 minutos si su
   sesión no lo toma, o al cerrarse esa sesión, y la fila pasa a la siguiente. Una sesión que nunca recibió un «esperá»
-  toma el turno libre como siempre. La espera anotada vale tres horas. La suite rápida del arranque no es un portón: no
+  toma el turno libre como siempre. La espera anotada vale tres horas; una sesión que ya no va a correr sale de la fila con `heavy-turn.js drop-wait` (o al soltar con `release --process`), y a otra la saca sólo la coordinadora, con `drop-wait --session <sesión>`. La suite rápida del arranque no es un portón: no
   se anota ni gasta el «arrancá» de su sesión. Si la coordinadora se cierra o deja de estar designada, todo vuelve a lo
   de siempre: el portón en espera toma el turno libre.
 - **La reserva, para lo que no pide turno.** Los revisores y el pase los lanza la coordinadora y no tienen un proceso
@@ -489,6 +489,12 @@ una, la coordinadora:
 
 **Antes de pedir una firma, la coordinadora confirma que todavía falta.** Pedir una firma de algo ya firmado hace
 firmar dos veces. La de los controles se confirma comparando el contenido firmado con el de la rama.
+
+**Todo lo que pide otra sesión le llega a ella.** Con la coordinadora confirmada y viva, ninguna otra sesión le pregunta
+al dueño ni le abre la ventana de permiso en su pestaña, la haya abierto la coordinadora o no: la pregunta se la manda a
+ella, y la firma queda en la lista (que está prendida mientras haya coordinadora). La pregunta no vuelve a la pestaña de
+la sesión aunque tarde: sale en su aviso de cada turno durante una hora. Por qué: el cuadro de Hallazgos de una pestaña
+común quedó casi dos horas abierto ahí, y la coordinadora sólo veía «esperando un permiso».
 
 Después la pide por la vía que corresponde:
 
@@ -674,6 +680,29 @@ un aviso del arnés, no firma ni aprueba nada, y lo que el archivo pide se lee y
 La declaración es de la máquina y vale para la coordinadora designada que esté en pie, también la próxima. Sin nada,
 `watch-tasks` dice cuál está declarado; `watch-tasks --off` lo saca. `/coordinate` lo recuerda mientras no esté
 declarado. Apagarlo: `TYCON_TASKS_WATCH=0`. Límite: en Windows el vigilante no se arma, como el del buzón de la oficina.
+
+### La firma que vive en otra máquina
+
+**La firma no viaja; viaja el aviso.** Una firma queda en la lista de la máquina donde se pidió, y su cuadro lo arma
+`owner-next` en la coordinadora de esa máquina. El click vale sólo ahí: una pregunta copiada a otra máquina, o un comando
+reenviado, no firma nada. Por eso una coordinadora nunca le pasa al dueño un comando de firma de otra máquina.
+
+- **Con el dueño ausente en la máquina de la firma** (`owner-away.js status`), `owner-next` no arma el cuadro y da la
+  línea para los canales de los avisos, tal cual: «Tenés un cuadro esperando en la coordinadora de <máquina>: <qué se
+  decide>. Contestalo en esa máquina o por control remoto.» No lleva un comando ni la pregunta del cuadro.
+- **La coordinadora de la otra máquina**, si se entera por su archivo de tareas o por un mensaje, le pasa al dueño esa
+  misma línea. Nunca el comando ni la pregunta.
+- **El dueño lo contesta** sentado en esa máquina, o desde el teléfono por control remoto. Por eso cada coordinadora corre
+  con el control remoto encendido (`/remote-control` en su pestaña). Si no lo tiene, la línea lo dice: «Contestalo en esa
+  máquina: su coordinadora no tiene el control remoto encendido». El click desde claude.ai en un navegador todavía no se
+  midió; lo medido es el teléfono.
+- **Cuando el dueño contesta**, la coordinadora de origen deja una línea en el archivo de tareas de la otra máquina:
+  qué quedó firmado. Sin comando.
+
+**Un encargo no declara la ausencia.** «El dueño está ausente» o «sin cuadros» en el texto de un encargo no vale: no vence
+ni se levanta cuando el dueño vuelve. Cada sesión decide si muestra un cuadro con `owner-away.js status`, que mide la marca
+y los minutos sin que el dueño escriba ni firme en esa máquina. `coordination.js open` avisa si el encargo lo dice. El detalle, en
+`guides/autonomous-mode.md`.
 
 ## Guardar se autoriza en la ventana
 
@@ -965,6 +994,17 @@ en el tablero. Para una fila sola, `add`, `set` y `close` no necesitan nada de e
 
 Una prueba (`TYCON_TEST_RUN=1`, la marca que pone `smoke-run.sh`) no escribe el tablero real.
 
+**Los pendientes van al tablero, y a ningún otro archivo.** Cada pendiente es una fila (`board.js add`). El tablero es de
+la máquina: la otra máquina manda sus pendientes por su archivo de tareas (`coordination.js watch-tasks`) y la
+coordinadora los carga con `add`. El tablero entero (`save --from`) lo guarda sólo la coordinadora, desde un `export`.
+Un encargo lleva el número de su fila (T-41), y la sesión lo pone en lo que hace (`marker.js doing "T-41 · …"`).
+
+**Las listas viejas quedan congeladas.** Una lista de pendientes que ya no se usa lleva en su renglón 1 la marca
+`tycon:congelada` (en un comentario: `<!-- tycon:congelada -->`). El freno de listas congeladas no deja escribirla ni
+borrarla, por Edit, Write ni la consola (también PowerShell), y manda a `board.js add`. Leerla sigue libre. Toma
+cualquier archivo con la marca, se llame como se llame. Si algo falla al mirar, deja pasar y lo anota en el registro de
+errores de ganchos. Se apaga con `TYCON_FROZEN_LIST_GUARD=0`.
+
 Escribirlo a mano (Edit, Write o la consola) se frena con el comando que hace lo mismo. Leerlo sigue libre, y el archivo
 aparte para `save --from` va fuera de la carpeta de estado. Si algo lo cambió sin el comando, la oficina lo dice una vez en
 «No se pudo leer»: «el tablero se editó fuera del comando a las HH:MM: corré board.js check». Lo mal escrito no se guarda:
@@ -1082,8 +1122,10 @@ por tema, con hasta dos trabajos nombrados y una línea contada de las tarjetas:
 2 esperan entrar · 6 terminados hoy». Al tocar la fila se abren sus trabajos.
 
 El tema de un trabajo lo elige una vez un modelo, de fondo, y queda guardado: no cambia si el trabajo cambia de hora o de
-sesión. Es el modelo de la noche de la organización (`models.nightly`), o el mismo por el servicio local si la máquina no
-tiene su llave. Se le manda sólo el título de los trabajos nuevos y los temas ya usados. El título de otro proyecto no se
+sesión. Es el modelo de la noche de la organización (`models.nightly`), con la misma llamada que los procesos de la noche.
+Si la elección es Ollama con llave de API (Ollama Cloud) y a la máquina le falta esa llave (`NIGHTLY_MODEL_KEY`, o
+`OLLAMA_API_KEY` con la forma vieja de la fila), va por el servicio local con el mismo modelo, y la tabla dice qué variable
+falta. Con otra elección sin llave, no hay modelo. Se le manda sólo el título de los trabajos nuevos y los temas ya usados. El título de otro proyecto no se
 manda: va a «Otro proyecto». Tampoco el que nombra a una persona de la lista privada, si está en la máquina: va a «Otros». Sin
 modelo, el tema sale de los títulos de los pedidos recientes, y la tabla lo dice. El gasto tiene un tope por día; `node
 scripts/tools/office/topics.js --report` dice cuánto va.
@@ -1281,6 +1323,7 @@ la de un producto. Cada una, con su porqué.
 | Dimensionar antes de asignar | nadie | Es criterio de la coordinadora. |
 | Una sesión que termina recibe trabajo o se cierra | aviso | El aviso de las sesiones de fondo quietas, pasados 15 minutos. |
 | Una sesión que espera recibe lo liviano | aviso | El aviso de cada turno de la coordinadora: nombra a la sesión de fondo que anotó que espera la CI, la cola o una firma, con hasta tres filas livianas del tablero, y propone una sesión nueva para una historia si hay lugar y memoria. Con dos o más en la fila del portón, dice a cuáles parar y qué ejecución detenida con plan firmado reabrir. Una sesión que no anotó su espera no se ve. |
+| Ordenar los trabajos que tocan el mismo archivo | aviso | `/wip`, `coordination.js status` y el aviso de cada turno de la coordinadora (una vez por cada cambio) dicen «Mismo archivo: A y B declaran X» (un renglón por cada juego de trabajos) cuando dos trabajos vivos de la máquina declaran el mismo archivo: los de su historia (`files_to_modify`, `files_to_create`) o la lista de su arreglo rápido. Se compara por el repo principal, así que dos copias del mismo repo coinciden. No cuentan la lista de suites, el estado del sprint ni `todo.md`. No frena ni ordena: el orden lo decide la coordinadora. Lo de otra máquina no se ve (`scripts/lib/shared-files.js`). |
 | Con lugar, memoria y trabajo listo, la coordinadora no cierra su turno | freno | El gancho del cierre del turno, sólo en la sesión designada: con lugar (las otras que trabajan más ella, por debajo del tope), memoria libre de 40 % o más y una historia lista sin sesión de su proyecto (sin dependencias abiertas ni pausa), no deja cerrar hasta que abra una sesión o anote el motivo con `coordination.js keep-free`, que vale 30 min y cubre sólo el trabajo que vio; tres bloqueos seguidos y al cuarto deja cerrar, anotado como «cerró sin abrir ni motivo». Las ejecuciones detenidas no entran: con dos o más esperando el portón, el aviso de la fila larga sigue proponiendo reabrir la más vieja. Sin poder leer el estado o medir la memoria, no frena. |
 | Un rojo no se deja | nadie | Los controles frenan lo propio; un rojo ajeno lo ve quien lo encuentra. |
 | No aflojar una revisión, no hacer papeleo | nadie | Es criterio: ningún dato separa una revisión de un papeleo. |

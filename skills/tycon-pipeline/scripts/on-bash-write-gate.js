@@ -260,6 +260,7 @@ const { anotarBorradosDeLaStory, anotarEscriturasConsola, destinosArmados, escri
 const { aprobacionesTocadas, buzonTocado, carpetasDelComando, comandosAnidados, comandosPorOtroPrograma, corridasDeRevisoresTocadas, criticosTocados, fotosTocadas, cwdDelComando, destinosBorrados, lanzadasTocadas, marcadoresTocados, marcasDeTerminalTocadas, relativosDe, resolverCd, revisionDelPlanTocada } = parte(() => require('./lib/bash-gate-commands.js'));
 const { borraEjecucionAbierta, carpetasQueBorraOMueve, cuerposDistintos, destinosResueltos, ejecucionPerdida, estadoPorOtroPrograma, frenoBorrarYArmados, guionesEnArchivo, heredocBodies, igualAlMainDeSuCopia, renameOrCopyOfExistingStory } = parte(() => require('./lib/bash-gate-scripts.js'));
 const { constanciasSinHuella, constanciasTocadas, coordinadoraPorConsola, historiasPorConsola } = parte(() => require('./lib/bash-gate-records.js'));
+const { listasCongeladasPorConsola } = parte(() => require('./lib/bash-gate-frozen.js'));
 
 // ── hook ──────────────────────────────────────────────────────────────────────────────────────────
 
@@ -379,6 +380,14 @@ function handleUnaLectura(event, opts = {}) {
     paso('mirando lo que se escribe en la carpeta de la coordinadora');
     try { coordinadora = coordinadoraPorConsola(event, opts); } catch (e) { logHookError(e); coordinadora = null; }
     if (coordinadora) return coordinadora;
+  }
+  {
+    // una lista de pendientes congelada no se escribe: los pendientes van al tablero (scripts/lib/frozen-lists.js). Si
+    // algo falla, deja pasar y lo anota
+    let congelada = null;
+    paso('mirando si escribe una lista congelada');
+    try { congelada = listasCongeladasPorConsola(event, opts); } catch (e) { logHookError(e); congelada = null; }
+    if (congelada) return congelada;
   }
   // el stash que se llevaría archivos de otra sesión viva, y el drop/pop/clear de lo que guardó otra
   // (lib/stash-guard.js). Una falla del freno queda en hook-errors.log y deja pasar: el caso de «no pude calcular» lo decide él
@@ -665,7 +674,14 @@ function handleCarrilEHistoria(event, opts = {}) {
       // uno muy grande no se lee entero: si escribe y nombra una historia o una constancia, frena. Donde corre y donde
       // vive sin historias, la palabra suelta no cuenta: sí la ruta de una historia y la constancia
       if (g.grande) {
-        const nombra = () => (repoConHistorias(aqui) || repoConHistorias(path.dirname(g.archivo)) ? MENCIONA_HISTORIA : NOMBRA_RUTA_DE_HISTORIA).test(g.texto);
+        // donde no hay historias cuenta la ruta de una, no la palabra; y en un guion de JavaScript, un renglón que es entero
+        // un comentario (`// …`, `/* …`, ` * …`) no corre: lo que nombra ahí (un ejemplo de ruta, una clave del tablero) no
+        // es una historia que el guion toca. Con historias en el repo, la palabra cuenta en cualquier lado
+        const nombra = () => {
+          if (repoConHistorias(aqui) || repoConHistorias(path.dirname(g.archivo))) return MENCIONA_HISTORIA.test(g.texto);
+          const codigo = /\.[cm]?[jt]s$/i.test(g.archivo) ? String(g.texto).replace(/^[ \t]*(?:\/\/|\/\*|\*).*$/gm, '') : g.texto;
+          return NOMBRA_RUTA_DE_HISTORIA.test(codigo);
+        };
         if (!g.texto || ((guionEscribe(g.texto) || algunOpenEscribe(g.texto)) && nombra())) {
           return { block: `⛔ tycon-pipeline — GUION QUE NO SE PUEDE LEER ENTERO\n\n  ${g.archivo}\n  (detectado en ${via})\n  Es demasiado grande para ver qué escribe, y nombra una historia o una constancia. Una historia se edita con\n  la herramienta de edición (Edit/Write); una constancia la firma una persona.\n${alDia(g.archivo)}` };
         }

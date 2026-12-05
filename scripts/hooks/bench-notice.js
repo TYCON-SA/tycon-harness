@@ -361,6 +361,7 @@ function estadoDeLasSuitesNocturnas() {
 // noche puede caer en la noche siguiente. Por eso la línea lo dice, y cuenta también los commits directos a main.
 const HISTORIA_NOCHES = 12;
 const TOPE_MS = 4000;
+const TOPE_PEDIDOS = 5;
 function desdeLaUltimaVerde(rojas, rep, foto) {
   if (!foto.espera || !NOCHE || !rojas.length) return [];
   const { spawnSync } = require('child_process');
@@ -413,11 +414,18 @@ function desdeLaUltimaVerde(rojas, rep, foto) {
     const publico = antes && ahora && antes !== ahora
       ? (url ? `${url}/compare/${corto(antes)}...${corto(ahora)}` : `${corto(antes)}...${corto(ahora)}`) : null;
     const fecha = limpio(String((fotoEn(verde) || {}).ts || '').slice(0, 10)) || '?';
-    out.push(`   ↳ ${limpio(suite)} — entró desde su última noche verde (${fecha}): privado: ${prs.length ? prs.join(', ') : 'ningún pedido'}`
-      + (directos ? ` y ${directos} commit(s) directo(s) a main` : '')
-      + (publico ? ` · público: ${limpio(publico, 200)}` : '')
-      + ' · por la hora en que se guardó cada foto: un pedido que entró mientras corría la noche puede caer en la siguiente');
+    // los últimos TOPE_PEDIDOS y cuántos más; la lista entera, con el comando que la da (una suite roja hace días traía
+    // ~180 números en cada arranque)
+    const ultimos = prs.slice(-TOPE_PEDIDOS);
+    const resto = prs.length - ultimos.length;
+    const lista = !prs.length ? 'ningún pedido' : `${ultimos.join(', ')}${resto
+      ? ` y ${resto} más (la lista entera: git -C ${limpio(NOCHE.dir, 200)} log --first-parent --merges --oneline ${corto(verde)}..${corto(shas[0])})` : ''}`;
+    out.push(`   ↳ ${limpio(suite)} — entró desde su última noche verde (${fecha}): privado: ${lista}`
+      + (directos ? `${resto ? ',' : ''} y ${directos} commit(s) directo(s) a main` : '')
+      + (publico ? ` · público: ${limpio(publico, 200)}` : ''));
   }
+  // la advertencia vale para todas las líneas: va una vez, al final
+  if (out.length) out[out.length - 1] += ' · por la hora en que se guardó cada foto: un pedido que entró mientras corría la noche puede caer en la siguiente';
   return out;
 }
 

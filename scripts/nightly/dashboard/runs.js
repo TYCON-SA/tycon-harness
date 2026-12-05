@@ -580,12 +580,19 @@ function idDeFuente(s) {
  * del repo de una fuente), el nombre contra
  * `ruta`, y un nombre suelto contra el último tramo de una ÚNICA `ruta` (`FrontEnd` suelto es de varios: no cruza; `Otro/Backend`
  * no cruza con `ClienteA/Backend`). Un repo
- * que no está queda con `grupo: null`, sin producto inventado. Se puede volver a correr: lee `lab`, `remoto` y
- * `producto`, y sólo escribe `grupo`.
+ * que no está queda con `grupo: null`, sin producto inventado. Un nombre con producto adelante también cruza por ese
+ * producto: el declarado tal cual, o la carpeta de adelante de las `ruta` de un único producto (`JuncoFF/JuncoHistorias` es
+ * de Junco porque `JuncoFF/…` sólo lo declara Junco). Una ejecución sin cruce toma el grupo de las otras con su mismo remoto,
+ * si todas dicen el mismo.
+ *
+ * El nombre que se muestra es el del producto declarado: con grupo, el producto de adelante pasa a ser el declarado
+ * (`Copias/JuncoHistorias` → `Junco/JuncoHistorias`), así Ejecuciones nombra igual que Proyectos e Inicio. Se puede
+ * volver a correr: lee `lab`, `remoto` y `producto`, y escribe `grupo` y `producto`.
  */
 function agruparRepos(corridas, repos) {
   const lista = (Array.isArray(repos) ? repos : []).filter((r) => r && typeof r === 'object' && r.activo !== false && typeof r.producto === 'string' && r.producto.trim());
-  const porAdo = {}, porRuta = {}, porTramo = {};
+  const porAdo = {}, porRuta = {}, porTramo = {}, porCarpeta = {}, declarados = {};
+  const unico = (mapa, k, producto) => { mapa[k] = mapa[k] === undefined || mapa[k] === producto ? producto : null; };
   // dos entradas con el mismo remoto y distinto producto: no se sabe cuál es, no cruza (como con dos rutas iguales)
   const ponerRemoto = (k, producto) => { porAdo[k] = porAdo[k] === undefined || porAdo[k] === producto ? producto : null; };
   for (const r of lista) {
@@ -600,15 +607,27 @@ function agruparRepos(corridas, repos) {
       porRuta[k] = porRuta[k] === undefined || porRuta[k] === r.producto ? r.producto : null;
       const t = claveRepo(String(r.ruta).split('/').pop());
       porTramo[t] = porTramo[t] === undefined ? r.producto : null;
+      if (String(r.ruta).includes('/')) unico(porCarpeta, claveRepo(String(r.ruta).split('/')[0]), r.producto);
     }
+    declarados[claveRepo(r.producto)] = r.producto.trim();
   }
   for (const c of corridas) {
     if (c.lab) { c.grupo = 'laboratorio'; continue; }
     const nombre = c.producto ? claveRepo(c.producto) : '';
+    const adelante = nombre.includes('/') ? nombre.slice(0, nombre.indexOf('/')) : '';
     c.grupo = (c.remoto && porAdo[claveRepo(c.remoto)])
       || (nombre && porRuta[nombre])
       || (nombre && !nombre.includes('/') && porTramo[nombre])
+      || (adelante && (declarados[adelante] || porCarpeta[adelante]))
       || null;
+  }
+  // el mismo remoto es el mismo repo: la que no cruzó toma el grupo de las que sí, si no hay dos distintos
+  const delRemoto = {};
+  for (const c of corridas) if (!c.lab && c.grupo && c.remoto) unico(delRemoto, claveRepo(c.remoto), c.grupo);
+  for (const c of corridas) if (!c.lab && !c.grupo && c.remoto && delRemoto[claveRepo(c.remoto)]) c.grupo = delRemoto[claveRepo(c.remoto)];
+  for (const c of corridas) {
+    if (c.lab || !c.grupo || !c.producto) continue;
+    c.producto = `${c.grupo}/${String(c.producto).split('/').pop()}`;
   }
 }
 
@@ -1805,6 +1824,7 @@ function tabla(M, opts = {}) {
   <div class="q-head"><span class="q-n">02</span><h2>${x('v.porEjecucion')}</h2></div>
   <p class="note">${x('v.porEjecucionNota1')} <b>${x('v.porEjecucionNota2')}</b> ${x('v.porEjecucionNota3')}</p>
   <div class="leyenda">${leyenda}<span class="lg"><i class="falta"></i>${x('v.sinMarca')}</span></div>
+  <p class="note">${x('v.pasosComoTrabaja')}</p>
   <div class="tabla-caja"><div class="tabla"><table>
     <thead><tr>${th('v.thFecha', 'v.thFechaChico')}${th('v.thStory', 'v.thStoryChico')}${M.varias_maquinas ? th('v.thMaquina', 'v.thMaquinaChico') : ''}${th('v.thTiempo')}${th('v.thDuro')}${th('v.thTrabajo', 'v.thTrabajoChico')}${th('v.thEspera', 'v.thEsperaChico')}${th('v.thPasos')}${th('v.thAgentes')}${th('v.thVueltas')}${th('v.thTokens')}${th('v.thArchivos', 'v.thArchivosChico')}${th('v.thControles', 'v.thControlesChico')}</tr></thead>
     <tbody id="cuerpo">${filas}</tbody></table></div></div>
@@ -2026,6 +2046,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
   // una página vieja), el castellano que trae el propio cliente
   var ES_TXT = /*TEXTOS_ES*/{};
   /*MOMENTOS*/
+  /*APODO_MODELO*/
   var TXT = (function () {
     try { var el = typeof document !== 'undefined' && document.getElementById('corridas-textos'); var d = el && el.dataset && el.dataset.textos; var j = d ? JSON.parse(d) : null; return j && typeof j === 'object' ? j : null; }
     catch (e) { if (typeof console !== 'undefined') console.warn('ejecuciones: los textos de la página no se pudieron leer; quedan en castellano', e); return null; }
@@ -2402,7 +2423,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
     return '<div class="mini"><h4>' + T('consumoTitulo', { n: miles(tokensDe(c)) }) + '</h4>'
       + '<p class="kv">' + T('consumoDetalle', { o: miles(k.tokens.out), n: miles(k.tokens.cache_new), l: miles(k.tokens.cache_read), r: k.respuestas == null ? '?' : k.respuestas }) + '</p>'
       // sin ningún modelo no hay renglón: un rótulo vacío se lee como un dato que falta sin motivo
-      + (k.por_modelo && Object.keys(k.por_modelo).length ? '<p class="kv">' + T('modelos') + ': ' + Object.keys(k.por_modelo).map(function (m) { return esc(m) + ' ' + k.por_modelo[m].respuestas; }).join(' · ') + '</p>' : '')
+      + (k.por_modelo && Object.keys(k.por_modelo).length ? '<p class="kv">' + T('modelos') + ': ' + Object.keys(k.por_modelo).map(function (m) { return '<span title="' + esc(m) + '">' + esc(modelNickname(m)) + '</span> ' + k.por_modelo[m].respuestas; }).join(' · ') + '</p>' : '')
       + '<div class="bars">' + ks.map(function (i) { return '<div class="b"><span>' + esc(nombrePaso(i)) + '</span><i style="width:' + ((pp[i] / mx) * 100).toFixed(0) + '%;background:' + (RAMPA[+i.split('+')[0]] || RAMPA[RAMPA.length - 1]) + '"></i><b>' + miles(pp[i]) + '</b></div>'; }).join('') + '</div>'
       + (k.fuera_de_ventana ? '<p class="kv">' + T('fueraDeTodoPaso', { n: miles(k.fuera_de_ventana) }) + '</p>' : '')
       + '</div>';
@@ -3245,8 +3266,14 @@ const CLIENTE_FUENTE = String.raw`(function () {
   }
 })();`;
 // el cliente con sus textos en castellano adentro: los usa cuando la página no trae el bloque #corridas-textos
+// El apodo del modelo, el mismo de Oficinas (lib/model-nickname.js): el cliente lo lleva copiado en su código. Este
+// archivo viaja suelto: sin la librería, el modelo va tal como viene.
+const apodoDelModelo = (() => {
+  try { return require(path.join(__dirname, '..', '..', 'lib', 'model-nickname.js')).modelNickname; } catch (_) { return function modelNickname(id) { return id; }; }
+})();
 const CLIENTE = CLIENTE_FUENTE.replace('/*TEXTOS_ES*/{}', () => JSON.stringify(textosDelCliente(ES)).replace(/</g, '\\u003c'))
-  .replace('/*MOMENTOS*/', () => `${enLaHoraDeQuienMira.toString()}\n  ${rotuloDeAnios.toString()}`);
+  .replace('/*MOMENTOS*/', () => `${enLaHoraDeQuienMira.toString()}\n  ${rotuloDeAnios.toString()}`)
+  .replace('/*APODO_MODELO*/', () => `var modelNickname = ${apodoDelModelo.toString()};`);
 
 // ───────────────────────────── main ─────────────────────────────
 

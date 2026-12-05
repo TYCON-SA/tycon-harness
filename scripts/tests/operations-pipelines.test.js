@@ -1750,3 +1750,131 @@ test('A219 CloudRun_ConEspejo_PideLeerElRepositorio', () => {
   const readme = fs.readFileSync(path.join(ROOT, 'pipelines', 'operations', 'github', 'README.md'), 'utf8');
   assert.match(readme, /Google Cloud Run[\s\S]{0,600}roles\/artifactregistry\.reader/, 'los permisos mínimos del README');
 });
+
+// ── historia 4.15: la CLI de claude sólo con la suscripción de Anthropic, y la llave única ─────────────────────────────
+const NOCTURNOS_CON_MODELO = ['instinct-proposals.yml', 'dependency-audit.yml'];
+const PASO_CLI = 'La CLI del modelo, si es la suscripción de Anthropic';
+const PASO_LLEGO = 'Ver si llegó la llave del modelo de la noche';
+// los pasos que llaman al modelo, por el guion que corren
+const LLAMA_AL_MODELO = /scripts\/nightly\/findings\/propose\.js|scripts\/instincts\/instinct-nightly\.js/;
+
+/** Los pasos de un YAML (a cualquier sangría): su bloque, su nombre, su guion (`- script: |`) y su `env:`. */
+function pasosDe(texto) {
+  const lines = texto.split('\n');
+  const out = [];
+  for (let i = 0; i < lines.length; i++) {
+    const m = lines[i].match(/^( *)- (script|template|task|checkout|bash):/);
+    if (!m) continue;
+    const d = m[1].length;
+    let j = i + 1;
+    while (j < lines.length && (lines[j].trim() === '' || lines[j].match(/^ */)[0].length > d)) j++;
+    const block = lines.slice(i, j).join('\n');
+    let script = null;
+    if (/- script: \|\s*$/.test(lines[i])) {
+      const cuerpo = [];
+      for (let k = i + 1; k < j; k++) {
+        if (lines[k].trim() !== '' && lines[k].match(/^ */)[0].length <= d + 2) break;
+        cuerpo.push(lines[k]);
+      }
+      const sangria = Math.min(...cuerpo.filter((l) => l.trim()).map((l) => l.match(/^ */)[0].length));
+      script = cuerpo.map((l) => l.slice(Math.min(sangria, l.match(/^ */)[0].length))).join('\n').replace(/\s+$/, '');
+    }
+    const env = {};
+    const e = block.match(new RegExp(`^ {${d + 2}}env:\\n((?: {${d + 4},}\\S.*\\n?)*)`, 'm'));
+    if (e) for (const l of e[1].split('\n')) { const kv = l.trim().match(/^(\w+): (.*)$/); if (kv) env[kv[1]] = kv[2]; }
+    out.push({ block, nombre: (block.match(/displayName: '([^']*)'/) || [])[1] || null, script, env });
+  }
+  return out;
+}
+
+/**
+ * Corre el guion del paso de la CLI en un laboratorio: el árbol del arnés por enlaces, un `team-repos.json` con la
+ * elección, y un `npm` y un `claude` falsos (`claude` contesta sólo si su instalador corrió; `arregla: false` deja un
+ * instalador que no arregla nada). Devuelve si se instaló, si corrió el instalador y la salida.
+ */
+function correrPasoCli(script, nightly, { arregla = true, sinArbol = false } = {}) {
+  const lab = fs.mkdtempSync(path.join(os.tmpdir(), 'cli-noche-'));
+  // sinArbol: el arnés no está donde el paso lo busca, y la elección no se puede leer
+  if (!sinArbol) for (const d of ['scripts', 'skills']) fs.symlinkSync(path.join(ROOT, d), path.join(lab, d));
+  fs.writeFileSync(path.join(lab, 'team-repos.json'), JSON.stringify({
+    version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' }, profile: { platform: 'github', org: 'acme', repo: 'harness-profile' },
+    operations: { platform: 'github', org: 'acme', repo: 'harness-ops' }, models: { nightly },
+  }));
+  const bin = path.join(lab, 'bin');
+  const pkg = path.join(lab, 'npmroot', '@anthropic-ai', 'claude-code');
+  fs.mkdirSync(bin);
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(bin, 'npm'), `#!/bin/bash\necho "$*" >> "${lab}/npm.log"\n[ "$1" = root ] && echo "${lab}/npmroot"\nexit 0\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(bin, 'claude'), `#!/bin/bash\n[ -f "${lab}/claude-ok" ] && exit 0\nexit 1\n`, { mode: 0o755 });
+  fs.writeFileSync(path.join(pkg, 'install.cjs'), `require('fs').appendFileSync(${JSON.stringify(path.join(lab, 'instalador.log'))}, 'corrió\\n');${arregla ? ` require('fs').writeFileSync(${JSON.stringify(path.join(lab, 'claude-ok'))}, '');` : ''}\n`);
+  const body = script.split('$(Build.SourcesDirectory)').join(lab);
+  const r = spawnSync('bash', ['-c', body], { cwd: os.tmpdir(), env: { PATH: `${bin}${path.delimiter}${process.env.PATH}`, HOME: lab }, encoding: 'utf8' });
+  const log = (f) => (fs.existsSync(path.join(lab, f)) ? fs.readFileSync(path.join(lab, f), 'utf8') : '');
+  const out = { status: r.status, salida: `${r.stdout}${r.stderr}`, instalo: /install -g @anthropic-ai\/claude-code/.test(log('npm.log')), instalador: log('instalador.log') !== '' };
+  fs.rmSync(lab, { recursive: true, force: true });
+  return out;
+}
+
+/** Lo que la historia cambia en un nocturno: el guion de la CLI y del «llegó», y las llaves del env de cada paso del modelo. */
+function pasosDeLaHistoria(texto) {
+  const ps = pasosDe(texto);
+  const de = (n) => (ps.find((p) => p.nombre === n) || {}).script || null;
+  return { cli: de(PASO_CLI), llego: de(PASO_LLEGO), modelo: ps.filter((p) => LLAMA_AL_MODELO.test(p.block)).map((p) => p.env.NIGHTLY_MODEL_KEY || null) };
+}
+
+test('T20 OperationsPipelines_CliOnlyWithAnthropicSubscription @story-4.15 @ac-15', async (t) => {
+  const elecciones = [
+    [{ access: 'subscription', provider: 'anthropic', model: 'haiku' }, true],
+    [{ access: 'api_key', provider: 'anthropic', model: 'haiku' }, false],
+    [{ access: 'api_key', provider: 'openai', model: 'gpt-5-mini' }, false],
+    [{ access: 'api_key', provider: 'ollama', model: 'gemma4:31b-cloud' }, false],
+    [{ access: 'local', provider: 'ollama', model: 'llama3:8b' }, false],
+    [{ provider: 'anthropic', level: 'economy' }, false],
+  ];
+  for (const f of NOCTURNOS_CON_MODELO) {
+    const texto = read(f);
+    const h = pasosDeLaHistoria(texto);
+    assert.ok(h.cli, `${f}: trae el paso «${PASO_CLI}»`);
+    for (const [nightly, instala] of elecciones) {
+      const r = correrPasoCli(h.cli, nightly);
+      assert.strictEqual(r.status, 0, `${f} ${JSON.stringify(nightly)}: ${r.salida}`);
+      assert.strictEqual(r.instalo, instala, `${f} ${JSON.stringify(nightly)}: instala la CLI sólo con la suscripción de Anthropic`);
+    }
+    // npm no deja el binario: corre el instalador del paquete; si tampoco contesta, avisa
+    const arreglado = correrPasoCli(h.cli, elecciones[0][0]);
+    assert.ok(arreglado.instalador, `${f}: con claude mudo corre install.cjs`);
+    assert.doesNotMatch(arreglado.salida, /No pude instalar la CLI/);
+    const mudo = correrPasoCli(h.cli, elecciones[0][0], { arregla: false });
+    assert.match(mudo.salida, /##vso\[task\.logissue type=warning\]No pude instalar la CLI de claude/, `${f}: avisa si sigue mudo`);
+    // si no pudo leer la elección, lo dice (regresión de los revisores): la noche no cae después como «modelo caído» sin causa
+    const ciego = correrPasoCli(h.cli, elecciones[0][0], { sinArbol: true });
+    assert.strictEqual(ciego.status, 0, `${f}: no frena la noche`);
+    assert.match(ciego.salida, /##vso\[task\.logissue type=warning\]No pude leer la elección del modelo de la noche/, `${f}: ${ciego.salida}`);
+    assert.strictEqual(ciego.instalo, false);
+    // la llave única en el env de cada paso que llama al modelo, y en el paso «llegó», que no muestra su valor
+    assert.ok(h.modelo.length >= 1, `${f}: tiene pasos que llaman al modelo`);
+    for (const v of h.modelo) assert.strictEqual(v, '$(NIGHTLY_MODEL_KEY)', `${f}: NIGHTLY_MODEL_KEY en el env del paso del modelo`);
+    const llego = spawnSync('bash', ['-c', h.llego], { env: { PATH: process.env.PATH, NIGHTLY_MODEL_KEY: '$(NIGHTLY_MODEL_KEY)' }, encoding: 'utf8' });
+    assert.match(llego.stdout, /^NIGHTLY_MODEL_KEY: no llegó$/m, `${f}: ${llego.stdout}`);
+  }
+  // el paso de la CLI es el mismo en los dos nocturnos
+  assert.strictEqual(pasosDeLaHistoria(read(NOCTURNOS_CON_MODELO[0])).cli, pasosDeLaHistoria(read(NOCTURNOS_CON_MODELO[1])).cli);
+  await t.test('las copias del repo de operaciones (origin/main): los pasos de la historia, iguales a los del modelo', copiasDeOperaciones);
+});
+
+/** Las copias que corren en el repo de operaciones, leídas de `origin/main` de su clon (NIGHTLY_KEY_OPERATIONS o `--operations`). */
+function copiasDeOperaciones(t) {
+  const i = process.argv.indexOf('--operations');
+  const clon = (i >= 0 && process.argv[i + 1]) || process.env.NIGHTLY_KEY_OPERATIONS || null;
+  if (!clon) { t.skip('no medido: falta NIGHTLY_KEY_OPERATIONS=<clon del repo de operaciones>'); return; }
+  const fetch = spawnSync('git', ['-C', clon, 'fetch', '-q', 'origin'], { encoding: 'utf8' });
+  if (fetch.status !== 0) { t.skip(`no medido: no pude traer origin del clon (${(fetch.stderr || '').trim()})`); return; }
+  for (const f of NOCTURNOS_CON_MODELO) {
+    const copia = spawnSync('git', ['-C', clon, 'show', `origin/main:pipelines/${f}`], { encoding: 'utf8' });
+    assert.strictEqual(copia.status, 0, `el repo de operaciones trae pipelines/${f} en origin/main`);
+    assert.deepStrictEqual(pasosDeLaHistoria(copia.stdout), pasosDeLaHistoria(read(f)), `operaciones/${f}: los pasos de la historia, iguales a los del modelo`);
+    assert.match(copia.stdout, /# propio del equipo/, `operaciones/${f}: los valores del equipo siguen marcados`);
+    const comentario = copia.stdout.split('\n').filter((l) => /^\s*#/.test(l)).join('\n');
+    assert.match(comentario, /NIGHTLY_MODEL_KEY/, `operaciones/${f}: el comentario de modelVariableGroup nombra la llave única`);
+  }
+}

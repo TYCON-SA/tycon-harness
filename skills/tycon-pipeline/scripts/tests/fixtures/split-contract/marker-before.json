@@ -577,7 +577,7 @@
       "status": 1,
       "signal": null,
       "stdout": "",
-      "stderr": "🚫 marker.js story-skill-bypass: no deja constancia — escribir la historia sin la skill lo decide la persona.\n   Usá la skill tycon-create-story. Si la persona la quiere sin la skill, la firma sobre el archivo:\n     · en la ventana de permiso (la corre el agente y vos decís que sí): node \"<RAIZ>/home/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js\" sign-file story-skill-bypass <archivo>\n     · o en tu terminal: node \"<RAIZ>/home/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js\" sign-file story-skill-bypass <archivo> --terminal --for-session ses-contrato-8163\n     · o desde la pestaña de la coordinadora, que la pide para esta sesión y vos la aprobás ahí (nunca por delegación): node \"<RAIZ>/home/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js\" sign-file story-skill-bypass <archivo> --for-session ses-contrato-8163\n",
+      "stderr": "🚫 marker.js story-skill-bypass: no deja constancia — escribir la historia sin la skill lo decide la persona.\n   Usá la skill tycon-create-story. Si la persona la quiere sin la skill, la firma sobre el archivo:\n     · en la ventana de permiso (la corre el agente y vos decís que sí), o, donde la ventana no llega, con tu click en el cuadro: node \"<RAIZ>/home/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js\" sign-file story-skill-bypass <archivo>\n     · o desde la pestaña de la coordinadora, que la pide para esta sesión y vos la aprobás ahí (nunca por delegación): node \"<RAIZ>/home/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js\" sign-file story-skill-bypass <archivo> --for-session ses-contrato-8163\n",
       "archivos": {}
     },
     "sign-file-sin-args": {

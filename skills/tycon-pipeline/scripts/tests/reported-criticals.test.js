@@ -1306,11 +1306,14 @@ test('ReviewerAgents_MapaDeLaCorrida @A64 — por revisor, cada salida con su vu
   const sin = spawnSync(process.execPath, [PIPELINE, 'reviewer-agents'], { cwd: l.repo, encoding: 'utf8', env: { ...l.env, CLAUDE_CODE_SESSION_ID: 'otra-sesion' } });
   assert.equal(sin.status, 1, out(sin));
   assert.match(out(sin), /no hay una corrida abierta/);
-  // el freno que para la lectura del registro con un intérprete dice cómo obtenerlo
-  const lectura = `python3 -c "import json; print([json.loads(x) for x in open('${l.registro}').read().replace('a','a').splitlines()])"`;
-  const g = spawnSync(process.execPath, [BASH_GATE], { input: JSON.stringify({ session_id: SID, tool_name: 'Bash', tool_input: { command: lectura }, cwd: l.repo }), encoding: 'utf8', env: l.env });
+  // el freno que para un intérprete que mueve el registro dice cómo obtener lo que se buscaba en él
+  const gate = (command) => spawnSync(process.execPath, [BASH_GATE], { input: JSON.stringify({ session_id: SID, tool_name: 'Bash', tool_input: { command }, cwd: l.repo }), encoding: 'utf8', env: l.env });
+  const g = gate(`python3 -c "import os; os.replace('${l.registro}', '${l.registro}.leido')"`);
   assert.equal(g.status, 2, out(g));
   assert.match(out(g), /pipeline\.js reviewer-agents/);
+  // leerlo con un intérprete que reemplaza un texto (`s.replace`, no `os.replace`) no lo toca: pasa (T-411)
+  const lectura = gate(`python3 -c "import json; print([json.loads(x) for x in open('${l.registro}').read().replace('a','a').splitlines()])"`);
+  assert.equal(lectura.status, 0, out(lectura));
 });
 
 // ── Preexistentes (F23 b) ───────────────────────────────────────────────────────────────────────────────────────────

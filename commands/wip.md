@@ -24,7 +24,8 @@ trae el comando todavía y que se actualiza con `/tycon-harness`. No corras nada
 ## Qué le mostrás
 
 La salida **tal cual**: la tabla (trabajo, estado, fin estimado, sesión, carpeta), la línea de las sesiones libres, y si
-aparecen, «Quedaron a medio camino», «No se pudo leer» y las esperas. No agregues listas de terminados, ni resúmenes de
+aparecen, «Mismo archivo» (dos trabajos vivos que declaran el mismo archivo: es sólo un aviso), «Quedaron a medio
+camino», «No se pudo leer» y las esperas. No agregues listas de terminados, ni resúmenes de
 lo que hace cada sesión, ni horas que la tabla no trae: «sin datos» se deja como está.
 
 Las esperas van al final, en los mismos tres grupos que muestra la oficina, un renglón cada una; un grupo sin esperas no

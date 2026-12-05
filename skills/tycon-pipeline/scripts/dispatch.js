@@ -204,6 +204,10 @@ const CHAINS = {
     // Antes del portón de carril, así ve su mensaje. Ver scripts/lib/coordination-writes.js; la consola la mira
     // on-bash-write-gate.js.
     { name: 'on-coordination-write', path: path.join(PIPELINE_SCRIPTS, 'on-coordination-write.js'), steps: ['all'], effect: 'blocks', failMode: 'closed' },
+    // Una lista de pendientes congelada (renglón 1 con `tycon:congelada`) no se escribe: los pendientes van al tablero.
+    // Abierto: es una regla de orden; si no corre, deja pasar. Ver scripts/lib/frozen-lists.js; la consola la mira
+    // on-bash-write-gate.js.
+    { name: 'on-frozen-list-write', path: path.join(PIPELINE_SCRIPTS, 'on-frozen-list-write.js'), steps: ['all'], effect: 'blocks', failMode: 'open' },
     // Portón de CARRIL: deniega código sin pipeline/ad-hoc, código antes del plan aprobado,
     // y escrituras directas al estado del pipeline. Va PRIMERO: es el más amplio. Ver lib/story-gate.js.
     // `steps` (los pasos del pipeline donde actúa, o 'all') y `effect` (blocks · warns · records) no los usa el
@@ -499,10 +503,13 @@ function dispatch(mode, { hoy = new Date().toISOString().slice(0, 10) } = {}) {
   // ninguna regla frenó: la escritura pasa y las firmas que la dejaron pasar quedan usadas
   cerrarConsumos({ paso: true });
 
-  if (paraLaPersona.length && !escribioAparte) {
+  // Después de editar, lo del modelo va siempre en `additionalContext`: Claude Code no le pasa a la sesión el texto suelto
+  // de un gancho de PostToolUse (medido: el aviso de horas, solo, salió 1.125 veces en una semana y llegó 2). El camino
+  // de abajo queda para antes de editar y para cuando un control que corre aparte ya escribió su propia salida.
+  if (mode === 'post-edit' && (paraLaPersona.length || reminders.length) && !escribioAparte) {
     const contexto = reminders.map((t) => `<system-reminder>\n${String(t).trim()}\n</system-reminder>`).join('\n');
     process.stdout.write(JSON.stringify({
-      systemMessage: paraLaPersona.map((p) => p.texto).join('\n\n'),
+      ...(paraLaPersona.length ? { systemMessage: paraLaPersona.map((p) => p.texto).join('\n\n') } : {}),
       ...(contexto ? { hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: contexto } } : {}),
     }));
     // recién mostrado, se anota (`alMostrar`): lo que bajó a reminder abajo lo lee sólo el agente y no se anota

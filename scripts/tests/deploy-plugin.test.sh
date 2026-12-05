@@ -364,12 +364,12 @@ mkdir -p "$TMP/job-d"; rc=$(corre_reg "$ZIP" http://host u c prod AGENT_TEMPDIRE
 [ "$rc" = "0" ] && [ ! -f "$TMP/job-d/tycon-despliegue/entorno" ] && grep -q 'logissue type=warning.*registro-despliegue' "$TMP/salida.txt" && ok "2.10 T12 --environment prod (inválido) no escribe el archivo, avisa, y el despliegue sigue igual" || no "2.10 T12 --environment prod: rc=$rc o escribió/no avisó"
 rm -rf "$TMP/respuestas"; mkdir -p "$TMP/respuestas"; printf '{}\n200\n' > "$TMP/respuestas/default"; feliz
 mkdir -p "$TMP/job-e"; rc=$(corre_reg "$ZIP" http://host u c production AGENT_TEMPDIRECTORY="$TMP/job-e" RESOURCES_PIPELINE_CI_RUNID=77 ENVIRONMENT_NAME=production)
-linea_reg | jq -e '.build_ci=="77" and .build=="100" and .entorno=="produccion"' >/dev/null && ok "2.10 T12 en producción build_ci es el CI promovido" || no "2.10 T12 build_ci: $(linea_reg)"
-# La opción dice `production`; el registro que lee el humo sigue guardando su dato de siempre
+linea_reg | jq -e '.build_ci=="77" and .build=="100" and .entorno=="production"' >/dev/null && ok "2.10 T12 en producción build_ci es el CI promovido" || no "2.10 T12 build_ci: $(linea_reg)"
+# La opción dice `production` y el registro que lee el humo lo graba igual (T35)
 REG_PROD=$(linea_reg | jq -r '.entorno' 2>/dev/null)
-linea_reg | jq -e '.entorno_fuente=="declarado"' >/dev/null && [ "$(cat "$TMP/job-e/tycon-despliegue/entorno" 2>/dev/null)" = "$REG_PROD" ] && [ -n "$REG_PROD" ] && [ "$REG_PROD" != production ] \
+linea_reg | jq -e '.entorno_fuente=="declarado"' >/dev/null && [ "$(cat "$TMP/job-e/tycon-despliegue/entorno" 2>/dev/null)" = "$REG_PROD" ] && [ "$REG_PROD" = production ] \
   && ! grep -q 'logissue type=warning.*registro-despliegue' "$TMP/salida.txt" \
-  && ok "8.9 --environment production se declara al humo con el valor de registro de siempre ($REG_PROD), sin avisos" \
+  && ok "T35 --environment production se declara al humo como «production», sin avisos" \
   || no "🔴 8.9 --environment production: fuente/archivo de entorno fuera de contrato ($(linea_reg); archivo=$(cat "$TMP/job-e/tycon-despliegue/entorno" 2>/dev/null))"
 rm -rf "$TMP/respuestas"; mkdir -p "$TMP/respuestas"; printf '{}\n200\n' > "$TMP/respuestas/default"; feliz
 rc=$(corre_reg "$ZIP" https://host-secreto.cliente.example usuario-secreto clave-secreta staging AGENT_TEMPDIRECTORY="$TMP/job-f")

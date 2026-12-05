@@ -226,6 +226,10 @@ const CODEX_REVIEWERS_SINCE = '2026.10.22.22';
 // Provisoria hasta la etiqueta del merge que los trae al lector: está puesta para frenar de más, no de menos
 const MODEL_PROVIDERS_SINCE = '2026.10.22.48';
 const CLAVES_DE_PROVEEDORES = Object.freeze(['providers', 'allowed', 'nightly']);
+// `models.nightly.access` (la elección del equipo para la noche, historia 4.15): un lector anterior ve la forma nueva
+// como claves desconocidas y descarta toda la configuración de modelos. Se pide sólo si el archivo la trae; la forma vieja
+// pide lo de antes. Provisoria hasta la etiqueta del merge que la trae al lector: está puesta para frenar de más
+const NIGHTLY_ACCESS_SINCE = '2026.12.04.99';
 // `estimates`: un lector anterior la ve como clave desconocida y descarta el archivo entero. Provisoria hasta la etiqueta
 // del merge que la trae al lector: está puesta para frenar de más, no de menos
 const ESTIMATES_SINCE = '2026.10.23.40';
@@ -258,6 +262,7 @@ function versionQuePide(doc) {
   if (isObject(doc) && conNivelDeModelo(doc.models) && !versionAtLeast(version, MODEL_LEVELS_SINCE)) version = MODEL_LEVELS_SINCE;
   if (isObject(doc) && isObject(doc.models) && doc.models.codex_reviewers !== undefined && !versionAtLeast(version, CODEX_REVIEWERS_SINCE)) version = CODEX_REVIEWERS_SINCE;
   if (isObject(doc) && isObject(doc.models) && CLAVES_DE_PROVEEDORES.some((k) => doc.models[k] !== undefined) && !versionAtLeast(version, MODEL_PROVIDERS_SINCE)) version = MODEL_PROVIDERS_SINCE;
+  if (isObject(doc) && isObject(doc.models) && isObject(doc.models.nightly) && doc.models.nightly.access !== undefined && !versionAtLeast(version, NIGHTLY_ACCESS_SINCE)) version = NIGHTLY_ACCESS_SINCE;
   if (isObject(doc) && isObject(doc.wait_notice) && doc.wait_notice.enabled !== undefined && !versionAtLeast(version, WAIT_NOTICE_ENABLED_SINCE)) version = WAIT_NOTICE_ENABLED_SINCE;
   if (isObject(doc) && isObject(doc.wait_notice) && doc.wait_notice.owner_minutes !== undefined && !versionAtLeast(version, WAIT_NOTICE_OWNER_SINCE)) version = WAIT_NOTICE_OWNER_SINCE;
   if (isObject(doc) && isObject(doc.wait_notice) && doc.wait_notice.peer_owner_minutes !== undefined && !versionAtLeast(version, WAIT_NOTICE_PEER_SINCE)) version = WAIT_NOTICE_PEER_SINCE;
@@ -288,7 +293,7 @@ function modelosEnNiveles(v, lector, top = true) {
  * llave de cada proveedor de la noche (scripts/lib/nightly-model.js). Un árbol sin esas piezas trae `motivo`.
  */
 function proveedoresDe(tree) {
-  const out = { porDefecto: null, secretos: null, noche: null, motivo: null };
+  const out = { porDefecto: null, secretos: null, noche: null, motivo: null, combos: null, llaveUnica: null };
   const archivo = buscarModelsJs(tree);
   if (!archivo) { out.motivo = M('org.sinModelosDeHoy'); return out; }
   try {
@@ -304,6 +309,13 @@ function proveedoresDe(tree) {
     const NM = require(nm);
     out.secretos = { ...NM.NIGHTLY_SECRETS };
     out.noche = Object.keys(NM.NIGHTLY_SECRETS);
+    // historia 4.15: la elección del equipo (forma, proveedor y modelo). Un árbol anterior no trae la tabla: la fila vieja
+    if (NM.NIGHTLY_COMBOS && NM.NIGHTLY_MODEL_KEY) {
+      out.combos = Object.fromEntries(Object.entries(NM.NIGHTLY_COMBOS).map(([p, formas]) => [p, Object.fromEntries(Object.entries(formas).map(([a, c]) => [a, c.status]))]));
+      out.llaveUnica = NM.NIGHTLY_MODEL_KEY;
+      // la dirección de fábrica de Ollama local: la pantalla no lleva direcciones escritas
+      out.direccionLocal = NM.OLLAMA_LOCAL || null;
+    }
   } catch (e) {
     // un árbol anterior sin la pieza no trae la llave de la noche; una pieza que está y no carga, se dice
     out.secretos = null;
@@ -445,6 +457,13 @@ const MAINTENANCE_SINCE = '2026.11.24.99';
  */
 const PIPELINE_SINCE = '2026.12.04.99';
 /**
+ * 🔴 La primera versión del arnés cuyo lector conoce `engram` y `context_budget` en el perfil del equipo (el proyecto
+ * global de engram y las preferencias del medidor de contexto, T-410). Provisoria hasta la etiqueta del merge que la
+ * trae, como PULL_REQUESTS_SINCE: una versión que todavía no existe, para que el sitio frene de más.
+ */
+const ENGRAM_SINCE = '2026.12.04.99';
+const CONTEXT_BUDGET_SINCE = '2026.12.04.99';
+/**
  * 🔴 La primera versión del arnés cuyo lector conoce `approvals.signature_list` (la lista de lo que espera a la persona):
  * la etiqueta del merge que la trae, como LEVELS_SINCE. Un lector anterior la leería como una clave desconocida, y una
  * clave rota de `approvals` deja sin ninguna firma delegada.
@@ -534,7 +553,7 @@ function capaConMinima(layerText, minima) {
 function pedidasDelPerfil({ doc, actual }) {
   const cambia = (k) => !isObject(actual) || canonico(actual[k]) !== canonico(isObject(doc) ? doc[k] : undefined);
   // las claves del perfil que una versión anterior no sabe leer, con la versión que las lee y su mensaje
-  const pedidas = [['response', RESPONSE_SINCE, 'org.capaSinResponse'], ['approvals', APPROVALS_SINCE, 'org.capaSinApprovals'], ['qa', QA_SINCE, 'org.capaSinQa'], ['guard', GUARD_SINCE, 'org.capaSinGuard'], ['coordination', COORDINATION_SINCE, 'org.capaSinCoordination'], ['switches', SWITCHES_SINCE, 'org.capaSinSwitches'], ['site', SITE_SINCE, 'org.capaSinSite'], ['office', OFFICE_SINCE, 'org.capaSinOffice'], ['short_path', SHORT_PATH_SINCE, 'org.capaSinShortPath'], ['pull_requests', PULL_REQUESTS_SINCE, 'org.capaSinPullRequests'], ['maintenance', MAINTENANCE_SINCE, 'org.capaSinMaintenance'], ['pipeline', PIPELINE_SINCE, 'org.capaSinPipeline']]
+  const pedidas = [['response', RESPONSE_SINCE, 'org.capaSinResponse'], ['approvals', APPROVALS_SINCE, 'org.capaSinApprovals'], ['qa', QA_SINCE, 'org.capaSinQa'], ['guard', GUARD_SINCE, 'org.capaSinGuard'], ['coordination', COORDINATION_SINCE, 'org.capaSinCoordination'], ['switches', SWITCHES_SINCE, 'org.capaSinSwitches'], ['site', SITE_SINCE, 'org.capaSinSite'], ['office', OFFICE_SINCE, 'org.capaSinOffice'], ['short_path', SHORT_PATH_SINCE, 'org.capaSinShortPath'], ['pull_requests', PULL_REQUESTS_SINCE, 'org.capaSinPullRequests'], ['maintenance', MAINTENANCE_SINCE, 'org.capaSinMaintenance'], ['engram', ENGRAM_SINCE, 'org.capaSinEngram'], ['context_budget', CONTEXT_BUDGET_SINCE, 'org.capaSinContextBudget'], ['pipeline', PIPELINE_SINCE, 'org.capaSinPipeline']]
     .filter(([k]) => isObject(doc) && doc[k] !== undefined && cambia(k));
   // una clave nueva dentro de una sección que ya se leía: la pide sólo si el pedido la trae
   const firma = isObject(doc) && isObject(doc.approvals) ? doc.approvals.delegated_signing : undefined;
@@ -1028,11 +1047,24 @@ function problemasDelTope(seccion, lector, doc) {
  * de permitidos (`modelsOutsideAllowed` del lector) y una noche de Ollama sin modelo cargado para su nivel (en la noche
  * «inherit» no vale). Ninguno de los dos anula la configuración en las máquinas: lo frena sólo el sitio.
  */
+const T_PROVEEDOR = Object.freeze({ ollama: 'Ollama', openai: 'OpenAI' });
 function problemasDeProveedores(lector, models) {
   if (!isObject(models)) return [];
   const out = typeof lector.modelsOutsideAllowed === 'function' ? [...lector.modelsOutsideAllowed(models)] : [];
   const noche = models.nightly;
-  if (isObject(noche) && noche.provider === 'ollama' && !out.some((p) => p.path === 'models.nightly')) {
+  // la forma nueva trae su modelo (el lector la frena sin él), pero con el tope baja al de su tabla en el nivel del tope:
+  // sin ese modelo («inherit» no vale de noche), la noche no corre, y el sitio no deja proponerlo
+  if (isObject(noche) && noche.access !== undefined && noche.provider !== 'anthropic' && typeof lector.nightlyLevel === 'function' && Array.isArray(lector.MODEL_LEVELS) && !out.some((p) => p.path === 'models.nightly')) {
+    const tabla = isObject(models.providers) && isObject(models.providers[noche.provider]) ? models.providers[noche.provider] : {};
+    const propio = lector.MODEL_LEVELS.find((n) => tabla[n] === noche.model);
+    const nivel = lector.nightlyLevel(models);
+    const m = nivel ? tabla[nivel] : undefined;
+    if (propio && nivel && nivel !== propio && (typeof m !== 'string' || !m || m === 'inherit')) {
+      out.push({ path: 'models.nightly', message: M('org.nocheSinModelo', { proveedor: T_PROVEEDOR[noche.provider] || noche.provider, nivel }) });
+    }
+  }
+  // la forma vieja lo busca en la tabla de su nivel
+  if (isObject(noche) && noche.access === undefined && noche.provider === 'ollama' && !out.some((p) => p.path === 'models.nightly')) {
     // el nivel con que va a correr: recortado al tope, como lo recorta la noche
     const nivel = typeof lector.nightlyLevel === 'function' ? lector.nightlyLevel(models) : (noche.level === undefined ? 'economy' : noche.level);
     const tabla = isObject(models.providers) && isObject(models.providers.ollama) ? models.providers.ollama : {};
@@ -3705,18 +3737,117 @@ ${trabajandoJs}
       var hoyN = mod && mod !== 'inherit' ? T('pantalla.nocheHoy', { modelo: mod }) : T('pantalla.nocheSinModelo');
       lineaNoche.textContent = hoyN + (secretos[n0.provider] ? ' · ' + T('pantalla.nocheLlave', { variable: secretos[n0.provider] }) : '');
     }
+    // historia 4.15: la elección del equipo para toda la noche — forma, proveedor y modelo (y la dirección, con local).
+    // Una configuración vieja ({ provider, level }) se muestra como su equivalente y se reescribe recién al cambiar algo.
+    // Las combinaciones que no se hacen quedan deshabilitadas, con su motivo
+    function filaNocheEleccion() {
+      var combos = prov.combos;
+      var llave = prov.llaveUnica;
+      var n0 = esObjeto(m.nightly) ? m.nightly : null;
+      var vieja = !!(n0 && n0.access === undefined && n0.provider);
+      var tope = m.mandatory_ceiling === true ? NIVELES.indexOf(nivelDe(m.ceiling)) : -1;
+      var modeloViejo = function () {
+        var nivel = n0.level || 'economy';
+        if (tope >= 0 && NIVELES.indexOf(nivel) > tope) nivel = NIVELES[tope];
+        return n0.provider === 'anthropic' ? modeloDe(nivel) : tablaDelProveedor(n0.provider)[nivel];
+      };
+      var ve = !n0 ? { access: '', provider: '', model: '' } : vieja ? { access: 'api_key', provider: n0.provider, model: modeloViejo() || '' } : { access: n0.access || '', provider: n0.provider || '', model: n0.model || '', url: n0.url };
+      var ok = function (p, a) { return !!(combos[p] && combos[p][a] === 'ok'); };
+      var delTope = function (p) { var t = tablaDelProveedor(p); var x = t[tope >= 0 ? NIVELES[0] : 'economy'] || t.economy; return typeof x === 'string' && x !== 'inherit' ? x : (permitidosDe(p)[0] || ''); };
+      // la elección se escribe siempre con sus claves en orden; sin forma, sin modelo de noche
+      function poner(c) {
+        if (!c.access) { delete m.nightly; render(); return; }
+        var n = { access: c.access, provider: c.provider };
+        if (c.model) n.model = c.model;
+        if (c.access === 'local' && c.url) n.url = c.url;
+        m.nightly = n;
+        render();
+      }
+      var tn = tabla('modelos noche', T('pantalla.elProcesoDeLaNoche'), [T('pantalla.trabajo'), T('pantalla.nocheForma'), T('pantalla.nocheProveedor'), T('pantalla.nocheModelo')]);
+      var linea = el('small', { class: 'glosa noche-hoy' });
+      if (!ve.access) linea.textContent = T('pantalla.nocheSinConfigurar');
+      else {
+        var partes = [ve.model ? T('pantalla.nocheHoy', { modelo: ve.model }) : T('pantalla.nocheSinModelo')];
+        if (ve.access === 'local') partes.push(T('pantalla.nocheLocalSinLlave', { url: ve.url || prov.direccionLocal || '' }));
+        else if (ve.access === 'subscription') partes.push(T('pantalla.nocheTokenSuscripcion', { variable: llave }));
+        else partes.push(T('pantalla.nocheLlaveUnica', { variable: llave }));
+        if (vieja) partes.push(T('pantalla.nocheFormaVieja', { variable: llave }));
+        linea.textContent = partes.join(' · ');
+      }
+      var formas = ['subscription', 'api_key', 'local'];
+      var selA = corto(T('pantalla.nocheForma'), ve.access, [['', T('pantalla.nocheSinForma')]].concat(formas.map(function (a) { return [a, T('pantalla.nocheAcceso.' + a)]; })), function (a) {
+        if (!a) { poner({}); return; }
+        var p = ok(ve.provider, a) ? ve.provider : Object.keys(combos).filter(function (x) { return ok(x, a); })[0];
+        var mod = p === ve.provider ? ve.model : (p === 'anthropic' ? 'haiku' : delTope(p));
+        poner({ access: a, provider: p, model: mod, url: ve.url });
+      }, 'models.nightly.access', pr);
+      var selP = corto(T('pantalla.nocheProveedor'), ve.provider, [], function (p) {
+        poner({ access: ve.access, provider: p, model: p === ve.provider ? ve.model : (p === 'anthropic' ? 'haiku' : delTope(p)), url: ve.url });
+      }, 'models.nightly.provider', pr);
+      Object.keys(combos).forEach(function (p) {
+        var bien = ok(p, ve.access);
+        var o = el('option', { value: p, text: T('pantalla.proveedor.' + p) + (bien || !ve.access ? '' : ' — ' + T('pantalla.nocheCombo.' + p + '.' + ve.access)) });
+        if (!bien) o.setAttribute('disabled', 'disabled');
+        selP.sel.appendChild(o);
+      });
+      selP.sel.value = ve.provider;
+      if (!ve.access) selP.sel.setAttribute('disabled', 'disabled');
+      var celdaModelo = el('div', { class: 'acc', role: 'cell' });
+      var misModelo = problemasEn(pr, 'models.nightly.model');
+      if (ve.provider === 'anthropic') {
+        // los apodos de Anthropic: los que pasan el tope o no están en la lista de permitidos, deshabilitados
+        var permitidos = permitidosDe('anthropic');
+        var selM = corto(T('pantalla.nocheModelo'), ve.model, [], function (v) { poner({ access: ve.access, provider: ve.provider, model: v, url: ve.url }); }, 'models.nightly.model', pr);
+        MODELOS.forEach(function (x, i) {
+          var o = el('option', { value: x, text: x + ' (' + nombreNivel(NIVELES[i]) + ')' });
+          if ((tope >= 0 && i > tope) || (permitidos.length && permitidos.indexOf(x) < 0)) o.setAttribute('disabled', 'disabled');
+          selM.sel.appendChild(o);
+        });
+        selM.sel.value = ve.model;
+        celdaModelo.appendChild(selM.sel);
+      } else if (ve.provider) {
+        // OpenAI y Ollama: el nombre del modelo, con sugerencias de su tabla y de su lista de permitidos
+        var sugeridos = permitidosDe(ve.provider).concat(NIVELES.map(function (n) { return tablaDelProveedor(ve.provider)[n]; }).filter(function (x) { return typeof x === 'string' && x !== 'inherit'; }));
+        var listaNoche = 'noche-modelos-' + ve.provider;
+        var fijar = function (e) { poner({ access: ve.access, provider: ve.provider, model: String(e.target.value || '').trim(), url: ve.url }); };
+        var inp = el('input', { 'aria-label': T('pantalla.nocheModelo'), 'data-path': 'models.nightly.model', list: listaNoche, onchange: fijar });
+        inp.value = ve.model;
+        if (misModelo.length) inp.setAttribute('class', 'bad');
+        celdaModelo.appendChild(inp);
+        var dl = el('datalist', { id: listaNoche });
+        sugeridos.filter(function (x, i) { return sugeridos.indexOf(x) === i; }).forEach(function (x) { dl.appendChild(el('option', { value: x })); });
+        celdaModelo.appendChild(dl);
+      }
+      if (ve.access === 'local') {
+        // la dirección se escribe sin volver a dibujar la fila (se pierde el foco); el texto de abajo se pone al día
+        var dir = el('input', { 'aria-label': T('pantalla.nocheDireccion'), 'data-path': 'models.nightly.url', placeholder: prov.direccionLocal || '', oninput: function (e) {
+          var v = String(e.target.value || '').trim();
+          ve.url = v || undefined;
+          if (esObjeto(m.nightly)) { if (v) m.nightly.url = v; else delete m.nightly.url; }
+        } });
+        dir.value = ve.url || '';
+        celdaModelo.appendChild(dir);
+      }
+      tn.appendChild(renglon([el('div', { class: 'que', role: 'cell' }, el('span', { text: T('pantalla.elProcesoDeLaNoche') }), linea),
+        el('div', { class: 'acc', role: 'cell' }, selA.sel), el('div', { class: 'acc', role: 'cell' }, selP.sel), celdaModelo],
+        problemasEn(pr, 'models.nightly').concat(selA.mios, selP.mios, misModelo, problemasEn(pr, 'models.nightly.url'))));
+      box.appendChild(tn);
+    }
     var noche = esObjeto(m.nightly) ? m.nightly : null;
-    var deNoche = [['', T('pantalla.nocheSinProveedor')]].concat((prov.noche || ['anthropic', 'ollama']).map(function (x) { return [x, T('pantalla.proveedor.' + x)]; }));
-    var selP = corto(T('pantalla.nocheProveedor'), noche ? noche.provider : '', deNoche, function (v) {
-      if (!v) delete m.nightly;
-      else { m.nightly = esObjeto(m.nightly) ? m.nightly : {}; m.nightly.provider = v; if (!m.nightly.level) m.nightly.level = 'economy'; }
+    if (prov.combos) filaNocheEleccion();
+    else {
+      var deNoche = [['', T('pantalla.nocheSinProveedor')]].concat((prov.noche || ['anthropic', 'ollama']).map(function (x) { return [x, T('pantalla.proveedor.' + x)]; }));
+      var selP = corto(T('pantalla.nocheProveedor'), noche ? noche.provider : '', deNoche, function (v) {
+        if (!v) delete m.nightly;
+        else { m.nightly = esObjeto(m.nightly) ? m.nightly : {}; m.nightly.provider = v; if (!m.nightly.level) m.nightly.level = 'economy'; }
+        pintarNoche();
+      }, 'models.nightly.provider', pr);
+      var selN = corto(T('pantalla.columnaNivel'), noche && noche.level ? noche.level : 'economy', NIVELES.map(function (x) { return [x, T('pantalla.nivel.' + x)]; }), function (v) { if (esObjeto(m.nightly)) m.nightly.level = v; pintarNoche(); }, 'models.nightly.level', pr);
       pintarNoche();
-    }, 'models.nightly.provider', pr);
-    var selN = corto(T('pantalla.columnaNivel'), noche && noche.level ? noche.level : 'economy', NIVELES.map(function (x) { return [x, T('pantalla.nivel.' + x)]; }), function (v) { if (esObjeto(m.nightly)) m.nightly.level = v; pintarNoche(); }, 'models.nightly.level', pr);
-    pintarNoche();
-    tn.appendChild(renglon([el('div', { class: 'que', role: 'cell' }, el('span', { text: T('pantalla.elProcesoDeLaNoche') }), lineaNoche),
-      el('div', { class: 'acc', role: 'cell' }, selP.sel), el('div', { class: 'acc', role: 'cell' }, selN.sel)], problemasEn(pr, 'models.nightly').concat(selP.mios, selN.mios)));
-    box.appendChild(tn);
+      tn.appendChild(renglon([el('div', { class: 'que', role: 'cell' }, el('span', { text: T('pantalla.elProcesoDeLaNoche') }), lineaNoche),
+        el('div', { class: 'acc', role: 'cell' }, selP.sel), el('div', { class: 'acc', role: 'cell' }, selN.sel)], problemasEn(pr, 'models.nightly').concat(selP.mios, selN.mios)));
+      box.appendChild(tn);
+    }
 
     // el tope obligatorio, un renglón al pie: la casilla, «ningún trabajo pasa de» y el modelo
     var techo = el('input', { type: 'checkbox', 'aria-label': T('pantalla.topeObligatorio'), 'data-path': 'models.mandatory_ceiling', onchange: function (e) { if (e.target.checked) m.mandatory_ceiling = true; else { delete m.mandatory_ceiling; delete m.ceiling; } render(); } });
@@ -4933,7 +5064,7 @@ ${trabajandoJs}
 
 module.exports = {
   extrasDeAprobaciones, nombreDeMaquina,
-  SECCIONES, seccionPorId, loadReader, PLATFORM_SINCE, lectorSabe, formatJson, remoteOf, TEAM_REPOS_SINCE, MERGE_SUITES_SINCE, MODELS_SINCE, MODEL_LEVELS_SINCE, CODEX_REVIEWERS_SINCE, MODEL_PROVIDERS_SINCE, ESTIMATES_SINCE, CONTEXT_NOTICE_SINCE, DEEP_REVIEW_SINCE, REVIEW_RUNNER_SINCE, PLAN_REVIEW_SINCE, DEEP_REVIEW_MATRIX_SINCE, REVIEW_SEVERITY_SINCE, WEEKLY_REVIEW_SINCE, STORY_INDEX_SINCE, WAIT_NOTICE_SINCE, COVERAGE_SINCE, REVIEW_SINCE, STACK_SINCE, RESPONSE_SINCE, APPROVALS_SINCE, QA_SINCE, GUARD_SINCE, COORDINATION_SINCE, SWITCHES_SINCE, SITE_SINCE, SESSION_NAMES_SINCE, OFFICE_SINCE, PIPELINE_SINCE, SHORT_PATH_SINCE, SIGNATURE_LIST_SINCE, LOCAL_COMMIT_SINCE, WAIT_NOTICE_ENABLED_SINCE, WAIT_NOTICE_OWNER_SINCE, WAIT_NOTICE_PEER_SINCE, DELEGATED_LIST_SINCE, OWNER_ONLY_SINCE, LEVELS_SINCE, TIME_TRACKING_SINCE, NOTIFY_SINCE, timeTrackingLayer, PACK_BLOCKS_SINCE, packBlocksLayer, capaQueSube, clavesQuePidenVersion, pedidasDelPerfil, direccionDelSitio, leerPerfil, estadoDelPerfil, origenDe, nombresDeLaLista, diferenciaDeJson, cambiaHoras, cambiaAvisos, cambiaLaCapa, rutasDeHoras, versionQuePide, versionAtLeast, profileGateProblem, packsListGateProblem, teamProfileGateProblem,
+  SECCIONES, seccionPorId, loadReader, PLATFORM_SINCE, lectorSabe, formatJson, remoteOf, TEAM_REPOS_SINCE, MERGE_SUITES_SINCE, MODELS_SINCE, MODEL_LEVELS_SINCE, CODEX_REVIEWERS_SINCE, MODEL_PROVIDERS_SINCE, NIGHTLY_ACCESS_SINCE, PIPELINE_SINCE, ESTIMATES_SINCE, CONTEXT_NOTICE_SINCE, DEEP_REVIEW_SINCE, REVIEW_RUNNER_SINCE, PLAN_REVIEW_SINCE, DEEP_REVIEW_MATRIX_SINCE, REVIEW_SEVERITY_SINCE, WEEKLY_REVIEW_SINCE, STORY_INDEX_SINCE, WAIT_NOTICE_SINCE, COVERAGE_SINCE, REVIEW_SINCE, STACK_SINCE, RESPONSE_SINCE, APPROVALS_SINCE, QA_SINCE, GUARD_SINCE, COORDINATION_SINCE, SWITCHES_SINCE, SITE_SINCE, SESSION_NAMES_SINCE, OFFICE_SINCE, SHORT_PATH_SINCE, SIGNATURE_LIST_SINCE, LOCAL_COMMIT_SINCE, WAIT_NOTICE_ENABLED_SINCE, WAIT_NOTICE_OWNER_SINCE, WAIT_NOTICE_PEER_SINCE, DELEGATED_LIST_SINCE, OWNER_ONLY_SINCE, LEVELS_SINCE, TIME_TRACKING_SINCE, NOTIFY_SINCE, timeTrackingLayer, PACK_BLOCKS_SINCE, packBlocksLayer, capaQueSube, clavesQuePidenVersion, pedidasDelPerfil, direccionDelSitio, leerPerfil, estadoDelPerfil, origenDe, nombresDeLaLista, diferenciaDeJson, cambiaHoras, cambiaAvisos, cambiaLaCapa, rutasDeHoras, versionQuePide, versionAtLeast, profileGateProblem, packsListGateProblem, teamProfileGateProblem,
   problemasDeSeccion, problemasDelTope, sinPipelinePorRegla, queHacePorRegla, hojasAjenas, modelosDeHoy, motivoDeHoy, estimacionesDeHoy, modelosEnNiveles, equivalenciasDe, proveedoresDe,
   thresholdsParse, aplicarSeccion, revisar, versionesDeMaquinas, momentoEnElTexto, paridadPorProducto, ramaDePropuesta, tituloDePropuesta, cuerpoDePropuesta, pantalla, diferencia, reaplicar, versionDeTexto,
   SIN_NOTICIAS_DIAS, CLAVES_DEL_REPO, lectorDeClave, reemplazarBloque, revisarClaveDelRepo, idDeRepo, urlDeRepo,

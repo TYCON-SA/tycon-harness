@@ -112,24 +112,11 @@ function handle(hookInput) {
   const filePath = toolInput.file_path || '';
   const fileBasename = filePath ? path.basename(filePath) : '';
 
+  // dos renglones: llega en cada edición sin registro (a lo sumo uno cada 10 minutos) y el detalle está en la skill
   return {
     reminder:
-`clocki-enforce: detecté un ${toolName}${fileBasename ? ` sobre ${fileBasename}` : ''} en \`${cwd}\` SIN timer Clockify activo para esta sesión.
-
-session_id de esta sesión: "${sessionKey}". El timer de esta sesión vive en su
-archivo propio ${lib.sessionFilePath(sessionKey)} (forma { "<cwd>": <entry> })
-— independiente de cualquier otra sesión que esté trackeando el mismo proyecto.
-
-Si efectivamente estás haciendo trabajo trackeable (edits a código/specs/tests, NO solo exploración Read-only):
-- Abrí un timer ANTES de la próxima Edit/Write: invocá la skill clocki con \`start "descripción corta del trabajo"\`.
-- Si la tarea pertenece a una story TYCON, el clocki:start del tycon-pipeline ya debería haber abierto el timer. Si no está activo, el pipeline lo cerró antes de tiempo (anti-patrón documentado en step-11-prepare-commit.md). Reabrir manualmente con la descripción real del trabajo en curso.
-
-Si es exploración casual (Read sin modificar, debugging que no genera commits) → ignorar este reminder; rate-limit de 10min impide spam.
-
-Próximos pasos sugeridos al user:
-1. Confirmar descripción del trabajo en curso.
-2. Abrir timer (skill clocki start).
-3. Continuar con la siguiente acción.`,
+`clocki: ${toolName}${fileBasename ? ` sobre ${fileBasename}` : ''} en \`${cwd}\` sin registro de horas abierto en esta sesión (${sessionKey}).
+Si es trabajo que se registra, preguntale a la persona y abrilo con la skill clocki (\`start "<qué hacés>"\`) antes de la próxima edición; si sólo explorás, seguí.`,
   };
 }
 

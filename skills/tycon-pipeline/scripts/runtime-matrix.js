@@ -373,12 +373,29 @@ function scanExcludedClaims(container, allowedRoots, sid) {
     if (allowed.has(path.resolve(root)) || !isDir(root)) continue;
     const claims =
       evidenceDirsUnder(root).some((d) => safeReaddir(d).some((f) => f.startsWith(`${sid}-`))) ||
-      testsResultsUnder(root).some((f) => {
-        try { return String(JSON.parse(fs.readFileSync(f, 'utf8')).story_id) === sid; } catch { return false; }
-      });
+      testsResultsUnder(root).some((f) => storyIdDelResultado(f) === sid);
     if (claims) hits.push(sib);
   }
   return hits;
+}
+
+// `story_id` de un tests-result.json como texto, o null si no se puede leer. Lo escriben `test-gate.sh` y la copia
+// sellada con `story_id` entre las primeras claves, todas de un solo valor: el principio del archivo alcanza y no hace
+// falta leer el resto. Cada copia de trabajo del repo trae su `.advisors/dod-runtime/` con cientos de estos (medido:
+// 18 000 archivos, 6 s de lectura en el freno del commit). Si la clave no aparece así al principio, se lee entero.
+const PRINCIPIO_DEL_RESULTADO = 4096;
+const VALOR_JSON = '(?:"(?:[^"\\\\]|\\\\.)*"|-?\\d[\\d.eE+-]*|true|false|null)';
+const STORY_ID_AL_PRINCIPIO = new RegExp(`^\\s*\\{\\s*(?:"(?:[^"\\\\]|\\\\.)*"\\s*:\\s*${VALOR_JSON}\\s*,\\s*)*?"story_id"\\s*:\\s*(${VALOR_JSON})\\s*[,}]`);
+function storyIdDelResultado(f) {
+  let fd;
+  try {
+    fd = fs.openSync(f, 'r');
+    const buf = Buffer.alloc(PRINCIPIO_DEL_RESULTADO);
+    const n = fs.readSync(fd, buf, 0, buf.length, 0);
+    const m = STORY_ID_AL_PRINCIPIO.exec(buf.toString('utf8', 0, n));
+    if (m) return String(JSON.parse(m[1]));
+  } catch { return null; } finally { if (fd !== undefined) try { fs.closeSync(fd); } catch { /* nada */ } }
+  try { return String(JSON.parse(fs.readFileSync(f, 'utf8')).story_id); } catch { return null; }
 }
 
 function safeReaddir(d) {
@@ -3195,7 +3212,7 @@ function sinLoQueTrajoMain(repo, changed) {
 // `acEsDeAccion` se exporta para poder testear la heurística de DODRT-C8 como función PURA
 // (mismo criterio que lib/atdd-order.js): sus falsos positivos se miden con texto de ACs
 // reales, no armando un workspace entero.
-module.exports = { isCodeFile, compute, parseNotVerifiable, debtCoverage, acsDeLaCelda, renderMd, opcionesDeTandaDelMarcador, storyIdFrom, discoverRepoRoot, acEsDeAccion, parseExencionC8, avisoFirmasDescartadas, esDePantalla, VISUAL_EVIDENCE_FROM, SIMULATED_SERVER_FROM, readSmokeLedger, defaultGatesLog, textoDeMedida, lineasDeMedida };
+module.exports = { isCodeFile, compute, parseNotVerifiable, debtCoverage, acsDeLaCelda, renderMd, opcionesDeTandaDelMarcador, storyIdFrom, discoverRepoRoot, acEsDeAccion, parseExencionC8, avisoFirmasDescartadas, esDePantalla, VISUAL_EVIDENCE_FROM, SIMULATED_SERVER_FROM, readSmokeLedger, defaultGatesLog, textoDeMedida, lineasDeMedida, storyIdDelResultado };
 
 if (require.main === module) {
   main();
