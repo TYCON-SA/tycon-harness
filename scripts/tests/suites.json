@@ -57,6 +57,12 @@
       "requiere": []
     },
     {
+      "__nota": "el censo de reglas escritas que nada hace cumplir (scripts/tools/unenforced-rules.js): cuenta los «nunca» y «siempre» de las guías y los CLAUDE.md, y ve sólo los controles que existen. Arneses de juguete y una pasada sobre el árbol; un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/unenforced-rules.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el banco no deja pasar un freno que para sin decir cómo seguir: un callejón nuevo es rojo, la deuda de antes (way-forward-debt.json) sólo se achica. Corre el banco con casos de juguete; segundos.",
       "raiz": "arnes",
       "ruta": "tests/bench-way-forward.test.js",
