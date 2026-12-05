@@ -95,6 +95,35 @@ const EN_JS = new RegExp(`\\benv(?:\\.(${NOMBRE})\\b|\\[\\s*['"](${NOMBRE})['"]\
 // en .js, por una constante del archivo: `const X = 'TYCON_…'` (o "…") y después `env[X]`
 const CONSTANTE_JS = new RegExp(`\\bconst\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*(?:'(${NOMBRE})'|"(${NOMBRE})")\\s*[;,\\n]`, 'g');
 const EN_JS_POR_CONSTANTE = /\benv\[\s*([A-Za-z_$][\w$]*)\s*\]/g;
+// en .js, por una función de ayuda del mismo archivo que lee el entorno con el nombre que recibe (`numEnv('X', 5)`,
+// `readVar('X')`, `leerVariable(env, 'X')`): la definición (`const f = (…) =>`, `const f = (() => {`, `function f(`) y,
+// en su cuerpo (hasta 12 renglones), una lectura del entorno por un nombre que no es fijo, o una llamada a otra función
+// de ayuda del archivo con un nombre que no es fijo (`const numero = (n, d) => Number(readVar(n)) || d`)
+const AYUDANTE_JS = /\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*(?:\(\s*\(\s*\)\s*=>\s*\{|(?:async\s*)?\([^)]*\)\s*=>)|\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g;
+const CUERPO_QUE_LEE = /process\.env\[\s*[A-Za-z_$]|readEnv\(\s*[A-Za-z_$]|\benv\[\s*[A-Za-z_$]|leerVariableSinAnotar\(/;
+const escapar = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function ayudantesQueLeen(texto) {
+  const renglones = texto.split('\n');
+  // el cuerpo: el renglón de la definición y los que siguen con sangría, hasta el cierre al margen o la próxima sentencia
+  const cuerpoDesde = (desde) => {
+    const out = [renglones[desde]];
+    for (let i = desde + 1; i < Math.min(renglones.length, desde + 12); i++) {
+      const r = renglones[i];
+      if (/^[}\])]/.test(r)) { out.push(r); break; }
+      if (/^\S/.test(r)) break;
+      out.push(r);
+    }
+    return out.join('\n');
+  };
+  const definiciones = [...texto.matchAll(AYUDANTE_JS)].map((m) => ({ nombre: m[1] || m[2], cuerpo: cuerpoDesde(texto.slice(0, m.index).split('\n').length - 1) }));
+  const out = new Set();
+  // dos vueltas alcanzan para la cadena de ayudantes que tiene el arnés (una que llama a otra que lee)
+  for (let vuelta = 0; vuelta < 3; vuelta++) {
+    const llamaAUno = out.size ? new RegExp(`\\b(?:${[...out].map(escapar).join('|')})\\(\\s*[A-Za-z_$]`) : null;
+    for (const d of definiciones) if (!out.has(d.nombre) && (CUERPO_QUE_LEE.test(d.cuerpo) || (llamaAUno && llamaAUno.test(d.cuerpo)))) out.add(d.nombre);
+  }
+  return out;
+}
 // en .sh: $X y ${X, y también las formas de .js (el node que un guion lleva adentro lee `process.env.X`)
 const EN_SH = new RegExp(`\\$\\{?(${NOMBRE})\\b|\\benv\\.(${NOMBRE})\\b`, 'g');
 // en la lista de ganchos del instalador: `optin:X`, la variable con que el instalador decide si registra el gancho
@@ -141,6 +170,12 @@ function lecturas(raiz) {
         const constantes = new Map();
         for (const c of texto.matchAll(new RegExp(CONSTANTE_JS))) constantes.set(c[1], c[2] || c[3]);
         for (const l of texto.matchAll(new RegExp(EN_JS_POR_CONSTANTE))) if (constantes.has(l[1])) anotar(constantes.get(l[1]));
+        // la que se lee por una función de ayuda: `f('X')` o `f(env, 'X')`
+        const ayudantes = [...ayudantesQueLeen(texto)].map(escapar);
+        if (ayudantes.length) {
+          const porAyudante = new RegExp(`\\b(?:${ayudantes.join('|')})\\(\\s*(?:[A-Za-z_$][\\w$.]*\\s*,\\s*)?['"](${NOMBRE})['"]`, 'g');
+          for (const l of texto.matchAll(porAyudante)) anotar(l[1]);
+        }
       }
     }
   };

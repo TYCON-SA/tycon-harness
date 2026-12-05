@@ -84,6 +84,21 @@ test('T28 EnvSwitches_InventoryMatchesReaders @story-8.256 @ac-2', () => {
   fs.writeFileSync(path.join(d, 'scripts', 'tests', 'c.test.js'), 'process.env.TYCON_TEST_ONLY;\n');
   fs.writeFileSync(path.join(d, 'scripts', 'd.test.js'), 'process.env.TYCON_TEST_ONLY;\n');
   assert.deepStrictEqual([...ES.lecturas(d).keys()].sort(), ['TYCON_EIGHT', 'TYCON_FIVE', 'TYCON_FOUR', 'TYCON_ONE', 'TYCON_SEVEN', 'TYCON_SIX', 'TYCON_THREE', 'TYCON_TWO']);
+  // por una función de ayuda del mismo archivo que lee el entorno con el nombre que recibe, también encadenada; una
+  // función que no lee el entorno no cuenta, aunque reciba el nombre
+  fs.writeFileSync(path.join(d, 'scripts', 'ayudantes.js'), [
+    'const numEnv = (name, dflt) => { const n = Number(process.env[name]); return n > 0 ? n : dflt; };',
+    'const readVar = (() => {',
+    '  return (nombre) => readEnv(nombre, { where: "x" });',
+    '})();',
+    'function leerVariable(env, nombre) { return env[nombre]; }',
+    'const numero = (nombre, def) => Number(readVar(nombre)) || def;',
+    'const lista = (nombre) => [nombre];',
+    "numEnv('TYCON_NINE', 5); readVar('TYCON_TEN'); leerVariable(process.env, 'TYCON_ELEVEN'); numero('TYCON_TWELVE', 7); lista('TYCON_NOT_READ');",
+  ].join('\n'));
+  const conAyudantes = ES.lecturas(d);
+  for (const n of ['TYCON_NINE', 'TYCON_TEN', 'TYCON_ELEVEN', 'TYCON_TWELVE']) assert.deepStrictEqual([...(conAyudantes.get(n) || [])], ['scripts/ayudantes.js'], n);
+  assert.ok(!conAyudantes.has('TYCON_NOT_READ'), 'una función que no lee el entorno no es un lector');
 });
 
 // 🔴 Falla con: TYCON_INTERNAL_HISTORY apaga el control de historia interna y no estaba en la lista (el control no la ve

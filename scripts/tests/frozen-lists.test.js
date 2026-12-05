@@ -108,10 +108,15 @@ test('T5 Interruptor_YFallaAbierta @tablero-unico — apagado pasa; si no puede 
   const archivo = path.join(toy.notas, 'apuntes.md');
   assert.strictEqual(conEnv({ ...SOLO_ESTE, TYCON_FROZEN_LIST_GUARD: '0' }, () => HANDLER.handle({ session_id: 's1', tool_name: 'Edit', tool_input: { file_path: archivo }, cwd: toy.raiz }, opts(toy))), null);
   assert.ok(!negada(conEnv({ ...SOLO_ESTE, TYCON_FROZEN_LIST_GUARD: '0' }, () => BASH.handle({ session_id: 's1', tool_name: 'Bash', tool_input: { command: 'echo x >> apuntes.md' }, cwd: toy.notas }, opts(toy)))));
-  // una ruta que no se puede leer (una carpeta con el nombre del archivo): pasa y deja su renglón
+  // una carpeta (aunque se llame como un archivo) no es una lista: pasa, por Edit y por la consola, sin renglón en el
+  // registro de errores de ganchos, que cuenta fallas de verdad
   const carpeta = path.join(toy.notas, 'carpeta.md');
   fs.mkdirSync(carpeta);
   assert.strictEqual(editar(toy, carpeta), null);
+  assert.ok(!negada(consola(toy, 'ls carpeta.md > /dev/null; echo x >> carpeta.md')));
+  assert.strictEqual(erroresDeGanchos(toy), '', 'una carpeta no deja renglón');
+  // una ruta que no se puede abrir (un byte nulo, en cualquier sistema): pasa y deja su renglón
+  assert.strictEqual(editar(toy, path.join(toy.notas, 'ma\u0000l.md')), null);
   assert.match(erroresDeGanchos(toy), /frozen-lists: /);
 });
 
