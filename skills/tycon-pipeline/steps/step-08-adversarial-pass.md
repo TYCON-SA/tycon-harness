@@ -78,10 +78,10 @@ node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js deep-revie
 ```
 
 - **`run: true`** → ejecutar el pase (secciones abajo). Pasá `--ultracode` si ultracode está ON en la sesión
-  (fuerza `run` + sube el modelo a Opus).
+  (fuerza `run` + sube el modelo al nivel potente).
 - **Modelo de los hunters (escalación por complejidad — 2026-07-06)**: el gate lo resuelve solo y lo devuelve
-  en `model` + `model_reason`: `sonnet` default · story pesada (model-hint ≥2 señales) o ultracode → `opus`
-  automático (anunciarlo en 1 línea). **Fable no se ofrece ni se pregunta**: corre
+  en `model` + `model_reason`: equilibrado (`sonnet`) default · story pesada (model-hint ≥2 señales) o ultracode →
+  potente (`opus`) automático (anunciarlo en 1 línea). **El máximo (`fable`) no se ofrece ni se pregunta**: corre
   sólo con `--deep-review-fable` en el comando, el pedido explícito de quien corre el pipeline.
   **Con la configuración de la organización** (`team-repos.json → models`): el `model` sale del gate igual
   —`models.adversarial.model`/`heavy`, el pedido de la corrida (`marker.js set-models adversarial=<x>`), el techo— y
@@ -361,7 +361,7 @@ sólo en una story delicada o con `plan_review.routine_approval: person`).
   `rechazado` con algún confirmado de gravedad en el corte (`review.blocking_severity`, de fábrica `bug`);
   `aprobado-con-notas` si los confirmados quedan por debajo del corte; si no, `sin-veredicto`. `workflow-lite.js` sale
   3 con `sin-veredicto`.
-- **El modelo**: Opus. Sin la herramienta Workflow, `workflow-lite.js` corre el mismo guion con el revisor de la
+- **El modelo**: el nivel potente. Sin la herramienta Workflow, `workflow-lite.js` corre el mismo guion con el revisor de la
   organización; sin ninguno, la revisión se anota `--no-tool "<motivo>"` y queda sin veredicto: el plan espera a una
   persona.
 
@@ -391,7 +391,7 @@ node $W/workflow-lite.js $W/adversarial-verify.workflow.js --args-file <RUN_DIR>
    escribir en `answer_file` SÓLO el JSON que pide `schema_file`.
 2. Con todas las respuestas escritas, volver a correr el mismo comando. La segunda vuelta deja los pedidos de los
    verificadores (uno por clase de hallazgo, que reproduce o refuta corriendo el código); se lanzan igual.
-3. Repetir hasta que el comando salga 0 y `PEDIDOS.json` quede vacío. El juicio lo hace la sesión (Opus): leer
+3. Repetir hasta que el comando salga 0 y `PEDIDOS.json` quede vacío. El juicio lo hace la sesión (nivel potente): leer
    `detalle` y decidir qué se arregla.
 4. Anotar como siempre: `mark-adversarial-result <N> --type 5b --result <RUN_DIR>/step-05b-adversarial.json …`. El
    resultado trae `corredor.nombre: agentes-claude`.
@@ -596,13 +596,14 @@ workflow + el `confirmed` count en `.advisors/pipeline-runs/<clave>-<sello>/step
 
 ## Costo (honesto)
 
-En NORMAL con `sonnet` (default), son ~6 hunters + M verifiers (M = nº de findings). Menos que una corrida Opus, pero
+En NORMAL con el nivel equilibrado (default), son ~6 hunters + M verifiers (M = nº de findings). Menos que una ejecución
+en el potente, pero
 es una capa real de tokens. Escala con la cantidad de findings (más hallazgos → más skeptics). Saltear el pase en una
 corrida lo firma la persona (`marker.js sign-adversarial-skip`; `--no-deep-review` sólo lo pide): el costo no es motivo
 para que el agente lo ofrezca. `.tycon/advisors.yaml deep_review: off` lo apaga para un repo entero.
 
-Escalación de modelo (2026-07-06): story pesada → Opus (~1.7x sonnet) automático — es el run donde el pase adversarial
-más paga. Fable (~2x opus) no se ofrece: corre sólo con `--deep-review-fable` — ese nivel nunca se gasta en silencio.
+Escalación de modelo (2026-07-06): story pesada → potente (~1.7x el equilibrado) automático — es el run donde el pase
+adversarial más paga. El máximo (~2x el potente) no se ofrece: corre sólo con `--deep-review-fable` — ese nivel nunca se gasta en silencio.
 
 ## Output de este step
 

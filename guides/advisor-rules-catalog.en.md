@@ -251,7 +251,7 @@ Canonical form: `pipeline.js start --story <spec> --repo <dir>` runs C0/C1/C2/C4
 
 | ID | Name | Action |
 |---|---|---|
-| **PIPE-C8** | The session's model and/or reasoning effort does not match the story's complexity (`pipeline.js model-hint`: LOW→sonnet/`medium` · NORMAL→opus/`high` · heavy→opus/`xhigh`, `fable` only if the organization declares it · `max` never automatic) | Suggest `/model` in 1 line (at most ONE announcement, effort only if the model already matches in the LOW/heavy band; in common NORMAL the default effort stays quiet). The user decides, the override is not re-discussed. (Model 2026-07-06; effort 2026-07-11.) |
+| **PIPE-C8** | The session's model and/or reasoning effort does not match the story's complexity (`pipeline.js model-hint`: LOW→balanced/`medium` · NORMAL→strong/`high` · heavy→strong/`xhigh`, the max level only if the organization declares it · `max` effort never automatic) | Suggest `/model` in 1 line (at most ONE announcement, effort only if the model already matches in the LOW/heavy band; in common NORMAL the default effort stays quiet). The user decides, the override is not re-discussed. (Model 2026-07-06; effort 2026-07-11.) |
 
 ---
 

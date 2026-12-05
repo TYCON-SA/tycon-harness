@@ -105,7 +105,7 @@ const EN_JS_POR_CONSTANTE = /\benv\[\s*([A-Za-z_$][\w$]*)\s*\]/g;
 // de ayuda del archivo con un nombre que no es fijo (`const numero = (n, d) => Number(readVar(n)) || d`)
 const AYUDANTE_JS = /\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*(?:\(\s*\(\s*\)\s*=>\s*\{|(?:async\s*)?\([^)]*\)\s*=>)|\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g;
 const CUERPO_QUE_LEE = /process\.env\[\s*[A-Za-z_$]|readEnv\(\s*[A-Za-z_$]|\benv\[\s*[A-Za-z_$]|leerVariableSinAnotar\(/;
-const escapar = (n) => n.replace(/\$/g, '\\$');
+const escapar = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 function ayudantesQueLeen(texto) {
   const renglones = texto.split('\n');
   // el cuerpo: el renglón de la definición y los que siguen con sangría, hasta el cierre al margen o la próxima sentencia

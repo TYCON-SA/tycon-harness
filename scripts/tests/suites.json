@@ -526,6 +526,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-508: el freno de edición deja cerrar el choque de un merge en `.tycon/runtime-waivers.jsonl` con la unión de los renglones firmados de las dos puntas, y sigue frenando un renglón nuevo, cambiado, sacado, repetido o reordenado, y la unión sin merge en curso. Repos de git temporales, HOME temporal.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/waiver-merge-union.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.48: la clave `stack` de team-repos.json, leída desde el árbol del arnés.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/stack-config.test.js",
@@ -6281,7 +6287,7 @@
       "requiere": []
     },
     {
-      "__nota": "el aviso de arranque y el cierre del turno del reclamo de la retrospectiva (scripts/hooks/retro-pending.js) no juzgan el registro entero: el arranque no le pregunta a la plataforma y corta en su tope (TYCON_RETRO_NOTICE_MS), el cierre mira sólo los merges de su sesión y los de cerca, y más de tres entradas que ningún latido paga van en una línea con la ruta de su lista. Repos de juguete con git de verdad, y az, gh y git envueltos para anotar cada llamada. Sin red.",
+      "__nota": "el aviso de arranque y el cierre del turno del reclamo de la retrospectiva (scripts/hooks/retro-pending.js) no juzgan el registro entero: el arranque no le pregunta a la plataforma y corta en su tope (TYCON_RETRO_NOTICE_MS), el cierre mira sólo los merges de su sesión y los de cerca, y más de tres entradas que ningún latido paga van en una línea con la ruta de su lista. La sesión nueva dice la foto de la mirada anterior en su carpeta, con su edad y sin git, y la vuelta de fondo la renueva (F19); al reanudar, con la foto vencida o con TYCON_RETRO_NOTICE_BACKGROUND=0 mira en línea. Repos de juguete con git de verdad, y az, gh y git envueltos para anotar cada llamada. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/retro-pending-budget.test.js",
       "requiere": []

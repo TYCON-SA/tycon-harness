@@ -2,7 +2,13 @@
 
 En inglés: [harness-cost-tiering.en.md](harness-cost-tiering.en.md).
 
-**Goal**: bajar el costo del pipeline del arnés sin perder calidad de findings, aplicando el patrón Anthropic *Advisor Strategy* — el executor barato (Sonnet/Haiku) corre la inspección mecánica, el advisor caro (Opus) entra solo en juicio sintético.
+**Cómo se traduce cada nivel.** El arnés tiene cuatro niveles de modelo: económico, equilibrado, potente y máximo (en la
+configuración, `economy`, `balanced`, `strong` y `max`). En Claude Code son los apodos `haiku`, `sonnet`, `opus` y
+`fable`, los de la cabecera `model:` de cada revisor; en Codex, el modelo de la tabla de OpenAI de la organización o, sin
+tabla, el de las equivalencias del arnés; con Ollama, el de la tabla de Ollama, que llega por las variables que imprime
+`scripts/lib/models-env.js`; en Cursor, el «Auto» del dev, porque el arnés todavía no le pide modelo.
+
+**Goal**: bajar el costo del pipeline del arnés sin perder calidad de findings, aplicando el patrón Anthropic *Advisor Strategy* — el executor barato (nivel económico o equilibrado) corre la inspección mecánica, el advisor caro (nivel potente) entra solo en juicio sintético.
 
 Disparado por la slide *Advisor Strategy — Give agents a cost-effective intelligence boost* (2026-05-27). Adaptado al arnés: en vez de un único API request server-side con tool entry, distribuimos el patrón en capas independientes del harness (4 movimientos a la fecha).
 
@@ -10,32 +16,32 @@ Disparado por la slide *Advisor Strategy — Give agents a cost-effective intell
 
 ## 4 movimientos implementados
 
-### Movimiento 1 — Cost tier por advisor (frontmatter) — **path conservador Sonnet**
+### Movimiento 1 — Cost tier por advisor (frontmatter) — **path conservador: nivel equilibrado**
 
-Cada agent `tycon-*.md` declara su modelo en el campo `model:` del frontmatter:
-- **`haiku`** — grep + parse + checks binarios (sin juicio sintético).
-- **`sonnet`** — razonamiento intermedio (default actual de los 3 deterministas tras la decisión 2026-05-27).
-- **`opus`** — judgment sintético, cross-file synthesis, security trade-offs.
+Cada agent `tycon-*.md` declara su nivel en el campo `model:` del frontmatter (con el apodo de Claude Code; ver «Cómo se traduce cada nivel»):
+- **económico** — grep + parse + checks binarios (sin juicio sintético).
+- **equilibrado** — razonamiento intermedio (default actual de los 3 deterministas tras la decisión 2026-05-27).
+- **potente** — judgment sintético, cross-file synthesis, security trade-offs.
 
-**Decisión 2026-05-27** (conservadora — Sonnet en lugar de Haiku):
+**Decisión 2026-05-27** (conservadora — equilibrado en lugar de económico):
 
-- `tycon-ac-coverage-checker` — bajado de `opus` → `sonnet` (downgrade moderado, conserva juicio en casos edge "AC dice X pero código hace Y similar").
-- `tycon-feature-wiring-checker` — **sin cambio** (sigue en `sonnet`, donde ya estaba).
-- `tycon-deferral-tracker` — **sin cambio** (sigue en `sonnet`, donde ya estaba).
+- `tycon-ac-coverage-checker` — bajado de potente → equilibrado (downgrade moderado, conserva juicio en casos edge "AC dice X pero código hace Y similar").
+- `tycon-feature-wiring-checker` — **sin cambio** (sigue en equilibrado, donde ya estaba).
+- `tycon-deferral-tracker` — **sin cambio** (sigue en equilibrado, donde ya estaba).
 
-**Por qué Sonnet y no Haiku**: aunque los 3 advisors son técnicamente deterministas (grep + parse + checks binarios → tier `lean` en `pipeline.js ADVISOR_COST_TIER`), se mantiene Sonnet como default por:
-- Riesgo de false negatives en casos edge (Sonnet capta matices que Haiku puede perder).
+**Por qué equilibrado y no económico**: aunque los 3 advisors son técnicamente deterministas (grep + parse + checks binarios → tier `lean` en `pipeline.js ADVISOR_COST_TIER`), se mantiene el equilibrado como default por:
+- Riesgo de false negatives en casos edge (el equilibrado capta matices que el económico puede perder).
 - Margen de seguridad amplio mientras se valida el patrón.
-- Costo cuasi-nulo de mantener Sonnet (los 3 advisors son una parte chica del consumo total del pipeline).
+- Costo cuasi-nulo de mantener el equilibrado (los 3 advisors son una parte chica del consumo total del pipeline).
 
-**Haiku queda disponible como opt-in** vía `pipeline.js advisors --cost-tier lean` (Movimiento 2). Cualquier dev que quiera experimentar con la velocidad de Haiku puede activarlo sin modificar el frontmatter.
+**El económico queda disponible como opt-in** vía `pipeline.js advisors --cost-tier lean` (Movimiento 2). Cualquier dev que quiera experimentar con la velocidad del económico puede activarlo sin modificar el frontmatter.
 
-**NO modificados** (judgment sintético, donde Sonnet/Opus son el modelo correcto):
+**NO modificados** (judgment sintético, donde el equilibrado o el potente son el nivel correcto):
 - `tycon-story-validator` — juzga si la evidencia es real o hand-wavy.
 - `tycon-e2e-realness-checker` — juzga si un spec Playwright ejerce el flujo real o stubbea.
-- ~~`tycon-sibling-pattern-reviewer`~~ → **bajado a `sonnet` el 2026-06-11** (recorte
-  auditoría de costo del pipeline: 2× Opus ≈ 200K tokens por story de backend para confirmar anclas que
-  VAL-C8 ya resuelve; Opus queda como excepción explícita para stories sin patrón
+- ~~`tycon-sibling-pattern-reviewer`~~ → **bajado a equilibrado el 2026-06-11** (recorte
+  auditoría de costo del pipeline: 2× potente ≈ 200K tokens por story de backend para confirmar anclas que
+  VAL-C8 ya resuelve; el potente queda como excepción explícita para stories sin patrón
   hermano — ver el agent .md).
 - `tycon-dod-runtime-checker` — corre bash + interpreta runtime output.
 - `tycon-plugin-security-basics` — security-critical, false negatives son caros.
@@ -43,7 +49,7 @@ Cada agent `tycon-*.md` declara su modelo en el campo `model:` del frontmatter:
 
 **Reversible**: revertir el campo `model:` del frontmatter del advisor afectado.
 
-**Tradeoff aceptado**: pierde el ahorro de velocidad de Haiku (~10-15s vs ~30-60s por advisor). En un pipeline completo, ~60-120s más lento que la opción agresiva Haiku.
+**Tradeoff aceptado**: pierde el ahorro de velocidad del económico (~10-15s vs ~30-60s por advisor). En un pipeline completo, ~60-120s más lento que la opción agresiva con el económico.
 
 ---
 
@@ -60,7 +66,7 @@ O via env var: `TYCON_PIPELINE_COST_TIER=lean`.
 **Default (`standard` o sin flag)**: output **idéntico** al previo. Cero regresión.
 
 **`--cost-tier lean`**: el output agrega 2 campos:
-- `model_hints: { advisor_name: "haiku" }` — solo para advisors `tier: lean`.
+- `model_hints: { advisor_name: "haiku" }` — solo para advisors `tier: lean` (el apodo del nivel económico en Claude Code).
 - `cost_tier: "lean"` — eco del tier.
 
 ```jsonc
@@ -75,12 +81,12 @@ O via env var: `TYCON_PIPELINE_COST_TIER=lean`.
 ```
 
 **Estado del wiring (actualizado 2026-06-11, con la auditoría de costo del pipeline)**: el modo `--cost-tier lean`
-(Haiku para los lean) sigue siendo opt-in. PERO desde 2026-06-11 hay DOS mecanismos de costo
+(nivel económico para los lean) sigue siendo opt-in. PERO desde 2026-06-11 hay DOS mecanismos de costo
 **cableados por default** — esa auditoría midió que tener esto "documentado pero no
-cableado" desde 2026-05-27 costó ~7 spawns Opus + 7 spawns lean evitables en un solo run:
+cableado" desde 2026-05-27 costó ~7 spawns del nivel potente + 7 spawns lean evitables en un solo run:
 
 1. **`reloop_model_hints` mandatorios**: TODA invocación de `pipeline.js advisors`/`smart-reloop`
-   con `--iter N>1` emite hints `deep → sonnet`, y el paso «Revisores» (en todas sus vueltas) instruye al orquestador a
+   con `--iter N>1` emite hints `deep → sonnet` (del potente al equilibrado), y el paso «Revisores» (en todas sus vueltas) instruye al orquestador a
    **pasarlos como `model:` al `Agent()`** (única excepción: el delta toca specs).
 2. **MECH-2 — descuento automático**: `advisors`/`smart-reloop` corren mech-check inline y
    descuentan del set/`expected[]` a `deferral-tracker` y `ac-coverage` — **solo en re-loops
@@ -88,7 +94,7 @@ cableado" desde 2026-05-27 costó ~7 spawns Opus + 7 spawns lean evitables en un
    LLM per-item/engram no es mecanizable). `feature-wiring` nunca se descuenta (mech solo
    cubre WIRING-C1). Story ilegible (ambiguo MECH) → cero descuentos.
 
-**`--cost-tier deep`**: escape hatch — todos los advisors se sugieren con Opus. Útil para auditorías paranoicas pre-demo cliente.
+**`--cost-tier deep`**: escape hatch — todos los advisors se sugieren en el nivel potente. Útil para auditorías paranoicas pre-demo cliente.
 
 **Reversible**: borrar el bloque `ADVISOR_COST_TIER` + `modelHintsForSet` de `pipeline.js`. Como el campo es aditivo y default sin flag no lo emite, no hay callers a romper.
 
@@ -98,8 +104,8 @@ cableado" desde 2026-05-27 costó ~7 spawns Opus + 7 spawns lean evitables en un
 
 El experimento se retiró del arnés porque nadie lo llamaba. Demostraba el patrón end-to-end:
 
-1. **Executor** (Haiku via `claude -p --model haiku --effort low`) — recibe story + diff summary, devuelve `{ findings_lean, escalations }`.
-2. **Advisor** (Opus via `claude -p --model opus --effort high`) — entra solo si hay `escalations`, devuelve verdicts cortos.
+1. **Executor** (nivel económico: `claude -p --model haiku --effort low`) — recibe story + diff summary, devuelve `{ findings_lean, escalations }`.
+2. **Advisor** (nivel potente: `claude -p --model opus --effort high`) — entra solo si hay `escalations`, devuelve verdicts cortos.
 3. Las dos llamadas piden salida estructurada (`--output-format json --json-schema`) y corren sin el entorno del dev (`--safe-mode --tools ""`).
 4. Reporte consolidado en stdout con `elapsed` (executor_ms, advisor_ms, total_ms), `usage` y `cost_usd` por llamada; el progreso va a stderr.
 
@@ -130,9 +136,9 @@ del anuncio es `step-01-start.md` §PIPE-C8):
 
 | Banda (`model_hint`) | Modelo sugerido | Effort sugerido |
 |---|---|---|
-| LOW | `sonnet` (opus ok) | `medium` (`low` ok si es casi-mecánica) |
-| NORMAL común | `opus` | `high` ← **default de facto del pipeline** |
-| NORMAL + heavy | `opus` (`fable` sólo si la organización lo declara en `session.heavy`) | `xhigh` (el anuncio ya advierte el costo) |
+| LOW | equilibrado (potente ok) | `medium` (`low` ok si es casi-mecánica) |
+| NORMAL común | potente | `high` ← **default de facto del pipeline** |
+| NORMAL + heavy | potente (máximo sólo si la organización lo declara en `session.heavy`) | `xhigh` (el anuncio ya advierte el costo) |
 | — | — | `max`: **NUNCA automático** — decisión explícita del dev (debugging gnarly, arquitectura ambigua) |
 
 **Por qué advisory y no auto**: la metadata de la story es un proxy débil de dificultad de
@@ -151,18 +157,21 @@ extensión en SKILL.md H.iii. Sin código que revertir.
 
 ## De dónde sale cada modelo, y cómo lo cambia una organización
 
+Los valores de la tabla son niveles; en `team-repos.json` se escriben con su nombre de configuración (`economy`,
+`balanced`, `strong`, `max`) o con el apodo de Claude Code, y valen igual.
+
 **Los valores de hoy viven en un solo lugar**: `skills/tycon-pipeline/scripts/lib/models.js` (`DEFAULTS` y `TIERS`).
 El `model:` de cada `agents/*.md`, el `MODEL` de `adversarial-verify.workflow.js` y el valor por defecto de
 `build/generate.js` son copias que verifica una prueba (`models.test.js`, T1). Sin configuración, nadie nota nada.
 
 | Trabajo | Valor de hoy | Clave en `team-repos.json → models` |
 |---|---|---|
-| Revisores (todos / uno por uno) | `sonnet` (y `tycon-spec-first-checker` en `opus`; un revisor de la capa, el `model:` de su `.md`) | `reviewers` / `reviewer: { "<revisor>": … }` |
-| Vueltas siguientes de revisores (un tope) | `sonnet` | `reviewers_reloop` |
-| Pase adversarial (común / story pesada) | `sonnet` / `opus` | `adversarial.model` / `adversarial.heavy` |
-| El revisor de historias, antes de programar (una pasada, sólo en historias de riesgo normal) | `sonnet` | `adversarial.story` — antes de declararla, subir `requires.harness` del perfil a la versión que la trae: el lector anterior rechaza el archivo entero |
-| Ayudantes sueltos de búsqueda (SPAWN-1) | `haiku` | `helpers` |
-| Sugerencia de la sesión (liviana / común / pesada) | `sonnet` / `opus` / `opus` (el arnés no sugiere `fable` solo: la organización lo elige en `session.heavy`) | `session.low` / `session.normal` / `session.heavy` |
+| Revisores (todos / uno por uno) | equilibrado (y `tycon-spec-first-checker` en potente; un revisor de la capa, el `model:` de su `.md`) | `reviewers` / `reviewer: { "<revisor>": … }` |
+| Vueltas siguientes de revisores (un tope) | equilibrado | `reviewers_reloop` |
+| Pase adversarial (común / story pesada) | equilibrado / potente | `adversarial.model` / `adversarial.heavy` |
+| El revisor de historias, antes de programar (una pasada, sólo en historias de riesgo normal) | equilibrado | `adversarial.story` — antes de declararla, subir `requires.harness` del perfil a la versión que la trae: el lector anterior rechaza el archivo entero |
+| Ayudantes sueltos de búsqueda (SPAWN-1) | económico | `helpers` |
+| Sugerencia de la sesión (liviana / común / pesada) | equilibrado / potente / potente (el arnés no sugiere el máximo solo: la organización lo elige en `session.heavy`) | `session.low` / `session.normal` / `session.heavy` |
 
 **Quién paga decide quién manda**: con `mandatory_ceiling: true` y un `ceiling` (paga la organización), nada pasa el
 techo —un pedido del dev, un valor de la organización o uno de hoy se baja al techo y se avisa una vez por corrida,
@@ -246,12 +255,12 @@ ejecución cortada suma las conversaciones de todas sus sesiones; si falta algun
 
 | Fase | Qué se hace | Cuándo |
 |---|---|---|
-| 1 (ya hecho) | Movement 1 + 2 + 3 desplegados — default conservador Sonnet, Haiku como opt-in | 2026-05-27 |
+| 1 (ya hecho) | Movement 1 + 2 + 3 desplegados — default conservador en equilibrado, económico como opt-in | 2026-05-27 |
 | 1b (ya hecho) | Movimiento 4 desplegado — effort hint por complejidad (docs-only, extensión PIPE-C8) | 2026-07-11 |
-| 2 | Monitoreo informal de los 3 advisors en Sonnet por 1-2 sprints (verificar que el cambio de `ac-coverage` de Opus a Sonnet no degrada la calidad) | semanas siguientes |
-| 3 | Si Fase 2 OK + dev quiere experimentar Haiku: setear `TYCON_PIPELINE_COST_TIER=lean` en su `~/.zshrc` y cablear el orchestrator para que lea `model_hints` (cambio mecánico chico, pero requiere validación cuidadosa del orchestrator) | post-validación |
+| 2 | Monitoreo informal de los 3 advisors en equilibrado por 1-2 sprints (verificar que el cambio de `ac-coverage` de potente a equilibrado no degrada la calidad) | semanas siguientes |
+| 3 | Si Fase 2 OK + dev quiere experimentar con el económico: setear `TYCON_PIPELINE_COST_TIER=lean` en su `~/.zshrc` y cablear el orchestrator para que lea `model_hints` (cambio mecánico chico, pero requiere validación cuidadosa del orchestrator) | post-validación |
 | 4 | Si Movement 3 demuestra ahorro: wrappear como MCP `tycon-advisor` | futuro |
-| 5 (rollback) | Si aparecen regresiones: revertir frontmatter del advisor afectado a `opus` (en el caso de `ac-coverage`) | reactivo |
+| 5 (rollback) | Si aparecen regresiones: revertir frontmatter del advisor afectado al potente (en el caso de `ac-coverage`) | reactivo |
 
 ---
 
@@ -259,7 +268,7 @@ ejecución cortada suma las conversaciones de todas sus sesiones; si falta algun
 
 | Movement | Cómo revertir |
 |---|---|
-| 1 | Editar el frontmatter del advisor afectado: `model: haiku` → `model: sonnet` o `model: opus`. Commit + push. Propaga al equipo. |
+| 1 | Cambiar el nivel en el frontmatter del advisor afectado (en el apodo de Claude Code: `model: haiku` → `model: sonnet` o `model: opus`). Commit + push. Propaga al equipo. |
 | 2 | Default ya es sin cambios. Solo afecta callers que pasan `--cost-tier lean` explícito. Para limpiar: borrar `ADVISOR_COST_TIER` + `modelHintsForSet` + branch del handler `advisors`. |
 | 3 | Ya retirado (ver Movimiento 3). |
 | 4 | Borrar la sub-sección "Effort hint" de `step-01-start.md` §PIPE-C8 + la extensión en SKILL.md H.iii. Docs-only, sin código. |
@@ -269,7 +278,7 @@ ejecución cortada suma las conversaciones de todas sus sesiones; si falta algun
 ## Anti-patterns / lo que NO se hizo
 
 - **NO** se modificó el orchestrator del pipeline (skill `tycon-pipeline`) **en los Movimientos 1–3**. Movement 2 es metadata aditiva; la decisión de honrar el hint queda en mano del orchestrator cuando se decida hacerlo. (El Movimiento 4 SÍ extiende los docs del skill — SKILL.md H.iii + step-00 §PIPE-C8 — pero es advisory puro, sin código.)
-- **NO** se bajaron a Haiku advisors con judgment sintético. Falsos negativos en security/spec-first/realness son caros — no vale el ahorro.
+- **NO** se bajaron al nivel económico advisors con judgment sintético. Falsos negativos en security/spec-first/realness son caros — no vale el ahorro.
 - **NO** se agregó un MCP server. Movement 3 es un script standalone para validar el patrón antes de pagar el costo de un MCP nuevo.
 - **NO** se compartió tracking de costos hacia un dashboard.
 
@@ -278,7 +287,7 @@ ejecución cortada suma las conversaciones de todas sus sesiones; si falta algun
 ## Referencias
 
 - Slide disparadora: Anthropic *Advisor Strategy — Give agents a cost-effective intelligence boost* (2026-05-27).
-- Pattern related: [instinct-mining.md](integrations/instinct-mining.md) — mismo patrón "Haiku silencioso, Opus al pedir aprobación" para learnings del harness.
+- Pattern related: [instinct-mining.md](integrations/instinct-mining.md) — mismo patrón "nivel económico silencioso, potente al pedir aprobación" para learnings del harness.
 - Pipeline orchestrator: `~/.claude/agent-skills/skills/tycon-pipeline/SKILL.md`.
 - Catálogo de advisors: `~/.claude/agent-skills/agents/tycon-*.md`.
 - Script Movement 2: `~/.claude/agent-skills/skills/tycon-pipeline/scripts/pipeline.js` (función `modelHintsForSet`, tabla `ADVISOR_COST_TIER`).
