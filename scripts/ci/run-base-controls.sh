@@ -456,7 +456,12 @@ function resolveInventory(root, rev, inv) {
   const hookText = show(root, rev, inv.hook);
   if (hookText !== null) for (const p of scriptsCalledByHook(hookText)) add(p, 'el pre-commit');
   const workflows = (inv.workflows || []).filter((w) => w && w.path);
-  for (const w of workflows) if (!owner.has(w.path)) owner.set(w.path, 'workflow');
+  // un workflow con «sign_on_change» pide la constancia en cada cambio (T-512): corre del pedido, así que el pedido que
+  // lo cambia puede sacar el control que lo frenaría, y sus marcas no prueban lo que hace
+  for (const w of workflows) {
+    if (!owner.has(w.path)) owner.set(w.path, 'workflow');
+    if (signsOnChange(w)) signOnChange.add(w.path);
+  }
   return { rules, owner, closure, workflows, signOnChange, signOnTurnOff };
 }
 
