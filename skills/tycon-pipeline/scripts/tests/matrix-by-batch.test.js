@@ -187,6 +187,13 @@ test('T10 PrepareCommit_Batch_PassesWithOtherBatchesPending @story-8.239 @ac-6 ‚
 });
 
 // El commit en el repo de la historia, con el control del commit de verdad (on-pre-commit.js).
+// las l√≠neas de rastro de la corrida (T-518), como opciones del commit: sin ellas, el commit de una corrida frena por eso
+function rastro(home, repo, sid) {
+  const CT = require(path.join(SCRIPTS, 'lib', 'commit-trailers.js'));
+  const { stateDir } = require(path.join(SCRIPTS, 'lib', 'state-dir.js'));
+  return CT.trailerOptions(CT.expectedFor({ repo: CT.gitTop(repo), sessionId: sid, stateDir: stateDir(home), env: {} }).trailers);
+}
+
 function commitear(E, contenido, sid) {
   fs.writeFileSync(E.story, contenido);
   E.git('add', E.story);
@@ -194,7 +201,7 @@ function commitear(E, contenido, sid) {
   delete env.TYCON_HOME; delete env.NODE_TEST_CONTEXT; delete env.TYCON_WAIVER_LOG;
   return spawnSync(process.execPath, [path.join(SCRIPTS, 'on-pre-commit.js')], {
     cwd: E.repo, env, encoding: 'utf8',
-    input: JSON.stringify({ session_id: sid, cwd: E.repo, tool_name: 'Bash', tool_input: { command: 'git commit -m "story 9.9"' } }),
+    input: JSON.stringify({ session_id: sid, cwd: E.repo, tool_name: 'Bash', tool_input: { command: `git commit -m "story 9.9" ${rastro(E.home, E.repo, sid)}` } }),
   });
 }
 

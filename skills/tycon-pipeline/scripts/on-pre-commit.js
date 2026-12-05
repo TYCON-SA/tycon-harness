@@ -1300,6 +1300,33 @@ function main() {
     }
   }
 
+  // El rastro de la ejecución (T-518, lib/commit-trailers.js): un commit de una ejecución del pipeline lleva al final las
+  // líneas que dicen su historia, su carpeta y el nivel del modelo, sacadas del marcador. Sin ellas frena y dice el comando
+  // que las agrega al archivo del mensaje; en el camino rápido sólo avisa; sin ejecución en ese repo no dice nada. Una
+  // línea escrita a mano con otro valor cuenta como faltante. Si no se puede mirar, avisa y el commit sigue: el rastro
+  // describe el commit, no lo autoriza.
+  {
+    let frenoRastro = null;
+    try {
+      const CT = require('./lib/commit-trailers.js');
+      const sid = resolveSessionId(event.session_id);
+      const cwdRastro = event.cwd || process.cwd();
+      for (const g of require('./lib/save-brake.js').gitsDelShell(command, cwdRastro)) {
+        if (g.sub !== 'commit') continue;
+        const dir = (Array.isArray(g.dirs) && g.dirs.length ? g.dirs[g.dirs.length - 1] : null) || cwdRastro;
+        const v = CT.verdictForCommit({ words: g.resto, dir, sessionId: sid });
+        if (v.block) { frenoRastro = v.block; break; }
+        if (v.warn) process.stderr.write(`⚠️  ${v.warn}\n`);
+      }
+    } catch (e) {
+      process.stderr.write(`⚠️  rastro: no pude mirar las líneas de la ejecución en el mensaje (${e.message}); el commit sigue sin esa revisión.\n`);
+    }
+    if (frenoRastro) {
+      process.stderr.write(frenoRastro + '\n');
+      process.exit(2);
+    }
+  }
+
   // `git add X && git commit` en una sola línea: el freno corre antes que el comando entero, así que lo
   // stageado todavía no tiene lo que traen esos `add`. Si se pueden reproducir igual que el shell, el resto del freno
   // evalúa una COPIA del índice con los `add` ya aplicados (GIT_INDEX_FILE: lo heredan todos los `git` de este hook);
