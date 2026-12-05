@@ -4187,6 +4187,34 @@ test('OwnerNext_SalteoAdversarial_CuadroEnLaCoordinadora_LaSesionRepite — T-47
   }
 });
 
+// 🔴 Falla con (T-546): cambiar a dónde apunta origin no tenía firma: el dueño elegía en un cuadro y nada lo habilitaba.
+// Ahora la sesión de fondo lo pide escrito a la vista, el renglón queda en la lista con la dirección en el cuadro, la
+// coordinadora lo muestra, la persona hace click en su pestaña y la sesión repite el comando: pasa una vez, y queda en el
+// registro común, que cierra el renglón
+test('OwnerNext_CambioDeOrigin_CuadroConLaDireccion_LaSesionRepite — T-546', (t) => {
+  const URL = 'https://github.com/acme/operaciones.git';
+  const cmd = `git remote set-url origin ${URL}`;
+  const ORIGIN = ['escape:origin-change'];
+  const casa = casaDeLista(t);
+  const neg = pedirConLista(casa, cmd, { arbol: CON_COORD, escapes: ORIGIN });
+  assert.strictEqual(neg.decision, 'deny', neg.texto);
+  assert.deepStrictEqual(neg.firmas, ORIGIN);
+  assert.strictEqual(renglones(casa).length, 1);
+  const r = pasada(casa, 'ses-coord');
+  assert.strictEqual(r.tipo, 'firma', JSON.stringify(r));
+  assert.strictEqual(r.pregunta, neg.cuadro.pregunta, 'la pregunta de owner-next es la del freno de la sesión');
+  assert.ok(r.pregunta.includes(URL), r.pregunta);
+  clickEnLaCoordinadora(casa, r.pregunta);
+  // otra dirección no usa ese click
+  const otra = pedirConLista(casa, 'git remote set-url origin https://otra.example/r.git', { arbol: CON_COORD, escapes: ORIGIN, aprobaciones: aprobacionesDeLaLista(casa) });
+  assert.strictEqual(otra.decision, 'deny', otra.texto);
+  const fin = pedirConLista(casa, cmd, { arbol: CON_COORD, escapes: ORIGIN, aprobaciones: aprobacionesDeLaLista(casa) });
+  assert.strictEqual(fin.decision, 'allow', fin.texto);
+  assert.strictEqual(fin.via, 'click');
+  // el click se gastó: repetirlo otra vez pide la firma de nuevo
+  assert.strictEqual(pedirConLista(casa, cmd, { arbol: CON_COORD, escapes: ORIGIN, aprobaciones: aprobacionesDeLaLista(casa) }).decision, 'deny');
+});
+
 test('Aviso_SinCoordinadora_AprobadoAlCuadroYaMostrado (T10) — @story-8.153 @ac-10', (t) => {
   const casa = casaDeLista(t, { coord: null });
   const neg = pedirConLista(casa, MANUAL_T);

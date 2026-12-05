@@ -1132,6 +1132,21 @@ if [[ "$_c7_mira" == "1" ]]; then
   if [[ -n "$_c7_firma" ]]; then OW_ESCAPES+=("escape:external-pr"); fi
 fi
 
+# --- GIT-C8: cambiar a dónde apunta origin --------------------------------------
+# El cambio de origin escrito solo y a la vista (`git remote set-url origin <url>`, la dirección sin nada que la terminal
+# interprete) suma la firma `escape:origin-change`: el cuadro muestra la dirección y el click vale para ese comando. Lo
+# lee bash-gate-origin.js, el mismo lector que el cuadro y el freno de escrituras por consola, que deja esta forma a la
+# firma y sigue frenando cualquier otra. Un lector que no está o que se cae no suma nada: frena el de escrituras (T-546).
+# Casos: scripts/tests/remote-add-test-repos.test.js.
+if [[ "$_esc_cmd" =~ set-url ]]; then
+  _c8_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/bash-gate-origin.js" || _c8_lib=""
+  _c8_url=""
+  if [[ -n "$_c8_lib" && -f "$_c8_lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
+    _c8_url="$(printf '%s' "$CMD" | "$HNODE" -e 'let t="";process.stdin.on("data",(d)=>{t+=d;}).on("end",()=>{process.stdout.write(require(process.argv[1]).cambioDeOriginALaVista(t)||"");});' "$_c8_lib" 2>/dev/null)" || _c8_url=""
+  fi
+  if [[ -n "$_c8_url" ]]; then OW_ESCAPES+=("escape:origin-change"); fi
+fi
+
 # --- La ventana de permiso: las firmas del dueño -----------------------------
 # Una sola consulta a lib/owner-window.js con las firmas `freno` que juntaron ESC-C1, ESC-C3 y ESC-C4; las de los
 # guiones (aprobar el plan, ESC-C6; aprobar un control, ESC-C7; eximir un crítico, la vuelta extra, …) las lee el propio
@@ -1152,6 +1167,7 @@ ow_regla() { # $1 = la firma → la regla con que frena o deja constancia
     control-change|refresh-after-main) echo "ESC-C7" ;;
     escape:merge-bypass) echo "GIT-C5" ;;
     escape:external-pr) echo "GIT-C7" ;;
+    escape:origin-change) echo "GIT-C8" ;;
     *) echo "ESC-C3" ;;
   esac
 }
@@ -1207,6 +1223,9 @@ Primero lo que no necesita a la persona: lo de «Alternativa». Si no se puede, 
     escape:external-pr) block "GIT-C7" \
         "Encolar o mergear un pedido de alguien de afuera del equipo lo aprueba la persona, una vez por comando, y nunca por delegación: ${_c7_firma:-un pedido de afuera}." \
         "Decíselo a la persona con el autor, el número y el título. ${alt:-Lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito.}" ;;
+    escape:origin-change) block "GIT-C8" \
+        "Cambiar a dónde apunta origin lo aprueba la persona, una vez por comando y para la dirección que muestra el cuadro, y nunca por delegación: los controles que comparan con main le creen a origin." \
+        "Decíselo a la persona con la dirección nueva y por qué. ${alt:-Lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito.}" ;;
     *) [ "$regla" = "ESC-C3" ] && BLOCK_MOTIVO="firma-fuera-de-la-ventana"; block "$regla" \
         "Esto lo firma la persona, y este comando no la puede pedir en la ventana de permiso." \
         "${alt:-Corré el comando de la firma en su forma exacta, solo: la persona lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito (lo irreversible, en su terminal).}" ;;

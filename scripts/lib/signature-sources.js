@@ -855,6 +855,23 @@ function loQueManda(manda, cwd) {
  * Saltear la cola o aflojar las reglas: lo que el lector (ci-bypass.js) dice de cada forma del comando. Sólo con un
  * conjunto de reglas de GitHub tiene texto propio (qué le hace y lo que manda); lo demás, el cuadro de siempre.
  */
+/** La dirección del cambio de origin escrito a la vista, o null (bash-gate-origin.js, el lector del freno). */
+function direccionDelCambioDeOrigin(comando) {
+  return require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'bash-gate-origin.js')).cambioDeOriginALaVista(comando);
+}
+
+/**
+ * Cambiar a dónde apunta origin: la dirección nueva entra en la pregunta y en la fuente del cuadro, así el click vale para
+ * esa dirección y no para otra (T-546). Sin la forma a la vista, no hay cuadro.
+ */
+function delCambioDeOrigin(comando) {
+  let url = null;
+  try { url = direccionDelCambioDeOrigin(comando); } catch (_) { url = null; }
+  if (!url) return { error: 'el cambio de origin no está escrito a la vista (git remote set-url origin <url>, solo): no hay cuadro' };
+  const linea = `origin pasa a apuntar a ${url}`;
+  return { que: `cambiar a dónde apunta origin, a ${url}`, queHace: [linea], fuente: linea };
+}
+
 function deSaltearLaCola(comando, cwd) {
   if (comando == null) return null;
   let hs;
@@ -886,6 +903,7 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   // volver al modo autónomo: el cuadro sale de la detención que el control de cierre anotó en el marcador de la sesión
   if (firma === 'autonomy-resume') return require(path.join(__dirname, '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'autonomy-decision.js')).partes(marcador, { casa, sesion: destino });
   if (firma === 'escape:external-pr') return delPedidoDeAfuera(palabras, cwd, casa, comando);
+  if (firma === 'escape:origin-change') return delCambioDeOrigin(comando);
   if (!palabras) return null;
   if (firma === 'plan-approval') return palabras[1] === 'approve-mockup' ? deLaMaqueta(palabras, marcador) : delPlan(palabras, marcador, { estado, destino });
   if (firma === 'control-change' || firma === 'refresh-after-main') return deControles(palabras, cwd, estado);
@@ -899,4 +917,4 @@ function partesDe({ firma, palabras, comando, cwd, marcador, estado, destino, to
   return null;
 }
 
-module.exports = { RETIRAR_OTRA, partesDe, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango };
+module.exports = { RETIRAR_OTRA, partesDe, direccionDelCambioDeOrigin, laHistoria,historiaDe, seccion, seccionesDelPlan, planDe, carpetaDeLaCorrida, valor, abiertoDeLaCorrida, listaDelRango };

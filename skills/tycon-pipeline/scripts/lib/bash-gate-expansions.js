@@ -426,8 +426,10 @@ function constanciasDeOtraRama(c, args, base, isControlApproval, extra = {}) {
     const automatico = args.some((w) => /^(?:-a|--auto|-d|--delete)$/.test(w));
     // `add origin` en un repo sin origin no cambia a dónde apunta: no apuntaba a ningún lado. Como sacar origin frena
     // (`remove`, `rename origin …`, `git config`), un repo sin origin no lo tuvo, o lo perdió editando .git a mano.
-    const nuevo = sub === 'add' && resto[0] === 'origin'
-      && (origen.yaHayOrigin(base) === false || origen.recienIniciado(extra.previos, tramo));
+    const nuevo = (sub === 'add' && resto[0] === 'origin'
+      && (origen.yaHayOrigin(base) === false || origen.recienIniciado(extra.previos, tramo)))
+      // `set-url origin <url>` solo y a la vista: lo firma la persona por su cuadro (GIT-C8 del freno de seguridad, T-546)
+      || (sub === 'set-url' && Boolean(origen.cambioDeOriginALaVista(extra.comando)));
     if ((/^(?:set-url|add|remove|rm)$/.test(sub || '') && resto[0] === 'origin' && !nuevo) || (sub === 'rename' && (resto[0] === 'origin' || resto[1] === 'origin')) || (sub === 'set-head' && resto[0] === 'origin' && !automatico)) {
       out.push('cambiar a dónde apunta origin deja de probar qué está en la rama principal');
     }
