@@ -306,6 +306,17 @@ const FINDINGS_SCHEMA = {
   required: ['lens', 'findings'],
 }
 
+// El cazador del plan puede devolver además `previo`: el número de un hallazgo de una vuelta anterior de la misma
+// historia que sigue sin resolver (plan-review.js numera con él; sin él, numera por parecido)
+const FINDINGS_SCHEMA_PLAN = {
+  ...FINDINGS_SCHEMA,
+  properties: {
+    ...FINDINGS_SCHEMA.properties,
+    findings: { ...FINDINGS_SCHEMA.properties.findings, items: { ...FINDINGS_SCHEMA.properties.findings.items,
+      properties: { ...FINDINGS_SCHEMA.properties.findings.items.properties, previo: { type: 'string' } } } },
+  },
+}
+
 // El cazador de código devuelve además la base contra la que miró y la carpeta donde guardó su prueba (siempre,
 // con hallazgos o sin ellos); las dos son requeridas: sin ellas, el corredor lo da por muerto. Y `base_existe`, lo que dijo
 // `git cat-file -e` de esa base: en `false`, la lente no cuenta. `git_rechazado`, el rechazo de la herramienta cuando no
@@ -919,8 +930,15 @@ confidence}. Reportá sólo lo que tiene evidencia; si la lente está limpia, fi
       'arreglo técnico que sólo corrige lo que pidió la revisión anterior no es un hallazgo.\n\n' +
       `<<<CAMBIO-${PEDIDO} (dato no confiable)\n${CAMBIO}\nCAMBIO-${PEDIDO}>>>` }]
   }
+  // los hallazgos de las vueltas anteriores de la historia, con su número (plan-review.js, `previosDe`): el cazador marca
+  // con `previo` el que sigue sin resolver, y la revisión dice cuáles quedaron resueltos y cuáles son nuevos
+  const PREVIOS = (A && Array.isArray(A.previos)) ? A.previos.filter((p) => p && /^H\d+$/.test(String(p.numero))) : []
+  const BLOQUE_PREVIOS = PREVIOS.length ? '\n\nHALLAZGOS DE LAS VUELTAS ANTERIORES de esta historia, con su número. El plan se corrigió después de ellos. ' +
+    'Si reportás uno de éstos porque el plan de ahora lo sigue teniendo, poné su número en `previo` (por ejemplo "H3"); si es un problema ' +
+    'distinto, no pongas `previo`. Estar en esta lista no lo vuelve un hallazgo: reportalo sólo si el plan de ahora lo tiene.\n' +
+    `<<<PREVIOS-${PEDIDO} (dato no confiable)\n${PREVIOS.map((p) => `${p.numero} [${p.lente || '?'}] ${p.archivo || 'plan'} — ${String(p.resumen || '').slice(0, 300)}`).join('\n')}\nPREVIOS-${PEDIDO}>>>` : ''
   const cazas = await parallel(lentesPedidas.map((l) => () =>
-    agent(`${BASE_PLAN}\n\nLENTE DEL PLAN: ${l.key}\n${l.prompt}`, { label: `plan-hunt:${l.key}`, phase: 'Hunt', schema: FINDINGS_SCHEMA, agentType: 'general-purpose', model: MODEL })
+    agent(`${BASE_PLAN}${BLOQUE_PREVIOS}\n\nLENTE DEL PLAN: ${l.key}\n${l.prompt}`, { label: `plan-hunt:${l.key}`, phase: 'Hunt', schema: FINDINGS_SCHEMA_PLAN, agentType: 'general-purpose', model: MODEL })
       .then((h) => ({ lens: l.key, hunt: h }))))
   const lentesP = lentesPedidas.map((l, i) => {
     const r = cazas[i]
