@@ -587,6 +587,78 @@ function runsOfThisMachine({ stateDir, now = Date.now(), problems = null }) {
   return out;
 }
 
+// Las corridas de las otras máquinas, del espejo del buzón (T-501): las que se leen y cuánto valen.
+// Un cierre de hace menos de 14 días con la historia todavía lista en main es una historia en review: el paso a done
+// es el visto bueno del dueño. Uno más viejo no tapa: la historia volvió a estar lista.
+const MAILBOX_RUNS_MS = 14 * DAY_MS;
+// una bajada de hace más de 6 horas no dice qué corre ahora otra máquina
+const MAILBOX_STALE_MS = 6 * 3600e3;
+// la corrida en curso que terminó: su cierre o su «sin cerrar» arrancan a menos de 5 minutos (unclosed-runs.js)
+const SAME_START_MS = 5 * 60e3;
+const MAILBOX_HINT = 'las historias que corra otra máquina no se descuentan: anotalas en el tablero, con la historia y quién la corre';
+const CLOSED_NAME = /^.+-(\d{4}-\d{2}-\d{2})T(\d{2})(\d{2})\.json$/;
+const UNCLOSED_NAME = /^.+-(\d{14})-sin-cerrar\.json$/;
+const OPEN_NAME = /^.+-(\d{14})\.json$/;
+const stampMs = (s) => Date.parse(`${s.slice(0, 4)}-${s.slice(4, 6)}-${s.slice(6, 8)}T${s.slice(8, 10)}:${s.slice(10, 12)}:${s.slice(12, 14)}Z`);
+
+/**
+ * Las ejecuciones de las OTRAS máquinas, del espejo del buzón (`corridas-buzon/` de la carpeta del estado, lo baja
+ * download-runs.js): las en curso (`<maquina>/en-curso/`) que no cerraron ni quedaron sin cerrar, y los cierres de los
+ * últimos 14 días. `[{ archivo, sessionId, maquina, enCurso?|cerrada? }]`, la misma forma que `runsOfThisMachine` (las
+ * de esta máquina también están en el espejo: se cuentan igual). Una bajada que no está, no terminó entera o es de hace
+ * más de 6 horas va a `problems` con lo que hay que hacer: lo que sí está en el espejo se usa igual, porque es mejor que
+ * nada. Un archivo que no se lee se dice y se saltea.
+ */
+function runsOfTheMailbox({ stateDir, now = Date.now(), problems = null }) {
+  const dir = path.join(stateDir, 'corridas-buzon');
+  const say = (what) => { if (problems) problems.push(`las corridas de las otras máquinas (${what}): ${MAILBOX_HINT}`); };
+  let last;
+  try { last = JSON.parse(fs.readFileSync(path.join(dir, '.ultima-bajada.json'), 'utf8')); } catch (e) { last = e.code === 'ENOENT' ? undefined : null; }
+  const at = last ? Date.parse(last.at) : NaN;
+  if (last === undefined) say('el buzón nunca se bajó en esta máquina');
+  else if (!last || typeof last !== 'object' || !Number.isFinite(at)) say('no pude leer cómo terminó la última bajada del buzón');
+  else if (last.codigo !== 0 || last.completo !== true) say(`la última bajada del buzón no terminó entera: ${String(last.estado || 'sin estado').slice(0, 40)}`);
+  else if (now - at > MAILBOX_STALE_MS) say(`la última bajada del buzón es de hace ${Math.floor((now - at) / 3600e3)} h`);
+  const out = [];
+  let machines = [];
+  try { machines = fs.readdirSync(dir, { withFileTypes: true }).filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name); }
+  catch (e) { if (e.code !== 'ENOENT') say(`el espejo del buzón (${e.code || e.message})`); return out; }
+  const read = (f) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch (e) { say(`${path.relative(dir, f)} (${e.code || 'roto'})`); return null; } };
+  const recent = (ms) => Number.isFinite(ms) && now - ms <= MAILBOX_RUNS_MS;
+  const take = (m, maquina, extra) => { if (m && m.storyPath) out.push({ archivo: path.basename(String(m.storyPath)), sessionId: m.sessionId || null, maquina, ...extra }); };
+  for (const maquina of machines) {
+    // lo que terminó en esa máquina (cerrado o abandonado): con su historia y su arranque, para dar por terminada la
+    // corrida en curso que es la misma
+    const ended = [];
+    let names = [];
+    try { names = fs.readdirSync(path.join(dir, maquina)); } catch (e) { say(`${maquina} (${e.code || e.message})`); continue; }
+    for (const f of names) {
+      const c = CLOSED_NAME.exec(f);
+      const u = c ? null : UNCLOSED_NAME.exec(f);
+      if (!c && !u) continue;
+      if (!recent(c ? Date.parse(`${c[1]}T${c[2]}:${c[3]}:00Z`) : stampMs(u[1]))) continue;
+      const j = read(path.join(dir, maquina, f));
+      const m = j && j.marker;
+      if (!m) continue;
+      ended.push({ storyId: String(m.storyId), start: Date.parse(m.startedAt) });
+      if (!j.sinCerrar && j.archivedAt) take(m, maquina, { cerrada: true });
+    }
+    let open = [];
+    try { open = fs.readdirSync(path.join(dir, maquina, 'en-curso')); } catch (e) { if (e.code !== 'ENOENT') say(`${maquina}/en-curso (${e.code || e.message})`); }
+    for (const f of open) {
+      const o = OPEN_NAME.exec(f);
+      if (!o || !recent(stampMs(o[1]))) continue;
+      const j = read(path.join(dir, maquina, 'en-curso', f));
+      const m = j && j.enCurso === true ? j.marker : null;
+      if (!m) continue;
+      const start = Date.parse(m.startedAt);
+      if (ended.some((x) => x.storyId === String(m.storyId) && Number.isFinite(x.start) && Math.abs(x.start - start) <= SAME_START_MS)) continue;
+      take(m, maquina, { enCurso: true });
+    }
+  }
+  return out;
+}
+
 /** La ejecución de esta máquina de una historia, por el nombre de su archivo (no por su número). */
 const runOf = (story, runs) => runs.find((r) => r.archivo === story.archivo) || null;
 
@@ -690,4 +762,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { WORK_DAYS, READY, OPEN, gitRunner, sessionFolders, projectsOf, placesFor, remoteKey, parseStory, readPlace, collect, refresh, refreshIfMoved, runsOfThisMachine, runOf, whoOf, loadProducts, readSnapshot, inOrder, view, fetchedAt, ago };
+module.exports = { WORK_DAYS, READY, OPEN, gitRunner, sessionFolders, projectsOf, placesFor, remoteKey, parseStory, readPlace, collect, refresh, refreshIfMoved, runsOfThisMachine, runsOfTheMailbox, runOf, whoOf, loadProducts, readSnapshot, inOrder, view, fetchedAt, ago };

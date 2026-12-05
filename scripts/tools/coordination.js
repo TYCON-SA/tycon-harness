@@ -2442,7 +2442,9 @@ function launchRefresh(launcher, problems = []) {
  * Las historias listas sin sesión del proyecto de la coordinadora, de la prioridad más urgente a la menos y por número:
  * `[{ key: 'story:<id>', kind: 'story', id, titulo, prioridad }]`. Salen de la lectura de proyectos (project-stories.js), y
  * cuentan sólo las `ready-for-dev` de los proyectos cuyo `repos` trae el remoto de la carpeta de la coordinadora, leídos de
- * la rama principal (no `deTuCopia`), sin `pausa` de hoy o futura, sin `pendientes`, sin corrida en esta máquina, y que
+ * la rama principal (no `deTuCopia`), sin `pausa` de hoy o futura, sin `pendientes`, sin corrida en esta máquina, sin
+ * corrida en curso ni cerrada hace menos de 14 días en otra máquina (el espejo del buzón: una cerrada que sigue lista en
+ * main está en review, y ése es el visto bueno del dueño; T-501), y que
  * ninguna fila del tablero sin `hecho` nombre, salvo una `sin-empezar` libre. Las corridas detenidas no entran (las sigue
  * nombrando el aviso de la fila larga del portón). Ante la duda, nada cuenta: una lectura ausente, vencida o sin `repos`,
  * una carpeta sin remoto, un tablero que existe y no se lee o una corrida que no se lee dejan la lista vacía, y lo que no
@@ -2470,6 +2472,9 @@ function readyStories({ home, now, cwd, launcher, problems }) {
   const runs = PS.runsOfThisMachine({ stateDir: sdir, now, problems });
   // una corrida que no se lee puede ser la de cualquiera de estas historias: ante la duda, ninguna cuenta
   if (problems.length > before) return [];
+  // las de las otras máquinas, del espejo del buzón (T-501): lo que no se pudo leer se dice en el aviso y no vacía la
+  // lista; la fila del tablero a mano sigue sacando la historia
+  const elsewhere = PS.runsOfTheMailbox({ stateDir: sdir, now, problems });
   const today = localDate(now);
   const out = [];
   // un mismo remoto arma una fila por cada lugar de historias del repo: se recorren todas
@@ -2479,7 +2484,7 @@ function readyStories({ home, now, cwd, launcher, problems }) {
       if (!st || st.estado !== PS.READY) continue;
       if (st.pausa && String(st.pausa) >= today) continue;
       if (Array.isArray(st.pendientes) && st.pendientes.length) continue;
-      if (PS.runOf(st, runs)) continue;
+      if (PS.runOf(st, runs) || PS.runOf(st, elsewhere)) continue;
       const id = String(st.id);
       if (taken.has(id)) continue;
       out.push({ key: `story:${id}`, kind: 'story', id, titulo: st.titulo || st.archivo || null, prioridad: st.prioridad || null });
