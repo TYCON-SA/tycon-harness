@@ -229,6 +229,9 @@ firma de control del dueño, que no cambia.
 5. Recién ahí, **abrir los pull requests**: la ventana de permiso pregunta, con la evidencia. Antes de pedir la
    aprobación, mostrale a la persona los renglones de la corrida, uno por paso con su motivo
    (`node ~/.claude/agent-skills/skills/tycon-pipeline/scripts/lib/run-lines.js --story <ruta de la story>`), tal cual.
+   El pedido del repo privado del arnés nace en borrador y sin auto-completar: entra sólo con el «sí» del dueño, y lo
+   publica la coordinadora (`guides/coordination.md`, «El orden de los pedidos»). El freno de guardar no lo deja salir
+   publicado ni con auto-completar, en ninguna pestaña.
    Abrí primero el pedido de cada repo que no es el de la historia, y anotalo con `marker.js pr <número> --repo <carpeta>`:
    deja un renglón en `<clave>-pedidos.jsonl`, en la carpeta de evidencia. Commiteá y empujá ese archivo en la rama de la
    historia antes de abrir su pedido. Al final, con el pedido del repo de la historia abierto,
