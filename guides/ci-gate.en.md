@@ -208,7 +208,7 @@ and comes out **green**. The stage says "Controles del arnés: OK" and that read
 really means *there was nothing to check*.
 
 The gate judges **a diff**: it looks for stories that declare themselves `review`/`done` in THAT change. If the product's
-stories live in the specifications repo —which is the usual case in the team— and the gate is only in the code repo,
+stories live in the specifications repo —which is the usual case— and the gate is only in the code repo,
 then **the change that has to be blocked happens in a repo where the gate is not**. Measured on 2026-08-31, with the
 gate already installed a day before:
 
@@ -248,7 +248,7 @@ resources:
   repositories:
     - repository: tcg
       type: git
-      name: tycon-claude-guides/tycon-claude-guides
+      name: <harness-project>/<harness-repo>   # where your organization keeps its copy of the harness
       ref: refs/heads/main
 
 stages:
@@ -274,7 +274,7 @@ stages:
               versionSpec: '24.x'
           - script: |
               set -u
-              GATE="$(Build.SourcesDirectory)/tycon-claude-guides/scripts/ci/tycon-ci-gate.js"
+              GATE="$(Build.SourcesDirectory)/<harness-repo>/scripts/ci/tycon-ci-gate.js"
               REPO="$(Build.SourcesDirectory)/$(Build.Repository.Name)"
               # La variable trae a veces `refs/heads/main` y a veces `main`: se normaliza, porque
               # un --base mal armado hace que el portón juzgue historia vieja y no este cambio.

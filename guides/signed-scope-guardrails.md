@@ -2,7 +2,7 @@
 
 En inglés: [signed-scope-guardrails.en.md](signed-scope-guardrails.en.md).
 
-> Mecanismo TYCON para garantizar que **lo firmado por el cliente es el piso de entrega**. Stories que cubren ACs firmados NO pueden moverse a otros sprints sin aprobación escrita.
+> Mecanismo del arnés para garantizar que **lo firmado por el cliente es el piso de entrega**. Stories que cubren ACs firmados NO pueden moverse a otros sprints sin aprobación escrita.
 
 ## El problema que resolvemos
 

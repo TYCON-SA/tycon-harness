@@ -67,7 +67,7 @@ const CLAUDE_CON_SECCION = [
   '',
   '### Nombres',
   '',
-  '- Tablas sin prefijo `OC_`.',
+  '- Tablas sin prefijo `XY_`.',
   '',
   '## Después',
   '',
