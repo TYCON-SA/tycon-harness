@@ -23,7 +23,11 @@
 #   chunks escritos por la 1.12, el search sigue devolviendo las memorias viejas, y el
 #   manifest se mantiene en `version: 1` (mismo formato). Script de validación en el
 #   commit que hizo el bump.
+#   1.20.0 → 3.7.2 (para el 7/12/2026, decisión del dueño). Validado con validate-engram-upgrade.sh: la 3.7.2 lee los
+#   chunks de la 1.20, escribe el índice en versión 2, y la 1.20 (el ejecutable del respaldo de engram-upgrade.js)
+#   importa lo que escribió la 3.7.2 y encuentra las memorias: las dos conviven mientras el equipo actualiza. El paso de
+#   cada máquina lo hace engram-upgrade.js (respalda, cuenta y vuelve atrás si se pierde algo).
 #
 # Formato: una línea con la versión, sin la `v`. Los `#` son comentarios.
 
-1.20.0
+3.7.2
