@@ -86,7 +86,7 @@ memoria y polling. Después de una tanda:
 El patrón que ya usa el arnés: se inyecta un `curl` falso por PATH y el guion cree que habla con el
 servidor. Así se prueban estados que una corrida real **no puede provocar a voluntad**: una
 migración que falla, un retroceso de base de datos, el modo degradado, la activación que se cae a
-mitad. Ejemplo completo: `scripts/tests/deploy-plugin.test.sh`, 19 casos, todos de falla.
+mitad. Ejemplo completo: `deploy-plugin-template.test.sh` (hoy en el repo privado de la organización, contra la plantilla del perfil), 19 casos, todos de falla.
 
 ## Lo que NO existe
 
