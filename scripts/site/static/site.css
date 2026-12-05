@@ -222,6 +222,10 @@ select.corto.bad{border-color:var(--bad);color:var(--bad-ink)}
 .tabla2.modelos .r > .que{flex-wrap:wrap;align-content:center;column-gap:4px;row-gap:0}
 .tabla2.modelos select.corto{width:auto;min-width:13em;max-width:100%;flex:none}
 .tabla2.modelos .equiv{white-space:nowrap}
+/* La noche (historia 4.15): el trabajo y tres columnas propias — forma, proveedor y modelo —, de ancho parejo. Con la
+   grilla de tres de arriba, la cuarta celda caía en una columna de ancho cero y corría la página de costado */
+.tabla2.modelos.noche{grid-template-columns:minmax(10em,16em) repeat(3,minmax(0,1fr))}
+.tabla2.modelos.noche select.corto,.tabla2.modelos.noche input{width:100%;min-width:0}
 .agregar-revisor{display:grid;grid-template-columns:minmax(0,420px) max-content;align-items:center;gap:8px}
 .agregar-revisor select.corto{width:100%}
 .tope{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:var(--surface-2);font-size:13.5px}
@@ -411,6 +415,7 @@ pre{margin:0;padding:12px 14px;border-radius:10px;background:var(--surface-2);bo
   /* la equivalencia del modelo se parte en el teléfono: entera, corría la página de costado */
   .tabla2.modelos .equiv{white-space:normal}
   .tabla2.modelos .r > .que{grid-column:1/-1;border-bottom:0;padding-bottom:0}
+  .tabla2.modelos.noche{grid-template-columns:repeat(3,minmax(0,1fr))}
   .tabla2.repos{display:block}
   .tabla2.repos .r{display:grid;grid-template-columns:22px auto minmax(0,1fr) max-content;grid-template-areas:"d t t a" "g g p p";column-gap:8px;border-bottom:1px solid var(--line);padding:4px 0}
   .tabla2.repos .r > *{border-bottom:0;padding:2px 0}
