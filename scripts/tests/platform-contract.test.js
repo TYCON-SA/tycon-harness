@@ -896,7 +896,9 @@ test('T14 Conformance_ClickUp_DeclaredOps @story-1.9 @ac-13 — sin token, cada 
   assert.deepStrictEqual(r.problems, [], JSON.stringify(r));
   // sin token, ninguna llama a la API: cada una contesta sin_credencial
   for (const op of man.operations) {
-    const x = await P().run(op, { id: 'abc123', tag: 'story-1.9', title: 'x' }, { env: m.env });
+    // el comentario vivo (T-539) lleva su clave y su marca: sin ellas la capa lo rechaza antes del conector
+    const vivo = op === 'work-item.status-comment' ? { key: 'k1', text: require(path.join(ROOT, 'scripts', 'lib', 'platform', 'contract.js')).statusMarker('k1') } : {};
+    const x = await P().run(op, { id: 'abc123', tag: 'story-1.9', title: 'x', ...vivo }, { env: m.env });
     assert.strictEqual(x.reason, 'sin_credencial', `${op}: ${JSON.stringify(x)}`);
   }
   assert.deepStrictEqual(api.llamadas, [], 'ninguna llamada a la API');

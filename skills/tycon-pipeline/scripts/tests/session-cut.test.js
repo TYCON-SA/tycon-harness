@@ -425,7 +425,7 @@ test('T24 GanchoNuevo_ConSusRegistros @story-7.57 @ac-25', () => {
   assert.match(fs.readFileSync(path.join(RAIZ, 'adapters', 'codex', 'hooks.json'), 'utf8'), /pipeline-cut-notice/);
   assert.match(fs.readFileSync(path.join(RAIZ, 'INSTALL.md'), 'utf8'), /pipeline-cut-notice/);
   // la copia del lector del freno de producción acepta la sección
-  assert.match(fs.readFileSync(path.join(RAIZ, 'scripts', 'production', 'guard-libs', 'lib', 'tycon-config.js'), 'utf8'), /pipeline: Object\.freeze\(\{ cut_session: 'aceptada' \}\)/);
+  assert.match(fs.readFileSync(path.join(RAIZ, 'scripts', 'production', 'guard-libs', 'lib', 'tycon-config.js'), 'utf8'), /pipeline: Object\.freeze\(\{ cut_session: 'aceptada'[,} ]/);
   // lo que el marcador carga nuevo es sensible
   const { esSensible } = require(path.join(SCRIPTS, 'lib', 'save-ok.js'));
   assert.ok(esSensible('skills/tycon-pipeline/scripts/lib/session-cut.js'));

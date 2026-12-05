@@ -1034,7 +1034,10 @@ lo declarado y el archivo como quedaría, para copiarlo y abrir el pedido a mano
   esperan a una persona. Con el corte, la espera no arrastra la conversación a cada turno: la sesión nueva arranca con
   un aviso que dice qué ejecución retomar. Nunca se ofrece con un revisor, el pase adversarial o la revisión del plan en
   vuelo. Sin valor, `off`: la ejecución sigue en la misma sesión. Una máquina lo pisa con `TYCON_PIPELINE_CUT`. Queda en
-  `team-profile.json` → `pipeline.cut_session`.
+  `team-profile.json` → `pipeline.cut_session`. Y si la ejecución escribe su comentario vivo (los pasos y cada criterio)
+  en el pedido de cambio y en la tarjeta de la historia, uno solo que se edita en el lugar. Sin valor, `on`; con `off`
+  no comenta en ninguna máquina de la organización. Una sesión lo apaga para ella con `TYCON_STATUS_COMMENT=0`. Queda en
+  `team-profile.json` → `pipeline.status_comment`.
 - **Integraciones**: qué servicios usa cada máquina (el reloj de horas, la memoria, el buzón, la noche, el índice de
   código de CodeGraph); una máquina puede apagar una para ella sola. Con CodeGraph prendido, el instalador se lo instala
   a cada dev y el arnés avisa si una máquina no lo tiene. Queda en `team-profile.json`, en el repo del perfil. Lo
