@@ -145,3 +145,33 @@ test('T5 Union_ConstanciaDeOtroArchivo_SigueFrenando', (t) => {
   const p = spawnSync(process.execPath, [DISPATCH, 'pre-edit'], { input, cwd: l.r, encoding: 'utf8', env: l.env });
   assert.strictEqual(p.status, 2, `exemptions.jsonl tenía que frenar\n${p.stderr}`);
 });
+
+/** El freno de consola sobre `command`, corrido en el repo del laboratorio. `{ code, err }`. */
+function consola(l, command) {
+  const env = { ...l.env };
+  for (const k of Object.keys(env)) if (/^TYCON_|^CLAUDE_CODE_SESSION_ID$|^CODEX_/.test(k)) delete env[k];
+  env.TYCON_GUIDES_DIR = path.join(SCRIPTS, '..', '..', '..');
+  const p = spawnSync(process.execPath, [path.join(SCRIPTS, 'on-bash-write-gate.js')], { cwd: l.r, env, encoding: 'utf8',
+    input: JSON.stringify({ hook_event_name: 'PreToolUse', session_id: 's-t511', cwd: l.r, tool_name: 'Bash', tool_input: { command } }) });
+  return { code: p.status, err: p.stderr || '' };
+}
+
+test('T6 MergeFile_PorConsola_EscribeLaConstancia_Frena @T-511', (t) => {
+  // `git merge-file` escribe el resultado sobre su primer archivo. El freno de consola no lo contaba como escritura, y
+  // dejaba pasar cualquier texto sobre las exenciones en vivo sin mirarlo: el choque se cierra con la herramienta de
+  // edición (la unión, T1) o con catch-up-main.js, que miran el contenido
+  const l = lab(t);
+  const base = path.join(l.dir, 'base.jsonl');
+  const otra = path.join(l.dir, 'main.jsonl');
+  fs.writeFileSync(base, '');
+  fs.writeFileSync(otra, l.merge);
+  frena(consola(l, `git merge-file --union ${REL} ${base} ${otra}`), 'merge-file --union sobre las exenciones en vivo');
+  frena(consola(l, `git merge-file ${REL} ${base} ${otra}`), 'merge-file sin --union');
+  frena(consola(l, `git -C ${l.r} merge-file -L rama -L base -L main --union ${REL} ${base} ${otra}`), 'con -C y las etiquetas antes');
+  frena(consola(l, `git merge-file --union --diff-algorithm histogram -q -- ${REL} ${base} ${otra}`), 'con una opción con valor y --');
+  frena(consola(l, `git merge-file --union .tycon/exemptions.jsonl ${base} ${otra}`), 'sobre otra constancia');
+  // a la salida estándar no escribe el archivo; el resultado redirigido a él lo frena la regla de siempre
+  const p = consola(l, `git merge-file -p --union ${REL} ${base} ${otra}`);
+  assert.notStrictEqual(p.code, 2, `merge-file -p no escribe el archivo: no tenía que frenar\n${p.err}`);
+  frena(consola(l, `git merge-file --stdout --union ${REL} ${base} ${otra} > ${REL}`), 'el resultado redirigido al archivo');
+});

@@ -124,3 +124,15 @@ test('T7 FailOpen_Off — sin hilo dice que no lo pudo leer; apagado, nada; siem
   assert.strictEqual(bad.status, 0);
   assert.strictEqual(bad.stdout, '');
 });
+
+test('T8 OnlyThePerson @T-535 — un mensaje de otra sesión, un aviso de tarea o un encargo que sólo cita «por qué me frenó» no lo disparan', () => {
+  const h = home();
+  const tp = thread(h, [bash('t1', 'x'), blocked('t1', '⛔ FRENO')]);
+  for (const p of [
+    '<cross-session-message from="uds:/tmp/x.sock" from-name="Coordinadora">¿por qué te frenó el portón?</cross-session-message>',
+    '<task-notification><summary>por qué se bloqueó el commit</summary></task-notification>',
+    'Hacé T-535: el aviso de «por qué me frenó» salta con mensajes de otras sesiones.',
+    'Arreglá el aviso "por qué me frenó" del arnés',
+  ]) assert.strictEqual(run(h, tp, p).stdout, '', JSON.stringify(p));
+  assert.match(run(h, tp, 'ya vi el aviso, pero ¿por qué me frenó?').stdout, /FRENO/, 'la pregunta propia, sin comillas, sí');
+});

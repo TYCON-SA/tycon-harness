@@ -171,4 +171,22 @@ function versionadoSinMemo(real, memo) {
   return propio.status === 0 && enMain.status === 0 && propio.stdout.trim() === enMain.stdout.trim();
 }
 
-module.exports = { versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios };
+/**
+ * Los archivos que `git merge-file <actual> <base> <otro>` puede escribir (sus argumentos, sin opciones), o [] si deja el
+ * resultado en la salida (`-p`, `--stdout`) o en la base de objetos (`--object-id`). Escribe sobre <actual>, pero cuenta
+ * cualquiera de la lista: una opción abreviada con valor (`--marker 9`) corre las posiciones, y ante la duda el freno de
+ * constancias frena (T-511).
+ */
+function archivosDeMergeFile(args) {
+  const archivos = [];
+  for (let k = 0; k < args.length; k++) {
+    const w = args[k];
+    if (w === '--') { archivos.push(...args.slice(k + 1)); break; }
+    if (w === '-L' || w === '--diff-algorithm' || w === '--marker-size') { k++; continue; }
+    if (w === '--stdout' || w === '--object-id' || (/^-[A-Za-z]*p[A-Za-z]*$/.test(w) && !w.startsWith('-L'))) return [];
+    if (!w.startsWith('-')) archivos.push(w);
+  }
+  return archivos;
+}
+
+module.exports = { versionadoEnElArbolPropio, versionadoSinMemo, loteDelArbol, lotePropios, archivosDeMergeFile };
