@@ -60,7 +60,8 @@ test('T27 Asignados_ListaBlancaYNoMedido', () => {
     assert.strictEqual(d.estado, 'medido');
     assert.strictEqual(d.fecha, HOY);
     assert.deepStrictEqual(d.pedidos.map((p) => p.id), [11, 12, 13]);
-    for (const p of d.pedidos) assert.deepStrictEqual(Object.keys(p).sort(), ['asignado', 'dependencias', 'dias_en_estado', 'enlace', 'estado', 'id', 'proyecto', 'tipo', 'titulo']);
+    // `plataforma`: el nombre del conector de cada fila, con el que el sitio junta lo de la noche con lo de cada máquina
+    for (const p of d.pedidos) assert.deepStrictEqual(Object.keys(p).sort(), ['asignado', 'dependencias', 'dias_en_estado', 'enlace', 'estado', 'id', 'plataforma', 'proyecto', 'tipo', 'titulo']);
     assert.strictEqual(d.pedidos[0].titulo, 'TITULO-SECRETO', 'el título entra al archivo');
     assert.deepStrictEqual(d.proyectos_no_medidos, []);
     const p11 = d.pedidos[0];
@@ -316,7 +317,8 @@ test('T7 Asignados_Gitlab @story-1.7 @ac-6 — lo asignado en un repo de fuente,
     const d = leer(m);
     assert.strictEqual(d.estado, 'medido');
     assert.deepStrictEqual(d.pedidos.map((p) => [p.proyecto, p.id, p.asignado]), [['grupo/sub/web', 3, 'ana'], ['grupo/sub/web', 3, 'beto']]);
-    assert.deepStrictEqual(d.pedidos[0], { id: 3, proyecto: 'grupo/sub/web', tipo: 'issue', estado: 'open', asignado: 'ana', dias_en_estado: null, enlace: 'https://example.test/grupo/sub/web/-/issues/3', dependencias: false, titulo: 'pedido 3' });
+    // con `plataforma`: el conector de la fuente
+    assert.deepStrictEqual(d.pedidos[0], { id: 3, proyecto: 'grupo/sub/web', tipo: 'issue', estado: 'open', asignado: 'ana', dias_en_estado: null, enlace: 'https://example.test/grupo/sub/web/-/issues/3', dependencias: false, titulo: 'pedido 3', plataforma: PLAT });
     const l = llamadas(m);
     assert.strictEqual(l.length, 2);
     assert.ok(l.every((x) => x.op === 'assigned.list' && x.igual && !x.secretoEnElEntorno), `la credencial en args y no en el entorno: ${JSON.stringify(l)}`);
