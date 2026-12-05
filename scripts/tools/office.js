@@ -562,6 +562,11 @@ function buildOffice({ wip, signatures = [], coordinatorSid = null, coordinatorN
     if (!replaced && !x.mark && typeof x.stepLine === 'string' && x.stepLine) a.renglon = x.stepLine;
     a.fin = a.termina ? { hora: a.termina, dif: '', cls: '' } : null;
     if (waitingFor && !x.mark && Number.isFinite(x0.waitingSince)) a.fin.dif = `desde las ${hhmm(x0.waitingSince)}`;
+    // la espera que la sesión no repitió en 12 h venció (work-in-progress.js, T-537): no espera nada, y se dice qué esperaba
+    if (!waitingFor && !x.mark && a.fin && typeof x0.waitExpired === 'string' && Number.isFinite(x0.waitExpiredAt)) {
+      const t = new Date(x0.waitExpiredAt);
+      a.fin.dif = `venció la espera «${plain(x0.waitExpired)}» (anotada el ${t.getDate()}/${t.getMonth() + 1})`;
+    }
     // la sesión que tomó el arreglo de main lo dice, como en /wip: es uno solo para todas las que esperan
     const fixIds = (wip.mainFixers || {})[String(d.sid)];
     if (Array.isArray(fixIds) && fixIds.length && !x.mark) a.haciendo = `${a.haciendo ? `${a.haciendo} · ` : ''}arregla main (${fixIds.join(', ')})`;
