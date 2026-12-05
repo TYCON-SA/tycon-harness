@@ -1053,6 +1053,11 @@ be, to copy it and open the request by hand.
   the startup warning (1 to 99; empty means 15). Nothing with unsaved work is ever deleted, and the disk warning only
   shows the cleanup commands. A machine can override all three in its own configuration. It lives in
   `team-profile.json` → `maintenance`.
+- **The pipeline**: whether a run offers to cut the session at «Approve the plan» and «Findings», the two steps that
+  wait for a person. With the cut, the wait doesn't carry the conversation into every turn: the new session starts with
+  a notice that says which run to resume. It is never offered with a reviewer, the adversarial pass or the plan review
+  in flight. Empty means `off`: the run stays in the same session. A machine overrides it with `TYCON_PIPELINE_CUT`. It
+  lives in `team-profile.json` → `pipeline.cut_session`.
 - **Integrations**: which services each machine uses (the time clock, the memory, the mailbox, the
   night, the CodeGraph code index); a machine can turn one off for itself. With CodeGraph on, the installer sets it up
   for each dev and the harness warns when a machine lacks it. It lives in `team-profile.json`, in the profile repo. A

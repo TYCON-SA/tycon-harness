@@ -496,6 +496,8 @@ const SENSITIVE = Object.freeze([
   'scripts/lib/pipelines-block.js',
   // lo que el cierre del marcador carga para decir que la sesión termina: corre dentro de él
   'skills/tycon-pipeline/scripts/lib/resume-state.js',
+  // el corte de la sesión en un punto de control: el marcador lo carga en `cut` y en `adopt-session`, y decide si se corta
+  'skills/tycon-pipeline/scripts/lib/session-cut.js',
   // el registro de los frenos: el marcador lo carga al cerrar la ejecución de otra sesión, y en él queda el escape
   'skills/tycon-pipeline/scripts/lib/closing-record.js',
   'skills/tycon-pipeline/scripts/lib/adversarial-verdict.js', 'skills/tycon-pipeline/scripts/lib/critical-waivers.js',

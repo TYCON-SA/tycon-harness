@@ -141,7 +141,8 @@ uno de los tres motivos de `guides/workflow-orchestration.md` §2.2, tal cual: `
 - **G.ii**: con `visual_plan: true` (o `--visual-plan`) y risk NORMAL, plan visual offline con
   `scripts/visual-plan.js render`. Default OFF.
 - **H.i — sesión fresca**: el pipeline corre en sesión nueva o tras `/clear`; si la conversación ya lleva
-  trabajo sustancial ajeno, recomendarlo ANTES del «Arranque» (el user decide; el estado vive en el marker).
+  trabajo ajeno, recomendarlo ANTES del «Arranque» (decide el user; estado en el marker). Orden del dueño:
+  `marker.js order`, mismo turno.
 - **TOOL.i**: tooling esperado y ausente se AVISA en 1 línea: binario presente → su CLI vía Bash para este
   run + cómo levantar el MCP; sin binario → acción de instalación y recién ahí degradar. Sin la tool
   `Workflow` → la salida aprobada. Lista: `pipeline.js tooling-expected`.

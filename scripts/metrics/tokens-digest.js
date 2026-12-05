@@ -1121,6 +1121,43 @@ function encadenarMedidor(volcado, opciones) {
   }
 }
 
+/**
+ * Las otras sesiones de una ejecución que cambió de sesión: `{ ids, incluyeLaDelVolcado }`, o null si fue de una sola
+ * (sin `marker.sesiones`, o la lista es sólo la sesión del volcado). Un id sin forma de identificador no entra.
+ */
+function sesionesDeLaCorrida(marker, sessionId) {
+  const lista = Array.isArray(marker && marker.sesiones) ? marker.sesiones.map((s) => s && s.id).filter((id) => typeof id === 'string' && id) : [];
+  const unicos = [...new Set(lista)];
+  if (!unicos.length || (unicos.length === 1 && unicos[0] === sessionId)) return null;
+  return { ids: unicos.filter((id) => id !== sessionId), incluyeLaDelVolcado: unicos.includes(sessionId) };
+}
+
+/**
+ * Hasta cuándo trabajaron para la corrida las sesiones anteriores: hasta que la última la adoptó (`adoptedAt`). Lo que
+ * hicieron después es de otro trabajo (la ventana vieja puede seguir viva). `null` si no se sabe: entonces vale sólo la
+ * ventana de la corrida.
+ */
+function finDeLasAnteriores(marker) {
+  return ms(marker && marker.adoptedAt);
+}
+
+/**
+ * Las conversaciones (una lista de líneas cada una) juntas y en orden de hora. Una línea sin hora queda detrás de la
+ * anterior de su misma conversación; a igual hora, se respeta el orden de llegada.
+ */
+function enOrdenDeHora(conversaciones) {
+  const todas = [];
+  for (const lineas of conversaciones) {
+    let ultima = -Infinity;
+    for (const o of lineas) {
+      const t = ms(o && o.timestamp);
+      if (t !== null) ultima = t;
+      todas.push({ o, i: todas.length, t: t === null ? ultima : t });
+    }
+  }
+  return todas.sort((a, b) => (a.t - b.t) || (a.i - b.i)).map((x) => x.o);
+}
+
 function procesarCorrida(volcado, opciones) {
   const res = rescatarCorrida(volcado, opciones);
   if (res.error) return res;
@@ -1258,6 +1295,26 @@ function rescatarCorrida(volcado, opciones) {
     return res;
   }
 
+  // Una ejecución que cambió de sesión (el corte en un punto de control) tiene una conversación por sesión: se suman
+  // las de `marker.sesiones`. Si falta alguna, el total sale `parcial` con las que faltan; con una sola sesión, igual
+  // que siempre.
+  const otras = sesionesDeLaCorrida(marker, sessionId);
+  const faltan = [];
+  if (otras) {
+    if (!otras.incluyeLaDelVolcado) faltan.push(`${sessionId} (la lista de sesiones no la trae)`);
+    const conversaciones = [leido.lineas];
+    for (const id of otras.ids) {
+      const u = ubicarTranscripcion(id, projectsDir);
+      const l = u.ruta ? leerTranscripcion(u.ruta) : null;
+      if (!l || l.error) { faltan.push(id); continue; }
+      const fin = finDeLasAnteriores(marker);
+      conversaciones.push(fin === null ? l.lineas : l.lineas.filter((o) => { const t = ms(o && o.timestamp); return t === null || t <= fin; }));
+      leido.ilegibles += l.ilegibles || 0;
+    }
+    // las conversaciones juntas, en orden de hora: el hilo guardado y quien lo lea después miden esperas y orden
+    leido.lineas = enOrdenDeHora(conversaciones);
+  }
+
   // El consumo y el costo, sólo del tramo de la sesión que es de esta corrida: con varias corridas en la misma sesión,
   // cada una cargaba el consumo de las demás y el tablero lo contaba varias veces.
   const ventana = ventanaDelHilo(dump);
@@ -1280,6 +1337,11 @@ function rescatarCorrida(volcado, opciones) {
   if (c.estado === 'medido') {
     const k = costo(c.paraCosto, precios(), { ahora, proveedor });
     if (k) c.costo = k;
+  }
+  if (otras && c.estado === 'medido') {
+    c.de_sesiones = [sessionId, ...otras.ids];
+    // el barrido reintenta lo que no es `medido`: una conversación que aparece después completa el total
+    if (faltan.length) { c.estado = 'parcial'; c.motivo = `falta la conversación de: ${faltan.join(', ')}`; }
   }
   // sin nada de esta corrida en la conversación, las decisiones tampoco se miden: un cero diría «no hubo cuadros»
   c.decisiones = c.estado === 'no_medido' ? { estado: 'no_medido', motivo: c.motivo } : decisionesDe(leido.lineas, delTramo.lineas);
