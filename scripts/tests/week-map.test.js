@@ -122,3 +122,29 @@ test('T7 TextoEnCastellano @T-524 — the plain output names who opened and who 
   assert.strictEqual(r.status, 0, r.stderr);
   assert.match(r.stdout, /T-517.*abrió Hornero.*retomó Tero/);
 });
+
+test('T9 SesionViejaNoLaAbrioLaCoordinadora @T-524 — an older session in the same folder was not opened by the coordinator', () => {
+  const h = home({
+    doing: [
+      set('2026-12-02T12:00:00Z', SID.a, WT('Lechuza'), 'T-490: latido'),
+      set('2026-12-05T20:00:00Z', SID.c, WT('Lechuza'), 'T-524: mapa'),
+    ],
+    launched: [{ name: 'Lechuza', cwd: WT('Lechuza'), at: Date.parse('2026-12-05T19:59:00Z'), por: SID.k }],
+    live: [{ sessionId: SID.k, name: 'Coordinadora Macbook' }],
+  });
+  const r = ask(h);
+  const lechuzas = r.out.sesiones.filter((s) => s.nombre === 'Lechuza');
+  assert.deepStrictEqual(lechuzas.map((s) => [s.trabajos[0], s.abiertaPor]), [['T-490', null], ['T-524', 'Coordinadora Macbook']]);
+});
+
+test('T10 ElOrigenDeUnaAdopcionNoLaRetoma @T-524 — the session a run was adopted from does not count as picking it up', () => {
+  const h = home({
+    doing: [set('2026-12-05T12:00:00Z', SID.b, WT('Tero'), 'R-13: portal')],
+    gates: [{ ts: '2026-12-05T15:00:00Z', name: 'adopt-session', status: 'ok', story: 'R-13', desde: SID.a, a: SID.b, sessionId: SID.b, repoPath: WT('Tero') }],
+  });
+  const r = ask(h);
+  const t = item(r.out, 'R-13');
+  assert.strictEqual(t.abrio.nombre, 'Tero');
+  assert.deepStrictEqual(t.retomaron, []);
+  assert.strictEqual(r.out.sesiones.length, 1);
+});
