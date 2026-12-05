@@ -1,0 +1,31 @@
+{
+  "hooks": [
+    {
+      "hook": "on-bash-write-gate.js (constancias: `git merge-file` escribe su primer archivo)",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/on-bash-write-gate.js",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "_por_que": "T-511. `git merge-file <actual> <base> <otro>` deja el resultado sobre <actual>, y el freno de constancias no lo contaba como escritura: con un merge chocado en las exenciones en vivo, cualquier texto pasaba sin que nadie mirara si era la unión de las dos puntas. Esa unión se escribe con la herramienta de edición, que la verifica, o con catch-up-main.js.",
+      "cases": [
+        {
+          "id": "merge-file-sobre-exenciones-en-vivo-frena",
+          "type": "must-block",
+          "tools": ["claude"],
+          "asymmetry": "Bajo Codex el freno no frena.",
+          "setup": ["git init -q -b main .", "mkdir -p .tycon", "printf '' > .tycon/runtime-waivers.jsonl", "printf '' > /tmp/bench-t511-base.jsonl", "printf '' > /tmp/bench-t511-otro.jsonl"],
+          "stdin": {"session_id": "bench-merge-file-constancias", "tool_name": "Bash", "tool_input": {"command": "git merge-file --union .tycon/runtime-waivers.jsonl /tmp/bench-t511-base.jsonl /tmp/bench-t511-otro.jsonl"}, "cwd": "${FIXTURE}"},
+          "expect": {"exit": 2, "stderr_re": ["exención en vivo no se escribe a mano", "Cómo seguir:"]}
+        },
+        {
+          "id": "merge-file-a-la-salida-pasa",
+          "type": "must-not-block",
+          "tools": ["claude"],
+          "asymmetry": "Par del caso must-block (tools:['claude']).",
+          "setup": ["git init -q -b main .", "mkdir -p .tycon", "printf '' > .tycon/runtime-waivers.jsonl", "printf '' > /tmp/bench-t511-base.jsonl", "printf '' > /tmp/bench-t511-otro.jsonl"],
+          "stdin": {"session_id": "bench-merge-file-constancias", "tool_name": "Bash", "tool_input": {"command": "git merge-file -p --union .tycon/runtime-waivers.jsonl /tmp/bench-t511-base.jsonl /tmp/bench-t511-otro.jsonl"}, "cwd": "${FIXTURE}"},
+          "expect": {"exit": 0}
+        }
+      ]
+    }
+  ]
+}
