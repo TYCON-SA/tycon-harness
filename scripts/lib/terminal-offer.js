@@ -26,6 +26,11 @@ const LARGO = 120;
 // los canales por los que la coordinadora le escribe al dueño fuera del chat
 const CANAL = /telegram|SendUserFile|PushNotification|slack|teams|mail/i;
 
+/** ¿Es una de las firmas que sí van por la terminal (la emergencia, o lo que pide la contraseña del Mac)? */
+function vaPorLaTerminal(texto) {
+  return LEGITIMO.test(String(texto || ''));
+}
+
 /** Los comandos de firma por terminal que trae `texto`, cada uno cortado a 120 letras. Vacío si no trae ninguno. */
 function ofertas(texto) {
   const vistos = [];
@@ -102,4 +107,4 @@ function aviso({ transcript, prompt } = {}) {
   return lineas.length ? lineas.join('\n') : null;
 }
 
-module.exports = { ofertas, aviso, loQueDijo };
+module.exports = { ofertas, aviso, loQueDijo, vaPorLaTerminal };

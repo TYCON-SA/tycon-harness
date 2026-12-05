@@ -368,6 +368,10 @@ function reposDeLaSesion({ stateDir, sid, cwd }) {
 /**
  * La raíz de `{raiz}` (decisión 13): la del repo de los `--covers`, o la del archivo que corre el comando. Con
  * `--covers` de dos repos, o de un archivo que no está en ningún repo de la corrida, es ambigua.
+ * Un `{raiz}/…` que no está en el repo de la carpeta desde donde corre el humo se busca en los otros repos de la corrida:
+ * el humo de una historia corre muchas veces desde el repo de las historias y su guion vive en el del código. En dos o
+ * más de ellos, es ambigua. Un camino relativo sin `{raiz}` no se busca afuera: el humo de siempre corre desde su
+ * carpeta y no lo encontraría.
  * `{ raiz, repo, ambigua? }`.
  */
 function raizDelHumo({ argv, covers = [], cwd, repos }) {
@@ -382,6 +386,11 @@ function raizDelHumo({ argv, covers = [], cwd, repos }) {
   }
   const delCwd = raizDe(cwd);
   const archivo = archivoQueCorre(argv, { cwd, raiz: delCwd });
+  if (!archivo && argv.some((a) => String(a).includes('{raiz}'))) {
+    const conElArchivo = repos.filter((r) => r !== delCwd && archivoQueCorre(argv, { cwd, raiz: r }));
+    if (conElArchivo.length > 1) return { ambigua: `el archivo de {raiz} está en dos repos de la corrida (${conElArchivo.map((r) => path.basename(r)).join(', ')})` };
+    if (conElArchivo.length === 1) return { raiz: conElArchivo[0], repo: conElArchivo[0] };
+  }
   const repo = (archivo && raizDe(archivo)) || delCwd;
   return { raiz: repo, repo };
 }

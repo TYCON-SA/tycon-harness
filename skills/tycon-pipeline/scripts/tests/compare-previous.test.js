@@ -455,3 +455,33 @@ test('ComparePrevious_MeasureAnySpacing @story-8.260 @ac-18', () => {
     assert.strictEqual(n(`TYCON_MEASURE${sep}p95=180ms\n`), n(`TYCON_MEASURE${sep}p95=210ms\n`), JSON.stringify(sep));
   }
 });
+
+// 🔴 Falla con: `{raiz}` resuelto siempre con el repo de la carpeta desde donde corre el humo. Corrido desde el repo de
+// las historias, el humo de siempre y los dos clones buscaban el guion del repo del código en el de las historias: no
+// lo encontraban, los dos lados salían con el mismo error y la comparación daba «igual» sin haber corrido nada (T-483)
+test('T-483 Compare_RaizDesdeElRepoDeLasHistorias_UsaElRepoDelCodigo @story-8.167 @ac-18 — `{raiz}` es el repo de la corrida que tiene el archivo, aunque el humo corra desde otro', () => {
+  const L = laboratorio({ herramienta: 'console.log("raíz:", process.argv[2]);\n', cambio: 'console.log("raíz cambiada:", process.argv[2]);\n' });
+  // el repo de las historias: otro repo de git, sin el guion; la historia vive ahí y el código en el del laboratorio
+  const historias = path.join(L.base, 'historias');
+  fs.mkdirSync(path.join(historias, 'specs'), { recursive: true });
+  execFileSync('git', ['init', '-q', '-b', 'main', historias]);
+  const story = path.join(historias, 'specs', 'story-9.7-cmp.md');
+  fs.writeFileSync(story, fs.readFileSync(path.join(L.repo, 'specs', 'story-9.7-cmp.md')));
+  fs.writeFileSync(path.join(L.state, 'active', `${L.sid}.json`), JSON.stringify({ storyId: '9.7', storyPath: story, repoPath: L.repo, runDir: L.runDir, sessionId: L.sid }));
+  const desdeHistorias = (args) => spawnSync(process.execPath, [CP, ...args], { cwd: historias, encoding: 'utf8', env: L.env() });
+  // la raíz que recibe el humo de siempre
+  const raiz = desdeHistorias(['raiz', '--state-dir', L.state, '--sid', L.sid, '--', process.execPath, '{raiz}/tool.js']);
+  assert.strictEqual(raiz.stdout, L.repo, `la raíz es la del repo del código, no la de las historias: ${raiz.stdout} ${raiz.stderr}`);
+  // la comparación: corre el guion del repo del código en cada clon y ve la diferencia del cambio
+  const h = desdeHistorias(['humo', '--run-dir', L.runDir, '--state-dir', L.state, '--sid', L.sid, '--', process.execPath, '{raiz}/tool.js', 'x']);
+  const informe = cp().leerInforme(L.runDir);
+  const e = informe[informe.length - 1];
+  assert.ok(e, h.stderr);
+  assert.strictEqual(e.repo, L.repo, JSON.stringify(e));
+  assert.strictEqual(e.archivo, 'tool.js', JSON.stringify(e));
+  assert.strictEqual(e.resultado, 'distinto', `los dos lados corrieron el guion: ${JSON.stringify(e)}`);
+  assert.deepStrictEqual([e.main.exit, e.cambio.exit], [0, 0], JSON.stringify(e));
+  // un camino relativo sin `{raiz}` no se busca en otro repo: el humo de siempre corre desde la carpeta en que está y no
+  // lo encontraría, así que la comparación tampoco corre otra cosa que la que corre el humo
+  assert.strictEqual(desdeHistorias(['raiz', '--state-dir', L.state, '--sid', L.sid, '--', process.execPath, 'tool.js']).stdout, fs.realpathSync(historias));
+});
