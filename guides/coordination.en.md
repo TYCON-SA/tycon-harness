@@ -856,6 +856,16 @@ There is one per machine, and without a confirmed coordinator it exits at once. 
 turn says so with the command. `coordination.js status` shows the stuck sessions ("Trabadas") and the ones Claude Code
 closed ("Cerradas por Claude Code").
 
+### Asking a session what it is doing, without interrupting it
+
+`node "<harness>/scripts/tools/coordination.js" peek <name or start of its id>` (with `--json`, as data) says what a
+session is doing without writing to it: a message wakes it or reaches it when its step ends, and pulls it off its work.
+It gathers what others already record: its "what I am doing" note (`marker.js doing`) with its age and end time, whether
+it waits for a permission or an answer, its assignment, the last thing it said and its last steps, with the one not yet
+finished marked "corriendo". If the note is older than what it has been doing, it says so. For a command it shows its
+description, never the command. It writes nothing: not the office inbox, not its state, not its conversation (T-526,
+`scripts/lib/session-peek.js`).
+
 ### A background session's permission, as a box
 
 With the list on, a confirmed and alive coordinator and her `owner-wait` running, **the permission a background session
