@@ -37,8 +37,11 @@ retrospective one (`tycon-retrospective-capturer`) and the signed-scope one (`ty
 
 **A reviewer** is a `.md` file with frontmatter (`name`, `tools`, `model`, `description`) and a rule catalog. Each rule
 has an ID with the reviewer's prefix (`FASTAPI-C1` is critical, `FASTAPI-W1` is a warning), and each finding comes out
-as `- [FASTAPI-C1] file:line …`. Copy one of the two in the example and change its name, prefix and rules. Two packs
-cannot declare the same agent.
+as `- [FASTAPI-C1] file:line …`. Its answer always ends with the verdict line
+(`Veredicto: hallazgos (FASTAPI-C1, FASTAPI-C1) · bloquea: sí`, or `Veredicto: limpio`), with the rule once per
+finding: the harness reads it, and without that line the report counts as unread and the story does not close. Copy one
+of the two in the example, which already ask for it, and change its name, prefix and rules. Two packs cannot declare the
+same agent.
 
 **A reviewer's instructions live in its pack**: at `packs/<pack>/agents/<reviewer>.md`, or in the folder that `agents`
 declares in `pack.json`. One that is only in `agents/` at the root of the profile is a problem, and the pipeline says
