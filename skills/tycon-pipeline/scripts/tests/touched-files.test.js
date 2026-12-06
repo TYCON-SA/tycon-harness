@@ -659,10 +659,14 @@ test('T-556 Tocados_BaseDelMarcador_LoQueTrajoMainNoCuenta @T-556 — con la bas
   const { touchedFiles } = require(LIB);
   const L = labConRama();
   commitear(L, 'scripts/hooks/x.js', 'module.exports = "de la corrida";\n');
-  git(L.repo, 'checkout', '-q', 'main');
-  commitear(L, 'scripts/hooks/de-main.js', 'module.exports = "de main";\n');
-  git(L.repo, 'update-ref', 'refs/remotes/origin/main', 'main');
-  git(L.repo, 'checkout', '-q', 'story');
+  // main avanza en otra copia y llega por un fetch, como en la realidad: no es un commit de esta copia
+  const otra = path.join(L.root, 'otra');
+  execFileSync('git', ['clone', '-q', '-b', 'main', L.repo, otra], { stdio: 'ignore' });
+  fs.mkdirSync(path.join(otra, 'scripts', 'hooks'), { recursive: true });
+  fs.writeFileSync(path.join(otra, 'scripts', 'hooks', 'de-main.js'), 'module.exports = "de main";\n');
+  git(otra, 'add', '-A');
+  git(otra, 'commit', '-q', '-m', 'de main');
+  git(L.repo, 'fetch', '-q', otra, 'main:refs/remotes/origin/main');
   git(L.repo, 'merge', '-q', '--no-edit', 'refs/remotes/origin/main');
   const r = touchedFiles({ repo: L.repo, storyPath: '', baseRef: L.base, baseSource: 'marcador' });
   assert.equal(r.known, true, JSON.stringify(r));
