@@ -526,6 +526,18 @@
       "requiere": []
     },
     {
+      "__nota": "censo de reglas sin control, recomendación 2 (6/12): el freno del commit no deja pasar un mensaje que es entero una palabra genérica de la lista cerrada (wip, fix, update…); corre el hook de verdad con una HOME temporal.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/pre-commit-generic-message.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "censo de reglas sin control, recomendación 1 (6/12): fuera de una ejecución y de un camino rápido, git push pregunta en la ventana de permiso; dentro, el agente empuja su rama de trabajo solo; el commit local, el pedido y el empuje de prueba pasan afuera. Repo de git temporal con origin local, HOME temporal.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-brake-push-outside.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el freno del commit avisa, sin frenar, cuando una historia cuyo id no entra en el patrón pasa a review o done; corre el hook de verdad sobre un repo de git temporal, con una HOME temporal.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/pre-commit-story-outside.test.js",
@@ -920,6 +932,12 @@
       "__nota": "story 8.196: el camino corto no cambia de dónde salen los datos ni quién los ve — las señales del paquete en las líneas del carril, cada repo contra su base, el freno de guardar y la huella que levanta el click del dueño.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/source-signals.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 9.3: el núcleo fijo frena de verdad en todas las tecnologías — las señales de cada paquete, «no medido» sin detector, el repo que no saca las señales, la débil en castellano, la migración que borra datos y «sin pruebas» que no es verde.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/core-data-signals.test.js",
       "requiere": []
     },
     {
@@ -4224,6 +4242,12 @@
       "requiere": []
     },
     {
+      "__nota": "censo de reglas sin control, recomendación 5 (6/12): cambiar la configuración global de git lo aprueba el dueño (regla GIT-C9, escape:global-git-config): el lector (save-brake.js configGlobal) y el freno de la sesión de verdad con una casa de juguete. Leer y la configuración del repo pasan.",
+      "raiz": "arnes",
+      "ruta": "tests/global-git-config.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "los pedidos y los issues de gente de afuera del equipo en el repo público (scripts/lib/outside-contributions.js, con la regla del freno de pedidos de afuera): el renglón del resumen diario (open-prs.js --outside-from, y su forma en daily-summary.js) y el del arranque (stuck-pr-notice.js). GitHub es un gh de juguete por TYCON_GH_CMD; casas temporales. No medido no es cero. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/outside-contributions.test.js",
@@ -4359,6 +4383,12 @@
       "__nota": "los modos de trabajo como dato (scripts/lib/work-modes.js): los cuatro de fábrica, la sección work_modes de team-repos.json, la validación de cada modo (uno roto cae solo), el predeterminado que nunca falta y la línea de comandos. Todavía no la lee nada. Segundos.",
       "raiz": "arnes",
       "ruta": "tests/work-modes.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "«Corrió con» (scripts/lib/ran-with.js, T-565): la versión del arnés, el perfil, la huella de la configuración local y los modos con que arranca cada ejecución; marker.js set la anota al nacer; la vista de Ejecuciones la muestra por lista blanca con la marca «cambió desde». HOME temporal. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/ran-with.test.js",
       "requiere": []
     },
     {
@@ -4563,6 +4593,12 @@
       "__nota": "Los pedidos de cambio por la capa de plataforma: abrir uno en Azure DevOps y en GitHub contra el az y el gh de mentira (reusar el abierto, releerlo por rama si la respuesta no trae el número, lo que no abre), listar los de GitHub, el freno de un pedido por repo y los nocturnos que leen las dos plataformas.",
       "raiz": "arnes",
       "ruta": "tests/platform-change-request.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "La regla del repo que entra sólo con el sí del dueño (scripts/lib/owner-approval.js, T-568): el de mantenimiento del perfil instalado, o uno con merge.owner_approval: true para un pedido a ese mismo repo; la marca leída desde una subcarpeta y la identidad del origin.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-approval.test.js",
       "requiere": []
     },
     {

@@ -213,8 +213,9 @@ test: {
 - Next lever if more is needed: `environmentMatchGlobs` to run stores/services/utils
   in `node` (without jsdom), and fake timers in the slow files that wait for real timers.
 
-**Observability gotcha**: NEVER validate a long run
-piped to `tail`/`head` — it leaves you blind until the end. Always `> /tmp/run.log 2>&1` and read the log.
+**Observability gotcha** (recommendation): a long run piped to `tail`/`head` leaves you blind until the end. Better
+to send it to a file (`> /tmp/run.log 2>&1`) and read the log. A red hidden by the pipe is already covered by the
+exit-code rule.
 
 ### .NET (`dotnet test`)
 

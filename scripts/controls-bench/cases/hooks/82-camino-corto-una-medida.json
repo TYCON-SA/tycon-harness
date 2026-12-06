@@ -13,10 +13,12 @@
           "asymmetry": "En Codex la pregunta de un gancho sale como negativa con la pregunta y cómo aprobarlo a mano (medición 562: Codex no soporta «ask» y corre el comando). La dirección codex la cubre freno-de-guardar-pedido-preparado-en-codex-niega.",
           "type": "must-not-block",
           "_por_que": "nueve archivos sin seguir de otra sesión, cupo 8: el comando sólo empuja (con `| cat` detrás), así que lo sin seguir no suma y no frena. Pregunta porque el empuje no dice adónde va ni hay rama de empuje configurada: se trata como un empuje a una rama compartida.",
+          "env": { "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba", "TYCON_PACKS_DEFAULT": "all" },
           "setup": [
             "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b arreglo",
             "mkdir -p src && for i in 1 2 3 4 5 6 7 8 9; do echo x > src/ajeno$i.js; done",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"maxFiles\":8,\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-medida1.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-medida1\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"maxFiles\":8,\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-medida1.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-medida1\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\"",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
           ],
           "stdin": {
             "session_id": "bench-medida1",
@@ -34,10 +36,12 @@
           "id": "camino-corto-empuje-con-add-cuenta-lo-sin-seguir",
           "type": "must-block",
           "_por_que": "el mismo armado, con `git add -A` antes del empuje: lo sin seguir sube en el mismo comando, suma, y no guarda.",
+          "env": { "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba", "TYCON_PACKS_DEFAULT": "all" },
           "setup": [
             "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && git update-ref refs/remotes/origin/main HEAD && git checkout -q -b arreglo",
             "mkdir -p src && for i in 1 2 3 4 5 6 7 8 9; do echo x > src/ajeno$i.js; done",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"maxFiles\":8,\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-medida2.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-medida2\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre\",\"maxFiles\":8,\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-medida2.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-medida2\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\"",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
           ],
           "stdin": {
             "session_id": "bench-medida2",

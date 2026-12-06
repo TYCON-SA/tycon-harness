@@ -16,6 +16,18 @@ const {
   resolveStoryPath, sinFirmaNoSeEscribe, syncSessionState, writeMarker,
 } = require('./marker-shared.js');
 
+/**
+ * «Corrió con» de esta máquina, ahora (scripts/lib/ran-with.js). Nunca tira: sin la pieza (un laboratorio que copia
+ * carpetas sueltas, una máquina atrasada) queda «no_medido» con el motivo, y el marcador se escribe igual.
+ */
+function corrioCon() {
+  try {
+    return require(path.join(SCRIPTS_DIR, '..', '..', '..', 'scripts', 'lib', 'ran-with.js')).capture();
+  } catch (e) {
+    return { estado: 'no_medido', motivo: `no pude anotar con qué corrió (${(e && (e.code || e.message)) || e})`, at: nowIso() };
+  }
+}
+
 function clearMarker() {
   sinFirmaNoSeEscribe();
   const own = markerFilePath(estado.SID);
@@ -199,6 +211,8 @@ function cmdSet(payloadJson) {
       pr,
       // las sesiones que pasaron son de la corrida: heredadas, la ficha de la nueva nombraría sesiones de la anterior
       sesiones,
+      // con qué versión y configuración nació la corrida: heredado, la nueva diría que corrió con lo de la anterior
+      ranWith,
       ...carryOver
     } = existing;
     console.error(
@@ -328,6 +342,9 @@ function cmdSet(payloadJson) {
     sprint: nn(payload.sprint, nn(at(existing, 'sprint'), null)),
     sessionId: estado.SID,
     startedAt: at(existing, 'startedAt') || nowIso(),
+    // «Corrió con»: la versión del arnés y la configuración con que nació la corrida. Como el arranque, gana la
+    // existente: retomar la misma story no la vuelve a anotar.
+    ranWith: at(existing, 'ranWith') || corrioCon(),
     lastTouch: nowIso(),
     // el esquema lo trae `pipeline.js start` (2: pasos por nombre); un marcador viejo sigue sin él hasta terminar
     ...(payload.stepScheme !== undefined ? { stepScheme: payload.stepScheme } : {}),

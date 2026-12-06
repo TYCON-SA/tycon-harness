@@ -343,7 +343,10 @@ function normalizar(texto, m) {
     .replace(/"huella":"[0-9a-f]{8}"/g, '"huella":"<SELLO>"')
     .replace(/\b\d{1,2}:\d{2}(?::\d{2})?\b/g, '<HORA>')
     .replace(/\b\d+(?:[.,]\d+)?\s?(ms|s|min)\b/g, '<N> $1')
-    .replace(/"(pid|ppid|durationMs|duration_ms|ms)":\s?\d+/g, '"$1":<N>');
+    .replace(/"(pid|ppid|durationMs|duration_ms|ms)":\s?\d+/g, '"$1":<N>')
+    // «Corrió con» (T-565) dice con qué árbol y qué casa corre la prueba, no lo que hace el subcomando: se compara que
+    // esté, no su contenido (lo cubre scripts/tests/ran-with.test.js)
+    .replace(/^( *)"ranWith": \{[\s\S]*?\n\1\}/gm, '$1"ranWith": <CORRIO_CON>');
 }
 
 /**

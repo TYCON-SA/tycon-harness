@@ -110,6 +110,7 @@ const LEVELS_EN = Object.freeze({
   'escape:merge-bypass': "merge skipping main's queue and CI, or loosen the branch policies: one command, never delegated",
   'escape:external-pr': 'queue or merge a pull request from someone outside the team: one command, never delegated',
   'escape:origin-change': 'change where origin points, to the URL the box shows: one command, never delegated',
+  'escape:global-git-config': "change git's global configuration (the person's email, name, keys or aliases), the change the box shows: one command, never delegated",
 });
 
 // id, nivel, perfiles, qué aprueba
@@ -160,6 +161,7 @@ const LEVELS = Object.freeze([
   ['escape:merge-bypass', 3, AMBOS, 'mergear salteando la cola y la CI de main, o aflojar las políticas de la rama: un comando, nunca por delegación'],
   ['escape:external-pr', 3, AMBOS, 'encolar o mergear un pull request de alguien de afuera del equipo: un comando, nunca por delegación'],
   ['escape:origin-change', 3, AMBOS, 'cambiar a dónde apunta origin, a la dirección que muestra el cuadro: un comando, nunca por delegación'],
+  ['escape:global-git-config', 3, AMBOS, 'cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona), el cambio que muestra el cuadro: un comando, nunca por delegación'],
 ].map(([id, level, profiles, approves]) => Object.freeze({ id, level, profiles, approves, approvesEn: LEVELS_EN[id] || null })));
 
 // lo que cubre cada firma de hoy que no es su propio id de la tabla: las dos que juntan dos cosas de distinto peso y
@@ -241,6 +243,7 @@ const CON_NOMBRE = [
   ['merge-bypass', 'mergear salteando la cola y la CI de main, o aflojar las políticas de la rama', 'gh pr merge <n> --admin (o un merge, una regla o una política por la API)'],
   ['external-pr', 'encolar o mergear un pull request de alguien de afuera del equipo', 'el comando que encola o mergea el pull request (o la API)'],
   ['origin-change', 'cambiar a dónde apunta origin', 'git remote set-url origin <url>'],
+  ['global-git-config', 'cambiar la configuración global de git', 'git config --global <clave> <valor>'],
 ];
 
 // qué pasa si sale mal: lo dice el cuadro de opciones que arma el guion de la firma (owner-window.js `cuadroPara`). Cada
@@ -272,6 +275,7 @@ const SI_SALE_MAL = Object.freeze({
   'escape:merge-bypass': 'el cambio entra a main sin la cola ni la CI, o una política de la rama queda floja, y lo que la CI frenaba llega a main',
   'escape:external-pr': 'el código de alguien de afuera entra a main, y lo que hace corre en cada máquina que se actualiza',
   'escape:origin-change': 'el repo baja y empuja contra otra dirección, y los controles que comparan con main le creen a esa',
+  'escape:global-git-config': 'los commits de todos los repos de la máquina salen con otro correo, otro nombre u otra llave, y uno que llega a un repo público no se borra',
   'plan-approval': 'se implementa un plan que no querías; se frena la ejecución y se rehace, y nada entra a main sin revisión',
   'extra-round': 'se gasta una vuelta más de revisores; no cambia el código',
   'refresh-after-main': 'queda firmado un control con lo que trajo main; se revierte con otro pedido',
@@ -354,6 +358,7 @@ const APPROVES_EN = {
   'escape:merge-bypass': "merge skipping main's queue and CI, or loosen the branch policies",
   'escape:external-pr': 'queue or merge a pull request from someone outside the team',
   'escape:origin-change': 'change where origin points',
+  'escape:global-git-config': "change git's global configuration",
 };
 
 // las firmas que se dan sobre un archivo (`file` en vez del comando, en CON_NOMBRE): `marker.js sign-file` las pide en
@@ -453,7 +458,7 @@ const SIGNATURES = Object.freeze([
 const ESCAPES = SIGNATURES.filter((s) => s.id.startsWith('escape:')).map((s) => s.id);
 // lo que nunca se delega (delegated-signing.js NUNCA_DELEGABLES) no entra al grupo que se delega junto; editar la prueba
 // de un control tampoco: se delega sólo nombrándola
-const FUERA_DEL_GRUPO = Object.freeze(['merge-bypass', 'external-pr', 'origin-change', 'red-control-test-edit']);
+const FUERA_DEL_GRUPO = Object.freeze(['merge-bypass', 'external-pr', 'origin-change', 'global-git-config', 'red-control-test-edit']);
 const ESCAPES_DEL_GRUPO = ESCAPES.filter((id) => ![...POR_GUION, ...POR_SU_PASO].includes(id.slice('escape:'.length)) && !FUERA_DEL_GRUPO.includes(id.slice('escape:'.length)));
 
 const GROUPS = Object.freeze(Object.fromEntries(['refresh-after-main', 'adversarial-skip', 'critical-waiver', 'escape-phrases',

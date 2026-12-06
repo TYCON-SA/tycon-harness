@@ -814,6 +814,14 @@ const CAMBIO_DE_ORIGIN = 'escape:origin-change';
 function cambioDeOriginALaVista(comando) {
   try { return Boolean(require('./signature-sources.js').direccionDelCambioDeOrigin(comando)); } catch (_) { return false; }
 }
+// cambiar la configuración global de git (regla GIT-C9): la pide el freno, sólo para el `git config --global` escrito solo
+const CONFIG_GLOBAL = 'escape:global-git-config';
+/** ¿El comando es el cambio de la configuración global a la vista? El mismo lector que el freno y el cuadro. */
+function configGlobalALaVista(comando) {
+  try { return Boolean(require('./signature-sources.js').cambioDeLaConfigGlobal(comando)); } catch (_) { return false; }
+}
+// las firmas del freno cuyo comando no es un guion: su renglón lleva las palabras del comando a la vista
+const DEL_COMANDO_A_LA_VISTA = { [CAMBIO_DE_ORIGIN]: cambioDeOriginALaVista, [CONFIG_GLOBAL]: configGlobalALaVista };
 /**
  * El renglón del registro común de firmas cuando la persona aprobó con un click o un «aprobado». Con la ventana no hay
  * renglón: el freno no ve el Sí. Si no se puede escribir, la firma ya se dio: avisa por el registro de fallos del freno.
@@ -1421,8 +1429,8 @@ function porQueSinLista({ casa, arnes, env, pendientes = null, destino = null, s
 function anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, palabras, cuadro, cwd, ahora, deFondo, lista = {} }) {
   // el cambio de origin no es un guion: su renglón lleva las palabras del comando a la vista, y owner-next las rearma
   // igual (signature-list.js `aprobacionDe`, T-546)
-  if (!guion && pendientes.length === 1 && pendientes[0] === CAMBIO_DE_ORIGIN && cambioDeOriginALaVista(comando)) {
-    guion = CAMBIO_DE_ORIGIN;
+  if (!guion && pendientes.length === 1 && DEL_COMANDO_A_LA_VISTA[pendientes[0]] && DEL_COMANDO_A_LA_VISTA[pendientes[0]](comando)) {
+    guion = pendientes[0];
     palabras = String(comando).trim().split(/[ \t]+/);
   }
   if (!guion || !palabras || destino !== sesion || pendientes.length !== 1 || pendientes[0] === DESIGNACION || vaATerminal(pendientes) || !cuadro || cuadro.error) return false;
@@ -1921,6 +1929,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     const aLaVista = id === MERGE_BYPASS ? mergeALaVista(comando)
       : id === PEDIDO_DE_AFUERA ? pedidoDeAfueraALaVista(comando)
       : id === CAMBIO_DE_ORIGIN ? cambioDeOriginALaVista(comando)
+      : id === CONFIG_GLOBAL ? configGlobalALaVista(comando)
       : porVariable ? variableALaVista(nombre, s.command.split('=')[1].split(' ')[0], comando) : nombreALaVista(comando);
     if (!aLaVista) return negar(`el escape ${nombre} viene escondido (un nombre armado, env, export o una envoltura)`, pedidas);
   }
@@ -2275,7 +2284,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     const remotoConocido = aprobada.aprobacion.control_remoto;
     const conAviso = lanzarAviso ? { lanzarAviso } : {};
     // las del freno con renglón en la lista quedan en el registro común: así se ve quién las dio, y el renglón se cierra
-    if (pendientes[0] === MERGE_BYPASS || pendientes[0] === CAMBIO_DE_ORIGIN) {
+    if (pendientes[0] === MERGE_BYPASS || pendientes[0] === CAMBIO_DE_ORIGIN || pendientes[0] === CONFIG_GLOBAL) {
       anotarMergeBypass({ via: aprobada.via, sesion, destino, comando, casa, ahora, remotoConocido, firma: pendientes[0], ...conAviso });
     } else if ((firmaDe(pendientes[0]) || {}).kind === 'freno') {
       // no pasan por `firmar` ni dejan renglón: el aviso es lo único que cuenta que se dieron

@@ -119,6 +119,7 @@ en dos. En el perfil, los nombres de esta tabla se escriben sólo en `approvals.
 | `escape:merge-bypass` | 3 · irreversible | dev y mantenimiento | mergear salteando la cola y la CI de main, o aflojar las políticas de la rama: un comando, nunca por delegación | `escape:merge-bypass` |
 | `escape:external-pr` | 3 · irreversible | dev y mantenimiento | encolar o mergear un pull request de alguien de afuera del equipo: un comando, nunca por delegación | `escape:external-pr` |
 | `escape:origin-change` | 3 · irreversible | dev y mantenimiento | cambiar a dónde apunta origin, a la dirección que muestra el cuadro: un comando, nunca por delegación | `escape:origin-change` |
+| `escape:global-git-config` | 3 · irreversible | dev y mantenimiento | cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona), el cambio que muestra el cuadro: un comando, nunca por delegación | `escape:global-git-config` |
 <!-- fin: niveles -->
 
 `emergency` todavía no tiene una firma de hoy que la pida: se da con `harness.js sign emergency --reason "<por qué>"
@@ -149,7 +150,7 @@ delega nada.
 | `escape:TYCON_STATUS_GATE`, `escape:set-autonomous`, `escape:cerrar-la-ejecucion`, `escape:cerrar-como-deuda`, `escape:rojo-esperado-de-la-matriz` | el perfil las acepta, pero su comando corre sólo en la sesión que trabaja y la coordinadora no tiene cómo firmarlas desde su pestaña: hasta que tengan esa vía, las sigue aprobando una persona. Una ejecución perdida la cierra la coordinadora con `lost-run` |
 
 Quedan sólo del dueño, aunque un perfil las liste: `control-change` y todo el nivel 3 (`escape:TYCON_NEW_NAMES`,
-`emergency`, `escape:merge-bypass`, `escape:external-pr`, `escape:origin-change`, y las retiradas `escape:TYCON_SAFETY_OFF` y
+`emergency`, `escape:merge-bypass`, `escape:external-pr`, `escape:origin-change`, `escape:global-git-config`, y las retiradas `escape:TYCON_SAFETY_OFF` y
 `escape:TYCON_PROD_LINT`, que ya no apagan nada); `designation-set`,
 `designation-confirm` y `designation-withdraw`; `adhoc-lane:datos` y `adhoc-lane:sobre-cupo`; `escape:DOD_BYPASS`; `adversarial-skip` (con
 `escape:TYCON_NO_DEEP_REVIEW` y `escape:no-deep-review`); `atdd-skip`; `escape:TYCON_TEST_GATE`; `escape:story-skill-bypass`;
@@ -283,7 +284,7 @@ delicada. Es el mismo cuadro con la misma prueba: la pregunta la arma el freno, 
 sirve una vez para ese plan y vence a los 30 minutos. Lo probado es el click desde el teléfono; desde claude.ai en un
 navegador no se midió. Tu «aprobado» escrito sobre esa pregunta también sigue valiendo.
 Lo que hoy sólo se firma en la terminal (la emergencia) sigue ahí, con o sin control remoto. Las demás firmas de nivel 3
-(`control-change`, `escape:TYCON_NEW_NAMES`, `escape:merge-bypass`, `escape:external-pr` y `escape:origin-change`) se aprueban como en la
+(`control-change`, `escape:TYCON_NEW_NAMES`, `escape:merge-bypass`, `escape:external-pr`, `escape:origin-change` y `escape:global-git-config`) se aprueban como en la
 máquina, así que también a distancia.
 
 El riesgo que se acepta: quien tenga tu cuenta de claude.ai o tu teléfono con la sesión abierta puede contestar el
@@ -540,6 +541,7 @@ vuelve a pedir la firma del dueño.
 | `escape:merge-bypass` | mergear salteando la cola y la CI de main, o aflojar las políticas de la rama | `gh pr merge <n> --admin (o un merge, una regla o una política por la API)` | no, en la pestaña de esa sesión | `el mismo comando` |
 | `escape:external-pr` | encolar o mergear un pull request de alguien de afuera del equipo | `el comando que encola o mergea el pull request (o la API)` | no, en la pestaña de esa sesión | `el mismo comando` |
 | `escape:origin-change` | cambiar a dónde apunta origin | `git remote set-url origin <url>` | no, en la pestaña de esa sesión | `el mismo comando` |
+| `escape:global-git-config` | cambiar la configuración global de git | `git config --global <clave> <valor>` | no, en la pestaña de esa sesión | `el mismo comando` |
 <!-- fin: firmas -->
 
 ## Los grupos de la 8.116
@@ -708,6 +710,12 @@ cuando el comando es `git remote set-url origin <url>`, solo y con la dirección
 el click vale para ese comando y esa dirección, una vez. Una sesión de fondo la deja en tu lista: owner-next le da el
 cuadro a la coordinadora, y la sesión repite el comando. Otra forma de cambiar `origin` no se firma: el freno de
 escrituras por consola la frena y dice cómo escribirla.
+
+**Cambiar la configuración global de git (`global-git-config`) tampoco se delega.** La pide el freno de la sesión (regla
+GIT-C9) cuando el comando es `git config --global <clave> <valor>` (también `--unset`, `--add` o `git config set --global`),
+solo y a la vista. El cuadro muestra el cambio, y el click vale para ese comando, una vez. Protege el correo, el nombre, las
+llaves y los alias de la persona en todos sus repos. Leer la configuración, o cambiar la de un repo (sin `--global`), no
+pide nada; escrita de otra forma (con una variable u otro comando al lado), el freno la frena y dice cómo escribirla.
 
 **Un mensaje de la oficina nunca vale como firma ni como permiso para firmar por delegación.** Lo que el dueño le escribe a
 una sesión desde `/office` le llega como el aviso de un gancho, que la herramienta anota como aviso del sistema y no como la

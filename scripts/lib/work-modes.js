@@ -19,8 +19,9 @@
  * El validador mira sólo las dependencias de la tabla de pasos de acá (`MODE_STEPS`, `MODE_CHECKS`), no el orden de
  * `steps.js`: el orden por modo lo resuelve la ejecución que hace correr un modo.
  *
- * Nada del arnés lee los modos todavía: los va a leer la ejecución cuando corra según un modo. Hasta entonces sólo
- * los leen sus pruebas y esta línea de comandos.
+ * Nada del arnés actúa según los modos todavía: los va a leer la ejecución cuando corra según un modo. Hasta entonces
+ * los leen sus pruebas, esta línea de comandos y «Corrió con» (scripts/lib/ran-with.js), que sólo anota cuáles estaban
+ * activos al arrancar una ejecución.
  *
  *   readModes({ tree }) → { all, active, default, defaultSource, problems }
  *   validateMode(mode, { key }) → [<problema>, …]

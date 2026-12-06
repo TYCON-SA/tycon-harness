@@ -28,6 +28,8 @@ const SCRIPTS = path.join(__dirname, '..');
 // el árbol, el freno de paquetes frena todo lo que esta suite lanza. La suite fija el valor del perfil del equipo, en
 // este proceso y en todo lo que lanza.
 process.env.TYCON_PACKS_DEFAULT = 'all';
+// el escenario tiene el paquete que cubre su código de juguete: sin él, el freno de datos lo da por «no medido»
+require('./lib/core-signals-pack.js').instalar();
 const MARKER = path.join(SCRIPTS, 'marker.js');
 const saveBrake = require(path.join(SCRIPTS, 'lib', 'save-brake.js'));
 

@@ -867,3 +867,93 @@ test('QueueList_Github_TimeoutPage_RetriesWithHalf', () => {
   assert.match(no.detail, /GitHub cortó por tiempo la lista de pedidos abiertos aun de a 5: gh: HTTP 502/);
   assert.deepStrictEqual(nunca.paginas(), [20, 10, 5]);
 });
+
+// ── T-568: el repo que entra sólo con el sí del dueño ────────────────────────────────────────────────────────────
+// El repo de mantenimiento del perfil (team-repos.json → maintainers), o uno que declara merge.owner_approval: true en su
+// .tycon/advisors.yaml: el skill de merge abría ahí el pedido con auto-completar y entraba solo, sin el voto del dueño
+// (la regla del freno de pedidos a mano de la T-564). Ahora la capa lo abre en borrador, sin auto-completar, y lo dice.
+const SHOW_BORRADOR = '{ac:autoCompleteSetBy.id, msg:completionOptions.mergeCommitMessage, draft:isDraft}';
+/** Un clon con su origin y, si se pide, `merge.owner_approval: true` en su `.tycon/advisors.yaml`. */
+function clon(origin, marcado) {
+  const d = tmp('clon-');
+  spawnSync('git', ['init', '-q', d]);
+  spawnSync('git', ['-C', d, 'remote', 'add', 'origin', origin]);
+  if (marcado) { fs.mkdirSync(path.join(d, '.tycon')); fs.writeFileSync(path.join(d, '.tycon', 'advisors.yaml'), 'merge:\n  mode: pr\n  owner_approval: true\n'); }
+  return d;
+}
+/** El mundo de siempre con el repo de mantenimiento declarado en su team-repos.json. */
+function conMantenimiento(m, repo) {
+  const f = path.join(m.tree, 'team-repos.json');
+  fs.writeFileSync(f, JSON.stringify({ ...JSON.parse(fs.readFileSync(f, 'utf8')), maintainers: repo }));
+  return m;
+}
+const ORIGIN_AZ = 'https://dev.azure.com/acme/Producto/_git/Backend';
+
+test('T568_Open_Azure_MaintainersRepo_DraftWithoutAutoComplete @T-568', async () => {
+  const m = conMantenimiento(mundo(), AZ);
+  const az = conAz(m);
+  const dir = tmp('repo-');
+  const r = await abrir(m, { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: dir }, AZ);
+  assert.strictEqual(C().shapeProblem(r), null, JSON.stringify(r));
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.deepStrictEqual(r.value, { id: 101, url: 'https://dev.azure.com/acme/_apis/git/pullRequests/101', modo: 'borrador', draft: true, ownerApproval: true, reused: false });
+  assert.deepStrictEqual(az.llamadas(), [
+    { paso: 'pr-listar', args: ['repos', 'pr', 'list', '--org', ORG, '--project', 'Producto', '--repository', 'Backend', '--source-branch', 'feat/x', '--target-branch', 'main', '--status', 'active', '-o', 'json'] },
+    { paso: 'pr-crear', args: ['repos', 'pr', 'create', '--org', ORG, '--project', 'Producto', '--repository', 'Backend', '--source-branch', 'feat/x', '--target-branch', 'main', '--title', 'feat: algo [skip ci]', '--description', 'feat: algo [skip ci]\n\nel cuerpo', '--draft', 'true', '--delete-source-branch', 'true', '--squash', 'false', '-o', 'json'] },
+    { paso: 'pr-actualizar', args: ['repos', 'pr', 'update', '--id', '101', '--merge-commit-message', mensajeDeMerge(101), '--draft', 'true', '--auto-complete', 'false', '--squash', 'false', '--delete-source-branch', 'true', '-o', 'json'] },
+    { paso: 'pr-ver', args: ['repos', 'pr', 'show', '--id', '101', '--query', SHOW_BORRADOR, '-o', 'json'] },
+  ]);
+  // ninguna llamada pide el auto-completar
+  assert.ok(!az.llamadas().some((l) => l.args.join(' ').includes('--auto-complete true')), JSON.stringify(az.llamadas()));
+});
+
+test('T568_Open_Azure_MarkedRepo_Draft_OnlyForThatRepo @T-568', async () => {
+  // la carpeta declara merge.owner_approval: true y el pedido va a su repo: borrador
+  const m = mundo();
+  const az = conAz(m);
+  const r = await abrir(m, { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: clon(ORIGIN_AZ, true) }, AZ);
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.strictEqual(r.value.modo, 'borrador');
+  assert.ok(az.llamadas().find((l) => l.paso === 'pr-crear').args.includes('--draft'));
+  // la misma carpeta sin la marca: entra solo, como siempre
+  const m2 = mundo();
+  conAz(m2);
+  const r2 = await abrir(m2, { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: clon(ORIGIN_AZ, false) }, AZ);
+  assert.strictEqual(r2.value.modo, 'auto', JSON.stringify(r2));
+  // marcada, pero el pedido va a otro repo: la marca de una carpeta no habla por otro repo
+  const m3 = mundo();
+  conAz(m3);
+  const r3 = await abrir(m3, { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, repoDir: clon(ORIGIN_AZ, true) }, { ...AZ, repo: 'Frontend' });
+  assert.strictEqual(r3.value.modo, 'auto', JSON.stringify(r3));
+});
+
+test('T568_Open_Azure_ReusedPublished_BackToDraft @T-568', async () => {
+  // uno ya abierto, publicado y con auto-completar: vuelve a borrador y pierde el auto-completar
+  const m = conMantenimiento(mundo(), AZ);
+  const az = conAz(m, [pedidoAz(55, { autoCompleteSetBy: { id: 'alguien' }, isDraft: false })]);
+  const r = await abrir(m, { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: false, repoDir: tmp('repo-') }, AZ);
+  assert.strictEqual(r.ok, true, JSON.stringify(r));
+  assert.deepStrictEqual(r.value, { id: 55, url: 'https://dev.azure.com/acme/_apis/git/pullRequests/55', modo: 'borrador', draft: true, ownerApproval: true, reused: true });
+  assert.deepStrictEqual(az.llamadas().map((l) => l.paso), ['pr-listar', 'pr-actualizar', 'pr-ver']);
+  // si la plataforma no lo deja en borrador, es un «no» con su número: no se da por esperando el sí
+  const m2 = conMantenimiento(mundo(), AZ);
+  conAz(m2, [pedidoAz(55, { autoCompleteSetBy: { id: 'alguien' }, isDraft: false })]);
+  m2.env.TYCON_AZ_PR_DRAFT_IGNORED = '1';
+  const r2 = await abrir(m2, { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: false, repoDir: tmp('repo-') }, AZ);
+  assert.strictEqual(r2.ok, false, JSON.stringify(r2));
+  assert.strictEqual(r2.reason, 'rechazado');
+  assert.match(r2.detail, /#55/);
+  assert.match(r2.detail, /borrador/);
+});
+
+test('T568_Open_ConnectorWithoutDraft_RefusesWithoutCalling @T-568', async () => {
+  // un repo de GitHub marcado: su conector no abre en borrador, así que no se abre (abrirlo entraría solo)
+  const m = mundo();
+  const gh = conGh(m, {});
+  const r = await abrir(m, { sourceBranch: 'feat/x', targetBranch: 'main', text: TEXTO, deleteSourceBranch: true, waitMinutes: 0, pollSeconds: 0, repoDir: clon('https://github.com/acme/widgets.git', true) }, GH);
+  assert.strictEqual(r.ok, false, JSON.stringify(r));
+  assert.strictEqual(r.reason, 'rechazado');
+  assert.match(r.detail, /sí del dueño/);
+  assert.match(r.detail, /borrador/);
+  assert.deepStrictEqual(gh.llamadas(), []);
+});

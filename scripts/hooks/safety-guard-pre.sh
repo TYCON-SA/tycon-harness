@@ -751,8 +751,9 @@ fi
 # emergencia (lib/harness-sign.js), que la consumiría. Mira el comando sin comillas (`si''gn` es `sign`), con `sign`
 # como palabra suelta seguida de cualquier signo (`sign;true`, `sign|…`, `sign>x`). Lo que no ve: el nombre armado en
 # una variable, una copia con otro nombre o un comodín; para eso `sign` mira además quién lo lanzó y no firma si viene
-# de la herramienta. Un comando que sólo lee la biblioteca (`grep`, `cat`, `git log`…) no la corre: eso lo decide el
-# lector de marker-command.js, y si no está, se cae o no contesta en 5 s, frena. La salida va a un archivo: un programa
+# de la herramienta. Con la biblioteca, frena sólo el comando que la puede CORRER: leerla,
+# buscarla, mostrarla, guardarla en git y correr sus pruebas pasa. Lo decide el lector de marker-command.js (`leerFirma`),
+# y si no está, se cae o no contesta en 5 s, frena. La salida va a un archivo: un programa
 # colgado que dejó un hijo no la deja abierta. El archivo va en $TMPDIR con plantilla: en macOS, `mktemp` sin argumentos
 # usa la carpeta temporal del sistema aunque $TMPDIR diga otra, y en un encierro que sólo deja escribir en $TMPDIR (la
 # corrida aislada de los humos) no lo crearía, y el freno frenaría lo que sólo lee. Con un $TMPDIR que no sirve (borrado
@@ -775,7 +776,13 @@ _firma_solo_lee() {
   [[ "$_respuesta" == "firma=0" ]]
 }
 _sign_re='harness(\.js)?[^;&|]*[^[:alnum:]_-]sign([^[:alnum:]_-]|$)'
-if [[ "$_esc_cmd" =~ $_sign_re ]] || { [[ "$_esc_cmd" == *harness-sign* ]] && ! _firma_solo_lee; }; then
+# sin distinguir mayúsculas: en un disco que no las distingue, `HARNESS-SIGN.js` abre el mismo archivo
+shopt -s nocasematch
+_c3_firma=0; _c3_lib=0
+[[ "$_esc_cmd" =~ $_sign_re ]] && _c3_firma=1
+[[ "$_esc_cmd" == *harness-sign* ]] && _c3_lib=1
+shopt -u nocasematch
+if [[ "$_c3_firma" == 1 ]] || { [[ "$_c3_lib" == 1 ]] && ! _firma_solo_lee; }; then
   ESC_CARTEL="Esto lo corre la persona en su terminal, no el agente: explicale qué hay que firmar y por qué, y el comando exacto."
   block "ESC-C3" \
     "Firmar con harness.js sign, o usar la biblioteca de la emergencia, lo hace la persona en su terminal: un agente no, ni abriéndose una terminal propia." \
@@ -1147,6 +1154,32 @@ if [[ "$_esc_cmd" =~ set-url ]]; then
   if [[ -n "$_c8_url" ]]; then OW_ESCAPES+=("escape:origin-change"); fi
 fi
 
+# --- GIT-C9: la configuración global de git -------------------------------------
+# Escribir la configuración global (`git config --global …`) cambia el correo, el nombre, las llaves o los alias de la
+# persona en todos sus repos: un commit con otro correo que llega a un repo público no se borra. Escrito solo y a la
+# vista suma la firma `escape:global-git-config`: el cuadro muestra el cambio y el click vale para ese comando, nunca por
+# delegación. Escrito de otra forma (con una variable, otro comando al lado) frena y dice cómo escribirlo. Leer la
+# configuración, o escribir la del repo, pasa. Lo lee save-brake.js (`configGlobal`); si el lector no está o se
+# cae, frena: sólo se lo consulta cuando el comando nombra `config` y `--gl…`. La pauta y su porqué:
+# docs/censo-reglas-sin-control.md. Casos: scripts/tests/global-git-config.test.js.
+if [[ "$_esc_cmd" == *config* && "$_esc_cmd" == *--gl* ]]; then
+  _c9_lib="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)/skills/tycon-pipeline/scripts/lib/save-brake.js" || _c9_lib=""
+  _c9="?"
+  if [[ -n "$_c9_lib" && -f "$_c9_lib" ]] && command -v "$HNODE" >/dev/null 2>&1; then
+    _c9="$(printf '%s' "$CMD" | "$HNODE" -e 'let t="";process.stdin.on("data",(d)=>{t+=d;}).on("end",()=>{const r=require(process.argv[1]).configGlobal(t);process.stdout.write(r?(r.firma?"firma":"escondido"):"no");});' "$_c9_lib" 2>/dev/null)" || _c9="?"
+  fi
+  case "$_c9" in
+    firma) OW_ESCAPES+=("escape:global-git-config") ;;
+    no) ;;
+    escondido) block "GIT-C9" \
+        "Cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona) lo aprueba la persona, y así escrito (con una variable, una sustitución u otro comando al lado) no se puede mostrar en el cuadro." \
+        "Escribilo solo y a la vista, por ejemplo git config --global user.email <correo>: la persona lo aprueba en la ventana. Si es para un repo solo, sin --global: git config user.email <correo>." ;;
+    *) block "GIT-C9" \
+        "No pude leer si este comando cambia la configuración global de git, que aprueba la persona." \
+        "Si sólo lee, usá git config --global --get <clave>. Si la cambia, decíselo a la persona y escribilo solo y a la vista: git config --global <clave> <valor>." ;;
+  esac
+fi
+
 # --- La ventana de permiso: las firmas del dueño -----------------------------
 # Una sola consulta a lib/owner-window.js con las firmas `freno` que juntaron ESC-C1, ESC-C3 y ESC-C4; las de los
 # guiones (aprobar el plan, ESC-C6; aprobar un control, ESC-C7; eximir un crítico, la vuelta extra, …) las lee el propio
@@ -1168,6 +1201,7 @@ ow_regla() { # $1 = la firma → la regla con que frena o deja constancia
     escape:merge-bypass) echo "GIT-C5" ;;
     escape:external-pr) echo "GIT-C7" ;;
     escape:origin-change) echo "GIT-C8" ;;
+    escape:global-git-config) echo "GIT-C9" ;;
     *) echo "ESC-C3" ;;
   esac
 }
@@ -1226,6 +1260,9 @@ Primero lo que no necesita a la persona: lo de «Alternativa». Si no se puede, 
     escape:origin-change) block "GIT-C8" \
         "Cambiar a dónde apunta origin lo aprueba la persona, una vez por comando y para la dirección que muestra el cuadro, y nunca por delegación: los controles que comparan con main le creen a origin." \
         "Decíselo a la persona con la dirección nueva y por qué. ${alt:-Lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito.}" ;;
+    escape:global-git-config) block "GIT-C9" \
+        "Cambiar la configuración global de git (el correo, el nombre, las llaves o los alias de la persona) lo aprueba la persona, una vez por comando y para el cambio que muestra el cuadro, y nunca por delegación." \
+        "Decíselo a la persona con el cambio y por qué; si es para un repo solo, va sin --global. ${alt:-Lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito.}" ;;
     *) [ "$regla" = "ESC-C3" ] && BLOCK_MOTIVO="firma-fuera-de-la-ventana"; block "$regla" \
         "Esto lo firma la persona, y este comando no la puede pedir en la ventana de permiso." \
         "${alt:-Corré el comando de la firma en su forma exacta, solo: la persona lo aprueba en la ventana o, sin ventana, con un click en el cuadro de opciones o un «aprobado» escrito (lo irreversible, en su terminal).}" ;;
@@ -1625,7 +1662,7 @@ if [[ "$CMD" == *git* ]] && { [[ "$CMD" == *reset* || "$CMD" == *stash* || "$CMD
       if [[ -n "$_c6_motivos" ]]; then
         block "GIT-C6" \
           "${_c6_motivos}. Esos cambios pueden ser de otra sesión o de la persona." \
-          "Si son tuyos, guardalos antes con un commit de trabajo en curso (git add <tus archivos> && git commit -m wip) y deshacelo después; para esconder sólo lo tuyo, git stash push -m <etiqueta> -- <tus archivos>. Si no son tuyos, no los toques: avisale a la persona."
+          "Si son tuyos, guardalos antes con un commit de trabajo en curso (git add <tus archivos> && git commit -m 'trabajo en curso: <qué>') y deshacelo después; para esconder sólo lo tuyo, git stash push -m <etiqueta> -- <tus archivos>. Si no son tuyos, no los toques: avisale a la persona."
       fi
     else
       block "GIT-C6" \
