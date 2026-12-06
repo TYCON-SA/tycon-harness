@@ -571,8 +571,9 @@ function requiereSensible(texto, lista = catalogo().REQUIERE_SENSIBLE) {
   const nombre = `['"\`](?:[^'"\`]*/)?(?:${nombres})(?:\\.js)?['"\`]`;
   if (new RegExp(`(?:require\\s*\\(\\s*|from\\s+)${nombre}`, 'i').test(texto)) return true;
   // la ruta armada: `require(path.join(raiz, 'lib', 'approvals.js'))`, con `path.resolve` o `join` suelto, o con `import(…)`;
-  // el nombre es el último argumento, y los argumentos pueden traer una llamada adentro (`os.homedir()`)
-  return new RegExp(`(?:require|import)\\s*\\(\\s*(?:path\\s*\\.\\s*)?(?:join|resolve)\\s*\\((?:[^()]|\\([^()]*\\))*?${nombre}\\s*\\)`, 'i').test(texto);
+  // el nombre es el último argumento (con o sin coma final), y los argumentos pueden traer llamadas adentro, hasta dos
+  // niveles (`path.dirname(path.resolve(r))`)
+  return new RegExp(`(?:require|import)\\s*\\(\\s*(?:path\\s*\\.\\s*)?(?:join|resolve)\\s*\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*?${nombre}\\s*,?\\s*\\)`, 'i').test(texto);
 }
 
 /**
