@@ -17,6 +17,9 @@
  *  - lo que borra en bloque sin nombrar la carpeta (`git clean -fd`, `git reset --hard`, `git stash -u`,
  *    `find . -delete` desde la raíz) y un texto que llega a un shell por otro lado (`echo "rm …" | sh`, el cuerpo de
  *    un heredoc a `bash`);
+ *  - formas raras que frenan de más o de menos sin que lo valga leerlas: una ruta armada que nombra sólo `.tycon`
+ *    (`rm -rf $(pwd)/.tycon`), el filtro de un `find .tycon -name '*.tmp' -exec rm`, y un `rm *` sin `-r` en la carpeta
+ *    de arriba de un subproyecto con su propio `.tycon`;
  *  - un programa que borra (`node -e "fs.unlinkSync(…)"`, `os.remove`, `shutil.rmtree`): leer su texto frena también
  *    los programas que sólo nombran la llamada en una cadena (como las pruebas de este freno), y el objetivo es cero
  *    frenos de más.
@@ -64,7 +67,9 @@ function raizDelRepo(abs) {
  * la raíz del repo tampoco (se borra el repo entero, no una firma). Lo que no está en el disco no tiene firma que sacar:
  * una ruta mal leída de un texto no frena.
  */
-function alcanzadas(abs) {
+function alcanzadas(ruta) {
+  // con los `..` resueltos: la raíz se busca por las carpetas de verdad, no por las que nombra el texto
+  const abs = path.resolve(ruta);
   if (fs.existsSync(path.join(abs, '.git'))) return [];
   const directo = tipoDe(abs);
   if (directo) return existe(abs) && raizDelRepo(abs) ? [directo] : [];
@@ -89,6 +94,8 @@ function deGit(tramo) {
   }
   const sub = words[i];
   if (sub !== 'rm' && sub !== 'mv') return [];
+  // un ensayo (`-n`, `--dry-run`) no borra ni mueve nada
+  if (words.slice(i + 1).some((w) => w === '--dry-run' || /^-[a-zA-Z]*n[a-zA-Z]*$/.test(w))) return [];
   const sueltos = words.slice(i + 1).filter((w) => !w.startsWith('-'));
   return (sub === 'mv' ? sueltos.slice(0, -1) : sueltos).map((raw) => ({ raw, ...(base ? { base } : {}) }));
 }
@@ -173,7 +180,10 @@ function deXargs(texto) {
       if (!borraOMueve(w, k)) continue;
       for (const antes of partes.slice(0, i)) {
         const a = palabrasEnteras(antes.trim().replace(PREFIJO, '')).filter((x) => x !== '');
-        for (const raw of a.slice(1)) if (!raw.startsWith('-')) out.push({ raw });
+        const sueltas = a.slice(1).filter((raw) => !raw.startsWith('-'));
+        for (const raw of sueltas) out.push({ raw });
+        // `ls` o `find` sin carpeta listan la carpeta donde corren (la de un `cd .tycon/exemptions`)
+        if (!sueltas.length && ['ls', 'find'].includes(programa(a[0]))) out.push({ raw: '.' });
       }
     }
   }
@@ -199,7 +209,8 @@ function firmasBorradas(cmd, cwd, { powershell = false } = {}) {
   };
   const enteros = comandosAnidados(s).flatMap(conCmd);
   const anidados = enteros.flatMap((t) => tramos(t)).flatMap(conCmd);
-  const todos = anidados.flatMap((t) => tramos(t));
+  // un `&` suelto (al fondo) también separa comandos
+  const todos = anidados.flatMap((t) => tramos(t)).flatMap((t) => t.split(/(?<![&>|])&(?![&>])/));
   for (const t of todos) {
     const words = palabras(String(t).trim().replace(PREFIJO, '')).filter((w) => w !== '');
     const m = borraOMueve(words, 0) && SUSTITUCION_QUE_NOMBRA.exec(t);

@@ -226,3 +226,15 @@ test('T14 SegundaVueltaDelPase_Pasan — un comentario que nombra la carpeta y l
   frena(lab, 'ls .tycon/exemptions/* | xargs -n 1 rm', EXENCION);
   frena(lab, "find .tycon/exemptions -name '*.json' -exec git rm {} \\;", EXENCION);
 });
+
+// la tercera vuelta del pase: el `&` al fondo, el ensayo de git, `..` en la ruta y `ls | xargs rm` desde la carpeta
+test('T15 TerceraVueltaDelPase — & al fondo, git rm -n, una ruta con .. y ls | xargs rm después de un cd', (t) => {
+  const lab = laboratorio(t);
+  frena(lab, 'cd .tycon/exemptions && ls | xargs rm', EXENCION);
+  for (const cmd of ['rm -rf build & cat .tycon/exemptions/abc.json', 'git rm -n .tycon/exemptions/abc.json',
+    'git rm --dry-run -r .tycon/exemptions']) pasa(lab, cmd);
+  const suelta = path.join(lab.raiz, 'plana');
+  fs.mkdirSync(path.join(suelta, '.tycon', 'exemptions'), { recursive: true });
+  fs.writeFileSync(path.join(suelta, '.tycon', 'exemptions', 'a.json'), '{}\n');
+  pasa(lab, `rm -rf ${lab.repo}/../plana/.tycon/exemptions`, lab.raiz);
+});
