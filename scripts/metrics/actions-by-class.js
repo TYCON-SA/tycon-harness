@@ -78,10 +78,10 @@ function sinComillas(s) {
   return s.replace(/'[^']*'/g, "''").replace(/"(?:\\.|[^"\\])*"/g, '""');
 }
 
-/** La clase de un pedazo de comando (sin `;`, `&&`, `|`). `raw` trae las comillas, para el SQL. */
-function clasePedazo(raw) { return clasePedazoConMotivo(raw).clase; }
-
-/** Lo mismo, con la palabra que decidió (para nombrar lo que queda sin clasificar). */
+/**
+ * La clase de un pedazo de comando (sin `;`, `&&`, `|`), con la palabra que decidió (para nombrar lo que queda sin
+ * clasificar). `raw` trae las comillas, para el SQL.
+ */
 function clasePedazoConMotivo(raw) {
   let s = raw.trim();
   if (!s || s.startsWith('#')) return { clase: NEUTRO };
