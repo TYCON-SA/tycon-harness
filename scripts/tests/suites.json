@@ -6600,6 +6600,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-528: las acciones de los agentes por clase, por repo y por semana. Sólo lee registros de mentira en un tmpdir.",
+      "raiz": "arnes",
+      "ruta": "tests/actions-by-class.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/agents-per-run.test.js",
       "requiere": []
