@@ -31,6 +31,13 @@
  * comodín, un `@archivo`) es una falta. Fuera de esa pregunta mira sólo el texto del comando, con el lector de
  * el lector de `az` de su conector (`faltasDe`).
  *
+ * EL REPO QUE ENTRA SÓLO CON EL SÍ DEL DUEÑO. El de mantenimiento del perfil instalado (`maintainers` de
+ * team-repos.json), o uno que declara `merge.owner_approval: true` en su `.tycon/advisors.yaml`. Ahí no se crea un pedido
+ * con `--auto-complete`: sin revisores obligatorios se completaría solo apenas pasan sus controles, sin el voto del dueño.
+ * El freno frena ese create —borrador o no, a cualquier rama, también con el prefijo— y ofrece una sola salida: crearlo
+ * en borrador y publicarlo con las banderas de cierre después del sí. El repo sale de `--repository` (con `--project` y la
+ * organización si vienen escritos) o, sin él, del origin de la carpeta del comando.
+ *
  * QUÉ NO HACE. Un borrador recién creado no se toca (no se completa solo por definición) y lo dice.
  * `--help`, listar, mostrar y abandonar tampoco. Salida para el caso puntual —incluido el legítimo
  * de apagar el auto-complete para retener una entrega—: `TYCON_PR_BY_HAND=1` como prefijo PEGADO al
@@ -279,6 +286,76 @@ function orgDelComando(seg) {
   return org && org.literal ? org.texto : null;
 }
 
+// ── El repo que entra sólo con el sí del dueño ──
+// Es el de mantenimiento que declara el perfil instalado (`maintainers` del team-repos.json del arnés que corre este
+// freno, nunca el del repo del pedido: la rama no elige sus reglas), o uno cuyo `.tycon/advisors.yaml` declara
+// `merge.owner_approval: true`. Ahí un pedido con `--auto-complete true` se completa solo apenas pasan sus controles,
+// sin el voto del dueño: se crea en borrador y se publica con las banderas de cierre después del sí.
+const ARNES = path.join(__dirname, '..', '..');
+const minuscula = (v) => { const s = String(v == null ? '' : v); try { return decodeURIComponent(s).toLowerCase(); } catch { return s.toLowerCase(); } };
+/** El repo de mantenimiento del perfil instalado (`{ org, project, repo }` de Azure), o null. */
+function repoDeMantenimiento() {
+  try {
+    const m = JSON.parse(fs.readFileSync(path.join(ARNES, 'team-repos.json'), 'utf8')).maintainers;
+    return m && m.platform === 'azure' && m.repo ? m : null;
+  } catch { return null; }
+}
+/** `{ org, project, repo }` del repo de Azure DevOps de una dirección de remoto (la lee harness-repo.js), o null. */
+function repoAzureDe(url) {
+  const id = require(path.join(__dirname, '..', 'lib', 'harness-repo.js')).identidadAzure(url);
+  return id ? { org: id.org, project: id.proyecto, repo: id.repo } : null;
+}
+/** ¿Los dos nombran el mismo repo? Lo que uno de los dos no dice no se compara. */
+function mismoRepo(a, b) {
+  if (!a || !b || minuscula(a.repo) !== minuscula(b.repo)) return false;
+  if (a.project && b.project && minuscula(a.project) !== minuscula(b.project)) return false;
+  return !(a.org && b.org && minuscula(a.org) !== minuscula(b.org));
+}
+let remotoLeido;   // el origin de la carpeta del evento, leído una vez
+function repoDeLaCarpeta() {
+  if (remotoLeido === undefined) {
+    const r = require('child_process').spawnSync('git', ['-C', carpeta, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 3000, windowsHide: true });
+    remotoLeido = r.status === 0 ? repoAzureDe(r.stdout) : null;
+  }
+  return remotoLeido;
+}
+/** ¿El repo de la carpeta declara `merge.owner_approval: true` en su `.tycon/advisors.yaml`? */
+function marcadoPorElRepo(dir) {
+  let d = path.resolve(dir);
+  for (let i = 0; i < 64; i++) {
+    if (fs.existsSync(path.join(d, '.git'))) {
+      let texto;
+      try { texto = fs.readFileSync(path.join(d, '.tycon', 'advisors.yaml'), 'utf8'); } catch { return false; }
+      let enMerge = false;
+      for (const linea of texto.split(/\r?\n/)) {
+        if (/^merge:\s*(#.*)?$/.test(linea)) { enMerge = true; continue; }
+        if (/^\S/.test(linea)) enMerge = false;
+        if (enMerge && /^\s+owner_approval:\s*["']?true["']?\s*(#.*)?$/i.test(linea)) return true;
+      }
+      return false;
+    }
+    const arriba = path.dirname(d);
+    if (arriba === d) return false;
+    d = arriba;
+  }
+  return false;
+}
+/** ¿El pedido de este tramo va a un repo que entra sólo con el sí del dueño? Un `--repository` ilegible no se juzga acá. */
+function pideElSiDelDueno(seg) {
+  const repo = az.valorDe(seg, 'repository', 'r');
+  if (repo && !repo.literal) return false;
+  const carpetaRepo = repoDeLaCarpeta();
+  let destino = carpetaRepo;
+  if (repo) {
+    const proyecto = az.valorDe(seg, 'project', 'p');
+    destino = { repo: repo.texto, project: proyecto && proyecto.literal ? proyecto.texto : null };
+  }
+  if (!destino) return false;
+  if (mismoRepo(destino, repoDeMantenimiento())) return true;
+  return mismoRepo(destino, carpetaRepo) && marcadoPorElRepo(carpeta);
+}
+const FALTA_DEL_DUENO = 'este repo entra sólo con el sí del dueño: con `--auto-complete` el pedido se completa solo apenas pasan sus controles, sin su voto. Se crea en borrador (`--draft true`) y sin `--auto-complete`';
+
 let huboEscape = false;   // ¿ya se anotó el escape de este comando?
 // ¿este freno llegó a JUZGAR algún segmento? Un `--help`, un pull request que va a `dev` o un
 // borrador son cosas que él mismo declara fuera de su alcance: anotarles un `paso` mete en su
@@ -335,6 +412,18 @@ for (const seg of tramos) {
   const verbo = az.verboDePr(seg);
   if (verbo !== 'create' && verbo !== 'update') continue;
 
+  // En un repo que entra sólo con el sí del dueño, un create con `--auto-complete` (o con un valor que no se lee) frena
+  // vaya a la rama que vaya, borrador o no, y el prefijo no lo cubre: el sí es del dueño, no de quien arma el pedido.
+  const delDueno = verbo === 'create' && pideElSiDelDueno(seg);
+  if (delDueno) {
+    const ac = az.valorDe(seg, 'auto-complete');
+    if (ac && (!ac.literal || !az.esFalso(ac.texto))) {
+      huboJuicio = true;
+      problemas.push({ seg, verbo, delDueno, faltas: [FALTA_DEL_DUENO] });
+      continue;
+    }
+  }
+
   // La regla vive en `faltasDe` (el lector de `az` de su conector): la misma que lee la revisión nocturna de las ejecuciones.
   // Se juzga ANTES de mirar el prefijo: un prefijo puesto sobre un tramo que pasaría igual no es un salteo, y anotarlo
   // llenaba el registro de salteos que no eran.
@@ -366,13 +455,16 @@ for (const seg of tramos) {
   // Una línea por tramo: un borrador con el prefijo dice las dos cosas en la misma línea.
   const SOBRA = 'TYCON_PR_BY_HAND=1: el prefijo sobra, este pedido pasa igual sin él; no lo anoto como salteo.';
   if (borrador) {
-    console.error(`${TAG} ${sobra ? SOBRA + ' ' : ''}borrador (--draft): no lo freno ahora, un borrador no se completa solo. Al publicarlo (--draft false) van a hacer falta --auto-complete true --squash false --delete-source-branch <true|false>.`);
+    const publicar = delDueno
+      ? 'Este repo entra sólo con el sí del dueño: pasale el número a quien lo pide y publicalo recién con el sí (--draft false --auto-complete true --squash false --delete-source-branch <true|false>).'
+      : 'Al publicarlo (--draft false) van a hacer falta --auto-complete true --squash false --delete-source-branch <true|false>.';
+    console.error(`${TAG} ${sobra ? SOBRA + ' ' : ''}borrador (--draft): no lo freno ahora, un borrador no se completa solo. ${publicar}`);
     continue;
   }
   if (sobra) console.error(`${TAG} ${SOBRA}`);
   if (!juzgado) continue;
   huboJuicio = true;
-  if (faltas.length) problemas.push({ seg, verbo, faltas });
+  if (faltas.length) problemas.push({ seg, verbo, delDueno, faltas });
 }
 
 // 🔴 UNA DECISIÓN, UNA LÍNEA — y el veredicto es el que tuvo EL COMANDO, no cada segmento.
@@ -410,6 +502,26 @@ const detalle = problemas.map((p) => {
   const rotulo = p.verbo === 'create' ? 'CREAR' : (p.verbo === 'update' ? 'ACTUALIZAR' : 'NO PUEDO LEER');
   return `  ${rotulo}: ${cabeza}${cabeza.length >= 110 ? '…' : ''}\n${p.faltas.map((f) => `    · ${f}`).join('\n')}`;
 }).join('\n');
+
+// En un repo que entra sólo con el sí del dueño hay una sola salida: el borrador. Ni las banderas ni el skill de merge,
+// que crean el pedido con auto-completar.
+if (problemas.some((p) => p.delDueno)) {
+  console.error(`🔴 Este pedido va a un repo que entra sólo con el sí del dueño:
+${detalle}
+
+Ahí el pedido no se completa solo. Se crea en borrador: el mismo create, sin --auto-complete y con
+
+  --source-branch ${rama} --draft true
+
+y se le pasa el número a quien pide el sí. Con el sí, se publica con el update del pedido:
+
+  --id <n> --draft false --delete-source-branch true --auto-complete true --squash false
+
+El prefijo TYCON_PR_BY_HAND=1 no reemplaza el sí del dueño.
+
+Cómo seguir: creá el pedido en borrador.`);
+  process.exit(2);
+}
 
 const soloUpdates = problemas.every((p) => p.verbo === 'update');
 // Lo que va a mano: al crear, las tres banderas; al actualizar, sin `--source-branch` (az no lo acepta ahí) y con la

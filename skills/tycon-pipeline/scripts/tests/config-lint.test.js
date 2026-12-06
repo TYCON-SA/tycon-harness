@@ -75,6 +75,7 @@ test('merge.check (el control que espera un pedido de GitHub) es una llave conoc
   assert.deepEqual(cl.lintEsquema('merge:\n  mode: pr\n  check: "validacion (Veredicto del cambio)"\n'), []);
   // y la inventada de al lado se sigue acusando
   assert.equal(cl.lintEsquema('merge:\n  mode: pr\n  check: x\n  checks: [a, b]\n').length, 1);
+  assert.deepEqual(cl.lintEsquema('merge:\n  mode: pr\n  owner_approval: true\n'), [], 'owner_approval es una llave conocida de merge');
 });
 
 test('las llaves del PORTÓN E2E no se acusan: bundle (con sus tres hijas) y required_env', () => {
