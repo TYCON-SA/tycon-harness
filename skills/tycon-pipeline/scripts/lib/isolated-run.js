@@ -432,7 +432,8 @@ function exec({ argv, raices = [], env = process.env, userInfo, cwd = process.cw
       nuevo.ANTHROPIC_API_KEY = llaveDePrueba;
       err(`[aislada] la casa aparte lleva la llave de prueba (${TEST_KEY_VAR}) como ANTHROPIC_API_KEY; la credencial de afuera no llega\n`);
     }
-    Object.assign(nuevo, { HOME: home, USERPROFILE: home, TMPDIR: tmp, TMP: tmp, TEMP: tmp, TYCON_TEST_RUN: '1',
+    // el navegador apagado (TYCON_CHROME=0), como en las suites: un humo en la casa aparte no abre una ventana
+    Object.assign(nuevo, { HOME: home, USERPROFILE: home, TMPDIR: tmp, TMP: tmp, TEMP: tmp, TYCON_TEST_RUN: '1', TYCON_CHROME: '0',
       // la cobertura de quien llama queda fuera del encierro: su aviso, distinto en cada corrida, ensuciaría la salida
       NODE_V8_COVERAGE: '',
       [ROOTS_VAR]: JSON.stringify(raicesVigiladas), [LOG_VAR]: log, [ALLOW_VAR]: JSON.stringify(admitidas) });
@@ -502,7 +503,7 @@ function exec({ argv, raices = [], env = process.env, userInfo, cwd = process.cw
   });
 }
 
-module.exports = { decide, exec, programas, esLaboratorio, sinEnvolturas, noSeAdmite, negadasDelEncierro };
+module.exports = { decide, exec, programas, esLaboratorio, sinEnvolturas, envolturas, noSeAdmite, negadasDelEncierro };
 
 if (require.main === module) {
   const argv = process.argv.slice(2);

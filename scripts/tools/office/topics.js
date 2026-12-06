@@ -34,13 +34,18 @@ const NOTE_NO_MODEL = 'Sin modelo: los temas salen de los títulos de los pedido
 const NOTE_CAP = 'Llegó al tope de hoy: lo nuevo va a «Otros» hasta mañana';
 const NOTE_LIST = 'La lista privada no se pudo leer: lo nuevo va a «Otros» y nada se manda al modelo';
 const MOTIVE_LIST = 'lista_privada';
+// el respaldo por el servicio local no va en silencio: la tabla dice qué variable le falta a esta máquina
+const noteLocal = (variable) => `Los temas van por el servicio local: a esta máquina le falta ${variable}`;
 const BATCH = 30;
 const MAX_TOPIC_WORDS = 3;
 const MAX_TOPIC_CHARS = 40;
 const DEFAULT_TIMEOUT_MS = 30000;
+// el tope de la respuesta: una lista de hasta BATCH temas de una a tres palabras entra holgada
+const TOPICS_MAX_TOKENS = 500;
 const TAGS_TIMEOUT_MS = 3000;
 const CALL_MARGIN_MS = 1000;
-const MAY_HAVE_SPENT = new Set(['tiempo', 'respuesta_ilegible']);
+// una respuesta que llegó tarde, ilegible o cortada por el tope pudo gastar
+const MAY_HAVE_SPENT = new Set(['tiempo', 'respuesta_ilegible', 'cortada']);
 const BACKOFF_MS = 5 * 60000;
 const LOCK_STALE_MS = 2 * 60000;
 const DEFAULT_TOKENS_CAP = 20000;
@@ -208,6 +213,7 @@ function tableNote(state, nowMs) {
   if (state && state.sinModelo) return NOTE_NO_MODEL;
   if (state && state.motivo === 'tope' && Number.isFinite(state.nextAt) && nowMs < state.nextAt) return NOTE_CAP;
   if (state && state.motivo === MOTIVE_LIST) return NOTE_LIST;
+  if (state && typeof state.local === 'string' && state.local) return noteLocal(state.local);
   return null;
 }
 
@@ -242,42 +248,23 @@ async function localModelName(model, fetchImpl) {
   } catch { return null; }
 }
 
-async function callLocal({ model, prompt, fetchImpl, timeoutMs }) {
-  let res;
-  let raw;
-  try {
-    [res, raw] = await withTimeout(timeoutMs, async (signal) => {
-      const r = await fetchImpl(`${LOCAL_SERVICE}/api/chat`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model, stream: false, options: { temperature: 0.2 }, messages: [{ role: 'user', content: prompt }] }),
-        signal,
-      });
-      return [r, r && r.ok ? await r.text() : null];
-    });
-  } catch (e) { return { ok: false, fallo: e && e.name === 'AbortError' ? 'tiempo' : 'red' }; }
-  if (!res || !res.ok) return { ok: false, fallo: 'http' };
-  let body;
-  try { body = JSON.parse(raw); } catch { return { ok: false, fallo: 'respuesta_ilegible' }; }
-  const texto = body && body.message && typeof body.message.content === 'string' ? body.message.content.trim() : null;
-  if (texto === null) return { ok: false, fallo: 'respuesta_ilegible' };
-  const n = (x) => (Number.isFinite(x) ? x : null);
-  const tokens = n(body.prompt_eval_count) !== null || n(body.eval_count) !== null ? { entrada: n(body.prompt_eval_count), salida: n(body.eval_count) } : null;
-  return { ok: true, texto, tokens };
-}
-
-/** Cómo llamar al modelo de la organización: `{ call }`, o `{ none: motivo }` si no hay. No prueba otro. */
+/**
+ * Cómo llamar al modelo de la organización: `{ call }`, o `{ none: motivo }` si no hay. No prueba otro. La llamada es la
+ * única de la noche (scripts/lib/nightly-call.js, por `instinct-model.llamar`), con la elección tal cual. El único respaldo:
+ * Ollama Cloud en una máquina sin la llave de esa elección va al servicio local con el mismo modelo (con el nombre que el
+ * servicio tiene registrado), y `local` nombra la variable que falta, para que la tabla lo diga.
+ */
 async function resolveModel({ orgConfig, env, fetchImpl, timeoutMs }) {
   const { resolveNightly } = require(path.join(ROOT, 'scripts', 'lib', 'nightly-model.js'));
+  const { llamar } = require(path.join(ROOT, 'scripts', 'instincts', 'instinct-model.js'));
   const r = resolveNightly({ orgConfig, env });
-  if (r.ok) {
-    const { llamar } = require(path.join(ROOT, 'scripts', 'instincts', 'instinct-model.js'));
-    return { call: (prompt) => llamar({ nightly: r, prompt, env, fetchImpl, timeoutMs }) };
-  }
-  if (r.status === 'no-secret' && r.provider === 'ollama') {
+  if (r.ok) return { call: (prompt) => llamar({ nightly: r, prompt, env, fetchImpl, timeoutMs, maxTokens: TOPICS_MAX_TOKENS }) };
+  if (r.status === 'no-secret' && r.provider === 'ollama' && r.access === 'api_key') {
+    const falta = r.secret && r.secret.env;
     const model = await localModelName(r.model, fetchImpl);
-    if (model) return { call: (prompt) => callLocal({ model, prompt, fetchImpl, timeoutMs }) };
-    return { none: `sin la llave de la noche, y el servicio local no tiene ${cloudName(r.model)}` };
+    if (!model) return { none: `sin la llave de la noche (${falta}), y el servicio local no tiene ${cloudName(r.model)}` };
+    const local = { ok: true, access: 'local', provider: 'ollama', model, url: LOCAL_SERVICE, secret: null };
+    return { call: (prompt) => llamar({ nightly: local, prompt, env, fetchImpl, timeoutMs, maxTokens: TOPICS_MAX_TOKENS }), local: falta };
   }
   return { none: r.message || r.status };
 }
@@ -391,7 +378,7 @@ async function classify(opts = {}) {
     if (!pending.length) {
       // sin nada que clasificar nadie más limpiaría el aviso de «Sin modelo»: se mira si el modelo volvió
       const back = await resolveModel({ orgConfig, env, fetchImpl, timeoutMs });
-      saveState(sdir, back.none ? { sinModelo: true, motivo: back.none, nextAt: nowMs + BACKOFF_MS } : {}, nowMs);
+      saveState(sdir, back.none ? { sinModelo: true, motivo: back.none, nextAt: nowMs + BACKOFF_MS } : (back.local ? { local: back.local } : {}), nowMs);
       return { ran: true, llamo: false };
     }
     const day = asMap(readUsage(sdir).dias[dayOf(nowMs)]);
@@ -406,9 +393,11 @@ async function classify(opts = {}) {
       saveState(sdir, { sinModelo: true, motivo: model.none, nextAt: nowMs + BACKOFF_MS }, nowMs);
       return { ran: true, llamo: false };
     }
+    // con el respaldo local, cada estado que sigue lo lleva: la tabla dice qué variable le falta a esta máquina
+    const local = model.local ? { local: model.local } : {};
     const list = loadNames(opts.namesFile !== undefined ? opts.namesFile : privateListFile(tree));
     if (list.problem) {
-      saveState(sdir, { motivo: MOTIVE_LIST, nextAt: nowMs + BACKOFF_MS }, nowMs);
+      saveState(sdir, { motivo: MOTIVE_LIST, nextAt: nowMs + BACKOFF_MS, ...local }, nowMs);
       return { ran: true, llamo: false, fallo: list.problem };
     }
     const named = pending.filter((w) => list.names(w.titulo));
@@ -425,7 +414,7 @@ async function classify(opts = {}) {
       if (named.length) saveTopics(sdir, nuevos, nowMs);
       // una llamada fallida también se cuenta; sus títulos, si pudo haber gastado: lo que no llegó al modelo no gastó
       addUsage(sdir, nowMs, { tokens: null, titulos: MAY_HAVE_SPENT.has(reply.fallo) ? toSend.length : 0, fallida: true });
-      saveState(sdir, { motivo: reply.fallo, nextAt: nowMs + BACKOFF_MS }, nowMs);
+      saveState(sdir, { motivo: reply.fallo, nextAt: nowMs + BACKOFF_MS, ...local }, nowMs);
       return { ran: true, llamo: true, fallo: reply.fallo };
     }
     addUsage(sdir, nowMs, { tokens: reply.tokens, titulos: toSend.length });
@@ -434,11 +423,11 @@ async function classify(opts = {}) {
     for (const [k, t] of valid) nuevos[k] = t;
     if (Object.keys(nuevos).length) saveTopics(sdir, nuevos, nowMs);
     if (!answer || !valid.length) {
-      saveState(sdir, { motivo: 'respuesta_ilegible', nextAt: nowMs + BACKOFF_MS }, nowMs);
+      saveState(sdir, { motivo: 'respuesta_ilegible', nextAt: nowMs + BACKOFF_MS, ...local }, nowMs);
       return { ran: true, llamo: true, fallo: 'respuesta_ilegible' };
     }
     // lo que el modelo dejó afuera no se vuelve a preguntar enseguida
-    saveState(sdir, valid.length < toSend.length ? { motivo: 'respuesta_parcial', nextAt: nowMs + BACKOFF_MS } : {}, nowMs);
+    saveState(sdir, valid.length < toSend.length ? { motivo: 'respuesta_parcial', nextAt: nowMs + BACKOFF_MS, ...local } : local, nowMs);
     return { ran: true, llamo: true };
   } finally {
     try { fs.unlinkSync(lock); } catch { /* ya no está */ }
@@ -506,7 +495,9 @@ async function main(argv) {
       process.stderr.write('topics.js: el tablero no se pudo leer (no es un objeto)\n');
       return 2;
     }
-    const { collect } = require(path.join(__dirname, '..', 'office.js'));
+    // sólo la línea de comandos carga la oficina entera; el sitio usa las funciones de arriba y su imagen no la trae, por
+    // eso va desde la raíz del arnés, como las otras cargas de `main`
+    const { collect } = require(path.join(ROOT, 'scripts', 'tools', 'office.js'));
     // sin tocar nada: ni los archivos de la oficina ni la red; la carga de la máquina, que se descarta, tampoco se mide
     const data = await collect({ noTranscripts: true, readOnly: true, machine: false, queryPrs: async (list) => list.map(() => ({})) });
     const rows = unmatchedRows(raw.tablas, data.kanban);
@@ -519,7 +510,7 @@ async function main(argv) {
 
 // Antes de correr: `--unmatched` carga office.js, que lee estas mismas funciones.
 module.exports = {
-  OTHERS, OTHER_PROJECT, NOTE_NO_MODEL, NOTE_CAP, NOTE_LIST, DEFAULT_TIMEOUT_MS, BACKOFF_MS, topicKey,
+  OTHERS, OTHER_PROJECT, NOTE_NO_MODEL, NOTE_CAP, NOTE_LIST, DEFAULT_TIMEOUT_MS, TOPICS_MAX_TOKENS, BACKOFF_MS, topicKey,
   sameWorkScore, workKey, readTopics, saveTopics, readState, readUsage, readPending, writePending, readRowPrs, saveRowPrs,
   prScopes, readPrTitles, topicOf, pendingWorks, tableNote, classify, report, unmatchedRows,
 };

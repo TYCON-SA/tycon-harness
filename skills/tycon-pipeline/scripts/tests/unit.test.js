@@ -1900,9 +1900,13 @@ test('post-revision: END-TO-END — el hook de commit avisa, no frena, y lo mide
     env: { ...process.env, ...fakeHomeEnv(fakeHome) }, encoding: 'utf8', stdio: 'pipe',
   });
   git('add', 'database/054_Cleanup.sql');
+  // con las líneas de rastro de la corrida (T-518): sin ellas, el commit frena por eso
+  const CT = require(path.join(SCRIPTS, 'lib', 'commit-trailers.js'));
+  const { stateDir } = require(path.join(SCRIPTS, 'lib', 'state-dir.js'));
+  const rastro = CT.trailerOptions(CT.expectedFor({ repo: CT.gitTop(repo), sessionId: SID, stateDir: stateDir(fakeHome), env: {} }).trailers);
   const res = spawnSync(process.execPath, [path.join(SCRIPTS, 'on-pre-commit.js')], {
     input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: SID, cwd: repo,
-      tool_input: { command: 'git commit -m "x"' } }),
+      tool_input: { command: `git commit -m "x" ${rastro}` } }),
     env: { ...process.env, ...fakeHomeEnv(fakeHome) }, cwd: repo, encoding: 'utf8',
   });
   assert.match(res.stderr || '', /tycon-post-revision/, 'el aviso sale por stderr');

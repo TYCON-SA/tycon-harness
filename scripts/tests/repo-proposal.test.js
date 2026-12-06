@@ -715,6 +715,10 @@ test('T7 Proponer_GitHubEncendido_MergeDirectoOAutoMerge @story-2.39 @ac-5 — e
       assert.deepStrictEqual(pasos(m), ['merge', 'auto-merge']);
       const auto = m.api.llamadas.find((l) => l.ruta === '/graphql');
       assert.strictEqual(auto.cuerpo.variables.id, 'PR_nodo1', 'el auto-merge va al pedido que abrió');
+      // T-512 (N1): el auto-merge fija la punta que se empujó, la misma que pidió el merge directo
+      const merge = m.api.llamadas.find((l) => /\/merge$/.test(l.ruta));
+      assert.match(auto.cuerpo.query, /expectedHeadOid:\s*\$oid/, 'la mutación fija la punta');
+      assert.strictEqual(auto.cuerpo.variables.oid, merge.cuerpo.sha, 'con el commit que empujó');
     } finally { await m.cerrar(); }
   }
   {

@@ -927,6 +927,13 @@ function criteriosSinMemo(palabras, cwd, { casa, destino, sesion }) {
   const abs = path.isAbsolute(story) ? story : path.resolve((m && m.repoPath) || cwd || process.cwd(), story);
   if (!fs.existsSync(abs)) return { error: `no encuentro la historia ${una(abs, 200)}: sin sus criterios a la vista no se firma` };
   if (m && !wd.esLaDelMarcador(abs, m)) return { error: `${path.basename(abs)} no es la historia de la ejecución de la sesión ${destino}` };
+  // la corrida con la que firma el guion: la de la sesión destino o, sin destino, la de la sesión que firma (de esa misma
+  // historia). Con ella, el cuadro mide la misma tanda que el guion
+  let corrida = m;
+  if (!corrida && !tanda && sesion && SESION.test(sesion)) {
+    try { corrida = marcadorEn(path.join(stateDir(casa), 'active', `${sesion}.json`)); } catch (_) { corrida = null; }
+    if (corrida && !(corrida.storyId && wd.esLaDelMarcador(abs, corrida))) corrida = null;
+  }
   const i = palabras.indexOf('--acs');
   // en orden: la fuente de la huella y la pregunta no cambian con el orden en que se escribieron
   const pedidos = i >= 0 ? [...new Set(String(palabras[i + 1] || '').split(',').map((x) => Number(x.trim())).filter((n) => Number.isInteger(n) && n > 0))].sort((a, b) => a - b) : null;
@@ -937,8 +944,9 @@ function criteriosSinMemo(palabras, cwd, { casa, destino, sesion }) {
     // sólo los humos de esos criterios, para decidir dentro del reloj del freno: el criterio sale igual que en el guion.
     // Los humos, del gates.log de la casa del cuadro: la del guion que firma, aunque el proceso tenga otra
     const gatesLogPath = casa === undefined ? null : path.join(stateDir(casa), 'gates.log');
-    const medida = tanda ? wd.matrixForSignature(abs, null, { batch: tanda, acs: pedidos, gatesLogPath }) : null;
-    if (medida && !medida.structuralError && !medida.batch) {
+    const medida = tanda ? wd.matrixForSignature(abs, null, { batch: tanda, acs: pedidos, gatesLogPath })
+      : corrida ? wd.matrixForSignature(abs, corrida, { acs: pedidos, gatesLogPath }) : null;
+    if (tanda && medida && !medida.structuralError && !medida.batch) {
       const porQue = (medida.warnings || []).find((w) => /mido todas las tandas/.test(w));
       return { error: `no pude medir sólo la tanda ${tanda}${porQue ? ` (${una(porQue, 200)})` : ''}` };
     }
@@ -948,6 +956,20 @@ function criteriosSinMemo(palabras, cwd, { casa, destino, sesion }) {
     if (!c.error && !pedidos) c = wd.criteriosDe(abs, c.matrix.notVerifiable || [], c.matrix);
   } catch (e) { return { error: `no pude armar los criterios (${una((e && e.message) || String(e), 200)})` }; }
   if (c.error) return { error: `no pude armar los criterios: la matriz no computa (${una(c.error, 200)})` };
+  // Sin la corrida ni --batch, en una historia partida en tandas, la matriz mide todas: los criterios SIN CORRER de las
+  // otras tandas hacen que el guion niegue la firma (marker-signatures.js pedidoDeFirma) después del click. El cuadro lo
+  // dice antes y no se arma. La mide entera, como el guion (con --acs, el cuadro midió sólo esos)
+  let tieneTandas = false;
+  try { tieneTandas = /^pipelines:/m.test((/^---\r?\n([\s\S]*?)\r?\n---/.exec(fs.readFileSync(abs, 'utf8')) || [])[1] || ''); } catch (_) { tieneTandas = false; }
+  if (!tanda && !corrida && tieneTandas) {
+    let completa = c.matrix;
+    if (pedidos) { try { completa = wd.matrixForSignature(abs, null, { gatesLogPath: casa === undefined ? null : path.join(stateDir(casa), 'gates.log') }); } catch (_) { completa = null; } }
+    const sinCorrer = completa && !completa.structuralError ? (completa.notRun || []) : [];
+    if (sinCorrer.length) {
+      return { error: `el comando se va a negar: hay criterios SIN CORRER que no se pueden eximir: AC ${sinCorrer.map((n) => `#${n}`).join(', ')}. `
+        + 'Sin la ejecución se miden todas las tandas: si son de otra tanda, pedila con --for-session <la sesión de la ejecución> o con --batch <la tanda>.' };
+    }
+  }
   const faltan = (pedidos || []).filter((n) => !c.lista.some((x) => x.ac === n));
   // el motivo de cada uno, el mismo que da el guion de la firma: uno sin correr no se exime, lo corre el agente
   const porQueNo = (n) => {
@@ -1066,8 +1088,24 @@ function formaCanonica(palabras, { historia } = {}) {
     } else pares.push([nombre, valor]);
     k += 2;
   }
-  const orden = pares.map((p, n) => ({ p, n })).sort((a, b) => (a.p[0] < b.p[0] ? -1 : a.p[0] > b.p[0] ? 1 : a.n - b.n));
+  // la firma de un cambio de control por huella firma la huella: con otra base (main avanzó) es el mismo pedido
+  const sinBase = firmaPorHuella(w) ? pares.filter((p) => p[0] !== '--base' && p[0] !== '--range') : pares;
+  const orden = sinBase.map((p, n) => ({ p, n })).sort((a, b) => (a.p[0] < b.p[0] ? -1 : a.p[0] > b.p[0] ? 1 : a.n - b.n));
   return [...prefijo, ...orden.flatMap((x) => x.p)];
+}
+
+/**
+ * ¿Es la firma de un cambio de control por huella (`run-base-controls.sh approve --base <rev> --range <base>...<punta>
+ * --expect <huella>`, sin `--entries` ni `--file`)? Lo que firma es la lista de archivos con su versión en la punta, y la
+ * huella la ata: la base sólo dice desde dónde armarla. Cuando main avanza la base cambia y la huella no, y es el mismo
+ * pedido: un solo renglón en la lista de la persona y el mismo cuadro, así su click sirve con cualquiera de las dos
+ * bases (T-469). Si la lista cambió, la huella también, y el guion no firma (`--expect`).
+ */
+function firmaPorHuella(palabras) {
+  const w = (palabras || []).map(String);
+  if (base(String(w[0] || '').replace(/['"]/g, '')) !== 'run-base-controls.sh' || w[1] !== 'approve') return false;
+  const i = w.indexOf('--expect');
+  return i > 1 && /^[0-9a-f]{64}$/.test(w[i + 1] || '') && w.includes('--range') && !w.includes('--entries') && !w.includes('--file');
 }
 
 /** La ruta resuelta del archivo de una firma sobre un archivo (`sign-file <firma> <archivo>`), o null. */
@@ -1200,13 +1238,17 @@ function formaExacta(comando, palabras) {
 function comandoDelDetalle(palabras, texto) {
   if (!palabras) return texto;
   const fuera = new Set(['--entries', '--file']);
+  // la firma por huella, sin su base: el mismo pedido con otra base muestra el mismo cuadro (`firmaPorHuella`)
+  const enPalabras = firmaPorHuella(palabras.slice(palabras.findIndex((x) => base(String(x).replace(/['"]/g, '')) === 'run-base-controls.sh')))
+    ? { '--base': '(la base del pedido)', '--range': '(el pedido)' } : {};
   const out = [];
   for (let k = 0; k < palabras.length; k++) {
     const w = String(palabras[k]);
     const igual = /^(--entries|--file)=/.exec(w);
     if (igual) { out.push(`${igual[1]}=(sus archivos)`); continue; }
     out.push(w);
-    if (fuera.has(w) && k + 1 < palabras.length) { out.push('(sus archivos)'); k += 1; }
+    if (fuera.has(w) && k + 1 < palabras.length) { out.push('(sus archivos)'); k += 1; continue; }
+    if (enPalabras[w] && k + 1 < palabras.length) { out.push(enPalabras[w]); k += 1; }
   }
   return out.join(' ');
 }
@@ -2087,7 +2129,13 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     try { permiso = require(path.join(LIB, 'autonomy-decision.js')).permisoVigente(stateDir(casa), destino); } catch (_) { permiso = null; }
     if (permiso) return { decision: 'none', firmas: [] };
   }
-  if (aprobadaAntes || delegada || sinVentana || deFondo || enWindows || soloClick || clickDelDueno) {
+  // con una coordinadora confirmada y viva que no es esta sesión, la firma no se pide en la ventana de esta pestaña: queda
+  // en la lista del dueño y se la pasa la coordinadora con su cuadro (T-463). Lo que no se pudo leer queda como siempre
+  let haciaLaCoordinadora = null;
+  if (!sinVentana && !deFondo && !enWindows) {
+    try { haciaLaCoordinadora = require('../hooks/background-question-guard.js').coordinadoraDeLaSesion({ home: casa, sid: sesion, ...(lista && lista.env ? { env: lista.env } : {}) }); } catch (_) { haciaLaCoordinadora = null; }
+  }
+  if (aprobadaAntes || delegada || sinVentana || deFondo || enWindows || soloClick || clickDelDueno || haciaLaCoordinadora) {
     const cuadro = pendientes.length === 1 ? cuadroPara({ firma: pendientes[0], comando, palabras: can && can.palabras, destino, cwd: evento.cwd, casa, sesion, memo: criterios }) : null;
     // la que ganó a la firma de trámite ya se buscó con este mismo cuadro
     const a = aprobadaAntes || aprobacionExplicita({ pendientes, sesion, destino, casa, ahora, cwd: evento.cwd, aprobaciones, herramienta: { pid: tool.pid, inicio: tool.inicio }, cuadro: cuadro || {}, arbol });
@@ -2104,16 +2152,23 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
         try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa }); } catch (_) { c = null; }
         if (c && c.niega) return { decision: 'deny', firmas: pendientes, texto: `No abrí la ventana ni te doy el cuadro: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}` };
       }
-      if (enWindows || deFondo || !rutina.ok) {
+      if (enWindows || deFondo || !rutina.ok || haciaLaCoordinadora) {
         const donde = soloClick ? (firmaGuion === SOBRE_CUPO ? 'pasar el tope del camino corto no se aprueba en la ventana' : 'esto lo firma el dueño con un click en esta pestaña, no la ventana')
           : clickDelDueno ? 'esto lo firma sólo el click del dueño, no la ventana ni la delegación' : enWindows ? 'en Windows la ventana de permiso no firma' : deFondo ? 'esta sesión corre de fondo: la ventana de permiso no le llega a nadie seguro'
+          : haciaLaCoordinadora ? 'con la coordinadora viva, la firma no se pide en la ventana de esta pestaña: se la pasa ella al dueño'
           : `${laPestana}: la ventana se aprobaría sola, sin el Sí del dueño`;
+        // lo que el guion iba a negar no se le manda a la coordinadora: el click del dueño se perdería
+        if (haciaLaCoordinadora && guion && CON_PRECHEQUEO.has(firmaGuion)) {
+          let c = null;
+          try { c = comprobar({ firma: firmaGuion, palabras: can.palabras, cwd: evento.cwd, sesion, casa, via: null }); } catch (_) { c = null; }
+          if (c && c.niega) return { decision: 'deny', firmas: pendientes, texto: `No se la mandé a la coordinadora: el comando se iba a negar antes de usar la firma, y el click se perdería. Lo que dijo: ${una(c.niega, 800)}. Arreglá eso y volvé a pedirla` };
+        }
         const anotado = anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, palabras: can && can.palabras, cuadro, cwd: evento.cwd, ahora, deFondo, lista });
         // la sesión que abrió la coordinadora le manda el cuadro a ella; lo que no se pudo leer lo anota la función, y sin
         // poder cargarla, el texto de siempre
-        let coordinadora = null;
+        let coordinadora = haciaLaCoordinadora;
         if (deFondo) {
-          try { coordinadora = require('../hooks/background-question-guard.js').coordinadoraDeLaLanzada({ home: casa, sid: sesion }); } catch (e) {
+          try { coordinadora = require('../hooks/background-question-guard.js').coordinadoraDeLaSesion({ home: casa, sid: sesion, ...(lista && lista.env ? { env: lista.env } : {}) }); } catch (e) {
             try { fs.appendFileSync(path.join(stateDir(casa), 'hook-errors.log'), `[${new Date().toISOString()}] owner-window: no cargué el freno de preguntas (${e.message}): el texto de siempre\n\n`); } catch (_) { /* sin registro tampoco */ }
           }
         }
@@ -2618,23 +2673,27 @@ function comoSeFirmaEnLaTerminal(firma, archivo, sesion, { casa } = {}) {
 }
 
 /**
- * Las dos formas, cada una dicha para quién es: `{ ventana, terminal, renglones }`. Los carteles imprimen `renglones`
- * (con la sangría que quieran), así ninguno escribe el comando a mano.
+ * Las formas de firmar, cada una dicha para quién es: `{ ventana, terminal, renglonTerminal, renglones }`. Los carteles
+ * imprimen `renglones` (con la sangría que quieran), así ninguno escribe el comando a mano. La forma de la terminal no
+ * va en `renglones` (T-453): el agente se la pasaba al dueño, cuando la firma tiene su ventana o su cuadro. Va sólo en
+ * Windows, donde el click no siempre se puede comprobar; `renglonTerminal` la trae siempre, para quien la necesite.
  */
-function formasDeFirmar(firma, archivo, sesion, { casa } = {}) {
+function formasDeFirmar(firma, archivo, sesion, { casa, plataforma = process.platform } = {}) {
   const ventana = comoSeFirma(firma, archivo, { casa });
   const terminal = comoSeFirmaEnLaTerminal(firma, archivo, sesion, { casa });
   const sinCita = sinFormaDeTerminal(archivo, { casa });
   // la que la coordinadora pide para esta sesión sin delegarla: el dueño la aprueba en la pestaña de ella
   const desdeLaCoordinadora = PARA_OTRA_SESION_SIN_DELEGAR.includes(`escape:${firma}`) && SESION.test(String(sesion || '')) && sesion !== SIN_SESION
     ? `${ventana} --for-session ${sesion}` : null;
+  const renglonTerminal = terminal ? `o en tu terminal: ${terminal}` : `o en tu terminal: ${sinCita || SIN_SESION_TERMINAL}`;
   return {
     ventana,
     terminal,
+    renglonTerminal,
     desdeLaCoordinadora,
     renglones: [
-      `en la ventana de permiso (la corre el agente y vos decís que sí): ${ventana}`,
-      terminal ? `o en tu terminal: ${terminal}` : `o en tu terminal: ${sinCita || SIN_SESION_TERMINAL}`,
+      `en la ventana de permiso (la corre el agente y vos decís que sí), o, donde la ventana no llega, con tu click en el cuadro: ${ventana}`,
+      ...(plataforma === 'win32' ? [renglonTerminal] : []),
       ...(desdeLaCoordinadora ? [`o desde la pestaña de la coordinadora, que la pide para esta sesión y vos la aprobás ahí (nunca por delegación): ${desdeLaCoordinadora}`] : []),
     ],
   };
@@ -2851,7 +2910,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
+module.exports = { criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 
@@ -2896,7 +2955,7 @@ if (require.main === module) {
     if (!firma) { process.stderr.write('uso: owner-window.js sign-forms --signature <firma> [--file <archivo>] [--session <sesión>]\n'); process.exit(2); }
     const f = formasDeFirmar(firma, val('--file'), val('--session'));
     lineas({ window: f.ventana, terminal: f.terminal, terminal_missing: f.terminal ? undefined : SIN_SESION_TERMINAL,
-      line_window: f.renglones[0], line_terminal: f.renglones[1] });
+      line_window: f.renglones[0], line_terminal: f.renglonTerminal });
     process.exit(0);
   }
   if (sub === 'sweep') {

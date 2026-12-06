@@ -8,7 +8,8 @@
 // sin su renglón frenan, se haya escrito por donde se haya escrito (la herramienta de edición, la consola, un parche). Una
 // exención que ya estaba no pide nada.
 //
-// El archivo lo escribe sólo `anotar`; los frenos de escritura lo cuentan como una constancia que no se escribe a mano
+// Las firmas nuevas van una por archivo a `.tycon/exemptions/` (T-515); el archivo viejo se sigue leyendo. Los escribe sólo
+// `anotar`; los frenos de escritura los cuentan como una constancia que no se escribe a mano
 // (lib/story-gate.js `signedRecordKind`).
 const fs = require('fs');
 const path = require('path');
@@ -109,8 +110,17 @@ function anotar(repoRoot, { story, campo, archivo, via, sesion, ts = new Date().
   try { sra = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signed-record-approval.js')); } catch (_) { sra = null; }
   if (sra && aprobacion) linea = sra.conCuadro(linea, aprobacion);
   else if (sra) avisar(`⚠️ la constancia de ${campo} para la historia ${story} ${sra.SIN_CUADRO}\n`);
-  fs.mkdirSync(path.dirname(f), { recursive: true });
-  fs.appendFileSync(f, `${JSON.stringify(linea)}\n`);
+  // firmada de nuevo con el cuadro: reemplaza la del pedido que no lo traía, en vez de sumar otra (T-464)
+  const mismo = (o) => String(o.story) === String(story) && o.campo === campo && o.archivo === archivo;
+  if (sra && aprobacion && fs.existsSync(f) && require('./signed-record-resign.js').firmarDeNuevo({ archivo: f, linea: JSON.stringify(linea), mismo, avisar })) return;
+  // cada firma nueva, en su propio archivo de `.tycon/exemptions/`: dos ramas que firman a la vez no chocan (T-515)
+  carpetaDeFirmas().escribir(repoRoot, RUTA, linea, { reemplaza: sra && aprobacion ? (o) => mismo(o) && !o.cuadro : null });
 }
 
-module.exports = { RUTA, EXENCIONES, encabezadoAncho, esHistoriaAncha, lectoresDe, esExencionNueva, nuevas, idDe, tieneConstancia, faltan, nombraExencion, mensajeDeFalta, anotar };
+// un archivo por firma, al lado (lib/signed-record-folder.js)
+const carpetaDeFirmas = () => require('./signed-record-folder.js');
+
+/** El texto de las constancias en el disco de `repoRoot`: el archivo viejo y cada firma de la carpeta. */
+const leerConstancias = (repoRoot) => carpetaDeFirmas().leer(repoRoot, RUTA);
+
+module.exports = { RUTA, leerConstancias, EXENCIONES, encabezadoAncho, esHistoriaAncha, lectoresDe, esExencionNueva, nuevas, idDe, tieneConstancia, faltan, nombraExencion, mensajeDeFalta, anotar };

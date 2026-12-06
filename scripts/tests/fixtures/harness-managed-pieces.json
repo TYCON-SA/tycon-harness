@@ -86,6 +86,7 @@
     { "kind": "hook", "id": "UserPromptSubmit:@tcg:why-blocked-notice.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
     { "kind": "hook", "id": "Stop:@tcg:large-read-meter.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
     { "kind": "hook", "id": "SessionStart:@tcg:harness-bootstrap-heal.sh", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": false },
+    { "kind": "hook", "id": "SessionStart:@tcg:pipeline-cut-notice.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
     { "kind": "hook", "id": "SessionStart:@tcg:branch-guard-notice.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
     { "kind": "hook", "id": "SessionStart:@tcg:deprecated-session-notice.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
     { "kind": "hook", "id": "PostToolUse:@tcg:retro-pending.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
@@ -107,6 +108,7 @@
     { "kind": "hook", "id": "SessionStart:@tcg:unpushed-work-notice.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
     { "kind": "hook", "id": "SessionStart:@tcg:dev-behind-main-notice.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
     { "kind": "hook", "id": "SessionStart:@tcg:stuck-pr-notice.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
+    { "kind": "hook", "id": "SessionStart:@tcg:shadow-notice.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
     { "kind": "hook", "id": "SessionStart:@tcg:finished-open-notice.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
     { "kind": "hook", "id": "SessionStart:@tcg:extension-notices.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
     { "kind": "hook", "id": "PostToolUse:@tcg:extension-notices.js", "where_pattern": "/\\.claude/settings\\.json$", "when": "always", "windows": true },
@@ -159,6 +161,7 @@
 
     { "kind": "git-hook", "id": "pre-commit", "where_pattern": "[/\\\\]\\.git-hooks[/\\\\]pre-commit$", "when": "always", "windows": true, "note": "TYCON_NO_GIT_HOOKS=1 lo apaga; en Windows lo deja el .ps1 desde la story 8.17 (W4 · AC 32)" },
     { "kind": "git-hook", "id": "post-commit", "where_pattern": "[/\\\\]\\.git-hooks[/\\\\]post-commit$", "when": "always", "windows": true, "note": "ídem" },
+    { "kind": "git-hook", "id": "prepare-commit-msg", "where_pattern": "[/\\\\]\\.git-hooks[/\\\\]prepare-commit-msg$", "when": "always", "windows": true, "note": "ídem" },
     { "kind": "git-hook", "id": "pre-push", "where_pattern": "[/\\\\]\\.git-hooks[/\\\\]pre-push$", "when": "always", "windows": true, "note": "ídem (story 8.26, tanda F1: el freno antes de publicar)" },
 
     { "kind": "startup-line", "id_pattern": ".+", "where_pattern": "settings\\.json$", "when": "harness.js", "windows": true, "source": "setup/harness/startup-line.js" },

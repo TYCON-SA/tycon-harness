@@ -1783,3 +1783,229 @@ test('T15 (8.327) · PorMes_BordeDeMes_OffsetDeLaFecha', () => {
   assert.strictEqual(filaDe(r, '2026-10').entregadas, 0);
   assert.strictEqual(rehechasDe(filaDe(r, '2026-11')), 0);
 });
+
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+// Lo que se le pasó a la revisión: `revision_y_defectos` por repo y global (T1-T6).
+// Una historia revisada está cerrada dentro de la ventana de la poda (`prune.window_days` de sources.json) y tiene su
+// registro de autoría (`review-roster.json`) en una carpeta de corrida suya. Sus hijas `defecto-propio` suman a ella y a
+// cada revisor que corrió sobre ella.
+// ═════════════════════════════════════════════════════════════════════════════════════════════
+const FO_280 = require('../lib/followup-of.js');
+const HOY_REV = '2026-12-05';
+const VENTANA_REV = { desde: '2026-08-07', hasta: '2026-12-04' };
+
+/** Un sources.json de prueba con la sección `prune` que se le pase (sólo lo que el medidor lee). */
+function fuentesRev(dir, prune = { window_days: 120 }) {
+  const p = path.join(dir, `sources-${Math.random().toString(36).slice(2)}.json`);
+  fs.writeFileSync(p, JSON.stringify({ sources: [], prune }));
+  return p;
+}
+/** El registro de autoría con la forma de `review-roster.js` (versión 1). */
+function rosterRev(story, agentes, extra = {}) {
+  return JSON.stringify({
+    version: 1, story,
+    implementer: { kind: 'agent', session_id: 'sesion-de-implementacion', model: 'modelo-x' },
+    reviewers: agentes.map((a, i) => ({ agent: a, kind: 'advisor', model: 'modelo-x', ts: '2026-10-01T10:00:00Z', iter: i + 1 })),
+    base_sha: '1'.repeat(40), tree_sha: '2'.repeat(40), ...extra,
+  }, null, 2);
+}
+/** Una hija que declara `followup_of:` en bloque, con sus madres y su causa. */
+function hijaRev(id, madres, reason, status = 'backlog') {
+  return `---\nstory: ${id}\nepic: 1\nstatus: ${status}\nfollowup_of:\n`
+    + madres.map((m) => `  - id: "${m}"\n    type: "fix"\n    summary: "vuelve sobre ${m}"`).join('\n')
+    + `\nfollowup_reason: ${reason}\n---\n\n# Story ${id}\n`;
+}
+const corridaRev = (clave, sello) => `.advisors/pipeline-runs/${clave}-${sello}/review-roster.json`;
+
+/**
+ * RV-1 cerrada en octubre con dos registros (adv-a, adv-b · «adv-c (iter 2)», adv-a); RV-2 cerrada en junio (fuera de la
+ * ventana) con registro; RV-3 cerrada en noviembre sin registro; RV-4 cerrada con registro y una versión ilegible (no se
+ * fecha); `1.1` cerrada en octubre, al lado de la carpeta de `1.10`. Con `hijas`: RV-5 cerrada en octubre con registro
+ * (adv-d) y cuatro hijas.
+ */
+function fixtureRevision(nombre, { hijas = false } = {}) {
+  const { root, repo } = nuevoRepo(nombre);
+  escribir(repo, 'specs/rv1.md', story('RV-1', 'in-progress'));
+  escribir(repo, 'specs/rv2.md', story('RV-2', 'in-progress'));
+  commit(repo, 'nacen', '2026-05-20T10:00:00-03:00');
+  escribir(repo, 'specs/rv2.md', story('RV-2', 'done'));
+  escribir(repo, corridaRev('RV-2', '20260610100000'), rosterRev('RV-2', ['adv-a']));
+  commit(repo, 'RV-2 se cierra en junio', '2026-06-15T10:00:00-03:00');
+  escribir(repo, 'specs/rv4.md', '---\nstory: RV-4\nepic: 1\nstatus:\n---\n\n# x\n');
+  commit(repo, 'RV-4 nace con el estado ilegible', '2026-09-01T10:00:00-03:00');
+  escribir(repo, corridaRev('RV-1', '20261001100000'), rosterRev('RV-1', ['adv-a', 'adv-b']));
+  escribir(repo, corridaRev('RV-1', '20261005100000'), rosterRev('RV-1', ['adv-c (iter 2)', 'adv-a']));
+  escribir(repo, 'specs/rv1.md', story('RV-1', 'done'));
+  escribir(repo, 'specs/s11.md', story('1.1', 'done'));
+  escribir(repo, corridaRev('1.10', '20261002100000'), rosterRev('1.10', ['adv-z']));
+  if (hijas) {
+    escribir(repo, 'specs/rv5.md', story('RV-5', 'done'));
+    escribir(repo, corridaRev('RV-5', '20261003100000'), rosterRev('RV-5', ['adv-d']));
+  }
+  commit(repo, 'RV-1 y 1.1 se cierran en octubre', '2026-10-10T10:00:00-03:00');
+  escribir(repo, 'specs/rv4.md', story('RV-4', 'done'));
+  escribir(repo, corridaRev('RV-4', '20261101100000'), rosterRev('RV-4', ['adv-a']));
+  commit(repo, 'RV-4 se cierra', '2026-11-02T10:00:00-03:00');
+  escribir(repo, 'specs/rv3.md', story('RV-3', 'done'));
+  commit(repo, 'RV-3 nace cerrada en noviembre, sin registro', '2026-11-10T10:00:00-03:00');
+  if (hijas) {
+    escribir(repo, 'specs/h1.md', hijaRev('H-1', ['RV-1'], 'defecto-propio'));
+    escribir(repo, 'specs/h2.md', hijaRev('H-2', ['RV-1', 'RV-5'], 'defecto-propio'));
+    escribir(repo, 'specs/h3.md', hijaRev('H-3', ['RV-1'], 'descubrimiento'));
+    escribir(repo, 'specs/h4.md', hijaRev('H-4', ['RV-3'], 'defecto-propio'));
+    // la fecha de la hija no importa (D2): ésta nace después de la ventana
+    commit(repo, 'nacen las hijas', '2026-12-05T09:00:00-03:00');
+  }
+  return { root, repo };
+}
+
+test('T1 (2.80) · Revision_Revisadas_PorVentanaYRegistro', () => {
+  // 🔴 rojo: contar todas las cerradas sin ventana → RV-2 (junio) entra; no recortar «(iter 2)» → aparece «adv-c (iter 2)»;
+  //    `startsWith(id)` sin la fecha → `1.1` toma el registro de `1.10`; fechar con la primera versión → RV-4 entra.
+  const { root, repo } = fixtureRevision('rev-t1');
+  const m = M.measureRepo(repo, null, { hoy: HOY_REV, fuentes: fuentesRev(root) });
+  const r = m.revisionYDefectos;
+  assert.ok(r, `se mide: ${JSON.stringify(m.notMeasured)}`);
+  assert.deepStrictEqual(r.ventana, VENTANA_REV, 'la ventana es la de la poda: 120 días hasta ayer');
+  assert.strictEqual(r.historias_revisadas, 1, 'sólo RV-1 está cerrada en la ventana con su registro');
+  assert.deepStrictEqual(Object.keys(r.revisores).sort(), ['adv-a', 'adv-b', 'adv-c'], 'la unión de sus dos registros, sin la anotación');
+  for (const a of ['adv-a', 'adv-b', 'adv-c']) assert.deepStrictEqual(r.revisores[a], { revisadas: 1, con_defecto: 0, defectos: 0 }, a);
+  assert.strictEqual(r.sin_registro, 2, 'RV-3 (noviembre, sin registro) y 1.1 (la carpeta de 1.10 no es suya)');
+  assert.strictEqual(r.sin_fecha, 1, 'RV-4 tiene registro pero no se puede fechar su cierre');
+  assert.strictEqual(r.rosters_ilegibles, 0);
+  assert.deepStrictEqual([r.con_defecto, r.defectos, r.defectos_sin_registro], [0, 0, 0]);
+});
+
+test('T2 (2.80) · Revision_DefectoPropio_SumaPorMadreYPorHija', () => {
+  // 🔴 rojo: sumar `con_defecto` una vez por hija → 2 en RV-1; contar `descubrimiento` → defectos 3; atribuir a un revisor
+  //    la hija de una madre sin registro → aparece en algún revisor; contar la de dos madres sólo en la primera → adv-d en 0.
+  const { root, repo } = fixtureRevision('rev-t2', { hijas: true });
+  const r = M.measureRepo(repo, null, { hoy: HOY_REV, fuentes: fuentesRev(root) }).revisionYDefectos;
+  assert.ok(r, 'se mide');
+  assert.strictEqual(r.historias_revisadas, 2, 'RV-1 y RV-5');
+  assert.strictEqual(r.con_defecto, 2, 'RV-1 y RV-5 volvieron con un defecto propio');
+  assert.strictEqual(r.defectos, 3, 'H-1 y H-2 sobre RV-1, H-2 otra vez sobre RV-5');
+  for (const a of ['adv-a', 'adv-b', 'adv-c']) assert.deepStrictEqual(r.revisores[a], { revisadas: 1, con_defecto: 1, defectos: 2 }, a);
+  assert.deepStrictEqual(r.revisores['adv-d'], { revisadas: 1, con_defecto: 1, defectos: 1 }, 'la hija de dos madres suma en cada una');
+  assert.strictEqual(r.defectos_sin_registro, 1, 'H-4 vuelve sobre RV-3, que no tiene registro: nunca va a un revisor');
+});
+
+test('T3 (2.80) · Revision_LeeSoloStoryYRevisores', () => {
+  // 🔴 rojo: copiar el registro entero (o `implementer`) al resultado → los valores únicos aparecen en el snapshot.
+  const hace = (d) => new Date(Date.now() - d * 86400000).toISOString().replace(/\.\d{3}Z$/, '+00:00');
+  const { repo } = nuevoRepo('rev-t3');
+  escribir(repo, 'specs/u1.md', story('RU-1', 'done'));
+  escribir(repo, corridaRev('RU-1', '20261001100000'), rosterRev('RU-1', ['adv-a'], {
+    implementer: { kind: 'agent', session_id: 'sesion-unica-7f3a', model: 'modelo-unico-9b2c' },
+    base_sha: 'c0ffee'.repeat(6) + 'cafe', tree_sha: 'deadbe'.repeat(6) + 'efef',
+  }));
+  commit(repo, 'RU-1 nace cerrada con su registro', hace(10));
+  const d = medirJson(repo);
+  const texto = JSON.stringify(d);
+  assert.ok(d.repos[0].revision_y_defectos && d.repos[0].revision_y_defectos.historias_revisadas === 1,
+    `se mide: ${JSON.stringify(d.repos[0].not_measured)}`);
+  for (const unico of ['sesion-unica-7f3a', 'modelo-unico-9b2c', 'c0ffee', 'deadbe']) {
+    assert.ok(!texto.includes(unico), `«${unico}» del registro llegó al archivo del día`);
+  }
+});
+
+test('T4 (2.80) · Revision_ClonParcial_TresPasos', () => {
+  // 🔴 rojo: leer los registros con `git show` uno por uno (o sin traer los blobs) → en el clon parcial faltan y salen
+  //    ilegibles; traerlos de a uno → más de un `git fetch`.
+  const roster = rosterRev('RP-1', ['adv-a', 'adv-b']);
+  const { root, clon, origen } = clonLiviano('rev-t4', [
+    [story('RP-1', 'in-progress'), 'specs/rp1.md', '2026-09-01T10:00:00-03:00', 'nace'],
+    [roster, corridaRev('RP-1', '20261001100000'), '2026-10-01T10:00:00-03:00', 'su registro'],
+    [rosterRev('RP-1', ['adv-c']), corridaRev('RP-1', '20261002100000'), '2026-10-02T10:00:00-03:00', 'otro registro'],
+    [story('RP-1', 'done'), 'specs/rp1.md', '2026-10-10T10:00:00-03:00', 'se cierra'],
+  ]);
+  assert.ok(M.esClonParcial(clon), 'el fixture tiene que ser un clon parcial');
+  const vocab = FO_280.leerCausas(path.resolve(__dirname, '..', 'metrics', 'rework-causes.json'));
+  const fuentes = fuentesRev(root);
+  const leer = (repo) => {
+    const stories = storiesActuales(repo).map((s) => ({ ...M.readFrontmatter(s.file), file: s.file }));
+    const done = stories.filter((s) => s.status === 'done');
+    const cierreDe = new Map(done.map((s) => [s, '2026-10-10T10:00:00-03:00']));
+    return M.revisionYDefectos(repo, { stories, done, cierreDe, claveDe: (s) => s.id, vocab, hoy: HOY_REV, fuentes });
+  };
+  const traza = path.join(root, 'traza-git.txt');
+  const antes = process.env.GIT_TRACE;
+  process.env.GIT_TRACE = traza;
+  let parcial;
+  try { parcial = leer(clon); } finally { if (antes === undefined) delete process.env.GIT_TRACE; else process.env.GIT_TRACE = antes; }
+  const completo = leer(origen);
+  assert.ok(completo.valor, `el clon completo se mide: ${completo.motivo}`);
+  assert.deepStrictEqual(parcial.valor, completo.valor, 'mismos números que el clon completo');
+  assert.strictEqual(parcial.valor.rosters_ilegibles, 0, 'los blobs se trajeron: ningún registro ilegible');
+  const fetches = fs.readFileSync(traza, 'utf8').split('\n').filter((l) => /built-in: git fetch|run_command: git fetch|git fetch /.test(l) && /trace: (built-in|exec)/.test(l));
+  assert.strictEqual(fetches.length, 1, `un solo git fetch para los registros: ${fetches.join(' | ')}`);
+});
+
+test('T5 (2.80) · Revision_NoMedido_NullConMotivo', () => {
+  // 🔴 rojo: publicar ceros en cualquiera de los cuatro primeros casos; contar un registro ilegible como «nadie lo revisó».
+  // (1) un repo sin carpeta de corridas
+  const sin = nuevoRepo('rev-t5-sin');
+  escribir(sin.repo, 'specs/a.md', story('NC-1', 'done'));
+  commit(sin.repo, 'una', '2026-10-10T10:00:00-03:00');
+  const m1 = M.measureRepo(sin.repo, null, { hoy: HOY_REV, fuentes: fuentesRev(sin.root) });
+  assert.strictEqual(m1.revisionYDefectos, null, 'sin carpeta de corridas → null');
+  assert.ok(m1.notMeasured.some((x) => /revisi[oó]n y defectos/.test(x) && /pipeline-runs/.test(x)), JSON.stringify(m1.notMeasured));
+  // (2) el presupuesto agotado (reloj inyectado: cada lectura avanza un segundo)
+  const { root, repo } = fixtureRevision('rev-t5');
+  const vocab = FO_280.leerCausas(path.resolve(__dirname, '..', 'metrics', 'rework-causes.json'));
+  const stories = storiesActuales(repo).map((s) => ({ ...M.readFrontmatter(s.file), file: s.file }));
+  const done = stories.filter((s) => s.status === 'done');
+  const cierreDe = new Map(done.map((s) => [s, '2026-10-10T10:00:00-03:00']));
+  let t = 0;
+  const r2 = M.revisionYDefectos(repo, { stories, done, cierreDe, claveDe: (s) => s.id, vocab, hoy: HOY_REV,
+    fuentes: fuentesRev(root), reloj: () => (t += 1000), budgetMs: 500 });
+  assert.strictEqual(r2.valor, null, 'presupuesto agotado → null');
+  assert.match(r2.motivo, /presupuesto/);
+  // (3) el vocabulario de causas ilegible
+  const r3 = M.revisionYDefectos(repo, { stories, done, cierreDe, claveDe: (s) => s.id,
+    vocab: { causas: [], motivo: 'no se pudo leer' }, hoy: HOY_REV, fuentes: fuentesRev(root) });
+  assert.strictEqual(r3.valor, null, 'vocabulario ilegible → null');
+  assert.match(r3.motivo, /vocabulario/);
+  // (4) sources.json sin window_days
+  const m4 = M.measureRepo(repo, null, { hoy: HOY_REV, fuentes: fuentesRev(root, { threshold_opportunities: 20 }) });
+  assert.strictEqual(m4.revisionYDefectos, null, 'sin window_days → null');
+  assert.ok(m4.notMeasured.some((x) => /window_days/.test(x)), JSON.stringify(m4.notMeasured));
+  // (5) un registro que no es JSON: suma a ilegibles y su historia, sin otro registro, a sin_registro
+  escribir(repo, 'specs/rx.md', story('RX-1', 'done'));
+  escribir(repo, corridaRev('RX-1', '20261003100000'), '{ esto no es json');
+  commit(repo, 'RX-1 se cierra con un registro roto', '2026-10-20T10:00:00-03:00');
+  const r5 = M.measureRepo(repo, null, { hoy: HOY_REV, fuentes: fuentesRev(root) }).revisionYDefectos;
+  assert.ok(r5, 'un registro roto no apaga la medición');
+  assert.strictEqual(r5.rosters_ilegibles, 1);
+  assert.strictEqual(r5.sin_registro, 3, 'RV-3, 1.1 y RX-1: el registro ilegible no cuenta como «nadie lo revisó»');
+  assert.strictEqual(r5.historias_revisadas, 1);
+});
+
+test('T6 (2.80) · Revision_Global_SumaSoloLosMedidos', () => {
+  // 🔴 rojo: sumar el repo sin carpeta como ceros, o publicar el global sin decir de cuántos repos sale.
+  const hace = (d) => new Date(Date.now() - d * 86400000).toISOString().replace(/\.\d{3}Z$/, '+00:00');
+  const unRepo = (nombre, id, agentes) => {
+    const { repo } = nuevoRepo(nombre);
+    escribir(repo, 'specs/a.md', story(id, 'done'));
+    escribir(repo, corridaRev(id, '20261001100000'), rosterRev(id, agentes));
+    escribir(repo, 'specs/h.md', hijaRev(`${id}-H`, [id], 'defecto-propio'));
+    commit(repo, 'nace cerrada con su registro y su hija', hace(10));
+    return repo;
+  };
+  const a = unRepo('rev-t6a', 'GA-1', ['adv-a', 'adv-b']);
+  const b = unRepo('rev-t6b', 'GB-1', ['adv-a']);
+  const c = nuevoRepo('rev-t6c').repo;
+  escribir(c, 'specs/a.md', story('GC-1', 'done'));
+  commit(c, 'sin carpeta de corridas', hace(10));
+  const d = medirJson([a, b, c]);
+  const g = d.global.revision_y_defectos;
+  assert.ok(g, `el global sale medido: ${JSON.stringify(d.repos.map((r) => r.not_measured))}`);
+  assert.strictEqual(g.repos_medidos, 2);
+  assert.strictEqual(g.repos_total, 3);
+  assert.strictEqual(g.historias_revisadas, 2);
+  assert.strictEqual(g.defectos, 2);
+  assert.deepStrictEqual(g.revisores['adv-a'], { revisadas: 2, con_defecto: 2, defectos: 2 });
+  assert.deepStrictEqual(g.revisores['adv-b'], { revisadas: 1, con_defecto: 1, defectos: 1 });
+  assert.strictEqual(d.repos[2].revision_y_defectos, null, 'el repo sin carpeta publica null');
+  assert.ok(d.repos[0].revision_y_defectos && d.repos[1].revision_y_defectos, 'cada repo medido publica el suyo');
+});

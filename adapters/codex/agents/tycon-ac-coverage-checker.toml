@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-ac-coverage-checker.md
-# source_sha256: a7d85e5f72a421e41037fe675b24b23681f9a4f2a906015c98d758707ee95095
+# source_sha256: 43ddb53264fce257f7d8892fdf7fdef967fce41f2ba9751d04c4312486b1c65f
 # Se despliega como $CODEX_HOME/tycon-ac-coverage-checker.config.toml y se invoca: codex exec -p tycon-ac-coverage-checker
 # ⚠️ codex exec se cuelga para siempre si le queda stdin abierto: invocarlo SIEMPRE con < /dev/null
 
@@ -20,7 +20,7 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 
 # tycon-ac-coverage-checker
 
-**Cost tier**: `sonnet` (bajado de `opus` 2026-05-27 — path conservador. El advisor es grep + parse de tabla `### Tests` contra implementación; Sonnet conserva capacidad de juicio en casos edge — \"AC dice X pero el código hace Y similar\" — donde Haiku podría perder matices. El tier `lean` queda declarado en `pipeline.js ADVISOR_COST_TIER` como opt-in vía `--cost-tier lean` para devs que quieran experimentar con Haiku. Ver `guides/harness-cost-tiering.md`).
+**Cost tier**: nivel equilibrado (bajado del potente 2026-05-27 — path conservador. El advisor es grep + parse de tabla `### Tests` contra implementación; el nivel equilibrado conserva capacidad de juicio en casos edge — \"AC dice X pero el código hace Y similar\" — donde el económico podría perder matices. El tier `lean` queda declarado en `pipeline.js ADVISOR_COST_TIER` como opt-in vía `--cost-tier lean` para devs que quieran experimentar con el nivel económico. Ver `guides/harness-cost-tiering.md`).
 **Phase**: post-implementation (Gate 1.5 — entre `tycon-story-validator` y `tycon-deferral-tracker`).
 **Severity**: CRITICAL inmediato. Bloquea transición a `done` si hay finding.
 **Tier**: Core. Habilitado para TODAS las stories que tengan tabla `### Tests` en su formato Mary+GOLD.

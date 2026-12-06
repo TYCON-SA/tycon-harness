@@ -51,6 +51,24 @@
       "requiere": []
     },
     {
+      "__nota": "«¿por qué me frenó?» y «¿me frenaría?» desde la consola (scripts/tools/why-blocked.js): los últimos frenos del hilo con su regla y cómo seguir, y la consulta a los frenos que sólo deciden en una casa de juguete, sin correr el comando. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/why-blocked-tool.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el censo de reglas escritas que nada hace cumplir (scripts/tools/unenforced-rules.js): cuenta los «nunca» y «siempre» de las guías y los CLAUDE.md, y ve sólo los controles que existen. Arneses de juguete y una pasada sobre el árbol; un segundo.",
+      "raiz": "arnes",
+      "ruta": "tests/unenforced-rules.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el banco no deja pasar un freno que para sin decir cómo seguir: un callejón nuevo es rojo, la deuda de antes (way-forward-debt.json) sólo se achica. Corre el banco con casos de juguete; segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/bench-way-forward.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/nightly-dod-notice.test.sh",
       "requiere": []
@@ -220,44 +238,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/release-notes-parity.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/release-notes.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/recompute-zip-notes.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/smoke.test.sh",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/ci/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/smoke-forms-reason.test.sh",
-      "requiere": [],
-      "gate_only_when_touching": [
-        "scripts/ci/**",
-        "scripts/lib/**"
-      ]
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/deploy-record.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/stage-dependencies.test.sh",
       "requiere": []
     },
@@ -290,21 +270,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/label-prs.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/affected-forms.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/typecheck-forms.test.js",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/core-pack-names.test.js",
       "requiere": []
     },
@@ -326,22 +291,7 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/rollback-guard.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/stub-pipeline-steps.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/deploy-plugin.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/deploy-plugin-config.test.sh",
       "requiere": []
     },
     {
@@ -594,6 +544,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-508: el freno de edición deja cerrar el choque de un merge en `.tycon/runtime-waivers.jsonl` con la unión de los renglones firmados de las dos puntas, y sigue frenando un renglón nuevo, cambiado, sacado, repetido o reordenado, y la unión sin merge en curso. Repos de git temporales, HOME temporal.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/waiver-merge-union.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.48: la clave `stack` de team-repos.json, leída desde el árbol del arnés.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/stack-config.test.js",
@@ -781,6 +737,12 @@
       "requiere": []
     },
     {
+      "__nota": "story 7.57: cortar la sesión en «Aprobar el plan» y en «Hallazgos» — next lo ofrece, marker.js cut lo anota, adopt-session lo retoma, lo que no deja cortar (revisores, pase o revisión del plan en vuelo, turno pesado), las órdenes del dueño y la clave pipeline.cut_session.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/session-cut.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 1.29: la revisión automática del plan — qué es delicado, el modo plan del pase, la revisión que lanza la coordinadora y su constancia, la aprobación por delegación sólo con el veredicto aprobado, el corte sin persona en la CI y que ningún plan se aprueba solo.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-review.test.js",
@@ -808,6 +770,12 @@
       "__nota": "cada revisión automática del plan deja su resultado con fecha, sin pisar la anterior, y su constancia guarda el consumo por agente y por tipo de token.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/plan-review-history.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-514: la revisión del plan converge. Cada hallazgo lleva un número estable entre vueltas de la misma historia, la vuelta siguiente dice cuáles quedaron resueltos, cuáles siguen y cuáles son nuevos, y a la 3.ª vuelta con hallazgos nuevos propone partir la historia en vez de otra vuelta.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/plan-review-convergence.test.js",
       "requiere": []
     },
     {
@@ -859,6 +827,12 @@
       "requiere": []
     },
     {
+      "__nota": "la foto de «Preparar el pull request» no cuenta otra copia de un repo anidada sin commitear ni la carpeta de la corrida: con eso adentro no coincidía nunca con el commit empujado.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/save-ok-untracked.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "saltear pruebas primero pide la firma del dueño por ejecución (atdd-skip): sin ella no saltea, con la de otra ejecución tampoco, y se firma desde una terminal sin sesión (8.283).",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/atdd-skip.test.js",
@@ -892,6 +866,36 @@
       "__nota": "la familia «sin medir no guarda» del freno de guardar, aparte de save-brake.test.js (una suite bajada, con su lista de casos fija): cada lugar donde una consulta que falla frena el guardado.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/save-brake-unmeasured.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-518: el commit de una ejecución lleva su historia, su ejecución y el nivel del modelo, sacados del marcador; sin ellas el freno del commit frena y dice el comando exacto que las agrega; sin ejecución no agrega ni frena; en el camino rápido sólo avisa.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/commit-trailers.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-545: la base de una ejecución no queda en un main viejo: start trae main solo sin trabajo propio o frena con el comando, y marker.js reanchor-base mueve la base de una ejecución empezada a la bifurcación con main, sólo hacia adelante.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/stale-base.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-553: el aviso del índice de código local en un lanzamiento de agente de exploración sale una vez por sesión (y con él el del modelo); otra sesión lo ve de nuevo, y el aviso del umbral de agentes sigue saliendo.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-codegraph-notice.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-521: el comentario vivo de la ejecución en el pedido y la tarjeta: el texto (pasos, cumple/falta/verificar a mano, sin matriz, sin sitio, sin el texto de los criterios si la historia es de otro repo), el escritor (sólo si cambió, una falla no frena y se reintenta) y los conectores de GitHub y Azure DevOps contra plataformas falsas.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-status-comment.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-522: la pantalla antes y después en el comentario del pedido: una fila por pantalla con las dos imágenes, lo que falta dicho en palabras, sólo direcciones https, sin pantallas el texto de siempre, el tope y la huella.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-status-comment-screens.test.js",
       "requiere": []
     },
     {
@@ -1212,7 +1216,7 @@
       "requiere": []
     },
     {
-      "__nota": "A9 (engram 1.20 → 3.7): engram-upgrade.js en un laboratorio — respaldo comprobado antes de instalar, el número exacto del archivo publicado con su huella, la memoria contada después (si baja, sale 3), sin sqlite3 o con un proceso de engram andando no toca nada, Homebrew que pide brew trust no se fuerza y se saca recién con el nuevo en su lugar, y la vuelta atrás (sin el ejecutable, sin poder ponerlo, desde Homebrew y desde el paquete viejo). Base grande, base sin huellas, alarma de una actualización anterior, corrida cortada. Casa, base, engram, ps y servidor de descargas de juguete. ~2 min.",
+      "__nota": "A9 (engram 1.20 → 3.7): engram-upgrade.js en un laboratorio — respaldo comprobado antes de instalar, el número exacto del archivo publicado con su huella, la memoria contada después (si baja, sale 3), sin sqlite3 o con un proceso de engram andando no toca nada, Homebrew que pide brew trust no se fuerza y se saca recién con el nuevo en su lugar, y la vuelta atrás (sin el ejecutable, sin poder ponerlo, desde Homebrew y desde el paquete viejo). Base grande, base sin huellas, alarma de una actualización anterior, corrida cortada. T-476: lanzado desde una carpeta con varios repos adentro no falla (engram corre desde una carpeta vacía propia), y con engram apagado en el arnés pero instalado no actualiza y da el comando con TYCON_ENGRAM=1. Casa, base, engram, ps y servidor de descargas de juguete. ~2 min.",
       "raiz": "arnes",
       "ruta": "tests/engram-upgrade.test.js",
       "requiere": []
@@ -1271,11 +1275,6 @@
     {
       "raiz": "arnes",
       "ruta": "tests/suites-coverage.test.js",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/publish-bump.test.sh",
       "requiere": []
     },
     {
@@ -1635,6 +1634,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-550: la poda de marcadores viejos no toca el de la sesión que lo guarda (el caso del banco de la foto de iteración fallaba al azar).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/own-marker-prune.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.318: la ejecución perdida frena el cierre de turno una vez por turno, el cartel da comandos que andan en Windows y la consola frena borrar la carpeta de una ejecución abierta.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/lost-run-loop.test.js",
@@ -1988,6 +1993,18 @@
       "requiere": []
     },
     {
+      "__nota": "story 7.57: el consumo de una ejecución cortada suma las conversaciones de marker.sesiones; si falta una, parcial.",
+      "raiz": "arnes",
+      "ruta": "tests/tokens-digest-sessions.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 7.57: el aviso de arranque a la sesión nueva después de un corte de sesión del pipeline.",
+      "raiz": "arnes",
+      "ruta": "tests/pipeline-cut-notice.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/suggestion-choices.test.js",
       "requiere": []
@@ -2019,7 +2036,27 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/upload-runs-open.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/prod-guard-origin.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/bmad7-readiness.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/prod-guard-test-homes.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/remote-add-test-repos.test.js",
       "requiere": []
     },
     {
@@ -2071,6 +2108,11 @@
         "integrations/gcs/**",
         "scripts/nightly/dashboard/**"
       ]
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/download-runs-open.test.js",
+      "requiere": []
     },
     {
       "raiz": "arnes",
@@ -2992,6 +3034,24 @@
       "requiere": []
     },
     {
+      "__nota": "board.js contra el tablero del sitio: la elección sitio o local, la copia, la cola sin red, los choques y los hechos de la oficina (historia 8.341).",
+      "raiz": "arnes",
+      "ruta": "tests/office-board-remote.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la migración del tablero de una máquina al sitio, en partes de menos de 64 KB (historia 8.341).",
+      "raiz": "arnes",
+      "ruta": "tests/office-board-migrate.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "con el tablero en el sitio, la foto de cada máquina sale sin sus filas y el tablero se dibuja una vez (historia 8.342): la oficina local junta los dos, Oficinas lo recibe aparte.",
+      "raiz": "arnes",
+      "ruta": "tests/office-shared-board-view.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/test-run-isolation.test.js",
       "requiere": []
@@ -3096,6 +3156,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/session-peek.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/office-site-link.test.js",
       "requiere": []
     },
@@ -3103,6 +3168,12 @@
       "__nota": "story 8.171: el sitio recibe las oficinas de las máquinas y las reparte a quien las puede ver",
       "raiz": "arnes",
       "ruta": "tests/site-live-hub.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 8.340: el tablero de la oficina guardado en el sitio y su puerta firmada, /live/board",
+      "raiz": "arnes",
+      "ruta": "tests/site-shared-board.test.js",
       "requiere": []
     },
     {
@@ -3134,6 +3205,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/requests-go-to-relay.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/coordination-writes.test.js",
       "requiere": []
     },
@@ -3145,6 +3221,31 @@
     {
       "raiz": "arnes",
       "ruta": "tests/coordination-notice.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/fails-on-base.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/product-report.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/week-map.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/coordination-close-heir.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
+      "ruta": "tests/signed-record-folders.test.js",
       "requiere": []
     },
     {
@@ -3723,9 +3824,15 @@
       "requiere": []
     },
     {
-      "__nota": "story 2.73: el modelo del proceso de la noche (scripts/lib/nightly-model.js) — models.nightly traducido con la tabla de su proveedor, con el tope y la lista de permitidos; sin configuración, sin modelo, fuera de la lista o sin llave, un estado y una salida (3 o 4) sin caer en otro modelo; las nueve claves fijas del JSON; el valor de la llave nunca sale. Laboratorios con acme, sin red.",
+      "__nota": "story 2.73: el modelo del proceso de la noche (scripts/lib/nightly-model.js) — models.nightly traducido con la tabla de su proveedor, con el tope y la lista de permitidos; sin configuración, sin modelo, fuera de la lista o sin llave, un estado y una salida (3 o 4) sin caer en otro modelo; las once claves fijas del JSON (story 4.15: la elección forma, proveedor y modelo, y la llave única); el valor de la llave nunca sale. Laboratorios con acme, sin red.",
       "raiz": "arnes",
       "ruta": "tests/nightly-model.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "story 4.15: la llamada única al modelo de la noche (scripts/lib/nightly-call.js) — las cinco combinaciones que se hacen (Anthropic por suscripción y por llave de API, OpenAI por llave de API, Ollama Cloud y Ollama local), la lista cerrada de fallos, el corte de tiempo que abarca el cuerpo, la respuesta cortada, la CLI sin llaves ajenas; las guías que lo cuentan. Con fetch y procesos de juguete, sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/nightly-call.test.js",
       "requiere": []
     },
     {
@@ -4208,6 +4315,18 @@
       "requiere": []
     },
     {
+      "__nota": "T-543: el modo sombra de los frenos nuevos (scripts/lib/shadow-mode.js). En sombra, un freno nuevo anota sin frenar; sin entrada en el perfil o con una mala, frena; seguridad, producción, firmas y los frenos de antes nunca entran; vencida sigue en sombra hasta que decide una persona. Un freno nuevo de guard-record.js sin soporte de sombra no pasa. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/shadow-mode.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-547: el aviso al arrancar de las reglas en sombra (scripts/hooks/shadow-notice.js): vencida o por vencer, una línea con su ficha y quién decide; sin nada por vencer calla y no abre el registro de frenos; apagado o con el perfil roto, sale 0 y mudo. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/shadow-notice.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el registro común de las firmas (scripts/lib/signature-log.js): cada firma de guion deja un renglón con quién firmó, la vía, si fue delegada, quién la pidió, su id y su nivel del catálogo, la máquina, la hora y el motivo; si no se puede escribir, la firma sigue y avisa.",
       "raiz": "arnes",
       "ruta": "tests/signature-log.test.js",
@@ -4367,6 +4486,12 @@
       "__nota": "La capa de plataforma (scripts/lib/platform/platform.js): las diez operaciones del contrato, quién elige la plataforma de cada una (el repo o el perfil, sin adivinar), los motivos cerrados, el conector de mentira y los dos de verdad contra el az y el gh de mentira, las credenciales que faltan sin imprimirlas, y la elección en el perfil y en el sitio.",
       "raiz": "arnes",
       "ruta": "tests/platform-contract.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "Arrancar desde la tarjeta (T-527): una tarjeta con la etiqueta que declara el repo de historias deja su archivo de entrada para tycon-create-story; la ligada y la cerrada no; no se repite; una búsqueda sin medir no es «no hay»; sin etiqueta no llama; el texto de la tarjeta no se imprime (scripts/tools/card-intake.js).",
+      "raiz": "arnes",
+      "ruta": "tests/card-intake.test.js",
       "requiere": []
     },
     {
@@ -4895,6 +5020,12 @@
       "__nota": "story 2.27: la pestaña Corridas del sitio de la organización — todo lo de la vista de corridas (cabecera, once fichas, gráficos, tabla de trece columnas, detalle con parches y mensaje rescatado, enlaces por id estable), filtrado por persona en el servidor: el dev ve sólo sus máquinas confirmadas, sin conteos globales; ajena, suelta e inexistente contestan el mismo 404; la prueba de fuga recorre todas las respuestas con marcadores sembrados en lo ajeno; la lista es lista blanca; el armado corre en un worker y sirve el anterior entero mientras rearma o si falla; sin disco, lo del hilo sale «no medido»; la página no trae nada en línea. Levanta el servidor del sitio con sesiones reales del emisor local y un espejo fabricado; sin red.",
       "raiz": "arnes",
       "ruta": "tests/site-runs.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-520: la historia de punta a punta en el detalle de una ejecución — el volcado lleva el requisito, los títulos del plan aprobado y quién revisó con sus hallazgos contados (sin motivos ni archivos); el modelo arma las cinco partes (requisito, plan, commits, pruebas, revisores) con «no medido» en lo que falta, y el detalle las dibuja. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/story-trail.test.js",
       "requiere": []
     },
     {
@@ -6114,6 +6245,18 @@
       "requiere": []
     },
     {
+      "__nota": "T-554: el comando que owner-next le pide repetir a la sesión para la firma de un cambio de control nombra siempre el guion del arnés instalado, aunque se haya pedido con el de una copia de trabajo (el click se gasta en la primera repetición); sin arnés instalado, queda como se pidió; los demás guiones no se tocan.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-next-installed-script.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-533: el gancho global prepare-commit-msg pone el rastro de la ejecución (Harness-Story, Harness-Run) en un commit hecho fuera del freno de la consola; sin sesión o sin ejecución no toca el mensaje, no duplica las líneas, un merge no las lleva y el gancho del repo sigue corriendo. Commits de verdad en un repo de laboratorio.",
+      "raiz": "arnes",
+      "ruta": "tests/githook-prepare-commit-msg.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.26, tanda F2 (T64): el título y el cuerpo de un pedido de GitHub, leídos de su API para que el freno de publicación los mire en la validación (scripts/ci/pr-texts.js). Contra una API de mentira en la propia máquina: los deja en dos archivos y no imprime ninguno; lo que no puede leer (403, 404, 500, algo que no es ese pedido, nadie que conteste) es 2 y no deja archivos, tampoco los de un intento anterior; la credencial sale del clon sólo si es la de GitHub, no aparece en ninguna salida y no viaja a donde mande una redirección; la base de la API va cifrada salvo hacia la propia máquina. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/pr-texts.test.js",
@@ -6288,7 +6431,7 @@
       "requiere": []
     },
     {
-      "__nota": "el aviso de arranque y el cierre del turno del reclamo de la retrospectiva (scripts/hooks/retro-pending.js) no juzgan el registro entero: el arranque no le pregunta a la plataforma y corta en su tope (TYCON_RETRO_NOTICE_MS), el cierre mira sólo los merges de su sesión y los de cerca, y más de tres entradas que ningún latido paga van en una línea con la ruta de su lista. Repos de juguete con git de verdad, y az, gh y git envueltos para anotar cada llamada. Sin red.",
+      "__nota": "el aviso de arranque y el cierre del turno del reclamo de la retrospectiva (scripts/hooks/retro-pending.js) no juzgan el registro entero: el arranque no le pregunta a la plataforma y corta en su tope (TYCON_RETRO_NOTICE_MS), el cierre mira sólo los merges de su sesión y los de cerca, y más de tres entradas que ningún latido paga van en una línea con la ruta de su lista. La sesión nueva dice la foto de la mirada anterior en su carpeta, con su edad y sin git, y la vuelta de fondo la renueva (F19); al reanudar, con la foto vencida o con TYCON_RETRO_NOTICE_BACKGROUND=0 mira en línea. Repos de juguete con git de verdad, y az, gh y git envueltos para anotar cada llamada. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/retro-pending-budget.test.js",
       "requiere": []
@@ -6315,6 +6458,12 @@
       "__nota": "un latido de retrospectiva es sólo de un commit que entró a main, y uno falso se anula sin borrarlo: el pedido abierto que espera, entra o se abandona (scripts/hooks/retro-pending.js), la línea de main y --annul (scripts/metrics/retro-heartbeat.js) y lo que no cuenta (retro-coverage.js, weekly-review.js, dashboard-metrics.js, sdlc-stage-metrics.js). Repos de juguete con git de verdad, az y gh de mentira en el PATH y un buzón de mentira en el mismo proceso. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/retro-heartbeat-main.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "un latido corrido desde un clon descartable sigue cubriendo su merge cuando el clon se borra (scripts/lib/retro-coverage.js y scripts/metrics/retro-heartbeat.js): el repo se reconoce por su remoto o, en los latidos viejos, por el nombre del archivo, siempre con el commit entero; una carpeta en pie de otro repo sigue mandando. Repos de juguete con git de verdad. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/retro-coverage-clone.test.js",
       "requiere": []
     },
     {
@@ -6444,16 +6593,6 @@
     },
     {
       "raiz": "arnes",
-      "ruta": "tests/forms-to-version.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
-      "ruta": "tests/backend-to-version.test.sh",
-      "requiere": []
-    },
-    {
-      "raiz": "arnes",
       "ruta": "tests/trimmed-close.test.sh",
       "requiere": []
     },
@@ -6470,6 +6609,18 @@
     {
       "raiz": "arnes",
       "ruta": "tests/steps-per-run.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-525: el informe de una ejecución larga o trabada. Sólo lee una corrida y un estado de mentira en un tmpdir.",
+      "raiz": "arnes",
+      "ruta": "tests/run-report.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-528: las acciones de los agentes por clase, por repo y por semana. Sólo lee registros de mentira en un tmpdir.",
+      "raiz": "arnes",
+      "ruta": "tests/actions-by-class.test.js",
       "requiere": []
     },
     {

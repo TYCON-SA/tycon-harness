@@ -6,6 +6,7 @@
  *   · el respaldo de la limpieza de BMAD 6 (`.v6-v7-migration-backup-*`) en la raíz del repo de la sesión;
  *   · una carpeta REAL `bmad*` donde el arnés pone enlaces (`~/.claude/skills`): el instalador de skills pisó el enlace;
  *   · una entrada de BMAD en el registro del instalador de skills (`~/.agents/.skill-lock.json`).
+ *   · un repo que planifica con BMAD (`_bmad/`) sin la puesta a punto de la 7, con la 7 puesta en esta máquina.
  * Calla si no hay nada, y con TYCON_BMAD_NOTICE=0. Nunca frena ni borra.
  *
  * Dos capas: la función `revisar` con casas y repos de juguete, y el gancho como proceso con una casa de prueba.
@@ -144,4 +145,41 @@ test('T10 CarpetaRealBmad_EnLasDeCodexYDelInstalador_Avisa', () => {
   assert.strictEqual(r.length, 2, JSON.stringify(r));
   assert.ok(r.some((x) => x.includes(path.join('.codex', 'skills')) && x.includes('bmad')), JSON.stringify(r));
   assert.ok(r.some((x) => x.includes(path.join('.agents', 'skills')) && x.includes('bmad-help')), JSON.stringify(r));
+});
+
+/** Un arnés de juguete: con la 7 puesta trae skills/bmad/scripts/setup.py, como lo pide bmad-repo-setup.js. */
+function arnes(base, { siete }) {
+  const h = path.join(base, 'arnes');
+  fs.mkdirSync(path.join(h, 'skills', 'bmad', 'scripts'), { recursive: true });
+  if (siete) fs.writeFileSync(path.join(h, 'skills', 'bmad', 'scripts', 'setup.py'), '# la 7\n');
+  return h;
+}
+
+test('T11 RepoConBmadSinPuestaAPunto_ConLaSiete_Avisa', () => {
+  // 🔴 rojo si: el arranque no dice que el repo pide su puesta a punto de la 7 (T-498)
+  const { revisar } = require(HOOK);
+  const l = lugar();
+  fs.mkdirSync(path.join(l.repo, '_bmad', 'bmm'), { recursive: true });
+  const harness = arnes(l.base, { siete: true });
+  const r = revisar({ home: l.home, cwd: path.join(l.repo, 'src'), harness });
+  assert.strictEqual(r.length, 1, JSON.stringify(r));
+  assert.match(r[0], /puesta a punto de la 7/);
+  assert.ok(r[0].includes(`bmad-repo-setup.js" --repo "${l.repo}"`), r[0]);
+  assert.match(r[0], /una vez por repo/);
+});
+
+test('T12 PuestaAPuntoHecha_OSinLaSiete_OSinBmad_Calla', () => {
+  const { revisar } = require(HOOK);
+  // la puesta a punto ya está: deja el tema del arnés en _bmad/custom/knowledge
+  const hecha = lugar();
+  fs.mkdirSync(path.join(hecha.repo, '_bmad', 'custom', 'knowledge'), { recursive: true });
+  fs.writeFileSync(path.join(hecha.repo, '_bmad', 'custom', 'knowledge', 'tycon-next-steps.md'), 'tema\n');
+  assert.deepStrictEqual(revisar({ home: hecha.home, cwd: hecha.repo, harness: arnes(hecha.base, { siete: true }) }), []);
+  // la máquina sigue con la 6
+  const seis = lugar();
+  fs.mkdirSync(path.join(seis.repo, '_bmad'), { recursive: true });
+  assert.deepStrictEqual(revisar({ home: seis.home, cwd: seis.repo, harness: arnes(seis.base, { siete: false }) }), []);
+  // un repo que no planifica con BMAD
+  const sin = lugar();
+  assert.deepStrictEqual(revisar({ home: sin.home, cwd: sin.repo, harness: arnes(sin.base, { siete: true }) }), []);
 });

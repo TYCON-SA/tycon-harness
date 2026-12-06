@@ -8,7 +8,8 @@
  * resumido), la respuesta sale de memoria o en la jerga del freno.
  *
  * ── QUÉ HACE ─────────────────────────────────────────────────────────────────────────────────────────────────────
- * En cada prompt, si la persona pregunta por qué la frenó (en castellano o en inglés), busca en el hilo de la sesión el
+ * En cada prompt, si la persona pregunta por qué la frenó (en castellano o en inglés; no un mensaje de otra sesión ni
+ * lo que cita entre comillas), busca en el hilo de la sesión el
  * ÚLTIMO freno previo a una herramienta y se lo pasa al asistente con el comando que paró, pidiéndole que lo explique
  * en llano: qué hacía el comando, por qué lo paró y cómo se sigue. Sin ningún freno en el hilo, le dice que no hubo y
  * que no lo invente.
@@ -35,9 +36,16 @@ const MESSAGE_MAX = 1500;
 const CLAUDE_BRAKE = /^PreToolUse:\S+ hook error: /;
 const CODEX_BRAKE = /(?:^|\n)Command blocked by PreToolUse hook: ([\s\S]*)$/;
 
-/** ¿La persona pregunta por qué la frenó? Sin tildes ni mayúsculas, en castellano o en inglés. */
+// lo que llega como prompt sin que lo escriba la persona: el mensaje de otra sesión, el aviso de una tarea de fondo, el
+// de un compañero de equipo (T-535)
+const NOT_THE_PERSON = /^\s*<(?:cross-session-message|task-notification|teammate-message)\b/;
+// lo citado entre comillas es de otro: un encargo que nombra el aviso «por qué me frenó» no pregunta nada
+const QUOTED = /«[^»]*»|“[^”]*”|"[^"\n]*"/g;
+
+/** ¿La persona pregunta por qué la frenó? Sin tildes ni mayúsculas, en castellano o en inglés. Sólo ella, no lo que cita. */
 function asksWhy(prompt) {
-  const t = String(prompt || '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
+  if (NOT_THE_PERSON.test(String(prompt || ''))) return false;
+  const t = String(prompt || '').replace(QUOTED, ' ').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase();
   if (/\bpor ?que\b.{0,60}?(fren|bloque|\bparaste\b|\bparo\b|\bpararon\b|\bcortaste\b)/.test(t)) return true;
   return /\bwhy\b.{0,60}?\b(block|stopp?ed|stop me|halt)/.test(t);
 }
@@ -63,17 +71,17 @@ function commandOf(input) {
   return Array.isArray(c) ? c.join(' ') : String(c || '');
 }
 
-/** `{ message, command, at }` del último freno del hilo, o null. Sirve para los hilos de Claude Code y de Codex. */
-function lastBrake(records) {
+/** Los frenos del hilo, del primero al último: `[{ message, command, at }]`. Sirve para los hilos de Claude Code y de Codex. */
+function brakesOf(records) {
   const calls = new Map();
-  let last = null;
+  const out = [];
   for (const r of records) {
     const p = r && r.type === 'response_item' && r.payload && typeof r.payload === 'object' ? r.payload : null;
     if (p) {
       if (/^(?:custom_tool_call|function_call|local_shell_call)$/.test(String(p.type)) && p.call_id) calls.set(p.call_id, commandOf(p.input !== undefined ? p.input : p.arguments));
       if (/^(?:custom_tool_call_output|function_call_output)$/.test(String(p.type))) {
         const m = CODEX_BRAKE.exec(textOf(p.output));
-        if (m) last = { message: m[1], command: calls.get(p.call_id) || '', at: r.timestamp };
+        if (m) out.push({ message: m[1], command: calls.get(p.call_id) || '', at: r.timestamp });
       }
       continue;
     }
@@ -87,11 +95,17 @@ function lastBrake(records) {
         if (!CLAUDE_BRAKE.test(t)) continue;
         let rest = t.replace(CLAUDE_BRAKE, '');
         if (rest.startsWith('[')) { const i = rest.indexOf(']: '); if (i >= 0) rest = rest.slice(i + 3); }
-        last = { message: rest, command: calls.get(b.tool_use_id) || '', at: r.timestamp };
+        out.push({ message: rest, command: calls.get(b.tool_use_id) || '', at: r.timestamp });
       }
     }
   }
-  return last;
+  return out;
+}
+
+/** `{ message, command, at }` del último freno del hilo, o null. */
+function lastBrake(records) {
+  const all = brakesOf(records);
+  return all.length ? all[all.length - 1] : null;
 }
 
 function clean(s, max) {
@@ -122,7 +136,7 @@ function notice(d) {
   ].join('\n');
 }
 
-module.exports = { asksWhy, lastBrake, notice };
+module.exports = { asksWhy, brakesOf, lastBrake, readRecords, clean, notice };
 
 if (require.main === module) {
   try {

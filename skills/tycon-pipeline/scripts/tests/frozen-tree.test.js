@@ -775,6 +775,45 @@ test('T9 Seal_RunFileAlsoChangedByMain_Counts @story-8.272 @ac-10 @ac-26 — un 
   assert.ok(d2.files.includes('a.js'));
 });
 
+// 🔴 Falla con: un archivo cuenta como de main sólo si en la foto revisada era igual al de main. En una rama apilada sobre
+// otra (la historia de abajo ya lo había cambiado), traer main con esa historia adentro lo dejaba como cambio de la
+// corrida, aunque ahora sea idéntico al de main y el pedido no lo cambie (T-502)
+test('T9b Seal_StackedBranch_FileEqualToMain_IsFromMain (T-502) — un archivo que ahora es igual al de main no es de la corrida, aunque la foto traía otra versión', () => {
+  const R = conMain();
+  // la historia de abajo cambió otro.js antes de la vuelta
+  fs.writeFileSync(path.join(R.repo, 'otro.js'), 'otro de la historia de abajo\n');
+  R.git('commit', '-qam', 'la historia de abajo');
+  const antes = ft().seal(R.repo).tree;
+  const mainAntes = ft().puntoComunConMain(R.repo).sha;
+  // la de abajo entra a main (con un retoque) y la rama trae main
+  R.avanzarMain({ 'otro.js': 'otro de la historia de abajo, como entró\n' });
+  R.git('merge', '-q', '--no-edit', '-X', 'theirs', 'origin/main');
+  const d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual([d.files, d.deMain], [[], ['otro.js']]);
+  // lo que la corrida cambia después, en ese mismo archivo, sigue contando
+  fs.writeFileSync(path.join(R.repo, 'otro.js'), 'otro tocado después de la vuelta\n');
+  const d2 = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ft().puntoComunConMain(R.repo).sha });
+  assert.deepStrictEqual(d2.files, ['otro.js']);
+});
+
+// 🔴 Falla con: la mezcla con main a medio cerrar (un choque resuelto, sin el commit todavía). El punto en común con main
+// sale de HEAD, que no se movió: todo lo que trajo main contaba como cambio de la corrida. Se mide contra la base de la
+// mezcla en curso; lo que se escribió a mano al resolver el choque sigue contando (T-502)
+test('T9c Seal_MergeInProgress_MeasuresAgainstTheMergeBase (T-502) — con la mezcla sin cerrar, lo de main no cuenta y lo resuelto a mano sí', () => {
+  const R = conMain();
+  const antes = ft().seal(R.repo).tree;
+  const mainAntes = ft().puntoComunConMain(R.repo).sha;
+  R.avanzarMain({ 'a.js': 'uno de main\ndos\ntres\ncuatro\ncinco\n', 'otro.js': 'otro de main\n' });
+  // a.js choca: se resuelve a mano y la mezcla queda sin commitear
+  try { R.git('merge', '-q', '--no-edit', 'origin/main'); } catch (_) { /* el choque esperado */ }
+  fs.writeFileSync(path.join(R.repo, 'a.js'), 'uno resuelto a mano\ndos\ntres\ncuatro\ncinco\n');
+  R.git('add', 'a.js');
+  const ahora = ft().puntoComunConMain(R.repo);
+  assert.ok(ahora.sha, ahora.error);
+  const d = ft().changed(R.repo, antes, ft().seal(R.repo).tree, { mainAntes, mainAhora: ahora.sha });
+  assert.deepStrictEqual([d.files, d.deMain], [['a.js'], ['otro.js']]);
+});
+
 test('T10 Seal_NoMainBaseOrNoMain_CountsAsToday @story-8.272 @ac-11 — sin la base de main en el sello, o sin main, todo cuenta como hoy', () => {
   const R = conMain();
   const antes = ft().seal(R.repo).tree;

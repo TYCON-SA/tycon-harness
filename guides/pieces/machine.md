@@ -34,6 +34,16 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 
 **Detalle:** [ver](../maintaining/pieces-in-detail.md#githookspre-commit)
 
+## scripts/hooks/git-prepare-commit-msg-global.sh
+
+**Qué es:** En cada commit de una ejecución, agrega al mensaje las líneas que dicen de qué historia, ejecución y modelo salió (`Harness-Story`, `Harness-Run` y las del modelo).
+
+**Por qué existe:** El freno del commit de la consola exige esas líneas, pero no ve un commit que hace un guion, un `sh -c` o el editor: ése salía sin rastro (T-533). Fuera de una ejecución, y en un merge, no toca nada; nunca frena por el rastro.
+
+**Quién la usa:** Git, desde `~/.git-hooks/prepare-commit-msg`, que instala `install-tycon-hooks.sh` (y el `.ps1`). El que la persona ya tenía queda como `.local` y corre antes, igual que el del repo.
+
+**Dónde se prueba:** `scripts/tests/githook-prepare-commit-msg.test.js`
+
 ## scripts/hooks/git-post-commit-global.sh
 
 **Qué es:** Después de cada commit avisa, en una línea, qué archivos quedaron afuera.
@@ -139,6 +149,16 @@ _(.githooks/pre-commit + .githooks/pre-commit-checks + scripts/hooks/git-pre-com
 **Quién la usa:** El arranque de sesión, en los repos del arnés. Umbral: `TYCON_STUCK_PR_HOURS` (1). Se apaga con `TYCON_STUCK_PR_NOTICE=0`.
 
 **Dónde se prueba:** `scripts/tests/stuck-pr-notice.test.js`, `scripts/tests/outside-contributions.test.js`
+
+## scripts/hooks/shadow-notice.js
+
+**Qué es:** Avisa al abrir la sesión qué reglas en sombra (`scripts/lib/shadow-mode.js`) vencieron o vencen en 3 días o menos, con cuántas veces habrían frenado, en cuántas sesiones, desde cuándo y quién decide.
+
+**Por qué existe:** Una regla en sombra no pasa a frenar sola al vencer: espera la decisión de la persona que nombra el perfil del equipo. Sin el aviso, la fecha pasa sin que nadie lo vea y la regla queda en sombra para siempre.
+
+**Quién la usa:** El arranque de sesión. Sin reglas por vencer calla y no abre el registro de frenos. Se apaga con `TYCON_SHADOW_NOTICE=0`.
+
+**Dónde se prueba:** `scripts/tests/shadow-notice.test.js`
 
 ## scripts/tools/pr-keeper.js
 

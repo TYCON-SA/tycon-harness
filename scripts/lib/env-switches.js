@@ -38,9 +38,13 @@ function leer({ ruta = RUTA } = {}) {
     const mal = datos.entradas.find((e) => !e || typeof e.nombre !== 'string' || !Array.isArray(e.apagan) || !Array.isArray(e.lectores)
       || typeof e.clase !== 'string' || typeof e.firma !== 'boolean' || typeof e.noche !== 'boolean');
     if (mal !== undefined) throw new Error(`entrada mal armada: ${mal && mal.nombre ? mal.nombre : JSON.stringify(mal)}`);
-    r = { ok: true, entradas: datos.entradas };
+    // los nombres que el código nombra y no son una lectura (un ejemplo, una marca, un nombre viejo, la de un hijo),
+    // cada uno con su motivo: sin esta parte, cualquier nombre del código tendría que estar en la lista
+    const fuera = datos.fuera_de_la_lista === undefined ? [] : datos.fuera_de_la_lista;
+    if (!Array.isArray(fuera) || fuera.some((f) => !f || typeof f.nombre !== 'string' || typeof f.por !== 'string' || !f.por.trim())) throw new Error('«fuera_de_la_lista» mal armada: cada una con nombre y por');
+    r = { ok: true, entradas: datos.entradas, fuera };
   } catch (e) {
-    r = { ok: false, error: e.code || e.message, entradas: [] };
+    r = { ok: false, error: e.code || e.message, entradas: [], fuera: [] };
   }
   if (ruta === RUTA) cache = r;
   return r;
@@ -95,6 +99,35 @@ const EN_JS = new RegExp(`\\benv(?:\\.(${NOMBRE})\\b|\\[\\s*['"](${NOMBRE})['"]\
 // en .js, por una constante del archivo: `const X = 'TYCON_…'` (o "…") y después `env[X]`
 const CONSTANTE_JS = new RegExp(`\\bconst\\s+([A-Za-z_$][\\w$]*)\\s*=\\s*(?:'(${NOMBRE})'|"(${NOMBRE})")\\s*[;,\\n]`, 'g');
 const EN_JS_POR_CONSTANTE = /\benv\[\s*([A-Za-z_$][\w$]*)\s*\]/g;
+// en .js, por una función de ayuda del mismo archivo que lee el entorno con el nombre que recibe (`numEnv('X', 5)`,
+// `readVar('X')`, `leerVariable(env, 'X')`): la definición (`const f = (…) =>`, `const f = (() => {`, `function f(`) y,
+// en su cuerpo (hasta 12 renglones), una lectura del entorno por un nombre que no es fijo, o una llamada a otra función
+// de ayuda del archivo con un nombre que no es fijo (`const numero = (n, d) => Number(readVar(n)) || d`)
+const AYUDANTE_JS = /\bconst\s+([A-Za-z_$][\w$]*)\s*=\s*(?:\(\s*\(\s*\)\s*=>\s*\{|(?:async\s*)?\([^)]*\)\s*=>)|\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g;
+const CUERPO_QUE_LEE = /process\.env\[\s*[A-Za-z_$]|readEnv\(\s*[A-Za-z_$]|\benv\[\s*[A-Za-z_$]|leerVariableSinAnotar\(/;
+const escapar = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+function ayudantesQueLeen(texto) {
+  const renglones = texto.split('\n');
+  // el cuerpo: el renglón de la definición y los que siguen con sangría, hasta el cierre al margen o la próxima sentencia
+  const cuerpoDesde = (desde) => {
+    const out = [renglones[desde]];
+    for (let i = desde + 1; i < Math.min(renglones.length, desde + 12); i++) {
+      const r = renglones[i];
+      if (/^[}\])]/.test(r)) { out.push(r); break; }
+      if (/^\S/.test(r)) break;
+      out.push(r);
+    }
+    return out.join('\n');
+  };
+  const definiciones = [...texto.matchAll(AYUDANTE_JS)].map((m) => ({ nombre: m[1] || m[2], cuerpo: cuerpoDesde(texto.slice(0, m.index).split('\n').length - 1) }));
+  const out = new Set();
+  // dos vueltas alcanzan para la cadena de ayudantes que tiene el arnés (una que llama a otra que lee)
+  for (let vuelta = 0; vuelta < 3; vuelta++) {
+    const llamaAUno = out.size ? new RegExp(`\\b(?:${[...out].map(escapar).join('|')})\\(\\s*[A-Za-z_$]`) : null;
+    for (const d of definiciones) if (!out.has(d.nombre) && (CUERPO_QUE_LEE.test(d.cuerpo) || (llamaAUno && llamaAUno.test(d.cuerpo)))) out.add(d.nombre);
+  }
+  return out;
+}
 // en .sh: $X y ${X, y también las formas de .js (el node que un guion lleva adentro lee `process.env.X`)
 const EN_SH = new RegExp(`\\$\\{?(${NOMBRE})\\b|\\benv\\.(${NOMBRE})\\b`, 'g');
 // en la lista de ganchos del instalador: `optin:X`, la variable con que el instalador decide si registra el gancho
@@ -114,8 +147,11 @@ const CARPETAS_DEL_NUCLEO = ['scripts', 'skills', 'build'];
  */
 const esAtajo = (texto) => require('./legacy-names.js').isShim(texto);
 
-function lecturas(raiz) {
-  const out = new Map();
+/**
+ * Recorre los archivos de código del núcleo bajo `raiz` (`.js` y `.sh` fuera de pruebas, del banco y de los atajos de
+ * nombre viejo, más la lista de ganchos del instalador) y llama `fn({ rel, texto, nombre, ganchos })` por cada uno.
+ */
+function recorrerNucleo(raiz, fn) {
   const visitar = (dir) => {
     let hijos;
     try { hijos = fs.readdirSync(dir, { withFileTypes: true }); } catch (_e) { return; }
@@ -129,23 +165,70 @@ function lecturas(raiz) {
       try { texto = fs.readFileSync(p, 'utf8'); } catch (_e) { continue; }
       // un atajo de nombre viejo generado no es un lector: lee lo que su plantilla, declarada en legacy-names.js
       if (!ganchos && esAtajo(texto)) continue;
-      const re = new RegExp(ganchos ? EN_GANCHOS : h.name.endsWith('.sh') ? EN_SH : EN_JS);
-      const anotar = (nombre) => {
-        if (!out.has(nombre)) out.set(nombre, new Set());
-        out.get(nombre).add(path.relative(raiz, p).split(path.sep).join('/'));
-      };
-      let m;
-      while ((m = re.exec(texto))) anotar(m[1] || m[2] || m[3] || m[4]);
-      // la variable nombrada por una constante del mismo archivo (`const X = 'TYCON_…'`) y leída con `env[X]`
-      if (!ganchos && !h.name.endsWith('.sh')) {
-        const constantes = new Map();
-        for (const c of texto.matchAll(new RegExp(CONSTANTE_JS))) constantes.set(c[1], c[2] || c[3]);
-        for (const l of texto.matchAll(new RegExp(EN_JS_POR_CONSTANTE))) if (constantes.has(l[1])) anotar(constantes.get(l[1]));
-      }
+      fn({ rel: path.relative(raiz, p).split(path.sep).join('/'), texto, nombre: h.name, ganchos });
     }
   };
   visitar(raiz);
+}
+
+// en .js, una tabla de claves a variables (la clave entre comillas y, como valor, la lista de sus variables) en un archivo
+// que lee el entorno por un nombre que no es fijo: la configuración (tycon-config.js) las lee de a una con su clave
+const TABLA_JS = new RegExp(`['"][\\w.]+['"]\\s*:\\s*\\[\\s*['"](${NOMBRE})['"]`, 'g');
+
+function lecturas(raiz) {
+  const out = new Map();
+  recorrerNucleo(raiz, ({ rel, texto, nombre, ganchos }) => {
+    const sh = nombre.endsWith('.sh');
+    const anotar = (variable) => {
+      if (!out.has(variable)) out.set(variable, new Set());
+      out.get(variable).add(rel);
+    };
+    const re = new RegExp(ganchos ? EN_GANCHOS : sh ? EN_SH : EN_JS);
+    let m;
+    while ((m = re.exec(texto))) anotar(m[1] || m[2] || m[3] || m[4]);
+    if (ganchos || sh) return;
+    // la variable nombrada por una constante del mismo archivo (`const X = 'TYCON_…'`) y leída con `env[X]`
+    const constantes = new Map();
+    for (const c of texto.matchAll(new RegExp(CONSTANTE_JS))) constantes.set(c[1], c[2] || c[3]);
+    for (const l of texto.matchAll(new RegExp(EN_JS_POR_CONSTANTE))) if (constantes.has(l[1])) anotar(constantes.get(l[1]));
+    // la que se lee por una función de ayuda: `f('X')` o `f(env, 'X')`
+    const ayudantes = [...ayudantesQueLeen(texto)].map(escapar);
+    if (ayudantes.length) {
+      const porAyudante = new RegExp(`\\b(?:${ayudantes.join('|')})\\(\\s*(?:[A-Za-z_$][\\w$.]*\\s*,\\s*)?['"](${NOMBRE})['"]`, 'g');
+      for (const l of texto.matchAll(porAyudante)) anotar(l[1]);
+    }
+    if (CUERPO_QUE_LEE.test(texto)) for (const l of texto.matchAll(TABLA_JS)) anotar(l[1]);
+  });
   return out;
+}
+
+/**
+ * Todos los nombres de variables que aparecen en el código del núcleo, leídos o no (también en comentarios y
+ * mensajes): nombre → archivos. Cada uno tiene que estar en la lista o en `fuera_de_la_lista`, con su motivo.
+ */
+function nombresDelNucleo(raiz) {
+  const out = new Map();
+  recorrerNucleo(raiz, ({ rel, texto, ganchos }) => {
+    if (ganchos) return;
+    for (const m of texto.matchAll(/\bTYCON_[A-Z0-9_]*[A-Z0-9]\b/g)) {
+      if (!out.has(m[0])) out.set(m[0], new Set());
+      out.get(m[0]).add(rel);
+    }
+  });
+  return out;
+}
+
+/**
+ * Lo que la lista no explica: `sinDocumentar`, los nombres del código que no están ni en la lista ni fuera de ella; y
+ * `deMas`, los de `fuera_de_la_lista` que ya no aparecen en el código o que también están en la lista.
+ */
+function sinExplicar({ entradas, fuera }, raiz, nombresDelArbol = nombresDelNucleo(raiz)) {
+  const enLista = new Set(entradas.map((e) => e.nombre));
+  const anotadas = new Set(fuera.map((f) => f.nombre));
+  return {
+    sinDocumentar: [...nombresDelArbol.keys()].filter((n) => !enLista.has(n) && !anotadas.has(n)).sort(),
+    deMas: fuera.map((f) => f.nombre).filter((n) => enLista.has(n) || !nombresDelArbol.has(n)).sort(),
+  };
 }
 
 /** Las variables que el código lee y la lista no trae. */
@@ -156,13 +239,19 @@ const faltantes = (entradas, lecturasDelArbol) => {
 
 /**
  * Las entradas que nadie lee y no se declaran `sin-lector`. Una de `entorno` se lee si el escaneo la encuentra; una de
- * `comando`, si alguno de sus lectores trae `X=` en su texto (el patrón del freno).
+ * `comando`, si alguno de sus lectores trae `X=` en su texto (el patrón del freno); una de `nombre` (el lector le pasa
+ * el nombre a otra función, o a un proceso que lo lee: `workersFor({ varName: 'X' })`), si alguno de sus lectores la
+ * nombra fuera de un comentario.
  */
+const nombraFueraDeComentario = (raiz, f, nombre) => {
+  try { return fs.readFileSync(path.join(raiz, f), 'utf8').split('\n').some((r) => r.includes(nombre) && !/^\s*(\/\/|\/?\*|#)/.test(r)); } catch (_e) { return false; }
+};
 function sinLector(entradas, raiz, lecturasDelArbol) {
   const leida = (e) => {
     if (e.lectura === 'comando') {
       return e.lectores.some((f) => { try { return fs.readFileSync(path.join(raiz, f), 'utf8').includes(`${e.nombre}=`); } catch (_e) { return false; } });
     }
+    if (e.lectura === 'nombre') return e.lectores.some((f) => nombraFueraDeComentario(raiz, f, e.nombre));
     return lecturasDelArbol.has(e.nombre);
   };
   return entradas.filter((e) => e.clase !== 'sin-lector' && !leida(e)).map((e) => e.nombre).sort();
@@ -208,4 +297,4 @@ function anotarEscape({ stateDir, home = os.homedir(), sessionId, kind, variable
 const esCI = (env = process.env) => /^true$/i.test(String(env.TF_BUILD || '').trim()) || /^true$/i.test(String(env.GITHUB_ACTIONS || '').trim());
 
 module.exports = { RUTA, APAGAN_UN_CONTROL, leer, entrada, apagaUnControl, apagaSegunLista, cualquiera, conFirma, escapesDeLaNoche, corteDe, antesDelCorte,
-  lecturas, faltantes, sinLector, anotarEscape, sesionDe, esCI };
+  lecturas, faltantes, sinLector, nombresDelNucleo, sinExplicar, anotarEscape, sesionDe, esCI };

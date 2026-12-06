@@ -140,12 +140,15 @@ async function abrirPedido(args, ctx) {
 
   // la entrada automática, si el repo la permite: GitHub mergea solo cuando los controles que exige la regla dan verde
   // la red caída después de abrir es `red`, con el pedido: seguir esperando sin red sólo demoraría el mismo «no»
+  // (T-512) la pide fijando la punta del pedido que se abrió (`expectedHeadOid`): si la rama cambió en el medio, GitHub no
+  // la pone, y se esperan los controles de la punta nueva antes de mergearla
+  const punta = String((pr.head && pr.head.sha) || '');
   const r = gh(ctx, 'GET', `repos/${repo}`);
   if (r.problem && r.problem.reason === 'red') return no('red', `pedido #${n}: no pude leer el repo (${r.problem.detail})`);
-  if (r.value && r.value.allow_auto_merge === true) {
+  if (r.value && r.value.allow_auto_merge === true && /^[0-9a-f]{40}$/.test(punta)) {
     const q = gh(ctx, 'POST', 'graphql', {
-      query: 'mutation($pullRequestId: ID!, $mergeMethod: PullRequestMergeMethod!) { enablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId, mergeMethod: $mergeMethod }) { pullRequest { number } } }',
-      variables: { pullRequestId: pr.node_id, mergeMethod: 'MERGE' },
+      query: 'mutation($pullRequestId: ID!, $mergeMethod: PullRequestMergeMethod!, $expectedHeadOid: GitObjectID!) { enablePullRequestAutoMerge(input: { pullRequestId: $pullRequestId, mergeMethod: $mergeMethod, expectedHeadOid: $expectedHeadOid }) { pullRequest { number } } }',
+      variables: { pullRequestId: pr.node_id, mergeMethod: 'MERGE', expectedHeadOid: punta },
     });
     if (q.problem && q.problem.reason === 'red') return no('red', `pedido #${n}: no pude pedir la entrada automática (${q.problem.detail})`);
     const v = gh(ctx, 'GET', `repos/${repo}/pulls/${n}`);
@@ -155,7 +158,8 @@ async function abrirPedido(args, ctx) {
       return { ok: true, value: { ...base, modo: 'auto', merged: false, ...(v.value.mergeable === false ? { conflict: true } : {}), warnings } };
     }
     warnings.push(`pedido #${n}: GitHub no dejó puesta la entrada automática (${q.problem ? q.problem.detail : 'sin efecto: la regla de la rama no exige controles'}); se esperan los controles y se mergea`);
-  } else if (r.problem && r.problem.reason !== 'no_encontrado') warnings.push(`no pude leer si el repo permite la entrada automática (${r.problem.detail}); se esperan los controles y se mergea`);
+  } else if (r.value && r.value.allow_auto_merge === true) warnings.push(`pedido #${n}: GitHub no dio la punta del pedido, y sin ella no se pide la entrada automática; se esperan los controles y se mergea`);
+  else if (r.problem && r.problem.reason !== 'no_encontrado') warnings.push(`no pude leer si el repo permite la entrada automática (${r.problem.detail}); se esperan los controles y se mergea`);
 
   // sin entrada automática: esperar los controles de la punta y mergear esa punta
   const espera = Number.isFinite(args.waitMinutes) ? args.waitMinutes : 30;
@@ -225,8 +229,8 @@ const MAX_CONSULTAS = 60;
 const CONSULTA_ABIERTOS = 'query($owner:String!,$name:String!,$after:String,$first:Int!){repository(owner:$owner,name:$name){'
   + 'pullRequests(states:OPEN,first:$first,after:$after){pageInfo{hasNextPage endCursor} nodes{number isDraft mergeable '
   + 'id reviewDecision baseRefName baseRef{branchProtectionRule{requiredStatusCheckContexts} rules(first:100){totalCount nodes{type parameters{__typename ... on RequiredStatusChecksParameters{requiredStatusChecks{context}}}}}} commits(last:1){nodes{commit{committedDate statusCheckRollup{state contexts(first:100){totalCount '
-  + 'nodes{__typename ... on CheckRun{name status conclusion checkSuite{app{slug}}}}}}}}} '
-  + 'mergeStateStatus headRefName headRefOid createdAt title author{login} autoMergeRequest{enabledAt} mergeQueueEntry{state} '
+  + 'nodes{__typename ... on CheckRun{name status conclusion startedAt checkSuite{app{slug} workflowRun{databaseId createdAt workflow{name}}}}}}}}}} '
+  + 'mergeStateStatus headRefName headRefOid isCrossRepository createdAt title author{login} autoMergeRequest{enabledAt} mergeQueueEntry{state} '
   + 'timelineItems(last:1,itemTypes:[REMOVED_FROM_MERGE_QUEUE_EVENT,AUTO_MERGE_DISABLED_EVENT]){nodes{__typename '
   + '... on RemovedFromMergeQueueEvent{reason createdAt beforeCommit{oid parents(first:3){nodes{oid}}}} ... on AutoMergeDisabledEvent{reason reasonCode createdAt}}} '
   + 'empujes:timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{... on HeadRefForcePushedEvent{createdAt}}}}}}}';
@@ -253,6 +257,55 @@ function puntaAlCaer(ev) {
   return padres.length === 2 && padres[1] && padres[1].oid ? String(padres[1].oid) : null;
 }
 
+// LA VUELTA VIEJA DE LA MISMA PUNTA (T-455). Un pedido abierto en borrador corre una vuelta corta a propósito
+// (`public-ci` en failure a los segundos); al salir de borrador corre otra sobre la misma punta. GitHub suma las dos en
+// `statusCheckRollup.state`, y el rojo de la vieja tapaba a la nueva. Lo que manda es lo más nuevo: de cada flujo de
+// trabajo, sólo su vuelta más nueva; y de cada control con el mismo nombre (en la misma app y el mismo flujo), su corrida
+// más nueva. Un control sin esos datos se deja como está. Sólo se recalcula con todos los controles leídos y todos de la
+// forma conocida (`CheckRun`); si no, manda lo que dice GitHub.
+const CONCLUSION_ROJA = new Set(['FAILURE', 'TIMED_OUT', 'CANCELLED', 'ACTION_REQUIRED', 'STARTUP_FAILURE', 'ERROR']);
+function sinVueltasViejas(nodes) {
+  const vuelta = (n) => (n && n.checkSuite && n.checkSuite.workflowRun) || null;
+  const flujo = (n) => { const v = vuelta(n); return v && v.workflow && v.workflow.name ? String(v.workflow.name) : null; };
+  const masNueva = new Map();
+  for (const n of nodes) {
+    const v = vuelta(n);
+    const f = flujo(n);
+    if (!v || !f || !v.createdAt) continue;
+    if (!masNueva.has(f) || Date.parse(v.createdAt) > Date.parse(masNueva.get(f).createdAt)) masNueva.set(f, v);
+  }
+  const deLaUltimaVuelta = nodes.filter((n) => {
+    const f = flujo(n);
+    return !f || !vuelta(n).createdAt || vuelta(n).databaseId === masNueva.get(f).databaseId;
+  });
+  const clave = (n) => `${(n.checkSuite && n.checkSuite.app && n.checkSuite.app.slug) || ''}|${flujo(n) || ''}|${n.name}`;
+  const ultima = new Map();
+  for (const n of deLaUltimaVuelta) {
+    if (!n || n.__typename !== 'CheckRun' || !n.startedAt) continue;
+    const k = clave(n);
+    if (!ultima.has(k) || Date.parse(n.startedAt) > Date.parse(ultima.get(k).startedAt)) ultima.set(k, n);
+  }
+  return deLaUltimaVuelta.filter((n) => !n || n.__typename !== 'CheckRun' || !n.startedAt || ultima.get(clave(n)) === n);
+}
+/** El estado de la CI de la punta: el de GitHub, salvo un rojo que sólo viene de vueltas viejas (`sinVueltasViejas`). */
+function estadoDeLaCi(rollup) {
+  if (!rollup) return null;
+  const estado = String(rollup.state || '');
+  const c = rollup.contexts;
+  if (!['FAILURE', 'ERROR'].includes(estado.toUpperCase()) || !c || !Array.isArray(c.nodes) || Number(c.totalCount) > c.nodes.length) return estado;
+  if (!c.nodes.length || c.nodes.some((n) => !n || n.__typename !== 'CheckRun')) return estado;
+  const vivos = sinVueltasViejas(c.nodes);
+  if (vivos.length === c.nodes.length) return estado;
+  if (vivos.some((n) => String(n.status || '').toUpperCase() === 'COMPLETED' && CONCLUSION_ROJA.has(String(n.conclusion || '').toUpperCase()))) return estado;
+  return vivos.some((n) => String(n.status || '').toUpperCase() !== 'COMPLETED') ? 'PENDING' : 'SUCCESS';
+}
+/** Los controles de la punta sin los de vueltas viejas, para el análisis; cortados (sin leer todos), tal cual. */
+function controlesVigentes(contexts) {
+  if (!contexts || !Array.isArray(contexts.nodes) || Number(contexts.totalCount) > contexts.nodes.length) return contexts || null;
+  const vivos = sinVueltasViejas(contexts.nodes);
+  return { ...contexts, totalCount: vivos.length, nodes: vivos };
+}
+
 function deGraphql(p) {
   const ev = p.timelineItems && Array.isArray(p.timelineItems.nodes) ? p.timelineItems.nodes[0] : null;
   const motivo = ev ? String(ev.reasonCode || ev.reason || '') : '';
@@ -271,6 +324,8 @@ function deGraphql(p) {
     createdAt: String(p.createdAt || ''),
     title: String(p.title || ''),
     author: p.author && p.author.login ? String(p.author.login).toLowerCase() : null,
+    // si la punta vive en una copia ajena del repo (un fork): a ése no lo re-encola nadie sin la persona (T-529)
+    fromFork: typeof p.isCrossRepository === 'boolean' ? p.isCrossRepository : null,
     ciRunning: null,
     // `commit`: la punta que tenía cuando la cola lo sacó, sólo cuando se sabe (`puntaAlCaer`)
     lastQueueDrop: ev ? { cause: causaDeCaida(motivo), reason: motivo, at: String(ev.createdAt || ''),
@@ -281,7 +336,7 @@ function deGraphql(p) {
     nodeId: String(p.id || ''),
     reviewDecision: p.reviewDecision || null,
     mergeStatus: String(p.mergeStateStatus || '').toUpperCase(),
-    ciState: punta && punta.statusCheckRollup ? String(punta.statusCheckRollup.state || '') : null,
+    ciState: punta && punta.statusCheckRollup ? estadoDeLaCi(punta.statusCheckRollup) : null,
     headCommittedAt: punta ? String(punta.committedDate || '') : '',
     headPushedAt: empuje ? String(empuje.createdAt || '') : '',
     autoMergeSince: p.autoMergeRequest ? String(p.autoMergeRequest.enabledAt || '') : null,
@@ -289,7 +344,7 @@ function deGraphql(p) {
     // si la regla de la rama destino exige los resultados del análisis: viene en la misma consulta
     _exige: exigeElAnalisis(p.baseRef),
     // lo cuenta `analisisDe` y se saca antes de devolver el pedido
-    _rollup: punta && punta.statusCheckRollup ? punta.statusCheckRollup.contexts || null : null,
+    _rollup: punta && punta.statusCheckRollup ? controlesVigentes(punta.statusCheckRollup.contexts) : null,
   };
 }
 
@@ -586,6 +641,13 @@ function asignados(args, ctx) {
   return { ok: true, value };
 }
 
-module.exports = { 'change-request.open': abrirPedido, 'change-request.list': listarPedidos, 'change-request.read': leerPedido, 'assigned.list': asignados };
+/** El comentario vivo de la ejecución en el pedido (T-521): status-comments.js. */
+function comentarioDeLaEjecucion(args, ctx) {
+  const repo = repoDe(ctx);
+  if (!repo) return no('rechazado', 'el repo no tiene la forma dueño/nombre de GitHub');
+  return require('./status-comments.js').upsert(ctx, repo, args.number, args);
+}
+
+module.exports = { 'change-request.open': abrirPedido, 'change-request.list': listarPedidos, 'change-request.read': leerPedido, 'assigned.list': asignados, 'change-request.status-comment': comentarioDeLaEjecucion };
 // los ayudantes que reusa la lectura de la CI y de la cola (y la limpieza, para las pruebas), fuera del mapa de operaciones
 for (const [k, v] of Object.entries({ todas, controles, repoDe, MALOS, sinSalteos, deGraphql, conAnalisis, analisisDelRepo, topeDe, motivoDelRegistro })) Object.defineProperty(module.exports, k, { value: v, enumerable: false });

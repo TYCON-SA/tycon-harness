@@ -1,8 +1,8 @@
-# Git Commit Conventions — Guía TYCON
+# Git Commit Conventions — guía del arnés
 
 En inglés: [git-commit-conventions.en.md](git-commit-conventions.en.md).
 
-Guía única para commits, merges y push en todos los repos TYCON (FRESNO, Ebano, Totora, Pacara y el repo de formularios de la plataforma). Consolida las reglas que viven dispersas en los `CLAUDE.md` de cada repo.
+Guía única para commits, merges y push en todos los repos del equipo. Consolida las reglas que viven dispersas en los `CLAUDE.md` de cada repo.
 
 ---
 
@@ -14,11 +14,11 @@ deja en `gates.log`. Abrir o mergear un pull request, y empujar a una rama compa
 `release/*`), pregunta en la ventana de permiso, con la evidencia de la ejecución, y frena si el pull request no está
 preparado o si el código cambió desde entonces.
 
-**Fuera de eso, POR NINGÚN MOTIVO ejecutar `git commit` o `git push` sin consentimiento explícito del usuario.**
+**Fuera de una ejecución, POR NINGÚN MOTIVO ejecutar `git commit` o `git push` sin consentimiento explícito del usuario.**
 
-- NUNCA ejecutar `git commit` automáticamente al terminar de implementar.
-- NUNCA ejecutar `git push` sin que el usuario lo pida con esas palabras.
-- "Implementá la story X" / "arreglá el bug Y" / "agregá la feature Z" **NO** implica commitear. Implica dejar los archivos modificados y esperar review.
+- En una ejecución, el agente commitea y empuja su rama de trabajo solo. Fuera de una ejecución, NUNCA ejecutar `git commit` automáticamente al terminar de implementar.
+- En una ejecución, el empuje a una rama compartida igual pasa por la ventana de permiso. Fuera de una ejecución, NUNCA ejecutar `git push` sin que el usuario lo pida con esas palabras.
+- Fuera de una ejecución, "arreglá el bug Y" / "agregá la feature Z" **NO** implica commitear: implica dejar los archivos modificados y esperar review. "Implementá la story X" arranca una ejecución, y ahí vale lo de arriba.
 - El usuario pide explícitamente con frases como: "commiteá", "hacé commit", "llevalo a main", "pusheá", "mergeá a main". Sin esas palabras (o equivalentes claros), no se toca el historial git.
 - Si tenés dudas de si corresponde commitear, **preguntá antes**. Un commit no solicitado cuesta más revertir que un "¿querés que commitee?" cuesta responder.
 
@@ -52,6 +52,11 @@ EOF
 4. Línea en blanco, luego trailer `Co-Authored-By:` con el modelo exacto que implementó, tal como lo
    informa la sesión (bajo Codex, el modelo gpt que corresponda) — nunca el de un ejemplo.
 5. Cerrar con `EOF` y `)"`.
+6. **Dentro de una ejecución o de un camino rápido**, el mensaje va a un archivo y las líneas de rastro las agrega
+   `node <arnés>/skills/tycon-pipeline/scripts/lib/commit-trailers.js add <archivo>` desde el estado de la ejecución
+   (historia, carpeta de la ejecución, nivel del modelo); después, `git commit -F <archivo>`. Nunca se escriben a mano:
+   en una ejecución, el freno del commit frena el mensaje que no las trae o las trae con otro valor; en el camino
+   rápido, avisa. Fuera de una ejecución no se agrega nada.
 
 ---
 
@@ -85,7 +90,7 @@ BIEN: chore(ci): re-trigger pipeline tras rotación del permiso de la CI en Key 
 
 **Regla obligatoria: Modificar → Build → Test → Commit.** En ese orden, siempre.
 
-### Backends .NET (FRESNO, Ebano, Totora, Pacara)
+### Backends .NET
 
 ```bash
 dotnet build                        # 0 errores obligatorio
@@ -94,7 +99,7 @@ dotnet test --filter "<TestScope>"  # tests de la feature (scoped)
 # cuando el dev la pide o al cierre del Step 4 del pipeline. Ver test-execution-discipline.md.
 ```
 
-### Frontends Angular/TS (calden-tablero, FRESNOBZExtForms)
+### Frontends Angular/TS
 
 ```bash
 npm run type-check                  # obligatorio antes de push a main
@@ -237,7 +242,7 @@ se trae ya pasó por su propio pedido. Lo que se resolvió a mano sí se juzga.
 
 ### Operaciones destructivas
 
-- `git push --force` a `main` o `master` → **nunca**, sin excepción. A `dev` o feature branch solo con consentimiento explícito del usuario.
+- `git push --force` a `main` o `master` → **nunca**, sin excepción (lo frena `scripts/hooks/safety-guard-pre.sh`). A `dev` o feature branch solo con consentimiento explícito del usuario.
 - `git reset --hard` sobre cambios no pusheados → preguntar primero, puede destruir trabajo.
 - `git checkout .` / `git restore .` masivo → mismo criterio.
 - `git branch -D` → preguntar antes.
@@ -260,14 +265,14 @@ Algunos repos del equipo tienen, de forma **permanente y esperada**, un working
 tree con docenas de archivos modificados / untracked que **NO se commitean**. Son
 artefactos locales (output de installers, skills auto-generadas, caches). El commit
 SIEMPRE es **selectivo**: `git add` de los archivos puntuales que tocaste, nunca
-`git add -A` / `git add .`.
+`git add -A` / `git add .`. En `~/.claude/agent-skills` lo frena `scripts/hooks/safety-guard-pre.sh` (GIT-C4).
 
 ### El clon de skills de una máquina en transición (`~/.claude/agent-skills` como carpeta real)
 
 El arnés es **un solo repo** (las skills viven en `skills/` del mismo clon) y usar el
 arnés no necesita clon: en una máquina instalada sin clonar `~/.claude/agent-skills` es un enlace a `~/.tycon/harness` y
 esta sección no aplica. Aplica sólo a quien MANTIENE el arnés desde un clon y todavía tiene el clon viejo de skills como
-carpeta real (la transición a un solo repo). Es el caso más notorio. Al hacer `git status` ahí vas a ver, **siempre**:
+carpeta real (la transición a un solo repo). Es el caso más notorio. Al hacer `git status` ahí vas a ver, **siempre**: <!-- censo: no es pauta -->
 
 - ~50 archivos `skills/bmad-*/SKILL.md` + `bmad-skill-manifest.yaml` **modificados**.
 - ~70 carpetas **untracked**: `skills/gds-*`, `skills/wds-*`, `skills/bmad-tea/`,

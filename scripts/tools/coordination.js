@@ -11,7 +11,8 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  *   coordinate               lo mismo, sólo para la sesión designada; a cualquier otra le dice qué falta
  *   signature --kind <tema> --title <qué firma> --cwd <carpeta> -- <comando...>
  *                            deja el archivo que el dueño abre con doble clic para firmar en su terminal; sin carpeta
- *                            de firmas en esta máquina, sólo imprime el comando
+ *                            de firmas en esta máquina, sólo imprime el comando. Sólo para la emergencia y lo que pide
+ *                            la contraseña del Mac: cualquier otro comando lo niega y no escribe nada
  *   signature-done <id>      borra el archivo y su pendiente
  *   owner-next [--after <id>]
  *                            lo corre el agente: da lo que sigue de la lista de firmas (scripts/lib/signature-list.js), un
@@ -2441,7 +2442,9 @@ function launchRefresh(launcher, problems = []) {
  * Las historias listas sin sesión del proyecto de la coordinadora, de la prioridad más urgente a la menos y por número:
  * `[{ key: 'story:<id>', kind: 'story', id, titulo, prioridad }]`. Salen de la lectura de proyectos (project-stories.js), y
  * cuentan sólo las `ready-for-dev` de los proyectos cuyo `repos` trae el remoto de la carpeta de la coordinadora, leídos de
- * la rama principal (no `deTuCopia`), sin `pausa` de hoy o futura, sin `pendientes`, sin corrida en esta máquina, y que
+ * la rama principal (no `deTuCopia`), sin `pausa` de hoy o futura, sin `pendientes`, sin corrida en esta máquina, sin
+ * corrida en curso ni cerrada hace menos de 14 días en otra máquina (el espejo del buzón: una cerrada que sigue lista en
+ * main está en review, y ése es el visto bueno del dueño; T-501), y que
  * ninguna fila del tablero sin `hecho` nombre, salvo una `sin-empezar` libre. Las corridas detenidas no entran (las sigue
  * nombrando el aviso de la fila larga del portón). Ante la duda, nada cuenta: una lectura ausente, vencida o sin `repos`,
  * una carpeta sin remoto, un tablero que existe y no se lee o una corrida que no se lee dejan la lista vacía, y lo que no
@@ -2469,6 +2472,9 @@ function readyStories({ home, now, cwd, launcher, problems }) {
   const runs = PS.runsOfThisMachine({ stateDir: sdir, now, problems });
   // una corrida que no se lee puede ser la de cualquiera de estas historias: ante la duda, ninguna cuenta
   if (problems.length > before) return [];
+  // las de las otras máquinas, del espejo del buzón (T-501): lo que no se pudo leer se dice en el aviso y no vacía la
+  // lista; la fila del tablero a mano sigue sacando la historia
+  const elsewhere = PS.runsOfTheMailbox({ stateDir: sdir, now, problems });
   const today = localDate(now);
   const out = [];
   // un mismo remoto arma una fila por cada lugar de historias del repo: se recorren todas
@@ -2478,7 +2484,7 @@ function readyStories({ home, now, cwd, launcher, problems }) {
       if (!st || st.estado !== PS.READY) continue;
       if (st.pausa && String(st.pausa) >= today) continue;
       if (Array.isArray(st.pendientes) && st.pendientes.length) continue;
-      if (PS.runOf(st, runs)) continue;
+      if (PS.runOf(st, runs) || PS.runOf(st, elsewhere)) continue;
       const id = String(st.id);
       if (taken.has(id)) continue;
       out.push({ key: `story:${id}`, kind: 'story', id, titulo: st.titulo || st.archivo || null, prioridad: st.prioridad || null });
@@ -2962,6 +2968,11 @@ function signature(opts = {}) {
   if (!command.length) return { wrote: false, file: null, id: null, message: 'falta el comando de la firma, después de --' };
   // Un salto de línea parte el renglón del comando: en un .cmd lo que sigue se ejecuta solo.
   if ([cwd, ...command].some((s) => /[\r\n\0]/.test(s))) return { wrote: false, file: null, id: null, message: 'la carpeta o el comando de la firma traen un salto de línea: no escribí el archivo' };
+  // Por la terminal van sólo la emergencia y lo que pide la contraseña del Mac (T-453, T-466): lo demás tiene su cuadro
+  // en la sesión que lo pidió, y un archivo para el doble clic le volvía a dar al dueño un comando de terminal.
+  if (!require('../lib/terminal-offer.js').vaPorLaTerminal(command.join(' '))) {
+    return { wrote: false, file: null, id: null, message: `«${oneLine(title)}» no va por la terminal: por ahí van sólo la emergencia y lo que pide la contraseña del Mac (sudo). Esta firma va por su cuadro, en la sesión que la pidió (owner-next), o por delegación. No escribí nada.` };
+  }
   const printed = `cd ${shQuote(cwd)} && ${command.map(shQuote).join(' ')}`;
   const r = recipe({ home, arnes: opts.arnes, env });
   const folder = r.owner_folder.value;
@@ -3247,12 +3258,11 @@ function questionRelay({ home, sesion, a, pregunta, ahora = Date.now(), minutos 
 }
 
 /**
- * Las líneas del aviso de cada turno de la coordinadora `sid`: las preguntas que le mandó el freno y siguen esperándola,
- * y las que se le pasaron a la persona porque no las resolvió a tiempo (durante una hora).
+ * Las líneas del aviso de cada turno de la coordinadora `sid`: las preguntas que le mandó el freno, durante una hora.
+ * Ninguna se le pasa a la persona en la pestaña de la sesión (T-463).
  */
 function questionRelayLines(opts, sid, now = Date.now()) {
   const home = opts.home || require('os').homedir();
-  const minutos = opts.relayMinutes || relayMinutes();
   const porPregunta = new Map();
   for (const r of questionRelays(home)) {
     if (r.a !== sid) continue;
@@ -3265,15 +3275,11 @@ function questionRelayLines(opts, sid, now = Date.now()) {
   const nombres = signatureList.sesiones(home).mapa;
   const quienEs = (s) => (nombres.get(s) && nombres.get(s).name ? `${nombres.get(s).name} (${s})` : s);
   const out = [];
+  // la pregunta no vuelve a la pestaña de la sesión (T-463): sale en el aviso durante una hora, la resuelva o no ella
   for (const x of porPregunta.values()) {
-    if (!Number.isFinite(x.desde)) continue;
-    if (Number.isFinite(x.paso)) {
-      if (now - x.paso < RELAY_SEEN_MS) out.push(`Coordinación: ${quienEs(x.sesion)} te mandó una pregunta a las ${hhmm(x.desde)}, no la resolviste en ${minutos} min, y a las ${hhmm(x.paso)} se la hizo directo a la persona.`);
-      continue;
-    }
-    if (now - x.desde >= minutos * 60000) continue;
-    const quedan = Math.max(1, Math.ceil(minutos - (now - x.desde) / 60000));
-    out.push(`Coordinación: ${quienEs(x.sesion)} quiso preguntarle algo a la persona a las ${hhmm(x.desde)} y el freno se lo mandó a vos: buscalo en tus mensajes (SendMessage) y contestale o mostráselo a la persona. Si no, en ${quedan} min la pregunta le llega a la persona sin vos.`);
+    if (!Number.isFinite(x.desde) || now - x.desde >= RELAY_SEEN_MS) continue;
+    const hace = Math.max(0, Math.floor((now - x.desde) / 60000));
+    out.push(`Coordinación: ${quienEs(x.sesion)} quiso preguntarle algo a la persona a las ${hhmm(x.desde)} y el freno te la mandó a vos; si sigue sin resolver (hace ${hace} min), buscala en tus mensajes (SendMessage) y contestale o mostrásela a la persona en tu pestaña. En la pestaña de la sesión no se le muestra.`);
   }
   return out;
 }
@@ -3971,14 +3977,15 @@ function close(opts = {}) {
   const unknown = [];
   // sólo una quieta: `shell` es un comando corriendo, y un estado que no se conoce tampoco es estar quieta
   if (s.alive && s.status !== 'idle') missing.push(`está trabajando (${oneLine(s.status) || 'sin estado'})`);
-  // la sesión viva que arrancó después en su misma carpeta: si la carpeta es un puesto fijo, lo heredó. Sin una así, la
-  // que arrancó antes y está ahí ahora: puede haber llegado al puesto después de la suelta (lo dice el registro)
+  // la primera sesión que arrancó después en su misma carpeta, viva o ya terminada: si la carpeta es un puesto fijo, lo
+  // heredó, y desde que llegó nada de ahí es de la que cierra, aunque después haya pasado a una tercera (T-541). Sin una
+  // así, la viva que arrancó antes y está ahí ahora: puede haber llegado al puesto después de la suelta (lo dice el registro)
   const real = realDir;
-  const others = s.cwd && Number.isFinite(s.startedAt)
-    ? [...sessions.entries()].filter(([o, x]) => o !== sid && x.alive && x.cwd && Number.isFinite(x.startedAt) && real(x.cwd) === real(s.cwd)).map(([, x]) => x)
+  const sameDir = s.cwd && Number.isFinite(s.startedAt)
+    ? [...sessions.entries()].filter(([o, x]) => o !== sid && x.cwd && Number.isFinite(x.startedAt) && real(x.cwd) === real(s.cwd)).map(([, x]) => x)
     : [];
-  const heir = others.filter((x) => x.startedAt > s.startedAt).sort((a, b) => a.startedAt - b.startedAt)[0]
-    || others.sort((a, b) => b.startedAt - a.startedAt)[0] || null;
+  const heir = sameDir.filter((x) => x.startedAt > s.startedAt).sort((a, b) => a.startedAt - b.startedAt)[0]
+    || sameDir.filter((x) => x.alive).sort((a, b) => b.startedAt - a.startedAt)[0] || null;
   let folder = s.cwd ? folderGaps(s.cwd, { home, env, arnes: opts.arnes, startedAt: s.startedAt, heir }) : { missing: [], unknown: ['no anotó su carpeta: no puedo mirarla'] };
   // una sesión que ya no corre y cuya carpeta se borró no tiene nada que dejar ahí: se cierra igual, y se dice
   const sinCarpeta = folder.gone && !s.alive;
@@ -4322,6 +4329,13 @@ function main(argv) {
     const s = status({ ...base, ...STATUS_READS });
     process.stdout.write(f.json ? `${JSON.stringify(s, null, 2)}\n` : `${statusText(s)}\n`);
     return 0;
+  }
+  if (cmd === 'peek') {
+    // T-526: en qué está una sesión, sin escribirle (scripts/lib/session-peek.js)
+    const P = require(path.join(__dirname, '..', 'lib', 'session-peek.js'));
+    const r = P.peek({ home: require('os').homedir(), query: f.rest.join(' ') });
+    process.stdout.write(f.json ? `${JSON.stringify(r, null, 2)}\n` : `${P.peekText(r)}\n`);
+    return r.problem ? 1 : 0;
   }
   if (cmd === 'coordinate') {
     const r = coordinate(base);

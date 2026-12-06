@@ -496,6 +496,14 @@ const SENSITIVE = Object.freeze([
   'scripts/lib/pipelines-block.js',
   // lo que el cierre del marcador carga para decir que la sesión termina: corre dentro de él
   'skills/tycon-pipeline/scripts/lib/resume-state.js',
+  // el corte de la sesión en un punto de control: el marcador lo carga en `cut` y en `adopt-session`, y decide si se corta
+  'skills/tycon-pipeline/scripts/lib/session-cut.js',
+  // la base de la ejecución contra main (T-545): el arranque la mide antes de fijarla y el marcador la re-ancla
+  'skills/tycon-pipeline/scripts/lib/stale-base.js',
+  // la historia de la ejecución para el volcado (T-520): el marcador la junta al archivar
+  'skills/tycon-pipeline/scripts/lib/story-trail.js',
+  // el comentario vivo de la ejecución (T-521): el marcador lanza el escritor al cerrar un paso, al medir y al cerrar
+  'skills/tycon-pipeline/scripts/lib/status-comment-writer.js', 'skills/tycon-pipeline/scripts/lib/run-status-comment.js',
   // el registro de los frenos: el marcador lo carga al cerrar la ejecución de otra sesión, y en él queda el escape
   'skills/tycon-pipeline/scripts/lib/closing-record.js',
   'skills/tycon-pipeline/scripts/lib/adversarial-verdict.js', 'skills/tycon-pipeline/scripts/lib/critical-waivers.js',

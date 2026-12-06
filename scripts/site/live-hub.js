@@ -33,6 +33,49 @@ const { WebSocketServer } = require('../tools/office/vendor/ws');
 const { FIELDS, CHARLA, CAPABILITIES, CLOSE, TEXT_MAX, CHARLA_TEXT_MAX, MAX_MESSAGE_BYTES, MESSAGES, signedText, fingerprintOf, validHour } = require('../tools/office/fields.js');
 const access = require('./access.js');
 const session = require('./session.js');
+const TABLES = require('../tools/office/tables.js');
+const FORECAST = require('../tools/office/forecast.js');
+const BOARD = require('../tools/office/board-core.js');
+
+/**
+ * El tablero compartido para dibujar una vez en Oficinas (historia 8.342), de lo que leyó `shared-board.js` (`vista()`)
+ * y las fotos de las oficinas: una fila cuyo número ya trae una tarjeta de alguna oficina (una sesión que la hace, o la
+ * foto de una máquina sin la historia, que todavía manda las filas) no se repite. Las horas, en la zona del último
+ * cambio; sin zona guardada, en UTC y dicho.
+ */
+function vistaDelTablero(leido, fotos, { nowMs = Date.now() } = {}) {
+  if (!leido || leido.estado !== 'cargado') return TABLES.boardView({ estado: leido && leido.estado === 'tablero_perdido' ? 'tablero_perdido' : 'sin_tablero', nowMs });
+  const reclamadas = new Set();
+  for (const foto of fotos) for (const c of ((foto && foto.kanban && foto.kanban.columnas) || [])) for (const t of (c && c.tarjetas) || []) if (t && typeof t.numero === 'string') reclamadas.add(t.numero);
+  const tz = leido.zona || null;
+  const board = TABLES.buildBoard(leido.raw, { now: nowMs, writtenAt: leido.hora, tz: tz || 'UTC' });
+  return TABLES.boardView({
+    filas: board.filas.filter((f) => !(f.numero && reclamadas.has(f.numero))),
+    teToca: board.teToca, tocaAviso: [board.tocaAviso], hora: leido.hora, nowMs, tz, zonaUtc: !tz,
+    pronostico: pronosticoDelSitio(leido, board, nowMs),
+  });
+}
+
+/**
+ * El pronóstico de pendientes, una vez, con las fotos del día que guarda el sitio y las filas de ahora. Sin las fotos,
+ * «sin dato» con el motivo: el tablero se dibuja igual.
+ */
+function pronosticoDelSitio(leido, board, nowMs) {
+  try {
+    const rows = board.crudas || [];
+    const hoy = { ...BOARD.leftOf(rows), ...BOARD.movesOf(rows, BOARD.localDay(nowMs)) };
+    const error = leido.fotosError ? `no pude leer las fotos del tablero (${leido.fotosError})` : null;
+    return FORECAST.forecast({ fotos: leido.fotos || {}, error, desde: board.pronosticoDesde, rows, hoy, now: nowMs });
+  } catch (e) {
+    return FORECAST.forecast({ error: `no pude leer las fotos del tablero (${e.message})`, now: nowMs });
+  }
+}
+
+/** Quién ve el tablero en Oficinas: quien mantiene, siempre; una persona, sólo con la perilla abierta a todos. */
+function veElTablero(quien, perilla) {
+  if (!quien) return false;
+  return quien.rol === 'maintainer' || (quien.rol === 'person' && perilla === 'everyone');
+}
 
 const TOPES = Object.freeze({
   maquinas: 50, bytesAutenticada: MAX_MESSAGE_BYTES, bytesSinAutenticar: 2 * 1024, mensajesPorSegundo: 10,
@@ -301,6 +344,49 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
       }
       if (nav.entera) { nav.entera = false; mandar(nav, { type: 'oficinas', entera: true, oficinas: cambiadas, fuera: [] }); continue; }
       if (cambiadas.length || fuera.length) mandar(nav, { type: 'oficinas', oficinas: cambiadas, fuera });
+    }
+    repartirTablero(perilla);
+  }
+
+  // ── El tablero compartido (historia 8.342): se lee del disco al empezar y en cada cambio, se arma una vez por cambio
+  // (del tablero, de lo que reclaman las oficinas o del minuto) y va en su propio mensaje, a quien lo puede ver
+  let tablero = null;
+  let leido = null;
+  let tableroVersion = 0;
+  let armado = { firma: null, vista: null };
+  // cada relectura lleva su número: la que termina después de una más nueva no cuenta. Un disco que no se pudo leer no
+  // pisa el último tablero leído (ya lo anotó la lectura): Oficinas sigue con ese hasta la próxima que salga bien
+  let lectura = 0;
+  function releerTablero() {
+    if (!tablero) return;
+    const esta = ++lectura;
+    Promise.resolve().then(() => tablero.vista()).then((v) => {
+      if (esta !== lectura) return;
+      if (v && v.estado === 'ilegible' && leido && leido.estado === 'cargado') return;
+      leido = v; tableroVersion += 1; huboCambios = true;
+    }, (e) => log(`oficinas: no pude leer el tablero (${e && e.message ? e.message : e})`));
+  }
+  function usarTablero(t) {
+    tablero = t || null;
+    if (tablero && typeof tablero.alCambiar === 'function') tablero.alCambiar(releerTablero);
+    releerTablero();
+  }
+  function repartirTablero(perilla) {
+    if (!tablero || !leido) return;
+    const fotos = [...oficinas.values()].map((o) => o.foto);
+    const reclamadas = [...new Set(fotos.flatMap((foto) => ((foto && foto.kanban && foto.kanban.columnas) || []).flatMap((c) => ((c && c.tarjetas) || []).map((x) => x && x.numero)).filter((n) => typeof n === 'string')))].sort();
+    const firma = `${tableroVersion}|${reclamadas.join(',')}|${Math.floor(ahora() / 60000)}`;
+    if (armado.firma !== firma) {
+      try { armado = { firma, vista: vistaDelTablero(leido, fotos, { nowMs: ahora() }) }; } catch (e) { log(`oficinas: no pude armar el tablero (${e.message})`); return; }
+    }
+    for (const nav of navegadores) {
+      if (!veElTablero(nav.quien, perilla)) {
+        if (nav.tableroFirma) { nav.tableroFirma = null; mandar(nav, { type: 'tablero', tablero: null }); }
+        continue;
+      }
+      if (nav.tableroFirma === armado.firma) continue;
+      nav.tableroFirma = armado.firma;
+      mandar(nav, { type: 'tablero', tablero: armado.vista });
     }
   }
 
@@ -667,8 +753,27 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
     });
   }
 
+  /**
+   * Quién pide al tablero compartido (`/live/board`, historia 8.340), con las reglas de `autenticar` y en su orden, sin
+   * renovar el plazo de la clave: `{ maquina, persona }`, o `{ status, motivo }` (401: no se sabe quién es; 403: se sabe
+   * y no puede; 503: el sitio todavía no puede saberlo). Además exige persona confirmada.
+   */
+  function permisoDelTablero(huella) {
+    if (noDisponible()) return { status: 503, motivo: 'el sitio está cargando' };
+    const reglas = reglasAhora();
+    if (reglas.quienEsQuienMedido === false) return { status: 503, motivo: 'el sitio todavía no sabe quién es quién' };
+    const r = llaves.permiso(huella, (maquina) => !desconfirmada(reglas, maquina) && !llaves.deBajaSegun(maquina, reglas));
+    if (r.codigo === CLOSE.unknown) return { status: 401, motivo: 'clave desconocida o vencida' };
+    if (r.codigo === CLOSE.pending) return { status: 403, motivo: 'clave pendiente de aprobar' };
+    if (r.codigo !== null) return { status: 403, motivo: 'clave rechazada, o máquina de baja, oculta o sin confirmar' };
+    const maquina = r.clave.maquina;
+    const conf = maquina ? reglas.maquina(maquina) : null;
+    if (!conf || conf.estado !== 'confirmada' || !conf.person) return { status: 403, motivo: 'la máquina no tiene persona confirmada' };
+    return { maquina, persona: conf.person, publicKey: r.clave.publicKey };
+  }
+
   return {
-    alUpgrade, revisar, repartir, conversacion,
+    alUpgrade, revisar, repartir, conversacion, permisoDelTablero, usarTablero, releerTablero, tableroLeido: () => leido,
     oficina: (id) => oficinas.get(id) || null,
     conectada: (id) => maquinas.has(id),
     /**
@@ -692,4 +797,4 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
   };
 }
 
-module.exports = { crearCentro, limpiarFoto, limpiarCharla, direccionDe, confianzaDe, vidaMaquinaDe, TOPES, PLAZOS };
+module.exports = { crearCentro, vistaDelTablero, veElTablero, limpiarFoto, limpiarCharla, direccionDe, confianzaDe, vidaMaquinaDe, TOPES, PLAZOS };

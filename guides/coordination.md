@@ -490,14 +490,21 @@ una, la coordinadora:
 **Antes de pedir una firma, la coordinadora confirma que todavía falta.** Pedir una firma de algo ya firmado hace
 firmar dos veces. La de los controles se confirma comparando el contenido firmado con el de la rama.
 
+**Todo lo que pide otra sesión le llega a ella.** Con la coordinadora confirmada y viva, ninguna otra sesión le pregunta
+al dueño ni le abre la ventana de permiso en su pestaña, la haya abierto la coordinadora o no: la pregunta se la manda a
+ella, y la firma queda en la lista (que está prendida mientras haya coordinadora). La pregunta no vuelve a la pestaña de
+la sesión aunque tarde: sale en su aviso de cada turno durante una hora. Por qué: el cuadro de Hallazgos de una pestaña
+común quedó casi dos horas abierto ahí, y la coordinadora sólo veía «esperando un permiso».
+
 Después la pide por la vía que corresponde:
 
 - **Con un click o un «aprobado» del dueño.** Donde la ventana no llega, es lo primero para toda firma que los acepta. La
   coordinadora le muestra el cuadro de opciones en su pestaña, con una sola pregunta: qué se aprueba, «firma <id>» y, si
   firma otra sesión, «sesión <id>». No deja pendiente. Las reglas están en `guides/owner-signatures.md`, «Aprobar sin
   terminal».
-- **Por la terminal del dueño**, sólo lo que no acepta el click: con `coordination.js signature --kind <tema> --title
-  <qué se firma> --cwd <carpeta> -- <comando>`. Si la máquina tiene carpeta de firmas (`coordination.owner_folder`, sólo en el archivo
+- **Por la terminal del dueño**, sólo lo que no acepta el click, que es la emergencia y lo que pide la contraseña del Mac
+  (`sudo`): `signature` niega cualquier otro comando y no escribe ni imprime nada. Se pide con
+  `coordination.js signature --kind <tema> --title <qué se firma> --cwd <carpeta> -- <comando>`. Si la máquina tiene carpeta de firmas (`coordination.owner_folder`, sólo en el archivo
   de la máquina o en su variable, nunca en el perfil), escribe ahí un archivo por firma, `AAAA-MM-DD-<tema>.command`
   (en Windows, `.cmd`). El dueño lo abre con doble clic: dice qué es en una línea, entra a la carpeta, corre el comando
   y espera una tecla. Si ya hay un archivo con el mismo comando, no escribe otro y lo dice. Sin carpeta, no escribe
@@ -859,6 +866,15 @@ click. Mira cada 2 segundos y termina con una línea por novedad, y terminar la 
 Hay uno por máquina, y sin coordinadora confirmada sale enseguida. Si no está corriendo, el aviso de cada turno lo dice
 con el comando. `coordination.js status` muestra las «Trabadas» y las «Cerradas por Claude Code».
 
+### Preguntarle a una sesión en qué está, sin interrumpirla
+
+`node "<arnés>/scripts/tools/coordination.js" peek <nombre o principio de su id>` (con `--json`, en datos) dice en qué
+está una sesión sin escribirle: un mensaje la despierta o le llega al terminar el paso, y la saca de lo que hacía. Junta
+lo que ya anotan otros: su nota de «en qué estoy» (`marker.js doing`) con su edad y su hora de fin, si espera un permiso
+o una respuesta, su encargo, lo último que dijo y sus últimos pasos, con el que todavía no terminó marcado «corriendo».
+Si la nota quedó vieja frente a lo que viene haciendo, lo dice. De un comando muestra su descripción, nunca el comando.
+No escribe nada: ni en el buzón de la oficina, ni en su estado, ni en su conversación (T-526, `scripts/lib/session-peek.js`).
+
 ### El permiso de una sesión de fondo, como cuadro
 
 Con la lista encendida, una coordinadora confirmada y viva y su `owner-wait` corriendo, **el permiso que pide una sesión de
@@ -1107,6 +1123,30 @@ Cada hecho se aplica una vez: una corrección con `set` no se pisa hasta que lle
 título o la hora prometida, y una hecha no vuelve atrás. Si algo no se pudo leer, no aplica lo que sale de no verlo. Sobre
 un tablero sin números o con una fila mal escrita no escribe: lo dice en «No se pudo leer» hasta que un `save` lo deje sano.
 
+### El pronóstico de pendientes
+
+El tablero guarda una foto por día de cuántos pendientes quedan. Con esas fotos, la oficina dice a qué ritmo baja o crece
+lo que queda. La línea de arriba del kanban termina en «Pendientes: …», y el panel Pendientes (el de la pared, al tocarlo)
+muestra la misma línea, una curva con un punto por día con foto y las altas y los cierres de la semana.
+
+Lo que puede decir la línea:
+
+- «a este ritmo se vacía el DD/MM»: baja, y a ese ritmo no queda nada ese día;
+- «baja N por semana»: baja, pero tan lento que se vaciaría en más de 90 días;
+- «crece N por semana»: entra más de lo que se cierra;
+- «estable»: se mueve menos de 1 pendiente por semana, en cualquier sentido;
+- «sin dato: N de 7 días»: hay menos de 7 días con foto, y la curva muestra los que hay.
+
+La cuenta usa los últimos 14 días con foto, desde la fecha de arranque. Un día sin foto no se rellena: la oficina no estuvo
+abierta, y eso no quiere decir que no hubo cambios. El ritmo sale de la recta que mejor pasa por esos días, así un día de
+muchas altas o muchos cierres no cambia solo el pronóstico. Las filas en espera con una fecha en `termina` («antes del
+7/12») se cuentan aparte: «· N esperan una fecha de afuera». Con el tablero en el sitio y las fotos de esta máquina, la
+línea suma «con las fotos de esta máquina».
+
+La fecha de arranque la pone una persona o la coordinadora, con `board.js set-meta pronosticoDesde AAAA-MM-DD`. Una fecha
+que no existe no se guarda. Si la del tablero no vale, la línea lo dice («la fecha de arranque del pronóstico no vale:
+cuento todo»). Si el tablero crece en 7 fotos seguidas, el aviso del tablero dice «el tablero crece hace N días seguidos».
+
 ### Las tablas «Hoy» y «Pendientes»
 
 Las dos tablas se arman solas de las mismas tarjetas que el kanban, y nadie las escribe: ni la coordinadora ni una sesión.
@@ -1116,8 +1156,10 @@ por tema, con hasta dos trabajos nombrados y una línea contada de las tarjetas:
 2 esperan entrar · 6 terminados hoy». Al tocar la fila se abren sus trabajos.
 
 El tema de un trabajo lo elige una vez un modelo, de fondo, y queda guardado: no cambia si el trabajo cambia de hora o de
-sesión. Es el modelo de la noche de la organización (`models.nightly`), o el mismo por el servicio local si la máquina no
-tiene su llave. Se le manda sólo el título de los trabajos nuevos y los temas ya usados. El título de otro proyecto no se
+sesión. Es el modelo de la noche de la organización (`models.nightly`), con la misma llamada que los procesos de la noche.
+Si la elección es Ollama con llave de API (Ollama Cloud) y a la máquina le falta esa llave (`NIGHTLY_MODEL_KEY`, o
+`OLLAMA_API_KEY` con la forma vieja de la fila), va por el servicio local con el mismo modelo, y la tabla dice qué variable
+falta. Con otra elección sin llave, no hay modelo. Se le manda sólo el título de los trabajos nuevos y los temas ya usados. El título de otro proyecto no se
 manda: va a «Otro proyecto». Tampoco el que nombra a una persona de la lista privada, si está en la máquina: va a «Otros». Sin
 modelo, el tema sale de los títulos de los pedidos recientes, y la tabla lo dice. El gasto tiene un tope por día; `node
 scripts/tools/office/topics.js --report` dice cuánto va.
@@ -1139,6 +1181,37 @@ que firma el dueño. Ninguna de las dos pide firma: la marca no autoriza nada. P
 
 La hora prometida de un arreglo rápido la anota su sesión con `marker.js adhoc until HH:MM`. La oficina y `/wip` la
 muestran como su fin, y miden el atraso contra ella; sin hora, dicen «sin hora estimada».
+
+## El tablero en el sitio
+
+Con el sitio de la organización (`site.url`), la clave de la máquina aprobada y un sitio que ya tiene tablero, el tablero
+vive en el sitio: `board.js` manda cada cambio al sitio, firmado con la clave de la máquina, y todas las máquinas ven el
+mismo. Los comandos son los mismos. Sin sitio, con la clave sin aprobar o con un sitio de una versión vieja, `board.js`
+sigue con el tablero de la máquina, como siempre.
+
+**Pasar el tablero al sitio, una vez.** La máquina que tiene el tablero de hoy corre `board.js migrate-to-site`. Sube el
+tablero, los números, las fotos y los hechos, en partes; el sitio los arma aparte, la máquina compara las filas y el
+contador, y recién ahí el sitio lo toma. Si algo no coincide o se corta, el sitio sigue sin tablero y se repite desde el
+principio. Una fila que el sitio no acepta frena todo antes de mandar nada, con la fila y el motivo. Si el sitio ya tiene
+tablero, no se pisa: dice quién lo migró y cuándo. El tablero de la máquina queda como estaba, con una copia en
+`board-backups/` y la marca en `tablero-migrado.json`. Si el sitio pierde el tablero, se vuelve a subir desde la copia
+del sitio que guardó cualquier máquina: `board.js migrate-to-site --from-copy` (el contador nunca baja).
+
+**Lo que queda en la máquina.** La última lectura del sitio queda en `coordination/tablero-sitio.json`: de ahí leen la
+oficina, `coordination.js` y los demás. El tablero local (`tablero.json`) no se escribe más.
+
+**Sin red.** Un cambio que no llega al sitio va a la cola, `coordination/tablero-cola.jsonl`, y sale solo cuando vuelve
+la red: con el próximo comando de `board.js` o con el reloj de la oficina, cada minuto. Una fila nueva sin red se llama
+`pendiente-1`, `pendiente-2`… hasta que el sitio le da su `T-n`; con ese nombre se la puede cambiar o cerrar mientras
+tanto, y el nombre sigue valiendo 7 días después de salir. Un cambio de más de 23 h no se manda: queda rechazado.
+`save`, `restore`, `backups` y `photo` necesitan el sitio y no van a la cola.
+
+**La cola trabada.** Si el sitio rechaza un cambio, o la fila cambió desde que la viste (un choque), ese cambio queda en
+la cola marcado, y los que vienen detrás sobre la misma fila esperan con él. `board.js check` dice cuántos hay.
+`board.js queue` los lista con su número y su motivo, y `board.js queue drop <n>` saca uno y los suyos.
+
+**Lo que no se puede.** Un comando que el sitio no sabe hacer (como `set-meta`) sale con «el tablero vive en el sitio».
+Para cambiar algo más: `board.js export --to <archivo>`, editarlo y `board.js save --from <archivo>`.
 
 ## Las reglas del día a día
 

@@ -71,6 +71,15 @@ function repoWaiverLogPath(repoRoot) {
   return path.join(repoRoot, '.tycon', 'runtime-waivers.jsonl');
 }
 
+// lib/signed-record-folder.js, al lado: las firmas nuevas del repo van una por archivo a
+// `.tycon/runtime-waivers/` (T-515), y dos ramas que firman a la vez no chocan. El archivo viejo se sigue leyendo.
+const carpetaDeFirmas = () => require('./signed-record-folder.js');
+const RUTA_DEL_REPO = '.tycon/runtime-waivers.jsonl';
+/** Los registros del repo: el archivo viejo y cada firma de la carpeta. Cada archivo de la carpeta es una raíz. */
+function repoWaiverLogs(repoRoot) {
+  return carpetaDeFirmas().archivos(repoRoot, RUTA_DEL_REPO);
+}
+
 /**
  * Hash de la DECLARACIÓN de un AC no-ejercitable: su `reason` + el test que lo cubre, tal
  * como están en el frontmatter `runtime_not_verifiable` de la story.
@@ -386,9 +395,11 @@ function promptTty(message) {
 // Las líneas no vacías con su número FÍSICO (contado desde 1), para que un aviso pueda decir «archivo:línea».
 // Sin la marca de orden de bytes que agregan algunos editores de Windows: pegada a la primera línea, rompe su
 // JSON y, como todo cuelga de ahí, descartaría el registro entero.
-function readNumberedLines(logPath) {
+// `texto`: el contenido ya leído (el que una edición dejaría, T-508), en lugar del archivo.
+function readNumberedLines(logPath, texto) {
   let raw;
-  try { raw = fs.readFileSync(logPath || waiverLogPath(), 'utf8'); } catch { return []; }
+  if (typeof texto === 'string') raw = texto;
+  else try { raw = fs.readFileSync(logPath || waiverLogPath(), 'utf8'); } catch { return []; }
   if (raw.charCodeAt(0) === 0xfeff) raw = raw.slice(1);
   const out = [];
   raw.split('\n').forEach((l, i) => { const text = l.replace(/\r$/, ''); if (text) out.push({ text, line: i + 1 }); });
@@ -404,8 +415,9 @@ function readNumberedLines(logPath) {
 //       cuelga-de-descartada  su padre es una línea descartada
 //       padre-posterior       su padre está más abajo en el archivo
 //       sin-padre             ninguna línea ni el vacío dan su chain: la editaron, o su padre ya no está
-function verifyChain(logPath) {
-  const lines = readNumberedLines(logPath);
+// Con `{ texto }`, la cadena de ese contenido y no la del archivo.
+function verifyChain(logPath, { texto } = {}) {
+  const lines = readNumberedLines(logPath, texto);
   const parsed = lines.map(({ text, line }) => { try { return { e: JSON.parse(text), line }; } catch { return { e: null, line }; } });
   // Una línea que no tiene la forma de una firma se descarta como `json`, nunca hace caer al lector: una sola línea
   // así tumbaría la lectura entera, y con ella todas las firmas del registro.
@@ -444,9 +456,11 @@ function verifyChain(logPath) {
 // runtime-waiver, DESPUÉS de que promptTty() confirmó al humano. `aprobacion` (de `aprobacionDe` de
 // scripts/lib/signed-record-approval.js): el registro del cuadro que aprobó la persona, que se agrega después de la
 // cadena; `canonical()` no lo mira, así que la cadena se calcula y se lee igual con él o sin él.
-function appendWaiver({ story, acs, matrixHash, approvedBy, nowIso, declHashByAc, logPath, migratedFrom, ok, aprobacion }) {
-  const destino = logPath || waiverLogPath();
-  fs.mkdirSync(path.dirname(destino), { recursive: true });
+// `repoRoot`: la firma va al repo, en su propio archivo de `.tycon/runtime-waivers/` (T-515). `logPath`: se agrega como
+// renglón a ese archivo (el de la máquina, si no se da ninguno de los dos).
+function appendWaiver({ story, acs, matrixHash, approvedBy, nowIso, declHashByAc, logPath, repoRoot, migratedFrom, ok, aprobacion }) {
+  const repo = !logPath && repoRoot ? repoRoot : null;
+  const destino = logPath || (repo ? repoWaiverLogPath(repo) : waiverLogPath());
   // 🔴 La firma nueva va SIN padre (raíz). Si enganchara con la última línea, un revert
   // (la línea sale), un cherry-pick con la unión deduplicada (queda antes que su padre) o una línea rota más
   // arriba la descartarían. El `chain` de una raíz es el hash de su propio contenido: editarla se sigue viendo.
@@ -462,7 +476,16 @@ function appendWaiver({ story, acs, matrixHash, approvedBy, nowIso, declHashByAc
     let sra = null;
     try { sra = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'signed-record-approval.js')); } catch (_) { sra = null; }
     if (sra) Object.assign(e, sra.conCuadro(e, aprobacion));
+    // firmada de nuevo con el cuadro: reemplaza la del pedido que no lo traía, en vez de sumar otra (T-464). Cada firma
+    // es una raíz de la cadena, así que reemplazar una línea no rompe las otras
+    const mismosAcs = (o) => Array.isArray(o.acs) && JSON.stringify([...o.acs].sort((a, b) => a - b)) === JSON.stringify(e.acs);
+    const mismo = (o) => String(o.story) === e.story && mismosAcs(o);
+    if (sra && fs.existsSync(destino) && require('./signed-record-resign.js').firmarDeNuevo({ archivo: destino, linea: JSON.stringify(e), mismo })) return e;
+    if (sra && repo) { carpetaDeFirmas().escribir(repo, RUTA_DEL_REPO, e, { reemplaza: (o) => mismo(o) && !o.cuadro }); return e; }
   }
+  // la del repo, en su propio archivo de la carpeta (T-515)
+  if (repo) { carpetaDeFirmas().escribir(repo, RUTA_DEL_REPO, e); return e; }
+  fs.mkdirSync(path.dirname(destino), { recursive: true });
   // Si el archivo quedó sin salto final (recortado a mano en un editor, o una resolución de conflicto), la firma nueva
   // se pegaría a la última línea y se perderían las dos, sin aviso.
   let sep = '';
@@ -486,7 +509,8 @@ function appendWaiver({ story, acs, matrixHash, approvedBy, nowIso, declHashByAc
  *       Es machine-independent: viaja con el repo y vale en cualquier máquina y en CI.
  *   (b) por matrixHash — formato viejo, sólo válido en la máquina donde se aprobó.
  *
- * Se leen DOS logs: el del repo (`.tycon/runtime-waivers.jsonl`, commiteado) y el del home
+ * Se leen DOS registros: el del repo (`.tycon/runtime-waivers.jsonl` y cada archivo de `.tycon/runtime-waivers/`,
+ * commiteados) y el del home
  * (legacy). Cada uno con su propia cadena — una entrada descartada invalida lo que cuelga de ella
  * EN ESE archivo, no en el otro (la cadena se lee como árbol).
  *
@@ -508,7 +532,7 @@ function waivedAcs(story, arg2) {
   const matrixHash = opts.matrixHash;
   const declHashByAc = opts.declHashByAc || {};
   const logs = [];
-  if (opts.repoRoot) logs.push(repoWaiverLogPath(opts.repoRoot));
+  if (opts.repoRoot) logs.push(...repoWaiverLogs(opts.repoRoot));
   logs.push(waiverLogPath());
 
   const out = new Set();
@@ -547,7 +571,8 @@ function discardedFor(story, arg2) {
   const opts = typeof arg2 === 'string' || arg2 === undefined ? { matrixHash: arg2 } : arg2;
   const declHashByAc = opts.declHashByAc || {};
   const logs = [];
-  if (opts.repoRoot) logs.push(repoWaiverLogPath(opts.repoRoot));
+  const delRepo = opts.repoRoot ? repoWaiverLogs(opts.repoRoot) : [];
+  logs.push(...delRepo);
   logs.push(waiverLogPath());
   const acs = [];
   const lines = [];
@@ -566,7 +591,7 @@ function discardedFor(story, arg2) {
       }
       // El registro de la HOME lo comparten todos los repos de la máquina, y la entrada no dice de cuál es: ahí una
       // línea cuenta para el aviso sólo si engancharía con esta story. La del repo es de este repo.
-      const esDelRepo = opts.repoRoot && log === repoWaiverLogPath(opts.repoRoot);
+      const esDelRepo = delRepo.includes(log);
       if (esDelRepo || acs.length > antes) lines.push({ log, line: d.line, motivo: d.motivo });
     }
   }
@@ -574,7 +599,7 @@ function discardedFor(story, arg2) {
 }
 
 module.exports = {
-  hasTty, promptTty, appendWaiver, waivedAcs, verifyChain, waiverLogPath, repoWaiverLogPath, declHashFor, discardedFor,
+  hasTty, promptTty, appendWaiver, waivedAcs, verifyChain, waiverLogPath, repoWaiverLogPath, repoWaiverLogs, declHashFor, discardedFor,
   esWindows, enVentana, enLaCI, consolaNueva, abrirVentana, porQueNoFirmoLaVentana, anotarVentana, dentroDeLaVentana, confirmarFrase, fraseAlAzar, pausaFinal, topeVentanaS,
   MARCA_VENTANA, VENTANA_TOPE_S, PALABRAS,
 };

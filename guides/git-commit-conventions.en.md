@@ -1,8 +1,8 @@
-# Git Commit Conventions — TYCON guide
+# Git Commit Conventions — harness guide
 
 In Spanish: [git-commit-conventions.md](git-commit-conventions.md).
 
-A single guide for commits, merges and pushes in every TYCON repo (FRESNO, Ebano, Totora, Pacara and the platform forms repo). It brings together the rules scattered across each repo's `CLAUDE.md`.
+A single guide for commits, merges and pushes in every repo of the team. It brings together the rules scattered across each repo's `CLAUDE.md`.
 
 ---
 
@@ -14,11 +14,11 @@ request); the hook records it in `gates.log`. Opening or merging a pull request,
 `master`, `dev`, `release/*`), asks in the permission window, with the run's evidence, and stops if the pull request is
 not prepared or if the code changed since then.
 
-**Outside of that, UNDER NO CIRCUMSTANCES run `git commit` or `git push` without the user's explicit consent.**
+**Outside a run, UNDER NO CIRCUMSTANCES run `git commit` or `git push` without the user's explicit consent.**
 
-- NEVER run `git commit` automatically when the implementation is done.
-- NEVER run `git push` unless the user asks for it in those words.
-- "Implement story X" / "fix bug Y" / "add feature Z" does **NOT** mean commit. It means leaving the modified files and waiting for review.
+- In a run, the agent commits and pushes its working branch on its own. Outside a run, NEVER run `git commit` automatically when the implementation is done.
+- In a run, a push to a shared branch still goes through the permission window. Outside a run, NEVER run `git push` unless the user asks for it in those words.
+- Outside a run, "fix bug Y" / "add feature Z" does **NOT** mean commit: it means leaving the modified files and waiting for review. "Implement story X" starts a run, and there the rule above applies.
 - The user asks explicitly with phrases like: "commit it", "make a commit", "take it to main", "push it", "merge to main". Without those words (or clear equivalents), the git history is not touched.
 - If you are not sure whether a commit is expected, **ask first**. An unrequested commit costs more to revert than a "do you want me to commit?" costs to answer.
 
@@ -85,7 +85,7 @@ BIEN: chore(ci): re-trigger pipeline tras rotación del permiso de la CI en Key 
 
 **Mandatory rule: Modify → Build → Test → Commit.** In that order, always.
 
-### .NET backends (FRESNO, Ebano, Totora, Pacara)
+### .NET backends
 
 ```bash
 dotnet build                        # 0 errores obligatorio
@@ -94,7 +94,7 @@ dotnet test --filter "<TestScope>"  # tests de la feature (scoped)
 # cuando el dev la pide o al cierre del Step 4 del pipeline. Ver test-execution-discipline.md.
 ```
 
-### Angular/TS frontends (calden-tablero, FRESNOBZExtForms)
+### Angular/TS frontends
 
 ```bash
 npm run type-check                  # obligatorio antes de push a main
@@ -239,7 +239,7 @@ the branch being brought in already went through its own pull request. What was 
 
 ### Destructive operations
 
-- `git push --force` to `main` or `master` → **never**, no exceptions. To `dev` or a feature branch only with the user's explicit consent.
+- `git push --force` to `main` or `master` → **never**, no exceptions (`scripts/hooks/safety-guard-pre.sh` blocks it). To `dev` or a feature branch only with the user's explicit consent.
 - `git reset --hard` over unpushed changes → ask first, it can destroy work.
 - Bulk `git checkout .` / `git restore .` → same rule.
 - `git branch -D` → ask first.
@@ -262,7 +262,7 @@ Some team repos have, **permanently and on purpose**, a working
 tree with dozens of modified / untracked files that are **NOT committed**. They are
 local artifacts (installer output, auto-generated skills, caches). The commit is
 ALWAYS **selective**: `git add` of the specific files you touched, never
-`git add -A` / `git add .`.
+`git add -A` / `git add .`. In `~/.claude/agent-skills`, `scripts/hooks/safety-guard-pre.sh` blocks it (GIT-C4).
 
 ### The skills clone on a machine in transition (`~/.claude/agent-skills` as a real folder)
 

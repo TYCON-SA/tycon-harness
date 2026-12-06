@@ -62,6 +62,22 @@ function salidaDelClick(texto) {
   return JSON.stringify({ hookSpecificOutput: { hookEventName: 'PostToolUse', additionalContext: texto } });
 }
 
+/**
+ * Un cuadro contestado por la persona también dice que está (T-473): la hora va al registro de su último mensaje
+ * (owner-away.js `noteTyped`), aunque la opción elegida no apruebe nada. Sin eso, el dueño que acaba de contestar un cuadro
+ * de la coordinadora contaba como ausente por los minutos sin tipear. Sólo con la respuesta real del cuadro (no uno que
+ * se resolvió solo por ausencia, ni uno sin contestar) y sólo si lo lanzó la herramienta (`h.ok`). true si lo anotó.
+ */
+function presenciaDelCuadro(evento, { casa, h, ahora = Date.now() } = {}) {
+  const e = evento && typeof evento === 'object' ? evento : {};
+  if (e.hook_event_name !== 'PostToolUse' || e.tool_name !== 'AskUserQuestion' || !h || !h.ok) return false;
+  const sesion = String(e.session_id || '');
+  if (!/^[\w-]+$/.test(sesion)) return false;
+  if (!require(path.join(LIB, 'owner-approvals.js')).respuestasDelCuadro(e.tool_response).ok) return false;
+  require(path.join(LIB, 'owner-away.js')).noteTyped({ home: casa, ahora, sesion });
+  return true;
+}
+
 /** El primer renglón que el gancho anota para un evento, o null. */
 function registroDe(evento, opciones) {
   return registrosDe(evento, opciones)[0] || null;
@@ -90,12 +106,14 @@ function main() {
     return;
   }
   const rs = registrosDe(evento);
-  if (!rs.length) return;
+  const cuadro = evento && evento.hook_event_name === 'PostToolUse' && evento.tool_name === 'AskUserQuestion';
+  if (!rs.length && !cuadro) return;
   const casa = require(path.join(LIB, 'real-home.js')).casaDeLaCuenta();
   const oa = require(path.join(LIB, 'owner-approvals.js'));
   // sólo lo que lanza la herramienta: un agente que corre este gancho a mano, o que abre otra sesión y le escribe, no anota
   const h = oa.lanzadoPorLaHerramienta({ casa });
   if (!h.ok) return;
+  try { presenciaDelCuadro(evento, { casa, h }); } catch (_) { /* sin la hora, el silencio se mide desde el mensaje anterior */ }
   for (const r of rs) oa.anotar(casa, conElProceso(r, h.herramienta, casa, oa));
   const tarde = clickTardio(casa, rs);
   // a mano y de una vez: main sale con process.exit, que en un tubo de Mac puede cortar una escritura pendiente
@@ -107,4 +125,4 @@ if (require.main === module) {
   process.exit(0);
 }
 
-module.exports = { registroDe, registrosDe, conElProceso, clickTardio, salidaDelClick };
+module.exports = { registroDe, registrosDe, conElProceso, clickTardio, salidaDelClick, presenciaDelCuadro };

@@ -87,7 +87,7 @@ const mostrar = (lab) => {
 const firmar = (lab, quote, extra = [], opts = {}) => lab.marker(['runtime-waiver', lab.story, '--acs', '1', '--approved-by', 'Dev de Prueba', ...(quote === null ? [] : ['--quote', quote]), ...extra], {}, opts);
 const lineas = (f) => (fs.existsSync(f) ? fs.readFileSync(f, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
 const gates = (lab) => lineas(path.join(lab.home, '.claude', '.tycon-pipeline', 'gates.log'));
-const firmados = (lab) => lineas(require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js')).repoWaiverLogPath(lab.repo));
+const firmados = (lab) => require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js')).repoWaiverLogs(lab.repo).flatMap(lineas);
 
 test('WaiverShown_BashGate_ShowsCriterion @story-8.78 @ac-1', () => {
   const lab = laboratorio();
@@ -303,4 +303,51 @@ test('WaiverDisplay_MeasuredAc_ShowsMeasuredAndBound @story-8.260 @ac-25', () =>
   assert.notStrictEqual(a.lista[0].sha, b.lista[0].sha);
   assert.strictEqual(a.lista[2].sha, wd.huella(TEXTO, RAZON, 'T1'));
   assert.strictEqual(a.lista[2].medida, undefined);
+});
+
+// 🔴 Falla con: el cuadro de una exención en vivo armado para una firma que el guion va a negar. Pedida sin la corrida
+// (desde la coordinadora, sin --for-session ni --batch), la matriz mide todas las tandas: el guion niega por los criterios
+// SIN CORRER de la otra tanda, pero el cuadro ya se había mostrado y el click del dueño se perdía. El cuadro tiene que
+// decir antes que se va a negar, y por qué; con --batch de la tanda, se arma.
+test('WaiverWindow_OtraTandaSinCorrer_NoArmaElCuadro — se va a negar: lo dice antes del click', () => {
+  const ow = require(path.join(SCRIPTS, '..', '..', '..', 'scripts', 'lib', 'owner-window.js'));
+  const base = tmp('wd-sin-corrida-');
+  const repo = path.join(base, 'repo');
+  const casa = path.join(base, 'casa');
+  fs.mkdirSync(path.join(repo, 'specs'), { recursive: true });
+  fs.mkdirSync(casa);
+  const git = (...a) => execFileSync('git', ['-C', repo, '-c', 'user.email=t@t', '-c', 'user.name=t', ...a], { encoding: 'utf8', env: GIT_ENV });
+  git('init', '-q', '-b', 'main');
+  const story = path.join(repo, 'specs', 'story-9.96-paraguas.md');
+  fs.writeFileSync(story, ['---', 'story: "9.96"', 'title: "paraguas"', 'status: in-progress', 'runtime_not_verifiable:', '  - ac: 1',
+    `    reason: "${RAZON}"`, '    covered_by: T1', 'pipelines:', '  - name: A-la-primera', '    status: pending', '    acs: [1]',
+    '  - name: B-la-segunda', '    status: pending', '    acs: [2]', '---', '', '# Story 9.96', '', '## Acceptance Criteria', '',
+    `1. **Given** un pedido **Then** ${TEXTO}.`, '2. **Given** otro pedido **Then** otro resultado.', '', '### Tests', '',
+    '| # | Test | AC | Nivel | Escenario | Resultado esperado |', '|---|---|---|---|---|---|',
+    '| T1 | `Aviso_QuedaRegistrado` | 1 | unit | x | y |', '| T2 | `Otro_Resultado` | 2 | unit | x | y |', ''].join('\n'));
+  fs.mkdirSync(path.join(repo, '.advisors'), { recursive: true });
+  fs.writeFileSync(path.join(repo, '.advisors', 'tests-result.json'), JSON.stringify({ ts: new Date().toISOString(), story_id: '9.96', suite_green: true }));
+  fs.writeFileSync(path.join(repo, '.gitignore'), '.advisors/\n');
+  git('add', '.');
+  git('commit', '-qm', 'base');
+  const pedir = (extra) => ow.criteriosDelPedido(['marker.js', 'runtime-waiver', story, ...extra], repo, { casa, sesion: 'coordinadora-x' });
+  // sin la tanda: mide todas, y el AC 2 de la otra tanda está sin correr
+  const sinTanda = pedir([]);
+  assert.ok(sinTanda.error, `no arma el cuadro: ${JSON.stringify(sinTanda).slice(0, 300)}`);
+  assert.match(sinTanda.error, /se va a negar/);
+  assert.match(sinTanda.error, /SIN CORRER[^\n]*#2/);
+  assert.match(sinTanda.error, /--batch|--for-session/);
+  // con la tanda de la corrida, el cuadro se arma con su criterio
+  const conTanda = pedir(['--batch', 'A-la-primera']);
+  assert.ok(!conTanda.error, conTanda.error);
+  assert.deepEqual(conTanda.lista.map((x) => x.ac), [1]);
+  // la sesión que firma tiene su corrida en la primera tanda: sin --batch, el cuadro mide esa tanda, como el guion, y se arma
+  const { stateDir } = require(path.join(SCRIPTS, 'lib', 'state-dir.js'));
+  const activos = path.join(stateDir(casa), 'active');
+  fs.mkdirSync(activos, { recursive: true });
+  fs.writeFileSync(path.join(activos, 'sesion-con-corrida.json'), JSON.stringify({ storyId: '9.96', storyPath: story, repoPath: repo,
+    batch: 'A-la-primera', baseSha: git('rev-parse', 'HEAD').trim() }));
+  const propia = ow.criteriosDelPedido(['marker.js', 'runtime-waiver', story], repo, { casa, sesion: 'sesion-con-corrida' });
+  assert.ok(!propia.error, propia.error);
+  assert.deepEqual(propia.lista.map((x) => x.ac), [1]);
 });

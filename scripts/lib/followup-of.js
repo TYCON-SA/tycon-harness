@@ -79,6 +79,35 @@ function tiposDeFollowupOf(fm) {
   return [...b.cuerpo.matchAll(/^[ \t]*-?[ \t]*type:[ \t]*["']?([A-Za-z][A-Za-z-]*)/gm)].map((m) => m[1]);
 }
 
+/** `null`, `~` y vacío son el nulo de YAML: no son un id. */
+const esNuloYaml = (v) => v === '' || v === '~' || /^null$/i.test(v);
+const sinComillas = (x) => String(x).trim().replace(/^["']|["']$/g, '').trim();
+
+/**
+ * Los ids de las madres que declara el bloque `followup_of:`, en orden y sin repetir: inline (`[a, b]` o un escalar) o
+ * en bloque, con cada item como `- id: x` (con `type:` y `summary:` en cualquier orden) o `- x`. Lista vacía si no
+ * declara ninguno. La misma regla que `listaDeIds` de `scripts/nightly/projects/snapshot.js`, que no se puede usar desde
+ * el medidor: ese archivo hace `require` de `sdlc-stage-metrics.js`.
+ */
+function idsDeFollowupOf(fm) {
+  const b = bloqueFollowupOf(fm);
+  if (!b || !tieneFollowupOf(fm)) return [];
+  let ids;
+  if (b.inline) {
+    const dentro = b.inline.startsWith('[') ? b.inline.replace(/^\[|\]$/g, '') : b.inline;
+    ids = dentro.split(',').map(sinComillas);
+  } else {
+    // un item por guion; dentro del item, la clave `id:` (en cualquier renglón del item) o el escalar suelto
+    ids = b.cuerpo.split(/^[ \t]*-(?=[ \t]|$)/m).slice(1).map((item) => {
+      const conClave = /(?:^|\n)[ \t]*id:[ \t]*([^\n]*)/.exec(item);
+      if (conClave) return sinComillas(sinComentario(conClave[1]));
+      const escalar = sinComentario(item.split('\n')[0]);
+      return /^[\w.-]+[ \t]*:/.test(escalar) ? '' : sinComillas(escalar);
+    });
+  }
+  return [...new Set(ids.filter((x) => !esNuloYaml(x)))];
+}
+
 // ── El vocabulario de causas ──────────────────────────────────────────────────────────────────
 
 /**
@@ -200,4 +229,4 @@ function cabezasDelMerge(git, dir) {
   return raw.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
 }
 
-module.exports = { tieneFollowupOf, tiposDeFollowupOf, leerCausas, naceAhora, sinComentario, cuerpoBloque };
+module.exports = { tieneFollowupOf, tiposDeFollowupOf, idsDeFollowupOf, leerCausas, naceAhora, sinComentario, cuerpoBloque };

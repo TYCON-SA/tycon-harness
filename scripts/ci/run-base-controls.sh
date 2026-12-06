@@ -456,7 +456,12 @@ function resolveInventory(root, rev, inv) {
   const hookText = show(root, rev, inv.hook);
   if (hookText !== null) for (const p of scriptsCalledByHook(hookText)) add(p, 'el pre-commit');
   const workflows = (inv.workflows || []).filter((w) => w && w.path);
-  for (const w of workflows) if (!owner.has(w.path)) owner.set(w.path, 'workflow');
+  // un workflow con «sign_on_change» pide la constancia en cada cambio (T-512): corre del pedido, así que el pedido que
+  // lo cambia puede sacar el control que lo frenaría, y sus marcas no prueban lo que hace
+  for (const w of workflows) {
+    if (!owner.has(w.path)) owner.set(w.path, 'workflow');
+    if (signsOnChange(w)) signOnChange.add(w.path);
+  }
   return { rules, owner, closure, workflows, signOnChange, signOnTurnOff };
 }
 
@@ -796,6 +801,23 @@ const shq = (s) => `'${String(s).replace(/'/g, "'\\''")}'`;
 function selfPath() {
   const dir = process.env.BASE_CONTROLS_SELF_DIR;
   return dir ? `${dir.replace(/\\/g, '/').replace(/\/+$/, '')}/run-base-controls.sh` : null;
+}
+// El guion con que se firma desde esta máquina: el del arnés instalado, si la máquina tiene uno y no es éste. Una firma
+// con el guion de una copia del repo la frena el freno de las constancias (lee el guion de la copia, que puede escribir
+// cualquier cosa), y el click del dueño se pierde: `pending` corrido con la copia (el aviso del empuje, una sesión desde
+// su carpeta) imprime igual la forma que pasa. Sin instalación (la CI, una casa de prueba), éste.
+function guionParaFirmar() {
+  const propio = selfPath();
+  let instalado = null;
+  try {
+    const it = require(path.join(process.env.BASE_CONTROLS_SELF_DIR || '', '..', '..', 'skills', 'tycon-pipeline', 'scripts', 'lib', 'installed-tree.js'));
+    const raiz = it.roots({ home: os.homedir() })[0];
+    const g = raiz ? path.join(raiz, 'scripts', 'ci', 'run-base-controls.sh') : null;
+    if (g && fs.existsSync(g)) instalado = g;
+  } catch (_) { instalado = null; }
+  if (!instalado || !propio) return propio;
+  const real = (p) => { try { return fs.realpathSync(p); } catch (_) { return p; } };
+  return real(instalado) === real(propio) ? propio : instalado.replace(/\\/g, '/');
 }
 // con `guion` el comando nombra ese guion entre comillas; sin él, la ruta del repo (el rojo de la CI, que lee otra máquina)
 function signCommand(root, entries, out, base, { guion = null } = {}) {
@@ -1271,11 +1293,13 @@ function cmdPending() {
   console.log(siempre.length
     ? `base-controls: la revisión va a exigir la constancia: cambia ${siempre.join(', ')}, que firma siempre`
     : 'base-controls: la revisión exige la constancia sólo si los controles de la base dan rojo con el pedido (lo mide `run`); con las dos pasadas en verde no la pide, salvo otro rojo (el inventario, una delegación sin probar)');
-  const firma = signCommand(a.root, a.entries, a.approvalsOut, a.baseArg, { guion: selfPath() });
+  const guion = guionParaFirmar();
+  if (guion && guion !== selfPath()) console.log(`base-controls: la firma va con el guion del arnés instalado (${guion}): con el de esta copia el freno de las constancias la frena`);
+  const firma = signCommand(a.root, a.entries, a.approvalsOut, a.baseArg, { guion });
   console.log(`la firma, desde la sesión (el dueño la aprueba en la ventana de permiso, o, donde la ventana no llega, con su click en el cuadro de opciones o su «aprobado»): ${firma}`);
   // sin nombrar los archivos: la que sirve cuando el comando de arriba lo frena otro freno (el de producción frena todo
   // comando que nombre la puerta, también dentro de --entries)
-  console.log(`o, sin nombrar los archivos (la lista la arma el guion desde el pedido): ${signCommandByRange(a.root, a.approvalsOut, a.baseArg, opt('--range'), a.hash, { guion: selfPath() })}`);
+  console.log(`o, sin nombrar los archivos (la lista la arma el guion desde el pedido): ${signCommandByRange(a.root, a.approvalsOut, a.baseArg, opt('--range'), a.hash, { guion })}`);
 }
 
 // la ventana nueva de Windows (skills/tycon-pipeline/scripts/lib/runtime-waiver.js, del mismo árbol que este guion)

@@ -104,6 +104,7 @@ const CACHE_PATH = path.join(stateDirOf(os.homedir()), 'story-dirs-cache.json');
 const CACHE_TTL_MS = 60 * 60 * 1000; // 1h — el árbol de carpetas casi no cambia
 const CACHE_VERSION = 4;             // subir el número invalida al instante los índices cacheados con otro criterio:
                                      // uno que dijera "0 stories" COMPLETO (no parcial) se serviría 1h más.
+const CACHE_MAX_ENTRIES = 200;       // repos distintos escaneados en una hora (medido en una máquina con muchas copias: 14)
 
 /** Sube desde un archivo/carpeta hasta encontrar la raíz del repo git. Null si no hay. */
 function findRepoRoot(startPath) {
@@ -465,7 +466,21 @@ function readCache(cachePath) {
   }
 }
 
-function writeCache(cache, cachePath) {
+/**
+ * Lo que vale la pena guardar: las entradas que todavía se pueden servir (menos de `CACHE_TTL_MS`), hasta
+ * `CACHE_MAX_ENTRIES`, las más nuevas. Una vencida no se sirve nunca más y cada gancho la leía igual: con cada carpeta
+ * temporal que alguna vez se escaneó (las pruebas crean cientos) el archivo llegó a 118 MB y 5 868 entradas.
+ */
+function podarCache(cache, now) {
+  const vivas = Object.entries(cache)
+    .filter(([k, e]) => k !== 'v' && e && Number.isFinite(e.at) && now - e.at < CACHE_TTL_MS)
+    .sort((a, b) => b[1].at - a[1].at)
+    .slice(0, CACHE_MAX_ENTRIES);
+  return { v: CACHE_VERSION, ...Object.fromEntries(vivas) };
+}
+
+function writeCache(cache, cachePath, now = Date.now()) {
+  cache = podarCache(cache, now);
   try {
     fs.mkdirSync(path.dirname(cachePath), { recursive: true });
     const tmp = `${cachePath}.${process.pid}.tmp`;
@@ -522,7 +537,7 @@ function discoverStories(repoRoot, opts = {}) {
       at: now, sig, partial: scanned.partial, stats: scanned.stats,
       stories: scanned.stories, excluded: scanned.excluded,
     };
-    writeCache(cache, cachePath);
+    writeCache(cache, cachePath, now);
   }
 
   if (scanned.partial) {

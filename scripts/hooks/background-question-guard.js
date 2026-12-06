@@ -1,14 +1,13 @@
 #!/usr/bin/env node
 'use strict';
 /**
- * background-question-guard.js — una sesión que abrió la coordinadora no le pregunta a la persona: la pregunta va a la
- * coordinadora, que es quien se la muestra.
+ * background-question-guard.js — con una coordinadora confirmada y viva, ninguna otra sesión le pregunta a la persona:
+ * la pregunta va a la coordinadora, que es quien se la muestra.
  *
- *   Claude: PreToolUse de AskUserQuestion y del dictado (mcp__spokenly__ask_user_dictation). Niega si la sesión es de
- *           fondo, la abrió `coordination.js open` (su renglón en `<estado>/coordination/launched.json`) y hay una
- *           coordinadora confirmada por el dueño y viva que no es ella. El texto dice qué mandarle y a quién. La pregunta
- *           queda anotada (coordination.js questionRelay) y sale en el aviso de cada turno de la coordinadora; si la sesión
- *           repite la misma pregunta pasado `plan_review.coordinator_wait_minutes`, le llega a la persona.
+ *   Claude: PreToolUse de AskUserQuestion y del dictado (mcp__spokenly__ask_user_dictation). Niega si hay una
+ *           coordinadora confirmada por el dueño y viva que no es esta sesión, la haya abierto ella o no (T-463). El
+ *           texto dice qué mandarle y a quién. La pregunta queda anotada (coordination.js questionRelay) y sale en el
+ *           aviso de cada turno de la coordinadora mientras no la resuelve; no vuelve a la pestaña de la sesión.
  *
  * Claude: PreToolUse de Bash. En una sesión de fondo (su archivo de Claude Code dice `kind: bg`), niega el comando que
  *           haría que Claude Code le pida permiso a una persona aun sin permisos (lib/bg-permission-shapes.js: un `rm`
@@ -34,7 +33,9 @@
  * Claude: PreToolUse de AskUserQuestion, en cualquier sesión: niega el cuadro con la opción «Sí, aprobar» (la de los
  *           cuadros de firma) cuya pregunta no trae el código que imprimió el guion. Ese click no aprueba nada
  *           (owner-approvals.js lo compara con la pregunta del guion) y la persona lo pierde; el texto dice que la muestre
- *           tal cual, o que use otra etiqueta. Otras etiquetas, aunque aprueben («Aprobado», «Sí, que entre»), pasan.
+ *           tal cual, o que use otra etiqueta. Con el código, niega también la opción de aprobar con algo agregado
+ *           («(Recommended)»): la firma compara las opciones letra por letra. Un agregado sin palabras fuera de paréntesis
+ *           no la hace otra etiqueta; otras etiquetas, aunque aprueben («Aprobado», «Sí, aprobar el plan»), pasan.
  *
  * Toda pregunta, no sólo la de firma: una pregunta libre de la sesión también le llegaba a la persona por una pestaña que
  * no mira. ExitPlanMode no: es la salida del modo plan, y negarla dejaría a la sesión encerrada ahí.
@@ -111,15 +112,24 @@ function textoDe(input) {
 // firma: el aviso no tiene que parecerse al cuadro que pide
 const SIN_CODIGO = 'Este cuadro trae la opción «Sí, aprobar», pero su pregunta no trae el código que imprimió el comando del arnés '
   + '(«… · código …»). Un click ahí no aprueba nada y la persona lo pierde. Mostrá la pregunta exactamente como la imprimió el '
-  + 'comando, sin cambiarle una letra; si no es una aprobación del arnés, usá otra etiqueta para esa opción.';
+  + 'comando, sin cambiarle una letra; si no es una aprobación del arnés, usá otra etiqueta para esa opción.'
+  + '\nCómo seguir: copiá la pregunta tal cual la imprimió el comando y volvé a mostrar el cuadro.';
+
+// lo que se le dice a la sesión que muestra el cuadro del guion con la opción de aprobar cambiada (la marca de la opción
+// recomendada, un símbolo): la firma compara las opciones letra por letra y ese click no aprueba nada
+const CON_AGREGADO = 'Este cuadro trae la opción de aprobar con algo agregado (como «(Recommended)»). Un click ahí no aprueba nada '
+  + 'y la persona lo pierde: las opciones van exactamente como las imprimió el comando, «Sí, aprobar» sin agregados y sin '
+  + 'marcar ninguna como recomendada.';
 
 /**
  * Un cuadro con la opción de aprobar del arnés («Sí, aprobar», la que ponen sus cuadros de firma) y una pregunta sin el
- * código del guion: `{ decision: 'deny', reason }` o null. Ese click no aprueba nada, porque owner-approvals.js lo compara
- * con la pregunta del guion, código incluido, y la persona lo pierde: se avisa antes de mostrarlo. Es esa etiqueta y no
- * cualquiera que apruebe: una pregunta de decisión («Sí, que entre», «Aprobado») sigue pasando. El código es el de una
- * firma o el de un pedido de permiso, y puede ir en el medio (el de permiso va antes del pedido). Sin poder leer la
- * etiqueta, pasa.
+ * código del guion, o con el código pero la opción cambiada: `{ decision: 'deny', reason }` o null. Ese click no aprueba
+ * nada, porque owner-approvals.js lo compara con la pregunta y las opciones del guion, letra por letra, y la persona lo
+ * pierde: se avisa antes de mostrarlo. Es esa etiqueta y no cualquiera que apruebe: una pregunta de decisión («Sí, que
+ * entre», «Aprobado», «Sí, aprobar el plan») sigue pasando. Un agregado al final o al principio sin palabras fuera de
+ * paréntesis o corchetes («(Recommended)», la marca que AskUserQuestion pone a la opción recomendada, o un «✅») no la
+ * hace otra etiqueta. El código es el de una firma o el de un pedido de permiso, y puede ir en el medio (el de permiso va
+ * antes del pedido). Sin poder leer la etiqueta, pasa.
  */
 function decidirAprobacionSinCodigo(input, home) {
   const qs = input && typeof input === 'object' && Array.isArray(input.questions) ? input.questions : [];
@@ -132,10 +142,15 @@ function decidirAprobacionSinCodigo(input, home) {
   // la hacen otra. Las letras de otro alfabeto que se parecen no se persiguen: lo que se ataja es el cuadro escrito a mano
   const visible = (s) => String(s).normalize('NFKD').replace(/[\p{M}\p{Cf}]/gu, '')
     .replace(/[ᅟᅠ⠀ㅤﾠ]/g, ' ').replace(/\s+/g, ' ').trim();
-  const igual = (label) => typeof label === 'string' && visible(label) === visible(aprueba);
-  const sinCodigo = qs.some((q) => q && Array.isArray(q.options) && q.options.some((o) => o && igual(o.label))
-    && !CODIGO_DEL_GUION.test(String(q.question || '')));
-  return sinCodigo ? { decision: 'deny', reason: SIN_CODIGO } : null;
+  // sin lo agregado: las notas entre paréntesis o corchetes (NFKD ya volvió comunes los anchos) y lo que no es letra ni
+  // número en las puntas. Lo que queda con otras palabras («Sí, aprobar el plan») es otra etiqueta
+  const nucleo = (s) => visible(s).replace(/[([][^)\]]*[)\]]/g, ' ')
+    .replace(/^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu, '').replace(/\s+/g, ' ');
+  const esLaDeAprobar = (label) => typeof label === 'string' && nucleo(label) === nucleo(aprueba);
+  const deAprobar = (q) => (q && Array.isArray(q.options) ? q.options.filter((o) => o && esLaDeAprobar(o.label)) : []);
+  if (qs.some((q) => deAprobar(q).length && !CODIGO_DEL_GUION.test(String(q.question || '')))) return { decision: 'deny', reason: SIN_CODIGO };
+  if (qs.some((q) => deAprobar(q).some((o) => o.label !== aprueba))) return { decision: 'deny', reason: CON_AGREGADO };
+  return null;
 }
 
 /** ¿La firma sólo la aprueba un click en la pestaña que trabaja? Sin la lista de firmas, no, y queda anotado. */
@@ -198,6 +213,29 @@ function coordinadoraDeLaLanzada({ home = os.homedir(), sid, env, arnes }) {
     } else if (!lanzada.launched) return null;
     const c = s.mapa.get(coord);
     return { name: (c && c.name) || 'la coordinadora', sid: coord, duda: !!lanzada.problem };
+  } catch (e) {
+    logError(home, `${(e && e.message) || e}: dejé preguntar a ${sid}`);
+    return null;
+  }
+}
+
+/**
+ * A quién va una pregunta de la sesión `sid` (T-463): `{ name, sid, duda: false }` de la coordinadora confirmada y viva
+ * cuando `sid` es otra sesión, la haya abierto ella o no; null si no hay coordinadora o si `sid` es ella. Toda decisión
+ * que pide una sesión le llega a la coordinadora, y de ahí al dueño por cuadro: nunca en la pestaña de la sesión (una
+ * pestaña común dejó el cuadro de Hallazgos dos horas abierto sin que la coordinadora se enterara). Lo que no se pudo
+ * leer queda en hook-errors.log y la sesión pregunta como siempre.
+ */
+function coordinadoraDeLaSesion({ home = os.homedir(), sid, env, arnes }) {
+  try {
+    const sl = require('../lib/signature-list.js');
+    const s = sl.sesiones(home);
+    // sin claves vacías: una `arnes` indefinida pisaría el perfil que el que llama da por omisión
+    const confirmada = require('../lib/owner-approvals.js').coordinadoraConfirmada(home, { ...(env ? { env } : {}), ...(arnes ? { arnes } : {}) });
+    const coord = confirmada && sl.vive(s, confirmada) === true ? confirmada : null;
+    if (!coord || coord === sid) return null;
+    const c = s.mapa.get(coord);
+    return { name: (c && c.name) || 'la coordinadora', sid: coord, duda: false };
   } catch (e) {
     logError(home, `${(e && e.message) || e}: dejé preguntar a ${sid}`);
     return null;
@@ -452,7 +490,7 @@ function decidir(evento, { home = os.homedir(), env = process.env, arnes, ahora 
   }
   const sid = d.session_id;
   if (!sid || !/^[\w-]+$/.test(String(sid))) return null;
-  const c = coordinadoraDeLaLanzada({ home, sid, env, arnes });
+  const c = coordinadoraDeLaSesion({ home, sid, env, arnes });
   if (!c) return null;
   const m = SELLO.exec(textoDe(d.tool_input));
   const firma = m ? m[1] : null;
@@ -469,20 +507,19 @@ function decidir(evento, { home = os.homedir(), env = process.env, arnes, ahora 
   // cómo llegarle a la coordinadora: copiada no vale. Se muestra acá, como la de sólo click; antes, la salida era la
   // terminal del dueño (T-453). Con su renglón en la lista, la pasa la coordinadora con owner-next
   if (propio && !anotadaEnLaLista({ home, sid, firma, env, arnes })) return null;
-  // la coordinadora tiene sus minutos para contestar; si no, la pregunta le llega a la persona y la sesión no queda quieta.
-  // El registro lo lleva este freno: sin poder leerlo o escribirlo, se niega como siempre, y queda anotado
-  let espera = null;
+  // la pregunta queda anotada para el aviso de cada turno de la coordinadora, que la ve mientras no la resuelve. No vuelve a
+  // la pestaña de la sesión por más que tarde (T-463): sin poder anotarla, se niega igual, y queda en el registro de errores
+  let anotada = false;
   try {
-    const r = require('../tools/coordination.js').questionRelay({ home, sesion: sid, a: c.sid, pregunta: textoDe(d.tool_input), ahora });
-    if (r.pasa) return null;
-    espera = r.quedan;
+    require('../tools/coordination.js').questionRelay({ home, sesion: sid, a: c.sid, pregunta: textoDe(d.tool_input), ahora });
+    anotada = true;
   } catch (e) { logError(home, `no pude llevar el registro de las preguntas a la coordinadora (${(e && e.message) || e}): negué sin plazo`); }
   const base = textoDeLaNegativa({ nombre: c.name, sid: c.sid, firma, soloClick, duda: c.duda });
-  const plazo = espera ? ` La coordinadora lo ve en su aviso de cada turno. Si en ${espera} min no te la resuelve, volvé a hacer la misma pregunta con el cuadro: le llega a la persona.` : '';
-  return { decision: 'deny', reason: `${base}${plazo}` };
+  const aviso = anotada ? ' La coordinadora la ve en su aviso de cada turno mientras no la resuelve. Si tarda, seguí con lo que no depende de la respuesta: la pregunta no se le muestra a la persona en esta pestaña.' : '';
+  return { decision: 'deny', reason: `${base}${aviso}` };
 }
 
-module.exports = { QUESTION_TOOLS, MESSAGE_TOOL, decidir, textoDeLaNegativa, textoDeLaNegativaDelMensaje, coordinadoraDeLaLanzada, esDeFondo };
+module.exports = { QUESTION_TOOLS, MESSAGE_TOOL, decidir, textoDeLaNegativa, textoDeLaNegativaDelMensaje, coordinadoraDeLaLanzada, coordinadoraDeLaSesion, esDeFondo };
 
 if (require.main === module) {
   if (process.env.TYCON_BG_QUESTION_GUARD === '0') process.exit(0);

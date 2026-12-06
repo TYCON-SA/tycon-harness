@@ -15,9 +15,12 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
  * está apagado y queda la 6.
  *
  *   { "version": "7.1.0", "machines": [{ "id": "<16 hex de machine-id.js>", "label": "<nombre corto>" }] }
+ *   { "version": "7.1.0", "machines": "all" }      la liberación: todas las máquinas del equipo
  *
  * DECIDE la 7 sólo si las tres cosas valen: el archivo está bien formado, la versión es la que trae este arnés en su
- * manifiesto (`available`), y la huella de esta máquina está en la lista. Cualquier otra cosa, la 6, con el motivo. Un
+ * manifiesto (`available`), y la huella de esta máquina está en la lista (o la lista es `"all"`). Un arnés que no conoce
+ * `"all"` lo lee como un archivo roto y su capa del equipo no se apila: el arnés que lo entiende tiene que estar publicado
+ * antes de que el perfil lo use. Cualquier otra cosa, la 6, con el motivo. Un
  * archivo roto nunca deja la 7 prendida. Si la máquina puede correr la 7 (uv, Python, la caché) lo mira después el paso
  * de terceros (uv-check.js): esto decide sólo quién está en el piloto.
  *
@@ -27,6 +30,8 @@ const fs = require('fs');
 const path = require('path');
 
 const PILOT_FILE = 'bmad-pilot.json';
+// la liberación a todo el equipo: en lugar de la lista de máquinas
+const ALL = 'all';
 const VERSION = /^7\.\d+\.\d+$/;
 const MACHINE_ID = /^[0-9a-f]{16}$/;
 // el mismo criterio que approvals.delegated_machines en tycon-config.js: un nombre corto, sin forma de dato
@@ -39,7 +44,8 @@ function validatePilot(p) {
   const sobran = Object.keys(p).filter((k) => k !== 'version' && k !== 'machines');
   if (sobran.length) return `trae claves que no conoce: ${sobran.join(', ')}`;
   if (typeof p.version !== 'string' || !VERSION.test(p.version)) return `«version» tiene que ser una versión de la 7 (como 7.1.0), no ${JSON.stringify(p.version)}`;
-  if (!Array.isArray(p.machines) || !p.machines.length) return '«machines» tiene que ser una lista no vacía de { "id", "label" }';
+  if (p.machines === ALL) return null;
+  if (!Array.isArray(p.machines) || !p.machines.length) return '«machines» tiene que ser una lista no vacía de { "id", "label" }, o "all"';
   for (const m of p.machines) {
     if (!esObjeto(m) || Object.keys(m).some((k) => k !== 'id' && k !== 'label')) return `cada máquina es { "id", "label" } y nada más, no ${JSON.stringify(m)}`;
     if (typeof m.id !== 'string' || !MACHINE_ID.test(m.id)) return `«${m.id}» no es una huella de machine-id.js (16 caracteres hexadecimales en minúsculas)`;
@@ -75,6 +81,7 @@ function decide({ harnessRoot = path.resolve(__dirname, '..', '..'), available =
   const { version, machines } = r.pilot;
   if (!available) return seis(`${PILOT_FILE} autoriza la ${version}, pero este arnés no trae ninguna versión de la 7: queda la 6`);
   if (version !== available) return seis(`${PILOT_FILE} autoriza la ${version} y este arnés trae la ${available}: queda la 6 hasta que coincidan`);
+  if (machines === ALL) return { version, motivo: `BMAD ${version} liberada para todas las máquinas del equipo` };
   const h = (machine || (() => require('./machine-id.js').huella()))();
   if (!h || h.error) return seis(`no se pudo leer la huella de esta máquina (${(h && h.error) || 'sin respuesta'}): queda la 6`);
   const m = machines.find((x) => x.id === h.huella);

@@ -86,7 +86,7 @@ memory and polling. After a batch:
 The pattern the harness already uses: a fake `curl` is injected through PATH and the script believes it is talking to the
 server. That way states a real run **cannot provoke at will** are tested: a
 migration that fails, a database rollback, degraded mode, an activation that drops
-halfway. A complete example: `scripts/tests/deploy-plugin.test.sh`, 19 cases, all of them failures.
+halfway. A complete example: `deploy-plugin-template.test.sh` (now in the organization's private repo, against the team-profile template), 19 cases, all of them failures.
 
 ## What does NOT exist
 

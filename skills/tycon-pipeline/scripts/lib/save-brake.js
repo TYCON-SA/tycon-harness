@@ -1186,7 +1186,13 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
         const draft = plataforma.borradores.get(p.forma);
         const claro = !!draft && esBorrador(args, draft, ctx.xargs);
         const dudoso = draft && !claro ? borradorDudoso(args, draft) : null;
-        guardar({ tipo: 'pr', forma: p.forma, dir: ctx.dirs[0], palabras: args, ...(claro ? { borrador: true } : {}), ...(dudoso ? { borradorDudoso: dudoso } : {}) });
+        // al crear: el auto-completar que el conector declara para esa forma (con el valor en una variable, cuenta como
+        // puesto) y la opción del borrador, para decir cómo se escribe (`frenoDelPrivado`)
+        const crea = !/(^|\s)merge$/.test(p.forma);
+        const auto = crea ? autoCompletarDe(ps, cmd, plataforma.autos.filter((x) => x.command === p.forma)) : null;
+        const opcionBorrador = draft && draft.options && draft.options[0] ? draft.options[0].name : null;
+        guardar({ tipo: 'pr', forma: p.forma, dir: ctx.dirs[0], palabras: args, ...(claro ? { borrador: true } : {}), ...(dudoso ? { borradorDudoso: dudoso } : {}),
+          ...(crea ? { crea: true } : {}), ...(auto ? { autoCompletar: true } : {}), ...(opcionBorrador ? { opcionBorrador } : {}) });
         return;
       }
       // el pedido por la API de la plataforma, o el auto-completar prendido con un cambio del pedido (fila 189b)
@@ -1559,6 +1565,31 @@ function preguntaDelPedido({ forma, m, repos, noLeo = false }) {
   return t.length > 1000 ? `${t.slice(0, 999)}…` : t;
 }
 
+// El repo PRIVADO del arnés (el de mantenimiento): un repo del arnés por su remoto que no es el público que declara el
+// clon. Sin poder juzgarlo no es privado: la regla es del arnés, y un repo de producto no la hereda por una duda.
+function esPrivadoDelArnes(dir) {
+  try {
+    const raiz = SO().raizDe(dir);
+    if (!raiz) return false;
+    const hr = require(path.join(__dirname, '..', '..', '..', '..', 'scripts', 'lib', 'harness-repo.js'));
+    const j = hr.juzgarRepo(raiz);
+    return j.arnes === true && j.por === 'remoto' && !!j.id && !hr.esPublicoDeclarado(j.id);
+  } catch (_) { return false; }
+}
+// Un pull request del repo privado nace en borrador y sin auto-completar: entra sólo con el «sí» del dueño, y lo
+// publica la coordinadora cuando su par público ya entró (guides/coordination.md, «El orden de los pedidos»). Caso del
+// 5/12 (T-504): una corrida en una pestaña que no pide permisos abrió uno publicado y con auto-completar, y la
+// pregunta de la ventana se aprobó sola. Frena en cualquier pestaña, antes y después de «Preparar»; el borrador sin
+// auto-completar sigue con la pregunta de siempre. `{ texto }` o null.
+function frenoDelPrivado(cs) {
+  const c = cs.find((x) => x.tipo === 'pr' && x.crea && (!x.borrador || x.autoCompletar) && esPrivadoDelArnes(x.dir));
+  if (!c) return null;
+  const opcion = c.opcionBorrador ? `\`${c.opcionBorrador}\`` : 'la opción de borrador de su programa';
+  return { texto: `🔒 GUARDAR: «${c.forma}» abre un pull request del repo privado del arnés: nace en borrador y sin auto-completar. `
+    + 'Entra sólo con el «sí» de una persona, y lo publica la coordinadora cuando su par público ya entró. '
+    + `Abrilo con ${opcion} y sin auto-completar.` };
+}
+
 /**
  * Null (pasa), `{ aviso }` (pasa y lo dice en pantalla), `{ pregunta }` (el texto de la ventana de permiso) o `{ texto }`
  * (no guarda). Dentro de una corrida (el marcador de la sesión): el commit no pregunta y queda en el registro del freno;
@@ -1594,6 +1625,8 @@ function decidir({ command, cwd, sid, home, arnes }) {
     if (quien && quien.noSe) return { pregunta: preguntaCommitNoSe(cs.find((c) => c.tipo === 'commit').forma, null, quien.noSe) };
     return { aviso: `el marcador de la corrida no se puede leer o no dice de qué historia es: «${c0.forma}» guarda sin preguntar; un pull request no sale hasta arreglarlo.` };
   }
+  const privado = frenoDelPrivado(cs);
+  if (privado) return privado;
   const pasoCerrado = pasoPreparado(m);
   // lo que manda cada comando que sale: el pull request, la rama actual; el empuje, su origen
   // lo que sale en un pull request es lo que ya está en la rama remota, leída en vivo, y también tiene que ser lo
@@ -1746,6 +1779,8 @@ function decidirCarril({ command, cwd, sid, home }) {
   const donde = cwd || process.cwd();
   const { cs, dudas, segura } = leerComando(command, donde, 0, [], home);
   if (!cs.length && !dudas.length) return null;
+  const privado = frenoDelPrivado(cs);
+  if (privado) return privado;
   const base = require('./adhoc-base.js');
   const raiz = (p) => SO().raizDe(p);
   // los repos se eligen en un solo lugar: el tope, la pantalla y los datos leen `delCarril`; el riesgo, también `delComando`
@@ -2149,6 +2184,7 @@ function textoCreaUnaRama({ rama = 'main', repo = '' } = {}) {
     `🔒 GUARDAR: creá una rama. Este camino corto pasó el tope de archivos, y su código no se guarda en la rama principal (${rama})${repo ? ` de ${repo}` : ''}.`,
     '  Creá vos una rama y guardá ahí, con las pruebas en verde:',
     '   git switch -c <nombre>',
+    '  Cómo seguir: creá la rama y volvé a guardar ahí.',
   ].join('\n');
 }
 
@@ -2159,7 +2195,7 @@ function textoFueraDeLaLista({ harness = true, archivos = [] } = {}) {
   const salida = harness
     ? '  Sacalos del cambio, o ampliá la lista con «marker.js adhoc set»: vuelve a pedir el sí de una persona, y por delegación la lista nueva contiene entera la firmada.'
     : '  Sacalos del cambio, o pedile al dev que amplíe la lista: con su sí, corré «marker.js adhoc set» con la lista nueva, solo; lo aprueba él en la ventana o el cuadro, como al abrir.';
-  return `🔒 GUARDAR: no guarda. Estos archivos cambiaron y no están en la lista del camino corto:\n${nombres}\n${salida}`;
+  return `🔒 GUARDAR: no guarda. Estos archivos cambiaron y no están en la lista del camino corto:\n${nombres}\n${salida}\n  Cómo seguir: sacá esos archivos del cambio, o ampliá la lista como dice arriba.`;
 }
 
 // ── la pantalla del camino rápido ───────────────────────────────────────────────────────────────────────────────────

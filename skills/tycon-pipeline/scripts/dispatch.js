@@ -343,7 +343,7 @@ function noCorrio(h, clase, e, { mode, events, hoy, anotados }) {
   if (modo === 'closed') {
     logDispatchFailure(h.name, 'closed', clase === 'sin-handle' ? motivo : e);
     cerrarConsumos({ paso: false });
-    process.stderr.write(`⛔ el control ${h.name} ${clase === 'tira' ? 'tiró' : 'no carga'} (${motivo}) y es de los que frenan: esta edición no pasa. ${REPARAR}\n`);
+    process.stderr.write(`⛔ el control ${h.name} ${clase === 'tira' ? 'tiró' : 'no carga'} (${motivo}) y es de los que frenan: esta edición no pasa. ${REPARAR}\nCómo seguir: hacé ese arreglo y volvé a intentar la edición.\n`);
     process.exit(2);
   }
   if (anotados.has(h.name)) return;
@@ -409,7 +409,7 @@ function dispatch(mode, { hoy = new Date().toISOString().slice(0, 10) } = {}) {
     if (mode === 'pre-edit') {
       logDispatchFailure(null, 'closed', `entrada ilegible (${leida.motivo})`);
       cerrarConsumos({ paso: false });
-      process.stderr.write(`⛔ el despachador de ediciones no pudo leer esta edición y la frenó: ${leida.motivo}. Reiniciá la sesión; si sigue, /tycon-harness dice si el arnés quedó bien instalado\n`);
+      process.stderr.write(`⛔ el despachador de ediciones no pudo leer esta edición y la frenó: ${leida.motivo}. Reiniciá la sesión; si sigue, /tycon-harness dice si el arnés quedó bien instalado\nCómo seguir: reiniciá la sesión y volvé a intentar la edición.\n`);
       process.exit(2);
     }
     logDispatchFailure(null, 'open', `entrada ilegible (${leida.motivo})`);

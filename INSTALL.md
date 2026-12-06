@@ -105,13 +105,13 @@ tope de 180 s, y tras una falla de red espera 6 horas; a mano se intenta siempre
 `TYCON_HARNESS_NODE=0`. `uninstall` lo deja y te dice cómo borrarlo. `doctor` dice qué Node usa el arnés y cuántos hooks
 corren con él.
 
-### 5. Si trabajás con BIZUIT Extensions desde otra organización
+### 5. Si tu organización no es la que mantiene el arnés
 
 El arnés anda sin Azure DevOps, sin herramienta de horas y sin engram: todo eso nace apagado y nada lo pide. Tres pasos te dejan
 como a un dev del equipo:
 
 **1. Los paquetes vienen con el perfil de tu equipo.** El núcleo trae uno solo, apagado, el de Go (`packs/go/`); los revisores, skills, guías y
-plantillas de un stack (por ejemplo, el de .NET + React/Next.js sobre BIZUIT) viven en el repo del perfil de cada
+plantillas de un stack (por ejemplo, el de .NET + React/Next.js) viven en el repo del perfil de cada
 equipo y llegan con su capa (`guides/maintaining/installation-mechanism.md`, «La capa del equipo sobre la versión bajada»). Los
 activa la organización con `packs.default` en ese perfil (o en la pestaña Configuración del sitio, sección Paquetes);
 sin perfil, tu máquina puede fijarlo en `~/.claude/tycon.json` (`"packs": { "default": "all" }`) o con
@@ -259,6 +259,7 @@ apaga sólo con su variable en `0`, y el portón de edición, `hook-pre-edit.js`
 | `why-blocked-notice.js` | UserPromptSubmit | Cuando preguntás por qué te frenó el arnés, le pasa al asistente el último freno de la sesión para que te lo explique en llano | No | full | `TYCON_WHY_BLOCKED_NOTICE=0` |
 | `large-read-meter.js` | Stop | Mide cuánto se leyó de un solo archivo en el turno; anota y no avisa | No | full | `TYCON_READ_METER=0` |
 | `harness-bootstrap-heal.sh` | SessionStart | Si la línea de arranque hace los `git pull` pero no corre el instalador, le agrega la llamada (con copia de seguridad) | No | minimal y full | `TYCON_NO_BOOTSTRAP_HEAL=1` |
+| `pipeline-cut-notice.js` | SessionStart | Tras un corte de sesión del pipeline (`marker.js cut`, con `pipeline.cut_session` en `on`), le dice a la sesión nueva qué ejecución adoptar, qué releer y lo que pidió el dueño | No | full | `TYCON_PIPELINE_CUT_NOTICE=0` |
 | `branch-guard-notice.js` | SessionStart | Avisa si el clon del arnés o el de las skills no está en `main`, o está atrasado; con `paths.maintainers`, pone al día de fondo el clon de mantenimiento (sólo en full) | No | minimal y full | `TYCON_BRANCH_GUARD=0` · `TYCON_MAINTAINERS_SYNC=0` |
 | `deprecated-session-notice.js` | SessionStart | Si el repo declara código deprecado (`deprecated` en `.tycon/advisors.yaml`), le da al modelo la lista y la regla; una vez por día avisa las entradas que ya no apuntan a nada o pasaron su fecha | No | full | — (sin la clave, calla) |
 | `retro-pending.js` | PostToolUse (Bash) | Anota cada `git push` a `main` de un repo bajo el arnés | No | full | `TYCON_RETRO_PENDING=0` |
@@ -281,6 +282,7 @@ apaga sólo con su variable en `0`, y el portón de edición, `hook-pre-edit.js`
 | `dev-behind-main-notice.js` | SessionStart | En un repo de producto del equipo, avisa si a `dev` le faltan commits de `main` o tiene trabajo trabado hace una semana | No | full | `TYCON_DEV_BEHIND_NOTICE=0` |
 | `finished-open-notice.js` | SessionStart | Avisa las ejecuciones que terminaron todos sus pasos y siguen abiertas, y los caminos cortos con su pedido abierto o ya en main, con cómo se cierra cada uno; no cierra nada | No | full | `TYCON_FINISHED_OPEN_NOTICE=0` |
 | `stuck-pr-notice.js` | SessionStart | En un repo del arnés, avisa qué pedidos con auto-completar llevan más de una hora en choque o sin entrar | No | full | `TYCON_STUCK_PR_NOTICE=0` |
+| `shadow-notice.js` | SessionStart | Avisa qué reglas en sombra vencieron o vencen en 3 días o menos, con lo que habrían frenado y quién decide | No | full | `TYCON_SHADOW_NOTICE=0` |
 | `extension-notices.js` | SessionStart | Dice los avisos de los paquetes activos (su `notices.json`) que aplican en el repo de la sesión, una vez por sesión | No | minimal y full | `TYCON_EXTENSION_NOTICES=0` |
 | `extension-notices.js` | PostToolUse | Después del primer comando de una plataforma que la organización eligió (su CLI), le da al asistente las reglas de ese conector (su `notices.json`), una vez por sesión | No | minimal y full | `TYCON_EXTENSION_NOTICES=0` |
 | `extension-notices.js` | PostToolUseFailure | Lo mismo cuando ese primer comando falló (Claude Code avisa el comando fallado con este evento) | No | minimal y full | `TYCON_EXTENSION_NOTICES=0` |
@@ -316,17 +318,17 @@ apaga sólo con su variable en `0`, y el portón de edición, `hook-pre-edit.js`
 
 Abrí una sesión nueva de Claude Code en cualquier proyecto y pedile:
 
-> "¿Qué guías de TYCON conocés?"
+> "¿Qué guías del arnés conocés?"
 
 Debería responder mencionando varias de las guías listadas en el índice, `INDEX.md` (`story-format.md`, `engram-workflow.md`, `advisor-rules-catalog.md`, etc.).
 
 Después pedile:
 
-> "¿Qué advisors TYCON tenés disponibles?"
+> "¿Qué revisores del arnés tenés disponibles?"
 
 Debería mencionar los advisors **Core** (los que corren en el pipeline post-implementación). La **lista canónica** vive en `guides/advisor-rules-catalog.md` y en el Step 5 de `tycon-pipeline` — NO hardcodear un número acá (drifteó históricamente). El set Core incluye: `tycon-story-validator`, `tycon-plugin-{dotnet|react|nextjs}-conventions` (según stack), `tycon-plugin-tests-coverage`, `tycon-plugin-security-basics`, `tycon-ac-coverage-checker`, `tycon-spec-first-checker`, `tycon-deferral-tracker`, `tycon-dod-runtime-checker`, `tycon-retrospective-capturer`.
 
-Y advisors **condicionales** (se invocan solo si su trigger se cumple): `signalr-hub-reviewer`, `signalr-client-reviewer`, `migration-impact-analyzer`, `http-resilience-reviewer`, `worker-lifecycle-reviewer`, `multi-tenant-isolation-reviewer`, `drizzle-migration-reviewer`, `nextjs-app-router-security`, `llm-cost-reviewer`, `auth-session-reviewer`, **`tycon-feature-wiring-checker`** (V1 stack-specific TYCON: React 18 + Zustand + .NET 9 Minimal API + Bizuit Plugin — detecta "código done, feature dead": componentes exportados sin mount, store actions sin callsites, hooks side-effect sin invocación, keyboard handlers sin user action, endpoints sin caller frontend; por qué: advisors, builds y tests en verde no prueban que la función esté conectada), **`tycon-sibling-pattern-reviewer`** (diff toca `.cs` de un plugin Bizuit — verifica que la story de backend nazca anclada a un patrón verificado en los plugins hermanos y detecta reinvención de patrones de framework ya resueltos; reglas `XPAT-C1..C3` / `XPAT-W1..W2`; por qué: sin verificación cross-proyecto, una story puede escribirse y validarse con un fix opuesto al patrón real de los plugins hermanos), **`tycon-e2e-realness-checker`** (diff toca `**/tests/e2e/*.spec.ts` Playwright — detecta E2E "verdes" pero que NO ejercen el flujo real: API-only stubs sin clicks UI, `page.route().fulfill()` mockeando endpoints de negocio, dev seams sin asserts visuales del DOM; reglas `REAL-C1..C3` / `REAL-W1..W2` con opt-out `// @realness-exempt: <razón>`; integrado con `tycon-dod-runtime-checker` via nueva regla `DODRT-C4` que cross-checkea cada E2E declarado en `pipelines.X.tests_done` del frontmatter y BLOQUEA `status→done` si algún spec falla realness; por qué: un E2E puede dar "PASS" siendo sólo un API contract check con `page.route()` mockeando todo el backend, sin que ningún otro advisor lo detecte).
+Y advisors **condicionales** (se invocan solo si su trigger se cumple): `signalr-hub-reviewer`, `signalr-client-reviewer`, `migration-impact-analyzer`, `http-resilience-reviewer`, `worker-lifecycle-reviewer`, `multi-tenant-isolation-reviewer`, `drizzle-migration-reviewer`, `nextjs-app-router-security`, `llm-cost-reviewer`, `auth-session-reviewer`, **`tycon-feature-wiring-checker`** (específico de un stack: React 18 + Zustand + .NET 9 Minimal API sobre un framework de plugins — detecta "código done, feature dead": componentes exportados sin mount, store actions sin callsites, hooks side-effect sin invocación, keyboard handlers sin user action, endpoints sin caller frontend; por qué: advisors, builds y tests en verde no prueban que la función esté conectada), **`tycon-sibling-pattern-reviewer`** (diff toca `.cs` de un plugin del framework — verifica que la story de backend nazca anclada a un patrón verificado en los plugins hermanos y detecta reinvención de patrones de framework ya resueltos; reglas `XPAT-C1..C3` / `XPAT-W1..W2`; por qué: sin verificación cross-proyecto, una story puede escribirse y validarse con un fix opuesto al patrón real de los plugins hermanos), **`tycon-e2e-realness-checker`** (diff toca `**/tests/e2e/*.spec.ts` Playwright — detecta E2E "verdes" pero que NO ejercen el flujo real: API-only stubs sin clicks UI, `page.route().fulfill()` mockeando endpoints de negocio, dev seams sin asserts visuales del DOM; reglas `REAL-C1..C3` / `REAL-W1..W2` con opt-out `// @realness-exempt: <razón>`; integrado con `tycon-dod-runtime-checker` via nueva regla `DODRT-C4` que cross-checkea cada E2E declarado en `pipelines.X.tests_done` del frontmatter y BLOQUEA `status→done` si algún spec falla realness; por qué: un E2E puede dar "PASS" siendo sólo un API contract check con `page.route()` mockeando todo el backend, sin que ningún otro advisor lo detecte).
 
 Si alguno falla, revisá:
 - Path absoluto del `@import` en tu `~/.claude/CLAUDE.md` (paso 2)
@@ -369,7 +371,7 @@ En el modo desarrollador (el enlace apunta a tu clon) actualizar es tuyo: el arn
 
 ## Setup opcional (cada dev decide si lo activa)
 
-Estos pasos no son obligatorios para usar el flujo TYCON estándar, pero son útiles si los necesitás.
+Estos pasos no son obligatorios para usar el flujo estándar del arnés, pero son útiles si los necesitás.
 
 ### MCP de la herramienta de horas — registro conversacional
 
@@ -521,7 +523,7 @@ Si el cambio es mayor (ej: cambio de formato, regla nueva que cambia comportamie
    frena el commit).
 3. Commit: `docs: descontinuar <guía> (motivo)`.
 
-### Agregar una skill team-wide (custom TYCON o encontrada en internet)
+### Agregar una skill team-wide (propia del equipo o encontrada en internet)
 
 Las **skills** viven en este mismo repo, en su carpeta `skills/` (los revisores, en `agents/`):
 
@@ -586,7 +588,7 @@ git push
   [guides/maintaining/three-claude-criterion.md](guides/maintaining/three-claude-criterion.md).
 - **Español** (idioma default del equipo).
 - **Copy-pasteable**: comandos y snippets ejecutables, no pseudocódigo.
-- **Sin detalles proyecto-específicos**: los nombres de proyectos concretos solo aparecen en tablas ilustrativas. Las reglas deben ser universales para todos los proyectos TYCON.
+- **Sin detalles proyecto-específicos**: los nombres de proyectos concretos solo aparecen en tablas ilustrativas. Las reglas deben ser universales para todos los proyectos.
 - **Anti-patrones explícitos**: cada guía debería tener una sección "lo que NO hay que hacer" con razones.
 - **Referencias cruzadas**: si una guía menciona otra, linkearla con path relativo (`../story-format.md`).
 

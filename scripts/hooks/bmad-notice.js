@@ -15,6 +15,9 @@ if (require.main === module) { try { require('../lib/startup-brief.js').begin(__
  *   · una carpeta REAL `bmad*` en `~/.claude/skills`, donde el arnés pone enlaces: el instalador de skills la cambió, la
  *     máquina quedó fuera de la versión autorizada y el arnés no la pisa;
  *   · entradas de BMAD en `~/.agents/.skill-lock.json`: el instalador las registró, y su próximo `update` las cambia.
+ * Y lo que falta hacer una vez por repo: con la 7 puesta en esta máquina, un repo que planifica con BMAD (`_bmad/`) sin la
+ * puesta a punto de la 7 (scripts/tools/bmad-repo-setup.js, que deja su tema en `_bmad/custom/knowledge/`). Lo que deja se
+ * commitea en un pedido del repo, así llega igual a todas las copias: una vez por repo, no por persona.
  *
  * Una línea por cosa, en cada arranque mientras esté. Nunca frena ni borra: qué hacer lo decide la persona.
  * Apagar: TYCON_BMAD_NOTICE=0. Fail-open: un hook de arranque nunca frena ni tira.
@@ -26,6 +29,7 @@ const os = require('os');
 const path = require('path');
 
 const { raizDe, entradasDeBmad } = require('../lib/bmad-guard.js');
+const { TOPIC_FILE } = require('../tools/bmad-repo-setup.js');
 
 const APAGAR = 'Apagar: TYCON_BMAD_NOTICE=0';
 
@@ -37,10 +41,16 @@ function nombres(dir, filtro) {
 }
 
 /** Los avisos de este arranque: una línea por cosa, [] si no hay nada. */
-function revisar({ home, cwd }) {
+function revisar({ home, cwd, harness = path.resolve(__dirname, '..', '..') }) {
   const out = [];
   if (cwd) {
     const raiz = raizDe(cwd);
+    // la 7 puesta en esta máquina (lo que pide bmad-repo-setup.js) y un repo que planifica con BMAD sin su puesta a punto
+    const siete = fs.existsSync(path.join(harness, 'skills', 'bmad', 'scripts', 'setup.py'));
+    const conBmad = (() => { try { return fs.statSync(path.join(raiz, '_bmad')).isDirectory(); } catch (_) { return false; } })();
+    if (siete && conBmad && !fs.existsSync(path.join(raiz, '_bmad', 'custom', 'knowledge', TOPIC_FILE))) {
+      out.push(`ℹ️ BMAD 7: este repo planifica con BMAD y no tiene la puesta a punto de la 7. Se hace una vez por repo: node "${path.join(harness, 'scripts', 'tools', 'bmad-repo-setup.js')}" --repo "${raiz}", y lo que deja en _bmad/ va en un pedido del repo. Si alguien ya la hizo, traé main.`);
+    }
     const respaldos = nombres(raiz, (n, st) => /^\.v6-v7-migration-backup-/.test(n) && st.isDirectory());
     if (respaldos.length) {
       out.push(`⚠️ BMAD: en ${raiz} corrió la limpieza de BMAD 6 (dejó ${respaldos.join(', ')}). Borra _bmad/bmm/config.yaml, y tycon-create-story puede no ver las historias de este repo. El arnés prepara cada repo sin limpieza: antes de crear una historia acá, revisá con la persona que las historias estén donde tycon-create-story las busca.`);

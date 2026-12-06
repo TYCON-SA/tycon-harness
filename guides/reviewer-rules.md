@@ -8,8 +8,8 @@ fija de su `CLAUDE.md`:
 ```markdown
 ## Reglas para revisores
 
-- Toda operación de base con SafeQueryBuilder; nunca SQL armado por concatenación.
-- Las tablas NO llevan prefijo `OC_`.
+- Toda operación de base con el constructor de consultas parametrizadas del proyecto; nunca SQL armado por concatenación.
+- Las tablas NO llevan prefijo `XY_`.
 ```
 
 El pipeline la recorta y la pega **al principio del contexto de cada revisor**, marcada como «reglas

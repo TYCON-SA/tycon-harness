@@ -69,7 +69,7 @@ stays out within it:
 | arnes | `.advisors/` `.dashboard/` `.engram/` `_bmad/` `inbox/` _(del repo del equipo; no está en esta copia)_ `qa/` `specs/` `tasks/` | fixed (see below) |
 | arnes | `pipelines/` | goes in (core): `pipelines/operations/**` (the pipelines each organization's operations repo runs); the rest of the folder, fixed (see below): the validation of each pull request and its templates belong to the private repo |
 | arnes | `perfil-equipo.json` _(del repo del equipo; no está en esta copia)_ | fixed (see below) |
-| arnes | `README.md` `README.es.md` `INDEX.md` `INSTALL.md` `story-format.md` `story-format.en.md` `engram-version` `.gitignore` `.gitattributes` `.test-gate.yaml` _(del repo del equipo; no está en esta copia)_ `.githooks/` `adapters/` `build/` `claude-md-blocks/` `commands/` `integrations/` `mods/` `examples/` | goes in (core) |
+| arnes | `README.md` `README.es.md` `INDEX.md` `INSTALL.md` `story-format.md` `story-format.en.md` `engram-version` `.gitignore` `.gitattributes` `.test-gate.yaml` _(del repo del equipo; no está en esta copia)_ `.githooks/` `adapters/` `build/` `claude-md-blocks/` `commands/` `integrations/` `mods/` `examples/` `docs/` | goes in (core) |
 | arnes | `getting-started/` | goes in (core): `getting-started/reference.md` `getting-started/reference.es.md` (the installation reference, in both languages) and `getting-started/one-minute.md` `getting-started/one-minute.es.md` (the harness in one minute) and `getting-started/mac.md` `getting-started/windows.md` `getting-started/linux.md` (the guides for each system) |
 | arnes | `scripts/` | goes in (core), except `scripts/tools/harness-map/*.json` _(del repo del equipo; no está en esta copia)_ (the map's exclusions and the configuration of its public version: data of the internal map, which stays out; the folder's code does go out) `scripts/tests/fixtures/legacy-names-d1/` _(del repo del equipo; no está en esta copia)_ (it names the old names on purpose), `scripts/tests/fixtures/legacy-names-f/` _(del repo del equipo; no está en esta copia)_ (the classification of the old names: its test is skipped without the team's map), `scripts/publishing/public-repos.json` _(del repo del equipo; no está en esta copia)_ (the exporter, the sync and the harness's repo recognizer read it, in the internal repo), `scripts/publishing/split.json` _(del repo del equipo; no está en esta copia)_ and `scripts/publishing/split.js` _(del repo del equipo; no está en esta copia)_ (the split of the cut to GitHub: it names the private folders and runs once, in the internal repo), `scripts/publishing/team-repo.js` _(del repo del equipo; no está en esta copia)_ and `scripts/publishing/team-layer.json` _(del repo del equipo; no está en esta copia)_ (they publish the team layer to the team's private repo: the owner runs them), `scripts/ci/overlay-harness.js` _(del repo del equipo; no está en esta copia)_ (it puts the GitHub copy on top of the Azure checkout in the team's nightlies, which stay out, and uses the split), `scripts/controls-bench/evidence/` _(del repo del equipo; no está en esta copia)_ (raw output of real runs; the conclusions are in the guides) `scripts/tests/fixtures/product-pipeline/` _(del repo del equipo; no está en esta copia)_ (the pipelines of a team product; only a test that does not travel uses them) and `scripts/nightly/dashboard/declared.json` (the team's operational data: the copy carries a synthetic one) |
 | arnes | `guides/` | goes in (core), except `guides/decisions/vuelta-atras-2026-08-31.md` _(del repo del equipo; no está en esta copia)_ (a risk inventory of a client's production) and `guides/decisions/revision-adversarial-engram-2026-08-25-codex.md` _(del repo del equipo; no está en esta copia)_ (dated, and nothing that goes out names it) |
@@ -1369,7 +1369,7 @@ half a minute, still not measured. Off, the daily verification does not run eith
 
 ```bash
 # <id>: the number of the publicacion-espejo pipeline in Azure DevOps
-az pipelines run --id <id> --branch main --project tycon-claude-guides --parameters mode=plan
+az pipelines run --id <id> --branch main --project <harness-project> --parameters mode=plan
 ```
 
 Queuing a run is the harness owner's decision. A relaunched old run does not move the pull request back:
@@ -1416,7 +1416,7 @@ bash scripts/tests/mirror-pipeline.test.sh
 node scripts/ci/check-tolerant-steps.js pipelines/azure-pipelines-public-leak-check.yml
 node scripts/ci/check-stage-dependencies.js pipelines/azure-pipelines-public-leak-check.yml
 # against Azure, without running or queuing
-bash integrations/azure-devops/scripts/validate-pipeline-in-ado.sh --project tycon-claude-guides --pipeline <id> \
+bash integrations/azure-devops/scripts/validate-pipeline-in-ado.sh --project <harness-project> --pipeline <id> \
   --yaml pipelines/azure-pipelines-public-leak-check.yml
 ```
 

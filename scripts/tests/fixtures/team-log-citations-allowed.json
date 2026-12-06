@@ -177,26 +177,6 @@
       "reason": "el exportador y los controles de nombres excluyen el registro del repo del equipo por su ruta: la exclusión tiene que nombrarla mientras el registro exista allá"
     },
     {
-      "file": "scripts/tests/forms-to-version.test.sh",
-      "text": "versionar: T10 la entrada del incident-log: NO MEDIDO en el público (trae un ree",
-      "reason": "una prueba que lee el registro real con el perfil del equipo y en el público se saltea: cuida que la entrada de su caso siga en el registro"
-    },
-    {
-      "file": "scripts/tests/forms-to-version.test.sh",
-      "text": "21' \"$AQUI/guides/maintaining/incident-log.md\" \\",
-      "reason": "una prueba que lee el registro real con el perfil del equipo y en el público se saltea: cuida que la entrada de su caso siga en el registro"
-    },
-    {
-      "file": "scripts/tests/forms-to-version.test.sh",
-      "text": "&& ok \"…y el incident-log tiene la entrada del caso\" \\",
-      "reason": "una prueba que lee el registro real con el perfil del equipo y en el público se saltea: cuida que la entrada de su caso siga en el registro"
-    },
-    {
-      "file": "scripts/tests/forms-to-version.test.sh",
-      "text": "-09-21\" en guides/maintaining/incident-log.md'",
-      "reason": "una prueba que lee el registro real con el perfil del equipo y en el público se saltea: cuida que la entrada de su caso siga en el registro"
-    },
-    {
       "file": "scripts/tests/harness-place.test.js",
       "text": ")\\/|^guides\\/((maintaining\\/)?incident-log\\.md|decisions\\/|codex-migration\\.md)|",
       "reason": "el exportador y los controles de nombres excluyen el registro del repo del equipo por su ruta: la exclusión tiene que nombrarla mientras el registro exista allá"

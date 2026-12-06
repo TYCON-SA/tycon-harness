@@ -89,6 +89,9 @@ const IDLE_MS = 3 * 3600 * 1000;
 const LOOSE_STALE_MS = 3600 * 1000;
 // una espera anotada hace más que esto no le gana a la sesión ocupada: está trabajando, no esperando
 const WAIT_OUTLIVED_MS = 5 * 60000;
+// una espera que la sesión no repitió en este tiempo vence: lo que esperaba pudo resolverse hace días, y decir «espera» le
+// hace creer al dueño que debe algo (T-537). Repetirla (`doing --waiting-for` otra vez) la renueva
+const WAIT_EXPIRED_MS = 12 * 3600 * 1000;
 // una sesión quieta que tocó un archivo hace menos que esto sigue con algo: no está libre
 const RECENT_FILE_MS = 30 * 60 * 1000;
 const MARKER_JS = path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'marker.js');
@@ -1083,6 +1086,8 @@ function hourOfNote(d) {
 const waitText = (w) => (/^espera\b/i.test(String(w)) ? String(w) : `espera ${w}`);
 // a qué espera, si la nota lo dice: la oficina la pone en su grupo
 const waitingKindOf = (d) => (d.waitingKind === 'main' || d.waitingKind === 'session' ? { waitingKind: d.waitingKind } : {});
+// la espera vencida (T-537): qué esperaba y el día que se anotó por última vez
+const expiredEnd = (e) => `venció la espera «${e.waitExpired}» (anotada el ${new Date(e.waitExpiredAt).getDate()}/${new Date(e.waitExpiredAt).getMonth() + 1}, ${hhmm(e.waitExpiredAt)})`;
 const waitingEnd = (d) => {
   const since = Date.parse(d.waitingSince);
   return `${waitText(d.waitingFor)}${Number.isFinite(since) ? ` desde las ${hhmm(since)}` : ''}`;
@@ -1525,6 +1530,18 @@ function buildWip(opts = {}) {
       if (!d.text) continue;
       d = { ...d, waitingFor: undefined, waitingSince: undefined };
     }
+    // la espera vieja vence: no se dice como espera, se dice que venció, con lo que esperaba y cuándo se anotó por última vez
+    const noteAt = Date.parse(d.at);
+    let expired = null;
+    if (d.waitingFor && Number.isFinite(noteAt) && nowMs - noteAt > WAIT_EXPIRED_MS) {
+      expired = { waitExpired: oneLine(String(d.waitingFor)).slice(0, 80), waitExpiredAt: noteAt };
+      const target = pipe ? extra[pipe.i] : looseRow !== undefined ? extra[looseRow] : null;
+      if (target) Object.assign(target, expired);
+      if (pipe && !rows[pipe.i].end) rows[pipe.i].end = expiredEnd(expired);
+      if (looseRow !== undefined && /^espera\b/.test(String(rows[looseRow].end || ''))) rows[looseRow].end = expiredEnd(expired);
+      if (!d.text) continue;
+      d = { ...d, waitingFor: undefined, waitingSince: undefined };
+    }
     const work = cut(String(d.text || '(sin texto)'), TITLE_MAX);
     const at = Date.parse(d.at);
     // con un arreglo rápido abierto, la nota no abre otra fila: le da su hora, o dice qué espera
@@ -1581,8 +1598,8 @@ function buildWip(opts = {}) {
     if (Number.isFinite(at) && nowMs - at > LOOSE_STALE_MS) parts.push(`¿terminó? borrala desde su sesión: node ${MARKER_JS} doing clear`);
     const until = Date.parse(d.endAt);
     const declared = Number.isFinite(until);
-    addRow({ work, state: parts.join(' · '), end: d.waitingFor ? waitingEnd(d) : hourVerdict({ endAt: until, hourAt: at, nowMs }) || declaredEnd(d.endAt, until), session: label, folder: folderOf(sid) }, sid,
-      { ...touchedField(sdir, sid, home, nowMs, unreadable), kind: 'note', text: String(d.text || ''), endAt: declared ? until : null, hourAt: Number.isFinite(at) ? at : null, promiseAt: Number.isFinite(at) ? at : null, ...(finishedStory.has(sid) ? { finishedStoryId: finishedStory.get(sid) } : {}), ...hourOfNote(d) });
+    addRow({ work, state: parts.join(' · '), end: d.waitingFor ? waitingEnd(d) : expired && !declared ? expiredEnd(expired) : hourVerdict({ endAt: until, hourAt: at, nowMs }) || declaredEnd(d.endAt, until), session: label, folder: folderOf(sid) }, sid,
+      { ...touchedField(sdir, sid, home, nowMs, unreadable), ...(expired || {}), kind: 'note', text: String(d.text || ''), endAt: declared ? until : null, hourAt: Number.isFinite(at) ? at : null, promiseAt: Number.isFinite(at) ? at : null, ...(finishedStory.has(sid) ? { finishedStoryId: finishedStory.get(sid) } : {}), ...hourOfNote(d) });
   }
 
   // sin arreglo ni nota: si lo último que tocó la sesión está en un repo que no es de su story, eso hace mientras tanto

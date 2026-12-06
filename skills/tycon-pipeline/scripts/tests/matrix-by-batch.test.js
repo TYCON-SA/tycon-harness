@@ -187,6 +187,13 @@ test('T10 PrepareCommit_Batch_PassesWithOtherBatchesPending @story-8.239 @ac-6 �
 });
 
 // El commit en el repo de la historia, con el control del commit de verdad (on-pre-commit.js).
+// las líneas de rastro de la corrida (T-518), como opciones del commit: sin ellas, el commit de una corrida frena por eso
+function rastro(home, repo, sid) {
+  const CT = require(path.join(SCRIPTS, 'lib', 'commit-trailers.js'));
+  const { stateDir } = require(path.join(SCRIPTS, 'lib', 'state-dir.js'));
+  return CT.trailerOptions(CT.expectedFor({ repo: CT.gitTop(repo), sessionId: sid, stateDir: stateDir(home), env: {} }).trailers);
+}
+
 function commitear(E, contenido, sid) {
   fs.writeFileSync(E.story, contenido);
   E.git('add', E.story);
@@ -194,7 +201,7 @@ function commitear(E, contenido, sid) {
   delete env.TYCON_HOME; delete env.NODE_TEST_CONTEXT; delete env.TYCON_WAIVER_LOG;
   return spawnSync(process.execPath, [path.join(SCRIPTS, 'on-pre-commit.js')], {
     cwd: E.repo, env, encoding: 'utf8',
-    input: JSON.stringify({ session_id: sid, cwd: E.repo, tool_name: 'Bash', tool_input: { command: 'git commit -m "story 9.9"' } }),
+    input: JSON.stringify({ session_id: sid, cwd: E.repo, tool_name: 'Bash', tool_input: { command: `git commit -m "story 9.9" ${rastro(E.home, E.repo, sid)}` } }),
   });
 }
 
@@ -994,7 +1001,9 @@ function sinCorrida(E, texto = historiaConFirma()) {
   fs.mkdirSync(path.join(E.repo, '.advisors'), { recursive: true });
   fs.writeFileSync(path.join(E.repo, '.advisors', 'tests-result.json'), JSON.stringify({ ts: new Date().toISOString(), story_id: '9.9', suite_green: true }));
 }
-const firmas = (E) => { try { return fs.readFileSync(path.join(E.repo, '.tycon', 'runtime-waivers.jsonl'), 'utf8').split('\n').filter(Boolean).map(JSON.parse); } catch (_) { return []; } };
+// las firmas del repo: el archivo viejo y cada archivo de su carpeta (un archivo por firma, T-515)
+const archivosDeFirmas = (E) => require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js')).repoWaiverLogs(E.repo).filter((f) => fs.existsSync(f));
+const firmas = (E) => archivosDeFirmas(E).flatMap((f) => fs.readFileSync(f, 'utf8').split('\n').filter(Boolean).map(JSON.parse));
 const renglonesDeGates = (E) => [path.join(E.home, '.tycon', 'state'), path.join(E.home, '.claude', '.tycon-pipeline')].flatMap((d) => {
   try { return fs.readFileSync(path.join(d, 'gates.log'), 'utf8').split('\n').filter(Boolean).map((l) => { try { return JSON.parse(l); } catch (_) { return {}; } }); } catch (_) { return []; }
 });
@@ -1036,7 +1045,7 @@ test('F154-1 RuntimeWaiver_SinCorrida_FirmaYAnotaLaSesion — sin corrida, la fi
   const rm = require(path.join(SCRIPTS, 'runtime-matrix.js'));
   assert.strictEqual(rm.compute({ storyPath: E.story }).perAc[1].verdict, 'WAIVED-USER');
   const waiver = require(path.join(SCRIPTS, 'lib', 'runtime-waiver.js'));
-  const log = path.join(E.repo, '.tycon', 'runtime-waivers.jsonl');
+  const [log] = archivosDeFirmas(E);
   assert.strictEqual(waiver.verifyChain(log).discarded.length, 0);
   fs.writeFileSync(log, `${JSON.stringify({ ...f, ok: { ...f.ok, sesion: 's-otra' } })}\n`);
   assert.strictEqual(waiver.verifyChain(log).discarded.length, 1, 'otra sesión a mano no vale');
@@ -1140,11 +1149,12 @@ test('F154-8 Cuadro_SinCorrida_Batch_MismosCriteriosQueElGuion — el cuadro nom
   assert.match(q.pregunta, new RegExp(`tanda ${A}`), q.pregunta);
   assert.match(q.pregunta, /AC 1: /, q.pregunta);
   assert.doesNotMatch(q.pregunta, /AC 2/, q.pregunta);
-  // sin --batch, el cuadro muestra los dos: la tanda cambia lo que se firma, y la huella
+  // sin --batch se miden todas las tandas, y la tercera tiene su criterio sin correr: el guion negaría la firma, así que el
+  // cuadro no se arma y lo dice antes del click (sin eso, el dueño aprobaba una firma que no servía)
   const todas = cuadro(E, [], 's-f8');
-  assert.match(todas.pregunta, /AC 2/, todas.pregunta);
-  assert.doesNotMatch(todas.pregunta, /tanda/, todas.pregunta);
-  assert.notStrictEqual(todas.sello, q.sello);
+  assert.ok(todas.error, `sin --batch no arma el cuadro: ${JSON.stringify(todas).slice(0, 200)}`);
+  assert.match(todas.error, /se va a negar[^\n]*#3/, todas.error);
+  assert.match(todas.error, /--batch/, todas.error);
   const r = firmar(E, ['--batch', A], 's-f8');
   assert.strictEqual(r.status, 0, salida(r));
   assert.deepStrictEqual(firmas(E).map((f) => f.acs), [[1]]);

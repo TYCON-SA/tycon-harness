@@ -495,13 +495,21 @@ the coordinator:
 already signed makes the owner sign twice. The control signature is confirmed by comparing the signed content with the
 branch's.
 
+**Everything another session asks reaches her.** With the coordinator confirmed and alive, no other session asks the
+owner or opens the permission window in its own tab, whether she opened it or not: the question is sent to her, and the
+signature goes to the list (which is on while there is a coordinator). The question does not go back to the session's
+tab however long it takes: it shows in her notice on each turn for an hour. Why: a common tab's Findings box sat open
+there for almost two hours, and the coordinator only saw «waiting for a permission».
+
 Then she asks for it through the path that applies:
 
 - **With the owner's click or «aprobado».** Where the window does not reach, this comes first for every signature that
   accepts them. The coordinator shows the options box in her tab, with one question: what is approved, «firma <id>» and,
   if another session signs, «sesión <id>». It leaves no pending entry. The rules are in `guides/owner-signatures.md`,
   «Aprobar sin terminal».
-- **Through the owner's terminal**, only what does not accept the click: with `coordination.js signature --kind <topic>
+- **Through the owner's terminal**, only what does not accept the click, which is the emergency and whatever asks for
+  the Mac's password (`sudo`): `signature` refuses any other command and neither writes nor prints anything. It is
+  requested with `coordination.js signature --kind <topic>
   --title <what is signed> --cwd <folder> -- <command>`. If the machine has a signatures folder (`coordination.owner_folder`, only in the
   machine's file or its variable, never in the profile), it writes one file per signature there,
   `YYYY-MM-DD-<topic>.command` (on Windows, `.cmd`). The owner opens it with a double click: it says what it is in one
@@ -848,6 +856,16 @@ There is one per machine, and without a confirmed coordinator it exits at once. 
 turn says so with the command. `coordination.js status` shows the stuck sessions ("Trabadas") and the ones Claude Code
 closed ("Cerradas por Claude Code").
 
+### Asking a session what it is doing, without interrupting it
+
+`node "<harness>/scripts/tools/coordination.js" peek <name or start of its id>` (with `--json`, as data) says what a
+session is doing without writing to it: a message wakes it or reaches it when its step ends, and pulls it off its work.
+It gathers what others already record: its "what I am doing" note (`marker.js doing`) with its age and end time, whether
+it waits for a permission or an answer, its assignment, the last thing it said and its last steps, with the one not yet
+finished marked "corriendo". If the note is older than what it has been doing, it says so. For a command it shows its
+description, never the command. It writes nothing: not the office inbox, not its state, not its conversation (T-526,
+`scripts/lib/session-peek.js`).
+
 ### A background session's permission, as a box
 
 With the list on, a confirmed and alive coordinator and her `owner-wait` running, **the permission a background session
@@ -1103,6 +1121,30 @@ changes its title or promised time, and a done row never goes back. If something
 comes from not seeing it. On a board without numbers or with a badly written row it does not write: it says so under «No se
 pudo leer» until a `save` makes it sound.
 
+### The forecast of what is left
+
+The board keeps one photo per day of how many pending items are left. With those photos, the office says how fast what is
+left goes down or up. The line above the kanban ends in «Pendientes: …», and the Pendientes panel (the one on the wall,
+when tapped) shows the same line, a curve with one dot per day with a photo, and the week's additions and closings.
+
+What the line can say (the office speaks Spanish):
+
+- «a este ritmo se vacía el DD/MM»: it goes down, and at this pace nothing is left on that day;
+- «baja N por semana»: it goes down, but so slowly that it would empty in more than 90 days;
+- «crece N por semana»: more comes in than is closed;
+- «estable»: it moves less than 1 item per week, either way;
+- «sin dato: N de 7 días»: there are fewer than 7 days with a photo, and the curve shows the ones there are.
+
+The count uses the last 14 days with a photo, from the start date. A day without a photo is not filled in: the office was
+not open, and that does not mean nothing changed. The pace comes from the line that best fits those days, so one day with
+many additions or closings does not change the forecast on its own. Rows waiting with a date in `termina` («antes del
+7/12») are counted apart: «· N esperan una fecha de afuera». With the board on the site and this machine's photos, the
+line adds «con las fotos de esta máquina».
+
+A person or the coordinator sets the start date with `board.js set-meta pronosticoDesde YYYY-MM-DD`. A date that does not
+exist is not saved. If the board's date is not valid, the line says so («la fecha de arranque del pronóstico no vale:
+cuento todo»). If the board grows over 7 photos in a row, the board's notice says «el tablero crece hace N días seguidos».
+
 ### The «Hoy» and «Pendientes» tables
 
 The two tables build themselves from the same cards as the kanban, and nobody writes them: not the coordinator, not a
@@ -1112,8 +1154,11 @@ There is one row per topic, naming up to two pieces of work, with a line counted
 termina a las 23:30 · 2 esperan entrar · 6 terminados hoy». Touching the row opens its work.
 
 A model picks the topic of each piece of work once, in the background, and it stays saved: it does not change when the work
-changes its time or its session. It is the organization's nightly model (`models.nightly`), or that same model through the
-local service if the machine does not have its key. It receives only the title of the new work and the topics already used.
+changes its time or its session. It is the organization's nightly model (`models.nightly`), through the same call as the
+nightly processes. If the choice is Ollama with an API key (Ollama Cloud) and the machine lacks that key (`NIGHTLY_MODEL_KEY`,
+or `OLLAMA_API_KEY` with the old form of the row), it goes through the local service with the same model, and the table says
+which variable is missing. With any other choice and no key, there is no model. It receives only the title of the new work
+and the topics already used.
 The title of another project is not sent: it goes to «Otro proyecto». Neither is one naming a person on the private list, if
 the list is on the machine: it goes to «Otros». With no model, the topic comes from the titles of recent pull requests, and
 the table says so. The spending has a daily cap; `node scripts/tools/office/topics.js --report` says how much has gone.
@@ -1136,6 +1181,38 @@ mark authorizes nothing. Why: clearing one of those loses the work.
 
 A quick fix's promised time is set by its session with `marker.js adhoc until HH:MM`. The office and `/wip` show it as
 its end and measure the delay against it; without a time they say «sin hora estimada».
+
+## The board on the site
+
+With the organization's site (`site.url`), the machine's key approved and a site that already has a board, the board
+lives on the site: `board.js` sends each change to the site, signed with the machine's key, and every machine sees the
+same one. The commands are the same. Without a site, with the key not yet approved, or with a site on an old version,
+`board.js` keeps using the machine's board, as always.
+
+**Moving the board to the site, once.** The machine that holds today's board runs `board.js migrate-to-site`. It uploads
+the board, the numbers, the photos and the facts, in parts; the site assembles them aside, the machine compares the rows
+and the counter, and only then does the site take it. If something doesn't match or the upload breaks, the site stays
+without a board and the migration starts over. A row the site doesn't accept stops everything before anything is sent,
+with the row and the reason. If the site already has a board, it isn't overwritten: it says who migrated it and when.
+The machine's board stays as it was, with a copy in `board-backups/` and the mark in `tablero-migrado.json`. If the site
+loses the board, it is uploaded again from the copy of the site any machine kept: `board.js migrate-to-site --from-copy`
+(the counter never goes down).
+
+**What stays on the machine.** The last read from the site is kept in `coordination/tablero-sitio.json`: the office,
+`coordination.js` and the rest read from there. The local board (`tablero.json`) is no longer written.
+
+**Without network.** A change that doesn't reach the site goes to the queue, `coordination/tablero-cola.jsonl`, and goes
+out on its own when the network is back: with the next `board.js` command or with the office's clock, every minute. A new
+row without network is called `pendiente-1`, `pendiente-2`… until the site gives it its `T-n`; with that name it can be
+changed or closed in the meantime, and the name keeps working for 7 days after it goes out. A change older than 23 h is
+not sent: it is marked rejected. `save`, `restore`, `backups` and `photo` need the site and don't go to the queue.
+
+**A stuck queue.** If the site rejects a change, or the row changed since you saw it (a clash), that change stays in the
+queue, marked, and the ones behind it on the same row wait with it. `board.js check` says how many there are.
+`board.js queue` lists them with their number and reason, and `board.js queue drop <n>` removes one and its followers.
+
+**What can't be done.** A command the site doesn't know (like `set-meta`) exits with «el tablero vive en el sitio». To
+change anything else: `board.js export --to <file>`, edit it and `board.js save --from <file>`.
 
 ## The everyday rules
 

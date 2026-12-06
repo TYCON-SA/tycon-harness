@@ -722,3 +722,11 @@ test('T323b Stopped_WithOpenRun_WaitingForBackgroundTask: también con una corri
   });
   assert.strictEqual(byName(data, 'Carril').fin.hora, 'espera una tarea de fondo');
 });
+
+test('T537 Office_OldWaitExpires @T-537: la espera vencida no pone a la sesión «esperando»: dice que venció y qué esperaba', () => {
+  const old = NOW - 5 * 24 * 3600000;
+  const { data } = buildOffice({ wip: wip([{ session: 'Vieja', extra: { kind: 'note', text: 'probar el modelo', waitExpired: 'la llave del modelo del dueño', waitExpiredAt: old } }]), nowMs: NOW });
+  const a = byName(data, 'Vieja');
+  assert.ok(!a.espera && !/^espera/.test(String(a.termina || '')), JSON.stringify(a.fin));
+  assert.match(a.fin.dif, /^venció la espera «la llave del modelo del dueño» \(anotada el \d+\/\d+\)$/);
+});

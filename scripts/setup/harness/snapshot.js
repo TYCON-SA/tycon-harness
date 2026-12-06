@@ -110,9 +110,11 @@ function files({ home = os.homedir(), env = process.env, tree } = {}) {
     path.join(gitHooks, 'pre-commit'),
     path.join(gitHooks, 'post-commit'),
     path.join(gitHooks, 'pre-push'),          // el freno antes de publicar
+    path.join(gitHooks, 'prepare-commit-msg'), // el rastro de la ejecución en cada commit
     path.join(gitHooks, 'pre-commit.local'),
     path.join(gitHooks, 'post-commit.local'),
     path.join(gitHooks, 'pre-push.local'),
+    path.join(gitHooks, 'prepare-commit-msg.local'),
     ...commands.map((n) => path.join(commandsDir, n)),
     ...LAUNCH_AGENTS.map((n) => path.join(home, 'Library', 'LaunchAgents', n)),
   ];
@@ -489,6 +491,23 @@ function stripCutNotice(notice) {
   return rest.length ? rest.join(' · ') : null;
 }
 
+/**
+ * El aviso guardado (`state.notice`) tal como vale ahora: el tramo de una copia a medias lo calculó un arranque anterior,
+ * y se vuelve a mirar si hay una copia abierta. Si no la hay, sale sin ese tramo (null si no queda nada); si no se pudo
+ * leer todo, sale entero y dice que no se pudo confirmar. Sin ese tramo, el aviso tal cual. No escribe nada. Lo usan
+ * `doctor` (harness.js) y el Arranque del pipeline (harness-freshness.js): los dos dicen lo mismo (T-474).
+ */
+function pendingNotice(home, notice, { cmd = 'harness.js' } = {}) {
+  if (!notice) return null;
+  if (!String(notice).split(' · ').some((part) => part.startsWith(CUT_NOTICE_PREFIX))) return notice;
+  const problems = [];
+  let open = false;
+  try { open = Boolean(openCopyNotice(list(home, { problems }), { cmd })); } catch (e) { problems.push(e.message); }
+  if (open) return notice;
+  if (problems.length) return `${notice} (no pude confirmar si la copia sigue abierta: ${problems.join('; ')})`;
+  return stripCutNotice(notice);
+}
+
 /** Cuántos `.bak*` del dev hay al lado de los archivos de la lista (`settings.json.bak.<ts>`, `pre-commit.bak-<ts>`…). */
 function countBak({ home = os.homedir(), env = process.env, tree } = {}) {
   const found = new Set();
@@ -503,6 +522,6 @@ function countBak({ home = os.homedir(), env = process.env, tree } = {}) {
 }
 
 module.exports = {
-  SCHEMA, KEEP, CUT_NOTICE_PREFIX, backupsRoot, files, take, finish, close, isOpen, openCopyNotice, cutNoticeOf, stripCutNotice, list, prune,
+  SCHEMA, KEEP, CUT_NOTICE_PREFIX, backupsRoot, files, take, finish, close, isOpen, openCopyNotice, cutNoticeOf, stripCutNotice, pendingNotice, list, prune,
   countBak, safeFiles,
 };

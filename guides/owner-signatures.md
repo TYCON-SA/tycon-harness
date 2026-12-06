@@ -218,8 +218,15 @@ firmar, y en la columna tu situación:
   pedido no entró a tu lista de firmas, el cuadro se muestra en su pestaña: lo contestás ahí o por control remoto, y la
   coordinadora se entera de qué se decide. La terminal sigue en el mensaje sólo donde el click no se puede comprobar: la
   emergencia, Codex, la consola PowerShell de Windows, una sesión sin pantalla (`-p`) o sin la herramienta en el árbol
-  de procesos. Si igual una coordinadora te pasa un comando de firma por terminal, o una sesión se lo manda a ella, el
+  de procesos. El cartel de una firma sobre un archivo (la evidencia, una exención, la prueba de un control) también
+  dice sólo la ventana o el cuadro, y la pestaña de la coordinadora; la forma de la terminal va en él sólo en Windows. Si igual una coordinadora te pasa un comando de firma por terminal, o una sesión se lo manda a ella, el
   aviso de su turno siguiente lo dice (`scripts/lib/terminal-offer.js`).
+- **Con una coordinadora confirmada y viva, todo te llega por ella.** Lo que pide cualquier otra sesión, de fondo o en
+  una pestaña común, va a su lista: una firma no abre la ventana de permiso en la pestaña de la sesión, y una pregunta
+  (los hallazgos, un plan, una duda) se le manda a la coordinadora. Ella te la muestra en su cuadro. La lista de firmas
+  queda prendida mientras haya coordinadora, aunque el perfil la tenga apagada. Una pregunta no vuelve a la pestaña de
+  la sesión aunque la coordinadora tarde: la ve en el aviso de cada turno mientras no la resuelve. Sin coordinadora,
+  cada sesión pregunta en su pestaña, como siempre. Lo de rutina en una pestaña sin permisos sigue «hecho y avisado».
 - **Una aprobación dada en la pestaña de la coordinadora** vale para otra sesión sólo si la coordinadora está confirmada y
   el proceso de su herramienta que la anotó sigue vivo.
 - **El registro de las aprobaciones** (`owner-approvals/` en la carpeta de estado, con lo gastado en `usadas/`) no se
@@ -429,7 +436,8 @@ consola Bash de Git. Si el agente pidió la firma desde la consola PowerShell, e
 ni el «aprobado»: le dice que la corra por la consola Bash de Git (si está) o te da la forma de la terminal. Un escape que
 ningún guion comprueba o un guion `.sh` van sólo por la terminal, también desde Bash de Git. La lista de firmas guarda con qué consola se pidió cada
 una, y `owner-next` le da a la coordinadora la terminal en lugar del cuadro cuando el cuadro no firmaría; lo mismo con una
-firma que no se da desde la pestaña de otra sesión.
+firma que no se da desde la pestaña de otra sesión. Los salteos con constancia (el del pase adversarial y el de «pruebas
+primero») son la excepción: la coordinadora muestra su cuadro, y con tu click la sesión que lo pidió repite el comando.
 
 **Un solo comando para las tres consolas.** La forma de la terminal es `node "<carpeta personal>/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js" …`,
 con comillas dobles, sin `~`, sin `cd` ni `&&`, y con `--terminal --for-session <sesión>` al final: se pega igual en

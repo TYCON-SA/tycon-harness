@@ -331,6 +331,7 @@ cannot_read() {
     fix="que node (requisito del arnés) esté en el PATH con el que arranca la herramienta: abrila desde una terminal donde ande node -v, o sumá la carpeta de node al PATH de tu perfil, y reiniciá la sesión"
   fi
   echo "⛔ TYCON safety-guard no pudo leer este comando y lo frenó: ${reason}. Sin leerlo no sabe si es un rm -rf / o un push forzado a main. Arreglo: ${fix}." >&2
+  echo "Cómo seguir: hacé ese arreglo y volvé a correr el comando." >&2
   exit 2
 }
 
@@ -1322,9 +1323,11 @@ if [[ -n "$_c5_esc" ]]; then
       _c5_out="$("$HNODE" "$_c5_ow" "${_c5_args[@]}" 2>/dev/null)" || _c5_out=""
       _c5_lv="$(printf '%s\n' "$_c5_out" | sed -n 's/^line_window=//p')"
       _c5_lt="$(printf '%s\n' "$_c5_out" | sed -n 's/^line_terminal=//p')"
-      [[ -n "$_c5_lv" && -n "$_c5_lt" ]] && _c5_formas="${_c5_lv}; ${_c5_lt}"
+      # la terminal no se le da a la sesión (T-453): sólo en Windows, donde el click no siempre se puede comprobar
+      [[ -n "$_c5_lv" ]] && _c5_formas="${_c5_lv}"
+      [[ -n "$_c5_formas" && -n "$_c5_lt" && "${OSTYPE:-}" =~ ^(msys|cygwin|win) ]] && _c5_formas="${_c5_formas}; ${_c5_lt}"
     fi
-    [[ -n "$_c5_formas" ]] || _c5_formas="la firma de archivo ${_c5_esc}, en la ventana de permiso (no pude armar el comando: owner-window.js no dio las dos formas)"
+    [[ -n "$_c5_formas" ]] || _c5_formas="la firma de archivo ${_c5_esc}, en la ventana de permiso o con un click en el cuadro (no pude armar el comando: owner-window.js no dio la forma)"
     ESC_CARTEL="Esto lo decide la persona, no el agente: explicale qué falta y por qué. Si quiere darlo, lo firma ${_c5_formas}. La escritura va después con Edit o Write, nunca por la consola. Cómo lo da ella está en guides/safety-guard.md."
     if [[ "$_c5_esc" == "ALLOW_DOD_EVIDENCE_WRITE" ]]; then
       block "ESC-C5" \

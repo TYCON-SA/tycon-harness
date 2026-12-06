@@ -134,3 +134,12 @@ test('Readme_Tamano_Secciones (T5): ≤ 25 KB y las tres secciones de uso diario
   assert.match(readme, /^## Cheat sheet/m, 'faltan los comandos del día a día (Cheat sheet)');
   assert.match(readme, /\/tycon-merge-to-main/, 'el cheat sheet perdió el merge a main');
 });
+
+// 🔴 Falla con: el índice del núcleo manda a las guías de un paquete de una organización (`packs/bizuit/…`), que el
+// árbol público no trae; qué guía del paquete leer lo dice el bloque del propio paquete (T-410, 7.3).
+test('T410_Indice_SinGuiasDeUnPaquete — el índice no nombra guías de un paquete concreto', () => {
+  const readme = leer('INDEX.md');
+  const filas = readme.split('\n').filter((l) => /packs\/(?!<)[A-Za-z0-9_-]+\/guides\//.test(l));
+  assert.deepStrictEqual(filas, [], 'filas del índice que mandan a las guías de un paquete concreto');
+  assert.match(readme, /packs\/<paquete>\/claude-md-blocks\//, 'el índice no dice dónde dice un paquete qué guía leer');
+});

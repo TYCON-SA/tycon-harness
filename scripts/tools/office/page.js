@@ -16,12 +16,32 @@ const el=(t,c,txt)=>{const e=document.createElement(t);if(c)e.className=c;if(txt
 // (EN) o por una frase con datos (PATRONES_EN). Lo que arma la foto (estados, notas, temas) llega como vino.
 const LANG=CON_OFICINAS?(RAIZ.lang==="en"?"en":"es"):(/^en\b/i.test((navigator&&navigator.language)||"")?"en":"es");
 const EN={
+  // el tablero del equipo en Oficinas (historia 8.342)
+  "El tablero del equipo":"The team board","Nada por ahora en el tablero.":"Nothing on the board for now.","el sitio no tiene tablero":"the site has no board",
+  "el sitio perdió el tablero: se recupera con `board.js migrate-to-site --from-copy`":"the site lost the board: recover it with `board.js migrate-to-site --from-copy`",
   "Oficina del arnés":"Harness office","Abrir el sitio":"Open the site","Oficinas":"Offices",
   "Una oficina por máquina: cada persona es una sesión de agente; abajo, cada sesión con el avance de su trabajo. Tocá una oficina para agrandarla y, adentro, una persona para ver qué hace.":"One office per machine: each person is an agent session; below, each session with the progress of its work. Tap an office to enlarge it and, inside, a person to see what they are doing.",
   "← Volver a todas":"← Back to all","Te toca a vos":"Your turn","Etiquetas":"Labels","Siempre":"Always","Al pasar el mouse":"On mouse over",
   "Arrastrá para girar · ⌘ o Ctrl más rueda, o pellizco, para acercar · tocá a alguien o el panel de la pared para ver el detalle":"Drag to turn · ⌘ or Ctrl plus wheel, or pinch, to zoom · tap someone or the wall panel to see the detail",
   "Las sesiones":"The sessions",
   "Lo que te necesita":"What needs you",
+  "con pipeline":"with a pipeline",
+  "sin pipeline":"without a pipeline",
+  "firmas del pipeline (plan, hallazgos o pull request)":"pipeline signatures (plan, findings or pull request)",
+  "otras firmas y permisos":"other signatures and permissions",
+  "ejecuciones del pipeline":"pipeline runs",
+  "pedidos sin pipeline":"pull requests without a pipeline",
+  "Sin pipeline":"No pipeline",
+  "En curso, sin ejecución del pipeline":"In progress, without a pipeline run",
+  "Fuera del recorrido":"Outside the route",
+  "trabajo":"work item",
+  "trabajos":"work items",
+  "Cómo cierra con el kanban":"How it adds up with the kanban",
+  "Ningún trabajo en curso sin pipeline ahora.":"No work in progress without a pipeline now.",
+  "El recorrido de una historia con ejecución del pipeline, de punta a punta. Cada caja dice cuántas historias están en ese paso ahora; «Sin pipeline», el trabajo en curso sin ejecución (el modo ágil o una fila del tablero). Tocá una caja para ver cuáles son.":"The route of a story with a pipeline run, end to end. Each box says how many stories are at that step now; «No pipeline», the work in progress without a run (agile mode or a board row). Tap a box to see which ones.",
+  "Acá cuentan sólo las tres firmas del pipeline: el plan, los hallazgos y el pull request. La columna «Tu firma» del kanban suma también las demás firmas y permisos.":"Only the three pipeline signatures count here: the plan, the findings and the pull request. The kanban «Your signature» column also adds the other signatures and permissions.",
+  "Son las historias que el kanban pliega en «Sin sesión», con su propio número: la cuenta de esa columna no las suma.":"These are the stories the kanban folds into «No session», with their own number: that column count does not add them.",
+  "Las mismas tarjetas que el kanban tiene en «En curso» sin una ejecución del pipeline.":"The same cards the kanban has in «In progress» without a pipeline run.",
   "Las firmas y los cuadros se contestan donde dice cada uno. Desde acá sólo se contesta una espera en texto, y nada de lo que escribas acá firma, aprueba ni contesta un cuadro.":"Signatures and dialogs are answered where each one says. From here you can only answer a text wait, and nothing you write here signs, approves or answers a dialog.",
   "«Prometido» es la hora que dio la ejecución al arrancar; «Termina» es la de ahora, que se recalcula al entrar a cada paso y queda fija hasta el próximo. La diferencia sale en rojo si va más de 15 minutos tarde y en verde si va más de 15 minutos antes.":"«Promised» is the time the run gave when it started; «Ends» is the current one, recalculated when each step starts and fixed until the next. The difference shows in red if it is more than 15 minutes late and in green if it is more than 15 minutes early.",
   "Flujo":"Flow","Por empezar":"To start","Validar":"Validate","Planear":"Plan","Programar":"Build","Revisar":"Review",
@@ -42,8 +62,8 @@ const EN={
   "coordina":"coordinates",
   // lo que espera una sesión, como lo dicen las ejecuciones
   "el plan espera tu firma":"the plan waits for your signature","Espera su turno para entrar":"Waits for its turn to merge",
-  "Libre":"Free","Coordinando":"Coordinating","Inactiva":"Inactive","Terminado, falta cerrar":"Done, still to close","Pasada de la hora":"Past its time","En hora":"On time",
-  "Agentes de IA":"AI agents","Pendientes":"Pending","tocá para ver el detalle":"tap to see the detail","TU FIRMA":"SIGN","PARADA":"STOPPED",
+  "Libre":"Free","Coordinando":"Coordinating","Inactiva":"Inactive","Terminado, falta cerrar":"Done, still to close","Pasada de la hora":"Past its time","Atrasada":"Behind","En hora":"On time",
+  "Agentes de IA":"AI agents","Pendientes":"Pending","Cómo viene":"How it is going","Pendientes por día":"Pending per day","tocá para ver el detalle":"tap to see the detail","TU FIRMA":"SIGN","PARADA":"STOPPED",
   "A medio camino":"Halfway","Camino corto":"Short path","Cargando las oficinas…":"Loading the offices…","Con la coordinadora":"With the coordinator","Con las sesiones":"With the sessions",
   "Con quién":"With whom","Con qué sesión":"With which session","Con vos":"With you","De la historia":"From the story","Detalle de la sesión":"Session detail","Detalle de la tarjeta":"Card detail",
   "El mensaje está vacío.":"The message is empty.","En pausa":"Paused","Espera a la Coordinadora":"Waits for the coordinator","Espera tu firma":"Waits for your signature","Esperan a main":"Waiting for main",
@@ -121,18 +141,19 @@ const PATRONES_EN=[
   [/^(.+): no llegan fotos nuevas$/,(m,x)=>traducir(x)+": no new photos arrive"],[/^foto de las (.+)$/,"photo at $1"],
   [/^Libres: (.+)$/,"Free: $1"],[/^Inactiva: (.+)$/,"Inactive: $1"],[/^Memoria en uso: (.+)$/,"Memory in use: $1"],[/^Procesador: (.+)$/,"Processor: $1"],[/^No se pudo leer: (.+)$/,"Could not read: $1"],
   [/^No se pudo quitar: (.+)$/,"Could not remove: $1"],[/^última actividad (.+)$/,"last activity $1"],[/^última novedad (.+)$/,"last news $1"],
+  [/^(\d+) trabajos?$/,(m,n)=>n==="1"?"1 work item":n+" work items"],[/^Te necesita: (.+)$/,"Needs you: $1"],[/^de esas, 1 es firma$/,"of those, 1 is a signature"],[/^de esas, (\d+) son firmas$/,"of those, $1 are signatures"],[/^(.+) en el kanban: (\d+) = (\d+) (.+) \+ (\d+) (.+)$/,(m,col,t,a,pa,b,pb)=>`${traducir(col)} in the kanban: ${t} = ${a} ${traducir(pa)} + ${b} ${traducir(pb)}`],
   [/^(\d+) historias esperan tu firma$/,"$1 stories wait for your signature"],[/^(\d+) historias$/,"$1 stories"],[/^ahora: (.+)$/,(m,x)=>"now: "+traducir(x)],[/^Espera tu firma: (.+)$/,"Waits for your signature: $1"],
   [/^Vos → (.+)$/,"You → $1"],[/^respondió (.+)$/,"answered $1"],[/^Ver los (\d+)$/,"See all $1"],[/^Las otras (\d+)$/,"The other $1"],[/^Incluye sus (\d+) agentes$/,"Includes its $1 agents"],
   [/^El mensaje pasa de (\d+) caracteres\.$/,"The message is over $1 characters."],[/^y (\d+) mensajes? más$/,"and $1 more message(s)"],[/^Historias de tus proyectos$/,"Stories of your projects"],
   [/^La (T-\d+|\d+) no está en el tablero\.$/,"$1 is not on the board."],[/^(⌘|Ctrl) \+ rueda para acercar$/,"$1 + wheel to zoom"],
   [/^Y (\d+) sesión\(es\) más: están en las tarjetas de abajo\.$/,"And $1 more session(s): they are in the cards below."],[/^(\d+) s\.$/,"$1 s."],
   // las de la foto
-  [/^\+(.+) tarde$/,"+$1 late"],[/^(\d.*) antes$/,"$1 early"],[/^estaba para (.+)$/,"was due $1"],[/^desde las (.+)$/,"since $1"],[/^parada desde las (.+)$/,"stopped since $1"],
+  [/^\+(.+) tarde$/,"+$1 late"],[/^(\d.*) antes$/,"$1 early"],[/^estaba para (.+)$/,"was due $1"],[/^desde las (.+)$/,"since $1"],[/^venció la espera «(.+)» \(anotada el (.+)\)$/,"its wait for «$1» expired (noted on $2)"],[/^parada desde las (.+)$/,"stopped since $1"],
   [/^Sin novedades desde las (.+)$/,"No news since $1"],[/^la anotó a las (.+)$/,"noted at $1"],[/^recalculada al pasar a (.+)$/,"recalculated on moving to $1"],[/^Va por el paso «(.+)»\.$/,"On the step «$1»."],
   [/^espera (\d+) tareas de fondo$/,"waits for $1 background tasks"],[/^(\d+) esperan entrar$/,"$1 waiting to merge"],[/^(\d+) esperan tu firma$/,"$1 waiting for your signature"],[/^(\d+) pasaron su hora$/,"$1 past their time"],
   [/^(\d+) terminados hoy$/,"$1 done today"],[/^(\d+) a medio camino$/,"$1 halfway"],[/^(\d+) sin hora$/,"$1 without a time"],[/^(\d+) con hora$/,"$1 with a time"],[/^(\d+) no se pudieron leer$/,"$1 could not be read"],
   [/^(\d+) en curso$/,"$1 in progress"],[/^(\d+) en espera$/,"$1 waiting"],[/^(\d+) sin comenzar$/,"$1 not started"],[/^(\d+) abiertas$/,"$1 open"],[/^(.+): (\d+) abiertas$/,"$1: $2 open"],
-  [/^Historia (\d[\w.-]*)$/,"Story $1"],[/^Armada a las (.+)$/,"Built at $1"],[/^Leído a las (.+)$/,"Read at $1"],[/^Tablero escrito a las (\S+)( \(vieja\))?$/,(m,h,v)=>"Board written at "+h+(v?" (old)":"")],
+  [/^Historia (\d[\w.-]*)$/,"Story $1"],[/^Armada a las (.+)$/,"Built at $1"],[/^Leído a las (.+)$/,"Read at $1"],[/^Tablero escrito a las (\S+)( \(vieja\))?( \(hora UTC\))?$/,(m,h,v,u)=>"Board written at "+h+(v?" (old)":"")+(u?" (UTC time)":"")],[/^copia del sitio de (\S+)$/,"site copy from $1"],
   [/^Terminó la story (.+): falta cerrarla\.$/,"Finished story $1: it still has to be closed."],[/^Aprobar el plan: (.+)$/,(m,...g)=>"Approve the plan: $1".replace(/\$(\d)/g,(x,k)=>g[k-1])],[/^Abrir el pull request: (.+)$/,(m,...g)=>"Open the pull request: $1".replace(/\$(\d)/g,(x,k)=>g[k-1])],
   [/^Contestar: (.+)$/,(m,...g)=>"Answer: $1".replace(/\$(\d)/g,(x,k)=>g[k-1])],[/^Firma: (.+)$/,(m,...g)=>"Signature: $1".replace(/\$(\d)/g,(x,k)=>g[k-1])],[/^Firmar: (.+)$/,(m,...g)=>"Sign: $1".replace(/\$(\d)/g,(x,k)=>g[k-1])],[/^Firmas \((\d+)\): (.+)$/,"Signatures ($1): $2"],[/^(.+) · Otro proyecto$/,"$1 · Other project"],
   [/^El dueño está ausente desde las (\S+) \(la puso (.+)\)$/,"The owner is away since $1 (set by $2)"],[/^vale hasta las (.+)$/,"valid until $1"],[/^y (\d+) más$/,"and $1 more"],[/^(\d+) agentes (.+)$/,"$1 agents $2"],[/^1 agente (.+)$/,"1 agent $1"],[/^Unos (\d+) agentes (.+)$/,"About $1 agents $2"],
@@ -187,7 +208,25 @@ const fmt=s=>{const d=parse(s);return d?DAYS[d.getDay()]+" "+String(d.getHours()
 const AST={trabajando:["Trabajando","#3ddc84"],prueba:["Corriendo pruebas","#5aa9ff"],parada:["Parada","#c9b458"],espera:["Esperando entrar","#a59fc4"],esperando:["Esperando","#e8b84a"],firma:["Tu firma","#ffa53d"],pregunta:["Te pregunta","#ffa53d"],libre:["Libre","#9aa3a0"],coordina:["Coordinando","#ff6fc0"],inactiva:["Inactiva","#6b6f6e"],cerrar:["Terminado, falta cerrar","#7fc8a9"]};
 const SHIRT=["#c2569b","#2f9e6a","#3b7ddd","#e08a1e","#7a5cc7","#d65a4a"];
 let agents,items,meta;
-function setData(d){DATA=d||{};agents=DATA.agents||[];items=DATA.items||[];meta=DATA.meta||null}
+// Con el tablero en el sitio (historia 8.342) la foto llega sin las filas del tablero y el tablero aparte, en
+// `tableroVista`: la oficina local los junta para dibujar, y todo lo de abajo (el kanban, «Te toca», las tablas y la sala)
+// cuenta la unión. Una fila cuyo número ya trae una tarjeta de sesión no se repite. En Oficinas no se junta: cada oficina
+// dice lo suyo y el tablero se dibuja una vez, aparte
+const TABLA_IDS={hoy:[["curso","En curso"],["firma","Tu firma"],["entrando","Esperan entrar"],["hechos","Terminados hoy"]],pendientes:[["sinEmpezar","Sin sesión"]]};
+function cruceDe(K,k){const n=id=>(((K.columnas||[]).find(c=>c.id===id)||{}).tarjetas||[]).filter(t=>t.local!==true).length;
+  const dice=TABLA_IDS[k].map(([id,nombre])=>n(id)+" "+nombre.toLowerCase()).join(" · ")+(k==="pendientes"?" · "+((K.medioCamino||[]).length)+" a medio camino":"");
+  return "Agrupa por tema: una fila puede juntar varios trabajos. En el kanban, de a uno: "+dice+"."}
+function conTablero(d){const V=d&&d.tableroVista;if(!V||!d.kanban)return d;
+  const K=d.kanban,ya=new Set([...(K.columnas||[]).flatMap(c=>c.tarjetas||[]),...(K.anteriores||[])].map(t=>t.numero).filter(n=>typeof n==="string"&&n!=="sin número"));
+  const nueva=t=>!ya.has(t.numero),filaNueva=r=>!(r.trabajos||[]).length||(r.trabajos||[]).some(w=>!ya.has(w.numero));
+  const columnas=(K.columnas||[]).map(c=>{const v=(V.columnas||[]).find(x=>x.id===c.id);return {...c,tarjetas:[...(c.tarjetas||[]),...((v&&v.tarjetas)||[]).filter(nueva)]}});
+  const kanban={...K,columnas,anteriores:[...(K.anteriores||[]),...(V.anteriores||[]).filter(nueva)],linea:[K.linea,V.linea].filter(Boolean).join(" · "),...(V.pronostico?{pronostico:V.pronostico}:{}),...(V.escrito?{escrito:V.escrito}:{})};
+  const m=d.meta||{},teToca=[...(m.teToca||[]),...(V.teToca||[]).filter(t=>!(m.teToca||[]).includes(t))],tocaAviso=[m.tocaAviso,...(V.tocaAviso||[])].filter(Boolean).join(" · ");
+  const T=d.tablas||{},VT=V.tablas||{},tablas={...T};
+  ["hoy","pendientes"].forEach(k=>{if(!T[k]&&!VT[k])return;const t=T[k]||VT[k];tablas[k]={...t,filas:[...((T[k]&&T[k].filas)||[]),...((VT[k]&&VT[k].filas)||[]).filter(filaNueva)],cruce:cruceDe(kanban,k)}});
+  if(VT.hechos)tablas.hechos={...(T.hechos||VT.hechos),filas:[...((T.hechos&&T.hechos.filas)||[]),...(VT.hechos.filas||[])]};
+  return {...d,kanban,meta:{...m,teToca,...(tocaAviso?{tocaAviso}:{})},tablas};}
+function setData(d){DATA=conTablero(d||{});agents=DATA.agents||[];items=DATA.items||[];meta=DATA.meta||null}
 // el enlace al sitio sale sólo de lo que armó office.js, nunca de un mensaje del WebSocket, y sólo si es web
 const SITE=(()=>{try{const u=new URL(RAIZ.dataset.site||"");return u.protocol==="https:"||u.protocol==="http:"?u.href:null}catch(e){return null}})();
 setData(DATA);
@@ -196,11 +235,13 @@ const finTxt=a=>a.fin||null;
 // el pie de «Las sesiones» explica «Prometido» y el color de la diferencia: sólo sale si alguna sesión muestra uno
 const conPrometido=lista=>(lista||[]).some(a=>!!(a&&(a.estimadaIso||(finTxt(a)&&finTxt(a).dif))));
 // los pendientes: cinco columnas siempre, del estado real y del tablero de la coordinadora. Todo va como texto, nunca como HTML
-// cómo va una tarjeta de «En curso», de lo que ya dice su hora: lo calcula la oficina, con su margen de 15 minutos. Sin hora, nada
-function estadoDeHora(i){const h=i.hora||"";if(i.espera||/^espera\b|parada/.test(h))return ["Esperando","#d19a00"];if(/tarde|se pasó|estaba para/.test(h))return ["Pasada de la hora","#e5534b"];if(/en hora|antes$/.test(h))return ["En hora","#2fa866"];return null}
+// cómo va una tarjeta de «En curso», de lo que ya dice su hora: lo calcula la oficina, con su margen de 15 minutos. Sin hora, nada.
+// «Pasada de la hora» es sólo la que pasó el pronóstico de su paso; la que va en hora en su paso pero tarde contra lo
+// prometido al arrancar, que puede ser de ayer, va «Atrasada»
+function estadoDeHora(i){const h=i.hora||"";if(i.espera||/^espera\b|parada/.test(h))return ["Esperando","#d19a00"];if(/se pasó|estaba para/.test(h))return ["Pasada de la hora","#e5534b"];if(/tarde$/.test(h))return ["Atrasada","#d19a00"];if(/en hora|antes$/.test(h))return ["En hora","#2fa866"];return null}
 // la línea plegada de las historias de tus proyectos en «Sin sesión»: lo abierto sigue abierto con cada foto nueva
 const historiasAbiertas=new Set();
-function renderBoard(){const body=document.getElementById("boardBody"),k=DATA.kanban,t=DATA.tablero,KC={firma:"#ffa53d",curso:"#5aa9ff",entrando:"#a59fc4",sinEmpezar:"#9aa3a0",hechos:"#3ddc84"};body.replaceChildren();
+function renderBoard(){const body=document.getElementById(renderBoard.destino||"boardBody"),k=DATA.kanban,t=DATA.tablero,KC={firma:"#ffa53d",curso:"#5aa9ff",entrando:"#a59fc4",sinEmpezar:"#9aa3a0",hechos:"#3ddc84"};body.replaceChildren();
   if(!k)return;
   // la línea de arriba se arma sola de las tarjetas; el tablero viejo sólo suma si quedó viejo
   const top=el("p","sum");top.textContent=(k.linea||k.escrito||"")+(t&&/\(vieja\)$/.test(k.escrito||"")?" (vieja)":"");if(top.textContent)body.appendChild(top);
@@ -236,17 +277,25 @@ function renderBoard(){const body=document.getElementById("boardBody"),k=DATA.ka
 // cuántas esperan una de tus tres firmas; abajo, las historias de la caja elegida. Sólo muestra: las firmas se dan en la
 // sesión, y los únicos botones son las cajas. En el sitio no llega «Por empezar»: son historias de la máquina que las lee.
 // Todo va como texto, nunca como HTML
-const CAJA_COLOR={porEmpezar:"#9aa3a0",validar:"#8a7ff0",planear:"#3b82f6",programar:"#2f9e6a",revisar:"#a371f7",cerrar:"#3ddc84"};
+const CAJA_COLOR={porEmpezar:"#9aa3a0",validar:"#8a7ff0",planear:"#3b82f6",programar:"#2f9e6a",revisar:"#a371f7",cerrar:"#3ddc84",sinPipeline:"#6cb6ff"};
 // la caja elegida sigue elegida con cada foto nueva; sin elegir, la primera que espera tu firma o la primera con historias
 let cajaElegida=null;
 const historiasTxt=n=>n===1?"1 historia":n+" historias";
 const esperanTxt=n=>n===1?"1 espera tu firma":n+" esperan tu firma";
 function cajasDelFlujo(f){const pe=f.porEmpezar;
   return [{id:"porEmpezar",nombre:"Por empezar",pasos:["Historias listas sin ninguna sesión"],cantidad:pe?pe.cantidad:null,firmas:null,historias:pe?pe.historias||[]:null,nota:pe?pe.nota||"":""},...(f.cajas||[])]}
+// «Sin pipeline»: el trabajo en curso sin ejecución del pipeline (el modo ágil, una fila del tablero), de las mismas tarjetas
+// de «En curso» del kanban. No es un paso del recorrido: va aparte, sin flecha (T-538)
+const trabajosTxt=n=>n===1?"1 trabajo":n+" trabajos";
+function cajaSinPipeline(f){const s=f.sinPipeline;return s?{id:"sinPipeline",nombre:"Sin pipeline",pasos:["En curso, sin ejecución del pipeline"],cantidad:s.cantidad,firmas:null,historias:s.trabajos||[],trabajos:true}:null}
+// el renglón de cada columna del kanban: cuánto de ella cuenta Flujo y cuánto no, para que se vea que los números cierran
+const CIERRE_PARTES={curso:["con pipeline","sin pipeline"],firma:["firmas del pipeline (plan, hallazgos o pull request)","otras firmas y permisos"],entrando:["ejecuciones del pipeline","pedidos sin pipeline"]};
+function lineaCierre(c){const p=CIERRE_PARTES[c.id]||["de Flujo","otras"];return c.nombre+" en el kanban: "+c.total+" = "+c.delFlujo+" "+p[0]+" + "+(c.total-c.delFlujo)+" "+p[1]}
 function renderFlujo(){const sec=document.getElementById("flujo"),f=DATA.flujo;if(!sec)return;sec.replaceChildren();if(!f)return;
-  const cajas=cajasDelFlujo(f),n=f.firmas||0;
-  sec.appendChild(el("p","intro","El recorrido de una historia, de punta a punta. Cada caja dice cuántas historias están en ese paso ahora. Tocá una caja para ver cuáles son."));
+  const cajas=cajasDelFlujo(f),sinP=cajaSinPipeline(f),n=f.firmas||0;
+  sec.appendChild(el("p","intro","El recorrido de una historia con ejecución del pipeline, de punta a punta. Cada caja dice cuántas historias están en ese paso ahora; «Sin pipeline», el trabajo en curso sin ejecución (el modo ágil o una fila del tablero). Tocá una caja para ver cuáles son."));
   const total=el("p","total"+(n?" pide":""));total.appendChild(el("b",null,n?(n===1?"1 historia espera tu firma":n+" historias esperan tu firma"):"Ninguna historia espera tu firma"));if(f.firmasLinea)total.appendChild(el("span",null,f.firmasLinea));sec.appendChild(total);
+  sec.appendChild(el("p","none","Acá cuentan sólo las tres firmas del pipeline: el plan, los hallazgos y el pull request. La columna «Tu firma» del kanban suma también las demás firmas y permisos."));
   sec.appendChild(el("h3","titulo-cajas","Dónde está cada historia"));
   const elegida=cajaElegida||(cajas.find(c=>c.firmas>0)||cajas.find(c=>c.id!=="porEmpezar"&&c.cantidad>0)||{}).id||null;
   const fila=el("div","cajas");
@@ -257,16 +306,24 @@ function renderFlujo(){const sec=document.getElementById("flujo"),f=DATA.flujo;i
     b.appendChild(c.firmas==null?el("span","marca","Sin firmas en este paso"):c.firmas?el("span","marca pide","✋ "+esperanTxt(c.firmas)):el("span","marca","Nada espera tu firma"));
     if(i<cajas.length-1){const fl=el("span","flecha","→");fl.setAttribute("aria-hidden","true");b.appendChild(fl)}
     b.onclick=()=>{cajaElegida=c.id;renderFlujo()};fila.appendChild(b)});
+  if(sinP){const b=el("button","caja aparte");b.type="button";b.style.setProperty("--k",CAJA_COLOR.sinPipeline);b.setAttribute("data-caja",sinP.id);b.setAttribute("aria-pressed",String(sinP.id===elegida));
+    b.appendChild(el("h3",null,sinP.nombre));
+    const cifra=el("span","cifra");cifra.appendChild(el("span","cuenta",String(sinP.cantidad)));cifra.appendChild(el("span",null,sinP.cantidad===1?"trabajo":"trabajos"));b.appendChild(cifra);
+    b.appendChild(el("span","pasos",sinP.pasos.join(" · ")));b.appendChild(el("span","marca","Fuera del recorrido"));
+    b.onclick=()=>{cajaElegida=sinP.id;renderFlujo();};fila.appendChild(b);}
   sec.appendChild(fila);
-  const c=cajas.find(x=>x.id===elegida);
+  if((f.cierre||[]).length){const ci=el("div","cierre");ci.appendChild(el("h3",null,"Cómo cierra con el kanban"));f.cierre.forEach(c=>ci.appendChild(el("p",null,lineaCierre(c))));sec.appendChild(ci);}
+  const c=[...cajas,sinP].filter(Boolean).find(x=>x.id===elegida);
   if(c){const lista=el("div","lista-flujo");lista.style.setProperty("--k",CAJA_COLOR[c.id]||"var(--line)");
-    const h=el("h3",null,c.nombre+" · "+(c.cantidad==null?"Se ve en la oficina local":historiasTxt(c.cantidad)));if(c.firmas)h.appendChild(el("small",null,esperanTxt(c.firmas)));lista.appendChild(h);
+    const h=el("h3",null,c.nombre+" · "+(c.cantidad==null?"Se ve en la oficina local":c.trabajos?trabajosTxt(c.cantidad):historiasTxt(c.cantidad)));if(c.firmas)h.appendChild(el("small",null,esperanTxt(c.firmas)));lista.appendChild(h);
     if(c.historias==null)lista.appendChild(el("p","none","Se ve en la oficina local"));
-    else if(!c.historias.length)lista.appendChild(el("p","none",c.nota||"Ninguna historia en este paso ahora."));
+    else if(!c.historias.length)lista.appendChild(el("p","none",c.nota||(c.trabajos?"Ningún trabajo en curso sin pipeline ahora.":"Ninguna historia en este paso ahora.")));
     (c.historias||[]).forEach(x=>{const it=el("div","historia"+(x.firma?" pide":""));it.appendChild(Object.assign(el("b",null,x.titulo||""),{translate:false}));
       const m=[x.quien,x.paso?"ahora: "+x.paso:"",x.nota].filter(Boolean).join(" · ");if(m)it.appendChild(el("span","m",m));
       if(x.firma)it.appendChild(el("span","firma","✋ Espera tu firma: "+x.firma));lista.appendChild(it)});
     if(c.id==="porEmpezar"&&c.nota&&c.historias&&c.historias.length)lista.appendChild(el("p","none",c.nota));
+    if(c.id==="porEmpezar")lista.appendChild(el("p","none","Son las historias que el kanban pliega en «Sin sesión», con su propio número: la cuenta de esa columna no las suma."));
+    if(c.trabajos)lista.appendChild(el("p","none","Las mismas tarjetas que el kanban tiene en «En curso» sin una ejecución del pipeline."));
     lista.appendChild(el("p","none","Sólo para leer: las firmas se dan en la sesión, como siempre."));sec.appendChild(lista);}
   sec.appendChild(el("p","none","Cuentan las historias de las sesiones de la máquina de esta oficina. Cada una está en la caja del paso en que va su ejecución; cuando avanza, cambia de caja con la foto siguiente."));}
 // el flujo: hasta
@@ -370,7 +427,7 @@ function buscarTarea(texto){const aviso=document.getElementById("buscarAviso"),n
 // los dos resúmenes por tema, con la hora en que se armaron. Un tema se abre y muestra sus trabajos, y sigue abierto con la foto
 // nueva. Todo va como texto, nunca como HTML
 const temasAbiertos=new Set();
-function renderTablas(){const sec=document.getElementById("tablas"),ts=DATA.tablas,activo=document.activeElement,foco=activo&&activo.dataset?activo.dataset.tema:null;sec.replaceChildren();if(!ts)return;
+function renderTablas(){const sec=document.getElementById(renderTablas.destino||"tablas"),ts=DATA.tablas,activo=document.activeElement,foco=activo&&activo.dataset?activo.dataset.tema:null;sec.replaceChildren();if(!ts)return;
   ["hoy","pendientes","hechos"].forEach(k=>{const t=ts[k];if(!t)return;const d=el("div","una");d.appendChild(el("h2",null,t.titulo));d.appendChild(el("span","escrito",[t.escrito,t.cruce].filter(Boolean).join(" · ")));
     // los avisos de la lectura de las historias de tus proyectos van abajo, haya filas o no
     const pie=()=>(t.pie||[]).forEach(p=>d.appendChild(el("p","none",p)));
@@ -716,10 +773,14 @@ const KCOL={firma:"#ffb04d",curso:"#6cb6ff",entrando:"#c4bdf0",sinEmpezar:"#9aa3
 const stampOf=(k,meta)=>k&&k.escrito||"Al día a las "+meta.actualizado;
 // El orden del panel de la pared y de su detalle: primero lo que se está trabajando.
 // `n`: el número de cada cuadro, el mismo del kanban (una tarjeta con varias firmas cuenta cada una)
-function paredEnOrden(K){const cols=(K&&K.columnas)||[],cuenta=l=>l.reduce((s,t)=>s+(Number.isInteger(t.cuenta)&&t.cuenta>0?t.cuenta:1),0);return ["firma","curso","entrando","medio","sinEmpezar","hechos"].map(id=>{if(id==="medio"){const t=(K&&K.medioCamino)||[];return {id,nombre:"A medio camino",tarjetas:t,n:t.length,color:HALF};}const c=cols.find(x=>x.id===id);if(!c)return null;const t=(c.tarjetas||[]).filter(x=>x.local!==true);return {id,nombre:c.nombre,tarjetas:t,n:cuenta(t),color:KCOL[id]||"#9aa3a0"};}).filter(Boolean);}
+function paredEnOrden(K){const cols=(K&&K.columnas)||[],cuenta=l=>l.reduce((s,t)=>s+(Number.isInteger(t.cuenta)&&t.cuenta>0?t.cuenta:1),0);return ["firma","curso","entrando","medio","sinEmpezar","hechos"].map(id=>{if(id==="medio"){const t=(K&&K.medioCamino)||[];return {id,nombre:"A medio camino",tarjetas:t,n:t.length,color:HALF};}const c=cols.find(x=>x.id===id);if(!c)return null;const t=(c.tarjetas||[]).filter(x=>id!=="sinEmpezar"||x.local!==true);return {id,nombre:c.nombre,tarjetas:t,n:cuenta(t),color:KCOL[id]||"#9aa3a0"};}).filter(Boolean);}
 function drawPanel(){const {g}=texPanel.userData,w=768,h=640,k=T.kanban(),meta=T.meta();g.clearRect(0,0,w,h);g.fillStyle="#0e1220";g.beginPath();g.roundRect(4,4,w-8,h-8,26);g.fill();g.strokeStyle="#4a5a8a";g.lineWidth=8;g.stroke();
   g.fillStyle="#ffffff";g.font="800 64px "+FONT;g.fillText("Pendientes",36,76);
-  const toca=(meta&&meta.teToca)||[];g.fillStyle="#ffb04d";g.font="800 46px "+FONT;g.textAlign="right";g.fillText("Te toca: "+toca.length,w-36,72);g.textAlign="left";
+  // arriba, lo que te necesita (firmas, cuadros y esperas), el mismo número que su página, y cuántas de esas son firmas;
+  // en el sitio esa página no está, y queda lo que te toca
+  const toca=(meta&&meta.teToca)||[],nec=meta&&meta.teNecesita;g.fillStyle="#ffb04d";g.textAlign="right";
+  if(Array.isArray(nec)){const f=nec.filter(x=>x.clase==="firma").length;g.font="800 40px "+FONT;g.fillText("Te necesita: "+nec.length,w-36,60);g.font="700 24px "+FONT;g.fillText(f===1?"de esas, 1 es firma":"de esas, "+f+" son firmas",w-36,88);}
+  else{g.font="800 46px "+FONT;g.fillText("Te toca: "+toca.length,w-36,72);}g.textAlign="left";
   const stats=paredEnOrden(k).map(c=>[c.nombre,c.n,c.color]);
   stats.forEach(([l,n,c],i)=>{const x=36+(i%2)*356,y=96+Math.floor(i/2)*156;g.fillStyle="#1b2236";g.beginPath();g.roundRect(x,y,340,128,18);g.fill();g.fillStyle=c;g.fillRect(x,y,12,128);
     g.font="800 84px "+FONT;g.fillText(String(n),x+30,y+82);g.fillStyle="#ffffff";g.font="700 32px "+FONT;g.fillText(l,x+30,y+116);});
@@ -1032,6 +1093,13 @@ function abrirTablero(){sel=null;desks.forEach(pintarTag);const K=T.kanban()||{}
   const A=K.abiertas;if(A&&A.linea){if(A.principal)panel.append(mk("h4",null,A.principal.nombre));panel.append(mk("p","m",A.principal?A.principal.detalle:A.linea));if(A.hora)panel.append(mk("p","m",A.hora));if(!A.principal&&A.nota&&A.nota!==A.linea)panel.append(mk("p","m",A.nota));
     if((A.otros||[]).length){panel.append(mk("h4",null,"Otros proyectos"));const ul=mk("ul","list");A.otros.forEach(p=>ul.append(mk("li",null,p.renglon)));panel.append(ul);}}
   const toca=(meta&&meta.teToca)||[];if(toca.length){panel.append(mk("h4","toca","Te toca"));const ul=mk("ul","toca");toca.forEach(t=>ul.append(mk("li",null,t)));panel.append(ul);}
+  // el pronóstico (historia 8.339): la curva de lo que queda, un punto por día con foto (los días sin foto no se rellenan),
+  // la línea y las altas y los cierres de la semana. Los contadores de arriba no cambian
+  const P=K.pronostico;if(P&&P.linea){const bx=mk("div","pronostico"),pts=(P.puntos||[]).filter(p=>p&&typeof p.dia==="string"&&Number.isFinite(p.tareas));
+    if(pts.length){const NS="http://www.w3.org/2000/svg",W=320,H=80,nd=(t,a)=>{const n=document.createElementNS(NS,t);Object.entries(a).forEach(([k,v])=>n.setAttribute(k,String(v)));return n},dn=s=>Date.UTC(+s.slice(0,4),+s.slice(5,7)-1,+s.slice(8,10))/864e5,x0=dn(pts[0].dia),span=Math.max(1,dn(pts[pts.length-1].dia)-x0),top=Math.max(1,...pts.map(p=>p.tareas)),X=p=>(8+(W-16)*(dn(p.dia)-x0)/span).toFixed(1),Y=p=>(H-8-(H-16)*p.tareas/top).toFixed(1);
+      const sv=nd("svg",{viewBox:"0 0 "+W+" "+H,width:W,height:H,role:"img","aria-label":"Pendientes por día"});sv.appendChild(nd("polyline",{points:pts.map(p=>X(p)+","+Y(p)).join(" "),fill:"none",stroke:"#9cc2ff","stroke-width":2}));
+      pts.forEach(p=>{const c=nd("circle",{cx:X(p),cy:Y(p),r:3.5,fill:"#9cc2ff"}),t=nd("title",{});t.textContent=p.dia.slice(8,10)+"/"+p.dia.slice(5,7)+": "+p.tareas;c.appendChild(t);sv.appendChild(c);});bx.append(sv);}
+    bx.append(mk("p","m","Pendientes: "+P.linea));if(P.semana)bx.append(mk("p","m","Esta semana: "+P.semana.altas+" altas · "+P.semana.cierres+" cierres"));panel.append(mk("h4",null,"Cómo viene"),bx);}
   // lo que no se está trabajando no estira el detalle: con muchas, se abre a pedido, y sigue abierto cuando llega otra foto
   orden.forEach(c=>{const rows=c.tarjetas;if(!rows.length)return;const h=mk("h4",null,c.nombre+" · "+rows.length);h.style.color=c.color;panel.append(h);
     const lista=()=>{const ul=mk("ul","list");rows.forEach(r=>{const li=mk("li");li.append(Object.assign(mk("b",null,r.titulo||""),{translate:false}));if(c.id==="medio")li.append(mk("span","m",r.accion||""));else{li.append(mk("span","m",[r.quien,r.hora,r.espera?"espera "+r.espera:"",r.marca,r.motivo].filter(Boolean).join(" · ")));if(r.nota)li.append(Object.assign(mk("span","m",r.nota),{translate:false}));}ul.append(li);});return ul;};
@@ -1164,6 +1232,16 @@ function charlaConForma(d){return Boolean(d)&&typeof d==="object"&&!Array.isArra
 function hhmmDe(ms){const d=new Date(ms);return String(d.getHours()).padStart(2,"0")+":"+String(d.getMinutes()).padStart(2,"0")}
 // una sala nueva sale de la de la página, sin sus ids
 function moldeDeSala(){const c=document.getElementById("stage").cloneNode(true);c.removeAttribute("id");c.querySelectorAll("[id]").forEach(e=>e.removeAttribute("id"));c.classList.toggle("solo-mouse",etiquetasGuardadas()==="mouse");return c}
+// El tablero del equipo en Oficinas (historia 8.342): llega aparte, una vez, y se dibuja con las mismas tablas y el mismo
+// kanban que la oficina local, en su propio bloque. Sin permiso para verlo llega vacío y el bloque se esconde
+function pintarTableroCompartido(V){const sec=document.getElementById("tableroCompartido");if(!sec)return;sec.hidden=!V;if(!V)return;
+  document.getElementById("tableroLinea").textContent=V.linea||"";
+  const av=document.getElementById("tableroAviso"),aviso=(V.tocaAviso||[]).join(" · ");av.hidden=!aviso;av.textContent=aviso;
+  const ul=document.getElementById("tableroToca"),toca=V.teToca||[];ul.replaceChildren();toca.forEach(t=>ul.appendChild(el("li",null,t)));if(!toca.length)ul.appendChild(el("li","nada","Nada por ahora en el tablero."));
+  const datos=DATA;DATA={kanban:{columnas:V.columnas||[],anteriores:V.anteriores||[],medioCamino:[]},tablas:V.tablas||null,meta:{teToca:toca}};
+  // las dos funciones dibujan en su lugar de siempre salvo que se les diga otro (`destino`), por el rato que dura esto
+  renderTablas.destino="tableroTablas";renderBoard.destino="tableroKanban";
+  try{renderTablas();renderBoard();}finally{DATA=datos;renderTablas.destino=renderBoard.destino=null;}}
 function arrancarOficinas(){
   const $=id=>document.getElementById(id),sec=$("oficinas"),wrap=$("offices"),crews=$("crews"),back=$("back"),vacio=$("oficinasVacio"),avisoEl=$("oficinasAviso"),detalle=$("detalleOficina");
   let oficinas=new Map(),elegida=oficinaDelHash(location.hash),pedida=elegida,llego=false,cortada=false;const fichas=new Map();
@@ -1240,7 +1318,7 @@ function arrancarOficinas(){
   back.onclick=()=>seguro(()=>foco(null));new ResizeObserver(ubicar).observe(wrap);addEventListener("resize",ubicar);
   addEventListener("hashchange",()=>{const id=oficinaDelHash(location.hash);if(id!==elegida)seguro(()=>foco(id))});
   setInterval(()=>seguro(()=>pintarTodo(null)),60000);
-  function recibir(m){if(!m||m.type!=="oficinas")return;oficinas=aplicarOficinas(oficinas,m);llego=true;pintarTodo(m.entera?null:new Set((m.oficinas||[]).map(o=>o.id)));requestAnimationFrame(()=>wrap.classList.add("anim"))}
+  function recibir(m){if(m&&m.type==="tablero"){pintarTableroCompartido(m.tablero);return}if(!m||m.type!=="oficinas")return;oficinas=aplicarOficinas(oficinas,m);llego=true;pintarTodo(m.entera?null:new Set((m.oficinas||[]).map(o=>o.id)));requestAnimationFrame(()=>wrap.classList.add("anim"))}
   pintarVacio();
   // en la demo, un pedido común; en el sitio, la conexión. La página nunca le manda nada
   if(SOURCE==="demo"){fetch("/offices/demo.json",{credentials:"same-origin"}).then(r=>{if(!r.ok)throw new Error(String(r.status));return r.json()}).then(recibir).catch(e=>{console.error(e);cortada=true;pintarVacio();decir("No pude traer las oficinas de ejemplo.")});return;}

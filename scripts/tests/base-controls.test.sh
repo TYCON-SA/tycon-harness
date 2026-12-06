@@ -74,6 +74,14 @@
 #       pide la firma
 #   T9 (8.152) BaseControls_BenchAgainstBase_IsARule — el inventario real tiene el guion del banco de la base como regla
 #       con «sign_on_change», y un pedido que lo cambia sin la constancia es rojo
+#   T127 (T-512) BaseControls_WorkflowSignOnChange_AlwaysAsksTheOwner — un workflow con «sign_on_change» pide la
+#       constancia en cada cambio aunque la base y el pedido pasen (verde con ella); sin la marca, el mismo cambio entra
+#       sin constancia; el inventario real marca el ci.yml del público y el guion de su control
+#   T125 (T-469) BaseControls_PendingFromACopy_PrintsTheInstalledScript — con el arnés instalado, `pending` corrido con
+#       el guion de una copia imprime la firma con el guion instalado (y lo dice); sin instalación, con el propio
+#   T126 (T-469) BaseControls_SameFingerprintOtherBase_SameRowAndSameQuestion — la firma por huella con la base vieja y
+#       con la nueva (main avanzó y la rama la trajo) da la misma clave en la lista de la persona y el mismo cuadro; otra
+#       huella, otra clave; con --entries la base sigue contando
 #   Las constancias del dueño (por nombre): borrar o reescribir una del ancestro es rojo y pide la firma, con ella pasa;
 #       en el jsonl cuenta el renglón que falta y no el agregado; mudarla tal cual no cuenta; una carpeta que no se lista
 #       es «no pude medir»; sin carpeta la firma de un renglón borrado no tiene dónde ir
@@ -1429,6 +1437,34 @@ is "T55 sin la marca, el mismo cambio: verde" "0" "${RC}"
 has "T55 …entra sin constancia" "${T}/t55c.out" "la base y el pedido pasan: entra sin constancia"
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# T127 (T-512) · un workflow con «sign_on_change»: su cambio pide la constancia aunque la base y el pedido pasen
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# El workflow corre del pedido: el que lo cambia puede sacar el control que lo frenaría, y sus marcas («must_contain»)
+# no prueban lo que hace. 🔴 mutación: sin la marca, el pedido que cambia el workflow sale «entra sin constancia»
+t127_base() {
+  make_base "$1"
+  [ "$2" = 1 ] && inv "$1" 'j.workflows.find(w=>w.path===".github/workflows/ci.yml").sign_on_change=true'
+  commit "$1" "workflow marcado"
+  pr "$1"; printf '%s\n' '# un paso más, con las marcas intactas' >> "$1/.github/workflows/ci.yml"; commit "$1"
+}
+R="${T}/t127"; t127_base "${R}" 1
+run "${R}" "${T}/t127a.out"
+is "T127 cambiar el workflow con «sign_on_change» sin constancia: rojo" "1" "${RC}"
+has "T127 …pide la firma del dueño" "${T}/t127a.out" "afloja un control sin la constancia del dueño: .github/workflows/ci.yml"
+bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t127-pending.out" 2>&1
+ENTRIES="$(sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "${T}/t127-pending.out" | head -n 1)"
+mkdir -p "${R}/.tycon"; firma "${ENTRIES}" > "${R}/.tycon/control-changes.jsonl"; commit "${R}" "constancia"
+run "${R}" "${T}/t127b.out"
+is "T127 con la constancia del dueño: verde" "0" "${RC}"
+has "T127 …y lo dice" "${T}/t127b.out" "cambio de control aprobado: .github/workflows/ci.yml"
+R="${T}/t127c"; t127_base "${R}" 0
+run "${R}" "${T}/t127c.out"
+is "T127 sin la marca, el mismo cambio: verde" "0" "${RC}"
+has "T127 …entra sin constancia" "${T}/t127c.out" "la base y el pedido pasan: entra sin constancia"
+MARKED="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const w=(j.workflows||[]).find(x=>x.path===".github/workflows/ci.yml");const c=j.controls.find(x=>x.name==="workflow-shape");console.log(w&&w.sign_on_change===true&&(c.rules||[]).some(r=>r&&r.path==="scripts/ci/check-public-workflow.js"&&r.sign_on_change===true)?"si":"no")' "${ROOT}/scripts/ci/controls-from-base.json")"
+is "T127 el inventario real marca el ci.yml del público y el guion de su control con «sign_on_change»" "si" "${MARKED}"
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # T56 · las pasadas corren en modo pedido: el pre-commit lo sabe por TYCON_CHECKS_ON_PR, y los controles frenan igual
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # El freno de pendientes del pre-commit pide, fuera de un pedido, el renglón firmado en la máquina; en el servidor no hay
@@ -2228,6 +2264,77 @@ lacks "T124 …y no es una pasada la que frena" "${T}/t124.out" "la pasada del p
 for p in ${FRENOS}; do
   grep -F "afloja un control sin la constancia del dueño:" "${T}/t124.out" | grep -F "${p}" > /dev/null \
     && ok "T124 …pide la firma del dueño por ${p}" || no "T124 ${p} cambió y la revisión no pidió la firma del dueño"
+done
+
+# T125 (T-469) · `pending` corrido con el guion de una copia, en una máquina con el arnés instalado, imprime la firma con
+# el guion INSTALADO: con el de la copia el freno de las constancias la frena y el click del dueño se pierde. Sin
+# instalación (la CI, esta casa de prueba hasta acá), sigue imprimiendo el propio
+R="${T}/t125"; make_base "${R}"; pr "${R}"
+printf '%s\n' '{ "mode": "block", "allow": ["docs/permitido.txt", "docs/malo.txt"] }' > "${R}/scripts/ci/toy-rules.json"
+commit "${R}"
+bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t125-sin.out" 2>&1
+has "T125 sin arnés instalado, pending firma con su propio guion" "${T}/t125-sin.out" "bash '${SCRIPT}' approve"
+lacks "T125 …y no avisa de otro guion" "${T}/t125-sin.out" "guion del arnés instalado"
+CASA125="${T}/casa125"
+INST125="${T}/instalado125"
+mkdir -p "${CASA125}/.tycon/state" "${CASA125}/.claude" "${INST125}/scripts/ci"
+printf '#!/bin/sh\n' > "${INST125}/scripts/install-tycon-hooks.sh"
+cp "${SCRIPT}" "${INST125}/scripts/ci/run-base-controls.sh"
+ln -s "${INST125}" "${CASA125}/.claude/tycon-harness"
+printf '%s\n' '{"sources":[{"kind":"release"}]}' > "${CASA125}/.tycon/state/harness-state.json"
+HOME="${CASA125}" bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t125-con.out" 2>&1
+has "T125 con el arnés instalado, pending firma con el guion instalado" "${T}/t125-con.out" "bash '${INST125}/scripts/ci/run-base-controls.sh' approve"
+has "T125 …también la firma por rango" "${T}/t125-con.out" "(la lista la arma el guion desde el pedido): bash '${INST125}/scripts/ci/run-base-controls.sh' approve"
+has "T125 …y dice por qué no va con el de la copia" "${T}/t125-con.out" "la firma va con el guion del arnés instalado"
+lacks "T125 …y nunca con el guion de la copia" "${T}/t125-con.out" "bash '${SCRIPT}' approve"
+HOME="${CASA125}" bash "${INST125}/scripts/ci/run-base-controls.sh" pending --root "${R}" --base main --range main...pedido > "${T}/t125-inst.out" 2>&1
+lacks "T125 corrido con el instalado, no avisa de nada" "${T}/t125-inst.out" "la firma va con el guion del arnés instalado"
+
+# T126 (T-469) · la misma huella con otra base es el mismo pedido. El caso del 4/12: la firma por rango se pidió con la
+# base de main (7f563ae); main avanzó (55b5554) y la rama la trajo; pending dio la misma huella con la base nueva, y la
+# lista de la persona sumó un renglón y el cuadro cambió: dos clicks para lo mismo. Ahora: la misma clave (un renglón,
+# que la firma cierra entero), el mismo cuadro (el click de una sirve para la otra), aunque main traiga una explicación
+# de otro cambio de control. 🔴 sin el arreglo: la clave y el sello llevan la base
+R="${T}/t126"; make_base "${R}"; pr "${R}"
+printf '%s\n' '{ "mode": "block", "allow": ["docs/permitido.txt", "docs/malo.txt"] }' > "${R}/scripts/ci/toy-rules.json"
+lab_git -C "${R}" add -A > /dev/null 2>&1; lab_git -C "${R}" commit -qm "afloja el juguete" -m "Cambia-control: la lista del juguete suma docs/malo.txt" > /dev/null 2>&1
+VIEJA="$(lab_git -C "${R}" rev-parse main)"
+lab_git -C "${R}" checkout -q main
+printf 'otra cosa\n' > "${R}/docs/otro.txt"
+lab_git -C "${R}" add -A > /dev/null 2>&1; lab_git -C "${R}" commit -qm "otro pedido en main" -m "Cambia-control: otro control de otro pedido" > /dev/null 2>&1
+NUEVA="$(lab_git -C "${R}" rev-parse main)"
+lab_git -C "${R}" checkout -q pedido
+lab_git -C "${R}" merge -q --no-edit main > /dev/null 2>&1
+H_VIEJA="$(bash "${SCRIPT}" pending --root "${R}" --base "${VIEJA}" --range "${VIEJA}...HEAD" 2>/dev/null | grep -oE -- '--expect [0-9a-f]{64}' | head -n 1 | cut -d' ' -f2)"
+H_NUEVA="$(bash "${SCRIPT}" pending --root "${R}" --base "${NUEVA}" --range "${NUEVA}...HEAD" 2>/dev/null | grep -oE -- '--expect [0-9a-f]{64}' | head -n 1 | cut -d' ' -f2)"
+if [ -n "${H_VIEJA}" ] && [ "${H_VIEJA}" = "${H_NUEVA}" ]; then ok "T126 con la base vieja y la nueva, la misma huella"; else no "T126 la huella cambió con la base: «${H_VIEJA}» «${H_NUEVA}»"; fi
+CMP126="$(node -e '
+const [raiz, repo, script, vieja, nueva, huella] = process.argv.slice(1);
+const ow = require(raiz + "/scripts/lib/owner-window.js");
+const sl = require(raiz + "/scripts/lib/signature-list.js");
+const cmd = (b) => `bash ${script} approve --root ${repo} --base ${b} --range ${b}...HEAD --out .tycon/control-changes/ --expect ${huella}`;
+const a = cmd(vieja); const b = cmd(nueva);
+const ca = ow.canonicaDe(a); const cb = ow.canonicaDe(b);
+const firma = ca && ca.id;
+const qa = ow.cuadroPara({ firma, comando: a, palabras: ca.palabras, destino: "ses-a", sesion: "ses-a", casa: process.env.HOME, cwd: repo });
+const qb = ow.cuadroPara({ firma, comando: b, palabras: cb.palabras, destino: "ses-a", sesion: "ses-a", casa: process.env.HOME, cwd: repo });
+const out = [];
+out.push(sl.claveDe(firma, "ses-a", ca.palabras, { cwd: repo }) === sl.claveDe(firma, "ses-a", cb.palabras, { cwd: repo }) ? "clave-igual" : "clave-distinta");
+out.push(!qa.error && !qb.error && qa.sello === qb.sello ? "sello-igual" : `sello-distinto:${qa.error || ""}${qb.error || ""}`);
+out.push(!qa.error && qa.pregunta === qb.pregunta ? "pregunta-igual" : "pregunta-distinta");
+out.push(String(qa.pregunta || "").includes("otro control de otro pedido") ? "trae-main" : "sin-main");
+out.push(String(qa.pregunta || "").includes(vieja) ? "muestra-base" : "sin-base");
+// otra huella (otra lista): otra clave
+const otra = ow.canonicaDe(`bash ${script} approve --root ${repo} --base ${nueva} --range ${nueva}...HEAD --out .tycon/control-changes/ --expect ${"0".repeat(64)}`);
+out.push(sl.claveDe(firma, "ses-a", otra.palabras, { cwd: repo }) === sl.claveDe(firma, "ses-a", cb.palabras, { cwd: repo }) ? "otra-huella-misma-clave" : "otra-huella-otra-clave");
+// con --entries la base sigue contando: lo que se firma lo nombra el comando, contra esa base
+const e1 = ow.canonicaDe(`bash ${script} approve --root ${repo} --base ${vieja} --out .tycon/control-changes/ --entries []`);
+const e2 = ow.canonicaDe(`bash ${script} approve --root ${repo} --base ${nueva} --out .tycon/control-changes/ --entries []`);
+out.push(e1 && e2 && sl.claveDe(firma, "ses-a", e1.palabras, { cwd: repo }) !== sl.claveDe(firma, "ses-a", e2.palabras, { cwd: repo }) ? "entries-con-base" : "entries-sin-base");
+console.log(out.join(" "));
+' "${ROOT}" "${R}" "${SCRIPT}" "${VIEJA}" "${NUEVA}" "${H_NUEVA:-x}" 2>&1)"
+for esperado in clave-igual sello-igual pregunta-igual sin-main sin-base otra-huella-otra-clave entries-con-base; do
+  case " ${CMP126} " in *" ${esperado} "*) ok "T126 ${esperado}" ;; *) no "T126 esperaba ${esperado}: ${CMP126}" ;; esac
 done
 
 echo

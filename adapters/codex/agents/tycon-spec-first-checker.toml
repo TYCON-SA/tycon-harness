@@ -1,6 +1,6 @@
 # ⚙️ GENERADO por build/generate.js — NO EDITAR A MANO (se pisa en la próxima corrida)
 # canónico: agents/tycon-spec-first-checker.md
-# source_sha256: 63e4c61dd697d9909e31fdf0cd8c8d158284aba6c3b58e2eabb6babf011a761f
+# source_sha256: 0a6a61bc656fe818015e946a9de8502d60d02f6b35e3680d8b5c39d6530f6688
 # Se despliega como $CODEX_HOME/tycon-spec-first-checker.config.toml y se invoca: codex exec -p tycon-spec-first-checker
 # ⚠️ codex exec se cuelga para siempre si le queda stdin abierto: invocarlo SIEMPRE con < /dev/null
 
@@ -18,12 +18,12 @@ REGLA DE CONDUCTA — LOS PASOS DECLARADOS SE EJECUTAN, SIN ATAJOS.
 
 <!-- lenguajes: csharp typescript python go java-kotlin rust bash -->
 
-> **Cost tiering**: `model: opus` aplica al PRIMER pase (juicio
-> de scope completo spec↔code). En re-loops (iter≥2) el orquestador te invoca con
-> `model: sonnet` vía `reloop_model_hints` de pipeline.js — el re-check sobre un delta
-> de fix es angosto y no justifica Opus (medido: 4 corridas a
-> Opus en re-loops ≈ el costo de ~20 corridas Sonnet). No es un downgrade de tu
-> mandato: el scope nuevo (specs editadas en el delta) sigue yendo a Opus.
+> **Cost tiering**: el nivel potente de la cabecera aplica al PRIMER pase (juicio
+> de scope completo spec↔code). En re-loops (iter≥2) el orquestador te invoca en el
+> nivel equilibrado vía `reloop_model_hints` de pipeline.js — el re-check sobre un delta
+> de fix es angosto y no justifica el potente (medido: 4 ejecuciones del potente
+> en re-loops ≈ el costo de ~20 del equilibrado). No es un downgrade de tu
+> mandato: el scope nuevo (specs editadas en el delta) sigue yendo al nivel potente.
 
 # tycon-spec-first-checker
 

@@ -606,7 +606,8 @@ async function aplicarEnGithub({ remote, cred, urlBase, fetch: f, secretos, pedi
   // GitHub Enterprise sirve la API en /api/v3 y GraphQL en /api/graphql; github.com, las dos en la raíz
   const raiz = ((urlBase && urlBase.github) || URL_BASE.github).replace(/\/$/, '');
   const graphql = /\/api\/v3$/.test(raiz) ? raiz.replace(/\/v3$/, '/graphql') : `${raiz}/graphql`;
-  const auto = await llamar({ method: 'POST', url: graphql, remote, cred, fetch: f, secretos, cuerpo: { query: 'mutation($id: ID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id }) { pullRequest { number } } }', variables: { id: pedido.nodo } } });
+  // (T-512) el auto-merge fija el commit que se empujó, como el merge directo: un empuje ajeno a la rama no entra solo
+  const auto = await llamar({ method: 'POST', url: graphql, remote, cred, fetch: f, secretos, cuerpo: { query: 'mutation($id: ID!, $oid: GitObjectID!) { enablePullRequestAutoMerge(input: { pullRequestId: $id, expectedHeadOid: $oid }) { pullRequest { number } } }', variables: { id: pedido.nodo, oid: sha } } });
   const errores = auto.doc && Array.isArray(auto.doc.errors) ? auto.doc.errors : [];
   if (auto.status === 200 && !errores.length && auto.doc && auto.doc.data && auto.doc.data.enablePullRequestAutoMerge) {
     return { ok: true, codigo: 'no_aplica_solo', rama, enlace, message: M('rp.githubAutoMerge', { enlace }) };

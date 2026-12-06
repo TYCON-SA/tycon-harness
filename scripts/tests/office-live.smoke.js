@@ -8,6 +8,7 @@
 //   node scripts/tests/office-live.smoke.js --labels    sólo las etiquetas de personas cerca (8.234, AC 12)
 //   node scripts/tests/office-live.smoke.js --racks     sólo los racks con la memoria y el procesador de la máquina
 //   node scripts/tests/office-live.smoke.js --owner-needs   sólo la respuesta a una espera desde «Lo que te necesita» (8.234, AC 36)
+//   node scripts/tests/office-live.smoke.js --forecast  sólo el pronóstico de pendientes en el kanban y en el panel (8.339, E1)
 //
 // La oficina corre con una HOME de juguete; el navegador se busca en la carpeta personal de quien lo corre.
 // stable-data: las sesiones de juguete se fechan con el reloj real a propósito, porque la oficina viva compara contra
@@ -73,6 +74,79 @@ fs.writeFileSync(dir + '/topics.json', JSON.stringify({ version: 1, temas: Objec
     await page.waitForFunction(() => [...document.querySelectorAll('.temaTrabajos')].some((t) => t.textContent.includes('segunda parte')), null, { timeout: 8000 });
     check(await hoy.locator('.temaTrabajos:not([hidden])').count() === 1, 'E1: una foto nueva no la cierra');
     if (process.env.OFFICE_E1_SHOT) await page.locator('#tablas').screenshot({ path: process.env.OFFICE_E1_SHOT });
+  } finally {
+    await browser.close();
+    try { process.kill(lock.pid, 'SIGKILL'); } catch { /* ya salió */ }
+  }
+}
+
+// E1 (historia 8.339): el pronóstico de pendientes en la oficina de verdad, con 9 fotos de juguete que bajan. La línea
+// de arriba del kanban dice «Pendientes: …», y el panel de la pared, al tocarlo, trae la curva con un punto por día y la
+// misma línea. Deja la captura del panel en OFFICE_8339_SHOTS, o en una carpeta temporal que dice al terminar.
+async function forecastVisible(playwright) {
+  const BOARD = require(path.join(ROOT, 'scripts', 'tools', 'office', 'board.js'));
+  const shots = process.env.OFFICE_8339_SHOTS || fs.mkdtempSync(path.join(os.tmpdir(), 'office-8339-shots-'));
+  fs.mkdirSync(shots, { recursive: true });
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'office-8339-'));
+  const sdir = stateDir(home);
+  for (const d of ['active', 'adhoc', 'doing', 'coordination']) fs.mkdirSync(path.join(sdir, d), { recursive: true });
+  const sessions = path.join(claudeDir(home), 'sessions');
+  fs.mkdirSync(sessions, { recursive: true });
+  fs.writeFileSync(path.join(sessions, 's1.json'), JSON.stringify({ pid: process.pid, sessionId: 's1', name: 'Sand', status: 'busy', statusUpdatedAt: Date.now() }));
+  const saved = BOARD.save(sdir, { pendientes: [
+    { titulo: 'Lo que queda uno', estado: 'sin-empezar', grupo: 'Hoy', orden: 1 },
+    { titulo: 'Lo que queda dos', estado: 'espera', termina: 'antes del 28/12', grupo: 'Hoy', orden: 2 },
+  ] }, { home });
+  check(saved.code === 0, 'E1 (8.339): el tablero de prueba se guardó con board.js');
+  // nueve fotos de juguete, una por día hasta ayer, que bajan de 20 a 12 (la de hoy la pone la cuenta de ahora)
+  const pad = (n) => String(n).padStart(2, '0');
+  const fotos = {};
+  for (let i = 9; i >= 1; i--) {
+    const t = new Date(Date.now() - i * 24 * 3600 * 1000);
+    const day = `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`;
+    fotos[day] = { filas: 11 + i, tareas: 11 + i, altas: 0, cierres: 1, hora: `${day}T12:00` };
+  }
+  fs.writeFileSync(BOARD.paths(sdir).photos, `${JSON.stringify(fotos, null, 2)}\n`);
+  const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_OFFICE_NO_BROWSER: '1', TYCON_OFFICE_LINK: '0', TYCON_OFFICE_TEST: '1' };
+  const open = spawnSync(process.execPath, [OFFICE, '--open'], { input: '', env, encoding: 'utf8', timeout: 20000 });
+  const url = (open.stdout.match(/http:\/\/127\.0\.0\.1:\d+\/\?t=[0-9a-f]+/) || [])[0];
+  check(open.status === 0 && Boolean(url), `E1 (8.339): la oficina viva arrancó (${url || open.stderr.trim()})`);
+  if (!url) return;
+  const lock = JSON.parse(fs.readFileSync(path.join(sdir, 'office', 'server.json'), 'utf8'));
+  const browser = await playwright.chromium.launch();
+  try {
+    const page = await browser.newPage({ viewport: { width: 1360, height: 1100 } });
+    await page.goto(url);
+    await page.waitForFunction(() => window.tablero && window.tablero.started, null, { timeout: 45000 });
+    const line = await page.evaluate(() => (window.tablero.kanban() || {}).linea || '');
+    check(/ · Pendientes: [^·]+ · 1 espera una fecha de afuera$/.test(line), `E1 (8.339): la línea del kanban termina en el pronóstico (${line})`);
+    await page.locator('input[name="vista"][value="kanban"]').evaluate((r) => { r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); });
+    await page.waitForSelector('#boardBody p.sum');
+    // la página en inglés traduce la línea: «Pendientes» o «Pending»
+    const top = await page.locator('#boardBody p.sum').first().innerText();
+    check(/(?:Pendientes|Pending): /.test(top), `E1 (8.339): la línea de arriba del kanban, a la vista, dice el pronóstico (${top})`);
+    await page.locator('#stage').evaluate((e) => e.scrollIntoView({ block: 'start' }));
+    // el panel de la pared se abre tocándolo en la sala 3D: se prueba una grilla de puntos hasta que abre el detalle ancho
+    const stage = await page.locator('#stage').boundingBox();
+    let opened = false;
+    for (let y = 0.1; y < 0.9 && !opened; y += 0.08) {
+      for (let x = 0.05; x < 0.95 && !opened; x += 0.06) {
+        await page.mouse.click(stage.x + stage.width * x, stage.y + stage.height * y);
+        opened = await page.evaluate(() => { const p = document.getElementById('panel'); return !p.hidden && p.classList.contains('wide'); });
+        if (!opened) await page.keyboard.press('Escape');
+      }
+    }
+    check(opened, 'E1 (8.339): el panel de la pared se abre al tocarlo');
+    if (opened) {
+      const dots = await page.locator('#panel .pronostico svg circle').count();
+      check(dots === 10, `E1 (8.339): la curva trae un punto por día con foto, hoy incluido (${dots})`);
+      const said = await page.locator('#panel .pronostico').innerText();
+      check(said.includes(line.slice(line.indexOf('Pendientes: ') + 'Pendientes: '.length)), `E1 (8.339): el panel dice la misma línea (${said.replace(/\n/g, ' / ')})`);
+      check(/(?:Esta semana: \d+ altas · \d+ cierres)|(?:\d+.*\d+)/.test(said) && /semana|week/i.test(said), 'E1 (8.339): el panel dice las altas y los cierres de la semana');
+      const shot = path.join(shots, 'e1-pronostico-panel.png');
+      await page.locator('#panel').screenshot({ path: shot });
+      check(fs.existsSync(shot), `E1 (8.339): captura guardada en ${shot}`);
+    }
   } finally {
     await browser.close();
     try { process.kill(lock.pid, 'SIGKILL'); } catch { /* ya salió */ }
@@ -852,6 +926,12 @@ async function main() {
   if (process.argv.includes('--labels')) {
     await labelsClose(playwright);
     console.log(fails.length ? `E12 (8.234): FALLA (${fails.length})` : 'E12 (8.234): OK');
+    return fails.length ? 1 : 0;
+  }
+  // sólo el pronóstico de pendientes (8.339), con su propia oficina de juguete
+  if (process.argv.includes('--forecast')) {
+    await forecastVisible(playwright);
+    console.log(fails.length ? `E1 (8.339): FALLA (${fails.length})` : 'E1 (8.339): OK');
     return fails.length ? 1 : 0;
   }
   // sólo los números de tarea y las manos (8.198), con su propia oficina de juguete

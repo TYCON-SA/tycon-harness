@@ -215,6 +215,7 @@ item).
 | `work-item.close` | `id`, `hours` (or `seconds`), `comment`, `fields` | `id`, `hours`, `hoursAs` (`field` or `comment`), `unsupported` |
 | `work-item.find` | `tag`: the exact label | `tag`, `ids` (open and closed, from all pages) |
 | `work-item.read` | `id` | `id`, `estado`, `cerrado` (true or false) |
+| `work-item.status-comment` | `id`, `key`, `text` | the comment's `id`, `created`; `unchanged: true` if it already said the same |
 
 `estimate` has its own shape (`{ value, unit, hours?, level?, version? }`, with `unit` in `hours`, `days` or `points`);
 the layer validates it before calling the connector and one without shape is `rechazado`. Where it is kept is decided
@@ -230,6 +231,19 @@ by the connector, which declares it in `capabilities.estimate`.
 | `change-request.read` | `number` | `number`, `state` (`open`, `merged` or `closed`), `draft`, `autoComplete`, `inQueue`, `mergedAt`, `mergeCommit`, `title`; one that does not exist is `no_encontrado` |
 | `change-request.files` | `number` | the paths of the files the pull request changes; the pull request keeper reads it to know whether it carries a control change record |
 | `change-request.update` | `number`, `expectedHead` | `updated`: brought the target branch into the pull request branch on the platform, only if the head is still `expectedHead`; with another head or a conflict, `rechazado`. The pull request keeper asks for it |
+| `change-request.status-comment` | `number`, `key`, `text` | the comment's `id`, `created`; `unchanged: true` if it already said the same |
+
+**The live comment of a run** (`*.status-comment`, T-521): one comment per target, which the connector creates the
+first time and then edits in place. It finds it by the run's hidden marker, which the core puts in `text`
+(`statusMarker(key)` in the contract); it only edits one with that marker written by the same account, and leaves it
+alone when the text is the same. A comment list that was not read in full is `no_medido`: with it, it would create
+another. The run's writer calls it in the background (`skills/tycon-pipeline/scripts/lib/status-comment-writer.js`); a
+`no` never stops the run. Today: GitHub and GitLab on the pull request and the issue; Azure DevOps on the pull request
+(a thread born closed, so it does not block completion) and on the work item; ClickUp on the task. The Azure DevOps work
+item stores sanitized HTML and ClickUp stores plain text: there the marker is visible (the contract's `statusToken`, a
+small line at the bottom) and is found with `hasStatusMark`, because an HTML comment is either removed or shown as
+text. `pipeline.status_comment: off` in the organization's configuration turns it off, or `TYCON_STATUS_COMMENT=0` in
+one session.
 
 `change-request.open` has its own shape (the contract's `openProblem`): branches without disguised options or `..`, a
 text that does not start with `-` or `@`. The layer validates it before calling the connector. If the platform has no

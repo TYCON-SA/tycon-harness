@@ -877,6 +877,8 @@ function decirRenglonesDelCierre(marker, dump, runDir) {
     fin = RL.final({ dump, runDir: runDir || marker.runDir, stateDir: STATE_DIR });
     for (const l of ls) process.stderr.write(`[corrida] ${l.text}\n`);
     process.stderr.write(`[corrida] ${fin}\n`);
+    // la última versión del comentario vivo, con el renglón final (T-521): de fondo, nunca frena el cierre
+    try { require('./status-comment-writer.js').launch({ marker, final: fin, measure: true }); } catch (_) { /* no frena */ }
   } catch (e) {
     process.stderr.write(`[corrida] no pude armar los renglones de la corrida (${e.message})\n`);
     return;
@@ -1243,6 +1245,8 @@ function cmdClear(rest = []) {
       // Las firmas de la corrida, del registro común: las de sus sesiones entre el arranque y este cierre. Que falle no
       // frena el archivo: queda `no_medido` con su motivo.
       dump.firmas = firmasDelVolcado(dump);
+      // T-520: requisito, plan y revisores para el sitio (nunca lanza)
+      dump.historia = require('./story-trail.js').historiaDelVolcado(marker);
       const safeStory = String(marker.storyId).replace(/[^\w.-]/g, '_');
       const ts = nowIso().replace(/[:.]/g, '').slice(0, 15);
       // 1) Historia global (sobrevive aunque el repo no exista).

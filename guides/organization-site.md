@@ -214,6 +214,14 @@ ni credenciales), con tope de largo, sin ningún id de sesión entero y con un t
 quedan afuera se cuentan. Si la tarjeta no tiene filas, dice por qué: la ejecución es anterior a la tarjeta, la máquina
 no tenía el registro, no hubo firmas o no se pudieron leer.
 
+Arriba de todo, la tarjeta **«La historia de punta a punta»** junta en un lugar lo que pidió la historia y cómo se hizo:
+el requisito (el título y sus criterios), el plan (cuándo y cómo se aprobó, y los títulos del plan aprobado), los commits
+(cuántos archivos y en qué repos, y el número de cada pedido), las pruebas (cómo terminaron y cuántas quedaron en rojo) y
+los revisores (quién implementó, quién revisó, en cuántas vueltas y cuántos hallazgos dejó cada uno, con el código de la
+regla). Del plan viajan sólo sus títulos y de los hallazgos sólo la cuenta: el texto del plan, el motivo de cada hallazgo
+y los archivos que nombra se quedan en la máquina. Una parte que la ejecución no trajo dice «no medido» y por qué; las
+ejecuciones de antes de la tarjeta lo dicen una vez.
+
 **Qué hacer:** una ejecución que «quedó en el 4» puede estar en curso o abandonada; su detalle dice hasta dónde llegó.
 Una persona ve sólo las ejecuciones de sus máquinas confirmadas; quien mantiene ve todas.
 
@@ -371,7 +379,7 @@ fichas del tablero»).
 
 El tablero de la noche mide el arnés y los proyectos en seis preguntas. El sitio muestra esas fichas en su pestaña, con
 el mismo número que el tablero. Arnés agrupa las suyas por pregunta: son cuatro de las seis, porque las fichas de las otras
-dos están en Proyectos y en Ejecuciones, en una grilla arriba de su tabla. Son 29 (19 en Arnés, 7 en Proyectos y 3 en
+dos están en Proyectos y en Ejecuciones, en una grilla arriba de su tabla. Son 30 (20 en Arnés, 7 en Proyectos y 3 en
 Ejecuciones), todas de la organización: sólo las ve quien mantiene. Una persona ve sus pestañas como antes.
 
 **En Arnés:**
@@ -392,6 +400,7 @@ Ejecuciones), todas de la organización: sólo las ve quien mantiene. Una person
 - **Escapes concentrados en una sola regla** (`escapes_regla_dominante`). Si lo que se escapa de los controles viene casi todo de una sola regla.
 - **Reglas candidatas a retiro: probadas, que nunca encontraron nada** (`reglas_candidatas`). Reglas que saben ponerse rojas y nunca encontraron nada con recorrido de sobra.
 - **Reglas que el banco de pruebas probó de verdad** (`reglas_probadas`). Una regla sin prueba que la obligue a marcar no se juzga: sale «sin probar», nunca candidata.
+- **Revisores para revisar: frenan poco y cuestan mucho** (`revisores_costo_beneficio`). Cuántos revisores casi nunca ven arreglado lo que avisan y gastan muchos tokens por lanzamiento: la marca sólo propone dejarlos para los cambios críticos; decide una persona.
 - **Commits por carril: pipeline, atajo declarado o ninguno** (`carriles`). Cuántos commits pasaron por el pipeline, cuántos por un atajo declarado y cuántos por ninguno.
 - **Máquinas con una vuelta atrás vigente: no se actualizan solas** (`vueltas_atras`). Cuántas máquinas deshicieron una actualización y la retienen hasta que sale una versión posterior.
 - **Máquinas con el freno de producción fuera del origen de hoy** (`origen_freno`). Cuántas máquinas tienen el freno de producción instalado desde el origen viejo o desde otro. Con ninguna, el instalador deja de aceptar el viejo.
@@ -573,6 +582,18 @@ la carpeta personal ni las claves que se reconocen. La conversación viaja apart
 entiende, y el sitio la guarda sólo en memoria: nada de la oficina queda en su disco. Así, quien mantiene ve en vivo qué
 hace cada dev; cada dev lo sabe por la línea de la huella.
 
+**El tablero del equipo, una sola vez.** Cuando el tablero vive en el sitio, ninguna máquina lo manda en su foto: cada
+oficina muestra sólo lo suyo, sus sesiones con sus firmas y su «Te toca». El tablero se dibuja una vez, arriba de las
+oficinas, en «El tablero del equipo»: sus filas en sus columnas, su «Te toca», sus tablas y la hora del último cambio,
+dicha en la zona de la máquina que lo cambió. Una fila que ya hace una sesión no se repite: se ve en la oficina de esa
+sesión. Lo ve siempre quien mantiene, y una persona sólo con `site.offices.visibility: everyone`, porque el tablero cuenta
+el trabajo de todas las máquinas. En la oficina local de cada máquina se ven las dos cosas juntas, como antes.
+
+En el sitio una fila va a la columna de su estado: su pedido no la mueve a «Esperan entrar» ni a «Terminados», y una
+firma de una sesión que ya se cerró no pasa sola a «Sin sesión». Eso lo sigue haciendo la oficina local de cada máquina.
+Para que nada se cuente dos veces, el modo compartido pide el arnés al día en todas las máquinas: una que no lo está
+sigue mandando las filas del tablero en su foto, y el sitio la dibuja como hoy, con esas filas en su oficina.
+
 <!-- maintainers-only -->
 **Cómo funciona por dentro.**
 - **La red.** Cada máquina abre una conexión de salida al sitio (`wss://`, puerto 443). Nada entra a la máquina.
@@ -586,6 +607,11 @@ hace cada dev; cada dev lo sabe por la línea de la huella.
 - **Un proceso por máquina.** Corre de fondo, avisa cada cambio y vive mientras haya sesiones abiertas.
 - **Las rutas de la máquina.** `/live/machine` y `/live/enroll` quedan fuera del candado de la plataforma: la máquina
   entra con su clave, no con una sesión del navegador.
+- **El tablero compartido.** `/live/board` es la puerta del tablero de la oficina guardado en el sitio, también fuera
+  del candado. Cada pedido va firmado con la clave de la máquina, y el sitio sólo atiende a una aprobada, con una
+  persona confirmada. El tablero vive en el disco del sitio (`SITE_DATA_DIR/board/`), con la historia de quién cambió
+  qué. Sin `SITE_DATA_DIR`, el sitio contesta que no guarda el tablero. Lo frena un tope propio por dirección y por
+  clave, con los mismos números que las oficinas.
 
 <!-- /maintainers-only -->
 
@@ -597,7 +623,8 @@ espera la máquina se descarta y corta la conexión.
 candado de la plataforma de un sitio ya instalado no se entera solo. En Azure, se corre una vez la orden de
 `--excluded-paths` de la receta, que ya las nombra; en la receta local con túnel, se las deja libres en el candado del
 túnel. Lo comprueba la prueba sin sesión: `node scripts/site/check-deploy.js --url https://<dirección del sitio>`, que
-avisa «falta el paso de una vez» si el candado las tapa.
+avisa «falta el paso de una vez» si el candado las tapa. Con el tablero compartido se suma `/live/board`: un sitio
+instalado antes corre esa orden otra vez.
 
 **Al reiniciar o actualizar el sitio.** Cuando la plataforma avisa que apaga la instancia vieja, el sitio cierra cada
 conexión de máquina pidiéndole que reconecte (el código 1012), y la máquina vuelve enseguida. Si una máquina reconecta
@@ -849,12 +876,28 @@ lo declarado y el archivo como quedaría, para copiarlo y abrir el pedido a mano
   separados por coma): con una lista, el sitio no deja proponer un modelo que no esté en ella, y una máquina que igual
   lo reciba usa el del dev y avisa. Con tablas, permitidos o la fila de la noche, el perfil tiene que pedir la versión
   del arnés que los lee.
-- **El proceso de la noche**: una fila con su proveedor (Anthropic u Ollama) y su nivel (`models.nightly`). El modelo
-  sale de la misma tabla: «hoy: gemma4:31b-cloud», o «sin modelo cargado para este nivel», que no deja proponer (de
-  noche no hay dev, así que «el del dev» no vale). Pasar de Ollama a Haiku es elegir Anthropic en esa fila. La fila
-  dice también el nombre de la variable secreta que el pipeline de la noche necesita (`OLLAMA_API_KEY` o
-  `ANTHROPIC_API_KEY`); la llave se crea en el pipeline y nunca pasa por el perfil. Sin la fila, la noche corre igual, pero no redacta con un modelo: ni
-  los aprendizajes, ni las propuestas de hallazgos, ni los temas de la oficina.
+- **El proceso de la noche**: una fila donde el equipo elige una vez, para toda la noche (los aprendizajes, las
+  propuestas de hallazgos y los temas de la oficina), la **forma**, el **proveedor** y el **modelo** (`models.nightly`):
+
+  | Forma | Anthropic | OpenAI | Ollama |
+  |---|---|---|---|
+  | Suscripción | ✅ (el token de `claude setup-token`) | ⏳ todavía no: falta medir cuánto dura su token | ❌ Ollama Cloud se usa con su llave |
+  | Llave de API | ✅ | ✅ | ✅ (Ollama Cloud) |
+  | Local | ❌ no tiene modelos locales | ❌ sus modelos abiertos se corren con Ollama | ✅ (con su dirección) |
+
+  Las que no existen o todavía no se hacen salen deshabilitadas en el selector, con su motivo, y el sitio no deja
+  proponerlas. La llave es una sola, la variable secreta `NIGHTLY_MODEL_KEY` del pipeline de la noche: con la
+  suscripción de Anthropic, el token que da `claude setup-token`; con una llave de API, esa llave. Local no lleva
+  llave, pero el agente que corre la noche tiene que alcanzar el servidor de Ollama (la dirección, por defecto
+  `http://localhost:11434`). Con Anthropic el modelo es un apodo (haiku, sonnet, opus o fable) y el tope obligatorio
+  deshabilita los que lo pasan; con OpenAI y Ollama se escribe su nombre, con las sugerencias de su tabla y de la lista
+  de permitidos. Con OpenAI conviene un modelo sin razonamiento: en uno que razona, el tope de la respuesta cuenta
+  también lo que razona, y las propuestas cortas de las fichas pueden salir siempre cortadas. La llave se crea en el pipeline y nunca pasa por el perfil. **Antes de elegir la suscripción de
+  Anthropic**, las copias de `instinct-proposals.yml` y `dependency-audit.yml` del repo de operaciones tienen que estar
+  al día: son las que instalan la CLI de `claude`, que sólo esa forma usa. La forma vieja de la fila (proveedor y
+  nivel, con `OLLAMA_API_KEY` o `ANTHROPIC_API_KEY`) sigue andando y se muestra como su equivalente; al guardar la fila
+  queda con la forma nueva, y desde ahí hay que crear `NIGHTLY_MODEL_KEY`. Sin la fila, la noche corre igual, pero no
+  redacta con un modelo: ni los aprendizajes, ni las propuestas de hallazgos, ni los temas de la oficina.
 - **Dónde corren las pruebas completas antes de sumar un cambio** (antes de mergear: de sumarlo a la rama principal): en la máquina o en el servidor, repo por repo, un renglón por repo
   (✎ abre sus datos). Un repo sin pipeline de pruebas completas dice qué pasa con su regla. Queda en
   `team-repos.json`, en el repo del perfil. Lo revisa quien mantiene.
@@ -995,6 +1038,14 @@ lo declarado y el archivo como quedaría, para copiarlo y abrir el pedido a mano
   que ya no vive (de 1 a 365; sin valor, 2). Con cuánto disco libre, en porcentaje, avisa el arranque (de 1 a 99; sin
   valor, 15). Nunca se borra algo con trabajo sin guardar, y el aviso de disco sólo muestra los comandos de limpieza.
   Una máquina puede pisar los tres en su configuración. Queda en `team-profile.json` → `maintenance`.
+- **El pipeline**: si una ejecución ofrece cortar la sesión en «Aprobar el plan» y en «Hallazgos», los dos pasos que
+  esperan a una persona. Con el corte, la espera no arrastra la conversación a cada turno: la sesión nueva arranca con
+  un aviso que dice qué ejecución retomar. Nunca se ofrece con un revisor, el pase adversarial o la revisión del plan en
+  vuelo. Sin valor, `off`: la ejecución sigue en la misma sesión. Una máquina lo pisa con `TYCON_PIPELINE_CUT`. Queda en
+  `team-profile.json` → `pipeline.cut_session`. Y si la ejecución escribe su comentario vivo (los pasos y cada criterio)
+  en el pedido de cambio y en la tarjeta de la historia, uno solo que se edita en el lugar. Sin valor, `on`; con `off`
+  no comenta en ninguna máquina de la organización. Una sesión lo apaga para ella con `TYCON_STATUS_COMMENT=0`. Queda en
+  `team-profile.json` → `pipeline.status_comment`.
 - **Integraciones**: qué servicios usa cada máquina (el reloj de horas, la memoria, el buzón, la noche, el índice de
   código de CodeGraph); una máquina puede apagar una para ella sola. Con CodeGraph prendido, el instalador se lo instala
   a cada dev y el arnés avisa si una máquina no lo tiene. Queda en `team-profile.json`, en el repo del perfil. Lo
@@ -1853,7 +1904,7 @@ quien corre el alta, como los otros secretos. Sin los dos, la pestaña Configura
 - **Inicio de sesión:** dos candados. Delante, el inicio integrado de la plataforma con el mismo registro de Entra ID.
   Detrás, el del sitio, que decide con su lista. `/healthz`, `/livez`, la página «Saliste» con lo que carga y `/idioma` quedan fuera del candado (sin eso, con el
   candado vencido, «Saliste» pasa antes por su inicio de sesión). Un sitio ya instalado se corrige una vez:
-  `az containerapp auth update -g <grupo> -n <app> --excluded-paths /healthz,/health,/livez,/saliste,/idioma,/static/site.css,/static/site.js,/static/fonts/lato-400.woff2,/static/fonts/lato-700.woff2,/live/machine,/live/enroll`; y para que los topes por dirección valgan, `az containerapp update -g <grupo> -n <app> --set-env-vars SITE_TRUST_PROXY=1`. Con `microsoftAccounts`
+  `az containerapp auth update -g <grupo> -n <app> --excluded-paths /healthz,/health,/livez,/saliste,/idioma,/static/site.css,/static/site.js,/static/fonts/lato-400.woff2,/static/fonts/lato-700.woff2,/live/machine,/live/enroll,/live/board`; y para que los topes por dirección valgan, `az containerapp update -g <grupo> -n <app> --set-env-vars SITE_TRUST_PROXY=1`. Con `microsoftAccounts`
   en el archivo de configuración se elige el modo:
   - `organization` (por defecto): un solo inquilino. Si el registro tiene «asignación requerida», las personas se
     asignan una por una en el portal (asignar un grupo pide una licencia Entra ID P1/P2).

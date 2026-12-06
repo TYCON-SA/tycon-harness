@@ -86,6 +86,9 @@ const FIELDS = {
     medioCamino: list(record({ titulo: text, quien: text, accion: text })),
     medioCaminoNoSe: text,
     medioCaminoLeido: text,
+    // el pronóstico de pendientes (historia 8.339): sin modo compartido viaja en cada foto; con modo compartido, una sola
+    // vez, del tablero del sitio (8.342). Viaja lo que dibuja el panel: la línea, la curva y la semana
+    pronostico: record({ linea: text, puntos: list(record({ dia: text, tareas: count })), semana: record({ altas: count, cierres: count }) }),
   }),
   tablas: record({ hoy: TABLE, pendientes: TABLE, hechos: TABLE }),
   // la vista «Flujo»: cuántas historias de la máquina hay en cada caja del recorrido y cuáles esperan una de las tres firmas
@@ -93,6 +96,11 @@ const FIELDS = {
     cajas: list(record({ id: oneOf(FLOW_BOXES), nombre: text, pasos: list(text), cantidad: count, firmas: count, historias: list(record({ titulo: text, quien: text, paso: text, firma: text })) })),
     firmas: count,
     firmasLinea: text,
+    // el trabajo en curso sin ejecución del pipeline, de las mismas tarjetas de «En curso» del kanban, y el renglón de
+    // cada columna que dice cuánto de ella cuenta Flujo: así los números de las dos vistas cierran (T-538)
+    sinPipeline: record({ cantidad: count, trabajos: list(record({ titulo: text, quien: text })) }),
+    enCurso: record({ total: count, conPipeline: count }),
+    cierre: list(record({ id: oneOf(KANBAN_COLUMNS), nombre: text, total: count, delFlujo: count })),
   }),
   meta: record({ esperan: record({ dueno: list(text), main: list(text), sesion: list(text) }), actualizado: text, pedidosLeidos: text, teToca: list(text), tocaAviso: text, trabado: list(record({ titulo: text, filas: list(text) })), extra: number, puestos: list(list(number)), sitio: text, quietMin: number, recorte: text,
     // la memoria y el procesador en uso, para los racks: sólo los dos porcentajes, nada que diga qué máquina es
@@ -125,6 +133,8 @@ const LOCAL_ONLY = Object.freeze({
   'kanban.columnas.tarjetas.cls': 'el color de la hora de una tarjeta lo calcula la página desde `hora`; la clase no se usa',
   'tablero.actualizado': 'la hora en que se escribió el tablero llega en `kanban.escrito`, que viaja',
   'tablero.teToca': 'lo que te toca llega en `meta.teToca`, que lo junta con las firmas y viaja',
+  // con el tablero en el sitio (historia 8.342) el sitio arma el suyo una vez: cada máquina no lo manda en su foto
+  tableroVista: 'el tablero compartido armado en esta máquina: el sitio arma el suyo una vez y no lo repite en cada oficina',
   // las historias de los proyectos de la persona son de cada máquina: ni sus tarjetas ni sus filas ni sus avisos salen
   'kanban.historias': 'las filas y los avisos de las historias de los proyectos de esta máquina: en el sitio no dicen nada de la máquina que mira',
   'kanban.abiertas': 'el número de historias abiertas de los proyectos de esta máquina, por grupo: es de la máquina que lee, no de la que mira',
@@ -133,7 +143,18 @@ const LOCAL_ONLY = Object.freeze({
   'tablas.pendientes.filas.local': 'marca la fila de un proyecto de esta máquina, que no viaja entera',
   'tablas.pendientes.filas.seccion': 'el título «De tus proyectos» va sólo con las filas de proyecto, que no viajan',
   'flujo.porEmpezar': 'las historias listas de los proyectos de esta máquina, sin sesión: como sus tarjetas del kanban, son de la máquina que lee, no de quien mira',
-  'meta.teNecesita': 'la página de lo que te necesita es de la oficina local: desde ella se le contesta a una sesión de esta máquina',});
+  'meta.teNecesita': 'la página de lo que te necesita es de la oficina local: desde ella se le contesta a una sesión de esta máquina',
+  // el pronóstico de pendientes (historia 8.339): la línea ya dice lo que la página muestra de cada uno
+  'kanban.pronostico.estado': 'si baja, crece o está estable lo dice la línea, que viaja',
+  'kanban.pronostico.ritmoSemana': 'el ritmo por semana va escrito en la línea, que viaja',
+  'kanban.pronostico.vaciaEl': 'la fecha en que se vacía va escrita en la línea, que viaja',
+  'kanban.pronostico.esperanFecha': 'cuántas esperan una fecha de afuera va escrito en la línea, que viaja',
+  'kanban.pronostico.dias': 'cuántos días con foto hay lo dicen los puntos de la curva, que viajan, y la línea cuando es «sin dato»',
+  'kanban.pronostico.saltadas': 'cuántas fotos rotas no cuentan va escrito en la línea, que viaja',
+  'kanban.pronostico.aviso': 'el aviso de que el tablero crece viaja en `meta.tocaAviso`, con los otros avisos del tablero',
+  'kanban.pronostico.motivo': 'el motivo de un pronóstico sin dato trae el error de leer un archivo de esta máquina; la línea, que viaja, ya dice que no se pudo leer',
+  'kanban.pronostico.puntos.altas': 'el panel muestra las altas de la semana, que viajan sumadas en `semana`; las de cada día no se dibujan',
+  'kanban.pronostico.puntos.cierres': 'el panel muestra los cierres de la semana, que viajan sumados en `semana`; los de cada día no se dibujan',});
 
 // La conversación de una sesión: lo que devuelve la ruta local de la conversación (`readConversation`), con cada texto
 // hasta CHARLA_TEXT_MAX. `recortada`: no entraba en 64 KB y se sacaron los mensajes más viejos.
@@ -306,6 +327,15 @@ const signedText = (site, nonce) => `${SIGNATURE_PREFIX}|${siteAddress(site)}|${
 /** ¿El desafío trae un nonce de 32 bytes? */
 const validNonce = (nonce) => typeof nonce === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(nonce) && Buffer.from(nonce, 'base64').length === NONCE_BYTES;
 
+// El pedido al tablero compartido (`POST /live/board`, historia 8.340): la máquina firma la dirección del sitio, la hora
+// y la huella del cuerpo, y lo manda en tres encabezados. Lo arman la máquina y el sitio con la misma función.
+const BOARD_SIGNATURE_PREFIX = 'tycon-board-v1';
+const BOARD_HEADERS = Object.freeze({ key: 'x-tycon-board-key', time: 'x-tycon-board-time', signature: 'x-tycon-board-signature' });
+/** La huella del cuerpo: sha256 en hexadecimal de sus bytes tal como viajan. */
+const bodyHash = (body) => crypto.createHash('sha256').update(Buffer.isBuffer(body) ? body : Buffer.from(String(body))).digest('hex');
+/** Lo que firma la máquina para un pedido al tablero: la hora en milisegundos y la huella del cuerpo. */
+const boardSignedText = (site, hora, hash) => `${BOARD_SIGNATURE_PREFIX}|${siteAddress(site)}|${hora}|${hash}`;
+
 /** La dirección de la conexión de la máquina, o null si la dirección del sitio no es web. */
 function machineUrl(site) {
   try {
@@ -320,4 +350,4 @@ const fingerprintOf = (publicKey) => crypto.createHash('sha256').update(Buffer.f
 /** La huella como la ven las personas: sus primeros 16 caracteres en grupos de cuatro, igual en la máquina y en el sitio. */
 const displayFingerprint = (fingerprint) => String(fingerprint).slice(0, 16).match(/.{1,4}/g).join('-');
 
-module.exports = { FIELDS, LOCAL_ONLY, CHARLA, TEXT_MAX, CHARLA_TEXT_MAX, CHARLA_EVERY_MS, CHARLA_GAP_MS, MAX_MESSAGE_BYTES, AGENT_STATES, validHour, pick, fitPhoto, pickCharla, sessionName, MESSAGES, CAPABILITIES, CLOSE, SITE_HEADER, SIGNATURE_PREFIX, NONCE_BYTES, siteAddress, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint };
+module.exports = { FIELDS, LOCAL_ONLY, CHARLA, TEXT_MAX, CHARLA_TEXT_MAX, CHARLA_EVERY_MS, CHARLA_GAP_MS, MAX_MESSAGE_BYTES, AGENT_STATES, validHour, pick, fitPhoto, pickCharla, sessionName, MESSAGES, CAPABILITIES, CLOSE, SITE_HEADER, SIGNATURE_PREFIX, NONCE_BYTES, siteAddress, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint, BOARD_SIGNATURE_PREFIX, BOARD_HEADERS, bodyHash, boardSignedText };

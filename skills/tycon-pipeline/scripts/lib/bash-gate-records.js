@@ -329,6 +329,8 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
       const siguientes = [];
       for (const texto of pendientes) {
         for (const g of guionesDeShellEnDisco(texto, [...new Set([cwd, sesion])], instalados)) {
+          const deCopia = AR.firmaConGuionDeCopia(g.archivo, cmd, instalados);
+          if (deCopia) { out.push(deCopia); continue; }
           if (g.grande && (!g.texto || /control-changes|exemptions|runtime-waivers|approvals\.jsonl|adversarial-skips|pending-approvals/i.test(g.texto))) {
             out.push(`${g.archivo} (un guion que no se lee entero y nombra una constancia)`);
           }
@@ -667,6 +669,9 @@ function constanciasTocadas(cmd, cwd, stateDir = null, sesion = cwd) {
           }
         }
       }
+    } else if (c === 'git merge-file') {
+      // escribe el resultado sobre su primer archivo (T-511): bash-gate-git-batch.js `archivosDeMergeFile`
+      out.push(...require('./bash-gate-git-batch.js').archivosDeMergeFile(args).filter(es));
     } else if (['git merge', 'git reset', 'git cherry-pick', 'git revert', 'git read-tree', 'git rebase', 'git pull', 'git stash', 'git switch', 'git checkout', 'git branch', 'git update-ref', 'git symbolic-ref', 'git fetch', 'git push', 'git remote', 'git config'].includes(c)) {
       const desde = base;
       out.push(...constanciasDeOtraRama(c, args, base, constanciaDeGit, { tramo, comando: cmd, previos: todos.slice(0, iTramo), anidado: (sub) => constanciasTocadas(sub, desde, stateDir) }).map((p) => `${tramo.trim()} (${p})`));

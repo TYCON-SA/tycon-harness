@@ -104,15 +104,24 @@ const esTrozoDeMemoria = (rel) => rel === INDICE_DE_MEMORIA || new RegExp(`^${ME
 // después de la última vuelta, así que es papeleo como la evidencia. Sólo esa ruta exacta: el resto de `.tycon/` (la
 // configuración del repo) y las demás carpetas ocultas siguen pidiendo otro ok
 const EXENCIONES_DE_RUNTIME = '.tycon/runtime-waivers.jsonl';
+// …y su carpeta, un archivo por firma (T-515)
+const CARPETA_DE_EXENCIONES_DE_RUNTIME = '.tycon/runtime-waivers';
 const CONFIGURACION = /^(package(-lock)?|npm-shrinkwrap|tsconfig[\w.-]*|jsconfig)\.json$/;
 // un informe de la carpeta qa/: un `.md` hijo directo de una carpeta `qa`, en cualquier nivel
 const ES_INFORME_DE_QA = /(^|\/)qa\/[^/]+\.md$/;
 const INFORMES_DE_QA = ':(glob)**/qa/*.md';
+// los registros y las capturas que deja una corrida en su carpeta, además de su evidencia (`.json`, `.jsonl`, `.md`)
+const DATOS_DE_LA_CORRIDA = /\.(txt|log|png|jpe?g|gif|webp|csv)$/i;
 function esPapeleoDeLaHuella(rel, modo) {
   if (modo === '120000') return false;
+  // en la carpeta de una corrida, los registros y las capturas son papeleo: salen en un pedido sólo si alguien los commitea, y
+  // no son código. Sólo esos tipos y como archivos comunes: un guion (un `.js` puesto ahí puede ser un atajo), un
+  // ejecutable o un enlace siguen contando
+  if (rel.startsWith(`${EVIDENCIA}/pipeline-runs/`) && DATOS_DE_LA_CORRIDA.test(rel)) return modo === '100644';
   if (rel.startsWith(`${EVIDENCIA}/`)) return /\.(json|jsonl|md)$/.test(rel);
   if (rel.startsWith(`${MEMORIA}/`) || rel === INDICE_DE_MEMORIA) return esTrozoDeMemoria(rel);
   if (rel === EXENCIONES_DE_RUNTIME) return true;
+  if (path.posix.dirname(rel) === CARPETA_DE_EXENCIONES_DE_RUNTIME && rel.endsWith('.json')) return true;
   // el estado del sprint es papeleo como la story: cambiarlo después de preparar el pedido no es cambiar el código
   const estadoDelSprint = rel.startsWith('specs/') && path.posix.basename(rel) === 'sprint-status.yaml';
   // la carpeta qa/ de una historia puede vivir al lado de specs/ (qa-dir.js): sus informes son papeleo como la story
@@ -139,7 +148,7 @@ const CARPETAS_TEMPORALES = [os.tmpdir(), '/tmp', '/var/tmp'];
  * La raíz del repo de git que contiene `p` (un archivo que puede no existir, o una carpeta), o null si no está en
  * ningún repo. Cualquier otro fallo de git tira: no poder preguntar no es «no hay repo».
  */
-function raizDe(p) {
+function raizDe(p, recordadas) {
   let d = path.resolve(String(p));
   for (;;) {
     try { if (fs.statSync(d).isDirectory()) break; } catch (_) { /* subo */ }
@@ -147,6 +156,16 @@ function raizDe(p) {
     if (arriba === d) return null;
     d = arriba;
   }
+  // una corrida trae cientos de archivos en pocas carpetas: con `recordadas` (un Map), git se pregunta una vez por
+  // carpeta. Cualquier otra cosa se ignora: `.map(raizDe)` pasa el índice de segundo argumento
+  if (!(recordadas instanceof Map)) return raizDeCarpeta(d);
+  if (recordadas.has(d)) return recordadas.get(d);
+  const raiz = raizDeCarpeta(d);
+  recordadas.set(d, raiz);
+  return raiz;
+}
+
+function raizDeCarpeta(d) {
   const r = git(d, ['rev-parse', '--show-toplevel']);
   if (r.ok && r.out) return real(r.out);
   if (/not a git repository/i.test(r.err)) return null;
@@ -216,11 +235,16 @@ function reposDeLaCorrida({ marker = {}, hermanos = [] } = {}) {
   const temporales = CARPETAS_TEMPORALES.map(real);
   const enTemporal = (r) => temporales.some((d) => r === d || r.startsWith(`${d}${path.sep}`));
   const deJuguete = (r) => enTemporal(r) && git(r, ['remote', 'get-url', 'origin']).status === 2;
+  // la raíz de cada carpeta y si cada repo es de juguete, una vez por corrida de esta función: no entre corridas, porque
+  // una carpeta puede pasar a ser un repo (`git init`) entre dos preguntas
+  const recordadas = new Map();
+  const raiz = (p) => raizDe(p, recordadas);
+  const deEventos = new Set((Array.isArray(marker.fileEvents) ? marker.fileEvents : []).map((e) => e && e.path).filter(Boolean).map(raiz)
+    .filter(Boolean));
   const posibles = [
-    ...(Array.isArray(marker.fileEvents) ? marker.fileEvents : []).map((e) => e && e.path).filter(Boolean).map(raizDe)
-      .filter((r) => r && !deJuguete(r)),
-    ...hermanos.map(raizDe),
-    ...rutasDeclaradas(marker.storyPath).map(raizDe),
+    ...[...deEventos].filter((r) => !deJuguete(r)),
+    ...hermanos.map(raiz),
+    ...rutasDeclaradas(marker.storyPath).map(raiz),
   ].filter(Boolean);
   const out = [...new Set(fijos)];
   for (const r of new Set(posibles)) if (!out.includes(r) && tieneCambios(r)) out.push(r);
@@ -249,6 +273,14 @@ function huella(repo) {
       const r = git(repo, p, env);
       if (!r.ok) return falla(p[0], r);
     }
+    // otra copia de un repo anidada sin commitear entra como un enlace a su commit (modo 160000): nunca sale en un pedido
+    // y la foto no coincidiría con ningún commit de la rama. La que ya está commiteada (un submódulo) queda
+    const anidados = reposAnidadosNuevos(repo, env, tieneHead);
+    if (anidados.error) return falla(anidados.paso, anidados);
+    if (anidados.rutas.length) {
+      const rm = git(repo, ['update-index', '--force-remove', '-z', '--stdin'], env, anidados.rutas.map((f) => `${f}\0`).join(''));
+      if (!rm.ok) return falla('update-index', rm);
+    }
     const arbol = arbolSinPapeleo(repo, env);
     if (arbol.error) return falla(arbol.paso, arbol);
     return { repo, rama: rama.out, base: base.ok && base.out ? base.out : null, arbol: arbol.out, cabeza: tieneHead ? head.out : null };
@@ -258,9 +290,23 @@ function huella(repo) {
 }
 function huellas(repos) { return repos.map(huella); }
 
+// Las rutas del índice aparte `env` que son otra copia de un repo (modo 160000) y que HEAD no tiene así: `{ rutas }` o
+// `{ error, paso, err }`.
+function reposAnidadosNuevos(repo, env, tieneHead) {
+  const ls = git(repo, ['ls-files', '-s', '-z'], env);
+  if (!ls.ok) return { error: true, paso: 'ls-files', err: ls.err };
+  const enlaces = ls.crudo.split('\0').filter((e) => e.startsWith('160000 ')).map((e) => e.slice(e.indexOf('\t') + 1));
+  if (!enlaces.length) return { rutas: [] };
+  if (!tieneHead) return { rutas: enlaces };
+  const lt = git(repo, ['ls-tree', '-z', 'HEAD', '--', ...enlaces]);
+  if (!lt.ok) return { error: true, paso: 'ls-tree', err: lt.err };
+  const enHead = new Set(lt.crudo.split('\0').filter((e) => e.startsWith('160000 ')).map((e) => e.slice(e.indexOf('\t') + 1)));
+  return { rutas: enlaces.filter((r) => !enHead.has(r)) };
+}
+
 // El árbol del índice aparte `env`, sin el papeleo: `{ out }` o `{ error, paso, err }`.
 function arbolSinPapeleo(repo, env) {
-  const ls = git(repo, ['ls-files', '-s', '-z', '--', EVIDENCIA, MEMORIA, INDICE_DE_MEMORIA, EXENCIONES_DE_RUNTIME, ...PAPELEO_DE_LA_HUELLA, INFORMES_DE_QA], env);
+  const ls = git(repo, ['ls-files', '-s', '-z', '--', EVIDENCIA, MEMORIA, INDICE_DE_MEMORIA, EXENCIONES_DE_RUNTIME, CARPETA_DE_EXENCIONES_DE_RUNTIME, ...PAPELEO_DE_LA_HUELLA, INFORMES_DE_QA], env);
   if (!ls.ok) return { error: true, paso: 'ls-files', err: ls.err };
   // cada entrada: «<modo> <blob> <etapa>\t<ruta>»
   const fuera = ls.crudo.split('\0').filter(Boolean).map((e) => { const t = e.indexOf('\t'); return [e.slice(0, 6), e.slice(t + 1)]; })

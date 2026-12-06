@@ -70,7 +70,7 @@ test('Platform_OperationsList_MatchesContract @story-8.85 @ac-1', () => {
   const ops = C().OPERATIONS;
   // el lector de configuración guarda su copia de las áreas: tienen que ser las mismas del contrato
   assert.deepStrictEqual([...require(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js')).AREAS_PLATAFORMA], [...C().AREAS]);
-  assert.strictEqual(ops.length, 21, 'las veintiuna operaciones del dominio');
+  assert.strictEqual(ops.length, 23, 'las veintitrés operaciones del dominio (T-521: los dos comentarios vivos de la ejecución)');
   // las dos de fuente (repos.list y repos.clone) no van por un área del perfil: las elige la plataforma de la fuente
   assert.deepStrictEqual([...C().SOURCE_OPERATIONS], ['repos.list', 'repos.clone']);
   for (const o of C().SOURCE_OPERATIONS) assert.strictEqual(C().areaOf(o), null, o);
@@ -896,7 +896,9 @@ test('T14 Conformance_ClickUp_DeclaredOps @story-1.9 @ac-13 — sin token, cada 
   assert.deepStrictEqual(r.problems, [], JSON.stringify(r));
   // sin token, ninguna llama a la API: cada una contesta sin_credencial
   for (const op of man.operations) {
-    const x = await P().run(op, { id: 'abc123', tag: 'story-1.9', title: 'x' }, { env: m.env });
+    // el comentario vivo (T-539) lleva su clave y su marca: sin ellas la capa lo rechaza antes del conector
+    const vivo = op === 'work-item.status-comment' ? { key: 'k1', text: require(path.join(ROOT, 'scripts', 'lib', 'platform', 'contract.js')).statusMarker('k1') } : {};
+    const x = await P().run(op, { id: 'abc123', tag: 'story-1.9', title: 'x', ...vivo }, { env: m.env });
     assert.strictEqual(x.reason, 'sin_credencial', `${op}: ${JSON.stringify(x)}`);
   }
   assert.deepStrictEqual(api.llamadas, [], 'ninguna llamada a la API');

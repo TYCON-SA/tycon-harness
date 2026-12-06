@@ -1068,6 +1068,37 @@ function fuentesBuscadas(calc) {
 // Un secreto sin stagear en esta carpeta igual frena: va a viajar con el próximo commit que la toque.
 // Límite conocido: `git -C <otro repo>` y `cd <otro repo> &&` se miran desde la carpeta de la sesión, como el
 // resto de este hook; ese hueco lo cubre el buscador de secretos del pipeline.
+/**
+ * El contenido en el índice de cada archivo de `archivos`, en un Map, con una sola pasada de `git cat-file --batch`. Un
+ * nombre con salto de línea no entra en esa pasada (cat-file lee un nombre por renglón) y se lee con `uno`, igual que
+ * un archivo que la pasada no devolvió. Si la pasada falla, tira: no poder leer no es «no hay nada».
+ */
+function contenidosDelIndice(archivos, cwd, uno) {
+  const out = new Map();
+  const enLote = archivos.filter((f) => !/[\r\n]/.test(f));
+  if (enLote.length) {
+    const crudo = execFileSync('git', ['cat-file', '--batch'], {
+      windowsHide: true, cwd, input: enLote.map((f) => `:${f}\n`).join(''),
+      stdio: ['pipe', 'pipe', 'ignore'], maxBuffer: 256 * 1024 * 1024,
+    });
+    let i = 0;
+    for (const f of enLote) {
+      const fin = crudo.indexOf(0x0a, i);
+      if (fin < 0) break;
+      const cabecera = crudo.toString('utf8', i, fin);
+      i = fin + 1;
+      // `<objeto> blob <bytes>`, o `<pedido> missing` / `ambiguous`: sin contenido detrás
+      const m = /^[0-9a-f]+ blob (\d+)$/.exec(cabecera);
+      if (!m) continue;
+      const largo = Number(m[1]);
+      out.set(f, crudo.toString('utf8', i, i + largo));
+      i += largo + 1;
+    }
+  }
+  for (const f of archivos) if (!out.has(f)) out.set(f, uno(f));
+  return out;
+}
+
 function frenoSecretosEnEvidencia(event) {
   const cwd = event.cwd || process.cwd();
   let hallazgos = [];
@@ -1080,10 +1111,13 @@ function frenoSecretosEnEvidencia(event) {
     let raiz;
     try { raiz = git(['rev-parse', '--show-toplevel']).trim(); } catch { return; /* no es un repo: nada que commitear */ }
     const vistos = new Set();
-    // 1) lo stageado, leído del índice (es lo que entra al commit).
-    for (const f of git(['diff', '--cached', '--name-only', '--diff-filter=d', '-z']).split('\0')) {
-      if (!f || !smokeSecrets.isEvidencePath(f)) continue;
-      for (const h of smokeSecrets.findLeaksInContent(git(['show', `:${f}`]))) {
+    // 1) lo stageado, leído del índice (es lo que entra al commit). Todos en una sola pasada de git: un commit de cierre
+    // trae un centenar de archivos de evidencia, y un `git show` por archivo eran 2,7 s
+    const stageados = git(['diff', '--cached', '--name-only', '--diff-filter=d', '-z']).split('\0')
+      .filter((f) => f && smokeSecrets.isEvidencePath(f));
+    const delIndice = contenidosDelIndice(stageados, cwd, (f) => git(['show', `:${f}`]));
+    for (const f of stageados) {
+      for (const h of smokeSecrets.findLeaksInContent(delIndice.get(f))) {
         vistos.add(`${f}:${h.line}:${h.form}`);
         hallazgos.push({ archivo: f, ...h });
       }
@@ -1123,6 +1157,7 @@ function frenoSecretosEnEvidencia(event) {
     '',
     '   Reemplazá cada valor por *** (o por la variable que lo trae, como "$DB_PASS") y volvé a stagear.',
     '   Las próximas corridas de smoke-run.sh lo tapan solas (lib/smoke-secrets.js).',
+    '   Cómo seguir: tapá cada valor, volvé a stagear y commiteá de nuevo.',
     '',
   ];
   process.stderr.write(lineas.join('\n') + '\n');
@@ -1262,6 +1297,33 @@ function main() {
     } catch (e) { cierre = { texto: `🔒 cierre: no pude medir el diff entero (${e.message}); con el plan aprobado por la coordinadora, no guarda.` }; }
     if (cierre) {
       process.stderr.write(cierre.texto + '\n');
+      process.exit(2);
+    }
+  }
+
+  // El rastro de la ejecución (T-518, lib/commit-trailers.js): un commit de una ejecución del pipeline lleva al final las
+  // líneas que dicen su historia, su carpeta y el nivel del modelo, sacadas del marcador. Sin ellas frena y dice el comando
+  // que las agrega al archivo del mensaje; en el camino rápido sólo avisa; sin ejecución en ese repo no dice nada. Una
+  // línea escrita a mano con otro valor cuenta como faltante. Si no se puede mirar, avisa y el commit sigue: el rastro
+  // describe el commit, no lo autoriza.
+  {
+    let frenoRastro = null;
+    try {
+      const CT = require('./lib/commit-trailers.js');
+      const sid = resolveSessionId(event.session_id);
+      const cwdRastro = event.cwd || process.cwd();
+      for (const g of require('./lib/save-brake.js').gitsDelShell(command, cwdRastro)) {
+        if (g.sub !== 'commit') continue;
+        const dir = (Array.isArray(g.dirs) && g.dirs.length ? g.dirs[g.dirs.length - 1] : null) || cwdRastro;
+        const v = CT.verdictForCommit({ words: g.resto, dir, sessionId: sid });
+        if (v.block) { frenoRastro = v.block; break; }
+        if (v.warn) process.stderr.write(`⚠️  ${v.warn}\n`);
+      }
+    } catch (e) {
+      process.stderr.write(`⚠️  rastro: no pude mirar las líneas de la ejecución en el mensaje (${e.message}); el commit sigue sin esa revisión.\n`);
+    }
+    if (frenoRastro) {
+      process.stderr.write(frenoRastro + '\n');
       process.exit(2);
     }
   }
@@ -1685,7 +1747,9 @@ function main() {
     const ex = require('./lib/exemptions.js');
     const exencionesSinConstancia = !ex.nombraExencion(staged) ? [] : ex.faltan({
       viejo: head || (origenDelRenombre(specRel) ? getHeadFileContent(cwd, origenDelRenombre(specRel)) : head),
-      nuevo: staged, archivo: specRel.split(path.sep).join('/'), leer: () => getStagedFileContent(cwd, ex.RUTA) });
+      nuevo: staged, archivo: specRel.split(path.sep).join('/'),
+      // el archivo viejo y la carpeta de las firmas nuevas, como se commitean (T-515)
+      leer: () => require('./lib/signed-record-folder.js').leerEnGit((a) => execFileSync('git', a, { windowsHide: true, cwd, encoding: 'utf8', stdio: ['pipe', 'pipe', 'ignore'] }), '', ex.RUTA) });
     if (exencionesSinConstancia.length) {
       violations.push({ specRel, storyId, reason: 'exencion-sin-constancia', campos: exencionesSinConstancia, siempreFrena: true });
       continue;
@@ -2215,7 +2279,7 @@ function main() {
 // Exports para la suite de tests de la capa determinista.
 // require() desde tests NO ejecuta main() (gate require.main).
 module.exports = {
-  prepararIndiceConLosAdd,
+  prepararIndiceConLosAdd, contenidosDelIndice,
   isGitCommit, usaNoVerify, parseAcsFromSpec, parseAcsFromEvidence, findDodEvidence, evidenciaDeclaraFail, findAdvisorsEvidence,
   parseFrontmatter, looksLikeStorySpec, selectStorySpecs, storiesOutsidePattern, revisarRosterLocal, checkSelfAudit, REGLA_DE_MOTIVO, storyIsUiStory, getStagedDiff, limpiarStaged,
 };

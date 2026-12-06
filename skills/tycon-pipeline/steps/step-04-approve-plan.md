@@ -282,7 +282,7 @@ un reemplazo del registro textual de «Armar el plan» (que queda en `step-02-bm
 
 🔴 Antes de presentar el plan al usuario, para una story de backend confirmar las dos condiciones:
 
-- [ ] Toda decisión estructural del plan está respaldada por un patrón hermano **verificado** — `archivo:línea` (o `grep` con comando exacto) en NimboBackend / TotoraBackend / FRESNOBZExtBackend / el repo del framework, abierto/corrido y citado. **Ninguna decisión estructural se apoya en una asunción** ("asumo", "probablemente", "no pude confirmar").
+- [ ] Toda decisión estructural del plan está respaldada por un patrón hermano **verificado** — `archivo:línea` (o `grep` con comando exacto) en un proyecto hermano o en el repo del framework, abierto/corrido y citado. **Ninguna decisión estructural se apoya en una asunción** ("asumo", "probablemente", "no pude confirmar").
 - [ ] El plan es consistente con la sección "Patrón de referencia verificado" de la story (§9.2).
 
 Si alguna no se cumple → **no presentar el plan como aprobable**: volver a «Armar el plan» con el feedback "verificar el patrón hermano con evidencia dura antes de aprobar". El plan de un backend story con una decisión estructural sin patrón verificado **no se aprueba**: es el escenario del que sale un fix inventado.
@@ -292,6 +292,18 @@ Si alguna no se cumple → **no presentar el plan como aprobable**: volver a «A
 Antes de presentar el plan, con cualquier stack:
 
 - [ ] El plan enumera cada excepción, filtro, campo de respuesta y servicio/hook nuevo con el AC que lo declara; lo que no cite AC se le muestra al usuario y se suma a la story sólo con su visto bueno. Vale también con risk=LOW: si el plan trae algo sin AC, no se auto-aprueba (Nivel 2) — se presenta y se espera la respuesta. Es el momento barato: en «Implementar» el ejecutor no puede tocar los AC y lo no declarado lo frena el revisor de alcance (SPEC-C3/C5/C7/C9).
+
+## Cortar la sesión mientras se espera la firma (`pipeline.cut_session`)
+
+Con la clave `pipeline.cut_session` en `on` (de fábrica, `off`), `next` trae `cut` en este paso. Con `cut.ok: true` y
+mientras la firma se espera, cortá la sesión: corré `marker.js cut` (el comando exacto viene en `cut.comando`) y
+decile al dev que escriba `/clear`. Así la espera no arrastra esta conversación a cada turno que viene.
+
+- **Cuándo no se corta**: con la revisión del plan pedida o en vuelo, con un turno de tarea pesada de esta sesión, o sin
+  las condiciones del pedido en disco. `cut.ok: false` dice el motivo; `marker.js cut` se niega igual y no toca nada.
+- **La sesión nueva**: al arrancar recibe un aviso con la historia, el paso y el comando
+  `marker.js adopt-session <sesión vieja>`. Lo corre antes de cualquier otra cosa, relee `SKILL.md` y este paso, y
+  sigue con `pipeline.js next`. Las condiciones del pedido y las órdenes del dueño vienen en el mismo aviso.
 
 ## Edge cases
 

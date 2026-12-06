@@ -310,10 +310,14 @@ test('Commit_CadaForma_SeLee (T1) @story-8.151 @ac-1', async (t) => {
   const head = sh(a, 'rev-parse', 'HEAD');
   // un alias de git del repo
   sh(a, 'config', 'alias.ci', 'commit');
+  // cada commit de la corrida lleva sus líneas de rastro (T-518): sin ellas frena por eso, y esta prueba mide el lector
+  const CT = require(path.join(SCRIPTS, 'lib', 'commit-trailers.js'));
+  const rastro = CT.trailerOptions(CT.expectedFor({ repo: CT.gitTop(a), sessionId: SID, stateDir: estado(h), env: {} }).trailers);
+  const conRastro = (forma) => con(forma, a).replace(/-m x|commit -F -|\nEOF\n\)"$/, (m) => `${m} ${rastro}`);
   const formas = [...COMMITS, 'git ci -m x'];
-  const rs = await ganchos(h, formas.map((forma) => [con(forma, a), { cwd: desdeOtra(forma) ? otro : a }]));
+  const rs = await ganchos(h, formas.map((forma) => [conRastro(forma), { cwd: desdeOtra(forma) ? otro : a }]));
   for (const [i, forma] of formas.entries()) {
-    const cmd = con(forma, a);
+    const cmd = conRastro(forma);
     const cwd = desdeOtra(forma) ? otro : a;
     assert.ok(brake().comandosQueGuardan(cmd, cwd, h).some((c) => c.tipo === 'commit' && c.forma === 'git commit'), `«${cmd}» se lee como commit`);
     const r = rs[i];
@@ -1385,7 +1389,10 @@ test('8.242-Commit_DeLaCorrida_NoPregunta (T1) @story-8.242 @ac-1', (t) => {
       assert.ok(brake().comandosQueGuardan(cmd, cwd, h).some((c) => c.tipo === 'commit'), `«${cmd}» se lee como commit`);
       assert.strictEqual(decide(h, cmd, cwd), null, `«${cmd}» no pregunta`);
     }
-    const r = gancho(h, 'git commit -m x', { cwd: a, modo: 'default' });
+    // con las líneas de rastro de la corrida (T-518): sin ellas, el commit frena por eso
+    const CT = require(path.join(SCRIPTS, 'lib', 'commit-trailers.js'));
+    const rastro = CT.trailerOptions(CT.expectedFor({ repo: CT.gitTop(a), sessionId: SID, stateDir: estado(h), env: {} }).trailers);
+    const r = gancho(h, `git commit -m x ${rastro}`, { cwd: a, modo: 'default' });
     assert.strictEqual(r.status, 0, r.stderr);
     assert.doesNotMatch(r.stdout, VENTANA, 'el gancho no abre la ventana');
   }
@@ -2341,4 +2348,79 @@ test('SaveBrake_Lane_ReadyAsks (T7) @story-8.332 @ac-7', (t) => {
   assert.match(r.stdout, VENTANA);
   // el borrador en el camino rápido pregunta como hoy cualquier pedido
   assert.match((decide(h, 'gh pr create --draft --fill', a) || {}).pregunta || '', /¿GUARDO\?/);
+});
+
+// ── el pedido del repo privado del arnés nace en borrador y sin auto-completar (T-504) ─────────────────────────────
+// Caso del 5/12: el pipeline de la 8.342 abrió el pedido privado 7514 publicado y con auto-completar, en una pestaña que
+// no pide permisos. Un privado entra sólo con el «sí» del dueño (guides/coordination.md, «El orden de los pedidos»).
+// El laboratorio: el `origin` del repo es un desnudo local cuyo propio `origin` es la dirección del repo privado; el
+// freno sigue los `origin` locales hasta esa dirección, y la identidad del arnés se inyecta por su variable.
+const PRIVADO_URL = 'https://dev.azure.com/org-de-prueba/arnes/_git/arnes-mantenimiento';
+const NACE_EN_BORRADOR = /repo privado del arnés: nace en borrador y sin auto-completar/;
+function conIdentidad(t, url) {
+  const antes = process.env.TYCON_HARNESS_IDENTITIES;
+  process.env.TYCON_HARNESS_IDENTITIES = url;
+  t.after(() => { if (antes === undefined) delete process.env.TYCON_HARNESS_IDENTITIES; else process.env.TYCON_HARNESS_IDENTITIES = antes; });
+}
+function repoDelArnes(t, url) {
+  const a = repoConOrigin(t, 'arnes');
+  sh(path.join(path.dirname(a), 'origen.git'), 'remote', 'add', 'origin', url);
+  return a;
+}
+// en un carril, el auto-completar escrito con una variable no se lee: cuenta como puesto
+const AUTO_EN_VARIABLE = 'az repos pr create --draft true --auto-complete "$A" --title x';
+
+// 🔴 Falla con: un pedido del repo privado que se crea publicado, o en borrador con auto-completar, y sale con sólo la
+// pregunta (en una pestaña que no pide permisos, sin nadie que lo mire), antes o después de «Preparar».
+test('SaveBrake_PrivateHarnessPr_BornDraftWithoutAutoComplete (T1) @T-504', (t) => {
+  conIdentidad(t, PRIVADO_URL);
+  const h = home(t);
+  const a = repoDelArnes(t, PRIVADO_URL);
+  const publicados = ['az repos pr create --title x --source-branch r --target-branch main --auto-complete true --squash false --delete-source-branch true',
+    'az repos pr create --title x', 'az repos pr create --draft false --title x'];
+  const conAuto = ['az repos pr create --draft true --auto-complete true --title x', 'az repos pr create --draft --auto-complete --title x', AUTO_EN_VARIABLE];
+  for (const m of [corrida(a), preparada(a)]) {
+    abrir(h, m);
+    for (const cmd of [...publicados, ...conAuto]) {
+      const d = decide(h, cmd, a);
+      assert.ok(d && d.texto, `«${cmd}» frena: ${JSON.stringify(d)}`);
+      assert.match(d.texto, NACE_EN_BORRADOR, cmd);
+      assert.match(d.texto, /--draft/, `dice la opción del borrador: ${d.texto}`);
+    }
+    // el borrador sin auto-completar sigue como siempre: la pregunta
+    const b = decide(h, 'az repos pr create --draft true --title x', a);
+    assert.ok(b && b.pregunta && !b.texto, JSON.stringify(b));
+  }
+  // en una pestaña que no pide permisos, también frena
+  const r = gancho(h, publicados[0], { cwd: a, modo: 'bypassPermissions', env: { TYCON_HARNESS_IDENTITIES: PRIVADO_URL } });
+  assert.strictEqual(r.status, 2, r.stderr);
+  assert.match(r.stderr, NACE_EN_BORRADOR);
+});
+
+// 🔴 Falla con: un camino rápido (sin corrida) que abre el pedido privado publicado.
+test('SaveBrake_PrivateHarnessPr_LaneBornDraft (T2) @T-504', (t) => {
+  conIdentidad(t, PRIVADO_URL);
+  const h = home(t);
+  const a = repoDelArnes(t, PRIVADO_URL);
+  escribir(a, 'app.js', 'module.exports = 1;\n');
+  carril(h);
+  for (const cmd of ['az repos pr create --title x', AUTO_EN_VARIABLE]) {
+    const d = decide(h, cmd, a);
+    assert.ok(d && d.texto, `«${cmd}» frena: ${JSON.stringify(d)}`);
+    assert.match(d.texto, NACE_EN_BORRADOR, cmd);
+  }
+  assert.match((decide(h, 'az repos pr create --draft true --title x', a) || {}).pregunta || '', /¿GUARDO\?/);
+});
+
+// 🔴 Falla con: la regla del privado aplicada a un repo que no es el privado (uno de producto o el público del arnés).
+test('SaveBrake_NotPrivateHarnessPr_Unchanged (T3) @T-504', (t) => {
+  conIdentidad(t, PRIVADO_URL);
+  const h = home(t);
+  const producto = repoConOrigin(t);
+  const publico = repoDelArnes(t, 'https://github.com/TYCON-SA/tycon-harness');
+  for (const [a, cmd] of [[producto, 'az repos pr create --title x --auto-complete true'], [publico, 'gh pr create --fill']]) {
+    abrir(h, preparada(a));
+    const d = decide(h, cmd, a);
+    assert.ok(d && d.pregunta && !d.texto, `«${cmd}» en ${path.basename(a)} pregunta como siempre: ${JSON.stringify(d)}`);
+  }
 });

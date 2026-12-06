@@ -4,7 +4,8 @@
  *
  * Sirve en http://127.0.0.1:<puerto>/api/v2/... lo que el conector llama: la persona del token (`GET /user`), una lista
  * con sus estados (`GET /list/:id`), crear una tarea en una lista (`POST /list/:id/task`), leer y cambiar una tarea
- * (`GET|PUT /task/:id`), comentarla (`POST /task/:id/comment`), enlazarla con otra (`POST /task/:id/link/:otra`), las
+ * (`GET|PUT /task/:id`), comentarla (`POST /task/:id/comment`), leer sus comentarios de a 25, del más nuevo al más viejo
+ * (`GET /task/:id/comment`, con `start` y `start_id` para los más viejos), editar uno (`PUT /comment/:id`), enlazarla con otra (`POST /task/:id/link/:otra`), las
  * tareas del workspace por páginas (`GET /team/:id/task`, con `tags[]`, `assignees[]`, `include_closed`, `subtasks`,
  * `page`) y una entrada de tiempo (`POST /team/:id/time_entries`). Anota CADA llamada (`llamadas`: method, ruta, query,
  * auth, cuerpo). NUNCA habla con la red.
@@ -15,7 +16,8 @@
  * `st`: user ({ id, username }) · listas ({ <id>: { statuses: [{ status, type }] } }) · tareas ({ <id>: tarea }) ·
  * equipo (el id del workspace) · porPagina (de fábrica 100, como la API) · fallar ([{ method, ruta, page?, status }]: esa
  * llamada contesta ese código; `ruta` es el pathname sin /api/v2, un texto exacto o una RegExp) · enlaces, entradas y
- * comentarios (lo que quedó escrito) · borradas (ids de tareas que existieron y se borraron) · cortar ([{ method, ruta }]:
+ * comentarios (lo que quedó escrito: { tarea, texto }) · hilo ({ <tarea>: [{ id, comment_text, user, date }] }, del más viejo
+ * al más nuevo: los comentarios con su autor, los de antes y los que se escriben) · borradas (ids de tareas que existieron y se borraron) · cortar ([{ method, ruta }]:
  * esa llamada hace lo suyo y corta la respuesta a la mitad, como una conexión que se cae mientras llega) · colgar
  * ([{ method, ruta }]: esa llamada hace lo suyo y cierra la conexión sin contestar nada) · sinJson ([{ method, ruta }]:
  * esa llamada hace lo suyo y contesta 200 con un cuerpo vacío).
@@ -45,6 +47,7 @@ function arrancarClickupFalso({ token, st = {} } = {}) {
   st.enlaces = st.enlaces || [];
   st.entradas = st.entradas || [];
   st.comentarios = st.comentarios || [];
+  st.hilo = st.hilo || {};
   st.borradas = st.borradas || [];
   st.cortar = st.cortar || [];
   st.colgar = st.colgar || [];
@@ -121,7 +124,26 @@ function arrancarClickupFalso({ token, st = {} } = {}) {
     if (m && req.method === 'POST') {
       if (!st.tareas[m[1]]) return faltante(m[1]);
       st.comentarios.push({ tarea: m[1], texto: cuerpo.comment_text });
-      return json(200, { id: `c${siguiente++}` });
+      const id = `c${siguiente++}`;
+      const hilo = (st.hilo[m[1]] = st.hilo[m[1]] || []);
+      hilo.push({ id, comment_text: cuerpo.comment_text, user: { id: st.user.id, username: st.user.username }, date: String(Date.parse('2026-12-05T12:00:00Z') + hilo.length * 1000) });
+      return json(200, { id });
+    }
+    if (m && req.method === 'GET') {
+      if (!st.tareas[m[1]]) return faltante(m[1]);
+      // como la API: 25 por página, del más nuevo al más viejo; con start_id, los más viejos que ése
+      let lista = [...(st.hilo[m[1]] || [])].reverse();
+      const desde = u.searchParams.get('start_id');
+      if (desde) lista = lista.slice(lista.findIndex((k) => String(k.id) === desde) + 1);
+      return json(200, { comments: lista.slice(0, 25) });
+    }
+    m = /^\/comment\/([^/]+)$/.exec(ruta);
+    if (m && req.method === 'PUT') {
+      const k = Object.values(st.hilo).flat().find((x) => String(x.id) === m[1]);
+      if (!k) return json(404, { err: 'Comment not found' });
+      if (String(k.user.id) !== String(st.user.id)) return json(401, { err: 'Not your comment' });
+      k.comment_text = cuerpo.comment_text;
+      return json(200, {});
     }
     m = /^\/task\/([^/]+)\/link\/([^/]+)$/.exec(ruta);
     if (m && req.method === 'POST') {

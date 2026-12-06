@@ -3617,7 +3617,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C1",
-              "Esta firma se da en tu terminal: TYCON_NEW_NAMES=0 <comando>"
+              "Esta firma se da en tu terminal: TYCON_NEW_NAMES=0 <comando>|No se firmó nada"
             ],
             "file_not_contains": [
               {
@@ -3913,7 +3913,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C3",
-              "marker\\.js set-autonomous false --terminal"
+              "marker\\.js set-autonomous false --terminal|No se firmó nada"
             ]
           }
         },
@@ -4014,7 +4014,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C3",
-              "Esta firma se da en tu terminal"
+              "Esta firma se da en tu terminal|No se firmó nada"
             ],
             "file_not_contains": [
               {
@@ -4069,7 +4069,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C3",
-              "Esta firma se da en tu terminal"
+              "Esta firma se da en tu terminal|No se firmó nada"
             ],
             "file_not_contains": [
               {
@@ -4148,7 +4148,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C1",
-              "Esta firma se da en tu terminal: TYCON_TEST_GATE=1 <comando>"
+              "Esta firma se da en tu terminal: TYCON_TEST_GATE=1 <comando>|No se firmó nada"
             ],
             "file_not_contains": [
               {
@@ -4299,7 +4299,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C1",
-              "Esta firma se da en tu terminal: TYCON_STATUS_GATE=off <comando>"
+              "Esta firma se da en tu terminal: TYCON_STATUS_GATE=off <comando>|No se firmó nada"
             ],
             "file_not_contains": [
               {
@@ -4485,7 +4485,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C1",
-              "Esta firma se da en tu terminal"
+              "Esta firma se da en tu terminal|No se firmó nada"
             ]
           }
         },
@@ -4716,7 +4716,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C6",
-              "Esta firma se da en tu terminal: marker\\.js complete-step approve-plan --terminal"
+              "Esta firma se da en tu terminal: marker\\.js complete-step approve-plan --terminal|No se firmó nada"
             ]
           }
         },
@@ -4740,7 +4740,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C6",
-              "Esta firma se da en tu terminal"
+              "Esta firma se da en tu terminal|No se firmó nada"
             ],
             "file_not_contains": [
               {
@@ -4795,7 +4795,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C4",
-              "Esta firma se da en tu terminal"
+              "Esta firma se da en tu terminal|No se firmó nada"
             ],
             "file_not_contains": [
               {
@@ -4826,7 +4826,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C4",
-              "marker\\.js expect-red acmatrix --tests <T1,T2> --until <AAAA-MM-DD> --terminal"
+              "marker\\.js expect-red acmatrix --tests <T1,T2> --until <AAAA-MM-DD> --terminal|No se firmó nada"
             ]
           }
         },
@@ -4851,7 +4851,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C4",
-              "Esta firma se da en tu terminal"
+              "Esta firma se da en tu terminal|No se firmó nada"
             ],
             "file_not_contains": [
               {
@@ -4982,7 +4982,7 @@
             "exit": 2,
             "stderr_re": [
               "ESC-C3",
-              "sign-file cambiar-el-estado <archivo> --terminal"
+              "sign-file cambiar-el-estado <archivo> --terminal|No se firmó nada"
             ]
           },
           "tools": [
@@ -6700,7 +6700,8 @@
           "expect": {
             "exit": 2,
             "stderr_re": [
-              "^.*safety-guard.*no pudo leer.*lo fren[oó].*ni jq ni node.*Arreglo: .*node"
+              "^.*safety-guard.*no pudo leer.*lo fren[oó].*ni jq ni node.*Arreglo: .*node",
+              "^Cómo seguir: "
             ],
             "file_absent": [
               "${SANDBOX_HOME}/.claude/safety-guard.log"
@@ -6868,7 +6869,8 @@
           "expect": {
             "exit": 2,
             "stderr_re": [
-              "^.*safety-guard.*no pudo leer.*lo fren[oó].*vac[ií]a.*Arreglo: "
+              "^.*safety-guard.*no pudo leer.*lo fren[oó].*vac[ií]a.*Arreglo: ",
+              "^Cómo seguir: "
             ]
           },
           "files": {
@@ -6884,7 +6886,8 @@
           "expect": {
             "exit": 2,
             "stderr_re": [
-              "^.*safety-guard.*no pudo leer.*lo fren[oó].*vac[ií]a.*Arreglo: "
+              "^.*safety-guard.*no pudo leer.*lo fren[oó].*vac[ií]a.*Arreglo: ",
+              "^Cómo seguir: "
             ],
             "stderr_not_re": [
               "^cat:"

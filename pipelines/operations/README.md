@@ -389,15 +389,23 @@ Los dos nocturnos que llaman al modelo de la noche, `dependency-audit` (la propu
 `modelVariableGroup`. Se carga y se cambia en un solo lugar. Sin el grupo, o sin la llave del proveedor elegido, la noche sale igual, sin modelo, y el resumen lo dice:
 nunca en rojo. Es sólo para Azure DevOps.
 
-Cada nocturno, apenas arranca, dice en su registro `OLLAMA_API_KEY: llegó` o `no llegó`, y lo mismo con
-`ANTHROPIC_API_KEY`. Nunca muestra el valor ni su largo.
+La llave es una sola, `NIGHTLY_MODEL_KEY`, para la elección que el equipo hizo en el sitio (forma, proveedor y modelo:
+[la fila «El proceso de la noche»](../../guides/organization-site.md)). Con la suscripción de Anthropic lleva el token
+que da `claude setup-token`; con una llave de API, esa llave; con Ollama local no hace falta ninguna, pero el agente
+tiene que alcanzar el servidor. Mientras la fila siga con la forma vieja (proveedor y nivel), la llave es la de antes,
+`OLLAMA_API_KEY` o `ANTHROPIC_API_KEY`; al guardar la fila con la forma nueva, creá `NIGHTLY_MODEL_KEY`. Los dos
+nocturnos instalan la CLI de `claude` sólo con la suscripción de Anthropic: **antes de elegirla, poné al día tus
+copias de `instinct-proposals.yml` y `dependency-audit.yml`** (las de `pipelines/` del repo de operaciones).
+
+Cada nocturno, apenas arranca, dice en su registro `NIGHTLY_MODEL_KEY: llegó` o `no llegó`, y lo mismo con
+`OLLAMA_API_KEY` y `ANTHROPIC_API_KEY`. Nunca muestra el valor ni su largo.
 
 Los pasos van en este orden. Un YAML que enlaza un grupo que no existe, o que esa definición no tiene autorizado, no
 arranca o se queda esperando permiso: esa noche no corre.
 
-1. Creá el grupo `harness-nightly-model` en *Pipelines → Library → + Variable group*, con dos variables:
-   `OLLAMA_API_KEY` (con Ollama) y `ANTHROPIC_API_KEY` (con Anthropic). Cargá sólo la del proveedor que elegiste en el
-   sitio, o las dos. Marcá cada una como **secreta** (el candado). El valor se escribe sólo en esa pantalla; nunca en
+1. Creá el grupo `harness-nightly-model` en *Pipelines → Library → + Variable group*, con la variable
+   `NIGHTLY_MODEL_KEY` (con la forma vieja de la fila, `OLLAMA_API_KEY` con Ollama o `ANTHROPIC_API_KEY` con
+   Anthropic). Marcá cada una como **secreta** (el candado). El valor se escribe sólo en esa pantalla; nunca en
    una línea de comandos (queda en el historial de la consola) ni en un archivo.
 2. Autorizá el grupo sólo para esas dos definiciones, por nombre: en el grupo, *Pipeline permissions → +* y elegí
    `dependency-audit` y `instinct-proposals`. Nunca con *Open access* («permitir el acceso a todas las pipelines»):

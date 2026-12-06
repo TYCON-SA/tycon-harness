@@ -215,6 +215,14 @@ sanitized (no paths, emails or credentials), capped in length, without any full 
 signatures per run; those left out are counted. If the card has no rows, it says why: the run predates the card, the
 machine did not have the log, there were no signatures, or they could not be read.
 
+At the top, the **«The story end to end»** card puts in one place what the story asked for and how it was done: the
+requirement (the title and its criteria), the plan (when and how it was approved, and the headings of the approved plan),
+the commits (how many files in which repos, and the number of each pull request), the tests (how they ended and how many
+were left red) and the reviewers (who implemented, who reviewed, in how many rounds and how many findings each left, with
+the rule code). Only the plan's headings and the count of findings travel: the plan text, the reason for each finding and
+the files it names stay on the machine. A part the run did not bring says «not measured» and why; runs from before the
+card say so once.
+
 **What to do:** a run that "stayed at 4" may be in progress or abandoned; its detail says how far it
 got. A person sees only the runs of their confirmed machines; a maintainer sees them all.
 
@@ -368,7 +376,7 @@ site runs. Below, the night dashboard cards, grouped by their questions (see «T
 
 The night dashboard measures the harness and the projects in six questions. The site shows those cards in their tab,
 with the same number as the dashboard. Harness groups its own by question: four of the six, because the cards of the other
-two are in Projects and Runs, in a grid above their table. There are 29 (19 in Harness, 7 in Projects and 3 in Runs), all of
+two are in Projects and Runs, in a grid above their table. There are 30 (20 in Harness, 7 in Projects and 3 in Runs), all of
 them about the organization: only maintainers see them. A person sees their tabs as before.
 
 **In Harness:**
@@ -389,6 +397,7 @@ them about the organization: only maintainers see them. A person sees their tabs
 - **Escapes concentrated in a single rule** (`escapes_regla_dominante`). Whether what escapes the controls comes almost entirely from a single rule.
 - **Rules that are candidates for retirement: tested, never found anything** (`reglas_candidatas`). Rules that can turn red but never found anything, despite plenty of mileage.
 - **Rules the test bench actually tested** (`reglas_probadas`). A rule without a test that forces it to fire is not judged: it shows as "not tested", never as a candidate.
+- **Reviewers worth a second look: they stop little and cost a lot** (`revisores_costo_beneficio`). How many reviewers almost never see what they flag get fixed and spend many tokens per launch: the mark only proposes keeping them for critical changes; a person decides.
 - **Commits per lane: pipeline, declared shortcut or none** (`carriles`). How many commits went through the pipeline, how many through a declared shortcut and how many through none.
 - **Machines with an active rollback: they do not update on their own** (`vueltas_atras`). How many machines undid an update and hold it back until a later version comes out.
 - **Machines with the production guard outside today's origin** (`origen_freno`). How many machines have the production guard installed from the old origin or another one. With none left, the installer stops accepting the old one.
@@ -571,6 +580,18 @@ without the home folder or the keys that are recognized. The conversation travel
 that understands it, and the site keeps it only in memory: nothing from the office stays on its disk. So maintainers see
 live what each dev is doing; each dev knows it from the fingerprint line.
 
+**The team board, once.** When the board lives on the site, no machine sends it in its photo: each office shows only its
+own, its sessions with their signatures and its "Your turn". The board is drawn once, above the offices, in "The team
+board": its rows in their columns, its "Your turn", its tables and the time of the last change, given in the time zone
+of the machine that made it. A row that a session is already working on is not repeated: it shows in that session's
+office. Maintainers always see it, and a person only with `site.offices.visibility: everyone`, because the board counts
+the work of every machine. Each machine's local office shows both together, as before.
+
+On the site a row goes to the column of its state: its pull request does not move it to "Waiting to enter" or "Done",
+and a signature for a session that already closed does not move to "No session" on its own. Each machine's local office
+still does that. So that nothing is counted twice, shared mode needs the harness up to date on every machine: one that
+is not keeps sending the board rows in its photo, and the site draws it as today, with those rows in its office.
+
 <!-- maintainers-only -->
 **How it works inside.**
 - **The network.** Each machine opens an outgoing connection to the site (`wss://`, port 443). Nothing comes in.
@@ -584,6 +605,11 @@ live what each dev is doing; each dev knows it from the fingerprint line.
 - **One process per machine.** It runs in the background, reports each change and lives while there are sessions open.
 - **The machine routes.** `/live/machine` and `/live/enroll` stay outside the platform lock: the machine comes in with
   its key, not with a browser session.
+- **The shared board.** `/live/board` is the door to the office board kept on the site, also outside the lock. Each
+  request is signed with the machine's key, and the site only serves an approved one with a confirmed person. The board
+  lives on the site's disk (`SITE_DATA_DIR/board/`), with the history of who changed what. Without `SITE_DATA_DIR`, the
+  site answers that it does not keep the board. Its own limit, per address and per key, uses the same numbers as the
+  offices.
 
 <!-- /maintainers-only -->
 
@@ -595,7 +621,8 @@ dropped and cuts the connection.
 platform lock of an already installed site does not learn it by itself. In Azure, run once the recipe's
 `--excluded-paths` command, which already names them; in the local recipe with a tunnel, leave them free in the tunnel's
 lock. The sessionless check confirms it: `node scripts/site/check-deploy.js --url https://<site address>`, which warns
-«the one-time step is missing» if the lock covers them.
+«the one-time step is missing» if the lock covers them. The shared board adds `/live/board`: a site installed earlier
+runs that command again.
 
 **When the site restarts or updates.** When the platform signals that it is shutting the old instance down, the site
 closes each machine connection asking it to reconnect (code 1012), and the machine comes back right away. If a machine
@@ -860,13 +887,29 @@ be, to copy it and open the request by hand.
   comma-separated): with a list, the site does not let you propose a model outside it, and a machine that still gets
   one uses the dev's and warns. With tables, allowed lists or the nightly row, the profile has to require the harness
   version that reads them.
-- **The nightly process**: one row with its provider (Anthropic or Ollama) and its level
-  (`models.nightly`). The model comes from the same table: «today: gemma4:31b-cloud», or «no model loaded for this
-  level», which blocks proposing (at night there is no dev, so «the dev's» does not apply). Switching from Ollama to
-  Haiku is choosing Anthropic in that row. The row also names the secret variable the nightly pipeline needs
-  (`OLLAMA_API_KEY` or `ANTHROPIC_API_KEY`); the key is created in the pipeline and never goes through the profile.
-  Without the row, the nightly run still runs, but does not write with a model: no learnings, no finding proposals and
-  no office topics.
+- **The nightly process**: one row where the team chooses once, for the whole night (learnings, finding proposals and
+  office topics), the **access**, the **provider** and the **model** (`models.nightly`):
+
+  | Access | Anthropic | OpenAI | Ollama |
+  |---|---|---|---|
+  | Subscription | ✅ (the token from `claude setup-token`) | ⏳ not yet: how long its token lasts is still to be measured | ❌ Ollama Cloud is used with its key |
+  | API key | ✅ | ✅ | ✅ (Ollama Cloud) |
+  | Local | ❌ it has no local models | ❌ its open models run on Ollama | ✅ (with its address) |
+
+  The ones that do not exist or are not done yet show up disabled in the selector, with their reason, and the site does
+  not let you propose them. There is a single key, the secret variable `NIGHTLY_MODEL_KEY` of the nightly pipeline: with
+  the Anthropic subscription, the token from `claude setup-token`; with an API key, that key. Local needs no key, but the
+  agent that runs the night has to reach the Ollama server (the address, by default `http://localhost:11434`). With
+  Anthropic the model is an alias (haiku, sonnet, opus or fable) and the mandatory ceiling disables the ones above it;
+  with OpenAI and Ollama you type its name, with suggestions from its table and the allowed list. With OpenAI, prefer a
+  model without reasoning: in one that reasons, the answer cap also counts the reasoning, and the short finding
+  proposals can come out cut every time. The key is created in
+  the pipeline and never goes through the profile. **Before choosing the Anthropic subscription**, the copies of
+  `instinct-proposals.yml` and `dependency-audit.yml` in the operations repo must be up to date: they are the ones that
+  install the `claude` CLI, which only that access uses. The old form of the row (provider and level, with
+  `OLLAMA_API_KEY` or `ANTHROPIC_API_KEY`) keeps working and shows as its equivalent; saving the row writes the new form,
+  and from then on `NIGHTLY_MODEL_KEY` has to exist. Without the row, the nightly run still runs, but does not write with
+  a model: no learnings, no finding proposals and no office topics.
 - **Where the full tests run on merge**: on the machine or on the
   server, repo by repo, one row per repo (✎ opens its details). A repo without a full tests pipeline says what happens
   with its rule. It lives in `team-repos.json`, in the profile repo. A maintainer reviews it.
@@ -1019,6 +1062,14 @@ be, to copy it and open the request by hand.
   the startup warning (1 to 99; empty means 15). Nothing with unsaved work is ever deleted, and the disk warning only
   shows the cleanup commands. A machine can override all three in its own configuration. It lives in
   `team-profile.json` → `maintenance`.
+- **The pipeline**: whether a run offers to cut the session at «Approve the plan» and «Findings», the two steps that
+  wait for a person. With the cut, the wait doesn't carry the conversation into every turn: the new session starts with
+  a notice that says which run to resume. It is never offered with a reviewer, the adversarial pass or the plan review
+  in flight. Empty means `off`: the run stays in the same session. A machine overrides it with `TYCON_PIPELINE_CUT`. It
+  lives in `team-profile.json` → `pipeline.cut_session`. And whether the run writes its live comment (the steps and each
+  criterion) on the change request and on the story's work item, one comment edited in place. Empty means `on`; `off`
+  turns it off on every machine of the organization. A session turns it off for itself with `TYCON_STATUS_COMMENT=0`.
+  It lives in `team-profile.json` → `pipeline.status_comment`.
 - **Integrations**: which services each machine uses (the time clock, the memory, the mailbox, the
   night, the CodeGraph code index); a machine can turn one off for itself. With CodeGraph on, the installer sets it up
   for each dev and the harness warns when a machine lacks it. It lives in `team-profile.json`, in the profile repo. A
@@ -1894,7 +1945,7 @@ Configuration tab says "falta el repo del perfil" (the profile repo is missing).
 - **Sign-in:** two locks. In front, the platform's built-in sign-in with the same Entra ID registration. Behind it, the
   site's own, which decides with its list. `/healthz`, `/livez`, the "You signed out" page with what it loads, and `/idioma` stay outside the lock (without that, with the
   lock's session expired, the "You signed out" page goes through its sign-in first). A site already installed is fixed once:
-  `az containerapp auth update -g <group> -n <app> --excluded-paths /healthz,/health,/livez,/saliste,/idioma,/static/site.css,/static/site.js,/static/fonts/lato-400.woff2,/static/fonts/lato-700.woff2,/live/machine,/live/enroll`; and for the limits per address to hold, `az containerapp update -g <group> -n <app> --set-env-vars SITE_TRUST_PROXY=1`. `microsoftAccounts` in the
+  `az containerapp auth update -g <group> -n <app> --excluded-paths /healthz,/health,/livez,/saliste,/idioma,/static/site.css,/static/site.js,/static/fonts/lato-400.woff2,/static/fonts/lato-700.woff2,/live/machine,/live/enroll,/live/board`; and for the limits per address to hold, `az containerapp update -g <group> -n <app> --set-env-vars SITE_TRUST_PROXY=1`. `microsoftAccounts` in the
   configuration file picks the mode:
   - `organization` (the default): a single tenant. If the registration has "assignment required", people are assigned
     one by one in the portal (assigning a group needs an Entra ID P1/P2 license).

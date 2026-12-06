@@ -68,6 +68,8 @@ if (require.main === module) { try { require('../lib/startup-brief.js').begin(__
 //           repo. Un aviso global convertiría cualquier sesión en la mula de carga de todos los proyectos.
 //           Tiene un tope total (TYCON_RETRO_NOTICE_MS, 3 s) y no le pregunta a la plataforma: lo que no
 //           llega a mirar lo reclama el cierre del turno, y lo dice en una línea.
+//           Una sesión nueva ve la foto de la mirada anterior en su carpeta, con su edad, y la de ahora se mira de
+//           fondo para el arranque siguiente (sección «el aviso de arranque con foto»).
 //           Escape hatch: TYCON_RETRO_PENDING_SCOPE=all restaura el listado global con instrucción.
 //           El backstop de "nadie abre sesión en ese repo" es retro-staleness-notice.js.
 // LÍMITES DECLARADOS de la atribución. No se arreglan a propósito: los tres viven en el regex del `cd` de la lib
@@ -388,7 +390,8 @@ function entradasCorregidas() {
   return lineas.filter((e) => e && e.repoPath && e.sha).map((e) => {
     const c = porEntrada.get(`${e.repoPath}@${e.sha}`);
     const p = !c && e.pr ? pedidos.get(`${e.repoPath}@${e.sha}`) : null;
-    if (p && p.estado === 'entro' && p.merge) return { ...e, sha: p.merge, estado: 'entro', pedidoDe: e.sha };
+    if (p && p.estado === 'entro' && p.merge) return { ...e, sha: p.merge, estado: 'entro', pedidoDe: e.sha,
+      ...(p.exento ? { exento: p.exento, motivo: p.motivo, archivos: p.archivos || [] } : {}) };
     if (p && p.estado === 'abandonado') return { ...e, estado: 'abandonado', motivoDeCierre: p.motivo };
     if (!c) return e;
     // la carpeta desde donde se corrigió hace de principal de una entrada que no tenía una
@@ -631,6 +634,29 @@ function identidadParaLaCapa(dir) {
   return { problema: `no sé en qué plataforma vive el origin de ${dir} (${id.host})` };
 }
 
+// ¿El merge de un pedido que entró trae sólo lo que no pide retrospectiva? Se juzga con la regla del push (`juzgarRango`)
+// sobre lo que el merge agrega a la línea de main (`<merge>^1..<merge>`): el pedido que sube la salida de un latido
+// (`.dashboard/metrics-*.json`) no pide otra retrospectiva (T-472, el bucle con las retros). Devuelve los campos de la
+// exención (`{ exento, motivo, archivos }`) o null; null también si la copia no tiene el merge o git no contesta: la duda
+// va hacia más control, y se vuelve a mirar en el próximo cierre, cuando la copia lo traiga.
+const juiciosDeMerge = new Map();
+function exencionDelMerge(e, merge) {
+  const dir = carpetaVigente(e);
+  const clave = `${dir}@${merge}`;
+  if (juiciosDeMerge.has(clave)) return juiciosDeMerge.get(clave);
+  let out = null;
+  if (esRaiz(dir) && /^[0-9a-f]{7,40}$/i.test(String(merge))) {
+    const ahora = gitOrNull(dir, ['rev-parse', '--verify', '-q', `${merge}^{commit}`]);
+    const antes = ahora && gitOrNull(dir, ['rev-parse', '--verify', '-q', `${merge}^1`]);
+    if (ahora && antes) {
+      const j = juzgarRango(dir, antes, ahora);
+      if (j.rango && (j.exento || j.retro)) out = { exento: j.exento || 'salida-de-retro', motivo: `el pedido ${e.pr}: ${j.motivo}`, archivos: j.archivos.slice(0, 40) };
+    }
+  }
+  juiciosDeMerge.set(clave, out);
+  return out;
+}
+
 /**
  * Pregunta por los pedidos que esperan (los que toca, ver la cabecera del bloque) y anota lo que se supo. Devuelve, por
  * entrada que sigue esperando, lo último que se sabe (`{ estado, motivo }`, del archivo de consultas). `filtro` deja
@@ -659,7 +685,7 @@ function resolverPedidos({ filtro = null, preguntar = true } = {}) {
     cambio = true;
     if (r.estado === 'entro' || r.estado === 'abandonado') {
       const renglon = { ts: new Date().toISOString(), tipo: 'pedido', entrada: { repo: e.repoPath, sha: e.sha }, pr: e.pr, estado: r.estado,
-        ...(r.merge ? { merge: r.merge } : {}), ...(r.estado === 'abandonado' ? { motivo: `el pedido ${e.pr} se abandonó: no hay fusión que reclamar` } : {}) };
+        ...(r.merge ? { merge: r.merge, ...(exencionDelMerge(e, r.merge) || {}) } : {}), ...(r.estado === 'abandonado' ? { motivo: `el pedido ${e.pr} se abandonó: no hay fusión que reclamar` } : {}) };
       try { fs.appendFileSync(LEDGER, JSON.stringify(renglon) + '\n', 'utf8'); } catch { /* fail-open: se vuelve a preguntar */ }
     } else saber.set(k, consultas[k]);
   }
@@ -794,6 +820,16 @@ function juzgarEntrada(e) {
   if (e.estado === 'abandonado') return null;
   if (e.estado === 'esperando') return { lista: 'esperando', entrada: e };
   if (coveredByMetrics(e)) return null;
+  // el pedido entró cuando la copia todavía no tenía su merge: si ahora lo tiene y no pide retrospectiva, se anota la
+  // exención (se cuenta como las otras) y no se reclama
+  if (e.estado === 'entro' && e.pr && !e.corregida) {
+    const ex = exencionDelMerge(e, e.sha);
+    if (ex) {
+      const renglon = { ts: new Date().toISOString(), tipo: 'pedido', entrada: { repo: e.repoPath, sha: e.pedidoDe }, pr: e.pr, estado: 'entro', merge: e.sha, ...ex };
+      try { fs.appendFileSync(LEDGER, JSON.stringify(renglon) + '\n', 'utf8'); } catch { /* fail-open: se vuelve a juzgar */ }
+      return null;
+    }
+  }
   // Una entrada vieja de un repo de laboratorio que sigue en pie no se reclama (cabecera). Si la carpeta ya no está,
   // no se puede juzgar: se reclama como siempre.
   if (fs.existsSync(e.repoPath) && juzgarLaboratorio(e.repoPath).laboratorio) return null;
@@ -1103,7 +1139,7 @@ function record(event) {
   const lineas = [];
   // un pedido con su número espera a entrar: su latido no se puede escribir todavía (la punta de la rama no está en main)
   for (const e of reclamadas.filter((x) => x.estado === 'esperando')) {
-    lineas.push(`retro-pending: pedido ${e.pr} a ${e.branch} anotado (${fmt(e)}): queda esperando que entre. Cuando entre, se pide el latido del commit que deje en ${e.branch}; NO lances el latido ahora.`);
+    lineas.push(`retro-pending: pedido ${e.pr} a ${e.branch} anotado (${fmt(e)}): queda esperando que entre. Cuando entre, se pide el latido del commit que deje en ${e.branch}; NO lances el latido ahora.\nCómo seguir: seguí con lo tuyo; cuando el pedido entre, corré el latido que se pida.`);
   }
   // un pedido sin número queda por la punta de su rama, que no está en main: su latido no se puede escribir (sale 2), y la
   // entrada no frena el cierre y sale en el aviso de arranque con su `--correct`. No se pide el latido.
@@ -1604,11 +1640,16 @@ function archivoExento(f) {
  *   exento      → 'solo-tests-docs' o null; `motivo` dice por qué en castellano.
  */
 function juzgarPush(root, target) {
-  const nada = (motivo) => ({ rango: false, retro: false, exento: null, archivos: [], commits: 0, motivo });
   const antes = git(root, ['rev-parse', '--verify', '-q', `origin/${target}@{1}`]);
   const ahora = git(root, ['rev-parse', '--verify', '-q', `origin/${target}`]);
-  if (!antes || !ahora) return nada(`sin reflog de origin/${target}: no sé qué trajo el push`);
-  if (antes === ahora) return nada(`el push no movió origin/${target}`);
+  if (!antes || !ahora) return sinRango(`sin reflog de origin/${target}: no sé qué trajo el push`);
+  if (antes === ahora) return sinRango(`el push no movió origin/${target}`);
+  return juzgarRango(root, antes, ahora);
+}
+function sinRango(motivo) { return { rango: false, retro: false, exento: null, archivos: [], commits: 0, motivo }; }
+/** Lo mismo que `juzgarPush`, sobre el rango `antes..ahora` ya resuelto (dos commits). */
+function juzgarRango(root, antes, ahora) {
+  const nada = sinRango;
   const asuntos = git(root, ['log', '--format=%s', `${antes}..${ahora}`]).split('\n').filter(Boolean);
   // Un rango VACÍO no es "todos son de retro" ni "no tocó nada": `[].every` daría true y eximiría un
   // push del que no se sabe nada. Cero commits, o un `git log` que falló, → se registra.
@@ -1791,7 +1832,7 @@ function cortar(mine, foreign, avisos, { sid, safe, stateFile, stopHookActive = 
   }
   process.stdout.write(JSON.stringify({
     decision: 'block',
-    reason: `⛔ retro-pending: hay ${mine.length + foreign.length} merge(s) a main sin su archivo de retrospectiva. Corré el latido (un segundo, sin modelo) por cada uno antes de cerrar el turno y commiteá su salida con \`chore(retro …)\` — paso 10b de /tycon-merge-to-main:\n${lines.join('\n')}\n  Lo que salda cada pendiente es el archivo que escribe el latido; el tycon-retrospective-capturer se usa sólo si el dev pide «retro con modelo» (y en ese caso escribe él el archivo: no hace falta además el latido).\nBloqueo ${blocks + 1}/${MAX_BLOCKS}.`,
+    reason: `⛔ retro-pending: hay ${mine.length + foreign.length} merge(s) a main sin su archivo de retrospectiva. Corré el latido (un segundo, sin modelo) por cada uno antes de cerrar el turno y commiteá su salida con \`chore(retro …)\` — paso 10b de /tycon-merge-to-main:\n${lines.join('\n')}\n  Lo que salda cada pendiente es el archivo que escribe el latido; el tycon-retrospective-capturer se usa sólo si el dev pide «retro con modelo» (y en ese caso escribe él el archivo: no hace falta además el latido).\nCómo seguir: corré el latido de cada merge de arriba y commiteá su archivo.\nBloqueo ${blocks + 1}/${MAX_BLOCKS}.`,
   }) + '\n');
 }
 
@@ -1848,8 +1889,8 @@ function topeDelArranque() {
   const v = String(process.env.TYCON_RETRO_NOTICE_MS || '').trim();
   return /^\d+$/.test(v) ? Number(v) : TOPE_DEL_ARRANQUE_MS;
 }
-function notice(event) {
-  const tope = topeDelArranque();
+function notice(event, { write = (t) => process.stdout.write(t), topeMs = null } = {}) {
+  const tope = topeMs === null ? topeDelArranque() : topeMs;
   const hasta = Date.now() + tope;
   const minAgeMs = Number(process.env.TYCON_RETRO_PENDING_MIN_AGE_MIN || 5) * 60000;
   const scopeAll = process.env.TYCON_RETRO_PENDING_SCOPE === 'all';
@@ -1866,7 +1907,7 @@ function notice(event) {
   const cuentaLine = exentas
     ? `ℹ️ retro-pending (últimos 30 días): ${exentas} push(es) a main exento(s) por sólo tests/docs. La cuenta con y sin retrospectiva: node ${__filename} --report`
     : null;
-  const emitir = (cuerpo) => process.stdout.write(`<system-reminder>\n${cuerpo}\n</system-reminder>\n`);
+  const emitir = (cuerpo) => write(`<system-reminder>\n${cuerpo}\n</system-reminder>\n`);
   const extra = noFrenan.length ? noFrenan.join('\n') : null;
   const local = scopeAll ? old : old.filter((e) => belongsToCwd(e, cwd));
   if (!local.length) { const cuerpo = [extra, cuentaLine].filter(Boolean).join('\n'); if (cuerpo) emitir(cuerpo); return; }
@@ -1874,7 +1915,134 @@ function notice(event) {
   const sid = sessionIdOf(event);
   const lines = local.map((e) => `  - ${carpetaVigente(e)} @ ${e.sha} (${String(e.ts || '').slice(0, 16)}, ${deQuien(e, sid)}${pagable(e) ? '' : ', ningún latido lo paga desde una copia'})${Date.now() < hasta ? avisoYaEnMain(e) : ''}`);
   const scopeLabel = scopeAll ? '' : ' de ESTE proyecto';
-  process.stdout.write(`<system-reminder>\n🔴 retro-pending: ${local.length} merge(s) a main${scopeLabel} SIN retrospectiva (ningún metrics-*.json cubre ese repo+commit):\n${lines.join('\n')}\nLanzá el latido por cada uno, un segundo y sin modelo (${launchHint(local[0])}).${extra ? '\n' + extra : ''}${cuentaLine ? '\n' + cuentaLine : ''} Off: TYCON_RETRO_PENDING=0.\n</system-reminder>\n`);
+  write(`<system-reminder>\n🔴 retro-pending: ${local.length} merge(s) a main${scopeLabel} SIN retrospectiva (ningún metrics-*.json cubre ese repo+commit):\n${lines.join('\n')}\nLanzá el latido por cada uno, un segundo y sin modelo (${launchHint(local[0])}).${extra ? '\n' + extra : ''}${cuentaLine ? '\n' + cuentaLine : ''} Off: TYCON_RETRO_PENDING=0.\n</system-reminder>\n`);
+}
+
+// ── el aviso de arranque con foto ──────────────────────────────────────────────────────────────
+// Juzgar el registro le pregunta a git por cada entrada: en una carpeta con muchos repos (la de la coordinadora, la casa)
+// el aviso tarda 2 a 3 s, y el arranque espera al gancho más lento. Al arrancar una sesión nueva el aviso dice la foto
+// que dejó la mirada anterior en la misma carpeta, con su edad, y lanza de fondo la de ahora (`--notice-background
+// <carpeta>`, una a la vez por máquina y a lo sumo una por minuto por carpeta, con un tope de 30 s en vez de 3: mira
+// más), que deja la foto para el arranque siguiente. Lo que se avisa sale igual, a lo sumo con la demora de un arranque,
+// y dicho. La foto no se invalida cuando cambia el registro: en una máquina con trabajo entra un renglón cada 15 a 60
+// minutos, y casi ningún arranque la usaría; un merge propio lo reclama igual el cierre del turno. Sin
+// una foto vigente mira en línea como antes y la deja: la primera vez en la carpeta, de más de 3 h, ilegible, con la
+// hora adelantada, o si una vuelta lanzada hace más de 2 minutos no la renovó. Sólo el arranque de una sesión nueva usa
+// la foto: al reanudar o compactar, la sesión puede tener merges propios y el aviso los dice como suyos, así que mira en
+// línea. Siempre en línea, sin foto: TYCON_RETRO_NOTICE_BACKGROUND=0.
+const FOTO_DEL_AVISO = path.join(STATE_DIR, 'retro-pending-notice.json');
+const CANDADO_DEL_AVISO = path.join(STATE_DIR, 'retro-pending-notice.lock');
+const FOTO_VIGENTE_MS = 3 * 3600 * 1000;
+const FOTO_RECIENTE_MS = 60 * 1000;
+const SIN_ENTREGAR_MS = 2 * 60 * 1000;
+const CANDADO_VENCE_MS = 5 * 60 * 1000;
+const TOPE_DE_FONDO_MS = 30 * 1000;
+// la carpeta y el alcance: con TYCON_RETRO_PENDING_SCOPE=all el aviso es otro
+const claveDeFoto = (cwd) => `${real(cwd)}|${process.env.TYCON_RETRO_PENDING_SCOPE === 'all' ? 'all' : 'cwd'}`;
+function leerFotos() {
+  try {
+    const f = JSON.parse(fs.readFileSync(FOTO_DEL_AVISO, 'utf8'));
+    if (f && f.version === 1 && f.fotos && typeof f.fotos === 'object') return { fotos: f.fotos, intentos: f.intentos && typeof f.intentos === 'object' ? f.intentos : {} };
+  } catch { /* sin fotos: se mira en línea */ }
+  return { fotos: {}, intentos: {} };
+}
+/** Escribe de una vez (un archivo aparte y un cambio de nombre): quien lee nunca ve una foto a medias. */
+function guardarFotos(cambiar) {
+  try {
+    const actual = leerFotos();
+    cambiar(actual);
+    // las fotos vencidas no se guardan: el archivo no crece con cada carpeta que alguna vez abrió una sesión
+    const ahora = Date.now();
+    for (const [k, f] of Object.entries(actual.fotos)) if (!f || !(ahora - f.ts <= FOTO_VIGENTE_MS)) delete actual.fotos[k];
+    for (const [k, t] of Object.entries(actual.intentos)) if (!(ahora - t <= FOTO_VIGENTE_MS)) delete actual.intentos[k];
+    fs.mkdirSync(STATE_DIR, { recursive: true });
+    const tmp = `${FOTO_DEL_AVISO}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ version: 1, ...actual }));
+    fs.renameSync(tmp, FOTO_DEL_AVISO);
+  } catch { /* sin foto, el próximo arranque mira en línea */ }
+}
+/** La foto vigente de la carpeta `{ ts, salida, pendiente }`, o null (ver la cabecera de esta sección). */
+function fotoVigente(clave, ahora) {
+  const { fotos, intentos } = leerFotos();
+  const f = fotos[clave];
+  if (!f || typeof f.salida !== 'string' || !Number.isFinite(f.ts)) return null;
+  const edad = ahora - f.ts;
+  if (edad < 0 || edad > FOTO_VIGENTE_MS) return null;
+  const intento = intentos[clave];
+  const pendiente = Number.isFinite(intento) && intento > f.ts;
+  if (pendiente && ahora - intento > SIN_ENTREGAR_MS) return null;
+  return { ...f, pendiente };
+}
+const edadDicha = (ms) => (ms < 90 * 60 * 1000 ? `${Math.max(1, Math.round(ms / 60000))} min` : `${Math.round(ms / 3600000)} h`);
+/** El aviso de una mirada en un texto: lo que va en la foto. */
+function mirarAviso(event, opciones = {}) {
+  let salida = '';
+  notice(event, { ...opciones, write: (t) => { salida += t; } });
+  return salida;
+}
+function avisoDeArranque(event, { write = (t) => process.stdout.write(t), lanzar = lanzarAvisoDeFondo } = {}) {
+  const cwd = event.cwd || process.cwd();
+  if (process.env.TYCON_RETRO_NOTICE_BACKGROUND === '0' || event.source !== 'startup') return notice(event, { write });
+  const clave = claveDeFoto(cwd);
+  // la hora antes de mirar: un cambio del registro durante la mirada deja la foto vieja, y el próximo arranque mira
+  const antes = Date.now();
+  const foto = fotoVigente(clave, antes);
+  if (!foto) {
+    const salida = mirarAviso(event);
+    write(salida);
+    guardarFotos((a) => { a.fotos[clave] = { ts: antes, salida }; });
+    return;
+  }
+  // la edad primero, adentro del mismo recordatorio: quien lee sabe de cuándo es antes de leer un comando
+  if (foto.salida) write(foto.salida.replace(/^<system-reminder>\n/, `<system-reminder>\nℹ️ retro-pending: lo de abajo es lo que se vio en esta carpeta hace ${edadDicha(antes - foto.ts)}; lo de ahora se mira de fondo y sale en el próximo arranque.\n`));
+  // con una vuelta en camino no se lanza otra: su intento no se pisa, y si no entrega a los 2 minutos se nota
+  if (antes - foto.ts > FOTO_RECIENTE_MS && !foto.pendiente) lanzar(cwd, clave);
+}
+function lanzarAvisoDeFondo(cwd, clave) {
+  try {
+    guardarFotos((a) => { a.intentos[clave] = Date.now(); });
+    const { spawn } = require('child_process');
+    // desde la carpeta del estado: en Windows, una carpeta de trabajo tomada no se deja borrar mientras dura la vuelta
+    const hijo = spawn(process.execPath, [__filename, '--notice-background', cwd], { cwd: STATE_DIR, detached: true, stdio: 'ignore', windowsHide: true });
+    hijo.on('error', () => { /* sin la vuelta de fondo, la foto envejece y un arranque mira en línea */ });
+    hijo.unref();
+  } catch { /* idem */ }
+}
+/** El candado de la vuelta de fondo: el de un proceso muerto, o de más de 5 minutos, se toma. true si lo tomó. */
+function tomarCandadoDelAviso() {
+  for (let intento = 0; intento < 2; intento++) {
+    try {
+      fs.mkdirSync(STATE_DIR, { recursive: true });
+      fs.writeFileSync(CANDADO_DEL_AVISO, String(process.pid), { flag: 'wx' });
+      return true;
+    } catch (e) {
+      if (e.code !== 'EEXIST') return false;
+      let vivo = false;
+      try {
+        const texto = fs.readFileSync(CANDADO_DEL_AVISO, 'utf8').trim();
+        const pid = Number(texto);
+        const reciente = Date.now() - fs.statSync(CANDADO_DEL_AVISO).mtimeMs < CANDADO_VENCE_MS;
+        if (reciente && !/^[0-9]+$/.test(texto)) vivo = true;
+        else if (reciente && Number.isInteger(pid) && pid > 0) { try { process.kill(pid, 0); vivo = true; } catch (k) { vivo = k.code === 'EPERM'; } }
+      } catch { vivo = false; }
+      if (vivo) return false;
+      try { fs.rmSync(CANDADO_DEL_AVISO, { force: true }); } catch { return false; }
+    }
+  }
+  return false;
+}
+/** La vuelta de fondo: mira la carpeta con el tope largo y deja su foto. Nunca escribe en la consola. */
+function avisoDeFondo(cwd) {
+  if (!cwd || !tomarCandadoDelAviso()) return;
+  try {
+    const clave = claveDeFoto(cwd);
+    const antes = Date.now();
+    // el tope que fijó la persona vale también de fondo (0 = no juzga nada)
+    const salida = mirarAviso({ cwd, source: 'startup', session_id: '_fondo' }, { topeMs: String(process.env.TYCON_RETRO_NOTICE_MS || '').trim() ? topeDelArranque() : TOPE_DE_FONDO_MS });
+    guardarFotos((a) => { a.fotos[clave] = { ts: antes, salida }; });
+  } finally {
+    try { if (fs.readFileSync(CANDADO_DEL_AVISO, 'utf8').trim() === String(process.pid)) fs.rmSync(CANDADO_DEL_AVISO, { force: true }); } catch { /* vence a los 5 minutos */ }
+  }
 }
 
 function main() {
@@ -1896,6 +2064,8 @@ function main() {
     return;
   }
   if (process.argv.includes('--correct')) return corregir(process.argv);
+  // la vuelta de fondo del aviso de arranque (la lanza `avisoDeArranque`): sin stdin, la carpeta como argumento
+  if (process.argv.includes('--notice-background')) return avisoDeFondo(process.argv[process.argv.indexOf('--notice-background') + 1]);
   if (process.argv.includes('--judge')) {
     const i = process.argv.indexOf('--judge');
     const dir = process.argv[i + 1] && !process.argv[i + 1].startsWith('--') ? process.argv[i + 1] : process.cwd();
@@ -1925,7 +2095,7 @@ function main() {
     || (evName === 'Stop' || ('stop_hook_active' in event) ? 'gate' : null);
   if (mode === 'record') return record(event);
   if (mode === 'gate') return gate(event);
-  if (mode === 'notice') return notice(event);
+  if (mode === 'notice') return avisoDeArranque(event);
 }
 // Como gancho (y con `--report`/`--correct`) corre como programa; cargado con `require`, sólo expone la identidad.
 if (require.main === module) { try { main(); } catch { /* fail-open: nunca rompe push, stop ni arranque */ } }

@@ -152,31 +152,33 @@ test('T27 BgGuard_SoloClickDeLaPropiaSesion_Pasa — el cuadro de nombrar la coo
   assert.doesNotMatch(r.texto, /terminal/);
 });
 
-test('T4 NoLanzada_Pasa @story-8.211 @ac-4', (t) => {
+// T-463: con la coordinadora viva, toda otra sesión le manda la pregunta a ella, la haya abierto o no (el cuadro de
+// Hallazgos de una pestaña común quedó dos horas abierto sin que la coordinadora se enterara)
+test('T4 NoLanzada_TambienVaALaCoordinadora @story-8.211 @ac-4 @T-463', (t) => {
   const toy = maquina(t);
   sesion(toy, 'ses-interactiva', { nombre: 'Acme1', kind: 'interactive', startedAt: AT + 7000 });
-  assert.strictEqual(decidir(toy, evento('ses-interactiva')), null, 'una pestaña interactiva pregunta');
+  assert.strictEqual(decidir(toy, evento('ses-interactiva')).decision, 'deny', 'una pestaña interactiva');
   sesion(toy, 'ses-a-mano', { nombre: 'Acme2', kind: 'bg', startedAt: AT + 7000 });
-  assert.strictEqual(decidir(toy, evento('ses-a-mano')), null, 'una de fondo abierta a mano pregunta');
+  assert.strictEqual(decidir(toy, evento('ses-a-mano')).decision, 'deny', 'una de fondo abierta a mano');
+  assert.strictEqual(decidir(toy, evento(COORD)), null, 'la coordinadora pregunta en su pestaña');
 });
 
 // Producto A: una sesión que abrió la coordinadora quedó quieta con su pregunta negada y la coordinadora sin enterarse
 const MIN = 60000;
-test('T20 Lanzada_CoordinadoraQueNoResuelveLaPregunta_ALosNMinutosLeLlegaALaPersona', (t) => {
+test('T20 Lanzada_CoordinadoraQueNoResuelveLaPregunta_NoVuelveALaPestana @T-463', (t) => {
   const toy = maquina(t);
   const en = (ahora, texto) => G.decidir(evento(LANZADA, 'AskUserQuestion', pregunta(texto)), { home: toy.casa, env: {}, arnes: toy.arnes, ahora });
   assert.strictEqual(en(AT).decision, 'deny', 'la primera vez va a la coordinadora');
   const relevos = () => C.questionRelays(toy.casa);
   assert.strictEqual(relevos().length, 1, 'el freno anota la pregunta que le mandó');
-  assert.match(en(AT).reason, /10 min/, 'y le dice a la sesión cuánto espera');
+  assert.match(en(AT).reason, /aviso de cada turno/, 'y le dice a la sesión que la coordinadora la ve');
   assert.strictEqual(en(AT + 9 * MIN).decision, 'deny', 'dentro de los 10 minutos, la espera');
   assert.strictEqual(relevos().length, 1, 'la misma espera no se anota dos veces');
-  assert.strictEqual(en(AT + 11 * MIN), null, 'la misma pregunta, sin resolver: le llega a la persona');
-  assert.strictEqual(en(AT + 12 * MIN), null, 'y si la repite, también');
-  // una pregunta nueva tiene su propio plazo: que la coordinadora no resolviera una no le quita las demás
-  assert.strictEqual(en(AT + 30 * MIN, '¿Seguimos con la tanda D?').decision, 'deny', 'la nueva va a la coordinadora');
-  assert.strictEqual(en(AT + 35 * MIN, '¿Seguimos con la tanda D?').decision, 'deny', 'con su plazo');
-  assert.strictEqual(en(AT + 41 * MIN, '¿Seguimos con la tanda D?'), null, 'vencido su plazo, a la persona');
+  // T-463: la pregunta no vuelve a la pestaña de la sesión por más que la coordinadora tarde
+  assert.strictEqual(en(AT + 11 * MIN).decision, 'deny', 'la misma pregunta, sin resolver: sigue en la coordinadora');
+  assert.strictEqual(en(AT + 12 * MIN).decision, 'deny', 'y si la repite, también');
+  assert.doesNotMatch(en(AT + 12 * MIN).reason, /le llega a la persona/);
+  assert.strictEqual(en(AT + 41 * MIN, '¿Seguimos con la tanda D?').decision, 'deny', 'una nueva, también');
 });
 
 test('T20b Lanzada_CoordinadoraQueContesto_LaPreguntaSiguienteVuelveAEsperarla', (t) => {
@@ -194,14 +196,12 @@ test('T21 PreguntaNegada_LaCoordinadoraSeEnteraEnSuAviso', (t) => {
   assert.strictEqual(lineas.length, 1, JSON.stringify(lineas));
   assert.match(lineas[0], /Acme1/);
   assert.match(lineas[0], /SendMessage|mensajes/);
-  assert.match(lineas[0], /en 7 min/, 'cuánto le queda antes de que la pregunta vaya a la persona');
+  assert.match(lineas[0], /hace 3 min/, 'cuánto hace que espera');
   assert.deepStrictEqual(C.questionRelayLines({ home: toy.casa }, 'ses-otra', AT + 3 * MIN), [], 'a otra sesión no se le avisa');
-  assert.deepStrictEqual(C.questionRelayLines({ home: toy.casa }, COORD, AT + 11 * MIN), [], 'vencida y sin repetir, no la llena de avisos');
-  // la que se le pasó a la persona la ve en su aviso: no pierde lo que tenía sin enterarse
-  G.decidir(evento(LANZADA), { home: toy.casa, env: {}, arnes: toy.arnes, ahora: AT + 11 * MIN });
-  const pasada = C.questionRelayLines({ home: toy.casa }, COORD, AT + 20 * MIN);
-  assert.strictEqual(pasada.length, 1, JSON.stringify(pasada));
-  assert.match(pasada[0], /directo a la persona/);
+  // T-463: sigue en su aviso mientras no la resuelve, y nunca dice que se le pasó a la persona
+  const tarde = C.questionRelayLines({ home: toy.casa }, COORD, AT + 20 * MIN);
+  assert.strictEqual(tarde.length, 1, JSON.stringify(tarde));
+  assert.doesNotMatch(tarde[0], /directo a la persona|le llega a la persona/);
   assert.deepStrictEqual(C.questionRelayLines({ home: toy.casa }, COORD, AT + 80 * MIN), [], 'después de una hora ya no sale');
 });
 
@@ -220,12 +220,13 @@ test('T5 SinCoordinadoraViva_Pasa @story-8.211 @ac-5', (t) => {
   assert.strictEqual(decidir(ella, evento(LANZADA)), null, 'la que pregunta es la coordinadora');
 });
 
-test('T6 RenglonDeOtraSesion_Pasa @story-8.211 @ac-6', (t) => {
+test('T6 RenglonDeOtraSesion_TambienVaALaCoordinadora @story-8.211 @ac-6 @T-463', (t) => {
   const otra = maquina(t, { conRenglon: false });
   lanzadas(otra, [{ name: 'Acme1', cwd: path.join(otra.raiz, 'otra-carpeta'), at: AT, por: COORD }]);
-  assert.strictEqual(decidir(otra, evento(LANZADA)), null, 'mismo nombre, otra carpeta');
+  // T-463: la haya abierto la coordinadora o no, la pregunta va a ella
+  assert.strictEqual(decidir(otra, evento(LANZADA)).decision, 'deny', 'mismo nombre, otra carpeta');
   const vieja = maquina(t, { startedAt: AT + 2 * 3600000 });
-  assert.strictEqual(decidir(vieja, evento(LANZADA)), null, 'mismo nombre y carpeta, arrancada dos horas después');
+  assert.strictEqual(decidir(vieja, evento(LANZADA)).decision, 'deny', 'mismo nombre y carpeta, arrancada dos horas después');
   // un nombre de más de 40 letras: el archivo de sesión llega recortado, y el renglón se compara recortado igual
   const largo = 'Acme'.repeat(13);
   const larga = maquina(t, { conRenglon: false });
@@ -234,25 +235,21 @@ test('T6 RenglonDeOtraSesion_Pasa @story-8.211 @ac-6', (t) => {
   assert.strictEqual(decidir(larga, evento(LANZADA)).decision, 'deny', 'un nombre largo se reconoce');
 });
 
-test('T7 SinDato_AnteLaDudaFrenaSiEsDeFondo @story-8.211 @ac-7', (t) => {
-  const errores = (toy) => { try { return fs.readFileSync(path.join(stateDir(toy.casa), 'hook-errors.log'), 'utf8'); } catch { return ''; } };
+test('T7 SinDato_ConCoordinadoraVivaFrenaIgual @story-8.211 @ac-7 @T-463', (t) => {
   // el registro roto con una sesión de fondo: ante la duda, niega, y queda anotado
   const rota = maquina(t);
   fs.writeFileSync(C.launchedFile(rota.casa), '{ no es json');
+  // T-463: el registro de las lanzadas ya no decide; con la coordinadora viva, la pregunta va a ella igual
   const r = decidir(rota, evento(LANZADA));
   assert.strictEqual(r.decision, 'deny');
-  assert.match(r.reason, /ante la duda/);
-  assert.match(errores(rota), /background-question-guard: .*la frené/);
-  // el mismo registro roto con una pestaña interactiva: pregunta como siempre, y queda anotado
   const interactiva = maquina(t);
   fs.writeFileSync(C.launchedFile(interactiva.casa), '{ no es json');
   sesion(interactiva, 'ses-tab', { nombre: 'Tab', kind: 'interactive' });
-  assert.strictEqual(decidir(interactiva, evento('ses-tab')), null);
-  // el archivo de la propia sesión ilegible: no se sabe si es de fondo, pregunta, y queda anotado
+  assert.strictEqual(decidir(interactiva, evento('ses-tab')).decision, 'deny');
+  // el archivo de la propia sesión ilegible: la coordinadora sigue viva, la pregunta va a ella
   const ilegible = maquina(t);
   fs.writeFileSync(path.join(ilegible.casa, '.claude', 'sessions', `${LANZADA}.json`), '{ roto');
-  assert.strictEqual(decidir(ilegible, evento(LANZADA)), null);
-  assert.match(errores(ilegible), /background-question-guard: .*la dejé preguntar/);
+  assert.strictEqual(decidir(ilegible, evento(LANZADA)).decision, 'deny');
   // la designación ilegible: no hay coordinadora que se pueda confirmar, pregunta
   const sinDesignacion = maquina(t);
   fs.rmSync(path.join(stateDir(sinDesignacion.casa), 'gates.log'));
@@ -755,7 +752,7 @@ test('T-fila149 CuadroDeAprobacionSinCodigo_SeNiegaAntesDelClick', (t) => {
   assert.strictEqual(decidir(toy, evento(sid)), null);
   // las preguntas de decisión de la coordinadora siguen pasando, aunque su etiqueta apruebe: sólo cuenta la de los cuadros
   // de firma
-  for (const etiqueta of ['Sí, que entre', 'Sí, a done', 'Aprobado', 'Apruebo', 'Sí, aprobar el plan', 'Sí, aprobar (Recomendado)']) {
+  for (const etiqueta of ['Sí, que entre', 'Sí, a done', 'Aprobado', 'Apruebo', 'Sí, aprobar el plan', 'Sí, aprobarlo']) {
     assert.strictEqual(decidir(toy, evento(sid, 'AskUserQuestion', conOpciones('¿Entra la 8.163 C?', [etiqueta, 'No']))), null, etiqueta);
   }
   // la etiqueta con espacios de más sigue siendo la de los cuadros de firma
@@ -766,6 +763,40 @@ test('T-fila149 CuadroDeAprobacionSinCodigo_SeNiegaAntesDelClick', (t) => {
   // el dictado no tiene opciones: no cambia; y con el freno apagado, pasa
   assert.strictEqual(decidir(toy, evento(sid, 'mcp__spokenly__ask_user_dictation', { question: '¿Abro el arreglo?' })), null);
   assert.strictEqual(decidir(toy, evento(sid, 'AskUserQuestion', conOpciones('¿Abro el arreglo?')), { TYCON_BG_QUESTION_GUARD: '0' }), null);
+});
+
+// Un agente que arma su propia pregunta de aprobación y le pone a la opción la marca de la opción recomendada, «Sí, aprobar
+// (Recommended)»: el click del dueño no firma (ni la pregunta ni las opciones son las del guion) y tiene que firmar otra vez.
+// Un agregado al final (una nota entre paréntesis o corchetes, un símbolo) no la hace otra etiqueta. Con el código del
+// guion tampoco: la firma compara las opciones letra por letra, y una con agregado pierde el click igual.
+// 🔴 Falla con: comparar la etiqueta exacta (deja pasar «Sí, aprobar (Recommended)»), o mirar el agregado sólo sin código
+test('T38 AprobarConAgregado_SeNiegaConYSinCodigo @T-442', (t) => {
+  const toy = casaNueva(t);
+  const sid = 'ses-historia-415';
+  // el cuadro tal como lo armó el agente
+  const real = conOpciones('Historia 4.15, el modelo de la noche: ¿aprobás el plan para que empiece a implementarse?',
+    ['Sí, aprobar (Recommended)', 'No, cambiar algo']);
+  const r = decidir(toy, evento(sid, 'AskUserQuestion', real));
+  assert.ok(r && r.decision === 'deny', 'la opción de aprobar con «(Recommended)» sigue siendo la de los cuadros de firma');
+  assert.match(r.reason, /exactamente como la imprimió/);
+  // otros agregados al final, que tampoco la hacen otra etiqueta
+  for (const etiqueta of ['Sí, aprobar (Recomendado)', 'Sí, aprobar [recomendado]', 'Sí, aprobar ✅', 'Sí, aprobar.', '✅ Sí, aprobar', 'Sí, aprobar（Recommended）']) {
+    const x = decidir(toy, evento(sid, 'AskUserQuestion', conOpciones('¿Abro el arreglo?', [etiqueta, 'No'])));
+    assert.ok(x && x.decision === 'deny', JSON.stringify(etiqueta));
+  }
+  // con el código del guion: la pregunta está bien, pero la opción con agregado pierde el click igual
+  const delGuion = oa.cuadroDe({ firma: 'plan-approval', destino: sid, que: 'aprobar el plan', siSaleMal: 'se rehace', huella: 'ab12cd34' });
+  const conCodigo = decidir(toy, evento(sid, 'AskUserQuestion', conOpciones(delGuion.pregunta, ['Sí, aprobar (Recommended)', delGuion.opciones[1]])));
+  assert.ok(conCodigo && conCodigo.decision === 'deny', 'con el código y la opción con agregado, se niega');
+  assert.match(conCodigo.reason, /«Sí, aprobar»/);
+  assert.match(conCodigo.reason, /sin agregados/);
+  assert.match(conCodigo.reason, /\(Recommended\)/);
+  // el aviso tampoco se confunde con un cuadro de firma
+  assert.doesNotMatch(conCodigo.reason, SELLO_COMPLETO);
+  // las opciones del guion tal cual siguen pasando
+  assert.strictEqual(decidir(toy, evento(sid, 'AskUserQuestion', conOpciones(delGuion.pregunta, delGuion.opciones))), null);
+  // y el motivo con que la firma descarta ese click lo dice igual
+  assert.match(require('../lib/owner-approvals.js').OPCIONES_CAMBIADAS, /sin agregados/);
 });
 
 test('T34 BgGuard_RegistroDeRelevoIlegible_NiegaSinPlazo @story-8.159', (t) => {

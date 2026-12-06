@@ -1,0 +1,765 @@
+'use strict';
+/*
+ * board-remote.js — board.js contra el tablero del sitio (historia 8.341). Con `site.url`, la clave de la máquina aprobada y
+ * un sitio que contesta /live/board con tablero, el tablero vive en el sitio: cada comando va firmado (site-link.js), lo
+ * último leído queda en una copia, y sin red los cambios esperan en una cola que sale sola.
+ *
+ * Archivos, todos en `<estado>/coordination/`, con escritura aparte y renombre:
+ *   tablero-sitio.json         la copia: filas, el próximo T-n, «Te toca», los hechos y las fotos del sitio, con la hora
+ *   tablero-cola.jsonl         la cola: un encabezado `{ encabezado, siguiente }` (el próximo pendiente-n, que nunca baja)
+ *                              y un renglón por cambio `{ id, at, comando, campos, antes, fila, pendiente?, estado, respuesta }`
+ *   tablero-cola.lock          el candado de la cola, creado en exclusiva; uno de más de 2 minutos se da por abandonado
+ *   tablero-cola-nombres.json  qué T-n recibió cada pendiente-n, 7 días: quien guardó el nombre viejo lo sigue usando
+ *   tablero-migrado.json       la marca de la migración, en la máquina que migró
+ * El tablero local (`tablero.json` y su huella) no se escribe en modo compartido: queda como estaba.
+ *
+ * Una respuesta es del tablero sólo si trae el encabezado del sitio. Sin él, un 200 o una redirección de una máquina que
+ * nunca trabajó en compartido es un sitio viejo (el local); cualquier otra cosa es «sin red» y va a la cola.
+ *
+ * Casos: scripts/tests/office-board-remote.test.js, scripts/tests/office-board-migrate.test.js
+ */
+const crypto = require('crypto');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const core = require('./board-core.js');
+const F = require('./fields.js');
+const SL = require('./site-link.js');
+const { stateDir } = require(path.join(__dirname, '..', '..', 'setup', 'harness', 'tycon-home.js'));
+
+const DIA_MS = 24 * 3600 * 1000;
+// la máquina no manda un renglón de más de 23 h: el sitio recuerda los ids 24 h y en el borde ya no sabría si lo aplicó
+const VIEJO_MS = 23 * 3600 * 1000;
+const CANDADO_VIEJO_MS = 2 * 60 * 1000;
+const CANDADO_ESPERA_MS = 10 * 1000;
+const NOMBRES_MS = 7 * DIA_MS;
+const PEDIDO_MS = 5000;
+// a lo sumo 5 pedidos por segundo: el sitio frena a 10 por clave
+const RITMO_MS = 200;
+// cada parte de la migración, medida sobre el cuerpo entero ya serializado: el tope del sitio menos 4 KB de margen
+const PARTE_TOPE = F.MAX_MESSAGE_BYTES - 4 * 1024;
+const REINTENTOS = 5;
+const ARCHIVOS = ['tablero', 'numeros', 'fotos', 'hechos'];
+const COMANDOS = new Set(['add', 'set', 'close', 'drop', 'due', 'save', 'restore', 'export', 'check', 'photo', 'backups', 'queue', 'migrate-to-site', 'sync']);
+const SIN_RED = 'sin conexión con el sitio: el cambio quedó en la cola y sale cuando vuelva';
+
+const esObjeto = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const esperar = (ms) => new Promise((r) => setTimeout(r, ms));
+const sha = (t) => crypto.createHash('sha256').update(t).digest('hex');
+const texto = (v) => `${JSON.stringify(v, null, 2)}\n`;
+const numDe = (id) => { const m = /^T-(\d+)$/.exec(String(id || '')); return m ? Number(m[1]) : null; };
+const zonaLocal = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch { return 'UTC'; } };
+
+function files(sdir) {
+  const dir = path.join(sdir, 'coordination');
+  return {
+    dir,
+    copia: path.join(dir, 'tablero-sitio.json'),
+    cola: path.join(dir, 'tablero-cola.jsonl'),
+    candado: path.join(dir, 'tablero-cola.lock'),
+    nombres: path.join(dir, 'tablero-cola-nombres.json'),
+    migrado: path.join(dir, 'tablero-migrado.json'),
+    copias: path.join(dir, 'board-backups'),
+  };
+}
+/** Un JSON de la máquina: null si no existe; si no se puede leer o está roto, tira (no es lo mismo que «no hay»). */
+function leerJson(f) {
+  let t;
+  try { t = fs.readFileSync(f, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return null;
+    throw new Error(`${path.basename(f)} no se pudo leer (${e.code || e.message})`);
+  }
+  try { return JSON.parse(t); } catch (e) { throw new Error(`${path.basename(f)} está roto (${e.message})`); }
+}
+
+// ── La copia ────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** La copia del tablero del sitio: lo último que se leyó, o null. */
+function leerCopia(sdir) {
+  const v = leerJson(files(sdir).copia);
+  return esObjeto(v) ? v : null;
+}
+function escribirCopia(sdir, v) { core.writeAtomic(files(sdir).copia, texto({ ...v, writtenAt: Date.now() })); }
+function mezclarCopia(sdir, patch) { escribirCopia(sdir, { ...(leerCopia(sdir) || {}), ...patch }); }
+
+/** Sin red y sin esperar: el tablero vive en el sitio si la última lectura lo dijo. */
+function sharedMode(sdir) {
+  const c = leerCopia(sdir);
+  return Boolean(c && c.compartido === true);
+}
+
+// ── La cola ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+
+function leerCola(sdir) {
+  let t;
+  try { t = fs.readFileSync(files(sdir).cola, 'utf8'); } catch (e) {
+    if (e.code === 'ENOENT') return { siguiente: 1, renglones: [] };
+    // una cola que no se puede leer no es una cola vacía: escribir sobre ella perdería los cambios que espera
+    throw new Error(`la cola del tablero no se pudo leer (${e.code || e.message}): no la toqué`);
+  }
+  let siguiente = 1;
+  const renglones = [];
+  for (const l of t.split('\n')) {
+    if (!l.trim()) continue;
+    let x;
+    try { x = JSON.parse(l); } catch { x = null; }
+    if (esObjeto(x) && x.encabezado === true) { if (Number.isInteger(x.siguiente) && x.siguiente > 0) siguiente = x.siguiente; continue; }
+    // un renglón roto no se tira: queda como está, a la vista en `queue` y en `check`, hasta que alguien lo saque
+    renglones.push(esObjeto(x) ? x : { estado: 'roto', texto: l });
+  }
+  return { siguiente, renglones };
+}
+const renglonDeCola = (r) => (r.estado === 'roto' && typeof r.texto === 'string' ? r.texto : JSON.stringify(r));
+const textoDeCola = (c) => `${[JSON.stringify({ encabezado: true, siguiente: c.siguiente }), ...c.renglones.map(renglonDeCola)].join('\n')}\n`;
+function escribirCola(sdir, c) {
+  const nuevo = textoDeCola(c);
+  let viejo = null;
+  try { viejo = fs.readFileSync(files(sdir).cola, 'utf8'); } catch { /* no había */ }
+  if (viejo !== nuevo) core.writeAtomic(files(sdir).cola, nuevo);
+}
+
+/** Los `add` de la cola como los dibuja la vista de Oficinas: `[{ pendiente, fila, estado }]`. */
+function pendientesDeCola(sdir) {
+  return leerCola(sdir).renglones.filter((r) => r.comando === 'add' && r.pendiente && esObjeto(r.campos) && esObjeto(r.campos.campos))
+    .map((r) => ({ pendiente: r.pendiente, fila: { ...r.campos.campos }, estado: r.estado }));
+}
+
+function leerNombres(sdir, now = Date.now()) {
+  const v = leerJson(files(sdir).nombres);
+  const out = {};
+  if (esObjeto(v)) for (const [k, x] of Object.entries(v)) if (esObjeto(x) && typeof x.id === 'string' && Number.isFinite(x.at) && now - x.at < NOMBRES_MS) out[k] = x;
+  return out;
+}
+const escribirNombres = (sdir, n) => core.writeAtomic(files(sdir).nombres, texto(n));
+
+/** Corre `fn` con el candado de la cola. Uno de más de 2 minutos se da por abandonado; si no se libera, `{ ocupado }`. */
+async function conCandado(sdir, fn) {
+  const f = files(sdir).candado;
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  const hasta = Date.now() + CANDADO_ESPERA_MS;
+  for (;;) {
+    try { fs.closeSync(fs.openSync(f, 'wx')); break; } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      let viejo = false;
+      try { viejo = Date.now() - fs.statSync(f).mtimeMs > CANDADO_VIEJO_MS; } catch { continue; }
+      if (viejo) { try { fs.unlinkSync(f); } catch { /* lo sacó otro */ } continue; }
+      if (Date.now() > hasta) return { ocupado: true };
+      await esperar(50);
+    }
+  }
+  try { return await fn(); } finally { try { fs.unlinkSync(f); } catch { /* ya no estaba */ } }
+}
+
+// ── El pedido ───────────────────────────────────────────────────────────────────────────────────────────────────────
+
+function motivoDe(c) {
+  const reglas = Array.isArray(c && c.reglas) ? c.reglas.map((r) => (esObjeto(r) ? `${r.fila}: ${r.regla}` : String(r))) : [];
+  return [c && c.motivo ? String(c.motivo) : 'el sitio no lo dejó', ...reglas.map((r) => `   · ${r}`)].join('\n');
+}
+
+/** Qué fue la respuesta del sitio, en una clase que la máquina sabe tratar. */
+function clasificar(r, { hayCopia }) {
+  if (r.error) return { clase: 'sin-red', motivo: `sin conexión con el sitio (${r.error.code || r.error.message})` };
+  if (!r.delTablero) {
+    if (!hayCopia && (r.status === 200 || (r.status >= 300 && r.status < 400))) return { clase: 'viejo', motivo: 'el sitio no tiene tablero (es una versión vieja)' };
+    return { clase: 'sin-red', motivo: `el sitio no contestó como tablero (${r.status}, sin el encabezado ${F.SITE_HEADER})` };
+  }
+  const c = esObjeto(r.cuerpo) ? r.cuerpo : {};
+  if (r.status === 404) return { clase: 'sin-centro', motivo: 'el sitio no tiene tablero (no tiene centro de máquinas)' };
+  if (r.status === 200 && c.ok === true) return { clase: 'ok', cuerpo: c };
+  if (c.codigo === 'sin_tablero') return { clase: 'sin-tablero', motivo: 'el sitio no tiene tablero todavía: se migra con board.js migrate-to-site' };
+  if (c.codigo === 'sin_disco') return { clase: 'sin-disco', motivo: 'el sitio no tiene disco' };
+  if (c.codigo === 'tablero_perdido') return { clase: 'lost', motivo: 'el sitio perdió el tablero: corré `board.js migrate-to-site --from-copy`' };
+  if (r.status === 429) return { clase: 'demasiados', retryAfter: r.retryAfter, motivo: 'el sitio pidió esperar (429)' };
+  if (r.status === 401 && c.codigo === 'firma_repetida') return { clase: 'repetir', motivo: 'el sitio ya vio esa firma' };
+  if (r.status === 401 || r.status === 403 || r.status === 405) {
+    const armado = c.codigo === 'sin_firma' || r.status === 405 ? ' (el pedido salió mal armado desde esta máquina)' : '';
+    return { clase: 'no-puede', codigo: c.codigo || null, motivo: `la máquina no puede escribir en el sitio: ${c.motivo || r.status}${armado}` };
+  }
+  if (r.status >= 500) return { clase: 'sin-red', retryAfter: r.retryAfter, motivo: `el sitio no pudo atender (${r.status}${c.codigo ? ` ${c.codigo}` : ''}): ${c.motivo || 'sin motivo'}` };
+  return { clase: 'rechazo', codigo: c.codigo || null, cuerpo: c, motivo: motivoDe(c) };
+}
+
+/** Manda un pedido firmado; repite una vez si el sitio ya había visto la firma. */
+async function pedir(sdir, site, cuerpo, { zona } = {}) {
+  const full = { zona: zona || zonaLocal(), ...cuerpo };
+  for (let i = 0; i < 2; i += 1) {
+    let firmado;
+    try { firmado = SL.signBoardRequest(sdir, site, full, Date.now()); } catch (e) { return { clase: 'no-puede', motivo: `la máquina no puede escribir en el sitio: ${e.message}` }; }
+    const r = await SL.boardRequest(site, firmado.body, firmado.headers, PEDIDO_MS);
+    const c = clasificar(r, { hayCopia: sharedMode(sdir) });
+    if (c.clase !== 'repetir') return c;
+  }
+  return { clase: 'sin-red', motivo: 'el sitio rechazó la firma dos veces seguidas' };
+}
+
+/** Lo que contestó una lectura, validado (AC 4): filas con `rowShape` y `rowProblems`; null si sirve. */
+function problemasDeLectura(c) {
+  if (!Array.isArray(c.filas)) return ['la lectura no trae filas'];
+  const prox = numDe(c.proximo);
+  if (prox == null) return [`el próximo número «${String(c.proximo).slice(0, 20)}» no es un T-n`];
+  const ps = [...c.filas.flatMap((r) => core.rowShape(r)), ...core.rowProblems(c.filas, { ultimo: prox - 1 })];
+  if (c.teToca != null && !(Array.isArray(c.teToca) && c.teToca.every((x) => typeof x === 'string' && x.length <= core.TEXT_MAX))) ps.push({ fila: 'Te toca', regla: 'van textos' });
+  return ps.length ? ps.map((p) => (esObjeto(p) ? `${p.fila}: ${p.regla}` : String(p))) : null;
+}
+
+/** Lee el tablero del sitio y, si la respuesta sirve, guarda la copia. Devuelve la clase de la lectura. */
+async function leerDelSitio(sdir, site, { zona, fotos = false } = {}) {
+  const r = await pedir(sdir, site, { comando: 'read' }, { zona });
+  if (r.clase !== 'ok') return r;
+  const c = r.cuerpo;
+  const ps = problemasDeLectura(c);
+  if (ps) {
+    SL.appendLog(sdir, `tablero: la lectura del sitio no se guardó, no cumple las reglas: ${ps.slice(0, 5).join('; ').slice(0, 600)}`);
+    return { clase: 'invalida', motivo: `la respuesta del sitio no cumple las reglas del tablero: no la guardé (${ps[0]})` };
+  }
+  const previa = leerCopia(sdir) || {};
+  let hechos = Array.isArray(previa.hechos) ? previa.hechos : [];
+  const h = await pedir(sdir, site, { comando: 'hechos' }, { zona });
+  if (h.clase === 'ok' && Array.isArray(h.cuerpo.hechos)) hechos = h.cuerpo.hechos.filter(esObjeto);
+  let fotosDelSitio = previa.fotos;
+  if (fotos) {
+    const p = await pedir(sdir, site, { comando: 'photos' }, { zona });
+    if (p.clase === 'ok' && esObjeto(p.cuerpo.fotos)) fotosDelSitio = p.cuerpo.fotos;
+  }
+  escribirCopia(sdir, {
+    compartido: true, site, hora: Date.now(), filas: c.filas, teToca: Array.isArray(c.teToca) ? c.teToca : [], base: typeof c.base === 'string' ? c.base : null,
+    ...(esObjeto(c.teTocaDesde) ? { teTocaDesde: c.teTocaDesde } : {}), ...(typeof c.pronosticoDesde === 'string' ? { pronosticoDesde: c.pronosticoDesde } : {}),
+    proximo: c.proximo, dados: esObjeto(c.dados) ? c.dados : {}, ultimoCambio: typeof c.ultimoCambio === 'string' ? c.ultimoCambio : null, hechos,
+    ...(fotosDelSitio !== undefined ? { fotos: fotosDelSitio } : {}),
+  });
+  return r;
+}
+
+// ── El vaciado de la cola ───────────────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Manda la cola en orden, con el candado tomado. Un renglón sale sólo con la confirmación del sitio; uno en choque o
+ * rechazado arrastra a los de detrás de su misma fila. Devuelve `{ lines, corte }`: lo que imprimir y por qué se cortó.
+ */
+async function drain(sdir, site, { zona, now = Date.now(), pausa = esperar } = {}) {
+  const estado = SL.readLinkState(sdir);
+  if (estado !== 'aprobada') return { lines: [], corte: `la máquina no puede escribir en el sitio: su clave está ${estado || 'sin estado'}` };
+  const r = await conCandado(sdir, async () => {
+    const cola = leerCola(sdir);
+    const nombres = leerNombres(sdir, now);
+    const lines = [];
+    const frenadas = new Map();
+    const quedan = [];
+    let corte = null;
+    let nombresNuevos = false;
+    for (const x of cola.renglones) {
+      if (corte) { quedan.push(x); continue; }
+      const fila = x.fila || null;
+      const real = fila && nombres[fila] ? nombres[fila].id : fila;
+      if (x.estado !== 'pendiente') {
+        if (fila) frenadas.set(fila, x.estado);
+        if (real) frenadas.set(real, x.estado);
+        quedan.push(x);
+        continue;
+      }
+      const bloqueo = (fila && frenadas.get(fila)) || (real && frenadas.get(real));
+      if (bloqueo) { quedan.push({ ...x, estado: bloqueo, respuesta: { arrastrado: true, motivo: `detrás de un cambio ${bloqueo} de la misma fila` } }); continue; }
+      if (now - x.at > VIEJO_MS) {
+        quedan.push({ ...x, estado: 'rechazado', respuesta: { codigo: 'viejo', motivo: 'el cambio tiene más de 23 h: el sitio ya no puede saber si lo aplicó' } });
+        if (fila) frenadas.set(fila, 'rechazado');
+        continue;
+      }
+      const cuerpo = { comando: x.comando, pedido: x.id, at: x.at, ...(x.campos || {}), ...(x.antes ? { antes: x.antes } : {}) };
+      if (typeof cuerpo.id === 'string' && /^pendiente-\d+$/.test(cuerpo.id)) {
+        if (!nombres[cuerpo.id]) { quedan.push(x); continue; }
+        cuerpo.id = nombres[cuerpo.id].id;
+      }
+      const res = await pedir(sdir, site, cuerpo, { zona });
+      if (res.clase === 'ok') {
+        if (x.comando === 'add' && x.pendiente && res.cuerpo.id) {
+          nombres[x.pendiente] = { id: res.cuerpo.id, at: now };
+          nombresNuevos = true;
+          lines.push(`${x.pendiente} → ${res.cuerpo.id}`);
+        }
+        await pausa(RITMO_MS);
+        continue;
+      }
+      if (res.clase === 'rechazo') {
+        const marca = res.codigo === 'choque' ? 'en choque' : 'rechazado';
+        quedan.push({ ...x, estado: marca, respuesta: res.cuerpo });
+        if (fila) frenadas.set(fila, marca);
+        if (real) frenadas.set(real, marca);
+        lines.push(`⛔ ${x.comando} ${fila || ''} quedó ${marca} en la cola: ${String(res.motivo).split('\n')[0]}`.replace(/\s+:/, ':'));
+        await pausa(RITMO_MS);
+        continue;
+      }
+      // sin red, la clave que no puede, el sitio perdido o el 429: la cola queda como estaba para la próxima vuelta
+      corte = res.motivo;
+      quedan.push(x);
+    }
+    escribirCola(sdir, { siguiente: cola.siguiente, renglones: quedan });
+    if (nombresNuevos) escribirNombres(sdir, nombres);
+    return { lines, corte };
+  });
+  return r.ocupado ? { lines: [], corte: 'otro proceso está mandando la cola' } : r;
+}
+
+/** Suma un renglón a la cola, con el candado. */
+async function encolar(sdir, base, { now = Date.now() } = {}) {
+  const r = await conCandado(sdir, async () => {
+    const cola = leerCola(sdir);
+    const renglon = { id: crypto.randomUUID(), at: now, estado: 'pendiente', ...base };
+    if (base.comando === 'add') { renglon.pendiente = `pendiente-${cola.siguiente}`; renglon.fila = renglon.pendiente; cola.siguiente += 1; }
+    cola.renglones.push(renglon);
+    escribirCola(sdir, cola);
+    return renglon;
+  });
+  if (r.ocupado) throw new Error('la cola está tomada por otro proceso');
+  return r;
+}
+
+/**
+ * Lo que hace el reloj de la oficina cada minuto: con el tablero en el sitio y algo pendiente en la cola, lee el sitio,
+ * manda la cola y vuelve a leer (lo mismo que hace cada comando antes de lo suyo). Sin nada que mandar, no consulta.
+ */
+async function vaciarCola(sdir, { zona, pausa } = {}) {
+  if (!sharedMode(sdir)) return null;
+  if (!leerCola(sdir).renglones.some((r) => r.estado === 'pendiente')) return null;
+  const c = leerCopia(sdir) || {};
+  if (!c.site) return null;
+  return decidir(sdir, c.site, { zona: zona || zonaLocal(), now: Date.now(), pausa: pausa || esperar });
+}
+
+// ── Los hechos de la oficina ────────────────────────────────────────────────────────────────────────────────────────
+
+/** Los hechos de las sesiones al sitio, firmados. Sin red no van a la cola: la oficina los vuelve a calcular. */
+async function sync(sdir, site, facts, { zona } = {}) {
+  if (SL.readLinkState(sdir) !== 'aprobada') return { ok: false, motivo: 'la máquina no puede escribir en el sitio' };
+  const r = await pedir(sdir, site, { comando: 'sync', pedido: crypto.randomUUID(), facts: (facts || []).slice(0, 200) }, { zona });
+  return r.clase === 'ok' ? { ok: true, movidas: r.cuerpo.movidas || 0 } : { ok: false, motivo: r.motivo };
+}
+
+// ── La migración ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Corta un texto en trozos cuyo pedido entero, ya serializado, mide menos que el tope. Nunca parte un par sustituto. */
+function cortar(t, cuerpoDe) {
+  const out = [];
+  let pos = 0;
+  const mide = (k) => Buffer.byteLength(JSON.stringify(cuerpoDe(t.slice(pos, pos + k))));
+  while (pos < t.length) {
+    let lo = 1;
+    let hi = t.length - pos;
+    if (mide(1) > PARTE_TOPE) throw new Error('el pedido de una parte no entra en el tope del sitio');
+    while (lo < hi) { const mid = Math.ceil((lo + hi) / 2); if (mide(mid) <= PARTE_TOPE) lo = mid; else hi = mid - 1; }
+    let k = lo;
+    const c = t.charCodeAt(pos + k - 1);
+    if (k > 1 && c >= 0xd800 && c <= 0xdbff) k -= 1;
+    out.push(t.slice(pos, pos + k));
+    pos += k;
+  }
+  return out.length ? out : [''];
+}
+
+function leerTexto(f, defecto) { try { return fs.readFileSync(f, 'utf8'); } catch (e) { if (e.code === 'ENOENT' && defecto !== undefined) return defecto; throw e; } }
+
+/** Lo que sube la migración: los textos de los cuatro archivos, las filas y el contador (`ultimo`, el más alto dado). */
+function lotesDeMigracion(sdir, { fromCopy }) {
+  if (!fromCopy) {
+    const p = core.paths(sdir);
+    const tablero = leerTexto(p.board);
+    const raw = JSON.parse(tablero);
+    if (!esObjeto(raw) || !Array.isArray(raw.pendientes)) throw new Error('el tablero local no tiene la forma de un tablero');
+    const numeros = leerTexto(p.numbers, texto({ ultimo: 0, dados: {} }));
+    const n = JSON.parse(numeros);
+    return { textos: { tablero, numeros, fotos: leerTexto(p.photos, '{}\n'), hechos: leerTexto(p.facts, '[]\n') }, filas: raw.pendientes, ultimo: Number.isInteger(n && n.ultimo) ? n.ultimo : 0 };
+  }
+  const c = leerCopia(sdir);
+  if (!c || !Array.isArray(c.filas)) throw new Error('esta máquina no tiene una copia del tablero del sitio (tablero-sitio.json)');
+  const mayor = c.filas.reduce((m, r) => Math.max(m, numDe(r && r.id) || 0), 0);
+  const ultimo = Math.max((numDe(c.proximo) || 1) - 1, mayor);
+  const meta = metaDeLaCopia(c);
+  const tablero = texto({ pendientes: c.filas, ...(meta ? { meta } : {}) });
+  return { textos: { tablero, numeros: texto({ ultimo, dados: esObjeto(c.dados) ? c.dados : {} }), fotos: texto(esObjeto(c.fotos) ? c.fotos : {}), hechos: texto(Array.isArray(c.hechos) ? c.hechos : []) }, filas: c.filas, ultimo };
+}
+
+/** Manda un pedido de la migración: espera el `Retry-After` de un 429 y repite, hasta 5 veces. */
+async function pedirMigracion(sdir, site, cuerpo, { zona, pausa }) {
+  let r;
+  for (let i = 0; i < REINTENTOS; i += 1) {
+    r = await pedir(sdir, site, cuerpo, { zona });
+    if (r.clase !== 'demasiados') return r;
+    await pausa(Math.max(1, Number(r.retryAfter) || 1) * 1000);
+  }
+  return r;
+}
+
+async function migrar(sdir, site, { fromCopy = false, zona, pausa = esperar, now = Date.now() } = {}) {
+  const lines = [];
+  if (SL.readLinkState(sdir) !== 'aprobada') return { code: 2, lines: ['⛔ la migración necesita la clave de la máquina aprobada en el sitio'] };
+  let lote;
+  try { lote = lotesDeMigracion(sdir, { fromCopy }); } catch (e) { return { code: 2, lines: [`⛔ no pude leer lo que hay que subir: ${e.message}`] }; }
+  const malas = lote.filas.flatMap((r) => core.rowShape(r));
+  const sinNumero = lote.filas.filter((r) => esObjeto(r) && numDe(r.id) == null).map((r) => ({ fila: r.titulo || '(una fila)', regla: 'sin número T-n' }));
+  if (malas.length || sinNumero.length) return { code: 2, lines: ['⛔ no mandé nada: estas filas no las acepta el sitio. Arreglalas en el tablero local y volvé a correr la migración', ...core.problemLines([...malas, ...sinNumero])] };
+  const id = crypto.randomUUID();
+  const z = zona || zonaLocal();
+  const indice = Object.fromEntries(ARCHIVOS.map((a) => [a, { sha256: sha(lote.textos[a]), bytes: Buffer.byteLength(lote.textos[a]) }]));
+  const trozos = [];
+  for (const a of ARCHIVOS) {
+    const primero = trozos.length === 0;
+    const molde = (trozo) => ({ zona: z, comando: 'migrar-parte', pedido: crypto.randomUUID(), id, n: 99999, total: 99999, archivo: a, trozo, huella: '0'.repeat(64), ...(primero ? { indice } : {}) });
+    for (const t of cortar(lote.textos[a], molde)) trozos.push({ archivo: a, trozo: t });
+  }
+  const total = trozos.length;
+  for (const [i, t] of trozos.entries()) {
+    const r = await pedirMigracion(sdir, site, { comando: 'migrar-parte', pedido: crypto.randomUUID(), id, n: i + 1, total, archivo: t.archivo, trozo: t.trozo, huella: sha(t.trozo), ...(i === 0 ? { indice } : {}) }, { zona: z, pausa });
+    if (r.clase !== 'ok') return { code: 2, lines: [`⛔ la migración se cortó en la parte ${i + 1} de ${total}: ${r.motivo}`, 'El sitio sigue sin tablero: se repite desde el principio con board.js migrate-to-site'] };
+    await pausa(RITMO_MS);
+  }
+  const armado = await pedirMigracion(sdir, site, { comando: 'migrar-armar', pedido: crypto.randomUUID(), id }, { zona: z, pausa });
+  if (armado.clase !== 'ok') return { code: 2, lines: [`⛔ el sitio no armó el tablero: ${armado.motivo}`, 'El sitio sigue sin tablero: se repite desde el principio'] };
+  // la comparación antes de confirmar: las mismas filas, los mismos T-n y un contador que no baja
+  const local = lote.filas.map((r) => `${r.id}|${r.titulo}`);
+  const delSitio = (Array.isArray(armado.cuerpo.filas) ? armado.cuerpo.filas : []).map((r) => `${r && r.id}|${r && r.titulo}`);
+  const faltan = local.filter((x) => !delSitio.includes(x));
+  const sobran = delSitio.filter((x) => !local.includes(x));
+  if (faltan.length || sobran.length || local.length !== delSitio.length || !(Number(armado.cuerpo.ultimo) >= lote.ultimo)) {
+    return { code: 2, lines: ['⛔ lo que armó el sitio no coincide con lo que mandé: no confirmé y el sitio sigue sin tablero', ...faltan.slice(0, 5).map((x) => `   · falta ${x.split('|')[0]}`), ...sobran.slice(0, 5).map((x) => `   · sobra ${x.split('|')[0]}`), ...(Number(armado.cuerpo.ultimo) >= lote.ultimo ? [] : [`   · el contador del sitio (T-${armado.cuerpo.ultimo}) es menor que el local (T-${lote.ultimo})`])] };
+  }
+  const conf = await pedirMigracion(sdir, site, { comando: 'migrar-confirmar', pedido: crypto.randomUUID(), id }, { zona: z, pausa });
+  if (conf.clase !== 'ok') return { code: 2, lines: [`⛔ el sitio no confirmó la migración: ${conf.motivo}`, 'Si el sitio sigue sin tablero, se repite desde el principio'] };
+  if (!fromCopy) {
+    // el tablero local queda como estaba, con una copia y la marca
+    const nombre = `tablero-${new Date(now).toISOString().replace(/[:.]/g, '-')}-migrado.json`;
+    fs.mkdirSync(files(sdir).copias, { recursive: true });
+    fs.copyFileSync(core.paths(sdir).board, path.join(files(sdir).copias, nombre));
+    lines.push(`guardé una copia del tablero local en board-backups/${nombre}`);
+  }
+  const persona = String(conf.cuerpo.persona || 'quien migró');
+  const maquina = String(conf.cuerpo.maquina || os.hostname());
+  const dia = core.localDay(now, z);
+  core.writeAtomic(files(sdir).migrado, texto({ marca: `migrado al sitio el ${dia}, por ${persona} desde ${maquina}`, id, site, hora: new Date(now).toISOString(), desdeLaCopia: fromCopy }));
+  // la copia la deja el próximo comando: leer ahora anotaría la foto del día en el sitio, sobre las fotos recién subidas
+  lines.unshift(`✅ el tablero quedó en el sitio: ${lote.filas.length} filas, el próximo es T-${Math.max(lote.ultimo, Number(armado.cuerpo.ultimo) || 0) + 1} (${total} partes)`);
+  return { code: 0, lines };
+}
+
+// ── Los comandos en modo compartido ─────────────────────────────────────────────────────────────────────────────────
+
+/** `campo=valor` como objeto para el sitio: `pedido=repo#12` va como `{ repo, numero }`, `orden` como número. */
+function camposDe(pairs, { nueva = false } = {}) {
+  const out = {};
+  for (const kv of pairs) {
+    const i = kv.indexOf('=');
+    const k = i < 0 ? kv : kv.slice(0, i);
+    const v = i < 0 ? '' : kv.slice(i + 1);
+    if (!core.FIELDS.includes(k)) return { error: `no conozco el campo «${k}»: van ${core.FIELDS.join(', ')}` };
+    if (k === 'pedido' && v) {
+      const m = /^(.+)#(\d+)$/.exec(v);
+      if (!m) return { error: 'el pedido va como repo#número' };
+      out.pedido = { repo: m[1].trim(), numero: Number(m[2]) };
+    } else if (k === 'orden' && v) {
+      if (!Number.isFinite(Number(v))) return { error: 'el orden es un número' };
+      out.orden = Number(v);
+    } else out[k] = v;
+  }
+  if (nueva && !(typeof out.titulo === 'string' && out.titulo.trim())) return { error: 'una fila nueva lleva titulo=…' };
+  if (nueva) for (const k of Object.keys(out)) if (out[k] === '') delete out[k];
+  return { campos: out };
+}
+
+/** El id de una fila: un T-n, o un pendiente-n de la cola o de los que ya salieron. */
+function resolverId(sdir, id, now) {
+  const s = String(id || '').trim();
+  // t-4 y 4 valen como T-4, igual que en el tablero local
+  const t = core.taskId(s);
+  if (t) return { id: t };
+  if (!/^pendiente-\d+$/.test(s)) return { error: `«${s.slice(0, 30)}» no es un T-n ni un pendiente-n` };
+  if (leerCola(sdir).renglones.some((r) => r.comando === 'add' && r.pendiente === s)) return { pendiente: s };
+  const n = leerNombres(sdir, now)[s];
+  if (n) return { id: n.id };
+  return { error: `${s} no existe: no está en la cola ni entre los que ya salieron` };
+}
+
+function filaDeLaCopia(sdir, id) {
+  const c = leerCopia(sdir);
+  return c && Array.isArray(c.filas) ? c.filas.find((r) => esObjeto(r) && r.id === id) || null : null;
+}
+
+/** Un cambio de escritura: al sitio si hay red, a la cola si no. */
+async function escribirUno(ctx, base) {
+  const { sdir, site, zona, now, decision } = ctx;
+  if (decision.puede === false) return { code: 2, lines: [`⛔ ${decision.motivo}`] };
+  if (!decision.enLinea || base.enCola) {
+    const { enCola: _e, ...resto } = base;
+    const r = await encolar(sdir, resto, { now });
+    return { code: 0, lines: [`${SIN_RED}${r.pendiente ? ` (${r.pendiente})` : ''}`] };
+  }
+  const pedido = crypto.randomUUID();
+  const res = await pedir(sdir, site, { comando: base.comando, pedido, at: now, ...base.campos, ...(base.antes ? { antes: base.antes } : {}) }, { zona });
+  if (res.clase === 'ok') {
+    await leerDelSitio(sdir, site, { zona });
+    const c = res.cuerpo;
+    const que = base.comando === 'add' ? `✅ ${c.id}: ${base.campos.campos.titulo}` : `✅ ${base.comando}${c.id ? ` ${c.id}` : ''}${c.codigo ? ` (${c.codigo})` : ''} en el tablero del sitio`;
+    return { code: 0, lines: [que] };
+  }
+  if (res.clase === 'sin-red' || res.clase === 'demasiados') {
+    // el renglón lleva el mismo id de pedido: si el sitio lo aplicó y sólo se cortó la respuesta, al mandar la cola lo
+    // reconoce como repetido y no lo aplica dos veces
+    const r = await encolar(sdir, { ...base, id: pedido }, { now });
+    return { code: 0, lines: [`${SIN_RED}${r.pendiente ? ` (${r.pendiente})` : ''}`, `   (${res.motivo})`] };
+  }
+  return { code: 2, lines: [`⛔ ${res.motivo}`] };
+}
+
+function lineasDeCola(sdir) {
+  const rs = leerCola(sdir).renglones;
+  if (!rs.length) return ['la cola está vacía'];
+  return rs.map((r, i) => {
+    if (r.estado === 'roto') return `${i + 1} · roto · un renglón que no se puede leer: sacalo con board.js queue drop ${i + 1}`;
+    const que = r.comando === 'add' ? `add ${r.pendiente} «${(r.campos && r.campos.campos && r.campos.campos.titulo) || ''}»` : r.comando === 'due' ? `due ${r.campos.accion} ${r.campos.linea}` : `${r.comando} ${r.fila}`;
+    const motivo = r.respuesta && r.respuesta.motivo ? ` · ${String(r.respuesta.motivo).split('\n')[0]}` : '';
+    const hora = Number.isFinite(r.at) ? new Date(r.at).toISOString().slice(0, 16).replace('T', ' ') : 'sin hora';
+    return `${i + 1} · ${r.estado} · ${que} · ${hora}${motivo}`;
+  });
+}
+
+async function quitarDeCola(sdir, n) {
+  const r = await conCandado(sdir, async () => {
+    const cola = leerCola(sdir);
+    const i = Number(n) - 1;
+    if (!Number.isInteger(i) || i < 0 || i >= cola.renglones.length) return { code: 2, lines: [`⛔ no hay un renglón ${n} en la cola (board.js queue los lista)`] };
+    const x = cola.renglones[i];
+    const fila = x.fila || null;
+    const sale = new Set([i]);
+    if (fila) cola.renglones.forEach((y, j) => { if (j > i && y.fila === fila) sale.add(j); });
+    cola.renglones = cola.renglones.filter((_, j) => !sale.has(j));
+    escribirCola(sdir, cola);
+    return { code: 0, lines: [`saqué ${sale.size} renglón(es) de la cola: ${x.comando} ${fila || ''}`.trim()] };
+  });
+  return r.ocupado ? { code: 2, lines: ['⛔ la cola está tomada por otro proceso: probá de nuevo'] } : r;
+}
+
+function lineaDeCopia(c) {
+  if (!c || !Number.isFinite(c.hora)) return 'el tablero vive en el sitio';
+  return `el tablero vive en el sitio (leído a las ${core.localIso(c.hora).slice(11)})`;
+}
+
+/** Los comandos con el tablero en el sitio. `decision`: `{ enLinea, puede, motivo }`. */
+async function compartido(ctx, cmd, rest, flags) {
+  const { sdir, site, zona, now } = ctx;
+  const sinRed = () => ({ code: 2, lines: [`⛔ ${ctx.decision.motivo || 'sin conexión con el sitio'}: esto necesita el sitio y no va a la cola`] });
+  if (cmd === 'add') {
+    const c = camposDe(rest, { nueva: true });
+    if (c.error) return { code: 2, lines: [`⛔ ${c.error}`] };
+    return escribirUno(ctx, { comando: 'add', campos: { campos: c.campos } });
+  }
+  if (cmd === 'set' || cmd === 'close' || cmd === 'drop') {
+    if (!rest.length) return { code: 2, lines: [`⛔ uso: ${cmd} <T-n | pendiente-n> …`] };
+    if (cmd === 'drop' && !(flags.reason && String(flags.reason).trim())) return { code: 2, lines: ['⛔ uso: drop <T-n> --reason "<por qué sale>"'] };
+    const r = resolverId(sdir, rest[0], now);
+    if (r.error) return { code: 2, lines: [`⛔ ${r.error}`] };
+    let campos = {};
+    if (cmd === 'set') {
+      const c = camposDe(rest.slice(1));
+      if (c.error) return { code: 2, lines: [`⛔ ${c.error}`] };
+      if (!Object.keys(c.campos).length) return { code: 2, lines: ['⛔ uso: set <T-n> campo=valor…'] };
+      campos = { campos: c.campos };
+    } else if (cmd === 'close') { if (flags.real) campos = { real: flags.real }; } else campos = { motivo: flags.reason };
+    const id = r.id || r.pendiente;
+    const actual = r.id ? filaDeLaCopia(sdir, r.id) : null;
+    let antes = null;
+    if (actual && cmd === 'set') antes = Object.fromEntries(Object.keys(campos.campos).map((k) => [k, actual[k] === undefined ? null : actual[k]]));
+    else if (actual) antes = { estado: actual.estado };
+    return escribirUno(ctx, { comando: cmd, campos: { id, ...campos }, antes, fila: id, enCola: Boolean(r.pendiente) });
+  }
+  if (cmd === 'due') {
+    if (!rest.length) {
+      const c = leerCopia(sdir) || {};
+      const t = Array.isArray(c.teToca) ? c.teToca : [];
+      return { code: 0, lines: t.length ? t.map((l) => `${core.tocaId(l)} · ${l}`) : ['«Te toca» está vacío'] };
+    }
+    if (!['confirm', 'drop'].includes(rest[0]) || !rest[1] || rest.length !== 2) return { code: 2, lines: ['⛔ uso: due [confirm <id> | drop <id>]'] };
+    return escribirUno(ctx, { comando: 'due', campos: { accion: rest[0], linea: rest[1] }, antes: null });
+  }
+  if (cmd === 'queue') {
+    if (rest[0] === 'drop') return quitarDeCola(sdir, rest[1]);
+    return { code: 0, lines: lineasDeCola(sdir) };
+  }
+  if (cmd === 'check') {
+    const c = leerCopia(sdir);
+    const lines = [ctx.decision.enLinea ? lineaDeCopia(c) : `el tablero vive en el sitio, pero ${ctx.decision.motivo}`];
+    if (ctx.decision.puede === false) lines.push(`⛔ ${ctx.decision.motivo}`);
+    const rs = leerCola(sdir).renglones;
+    const trabados = rs.filter((r) => r.estado !== 'pendiente');
+    if (rs.length) lines.push(`${rs.length} cambio(s) en la cola${trabados.length ? `, ${trabados.length} en choque o rechazados: board.js queue los lista y queue drop <n> saca uno` : ''}`);
+    for (const t of trabados) lines.push(t.estado === 'roto' ? '   · roto: un renglón que no se puede leer' : `   · ${t.estado}: ${t.comando} ${t.fila || ''}`.trimEnd());
+    return { code: 0, lines };
+  }
+  if (cmd === 'export') {
+    if (!flags.to) return { code: 2, lines: ['⛔ export va con --to <archivo aparte>'] };
+    const file = path.resolve(String(flags.to));
+    if (fs.existsSync(file)) return { code: 2, lines: [`⛔ ${file} ya existe: no lo piso. Exportá a otro archivo`] };
+    const c = leerCopia(sdir) || {};
+    const out = { pendientes: c.filas || [], meta: { ...(metaDeLaCopia(c) || {}), base: c.base } };
+    try { core.writeAtomic(file, texto(out)); } catch (e) { return { code: 2, lines: [`⛔ no pude escribir ${file} (${e.code || e.message})`] }; }
+    return { code: 0, lines: [`✅ exporté el tablero del sitio (${out.pendientes.length} filas) a ${file}: cambialo y guardalo con board.js save --from ${file}`] };
+  }
+  if (cmd === 'save' || cmd === 'restore' || cmd === 'backups' || cmd === 'photo') {
+    if (!ctx.decision.enLinea) return sinRed();
+    if (ctx.decision.puede === false) return { code: 2, lines: [`⛔ ${ctx.decision.motivo}`] };
+    let cuerpo;
+    if (cmd === 'save') {
+      if (!flags.from) return { code: 2, lines: ['⛔ save va con --from <tu archivo aparte>'] };
+      let raw;
+      try { raw = JSON.parse(fs.readFileSync(flags.from, 'utf8')); } catch (e) { return { code: 2, lines: [`⛔ ${flags.from} no se pudo leer (${e.code || e.message})`] }; }
+      cuerpo = { comando: 'save', pedido: crypto.randomUUID(), at: now, tablero: raw, allowShrink: flags.allowShrink === true };
+    } else if (cmd === 'restore') {
+      if (rest.length !== 1) return { code: 2, lines: ['⛔ uso: restore <copia> (board.js backups las lista)'] };
+      cuerpo = { comando: 'restore', pedido: crypto.randomUUID(), at: now, copia: rest[0] };
+    } else cuerpo = { comando: cmd === 'backups' ? 'copias' : 'photos' };
+    const r = await pedir(sdir, site, cuerpo, { zona });
+    if (r.clase !== 'ok') return { code: 2, lines: [`⛔ ${r.motivo}`] };
+    if (cmd === 'backups') {
+      const cs = Array.isArray(r.cuerpo.copias) ? r.cuerpo.copias : [];
+      return { code: 0, lines: cs.length ? cs.map((x) => `${x.nombre} — ${x.filas} filas, ${x.abiertas} abiertas, de las ${String(x.hora || '').replace('T', ' ').slice(0, 16)}`) : ['no hay copias del tablero en el sitio'] };
+    }
+    if (cmd === 'photo') { mezclarCopia(sdir, { fotos: esObjeto(r.cuerpo.fotos) ? r.cuerpo.fotos : {} }); return { code: 0, lines: ['anoté la foto del día en el sitio'] }; }
+    await leerDelSitio(sdir, site, { zona });
+    return { code: 0, lines: [`✅ ${cmd === 'save' ? 'guardé' : 'restauré'} el tablero del sitio (${r.cuerpo.filas} filas)${r.cuerpo.copia ? `; la copia de antes: ${r.cuerpo.copia}` : ''}`] };
+  }
+  if (cmd === 'sync') {
+    let facts = [];
+    try { facts = flags.facts ? JSON.parse(fs.readFileSync(flags.facts, 'utf8')) : []; } catch (e) { return { code: 2, lines: [`⛔ ${flags.facts} no se pudo leer (${e.message})`] }; }
+    const r = await sync(sdir, site, facts, { zona });
+    return r.ok ? { code: 0, lines: [`moví ${r.movidas} fila(s) con los hechos, en el sitio`] } : { code: 2, lines: [`⛔ ${r.motivo}: los hechos no van a la cola`] };
+  }
+  return { code: 2, lines: [`⛔ el tablero vive en el sitio: «${cmd}» no se puede hacer desde acá. Para cambiar algo más, board.js export --to <archivo>, editalo y board.js save --from <archivo>`] };
+}
+
+// ── La elección y la línea de comandos ──────────────────────────────────────────────────────────────────────────────
+
+function leerSitio() {
+  const r = spawnSync(process.execPath, [path.join(__dirname, '..', '..', 'lib', 'tycon-config.js'), 'get', 'site.url'], { input: '', encoding: 'utf8', timeout: 5000, windowsHide: true });
+  return r.status === 0 ? String(r.stdout || '').trim() : '';
+}
+
+/** Sitio o local: `{ modo: 'local'|'compartido'|'lost'|'error', enLinea, puede, motivo, lines }` ('lost': el sitio perdió el tablero). */
+async function decidir(sdir, site, { zona, now, pausa }) {
+  if (!site) return { modo: 'local', motivo: 'sin sitio' };
+  const estado = SL.readLinkState(sdir);
+  const copia = leerCopia(sdir);
+  const compartida = Boolean(copia && copia.compartido === true);
+  if (estado !== 'aprobada') {
+    if (compartida) return { modo: 'compartido', enLinea: false, puede: false, motivo: `la máquina no puede escribir en el sitio: su clave está ${estado || 'sin estado'}` };
+    return { modo: 'local', motivo: estado === 'de-baja' ? 'la máquina está de baja en el sitio' : 'la máquina espera la aprobación del sitio' };
+  }
+  let l = await leerDelSitio(sdir, site, { zona });
+  const lines = [];
+  if (l.clase === 'ok' && leerCola(sdir).renglones.some((r) => r.estado === 'pendiente')) {
+    const d = await drain(sdir, site, { zona, now, pausa });
+    lines.push(...d.lines);
+    l = await leerDelSitio(sdir, site, { zona });
+  }
+  const marcarLocal = () => { if (copia) mezclarCopia(sdir, { compartido: false }); };
+  switch (l.clase) {
+    case 'ok': return { modo: 'compartido', enLinea: true, puede: true, lines };
+    case 'viejo': case 'sin-centro': case 'sin-tablero': case 'sin-disco': marcarLocal(); return { modo: 'local', motivo: l.motivo };
+    case 'lost': return { modo: 'lost', motivo: l.motivo };
+    case 'invalida': return { modo: 'error', motivo: l.motivo };
+    case 'no-puede': return compartida ? { modo: 'compartido', enLinea: false, puede: false, motivo: l.motivo } : { modo: 'local', motivo: `${l.motivo}: sigo con el tablero local` };
+    default: return compartida ? { modo: 'compartido', enLinea: false, puede: true, motivo: l.motivo } : { modo: 'local', motivo: `${l.motivo}: sigo con el tablero local` };
+  }
+}
+
+/**
+ * La línea de comandos de board.js (historia 8.341): decide sitio o local y despacha. En local corre `core.main` sin
+ * cambios. Opciones (las pruebas las inyectan): `site` ('' = sin sitio; sin pasarlo, `site.url` de la configuración),
+ * `zona`, `now`, `pausa`, `out`, `err`, `home`.
+ */
+async function run(argv, opts = {}) {
+  const out = opts.out || ((t) => process.stdout.write(`${t}\n`));
+  const err = opts.err || ((t) => process.stderr.write(`${t}\n`));
+  const home = opts.home || os.homedir();
+  const now = opts.now || Date.now();
+  const pausa = opts.pausa || esperar;
+  const local = [...argv];
+  const iSite = local.indexOf('--site');
+  const siteFlag = iSite >= 0 ? local.splice(iSite, 2)[1] : null;
+  const args = [...local];
+  const take = (flag, withValue = true) => { const i = args.indexOf(flag); if (i < 0) return null; const v = withValue ? args[i + 1] : true; args.splice(i, withValue ? 2 : 1); return v; };
+  const sdir = take('--state-dir') || stateDir(home);
+  const flags = { from: take('--from'), real: take('--real'), reason: take('--reason'), to: take('--to'), facts: take('--facts'), allowShrink: take('--allow-shrink', false) === true, fromCopy: take('--from-copy', false) === true };
+  take('--complete', false);
+  take('--force', false);
+  const [cmd, ...rest] = args;
+  const imprimir = (res) => { for (const l of res.lines) (res.code === 0 ? out : err)(l); return res.code; };
+  const corrLocal = (motivo) => {
+    if (cmd === 'check' && motivo) out(`el tablero es el local: ${motivo}`);
+    if (cmd === 'queue') return imprimir({ code: 0, lines: lineasDeCola(sdir) });
+    if (cmd === 'migrate-to-site') return imprimir({ code: 2, lines: ['⛔ la migración necesita el sitio (site.url) y la clave de la máquina aprobada'] });
+    return core.main(local, { home, out, err });
+  };
+  // sin clave aprobada y sin haber trabajado en compartido no hace falta leer la configuración: es el local
+  const estado = SL.readLinkState(sdir);
+  const copia = leerCopia(sdir);
+  let site = opts.site !== undefined ? opts.site : siteFlag;
+  if (site == null) {
+    if (estado !== 'aprobada' && !(copia && copia.compartido === true) && cmd !== 'check') return corrLocal(null);
+    site = (copia && copia.site) || leerSitio();
+  }
+  const zona = opts.zona || zonaLocal();
+  if (cmd === 'migrate-to-site') {
+    if (!site) return corrLocal('sin sitio');
+    return imprimir(await migrar(sdir, site, { fromCopy: flags.fromCopy, zona, pausa, now }));
+  }
+  const decision = await decidir(sdir, site, { zona, now, pausa });
+  for (const l of decision.lines || []) out(l);
+  if (decision.modo === 'local') return corrLocal(decision.motivo);
+  if (decision.modo === 'error') return imprimir({ code: 2, lines: [`⛔ ${decision.motivo}`] });
+  if (decision.modo === 'lost') {
+    if (cmd === 'queue') return imprimir({ code: 0, lines: lineasDeCola(sdir) });
+    return imprimir({ code: 2, lines: [`⛔ ${decision.motivo}. Mientras tanto no se escribe ni el local ni la cola`] });
+  }
+  if (!COMANDOS.has(cmd)) return imprimir({ code: 2, lines: [`⛔ el tablero vive en el sitio: «${cmd || ''}» no se puede hacer desde acá. Para cambiar algo más, board.js export --to <archivo>, editalo y board.js save --from <archivo>`] });
+  return imprimir(await compartido({ sdir, site, zona, now, decision }, cmd, rest, flags));
+}
+
+// ── Lo que usan los que cargan board.js sin pasar por la línea de comandos ──────────────────────────────────────────
+
+/** Si una escritura exportada va por el proceso hijo: con la copia compartida, o con la clave aprobada y sin copia. */
+function usaElSitio(sdir) {
+  if (sharedMode(sdir)) return true;
+  return SL.readLinkState(sdir) === 'aprobada' && !leerCopia(sdir);
+}
+
+/** Corre board.js como proceso hijo (sin shell, 15 s), que decide con red. `{ code, lines }`. */
+function porElHijo(sdir, argv) {
+  const c = leerCopia(sdir);
+  const r = spawnSync(process.execPath, [path.join(__dirname, 'board.js'), ...argv, '--state-dir', sdir, ...(c && c.site ? ['--site', c.site] : [])], { encoding: 'utf8', timeout: 15000, windowsHide: true });
+  const lines = `${r.stdout || ''}${r.stderr || ''}`.split('\n').filter((l) => l.trim());
+  return { code: r.status == null ? 2 : r.status, lines: lines.length ? lines : [r.error ? `⛔ board.js no corrió (${r.error.message})` : '⛔ board.js no dijo nada'] };
+}
+
+/** El tablero crudo de la copia, con las filas de la cola (`pendiente-n`). */
+function rawDeLaCopia(sdir) {
+  const c = leerCopia(sdir) || {};
+  const filas = Array.isArray(c.filas) ? c.filas : [];
+  const pend = pendientesDeCola(sdir).filter((p) => p.estado === 'pendiente').map((p) => ({ ...p.fila, id: p.pendiente }));
+  const meta = metaDeLaCopia(c);
+  const raw = { pendientes: [...filas, ...pend], ...(meta ? { meta } : {}) };
+  return { raw, text: null };
+}
+
+/** El `meta` del tablero armado desde la copia: «Te toca» con sus fechas y el inicio del pronóstico; null si no hay nada. */
+function metaDeLaCopia(c) {
+  const meta = {
+    ...(Array.isArray(c.teToca) && c.teToca.length ? { teToca: c.teToca } : {}),
+    ...(esObjeto(c.teTocaDesde) ? { teTocaDesde: c.teTocaDesde } : {}),
+    ...(typeof c.pronosticoDesde === 'string' ? { pronosticoDesde: c.pronosticoDesde } : {}),
+  };
+  return Object.keys(meta).length ? meta : null;
+}
+
+module.exports = {
+  run, decidir, drain, vaciarCola, sync, migrar, sharedMode, usaElSitio, porElHijo, rawDeLaCopia, metaDeLaCopia,
+  leerCopia, escribirCopia, leerCola, pendientesDeCola, leerNombres, clasificar, cortar, files, PARTE_TOPE, VIEJO_MS,
+};

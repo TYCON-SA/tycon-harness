@@ -133,10 +133,11 @@ const FRENOS = {
   // El freno antes de publicar (scripts/hooks/public-push-guard.js). Anota cada empuje a un remoto
   // público desde un árbol del arnés y cada `gh` que publica ahí, también los `paso`: el denominador es «veces que algo
   // iba a salir al público». No tiene `escape`: ninguna variable lo apaga. `generic-only` = pasó sin lista (una máquina
-  // que no es del equipo). `main-branch` = el empuje iba a la rama principal del arnés público (entra por la cola). Sin
-  // huella del comando: el cuerpo de un pedido viaja en él.
+  // que no es del equipo). `main-branch` = el empuje iba a la rama principal del arnés público (entra por la cola). `api-push`
+  // = una llamada a la API de la plataforma que escribe archivos en una rama sin empujar (la de contenidos, la de
+  // datos de git, la mutación que crea un commit). Sin huella del comando: el cuerpo de un pedido viaja en él.
   'public-push-guard': {
-    reglas: ['finding', 'could-not-look', 'unreadable-text', 'clean', 'generic-only', 'main-branch'],
+    reglas: ['finding', 'could-not-look', 'unreadable-text', 'clean', 'generic-only', 'main-branch', 'api-push'],
     veredictos: ['bloqueo', 'paso'],
   },
   // El control de historia interna en la prosa que se publica (scripts/publishing/internal-history.js), desde que frena.
@@ -192,8 +193,12 @@ function reglaNormalizada(freno, regla) {
   return def.reglas.includes(regla) ? regla : REGLA_DESCONOCIDA;
 }
 
+// `sombra`: el freno habría frenado y no frenó, porque su regla está en sombra (lib/shadow-mode.js). Vale sólo para un
+// freno que declara `sombra: true`: el que sabe preguntar antes de frenar. Todo freno nuevo lo declara o está en los
+// excluidos de shadow-mode.js (lo mira shadow-mode.test.js)
 function veredictoValido(freno, veredicto) {
   const def = FRENOS[freno];
+  if (!!def && def.sombra === true && veredicto === 'sombra') return true;
   return !!def && typeof veredicto === 'string' && def.veredictos.includes(veredicto);
 }
 
@@ -233,6 +238,14 @@ const ESCAPES_CON_NOMBRE = ['TYCON_SAFETY_OFF', 'TYCON_PROD_LINT', 'TYCON_NEW_NA
   // las firmas del carril corto, que el freno de seguridad anota con su nombre cuando las aprueba la ventana
   'adhoc-lane', 'adhoc-lane:sobre-cupo', 'adhoc-lane:ci-rojo', 'adhoc-lane:datos', 'adhoc-lane:guardado-ajeno'];
 const SESION = /^[\w-]{1,80}$/;
+// Las firmas de guion del catálogo (compare-waiver, control-change…): el freno de seguridad anota con su nombre la que
+// aprueba. Sin ellas en la lista, la línea se escribía sin el nombre y dejaba un aviso por cada firma (T-542). En una
+// copia de scripts/lib sin el catálogo, sólo la lista de arriba
+function esFirmaDelCatalogo(nombre) {
+  try {
+    return require('./signatures.js').SIGNATURES.some((s) => s.id === nombre && !s.id.startsWith('escape:'));
+  } catch (_) { return false; }
+}
 
 function anotar({ freno, regla, veredicto, cmd, home, via, relevo, sesion, escape, motivo, detalle } = {}) {
   try {
@@ -265,7 +278,7 @@ function anotar({ freno, regla, veredicto, cmd, home, via, relevo, sesion, escap
     }
     if (typeof sesion === 'string' && SESION.test(sesion)) linea.sesion = sesion;
     if (escape !== undefined) {
-      if (ESCAPES_CON_NOMBRE.includes(escape)) linea.escape = escape;
+      if (ESCAPES_CON_NOMBRE.includes(escape) || esFirmaDelCatalogo(escape)) linea.escape = escape;
       else anotarFallo(home, `escape fuera de la lista en ${freno}: ${String(escape).slice(0, 40)}`);
     }
     // la huella de lo que se firmó: sólo en un escape y sólo con la forma de un sha256; otra cosa no se anota

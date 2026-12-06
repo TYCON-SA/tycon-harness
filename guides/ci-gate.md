@@ -220,16 +220,16 @@ nada y sale **verde**. La etapa dice "Controles del arnés: OK" y eso se lee com
 bien*, cuando en realidad significa *no había nada que revisar*.
 
 El portón juzga **un diff**: busca stories que se declaran `review`/`done` en ESE cambio. Si las
-stories del producto viven en el repo de especificaciones —que es lo habitual en el equipo— y el
+stories del producto viven en el repo de especificaciones —que es lo habitual— y el
 portón está sólo en el repo de código, entonces **el cambio que hay que frenar ocurre en un repo
 donde el portón no está**. Medido el 2026-08-31, con el portón ya instalado un día antes:
 
 | Producto | Stories en repos de CÓDIGO | Stories en repos de ESPECIFICACIONES | Cubiertas |
 |---|---|---|---|
-| Totora | 33 (Backend) | 23 | 33 de 56 |
-| Ceibo | 0 | 345 | **0 de 345** |
-| URUTAU | 0 | 49 | **0 de 49** |
-| Lapacho | 0 | 20 | **0 de 20** |
+| Producto A | 33 (Backend) | 23 | 33 de 56 |
+| Producto B | 0 | 345 | **0 de 345** |
+| Producto C | 0 | 49 | **0 de 49** |
+| Producto D | 0 | 20 | **0 de 20** |
 
 **Antes de instalarlo, contá.** Uno por repo del producto, sobre `origin/main` (no sobre la copia
 local — una rama atrasada da un número plausible y equivocado):
@@ -260,7 +260,7 @@ resources:
   repositories:
     - repository: tcg
       type: git
-      name: tycon-claude-guides/tycon-claude-guides
+      name: <proyecto-del-arnés>/<repo-del-arnés>   # dónde vive la copia del arnés en tu organización
       ref: refs/heads/main
 
 stages:
@@ -286,7 +286,7 @@ stages:
               versionSpec: '24.x'
           - script: |
               set -u
-              GATE="$(Build.SourcesDirectory)/tycon-claude-guides/scripts/ci/tycon-ci-gate.js"
+              GATE="$(Build.SourcesDirectory)/<repo-del-arnés>/scripts/ci/tycon-ci-gate.js"
               REPO="$(Build.SourcesDirectory)/$(Build.Repository.Name)"
               # La variable trae a veces `refs/heads/main` y a veces `main`: se normaliza, porque
               # un --base mal armado hace que el portón juzgue historia vieja y no este cambio.
@@ -318,8 +318,8 @@ se acepta `Skipped` explícitamente:
 ```
 
 Y **todo stage que declaraba `dependsOn` implícito hay que revisarlo**: un stage sin `dependsOn`
-depende del ANTERIOR, así que al insertar el portón cambia de padre. Medido tres veces (URUTAU,
-Ceibo, Lapacho): el stage de `Build` colgaba de `SecurityScan`, y al volver ése "solo PRs",
+depende del ANTERIOR, así que al insertar el portón cambia de padre. Medido tres veces, en tres
+productos: el stage de `Build` colgaba de `SecurityScan`, y al volver ése "solo PRs",
 `main` habría dejado de construir NADA, sin un solo error.
 
 ## Permisos cross-project — con el scope de jobs CERRADO (medido en un producto del equipo, 2026-08-31)
@@ -482,8 +482,10 @@ deja pasar. En `freno`, es un hallazgo que frena. Un valor desconocido cuenta co
   approve` la reescribe con el cuadro en su mismo lugar (el archivo de la carpeta, o la línea del `.jsonl`), en vez de
   contestar que ya está firmada o de sumar otra línea. Reescribe sólo las del pedido: una que ya está en el ancestro con
   la base (`--base`, o `origin/main`) no la toca, porque la regla no la mira y cambiarla pediría otra firma. Si no sabe
-  cuál es la base, suma la nueva y lo dice. Las exenciones, las exenciones en vivo y las aprobaciones manuales no tienen
-  este camino: firmarlas de nuevo suma otra línea, y la vieja sin cuadro sigue en el pedido.
+  cuál es la base, suma la nueva y lo dice. Las exenciones, las exenciones en vivo y las aprobaciones manuales hacen lo
+  mismo al firmarlas de nuevo con el cuadro: la nueva reemplaza la del pedido que firma lo mismo sin cuadro (la misma
+  historia, campo y archivo; la misma historia y criterios; la misma aprobación manual). Las del ancestro con
+  `origin/main` no se tocan, y sin `origin/main` se suma la nueva y lo dice.
 - La regla corre con el código de la base, en una pasada propia de la revisión del pedido: `signed-records` en
   `scripts/ci/controls-from-base.json`, que corre `tycon-ci-gate.js --staged --only-signed-records` y está marcada
   `not_covered_by_approval`. Su rojo en la pasada de la base es rojo aunque el pedido traiga la constancia de su cambio.
