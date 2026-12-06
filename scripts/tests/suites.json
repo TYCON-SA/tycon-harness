@@ -3230,6 +3230,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/product-report.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/week-map.test.js",
       "requiere": []
     },
