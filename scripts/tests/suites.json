@@ -419,6 +419,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-588: el lector de la cobertura de V8 (lo que deja NODE_V8_COVERAGE, sumado por línea y escrito como lcov).",
+      "raiz": "arnes",
+      "ruta": "tests/v8-coverage.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/sync-codex-detection.test.sh",
       "requiere": []
