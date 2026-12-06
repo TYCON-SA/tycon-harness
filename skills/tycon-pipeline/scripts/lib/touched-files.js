@@ -203,8 +203,10 @@ function touchedFiles({ repo, storyPath, baseRef, baseSource, onlyCommitsBeforeB
   if (u.error) return unknown(u.error);
   sources.diff = lines(d.out);
   sources.untracked = lines(u.out);
-  // En el árbol armado, main traído durante la corrida no es de la historia: lo que llegó sólo por main sale del diff.
-  if (onlyCommitsBeforeBase) {
+  // Main traído durante la ejecución no es de la historia: lo que llegó sólo por main sale del diff. Pasa en el árbol armado y
+  // con la base del marcador (el commit donde arrancó la ejecución): si después la rama trajo main, el diff contra esa base
+  // trae todo lo que main cambió desde entonces. Con la bifurcación como base no hace falta: ya es la de main.
+  if (onlyCommitsBeforeBase || baseSource === 'marcador') {
     const ajenos = soloDeMain(repo, baseRef, sources.diff);
     if (ajenos.size) {
       sources.from_main = sources.diff.filter((f) => ajenos.has(f));

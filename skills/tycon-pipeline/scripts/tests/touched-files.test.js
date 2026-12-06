@@ -652,3 +652,28 @@ test('Tocados_LlaveAgregadaEnLaCorrida_NoDescuenta @story-1.8 @ac-3 @ac-5 — de
   assert.ok(r.files.includes('scripts/hooks/de-staging.js'), `declarada en la corrida, lo de staging cuenta: ${JSON.stringify(r)}`);
   assert.equal(r.sources.from_main, undefined, JSON.stringify(r));
 });
+
+test('T-556 Tocados_BaseDelMarcador_LoQueTrajoMainNoCuenta @T-556 — con la base del marcador, lo que llegó sólo por main al traerlo no es de la corrida', () => {
+  // 🔴 rojo si: con la base vieja del marcador y main traído a la rama, todo lo que cambió main desde esa base sale
+  //    como tocado, y el portón corre (o difiere) las suites de los archivos de otros.
+  const { touchedFiles } = require(LIB);
+  const L = labConRama();
+  commitear(L, 'scripts/hooks/x.js', 'module.exports = "de la corrida";\n');
+  // main avanza en otra copia y llega por un fetch, como en la realidad: no es un commit de esta copia
+  const otra = path.join(L.root, 'otra');
+  execFileSync('git', ['clone', '-q', '-b', 'main', L.repo, otra], { stdio: 'ignore' });
+  fs.mkdirSync(path.join(otra, 'scripts', 'hooks'), { recursive: true });
+  fs.writeFileSync(path.join(otra, 'scripts', 'hooks', 'de-main.js'), 'module.exports = "de main";\n');
+  git(otra, 'add', '-A');
+  git(otra, 'commit', '-q', '-m', 'de main');
+  git(L.repo, 'fetch', '-q', otra, 'main:refs/remotes/origin/main');
+  git(L.repo, 'merge', '-q', '--no-edit', 'refs/remotes/origin/main');
+  const r = touchedFiles({ repo: L.repo, storyPath: '', baseRef: L.base, baseSource: 'marcador' });
+  assert.equal(r.known, true, JSON.stringify(r));
+  assert.deepEqual(r.files, ['scripts/hooks/x.js'], `lo de main no cuenta: ${JSON.stringify(r)}`);
+  assert.deepEqual(r.sources.from_main, ['scripts/hooks/de-main.js'], JSON.stringify(r));
+  // lo traído de main y después cambiado en la rama sí es de la corrida
+  L.write('scripts/hooks/de-main.js', 'module.exports = "editado";\n');
+  const editado = touchedFiles({ repo: L.repo, storyPath: '', baseRef: L.base, baseSource: 'marcador' });
+  assert.deepEqual([...editado.files].sort(), ['scripts/hooks/de-main.js', 'scripts/hooks/x.js'], JSON.stringify(editado));
+});

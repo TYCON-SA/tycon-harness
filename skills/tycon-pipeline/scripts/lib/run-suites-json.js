@@ -28,7 +28,9 @@
  * LA CORRIDA CRUZADA (`--only-touched`: la del repo hermano, o un repo con la story de otro): corre sólo las suites que
  * prueban algo tocado (`namesTouched`: la suite misma, o su texto nombra un archivo tocado), aunque lo tocado sea código; las demás quedan diferidas: la completa la corre la CI del pedido. Si no
  * se sabe qué se tocó, o ninguna suite lo lee, no corre nada y sale 7 («sin acotar»), con el motivo en `unscoped`: correr
- * las ~400 suites del hermano en la máquina del dev no es la alternativa. `TYCON_GATE_ALL_SUITES=1` corre todo.
+ * las ~400 suites del hermano en la máquina del dev no es la alternativa. Con más suites que el tope de la máquina
+ * (`TOPE_DE_LA_MAQUINA`) corren las más cercanas al cambio, como en la acotada por el repo, y el resumen lo dice en
+ * `capped`. `TYCON_GATE_ALL_SUITES=1` corre todo.
  *
  * LA RAÍZ `agent-skills` LA DICE EL REPO QUE SE MIDE: en el repo unido
  * esas suites viven en `<repo>/skills`. Sin esto, este runner las buscaría en
@@ -100,9 +102,9 @@ const WRAPPER = path.join(__dirname, 'coverage-wrapper.js');
 // Desde cuántas suites por correr se pide el turno de la máquina: dos portones grandes a la vez la saturan, y uno mediano
 // corre cerca de cien. Es el único lugar donde se fija.
 const TURN_FROM_SUITES = 100;
-// El tope de la máquina con el portón acotado por el repo: cuántas suites corren como mucho en la máquina del dev. La
-// suite completa nunca corre ahí: la corre la CI del pedido. Pasado el tope quedan las más cercanas al cambio
-// (`cercania`) y las demás se difieren a esa CI. El repo lo cambia con `test_gate.max_local_suites` (.test-gate.yaml).
+// El tope de la máquina con el portón acotado por el repo o en la ejecución cruzada: cuántas suites corren como mucho en
+// la máquina del dev. La suite completa nunca corre ahí: la corre la CI del pedido. Pasado el tope quedan las más
+// cercanas al cambio (`cercania`) y las demás se difieren a esa CI. El repo lo cambia con `test_gate.max_local_suites` (.test-gate.yaml).
 const TOPE_DE_LA_MAQUINA = 60;
 // Una pieza central: un archivo de código tocado que nombran tantas suites o más (5 % de las ~800 del arnés). Con el
 // portón acotado por el repo, para ésas nombrar el archivo no alcanza: ver `piezasCentrales` y `lejana`.
@@ -750,10 +752,12 @@ function main(argv, env = process.env) {
     console.log(`AUSENTE  ${k} — lo cambiado la vuelve a hacer correr, pero ya no está en la lista de suites`);
   }
 
-  // El tope de la máquina: acotado por el repo, corren como mucho `tope` suites, las más cercanas al cambio. Las demás
-  // quedan para la CI del pedido, que corre la completa. Las tocadas y las repetidas viejas corren siempre.
+  // El tope de la máquina: acotado por el repo, o en la ejecución cruzada (la historia en otro repo), corren como mucho
+  // `tope` suites, las más cercanas al cambio. Las demás quedan para la CI del pedido, que corre la completa. Las tocadas y
+  // las repetidas viejas corren siempre.
   let topado = null;
-  if (byRepo) {
+  const quienCorreLaCompleta = fullSuiteBy || 'la CI del pedido';
+  if (byRepo || (onlyTouched && touched.known)) {
     // `--max-suites <n>` lo fija quien lanza el corredor (una prueba, un guion); sin él, el del repo o el de fábrica
     const iMax = argv.indexOf('--max-suites');
     const pedido = iMax >= 0 && /^[1-9]\d{0,3}$/.test(String(argv[iMax + 1] || '')) ? Number(argv[iMax + 1]) : null;
@@ -765,11 +769,11 @@ function main(argv, env = process.env) {
       const quedan = new Set(orden.filter((p, i) => i < tope || puntos.get(p) >= 1000));
       const fuera = elegidas.filter((p) => !quedan.has(p));
       if (fuera.length) {
-        const reason = `lee lo tocado, pero pasa el tope de ${tope} suites de la máquina y hay otras más cercanas al cambio; la suite completa la corre ${fullSuiteBy}`;
+        const reason = `lee lo tocado, pero pasa el tope de ${tope} suites de la máquina y hay otras más cercanas al cambio; la suite completa la corre ${quienCorreLaCompleta}`;
         for (const p of fuera) { resumen.deferred_suites.push({ suite: p.ruta, reason }); console.log(`DIFERIDA ${p.name} — ${reason}`); }
         for (const lista of [parallel, exclusives]) { const q = lista.filter((p) => quedan.has(p)); lista.length = 0; lista.push(...q); }
         topado = { max: tope, chosen: elegidas.length, deferred: fuera.length };
-        console.log(`[suites.json] tope de la máquina: ${elegidas.length} suites leen lo tocado; corren las ${quedan.size} más cercanas y ${fuera.length} quedan fuera (la suite completa la corre ${fullSuiteBy})`);
+        console.log(`[suites.json] tope de la máquina: ${elegidas.length} suites leen lo tocado; corren las ${quedan.size} más cercanas y ${fuera.length} quedan fuera (la suite completa la corre ${quienCorreLaCompleta})`);
       }
     }
   }
@@ -785,6 +789,8 @@ function main(argv, env = process.env) {
   // corrida sale 7 más abajo. Sin esto cerraría en verde sin haber medido.
   const sinMedir = touched.must_measure === true && !parallel.length && !exclusives.length && !resumen.ausentes.length;
   if (byRepo && !sinMedir) resumen.scoped = { by: 'repo', full_suite_by: fullSuiteBy, none_touched: false, ...(topado ? { capped: topado } : {}) };
+  // el tope, también en la ejecución cruzada, que no lleva `scoped`
+  if (topado) resumen.capped = topado;
   // Acotada por el repo y ninguna suite lee lo tocado: verde, dicho. La CI del pedido corre la completa antes del merge.
   if (byRepo && !sinMedir && touched.known && !parallel.length && !exclusives.length && !resumen.ausentes.length) {
     resumen.scoped.none_touched = true;
