@@ -6205,6 +6205,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-554: el comando que owner-next le pide repetir a la sesión para la firma de un cambio de control nombra siempre el guion del arnés instalado, aunque se haya pedido con el de una copia de trabajo (el click se gasta en la primera repetición); sin arnés instalado, queda como se pidió; los demás guiones no se tocan.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-next-installed-script.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.26, tanda F2 (T64): el título y el cuerpo de un pedido de GitHub, leídos de su API para que el freno de publicación los mire en la validación (scripts/ci/pr-texts.js). Contra una API de mentira en la propia máquina: los deja en dos archivos y no imprime ninguno; lo que no puede leer (403, 404, 500, algo que no es ese pedido, nadie que conteste) es 2 y no deja archivos, tampoco los de un intento anterior; la credencial sale del clon sólo si es la de GitHub, no aparece en ninguna salida y no viaja a donde mande una redirección; la base de la API va cifrada salvo hacia la propia máquina. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/pr-texts.test.js",
