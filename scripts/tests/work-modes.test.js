@@ -1,0 +1,262 @@
+'use strict';
+// work-modes.test.js — los modos de trabajo como dato (scripts/lib/work-modes.js): los cuatro de fábrica, la sección
+// `work_modes` de team-repos.json con los modos de la organización, su validación y la línea de comandos.
+//
+// stable-data: sin red; cada prueba arma su carpeta del perfil en una temporal, y la línea de comandos corre con un HOME
+// temporal.
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.resolve(__dirname, '..', '..');
+const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
+const ORG = require(path.join(ROOT, 'scripts', 'lib', 'org-config.js'));
+const { STEPS } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'steps.js'));
+const CLI = path.join(ROOT, 'scripts', 'lib', 'work-modes.js');
+
+const azure = (repo) => ({ platform: 'azure', org: 'acme', project: 'Main Project', repo });
+const github = (repo) => ({ platform: 'github', org: 'acme', repo });
+const goodTeam = (extra = {}) => ({ version: 1, public: github('harness'), profile: azure('team-profile'), operations: azure('team-operations'), ...extra });
+
+const temps = [];
+test.after(() => { for (const d of temps) fs.rmSync(d, { recursive: true, force: true }); });
+/** Una carpeta del perfil con estos archivos (`null` no lo escribe; un texto va tal cual; lo demás, como JSON). */
+function tree(files = {}) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'work-modes-'));
+  temps.push(dir);
+  for (const [name, content] of Object.entries(files)) {
+    if (content === null) continue;
+    fs.writeFileSync(path.join(dir, name), typeof content === 'string' ? content : JSON.stringify(content, null, 2));
+  }
+  return dir;
+}
+const withModes = (work_modes) => tree({ 'team-repos.json': goodTeam({ work_modes }) });
+const factory = (id) => JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === id)));
+const ids = (list) => list.map((m) => m.id);
+const onSteps = (m) => WM.STEP_IDS.filter((s) => m.steps[s].on);
+const onChecks = (m) => WM.MODE_CHECKS.map((c) => c.id).filter((c) => m.steps[WM.MODE_CHECKS.find((x) => x.id === c).step].checks[c]);
+const CORE = ['start', 'implement', 'run-tests', 'prepare-commit'];
+
+test('T1 WorkModes_SinSeccion_DaLosCuatroDeFabrica @story-9.1 @ac-1', () => {
+  const casos = { 'sin team-repos.json': tree(), 'sin work_modes': tree({ 'team-repos.json': goodTeam() }), 'con work_modes vacía': withModes({}) };
+  for (const [caso, dir] of Object.entries(casos)) {
+    const r = WM.readModes({ tree: dir });
+    assert.deepEqual(ids(r.all), ['new-feature', 'improvement', 'small-change', 'urgent'], caso);
+    assert.deepEqual(ids(r.active), ids(r.all), caso);
+    assert.deepEqual(r.active.map((m) => m.name), ['Funcionalidad nueva', 'Mejora', 'Cambio chico', 'Urgencia'], caso);
+    assert.ok(r.all.every((m) => m.source === 'factory'), caso);
+    assert.equal(r.default.id, 'new-feature', caso);
+    assert.deepEqual(r.problems, [], caso);
+  }
+});
+
+test('T2 WorkModes_Fabrica_PasosYCasillasDeLaTabla @story-9.1 @ac-2', () => {
+  for (const m of WM.FACTORY_MODES) assert.deepEqual(WM.validateMode(m, { key: m.id }), [], `${m.id} de fábrica vale`);
+  const rounds = (m) => [...new Set(WM.STEP_IDS.map((s) => m.steps[s].max_rounds))];
+  const tuning = (m) => Object.fromEntries(WM.STEP_IDS.map((s) => [s, `${m.steps[s].level}/${m.steps[s].effort}`]));
+  const flat = (except = {}) => Object.fromEntries(WM.STEP_IDS.map((s) => [s, except[s] || 'balanced/medium']));
+
+  const nf = factory('new-feature');
+  assert.deepEqual([nf.story, nf.delegate, nf.priority, nf.default], ['full', true, false, true]);
+  assert.deepEqual(onSteps(nf), WM.STEP_IDS, 'funcionalidad nueva: todos los pasos');
+  assert.deepEqual(rounds(nf), [3]);
+  assert.deepEqual(tuning(nf), flat({ 'plan-review': 'strong/high', 'adversarial-pass': 'max/high' }));
+  assert.deepEqual(onChecks(nf), ['story_review', 'tests_first', 'mutation', 'criteria_matrix', 'tester_guide']);
+
+  const im = factory('improvement');
+  assert.deepEqual([im.story, im.delegate, im.priority, im.default], ['short', true, false, false]);
+  assert.deepEqual(onSteps(im), ['start', 'validate-story', 'plan', 'approve-plan', 'implement', 'run-tests', 'reviewers', 'prepare-commit']);
+  assert.deepEqual(rounds(im), [3]);
+  assert.deepEqual(tuning(im), flat());
+  assert.deepEqual(onChecks(im), ['tests_first', 'mutation']);
+
+  const sc = factory('small-change');
+  assert.deepEqual([sc.story, sc.delegate, sc.priority, sc.default], ['none', false, false, false]);
+  assert.deepEqual(onSteps(sc), CORE);
+  assert.deepEqual(rounds(sc), [3]);
+  assert.deepEqual(tuning(sc), flat());
+  assert.deepEqual(onChecks(sc), []);
+
+  const ur = factory('urgent');
+  assert.deepEqual([ur.story, ur.delegate, ur.priority, ur.default], ['none', false, true, false]);
+  assert.deepEqual(onSteps(ur), CORE);
+  assert.deepEqual(rounds(ur), [1]);
+  assert.deepEqual(tuning(ur), flat());
+  assert.deepEqual(onChecks(ur), []);
+});
+
+test('T3 WorkModes_FuncionalidadNueva_IgualAStepsJs @story-9.1 @ac-3', () => {
+  assert.deepEqual(WM.stepsOf(factory('new-feature')), STEPS.map((s) => s.id), 'si steps.js suma un paso y el modo no lo trae, falla');
+  assert.deepEqual(WM.stepsOf(factory('small-change')), CORE, 'sin revisiones no corre findings');
+});
+
+test('T4 WorkModes_Organizacion_ReemplazaYSuma @story-9.1 @ac-4', () => {
+  const nf = { ...factory('new-feature'), delegate: false };
+  const hotfix = { ...factory('urgent'), id: 'hotfix-nocturno', name: 'Hotfix nocturno', default: false };
+  const r = WM.readModes({ tree: withModes({ 'new-feature': nf, 'hotfix-nocturno': hotfix }) });
+  assert.deepEqual(r.problems, []);
+  assert.equal(r.active.length, 5);
+  assert.deepEqual(ids(r.active), ['new-feature', 'improvement', 'small-change', 'urgent', 'hotfix-nocturno']);
+  const got = (id) => r.active.find((m) => m.id === id);
+  assert.equal(got('new-feature').delegate, false);
+  assert.equal(got('new-feature').source, 'organization');
+  assert.equal(got('hotfix-nocturno').source, 'organization');
+  assert.equal(got('improvement').source, 'factory');
+  assert.equal(r.default.id, 'new-feature');
+  assert.equal(r.defaultSource, 'organization');
+});
+
+test('T5 WorkModes_Archivado_FueraDeActivos @story-9.1 @ac-4', () => {
+  const r = WM.readModes({ tree: withModes({ improvement: { ...factory('improvement'), archived: true } }) });
+  assert.deepEqual(r.problems, []);
+  assert.ok(ids(r.all).includes('improvement'), 'conserva su historial');
+  assert.ok(!ids(r.active).includes('improvement'), 'no se ofrece');
+});
+
+test('T6 WorkModes_Esquema_ClavesYValores @story-9.1 @ac-5 @ac-9', () => {
+  const base = { ...factory('improvement'), id: 'revision', name: 'Revisión', default: false };
+  assert.deepEqual(WM.validateMode(base, { key: 'revision' }), []);
+  const step = (patch) => ({ ...base, steps: { ...base.steps, reviewers: { ...base.steps.reviewers, ...patch } } });
+  const variantes = [
+    [{ ...base, color: 'rojo' }, /color: clave desconocida.*"rojo"/],
+    [step({ max_rounds: 7 }), /steps\.reviewers\.max_rounds: .*1 a 6 \(es 7\)/],
+    [step({ effort: 'extremo' }), /steps\.reviewers\.effort: .*\(es "extremo"\)/],
+    [step({ level: 'opus' }), /steps\.reviewers\.level: .*economy.*\(es "opus"\)/],
+    [base, /id: tiene que ser igual a su clave en la sección, «otra» \(es "revision"\)/, 'otra'],
+  ];
+  for (const [mode, re, key = 'revision'] of variantes) {
+    const ps = WM.validateMode(mode, { key });
+    assert.ok(ps.some((p) => re.test(p)), `${re} en ${JSON.stringify(ps)}`);
+  }
+  const sinChecks = { ...base, steps: { ...base.steps, plan: { ...base.steps.plan, checks: { mutation: true } } } };
+  assert.ok(WM.validateMode(sinChecks, { key: 'revision' }).some((p) => /steps\.plan\.checks\.mutation: este paso no tiene casillas/.test(p)));
+  const { story, ...sinStory } = base; // eslint-disable-line no-unused-vars
+  assert.ok(WM.validateMode(sinStory, { key: 'revision' }).some((p) => /story: falta/.test(p)));
+});
+
+test('T7 WorkModes_NombreRepetido_Problema @story-9.1 @ac-5', () => {
+  const otra = { ...factory('small-change'), id: 'mejora-chica', name: 'mejora', default: false };
+  const r = WM.readModes({ tree: withModes({ 'mejora-chica': otra }) });
+  const p = r.problems.find((x) => /se llama igual/.test(x));
+  assert.ok(p, JSON.stringify(r.problems));
+  assert.match(p, /«mejora-chica»/);
+  assert.match(p, /«improvement»/);
+});
+
+test('T10 WorkModes_NucleoApagado_Problema @story-9.1 @ac-7', () => {
+  for (const s of CORE) {
+    const m = factory('small-change');
+    m.steps[s].on = false;
+    const ps = WM.validateMode(m, { key: 'small-change' });
+    assert.ok(ps.some((p) => p.includes('small-change') && p.includes(`«${s}»`) && p.includes('es del núcleo: no se apaga')), `${s}: ${JSON.stringify(ps)}`);
+  }
+});
+
+test('T11 WorkModes_PasoSinElQueNecesita_Problema @story-9.1 @ac-8', () => {
+  const sinPlan = factory('improvement'); sinPlan.steps.plan.on = false;
+  assert.ok(WM.validateMode(sinPlan, { key: 'improvement' }).some((p) => /«approve-plan».*necesita «plan»/.test(p)));
+
+  const historiaSinHistoria = factory('small-change'); historiaSinHistoria.steps['validate-story'].on = true;
+  assert.ok(WM.validateMode(historiaSinHistoria, { key: 'small-change' }).some((p) => /«validate-story».*sin historia/.test(p)));
+
+  const matrizSinHistoria = factory('small-change');
+  matrizSinHistoria.steps['live-check'].on = true; matrizSinHistoria.steps['live-check'].checks.criteria_matrix = true;
+  assert.ok(WM.validateMode(matrizSinHistoria, { key: 'small-change' }).some((p) => /«criteria_matrix».*sin historia/.test(p)));
+
+  const guiaSinPaso = factory('improvement'); guiaSinPaso.steps['live-check'].checks.tester_guide = true;
+  assert.ok(WM.validateMode(guiaSinPaso, { key: 'improvement' }).some((p) => /«tester_guide».*«live-check» está apagado/.test(p)));
+
+  const apagadaEnApagado = factory('improvement'); apagadaEnApagado.steps['live-check'].checks.manual_check = false;
+  assert.deepEqual(WM.validateMode(apagadaEnApagado, { key: 'improvement' }), [], 'una casilla apagada en un paso apagado no es problema');
+});
+
+test('T12 WorkModes_ModoRoto_NoRompeLosDemas @story-9.1 @ac-10', () => {
+  const uno = { ...factory('urgent'), id: 'turno-noche', name: 'Turno noche' };
+  const dos = { ...factory('small-change'), id: 'retoque', name: 'Retoque' };
+  const roto = { ...factory('small-change'), id: 'roto', name: 'Roto', sabor: 'dulce' };
+  const r = WM.readModes({ tree: withModes({ 'turno-noche': { ...uno, default: false }, retoque: { ...dos, default: false }, roto: { ...roto, default: false } }) });
+  assert.ok(ids(r.active).includes('turno-noche') && ids(r.active).includes('retoque'));
+  assert.ok(!ids(r.all).includes('roto'));
+  assert.equal(r.problems.length, 1, JSON.stringify(r.problems));
+  assert.match(r.problems[0], /«roto».*sabor/);
+
+  const ilegible = WM.readModes({ tree: tree({ 'team-repos.json': '{ "version": 1, ' }) });
+  assert.deepEqual(ids(ilegible.active), ['new-feature', 'improvement', 'small-change', 'urgent']);
+  assert.ok(ilegible.problems.some((p) => /team-repos\.json no se pudo leer/.test(p)), JSON.stringify(ilegible.problems));
+});
+
+test('T13 WorkModes_SinPredeterminadoODos_CaeEnFabrica @story-9.1 @ac-11', () => {
+  const casos = {
+    ninguno: { 'new-feature': { ...factory('new-feature'), default: false } },
+    dos: { improvement: { ...factory('improvement'), default: true } },
+    archivado: { 'new-feature': { ...factory('new-feature'), default: true, archived: true } },
+  };
+  for (const [caso, modes] of Object.entries(casos)) {
+    const r = WM.readModes({ tree: withModes(modes) });
+    assert.ok(r.problems.length > 0, caso);
+    assert.equal(r.default.id, 'new-feature', caso);
+    assert.equal(r.default.source, 'factory', caso);
+    assert.equal(r.defaultSource, 'fallback', caso);
+  }
+  assert.ok(WM.readModes({ tree: withModes(casos.dos) }).problems.some((p) => /2 modos predeterminados/.test(p)));
+  assert.ok(WM.readModes({ tree: withModes(casos.archivado) }).problems.some((p) => /predeterminado «new-feature» está archivado/.test(p)));
+});
+
+test('T14 WorkModes_TodosArchivados_QuedaFabrica @story-9.1 @ac-12', () => {
+  const modes = Object.fromEntries(WM.FACTORY_MODES.map((m) => [m.id, { ...factory(m.id), archived: true }]));
+  const r = WM.readModes({ tree: withModes(modes) });
+  assert.ok(r.problems.some((p) => /todos los modos están archivados/.test(p)), JSON.stringify(r.problems));
+  assert.deepEqual(ids(r.active), ['new-feature']);
+  assert.equal(r.active[0].source, 'factory');
+});
+
+test('T16 WorkModesCli_Check_CodigosDeSalida @story-9.1 @ac-13 @ac-14', () => {
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'work-modes-home-'));
+  temps.push(home);
+  const run = (dir) => spawnSync(process.execPath, [CLI, 'check', '--tree', dir], { encoding: 'utf8', env: { ...process.env, HOME: home }, windowsHide: true });
+  const sano = { 'new-feature': { ...factory('new-feature'), delegate: false } };
+  const pideViejo = '2026.10.13.10';
+  const casos = [
+    ['sana', withModes(sano), 0],
+    ['sin team-repos.json', tree(), 0],
+    ['work_modes vacía', withModes({}), 0],
+    ['un modo roto', withModes({ 'new-feature': { ...factory('new-feature'), sabor: 1 } }), 1],
+    ['work_modes como lista', withModes([factory('urgent')]), 1],
+    ['repo del perfil que pide menos', tree({ 'team-repos.json': goodTeam({ work_modes: sano }), 'team-layer.json': { schema: 1, name: 'acme', requires: { harness: `>= ${pideViejo}` } } }), 1],
+    ['árbol instalado que pide menos', tree({ 'team-repos.json': goodTeam({ work_modes: sano }), '.tycon-team.json': { schema: 1, requires: pideViejo } }), 1],
+    ['repo del perfil que pide lo justo', tree({ 'team-repos.json': goodTeam({ work_modes: sano }), 'team-layer.json': { schema: 1, name: 'acme', requires: { harness: `>= ${ORG.WORK_MODES_SINCE}` } } }), 0],
+    ['ruta que no existe', path.join(os.tmpdir(), 'work-modes-no-existe-9-1'), 2],
+  ];
+  for (const [caso, dir, code] of casos) {
+    const r = run(dir);
+    assert.equal(r.status, code, `${caso}: ${r.stdout}${r.stderr}`);
+    if (code === 2) continue;
+    assert.match(r.stdout, /new-feature — Funcionalidad nueva/, caso);
+    assert.match(r.stdout, code ? /problema\(s\):\n {2}✖ / : /sin problemas/, caso);
+  }
+  assert.match(run(casos[5][1]).stdout, /work_modes lo conoce desde/);
+  const list = spawnSync(process.execPath, [CLI, 'list', '--json', '--tree', casos[0][1]], { encoding: 'utf8', env: { ...process.env, HOME: home }, windowsHide: true });
+  assert.equal(list.status, 0, list.stderr);
+  assert.deepEqual(JSON.parse(list.stdout), JSON.parse(JSON.stringify(WM.readModes({ tree: casos[0][1] }))));
+});
+
+test('T17 WorkModes_NadieLosLeeTodavia @story-9.1 @ac-15', () => {
+  // se quita cuando la ejecución empiece a leer los modos
+  const SKIP = new Set(['.git', 'node_modules', '.claude']);
+  const own = path.join(ROOT, 'scripts', 'lib', 'work-modes.js');
+  const tests = path.join(ROOT, 'scripts', 'tests');
+  const found = [];
+  const walk = (dir) => {
+    for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
+      const p = path.join(dir, e.name);
+      if (e.isDirectory()) { if (!SKIP.has(e.name) && p !== tests) walk(p); continue; }
+      if (!/\.(c|m)?js$/.test(e.name) || p === own) continue;
+      if (/(require\s*\(|import\s*\(|from\s+)[^;\n]*work-modes(\.js)?['"`]/.test(fs.readFileSync(p, 'utf8'))) found.push(path.relative(ROOT, p));
+    }
+  };
+  walk(ROOT);
+  assert.deepEqual(found, [], 'ningún freno, paso ni guion lee los modos todavía');
+});

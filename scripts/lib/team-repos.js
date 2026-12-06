@@ -58,6 +58,11 @@ if (require.main === module) { try { require('./node-floor.js').guard(); } catch
 //                                       que decide `decides`. Seguridad, producción, firmas y los frenos de antes de la
 //                                       sombra nunca entran, aunque estén acá (lo decide shadow-mode.js). Un problema
 //                                       adentro deja la sección sin usar: todo frena, como sin la sección
+//     "work_modes": {                   opcional — los modos de trabajo de la organización (lib/work-modes.js)
+//       "<id>": { "version": 1, "id": <id>, "name", "default", "archived", "delegate", "priority", "story", "steps" } }
+//                                       un modo con el id de uno de fábrica lo reemplaza; uno nuevo se suma. Acá se mira
+//                                       sólo la forma: un objeto de objetos. Con otra forma la sección no se usa (quedan los
+//                                       cuatro de fábrica); cada modo lo valida work-modes.js, y uno roto cae solo
 //     "weekly_review": {                opcional — la revisión de la semana (scripts/nightly/weekly-review/)
 //       "enabled"?: <bool>, "budget_usd"?: <número, más de 0 y hasta 100>, "max_chars"?: <entero, 10.000 a 2.000.000> }
 //                                       por defecto prendida, US$5 y 600.000; uno mal escrito cae al de por defecto
@@ -131,7 +136,7 @@ function repoShape(platform) {
   return FORMAS.get(platform);
 }
 const REQUIRED = ['public', 'profile', 'operations'];
-const OPTIONAL = ['maintainers', 'harness_copies', 'merge_suites', 'story_index', 'models', 'wait_notice', 'coverage', 'review', 'stack', 'weekly_review', 'estimates', 'context_notice', 'deep_review', 'plan_review', 'review_runner', 'control_profiles', 'shadow'];
+const OPTIONAL = ['maintainers', 'harness_copies', 'merge_suites', 'story_index', 'models', 'wait_notice', 'coverage', 'review', 'stack', 'weekly_review', 'estimates', 'context_notice', 'deep_review', 'plan_review', 'review_runner', 'control_profiles', 'shadow', 'work_modes'];
 // El umbral del aviso de contexto: tokens enteros de 100.000 a 900.000. Lo lee scripts/hooks/context-size-notice.js,
 // después de TYCON_CONTEXT_NOTICE_TOKENS de la máquina y antes de los 300.000 de fábrica.
 const CONTEXT_NOTICE_KEYS = ['tokens'];
@@ -828,6 +833,15 @@ function fechaQueExiste(t) {
   const d = new Date(`${t}T00:00:00Z`);
   return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === t;
 }
+/**
+ * Los problemas de la forma de `work_modes`; `[]` si está bien. Sólo la forma: un objeto cuyos valores son objetos
+ * (cada modo lo valida lib/work-modes.js, y un modo roto cae solo, sin llevarse a los demás).
+ */
+function workModesProblems(value) {
+  if (!isObject(value)) return [{ path: 'work_modes', message: 'tiene que ser un objeto de modos ({ <id>: <modo> })' }];
+  return Object.keys(value).filter((k) => !comment(k) && !isObject(value[k])).map((k) => ({ path: `work_modes.${k}`, message: `tiene que ser un objeto (un modo de trabajo; es ${JSON.stringify(value[k])})` }));
+}
+
 /** Los problemas de `control_profiles`; `[]` si está bien. */
 function controlProfilesProblems(value) {
   if (!isObject(value)) return [{ path: 'control_profiles', message: 'tiene que ser un objeto (el perfil por modelo)' }];
@@ -1128,12 +1142,15 @@ function parse(text) {
   const sectionControlProfiles = isObject(doc) && doc.control_profiles !== undefined ? controlProfilesProblems(doc.control_profiles) : [];
   // y con `shadow`: una entrada mal escrita deja la sección sin usar (todo frena), no sin el archivo
   const sectionShadow = isObject(doc) && doc.shadow !== undefined ? shadowProblems(doc.shadow) : [];
+  // y con `work_modes`: una sección con otra forma no se usa (quedan los modos de fábrica), no deja sin el archivo
+  const sectionWorkModes = isObject(doc) && doc.work_modes !== undefined ? workModesProblems(doc.work_modes) : [];
   let data = problems.length ? null : doc;
-  if (data && (sectionShadow.length || sectionControlProfiles.length || sectionModels.length || sectionWait.length || sectionCoverage.length || sectionReview.length || sectionStack.length || sectionWeekly.length || sectionEstimates.length || sectionContext.length || sectionDeep.length || sectionPlan.length || sectionRunner.length || sectionStoryIndex.length)) {
+  if (data && (sectionWorkModes.length || sectionShadow.length || sectionControlProfiles.length || sectionModels.length || sectionWait.length || sectionCoverage.length || sectionReview.length || sectionStack.length || sectionWeekly.length || sectionEstimates.length || sectionContext.length || sectionDeep.length || sectionPlan.length || sectionRunner.length || sectionStoryIndex.length)) {
     data = { ...doc };
     if (sectionStoryIndex.length) delete data.story_index;
     if (sectionControlProfiles.length) delete data.control_profiles;
     if (sectionShadow.length) delete data.shadow;
+    if (sectionWorkModes.length) delete data.work_modes;
     if (sectionContext.length) delete data.context_notice;
     // las secciones de las revisiones pierden sólo la clave mala: una política bien escrita no cae por un corte mal escrito
     for (const [k, probs] of [['deep_review', sectionDeep], ['review', sectionReview], ['plan_review', sectionPlan], ['review_runner', sectionRunner]]) {
@@ -1166,6 +1183,7 @@ function parse(text) {
     ...(sectionStoryIndex.length ? { story_index: sectionStoryIndex } : {}),
     ...(sectionControlProfiles.length ? { control_profiles: sectionControlProfiles } : {}),
     ...(sectionShadow.length ? { shadow: sectionShadow } : {}),
+    ...(sectionWorkModes.length ? { work_modes: sectionWorkModes } : {}),
   };
   return { ok: problems.length === 0, data, problems, ...(Object.keys(sections).length ? { sectionProblems: sections } : {}) };
 }
@@ -1219,7 +1237,7 @@ function privateRepoRef(data) {
   return `${m.project}/_git/${m.repo}`;
 }
 
-module.exports = { CONTROL_PROFILES, controlProfilesProblems, shadowProblems, SHADOW_MAX_DAYS, VERSION, PLATFORMS, HARNESS_PLATFORMS, CONNECTORS, connectorOf, repoShape, KEYS, MERGE_RULES, MODEL_NAMES, MODEL_LEVELS, PROVIDERS, NIGHTLY_PROVIDERS, NIGHTLY_ACCESS, NIGHTLY_CHOICE_PROVIDERS, NIGHTLY_OK_COMBOS, STACK_KEYS, STACK_EXT_RE, RULE_VALUES, UI_LANGUAGE_RE, WEEKLY_REVIEW_DEFAULTS, STORY_INDEX_MODES, storyIndexProblems, storyIndexFor, modelsProblems, reviewProblems, contextNoticeProblems, deepReviewProblems, DEEP_REVIEW_VALUES, modelsAboveCeiling, modelsOutsideAllowed, nightlyLevel, suitesWithoutPipeline, suitesWithRule, stackProblems, environmentsProblems, weeklyReviewProblems, estimatesProblems, ESTIMATES_UNITS, ESTIMATES_HOURS_PER_DAY, WAIT_NOTICE_PEER_MAX, parse, load, url, privateRepoRef, repoProblems, identityKey, harnessCopies, mergeSuitesFor };
+module.exports = { CONTROL_PROFILES, controlProfilesProblems, workModesProblems, shadowProblems, SHADOW_MAX_DAYS, VERSION, PLATFORMS, HARNESS_PLATFORMS, CONNECTORS, connectorOf, repoShape, KEYS, MERGE_RULES, MODEL_NAMES, MODEL_LEVELS, PROVIDERS, NIGHTLY_PROVIDERS, NIGHTLY_ACCESS, NIGHTLY_CHOICE_PROVIDERS, NIGHTLY_OK_COMBOS, STACK_KEYS, STACK_EXT_RE, RULE_VALUES, UI_LANGUAGE_RE, WEEKLY_REVIEW_DEFAULTS, STORY_INDEX_MODES, storyIndexProblems, storyIndexFor, modelsProblems, reviewProblems, contextNoticeProblems, deepReviewProblems, DEEP_REVIEW_VALUES, modelsAboveCeiling, modelsOutsideAllowed, nightlyLevel, suitesWithoutPipeline, suitesWithRule, stackProblems, environmentsProblems, weeklyReviewProblems, estimatesProblems, ESTIMATES_UNITS, ESTIMATES_HOURS_PER_DAY, WAIT_NOTICE_PEER_MAX, parse, load, url, privateRepoRef, repoProblems, identityKey, harnessCopies, mergeSuitesFor };
 
 if (require.main === module) {
   const args = process.argv.slice(2);
