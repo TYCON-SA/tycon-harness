@@ -156,6 +156,9 @@ test('T12 RequiereSensible_RutaArmada_PathJoin @T-574: cargar un archivo de firm
     "const a = require(path.join(process.env.D || '', '..', 'lib', 'owner-window.js'));",
     "const a = require(join(RAIZ, 'scripts/lib/delegated-signing.js'));",
     "const a = await import(path.join(RAIZ, 'lib', 'approvals.js'));",
+    // el pase adversarial: la coma final de prettier en varias líneas, y dos niveles de llamadas en los argumentos
+    "const a = require(path.join(\n  RAIZ,\n  'lib',\n  'approvals.js',\n));",
+    "const a = require(path.join(path.dirname(path.resolve(R)), 'lib', 'signatures.js'));",
   ];
   const no = [
     "const a = require(path.join(RAIZ, 'lib', 'approvals-viejas.js'));",
