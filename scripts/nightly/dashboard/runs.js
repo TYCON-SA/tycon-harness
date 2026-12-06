@@ -1614,8 +1614,11 @@ function pasosDeLaImagen(skillsDir) {
   return p.fuente === 'tabla' ? { ...p, fuente: 'skill' } : p;
 }
 
-// un motivo del puntaje no trae rutas de la máquina a la página: se tapan
-const sinRutasDelRiesgo = (x) => String(x == null ? '' : x).replace(/(?:[A-Za-z]:)?(?:[\\/][^\s\\/)»]+){2,}/g, '…').slice(0, 200);
+// un motivo del puntaje no trae rutas de la máquina a la página: se tapa cada ruta ABSOLUTA (`/…`, `C:\…`, `~/…`) hasta el
+// cierre de su paréntesis, su `;` o el fin del renglón, con espacios adentro (una carpeta «Nombre Apellido» no deja el
+// apellido). Las rutas del repo (`scripts/x.js`) y las fechas (`12/3/2026`) no son de la máquina y quedan como están
+const sinRutasDelRiesgo = (x) => String(x == null ? '' : x)
+  .replace(/(?<![\w.\\/])(?:[A-Za-z]:[\\/]|~[\\/]|\/(?=[^\s/]))[^)»;\n]*/g, '…').slice(0, 200);
 
 /**
  * El puntaje de riesgo del cambio que anotó «Preparar el pull request» (`marker.riskScore`, lib/risk-score.js, T-566):

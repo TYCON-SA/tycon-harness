@@ -129,3 +129,41 @@ test('T6 VistaListaBlanca: medido, no medido y no anotado; sin rutas ni campos d
   assert.ok(usadas.length >= 5, usadas.join(','));
   for (const k of usadas) assert.ok(TEXTOS[`corridas.c.${k}`] && TEXTOS[`corridas.c.${k}`].es && TEXTOS[`corridas.c.${k}`].en, `falta corridas.c.${k}`);
 });
+
+// T7 SoloCodigoDePruebaCuentaComoPrueba @T-566 (pase adversarial: false-positive-edge-1, algorithmic-correctness-1 y -2)
+// 🔴 Falla con: contar como prueba una historia en specs/, una nota en docs/tests/ o un nombre como Latest.cs.
+test('T7 SoloCodigoDePruebaCuentaComoPrueba: specs/, notas y nombres parecidos no apagan «código sin pruebas»', () => {
+  const repo = tmp('repo');
+  for (const [archivos, valor] of [
+    [['src/app.js', 'specs/story-1.md'], 0.45],
+    [['lib/a.js', 'docs/tests/notes.md'], 0.45],
+    [['Latest.cs', 'Contest.cs'], 0.45],
+    [['src/app.js', 'tests/app.test.js'], 0.1],
+    [['User.cs', 'UserTests.cs'], 0.1],
+    [['pkg/a.go', 'pkg/a_test.go'], 0.1],
+  ]) assert.strictEqual(RS.puntaje({ repos: [repo], archivosDe: con(archivos), findings: [] }).valor, valor, archivos.join(', '));
+  for (const p of ['specs/story-1.md', 'docs/tests/notes.md', 'Latest.cs', 'Contest.cs', 'attest.cs']) assert.strictEqual(RS.esPrueba(p), false, p);
+  for (const p of ['tests/a.test.js', 'src/a.spec.ts', 'spec/user_spec.rb', 'e2e/flow.ts', 'UserTests.cs', 'test_x.py']) assert.strictEqual(RS.esPrueba(p), true, p);
+});
+
+// T8 RutasConEspaciosSeTapanEnteras @T-566 (pase adversarial: traversal-completeness-1, integration-contracts-1)
+// 🔴 Falla con: dejar en la página el pedazo de una ruta de la máquina después de un espacio, o mutilar una ruta del repo
+// o una fecha.
+test('T8 RutasConEspaciosSeTapanEnteras: lo absoluto se tapa entero; lo del repo y las fechas quedan', () => {
+  const dir = tmp('registro');
+  const conEspacio = ['', 'Users', 'Fulano Ejemplo', 'repo', '.tycon', 'advisors.yaml'].join('/');
+  const windows = ['C:', 'Users', 'Mengano Ejemplo', 'x.js'].join('\\');
+  const marker = { storyId: '1.1', sessionId: 's9', startedAt: '2026-12-04T10:00:00.000Z', lastTouch: '2026-12-04T10:00:00.000Z', stepsCompleted: [0], stepsPending: [1],
+    riskScore: { estado: 'medido', valor: 0.9, reglas: [
+      { id: 'riesgo-alto:no-pude-saber', valor: 0.9, detalle: `riesgo alto en duda (no pude leer ${conEspacio} (EACCES))` },
+      { id: 'riesgo-alto:controles', valor: 0.9, detalle: 'toca riesgo alto (controles: scripts/x.js)' },
+      { id: 'superficie', valor: 0.3, detalle: `falló ${windows}; el 12/3/2026 src/auth/login.ts` },
+    ] } };
+  fs.writeFileSync(path.join(dir, 's9.json'), JSON.stringify({ archivedAt: marker.startedAt, marker, gates: [] }));
+  const reg = RUNS.leerRegistro(dir, RUNS.nombresDePasos().nombres);
+  const r = reg.corridas.find((x) => x.id === RUNS.idEstable(null, 's9')).riesgo_del_pedido;
+  const todo = JSON.stringify(r);
+  assert.ok(!/Ejemplo/.test(todo), todo);
+  assert.strictEqual(r.reglas[1].detalle, 'toca riesgo alto (controles: scripts/x.js)');
+  assert.match(r.reglas[2].detalle, /el 12\/3\/2026 src\/auth\/login\.ts$/);
+});

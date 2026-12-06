@@ -32,10 +32,13 @@ const RP = require('./risk-paths.js');
 const LIMITE_TRIVIAL = 6;
 const BASE = 'origin/main';
 const DE_LA_EVIDENCIA = /(^|\/)\.advisors\//;
-// una prueba: una carpeta de pruebas o un nombre de prueba de los lenguajes del equipo
-const RE_PRUEBA = /(^|\/)(tests?|__tests__|specs?|e2e)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|_test\.(go|py)$|Tests?\.cs$/i;
 // código: lo que corre (no la documentación, los datos ni la configuración suelta)
 const RE_CODIGO = /\.(c|m)?(js|ts)x?$|\.(cs|py|go|java|kt|rb|php|sh|ps1|sql|vue|svelte)$/i;
+// una prueba es CÓDIGO con forma de prueba: en una carpeta de pruebas, o con un nombre de prueba de los lenguajes del
+// equipo. `specs/` no cuenta como carpeta (ahí viven las historias), y en C# el sufijo va con mayúscula y pegado a otra
+// palabra (`UserTests.cs`, no `Latest.cs`)
+const RE_FORMA_DE_PRUEBA = /(^|\/)(tests?|__tests__|e2e)\/|\.(test|spec)\.[^/]+$|(^|\/)test_[^/]+\.py$|_(test|spec)\.(go|py|rb)$|[A-Za-z0-9]Tests?\.cs$/;
+const esPrueba = (f) => RE_CODIGO.test(f) && RE_FORMA_DE_PRUEBA.test(f);
 const VALORES = Object.freeze({ 'critico-abierto': 1, 'riesgo-alto': 0.9, dependencias: 0.6, 'codigo-sin-pruebas': 0.45, superficie: 0.3, chico: 0.1 });
 const CERRADO = new Set(['fixed', 'refuted', 'waived']);
 
@@ -100,8 +103,8 @@ function puntaje({ repos = [], findings = null, archivosDe = archivosDeGit } = {
   }
   const manifiesto = todas.find((f) => RP.esManifiesto(f));
   if (manifiesto) sumar('dependencias', `cambia dependencias (${manifiesto})`);
-  const pruebas = todas.filter((f) => RE_PRUEBA.test(f));
-  const codigo = todas.filter((f) => RE_CODIGO.test(f) && !RE_PRUEBA.test(f));
+  const pruebas = todas.filter(esPrueba);
+  const codigo = todas.filter((f) => RE_CODIGO.test(f) && !esPrueba(f));
   if (codigo.length && !pruebas.length) sumar('codigo-sin-pruebas', `cambia código sin tocar pruebas (${codigo.length} archivo${codigo.length === 1 ? '' : 's'})`);
   if (todas.length > LIMITE_TRIVIAL) sumar('superficie', `${todas.length} archivos (más de ${LIMITE_TRIVIAL})`);
   if (!reglas.length) sumar('chico', 'cambio chico');
@@ -111,4 +114,4 @@ function puntaje({ repos = [], findings = null, archivosDe = archivosDeGit } = {
   return p;
 }
 
-module.exports = { puntaje, linea, criticosAbiertos, archivosDeGit, VALORES, LIMITE_TRIVIAL, RE_PRUEBA, RE_CODIGO };
+module.exports = { puntaje, linea, criticosAbiertos, archivosDeGit, esPrueba, VALORES, LIMITE_TRIVIAL, RE_CODIGO };
