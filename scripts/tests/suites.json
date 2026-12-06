@@ -4433,7 +4433,7 @@
       "requiere": []
     },
     {
-      "__nota": "Arrancar desde la tarjeta (T-527): una tarjeta con la etiqueta que declara el repo de historias deja su archivo de entrada para tycon-create-story; la ligada y la cerrada no; no se repite; una búsqueda sin medir no es «no hay»; sin etiqueta no llama; el texto de la tarjeta no se imprime. Roja hasta que exista scripts/tools/card-intake.js.",
+      "__nota": "Arrancar desde la tarjeta (T-527): una tarjeta con la etiqueta que declara el repo de historias deja su archivo de entrada para tycon-create-story; la ligada y la cerrada no; no se repite; una búsqueda sin medir no es «no hay»; sin etiqueta no llama; el texto de la tarjeta no se imprime (scripts/tools/card-intake.js).",
       "raiz": "arnes",
       "ruta": "tests/card-intake.test.js",
       "requiere": []

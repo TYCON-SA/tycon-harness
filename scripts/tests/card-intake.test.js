@@ -68,6 +68,9 @@ function mundo({ tag = TAG, answers = {}, stories = {} } = {}) {
 const scan = (m) => spawnSync(process.execPath, [TOOL, 'scan', '--stories', m.repo, '--json'], { env: m.env, encoding: 'utf8', timeout: 60000 });
 const json = (r) => { try { return JSON.parse(r.stdout); } catch (_) { assert.fail(`la salida no es JSON (código ${r.status}):\n${r.stdout}\n${r.stderr}`); return null; } };
 const llamadas = (m) => (fs.existsSync(m.log) ? fs.readFileSync(m.log, 'utf8').trim().split('\n').filter(Boolean).map((l) => JSON.parse(l)) : []);
+/** Los archivos de entrada que dejó el guion en la casa de la prueba (los de una carpeta `card-intake`). */
+const entradas = (m) => fs.readdirSync(m.home, { recursive: true }).map(String)
+  .filter((r) => r.split(path.sep).includes('card-intake')).map((r) => path.join(m.home, r)).filter((p) => fs.statSync(p).isFile());
 /** Las rutas de todo lo que hay en una carpeta, para ver que no cambió. */
 const foto = (dir) => fs.readdirSync(dir, { recursive: true }).map(String).sort().map((r) => {
   const p = path.join(dir, r);
@@ -97,7 +100,7 @@ test('T1 Intake_TaggedOpenCardWithoutStory_WritesDraftInput @T-527: la tarjeta a
   assert.deepStrictEqual(o.cerradas, ['43'], 'la 43 está cerrada');
   const n = o.nuevas[0];
   assert.strictEqual(n.titulo, 'Exportar el reporte a PDF');
-  assert.ok(path.isAbsolute(n.archivo) && n.archivo.startsWith(m.env.TYCON_HOME), `la entrada va a la carpeta del estado: ${n.archivo}`);
+  assert.ok(path.isAbsolute(n.archivo) && n.archivo.startsWith(m.home) && n.archivo.includes(`${path.sep}card-intake${path.sep}`), `la entrada va a la carpeta del estado: ${n.archivo}`);
   const entrada = JSON.parse(fs.readFileSync(n.archivo, 'utf8'));
   assert.strictEqual(entrada.id, '41');
   assert.strictEqual(entrada.titulo, 'Exportar el reporte a PDF');
@@ -122,7 +125,7 @@ test('T3 Intake_FindNotMeasured_SaysSoAndWritesNothing @T-527: una búsqueda que
   const r = scan(m);
   assert.notStrictEqual(r.status, 0, 'sale distinto de 0');
   assert.match(`${r.stdout}\n${r.stderr}`, /no (se pudo )?medi/i, `lo dice:\n${r.stdout}\n${r.stderr}`);
-  assert.ok(!fs.existsSync(m.env.TYCON_HOME) || !foto(m.env.TYCON_HOME).some((f) => /intake/i.test(f)), 'no escribe entradas');
+  assert.deepStrictEqual(entradas(m), [], 'no escribe entradas');
 });
 
 test('T4 Intake_NoTagDeclared_DoesNotCallAndSaysHow @T-527: sin etiqueta declarada no llama a la plataforma y dice cómo prenderlo', () => {
@@ -143,8 +146,7 @@ test('T5 Intake_CardText_IsDataNotPrinted @T-527: el texto de la tarjeta no sale
   assert.match(plano.stdout, /41/, 'nombra la tarjeta');
   assert.match(plano.stdout, /tycon-create-story/, 'dice con qué se arma la historia');
   assert.ok(!`${plano.stdout}\n${plano.stderr}`.includes(texto), 'el texto de afuera no se imprime');
-  const archivo = fs.readdirSync(m.env.TYCON_HOME, { recursive: true }).map((r) => path.join(m.env.TYCON_HOME, String(r)))
-    .find((p) => fs.statSync(p).isFile() && fs.readFileSync(p, 'utf8').includes('"41"'));
+  const archivo = entradas(m).find((p) => path.basename(p) === '41.json');
   assert.ok(archivo, 'dejó la entrada de la 41');
   assert.strictEqual(JSON.parse(fs.readFileSync(archivo, 'utf8')).descripcion, texto, 'guardado tal cual, como dato');
 });
