@@ -396,6 +396,7 @@
         "git-pre-commit-global.sh",
         "git-post-commit-global.sh",
         "git-pre-push-global.sh",
+        "git-prepare-commit-msg-global.sh",
         "harness-env-publish.sh",
         "wrapper.sh",
         "instinct-observe.sh",
