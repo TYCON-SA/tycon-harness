@@ -17,7 +17,6 @@
  * Apagado: TYCON_SHADOW_NOTICE=0 · Para las pruebas: TYCON_SHADOW_NOTICE_TREE (el árbol con el perfil del equipo) y
  * TYCON_SHADOW_NOTICE_NOW (el reloj).
  */
-const fs = require('fs');
 const os = require('os');
 const path = require('path');
 
