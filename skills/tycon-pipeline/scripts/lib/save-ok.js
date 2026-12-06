@@ -563,12 +563,17 @@ function cambiados(repo) {
 }
 
 /**
- * ¿El texto hace `require` (o `import … from`) literal de uno de los archivos que definen firmas o avisos, con o sin
- * `.js`? Cada nombre entra a la expresión con todos sus caracteres especiales escapados.
+ * ¿El texto hace `require` (o `import … from`) de uno de los archivos que definen firmas o avisos, con o sin `.js`,
+ * literal o con la ruta armada por `path.join`/`path.resolve`? Cada nombre entra a la expresión con todos sus caracteres especiales escapados.
  */
 function requiereSensible(texto, lista = catalogo().REQUIERE_SENSIBLE) {
   const nombres = lista.map((n) => n.replace(/\.js$/, '').replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|');
-  return new RegExp(`(?:require\\s*\\(\\s*|from\\s+)['"\`](?:[^'"\`]*/)?(?:${nombres})(?:\\.js)?['"\`]`, 'i').test(texto);
+  const nombre = `['"\`](?:[^'"\`]*/)?(?:${nombres})(?:\\.js)?['"\`]`;
+  if (new RegExp(`(?:require\\s*\\(\\s*|from\\s+)${nombre}`, 'i').test(texto)) return true;
+  // la ruta armada: `require(path.join(raiz, 'lib', 'approvals.js'))`, con `path.resolve` o `join` suelto, o con `import(…)`;
+  // el nombre es el último argumento (con o sin coma final), y los argumentos pueden traer llamadas adentro, hasta dos
+  // niveles (`path.dirname(path.resolve(r))`)
+  return new RegExp(`(?:require|import)\\s*\\(\\s*(?:path\\s*\\.\\s*)?(?:join|resolve)\\s*\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*?${nombre}\\s*,?\\s*\\)`, 'i').test(texto);
 }
 
 /**

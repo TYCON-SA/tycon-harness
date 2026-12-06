@@ -95,9 +95,9 @@ test('CiRedLane_ListaCompletaDeRiesgoAlto_NoAbre (T2) @story-9.2 @ac-1', (t) => 
   const m = mundo(t, { archivos: {
     'src/payment/Cobro.cs': '// x\n', 'config/credentials.json': '{}\n', 'scripts/production/deploy.js': '// x\n',
     'pipelines/deploy.yml': PROD, 'build/pipelines/deploy.yml': PROD, '.githooks/pre-commit': '#!/bin/sh\n',
-    'src/core/loader.js': '// x\n', 'scripts/ci/check-x.js': '// x\n', 'scripts/lib/signatures.js': '// x\n',
+    'src/core/loader.js': '// x\n', 'tools/controles/check-x.js': '// x\n', 'scripts/ci/check-y.js': '// x\n', 'scripts/lib/signatures.js': '// x\n',
     '.tycon/advisors.yaml': 'deep_review_always_paths: [src/core/**]\n',
-    'scripts/ci/controls-from-base.json': JSON.stringify({ controls: [{ script: 'scripts/ci/check-x.js' }] }),
+    'scripts/ci/controls-from-base.json': JSON.stringify({ controls: [{ script: 'tools/controles/check-x.js' }] }),
   } });
   // pagos, por delegación de la coordinadora: no abre, con la regla y el archivo
   const pago = pedirPorTerminal(m, ['src/payment/Cobro.cs'], { delegadaPor: 'coordinadora' });
@@ -106,7 +106,7 @@ test('CiRedLane_ListaCompletaDeRiesgoAlto_NoAbre (T2) @story-9.2 @ac-1', (t) => 
   // una regla por archivo: cada uno llega hasta `riesgoDeArchivos` y dice la suya
   for (const [rel, regla, nombra] of [['config/credentials.json', 'rutas-sensibles', 'config/credentials.json'], ['build/pipelines/deploy.yml', 'produccion', 'build/pipelines/deploy.yml'],
     ['.githooks/pre-commit', 'porton-instalador-migracion', '.githooks/pre-commit'], ['src/core/loader.js', 'superficie-compartida', 'src/core/loader.js'],
-    ['scripts/ci/check-x.js', 'controles', 'scripts/ci/check-x.js']]) {
+    ['tools/controles/check-x.js', 'controles', 'tools/controles/check-x.js']]) {
     const r = abrir(m, [rel]);
     assert.ok(!r.ciRojo, `${rel} abrió el carril sin revisores`);
     assert.strictEqual(r.regla, regla, `${rel}: ${r.problema}`);
@@ -116,6 +116,8 @@ test('CiRedLane_ListaCompletaDeRiesgoAlto_NoAbre (T2) @story-9.2 @ac-1', (t) => 
   // lo de producción en su carpeta, un pipeline en la raíz y lo sensible del arnés ya los frena antes su control propio
   // (lo sensible va con su firma de control; la compilación del repo no se toca por acá): tampoco abren
   assert.match(abrir(m, ['scripts/production/deploy.js']).problema, /la lista toca lo sensible \(scripts\/production\/deploy\.js\)/);
+  // desde la T-574 todo scripts/ci es sensible
+  assert.match(abrir(m, ['scripts/ci/check-y.js']).problema, /la lista toca lo sensible \(scripts\/ci\/check-y\.js\)/);
   assert.match(abrir(m, ['scripts/lib/signatures.js']).problema, /la lista toca lo sensible \(scripts\/lib\/signatures\.js\)/);
   assert.match(abrir(m, ['pipelines/deploy.yml']).problema, /la lista toca la compilación o los controles del repo \(pipelines\/deploy\.yml\)/);
   // una lectura que falla es riesgo alto: sin medir no abre
