@@ -4967,6 +4967,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-520: la historia de punta a punta en el detalle de una ejecución — el volcado lleva el requisito, los títulos del plan aprobado y quién revisó con sus hallazgos contados (sin motivos ni archivos); el modelo arma las cinco partes (requisito, plan, commits, pruebas, revisores) con «no medido» en lo que falta, y el detalle las dibuja. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/story-trail.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "Todo el sitio en la hora de quien mira: el servidor manda cada momento como <time> con el instante en UTC (when.js) y site.js lo dice en la hora y el idioma del navegador, con un solo formato. Sin red.",
       "raiz": "arnes",
       "ruta": "tests/site-local-time.test.js",
