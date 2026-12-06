@@ -247,16 +247,19 @@ test('T17 WorkModes_NadieLosLeeTodavia @story-9.1 @ac-15', () => {
   // se quita cuando la ejecución empiece a leer los modos
   const SKIP = new Set(['.git', 'node_modules', '.claude']);
   const own = path.join(ROOT, 'scripts', 'lib', 'work-modes.js');
+  // los que sólo ANOTAN los modos, sin que cambie nada de lo que se hace: «Corrió con» (T-565) guarda cuáles estaban
+  // activos al arrancar una ejecución
+  const soloAnotan = new Set([path.join(ROOT, 'scripts', 'lib', 'ran-with.js')]);
   const tests = path.join(ROOT, 'scripts', 'tests');
   const found = [];
   const walk = (dir) => {
     for (const e of fs.readdirSync(dir, { withFileTypes: true })) {
       const p = path.join(dir, e.name);
       if (e.isDirectory()) { if (!SKIP.has(e.name) && p !== tests) walk(p); continue; }
-      if (!/\.(c|m)?js$/.test(e.name) || p === own) continue;
+      if (!/\.(c|m)?js$/.test(e.name) || p === own || soloAnotan.has(p)) continue;
       if (/(require\s*\(|import\s*\(|from\s+)[^;\n]*work-modes(\.js)?['"`]/.test(fs.readFileSync(p, 'utf8'))) found.push(path.relative(ROOT, p));
     }
   };
   walk(ROOT);
-  assert.deepEqual(found, [], 'ningún freno, paso ni guion lee los modos todavía');
+  assert.deepEqual(found, [], 'ningún freno, paso ni guion lee los modos todavía (salvo los que sólo los anotan)');
 });
