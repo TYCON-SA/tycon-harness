@@ -49,7 +49,8 @@
      "dias_en_estado": 3,
      "enlace": "https://dev.azure.com/acme/Proyecto%20X/_workitems/edit/11",
      "dependencias": false,
-     "titulo": "un bug"
+     "titulo": "un bug",
+     "plataforma": "azure-devops"
     }
    ],
    "proyectos_no_medidos": [],

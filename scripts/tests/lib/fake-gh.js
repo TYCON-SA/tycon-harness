@@ -307,6 +307,20 @@ if (method === 'PUT' && (m = base.match(/^repos\/([^/]+\/[^/]+)\/pulls\/(\d+)\/m
   Object.assign(p, { state: 'closed', merged_at: st.now, closed_at: st.now });
   save(); out({ sha: nuevo, merged: true, message: 'Pull Request successfully merged' });
 }
+// GET issues?filter=assigned&state=open: lo asignado al usuario del token en todos los repos, con `repository.full_name`,
+// como GitHub (sin `filter=assigned` la consulta no es la de esta prueba: 422)
+if (base === 'issues' && method === 'GET') {
+  if (q.filter !== 'assigned') err(422, 'esta prueba sólo atiende filter=assigned');
+  const todos = [];
+  for (const [repo, lista] of Object.entries(st.issues || {})) {
+    for (const i of lista) {
+      if (q.state && q.state !== 'all' && i.state !== q.state) continue;
+      if (!(i.assignees || []).some((a) => String(a).toLowerCase() === String(st.user).toLowerCase())) continue;
+      todos.push({ ...issueApi(repo, i), html_url: `https://github.com/${repo}/issues/${i.number}`, repository: { full_name: repo } });
+    }
+  }
+  out(pag(todos.sort((a, b) => a.repository.full_name.localeCompare(b.repository.full_name) || a.number - b.number)));
+}
 if ((m = base.match(/^repos\/([^/]+\/[^/]+)\/issues$/))) {
   const repo = m[1];
   st.issues = st.issues || {}; st.issues[repo] = st.issues[repo] || [];

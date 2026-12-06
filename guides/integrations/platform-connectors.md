@@ -250,7 +250,7 @@ controles que no terminan a tiempo son `no_medido`, nunca «entró».
 
 | Operación | Recibe | Devuelve en `value` |
 |---|---|---|
-| `assigned.list` | nada | una fila por persona asignada: `tipo`, `id`, `titulo`, `estado`, `asignado`, `enlace` |
+| `assigned.list` | nada; o `mine: true` | una fila por persona asignada: `tipo`, `id`, `titulo`, `estado`, `asignado`, `enlace`. Con `mine: true`, lo asignado a la persona del token en toda la plataforma, sin repo (ver abajo) |
 | `ci.read` | `branch` o `commit` | `state` (`succeeded`, `failed`, `running` o `none`) y `stages`: cada control con su conclusión |
 | `ci.why` | `commit` | `kind` y `text`: por qué salió en rojo la CI de esa punta, del registro de sus trabajos (`constancia`, `controles`, `suites`, `paso`, `cancelado`, o `azar` si ninguno dice por qué), `jobs` y `runs` (las ejecuciones que clasificó: de cada flujo cuenta la más nueva); sin ejecución en rojo, `no_encontrado` |
 | `ci.rerun` | `commit`, `runs` | `rerun`: de las ejecuciones pedidas (las que clasificó `ci.why`), las que siguen siendo la más nueva de su flujo y salieron en rojo; una cancelada nunca. Sin ninguna así, `no_encontrado`. Lo pide el cuidador de pedidos con un rojo por azar |
@@ -258,6 +258,20 @@ controles que no terminan a tiempo son `no_medido`, nunca «entró».
 | `deployments.read` | `entrada` (el pipeline o repo, sus etapas, el entorno) y `entorno` | los despliegues de ese entorno |
 | `branch-rules.read` | opcional `branch` (si no, la rama principal del repo) | `branch` y `approval`: la regla de aprobación mínima de esa rama (`enabled`, `blocking`, `minimum`, `creatorVoteCounts`, `resetOnSourcePush`), o `null` si no tiene; con varias, la que menos le falta |
 | `security-alerts.list` | nada | las alertas abiertas del análisis de seguridad en la rama principal del repo: `number`, `rule`, `severity`, `path`, `line`, `createdAt`; un repo sin análisis es `no_soportado`. La lee el aviso de pedidos trabados: el chequeo de antes de encolar mira las referencias del pedido, y una alerta que aparece recién en main no la ve |
+
+**Lo asignado a la persona del token (`mine: true`).** Lo pide la máquina de cada dev con su propio token
+(`scripts/tools/office/my-assigned.js`), para que el sitio de la organización muestre lo asignado en vivo sin tener una
+credencial de toda la organización. Cada conector contesta lo de la persona del token, en toda la plataforma:
+
+- **ClickUp**: igual que sin `mine`, porque su lectura ya es la de la persona del token. Lee el espacio de trabajo del
+  `.tycon/work-items.yaml` del repo que recibe en `repoDir`: la máquina le pasa su carpeta de trabajo reciente que lo tiene.
+- **GitHub**: los issues y pull requests abiertos asignados al usuario del token en todos los repos que el token ve
+  (`issues?filter=assigned`); `proyecto` es `dueño/repo` y `asignado`, el usuario del token.
+- **Azure DevOps**: una consulta de la organización con `[System.AssignedTo] = @Me`, sin proyecto; abierto es la categoría
+  del estado de cada tipo, como la lectura de la noche. Si un proyecto no se puede medir, la respuesta entera es
+  `no_medido`. Sin `mine` contesta `no_soportado`: lo de todos lo lee la noche con su propio código.
+- **GitLab**: todavía `no_soportado`. Un conector que no sabe leer lo de la persona contesta `no_soportado`: nunca usa la
+  lectura por repo como si fuera la de la persona.
 
 ### Los repos de una fuente (la noche)
 

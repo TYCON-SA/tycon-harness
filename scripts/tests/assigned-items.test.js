@@ -60,7 +60,8 @@ test('T27 Asignados_ListaBlancaYNoMedido', () => {
     assert.strictEqual(d.estado, 'medido');
     assert.strictEqual(d.fecha, HOY);
     assert.deepStrictEqual(d.pedidos.map((p) => p.id), [11, 12, 13]);
-    for (const p of d.pedidos) assert.deepStrictEqual(Object.keys(p).sort(), ['asignado', 'dependencias', 'dias_en_estado', 'enlace', 'estado', 'id', 'proyecto', 'tipo', 'titulo']);
+    // `plataforma`: el nombre del conector de cada fila, con el que el sitio junta lo de la noche con lo de cada máquina
+    for (const p of d.pedidos) assert.deepStrictEqual(Object.keys(p).sort(), ['asignado', 'dependencias', 'dias_en_estado', 'enlace', 'estado', 'id', 'plataforma', 'proyecto', 'tipo', 'titulo']);
     assert.strictEqual(d.pedidos[0].titulo, 'TITULO-SECRETO', 'el título entra al archivo');
     assert.deepStrictEqual(d.proyectos_no_medidos, []);
     const p11 = d.pedidos[0];
@@ -316,7 +317,8 @@ test('T7 Asignados_Gitlab @story-1.7 @ac-6 — lo asignado en un repo de fuente,
     const d = leer(m);
     assert.strictEqual(d.estado, 'medido');
     assert.deepStrictEqual(d.pedidos.map((p) => [p.proyecto, p.id, p.asignado]), [['grupo/sub/web', 3, 'ana'], ['grupo/sub/web', 3, 'beto']]);
-    assert.deepStrictEqual(d.pedidos[0], { id: 3, proyecto: 'grupo/sub/web', tipo: 'issue', estado: 'open', asignado: 'ana', dias_en_estado: null, enlace: 'https://example.test/grupo/sub/web/-/issues/3', dependencias: false, titulo: 'pedido 3' });
+    // con `plataforma`: el conector de la fuente
+    assert.deepStrictEqual(d.pedidos[0], { id: 3, proyecto: 'grupo/sub/web', tipo: 'issue', estado: 'open', asignado: 'ana', dias_en_estado: null, enlace: 'https://example.test/grupo/sub/web/-/issues/3', dependencias: false, titulo: 'pedido 3', plataforma: PLAT });
     const l = llamadas(m);
     assert.strictEqual(l.length, 2);
     assert.ok(l.every((x) => x.op === 'assigned.list' && x.igual && !x.secretoEnElEntorno), `la credencial en args y no en el entorno: ${JSON.stringify(l)}`);
@@ -398,6 +400,33 @@ process.stdout.write('[]');
     assert.ok(de('otra/nuevo').length > 0 && de('otra/nuevo').every((x) => x.token === 'de-la-fuente'), `la fuente con su credencial: ${JSON.stringify(l)}`);
     assert.ok(de('acme/viejo').length > 0 && de('acme/viejo').every((x) => x.token === 'de-la-maquina'), `la entrada github: con la sesión de la máquina: ${JSON.stringify(l)}`);
     assert.ok(l.every((x) => !x.secreto), 'gh nunca ve HARNESS_SOURCE_CREDENTIALS');
+  } finally { fs.rmSync(m.d, { recursive: true, force: true }); }
+});
+
+// Lo asignado en vivo: cada fila de la noche dice de qué plataforma es (el nombre del conector), así el sitio
+// reemplaza sólo las filas de la plataforma de la lista que manda la máquina.
+test('T22 Assigned_Noche_Plataforma @story-8.343 @ac-18 — cada fila trae plataforma: azure-devops, github o el conector de la fuente', () => {
+  const m = mundo();
+  try {
+    fs.writeFileSync(path.join(m.fix, 'wiql-Proyecto X.json'), JSON.stringify({ workItems: [{ id: 11 }] }));
+    wi(m.fix, 11, { 'System.TeamProject': 'Proyecto X', 'System.WorkItemType': 'Task', 'System.State': 'Active', 'System.AssignedTo': { uniqueName: 'dev.a@acme.example' } });
+    estados(m.fix, 'Proyecto X', 'Task', ESTANDAR);
+    const r = correr(m);
+    assert.strictEqual(r.status, 0, r.stderr);
+    assert.deepStrictEqual(leer(m).pedidos.map((p) => p.plataforma), ['azure-devops']);
+
+    fs.writeFileSync(m.repos, JSON.stringify({ repos: [
+      { producto: 'Viejo', ruta: 'V/web', github: 'acme/viejo', activo: true },
+      { producto: 'Nuevo', ruta: 'N/web', source: { platform: 'github', org: 'otra', repo: 'nuevo' }, activo: true },
+    ] }));
+    const gh = path.join(m.d, 'gh-falso.js');
+    fs.writeFileSync(gh, `const ruta = process.argv.find((a) => a.startsWith('repos/')) || '';
+const repo = ruta.split('/').slice(1, 3).join('/');
+process.stdout.write(JSON.stringify([{ number: repo === 'acme/viejo' ? 1 : 2, state: 'open', title: 't', html_url: 'https://github.com/' + repo + '/issues/1', assignees: [{ login: 'dev-a' }] }]));
+`);
+    const g = correr(m, ['--provider', 'github'], { TYCON_GH_CMD: gh, GH_TOKEN: 'de-la-maquina', HARNESS_SOURCE_CREDENTIALS: JSON.stringify({ github: 'de-la-fuente' }) });
+    assert.strictEqual(g.status, 0, g.stderr + g.stdout);
+    assert.deepStrictEqual(leer(m).pedidos.map((p) => [p.proyecto, p.plataforma]), [['acme/viejo', 'github'], ['otra/nuevo', 'github']]);
   } finally { fs.rmSync(m.d, { recursive: true, force: true }); }
 });
 

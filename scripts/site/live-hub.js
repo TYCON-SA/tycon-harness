@@ -30,7 +30,7 @@
  */
 const crypto = require('crypto');
 const { WebSocketServer } = require('../tools/office/vendor/ws');
-const { FIELDS, CHARLA, CAPABILITIES, CLOSE, TEXT_MAX, CHARLA_TEXT_MAX, MAX_MESSAGE_BYTES, MESSAGES, signedText, fingerprintOf, validHour } = require('../tools/office/fields.js');
+const { FIELDS, CHARLA, ASIGNADOS, ASSIGNED_MAX, LINK_MAX, CAPABILITIES, CLOSE, TEXT_MAX, CHARLA_TEXT_MAX, MAX_MESSAGE_BYTES, MESSAGES, signedText, fingerprintOf, validHour } = require('../tools/office/fields.js');
 const access = require('./access.js');
 const session = require('./session.js');
 const TABLES = require('../tools/office/tables.js');
@@ -176,7 +176,10 @@ function valorSegun(spec, value, donde, desconocidos) {
   if (value === null) return null;
   switch (spec.form) {
     case 'text':
+    case 'account':
     case 'action': return typeof value === 'string' && value.length <= TEXT_MAX ? value : MALA;
+    // la dirección de un pedido: una que no es web no tira el mensaje entero, se saca (como antes, `enlaceWeb`)
+    case 'link': return typeof value === 'string' && value.length <= LINK_MAX ? enlaceWeb(value) : null;
     case 'longText': return typeof value === 'string' && value.length <= CHARLA_TEXT_MAX ? value : MALA;
     case 'byName': {
       if (typeof value !== 'object' || Array.isArray(value)) return MALA;
@@ -249,6 +252,21 @@ function limpiarCharla(datos) {
   return datosLimpios === MALA ? { ok: false } : { ok: true, datos: datosLimpios };
 }
 
+// El sitio guarda lo asignado de una máquina una vez cada 30 s como mucho: los mensajes de más se descartan
+const ASIGNADOS_CADA_MS = 30 * 1000;
+const enlaceWeb = (s) => { try { const u = new URL(s); return u.protocol === 'http:' || u.protocol === 'https:' ? s : null; } catch { return null; } };
+
+/**
+ * Lo asignado que manda una máquina, por la forma de `ASIGNADOS`: `{ ok: true, datos }` o `{ ok: false }`. Además de la
+ * forma, un estado que se sabe (`medido` con su lista, o `no_medido`); los enlaces que no son web se sacan.
+ */
+function limpiarAsignados(datos) {
+  const d = camposSegun(ASIGNADOS.fields, datos, '', new Set());
+  if (d === MALA || !['medido', 'no_medido'].includes(d.estado) || (d.estado === 'medido' && !Array.isArray(d.pedidos))) return { ok: false };
+  if (Array.isArray(d.pedidos)) d.pedidos = d.pedidos.slice(0, ASSIGNED_MAX).map((p) => ({ ...p, enlace: p.enlace ? enlaceWeb(p.enlace) : null }));
+  return { ok: true, datos: d };
+}
+
 // Los nombres de la foto: una conversación se guarda sólo si su sesión está en la oficina
 const nombresDe = (foto) => new Set([...((foto && foto.agents) || []).map((a) => a && a.nombre), ...((foto && foto.free) || [])].filter((n) => typeof n === 'string'));
 
@@ -262,6 +280,8 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
   let cerrandoTotal = 0;
   const maquinas = new Map();    // máquina → su conexión
   const oficinas = new Map();    // máquina → { foto, version, ultimoLatido, sinConexionDesde, masNueva }
+  // lo asignado de cada máquina, sólo en memoria: máquina → { persona (la confirmada al recibirlo), datos, recibido, avisado }
+  const asignadas = new Map();
   const navegadores = new Set();
   let version = 0;
   let huboCambios = false;
@@ -582,6 +602,63 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
     return undefined;
   }
 
+  /**
+   * Lo asignado a la persona de una máquina, leído con su propio token. Se guarda sólo en memoria, por
+   * máquina, con la persona confirmada de esa máquina AHORA: la persona sale de la clave que firmó, nunca del mensaje. Una
+   * máquina sin persona confirmada, oculta o dada de baja no guarda nada. Al registro van la máquina, la cuenta y el
+   * estado, nunca un título.
+   */
+  function recibirAsignados(conn, msg) {
+    const r = limpiarAsignados(msg.datos);
+    if (!r.ok) { log(`oficinas: ${conn.id} mandó lo asignado con una forma que no corresponde: se cierra`); return cerrar(conn.ws, CLOSE.policy, 'forma mala'); }
+    const reglas = reglasAhora();
+    const m = reglas.maquina(conn.id);
+    if (oculta(reglas, conn.id) || m.estado !== 'confirmada' || !m.person || llaves.deBajaSegun(conn.id, reglas)) {
+      log(`oficinas: asignados de ${conn.id} sin una persona confirmada: no se guarda`);
+      return undefined;
+    }
+    const t = ahora();
+    const previa = asignadas.get(conn.id);
+    if (previa && t - previa.recibido < ASIGNADOS_CADA_MS) {
+      if (!previa.avisado) { previa.avisado = true; log(`oficinas: asignados de ${conn.id}: llegó más de uno en 30 s; se descartan hasta que pase el plazo`); }
+      return undefined;
+    }
+    const datos = r.datos;
+    // una hora del futuro (un reloj adelantado) no puede hacerla ganarle a la noche: se baja a la de recepción
+    const medido = Date.parse(datos.medido_en);
+    datos.medido_en = new Date(Number.isFinite(medido) && medido <= t ? medido : t).toISOString();
+    const persona = String(m.person).trim().toLowerCase();
+    // una lectura que falló no borra la última buena de la misma máquina y la misma persona: se guardan las dos, y la
+    // página muestra la buena con la línea de la falla (AC 18)
+    const buena = datos.estado === 'medido' ? null
+      : previa && previa.persona === persona ? (previa.datos.estado === 'medido' ? previa.datos : previa.buena || null) : null;
+    asignadas.set(conn.id, { persona, datos, buena, recibido: t, avisado: false });
+    const n = Array.isArray(datos.pedidos) ? datos.pedidos.length : 0;
+    log(`oficinas: asignados de ${conn.id}: ${n} ${n === 1 ? 'pedido' : 'pedidos'}, ${datos.estado}`);
+    return undefined;
+  }
+
+  /**
+   * Las listas en vivo de quien pide, una por máquina: sólo para una persona, y sólo de una máquina que hoy sigue
+   * confirmada a esa misma persona (con la configuración de ahora) y que era suya cuando la mandó. Una máquina que pasó a
+   * otra persona no le muestra la lista vieja a nadie.
+   */
+  function asignadosDe(quien) {
+    if (!quien || quien.rol !== 'person') return [];
+    const reglas = reglasAhora();
+    const suyos = new Set((Array.isArray(quien.correos) && quien.correos.length ? quien.correos : [quien.email]).map((x) => String(x || '').trim().toLowerCase()));
+    const out = [];
+    for (const [id, a] of asignadas) {
+      if (oculta(reglas, id) || llaves.deBajaSegun(id, reglas)) continue;
+      const m = reglas.maquina(id);
+      const persona = m && m.person ? String(m.person).trim().toLowerCase() : null;
+      if (m.estado !== 'confirmada' || !persona || persona !== a.persona || !suyos.has(persona)) continue;
+      if (a.buena) out.push(JSON.parse(JSON.stringify(a.buena)));
+      out.push(JSON.parse(JSON.stringify(a.datos)));
+    }
+    return out;
+  }
+
   /** Lo que ve quien pide de la conversación de una sesión, o null: no la ve, o no existe (para quien pide es lo mismo). */
   function conversacion(quien, id, sesion) {
     if (!quien || !quien.rol || quien.rol === 'none') return null;
@@ -614,6 +691,7 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
     latido(conn);
     if (tipo === 'ping') { fotoRetenida(conn.id, msg.retenida); conn.ws.send(JSON.stringify({ type: 'pong' })); return undefined; }
     if (tipo === 'charla') return recibirCharla(conn, msg);
+    if (tipo === 'asignados') return recibirAsignados(conn, msg);
     return recibirFoto(conn, msg.data);
   }
 
@@ -773,7 +851,7 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
   }
 
   return {
-    alUpgrade, revisar, repartir, conversacion, permisoDelTablero, usarTablero, releerTablero, tableroLeido: () => leido,
+    alUpgrade, revisar, repartir, conversacion, asignadosDe, permisoDelTablero, usarTablero, releerTablero, tableroLeido: () => leido,
     oficina: (id) => oficinas.get(id) || null,
     conectada: (id) => maquinas.has(id),
     /**
@@ -797,4 +875,4 @@ function crearCentro({ cfg, fuentes, llaves, sesionDe, ahora = Date.now, log = (
   };
 }
 
-module.exports = { crearCentro, vistaDelTablero, veElTablero, limpiarFoto, limpiarCharla, direccionDe, confianzaDe, vidaMaquinaDe, TOPES, PLAZOS };
+module.exports = { crearCentro, vistaDelTablero, veElTablero, limpiarFoto, limpiarCharla, limpiarAsignados, direccionDe, confianzaDe, vidaMaquinaDe, TOPES, PLAZOS };

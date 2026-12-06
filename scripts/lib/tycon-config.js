@@ -303,6 +303,13 @@ const VOCABULARIO = Object.freeze({
   // La oficina de /office. `quiet_minutes`: cuántos minutos sin novedades tiene que pasar una sesión que trabaja para que
   // la página diga «sin novedades desde las HH:MM». Sin valor, 15.
   office: Object.freeze({ quiet_minutes: 'entero:1-1440' }),
+  // Lo asignado en vivo: la máquina de cada dev lee lo asignado a su persona con su propio token y lo manda al sitio
+  // (scripts/tools/office/my-assigned.js). `live`: `off` lo apaga; en el perfil del equipo lo apaga para toda la
+  // organización y la máquina no lo puede prender (my-assigned.js lo lee del perfil mismo); en el archivo de la máquina,
+  // sólo lo apaga en ella. `every_minutes`: cada cuántos minutos consulta, con el orden de siempre (variable › máquina ›
+  // perfil); nunca menos de 1. Sin valor, prendido y cada 5. Sección propia (no `office`): una máquina anterior a
+  // ASSIGNED_SINCE rechazaría el perfil entero por una clave nueva en una sección que ya conoce.
+  assigned: Object.freeze({ live: 'opcion:on|off', every_minutes: 'entero:1-1440' }),
   // El pipeline. `cut_session`: si una ejecución ofrece cortar la sesión en sus dos puntos de control («Aprobar el plan»
   // y «Hallazgos»), para retomarla en una sesión nueva sin arrastrar la conversación (marker.js cut). Sin valor, `off`:
   // la ejecución sigue en la misma sesión, como siempre. Con el orden de siempre. `status_comment`: si una ejecución
@@ -628,6 +635,9 @@ const VARIABLES = Object.freeze({
   'coordination.max_awaiting_review': ['TYCON_COORDINATION_MAX_AWAITING_REVIEW'],
   'coordination.light_list': ['TYCON_COORDINATION_LIGHT_LIST'],
   'maintenance.worktree_idle_hours': ['TYCON_WORKTREE_SWEEP_IDLE_HOURS'],
+  // sólo el intervalo: `assigned.live` no tiene variable, para que una variable no lo prenda donde la organización lo
+  // apagó (TYCON_ASSIGNED_LIVE=0 es un interruptor aparte, sólo para apagar, que lee my-assigned.js)
+  'assigned.every_minutes': ['TYCON_ASSIGNED_EVERY_MINUTES'],
 });
 
 // Los interruptores por hook que ya existían siguen valiendo POR ENCIMA de la llave de su
@@ -1831,7 +1841,7 @@ const GUARD_INSTALL = 'sudo bash ~/.tycon/harness/scripts/production/install-gua
 // Las claves que no se escriben si el freno instalado no las conoce: las guarda una sesión a pedido de la persona, y un
 // aviso de «configuración ROTA» en cada sesión por haber elegido nombres es un costo que no vale. Se escribe después de
 // poner al día el freno.
-const GUARD_FIRST = Object.freeze(['coordination.session_names', 'integraciones.mcp_servers', 'coordination.away_notify', 'pipeline.status_comment']);
+const GUARD_FIRST = Object.freeze(['coordination.session_names', 'integraciones.mcp_servers', 'coordination.away_notify', 'pipeline.status_comment', 'assigned.live', 'assigned.every_minutes']);
 // Lo mismo, por valor: una opción nueva de una clave que el freno instalado ya conoce. Con un freno anterior, `auto` en
 // el archivo de la máquina es una opción fuera de su lista y la configuración entera queda ROTA para él. El perfil del
 // equipo no cuenta: el freno instalado no lo lee.

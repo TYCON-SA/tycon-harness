@@ -378,6 +378,14 @@ switch (paso) {
     let cuerpo;
     try { cuerpo = JSON.parse(archivos[arg('--in-file')] || ''); } catch { falla('--in-file no es JSON'); }
     const q = String(cuerpo.query || '');
+    // sin proyecto en la ruta: la consulta de toda la organización, sólo con la macro de la persona del token (Me). Contesta
+    // `wiql-organizacion.json`; una consulta de organización sin esa macro no es de esta prueba
+    if (proyecto === undefined) {
+      const deLaPersona = new RegExp('\\[System\\.AssignedTo\\]\\s*=\\s*' + '@' + 'Me\\b', 'i');
+      if (!deLaPersona.test(q)) falla('consulta de organización sin la macro de la persona del token en System.AssignedTo');
+      out({ queryType: 'flat', ...fixJson('wiql-organizacion.json', { workItems: [] }) });
+      break;
+    }
     if (!/\[System\.TeamProject\]\s*=\s*@project/i.test(q)) {
       falla('consulta sin [System.TeamProject] = @project: la ruta /{proyecto}/ NO acota (medido: 183 contra 0)');
     }

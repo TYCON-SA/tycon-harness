@@ -1639,7 +1639,8 @@ test('T49 Sitio_GuardaYEntregaLaCharla_ConLaRegla — @story-8.171 @ac-27', asyn
   try {
     const { ma, mb } = await dosMaquinasConectadas(h);
     // el sitio anuncia en el ack que entiende la charla
-    assert.deepStrictEqual(ma.msgs.find((m) => m.type === 'ack').puede, ['charla']);
+    // (anuncia también `asignados`: lo asignado en vivo de cada máquina)
+    assert.ok(ma.msgs.find((m) => m.type === 'ack').puede.includes('charla'));
     const charla = { conCoordinadora: [{ de: 'Coordinadora', texto: 'mirá <script>alert(1)</script> esto', at: 1000, propio: false }, { de: null, texto: 'listo', at: 2000, propio: true }] };
     ma.ws.send(JSON.stringify({ type: 'charla', sesion: 'Sesion de A', datos: charla }));
     mb.ws.send(JSON.stringify({ type: 'charla', sesion: 'Sesion de B', datos: { conCoordinadora: [{ de: 'Coordinadora', texto: 'lo de B', at: 1, propio: false }] } }));

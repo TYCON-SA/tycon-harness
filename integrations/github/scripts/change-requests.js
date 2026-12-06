@@ -624,8 +624,30 @@ function listarPedidos(args, ctx) {
   return { ok: true, value };
 }
 
-/** Los issues y pull requests abiertos con alguien asignado: una fila por persona. */
+/**
+ * Con `mine`: lo abierto asignado al usuario del token en todos los repos que el token ve (`issues?filter=assigned`, que
+ * trae issues y pull requests), sin pedir un repo; `asignado` es ese usuario y `proyecto`, `dueño/repo` de cada uno.
+ * Si no se sabe quién es el usuario, o una página falla, es el «no» de esa falla: nunca una lista vacía.
+ */
+function asignadosMios(ctx) {
+  const u = gh(ctx, 'GET', 'user');
+  if (u.problem) return u.problem;
+  const login = u.value && typeof u.value.login === 'string' ? u.value.login.trim().toLowerCase() : '';
+  if (!login) return no('no_medido', 'GitHub no dijo quién es el usuario del token');
+  const l = todas(ctx, 'issues?filter=assigned&state=open');
+  if (l.problem) return l.problem;
+  const value = [];
+  for (const i of l.value) {
+    if (!i || i.state !== 'open') continue;
+    const proyecto = i.repository && typeof i.repository.full_name === 'string' ? i.repository.full_name : null;
+    value.push({ tipo: i.pull_request ? 'pull request' : 'issue', id: Number(i.number), proyecto, titulo: String(i.title || ''), estado: 'open', asignado: login, enlace: String(i.html_url || '') });
+  }
+  return { ok: true, value };
+}
+
+/** Los issues y pull requests abiertos con alguien asignado: una fila por persona. Con `mine`, los de la persona del token. */
 function asignados(args, ctx) {
+  if (args && args.mine === true) return asignadosMios(ctx);
   const repo = repoDe(ctx);
   if (!repo) return no('rechazado', 'el repo no trae dueño/nombre de GitHub (team-repos.json)');
   const l = todas(ctx, `repos/${repo}/issues?state=open`);

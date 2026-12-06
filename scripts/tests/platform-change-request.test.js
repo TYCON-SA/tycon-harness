@@ -760,7 +760,7 @@ test('Assigned_Github_ListsIssuesAndPrs @story-8.85 @ac-16', () => {
   assert.strictEqual(g.status, 0, g.stderr);
   const j = sinGenerado(path.join(d, 'assigned-2026-10-30.json'));
   assert.strictEqual(j.estado, 'medido');
-  const fila = (id, tipo, asignado, titulo, enlace) => ({ id, proyecto: 'acme/widgets', tipo, estado: 'open', asignado, dias_en_estado: null, enlace, dependencias: false, titulo });
+  const fila = (id, tipo, asignado, titulo, enlace) => ({ id, proyecto: 'acme/widgets', tipo, estado: 'open', asignado, dias_en_estado: null, enlace, dependencias: false, titulo, plataforma: 'github' });
   assert.deepStrictEqual(j.pedidos, [
     fila(1, 'issue', 'ana', 'un issue', 'https://github.com/acme/widgets/issues/1'),
     fila(1, 'issue', 'beto', 'un issue', 'https://github.com/acme/widgets/issues/1'),

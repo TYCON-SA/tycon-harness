@@ -1,0 +1,475 @@
+'use strict';
+/*
+ * site-assigned-live.test.js — lo asignado en vivo: la máquina manda lo de su persona (mensaje `asignados`), el sitio lo
+ * guarda en memoria con la persona de la clave que firmó y lo muestra sólo en el «Inicio» de esa persona, junto con lo de
+ * la noche.
+ *
+ * La seguridad: la persona sale de la clave, nunca del mensaje; una máquina sin confirmar no guarda nada; una máquina que
+ * pasó a otra persona no le muestra la lista vieja a nadie; las listas no entran al modelo del sitio, ni a disco, ni a lo
+ * que ve quien mantiene. Sin la pieza prendida todo es como hoy.
+ * stable-data: las fechas son fijas o salen del reloj de la prueba; las esperas son cortas y acotadas.
+ *
+ * T15 SiteLink_Asignados_SoloSiElSitioLoAnuncia · T16 SiteLink_Asignados_Recorte64KB · T17 LiveHub_Asignados_PersonaDeLaClave ·
+ * T18 LiveHub_Asignados_MaquinaReasignada · T19 Site_Asignados_SoloLaPersona · T20 LiveHub_Asignados_TopeYHora ·
+ * T21 Site_Asignados_GanaLoMasNuevo · T24 Config_Assigned_SeccionNueva · T25 SinLaPieza_ComoHoy ·
+ * T26 SiteLink_Asignados_CuentaYEnlaceIntactos · T27 Site_Asignados_FallaSinPlataforma · T28 LiveHub_Asignados_FallaNoBorraLaBuena
+ */
+const test = require('node:test');
+const assert = require('node:assert');
+const crypto = require('crypto');
+const fs = require('fs');
+const http = require('http');
+const net = require('net');
+const os = require('os');
+const path = require('path');
+const { arrancarEmisor } = require('./lib/fake-oidc.js');
+const H = require('./lib/site-harness.js');
+
+const ROOT = path.resolve(H.SITE, '..', '..');
+const WS = require(path.join(ROOT, 'scripts', 'tools', 'office', 'vendor', 'ws'));
+const F = require(path.join(ROOT, 'scripts', 'tools', 'office', 'fields.js'));
+const SL = require(path.join(ROOT, 'scripts', 'tools', 'office', 'site-link.js'));
+const { crearSitio } = require(path.join(H.SITE, 'server.js'));
+const { crearLlaves } = require(path.join(H.SITE, 'machine-keys.js'));
+const access = require(path.join(H.SITE, 'access.js'));
+const views = require(path.join(H.SITE, 'views.js'));
+const { t } = require(path.join(H.SITE, 'texts.js'));
+
+const A = 'dev.a@acme.example';
+const B = 'dev.b@acme.example';
+const LEAD = 'lead@acme.example';
+const sha = (c) => crypto.createHash('sha256').update(c).digest('hex');
+const confirmada = (person) => ({ person, reported_sha256: sha(person), confirmed_by: LEAD, confirmed_on: '2026-10-15' });
+function ops({ machines } = {}) {
+  return {
+    version: 1,
+    owners: { default: LEAD },
+    site: { access: [{ role: 'maintainer', emails: [LEAD] }, { role: 'dev', emails: [A] }, { role: 'dev', emails: [B] }], mailbox: { provider: 'azure-blob', account: 'cuentax', container: 'runs' } },
+    people: { machines: machines || { 'maquina-a': confirmada(A), 'maquina-b': confirmada(B) } },
+  };
+}
+const personasDe = () => ({ informados: H.informados({ 'maquina-a': A, 'maquina-b': B }), repos: null });
+const reglasDe = (config) => access.crearReglas({ config, modelo: {}, personas: personasDe() });
+function par() {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'clave-'));
+  const key = SL.ensureKey(dir);
+  fs.rmSync(dir, { recursive: true, force: true });
+  return key;
+}
+const huellasDe = (porCarpeta) => ({ medido: true, carpetas: Object.fromEntries(Object.entries(porCarpeta).map(([k, v]) => [k, { huellas: v, llena: false }])) });
+const puertoLibre = () => new Promise((resolve) => { const s = net.createServer(); s.listen(0, '127.0.0.1', () => { const p = s.address().port; s.close(() => resolve(p)); }); });
+const pausa = (ms) => new Promise((r) => setTimeout(r, ms));
+async function hasta(cond, ms = 5000, que = 'la condición') {
+  // stable-data: el reloj sólo pone el plazo de espera de la prueba; no entra en lo que se compara
+  const fin = Date.now() + ms;
+  while (Date.now() < fin) { if (cond()) return; await pausa(10); }
+  throw new Error(`no se cumplió ${que}`);
+}
+
+const HOY = '2026-12-05';
+const NOCHE = { estado: 'medido', fecha: HOY, momento: `${HOY}T05:00:00Z`, lista: [
+  { id: 101, proyecto: 'Proyecto X', tipo: 'Task', estado: 'Active', asignado: A, dias: 2, enlace: 'https://dev.azure.com/acme/x/_workitems/edit/101', dependencias: false, titulo: 'DE-LA-NOCHE-AZURE', plataforma: 'azure-devops' },
+  { id: 7, proyecto: 'acme/web', tipo: 'issue', estado: 'open', asignado: A, dias: null, enlace: 'https://github.com/acme/web/issues/7', dependencias: false, titulo: 'DE-LA-NOCHE-GITHUB', plataforma: 'github' },
+] };
+
+/** El sitio real con su centro, su disco y un modelo con lo de la noche. */
+async function montar({ config = ops(), modelo = { pedidos: NOCHE }, reloj = null } = {}) {
+  const emisor = await arrancarEmisor();
+  const puerto = await puertoLibre();
+  const base = `http://127.0.0.1:${puerto}`;
+  const fuentes = H.fuentesFijas({ config, personas: personasDe(), modelo, cargado: true });
+  fuentes.st.huellas = { medido: false, carpetas: {} };
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'sitio-'));
+  const registro = [];
+  const ahora = reloj ? () => reloj.t : Date.now;
+  const llaves = crearLlaves({ dataDir: dir, ahora, log: (l) => registro.push(l) });
+  const sitio = crearSitio({ env: H.envBase({ SITE_OIDC_ISSUER: emisor.issuer, SITE_PUBLIC_URL: base }), fuentes, llaves, centroOpciones: { repartoMs: 40 }, ahora, log: (l) => registro.push(l) });
+  await sitio.iniciar();
+  await new Promise((r) => sitio.server.listen(puerto, '127.0.0.1', r));
+  const h = {
+    base, emisor, fuentes, registro, dir, llaves, sitio, centro: sitio.centro,
+    pedir: (ruta, o) => H.pedirA(base, ruta, o),
+    entrar: async (email) => (await H.ingresar(h, emisor, { sub: `s-${email}`, email, email_verified: true })).sesion,
+    quien: (email) => access.quienPide({ email }, { config: fuentes.st.config }),
+    async cerrar() { await sitio.cerrar(); await emisor.cerrar(); fs.rmSync(dir, { recursive: true, force: true }); },
+  };
+  return h;
+}
+const firmar = (key, texto) => crypto.sign(null, Buffer.from(texto), crypto.createPrivateKey(key.privateKey)).toString('base64');
+/** Una máquina a mano, aprobada para su carpeta y ya autenticada. */
+async function maquina(h, key, carpeta) {
+  h.llaves.pedir({ publicKey: key.publicKey, fingerprint: key.fingerprint, nombre: carpeta, direccion: carpeta === 'maquina-a' ? '10.0.0.1' : '10.0.0.2' });
+  const previas = Object.fromEntries(Object.entries(h.fuentes.st.huellas.carpetas || {}).map(([k, v]) => [k, v.huellas]));
+  h.fuentes.st.huellas = huellasDe({ ...previas, [carpeta]: [key.fingerprint] });
+  assert.strictEqual(h.llaves.aprobar(key.fingerprint, LEAD, { huellas: h.fuentes.st.huellas, reglas: reglasDe(h.fuentes.st.config), conBuzon: true }).ok, true);
+  const ws = new WS(`${h.base.replace('http', 'ws')}/live/machine`);
+  const c = { ws, msgs: [], cerro: null };
+  ws.on('message', (m) => { try { c.msgs.push(JSON.parse(String(m))); } catch { c.msgs.push(String(m)); } });
+  ws.on('close', (code) => { c.cerro = code; });
+  ws.on('error', () => { if (c.cerro === null) c.cerro = -1; });
+  await hasta(() => c.msgs.some((m) => m.type === 'challenge') || c.cerro !== null, 3000, 'el desafío');
+  const reto = c.msgs.find((m) => m.type === 'challenge');
+  ws.send(JSON.stringify({ type: 'auth', publicKey: key.publicKey, fingerprint: key.fingerprint, signature: firmar(key, F.signedText(h.base, reto.nonce)) }));
+  await hasta(() => c.msgs.some((m) => m.type === 'ack') || c.cerro !== null, 3000, 'el ack');
+  c.mandar = (datos) => ws.send(JSON.stringify({ type: 'asignados', datos }));
+  return c;
+}
+const fila = (id, titulo, extra = {}) => ({ id: String(id), proyecto: 'Proyecto X', tipo: 'Task', estado: 'Active', asignado: A, dias_en_estado: 1, enlace: `https://dev.azure.com/acme/x/_workitems/edit/${id}`, dependencias: false, titulo, ...extra });
+const vivo = (pedidos, extra = {}) => ({ v: 1, estado: 'medido', motivo: null, plataforma: 'azure-devops', medido_en: new Date().toISOString(), recortado: false, pedidos, ...extra });
+const inicioDe = async (h, email) => (await h.pedir('/', { cookie: await h.entrar(email) })).texto;
+const guardadas = (h, email) => h.centro.asignadosDe(h.quien(email));
+
+// ── Lo que viaja ─────────────────────────────────────────────────────────────────────────────
+
+/** Un sitio de juguete para la conexión de la máquina: firma sin mirar y anuncia lo que se le diga. */
+async function sitioDeJuguete(puede) {
+  const server = http.createServer((req, res) => { res.writeHead(404); res.end(); });
+  const wss = new WS.WebSocketServer({ server, path: '/live/machine' });
+  const s = { recibidos: [], conexiones: 0, cerrar: null, ultima: null };
+  wss.on('connection', (ws) => {
+    s.conexiones += 1;
+    s.ultima = ws;
+    ws.send(JSON.stringify({ type: 'challenge', nonce: crypto.randomBytes(32).toString('base64') }));
+    ws.on('message', (raw) => {
+      const m = JSON.parse(String(raw));
+      if (m.type === 'auth') { ws.send(JSON.stringify({ type: 'ack', puede })); return; }
+      s.recibidos.push(m);
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  s.base = `http://127.0.0.1:${server.address().port}`;
+  s.cerrar = () => new Promise((r) => { for (const c of wss.clients) c.terminate(); wss.close(); server.close(r); });
+  return s;
+}
+function enlace(base) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'maq-'));
+  SL.ensureKey(dir);
+  SL.writeLinkState(dir, 'pedida');
+  const link = SL.createLink({ site: base, sdir: dir, home: os.homedir(), WebSocket: WS, random: () => 0 });
+  return { dir, link, parar() { link.stop(); fs.rmSync(dir, { recursive: true, force: true }); } };
+}
+
+test('T15 SiteLink_Asignados_SoloSiElSitioLoAnuncia @story-8.343 @ac-12 @ac-13: con el anuncio, uno por medición y uno al reconectar; sin él, ninguno', async () => {
+  const s = await sitioDeJuguete(['charla', 'asignados']);
+  const m = enlace(s.base);
+  try {
+    m.link.asignados(vivo([fila(1, 'uno')], { medido_en: '2026-12-05T15:00:00.000Z', nota: 'DETALLE-LOCAL', ultimo_medido: { pedidos: [] } }));
+    m.link.start();
+    await hasta(() => s.recibidos.some((x) => x.type === 'asignados'), 4000, 'el primero, al conectar');
+    const primero = s.recibidos.find((x) => x.type === 'asignados');
+    assert.deepStrictEqual(primero.datos.pedidos.map((p) => p.id), ['1']);
+    assert.ok(!('nota' in primero.datos) && !('ultimo_medido' in primero.datos), 'nota y ultimo_medido no viajan');
+    m.link.asignados(vivo([fila(1, 'uno')], { medido_en: '2026-12-05T15:00:00.000Z' }));
+    await pausa(200);
+    assert.strictEqual(s.recibidos.filter((x) => x.type === 'asignados').length, 1, 'la misma medición no sale dos veces');
+    m.link.asignados(vivo([fila(1, 'uno'), fila(2, 'dos')], { medido_en: '2026-12-05T15:05:00.000Z' }));
+    await hasta(() => s.recibidos.filter((x) => x.type === 'asignados').length === 2, 3000, 'la medición nueva');
+    s.ultima.terminate();
+    await hasta(() => s.conexiones === 2, 8000, 'la reconexión');
+    await hasta(() => s.recibidos.filter((x) => x.type === 'asignados').length === 3, 4000, 'la última, al reconectar');
+  } finally { m.parar(); await s.cerrar(); }
+
+  const viejo = await sitioDeJuguete(['charla']);
+  const n = enlace(viejo.base);
+  try {
+    n.link.start();
+    await hasta(() => viejo.conexiones === 1, 4000, 'la conexión');
+    await pausa(200);
+    n.link.asignados(vivo([fila(1, 'uno')]));
+    await pausa(400);
+    assert.deepStrictEqual(viejo.recibidos.filter((x) => x.type === 'asignados'), [], 'a un sitio viejo no se le manda');
+    assert.strictEqual(viejo.ultima.readyState, WS.OPEN, 'la conexión sigue');
+  } finally { n.parar(); await viejo.cerrar(); }
+  assert.ok(F.MESSAGES.toSite.includes('asignados') && F.CAPABILITIES.includes('asignados'), 'el protocolo lo nombra');
+});
+
+test('T16 SiteLink_Asignados_Recorte64KB @story-8.343 @ac-12: hasta 200 pedidos y dentro de 64 KB, recortado desde el final', () => {
+  const largo = 'palabra '.repeat(40);
+  const muchos = Array.from({ length: 400 }, (_, i) => fila(i + 1, `${i + 1} ${largo}`));
+  const msg = SL.fitAsignados({ ...vivo(muchos), nota: 'x', ultimo_medido: { pedidos: muchos } }, os.homedir());
+  assert.ok(Buffer.byteLength(msg) <= F.MAX_MESSAGE_BYTES, `entra en 64 KB (${Buffer.byteLength(msg)})`);
+  const d = JSON.parse(msg);
+  assert.strictEqual(d.type, 'asignados');
+  assert.strictEqual(d.datos.recortado, true);
+  assert.ok(d.datos.pedidos.length <= 200 && d.datos.pedidos.length > 0);
+  assert.strictEqual(d.datos.pedidos[0].id, '1', 'se corta desde el final');
+  assert.ok(!('nota' in d.datos) && !('ultimo_medido' in d.datos));
+  const pocos = JSON.parse(SL.fitAsignados(vivo([fila(1, 'uno')]), os.homedir()));
+  assert.strictEqual(pocos.datos.recortado, false, 'lo que entra no se marca');
+});
+
+// ── El sitio: de quién es y quién lo ve ──────────────────────────────────────────────────────
+
+test('T17 LiveHub_Asignados_PersonaDeLaClave @story-8.343 @ac-14: cada lista con la persona de su clave; sin confirmar, nada', async () => {
+  const h = await montar();
+  try {
+    const ma = await maquina(h, par(), 'maquina-a');
+    const mb = await maquina(h, par(), 'maquina-b');
+    ma.mandar({ ...vivo([fila(1, 'LISTA-DE-A')]), persona: B, email: B });
+    mb.mandar(vivo([fila(2, 'LISTA-DE-B', { asignado: B })]));
+    await hasta(() => guardadas(h, A).length === 1 && guardadas(h, B).length === 1, 3000, 'las dos guardadas');
+    assert.deepStrictEqual(guardadas(h, A)[0].pedidos.map((p) => p.titulo), ['LISTA-DE-A'], 'el mensaje que dice ser de B queda con A, el de su clave');
+    assert.deepStrictEqual(guardadas(h, B)[0].pedidos.map((p) => p.titulo), ['LISTA-DE-B']);
+    // una forma mala cierra como una foto mala
+    const mc = await maquina(h, par(), 'maquina-a');
+    mc.mandar({ estado: 'medido', pedidos: 'no-es-lista' });
+    await hasta(() => mc.cerro !== null, 3000, 'el cierre');
+    assert.strictEqual(mc.cerro, 1008);
+    // una máquina que dejó de estar confirmada no guarda nada y queda una línea sin el contenido
+    const h2 = await montar();
+    try {
+      const mx = await maquina(h2, par(), 'maquina-a');
+      h2.fuentes.st.config = ops({ machines: { 'maquina-b': confirmada(B) } });
+      mx.mandar(vivo([fila(3, 'SIN-CONFIRMAR')]));
+      await hasta(() => h2.registro.some((l) => /maquina-a/.test(l) && /asignad/.test(l)), 3000, 'la línea del registro');
+      assert.deepStrictEqual(guardadas(h2, A), []);
+      assert.ok(!h2.registro.join('\n').includes('SIN-CONFIRMAR'), 'el registro no lleva el contenido');
+    } finally { await h2.cerrar(); }
+  } finally { await h.cerrar(); }
+});
+
+test('T18 LiveHub_Asignados_MaquinaReasignada @story-8.343 @ac-15: si la máquina pasó a otra persona, la lista vieja no se le muestra a nadie', async () => {
+  const h = await montar();
+  try {
+    const ma = await maquina(h, par(), 'maquina-a');
+    ma.mandar(vivo([fila(1, 'DE-CUANDO-ERA-DE-A')]));
+    await hasta(() => guardadas(h, A).length === 1, 3000, 'guardada para A');
+    h.fuentes.st.config = ops({ machines: { 'maquina-a': confirmada(B), 'maquina-b': confirmada(B) } });
+    assert.deepStrictEqual(guardadas(h, A), [], 'A ya no la ve');
+    assert.deepStrictEqual(guardadas(h, B), [], 'B tampoco: es de antes');
+    assert.ok(!(await inicioDe(h, B)).includes('DE-CUANDO-ERA-DE-A'));
+  } finally { await h.cerrar(); }
+});
+
+test('T19 Site_Asignados_SoloLaPersona @story-8.343 @ac-16: sólo el Inicio de la persona; ni el modelo, ni otras vistas, ni disco', async () => {
+  const h = await montar();
+  try {
+    const modeloAntes = JSON.stringify(h.fuentes.st.modelo);
+    const sugeridosAntes = JSON.stringify(reglasDe(h.fuentes.st.config).sugeridosDe ? access.crearReglas({ config: h.fuentes.st.config, modelo: h.fuentes.st.modelo, personas: personasDe() }).sugeridosDe(A) : null);
+    const ma = await maquina(h, par(), 'maquina-a');
+    ma.mandar(vivo([fila(55, 'SOLO-PARA-A')]));
+    await hasta(() => guardadas(h, A).length === 1, 3000, 'guardada');
+    assert.ok((await inicioDe(h, A)).includes('SOLO-PARA-A'), 'la persona la ve');
+    assert.ok(!(await inicioDe(h, B)).includes('SOLO-PARA-A'), 'otra persona no');
+    assert.ok(!(await inicioDe(h, LEAD)).includes('SOLO-PARA-A'), 'quien mantiene tampoco');
+    const api = await h.pedir('/api/inicio', { cookie: await h.entrar(A) });
+    assert.ok(api.texto.includes('SOLO-PARA-A'), 'el Inicio en JSON de la persona, también');
+    assert.ok(!(await h.pedir('/api/inicio', { cookie: await h.entrar(B) })).texto.includes('SOLO-PARA-A'));
+    assert.strictEqual(JSON.stringify(h.fuentes.st.modelo), modeloAntes, 'el modelo del sitio no cambia');
+    assert.strictEqual(JSON.stringify(access.crearReglas({ config: h.fuentes.st.config, modelo: h.fuentes.st.modelo, personas: personasDe() }).sugeridosDe(A)), sugeridosAntes, 'las sugerencias no cambian');
+    assert.ok(!JSON.stringify(h.fuentes.st.config).includes('SOLO-PARA-A'), 'las identidades no cambian');
+    // la pestaña Oficinas no la lleva
+    const cookie = await h.entrar(LEAD);
+    const nav = new WS(`${h.base.replace('http', 'ws')}/live/offices`, { headers: { origin: h.base, cookie } });
+    const msgs = [];
+    nav.on('message', (m) => msgs.push(String(m)));
+    await hasta(() => msgs.length > 0, 3000, 'la lista de oficinas');
+    await pausa(150);
+    nav.close();
+    assert.ok(!msgs.join('\n').includes('SOLO-PARA-A'), 'Oficinas no la lleva');
+    // nada a disco
+    const enDisco = (d) => fs.readdirSync(d, { withFileTypes: true }).some((e) => (e.isDirectory() ? enDisco(path.join(d, e.name)) : fs.readFileSync(path.join(d, e.name), 'utf8').includes('SOLO-PARA-A')));
+    assert.strictEqual(enDisco(h.dir), false, 'no se escribe a disco');
+    assert.ok(h.registro.some((l) => /asignados/.test(l) && /maquina-a/.test(l)), 'el registro anota la máquina');
+    assert.ok(!h.registro.join('\n').includes('SOLO-PARA-A'), 'nunca un título');
+  } finally { await h.cerrar(); }
+});
+
+test('T20 LiveHub_Asignados_TopeYHora @story-8.343 @ac-17: uno cada 30 s, una línea de registro una vez; una hora del futuro se baja', async () => {
+  const reloj = { t: Date.parse(`${HOY}T15:00:00Z`) };
+  const h = await montar({ reloj });
+  try {
+    const ma = await maquina(h, par(), 'maquina-a');
+    ma.mandar(vivo([fila(1, 'PRIMERO')], { medido_en: `${HOY}T16:00:00.000Z` }));
+    for (let i = 2; i <= 5; i++) ma.mandar(vivo([fila(i, `OTRO-${i}`)], { medido_en: `${HOY}T15:00:00.000Z` }));
+    await hasta(() => h.registro.some((l) => /asignados/.test(l) && /30 s/.test(l)), 3000, 'la línea del tope');
+    await pausa(150);
+    const g = guardadas(h, A);
+    assert.deepStrictEqual(g[0].pedidos.map((p) => p.titulo), ['PRIMERO'], 'se guarda el primero');
+    assert.strictEqual(g[0].medido_en, new Date(reloj.t).toISOString(), 'la hora del futuro queda en la de recepción');
+    assert.strictEqual(h.registro.filter((l) => /asignados/.test(l) && /30 s/.test(l)).length, 1, 'una sola línea');
+    assert.strictEqual(ma.cerro, null, 'la conexión sigue');
+    reloj.t += 31000;
+    ma.mandar(vivo([fila(9, 'DESPUES')], { medido_en: new Date(reloj.t).toISOString() }));
+    await hasta(() => guardadas(h, A)[0].pedidos[0].titulo === 'DESPUES', 3000, 'pasado el plazo, la nueva');
+  } finally { await h.cerrar(); }
+});
+
+// ── Juntar lo de la máquina con lo de la noche ──────────────────────────────────────────────
+
+test('T21 Site_Asignados_GanaLoMasNuevo @story-8.343 @ac-18: por plataforma gana lo más nuevo; recortada se junta; no_medido no vacía', () => {
+  const ids = { todas: new Set([A]), conAlias: false };
+  const titulos = (j) => j.lista.map((x) => x.titulo).sort();
+  const ahora = Date.parse(`${HOY}T15:00:00Z`);
+  const nueva = vivo([fila('9', 'VIVA-AZURE')], { medido_en: `${HOY}T14:55:00.000Z` });
+  // la máquina, más nueva que la noche: reemplaza sólo su plataforma
+  let j = access.juntarAsignados({ noche: NOCHE, vivas: [nueva], identidades: ids, ahora });
+  assert.deepStrictEqual(titulos(j), ['DE-LA-NOCHE-GITHUB', 'VIVA-AZURE']);
+  assert.strictEqual(j.estado, 'medido');
+  assert.ok(j.origenes.some((o) => o.tipo === 'maquina' && o.plataforma === 'azure-devops'));
+  assert.ok(j.origenes.some((o) => o.tipo === 'noche'), 'la noche sigue con lo de GitHub');
+  const viva = j.lista.find((x) => x.titulo === 'VIVA-AZURE');
+  assert.strictEqual(viva.dias, 1, 'la fila en vivo toma la forma del modelo (dias)');
+  assert.strictEqual(viva.id, '9');
+  // la máquina, más vieja que la noche (apagada desde ayer): gana la noche
+  j = access.juntarAsignados({ noche: NOCHE, vivas: [{ ...nueva, medido_en: '2026-12-04T18:00:00.000Z' }], identidades: ids, ahora });
+  assert.deepStrictEqual(titulos(j), ['DE-LA-NOCHE-AZURE', 'DE-LA-NOCHE-GITHUB']);
+  // de dos máquinas, la de medido_en más nuevo
+  j = access.juntarAsignados({ noche: NOCHE, vivas: [nueva, { ...nueva, medido_en: `${HOY}T14:58:00.000Z`, pedidos: [fila('10', 'MAS-NUEVA')] }], identidades: ids, ahora });
+  assert.deepStrictEqual(titulos(j), ['DE-LA-NOCHE-GITHUB', 'MAS-NUEVA']);
+  // recortada: se junta con la noche sin repetir, por enlace, y gana la de la máquina
+  const misma = fila('101', 'VIVA-MISMA', { enlace: NOCHE.lista[0].enlace });
+  j = access.juntarAsignados({ noche: NOCHE, vivas: [{ ...nueva, recortado: true, pedidos: [misma] }], identidades: ids, ahora });
+  assert.deepStrictEqual(titulos(j), ['DE-LA-NOCHE-GITHUB', 'VIVA-MISMA']);
+  j = access.juntarAsignados({ noche: NOCHE, vivas: [{ ...nueva, recortado: true }], identidades: ids, ahora });
+  assert.deepStrictEqual(titulos(j), ['DE-LA-NOCHE-AZURE', 'DE-LA-NOCHE-GITHUB', 'VIVA-AZURE']);
+  // no_medido: no vacía; se ve lo de la noche y una línea con la hora y el motivo
+  j = access.juntarAsignados({ noche: NOCHE, vivas: [{ v: 1, estado: 'no_medido', motivo: 'red', plataforma: 'azure-devops', medido_en: `${HOY}T14:50:00.000Z`, recortado: false }], identidades: ids, ahora });
+  assert.deepStrictEqual(titulos(j), ['DE-LA-NOCHE-AZURE', 'DE-LA-NOCHE-GITHUB']);
+  assert.deepStrictEqual(j.fallas.map((f) => [f.plataforma, f.motivo]), [['azure-devops', 'red']]);
+  // sin la noche medida y la máquina sin poder leer: nunca «ninguno»
+  j = access.juntarAsignados({ noche: { estado: 'no_medido', motivo: 'sin foto', lista: [] }, vivas: [{ v: 1, estado: 'no_medido', motivo: 'red', plataforma: 'azure-devops', medido_en: `${HOY}T14:50:00.000Z` }], identidades: ids, ahora });
+  assert.strictEqual(j.estado, 'no_medido');
+  // una foto vieja sin plataforma: se junta sólo por enlace
+  const vieja = { ...NOCHE, lista: NOCHE.lista.map(({ plataforma, ...x }) => x) };
+  j = access.juntarAsignados({ noche: vieja, vivas: [{ ...nueva, pedidos: [misma] }], identidades: ids, ahora });
+  assert.deepStrictEqual(titulos(j), ['DE-LA-NOCHE-GITHUB', 'VIVA-MISMA']);
+  // una cuenta de la plataforma que no es de la persona: se muestra igual, con su línea
+  j = access.juntarAsignados({ noche: NOCHE, vivas: [{ ...nueva, pedidos: [fila('9', 'OTRA-CUENTA', { asignado: 'cuenta.rara' })] }], identidades: ids, ahora });
+  assert.ok(titulos(j).includes('OTRA-CUENTA'));
+  assert.deepStrictEqual(j.cuentas, ['cuenta.rara']);
+  // la página: las líneas de origen reemplazan la del atraso
+  const html = views.paginaInicio({ quien: { rol: 'person', email: A }, modelo: { pedidos: NOCHE }, asignadosEnVivo: [nueva], ahora, idioma: 'es', pestanas: [], sesion: { email: A } });
+  assert.ok(html.includes('VIVA-AZURE'));
+  assert.ok(!html.includes(t('es', 'inicio.asignadoAtraso')), 'la línea fija sale con una lista en vivo');
+  assert.ok(html.includes(t('es', 'inicio.asignadoDeTuMaquina', { min: 5 })), 'al día hace 5 min, desde tu máquina');
+  const conFalla = views.paginaInicio({ quien: { rol: 'person', email: A }, modelo: { pedidos: NOCHE }, asignadosEnVivo: [{ v: 1, estado: 'no_medido', motivo: 'red', plataforma: 'azure-devops', medido_en: `${HOY}T14:50:00.000Z` }], ahora, idioma: 'es', pestanas: [], sesion: { email: A } });
+  assert.ok(conFalla.includes('DE-LA-NOCHE-AZURE'), 'no vacía la lista');
+});
+
+test('T22 Assigned_Noche_Plataforma_Sitio @story-8.343 @ac-18: el sitio guarda la plataforma de cada fila de la noche', () => {
+  const sources = require(path.join(H.SITE, 'sources.js'));
+  const raiz = fs.mkdtempSync(path.join(os.tmpdir(), 'asig-noche-'));
+  try {
+    const clon = path.join(raiz, 'operaciones');
+    const escribir = (rel, c) => { fs.mkdirSync(path.dirname(path.join(clon, rel)), { recursive: true }); fs.writeFileSync(path.join(clon, rel), JSON.stringify(c)); };
+    for (const [rel, c] of Object.entries(H.archivosDeOperaciones())) escribir(rel, c);
+    escribir(`.dashboard/assigned/assigned-${HOY}.json`, { v: 1, fecha: HOY, generado: `${HOY}T05:00:00Z`, estado: 'medido', motivo: null, proyectos_no_medidos: [], estados_sin_categoria: [], pedidos: [
+      { id: 7, proyecto: 'acme/web', tipo: 'issue', estado: 'open', asignado: 'dev-a', dias_en_estado: null, enlace: 'https://github.com/acme/web/issues/7', dependencias: false, titulo: 't', plataforma: 'github' },
+      { id: 8, proyecto: 'acme/web', tipo: 'issue', estado: 'open', asignado: 'dev-a', dias_en_estado: null, enlace: 'https://github.com/acme/web/issues/8', dependencias: false, titulo: 'sin plataforma' },
+    ] });
+    const m = sources.construirDesdeClon(clon, { ahora: Date.parse(`${HOY}T12:00:00Z`), log: () => {} });
+    assert.strictEqual(m.pedidos.estado, 'medido', JSON.stringify(m.pedidos));
+    assert.deepStrictEqual(m.pedidos.lista.map((p) => p.plataforma), ['github', null]);
+  } finally { fs.rmSync(raiz, { recursive: true, force: true }); }
+});
+
+// ── Configuración, textos y no-regresión ─────────────────────────────────────────────────────
+
+test('T24 Config_Assigned_SeccionNueva @story-8.343 @ac-20 @ac-21: la sección assigned, su versión mínima y los textos en los dos idiomas', () => {
+  const TC = require(path.join(ROOT, 'scripts', 'lib', 'tycon-config.js'));
+  const ORG = require(path.join(ROOT, 'scripts', 'lib', 'org-config.js'));
+  const arbol = fs.mkdtempSync(path.join(os.tmpdir(), 'perfil-'));
+  const casa = fs.mkdtempSync(path.join(os.tmpdir(), 'casa-'));
+  try {
+    const leer = (assigned) => {
+      fs.writeFileSync(path.join(arbol, 'team-profile.json'), JSON.stringify({ assigned }));
+      return TC.leerPerfil({ arnes: arbol, home: casa, env: { HOME: casa } });
+    };
+    const bien = leer({ live: 'off', every_minutes: 10 });
+    assert.strictEqual(bien.estado, 'leido', JSON.stringify(bien.errores));
+    assert.deepStrictEqual(bien.entradas.filter((e) => e.seccion === 'assigned').map((e) => [e.clave, e.valor]).sort(), [['every_minutes', 10], ['live', 'off']]);
+    for (const malo of [{ every_minutes: 0 }, { every_minutes: 1441 }, { live: 'quizas' }]) assert.strictEqual(leer(malo).estado, 'roto', JSON.stringify(malo));
+    assert.ok(TC.VARIABLES['assigned.every_minutes'].includes('TYCON_ASSIGNED_EVERY_MINUTES'));
+    assert.ok(!TC.VARIABLES['assigned.live'], 'TYCON_ASSIGNED_LIVE es un interruptor aparte, sólo para apagar');
+  } finally { fs.rmSync(arbol, { recursive: true, force: true }); fs.rmSync(casa, { recursive: true, force: true }); }
+  // la versión mínima: el sitio no deja escribir assigned en un perfil que todavía acepta máquinas anteriores
+  assert.deepStrictEqual(ORG.clavesQuePidenVersion({ actual: {}, doc: { assigned: { live: 'on' } } }), [['assigned', ORG.ASSIGNED_SINCE]]);
+  const capa = (v) => JSON.stringify({ schema: 1, name: 'acme', requires: { harness: `>= ${v}` } });
+  const bajo = ORG.teamProfileGateProblem({ layerText: capa('2026.10.20.3'), versionImagen: '2026.10.15.48', doc: { assigned: { live: 'on' } } });
+  assert.strictEqual(bajo, t('es', 'org.capaSinAssigned', { req: '>= 2026.10.20.3', version: ORG.ASSIGNED_SINCE }));
+  assert.ok(ORG.SECCIONES.some((s) => (s.rutas || []).includes('assigned.live') && (s.rutas || []).includes('assigned.every_minutes')), 'la pestaña Configuración la muestra');
+  for (const k of ['inicio.asignadoDeTuMaquina', 'inicio.asignadoDeLaNoche', 'inicio.asignadoFallo', 'inicio.asignadoOtraCuenta', 'org.capaSinAssigned', 'pantalla.asignadosEnVivo', 'pantalla.asignadosCada']) {
+    for (const idioma of ['es', 'en']) {
+      const x = t(idioma, k, { min: 1, plataforma: 'p', fecha: 'f', hora: 'h', motivo: 'm', cuenta: 'c', req: 'r', version: 'v' });
+      assert.ok(x && x !== k, `${k} en ${idioma}`);
+    }
+  }
+});
+
+test('T25 SinLaPieza_ComoHoy @story-8.343 @ac-22: sin listas en vivo el Inicio es el de hoy; un sitio viejo no recibe nada; la foto sigue en 64 KB', async () => {
+  const base = { quien: { rol: 'person', email: A }, modelo: { pedidos: NOCHE }, ahora: Date.parse(`${HOY}T15:00:00Z`), idioma: 'es', pestanas: [], sesion: { email: A } };
+  const hoy = views.paginaInicio(base);
+  assert.strictEqual(views.paginaInicio({ ...base, asignadosEnVivo: [] }), hoy, 'sin listas, igual');
+  assert.strictEqual(views.paginaInicio({ ...base, asignadosEnVivo: null }), hoy, 'sin la pieza, igual');
+  assert.ok(hoy.includes(t('es', 'inicio.asignadoAtraso')), 'con la línea de siempre');
+  assert.strictEqual(F.MAX_MESSAGE_BYTES, 64 * 1024, 'la foto mantiene su tope');
+  // un sitio nuevo sin listas en vivo: el Inicio de la persona es el de la noche
+  const h = await montar();
+  try {
+    const html = await inicioDe(h, A);
+    assert.ok(html.includes('DE-LA-NOCHE-AZURE') && html.includes(t('es', 'inicio.asignadoAtraso')));
+  } finally { await h.cerrar(); }
+});
+
+// ── Regresiones del pase adversarial ─────────────────────────────────────────────────────────
+
+test('T26 SiteLink_Asignados_CuentaYEnlaceIntactos @story-8.343 @ac-1 @ac-18: el correo de la cuenta y una dirección de un repo «home» llegan al sitio tal cual', () => {
+  const ids = { todas: new Set([A]), conAlias: false };
+  const ahora = Date.parse(`${HOY}T15:00:00Z`);
+  const porLaMaquina = (asignado, enlace) => {
+    const d = JSON.parse(SL.fitAsignados(vivo([fila('9', 'VIVA', { asignado, enlace })], { medido_en: `${HOY}T14:55:00.000Z` }), os.homedir())).datos;
+    const r = require(path.join(H.SITE, 'live-hub.js')).limpiarAsignados(d);
+    assert.strictEqual(r.ok, true);
+    return r.datos;
+  };
+  // las direcciones se arman al correr: escritas enteras, el freno de publicación las toma por rutas de una máquina
+  const issue = (dueno, repo, n) => ['https://github.com', dueno, repo, 'issues', n].join('/');
+  const repoHome = issue('acme', 'home', '77');
+  const duenoUsers = issue('Users', 'app', '78');
+  // la cuenta propia (un correo) no se tapa: la página no avisa de «otra cuenta»
+  const propia = porLaMaquina(A, repoHome);
+  assert.strictEqual(propia.pedidos[0].asignado, A, 'el correo viaja tal cual');
+  assert.strictEqual(propia.pedidos[0].enlace, repoHome, 'un repo llamado home no parte la dirección');
+  assert.deepStrictEqual(access.juntarAsignados({ noche: NOCHE, vivas: [propia], identidades: ids, ahora }).cuentas, []);
+  // una cuenta ajena sí se nota
+  const ajena = porLaMaquina('bob@otra.example', duenoUsers);
+  assert.strictEqual(ajena.pedidos[0].enlace, duenoUsers, 'un dueño llamado Users tampoco');
+  assert.deepStrictEqual(access.juntarAsignados({ noche: NOCHE, vivas: [ajena], identidades: ids, ahora }).cuentas, ['bob@otra.example']);
+  // lo que no es un correo se sigue saneando, y una dirección con usuario y clave o que no es web no viaja
+  const token = `ghp_${'x'.repeat(36)}`;
+  const conClave = porLaMaquina(`token=${token}`, 'https://user:pass@example.test/x');
+  assert.ok(!conClave.pedidos[0].asignado.includes(token), 'un secreto en la cuenta se tapa');
+  assert.strictEqual(conClave.pedidos[0].enlace, null, 'sin usuario ni clave');
+  assert.strictEqual(porLaMaquina(A, 'file:///etc/passwd').pedidos[0].enlace, null, 'sólo http y https');
+});
+
+test('T27 Site_Asignados_FallaSinPlataforma @story-8.343 @ac-18: una máquina que no pudo elegir su plataforma dice «no pudo leer»', () => {
+  const ids = { todas: new Set([A]), conAlias: false };
+  const ahora = Date.parse(`${HOY}T15:00:00Z`);
+  const falla = { v: 1, estado: 'no_medido', motivo: 'sin_plataforma', plataforma: null, medido_en: `${HOY}T14:50:00.000Z`, recortado: false };
+  const j = access.juntarAsignados({ noche: NOCHE, vivas: [falla], identidades: ids, ahora });
+  assert.deepStrictEqual(j.fallas.map((f) => [f.plataforma, f.motivo]), [[null, 'sin_plataforma']]);
+  assert.deepStrictEqual(j.lista.map((x) => x.titulo).sort(), ['DE-LA-NOCHE-AZURE', 'DE-LA-NOCHE-GITHUB'], 'no reemplaza nada');
+  // una lista leída después de la falla la deja atrás
+  const despues = access.juntarAsignados({ noche: NOCHE, vivas: [falla, vivo([fila('9', 'VIVA')], { medido_en: `${HOY}T14:55:00.000Z` })], identidades: ids, ahora });
+  assert.deepStrictEqual(despues.fallas, []);
+});
+
+test('T28 LiveHub_Asignados_FallaNoBorraLaBuena @story-8.343 @ac-18: la falla de la misma máquina no borra su última lista buena', async () => {
+  const reloj = { t: Date.parse(`${HOY}T14:00:00Z`) };
+  const h = await montar({ reloj });
+  try {
+    const ma = await maquina(h, par(), 'maquina-a');
+    ma.mandar(vivo([fila(5, 'HOY-NUEVO')], { medido_en: new Date(reloj.t).toISOString() }));
+    await hasta(() => guardadas(h, A).length === 1, 3000, 'la lista buena');
+    reloj.t += 31000;
+    ma.mandar({ v: 1, estado: 'no_medido', motivo: 'red', plataforma: 'azure-devops', medido_en: new Date(reloj.t).toISOString(), recortado: false });
+    await hasta(() => guardadas(h, A).some((g) => g.estado === 'no_medido'), 3000, 'la falla');
+    const g = guardadas(h, A);
+    assert.deepStrictEqual(g.map((x) => x.estado), ['medido', 'no_medido'], 'las dos: la buena y la falla');
+    const j = access.juntarAsignados({ noche: NOCHE, vivas: g, identidades: { todas: new Set([A]), conAlias: false }, ahora: reloj.t });
+    assert.ok(j.lista.some((x) => x.titulo === 'HOY-NUEVO'), 'se ve la última buena, no la de la noche');
+    assert.deepStrictEqual(j.fallas.map((f) => f.motivo), ['red']);
+  } finally { await h.cerrar(); }
+});

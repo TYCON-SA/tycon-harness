@@ -254,7 +254,7 @@ merges it; checks that do not finish in time are `no_medido`, never «it went in
 
 | Operation | Receives | Returns in `value` |
 |---|---|---|
-| `assigned.list` | nothing | one row per assigned person: `tipo`, `id`, `titulo`, `estado`, `asignado`, `enlace` |
+| `assigned.list` | nothing; or `mine: true` | one row per assigned person: `tipo`, `id`, `titulo`, `estado`, `asignado`, `enlace`. With `mine: true`, what is assigned to the token's person across the whole platform, without a repo (see below) |
 | `ci.read` | `branch` or `commit` | `state` (`succeeded`, `failed`, `running` or `none`) and `stages`: each check with its conclusion |
 | `ci.why` | `commit` | `kind` and `text`: why the CI of that head is red, from its jobs' logs (`constancia`, `controles`, `suites`, `paso`, `cancelado`, or `azar` if none says why), `jobs` and `runs` (the runs it classified: per workflow, the newest counts); with no red run, `no_encontrado` |
 | `ci.rerun` | `commit`, `runs` | `rerun`: of the runs asked for (the ones `ci.why` classified), those still the newest of their workflow and red; a cancelled one never. With none like that, `no_encontrado`. The pull request keeper asks for it on a flaky red |
@@ -262,6 +262,20 @@ merges it; checks that do not finish in time are `no_medido`, never «it went in
 | `deployments.read` | `entrada` (the pipeline or repo, its stages, the environment) and `entorno` | the deployments of that environment |
 | `branch-rules.read` | optional `branch` (if not, the repo's main branch) | `branch` and `approval`: that branch's minimum approval rule (`enabled`, `blocking`, `minimum`, `creatorVoteCounts`, `resetOnSourcePush`), or `null` if it has none; with several, the one that is missing the least |
 | `security-alerts.list` | nothing | the open security analysis alerts on the repo's main branch: `number`, `rule`, `severity`, `path`, `line`, `createdAt`; a repo without analysis is `no_soportado`. The stuck pull requests notice reads it: the check before queuing looks at the pull request's refs, and an alert that only shows up in main is not seen there |
+
+**What is assigned to the token's person (`mine: true`).** Each dev's machine asks for it with its own token
+(`scripts/tools/office/my-assigned.js`), so the organization site shows assigned work live without holding a credential
+for the whole organization. Each connector answers for the token's person, across the whole platform:
+
+- **ClickUp**: the same as without `mine`, since its read already is the token's person's. It reads the workspace from
+  the `.tycon/work-items.yaml` of the repo it gets in `repoDir`: the machine passes its recent work folder that has one.
+- **GitHub**: the open issues and pull requests assigned to the token's user in every repo the token sees
+  (`issues?filter=assigned`); `proyecto` is `owner/repo` and `asignado`, the token's user.
+- **Azure DevOps**: an organization query with `[System.AssignedTo] = @Me`, without a project; open is the state
+  category of each type, as in the nightly read. If a project cannot be measured, the whole answer is `no_medido`.
+  Without `mine` it answers `no_soportado`: everyone's is read at night with its own code.
+- **GitLab**: still `no_soportado`. A connector that cannot read the person's items answers `no_soportado`: it never
+  uses the per-repo read as if it were the person's.
 
 What an approval rule is missing is decided by the contract (`approvalFaults`): a valid one is on, blocks, asks for at
 least one approval, counts the vote of whoever opened the pull request and resets the approvals with each new push. It

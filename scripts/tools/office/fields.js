@@ -57,6 +57,14 @@ const list = (of) => ({ form: 'list', of });
 const record = (fields) => ({ form: 'object', fields });
 // un objeto cuyas claves son nombres de sesión (como los tokens): la clave se sanea y se corta como un texto
 const byName = (of) => ({ form: 'byName', of });
+// la cuenta de una plataforma (en Azure DevOps, el correo): el sitio la compara con las identidades de la persona, así que
+// un correo entero viaja tal cual; cualquier otra cosa se sanea como un texto
+const account = { form: 'account' };
+// la dirección web de un pedido: sólo http o https, sin usuario ni clave, sin blancos y hasta 400 caracteres; el saneador
+// de texto no pasa por acá porque partiría una dirección legítima (un repo `home` o un dueño `Users`)
+const link = { form: 'link' };
+const ACCOUNT_EMAIL = /^[\w.+-]+@[\w-]+(?:\.[\w-]+)+$/;
+const LINK_MAX = 400;
 const END = record({ hora: text, dif: text, cls: oneOf(END_CLASSES) });
 const OTHER_PROJECT = 'Otro proyecto';
 // Una fila de una tabla. El título de un trabajo de otro proyecto, o de uno que no se sabe de qué proyecto es, no sale de la
@@ -168,6 +176,16 @@ const CHARLA = record({
   recortada: flag,
 });
 
+// Lo asignado a la persona de la máquina: lo que deja my-assigned.js, con la misma lista blanca que la
+// noche. `nota` (el detalle del «no») y `ultimo_medido` no están en la forma: no viajan. `motivo` es sólo un código del
+// contrato de la capa de plataforma. Hasta ASSIGNED_MAX pedidos; lo que no entra en 64 KB se corta desde el final.
+const ASSIGNED_MAX = 200;
+const ASSIGNED_STATES = ['medido', 'no_medido'];
+const ASIGNADOS = record({
+  v: count, estado: oneOf(ASSIGNED_STATES), motivo: oneOf(require('../../lib/platform/contract.js').REASONS), plataforma: text, medido_en: text, recortado: flag,
+  pedidos: list(record({ id: text, proyecto: text, tipo: text, estado: text, asignado: account, dias_en_estado: count, enlace: link, dependencias: flag, titulo: text })),
+});
+
 function validHour(value) {
   const m = LOCAL_HOUR.exec(value);
   if (!m) return false;
@@ -203,6 +221,16 @@ function cleaned(spec, value, home, sanitize) {
         if (c !== undefined && c !== null) out[cut(k)] = c;
       }
       return out;
+    }
+    case 'account':
+      if (typeof value !== 'string') return undefined;
+      return value.length <= TEXT_MAX && ACCOUNT_EMAIL.test(value) ? value : cut(value);
+    case 'link': {
+      if (typeof value !== 'string' || value.length > LINK_MAX || /[\s"'<>]/.test(value)) return null;
+      try {
+        const u = new URL(value);
+        return (u.protocol === 'https:' || u.protocol === 'http:') && !u.username && !u.password ? value : null;
+      } catch { return null; }
     }
     case 'folder': return typeof value === 'string' ? cut(folderName(value)) : undefined;
     case 'action': return typeof value === 'string' ? cut(withoutFile(value)) : undefined;
@@ -304,16 +332,22 @@ function pickCharla(datos, home) {
   return pickFields(CHARLA.fields, datos && typeof datos === 'object' && !Array.isArray(datos) ? datos : {}, home, sanear);
 }
 
+/** Lo asignado que sale de la máquina: con la forma de `ASIGNADOS`, cada texto saneado y recortado. */
+function pickAsignados(datos, home) {
+  const { sanear } = require(path.join(__dirname, '..', '..', 'metrics', 'tokens-digest.js'));
+  return pickFields(ASIGNADOS.fields, datos && typeof datos === 'object' && !Array.isArray(datos) ? datos : {}, home, sanear);
+}
+
 /** El nombre de una sesión como sale en la foto: la conversación se busca en el sitio por ese mismo valor. */
 function sessionName(name, home) {
   const { sanear } = require(path.join(__dirname, '..', '..', 'metrics', 'tokens-digest.js'));
   return cleaned(text, String(name), home, sanear);
 }
 
-// El protocolo. Lo que la máquina le puede mandar al sitio y lo único que acepta de él. `charla` va sólo a un sitio cuyo
-// `ack` trae `puede` con `charla` (CAPABILITIES): uno anterior cierra con 1008 un tipo que no conoce.
-const MESSAGES = Object.freeze({ toSite: ['auth', 'foto', 'ping', 'charla'], toMachine: ['challenge', 'ack', 'pong'] });
-const CAPABILITIES = Object.freeze(['charla']);
+// El protocolo. Lo que la máquina le puede mandar al sitio y lo único que acepta de él. `charla` y `asignados` van sólo a
+// un sitio cuyo `ack` trae `puede` con su nombre (CAPABILITIES): uno anterior cierra con 1008 un tipo que no conoce.
+const MESSAGES = Object.freeze({ toSite: ['auth', 'foto', 'ping', 'charla', 'asignados'], toMachine: ['challenge', 'ack', 'pong'] });
+const CAPABILITIES = Object.freeze(['charla', 'asignados']);
 const CLOSE = Object.freeze({ pending: 4401, revoked: 4403, unknown: 4404, displaced: 4409, policy: 1008 });
 // lo pone el sitio al contestar sus rutas de la máquina: así se distingue del candado de la plataforma, que va delante
 const SITE_HEADER = 'x-tycon-offices';
@@ -350,4 +384,4 @@ const fingerprintOf = (publicKey) => crypto.createHash('sha256').update(Buffer.f
 /** La huella como la ven las personas: sus primeros 16 caracteres en grupos de cuatro, igual en la máquina y en el sitio. */
 const displayFingerprint = (fingerprint) => String(fingerprint).slice(0, 16).match(/.{1,4}/g).join('-');
 
-module.exports = { FIELDS, LOCAL_ONLY, CHARLA, TEXT_MAX, CHARLA_TEXT_MAX, CHARLA_EVERY_MS, CHARLA_GAP_MS, MAX_MESSAGE_BYTES, AGENT_STATES, validHour, pick, fitPhoto, pickCharla, sessionName, MESSAGES, CAPABILITIES, CLOSE, SITE_HEADER, SIGNATURE_PREFIX, NONCE_BYTES, siteAddress, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint, BOARD_SIGNATURE_PREFIX, BOARD_HEADERS, bodyHash, boardSignedText };
+module.exports = { FIELDS, LOCAL_ONLY, CHARLA, ASIGNADOS, ASSIGNED_MAX, LINK_MAX, pickAsignados, TEXT_MAX, CHARLA_TEXT_MAX, CHARLA_EVERY_MS, CHARLA_GAP_MS, MAX_MESSAGE_BYTES, AGENT_STATES, validHour, pick, fitPhoto, pickCharla, sessionName, MESSAGES, CAPABILITIES, CLOSE, SITE_HEADER, SIGNATURE_PREFIX, NONCE_BYTES, siteAddress, signedText, validNonce, machineUrl, fingerprintOf, displayFingerprint, BOARD_SIGNATURE_PREFIX, BOARD_HEADERS, bodyHash, boardSignedText };
