@@ -3763,8 +3763,8 @@ function slotTurns(home, slotPath, self) {
   return { ahora: quien(ultima), nombre: ultima.name || null, deOtra };
 }
 
-// Los puestos que la sesión tomó, según lo anotado al tomarlos: `[{ slot, desde }]`, con `desde` la hora de su primera
-// toma ahí. Una sesión toma puestos desde su carpeta de arranque, y lo que dejó en ellos también es suyo. Sólo cuentan
+// Los puestos que la sesión tomó, según lo anotado al tomarlos: `[{ slot, desde, ramas }]`, con `desde` la hora de su
+// primera toma ahí y `ramas` las que tomó en ese puesto. Una sesión toma puestos desde su carpeta de arranque, y lo que dejó en ellos también es suyo. Sólo cuentan
 // las tomas desde que arrancó: un nombre se repite de un día a otro. El margen es para la toma de `open`, que la
 // coordinadora hace antes de lanzarla. `{ problem }` si lo anotado no se pudo leer.
 const TAKE_BEFORE_START_MS = 15 * 60000;
@@ -3775,9 +3775,11 @@ function slotsTaken(home, self, startedAt) {
   for (const e of entries) {
     const suya = (e.session && e.session === self.sid) || (!e.session && e.name && self.name && listedName(e.name) === self.name);
     const despues = !Number.isFinite(startedAt) || e.at >= startedAt - TAKE_BEFORE_START_MS;
-    if (e.action === 'take' && suya && despues && !desde.has(e.slot)) desde.set(e.slot, e.at);
+    if (e.action !== 'take' || !suya || !despues) continue;
+    if (!desde.has(e.slot)) desde.set(e.slot, { at: e.at, ramas: new Set() });
+    if (e.branch) desde.get(e.slot).ramas.add(e.branch);
   }
-  return { slots: [...desde].map(([slot, at]) => ({ slot, desde: at })) };
+  return { slots: [...desde].map(([slot, d]) => ({ slot, desde: d.at, ramas: d.ramas })) };
 }
 
 // Lo que le falta a la carpeta de una sesión para cerrarla: `{ missing, unknown, before }`, con `before` cuántos archivos
@@ -3878,6 +3880,9 @@ function folderGaps(dir, opts) {
     const deOtra = turnos ? turnos.deOtra(m && m[2], ms) : (porRegistro && ms >= solto.llegada);
     if (m && ms >= opts.startedAt && !deOtra) left.add(m[2]);
   }
+  // las ramas que anotó al tomar el puesto son suyas sin mirar la hora: el registro de git trunca al segundo, y una toma
+  // y una suelta en el mismo segundo dejan su movimiento antes de la hora de la toma
+  for (const b of opts.ramasSuyas || []) left.add(b);
   for (const b of left) {
     if (b === branch.out && !heredado) continue;
     // el código 1 es «ya no existe»; otro es que no se pudo mirar
@@ -4049,7 +4054,7 @@ function close(opts = {}) {
   if (tomados.problem) folder.unknown.push(`no pude leer qué puestos tomó (${tomados.problem})`);
   for (const t of tomados.slots || []) {
     if (s.cwd && real(t.slot) === real(s.cwd)) continue;
-    const g = folderGaps(t.slot, { home, env, arnes: opts.arnes, startedAt: t.desde, heir: null, self: { sid, name: s.name } });
+    const g = folderGaps(t.slot, { home, env, arnes: opts.arnes, startedAt: t.desde, heir: null, self: { sid, name: s.name }, ramasSuyas: t.ramas });
     if (g.gone) continue;
     folder.missing.push(...g.missing);
     folder.unknown.push(...g.unknown);

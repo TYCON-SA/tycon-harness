@@ -231,11 +231,12 @@ test('T558e Close_SlotTakenAwayFromStart_StillCounts @T-558: el puesto que tomó
   assert.deepStrictEqual(closed(t), []);
 });
 
-// 🔴 Falla con: «quedó limpia», con su rama sin entrar en un puesto que tomó lejos y ya soltó.
+// 🔴 Falla con: «quedó limpia», con su rama sin entrar en un puesto que tomó lejos y ya soltó. La toma se anota corrida
+// adelante, como cuando la toma y la suelta caen en el mismo segundo: la hora sola no alcanza (pasaba en la CI).
 test('T558f Close_SlotTakenAwayFromStart_ReleasedBranchStillCounts @T-558: su rama sin entrar en un puesto que tomó lejos y soltó frena el cierre', () => {
   const t = closeLab();
   bg(t, 'primera', t.repo, { startedAt: Date.now() - 1000 });
-  const slot = tomar(t, 'sid-primera', 'wt/lejos').path;
+  const slot = tomar(t, 'sid-primera', 'wt/lejos', { now: Date.now() + 5000 }).path;
   commitIn(slot);
   git(slot, 'push', '-q', 'origin', 'wt/lejos');
   assert.ok(soltar(t, 'sid-primera', slot).ok);
