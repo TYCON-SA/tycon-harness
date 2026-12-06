@@ -1055,14 +1055,16 @@ function cartelBorraAbierta(abiertas, sid, via) {
 }
 
 /**
- * Las constancias de control (`.github/control-changes/`, `.tycon/control-changes/` y su registro `.jsonl`) sin commitear
- * en el repo o worktree que vive en `dir`, con su ruta relativa. Una carpeta que no es la raíz de un repo, o donde git no
+ * Las constancias firmadas (las de control: `.github/control-changes/`, `.tycon/control-changes/` y su registro `.jsonl`;
+ * las de las exenciones: `.tycon/exemptions/`, `.tycon/runtime-waivers/` y sus `.jsonl`, T-572) sin commitear en el repo
+ * o worktree que vive en `dir`, con su ruta relativa. Una carpeta que no es la raíz de un repo, o donde git no
  * contesta, no tiene: el freno de siempre decide.
  */
 function constanciasSinCommitear(dir) {
   if (!fs.existsSync(path.join(dir, '.git'))) return [];
   const { spawnSync } = require('child_process');
-  const r = spawnSync('git', ['-C', dir, '-c', 'core.quotepath=false', 'status', '--porcelain', '--untracked-files=all', '--', '.github/control-changes', '.tycon/control-changes', '.tycon/control-changes.jsonl'],
+  const r = spawnSync('git', ['-C', dir, '-c', 'core.quotepath=false', 'status', '--porcelain', '--untracked-files=all', '--', '.github/control-changes', '.tycon/control-changes', '.tycon/control-changes.jsonl',
+    '.tycon/exemptions', '.tycon/exemptions.jsonl', '.tycon/runtime-waivers', '.tycon/runtime-waivers.jsonl'],
     { windowsHide: true, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], timeout: 5000 });
   if (r.error || r.status !== 0) return [];
   return String(r.stdout).split('\n').filter(Boolean).map((l) => l.slice(3).trim());
@@ -1141,12 +1143,12 @@ function borraEjecucionAbierta(event) {
       else for (const c of r.carpetas) carpetas.add(c);
     }
   }
-  // una constancia de control firmada y sin commitear vive sólo en esa carpeta: sacarla borra la firma del dueño, y
+  // una constancia firmada (de control o de una exención) y sin commitear vive sólo en esa carpeta: sacarla borra la firma del dueño, y
   // `git worktree remove` sugiere `--force` justamente por ella
   for (const c of carpetas) {
     const sueltas = constanciasSinCommitear(c);
     if (sueltas.length) {
-      return frena(`🔒 CONSTANCIA SIN COMMITEAR — ${via} saca ${c}, que tiene una constancia de control sin commitear: ${sueltas.join(', ')}. ` +
+      return frena(`🔒 CONSTANCIA SIN COMMITEAR — ${via} saca ${c}, que tiene una constancia firmada sin commitear: ${sueltas.join(', ')}. ` +
         'Sacar la carpeta la borra, y con ella la firma. Commiteala y empujala a la rama de su pedido antes; con la constancia en la rama, el mismo comando pasa.',
       `saca una constancia sin commitear: ${sueltas.join(', ')}`);
     }

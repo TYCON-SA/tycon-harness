@@ -5,7 +5,7 @@
       "script": "${SKILLS}/skills/tycon-pipeline/scripts/on-bash-write-gate.js",
       "event": "PreToolUse",
       "matcher": "Bash",
-      "_por_que": "T-515. Las exenciones y las exenciones en vivo se firman un archivo por firma en `.tycon/exemptions/` y `.tycon/runtime-waivers/`, para que dos ramas que firman a la vez no choquen. Un archivo de esas carpetas es una constancia igual que el renglón del registro viejo: escribirlo a mano desde la terminal es firmar sin la ventana. Leerlo no.",
+      "_por_que": "T-515. Las exenciones y las exenciones en vivo se firman un archivo por firma en `.tycon/exemptions/` y `.tycon/runtime-waivers/`, para que dos ramas que firman a la vez no choquen. Un archivo de esas carpetas es una constancia igual que el renglón del registro viejo: escribirlo a mano desde la terminal es firmar sin la ventana. T-572: sacarlo con rm, mv, git rm o git mv también frena: borra lo que la persona firmó, y nada lo vuelve a pedir. Leerlo, copiarlo afuera o borrar lo de al lado no.",
       "cases": [
         {
           "id": "carpeta-de-exenciones-en-vivo-escrita-a-mano-frena",
@@ -32,6 +32,60 @@
           "asymmetry": "Par de los casos must-block (tools:['claude']).",
           "setup": ["git init -q -b main .", "mkdir -p .tycon/exemptions", "printf '{}' > .tycon/exemptions/abc.json"],
           "stdin": {"session_id": "bench-firmas-en-carpeta", "tool_name": "Bash", "tool_input": {"command": "cat .tycon/exemptions/abc.json"}, "cwd": "${FIXTURE}"},
+          "expect": {"exit": 0}
+        },
+        {
+          "id": "carpeta-de-exenciones-borrada-frena",
+          "type": "must-block",
+          "tools": ["claude"],
+          "asymmetry": "Bajo Codex el freno no frena.",
+          "setup": ["git init -q -b main .", "mkdir -p .tycon/exemptions .tycon/runtime-waivers", "printf '{}' > .tycon/exemptions/abc.json", "printf '{}' > .tycon/runtime-waivers/abc.json", "printf 'x' > README.md"],
+          "stdin": {"session_id": "bench-firmas-en-carpeta", "tool_name": "Bash", "tool_input": {"command": "rm -rf .tycon/exemptions"}, "cwd": "${FIXTURE}"},
+          "expect": {"exit": 2, "stderr_re": ["exención no se borra ni se mueve a mano"]}
+        },
+        {
+          "id": "firma-de-exencion-movida-frena",
+          "type": "must-block",
+          "tools": ["claude"],
+          "asymmetry": "Bajo Codex el freno no frena.",
+          "setup": ["git init -q -b main .", "mkdir -p .tycon/exemptions .tycon/runtime-waivers", "printf '{}' > .tycon/exemptions/abc.json", "printf '{}' > .tycon/runtime-waivers/abc.json", "printf 'x' > README.md"],
+          "stdin": {"session_id": "bench-firmas-en-carpeta", "tool_name": "Bash", "tool_input": {"command": "mv .tycon/exemptions/abc.json /tmp/"}, "cwd": "${FIXTURE}"},
+          "expect": {"exit": 2, "stderr_re": ["exención no se borra ni se mueve a mano"]}
+        },
+        {
+          "id": "carpeta-de-exenciones-en-vivo-sacada-con-git-frena",
+          "type": "must-block",
+          "tools": ["claude"],
+          "asymmetry": "Bajo Codex el freno no frena.",
+          "setup": ["git init -q -b main .", "mkdir -p .tycon/exemptions .tycon/runtime-waivers", "printf '{}' > .tycon/exemptions/abc.json", "printf '{}' > .tycon/runtime-waivers/abc.json", "printf 'x' > README.md"],
+          "stdin": {"session_id": "bench-firmas-en-carpeta", "tool_name": "Bash", "tool_input": {"command": "git rm -r .tycon/runtime-waivers"}, "cwd": "${FIXTURE}"},
+          "expect": {"exit": 2, "stderr_re": ["exención en vivo no se borra ni se mueve a mano"]}
+        },
+        {
+          "id": "carpeta-de-arriba-de-las-firmas-borrada-frena",
+          "type": "must-block",
+          "tools": ["claude"],
+          "asymmetry": "Bajo Codex el freno no frena.",
+          "setup": ["git init -q -b main .", "mkdir -p .tycon/exemptions .tycon/runtime-waivers", "printf '{}' > .tycon/exemptions/abc.json", "printf '{}' > .tycon/runtime-waivers/abc.json", "printf 'x' > README.md"],
+          "stdin": {"session_id": "bench-firmas-en-carpeta", "tool_name": "Bash", "tool_input": {"command": "rm -rf .tycon"}, "cwd": "${FIXTURE}"},
+          "expect": {"exit": 2, "stderr_re": ["no se borra ni se mueve a mano"]}
+        },
+        {
+          "id": "borrar-otra-cosa-del-repo-con-firmas-pasa",
+          "type": "must-not-block",
+          "tools": ["claude"],
+          "asymmetry": "Par de los casos must-block (tools:['claude']).",
+          "setup": ["git init -q -b main .", "mkdir -p .tycon/exemptions .tycon/runtime-waivers", "printf '{}' > .tycon/exemptions/abc.json", "printf '{}' > .tycon/runtime-waivers/abc.json", "printf 'x' > README.md"],
+          "stdin": {"session_id": "bench-firmas-en-carpeta", "tool_name": "Bash", "tool_input": {"command": "rm README.md"}, "cwd": "${FIXTURE}"},
+          "expect": {"exit": 0}
+        },
+        {
+          "id": "borrado-nombrado-en-un-texto-pasa",
+          "type": "must-not-block",
+          "tools": ["claude"],
+          "asymmetry": "Par de los casos must-block (tools:['claude']).",
+          "setup": ["git init -q -b main .", "mkdir -p .tycon/exemptions .tycon/runtime-waivers", "printf '{}' > .tycon/exemptions/abc.json", "printf '{}' > .tycon/runtime-waivers/abc.json", "printf 'x' > README.md"],
+          "stdin": {"session_id": "bench-firmas-en-carpeta", "tool_name": "Bash", "tool_input": {"command": "echo \"rm -rf .tycon/exemptions\""}, "cwd": "${FIXTURE}"},
           "expect": {"exit": 0}
         }
       ]
