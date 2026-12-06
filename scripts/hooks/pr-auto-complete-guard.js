@@ -314,7 +314,7 @@ function mismoRepo(a, b) {
 let remotoLeido;   // el origin de la carpeta del evento, leído una vez
 function repoDeLaCarpeta() {
   if (remotoLeido === undefined) {
-    const r = require('child_process').spawnSync('git', ['-C', carpeta, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 3000 });
+    const r = require('child_process').spawnSync('git', ['-C', carpeta, 'remote', 'get-url', 'origin'], { encoding: 'utf8', timeout: 3000, windowsHide: true });
     remotoLeido = r.status === 0 ? repoAzureDe(r.stdout) : null;
   }
   return remotoLeido;
@@ -515,7 +515,7 @@ Ahí el pedido no se completa solo. Se crea en borrador: el mismo create, sin --
 
 y se le pasa el número a quien pide el sí. Con el sí, se publica con el update del pedido:
 
-  --id <n> --draft false --auto-complete true --squash false --delete-source-branch true
+  --id <n> --draft false --delete-source-branch true --auto-complete true --squash false
 
 El prefijo TYCON_PR_BY_HAND=1 no reemplaza el sí del dueño.
 
