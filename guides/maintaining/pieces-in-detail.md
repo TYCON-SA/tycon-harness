@@ -207,9 +207,24 @@ y si el verde sigue valiendo en `suite-freshness.js`), el pase adversarial (`adv
 `smoke-secrets.js`), y el control de planificación que frena un PRD aprobado sin validación
 (`on-planning-artifact.js`). También lo que decide qué entra a cada máquina: la lista cerrada de la capa del equipo
 (`team.js`) y el instalador de la versión bajada (`release.js`). Entraban a la lista de rebote, porque un catálogo nombra su ruta, o no entraban, y un cambio que
-los aflojaba pasaba las dos pasadas en verde. Quedan sin marca, por su costo, los que se tocan en casi cada pedido
-(`marker.js`, `pipeline.js`, `story-gate.js`, `save-brake.js`, `on-pre-commit.js`, `runtime-matrix.js`). `pending` dice si la revisión va a exigir la constancia. Sin un archivo que firma siempre, la
-exige sólo si la base da rojo, y eso lo mide `run`. Red: `base-controls.test.sh`, T57, T115, T116, T120 y T122.
+los aflojaba pasaba las dos pasadas en verde. Lo que se toca en casi cada pedido (`marker.js`, `pipeline.js`,
+`story-gate.js`, `save-brake.js`, `runtime-matrix.js`) no es regla, pero firma siempre por otro camino: es lo sensible
+del freno local. `pending` dice si la revisión va a exigir la constancia. Sin un archivo que firma siempre, la exige
+sólo si la base da rojo, y eso lo mide `run`. Red: `base-controls.test.sh`, T57, T115, T116, T120 y T122.
+
+**Lo sensible del freno local firma siempre.** El freno de la máquina pide la firma del dueño para lo que el ok de guardar
+por delegación no cubre, y la revisión pedía la constancia sólo para las reglas marcadas: 95 de 164 archivos sensibles,
+entre ellos los de arriba, entraban en verde si ningún caso del banco notaba el aflojamiento (el pedido #2352 cambió
+`story-gate.js` y la CI quedó en verde sin la firma). Ahora las dos listas son una, `scripts/lib/sensitive-paths.json`,
+que leen `signatures.js` (y con él `save-ok.js`) y `run`, desde la base. Cada archivo que el pedido cambia entre el
+ancestro y lo medido y que la lista marca (por la ruta, por el destino de un enlace, un submódulo, o porque carga un
+archivo de firmas o de avisos) pide la constancia en cada cambio, como una regla con `sign_on_change`, sin ser regla:
+volverlo a su versión de la base en la pasada de la base cambiaría lo que corren los controles. Cuesta firmas: medido
+sobre los merges del 6/11 al 6/12, unas 184 constancias más por mes. Lo decidió el dueño (historia 8.347). La lista
+misma es regla con `sign_on_change`. El juez repite las dos maneras de comparar de `save-ok.js` porque no carga código
+del árbol, y `sensitive-parity.test.js` vigila que decidan lo mismo en cada archivo del arnés. Una base sin la lista (el
+repo de mantenimiento, que no la trae) no aplica, y lo dice. Red: `base-controls.test.sh` (8.347-T2 a T18) y
+`sensitive-parity.test.js`.
 
 **Que la máquina no pise lo que vale sólo el perfil.** La lista de esas claves firma siempre, pero el código que la
 aplica vive en `tycon-config.js`, que no firma. Lo prueba una pasada de la revisión, `scripts/ci/check-profile-only.js`.

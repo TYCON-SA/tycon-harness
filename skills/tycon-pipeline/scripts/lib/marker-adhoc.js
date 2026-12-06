@@ -378,11 +378,7 @@ function cmdAdhoc(sub, payloadJson) {
     if (!a || !a.ciRojo) { console.error('marker.js adhoc ci-wait: esta sesión no tiene abierto el arreglo de un rojo de CI.'); process.exit(2); }
     const pedidos = require('./ci-red-lane.js').esperaTrasEmpujar(a);
     if (!Array.isArray(pedidos)) { console.error(`marker.js adhoc ci-wait: ${(pedidos && pedidos.problema) || `no pude leer la punta de ${a.ciRojo.nombre}`}.`); process.exit(1); }
-    const dir = path.join(STATE_DIR, 'pr-build-wait');
-    fs.mkdirSync(dir, { recursive: true });
-    const archivo = path.join(dir, `${estado.SID}-${Date.now()}.json`);
-    fs.writeFileSync(archivo, JSON.stringify({ session: estado.SID, storyId: a.ciRojo.storyId || `pedido #${a.ciRojo.pedido}`, pedidos, closeAdhoc: true }), 'utf8');
-    require('child_process').spawn(process.execPath, [path.join(SCRIPTS_DIR, 'lib', 'pr-build-wait.js'), '--file', archivo], { detached: true, stdio: 'ignore', windowsHide: true, env: process.env }).unref();
+    require('./ci-red-lane.js').lanzarDeFondo({ stateDir: STATE_DIR, session: estado.SID, lista: { session: estado.SID, storyId: a.ciRojo.storyId || `pedido #${a.ciRojo.pedido}`, pedidos, closeAdhoc: true }, modo: '--file' });
     appendLog('gates.log', { name: 'ci-red-lane', status: 'wait', pedido: a.ciRojo.pedido, commit: pedidos[0].commit });
     console.error(`marker.js adhoc ci-wait: espero la compilación del pedido #${a.ciRojo.pedido} con ${pedidos[0].commit.slice(0, 12)}; con verde cierro el arreglo y aviso. El pedido no está listo hasta ese aviso.`);
     process.exit(0);
@@ -416,6 +412,18 @@ function cmdAdhoc(sub, payloadJson) {
     if (ilegible) contados = { sinMedir: ilegible };
     appendLog('adhoc.log', { kind: 'ADHOC_CLEAR', reason: existing ? existing.reason : null, files: existing ? (existing.files || []).length : 0, ...contados });
     syncSessionState(estado.SID);
+    // un camino corto común que empujó a una rama con pedido: su CI la espera un proceso de fondo, que avisa el rojo. El
+    // arreglo de un rojo ya espera con `adhoc ci-wait`. Nunca frena ni demora el cierre
+    if (existing && !existing.ciRojo) {
+      try {
+        const ramas = require('./ci-red-lane.js').ramasDelCarril(existing);
+        if (ramas.length) {
+          require('./ci-red-lane.js').lanzarDeFondo({ stateDir: STATE_DIR, session: estado.SID, lista: { session: estado.SID, origen: 'adhoc', ramas }, modo: '--branches' });
+          appendLog('gates.log', { name: 'pr-build-wait', status: 'launched', origen: 'adhoc', session: estado.SID, ramas });
+          console.error(`marker.js adhoc clear: lancé de fondo la espera de la CI de esta rama (${ramas.map((x) => x.rama).join(', ')}); si tiene un pedido abierto y sale en rojo, aviso.`);
+        }
+      } catch (e) { console.error(`marker.js adhoc clear: no pude lanzar la espera de la CI de esta rama (${String(e && e.message || e).split('\n')[0]}); su pedido no está listo hasta ver su CI en verde.`); }
+    }
     process.stdout.write('adhoc: cleared\n');
     process.exit(0);
   }
@@ -613,6 +621,7 @@ function cmdAdhoc(sub, payloadJson) {
     const cupoPedido = payload.maxFiles !== undefined ? `hasta ${payload.maxFiles} archivos de implementación, sin pruebas ni guías` : `el cupo de la organización (${topes.maximo} archivos de implementación, o el que ya tenía)`;
     // el arreglo de un rojo de CI (lib/ci-red-lane.js): se valida más abajo, con la firma que pide el comando
     let ciRojo = null;
+    let archivosDelRojo = [];
     // por delegación, el dueño se entera antes de la constancia, por los canales del perfil: sin entrega, no hay arreglo
     const antes = (viaPedida, registro) => {
       // «hecho y avisado» (pestaña sin permisos) cuenta como delegado: tampoco lo leyó una persona
@@ -678,8 +687,14 @@ function cmdAdhoc(sub, payloadJson) {
         process.exit(2);
       }
       const v = require('./ci-red-lane.js').validarApertura({ stateDir: STATE_DIR, sesion: destino, pedido: payload.ciRojo, control: payload.control, allowedFiles, tope: firmas.TOPE_CI_ROJO });
-      if (v.problema) { console.error(`marker.js adhoc set: ${v.problema}.`); process.exit(2); }
+      if (v.problema) {
+        // la negativa por riesgo alto queda entre las firmas, con su regla: no abrió y no anota ninguna apertura
+        if (v.regla) appendLog('gates.log', { name: 'ci-red-lane', status: 'denied', reason: 'riesgo-alto', rule: v.regla, pedido: Number(payload.ciRojo), destino });
+        console.error(`marker.js adhoc set: ${v.problema}.`);
+        process.exit(2);
+      }
       ciRojo = v.ciRojo;
+      archivosDelRojo = v.archivos;
     } else if (actual && actual.ciRojo) {
       // agrandar el arreglo de un rojo con un pedido común le sacaría los revisores con otra firma: no se mezcla
       console.error(`marker.js adhoc set: esta sesión tiene abierto el arreglo del rojo de CI del pedido #${actual.ciRojo.pedido}, sin revisores; un arreglo común no se le suma. Cerralo (marker.js adhoc clear) y abrí el que necesites.`);
@@ -783,6 +798,12 @@ function cmdAdhoc(sub, payloadJson) {
       const b = adhocBase.conBase(obj, repo);
       if (b.adhoc.bases) obj.bases = b.adhoc.bases;
       if (b.aviso) console.error(`⚠ ${b.aviso}`);
+    }
+    // el arreglo de un rojo de CI se anota en el registro de su pedido antes que el carril: los topes son del pedido y
+    // sobreviven al cierre. Sin anotarlo no abre; si después falla el marcador, el intento queda contado
+    if (ciRojo) {
+      const anotado = require('./ci-red-lane.js').anotarApertura({ stateDir: STATE_DIR, ciRojo, archivos: archivosDelRojo });
+      if (anotado.problema) { console.error(`marker.js adhoc set: ${anotado.problema}; el arreglo del rojo de CI no abrió.`); process.exit(1); }
     }
     io.writeAdhoc(STATE_DIR, destino, obj);
     // declarar el carril de nuevo no conserva el pedido ni el permiso de un guardado ajeno

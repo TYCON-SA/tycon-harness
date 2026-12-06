@@ -19,6 +19,15 @@
  * El resultado queda además en `<estado>/pr-build-wait/<sesión>-resultado.json` y en `gates.log` (`pr-build`).
  *
  *   node pr-build-wait.js --file <lista>   la lista que escribe el cierre: { session, storyId, pedidos: [{ repo, nombre, numero, rama }] }
+ *   node pr-build-wait.js --branches <lista>  la que escribe el cierre de un camino corto común (`marker.js adhoc clear`):
+ *                                          { session, origen: 'adhoc', ramas: [{ repo, nombre, rama }] }. Por cada rama mira
+ *                                          si está en el servidor y busca su pedido abierto (`change-request.list`), con
+ *                                          10 s para todo eso junto; los pedidos que encuentra los espera como arriba, y el
+ *                                          aviso dice «Camino corto (rama …)». Lo que no espera (sin empujar, sin pedido, no
+ *                                          medido) deja `{ name: 'pr-build-wait', status: 'skipped', reason, rama }` en gates.log.
+ *
+ * Lo lanzan de fondo `lanzarDeFondo` de ci-red-lane.js (el cierre de la corrida, `adhoc ci-wait` y el cierre del camino
+ * corto común), por su ruta: los marcadores no lo cargan.
  *
  * Topes: TYCON_PR_BUILD_WAIT_MIN (90 minutos) y TYCON_PR_BUILD_WAIT_POLL_S (60 s entre lecturas).
  */
@@ -79,9 +88,9 @@ async function esperar({ pedidos, leer, dormir = (ms) => new Promise((ok) => set
   }
 }
 
-/** El texto del aviso: una línea de título y una por pedido. */
-function texto({ storyId, resultado }) {
-  const h = `Historia ${storyId}`;
+/** El texto del aviso: una línea de título y una por pedido. `encabezado`, el título sin historia (un camino corto). */
+function texto({ storyId, resultado, encabezado = null }) {
+  const h = encabezado || `Historia ${storyId}`;
   const renglon = (p) => {
     if (p.veredicto === 'verde') return `· ${nombreDe(p)}: compilación en verde`;
     if (p.veredicto === 'rojo') return `· ${nombreDe(p)}: compilación en ROJO${p.etapa ? ` (${p.etapa})` : ''}`;
@@ -112,18 +121,19 @@ function lectorReal({ env = process.env } = {}) {
 }
 
 /** Deja el resultado en el estado, en `gates.log` y en los canales de la sesión. Nunca tira. */
-function avisar({ stateDir, session, storyId, resultado }) {
-  const t = texto({ storyId, resultado });
+function avisar({ stateDir, session, storyId, resultado, origen = null, encabezado = null, notificar = true }) {
+  const t = texto({ storyId, resultado, encabezado });
+  const deDonde = origen ? { origen } : {};
   try {
     const dir = path.join(stateDir, 'pr-build-wait');
     fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(path.join(dir, `${session}-resultado.json`), JSON.stringify({ ts: new Date().toISOString(), storyId, ...resultado, texto: t }, null, 2));
+    fs.writeFileSync(path.join(dir, `${session}-resultado.json`), JSON.stringify({ ts: new Date().toISOString(), storyId, ...deDonde, ...resultado, texto: t }, null, 2));
   } catch (_) { /* el aviso sale igual */ }
   try {
-    fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), session, name: 'pr-build', story: storyId, estado: resultado.estado,
+    fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), session, name: 'pr-build', story: storyId, ...deDonde, estado: resultado.estado,
       pedidos: resultado.pedidos.map((p) => ({ repo: p.nombre, numero: p.numero, veredicto: p.veredicto, ...(p.etapa ? { etapa: p.etapa } : {}) })) })}\n`);
   } catch (_) { /* el aviso sale igual */ }
-  try {
+  if (notificar) try {
     const notify = require(path.join(RAIZ, 'scripts', 'lib', 'notify.js'));
     const via = notify.canalesListos({ texto: t });
     if (!via.problema && via.canales.length) notify.avisar({ canales: via.canales, texto: t, lado: 'sesion', mail: via.mail, chat: via.chat, reintentar: false });
@@ -146,10 +156,78 @@ function cerrarArreglo(session, { pedido = null, stateDir = null, correr = requi
   return Boolean(r && r.status === 0);
 }
 
+/** `promesa`, o `{ ok: false, reason: 'no_medido' }` si no contesta en `ms`. */
+function conTope(promesa, ms) {
+  let reloj;
+  const vencida = new Promise((ok) => { reloj = setTimeout(() => ok({ ok: false, reason: 'no_medido', detail: 'pasó el tope de la consulta' }), Math.max(0, ms)); });
+  return Promise.race([Promise.resolve().then(() => promesa), vencida]).finally(() => clearTimeout(reloj));
+}
+
+/**
+ * La espera de un camino corto: busca el pedido abierto de cada rama (`puntaDe(repo, rama, ms)` → `{ sha }`, `{ falta }` o
+ * `{ problema }`; `listar(rama, ms)` → la respuesta de `change-request.list`), con `topeMs` para todo eso junto, y espera
+ * los que encuentra. `{ estado: 'sin-pedidos', saltadas }` si no hay ninguno, o el resultado de la espera.
+ */
+async function esperarRamas({ lista, stateDir, listar, leer, puntaDe, topeMs = 10000, esperaMs = 90 * 60000, cadaMs = 60000, notificar = true }) {
+  const fin = Date.now() + topeMs;
+  const pedidos = [];
+  const saltadas = [];
+  for (const r of (lista && lista.ramas) || []) {
+    const saltar = (reason) => saltadas.push({ ...r, reason });
+    const queda = () => fin - Date.now();
+    if (queda() <= 0) { saltar('no-medido'); continue; }
+    let punta;
+    try { punta = puntaDe(r.repo, r.rama, queda()); } catch (e) { punta = { problema: e.message }; }
+    if (punta && punta.falta) { saltar('sin-empujar'); continue; }
+    if (!punta || !punta.sha || queda() <= 0) { saltar('no-medido'); continue; }
+    let l;
+    try { l = await conTope(listar(r, queda()), queda()); } catch (e) { l = { ok: false, detail: e.message }; }
+    if (!l || l.ok === false || !Array.isArray(l.value)) { saltar('no-medido'); continue; }
+    const p = l.value.find((x) => x && x.sourceBranch === r.rama);
+    if (!p) { saltar('sin-pedido'); continue; }
+    pedidos.push({ repo: r.repo, nombre: r.nombre, numero: Number(p.number), rama: r.rama, commit: punta.sha });
+  }
+  for (const x of saltadas) {
+    try { fs.appendFileSync(path.join(stateDir, 'gates.log'), `${JSON.stringify({ ts: new Date().toISOString(), session: lista.session, name: 'pr-build-wait', status: 'skipped', origen: 'adhoc', reason: x.reason, rama: x.rama, repo: x.nombre })}\n`); } catch (_) { /* sin registro, sigue */ }
+  }
+  if (!pedidos.length) return { estado: 'sin-pedidos', saltadas };
+  const resultado = await esperar({ pedidos, leer, topeMs: esperaMs, cadaMs });
+  const encabezado = `Camino corto (rama ${[...new Set(pedidos.map((p) => p.rama))].join(', ')})`;
+  avisar({ stateDir, session: lista.session, storyId: null, resultado, origen: 'adhoc', encabezado, notificar });
+  return resultado;
+}
+
+/** Las lecturas de verdad del modo `--branches`: la punta en el servidor y los pedidos abiertos del repo. */
+function lectoresDeRamas({ env = process.env } = {}) {
+  const platform = require(path.join(RAIZ, 'scripts', 'lib', 'platform', 'platform.js'));
+  const { hostOf } = require(path.join(RAIZ, 'scripts', 'tools', 'merge-pr.js'));
+  return {
+    puntaDe: (repo, rama, ms) => require('./ci-red-lane.js').leerPunta(repo, rama, ms),
+    listar: async (r, ms) => {
+      const where = hostOf(r.repo);
+      if (where.problem) return { ok: false, reason: 'no_medido', detail: where.problem };
+      const repo = platform.identityFromRemote(where);
+      if (!repo) return { ok: false, reason: 'sin_plataforma', detail: `${r.nombre}: su remoto no es de una plataforma conocida` };
+      return platform.run('change-request.list', { deadlineMs: Date.now() + ms, checks: false }, { env, repo, tree: RAIZ });
+    },
+  };
+}
+
 async function main(argv) {
+  const b = argv.indexOf('--branches');
+  if (b >= 0) {
+    const archivo = argv[b + 1];
+    let lista;
+    try { lista = JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch (e) { process.stderr.write(`pr-build-wait: no pude leer ${archivo} (${e.message})\n`); return 2; }
+    try { fs.rmSync(archivo, { force: true }); } catch (_) { /* queda; no cambia la espera */ }
+    const { stateDir } = require('./state-dir.js');
+    const r = await esperarRamas({ lista, stateDir: stateDir(), leer: lectorReal(), ...lectoresDeRamas(),
+      esperaMs: entero(process.env.TYCON_PR_BUILD_WAIT_MIN, 90) * 60000, cadaMs: entero(process.env.TYCON_PR_BUILD_WAIT_POLL_S, 60) * 1000 });
+    return r.estado === 'listos' || r.estado === 'sin-pedidos' ? 0 : 1;
+  }
   const k = argv.indexOf('--file');
   const archivo = k >= 0 ? argv[k + 1] : null;
-  if (!archivo) { process.stderr.write('uso: pr-build-wait.js --file <lista de pedidos>\n'); return 2; }
+  if (!archivo) { process.stderr.write('uso: pr-build-wait.js --file <lista de pedidos> | --branches <lista de ramas>\n'); return 2; }
   let lista;
   try { lista = JSON.parse(fs.readFileSync(archivo, 'utf8')); } catch (e) { process.stderr.write(`pr-build-wait: no pude leer ${archivo} (${e.message})\n`); return 2; }
   try { fs.rmSync(archivo, { force: true }); } catch (_) { /* queda; no cambia la espera */ }
@@ -178,4 +256,4 @@ function puntaMovida(lista) {
 
 if (require.main === module) main(process.argv.slice(2)).then((c) => process.exit(c), (e) => { process.stderr.write(`pr-build-wait: ${e.message}\n`); process.exit(2); });
 
-module.exports = { esperar, texto, avisar, etapaQueFallo, lectorReal, cerrarArreglo, puntaMovida, main };
+module.exports = { esperar, texto, avisar, etapaQueFallo, lectorReal, cerrarArreglo, puntaMovida, main, esperarRamas };
