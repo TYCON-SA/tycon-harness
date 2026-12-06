@@ -221,7 +221,7 @@ Un «no pude preguntar» nunca es «está en verde».
 ⏸ Pedido #<id> abierto en borrador — <url>
    <source> → <target>, sin auto-completar: este repo entra sólo con el sí del dueño.
    Pasale el número a quien da el sí. Con el sí se publica con las banderas de cierre
-   (en Azure DevOps: --draft false --auto-complete true --squash false --delete-source-branch <true|false>).
+   (las dice el freno de pedidos hechos a mano).
 ```
 
 **Con `merged: true` (GitHub)**, traer la destino y comprobar que su número de versión subió:

@@ -18,7 +18,6 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 
 const ARNES = path.join(__dirname, '..', '..');
-const GITHUB_HOSTS = new Set(['github.com', 'ssh.github.com']);
 
 const minuscula = (v) => { const s = String(v == null ? '' : v); try { return decodeURIComponent(s).toLowerCase(); } catch { return s.toLowerCase(); } };
 
@@ -64,15 +63,17 @@ function markedByRepo(dir) {
   return false;
 }
 
-/** La identidad del repo de una dirección de remoto (`{ platform, org, project?, repo }`), o null si no se lee. */
+/**
+ * La identidad del repo de una dirección de remoto, sin nombrar su plataforma: `{ org, project?, repo }` (la organización
+ * es todo lo que va antes del repo en la ruta, o la que lee harness-repo.js con su proyecto), o null si no se lee. Sin
+ * plataforma, `sameRepo` la compara por lo que dice.
+ */
 function identityOfUrl(url) {
-  const H = require('./harness-repo.js');
-  const az = H.identidadAzure(url);
-  if (az) return { platform: 'azure', org: az.org, project: az.proyecto, repo: az.repo };
-  const id = H.identidadRemoto(url);
-  const partes = id ? id.ruta.split('/') : [];
-  if (id && GITHUB_HOSTS.has(id.host) && partes.length === 2) return { platform: 'github', org: partes[0], repo: partes[1] };
-  return null;
+  const id = require('./harness-repo.js').identidadRemoto(url);
+  if (!id) return null;
+  if (id.proyecto) return { org: id.org, project: id.proyecto, repo: id.repo };
+  const partes = id.ruta.split('/');
+  return partes.length >= 2 ? { org: partes.slice(0, -1).join('/'), repo: partes[partes.length - 1] } : null;
 }
 
 /** La identidad del `origin` del repo de la carpeta, o null si no tiene o no se lee. */

@@ -36,7 +36,7 @@ test('OwnerApproval_MarkedFolder_OnlyForItsRepo @T-568', () => {
   fs.mkdirSync(sub);
   assert.strictEqual(OA.markedByRepo(sub), true, 'desde una subcarpeta lee el del repo');
   const folder = OA.folderRepo(sub);
-  assert.deepStrictEqual(folder, { platform: 'azure', org: 'acme', project: 'producto', repo: 'backend' });
+  assert.deepStrictEqual(folder, { org: 'acme', project: 'producto', repo: 'backend' });
   assert.strictEqual(OA.requiresOwnerYes({ target: { platform: 'azure', org: 'acme', project: 'Producto', repo: 'Backend' }, folder, marked: true }), true);
   assert.strictEqual(OA.requiresOwnerYes({ target: { platform: 'azure', org: 'acme', project: 'Producto', repo: 'Frontend' }, folder, marked: true }), false);
   // la clave fuera de `merge:` no cuenta
@@ -45,7 +45,7 @@ test('OwnerApproval_MarkedFolder_OnlyForItsRepo @T-568', () => {
 });
 
 test('OwnerApproval_GithubRemoteAndMaintainersFile @T-568', () => {
-  assert.deepStrictEqual(OA.identityOfUrl('git@github.com:Acme/Widgets.git'), { platform: 'github', org: 'acme', repo: 'widgets' });
+  assert.deepStrictEqual(OA.identityOfUrl('git@github.com:Acme/Widgets.git'), { org: 'acme', repo: 'widgets' });
   assert.strictEqual(OA.identityOfUrl('/una/carpeta'), null);
   const root = tmp('arnes-');
   assert.strictEqual(OA.maintainersRepo(root), null);
