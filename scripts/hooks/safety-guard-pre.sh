@@ -751,8 +751,9 @@ fi
 # emergencia (lib/harness-sign.js), que la consumiría. Mira el comando sin comillas (`si''gn` es `sign`), con `sign`
 # como palabra suelta seguida de cualquier signo (`sign;true`, `sign|…`, `sign>x`). Lo que no ve: el nombre armado en
 # una variable, una copia con otro nombre o un comodín; para eso `sign` mira además quién lo lanzó y no firma si viene
-# de la herramienta. Un comando que sólo lee la biblioteca (`grep`, `cat`, `git log`…) no la corre: eso lo decide el
-# lector de marker-command.js, y si no está, se cae o no contesta en 5 s, frena. La salida va a un archivo: un programa
+# de la herramienta. Con la biblioteca, frena sólo el comando que la puede CORRER: leerla,
+# buscarla, mostrarla, guardarla en git y correr sus pruebas pasa. Lo decide el lector de marker-command.js (`leerFirma`),
+# y si no está, se cae o no contesta en 5 s, frena. La salida va a un archivo: un programa
 # colgado que dejó un hijo no la deja abierta. El archivo va en $TMPDIR con plantilla: en macOS, `mktemp` sin argumentos
 # usa la carpeta temporal del sistema aunque $TMPDIR diga otra, y en un encierro que sólo deja escribir en $TMPDIR (la
 # corrida aislada de los humos) no lo crearía, y el freno frenaría lo que sólo lee. Con un $TMPDIR que no sirve (borrado
