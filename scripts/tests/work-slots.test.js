@@ -274,3 +274,41 @@ test('S14 TyconWorktree_SlotDelegates: tycon-worktree.sh slot es un atajo al mis
   assert.strictEqual(r.status, 0, r.stderr);
   assert.ok(r.stdout.includes(slot(t, 1)), r.stdout);
 });
+
+// A session transcript in `cwd`, as Claude Code leaves it: `~/.claude/projects/<cwd with - for />/<id>.jsonl`.
+function sessionIn(t, cwd, id, { ageMs = 0 } = {}) {
+  const dir = path.join(t.home, '.claude', 'projects', cwd.replace(/[/\\:]/g, '-'));
+  fs.mkdirSync(dir, { recursive: true });
+  const file = path.join(dir, `${id}.jsonl`);
+  fs.writeFileSync(file, `${JSON.stringify({ type: 'user', cwd, message: { role: 'user', content: 'trabajo' } })}\n`);
+  // stable-data: la ventana de vida del freno se mide contra la hora real, y el archivo tiene que ser de ahora
+  const when = new Date(Date.now() - ageMs);
+  fs.utimesSync(file, when, when);
+}
+
+// 🔴 Falla con: dar por libre un puesto sobre main sin cambios donde otra sesión sigue viva (la que lo soltó y sigue
+// ahí, o una que trabaja en él): el freno de git de esa copia frena el commit de quien lo tomó. La señal de vida es la
+// del freno (live-sessions.js), con su ventana, no un tiempo propio.
+test('T-560 T1 Take_SkipsSlotWithLiveSession: un puesto libre con otra sesión viva adentro no se toma; la propia y una quieta no cuentan', () => {
+  const t = toy({ cap: 2 });
+  assert.strictEqual(S.ensure(t.opts).ok, true);
+  sessionIn(t, slot(t, 1), 'otra-sesion');
+  const a = S.take({ ...t.opts, branch: 'feat/a', sessionId: 'la-mia' });
+  assert.strictEqual(a.ok, true, a.message);
+  assert.strictEqual(a.path, slot(t, 2), 'tomó el puesto donde vive otra sesión');
+  assert.strictEqual(branchOf(slot(t, 1)), '', 'cambió de rama el puesto de la otra sesión');
+  // el único libre que queda tiene una sesión viva: no se toma, y el mensaje dice por qué
+  const b = S.take({ ...t.opts, branch: 'feat/b', sessionId: 'la-mia' });
+  assert.strictEqual(b.ok, false);
+  assert.match(b.message, /otra sesión viva/);
+  assert.match(b.message, /otra-sesion/);
+  assert.strictEqual(g(t.repo, 'branch', '--list', 'feat/b'), '', 'no creó la rama');
+  // la sesión que toma no se cuenta a sí misma
+  const propia = S.take({ ...t.opts, branch: 'feat/c', sessionId: 'otra-sesion' });
+  assert.strictEqual(propia.path, slot(t, 1), propia.message);
+  // una sesión quieta más que la ventana del freno ya no ocupa el puesto
+  const u = toy({ cap: 1 });
+  assert.strictEqual(S.ensure(u.opts).ok, true);
+  sessionIn(u, slot(u, 1), 'vieja', { ageMs: 60 * 60 * 1000 });
+  assert.strictEqual(S.take({ ...u.opts, branch: 'feat/d', sessionId: 'la-mia' }).path, slot(u, 1));
+});
