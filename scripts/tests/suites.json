@@ -413,6 +413,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-588: el conversor de la cobertura de código (lcov de node --test a Cobertura XML, el formato que pide la subida de GitHub).",
+      "raiz": "arnes",
+      "ruta": "tests/lcov-to-xml.test.js",
+      "requiere": []
+    },
+    {
       "raiz": "arnes",
       "ruta": "tests/sync-codex-detection.test.sh",
       "requiere": []
