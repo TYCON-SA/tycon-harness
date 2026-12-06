@@ -133,6 +133,7 @@ In [pieces/pipeline.en.md](pieces/pipeline.en.md):
 - [skills/tycon-pipeline/scripts/lib/suite-times.js — times and concurrent suites](pieces/pipeline.en.md#skillstycon-pipelinescriptslibsuite-timesjs--times-and-concurrent-suites)
 - [skills/tycon-pipeline/scripts/lib/story-review-record.js — the story review before coding](pieces/pipeline.en.md#skillstycon-pipelinescriptslibstory-review-recordjs--the-story-review-before-coding)
 - [skills/tycon-pipeline/scripts/lib/runtime-waiver.js — the matrix signature record](pieces/pipeline.en.md#skillstycon-pipelinescriptslibruntime-waiverjs--the-matrix-signature-record)
+- [scripts/lib/work-modes.js — the work modes](pieces/pipeline.en.md#scriptslibwork-modesjs--the-work-modes)
 
 ## Nightly processes and the site
 

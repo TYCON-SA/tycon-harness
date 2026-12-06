@@ -52,3 +52,14 @@ test('Regresión: las claves de Azure DevOps y GitHub quedan como estaban', () =
   assert.strictEqual(clave({ platform: 'github', org: 'acme', repo: 'web' }), 'github/acme//web');
   assert.strictEqual(clave(null), '');
 });
+
+test('T15 OrgConfig_WorkModes_PideVersion @story-9.1 @ac-13 @ac-16', () => {
+  const sin = { version: 1, public: { platform: 'github', org: 'acme', repo: 'harness' }, coverage: { min: 80 } };
+  const antes = ORG.versionQuePide(sin);
+  const con = ORG.versionQuePide({ ...sin, work_modes: { urgent: {} } });
+  assert.ok(ORG.versionAtLeast(con.version, ORG.WORK_MODES_SINCE), `${con.version} >= ${ORG.WORK_MODES_SINCE}`);
+  assert.ok(con.claves.includes('work_modes'));
+  assert.deepStrictEqual(ORG.versionQuePide(sin), antes, 'sin la sección, lo mismo que hoy');
+  assert.ok(!antes.claves.includes('work_modes'));
+  assert.deepStrictEqual(antes, { version: ORG.COVERAGE_SINCE, claves: ['coverage'] });
+});

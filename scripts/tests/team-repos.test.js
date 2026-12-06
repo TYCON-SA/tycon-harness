@@ -1197,3 +1197,36 @@ test('OH18 OperationsConfig_PrecioDeEscrituraDeCache — los dos precios de escr
   const malo = OPS.parse(JSON.stringify(opsWithSite({ prices: { 'claude-opus-5-5': precio({ cache_escrita_5m: -1, cache_escrita_1h: '8' }) } })));
   assert.deepStrictEqual(paths(malo), ['site.prices.claude-opus-5-5.cache_escrita_1h', 'site.prices.claude-opus-5-5.cache_escrita_5m']);
 });
+
+// ── la sección `work_modes` (los modos de trabajo; cada modo lo valida lib/work-modes.js) ─────────────
+const WM = require(path.join(ROOT, 'scripts', 'lib', 'work-modes.js'));
+const unModo = () => JSON.parse(JSON.stringify(WM.FACTORY_MODES.find((m) => m.id === 'urgent')));
+
+test('T8 TeamRepos_WorkModes_ClaveConocida @story-9.1 @ac-6', () => {
+  const r = TEAM.parse(JSON.stringify({ ...goodTeam(), work_modes: { urgent: unModo() } }));
+  assert.strictEqual(r.ok, true, JSON.stringify(r.problems));
+  assert.deepStrictEqual(r.problems, []);
+  assert.strictEqual(r.sectionProblems, undefined);
+  assert.deepStrictEqual(r.data.work_modes, { urgent: unModo() });
+  assert.ok(TEAM.KEYS.includes('work_modes'));
+  assert.match(fs.readFileSync(path.join(ROOT, 'scripts', 'lib', 'team-repos.js'), 'utf8'), /^\/\/ {5}"work_modes": \{/m, 'la cabecera dice la sección');
+});
+
+test('T9 TeamRepos_WorkModes_FormaMala_SoloCaeLaSeccion @story-9.1 @ac-6 @ac-10', () => {
+  const formas = { lista: [unModo()], texto: 'urgente', 'un modo que es un número': { urgent: 3 } };
+  for (const [caso, work_modes] of Object.entries(formas)) {
+    const r = TEAM.parse(JSON.stringify({ ...goodTeam(), work_modes }));
+    assert.strictEqual(r.ok, true, caso);
+    assert.ok(r.sectionProblems && r.sectionProblems.work_modes.length, caso);
+    assert.strictEqual(r.data.work_modes, undefined, caso);
+    assert.deepStrictEqual(r.data, goodTeam(), `${caso}: el resto igual`);
+  }
+  assert.strictEqual(TEAM.parse(JSON.stringify({ ...goodTeam(), work_modes: { urgent: 3 } })).sectionProblems.work_modes[0].path, 'work_modes.urgent');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'team-repos-work-modes-'));
+  try {
+    fs.writeFileSync(path.join(dir, 'team-repos.json'), JSON.stringify({ ...goodTeam(), work_modes: formas.lista }));
+    const modos = WM.readModes({ tree: dir });
+    assert.deepStrictEqual(modos.active.map((m) => m.id), ['new-feature', 'improvement', 'small-change', 'urgent']);
+    assert.ok(modos.problems.some((p) => /work_modes: tiene que ser un objeto de modos/.test(p)), JSON.stringify(modos.problems));
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
