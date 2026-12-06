@@ -2023,7 +2023,6 @@
   var idx = 0;
   // primer slide de apéndice = el que tiene id apx-index
   var apxStart = slides.findIndex(function (s) { return s.id === 'apx-index'; });
-  var prefersReduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
   var progress = document.getElementById('progress');
   var counter = document.getElementById('counter');
@@ -2103,7 +2102,6 @@
   var touched = [];
   var texts = [];
   var attrList = [];
-  var links = [];
 
   function ln(el) { return el.localName; }
   function isEl(n) { return n.nodeType === 1; }
@@ -2115,7 +2113,6 @@
     if (exact) { var m = /^(\s*)([\s\S]*?)(\s*)$/.exec(raw); return { lead: m[1], key: m[2], trail: m[3] }; }
     return { lead: /^\s/.test(raw) ? ' ' : '', key: norm(raw), trail: /\s$/.test(raw) && raw.trim() ? ' ' : '' };
   }
-  function noTranslate(el) { return el.closest && el.closest('[translate="no"]'); }
 
   function hasText(el) {
     for (var c = el.firstChild; c; c = c.nextSibling) {
