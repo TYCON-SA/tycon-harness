@@ -45,6 +45,12 @@
       ]
     },
     {
+      "why": "lo que corre en la CI: el portón, el juez de la base y sus controles (T-574: el #2366 cambió el portón y su CI no pidió constancia)",
+      "paths": [
+        "scripts/ci/**"
+      ]
+    },
+    {
       "why": "los frenos",
       "paths": [
         "scripts/hooks/safety-guard*",

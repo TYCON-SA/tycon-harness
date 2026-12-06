@@ -299,7 +299,11 @@ function patronSensible(p) {
 }
 function requiereSensible(texto, lista) {
   const nombres = lista.map((n) => n.replace(/\.js$/, '').replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|');
-  return new RegExp(`(?:require\\s*\\(\\s*|from\\s+)['"\`](?:[^'"\`]*/)?(?:${nombres})(?:\\.js)?['"\`]`, 'i').test(texto);
+  const nombre = `['"\`](?:[^'"\`]*/)?(?:${nombres})(?:\\.js)?['"\`]`;
+  if (new RegExp(`(?:require\\s*\\(\\s*|from\\s+)${nombre}`, 'i').test(texto)) return true;
+  // la ruta armada: `require(path.join(raiz, 'lib', 'approvals.js'))`, con `path.resolve` o `join` suelto, o con `import(…)`;
+  // el nombre es el último argumento, y los argumentos pueden traer una llamada adentro (`os.homedir()`)
+  return new RegExp(`(?:require|import)\\s*\\(\\s*(?:path\\s*\\.\\s*)?(?:join|resolve)\\s*\\((?:[^()]|\\([^()]*\\))*?${nombre}\\s*\\)`, 'i').test(texto);
 }
 /**
  * La lista de lo sensible de `rev`: `{ patrones, requiere }`, o null si ese árbol no la trae (el pedido que la introduce).
