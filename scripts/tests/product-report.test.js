@@ -120,3 +120,28 @@ test('T5 Parte_Out_EscribeElArchivo @T-523', () => {
   assert.match(fs.readFileSync(out, 'utf8'), /## Lo nuevo/);
   assert.match(r.out, /parte\.md/);
 });
+
+test('T6 Parte_UnaHistoriaVariosPedidos_UnRenglon @T-523', () => {
+  const repo = semana();
+  pedido(repo, 15, 'fix(coordinación, T-541): el aviso del freno es sólo de la persona', '2026-12-05T12:00:00Z');
+  const r = parte(['--repo', repo]);
+  assert.strictEqual(r.code, 0, r.err);
+  assert.match(r.out, /- T-541: el cierre no cobra lo ajeno \(#11, #15\)/);
+  assert.doesNotMatch(r.out, /el aviso del freno es sólo de la persona/, 'el segundo pedido va en el renglón del primero');
+});
+
+test('T7 Parte_Mantenimiento_SoloLaCuenta @T-523', () => {
+  const repo = semana();
+  const r = parte(['--repo', repo]);
+  assert.strictEqual(r.code, 0, r.err);
+  assert.match(r.out, /1 de mantenimiento/);
+  assert.doesNotMatch(r.out, /## Mantenimiento|sube una dependencia/);
+});
+
+test('T8 Parte_JsonPorTubo_Entero @T-523', () => {
+  const repo = semana();
+  for (let i = 0; i < 30; i++) aplastado(repo, 100 + i, `fix(x, T-${900 + i}): ${'un arreglo largo '.repeat(150)}`, '2026-12-03T12:00:00Z');
+  const r = spawnSync('sh', ['-c', `"${process.execPath}" "${TOOL}" --repo "${repo}" --since 2026-11-29 --until 2026-12-05 --json | cat`], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 });
+  assert.strictEqual(r.status, 0, r.stderr);
+  assert.strictEqual(JSON.parse(r.stdout).repos[0].pedidos.length, 34);
+});
