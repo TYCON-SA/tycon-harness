@@ -34,6 +34,10 @@ if (require.main === module) { try { require('../lib/node-floor.js').guard(); } 
  * (en tandas de 15, el tope de `buildPrompt`), y recomienda como mucho 30. Una propuesta nueva nace redactada o descartada
  * con su motivo; las demás esperan, sin archivo, a la noche siguiente.
  *
+ * El informe del día cuenta aparte los candidatos que se repiten en 2 o más máquinas (`dos_o_mas_maquinas`): cuántos hay,
+ * cuántos ya tenían propuesta y, por cada filtro de ruido en el orden en que se aplica, cuántos llegan y cuántos siguen.
+ * Sólo números: dice en qué filtro se pierden los candidatos del equipo, para decidir el umbral sin mirar los patrones.
+ *
  * Uso: node scripts/instincts/instinct-nightly.js --profile <team-profile.json> --team-repos <team-repos.json>
  *        --mailbox <carpeta del espejo> --operations <árbol de operaciones> --today <AAAA-MM-DD> [--no-push] [--json]
  *   --no-push: escribe en el disco y no guarda (la ejecución de prueba del pipeline, `efectos=false`).
@@ -151,6 +155,23 @@ function motivoDeRuido({ repo, summary }) {
   if (!resumen) return 'conteo_sin_leccion';
   if (patronesDeCarpeta().some((re) => re.test(String(repo || '')) || re.test(resumen))) return 'carpeta_de_trabajo';
   return RUTA_DE_UNA_MAQUINA.test(String(repo || '')) || RUTA_DE_UNA_MAQUINA.test(resumen) ? 'ruta_de_una_maquina' : null;
+}
+
+// Los filtros de ruido en el orden en que la noche los aplica: un candidato cae en el primero que le corresponde
+const ORDEN_DEL_RUIDO = Object.freeze(['conteo_sin_leccion', 'carpeta_de_trabajo', 'ruta_de_una_maquina', 'repo_del_arnes']);
+/**
+ * El embudo de los candidatos de 2 o más máquinas, sólo números: cuántos hay, cuántos ya tenían propuesta y, por cada
+ * filtro de ruido en orden, cuántos llegan (`antes`) y cuántos siguen (`despues`). `nuevos` es lo que queda al final.
+ */
+function embudoDeDos({ candidatos, ya_propuestas: ya, ruido, nuevos }) {
+  let quedan = candidatos - ya;
+  const filtros = {};
+  for (const k of ORDEN_DEL_RUIDO) {
+    const antes = quedan;
+    quedan -= ruido[k];
+    filtros[k] = { antes, despues: quedan };
+  }
+  return { candidatos, ya_propuestas: ya, filtros, nuevos };
 }
 
 // las secciones de team-repos.json que nombran un repo del arnés de la organización (no los productos)
@@ -510,7 +531,7 @@ function archivoDecidido(propuesta, { estado, por, el, texto = null, motivo = nu
 
 function informeVacio(fecha) {
   return { fecha, estado: null, motivo: null, parcial: false, uniones: null, maquinas: null, maquinas_sin_reportar: null,
-    personas: null, maquinas_sin_duenio: null, de_una_persona: null, candidatos: null, ya_propuestas: null, nuevas: null, en_espera: null, en_espera_por: null, con_redaccion: null, sin_redaccion: null, sin_completar: null,
+    personas: null, maquinas_sin_duenio: null, de_una_persona: null, dos_o_mas_maquinas: null, candidatos: null, ya_propuestas: null, nuevas: null, en_espera: null, en_espera_por: null, con_redaccion: null, sin_redaccion: null, sin_completar: null,
     descartadas: null, filtradas: null, recomendadas: null, sin_recomendacion: null, pendientes_total: null, ilegibles: null, dias_ilegibles: null, sin_repo: null, propuestas_ilegibles: null,
     modelo: null, revision: null, tokens: null };
 }
@@ -604,16 +625,22 @@ async function correrNoche(opts) {
   const nuevos = [];
   const aCompletar = [];
   let yaPropuestas = 0;
+  // los candidatos que se repiten en 2 o más máquinas, contados aparte para ver en qué filtro se pierden
+  const deDos = { candidatos: 0, ya_propuestas: 0, ruido: Object.fromEntries(ORDEN_DEL_RUIDO.map((k) => [k, 0])), nuevos: 0 };
   for (const c of candidatos) {
     const e = existentes.get(c.huella);
+    const enDos = c.maquinas >= 2;
+    if (enDos) deDos.candidatos++;
     // se juzga lo que guardaría la propuesta: lo filtrado no ocupa lugar en el tope ni queda en espera
     const ruido = motivoDeRuido({ repo: limpio(c.repo), summary: limpio(c.summary) })
       || (esDelArnes(limpio(c.repo), String(limpio(c.summary) || '').slice(0, 60).trim(), arnes) ? 'repo_del_arnes' : null);
     if (!e) {
       if (ruido) filtradas[ruido]++; else nuevos.push(c);
+      if (enDos) { if (ruido) deDos.ruido[ruido]++; else deDos.nuevos++; }
       continue;
     }
     yaPropuestas++;
+    if (enDos) deDos.ya_propuestas++;
     if (e.p.estado === 'pendiente' && e.p.redaccion == null && !ruido && !e.p.rechazo_sugerido) aCompletar.push(c);
   }
   // primero lo que ya espera una decisión sin redacción, después lo nuevo del equipo y, con su tope, lo de una persona
@@ -775,6 +802,7 @@ async function correrNoche(opts) {
     en_espera: Object.values(enEsperaPor).reduce((a, b) => a + b, 0), en_espera_por: enEsperaPor, con_redaccion: conRedaccion,
     sin_redaccion: sinRedaccion, sin_completar: sinCompletar, descartadas, filtradas, recomendadas, sin_recomendacion: sinRecomendacion,
     pendientes_total: pendientes.length, de_una_persona: { nuevas: nuevasDeUna, en_espera: deUnaEnEspera },
+    dos_o_mas_maquinas: embudoDeDos(deDos),
     tokens: tokens.informados ? { entrada: tokens.entrada, salida: tokens.salida } : null,
   });
   if (listo) informe.modelo.fallos = fallos;

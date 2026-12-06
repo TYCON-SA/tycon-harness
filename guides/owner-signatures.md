@@ -23,6 +23,10 @@ productos, y en cualquier máquina, sin lista de máquinas.
 - **La constancia la escribe el arnés, no el agente.** Queda en el registro común de firmas con vía `automatic`,
   firmante «arnés (firma de trámite)», quién la pidió, para qué sesión y qué se firmó. En la consola de la sesión queda un
   aviso de una línea. La carpeta del estado y el registro siguen protegidos: el agente no los escribe.
+- **Lo que la CI revisa con tu cuadro no sale solo.** Con la regla del cuadro en freno, una firma cuya constancia la CI
+  pide con tu cuadro (refirmar los controles tras traer main, un cambio de control, una exención) no la da el arnés ni la
+  coordinadora por delegación, aunque el perfil la liste: saldría sin cuadro y el pedido no entraría. Te llega su cuadro,
+  y con tu click la constancia del pedido que había salido sin él se reescribe en el mismo archivo.
 - **Las listas se cambian sólo en el perfil del equipo**, con un pedido a ese repo. Una organización que quiere devolverle
   una firma a la persona la saca de `approvals.delegated_signing` o la pone en `approvals.owner_only`.
 - **A una persona le quedan**: el cambio de controles (`control-change`), lo irreversible y producción (todo el nivel 3,
@@ -281,8 +285,9 @@ la conversación.
 **A distancia, igual.** Si la sesión tiene el control remoto encendido, el cuadro lo podés contestar desde claude.ai o
 desde el teléfono, en la sesión que firma o en la coordinadora: tu click firma el plan, también el de una historia
 delicada. Es el mismo cuadro con la misma prueba: la pregunta la arma el freno, el agente no puede contestarla, el click
-sirve una vez para ese plan y vence a los 30 minutos. Lo probado es el click desde el teléfono; desde claude.ai en un
-navegador no se midió. Tu «aprobado» escrito sobre esa pregunta también sigue valiendo.
+sirve una vez para ese plan y vence a los 30 minutos. Está probado el click desde el teléfono y, desde el 6/12/2026,
+también desde claude.ai en un navegador: el dueño firmó así el cuadro de un cambio de control y la constancia quedó
+escrita. Tu «aprobado» escrito sobre esa pregunta también sigue valiendo.
 Lo que hoy sólo se firma en la terminal (la emergencia) sigue ahí, con o sin control remoto. Las demás firmas de nivel 3
 (`control-change`, `escape:TYCON_NEW_NAMES`, `escape:merge-bypass`, `escape:external-pr`, `escape:origin-change` y `escape:global-git-config`) se aprueban como en la
 máquina, así que también a distancia.
@@ -323,7 +328,10 @@ Lo que tiene que cumplir esa aprobación:
   siendo la segunda llave: un pedido que cambia un control pide la constancia de `control-change`, y sin ella sale en
   rojo. Antes del cuadro, la sesión te muestra la salida de `run-base-controls.sh pending` y el diff de esas rutas; nada
   lo frena, es lo que se espera de ella. El cuadro dice qué cambia, por qué y el riesgo, con lo que escribió la sesión en
-  sus commits; cuántos archivos toca y de qué zonas va en el detalle.
+  sus commits; cuántos archivos toca y de qué zonas va en el detalle. En una máquina con el arnés instalado, la firma va
+  con el guion del instalado: si la sesión la pide con el de una copia, la ventana la niega antes de pedirte el click y
+  le da el mismo comando con la ruta del instalado. Así tu click no se gasta en un comando que otro freno no deja correr
+  (T-582).
 - **El cambio de controles se explica primero.** El cuadro de `control-change` dice, después de lo que se aprueba, qué
   cambia en el comportamiento del control (qué deja de frenar, qué empieza a frenar), por qué y el riesgo concreto de ese
   cambio. Lo escribe la sesión que hizo el cambio, en sus commits, con tres renglones: `Cambia-control: …`,
@@ -331,7 +339,11 @@ Lo que tiene que cumplir esa aprobación:
   si la explicación cambia, tu click ya no vale. Si el cambio no explica nada, el cuadro lo dice («el cambio no explica
   qué hace, por qué ni su riesgo») en vez de rellenar; si falta uno de los tres, dice «el cambio no lo dice». La sesión,
   cuántos archivos y líneas toca, dónde está el diff y el «si sale mal» de siempre van al detalle. Las demás firmas
-  mantienen el cuadro de arriba.
+  mantienen el cuadro de arriba. El renglón `Cambia-control:` también anuncia la constancia (T-575). Con la regla
+  `declared_control_change` del inventario de controles en `block`, la CI deja en rojo el pedido que lo trae hasta que
+  llega tu firma, aunque el cambio no afloje nada que la revisión vea, y un pedido encolado antes no entra sin ella. Hoy
+  está en `shadow` hasta el 5/1/2027: la CI anota «habría frenado» y deja pasar. En el último mes, 197 de los 615
+  pedidos con ese renglón entraron sin constancia. Pasarla a frenar, o sacarla, lo decidís vos al vencer.
 - **Un click dado sobre el formato viejo no vale después de actualizar.** Si la pregunta cambió con el mismo código (el
   formato nuevo del arnés, o un texto alterado), la firma no se da, el renglón queda en la lista y la aprobación no se
   gasta: el motivo lo dice y hace falta un click nuevo.

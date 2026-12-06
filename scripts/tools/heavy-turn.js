@@ -24,7 +24,8 @@
  *   take --what <qué corre> --process <pid>     0 = turno tomado (o no hay coordinadora) · 77 = no hay lugar, y dice por qué
  *   release --process <pid>                     suelta el lugar de ese proceso (el de otro no lo toca) y saca de la fila
  *                                               la espera de la sesión que lo llama, si quedó
- *   release --reserve                           suelta la reserva (la coordinadora, o la sesión que la puso)
+ *   release --reserve                           suelta la reserva (la coordinadora, la sesión que la puso o la sesión
+ *                                               para la que es)
  *   drop-wait [--session <sesión>]              saca de la fila la espera propia; la de otra sesión, sólo la coordinadora
  *   grant --to <sesión>                         el «arrancá» de la coordinadora para una sesión de la fila (2 = no se puede)
  *   reserve --for "<qué>" [--to <sesión>]       la coordinadora reserva el turno para revisores o un pase, de una sesión (77 = ya corre una)
@@ -36,6 +37,10 @@
  * cerrada); mientras un «arrancá» está vigente, nadie más lo toma. La reserva (`suite-reserve.json`) lo toma a nombre de
  * lo que la coordinadora lanzó y no tiene proceso: vence a los 90 min, o a los 10 con su sesión cerrada. Quien no es un
  * portón (la suite rápida, `queue: false`) no entra a la fila ni gasta el «arrancá» de su sesión.
+ * El pase frenado por falta de turno también entra a la fila (scripts/hooks/agile-pass-turn.js). Con el turno libre del
+ * todo, owner-wait de la coordinadora se lo da a la primera de la fila (`giveTurn`: la reserva para un pase, el «arrancá»
+ * para un portón), y la despierta cuando una reserva vence sin soltarse o se reemplaza por la de otra sesión
+ * (`lastReserve`), para que le avise a la sesión dueña (@T-580).
  *
  * Un portón que no toma el turno (acotado, de menos suites que el corte) igual borra la espera anotada de su sesión al
  * arrancar (`gateStarted`) y, con coordinadora, se anota en `<estado>/coordination/gates/<pid>.json` mientras corre: la
@@ -114,7 +119,8 @@ function coordinator({ home, env, arnes }) {
   return s && s.alive ? role : null;
 }
 
-const readTurn = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8')); } catch { return null; } };
+// sin la marca de orden de bytes del principio: un archivo escrito en Windows (PowerShell, un editor) la puede traer
+const readTurn = (file) => { try { return JSON.parse(fs.readFileSync(file, 'utf8').replace(/^\uFEFF/, '')); } catch { return null; } };
 // Vale el turno de un proceso vivo y de menos de TURN_MAX_MS: una suite colgada o un pid reusado no frenan para siempre.
 const inForce = (t, now) => Boolean(t && alive(Number(t.pid)) && !(Number.isFinite(t.at) && now - t.at >= TURN_MAX_MS));
 
@@ -428,6 +434,35 @@ function reserveInForce({ home = require('os').homedir(), now = Date.now() } = {
   return now - r.at < GRANT_MS || sessionAlive(home, r.sid) ? r : null;
 }
 
+/**
+ * La última reserva escrita, vigente o no, para quien mira (el estado de la coordinación, owner-wait): `{ ...r, inForce,
+ * venceAt, vencio }` o null. `vencio`: 'tiempo' (pasaron RESERVE_MS) o 'sesion' (su sesión se cerró y pasaron GRANT_MS);
+ * null si sigue vigente. Una vencida queda escrita hasta que la sueltan: nadie sabe si lo reservado terminó (@T-580).
+ */
+function lastReserve({ home = require('os').homedir(), now = Date.now() } = {}) {
+  const r = readTurn(reserveFile(home));
+  if (!r || !Number.isFinite(r.at)) return null;
+  const inForce = Boolean(reserveInForce({ home, now }));
+  const vencio = inForce ? null : now - r.at >= RESERVE_MS ? 'tiempo' : 'sesion';
+  return { ...r, inForce, venceAt: r.at + RESERVE_MS, vencio };
+}
+
+// lo que se espera para un pase o un abanico de agentes: el turno se le da con la reserva, no con el «arrancá» (un pase no
+// tiene proceso que tome el turno, y el «arrancá» vence a los 10 minutos con el pase corriendo)
+const PARA_UN_PASE = /\b(pase|adversari\w*|workflow)\b/i;
+
+/**
+ * Le da el turno libre a la primera de la fila, a nombre de la coordinadora (lo llama owner-wait, que corre en su
+ * sesión): la reserva para ella si espera un pase, el «arrancá» si espera un portón. `{ ok, code, message, como }` (@T-580).
+ */
+function giveTurn({ home = require('os').homedir(), env = process.env, arnes, to, what, now = Date.now() } = {}) {
+  if (PARA_UN_PASE.test(String(what || ''))) {
+    const r = reserve({ home, env, arnes, what: oneLine(what) || 'pase adversarial', to, now });
+    return { ...r, como: 'reserva' };
+  }
+  return { ...grant({ home, env, arnes, to, now }), como: 'arranca' };
+}
+
 // ¿Hay una coordinadora designada y viva? Sin ella no hay quien dé el «arrancá».
 function designatedAlive(home) {
   const d = designacionVigente({ home });
@@ -479,15 +514,17 @@ function reserve({ home = require('os').homedir(), env = process.env, arnes, wha
   const running = holders({ home, now });
   if (running.length) return { ok: false, code: BUSY_EXIT, message: `No reservo: ya corre ${running.map(describe).join(' y ')}. La reserva no la pisa: esperá que termine.` };
   writeWhole(reserveFile(home), { sid, session: sessionName(home, sid), what: oneLine(what), at: now, ...(para ? { to: para.sid, toSession: sessionName(home, para.sid) } : {}) });
+  // la sesión para la que se reserva ya no espera: sale de la fila, o la próxima vuelta se la daría de nuevo
+  if (para) dropWait(home, para.sid);
   return { ok: true, code: 0, message: `turno reservado para «${oneLine(what)}»${para ? ` de ${sessionName(home, para.sid)}` : ''} hasta release --reserve, o ${RESERVE_MS / 60000} min` };
 }
 
-/** Suelta la reserva; la suelta la coordinadora o la sesión que la puso. */
+/** Suelta la reserva; la suelta la coordinadora, la sesión que la puso o la sesión para la que es (@T-580). */
 function releaseReserve({ home = require('os').homedir(), env = process.env, arnes } = {}) {
   const sid = env.CLAUDE_CODE_SESSION_ID || env.CODEX_SESSION_ID || null;
   const r = readTurn(reserveFile(home));
   if (!r) return false;
-  if (r.sid !== sid && coordinatorSession({ home, env, arnes, sid }).why) return false;
+  if (r.sid !== sid && !(r.to && r.to === sid) && coordinatorSession({ home, env, arnes, sid }).why) return false;
   try { fs.unlinkSync(reserveFile(home)); return true; } catch { return false; }
 }
 
@@ -790,4 +827,4 @@ function main(argv) {
 
 if (require.main === module) process.exitCode = main(process.argv.slice(2));
 
-module.exports = { take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, readWait, swapFree, userProcs, GRANT_MS, RESERVE_MS, describe, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };
+module.exports = { take, release, leaveQueue, holder, holders, coordinator, secondTurnFloor, grant, reserve, releaseReserve, grantInForce, lastGrant, reserveInForce, lastReserve, giveTurn, PARA_UN_PASE, noteWait, dropWait, readWait, swapFree, userProcs, GRANT_MS, RESERVE_MS, describe, turnFile, slotFiles, SECOND_HEAVY_MIN_FREE_PCT, clearWait, gateStarted, gateEnded, lightStarted, lightEnded, gatesRunning, runningSids, isTurnWait, besidePass, besideRecheck, freeMemory, suitesOf, describeGate, BUSY_EXIT, BESIDE_PASS_MAX_SUITES, BESIDE_PASS_MIN_FREE_PCT };

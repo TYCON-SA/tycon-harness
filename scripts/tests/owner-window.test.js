@@ -922,6 +922,16 @@ test('OwnerWindow_Refirma_DelegadaSinVentana + OwnerWindow_RefirmaNoComprobada_P
   let casa = casaConDesignada(t);
   let pedidoAlClasificador = null;
   const refirma = (palabras, cwd) => { pedidoAlClasificador = { palabras, cwd }; return { clase: 'refresh-after-main', refirma_de: 'h'.repeat(64) }; };
+  // con la regla del cuadro en freno, la refirma no se delega: su constancia saldría sin el cuadro del dueño y el portón
+  // la rechazaría (T-583). Va a la ventana del dueño
+  const enFreno = pedir(casaConDesignada(t), cmd, { evento: { ...DE_LA_COORD, cwd: '/r' }, delegacion: delegacionReal(), clasificar: refirma });
+  assert.notStrictEqual(enFreno.via, 'delegacion', enFreno.texto);
+  assert.deepStrictEqual(enFreno.firmas, ['refresh-after-main']);
+  // con la regla en aviso, se delega como siempre
+  const SRA = require('../lib/signed-record-approval.js');
+  const modoAntes = SRA.MODO;
+  SRA.MODO = 'aviso';
+  t.after(() => { SRA.MODO = modoAntes; });
   let r = pedir(casa, cmd, { evento: { ...DE_LA_COORD, cwd: '/r' }, delegacion: delegacionReal(), clasificar: refirma });
   assert.strictEqual(r.decision, 'allow', r.texto);
   assert.strictEqual(r.via, 'delegacion');
@@ -5004,6 +5014,74 @@ test('T1 Decidir_ScriptWithoutExecBit_DeniesWithoutSpendingTheClick @fila-263', 
     const s = pedir(casaNueva(t), cmd, { aprobaciones: conClick([]) });
     assert.doesNotMatch(s.texto || '', /permiso de ejecución/, cmd);
   }
+});
+
+// T-582 (el #2382 de la MacBook): la firma de un cambio de control corrida con el guion de una copia de trabajo, en una
+// máquina con el arnés instalado. El freno de las escrituras por consola la niega (sólo el instalado escribe una
+// constancia), pero corre a la vez que éste: el click del dueño se gastaba en un comando que no corría, y al repetir con
+// la ruta del instalado ya no había click. Se niega antes de la ventana y del gasto, con el comando y la ruta del
+// instalado. 🔴 rojo con el código de antes: el click se gastaba y el comando no corría.
+function casaConArnesInstalado(t) {
+  const casa = casaNueva(t);
+  const inst = fs.mkdtempSync(path.join(os.tmpdir(), 'owner-window-instalado-'));
+  t.after(() => fs.rmSync(inst, { recursive: true, force: true }));
+  fs.mkdirSync(path.join(casa, '.tycon', 'state'), { recursive: true });
+  fs.mkdirSync(path.join(inst, 'scripts', 'ci'), { recursive: true });
+  fs.writeFileSync(path.join(inst, 'scripts', 'install-tycon-hooks.sh'), '#!/bin/sh\n');
+  fs.writeFileSync(path.join(inst, 'scripts', 'ci', 'run-base-controls.sh'), '#!/usr/bin/env bash\nexit 0\n');
+  fs.symlinkSync(inst, path.join(casa, '.claude', 'tycon-harness'));
+  fs.writeFileSync(path.join(casa, '.tycon', 'state', 'harness-state.json'), '{"sources":[{"kind":"release"}]}');
+  return { casa, inst: fs.realpathSync(inst) };
+}
+test('T-582 Decidir_ControlSignatureWithCopyScript_DeniesWithoutSpendingTheClick', { skip: process.platform === 'win32' }, (t) => {
+  const { casa, inst } = casaConArnesInstalado(t);
+  const instalado = path.join(inst, 'scripts', 'ci', 'run-base-controls.sh');
+  const resto = 'approve --root /r --base main --range main...HEAD --out .github/control-changes/ --expect abc --for-session ses-a';
+  const usos = [];
+  // la ruta entera de una copia: se niega sin pedir la ventana ni gastar el click, y da el comando con el instalado
+  const r = pedir(casa, `bash ${CONTROLES} ${resto}`, { aprobaciones: conClick(usos) });
+  assert.strictEqual(r.decision, 'deny', r.texto);
+  assert.match(r.texto, /guion del arnés instalado, no con el de una copia/);
+  assert.ok(r.texto.includes(`bash ${instalado} ${resto}`), r.texto);
+  assert.deepStrictEqual(usos, [], 'el click sigue sin usar');
+  // relativa a la carpeta del evento (la copia del repo): igual
+  const rel = pedir(casa, `bash scripts/ci/run-base-controls.sh ${resto}`, { evento: { cwd: RAIZ }, aprobaciones: conClick(usos) });
+  assert.match(rel.texto || '', /guion del arnés instalado/, 'relativa al cwd del evento');
+  // la refirma tras traer main usa el mismo guion: también
+  assert.deepStrictEqual(usos, [], 'el click sigue sin usar');
+  // el guion del instalado, por su ruta real, por el enlace o con la tilde: esta negativa no aplica
+  for (const c of [`bash ${instalado} ${resto}`, `bash ${path.join(casa, '.claude', 'tycon-harness', 'scripts', 'ci', 'run-base-controls.sh')} ${resto}`, `bash ~/.claude/tycon-harness/scripts/ci/run-base-controls.sh ${resto}`]) {
+    const ok = pedir(casa, c, { aprobaciones: conClick([]) });
+    assert.doesNotMatch(ok.texto || '', /no con el de una copia/, c);
+  }
+  // sin el arnés instalado (un clon que mantiene el arnés) decide el resto como siempre
+  const sin = pedir(casaNueva(t), `bash ${CONTROLES} ${resto}`, { aprobaciones: conClick([]) });
+  assert.doesNotMatch(sin.texto || '', /no con el de una copia/);
+});
+
+test('T-582 ControlSignatureWithCopyScript_WindowsPaths', () => {
+  const raices = ['D:/casa/.tycon/harness'];
+  const o = { plataforma: 'win32', raices, existe: () => true, cwd: 'D:/casa/src/tycon-harness', casa: 'D:/casa' };
+  const f = (c) => ow.firmaDeControlConGuionDeCopia(c, o);
+  // el instalado con la barra invertida, con la letra de unidad, con la ruta de Git Bash o en otra caja: no es copia
+  assert.strictEqual(f("bash 'D:\\casa\\.tycon\\harness\\scripts\\ci\\run-base-controls.sh' approve --root x"), null);
+  assert.strictEqual(f('bash D:/casa/.tycon/harness/scripts/ci/run-base-controls.sh approve --root x'), null);
+  assert.strictEqual(f('bash /d/casa/.tycon/harness/scripts/ci/run-base-controls.sh approve --root x'), null);
+  assert.strictEqual(f('bash d:/CASA/.tycon/harness/scripts/ci/run-base-controls.sh approve --root x'), null);
+  // la copia, con la barra invertida, con Git Bash o relativa: se niega con el instalado en barras normales
+  for (const c of ["bash 'D:\\casa\\src\\tycon-harness\\scripts\\ci\\run-base-controls.sh' approve --root x",
+    'bash /d/casa/src/tycon-harness/scripts/ci/run-base-controls.sh approve --root x',
+    'bash scripts/ci/run-base-controls.sh approve --root x']) {
+    const m = f(c);
+    assert.ok(m && m.includes('bash D:/casa/.tycon/harness/scripts/ci/run-base-controls.sh approve --root x'), `${c}: ${m}`);
+  }
+  // con el fin de renglón de Windows (CRLF): la copia se niega igual, y el instalado pasa
+  assert.ok(f('bash scripts/ci/run-base-controls.sh approve --root x\r\n'));
+  assert.strictEqual(f('bash D:/casa/.tycon/harness/scripts/ci/run-base-controls.sh approve --root x\r\n'), null);
+  // otro guion de firma, u otro subcomando del mismo guion, no le toca
+  assert.strictEqual(f('node scripts/ci/marker.js approve --root x'), null);
+  // sin el guion en el instalado, no se sabe con qué firmar: decide el resto
+  assert.strictEqual(ow.firmaDeControlConGuionDeCopia('bash scripts/ci/run-base-controls.sh approve --root x', { ...o, existe: () => false }), null);
 });
 
 // El guion de los controles de la base va ejecutable en el repo: el instalador copia el permiso, y la forma directa corre

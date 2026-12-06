@@ -416,14 +416,23 @@ The harness controls this, not anyone's memory:
   `--to <session>`, the reservation belongs to that session: it launches what was reserved (its pass without the
   pipeline, the next point) and its gate takes the turn with no separate «go», even if it was in the queue. It is for
   one thing at a time: if its gate is already running, the pass hook blocks; with the pass in flight nothing stops its
-  gate, so the session does not run it until the pass ends. Other sessions wait until it is released.
+  gate, so the session does not run it until the pass ends. Other sessions wait until it is released. The session it is
+  for can also release it when it is done.
+- **A reservation that expires warns, and the free turn is given by itself.** On 6/12 Pinola-2 had the turn reserved for
+  its pass: the reservation expired after 90 minutes without anyone knowing, and the session stayed stuck for 63 minutes
+  believing it was waiting. Now `owner-wait` wakes the coordinator when a reservation expires without being released or
+  is replaced by another session's, and tells her whom to warn. An expired reservation that was not released holds the
+  turn until she releases or renews it, because what was reserved may still be running. With the turn fully free (no
+  large run, gate, pass in flight, reservation or «go» in force), `owner-wait` gives it to the first one in the queue:
+  the reservation if it waits for a pass, the «go» if it waits for a gate. The coordinator tells it to start.
+  `coordination.js status` shows the reservation, the «go» in force and the queue.
 - **The pass without the pipeline also asks for the turn.** A session without a pipeline run (one the coordinator
   opened for a fix, or a loose one) launches its pass with the Agent or Workflow tool, with no marker to count it. On
   23/11 at 05:45, with several of those at once, the machine ran out of processes. The `agile-pass-turn.js` hook looks
   at each launch: every Workflow (the fan-out of agents that fills the machine) and an Agent whose description or type
   says adversarial (small reviewers and searches do not count; the request text is not read). If the session has neither the «go» (`grant --to`) nor a
   reservation for it (`reserve --for "<what>" --to <session>`), or if its gate already runs with that reservation, it
-  blocks the launch, tells the session and the person who holds the turn and how to ask for it, and logs it in
+  blocks the launch, tells the session and the person who holds the turn, puts the session in the turn queue, and logs it in
   `gates.log` (`agile-pass-turn`). An error reading the turn or the designation does not block: it is logged as not
   measured. It does not look without a
   coordinator, at the coordinator itself, or at a pipeline session. `TYCON_AGILE_PASS_TURN=0` turns it off.

@@ -413,14 +413,22 @@ examen son llamadas al modelo y no piden turno. Lo controla el arnés, no la mem
   `--to <sesión>`, la reserva es de esa sesión: lanza lo reservado (su pase sin el pipeline, el punto que sigue) y su
   portón toma el turno sin otro «arrancá», aunque estuviera en la fila. Es para una cosa por vez: si su portón ya corre,
   el gancho del pase lo frena; con el pase en vuelo, nada frena a su portón, así que la sesión no lo corre hasta que el
-  pase termine. Las demás sesiones esperan hasta que se suelte.
+  pase termine. Las demás sesiones esperan hasta que se suelte. La suelta también la sesión para la que es, al terminar.
+- **La reserva que vence avisa, y el turno libre se da solo.** El 6/12 Pinola-2 tenía reservado el turno para su pase: la
+  reserva venció a los 90 minutos sin que nadie se enterara, y la sesión quedó 63 minutos trabada creyendo que esperaba.
+  Ahora `owner-wait` despierta a la coordinadora cuando una reserva vence sin soltarse o se reemplaza por la de otra
+  sesión, y le dice a quién avisarle. Una reserva vencida sin soltar frena el turno hasta que ella la suelte o la renueve,
+  porque lo reservado puede seguir corriendo. Con el turno libre del todo (sin ejecución grande, portón, pase en vuelo,
+  reserva ni «arrancá» vigente), `owner-wait` se lo da a la primera de la fila: la reserva si espera un pase, el «arrancá»
+  si espera un portón. La coordinadora le avisa que arranque. `coordination.js status` muestra la reserva, el «arrancá»
+  vigente y la fila.
 - **El pase sin el pipeline también pide turno.** Una sesión sin una ejecución del pipeline (la que abrió la coordinadora para
   un arreglo, o una suelta) lanza su pase con la herramienta Agent o Workflow, sin marcador que lo cuente. El 23/11 a las
   05:45, con varios de esos a la vez, la máquina se quedó sin procesos. El gancho `agile-pass-turn.js` mira cada
   lanzamiento: todo Workflow (el abanico de agentes que llena la máquina) y un Agent cuya descripción o tipo dice
   adversarial (los revisores chicos y las búsquedas no; el pedido no se mira). Si la sesión no tiene el «arrancá» (`grant --to`) ni una reserva para ella
   (`reserve --for "<qué>" --to <sesión>`), o si con esa reserva ya corre su portón, frena el lanzamiento, dice a la sesión
-  y a la persona quién tiene el turno y cómo pedirlo, y lo anota en `gates.log` (`agile-pass-turn`). Un error al leer el
+  y a la persona quién tiene el turno, la anota en la fila del turno y lo anota en `gates.log` (`agile-pass-turn`). Un error al leer el
   turno o la designación no frena: queda anotado como no medido. No mira sin coordinadora, en la coordinadora misma ni en una sesión del pipeline.
   `TYCON_AGILE_PASS_TURN=0` lo apaga.
 
