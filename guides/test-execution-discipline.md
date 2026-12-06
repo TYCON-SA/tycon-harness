@@ -132,6 +132,11 @@ paralelo. Lo que no puede leer (comillas sin cerrar, el texto de un shell armado
 El escape `TYCON_FULL_SUITE=1` vale cuando acompaña al comando de pruebas: como prefijo, con `env`, exportado o con
 `$env:` antes en el mismo comando. Nombrarlo en un texto (un `echo`, un mensaje de commit) no lo usa.
 
+Además, con el pase adversarial de la ejecución corriendo, la sesión no corre pruebas, ni acotadas ni `node --test`:
+los cazadores corren las suyas en ese rato, y una sesión que corre las propias les quita la máquina hasta que la
+herramienta los corta y sus lentes quedan sin medir. Se espera la notificación del pase. El mismo freno lo mide en
+sombra (regla `pase-abierto`, `scripts/lib/pass-open-tests.js`): anota sin frenar, hasta que una persona decida.
+
 ## Las suites del arnés: cuántas a la vez, cuáles corren y cuáles son las lentas
 
 - **Cuántas a la vez.** El portón (`test-gate.sh`) y las portables corren `min(núcleos menos dos, núcleos menos la

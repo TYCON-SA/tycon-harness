@@ -245,6 +245,20 @@ EOF
   exit 2
 }
 
+# Regla «pase-abierto» (scripts/lib/pass-open-tests.js): la sesión no corre pruebas mientras su pase adversarial está
+# corriendo; sus cazadores las corren en ese rato y las de la sesión les quitan la máquina. Va antes de la puerta rápida:
+# también una prueba acotada, y también `node --test`, que el lector de abajo no mira. Sólo se arranca Node si el texto
+# dice `test` o `jest`; la regla decide con el marcador de la ejecución, y deja pasar a un subagente (los cazadores).
+if [[ "$HAS_NODE" == "1" && "$CMD" =~ (test|jest) && "${TYCON_PASS_OPEN_TESTS:-}" != "0" ]]; then
+  _PASE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/lib/pass-open-tests.js"
+  if [[ -f "$_PASE" ]]; then
+    # con `||`: la trampa de ERR de arriba convertiría la salida 2 en un «deja pasar»
+    _PASE_RC=0
+    printf '%s' "$INPUT" | "$HNODE" "$_PASE" || _PASE_RC=$?
+    if [[ "$_PASE_RC" == "2" ]]; then exit 2; fi
+  fi
+fi
+
 # Puerta rápida: este freno corre en cada comando, y casi ninguno nombra una herramienta de pruebas. Sin nombrarla no
 # hay nada que decidir y se sale sin arrancar Node. La lista es la misma que NOMBRA en scripts/lib/test-scope.js.
 NOMBRA_PRUEBAS='dotnet|npm|pnpm|pnpx|yarn|bunx?|npx|vitest|jest|pytest|py\.test|(pwsh|powershell).*[[:space:]]-e'
