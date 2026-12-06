@@ -91,10 +91,12 @@
 #       cambio después la vuelve a pedir; la lista de la base vale y la del pedido no; sin lista no aplica y rota es «no
 #       pude correr»; lo que trajo main no cuenta; un sensible que es regla conserva su motivo; un sensible desparejo no
 #       ofrece la firma; `pending` dice que firma siempre. La paridad con save-ok.js: sensitive-parity.test.js
-#   T-575 BaseControls_DeclaredControlChange_AsksForSignature — el pedido con `Cambia-control:` en un commit pide la
-#       constancia aunque la base y el pedido pasen, también medido como lo mide la cola (un commit de mezcla); con
-#       ella pasa; sin la marca, el mismo cambio entra; la marca a mitad de renglón, vacía o que trajo main no cuenta;
-#       la de un commit de Windows (CRLF) sí; declarar sin cambiar ningún control avisa y no frena
+#   T-575 BaseControls_DeclaredControlChange_AsksForSignature — con la regla en «block», el pedido con
+#       `Cambia-control:` en un commit pide la constancia aunque la base y el pedido pasen, también medido como lo mide
+#       la cola (un commit de mezcla); con ella pasa; sin la marca, el mismo cambio entra; la marca a mitad de renglón,
+#       vacía o que trajo main no cuenta; la de un commit de Windows (CRLF) sí; declarar sin cambiar ningún control avisa
+#       y no frena. En «shadow» entra y anota que habría frenado (con la constancia, nada); vencida sigue sin frenar y lo
+#       dice; sin la regla no aplica; mal escrita es «no pude correr»; el inventario real la trae en sombra
 #
 # T12, T13 y T14 están en public-ci.test.sh (el workflow y el guion de la CI) y en la prueba de la 170 del repo de
 # mantenimiento (el yml que sólo existe ahí).
@@ -2485,12 +2487,22 @@ has "8.347-T18 …no ofrece la firma: hay que traer main" "${T}/s347-t18.out" "e
 
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
 # T-575 · el pedido que DECLARA un cambio de control (`Cambia-control:` en uno de sus commits, el renglón con que la sesión
-# lo explica para la firma) pide la constancia del dueño, aunque la base y el pedido pasen. El caso del #2366 (6/12):
-# cambió el código de un control sin aflojar nada que la base viera, su CI dio verde, se encoló y la cola lo mergeó
-# antes de que llegara la constancia que el mismo pedido anunciaba. Con esto el pedido está en rojo hasta que llega, y
-# la cola lo mide igual: un commit de mezcla como el que arma la cola sale rojo también.
+# lo explica para la firma) pide la constancia del dueño, aunque la base y el pedido pasen, si el inventario de la base
+# trae «declared_control_change» en «block»; en «shadow» anota lo que habría frenado y deja pasar. El caso del #2366
+# (6/12): cambió el código de un control sin aflojar nada que la base viera, su CI dio verde, se encoló y la cola lo
+# mergeó antes de que llegara la constancia que el mismo pedido anunciaba. Con la regla en «block» el pedido está en rojo
+# hasta que llega, y la cola lo mide igual: un commit de mezcla como el que arma la cola sale rojo también.
 # 🔴 mutación: sin leer la marca, el pedido que la trae sale «entra sin constancia» (el gemelo sin la marca lo muestra)
 # ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# t575_base <carpeta> <regla json | -> : la base con la regla en su inventario (- sin la clave), y la rama del pedido
+t575_base() {
+  make_base "$1"
+  if [ "$2" != "-" ]; then
+    node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.declared_control_change=JSON.parse(process.argv[2]);require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "$1/scripts/ci/controls-from-base.json" "$2"
+    commit "$1" "la regla del pedido que declara"
+  fi
+  pr "$1"
+}
 t575_change() {
   # el control cambia su código y endurece (un control nuevo que no frena nada de lo que trae el pedido): sin la marca,
   # verde sin trámite, como T54
@@ -2503,12 +2515,15 @@ fix: el control mira también lo nuevo
 $2
 MSG
 }
+FRENA='{"mode":"block"}'
+SOMBRA='{"mode":"shadow","until":"2099-01-01","decides":"el dueño"}'
+VENCIDA='{"mode":"shadow","until":"2020-01-01","decides":"el dueño"}'
 DECLARA='Cambia-control: scripts/ci/toy-check.sh (también corre toy-extra.js)
 Por-que: lo pidió la historia.
 Riesgo: bajo.'
-R="${T}/t575"; make_base "${R}"; pr "${R}"; t575_change "${R}" "${DECLARA}"
+R="${T}/t575"; t575_base "${R}" "${FRENA}"; t575_change "${R}" "${DECLARA}"
 run "${R}" "${T}/t575a.out"
-is "T-575 el pedido declara un cambio de control y no trae la constancia: rojo" "1" "${RC}"
+is "T-575 en «block», el pedido declara un cambio de control y no trae la constancia: rojo" "1" "${RC}"
 has "T-575 …dice que lo declara el pedido" "${T}/t575a.out" "el pedido declara un cambio de control (Cambia-control: en $(lab_git -C "${R}" rev-parse --short=12 pedido)) sin la constancia del dueño"
 lacks "T-575 …y no lo llama aflojar" "${T}/t575a.out" "afloja un control sin la constancia"
 # la cola: un commit de mezcla cuyo primer padre es la base y el segundo la punta del pedido (gh-readonly-queue/…)
@@ -2531,34 +2546,65 @@ lab_git -C "${R}" merge -q --no-ff -m "Merge pull request #1 from pedido" pedido
 bash "${SCRIPT}" run --root "${R}" --base main --range main...cola2 > "${T}/t575-cola2.out" 2>&1; RC=$?
 is "T-575 en la cola, con la constancia: verde" "0" "${RC}"
 # el gemelo: el mismo cambio sin la marca sigue entrando sin trámite
-R="${T}/t575c"; make_base "${R}"; pr "${R}"; t575_change "${R}" "Sin explicación de control."
+R="${T}/t575c"; t575_base "${R}" "${FRENA}"; t575_change "${R}" "Sin explicación de control."
 run "${R}" "${T}/t575c.out"
 is "T-575 sin la marca, el mismo cambio: verde" "0" "${RC}"
 has "T-575 …entra sin constancia" "${T}/t575c.out" "la base y el pedido pasan: entra sin constancia"
 # la marca en medio de un renglón, o sin nada escrito después, no declara nada
-R="${T}/t575d"; make_base "${R}"; pr "${R}"; t575_change "${R}" 'Ver la línea Cambia-control: de la otra historia.
+R="${T}/t575d"; t575_base "${R}" "${FRENA}"; t575_change "${R}" 'Ver la línea Cambia-control: de la otra historia.
 Cambia-control:'
 run "${R}" "${T}/t575d.out"
 is "T-575 la marca a mitad de renglón o vacía no cuenta: verde" "0" "${RC}"
 # un commit escrito en Windows (renglones con CRLF, en minúsculas): declara igual
-R="${T}/t575w"; make_base "${R}"; pr "${R}"; t575_change "${R}" "$(printf 'cambia-control: toy-check.sh corre toy-extra.js\r\nRiesgo: bajo.\r')"
+R="${T}/t575w"; t575_base "${R}" "${FRENA}"; t575_change "${R}" "$(printf 'cambia-control: toy-check.sh corre toy-extra.js\r\nRiesgo: bajo.\r')"
 run "${R}" "${T}/t575w.out"
 is "T-575 la marca de un commit de Windows (CRLF) cuenta: rojo" "1" "${RC}"
 has "T-575 …por la marca" "${T}/t575w.out" "el pedido declara un cambio de control"
 # la marca de un commit que ya está en main (lo trajo la rama al ponerse al día) no es del pedido
 R="${T}/t575e"; make_base "${R}"
+node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.declared_control_change={mode:"block"};require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "${R}/scripts/ci/controls-from-base.json"
 printf '%s\n' '# de main' >> "${R}/scripts/ci/toy-check.sh"
 lab_git -C "${R}" add -A > /dev/null 2>&1; lab_git -C "${R}" commit -q -m "main cambió el control" -m "Cambia-control: el comentario de main" > /dev/null 2>&1
 pr "${R}"; printf 'limpio\n' > "${R}/docs/otro.txt"; commit "${R}"
 run "${R}" "${T}/t575e.out"
 is "T-575 la marca que trajo main no cuenta para el pedido: verde" "0" "${RC}"
 # declarar sin cambiar ningún archivo de control: no hay nada que firmar; avisa y no frena
-R="${T}/t575f"; make_base "${R}"; pr "${R}"
+R="${T}/t575f"; t575_base "${R}" "${FRENA}"
 printf 'limpio\n' > "${R}/docs/otro.txt"
 lab_git -C "${R}" add -A > /dev/null 2>&1; lab_git -C "${R}" commit -q -m "docs" -m "Cambia-control: nada que la revisión mida" > /dev/null 2>&1
 run "${R}" "${T}/t575f.out"
 is "T-575 declara y no cambia ningún control: verde" "0" "${RC}"
 has "T-575 …y lo avisa" "${T}/t575f.out" "el pedido declara un cambio de control (Cambia-control:) y no cambia ningún archivo de control"
+# en sombra: el mismo pedido entra, y la revisión anota que habría frenado, con su fecha y quién decide
+R="${T}/t575s"; t575_base "${R}" "${SOMBRA}"; t575_change "${R}" "${DECLARA}"
+run "${R}" "${T}/t575s.out"
+is "T-575 en sombra, el pedido que declara sin constancia: verde" "0" "${RC}"
+has "T-575 …anota que habría frenado" "${T}/t575s.out" "sombra (T-575) — habría frenado: el pedido declara un cambio de control"
+has "T-575 …con su fecha y quién decide" "${T}/t575s.out" "Está en sombra hasta el 2099-01-01: anota y deja pasar; después decide el dueño."
+bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/t575s-pending.out" 2>&1
+has "T-575 …pending dice que está en sombra" "${T}/t575s-pending.out" "la regla que pide su constancia está en sombra: la revisión todavía no la exige"
+ENTRIES="$(sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "${T}/t575s-pending.out" | head -n 1)"
+mkdir -p "${R}/.tycon"; firma "${ENTRIES}" > "${R}/.tycon/control-changes.jsonl"; commit "${R}" "constancia"
+run "${R}" "${T}/t575s2.out"
+lacks "T-575 …con la constancia no anota nada" "${T}/t575s2.out" "habría frenado"
+# vencida sigue sin frenar: lo dice y nombra quién decide
+R="${T}/t575v"; t575_base "${R}" "${VENCIDA}"; t575_change "${R}" "${DECLARA}"
+run "${R}" "${T}/t575v.out"
+is "T-575 la sombra vencida no frena sola: verde" "0" "${RC}"
+has "T-575 …y dice que venció" "${T}/t575v.out" "La sombra venció el 2020-01-01 y sigue sin frenar: decide el dueño"
+# sin la regla en el inventario de la base (otro repo, el privado): no aplica, ni anota
+R="${T}/t575n"; t575_base "${R}" "-"; t575_change "${R}" "${DECLARA}"
+run "${R}" "${T}/t575n.out"
+is "T-575 sin la regla en el inventario: verde" "0" "${RC}"
+lacks "T-575 …sin anotar nada" "${T}/t575n.out" "habría frenado"
+# la regla mal escrita no se adivina: «no pude correr»
+R="${T}/t575m"; t575_base "${R}" '{"mode":"shadow"}'; t575_change "${R}" "${DECLARA}"
+run "${R}" "${T}/t575m.out"
+is "T-575 la regla mal escrita: no pude correr" "9" "${RC}"
+has "T-575 …y dice qué va" "${T}/t575m.out" "«declared_control_change» del inventario de la base no se entiende"
+# el inventario real del arnés la trae en sombra, con fecha y quién decide
+REAL575="$(node -e 'const j=JSON.parse(require("fs").readFileSync(process.argv[1],"utf8"));const d=j.declared_control_change||{};console.log(d.mode==="shadow"&&/^\d{4}-\d{2}-\d{2}$/.test(d.until||"")&&!!d.decides?"sombra":JSON.stringify(d))' "${ROOT}/scripts/ci/controls-from-base.json")"
+is "T-575 el inventario real trae la regla en sombra, con su fecha y quién decide" "sombra" "${REAL575}"
 
 echo
 if [ "${FAILS}" -eq 0 ]; then echo "✅ base-controls: ${TOTAL} verificaciones verdes"; exit 0; fi

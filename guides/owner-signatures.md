@@ -331,9 +331,11 @@ Lo que tiene que cumplir esa aprobación:
   si la explicación cambia, tu click ya no vale. Si el cambio no explica nada, el cuadro lo dice («el cambio no explica
   qué hace, por qué ni su riesgo») en vez de rellenar; si falta uno de los tres, dice «el cambio no lo dice». La sesión,
   cuántos archivos y líneas toca, dónde está el diff y el «si sale mal» de siempre van al detalle. Las demás firmas
-  mantienen el cuadro de arriba. El renglón `Cambia-control:` también anuncia la constancia: desde que un commit del
-  pedido lo trae, la CI lo deja en rojo hasta que llega tu firma, aunque el cambio no afloje nada que la revisión vea.
-  Así un pedido que se encola antes de que la sesión empuje la constancia no entra sin ella (T-575).
+  mantienen el cuadro de arriba. El renglón `Cambia-control:` también anuncia la constancia (T-575). Con la regla
+  `declared_control_change` del inventario de controles en `block`, la CI deja en rojo el pedido que lo trae hasta que
+  llega tu firma, aunque el cambio no afloje nada que la revisión vea, y un pedido encolado antes no entra sin ella. Hoy
+  está en `shadow` hasta el 5/1/2027: la CI anota «habría frenado» y deja pasar. En el último mes, 197 de los 615
+  pedidos con ese renglón entraron sin constancia. Pasarla a frenar, o sacarla, lo decidís vos al vencer.
 - **Un click dado sobre el formato viejo no vale después de actualizar.** Si la pregunta cambió con el mismo código (el
   formato nuevo del arnés, o un texto alterado), la firma no se da, el renglón queda en la lista y la aprobación no se
   gasta: el motivo lo dice y hace falta un click nuevo.
