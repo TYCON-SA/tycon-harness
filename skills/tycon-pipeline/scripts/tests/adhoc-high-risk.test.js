@@ -326,11 +326,14 @@ test('T4 Delegado_EditaRiesgoAlto_Frena — @story-8.174 @ac-3', () => {
   // lo que no es de riesgo alto pasa también al delegado
   assert.notEqual(ev('del', 'skills/a/b.js', arnes).verdict.kind, 'adhoc-high-risk');
   // un archivo de control de la constancia de controles del repo frena con adhoc-high-risk
-  escribir(arnes, 'scripts/ci/controls-from-base.json', JSON.stringify({ controls: [{ script: 'scripts/ci/mi-control.js' }] }));
-  escribir(arnes, 'scripts/ci/mi-control.js', '// x\n');
-  const ctl = ev('del', 'scripts/ci/mi-control.js', arnes);
+  // (fuera de scripts/ci: desde la T-574 todo scripts/ci es sensible y frena con su propio freno)
+  escribir(arnes, 'scripts/ci/controls-from-base.json', JSON.stringify({ controls: [{ script: 'tools/controles/mi-control.js' }] }));
+  escribir(arnes, 'tools/controles/mi-control.js', '// x\n');
+  const ctl = ev('del', 'tools/controles/mi-control.js', arnes);
   assert.equal(ctl.verdict.kind, 'adhoc-high-risk');
   assert.equal(ctl.verdict.regla, 'controles');
+  escribir(arnes, 'scripts/ci/otro-control.js', '// x\n');
+  assert.equal(ev('del', 'scripts/ci/otro-control.js', arnes).verdict.kind, 'adhoc-sensitive');
   // un enlace con nombre inocente que apunta a una migración: decide la ruta real
   escribir(arnes, 'db/001.sql', 'select 1;\n');
   fs.symlinkSync(path.join(arnes, 'db/001.sql'), path.join(arnes, 'notas.txt'));
