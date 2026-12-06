@@ -29,7 +29,8 @@
  * en línea (`python3 -c`, `node -e`) queda sin clasificar aunque escriba.
  *
  * EL REPO Y LA SEMANA
- * Una copia de trabajo cuenta en su repo (`tycon-harness--wt-Zorzal` y `tycon-harness/.claude/worktrees/x` son
+ * Una copia de trabajo cuenta en su repo (`tycon-harness--wt-Zorzal`, y una copia de sesión en la carpeta oculta de una
+ * herramienta, `tycon-harness/.<herramienta>/worktrees/x`, son
  * `tycon-harness`). La semana es la ISO, nombrada
  * por su lunes (UTC). Las acciones sin repo (fuera de un repo) van en «(sin repo)».
  *
@@ -223,7 +224,7 @@ function classify(obs) {
 function repoDe(obs) {
   const r = obs && typeof obs.repo === 'string' ? obs.repo.trim() : '';
   if (!r) return '(sin repo)';
-  const partes = r.replace(/\/\.claude\/worktrees\/[^/]+$/, '').split('/');
+  const partes = r.replace(/\/\.[^/]+\/worktrees\/[^/]+$/, '').split('/');
   partes[partes.length - 1] = partes[partes.length - 1].replace(/--.*$/, '');
   return partes.join('/');
 }
