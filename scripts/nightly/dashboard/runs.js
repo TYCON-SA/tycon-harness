@@ -791,7 +791,7 @@ function firmasDe(d) {
 function historiaDe(d) {
   const m = (d && d.marker) || {};
   const h = d && d.historia && typeof d.historia === 'object' ? d.historia : {};
-  const VIEJA = 'la ejecución es de antes de que el volcado llevara la historia';
+  const VIEJA = 'la ejecución es de antes de que la historia viajara al sitio';
   const txt = (s, n) => Array.from(String(limpio(String(s || ''), '') || '')).slice(0, n).join('');
   const nm = (x) => ({ estado: 'no_medido', motivo: x && x.motivo ? txt(x.motivo, 300) : VIEJA });
   const ent = (x) => (Number.isFinite(x) ? x : 0);

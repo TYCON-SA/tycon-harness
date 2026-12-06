@@ -329,8 +329,8 @@ const TEXTOS = {
   'corridas.c.histSinAprobar': { es: 'sin aprobación anotada', en: 'no approval recorded' },
   'corridas.c.histCommits': { es: 'Los commits', en: 'The commits' },
   'corridas.c.histCambio': { es: '{a} archivos en {r} repos: el detalle está en los cambios, más abajo', en: '{a} files in {r} repos: the detail is in the changes, below' },
-  'corridas.c.histPedido': { es: 'pedido', en: 'pull request' },
-  'corridas.c.histPedidoFalta': { es: 'sin pedido anotado', en: 'no pull request recorded' },
+  'corridas.c.histPedido': { es: 'pull request', en: 'pull request' },
+  'corridas.c.histPedidoFalta': { es: 'sin pull request anotado', en: 'no pull request recorded' },
   'corridas.c.histPruebas': { es: 'Las pruebas', en: 'The tests' },
   'corridas.c.histFallaron': { es: '{n} quedaron en rojo', en: '{n} were left red' },
   'corridas.c.histNingunaRoja': { es: 'ninguna quedó en rojo', en: 'none was left red' },
@@ -655,7 +655,7 @@ const TEXTOS = {
   // las frases que arma el modelo de la vista (runs.js): el modelo las guarda en castellano y, en otro idioma, se
   // reconocen por este molde al pintar (`enIdioma`). Una frase nueva del modelo necesita acá su molde (2.60-T8 lo frena)
   // T-520: los motivos de la historia de punta a punta (los del modelo y los que deja la máquina en el volcado)
-  'corridas.m.historiaVieja': { es: 'la ejecución es de antes de que el volcado llevara la historia', en: 'the run predates the dump carrying the story' },
+  'corridas.m.historiaVieja': { es: 'la ejecución es de antes de que la historia viajara al sitio', en: 'the run predates the story travelling to the site' },
   'corridas.m.historiaSinPruebas': { es: 'la ejecución no anotó el resultado de sus pruebas', en: 'the run did not record the result of its tests' },
   'corridas.m.historiaSinHistoria': { es: 'la ejecución no anotó su historia', en: 'the run did not record its story' },
   'corridas.m.historiaNoLeida': { es: 'no pude leer la historia ({codigo})', en: 'could not read the story ({codigo})' },
