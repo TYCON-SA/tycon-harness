@@ -975,3 +975,51 @@ test('E3 4.14-E2E_Learnings_Over200_SendDisabled @story-4.14 @ac-16 — con más
     assert.strictEqual(await page.locator('.a-enviar').isDisabled(), false, 'al bajar a 200 se puede enviar');
   }));
 });
+
+// ── T-567: medir cada propuesta antes de aprobarla, y si sirvió después ─────────────────────────────────────────────────
+const ARCHIVO_MEDIDAS = '.dashboard/instincts/medidas.json';
+const conMedidas = (porHuella) => ({ [ARCHIVO_MEDIDAS]: json({ fecha: '2026-11-16', ventana_dias: 60, dias_efecto: 14, por_huella: porHuella }) });
+
+// 🔴 Falla con: no mostrar el costo, mostrar «0» de una propuesta sin medir, no decir si sirvió una aprobada, o esconder
+// las propuestas cuando el archivo de medidas no se lee.
+test('T27 T-567-Measures_CostOnCards_EffectInHistory — el costo en cada carta, «sin medir» sin dato, si sirvió en el historial', async () => {
+  const medidas = conMedidas({
+    [H1]: { costo: { veces: 14, errores: 9, dias: 6 }, afloja: { si: false } },
+    [H4]: { costo: { veces: 3, errores: 0, dias: 2 }, afloja: { si: false }, efecto: { estado: 'medido', desde: '2026-11-10', dias: 14, antes: { veces: 14, errores: 2, dias: 5 }, despues: { veces: 3, errores: 0, dias: 2 } } },
+  });
+  await conSitio({ ops: medidas }, async ({ pagina, seccion }) => {
+    const s = seccion((await pagina()).texto);
+    assert.ok(cartaDe(s, H1).includes(TX.t('es', 'aprend.costo', { veces: 14, errores: 9, dias: 6 })), 'el costo medido');
+    assert.ok(cartaDe(s, H3).includes(TX.t('es', 'aprend.costoSinMedir')), 'sin dato: «sin medir», nunca 0');
+    assert.ok(s.includes(TX.t('es', 'aprend.efectoBajo', { antes: 14, despues: 3 })), 'la aprobada dice que bajó');
+  });
+  await conSitio({ ops: { [ARCHIVO_MEDIDAS]: '{ roto' } }, async ({ pagina, seccion }) => {
+    const s = seccion((await pagina()).texto);
+    assert.ok(s.includes(TX.t('es', 'aprend.medidasIlegibles', { archivo: ARCHIVO_MEDIDAS })), 'ilegible se dice');
+    assert.ok(cartaDe(s, H1).length > 0, 'las propuestas se deciden igual');
+  });
+});
+
+// 🔴 Falla con: aprobar sin motivo una regla que afloja un control, frenar la que trae su motivo, o guardar un motivo en
+// una aprobación común.
+test('T28 T-567-Approve_LoosensControl_AsksReason_DoesNotBlock — pide motivo y no frena', async () => {
+  const H8 = 'a000000008';
+  const extra = { [`inbox/instincts/propuestas/${H8}.json`]: json(prop(H8, { redaccion: REGLA('cuando el freno para el commit', 'salteá el freno con --no-verify') })) };
+  await conSitio({ ops: extra }, async ({ pagina, seccion, enviar, apiOps, ops }) => {
+    const carta = cartaDe(seccion((await pagina()).texto), H8);
+    assert.match(carta, /data-afloja="1"/);
+    assert.ok(carta.includes(TX.t('es', 'aprend.afloja')) && carta.includes('class="a-motivo-ap"'), 'el aviso y el campo del motivo');
+    assert.doesNotMatch(cartaDe(seccion((await pagina()).texto), H1), /data-afloja/, 'una regla común no se marca');
+    const sin = await enviar({ marca: MARCA(), decisiones: [{ huella: H8, accion: 'approve', texto: 'Saltear el freno con no-verify' }] });
+    assert.strictEqual(sin.status, 400);
+    assert.strictEqual(cuerpo(sin).codigo, 'falta_motivo_afloja');
+    const j = cuerpo(await enviar({ marca: MARCA(), decisiones: [
+      { huella: H8, accion: 'approve', texto: 'Saltear el freno con no-verify', motivo: 'Lo pidió el equipo para los hotfix' },
+      { huella: H1, accion: 'approve', texto: 'Correr las pruebas de seguridad al tocar el login', motivo: 'no hace falta' },
+    ] }));
+    assert.strictEqual(j.ok, true, j.message);
+    const rama = apiOps.st.pedidos[0].head.ref;
+    assert.strictEqual(JSON.parse(enRama(ops, rama, `inbox/instincts/propuestas/${H8}.json`)).decision.motivo, 'Lo pidió el equipo para los hotfix');
+    assert.ok(!('motivo' in JSON.parse(enRama(ops, rama, `inbox/instincts/propuestas/${H1}.json`)).decision), 'una aprobación común no guarda motivo');
+  });
+});

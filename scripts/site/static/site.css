@@ -711,6 +711,7 @@ body.demo .side{top:calc(var(--barra) + 36px);height:calc(100vh - var(--barra) -
 .a-cuenta{font-weight:600;font-size:13.5px;min-width:72px}
 .a-cuenta:empty{display:none}
 .a-recomienda{margin:8px 0 0;font-size:13.5px;color:var(--ink-2)}
+.a-afloja{margin:8px 0 0;font-size:13.5px;color:var(--crit, #b42318)}
 .a-recomienda b{color:var(--ink)}
 .a-casilla{display:inline-flex;gap:6px;align-items:center;margin-top:8px;color:var(--ink-2);min-height:24px;cursor:pointer}
 .a-grupo{display:flex;flex-wrap:wrap;flex-basis:100%;gap:8px 10px;align-items:center;color:var(--ink-2);font-size:13.5px}
