@@ -1,7 +1,7 @@
 'use strict';
 /**
  * update-now.js — «Actualizar ahora»: quien mantiene el sitio lanza desde el Inicio el mismo nocturno que lo actualiza,
- * en vez de esperar a la noche, y ve cómo terminó esa corrida.
+ * en vez de esperar a la noche, y ve cómo terminó esa ejecución.
  *
  * Se prende con `SITE_UPDATE_PIPELINE=<número>`: el pipeline del nocturno del sitio, en el proyecto del repo de
  * operaciones. Llama con la identidad administrada del sitio, nunca con una clave guardada. Lo de cada plataforma vive en
@@ -11,7 +11,7 @@
  * volver, sigue mostrando cómo terminó.
  *
  * `crearActualizarAhora({ cfg, remote, pipeline, token, conector, ahora, log })` →
- *   `disponible` · `estado()` (sincrónico: lo último sabido, o null) · `mirar()` (lee la corrida en curso, cada 20 s como
+ *   `disponible` · `estado()` (sincrónico: lo último sabido, o null) · `mirar()` (lee la ejecución en curso, cada 20 s como
  *   máximo; nunca rechaza) · `lanzar(correo)` → `{ ok, motivo? }`.
  */
 const fs = require('fs');
@@ -69,23 +69,23 @@ function crearActualizarAhora({ cfg = {}, remote = null, pipeline = null, token 
       if (!disponible || !ultimo || ahora() - ultimo.desde > SE_MUESTRA_MS) return null;
       return { ...ultimo };
     },
-    /** Lee la corrida en curso (de fondo: la página muestra lo sabido hasta ahí). */
+    /** Lee la ejecución en curso (de fondo: la página muestra lo sabido hasta ahí). */
     mirar() {
-      if (!disponible || !ultimo || ultimo.estado !== 'en_curso' || !Number.isInteger(ultimo.corrida) || leyendo) return leyendo;
+      if (!disponible || !ultimo || ultimo.estado !== 'en_curso' || !Number.isInteger(ultimo.ejecucion) || leyendo) return leyendo;
       if (ahora() - leido < ENTRE_LECTURAS_MS) return null;
       leido = ahora();
       leyendo = (async () => {
         try {
           const t = await token();
-          if (!t.token) { log(`actualizar ahora: no se pudo leer la corrida ${ultimo.corrida} (${t.motivo})`); return; }
-          const r = await con.leer({ ...datos(), corrida: ultimo.corrida, bearer: t.token });
-          if (!r.ok) { log(`actualizar ahora: no se pudo leer la corrida ${ultimo.corrida} (${r.motivo})`); return; }
-          if (r.corrida.estado !== ultimo.estado) {
-            ultimo = { ...ultimo, estado: r.corrida.estado, enlace: r.corrida.enlace || ultimo.enlace };
+          if (!t.token) { log(`actualizar ahora: no se pudo leer la ejecución ${ultimo.ejecucion} (${t.motivo})`); return; }
+          const r = await con.leer({ ...datos(), ejecucion: ultimo.ejecucion, bearer: t.token });
+          if (!r.ok) { log(`actualizar ahora: no se pudo leer la ejecución ${ultimo.ejecucion} (${r.motivo})`); return; }
+          if (r.ejecucion.estado !== ultimo.estado) {
+            ultimo = { ...ultimo, estado: r.ejecucion.estado, enlace: r.ejecucion.enlace || ultimo.enlace };
             guardar();
-            log(`actualizar ahora: la corrida ${ultimo.corrida} terminó: ${ultimo.estado}`);
+            log(`actualizar ahora: la ejecución ${ultimo.ejecucion} terminó: ${ultimo.estado}`);
           }
-        } catch (e) { log(`actualizar ahora: no se pudo leer la corrida (${(e && e.message) || e})`); } finally { leyendo = null; }
+        } catch (e) { log(`actualizar ahora: no se pudo leer la ejecución (${(e && e.message) || e})`); } finally { leyendo = null; }
       })();
       return leyendo;
     },
@@ -107,10 +107,10 @@ function crearActualizarAhora({ cfg = {}, remote = null, pipeline = null, token 
         guardar();
         return { ok: false, codigo: r.codigo };
       }
-      ultimo = { estado: r.corrida.estado, corrida: r.corrida.id, enlace: r.corrida.enlace, quien, desde: ahora() };
+      ultimo = { estado: r.ejecucion.estado, ejecucion: r.ejecucion.id, enlace: r.ejecucion.enlace, quien, desde: ahora() };
       leido = ahora();
       guardar();
-      log(`actualizar ahora: ${quien} lanzó el nocturno del sitio (corrida ${r.corrida.id})`);
+      log(`actualizar ahora: ${quien} lanzó el nocturno del sitio (ejecución ${r.ejecucion.id})`);
       return { ok: true };
     },
   };

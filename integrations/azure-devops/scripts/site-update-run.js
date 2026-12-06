@@ -1,14 +1,14 @@
 'use strict';
 /**
  * site-update-run.js — «Actualizar ahora» del sitio en Azure DevOps: lanza el pipeline del nocturno que actualiza el
- * sitio y lee cómo terminó su corrida. Lo carga scripts/site/update-now.js cuando el repo de operaciones vive acá.
+ * sitio y lee cómo terminó su ejecución. Lo carga scripts/site/update-now.js cuando el repo de operaciones vive acá.
  *
  * Usa la identidad administrada del sitio (un token de portador que pide la nube): ninguna clave ni token guardado.
  * El permiso que necesita esa identidad, sólo sobre ese pipeline: «View builds» y «Queue builds»; nada de la
  * aplicación ni de sus secretos (guides/organization-site.md §«El permiso de "Actualizar ahora"»).
  *
- * `lanzar({ org, project, definicion, bearer, urlBase, fetch })` y `leer({ …, corrida })` →
- *   `{ ok: true, corrida: { id, estado, enlace } }` con `estado` ∈ en_curso · bien · mal · cancelada, o
+ * `lanzar({ org, project, definicion, bearer, urlBase, fetch })` y `leer({ …, ejecucion })` →
+ *   `{ ok: true, ejecucion: { id, estado, enlace } }` con `estado` ∈ en_curso · bien · mal · cancelada, o
  *   `{ ok: false, codigo, motivo }` con `codigo` ∈ sin_permiso · no_existe · sin_respuesta. Nunca rechazan.
  */
 
@@ -19,8 +19,8 @@ function base({ org, project, urlBase }) {
   return `${String(urlBase || 'https://dev.azure.com').replace(/\/$/, '')}/${encodeURIComponent(org.trim())}/${encodeURIComponent(project.trim())}/_apis/build/builds`;
 }
 
-/** La corrida que contesta Azure DevOps, con lo que el sitio muestra. */
-function corridaDe(doc) {
+/** La ejecución que contesta Azure DevOps, con lo que el sitio muestra. */
+function ejecucionDe(doc) {
   if (!doc || !Number.isInteger(doc.id)) return null;
   const st = String(doc.status || '');
   const res = String(doc.result || '');
@@ -41,12 +41,12 @@ async function pedir({ method, url, bearer, cuerpo, fetch: f }) {
   }
   // un 203 es la página de inicio de sesión: la identidad no entró
   if (r.status === 401 || r.status === 403 || r.status === 203) return { ok: false, codigo: 'sin_permiso', motivo: `Azure DevOps contestó ${r.status}: la identidad del sitio no tiene el permiso` };
-  if (r.status === 404) return { ok: false, codigo: 'no_existe', motivo: 'Azure DevOps contestó 404: el pipeline o la corrida no existen o no se ven' };
+  if (r.status === 404) return { ok: false, codigo: 'no_existe', motivo: 'Azure DevOps contestó 404: el pipeline o la ejecución no existen o no se ven' };
   if (!r.ok) return { ok: false, codigo: 'sin_respuesta', motivo: `Azure DevOps contestó ${r.status}` };
   let doc = null;
   try { doc = await r.json(); } catch { doc = null; }
-  const corrida = corridaDe(doc);
-  return corrida ? { ok: true, corrida } : { ok: false, codigo: 'sin_respuesta', motivo: 'Azure DevOps contestó algo que no es una corrida' };
+  const ejecucion = ejecucionDe(doc);
+  return ejecucion ? { ok: true, ejecucion } : { ok: false, codigo: 'sin_respuesta', motivo: 'Azure DevOps contestó algo que no es una ejecución' };
 }
 
 function validar({ org, project, definicion, bearer }) {
@@ -62,13 +62,13 @@ async function lanzar({ org, project, definicion, bearer, urlBase, fetch } = {})
   return pedir({ method: 'POST', url: `${base({ org, project, urlBase })}?api-version=7.1`, bearer, cuerpo: { definition: { id: definicion } }, fetch });
 }
 
-async function leer({ org, project, definicion, corrida, bearer, urlBase, fetch } = {}) {
+async function leer({ org, project, definicion, ejecucion, bearer, urlBase, fetch } = {}) {
   const mal = validar({ org, project, definicion, bearer });
   if (mal) return mal;
-  if (!Number.isInteger(corrida) || corrida < 1) return { ok: false, codigo: 'no_existe', motivo: 'la corrida no es un número' };
-  const r = await pedir({ method: 'GET', url: `${base({ org, project, urlBase })}/${corrida}?api-version=7.1`, bearer, fetch });
-  // la corrida tiene que ser del pipeline pedido: nunca se muestra el resultado de otro
+  if (!Number.isInteger(ejecucion) || ejecucion < 1) return { ok: false, codigo: 'no_existe', motivo: 'la ejecución no es un número' };
+  const r = await pedir({ method: 'GET', url: `${base({ org, project, urlBase })}/${ejecucion}?api-version=7.1`, bearer, fetch });
+  // la ejecución tiene que ser del pipeline pedido: nunca se muestra el resultado de otro
   return r;
 }
 
-module.exports = { lanzar, leer, corridaDe };
+module.exports = { lanzar, leer, ejecucionDe };

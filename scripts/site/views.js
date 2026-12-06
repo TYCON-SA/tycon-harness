@@ -416,7 +416,7 @@ function resultadoActualizarAhora(ctx) {
   const v = { quien: e.quien || '', hora: hora(e.desde, idioma) };
   const clave = { en_curso: 'actualizar.enCurso', bien: 'actualizar.bien', mal: 'actualizar.mal', cancelada: 'actualizar.cancelada' }[e.estado];
   const texto = clave ? T(clave, v) : T('actualizar.noSeLanzo', { ...v, motivo: T(`actualizar.motivo.${['sin_permiso', 'no_existe', 'sin_identidad'].includes(e.motivo) ? e.motivo : 'sin_respuesta'}`) });
-  const enlace = e.enlace && /^https:\/\//.test(e.enlace) ? ` <a href="${esc(e.enlace)}">${esc(T('actualizar.verCorrida'))}</a>` : '';
+  const enlace = e.enlace && /^https:\/\//.test(e.enlace) ? ` <a href="${esc(e.enlace)}">${esc(T('actualizar.verEjecucion'))}</a>` : '';
   return `<div class="${e.estado === 'mal' || e.estado === 'no_se_lanzo' ? 'banda' : 'aviso'}" role="status">${esc(texto)}${enlace}</div>`;
 }
 

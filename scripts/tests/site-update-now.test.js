@@ -1,9 +1,9 @@
 'use strict';
 /*
  * site-update-now.test.js — «Actualizar ahora» en el Inicio del sitio (T-584): quien mantiene lanza el nocturno que
- * actualiza el sitio y ve cómo terminó la corrida.
+ * actualiza el sitio y ve cómo terminó la ejecución.
  *
- * Sin red: Azure DevOps es un servidor local con la forma de su API de corridas; el sitio es el de laboratorio
+ * Sin red: Azure DevOps es un servidor local con la forma de su API de ejecuciones; el sitio es el de laboratorio
  * (lib/site-harness.js) con un «Actualizar ahora» de prueba, y el registro de imágenes un servidor de juguete.
  */
 const test = require('node:test');
@@ -25,7 +25,7 @@ const T0 = Date.parse('2026-12-06T18:00:00Z');
 const LEAD = 'lead@acme.example';
 const A = 'ana@acme.example';
 
-/** Una API de corridas de juguete: anota cada pedido y contesta lo que diga `responder`. */
+/** Una API de ejecuciones de juguete: anota cada pedido y contesta lo que diga `responder`. */
 async function azure(responder) {
   const pedidos = [];
   const srv = http.createServer((req, res) => {
@@ -41,27 +41,27 @@ async function azure(responder) {
   await new Promise((r) => srv.listen(0, '127.0.0.1', r));
   return { base: `http://127.0.0.1:${srv.address().port}`, pedidos, cerrar: () => new Promise((r) => srv.close(r)) };
 }
-const corrida = (id, status, result) => ({ id, status, result, _links: { web: { href: `https://dev.example/acme/ops/_build/results?buildId=${id}` } } });
+const respuesta = (id, status, result) => ({ id, status, result, _links: { web: { href: `https://dev.example/acme/ops/_build/results?buildId=${id}` } } });
 
 test('T1 T-584-Conector_LanzaYLeeSoloEsePipeline — lanza la definición pedida con la identidad y lee cómo terminó', async () => {
-  const az = await azure((req) => (req.method === 'POST' ? [200, corrida(77, 'notStarted', null)] : [200, corrida(77, 'completed', 'succeeded')]));
+  const az = await azure((req) => (req.method === 'POST' ? [200, respuesta(77, 'notStarted', null)] : [200, respuesta(77, 'completed', 'succeeded')]));
   try {
     const datos = { org: 'acme', project: 'ops', definicion: 191, bearer: 'token-de-la-identidad', urlBase: az.base };
     const l = await RUN.lanzar(datos);
-    assert.deepStrictEqual(l, { ok: true, corrida: { id: 77, estado: 'en_curso', enlace: 'https://dev.example/acme/ops/_build/results?buildId=77' } });
+    assert.deepStrictEqual(l, { ok: true, ejecucion: { id: 77, estado: 'en_curso', enlace: 'https://dev.example/acme/ops/_build/results?buildId=77' } });
     assert.strictEqual(az.pedidos[0].url, '/acme/ops/_apis/build/builds?api-version=7.1');
     assert.deepStrictEqual(JSON.parse(az.pedidos[0].cuerpo), { definition: { id: 191 } }, 'sólo la definición: ni rama ni variables');
     assert.strictEqual(az.pedidos[0].auth, 'Bearer token-de-la-identidad');
-    const r = await RUN.leer({ ...datos, corrida: 77 });
-    assert.strictEqual(r.corrida.estado, 'bien');
+    const r = await RUN.leer({ ...datos, ejecucion: 77 });
+    assert.strictEqual(r.ejecucion.estado, 'bien');
     assert.strictEqual(az.pedidos[1].url, '/acme/ops/_apis/build/builds/77?api-version=7.1');
   } finally { await az.cerrar(); }
   // cómo se lee cada final
-  assert.strictEqual(RUN.corridaDe(corrida(1, 'completed', 'failed')).estado, 'mal');
-  assert.strictEqual(RUN.corridaDe(corrida(1, 'completed', 'partiallySucceeded')).estado, 'mal');
-  assert.strictEqual(RUN.corridaDe(corrida(1, 'completed', 'canceled')).estado, 'cancelada');
-  assert.strictEqual(RUN.corridaDe(corrida(1, 'inProgress', null)).estado, 'en_curso');
-  assert.strictEqual(RUN.corridaDe({ id: 1, status: 'completed', result: 'succeeded', _links: { web: { href: 'javascript:x' } } }).enlace, null, 'un enlace que no es https no se muestra');
+  assert.strictEqual(RUN.ejecucionDe(respuesta(1, 'completed', 'failed')).estado, 'mal');
+  assert.strictEqual(RUN.ejecucionDe(respuesta(1, 'completed', 'partiallySucceeded')).estado, 'mal');
+  assert.strictEqual(RUN.ejecucionDe(respuesta(1, 'completed', 'canceled')).estado, 'cancelada');
+  assert.strictEqual(RUN.ejecucionDe(respuesta(1, 'inProgress', null)).estado, 'en_curso');
+  assert.strictEqual(RUN.ejecucionDe({ id: 1, status: 'completed', result: 'succeeded', _links: { web: { href: 'javascript:x' } } }).enlace, null, 'un enlace que no es https no se muestra');
 });
 
 test('T2 T-584-Conector_SinPermisoLoDice — 401, 403 y la página de inicio de sesión son «sin permiso»; nunca rechaza', async () => {
@@ -84,8 +84,8 @@ function conectorFalso() {
   return {
     llamadas,
     terminar: (e) => { final = e; },
-    lanzar: async (d) => { llamadas.push(['lanzar', d]); return { ok: true, corrida: { id: 5, estado: 'en_curso', enlace: 'https://dev.example/r/5' } }; },
-    leer: async (d) => { llamadas.push(['leer', d]); return { ok: true, corrida: { id: 5, estado: final, enlace: 'https://dev.example/r/5' } }; },
+    lanzar: async (d) => { llamadas.push(['lanzar', d]); return { ok: true, ejecucion: { id: 5, estado: 'en_curso', enlace: 'https://dev.example/r/5' } }; },
+    leer: async (d) => { llamadas.push(['leer', d]); return { ok: true, ejecucion: { id: 5, estado: final, enlace: 'https://dev.example/r/5' } }; },
   };
 }
 
@@ -100,7 +100,7 @@ test('T3 T-584-Nucleo_UnaALaVezYSobreviveAlReinicio — uno a la vez, lo lanzado
   assert.deepStrictEqual(await a.lanzar(LEAD), { ok: true });
   assert.deepStrictEqual(con.llamadas[0][1], { org: 'acme', project: 'ops', definicion: 191, bearer: 'tk' });
   assert.deepStrictEqual(await a.lanzar(LEAD), { ok: false, codigo: 'en_curso' }, 'con una en curso no lanza otra');
-  // el sitio se reinicia con la imagen nueva: la instancia nueva sigue mirando la misma corrida
+  // el sitio se reinicia con la imagen nueva: la instancia nueva sigue mirando la misma ejecucion
   const b = UN.crearActualizarAhora(opciones);
   assert.strictEqual(b.estado().estado, 'en_curso');
   assert.strictEqual(b.estado().quien, LEAD);
@@ -167,10 +167,10 @@ test('T4 T-584-Sitio_BotonSoloParaQuienMantieneEnElInicio — el botón al lado 
     assert.strictEqual(con.llamadas.filter((x) => x[0] === 'lanzar').length, 1);
     const despues = (await h.pedir('/', { cookie: lead })).texto;
     assert.match(despues, /Actualización lanzada por lead@acme\.example a las .+?: en curso/);
-    assert.match(despues, /<a href="https:\/\/dev\.example\/r\/5">ver la corrida<\/a>/);
+    assert.match(despues, /<a href="https:\/\/dev\.example\/r\/5">ver la ejecución<\/a>/);
     assert.match(despues, /<meta http-equiv="refresh" content="30">/, 'se recarga sola mientras corre');
     assert.doesNotMatch(despues, /<form class="actualizar-ahora"/, 'con una en curso, sin botón');
-    assert.ok(lineas.some((l) => /actualizar ahora: lead@acme\.example lanzó el nocturno del sitio \(corrida 5\)/.test(l)), lineas.join('\n'));
+    assert.ok(lineas.some((l) => /actualizar ahora: lead@acme\.example lanzó el nocturno del sitio \(ejecución 5\)/.test(l)), lineas.join('\n'));
     assert.strictEqual(h.registro.filter((l) => /actualizar ahora: pedido rechazado/.test(l)).length, 2, 'los dos rechazos de quien mantiene quedan en el registro');
   } finally { if (h) await h.cerrar(); await emisor.cerrar(); await reg.cerrar(); }
 });

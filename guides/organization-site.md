@@ -1300,6 +1300,40 @@ cómo se actualizan lo dice la opción de arriba (de fábrica, al arrancar cada 
 
 ![El sitio y la instalación](sitio-de-la-organizacion/capturas/configuracion-instalacion.png)
 
+### El permiso de «Actualizar ahora»
+
+Con el automático prendido, el aviso de versión nueva del Inicio trae un botón **«Actualizar ahora»**, sólo para quienes
+mantienen el sitio. Lanza el mismo nocturno que actualiza el sitio (`site-update.yml` del repo de operaciones) en vez de
+esperar a la noche, y el Inicio dice cómo va: en curso (la página se recarga sola), terminó bien, falló (el sitio sigue
+con la versión que corría) o no se lanzó, con el motivo y el enlace a la ejecución. Lo lanzado se ve un día. Con una
+corrida en curso, el botón no aparece: se lanza una por vez.
+
+Se prende con una variable, sin secreto: `SITE_UPDATE_PIPELINE=<número>`, el número del pipeline de ese nocturno en el
+proyecto del repo de operaciones. El sitio llama con su **identidad administrada**: ninguna clave ni token guardado. Hoy
+lo atiende Azure DevOps; con el repo de operaciones en otra plataforma, el botón no aparece. Azure DevOps acepta una
+identidad administrada sólo en una organización conectada a Microsoft Entra: en una que no lo está, todavía no hay botón.
+
+**El permiso mínimo.** La identidad sólo puede lanzar ese pipeline y leer sus ejecuciones. Nada de la aplicación (ni su
+configuración ni su imagen), ni de sus secretos, ni de otro pipeline, ni del código del repo:
+
+1. **La identidad en la organización de Azure DevOps**, con licencia *Stakeholder* (no cuesta) y **sin ningún grupo** del
+   proyecto: ni *Readers* ni *Contributors*, que abren el código y todos los pipelines.
+2. **Ver el proyecto** del repo de operaciones (*View project-level information*), y nada más del proyecto.
+3. **Sobre ese pipeline solo**, en *Pipelines → el nocturno del sitio → Manage security*: *View builds* y *Queue builds*
+   en «Allow». Ninguno más (ni *Edit build pipeline*, ni *Delete*, ni *Manage permissions*).
+
+Lo que corre el nocturno lo hace con la identidad de compilación del proyecto, como cada noche: lanzarlo antes no le
+suma permisos. Un dato que no es un permiso: la identidad no elige rama, variables ni parámetros; el sitio pide la
+corrida tal cual.
+
+**Cómo se quita.** Sacando `SITE_UPDATE_PIPELINE` el botón desaparece. Para quitar el permiso, en *Manage security* de
+ese pipeline se borra la identidad, y en *Organization settings → Users* se la saca de la organización si no hace nada
+más ahí.
+
+**Si dice «no se lanzó».** «sin permiso»: falta el paso 3, o la identidad no está en la organización. «no existe»: el
+número de `SITE_UPDATE_PIPELINE` no es ese pipeline, o falta el paso 2. «sin identidad administrada»: el sitio corre
+donde no hay una (fuera de Azure).
+
 ## Qué ve cada rol
 
 El sitio decide quién sos por tu correo, y sólo con la lista de «Quién entra al sitio»:
@@ -1806,40 +1840,6 @@ operaciones tiene que ser de lectura sólo para quienes mantienen: ahí viven la
 el trabajo de cada máquina. En Azure DevOps, el grupo de los devs con la lectura negada en ese repo; en GitHub, un repo
 privado con acceso sólo para quienes mantienen.
 
-### El permiso de «Actualizar ahora»
-
-Con el automático prendido, el aviso de versión nueva del Inicio trae un botón **«Actualizar ahora»**, sólo para quienes
-mantienen el sitio. Lanza el mismo nocturno que actualiza el sitio (`site-update.yml` del repo de operaciones) en vez de
-esperar a la noche, y el Inicio dice cómo va: en curso (la página se recarga sola), terminó bien, falló (el sitio sigue
-con la versión que corría) o no se lanzó, con el motivo y el enlace a la corrida. Lo lanzado se ve un día. Con una
-corrida en curso, el botón no aparece: se lanza una por vez.
-
-Se prende con una variable, sin secreto: `SITE_UPDATE_PIPELINE=<número>`, el número del pipeline de ese nocturno en el
-proyecto del repo de operaciones. El sitio llama con su **identidad administrada**: ninguna clave ni token guardado. Hoy
-lo atiende Azure DevOps; con el repo de operaciones en otra plataforma, el botón no aparece. Azure DevOps acepta una
-identidad administrada sólo en una organización conectada a Microsoft Entra: en una que no lo está, todavía no hay botón.
-
-**El permiso mínimo.** La identidad sólo puede lanzar ese pipeline y leer sus corridas. Nada de la aplicación (ni su
-configuración ni su imagen), ni de sus secretos, ni de otro pipeline, ni del código del repo:
-
-1. **La identidad en la organización de Azure DevOps**, con licencia *Stakeholder* (no cuesta) y **sin ningún grupo** del
-   proyecto: ni *Readers* ni *Contributors*, que abren el código y todos los pipelines.
-2. **Ver el proyecto** del repo de operaciones (*View project-level information*), y nada más del proyecto.
-3. **Sobre ese pipeline solo**, en *Pipelines → el nocturno del sitio → Manage security*: *View builds* y *Queue builds*
-   en «Allow». Ninguno más (ni *Edit build pipeline*, ni *Delete*, ni *Manage permissions*).
-
-Lo que corre el nocturno lo hace con la identidad de compilación del proyecto, como cada noche: lanzarlo antes no le
-suma permisos. Un dato que no es un permiso: la identidad no elige rama, variables ni parámetros; el sitio pide la
-corrida tal cual.
-
-**Cómo se quita.** Sacando `SITE_UPDATE_PIPELINE` el botón desaparece. Para quitar el permiso, en *Manage security* de
-ese pipeline se borra la identidad, y en *Organization settings → Users* se la saca de la organización si no hace nada
-más ahí.
-
-**Si dice «no se lanzó».** «sin permiso»: falta el paso 3, o la identidad no está en la organización. «no existe»: el
-número de `SITE_UPDATE_PIPELINE` no es ese pipeline, o falta el paso 2. «sin identidad administrada»: el sitio corre
-donde no hay una (fuera de Azure).
-
 ### Invitar a alguien
 
 Con Microsoft en «sólo la organización», alguien de afuera del directorio (una cuenta personal, alguien de otra
@@ -1920,8 +1920,7 @@ pasó el escáner y su firma se verificó; `stable` nunca vuelve atrás. Con eso
 - **Automático o sólo aviso**, en Configuración → El sitio y la instalación → «Cómo se actualiza el sitio» (`site.update` de
   `operations.json`). **Sin la clave, sólo aviso**: el automático pide permisos que la organización da a conciencia.
   Antes de prenderlo, una actualización a mano que salga bien, y el canal del aviso de la mañana configurado: una
-  vuelta atrás deja el nocturno en verde y se cuenta en ese aviso. Con el automático, quien mantiene puede no esperar a
-  la noche: «Actualizar ahora», en el Inicio, lanza ese mismo nocturno ([El permiso de «Actualizar ahora»](#el-permiso-de-actualizar-ahora)).
+  vuelta atrás deja el nocturno en verde y se cuenta en ese aviso.
 - **El automático** lo hace el actualizador del arnés (`scripts/site/deploy/update-site.js`): resuelve `stable`, la
   instala **por huella**, despierta el sitio y le corre la prueba sin sesión. Si la prueba falla, vuelve a la huella
   anterior y lo deja dicho; esa huella no se reintenta hasta que `stable` se mueva. Nunca instala una versión menor que

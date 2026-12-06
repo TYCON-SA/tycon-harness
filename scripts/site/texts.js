@@ -110,7 +110,7 @@ const TEXTOS = {
   'actualizar.motivo.no_existe': { es: 'el pipeline configurado no existe o la identidad del sitio no lo ve', en: "the configured pipeline does not exist or the site's identity cannot see it" },
   'actualizar.motivo.sin_identidad': { es: 'el sitio no tiene una identidad administrada en esta plataforma', en: 'the site has no managed identity on this platform' },
   'actualizar.motivo.sin_respuesta': { es: 'la plataforma no contestó; probá de nuevo en un rato', en: 'the platform did not answer; try again in a while' },
-  'actualizar.verCorrida': { es: 'ver la corrida', en: 'see the run' },
+  'actualizar.verEjecucion': { es: 'ver la ejecución', en: 'see the run' },
 
   // ── las pestañas ───────────────────────────────────────────────────────────────────────────────────────────────
   'pestana.inicio': { es: 'Inicio', en: 'Home' },
