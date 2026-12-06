@@ -4008,6 +4008,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-584: «Actualizar ahora» en el Inicio del sitio — el conector de Azure DevOps lanza sólo el pipeline del nocturno del sitio con la identidad administrada y lee cómo terminó; el núcleo lanza uno a la vez y lo guarda en el disco; el botón sólo para quien mantiene, en el Inicio, con el token de la sesión y el mismo origen. API de corridas y registro de imágenes, servidores locales.",
+      "raiz": "arnes",
+      "ruta": "tests/site-update-now.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 2.34: la copia de operaciones para el sitio — la foto y su índice en un contenedor (sólo lo que el sitio lee, sin enlaces ni rutas fuera), la bajada que cambia de carpeta de una vez, los códigos de falla, la edad de la copia como banda y freno, y la guía con las tres formas. Almacenamiento en memoria y un servidor local con la forma de Azure Blob.",
       "raiz": "arnes",
       "ruta": "tests/site-operations-copy.test.js",

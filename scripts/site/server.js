@@ -37,7 +37,9 @@
  *                 SITE_FIRST_MAINTAINER (un correo) · SITE_AUTH_ALLOWED_DOMAINS (donde el proveedor no la exige) ·
  *                 SITE_DATA_DIR (un disco persistente; sin ella, una carpeta temporal, y se dice) · SITE_TRUST_PROXY=1 (detrás
  *                 de un intermediario que escribe X-Forwarded-For: los topes de las oficinas cuentan la última dirección) ·
- *                 SITE_OFFICE_RECONNECT_MINUTES (cada cuántos minutos renueva la conexión de cada máquina: 10; 0 no la corta)
+ *                 SITE_OFFICE_RECONNECT_MINUTES (cada cuántos minutos renueva la conexión de cada máquina: 10; 0 no la corta) ·
+ *                 SITE_UPDATE_PIPELINE (el número del pipeline del nocturno que actualiza el sitio: prende «Actualizar ahora»
+ *                 en el Inicio, con la identidad administrada; update-now.js)
  *   de la pestaña Configuración (todas apagadas por defecto: sin una, su sección queda en sólo
  *   lectura o «no configurado», y el sitio arranca igual)
  *                 SITE_OPERATIONS_WRITE_TOKEN (proponer cambios al repo de operaciones: rama y pedido, nunca main) ·
@@ -88,6 +90,8 @@ const VARIABLES = ['SITE_PUBLIC_URL', 'SITE_SESSION_KEY', 'SITE_AUTH_PROVIDER', 
   'SITE_MAILBOX_SAS', 'SITE_MAILBOX_IDENTITY', 'SITE_FIRST_MAINTAINER', 'SITE_DATA_DIR', 'PORT', 'SITE_TRUST_PROXY',
   'SITE_OPERATIONS_WRITE_TOKEN', 'SITE_PROFILE_REPO', 'SITE_PROFILE_TOKEN', 'SITE_PROFILE_WRITE_TOKEN', 'SITE_PIPELINES_TOKEN', 'SITE_PRODUCTS_WRITE_TOKEN',
   'SITE_OPERATIONS_SOURCE', 'SITE_OPERATIONS_COPY', 'SITE_OPERATIONS_COPY_SAS',
+  // «Actualizar ahora» en el Inicio (update-now.js): el pipeline del nocturno del sitio
+  'SITE_UPDATE_PIPELINE',
   // invitar desde Personas (invitations.js): el tope por día
   'SITE_INVITATIONS_PER_DAY',
   // cada cuántos minutos el sitio renueva la conexión de cada máquina de las oficinas (live-hub.js)
@@ -214,6 +218,12 @@ function validarConfiguracion(env) {
   } else cfg.profileRepo = null;
   cfg.escritura = { operaciones: env.SITE_OPERATIONS_WRITE_TOKEN || null, perfil: env.SITE_PROFILE_WRITE_TOKEN || null, productos: env.SITE_PRODUCTS_WRITE_TOKEN || null };
   cfg.pipelinesToken = env.SITE_PIPELINES_TOKEN || null;
+  // «Actualizar ahora»: el número del pipeline del nocturno del sitio, en el proyecto del repo de operaciones
+  cfg.updatePipeline = null;
+  if (env.SITE_UPDATE_PIPELINE) {
+    if (!/^[1-9]\d{0,8}$/.test(String(env.SITE_UPDATE_PIPELINE).trim())) falta('SITE_UPDATE_PIPELINE', 'tiene que ser el número del pipeline del nocturno que actualiza el sitio');
+    else cfg.updatePipeline = Number(String(env.SITE_UPDATE_PIPELINE).trim());
+  }
 
   if (env.PORT !== undefined && env.PORT !== '') {
     const p = Number(env.PORT);
@@ -333,7 +343,7 @@ function textoDeLaRaiz(nombre, anexos = []) {
  * El sitio, sin escuchar todavía. `fuentes` cumple el contrato de sources.js (estado, config, modelo, refrescar,
  * detener); `ahora` (ms) y `log` se inyectan en las pruebas; `rutasExtra` es como las pestañas Corridas y Configuración suman las suyas.
  */
-function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) => process.stdout.write(`${l}\n`), rutasExtra = [], version = VERSION, vigia = null, alEntrar = null, demo = null, llaves = null, centroOpciones = {}, tableroOpciones = {} } = {}) {
+function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) => process.stdout.write(`${l}\n`), rutasExtra = [], version = VERSION, vigia = null, actualizarAhora = null, alEntrar = null, demo = null, llaves = null, centroOpciones = {}, tableroOpciones = {} } = {}) {
   // el modo demo (demo.js) trae su propia configuración, sin proveedor ni credenciales
   const v = demo ? { ok: true, cfg: demo.cfg } : validarConfiguracion(env);
   if (!v.ok) throw Object.assign(new Error(v.problemas.map((p) => `${p.variable}: ${p.motivo}`).join('\n')), { problemas: v.problemas });
@@ -341,6 +351,8 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
   // la última publicada en `stable`: una vez por hora como máximo, sin credenciales, guardada en el disco.
   // Nunca frena un pedido: se mira de fondo y la página dice lo que se sabe hasta ahí
   const ultima = vigia || require('./latest-release.js').crearVigia({ imagen: IMAGEN, dataDir: cfg.dataDir, ahora, log: (l) => log(l) });
+  // «Actualizar ahora»: lanza el nocturno del sitio con la identidad administrada (nunca en el demo)
+  const actualizar = demo ? null : (actualizarAhora || require('./update-now.js').crearActualizarAhora({ cfg, remote: require('../lib/repo-proposal.js').remoteOf(cfg.operationsRepo), pipeline: cfg.updatePipeline, ahora, log: (l) => log(l) }));
   const rutas = validarRutas([...RUTAS, ...rutasExtra]).map((r) => ({ ...r, coincide: patronDe(r.path) }));
   if (!fuentes) throw new Error('crearSitio necesita las fuentes (scripts/site/sources.js)');
   const proveedor = demo ? demo.proveedor : PROVEEDORES[cfg.provider].crear(cfg, { ahora });
@@ -503,6 +515,20 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
     const b = Buffer.from(String(recibido || ''));
     return a.length > 0 && a.length === b.length && crypto.timingSafeEqual(a, b);
   };
+  // POST /actualizar-ahora: quien mantiene lanza el nocturno del sitio desde el Inicio. Mismo origen y el token de la
+  // sesión, como «Salir»; vuelve al Inicio, que dice cómo va la corrida
+  if (actualizar && actualizar.disponible) {
+    const lanzarAhora = { method: 'POST', path: '/actualizar-ahora', needs: ['maintainer'], handler: async (ctx) => {
+      const form = await leerFormulario(ctx.req);
+      if (!delSitio(ctx.req) || !mismoToken(ctx.sesion, form.get('tok'))) {
+        registrar('actualizar ahora: pedido rechazado, viene de otro origen o sin el token de la sesión');
+        return { status: 403, tipo: 'text/plain; charset=utf-8', cuerpo: '' };
+      }
+      await actualizar.lanzar(ctx.quien.email);
+      return { status: 303, cuerpo: '', extra: { Location: '/' } };
+    } };
+    rutas.push(...validarRutas([...rutas, lanzarAhora]).slice(-1).map((r) => ({ ...r, coincide: patronDe(r.path) })));
+  }
   async function cambiarIdioma(req, res, cookies) {
     if (req.method !== 'POST') return enviar(res, { status: 405, cuerpo: '', extra: { Allow: 'POST' } });
     if (!delSitio(req)) { registrar('idioma: cambio rechazado, la solicitud viene de otro origen'); return enviar(res, { status: 403, tipo: 'text/plain; charset=utf-8', cuerpo: '' }); }
@@ -850,8 +876,15 @@ function crearSitio({ env = process.env, fuentes, ahora = Date.now, log = (l) =>
       // sólo quienes mantienen saben de la última publicada (los que pueden actuar); el modo sale de site.update
       ultima: quien.rol === 'maintainer' ? ultima.estado() : null,
       modoActualizacion: config && config.site && config.site.update === 'auto' ? 'auto' : 'notice',
+      // «Actualizar ahora»: sólo quien mantiene, con el pipeline configurado; lo último lanzado y cómo terminó
+      actualizarAhora: quien.rol === 'maintainer' && actualizar && actualizar.disponible ? { estado: actualizar.estado() } : null,
     };
     if (quien.rol === 'maintainer') ultima.mirar();
+    if (ctx.actualizarAhora) {
+      actualizar.mirar();
+      // con la corrida en curso, el Inicio se recarga solo para mostrar cómo terminó
+      if (ruta === '/' && ctx.actualizarAhora.estado && ctx.actualizarAhora.estado.estado === 'en_curso') ctx.recargar = 30;
+    }
     // una ruta puede ser asíncrona y leer el pedido (las escrituras de la pestaña Configuración)
     const salida = await r.handler(ctx);
     return enviar(res, salida);
