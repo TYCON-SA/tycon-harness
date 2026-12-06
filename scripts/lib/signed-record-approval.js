@@ -119,6 +119,19 @@ function conCuadro(linea, aprobacion) {
   return { ...resto, cuadro: { ...aprobacion, huella: huella(resto) } };
 }
 
+// las firmas cuya constancia revisa la CI con el cuadro (fuera de las aprobaciones de una ejecución, que miran sólo las
+// líneas manuales): con la regla en freno, firmarlas sin una persona escribe una constancia que el pedido no deja entrar
+const FIRMAS_CON_CUADRO = Object.freeze(['control-change', 'refresh-after-main', 'runtime-waiver', ...Object.values(FIRMA_DE_EXENCION)]);
+/**
+ * ¿La CI va a pedir el cuadro del dueño en la constancia que escribe la firma `id` (también `escape:<firma>`)? Sólo con la
+ * regla en freno: en aviso, la constancia sin cuadro entra. Lo usa el freno de firmas (owner-window.js) para no dar esas
+ * firmas sin una persona (trámite, delegación): el portón las rechazaría y no quedaría camino al cuadro.
+ */
+function pideCuadro(id) {
+  const firma = String(id || '').replace(/^escape:/, '');
+  return modo() === 'freno' && FIRMAS_CON_CUADRO.includes(firma);
+}
+
 /** El aviso de un escritor que escribe una constancia sin cuadro: la CI en freno no la deja entrar. */
 const SIN_CUADRO = 'va sin el cuadro del dueño: con la CI en freno, el pedido no entra; repetí la firma con el cuadro';
 
@@ -193,7 +206,7 @@ function reemplazarSinCuadro({ ruta, texto, linea, mismo, lineasDeLaBase }) {
 }
 
 module.exports = {
-  MODO, modo, VIAS, CATALOGO, FIRMA_DE_EXENCION, SIN_CUADRO,
+  MODO, modo, VIAS, CATALOGO, FIRMA_DE_EXENCION, FIRMAS_CON_CUADRO, pideCuadro, SIN_CUADRO,
   canonico, huella, entradaDe, aprobacionDe, conCuadro, aprobacionesEnTexto, verificar,
   reemplazarSinCuadro,
 };

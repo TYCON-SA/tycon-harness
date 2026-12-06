@@ -23,6 +23,10 @@ productos, y en cualquier máquina, sin lista de máquinas.
 - **La constancia la escribe el arnés, no el agente.** Queda en el registro común de firmas con vía `automatic`,
   firmante «arnés (firma de trámite)», quién la pidió, para qué sesión y qué se firmó. En la consola de la sesión queda un
   aviso de una línea. La carpeta del estado y el registro siguen protegidos: el agente no los escribe.
+- **Lo que la CI revisa con tu cuadro no sale solo.** Con la regla del cuadro en freno, una firma cuya constancia la CI
+  pide con tu cuadro (refirmar los controles tras traer main, un cambio de control, una exención) no la da el arnés ni la
+  coordinadora por delegación, aunque el perfil la liste: saldría sin cuadro y el pedido no entraría. Te llega su cuadro,
+  y con tu click la constancia del pedido que había salido sin él se reescribe en el mismo archivo.
 - **Las listas se cambian sólo en el perfil del equipo**, con un pedido a ese repo. Una organización que quiere devolverle
   una firma a la persona la saca de `approvals.delegated_signing` o la pone en `approvals.owner_only`.
 - **A una persona le quedan**: el cambio de controles (`control-change`), lo irreversible y producción (todo el nivel 3,
