@@ -53,7 +53,8 @@ test('T2 CodeScanning_SinSuControl_Falta — un repo con análisis y una punta s
 });
 
 test('T3 CodeScanning_EnRojoOCorriendo_NoEsVerde — failure, neutral o sin terminar', () => {
-  for (const [c, estado] of [[corrida({ conclusion: 'FAILURE' }), 'rojo'], [corrida({ conclusion: 'NEUTRAL' }), 'rojo'], [corrida({ status: 'IN_PROGRESS', conclusion: null }), 'corriendo']]) {
+  // neutral: GitHub espera el resultado de un lenguaje (T16), no es rojo pero tampoco verde
+  for (const [c, estado] of [[corrida({ conclusion: 'FAILURE' }), 'rojo'], [corrida({ conclusion: 'NEUTRAL' }), 'corriendo'], [corrida({ status: 'IN_PROGRESS', conclusion: null }), 'corriendo']]) {
     const { pedidos } = leer([nodo(3, [c])], [CONFIGURADO, SIN_ALERTAS]);
     assert.strictEqual(pedidos[0].codeScanning.estado, estado, JSON.stringify(c));
   }
@@ -237,4 +238,18 @@ test('T15 Ci_RojoDeLaVueltaNueva_SigueRojo — sin una vuelta más nueva, o con 
   const cortado = conRollup(19, 'FAILURE', [deVuelta(1, BORRADOR, { name: 'public-ci', conclusion: 'FAILURE' }), deVuelta(2, LISTO, { name: 'public-ci' })]);
   cortado.commits.nodes[0].commit.statusCheckRollup.contexts.totalCount = 150;
   assert.strictEqual(CR().deGraphql(cortado).ciState, 'FAILURE');
+});
+
+// 🔴 Falla con: tomar por rojo el «neutral» que GitHub le pone al control del análisis mientras falta subir el resultado
+// de un lenguaje («1 configuration not found»); lo cambia a success cuando llega, y el aviso de rojo era una falsa alarma.
+test('T16 CodeScanning_NeutralMientrasFaltaUnLenguaje_NoEsRojoNiVerde — espera, no avisa rojo y tampoco deja encolar', () => {
+  const { pedidos } = leer([nodo(20, [otra(), corrida({ conclusion: 'NEUTRAL' })])], [CONFIGURADO, SIN_ALERTAS]);
+  const a = pedidos[0].codeScanning;
+  assert.strictEqual(a.estado, 'corriendo', JSON.stringify(a));
+  assert.match(a.motivo, /neutral/);
+  const keeper = require(path.join(ROOT, 'scripts', 'tools', 'pr-keeper.js'));
+  assert.ok(!keeper.causesOf({ ...pedidos[0], author: 'alguien' }).includes('codeql'), 'el cuidador avisó «análisis de seguridad en rojo»');
+  // sigue sin estar listo: el aviso de pedidos trabados lo dice mientras no esté en verde
+  const aviso = require(path.join(ROOT, 'scripts', 'hooks', 'stuck-pr-notice.js'));
+  assert.match(aviso.analisisNoVerde(pedidos[0]) || '', /neutral/);
 });
