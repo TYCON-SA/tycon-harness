@@ -198,6 +198,14 @@
       ]
     },
     {
+      "why": "lo que corre antes de lanzar los revisores y el pase: los controles del commit en seco (el marcador lo carga al congelar), el laboratorio de los cazadores y el conteo de sus pruebas, y la regla que no deja correr pruebas con el pase abierto",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/commit-checks-first.js",
+        "skills/tycon-pipeline/scripts/hunter-lab.js",
+        "scripts/lib/pass-open-tests.js"
+      ]
+    },
+    {
       "why": "lo que el cierre de «Armar el plan» comprueba de las suposiciones del plan: lo carga marker.js",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/plan-assumptions.js"

@@ -1,0 +1,109 @@
+#!/usr/bin/env node
+'use strict';
+/**
+ * pass-open-tests.test.js — la regla «pase-abierto» del freno de pruebas (scripts/lib/pass-open-tests.js).
+ *
+ * QUÉ CUIDA: que la sesión no corra pruebas mientras su pase adversarial corre (le quita la máquina a los cazadores, la
+ * herramienta los corta y sus lentes quedan sin medir), sin frenar a los cazadores (subagentes), ni un texto que sólo
+ * nombra una prueba, ni a una sesión cuyo pase ya terminó o murió hace rato. Y que pase por el modo sombra.
+ *
+ * Nunca toca la casa real: el gancho corre con un HOME falso.
+ *
+ * Correr: node --test scripts/tests/pass-open-tests.test.js
+ */
+
+const { test } = require('node:test');
+const assert = require('node:assert');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+const { spawnSync } = require('child_process');
+
+const ROOT = path.join(__dirname, '..', '..');
+const LIB = path.join(ROOT, 'scripts', 'lib', 'pass-open-tests.js');
+const HOOK = path.join(ROOT, 'scripts', 'hooks', 'test-scope-guard-pre.sh');
+const p = require(LIB);
+
+const AHORA = Date.parse('2026-12-06T20:00:00Z');
+const hace = (min) => new Date(AHORA - min * 60000).toISOString();
+const abierto = { storyId: '1.1', adversarial: { runId: 'wf_x', launchedAt: hace(10), sessionId: 's1' }, adversarialPasses: [] };
+const ev = (command, extra = {}) => ({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 's1', cwd: os.tmpdir(), tool_input: { command }, ...extra });
+const frena = () => true;
+
+// T1 PaseAbierto_FrenaLasPruebasDeLaSesion
+// 🔴 Falla con: la sesión corriendo `node --test` (que el freno de pruebas no miraba) o una prueba acotada mientras su
+// pase corre.
+test('T1 PaseAbierto_FrenaLasPruebasDeLaSesion — node --test, npm test acotado, dotnet test con filtro, test-gate', () => {
+  for (const c of ['node --test scripts/tests/a.test.js', 'cd x && npm test -- combo', 'dotnet test --filter "FullyQualifiedName~A"',
+    'for f in a b; do node --test $f.test.js; done', 'bash skills/tycon-pipeline/scripts/test-gate.sh . s.md', 'go test ./...', 'HOME=/tmp/c node --test a.test.js']) {
+    const r = p.decidir(ev(c), { marker: abierto, ahora: AHORA, blocks: frena, env: {} });
+    assert.equal(r.frena, true, c);
+    assert.match(r.motivo, /pase adversarial de esta ejecución está corriendo/);
+  }
+});
+
+// T2 NoFrena_LoQueNoEsSuyo
+// 🔴 Falla con: frenar a un cazador (subagente), un texto que sólo nombra una prueba, otro comando cualquiera.
+test('T2 NoFrena_LoQueNoEsSuyo — un subagente, un texto, un heredoc, un commit que la nombra', () => {
+  const casos = [
+    [ev('node --test a.test.js', { agent_id: 'cazador-1' }), 'subagente'],
+    [ev('grep -n "node --test" guia.md'), 'grep'],
+    [ev('echo "corré node --test a"'), 'echo'],
+    [ev("cat > nota.md <<'EOF'\nnode --test a.test.js\nEOF"), 'heredoc'],
+    [ev('git status'), 'otro'],
+  ];
+  for (const [e, que] of casos) assert.equal(p.decidir(e, { marker: abierto, ahora: AHORA, blocks: frena, env: {} }).frena, false, que);
+});
+
+// T3 PaseCerradoOMuerto_NoFrena
+// 🔴 Falla con: pruebas trabadas para siempre por un pase que ya anotó su resultado o que murió.
+test('T3 PaseCerradoOMuerto_NoFrena — con su resultado anotado, pasado el tope, o sin pase', () => {
+  const anotado = { ...abierto, adversarialPasses: [{ tipo: '5b', ts: hace(2) }] };
+  const viejo = { ...abierto, adversarial: { ...abierto.adversarial, launchedAt: hace(p.TOPE_MIN + 1) } };
+  const relanzado = { ...abierto, adversarialPasses: [{ tipo: '5b', ts: hace(30) }] };
+  for (const [m, que, esperado] of [[anotado, 'anotado', false], [viejo, 'viejo', false], [null, 'sin marcador', false], [{ storyId: 'x' }, 'sin pase', false],
+    [relanzado, 'un resultado de un lanzamiento anterior no cierra el nuevo', true]]) {
+    assert.equal(p.decidir(ev('node --test a.test.js'), { marker: m, ahora: AHORA, blocks: frena, env: {} }).frena, esperado, que);
+  }
+});
+
+// T4 Sombra_Y_Apagado
+// 🔴 Falla con: una regla en sombra que frena, o un apagado que no apaga.
+test('T4 Sombra_Y_Apagado — en sombra deja pasar; TYCON_PASS_OPEN_TESTS=0 no mira', () => {
+  const visto = [];
+  const sombra = (o) => { visto.push(o); return false; };
+  const r = p.decidir(ev('node --test a.test.js'), { marker: abierto, ahora: AHORA, blocks: sombra, env: {} });
+  assert.deepEqual([r.frena, r.sombra], [false, true]);
+  assert.deepEqual([visto[0].guard, visto[0].rule, visto[0].session], ['test-scope-guard', 'pase-abierto', 's1']);
+  assert.equal(p.decidir(ev('node --test a.test.js'), { marker: abierto, ahora: AHORA, blocks: frena, env: { TYCON_PASS_OPEN_TESTS: '0' } }).frena, false);
+});
+
+// T5 Gancho_DePuntaAPunta
+// 🔴 Falla con: la regla escrita y el freno de pruebas sin llamarla (o sin el marcador de la sesión).
+test('T5 Gancho_DePuntaAPunta — con el marcador del pase abierto el freno sale 2; con el pase anotado, 0', () => {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pass-open-home-')));
+  const { markerPath } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'open-runs.js'));
+  const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_HOME: '' };
+  delete env.TYCON_PASS_OPEN_TESTS;
+  const f = markerPath('sesion-pase', home);
+  fs.mkdirSync(path.dirname(f), { recursive: true });
+  // stable-data: el gancho compara el lanzamiento con el reloj real (su tope de minutos); ninguna prueba compara la hora
+  const ahora = new Date().toISOString();
+  fs.writeFileSync(f, JSON.stringify({ storyId: '1.1', adversarial: { runId: 'wf_x', launchedAt: ahora, sessionId: 'sesion-pase' }, adversarialPasses: [] }));
+  const correr = (command, extra = {}) => spawnSync('bash', [HOOK], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 'sesion-pase', cwd: home, tool_input: { command }, ...extra }), env, encoding: 'utf8' });
+  const r = correr('node --test a.test.js');
+  assert.equal(r.status, 2, r.stderr);
+  assert.match(r.stderr, /pase-abierto/);
+  assert.equal(correr('node --test a.test.js', { agent_id: 'cazador' }).status, 0);
+  assert.equal(correr('ls -la').status, 0);
+  fs.writeFileSync(f, JSON.stringify({ storyId: '1.1', adversarial: { runId: 'wf_x', launchedAt: ahora, sessionId: 'sesion-pase' }, adversarialPasses: [{ tipo: '5b', ts: new Date(Date.now() + 1000).toISOString() }] }));
+  assert.equal(correr('node --test a.test.js').status, 0);
+});
+
+// T6 Windows_FormasDelComando
+// 🔴 Falla con: `node.exe --test` o un fin de renglón CRLF de PowerShell que esconden la prueba.
+test('T6 Windows_FormasDelComando — node.exe y rutas con barra invertida', () => {
+  assert.equal(p.correPruebas('node.exe --test scripts\\tests\\a.test.js'), true);
+  assert.equal(p.correPruebas('cd C:\\repo; node --test a.test.js'), true);
+  assert.equal(p.correPruebas('Get-Content C:\\x\\notas.md | Select-String "node --test"'), false);
+});

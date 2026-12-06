@@ -238,10 +238,49 @@ Workflow({
     agrupar:   <false SÓLO si TYCON_5B_GROUP vale 0 — leela con la biblioteca del arnés, que acepta también su nombre viejo:
                `. "${TYCON_GUIDES_DIR:-$HOME/.claude/tycon-harness}/scripts/lib/legacy-names.sh"; legacy_env TYCON_5B_GROUP; echo "${TYCON_5B_GROUP:-}"`; si no, omitirlo>,
     sellos:    <los `sellos` que devolvió `marker.js freeze-adversarial`, tal cual: { "<repo>": "<sello>" }>,
-    copias:    <las `copias` que devolvió `marker.js freeze-adversarial`, tal cual: { "<repo>": "<carpeta de la copia>" }>
+    copias:    <las `copias` que devolvió `marker.js freeze-adversarial`, tal cual: { "<repo>": "<carpeta de la copia>" }>,
+    laboratorio: "<el `laboratorio` que devolvió `marker.js freeze-adversarial`, tal cual>"
   }
 })
 ```
+
+### Antes de lanzar: los controles del commit
+
+`marker.js freeze-adversarial` (y `mark-adversarial-launched` si no se congeló antes) corre primero, en seco, los
+controles del commit sobre el cambio entero (`lib/commit-checks-first.js`: el gancho pre-commit con un índice aparte y en
+sólo lectura, el mismo chequeo que antes de la firma de guardar). Si frenan —un nombre real, una referencia de historia
+interna, cualquier control del gancho—, el pase no se lanza y el motivo dice qué dijeron. Corregirlo después de revisar
+cambiaba la huella y vencía las constancias de revisores y pase, que había que volver a correr enteros. Un árbol que ya
+pasó en la sesión no los vuelve a correr. Lo mismo hacen `pipeline.js advisors` y `smart-reloop` antes de la vuelta de
+revisores. Apagado: `TYCON_COMMIT_CHECKS_FIRST=0` (lo dice en cada vuelta).
+
+### Mientras corre: la sesión no corre pruebas
+
+Con el pase lanzado y sin su resultado anotado (hasta 120 min desde el lanzamiento), el freno de pruebas
+(`test-scope-guard`, regla `pase-abierto`) no deja a la sesión correr pruebas, ni acotadas ni `node --test`: los
+cazadores corren las suyas en ese rato, y las de la sesión les quitan la máquina hasta que la herramienta los corta. A
+los cazadores (subagentes) no los frena. Se espera la notificación del pase y se corren después. Apagado:
+`TYCON_PASS_OPEN_TESTS=0`.
+
+### El laboratorio de los cazadores
+
+`laboratorio` es la ruta de `hunter-lab.js`, la herramienta con la que cada cazador arma su repo de prueba, guarda sus
+cambios y corre sus pruebas. Sin ella, el cazador arma el repo a mano (`git init` y commits sobre una variable de
+`mktemp`), y los frenos de la sesión no saben adónde va ese commit: lo toman como uno sobre el repo de la sesión y lo
+frenan (el del commit, el del camino corto, el de las otras sesiones). La lente queda sin medir y el pase se repite
+entero. Con ella:
+
+- `hunter-lab.js new --from <copia> [--deps <repo>]` o `new --repo <repo> --rev <commit>` arma
+  `<temporal>/tycon-lab.XXXXXX/` con `repo/` (su propio git, con un commit «base», sin remotos) y `casa/` (la casa de
+  prueba). Con `--deps`, las dependencias del repo se enlazan, no se copian.
+- `hunter-lab.js commit <laboratorio> -m <mensaje>` guarda en el laboratorio sin ganchos y con una identidad propia.
+- `hunter-lab.js test <laboratorio> --out <carpeta de la lente> -- <comando>` corre las pruebas con la casa de prueba y
+  guarda la salida entera y el conteo (`conteo-de-las-pruebas.json`). El conteo sale de la salida entera, no de lo que
+  el cazador ve: un `| tail` suyo ya no deja una lente sin medir. Corta a los 100 s con la salida guardada, antes que la
+  herramienta de consola. Al escribir el resultado, cada lente lleva `pruebas` con lo que dice su carpeta.
+
+No es un hueco: sólo opera sobre un laboratorio que armó ella (hijo de la carpeta temporal, con su marca, su propio git
+y sin remotos). Un repo de verdad o cualquier otra carpeta sale 2.
 
 `copias` le dice al pase dónde está la copia de sólo lectura de cada repo: con ella y su sello, los cazadores y los
 verificadores leen el código de la copia y comparan la base con el sello (`git -C <repo> diff <base> <sello>`), no con la
@@ -331,8 +370,17 @@ su tope, un pase que no revisó nada salió «6 lentes limpias». Ahora:
 - Con alguno de los dos, el pase sale **`medido: false`** y su `aviso` lo dice. **No medido no es verde**:
   `mark-adversarial-result` lo anota `no-medido` y no cierra el pase, `complete-step prepare-commit` frena (`pase-no-medido`, y
   `DOD_BYPASS` no lo abre), `deep-review-gate` dice que corre (el salteo se niega) y `next` pide relanzarlo.
-- Para destrabar: borrar las carpetas `<RUN_DIR>/step-05b-probes/caza-*` (las pruebas del pase anterior no cuentan),
-  relanzar (`mark-adversarial-launched <runId nuevo> 5b --relaunch`) y anotar el resultado nuevo con `--result`. Abandonarlo lo firma el dueño (`marker.js sign-adversarial-skip`; queda en `bypass.log`).
+- **Si el pase midió algunas lentes y lo congelado no cambió, se repiten sólo las que faltan**, no el pase entero:
+  el mismo pase, sin relanzarlo (sin `mark-adversarial-launched`), con `solo_lentes: [<las sin medir>]` en sus args
+  (los mismos `sellos`, `copias` y `laboratorio`) y su resultado en `<RUN_DIR>/repeticion-del-pase.json`. Después
+  `node <arnés>/skills/tycon-pipeline/scripts/lib/adversarial-verdict.js juntar <RUN_DIR>/step-05b-adversarial.json
+  <RUN_DIR>/repeticion-del-pase.json --out <RUN_DIR>/step-05b-adversarial.json` suma las lentes repetidas a las que ya
+  estaban medidas, y se anota como siempre con `--result`. `juntar` exige los mismos sellos y la misma base (una lente
+  medida sobre otro árbol no vale para éste) y no repite una lente ya medida. `mark-adversarial-result` imprime el
+  comando con la lista exacta cuando anota un pase no medido que tiene lentes medidas.
+- Si cambió lo congelado, o no midió ninguna: borrar las carpetas `<RUN_DIR>/step-05b-probes/caza-*` (las pruebas
+  del pase anterior no cuentan), relanzar (`mark-adversarial-launched <runId nuevo> 5b --relaunch`) y anotar el
+  resultado nuevo con `--result`. Abandonarlo lo firma el dueño (`marker.js sign-adversarial-skip`; queda en `bypass.log`).
 - Bajo Codex, `corredor.muertos` dice la causa de cada agente y la hora. Con el tope de uso no se reintenta y los
   agentes que faltan no se lanzan.
 

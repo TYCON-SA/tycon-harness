@@ -2480,6 +2480,24 @@
       "requiere": []
     },
     {
+      "__nota": "el laboratorio de los cazadores del pase (hunter-lab.js): su repo de prueba, sus commits y sus pruebas sin chocar con los frenos de la sesión, sólo sobre un laboratorio propio, y el conteo de pruebas leído de la salida entera. Raíz de laboratorios propia de cada prueba, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/hunter-lab.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "los controles del commit corren en seco antes de lanzar los revisores y el pase (lib/commit-checks-first.js): un freno del commit no los deja lanzar, y un árbol que ya pasó no los paga dos veces. Repos de juguete sin la configuración global de git.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/commit-checks-first.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "un pase con lentes sin medir se completa repitiendo sólo esas lentes (solo_lentes) y juntándolas con adversarial-verdict.js juntar, sólo sobre lo mismo congelado. Carpetas temporales, sin red.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adversarial-repeat.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.217: un .js que sólo movió comentarios no pide otra vuelta de revisores; el lector de tokens ante la duda no decide. Textos de juguete y los .js de lib/ leídos, sin red.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/comment-only.test.js",
@@ -3327,6 +3345,12 @@
       "__nota": "un pase lanzado sin el pipeline pasa por el turno de tarea pesada (scripts/hooks/agile-pass-turn.js, fila 126 a): qué cuenta como pase (el revisor único de historias no), el freno con quién tiene el turno, el «arrancá» y la reserva para la sesión; el gancho entero con casa de juguete.",
       "raiz": "arnes",
       "ruta": "tests/agile-pass-turn.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "la regla pase-abierto del freno de pruebas (scripts/lib/pass-open-tests.js): la sesión no corre pruebas con su pase adversarial corriendo; los cazadores, un texto que sólo nombra una prueba y un pase ya anotado o muerto pasan. El gancho entero con casa de juguete.",
+      "raiz": "arnes",
+      "ruta": "tests/pass-open-tests.test.js",
       "requiere": []
     },
     {
