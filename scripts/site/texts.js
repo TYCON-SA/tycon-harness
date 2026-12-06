@@ -100,6 +100,17 @@ const TEXTOS = {
   'cartel.comoSeActualiza': { es: '; cómo se actualiza: ', en: '; how to update it: ' },
   'cartel.laReceta': { es: 'la receta de la guía', en: "the guide's recipe" },
   'cartel.laRecetaSinEnlace': { es: 'la receta de la guía (Cómo se mantiene al día)', en: "the guide's recipe (How it keeps itself up to date)" },
+  'cartel.actualizarAhora': { es: 'Actualizar ahora', en: 'Update now' },
+  'actualizar.enCurso': { es: 'Actualización lanzada por {quien} a las {hora}: en curso. Esta página se recarga sola hasta que termine.', en: 'Update started by {quien} at {hora}: running. This page reloads itself until it finishes.' },
+  'actualizar.bien': { es: 'La actualización que lanzó {quien} a las {hora} terminó bien.', en: 'The update {quien} started at {hora} finished fine.' },
+  'actualizar.mal': { es: 'La actualización que lanzó {quien} a las {hora} falló: el sitio sigue con la versión que corría.', en: 'The update {quien} started at {hora} failed: the site keeps the version it was running.' },
+  'actualizar.cancelada': { es: 'La actualización que lanzó {quien} a las {hora} se canceló.', en: 'The update {quien} started at {hora} was canceled.' },
+  'actualizar.noSeLanzo': { es: 'La actualización que pidió {quien} a las {hora} no se lanzó: {motivo}.', en: 'The update {quien} asked for at {hora} did not start: {motivo}.' },
+  'actualizar.motivo.sin_permiso': { es: 'la identidad del sitio no tiene permiso para lanzar ese pipeline (la guía del sitio dice cuál darle)', en: "the site's identity has no permission to run that pipeline (the site guide says which one to give it)" },
+  'actualizar.motivo.no_existe': { es: 'el pipeline configurado no existe o la identidad del sitio no lo ve', en: "the configured pipeline does not exist or the site's identity cannot see it" },
+  'actualizar.motivo.sin_identidad': { es: 'el sitio no tiene una identidad administrada en esta plataforma', en: 'the site has no managed identity on this platform' },
+  'actualizar.motivo.sin_respuesta': { es: 'la plataforma no contestó; probá de nuevo en un rato', en: 'the platform did not answer; try again in a while' },
+  'actualizar.verEjecucion': { es: 'ver la ejecución', en: 'see the run' },
 
   // ── las pestañas ───────────────────────────────────────────────────────────────────────────────────────────────
   'pestana.inicio': { es: 'Inicio', en: 'Home' },

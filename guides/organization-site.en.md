@@ -1327,6 +1327,40 @@ reported in its latest daily upload, with or without runs. It is view only: how 
 
 ![The site and installation](sitio-de-la-organizacion/capturas/configuracion-instalacion.png)
 
+### The permission for "Update now"
+
+With automatic mode on, the new-version notice on Home brings an **"Update now"** button, only for the site's
+maintainers. It starts the same nightly that updates the site (`site-update.yml` in the operations repo) instead of
+waiting for the night, and Home says how it goes: running (the page reloads itself), finished fine, failed (the site
+keeps the version it was running) or did not start, with the reason and the link to the run. What was started shows
+for a day. While a run is going, the button does not show: one run at a time.
+
+It is turned on with a variable, not a secret: `SITE_UPDATE_PIPELINE=<number>`, the number of that nightly's pipeline in
+the operations repo's project. The site calls with its **managed identity**: no stored key or token. Today Azure DevOps
+serves it; with the operations repo on another platform, the button does not show. Azure DevOps accepts a managed
+identity only in an organization connected to Microsoft Entra: in one that is not, there is no button yet.
+
+**The minimum permission.** The identity can only start that pipeline and read its runs. Nothing of the application
+(neither its configuration nor its image), nor its secrets, nor any other pipeline, nor the repo's code:
+
+1. **The identity in the Azure DevOps organization**, with a *Stakeholder* license (free) and **in no group** of the
+   project: neither *Readers* nor *Contributors*, which open the code and every pipeline.
+2. **View the project** of the operations repo (*View project-level information*), and nothing else of the project.
+3. **On that pipeline alone**, in *Pipelines → the site nightly → Manage security*: *View builds* and *Queue builds* set
+   to "Allow". No other (no *Edit build pipeline*, no *Delete*, no *Manage permissions*).
+
+What the nightly runs, it runs with the project's build identity, as every night: starting it earlier adds no
+permission. Not a permission but worth knowing: the identity picks no branch, variables or parameters; the site asks
+for the run as it is.
+
+**How to remove it.** Without `SITE_UPDATE_PIPELINE` the button goes away. To remove the permission, delete the identity
+in that pipeline's *Manage security*, and remove it from the organization in *Organization settings → Users* if it does
+nothing else there.
+
+**If it says "did not start".** "no permission": step 3 is missing, or the identity is not in the organization. "does
+not exist": the `SITE_UPDATE_PIPELINE` number is not that pipeline, or step 2 is missing. "no managed identity": the
+site runs where there is none (outside Azure).
+
 ## What each role sees
 
 The site decides who you are by your email, and only with the "Who gets into the site" list:
