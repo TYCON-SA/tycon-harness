@@ -127,6 +127,12 @@ test('T7 ElRepoEnteroOFueraDeUnRepo_Pasa — las firmas commiteadas siguen en el
   fs.mkdirSync(path.join(suelta, '.tycon', 'exemptions'), { recursive: true });
   fs.writeFileSync(path.join(suelta, '.tycon', 'exemptions', 'abc.json'), '{}\n');
   pasa(lab, 'rm -rf .tycon/exemptions', suelta);
+  // una ruta que no está en el disco no tiene firma que sacar (la medición del mes: textos de pruebas mal leídos)
+  const otra = path.join(lab.raiz, 'otro-repo');
+  fs.mkdirSync(otra);
+  git(otra, 'init', '-q', '-b', 'main');
+  pasa(lab, 'rm -rf .tycon/exemptions', otra);
+  pasa(lab, 'ls .tycon/exemptions/* | xargs rm', otra);
 });
 
 test('T8 CopiaConUnaFirmaSinCommitear_Frena — borrar la copia entera pierde la firma; commiteada, pasa', (t) => {
@@ -178,4 +184,25 @@ test('T10 RutaAbsolutaDelSistema_Frena — con letra de disco en Windows y en la
     frena(lab, `rm -rf ${deGitBash}`, EXENCION, lab.raiz);
     frena(lab, `rm -rf "${nativa.toUpperCase()}"`, EXENCION, lab.raiz);
   }
+});
+
+// lo que encontró el pase adversarial: find -exec, xargs, comillas pegadas, el bucle sin `;` y el `*` del shell
+test('T11 FormasDelPase_Frenan — find -exec, xargs, comillas pegadas al resto de la ruta y for (( )) do sin punto y coma', (t) => {
+  const lab = laboratorio(t);
+  for (const cmd of [
+    'find .tycon/exemptions -exec rm {} \\;', 'find .tycon -type f -exec rm {} +', "find .tycon/exemptions -name '*.json' -exec mv {} /tmp \\;",
+    'ls .tycon/exemptions/* | xargs rm', 'find .tycon/exemptions -type f | xargs rm -f',
+    `rm -rf "${lab.repo}"/.tycon/exemptions`, 'rm -rf "$PWD"/.tycon/exemptions', 'rm -rf "$REPO"/.tycon/exemptions',
+    'for ((i=0;i<2;i++)) do rm .tycon/exemptions/abc.json; done',
+  ]) frena(lab, cmd, /no se borra ni se mueve a mano/, cmd.includes('"$REPO"') ? lab.raiz : lab.repo);
+});
+
+test('T12 ComodinSinPunto_NoNombraTycon — rm -rf * y mv * no tocan .tycon, como en el shell; find -exec que lee pasa', (t) => {
+  const lab = laboratorio(t);
+  const sub = path.join(lab.repo, 'sub');
+  fs.mkdirSync(path.join(sub, '.tycon', 'exemptions'), { recursive: true });
+  fs.writeFileSync(path.join(sub, '.tycon', 'exemptions', 'abc.json'), '{}\n');
+  fs.writeFileSync(path.join(sub, 'a.txt'), 'x\n');
+  for (const cmd of ['rm -rf *', 'rm -rf ./*', 'mv * /tmp/x', 'find .tycon/exemptions -exec cat {} \\;', 'ls .tycon/exemptions | xargs echo']) pasa(lab, cmd, sub);
+  frena(lab, 'rm -rf .t*', EXENCION, sub);
 });
