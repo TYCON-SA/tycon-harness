@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 'use strict';
 if (require.main === module) { try { require('../lib/node-floor.js').guard(); } catch (e) { if (!e || e.code !== 'MODULE_NOT_FOUND') throw e; } }
+// el parte corto del arranque: una línea por aviso, el texto entero en un archivo de la sesión (lib/startup-brief.js)
+if (require.main === module) { try { require('../lib/startup-brief.js').begin(__filename); } catch (_) { /* sin el parte corto, el aviso sale entero */ } }
 /**
  * bmad-notice.js — el arranque avisa lo que deja una máquina o un repo fuera de la BMAD que reparte el arnés.
  *
