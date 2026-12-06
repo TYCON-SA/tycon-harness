@@ -1881,7 +1881,9 @@ DECIDEN_CLICK="skills/tycon-pipeline/scripts/lib/state-dir.js scripts/setup/harn
 # alguien decide si firma. SIN_MARCA_DECIDIDO: deciden algo del click y quedan sin marca por su costo en firmas: son las
 # dos que más cambian (unos 40 cambios por mes entre las dos). Decisión del dueño del 27/11: se marcan las tres que menos
 # cambian (delegation-routing.js, ci-bypass.js y external-pr.js, arriba) y estas dos no. SIN_MARCA: lo demás (avisos, la
-# oficina, la lista de ejecuciones, el portón de la historia, cómo se muestra una exención).
+# oficina, la lista de ejecuciones, el portón de la historia, cómo se muestra una exención; installed-tree.js, que sólo
+# decide si la firma de control con el guion de una copia se niega antes del click (T-582): aflojarlo vuelve a como era,
+# con el click gastado y el otro freno negando igual; no deja pasar nada).
 SIN_MARCA_DECIDIDO="scripts/lib/signature-list.js scripts/hooks/background-question-guard.js"
 # Los lectores del comando de ci-bypass.js y external-pr.js: ellas no lo leen, se lo piden a command-readers.js, que carga
 # el lector de cada plataforma. Sin su marca, la de las dos no cubre nada (revisión de Fable de la F28, H2). Cambian 1 o 2
@@ -1894,7 +1896,7 @@ for par in ${LECTORES_DEL_CLICK}; do
   grep -qF "$(basename "${que}")" "${ROOT}/${quien}" && ok "T115c ${quien} todavía carga ${que}" \
     || no "T115c ${quien} ya no nombra ${que}: sacalo de LECTORES_DEL_CLICK o mirá quién lee el comando ahora"
 done
-SIN_MARCA="scripts/lib/notify.js scripts/lib/office-event.js scripts/lib/signature-log.js scripts/lib/signature-sources.js skills/tycon-pipeline/scripts/lib/adhoc-list.js skills/tycon-pipeline/scripts/lib/open-runs.js skills/tycon-pipeline/scripts/lib/run-close.js skills/tycon-pipeline/scripts/lib/story-gate-io.js skills/tycon-pipeline/scripts/lib/story-gate.js skills/tycon-pipeline/scripts/lib/waiver-display.js"
+SIN_MARCA="scripts/lib/notify.js scripts/lib/office-event.js scripts/lib/signature-log.js scripts/lib/signature-sources.js skills/tycon-pipeline/scripts/lib/adhoc-list.js skills/tycon-pipeline/scripts/lib/installed-tree.js skills/tycon-pipeline/scripts/lib/open-runs.js skills/tycon-pipeline/scripts/lib/run-close.js skills/tycon-pipeline/scripts/lib/story-gate-io.js skills/tycon-pipeline/scripts/lib/story-gate.js skills/tycon-pipeline/scripts/lib/waiver-display.js"
 CARGAS="$(node -e '
 const fs=require("fs"),path=require("path");const raiz=process.argv[1];const out=new Set();
 for(const lib of ["scripts/lib/owner-approvals.js","scripts/lib/owner-window.js"]){
