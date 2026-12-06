@@ -1628,6 +1628,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-550: la poda de marcadores viejos no toca el de la sesión que lo guarda (el caso del banco de la foto de iteración fallaba al azar).",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/own-marker-prune.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 8.318: la ejecución perdida frena el cierre de turno una vez por turno, el cartel da comandos que andan en Windows y la consola frena borrar la carpeta de una ejecución abierta.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/lost-run-loop.test.js",
