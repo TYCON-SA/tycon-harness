@@ -12,7 +12,8 @@ if (require.main === module) { try { require('../../lib/node-floor.js').guard();
  * Cada proyecto trae también `abiertas` (las historias de los grupos «backlog», «en curso» y «bloqueado», con su archivo y
  * su estado, de donde la oficina saca el número de abiertas), `cerradasHoy` (las que pasaron a cerradas en la rama principal
  * desde las 0 de hoy, para «Terminados hoy»), `remoto`, `lugar` y `commit` (el commit leído de la rama principal, null si
- * se leyó de la copia).
+ * se leyó de la copia), y `repoPedidos` (el `dueño/nombre` de GitHub donde nacen sus issues, de su `.tycon/work-items.yaml`;
+ * null si no lo declara o no se pudo leer). La foto trae `problemas`: lo que no se pudo leer, como un work-items.yaml roto.
  *
  * Qué proyectos: un repo donde abriste una sesión de Claude o de Codex, o donde hiciste un commit propio, en los
  * últimos 7 días (WORK_DAYS). Tener el clon no cuenta, ni una ejecución automática.
@@ -41,6 +42,7 @@ const { spawnSync } = require('child_process');
 const ROOT = path.resolve(__dirname, '..', '..', '..');
 // los lugares de las historias los dice la pieza de crear historias; se carga recién al leer, no cuando la oficina carga esto
 const swb = () => require(path.join(ROOT, 'skills', 'tycon-create-story', 'scripts', 'story-without-bmad.js'));
+const OWNER_REPO = /^[^/\s]+\/[^/\s]+$/;
 const STATES = require(path.join(ROOT, 'scripts', 'metrics', 'states.json'));
 const wip = () => require(path.join(ROOT, 'scripts', 'tools', 'work-in-progress.js'));
 const evidence = () => require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'evidence-config.js'));
@@ -474,6 +476,21 @@ function productOf(key, products) {
 }
 
 /** La lectura entera: `{ at, proyectos, sinHistorias, commitsPropios }`. */
+/**
+ * El repo de los pedidos de un lugar: el `dueño/nombre` (sin mayúsculas) donde su `.tycon/work-items.yaml` crea los issues
+ * de GitHub (`repo:`, o un `project:` con esa forma, como lo lee el conector). `{ repo, problem }`: `repo` null si el
+ * lugar no lo declara o no se pudo leer (no se adivina); `problem`, el motivo si el archivo no se pudo leer.
+ */
+function ordersRepoOf(dir) {
+  let read;
+  try { read = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'work-items-config.js')).read(dir); } catch (e) { return { repo: null, problem: `la configuración de los pedidos no se pudo leer (${e.code || e.message})` }; }
+  if (read.problem) return { repo: null, problem: read.problem };
+  const c = read.config;
+  if (!c || (typeof c.platform === 'string' && c.platform.trim().toLowerCase() !== 'github')) return { repo: null, problem: null };
+  const repo = String(c.repo || (String(c.project || '').includes('/') ? c.project : '')).trim().toLowerCase();
+  return { repo: OWNER_REPO.test(repo) ? repo : null, problem: null };
+}
+
 function collect({ home = os.homedir(), now = Date.now(), env = process.env, email, roots, rootsProblem, products = [], git } = {}) {
   const run = git || gitRunner();
   const p = projectsOf({ home, now, env, email, roots, rootsProblem, git: run });
@@ -500,6 +517,16 @@ function collect({ home = os.homedir(), now = Date.now(), env = process.env, ema
   for (const r of named) if (r.producto) perProduct.set(r.producto, (perProduct.get(r.producto) || 0) + 1);
   // todo proyecto leído entra, aunque no tenga nada abierto: su número de abiertas es 0, no «no lo leí». La tabla y el
   // kanban saltean los que no tienen tarjetas ni historias sin leer (`view`)
+  const problemas = [];
+  const ordersOf = new Map();
+  const ordersRepo = (dir) => {
+    if (!ordersOf.has(dir)) {
+      const o = ordersRepoOf(dir);
+      if (o.problem) problemas.push(`${path.basename(dir)}: ${o.problem}; su repo de pedidos no se adivina`);
+      ordersOf.set(dir, o.repo);
+    }
+    return ordersOf.get(dir);
+  };
   const proyectos = named.map((r) => ({
     nombre: r.producto ? (perProduct.get(r.producto) > 1 ? `${r.producto} · ${r.repoName}` : r.producto) : r.repoName,
     traidoAt: r.read.traidoAt,
@@ -510,6 +537,9 @@ function collect({ home = os.homedir(), now = Date.now(), env = process.env, ema
     // el remoto del lugar, para elegir el proyecto de la coordinadora; el lugar y el commit leído, para saber si main se
     // movió (el lugar es de esta máquina: la foto no lo copia)
     remoto: r.remote,
+    // el repo de GitHub donde nacen los issues de sus historias (work-items.yaml), que puede no ser el del lugar: con él
+    // se cruza lo asignado (assignedMatcher). Es de esta máquina, como el lugar: la oficina no lo manda al sitio
+    repoPedidos: ordersRepo(r.place.repo),
     lugar: { repo: r.place.repo, ref: r.read.ref, common: r.read.common },
     commit: r.read.commit,
     historias: r.read.historias,
@@ -517,7 +547,7 @@ function collect({ home = os.homedir(), now = Date.now(), env = process.env, ema
     // las que pasaron a cerradas en main hoy: la oficina las cuenta en «Terminados hoy»
     cerradasHoy: r.read.cerradasHoy,
   }));
-  return { at: new Date(now).toISOString(), proyectos, sinHistorias: [...new Set(sinHistorias)], commitsPropios: p.ownCommits };
+  return { at: new Date(now).toISOString(), proyectos, sinHistorias: [...new Set(sinHistorias)], commitsPropios: p.ownCommits, problemas };
 }
 
 /**
@@ -681,11 +711,11 @@ function whoOf(story, runs, { nameOf = () => null, assigned = null } = {}) {
  * El cruce de una historia con lo asignado a la persona (`mine`, de my-assigned.js `readMine`): `(historia, proyecto)
  * → 'yes' | 'no' | null`. Cuenta sólo una lista medida de la plataforma que el perfil elige hoy para los pedidos de
  * trabajo (`workPlatform`); si no, siempre null (como hoy). Un pedido cuyo proyecto es `dueño/repo` tiene un número de
- * cada repo: se cruza por número más ese `dueño/repo` igual al remoto del lugar de la historia (sin la plataforma
- * delante), sin mayúsculas. Los demás tienen un id de toda la plataforma: se cruzan por id. Una lista recortada no dice
- * «no».
+ * cada repo: se cruza por número más el repo de los pedidos del proyecto (`repoPedidos`, de su work-items.yaml) o, si no
+ * lo declara, el remoto del lugar (sin la plataforma delante), sin mayúsculas. Sin ninguno de los dos con forma
+ * `dueño/repo` no se puede cruzar: null, nunca «no». Los demás tienen un id de toda la plataforma: se cruzan por id. Una
+ * lista recortada no dice «no».
  */
-const OWNER_REPO = /^[^/\s]+\/[^/\s]+$/;
 function assignedMatcher(mine, workPlatform) {
   if (!mine || mine.estado !== 'medido' || !Array.isArray(mine.pedidos) || !mine.plataforma || mine.plataforma !== workPlatform) return () => null;
   const ids = new Set();
@@ -699,10 +729,15 @@ function assignedMatcher(mine, workPlatform) {
   return (story, project) => {
     const w = String((story && story.trabajo) || '').trim().replace(/^#/, '').toLowerCase();
     if (!w) return null;
-    // el remoto es `<plataforma>/<dueño>/<repo>`: lo que va después de la plataforma
-    const repo = String((project && project.remoto) || '').toLowerCase().split('/').slice(1).join('/');
-    const hit = ids.has(w) || (OWNER_REPO.test(repo) && repoIds.has(`${repo}#${w}`));
-    if (hit) return 'yes';
+    if (ids.has(w)) return 'yes';
+    if (!repoIds.size) return mine.recortado ? null : 'no';
+    // el repo de los pedidos manda; si no, el remoto `<plataforma>/<dueño>/<repo>`: lo que va después de la plataforma
+    const declared = String((project && project.repoPedidos) || '').toLowerCase();
+    const remote = String((project && project.remoto) || '').toLowerCase().split('/').slice(1).join('/');
+    const repo = OWNER_REPO.test(declared) ? declared : remote;
+    if (OWNER_REPO.test(repo) && repoIds.has(`${repo}#${w}`)) return 'yes';
+    // sin un repo con qué cruzar no se sabe si un número de la lista es el suyo
+    if (!OWNER_REPO.test(repo)) return null;
     return mine.recortado ? null : 'no';
   };
 }

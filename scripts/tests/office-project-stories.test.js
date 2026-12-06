@@ -882,3 +882,111 @@ test('Kanban_Finished_StoryAndItsPr_OneCard: la historia cerrada hoy y el pedido
   assert.deepStrictEqual(hechos[0].pedido, OFFICE_MOD.cardPr('org/pub', 80));
   assert.strictEqual(hechos[2].quien, 'historia cerrada en main');
 });
+
+// ── El cruce de GitHub de lo asignado con el repo de los pedidos (@story-8.346) ─────────────────────────────────────
+
+/** La lista de lo asignado medida, con sus pedidos `[id, proyecto]`. */
+const asignados = (plataforma, pedidos, extra = {}) => ({ v: 1, estado: 'medido', motivo: null, plataforma, medido_en: new Date(AHORA - 60e3).toISOString(), recortado: false, pedidos: pedidos.map(([id, p]) => ({ id, proyecto: p, tipo: 'issue', estado: 'open', asignado: 'ana', dias_en_estado: null, enlace: null, dependencias: false, titulo: 't' })), ...extra });
+/** Lo que la oficina dice de quién es la historia `id`, en su fila o en su tarjeta. */
+const quienDe = (v, id) => [...v.rows.flatMap((r) => r.trabajos), ...v.cards].find((x) => String(x.numero || x.titulo).includes(id)).quien;
+/** Un lugar de historias `acme/specs` con dos listas para programar, de los pedidos #12 y 13, y lo que se le sume. */
+function lugarDeSpecs(raiz, { workItems, remoto = 'https://github.com/acme/specs.git' } = {}) {
+  const archivos = { 'specs/story-1.2-x.md': historia('1.2', 'ready-for-dev', { work_item: '"#12"' }), 'specs/story-1.3-x.md': historia('1.3', 'ready-for-dev', { work_item: '13' }) };
+  if (workItems !== undefined) archivos['.tycon/work-items.yaml'] = workItems;
+  return repo(raiz, 'specs', { remoto, archivos });
+}
+const leerLugar = (dir) => PS.collect(base({ home: casa([{ cwd: dir }]), now: Date.now() }));
+
+test('T1 ProjectStories_GithubCruzaConElRepoDeLosPedidos @story-8.346 @ac-1 — el número cruza con el repo de work-items.yaml, sin mayúsculas, y no con el remoto', () => {
+  const out = leerLugar(lugarDeSpecs(tmp('raiz'), { workItems: 'repo: ACME/Backlog\n' }));
+  const p = out.proyectos.find((x) => x.remoto === 'github/acme/specs');
+  assert.ok(p, `el lugar se leyó: ${JSON.stringify(out.proyectos.map((x) => x.remoto))}`);
+  assert.strictEqual(p.repoPedidos, 'acme/backlog', 'la foto guarda el repo de los pedidos, sin mayúsculas');
+  assert.deepStrictEqual(out.problemas, []);
+  const snap = { ...out, at: new Date(AHORA).toISOString() };
+  for (const proyectoDelPedido of ['acme/backlog', 'ACME/Backlog']) {
+    const v = PS.view({ snap, now: AHORA, mine: asignados('github', [['12', proyectoDelPedido]]), workPlatform: 'github' });
+    assert.strictEqual(quienDe(v, '1.2'), 'asignada a vos', `${proyectoDelPedido}#12 es el pedido de la 1.2`);
+    assert.strictEqual(quienDe(v, '1.3'), 'no está asignada a vos', 'la lista está entera y el 13 no está');
+  }
+  // el mismo número del repo del lugar no cruza: los issues nacen en el repo de los pedidos
+  const delLugar = PS.view({ snap, now: AHORA, mine: asignados('github', [['12', 'acme/specs']]), workPlatform: 'github' });
+  assert.strictEqual(quienDe(delLugar, '1.2'), 'no está asignada a vos');
+  // un `project:` con forma dueño/nombre vale igual, como lo lee el conector de GitHub
+  const conProject = leerLugar(lugarDeSpecs(tmp('raiz'), { workItems: 'project: acme/backlog\n' }));
+  assert.strictEqual(conProject.proyectos[0].repoPedidos, 'acme/backlog');
+});
+
+test('T2 ProjectStories_SinRepoDePedidos_ComoHoy @story-8.346 @ac-2 — sin repo: (o sin el archivo) se cruza contra el remoto del lugar', () => {
+  for (const workItems of [undefined, 'org: acme\nproject: Historias\n']) {
+    const out = leerLugar(lugarDeSpecs(tmp('raiz'), { workItems, remoto: 'https://github.com/acme/historias.git' }));
+    const p = out.proyectos[0];
+    assert.strictEqual(p.repoPedidos, null, `sin repo de pedidos (${workItems || 'sin archivo'})`);
+    const snap = { ...out, at: new Date(AHORA).toISOString() };
+    const v = PS.view({ snap, now: AHORA, mine: asignados('github', [['12', 'Acme/Historias'], ['13', 'acme/otro']]), workPlatform: 'github' });
+    assert.strictEqual(quienDe(v, '1.2'), 'asignada a vos', 'cruza contra el remoto, como T23 de la 8.343');
+    assert.strictEqual(quienDe(v, '1.3'), 'no está asignada a vos', 'el 13 de otro repo no cruza');
+  }
+});
+
+test('T3 ProjectStories_SinRemotoNiRepo_SinAsignar @story-8.346 @ac-3 — sin remoto dueño/repo ni repo de pedidos, nunca «no está asignada a vos»', () => {
+  const sinRemoto = leerLugar(lugarDeSpecs(tmp('raiz'), { remoto: null }));
+  assert.strictEqual(sinRemoto.proyectos[0].remoto, null, 'el lugar no tiene remoto');
+  const snap = lectura([
+    { ...sinRemoto.proyectos[0], nombre: 'Sin remoto' },
+    proyecto('Carpeta', [hist('2.1', 'ready-for-dev', { trabajo: '12' })], { remoto: 'local/carpeta', repoPedidos: null }),
+  ], { at: AHORA });
+  const mine = asignados('github', [['12', 'acme/specs'], ['40', 'acme/backlog']]);
+  const v = PS.view({ snap, now: AHORA, mine, workPlatform: 'github' });
+  for (const id of ['1.2', '1.3', '2.1']) assert.strictEqual(quienDe(v, id), 'sin asignar', `${id}: no se puede cruzar`);
+  // un repo de pedidos sin forma dueño/nombre tampoco sirve para cruzar
+  const raro = PS.assignedMatcher(mine, 'github');
+  assert.strictEqual(raro({ trabajo: '12' }, { remoto: null, repoPedidos: 'backlog' }), null);
+  // con la lista vacía y entera nada es tuyo, se pueda cruzar o no
+  assert.strictEqual(PS.assignedMatcher(asignados('github', []), 'github')({ trabajo: '12' }, { remoto: null }), 'no');
+});
+
+test('T4 ProjectStories_WorkItemsIlegible_NoAdivina @story-8.346 @ac-4 — un work-items.yaml roto deja el lugar sin repo de pedidos y la foto lo dice', () => {
+  const out = leerLugar(lugarDeSpecs(tmp('raiz'), { workItems: 'repo acme/backlog\n' }));
+  const p = out.proyectos[0];
+  assert.strictEqual(p.repoPedidos, null, 'no se adivina');
+  assert.strictEqual(out.problemas.length, 1, JSON.stringify(out.problemas));
+  assert.match(out.problemas[0], /^specs: \.tycon\/work-items\.yaml: línea 1/, 'nombra el lugar y el renglón');
+  const snap = { ...out, at: new Date(AHORA).toISOString() };
+  // sigue el AC 2: el remoto acme/specs
+  const v = PS.view({ snap, now: AHORA, mine: asignados('github', [['12', 'acme/specs'], ['13', 'acme/backlog']]), workPlatform: 'github' });
+  assert.strictEqual(quienDe(v, '1.2'), 'asignada a vos');
+  assert.strictEqual(quienDe(v, '1.3'), 'no está asignada a vos');
+  // y el AC 3 si tampoco hay remoto
+  const sinNada = leerLugar(lugarDeSpecs(tmp('raiz'), { workItems: 'repo acme/backlog\n', remoto: null }));
+  const w = PS.view({ snap: { ...sinNada, at: new Date(AHORA).toISOString() }, now: AHORA, mine: asignados('github', [['12', 'acme/backlog']]), workPlatform: 'github' });
+  assert.strictEqual(quienDe(w, '1.2'), 'sin asignar');
+});
+
+test('T5 ProjectStories_AzureYClickup_SinCambios @story-8.346 @ac-5 — con ids de toda la plataforma se cruza por id, con o sin repo de pedidos', () => {
+  const historias = [hist('1.2', 'ready-for-dev', { trabajo: '#12' }), hist('1.3', 'ready-for-dev', { trabajo: '13' })];
+  const con = lectura([proyecto('Specs', historias, { remoto: 'github/acme/specs', repoPedidos: 'acme/backlog' })], { at: AHORA });
+  const sin = lectura([proyecto('Specs', historias, { remoto: 'github/acme/specs' })], { at: AHORA });
+  for (const plataforma of ['azure-devops', 'clickup']) {
+    const mine = asignados(plataforma, [['12', 'Proyecto']]);
+    const a = PS.view({ snap: con, now: AHORA, mine, workPlatform: plataforma });
+    const b = PS.view({ snap: sin, now: AHORA, mine, workPlatform: plataforma });
+    assert.deepStrictEqual(['1.2', '1.3'].map((id) => quienDe(a, id)), ['asignada a vos', 'no está asignada a vos'], plataforma);
+    assert.deepStrictEqual(['1.2', '1.3'].map((id) => quienDe(a, id)), ['1.2', '1.3'].map((id) => quienDe(b, id)), `${plataforma}: el repo de pedidos no cambia nada`);
+    const recortada = PS.view({ snap: con, now: AHORA, mine: { ...mine, recortado: true }, workPlatform: plataforma });
+    assert.strictEqual(quienDe(recortada, '1.3'), 'sin asignar', 'una lista recortada no dice «no»');
+  }
+});
+
+test('T6 ProjectStories_RepoDePedidos_NoViaja @story-8.346 @ac-6 — el repo de los pedidos queda en la máquina: pick no lo deja salir', () => {
+  const p = proyecto('Specs', [hist('1.2', 'ready-for-dev', { trabajo: '12' })], { remoto: 'github/acme/specs', repoPedidos: 'acme/backlog-secreto' });
+  const data = oficina({ historias: { snap: lectura([p]), runs: [] } });
+  data.tablas = tablas(data);
+  // aunque alguien lo pegara en la foto, en un proyecto, una tarjeta o arriba de todo
+  data.repoPedidos = p.repoPedidos;
+  data.proyectos = [p];
+  data.kanban.columnas[0].tarjetas.push({ titulo: 'x', repoPedidos: p.repoPedidos });
+  const sent = FIELDS_MOD.pick(data, '/home/nadie');
+  assert.ok(!JSON.stringify(sent).includes('backlog-secreto'), 'no viaja al sitio');
+  assert.ok(!('repoPedidos' in FIELDS_MOD.FIELDS), 'no es un campo de la foto que viaja');
+});
