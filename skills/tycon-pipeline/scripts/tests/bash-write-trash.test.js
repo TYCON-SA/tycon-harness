@@ -158,6 +158,7 @@ test('T5 Records_UnquotedSubstitutionDestination_Blocks @fila-A479 — cp, mv o 
   const ex = correr(c, `cp ${suelta} $(${tope})/.tycon/exemptions.jsonl`);
   assert.strictEqual(ex.salida, 2);
   assert.match(ex.stderr, /la constancia de una exención no se escribe a mano/);
+  assert.match(ex.stderr, /Cómo seguir: /, 'el cartel dice cómo seguir');
   // un destino armado igual que no nombra las constancias sigue pasando
   // ni un nombre que sólo contiene el texto (revisión): una carpeta vieja en la Papelera, una nota fuera de todo repo
   fs.mkdirSync(path.join(c.papelera, 'control-changes-viejo'), { recursive: true });
