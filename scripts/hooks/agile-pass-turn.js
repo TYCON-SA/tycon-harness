@@ -17,7 +17,9 @@
  * puede dar el turno (TYCON_SUITE_TURN=0, o el perfil sin el rol), no hay a quién mandar la sesión y el gancho calla.
  *
  * Sin turno FRENA el lanzamiento y dice, al modelo y a la persona, con quién está el turno y cómo pedirlo: varios pases
- * a la vez dejan la máquina sin procesos, y un aviso no los separaba. Cada freno o lanzamiento con turno queda en
+ * a la vez dejan la máquina sin procesos, y un aviso no los separaba. La sesión frenada queda en la fila del turno
+ * (`heavy-turn.js noteWait`, @T-580): cuando el turno se libera, owner-wait le reserva el turno a la primera de la fila y
+ * la coordinadora le avisa. Cada freno o lanzamiento con turno queda en
  * gates.log (`agile-pass-turn`: la herramienta, la sesión y el resultado, sin el pedido).
  * Codex no tiene estas herramientas (adapters/codex/hooks.json). Off: TYCON_AGILE_PASS_TURN=0 (el freno de mano no
  * deja apagarlo desde el arranque de la consola: scripts/lib/env-switches.json).
@@ -139,8 +141,12 @@ function decidir({ toolName, toolInput, sid, modo = MODO }, d) {
     ...d.pases(),
     ...(r ? [`la reserva de la coordinadora para «${r.what}»${r.toSession ? ` de ${r.toSession}` : ''}`] : []),
   ];
+  // la sesión queda en la fila del turno (@T-580): cuando se libere, owner-wait se lo reserva y la coordinadora le avisa
+  const enFila = Boolean(d.anotarEspera && d.anotarEspera(sid, toolName === 'Workflow' ? 'pase adversarial (Workflow)' : 'pase adversarial'));
   const message = `Lanzás ${que} sin el turno de tarea pesada de esta máquina. ${quien.length ? `Lo tiene: ${quien.join(' · ')}.` : 'Nadie lo tiene, pero la coordinadora no te lo dio.'} `
-    + `Pedile a la coordinadora la reserva para lanzarlo (heavy-turn.js reserve --for "<qué>" --to ${sid}) y, cuando te la dé, lanzalo directo, sin take. Varios pases a la vez dejan la máquina sin procesos.`
+    + (enFila ? 'Quedaste en la fila del turno: cuando se libere, la coordinadora te lo reserva y te avisa; lanzalo entonces, directo, sin take. '
+      : `Pedile a la coordinadora la reserva para lanzarlo (heavy-turn.js reserve --for "<qué>" --to ${sid}) y, cuando te la dé, lanzalo directo, sin take. `)
+    + 'Varios pases a la vez dejan la máquina sin procesos.'
     + (modo === 'block' ? '' : ' Hoy sólo se avisa.');
   return { status: modo === 'block' ? 'freno' : 'aviso', message };
 }
@@ -164,6 +170,8 @@ function lectores(home, now) {
     propios: (sid) => HT.holders({ home, now }).filter((h) => h.sid === sid).map((h) => ({ texto: HT.describe(h), what: h.what })),
     pases: () => require(path.join(ROOT, 'scripts', 'tools', 'coordination.js')).heavyPassesInFlight({ home, now })
       .passes.filter((p) => !p.stale).map((p) => `el pase de ${p.storyId ? `la ${p.storyId}` : 'una sesión sin story'} (${p.session})`),
+    // anotarse en la fila no frena ni deja pasar: si no se puede escribir, el mensaje dice cómo pedir el turno a mano
+    anotarEspera: (sid, what) => { try { HT.noteWait(home, sid, what, now); return Boolean(HT.readWait(home, sid, now, { keep: true })); } catch { return false; } },
   };
 }
 

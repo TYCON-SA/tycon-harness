@@ -327,3 +327,88 @@ test('T38 Retiradas_DicenQueEsperaban', () => {
   assert.match(oficina, /esperaba la firma de la coordinadora; para levantarla: claude respawn aaaabbbb/);
   assert.match(oficina, /no anotó qué esperaba; para levantarla: claude respawn ccccdddd/);
 });
+
+// ── El turno de tarea pesada en owner-wait: la reserva que vence y el turno que se da solo (@T-580) ─────────────────
+
+const HT = require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js'));
+const viva = (t, sid, name) => fs.writeFileSync(path.join(t.home, '.claude', 'sessions', `${sid}.json`), JSON.stringify({ pid: process.pid, sessionId: sid, name, nameSource: 'user', status: 'idle', statusUpdatedAt: NOW, cwd: t.root }));
+const coordDir = (t) => path.join(t.state, 'coordination');
+function reserva(t, body) { fs.mkdirSync(coordDir(t), { recursive: true }); fs.writeFileSync(path.join(coordDir(t), 'suite-reserve.json'), JSON.stringify(body)); }
+function espera(t, sid, what, at) { fs.mkdirSync(path.join(coordDir(t), 'suite-waits'), { recursive: true }); fs.writeFileSync(path.join(coordDir(t), 'suite-waits', `${sid}.json`), JSON.stringify({ sid, what, at })); }
+const grantFile = (t) => path.join(coordDir(t), 'suite-grant.json');
+const reserveFile = (t) => path.join(coordDir(t), 'suite-reserve.json');
+const turnOpts = (t) => ({ ...t.opts, env: { TYCON_SUITE_TURN: '1' } });
+
+// 🔴 mutación: no anunciar la reserva vencida (el caso de Pinola-2: 63 minutos trabada creyendo que esperaba), anunciarla
+// en cada vuelta, o dar el turno con una reserva vencida sin soltar (lo reservado puede seguir corriendo).
+test('T-580a OwnerWait_ReservaVencida_AvisaUnaVez_YNoDaElTurnoHastaQueLaSuelten @T-580', () => {
+  const t = toy();
+  viva(t, 'ses-ana', 'Pinola');
+  viva(t, 'ses-bea', 'Bea');
+  reserva(t, { sid: COORD, session: 'Coordinadora', what: 'pase de la 9.9', to: 'ses-ana', toSession: 'Pinola', at: mins(91) });
+  espera(t, 'ses-bea', '120 suites de repo', mins(30));
+  const r = C.ownerWaitOnce(turnOpts(t));
+  const linea = r.lines.find((l) => /La reserva del turno/.test(l));
+  assert.ok(linea, r.lines.join('\n'));
+  assert.match(linea, /«pase de la 9\.9» de Pinola venció a las \d\d:\d\d sin soltarse/);
+  assert.match(linea, /Avisale a Pinola que ya no tiene el turno, y soltala o renovala/);
+  assert.strictEqual(r.wake, true, 'despierta a la coordinadora');
+  assert.ok(!fs.existsSync(grantFile(t)), 'con la reserva vencida sin soltar, el turno no se da solo');
+  // el estado la muestra, y la segunda vuelta no la anuncia de nuevo
+  assert.match(C.statusText(C.status({ ...turnOpts(t), noTranscripts: true })), /Reserva del turno: «pase de la 9\.9» de Pinola venció a las \d\d:\d\d sin soltarse: el turno no se da solo hasta que la sueltes/);
+  assert.ok(!C.ownerWaitOnce(turnOpts(t)).lines.some((l) => /La reserva del turno/.test(l)));
+  // el aviso del turno de la coordinadora también la dice, aunque owner-wait no corra
+  assert.match(C.capNotice({ ...turnOpts(t), sessionId: COORD }) || '', /la reserva del turno «pase de la 9\.9» de Pinola venció/);
+  // suelta, el turno queda libre y la primera de la fila recibe el «arrancá» sola
+  fs.rmSync(reserveFile(t));
+  const libre = C.ownerWaitOnce(turnOpts(t));
+  assert.ok(libre.lines.some((l) => /quedó libre y le di el «arrancá» a Bea, la primera de la fila \(desde las \d\d:\d\d\): avisale que corra/.test(l)), libre.lines.join('\n'));
+  assert.strictEqual(JSON.parse(fs.readFileSync(grantFile(t), 'utf8')).to, 'ses-bea');
+  assert.match(C.statusText(C.status({ ...turnOpts(t), noTranscripts: true })), /«Arrancá» vigente: Bea desde las \d\d:\d\d \(vence a las \d\d:\d\d\)/);
+  // con el «arrancá» vigente no se da otro
+  assert.ok(!C.ownerWaitOnce(turnOpts(t)).lines.some((l) => /quedó libre/.test(l)));
+});
+
+// 🔴 mutación: darle el «arrancá» a quien espera un pase, darlo con una ejecución grande corriendo, o salteando a la más
+// vieja de la fila.
+test('T-580b OwnerWait_LaPrimeraDeLaFila_PaseConReserva_NoConElTurnoOcupado @T-580', () => {
+  const t = toy();
+  viva(t, 'ses-ana', 'Ana');
+  viva(t, 'ses-bea', 'Bea');
+  espera(t, 'ses-bea', '120 suites de repo', mins(10));
+  espera(t, 'ses-ana', 'pase adversarial (Workflow)', mins(40));
+  // con una ejecución grande corriendo, nadie recibe nada
+  const slot = HT.slotFiles(t.home)[0];
+  fs.mkdirSync(path.dirname(slot), { recursive: true });
+  fs.writeFileSync(slot, JSON.stringify({ pid: process.pid, sid: 'ses-z', session: 'Zoe', what: 'portables', at: NOW }));
+  assert.ok(!C.ownerWaitOnce(turnOpts(t)).lines.some((l) => /quedó libre/.test(l)));
+  assert.ok(!fs.existsSync(grantFile(t)) && !fs.existsSync(reserveFile(t)));
+  // libre: la más vieja (Ana) espera un pase y recibe la reserva, no el «arrancá»
+  fs.rmSync(slot);
+  const r = C.ownerWaitOnce(turnOpts(t));
+  assert.ok(r.lines.some((l) => /quedó libre y se lo reservé a Ana, la primera de la fila .*lance su pase, sin take.*heavy-turn\.js release --reserve/.test(l)), r.lines.join('\n'));
+  const rv = JSON.parse(fs.readFileSync(reserveFile(t), 'utf8'));
+  assert.deepStrictEqual([rv.to, rv.sid, fs.existsSync(grantFile(t))], ['ses-ana', COORD, false]);
+  assert.ok(!fs.existsSync(path.join(coordDir(t), 'suite-waits', 'ses-ana.json')), 'Ana sale de la fila');
+  // el estado muestra la fila con lo que espera cada una y la reserva vigente
+  const text = C.statusText(C.status({ ...turnOpts(t), noTranscripts: true }));
+  assert.match(text, /Reserva del turno: «pase adversarial \(Workflow\)» de Ana, desde las \d\d:\d\d \(vence a las \d\d:\d\d\)/);
+  assert.match(text, /Esperando turno de suite o portón: Bea desde las \d\d:\d\d/);
+});
+
+// 🔴 mutación: no avisar a la sesión cuya reserva se reemplazó por la de otra, o avisar al renovar la de la misma sesión.
+test('T-580c OwnerWait_ReservaReemplazada_AvisaALaDeAntes_RenovarNo @T-580', () => {
+  const t = toy();
+  viva(t, 'ses-ana', 'Ana');
+  viva(t, 'ses-bea', 'Bea');
+  reserva(t, { sid: COORD, session: 'Coordinadora', what: 'pase de Ana', to: 'ses-ana', toSession: 'Ana', at: mins(20) });
+  assert.deepStrictEqual(C.ownerWaitOnce(turnOpts(t)).lines.filter((l) => /reserva/i.test(l)), []);
+  // renovada para la misma sesión: nada
+  reserva(t, { sid: COORD, session: 'Coordinadora', what: 'pase de Ana, otra vuelta', to: 'ses-ana', toSession: 'Ana', at: mins(5) });
+  assert.deepStrictEqual(C.ownerWaitOnce(turnOpts(t)).lines.filter((l) => /reserva/i.test(l)), []);
+  // reemplazada por la de otra sesión: se avisa a la de antes, una vez
+  reserva(t, { sid: COORD, session: 'Coordinadora', what: 'pase de Bea', to: 'ses-bea', toSession: 'Bea', at: mins(1) });
+  const r = C.ownerWaitOnce(turnOpts(t));
+  assert.ok(r.lines.some((l) => /La reserva del turno para «pase de Ana, otra vuelta» \(de Ana\) se reemplazó por la de «pase de Bea» \(de Bea\): avisale a Ana que ya no tiene el turno/.test(l)), r.lines.join('\n'));
+  assert.deepStrictEqual(C.ownerWaitOnce(turnOpts(t)).lines.filter((l) => /reserva/i.test(l)), []);
+});

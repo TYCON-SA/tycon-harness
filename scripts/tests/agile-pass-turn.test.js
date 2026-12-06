@@ -220,3 +220,29 @@ test('APT11 ElFreno_NombraLaSesion', () => {
   const r = G.decidir(pase, maquina());
   assert.match(r.message, /reserve --for "<qué>" --to ses-a/);
 });
+
+// 🔴 mutación: frenar sin anotar a la sesión en la fila (queda esperando sin que nadie lo sepa), o decir que quedó en la
+// fila cuando no se pudo anotar.
+test('APT12 SinTurno_QuedaEnLaFila_YLoDice @T-580', () => {
+  const anotadas = [];
+  const conFila = maquina({ anotarEspera: (sid, what) => { anotadas.push([sid, what]); return true; } });
+  const r = G.decidir({ toolName: 'Workflow', toolInput: {}, sid: 'ses-a' }, conFila);
+  assert.strictEqual(r.status, 'freno');
+  assert.deepStrictEqual(anotadas, [['ses-a', 'pase adversarial (Workflow)']]);
+  assert.match(r.message, /Quedaste en la fila del turno: cuando se libere, la coordinadora te lo reserva y te avisa; lanzalo entonces, directo, sin take\./);
+  assert.ok(!/Pedile a la coordinadora la reserva/.test(r.message));
+  // sin poder anotarse, el mensaje de siempre: cómo pedirla a mano
+  const sinFila = G.decidir(pase, maquina({ anotarEspera: () => false }));
+  assert.match(sinFila.message, /Pedile a la coordinadora la reserva para lanzarlo \(heavy-turn\.js reserve --for "<qué>" --to ses-a\)/);
+  // con turno, o con el turno propio para otra cosa, no se anota
+  anotadas.length = 0;
+  G.decidir(pase, maquina({ arranca: () => ({ to: 'ses-a' }), anotarEspera: (s, w) => { anotadas.push([s, w]); return true; } }));
+  G.decidir(pase, maquina({ propios: () => [{ texto: 'Ana (40 suites)', what: 'suites' }], anotarEspera: (s, w) => { anotadas.push([s, w]); return true; } }));
+  assert.deepStrictEqual(anotadas, []);
+  // el lector de verdad la anota en la fila de la máquina (una casa de prueba)
+  const home = fs.mkdtempSync(path.join(os.tmpdir(), 'apt-fila-'));
+  try {
+    assert.strictEqual(G.lectores(home, Date.now()).anotarEspera('ses-a', 'pase adversarial'), true);
+    assert.strictEqual(require(path.join(ROOT, 'scripts', 'tools', 'heavy-turn.js')).readWait(home, 'ses-a').what, 'pase adversarial');
+  } finally { fs.rmSync(home, { recursive: true, force: true }); }
+});
