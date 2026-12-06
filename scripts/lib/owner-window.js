@@ -820,8 +820,18 @@ const CONFIG_GLOBAL = 'escape:global-git-config';
 function configGlobalALaVista(comando) {
   try { return Boolean(require('./signature-sources.js').cambioDeLaConfigGlobal(comando)); } catch (_) { return false; }
 }
+// cerrar una ejecución con un control en rojo (regla ESC-C3): la pide el freno ante `marker.js clear`, `clear-session` o el
+// paso de la historia a review o done. Escrita a la vista, va a la lista del dueño como las demás (T-577)
+const CERRAR_LA_EJECUCION = 'escape:cerrar-la-ejecucion';
+const SUB_DEL_CIERRE = new Set(['clear', 'clear-session', 'update-story-status']);
+/** ¿El comando es el cierre de una ejecución escrito a la vista, con su subcomando? Sin forma canónica, no. */
+function cierreALaVista(comando) {
+  let p = null;
+  try { p = canonica(comando); } catch (_) { p = null; }
+  return !!p && base(p[0]) === 'marker.js' && SUB_DEL_CIERRE.has(p[1]);
+}
 // las firmas del freno cuyo comando no es un guion: su renglón lleva las palabras del comando a la vista
-const DEL_COMANDO_A_LA_VISTA = { [CAMBIO_DE_ORIGIN]: cambioDeOriginALaVista, [CONFIG_GLOBAL]: configGlobalALaVista };
+const DEL_COMANDO_A_LA_VISTA = { [CAMBIO_DE_ORIGIN]: cambioDeOriginALaVista, [CONFIG_GLOBAL]: configGlobalALaVista, [CERRAR_LA_EJECUCION]: cierreALaVista };
 /**
  * El renglón del registro común de firmas cuando la persona aprobó con un click o un «aprobado». Con la ventana no hay
  * renglón: el freno no ve el Sí. Si no se puede escribir, la firma ya se dio: avisa por el registro de fallos del freno.
@@ -1428,10 +1438,11 @@ function porQueSinLista({ casa, arnes, env, pendientes = null, destino = null, s
 
 function anotarNegativa({ casa, sesion, destino, guion, pendientes, comando, palabras, cuadro, cwd, ahora, deFondo, lista = {} }) {
   // el cambio de origin no es un guion: su renglón lleva las palabras del comando a la vista, y owner-next las rearma
-  // igual (signature-list.js `aprobacionDe`, T-546)
+  // igual (signature-list.js `aprobacionDe`, T-546). El cierre de una ejecución sí es un guion, sin firma propia: lleva su
+  // forma canónica (T-577)
   if (!guion && pendientes.length === 1 && DEL_COMANDO_A_LA_VISTA[pendientes[0]] && DEL_COMANDO_A_LA_VISTA[pendientes[0]](comando)) {
     guion = pendientes[0];
-    palabras = String(comando).trim().split(/[ \t]+/);
+    palabras = guion === CERRAR_LA_EJECUCION ? canonica(comando) : String(comando).trim().split(/[ \t]+/);
   }
   if (!guion || !palabras || destino !== sesion || pendientes.length !== 1 || pendientes[0] === DESIGNACION || vaATerminal(pendientes) || !cuadro || cuadro.error) return false;
   if (deFondo && (firmaDe(pendientes[0]) || {}).soloClick) return false;
@@ -2284,7 +2295,7 @@ function decidir({ lanzarAviso, evento = {}, escapes = [], arbol, pid = process.
     const remotoConocido = aprobada.aprobacion.control_remoto;
     const conAviso = lanzarAviso ? { lanzarAviso } : {};
     // las del freno con renglón en la lista quedan en el registro común: así se ve quién las dio, y el renglón se cierra
-    if (pendientes[0] === MERGE_BYPASS || pendientes[0] === CAMBIO_DE_ORIGIN || pendientes[0] === CONFIG_GLOBAL) {
+    if ([MERGE_BYPASS, ...Object.keys(DEL_COMANDO_A_LA_VISTA)].includes(pendientes[0])) {
       anotarMergeBypass({ via: aprobada.via, sesion, destino, comando, casa, ahora, remotoConocido, firma: pendientes[0], ...conAviso });
     } else if ((firmaDe(pendientes[0]) || {}).kind === 'freno') {
       // no pasan por `firmar` ni dejan renglón: el aviso es lo único que cuenta que se dieron
@@ -2933,7 +2944,7 @@ function quienFirmo({ via, sesion, automatica } = {}, persona) {
   return { tipo: 'manual', quien: persona, via: via === 'terminal' ? 'terminal' : 'ventana' };
 }
 
-module.exports = { criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
+module.exports = { cierreALaVista, criteriosDelPedido, pedidoDeOtraSesion, sinForSessionDeOtra, devolverSiNoCorrio, pedidoConClick, formaExacta, esRojoDeUnControl, plazoDelChequeo, detalleDe, retiraA, tituloDeLaFirma, avisarFirmaADistancia, renglonALaVista, textoDeLosCriterios, formaCanonica, historiaDelPedido, claveDelPedido, carpetaDelPedido, VENCE_MIN, PRECHEQUEO, PRECHEQUEO_OK, PRECHEQUEO_VIA, PLAZO_DEL_PRECHEQUEO_MS, CON_PRECHEQUEO, comprobarConElGuion, carpeta, quienFirmo, leerArbol, leerArbolWindows, conPadresValidos, arbolDeLaPlataforma, palabrasDeWindows, gitBashDe, desenvolverWindows, consolaDeWindows, porLaVentana, esConsolaDeWindows, esHerramienta, padres, desenvolver, canonica, canonicaDe, firmasDelComando, cuadroPara, queDeLaExcepcion, renglonDeLaExcepcion, decidir, verificar, firmar, porTerminal, exigir, fijarDestino, marcadorEn, vencerPedidos,
   rutaReal, firmarArchivo, consumirArchivo, confirmarConsumos, comoSeFirma, comoSeFirmaEnLaTerminal, enLaTerminal, formasDeFirmar, sinFormaDeTerminal, noPasaEnWindows, ofrecerEnWindows, ofreceTrasDecidir, markerEstable,
   SIN_SESION_TERMINAL, esAnfitrionDeFondoDe, negarSinVentana, porQueSinLista, CHEQUEO_ANTES_DEL_CUADRO, pasaDelCupoDelegado, rutinaSinPermisos, lanzarAvisoDeFirma, correrAvisoDeFirma, salirTrasElAviso };
 

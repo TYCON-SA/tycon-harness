@@ -488,6 +488,8 @@ function aprobacionDe(f, { casa, coord, ahora, arbol, validar }) {
   if (!can && f.firma === 'escape:global-git-config') {
     try { if (require('./signature-sources.js').cambioDeLaConfigGlobal(f.comando)) can = { id: f.firma, palabras: String(f.comando).trim().split(/[ \t]+/), sinGuion: true }; } catch (_) { can = null; }
   }
+  // el cierre de una ejecución es un guion sin firma propia: su forma es la canónica del comando a la vista (T-577)
+  if (!can && f.firma === 'escape:cerrar-la-ejecucion' && ow().cierreALaVista(f.comando)) can = { id: f.firma, palabras: ow().canonica(f.comando), sinGuion: true };
   const esSuya = can && (can.id === f.firma || (f.firma === 'refresh-after-main' && can.id === 'control-change'));
   if (!esSuya) return { saltado: `su comando no tiene la forma de la firma «${una(f.firma)}»` };
   const cuadro = cuadroDeLaFila(f, casa, can);
@@ -633,7 +635,7 @@ function siguiente({ casa, sesion, after = null, ahora = Date.now(), arnes, env,
 // Las firmas de guion que no se corren desde otra pestaña pero que la sesión destino repite tal cual: su cuadro lo muestra
 // la coordinadora. Quedan afuera los escapes (una variable o un comando que la sesión no repite como firma) y la
 // confirmación de la designación, que no se da desde la pestaña de la coordinadora que se confirma
-const REPITE_LA_SESION = new Set(['adversarial-skip', 'atdd-skip', 'escape:origin-change', 'escape:global-git-config']);
+const REPITE_LA_SESION = new Set(['adversarial-skip', 'atdd-skip', 'escape:origin-change', 'escape:global-git-config', 'escape:cerrar-la-ejecucion']);
 
 /**
  * La vía que anda para la firma de la fila `f`, de otra sesión, cuando el cuadro en la pestaña de la coordinadora `sesion`
