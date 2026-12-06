@@ -253,6 +253,25 @@ function storyDates(repo, file) {
   return { createdAt: createdAt || null, lastAt: last || null };
 }
 
+// ── de qué historia es una carpeta de corrida ───────────────────────────────────
+//
+// La carpeta es `<clave>-<fecha>`, o `<clave>-<tanda>-<fecha>` cuando la historia se hizo en tandas
+// («8.10-A-20260928-211155», «8.17-W0-gaps-20261005T1650»). La fecha son ocho dígitos seguidos o
+// `AAAA-MM-DDT` («8.13-2026-10-02T11-51-12»). Entre la clave y la fecha puede haber pedazos de tanda.
+// 🔴 Si dos claves del repo calzan, la carpeta es de la MÁS LARGA: con las historias «1.3» y «1.3-B»,
+//    «1.3-B-20260601T1000» es de 1.3-B. Y la de «1.10» nunca es de «1.1»: después de la clave va un guion.
+const RESTO_DE_CARPETA = /^(?:[A-Za-z0-9]+-)*?(?:\d{8}|\d{4}-\d{2}-\d{2}T)/;
+
+/** La clave dueña de `carpeta` entre las de `claves` (un Set), o null. */
+function claveDeCarpeta(carpeta, claves) {
+  let duena = null;
+  for (let i = carpeta.indexOf('-'); i > 0; i = carpeta.indexOf('-', i + 1)) {
+    const clave = carpeta.slice(0, i);
+    if (claves.has(clave) && RESTO_DE_CARPETA.test(carpeta.slice(i + 1))) duena = clave;
+  }
+  return duena;
+}
+
 // ── el reproceso por CARRIL ──────────────────────────────────────────────────────
 //
 // ¿Lo que pasó por el pipeline vuelve menos que lo que no? El carril de una STORY se deduce de lo
@@ -266,7 +285,7 @@ function storyDates(repo, file) {
 // 🔴 El grupo se llama «sin constancia de corrida», no «a mano»: una corrida que no se guardó cae ahí.
 // Repo sin la carpeta → `null` con motivo, nunca dos ceros.
 /** @param {Map} cierreDe story → fecha ISO de su cierre (o null: no se pudo fechar). */
-function reworkPorCarril(repo, done, cierreDe, claveDe = (s) => s.id) {
+function reworkPorCarril(repo, done, cierreDe, claveDe = (s) => s.id, todas = done) {
   const lista = git(repo, ['ls-tree', '-d', '--name-only', 'HEAD', '.advisors/pipeline-runs/']);
   if (lista === null) return { valor: null, motivo: 'rework por carril: no se pudo leer el árbol del repo' };
   const corridas = lista.split('\n').map((l) => path.basename(l.trim())).filter(Boolean);
@@ -275,6 +294,7 @@ function reworkPorCarril(repo, done, cierreDe, claveDe = (s) => s.id) {
   const primera = altas ? altas.split('\n').filter(Boolean).pop() : null;
   const desde = primera ? primera.slice(0, 10) : null;
   if (!desde) return { valor: null, motivo: 'rework por carril: no se pudo fechar la primera ejecución guardada' };
+  const claves = new Set([...todas, ...done].map((x) => String(claveDe(x))));
   const con = { num: 0, den: 0 };
   const sin = { num: 0, den: 0 };
   let fuera = 0;
@@ -283,12 +303,10 @@ function reworkPorCarril(repo, done, cierreDe, claveDe = (s) => s.id) {
     const cierre = cierreDe.get(s);
     if (!cierre) { sinFecha += 1; continue; }
     if (cierre.slice(0, 10) < desde) { fuera += 1; continue; }
-    // La carpeta es `<clave>-<fecha>`: después del guion viene la fecha (8 dígitos). Así la corrida de
-    // «1.10» no le da constancia a «1.1», ni la de «1.3-B» a «1.3». La clave es el número si
-    // es único en el repo y `<tema>__<número>` si se repite: una corrida de otra story del mismo número
-    // no cuenta como «pasó por el pipeline».
-    const suya = new RegExp(`^${String(claveDe(s)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-\\d{8}`);
-    const g = corridas.some((c) => suya.test(c)) ? con : sin;
+    // La carpeta es de su clave (ver claveDeCarpeta). La clave es el número si es único en el repo y
+    // `<tema>__<número>` si se repite: una corrida de otra story del mismo número no cuenta como «pasó por el pipeline».
+    const clave = String(claveDe(s));
+    const g = corridas.some((c) => claveDeCarpeta(c, claves) === clave) ? con : sin;
     g.den += 1;
     if (s.followups) g.num += 1;
   }
@@ -340,7 +358,12 @@ function ventanaDeRevision(hoy, fuentes) {
   const restar = (k) => new Date(dia - k * 86400000).toISOString().slice(0, 10);
   const rel = path.relative(TCG, path.resolve(ruta));
   const dentro = rel && !rel.startsWith('..') && !path.isAbsolute(rel);
-  return { ventana: { desde: restar(n), hasta: restar(1) },
+  // los lanzamientos que no son revisiones: la MISMA lista con que la poda los saca de su tabla
+  const nr = cfg.prune.not_reviewers;
+  if (nr !== undefined && (!Array.isArray(nr) || nr.some((x) => typeof x !== 'string'))) {
+    return { motivo: 'prune.not_reviewers de sources.json tiene que ser una lista de nombres — sin ella no se sabe quién revisó' };
+  }
+  return { ventana: { desde: restar(n), hasta: restar(1) }, noRevisores: new Set((nr || []).map((x) => nombreCanonico(x))),
     fuente: { ruta: dentro ? rel.split(path.sep).join('/') : 'fuera del árbol del arnés', hash: crypto.createHash('sha256').update(texto).digest('hex').slice(0, 16) } };
 }
 
@@ -380,9 +403,10 @@ function revisionYDefectos(repo, o = {}) {
   }
 
   // las cerradas que importan: las de la ventana y las que no se pudieron fechar (éstas sólo se cuentan)
+  const claves = new Set([...stories, ...done].map((x) => String(claveDe(x))));
   const deLa = (s) => {
-    const suya = new RegExp(`^${String(claveDe(s)).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}-\\d{8}`);
-    return registros.filter((r) => suya.test(r.carpeta));
+    const clave = String(claveDe(s));
+    return registros.filter((r) => claveDeCarpeta(r.carpeta, claves) === clave);
   };
   const enVentana = [];
   let sinFecha = 0;
@@ -416,7 +440,10 @@ function revisionYDefectos(repo, o = {}) {
         continue;
       }
       legibles += 1;
-      for (const a of lista) revisores.add(nombreCanonico(a));
+      for (const a of lista) {
+        const c = nombreCanonico(a);
+        if (!v.noRevisores.has(c)) revisores.add(c);
+      }
     }
     if (legibles) revisadas.set(s, revisores);
     else sinRegistro.add(s);
@@ -1413,7 +1440,7 @@ function measureRepo(repo, since, opts = {}) {
       cierreDe.set(s, entrada ? entrada.fecha : ((tr.altas || {})[s.id] || null));
     }
     const claveDe = (s) => (claves && claves.get(path.resolve(s.file))) || s.id;
-    const rpc = reworkPorCarril(repo, done, cierreDe, claveDe);
+    const rpc = reworkPorCarril(repo, done, cierreDe, claveDe, stories);
     if (rpc.motivo) notMeasured.push(rpc.motivo);
     reworkPorCarrilRepo = rpc.valor;
     const ryd = revisionYDefectos(repo, { stories, done, cierreDe, claveDe, vocab: vocabCausas, hoy: opts.hoy,
