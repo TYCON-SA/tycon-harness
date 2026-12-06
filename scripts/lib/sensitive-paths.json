@@ -186,6 +186,12 @@
       ]
     },
     {
+      "why": "lo que decide si un comando de pruebas que sale 0 corrió alguna prueba: lo carga marker.js (adhoc test) y lo usa el freno de guardar",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/zero-tests.js"
+      ]
+    },
+    {
       "why": "lo que el cierre de «Armar el plan» comprueba de las suposiciones del plan: lo carga marker.js",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/plan-assumptions.js"

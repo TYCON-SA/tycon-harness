@@ -314,7 +314,8 @@ function cmdAdhoc(sub, payloadJson) {
   }
   // `adhoc test -- <comando>`: corre las pruebas del camino corto y anota en el carril el final de la salida, la hora, el
   // código y la huella de lo que se probó (la de la medida única). No pide firma; el freno de guardar mide que la corrida
-  // esté en verde y con la huella de hoy. Sale con el código del comando. Sin carril abierto, no corre nada.
+  // esté en verde y con la huella de hoy. Sale con el código del comando, o con 1 si salió 0 sin correr ninguna prueba
+  // («sin pruebas», zero-tests.js). Sin carril abierto, no corre nada.
   if (sub === 'test') {
     const i = process.argv.indexOf('--');
     const comando = i >= 0 ? process.argv.slice(i + 1) : [];
@@ -345,7 +346,8 @@ function cmdAdhoc(sub, payloadJson) {
     if (r.stdout) process.stdout.write(r.stdout);
     if (r.stderr) process.stderr.write(r.stderr);
     const codigo = r.error ? 127 : (r.status === null ? 1 : r.status);
-    const salida = `${r.stdout || ''}${r.stderr || ''}${r.error ? `\n${r.error.message}` : ''}`.slice(-4000);
+    const { cuantasPruebas, TOPE } = require('./zero-tests.js');
+    const salida = `${r.stdout || ''}${r.stderr || ''}${r.error ? `\n${r.error.message}` : ''}`.slice(-TOPE);
     const pruebas = { comando: comando.join(' '), codigo, at: nowIso(), huella, salida };
     const ahora = io.readAdhoc(STATE_DIR, estado.SID) || a;
     // con `--repo`, la corrida de ese repo, con su huella; en un carril de un solo repo también vale como la general
@@ -354,7 +356,15 @@ function cmdAdhoc(sub, payloadJson) {
     if (!repo && adhocBase.reposDelCarril(ahora).length > 1) console.error('⚠ marker.js adhoc test: este camino corto es de varios repos: para guardar cuenta la corrida de cada repo con código, con --repo <Nombre>.');
     io.writeAdhoc(STATE_DIR, estado.SID, { ...ahora, ...(unSoloRepo ? { pruebas } : {}), ...conRepo });
     appendLog('adhoc.log', { kind: 'ADHOC_TEST', comando: pruebas.comando, codigo, huella, ...(repo ? { repo } : {}) });
-    console.error(codigo === 0 ? 'marker.js adhoc test: en verde; anotado en el camino corto.' : `marker.js adhoc test: salió con ${codigo}; anotado: así no guarda.`);
+    // un comando que sale 0 sin correr ninguna prueba no es verde (@story-9.3): sale 1, y el freno de guardar no guarda
+    const cuantas = codigo === 0 ? cuantasPruebas(salida, pruebas.comando) : null;
+    if (codigo === 0 && cuantas === 0) {
+      console.error('marker.js adhoc test: sin pruebas: el comando no corrió ninguna; anotado: así no guarda.');
+      process.exit(1);
+    }
+    console.error(codigo !== 0 ? `marker.js adhoc test: salió con ${codigo}; anotado: así no guarda.`
+      : cuantas === null ? 'marker.js adhoc test: en verde; anotado en el camino corto (no pude saber cuántas pruebas corrió).'
+        : 'marker.js adhoc test: en verde; anotado en el camino corto.');
     process.exit(codigo);
   }
   // `adhoc capture <imagen>`: la captura de la pantalla construida. No pide firma: no aprueba nada, y el freno de guardar

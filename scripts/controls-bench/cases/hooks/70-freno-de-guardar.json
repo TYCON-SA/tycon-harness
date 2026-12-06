@@ -586,7 +586,7 @@
         {
           "id": "freno-de-guardar-registro-viejo-ya-no-frena-fuera-de-la-corrida",
           "type": "must-not-block",
-          "_por_que": "el registro «cerrada sin ok» ya no existe: fuera de una corrida, guardar pasa como siempre aunque quede un registro viejo en la HOME.",
+          "_por_que": "el registro «cerrada sin ok» ya no existe: fuera de una corrida, el commit pasa sin preguntar aunque quede un registro viejo en la HOME. Con un commit y no con un empuje: fuera de una corrida, todo `git push` pregunta en la ventana de permiso.",
           "setup": [
             "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && echo x > app.js",
             "S=\"$HOME/.claude/.tycon-pipeline\"; mkdir -p \"$S/save-closed\"; printf '[{\"story\":\"9.9\",\"repos\":[\"%s\"],\"ts\":\"2026-10-25T10:00:00.000Z\"}]' \"$(pwd -P)\" > \"$S/save-closed/bench-freno.json\""
@@ -595,7 +595,7 @@
             "session_id": "bench-freno",
             "tool_name": "Bash",
             "tool_input": {
-              "command": "git push origin HEAD"
+              "command": "git commit -qm \"agregar app.js al laboratorio del banco\""
             }
           },
           "expect": {
@@ -608,7 +608,7 @@
         {
           "id": "freno-de-guardar-gemelo-fuera-de-una-corrida-pasa",
           "type": "must-not-block",
-          "_por_que": "el gemelo: fuera de una corrida y sin registro, el push pasa como antes.",
+          "_por_que": "el gemelo: fuera de una corrida y sin registro, el push no frena: pregunta en la ventana de permiso y la salida es 0.",
           "setup": [
             "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && echo x > app.js"
           ],
@@ -627,9 +627,11 @@
           "id": "freno-de-guardar-commit-del-camino-rapido-calla",
           "type": "must-stay-quiet",
           "_por_que": "con un camino rápido abierto y firmado, el commit dentro del tope no pregunta: sus frenos siguen, la pregunta no.",
+          "env": { "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba", "TYCON_PACKS_DEFAULT": "all" },
           "setup": [
             "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && echo x > app.js",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre completo\",\"maxFiles\":5,\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-freno.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-freno\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre completo\",\"maxFiles\":5,\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-freno.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-freno\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\"",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
           ],
           "stdin": {
             "session_id": "bench-freno",
@@ -653,9 +655,11 @@
           "asymmetry": "En Codex la pregunta de un gancho sale como negativa con la pregunta y cómo aprobarlo a mano (medición 562: Codex no soporta «ask» y corre el comando). La dirección codex la cubre freno-de-guardar-pedido-preparado-en-codex-niega.",
           "type": "must-emit",
           "_por_que": "con un camino rápido abierto y firmado, el pedido pregunta en la ventana, con el motivo del carril.",
+          "env": { "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba", "TYCON_PACKS_DEFAULT": "all" },
           "setup": [
             "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && echo x > app.js",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre completo\",\"maxFiles\":5,\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-freno.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-freno\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre completo\",\"maxFiles\":5,\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\",\"firmadaEn\":\"%s\"}' \"$T\" \"$T\" \"$T\" > \"$S/adhoc/bench-freno.json\"; printf '{\"name\":\"adhoc-lane-signed\",\"status\":\"ok\",\"destino\":\"bench-freno\",\"ts\":\"%s\"}\\n' \"$T\" >> \"$S/gates.log\"",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
           ],
           "stdin": {
             "session_id": "bench-freno",
@@ -675,9 +679,11 @@
           "id": "freno-de-guardar-gemelo-carril-sin-firma-pasa",
           "type": "must-not-block",
           "_por_que": "el gemelo: una declaración de carril sin su firma no es un carril abierto, y el commit pasa como fuera de una corrida.",
+          "env": { "TYCON_PACKS_DIR": "${FIXTURE}/.git/paquetes-de-prueba", "TYCON_PACKS_DEFAULT": "all" },
           "setup": [
             "git init -q -b main . && echo hola > LEEME.md && git add -A && git -c user.email=bench@example.com -c user.name=bench commit -qm base && echo x > app.js",
-            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre completo\",\"maxFiles\":5,\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\"}' \"$T\" \"$T\" > \"$S/adhoc/bench-freno.json\""
+            "S=\"$HOME/.claude/.tycon-pipeline\"; T=$(date -u +%Y-%m-%dT%H:%M:%S.000Z); mkdir -p \"$S/adhoc\"; printf '{\"reason\":\"el combo muestra el nombre completo\",\"maxFiles\":5,\"files\":[],\"declaredAt\":\"%s\",\"lastTouch\":\"%s\"}' \"$T\" \"$T\" > \"$S/adhoc/bench-freno.json\"",
+            "mkdir -p .git/paquetes-de-prueba/datos-de-prueba/agents && printf -- '---\\nname: rev-ddp\\n---\\n# rev-ddp\\n' > .git/paquetes-de-prueba/datos-de-prueba/agents/rev-ddp.md && printf '%s' '{\"name\":\"datos-de-prueba\",\"description\":\"el detector de datos del escenario: cubre todo y nunca dispara\",\"reviewers\":[{\"agent\":\"rev-ddp\",\"group\":\"condicional\",\"when\":{\"files\":\"\\\\.nunca-esto$\"},\"surface\":{\"paths\":[\"**/*.nunca-esto\"]},\"depth\":\"lean\",\"prefixes\":[\"DDP\"]}],\"shortPathSignals\":[{\"id\":\"datos-de-prueba\",\"strength\":\"strong\",\"pattern\":\"(?!)\",\"says\":\"nunca dispara\"}]}' > .git/paquetes-de-prueba/datos-de-prueba/pack.json"
           ],
           "stdin": {
             "session_id": "bench-freno",

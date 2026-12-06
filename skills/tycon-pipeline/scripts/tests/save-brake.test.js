@@ -23,6 +23,8 @@ const SCRIPTS = path.join(__dirname, '..');
 // el árbol, el freno de paquetes frena todo lo que esta suite lanza. La suite fija el valor del perfil del equipo, en
 // este proceso y en todo lo que lanza (antes de SIN_SESION, que copia el entorno al cargar).
 process.env.TYCON_PACKS_DEFAULT = 'all';
+// el escenario tiene el paquete que cubre su código de juguete: sin él, el freno de datos lo da por «no medido»
+require('./lib/core-signals-pack.js').instalar();
 // El gancho y el tope de los que corren de a varios (`ganchos`). Las dos variables son sólo para
 // save-brake-hook-cap.test.js, que prueba el tope con un gancho de juguete que no termina.
 const HOOK = process.env.TYCON_SAVE_BRAKE_TEST_HOOK || path.join(SCRIPTS, 'on-pre-commit.js');
@@ -488,9 +490,11 @@ test('Freno_CorridaEstacionada_PedidoDeRepoAjeno_Pasa (fila 100)', (t) => {
 });
 
 // T6 Freno_SinCorrida_O_Adhoc_IgualQueHoy
-// El adhoc de esta prueba no trae su firma: no es un carril abierto. El carril firmado pregunta (T15).
-// 🔴 Falla con: el freno cambiando lo que pasa fuera de una corrida (un aviso, una salida distinta o una pregunta nueva
-// para quien trabaja sin pipeline).
+// El adhoc de esta prueba no trae su firma: no es un carril abierto. El carril firmado pregunta (T15). Desde la decisión
+// del dueño del 6/12 (censo de reglas sin control, recomendación 1), afuera el empuje que se lee pregunta: lo prueba
+// save-brake-push-outside.test.js. El commit y el pedido siguen como antes.
+// 🔴 Falla con: el freno cambiando lo que pasa fuera de una corrida con un commit o un pedido (un aviso, una salida
+// distinta o una pregunta nueva para quien trabaja sin pipeline), o un empuje que se lee y sale sin preguntar.
 test('Freno_SinCorrida_O_Adhoc_IgualQueHoy (T6) @story-8.151 @ac-6', async (t) => {
   const h = home(t);
   const a = repoConOrigin(t);
@@ -498,7 +502,8 @@ test('Freno_SinCorrida_O_Adhoc_IgualQueHoy (T6) @story-8.151 @ac-6', async (t) =
   // la salida de hoy: el mismo gancho con el freno que nunca pregunta
   const preload = path.join(tmp(t, 'freno-sin-'), 'sin-freno.js');
   fs.writeFileSync(preload, `const p = ${JSON.stringify(BRAKE_LIB)};\nconst real = require(p);\nrequire.cache[p].exports = { ...real, decidir: () => null };\n`);
-  const casos = [...COMMITS, ...PUSHES, ...PEDIDOS].map((f) => con(f, a));
+  const casos = [...COMMITS, ...PEDIDOS].map((f) => con(f, a));
+  const empujes = PUSHES.map((f) => con(f, a));
   for (const conAdhoc of [false, true]) {
     if (conAdhoc) {
       fs.mkdirSync(path.join(estado(h), 'adhoc'), { recursive: true });
@@ -512,6 +517,15 @@ test('Freno_SinCorrida_O_Adhoc_IgualQueHoy (T6) @story-8.151 @ac-6', async (t) =
       const ahora = rs[2 * i + 1];
       assert.deepStrictEqual(ahora, hoy, `«${cmd}»${conAdhoc ? ' con adhoc' : ''}: la salida es la de hoy`);
     }
+    // el empuje que se lee pregunta; el que no se lee pasa como antes
+    let preguntan = 0;
+    for (const cmd of empujes) {
+      const d = brake().decidir({ command: cmd, cwd: a, sid: SID, home: h });
+      const seLee = brake().leerComando(cmd, a, 0, [], h).cs.some((c) => c.tipo === 'push');
+      if (seLee) { preguntan += 1; assert.match((d || {}).pregunta || '', /¿EMPUJO\?/, `«${cmd}» pregunta sin corrida`); }
+      else assert.strictEqual(d, null, `«${cmd}» no se lee: pasa sin corrida`);
+    }
+    assert.ok(preguntan >= PUSHES.length / 2, `la mayoría de los empujes se leen y preguntan: ${preguntan} de ${PUSHES.length}`);
   }
   // el registro viejo «cerrada sin ok» ya no frena ni pregunta
   fs.mkdirSync(path.dirname(registroPath(h)), { recursive: true });
