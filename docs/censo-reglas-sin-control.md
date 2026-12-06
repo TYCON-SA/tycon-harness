@@ -7,12 +7,12 @@ freno ni una prueba depende de que el modelo se acuerde, y eso falla justo cuand
 
 | | Cuántas |
 |---|---:|
-| Oraciones con «nunca» o «siempre» (84 archivos) | 848 |
+| Oraciones con «nunca» o «siempre» (84 archivos) | 849 |
 | Con un freno o una prueba nombrados en su párrafo | 359 |
 | Sólo con un revisor | 13 |
-| Sólo nombran una herramienta que no frena | 89 |
+| Sólo nombran una herramienta que no frena | 90 |
 | Sin nada a la vista | 387 |
-| **Sin freno ni prueba** | **489 (58 %)** |
+| **Sin freno ni prueba** | **490 (58 %)** |
 | Marcadas como regla (en mayúsculas, en negrita o al principio de la oración) | 230 |
 | **Marcadas como regla y sin freno ni prueba** | **123** |
 | Marcadas «no es pauta» en su guía (se listan aparte, no cuentan) | 5 |
@@ -147,7 +147,7 @@ convenciones de git, que describe lo que hace el paso del merge de la skill.
 | `guides/maintaining/harness-audit.md` | 1 | 1 | 1 |
 | `guides/maintaining/npm-package.md` | 1 | 1 | 1 |
 | `guides/maintaining/vocabulary.md` | 1 | 1 | 1 |
-| `guides/pieces/pipeline.md` | 2 | 1 | 0 |
+| `guides/pieces/pipeline.md` | 3 | 2 | 0 |
 | `claude-md-blocks/response-style/detailed.auto.md` | 1 | 0 | 0 |
 | `claude-md-blocks/response-style/detailed.es.md` | 1 | 0 | 0 |
 | `guides/pieces/ci.md` | 11 | 0 | 0 |
@@ -577,6 +577,7 @@ Primero las marcadas como regla (✱).
 | `guides/pieces/nightly.md:91` | Guarda una lista blanca (nunca el título) y, si una consulta falla, dice no medido con el motivo. | `scripts/nightly/assigned/assigned-items.js` (herramienta) |
 | `guides/pieces/nightly.md:103` | Cuenta por el identificador exacto del stage declarado en `operations.json → deployments`, nunca por texto. | `scripts/nightly/deployments/deployments.js` (herramienta) |
 | `guides/pieces/pipeline.md:61` | Nunca tira y la llave no sale. | `scripts/lib/nightly-call.js` (herramienta) |
+| `guides/pieces/pipeline.md:123` | **Por qué existe:** Para que todo el arnés lea de un solo lugar qué pasos y qué controles tiene cada modo, y que la organización nunca quede sin modos ni sin predeterminado. | `scripts/lib/work-modes.js` (herramienta) |
 | `guides/production-with-permission.md:122` | Sólo avanza, nunca vuelve atrás. | `update-guard.sh` (herramienta) |
 | `guides/production-with-permission.md:122` | Se niega si tu máquina no tiene el permiso, o si el perfil del equipo de tu máquina dice «con la contraseña»: tocar ese perfil sólo puede apagarlo, nunca prenderlo. | `update-guard.sh` (herramienta) |
 | `guides/production-with-permission.md:136` | El temporal se borra siempre. | `node-shim.sh` (herramienta) |
