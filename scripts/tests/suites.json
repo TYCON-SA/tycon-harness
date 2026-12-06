@@ -4310,6 +4310,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-547: el aviso al arrancar de las reglas en sombra (scripts/hooks/shadow-notice.js): vencida o por vencer, una línea con su ficha y quién decide; sin nada por vencer calla y no abre el registro de frenos; apagado o con el perfil roto, sale 0 y mudo. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/shadow-notice.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el registro común de las firmas (scripts/lib/signature-log.js): cada firma de guion deja un renglón con quién firmó, la vía, si fue delegada, quién la pidió, su id y su nivel del catálogo, la máquina, la hora y el motivo; si no se puede escribir, la firma sigue y avisa.",
       "raiz": "arnes",
       "ruta": "tests/signature-log.test.js",

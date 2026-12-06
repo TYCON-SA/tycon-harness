@@ -84,6 +84,7 @@ la fila aplica.
 | Activar/desactivar el freno de mano del harness (bloqueo de `rm -rf /`, `--no-verify`, `curl\|bash`, `DROP DATABASE`, etc.) | `guides/safety-guard.md` |
 | «¿Por qué me frenó?» (los últimos frenos de la sesión, con la regla y cómo seguir) · «¿me frenaría este comando?» sin correrlo | `node scripts/tools/why-blocked.js recent` · `check -- <comando>` (sólo informa) + `guides/safety-guard.md` §«¿Por qué me frenó? ¿Me frenaría?» |
 | Escribir un freno nuevo (arranca en sombra: anota lo que habría frenado, sin frenar) · poner una regla en sombra en el perfil del equipo (`shadow.rules`) · ver qué habría frenado y decidir al vencer | cabecera de `scripts/lib/shadow-mode.js` · `node scripts/lib/shadow-mode.js report` |
+| Apareció «regla en sombra … venció» o «… vence en N días» al arrancar · decidir si una regla en sombra pasa a frenar, se retira o se prorroga | `scripts/hooks/shadow-notice.js` (cabecera) · `node scripts/lib/shadow-mode.js report` |
 | Qué firmas le pide el arnés al dueño, cuáles se pueden delegar a la coordinadora y cuáles son sólo del dueño (`approvals.delegated_signing`, `approvals.owner_only`) | `guides/owner-signatures.md` |
 | Setup del grabador silencioso (instinct mining) + comando `/tycon-instincts` | `guides/integrations/instinct-mining.md` |
 | Bajar costo del pipeline TYCON (Haiku como executor, Opus como advisor on-demand) + flag `--cost-tier lean` + qué effort/modelo de sesión usar para una story (effort hint PIPE-C8) | `guides/harness-cost-tiering.md` |

@@ -136,14 +136,27 @@ function blocks({ guard, rule, cmd, session = null, home = os.homedir(), tree = 
   return false;
 }
 
-/** La ficha de cada regla en sombra del perfil: veces, sesiones, muestra, vencimiento y quién decide. */
-function report({ home = os.homedir(), tree = null, now = Date.now() } = {}) {
+/** Las líneas `sombra` del registro de frenos: descarta sin leerla como JSON cualquier línea que no lo sea (pesa megas). */
+function shadowLines(file) {
+  try {
+    return fs.readFileSync(file, 'utf8').split('\n').filter((l) => l.includes('"sombra"'))
+      .map((l) => { try { return JSON.parse(l); } catch (_) { return null; } }).filter((l) => l && l.veredicto === 'sombra');
+  } catch (_) { return []; }
+}
+
+/**
+ * La ficha de cada regla en sombra del perfil: veces, sesiones, muestra, vencimiento y quién decide. `which(entrada,
+ * hoy)` elige las reglas; sin ninguna elegida no abre el registro de frenos ni la muestra.
+ */
+function report({ home = os.homedir(), tree = null, now = Date.now(), which = null } = {}) {
+  const entries = entriesOf(tree).filter((e) => !which || which(e, today(now)));
+  if (!entries.length) return [];
   const dir = stateDir(home);
-  const lines = readLines(path.join(dir, 'frenos.jsonl'));
+  const lines = shadowLines(path.join(dir, 'frenos.jsonl'));
   const samples = readLines(path.join(dir, SAMPLES_FILE));
-  return entriesOf(tree).map((e) => {
+  return entries.map((e) => {
     const never = neverShadow(e.guard, e.rule);
-    const mine = lines.filter((l) => l.freno === e.guard && l.regla === e.rule && l.veredicto === 'sombra' && String(l.ts).slice(0, 10) >= e.from);
+    const mine = lines.filter((l) => l.freno === e.guard && l.regla === e.rule && String(l.ts).slice(0, 10) >= e.from);
     return { guard: e.guard, rule: e.rule, from: e.from, until: e.until, decides: e.decides, why: e.why, extended: e.extended === true,
       ...(never ? { ignored: never } : {}),
       times: mine.length, sessions: new Set(mine.map((l) => l.sesion).filter(Boolean)).size,
@@ -182,7 +195,7 @@ function forget({ guard, rule, home = os.homedir() } = {}) {
   return all.length - keep.length;
 }
 
-module.exports = { decide, blocks, report, reportText, missingShadowSupport, forget, EXCLUDED, BEFORE_SHADOW, SAMPLES_MAX };
+module.exports = { decide, blocks, report, reportText, today, missingShadowSupport, forget, EXCLUDED, BEFORE_SHADOW, SAMPLES_MAX };
 
 if (require.main === module) {
   const [cmd, a, b] = process.argv.slice(2);
