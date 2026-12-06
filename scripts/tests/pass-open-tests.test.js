@@ -36,7 +36,7 @@ const frena = () => true;
 test('T1 PaseAbierto_FrenaLasPruebasDeLaSesion — node --test, npm test acotado, dotnet test con filtro, test-gate', () => {
   for (const c of ['node --test scripts/tests/a.test.js', 'cd x && npm test -- combo', 'dotnet test --filter "FullyQualifiedName~A"',
     'for f in a b; do node --test $f.test.js; done', 'bash skills/tycon-pipeline/scripts/test-gate.sh . s.md', 'go test ./...', 'HOME=/tmp/c node --test a.test.js']) {
-    const r = p.decidir(ev(c), { marker: abierto, ahora: AHORA, blocks: frena, env: {} });
+    const r = p.decidir(ev(c), { marker: abierto, ahora: AHORA, blocks: frena, env: {}, modo: 'frena' });
     assert.equal(r.frena, true, c);
     assert.match(r.motivo, /pase adversarial de esta ejecución está corriendo/);
   }
@@ -52,7 +52,7 @@ test('T2 NoFrena_LoQueNoEsSuyo — un subagente, un texto, un heredoc, un commit
     [ev("cat > nota.md <<'EOF'\nnode --test a.test.js\nEOF"), 'heredoc'],
     [ev('git status'), 'otro'],
   ];
-  for (const [e, que] of casos) assert.equal(p.decidir(e, { marker: abierto, ahora: AHORA, blocks: frena, env: {} }).frena, false, que);
+  for (const [e, que] of casos) assert.equal(p.decidir(e, { marker: abierto, ahora: AHORA, blocks: frena, env: {}, modo: 'frena' }).frena, false, que);
 });
 
 // T3 PaseCerradoOMuerto_NoFrena
@@ -63,7 +63,7 @@ test('T3 PaseCerradoOMuerto_NoFrena — con su resultado anotado, pasado el tope
   const relanzado = { ...abierto, adversarialPasses: [{ tipo: '5b', ts: hace(30) }] };
   for (const [m, que, esperado] of [[anotado, 'anotado', false], [viejo, 'viejo', false], [null, 'sin marcador', false], [{ storyId: 'x' }, 'sin pase', false],
     [relanzado, 'un resultado de un lanzamiento anterior no cierra el nuevo', true]]) {
-    assert.equal(p.decidir(ev('node --test a.test.js'), { marker: m, ahora: AHORA, blocks: frena, env: {} }).frena, esperado, que);
+    assert.equal(p.decidir(ev('node --test a.test.js'), { marker: m, ahora: AHORA, blocks: frena, env: {}, modo: 'frena' }).frena, esperado, que);
   }
 });
 
@@ -72,17 +72,19 @@ test('T3 PaseCerradoOMuerto_NoFrena — con su resultado anotado, pasado el tope
 test('T4 Sombra_Y_Apagado — en sombra deja pasar; TYCON_PASS_OPEN_TESTS=0 no mira', () => {
   const visto = [];
   const sombra = (o) => { visto.push(o); return false; };
-  const r = p.decidir(ev('node --test a.test.js'), { marker: abierto, ahora: AHORA, blocks: sombra, env: {} });
+  const r = p.decidir(ev('node --test a.test.js'), { marker: abierto, ahora: AHORA, blocks: sombra, env: {}, modo: 'frena' });
   assert.deepEqual([r.frena, r.sombra], [false, true]);
   assert.deepEqual([visto[0].guard, visto[0].rule, visto[0].session], ['test-scope-guard', 'pase-abierto', 's1']);
-  assert.equal(p.decidir(ev('node --test a.test.js'), { marker: abierto, ahora: AHORA, blocks: frena, env: { TYCON_PASS_OPEN_TESTS: '0' } }).frena, false);
+  assert.equal(p.decidir(ev('node --test a.test.js'), { marker: abierto, ahora: AHORA, blocks: frena, env: { TYCON_PASS_OPEN_TESTS: '0' }, modo: 'frena' }).frena, false);
 });
 
-// T5 Gancho_DePuntaAPunta
-// 🔴 Falla con: la regla escrita y el freno de pruebas sin llamarla (o sin el marcador de la sesión).
-test('T5 Gancho_DePuntaAPunta — con el marcador del pase abierto el freno sale 2; con el pase anotado, 0', () => {
+// T5 Gancho_DePuntaAPunta_EnSombra
+// 🔴 Falla con: la regla escrita y el freno de pruebas sin llamarla, o una regla en sombra que frena.
+test('T5 Gancho_DePuntaAPunta_EnSombra — con el pase abierto deja pasar y anota «sombra»; con el pase anotado, nada', () => {
+  assert.equal(p.MODO, 'sombra', 'medida con falsos positivos: entra en sombra');
   const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pass-open-home-')));
   const { markerPath } = require(path.join(ROOT, 'skills', 'tycon-pipeline', 'scripts', 'lib', 'open-runs.js'));
+  const { stateDir } = require(path.join(ROOT, 'scripts', 'setup', 'harness', 'tycon-home.js'));
   const env = { ...process.env, HOME: home, USERPROFILE: home, TYCON_HOME: '' };
   delete env.TYCON_PASS_OPEN_TESTS;
   const f = markerPath('sesion-pase', home);
@@ -91,13 +93,33 @@ test('T5 Gancho_DePuntaAPunta — con el marcador del pase abierto el freno sale
   const ahora = new Date().toISOString();
   fs.writeFileSync(f, JSON.stringify({ storyId: '1.1', adversarial: { runId: 'wf_x', launchedAt: ahora, sessionId: 'sesion-pase' }, adversarialPasses: [] }));
   const correr = (command, extra = {}) => spawnSync('bash', [HOOK], { input: JSON.stringify({ hook_event_name: 'PreToolUse', tool_name: 'Bash', session_id: 'sesion-pase', cwd: home, tool_input: { command }, ...extra }), env, encoding: 'utf8' });
+  const frenos = () => { try { return fs.readFileSync(path.join(stateDir(home), 'frenos.jsonl'), 'utf8').split('\n').filter((l) => l.includes('pase-abierto')); } catch (_) { return []; } };
   const r = correr('node --test a.test.js');
-  assert.equal(r.status, 2, r.stderr);
-  assert.match(r.stderr, /pase-abierto/);
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal(r.stderr, '', 'la sombra no le dice nada al agente');
+  assert.equal(frenos().length, 1);
+  assert.match(frenos()[0], /"veredicto":"sombra"/);
   assert.equal(correr('node --test a.test.js', { agent_id: 'cazador' }).status, 0);
-  assert.equal(correr('ls -la').status, 0);
+  assert.equal(frenos().length, 1, 'un cazador no cuenta');
   fs.writeFileSync(f, JSON.stringify({ storyId: '1.1', adversarial: { runId: 'wf_x', launchedAt: ahora, sessionId: 'sesion-pase' }, adversarialPasses: [{ tipo: '5b', ts: new Date(Date.now() + 1000).toISOString() }] }));
   assert.equal(correr('node --test a.test.js').status, 0);
+  assert.equal(frenos().length, 1, 'con el pase anotado no hay nada que anotar');
+});
+
+// T7 ResultadoEscrito_CierraElPase
+// 🔴 Falla con: un pase que terminó y escribió su resultado, tomado como abierto hasta que se anota (el caso medido
+// que la regla habría frenado de más).
+test('T7 ResultadoEscrito_CierraElPase — el archivo de resultado posterior al lanzamiento lo cierra; uno anterior no', () => {
+  const repo = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'pass-open-repo-')));
+  const run = path.join(repo, '.advisors', 'pipeline-runs', '1.1-x');
+  fs.mkdirSync(run, { recursive: true });
+  const res = path.join(run, 'step-05b-adversarial.json');
+  fs.writeFileSync(res, '{}');
+  const lanzado = fs.statSync(res).mtimeMs;
+  const m = { repoPath: repo, adversarial: { runId: 'wf', launchedAt: new Date(lanzado - 60000).toISOString() }, adversarialPasses: [] };
+  assert.equal(p.paseAbierto(m, lanzado + 1000), null, 'escrito después del lanzamiento: terminó');
+  const m2 = { ...m, adversarial: { runId: 'wf', launchedAt: new Date(lanzado + 60000).toISOString() } };
+  assert.notEqual(p.paseAbierto(m2, lanzado + 120000), null, 'el resultado de un lanzamiento anterior no lo cierra');
 });
 
 // T6 Windows_FormasDelComando

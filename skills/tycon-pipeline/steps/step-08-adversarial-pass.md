@@ -256,11 +256,13 @@ revisores. Apagado: `TYCON_COMMIT_CHECKS_FIRST=0` (lo dice en cada vuelta).
 
 ### Mientras corre: la sesión no corre pruebas
 
-Con el pase lanzado y sin su resultado anotado (hasta 120 min desde el lanzamiento), el freno de pruebas
-(`test-scope-guard`, regla `pase-abierto`) no deja a la sesión correr pruebas, ni acotadas ni `node --test`: los
-cazadores corren las suyas en ese rato, y las de la sesión les quitan la máquina hasta que la herramienta los corta. A
-los cazadores (subagentes) no los frena. Se espera la notificación del pase y se corren después. Apagado:
-`TYCON_PASS_OPEN_TESTS=0`.
+Mientras el pase corre, la sesión no corre pruebas, ni acotadas ni `node --test`: los cazadores corren las suyas en ese
+rato, y las de la sesión les quitan la máquina hasta que la herramienta los corta. Se espera la notificación del pase y
+se corren después. El freno de pruebas (`test-scope-guard`, regla `pase-abierto`) lo mide **en sombra**: anota cada
+corrida de la sesión con el pase lanzado y sin resultado (ni escrito ni anotado, hasta 120 min), sin frenar. Medida
+contra el mes, habría frenado también corridas de después de que el pase terminó, porque el gancho no ve su
+notificación; pasa a frenar cuando lo decida una persona con lo anotado. A los cazadores (subagentes) no los cuenta.
+Apagado: `TYCON_PASS_OPEN_TESTS=0`.
 
 ### El laboratorio de los cazadores
 
