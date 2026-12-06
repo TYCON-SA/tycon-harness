@@ -215,6 +215,14 @@ sanitized (no paths, emails or credentials), capped in length, without any full 
 signatures per run; those left out are counted. If the card has no rows, it says why: the run predates the card, the
 machine did not have the log, there were no signatures, or they could not be read.
 
+At the top, the **«The story end to end»** card puts in one place what the story asked for and how it was done: the
+requirement (the title and its criteria), the plan (when and how it was approved, and the headings of the approved plan),
+the commits (how many files in which repos, and the number of each pull request), the tests (how they ended and how many
+were left red) and the reviewers (who implemented, who reviewed, in how many rounds and how many findings each left, with
+the rule code). Only the plan's headings and the count of findings travel: the plan text, the reason for each finding and
+the files it names stay on the machine. A part the run did not bring says «not measured» and why; runs from before the
+card say so once.
+
 **What to do:** a run that "stayed at 4" may be in progress or abandoned; its detail says how far it
 got. A person sees only the runs of their confirmed machines; a maintainer sees them all.
 

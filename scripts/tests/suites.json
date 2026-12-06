@@ -881,6 +881,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-553: el aviso del índice de código local en un lanzamiento de agente de exploración sale una vez por sesión (y con él el del modelo); otra sesión lo ve de nuevo, y el aviso del umbral de agentes sigue saliendo.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/adhoc-codegraph-notice.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-521: el comentario vivo de la ejecución en el pedido y la tarjeta: el texto (pasos, cumple/falta/verificar a mano, sin matriz, sin sitio, sin el texto de los criterios si la historia es de otro repo), el escritor (sólo si cambió, una falla no frena y se reintenta) y los conectores de GitHub y Azure DevOps contra plataformas falsas.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/run-status-comment.test.js",
@@ -3224,6 +3230,11 @@
     },
     {
       "raiz": "arnes",
+      "ruta": "tests/product-report.test.js",
+      "requiere": []
+    },
+    {
+      "raiz": "arnes",
       "ruta": "tests/week-map.test.js",
       "requiere": []
     },
@@ -4478,6 +4489,12 @@
       "requiere": []
     },
     {
+      "__nota": "Arrancar desde la tarjeta (T-527): una tarjeta con la etiqueta que declara el repo de historias deja su archivo de entrada para tycon-create-story; la ligada y la cerrada no; no se repite; una búsqueda sin medir no es «no hay»; sin etiqueta no llama; el texto de la tarjeta no se imprime (scripts/tools/card-intake.js).",
+      "raiz": "arnes",
+      "ruta": "tests/card-intake.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "El conector de GitLab por la capa de plataforma, contra el glab de mentira: la identidad con namespace de grupos anidados y host en team-repos.json, el servidor de un repo sin declarar, el pedido de trabajo como issue, el merge request, la CI por estados de commit, lo asignado, las lecturas de varias páginas, sin glab y sin red, merge-pr.js y story-index.js con un remoto de GitLab, los pasos 0 y 9b del skill de merge y el freno de un pedido por repo.",
       "raiz": "arnes",
       "ruta": "tests/platform-gitlab.test.js",
@@ -5003,6 +5020,12 @@
       "__nota": "story 2.27: la pestaña Corridas del sitio de la organización — todo lo de la vista de corridas (cabecera, once fichas, gráficos, tabla de trece columnas, detalle con parches y mensaje rescatado, enlaces por id estable), filtrado por persona en el servidor: el dev ve sólo sus máquinas confirmadas, sin conteos globales; ajena, suelta e inexistente contestan el mismo 404; la prueba de fuga recorre todas las respuestas con marcadores sembrados en lo ajeno; la lista es lista blanca; el armado corre en un worker y sirve el anterior entero mientras rearma o si falla; sin disco, lo del hilo sale «no medido»; la página no trae nada en línea. Levanta el servidor del sitio con sesiones reales del emisor local y un espejo fabricado; sin red.",
       "raiz": "arnes",
       "ruta": "tests/site-runs.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-520: la historia de punta a punta en el detalle de una ejecución — el volcado lleva el requisito, los títulos del plan aprobado y quién revisó con sus hallazgos contados (sin motivos ni archivos); el modelo arma las cinco partes (requisito, plan, commits, pruebas, revisores) con «no medido» en lo que falta, y el detalle las dibuja. Sin red.",
+      "raiz": "arnes",
+      "ruta": "tests/story-trail.test.js",
       "requiere": []
     },
     {
@@ -6222,6 +6245,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-554: el comando que owner-next le pide repetir a la sesión para la firma de un cambio de control nombra siempre el guion del arnés instalado, aunque se haya pedido con el de una copia de trabajo (el click se gasta en la primera repetición); sin arnés instalado, queda como se pidió; los demás guiones no se tocan.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-next-installed-script.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-533: el gancho global prepare-commit-msg pone el rastro de la ejecución (Harness-Story, Harness-Run) en un commit hecho fuera del freno de la consola; sin sesión o sin ejecución no toca el mensaje, no duplica las líneas, un merge no las lleva y el gancho del repo sigue corriendo. Commits de verdad en un repo de laboratorio.",
       "raiz": "arnes",
       "ruta": "tests/githook-prepare-commit-msg.test.js",
@@ -6580,6 +6609,12 @@
       "__nota": "T-525: el informe de una ejecución larga o trabada. Sólo lee una corrida y un estado de mentira en un tmpdir.",
       "raiz": "arnes",
       "ruta": "tests/run-report.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "T-528: las acciones de los agentes por clase, por repo y por semana. Sólo lee registros de mentira en un tmpdir.",
+      "raiz": "arnes",
+      "ruta": "tests/actions-by-class.test.js",
       "requiere": []
     },
     {
