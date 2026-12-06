@@ -77,6 +77,7 @@ an operation without asking it anything: `node scripts/lib/platform/platform.js 
   | `estimate` | `field` · `comment` · `project-or-comment` | where the story's current estimate is kept |
   | `workItemType` | `native` · `label` | the work item's type (story, bug) is native or goes as a label |
   | `autoComplete` | `native` · `auto` · `auto-or-wait` | the change request goes in by itself, or the connector waits for the checks and merges it |
+  | `draftChangeRequest` | `native` | the connector opens the change request as a draft, without going in by itself, when the layer asks for it (`draft: true`). The layer asks for it in a repo that goes in only with the owner's yes (the maintainers repo, or one with `merge.owner_approval: true`); without this key, the layer does not open the change request there |
 
 - `rawCommands` are the platform's raw commands that are not run by hand because there is an operation that replaces
   them (create a pull request, close one). The guards read them from here (`platform.js raw-command '<comando>'`): a new
