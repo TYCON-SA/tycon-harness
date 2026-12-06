@@ -30,7 +30,8 @@
  *   · decidir             null (pasa), `{ aviso }` (pasa y lo dice en pantalla), `{ pregunta }` (el texto de la ventana)
  *                         o `{ texto }` (no guarda: un pedido sin preparar o con el código cambiado, o un camino rápido
  *                         al que le faltan los revisores y el pase, o la maqueta y la captura de su pantalla). Sin una
- *                         corrida ni un camino rápido abierto, o sin un comando que guarda ni una duda, no lee nada.
+ *                         corrida ni un camino rápido abierto, sólo el `git push` que se lee pregunta (`decidirFuera`):
+ *                         el commit, el pedido y las dudas pasan, y un comando que no nombra `push` no se lee.
  *
  * Ninguna frase, opción ni variable saltea la ventana. El texto nombra la forma (`git push`, `… pr create`…) y el repo,
  * nunca el comando: un comando puede traer una credencial.
@@ -1270,9 +1271,12 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
       const limpios = [];
       let todas = false;
       let borraTodo = false;
+      // un empuje de prueba (`--dry-run`, `-n`) no manda nada: fuera de una ejecución no pregunta
+      let simulado = false;
       for (let k = 0; k < resto.length; k++) {
         const w = resto[k];
         if (conValor.has(w) || (w === '--recurse-submodules' && VALOR_SUBMODULOS.test(resto[k + 1] || ''))) { k += 1; continue; }
+        if (acorta(w, '--dry-run') || /^-[A-Za-z]*n[A-Za-z]*$/.test(w)) simulado = true;
         // git acepta una opción larga acortada mientras no sea ambigua (`--al`, `--del`), y las cortas juntas
         // (`-fd`): un borrado o «todas las ramas» escritos así son lo mismo
         if (['--all', '--mirror', '--branches'].some((o) => acorta(w, o))) todas = true;
@@ -1291,7 +1295,8 @@ function leerComando(command, cwd, depth = 0, dudas = [], home) {
       // un borrado (`:rama`, `+:rama`, `--delete`, `-d`) no es un empuje común a esa rama: cambia la rama del equipo.
       // `origen`: lo que se empuja (la rama o el commit de la izquierda del refspec; sin refspec, la rama actual)
       const push = (rama, borra, origen) => guardar({ tipo: 'push', forma: 'git push', dir, remoto: remoto || null, rama,
-        origen: borra ? null : origen, ...(incierto ? { incierto: true } : {}), ...(borra ? { borrado: true } : {}) });
+        origen: borra ? null : origen, ...(incierto ? { incierto: true } : {}), ...(borra ? { borrado: true } : {}),
+        ...(simulado ? { simulado: true } : {}) });
       if (todas) push(TODAS_LAS_RAMAS, borraTodo, null);
       else if (!refspecs.length) push(null, borraTodo, 'HEAD');
       else {
@@ -1775,7 +1780,7 @@ function decidirCarril({ command, cwd, sid, home }) {
     if (!haciaElEquipo) return { aviso: `no pude leer el registro del camino rápido de esta sesión (${ilegible.message}): «${cs[0].forma}» guarda sin preguntar.` };
     return { pregunta: `¿GUARDO? no pude leer el registro del camino rápido de esta sesión (${ilegible.message}): no sé si le faltan los revisores. ${COMO_SE_AUTORIZA}` };
   }
-  if (!a) return null;
+  if (!a) return decidirFuera({ command, cwd, home });
   const donde = cwd || process.cwd();
   const { cs, dudas, segura } = leerComando(command, donde, 0, [], home);
   if (!cs.length && !dudas.length) return null;
@@ -1870,6 +1875,29 @@ function decidirCarril({ command, cwd, sid, home }) {
   }
   const mostrar = [...(guarda ? [pantalla && pantalla.mostrar, datos && datos.mostrar].filter(Boolean) : []), ...sinAnotar];
   return mostrar.length ? { aviso: mostrar.join(' ') } : null;
+}
+
+/**
+ * Fuera de una ejecución y de un camino rápido, sólo el empuje pregunta: lo que sale de la máquina no sale sin el sí de la
+ * persona, y es lo más caro de deshacer (docs/censo-reglas-sin-control.md). El commit local, el pedido
+ * y lo que no se lee con certeza pasan como siempre afuera; un empuje de prueba (`--dry-run`, `-n`) no manda nada y
+ * también pasa. Dentro de una ejecución o de un camino rápido decide `decidir` o `decidirCarril`: la rama de trabajo la
+ * empuja el agente solo. El texto nombra el repo y la rama, nunca el comando.
+ */
+function decidirFuera({ command, cwd, home }) {
+  if (!/push/i.test(String(command || ''))) return null;
+  const { cs } = leerComando(command, cwd || process.cwd(), 0, [], home);
+  const empujes = cs.filter((c) => c.tipo === 'push' && !c.simulado);
+  if (!empujes.length) return null;
+  const donde = [...new Set(empujes.map((c) => {
+    let r = null;
+    try { r = c.dir ? SO().raizDe(c.dir) : null; } catch (_) { r = null; }
+    const repo = r ? path.basename(r) : 'un repo';
+    let rama = null;
+    try { rama = destinoDelEmpuje(c).rama; } catch (_) { rama = null; }
+    return rama && !c.borrado ? `${repo}, rama ${rama}` : repo;
+  }))];
+  return { pregunta: `¿EMPUJO? «git push» (${donde.join('; ')}), fuera de una ejecución: lo que sale de la máquina sale con el sí de la persona. Con el sí, empuja.` };
 }
 
 /**
@@ -2471,4 +2499,46 @@ function decidirRiesgo(a, sid, home, { medida: m, alDia, registrar }) {
   return { texto: textoFaltanRevisoresYPase({ harness, regla: marca.regla, archivo: marca.archivo }), faltanRevisores: { regla: marca.regla, archivo: marca.archivo }, rutaPropia };
 }
 
-module.exports = { cargarEsSensible, tramosDelShell, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };
+// ── la configuración global de git (regla GIT-C9) ────────────────────────────────────────────────────────────────────
+
+// `--global` y sus abreviaturas que git acepta (`--gl`, `--glo`…): `--g` choca con `--get`
+const ES_GLOBAL = /^--gl(?:o(?:b(?:a(?:l)?)?)?)?$/;
+// las opciones de `git config` que escriben, y las que sólo leen
+const CONFIG_ESCRIBE = /^(-e|--edit|--unset|--unset-all|--add|--replace-all|--rename-section|--remove-section)$/;
+const CONFIG_LEE = /^(-l|--list|--get(-[a-z]+)?)$/;
+// los subcomandos de la forma nueva (`git config set …`, git 2.46): los que leen
+const CONFIG_SUB_LEE = new Set(['get', 'list']);
+const CONFIG_SUB_ESCRIBE = new Set(['set', 'unset', 'rename-section', 'remove-section', 'edit']);
+/** ¿Las palabras que siguen a `config` escriben? Leer es `--get…`, `--list`, `get`, `list`, o nombrar sólo la clave. */
+function escribeLaConfig(resto) {
+  const args = resto.filter((a) => !String(a).startsWith('-'));
+  if (CONFIG_SUB_ESCRIBE.has(args[0])) return true;
+  if (CONFIG_SUB_LEE.has(args[0])) return false;
+  if (resto.some((a) => CONFIG_ESCRIBE.test(a))) return true;
+  if (resto.some((a) => CONFIG_LEE.test(a))) return false;
+  return args.length > 1;
+}
+// una palabra a la vista: sin nada que la terminal interprete, o entre comillas sin variables ni sustituciones
+const PALABRA_A_LA_VISTA = '(?:[A-Za-z0-9@%+=:,./~_-]+|"[^"$\\x60\\\\!]*"|\'[^\']*\')';
+const CONFIG_A_LA_VISTA = new RegExp(String.raw`^git[ 	]+config((?:[ 	]+${PALABRA_A_LA_VISTA})+)[ 	]*$`);
+
+/**
+ * Lo que un comando hace con la configuración global de git: null si no la escribe (leerla, o escribir la del repo, no
+ * cuenta); `{ firma: true, cambio }` si el comando entero es un `git config --global …` que escribe, solo y a la vista
+ * (sin variables, sustituciones ni otro comando al lado): es la forma que pide la firma `escape:global-git-config` y que
+ * muestra el cuadro; `{ escondido: true }` si la escribe de otra forma. Lee el comando con el mismo lector de este freno;
+ * lo que no se lee como un `git config` (una variable con el programa, un guion) no lo ve. Lo usan el freno de mano
+ * (regla GIT-C9) y el cuadro de la firma.
+ */
+function configGlobal(comando) {
+  const texto = String(comando == null ? '' : comando).trim();
+  if (!/config/.test(texto) || !/--gl/.test(texto)) return null;
+  const gits = gitsDelShell(texto);
+  const escribe = gits.some((g) => g.sub === 'config' && Array.isArray(g.resto) && g.resto.some((a) => ES_GLOBAL.test(a)) && escribeLaConfig(g.resto));
+  if (!escribe) return null;
+  const m = CONFIG_A_LA_VISTA.exec(texto);
+  if (!m || gits.length !== 1) return { escondido: true };
+  return { firma: true, cambio: `git config${m[1].replace(/[ \t]+/g, ' ')}` };
+}
+
+module.exports = { configGlobal, cargarEsSensible, tramosDelShell, palabrasDelShell, commitsDelShell, gitsDelShell, comandosQueGuardan, leerComando, decidir, destinoDelEmpuje, preparado, RAMAS_COMPARTIDAS, textoFaltanRevisoresYPase, textoDeLaMaqueta, textoFueraDeLaLista, textoFaltanLasPruebas, textoCreaUnaRama, frenoDelRiesgo, frenoDeDatos };

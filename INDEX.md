@@ -130,8 +130,8 @@ aplica. Setup (opcional, por dev): `guides/integrations/codegraph-mcp.md`.
 - Merge a main: `/tycon-merge-to-main`. Drift de stories: `/check-story-drift`.
 - Engram (si la integración está prendida): siempre con `project:` (nombres canónicos en `guides/integrations/engram-workflow.md`).
 - **Commits: en una ejecución, el agente commitea y empuja su rama de trabajo solo; la persona aprueba el pull request y cada
-  empuje a una rama compartida, en la ventana de permiso. Fuera de una ejecución, NUNCA commitea ni empuja sin
-  autorización explícita.**
+  empuje a una rama compartida, en la ventana de permiso. Fuera de una ejecución, cada `git push` pregunta en la ventana
+  de permiso (el freno de guardar), y el commit se hace cuando la persona lo pide.**
 
 ---
 
