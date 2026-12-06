@@ -217,3 +217,59 @@ test('T558d Close_SlotTakenAndReleasedSameSecond @T-558: la rama que tomó otra 
   assert.doesNotMatch(r.message, /wt\/tercera/, `la rama de la tercera no es suya: ${r.message}`);
   assert.strictEqual(r.closed, true, r.message);
 });
+
+// Una sesión que toma un puesto desde su carpeta de arranque y lo deja con lo suyo sin terminar no se cierra: el cierre
+// miraba sólo la carpeta donde arrancó.
+// 🔴 Falla con: «Cerré «primera»: quedó limpia», con su rama sin entrar en un puesto que tomó y el puesto todavía tomado.
+test('T558e Close_SlotTakenAwayFromStart_StillCounts @T-558: el puesto que tomó lejos de su carpeta, todavía tomado, frena el cierre', () => {
+  const t = closeLab();
+  bg(t, 'primera', t.repo, { startedAt: Date.now() - 1000 });
+  const slot = tomar(t, 'sid-primera', 'wt/lejos').path;
+  commitIn(slot);
+  const r = closeIt(t, 'primera');
+  assert.match(r.message, /sigue tomado por la rama wt\/lejos/, r.message);
+  assert.deepStrictEqual(closed(t), []);
+});
+
+// 🔴 Falla con: «quedó limpia», con su rama sin entrar en un puesto que tomó lejos y ya soltó.
+test('T558f Close_SlotTakenAwayFromStart_ReleasedBranchStillCounts @T-558: su rama sin entrar en un puesto que tomó lejos y soltó frena el cierre', () => {
+  const t = closeLab();
+  bg(t, 'primera', t.repo, { startedAt: Date.now() - 1000 });
+  const slot = tomar(t, 'sid-primera', 'wt/lejos').path;
+  commitIn(slot);
+  git(slot, 'push', '-q', 'origin', 'wt/lejos');
+  assert.ok(soltar(t, 'sid-primera', slot).ok);
+  const r = closeIt(t, 'primera');
+  assert.match(r.message, /la rama local wt\/lejos .*no entró a main/, r.message);
+  assert.deepStrictEqual(closed(t), []);
+});
+
+// Lo de otra que llegó después a ese puesto no es suyo, y lo suyo que entró a main no frena.
+test('T558g Close_SlotTakenAwayFromStart_CleanAndOthersAfter_Closes @T-558: el puesto que tomó lejos, limpio y tomado después por otra, no frena', () => {
+  const t = closeLab();
+  bg(t, 'primera', t.repo, { startedAt: Date.now() - 1000 });
+  const slot = tomar(t, 'sid-primera', 'wt/lejos').path;
+  commitIn(slot);
+  git(slot, 'push', '-q', 'origin', 'wt/lejos');
+  git(t.repo, 'fetch', '-q', 'origin', 'wt/lejos');
+  git(t.repo, 'merge', '-q', '--ff-only', 'FETCH_HEAD');
+  git(t.repo, 'push', '-q', 'origin', 'main');
+  assert.ok(soltar(t, 'sid-primera', slot).ok);
+  esperar(1100);
+  bg(t, 'otra', path.join(t.root, 'repo--slot-2'), { startedAt: 1000 });
+  assert.strictEqual(tomar(t, 'sid-otra', 'wt/otra').path, slot);
+  commitIn(slot, 'd.txt');
+  const r = closeIt(t, 'primera');
+  assert.strictEqual(r.closed, true, r.message);
+});
+
+// Un nombre se repite de un día a otro: lo que tomó otra sesión con el mismo nombre antes de que ésta arrancara no es suyo.
+test('T558h Close_SameNameEarlierSession_NotHers @T-558: un puesto que tomó antes otra sesión con el mismo nombre no frena', () => {
+  const t = closeLab();
+  const slot = tomar(t, COORD_SID, 'wt/de-ayer', { owner: { name: 'primera' }, now: Date.now() - 2 * 86400000 }).path;
+  commitIn(slot);
+  bg(t, 'primera', t.repo, { startedAt: Date.now() - 1000 });
+  const r = closeIt(t, 'primera');
+  assert.doesNotMatch(r.message, /wt\/de-ayer/, r.message);
+  assert.strictEqual(r.closed, true, r.message);
+});
