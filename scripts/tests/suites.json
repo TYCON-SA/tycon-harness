@@ -6239,6 +6239,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-554: el comando que owner-next le pide repetir a la sesión para la firma de un cambio de control nombra siempre el guion del arnés instalado, aunque se haya pedido con el de una copia de trabajo (el click se gasta en la primera repetición); sin arnés instalado, queda como se pidió; los demás guiones no se tocan.",
+      "raiz": "arnes",
+      "ruta": "tests/owner-next-installed-script.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "T-533: el gancho global prepare-commit-msg pone el rastro de la ejecución (Harness-Story, Harness-Run) en un commit hecho fuera del freno de la consola; sin sesión o sin ejecución no toca el mensaje, no duplica las líneas, un merge no las lleva y el gancho del repo sigue corriendo. Commits de verdad en un repo de laboratorio.",
       "raiz": "arnes",
       "ruta": "tests/githook-prepare-commit-msg.test.js",
