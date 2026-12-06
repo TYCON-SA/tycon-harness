@@ -85,6 +85,12 @@
 #   Las constancias del dueño (por nombre): borrar o reescribir una del ancestro es rojo y pide la firma, con ella pasa;
 #       en el jsonl cuenta el renglón que falta y no el agregado; mudarla tal cual no cuenta; una carpeta que no se lista
 #       es «no pude medir»; sin carpeta la firma de un renglón borrado no tiene dónde ir
+#   8.347-T2…T18 BaseControls_Sensitive_* — lo sensible del freno local (scripts/lib/sensitive-paths.json
+#       de la base) pide la constancia del dueño en cada cambio aunque la base y el pedido pasen: por la ruta, por cargar
+#       un archivo de firmas, borrado, renombrado, por el destino de un enlace y un submódulo; con la constancia pasa y un
+#       cambio después la vuelve a pedir; la lista de la base vale y la del pedido no; sin lista no aplica y rota es «no
+#       pude correr»; lo que trajo main no cuenta; un sensible que es regla conserva su motivo; un sensible desparejo no
+#       ofrece la firma; `pending` dice que firma siempre. La paridad con save-ok.js: sensitive-parity.test.js
 #
 # T12, T13 y T14 están en public-ci.test.sh (el workflow y el guion de la CI) y en la prueba de la 170 del repo de
 # mantenimiento (el yml que sólo existe ahí).
@@ -2336,6 +2342,142 @@ console.log(out.join(" "));
 for esperado in clave-igual sello-igual pregunta-igual sin-main sin-base otra-huella-otra-clave entries-con-base; do
   case " ${CMP126} " in *" ${esperado} "*) ok "T126 ${esperado}" ;; *) no "T126 esperaba ${esperado}: ${CMP126}" ;; esac
 done
+
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# 8.347 · lo sensible del freno local pide la constancia del dueño en cada cambio, aunque la base y el pedido pasen
+# ═════════════════════════════════════════════════════════════════════════════════════════════════════════════════════
+# 🔴 mutación: sin leer la lista de lo sensible, el pedido que cambia marker.js sale «entra sin constancia»
+# s347_base <carpeta> [--no-list|--broken-list|--signatures-rule]: la base con la lista de lo sensible del arnés y tres
+# archivos sensibles de juguete (marker.js con cinco renglones, para que main y el pedido lo cambien sin chocar)
+s347_base() {
+  local r="$1" modo="${2:-}"
+  make_base "${r}"
+  mkdir -p "${r}/scripts/lib" "${r}/skills/tycon-pipeline/scripts/lib"
+  case "${modo}" in
+    --no-list) : ;;
+    --broken-list) printf '{roto\n' > "${r}/scripts/lib/sensitive-paths.json" ;;
+    *) cp "${ROOT}/scripts/lib/sensitive-paths.json" "${r}/scripts/lib/sensitive-paths.json" ;;
+  esac
+  printf '%s\n' '// uno' '// dos' '// tres' '// cuatro' '// cinco' > "${r}/skills/tycon-pipeline/scripts/marker.js"
+  printf '// io\n' > "${r}/skills/tycon-pipeline/scripts/lib/story-gate-io.js"
+  printf '// firmas\n' > "${r}/scripts/lib/signatures.js"
+  # la lista es regla de base-controls, como en el inventario real: el guion la nombra
+  node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.controls.find(x=>x.name==="base-controls").rules.push({path:"scripts/lib/sensitive-paths.json",optional:true,sign_on_change:true});require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "${r}/scripts/ci/controls-from-base.json"
+  if [ "${modo}" = "--signatures-rule" ]; then
+    node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));j.controls.find(x=>x.name==="toy").rules.push("scripts/lib/signatures.js");require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "${r}/scripts/ci/controls-from-base.json"
+  fi
+  commit "${r}" "lo sensible"
+}
+MARKER="skills/tycon-pipeline/scripts/marker.js"
+
+# 8.347-T2 y -T3: sin la constancia, rojo; con ella, verde; un cambio después de firmar la vuelve a pedir
+R="${T}/s347-t2"; s347_base "${R}"; pr "${R}"
+printf '// del pedido\n' >> "${R}/${MARKER}"; commit "${R}"
+run "${R}" "${T}/s347-t2.out"
+is "8.347-T2 un archivo sensible cambiado sin la constancia: rojo" "1" "${RC}"
+has "8.347-T2 …pide la firma por ese archivo" "${T}/s347-t2.out" "afloja un control sin la constancia del dueño: ${MARKER}"
+has "8.347-T2 …y dice que es lo sensible del freno local" "${T}/s347-t2.out" "lo sensible del freno local"
+bash "${SCRIPT}" pending --root "${R}" --base main --range main...pedido > "${T}/s347-t12.out" 2>&1
+has "8.347-T12 pending: la revisión la va a exigir siempre" "${T}/s347-t12.out" "que firma siempre"
+lacks "8.347-T12 pending: no dice «sólo si la base da rojo»" "${T}/s347-t12.out" "sólo si los controles de la base dan rojo"
+ENTRIES="$(sed -n "s/^.* --entries '\(.*\)'\$/\1/p" "${T}/s347-t12.out" | head -n 1)"
+mkdir -p "${R}/.tycon"; firma "${ENTRIES}" > "${R}/.tycon/control-changes.jsonl"; commit "${R}" "constancia"
+run "${R}" "${T}/s347-t3a.out"
+is "8.347-T3 con la constancia del dueño: verde" "0" "${RC}"
+has "8.347-T3 …y lo dice" "${T}/s347-t3a.out" "cambio de control aprobado: ${MARKER}"
+printf '// después de firmar\n' >> "${R}/${MARKER}"; commit "${R}"
+run "${R}" "${T}/s347-t3b.out"
+is "8.347-T3 un cambio después de firmar vuelve a pedir la constancia: rojo" "1" "${RC}"
+
+# 8.347-T4: un archivo nuevo que carga un archivo de firmas
+R="${T}/s347-t4"; s347_base "${R}"; pr "${R}"
+mkdir -p "${R}/scripts/tools"; printf "const s = require('../lib/signatures.js');\n" > "${R}/scripts/tools/nuevo.js"; commit "${R}"
+run "${R}" "${T}/s347-t4.out"
+is "8.347-T4 un archivo que carga signatures.js, sin la constancia: rojo" "1" "${RC}"
+has "8.347-T4 …el motivo dice que carga un archivo de firmas" "${T}/s347-t4.out" "carga un archivo de firmas o de avisos"
+
+# 8.347-T5: lo que no es sensible sigue sin trámite
+R="${T}/s347-t5"; s347_base "${R}"; pr "${R}"
+printf 'notas\n' > "${R}/docs/notas.md"; commit "${R}"
+run "${R}" "${T}/s347-t5.out"
+is "8.347-T5 un pedido sin nada sensible: verde" "0" "${RC}"
+lacks "8.347-T5 …sin hablar de lo sensible" "${T}/s347-t5.out" "lo sensible del freno local ("
+
+# 8.347-T6: la lista que vale es la de la base
+R="${T}/s347-t6"; s347_base "${R}"; pr "${R}"
+node -e 'const f=process.argv[1];const j=JSON.parse(require("fs").readFileSync(f,"utf8"));for(const g of j.sensitive)g.paths=g.paths.filter(p=>p!=="skills/tycon-pipeline/scripts/marker.js");require("fs").writeFileSync(f,JSON.stringify(j,null,2))' "${R}/scripts/lib/sensitive-paths.json"
+printf '// del pedido\n' >> "${R}/${MARKER}"; commit "${R}"
+run "${R}" "${T}/s347-t6.out"
+is "8.347-T6 el pedido que saca marker.js de la lista y lo cambia: rojo" "1" "${RC}"
+has "8.347-T6 …pide la firma por marker.js" "${T}/s347-t6.out" "${MARKER}"
+has "8.347-T6 …y por la lista misma" "${T}/s347-t6.out" "scripts/lib/sensitive-paths.json"
+
+# 8.347-T7 y -T8: la base sin la lista no aplica; con la lista rota no corre
+R="${T}/s347-t7"; s347_base "${R}" --no-list; pr "${R}"
+printf '// del pedido\n' >> "${R}/${MARKER}"; commit "${R}"
+run "${R}" "${T}/s347-t7.out"
+is "8.347-T7 la base sin la lista: sale como hoy" "0" "${RC}"
+has "8.347-T7 …y dice que no aplica" "${T}/s347-t7.out" "lo sensible del freno local no pide la constancia (no aplica)"
+R="${T}/s347-t8"; s347_base "${R}" --broken-list; pr "${R}"
+printf 'notas\n' > "${R}/docs/notas.md"; commit "${R}"
+run "${R}" "${T}/s347-t8.out"
+is "8.347-T8 la lista de la base rota: no pude correr" "9" "${RC}"
+has "8.347-T8 …y dice por qué" "${T}/s347-t8.out" "no es JSON válido"
+
+# 8.347-T11: borrar un sensible
+R="${T}/s347-t11"; s347_base "${R}"; pr "${R}"
+lab_git -C "${R}" rm -q skills/tycon-pipeline/scripts/lib/story-gate-io.js; commit "${R}"
+run "${R}" "${T}/s347-t11.out"
+is "8.347-T11 borrar un archivo sensible sin la constancia: rojo" "1" "${RC}"
+has "8.347-T11 …lo nombra" "${T}/s347-t11.out" "skills/tycon-pipeline/scripts/lib/story-gate-io.js"
+
+# 8.347-T13: lo que trajo main a un pedido atrasado no pide la constancia
+R="${T}/s347-t13"; s347_base "${R}"; pr "${R}"
+printf 'notas\n' > "${R}/docs/notas.md"; commit "${R}"
+lab_git -C "${R}" checkout -q main; printf '// de main\n' >> "${R}/${MARKER}"; commit "${R}" "main"; lab_git -C "${R}" checkout -q pedido
+run "${R}" "${T}/s347-t13.out"
+is "8.347-T13 pedido atrasado, main cambió marker.js: verde" "0" "${RC}"
+lacks "8.347-T13 …sin pedir la firma por lo de main" "${T}/s347-t13.out" "afloja un control"
+
+# 8.347-T14: un renombre cuenta por su origen
+R="${T}/s347-t14"; s347_base "${R}"; pr "${R}"
+lab_git -C "${R}" mv "${MARKER}" docs/viejo.js; commit "${R}"
+run "${R}" "${T}/s347-t14.out"
+is "8.347-T14 mover marker.js a una ruta que no es sensible: rojo" "1" "${RC}"
+has "8.347-T14 …nombra el origen" "${T}/s347-t14.out" "${MARKER}"
+
+# 8.347-T15: un archivo sensible que ya es regla conserva su motivo
+R="${T}/s347-t15"; s347_base "${R}" --signatures-rule; pr "${R}"
+printf '// del pedido\n' >> "${R}/scripts/lib/signatures.js"; commit "${R}"
+run "${R}" "${T}/s347-t15.out"
+is "8.347-T15 cambiar signatures.js, que ya es regla, sin la constancia: rojo" "1" "${RC}"
+has "8.347-T15 …con el motivo de la regla" "${T}/s347-t15.out" "scripts/lib/signatures.js (control toy)"
+lacks "8.347-T15 …no el de lo sensible" "${T}/s347-t15.out" "lo sensible del freno local ("
+
+# 8.347-T16: un enlace a un sensible y un submódulo piden la constancia; un enlace afuera del repo no
+R="${T}/s347-t16a"; s347_base "${R}"; pr "${R}"
+ln -s "../${MARKER}" "${R}/docs/atajo.js"; commit "${R}"
+run "${R}" "${T}/s347-t16a.out"
+is "8.347-T16 un enlace a marker.js sin la constancia: rojo" "1" "${RC}"
+has "8.347-T16 …dice que es un enlace" "${T}/s347-t16a.out" "es un enlace a ${MARKER}"
+R="${T}/s347-t16b"; s347_base "${R}"; pr "${R}"
+lab_git -C "${R}" update-index --add --cacheinfo "160000,$(printf '1%.0s' $(seq 1 40)),scripts/vendor/extra"; lab_git -C "${R}" commit -qm submodulo > /dev/null 2>&1
+run "${R}" "${T}/s347-t16b.out"
+is "8.347-T16 un submódulo sin la constancia: rojo" "1" "${RC}"
+has "8.347-T16 …no se sabe qué carga" "${T}/s347-t16b.out" "es un submódulo: no sé qué carga"
+R="${T}/s347-t16c"; s347_base "${R}"; pr "${R}"
+ln -s /etc/hosts "${R}/docs/fuera.js"; commit "${R}"
+run "${R}" "${T}/s347-t16c.out"
+is "8.347-T16 un enlace afuera del repo: verde" "0" "${RC}"
+
+# 8.347-T18: main y el pedido cambian el mismo sensible sin chocar: la firma no se ofrece
+R="${T}/s347-t18"; s347_base "${R}"; pr "${R}"
+sed -i.bak 's#^// cinco$#// cinco del pedido#' "${R}/${MARKER}" && rm -f "${R}/${MARKER}.bak"; commit "${R}"
+lab_git -C "${R}" checkout -q main; sed -i.bak 's#^// uno$#// uno de main#' "${R}/${MARKER}" && rm -f "${R}/${MARKER}.bak"; commit "${R}" "main"; lab_git -C "${R}" checkout -q pedido
+run "${R}" "${T}/s347-t18.out"
+is "8.347-T18 el pedido y main cambian marker.js: rojo" "1" "${RC}"
+has "8.347-T18 …no ofrece la firma: hay que traer main" "${T}/s347-t18.out" "el pedido y main cambian la misma regla"
+# 8.347-T17: los casos de hoy de este archivo siguen verdes (el resumen de abajo)
 
 echo
 if [ "${FAILS}" -eq 0 ]; then echo "✅ base-controls: ${TOTAL} verificaciones verdes"; exit 0; fi

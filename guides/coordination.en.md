@@ -790,6 +790,28 @@ it comes from: if it belongs to another repo, choose with the click. Risk is mea
 integration branch: a high-risk path that `dev` brought, on a branch born from `dev`, already went through its own pull request
 and asks for no reviewers; a high-risk path the branch changed still does.
 
+**The CI red of an already-reviewed pull request has its own short path.** When the build wait (`marker.js clear` launches
+it) reports "red", the fix does not open another run: the pull request's session runs `marker.js adhoc set --ci-red
+<request> --check "<the check that failed>" --reason "<what it fixes>" --data sin-cambio --file <path>`, with the
+signature `adhoc-lane:ci-rojo`. The owner approves it, or you do if the profile has it in `delegated_signing`; by
+delegation the owner gets one line with the request, the check and the files. It opens only on that session's red pull
+request, with the tip at the commit that went red, up to 3 files of the request's repo (tests included), without the
+sensitive files, without the repo's build or its `.tycon/` folder, without any high-risk path (the same list that stops the
+delegation: migrations and `.sql`, keys, authorization, payments, production, installer and hooks; not even with a
+person's click: that goes through the common short path, with reviewers and the adversarial pass), and with the failed
+check declared to run locally (without it, it goes through the usual short path). It asks for no plan, reviewers or pass:
+before saving, every CI check the repo declares locally runs again, and the touched tests. A request has up to 2 fixes
+through this lane (opening it again over the open lane also counts) and up to 3 files among all of them; a record per
+request counts them and outlives the close, and if it cannot be read, the lane does not open. A common fix and the red
+one do not mix: close one and open the other. After pushing, `marker.js adhoc ci-wait` waits for the build and, when it
+is green, closes the fix.
+
+**Closing a common short path also waits for the CI.** `marker.js adhoc clear` launches in the background the CI wait of
+the branch of each repo in the lane: if the branch is pushed and has an open pull request, it waits for it like the close
+of a story, and if it goes red it says "Camino corto (rama …)" with the fix command (`--ci-red <request>`). Not pushed,
+no pull request, or no answer from the platform in 10 seconds: it waits for nothing and leaves it in `gates.log`. The
+close neither waits nor fails because of this.
+
 **A change to the data is not a short path.** On opening, the session answers whether the change alters where a piece of
 data comes from or who can see it (`"datos": "sin-cambio"` or `"cambian"`); with «cambian» it does not open, and an open
 lane does not change. On saving, the brake looks for the stack pack's signals (a call to a process, a role check, an
