@@ -175,3 +175,27 @@ test('T8 sobre el arnés de verdad mide y encuentra controles', () => {
   assert.ok(c.cuenta['con-freno-o-prueba'] > 0);
   assert.ok(c.cuenta['sin-nada'] > 0);
 });
+
+test('T9 la marca «no es pauta» saca del censo las reglas de su párrafo, y sólo las de ése', (t) => {
+  const r = arbol(t, {
+    'guides/a.md': [
+      'Al mirar el árbol vas a ver, **siempre**: <!-- censo: no es pauta -->',
+      '',
+      '- La pieza nunca imprime una ruta.',
+      '  Lo dice su cabecera. <!-- censo: no es pauta -->',
+      '- NUNCA empujes a main.',
+      '',
+      '<!-- censo: no es pauta -->',
+      'Siempre firmá.',
+      '',
+    ].join('\n'),
+  });
+  const c = censo(r);
+  // la marca vale en el párrafo donde está, aunque esté en su segundo renglón; sola en un renglón no marca nada
+  assert.deepStrictEqual(c.detalle.map((x) => x.regla), ['- NUNCA empujes a main.', 'Siempre firmá.']);
+  assert.strictEqual(c.reglas, 2);
+  assert.strictEqual(c.noEsPauta, 2);
+  assert.deepStrictEqual(c.detalleNoEsPauta.map((x) => `${x.archivo}:${x.linea}`), ['guides/a.md:1', 'guides/a.md:3']);
+  const p = spawnSync(process.execPath, [TOOL, '--root', r], { encoding: 'utf8' });
+  assert.match(p.stdout, /no cuentan: 2 marcadas «no es pauta» en su guía/);
+});
