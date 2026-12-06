@@ -851,6 +851,13 @@ else
   altered "con el job public-ci con otro nombre visible" "aggregate-job" 'return t.replace(/^  public-ci:\n/m, "  public-ci:\n    name: all green\n");'
   altered "con el job public-ci que no mira los resultados" "aggregate-job" 'return t.replace(/needs\.\*\.result/, "needs.*.outputs");'
   altered "con un job que deja pasar su rojo" "aggregate-job" 'return t.replace(/^(    runs-on: .*)$/m, "$1\n    continue-on-error: true");'
+  # la cobertura de código (T-588): `continue-on-error` sólo en sus pasos, y el permiso de subirla sólo en public-ci
+  altered "el veredicto deja pasar su rojo" "aggregate-job" 'return t.replace(/^(      - name: Todos los jobs terminaron bien)$/m, "$1\n        continue-on-error: true");'
+  altered "las suites dejan pasar su rojo" "aggregate-job" 'return t.replace(/^(      - name: Los pasos de la CI pública que le tocan a esta parte)$/m, "$1\n        continue-on-error: true");'
+  altered "un paso de la cobertura con una expresión" "aggregate-job" 'return t.replace(/^        continue-on-error: true$/m, "        continue-on-error: ${{ true }}");'
+  altered "subir la cobertura desde otro trabajo" "permissions" 'return t.replace(/^(    runs-on: .*)$/m, "$1\n    permissions:\n      contents: read\n      code-quality: write");'
+  altered "public-ci con un permiso de más" "permissions" 'return t.replace(/^(      code-quality: write)$/m, "$1\n      pull-requests: write");'
+  altered "public-ci escribiendo el repo" "permissions" 'return t.replace(/^      contents: read\n(      code-quality: write)$/m, "      contents: write\n$1");'
   # lo que el control no encuentra es rojo, nunca limpio: una regla cuyo bloque no existe no se da por cumplida
   altered "sin on ni jobs" "after-queue aggregate-job base-controls clean-machine fetch-depth node-matrix parts permissions range triggers windows" 'return "name: x\n";'
   altered "sin el bloque de la matriz" "node-matrix parts" 'return t.replace(/^    strategy:\n(?:      .*\n)+/m, "");'
@@ -860,9 +867,9 @@ else
 
   # ── `shape`, la forma exacta: las líneas de código del archivo son las que el control lleva adentro, en ese orden ──
   altered "con una línea de más al final" "" 'return t + "          echo fin\n";'
-  altered "sin la última línea" "" 'return t.replace(/\n          done\n$/, "\n");'
+  altered "sin la última línea" "" 'return t.replace(/\n          fail-on-error: false\n$/, "\n");'
   altered "con otra indentación en una línea" "" 'return t.replace("          echo \"resultados: ${RESULTS}\"", "            echo \"resultados: ${RESULTS}\"");'
-  altered "con un comentario al final de una línea de código" "" 'return t.replace(/^(    timeout-minutes: 5)$/m, "$1 # corto");'
+  altered "con un comentario al final de una línea de código" "" 'return t.replace(/^(    timeout-minutes: 10)$/m, "$1 # corto");'
   # lo que NO es código no rompe la forma; y las dos líneas `uses:` admiten otro sha completo y otro tag
   still_green "con un comentario y una línea vacía de más" 'return t.replace(/^jobs:$/m, "# una nota\n\njobs:");'
   still_green "con los finales de línea de Windows" 'return t.replace(/\n/g, "\r\n");'

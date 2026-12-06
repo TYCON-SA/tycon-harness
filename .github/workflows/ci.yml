@@ -11,7 +11,8 @@
 #     commit. Cada job lleva la misma condición: se saltea sólo cuando el evento es `push` y quien empujó es
 #     `github-merge-queue[bot]`. Cualquier otro push a main corre entero, como el merge directo de un administrador que
 #     salteó la cola (la salida de urgencia). En un pedido y en la cola la condición es siempre verdadera: no cambia nada;
-#   · el permiso del token es de sólo lectura y no se usa en ningún paso;
+#   · el permiso del token es de sólo lectura; la única excepción es `code-quality: write` en el trabajo `public-ci`, que
+#     sube la cobertura de código después del veredicto (T-588). Ningún paso lee el token por su cuenta;
 #   · cada acción de terceros va fijada por el sha completo de su commit, con el tag al lado como comentario: un tag se
 #     puede mover; un sha, no;
 #   · el checkout trae la historia completa (fetch-depth: 0): el freno de nombres compara contra la rama de destino;
@@ -43,7 +44,7 @@
 #     propósito: cambiárselo deja los merges esperando un chequeo que no llega nunca.
 #
 # CAMBIAR ESTE ARCHIVO ES CAMBIAR DOS: ese control lleva adentro la forma EXACTA de este archivo —sus líneas de código,
-# una por una y en orden (la lista `SHAPE`); los comentarios y las líneas vacías no cuentan, y en las dos líneas `uses:`
+# una por una y en orden (la lista `SHAPE`); los comentarios y las líneas vacías no cuentan, y en las líneas `uses:`
 # el sha y el tag pueden ser otros—. Una línea de más, de menos o distinta es rojo hasta que la misma línea cambie
 # allá, en el mismo commit. Es a propósito: lo que corre la CI de un repo público no cambia sin que quede dicho dos veces.
 name: public-ci
@@ -96,6 +97,9 @@ jobs:
           # en un pedido, el banco de la base corre sólo si el pedido cambia un gancho, su biblioteca o un caso del
           # banco: lo decide el public-ci.sh de la base, que necesita saber el evento (fila 281)
           TYCON_PUBLIC_CI_EVENT: ${{ github.event_name }}
+          # la cobertura de código (T-588): las portables de una parte suites-<i>-of-<n> la miden mientras corren y la
+          # dejan acá (scripts/tests/portable-suites.test.sh); las demás partes no la usan. No cambia ningún veredicto
+          TYCON_COVERAGE_OUT: ${{ runner.temp }}/coverage/${{ matrix.part }}.lcov
         run: |
           # en un pedido BASE_REF es «main»; en la cola es «refs/heads/main»: se le saca el prefijo
           if [ "${GITHUB_EVENT_NAME}" = "pull_request" ] || [ "${GITHUB_EVENT_NAME}" = "merge_group" ]; then
@@ -144,6 +148,15 @@ jobs:
             tr '\r' ' ' < "${f}" | sed -e ':a' -e 's/::/: :/' -e 'ta' -e ':b' -e 's/##/# #/' -e 'tb'
             echo "::endgroup::"
           done
+      # la cobertura que midió esta parte, para que la junte el trabajo public-ci. Sólo con la parte en verde; si la subida
+      # falla, la parte sigue verde (`continue-on-error`, que el control acepta sólo en los pasos de la cobertura)
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: startsWith(matrix.part, 'suites-')
+        continue-on-error: true
+        with:
+          name: coverage-${{ matrix.part }}
+          path: ${{ runner.temp }}/coverage/${{ matrix.part }}.lcov
+          if-no-files-found: ignore
 
   # El piso del instalador: sólo las suites de lo que corre con el Node del sistema, con Node 22 (ver la cabecera).
   # En un pedido no corre (su `if:`, sin pedir máquina); en la cola y en el push a main corre siempre, entero.
@@ -225,11 +238,20 @@ jobs:
   # `checks` tiene que terminar bien.
   # En un pedido en borrador los demás no corren y éste sale ROJO, nunca salteado: un chequeo salteado cuenta como
   # aprobado. Sacar el pedido del borrador corre todo de nuevo.
+  #
+  # Después del veredicto, y sólo con el veredicto en verde, junta la cobertura que midieron las partes suites, la pasa a
+  # Cobertura XML (scripts/ci/lcov-to-xml.js), la deja como archivo de la corrida y la sube a la cobertura de
+  # código de GitHub (T-588). Cada paso de la cobertura lleva `continue-on-error`: si falla, el veredicto que ya salió no
+  # cambia. Para subir pide `code-quality: write`, sólo en este trabajo; no sube en un pedido de una copia ajena (un fork,
+  # que de todos modos no tiene ese permiso), y en la cola la acción no sube nada.
   public-ci:
     if: always() && (github.event_name != 'push' || github.actor != 'github-merge-queue[bot]')
     needs: [checks, installer-floor, windows]
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      code-quality: write
     steps:
       - name: Todos los jobs terminaron bien
         env:
@@ -253,3 +275,34 @@ jobs:
           for r in ${RESULTS}; do
             [ "${r}" = "success" ] || exit 1
           done
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        continue-on-error: true
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        continue-on-error: true
+        with:
+          pattern: coverage-suites-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/coverage
+      # con el Node de la máquina: el conversor sólo pide el piso del arnés
+      - name: La cobertura de las partes suites, en Cobertura XML
+        continue-on-error: true
+        run: |
+          cat "${RUNNER_TEMP}"/coverage/*.lcov > "${RUNNER_TEMP}/coverage.lcov"
+          node scripts/ci/lcov-to-xml.js "${RUNNER_TEMP}/coverage.lcov" --out coverage.xml --root .
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        continue-on-error: true
+        with:
+          name: coverage-cobertura
+          path: coverage.xml
+          if-no-files-found: ignore
+      - uses: actions/upload-code-coverage@2b21a77928be8d5168c2b9581a67f2adbebacc52 # v1.4.4
+        if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+        continue-on-error: true
+        with:
+          file: coverage.xml
+          language: JavaScript
+          label: code-coverage/node
+          fail-on-error: false
