@@ -669,8 +669,12 @@ function main() {
   if (notaTecho) notes.push(notaTecho);
 
   // ── Aviso (a) — hay índice de código local ────────────────────────────────
+  // Una vez por sesión (T-553): repetido en cada lanzamiento era ruido. Lo dice el primero que crea la marca al lado
+  // del registro de la sesión (crear con `wx` es atómico, también con agentes lanzados a la vez); las marcas de más de
+  // una semana se barren, como las de «fuera de ronda».
   let hasCodegraph = false;
   try { hasCodegraph = fs.existsSync(path.join(cwd, '.codegraph')); } catch {}
+  if (hasCodegraph) hasCodegraph = primeraVezEnLaSesion(logPath, 'codegraph-notice');
 
   // ── Aviso (b) — cuántos ad-hoc van en esta fase ───────────────────────────
   // La fase la dice phaseStart: el paso abierto de la corrida o la ronda de revisores, lo más nuevo; sin ninguno,
@@ -734,6 +738,25 @@ function main() {
   }
 
   emitir(notes.length ? `[tycon-pipeline] spawn ad-hoc \`${advisor}\`: ${notes.join(' · ')}` : null);
+}
+
+/**
+ * Si este aviso todavía no salió en la sesión del registro `logPath`: true la primera vez (y deja la marca), false
+ * después. Si la marca no se puede escribir por otra cosa, avisa igual: de más, nunca de menos.
+ */
+function primeraVezEnLaSesion(logPath, nombre) {
+  const marca = `${logPath}.${nombre}`;
+  try { fs.mkdirSync(path.dirname(logPath), { recursive: true }); } catch { /* lo dice el writeFileSync */ }
+  try { fs.writeFileSync(marca, `${new Date().toISOString()}\n`, { flag: 'wx' }); } catch (e) { return !(e && e.code === 'EEXIST'); }
+  const semana = Date.now() - 7 * 24 * 3600 * 1000;
+  try {
+    for (const f of fs.readdirSync(path.dirname(logPath))) {
+      if (!f.endsWith(`.${nombre}`)) continue;
+      const abs = path.join(path.dirname(logPath), f);
+      try { if (abs !== marca && fs.statSync(abs).mtimeMs < semana) fs.unlinkSync(abs); } catch { /* otra la borró */ }
+    }
+  } catch { /* sin barrer, sigue */ }
+  return true;
 }
 
 // Las herramientas que lanzan un subagente, y el nombre del agente que lanza: en Claude Code `subagent_type`; en Codex
