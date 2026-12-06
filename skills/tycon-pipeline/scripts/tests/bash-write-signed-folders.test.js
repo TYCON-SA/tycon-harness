@@ -206,3 +206,23 @@ test('T12 ComodinSinPunto_NoNombraTycon — rm -rf * y mv * no tocan .tycon, com
   for (const cmd of ['rm -rf *', 'rm -rf ./*', 'mv * /tmp/x', 'find .tycon/exemptions -exec cat {} \\;', 'ls .tycon/exemptions | xargs echo']) pasa(lab, cmd, sub);
   frena(lab, 'rm -rf .t*', EXENCION, sub);
 });
+
+// la segunda vuelta del pase: llaves de respaldo, git -C con variable, sustitución sin comillas, comentarios y lectores
+test('T13 SegundaVueltaDelPase_Frenan — llaves de respaldo, git -C con variable y la raíz del repo sin comillas', (t) => {
+  const lab = laboratorio(t);
+  for (const cmd of [
+    'mv .tycon/exemptions{,.bak}', 'mv .tycon/exemptions/abc.json{,.bak}', 'mv .tycon{,.bak}',
+    'git -C "$REPO" rm .tycon/exemptions/abc.json', 'git -C "$REPO" mv .tycon/exemptions x',
+    'rm -rf $(git rev-parse --show-toplevel)/.tycon/exemptions', 'rm -f $(git rev-parse --show-toplevel)/.tycon/exemptions/abc.json',
+  ]) frena(lab, cmd, /no se borra ni se mueve a mano/);
+});
+
+test('T14 SegundaVueltaDelPase_Pasan — un comentario que nombra la carpeta y los programas de xargs o find -exec que sólo leen', (t) => {
+  const lab = laboratorio(t);
+  for (const cmd of [
+    'rm -f README.md # mira .tycon/exemptions', 'ls .tycon/exemptions | xargs grep -l trash',
+    "find .tycon/exemptions -name '*.json' -exec git log -1 {} \\;", 'ls .tycon/exemptions | xargs -n 1 cat',
+  ]) pasa(lab, cmd);
+  frena(lab, 'ls .tycon/exemptions/* | xargs -n 1 rm', EXENCION);
+  frena(lab, "find .tycon/exemptions -name '*.json' -exec git rm {} \\;", EXENCION);
+});

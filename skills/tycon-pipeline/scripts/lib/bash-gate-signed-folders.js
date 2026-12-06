@@ -28,9 +28,9 @@ const path = require('path');
 
 const { expandirRuta } = require('./command-vars.js');
 const { BORRA_O_MUEVE, PREFIJO, expandirLlaves, nativePath, palabras } = require('./bash-gate-words.js');
-const { expandirComodin, nombreDeComando, palabrasEnteras, resolveTarget } = require('./bash-gate-expansions.js');
+const { expandirComodin, nombreDeComando, palabrasEnteras, resolveTarget, sinPalabrasDelShell } = require('./bash-gate-expansions.js');
 const { carpetasDeLosCdDeConstancias, origenesMovidos, quitarCuerposDeHeredoc, tramos } = require('./bash-gate-targets.js');
-const { comandosAnidados, deshacenEnBloque, destinosBorrados } = require('./bash-gate-commands.js');
+const { comandosAnidados } = require('./bash-gate-commands.js');
 
 // las carpetas de un archivo por firma, por su nombre (el `.jsonl` viejo va al lado, con el mismo nombre)
 const CARPETAS = ['exemptions', 'runtime-waivers'];
@@ -97,34 +97,80 @@ function deGit(tramo) {
 const BORRAN = ['rm', 'del', 'erase', 'remove-item', 'ri', 'rmdir', 'rd', 'unlink', 'trash', 'shred'];
 const MUEVEN = ['mv', 'move', 'mi', 'move-item', 'rename-item', 'ren', 'rni'];
 const programa = (w) => String(nombreDeComando(w) || '').toLowerCase();
+// los de cmd y PowerShell, donde la barra invertida separa carpetas (`del .tycon\exemptions\a.json`)
+const DE_WINDOWS = ['del', 'erase', 'rd', 'remove-item', 'ri', 'move', 'mi', 'move-item', 'rename-item', 'ren', 'rni'];
+// ¿las palabras desde `k` corren un programa que borra o mueve? (`git` sólo con `rm` o `mv`)
+const borraOMueve = (words, k) => [...BORRAN, ...MUEVEN].includes(programa(words[k]))
+  || (programa(words[k]) === 'git' && ['rm', 'mv'].includes(words[k + 1]));
+// una sustitución sin comillas pegada a la ruta (`$(git rev-parse --show-toplevel)/.tycon/exemptions`): el shell la parte
+// en palabras, pero nombra la carpeta
+const SUSTITUCION_QUE_NOMBRA = /(?:\$\([^()]*\)|`[^`]*`)[^\s;&|'"]*\.tycon[\\/]+(exemptions|runtime-waivers)/i;
 
 /**
  * Lo que borra o mueve un tramo, leído con las palabras enteras del shell (`"$REPO"/.tycon/exemptions` es una sola
  * ruta), y las carpetas donde arranca un `find … -exec rm|mv`.
  */
-function dePalabrasEnteras(tramo) {
-  const words = palabrasEnteras(String(tramo).trim().replace(PREFIJO, '')).filter((w) => w !== '');
+function dePalabrasEnteras(tramo, { powershell = false } = {}) {
+  // sin las palabras del shell de adelante (`do`, `then`, `!`, `time`, `{`)
+  const texto = sinPalabrasDelShell(String(tramo)).trim().replace(PREFIJO, '');
+  const primera = palabras(texto).filter((w) => w !== '');
+  // en cmd y en PowerShell la barra invertida es una carpeta, no un escape
+  const deWindows = powershell || DE_WINDOWS.includes(programa(primera[0])) || primera.some((w) => /^\/[a-z]$/i.test(w));
+  const todas = deWindows ? primera : palabrasEnteras(texto).filter((w) => w !== '');
+  // hasta un comentario (`rm x.log # mira .tycon/exemptions`); las llaves, abiertas (`mv .tycon/exemptions{,.bak}` mueve
+  // la carpeta a `.tycon/exemptions.bak`)
+  const fin = todas.findIndex((w, i) => i > 0 && w.startsWith('#'));
+  const words = (fin < 0 ? todas : todas.slice(0, fin)).flatMap((w, i) => (i === 0 ? [w] : expandirLlaves(w)));
   const c = programa(words[0]);
   const sueltos = words.slice(1).filter((w) => !w.startsWith('-') && !/^\/[a-z]$/i.test(w));
   if (BORRAN.includes(c)) return sueltos.map((raw) => ({ raw }));
   // con el destino nombrado (`-t`, `-Destination`) todos los sueltos pueden ser orígenes; si no, el último es el destino
   if (MUEVEN.includes(c)) return (words.some((w) => /^(?:-t|--target-directory(?:=.*)?|-destination)$/i.test(w)) ? sueltos : sueltos.slice(0, -1)).map((raw) => ({ raw }));
   if (c !== 'find') return [];
+  // `find … -delete` o `find … -exec rm|mv …`: las carpetas donde arranca
   const k = words.findIndex((w) => /^-(?:exec|execdir|ok|okdir)$/.test(w));
-  if (k < 0 || ![...BORRAN, ...MUEVEN, 'git'].includes(programa(words[k + 1]))) return [];
+  if (!words.includes('-delete') && (k < 0 || !borraOMueve(words, k + 1))) return [];
   const desde = [];
   for (const w of words.slice(1)) { if (w.startsWith('-') || w === '!' || w === '(') break; desde.push(w); }
   return (desde.length ? desde : ['.']).map((raw) => ({ raw }));
 }
 
+/** Los renglones del texto partidos en los comandos de cada tubería, sin cortar adentro de comillas. */
+function tuberias(texto) {
+  const renglones = [];
+  let partes = [''];
+  let q = null;
+  const t = String(texto);
+  for (let i = 0; i < t.length; i++) {
+    const ch = t[i];
+    if (ch === '\\' && q !== "'") { partes[partes.length - 1] += ch + (t[i + 1] || ''); i++; continue; }
+    if (q) { if (ch === q) q = null; partes[partes.length - 1] += ch; continue; }
+    if (ch === "'" || ch === '"') { q = ch; partes[partes.length - 1] += ch; continue; }
+    const doble = t.slice(i, i + 2);
+    if (ch === ';' || ch === '\n' || doble === '&&' || doble === '||') {
+      renglones.push(partes);
+      partes = [''];
+      if (doble === '&&' || doble === '||') i++;
+      continue;
+    }
+    if (ch === '|') { partes.push(''); continue; }
+    partes[partes.length - 1] += ch;
+  }
+  renglones.push(partes);
+  return renglones;
+}
+
 /** `… | xargs rm`: lo que nombran los comandos de antes en la tubería (`ls .tycon/exemptions/*`, `find .tycon -type f`). */
 function deXargs(texto) {
   const out = [];
-  for (const renglon of String(texto).split(/&&|\|\||;|\n/)) {
-    const partes = renglon.split('|');
+  for (const partes of tuberias(texto)) {
     for (let i = 1; i < partes.length; i++) {
       const w = palabrasEnteras(partes[i].trim().replace(PREFIJO, '')).filter((x) => x !== '');
-      if (programa(w[0]) !== 'xargs' || !w.slice(1).some((x) => [...BORRAN, ...MUEVEN, 'git'].includes(programa(x)))) continue;
+      if (programa(w[0]) !== 'xargs') continue;
+      // el programa de `xargs`: la primera palabra que no es una opción ni su valor
+      let k = 1;
+      while (k < w.length && w[k].startsWith('-')) k += /^-[IinPLdEsa]$/.test(w[k]) ? 2 : 1;
+      if (!borraOMueve(w, k)) continue;
       for (const antes of partes.slice(0, i)) {
         const a = palabrasEnteras(antes.trim().replace(PREFIJO, '')).filter((x) => x !== '');
         for (const raw of a.slice(1)) if (!raw.startsWith('-')) out.push({ raw });
@@ -138,7 +184,7 @@ function deXargs(texto) {
  * Las firmas que el comando borra o mueve: `[{ ruta, tipo }]`, vacío si ninguna. `cwd` es la carpeta donde corre el
  * comando; las de sus `cd` se miran también, y basta una que caiga en una firma.
  */
-function firmasBorradas(cmd, cwd) {
+function firmasBorradas(cmd, cwd, { powershell = false } = {}) {
   // sin los cuerpos de los heredocs: lo que va a un archivo o a un intérprete (`python3 - <<EOF`) es texto, no comandos
   // de la consola
   const s = quitarCuerposDeHeredoc(String(cmd || ''));
@@ -154,12 +200,15 @@ function firmasBorradas(cmd, cwd) {
   const enteros = comandosAnidados(s).flatMap(conCmd);
   const anidados = enteros.flatMap((t) => tramos(t)).flatMap(conCmd);
   const todos = anidados.flatMap((t) => tramos(t));
+  for (const t of todos) {
+    const words = palabras(String(t).trim().replace(PREFIJO, '')).filter((w) => w !== '');
+    const m = borraOMueve(words, 0) && SUSTITUCION_QUE_NOMBRA.exec(t);
+    if (m) out.push({ ruta: m[0], tipo: m[1].toLowerCase() });
+  }
   const candidatos = [
-    ...anidados.flatMap((t) => destinosBorrados(t)).filter((d) => d.kind !== 'restore' && !d.git),
     ...todos.flatMap((t) => origenesMovidos(t)).map((raw) => ({ raw })),
-    ...anidados.flatMap((t) => deshacenEnBloque(t)).filter((d) => d.op === 'find').flatMap((d) => d.desde.map((raw) => ({ raw }))),
     ...todos.flatMap(deGit),
-    ...todos.flatMap(dePalabrasEnteras),
+    ...todos.flatMap((t) => dePalabrasEnteras(t, { powershell })),
     ...enteros.flatMap(deXargs),
   ];
   if (!candidatos.length) return out;
@@ -180,7 +229,12 @@ function firmasBorradas(cmd, cwd) {
         let base = desde;
         if (d.base) {
           const b = expandirRuta(s, d.base);
-          if (b.sinResolver.length) continue;
+          // `git -C "$R" rm .tycon/exemptions/…`: la carpeta no se sabe, y la ruta nombra la de las firmas
+          if (b.sinResolver.length) {
+            const nombrada = NOMBRA.exec(x);
+            if (nombrada) out.push({ ruta: `${d.base}/${x}`, tipo: /runtime-waivers/i.test(nombrada[0]) ? 'runtime-waivers' : 'exemptions' });
+            continue;
+          }
           base = resolveTarget(b.valor, desde, process.platform, { homeVariable: true });
         }
         const abs = resolveTarget(valor, base, process.platform, { homeVariable: true });
@@ -220,7 +274,7 @@ function firmasPorConsola(event) {
   const cmd = event?.tool_input?.command;
   if (!cmd) return null;
   const cwd = nativePath(event?.cwd || process.cwd());
-  const [primera] = firmasBorradas(cmd, cwd);
+  const [primera] = firmasBorradas(cmd, cwd, { powershell: event?.tool_name === 'PowerShell' });
   if (!primera) return null;
   return { block: `${mensaje(primera, `Bash: ${String(cmd).replace(/\s+/g, ' ').slice(0, 120)}`)}\n` };
 }
