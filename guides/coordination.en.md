@@ -831,6 +831,13 @@ another file with no detector stops it again. Tests, guides, styles and scripts 
 packs the organization turns on: the repo's `packs:` trims its reviewers, not the signals. The weak signal, the file
 name, only warns and also understands Spanish (`Autorizacion.cs`, `RolUsuario.ts`); `UsuarioRol.ts` does not warn.
 
+**The harness code has its own detector.** In a harness repo the core adds its own signals, whatever packs the
+organization turns on: its code (`.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.py`) is neither «no medido» nor covered by
+accident by a product pack's signal. They look at the rule of who sees what on the organization site: any line that
+changes in `scripts/lib/people.js` or `scripts/site/access.js`, a call to that rule, a comparison of the role of who
+signs in (`maintainer`, `dev`, `person`) and the list of who signs in or of the hidden machines. Measured against the 59
+short-path saves of the previous month, it stopped none too many.
+
 **A migration that deletes data always stops.** Every technology pack carries the `migracion-destructiva` signal: a line
 of a `.sql` with a `DROP`, a `TRUNCATE`, or a `DELETE FROM` or an `UPDATE … SET` with no `WHERE` on the same line stops
 in every mode. It stops too much with the `WHERE` on another line, with a foreign key's `ON UPDATE SET NULL` or `ON
