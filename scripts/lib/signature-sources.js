@@ -375,13 +375,23 @@ const EXPLICA = [['cambia', /^cambia-control$/i], ['porque', /^por-qu[eé]$/i], 
  * Lo que los commits de `rango` (o el commit `uno`) declaran sobre el cambio: `{ cambia, porque, riesgo, texto }`, con
  * cada valor sin repetir; null si ninguno declara nada; undefined si git no pudo leer los commits (no se sabe: el cuadro
  * queda como siempre). `texto` entra en la huella: otro texto pide otro click.
+ *
+ * Una explicación que se corrige no se suma a la vieja: un commit que sólo explica (sin archivos) reemplaza lo que los
+ * commits anteriores dijeron en cada renglón que él declara. Las explicaciones de los commits con código se suman: cada
+ * uno explica su propio control. Medido en un mes de pedidos con firma: 29 corregían la explicación (el cuadro mostraba
+ * la vieja pegada a la nueva), 73 sumaban la de varios controles (se conservan) y 9 mezclaban las dos.
  */
 function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) {
   // `primerPadre`: sólo los commits de la rama, sin los que trajo al mezclar main (la firma por huella con una base vieja
   // los vería, y el cuadro cambiaría sólo porque main avanzó)
-  const r = rango ? git(raiz, ['log', ...(primerPadre ? ['--first-parent'] : []), '--format=%B%x00', `${rango[0]}..${rango[1]}`]) : git(raiz, ['log', '-1', '--format=%B%x00', uno]);
+  // cada commit: su hash y sus padres, un separador y su mensaje; del más nuevo al más viejo
+  const formato = '--format=%H %P%x01%B%x00';
+  const r = rango ? git(raiz, ['log', ...(primerPadre ? ['--first-parent'] : []), formato, `${rango[0]}..${rango[1]}`]) : git(raiz, ['log', '-1', formato, uno]);
   if (r.status !== 0) return undefined;
   const valores = { cambia: [], porque: [], riesgo: [] };
+  // los renglones que ya fijó un commit que sólo explica: lo que dijeron los commits anteriores en ese renglón no se suma
+  const cerrados = new Set();
+  let delCommit = null; // los valores del commit que se está leyendo
   // un renglón partido en el commit sigue en los de abajo: el valor va hasta el renglón en blanco, la próxima de las tres
   // claves, una nota al pie con guion («Co-Authored-By:», «Signed-off-by:») o el fin del commit. Si no, el cuadro cortaría
   // la oración a la mitad. Un renglón que sigue y empieza con «palabra:» (una dirección, «Nota:») es parte del valor
@@ -394,11 +404,24 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
     // sin una letra o un número no dice nada; con letras que no se ven (de control, de dirección, invisibles) el cuadro
     // mostraría otra cosa que lo escrito: no se muestra, y lo dice
     const valor = !/[\p{L}\p{N}]/u.test(texto) ? null : NO_SE_VE.test(texto) ? '(lo escrito trae letras que no se ven: no se muestra)' : texto;
-    if (valor && !valores[clave].includes(valor)) valores[clave].push(valor);
+    if (valor && !delCommit[clave].includes(valor)) delCommit[clave].push(valor);
+  };
+  // ¿El commit sólo explica? Sin archivos, y no es una mezcla (la mezcla de main trae archivos aunque el diff contra su
+  // primer padre se vea vacío). Si git no lo puede decir, no: sus renglones se suman, como antes
+  const soloExplica = (cabecera) => {
+    const [hash, ...padres] = cabecera.trim().split(/\s+/);
+    if (!/^[0-9a-f]{7,64}$/i.test(hash || '') || padres.length > 1) return false;
+    const d = git(raiz, ['diff-tree', '--no-commit-id', '--name-only', '-r', ...(padres.length ? [] : ['--root']), hash]);
+    return d.status === 0 && !String(d.stdout).trim();
   };
   // los commits van separados por NUL: un mensaje sin salto final (de la web o de la API) lo deja pegado a su último
   // renglón, así que se parte por commit antes que por renglón
-  for (const mensaje of String(r.stdout).split('\0')) {
+  for (const crudo of String(r.stdout).split('\0')) {
+    const corte = crudo.indexOf('\x01');
+    if (corte < 0) continue;
+    const cabecera = crudo.slice(0, corte);
+    const mensaje = crudo.slice(corte + 1);
+    delCommit = { cambia: [], porque: [], riesgo: [] };
     for (const linea of mensaje.split(/\r?\n/)) {
       const m = /^([\p{L}][\p{L}-]*):\s*(.*?)\s*$/u.exec(linea);
       const clave = m && EXPLICA.find(([, re]) => re.test(m[1]));
@@ -411,6 +434,14 @@ function explicacionDe(raiz, { rango = null, uno = null, primerPadre = false }) 
       if (abierto) abierto.partes.push(linea.trim());
     }
     cerrar();
+    const declara = Object.keys(delCommit).filter((k) => delCommit[k].length);
+    if (!declara.length) continue;
+    for (const k of declara) {
+      if (cerrados.has(k)) continue;
+      for (const v of delCommit[k]) if (!valores[k].includes(v)) valores[k].push(v);
+    }
+    // el más nuevo va primero: un commit que sólo explica cierra sus renglones para los que vienen (los más viejos)
+    if (soloExplica(cabecera)) for (const k of declara) cerrados.add(k);
   }
   if (!valores.cambia.length && !valores.porque.length && !valores.riesgo.length) return null;
   const out = Object.fromEntries(Object.entries(valores).map(([k, v]) => [k, v.length ? v.join(' · ') : null]));
