@@ -49,6 +49,11 @@
 #     lo que corren las pasadas. Cuenta lo que cambia entre el ancestro y lo medido, sin renombres; por la ruta, por el
 #     destino de un enlace, un submódulo, o un archivo que carga uno de firmas o de avisos. Una base sin la lista no
 #     aplica, y lo dice;
+#   · el pedido que DECLARA un cambio de control (un renglón `Cambia-control: …` en uno de sus commits, el que la sesión
+#     escribe para el cuadro de la firma) pide la constancia del dueño para todo lo que cambia, aunque la base y el pedido
+#     pasen: anunció una constancia, y no entra sin ella, tampoco por la cola (T-575: el #2366 se encoló con la CI en
+#     verde y entró antes de que llegara). Lo que trajo main no cuenta; declarar sin cambiar ningún archivo de control
+#     avisa y no frena (no hay nada que firmar);
 #   · el pedido frena → rojo, como siempre.
 # Cada cambio queda listado archivo por archivo: lo que se suma (+), lo que se saca (-) y lo que cambia (~).
 #
@@ -1073,11 +1078,41 @@ function analyze() {
   const desparejos = mezclado ? changed.filter((p) => blobOf(root, signedRev, p) !== blobOf(root, tip, p)) : [];
   const files = approvalFiles(inv);
   const target = approvalsTarget(changed, files, opt('--approvals-out'), files[0] || '.tycon/control-changes.jsonl');
-  return { root, base, baseArg, rangeBase, tip, mb, prHead, mezclado, desparejos, inv, rules, owner, workflows, signOnChange, sinListaSensible: !sensibles, controlFiles, changed, entries, hash: hashOf(entries), approvalsOut: target.out, noFolder: target.noFolder, hayCarpeta: target.hayCarpeta };
+  // el pedido que declara un cambio de control lo firma el dueño entero (T-575)
+  const declara = declaredControlChange(root, mb, signedRev);
+  return { root, base, baseArg, rangeBase, tip, mb, prHead, mezclado, desparejos, inv, rules, owner, workflows, signOnChange, sinListaSensible: !sensibles, controlFiles, changed, entries, hash: hashOf(entries), approvalsOut: target.out, noFolder: target.noFolder, hayCarpeta: target.hayCarpeta, declara };
+}
+
+/**
+ * Los commits del pedido (de `desde`, sin incluirlo, a `hasta`) que declaran un cambio de control: un renglón que
+ * empieza con `Cambia-control:` y dice algo (una letra o un número), el que la sesión escribe para explicarle el cambio
+ * al dueño en el cuadro de la firma (scripts/lib/signature-sources.js). Con eso el pedido anuncia una constancia, y la
+ * revisión la exige aunque la base y el pedido pasen: sin esto, un pedido que cambia el código de un control sin aflojar
+ * nada que la base vea daba verde, se encolaba y la cola lo mergeaba antes de que llegara la constancia (el #2366,
+ * T-575). Lo que trajo main no cuenta: está en el ancestro. `[sha corto]`; si git no puede leer los commits, no se sigue
+ * (un verde sin mirarlos dejaría pasar justo eso).
+ */
+function declaredControlChange(root, desde, hasta) {
+  const r = git(root, ['log', '--format=%H%x00%B%x1e', `${desde}..${hasta}`], { allowFail: true });
+  if (r.status !== 0) notRun(`no pude leer los commits del pedido (${desde.slice(0, 12)}..${String(hasta).slice(0, 12)}) para saber si declara un cambio de control`);
+  const out = [];
+  for (const reg of String(r.stdout).split('\x1e')) {
+    const i = reg.indexOf('\0');
+    if (i < 0) continue;
+    const sha = reg.slice(0, i).trim();
+    if (reg.slice(i + 1).split(/\r?\n/).some((l) => /^cambia-control:.*[\p{L}\p{N}]/iu.test(l))) out.push(short(sha));
+  }
+  return out;
 }
 function printChanges(a) {
   if (a.sinListaSensible) console.log(`base-controls: la base no trae ${SENSITIVE_LIST}: lo sensible del freno local no pide la constancia (no aplica)`);
-  if (!a.changed.length) { console.log('base-controls: el pedido no cambia ningún archivo de regla ni workflow del inventario'); return; }
+  if (!a.changed.length) {
+    console.log('base-controls: el pedido no cambia ningún archivo de regla ni workflow del inventario');
+    // declarar sin nada que firmar no frena: la constancia no tendría qué anclar. Se dice, por si el control que la sesión
+    // cambió no es de los que mide esta revisión
+    if (a.declara.length) console.log(`⚠️ base-controls: aviso — el pedido declara un cambio de control (Cambia-control:) y no cambia ningún archivo de control que esta revisión mida (${a.declara.join(', ')}): no hay nada que firmar`);
+    return;
+  }
   console.log(`base-controls: reglas que cambia el pedido (${a.changed.length}):`);
   for (const p of a.changed) console.log(describeChange(a.root, p, a.owner.get(p) || 'regla', a.mb, a.tip).join('\n'));
 }
@@ -1290,7 +1325,9 @@ function cmdRun() {
     if (rojoSinConstancia.length) reasons.push(`la pasada de la base ${rojoSinConstancia.join(', ')} frena, y ninguna constancia la tapa: mira las constancias mismas, así que corre siempre con el código de la base (una constancia del pedido tiene que traer el cuadro del dueño; se firma de nuevo con el comando de la firma)`);
     let approved = false;
     let refreshedOf = null;
-    const mustSign = a.changed.filter((p) => a.signOnChange.has(p));
+    // el pedido que declara un cambio de control (`Cambia-control:`) anuncia la constancia: se exige para todo lo que cambia
+    const declarado = a.declara.length > 0 && a.changed.length > 0;
+    const mustSign = declarado ? a.changed.slice() : a.changed.filter((p) => a.signOnChange.has(p));
     if ((baseRed || mustSign.length) && !prRed && deCopiaAjena && a.changed.length) {
       // una copia ajena que afloja un control no entra con ninguna constancia, tampoco con una que ya está en la base (un
       // control devuelto a un contenido que el dueño firmó una vez saldría aprobado): se mezcla por una rama del repo
@@ -1306,6 +1343,8 @@ function cmdRun() {
         if (viaMain) refreshedOf = viaMain;
         if (!signed && !viaMain && a.noFolder.length) {
           reasons.push(NO_FOLDER(a.noFolder, a.hayCarpeta));
+        } else if (!signed && !viaMain && declarado && !baseRed && !a.changed.some((p) => a.signOnChange.has(p))) {
+          reasons.push(`el pedido declara un cambio de control (Cambia-control: en ${a.declara.join(', ')}) sin la constancia del dueño: ${a.changed.join(', ')}. Hasta que llegue no entra, tampoco por la cola. La firma, desde una sesión, con el click del dueño en el cuadro de opciones o su «aprobado» (con el guion del arnés instalado si el repo no trae este): ${signCommand('<repo>', a.entries, a.approvalsOut, a.baseArg)}`);
         } else if (!signed && !viaMain) {
           reasons.push(`el pedido afloja un control sin la constancia del dueño: ${a.changed.join(', ')}. La firma, desde una sesión, con el click del dueño en el cuadro de opciones o su «aprobado» (con el guion del arnés instalado si el repo no trae este): ${signCommand('<repo>', a.entries, a.approvalsOut, a.baseArg)}`);
         } else {
@@ -1403,7 +1442,9 @@ function cmdPending() {
   // la base dan rojo con el pedido, y eso lo mide `run`, que corre las dos pasadas. Sin esto, el hash de arriba se lee
   // como «hay que firmar» aunque el pedido entre sin constancia
   const siempre = a.changed.filter((p) => a.signOnChange.has(p));
-  console.log(siempre.length
+  console.log(a.declara.length
+    ? `base-controls: la revisión va a exigir la constancia: el pedido declara un cambio de control (Cambia-control: en ${a.declara.join(', ')}), y hasta que llegue no entra, tampoco por la cola`
+    : siempre.length
     ? `base-controls: la revisión va a exigir la constancia: cambia ${siempre.join(', ')}, que firma siempre`
     : 'base-controls: la revisión exige la constancia sólo si los controles de la base dan rojo con el pedido (lo mide `run`); con las dos pasadas en verde no la pide, salvo otro rojo (el inventario, una delegación sin probar)');
   const guion = guionParaFirmar();

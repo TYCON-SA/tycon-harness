@@ -331,7 +331,9 @@ Lo que tiene que cumplir esa aprobación:
   si la explicación cambia, tu click ya no vale. Si el cambio no explica nada, el cuadro lo dice («el cambio no explica
   qué hace, por qué ni su riesgo») en vez de rellenar; si falta uno de los tres, dice «el cambio no lo dice». La sesión,
   cuántos archivos y líneas toca, dónde está el diff y el «si sale mal» de siempre van al detalle. Las demás firmas
-  mantienen el cuadro de arriba.
+  mantienen el cuadro de arriba. El renglón `Cambia-control:` también anuncia la constancia: desde que un commit del
+  pedido lo trae, la CI lo deja en rojo hasta que llega tu firma, aunque el cambio no afloje nada que la revisión vea.
+  Así un pedido que se encola antes de que la sesión empuje la constancia no entra sin ella (T-575).
 - **Un click dado sobre el formato viejo no vale después de actualizar.** Si la pregunta cambió con el mismo código (el
   formato nuevo del arnés, o un texto alterado), la firma no se da, el renglón queda en la lista y la aprobación no se
   gasta: el motivo lo dice y hace falta un click nuevo.
