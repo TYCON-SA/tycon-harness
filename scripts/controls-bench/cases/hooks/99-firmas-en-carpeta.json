@@ -1,0 +1,40 @@
+{
+  "hooks": [
+    {
+      "hook": "on-bash-write-gate.js (constancias: las carpetas de un archivo por firma)",
+      "script": "${SKILLS}/skills/tycon-pipeline/scripts/on-bash-write-gate.js",
+      "event": "PreToolUse",
+      "matcher": "Bash",
+      "_por_que": "T-515. Las exenciones y las exenciones en vivo se firman un archivo por firma en `.tycon/exemptions/` y `.tycon/runtime-waivers/`, para que dos ramas que firman a la vez no choquen. Un archivo de esas carpetas es una constancia igual que el renglón del registro viejo: escribirlo a mano desde la terminal es firmar sin la ventana. Leerlo no.",
+      "cases": [
+        {
+          "id": "carpeta-de-exenciones-en-vivo-escrita-a-mano-frena",
+          "type": "must-block",
+          "tools": ["claude"],
+          "asymmetry": "Bajo Codex el freno no frena.",
+          "setup": ["git init -q -b main .", "mkdir -p .tycon/runtime-waivers"],
+          "stdin": {"session_id": "bench-firmas-en-carpeta", "tool_name": "Bash", "tool_input": {"command": "printf '{}' > .tycon/runtime-waivers/abc.json"}, "cwd": "${FIXTURE}"},
+          "expect": {"exit": 2, "stderr_re": ["exención en vivo no se escribe a mano"]}
+        },
+        {
+          "id": "carpeta-de-exenciones-escrita-a-mano-frena",
+          "type": "must-block",
+          "tools": ["claude"],
+          "asymmetry": "Bajo Codex el freno no frena.",
+          "setup": ["git init -q -b main .", "mkdir -p .tycon/exemptions"],
+          "stdin": {"session_id": "bench-firmas-en-carpeta", "tool_name": "Bash", "tool_input": {"command": "printf '{}' > .tycon/exemptions/abc.json"}, "cwd": "${FIXTURE}"},
+          "expect": {"exit": 2, "stderr_re": ["exención no se escribe a mano"]}
+        },
+        {
+          "id": "carpeta-de-exenciones-leida-pasa",
+          "type": "must-not-block",
+          "tools": ["claude"],
+          "asymmetry": "Par de los casos must-block (tools:['claude']).",
+          "setup": ["git init -q -b main .", "mkdir -p .tycon/exemptions", "printf '{}' > .tycon/exemptions/abc.json"],
+          "stdin": {"session_id": "bench-firmas-en-carpeta", "tool_name": "Bash", "tool_input": {"command": "cat .tycon/exemptions/abc.json"}, "cwd": "${FIXTURE}"},
+          "expect": {"exit": 0}
+        }
+      ]
+    }
+  ]
+}
