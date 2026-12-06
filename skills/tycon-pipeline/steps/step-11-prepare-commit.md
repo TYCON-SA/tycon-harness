@@ -200,6 +200,10 @@ commit de una ejecución sin esas líneas, o con otro valor, y dice este mismo c
 4. Si la corrida tiene `compare-avisos.md` (exenciones de la comparación con main o candidatos cubiertos por
    declaración), su texto va entero en la descripción del pedido: el revisor del pedido y el dueño tienen que verlo.
 
+5. El cierre de este paso imprime **«Riesgo del cambio: …»**: el puntaje de 0 a 1 con las reglas que se cumplieron
+   (`lib/risk-score.js`). Ese renglón va en la descripción del pedido, tal cual: es el mismo que la persona ve en la
+   ventana de permiso. Es un aviso: no frena nada. Si dice «no medido», va igual, con su motivo.
+
 ## La persona aprueba el pull request, en la ventana de permiso
 
 Autorización siempre, firma nunca, y donde tiene consecuencias: la persona aprueba el pull request, no cada commit. El

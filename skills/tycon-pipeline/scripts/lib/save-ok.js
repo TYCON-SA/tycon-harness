@@ -795,7 +795,7 @@ function fotoDelPedido({ repos, timeoutMs = CONTROLES_MS, story = null }) {
 
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 /**
- * La evidencia de la ventana del pedido, en un renglón y en este orden: pruebas, revisores, pase y hallazgos. Sale de lo
+ * La evidencia de la ventana del pedido, en un renglón y en este orden: pruebas, revisores, pase, hallazgos y riesgo. Sale de lo
  * que la corrida ya midió (el marcador y `findings.json`, como lista o como `{ findings }`); lo que no está, o no se
  * puede leer, dice «no medido». Nunca inventa un número.
  */
@@ -834,7 +834,11 @@ function evidenciaDelPedido({ marker = {}, findings = null } = {}) {
     const sinClasificar = lista.filter((f) => !['CRITICAL', 'WARNING', 'INFO'].includes(sev(f))).length;
     hallazgos = `${plural(criticos, 'crítico', 'críticos')}, ${plural(avisos, 'aviso', 'avisos')}${sinClasificar ? `, ${sinClasificar} sin clasificar` : ''}${eximidos ? `; eximidos: ${eximidos}` : ''}`;
   }
-  return `Pruebas: ${pruebas} · Revisores: ${revisores} · Pase: ${pase} · Hallazgos: ${hallazgos}`;
+  // el puntaje de riesgo del cambio (lib/risk-score.js, T-566), que anotó el cierre de «Preparar el pull request»
+  const rs = m.riskScore && typeof m.riskScore === 'object' ? m.riskScore : null;
+  const riesgo = rs && rs.estado === 'medido' && typeof rs.linea === 'string' ? rs.linea.slice(0, 200)
+    : `no medido${rs && rs.motivo ? ` (${String(rs.motivo).slice(0, 120)})` : ''}`;
+  return `Pruebas: ${pruebas} · Revisores: ${revisores} · Pase: ${pase} · Hallazgos: ${hallazgos} · Riesgo: ${riesgo}`;
 }
 
 module.exports = { FIRMA: 'save', raizDe, tieneCambios, esPapeleoDeLaHuella, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, arbolDelCommit, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };

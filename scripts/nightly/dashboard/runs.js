@@ -1070,6 +1070,7 @@ function modeloDeCorrida(d, nombresPasos) {
     validador,
     revision_previa: revisionPreviaDe(d),
     firmas: firmasDe(d),
+    riesgo_del_pedido: riesgoDelPedidoDe(m),
     historia: historiaDe(d),
   };
 }
@@ -1611,6 +1612,24 @@ function idEstable(maquina, sid) {
 function pasosDeLaImagen(skillsDir) {
   const p = nombresDePasos(path.join(skillsDir, 'tycon-pipeline', 'scripts', 'lib', 'steps.js'));
   return p.fuente === 'tabla' ? { ...p, fuente: 'skill' } : p;
+}
+
+// un motivo del puntaje no trae rutas de la máquina a la página: se tapan
+const sinRutasDelRiesgo = (x) => String(x == null ? '' : x).replace(/(?:[A-Za-z]:)?(?:[\\/][^\s\\/)»]+){2,}/g, '…').slice(0, 200);
+
+/**
+ * El puntaje de riesgo del cambio que anotó «Preparar el pull request» (`marker.riskScore`, lib/risk-score.js, T-566):
+ * lista blanca, sin rutas en los motivos. Una ejecución que no lo anotó sale `no_anotado`; uno que no se pudo calcular,
+ * `no_medido` con su motivo.
+ */
+function riesgoDelPedidoDe(m) {
+  const r = m && m.riskScore;
+  if (!r || typeof r !== 'object') return { estado: 'no_anotado' };
+  if (r.estado !== 'medido' || typeof r.valor !== 'number' || !Number.isFinite(r.valor)) return { estado: 'no_medido', motivo: sinRutasDelRiesgo(r.motivo) };
+  const reglas = (Array.isArray(r.reglas) ? r.reglas : []).slice(0, 8)
+    .filter((x) => x && typeof x.id === 'string' && typeof x.valor === 'number' && Number.isFinite(x.valor))
+    .map((x) => ({ id: x.id.slice(0, 60), valor: x.valor, detalle: sinRutasDelRiesgo(x.detalle) }));
+  return { estado: 'medido', valor: r.valor, reglas, sin_hallazgos: r.sin_hallazgos === true };
 }
 
 const copiar = (x) => (x === undefined ? undefined : JSON.parse(JSON.stringify(x)));
@@ -2828,6 +2847,7 @@ const CLIENTE_FUENTE = String.raw`(function () {
       + (c.descripcion ? '<div class="det-desc">' + esc(c.descripcion.texto) + ' <span class="nd">' + T('descSegun', { f: esc(c.descripcion.fuente) }) + '</span></div>' : '<div class="det-desc nd">' + T('sinDescripcion') + '</div>')
       + '<div class="mono sub">' + esc(enLaHoraDeQuienMira(c.inicio, 'fechaHora', (c.inicio || '').slice(0, 16).replace('T', ' ') + ' UTC')) + ' · ' + (c.dur_ms ? dt(c.dur_ms / 60000) : T('sinDuracion')) + '</div></div>'
       + '<div class="det-chips">' + chips + '<button class="cerrar">' + T('cerrar') + ' ✕</button></div></div>'
+      + riesgoLinea(c)
       + '<div class="tl">' + tl + '</div><div class="qtok" hidden></div>'
       + ((c._notas && c._notas.length) ? '<p class="fuera">' + c._notas.join(' ') + '</p>' : '')
       + '<div class="tlleg">'
@@ -2847,6 +2867,19 @@ const CLIENTE_FUENTE = String.raw`(function () {
       + tarjetaCambios(c, idx) + '</div>';
   }
   if (typeof window !== 'undefined') { window.__detalle = detalle; }
+
+  // El puntaje de riesgo del cambio (T-566): el número y cada regla que se cumplió, como en la ventana del pedido. Una
+  // ejecución que no lo anotó no dibuja nada: es de antes del puntaje o no llegó a «Preparar el pull request».
+  function riesgoLinea(c) {
+    var r = c.riesgo_del_pedido;
+    if (!r || r.estado === 'no_anotado') return '';
+    if (r.estado !== 'medido') return '<div class="mono sub nd">' + T('rgNoMedido', { m: esc(r.motivo || '') }) + '</div>';
+    var v = String(r.valor).replace('.', ',');
+    var cls = r.valor >= 0.9 ? 'bad' : r.valor >= 0.45 ? 'warn' : 'ok';
+    var motivos = (r.reglas || []).filter(function (x) { return x.id !== 'chico'; }).map(function (x) { return esc(x.detalle || x.id); });
+    return '<div class="mono sub" title="' + T('rgTitulo') + '"><span class="chip ' + cls + '">' + T('rgRiesgo', { v: v }) + '</span> '
+      + (motivos.length ? motivos.join('; ') : T('rgChico')) + (r.sin_hallazgos ? ' · ' + T('rgSinHallazgos') : '') + '</div>';
+  }
 
   // ─── la capa ejecutiva: se dibuja acá para que el filtro la RECALCULE ───
   var med = function (texto, den, extra) { var o = { estado: 'medido', texto: texto, den: den }; for (var k in (extra || {})) o[k] = extra[k]; return o; };

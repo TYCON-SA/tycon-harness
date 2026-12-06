@@ -520,6 +520,12 @@ const TEXTOS = {
   'corridas.c.sinDuracion': { es: 'sin duración registrada', en: 'no recorded duration' },
   'corridas.c.legError': { es: 'una prueba, la compilación', en: 'a test, the build' },
   'corridas.c.legFreno': { es: 'el control frenó algo', en: 'the control stopped something' },
+  // el puntaje de riesgo del cambio (T-566, skills/tycon-pipeline/scripts/lib/risk-score.js)
+  'corridas.c.rgRiesgo': { es: 'riesgo {v}', en: 'risk {v}' },
+  'corridas.c.rgTitulo': { es: 'El puntaje de riesgo del cambio, de 0 a 1, con reglas fijas: vale la más alta que se cumple. Es un aviso: no frena nada.', en: 'The change risk score, 0 to 1, from fixed rules: the highest one that applies wins. It is a notice: it blocks nothing.' },
+  'corridas.c.rgNoMedido': { es: 'Riesgo del cambio: sin medir ({m})', en: 'Change risk: not measured ({m})' },
+  'corridas.c.rgChico': { es: 'cambio chico', en: 'small change' },
+  'corridas.c.rgSinHallazgos': { es: 'sin hallazgos que mirar', en: 'no findings to check' },
   'corridas.c.legVuelta': { es: 'arranca una vuelta de revisión', en: 'a review round starts' },
   'corridas.c.legMarcadoJunto': { es: 'paso marcado junto con el anterior', en: 'step marked together with the previous one' },
   'corridas.c.legEntrePasos': { es: 'entre pasos', en: 'between steps' },
