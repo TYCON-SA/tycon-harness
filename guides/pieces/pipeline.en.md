@@ -115,3 +115,13 @@ The cards of this group of [the harness pieces](../harness-pieces.en.md). Each o
 **Where it is tested:** `unit.test.js`, `test-runtime-matrix.js`, `dod-hook-smoke-test.sh`
 
 **Detail:** [see](../maintaining/pieces-in-detail.md#skillstycon-pipelinescriptslibruntime-waiverjs--el-registro-de-firmas-de-la-matriz)
+
+## scripts/lib/work-modes.js — the work modes
+
+**What it is:** The work modes as data: which steps of the run are done and which controls run inside each step. Without the `work_modes` section of `team-repos.json` the four factory modes apply (New feature, Improvement, Small change and Urgent); an organization mode with the same id replaces the factory one. A broken mode drops out alone. `work-modes.js check` prints the modes and the problems.
+
+**Why it exists:** So that the whole harness reads from a single place which steps and controls each mode has, and the organization is never left without modes or without a default.
+
+**Who uses it:** Nothing reads it yet: the run will read it once it runs by a mode.
+
+**Where it is tested:** `scripts/tests/work-modes.test.js`, `team-repos.test.js`, `org-config-repo-key.test.js`
