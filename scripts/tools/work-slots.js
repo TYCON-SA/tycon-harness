@@ -208,7 +208,10 @@ function noteSlot(opts, action, slot, branch) {
   }
 }
 
-/** Lo anotado de un puesto, del más viejo al más nuevo: `[{ at, action, branch, session, name }]`. Sin archivo, ninguno. */
+/**
+ * Lo anotado de un puesto, del más viejo al más nuevo: `[{ at, action, slot, branch, session, name }]`. Sin `slot`, lo de
+ * todos los puestos. Sin archivo, ninguno.
+ */
 function slotLog(home, slot) {
   let raw = '';
   try { raw = fs.readFileSync(slotLogFile(home), 'utf8'); } catch (e) {
@@ -220,8 +223,8 @@ function slotLog(home, slot) {
     if (!l.trim()) continue;
     let e;
     try { e = JSON.parse(l); } catch { continue; }
-    if (!e || e.slot !== slot || !Number.isFinite(e.at) || !['take', 'release'].includes(e.action)) continue;
-    entries.push({ at: e.at, action: e.action, branch: typeof e.branch === 'string' ? e.branch : null, session: typeof e.session === 'string' ? e.session : null, name: typeof e.name === 'string' ? e.name : null });
+    if (!e || typeof e.slot !== 'string' || (slot && e.slot !== slot) || !Number.isFinite(e.at) || !['take', 'release'].includes(e.action)) continue;
+    entries.push({ at: e.at, action: e.action, slot: e.slot, branch: typeof e.branch === 'string' ? e.branch : null, session: typeof e.session === 'string' ? e.session : null, name: typeof e.name === 'string' ? e.name : null });
   }
   return { entries: entries.sort((a, b) => a.at - b.at) };
 }
