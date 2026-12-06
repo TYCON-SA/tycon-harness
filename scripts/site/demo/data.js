@@ -213,6 +213,20 @@ const PASOS_POR_NOMBRE = ['start', 'validate-story', 'plan', 'approve-plan', 'im
 const REVISORES_POR_TIPO = Object.freeze({ 'tycon-story-validator': 2, 'tycon-plugin-security-basics': 2, 'tycon-plugin-tests-coverage': 2, 'acme-api-reviewer': 2 });
 const FASES_DEL_VALIDADOR = ['antes-de-implementar', 'vuelta-1', 're-loop', 'sin-vuelta', 'otra-story'];
 
+/** La historia de una ejecución del demo, con la forma que deja skills/tycon-pipeline/scripts/lib/story-trail.js (T-520). */
+function historiaDeEjemplo(story, llegoARevisores) {
+  const revisaron = Object.keys(REVISORES_POR_TIPO).map((agente) => ({ agente, modelo: 'sonnet', vueltas: llegoARevisores ? REVISORES_POR_TIPO[agente] : 0 }));
+  const por = llegoARevisores ? { 'tycon-plugin-security-basics': { total: 1, criticos: 0, arreglados: 1, diferidos: 0, otros: 0, reglas: ['SEC-W3'] } } : {};
+  return {
+    requisito: { estado: 'leido', titulo: `Una mejora de ejemplo (${story})`, criterios: [
+      { n: 1, texto: 'Given una persona en la pantalla de pedidos When filtra por fecha Then ve sólo los de ese día.' },
+      { n: 2, texto: 'Given un filtro sin resultados When se aplica Then la pantalla dice que no hay pedidos.' }] },
+    plan: { estado: 'leido', titulos: ['Plan', 'Qué cambia', 'Cómo se prueba', 'Riesgos'], lineas: 60 },
+    revisores: { estado: 'leido', implementa: { tipo: 'sesion-principal', modelo: 'opus' }, revisaron,
+      hallazgos: { estado: 'leido', total: llegoARevisores ? 1 : 0, por_revisor: por } },
+  };
+}
+
 /** Una ejecución con todo lo que el sitio sabe mostrar (volcadoDeEjecucion con `completo`). */
 function volcadoCompleto(sid, inicio, { story, repo, pasos, rojo, esquema }) {
   const m = (x) => iso(inicio, x);
@@ -231,7 +245,10 @@ function volcadoCompleto(sid, inicio, { story, repo, pasos, rojo, esquema }) {
     // la carpeta de trabajo es la de un dev, no una «acme»: el arnés lee esas como laboratorio (así se llaman sus pruebas)
     marker: { storyId: story, storyPath: `/home/dev/proyectos/specs/story-${story}-una-mejora.md`, repoPath: `/home/dev/proyectos/${repo}`, sessionId: sid, startedAt: m(0), lastTouch: m(120),
       ...(esquema === 2 ? { stepScheme: 2 } : {}), stepsCompleted: ids, stepsPending: [], stepTimings: tiempos,
-      iterations: llegoARevisores ? { 1: { ts: m(78) }, 2: { ts: m(96) } } : {} },
+      iterations: llegoARevisores ? { 1: { ts: m(78) }, 2: { ts: m(96) } } : {},
+      // T-520: lo que la historia de punta a punta toma del marcador (las pruebas, la aprobación del plan y los pedidos)
+      checks: { tests: rojo ? 'red' : 'green' }, testsFailed: rojo ? ['una prueba de ejemplo'] : [],
+      planApproval: { mode: 'user', at: m(30), via: 'click' }, prs: { [repo]: 1000 + Number(String(story).replace(/\D/g, '').slice(-3) || 1) } },
     // el control de compilar y el de pruebas corren dentro de Implementar (minutos 50 a 58), después de aprobar el plan;
     // las vueltas de revisores, en Revisores y después de Hallazgos
     gates: [
@@ -239,6 +256,9 @@ function volcadoCompleto(sid, inicio, { story, repo, pasos, rojo, esquema }) {
       { ts: m(57), sessionId: sid, check: 'tests', status: rojo ? 'red:exit=1' : 'green', exit: rojo ? 1 : 0, durationMs: 61000 },
     ],
     costo: { spawns, adhoc: 0, iteraciones: llegoARevisores ? 2 : 0, por_tipo: porTipo },
+    // T-520: la historia de punta a punta que la máquina deja al archivar, y el resumen del cambio de git
+    historia: historiaDeEjemplo(story, llegoARevisores),
+    cambio: { estado: 'medido', repos: 1, archivos: 4 },
     revisores: { estado: 'medido', fuente: 'hilo_guardado', lanzamientos: spawns, con_resultado: spawns, sin_resultado: 0, no_ubicados: 0, fuera_del_registro: 0, con_tokens: spawns,
       por_vuelta: llegoARevisores ? { 1: spawns - 2, 2: 2 } : {}, por_tipo: porTipo,
       duracion_ms: { mediana: 95000, total: 95000 * spawns, n: spawns }, devuelto_bytes: { mediana: 2400, total: 2400 * spawns, n: spawns },
