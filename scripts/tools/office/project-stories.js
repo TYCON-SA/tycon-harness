@@ -31,8 +31,10 @@ if (require.main === module) { try { require('../../lib/node-floor.js').guard();
  * Cada proyecto trae `repos` (el remoto del lugar y los de los repos trabajados que leen de ahí), y cada historia que
  * declara `depends_on:` trae `pendientes` con lo que todavía no está en `done` ni en revisión en ese mismo lugar (sin
  * rama principal traída, todo lo declarado queda pendiente: lo leído es de la copia), y `pausa` con la fecha de
- * `paused_until:` si la tiene. Lo lee el freno del cierre del turno de la coordinadora (scripts/tools/coordination.js
- * `fillCheck`); la oficina no muestra esos campos.
+ * `paused_until:` si la tiene. Una lista para programar cuyo trabajo ya entró a la rama principal trae `enMain` con el
+ * commit y el repo (`workInMain`: un commit que la nombra en el alcance de su asunto y toca algo más que las historias).
+ * Lo lee el freno del cierre del turno de la coordinadora (scripts/tools/coordination.js `fillCheck`); la oficina no
+ * muestra esos campos.
  */
 const fs = require('fs');
 const os = require('os');
@@ -448,6 +450,56 @@ function readPlace(place, run, now = Date.now()) {
   return { historias, abiertas, cerradasHoy, sinLeer, traidoAt: fetchedAt(r.common), deTuCopia: !ref, commit: main ? main.commit : null, ref, problem: null, common: r.common, root: r.root };
 }
 
+// cuántos commits de la rama principal de cada repo se miran para saber si el trabajo de una historia lista ya entró
+const IN_MAIN_COMMITS = 3000;
+
+/**
+ * Los números de historia que nombra el asunto de un commit en su alcance (`fix(<número>): …`, `test(banco, <número>): …`,
+ * `feat(story-<número>)!: …`), o []. Fuera del alcance no cuenta: un número en el texto puede ser cualquier cosa.
+ */
+function idsOfSubject(subject) {
+  const m = /^[A-Za-z]+\(([^)]*)\)!?:/.exec(String(subject || '').trim());
+  if (!m) return [];
+  return m[1].split(/[,\s]+/).map((x) => x.replace(/^story-/i, '')).filter(Boolean);
+}
+
+/**
+ * Las historias de `ids` cuyo trabajo ya entró a la rama principal de alguno de `repos` (`[{ root, common }]`): `Map<id,
+ * { commit, repo }>`. Cuenta un commit de esa rama que nombra la historia en el alcance de su asunto y toca algo más que
+ * las historias (la carpeta `storyDir` del repo de las historias, `storyCommon`) y las carpetas que empiezan con punto
+ * (.engram/): el commit que sólo escribe la historia no es su trabajo. Mira los últimos IN_MAIN_COMMITS de cada rama. Un
+ * repo sin rama principal traída, o que git no contesta, no dice nada: la historia sigue lista (T-577).
+ */
+function workInMain({ repos, ids, storyCommon, storyDir, run }) {
+  const out = new Map();
+  const want = new Set((ids || []).map(String));
+  if (!want.size) return out;
+  const seen = new Set();
+  for (const r of repos || []) {
+    if (!r || !r.root || seen.has(r.common || r.root)) continue;
+    seen.add(r.common || r.root);
+    const main = mainRef(r.root, run);
+    if (!main) continue;
+    const log = run(r.root, ['log', `--max-count=${IN_MAIN_COMMITS}`, '--format=%H%x09%s', main.ref]);
+    if (!log.ok) continue;
+    const ofStories = Boolean(storyCommon) && r.common === storyCommon;
+    const prefix = storyDir ? `${storyDir}/` : '';
+    const isWork = (f) => !f.split('/').some((seg) => seg.startsWith('.')) && !(ofStories && (prefix ? f.startsWith(prefix) : f.endsWith('.md')));
+    for (const line of log.out.split('\n')) {
+      const tab = line.indexOf('\t');
+      if (tab < 0) continue;
+      const hits = idsOfSubject(line.slice(tab + 1)).filter((id) => want.has(id) && !out.has(id));
+      if (!hits.length) continue;
+      const sha = line.slice(0, tab);
+      const files = run(r.root, ['log', '-1', '--format=', '--name-only', sha]);
+      if (!files.ok) continue;
+      if (!files.out.split('\n').map((f) => f.trim()).filter(Boolean).some(isWork)) continue;
+      for (const id of hits) out.set(id, { commit: sha.slice(0, 12), repo: path.basename(r.root) });
+    }
+  }
+  return out;
+}
+
 /** La lista de productos de la organización (la que elige configPorDefecto), plana: `[{ producto, ado?, github? }]`. */
 function loadProducts() {
   try {
@@ -491,6 +543,21 @@ function ordersRepoOf(dir) {
   return { repo: OWNER_REPO.test(repo) ? repo : null, problem: null };
 }
 
+/**
+ * Las historias de una fila, con `enMain: { commit, repo }` en las listas para programar cuyo trabajo ya entró a la rama
+ * principal del repo de las historias o de los repos trabajados que leen de ahí (`workInMain`). Leídas de la copia, no
+ * se marca nada: la copia no dice qué entró a main.
+ */
+function markInMain(r, run) {
+  const historias = r.read.historias;
+  if (r.read.deTuCopia) return historias;
+  const ready = historias.filter((h) => h.estado === READY).map((h) => h.id);
+  if (!ready.length) return historias;
+  const storyDir = path.relative(r.place.repo, r.place.dir).split(path.sep).join('/');
+  const found = workInMain({ repos: [{ root: r.read.root, common: r.read.common }, ...r.roots], ids: ready, storyCommon: r.read.common, storyDir, run });
+  return found.size ? historias.map((h) => (h.estado === READY && found.has(String(h.id)) ? { ...h, enMain: found.get(String(h.id)) } : h)) : historias;
+}
+
 /** La lectura entera: `{ at, proyectos, sinHistorias, commitsPropios, problemas }`. */
 function collect({ home = os.homedir(), now = Date.now(), env = process.env, email, roots, rootsProblem, products = [], git } = {}) {
   const run = git || gitRunner();
@@ -507,8 +574,9 @@ function collect({ home = os.homedir(), now = Date.now(), env = process.env, ema
       any = true;
       const rel = path.relative(place.repo, place.dir).split(path.sep).join('/');
       const key = `${remoteKey(place.repo) || read.common}|${rel}`;
-      const row = rows.get(key) || { key, remote: remoteKey(place.repo), repoName: path.basename(read.root), worked: new Set(), read, place };
+      const row = rows.get(key) || { key, remote: remoteKey(place.repo), repoName: path.basename(read.root), worked: new Set(), roots: [], read, place };
       row.worked.add(remoteKey(repo.root));
+      row.roots.push(repo);
       rows.set(key, row);
     }
     if (!any) sinHistorias.push(path.basename(repo.root));
@@ -543,7 +611,7 @@ function collect({ home = os.homedir(), now = Date.now(), env = process.env, ema
     repoPedidos: ordersRepo(r.place.repo),
     lugar: { repo: r.place.repo, ref: r.read.ref, common: r.read.common },
     commit: r.read.commit,
-    historias: r.read.historias,
+    historias: markInMain(r, run),
     abiertas: r.read.abiertas,
     // las que pasaron a cerradas en main hoy: la oficina las cuenta en «Terminados hoy»
     cerradasHoy: r.read.cerradasHoy,
@@ -839,4 +907,4 @@ if (require.main === module) {
   }
 }
 
-module.exports = { WORK_DAYS, READY, OPEN, gitRunner, sessionFolders, projectsOf, placesFor, remoteKey, parseStory, readPlace, collect, refresh, refreshIfMoved, runsOfThisMachine, runsOfTheMailbox, runOf, whoOf, assignedMatcher, loadProducts, readSnapshot, inOrder, view, fetchedAt, ago };
+module.exports = { WORK_DAYS, READY, OPEN, IN_MAIN_COMMITS, idsOfSubject, workInMain, gitRunner, sessionFolders, projectsOf, placesFor, remoteKey, parseStory, readPlace, collect, refresh, refreshIfMoved, runsOfThisMachine, runsOfTheMailbox, runOf, whoOf, assignedMatcher, loadProducts, readSnapshot, inOrder, view, fetchedAt, ago };

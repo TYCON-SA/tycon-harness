@@ -331,7 +331,11 @@ Lo que tiene que cumplir esa aprobación:
   si la explicación cambia, tu click ya no vale. Si el cambio no explica nada, el cuadro lo dice («el cambio no explica
   qué hace, por qué ni su riesgo») en vez de rellenar; si falta uno de los tres, dice «el cambio no lo dice». La sesión,
   cuántos archivos y líneas toca, dónde está el diff y el «si sale mal» de siempre van al detalle. Las demás firmas
-  mantienen el cuadro de arriba.
+  mantienen el cuadro de arriba. El renglón `Cambia-control:` también anuncia la constancia (T-575). Con la regla
+  `declared_control_change` del inventario de controles en `block`, la CI deja en rojo el pedido que lo trae hasta que
+  llega tu firma, aunque el cambio no afloje nada que la revisión vea, y un pedido encolado antes no entra sin ella. Hoy
+  está en `shadow` hasta el 5/1/2027: la CI anota «habría frenado» y deja pasar. En el último mes, 197 de los 615
+  pedidos con ese renglón entraron sin constancia. Pasarla a frenar, o sacarla, lo decidís vos al vencer.
 - **Un click dado sobre el formato viejo no vale después de actualizar.** Si la pregunta cambió con el mismo código (el
   formato nuevo del arnés, o un texto alterado), la firma no se da, el renglón queda en la lista y la aprobación no se
   gasta: el motivo lo dice y hace falta un click nuevo.
@@ -439,7 +443,8 @@ ni el «aprobado»: le dice que la corra por la consola Bash de Git (si está) o
 ningún guion comprueba o un guion `.sh` van sólo por la terminal, también desde Bash de Git. La lista de firmas guarda con qué consola se pidió cada
 una, y `owner-next` le da a la coordinadora la terminal en lugar del cuadro cuando el cuadro no firmaría; lo mismo con una
 firma que no se da desde la pestaña de otra sesión. Los salteos con constancia (el del pase adversarial y el de «pruebas
-primero») son la excepción: la coordinadora muestra su cuadro, y con tu click la sesión que lo pidió repite el comando.
+primero») y cerrar una ejecución con un control en rojo son la excepción: la coordinadora muestra su cuadro, y con tu
+click la sesión que lo pidió repite el comando.
 
 **Un solo comando para las tres consolas.** La forma de la terminal es `node "<carpeta personal>/.claude/agent-skills/skills/tycon-pipeline/scripts/marker.js" …`,
 con comillas dobles, sin `~`, sin `cd` ni `&&`, y con `--terminal --for-session <sesión>` al final: se pega igual en
@@ -710,6 +715,12 @@ cuando el comando es `git remote set-url origin <url>`, solo y con la dirección
 el click vale para ese comando y esa dirección, una vez. Una sesión de fondo la deja en tu lista: owner-next le da el
 cuadro a la coordinadora, y la sesión repite el comando. Otra forma de cambiar `origin` no se firma: el freno de
 escrituras por consola la frena y dice cómo escribirla.
+
+**Cerrar una ejecución con un control en rojo (`cerrar-la-ejecucion`) va a tu lista como las demás.** La pide el freno
+de la sesión (regla ESC-C3) ante `marker.js clear`, `clear-session` o el paso de la historia a revisión o a terminada,
+escrito a la vista. Con una coordinadora viva, o en una sesión de fondo, queda en tu lista: owner-next le da el cuadro a la
+coordinadora, y con tu click la sesión repite el comando. En Windows
+sigue sólo por tu terminal, como todo escape.
 
 **Cambiar la configuración global de git (`global-git-config`) tampoco se delega.** La pide el freno de la sesión (regla
 GIT-C9) cuando el comando es `git config --global <clave> <valor>` (también `--unset`, `--add` o `git config set --global`),

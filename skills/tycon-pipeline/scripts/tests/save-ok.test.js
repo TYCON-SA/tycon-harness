@@ -912,7 +912,8 @@ test('8.242-Rev_Evidencia_NoInventaCeros @story-8.242 @ac-3', () => {
   assert.match(e, /Pase: cerrado, sin el número de confirmados/, e);
   assert.match(e, /Hallazgos: 1 crítico, 0 avisos, 2 sin clasificar/, e);
   const limpio = SO.evidenciaDelPedido({ marker: { adversarial: true, adversarialPasses: [{ tipo: '5b', confirmados: 0 }] }, findings: [] });
-  assert.match(limpio, /Pase: cerrado con 0 confirmados · Hallazgos: 0 críticos, 0 avisos$/, limpio);
+  // el riesgo del cambio (T-566) va último: sin anotar dice «no medido», nunca un número
+  assert.match(limpio, /Pase: cerrado con 0 confirmados · Hallazgos: 0 críticos, 0 avisos · Riesgo: no medido$/, limpio);
 });
 
 test('8.242-Huella_ElPapeleoNoLaVence (T27) @story-8.242 @ac-19', (t) => {

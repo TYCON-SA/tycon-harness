@@ -45,6 +45,12 @@
       ]
     },
     {
+      "why": "lo que corre en la CI: el portón, el juez de la base y sus controles (T-574: el #2366 cambió el portón y su CI no pidió constancia)",
+      "paths": [
+        "scripts/ci/**"
+      ]
+    },
+    {
       "why": "los frenos",
       "paths": [
         "scripts/hooks/safety-guard*",
@@ -195,6 +201,12 @@
       "why": "lo que el cierre de «Armar el plan» comprueba de las suposiciones del plan: lo carga marker.js",
       "paths": [
         "skills/tycon-pipeline/scripts/lib/plan-assumptions.js"
+      ]
+    },
+    {
+      "why": "el puntaje de riesgo del cambio (T-566): el cierre de «Preparar el pull request» lo carga y la ventana del pedido lo muestra",
+      "paths": [
+        "skills/tycon-pipeline/scripts/lib/risk-score.js"
       ]
     },
     {

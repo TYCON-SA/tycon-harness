@@ -2442,7 +2442,8 @@ function launchRefresh(launcher, problems = []) {
  * Las historias listas sin sesión del proyecto de la coordinadora, de la prioridad más urgente a la menos y por número:
  * `[{ key: 'story:<id>', kind: 'story', id, titulo, prioridad }]`. Salen de la lectura de proyectos (project-stories.js), y
  * cuentan sólo las `ready-for-dev` de los proyectos cuyo `repos` trae el remoto de la carpeta de la coordinadora, leídos de
- * la rama principal (no `deTuCopia`), sin `pausa` de hoy o futura, sin `pendientes`, sin corrida en esta máquina, sin
+ * la rama principal (no `deTuCopia`), sin `pausa` de hoy o futura, sin `pendientes`, sin `enMain` (su trabajo ya entró a
+ * main aunque la ficha siga lista: project-stories.js `workInMain`, T-577), sin corrida en esta máquina, sin
  * corrida en curso ni cerrada hace menos de 14 días en otra máquina (el espejo del buzón: una cerrada que sigue lista en
  * main está en review, y ése es el visto bueno del dueño; T-501), y que
  * ninguna fila del tablero sin `hecho` nombre, salvo una `sin-empezar` libre. Las corridas detenidas no entran (las sigue
@@ -2484,6 +2485,8 @@ function readyStories({ home, now, cwd, launcher, problems }) {
       if (!st || st.estado !== PS.READY) continue;
       if (st.pausa && String(st.pausa) >= today) continue;
       if (Array.isArray(st.pendientes) && st.pendientes.length) continue;
+      // su trabajo ya entró a main aunque la ficha siga lista: no se ofrece (T-577)
+      if (st.enMain) continue;
       if (PS.runOf(st, runs) || PS.runOf(st, elsewhere)) continue;
       const id = String(st.id);
       if (taken.has(id)) continue;

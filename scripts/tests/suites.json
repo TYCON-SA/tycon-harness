@@ -148,6 +148,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-567: las medidas de cada propuesta de aprendizaje, sin modelo (medirPropuestas de instinct-nightly.js): el costo del patrón, la regla que afloja un control, si sirvió antes y después de aprobarla, lo que no se mide y el motivo de una aprobación. Datos inventados, sin disco. Segundos.",
+      "raiz": "arnes",
+      "ruta": "tests/instinct-measures.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "story 4.7, tanda C: la llamada al modelo de la noche (scripts/instincts/instinct-model.js) — Ollama por HTTPS con la llave en Authorization y el nombre sin -cloud, Anthropic por la CLI con la llave en el ambiente del hijo, y cada fallo con un código de lista cerrada, sin la llave. Sin red: fetch de prueba y un claude de prueba en el PATH.",
       "raiz": "arnes",
       "ruta": "tests/instinct-model.test.js",
@@ -920,6 +926,12 @@
       "__nota": "la foto del pull request es de lo que el commit va a guardar: el cierre de «Preparar el pull request» corre los controles del commit en sólo lectura antes de la foto, y sin foto no cierra.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/marker-prepare-commit-controls.test.js",
+      "requiere": []
+    },
+    {
+      "__nota": "el puntaje de riesgo del cambio (skills/tycon-pipeline/scripts/lib/risk-score.js, T-566): la regla más alta gana y se listan todas, «no medido» sin archivos legibles, los críticos cerrados no cuentan, git contra main, la ventana del pedido lo muestra y la vista de Ejecuciones lo publica por lista blanca. Repos de juguete y HOME temporal. Segundos.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/risk-score.test.js",
       "requiere": []
     },
     {

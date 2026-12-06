@@ -563,12 +563,17 @@ function cambiados(repo) {
 }
 
 /**
- * ¿El texto hace `require` (o `import … from`) literal de uno de los archivos que definen firmas o avisos, con o sin
- * `.js`? Cada nombre entra a la expresión con todos sus caracteres especiales escapados.
+ * ¿El texto hace `require` (o `import … from`) de uno de los archivos que definen firmas o avisos, con o sin `.js`,
+ * literal o con la ruta armada por `path.join`/`path.resolve`? Cada nombre entra a la expresión con todos sus caracteres especiales escapados.
  */
 function requiereSensible(texto, lista = catalogo().REQUIERE_SENSIBLE) {
   const nombres = lista.map((n) => n.replace(/\.js$/, '').replace(/[.*+?^${}()|[\]\\/]/g, '\\$&')).join('|');
-  return new RegExp(`(?:require\\s*\\(\\s*|from\\s+)['"\`](?:[^'"\`]*/)?(?:${nombres})(?:\\.js)?['"\`]`, 'i').test(texto);
+  const nombre = `['"\`](?:[^'"\`]*/)?(?:${nombres})(?:\\.js)?['"\`]`;
+  if (new RegExp(`(?:require\\s*\\(\\s*|from\\s+)${nombre}`, 'i').test(texto)) return true;
+  // la ruta armada: `require(path.join(raiz, 'lib', 'approvals.js'))`, con `path.resolve` o `join` suelto, o con `import(…)`;
+  // el nombre es el último argumento (con o sin coma final), y los argumentos pueden traer llamadas adentro, hasta dos
+  // niveles (`path.dirname(path.resolve(r))`)
+  return new RegExp(`(?:require|import)\\s*\\(\\s*(?:path\\s*\\.\\s*)?(?:join|resolve)\\s*\\((?:[^()]|\\((?:[^()]|\\([^()]*\\))*\\))*?${nombre}\\s*,?\\s*\\)`, 'i').test(texto);
 }
 
 /**
@@ -795,7 +800,7 @@ function fotoDelPedido({ repos, timeoutMs = CONTROLES_MS, story = null }) {
 
 const plural = (n, uno, varios) => `${n} ${n === 1 ? uno : varios}`;
 /**
- * La evidencia de la ventana del pedido, en un renglón y en este orden: pruebas, revisores, pase y hallazgos. Sale de lo
+ * La evidencia de la ventana del pedido, en un renglón y en este orden: pruebas, revisores, pase, hallazgos y riesgo. Sale de lo
  * que la corrida ya midió (el marcador y `findings.json`, como lista o como `{ findings }`); lo que no está, o no se
  * puede leer, dice «no medido». Nunca inventa un número.
  */
@@ -834,7 +839,11 @@ function evidenciaDelPedido({ marker = {}, findings = null } = {}) {
     const sinClasificar = lista.filter((f) => !['CRITICAL', 'WARNING', 'INFO'].includes(sev(f))).length;
     hallazgos = `${plural(criticos, 'crítico', 'críticos')}, ${plural(avisos, 'aviso', 'avisos')}${sinClasificar ? `, ${sinClasificar} sin clasificar` : ''}${eximidos ? `; eximidos: ${eximidos}` : ''}`;
   }
-  return `Pruebas: ${pruebas} · Revisores: ${revisores} · Pase: ${pase} · Hallazgos: ${hallazgos}`;
+  // el puntaje de riesgo del cambio (lib/risk-score.js, T-566), que anotó el cierre de «Preparar el pull request»
+  const rs = m.riskScore && typeof m.riskScore === 'object' ? m.riskScore : null;
+  const riesgo = rs && rs.estado === 'medido' && typeof rs.linea === 'string' ? rs.linea.slice(0, 200)
+    : `no medido${rs && rs.motivo ? ` (${String(rs.motivo).slice(0, 120)})` : ''}`;
+  return `Pruebas: ${pruebas} · Revisores: ${revisores} · Pase: ${pase} · Hallazgos: ${hallazgos} · Riesgo: ${riesgo}`;
 }
 
 module.exports = { FIRMA: 'save', raizDe, tieneCambios, esPapeleoDeLaHuella, esEvidenciaEnVivo, esCapturaDelPorton, esGuionEnVivo, rutasDeclaradas, reposDeLaCorrida, exencionesDeLaCorrida, requiereSensible, huella, huellas, arbolDelCommit, puntaRemota, controlesDelCommit, vigente, esSensible, sensibles, limpia, lineaDelAviso, avisar, antesDeFirmar, constancia, fotoDelPedido, evidenciaDelPedido };

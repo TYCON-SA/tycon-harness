@@ -140,6 +140,39 @@ function leerRecomendaciones(dir) {
 }
 
 /**
+ * Las medidas de la noche (T-567, `.dashboard/instincts/medidas.json`): `{ estado: 'leido' | 'sin_archivo' | 'ilegible',
+ * por }`, con `por` indexado por huella. Sin el archivo la pantalla dice «sin medir»; ilegible, lo dice aparte: la lista de
+ * propuestas se decide igual.
+ */
+function leerMedidas(dir) {
+  const texto = leer(path.join(dir, NIGHT.MEDIDAS));
+  if (texto === null) return { estado: 'sin_archivo', por: {} };
+  let doc = null;
+  try { doc = JSON.parse(texto); } catch { /* abajo */ }
+  return isObject(doc) && isObject(doc.por_huella) ? { estado: 'leido', por: doc.por_huella } : { estado: 'ilegible', por: {} };
+}
+const entero = (n) => (Number.isInteger(n) && n >= 0 ? n : null);
+const conteo = (c) => (isObject(c) && entero(c.veces) !== null ? { veces: entero(c.veces), errores: entero(c.errores), dias: entero(c.dias) } : null);
+/** «Si sirvió» de una aprobada, con la forma de la noche: `{ estado, antes, despues, faltan, desde }` o `{ estado: 'sin_medir' }`. */
+function efectoDe(e) {
+  const f = isObject(e) && isObject(e.efecto) ? e.efecto : null;
+  if (!f || !['medido', 'midiendo', 'fuera_de_ventana', 'sin_fecha'].includes(f.estado)) return { estado: 'sin_medir' };
+  if (f.estado === 'medido') {
+    const antes = conteo(f.antes);
+    const despues = conteo(f.despues);
+    return antes && despues ? { estado: 'medido', antes, despues } : { estado: 'sin_medir' };
+  }
+  return { estado: f.estado, faltan: entero(f.faltan) };
+}
+/** ¿La regla sugerida afloja un control? La misma regla que la noche, sobre lo que se muestra: la palabra, o null. */
+function aflojaDe(p) {
+  const r = isObject(p.redaccion) ? p.redaccion : null;
+  if (!r) return null;
+  const m = NIGHT.AFLOJA_CONTROL.exec(`${typeof r.trigger === 'string' ? r.trigger : ''} ${typeof r.action === 'string' ? r.action : ''}`);
+  return m ? m[0].slice(0, 40) : null;
+}
+
+/**
  * El borrador para el arnés de una propuesta que lo sugiere (`redaccion.tycon_artifact_suggestion`): `{ url, archivo }`
  * o null. `generateDraft` espera la forma de un instinto: el sitio la arma desde la propuesta, en una carpeta temporal
  * que se borra. El enlace abre un issue nuevo del repo público con el borrador escrito: lo envía quien mantiene con su
@@ -324,8 +357,9 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     return sin('todavia');
   }
 
-  function filaPendiente(x, m, idioma, recos) {
+  function filaPendiente(x, m, idioma, recos, medidas) {
     const p = x.doc;
+    const med = isObject(medidas.por[x.huella]) ? medidas.por[x.huella] : null;
     const r = isObject(p.redaccion) && typeof p.redaccion.trigger === 'string' ? p.redaccion : null;
     const confianza = r && Number.isFinite(Number(r.confidence)) ? Number(r.confidence) : null;
     let alArnes = null;
@@ -339,6 +373,8 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       sinRedaccion: r ? null : T(idioma, 'aprend.sinRedaccion', { motivo: T(idioma, `aprend.motivo.${['tope', 'fallo', 'sin_modelo', 'sin_llave'].includes(p.sin_redaccion) ? p.sin_redaccion : 'otro'}`) }),
       sugerida: r ? `${corto(r.trigger, 140)}: ${corto(r.action, 150)}`.slice(0, TEXTO_MAX) : '',
       esperando: esperandoDe(m, x.huella), alArnes, ...recomendacionDe(x.huella, recos, idioma),
+      // T-567: lo que cuesta el patrón (de la noche) y si la regla afloja un control (se mira acá, sobre lo que se aprueba)
+      costo: med ? conteo(med.costo) : null, afloja: aflojaDe(p),
     };
   }
 
@@ -352,6 +388,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     const inf = ultimoInforme(dir);
     const informe = inf && inf.informe ? inf.informe : null;
     const recos = leerRecomendaciones(dir);
+    const medidas = leerMedidas(dir);
     const ilegibles = [...l.ilegibles, ...(inf && inf.ilegible ? [inf.ilegible] : []), ...(recos.estado === 'ilegible' ? [NIGHT.RECOMENDACIONES] : [])];
     const estado = ilegibles.length ? 'ilegible' : informe && informe.estado === 'apagado' ? 'apagado' : informe && informe.estado === 'no_medido' ? 'no_medido'
       : l.estado === 'sin_carpeta' ? 'sin_propuestas' : 'leido';
@@ -363,7 +400,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     const pendientes = l.lista.filter((x) => x.doc.estado === 'pendiente')
       .sort((a, b) => (Number(a.doc.alcance === 'persona') - Number(b.doc.alcance === 'persona')) || (b.doc.personas || 0) - (a.doc.personas || 0)
         || (b.doc.maquinas || 0) - (a.doc.maquinas || 0) || (b.doc.veces || 0) - (a.doc.veces || 0) || a.huella.localeCompare(b.huella))
-      .map((x) => filaPendiente(x, m, idioma, recos));
+      .map((x) => filaPendiente(x, m, idioma, recos, medidas));
     const desde = new Date(ahora() - VIGENCIA_HISTORIA_MS).toISOString().slice(0, 10);
     const perfilLeido = m.perfil.estado === 'leido';
     const historial = l.lista.filter((x) => ['aprobada', 'rechazada'].includes(x.doc.estado) && isObject(x.doc.decision) && typeof x.doc.decision.el === 'string' && x.doc.decision.el >= desde)
@@ -378,6 +415,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
         const r = isObject(x.doc.redaccion) && typeof x.doc.redaccion.trigger === 'string' ? x.doc.redaccion : null;
         const titulo = r ? corto(r.trigger, 160) : [corto(x.doc.herramienta, 40), corto(x.doc.patron, 120)].filter(Boolean).join(': ');
         return { huella: x.huella, estado: x.doc.estado, titulo, patron: corto(x.doc.patron), quien: alias(d.por), el: corto(d.el, 10), texto: aprobada ? corto(d.texto) : null, motivo: aprobada ? null : conLetras(corto(d.motivo)),
+          efecto: aprobada ? efectoDe(medidas.por[x.huella]) : null,
           pedido: dePlataforma(d.pedido) ? d.pedido : null, enPerfil, esperando, reproponer: aprobada && enPerfil === false && !esperando && perfilLeido && unaLinea(d.texto) };
       });
     const suma = (o) => Object.values(o).filter(Number.isInteger).reduce((a, b) => a + b, 0);
@@ -391,7 +429,9 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       modelo: isObject(informe.modelo) && informe.modelo.model ? `${corto(informe.modelo.provider, 30)} · ${corto(informe.modelo.model, 60)}` : null,
       sinRedactar: sinRedactar(informe), filtradas: isObject(informe.filtradas) ? suma(informe.filtradas) : null } : null;
     const leidos = m.operaciones.estado === 'leido' && m.perfil.estado !== 'no_se_pudo';
-    return { ...vacio, estado, frase, noche, pendientes, historial, paquetes: { lista: pq.lista, elegido: pq.elegido, frena: pq.frena, aviso: pq.aviso },
+    // las medidas que no se pudieron leer no frenan la decisión: se dice, y cada carta queda «sin medir»
+    const fraseMedidas = medidas.estado === 'ilegible' ? T(idioma, 'aprend.medidasIlegibles', { archivo: NIGHT.MEDIDAS }) : null;
+    return { ...vacio, estado, frase: [frase, fraseMedidas].filter(Boolean).join(' ') || null, noche, pendientes, historial, paquetes: { lista: pq.lista, elegido: pq.elegido, frena: pq.frena, aviso: pq.aviso },
       pedidos: leidos ? { estado: 'leido', frase: null } : { estado: 'no_se_pudo', frase: T(idioma, 'aprend.sinPedidos') } };
   }
 
@@ -426,11 +466,15 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
         : `<div class="a-decidir"><p class="a-decidir-tit">${esc(t('aprend.decidir'))}</p><div class="a-acciones" role="group">${boton('approve', m.escritura.aprobar || (m.paquetes && m.paquetes.frena), recomendada === 'approve')}${boton('reject', m.escritura.rechazar, recomendada === 'reject')}</div>`
           + `<label class="a-casilla"><input type="checkbox" class="a-elige"${puedeRechazar ? '' : ' disabled'}> ${esc(t('aprend.elegir'))}</label>`
           + `<label class="a-texto-caja" hidden>${esc(t('aprend.textoAprobado'))} <input type="text" class="a-texto" maxlength="${TEXTO_MAX}" value="${esc(p.sugerida)}" autocomplete="off"></label>`
-          + `<label class="a-motivo-caja" hidden>${esc(t('aprend.motivoRechazo'))} <input type="text" class="a-motivo" maxlength="${TEXTO_MAX}" autocomplete="off"></label></div>`;
+          + `<label class="a-motivo-caja" hidden>${esc(t('aprend.motivoRechazo'))} <input type="text" class="a-motivo" maxlength="${TEXTO_MAX}" autocomplete="off"></label>`
+          + (p.afloja ? `<label class="a-motivo-ap-caja" hidden>${esc(t('aprend.motivoAprobar'))} <input type="text" class="a-motivo-ap" maxlength="${TEXTO_MAX}" autocomplete="off"></label>` : '') + '</div>';
+      // T-567: lo que cuesta el patrón y, si la regla afloja un control, el aviso: aprobarla pide un motivo
+      const costo = `<p class="a-meta a-costo">${esc(p.costo ? t('aprend.costo', { veces: p.costo.veces, errores: p.costo.errores === null ? '?' : p.costo.errores, dias: p.costo.dias === null ? '?' : p.costo.dias }) : t('aprend.costoSinMedir'))}</p>`;
+      const afloja = p.afloja ? `<p class="a-afloja"><b>${esc(t('aprend.afloja'))}</b> ${esc(t('aprend.aflojaPorque', { palabra: p.afloja }))}</p>` : '';
       const arnes = p.alArnes ? `<p><a class="btn" href="${esc(p.alArnes)}" rel="noopener noreferrer" target="_blank">${esc(t('aprend.alArnes'))}</a></p>` : '';
-      const datos = `${recomendada ? ` data-recomendada="${recomendada}" data-porque="${esc(p.recomendacion.porque)}"` : ''}${recomendada && p.recomendacion.regla ? ` data-regla="${esc(p.recomendacion.regla)}"` : ''}`;
+      const datos = `${recomendada ? ` data-recomendada="${recomendada}" data-porque="${esc(p.recomendacion.porque)}"` : ''}${recomendada && p.recomendacion.regla ? ` data-regla="${esc(p.recomendacion.regla)}"` : ''}${p.afloja ? ' data-afloja="1"' : ''}`;
       return `<article class="a-carta" data-huella="${esc(p.huella)}"${datos}><header><b class="a-nombre">${esc(p.herramienta || '?')} · ${esc(p.patron || '')}</b> <span class="a-meta">${esc(p.repo || '')}</span></header>`
-        + `<p class="a-meta">${esc(numeros)}</p>${regla}${recomendacion(p)}${arnes}${pie}</article>`;
+        + `<p class="a-meta">${esc(numeros)}</p>${costo}${regla}${afloja}${recomendacion(p)}${arnes}${pie}</article>`;
     };
     const delEquipo = m.pendientes.filter((p) => p.alcance !== 'persona');
     const deUna = m.pendientes.filter((p) => p.alcance === 'persona');
@@ -441,7 +485,13 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       const perfil = x.estado !== 'aprobada' ? '' : x.esperando ? ` · ${enlace(t('aprend.esperando'), x.esperando.enlace)}`
         : x.enPerfil === true ? ` · ${esc(t('aprend.enElPerfil'))}` : x.enPerfil === false ? ` · ${enlace(t('aprend.noLlego'), x.pedido)}` : '';
       const volver = x.reproponer && !m.escritura.aprobar && puedeEnviar ? ` <button type="button" class="btn a-reproponer" data-huella="${esc(x.huella)}">${esc(t('aprend.reproponer'))}</button>` : '';
-      return `<li data-huella="${esc(x.huella)}"><b>${esc(x.titulo || x.patron || x.huella)}</b> <span class="a-meta">${esc([que, x.quien, dia(x.el, idioma)].filter(Boolean).join(' · '))}</span>${perfil}${volver}</li>`;
+      // T-567: si sirvió, en las aprobadas: el patrón antes y después de aprobarla
+      const f = x.efecto;
+      const efecto = !f ? '' : ` <span class="a-meta a-efecto">${esc(f.estado === 'medido'
+        ? t(f.despues.veces < f.antes.veces ? 'aprend.efectoBajo' : 'aprend.efectoNoBajo', { antes: f.antes.veces, despues: f.despues.veces })
+        : f.estado === 'midiendo' ? t('aprend.efectoMidiendo', { n: f.faltan === null ? '?' : f.faltan })
+          : t(`aprend.efecto.${f.estado}`))}</span>`;
+      return `<li data-huella="${esc(x.huella)}"><b>${esc(x.titulo || x.patron || x.huella)}</b> <span class="a-meta">${esc([que, x.quien, dia(x.el, idioma)].filter(Boolean).join(' · '))}</span>${perfil}${efecto}${volver}</li>`;
     };
     const historial = `<details class="a-historial a-bloque"><summary>${esc(t('aprend.historial', { n: m.historial.length }))}</summary><ul class="a-lista">${m.historial.map(decidida).join('')}</ul></details>`;
     const pq = m.paquetes || { lista: [] };
@@ -473,8 +523,9 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     if (body.paquete !== undefined && body.paquete !== null && !(typeof body.paquete === 'string' && PAQUETE.test(body.paquete))) return invalido;
     for (const d of lista) {
       if (!isObject(d) || typeof d.huella !== 'string' || !HUELLA.test(d.huella) || !ACCIONES.includes(d.accion)) return invalido;
-      // el motivo va sólo en un rechazo y el texto sólo en una aprobación: una línea, que no se recorta
-      if ((d.accion === 'reject') !== (d.motivo !== undefined) || (d.motivo !== undefined && !unaLinea(d.motivo))) return invalido;
+      // el motivo va en un rechazo (siempre) y en una aprobación de una regla que afloja un control (T-567); el texto sólo en
+      // una aprobación: una línea, que no se recorta
+      if ((d.accion === 'reject' && d.motivo === undefined) || (d.motivo !== undefined && (!['reject', 'approve'].includes(d.accion) || !unaLinea(d.motivo)))) return invalido;
       if (d.texto !== undefined && (d.accion !== 'approve' || !unaLinea(d.texto))) return invalido;
     }
     if (new Set(lista.map((d) => d.huella)).size !== lista.length) return invalido;
@@ -508,6 +559,11 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
       const sugerida = unaLinea(armada) ? armada : null;
       // una propuesta sin redacción (o con una que no es una línea) no se aprueba sin el texto de quien mantiene
       if (d.accion === 'approve' && d.texto === undefined && !sugerida) return json(400, { ok: false, codigo: 'falta_texto', message: T(idioma, 'aprend.faltaTexto') });
+      // T-567: aprobar una regla que afloja un control pide un motivo (no frena: con el motivo, se aprueba); sin ella, el
+      // motivo de una aprobación no se guarda
+      const afloja = d.accion === 'approve' ? aflojaDe(p) : null;
+      if (afloja && d.motivo === undefined) return json(400, { ok: false, codigo: 'falta_motivo_afloja', message: T(idioma, 'aprend.faltaMotivoAfloja', { palabra: afloja }) });
+      if (d.accion === 'approve' && !afloja) delete d.motivo;
       const texto = d.accion === 'approve' ? (d.texto !== undefined ? d.texto.trim() : sugerida) : d.accion === 'repropose' ? p.decision.texto.trim() : null;
       van.push({ ...d, x, texto, motivo: d.motivo !== undefined ? d.motivo.trim() : null });
     }
@@ -612,7 +668,7 @@ function crearRutas({ cfg, fuentes, ahora = Date.now, fetch = globalThis.fetch, 
     for (;;) {
       const archivos = lista.map((v) => ({
         archivo: `${DIR_PROPUESTAS}/${v.huella}.json`,
-        contenido: NIGHT.archivoDecidido(v.x.doc, v.accion === 'approve' ? { estado: 'aprobada', por: quien, el, texto: v.texto, pedido: perfil ? perfil.enlace : null } : { estado: 'rechazada', por: quien, el, motivo: v.motivo }),
+        contenido: NIGHT.archivoDecidido(v.x.doc, v.accion === 'approve' ? { estado: 'aprobada', por: quien, el, texto: v.texto, pedido: perfil ? perfil.enlace : null, motivo: v.motivo } : { estado: 'rechazada', por: quien, el, motivo: v.motivo }),
         oidEsperado: oidDe(v.x.texto),
       }));
       const decisiones = lista.map((v) => `${v.huella} → ${v.accion}`);
@@ -700,8 +756,10 @@ ${BUSY.TRABAJANDO}
     }
     return m;
   }
+  // T-567: aprobar una regla que afloja un control pide su motivo
+  var afloja = function (k) { var c = cartaDe(k); return Boolean(c) && c.hasAttribute('data-afloja'); };
   function falta() {
-    return Object.keys(marcas).some(function (k) { var x = marcas[k]; return x.accion === 'reject' ? !linea(x.motivo) : !linea(x.texto); });
+    return Object.keys(marcas).some(function (k) { var x = marcas[k]; return x.accion === 'reject' ? !linea(x.motivo) : (!linea(x.texto) || (afloja(k) && !linea(x.motivo))); });
   }
   function pintar() {
     Array.prototype.forEach.call(s.querySelectorAll('article[data-huella]'), function (c) {
@@ -710,6 +768,8 @@ ${BUSY.TRABAJANDO}
       var tc = c.querySelector('.a-texto-caja'), mc = c.querySelector('.a-motivo-caja');
       if (tc) { tc.hidden = x.accion !== 'approve'; var ti = tc.querySelector('input'); if (x.accion === 'approve' && typeof x.texto === 'string' && ti.value !== x.texto) ti.value = x.texto; ti.disabled = enviando; }
       if (mc) { mc.hidden = x.accion !== 'reject'; var mi = mc.querySelector('input'); if (x.accion === 'reject' && mi.value !== (x.motivo || '')) mi.value = x.motivo || ''; mi.disabled = enviando; }
+      var ac = c.querySelector('.a-motivo-ap-caja');
+      if (ac) { ac.hidden = x.accion !== 'approve'; var ai = ac.querySelector('input'); if (x.accion === 'approve' && ai.value !== (x.motivo || '')) ai.value = x.motivo || ''; ai.disabled = enviando; }
       var casilla = c.querySelector('.a-elige'); if (casilla) casilla.checked = Boolean(elegidas[k]);
     });
     var n = Object.keys(marcas).length;
@@ -741,7 +801,7 @@ ${BUSY.TRABAJANDO}
   s.addEventListener('input', function (ev) {
     var c = ev.target.closest('article[data-huella]'); if (!c) return;
     // la casilla «Elegir» también dispara este evento, antes que «change»: repintar acá la desmarcaría
-    var esTexto = ev.target.classList.contains('a-texto'); if (!esTexto && !ev.target.classList.contains('a-motivo')) return;
+    var esTexto = ev.target.classList.contains('a-texto'); if (!esTexto && !ev.target.classList.contains('a-motivo') && !ev.target.classList.contains('a-motivo-ap')) return;
     var k = c.getAttribute('data-huella'); if (!marcas[k]) return;
     if (esTexto) marcas[k].texto = ev.target.value; else marcas[k].motivo = ev.target.value;
     pintar();
@@ -819,7 +879,13 @@ ${BUSY.TRABAJANDO}
   if (aviso) barra.querySelector('.a-estado').textContent = aviso;
   barra.querySelector('.a-enviar').addEventListener('click', function () {
     var ks = Object.keys(marcas); if (!ks.length || falta()) return;
-    mandar(ks.map(function (k) { var x = marcas[k]; return x.accion === 'reject' ? { huella: k, accion: 'reject', motivo: linea(x.motivo) } : { huella: k, accion: 'approve', texto: linea(x.texto) }; }), barra.querySelector('.a-enviar'));
+    mandar(ks.map(function (k) {
+      var x = marcas[k];
+      if (x.accion === 'reject') return { huella: k, accion: 'reject', motivo: linea(x.motivo) };
+      var d = { huella: k, accion: 'approve', texto: linea(x.texto) };
+      if (afloja(k)) d.motivo = linea(x.motivo);
+      return d;
+    }), barra.querySelector('.a-enviar'));
   });
   pintar();
 })();
