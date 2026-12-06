@@ -4147,7 +4147,9 @@ test('OwnerNext_OtraSesionNo_SinCuadroSalvoDelegada (T20) — @story-8.319 @ac-4
   const anotar = (casa, firma, cmd, titulo) => sl.anotarFirma({ casa, firma, titulo, sesion: 'ses-a', destino: 'ses-a', comando: cmd, palabras: ow.canonica(cmd), cwd: '/r', ahora: AHORA - 600000 });
 
   const casa = casaDeLista(t);
-  const escape = sl.viaQueAnda({ id: 'f-e', firma: 'escape:cerrar-la-ejecucion', destino: 'ses-a', comando: `node ${MARKER} clear` }, { casa, sesion: 'ses-coord', nombre: 'ses-a', delegacion: SIN_DELEGACION });
+  // (cerrar la ejecución sí lleva su cuadro: la sesión repite su comando, T-577; el ejemplo es saltear la revisión de la
+  // historia, un escape por variable)
+  const escape = sl.viaQueAnda({ id: 'f-e', firma: 'escape:TYCON_STORY_REVIEW', destino: 'ses-a', comando: `TYCON_STORY_REVIEW=0 node ${MARKER} start` }, { casa, sesion: 'ses-coord', nombre: 'ses-a', delegacion: SIN_DELEGACION });
   assert.ok(escape, 'un escape de otra sesión no va por el cuadro');
   assert.strictEqual(escape.delegada, false);
   assert.match(escape.texto, /no se da desde la pestaña de otra sesión: no muestres un cuadro/);
@@ -4651,8 +4653,10 @@ test('T14 FirmasDelFreno_ClickConControlRemoto_AvisanSinRenglon @story-8.304 @ac
   // `escape:rojo-esperado-de-la-matriz` pide además la historia de una corrida para armar su cuadro; pasa por la misma rama.
   // `escape:external-pr` pide un pedido de verdad para su cuadro: lo prueba external-pr.test.js. `escape:origin-change` pide
   // el `set-url` de origin a la vista y, como merge-bypass, queda en el registro común: lo prueba su caso de owner-next (T-546).
-  // `escape:global-git-config` pide el `git config --global` a la vista, igual que origin-change (global-git-config.test.js)
-  const afuera = new Set(['escape:merge-bypass', 'escape:external-pr', 'escape:origin-change', 'escape:global-git-config', 'escape:rojo-esperado-de-la-matriz', ...ONLY_IN_TERMINAL]);
+  // `escape:global-git-config` pide el `git config --global` a la vista, igual que origin-change (global-git-config.test.js).
+  // `escape:cerrar-la-ejecucion` tiene renglón en la lista y, como origin-change, queda en el registro común: lo prueba su
+  // caso de owner-next en delegation-routing.test.js (T-577)
+  const afuera = new Set(['escape:merge-bypass', 'escape:external-pr', 'escape:origin-change', 'escape:global-git-config', 'escape:cerrar-la-ejecucion', 'escape:rojo-esperado-de-la-matriz', ...ONLY_IN_TERMINAL]);
   const firmas = SIGNATURES.filter((s) => s.kind === 'freno' && !afuera.has(s.id)).map((s) => s.id);
   assert.ok(firmas.includes('escape:DOD_BYPASS') && firmas.includes('escape:TYCON_NEW_NAMES'), firmas.join(' '));
   // cada una con su forma a la vista: la variable delante del comando, o el guion que la pide
