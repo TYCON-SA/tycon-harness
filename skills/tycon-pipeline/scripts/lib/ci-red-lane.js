@@ -9,8 +9,10 @@
  *   · `validarApertura(...)`  `{ ciRojo }` o `{ problema }`. Abre sólo sobre un pedido que la espera de la compilación
  *                             de ESTA sesión vio en rojo (`pr-build-wait/<sesión>-resultado.json`), con la lista dentro del
  *                             repo de ese pedido, sin archivos sensibles (van con su firma de control), sin la compilación
- *                             ni la configuración del arnés del repo, con el control declarado para correr en local y con
- *                             la punta del repo en el commit que dio rojo. Anota la punta: el carril mide desde ahí, no desde `main`.
+ *                             ni la configuración del arnés del repo, sin ninguna ruta de la lista de riesgo alto
+ *                             (risk-paths.js, la misma que frena la delegación: ni con el click de una persona), con el
+ *                             control declarado para correr en local y con la punta del repo en el commit que dio rojo.
+ *                             Anota la punta: el carril mide desde ahí, no desde `main`.
  *   · `frenoAlGuardar(carril)` `{ texto }` o null. Corre todos los controles de CI que el repo declara para correr en local
  *                             (lib/ci-local-checks.js), no sólo el que nombró la sesión: el nombre no se puede cotejar con
  *                             la etapa que falló en la compilación. Sin el control nombrado no abre, y si deja de estar, no guarda.
@@ -36,12 +38,27 @@ function resultadoDeLaSesion(stateDir, sesion) {
   }
 }
 
+const POR_OTRO_LADO = 'esto no va por el arreglo de la CI: abrilo como camino corto común, que pide revisores y pase';
+
+/**
+ * `{ problema, regla }` si la lista toca una ruta de riesgo alto (`riesgoDeArchivos` de risk-paths.js), o null. Lo que no
+ * se pudo medir cuenta como riesgo alto: en duda, no abre.
+ */
+function riesgoAlto(riesgo, rels, repo) {
+  let r;
+  try { r = riesgo(rels, repo); } catch (e) { r = { value: true, rule: 'no-pude-saber', file: null, reason: e.message }; }
+  if (!r || !r.value) return null;
+  if (!r.file) return { regla: r.rule || 'no-pude-saber', problema: `no pude saber si la lista toca riesgo alto (${r.reason || 'sin respuesta'}): sin medir no abre; ${POR_OTRO_LADO}` };
+  return { regla: r.rule, problema: `la lista toca riesgo alto (regla: ${r.rule}, ${r.file}): ${POR_OTRO_LADO}` };
+}
+
 /**
  * ¿Se puede abrir el arreglo? `pedido` (número), `control` (el nombre del control que falló), `allowedFiles` (absolutas),
  * `tope` (de archivos, pruebas incluidas).
  */
 function validarApertura({ stateDir, sesion, pedido, control, allowedFiles = [], tope, controlesDe = (repo) => require('./ci-local-checks.js').controlesDe(repo),
-  tieneArchivo = (repo, nombre) => require('./ci-local-checks.js').tieneArchivo(repo, nombre) }) {
+  tieneArchivo = (repo, nombre) => require('./ci-local-checks.js').tieneArchivo(repo, nombre),
+  riesgo = (rels, repo) => require('./risk-paths.js').riesgoDeArchivos(rels, { repo }) }) {
   const r = resultadoDeLaSesion(stateDir, sesion);
   if (r.problema) return { problema: r.problema };
   const p = (r.pedidos || []).find((x) => Number(x.numero) === Number(pedido));
@@ -59,6 +76,9 @@ function validarApertura({ stateDir, sesion, pedido, control, allowedFiles = [],
   if (sensibles.length) return { problema: `la lista toca lo sensible (${sensibles.join(', ')}): eso va con su firma de control, no por el arreglo de un rojo de CI` };
   const deLaCompilacion = rels.filter((rel) => DE_LA_COMPILACION.some((re) => re.test(rel)));
   if (deLaCompilacion.length) return { problema: `la lista toca la compilación o los controles del repo (${deLaCompilacion.join(', ')}): cambiarlos no arregla el rojo, lo apaga; va por el camino corto de siempre, con revisores` };
+  // la lista entera de riesgo alto (la que frena la delegación), lo pida quien lo pida: este carril no tiene revisores
+  const alto = riesgoAlto(riesgo, rels, repo);
+  if (alto) return alto;
   // el control que falló tiene que poder correr en local: es lo único que frena el arreglo antes de empujar
   const { controles, errores } = controlesDe(repo);
   if (errores.length) return { problema: `no pude leer los controles de CI que corren en local en ${p.nombre}: ${errores.join('; ')}` };
