@@ -887,6 +887,12 @@
       "requiere": []
     },
     {
+      "__nota": "T-522: la pantalla antes y después en el comentario del pedido: una fila por pantalla con las dos imágenes, lo que falta dicho en palabras, sólo direcciones https, sin pantallas el texto de siempre, el tope y la huella.",
+      "raiz": "agent-skills",
+      "ruta": "tycon-pipeline/scripts/tests/run-status-comment-screens.test.js",
+      "requiere": []
+    },
+    {
       "__nota": "el cambio a mano del estado de una historia lo ve el freno en cada tanda del bloque pipelines (la forma de lista y la de mapa), no sólo en la última.",
       "raiz": "agent-skills",
       "ruta": "tycon-pipeline/scripts/tests/story-transition.test.js",
