@@ -12,7 +12,7 @@ if (require.main === module) { try { require('../../lib/node-floor.js').guard();
  * Cada proyecto trae también `abiertas` (las historias de los grupos «backlog», «en curso» y «bloqueado», con su archivo y
  * su estado, de donde la oficina saca el número de abiertas), `cerradasHoy` (las que pasaron a cerradas en la rama principal
  * desde las 0 de hoy, para «Terminados hoy»), `remoto`, `lugar` y `commit` (el commit leído de la rama principal, null si
- * se leyó de la copia), y `repoPedidos` (el `dueño/nombre` de GitHub donde nacen sus issues, de su `.tycon/work-items.yaml`;
+ * se leyó de la copia), y `repoPedidos` (el `dueño/nombre` donde nacen sus pedidos de trabajo, de su `.tycon/work-items.yaml`;
  * null si no lo declara o no se pudo leer). La foto trae `problemas`: lo que no se pudo leer, como un work-items.yaml roto.
  *
  * Qué proyectos: un repo donde abriste una sesión de Claude o de Codex, o donde hiciste un commit propio, en los
@@ -475,22 +475,23 @@ function productOf(key, products) {
   return null;
 }
 
-/** La lectura entera: `{ at, proyectos, sinHistorias, commitsPropios }`. */
 /**
- * El repo de los pedidos de un lugar: el `dueño/nombre` (sin mayúsculas) donde su `.tycon/work-items.yaml` crea los issues
- * de GitHub (`repo:`, o un `project:` con esa forma, como lo lee el conector). `{ repo, problem }`: `repo` null si el
- * lugar no lo declara o no se pudo leer (no se adivina); `problem`, el motivo si el archivo no se pudo leer.
+ * El repo de los pedidos de un lugar: el `dueño/nombre` (sin mayúsculas) donde su `.tycon/work-items.yaml` crea los pedidos
+ * de trabajo de una plataforma que los numera por repo (`repo:`, o un `project:` con esa forma, como lo lee su conector).
+ * `{ repo, problem }`: `repo` null si el lugar no lo declara o no se pudo leer (no se adivina); `problem`, el motivo si el
+ * archivo no se pudo leer.
  */
 function ordersRepoOf(dir) {
   let read;
   try { read = require(path.join(ROOT, 'scripts', 'lib', 'platform', 'work-items-config.js')).read(dir); } catch (e) { return { repo: null, problem: `la configuración de los pedidos no se pudo leer (${e.code || e.message})` }; }
   if (read.problem) return { repo: null, problem: read.problem };
   const c = read.config;
-  if (!c || (typeof c.platform === 'string' && c.platform.trim().toLowerCase() !== 'github')) return { repo: null, problem: null };
+  if (!c) return { repo: null, problem: null };
   const repo = String(c.repo || (String(c.project || '').includes('/') ? c.project : '')).trim().toLowerCase();
   return { repo: OWNER_REPO.test(repo) ? repo : null, problem: null };
 }
 
+/** La lectura entera: `{ at, proyectos, sinHistorias, commitsPropios, problemas }`. */
 function collect({ home = os.homedir(), now = Date.now(), env = process.env, email, roots, rootsProblem, products = [], git } = {}) {
   const run = git || gitRunner();
   const p = projectsOf({ home, now, env, email, roots, rootsProblem, git: run });
@@ -537,7 +538,7 @@ function collect({ home = os.homedir(), now = Date.now(), env = process.env, ema
     // el remoto del lugar, para elegir el proyecto de la coordinadora; el lugar y el commit leído, para saber si main se
     // movió (el lugar es de esta máquina: la foto no lo copia)
     remoto: r.remote,
-    // el repo de GitHub donde nacen los issues de sus historias (work-items.yaml), que puede no ser el del lugar: con él
+    // el repo donde nacen los pedidos de trabajo de sus historias (work-items.yaml), que puede no ser el del lugar: con él
     // se cruza lo asignado (assignedMatcher). Es de esta máquina, como el lugar: la oficina no lo manda al sitio
     repoPedidos: ordersRepo(r.place.repo),
     lugar: { repo: r.place.repo, ref: r.read.ref, common: r.read.common },
